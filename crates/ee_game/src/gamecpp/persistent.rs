@@ -284,7 +284,6 @@ unsafe fn effects_rust(m: *mut c_void) -> *mut EeGfxEffectManager {
 ///
 /// # Safety
 /// `p` is NULL or a live `EEPersistent`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_gamecpp_persistent_tag(p: *mut c_void) -> c_long {
     if p.is_null() {
         return 0;
@@ -337,7 +336,6 @@ pub fn chunk_unown(p: P) {
 ///
 /// # Safety
 /// `p` is NULL or a live `EEPersistent`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_gamecpp_persistent_create_default(p: *mut c_void) -> *mut c_void {
     // SAFETY: the function's contract
     let tag = unsafe { ee_gamecpp_persistent_tag(p) } as i64;
@@ -428,13 +426,7 @@ unsafe fn persistent_io(p: *mut c_void, major: c_ulong, minor: c_ulong, file: *m
 ///
 /// # Safety
 /// As [`persistent_io`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_persistent_load(
-    p: *mut c_void,
-    major: c_ulong,
-    minor: c_ulong,
-    file: *mut c_void,
-) -> c_long {
+pub unsafe fn ee_gamecpp_persistent_load(p: *mut c_void, major: c_ulong, minor: c_ulong, file: *mut c_void) -> c_long {
     // SAFETY: the function's contract
     unsafe { persistent_io(p, major, minor, file, false) }
 }
@@ -443,13 +435,7 @@ pub unsafe extern "C" fn ee_gamecpp_persistent_load(
 ///
 /// # Safety
 /// As [`persistent_io`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_persistent_save(
-    p: *mut c_void,
-    major: c_ulong,
-    minor: c_ulong,
-    file: *mut c_void,
-) -> c_long {
+pub unsafe fn ee_gamecpp_persistent_save(p: *mut c_void, major: c_ulong, minor: c_ulong, file: *mut c_void) -> c_long {
     // SAFETY: the function's contract
     unsafe { persistent_io(p, major, minor, file, true) }
 }
@@ -459,7 +445,6 @@ pub unsafe extern "C" fn ee_gamecpp_persistent_save(
 /// # Safety
 /// `p` is NULL or a live `EEPersistent` made by this module's `new_*` (or persist_parts.rs'); it is gone after the
 /// call.
-#[no_mangle]
 pub unsafe extern "C" fn ee_gamecpp_persistent_delete(p: *mut c_void) {
     // SAFETY: the function's contract
     let tag = unsafe { ee_gamecpp_persistent_tag(p) } as i64;

@@ -27,7 +27,6 @@ pub(crate) fn t_io(t: &mut GeTransformation, io: &mut impl FieldIo, write: bool)
 ///
 /// # Safety
 /// `t` is valid; `file` is a live C++ `FSFile*`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ge_t_load(t: *mut GeTransformation, file: *mut c_void) -> c_long {
     // SAFETY: the function's contract
     t_io(unsafe { &mut *t }, &mut CppFileIo::from_raw(file), false)
@@ -37,7 +36,6 @@ pub unsafe extern "C" fn ee_ge_t_load(t: *mut GeTransformation, file: *mut c_voi
 ///
 /// # Safety
 /// As [`ee_ge_t_load`].
-#[no_mangle]
 pub unsafe extern "C" fn ee_ge_t_save(t: *const GeTransformation, file: *mut c_void) -> c_long {
     // SAFETY: the function's contract (a save only reads the elements)
     let mut copy = unsafe { *t };
@@ -91,7 +89,6 @@ fn file_fields_io(fields: &mut [&mut f32], file: *mut c_void, ask_open: bool, wr
 ///
 /// # Safety
 /// `value` is valid; `file` is a live C++ `FSFile*`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ge_3d_point_load(value: *mut Ge3DPoint, file: *mut c_void) -> c_long {
     // SAFETY: the function's contract
     let v = unsafe { &mut *value };
@@ -102,7 +99,6 @@ pub unsafe extern "C" fn ee_ge_3d_point_load(value: *mut Ge3DPoint, file: *mut c
 ///
 /// # Safety
 /// As [`ee_ge_3d_point_load`].
-#[no_mangle]
 pub unsafe extern "C" fn ee_ge_3d_point_save(value: *const Ge3DPoint, file: *mut c_void) -> c_long {
     // SAFETY: the function's contract
     let mut v = unsafe { *value };
@@ -113,7 +109,6 @@ pub unsafe extern "C" fn ee_ge_3d_point_save(value: *const Ge3DPoint, file: *mut
 ///
 /// # Safety
 /// `value` is valid; `file` is a live C++ `FSFile*`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ge_orientation_load(value: *mut GeOrientation, file: *mut c_void) -> c_long {
     // SAFETY: the function's contract
     let v = unsafe { &mut *value };
@@ -124,7 +119,6 @@ pub unsafe extern "C" fn ee_ge_orientation_load(value: *mut GeOrientation, file:
 ///
 /// # Safety
 /// As [`ee_ge_orientation_load`].
-#[no_mangle]
 pub unsafe extern "C" fn ee_ge_orientation_save(value: *const GeOrientation, file: *mut c_void) -> c_long {
     // SAFETY: the function's contract
     let mut v = unsafe { *value };
@@ -135,8 +129,7 @@ pub unsafe extern "C" fn ee_ge_orientation_save(value: *const GeOrientation, fil
 ///
 /// # Safety
 /// `value` is valid; `file` is a live C++ `FSFile*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_rect_load(value: *mut GeRectangle, file: *mut c_void) -> c_long {
+pub unsafe fn ee_ge_rect_load(value: *mut GeRectangle, file: *mut c_void) -> c_long {
     // SAFETY: the function's contract
     let v = unsafe { &mut *value };
     file_fields_io(&mut [&mut v.left, &mut v.top, &mut v.right, &mut v.bottom], file, true, false)
@@ -146,8 +139,7 @@ pub unsafe extern "C" fn ee_ge_rect_load(value: *mut GeRectangle, file: *mut c_v
 ///
 /// # Safety
 /// As [`ee_ge_rect_load`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_rect_save(value: *const GeRectangle, file: *mut c_void) -> c_long {
+pub unsafe fn ee_ge_rect_save(value: *const GeRectangle, file: *mut c_void) -> c_long {
     // SAFETY: the function's contract
     let mut v = unsafe { *value };
     file_fields_io(&mut [&mut v.left, &mut v.top, &mut v.right, &mut v.bottom], file, true, true)
@@ -157,7 +149,6 @@ pub unsafe extern "C" fn ee_ge_rect_save(value: *const GeRectangle, file: *mut c
 ///
 /// # Safety
 /// `value` is valid; `file` is a live C++ `FSFile*`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ge_color_load(value: *mut [f32; 3], file: *mut c_void) -> c_long {
     // SAFETY: the function's contract
     let [r, g, b] = unsafe { &mut *value };
@@ -168,7 +159,6 @@ pub unsafe extern "C" fn ee_ge_color_load(value: *mut [f32; 3], file: *mut c_voi
 ///
 /// # Safety
 /// As [`ee_ge_color_load`].
-#[no_mangle]
 pub unsafe extern "C" fn ee_ge_color_save(value: *const [f32; 3], file: *mut c_void) -> c_long {
     // SAFETY: the function's contract
     let [mut r, mut g, mut b] = unsafe { *value };
@@ -179,8 +169,7 @@ pub unsafe extern "C" fn ee_ge_color_save(value: *const [f32; 3], file: *mut c_v
 ///
 /// # Safety
 /// `out` and `v` are valid (they may be the same viewport).
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_viewport_copy(out: *mut GeViewport, v: *const GeViewport) {
+pub unsafe fn ee_ge_viewport_copy(out: *mut GeViewport, v: *const GeViewport) {
     // SAFETY: the function's contract (the source is read whole before the store)
     unsafe {
         let source = *v;

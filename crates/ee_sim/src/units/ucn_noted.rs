@@ -192,8 +192,7 @@ pub unsafe fn ee_units_ucn_unload_tiles(
 }
 
 /// `GetHeightAt` (note 11).
-#[no_mangle]
-pub extern "C" fn ee_units_ucn_height_at(class: u64, unit: u64, x: f32, y: f32, z: f32) -> f32 {
+pub fn ee_units_ucn_height_at(class: u64, unit: u64, x: f32, y: f32, z: f32) -> f32 {
     let mut n = note(11);
     n.c(&mut W, class).u(&mut W, unit).p([x, y, z]);
     let r = crate::units::cls_host::ee_units_cls_height_at(class, unit, x, y, z);
@@ -444,8 +443,7 @@ pub unsafe fn ee_units_ucn_can_unload_near(
 // ---- EEUnitClassBuildings.cpp: the docks', gates' and walls' helpers
 
 /// `EEGetDockFacing` (note 23), `GetNavyYardFacing` (22), `EEGetFacingQuarter` (21): `which` 0, 1, 2.
-#[no_mangle]
-pub extern "C" fn ee_units_ucn_facing(which: i32, x: i32, y: i32) -> i32 {
+pub fn ee_units_ucn_facing(which: i32, x: i32, y: i32) -> i32 {
     let mut n = note([23, 22, 21][which.clamp(0, 2) as usize]);
     n.i(i64::from(x)).i(i64::from(y));
     let r = match which {

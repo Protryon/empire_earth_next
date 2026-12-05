@@ -50,48 +50,21 @@ const MODEL_OBJ_AT: usize = 2 * core::mem::size_of::<usize>();
 
 /// cbindgen:ignore
 mod sys {
-    use ee_base::math::types::Ge3DPoint;
-    use std::ffi::{c_long, c_ulong, c_void};
 
-    extern "C" {
-        pub fn ee_units_cu_body(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64) -> i64;
-        pub fn ee_units_uc_rest_f(
-            what: i32,
-            class: *mut c_void,
-            unit: *mut c_void,
-            a: i64,
-            f0: f32,
-            f1: f32,
-            f2: f32,
-        ) -> f32;
-        pub fn ee_units_script_find(script: usize, action: i32) -> usize;
-        pub fn ee_units_group_len(group: *const c_void) -> c_ulong;
-        pub fn ee_units_group_unit(group: *const c_void, index: c_ulong) -> *mut c_void;
-        pub fn ee_units_location_goal_point(goal: u64) -> Ge3DPoint;
-        pub fn ee_combat_ground_target_point(goal: u64) -> Ge3DPoint;
-        pub fn ee_units_pm_step0(kind: i32, unit: *mut c_void);
-        pub fn ee_units_group_command_sweep();
-        pub fn ee_units_ghost_more(what: i32, ghost: *mut c_void, arg: *mut c_void, a: c_long, b: c_long) -> i64;
-        pub fn ee_units_ghost_create(kind: i64, player: *mut c_void, rotation: f32, is_move: u8);
-        pub fn ee_units_uck_dispatch(
-            what: usize,
-            class: *mut c_void,
-            unit: *mut c_void,
-            a: u64,
-            b: i64,
-            c: i64,
-            f: *mut f32,
-        ) -> i64;
-        pub fn ee_units_eu_can_gather(
-            unit: *mut c_void,
-            other: *mut c_void,
-            x: i64,
-            y: i64,
-            visible: u8,
-            ignore_amount: u8,
-        ) -> u8;
-        pub fn ee_units_cgq_is_seen_by(unit: u64, player: u64, explored: bool) -> bool;
-    }
+    pub(crate) use ee_sim::combat::cg_query::ee_units_cgq_is_seen_by;
+    pub(crate) use ee_sim::combat::goal_objects::ee_combat_ground_target_point;
+    pub(crate) use ee_sim::units::cu_body::game::ee_units_cu_body;
+    pub(crate) use ee_sim::units::eu_body::game::ee_units_eu_can_gather;
+    pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_create;
+    pub(crate) use ee_sim::units::ghost_more::game::ee_units_ghost_more;
+    pub(crate) use ee_sim::units::goal_calls::ee_units_location_goal_point;
+    pub(crate) use ee_sim::units::group_host::ee_units_group_len;
+    pub(crate) use ee_sim::units::group_host::ee_units_group_unit;
+    pub(crate) use ee_sim::units::group_sweep::game::ee_units_group_command_sweep;
+    pub(crate) use ee_sim::units::pm::ee_units_pm_step0;
+    pub(crate) use ee_sim::units::script::ee_units_script_find;
+    pub(crate) use ee_sim::units::uc_rest::game::ee_units_uc_rest_f;
+    pub(crate) use ee_sim::units::uck_dispatch::game::ee_units_uck_dispatch;
 }
 
 /// Reads a `WONAPI::Component`'s `EeWonCompMembers` block in place.
@@ -284,8 +257,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
         Op::PatrolAction => {
             let uc = rec::un(c.h as usize).mUnitClass as usize;
             let script = rec::uc_links(uc).mAIScript as usize;
-            // SAFETY: script is the unit class's AI script pointer (or NULL)
-            i64::from(unsafe { sys::ee_units_script_find(script, K_ACTION_GET_NEXT_PATROL_POINT) } != 0)
+            i64::from(sys::ee_units_script_find(script as u64, K_ACTION_GET_NEXT_PATROL_POINT) != 0)
         }
         Op::FxShiftModifier => K_MODIFIER_SHIFT,
         Op::FxMapSize => rec::world_map_rts().mSize as c_long as i64,
@@ -299,9 +271,9 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             }
         }
         // SAFETY: c.h is a live EEGroup*
-        Op::FxGroupUnitCount => unsafe { sys::ee_units_group_len(c.h as *const c_void) as i64 },
+        Op::FxGroupUnitCount => unsafe { sys::ee_units_group_len(c.h as *mut _) as i64 },
         // SAFETY: c.h is a live EEGroup*
-        Op::FxGroupUnit => unsafe { sys::ee_units_group_unit(c.h as *const c_void, i[0] as c_ulong) as usize as i64 },
+        Op::FxGroupUnit => unsafe { sys::ee_units_group_unit(c.h as *mut _, i[0] as c_long) as usize as i64 },
         // SAFETY: c.h is a live EEComplexUnit*
         Op::FxNearestTown => unsafe {
             sys::ee_units_cu_body(EE_UNITS_CU_DO_FIND_NEAREST_TOWN, c.h as *mut c_void, 0, 0, 0)
@@ -514,14 +486,12 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             ee_units_goal_call(EE_UNITS_GOAL_PATROL_GROUP, c.h as *const EeUnitsGoalBase, 0, 0, null_mut())
         },
         Op::FxGoalLocationAt => {
-            // SAFETY: c.h is a live location goal handle
-            let pt: Ge3DPoint = unsafe { sys::ee_units_location_goal_point(c.h) };
+            let pt: Ge3DPoint = sys::ee_units_location_goal_point(c.h);
             c.f[0] = if i[0] == 0 { pt.x } else { pt.y };
             0
         }
         Op::FxGoalGroundAt => {
-            // SAFETY: c.h is a live ground-target goal handle
-            let pt: Ge3DPoint = unsafe { sys::ee_combat_ground_target_point(c.h) };
+            let pt: Ge3DPoint = sys::ee_combat_ground_target_point(c.h);
             c.f[0] = if i[0] == 0 { pt.x } else { pt.y };
             0
         }
@@ -708,7 +678,6 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             }
         }
         Op::FxButtonActivate => {
-            // SAFETY: c.h is a live Button Component*
             ee_won_btn_call(ee_won_btn_made(c.h as *const c_void), EeWonBtnCall::Click, 0, 0, 0);
             0
         }
@@ -922,8 +891,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             0
         }
         O::GroupCommandSweep => {
-            // SAFETY: unit group sweep over live world
-            unsafe { sys::ee_units_group_command_sweep() };
+            sys::ee_units_group_command_sweep();
             0
         }
         O::DmCxAeCount => rec::cx(p).mAreaEffects.mCount as i64,
@@ -1550,7 +1518,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                     EE_UNITS_GHOST_M_DO_SET_FARM_SLOT_TILE,
                     p as *mut c_void,
                     null_mut(),
-                    a[0] as c_long,
+                    i64::from(a[0] as c_long),
                     0,
                 );
             }

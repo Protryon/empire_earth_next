@@ -219,8 +219,7 @@ pub fn shadow_model() -> EeGfxModel {
 ///
 /// # Safety
 /// `raster` is readable and its functions valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_ground_shadows_create(raster: *const crate::gfx::raster::EeGfxRaster) {
+pub unsafe fn ee_gfx_ground_shadows_create(raster: *const crate::gfx::raster::EeGfxRaster) {
     // SAFETY: the function's contract
     let mut x = unsafe { &*raster };
     create_shadow_model(&mut x);
@@ -230,8 +229,7 @@ pub unsafe extern "C" fn ee_gfx_ground_shadows_create(raster: *const crate::gfx:
 ///
 /// # Safety
 /// `raster` is readable and its functions valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_ground_shadows_release(raster: *const crate::gfx::raster::EeGfxRaster) {
+pub unsafe fn ee_gfx_ground_shadows_release(raster: *const crate::gfx::raster::EeGfxRaster) {
     // SAFETY: the function's contract
     let mut x = unsafe { &*raster };
     release_shadow_model(&mut x);
@@ -241,8 +239,7 @@ pub unsafe extern "C" fn ee_gfx_ground_shadows_release(raster: *const crate::gfx
 ///
 /// # Safety
 /// `raster` and `scene` are readable and their functions valid; `scene`'s arrays hold their counts.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_ground_shadows_render(
+pub unsafe fn ee_gfx_ground_shadows_render(
     raster: *const crate::gfx::raster::EeGfxRaster,
     scene: *const EeGfxShadowScene,
 ) {

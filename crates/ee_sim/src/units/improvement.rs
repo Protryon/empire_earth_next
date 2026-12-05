@@ -185,8 +185,7 @@ impl ImprovementHost for FnHost {
 ///
 /// # Safety
 /// `levels` 16 live words, `total` the record's points; `f` handles every operation the member makes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_improvement(
+pub unsafe fn ee_units_improvement(
     what: u32,
     levels: *mut i32,
     total: *mut c_long,

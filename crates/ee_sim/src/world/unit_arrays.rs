@@ -142,8 +142,7 @@ pub fn free(f: &mut EeUnitsComplexUnitFields) {
 ///
 /// # Safety
 /// `unit` is a live `EEComplexUnit` (as `RTSUnit*`).
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_cu_arrays_free(unit: *mut std::ffi::c_void) {
+pub unsafe fn ee_units_cu_arrays_free(unit: *mut std::ffi::c_void) {
     // SAFETY: the caller's contract; the record at the complex head's offset
     free(unsafe { &mut *((unit as usize + super::heads::COMPLEX_UNIT_FIELDS) as *mut EeUnitsComplexUnitFields) });
 }

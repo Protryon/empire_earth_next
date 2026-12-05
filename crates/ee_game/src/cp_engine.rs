@@ -76,19 +76,15 @@ struct Ais {
 mod sys {
     use std::ffi::{c_char, c_void};
 
-    #[repr(C)]
-    pub(super) struct PlatFindData {
-        pub(super) name: [c_char; 260],
-        pub(super) attributes: u32,
-    }
+    pub(super) use ee_base::plat_sys::constants::{PlatFileResult, PlatFindData};
 
     pub(super) const PLAT_ATTR_DIRECTORY: u32 = 0x10;
 
+    pub(crate) use ee_base::plat_sys::file::imp::PlatFOpen;
+    pub(crate) use ee_base::plat_sys::file::imp::PlatFindClose;
+    pub(crate) use ee_base::plat_sys::file::imp::PlatFindFirst;
+    pub(crate) use ee_base::plat_sys::file::imp::PlatFindNext;
     extern "C" {
-        pub(super) fn PlatFOpen(path: *const c_char, mode: *const c_char) -> *mut c_void;
-        pub(super) fn PlatFindFirst(pattern: *const c_char, out: *mut PlatFindData) -> *mut c_void;
-        pub(super) fn PlatFindNext(find: *mut c_void, out: *mut PlatFindData) -> i32;
-        pub(super) fn PlatFindClose(find: *mut c_void);
         pub(super) fn fread(buffer: *mut c_void, size: usize, count: usize, stream: *mut c_void) -> usize;
         pub(super) fn ferror(stream: *mut c_void) -> i32;
         pub(super) fn fclose(stream: *mut c_void) -> i32;
@@ -202,8 +198,7 @@ pub fn log(text: &[u8]) {
 ///
 /// # Safety
 /// `text` is NUL ended.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_engine_log(text: *const c_char) {
+pub unsafe fn ee_cp_engine_log(text: *const c_char) {
     if !text.is_null() {
         // SAFETY: the caller's contract
         log(unsafe { CStr::from_ptr(text) }.to_bytes());
@@ -345,32 +340,32 @@ fn entry_ptr(k: Option<usize>) -> *const EeCpAiEntry {
 }
 
 /// `EECPEngineChoiceCount`: 2 + the manifest's entries.
-#[no_mangle]
-pub extern "C" fn ee_cp_engine_choice_count() -> u64 {
+pub fn ee_cp_engine_choice_count() -> u64 {
     CHOICE_FIRST_AI + ais().entries.len() as u64
 }
 
 /// The manifest's entries (EE-SIM's list of ids).
-#[no_mangle]
-pub extern "C" fn ee_cp_engine_ai_count() -> usize {
+pub fn ee_cp_engine_ai_count() -> usize {
     ais().entries.len()
 }
 
 /// The manifest's entry `k` (NULL past them).
-#[no_mangle]
-pub extern "C" fn ee_cp_engine_ai_at(k: usize) -> *const EeCpAiEntry {
+pub fn ee_cp_engine_ai_at(k: usize) -> *const EeCpAiEntry {
     entry_ptr((k < ais().entries.len()).then_some(k))
 }
 
 /// `EECPAIByChoice` (NULL: random or out of range; choice 0: the "classic" AI, NULL when the manifest marks none).
-#[no_mangle]
-pub extern "C" fn ee_cp_engine_by_choice(choice: u64) -> *const EeCpAiEntry {
+pub fn ee_cp_engine_by_choice(choice: u64) -> *const EeCpAiEntry {
     entry_ptr(by_choice(choice))
 }
 
+/// [`ee_cp_engine_by_choice`] as an address (the screens' `tt_engine_ai`).
+pub fn engine_by_choice_addr(choice: u64) -> usize {
+    ee_cp_engine_by_choice(choice) as usize
+}
+
 /// `EECPClassicAI` (NULL: none).
-#[no_mangle]
-pub extern "C" fn ee_cp_engine_classic() -> *const EeCpAiEntry {
+pub fn ee_cp_engine_classic() -> *const EeCpAiEntry {
     entry_ptr(classic())
 }
 
@@ -378,8 +373,7 @@ pub extern "C" fn ee_cp_engine_classic() -> *const EeCpAiEntry {
 ///
 /// # Safety
 /// `id` points to `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_engine_by_id(id: *const u8, len: usize) -> *const EeCpAiEntry {
+pub unsafe fn ee_cp_engine_by_id(id: *const u8, len: usize) -> *const EeCpAiEntry {
     let id = if id.is_null() || len == 0 {
         &[][..]
     } else {
@@ -393,8 +387,7 @@ pub unsafe extern "C" fn ee_cp_engine_by_id(id: *const u8, len: usize) -> *const
 ///
 /// # Safety
 /// `name` is NUL ended.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_engine_choice_by_name(name: *const c_char) -> i64 {
+pub unsafe fn ee_cp_engine_choice_by_name(name: *const c_char) -> i64 {
     // SAFETY: the caller's contract
     choice_by_name(unsafe { CStr::from_ptr(name) }.to_bytes())
 }
@@ -420,7 +413,7 @@ fn list_files(folder: &[u8], relative: &[u8], depth: u32, out: &mut Vec<Vec<u8>>
         return;
     }
     let pattern = native(&cat(&[folder, relative, b"*"]));
-    let mut data = PlatFindData { name: [0; 260], attributes: 0 };
+    let mut data = PlatFindData { mName: [0; 260], mAttributes: 0 };
     // SAFETY: a NUL-ended pattern, a writable entry
     let find = unsafe { PlatFindFirst(pattern.as_ptr().cast(), &mut data) };
     if find.is_null() {
@@ -428,9 +421,9 @@ fn list_files(folder: &[u8], relative: &[u8], depth: u32, out: &mut Vec<Vec<u8>>
     }
     loop {
         // SAFETY: the platform's NUL-ended name
-        let name = unsafe { CStr::from_ptr(data.name.as_ptr()) }.to_bytes().to_vec();
+        let name = unsafe { CStr::from_ptr(data.mName.as_ptr().cast()) }.to_bytes().to_vec();
         if name != b"." && name != b".." {
-            if data.attributes & PLAT_ATTR_DIRECTORY != 0 {
+            if data.mAttributes & PLAT_ATTR_DIRECTORY != 0 {
                 list_files(folder, &cat(&[relative, &name, b"\\"]), depth + 1, out);
             } else {
                 let lower = name.to_ascii_lowercase();
@@ -441,7 +434,7 @@ fn list_files(folder: &[u8], relative: &[u8], depth: u32, out: &mut Vec<Vec<u8>>
             }
         }
         // SAFETY: the open search
-        if unsafe { PlatFindNext(find, &mut data) } != 0 {
+        if unsafe { PlatFindNext(find, &mut data) } != sys::PlatFileResult::Ok {
             break;
         }
     }
@@ -488,8 +481,7 @@ pub fn folder_hash() -> u32 {
 }
 
 /// `EECPAIFolderHash`
-#[no_mangle]
-pub extern "C" fn ee_cp_engine_folder_hash() -> u32 {
+pub fn ee_cp_engine_folder_hash() -> u32 {
     folder_hash()
 }
 
@@ -515,8 +507,7 @@ fn overrides() -> &'static [i64] {
 }
 
 /// `EECPEngineResolve`: the choice a computer player of lobby slot `slot` plays with (seat.rs).
-#[no_mangle]
-pub extern "C" fn ee_cp_engine_resolve(choice: u64, seed: u64, slot: u64, player_id: u64) -> u64 {
+pub fn ee_cp_engine_resolve(choice: u64, seed: u64, slot: u64, player_id: u64) -> u64 {
     let o = overrides();
     let random: Vec<bool> = ais().entries.iter().take(MAX_AIS).map(|a| a.random).collect();
     seat::resolve(choice, seed, slot, player_id, o, &random)

@@ -165,8 +165,7 @@ pub mod game {
     ///
     /// # Safety
     /// `file` a live `FSFile`; `io` a live record; for the levels' operations `io.i` the address of 0x40 bytes.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_save_primitive(file: *mut c_void, op: i32, io: *mut EeUnitsPlayerSaveIo) -> i32 {
+    pub unsafe fn ee_units_save_primitive(file: *mut c_void, op: i32, io: *mut EeUnitsPlayerSaveIo) -> i32 {
         // SAFETY: the caller's contract
         primitive(&mut GameFile(file), op, unsafe { &mut *io })
     }

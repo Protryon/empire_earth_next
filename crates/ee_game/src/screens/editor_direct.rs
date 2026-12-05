@@ -120,8 +120,7 @@ pub unsafe fn controls_free(controls: usize, condition: bool) {
 ///
 /// # Safety
 /// `controls` is NULL or a live record of the kind `condition` names.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_seet_slot(controls: *mut c_void, condition: bool, a: u32, k: u32) -> *mut c_void {
+pub unsafe fn ee_screens_seet_slot(controls: *mut c_void, condition: bool, a: u32, k: u32) -> *mut c_void {
     // SAFETY: the contract
     let s = unsafe { slot(controls as usize, condition, a, k) };
     if s.is_null() {

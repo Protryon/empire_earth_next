@@ -198,7 +198,7 @@ pub(crate) unsafe fn tex_direct(op: EeGeManOp, obj: usize, a: isize, b: isize) -
     // SAFETY (every use): the caller's contract
     let t = || unsafe { cppobj::counted::<EeGeTexture>(obj) };
     let get = |v: EeGeTexVal| unsafe { tex::ee_ge_tex_get(t(), v) };
-    let set = |v: EeGeTexVal, value: isize| unsafe { tex::ee_ge_tex_set(t(), v, value) };
+    let set = |v: EeGeTexVal, value: isize| unsafe { crate::ge::texobj_tex::EeGeTexture::set(t(), v, value) };
     Some(match op {
         // the host's TexGet: bools 0 or 1, long sign-extended, unsigned long zero-extended
         O::TexGet => match tex_field(a)? {
@@ -258,7 +258,7 @@ pub(crate) unsafe fn tex_direct(op: EeGeManOp, obj: usize, a: isize, b: isize) -
         }
         O::TexSetLogicalShift => {
             // SAFETY: a live texture
-            unsafe { tex::ee_ge_tex_set_logical_shift(t(), a as c_ulong) };
+            unsafe { crate::ge::texobj_tex::EeGeTexture::set_logical_shift(t(), a as c_ulong) };
             0
         }
         // SAFETY (the arms below): a live texture
@@ -283,7 +283,7 @@ pub(crate) unsafe fn tex_direct(op: EeGeManOp, obj: usize, a: isize, b: isize) -
             0
         }
         O::TexRecreate => unsafe { tex::ee_ge_tex_recreate(t(), a as *mut c_void) as isize },
-        O::TexAllocatedSize => unsafe { tex::ee_ge_tex_allocated_size(t()) as isize },
+        O::TexAllocatedSize => unsafe { crate::ge::texobj_tex::EeGeTexture::allocated_size(t()) as isize },
         O::TexLoad => {
             // SAFETY: a is the manager's own EeGeTexLoad
             let l = unsafe { *(a as *const EeGeTexLoad) };
@@ -857,12 +857,7 @@ impl EeGeTextureManager {
 ///
 /// # Safety
 /// `host` serves `owner` until `ee_ge_texman_free`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_texman_new(
-    host: EeGeManHostFn,
-    owner: *mut c_void,
-    path: *mut c_void,
-) -> *mut EeGeTextureManager {
+pub unsafe fn ee_ge_texman_new(host: EeGeManHostFn, owner: *mut c_void, path: *mut c_void) -> *mut EeGeTextureManager {
     // SAFETY: the caller's contract
     unsafe {
         let p = EeGeTextureManager::create(host, owner, path as usize);
@@ -875,8 +870,7 @@ pub unsafe extern "C" fn ee_ge_texman_new(
 ///
 /// # Safety
 /// `p` is from `ee_ge_texman_new` (freed).
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_texman_free(p: *mut EeGeTextureManager) {
+pub unsafe fn ee_ge_texman_free(p: *mut EeGeTextureManager) {
     // SAFETY: the caller's contract
     unsafe { EeGeTextureManager::destroy(p) }
 }
@@ -885,8 +879,7 @@ pub unsafe extern "C" fn ee_ge_texman_free(p: *mut EeGeTextureManager) {
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_texman_dump(p: *mut EeGeTextureManager, file: *mut c_void) {
+pub unsafe fn ee_ge_texman_dump(p: *mut EeGeTextureManager, file: *mut c_void) {
     // SAFETY: the caller's contract
     unsafe { EeGeTextureManager::dump(p, file as usize) }
 }
@@ -895,8 +888,7 @@ pub unsafe extern "C" fn ee_ge_texman_dump(p: *mut EeGeTextureManager, file: *mu
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_texman_footprint(p: *mut EeGeTextureManager) -> c_ulong {
+pub unsafe fn ee_ge_texman_footprint(p: *mut EeGeTextureManager) -> c_ulong {
     // SAFETY: the caller's contract
     unsafe { tm(p).footprint }
 }
@@ -905,8 +897,7 @@ pub unsafe extern "C" fn ee_ge_texman_footprint(p: *mut EeGeTextureManager) -> c
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_texman_screen(p: *mut EeGeTextureManager) -> *mut c_void {
+pub unsafe fn ee_ge_texman_screen(p: *mut EeGeTextureManager) -> *mut c_void {
     // SAFETY: the caller's contract
     unsafe { tm(p).screen as *mut c_void }
 }
@@ -915,8 +906,7 @@ pub unsafe extern "C" fn ee_ge_texman_screen(p: *mut EeGeTextureManager) -> *mut
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_texman_set_screen(p: *mut EeGeTextureManager, screen: *mut c_void) {
+pub unsafe fn ee_ge_texman_set_screen(p: *mut EeGeTextureManager, screen: *mut c_void) {
     // SAFETY: the caller's contract
     unsafe { tm(p).screen = screen as usize }
 }
@@ -925,8 +915,7 @@ pub unsafe extern "C" fn ee_ge_texman_set_screen(p: *mut EeGeTextureManager, scr
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_texman_path(p: *mut EeGeTextureManager) -> *mut c_void {
+pub unsafe fn ee_ge_texman_path(p: *mut EeGeTextureManager) -> *mut c_void {
     // SAFETY: the caller's contract
     unsafe { tm(p).path as *mut c_void }
 }
@@ -935,8 +924,7 @@ pub unsafe extern "C" fn ee_ge_texman_path(p: *mut EeGeTextureManager) -> *mut c
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_texman_count(p: *mut EeGeTextureManager) -> c_ulong {
+pub unsafe fn ee_ge_texman_count(p: *mut EeGeTextureManager) -> c_ulong {
     // SAFETY: the caller's contract
     unsafe { tm(p).textures.len() as c_ulong }
 }
@@ -945,8 +933,7 @@ pub unsafe extern "C" fn ee_ge_texman_count(p: *mut EeGeTextureManager) -> c_ulo
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_texman_at(p: *mut EeGeTextureManager, index: c_ulong) -> *mut c_void {
+pub unsafe fn ee_ge_texman_at(p: *mut EeGeTextureManager, index: c_ulong) -> *mut c_void {
     // SAFETY: the caller's contract
     unsafe { tm(p).textures.values().nth(index as usize).copied().unwrap_or(0) as *mut c_void }
 }
@@ -955,8 +942,7 @@ pub unsafe extern "C" fn ee_ge_texman_at(p: *mut EeGeTextureManager, index: c_ul
 ///
 /// # Safety
 /// `p` is live; `name` is NUL-terminated; `description` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_texman_load(
+pub unsafe fn ee_ge_texman_load(
     p: *mut EeGeTextureManager,
     name: *const c_char,
     description: *const EeGeTextureDescription,
@@ -969,8 +955,7 @@ pub unsafe extern "C" fn ee_ge_texman_load(
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_texman_make(p: *mut EeGeTextureManager, surface: *mut c_void) -> *mut c_void {
+pub unsafe fn ee_ge_texman_make(p: *mut EeGeTextureManager, surface: *mut c_void) -> *mut c_void {
     // SAFETY: the caller's contract
     unsafe { EeGeTextureManager::make(p, surface as usize) as *mut c_void }
 }
@@ -979,8 +964,7 @@ pub unsafe extern "C" fn ee_ge_texman_make(p: *mut EeGeTextureManager, surface: 
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_texman_promote(p: *mut EeGeTextureManager, texture: *mut c_void) -> c_long {
+pub unsafe fn ee_ge_texman_promote(p: *mut EeGeTextureManager, texture: *mut c_void) -> c_long {
     // SAFETY: the caller's contract
     unsafe { EeGeTextureManager::promote(p, texture as usize) }
 }
@@ -989,8 +973,7 @@ pub unsafe extern "C" fn ee_ge_texman_promote(p: *mut EeGeTextureManager, textur
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_texman_refresh_all(p: *mut EeGeTextureManager) -> c_long {
+pub unsafe fn ee_ge_texman_refresh_all(p: *mut EeGeTextureManager) -> c_long {
     // SAFETY: the caller's contract
     unsafe { EeGeTextureManager::refresh_all(p) }
 }
@@ -999,8 +982,7 @@ pub unsafe extern "C" fn ee_ge_texman_refresh_all(p: *mut EeGeTextureManager) ->
 ///
 /// # Safety
 /// `p` is live; `name` is NUL-terminated; `description` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_texman_reload(
+pub unsafe fn ee_ge_texman_reload(
     p: *mut EeGeTextureManager,
     name: *const c_char,
     description: *const EeGeTextureDescription,
@@ -1013,8 +995,7 @@ pub unsafe extern "C" fn ee_ge_texman_reload(
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_texman_remove_all(p: *mut EeGeTextureManager) -> c_long {
+pub unsafe fn ee_ge_texman_remove_all(p: *mut EeGeTextureManager) -> c_long {
     // SAFETY: the caller's contract
     unsafe { EeGeTextureManager::remove_all(p) }
 }
@@ -1023,8 +1004,7 @@ pub unsafe extern "C" fn ee_ge_texman_remove_all(p: *mut EeGeTextureManager) -> 
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_texman_remove(p: *mut EeGeTextureManager, texture: *mut c_void) -> c_long {
+pub unsafe fn ee_ge_texman_remove(p: *mut EeGeTextureManager, texture: *mut c_void) -> c_long {
     // SAFETY: the caller's contract
     unsafe { EeGeTextureManager::remove(p, texture as usize) }
 }
@@ -1033,8 +1013,7 @@ pub unsafe extern "C" fn ee_ge_texman_remove(p: *mut EeGeTextureManager, texture
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_texman_set_path(p: *mut EeGeTextureManager, path: *mut c_void) {
+pub unsafe fn ee_ge_texman_set_path(p: *mut EeGeTextureManager, path: *mut c_void) {
     // SAFETY: the caller's contract
     unsafe { EeGeTextureManager::set_path(p, path as usize) }
 }
@@ -1043,8 +1022,7 @@ pub unsafe extern "C" fn ee_ge_texman_set_path(p: *mut EeGeTextureManager, path:
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_texman_update_mip_filter(p: *mut EeGeTextureManager, mode: c_ulong) {
+pub unsafe fn ee_ge_texman_update_mip_filter(p: *mut EeGeTextureManager, mode: c_ulong) {
     // SAFETY: the caller's contract
     unsafe { EeGeTextureManager::update_mip_filter(p, mode) }
 }

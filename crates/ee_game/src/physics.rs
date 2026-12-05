@@ -94,8 +94,7 @@ fn lists<'a>(p: P) -> &'a mut Lists {
 
 /// `new EEPhysics(graphics, timer)`: the engine's part first (the thread, its events, the timer: 1 tick a second,
 /// priority 0xf), then the save-game lock, the clocks reset and the thread's main loop started.
-#[no_mangle]
-pub extern "C" fn ee_physics_new(graphics: *mut c_void, timer: *mut c_void) -> *mut c_void {
+pub fn ee_physics_new(graphics: *mut c_void, timer: *mut c_void) -> *mut c_void {
     // SAFETY: every member is an integer, a float, a bool or a pointer: zero is a valid value of each
     let mut o: Box<EePhysicsObject> = Box::new(unsafe { std::mem::zeroed() });
     o.random = [1, 0x343fd, 0x8000_0000, 0x269ec3];
@@ -116,8 +115,7 @@ pub extern "C" fn ee_physics_new(graphics: *mut c_void, timer: *mut c_void) -> *
 ///
 /// # Safety
 /// `p` is from [`ee_physics_new`], not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_physics_delete(p: *mut c_void) {
+pub unsafe fn ee_physics_delete(p: *mut c_void) {
     if p.is_null() {
         return;
     }
@@ -212,30 +210,16 @@ mod sys {
     pub use crate::screens::civ_manager_ffi::ee_screens_civm_has_power;
     pub use crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking;
     // ee_sim's bodies the C++ cases called (their modules are the crate's own), the C runtime's generator
+    pub(crate) use ee_base::plat_sys::file::imp::PlatFOpen;
+    pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_manager;
+    pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_round;
+    pub(crate) use ee_sim::units::ai::game::ee_units_cu_ai_step;
+    pub(crate) use ee_sim::units::uck_kinds::game::ee_units_uck_call;
+    pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
+    pub(crate) use ee_sim::units::us_check::game::ee_units_us_check;
     extern "C" {
-        pub fn ee_units_us_check(at: u64) -> u64;
-        pub fn ee_units_unit_call(what: i32, unit: *mut core::ffi::c_void, a: i64, b: i64, c: i64, d: i64) -> i64;
-        pub fn ee_scenario_en_manager(m: *mut core::ffi::c_void, op: u32);
-        pub fn ee_scenario_en_round(
-            m: *mut core::ffi::c_void,
-            op: u32,
-            effect: *const core::ffi::c_void,
-            a: core::ffi::c_long,
-            b: core::ffi::c_long,
-        );
-        pub fn ee_units_cu_ai_step(unit: *mut core::ffi::c_void);
-        pub fn ee_units_uck_call(
-            what: i32,
-            class: *mut core::ffi::c_void,
-            unit: *mut core::ffi::c_void,
-            a: u64,
-            b: i64,
-            c: i64,
-            f: f32,
-        ) -> i64;
         pub fn srand(seed: core::ffi::c_uint);
         pub fn rand() -> core::ffi::c_int;
-        pub fn PlatFOpen(path: *const core::ffi::c_char, mode: *const core::ffi::c_char) -> *mut core::ffi::c_void;
     }
 }
 
@@ -468,16 +452,16 @@ mod sys {
     pub unsafe fn ee_rts_physics_set_speed(_: *mut core::ffi::c_void, _: f32) {
         panic!("no engine in the tests")
     }
-    pub unsafe fn ee_units_us_check(_: u64) -> u64 {
+    pub fn ee_units_us_check(_: u64) -> u64 {
         panic!("no world in the tests")
     }
     pub unsafe fn ee_units_unit_call(_: i32, _: *mut core::ffi::c_void, _: i64, _: i64, _: i64, _: i64) -> i64 {
         panic!("no world in the tests")
     }
-    pub unsafe fn ee_scenario_en_manager(_: *mut core::ffi::c_void, _: u32) {
+    pub fn ee_scenario_en_manager(_: *mut core::ffi::c_void, _: u32) {
         panic!("no world in the tests")
     }
-    pub unsafe fn ee_scenario_en_round(
+    pub fn ee_scenario_en_round(
         _: *mut core::ffi::c_void,
         _: u32,
         _: *const core::ffi::c_void,
@@ -506,7 +490,7 @@ mod sys {
     ) -> i64 {
         panic!("no world in the tests")
     }
-    pub unsafe fn ee_rts_eeplayer_add_pending_units(
+    pub unsafe extern "C" fn ee_rts_eeplayer_add_pending_units(
         _: *mut core::ffi::c_void,
         _: *mut core::ffi::c_void,
         _: bool,
@@ -517,10 +501,10 @@ mod sys {
     pub fn ee_screens_aem_tick(_: usize, _: f32) {
         panic!("no world in the tests")
     }
-    pub fn ee_screens_civm_has_power(_: usize, _: core::ffi::c_long) -> bool {
+    pub extern "C" fn ee_screens_civm_has_power(_: usize, _: core::ffi::c_long) -> bool {
         panic!("no world in the tests")
     }
-    pub fn ee_screens_cb_set_blinking(_: bool) -> core::ffi::c_long {
+    pub extern "C" fn ee_screens_cb_set_blinking(_: bool) -> core::ffi::c_long {
         panic!("no UI in the tests")
     }
     #[allow(non_snake_case)]
@@ -567,15 +551,13 @@ fn unit_call(what: i32, unit: P, a: i64, b: i64) -> i64 {
 /// `gWorld.mScenarioManager`'s `Update` or `ShowDialogMessage` (`EE_SCENARIO_MN_*`)
 fn scenario_manager_op(op: u32) {
     let m = crate::gamecpp::records::g_fields().mScenarioManager as *mut c_void;
-    // SAFETY: the world's scenario manager
-    unsafe { sys::ee_scenario_en_manager(m, op) }
+    sys::ee_scenario_en_manager(m, op)
 }
 
 /// `gWorld.mScenarioManager`'s round method `op` over two numbers (`ReplaceUnit(old, new)`)
 fn scenario_manager_round(op: u32, a: c_long, b: c_long) {
     let m = crate::gamecpp::records::g_fields().mScenarioManager as *mut c_void;
-    // SAFETY: as `scenario_manager_op`
-    unsafe { sys::ee_scenario_en_round(m, op, std::ptr::null(), a, b) }
+    sys::ee_scenario_en_round(m, op, std::ptr::null(), a, b)
 }
 
 /// `EEComplexUnit::Step`: the unit's AI step unless it is disabled, then its class's `Update(unit)`.
@@ -601,8 +583,7 @@ fn unit_step(unit: P) {
 
 /// TEST ONLY: the unit store's check at message `at` (0: the tick's)
 fn unit_store_check(at: u64) {
-    // SAFETY: under the world
-    unsafe { sys::ee_units_us_check(at) };
+    sys::ee_units_us_check(at);
 }
 
 /// `gContinentManagerChecksum`
@@ -907,8 +888,7 @@ fn queue_fixup(last: bool, fixup: Fixup) {
 
 /// Queues a C fixup, `run(data)` at the loaded game's first tick (`last`: after every other fixup of that tick; was
 /// EEAfterLoad / EEAfterLoadLast's `std::function`).
-#[no_mangle]
-pub extern "C" fn ee_physics_after_load_call(last: bool, run: extern "C" fn(usize), data: usize) {
+pub fn ee_physics_after_load_call(last: bool, run: extern "C" fn(usize), data: usize) {
     queue_fixup(last, Fixup::Cpp(run as P, data));
 }
 
@@ -989,8 +969,7 @@ fn campaign_win() {
 }
 
 /// The constructor's body: the save-game lock, the clocks and queues reset (`Init`), the thread's main loop started.
-#[no_mangle]
-pub extern "C" fn ee_physics_construct(p: *mut c_void) {
+pub fn ee_physics_construct(p: *mut c_void) {
     crate::gamecpp::gameops_direct::verify(0, &[h(O::CreateSaveLock, this(p), &[]), 281], &[]);
     ee_physics_init(p);
     h(O::StartMainLoop, this(p), &[]);
@@ -1030,8 +1009,7 @@ unsafe extern "C" fn save_operation(
 ///
 /// # Safety
 /// `p` is the live physics; `file` a live `FSFile`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_physics_load(p: *mut c_void, file: *mut c_void, major: u32, minor: u32) -> c_long {
+pub unsafe fn ee_physics_load(p: *mut c_void, file: *mut c_void, major: u32, minor: u32) -> c_long {
     let p = this(p);
     let c = SaveFile { physics: p, file };
     // SAFETY: the record is the physics'; `c` outlives the call
@@ -1054,8 +1032,7 @@ pub unsafe extern "C" fn ee_physics_load(p: *mut c_void, file: *mut c_void, majo
 ///
 /// # Safety
 /// As [`ee_physics_load`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_physics_save(p: *mut c_void, file: *mut c_void, _major: u32, _minor: u32) -> c_long {
+pub unsafe fn ee_physics_save(p: *mut c_void, file: *mut c_void, _major: u32, _minor: u32) -> c_long {
     let p = this(p);
     let c = SaveFile { physics: p, file };
     // SAFETY: as `ee_physics_load`
@@ -1069,8 +1046,7 @@ static LOADED_SEED: AtomicU32 = AtomicU32::new(0);
 static LOADED_SEED_PENDING: AtomicBool = AtomicBool::new(false);
 
 /// A loaded game's seed, put back at its first tick.
-#[no_mangle]
-pub extern "C" fn ee_physics_loaded_seed(seed: u32) {
+pub fn ee_physics_loaded_seed(seed: u32) {
     LOADED_SEED.store(seed, Ordering::Relaxed);
     LOADED_SEED_PENDING.store(true, Ordering::Relaxed);
 }
@@ -2161,24 +2137,20 @@ fn this(p: *mut c_void) -> P {
     p as P
 }
 
-#[no_mangle]
-pub extern "C" fn ee_physics_init(p: *mut c_void) {
+pub fn ee_physics_init(p: *mut c_void) {
     init(this(p))
 }
 
-#[no_mangle]
-pub extern "C" fn ee_physics_clear_server_messages(p: *mut c_void) {
+pub fn ee_physics_clear_server_messages(p: *mut c_void) {
     clear_server_messages(this(p))
 }
 
-#[no_mangle]
-pub extern "C" fn ee_physics_flush_world(p: *mut c_void) {
+pub fn ee_physics_flush_world(p: *mut c_void) {
     flush_world(this(p))
 }
 
 /// `RunOwedTicks`: every owed tick, draining the input queue for more whenever none are left.
-#[no_mangle]
-pub extern "C" fn ee_physics_run_owed_ticks(p: *mut c_void) {
+pub fn ee_physics_run_owed_ticks(p: *mut c_void) {
     let p = this(p);
     if get!(rec(p), mTicksToProcess) == 0 {
         drain_input(p);
@@ -2191,13 +2163,11 @@ pub extern "C" fn ee_physics_run_owed_ticks(p: *mut c_void) {
     }
 }
 
-#[no_mangle]
-pub extern "C" fn ee_physics_end_game(p: *mut c_void, victory: bool) {
+pub fn ee_physics_end_game(p: *mut c_void, victory: bool) {
     end_game(this(p), victory)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_physics_out_of_synch_checksum(p: *mut c_void, dump: bool, flags: c_ulong) -> c_ulong {
+pub fn ee_physics_out_of_synch_checksum(p: *mut c_void, dump: bool, flags: c_ulong) -> c_ulong {
     out_of_synch_checksum(this(p), dump, flags)
 }
 
@@ -2205,8 +2175,7 @@ pub extern "C" fn ee_physics_out_of_synch_checksum(p: *mut c_void, dump: bool, f
 ///
 /// # Safety
 /// `out` has room for `capacity` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_physics_time_string(p: *mut c_void, out: *mut c_char, capacity: usize) {
+pub unsafe fn ee_physics_time_string(p: *mut c_void, out: *mut c_char, capacity: usize) {
     let text = time_string(this(p));
     let n = text.len().min(capacity.saturating_sub(1));
     // SAFETY: the caller's guarantee
@@ -2220,8 +2189,7 @@ pub unsafe extern "C" fn ee_physics_time_string(p: *mut c_void, out: *mut c_char
 ///
 /// # Safety
 /// Both outputs are writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_physics_minutes_and_seconds(
+pub unsafe fn ee_physics_minutes_and_seconds(
     p: *mut c_void,
     minutes: *mut c_ulong,
     seconds: *mut c_ulong,
@@ -2236,54 +2204,36 @@ pub unsafe extern "C" fn ee_physics_minutes_and_seconds(
     }
 }
 
-#[no_mangle]
 pub extern "C" fn ee_physics_unit_swap_kind(p: *mut c_void, unit: *mut c_void) -> c_long {
     unit_swap_kind(this(p), unit as P)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_physics_handle_message(
-    p: *mut c_void,
-    message: u32,
-    parameter1: *mut c_void,
-    _parameter2: *mut c_void,
-) {
+pub fn ee_physics_handle_message(p: *mut c_void, message: u32, parameter1: *mut c_void, _parameter2: *mut c_void) {
     handle_message(this(p), message, parameter1 as usize)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_physics_idle(p: *mut c_void) {
+pub fn ee_physics_idle(p: *mut c_void) {
     idle(this(p))
 }
 
-#[no_mangle]
-pub extern "C" fn ee_physics_tick(p: *mut c_void) {
+pub fn ee_physics_tick(p: *mut c_void) {
     tick(this(p))
 }
 
-#[no_mangle]
-pub extern "C" fn ee_physics_queue_message(p: *mut c_void, message: *mut c_void) {
+pub fn ee_physics_queue_message(p: *mut c_void, message: *mut c_void) {
     queue_message(this(p), message as P)
-}
-
-#[no_mangle]
-pub extern "C" fn ee_physics_report_statistics(p: *mut c_void) {
-    report_statistics(this(p))
 }
 
 /// `PostAutoSave` (0x50a), `PostShowDialogMessage` (0x508), `PostInit` (0x509): the message posted to the physics
 /// thread -> the post's result (0 with no thread).
-#[no_mangle]
-pub extern "C" fn ee_physics_post(p: *mut c_void, message: u32) -> c_long {
+pub fn ee_physics_post(p: *mut c_void, message: u32) -> c_long {
     h(O::ThreadPost, this(p), &[message as i64]) as c_long
 }
 
-#[no_mangle]
-pub extern "C" fn ee_physics_update_timing(p: *mut c_void) {
+pub fn ee_physics_update_timing(p: *mut c_void) {
     update_timing(this(p))
 }
 
-#[no_mangle]
 pub extern "C" fn ee_physics_queue_unit_swap(p: *mut c_void, old: *mut c_void, new: *mut c_void) {
     queue_unit_swap(this(p), old as P, new as P)
 }

@@ -63,8 +63,7 @@ pub(crate) mod ffi {
     use crate::screens::game_cpp::Ffi;
 
     /// `EEUICCommandUnits`' constructor's body after the record and the display mode.
-    #[no_mangle]
-    pub extern "C" fn ee_screens_cu_construct(cu: usize, listener: usize) {
+    pub fn ee_screens_cu_construct(cu: usize, listener: usize) {
         super::construct(&mut Ffi, cu, listener)
     }
     /// `~EEUICCommandUnits`' body.

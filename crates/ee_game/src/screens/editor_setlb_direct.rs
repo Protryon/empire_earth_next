@@ -502,22 +502,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
 #[repr(transparent)]
 struct StagedTerrainLine(EeScreensSeTerrainLine);
 
-extern "C" {
-    fn ee_ui_make_list_box_raw(
-        id: c_ulong,
-        ops: *const ee_ui::listobj::EeUiLineOps,
-        data: *const c_void,
-        count: usize,
-        line_size: usize,
-        line_height: c_ulong,
-        auto_select: bool,
-        rect: ee_ui::rect::UiRect,
-        form: *mut c_void,
-        index: c_ulong,
-        border: c_ulong,
-        kind: ee_ui::listobj::EeUiListKind,
-    ) -> *mut c_void;
-}
+use ee_ui::lle_make::ee_ui_make_list_box_raw;
 
 // SAFETY: only accessed under `STAGED_LINES` mutex on the UI thread
 unsafe impl Send for StagedTerrainLine {}
@@ -534,7 +519,7 @@ impl Drop for StagedTerrainLine {
 static STAGED_LINES: Mutex<Vec<StagedTerrainLine>> = Mutex::new(Vec::new());
 static STAGED_COLORS: Mutex<Vec<Vec<[f32; 3]>>> = Mutex::new(Vec::new());
 
-unsafe extern "C" fn terrain_line_make() -> *mut c_void {
+extern "C" fn terrain_line_make() -> *mut c_void {
     Box::into_raw(Box::new(EeScreensSeTerrainLine {
         name: EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
         texture: 0,
@@ -579,11 +564,11 @@ unsafe extern "C" fn terrain_line_assign(to: *mut c_void, from: *const c_void) {
     }
 }
 
-unsafe extern "C" fn null_line_text(_: *const c_void) -> *const core::ffi::c_char {
+extern "C" fn null_line_text(_: *const c_void) -> *const core::ffi::c_char {
     core::ptr::null()
 }
 
-unsafe extern "C" fn null_line_from_text(_: *const core::ffi::c_char) -> *mut c_void {
+extern "C" fn null_line_from_text(_: *const core::ffi::c_char) -> *mut c_void {
     core::ptr::null_mut()
 }
 
@@ -623,7 +608,7 @@ unsafe fn color_line_drop_buf(c: &mut ColorLine) {
     }
 }
 
-unsafe extern "C" fn color_line_make() -> *mut c_void {
+extern "C" fn color_line_make() -> *mut c_void {
     Box::into_raw(Box::new(ColorLine { first: core::ptr::null(), last: core::ptr::null(), end: core::ptr::null() }))
         .cast()
 }

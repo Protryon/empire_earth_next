@@ -309,8 +309,7 @@ pub fn register_control_kinds(f: ControlKindFn) {
 ///
 /// # Safety
 /// `fields` the live control's record, `control` the control (`UIControl*`).
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_control_kind_virt(
+pub unsafe fn ee_ui_control_kind_virt(
     fields: *const EeUiControlFields,
     control: *mut c_void,
     slot: EeUiControlSlot,
@@ -326,8 +325,7 @@ pub unsafe extern "C" fn ee_ui_control_kind_virt(
 ///
 /// # Safety
 /// `fields` a live control's record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_control_type(fields: *const EeUiControlFields) -> c_ulong {
+pub unsafe fn ee_ui_control_type(fields: *const EeUiControlFields) -> c_ulong {
     use crate::ids::UIControlType as T;
     use EeUiControlKind as K;
     // SAFETY: the contract
@@ -349,12 +347,7 @@ pub unsafe extern "C" fn ee_ui_control_type(fields: *const EeUiControlFields) ->
 ///
 /// # Safety
 /// `fields` the live control's record, `control` the control (`UIControl*`), `f` four floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_control_set_rectangle(
-    fields: *mut EeUiControlFields,
-    control: *mut c_void,
-    f: *mut f32,
-) {
+pub unsafe fn ee_ui_control_set_rectangle(fields: *mut EeUiControlFields, control: *mut c_void, f: *mut f32) {
     // SAFETY: the contract
     if unsafe { (*fields).mControlKind }.is_a(EeUiControlKind::TextLabel) {
         // SAFETY: four floats
@@ -372,8 +365,7 @@ pub unsafe extern "C" fn ee_ui_control_set_rectangle(
 ///
 /// # Safety
 /// `fields` a live control's record or NULL (false).
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_control_is(fields: *const EeUiControlFields, class: EeUiControlKind) -> bool {
+pub unsafe fn ee_ui_control_is(fields: *const EeUiControlFields, class: EeUiControlKind) -> bool {
     // SAFETY: the contract
     !fields.is_null() && unsafe { (*fields).mControlKind }.is_a(class)
 }
@@ -907,8 +899,7 @@ pub unsafe extern "C" fn ee_ui_control_release(rec: *mut EeUiControlFields) {
 ///
 /// # Safety
 /// `rec` is a live record [`ee_ui_control_init`] set up; `f` is NULL or four live floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_control_call(
+pub unsafe fn ee_ui_control_call(
     rec: *mut EeUiControlFields,
     call: EeUiControlCall,
     a: isize,

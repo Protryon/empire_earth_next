@@ -457,7 +457,7 @@ pub fn run<H: CkHost + ?Sized>(h: &mut H, what: i32, a: u64, b: u64, c: i64, d: 
 }
 
 #[cfg(not(test))]
-pub(crate) mod game {
+pub mod game {
     use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -538,8 +538,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// The objects are live game objects.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_ck_body(what: i32, a: u64, b: u64, c: i64, d: i64) -> i64 {
+    pub unsafe fn ee_units_ck_body(what: i32, a: u64, b: u64, c: i64, d: i64) -> i64 {
         run(&mut Game, what, a, b, c, d)
     }
 }

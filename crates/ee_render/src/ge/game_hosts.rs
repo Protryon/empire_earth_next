@@ -69,9 +69,8 @@ unsafe extern "C" fn GEObjectHost(_: *mut c_void, _: EeGeObjOp, _: *mut c_void, 
 /// `GEBitmap()` over the game's vertex host.
 ///
 /// # Safety
-/// `owner` is the C++ bitmap, live until `ee_ge_bmp_destroy`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_game_bmp_new(owner: *mut c_void) -> *mut EeGeBitmap {
+/// `owner` is the C++ bitmap, live until `crate::ge::bmpobj::EeGeBitmap::destroy`.
+pub unsafe fn ee_ge_game_bmp_new(owner: *mut c_void) -> *mut EeGeBitmap {
     // SAFETY: the caller's contract; the game's host
     unsafe { ee_ge_bmp_new(GEVertexHost, owner) }
 }
@@ -80,8 +79,7 @@ pub unsafe extern "C" fn ee_ge_game_bmp_new(owner: *mut c_void) -> *mut EeGeBitm
 ///
 /// # Safety
 /// As [`ee_ge_game_bmp_new`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_game_prim_new(owner: *mut c_void, kind: EeGePrimKind) -> *mut EeGePrim {
+pub unsafe fn ee_ge_game_prim_new(owner: *mut c_void, kind: EeGePrimKind) -> *mut EeGePrim {
     // SAFETY: as above
     unsafe { ee_ge_prim_new(GEVertexHost, owner, kind) }
 }
@@ -90,8 +88,7 @@ pub unsafe extern "C" fn ee_ge_game_prim_new(owner: *mut c_void, kind: EeGePrimK
 ///
 /// # Safety
 /// As [`ee_ge_game_bmp_new`]; the pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_game_prim_new_line(
+pub unsafe fn ee_ge_game_prim_new_line(
     owner: *mut c_void,
     start: *const Ge2DPoint,
     end: *const Ge2DPoint,
@@ -107,8 +104,7 @@ pub unsafe extern "C" fn ee_ge_game_prim_new_line(
 ///
 /// # Safety
 /// `owner` is the C++ text, live until `ee_ge_text_destroy`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_game_text_new(owner: *mut c_void, font: *mut c_void) -> *mut EeGeText {
+pub unsafe fn ee_ge_game_text_new(owner: *mut c_void, font: *mut c_void) -> *mut EeGeText {
     // SAFETY: as above
     unsafe { ee_ge_text_new(GEObjectHost, owner, font) }
 }
@@ -117,8 +113,7 @@ pub unsafe extern "C" fn ee_ge_game_text_new(owner: *mut c_void, font: *mut c_vo
 ///
 /// # Safety
 /// `owner` is the C++ material, live until `ee_ge_mat_destroy`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_game_mat_new(owner: *mut c_void, screens: c_ulong, lods: c_ulong) -> *mut EeGeMat {
+pub unsafe fn ee_ge_game_mat_new(owner: *mut c_void, screens: c_ulong, lods: c_ulong) -> *mut EeGeMat {
     // SAFETY: as above
     unsafe { ee_ge_mat_new(GEObjectHost, owner, screens, lods) }
 }
@@ -127,8 +122,7 @@ pub unsafe extern "C" fn ee_ge_game_mat_new(owner: *mut c_void, screens: c_ulong
 ///
 /// # Safety
 /// `owner` is the C++ font, live until `ee_ge_font_destroy`; `name` is a `UString`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_game_font_new(
+pub unsafe fn ee_ge_game_font_new(
     owner: *mut c_void,
     name: *const c_void,
     size: c_ulong,
@@ -143,8 +137,7 @@ pub unsafe extern "C" fn ee_ge_game_font_new(
 ///
 /// # Safety
 /// `owner` is the C++ window, live until `ee_ge_win_destroy`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_game_win_new(
+pub unsafe fn ee_ge_game_win_new(
     owner: *mut c_void,
     window: *mut c_void,
     width: c_ulong,
@@ -181,11 +174,7 @@ unsafe extern "C" fn tset_dereference(texture: *mut c_void) {
 ///
 /// # Safety
 /// `owner` and `path` are live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_game_modman_new(
-    owner: *mut c_void,
-    path: *mut c_void,
-) -> *mut crate::ge::manobj::EeGeModelManager {
+pub unsafe fn ee_ge_game_modman_new(owner: *mut c_void, path: *mut c_void) -> *mut crate::ge::manobj::EeGeModelManager {
     // SAFETY: the caller's contract
     unsafe { crate::ge::manobj::ee_ge_modman_new(noop_man_host, owner, path) }
 }
@@ -194,8 +183,7 @@ pub unsafe extern "C" fn ee_ge_game_modman_new(
 ///
 /// # Safety
 /// `owner` and `path` are live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_game_texman_new(
+pub unsafe fn ee_ge_game_texman_new(
     owner: *mut c_void,
     path: *mut c_void,
 ) -> *mut crate::ge::texobj::EeGeTextureManager {
@@ -229,8 +217,7 @@ unsafe extern "C" fn tm_game_host(
 ///
 /// # Safety
 /// `owner` is the live `GETerrainMesh*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_tm_game_new(owner: *mut c_void) -> *mut crate::ge::tmobj::EeGeTerrainMesh {
+pub unsafe fn ee_ge_tm_game_new(owner: *mut c_void) -> *mut crate::ge::tmobj::EeGeTerrainMesh {
     // SAFETY: `tm_game_host` and `owner` satisfy `ee_ge_tm_new`'s contract
     unsafe { crate::ge::tmobj::ee_ge_tm_new(tm_game_host, owner) }
 }
@@ -292,11 +279,7 @@ unsafe extern "C" fn draw2d_game(
 ///
 /// # Safety
 /// `owner` is the live C++ `GERasterizer`, `name` a live `const UString*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_game_rast_new(
-    owner: *mut c_void,
-    name: *const c_void,
-) -> *mut crate::ge::rastobj::EeGeRasterizer {
+pub unsafe fn ee_ge_game_rast_new(owner: *mut c_void, name: *const c_void) -> *mut crate::ge::rastobj::EeGeRasterizer {
     #[cfg(not(test))]
     // SAFETY: the caller's contract
     unsafe {
@@ -392,8 +375,7 @@ unsafe extern "C" fn dx7_game_obj_host(
 /// # Safety
 /// `title` is a NUL-terminated C string; `out_window` is a valid pointer.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_dx7sc_game_create_window(
+pub unsafe fn ee_dx7sc_game_create_window(
     x: f32,
     y: f32,
     width: c_ulong,
@@ -439,8 +421,7 @@ pub unsafe fn ge_win_delete(win: *mut c_void) {
 /// # Safety
 /// `owner` and `base` are live.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_game_dx7r_new(
+pub unsafe fn ee_ge_game_dx7r_new(
     owner: *mut c_void,
     base: *mut crate::ge::rastobj::EeGeRasterizer,
     tnl: bool,

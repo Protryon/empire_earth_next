@@ -719,27 +719,6 @@ pub unsafe extern "C" fn ee_ui_combo_append_line(
     unsafe { c.call(EeUiComboCall::Reopen, 0, 0, core::ptr::null_mut()) };
 }
 
-/// `AppendStringArray(lines)`: as [`ee_ui_combo_append_line`] with the `count` lines at `data`, `stride` bytes apart.
-///
-/// # Safety
-/// `data` holds `count` live `UWideString`s.
-pub unsafe extern "C" fn ee_ui_combo_append_lines(
-    combo: *const EeUiCombo,
-    list: *const crate::listobj::EeUiList,
-    data: *const c_void,
-    count: usize,
-    stride: usize,
-) {
-    let Some(c) = COMBOS.get(combo) else {
-        return;
-    };
-    Bridge(&c).act(EeUiComboAct::SetDirty, 0, 0);
-    // SAFETY: the contract
-    unsafe { crate::listobj::ee_ui_list_append_n(list, data, count, stride) };
-    // SAFETY: live
-    unsafe { c.call(EeUiComboCall::Reopen, 0, 0, core::ptr::null_mut()) };
-}
-
 /// `GetCurrentSelection(out)`: the selection in `out`; OK unless it is -1 (kErrorFailed).
 ///
 /// # Safety

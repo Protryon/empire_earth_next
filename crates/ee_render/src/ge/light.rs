@@ -113,22 +113,11 @@ impl Default for EeGeLight {
     }
 }
 
-/// `GELight()`.
-///
-/// # Safety
-/// `l` is valid for a write.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_light_init(l: *mut EeGeLight) {
-    // SAFETY: the caller's contract
-    unsafe { l.write(EeGeLight::new()) };
-}
-
 /// `SetColor(inColor)`.
 ///
 /// # Safety
 /// `l` is live; `color` points at three floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_light_set_color(l: *mut EeGeLight, color: *const [f32; 3]) {
+pub unsafe fn ee_ge_light_set_color(l: *mut EeGeLight, color: *const [f32; 3]) {
     // SAFETY: the caller's contract
     unsafe { (*l).set_color(*color) };
 }
@@ -137,8 +126,7 @@ pub unsafe extern "C" fn ee_ge_light_set_color(l: *mut EeGeLight, color: *const 
 ///
 /// # Safety
 /// `l` is live; `direction` points at three floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_light_set_direction(l: *mut EeGeLight, direction: *const [f32; 3]) {
+pub unsafe fn ee_ge_light_set_direction(l: *mut EeGeLight, direction: *const [f32; 3]) {
     // SAFETY: the caller's contract
     unsafe { (*l).set_direction(*direction) };
 }
@@ -147,8 +135,7 @@ pub unsafe extern "C" fn ee_ge_light_set_direction(l: *mut EeGeLight, direction:
 ///
 /// # Safety
 /// `l` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_light_set_intensity(l: *mut EeGeLight, intensity: f32) {
+pub unsafe fn ee_ge_light_set_intensity(l: *mut EeGeLight, intensity: f32) {
     // SAFETY: the caller's contract
     unsafe { (*l).set_intensity(intensity) };
 }

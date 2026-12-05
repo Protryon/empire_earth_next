@@ -735,13 +735,7 @@ fn load_png(io: &Io) -> c_long {
 ///
 /// # Safety
 /// `host` serves the surface and the file; both are live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_of_surf_load(
-    host: EeOfSurfHostFn,
-    surface: *mut c_void,
-    file: *mut c_void,
-    kind: u8,
-) -> c_long {
+pub unsafe fn ee_of_surf_load(host: EeOfSurfHostFn, surface: *mut c_void, file: *mut c_void, kind: u8) -> c_long {
     let io = Io { host, surface, file };
     match kind {
         K_IMAGE_FILE_JPG => load_jpg(&io),
@@ -755,13 +749,7 @@ pub unsafe extern "C" fn ee_of_surf_load(
 ///
 /// # Safety
 /// As `ee_of_surf_load`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_of_surf_save(
-    host: EeOfSurfHostFn,
-    surface: *mut c_void,
-    file: *mut c_void,
-    kind: u8,
-) -> c_long {
+pub unsafe fn ee_of_surf_save(host: EeOfSurfHostFn, surface: *mut c_void, file: *mut c_void, kind: u8) -> c_long {
     let io = Io { host, surface, file };
     match kind {
         K_IMAGE_FILE_BMP => save_bmp(&io),
@@ -776,8 +764,7 @@ pub unsafe extern "C" fn ee_of_surf_save(
 ///
 /// # Safety
 /// `host` serves the file; `out` holds three values.
-#[no_mangle]
-pub unsafe extern "C" fn ee_of_surf_attributes(
+pub unsafe fn ee_of_surf_attributes(
     host: EeOfSurfHostFn,
     file: *mut c_void,
     kind: u8,

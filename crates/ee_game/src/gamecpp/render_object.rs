@@ -30,7 +30,6 @@ use ee_render::gfx::scene::{self, EeGfxSceneClocks, EeGfxSceneFade};
 use ee_render::gfx::walk::EeGfxDrawnHost;
 use ee_sim::world::{UnitView, WorldRead};
 
-use ee_render::ge::tmobj::ee_ge_tm_update_visible_terrain;
 use ee_render::geval::values::ee_ge_viewport_copy;
 use ee_render::geval::viewport_ffi::{
     ee_ge_viewport_set_camera, ee_ge_viewport_set_depth_range, ee_ge_viewport_set_rear,
@@ -328,8 +327,7 @@ fn model_in_view(model: P, t: &GeTransformation, scale: f32) -> bool {
 
 /// EEInitialiseScene: the light and the time-of-day colour, the fade and letterbox, the scene's flags, the effect
 /// queues, the render units' bars, once per scene, and the shared bitmap.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_ro_initialise_scene() {
+pub fn ee_gamecpp_ro_initialise_scene() {
     if SCENE_INITIALISED.load(Relaxed) {
         return;
     }
@@ -360,8 +358,7 @@ pub extern "C" fn ee_gamecpp_ro_initialise_scene() {
 
 /// EEReleaseScene: the effect queues' references dropped, the render pools and lists emptied, the shared bitmap
 /// released and the unit picker reset (only after EEInitialiseScene).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_ro_release_scene() {
+pub fn ee_gamecpp_ro_release_scene() {
     if !SCENE_INITIALISED.load(Relaxed) {
         return;
     }
@@ -433,8 +430,7 @@ fn unload_ghost_records() {
 }
 
 /// EEStartLetterboxOut / EEStartLetterboxIn over a number of frames (at once for 0).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_ro_letterbox(out: bool, frames: c_ulong) {
+pub fn ee_gamecpp_ro_letterbox(out: bool, frames: c_ulong) {
     // SAFETY: the fade state and gF4BE374
     unsafe {
         let zoom = *std::ptr::addr_of_mut!(super::globals::gF4BE374);
@@ -573,8 +569,7 @@ pub extern "C" fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
 
 /// EERenderObject::Fn10E8D1: the terrain pass's set-up: the frame's scene state, the space-cliff textures, the
 /// visible terrain and its lighting, then the camera transform (at most every 100 ms while the camera follows).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_ro_fn10e8d1(ro: *mut c_void) {
+pub fn ee_gamecpp_ro_fn10e8d1(ro: *mut c_void) {
     let last = {
         let mut s = TERRAIN_LAST.lock().unwrap();
         *s.get_or_insert_with(now)
@@ -600,7 +595,13 @@ pub extern "C" fn ee_gamecpp_ro_fn10e8d1(ro: *mut c_void) {
             };
         }
         // SAFETY: the world's map's mesh and the rasterizer's viewport
-        unsafe { ee_ge_tm_update_visible_terrain(world_mesh().cast_mut(), viewport, orthographic()) };
+        unsafe {
+            ee_render::ge::tmobj::EeGeTerrainMesh::update_visible_terrain(
+                world_mesh().cast_mut(),
+                viewport,
+                orthographic(),
+            )
+        };
         apply_lighting(EeGfxLighting::Terrain);
         rast().light_terrain(world_mesh());
     }
@@ -638,8 +639,7 @@ fn load_cliff_textures() {
 ///
 /// # Safety
 /// `name` is a NUL-terminated path, `load` a readable `EeGfxTextureLoad`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_ro_load_texture(name: *const u8, load: *const c_void) -> *mut c_void {
+pub unsafe fn ee_gamecpp_ro_load_texture(name: *const u8, load: *const c_void) -> *mut c_void {
     // SAFETY: the function's contract (an EeGfxTextureLoad)
     let l = unsafe { &*(load as *const EeGfxTextureLoad) };
     let description = TextureDescription {
@@ -685,8 +685,7 @@ pub extern "C" fn ee_gamecpp_ro_queue_effects(_ro: *mut c_void) {
 
 /// The lighting set-ups (SetSceneFog, SetLightingOff, SetTerrainLighting, the raster table's): ee_gfx lighting.rs's
 /// rasterizer calls over the environment, applied in order.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_ro_lighting(kind: u32) {
+pub fn ee_gamecpp_ro_lighting(kind: u32) {
     let kind = match kind {
         0 => EeGfxLighting::SceneFog,
         1 => EeGfxLighting::FogOff,
@@ -759,15 +758,13 @@ fn apply_lighting(kind: EeGfxLighting) {
 ///
 /// # Safety
 /// `location` is a readable point (three floats).
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_ro_fog_factor(location: *const f32, fog: u32) -> f32 {
+pub unsafe fn ee_gamecpp_ro_fog_factor(location: *const f32, fog: u32) -> f32 {
     // SAFETY: the function's contract
     let p = unsafe { *(location as *const Ge3DPoint) };
     super::picker::fog_factor(p, fog as c_ulong)
 }
 
 /// The raster table's depth_range: the main viewport's depth range, then the viewport set on the rasterizer.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_ro_depth_range(near_z: f32, far_z: f32) {
     let viewport = frame_viewport();
     // SAFETY: the frame's viewport (graphics thread)
@@ -779,8 +776,7 @@ pub extern "C" fn ee_gamecpp_ro_depth_range(near_z: f32, far_z: f32) {
 ///
 /// # Safety
 /// The pointers are valid (`point` three floats).
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_ro_screen_point(point: *const f32, x: *mut f32, y: *mut f32) {
+pub unsafe fn ee_gamecpp_ro_screen_point(point: *const f32, x: *mut f32, y: *mut f32) {
     let mut out = Ge2DPoint::default();
     // SAFETY: the frame's viewport, the function's contract
     unsafe {
@@ -800,8 +796,7 @@ pub unsafe extern "C" fn ee_gamecpp_ro_screen_point(point: *const f32, x: *mut f
 ///
 /// # Safety
 /// `text` is NUL-terminated.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_ro_draw_text(x: f32, y: f32, text: *const u8, red: f32, green: f32, blue: f32) {
+pub unsafe fn ee_gamecpp_ro_draw_text(x: f32, y: f32, text: *const u8, red: f32, green: f32, blue: f32) {
     let rect = view_rectangle(rast().viewport());
     let t = hp(O::RoTextNew, 0, &[]);
     h(O::RoTextSetTransparent, t, &[]);
@@ -819,7 +814,6 @@ pub unsafe extern "C" fn ee_gamecpp_ro_draw_text(x: f32, y: f32, text: *const u8
 
 /// The raster table's screen_line (EEE3DMarchingLine::DrawPass4, 0xf3c68): a GELine between two screen points, its
 /// opacity per vertex.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_ro_screen_line(x0: f32, y0: f32, x1: f32, y1: f32, opacity0: f32, opacity1: f32) -> i32 {
     let line = super::Owned::new(O::RoGeLineNew, O::RoGeLineDelete);
     hf(O::RoGeLineStart, line.0, &[], &[x0, y0]);
@@ -829,7 +823,6 @@ pub extern "C" fn ee_gamecpp_ro_screen_line(x0: f32, y0: f32, x1: f32, y1: f32, 
 }
 
 /// The raster table's rear_clipping: the main viewport's rear clipping distance set, the old one answered.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_ro_rear_clipping(distance: f32) -> f32 {
     let viewport = frame_viewport();
     let old = rear_clipping(viewport);
@@ -1674,8 +1667,7 @@ fn draw_ground_circle(location: &GeTransformation, radius: f32, mode: c_long) {
 /// FNV-1a over the current player and its viewed units, every tile of the visible rows (its sight and remembered
 /// units) and every unit on them (its id, hit points, resource, and a complex unit's location, frame, animation,
 /// command, build state and selection).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_ro_world_key() -> u64 {
+pub fn ee_gamecpp_ro_world_key() -> u64 {
     let mut key = Fnv::new();
     let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     key.add(h(O::RoPlayerId, player, &[]) as u32);
@@ -1751,8 +1743,7 @@ impl Fnv {
 // the member functions' forwarders (EERenderObject.cpp)
 
 /// EERenderObject::FillUnit et al. are FillRenderLists' own; the scene's pieces the C++ still names.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_ro_light_fade(down: bool, frames: c_ulong) {
+pub fn ee_gamecpp_ro_light_fade(down: bool, frames: c_ulong) {
     // SAFETY: the fade state
     unsafe { scene::start_fade(&mut *(hp(O::RoSceneFade, 0, &[]) as *mut EeGfxSceneFade), down, frames as u32) }
 }

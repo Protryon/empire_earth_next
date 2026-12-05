@@ -19,12 +19,10 @@ use super::sim_ops::{h, hd, hf, ht, EeSimDriverSim as O, UiLock};
 
 /// cbindgen:ignore
 mod sys {
-    extern "C" {
-        pub fn ee_units_select_pick_sweep();
-        pub fn ee_units_fill_sweep();
-        pub fn ee_netmsg_capture_decision_sweep(rates: *const f32);
-        pub fn ee_combat_capture_fold_flush();
-    }
+    pub(crate) use ee_sim::combat::capture_fold::game::ee_combat_capture_fold_flush;
+    pub(crate) use ee_sim::netmsg::decisions::ee_netmsg_capture_decision_sweep;
+    pub(crate) use ee_sim::units::pick_sweep::game::ee_units_fill_sweep;
+    pub(crate) use ee_sim::units::pick_sweep::game::ee_units_select_pick_sweep;
 }
 
 use crate::gamecpp::{calamity_capture, cheats, msg_capture, stats_capture, tech_capture, weather};
@@ -42,8 +40,7 @@ fn capture_only(tag: i64) {
 
 /// `EECombatCaptureFlush`.
 fn combat_flush() {
-    // SAFETY: the folders' partial batches written
-    unsafe { sys::ee_combat_capture_fold_flush() };
+    sys::ee_combat_capture_fold_flush();
 }
 
 const TRIGGER_EVENT: i64 = 0x3f0; // kControlTriggerButtonUp

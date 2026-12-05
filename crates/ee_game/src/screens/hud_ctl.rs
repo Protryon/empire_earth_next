@@ -155,8 +155,7 @@ pub const fn rc_mask(kind: u32) -> u32 {
 
 /// The control class of a Rust control of the kind (`EEUIRustControl`'s constructor sets the control's
 /// `EeUiControlKind`, LLE/UI round 10).
-#[no_mangle]
-pub extern "C" fn ee_screens_rc_control_kind(kind: u32) -> ee_ui::controlobj::EeUiControlKind {
+pub fn ee_screens_rc_control_kind(kind: u32) -> ee_ui::controlobj::EeUiControlKind {
     use ee_ui::controlobj::EeUiControlKind as C;
     match kind {
         EE_SCREENS_RC_PING => C::Ping,
@@ -170,8 +169,7 @@ pub extern "C" fn ee_screens_rc_control_kind(kind: u32) -> ee_ui::controlobj::Ee
 }
 
 /// The control class of an upgrade button of the kind (`EEUIBUpgrade`'s constructor).
-#[no_mangle]
-pub extern "C" fn ee_screens_upk_control_kind(kind: u32) -> ee_ui::controlobj::EeUiControlKind {
+pub fn ee_screens_upk_control_kind(kind: u32) -> ee_ui::controlobj::EeUiControlKind {
     use crate::screens::upgrade::{EE_SCREENS_UPK_ATTRIBUTE, EE_SCREENS_UPK_STATUS_BAR};
     use ee_ui::controlobj::EeUiControlKind as C;
     match kind {

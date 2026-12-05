@@ -220,8 +220,7 @@ fn write_settings(s: P, game_options: bool) -> c_long {
 }
 
 /// `IsNotKorean`: neither the game resources' language nor the system's is Korean.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_prefs_is_not_korean() -> bool {
+pub fn ee_gamecpp_prefs_is_not_korean() -> bool {
     // gResource->GetLanguage(): the strings' language, else the system's (lle/UResourceFile.h)
     let os = i64::from(ee_base::util::system::ee_util_os_language());
     let strings = i64::from(ee_base::util::strings::ee_util_resource_strings_language());
@@ -240,8 +239,7 @@ pub fn texture_pack(resolution: c_long) -> (Option<&'static CStr>, c_long, c_lon
 }
 
 /// `EESetTextureResolution`.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_prefs_texture_resolution(resolution: c_long) {
+pub fn ee_gamecpp_prefs_texture_resolution(resolution: c_long) {
     let (directory, shift, drop) = texture_pack(resolution);
     let directory = directory.map_or(std::ptr::null(), |d| d.as_ptr());
     // SAFETY: NULL or a NUL-ended name
@@ -249,8 +247,7 @@ pub extern "C" fn ee_gamecpp_prefs_texture_resolution(resolution: c_long) {
 }
 
 /// `EEApplyPortSettings`: the port's settings to the camera, the renderer and the mixer.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_prefs_apply_port(settings: *mut c_void) {
+pub fn ee_gamecpp_prefs_apply_port(settings: *mut c_void) {
     let s = *fields(settings as P);
     crate::gamecpp::globals::set!(gCameraMaxZoom, s.mMaximumZoomOut as f32 / 100.0f32);
     sys::render_percent(s.mRenderResolution as _);
@@ -264,8 +261,7 @@ pub extern "C" fn ee_gamecpp_prefs_apply_port(settings: *mut c_void) {
 /// `EEGamePreferences::Load` but its full-screen line: every setting read from config.yaml (the default written
 /// for each missing value; no blood in Korean), the settings that are not stored, the port's switches, then the
 /// game options -> their result.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_prefs_load(prefs: *mut c_void) -> c_long {
+pub fn ee_gamecpp_prefs_load(prefs: *mut c_void) -> c_long {
     let s = prefs as P + gobj::PREFS_SETTINGS;
     let defaults = default_settings_object();
     read_settings(s, false);
@@ -303,8 +299,7 @@ pub extern "C" fn ee_gamecpp_prefs_load(prefs: *mut c_void) -> c_long {
 }
 
 /// `LoadGameOptions`: the last game options from config.yaml's game_options block -> 0.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_prefs_load_options(prefs: *mut c_void) -> c_long {
+pub fn ee_gamecpp_prefs_load_options(prefs: *mut c_void) -> c_long {
     read_settings(prefs as P + gobj::PREFS_SETTINGS, true);
     0
 }
@@ -330,8 +325,7 @@ pub fn set_last_lobby_options() {
 }
 
 /// `Save`: every setting, then the game options -> the first failure (0 when every value was written).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_prefs_save(prefs: *mut c_void) -> c_long {
+pub fn ee_gamecpp_prefs_save(prefs: *mut c_void) -> c_long {
     let result = write_settings(prefs as P + gobj::PREFS_SETTINGS, false);
     let options = ee_gamecpp_prefs_save_options(prefs);
     if result != 0 {
@@ -342,14 +336,12 @@ pub extern "C" fn ee_gamecpp_prefs_save(prefs: *mut c_void) -> c_long {
 }
 
 /// `SaveGameOptions` -> the first failure, else 0.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_prefs_save_options(prefs: *mut c_void) -> c_long {
+pub fn ee_gamecpp_prefs_save_options(prefs: *mut c_void) -> c_long {
     write_settings(prefs as P + gobj::PREFS_SETTINGS, true)
 }
 
 /// `SetLastGameOptions`: a new random-map game's options (load type 0) kept as the last ones, then the save.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_prefs_set_last_options(prefs: *mut c_void, options: *const c_void) {
+pub fn ee_gamecpp_prefs_set_last_options(prefs: *mut c_void, options: *const c_void) {
     // SAFETY: the options' plain members (the base)
     let load_type = unsafe { (*(options as P as *const EeAppOptionsFields)).mLoadType };
     if load_type == 0 {
@@ -360,8 +352,7 @@ pub extern "C" fn ee_gamecpp_prefs_set_last_options(prefs: *mut c_void, options:
 }
 
 /// `EEInitializeDefaultSettings`: the default player, host and Sierra names the "unknown" string, the WON password "".
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_prefs_init_defaults() {
+pub fn ee_gamecpp_prefs_init_defaults() {
     let d = default_settings_object();
     for off in [gobj::SET_HOST_GAME_NAME, gobj::SET_PLAYER_NAME, gobj::SET_SIERRA_USER_ID, gobj::SET_SIERRA_GAME_NAME] {
         wstr::resource(d + off, IDS_GAME_UNKNOWN);
@@ -375,27 +366,21 @@ pub extern "C" fn ee_gamecpp_prefs_init_defaults() {
 mod sys {
     use std::ffi::{c_char, c_long, c_ulong};
 
-    extern "C" {
-        fn gx_set_render_percent(percent: c_ulong);
-        fn gx_set_frame_limit(frames_per_second: c_long);
-        fn gx_set_texture_filtering(mode: c_ulong);
-        fn gx_set_brightness(gamma: f32);
-    }
+    use ee_render::gx::ffi::gx_set_brightness;
+    use ee_render::gx::ffi::gx_set_frame_limit;
+    use ee_render::gx::ffi::gx_set_render_percent;
+    use ee_render::gx::ffi::gx_set_texture_filtering;
     pub fn render_percent(percent: c_ulong) {
-        // SAFETY: plain values
-        unsafe { gx_set_render_percent(percent) }
+        gx_set_render_percent(percent)
     }
     pub fn frame_limit(frames_per_second: c_long) {
-        // SAFETY: as above
-        unsafe { gx_set_frame_limit(frames_per_second) }
+        gx_set_frame_limit(frames_per_second)
     }
     pub fn texture_filtering(mode: c_ulong) {
-        // SAFETY: as above
-        unsafe { gx_set_texture_filtering(mode) }
+        gx_set_texture_filtering(mode)
     }
     pub fn brightness(gamma: f32) {
-        // SAFETY: as above
-        unsafe { gx_set_brightness(gamma) }
+        gx_set_brightness(gamma)
     }
     pub fn master_volume(volume: f32) {
         ee_audio::mixer::ffi::SPIMSetMasterVolume(volume)

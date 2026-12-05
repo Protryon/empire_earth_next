@@ -171,8 +171,7 @@ pub struct EeCampaignText(Vec<u8>);
 ///
 /// # Safety
 /// `sink` is a sink the caller handed out; `bytes` holds `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_campaign_text_push(sink: *mut EeCampaignText, bytes: *const u8, length: usize) {
+pub unsafe fn ee_campaign_text_push(sink: *mut EeCampaignText, bytes: *const u8, length: usize) {
     if length != 0 {
         // SAFETY: the caller's guarantee
         unsafe { (*sink).0.extend_from_slice(std::slice::from_raw_parts(bytes, length)) };
@@ -627,13 +626,7 @@ pub fn campaign_load(campaign: P, file: &[u8], error: P, check: bool) -> bool {
 ///
 /// # Safety
 /// `file` is a C string; the objects are live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_campaign_load(
-    campaign: *mut c_void,
-    file: *const c_char,
-    error: *mut c_void,
-    check: bool,
-) -> bool {
+pub unsafe fn ee_campaign_load(campaign: *mut c_void, file: *const c_char, error: *mut c_void, check: bool) -> bool {
     // SAFETY: the caller's guarantee
     campaign_load(campaign as P, unsafe { bytes(file) }, error as P, check)
 }
@@ -1152,8 +1145,7 @@ pub fn built_in_campaign(name: &[u8]) -> c_ulong {
 /// `EECampaignFormManager::Get`: the campaign scenario selection form's manager (a `UIFormManager*`), made and
 /// attached on first use.
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_campaign_form_manager() -> *mut c_void {
+pub fn ee_campaign_form_manager() -> *mut c_void {
     use crate::screens::scr_direct::{sci_form_manager as form_manager, sci_form_set_manager as set_form_manager};
     let form = h(O::SelectForm, 0, &[]) as P;
     let mut manager = form_manager(form);
@@ -1167,8 +1159,7 @@ pub extern "C" fn ee_campaign_form_manager() -> *mut c_void {
 /// # Safety
 /// `manager` is a live `EECampaignFormManager`.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_campaign_update_checksum(manager: *mut c_void) {
+pub unsafe fn ee_campaign_update_checksum(manager: *mut c_void) {
     update_checksum(manager as P)
 }
 
@@ -1176,8 +1167,7 @@ pub unsafe extern "C" fn ee_campaign_update_checksum(manager: *mut c_void) {
 ///
 /// # Safety
 /// The objects are live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_campaign_save(campaign: *mut c_void, error: *mut c_void) -> bool {
+pub unsafe fn ee_campaign_save(campaign: *mut c_void, error: *mut c_void) -> bool {
     campaign_save(campaign as P, error as P)
 }
 
@@ -1185,8 +1175,7 @@ pub unsafe extern "C" fn ee_campaign_save(campaign: *mut c_void, error: *mut c_v
 ///
 /// # Safety
 /// The objects are live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_campaign_list_scenario_files(
+pub unsafe fn ee_campaign_list_scenario_files(
     campaign: *mut c_void,
     files: *mut c_void,
     error: *mut c_void,
@@ -1209,15 +1198,13 @@ unsafe fn bytes<'a>(text: *const c_char) -> &'a [u8] {
     }
 }
 
-#[no_mangle]
-pub extern "C" fn ee_campaign_progress_new() -> *mut EeCampaignProgress {
+pub fn ee_campaign_progress_new() -> *mut EeCampaignProgress {
     Box::into_raw(Box::default())
 }
 
 /// # Safety
 /// `p` came from `ee_campaign_progress_new` and is freed once.
-#[no_mangle]
-pub unsafe extern "C" fn ee_campaign_progress_free(p: *mut EeCampaignProgress) {
+pub unsafe fn ee_campaign_progress_free(p: *mut EeCampaignProgress) {
     if !p.is_null() {
         // SAFETY: the caller's guarantee
         drop(unsafe { Box::from_raw(p) });
@@ -1228,8 +1215,7 @@ pub unsafe extern "C" fn ee_campaign_progress_free(p: *mut EeCampaignProgress) {
 ///
 /// # Safety
 /// `p` is a live progress; `out` a live vector.
-#[no_mangle]
-pub unsafe extern "C" fn ee_campaign_progress_completed(p: *const EeCampaignProgress, out: *mut c_void) {
+pub unsafe fn ee_campaign_progress_completed(p: *const EeCampaignProgress, out: *mut c_void) {
     // SAFETY: the caller's guarantee
     let completed = unsafe { (*p).completed.clone() };
     h(O::WideClear, out as P, &[]);
@@ -1243,8 +1229,7 @@ pub unsafe extern "C" fn ee_campaign_progress_completed(p: *const EeCampaignProg
 ///
 /// # Safety
 /// `p` is a live progress; the texts are C strings.
-#[no_mangle]
-pub unsafe extern "C" fn ee_campaign_progress_load(
+pub unsafe fn ee_campaign_progress_load(
     p: *mut EeCampaignProgress,
     user: *const c_char,
     campaign: *const c_char,
@@ -1259,8 +1244,7 @@ pub unsafe extern "C" fn ee_campaign_progress_load(
 ///
 /// # Safety
 /// As `ee_campaign_progress_load`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_campaign_progress_restore(
+pub unsafe fn ee_campaign_progress_restore(
     p: *mut EeCampaignProgress,
     user: *const c_char,
     campaign: *const c_char,

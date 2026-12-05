@@ -13,9 +13,7 @@ use crate::gx::abi::{
 };
 use crate::gx::ffi as gxffi;
 
-extern "C" {
-    fn PlatSleep(milliseconds: u32);
-}
+use ee_base::plat_core::time::PlatSleep;
 
 /// `GXDevice*`.
 #[derive(Clone, Copy)]
@@ -70,8 +68,7 @@ pub fn device_light(device: H, index: u32) -> (c_ulong, [f32; 3], [f32; 3]) {
 
 /// `PlatSleep(0)`.
 pub fn yield_now() {
-    // SAFETY: PlatSleep is always safe to call
-    unsafe { PlatSleep(0) };
+    PlatSleep(0);
 }
 
 impl Device for RawDevice {
@@ -104,8 +101,7 @@ pub struct RawHost;
 
 impl Host for RawHost {
     fn sleep(&mut self, milliseconds: u32) {
-        // SAFETY: PlatSleep is always safe to call
-        unsafe { PlatSleep(milliseconds) }
+        PlatSleep(milliseconds)
     }
     fn record_native_error(&mut self, error: i32) {
         ee_base::error::ee_error_record_native(error as c_long as std::ffi::c_ulong);

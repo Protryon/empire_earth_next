@@ -746,21 +746,11 @@ fn texture_setup(texture: usize, k: u32) {
 
 /// cbindgen:ignore
 mod sys {
-    use core::ffi::c_void;
 
-    use core::ffi::c_char;
-
-    extern "C" {
-        pub fn ee_screenscpp_see_wrap(event: *mut c_void) -> *mut c_void;
-        pub fn ee_screenscpp_sea_new(kind: u32, object: *mut c_void, args: *const i32) -> *mut c_void;
-        pub fn ee_uicpp_texture_load_ui(
-            manager: usize,
-            name: ee_ui::lle_cpp::EeUiShimText,
-            depth: u32,
-            alpha: bool,
-        ) -> usize;
-        pub fn PlatFOpen(path: *const c_char, mode: *const c_char) -> *mut c_void;
-    }
+    pub(crate) use crate::gamecpp::editor_actions_host::sea_new as ee_screenscpp_sea_new;
+    pub(crate) use crate::gamecpp::editor_actions_host::see_wrap as ee_screenscpp_see_wrap;
+    pub(crate) use ee_base::plat_sys::file::imp::PlatFOpen;
+    pub(crate) use ee_ui::lle_cpp::gecalls::ee_uicpp_texture_load_ui;
 }
 
 /// `new EESEERust(kind)`: a Rust event of `kind` with no object, wrapped.
@@ -1368,8 +1358,7 @@ fn shell_radio(kind: u32, a: &[i64], ints: [i32; 3], form: usize, r: [f32; 4], t
 
 /// `gSefxText`'s bytes (NUL-terminated; they live until its next string): the editor's exit question
 /// (`EE_SCREENS_SEFMX_SEX + EE_SCREENS_SEX_ASK_EXIT`, the C++'s).
-#[no_mangle]
-pub extern "C" fn ee_screens_sefx_text() -> *const c_char {
+pub fn ee_screens_sefx_text() -> *const c_char {
     let mut t = SEFX_TEXT.lock().unwrap_or_else(|e| e.into_inner());
     if t.is_empty() {
         t.push(0);

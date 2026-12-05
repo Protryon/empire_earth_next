@@ -265,8 +265,7 @@ pub(crate) fn sci_delete_sound(m: usize) {
 /// # Safety
 /// `m` is a live form manager the form owned, not used again.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_form_manager_delete(m: usize) {
+pub unsafe fn ee_screens_form_manager_delete(m: usize) {
     // SAFETY: the kind word at 0 (every manager's)
     match unsafe { *(m as *const usize) } {
         // SAFETY: the contract (the kind names the maker)

@@ -43,8 +43,7 @@ impl GroupHost for Host {
 
 /// A panel group's `Refresh` or `Select` (`EE_SCREENS_GROUP_REFRESH` / `_SELECT`) for its kind, on the main game
 /// form of the form's call record `rec` (an `EEUIFMGFormCall*`).
-#[no_mangle]
-pub extern "C" fn ee_screens_group_call(rec: usize, kind: u32, call: u32) {
+pub fn ee_screens_group_call(rec: usize, kind: u32, call: u32) {
     // SAFETY: the record is the form's live call record (its head the Rust record)
     let form = unsafe { (*(rec as *const EeScreensFormCallObjects)).mForm } as usize;
     group_call(kind, call, &mut Host(form));

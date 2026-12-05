@@ -83,7 +83,6 @@ pub(crate) fn civh_variant_factor(kind: i64) -> f32 {
 }
 
 /// `civh_variant_factor` for ee_sim's scenario events (event_native.rs: was EECivilizationBuilder.cpp's shim).
-#[no_mangle]
 pub extern "C" fn ee_screenscpp_civh_variant_factor(kind: i64) -> f32 {
     civh_variant_factor(kind)
 }
@@ -350,13 +349,11 @@ pub(crate) fn civl_delete(s: usize) {
 }
 
 /// `civl_open` for ee_sim's scenario events (event_native.rs: was EECivilizationBuilder.cpp's shim).
-#[no_mangle]
 pub extern "C" fn ee_screenscpp_civl_open(s: usize) -> i32 {
     civl_open(s)
 }
 
 /// `civl_length` for ee_sim's scenario events (event_native.rs: was EECivilizationBuilder.cpp's shim).
-#[no_mangle]
 pub extern "C" fn ee_screenscpp_civl_length(s: usize, out: *mut c_ulong) -> i32 {
     // SAFETY: a live C++ file; the out number is writable
     unsafe { cppfile::file_length(s as *mut c_void, out) as i32 }
@@ -656,28 +653,11 @@ pub(crate) fn cbh_campaign_name() -> bool {
 
 /// cbindgen:ignore
 mod cb_sys {
-    use core::ffi::c_void;
-    extern "C" {
-        pub fn ee_ui_table_setup_text(table: *mut c_void, text: *mut c_void);
-        pub fn ee_ui_font_table_host(
-            obj: *mut c_void,
-            op: ee_ui::obj::EeUiOp,
-            a: isize,
-            b: isize,
-            c: isize,
-            d: isize,
-            f: *mut f32,
-        ) -> isize;
-        pub fn ee_units_player_virtual(
-            refs: *const c_void,
-            what: i32,
-            target: *mut c_void,
-            a: i64,
-            b: i64,
-            flag: bool,
-        ) -> i64;
-        pub fn ee_units_lists_add(l: *mut c_void, list: u32, item: u64);
-    }
+
+    pub(crate) use ee_sim::units::player_econ::game::ee_units_player_virtual;
+    pub(crate) use ee_sim::units::player_lists::ee_units_lists_add;
+    pub(crate) use ee_ui::lle_hosts::ee_ui_font_table_host;
+    pub(crate) use ee_ui::lle_hosts::ee_ui_table_setup_text;
 }
 
 static CB_PLAYERS: Mutex<Vec<c_ulong>> = Mutex::new(Vec::new());

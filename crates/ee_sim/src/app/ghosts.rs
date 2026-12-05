@@ -24,14 +24,12 @@ pub fn at(i: usize) -> usize {
 }
 
 /// `mGhostUnits.size()`.
-#[no_mangle]
-pub extern "C" fn ee_app_ghost_count() -> usize {
+pub fn ee_app_ghost_count() -> usize {
     count()
 }
 
 /// `mGhostUnits[i]`; NULL past the end.
-#[no_mangle]
-pub extern "C" fn ee_app_ghost_at(i: usize) -> *mut c_void {
+pub fn ee_app_ghost_at(i: usize) -> *mut c_void {
     at(i) as *mut c_void
 }
 

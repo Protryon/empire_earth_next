@@ -356,17 +356,7 @@ pub(crate) fn sbt_class(index: i64) -> usize {
 /// `class->IsLandBuilding()` (the class kinds' dispatch).
 pub(crate) fn sbt_class_is_land_building(class: usize) -> bool {
     // cbindgen:ignore
-    extern "C" {
-        fn ee_units_uck_dispatch(
-            row: usize,
-            class: *mut c_void,
-            unit: *mut c_void,
-            a: u64,
-            b: i64,
-            c: i64,
-            f: *mut f32,
-        ) -> i64;
-    }
+    use ee_sim::units::uck_dispatch::game::ee_units_uck_dispatch;
     let (row, none) = (ee_sim::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING, core::ptr::null_mut());
     // SAFETY: the live class
     unsafe { ee_units_uck_dispatch(row, class as *mut c_void, none, 0, 0, 0, core::ptr::null_mut()) != 0 }
@@ -651,50 +641,49 @@ pub(crate) fn sh_unit_id(unit: usize) -> u32 {
     r::rts(unit).mUnitID as u32
 }
 
-// ---- the unit hack (`EEUIFMGUnitHack`: its form and its Rust record; Rust-made since UI round 14)
+// ---- the unit hack (`EEUIFMGUnitHack`: the form's [`UnitHack`], Rust-made since UI round 14)
 
-use crate::screens::hud_fields::EeScreensUnitHackFields as HackF;
-use crate::screens::unit_hack::{
-    EE_SCREENS_UH_FILL_COMBO_BOX, EE_SCREENS_UH_LOAD_UNIT_DATA, EE_SCREENS_UH_PLACE_UNIT, EE_SCREENS_UH_UPDATE,
-};
-use crate::screens::unit_hack_ffi::{ee_screens_unit_hack_call, ee_screens_unit_hack_free, ee_screens_unit_hack_new};
+use crate::screens::game_cpp::Ffi;
+use crate::screens::unit_hack::UnitHack;
+use crate::screens::unit_hack_calls::FormHost;
 
 /// `mUnitHack = new EEUIFMGUnitHack(form)`.
 pub(crate) fn mf_new_unit_hack(rec: usize) {
     let form = form(rec);
-    let hack = HackF { mForm: form, mRecord: ee_screens_unit_hack_new(form).cast() };
-    objects(form).mUnitHack = Box::into_raw(Box::new(hack)).cast();
+    let hack = UnitHack::new(&mut FormHost { c: &mut Ffi, form: form as usize });
+    objects(form).mUnitHack = Box::into_raw(Box::new(hack));
 }
 /// `delete mUnitHack`.
 pub(crate) fn mfb_unit_hack_delete(form: usize) {
-    let hack = objects(form as *mut c_void).mUnitHack as *mut HackF;
+    let hack = core::mem::replace(&mut objects(form as *mut c_void).mUnitHack, core::ptr::null_mut());
     if !hack.is_null() {
-        // SAFETY: the hack mf_new_unit_hack made, deleted once (the form's destructor)
-        unsafe {
-            ee_screens_unit_hack_free((*hack).mRecord.cast());
-            drop(Box::from_raw(hack));
-        }
+        // SAFETY: the Box mf_new_unit_hack made, taken out of the form once (its destructor)
+        drop(unsafe { Box::from_raw(hack) });
     }
 }
-/// One of the form's hack's methods (`EE_SCREENS_UH_*`).
-fn hack_call(form: *mut c_void, call: u32, x: f32, y: f32) {
-    let hack = objects(form).mUnitHack as *const HackF;
-    // SAFETY: the form's live hack
-    unsafe { ee_screens_unit_hack_call((*hack).mRecord.cast(), (*hack).mForm, call, x, y) }
+/// The form's hack with its host, taken out of the form for the call (a call the host's ops re-enter finds none,
+/// as the handle table's `with` had it).
+fn with_hack(form: *mut c_void, f: impl FnOnce(&UnitHack, &mut FormHost<'_, Ffi>)) {
+    let hack = core::mem::replace(&mut objects(form).mUnitHack, core::ptr::null_mut());
+    // SAFETY: the Box mf_new_unit_hack made, out of the form while it is borrowed here
+    if let Some(h) = unsafe { hack.as_ref() } {
+        f(h, &mut FormHost { c: &mut Ffi, form: form as usize });
+        objects(form).mUnitHack = hack;
+    }
 }
 pub(crate) fn hack_update(rec: usize, x: f32, y: f32) {
-    hack_call(form(rec), EE_SCREENS_UH_UPDATE, x, y)
+    with_hack(form(rec), |hack, host| hack.update(host, [x, y]))
 }
 /// (`EEUIFMGUnitHack::Fn157269`: an empty body)
 pub(crate) fn hack_point(_rec: usize, _x: f32, _y: f32) {}
 pub(crate) fn hack_place(rec: usize, x: f32, y: f32) {
-    hack_call(form(rec), EE_SCREENS_UH_PLACE_UNIT, x, y)
+    with_hack(form(rec), |hack, host| hack.place_unit(host, [x, y]))
 }
 pub(crate) fn mf_fill_hack(rec: usize) {
-    hack_call(form(rec), EE_SCREENS_UH_FILL_COMBO_BOX, 0.0, 0.0)
+    with_hack(form(rec), |hack, host| hack.fill_combo_box(host))
 }
 pub(crate) fn ev_load_unit(form: usize) {
-    hack_call(form as *mut c_void, EE_SCREENS_UH_LOAD_UNIT_DATA, 0.0, 0.0)
+    with_hack(form as *mut c_void, |hack, host| hack.load_unit_data(host))
 }
 
 // ---- the session's and the local player's
@@ -1158,9 +1147,7 @@ pub(crate) fn mg_queue_key(unit: usize, index: u32) -> i64 {
 }
 fn cloak(what: i32, unit: usize) {
     // cbindgen:ignore
-    extern "C" {
-        fn ee_units_ck_body(what: i32, a: u64, b: u64, c: i64, d: i64) -> i64;
-    }
+    use ee_sim::units::uu_cloak::game::ee_units_ck_body;
     // SAFETY: the live unit
     unsafe { ee_units_ck_body(what, unit as u64, 0, 0, 0) };
 }
@@ -1233,26 +1220,21 @@ fn main_build<'a>() -> &'a mut GaF {
     ga(objects(main_game_form()).mBuild)
 }
 pub(crate) fn pl_main_build_gate(x: f32, y: f32, direction: i32) {
-    // SAFETY: the form's live build action
-    unsafe { gaf::ee_screens_ga_build_gate(main_build(), x, y, direction) }
+    gaf::ee_screens_ga_build_gate(main_build(), x, y, direction)
 }
 pub(crate) fn pl_main_build_wall(start_x: f32, start_y: f32, end_x: f32, end_y: f32) {
-    // SAFETY: the form's live build action
-    unsafe { gaf::ee_screens_ga_build_wall(main_build(), start_x, start_y, end_x, end_y) }
+    gaf::ee_screens_ga_build_wall(main_build(), start_x, start_y, end_x, end_y)
 }
 pub(crate) fn build_at(rec: usize, x: f32, y: f32) {
-    // SAFETY: the form's live build action
-    unsafe { gaf::ee_screens_ga_build(ga(objects(form(rec)).mBuild), x, y) }
+    gaf::ee_screens_ga_build(ga(objects(form(rec)).mBuild), x, y)
 }
 pub(crate) fn md_calamity_check(rec: usize, x: f32, y: f32) -> i64 {
-    // SAFETY: the form's live calamity action
-    unsafe { gaf::ee_screens_ga_check(ga(objects(form(rec)).mCalamity), x, y) as i64 }
+    gaf::ee_screens_ga_check(ga(objects(form(rec)).mCalamity), x, y) as i64
 }
 /// `mCalamity->Cast(mForm->GetMouseLocation())`.
 pub(crate) fn mf_calamity_cast(rec: usize) {
     let (x, y) = crate::screens::uit_direct::sh_form_mouse(form(rec) as usize);
-    // SAFETY: the form's live calamity action
-    unsafe { gaf::ee_screens_ga_cast(ga(objects(form(rec)).mCalamity), x, y) }
+    gaf::ee_screens_ga_cast(ga(objects(form(rec)).mCalamity), x, y)
 }
 /// `mScroll->Update(gMouse->mPosition)`.
 pub(crate) fn mf_scroll(rec: usize) {
@@ -1271,8 +1253,7 @@ pub(crate) fn su_click_execute(ctl: usize, x: f32, y: f32) {
     unsafe { gaf::ee_screens_ga_click_execute(ga(su(ctl).mClick), x, y, true, 1, false, 0.0, false) }
 }
 pub(crate) fn su_click(ctl: usize, mode: u32) {
-    // SAFETY: the control's live click action
-    unsafe { gaf::ee_screens_ga_select_at_mouse(ga(su(ctl).mClick), mode) }
+    gaf::ee_screens_ga_select_at_mouse(ga(su(ctl).mClick), mode)
 }
 /// `mLasso->SelectInRectangle(GERectangle(left, top, right, bottom), mode)`.
 pub(crate) fn su_lasso_in_rect(ctl: usize, left: f32, top: f32, right: f32, bottom: f32, _mode: i64) {
@@ -1298,9 +1279,7 @@ pub(crate) fn sh_paint_area(paint: usize, left: i32, top: i32, right: i32, botto
 /// `ee_units_ghost_create_gate(0.0f, gate.mUnitClass, gWorld.GetPlayer(gate.mPlayer))`.
 fn gate_ghost(gate: &crate::screens::mouse_modes::EeScreensBuildGateFields) {
     // cbindgen:ignore
-    extern "C" {
-        fn ee_units_ghost_create_gate(rotation: f32, class: *mut c_void, player: *mut c_void);
-    }
+    use ee_sim::units::ghost_make::game::ee_units_ghost_create_gate;
     // SAFETY: the placement's live class; the world's live player
     unsafe { ee_units_ghost_create_gate(0.0, gate.unit_class, r::g_player(gate.player as usize) as *mut c_void) }
 }
@@ -1362,7 +1341,7 @@ fn with_up_call<R>(button: usize, out: *mut c_void, f: impl FnOnce(*mut c_void) 
 }
 /// `button->GetDisabled()`.
 pub(crate) fn upb_disabled(button: usize) -> bool {
-    with_up_call(button, core::ptr::null_mut(), |call| crate::screens::upgrade_ffi::ee_screens_upgrade_disabled(call))
+    with_up_call(button, core::ptr::null_mut(), crate::screens::upgrade_ffi::ee_screens_upgrade_disabled)
 }
 /// `button->GetCanUpgrade(*unit, NULL)`.
 pub(crate) fn upb_can_upgrade(button: usize, unit: crate::screens::game_cpp::EeScreensShimPtrOut) -> bool {
@@ -1385,7 +1364,7 @@ pub(crate) fn sb_upgrade_cost_label(call: usize, ctl: i64, label: i64) {
 /// `button ctl->UpdateCost(mText)`.
 pub(crate) fn sb_upgrade_update_cost(call: usize, ctl: i64) {
     let out = &mut bc(call).text as *mut _ as *mut c_void;
-    with_up_call(box_control(call, ctl), out, |call| crate::screens::upgrade_ffi::ee_screens_upgrade_update_cost(call))
+    with_up_call(box_control(call, ctl), out, crate::screens::upgrade_ffi::ee_screens_upgrade_update_cost)
 }
 
 /// `gCommunications != NULL ? gCommunications->GetNumHumanPlayers() : 0`.

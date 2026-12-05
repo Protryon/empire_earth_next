@@ -961,8 +961,7 @@ pub unsafe fn ee_units_player_apply_improvement(
 ///
 /// # Safety
 /// As player.rs's `with`; the record's wonder state is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_units(
+pub unsafe fn ee_units_player_units(
     refs: *const EeUnitsPlayerRefs,
     what: u32,
     unit: *mut c_void,

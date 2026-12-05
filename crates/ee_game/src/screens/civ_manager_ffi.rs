@@ -8,8 +8,7 @@ use crate::screens::civ_manager_obj as m;
 use crate::screens::game_cpp::Ffi;
 
 /// `Load` (0), `LoadPremadeCivilizations` (1), `EECivPowersManager::Load` (2) of `file` (an `FSFile*`).
-#[no_mangle]
-pub extern "C" fn ee_screens_civm_load(file: usize, which: u32) -> c_long {
+pub fn ee_screens_civm_load(file: usize, which: u32) -> c_long {
     m::load(&mut Ffi, file, which)
 }
 
@@ -18,14 +17,12 @@ pub extern "C" fn ee_screens_civm_apply_upgrade(upgrade: u32, player: c_long) ->
 }
 
 /// `EECivPowersManager::HasPower(player, id)` (`player` an `EEPlayer*`).
-#[no_mangle]
 pub extern "C" fn ee_screens_civm_has_power(player: usize, id: c_long) -> bool {
     m::has_power(&mut Ffi, player, id)
 }
 
 /// `SplitAttribute(upgrade, category, index)`: each out written when given.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_civm_split(upgrade: u32, category: *mut c_ulong, index: *mut c_ulong) {
+pub unsafe fn ee_screens_civm_split(upgrade: u32, category: *mut c_ulong, index: *mut c_ulong) {
     let (c, i) = m::split(upgrade);
     // SAFETY: the caller's outs (or null)
     unsafe {
@@ -39,8 +36,7 @@ pub unsafe extern "C" fn ee_screens_civm_split(upgrade: u32, category: *mut c_ul
 }
 
 /// `GetCategoryNameID(category, out)`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_civm_category_name_id(category: u32, out: *mut c_long) -> bool {
+pub unsafe fn ee_screens_civm_category_name_id(category: u32, out: *mut c_long) -> bool {
     let entry = ee_sim::tech::civ::ee_tech_civ_category(category);
     if entry.is_null() {
         return false;

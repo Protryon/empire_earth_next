@@ -643,7 +643,7 @@ fn tab_of(x: &mut Sefmx, form: usize, tab: u32) -> usize {
 ///
 /// # Safety
 /// `form` is the live editor form, `entity` the event's control.
-pub unsafe fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, entity: usize, op: u32, a: u32, b: u32) -> Option<u32> {
+pub fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, entity: usize, op: u32, a: u32, b: u32) -> Option<u32> {
     use crate::screens::editor_calls::*;
     use crate::screens::editor_form::*;
     use crate::screens::scenario_editor::*;
@@ -837,7 +837,7 @@ pub unsafe fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, entity: usize, op: u
 ///
 /// # Safety
 /// `p`, `i`, `f` are the op's arguments.
-pub unsafe fn see(x: &mut Sefmx, y: &mut Sefmx, op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
+pub fn see(x: &mut Sefmx, y: &mut Sefmx, op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
     use crate::screens::editor_calls::*;
     use crate::screens::editor_events::*;
     use crate::screens::editor_form::*;
@@ -924,15 +924,11 @@ pub unsafe fn see(x: &mut Sefmx, y: &mut Sefmx, op: u32, p: [usize; 3], i: &[i32
 
 /// cbindgen:ignore
 mod sys {
-    #[cfg(not(test))]
-    use core::ffi::c_void;
 
-    extern "C" {
-        #[cfg(not(test))]
-        pub fn ee_screenscpp_see_wrap(event: *mut c_void) -> *mut c_void;
-        #[cfg(not(test))]
-        pub fn ee_screenscpp_sea_new(kind: u32, object: *mut c_void, args: *const i32) -> *mut c_void;
-    }
+    #[cfg(not(test))]
+    pub(crate) use crate::gamecpp::editor_actions_host::sea_new as ee_screenscpp_sea_new;
+    #[cfg(not(test))]
+    pub(crate) use crate::gamecpp::editor_actions_host::see_wrap as ee_screenscpp_see_wrap;
 }
 
 /// The map tab's statements answered in Rust (`gUserInterface->mRandomSeed`, `PROCESS_SELECTION`).
@@ -1443,8 +1439,7 @@ pub(crate) unsafe fn seel_host(op: u32, p: *const *mut c_void, i: *mut i32, f: *
 ///
 /// # Safety
 /// `id` and `index` are the caller's counters, `form` the live editor form.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_seup_new(id: *mut c_ulong, index: *mut c_ulong, form: *mut c_void) -> *mut c_void {
+pub unsafe fn ee_screens_seup_new(id: *mut c_ulong, index: *mut c_ulong, form: *mut c_void) -> *mut c_void {
     let mut panel = SeupPanel::default();
     unsafe { upgrade_panel(&mut cpp, &mut seupx, &mut panel, id, index, form as usize) };
     Box::into_raw(Box::new(panel)).cast()
@@ -1454,8 +1449,7 @@ pub unsafe extern "C" fn ee_screens_seup_new(id: *mut c_ulong, index: *mut c_ulo
 ///
 /// # Safety
 /// `panel` comes from `ee_screens_seup_new`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_seup_show(panel: *mut c_void, unit: *mut c_void) {
+pub unsafe fn ee_screens_seup_show(panel: *mut c_void, unit: *mut c_void) {
     // a copy: no Rust reference into the box across the C++ call
     let p = unsafe { (*(panel as *const SeupPanel)).clone() };
     upgrade_panel_show(&mut seupx, &p, unit as usize);
@@ -1465,8 +1459,7 @@ pub unsafe extern "C" fn ee_screens_seup_show(panel: *mut c_void, unit: *mut c_v
 ///
 /// # Safety
 /// `panel` comes from `ee_screens_seup_new` and is not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_seup_free(panel: *mut c_void) {
+pub unsafe fn ee_screens_seup_free(panel: *mut c_void) {
     let p = unsafe { Box::from_raw(panel as *mut SeupPanel) };
     upgrade_panel_free(&mut seupx, &p);
 }

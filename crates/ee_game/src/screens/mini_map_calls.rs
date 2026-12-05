@@ -277,8 +277,7 @@ pub(crate) mod ffi {
     use crate::screens::game_cpp::Ffi;
 
     /// `EEUIMiniMap`'s constructor's body (`rect` the `GERectangle*`).
-    #[no_mangle]
-    pub extern "C" fn ee_screens_mm_construct(map: usize, rect: usize, border: u32) {
+    pub fn ee_screens_mm_construct(map: usize, rect: usize, border: u32) {
         use crate::screens::hud_fields::EeScreensMiniMapFields as MmF;
         // the four view edges (once GELine members; the kind's destructor frees them, ctl_slots.rs)
         crate::screens::uit_direct::with_rec!(map, MiniMap, MmF, |r| r.mLines =
@@ -294,13 +293,11 @@ pub(crate) mod ffi {
         super::copy_data(&mut Ffi, map)
     }
     /// `EEUIMiniMap::LoadMedia`.
-    #[no_mangle]
-    pub extern "C" fn ee_screens_mm_load_media() {
+    pub fn ee_screens_mm_load_media() {
         super::load_media(&mut Ffi)
     }
     /// `EEUIMiniMap::UnloadMedia`.
-    #[no_mangle]
-    pub extern "C" fn ee_screens_mm_unload_media() {
+    pub fn ee_screens_mm_unload_media() {
         super::unload_media(&mut Ffi)
     }
     /// `EEUIMiniMap::DrawPolygons`.
@@ -316,8 +313,7 @@ pub(crate) mod ffi {
         super::set_location(&mut Ffi, map, x, y)
     }
     /// `EEUIMiniMap::Update` (`minimap` the `EEMiniMap*`).
-    #[no_mangle]
-    pub extern "C" fn ee_screens_mm_update(minimap: usize) {
+    pub fn ee_screens_mm_update(minimap: usize) {
         super::update_map(&mut Ffi, minimap)
     }
 }

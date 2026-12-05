@@ -34,26 +34,22 @@ fn world() -> EeAppTeamsWorld {
 }
 
 /// EEWorld::AddAlliance: two players on one team, merging in every team allied both ways with both.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_world_teams_ally(_w: *mut c_void, a: u32, b: u32) {
+pub unsafe fn ee_gamecpp_world_teams_ally(_w: *mut c_void, a: u32, b: u32) {
     unsafe { teams::ee_app_teams_ally(a, b, &world()) };
 }
 
 /// EEWorld::BreakAlliance.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_world_teams_break(_w: *mut c_void, a: u32, b: u32) {
+pub unsafe fn ee_gamecpp_world_teams_break(_w: *mut c_void, a: u32, b: u32) {
     unsafe { teams::ee_app_teams_break(a, b, &world()) };
 }
 
 /// EEWorld::RemovePlayerFromTeams.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_world_teams_remove(_w: *mut c_void, player: u32) {
+pub unsafe fn ee_gamecpp_world_teams_remove(_w: *mut c_void, player: u32) {
     unsafe { teams::ee_app_teams_remove(player, &world()) };
 }
 
 /// EEWorld::RebuildTeams: the teams from the players' mutual alliances, then Gaia at war with every player.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_world_teams_rebuild(w: *mut c_void, players: u32) {
+pub unsafe fn ee_gamecpp_world_teams_rebuild(w: *mut c_void, players: u32) {
     unsafe { teams::ee_app_teams_rebuild(players, &world()) };
     super::world::ee_gamecpp_world_gaia_stances(w);
 }
@@ -182,20 +178,20 @@ pub fn helper_save(h: P, file: Pf) -> i64 {
 ///
 /// # Safety
 /// `value` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screenscpp_team_wonder_countdown(team: u32, value: *mut c_ulong) -> usize {
-    crate::civilization::ee_gamecpp_wonder_countdown(team as usize, value) as usize
+pub unsafe fn ee_screenscpp_team_wonder_countdown(
+    team: u32,
+    value: crate::screens::game_cpp::EeScreensShimULongOut,
+) -> usize {
+    crate::civilization::ee_gamecpp_wonder_countdown(team as usize, value.0) as usize
 }
 
 /// `gWorld.GetNumTeams()`.
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_mf_num_teams() -> i64 {
+pub fn ee_screenscpp_mf_num_teams() -> i64 {
     teams::count() as i64
 }
 
 /// `gWorld.mTeams.size() > 0`.
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_mf_has_teams() -> bool {
+pub fn ee_screenscpp_mf_has_teams() -> bool {
     teams::count() > 0
 }
 

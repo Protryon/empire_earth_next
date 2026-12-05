@@ -133,8 +133,7 @@ pub fn ee_units_store_set(id: u32, object: u64, field: u32, value: i64) -> bool 
 
 /// The location's write (`EEUnitStoreModel`'s setters): x, y and z as float bits, in one call; ignored unless the
 /// record under `id` is `object`'s.
-#[no_mangle]
-pub extern "C" fn ee_units_store_set_location(id: u32, object: u64, x: u32, y: u32, z: u32) -> bool {
+pub fn ee_units_store_set_location(id: u32, object: u64, x: u32, y: u32, z: u32) -> bool {
     with_store(|s| {
         s.set(id, object, crate::units::store::EE_UNIT_FIELD_LOCATION_X, i64::from(x))
             && s.set(id, object, crate::units::store::EE_UNIT_FIELD_LOCATION_Y, i64::from(y))

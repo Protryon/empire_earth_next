@@ -115,17 +115,12 @@ pub fn event_new(kind: EeUiEventKind, a: usize, b: usize, c: usize) -> *mut c_vo
 ///
 /// # Safety
 /// `rec` a live event's record; `form` and `entity` the event's form and control (or NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_event_process(
-    rec: *mut EeUiEventFields,
-    form: *mut c_void,
-    entity: *mut c_void,
-) -> c_long {
+pub unsafe fn ee_ui_event_process(rec: *mut EeUiEventFields, form: *mut c_void, entity: *mut c_void) -> c_long {
     // SAFETY: the contract
     let (kind, args) = unsafe { ((*rec).mEventKind, (*rec).mEventArgs) };
     match kind {
         EeUiEventKind::Plain => 0,
-        #[cfg(not(any(test, feature = "no_cpp")))]
+        #[cfg(not(test))]
         EeUiEventKind::WheelScroll => {
             crate::direct::form_call(form as crate::direct::Cpp, crate::formobj::EeUiFormCall::WheelScroll, 0, 0)
                 as c_long
@@ -136,13 +131,8 @@ pub unsafe extern "C" fn ee_ui_event_process(
 }
 
 /// `UIEvent`'s destructor part by the kind (the subclasses' members freed).
-///
-/// # Safety
-/// `rec` a live event's record, not processed again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_event_drop(rec: *mut EeUiEventFields) {
-    // SAFETY: the contract
-    let (kind, args) = unsafe { ((*rec).mEventKind, (*rec).mEventArgs) };
+pub fn ee_ui_event_drop(rec: &mut EeUiEventFields) {
+    let (kind, args) = (rec.mEventKind, rec.mEventArgs);
     match kind {
         EeUiEventKind::SliderChange => crate::slider_change::ee_ui_slider_change_free(args[0] as *mut _),
         EeUiEventKind::ScenarioEditor => {
@@ -223,8 +213,7 @@ impl EventsHost for Events {
 ///
 /// # Safety
 /// `rec` is a live record (a C++ event's base) for the call; the host's object is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_event_call(rec: *mut EeUiEventFields, host: EeUiHostFn, call: EeUiEventCall) -> c_long {
+pub unsafe fn ee_ui_event_call(rec: *mut EeUiEventFields, host: EeUiHostFn, call: EeUiEventCall) -> c_long {
     let mut c = Count { rec, host: Host::new(rec.cast(), host) };
     match call {
         EeUiEventCall::Initialize => event::initialize(&mut c),

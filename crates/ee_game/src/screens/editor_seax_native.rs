@@ -25,45 +25,25 @@ use ee_sim::world::layout::layout;
 
 /// cbindgen:ignore
 mod sys {
-    use core::ffi::{c_long, c_ulong, c_void};
 
-    extern "C" {
-        pub fn ee_units_unit_call(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64;
-        pub fn ee_units_cu_body(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64) -> i64;
-        pub fn ee_units_uck_dispatch(
-            row: usize,
-            class: *mut c_void,
-            unit: *mut c_void,
-            a: u64,
-            b: i64,
-            c: i64,
-            f: *mut f32,
-        ) -> i64;
-        pub fn ee_units_cloak_chain(unit: u64, which: u32, value: bool);
-        pub fn ee_units_lv_level_ground(class: u64, mesh: u64, x: u64, y: u64, z: *mut f32);
-        pub fn ee_units_lists_len(l: *const c_void, list: u32) -> usize;
-        pub fn ee_units_atc_remove_airport(p: *mut c_void, airport: *mut c_void);
-        pub fn ee_units_uu_can_place_unit_on_tile(
-            player: u64,
-            unit: u64,
-            unit_type: i32,
-            x: i32,
-            y: i32,
-            skip_player_checks: u8,
-            ignore_owner: i32,
-            flag: *mut u8,
-        ) -> u8;
-        pub fn ee_app_ghost_count() -> usize;
-        pub fn ee_app_ghost_at(i: usize) -> *mut c_void;
-        pub fn ee_gfx_manager_elevation_changed(m: *mut c_void, x0: c_long, y0: c_long, x1: c_long, y1: c_long);
-        pub fn ee_screenscpp_camera_set_location(x: f32, y: f32, z: f32, a: bool, b: bool);
-        pub fn ee_screens_ga_paint_set_area(paint: *mut c_void, l: i32, t: i32, r: i32, b: i32) -> i32;
-        pub fn ee_rts_graphics_post_resume(g: *mut c_void);
-        pub fn ee_units_ucb_gate(op: i32, a: *mut c_void, b: *mut c_void, c: u64, d: i64, e: i64, f: f32) -> i64;
-        pub fn ee_units_ucn_facing(which: i32, x: i32, y: i32) -> i32;
-        pub fn ee_screens_ui_post_event(ui: *mut c_void, event: *mut c_void, form: *mut c_void) -> c_long;
-        pub fn ee_error_verify(file: *const core::ffi::c_char, line: c_ulong, expr: *const core::ffi::c_char);
-    }
+    pub(crate) use crate::gamecpp::camera_io::ee_screenscpp_camera_set_location;
+    pub(crate) use crate::rts::graphics::ee_rts_graphics_post_resume;
+    pub(crate) use crate::screens::game_actions_ffi::ee_screens_ga_paint_set_area;
+    pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_post_event;
+    pub(crate) use ee_base::error::ee_error_verify;
+    pub(crate) use ee_render::gfx::ffi_manager::ee_gfx_manager_elevation_changed;
+    pub(crate) use ee_sim::app::ghosts::ee_app_ghost_at;
+    pub(crate) use ee_sim::app::ghosts::ee_app_ghost_count;
+    pub(crate) use ee_sim::units::atc::ee_units_atc_remove_airport;
+    pub(crate) use ee_sim::units::cls_level_host::ee_units_lv_level_ground;
+    pub(crate) use ee_sim::units::cu_body::game::ee_units_cu_body;
+    pub(crate) use ee_sim::units::player_lists::ee_units_lists_len;
+    pub(crate) use ee_sim::units::player_rest::game::ee_units_cloak_chain;
+    pub(crate) use ee_sim::units::ucb_gate::game::ee_units_ucb_gate;
+    pub(crate) use ee_sim::units::uck_dispatch::game::ee_units_uck_dispatch;
+    pub(crate) use ee_sim::units::ucn_noted::ee_units_ucn_facing;
+    pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
+    pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_can_place_unit_on_tile;
 }
 
 /// `kUnitTypePathPoint`, `kUnitCategoryResource` (rust/sim/unit_ids.h)
@@ -265,7 +245,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
             }
             EE_SCREENS_SEAX_PLAYER_PENDING_COUNT => {
                 let lists = (*ee_sim::world::player_fields::objects_of(p as u64)).mLists;
-                sys::ee_units_lists_len(lists as *const c_void, EE_UNITS_LISTS_PENDING) as c_ulong as isize
+                sys::ee_units_lists_len(lists as *const _, EE_UNITS_LISTS_PENDING) as c_ulong as isize
             }
             EE_SCREENS_SEAX_PENDING => crate::rts::units::ffi::ee_rts_player_pending_unit(pv, i(0) as c_ulong) as isize,
             EE_SCREENS_SEAX_ADD_UNIT_ENTRY => {
@@ -474,7 +454,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
             SEA_ELEV => {
                 let fx = crate::gamecpp::records::g_fields().mEffectManager as usize;
                 let rust = ee_render::ge::cppobj::plain(fx);
-                sys::ee_gfx_manager_elevation_changed(rust, l(0), l(1), l(2), l(3));
+                sys::ee_gfx_manager_elevation_changed(rust, l(0).into(), l(1).into(), l(2).into(), l(3).into());
                 0
             }
             SEW_CAM => {
@@ -493,7 +473,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 0
             }
             EE_SCREENS_SEAX_PAINT_SET_AREA => {
-                sys::ee_screens_ga_paint_set_area(pv, i(0), i(1), i(2), i(3));
+                sys::ee_screens_ga_paint_set_area(pv.cast(), i(0), i(1), i(2), i(3));
                 0
             }
             EE_SCREENS_SEAX_GRAPHICS_RELEASE_SCENE => {
@@ -538,7 +518,11 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 sys::ee_units_ucn_facing(2, r.mTileX as i32, r.mTileY as i32) as isize
             }
             EE_SCREENS_SEAX_EVENT_POST => {
-                sys::ee_screens_ui_post_event(*core::ptr::addr_of!(crate::gamecpp::globals::gUserInterface), pv, n);
+                sys::ee_screens_ui_post_event(
+                    (*core::ptr::addr_of!(crate::gamecpp::globals::gUserInterface)).cast(),
+                    pv,
+                    n,
+                );
                 0
             }
             EE_SCREENS_SEAX_MAP_VERIFY => {

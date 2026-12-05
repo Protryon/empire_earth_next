@@ -214,8 +214,7 @@ pub(crate) fn request_intensity(manager: *mut c_void, intensity: u32) {
 
 /// The constructor: no song, intensity 0, ten minutes to the next song, the generator seeded with the time, the
 /// seven events, the music thread started at `priority` and waited for, then the conductor's intensity.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_music_init(manager: *mut c_void, priority: c_long) {
+pub unsafe fn ee_gamecpp_music_init(manager: *mut c_void, priority: c_long) {
     let m = members(manager);
     // SAFETY: the manager's members; the thread starts after they are set and reads them as the C++'s did
     unsafe {
@@ -251,8 +250,7 @@ pub unsafe extern "C" fn ee_gamecpp_music_init(manager: *mut c_void, priority: c
 }
 
 /// The destructor: the thread told to exit and waited for, the events and the thread freed.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_music_destroy(manager: *mut c_void) {
+pub unsafe fn ee_gamecpp_music_destroy(manager: *mut c_void) {
     let m = members(manager);
     // SAFETY: the manager's members
     unsafe {
@@ -267,7 +265,6 @@ pub unsafe extern "C" fn ee_gamecpp_music_destroy(manager: *mut c_void) {
 
 /// `MusicManagerMain`: the music thread. It waits for exit, pause, intensity, start or stop (or the time to the
 /// next song) and hands each wake-up to the Rust step (`ee_audio::sound::music::step`) until it says to exit.
-#[no_mangle]
 pub unsafe extern "C" fn ee_gamecpp_music_main(manager: *mut c_void) -> c_ulong {
     let m = members(manager);
     let mut last = ee_base::time::ee_time_get();

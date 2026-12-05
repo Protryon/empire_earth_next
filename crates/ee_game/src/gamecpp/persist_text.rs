@@ -34,8 +34,7 @@ pub fn save_text_name(text: &[u8], length: c_ulong, keep: bool) -> Vec<u8> {
 ///
 /// # Safety
 /// `name` is a C string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_save_text_name(name: *const c_char, length: c_ulong, keep: bool) -> *const c_char {
+pub unsafe fn ee_gamecpp_save_text_name(name: *const c_char, length: c_ulong, keep: bool) -> *const c_char {
     let text = CStr::from_ptr(name).to_bytes();
     let mut out = save_text_name(text, length, keep);
     out.push(0);
@@ -77,8 +76,7 @@ pub fn date_text() -> Vec<u8> {
 }
 
 /// GetDateText: the answer as a C string (the thread's buffer, valid until its next call).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_date_text() -> *const c_char {
+pub fn ee_gamecpp_date_text() -> *const c_char {
     let mut out = date_text();
     out.push(0);
     TEXT.with(|t| {
@@ -120,8 +118,7 @@ unsafe fn record_of(text: *const c_char) -> EeUString {
 ///
 /// # Safety
 /// `file` is a C string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_is_scenario_file(file: *const c_char) -> bool {
+pub unsafe fn ee_gamecpp_is_scenario_file(file: *const c_char) -> bool {
     let mut f = record_of(file);
     // SAFETY: gScenarioExtension, a live UString (its record's pointer)
     let ext = unsafe {

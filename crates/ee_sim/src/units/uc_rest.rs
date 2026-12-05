@@ -836,7 +836,7 @@ pub unsafe fn run<H: UcHost + UcRestRust + ?Sized>(
 }
 
 #[cfg(not(test))]
-pub(crate) mod game {
+pub mod game {
     use super::*;
     use std::os::raw::c_void;
 
@@ -925,8 +925,7 @@ pub(crate) mod game {
     /// # Safety
     /// `class` a live `EEUnitClass` (or NULL for the table's bodies), `unit` a live `EEComplexUnit` (or NULL), `a`
     /// a live object of the body's, `f` four writable floats, on the simulation thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_uc_rest(
+    pub unsafe fn ee_units_uc_rest(
         what: i32,
         class: *mut c_void,
         unit: *mut c_void,
@@ -947,8 +946,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// As [`ee_units_uc_rest`].
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_uc_rest_f(
+    pub unsafe fn ee_units_uc_rest_f(
         what: i32,
         class: *mut c_void,
         unit: *mut c_void,

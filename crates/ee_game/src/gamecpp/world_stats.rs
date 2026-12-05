@@ -108,8 +108,7 @@ fn record_of(w: P, o: &EeAppStatsRecord, history_end_time: c_long) -> StatsRecor
 }
 
 /// EEWorld::RecordStatistics on `world`.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_world_record_statistics(world: P) {
+pub fn ee_gamecpp_world_record_statistics(world: P) {
     let w = world;
     let options = super::records::world_options_ptr(w);
     // SAFETY: the options' plain members, copied

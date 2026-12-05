@@ -152,8 +152,7 @@ pub(crate) mod ffi {
     use crate::screens::game_cpp::Ffi;
 
     /// `EEUIFMGStatusBar`'s constructor's body (`rect` the `GERectangle*`, `form` the `UIForm*`).
-    #[no_mangle]
-    pub extern "C" fn ee_screens_sba_construct(bar: usize, rect: usize, form: usize, editor: bool, large_icon: bool) {
+    pub fn ee_screens_sba_construct(bar: usize, rect: usize, form: usize, editor: bool, large_icon: bool) {
         super::construct(&mut Ffi, bar, rect, form, editor, large_icon)
     }
     /// `~EEUIFMGStatusBar`'s body.

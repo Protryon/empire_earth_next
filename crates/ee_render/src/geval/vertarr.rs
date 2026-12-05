@@ -333,8 +333,7 @@ pub enum EeGeVaField {
 }
 
 /// `new GEVertexArray(type, count)`: type 1 coloured, any other standard (the rasterizer makes only 0 and 1).
-#[no_mangle]
-pub extern "C" fn ee_ge_va_new(kind: u32, size: u32) -> *mut EeGeVertexArray {
+pub fn ee_ge_va_new(kind: u32, size: u32) -> *mut EeGeVertexArray {
     let a = Box::into_raw(Box::new(if kind == 1 {
         EeGeVertexArray::Color(StdColorVertexArray::new(size))
     } else {
@@ -348,8 +347,7 @@ pub extern "C" fn ee_ge_va_new(kind: u32, size: u32) -> *mut EeGeVertexArray {
 
 /// # Safety
 /// `a` is from `ee_ge_va_new` and not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_va_destroy(a: *mut EeGeVertexArray) {
+pub unsafe fn ee_ge_va_destroy(a: *mut EeGeVertexArray) {
     if capture::on() {
         capture::va_drop(a as usize);
     }
@@ -361,8 +359,7 @@ pub unsafe extern "C" fn ee_ge_va_destroy(a: *mut EeGeVertexArray) {
 ///
 /// # Safety
 /// `a` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_va_vertices(a: *mut EeGeVertexArray) -> *mut c_void {
+pub unsafe fn ee_ge_va_vertices(a: *mut EeGeVertexArray) -> *mut c_void {
     // SAFETY: the caller's contract
     match unsafe { &mut *a } {
         EeGeVertexArray::Standard(v) => v.as_mut_ptr() as *mut c_void,
@@ -374,8 +371,7 @@ pub unsafe extern "C" fn ee_ge_va_vertices(a: *mut EeGeVertexArray) -> *mut c_vo
 ///
 /// # Safety
 /// `a` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_va_type(a: *const EeGeVertexArray) -> c_ulong {
+pub unsafe fn ee_ge_va_type(a: *const EeGeVertexArray) -> c_ulong {
     if let Some(kind) = capture::on().then(|| capture::with_va(a as usize, |s| s.kind)).flatten() {
         return kind as c_ulong;
     }
@@ -390,8 +386,7 @@ pub unsafe extern "C" fn ee_ge_va_type(a: *const EeGeVertexArray) -> c_ulong {
 ///
 /// # Safety
 /// `a` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_va_size(a: *const EeGeVertexArray, size_of: bool) -> c_ulong {
+pub unsafe fn ee_ge_va_size(a: *const EeGeVertexArray, size_of: bool) -> c_ulong {
     // the gate's arrays: GetSize the point floats' count, SizeOf 48 bytes each
     if let Some(n) = capture::on().then(|| capture::with_va(a as usize, |s| s.points.len())).flatten() {
         return (if size_of { n * 48 } else { n }) as c_ulong;
@@ -421,8 +416,7 @@ pub unsafe extern "C" fn ee_ge_va_size(a: *const EeGeVertexArray, size_of: bool)
 ///
 /// # Safety
 /// Both are live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_va_copy_from(a: *mut EeGeVertexArray, b: *const EeGeVertexArray) {
+pub unsafe fn ee_ge_va_copy_from(a: *mut EeGeVertexArray, b: *const EeGeVertexArray) {
     if capture::on() {
         capture::va_copy(a as usize, b as usize);
     }
@@ -438,8 +432,7 @@ pub unsafe extern "C" fn ee_ge_va_copy_from(a: *mut EeGeVertexArray, b: *const E
 ///
 /// # Safety
 /// `a` is live, `index` one of its vertices; `out` holds the field's floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_va_get(a: *const EeGeVertexArray, field: EeGeVaField, index: u32, out: *mut f32) {
+pub unsafe fn ee_ge_va_get(a: *const EeGeVertexArray, field: EeGeVaField, index: u32, out: *mut f32) {
     if capture::on() {
         let n = field_len(field);
         let got = capture::with_va(a as usize, |s| {
@@ -473,8 +466,7 @@ pub unsafe extern "C" fn ee_ge_va_get(a: *const EeGeVertexArray, field: EeGeVaFi
 ///
 /// # Safety
 /// `a` is live, `index` one of its vertices; `value` holds the field's floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_va_set(a: *mut EeGeVertexArray, field: EeGeVaField, index: u32, value: *const f32) {
+pub unsafe fn ee_ge_va_set(a: *mut EeGeVertexArray, field: EeGeVaField, index: u32, value: *const f32) {
     if capture::on() {
         let n = field_len(field);
         let stored = capture::with_va(a as usize, |s| match s.field(field as u32, index) {
@@ -509,8 +501,7 @@ pub unsafe extern "C" fn ee_ge_va_set(a: *mut EeGeVertexArray, field: EeGeVaFiel
 ///
 /// # Safety
 /// `a` is live, `index` one of its vertices; the pointers hold their floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_va_set_vertex(
+pub unsafe fn ee_ge_va_set_vertex(
     a: *mut EeGeVertexArray,
     c: *const f32,
     p: *const f32,
@@ -547,8 +538,7 @@ pub unsafe extern "C" fn ee_ge_va_set_vertex(
 }
 
 /// `new GEPolygonArray(count)`.
-#[no_mangle]
-pub extern "C" fn ee_ge_pa_new(size: u32) -> *mut EeGePolygonArray {
+pub fn ee_ge_pa_new(size: u32) -> *mut EeGePolygonArray {
     let p = Box::into_raw(Box::new(EeGePolygonArray(PolygonArray::new(size))));
     if capture::on() {
         capture::pa_new(p as usize, size);
@@ -558,8 +548,7 @@ pub extern "C" fn ee_ge_pa_new(size: u32) -> *mut EeGePolygonArray {
 
 /// # Safety
 /// `p` is from `ee_ge_pa_new` and not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_pa_destroy(p: *mut EeGePolygonArray) {
+pub unsafe fn ee_ge_pa_destroy(p: *mut EeGePolygonArray) {
     if capture::on() {
         capture::pa_drop(p as usize);
     }
@@ -571,8 +560,7 @@ pub unsafe extern "C" fn ee_ge_pa_destroy(p: *mut EeGePolygonArray) {
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_pa_indices(p: *mut EeGePolygonArray) -> *mut u16 {
+pub unsafe fn ee_ge_pa_indices(p: *mut EeGePolygonArray) -> *mut u16 {
     // SAFETY: the caller's contract
     unsafe { (*p).0.as_mut_ptr() }
 }
@@ -581,8 +569,7 @@ pub unsafe extern "C" fn ee_ge_pa_indices(p: *mut EeGePolygonArray) -> *mut u16 
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_pa_size(p: *const EeGePolygonArray, size_of: bool) -> c_ulong {
+pub unsafe fn ee_ge_pa_size(p: *const EeGePolygonArray, size_of: bool) -> c_ulong {
     // the gate's arrays: GetSize the triangles, SizeOf 4 bytes an index
     if let Some(n) = capture::on().then(|| capture::with_pa(p as usize, |s| s.indices.len())).flatten() {
         return (if size_of { n * 4 } else { n / 3 }) as c_ulong;
@@ -596,8 +583,7 @@ pub unsafe extern "C" fn ee_ge_pa_size(p: *const EeGePolygonArray, size_of: bool
 ///
 /// # Safety
 /// `p` is live; `polygon` one of its triangles.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_pa_index(p: *const EeGePolygonArray, polygon: u32, corner: u32) -> c_ulong {
+pub unsafe fn ee_ge_pa_index(p: *const EeGePolygonArray, polygon: u32, corner: u32) -> c_ulong {
     let i = polygon as usize * 3 + corner as usize;
     if let Some(v) = capture::on().then(|| capture::with_pa(p as usize, |s| s.indices.get(i).copied())).flatten() {
         return v.unwrap_or(0) as c_ulong;
@@ -611,8 +597,7 @@ pub unsafe extern "C" fn ee_ge_pa_index(p: *const EeGePolygonArray, polygon: u32
 ///
 /// # Safety
 /// As `ee_ge_pa_set_index`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_pa_set_indices(
+pub unsafe fn ee_ge_pa_set_indices(
     p: *mut EeGePolygonArray,
     polygon: u32,
     first: c_ulong,
@@ -631,8 +616,7 @@ pub unsafe extern "C" fn ee_ge_pa_set_indices(
 ///
 /// # Safety
 /// `p` is live; `polygon` one of its triangles.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_pa_set_index(p: *mut EeGePolygonArray, polygon: u32, corner: u32, index: c_ulong) {
+pub unsafe fn ee_ge_pa_set_index(p: *mut EeGePolygonArray, polygon: u32, corner: u32, index: c_ulong) {
     #[allow(clippy::unnecessary_cast)] // c_ulong is u64 on LP64
     if capture::on() {
         let i = polygon as usize * 3 + corner as usize;

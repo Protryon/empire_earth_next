@@ -261,8 +261,7 @@ impl EeGfxMouseFrame {
 }
 
 /// A new frame (the constructors').
-#[no_mangle]
-pub extern "C" fn ee_gfx_mouse_frame_new() -> *mut EeGfxMouseFrame {
+pub fn ee_gfx_mouse_frame_new() -> *mut EeGfxMouseFrame {
     Box::into_raw(Box::new(EeGfxMouseFrame::new()))
 }
 
@@ -270,8 +269,7 @@ pub extern "C" fn ee_gfx_mouse_frame_new() -> *mut EeGfxMouseFrame {
 ///
 /// # Safety
 /// `frame` came from [`ee_gfx_mouse_frame_new`] (or is null) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_mouse_frame_free(frame: *mut EeGfxMouseFrame) {
+pub unsafe fn ee_gfx_mouse_frame_free(frame: *mut EeGfxMouseFrame) {
     if !frame.is_null() {
         // SAFETY: the function's contract
         drop(unsafe { Box::from_raw(frame) });
@@ -282,8 +280,7 @@ pub unsafe extern "C" fn ee_gfx_mouse_frame_free(frame: *mut EeGfxMouseFrame) {
 ///
 /// # Safety
 /// `frame` is valid; the slot lives as long as the frame.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_mouse_frame_slot(frame: *mut EeGfxMouseFrame, index: u32) -> *mut *mut c_void {
+pub unsafe fn ee_gfx_mouse_frame_slot(frame: *mut EeGfxMouseFrame, index: u32) -> *mut *mut c_void {
     // SAFETY: the function's contract
     let f = unsafe { &mut *frame };
     let i = index as usize;
@@ -300,9 +297,8 @@ pub unsafe extern "C" fn ee_gfx_mouse_frame_slot(frame: *mut EeGfxMouseFrame, in
 ///
 /// # Safety
 /// `frame` and `surfaces` are valid; `origin` is valid for 0..3 (`position` for 0); the surfaces are live.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_gfx_mouse_frame_call(
+pub unsafe fn ee_gfx_mouse_frame_call(
     frame: *mut EeGfxMouseFrame,
     surfaces: *const EeGfxMouseSurfaces,
     op: u32,

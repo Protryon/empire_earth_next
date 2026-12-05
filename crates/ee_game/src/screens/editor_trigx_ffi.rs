@@ -612,20 +612,17 @@ pub extern "C" fn ee_screens_trgx_fill_area_object(label: *mut c_void, combo: *m
 }
 
 /// `SeetTechNameLess`'s comparison ([`tech_less`]).
-#[no_mangle]
-pub extern "C" fn ee_screens_trgx_tech_less(a: c_long, b: c_long) -> bool {
+pub fn ee_screens_trgx_tech_less(a: c_long, b: c_long) -> bool {
     trgx::tech_less(&mut live(), a, b)
 }
 
 /// `EESETSOUnitTypeNameLess`'s comparison ([`unit_type_less`]).
-#[no_mangle]
-pub extern "C" fn ee_screens_trgx_unit_type_less(a: c_ulong, b: c_ulong) -> bool {
+pub fn ee_screens_trgx_unit_type_less(a: c_ulong, b: c_ulong) -> bool {
     trgx::unit_type_less(&mut live(), a, b)
 }
 
 /// `EESETriggerJump(kind, selection)` ([`trigger_jump`]).
-#[no_mangle]
-pub extern "C" fn ee_screens_trgx_trigger_jump(kind: c_ulong, selection: c_ulong) {
+pub fn ee_screens_trgx_trigger_jump(kind: c_ulong, selection: c_ulong) {
     trgx::trigger_jump(&mut live(), kind, selection);
 }
 

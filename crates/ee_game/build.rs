@@ -6,19 +6,6 @@ use std::process::Command;
 
 fn main() {
     let triple = std::env::var("TARGET").unwrap_or_default();
-    // Unit tests in `ee_game` (--lib --test) compile with `#[cfg(test)]` stubs that omit `ee_game`'s `#[cfg(not(test))]`
-    // exports called by `ee_sim`. Apply unresolved-symbol relaxation only in debug/test profiles; release binaries
-    // (`ee-aoc`, `ee-sim`) link strictly with zero unresolved symbols.
-    if std::env::var("PROFILE").as_deref() != Ok("release") {
-        let ignore = if triple.contains("msvc") {
-            "/FORCE:UNRESOLVED"
-        } else if triple.contains("apple") {
-            "-Wl,-undefined,dynamic_lookup"
-        } else {
-            "-Wl,--unresolved-symbols=ignore-all"
-        };
-        println!("cargo:rustc-link-arg={ignore}");
-    }
     println!("cargo:rerun-if-changed=build.rs");
     commit_hash();
 

@@ -273,17 +273,13 @@ pub fn won_leave_room() {
 
 /// cbindgen:ignore
 mod plat {
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowGetDisplayLogicalSize;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowSetFixedSize;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowSetFullscreen;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowSetSize;
     extern "C" {
         pub fn srand(seed: core::ffi::c_uint);
         pub fn rand() -> core::ffi::c_int;
-        pub fn PlatWindowSetFixedSize(window: *mut core::ffi::c_void, fixed: i32);
-        pub fn PlatWindowSetFullscreen(window: *mut core::ffi::c_void, fullscreen: i32) -> i32;
-        pub fn PlatWindowSetSize(window: *mut core::ffi::c_void, width: i32, height: i32);
-        pub fn PlatWindowGetDisplayLogicalSize(
-            window: *mut core::ffi::c_void,
-            width: *mut i32,
-            height: *mut i32,
-        ) -> i32;
     }
 }
 
@@ -2097,10 +2093,7 @@ const CAMPAIGN_REQUIRED_CIV: usize = 80;
 
 /// cbindgen:ignore
 mod campaign_sys {
-    extern "C" {
-        /// `EEScratchMake<EECampaign>(at)` (EEScreens.cpp): the campaign's C++ constructor in place.
-        pub fn ee_screenscpp_cem_make(at: *mut core::ffi::c_void);
-    }
+    pub(crate) use crate::screens::ui15a_direct::ee_screenscpp_cem_make;
 }
 
 /// The campaign's string at `offset`.

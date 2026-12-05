@@ -335,7 +335,6 @@ fn receive(p: P) -> (i64, u32, usize, usize) {
 }
 
 /// `Main`: the thread drains its messages (queueing or handling each, 1 ms apart) until told to quit.
-#[no_mangle]
 pub extern "C" fn ee_preload_main(p: *mut c_void) -> c_ulong {
     let p = p as P;
     receive(p);
@@ -367,16 +366,14 @@ pub extern "C" fn ee_preload_main(p: *mut c_void) -> c_ulong {
     0
 }
 
-#[no_mangle]
-pub extern "C" fn ee_preload_start_queueing() {
+pub fn ee_preload_start_queueing() {
     state().queueing = true;
 }
 
 /// The pre-loader made (`fresh`) or destroyed: the flags cleared, the queued messages dropped.
 /// The constructor's body: the three events, the queue reset, the thread made at `priority` and waited for, then
 /// named.
-#[no_mangle]
-pub extern "C" fn ee_preload_construct(p: *mut c_void, priority: c_long) {
+pub fn ee_preload_construct(p: *mut c_void, priority: c_long) {
     let p = p as P;
     let verify = |ok: bool, line: i64| crate::gamecpp::gameops_direct::verify(0, &[i64::from(ok), line], &[]);
     for (which, line) in [(0, 55), (1, 56), (2, 57)] {
@@ -414,8 +411,7 @@ pub extern "C" fn ee_preload_construct(p: *mut c_void, priority: c_long) {
 }
 
 /// The destructor's body: the events destroyed, the queue reset, the thread destroyed.
-#[no_mangle]
-pub extern "C" fn ee_preload_destruct(p: *mut c_void) {
+pub fn ee_preload_destruct(p: *mut c_void) {
     let p = p as P;
     for which in 0..3 {
         // SAFETY: the pre-loader's events (NULL is ignored)
@@ -426,8 +422,7 @@ pub extern "C" fn ee_preload_destruct(p: *mut c_void) {
     unsafe { ee_ts_thread_free(fields(p).mThread as *mut EeTsThread) };
 }
 
-#[no_mangle]
-pub extern "C" fn ee_preload_reset() {
+pub fn ee_preload_reset() {
     let mut s = state();
     s.quit = false;
     s.queueing = false;
@@ -435,8 +430,7 @@ pub extern "C" fn ee_preload_reset() {
 }
 
 /// `WaitForMessageQueue`: waits until the thread has handled every message posted so far -> the post's result.
-#[no_mangle]
-pub extern "C" fn ee_preload_wait_for_queue(p: *mut c_void) -> i64 {
+pub fn ee_preload_wait_for_queue(p: *mut c_void) -> i64 {
     let p = p as P;
     // SAFETY: the pre-loader's live thread
     let result =

@@ -19,8 +19,7 @@ use crate::app::map_capture::{tag, Payload};
 use crate::app::minimap::{EeAppMiniMap, EeAppMiniMapDot, EeAppMiniMapUnitDot};
 
 /// MAPK: `EEMap::GetChecksum`'s cursor before, its result and the cursor after.
-#[no_mangle]
-pub extern "C" fn ee_app_capture_map_checksum(before: c_ulong, result: c_long, after: c_ulong) {
+pub fn ee_app_capture_map_checksum(before: c_ulong, result: c_long, after: c_ulong) {
     if !capture::ee_app_capture_active() {
         return;
     }
@@ -33,8 +32,7 @@ pub extern "C" fn ee_app_capture_map_checksum(before: c_ulong, result: c_long, a
 ///
 /// # Safety
 /// `location` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_app_capture_slope(kind: u32, location: *const GeTransformation, result: f32) {
+pub unsafe fn ee_app_capture_slope(kind: u32, location: *const GeTransformation, result: f32) {
     if !capture::ee_app_capture_active() {
         return;
     }
@@ -51,8 +49,7 @@ pub unsafe extern "C" fn ee_app_capture_slope(kind: u32, location: *const GeTran
 ///
 /// # Safety
 /// `bits` holds the rows the rectangle reads.
-#[no_mangle]
-pub unsafe extern "C" fn ee_app_capture_minimap_pixels(
+pub unsafe fn ee_app_capture_minimap_pixels(
     left: c_long,
     right: c_long,
     bottom: c_long,
@@ -106,8 +103,7 @@ fn snapshot_cell(
 ///
 /// # Safety
 /// `map` is a live mini map or null; `pixels` covers 64 rows of `pitch` or is null.
-#[no_mangle]
-pub unsafe extern "C" fn ee_app_capture_minimap_snapshot(map: *const EeAppMiniMap, pixels: *const u16, pitch: c_long) {
+pub unsafe fn ee_app_capture_minimap_snapshot(map: *const EeAppMiniMap, pixels: *const u16, pitch: c_long) {
     if !capture::ee_app_capture_active() || map.is_null() {
         return;
     }
@@ -131,8 +127,7 @@ pub unsafe extern "C" fn ee_app_capture_minimap_snapshot(map: *const EeAppMiniMa
 ///
 /// # Safety
 /// `line` is a C string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_app_capture_cheat_list(line: *const c_char) {
+pub unsafe fn ee_app_capture_cheat_list(line: *const c_char) {
     if !capture::ee_app_capture_active() {
         return;
     }

@@ -150,15 +150,7 @@ fn delete_all(h: Host) {
 ///
 /// # Safety
 /// The host answers the ops; the arguments are the call's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_font_tables(
-    call: EeUiFontsCall,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    host: EeUiHostFn,
-) -> isize {
+pub fn ee_ui_font_tables(call: EeUiFontsCall, a: isize, b: isize, c: isize, d: isize, host: EeUiHostFn) -> isize {
     let h = Host::new(core::ptr::null_mut(), host);
     match call {
         EeUiFontsCall::Create => create(h, a, b) as isize,

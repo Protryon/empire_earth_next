@@ -27,31 +27,14 @@ struct EeSubPart {
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
-    use core::ffi::{c_char, c_ulong, c_void};
+    pub(crate) use crate::screens::civ_whole_ffi::ee_screens_aem_collect;
+    use core::ffi::c_void;
+    pub(crate) use ee_sim::units::dm_dop::game::ee_units_dm_dop;
+    pub(crate) use ee_sim::units::dop_more::game::ee_units_dop_more;
+    pub(crate) use ee_sim::units::script::ee_units_script_action_name;
+    pub(crate) use ee_sim::units::unit_bulk::ee_units_complex_dump;
     extern "C" {
         pub fn fwrite(ptr: *const c_void, size: usize, nmemb: usize, stream: *mut c_void) -> usize;
-        pub fn ee_units_dm_dop(what: i32, d: *mut c_void, a: *mut c_void, b: *mut c_void, c: *mut c_void) -> i64;
-        pub fn ee_units_dop_more(what: i32, object: *mut c_void, b: i64, c: i64) -> i64;
-        pub fn ee_units_script_action_name(action: u32) -> *const c_char;
-        pub fn ee_units_complex_dump(
-            part: u32,
-            unit: *mut c_void,
-            rts: *mut c_void,
-            cx: *mut c_void,
-            cls: *mut c_void,
-            stats: *mut c_void,
-            dump_in: *const c_void,
-            write: unsafe extern "C" fn(*mut c_void, *const c_char, usize),
-            file: *mut c_void,
-        );
-        pub fn ee_screens_aem_collect(
-            radius: f32,
-            x: f32,
-            y: f32,
-            player_id: c_ulong,
-            list: *mut c_void,
-            unit: *mut c_void,
-        );
     }
 }
 
@@ -80,14 +63,12 @@ thread_local! {
 
 /// Callback for `EEComplexUnit::sMemoryPool.GetUsed` (called from `ee_units_cu_cpp_pool`).
 /// cbindgen:ignore
-#[export_name = "ee_units_cu_leaked_push"]
 pub extern "C" fn cu_leaked_push(unit: usize) {
     CU_LEAKED.with(|v| v.borrow_mut().push(unit));
 }
 
 /// `ee_units_cu_host` (was `EEComplexUnit.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_units_cu_host"]
 #[allow(unused_variables)]
 pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64, io_f: *mut [f32; 4]) -> i64 {
     use ee_sim::units::cu_body::*;
@@ -236,12 +217,12 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
                 let un = rec::un(u);
                 sys::ee_units_complex_dump(
                     b as u32,
-                    rec::rts(u) as *const _ as *mut c_void,
-                    un as *const _ as *mut c_void,
-                    rec::cx(u) as *const _ as *mut c_void,
-                    rec::uc(un.mUnitClass as usize) as *const _ as *mut c_void,
-                    rec::stats(un.mStats as usize) as *const _ as *mut c_void,
-                    c as usize as *const c_void,
+                    rec::rts(u) as *const _,
+                    un as *const _,
+                    rec::cx(u) as *const _,
+                    rec::uc(un.mUnitClass as usize) as *const _,
+                    rec::stats(un.mStats as usize) as *const _,
+                    (c as usize as *const c_void).cast(),
                     dump_write,
                     a as usize as *mut c_void,
                 );
@@ -384,7 +365,6 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
 
 /// `ee_units_eu_host` (was `EEComplexUnit.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_units_eu_host"]
 pub unsafe extern "C" fn eu_host(op: i32, unit: *mut c_void, _a: u64, _b: i64, _c: i64) -> i64 {
     use ee_sim::units::eu_describe::EE_UNITS_EUM_CLASS_NAME;
     use ee_sim::units::eu_more::EE_UNITS_EUM_DELETE;
@@ -408,7 +388,6 @@ struct ComplexDoppelgangerObj {
 
 /// `ee_units_dm_host` (was `EEComplexUnit.cpp` / `EEDoppelgangerManager`).
 /// cbindgen:ignore
-#[export_name = "ee_units_dm_host"]
 pub unsafe extern "C" fn dm_host(op: i32, a: u64, b: i64, _c: i64) -> i64 {
     use ee_sim::units::dm_body::{
         EE_UNITS_DM_COMPLEX_POOL_DELETE, EE_UNITS_DM_DOPPELGANGER_AT, EE_UNITS_DM_NEW, EE_UNITS_DM_NUM_DOPPELGANGERS,

@@ -967,14 +967,11 @@ pub(crate) fn cem_differs_print(t: EeScreensShimText, name: EeScreensShimText) {
 pub(crate) fn gt_game_version(o: EeScreensShimOut) {
     #[cfg(not(test))]
     {
-        extern "C" {
-            #[cfg_attr(windows, link_name = "?gGameVersion@@3VUWideString@@A")]
-            #[cfg_attr(not(windows), link_name = "gGameVersion")]
-            // (a UWideString: its record's pointer)
-            static gGameVersion: *const c_void;
-        }
-        // SAFETY: the C++ global, constructed at static initialization
-        out_wide(o, unsafe { gGameVersion } as *const EeUWideString);
+        // SAFETY: the game's version string (a UWideString: its record's pointer), made at static initialization
+        let version = unsafe {
+            *core::ptr::addr_of!(crate::gamecpp::global_objects::gGameVersion).cast::<*const EeUWideString>()
+        };
+        out_wide(o, version);
     }
     #[cfg(test)]
     let _ = o;

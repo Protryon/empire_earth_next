@@ -65,7 +65,7 @@ pub fn fill_cases(own: &[u32]) -> Vec<(u32, i64, Vec<u32>)> {
 }
 
 #[cfg(not(test))]
-pub(crate) mod game {
+pub mod game {
     use super::*;
 
     /// "USPK"
@@ -148,8 +148,7 @@ pub(crate) mod game {
     }
 
     /// TEST ONLY: the pick sweep (`EESelectPickSweep`).
-    #[no_mangle]
-    pub extern "C" fn ee_units_select_pick_sweep() {
+    pub fn ee_units_select_pick_sweep() {
         if !ee_app_capture_active() {
             return;
         }
@@ -169,8 +168,7 @@ pub(crate) mod game {
     }
 
     /// TEST ONLY: the fill sweep (`EEFillSweep`).
-    #[no_mangle]
-    pub extern "C" fn ee_units_fill_sweep() {
+    pub fn ee_units_fill_sweep() {
         if !ee_app_capture_active() {
             return;
         }

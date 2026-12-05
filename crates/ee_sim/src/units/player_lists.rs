@@ -511,8 +511,7 @@ pub unsafe fn ee_units_lists_free(l: *mut EeUnitsPlayerLists) {
 ///
 /// # Safety
 /// `l` is live; a referenced list's `value` is a live unit.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_lists_add(l: *mut EeUnitsPlayerLists, list: u32, value: u64) -> bool {
+pub unsafe fn ee_units_lists_add(l: *mut EeUnitsPlayerLists, list: u32, value: u64) -> bool {
     // SAFETY: the caller's contract; the host only touches the unit's count
     unsafe { &mut *l }.add(&mut Ffi, list, value)
 }
@@ -530,8 +529,7 @@ pub unsafe fn ee_units_lists_has(l: *const EeUnitsPlayerLists, list: u32, value:
 ///
 /// # Safety
 /// `l` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_lists_len(l: *const EeUnitsPlayerLists, list: u32) -> usize {
+pub unsafe fn ee_units_lists_len(l: *const EeUnitsPlayerLists, list: u32) -> usize {
     // SAFETY: the caller's contract
     unsafe { &*l }.lists.get(list as usize).map_or(0, Vec::len)
 }
@@ -549,8 +547,7 @@ pub unsafe fn ee_units_lists_at(l: *const EeUnitsPlayerLists, list: u32, i: usiz
 ///
 /// # Safety
 /// `l` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_off_map_info(l: *mut EeUnitsPlayerLists, unit: u64) -> *mut EeUnitsOffMapInfo {
+pub unsafe fn ee_units_off_map_info(l: *mut EeUnitsPlayerLists, unit: u64) -> *mut EeUnitsOffMapInfo {
     // SAFETY: the caller's contract (a boxed record: its address is stable)
     unsafe { &mut *l }.off_map_find(unit).map_or(std::ptr::null_mut(), |r| r as *mut EeUnitsOffMapInfo)
 }

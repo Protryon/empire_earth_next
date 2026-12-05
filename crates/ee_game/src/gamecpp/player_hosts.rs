@@ -59,7 +59,6 @@ mod game {
     ///
     /// # Safety
     /// `list` is a live player's event list; `event` a live event where the operation reads one.
-    #[no_mangle]
     pub unsafe extern "C" fn ee_plcpp_events_host(
         list: *mut EeUnitsPlayerEventList,
         _player: *mut c_void,
@@ -123,8 +122,7 @@ mod game {
     ///
     /// # Safety
     /// `list` is the live event list of the live player `player`.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_gamecpp_player_add_event(
+    pub unsafe fn ee_gamecpp_player_add_event(
         list: *mut c_void,
         player: *mut c_void,
         x: c_long,
@@ -179,46 +177,17 @@ pub(crate) mod hosts {
 
     /// cbindgen:ignore
     mod sys {
-        use std::ffi::{c_long, c_ulong, c_void};
+        pub(crate) use crate::gamecpp::unit_class_host::upgrade_call as ee_units_upgrade_call;
+        pub(crate) use ee_sim::units::save_prim::game::ee_units_save_primitive;
+        pub(crate) use ee_sim::units::tile_sight_host::ee_units_tile_sight_map;
+        pub(crate) use ee_sim::units::u12a_small::game::ee_units_cu_tiny;
+        pub(crate) use ee_sim::units::uc_create::game::ee_units_uc_create_at;
+        pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
+
+        pub(crate) use ee_sim::units::unit_file::ee_units_unit_file;
         extern "C" {
             // EEUnitClass.cpp: the upgrade's C++ (3 Load, 4 Save, 5 new, 6 delete, 7 ChangeLevel), the complex units'
-            pub fn ee_units_upgrade_call(op: i32, upgrade: *mut c_void, arg: c_long, value: *mut c_void) -> u64;
             // the Rust exports of ee_sim's private modules
-            pub fn ee_units_unit_file(
-                load: bool,
-                unit: *mut c_void,
-                depth: i32,
-                major: c_ulong,
-                minor: c_ulong,
-                file: *mut c_void,
-            ) -> c_long;
-            pub fn ee_units_uc_create_at(
-                class: *mut c_void,
-                player: *mut c_void,
-                x: f32,
-                y: f32,
-                tile_x: u32,
-                tile_y: u32,
-                map: *mut c_void,
-                heading: f32,
-            ) -> *mut c_void;
-            pub fn ee_units_cu_tiny(
-                what: i32,
-                unit: *mut c_void,
-                a: *const c_void,
-                b: i64,
-                c: i64,
-                x: f32,
-                y: f32,
-                z: f32,
-            ) -> i64;
-            pub fn ee_units_unit_call(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64;
-            pub fn ee_units_save_primitive(
-                file: *mut c_void,
-                op: i32,
-                io: *mut ee_sim::units::player_save::EeUnitsPlayerSaveIo,
-            ) -> i32;
-            pub fn ee_units_tile_sight_map(world: u64, map: u64, kind: u32, player: u64);
         }
     }
     use sys::*;
@@ -344,7 +313,6 @@ pub(crate) mod hosts {
     ///
     /// # Safety
     /// `player` is a live player; `io` a live record.
-    #[no_mangle]
     pub unsafe extern "C" fn ee_plcpp_host(player: *mut c_void, op: i32, io: *mut EeUnitsPlayerIo) -> i64 {
         // SAFETY: the caller's record
         let io = unsafe { &mut *io };
@@ -416,7 +384,6 @@ pub(crate) mod hosts {
     ///
     /// # Safety
     /// `player` is a live player; the objects are the bodies' live ones.
-    #[no_mangle]
     pub unsafe extern "C" fn ee_units_player_body_host(
         op: i32,
         player: *mut c_void,
@@ -556,7 +523,6 @@ pub(crate) mod hosts {
     ///
     /// # Safety
     /// `ctx` is a live context; `io` a live record.
-    #[no_mangle]
     pub unsafe extern "C" fn ee_cp_player_host(
         ctx: *const EeCpPlaceCtx,
         op: i32,
@@ -586,8 +552,7 @@ pub(crate) mod hosts {
             EE_CP_PLAYER_EXPLORE_UNSEEN => {
                 let map = crate::gamecpp::map::world_map();
                 crate::sight_capture::ee_app_sight_open_whole(SIGHT_EXPLORE_UNSEEN, ptr(p));
-                // SAFETY: the world, its map and the live player
-                unsafe { ee_units_tile_sight_map(records::g_world() as u64, map as u64, 1, p as u64) };
+                ee_units_tile_sight_map(records::g_world() as u64, map as u64, 1, p as u64);
                 crate::sight_capture::ee_app_sight_close();
             }
             _ => {}
@@ -597,7 +562,6 @@ pub(crate) mod hosts {
 
     /// cbindgen:ignore
     /// The animal table's reads the herds ask (ee_sim cp herd_world.rs EE_CP_ANIMAL_*).
-    #[no_mangle]
     pub extern "C" fn ee_cp_animal_host(op: i32, v: u64) -> u64 {
         use ee_sim::cp::herd_world::*;
         let a = v as P;
@@ -739,7 +703,7 @@ pub(crate) mod hosts {
     ///
     /// # Safety
     /// `ctx` is a load's or save's context; `io` a live record.
-    #[no_mangle]
+    #[allow(non_snake_case)]
     pub unsafe extern "C" fn EEPlayerUnitOperation(
         ctx: *mut c_void,
         op: i32,

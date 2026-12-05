@@ -279,8 +279,7 @@ fn class_record(r: &mut Record, kl: P) {
 }
 
 /// CALI: every calamity class's members (EECalamityCaptureClasses).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_capture_calamity_classes() {
+pub fn ee_gamecpp_capture_calamity_classes() {
     if !active() {
         return;
     }
@@ -383,8 +382,7 @@ fn loaded_state(r: &mut Record, k: P) {
 
 /// CALK kind 0: a calamity's checksum, its save, a copy loaded from it and the copy's checksum
 /// (EECalamityCaptureSave).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_capture_calamity_save(k: *mut c_void, index: c_ulong) {
+pub fn ee_gamecpp_capture_calamity_save(k: *mut c_void, index: c_ulong) {
     let k = k as P;
     if !active() {
         return;
@@ -412,8 +410,7 @@ pub extern "C" fn ee_gamecpp_capture_calamity_save(k: *mut c_void, index: c_ulon
 }
 
 /// CALK kind 1: the contagion manager's checksums, its save and a copy loaded from it (EECalamityCaptureContagionSave).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_capture_contagion_save() {
+pub fn ee_gamecpp_capture_contagion_save() {
     if !active() {
         return;
     }
@@ -465,8 +462,7 @@ pub extern "C" fn ee_gamecpp_capture_contagion_save() {
 }
 
 /// CALK of every active calamity, then the contagion manager's (EECalamityCaptureSaves).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_capture_calamity_saves() {
+pub fn ee_gamecpp_capture_calamity_saves() {
     if !active() {
         return;
     }
@@ -485,8 +481,7 @@ pub extern "C" fn ee_gamecpp_capture_calamity_saves() {
 }
 
 /// CALK every five seconds of a calamity's life (its time alive crossing a multiple of 5000).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_capture_calamity_aged(k: *mut c_void, index: c_ulong, before: f32) {
+pub fn ee_gamecpp_capture_calamity_aged(k: *mut c_void, index: c_ulong, before: f32) {
     // SAFETY: the live calamity's record
     let alive = unsafe { (*crate::gamecpp::records::cal_fields(k as P)).mTimeAlive };
     if !active() || (before / 5000.0) as c_long == (alive / 5000.0) as c_long {
@@ -591,8 +586,7 @@ fn calamity_state(r: &mut Record, k: P) {
 }
 
 /// EECalamityCaptureEventHook: a world call of the update being recorded.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_capture_calamity_event(op: c_long, a: c_long, b: c_long, c: f32, d: f32) {
+pub fn ee_gamecpp_capture_calamity_event(op: c_long, a: c_long, b: c_long, c: f32, d: f32) {
     let mut e = events(&UPDATE_EVENTS);
     if e.collecting == 0 {
         return;
@@ -601,8 +595,7 @@ pub extern "C" fn ee_gamecpp_capture_calamity_event(op: c_long, a: c_long, b: c_
 }
 
 /// EECalamityCaptureUpdate: the class's Update of the calamity and, capturing, its CALW record.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_capture_calamity_update(kl: *mut c_void, k: *mut c_void, elapsed: f32) -> c_long {
+pub fn ee_gamecpp_capture_calamity_update(kl: *mut c_void, k: *mut c_void, elapsed: f32) -> c_long {
     let (kl, k) = (kl as P, k as P);
     if !active() {
         return super::calamity_objects::ee_gamecpp_calamity_class_run(
@@ -636,14 +629,12 @@ pub extern "C" fn ee_gamecpp_capture_calamity_update(kl: *mut c_void, k: *mut c_
 }
 
 /// EECalamityCanCastEnter: whether the scope is the outermost.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_capture_can_cast_enter() -> bool {
+pub fn ee_gamecpp_capture_can_cast_enter() -> bool {
     CAN_CAST_DEPTH.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0
 }
 
 /// EECalamityCanCastLeave.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_capture_can_cast_leave() {
+pub fn ee_gamecpp_capture_can_cast_leave() {
     CAN_CAST_DEPTH.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
 }
 
@@ -678,9 +669,8 @@ fn can_cast_record(
 ///
 /// # Safety
 /// `at` is three floats.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_gamecpp_capture_can_cast_record(
+pub unsafe fn ee_gamecpp_capture_can_cast_record(
     outermost: bool,
     kl: *mut c_void,
     cx: *mut c_void,
@@ -720,8 +710,7 @@ fn living_unit(pl: P, skip: i64) -> P {
 /// CCAS kind 1: the sweep (every five game minutes): each class cast by each player's first living unit at six
 /// points with four targets, checked and (for the first target at the first two points) unchecked; nature's cast for
 /// the global classes.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_capture_calamity_sweep() {
+pub fn ee_gamecpp_capture_calamity_sweep() {
     let m = super::calamity_objects::calamity_manager();
     if m == 0 {
         return;
@@ -846,8 +835,7 @@ fn start_state(r: &mut Record, k: P) {
 }
 
 /// EECalamityCaptureStartEventHook: a world call of the start or stop being recorded.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_capture_start_event(op: c_long, a: c_long, b: c_long, c: f32, d: f32) {
+pub fn ee_gamecpp_capture_start_event(op: c_long, a: c_long, b: c_long, c: f32, d: f32) {
     let mut e = events(&START_EVENTS);
     if e.collecting == 0 {
         return;
@@ -856,8 +844,7 @@ pub extern "C" fn ee_gamecpp_capture_start_event(op: c_long, a: c_long, b: c_lon
 }
 
 /// EECalamityCaptureStartPoint: an effect's location (z as the int's bits; kCalamityStartEffect).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_capture_start_point(which: c_long, x: f32, y: f32, z: f32) {
+pub fn ee_gamecpp_capture_start_point(which: c_long, x: f32, y: f32, z: f32) {
     let mut e = events(&START_EVENTS);
     if e.collecting == 0 {
         return;
@@ -867,8 +854,7 @@ pub extern "C" fn ee_gamecpp_capture_start_point(which: c_long, x: f32, y: f32, 
 
 /// EECalamityCaptureStart (`stop` false) and EECalamityCaptureStop: the class's Start or Stop and, capturing (and
 /// not inside another one's record), its CALT record.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_capture_calamity_start(kl: *mut c_void, k: *mut c_void, stop: bool) -> bool {
+pub fn ee_gamecpp_capture_calamity_start(kl: *mut c_void, k: *mut c_void, stop: bool) -> bool {
     let (kl, k) = (kl as P, k as P);
     let run = |kl: P, k: P| -> bool {
         if stop {
@@ -943,8 +929,7 @@ fn helper_state(r: &mut Record, helper: &EeContagionHelper) {
 }
 
 /// EECalamityCaptureContagionEventHook: a world call of the helper update being recorded.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_capture_contagion_event(op: c_long, a: c_long, b: c_long, c: f32, d: f32) {
+pub fn ee_gamecpp_capture_contagion_event(op: c_long, a: c_long, b: c_long, c: f32, d: f32) {
     let mut e = events(&CONTAGION_EVENTS);
     if e.collecting == 0 {
         return;
@@ -954,8 +939,7 @@ pub extern "C" fn ee_gamecpp_capture_contagion_event(op: c_long, a: c_long, b: c
 
 /// EECalamityCaptureContagion: the helper's Update and, capturing (and not inside another one's record), its CONT
 /// record.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_capture_contagion(helper: *mut c_void, elapsed: f32) {
+pub fn ee_gamecpp_capture_contagion(helper: *mut c_void, elapsed: f32) {
     // SAFETY: the world's manager's live helper, by address (calamity.rs `HelperUpdate`)
     let hl = unsafe { &mut *(helper as *mut EeContagionHelper) };
     if !active() || events(&CONTAGION_EVENTS).collecting != 0 {
@@ -981,8 +965,7 @@ pub extern "C" fn ee_gamecpp_capture_contagion(helper: *mut c_void, elapsed: f32
 
 /// EETechCaptureCastCalamities (EE-SIM --calamities): at the k-th call, every class whose row is k modulo 8 cast by
 /// each computer player's first living unit on (or at, or for) the next player's (CALI first, CALK each time).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_capture_cast_calamities(call: c_long) {
+pub fn ee_gamecpp_capture_cast_calamities(call: c_long) {
     if call == 0 {
         ee_gamecpp_capture_calamity_classes(); // CALI (ee/EECalamityCapture.h)
     }

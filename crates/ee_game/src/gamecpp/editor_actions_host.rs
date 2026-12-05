@@ -20,14 +20,12 @@ use crate::rts::mouse::EeRtsMouseFields;
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
-    use core::ffi::c_void;
-    extern "C" {
-        pub fn ee_units_eu_body(op: i32, unit: *mut c_void, a: i64, b: i64, c: i64) -> i64;
-        pub fn ee_units_cu_body(op: i32, unit: *mut c_void, a: i64, b: i64, c: i64) -> i64;
-        pub fn ee_units_unit_call(op: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64;
-        pub fn ee_units_ghost_create(kind: i64, player: *mut c_void, rotation: f32, is_move: u8);
-        pub fn ee_units_store_set_location(id: u32, unit: usize, x: u32, y: u32, z: u32);
-    }
+
+    pub(crate) use ee_sim::units::cu_body::game::ee_units_cu_body;
+    pub(crate) use ee_sim::units::eu_body::game::ee_units_eu_body;
+    pub(crate) use ee_sim::units::ffi::ee_units_store_set_location;
+    pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_create;
+    pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
 }
 
 #[repr(C)]
@@ -109,14 +107,12 @@ unsafe fn unit_deref(u: usize) {
 
 /// `ee_screenscpp_see_wrap`: wraps an `EeScreensSeeEvent*` in a Rust-allocated `UIEvent`.
 /// cbindgen:ignore
-#[export_name = "ee_screenscpp_see_wrap"]
 pub unsafe extern "C" fn see_wrap(event: *mut c_void) -> *mut c_void {
     ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::ScenarioEditor, event as usize, 0, 0)
 }
 
 /// `ee_screenscpp_sea_new`: allocates an `EESEARust` (`EE_SCREENS_GA_EDITOR_WHOLE`) and begins its `SewAction`.
 /// cbindgen:ignore
-#[export_name = "ee_screenscpp_sea_new"]
 #[allow(unused_variables)]
 pub unsafe extern "C" fn sea_new(kind: u32, obj: *mut c_void, args: *const i32) -> *mut c_void {
     #[cfg(not(test))]
@@ -143,7 +139,6 @@ pub unsafe extern "C" fn sea_new(kind: u32, obj: *mut c_void, args: *const i32) 
 
 /// `ee_screenscpp_seax` (was `EESEARust.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_screenscpp_seax"]
 #[allow(unused_variables)]
 pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut i32, f: *mut f32) -> isize {
     use crate::screens::editor_actions::*;
@@ -248,7 +243,7 @@ pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f
             if rec::rts(cx).mInUnitStore {
                 sys::ee_units_store_set_location(
                     rec::rts(cx).mUnitID as u32,
-                    cx,
+                    cx as u64,
                     val.m[0][3].to_bits(),
                     val.m[1][3].to_bits(),
                     val.m[2][3].to_bits(),

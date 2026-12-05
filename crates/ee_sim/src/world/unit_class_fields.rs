@@ -362,11 +362,7 @@ pub fn record_related(r: &ee_data::tables::DbUnitClass, k: usize) -> i32 {
 ///
 /// # Safety
 /// `links` is a live class's record; `k` below 6.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uc_related_slot(
-    links: *mut EeUnitsUnitClassLinks,
-    k: i32,
-) -> *mut *mut EeCxxUnitClass {
+pub unsafe fn ee_units_uc_related_slot(links: *mut EeUnitsUnitClassLinks, k: i32) -> *mut *mut EeCxxUnitClass {
     // SAFETY: the caller's contract
     unsafe { (*links).related_slot(k as usize) }
 }

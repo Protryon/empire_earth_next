@@ -229,8 +229,7 @@ pub unsafe fn ee_unit_set_contains(set: *const EeUnitSet, unit_type: u32) -> boo
 }
 
 /// `EEUnitSetManager::Contains(type, set)`: false for no set at `index`.
-#[no_mangle]
-pub extern "C" fn ee_unit_sets_contains(index: usize, unit_type: u32) -> bool {
+pub fn ee_unit_sets_contains(index: usize, unit_type: u32) -> bool {
     let t = read();
     contains(&t.sets, index, unit_type, &family_of)
 }

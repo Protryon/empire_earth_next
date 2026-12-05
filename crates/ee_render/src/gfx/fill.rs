@@ -650,28 +650,6 @@ fn um_floor(value: f32) -> c_long {
     r
 }
 
-/// `FillObjectFields` (EERenderObject.cpp) through Rust.
-///
-/// # Safety
-/// The caller holds the world (the graphics thread under the world's read lock); `unit` is a live unit, the pointers
-/// are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_fill_object_fields(
-    unit: u64,
-    out: *mut EeGfxFillObject,
-    frame: *const EeGfxFillFrame,
-    transformation: *mut GeTransformation,
-    host: *const EeGfxFillHost,
-) -> bool {
-    // SAFETY: the function's contract
-    unsafe {
-        let t = WorldRead::begin();
-        let unit = UnitView::of(&t, unit).expect("a unit");
-        let mut host = &*host;
-        fill_object_fields(&t, unit, &mut *out, &*frame, &mut *transformation, &mut host)
-    }
-}
-
 /// `IsUnitDrawn`'s facts of a unit on a tile of the walk (walk.rs `unit_drawn` decides over them): its class's,
 /// stats' and owner's, the tile's sight by the current player, the complex unit's command, class and foundation.
 pub fn unit_drawn_facts(
@@ -723,8 +701,7 @@ pub fn unit_drawn_facts(
 ///
 /// # Safety
 /// As [`ee_gfx_fill_object_fields`]; `unit`, `tile` and `player` are live, `host` valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_fill_unit_drawn(
+pub unsafe fn ee_gfx_fill_unit_drawn(
     unit: u64,
     tile: u64,
     player: u64,
@@ -841,8 +818,7 @@ pub fn unit_opacity(
 ///
 /// # Safety
 /// As [`ee_gfx_fill_object_fields`]; the pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_fill_unit_opacity(
+pub unsafe fn ee_gfx_fill_unit_opacity(
     unit: u64,
     show_hidden: c_long,
     in_cinematic: bool,

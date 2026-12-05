@@ -46338,6 +46338,27 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   `list_copy_line`. Any future `find` use must go through such an entry point; grep for `(*l).`/`(*list).`.
 
 
+## Unsafe burndown round 1, game and render lane (us-game1, 2026-12-05)
+
+- **`cargo check --workspace --all-targets` never compiled ee_ui's game-side code**: ee_game's dev-dependency turned
+  on ee_ui's `no_cpp` feature, and feature unification gave every target the gated-out ee_ui. Only `--lib --bins`
+  (and the release build) saw `#[cfg(not(any(test, feature = "no_cpp")))]` code, so clippy never linted it. The
+  feature is gone (its gates are `cfg(test)`); check both ways after any change to a feature list.
+- **Shim macros hide extern blocks**: `shims!` (screens/game_cpp.rs), `ee_base::cpp_shims!` and ee_ui's lle_cpp
+  `shims!` declare an `extern "C"` fn for every single-identifier entry. Dropping `#[no_mangle]` from the Rust fn such
+  an entry names leaves an unresolved symbol that debug builds hide (/FORCE:UNRESOLVED) and only the strict release
+  link reports: name the fn by path instead, and build `--release --bin ee-aoc --bin ee-sim` after de-mangling.
+- **Extern declarations had drifted from their definitions**: `ee_units_player_econ` was declared with `c_long`/`bool`
+  arguments where the definition takes `i64` (on x64 the upper halves of those registers were whatever was there);
+  other declarations had `*const` for `*mut` or `usize` for `u64`. Direct calls type-check them.
+- **De-mangling exposes dead code in steps**: a former export is a root for dead-code analysis; once it is a plain fn,
+  everything only it reached warns. In the test build the warnings also hit fns used only by `cfg(not(test))` code:
+  read the `--lib --bins` warnings for what is dead, and gate the test-only ones instead of deleting them.
+- **The forks' unsafe ceiling**: ee_render's objects are raw `*mut Self` on purpose (host calls re-enter them), and most
+  of ee_game's unsafe is reaching C-layout records by address. Making those fns safe with the same shape is unsound;
+  the count only falls with the object model (phase 3) or a subsystem rewritten whole (the unit hack: a typed host
+  trait instead of 19 integer op codes, the form owning the object instead of a handle table).
+
 ## Unsafe burndown round 1, sim lane (us-sim1, 2026-12-05)
 
 - **A `#[no_mangle]` export can be imported by a macro, not only by an `extern "C" {}` block.** ee_base's

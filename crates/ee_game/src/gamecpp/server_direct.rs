@@ -204,16 +204,6 @@ pub(crate) fn ui_open_main_game_form() {
     post(0x40d, crate::screens::ui_objects::main_game_form() as usize, 0);
 }
 
-/// `gUserInterface->GetThread()->Post(0x12, p1, p2, true)`.
-pub(crate) fn ui_thread_post_12(p1: usize, p2: usize) {
-    if let Some(rec) = crate::screens::ui_objects::ui() {
-        // SAFETY: the live UI object's thread
-        unsafe {
-            ee_base::ts::ee_ts_thread_post((*rec).mThread.cast(), 0x12, p1 as *mut c_void, p2 as *mut c_void, true)
-        };
-    }
-}
-
 /// The DisplayMessage callback after the host left (was EEClient.cpp's EECancelGameCallback; the form not read).
 extern "C" fn cancel_game_callback(_form: *mut c_void) {
     ui_cancel_game();

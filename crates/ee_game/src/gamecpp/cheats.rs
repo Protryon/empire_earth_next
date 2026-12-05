@@ -318,8 +318,7 @@ impl CheatHost for Host {
 }
 
 /// `EECheatCodes()`: the table from the string resources.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_cheats_new() -> *mut EeAppCheats {
+pub fn ee_gamecpp_cheats_new() -> *mut EeAppCheats {
     Box::into_raw(Box::new(EeAppCheats::new(&mut Host)))
 }
 
@@ -327,13 +326,7 @@ pub extern "C" fn ee_gamecpp_cheats_new() -> *mut EeAppCheats {
 ///
 /// # Safety
 /// `cheats` came from [`ee_gamecpp_cheats_new`] and is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_cheats_apply(
-    cheats: *const EeAppCheats,
-    code: c_long,
-    player: c_long,
-    parameter: c_long,
-) {
+pub unsafe fn ee_gamecpp_cheats_apply(cheats: *const EeAppCheats, code: c_long, player: c_long, parameter: c_long) {
     // SAFETY: the function's contract
     unsafe { (*cheats).apply(&mut Host, code, player, parameter) };
 }
@@ -342,8 +335,7 @@ pub unsafe extern "C" fn ee_gamecpp_cheats_apply(
 ///
 /// # Safety
 /// `cheats` is live, `text` a C string, the outputs live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_cheats_parse(
+pub unsafe fn ee_gamecpp_cheats_parse(
     cheats: *const EeAppCheats,
     text: *const c_char,
     code: *mut c_long,
@@ -401,8 +393,7 @@ unsafe extern "C" fn sweep_camera(_: *mut c_void, out: *mut f32) {
 }
 
 /// EE-SIM --app-sweep's cheats (TEST ONLY: CHET, CHEF), when there are cheat codes.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_capture_cheat_sweep() {
+pub fn ee_gamecpp_capture_cheat_sweep() {
     if !ee_sim::app::capture::ee_app_capture_active() || !crate::gamecpp::globals::have!(gCheatCodes) {
         return;
     }

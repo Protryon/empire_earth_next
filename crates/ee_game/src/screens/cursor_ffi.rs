@@ -19,8 +19,7 @@ impl CursorHost for Host {
 }
 
 /// `EEUIFMainGame::UpdateCursorKind`'s cursor kind, read through the host with `ctx`.
-#[no_mangle]
-pub extern "C" fn ee_screens_cursor_kind(ctx: *mut c_void) -> i32 {
+pub fn ee_screens_cursor_kind(ctx: *mut c_void) -> i32 {
     cursor_kind(&mut Host(ctx))
 }
 
@@ -29,8 +28,7 @@ pub extern "C" fn ee_screens_cursor_kind(ctx: *mut c_void) -> i32 {
 ///
 /// # Safety
 /// `form` is the live main game form; the world has its local player.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_update_cursor_kind(form: *mut c_void) {
+pub unsafe fn ee_screens_update_cursor_kind(form: *mut c_void) {
     // SAFETY: the contract
     unsafe {
         let player = crate::screens::es_direct::current_player() as *mut c_void;

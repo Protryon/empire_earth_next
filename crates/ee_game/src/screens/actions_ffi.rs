@@ -77,8 +77,7 @@ impl ActionHost for Host {
 }
 
 /// `EEUserInterface::PostAction`: queues the action (`EEAction*`) with a reference of its own.
-#[no_mangle]
-pub extern "C" fn ee_screens_actions_post(action: *mut c_void) {
+pub fn ee_screens_actions_post(action: *mut c_void) {
     ACTIONS.post(&mut Host, action as Action);
 }
 

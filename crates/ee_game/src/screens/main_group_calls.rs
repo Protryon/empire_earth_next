@@ -258,8 +258,7 @@ pub(crate) mod ffi {
     use crate::screens::game_cpp::Ffi;
 
     /// `EEUIFMGMainGroup::ShowCommands(unit)`.
-    #[no_mangle]
-    pub extern "C" fn ee_screens_mg_show_commands(group: usize, unit: usize) {
+    pub fn ee_screens_mg_show_commands(group: usize, unit: usize) {
         super::show_commands(&mut Ffi, group, unit, |which, unit, b| super::member(group, which, unit, b))
     }
 }

@@ -258,8 +258,7 @@ pub fn delete() {
 }
 
 /// `gMousePointer->mThread->Post(message, surface, NULL, true)` (the C++ callers that pass the primary surface).
-#[no_mangle]
-pub extern "C" fn ee_rts_mouse_pointer_post(message: u32, surface: *mut c_void) {
+pub fn ee_rts_mouse_pointer_post(message: u32, surface: *mut c_void) {
     post(message, surface)
 }
 
@@ -357,7 +356,6 @@ mod ffi {
     ///
     /// # Safety
     /// `pointer` is the live object.
-    #[no_mangle]
     pub unsafe extern "C" fn ee_rts_mouse_pointer_main(pointer: *mut c_void) -> c_ulong {
         unsafe { main_loop(&mut ee_base::shim::ShimFfi, &mut Plat, pointer.cast()) }
     }

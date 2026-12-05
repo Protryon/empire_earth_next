@@ -41,8 +41,7 @@ pub fn set_velocity(cx: &mut EeUnitsComplexUnitFields, bc: f32, value: f32) {
 ///
 /// # Safety
 /// `unit` and its carriers are live complex units.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_cu_outermost_carrier(unit: *mut EeCxxComplexUnit) -> *mut EeCxxComplexUnit {
+pub unsafe fn ee_units_cu_outermost_carrier(unit: *mut EeCxxComplexUnit) -> *mut EeCxxComplexUnit {
     // SAFETY: the caller's contract
     unsafe { outermost_carrier(unit, crate::world::heads::COMPLEX_UNIT_FIELDS as u64) }
 }
@@ -51,12 +50,7 @@ pub unsafe extern "C" fn ee_units_cu_outermost_carrier(unit: *mut EeCxxComplexUn
 ///
 /// # Safety
 /// Both records are the same live complex unit's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_cu_set_velocity(
-    unit: *const EeUnitsUnitFields,
-    cx: *mut EeUnitsComplexUnitFields,
-    value: f32,
-) {
+pub unsafe fn ee_units_cu_set_velocity(unit: *const EeUnitsUnitFields, cx: *mut EeUnitsComplexUnitFields, value: f32) {
     // SAFETY: the caller's contract: the stats object and its record (the layout's offset)
     let bc = unsafe { stats_of((*unit).mStats, layout().stats_fields).mBC };
     // SAFETY: the caller's contract

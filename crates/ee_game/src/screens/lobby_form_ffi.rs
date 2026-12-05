@@ -88,8 +88,7 @@ pub extern "C" fn ee_screens_lobby_show_transfer_progress(slot: u8, progress: u8
 
 /// An option of the lobby's options (`EEMGameOptions`' numbers, `EE_SCREENS_OPTION_*`; 0 the load type, 17 the
 /// victory flag) set to `value` (the C++ `long`'s: truncated to `c_long`; a flag is set when non-zero).
-#[no_mangle]
-pub extern "C" fn ee_screens_lobby_set_option(option: u32, value: i64) {
+pub fn ee_screens_lobby_set_option(option: u32, value: i64) {
     use crate::screens::lobby_options::*;
     use core::ffi::c_ulong;
     let o = crate::gamecpp::records::lobby_options();

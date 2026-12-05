@@ -373,43 +373,68 @@ def op_enums(srcs):
     return out
 
 
+def arm_spans(text):
+    """The spans of match arm patterns: the text before each `=>` back to the last `{`, `}`, `;` or `,` (a guard's
+    `if ...` cut off), and the patterns of `matches!(x, ...)`."""
+    spans = []
+    for m in re.finditer(r"=>", text):
+        i = m.start()
+        j = max(text.rfind(c, 0, i) for c in "{};,")
+        seg = text[j + 1:i]
+        g = re.search(r"\bif\b", seg)
+        spans.append((j + 1, j + 1 + (g.start() if g else len(seg))))
+    for m in re.finditer(r"matches!\s*\(", text):
+        k = text.find(",", m.end())
+        e = text.find(")", k) if k >= 0 else -1
+        if k >= 0 and e >= 0:
+            spans.append((k, e))
+    return spans
+
+
 def arm_names(text):
-    """Variant names that appear in match arm patterns (`X::V =>`, `X::V | X::W =>`, `X::V if .. =>`) or in
-    matches!(..) patterns."""
-    names = set()
-    for m in re.finditer(r"((?:\b[\w:]+::\w+\s*(?:\([^)]*\))?\s*\|\s*)*\b[\w:]+::\w+\s*(?:\([^)]*\))?)\s*(?:if\b[^=]*?)?=>", text):
-        names.update(re.findall(r"::(\w+)\s*(?:\([^)]*\))?\s*(?:\||$)", m.group(1).strip() + "\n"[:0]) or [])
-        names.update(re.findall(r"::(\w+)\b", m.group(1)))
-    for m in re.finditer(r"matches!\s*\(\s*[^,]+,([^)]*)\)", text):
-        names.update(re.findall(r"::(\w+)\b", m.group(1)))
-    return names
+    return {n for a, b in arm_spans(text) for n in re.findall(r"::(\w+)\b", text[a:b])}
 
 
 def cmd_ops(srcs, a):
     enums = op_enums(srcs)
-    texts = {s.path: s.text for s in srcs}
-    allt = "\n".join(texts.values())
-    arms = arm_names(allt)
+    arms = set()
+    # every `Prefix::Name` outside an arm pattern, by prefix: (src, pos, name)
+    sends = collections.defaultdict(list)
+    aliases = collections.defaultdict(set)
+    for s in srcs:
+        sp = sorted(arm_spans(s.text))
+        arms |= {n for x, y in sp for n in re.findall(r"::(\w+)\b", s.text[x:y])}
+        starts = [x for x, _ in sp]
+        import bisect
+        for m in re.finditer(r"\b(\w+)::(\w+)\b", s.text):
+            k = bisect.bisect_right(starts, m.start()) - 1
+            if k >= 0 and sp[k][0] <= m.start() < sp[k][1]:
+                continue
+            sends[m.group(1)].append((s, m.start(), m.group(2)))
+        for m in re.finditer(r"\buse\s+[\w:]*\b(\w+)\s+as\s+(\w+)|\btype\s+(\w+)\s*=\s*[\w:]*\b(\w+)\s*;", s.text):
+            if m.group(1):
+                aliases[m.group(1)].add(m.group(2))
+            else:
+                aliases[m.group(4)].add(m.group(3))
     hits = []
     for en, (s, vals) in sorted(enums.items()):
-        alias_re = re.compile(rf"\b(?:use\s+[\w:]*\b{en}\s+as\s+(\w+)|type\s+(\w+)\s*=\s*[\w:]*\b{en}\b)")
-        aliases = {en} | {x for m in alias_re.finditer(allt) for x in m.groups() if x}
-        al = "|".join(sorted(aliases))
+        vs = set(vals)
         used = collections.Counter()
         first = {}
-        for src in srcs:
-            for m in re.finditer(rf"\b(?:{al})::(\w+)\b(?!\s*(?:\|[^=;{{}}]*)?(?:if\b[^=]*?)?=>)", src.text):
-                if m.group(1) in vals:
-                    used[m.group(1)] += 1
-                    first.setdefault(m.group(1), (src, m.start()))
+        for pre in {en} | aliases[en]:
+            for src, pos, v in sends.get(pre, ()):
+                if v in vs:
+                    used[v] += 1
+                    first.setdefault(v, (src, pos))
         for v in vals:
             if used[v] and v not in arms:
                 src, pos = first[v]
                 hits.append((src.where(pos), f"{en}::{v} is sent ({used[v]} use(s)) but no match arm names it",
                              src.src_line(pos)))
     if a.base:
-        old = git_texts(a.base)
-        old_arms = arm_names("\n".join(old))
+        old_arms = set()
+        for text in git_texts(a.base):
+            old_arms |= arm_names(text)
         for en, (s, vals) in sorted(enums.items()):
             for v in vals:
                 if v in old_arms and v not in arms:
@@ -420,7 +445,7 @@ def cmd_ops(srcs, a):
 
 def git_texts(rev):
     files = subprocess.run(["git", "-C", str(ROOT), "ls-tree", "-r", "--name-only", rev], capture_output=True,
-                           text=True, check=True).stdout.split()
+                           text=True, check=True).stdout.split("\n")
     out = []
     for f in files:
         if f.endswith(".rs") and (f.startswith("crates/") or f.startswith("rust/crates/")):

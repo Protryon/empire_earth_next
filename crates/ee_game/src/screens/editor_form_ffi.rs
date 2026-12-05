@@ -57,8 +57,7 @@ pub extern "C" fn ee_screens_sefm_new(shell: *mut c_void) -> *mut EeScreensSeFor
 ///
 /// # Safety
 /// `out` is the shell's `mRust`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_sefm_construct(shell: *mut c_void, out: *mut *mut EeScreensSeForm) {
+pub unsafe fn ee_screens_sefm_construct(shell: *mut c_void, out: *mut *mut EeScreensSeForm) {
     construct(&mut crate::screens::editor_sefmx::cpp, shell as usize, || {
         let form = ee_screens_sefm_new(shell);
         unsafe { *out = form };
@@ -172,8 +171,7 @@ pub unsafe extern "C" fn ee_screens_sefm_free(form: *mut EeScreensSeForm) {
 ///
 /// # Safety
 /// `form` comes from `ee_screens_sefm_new` (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_sefm_get(form: *const EeScreensSeForm, slot: u32) -> usize {
+pub unsafe fn ee_screens_sefm_get(form: *const EeScreensSeForm, slot: u32) -> usize {
     if form.is_null() {
         return 0;
     }
@@ -194,8 +192,7 @@ pub unsafe extern "C" fn ee_screens_sefm_set(form: *const EeScreensSeForm, slot:
 ///
 /// # Safety
 /// `form` comes from `ee_screens_sefm_new` (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_sefm_selected(form: *const EeScreensSeForm, index: isize) -> u32 {
+pub unsafe fn ee_screens_sefm_selected(form: *const EeScreensSeForm, index: isize) -> u32 {
     if form.is_null() {
         return if index < 0 { 0 } else { u32::MAX };
     }
@@ -214,8 +211,7 @@ pub unsafe extern "C" fn ee_screens_sefm_selected(form: *const EeScreensSeForm, 
 ///
 /// # Safety
 /// `form` comes from `ee_screens_sefm_new` (or is NULL); `r` is NULL or points at four floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_sefm_call(
+pub unsafe fn ee_screens_sefm_call(
     form: *const EeScreensSeForm,
     what: u32,
     a: i32,

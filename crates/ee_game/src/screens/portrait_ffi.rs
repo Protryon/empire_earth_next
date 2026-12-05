@@ -40,8 +40,7 @@ impl PortraitHost for Portrait {
 }
 
 /// `EEUICPortrait::Update`.
-#[no_mangle]
-pub extern "C" fn ee_screens_portrait_update(portrait: *mut c_void) {
+pub fn ee_screens_portrait_update(portrait: *mut c_void) {
     portrait::update(&mut Portrait(portrait));
 }
 
@@ -68,21 +67,12 @@ pub extern "C" fn ee_screens_portrait_mouse_down(portrait: *mut c_void) -> i64 {
 }
 
 /// `EEUICPortrait::SetUnit(unit)` (an `EEUnit*`, NULL for none).
-#[no_mangle]
-pub extern "C" fn ee_screens_portrait_set_unit(portrait: *mut c_void, unit: *mut c_void) {
+pub fn ee_screens_portrait_set_unit(portrait: *mut c_void, unit: *mut c_void) {
     portrait::set_unit(&mut Portrait(portrait), unit as i64);
 }
 
 /// The constructor's body (`EEUICPortrait::EEUICPortrait`: the rectangle, the level shown).
-#[no_mangle]
-pub extern "C" fn ee_screens_portrait_init(
-    portrait: *mut c_void,
-    left: f32,
-    top: f32,
-    right: f32,
-    bottom: f32,
-    show: bool,
-) {
+pub fn ee_screens_portrait_init(portrait: *mut c_void, left: f32, top: f32, right: f32, bottom: f32, show: bool) {
     crate::screens::portrait_calls::init(
         &mut crate::screens::game_cpp::Ffi,
         portrait as usize,

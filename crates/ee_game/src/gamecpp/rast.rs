@@ -14,14 +14,14 @@ use ee_render::dx7::draw_ffi::{
     ee_dx7r_draw_water, ee_dx7r_light_terrain, ee_dx7r_transform_to_camera,
 };
 use ee_render::dx7::rastobj::{
-    ee_dx7r_card_flag, ee_dx7r_clear, ee_dx7r_deactivate, ee_dx7r_remove_all_lights, ee_dx7r_set, ee_dx7r_set_blending,
-    ee_dx7r_set_color, ee_dx7r_set_culling, ee_dx7r_set_float, ee_dx7r_set_fog_range, ee_dx7r_set_viewport,
-    ee_dx7r_show_scene, ee_dx7r_video_memory, EeDx7RastColor, EeDx7RastSet, EeDx7Rasterizer,
+    ee_dx7r_card_flag, ee_dx7r_clear, ee_dx7r_deactivate, ee_dx7r_set, ee_dx7r_set_blending, ee_dx7r_set_color,
+    ee_dx7r_set_culling, ee_dx7r_set_float, ee_dx7r_set_fog_range, ee_dx7r_set_viewport, ee_dx7r_show_scene,
+    ee_dx7r_video_memory, EeDx7RastColor, EeDx7RastSet, EeDx7Rasterizer,
 };
 use ee_render::ge::cppobj;
 use ee_render::ge::rastobj::{
-    ee_ge_rast_activate, ee_ge_rast_get, ee_ge_rast_ripple_values, ee_ge_rast_screen, ee_ge_rast_screen_set,
-    ee_ge_rast_set, EeGeRastColor, EeGeRastScreen, EeGeRastState, EeGeRastVal, EeGeRasterizer,
+    ee_ge_rast_get, ee_ge_rast_ripple_values, ee_ge_rast_screen, ee_ge_rast_screen_set, ee_ge_rast_set, EeGeRastColor,
+    EeGeRastScreen, EeGeRastState, EeGeRastVal, EeGeRasterizer,
 };
 pub(crate) use ee_render::ge::texobj_tex::EeGeTexStageField as TexStage;
 use ee_render::ge::texobj_tex::{ee_ge_tex_set_stage, ee_ge_tex_set_stage_bias, EeGeTexture};
@@ -169,7 +169,7 @@ impl Rast {
     /// `RemoveAllLights`.
     pub(crate) fn remove_all_lights(self) {
         // SAFETY: the live rasterizer
-        unsafe { ee_dx7r_remove_all_lights(self.dx7, self.screen) };
+        unsafe { ee_render::dx7::rastobj::EeDx7Rasterizer::remove_all_lights(self.dx7, self.screen) };
     }
     /// `SetLighting`.
     pub(crate) fn set_lighting(self, state: u32) {
@@ -221,7 +221,7 @@ impl Rast {
     /// `Activate`.
     pub(crate) fn activate(self) -> i64 {
         // SAFETY: the live rasterizer
-        unsafe { ee_ge_rast_activate(self.ge) as i64 }
+        unsafe { ee_render::ge::rastobj::EeGeRasterizer::activate(self.ge) as i64 }
     }
     /// `Deactivate`.
     pub(crate) fn deactivate(self) -> i32 {
