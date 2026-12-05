@@ -139,19 +139,19 @@ unsafe fn statement(ctx: &Context, op: i32, index: u32, io: &mut EeUnitsUnitSave
             },
             // ---- dop_save.rs's statements
             EE_UNITS_DOPS_WAYPOINT_COUNT => {
-                io.i = crate::units::waypoints::ee_units_waypoints_len(waypoints) as i64;
+                io.i = (*waypoints).len() as i64;
                 0
             }
             EE_UNITS_DOPS_WAYPOINT_SAVE_LOCATION => {
-                let w = crate::units::waypoints::ee_units_waypoints_at(waypoints, index as usize);
+                let w: *const crate::units::waypoints::EeUnitsWaypoint = &(&*waypoints)[index as usize];
                 (crate::host::game().ee_ge_3d_point_save)((p((&raw const (*w).location).cast())).cast(), file)
             }
             EE_UNITS_DOPS_WAYPOINT_DISTANCE => {
-                io.f = (*crate::units::waypoints::ee_units_waypoints_at(waypoints, index as usize)).distance;
+                io.f = (&*waypoints)[index as usize].distance;
                 0
             }
             EE_UNITS_DOPS_WAYPOINT_START_DISTANCE => {
-                io.f = (*crate::units::waypoints::ee_units_waypoints_at(waypoints, index as usize)).start_distance;
+                io.f = (&*waypoints)[index as usize].start_distance;
                 0
             }
             EE_UNITS_DOPS_MODEL_PARTS => {
@@ -228,7 +228,7 @@ unsafe fn statement(ctx: &Context, op: i32, index: u32, io: &mut EeUnitsUnitSave
                 0
             }
             EE_UNITS_DOPS_WAYPOINTS_CLEAR => {
-                crate::units::waypoints::ee_units_waypoints_clear(waypoints);
+                (*waypoints).clear();
                 0
             }
             EE_UNITS_DOPS_WAYPOINT_LOAD_LOCATION => {
@@ -247,7 +247,7 @@ unsafe fn statement(ctx: &Context, op: i32, index: u32, io: &mut EeUnitsUnitSave
             }
             EE_UNITS_DOPS_WAYPOINT_PUSH => {
                 let w = WAYPOINT.get();
-                crate::units::waypoints::ee_units_waypoints_push(waypoints, &w);
+                (*waypoints).push_back(w);
                 0
             }
             EE_UNITS_DOPS_GOAL_QUEUE_LOAD => {

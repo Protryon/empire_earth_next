@@ -47,7 +47,6 @@ mod sys {
             file: *mut c_void,
         );
         pub fn ee_units_gq_get(q: *const c_void, i: usize) -> usize;
-        pub fn ee_units_waypoints_at(wp: *const c_void, i: usize) -> *const ee_sim::units::waypoints::EeUnitsWaypoint;
         pub fn ee_screens_aem_collect(
             radius: f32,
             x: f32,
@@ -276,8 +275,9 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
         EE_UNITS_CU_DUMP_WAYPOINT => {
             #[cfg(not(test))]
             {
-                let wp_ptr = *((u + layout().complex_waypoints as usize) as *const *const c_void);
-                let wp = &*sys::ee_units_waypoints_at(wp_ptr, b as usize);
+                let wp_ptr = *((u + layout().complex_waypoints as usize)
+                    as *const *const ee_sim::units::waypoints::EeUnitsWaypoints);
+                let wp = &(&*wp_ptr)[b as usize];
                 let line = format!(
                     "OUT OF SYNCH DUMP:  Waypoint[{}]: X:{:.6}, Y:{:.6}, Z:{:.6}\n",
                     b as c_long, wp.location[0] as f64, wp.location[1] as f64, wp.location[2] as f64

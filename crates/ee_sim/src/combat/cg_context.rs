@@ -236,12 +236,16 @@ unsafe extern "C" fn op(ctx: *mut c_void, code: i32, object: u64, other: u64, ar
                 0
             }
             EE_COMBAT_W_PATH_START_AT => {
-                let list = crate::units::waypoints::list(object);
-                crate::units::waypoints::ee_units_waypoints_start(
-                    list,
-                    a[0] as usize as *mut f32,
-                    a[1] as usize as *mut f32,
-                );
+                // `GetPathStart(a[0], a[1])`: the point and the length out, each if asked
+                if let Some((point, length)) = crate::units::waypoints::list(object).path_start() {
+                    let (out, out_length) = (a[0] as usize as *mut [f32; 3], a[1] as usize as *mut f32);
+                    if !out.is_null() {
+                        *out = point;
+                    }
+                    if !out_length.is_null() {
+                        *out_length = length;
+                    }
+                }
                 0
             }
             crate::combat::leaves::EE_COMBAT_W_FOOTPRINT => {

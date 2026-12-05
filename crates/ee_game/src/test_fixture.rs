@@ -983,7 +983,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             unsafe {
                 let wp =
                     *((p + l.complex_waypoints as usize) as *const *const ee_sim::units::waypoints::EeUnitsWaypoints);
-                ee_sim::units::waypoints::ee_units_waypoints_len(wp) as i64
+                (*wp).len() as i64
             }
         }
         O::DmCxFrame => {
@@ -1071,7 +1071,7 @@ pub fn sim_direct_float(op: EeSimDriverSim, p: usize, a: &[i64; 6]) -> Option<f6
             let wp = unsafe {
                 let list =
                     *((p + l.complex_waypoints as usize) as *const *const ee_sim::units::waypoints::EeUnitsWaypoints);
-                &*ee_sim::units::waypoints::ee_units_waypoints_at(list, a[0] as usize)
+                &(&*list)[a[0] as usize]
             };
             f64::from(match op {
                 O::DmCxWpX => wp.location[0],

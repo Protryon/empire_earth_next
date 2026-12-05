@@ -1262,10 +1262,12 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
                 ),
             ),
             // the waypoints (waypoints.rs)
-            EE_UNITS_CU_WAYPOINT_COUNT => crate::units::waypoints::ee_units_waypoints_len(waypoints(unit)) as i64,
+            EE_UNITS_CU_WAYPOINT_COUNT => (*waypoints(unit)).len() as i64,
             EE_UNITS_CU_NEXT_WAYPOINT_POINT => {
                 f[..3].fill(0.0);
-                crate::units::waypoints::ee_units_waypoints_start(waypoints(unit), f.as_mut_ptr(), null_mut());
+                if let Some((point, _)) = (*waypoints(unit)).path_start() {
+                    f[..3].copy_from_slice(&point);
+                }
                 0
             }
             EE_UNITS_CU_DUMP_WAYPOINT_SIZE => crate::units::cu_fwd_view::put(
@@ -1273,15 +1275,18 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
                 &format!(
                     "OUT OF SYNCH DUMP:  Waypoint Size:{}
 ",
-                    crate::units::waypoints::ee_units_waypoints_len(waypoints(unit))
+                    (*waypoints(unit)).len()
                 ),
             ),
             EE_UNITS_CU_RESET_WAYPOINTS => {
-                crate::units::waypoints::ee_units_waypoints_clear(waypoints(unit));
+                (*waypoints(unit)).clear();
                 0
             }
             EE_UNITS_CU_COPY_WAYPOINTS => {
-                crate::units::waypoints::ee_units_waypoints_assign(waypoints(unit), waypoints(a));
+                let (to, from) = (waypoints(unit), waypoints(a));
+                if !std::ptr::eq(to, from) {
+                    (*to).clone_from(&*from);
+                }
                 0
             }
             // the goals (units round 21, fork F: their bodies are Rust, goal_obj.rs, goal_calls.rs)
@@ -2784,7 +2789,9 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
             }
             EE_UNITS_UB_NEXT_WAYPOINT_POINT => {
                 let mut pt = UB_POINT.with(|p| p.get());
-                crate::units::waypoints::ee_units_waypoints_start(waypoints(a), pt.as_mut_ptr(), null_mut());
+                if let Some((point, _)) = (*waypoints(a)).path_start() {
+                    pt = point;
+                }
                 UB_POINT.with(|p| p.set(pt));
                 0
             }
@@ -2941,9 +2948,7 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
                 (crate::host::game().ee_physics_queue_unit_swap)(p(physics()), p(a), p(b));
                 0
             }
-            EE_UNITS_UB_WAYPOINT_COUNT => {
-                crate::units::waypoints::ee_units_waypoints_len(waypoints(a)) as c_long as i64
-            }
+            EE_UNITS_UB_WAYPOINT_COUNT => (*waypoints(a)).len() as c_long as i64,
             // the goals' casts and reads (goal_obj.rs, goal_calls.rs)
             EE_UNITS_UB_CALAMITY_GOAL => goal_cast(state(a), K::kGoalCastCalamity) as i64,
             EE_UNITS_UB_GATHER_GOAL => goal_cast(a, K::kGoalGather) as i64,

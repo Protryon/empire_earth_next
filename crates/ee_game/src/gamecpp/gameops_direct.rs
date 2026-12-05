@@ -638,9 +638,7 @@ mod imp {
         ) -> f32;
         fn ee_units_cu_outermost_carrier(unit: *mut c_void) -> *mut c_void;
         fn ee_units_cu_set_velocity(unit: *const c_void, cx: *mut c_void, value: f32);
-        fn ee_units_waypoints_len(list: *const c_void) -> usize;
         fn ee_units_waypoints_next(unit: u64) -> i32;
-        fn ee_units_waypoints_start(list: *const c_void, out: *mut f32, length: *mut f32) -> i32;
         fn ee_units_waypoints_drop(unit: u64);
         fn ee_units_group_tell(g: *mut c_void, unit: *mut c_void, location: *const [f32; 3]);
         fn ee_units_unit_set_goal(unit: u64, goal: u64, keep: bool, index: i32);
@@ -1329,8 +1327,9 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         unsafe {
             {
-                let list = *((p + layout().complex_waypoints as usize) as *const *const c_void);
-                ee_units_waypoints_len(list) as i64
+                let list = *((p + layout().complex_waypoints as usize)
+                    as *const *const ee_sim::units::waypoints::EeUnitsWaypoints);
+                (*list).len() as i64
             }
         }
     }
@@ -1350,8 +1349,20 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         unsafe {
             {
-                let list = *((p + layout().complex_waypoints as usize) as *const *const c_void);
-                ee_units_waypoints_start(list, &mut at::<Ge3DPoint>(a[0]).x, a[1] as usize as *mut f32) as c_long as i64
+                let list = *((p + layout().complex_waypoints as usize)
+                    as *const *const ee_sim::units::waypoints::EeUnitsWaypoints);
+                match (*list).path_start() {
+                    Some((point, length)) => {
+                        let out = at::<Ge3DPoint>(a[0]);
+                        (out.x, out.y, out.z) = (point[0], point[1], point[2]);
+                        let out_length = a[1] as usize as *mut f32;
+                        if !out_length.is_null() {
+                            *out_length = length;
+                        }
+                        0
+                    }
+                    None => ee_sim::units::waypoints::EE_UNITS_WAYPOINTS_NONE as c_long as i64,
+                }
             }
         }
     }
