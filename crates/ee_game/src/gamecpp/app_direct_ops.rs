@@ -899,14 +899,15 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::RunUserInterface => sys::ee_screens_ui_run(*addr_of!(g::gUserInterface)) as i64,
 
             // ---- Empire Earth.cpp (EECore10OpD)
+            // the frame's copy of the viewport (gU4E8F08), not gViewport
             O::DuCameraInverseApply => {
-                let inv = (*super::rast::game_viewport()).camera_inverse;
+                let inv = (*super::rast::frame_viewport()).camera_inverse;
                 let pt = *(p as *const Ge3DPoint);
                 *(a[0] as usize as *mut Ge3DPoint) = inv.apply_point(pt);
                 0
             }
             O::DuCameraNormalize => {
-                let vp = &*super::rast::game_viewport();
+                let vp = &*super::rast::frame_viewport();
                 let pt = *(a[0] as usize as *const Ge3DPoint);
                 let (out, depth) = vp.normalize_camera_point(pt, !gobj::pref().mB5D6);
                 *(a[1] as usize as *mut Ge3DPoint) = out;
