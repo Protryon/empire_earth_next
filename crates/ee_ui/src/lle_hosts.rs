@@ -23,6 +23,13 @@ pub struct ManagerHooks {
     pub create_form: unsafe fn(manager: usize, data: usize) -> usize,
     pub update_keyboard: unsafe fn(manager: usize) -> isize,
     pub update_mouse: unsafe fn(manager: usize, x: f32, y: f32) -> isize,
+    /// The game's form manager `m` (not the post-game summary's) deleted by its kind (`UIForm::SetFormManager`'s and
+    /// the form's destructor's; ee_game screens form_managers.rs).
+    pub form_manager_delete: unsafe fn(m: usize),
+    /// `EEDbFindFile(path, name, out)`: the db table's text form served as a memory file (ee_game gamecpp
+    /// db_text.rs; `name` NUL-terminated, `out` the file pointer written).
+    pub db_find_file:
+        unsafe fn(path: *mut c_void, name: *const core::ffi::c_char, out: *mut *mut c_void) -> core::ffi::c_long,
 }
 
 static MANAGER_HOOKS: OnceLock<ManagerHooks> = OnceLock::new();
@@ -32,7 +39,7 @@ pub fn register_manager_hooks(hooks: ManagerHooks) {
     let _ = MANAGER_HOOKS.set(hooks);
 }
 
-fn hooks() -> &'static ManagerHooks {
+pub(crate) fn hooks() -> &'static ManagerHooks {
     MANAGER_HOOKS.get().expect("ee_ui manager hooks not registered")
 }
 

@@ -76,6 +76,13 @@ pub unsafe fn ee_screens_ui_manager_new(rec: *mut EeScreensUiManagerFields) {
             };
             ui_manager::update_keyboard(&mut ManagerHost(&mut call as *mut _ as *mut c_void)) as isize
         }
+        unsafe fn db_find_file(
+            path: *mut c_void,
+            name: *const core::ffi::c_char,
+            out: *mut *mut c_void,
+        ) -> core::ffi::c_long {
+            crate::gamecpp::db_text::ee_gamecpp_db_find_file(path, name, out)
+        }
         unsafe fn update_mouse(manager: usize, x: f32, y: f32) -> isize {
             let pt = ee_base::math::types::Ge2DPoint { x, y };
             let mut call = crate::screens::hud_fields::EeScreensManagerCallObjects {
@@ -90,6 +97,8 @@ pub unsafe fn ee_screens_ui_manager_new(rec: *mut EeScreensUiManagerFields) {
             create_form,
             update_keyboard: update_kb,
             update_mouse,
+            form_manager_delete: crate::screens::form_managers::ee_screens_form_manager_delete,
+            db_find_file,
         });
     }
     // SAFETY: the contract

@@ -420,17 +420,6 @@ ops! {
 
 // ---- Batch A: remaining toolkit C++ shims moved to Rust (User Interface.cpp) ----
 
-/// Sound manager / game db externs (linked into the game; `lle_ge.rs` is excluded under `test`/`no_cpp`).
-///
-/// cbindgen:ignore
-mod ext {
-    use core::ffi::{c_char, c_long, c_void};
-
-    extern "C" {
-        pub(super) fn ee_gamecpp_db_find_file(path: *mut c_void, name: *const c_char, out: *mut *mut c_void) -> c_long;
-    }
-}
-
 /// `EeSoundWide`: preserves all-ones sentinel values (`-1`, `-2`) on LP64.
 fn sound_wide(v: u32) -> c_ulong {
     if v >= 0xffff_fffe {
@@ -626,7 +615,7 @@ pub(crate) unsafe fn db_find(
         combined.extend_from_slice(dir);
         combined.extend_from_slice(tail.as_bytes());
         combined.push(0);
-        ext::ee_gamecpp_db_find_file(path as *mut c_void, combined.as_ptr().cast(), file.0.cast())
+        (crate::lle_hosts::hooks().db_find_file)(path as *mut c_void, combined.as_ptr().cast(), file.0.cast())
     }
 }
 
