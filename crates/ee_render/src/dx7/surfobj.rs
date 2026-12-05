@@ -701,10 +701,6 @@ mod ffi {
         unsafe { EeDx7Surface::flip(p, &mut RawGx, &mut RawHost, wait) }
     }
 
-    pub unsafe fn ee_dx7sf_allocated_size(p: *mut EeDx7Surface) -> c_ulong {
-        unsafe { EeDx7Surface::allocated_size(p) }
-    }
-
     pub unsafe fn ee_dx7sf_lock(p: *mut EeDx7Surface) -> i32 {
         unsafe { EeDx7Surface::lock(p, &mut RawGx, &mut RawHost) }
     }

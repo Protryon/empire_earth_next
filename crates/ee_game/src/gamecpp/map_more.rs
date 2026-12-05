@@ -213,7 +213,7 @@ unsafe fn terrain_mesh_new() -> *mut c_void {
 unsafe fn terrain_mesh_delete(mesh: *mut c_void) {
     if !mesh.is_null() {
         let m = mesh as *mut GeTerrainMeshObj;
-        ee_render::ge::tmobj::ee_ge_tm_destroy((*m).rust);
+        ee_render::ge::tmobj::EeGeTerrainMesh::destroy((*m).rust);
         drop(Box::from_raw(m));
     }
 }

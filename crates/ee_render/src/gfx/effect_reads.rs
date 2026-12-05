@@ -939,7 +939,7 @@ impl Ask<'_> {
         match graphic.tag_points(a, kind as c_long).filter(|l| l.len != 0) {
             Some(list) => {
                 let n = list.len;
-                let mut i = ee_base::math::um::lrintf(crate::gfx::ffi_effect::ee_gfx_effect_random() * n as f32) as i64;
+                let mut i = ee_base::math::um::lrintf(crate::gfx::effect_state::random() * n as f32) as i64;
                 if i == n as i64 {
                     i = n as i64 - 1;
                 }

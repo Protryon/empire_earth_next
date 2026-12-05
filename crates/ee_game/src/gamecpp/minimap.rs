@@ -14,7 +14,7 @@ use std::sync::Mutex;
 use ee_base::math::types::{GeRectangle, GeVector};
 use ee_render::ge::viewport::GeViewport;
 use ee_render::gfx::effects::EeGfxColor;
-use ee_render::gfx::ffi::{ee_gfx_minimap_transforms, ee_gfx_minimap_view};
+use ee_render::gfx::ffi::ee_gfx_minimap_view;
 use ee_sim::units::uu_ffi::ee_units_uu_cloaked_enemy;
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 
@@ -348,7 +348,7 @@ pub fn ee_gamecpp_minimap_set_map(mm: *mut c_void, map: *mut c_void) {
     mm_.mL12174 = map.cast();
     // SAFETY: the map's record
     let r = unsafe { *super::map::map_rts(map as P) };
-    let t = ee_gfx_minimap_transforms(r.mL195610 as i32, r.mL195614 as i32, r.mSize as i32);
+    let t = ee_render::gfx::minimap::transforms(r.mL195610 as i32, r.mL195614 as i32, r.mSize as i32);
     mm_.mMapToPixel = t.map_to_pixel;
     mm_.mPixelToMap = t.pixel_to_map;
     mm_.mMapToCell = t.map_to_cell;

@@ -69,7 +69,7 @@ unsafe extern "C" fn GEObjectHost(_: *mut c_void, _: EeGeObjOp, _: *mut c_void, 
 /// `GEBitmap()` over the game's vertex host.
 ///
 /// # Safety
-/// `owner` is the C++ bitmap, live until `ee_ge_bmp_destroy`.
+/// `owner` is the C++ bitmap, live until `crate::ge::bmpobj::EeGeBitmap::destroy`.
 pub unsafe fn ee_ge_game_bmp_new(owner: *mut c_void) -> *mut EeGeBitmap {
     // SAFETY: the caller's contract; the game's host
     unsafe { ee_ge_bmp_new(GEVertexHost, owner) }

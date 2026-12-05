@@ -10,7 +10,7 @@ use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle, GeTransformation};
 
 use crate::ge::viewport::GeViewport;
 use crate::gfx::effect_batch;
-use crate::gfx::minimap::{self, EeGfxMiniMapTransforms, EeGfxMiniMapView};
+use crate::gfx::minimap::{self, EeGfxMiniMapView};
 use crate::gfx::mouse::{self};
 use crate::gfx::raster::EeGfxRaster;
 use crate::gfx::terrain::{self};
@@ -63,12 +63,6 @@ pub unsafe fn ee_gfx_units_screen_point(
 
 // ---- the mini map (minimap.rs, EEMiniMap.cpp)
 
-/// `SetMap`'s transformations and pixel sizes for a map of `height` (`mL195610`) by `width` (`mL195614`) tiles and
-/// `size` tiles per side.
-pub fn ee_gfx_minimap_transforms(height: i32, width: i32, size: i32) -> EeGfxMiniMapTransforms {
-    minimap::transforms(height, width, size)
-}
-
 /// `Refresh`'s view trapezoid of `*viewport` through `*map_to_pixel`.
 ///
 /// # Safety
@@ -112,11 +106,6 @@ pub fn ee_gfx_terrain_grid_mode_step(mode: i32, backwards: bool) -> i32 {
 // ---- the earthquake's crack (quake.rs, EEE3DEarthquake.cpp)
 
 // ---- the placement footprint and the labels (units.rs, EEROUnits.cpp)
-
-/// Which clip rectangles a label at screen height `y` is drawn to (bit 0 the view, 1 the strip, 2 the editor's).
-pub fn ee_gfx_units_label_targets(y: f32, text_height: f32, bottom: f32, free_camera: bool) -> u32 {
-    units::label_targets(y, text_height, bottom, free_camera)
-}
 
 // ---- the effects' quad batches and plane models (effect_batch.rs, EEEffect.cpp)
 

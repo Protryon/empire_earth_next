@@ -326,7 +326,7 @@ pub fn ee_gfx_effect_new() -> EffectPtr {
 /// particle's motion, age, look and timing cleared (`EEE2DParticle::Clear`).
 pub fn ee_gfx_effect_begin(e: EffectPtr, kind: i32) {
     rec(e).kind = kind;
-    let is_2d = crate::gfx::effect_kinds::ee_gfx_effect_is_2d(kind);
+    let is_2d = crate::gfx::effect_kinds::is_2d(kind);
     head(e).is_2d = is_2d;
     if !is_2d {
         return;
@@ -841,7 +841,7 @@ pub fn ee_gfx_effect_elevation_changed(e: EffectPtr, left: i64, bottom: i64, rig
     if !(l <= a.right) || !(r >= a.left) || !(t <= a.bottom) || !(b >= a.top) {
         return;
     }
-    ee_gfx_effect_call(e, EeGfxEffect3DOp::Rebuild, std::ptr::null_mut());
+    crate::gfx::effect_obj::ee_gfx_effect_call_arg(e, EeGfxEffect3DOp::Rebuild, std::ptr::null_mut());
 }
 
 // ---- Load, Save, RepairPointers
@@ -904,7 +904,7 @@ pub unsafe fn ee_gfx_effect_load(e: EffectPtr, file: *const EeGfxEffectFile, maj
     let w = world();
     let k = rec(e).kind;
     if k == kind::CONFIRMATION {
-        return ee_gfx_effect_call(e, EeGfxEffect3DOp::Load, std::ptr::null_mut());
+        return crate::gfx::effect_obj::ee_gfx_effect_call_arg(e, EeGfxEffect3DOp::Load, std::ptr::null_mut());
     }
     // SAFETY: the function's contract
     let f = unsafe { &*file };
@@ -948,7 +948,7 @@ pub unsafe fn ee_gfx_effect_load(e: EffectPtr, file: *const EeGfxEffectFile, maj
 pub unsafe fn ee_gfx_effect_save(e: EffectPtr, file: *const EeGfxEffectFile, major: u32, minor: u32) -> i32 {
     let k = rec(e).kind;
     if k == kind::CONFIRMATION {
-        return ee_gfx_effect_call(e, EeGfxEffect3DOp::Save, std::ptr::null_mut());
+        return crate::gfx::effect_obj::ee_gfx_effect_call_arg(e, EeGfxEffect3DOp::Save, std::ptr::null_mut());
     }
     let drawn = rec(e).particle.draw_position;
     if k == kind::PARTICLE_2D && rec(e).position != drawn {
@@ -990,7 +990,7 @@ pub fn ee_gfx_effect_repair(e: EffectPtr) -> i32 {
     let w = world();
     let k = rec(e).kind;
     if k == kind::CONFIRMATION {
-        return ee_gfx_effect_call(e, EeGfxEffect3DOp::Repair, std::ptr::null_mut());
+        return crate::gfx::effect_obj::ee_gfx_effect_call_arg(e, EeGfxEffect3DOp::Repair, std::ptr::null_mut());
     }
     let mut res = 0;
     head(e).unit_is_saved_id = false;
@@ -1009,7 +1009,7 @@ pub fn ee_gfx_effect_repair(e: EffectPtr) -> i32 {
     regions_add(rec(e).tile_x as i64, rec(e).tile_y as i64, e);
     if head(e).is_2d {
         return if k == kind::LIGHT_GLOW && res == 0 {
-            ee_gfx_effect_call(e, EeGfxEffect3DOp::SetUp, std::ptr::null_mut())
+            crate::gfx::effect_obj::ee_gfx_effect_call_arg(e, EeGfxEffect3DOp::SetUp, std::ptr::null_mut())
         } else {
             res
         };
@@ -1046,7 +1046,7 @@ pub fn ee_gfx_effect_repair(e: EffectPtr) -> i32 {
     if res != 0 {
         res
     } else {
-        ee_gfx_effect_call(e, EeGfxEffect3DOp::Repair, std::ptr::null_mut())
+        crate::gfx::effect_obj::ee_gfx_effect_call_arg(e, EeGfxEffect3DOp::Repair, std::ptr::null_mut())
     }
 }
 
@@ -1778,11 +1778,6 @@ pub fn ee_gfx_effect_call_arg(e: EffectPtr, op: EeGfxEffect3DOp, arg: *mut c_voi
     }
 }
 
-/// One operation by the kind's class.
-pub fn ee_gfx_effect_call(e: EffectPtr, op: EeGfxEffect3DOp, arg: *mut c_void) -> i32 {
-    ee_gfx_effect_call_arg(e, op, arg)
-}
-
 /// `Load` or `Save` of the kind's class after the base's (`base`: the 3D base's result).
 fn file_op(e: EffectPtr, op: EeGfxEffect3DOp, f: &EeGfxEffectFile, base: i32, major: u32, minor: u32) -> i32 {
     let ask = EeGfxEffectAsk { effect: e, op, arg: std::ptr::null_mut() };
@@ -1799,7 +1794,7 @@ fn file_op(e: EffectPtr, op: EeGfxEffect3DOp, f: &EeGfxEffectFile, base: i32, ma
 
 /// `SetUp`.
 pub fn ee_gfx_effect_set_up(e: EffectPtr) -> i32 {
-    ee_gfx_effect_call(e, EeGfxEffect3DOp::SetUp, std::ptr::null_mut())
+    crate::gfx::effect_obj::ee_gfx_effect_call_arg(e, EeGfxEffect3DOp::SetUp, std::ptr::null_mut())
 }
 
 // ---- the render queues
@@ -1861,7 +1856,8 @@ pub unsafe fn ee_gfx_effect_queues_fill(rows: *const i64, count: usize) {
                 if r.local_only && i64::from(r.player) != current {
                     continue;
                 }
-                if ee_gfx_effect_call(e, EeGfxEffect3DOp::Queue, std::ptr::null_mut()) == 0 {
+                if crate::gfx::effect_obj::ee_gfx_effect_call_arg(e, EeGfxEffect3DOp::Queue, std::ptr::null_mut()) == 0
+                {
                     ee_gfx_effect_reference(e);
                 }
             }
@@ -1891,7 +1887,7 @@ pub unsafe fn ee_gfx_effect_queues_draw(pass: u32) {
             unsafe { crate::gfx::ffi::ee_gfx_effect_batches_begin(raster, texture as *mut c_void) };
         }
         for e in effects {
-            ee_gfx_effect_call(e as EffectPtr, op, std::ptr::null_mut());
+            crate::gfx::effect_obj::ee_gfx_effect_call_arg(e as EffectPtr, op, std::ptr::null_mut());
         }
         if pass != 3 {
             // SAFETY: as above

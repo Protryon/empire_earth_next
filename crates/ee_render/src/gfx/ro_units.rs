@@ -912,16 +912,6 @@ pub unsafe fn ee_gfx_ro_units_release(raster: *const crate::gfx::raster::EeGfxRa
     release_media(&mut x);
 }
 
-/// A command confirmation texture (0 unit, 1 path, 2 click).
-pub fn ee_gfx_ro_units_command_texture(index: u32) -> EeGfxModel {
-    command_texture(index)
-}
-
-/// The placement lines' texture.
-pub fn ee_gfx_ro_units_line_texture() -> EeGfxModel {
-    line_texture()
-}
-
 #[cfg(test)]
 #[path = "ro_units_tests.rs"]
 mod tests;

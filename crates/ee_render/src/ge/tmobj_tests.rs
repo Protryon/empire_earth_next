@@ -98,7 +98,7 @@ fn mesh(w: c_long, h: c_long) -> *mut EeGeTerrainMesh {
     // SAFETY: the mock serves every operation
     unsafe {
         let p = ee_ge_tm_new(host, std::ptr::null_mut());
-        ee_ge_tm_create_flat_mesh(p, w, h);
+        crate::ge::tmobj::EeGeTerrainMesh::create_flat_mesh(p, w, h);
         take_log();
         p
     }
@@ -135,7 +135,7 @@ fn creation_reads_the_clock_and_seeds_the_fractal_and_destruction_releases_in_or
         assert_eq!(ee_ge_tm_register_texture_set(p, std::ptr::null_mut()), 1);
         assert_eq!(ee_ge_tm_texture_set(p, 0) as usize, 0x1221);
         assert!(ee_ge_tm_texture_set(p, 9).is_null());
-        ee_ge_tm_destroy(p);
+        crate::ge::tmobj::EeGeTerrainMesh::destroy(p);
         assert_eq!(take_log(), vec!["set delete 1221", "set delete 0", "fractal delete 77"]);
     }
 }
@@ -164,7 +164,7 @@ fn the_flat_mesh_is_a_diamond_of_up_normals_at_height_zero() {
         assert_eq!((*ee_ge_tm_point(p, x, y)).z, 4.0);
         assert!(ee_ge_tm_is_edge_tile(p, 1, 0, 1)); // x + y == height - 1
         assert!(!ee_ge_tm_is_edge_tile(p, 1, 1, 0));
-        ee_ge_tm_destroy(p);
+        crate::ge::tmobj::EeGeTerrainMesh::destroy(p);
     }
 }
 
@@ -199,7 +199,7 @@ fn tile_edits_follow_the_header() {
         ee_ge_tm_tile_edit(p, 4, 3, 6, 0);
         assert_eq!(ee_ge_tm_get(p, EeGeTmVal::SpaceTileCount), 0);
         assert_eq!(t().water_info & 0x80, 0);
-        ee_ge_tm_destroy(p);
+        crate::ge::tmobj::EeGeTerrainMesh::destroy(p);
     }
 }
 
@@ -214,7 +214,7 @@ fn set_is_space_on_row_zero_recomputes_no_shoreline() {
         ee_ge_tm_tile_edit(p, x, 1, 4, 0x1e);
         ee_ge_tm_tile_edit(p, x, 0, 6, 1);
         assert_eq!((*ee_ge_tm_tile(p, x, 1)).water_info, 0x1e, "the unsigned loop from y - 1 runs no row");
-        ee_ge_tm_destroy(p);
+        crate::ge::tmobj::EeGeTerrainMesh::destroy(p);
     }
 }
 
@@ -244,7 +244,7 @@ fn colour_sets_pick_by_the_fractal_and_the_water_by_depth() {
         ee_ge_tm_point_edit(p, x, y, 3, 0, 0.0);
         let index = terrain_mesh::water_color_index(-0.71428573, -1.4, 5);
         assert_eq!((*ee_ge_tm_point(p, x, y)).color_table_index as c_ulong, colors[index as usize]);
-        ee_ge_tm_destroy(p);
+        crate::ge::tmobj::EeGeTerrainMesh::destroy(p);
     }
 }
 
@@ -258,14 +258,14 @@ fn the_water_state_reads_the_set_and_recolours_underwater_points() {
         ee_ge_tm_register_texture_set(p, 0x1231 as *mut c_void);
         let (x, y) = valid_points(p, 8)[4];
         ee_ge_tm_point_edit(p, x, y, 0, 0, -0.5);
-        ee_ge_tm_set_global_water_state(p, 0, 0, 40, 2.0);
+        crate::ge::tmobj::EeGeTerrainMesh::set_global_water_state(p, 0, 0, 40, 2.0);
         assert_eq!(obj(p).water_animation, vec![100, 101, 102, 110, 111, 112]);
         assert_eq!(obj(p).water_texture_scale, 0.5);
         let index = terrain_mesh::water_color_index(0.5, -0.5, 3);
         assert_eq!((*ee_ge_tm_point(p, x, y)).color_table_index as c_ulong, colors[index as usize]);
         let grid = terrain_mesh::water_texture_indices(6);
         assert_eq!(obj(p).a.water_texture_indices[5][7], grid[5][7]);
-        ee_ge_tm_destroy(p);
+        crate::ge::tmobj::EeGeTerrainMesh::destroy(p);
     }
 }
 
@@ -293,7 +293,7 @@ fn a_frame_references_its_textures_and_the_next_releases_them() {
                 ee_ge_tm_tile_edit(p, x, y, 0, 0);
             }
         }
-        ee_ge_tm_update_visible_terrain(p, &v, false);
+        crate::ge::tmobj::EeGeTerrainMesh::update_visible_terrain(p, &v, false);
         let refs: Vec<String> = take_log().into_iter().filter(|l| l.starts_with("ref")).collect();
         let materials = ee_ge_tm_get(p, EeGeTmVal::TerrainMaterialCount);
         assert!(materials > 0 && ee_ge_tm_get(p, EeGeTmVal::NumVisibleTiles) > 0);
@@ -324,10 +324,10 @@ fn a_frame_references_its_textures_and_the_next_releases_them() {
         assert!(obj(p).a.terrain_vertices.iter().flatten().any(|v| v.visibility == 1.0));
         // the next frame releases each texture of the map once (not the untextured material's NULL)
         let n = textures[..n].iter().filter(|t| !t.is_null()).count();
-        ee_ge_tm_update_visible_terrain(p, &v, false);
+        crate::ge::tmobj::EeGeTerrainMesh::update_visible_terrain(p, &v, false);
         let derefs = take_log().into_iter().filter(|l| l.starts_with("deref")).count();
         assert_eq!(derefs, n);
-        ee_ge_tm_destroy(p);
+        crate::ge::tmobj::EeGeTerrainMesh::destroy(p);
         let last = take_log();
         assert_eq!(last.iter().filter(|l| l.starts_with("deref")).count(), n);
     }
@@ -340,21 +340,21 @@ fn the_water_animation_steps_by_whole_periods() {
     // SAFETY: `p` is live
     unsafe {
         ee_ge_tm_register_texture_set(p, 0x1211 as *mut c_void);
-        ee_ge_tm_set_global_water_state(p, 0, 0, 100, 1.0);
+        crate::ge::tmobj::EeGeTerrainMesh::set_global_water_state(p, 0, 0, 100, 1.0);
         obj(p).water_materials = vec![Material::of(0), Material::of(0)];
         WATER_LAST_TIME.store(1000, Ordering::Relaxed);
         CLOCK.with(|c| *c.borrow_mut() = 1099);
-        ee_ge_tm_update_water_animation(p);
+        crate::ge::tmobj::EeGeTerrainMesh::update_water_animation(p);
         assert_eq!(obj(p).water_animation_frame, 0, "not a whole period yet");
         CLOCK.with(|c| *c.borrow_mut() = 1350);
-        ee_ge_tm_update_water_animation(p);
+        crate::ge::tmobj::EeGeTerrainMesh::update_water_animation(p);
         assert_eq!(obj(p).water_animation_frame, 1, "three periods over two frames");
         assert_eq!(WATER_LAST_TIME.load(Ordering::Relaxed), 1300);
         // each material shows frame (frame + i) % 2 of the set's second column
         assert_eq!(obj(p).water_materials[0].texture, 111);
         assert_eq!(obj(p).water_animation[1], 101);
         CLOCK.with(|c| *c.borrow_mut() = 5000);
-        ee_ge_tm_destroy(p);
+        crate::ge::tmobj::EeGeTerrainMesh::destroy(p);
     }
 }
 
@@ -390,8 +390,8 @@ fn a_saved_mesh_loads_back_with_its_heights_tiles_and_normals() {
         // a truncated file fails and keeps what it read
         let mut short = BufferIo::reader(out.bytes[..20].to_vec());
         assert_eq!(EeGeTerrainMesh::load(q, &mut short), crate::ge::io::END_OF_FILE);
-        ee_ge_tm_destroy(p);
-        ee_ge_tm_destroy(q);
+        crate::ge::tmobj::EeGeTerrainMesh::destroy(p);
+        crate::ge::tmobj::EeGeTerrainMesh::destroy(q);
         take_log();
     }
 }
@@ -418,8 +418,8 @@ fn a_loaded_tile_naming_an_unregistered_set_reads_zero() {
         assert_eq!(EeGeTerrainMesh::load(q, &mut input), 0);
         assert_eq!((*ee_ge_tm_tile(q, tiles[0].0, tiles[0].1)).texture_set_id, 0, "the NULL slot is not registered");
         assert_eq!((*ee_ge_tm_tile(q, tiles[1].0, tiles[1].1)).texture_set_id, 2);
-        ee_ge_tm_destroy(p);
-        ee_ge_tm_destroy(q);
+        crate::ge::tmobj::EeGeTerrainMesh::destroy(p);
+        crate::ge::tmobj::EeGeTerrainMesh::destroy(q);
         take_log();
     }
 }
@@ -445,6 +445,6 @@ fn the_out_forms_write_what_the_plain_ones_return() {
         let (mut r0, mut r1, mut r2): (c_long, c_long, c_long) = (0, 0, 0);
         ee_ge_tm_visible_row_parts(p, 0, &mut r0, &mut r1, &mut r2);
         assert_eq!((r0, r1, r2), (3, -4, 5));
-        ee_ge_tm_destroy(p);
+        crate::ge::tmobj::EeGeTerrainMesh::destroy(p);
     }
 }

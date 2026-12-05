@@ -11,12 +11,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use ee_base::math::types::GeRectangle;
 use ee_render::gfx::effect_obj::ee_gfx_effect_queues_draw;
 use ee_render::gfx::effects::EeGfxColor;
-use ee_render::gfx::ffi::ee_gfx_units_label_targets;
 use ee_render::gfx::raster::{EeGfxRaster, EeGfxScreenLine};
 use ee_render::gfx::rfil::EeGfxRfilFrame;
-use ee_render::gfx::ro_units::{
-    ee_gfx_ro_units_line_texture, ee_gfx_ro_units_load, ee_gfx_ro_units_release, EeGfxUnitsScene,
-};
+use ee_render::gfx::ro_units::{ee_gfx_ro_units_load, ee_gfx_ro_units_release, EeGfxUnitsScene};
 use ee_render::gfx::units_lists::draw_lists;
 
 use super::{cptr, h, hd, hf, pa, Owned, O, P};
@@ -101,7 +98,7 @@ pub unsafe fn ee_gamecpp_ru_label(
     hf(O::RoTextSetLocation, label.0, &[], &[x, y]);
     let free_camera = crate::gamecpp::globals::get!(gFreeCamera);
     let height = if free_camera { 0.0 } else { hd(O::RuTextHeight, label.0, &[], &[]) };
-    let targets = ee_gfx_units_label_targets(y, height, bottom, free_camera);
+    let targets = ee_render::gfx::units::label_targets(y, height, bottom, free_camera);
     if targets & 1 != 0 {
         h(O::RoMainGameDrawText, label.0, &[pa(view as P)]);
     }
@@ -187,7 +184,7 @@ pub extern "C" fn ee_gamecpp_ru_load_media() {
     h(O::RuLinesNew, 0, &[RU_LINES]);
     for i in 0..RU_LINES {
         h(O::RuLineInitColor, 0, &[i]);
-        h(O::RuLineInitTexture, 0, &[i, ee_gfx_ro_units_line_texture() as usize as i64]);
+        h(O::RuLineInitTexture, 0, &[i, ee_render::gfx::ro_units::line_texture() as usize as i64]);
         h(O::RuLineInitCoordinates, 0, &[i]);
     }
 }

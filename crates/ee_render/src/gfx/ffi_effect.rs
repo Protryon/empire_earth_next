@@ -322,16 +322,6 @@ pub struct EeGfxEmitterHost {
     pub line: extern "C" fn(context: *mut c_void, start: *const Ge3DPoint, direction: *const Ge3DPoint) -> i32,
 }
 
-/// `EEEffect::GetRandom`.
-pub fn ee_gfx_effect_random() -> f32 {
-    effect_state::random()
-}
-
-/// The effects' random seed (TEST ONLY: the EFST capture).
-pub fn ee_gfx_effect_random_seed() -> u32 {
-    effect_state::random_seed()
-}
-
 // ---- the weather storms (effect_storm.rs)
 
 /// The world a storm reads and calls into (`context`: the effect).

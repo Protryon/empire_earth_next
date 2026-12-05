@@ -48,7 +48,7 @@ fn rec<'a>(e: EffectPtr) -> &'a mut EeGfxEffectRecord {
 }
 
 fn call(e: EffectPtr, op: EeGfxEffect3DOp, arg: *mut c_void) {
-    obj::ee_gfx_effect_call(e, op, arg);
+    crate::gfx::effect_obj::ee_gfx_effect_call_arg(e, op, arg);
 }
 
 fn attach(e: EffectPtr, unit: u64, g: u64, kind: i32, keeps_unit: bool) {
