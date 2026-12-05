@@ -852,7 +852,6 @@ fn lobby_window(op: Op, a: isize) -> isize {
     let plat = |c: P, x: isize| {
         (!w.plat.is_null()).then(|| ee_won_plat_win(w.plat, c, x, 0, 0, 0));
     };
-    // SAFETY: the window's live Rust window
     let win = |c: W, x: isize, y: isize| ee_won_win_call(w.win, c, x, y);
     match op {
         Op::WindowForwardKeys => plat(P::SetForwardKeys, 1),

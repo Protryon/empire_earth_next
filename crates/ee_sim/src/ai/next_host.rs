@@ -175,7 +175,8 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
         }
         EE_AI_NEXT_HOST_EXISTS => {
             // SAFETY: the caller's C string path
-            let f = unsafe { sys::PlatFOpen(a as usize as *const std::ffi::c_char, c"rb".as_ptr()) };
+            let f: *mut std::ffi::c_void =
+                unsafe { sys::PlatFOpen(a as usize as *const std::ffi::c_char, c"rb".as_ptr()) }.cast();
             if f.is_null() {
                 return Some(0);
             }
@@ -382,9 +383,9 @@ fn areas_line() -> Vec<u8> {
 
 /// cbindgen:ignore
 mod sys {
-    use std::ffi::{c_char, c_void};
+    pub(crate) use ee_base::plat_sys::file::imp::PlatFOpen;
+    use std::ffi::c_void;
     extern "C" {
-        pub(super) fn PlatFOpen(path: *const c_char, mode: *const c_char) -> *mut c_void;
         pub(super) fn fread(buffer: *mut c_void, size: usize, count: usize, stream: *mut c_void) -> usize;
         pub(super) fn ferror(stream: *mut c_void) -> i32;
         pub(super) fn fclose(stream: *mut c_void) -> i32;
@@ -398,7 +399,7 @@ mod sys {
 /// `path` is a C string.
 unsafe fn read_file(path: *const std::ffi::c_char) -> Option<Vec<u8>> {
     // SAFETY: the caller's path; the mode
-    let f = unsafe { sys::PlatFOpen(path, c"rb".as_ptr()) };
+    let f: *mut c_void = unsafe { sys::PlatFOpen(path, c"rb".as_ptr()) }.cast();
     if f.is_null() {
         return None;
     }
