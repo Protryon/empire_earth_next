@@ -81,8 +81,7 @@ pub fn with_players<R>(f: impl FnOnce(&mut Players) -> R) -> R {
 ///
 /// # Safety
 /// `enemies` points to 17 readable words.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_set(object: u64, id: u32, enemies: *const u32) {
+pub unsafe fn ee_units_player_set(object: u64, id: u32, enemies: *const u32) {
     let mut record = PlayerRecord { id, ..Default::default() };
     // SAFETY: the caller's contract
     record.enemies.copy_from_slice(unsafe { std::slice::from_raw_parts(enemies, EE_UNITS_PLAYER_COUNT) });
@@ -90,8 +89,7 @@ pub unsafe extern "C" fn ee_units_player_set(object: u64, id: u32, enemies: *con
 }
 
 /// The player object goes (`~RTSPlayer`).
-#[no_mangle]
-pub extern "C" fn ee_units_player_drop(object: u64) -> bool {
+pub fn ee_units_player_drop(object: u64) -> bool {
     with_players(|p| p.drop_player(object))
 }
 
@@ -100,13 +98,7 @@ pub extern "C" fn ee_units_player_drop(object: u64) -> bool {
 ///
 /// # Safety
 /// The pointers hold `count` (`enemies`: `17 * count`) readable entries, or `count` is 0.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_check(
-    objects: *const u64,
-    ids: *const u32,
-    enemies: *const u32,
-    count: usize,
-) -> u32 {
+pub unsafe fn ee_units_player_check(objects: *const u64, ids: *const u32, enemies: *const u32, count: usize) -> u32 {
     if count == 0 {
         return 0;
     }

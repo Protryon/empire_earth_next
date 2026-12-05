@@ -22,8 +22,7 @@ fn shadowed() -> std::sync::MutexGuard<'static, Vec<(u32, usize)>> {
 }
 
 /// Makes `id` resolve to `unit` (`RTSPlayer::InsertUnit`); a live unit it replaces is kept as shadowed.
-#[no_mangle]
-pub extern "C" fn ee_units_register(id: u32, unit: *mut c_void) {
+pub fn ee_units_register(id: u32, unit: *mut c_void) {
     let old = REGISTRY.resolve(id);
     if !old.is_null() && old != unit {
         shadowed().push((id, old as usize));
@@ -33,8 +32,7 @@ pub extern "C" fn ee_units_register(id: u32, unit: *mut c_void) {
 
 /// Clears `id`'s entry if it still names `unit` (`RTSUnit::FreeNode`); returns whether it did. A shadowed `unit`
 /// of `id` is dropped either way.
-#[no_mangle]
-pub extern "C" fn ee_units_unregister(id: u32, unit: *mut c_void) -> bool {
+pub fn ee_units_unregister(id: u32, unit: *mut c_void) -> bool {
     {
         let mut s = shadowed();
         if !s.is_empty() {
@@ -48,15 +46,13 @@ pub extern "C" fn ee_units_unregister(id: u32, unit: *mut c_void) -> bool {
 /// held it longest: the old world's, whose holders (the active lists, the herds) release their references by id
 /// while a reload's loaded units already hold the same ids (issue #8: releasing the newest unit of the id freed a
 /// loaded unit that was still valid). The original's holders kept pointers.
-#[no_mangle]
-pub extern "C" fn ee_units_world_clearing(on: bool) {
+pub fn ee_units_world_clearing(on: bool) {
     WORLD_CLEARING.store(on, std::sync::atomic::Ordering::SeqCst);
 }
 
 /// The object registered under `id`, or null (`EEUnitHandle<T>::Get`); while the world is cleared, the oldest live
 /// unit of the id ([`ee_units_world_clearing`]).
-#[no_mangle]
-pub extern "C" fn ee_units_resolve(id: u32) -> *mut c_void {
+pub fn ee_units_resolve(id: u32) -> *mut c_void {
     if WORLD_CLEARING.load(std::sync::atomic::Ordering::Relaxed) {
         let s = shadowed();
         if let Some(&(_, u)) = s.iter().find(|&&(i, _)| i == id) {
@@ -85,20 +81,17 @@ pub fn store_set_fields(record: &mut EeUnitRecord, rts: u64, unit: u64, complex:
 }
 
 /// A unit leaves its player's list (or is freed): the record of that object, if it is the one under the id.
-#[no_mangle]
-pub extern "C" fn ee_units_store_remove(id: u32, object: u64) -> bool {
+pub fn ee_units_store_remove(id: u32, object: u64) -> bool {
     with_store(|s| s.remove(id, object))
 }
 
 /// A player object goes: the records of its list. The count removed.
-#[no_mangle]
-pub extern "C" fn ee_units_store_clear_player(player: u64) -> u32 {
+pub fn ee_units_store_clear_player(player: u64) -> u32 {
     with_store(|s| s.clear_player(player)) as u32
 }
 
 /// A holder's write (`EE_UNIT_FIELD_*`); ignored unless the record under `id` is `object`'s.
-#[no_mangle]
-pub extern "C" fn ee_units_store_set(id: u32, object: u64, field: u32, value: i64) -> bool {
+pub fn ee_units_store_set(id: u32, object: u64, field: u32, value: i64) -> bool {
     with_store(|s| s.set(id, object, field, value))
 }
 
@@ -114,14 +107,12 @@ pub extern "C" fn ee_units_store_set_location(id: u32, object: u64, x: u32, y: u
 }
 
 /// The out-of-sync checksum's flag 2 over the store's units on the map (`Store::checksum_flag2`).
-#[no_mangle]
-pub extern "C" fn ee_units_store_checksum_flag2() -> u64 {
+pub fn ee_units_store_checksum_flag2() -> u64 {
     with_store(|s| s.checksum_flag2())
 }
 
 /// The number of stepped units listed.
-#[no_mangle]
-pub extern "C" fn ee_units_order_count() -> u32 {
+pub fn ee_units_order_count() -> u32 {
     with_order(|o| o.len()) as u32
 }
 
@@ -139,8 +130,7 @@ pub fn order_check(ids: &[u32]) -> (u32, u32) {
 }
 
 /// The number of records.
-#[no_mangle]
-pub extern "C" fn ee_units_store_count() -> u32 {
+pub fn ee_units_store_count() -> u32 {
     with_store(|s| s.len()) as u32
 }
 
@@ -165,8 +155,7 @@ pub fn store_check_unlisted(objects: &[EeUnitRecord], out: &mut EeUnitStoreCheck
 }
 
 /// The out-of-sync checksum's flag 1 over the store's units on the map (`Store::checksum_flag1`).
-#[no_mangle]
-pub extern "C" fn ee_units_store_checksum_flag1() -> u64 {
+pub fn ee_units_store_checksum_flag1() -> u64 {
     with_store(|s| s.checksum_flag1())
 }
 
@@ -213,8 +202,7 @@ macro_rules! with_host {
 /// `EEMExplore::Execute`'s body (`group::explore`) for the sender `player` (an `EEPlayer*`) and its selection
 /// (`EEGroup*`), through the game's host calls.
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_explore(player: *mut c_void, selection: *mut c_void) {
+pub fn ee_units_explore(player: *mut c_void, selection: *mut c_void) {
     with_host!(host => {
         crate::units::group::explore(
             &mut host,
@@ -226,22 +214,19 @@ pub extern "C" fn ee_units_explore(player: *mut c_void, selection: *mut c_void) 
 
 /// `EEActiveGroup::KeepGroundAttackers`' test over the store (`group::keeps_ground_attacker`): whether the group keeps
 /// the unit.
-#[no_mangle]
-pub extern "C" fn ee_units_keeps_ground_attacker(id: u32) -> bool {
+pub fn ee_units_keeps_ground_attacker(id: u32) -> bool {
     with_store(|s| crate::units::group::keeps_ground_attacker(s.get(id)))
 }
 
 /// `EEActiveGroup::KeepNonCitizens`' test over the store (`group::keeps_non_citizen`): whether the group keeps the
 /// unit.
-#[no_mangle]
-pub extern "C" fn ee_units_keeps_non_citizen(id: u32) -> bool {
+pub fn ee_units_keeps_non_citizen(id: u32) -> bool {
     with_store(|s| crate::units::group::keeps_non_citizen(s.get(id)))
 }
 
 /// `EEMAddPatrolPoint::Execute`'s body (`group::add_patrol_point`) for the sender, its selection and the point.
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_add_patrol_point(player: *mut c_void, selection: *mut c_void, x: f32, y: f32) {
+pub fn ee_units_add_patrol_point(player: *mut c_void, selection: *mut c_void, x: f32, y: f32) {
     with_host!(host => {
         crate::units::group::add_patrol_point(
             &mut host,
@@ -256,14 +241,7 @@ pub extern "C" fn ee_units_add_patrol_point(player: *mut c_void, selection: *mut
 /// `EEMAttackUnit::Execute`'s body (`group::attack_unit`) for the sender, its selection, the target id and the
 /// queued and convert flags.
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_attack_unit(
-    player: *mut c_void,
-    selection: *mut c_void,
-    target: u32,
-    queued: bool,
-    convert: bool,
-) {
+pub fn ee_units_attack_unit(player: *mut c_void, selection: *mut c_void, target: u32, queued: bool, convert: bool) {
     with_host!(host => {
         let (player, selection) = (crate::units::host::HostRef(player), crate::units::host::HostRef(selection));
         crate::units::group::attack_unit(&mut host, player, selection, target, queued, convert);
@@ -272,8 +250,7 @@ pub extern "C" fn ee_units_attack_unit(
 
 /// `EEMHealUnit::Execute`'s body (`group::heal_unit`) for the sender, its selection and the target id.
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_heal_unit(player: *mut c_void, selection: *mut c_void, target: u32) {
+pub fn ee_units_heal_unit(player: *mut c_void, selection: *mut c_void, target: u32) {
     with_host!(host => {
         crate::units::group::heal_unit(
             &mut host,
@@ -290,9 +267,8 @@ pub extern "C" fn ee_units_heal_unit(player: *mut c_void, selection: *mut c_void
 /// # Safety
 /// `x` and `y` point to the message's floats for the call.
 #[cfg(not(test))]
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_units_path_to(
+pub unsafe fn ee_units_path_to(
     player: *mut c_void,
     selection: *mut c_void,
     x: *mut f32,
@@ -320,8 +296,7 @@ pub unsafe extern "C" fn ee_units_path_to(
 /// `EEMAttackGround::Execute`'s body (`group::attack_ground`) for the sender `player` (an `EEPlayer*`), its selection
 /// (`EEGroup*`) and the message's point, through the game's host calls.
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_attack_ground(player: *mut c_void, selection: *mut c_void, x: f32, y: f32) {
+pub fn ee_units_attack_ground(player: *mut c_void, selection: *mut c_void, x: f32, y: f32) {
     with_host!(host => {
         crate::units::group::attack_ground(
             &mut host,
@@ -335,8 +310,7 @@ pub extern "C" fn ee_units_attack_ground(player: *mut c_void, selection: *mut c_
 
 /// `EEMPatrol::Execute`'s body (`group::patrol`) for the sender, its selection and the message's target id.
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_patrol(player: *mut c_void, selection: *mut c_void, target: i32) {
+pub fn ee_units_patrol(player: *mut c_void, selection: *mut c_void, target: i32) {
     with_host!(host => {
         crate::units::group::patrol(
             &mut host,
@@ -350,8 +324,7 @@ pub extern "C" fn ee_units_patrol(player: *mut c_void, selection: *mut c_void, t
 /// `EEMGatherResource::Execute`'s body (`group::gather`) for the sender, its selection, the target id and the
 /// queued flag.
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_gather(player: *mut c_void, selection: *mut c_void, target: u32, queued: bool) {
+pub fn ee_units_gather(player: *mut c_void, selection: *mut c_void, target: u32, queued: bool) {
     with_host!(host => {
         crate::units::group::gather(
             &mut host,
@@ -365,8 +338,7 @@ pub extern "C" fn ee_units_gather(player: *mut c_void, selection: *mut c_void, t
 
 /// `EEMRepairUnit::Execute`'s body (`group::repair`) for the sender, its selection, the target id and the queued flag.
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_repair(player: *mut c_void, selection: *mut c_void, target: u32, queued: bool) {
+pub fn ee_units_repair(player: *mut c_void, selection: *mut c_void, target: u32, queued: bool) {
     with_host!(host => {
         crate::units::group::repair(
             &mut host,
@@ -379,16 +351,14 @@ pub extern "C" fn ee_units_repair(player: *mut c_void, selection: *mut c_void, t
 }
 
 /// `EEActiveGroup::KeepCitizens`' test over the store (`group::keeps_citizen`): whether the group keeps the unit.
-#[no_mangle]
-pub extern "C" fn ee_units_keeps_citizen(id: u32) -> bool {
+pub fn ee_units_keeps_citizen(id: u32) -> bool {
     with_store(|s| crate::units::group::keeps_citizen(s.get(id)))
 }
 
 /// `EEMBuildWall::Execute`'s body (`group::build_wall`) for the message's player, its selection, the technology and
 /// the wall's two points.
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_build_wall(
+pub fn ee_units_build_wall(
     player: *mut c_void,
     selection: *mut c_void,
     technology: i32,
@@ -411,8 +381,7 @@ pub extern "C" fn ee_units_build_wall(
 
 /// `EEMUnloadTransport::Execute`'s body (`group::unload_transport`) for the sender, its selection and the tile.
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_unload_transport(player: *mut c_void, selection: *mut c_void, x: i64, y: i64) {
+pub fn ee_units_unload_transport(player: *mut c_void, selection: *mut c_void, x: i64, y: i64) {
     with_host!(host => {
         crate::units::group::unload_transport(
             &mut host,
@@ -426,8 +395,7 @@ pub extern "C" fn ee_units_unload_transport(player: *mut c_void, selection: *mut
 
 /// `EEMDropoffResource::Execute`'s body (`group::dropoff_resource`) for the sender, its selection and the drop-off id.
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_dropoff_resource(player: *mut c_void, selection: *mut c_void, dropoff: u32) {
+pub fn ee_units_dropoff_resource(player: *mut c_void, selection: *mut c_void, dropoff: u32) {
     with_host!(host => {
         crate::units::group::dropoff_resource(
             &mut host,
@@ -441,15 +409,7 @@ pub extern "C" fn ee_units_dropoff_resource(player: *mut c_void, selection: *mut
 /// `EEMBuildUnit::Execute`'s body (`commands::build_unit`) for the sender, its selection, the technology, the tile
 /// (the message's point through the original's `(long)` casts) and the queued flag.
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_build_unit(
-    player: *mut c_void,
-    selection: *mut c_void,
-    technology: i32,
-    x: i64,
-    y: i64,
-    queued: bool,
-) {
+pub fn ee_units_build_unit(player: *mut c_void, selection: *mut c_void, technology: i32, x: i64, y: i64, queued: bool) {
     with_host!(host => {
         crate::units::commands::build_unit(
             &mut host,
@@ -465,8 +425,7 @@ pub extern "C" fn ee_units_build_unit(
 
 /// `EEMSmartFarmers::Execute`'s body (`commands::smart_farmers`) for the sender, its selection and the target id.
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_smart_farmers(player: *mut c_void, selection: *mut c_void, target: u32) {
+pub fn ee_units_smart_farmers(player: *mut c_void, selection: *mut c_void, target: u32) {
     with_host!(host => {
         crate::units::commands::smart_farmers(
             &mut host,
@@ -480,9 +439,8 @@ pub extern "C" fn ee_units_smart_farmers(player: *mut c_void, selection: *mut c_
 /// `EEMSetAirportCommand::Execute`'s body (`rally::set_airport_command`) for the sender, its selection (null: none),
 /// the point, the command, the target id (-1: none) and the queued flag.
 #[cfg(not(test))]
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub extern "C" fn ee_units_set_airport_command(
+pub fn ee_units_set_airport_command(
     player: *mut c_void,
     selection: *mut c_void,
     x: f32,
@@ -508,8 +466,7 @@ pub extern "C" fn ee_units_set_airport_command(
 /// `EEMSetRallyGoal::Execute`'s body (`rally::set_rally_goal`) for the sender, the building's id, the point, the
 /// target id (-1: none) and the queued flag.
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_set_rally_goal(player: *mut c_void, building: u32, x: f32, y: f32, target: i32, queued: u8) {
+pub fn ee_units_set_rally_goal(player: *mut c_void, building: u32, x: f32, y: f32, target: i32, queued: u8) {
     with_host!(host => {
         crate::units::rally::set_rally_goal(
             &mut host,
@@ -525,8 +482,7 @@ pub extern "C" fn ee_units_set_rally_goal(player: *mut c_void, building: u32, x:
 
 /// `EEMClearAirportCommands::Execute`'s body (`rally::clear_airport_commands`) for the sender's selection (null: none).
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_clear_airport_commands(selection: *mut c_void) {
+pub fn ee_units_clear_airport_commands(selection: *mut c_void) {
     with_host!(host => {
         crate::units::rally::clear_airport_commands(&mut host, crate::units::host::HostRef(selection));
     })
@@ -534,8 +490,7 @@ pub extern "C" fn ee_units_clear_airport_commands(selection: *mut c_void) {
 
 /// `EEMStopActiveGroup::Execute`'s body (`rally::stop_active_group`) for the sender's selection (null: none).
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_stop_active_group(selection: *mut c_void) {
+pub fn ee_units_stop_active_group(selection: *mut c_void) {
     with_host!(host => {
         crate::units::rally::stop_active_group(&mut host, crate::units::host::HostRef(selection));
     })
@@ -544,8 +499,7 @@ pub extern "C" fn ee_units_stop_active_group(selection: *mut c_void) {
 /// `EEMLoadGarrison::Execute`'s body (`boarding::load_garrison`) for the sender, its selection (null: none) and the
 /// garrison's id.
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_load_garrison(player: *mut c_void, selection: *mut c_void, garrison: u32) {
+pub fn ee_units_load_garrison(player: *mut c_void, selection: *mut c_void, garrison: u32) {
     with_host!(host => {
         crate::units::boarding::load_garrison(
             &mut host,
@@ -559,8 +513,7 @@ pub extern "C" fn ee_units_load_garrison(player: *mut c_void, selection: *mut c_
 /// `EEMLoadTransport::Execute`'s body (`boarding::load_transport`) for the sender, its selection (null: none), the
 /// transport's id and the passenger's (-1: the selection).
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_load_transport(player: *mut c_void, selection: *mut c_void, transport: u32, passenger: i32) {
+pub fn ee_units_load_transport(player: *mut c_void, selection: *mut c_void, transport: u32, passenger: i32) {
     with_host!(host => {
         crate::units::boarding::load_transport(
             &mut host,
@@ -575,8 +528,7 @@ pub extern "C" fn ee_units_load_transport(player: *mut c_void, selection: *mut c
 /// `EEMResearchTechnology::Execute`'s body (`research::research_technology`) for the sender, its selection (null:
 /// none), the clicked building's id, the technology and the five-times flag.
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_research_technology(
+pub fn ee_units_research_technology(
     player: *mut c_void,
     selection: *mut c_void,
     building: u32,
@@ -598,8 +550,7 @@ pub extern "C" fn ee_units_research_technology(
 /// `EEMHackANewUnit::Execute`'s body (`hack::hack_new_unit`) for the sender, the message's class (-1: the sender's
 /// cheat class), point and player id; returns the class the message keeps.
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_hack_new_unit(sender: *mut c_void, unit_type: i32, x: f32, y: f32, player_id: i64) -> i32 {
+pub fn ee_units_hack_new_unit(sender: *mut c_void, unit_type: i32, x: f32, y: f32, player_id: i64) -> i32 {
     with_host!(host => {
         crate::units::hack::hack_new_unit(&mut host, crate::units::host::HostRef(sender), unit_type, x, y, player_id)
     })
@@ -608,8 +559,7 @@ pub extern "C" fn ee_units_hack_new_unit(sender: *mut c_void, unit_type: i32, x:
 /// `EEMCastCalamity::Execute`'s body (`commands::cast_calamity`) for the sender, its selection, the caster id, the
 /// target id (-1: none), the tile and the technology.
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_cast_calamity(
+pub fn ee_units_cast_calamity(
     player: *mut c_void,
     selection: *mut c_void,
     caster: u32,

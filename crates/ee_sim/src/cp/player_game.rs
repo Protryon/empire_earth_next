@@ -392,8 +392,7 @@ pub fn ee_cp_pl_init(player: u64) {
 ///
 /// # Safety
 /// `player` is the `EEComputerPlayer` being destroyed.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_destroy(player: u64) {
+pub unsafe fn ee_cp_pl_destroy(player: u64) {
     let cp = Cp::of(player);
     // SAFETY: the player's lists, not used again
     pg::lists_free(&cp.ctx);
@@ -413,8 +412,7 @@ pub unsafe extern "C" fn ee_cp_pl_destroy(player: u64) {
 /// A computer player's memory (player/tech round 11: the class `EEComputerPlayer` is gone; a computer player is an
 /// `EEPlayer` with the records `EeCpFields` and `EeCpObjects` after it, heads.rs `ComputerPlayerHead`), zeroed. The
 /// C++ constructs the `EEPlayer` in it, then calls [`ee_cp_pl_construct`]; [`ee_cp_pl_free`] releases it.
-#[no_mangle]
-pub extern "C" fn ee_cp_pl_alloc() -> *mut c_void {
+pub fn ee_cp_pl_alloc() -> *mut c_void {
     let layout = std::alloc::Layout::new::<crate::world::heads::ComputerPlayerHead>();
     // SAFETY: a non-zero size
     let p = unsafe { std::alloc::alloc_zeroed(layout) };
@@ -429,8 +427,7 @@ pub extern "C" fn ee_cp_pl_alloc() -> *mut c_void {
 ///
 /// # Safety
 /// `player` is from [`ee_cp_pl_alloc`], its `EEPlayer` constructed.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_construct(player: u64) {
+pub unsafe fn ee_cp_pl_construct(player: u64) {
     // SAFETY: the caller's contract
     unsafe {
         (*(player as usize as *mut crate::units::player_kind::EeUnitsPlayerKind)).mKind =
@@ -441,14 +438,12 @@ pub unsafe extern "C" fn ee_cp_pl_construct(player: u64) {
 }
 
 /// A computer player's `EeCpFields` (the C++ reads its members in place).
-#[no_mangle]
-pub extern "C" fn ee_cp_pl_fields(player: u64) -> *mut EeCpFields {
+pub fn ee_cp_pl_fields(player: u64) -> *mut EeCpFields {
     crate::cp::fields::fields_of(player)
 }
 
 /// A computer player's `EeCpObjects` (the C++ reads its members in place).
-#[no_mangle]
-pub extern "C" fn ee_cp_pl_objects(player: u64) -> *mut crate::cp::objects::EeCpObjects {
+pub fn ee_cp_pl_objects(player: u64) -> *mut crate::cp::objects::EeCpObjects {
     crate::cp::objects::objects_of(player)
 }
 
@@ -470,8 +465,7 @@ fn set_combat_state(cp: &Cp, state: c_ulong) {
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_set_citizen_percentage(player: u64, value: f32) {
+pub unsafe fn ee_cp_pl_set_citizen_percentage(player: u64, value: f32) {
     let cp = Cp::of(player);
     cp.fields().mCitizenPercentage = value;
     cp.fields().mIsCitizenPercentageSet = true;
@@ -574,8 +568,7 @@ fn center_count(cp: &Cp) -> usize {
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_refresh_resource_centers(player: u64) {
+pub unsafe fn ee_cp_pl_refresh_resource_centers(player: u64) {
     let cp = Cp::of(player);
     if center_count(&cp) == 0 {
         regroup(&cp);
@@ -607,8 +600,7 @@ pub fn ee_cp_pl_population_limit(player: u64, arg: c_long) -> c_long {
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_pending_epoch(player: u64) -> c_long {
+pub unsafe fn ee_cp_pl_pending_epoch(player: u64) -> c_long {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::PENDING_EPOCH);
     // SAFETY: the player's context
@@ -771,8 +763,7 @@ pub fn ee_cp_pl_unit_taken(player: u64, unit: u64, swapped: bool) {
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`]; `swaps` holds `count` swaps of the vector `vector`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_units_swapped(player: u64, swaps: *const EeCpUnitSwap, count: usize, vector: u64) {
+pub unsafe fn ee_cp_pl_units_swapped(player: u64, swaps: *const EeCpUnitSwap, count: usize, vector: u64) {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::UNITS_SWAPPED);
     s.i(count as i64);
@@ -927,8 +918,7 @@ pub fn ee_cp_pl_damage_taken(player: u64, attacker: c_long, amount: c_long, unit
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_set_active(player: u64, active: bool) {
+pub unsafe fn ee_cp_pl_set_active(player: u64, active: bool) {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::SET_ACTIVE);
     s.i(active as i64);
@@ -1411,8 +1401,7 @@ pub fn ee_cp_pl_repair_pointers(player: u64, major: c_ulong, minor: c_ulong) -> 
 ///
 /// # Safety
 /// The deferred players are live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_restore_deferred(major: c_ulong, minor: c_ulong) {
+pub unsafe fn ee_cp_pl_restore_deferred(major: c_ulong, minor: c_ulong) {
     let list = std::mem::take(&mut *DEFERRED.lock().unwrap_or_else(|e| e.into_inner()));
     for (player, r) in list {
         restore_managers(&Cp::of(player), major, minor, r);
@@ -1589,8 +1578,7 @@ unsafe extern "C" fn save_op(ctx: *mut c_void, op: i32, index: u32, io: *mut EeU
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`]; `file` is a live `FSFile`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_save(player: u64, major: c_ulong, minor: c_ulong, file: u64) -> c_long {
+pub unsafe fn ee_cp_pl_save(player: u64, major: c_ulong, minor: c_ulong, file: u64) -> c_long {
     let cp = Cp::of(player);
     let r = cp.q(EE_CP_PLAYER_BASE_SAVE, file, 0, &[major as i64, minor as i64]) as i32;
     let now = cp.now() as u32;
@@ -1608,8 +1596,7 @@ pub unsafe extern "C" fn ee_cp_pl_save(player: u64, major: c_ulong, minor: c_ulo
 ///
 /// # Safety
 /// As [`ee_cp_pl_save`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_load(player: u64, major: c_ulong, minor: c_ulong, file: u64) -> c_long {
+pub unsafe fn ee_cp_pl_load(player: u64, major: c_ulong, minor: c_ulong, file: u64) -> c_long {
     let cp = Cp::of(player);
     let r = cp.q(EE_CP_PLAYER_BASE_LOAD, file, 0, &[major as i64, minor as i64]) as i32;
     let fields = cp.ctx.fields;
@@ -1663,8 +1650,7 @@ pub unsafe extern "C" fn ee_cp_pl_load(player: u64, major: c_ulong, minor: c_ulo
 ///
 /// # Safety
 /// `file` is a live `FSFile`; `player` is 0 or a live computer player.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_state_block(file: u64, what: u32, primitive: EeUnitsPlayerSaveFn) -> c_long {
+pub unsafe fn ee_cp_pl_state_block(file: u64, what: u32, primitive: EeUnitsPlayerSaveFn) -> c_long {
     let f = file as usize as *mut c_void;
     match what {
         0 => {

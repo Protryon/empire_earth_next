@@ -633,8 +633,7 @@ pub struct EeAStarGraphSearchInfo {
 
 /// # Safety
 /// `search` a live graph search (a graph machine's handle); `out` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_graph_search_info(search: *const c_void, out: *mut EeAStarGraphSearchInfo) {
+pub unsafe fn ee_astar_graph_search_info(search: *const c_void, out: *mut EeAStarGraphSearchInfo) {
     let s = unsafe { &*(search as *const GraphSearch) };
     let g = s.goal();
     unsafe {

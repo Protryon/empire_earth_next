@@ -56,8 +56,7 @@ fn unit_tile(unit: u64) -> (c_long, c_long) {
 ///
 /// # Safety
 /// `r` a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_continent_id_at(r: *const EeAStarCmRecord, x: c_long, y: c_long) -> u16 {
+pub unsafe fn ee_astar_cm_continent_id_at(r: *const EeAStarCmRecord, x: c_long, y: c_long) -> u16 {
     cm_io::continent_id_at(rec(r), x, y)
 }
 
@@ -108,8 +107,7 @@ pub unsafe extern "C" fn ee_astar_cmq_unit_region_id(r: *const EeAStarCmRecord, 
 ///
 /// # Safety
 /// `r` a live record; `unit` 0 or a live unit.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cmq_unit_area_at(r: *const EeAStarCmRecord, kind: i32, unit: u64) -> u64 {
+pub unsafe fn ee_astar_cmq_unit_area_at(r: *const EeAStarCmRecord, kind: i32, unit: u64) -> u64 {
     let (x, y) = unit_tile(unit);
     cm_queries::ee_astar_cmq_area_at(r, kind, x, y)
 }
@@ -140,8 +138,7 @@ pub fn ee_astar_cm_can_get_to_unit(unit: u64, target: u64) -> bool {
 /// # Safety
 /// As `ee_astar_cm_clear`.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_clear_world(r: *mut EeAStarCmRecord, map: u64) {
+pub unsafe fn ee_astar_cm_clear_world(r: *mut EeAStarCmRecord, map: u64) {
     crate::astar::cm_passes::ee_astar_cm_clear(r, map, crate::astar::modifier_obj::influence_region_size() as c_long);
 }
 
@@ -151,8 +148,7 @@ pub unsafe extern "C" fn ee_astar_cm_clear_world(r: *mut EeAStarCmRecord, map: u
 /// # Safety
 /// As `ee_astar_cm_build_regions`; `map` is the live `EEMap*`.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_build_regions_world(r: *mut EeAStarCmRecord, map: u64) {
+pub unsafe fn ee_astar_cm_build_regions_world(r: *mut EeAStarCmRecord, map: u64) {
     let small = {
         // SAFETY: a read of the world and the caller's map
         let t = unsafe { crate::world::WorldRead::begin() };

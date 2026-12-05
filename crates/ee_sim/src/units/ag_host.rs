@@ -554,44 +554,37 @@ fn goal_b1c(goal: u64) -> bool {
 // ---- the entry points (the `EEActiveGroup` members; `group` is the group's address)
 
 /// `EEActiveGroup::Plan`.
-#[no_mangle]
-pub extern "C" fn ee_units_ag_plan(group: u64) {
+pub fn ee_units_ag_plan(group: u64) {
     ag::plan(&mut AgGame, group)
 }
 
 /// `EEActiveGroup::KeepAttackers`.
-#[no_mangle]
-pub extern "C" fn ee_units_ag_keep_attackers(group: u64) {
+pub fn ee_units_ag_keep_attackers(group: u64) {
     ag::keep_attackers(&mut AgGame, group)
 }
 
 /// `EEActiveGroup::KeepMobileUnits`.
-#[no_mangle]
-pub extern "C" fn ee_units_ag_keep_mobile(group: u64) {
+pub fn ee_units_ag_keep_mobile(group: u64) {
     ag::keep_mobile(&mut AgGame, group)
 }
 
 /// `EEActiveGroup::SpreadAroundUnit(target, x, y)`.
-#[no_mangle]
-pub extern "C" fn ee_units_ag_spread_around_unit(group: u64, target: u64, x: i32, y: i32) {
+pub fn ee_units_ag_spread_around_unit(group: u64, target: u64, x: i32, y: i32) {
     ag::spread_around_unit(&mut AgGame, group, target, x, y)
 }
 
 /// `EEActiveGroup::SpreadAroundResource(target)`.
-#[no_mangle]
-pub extern "C" fn ee_units_ag_spread_around_resource(group: u64, target: u64) {
+pub fn ee_units_ag_spread_around_resource(group: u64, target: u64) {
     ag::spread_around_resource(&mut AgGame, group, target)
 }
 
 /// `EEActiveGroup::SpreadAroundTile(x, y)` (`for_unload` 0) and `SpreadForUnload(x, y)` (1).
-#[no_mangle]
-pub extern "C" fn ee_units_ag_spread_around_tile(group: u64, x: i32, y: i32, for_unload: u8) {
+pub fn ee_units_ag_spread_around_tile(group: u64, x: i32, y: i32, for_unload: u8) {
     ag::spread_around_tile(&mut AgGame, group, x, y, for_unload != 0)
 }
 
 /// `EEActiveGroup::SplitCalamityCasters(calamity, node, target)`.
-#[no_mangle]
-pub extern "C" fn ee_units_ag_split_calamity_casters(group: u64, calamity: u64, node: u64, target: u64) {
+pub fn ee_units_ag_split_calamity_casters(group: u64, calamity: u64, node: u64, target: u64) {
     ag::split_calamity_casters(&mut AgGame, group, calamity, node, target)
 }
 

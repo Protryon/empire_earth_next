@@ -291,13 +291,7 @@ mod game {
     ///
     /// # Safety
     /// `town` the `EETown*` being made, `area` its `EEAIArea*`, `f` its record.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_cp_town_construct(
-        town: *mut c_void,
-        area: *mut c_void,
-        f: *mut EeTownFields,
-        id: c_long,
-    ) {
+    pub unsafe fn ee_cp_town_construct(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields, id: c_long) {
         // SAFETY: the caller's contract
         unsafe {
             (*f).mTownID = id;

@@ -1573,8 +1573,7 @@ fn with_game_host<R>(f: impl FnOnce(&mut dyn PmHost) -> R) -> R {
 /// # Safety
 /// `obj` is a live complex unit; the call runs on the physics thread under the world lock.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pm_step(kind: i32, obj: *mut std::ffi::c_void) {
+pub unsafe fn ee_units_pm_step(kind: i32, obj: *mut std::ffi::c_void) {
     let obj = obj as u64;
     let Some(k) = Kind::from_index(kind) else { return };
     let action = with_game_host(|h| {
@@ -1610,8 +1609,7 @@ pub unsafe extern "C" fn ee_units_pm_step0(kind: i32, obj: *mut std::ffi::c_void
 /// # Safety
 /// As [`ee_units_pm_step`].
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pm_compute_roll(kind: i32, obj: *mut std::ffi::c_void, value: f32) -> f32 {
+pub unsafe fn ee_units_pm_compute_roll(kind: i32, obj: *mut std::ffi::c_void, value: f32) -> f32 {
     let Some(k) = Kind::from_index(kind) else { return 0.0 };
     with_game_host(|h| {
         let unit = h.view(obj as u64);

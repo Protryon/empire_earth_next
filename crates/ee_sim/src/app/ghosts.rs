@@ -36,14 +36,12 @@ pub extern "C" fn ee_app_ghost_at(i: usize) -> *mut c_void {
 }
 
 /// `mGhostUnits.push_back(ghost)` (EEWorld::AddGhostUnit).
-#[no_mangle]
-pub extern "C" fn ee_app_ghost_push(ghost: *mut c_void) {
+pub fn ee_app_ghost_push(ghost: *mut c_void) {
     ghosts().push(ghost as usize);
 }
 
 /// `mGhostUnits.back()` then `pop_back()`: the last ghost taken off the list (NULL when there is none).
-#[no_mangle]
-pub extern "C" fn ee_app_ghost_pop() -> *mut c_void {
+pub fn ee_app_ghost_pop() -> *mut c_void {
     ghosts().pop().unwrap_or(0) as *mut c_void
 }
 

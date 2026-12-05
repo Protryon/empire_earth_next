@@ -162,8 +162,7 @@ pub fn apply_damage(f: &EeContagionFunctorFields, hit_points: i32, attack: f32) 
 ///
 /// # Safety
 /// `class` valid for reads, `out` for writes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_contagion_functor_init(
+pub unsafe fn ee_contagion_functor_init(
     out: *mut EeContagionFunctorFields,
     class: *const EeCalamityClassFields,
     kind: u32,
@@ -176,8 +175,7 @@ pub unsafe extern "C" fn ee_contagion_functor_init(
 ///
 /// # Safety
 /// `f` valid for reads.
-#[no_mangle]
-pub unsafe extern "C" fn ee_contagion_functor_discrete_time(f: *const EeContagionFunctorFields) -> f32 {
+pub unsafe fn ee_contagion_functor_discrete_time(f: *const EeContagionFunctorFields) -> f32 {
     // SAFETY: the caller's contract
     discrete_time(unsafe { &*f })
 }
@@ -186,8 +184,7 @@ pub unsafe extern "C" fn ee_contagion_functor_discrete_time(f: *const EeContagio
 ///
 /// # Safety
 /// `f` valid for reads.
-#[no_mangle]
-pub unsafe extern "C" fn ee_contagion_functor_apply_damage(
+pub unsafe fn ee_contagion_functor_apply_damage(
     f: *const EeContagionFunctorFields,
     hit_points: i32,
     attack: f32,

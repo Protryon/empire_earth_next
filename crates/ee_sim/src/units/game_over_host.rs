@@ -115,8 +115,7 @@ impl GameOverHost for Game<'_> {
 }
 
 /// `EEWorld::CheckGameOver` of the world `world` (`&gWorld`)
-#[no_mangle]
-pub extern "C" fn ee_units_check_game_over(world: u64) -> i64 {
+pub fn ee_units_check_game_over(world: u64) -> i64 {
     // SAFETY: the physics thread's end-of-game check holds the world as the C++ body did
     let token = unsafe { WorldRead::begin() };
     // SAFETY: `&gWorld`

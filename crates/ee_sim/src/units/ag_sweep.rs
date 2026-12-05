@@ -465,8 +465,7 @@ fn queue_goals(_q: u64) -> Vec<u64> {
 
 /// `EEActiveGroupCaptureSweep()` (EE-SIM's game end, with the capture's groups profile): the capture only takes AGPL
 /// records while it runs, and alone.
-#[no_mangle]
-pub extern "C" fn ee_units_ag_sweep() {
+pub fn ee_units_ag_sweep() {
     if !capture_record::active() {
         return;
     }

@@ -105,8 +105,7 @@ use crate::units::uck_kinds as k;
 // ---- EEUnitClassKinds.cpp's dispatchers
 
 /// `CanUnloadAt` (note 2).
-#[no_mangle]
-pub extern "C" fn ee_units_ucn_can_unload_at(class: u64, transport: u64, x: i32, y: i32) -> bool {
+pub fn ee_units_ucn_can_unload_at(class: u64, transport: u64, x: i32, y: i32) -> bool {
     let mut n = note(2);
     n.c(&mut W, class).u(&mut W, transport).i(i64::from(x)).i(i64::from(y));
     let r = crate::units::cls_host::ee_units_tr_can_unload_at(class, transport, x, y);
@@ -128,8 +127,7 @@ pub fn filter_loadable_list(class: u64, units: &mut Vec<u64>, transport: u64, re
 ///
 /// # Safety
 /// `at` is a live point, `out` a writable one.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_ucn_boarding_location(
+pub unsafe fn ee_units_ucn_boarding_location(
     class: u64,
     unit: u64,
     transport: u64,
@@ -154,8 +152,7 @@ pub unsafe extern "C" fn ee_units_ucn_boarding_location(
 ///
 /// # Safety
 /// `units` a live `std::vector<EEComplexUnit*>`, the outs writable tiles.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_ucn_rendezvous_tiles(
+pub unsafe fn ee_units_ucn_rendezvous_tiles(
     class: u64,
     units: u64,
     transport: u64,
@@ -176,8 +173,7 @@ pub unsafe extern "C" fn ee_units_ucn_rendezvous_tiles(
 ///
 /// # Safety
 /// `destination` a live tile, the outs writable tiles.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_ucn_unload_tiles(
+pub unsafe fn ee_units_ucn_unload_tiles(
     class: u64,
     transport: u64,
     destination: *const [c_long; 2],
@@ -207,8 +203,7 @@ pub extern "C" fn ee_units_ucn_height_at(class: u64, unit: u64, x: f32, y: f32, 
 }
 
 /// `GetSurroundingTiles` (note 31): `tiles` a live `std::vector<EETileCoordinate>`.
-#[no_mangle]
-pub extern "C" fn ee_units_ucn_surrounding_tiles(class: u64, unit: u64, tiles: u64, corners: i32, append: bool) {
+pub fn ee_units_ucn_surrounding_tiles(class: u64, unit: u64, tiles: u64, corners: i32, append: bool) {
     let mut n = note(31);
     n.c(&mut W, class).u(&mut W, unit).i(i64::from(corners)).i(i64::from(append)).ts(&mut W, tiles);
     uck(k::EE_UNITS_UCK_DO_SURROUNDING_TILES, class, unit, tiles, i64::from(corners), i64::from(append), 0.0);
@@ -217,8 +212,7 @@ pub extern "C" fn ee_units_ucn_surrounding_tiles(class: u64, unit: u64, tiles: u
 }
 
 /// `HasArrived` (note 7).
-#[no_mangle]
-pub extern "C" fn ee_units_ucn_has_arrived(class: u64, unit: u64, value: f32) -> bool {
+pub fn ee_units_ucn_has_arrived(class: u64, unit: u64, value: f32) -> bool {
     let mut n = note(7);
     n.c(&mut W, class).u(&mut W, unit).f(value);
     let r = uck(k::EE_UNITS_UCK_DO_HAS_ARRIVED, class, unit, 0, 0, 0, value) != 0;
@@ -228,8 +222,7 @@ pub extern "C" fn ee_units_ucn_has_arrived(class: u64, unit: u64, value: f32) ->
 }
 
 /// `HasRoom` (note 10).
-#[no_mangle]
-pub extern "C" fn ee_units_ucn_has_room(class: u64, unit: u64, cargo: u64) -> bool {
+pub fn ee_units_ucn_has_room(class: u64, unit: u64, cargo: u64) -> bool {
     let mut n = note(10);
     n.c(&mut W, class).u(&mut W, unit).u(&mut W, cargo);
     let r = uck(k::EE_UNITS_UCK_DO_HAS_ROOM, class, unit, cargo, 0, 0, 0.0) != 0;
@@ -239,8 +232,7 @@ pub extern "C" fn ee_units_ucn_has_room(class: u64, unit: u64, cargo: u64) -> bo
 }
 
 /// `SelectUnitToRelease` (note 30).
-#[no_mangle]
-pub extern "C" fn ee_units_ucn_select_to_release(class: u64, unit: u64) -> bool {
+pub fn ee_units_ucn_select_to_release(class: u64, unit: u64) -> bool {
     let mut n = note(30);
     n.c(&mut W, class).u(&mut W, unit);
     let r = uck(k::EE_UNITS_UCK_DO_SELECT_TO_RELEASE, class, unit, 0, 0, 0, 0.0) != 0;
@@ -252,8 +244,7 @@ pub extern "C" fn ee_units_ucn_select_to_release(class: u64, unit: u64) -> bool 
 // ---- EEUnitClassAir.cpp: the landable's flight
 
 /// `LandableReturnToAirport` (note 19).
-#[no_mangle]
-pub extern "C" fn ee_units_ucn_return_to_airport(class: u64, unit: u64) -> bool {
+pub fn ee_units_ucn_return_to_airport(class: u64, unit: u64) -> bool {
     let mut n = note(19);
     n.c(&mut W, class).s(&mut W, unit);
     let r = crate::units::cls_carrier_host::ee_units_cr_return_to_airport(class, unit) != 0;
@@ -264,8 +255,7 @@ pub extern "C" fn ee_units_ucn_return_to_airport(class: u64, unit: u64) -> bool 
 }
 
 /// `RouteDockWaypoint` (note 20).
-#[no_mangle]
-pub extern "C" fn ee_units_ucn_route_dock_waypoint(class: u64, unit: u64) {
+pub fn ee_units_ucn_route_dock_waypoint(class: u64, unit: u64) {
     let mut n = note(20);
     n.c(&mut W, class).s(&mut W, unit).home(&mut W, unit);
     crate::units::cls_carrier_host::ee_units_cr_route_dock_waypoint(unit);
@@ -274,8 +264,7 @@ pub extern "C" fn ee_units_ucn_route_dock_waypoint(class: u64, unit: u64) {
 }
 
 /// `IsBombOnTarget` (note 17).
-#[no_mangle]
-pub extern "C" fn ee_units_ucn_bomb_on_target(class: u64, unit: u64) -> bool {
+pub fn ee_units_ucn_bomb_on_target(class: u64, unit: u64) -> bool {
     let mut n = note(17);
     n.c(&mut W, class).s(&mut W, unit);
     // SAFETY: the live class and unit
@@ -296,8 +285,7 @@ pub extern "C" fn ee_units_ucn_bomb_on_target(class: u64, unit: u64) -> bool {
 }
 
 /// `ApproachCarrier` (note 13).
-#[no_mangle]
-pub extern "C" fn ee_units_ucn_approach_carrier(class: u64, unit: u64, steep: bool) {
+pub fn ee_units_ucn_approach_carrier(class: u64, unit: u64, steep: bool) {
     let mut n = note(13);
     n.c(&mut W, class).s(&mut W, unit).home(&mut W, unit).i(i64::from(steep));
     crate::units::cls_carrier_host::ee_units_cr_approach_carrier(class, unit, u8::from(steep));
@@ -306,8 +294,7 @@ pub extern "C" fn ee_units_ucn_approach_carrier(class: u64, unit: u64, steep: bo
 }
 
 /// `TakeOffFromCarrier` (note 14): the unit's state and its model's scale after.
-#[no_mangle]
-pub extern "C" fn ee_units_ucn_take_off_from_carrier(class: u64, unit: u64) {
+pub fn ee_units_ucn_take_off_from_carrier(class: u64, unit: u64) {
     let mut n = note(14);
     n.c(&mut W, class).s(&mut W, unit).home(&mut W, unit);
     crate::units::cls_carrier_host::ee_units_cr_take_off_from_carrier(class, unit);
@@ -318,8 +305,7 @@ pub extern "C" fn ee_units_ucn_take_off_from_carrier(class: u64, unit: u64) {
 }
 
 /// `GetNextFlightState` (note 12).
-#[no_mangle]
-pub extern "C" fn ee_units_ucn_next_flight_state(class: u64, unit: u64) -> u32 {
+pub fn ee_units_ucn_next_flight_state(class: u64, unit: u64) -> u32 {
     let mut n = note(12);
     n.c(&mut W, class).s(&mut W, unit);
     let r = crate::units::cls_host::ee_units_cls_next_flight_state(unit);
@@ -329,8 +315,7 @@ pub extern "C" fn ee_units_ucn_next_flight_state(class: u64, unit: u64) -> u32 {
 }
 
 /// `ApproachRunway` (note 15).
-#[no_mangle]
-pub extern "C" fn ee_units_ucn_approach_runway(class: u64, unit: u64, dx: i32, dy: i32) {
+pub fn ee_units_ucn_approach_runway(class: u64, unit: u64, dx: i32, dy: i32) {
     let mut n = note(15);
     n.c(&mut W, class).s(&mut W, unit).home(&mut W, unit).i(i64::from(dx)).i(i64::from(dy));
     crate::units::cls_host::ee_units_cls_approach_runway(class, unit, dx, dy);
@@ -339,8 +324,7 @@ pub extern "C" fn ee_units_ucn_approach_runway(class: u64, unit: u64, dx: i32, d
 }
 
 /// `TakeOffFromRunway` (note 16).
-#[no_mangle]
-pub extern "C" fn ee_units_ucn_take_off_from_runway(class: u64, unit: u64, dx: i32, dy: i32) {
+pub fn ee_units_ucn_take_off_from_runway(class: u64, unit: u64, dx: i32, dy: i32) {
     let mut n = note(16);
     n.c(&mut W, class).s(&mut W, unit).i(i64::from(dx)).i(i64::from(dy));
     crate::units::cls_host::ee_units_cls_take_off_from_runway(class, unit, dx, dy);
@@ -349,8 +333,7 @@ pub extern "C" fn ee_units_ucn_take_off_from_runway(class: u64, unit: u64, dx: i
 }
 
 /// `IsAwayFromGoal` (note 18).
-#[no_mangle]
-pub extern "C" fn ee_units_ucn_away_from_goal(class: u64, unit: u64) -> bool {
+pub fn ee_units_ucn_away_from_goal(class: u64, unit: u64) -> bool {
     let mut n = note(18);
     n.c(&mut W, class).s(&mut W, unit).home(&mut W, unit);
     let r = crate::units::cls_carrier_host::ee_units_cr_is_away_from_goal(unit) != 0;
@@ -362,9 +345,8 @@ pub extern "C" fn ee_units_ucn_away_from_goal(class: u64, unit: u64) -> bool {
 // ---- EEUnitClassPeople.cpp: the citizens' searches
 
 /// `FindResourceOfKind` (note 41): `units` a live `std::vector<EEUnit*>` (the units already taken).
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub extern "C" fn ee_units_ucn_resource_of_kind(
+pub fn ee_units_ucn_resource_of_kind(
     class: u64,
     category: u32,
     unit: u64,
@@ -399,8 +381,7 @@ pub extern "C" fn ee_units_ucn_resource_of_kind(
 }
 
 /// `FindStorage` (note 43).
-#[no_mangle]
-pub extern "C" fn ee_units_ucn_find_storage(class: u64, unit: u64, any_storage: bool) -> u64 {
+pub fn ee_units_ucn_find_storage(class: u64, unit: u64, any_storage: bool) -> u64 {
     let mut n = note(43);
     n.c(&mut W, class).u(&mut W, unit).i(i64::from(any_storage)).resource(&mut W, unit);
     let r = crate::units::citizen_host::ee_units_cz_find_storage(unit, u8::from(any_storage));
@@ -410,8 +391,7 @@ pub extern "C" fn ee_units_ucn_find_storage(class: u64, unit: u64, any_storage: 
 }
 
 /// `HasGatherPoint` (note 45).
-#[no_mangle]
-pub extern "C" fn ee_units_ucn_has_gather_point(class: u64, unit: u64, resource: u64) -> bool {
+pub fn ee_units_ucn_has_gather_point(class: u64, unit: u64, resource: u64) -> bool {
     let mut n = note(45);
     n.c(&mut W, class).u(&mut W, unit).u(&mut W, resource);
     let r = crate::units::citizen_host::ee_units_cz_has_gather_point(unit, resource) != 0;
@@ -423,8 +403,7 @@ pub extern "C" fn ee_units_ucn_has_gather_point(class: u64, unit: u64, resource:
 // ---- EEUnitClassTransports.cpp
 
 /// `CanLoad` (note 8).
-#[no_mangle]
-pub extern "C" fn ee_units_ucn_can_load(class: u64, transport: u64, unit: u64) -> bool {
+pub fn ee_units_ucn_can_load(class: u64, transport: u64, unit: u64) -> bool {
     let mut n = note(8);
     n.c(&mut W, class).u(&mut W, transport).u(&mut W, unit);
     let r = crate::units::cls_host::ee_units_tr_can_load(class, transport, unit);
@@ -437,8 +416,7 @@ pub extern "C" fn ee_units_ucn_can_load(class: u64, transport: u64, unit: u64) -
 ///
 /// # Safety
 /// Three live tiles.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_ucn_can_unload_near(
+pub unsafe fn ee_units_ucn_can_unload_near(
     class: u64,
     transport: u64,
     cargo: u64,
@@ -486,8 +464,7 @@ fn gate(what: i32, class: u64, a: u64, b: i64, c: i64) -> i64 {
 }
 
 /// `FindNearestTargetBuilding` (note 35).
-#[no_mangle]
-pub extern "C" fn ee_units_ucn_nearest_target_building(class: u64, unit: u64) -> u64 {
+pub fn ee_units_ucn_nearest_target_building(class: u64, unit: u64) -> u64 {
     let mut n = note(35);
     n.c(&mut W, class).u(&mut W, unit);
     let r = gate(crate::units::ucb_gate::EE_UNITS_UCB_DO_NEAREST_TARGET_BUILDING, class, unit, 0, 0) as u64;
@@ -536,8 +513,7 @@ pub(crate) fn wall_gate_tiles_into(x: i32, y: i32, direction: i32, tiles: &mut V
 }
 
 /// `AreEnemiesNear` (note 27) and `IsPasserNear` (note 28).
-#[no_mangle]
-pub extern "C" fn ee_units_ucn_gate_near(class: u64, unit: u64, passers: bool) -> bool {
+pub fn ee_units_ucn_gate_near(class: u64, unit: u64, passers: bool) -> bool {
     let mut n = note(if passers { 28 } else { 27 });
     n.c(&mut W, class).u(&mut W, unit);
     let r = crate::units::cls_host::ee_units_cls_gate_near(unit, passers);
@@ -562,8 +538,7 @@ pub(crate) fn tiles_level(tiles: &[[i32; 2]]) -> bool {
 // ---- EEUnitClass.cpp: the facing test's host-read record
 
 /// `FacesTarget` within its host-read scope (slot 0); its CBQR record (`EECombatCaptureHostRead`) when outermost.
-#[no_mangle]
-pub extern "C" fn ee_units_ucn_faces_target(class: u64, unit: u64, target: u64, tolerance: bool) -> bool {
+pub fn ee_units_ucn_faces_target(class: u64, unit: u64, target: u64, tolerance: bool) -> bool {
     let outer = crate::combat::cg_query::ee_combat_host_read_enter(0);
     // SAFETY: the member's live class, unit and target
     let faces = unsafe {
@@ -595,8 +570,7 @@ pub extern "C" fn ee_units_ucn_faces_target(class: u64, unit: u64, target: u64, 
 
 /// `FacesPoint` within its host-read scope (slot 0); its CBQR record (the point's x and y bits, the tolerance) when
 /// outermost (units round 11; was EEUnitClass.cpp's).
-#[no_mangle]
-pub extern "C" fn ee_units_ucn_faces_point(class: u64, unit: u64, x: f32, y: f32, tolerance: bool) -> bool {
+pub fn ee_units_ucn_faces_point(class: u64, unit: u64, x: f32, y: f32, tolerance: bool) -> bool {
     use crate::combat::cg_query as q;
     let outer = q::ee_combat_host_read_enter(0);
     // SAFETY: the member's live class and unit
@@ -686,8 +660,7 @@ pub fn turn_gate_part(t: &mut ee_base::math::types::GeTransformation, direction:
 
 /// `EEUnitClass::GetPart(gate, index)` (note 29): piece 0..4 of a gate along its linked chain (2 the gate itself, 4
 /// the last linked, 0 the one before it, 3 and 1 the fourth and second parts; 0 for another index).
-#[no_mangle]
-pub extern "C" fn ee_units_ucn_gate_part(class: u64, gate: u64, index: c_long) -> u64 {
+pub fn ee_units_ucn_gate_part(class: u64, gate: u64, index: c_long) -> u64 {
     use crate::units::uc_rest as r;
     let mut n = note(29);
     n.c(&mut W, class).u(&mut W, gate).i(i64::from(index));
@@ -713,8 +686,7 @@ pub extern "C" fn ee_units_ucn_gate_part(class: u64, gate: u64, index: c_long) -
 
 /// `FireShot(unit)`: the world plan's shot (ee_combat world.rs fire_shot over the world host), then its CBXA record
 /// with the shot's target.
-#[no_mangle]
-pub extern "C" fn ee_units_ucn_fire_shot(class: u64, unit: u64) {
+pub fn ee_units_ucn_fire_shot(class: u64, unit: u64) {
     use crate::combat::cg_query as q;
     q::cgq_world(crate::combat::world::EE_COMBAT_WORLD_FIRE_SHOT, unit, 0, class, None, None);
     let target = q::cgq_shot_target(unit);
@@ -723,8 +695,7 @@ pub extern "C" fn ee_units_ucn_fire_shot(class: u64, unit: u64) {
 
 /// `Attacked(unit)`: the world plan's reaction (world.rs attacked), then its CBXA record with the last attacker's id
 /// from before it (0: none).
-#[no_mangle]
-pub extern "C" fn ee_units_ucn_attacked(class: u64, unit: u64) {
+pub fn ee_units_ucn_attacked(class: u64, unit: u64) {
     use crate::combat::cg_query as q;
     // SAFETY: the member's live unit and its last attacker
     let attacker = read(|t| unsafe { UnitView::of(t, unit) }.map_or(0, |u| u.last_attacker_handle()));

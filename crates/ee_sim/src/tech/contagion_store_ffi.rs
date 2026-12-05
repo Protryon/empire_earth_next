@@ -121,8 +121,7 @@ impl ContagionWorld for CppWorld {
 // SAFETY (every function below): the C++ passes this module's live objects and the running game's.
 
 /// `new EEContagionManager`: no helpers, the last id 0.
-#[no_mangle]
-pub extern "C" fn ee_contagion_manager_new() -> *mut EeContagionManager {
+pub fn ee_contagion_manager_new() -> *mut EeContagionManager {
     Box::into_raw(Box::default())
 }
 
@@ -130,8 +129,7 @@ pub extern "C" fn ee_contagion_manager_new() -> *mut EeContagionManager {
 ///
 /// # Safety
 /// `m` from `ee_contagion_manager_new`, or null.
-#[no_mangle]
-pub unsafe extern "C" fn ee_contagion_manager_free(m: *mut EeContagionManager) {
+pub unsafe fn ee_contagion_manager_free(m: *mut EeContagionManager) {
     if !m.is_null() {
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(m) });
@@ -142,8 +140,7 @@ pub unsafe extern "C" fn ee_contagion_manager_free(m: *mut EeContagionManager) {
 ///
 /// # Safety
 /// As the module's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_contagion_manager_create(
+pub unsafe fn ee_contagion_manager_create(
     m: *mut EeContagionManager,
     functor: u64,
     calamity: u64,
@@ -157,8 +154,7 @@ pub unsafe extern "C" fn ee_contagion_manager_create(
 ///
 /// # Safety
 /// As the module's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_contagion_manager_destroy(m: *mut EeContagionManager, id: c_long) -> bool {
+pub unsafe fn ee_contagion_manager_destroy(m: *mut EeContagionManager, id: c_long) -> bool {
     // SAFETY: as the module's
     unsafe { (*m).destroy(&mut CppWorld, id) }
 }
@@ -167,11 +163,7 @@ pub unsafe extern "C" fn ee_contagion_manager_destroy(m: *mut EeContagionManager
 ///
 /// # Safety
 /// As the module's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_contagion_manager_helper(
-    m: *const EeContagionManager,
-    id: c_long,
-) -> *mut EeContagionHelper {
+pub unsafe fn ee_contagion_manager_helper(m: *const EeContagionManager, id: c_long) -> *mut EeContagionHelper {
     // SAFETY: as the module's
     unsafe { (*m).find(id).unwrap_or(std::ptr::null_mut()) }
 }
@@ -180,8 +172,7 @@ pub unsafe extern "C" fn ee_contagion_manager_helper(
 ///
 /// # Safety
 /// As the module's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_contagion_manager_count(m: *const EeContagionManager) -> usize {
+pub unsafe fn ee_contagion_manager_count(m: *const EeContagionManager) -> usize {
     // SAFETY: as the module's
     unsafe { (*m).helpers.len() }
 }
@@ -190,8 +181,7 @@ pub unsafe extern "C" fn ee_contagion_manager_count(m: *const EeContagionManager
 ///
 /// # Safety
 /// As the module's; `i` below the count.
-#[no_mangle]
-pub unsafe extern "C" fn ee_contagion_manager_at(m: *const EeContagionManager, i: usize) -> *mut EeContagionHelper {
+pub unsafe fn ee_contagion_manager_at(m: *const EeContagionManager, i: usize) -> *mut EeContagionHelper {
     // SAFETY: as the module's
     unsafe { (&(*m).helpers)[i] }
 }
@@ -200,8 +190,7 @@ pub unsafe extern "C" fn ee_contagion_manager_at(m: *const EeContagionManager, i
 ///
 /// # Safety
 /// As the module's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_contagion_manager_next_id(m: *const EeContagionManager) -> c_long {
+pub unsafe fn ee_contagion_manager_next_id(m: *const EeContagionManager) -> c_long {
     // SAFETY: as the module's
     unsafe { (*m).next_id }
 }
@@ -210,8 +199,7 @@ pub unsafe extern "C" fn ee_contagion_manager_next_id(m: *const EeContagionManag
 ///
 /// # Safety
 /// As the module's; `i` below the loaded count.
-#[no_mangle]
-pub unsafe extern "C" fn ee_contagion_manager_calamity_index(m: *const EeContagionManager, i: usize) -> c_ulong {
+pub unsafe fn ee_contagion_manager_calamity_index(m: *const EeContagionManager, i: usize) -> c_ulong {
     // SAFETY: as the module's
     unsafe { (&(*m).calamity_indexes)[i] }
 }
@@ -220,8 +208,7 @@ pub unsafe extern "C" fn ee_contagion_manager_calamity_index(m: *const EeContagi
 ///
 /// # Safety
 /// As the module's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_contagion_manager_checksum(m: *const EeContagionManager) -> c_long {
+pub unsafe fn ee_contagion_manager_checksum(m: *const EeContagionManager) -> c_long {
     // SAFETY: as the module's
     unsafe { (*m).checksum(&mut CppWorld) }
 }
@@ -230,8 +217,7 @@ pub unsafe extern "C" fn ee_contagion_manager_checksum(m: *const EeContagionMana
 ///
 /// # Safety
 /// As the module's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_contagion_manager_dump(m: *const EeContagionManager, file: u64) {
+pub unsafe fn ee_contagion_manager_dump(m: *const EeContagionManager, file: u64) {
     // SAFETY: as the module's
     unsafe { (*m).dump(&mut CppWorld, file) }
 }
@@ -240,8 +226,7 @@ pub unsafe extern "C" fn ee_contagion_manager_dump(m: *const EeContagionManager,
 ///
 /// # Safety
 /// As the module's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_contagion_manager_swap_unit(m: *mut EeContagionManager, old: u64, new: u64) {
+pub unsafe fn ee_contagion_manager_swap_unit(m: *mut EeContagionManager, old: u64, new: u64) {
     // SAFETY: as the module's
     unsafe { (*m).swap_unit(&mut CppWorld, old, new) }
 }
@@ -250,8 +235,7 @@ pub unsafe extern "C" fn ee_contagion_manager_swap_unit(m: *mut EeContagionManag
 ///
 /// # Safety
 /// As the module's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_contagion_manager_load(
+pub unsafe fn ee_contagion_manager_load(
     m: *mut EeContagionManager,
     file: u64,
     major: c_ulong,
@@ -266,8 +250,7 @@ pub unsafe extern "C" fn ee_contagion_manager_load(
 ///
 /// # Safety
 /// As the module's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_contagion_manager_save(m: *mut EeContagionManager, file: u64, counter: bool) -> c_long {
+pub unsafe fn ee_contagion_manager_save(m: *mut EeContagionManager, file: u64, counter: bool) -> c_long {
     // SAFETY: as the module's
     unsafe { (*m).save(&mut CppWorld, file, counter) }
 }
@@ -276,12 +259,7 @@ pub unsafe extern "C" fn ee_contagion_manager_save(m: *mut EeContagionManager, f
 ///
 /// # Safety
 /// As the module's; `calamities` valid for `count` reads.
-#[no_mangle]
-pub unsafe extern "C" fn ee_contagion_manager_restore(
-    m: *mut EeContagionManager,
-    calamities: *const u64,
-    count: usize,
-) -> c_long {
+pub unsafe fn ee_contagion_manager_restore(m: *mut EeContagionManager, calamities: *const u64, count: usize) -> c_long {
     // SAFETY: as the module's
     let list = if count == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(calamities, count) } };
     // SAFETY: as the module's
@@ -293,8 +271,7 @@ pub unsafe extern "C" fn ee_contagion_manager_restore(
 ///
 /// # Safety
 /// As the module's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_contagion_helper_add_unit(h: *mut EeContagionHelper, unit: u64, notify: bool) -> bool {
+pub unsafe fn ee_contagion_helper_add_unit(h: *mut EeContagionHelper, unit: u64, notify: bool) -> bool {
     // SAFETY: as the module's
     unsafe { (*h).add_unit(&mut CppWorld, unit, notify) }
 }
@@ -303,12 +280,7 @@ pub unsafe extern "C" fn ee_contagion_helper_add_unit(h: *mut EeContagionHelper,
 ///
 /// # Safety
 /// As the module's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_contagion_helper_update(
-    h: *mut EeContagionHelper,
-    blocked_by_immunity: bool,
-    elapsed: f32,
-) {
+pub unsafe fn ee_contagion_helper_update(h: *mut EeContagionHelper, blocked_by_immunity: bool, elapsed: f32) {
     // SAFETY: as the module's; the functor is an EEContagionFunctor, its first base the record
     unsafe {
         let p = params(&*((*h).functor as *const EeContagionFunctorFields), blocked_by_immunity);
@@ -320,8 +292,7 @@ pub unsafe extern "C" fn ee_contagion_helper_update(
 ///
 /// # Safety
 /// As the module's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_contagion_helper_fields(h: *const EeContagionHelper) -> EeContagionHelperFields {
+pub unsafe fn ee_contagion_helper_fields(h: *const EeContagionHelper) -> EeContagionHelperFields {
     // SAFETY: as the module's
     unsafe { (*h).fields }
 }
@@ -330,8 +301,7 @@ pub unsafe extern "C" fn ee_contagion_helper_fields(h: *const EeContagionHelper)
 ///
 /// # Safety
 /// As the module's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_contagion_helper_calamity(h: *const EeContagionHelper) -> u64 {
+pub unsafe fn ee_contagion_helper_calamity(h: *const EeContagionHelper) -> u64 {
     // SAFETY: as the module's
     unsafe { (*h).calamity }
 }
@@ -340,8 +310,7 @@ pub unsafe extern "C" fn ee_contagion_helper_calamity(h: *const EeContagionHelpe
 ///
 /// # Safety
 /// As the module's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_contagion_helper_count(h: *const EeContagionHelper, ids: bool) -> usize {
+pub unsafe fn ee_contagion_helper_count(h: *const EeContagionHelper, ids: bool) -> usize {
     // SAFETY: as the module's
     unsafe {
         if ids {
@@ -356,8 +325,7 @@ pub unsafe extern "C" fn ee_contagion_helper_count(h: *const EeContagionHelper, 
 ///
 /// # Safety
 /// As the module's; `i` below the count.
-#[no_mangle]
-pub unsafe extern "C" fn ee_contagion_helper_unit(h: *const EeContagionHelper, ids: bool, i: usize) -> u64 {
+pub unsafe fn ee_contagion_helper_unit(h: *const EeContagionHelper, ids: bool, i: usize) -> u64 {
     // SAFETY: as the module's
     unsafe {
         if ids {
@@ -372,8 +340,7 @@ pub unsafe extern "C" fn ee_contagion_helper_unit(h: *const EeContagionHelper, i
 ///
 /// # Safety
 /// As the module's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_contagion_helper_checksum(h: *const EeContagionHelper) -> c_long {
+pub unsafe fn ee_contagion_helper_checksum(h: *const EeContagionHelper) -> c_long {
     // SAFETY: as the module's
     unsafe { (*h).checksum(&mut CppWorld) }
 }
@@ -382,8 +349,7 @@ pub unsafe extern "C" fn ee_contagion_helper_checksum(h: *const EeContagionHelpe
 ///
 /// # Safety
 /// As the module's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_contagion_helper_save(h: *mut EeContagionHelper, file: u64) -> c_long {
+pub unsafe fn ee_contagion_helper_save(h: *mut EeContagionHelper, file: u64) -> c_long {
     // SAFETY: as the module's
     unsafe { (*h).save(&mut CppWorld, file) }
 }
@@ -393,8 +359,7 @@ pub unsafe extern "C" fn ee_contagion_helper_save(h: *mut EeContagionHelper, fil
 ///
 /// # Safety
 /// As the module's; `fields`, `ids` valid for writes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_contagion_helper_load_probe(
+pub unsafe fn ee_contagion_helper_load_probe(
     file: u64,
     major: c_ulong,
     minor: c_ulong,
@@ -415,8 +380,7 @@ pub unsafe extern "C" fn ee_contagion_helper_load_probe(
 ///
 /// # Safety
 /// As the module's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_contagion_manager_delete_helpers(m: *mut EeContagionManager) {
+pub unsafe fn ee_contagion_manager_delete_helpers(m: *mut EeContagionManager) {
     // SAFETY: as the module's
     unsafe {
         for h in std::mem::take(&mut (*m).helpers) {

@@ -221,8 +221,7 @@ impl EeCpPlaceScope {
 
 /// Notes the thread that runs the computer players' Update (CPEV records only there): its first call while the
 /// capture is on.
-#[no_mangle]
-pub extern "C" fn ee_cp_capture_thread() {
+pub fn ee_cp_capture_thread() {
     if EVENT_THREAD.load(Ordering::Relaxed) == 0 && capture_record::active() {
         // SAFETY: the platform's thread id
         EVENT_THREAD.store(unsafe { PlatCurrentThreadId() }, Ordering::Relaxed);

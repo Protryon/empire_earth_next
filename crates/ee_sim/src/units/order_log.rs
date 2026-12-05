@@ -381,8 +381,7 @@ static LAST: Mutex<Vec<String>> = Mutex::new(Vec::new());
 ///
 /// # Safety
 /// `player` and `group` are 0 or live; `record` is NULL or `EE_NETMSG_RECORD_BYTES` readable bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_order_log(player: u64, group: u64, ty: u8, record: *const u8, time: u32, select: u8) {
+pub unsafe fn ee_units_order_log(player: u64, group: u64, ty: u8, record: *const u8, time: u32, select: u8) {
     if player == 0 {
         return;
     }

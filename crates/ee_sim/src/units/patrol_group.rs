@@ -801,8 +801,7 @@ fn h(unit: *mut std::ffi::c_void) -> u64 {
 
 /// `new EEPPatrolGroup` (one reference)
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_pg_new() -> *mut EeUnitsPatrolGroup {
+pub fn ee_units_pg_new() -> *mut EeUnitsPatrolGroup {
     new_group() as usize as *mut EeUnitsPatrolGroup
 }
 /// `mID`, `mIsLoop`, `mIsTownPatrol`, `mPatrolPoints.size()`, `mPatrolPoints[i]` (null past the end)
@@ -810,42 +809,36 @@ pub extern "C" fn ee_units_pg_new() -> *mut EeUnitsPatrolGroup {
 /// # Safety
 /// See above.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pg_id(group: *const EeUnitsPatrolGroup) -> std::os::raw::c_ulong {
+pub unsafe fn ee_units_pg_id(group: *const EeUnitsPatrolGroup) -> std::os::raw::c_ulong {
     group_fields(g(group as *mut _)).id as std::os::raw::c_ulong
 }
 /// # Safety
 /// See above.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pg_is_loop(group: *const EeUnitsPatrolGroup) -> bool {
+pub unsafe fn ee_units_pg_is_loop(group: *const EeUnitsPatrolGroup) -> bool {
     group_fields(g(group as *mut _)).is_loop
 }
 /// # Safety
 /// See above.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pg_is_town_patrol(group: *const EeUnitsPatrolGroup) -> bool {
+pub unsafe fn ee_units_pg_is_town_patrol(group: *const EeUnitsPatrolGroup) -> bool {
     group_fields(g(group as *mut _)).is_town_patrol
 }
 /// # Safety
 /// See above.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pg_point_count(group: *const EeUnitsPatrolGroup) -> std::os::raw::c_ulong {
+pub unsafe fn ee_units_pg_point_count(group: *const EeUnitsPatrolGroup) -> std::os::raw::c_ulong {
     with_group(g(group as *mut _), |p| p.points.len()) as std::os::raw::c_ulong
 }
 /// # Safety
 /// See above.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pg_point(group: *const EeUnitsPatrolGroup, index: usize) -> *mut std::ffi::c_void {
+pub unsafe fn ee_units_pg_point(group: *const EeUnitsPatrolGroup, index: usize) -> *mut std::ffi::c_void {
     ptr(with_group(g(group as *mut _), |p| p.points.get(index).copied().unwrap_or(0)))
 }
 /// `ResetIDs()`
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_pg_reset_ids() {
+pub fn ee_units_pg_reset_ids() {
     reset_ids();
 }
 /// `GetNearest(x, y)` (null: no point)
@@ -853,8 +846,7 @@ pub extern "C" fn ee_units_pg_reset_ids() {
 /// # Safety
 /// See above.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pg_nearest(group: *mut EeUnitsPatrolGroup, x: i32, y: i32) -> *mut std::ffi::c_void {
+pub unsafe fn ee_units_pg_nearest(group: *mut EeUnitsPatrolGroup, x: i32, y: i32) -> *mut std::ffi::c_void {
     ptr(nearest(g(group), i64::from(x), i64::from(y), &mut Ffi { file: 0 }))
 }
 /// `Select(player, flag)` (stops at the first point the player cannot select)
@@ -862,8 +854,7 @@ pub unsafe extern "C" fn ee_units_pg_nearest(group: *mut EeUnitsPatrolGroup, x: 
 /// # Safety
 /// See above; `player` is a live `EEPlayer*`.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pg_select(group: *mut EeUnitsPatrolGroup, player: *mut std::ffi::c_void, flag: bool) {
+pub unsafe fn ee_units_pg_select(group: *mut EeUnitsPatrolGroup, player: *mut std::ffi::c_void, flag: bool) {
     select(g(group), h(player), flag, &mut Ffi { file: 0 });
 }
 

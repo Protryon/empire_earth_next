@@ -16,8 +16,7 @@ pub const EE_CP_LEGACY_LAST_VERSION: u32 = 250;
 ///
 /// # Safety
 /// `p` is a computer player's record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_scale_cost(p: *const EeCpFields, cost: c_long) -> c_long {
+pub unsafe fn ee_cp_scale_cost(p: *const EeCpFields, cost: c_long) -> c_long {
     // SAFETY: the caller's contract
     unsafe { (*p).scale_cost(cost) }
 }
@@ -25,8 +24,7 @@ pub unsafe extern "C" fn ee_cp_scale_cost(p: *const EeCpFields, cost: c_long) ->
 // ---- the influence table (cp::influence; ee/EEInfluenceTable.h is its shim)
 
 /// `EEInfluenceTable(map, players)`: the table over a map of `map_size` tiles a side in regions of `region_size`.
-#[no_mangle]
-pub extern "C" fn ee_cp_influence_new(map_size: u32, region_size: i32, players: u32) -> *mut EeCpInfluence {
+pub fn ee_cp_influence_new(map_size: u32, region_size: i32, players: u32) -> *mut EeCpInfluence {
     Box::into_raw(Box::new(EeCpInfluence::new(map_size, region_size, players)))
 }
 
@@ -34,8 +32,7 @@ pub extern "C" fn ee_cp_influence_new(map_size: u32, region_size: i32, players: 
 ///
 /// # Safety
 /// `t` is null or a table of [`ee_cp_influence_new`], not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_influence_free(t: *mut EeCpInfluence) {
+pub unsafe fn ee_cp_influence_free(t: *mut EeCpInfluence) {
     if !t.is_null() {
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(t) });
@@ -46,8 +43,7 @@ pub unsafe extern "C" fn ee_cp_influence_free(t: *mut EeCpInfluence) {
 ///
 /// # Safety
 /// `t` is a live table.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_influence_sum(t: *const EeCpInfluence, what: u32, player: u32, r: EeCpRect) -> c_long {
+pub unsafe fn ee_cp_influence_sum(t: *const EeCpInfluence, what: u32, player: u32, r: EeCpRect) -> c_long {
     // SAFETY: the caller's contract
     let t = unsafe { &*t };
     (if what == 0 { t.sum_value(player, r) } else { t.sum_others_value(player, r) }) as c_long
@@ -57,8 +53,7 @@ pub unsafe extern "C" fn ee_cp_influence_sum(t: *const EeCpInfluence, what: u32,
 ///
 /// # Safety
 /// `t` is a live table; `unit` a live unit's handle (its `EEUnit*`) while the caller holds the world.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_influence_unit(t: *mut EeCpInfluence, add: bool, unit: u64, x: i32, y: i32) {
+pub unsafe fn ee_cp_influence_unit(t: *mut EeCpInfluence, add: bool, unit: u64, x: i32, y: i32) {
     // SAFETY: the caller's contract
     let (t, read) = unsafe { (&mut *t, influence::unit_influence(unit)) };
     if let Some((player, value)) = read {
@@ -95,8 +90,7 @@ pub unsafe fn influence_enemies(
 
 /// At the loaded game's first tick: `what` 0 puts the loaded timers in place (their claim ranges zero), 1 the
 /// loaded resource state's claim ranges.
-#[no_mangle]
-pub extern "C" fn ee_cp_timers_apply(what: u32) {
+pub fn ee_cp_timers_apply(what: u32) {
     let mut s = timers::STATE.lock().unwrap_or_else(|e| e.into_inner());
     if what == 0 {
         if let Some(t) = s.loaded.take() {

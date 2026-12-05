@@ -108,8 +108,7 @@ impl EeTechNodeDataFields {
 ///
 /// # Safety
 /// `d` is a live record whose table no one uses after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_node_classes_free(d: *mut EeTechNodeDataFields) {
+pub unsafe fn ee_tech_node_classes_free(d: *mut EeTechNodeDataFields) {
     let d = &mut *d;
     if d.mClassTable != 0 {
         drop(Box::from_raw(d.mClassTable as *mut EeTechClassTable));
@@ -121,8 +120,7 @@ pub unsafe extern "C" fn ee_tech_node_classes_free(d: *mut EeTechNodeDataFields)
 ///
 /// # Safety
 /// `d` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_node_classes_count(d: *const EeTechNodeDataFields) -> c_ulong {
+pub unsafe fn ee_tech_node_classes_count(d: *const EeTechNodeDataFields) -> c_ulong {
     (*d).unit_classes().len() as c_ulong
 }
 
@@ -130,8 +128,7 @@ pub unsafe extern "C" fn ee_tech_node_classes_count(d: *const EeTechNodeDataFiel
 ///
 /// # Safety
 /// `d` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_node_classes_contains(d: *const EeTechNodeDataFields, class: c_long) -> bool {
+pub unsafe fn ee_tech_node_classes_contains(d: *const EeTechNodeDataFields, class: c_long) -> bool {
     (*d).unit_classes().contains(&(class as c_ulong))
 }
 
@@ -1586,8 +1583,7 @@ impl TechHost for FfiHost {
 ///
 /// # Safety
 /// `t` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_tree_fields_free(t: *mut EeTechTreeFields) {
+pub unsafe fn ee_tech_tree_fields_free(t: *mut EeTechTreeFields) {
     let p = std::mem::replace(&mut (*t).mSaved, ptr::null_mut());
     if !p.is_null() {
         drop(Box::from_raw(p));
@@ -1598,8 +1594,7 @@ pub unsafe extern "C" fn ee_tech_tree_fields_free(t: *mut EeTechTreeFields) {
 ///
 /// # Safety
 /// The three pointers are live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_fill_from_record(
+pub unsafe fn ee_tech_fill_from_record(
     n: *mut EeTechNodeFields,
     d: *mut EeTechNodeDataFields,
     r: *const EeTechTreeRecord,
@@ -1640,8 +1635,8 @@ pub enum EeTechNodeOp {
 ///
 /// # Safety
 /// `f` is valid with `ctx`; `t` and `n`'s records are live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_walk_node(
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn ee_tech_walk_node(
     ctx: *mut c_void,
     f: EeTechHostFn,
     op: EeTechNodeOp,
@@ -1694,8 +1689,8 @@ pub enum EeTechEpochOp {
 ///
 /// # Safety
 /// As [`ee_tech_walk_node`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_walk_epoch(
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn ee_tech_walk_epoch(
     ctx: *mut c_void,
     f: EeTechHostFn,
     op: EeTechEpochOp,
@@ -1760,8 +1755,7 @@ pub enum EeTechTreeOp {
 ///
 /// # Safety
 /// As [`ee_tech_walk_node`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_walk_tree(
+pub unsafe fn ee_tech_walk_tree(
     ctx: *mut c_void,
     f: EeTechHostFn,
     op: EeTechTreeOp,
@@ -1799,8 +1793,7 @@ pub unsafe extern "C" fn ee_tech_walk_tree(
 ///
 /// # Safety
 /// As [`ee_tech_walk_node`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_is_latest_effect(
+pub unsafe fn ee_tech_is_latest_effect(
     ctx: *mut c_void,
     f: EeTechHostFn,
     t: *mut EeTechTreeFields,
@@ -1846,8 +1839,7 @@ pub fn assign(dst: &mut EeTechNodeFields, src: &EeTechNodeFields, epoch: bool) {
 ///
 /// # Safety
 /// Both are live records.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_node_assign(dst: *mut EeTechNodeFields, src: *const EeTechNodeFields, epoch: bool) {
+pub unsafe fn ee_tech_node_assign(dst: *mut EeTechNodeFields, src: *const EeTechNodeFields, epoch: bool) {
     if std::ptr::eq(dst, src) {
         return;
     }

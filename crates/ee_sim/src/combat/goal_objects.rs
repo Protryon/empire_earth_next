@@ -611,8 +611,7 @@ pub fn ground_load<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
 ///
 /// # Safety
 /// `out` must point to three writable floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_ground_target(goal: u64, out: *mut [f32; 3]) {
+pub unsafe fn ee_combat_ground_target(goal: u64, out: *mut [f32; 3]) {
     let t = ground_of(goal).target;
     // SAFETY: the caller's contract
     unsafe { *out = [f32::from_bits(t[0]), f32::from_bits(t[1]), f32::from_bits(t[2])] };

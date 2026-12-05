@@ -1052,8 +1052,7 @@ fn pass<'t>(t: &'t WorldRead, map: u64, region: c_long) -> Option<Pass<'t>> {
 ///
 /// # Safety
 /// `r` the live record, not in use elsewhere.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_shutdown(r: *mut EeAStarCmRecord) {
+pub unsafe fn ee_astar_cm_shutdown(r: *mut EeAStarCmRecord) {
     reset(r);
     free_grids(r);
 }
@@ -1062,8 +1061,7 @@ pub unsafe extern "C" fn ee_astar_cm_shutdown(r: *mut EeAStarCmRecord) {
 ///
 /// # Safety
 /// `r` the live record, not in use elsewhere; `map` a live `EEMap*`; the world readable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_clear(r: *mut EeAStarCmRecord, map: u64, region: c_long) {
+pub unsafe fn ee_astar_cm_clear(r: *mut EeAStarCmRecord, map: u64, region: c_long) {
     rm(r).clearing = true;
     reset(r);
     free_grids(r);
@@ -1079,8 +1077,7 @@ pub unsafe extern "C" fn ee_astar_cm_clear(r: *mut EeAStarCmRecord, map: u64, re
 ///
 /// # Safety
 /// As `ee_astar_cm_clear`; `scenario` and `scenario_ids` hold `count` entries.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_build_regions(
+pub unsafe fn ee_astar_cm_build_regions(
     r: *mut EeAStarCmRecord,
     map: u64,
     region: c_long,
@@ -1132,8 +1129,7 @@ pub unsafe extern "C" fn ee_astar_cm_build_regions(
 ///
 /// # Safety
 /// As `ee_astar_cm_clear`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_rebuild(r: *mut EeAStarCmRecord, map: u64, region: c_long) -> bool {
+pub unsafe fn ee_astar_cm_rebuild(r: *mut EeAStarCmRecord, map: u64, region: c_long) -> bool {
     let t = token();
     let Some(p) = pass(&t, map, region) else { return (*r).tables().sector_tiles.is_empty() };
     let mut fill = Fill::new(EeAStarFloodKind::PathSector, 0xf, &p);
@@ -1260,8 +1256,7 @@ unsafe fn relink_sub_sectors(
 ///
 /// # Safety
 /// `r` the live record; `tiles` holds `n` points.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_add_sector_tiles(r: *mut EeAStarCmRecord, tiles: *const EeHullPoint, n: usize) {
+pub unsafe fn ee_astar_cm_add_sector_tiles(r: *mut EeAStarCmRecord, tiles: *const EeHullPoint, n: usize) {
     let mut list: Vec<EeHullPoint> = if n == 0 { Vec::new() } else { std::slice::from_raw_parts(tiles, n).to_vec() };
     list.sort_by(crate::astar::cm::point_cmp);
     list.dedup();

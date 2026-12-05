@@ -940,8 +940,7 @@ pub fn ee_units_waypoints_group_path_goals(unit: u64, path: &[[f32; 3]]) {
 /// # Safety
 /// `unit` is a live complex unit; `out` writable.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_waypoints_at_tile(
+pub unsafe fn ee_units_waypoints_at_tile(
     unit: u64,
     x: std::os::raw::c_long,
     y: std::os::raw::c_long,

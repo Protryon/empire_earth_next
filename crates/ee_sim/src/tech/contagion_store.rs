@@ -604,8 +604,7 @@ pub struct EeContagionUnitList(pub(crate) Vec<u64>);
 ///
 /// # Safety
 /// `list` is the list the call was handed.
-#[no_mangle]
-pub unsafe extern "C" fn ee_contagion_unit_list_push(list: *mut EeContagionUnitList, unit: u64) {
+pub unsafe fn ee_contagion_unit_list_push(list: *mut EeContagionUnitList, unit: u64) {
     // SAFETY: the caller's contract
     unsafe { (*list).0.push(unit) };
 }

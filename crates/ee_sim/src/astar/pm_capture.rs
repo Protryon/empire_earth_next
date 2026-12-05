@@ -357,14 +357,12 @@ pub(crate) fn close_call(m: &PathManager, host: &mut dyn PathHost, what: i32, io
 ///
 /// # Safety
 /// `p` a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_path_capture_open(p: *mut EePathManager, kind: u32) -> bool {
+pub unsafe fn ee_path_capture_open(p: *mut EePathManager, kind: u32) -> bool {
     with_manager(p, |m, host| open(m, host, kind))
 }
 
 /// The open record's next word (a u32, i32 or f32's bits).
-#[no_mangle]
-pub extern "C" fn ee_path_capture_word(bits: u32) {
+pub fn ee_path_capture_word(bits: u32) {
     with_top(|r| r.u32(bits));
 }
 
@@ -372,8 +370,7 @@ pub extern "C" fn ee_path_capture_word(bits: u32) {
 ///
 /// # Safety
 /// `p` a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_path_capture_close(p: *mut EePathManager) {
+pub unsafe fn ee_path_capture_close(p: *mut EePathManager) {
     with_manager(p, |m, host| close(m, host));
 }
 

@@ -148,8 +148,7 @@ fn with_game(world: u64, map: u64, f: impl FnOnce(&mut Game<'_>)) {
 
 /// `RTSTile::AddSight(player)` (`on` 1) / `RemoveSight(player)` of tile `tile`, in the TSGT scope `scope`
 /// (`kSightTileAdd`, `kSightTileRemove`)
-#[no_mangle]
-pub extern "C" fn ee_units_tile_sight_tile(world: u64, scope: u32, on: u8, tile: u64, player: u64) {
+pub fn ee_units_tile_sight_tile(world: u64, scope: u32, on: u8, tile: u64, player: u64) {
     // SAFETY: the scope's records read the live player and tile
     unsafe {
         ee_units_sight_scope_tile(scope, player as usize as *const c_void, tile as usize as *const c_void, -1, -1, 0)
@@ -251,8 +250,7 @@ pub extern "C" fn ee_units_tile_sight_map(world: u64, map: u64, kind: u32, playe
 }
 
 /// `EEMap::ReserveTiles`' `new uint32_t[count]` and memset (map_words.rs)
-#[no_mangle]
-pub extern "C" fn ee_units_map_words_new(count: u64) -> *mut u32 {
+pub fn ee_units_map_words_new(count: u64) -> *mut u32 {
     crate::units::map_words::alloc(count as usize)
 }
 
@@ -260,8 +258,7 @@ pub extern "C" fn ee_units_map_words_new(count: u64) -> *mut u32 {
 ///
 /// # Safety
 /// `words` is null or a buffer of `ee_units_map_words_new`/`_resize`, not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_map_words_free(words: *mut u32) {
+pub unsafe fn ee_units_map_words_free(words: *mut u32) {
     // SAFETY: the caller's contract
     unsafe { crate::units::map_words::free(words) }
 }
@@ -271,8 +268,7 @@ pub unsafe extern "C" fn ee_units_map_words_free(words: *mut u32) {
 ///
 /// # Safety
 /// `map` is a live map, `old` null or its live buffer of `old_words` words a tile.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_map_words_resize(
+pub unsafe fn ee_units_map_words_resize(
     map: u64,
     old: *mut u32,
     tiles: u64,

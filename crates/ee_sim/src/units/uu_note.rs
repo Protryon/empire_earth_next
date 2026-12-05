@@ -323,8 +323,7 @@ fn tile_units(_x: i64, _y: i64) -> Vec<u64> {
 // ---- the C++ bodies' notes (EEReplaceUnit, EEConvertUnit, EEUpdateUnitTile, EEGetHelicopterPriestDestination)
 
 /// Opens a note of `kind`; whether it records (its words are worth sending).
-#[no_mangle]
-pub extern "C" fn ee_units_uu_note_begin(kind: u32) -> u8 {
+pub fn ee_units_uu_note_begin(kind: u32) -> u8 {
     let note = Note::begin(kind);
     let on = note.on;
     OPEN.with(|o| o.borrow_mut().push(note));
@@ -332,8 +331,7 @@ pub extern "C" fn ee_units_uu_note_begin(kind: u32) -> u8 {
 }
 
 /// A word of the thread's innermost open note (dropped unless it records).
-#[no_mangle]
-pub extern "C" fn ee_units_uu_note_word(word: u32) {
+pub fn ee_units_uu_note_word(word: u32) {
     OPEN.with(|o| {
         if let Some(n) = o.borrow().last() {
             n.i(i64::from(word));
@@ -342,15 +340,13 @@ pub extern "C" fn ee_units_uu_note_word(word: u32) {
 }
 
 /// Closes the thread's innermost open note (folded when it records).
-#[no_mangle]
-pub extern "C" fn ee_units_uu_note_end() {
+pub fn ee_units_uu_note_end() {
     let note = OPEN.with(|o| o.borrow_mut().pop());
     drop(note);
 }
 
 /// An event of the thread's recording note (the C++ host's writes: `UUEvent`).
-#[no_mangle]
-pub extern "C" fn ee_units_uu_note_event(a: i32, b: i32, c: i32) {
+pub fn ee_units_uu_note_event(a: i32, b: i32, c: i32) {
     event(i64::from(a), i64::from(b), i64::from(c));
 }
 

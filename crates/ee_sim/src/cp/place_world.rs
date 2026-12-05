@@ -414,8 +414,7 @@ mod game {
     ///
     /// # Safety
     /// `unit` a live complex unit, `other` a live unit.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_cp_distance_squared_to_unit(unit: u64, other: u64) -> f32 {
+    pub unsafe fn ee_cp_distance_squared_to_unit(unit: u64, other: u64) -> f32 {
         distance_squared_to_unit(unit, other)
     }
 }

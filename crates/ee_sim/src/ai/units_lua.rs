@@ -73,7 +73,6 @@ unsafe fn is_integer(l: *mut lua_State, i: c_int) -> bool {
 }
 
 /// `EECPUnitsClassArg`: an integer (a class id) or a class name at `index` -> the class (negative: none).
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_class_arg(
     state: *mut c_void,
     index: c_int,
@@ -91,7 +90,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_class_arg(
 
 /// `EECPUnitsReadIds`: the ids at `index` (an integer, or an array of integers, at most [`MAX_IDS`]) into `out`
 /// (room for `MAX_IDS`), their count in `*count` -> the count of bad entries. No error.
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_read_ids(
     state: *mut c_void,
     index: c_int,
@@ -130,7 +128,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_read_ids(
 }
 
 /// `EECPUnitsOptInt`: an integer field of the table at `table` -> found, the value in `*out`.
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_opt_int(
     state: *mut c_void,
     table: c_int,
@@ -151,7 +148,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_opt_int(
 }
 
 /// `EECPUnitsOptBool`: a field's truth (nil, or no table: `default`).
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_opt_bool(
     state: *mut c_void,
     table: c_int,
@@ -169,7 +165,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_opt_bool(
 }
 
 /// `EECPUnitsOptString`: a string field -> a pointer into the Lua string (valid while the table holds it), or NULL.
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_opt_string(
     state: *mut c_void,
     table: c_int,
@@ -186,7 +181,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_opt_string(
 }
 
 /// `EECPUnitsOptNear`: `near = {x, y[, r]}` -> found, the values (r 1,000,000 when it is not an integer).
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_opt_near(
     state: *mut c_void,
     table: c_int,
@@ -218,7 +212,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_opt_near(
 }
 
 /// `EECPUnitsOptAmount`: an integer field, 0 when missing or negative (as a `long`).
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_opt_amount(state: *mut c_void, table: c_int, key: *const c_char) -> c_long {
     let l = state as *mut lua_State;
     if lua_type(l, table) != LUA_TTABLE {
@@ -231,7 +224,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_opt_amount(state: *mut c_void, table
 }
 
 /// `EECPUnitsSetInt`: `t[key] = value` on the table on top.
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_set_int(state: *mut c_void, key: *const c_char, value: c_long) {
     let l = state as *mut lua_State;
     lua_pushinteger(l, value as lua_Integer);
@@ -239,7 +231,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_set_int(state: *mut c_void, key: *co
 }
 
 /// `EECPUnitsSetStr`.
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_set_str(state: *mut c_void, key: *const c_char, value: *const c_char) {
     let l = state as *mut lua_State;
     lua_pushstring(l, value);
@@ -247,7 +238,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_set_str(state: *mut c_void, key: *co
 }
 
 /// `EECPUnitsSetBool`.
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_set_bool(state: *mut c_void, key: *const c_char, value: bool) {
     let l = state as *mut lua_State;
     lua_pushboolean(l, value as c_int);
@@ -256,7 +246,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_set_bool(state: *mut c_void, key: *c
 
 /// `EECPUnitsPushSorted`: sorts the pairs in place (by key, then id) and pushes the first `limit` ids (negative:
 /// all) as a Lua array.
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_push_sorted(
     state: *mut c_void,
     entries: *mut EeAiUnitsSortEntry,
@@ -279,7 +268,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_push_sorted(
 }
 
 /// `EECPUnitsResult`: a command's result: "ok"/"refused", the reason's name, the count, the id (nil for 0) -> 4.
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_result(
     state: *mut c_void,
     reason: c_long,
@@ -300,7 +288,6 @@ pub unsafe extern "C-unwind" fn ee_ai_units_result(
 
 /// `EECPUnitsLayerArg`: the layer an optional string argument names -> 0 threat (also the default: not a string),
 /// 1 lost, 2 influence, -1 unknown.
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_layer_arg(state: *mut c_void, index: c_int) -> c_int {
     let l = state as *mut lua_State;
     if lua_type(l, index) != LUA_TSTRING {
@@ -323,7 +310,6 @@ unsafe fn opt_flag(l: *mut lua_State, table: c_int, key: &CStr, out: &mut c_int)
 }
 
 /// `EECPUnitsReadFilter`: the filter table at `table` into `f` (the fields it names; the rest as they were).
-#[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_read_filter(
     state: *mut c_void,
     table: c_int,

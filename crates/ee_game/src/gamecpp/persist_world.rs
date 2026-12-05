@@ -364,7 +364,7 @@ fn is_primitive(op: i32) -> bool {
 }
 
 /// The save's part predicates (`EE_UNITS_WORLD_HAS`'s `a`).
-fn has_op(which: i64) -> Option<extern "C" fn(c_ulong, c_ulong) -> bool> {
+fn has_op(which: i64) -> Option<fn(c_ulong, c_ulong) -> bool> {
     Some(match which {
         EE_UNITS_WORLD_HAS_RUNNING_STATE => EESaveHasRunningState,
         EE_UNITS_WORLD_HAS_REGION_ORDER => EESaveHasRegionOrder,

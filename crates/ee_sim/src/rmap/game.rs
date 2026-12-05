@@ -1236,14 +1236,12 @@ pub fn rings(flat_area: Rect, map_size: i32, radii: EeRmapGameRadii) -> EeRmapGa
 }
 
 /// `CreateGrids`' grid size (see [`grid_size`]).
-#[no_mangle]
-pub extern "C" fn ee_rmap_game_grid_size(height: u32, width: u32, current: u32) -> u32 {
+pub fn ee_rmap_game_grid_size(height: u32, width: u32, current: u32) -> u32 {
     grid_size(height, width, current)
 }
 
 /// `CreateGrids`' rings (see [`rings`]).
-#[no_mangle]
-pub extern "C" fn ee_rmap_game_rings(flat_area: Rect, map_size: i32, radii: EeRmapGameRadii) -> EeRmapGameRings {
+pub fn ee_rmap_game_rings(flat_area: Rect, map_size: i32, radii: EeRmapGameRadii) -> EeRmapGameRings {
     rings(flat_area, map_size, radii)
 }
 

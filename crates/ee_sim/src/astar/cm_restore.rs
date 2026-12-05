@@ -86,8 +86,7 @@ pub(crate) fn owner(h: u64, io: &mut EeAStarCmIo) {
 ///
 /// # Safety
 /// `r` is the manager's live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_restore_loaded(r: *mut EeAStarCmRecord) -> bool {
+pub unsafe fn ee_astar_cm_restore_loaded(r: *mut EeAStarCmRecord) -> bool {
     let bytes = crate::astar::cm_file::take_loaded();
     // SAFETY: the caller's contract
     !bytes.is_empty() && restore_regions(unsafe { &mut *r }, &bytes)

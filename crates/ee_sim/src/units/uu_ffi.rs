@@ -74,8 +74,7 @@ pub fn tiles_in_radius(x: i32, y: i32, radius: u32, inclusive: bool, tiles: &mut
 ///
 /// # Safety
 /// `io` is a live `std::vector<U2DPoint<long> >`; `point` holds three floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_get_tiles_near_point(point: *const [f32; 3], distance: f32, io: *mut c_void) {
+pub unsafe fn ee_units_uu_get_tiles_near_point(point: *const [f32; 3], distance: f32, io: *mut c_void) {
     // SAFETY: the caller's contract
     unsafe {
         let mut tiles = tiles_of(io);
@@ -96,8 +95,7 @@ pub fn tiles_near_point(p: [f32; 3], distance: f32, tiles: &mut Vec<Tile>) {
 ///
 /// # Safety
 /// As [`ee_units_uu_square_ring`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_drop_tiles(which: i32, io: *mut c_void) {
+pub unsafe fn ee_units_uu_drop_tiles(which: i32, io: *mut c_void) {
     let n = Note::begin(if which == 0 { 15 } else { 46 });
     // SAFETY: the caller's contract
     unsafe {
@@ -132,8 +130,7 @@ pub fn move_in_direction(x: f32, y: f32, direction: i32, distance: i32) -> [f32;
 }
 
 /// `EEGetTileDirection` (14).
-#[no_mangle]
-pub extern "C" fn ee_units_uu_tile_direction(x1: i32, y1: i32, x2: i32, y2: i32) -> i32 {
+pub fn ee_units_uu_tile_direction(x1: i32, y1: i32, x2: i32, y2: i32) -> i32 {
     let n = Note::begin(14);
     n.i(x1.into()).i(y1.into()).i(x2.into()).i(y2.into());
     let r = uu_tiles::tile_direction(x1, y1, x2, y2);
@@ -161,8 +158,7 @@ pub fn orient_wall_piece(t: &mut GeTransformation, corner: i32) -> std::ffi::c_l
 }
 
 /// `EEIsCornerBlocked` (23).
-#[no_mangle]
-pub extern "C" fn ee_units_uu_is_corner_blocked(x1: i32, y1: i32, x2: i32, y2: i32) -> u8 {
+pub fn ee_units_uu_is_corner_blocked(x1: i32, y1: i32, x2: i32, y2: i32) -> u8 {
     let n = Note::begin(23);
     n.i(x1.into()).i(y1.into()).i(x2.into()).i(y2.into());
     let r = uu::is_corner_blocked(&mut Game, x1, y1, x2, y2);
@@ -199,9 +195,8 @@ pub fn block_ring(
 ///
 /// # Safety
 /// As [`ee_units_uu_square_ring`].
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_units_uu_block_ring(
+pub unsafe fn ee_units_uu_block_ring(
     corners: i32,
     x: i32,
     y: i32,
@@ -290,8 +285,7 @@ pub(crate) fn units_of_type_on_tiles(tiles: &[Tile], unit_type: i32, units: &mut
 }
 
 /// `EEGetTileUnitOfType` (39).
-#[no_mangle]
-pub extern "C" fn ee_units_uu_tile_unit_of_type(x: i32, y: i32, unit_type: u32) -> u64 {
+pub fn ee_units_uu_tile_unit_of_type(x: i32, y: i32, unit_type: u32) -> u64 {
     let n = Note::begin(39);
     n.i(x.into()).i(y.into()).i(unit_type.into());
     let r = uu::tile_unit_of_type(&mut Game, [x, y], unit_type, None);
@@ -340,8 +334,7 @@ pub fn farm_drop_sites(unit: u64) -> (bool, Vec<u64>) {
 ///
 /// # Safety
 /// `unit` a live unit, `io` a live `std::vector<EEUnit*>`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_farm_drop_sites(unit: u64, io: *mut c_void) -> u8 {
+pub unsafe fn ee_units_uu_farm_drop_sites(unit: u64, io: *mut c_void) -> u8 {
     // SAFETY: the caller's contract
     unsafe {
         let n = Note::begin(16);
@@ -380,8 +373,7 @@ pub unsafe extern "C" fn ee_units_uu_pick_wall_pieces(map: u64, tiles: *const c_
 }
 
 /// `EEGetTileUnitStanding` (11).
-#[no_mangle]
-pub extern "C" fn ee_units_uu_tile_unit_standing(unit: u64, player: u64, unit_type: i32, ignore_owner: u8) -> i32 {
+pub fn ee_units_uu_tile_unit_standing(unit: u64, player: u64, unit_type: i32, ignore_owner: u8) -> i32 {
     let n = Note::begin(11);
     n.u(unit).pl(player).i(unit_type.into()).i(ignore_owner.into());
     let r = uu::tile_unit_standing(&mut Game, unit, player, unit_type, ignore_owner != 0);
@@ -410,8 +402,7 @@ pub(crate) fn tile_units_standing(
 }
 
 /// `EEIsTileUnblocked` (50).
-#[no_mangle]
-pub extern "C" fn ee_units_uu_is_tile_unblocked(player: u64, unit_class: i32, tile: u64) -> u8 {
+pub fn ee_units_uu_is_tile_unblocked(player: u64, unit_class: i32, tile: u64) -> u8 {
     let n = Note::begin(50);
     n.pl(player).i(unit_class.into());
     let r = uu::is_tile_unblocked(&mut Game, player, unit_class, tile);
@@ -420,8 +411,7 @@ pub extern "C" fn ee_units_uu_is_tile_unblocked(player: u64, unit_class: i32, ti
 }
 
 /// `EECanStandOn` (8).
-#[no_mangle]
-pub extern "C" fn ee_units_uu_can_stand_on(x: i32, y: i32, unit: u64) -> u8 {
+pub fn ee_units_uu_can_stand_on(x: i32, y: i32, unit: u64) -> u8 {
     let n = Note::begin(8);
     n.i(x.into()).i(y.into()).u(unit);
     let r = uu::can_stand_on(&mut Game, [x, y], unit);
@@ -491,9 +481,8 @@ pub(crate) fn pick_tile_near(
 ///
 /// # Safety
 /// `point` holds three floats, `m` sixteen.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_units_uu_find_placement(
+pub unsafe fn ee_units_uu_find_placement(
     point: *const [f32; 3],
     unit: u64,
     unit_class: u64,
@@ -542,8 +531,7 @@ pub fn nearest_footprint_tile(unit: u64, point: [f32; 3]) -> (f32, [i32; 2]) {
 }
 
 /// `EETurnAway` (32).
-#[no_mangle]
-pub extern "C" fn ee_units_uu_turn_away(direction: i32, spread: i32) -> i32 {
+pub fn ee_units_uu_turn_away(direction: i32, spread: i32) -> i32 {
     let n = Note::begin(32);
     n.i(direction.into()).i(spread.into());
     let r = uu::turn_away(&mut Game, direction, spread);
@@ -552,8 +540,7 @@ pub extern "C" fn ee_units_uu_turn_away(direction: i32, spread: i32) -> i32 {
 }
 
 /// `EEJitterHeading` (48).
-#[no_mangle]
-pub extern "C" fn ee_units_uu_jitter_heading(angle: f32, min: f32, max: f32) -> f32 {
+pub fn ee_units_uu_jitter_heading(angle: f32, min: f32, max: f32) -> f32 {
     let n = Note::begin(48);
     n.f(angle).f(min).f(max);
     let r = uu::jitter(&mut Game, angle, min, max);
@@ -603,8 +590,7 @@ pub unsafe extern "C" fn ee_units_uu_can_place_unit_on_tile(
 }
 
 /// `EEPlayerBlockTakes` (13).
-#[no_mangle]
-pub extern "C" fn ee_units_uu_block_takes(
+pub fn ee_units_uu_block_takes(
     player: u64,
     unit_type: i32,
     x: i32,
@@ -621,8 +607,7 @@ pub extern "C" fn ee_units_uu_block_takes(
 }
 
 /// `EEBlockTakes` (12): [`ee_units_uu_block_takes`] for the unit's player (none for no unit).
-#[no_mangle]
-pub extern "C" fn ee_units_uu_unit_block_takes(
+pub fn ee_units_uu_unit_block_takes(
     unit: u64,
     unit_type: i32,
     x: i32,
@@ -696,8 +681,7 @@ pub fn spot(which: i32, unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
 }
 
 /// `EEGetAttackPart`.
-#[no_mangle]
-pub extern "C" fn ee_units_uu_attack_part(unit: u64, target: u64) -> u64 {
+pub fn ee_units_uu_attack_part(unit: u64, target: u64) -> u64 {
     uu_spots::attack_part(&mut Game, unit, target)
 }
 
@@ -720,14 +704,7 @@ pub fn seabed(which: i32, unit: u64, at: [f32; 3]) -> f32 {
 ///
 /// # Safety
 /// The units are live; the points hold three floats when `which` is 1.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_angle(
-    which: i32,
-    unit: u64,
-    other: u64,
-    from: *const [f32; 3],
-    to: *const [f32; 3],
-) -> f32 {
+pub unsafe fn ee_units_uu_angle(which: i32, unit: u64, other: u64, from: *const [f32; 3], to: *const [f32; 3]) -> f32 {
     let n = Note::begin(if which == 0 { 55 } else { 56 });
     let r = if which == 0 {
         n.u(unit).u(other);
@@ -785,8 +762,7 @@ pub fn escape_point(unit: u64, io: &mut [f32; 2]) -> bool {
 
 /// `EEAddToFootprintTiles` (`which` 0, 66), `EERemoveFromFootprintTiles` (1, 67), `EEAddBuildingRegion` (2, 69),
 /// `EERemoveBuildingRegion` (3, 70).
-#[no_mangle]
-pub extern "C" fn ee_units_uu_footprint(which: i32, unit: u64) {
+pub fn ee_units_uu_footprint(which: i32, unit: u64) {
     let n = Note::begin([66, 67, 69, 70][which.clamp(0, 3) as usize]);
     n.u(unit);
     let foot = if which != 3 && n.on() { Some(foot_of(unit)) } else { None };
@@ -800,8 +776,7 @@ pub extern "C" fn ee_units_uu_footprint(which: i32, unit: u64) {
 }
 
 /// `EEStepAsideFromSite` (71).
-#[no_mangle]
-pub extern "C" fn ee_units_uu_step_aside(unit: u64, class: u64, player: u64, x: i32, y: i32, force: u8) {
+pub fn ee_units_uu_step_aside(unit: u64, class: u64, player: u64, x: i32, y: i32, force: u8) {
     let n = Note::begin(71);
     n.u(unit).c(class).pl(player).i(x.into()).i(y.into()).i(force.into());
     uu_world::step_aside_from_site(&mut Game, unit, class, player, [x, y], force != 0);
@@ -811,8 +786,7 @@ pub extern "C" fn ee_units_uu_step_aside(unit: u64, class: u64, player: u64, x: 
 ///
 /// # Safety
 /// `group` is a live active group; `pieces` a live unit vector.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_build_wall(group: u64, pieces: *const c_void) {
+pub unsafe fn ee_units_uu_build_wall(group: u64, pieces: *const c_void) {
     let n = Note::begin(73);
     // SAFETY: the caller's contract
     let pieces = unsafe { units_of(pieces) };
@@ -859,9 +833,8 @@ pub fn plan_wall(
 ///
 /// # Safety
 /// `class` and `player` are live; `out` is a live `std::vector<EEUnit*>`.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_units_uu_plan_wall(
+pub unsafe fn ee_units_uu_plan_wall(
     start_x: f32,
     start_y: f32,
     end_x: f32,
@@ -881,8 +854,7 @@ pub unsafe extern "C" fn ee_units_uu_plan_wall(
 }
 
 /// `EEShapeWall` (76) (its raised corners unused but noted).
-#[no_mangle]
-pub extern "C" fn ee_units_uu_shape_wall(complex: u64, corner: i32, raised_corners: i32) {
+pub fn ee_units_uu_shape_wall(complex: u64, corner: i32, raised_corners: i32) {
     let n = Note::begin(76);
     n.u(complex).i(corner.into()).i(raised_corners.into());
     uu_world::shape_wall(&mut Game, complex, corner);
@@ -984,8 +956,7 @@ pub fn editor_can_place(player: u64, unit_type: i32, at: [f32; 3], x: i32, y: i3
 }
 
 /// `EEDepositLoad` (84).
-#[no_mangle]
-pub extern "C" fn ee_units_uu_deposit_load(unit: u64, container: u64) {
+pub fn ee_units_uu_deposit_load(unit: u64, container: u64) {
     let n = Note::begin(84);
     if n.on() {
         let (amount, kind) = with_unit(unit, |u| (u.resource_amount(), u.resource_type() as i64));
@@ -1003,8 +974,7 @@ fn land_building(category: u64) -> bool {
 }
 
 /// `EEIsUnitMovable`.
-#[no_mangle]
-pub extern "C" fn ee_units_uu_is_unit_movable(unit: u64) -> u8 {
+pub fn ee_units_uu_is_unit_movable(unit: u64) -> u8 {
     u8::from(with_unit(unit, |u| {
         let class = u.class().expect("a unit has a class");
         let speed: f32 = crate::world_field!(class.fields(), mMaxVelocity);
@@ -1013,8 +983,7 @@ pub extern "C" fn ee_units_uu_is_unit_movable(unit: u64) -> u8 {
 }
 
 /// `EEGetResourceIndex`.
-#[no_mangle]
-pub extern "C" fn ee_units_uu_resource_index(unit: u64) -> i32 {
+pub fn ee_units_uu_resource_index(unit: u64) -> i32 {
     with_unit(unit, |u| {
         let land = u.class().is_some_and(|c| land_building(c.category()));
         uu_reads::resource_index(u.resource_type(), u.has_tile_node(), land)
@@ -1022,16 +991,14 @@ pub extern "C" fn ee_units_uu_resource_index(unit: u64) -> i32 {
 }
 
 /// `EEGetDistanceSquared`: the squared ground distance between two complex units.
-#[no_mangle]
-pub extern "C" fn ee_units_uu_distance_squared(unit: u64, other: u64) -> f32 {
+pub fn ee_units_uu_distance_squared(unit: u64, other: u64) -> f32 {
     let a = with_unit(unit, |u| u.location());
     let b = with_unit(other, |u| u.location());
     Ge2DPoint { x: a[0], y: a[1] }.distance_to_squared(Ge2DPoint { x: b[0], y: b[1] })
 }
 
 /// `EEIsCloakedEnemyOf`.
-#[no_mangle]
-pub extern "C" fn ee_units_uu_cloaked_enemy(unit: u64, player: u64) -> u8 {
+pub fn ee_units_uu_cloaked_enemy(unit: u64, player: u64) -> u8 {
     // SAFETY: the caller's live player
     let t = unsafe { WorldRead::begin() };
     // SAFETY: as above
@@ -1046,8 +1013,7 @@ pub extern "C" fn ee_units_uu_cloaked_enemy(unit: u64, player: u64) -> u8 {
 }
 
 /// `EEGetLeadUnitID`: the id of the player's viewed unit, else its selected group's first unit, else -1.
-#[no_mangle]
-pub extern "C" fn ee_units_uu_lead_unit_id(player: u64) -> i64 {
+pub fn ee_units_uu_lead_unit_id(player: u64) -> i64 {
     // SAFETY: the caller's live player
     let t = unsafe { WorldRead::begin() };
     // SAFETY: as above

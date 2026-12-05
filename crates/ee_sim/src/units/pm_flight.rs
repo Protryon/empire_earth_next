@@ -190,8 +190,7 @@ pub fn trample_min() -> f32 {
 }
 
 /// `EEInitPhysicsModels`: the world table's trample minimum.
-#[no_mangle]
-pub extern "C" fn ee_units_pm_set_trample_min(value: f32) {
+pub fn ee_units_pm_set_trample_min(value: f32) {
     TRAMPLE_MIN.store(value.to_bits(), std::sync::atomic::Ordering::Relaxed);
 }
 

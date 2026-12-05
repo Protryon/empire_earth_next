@@ -102,8 +102,7 @@ pub fn geom_points_hash(points: impl IntoIterator<Item = (i32, i32)>) -> u32 {
 
 /// `EEGeomCaptureScope`'s constructor: whether this scope is the outer one (the capture is on and no other scope is
 /// alive on this thread).
-#[no_mangle]
-pub extern "C" fn ee_sim_capture_geom_enter() -> bool {
+pub fn ee_sim_capture_geom_enter() -> bool {
     let depth = GEOM_DEPTH.with(|d| {
         let v = d.get();
         d.set(v + 1);
@@ -113,34 +112,29 @@ pub extern "C" fn ee_sim_capture_geom_enter() -> bool {
 }
 
 /// `EEGeomCaptureScope`'s destructor.
-#[no_mangle]
-pub extern "C" fn ee_sim_capture_geom_leave() {
+pub fn ee_sim_capture_geom_leave() {
     GEOM_DEPTH.with(|d| d.set(d.get() - 1));
 }
 
 /// `EEGeomCaptureBegin`: a new record of `tag` (an open one is dropped), its first word `kind`.
-#[no_mangle]
-pub extern "C" fn ee_sim_capture_geom_begin(tag: u32, kind: u32) {
+pub fn ee_sim_capture_geom_begin(tag: u32, kind: u32) {
     let mut rec = Record::new(tag);
     rec.u32(kind);
     GEOM_RECORD.with(|r| *r.borrow_mut() = Some(rec));
 }
 
 /// `EEGeomCaptureValue`
-#[no_mangle]
-pub extern "C" fn ee_sim_capture_geom_value(value: i32) {
+pub fn ee_sim_capture_geom_value(value: i32) {
     geom(|r| r.i32(value));
 }
 
 /// `EEGeomCaptureFloat`
-#[no_mangle]
-pub extern "C" fn ee_sim_capture_geom_float(value: f32) {
+pub fn ee_sim_capture_geom_float(value: f32) {
     geom(|r| r.f32(value));
 }
 
 /// `EEGeomCapturePoint`
-#[no_mangle]
-pub extern "C" fn ee_sim_capture_geom_point(x: i32, y: i32) {
+pub fn ee_sim_capture_geom_point(x: i32, y: i32) {
     geom(|r| {
         r.i32(x);
         r.i32(y);
@@ -169,8 +163,7 @@ where
 }
 
 /// `EEGeomCaptureCommit`: writes the open record and closes it.
-#[no_mangle]
-pub extern "C" fn ee_sim_capture_geom_commit() {
+pub fn ee_sim_capture_geom_commit() {
     if let Some(rec) = GEOM_RECORD.with(|r| r.borrow_mut().take()) {
         rec.commit();
     }

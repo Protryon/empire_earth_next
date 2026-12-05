@@ -173,7 +173,6 @@ pub fn await_op(io: &EePathIo) -> i64 {
 }
 
 /// The resolve at the loaded game's first tick (`EEAfterLoadLast`'s fix-up): the game's manager's call 19.
-#[no_mangle]
 pub extern "C" fn ee_path_resolve_graph_searches() {
     waits(|w| w.queued = false);
     let p = crate::astar::pm::global();
@@ -205,8 +204,7 @@ fn after_load_last() {}
 ///
 /// # Safety
 /// `h` a live request.
-#[no_mangle]
-pub unsafe extern "C" fn ee_path_request_dereference(h: *mut c_void) {
+pub unsafe fn ee_path_request_dereference(h: *mut c_void) {
     // SAFETY: the caller's contract
     unsafe { dereference(h as u64) }
 }
@@ -215,8 +213,7 @@ pub unsafe extern "C" fn ee_path_request_dereference(h: *mut c_void) {
 ///
 /// # Safety
 /// `h` a live request.
-#[no_mangle]
-pub unsafe extern "C" fn ee_path_request_done(h: *const c_void) -> bool {
+pub unsafe fn ee_path_request_done(h: *const c_void) -> bool {
     // SAFETY: the caller's contract
     unsafe { get(h as u64) }.r.done
 }
@@ -225,8 +222,7 @@ pub unsafe extern "C" fn ee_path_request_done(h: *const c_void) -> bool {
 ///
 /// # Safety
 /// `h` a live request; `out` NULL or writable for `cap` pairs.
-#[no_mangle]
-pub unsafe extern "C" fn ee_path_request_tiles(h: *const c_void, out: *mut c_long, cap: u32) -> u32 {
+pub unsafe fn ee_path_request_tiles(h: *const c_void, out: *mut c_long, cap: u32) -> u32 {
     // SAFETY: the caller's contract
     let q = unsafe { get(h as u64) };
     if !out.is_null() {

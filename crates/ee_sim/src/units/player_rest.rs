@@ -748,8 +748,7 @@ pub fn add_to_repatrol<H: RestHost + ?Sized>(h: &mut H, p: u64, unit: u64) {
 ///
 /// # Safety
 /// The three point to live colors (`from` may be `color`).
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_set_color(color: *mut [f32; 3], shade: *mut [f32; 3], from: *const [f32; 3]) {
+pub unsafe fn ee_units_player_set_color(color: *mut [f32; 3], shade: *mut [f32; 3], from: *const [f32; 3]) {
     // SAFETY: the caller's contract
     unsafe {
         let c = *from;
@@ -988,8 +987,7 @@ pub mod game {
     }
 
     /// `EEAddDeadUnitStatistic(unit)` (an `EEComplexUnit*` as its `RTSUnit` address; see [`dead_unit_statistic`]).
-    #[no_mangle]
-    pub extern "C" fn ee_units_dead_unit_statistic(unit: u64) -> c_long {
+    pub fn ee_units_dead_unit_statistic(unit: u64) -> c_long {
         // SAFETY: the C++ passes a live unit and holds the world for the call
         let t = unsafe { WorldRead::begin() };
         let Some(u) = (unsafe { UnitView::of(&t, unit) }) else { return 0 };

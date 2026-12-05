@@ -83,8 +83,7 @@ static HOST_FN: AtomicUsize = AtomicUsize::new(0);
 static HOST_CTX: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 
 /// The host the state's readers and writers call.
-#[no_mangle]
-pub extern "C" fn ee_astar_cm_set_host(f: EeAStarCmHostFn, ctx: *mut c_void) {
+pub fn ee_astar_cm_set_host(f: EeAStarCmHostFn, ctx: *mut c_void) {
     HOST_CTX.store(ctx, Ordering::Release);
     HOST_FN.store(f as usize, Ordering::Release);
 }

@@ -622,8 +622,7 @@ unsafe fn sounds(list: *mut EeUnitsPlayerEventList, f: EeUnitsEventsFn, load: bo
 ///
 /// # Safety
 /// `list` is the list being made and `f` its host.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_events_init(list: *mut EeUnitsPlayerEventList, f: EeUnitsEventsFn) {
+pub unsafe fn ee_units_events_init(list: *mut EeUnitsPlayerEventList, f: EeUnitsEventsFn) {
     EVENTS_HOST.store(f as usize, std::sync::atomic::Ordering::Relaxed);
     // SAFETY: the caller's contract
     unsafe {
@@ -641,8 +640,7 @@ pub unsafe extern "C" fn ee_units_events_init(list: *mut EeUnitsPlayerEventList,
 ///
 /// # Safety
 /// `list` was made by [`ee_units_events_init`] with host `f` and is not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_events_destroy(list: *mut EeUnitsPlayerEventList, f: EeUnitsEventsFn) {
+pub unsafe fn ee_units_events_destroy(list: *mut EeUnitsPlayerEventList, f: EeUnitsEventsFn) {
     // SAFETY: the caller's contract
     unsafe {
         let events = std::mem::replace(&mut (*list).mList, std::ptr::null_mut());
@@ -664,8 +662,8 @@ pub const EE_UNITS_EVENTS_TICK: u32 = 4;
 ///
 /// # Safety
 /// `list` is live; `f` handles every operation with `list` and `player`, never calling back into the events.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_events_add(
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn ee_units_events_add(
     list: *mut EeUnitsPlayerEventList,
     player: *mut c_void,
     f: EeUnitsEventsFn,
@@ -800,8 +798,7 @@ pub unsafe extern "C" fn ee_units_events_next(
 ///
 /// # Safety
 /// `list` is live; `f` handles the primitives with `ctx`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_events_file(
+pub unsafe fn ee_units_events_file(
     list: *const EeUnitsPlayerEventList,
     ctx: *mut c_void,
     f: EeUnitsPlayerSaveFn,
@@ -824,8 +821,7 @@ pub unsafe extern "C" fn ee_units_events_file(
 ///
 /// # Safety
 /// `events` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_events_digest(events: *const EeUnitsPlayerEvents) -> u64 {
+pub unsafe fn ee_units_events_digest(events: *const EeUnitsPlayerEvents) -> u64 {
     // SAFETY: the caller's contract
     unsafe { (*events).digest() }
 }

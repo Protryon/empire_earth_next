@@ -149,8 +149,7 @@ pub fn load<H: CalamityIo>(h: &mut H) -> (c_long, EeAreaEffectRunning) {
 // ---- the C ABI (`EEAEManager.cpp`) ---------------------------------------------------------------------------------
 
 /// A new, empty running state (the C++ fills it, then saves and frees it).
-#[no_mangle]
-pub extern "C" fn ee_area_effect_running_new() -> *mut EeAreaEffectRunning {
+pub fn ee_area_effect_running_new() -> *mut EeAreaEffectRunning {
     Box::into_raw(Box::default())
 }
 
@@ -158,8 +157,7 @@ pub extern "C" fn ee_area_effect_running_new() -> *mut EeAreaEffectRunning {
 ///
 /// # Safety
 /// `r` is NULL or from [`ee_area_effect_running_new`] / [`ee_area_effect_running_load`], freed once.
-#[no_mangle]
-pub unsafe extern "C" fn ee_area_effect_running_free(r: *mut EeAreaEffectRunning) {
+pub unsafe fn ee_area_effect_running_free(r: *mut EeAreaEffectRunning) {
     if !r.is_null() {
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(r) });
@@ -170,8 +168,7 @@ pub unsafe extern "C" fn ee_area_effect_running_free(r: *mut EeAreaEffectRunning
 ///
 /// # Safety
 /// `r` valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_area_effect_running_add_unit(r: *mut EeAreaEffectRunning, id: c_ulong) {
+pub unsafe fn ee_area_effect_running_add_unit(r: *mut EeAreaEffectRunning, id: c_ulong) {
     // SAFETY: the caller's contract
     unsafe { &mut *r }.units.push(SavedUnit { id, ..SavedUnit::default() });
 }
@@ -180,8 +177,7 @@ pub unsafe extern "C" fn ee_area_effect_running_add_unit(r: *mut EeAreaEffectRun
 ///
 /// # Safety
 /// `r` valid, with a unit.
-#[no_mangle]
-pub unsafe extern "C" fn ee_area_effect_running_add_own(r: *mut EeAreaEffectRunning, own: EeAreaEffectSavedOwn) {
+pub unsafe fn ee_area_effect_running_add_own(r: *mut EeAreaEffectRunning, own: EeAreaEffectSavedOwn) {
     // SAFETY: the caller's contract
     if let Some(u) = unsafe { &mut *r }.units.last_mut() {
         u.own.push(own);
@@ -192,8 +188,7 @@ pub unsafe extern "C" fn ee_area_effect_running_add_own(r: *mut EeAreaEffectRunn
 ///
 /// # Safety
 /// `r` valid (with a unit unless `active`).
-#[no_mangle]
-pub unsafe extern "C" fn ee_area_effect_running_add_ref(
+pub unsafe fn ee_area_effect_running_add_ref(
     r: *mut EeAreaEffectRunning,
     reference: EeAreaEffectSavedRef,
     active: bool,
@@ -211,8 +206,7 @@ pub unsafe extern "C" fn ee_area_effect_running_add_ref(
 ///
 /// # Safety
 /// `r` valid; `io`'s callback valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_area_effect_running_save(r: *const EeAreaEffectRunning, io: EeCalamityIoFfi) {
+pub unsafe fn ee_area_effect_running_save(r: *const EeAreaEffectRunning, io: EeCalamityIoFfi) {
     // SAFETY: the caller's contract
     save(&mut FfiIo(io), unsafe { &*r });
 }
@@ -221,11 +215,7 @@ pub unsafe extern "C" fn ee_area_effect_running_save(r: *const EeAreaEffectRunni
 ///
 /// # Safety
 /// `result` valid; `io`'s callback valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_area_effect_running_load(
-    io: EeCalamityIoFfi,
-    result: *mut c_long,
-) -> *mut EeAreaEffectRunning {
+pub unsafe fn ee_area_effect_running_load(io: EeCalamityIoFfi, result: *mut c_long) -> *mut EeAreaEffectRunning {
     let (code, r) = load(&mut FfiIo(io));
     // SAFETY: the caller's contract
     unsafe { *result = code };
@@ -237,8 +227,7 @@ pub unsafe extern "C" fn ee_area_effect_running_load(
 ///
 /// # Safety
 /// `r` valid; `unit` below the count; `own` and `affecting` valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_area_effect_running_unit(
+pub unsafe fn ee_area_effect_running_unit(
     r: *const EeAreaEffectRunning,
     unit: usize,
     own: *mut usize,
@@ -256,8 +245,7 @@ pub unsafe extern "C" fn ee_area_effect_running_unit(
 ///
 /// # Safety
 /// `r` valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_area_effect_running_count(r: *const EeAreaEffectRunning, active: bool) -> usize {
+pub unsafe fn ee_area_effect_running_count(r: *const EeAreaEffectRunning, active: bool) -> usize {
     // SAFETY: the caller's contract
     let r = unsafe { &*r };
     if active {
@@ -271,8 +259,7 @@ pub unsafe extern "C" fn ee_area_effect_running_count(r: *const EeAreaEffectRunn
 ///
 /// # Safety
 /// `r` valid; the indexes in range.
-#[no_mangle]
-pub unsafe extern "C" fn ee_area_effect_running_own(
+pub unsafe fn ee_area_effect_running_own(
     r: *const EeAreaEffectRunning,
     unit: usize,
     index: usize,
@@ -285,8 +272,7 @@ pub unsafe extern "C" fn ee_area_effect_running_own(
 ///
 /// # Safety
 /// `r` valid; the indexes in range.
-#[no_mangle]
-pub unsafe extern "C" fn ee_area_effect_running_ref(
+pub unsafe fn ee_area_effect_running_ref(
     r: *const EeAreaEffectRunning,
     unit: usize,
     index: usize,

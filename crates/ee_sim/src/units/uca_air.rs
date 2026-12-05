@@ -926,8 +926,7 @@ pub(crate) mod game {
     /// # Safety
     /// `class` is a live `EEUnitClass` (or NULL where the body takes none), `unit` a live `EEComplexUnit` (or NULL),
     /// `p` three floats (one for the opacity chain) or NULL, on the simulation thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_uca_call(
+    pub unsafe fn ee_units_uca_call(
         what: i32,
         class: *mut c_void,
         unit: *mut c_void,

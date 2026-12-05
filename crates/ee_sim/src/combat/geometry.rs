@@ -386,12 +386,7 @@ pub fn weapon_height(i: &EeCombatWeaponIn, chain: &[[f32; 16]]) -> f32 {
 /// # Safety
 /// `input` must point to a valid record, `chain` to `input.chain` matrices (or be NULL when it is 0) and `out` to
 /// three floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_weapon_point(
-    input: *const EeCombatWeaponIn,
-    chain: *const [f32; 16],
-    out: *mut f32,
-) {
+pub unsafe fn ee_combat_weapon_point(input: *const EeCombatWeaponIn, chain: *const [f32; 16], out: *mut f32) {
     let input = unsafe { &*input };
     let chain: &[[f32; 16]] = if chain.is_null() || input.chain <= 0 {
         &[]

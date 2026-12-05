@@ -288,32 +288,27 @@ pub fn record_member(message_type: u8, index: u32) -> EeNetMsgRecordField {
 }
 
 /// The codec class of a record message type, or `u32::MAX` for a type with a class of its own (or none).
-#[no_mangle]
-pub extern "C" fn ee_netmsg_record_class(message_type: u8) -> u32 {
+pub fn ee_netmsg_record_class(message_type: u8) -> u32 {
     record_type(message_type).map_or(u32::MAX, |r| r.class)
 }
 
 /// A record type's flags (`EE_NETMSG_RECORD_PAUSED`, `EE_NETMSG_RECORD_WHEN_OUT`); 0 for any other type.
-#[no_mangle]
-pub extern "C" fn ee_netmsg_record_flags(message_type: u8) -> u8 {
+pub fn ee_netmsg_record_flags(message_type: u8) -> u8 {
     record_type(message_type).map_or(0, |r| r.flags)
 }
 
 /// A record type's debug label (`GetMessageLabel`), a static C string; "" for any other type.
-#[no_mangle]
-pub extern "C" fn ee_netmsg_record_label(message_type: u8) -> *const c_char {
+pub fn ee_netmsg_record_label(message_type: u8) -> *const c_char {
     record_type(message_type).map_or("\0", |r| r.label).as_ptr() as *const c_char
 }
 
 /// Member `index` of a record class (1 = the first after the selection id; NONE past the last).
-#[no_mangle]
-pub extern "C" fn ee_netmsg_record_field(class_id: u32, index: u32) -> EeNetMsgRecordField {
+pub fn ee_netmsg_record_field(class_id: u32, index: u32) -> EeNetMsgRecordField {
     record_field(class_id, index)
 }
 
 /// Member `index` of a record type: the wire's, then the members that are not on the wire (NONE past the last).
-#[no_mangle]
-pub extern "C" fn ee_netmsg_record_member(message_type: u8, index: u32) -> EeNetMsgRecordField {
+pub fn ee_netmsg_record_member(message_type: u8, index: u32) -> EeNetMsgRecordField {
     record_member(message_type, index)
 }
 
@@ -329,8 +324,7 @@ pub struct EeNetMsgRecordRules {
 }
 
 /// A record type's rules (all 0 for any other type).
-#[no_mangle]
-pub extern "C" fn ee_netmsg_record_rules(message_type: u8) -> EeNetMsgRecordRules {
+pub fn ee_netmsg_record_rules(message_type: u8) -> EeNetMsgRecordRules {
     let (wait_field, (response_type, response_mine, response_theirs)) =
         record_type(message_type).map_or((0, (0, 0, 0)), |r| (r.wait_field, r.response));
     EeNetMsgRecordRules { wait_field, response_type, response_mine, response_theirs }
@@ -358,8 +352,7 @@ pub struct EeNetMsgSweepShape {
 }
 
 /// The sweep shape of a game message type (its codec class's layout; all 0 for no game type).
-#[no_mangle]
-pub extern "C" fn ee_netmsg_sweep_shape(message_type: u8) -> EeNetMsgSweepShape {
+pub fn ee_netmsg_sweep_shape(message_type: u8) -> EeNetMsgSweepShape {
     let Some(&(_, class)) = TYPES.iter().find(|t| t.0 == message_type) else {
         return EeNetMsgSweepShape { kind: 0, prefix: 0, suffix: 0 };
     };
@@ -389,8 +382,7 @@ pub struct EeNetMsgEngineSweepShape {
 }
 
 /// The sweep shape of an engine message type (its codec class's layout).
-#[no_mangle]
-pub extern "C" fn ee_netmsg_engine_sweep_shape(message_type: u8) -> EeNetMsgEngineSweepShape {
+pub fn ee_netmsg_engine_sweep_shape(message_type: u8) -> EeNetMsgEngineSweepShape {
     use crate::netmsg::engine::{ENGINE_CLASSES, ENGINE_TYPES};
     let Some(&(_, class)) = ENGINE_TYPES.iter().find(|t| t.0 == message_type) else {
         return EeNetMsgEngineSweepShape { fixed: 0, strings: 0, inputs: 0 };

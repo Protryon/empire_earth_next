@@ -864,16 +864,14 @@ fn host() -> FfiHost {
 }
 
 /// A new, empty air traffic control; `f` is the host all controls call (the first one given is kept).
-#[no_mangle]
-pub extern "C" fn ee_units_atc_new(f: EeUnitsAtcFn) -> *mut EeUnitsAtc {
+pub fn ee_units_atc_new(f: EeUnitsAtcFn) -> *mut EeUnitsAtc {
     let _ = HOST.set(f);
     Box::into_raw(Box::default())
 }
 
 /// A new, empty air traffic control over the game's host (`EEPlayer::Reset`'s four).
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_atc_new_game() -> *mut EeUnitsAtc {
+pub fn ee_units_atc_new_game() -> *mut EeUnitsAtc {
     ee_units_atc_new(game::host)
 }
 
@@ -1042,16 +1040,14 @@ pub unsafe extern "C" fn ee_units_atc_remove_airport(p: *mut EeUnitsAtc, airport
 ///
 /// # Safety
 /// `p` is a live state.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_atc_checksum(p: *mut EeUnitsAtc) -> c_long {
+pub unsafe fn ee_units_atc_checksum(p: *mut EeUnitsAtc) -> c_long {
     checksum(AtcRef(p), &mut host()) as c_long
 }
 /// `Dump(file)`: the lines go to the host's `DUMP_LINE` with `file` as its context
 ///
 /// # Safety
 /// `p` is a live state; `file` is the host's `FILE*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_atc_dump(p: *mut EeUnitsAtc, file: *mut c_void) {
+pub unsafe fn ee_units_atc_dump(p: *mut EeUnitsAtc, file: *mut c_void) {
     let mut h = host();
     h.ctx = file;
     dump(AtcRef(p), &mut h);
@@ -1060,8 +1056,7 @@ pub unsafe extern "C" fn ee_units_atc_dump(p: *mut EeUnitsAtc, file: *mut c_void
 ///
 /// # Safety
 /// `p` is a live state; `swaps` holds `2 * count` units (null with `count` 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_atc_replace(p: *mut EeUnitsAtc, swaps: *const Unit, count: usize) {
+pub unsafe fn ee_units_atc_replace(p: *mut EeUnitsAtc, swaps: *const Unit, count: usize) {
     let swaps: Vec<(Unit, Unit)> = if count == 0 || swaps.is_null() {
         Vec::new()
     } else {

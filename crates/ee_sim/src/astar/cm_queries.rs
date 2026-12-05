@@ -100,8 +100,7 @@ pub fn in_same_area(r: &EeAStarCmRecord, tiles: &[EeHullPoint], kind: c_long) ->
 ///
 /// # Safety
 /// `r` a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cmq_area_at(r: *const EeAStarCmRecord, kind: i32, x: c_long, y: c_long) -> u64 {
+pub unsafe fn ee_astar_cmq_area_at(r: *const EeAStarCmRecord, kind: i32, x: c_long, y: c_long) -> u64 {
     let r = rec(r);
     let q = Query::new(match kind {
         0 => cap::Q_CHOKE_POINT_AT,
@@ -139,8 +138,7 @@ pub fn choke_points(r: &EeAStarCmRecord, id: u16, clear: bool, out: &mut Vec<u64
 ///
 /// # Safety
 /// `r` a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cmq_continent_center(r: *const EeAStarCmRecord, id: u16) -> EeHullPoint {
+pub unsafe fn ee_astar_cmq_continent_center(r: *const EeAStarCmRecord, id: u16) -> EeHullPoint {
     let r = rec(r);
     let q = Query::new(cap::Q_CONTINENT_CENTER);
     q.i(id as i64);
@@ -155,8 +153,7 @@ pub unsafe extern "C" fn ee_astar_cmq_continent_center(r: *const EeAStarCmRecord
 ///
 /// # Safety
 /// `r` a live record; the callbacks accept `ctx`; `before` holds `count_before` points (the list on entry).
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cmq_continent_tiles(
+pub unsafe fn ee_astar_cmq_continent_tiles(
     r: *const EeAStarCmRecord,
     id: u16,
     before: *const EeHullPoint,
@@ -198,8 +195,7 @@ pub fn are_connected(first: u64, second: u64, flags: c_long) -> bool {
 ///
 /// # Safety
 /// `r` a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cmq_largest_continent(r: *const EeAStarCmRecord, kind: c_long) -> c_long {
+pub unsafe fn ee_astar_cmq_largest_continent(r: *const EeAStarCmRecord, kind: c_long) -> c_long {
     let r = rec(r);
     let q = Query::new(cap::Q_LARGEST_CONTINENT);
     q.i(kind as i64);
@@ -243,8 +239,7 @@ pub fn sub_sector_at(r: &EeAStarCmRecord, unit: u64) -> u64 {
 ///
 /// # Safety
 /// `r` a live record; `random` a live `URandom*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cmq_random_area(
+pub unsafe fn ee_astar_cmq_random_area(
     r: *const EeAStarCmRecord,
     continents: bool,
     kind: c_long,

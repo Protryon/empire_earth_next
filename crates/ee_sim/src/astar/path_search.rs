@@ -882,8 +882,7 @@ fn bounded_op(s: &mut PathSearch, op: i32, h: &[u64; 4], i: &[i64; 12], io: &mut
 ///
 /// # Safety
 /// `list` the `Vec<EePoint>` the operation was given.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_tiles_push(list: *mut c_void, x: i32, y: i32) {
+pub unsafe fn ee_astar_tiles_push(list: *mut c_void, x: i32, y: i32) {
     unsafe { (*(list as *mut Vec<EePoint>)).push(EePoint { x, y }) };
 }
 

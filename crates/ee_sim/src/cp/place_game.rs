@@ -198,8 +198,7 @@ pub(crate) fn place_io() -> EeCpPlaceIo {
 ///
 /// # Safety
 /// `list` is the `EeCpPlaceIo::list` of a running operation.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_place_push(list: *mut c_void, a: i64, b: i64) {
+pub unsafe fn ee_cp_place_push(list: *mut c_void, a: i64, b: i64) {
     // SAFETY: the caller's contract
     unsafe { (*(list as *mut Vec<[i64; 2]>)).push([a, b]) }
 }
@@ -861,13 +860,11 @@ pub fn next_place_search(
 }
 
 /// `EECPGateClass`
-#[no_mangle]
-pub extern "C" fn ee_cp_gate_class(epoch: i32) -> i32 {
+pub fn ee_cp_gate_class(epoch: i32) -> i32 {
     pl::gate_class(epoch)
 }
 /// `EECPWallClass`
-#[no_mangle]
-pub extern "C" fn ee_cp_wall_class(epoch: i32) -> i32 {
+pub fn ee_cp_wall_class(epoch: i32) -> i32 {
     pl::wall_class(epoch)
 }
 

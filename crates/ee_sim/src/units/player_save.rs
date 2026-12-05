@@ -1099,8 +1099,7 @@ fn player_of(rec: *mut EeUnitsPlayerSaved) -> u64 {
 /// # Safety
 /// `rec` points to the player's live record, `queued` to its queue (or is null: `f` answers it); `f` is valid with
 /// `ctx` for the call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_load(
+pub unsafe fn ee_units_player_load(
     ctx: *mut c_void,
     f: EeUnitsPlayerSaveFn,
     rec: *mut EeUnitsPlayerSaved,
@@ -1117,8 +1116,7 @@ pub unsafe extern "C" fn ee_units_player_load(
 ///
 /// # Safety
 /// As [`ee_units_player_load`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_save(
+pub unsafe fn ee_units_player_save(
     ctx: *mut c_void,
     f: EeUnitsPlayerSaveFn,
     rec: *mut EeUnitsPlayerSaved,
@@ -1136,8 +1134,7 @@ pub unsafe extern "C" fn ee_units_player_save(
 ///
 /// # Safety
 /// `f` is valid with `ctx` for the call; `player` is the live `EEPlayer`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_unit(
+pub unsafe fn ee_units_player_unit(
     ctx: *mut c_void,
     f: EeUnitsPlayerSaveFn,
     player: *mut c_void,

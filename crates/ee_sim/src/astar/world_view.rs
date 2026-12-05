@@ -70,8 +70,7 @@ static CM_RECORD: AtomicPtr<EeAStarCmRecord> = AtomicPtr::new(std::ptr::null_mut
 ///
 /// # Safety
 /// `r` the global manager's record, live for the program.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_world_view_set_manager(r: *mut EeAStarCmRecord) {
+pub unsafe fn ee_astar_world_view_set_manager(r: *mut EeAStarCmRecord) {
     CM_RECORD.store(r, Ordering::Release);
 }
 
@@ -372,8 +371,7 @@ fn tile_resource_kind(tl: Option<TileView<'_>>) -> i32 {
 ///
 /// # Safety
 /// `tile` 0 or a live `EETile*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_tile_resource_kind(tile: u64) -> i32 {
+pub unsafe fn ee_astar_tile_resource_kind(tile: u64) -> i32 {
     let t = token();
     tile_resource_kind(TileView::of(&t, tile))
 }
@@ -406,8 +404,7 @@ fn tile_flag(x: i32, y: i32) -> i32 {
 }
 
 /// `EEAIContinentManager::GetTileFlag(x, y)`: the map tile's `mAIValue`, 0 off the map.
-#[no_mangle]
-pub extern "C" fn ee_astar_tile_flag(x: std::ffi::c_long, y: std::ffi::c_long) -> std::ffi::c_long {
+pub fn ee_astar_tile_flag(x: std::ffi::c_long, y: std::ffi::c_long) -> std::ffi::c_long {
     let t = token();
     world_map(&t).and_then(|m| m.tile(x as i64, y as i64)).map_or(0, |tl| tl.ai_value() as std::ffi::c_long)
 }
@@ -860,8 +857,7 @@ extern "C" fn random_at_most(_ctx: *mut c_void, chance: f32) -> bool {
 ///
 /// # Safety
 /// `view` outlives every call of the callbacks.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_world_view_callbacks(view: *mut EeAStarWorldView) -> EeAStarViewCallbacks {
+pub unsafe fn ee_astar_world_view_callbacks(view: *mut EeAStarWorldView) -> EeAStarViewCallbacks {
     EeAStarViewCallbacks {
         ctx: view as *mut c_void,
         has_tile,

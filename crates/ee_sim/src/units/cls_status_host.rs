@@ -170,25 +170,21 @@ fn game() -> ClsGame {
 }
 
 /// `EEUnitClass::UpdateCamouflageTimer(unit)`.
-#[no_mangle]
-pub extern "C" fn ee_units_st_camouflage(class: u64, unit: u64) {
+pub fn ee_units_st_camouflage(class: u64, unit: u64) {
     st::update_camouflage_timer(&mut game(), class, unit);
 }
 
 /// `EEUnitClass::RegeneratePower(unit)`.
-#[no_mangle]
-pub extern "C" fn ee_units_st_power(class: u64, unit: u64) {
+pub fn ee_units_st_power(class: u64, unit: u64) {
     st::regenerate_power(&mut game(), class, unit);
 }
 
 /// `EEUnitClass::UpdateCloakDetection(unit)`.
-#[no_mangle]
-pub extern "C" fn ee_units_st_cloak_detection(class: u64, unit: u64) {
+pub fn ee_units_st_cloak_detection(class: u64, unit: u64) {
     st::update_cloak_detection(&mut game(), class, unit);
 }
 
 /// `EEUnitClass::UnitDamaged(unit, attacker, damage)`.
-#[no_mangle]
-pub extern "C" fn ee_units_st_unit_damaged(class: u64, unit: u64) {
+pub fn ee_units_st_unit_damaged(class: u64, unit: u64) {
     st::unit_damaged(&mut game(), class, unit);
 }

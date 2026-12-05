@@ -794,8 +794,7 @@ impl SavedPaths for SaveFile {
 // ---- the entry points (the C++ names' members; `g` the group)
 
 /// `new EESavedGroup(player, index)` (kind 0), `new EESelectedGroup(player)` (1), `new EEActiveGroup(player)` (2).
-#[no_mangle]
-pub extern "C" fn ee_units_group_new(kind: u8, player: *mut c_void, index: c_long) -> *mut EeUnitsGroup {
+pub fn ee_units_group_new(kind: u8, player: *mut c_void, index: c_long) -> *mut EeUnitsGroup {
     go::new(&mut GameGroups, kind, player as u64, index)
 }
 
@@ -838,8 +837,7 @@ pub unsafe extern "C" fn ee_units_group_contains(g: *mut EeUnitsGroup, unit: *mu
 ///
 /// # Safety
 /// As [`ee_units_group_reference`]; `unit` a live complex unit where one is named.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_group_do(g: *mut EeUnitsGroup, op: i32, unit: *mut c_void) {
+pub unsafe fn ee_units_group_do(g: *mut EeUnitsGroup, op: i32, unit: *mut c_void) {
     let h = &mut GameGroups;
     let u = unit as u64;
     // SAFETY: the caller's contract
@@ -874,8 +872,7 @@ pub unsafe extern "C" fn ee_units_group_do(g: *mut EeUnitsGroup, op: i32, unit: 
 ///
 /// # Safety
 /// `g` and `other` are live groups.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_group_with(g: *mut EeUnitsGroup, op: i32, other: *mut EeUnitsGroup) {
+pub unsafe fn ee_units_group_with(g: *mut EeUnitsGroup, op: i32, other: *mut EeUnitsGroup) {
     let h = &mut GameGroups;
     // SAFETY: the caller's contract
     unsafe {
@@ -896,8 +893,7 @@ pub unsafe extern "C" fn ee_units_group_with(g: *mut EeUnitsGroup, op: i32, othe
 ///
 /// # Safety
 /// As [`ee_units_group_reference`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_group_get(g: *mut EeUnitsGroup, op: i32, a: i64) -> i64 {
+pub unsafe fn ee_units_group_get(g: *mut EeUnitsGroup, op: i32, a: i64) -> i64 {
     let h = &mut GameGroups;
     // SAFETY: the caller's contract
     unsafe {
@@ -920,8 +916,7 @@ pub unsafe extern "C" fn ee_units_group_get(g: *mut EeUnitsGroup, op: i32, a: i6
 ///
 /// # Safety
 /// As [`ee_units_group_reference`]; `formation` 0 or a live formation.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_group_set_formation(g: *mut EeUnitsGroup, formation: *mut c_void) {
+pub unsafe fn ee_units_group_set_formation(g: *mut EeUnitsGroup, formation: *mut c_void) {
     // SAFETY: the caller's contract
     unsafe { go::set_formation(&mut GameGroups, g, formation as u64) }
 }
@@ -930,8 +925,7 @@ pub unsafe extern "C" fn ee_units_group_set_formation(g: *mut EeUnitsGroup, form
 ///
 /// # Safety
 /// As [`ee_units_group_reference`]; `out` four floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_group_bounds(g: *mut EeUnitsGroup, out: *mut [f32; 4]) {
+pub unsafe fn ee_units_group_bounds(g: *mut EeUnitsGroup, out: *mut [f32; 4]) {
     // SAFETY: the caller's contract
     unsafe { go::bounds(&mut GameGroups, g, &mut *out) }
 }
@@ -940,8 +934,7 @@ pub unsafe extern "C" fn ee_units_group_bounds(g: *mut EeUnitsGroup, out: *mut [
 ///
 /// # Safety
 /// As [`ee_units_group_reference`]; `out` 17 bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_group_flags(g: *mut EeUnitsGroup, out: *mut [u8; 17]) {
+pub unsafe fn ee_units_group_flags(g: *mut EeUnitsGroup, out: *mut [u8; 17]) {
     // SAFETY: the caller's contract
     unsafe { *out = go::flags(&mut GameGroups, g) }
 }
@@ -950,8 +943,7 @@ pub unsafe extern "C" fn ee_units_group_flags(g: *mut EeUnitsGroup, out: *mut [u
 ///
 /// # Safety
 /// As [`ee_units_group_reference`]; `file` the primitive's open file.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_group_file(
+pub unsafe fn ee_units_group_file(
     g: *mut EeUnitsGroup,
     save: bool,
     file: *mut c_void,
@@ -972,8 +964,7 @@ pub unsafe extern "C" fn ee_units_group_file(
 ///
 /// # Safety
 /// `g` a live active group, `goal` a live goal.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_group_set_goal(g: *mut EeUnitsGroup, goal: *mut c_void, queued: bool) {
+pub unsafe fn ee_units_group_set_goal(g: *mut EeUnitsGroup, goal: *mut c_void, queued: bool) {
     // SAFETY: the caller's contract
     unsafe { go::set_goal(&mut GameGroups, g, goal as u64, queued) }
 }
@@ -994,8 +985,7 @@ pub unsafe extern "C" fn ee_units_group_tell(g: *mut EeUnitsGroup, unit: *mut c_
 ///
 /// # Safety
 /// `player` a live player whose groups are live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_groups_player(player: *mut c_void, op: i32) {
+pub unsafe fn ee_units_groups_player(player: *mut c_void, op: i32) {
     let (h, p) = (&mut GameGroups, player as u64);
     match op {
         0 => go::release_running(h, p),
@@ -1011,8 +1001,7 @@ pub unsafe extern "C" fn ee_units_groups_player(player: *mut c_void, op: i32) {
 ///
 /// # Safety
 /// `file` the primitive's open file.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_groups_save_active(file: *mut c_void, f: EeUnitsPlayerSaveFn) {
+pub unsafe fn ee_units_groups_save_active(file: *mut c_void, f: EeUnitsPlayerSaveFn) {
     go::save_all(&mut GameGroups, &mut SaveFile { file, f })
 }
 
@@ -1020,8 +1009,7 @@ pub unsafe extern "C" fn ee_units_groups_save_active(file: *mut c_void, f: EeUni
 ///
 /// # Safety
 /// As [`ee_units_groups_save_active`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_groups_load_active(file: *mut c_void, f: EeUnitsPlayerSaveFn) -> c_long {
+pub unsafe fn ee_units_groups_load_active(file: *mut c_void, f: EeUnitsPlayerSaveFn) -> c_long {
     match go::load_all(&mut GameGroups, &mut SaveFile { file, f }) {
         Err(e) => e as c_long,
         Ok(lists) => {

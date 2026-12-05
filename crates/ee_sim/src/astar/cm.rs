@@ -413,8 +413,7 @@ impl EeAStarCmRecord {
 
 /// # Safety
 /// `r` points to a record (uninitialised is fine).
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_init(r: *mut EeAStarCmRecord) {
+pub unsafe fn ee_astar_cm_init(r: *mut EeAStarCmRecord) {
     // the record may be uninitialised memory: write it whole without reading it
     std::ptr::write(
         r,
@@ -455,12 +454,7 @@ pub unsafe extern "C" fn ee_astar_cm_init(r: *mut EeAStarCmRecord) {
 ///
 /// # Safety
 /// `r` from `ee_astar_cm_init`; `count` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_table(
-    r: *const EeAStarCmRecord,
-    table: EeAStarCmTable,
-    count: *mut usize,
-) -> *const u64 {
+pub unsafe fn ee_astar_cm_table(r: *const EeAStarCmRecord, table: EeAStarCmTable, count: *mut usize) -> *const u64 {
     let t = &(*r).tables().tables[table as usize];
     *count = t.len();
     if t.is_empty() {

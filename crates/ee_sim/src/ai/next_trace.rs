@@ -62,8 +62,7 @@ static NEXT_HASH: Mutex<c_ulong> = Mutex::new(0);
 /// at the process's start, so a game plays and traces the same after another game in the process (EE-SIM --games) as
 /// alone: the trace's counters and next sim hash time, the loss incidents (`EECPNextArmyNewGame`) and the reflexes'
 /// cool-downs (`EECPReflexesNewGame`)
-#[no_mangle]
-pub extern "C" fn ee_ai_new_game() {
+pub fn ee_ai_new_game() {
     *COUNTERS.lock().unwrap_or_else(|e| e.into_inner()) = [ZERO; MAX_TRACED];
     *NEXT_HASH.lock().unwrap_or_else(|e| e.into_inner()) = 0;
     new_game_losses();
@@ -81,8 +80,7 @@ fn building_category(c: u64) -> bool {
 }
 
 /// `EECPTraceIncome`: a resource amount the player got (EEComputerPlayer::AddResource), for the next income line.
-#[no_mangle]
-pub extern "C" fn ee_ai_trace_income(player: c_ulong, resource: c_long, amount: c_long) {
+pub fn ee_ai_trace_income(player: c_ulong, resource: c_long, amount: c_long) {
     if (player as usize) < MAX_TRACED && (0..=RESOURCE_IRON as c_long).contains(&resource) && amount > 0 {
         counters(player, |c| c.income[resource as usize] = c.income[resource as usize].wrapping_add(amount));
     }
@@ -92,8 +90,7 @@ pub extern "C" fn ee_ai_trace_income(player: c_ulong, resource: c_long, amount: 
 ///
 /// # Safety
 /// `cost` holds five values.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_trace_spend(player: c_ulong, kind: c_long, cost: *const c_long) {
+pub unsafe fn ee_ai_trace_spend(player: c_ulong, kind: c_long, cost: *const c_long) {
     if (player as usize) < MAX_TRACED && (0..8).contains(&kind) {
         let cost = std::slice::from_raw_parts(cost, 5);
         counters(player, |c| {
@@ -208,8 +205,7 @@ fn soldier_lost(g: &G<'_>, u: &UnitView<'_>, c: &UnitView<'_>) {
 ///
 /// # Safety
 /// `me` is a live computer player, `unit` a live unit (or 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_trace_unit_lost(me: *mut c_void, unit: u64) {
+pub unsafe fn ee_ai_trace_unit_lost(me: *mut c_void, unit: u64) {
     let t = WorldRead::begin();
     let Some(g) = G::new(&t, me) else { return };
     let id = g.id();
@@ -607,8 +603,7 @@ pub(super) unsafe fn stats(me: *mut c_void, time: c_ulong) {
 }
 
 /// `EECPTraceProfile`: the AI's real time per player: every 60 game s the sum and the largest single update.
-#[no_mangle]
-pub extern "C" fn ee_ai_trace_profile(player: c_ulong, time: c_ulong, microseconds: i64) {
+pub fn ee_ai_trace_profile(player: c_ulong, time: c_ulong, microseconds: i64) {
     if !trace_on() || player as usize >= MAX_TRACED {
         return;
     }
@@ -647,8 +642,7 @@ fn computer_of(p: &PlayerView<'_>) -> *mut c_void {
 
 /// `EECPOutOfSynchChecksum`: the computer players' share of the out-of-synch checksum (every player's resources;
 /// per computer player its pop cap, its town tile and its danger zones), in `unsigned long`.
-#[no_mangle]
-pub extern "C" fn ee_ai_out_of_synch_checksum() -> c_ulong {
+pub fn ee_ai_out_of_synch_checksum() -> c_ulong {
     // SAFETY: the simulation thread (the physics' checksum, the sim's lines)
     let t = unsafe { WorldRead::begin() };
     let Some(world) = WorldView::global(&t) else { return 0 };
@@ -714,8 +708,7 @@ pub unsafe fn out_of_synch_dump() -> Vec<u8> {
 
 /// `EECPTraceHash` (with the trace): every 10 game s, the parts of the out-of-synch checksum, as a compared trace
 /// line ("EE-AI <ms> p0 sim hash ...").
-#[no_mangle]
-pub extern "C" fn ee_ai_trace_hash(time: c_ulong) {
+pub fn ee_ai_trace_hash(time: c_ulong) {
     if !trace_on() {
         return;
     }

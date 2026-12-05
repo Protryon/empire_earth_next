@@ -218,8 +218,7 @@ pub unsafe fn delete_herd(h: u64) {
 }
 
 /// Herd `h`'s record (the C++ reads `mIsActive` and `mAnimal` in place).
-#[no_mangle]
-pub extern "C" fn ee_cp_herd_record(h: u64) -> *mut EeHerdFields {
+pub fn ee_cp_herd_record(h: u64) -> *mut EeHerdFields {
     parts(h).1
 }
 

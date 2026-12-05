@@ -450,8 +450,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// `class` is a live `EEUnitClass`, `unit` a live `EEComplexUnit`, on the simulation thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_uc_body(what: i32, class: *mut c_void, unit: *mut c_void) {
+    pub unsafe fn ee_units_uc_body(what: i32, class: *mut c_void, unit: *mut c_void) {
         run(&mut Game, what, class as usize as u64, unit as usize as u64)
     }
 }

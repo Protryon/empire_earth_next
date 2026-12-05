@@ -92,7 +92,7 @@ impl Drop for Plce {
 }
 
 /// `EECPWallClass`, `EECPGateClass`: the class of the player's epoch.
-fn epoch_class(me: *mut c_void, method: u32, class: extern "C" fn(i32) -> i32) -> i64 {
+fn epoch_class(me: *mut c_void, method: u32, class: fn(i32) -> i32) -> i64 {
     let scope = Plce::open(me, method);
     let epoch = {
         let t = unsafe { WorldRead::begin() };

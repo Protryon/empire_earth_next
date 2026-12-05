@@ -235,8 +235,7 @@ const AREA_KIND_HERD: std::os::raw::c_long = 9;
 ///
 /// # Safety
 /// `area` a live `EEAIArea*` (a town's or a herd's is its object: the area is their first base).
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_area_random_point(area: *mut c_void) -> EeHerdPoint {
+pub unsafe fn ee_cp_area_random_point(area: *mut c_void) -> EeHerdPoint {
     let l = crate::world::layout::layout();
     // SAFETY: the caller's live area
     let kind = unsafe { (*(area as *const crate::astar::area::EeAStarAreaRecord)).area_type };
@@ -299,8 +298,7 @@ pub unsafe fn delete_town(h: u64) {
 }
 
 /// Town `h`'s record (the C++ reads `mPatrolGroup` in place).
-#[no_mangle]
-pub extern "C" fn ee_cp_town_record(h: u64) -> *mut EeTownFields {
+pub fn ee_cp_town_record(h: u64) -> *mut EeTownFields {
     let o = h as usize as *mut super::town::EeCpTownObj;
     // SAFETY: only the address is taken
     unsafe { std::ptr::addr_of_mut!((*o).town) }

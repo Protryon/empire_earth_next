@@ -406,8 +406,7 @@ pub(crate) mod game {
     /// # Safety
     /// `live` is the registered state, alive (its shared pointer held); `unit` may be stale (the first statement
     /// compares it with the world's unit of `id` before any other use).
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_unit_live_apply(unit: *mut c_void, id: u32, live: *const c_void) {
+    pub unsafe fn ee_units_unit_live_apply(unit: *mut c_void, id: u32, live: *const c_void) {
         // SAFETY: the caller's live state
         let s = unsafe { &*(live as *const EeUnitsLiveState) };
         live_apply(&mut Game, unit as usize as u64, i64::from(id), s);
@@ -418,8 +417,7 @@ pub(crate) mod game {
 ///
 /// # Safety
 /// `live` came from `EE_UNITS_UNIT_LOAD_SET_LIVE_REGISTER` and is freed once.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_unit_live_free(live: *mut std::ffi::c_void) {
+pub unsafe fn ee_units_unit_live_free(live: *mut std::ffi::c_void) {
     if !live.is_null() {
         // SAFETY: the caller's contract (a Box this module made)
         drop(unsafe { Box::from_raw(live as *mut EeUnitsLiveState) });

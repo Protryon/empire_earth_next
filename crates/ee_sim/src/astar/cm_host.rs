@@ -68,8 +68,7 @@ pub unsafe fn update_hull(h: u64) {
 ///
 /// # Safety
 /// `h` a live area (an `EEAIArea*`); `points` holds `n` points.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_area_create_of(h: u64, points: *const EeHullPoint, n: usize) {
+pub unsafe fn ee_astar_area_create_of(h: u64, points: *const EeHullPoint, n: usize) {
     let points: Vec<EePoint> = if n == 0 || points.is_null() {
         Vec::new()
     } else {

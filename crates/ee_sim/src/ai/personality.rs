@@ -55,8 +55,7 @@ pub fn set_trace_on() {
 }
 
 /// `gCPTraceOn` for the C++ (`EE_CP_TRACE`, ee/EECPTrace.h).
-#[no_mangle]
-pub extern "C" fn ee_ai_trace_on() -> bool {
+pub fn ee_ai_trace_on() -> bool {
     trace_on()
 }
 
@@ -133,8 +132,7 @@ pub fn rule(id: u64) -> AIPersonalityRule {
 }
 
 /// `EECPPersonality`'s position in the rules' list (the C++'s `mPersonalities`); -1: none (no list).
-#[no_mangle]
-pub extern "C" fn ee_ai_personality_index(id: u64) -> c_long {
+pub fn ee_ai_personality_index(id: u64) -> c_long {
     init();
     position(&crate::tech::civ::rules().ai_personalities, id).map_or(-1, |k| k as c_long)
 }
@@ -149,15 +147,13 @@ pub fn experiment(id: u64, name: &str) -> bool {
 ///
 /// # Safety
 /// `name` is a NUL-terminated string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_experiment(id: u64, name: *const c_char) -> bool {
+pub unsafe fn ee_ai_experiment(id: u64, name: *const c_char) -> bool {
     // SAFETY: the caller's contract
     experiment(id, unsafe { CStr::from_ptr(name) }.to_str().unwrap_or(""))
 }
 
 /// `EECPExperimentNames`: ",a,b," or "-".
-#[no_mangle]
-pub extern "C" fn ee_ai_experiment_names(id: u64) -> *const c_char {
+pub fn ee_ai_experiment_names(id: u64) -> *const c_char {
     init();
     switches::ee_ai_switch_experiment_names(id)
 }
@@ -303,8 +299,7 @@ pub fn cheat_names(id: u64) -> String {
 }
 
 /// `EECPCheatNames` for the C++: the text, valid until the next call (the C++'s static buffer).
-#[no_mangle]
-pub extern "C" fn ee_ai_cheat_names_text(id: u64) -> *const c_char {
+pub fn ee_ai_cheat_names_text(id: u64) -> *const c_char {
     static TEXT: std::sync::Mutex<Option<std::ffi::CString>> = std::sync::Mutex::new(None);
     let text = std::ffi::CString::new(cheat_names(id)).unwrap_or_default();
     let mut slot = TEXT.lock().unwrap_or_else(|e| e.into_inner());

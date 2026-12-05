@@ -108,8 +108,7 @@ impl EeScenarioLists {
 }
 
 /// `new EEScenarioManager`'s lists (empty).
-#[no_mangle]
-pub extern "C" fn ee_scenario_lists_new() -> *mut EeScenarioLists {
+pub fn ee_scenario_lists_new() -> *mut EeScenarioLists {
     Box::into_raw(Box::default())
 }
 
@@ -117,8 +116,7 @@ pub extern "C" fn ee_scenario_lists_new() -> *mut EeScenarioLists {
 ///
 /// # Safety
 /// `lists` is NULL or from [`ee_scenario_lists_new`], not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_lists_free(lists: *mut EeScenarioLists) {
+pub unsafe fn ee_scenario_lists_free(lists: *mut EeScenarioLists) {
     if !lists.is_null() {
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(lists) });

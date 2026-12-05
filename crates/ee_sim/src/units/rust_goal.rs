@@ -1041,8 +1041,7 @@ impl ExploreHost for OpHost<'_> {
 ///
 /// # Safety
 /// `sink` is the `io.sink` of the operation in progress.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_goal_push_tile(sink: *mut c_void, x: i32, y: i32) {
+pub unsafe fn ee_units_goal_push_tile(sink: *mut c_void, x: i32, y: i32) {
     // SAFETY: the caller's contract: the sink is the Vec the operation made
     let tiles = unsafe { &mut *sink.cast::<Vec<(i32, i32)>>() };
     tiles.push((x, y));
@@ -1854,8 +1853,7 @@ pub const GOAL_CAST_CALAMITY: u8 = 11;
 ///
 /// # Safety
 /// `host` points to a valid table for the call, `io` to a valid block.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_rust_goal(
+pub unsafe fn ee_units_rust_goal(
     op: i32,
     kind: u8,
     goal: u64,

@@ -577,8 +577,7 @@ pub unsafe fn ee_units_gq_goal_op(q: *mut EeUnitsGoalQueue, op: i32, index: usiz
 ///
 /// # Safety
 /// `q` is a live queue.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_gq_timer(q: *mut EeUnitsGoalQueue, op: i32, time: c_long) -> c_ulong {
+pub unsafe fn ee_units_gq_timer(q: *mut EeUnitsGoalQueue, op: i32, time: c_long) -> c_ulong {
     // SAFETY: the caller's contract
     let q = unsafe { &mut *q };
     match op {
@@ -753,20 +752,17 @@ pub fn drop_unsuited_goals(unit: u64, index: usize, w: &mut dyn GoalWorld) {
 }
 
 /// `GetQueuedGoal(inIndex)`.
-#[no_mangle]
-pub extern "C" fn ee_units_unit_queued_goal(unit: u64, index: u32) -> u64 {
+pub fn ee_units_unit_queued_goal(unit: u64, index: u32) -> u64 {
     queued_goal(unit, index as usize)
 }
 
 /// `RefreshGoals()`: the new current goal.
-#[no_mangle]
-pub extern "C" fn ee_units_unit_refresh_goals(unit: u64) -> u64 {
+pub fn ee_units_unit_refresh_goals(unit: u64) -> u64 {
     refresh_goals(unit)
 }
 
 /// `RefreshActiveGoal()`.
-#[no_mangle]
-pub extern "C" fn ee_units_unit_refresh_active_goal(unit: u64) {
+pub fn ee_units_unit_refresh_active_goal(unit: u64) {
     refresh_active_goal(unit);
 }
 
@@ -800,8 +796,7 @@ pub extern "C" fn ee_units_unit_set_goal(unit: u64, goal: u64, keep: bool, index
 }
 
 /// `DropUnsuitedGoals(inIndex)`.
-#[no_mangle]
-pub extern "C" fn ee_units_unit_drop_unsuited_goals(unit: u64, index: u32) {
+pub fn ee_units_unit_drop_unsuited_goals(unit: u64, index: u32) {
     drop_unsuited_goals(unit, index as usize, &mut Goals);
 }
 
@@ -840,8 +835,7 @@ pub fn drop_finished_goals(unit: u64, start_all: bool, w: &mut dyn GoalWorld) {
 }
 
 /// `DropFinishedGoals(inStartAll)`.
-#[no_mangle]
-pub extern "C" fn ee_units_unit_drop_finished_goals(unit: u64, start_all: bool) {
+pub fn ee_units_unit_drop_finished_goals(unit: u64, start_all: bool) {
     drop_finished_goals(unit, start_all, &mut Goals);
 }
 

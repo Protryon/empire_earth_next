@@ -105,8 +105,7 @@ pub(crate) fn tree_bytes(tree: &EeTechTreeFields, player_index: c_long) -> Bytes
 ///
 /// # Safety
 /// `node` is live; `data` and `tree` are live or null; `out` holds [`EE_TECH_CAPTURE_NODE_SIZE`] bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_capture_node(
+pub unsafe fn ee_tech_capture_node(
     node: *const EeTechNodeFields,
     data: *const EeTechNodeDataFields,
     tree: *const EeTechTreeFields,
@@ -124,12 +123,7 @@ pub unsafe extern "C" fn ee_tech_capture_node(
 ///
 /// # Safety
 /// `tree` is live; `out` holds [`EE_TECH_CAPTURE_TREE_SIZE`] bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_capture_tree(
-    tree: *const EeTechTreeFields,
-    player_index: c_long,
-    out: *mut u8,
-) -> u32 {
+pub unsafe fn ee_tech_capture_tree(tree: *const EeTechTreeFields, player_index: c_long, out: *mut u8) -> u32 {
     // SAFETY: the caller's contract
     let r = tree_bytes(unsafe { &*tree }, player_index);
     // SAFETY: the caller's buffer
@@ -139,9 +133,8 @@ pub unsafe extern "C" fn ee_tech_capture_tree(
 
 /// TCST: a node's (kind 0) or an epoch's (1) GetCost: the kind, the player index, the node's id, the tree's epoch
 /// (-1 without a tree), the resource, the unit class, the scale and the cost.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub extern "C" fn ee_tech_capture_cost(
+pub fn ee_tech_capture_cost(
     kind: c_long,
     player_index: c_long,
     id: c_long,
@@ -158,8 +151,7 @@ pub extern "C" fn ee_tech_capture_cost(
 }
 
 /// EVHP: one unit's hit points (0) or flight time (1) rescaled by an effect.
-#[no_mangle]
-pub extern "C" fn ee_tech_capture_rescale(
+pub fn ee_tech_capture_rescale(
     what: c_long,
     unit: c_ulong,
     value: c_long,
@@ -173,9 +165,8 @@ pub extern "C" fn ee_tech_capture_rescale(
 }
 
 /// CALC: a calamity created (0 global, 1 location, 2 unit): class, caster, target, x, y, player, result.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub extern "C" fn ee_tech_capture_calamity(
+pub fn ee_tech_capture_calamity(
     kind: c_long,
     class: c_ulong,
     caster: c_ulong,
@@ -202,8 +193,7 @@ thread_local! {
 
 /// TRTE: one step of ResearchToEpoch (0 unlock, 1 research all, 2 research self, 3 research kind 7, 4 show the
 /// name); a negative step clears the collection.
-#[no_mangle]
-pub extern "C" fn ee_tech_capture_epoch_step(step: c_long, epoch: c_long) {
+pub fn ee_tech_capture_epoch_step(step: c_long, epoch: c_long) {
     if !capture::ee_app_capture_active() {
         return;
     }
@@ -231,9 +221,8 @@ pub fn research_to_epoch_bytes(epoch: c_long, epochs: c_long, local: bool) -> Ve
 
 /// EVUN: one unit an effect walks: its id, unit type, hit points, the flags (complex, built, on a tile, a part),
 /// its flight time, whether the effect applies and the value written.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub extern "C" fn ee_tech_capture_unit_step(
+pub fn ee_tech_capture_unit_step(
     id: c_ulong,
     unit_type: c_long,
     hit_points: c_long,
@@ -256,8 +245,7 @@ pub extern "C" fn ee_tech_capture_unit_step(
 
 /// EVUN's record of the walk whose units were collected (`inLoop`: 0 sight off, 1 sight on, 2 hit points, 3 pending
 /// hit points, 4 flight time, 5 pending flight time, 6 area effects, 7 conversion).
-#[no_mangle]
-pub extern "C" fn ee_tech_capture_unit_walk(walk: c_long, effect: c_long, unit_type: c_long, a: c_long, b: c_long) {
+pub fn ee_tech_capture_unit_walk(walk: c_long, effect: c_long, unit_type: c_long, a: c_long, b: c_long) {
     if !capture::ee_app_capture_active() {
         return;
     }
@@ -271,16 +259,14 @@ pub extern "C" fn ee_tech_capture_unit_walk(walk: c_long, effect: c_long, unit_t
 }
 
 /// TNWK: a tree walk begins (its steps nest per thread).
-#[no_mangle]
-pub extern "C" fn ee_tech_capture_walk_begin() {
+pub fn ee_tech_capture_walk_begin() {
     if capture::ee_app_capture_active() {
         WALKS.with(|w| w.borrow_mut().push(Vec::new()));
     }
 }
 
 /// TNWK: one step of the innermost walk (a node's id and what the walk did).
-#[no_mangle]
-pub extern "C" fn ee_tech_capture_walk_step(id: c_long, action: c_long) {
+pub fn ee_tech_capture_walk_step(id: c_long, action: c_long) {
     if capture::ee_app_capture_active() {
         WALKS.with(|w| {
             if let Some(v) = w.borrow_mut().last_mut() {
@@ -295,8 +281,7 @@ pub extern "C" fn ee_tech_capture_walk_step(id: c_long, action: c_long) {
 /// the player index, two arguments, the result and the innermost walk's steps (taken off). Returns the bytes in a
 /// buffer the caller frees with [`ee_tech_capture_free`]; the caller appends the node's and tree's states and
 /// commits it under [`ee_tech_capture_walk_tag`].
-#[no_mangle]
-pub extern "C" fn ee_tech_capture_walk(
+pub fn ee_tech_capture_walk(
     kind: c_long,
     player_index: c_long,
     a: c_long,
@@ -320,8 +305,7 @@ pub extern "C" fn ee_tech_capture_walk(
 }
 
 /// The tag of a walk's record: TNMT for the walks other threads ask too (kinds 6 and 10), else TNWK.
-#[no_mangle]
-pub extern "C" fn ee_tech_capture_walk_tag(kind: c_long) -> u32 {
+pub fn ee_tech_capture_walk_tag(kind: c_long) -> u32 {
     if kind == 6 || kind == 10 {
         tag(b"TNMT")
     } else {
@@ -333,8 +317,7 @@ pub extern "C" fn ee_tech_capture_walk_tag(kind: c_long) -> u32 {
 ///
 /// # Safety
 /// `p` and `size` are a buffer and its size from [`ee_tech_capture_walk`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_capture_free(p: *mut u8, size: u32) {
+pub unsafe fn ee_tech_capture_free(p: *mut u8, size: u32) {
     if !p.is_null() {
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(p, size as usize)) });
@@ -458,8 +441,7 @@ fn civ_manager_bytes() -> Bytes {
 
 /// CVMG's head (the manager's and the powers' data and queries) in a buffer the caller frees with
 /// [`ee_tech_capture_free`]; the caller appends the premade civilizations' files and commits it.
-#[no_mangle]
-pub extern "C" fn ee_tech_capture_civ_manager(out_size: &mut u32) -> *mut u8 {
+pub fn ee_tech_capture_civ_manager(out_size: &mut u32) -> *mut u8 {
     let r = civ_manager_bytes();
     *out_size = r.0.len() as u32;
     Box::into_raw(r.0.into_boxed_slice()) as *mut u8

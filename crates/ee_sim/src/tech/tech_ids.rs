@@ -43,33 +43,28 @@ pub fn epoch_of(id: i32) -> i32 {
 }
 
 /// The epoch count (`gEpochCount`).
-#[no_mangle]
-pub extern "C" fn ee_tech_epoch_count() -> i32 {
+pub fn ee_tech_epoch_count() -> i32 {
     epoch_count()
 }
 
 /// Sets the epoch count (the tech tree file's block count, `EETechTree::Load`).
-#[no_mangle]
-pub extern "C" fn ee_tech_set_epoch_count(count: i32) {
+pub fn ee_tech_set_epoch_count(count: i32) {
     EPOCH_COUNT.store(count, Ordering::Relaxed);
 }
 
 /// The epoch of a tech id ([`epoch_of`]).
-#[no_mangle]
-pub extern "C" fn ee_tech_epoch_of(id: i32) -> i32 {
+pub fn ee_tech_epoch_of(id: i32) -> i32 {
     epoch_of(id)
 }
 
 /// Forgets every node's epoch and every epoch's title (a new tech tree file).
-#[no_mangle]
-pub extern "C" fn ee_tech_clear_node_epochs() {
+pub fn ee_tech_clear_node_epochs() {
     NODE_EPOCHS.write().unwrap_or_else(|e| e.into_inner()).clear();
     TITLES.write().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 /// Records gTechTree's epoch `epoch`'s title string (the file's record, `EETechTreeEpoch::Load`).
-#[no_mangle]
-pub extern "C" fn ee_tech_set_epoch_title(epoch: i32, title: i32) {
+pub fn ee_tech_set_epoch_title(epoch: i32, title: i32) {
     if epoch < 0 {
         return;
     }
@@ -82,8 +77,7 @@ pub extern "C" fn ee_tech_set_epoch_title(epoch: i32, title: i32) {
 
 /// `EEEpochTitleID`: the epoch's title string ("Bronze Age"; epochs.yaml), else the epoch's default name; for the
 /// epoch count, the game options' "Random Epoch".
-#[no_mangle]
-pub extern "C" fn ee_tech_epoch_title_id(epoch: i32) -> i32 {
+pub fn ee_tech_epoch_title_id(epoch: i32) -> i32 {
     if is_epoch_id(epoch) {
         let t = TITLES.read().unwrap_or_else(|e| e.into_inner());
         if let Some(&title) = t.get(epoch as usize) {
@@ -99,8 +93,7 @@ pub extern "C" fn ee_tech_epoch_title_id(epoch: i32) -> i32 {
 }
 
 /// Records the epoch block a node was loaded in (`EERegisterTechNode`).
-#[no_mangle]
-pub extern "C" fn ee_tech_register_node(id: i32, epoch: i32) {
+pub fn ee_tech_register_node(id: i32, epoch: i32) {
     NODE_EPOCHS.write().unwrap_or_else(|e| e.into_inner()).insert(id, epoch);
 }
 

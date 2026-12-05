@@ -310,8 +310,7 @@ pub use game::*;
 /// # Safety
 /// `unit` a live unit.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_can_get_to(unit: u64, x: c_long, y: c_long) -> bool {
+pub unsafe fn ee_astar_cm_can_get_to(unit: u64, x: c_long, y: c_long) -> bool {
     // SAFETY: the caller's contract
     unsafe { can_get_to_unit(unit, x, y) }
 }

@@ -682,8 +682,7 @@ pub(crate) fn from_saved(s: &EePathSavedGraph) -> *mut EeAStarModifier {
 ///
 /// # Safety
 /// `this` a live sub sector; `other` null or one; `flags` the 17 flags of an `EECPASGFlags`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_sub_sector_links_blocked(this: u64, other: u64, flags: *const bool) -> bool {
+pub unsafe fn ee_astar_sub_sector_links_blocked(this: u64, other: u64, flags: *const bool) -> bool {
     let flags = unsafe { std::slice::from_raw_parts(flags, 17) };
     // SAFETY: a sub sector's lists
     let neighbor = unsafe { sub(this).lists.as_ref() }.is_some_and(|l| l.neighbors.contains(&other));
@@ -725,20 +724,17 @@ pub fn modifier_new_attackable(unit: u64, target: u64) -> *mut EeAStarModifier {
 }
 
 /// `new EEAIBPGModifierWallsDoNotBlock`.
-#[no_mangle]
-pub extern "C" fn ee_astar_modifier_new_walls() -> *mut EeAStarModifier {
+pub fn ee_astar_modifier_new_walls() -> *mut EeAStarModifier {
     new(Kind::WallsDoNotBlock)
 }
 
 /// `new EEAIGPGModifierComputerPlayerWallPather`.
-#[no_mangle]
-pub extern "C" fn ee_astar_modifier_new_wall_pather() -> *mut EeAStarModifier {
+pub fn ee_astar_modifier_new_wall_pather() -> *mut EeAStarModifier {
     new(Kind::WallPather)
 }
 
 /// `new EEAIBPGModifierStormShaper` with its rectangles, step limit and kind (no steps, a near radius of 8).
-#[no_mangle]
-pub extern "C" fn ee_astar_modifier_new_storm_shaper(
+pub fn ee_astar_modifier_new_storm_shaper(
     inner: AStarRect,
     outer: AStarRect,
     max_steps: i32,
@@ -749,20 +745,17 @@ pub extern "C" fn ee_astar_modifier_new_storm_shaper(
 }
 
 /// `new EEAIGPModifierEnemyAvoidance(player)` (no weights, no enemy).
-#[no_mangle]
-pub extern "C" fn ee_astar_modifier_new_enemy_avoidance(player: u32) -> *mut EeAStarModifier {
+pub fn ee_astar_modifier_new_enemy_avoidance(player: u32) -> *mut EeAStarModifier {
     new(Kind::EnemyAvoidance(Influence { player, ..Default::default() }))
 }
 
 /// `new EEAIGPGModifierComputerPlayerWallPlanner(player, enemy)` (no weights).
-#[no_mangle]
-pub extern "C" fn ee_astar_modifier_new_wall_planner(player: u32, enemy: u32) -> *mut EeAStarModifier {
+pub fn ee_astar_modifier_new_wall_planner(player: u32, enemy: u32) -> *mut EeAStarModifier {
     new(Kind::WallPlanner(Influence { player, enemy, ..Default::default() }))
 }
 
 /// `new EEAIGPGModifierStormRoutePlannerRain` (`rain`) or `Snow`.
-#[no_mangle]
-pub extern "C" fn ee_astar_modifier_new_storm_planner(rain: bool) -> *mut EeAStarModifier {
+pub fn ee_astar_modifier_new_storm_planner(rain: bool) -> *mut EeAStarModifier {
     new(if rain { Kind::StormRain } else { Kind::StormSnow })
 }
 
@@ -770,8 +763,7 @@ pub extern "C" fn ee_astar_modifier_new_storm_planner(rain: bool) -> *mut EeASta
 ///
 /// # Safety
 /// `m` null or a live modifier.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_modifier_release(m: *mut EeAStarModifier) {
+pub unsafe fn ee_astar_modifier_release(m: *mut EeAStarModifier) {
     unsafe { release(m) };
 }
 

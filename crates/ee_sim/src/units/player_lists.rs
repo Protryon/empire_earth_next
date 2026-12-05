@@ -493,16 +493,14 @@ impl FakeLists {
 }
 
 /// New, empty lists (the constructors').
-#[no_mangle]
-pub extern "C" fn ee_units_lists_new() -> *mut EeUnitsPlayerLists {
+pub fn ee_units_lists_new() -> *mut EeUnitsPlayerLists {
     Box::into_raw(Box::default())
 }
 
 /// # Safety
 /// `l` came from [`ee_units_lists_new`] (or is null) and is not used after. The lists' references are not released
 /// (the destructor releases what the original did first).
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_lists_free(l: *mut EeUnitsPlayerLists) {
+pub unsafe fn ee_units_lists_free(l: *mut EeUnitsPlayerLists) {
     if !l.is_null() {
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(l) });
@@ -523,8 +521,7 @@ pub unsafe extern "C" fn ee_units_lists_add(l: *mut EeUnitsPlayerLists, list: u3
 ///
 /// # Safety
 /// `l` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_lists_has(l: *const EeUnitsPlayerLists, list: u32, value: u64) -> bool {
+pub unsafe fn ee_units_lists_has(l: *const EeUnitsPlayerLists, list: u32, value: u64) -> bool {
     // SAFETY: the caller's contract
     unsafe { &*l }.has(list, value)
 }
@@ -543,8 +540,7 @@ pub unsafe extern "C" fn ee_units_lists_len(l: *const EeUnitsPlayerLists, list: 
 ///
 /// # Safety
 /// `l` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_lists_at(l: *const EeUnitsPlayerLists, list: u32, i: usize) -> u64 {
+pub unsafe fn ee_units_lists_at(l: *const EeUnitsPlayerLists, list: u32, i: usize) -> u64 {
     // SAFETY: the caller's contract
     unsafe { &*l }.lists.get(list as usize).and_then(|v| v.get(i)).copied().unwrap_or(0)
 }
@@ -554,15 +550,7 @@ pub unsafe extern "C" fn ee_units_lists_at(l: *const EeUnitsPlayerLists, list: u
 ///
 /// # Safety
 /// `l` is live; `unit` a live unit (for 0, 1); the world is loaded (for 3).
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_off_map(
-    l: *mut EeUnitsPlayerLists,
-    what: u32,
-    unit: u64,
-    x: c_long,
-    y: c_long,
-    time: c_ulong,
-) {
+pub unsafe fn ee_units_off_map(l: *mut EeUnitsPlayerLists, what: u32, unit: u64, x: c_long, y: c_long, time: c_ulong) {
     // SAFETY: the caller's contract; the host's calls never reach the lists
     let l = unsafe { &mut *l };
     match what {
@@ -588,8 +576,7 @@ pub unsafe extern "C" fn ee_units_off_map_info(l: *mut EeUnitsPlayerLists, unit:
 ///
 /// # Safety
 /// `l` is live; `f` is valid with `ctx` for the call; `index` is below the count.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_off_map_file(
+pub unsafe fn ee_units_off_map_file(
     l: *mut EeUnitsPlayerLists,
     what: u32,
     index: u32,

@@ -40,8 +40,7 @@ thread_local! {
 }
 
 /// `EECombatHostReadScope(slot)`: one more nesting of the slot; whether it is the outermost (`depth++ == 0`).
-#[no_mangle]
-pub extern "C" fn ee_combat_host_read_enter(slot: i32) -> bool {
+pub fn ee_combat_host_read_enter(slot: i32) -> bool {
     HOST_READ_DEPTH.with(|d| {
         let c = &d[slot as usize];
         let v = c.get();
@@ -51,8 +50,7 @@ pub extern "C" fn ee_combat_host_read_enter(slot: i32) -> bool {
 }
 
 /// `~EECombatHostReadScope`: `depth--`.
-#[no_mangle]
-pub extern "C" fn ee_combat_host_read_leave(slot: i32) {
+pub fn ee_combat_host_read_leave(slot: i32) {
     HOST_READ_DEPTH.with(|d| {
         let c = &d[slot as usize];
         c.set(c.get() - 1);
@@ -135,9 +133,8 @@ use capture_ffi::ee_combat_capture_read;
 
 /// `EECombatCaptureHostRead` (`which` 0, three extras) and `EECombatCaptureXRead` (1, two) with the extras as
 /// arguments.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub extern "C" fn ee_combat_capture_read_of(
+pub fn ee_combat_capture_read_of(
     which: u32,
     func: u32,
     unit: u64,
@@ -567,7 +564,6 @@ pub(crate) mod rust_calls {
 /// `context` is a query context (cg_context.rs), whose first member is the call's unit; `object` a live unit;
 /// `out` two ints.
 #[cfg(not(test))]
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_cgq_footprint_tile(context: *mut std::ffi::c_void, object: u64, out: *mut [i32; 2]) {
     use rust_calls::ee_units_eu_nearest_footprint_tile;
     let (mut x, mut y): (c_long, c_long) = (0, 0);
@@ -583,8 +579,7 @@ pub unsafe extern "C" fn ee_units_cgq_footprint_tile(context: *mut std::ffi::c_v
 /// # Safety
 /// Inside the game's call; the class and unit live.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_cgq_faces_point(class: u64, unit: u64, x: f32, y: f32, use_tolerance: bool) -> bool {
+pub unsafe fn ee_units_cgq_faces_point(class: u64, unit: u64, x: f32, y: f32, use_tolerance: bool) -> bool {
     faces_point(&mut facing::Game, class, unit, x, y, use_tolerance)
 }
 

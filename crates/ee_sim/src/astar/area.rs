@@ -160,11 +160,7 @@ impl EeAStarAreaRecord {
 ///
 /// # Safety
 /// `r` a live record, `count` valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_area_hull_points(
-    r: *const EeAStarAreaRecord,
-    count: *mut usize,
-) -> *const EeHullPoint {
+pub unsafe fn ee_astar_area_hull_points(r: *const EeAStarAreaRecord, count: *mut usize) -> *const EeHullPoint {
     // SAFETY: the caller's contract
     let points = unsafe { (*r).hull_points() };
     // SAFETY: the caller's contract
@@ -180,8 +176,7 @@ pub unsafe extern "C" fn ee_astar_area_hull_points(
 ///
 /// # Safety
 /// `r` a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_area_clear_hull(r: *mut EeAStarAreaRecord) {
+pub unsafe fn ee_astar_area_clear_hull(r: *mut EeAStarAreaRecord) {
     // SAFETY: the caller's contract
     unsafe { (*r).clear_hull() };
 }
@@ -190,8 +185,7 @@ pub unsafe extern "C" fn ee_astar_area_clear_hull(r: *mut EeAStarAreaRecord) {
 ///
 /// # Safety
 /// `r` a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_area_update_bounds(r: *mut EeAStarAreaRecord, region_size: c_long) {
+pub unsafe fn ee_astar_area_update_bounds(r: *mut EeAStarAreaRecord, region_size: c_long) {
     // SAFETY: the caller's contract
     unsafe { (*r).update_bounds(region_size) };
 }

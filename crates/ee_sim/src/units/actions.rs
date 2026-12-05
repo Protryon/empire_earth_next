@@ -1266,8 +1266,7 @@ pub fn action_changed(kind: i32, host: &mut impl ActionHost, record: &mut dyn Fn
 ///
 /// # Safety
 /// `host` points to a valid table for the call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_action_changed(
+pub unsafe fn ee_units_action_changed(
     kind: i32,
     id: u32,
     object: u64,

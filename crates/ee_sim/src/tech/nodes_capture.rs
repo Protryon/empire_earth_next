@@ -266,9 +266,8 @@ pub fn walk<H: TechHost + ?Sized>(h: &mut H, t: Tree, io: &EeTechHostIo) {
 ///
 /// # Safety
 /// Each pointer is live or null.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_tech_capture_node_walk(
+pub unsafe fn ee_tech_capture_node_walk(
     kind: i32,
     tree: *const EeTechTreeFields,
     player: i32,

@@ -759,8 +759,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// `unit` is a live `EEComplexUnit` being loaded, on the simulation thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_dop_repair_pointers(unit: *mut c_void, major: u32, minor: u32) -> i64 {
+    pub unsafe fn ee_units_dop_repair_pointers(unit: *mut c_void, major: u32, minor: u32) -> i64 {
         repair_pointers(&mut Game, unit as usize as u64, i64::from(major), i64::from(minor))
     }
 }

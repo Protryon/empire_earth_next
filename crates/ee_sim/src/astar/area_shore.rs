@@ -71,8 +71,7 @@ impl ShoreHost for Manager {
 ///
 /// # Safety
 /// `h` a live continent of the registered manager; `push` accepts `ctx`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_continent_shore_next_to(
+pub unsafe fn ee_astar_continent_shore_next_to(
     h: u64,
     id: u16,
     ctx: *mut c_void,
@@ -89,8 +88,7 @@ pub unsafe extern "C" fn ee_astar_continent_shore_next_to(
 ///
 /// # Safety
 /// `h` a live continent of the registered manager; `ids` holds `n` ids; `push` accepts `ctx`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_continent_shore_in_regions(
+pub unsafe fn ee_astar_continent_shore_in_regions(
     h: u64,
     ids: *const u16,
     n: usize,

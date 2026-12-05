@@ -406,26 +406,22 @@ fn game() -> ClsGame {
 }
 
 /// `EEUnitClass::FindPath(unit)`.
-#[no_mangle]
-pub extern "C" fn ee_units_mv_find_path(class: u64, unit: u64) {
+pub fn ee_units_mv_find_path(class: u64, unit: u64) {
     mv::find_path(&mut game(), class, unit);
 }
 
 /// `EEUnitClass::NextWaypoint(unit)`.
-#[no_mangle]
-pub extern "C" fn ee_units_mv_next_waypoint(class: u64, unit: u64) {
+pub fn ee_units_mv_next_waypoint(class: u64, unit: u64) {
     mv::next_waypoint(&mut game(), class, unit);
 }
 
 /// `EEUnitClass::BaseHasArrived(unit, value)`.
-#[no_mangle]
-pub extern "C" fn ee_units_mv_has_arrived(class: u64, unit: u64, value: f32) -> u8 {
+pub fn ee_units_mv_has_arrived(class: u64, unit: u64, value: f32) -> u8 {
     u8::from(mv::base_has_arrived(&mut game(), class, unit, value))
 }
 
 /// `EEUnitClass::AddWaypointAt(unit, x, y, z, snap)`.
-#[no_mangle]
-pub extern "C" fn ee_units_mv_add_waypoint_at(unit: u64, x: f32, y: f32, z: f32, snap: u8) {
+pub fn ee_units_mv_add_waypoint_at(unit: u64, x: f32, y: f32, z: f32, snap: u8) {
     mv::add_waypoint_at(&mut game(), unit, x, y, z, snap != 0);
 }
 
@@ -438,19 +434,16 @@ pub extern "C" fn ee_units_mv_path_toward(unit: u64, fx: f32, fy: f32, fz: f32, 
 }
 
 /// `EEUnitClass::PathToGoal(unit)`.
-#[no_mangle]
-pub extern "C" fn ee_units_mv_path_to_goal(class: u64, unit: u64) {
+pub fn ee_units_mv_path_to_goal(class: u64, unit: u64) {
     mv::path_to_goal(&mut game(), class, unit);
 }
 
 /// `EEUnitClass::Flee(unit)`.
-#[no_mangle]
-pub extern "C" fn ee_units_mv_flee(class: u64, unit: u64) {
+pub fn ee_units_mv_flee(class: u64, unit: u64) {
     mv::flee(&mut game(), class, unit);
 }
 
 /// `EEUnitClass::FleeAttacker(unit)`.
-#[no_mangle]
-pub extern "C" fn ee_units_mv_flee_attacker(class: u64, unit: u64) {
+pub fn ee_units_mv_flee_attacker(class: u64, unit: u64) {
     mv::flee_attacker(&mut game(), class, unit);
 }

@@ -266,8 +266,7 @@ impl EESMEffect {
 }
 
 /// `new EESMEffect` (a default effect, freed by [`ee_scenario_effect_free`]).
-#[no_mangle]
-pub extern "C" fn ee_scenario_effect_new() -> *mut EESMEffect {
+pub fn ee_scenario_effect_new() -> *mut EESMEffect {
     EESMEffect::boxed()
 }
 
@@ -275,8 +274,7 @@ pub extern "C" fn ee_scenario_effect_new() -> *mut EESMEffect {
 ///
 /// # Safety
 /// `e` is NULL or an effect [`ee_scenario_effect_new`] made, not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_effect_free(e: *mut EESMEffect) {
+pub unsafe fn ee_scenario_effect_free(e: *mut EESMEffect) {
     if !e.is_null() {
         // SAFETY: the caller's contract
         unsafe { EESMEffect::delete(e) };
@@ -287,8 +285,7 @@ pub unsafe extern "C" fn ee_scenario_effect_free(e: *mut EESMEffect) {
 ///
 /// # Safety
 /// `list` is a live list; `ids` points to `count` ids (or `count` is 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_ids_assign(list: *mut EeScenarioObjectUnits, ids: *const c_ulong, count: usize) {
+pub unsafe fn ee_scenario_ids_assign(list: *mut EeScenarioObjectUnits, ids: *const c_ulong, count: usize) {
     let ids = if count == 0 {
         &[][..]
     } else {
@@ -303,8 +300,7 @@ pub unsafe extern "C" fn ee_scenario_ids_assign(list: *mut EeScenarioObjectUnits
 ///
 /// # Safety
 /// `list` is a live list.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_ids_push(list: *mut EeScenarioObjectUnits, id: c_ulong) {
+pub unsafe fn ee_scenario_ids_push(list: *mut EeScenarioObjectUnits, id: c_ulong) {
     // SAFETY: the caller's contract
     unsafe { (*list).push(id) };
 }
@@ -484,8 +480,7 @@ impl Default for EESMDialogMessage {
 ///
 /// # Safety
 /// `m` is a live message.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_message_clone(m: *const EESMDialogMessage) -> *mut EESMDialogMessage {
+pub unsafe fn ee_scenario_message_clone(m: *const EESMDialogMessage) -> *mut EESMDialogMessage {
     // SAFETY: the caller's contract
     Box::into_raw(Box::new(unsafe { (*m).clone_of() }))
 }
@@ -494,8 +489,7 @@ pub unsafe extern "C" fn ee_scenario_message_clone(m: *const EESMDialogMessage) 
 ///
 /// # Safety
 /// `m` is NULL or such a message, not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_message_free(m: *mut EESMDialogMessage) {
+pub unsafe fn ee_scenario_message_free(m: *mut EESMDialogMessage) {
     if m.is_null() {
         return;
     }
@@ -567,8 +561,7 @@ impl EeScenarioMessages {
 ///
 /// # Safety
 /// `m` is the manager's live array.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_messages_free(m: *mut EeScenarioMessages) {
+pub unsafe fn ee_scenario_messages_free(m: *mut EeScenarioMessages) {
     // SAFETY: the caller's contract
     unsafe { (*m).resize(0) };
     // SAFETY: as above
@@ -654,8 +647,7 @@ impl EeScenarioStrings {
 ///
 /// # Safety
 /// `list` is a live list, `text` a C string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_strings_push_text(list: *mut EeScenarioStrings, text: *const std::ffi::c_char) {
+pub unsafe fn ee_scenario_strings_push_text(list: *mut EeScenarioStrings, text: *const std::ffi::c_char) {
     // SAFETY: the caller's contract
     unsafe { (*list).push(std::ffi::CStr::from_ptr(text).to_bytes()) };
 }
@@ -664,8 +656,7 @@ pub unsafe extern "C" fn ee_scenario_strings_push_text(list: *mut EeScenarioStri
 ///
 /// # Safety
 /// `list` is a live list.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_strings_clear(list: *mut EeScenarioStrings) {
+pub unsafe fn ee_scenario_strings_clear(list: *mut EeScenarioStrings) {
     // SAFETY: the caller's contract
     unsafe { (*list).clear() };
 }
@@ -689,8 +680,7 @@ pub struct EeScenarioManagerData {
 ///
 /// # Safety
 /// `d` is the manager's live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_manager_data_free(d: *mut EeScenarioManagerData) {
+pub unsafe fn ee_scenario_manager_data_free(d: *mut EeScenarioManagerData) {
     // SAFETY: the caller's contract
     unsafe {
         (*d).mUnitClassMedia.free();
@@ -744,8 +734,7 @@ impl EESMMediaStrings {
 ///
 /// # Safety
 /// `m` is live media strings.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_media_section(m: *mut EESMMediaStrings, k: c_ulong) -> *mut c_void {
+pub unsafe fn ee_scenario_media_section(m: *mut EESMMediaStrings, k: c_ulong) -> *mut c_void {
     // SAFETY: the caller's contract
     unsafe { (*m).section(k as usize) as *mut EeUWideStringObj as *mut c_void }
 }

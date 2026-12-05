@@ -1880,8 +1880,7 @@ pub struct EePathManager {
 }
 
 /// A new manager over the host (`f` called with `ctx`).
-#[no_mangle]
-pub extern "C" fn ee_path_manager_new(f: EePathHostFn, ctx: *mut c_void) -> *mut EePathManager {
+pub fn ee_path_manager_new(f: EePathHostFn, ctx: *mut c_void) -> *mut EePathManager {
     let p = Box::into_raw(Box::new(EePathManager {
         m: PathManager::default(),
         host: FnHost { ctx, f, bounded: std::ptr::null_mut() },
@@ -2058,8 +2057,7 @@ pub(crate) unsafe fn with_manager<R>(
 ///
 /// # Safety
 /// `p` a live manager; `f` called with `ctx`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_path_manager_file(p: *mut EePathManager, what: i32, load: bool, file: *mut c_void) -> i32 {
+pub unsafe fn ee_path_manager_file(p: *mut EePathManager, what: i32, load: bool, file: *mut c_void) -> i32 {
     let mut file = CFile(CppFile(file));
     let r = with(p, |m, host| match (what, load) {
         (0, false) => {
@@ -2118,8 +2116,7 @@ extern "C" fn after_load_searches() {
 /// # Safety
 /// `p` a live manager, `file` an open `FILE*`.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_path_manager_dump_file(p: *mut EePathManager, what: i32, file: *mut c_void) {
+pub unsafe fn ee_path_manager_dump_file(p: *mut EePathManager, what: i32, file: *mut c_void) {
     let s = dump_text(p, what);
     if !s.is_empty() {
         libc::fwrite(s.as_ptr().cast(), 1, s.len(), file.cast());

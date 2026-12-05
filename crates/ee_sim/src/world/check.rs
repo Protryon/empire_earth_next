@@ -231,8 +231,7 @@ const EE_WORLD_VIEW_CHECK_TAG: u32 = 0x4b43_5756;
 ///
 /// # Safety
 /// `world` is the live world (`&gWorld`); the caller holds it (the physics thread at its tick).
-#[no_mangle]
-pub unsafe extern "C" fn ee_world_view_check(world: u64, ticks: u32) {
+pub unsafe fn ee_world_view_check(world: u64, ticks: u32) {
     if !crate::app::capture_record::active() || !crate::app::capture_record::keeps(EE_WORLD_VIEW_CHECK_TAG) {
         return;
     }

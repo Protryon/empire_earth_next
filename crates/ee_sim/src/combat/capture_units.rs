@@ -170,16 +170,14 @@ mod game {
     }
 
     /// `EECombatCaptureShot(func, unit, before)` (CBSO).
-    #[no_mangle]
-    pub extern "C" fn ee_combat_capture_shot(func: u32, unit: u64, before: u32) {
+    pub fn ee_combat_capture_shot(func: u32, unit: u64, before: u32) {
         if active() {
             with_facts(unit, |_, u| fold(EE_COMBAT_FOLD_SHOTS, &bytes(&shot_words(func, &u, before))));
         }
     }
 
     /// `EECombatCaptureXAction(func, unit, target, before)` (CBXA; `target` 0: none).
-    #[no_mangle]
-    pub extern "C" fn ee_combat_capture_x_action(func: u32, unit: u64, target: u64, before: u32) {
+    pub fn ee_combat_capture_x_action(func: u32, unit: u64, target: u64, before: u32) {
         if active() {
             with_facts(unit, |t, u| {
                 // SAFETY: the caller's live target (or 0)

@@ -1202,15 +1202,7 @@ pub mod game {
     ///
     /// # Safety
     /// `player` a live player; `a` the member's object where it takes one; `swaps` `n` pairs.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_player_body(
-        player: *mut c_void,
-        what: u32,
-        a: u64,
-        b: i64,
-        c: i64,
-        f: f32,
-    ) -> i64 {
+    pub unsafe fn ee_units_player_body(player: *mut c_void, what: u32, a: u64, b: i64, c: i64, f: f32) -> i64 {
         run(&mut GameGroups, player as u64, what, a, b, c, f)
     }
 
@@ -1218,8 +1210,7 @@ pub mod game {
     ///
     /// # Safety
     /// `player` a live player; `swaps` `n` (old, new) unit pairs, the data of `vector`.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_player_units_swapped(
+    pub unsafe fn ee_units_player_units_swapped(
         player: *mut c_void,
         swaps: *const [*mut c_void; 2],
         n: usize,
