@@ -483,20 +483,14 @@ mod tests {
         let g = &mut loc as *mut EeUnitsGoalBase;
         let h = g as usize as u64;
         crate::units::location::put(h, EeUnitsLocationGoal { yaw: 0.25, ..Default::default() });
-        // SAFETY: a local goal head (no body asked)
-        unsafe {
-            ee_units_goal_set_location_point_any(g, 1.0, 2.0, 3.0);
-            assert_eq!(ee_units_goal_location_point_any(g), Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 });
-            assert_eq!(ee_units_goal_location_yaw_any(g), 0.25);
-            assert_eq!(ee_units_goal_location_point_any(core::ptr::null()), Ge3DPoint::default());
-            assert_eq!(ee_units_goal_location_yaw_any(core::ptr::null()), 0.0);
-        }
+        ee_units_goal_set_location_point_any(g, 1.0, 2.0, 3.0);
+        assert_eq!(ee_units_goal_location_point_any(g), Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 });
+        assert_eq!(ee_units_goal_location_yaw_any(g), 0.25);
+        assert_eq!(ee_units_goal_location_point_any(core::ptr::null()), Ge3DPoint::default());
+        assert_eq!(ee_units_goal_location_yaw_any(core::ptr::null()), 0.0);
         let other = EeUnitsGoalBase { kind: 9, ..Default::default() };
-        // SAFETY: as above
-        unsafe {
-            ee_units_goal_set_location_point_any(&other, 7.0, 7.0, 7.0);
-            assert_eq!(ee_units_goal_location_point_any(&other), Ge3DPoint::default());
-        }
+        ee_units_goal_set_location_point_any(&other, 7.0, 7.0, 7.0);
+        assert_eq!(ee_units_goal_location_point_any(&other), Ge3DPoint::default());
     }
 
     #[test]

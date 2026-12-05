@@ -149,8 +149,7 @@ fn restore_regions(r: &mut EeAStarCmRecord, block: &[u8]) -> bool {
             saved[1].len()
         ));
     }
-    // SAFETY: the caller's record
-    let r = unsafe { &mut *r };
+    let r = &mut *r;
     r.clearing = info.clearing;
     // an area of the load past the saved counter (a herd or town the saved game did not have) keeps the counter
     let last = r.tables().areas.last().map(|a| a.serial);

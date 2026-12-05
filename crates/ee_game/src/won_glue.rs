@@ -887,8 +887,7 @@ fn lobby_window(op: Op, a: isize) -> isize {
     use ee_won_gui::winobj::{ee_won_win_call, EeWonWinCall as W, EeWonWinField};
     let Some(w) = ee_won_gui::gamewin::parts(LOBBY_WINDOW.load(Ordering::Acquire) as isize) else { return 0 };
     let plat = |c: P, x: isize| {
-        // SAFETY: the window's live platform window (none once freed)
-        (!w.plat.is_null()).then(|| unsafe { ee_won_plat_win(w.plat, c, x, 0, 0, 0) });
+        (!w.plat.is_null()).then(|| ee_won_plat_win(w.plat, c, x, 0, 0, 0));
     };
     // SAFETY: the window's live Rust window
     let win = |c: W, x: isize, y: isize| unsafe { ee_won_win_call(w.win, c, x, y) };

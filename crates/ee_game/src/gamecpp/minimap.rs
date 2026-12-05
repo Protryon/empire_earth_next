@@ -232,6 +232,7 @@ impl MiniMapHost for MiniMapIoHost {
 static LIGHT: Mutex<[f32; 3]> = Mutex::new([0.0; 3]);
 
 /// Frees an `EeAppMiniMap` allocated by [`ee_gamecpp_minimap_construct`].
+#[cfg_attr(test, allow(dead_code))] // its callers, app_direct_ops, are not in the test build
 pub(crate) unsafe fn free_rust(p: *mut EeAppMiniMap) {
     if !p.is_null() {
         drop(unsafe { Box::from_raw(p) });

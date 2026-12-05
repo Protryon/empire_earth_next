@@ -562,8 +562,7 @@ pub(crate) mod views {
             EE_UNITS_UB_FIRST_UNIT => unsafe { (*crate::world::player_fields::objects_of(a as u64)).mFirstUnit as i64 },
             EE_UNITS_UB_NEXT_UNIT => ptr(a, l.unit_next()),
             EE_UNITS_UB_TILE_NODE => ptr(a, l.unit_tile_node()),
-            // SAFETY: a live goal (the C++ statement read its kind)
-            EE_UNITS_UB_GOAL_KIND => i64::from(unsafe { crate::units::goal_obj::goal_kind_at(a as usize) }),
+            EE_UNITS_UB_GOAL_KIND => i64::from(crate::units::goal_obj::goal_kind_at(a as usize)),
             EE_UNITS_UB_COMMAND => {
                 let command = cf(a).mCommand as usize;
                 if command == 0 {

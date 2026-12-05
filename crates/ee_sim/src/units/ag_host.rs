@@ -141,8 +141,7 @@ impl AgHost for AgGame {
             t.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
             f.mOrientation = t.m;
         }
-        // SAFETY: the group's live formation and units
-        let slots = unsafe { formation_arrange(formation, g) };
+        let slots = formation_arrange(formation, g);
         slots.into_iter().map(|s| Slot { position: s.position, unit: s.unit as u64, heading: s.heading }).collect()
     }
     fn new_group(&mut self, g: u64) -> u64 {
@@ -230,10 +229,7 @@ impl AgHost for AgGame {
     }
     fn queue_add(&mut self, u: u64, goal: u64, q: u32) {
         // `mGoalQueues[q].Add(goal)` (goals.rs)
-        // SAFETY: the unit's live queue (the C++ indexed it unchecked)
-        unsafe {
-            crate::units::goals::ee_units_gq_goal_op(crate::units::goals::unit_queues(u)[q as usize], 0, 0, goal)
-        };
+        crate::units::goals::ee_units_gq_goal_op(crate::units::goals::unit_queues(u)[q as usize], 0, 0, goal);
         self.op(EE_UNITS_AG_REFRESH_GOALS, u, 0, 0, 0);
         self.op(EE_UNITS_AG_REFRESH_ACTIVE_GOAL, u, 0, 0, 0);
     }

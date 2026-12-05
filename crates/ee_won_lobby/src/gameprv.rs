@@ -1938,17 +1938,14 @@ pub(crate) fn dlglogic_op(op: crate::dlglogic::EeWonDlgLogicOp, a: isize, b: isi
         O::WindowCreatePopup => {
             if let Some(p) = gamewin::parts(a) {
                 let rect: [i32; 4] = [0, 0, 100, 100];
-                // SAFETY: live `EeWonPlatWin*` and 4-int rect
-                unsafe {
-                    ee_won_gui::platwin::ee_won_plat_win(
-                        p.plat,
-                        ee_won_gui::platwin::EeWonPlatWinCall::Create,
-                        rect.as_ptr() as isize,
-                        0,
-                        0,
-                        0,
-                    );
-                }
+                ee_won_gui::platwin::ee_won_plat_win(
+                    p.plat,
+                    ee_won_gui::platwin::EeWonPlatWinCall::Create,
+                    rect.as_ptr() as isize,
+                    0,
+                    0,
+                    0,
+                );
             }
             0
         }

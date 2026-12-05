@@ -235,14 +235,8 @@ impl UuHost for Game {
         unsafe { crate::units::cu_fwd_view::is_foundation(obj) != 0 }
     }
     fn can_move_on_terrain(&mut self, class_obj: u64, unit: u64, terrain: i32) -> bool {
-        // SAFETY: as passable_by (the class's record, the unit's stats or none)
-        unsafe {
-            crate::units::cls_answers::ee_units_cls_can_move_on_terrain(
-                class_fields(class_obj),
-                stats_of(unit),
-                terrain,
-            ) != 0
-        }
+        crate::units::cls_answers::ee_units_cls_can_move_on_terrain(class_fields(class_obj), stats_of(unit), terrain)
+            != 0
     }
     fn passable_flags(&mut self, class_obj: u64, unit: u64) -> i32 {
         // SAFETY: as passable_by

@@ -475,7 +475,7 @@ mod tests {
 
     #[test]
     fn a_node_s_state() {
-        let mut n = EeTechNodeFields {
+        let n = EeTechNodeFields {
             mIsResearched: true,
             mIsAllowed: true,
             mPrerequisiteFlags: 6,
