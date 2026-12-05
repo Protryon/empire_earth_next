@@ -2639,8 +2639,12 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
                     a,
                     crate::world::layout::layout().class_links as usize,
                 ))
-                .mDamageEffect as *const ee_data::tables::EeDataGraphicEffectFields;
-                i64::from((*fx).mParam2.to_bits())
+                .mDamageEffect as u64;
+                let fields = &*at::<ee_data::tables::EeDataGraphicEffectFields>(
+                    fx,
+                    crate::world::layout::layout().graphic_effect_fields as usize,
+                );
+                i64::from(fields.mParam2.to_bits())
             }
             EE_UNITS_UB_CREATE_DAMAGE_EFFECT => {
                 let fx = (*at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(
