@@ -315,8 +315,6 @@ pub extern "C" fn ee_gamecpp_msg_export_size(message: *mut c_void) -> c_ulong {
     (if fixed != 0 { fixed } else { unsafe { ee_netmsg_export_size(class, slots.as_ptr(), n) } }) as c_ulong
 }
 
-/// EEMessage::ImportMessage: the codec's import into the members.
-///
 // ---- EEMRecord (p the record as an NEMessage*)
 
 /// Member `index`'s address in the record, its kind and size verified (EEMRecord::Field).

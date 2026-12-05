@@ -79,7 +79,7 @@ pub unsafe extern "C" fn ee_astar_continent_shore_next_to(
     push: extern "C" fn(*mut c_void, c_long, c_long),
 ) {
     for t in shore(h).iter().rev() {
-        if id == 0 || cm_queries::is_next_to_area(&*record(), t.x, t.y, id) {
+        if id == 0 || cm_queries::is_next_to_area(record(), t.x, t.y, id) {
             push(ctx, t.x, t.y);
         }
     }

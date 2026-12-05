@@ -461,16 +461,7 @@ pub fn step(w: &[String]) -> Step {
             // gate PLAYER TECHNOLOGY X Y DIRECTION
             let a = x::sea_new(SEA_PLACE_GATE, 0, &[]);
             // SAFETY: the action's Rust record
-            {
-                x::ee_screens_sew_gate(
-                    x::sea_action(a),
-                    l(3) as i32,
-                    l(4) as i32,
-                    l(1) as i32,
-                    l(2) as i32,
-                    l(5) as i32,
-                )
-            };
+            x::ee_screens_sew_gate(x::sea_action(a), l(3) as i32, l(4) as i32, l(1) as i32, l(2) as i32, l(5) as i32);
             x::deref(a);
         }),
         "quicksave" => Box::new(|_: &mut Vec<String>| {

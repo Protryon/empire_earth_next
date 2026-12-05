@@ -1132,7 +1132,7 @@ impl crate::handles::Handled for EeWonPlatWm {
 
 #[no_mangle]
 pub extern "C" fn ee_won_plat_wm_new(me: *mut c_void, host: EeWonPlatWmHost) -> *mut EeWonPlatWm {
-    crate::handles::insert(EeWonPlatWm::new(me, host)) as *mut EeWonPlatWm
+    crate::handles::insert(EeWonPlatWm::new(me, host))
 }
 
 /// The manager's destruction.

@@ -141,17 +141,17 @@ pub fn clear_unit_a() {
 
 /// `ClearUnitB`.
 pub fn clear_unit_b() {
-    with_camera(|c, h| camera::clear_unit_b(c, h));
+    with_camera(camera::clear_unit_b);
 }
 
 /// `ResetPath`.
 pub fn reset_path() {
-    with_camera(|c, h| camera::reset_path(c, h));
+    with_camera(camera::reset_path);
 }
 
 /// `StartPath`.
 pub fn start_path() {
-    with_camera(|c, h| camera::start_path(c, h));
+    with_camera(camera::start_path);
 }
 
 /// `MoveTo`.

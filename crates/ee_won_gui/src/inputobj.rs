@@ -252,7 +252,7 @@ impl EeWonInput {
                 let e = crate::guistrobj::ee_won_gstr_empty();
                 // SAFETY: the live shared text
                 unsafe { crate::guistrobj::gstr_ref(e) };
-                e as *mut crate::guistrobj::EeWonGstr
+                e
             }),
         }
     }

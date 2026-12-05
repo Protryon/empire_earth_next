@@ -460,7 +460,7 @@ pub fn game_count_frame() -> bool {
 
 /// `gAmbientSoundManager.Update()`: one ambient update (the render objects' frame, when one is due).
 pub fn game_update() {
-    with_game(|m, c, h| ambient::update(m, c, h));
+    with_game(ambient::update);
 }
 
 /// `gAmbientSoundManager.Restart()`: unpaused, the next update straight away.
