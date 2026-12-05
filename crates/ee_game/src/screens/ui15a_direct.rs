@@ -1930,7 +1930,7 @@ pub(crate) fn pt_face_texture(p: usize) {
     let (bmp, btn) = with_rec!(p, Portrait, crate::screens::hud_fields::EeScreensPortraitFields, |f| {
         (f.mPortrait as usize, f.mButton as usize)
     });
-    crate::screens::obj_direct::bitmap_set_texture(bmp, button_texture(btn), screen_index());
+    crate::screens::obj_direct::bitmap_set_texture(bmp, button_texture(btn), screen_index() as u32);
 }
 
 pub(crate) fn pt_face_bitmap(p: usize) {
@@ -2361,7 +2361,7 @@ pub(crate) fn mf_info_set_face(call: usize, bitmap: usize, portrait: usize) {
         true,
         bitmap as *mut c_void,
         (&rect as *const ee_ui::rect::UiRect).cast(),
-        scr,
+        scr as c_ulong,
     );
 }
 
@@ -3107,7 +3107,7 @@ pub(crate) fn sb_stretch(call: usize, icon: i64, rectangle: i64, ctl: i64) {
     // SAFETY: live icon bitmap (`GEBitmap` derives from `UReferenceCounter`; `mRust` via `cppobj::counted`)
     unsafe {
         let bmp_rust = cppobj::counted::<ee_render::ge::bmpobj::EeGeBitmap>((*ib).mBitmap as usize);
-        ee_render::ge::bmpobj::ee_ge_bmp_stretch(bmp_rust, &icon_rect, &icon_rect, &(*ib).mRectangle, scr);
+        ee_render::ge::bmpobj::ee_ge_bmp_stretch(bmp_rust, &icon_rect, &icon_rect, &(*ib).mRectangle, scr as c_ulong);
     }
 }
 
@@ -3238,7 +3238,7 @@ fn sbt_object_icon(call: usize, face: bool) {
         face,
         icon,
         (&rect as *const ee_ui::rect::UiRect).cast(),
-        scr,
+        scr as c_ulong,
     );
 }
 
@@ -3364,7 +3364,7 @@ pub(crate) fn um_base_mouse(call: *mut c_void) -> i64 {
 /// `UMG(manager)->RegisterControlEventCallback(EECreateGameEvent)`.
 pub(crate) fn um_register_game_event(manager: usize) {
     extern "C" fn cb(form: usize, id: c_ulong) -> usize {
-        crate::screens::ui_manager_calls::game_event(&mut crate::screens::game_cpp::Ffi, form, id)
+        crate::screens::ui_manager_calls::game_event(&mut crate::screens::game_cpp::Ffi, form, id as u32)
     }
     direct::manager_call(manager as *mut c_void, M::RegisterControlCallback, cb as *const () as usize as isize, 0, 0);
 }
@@ -3372,7 +3372,7 @@ pub(crate) fn um_register_game_event(manager: usize) {
 /// `UMG(manager)->RegisterControlEventCallback(EECreateWonNetServerSelectEvent)`.
 pub(crate) fn um_register_wns_event(manager: usize) {
     extern "C" fn cb(_form: usize, id: c_ulong) -> usize {
-        crate::screens::ui_manager_calls::wns_event(&mut crate::screens::game_cpp::Ffi, id)
+        crate::screens::ui_manager_calls::wns_event(&mut crate::screens::game_cpp::Ffi, id as u32)
     }
     direct::manager_call(manager as *mut c_void, M::RegisterControlCallback, cb as *const () as usize as isize, 0, 0);
 }
@@ -3380,7 +3380,7 @@ pub(crate) fn um_register_wns_event(manager: usize) {
 /// `UMG(manager)->RegisterFormEventCallback(EECreateFormEvent)`.
 pub(crate) fn um_register_form_event(manager: usize) {
     extern "C" fn cb(_manager: usize, id: c_ulong) -> usize {
-        crate::screens::ui_manager_calls::form_event(&mut crate::screens::game_cpp::Ffi, id)
+        crate::screens::ui_manager_calls::form_event(&mut crate::screens::game_cpp::Ffi, id as u32)
     }
     direct::manager_call(manager as *mut c_void, M::RegisterFormCallback, cb as *const () as usize as isize, 0, 0);
 }
@@ -3720,7 +3720,7 @@ pub(crate) fn ug_save_scenario() -> i64 {
         ee_ustring_init_text(dir.rec, c"data\\Scenarios\\".as_ptr());
         let r = crate::gamecpp::persist_save::ee_gamecpp_ps_save_game(
             (&name as *const EeUStringObj).cast(),
-            ee_base::time::ee_time_get(),
+            ee_base::time::ee_time_get() as c_ulong,
             true,
             (&dir as *const EeUStringObj).cast(),
         ) as i64;

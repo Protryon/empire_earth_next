@@ -278,11 +278,11 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
             crate::civilization::ee_gamecpp_civ_add_points(civ.cast(), a[1] as c_long);
         }
         EE_SCENARIO_WX_TRUMPETS => {
-            let s = crate::preload_media::sound_get(ee_sim::game_ids::EESoundID::kSoundTrumpets as u32);
+            let s = crate::preload_media::sound_get(ee_sim::game_ids::EESoundID::kSoundTrumpets as c_ulong);
             return Some((s != 0) as i64);
         }
         EE_SCENARIO_WX_TRUMPETS_PLAY => {
-            let s = crate::preload_media::sound_get(ee_sim::game_ids::EESoundID::kSoundTrumpets as u32);
+            let s = crate::preload_media::sound_get(ee_sim::game_ids::EESoundID::kSoundTrumpets as c_ulong);
             // SAFETY: live sound object
             unsafe { crate::preload_media::ee_preload_play_sound(s as *mut c_void, 1.0, 0.0, 1.0) };
         }
@@ -321,7 +321,7 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
             }
         }
         EE_SCENARIO_WY_SOUND_OBJECT => {
-            return Some(crate::preload_media::sound_get(a[0] as c_ulong as u32) as usize as i64);
+            return Some(crate::preload_media::sound_get(a[0] as u32 as c_ulong) as usize as i64);
         }
         EE_SCENARIO_WY_SOUND_PLAY => {
             // SAFETY: live sound object
