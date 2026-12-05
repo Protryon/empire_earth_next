@@ -579,7 +579,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
         Op::FxCalamityClassTarget => {
             // SAFETY: c.h is a live EECalamityClass*
             let kind = unsafe { (*rec::kl_fields(c.h as usize)).mClassEnum };
-            ee_sim::tech::calamity_class::ee_calamity_class_target_kind(kind) as c_long as i64
+            ee_sim::tech::calamity_class::ee_calamity_class_target_kind(kind as i32) as c_long as i64
         }
         // ---- WON lobby & GUI walk
         Op::FxLobbyOpen => i64::from(crate::won_glue::ee_app_won_lobby_state(0)),
@@ -959,7 +959,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
         O::ClassStep => {
             let pm = rec::uc_links(p).mPhysicsModel as *const c_long;
             // SAFETY: pm is a live EEPhysicsModel* (mKind is its first field) and a[0] is a live EEComplexUnit*
-            unsafe { sys::ee_units_pm_step0(*pm, a[0] as *mut c_void) };
+            unsafe { sys::ee_units_pm_step0(*pm as i32, a[0] as *mut c_void) };
             0
         }
         O::GroupCommandSweep => {
