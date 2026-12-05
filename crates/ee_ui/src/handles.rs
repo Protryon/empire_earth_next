@@ -1,11 +1,12 @@
 //! Safe 1-based handle tables for opaque `ee_ui` objects.
 //!
 //! Public entry points expose opaque `*mut T` / `*const T` handles so callers outside `ee_ui`
-//! keep their existing signatures. Internally each handle is a 1-based index into a `Mutex`-backed
-//! `Vec<Option<Arc<T>>>`: `0` (null) is always invalid, lookups clone the `Arc<T>` and drop the
-//! table lock immediately so re-entrant UI calls never deadlock, and destruction simply takes the
-//! slot out of the table.
+//! keep their existing signatures. Internally each handle is a key of a `Mutex`-backed map of
+//! `Arc<T>`, never reused (a stale handle finds nothing): `0` (null) is always invalid, lookups clone
+//! the `Arc<T>` and drop the table lock immediately so re-entrant UI calls never deadlock, and
+//! destruction simply takes the entry out of the table.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// A `Send + Sync` cell backed by a `Mutex`, drop-in replacement for `Cell`/`RefCell` inside
@@ -57,48 +58,62 @@ impl<T> SyncCell<T> {
     }
 }
 
-/// A 1-based handle table storing `Arc<T>` objects.
+/// A handle table storing `Arc<T>` objects under non-zero handles that are never reused: each insert takes the
+/// next number, so a stale handle (its object removed) finds nothing instead of a later object in the same slot.
 pub(crate) struct HandleTable<T> {
-    slots: Mutex<Vec<Option<Arc<T>>>>,
+    inner: Mutex<Inner<T>>,
+}
+
+struct Inner<T> {
+    next: usize,
+    items: BTreeMap<usize, Arc<T>>,
 }
 
 impl<T> HandleTable<T> {
     /// Creates an empty handle table.
     pub(crate) const fn new() -> Self {
-        Self { slots: Mutex::new(Vec::new()) }
+        Self { inner: Mutex::new(Inner { next: 1, items: BTreeMap::new() }) }
     }
 
-    /// Inserts `value` and returns its non-zero 1-based handle encoded as `*mut T`.
+    fn lock(&self) -> MutexGuard<'_, Inner<T>> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Inserts `value` and returns its new non-zero handle encoded as `*mut T`.
     pub(crate) fn insert(&self, value: T) -> *mut T {
-        let mut slots = self.slots.lock().unwrap_or_else(|e| e.into_inner());
-        let arc = Arc::new(value);
-        let id = if let Some((idx, slot)) = slots.iter_mut().enumerate().find(|(_, s)| s.is_none()) {
-            *slot = Some(arc);
-            idx + 1
-        } else {
-            slots.push(Some(arc));
-            slots.len()
-        };
+        let mut g = self.lock();
+        let id = g.next;
+        g.next = id.wrapping_add(1).max(1);
+        g.items.insert(id, Arc::new(value));
         id as *mut T
     }
 
     /// Looks up `handle` and returns a cloned `Arc<T>`, releasing the table lock immediately.
     pub(crate) fn get(&self, handle: *const T) -> Option<Arc<T>> {
-        let id = handle as usize;
-        if id == 0 {
-            return None;
-        }
-        let slots = self.slots.lock().unwrap_or_else(|e| e.into_inner());
-        slots.get(id - 1).and_then(|s| s.as_ref().cloned())
+        self.lock().items.get(&(handle as usize)).cloned()
     }
 
     /// Removes `handle` from the table and returns its `Arc<T>` (if present).
     pub(crate) fn remove(&self, handle: *mut T) -> Option<Arc<T>> {
-        let id = handle as usize;
-        if id == 0 {
-            return None;
-        }
-        let mut slots = self.slots.lock().unwrap_or_else(|e| e.into_inner());
-        slots.get_mut(id - 1).and_then(Option::take)
+        self.lock().items.remove(&(handle as usize))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::HandleTable;
+
+    #[test]
+    fn a_stale_handle_finds_nothing() {
+        let t = HandleTable::new();
+        let a = t.insert(1);
+        assert_eq!(t.get(a).as_deref(), Some(&1));
+        assert!(t.remove(a).is_some());
+        let b = t.insert(2);
+        assert_ne!(a, b);
+        assert!(t.get(a).is_none());
+        assert!(t.remove(a).is_none());
+        assert_eq!(t.get(b).as_deref(), Some(&2));
+        assert!(t.get(core::ptr::null()).is_none());
     }
 }
