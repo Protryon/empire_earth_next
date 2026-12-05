@@ -20,7 +20,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 LOBBY = ROOT / "src" / "Empire Earth" / "WONAPI" / "WONLobby"
 GUI = ROOT / "src" / "Empire Earth" / "WONAPI" / "WONGUI"
 HDR = ROOT / "include" / "rust"
-RS = ROOT / "rust" / "crates"
+RS = ROOT / "crates"
 
 # (the C enum, its generated header, the C++ host files, the Rust answering files and function, values allowed
 # without a case and why)
