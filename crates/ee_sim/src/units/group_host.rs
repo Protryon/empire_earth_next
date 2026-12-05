@@ -333,7 +333,7 @@ impl GroupHost for GameGroups {
     fn subsector_at(&mut self, x: i64, y: i64) -> (i64, i64) {
         // `gContinentManager.GetPathSubSectorAt(x, y)->GetLocation()` (cm_inline.rs; the C++ read it unchecked)
         // SAFETY: the registered manager's record; its live sub sector
-        let sub = crate::astar::cm_inline::ee_astar_cm_sub_sector_at(cm(), x as c_long, y as c_long);
+        let sub = unsafe { crate::astar::cm_inline::ee_astar_cm_sub_sector_at(cm(), x as c_long, y as c_long) };
         let at = sub as usize + crate::astar::objects::LAYOUT.sub_sector;
         // SAFETY: as above
         let l = unsafe { (*(at as *const crate::astar::sector_rec::EeAStarSubSectorRecord)).location };

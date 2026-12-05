@@ -137,7 +137,18 @@ pub unsafe fn new_load(kind: u8, arg: bool, container: u64, handles: &[u64]) -> 
 }
 
 /// `goal->Call(operation, a, b, {{i0, i1, i2}})`.
-pub fn ee_units_goal_call3(op: i32, goal: *const EeUnitsGoalBase, a: u64, b: u64, i0: i64, i1: i64, i2: i64) -> i64 {
+///
+/// # Safety
+/// The pointer arguments are live (the caller's contract).
+pub unsafe fn ee_units_goal_call3(
+    op: i32,
+    goal: *const EeUnitsGoalBase,
+    a: u64,
+    b: u64,
+    i0: i64,
+    i1: i64,
+    i2: i64,
+) -> i64 {
     let mut io = io3(i0, i1, i2);
     // SAFETY: live goal
     unsafe { ee_units_goal_call(op, goal, a, b, &mut io) }
@@ -156,7 +167,10 @@ pub unsafe extern "C" fn ee_units_goal_field(op: i32, goal: *const EeUnitsGoalBa
 }
 
 /// `SetPathAttempts(value)`: the base's `mPathAttempts`, then the kind's operation.
-pub fn ee_units_goal_set_path_attempts(op: i32, goal: *mut EeUnitsGoalBase, value: c_long) {
+///
+/// # Safety
+/// The pointer arguments are live (the caller's contract).
+pub unsafe fn ee_units_goal_set_path_attempts(op: i32, goal: *mut EeUnitsGoalBase, value: c_long) {
     // SAFETY: live writable goal
     unsafe {
         (*goal).path_attempts = value;
@@ -166,7 +180,10 @@ pub fn ee_units_goal_set_path_attempts(op: i32, goal: *mut EeUnitsGoalBase, valu
 
 /// `GetCalamityType(outTileX, outTileY, outTarget)`: the operation's answer (the target its result, the type and
 /// tile in the block), each out pointer written when set.
-pub fn ee_units_goal_calamity_type(
+///
+/// # Safety
+/// The pointer arguments are live (the caller's contract).
+pub unsafe fn ee_units_goal_calamity_type(
     op: i32,
     goal: *const EeUnitsGoalBase,
     out_x: *mut c_long,
@@ -305,7 +322,10 @@ pub unsafe extern "C" fn ee_units_goal_point(
 
 /// `GetExploreTileCenter(outLocation)`: the explored tile's centre into x and y (z kept).
 ///
-pub fn ee_units_goal_explore_center(op: i32, goal: *const EeUnitsGoalBase, point: &mut [f32; 3]) {
+///
+/// # Safety
+/// The pointer arguments are live (the caller's contract).
+pub unsafe fn ee_units_goal_explore_center(op: i32, goal: *const EeUnitsGoalBase, point: &mut [f32; 3]) {
     let mut io = EeUnitsGoalIo::default();
     // SAFETY: live explore goal
     unsafe { ee_units_goal_call(op, goal, 0, 0, &mut io) };
@@ -417,7 +437,10 @@ pub fn is_active(goal: &EeUnitsGoalBase, out: &mut core::ffi::c_ulong) -> bool {
 }
 
 /// `EEUnitGoal::IsActive(out)`.
-pub fn ee_units_goal_is_active(goal: *const EeUnitsGoalBase, out: &mut core::ffi::c_ulong) -> bool {
+///
+/// # Safety
+/// The pointer arguments are live (the caller's contract).
+pub unsafe fn ee_units_goal_is_active(goal: *const EeUnitsGoalBase, out: &mut core::ffi::c_ulong) -> bool {
     // SAFETY: live goal
     is_active(unsafe { &*goal }, out)
 }

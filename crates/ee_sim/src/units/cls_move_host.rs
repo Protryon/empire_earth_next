@@ -391,7 +391,8 @@ impl MoveHost for ClsGame {
         io.h[1] = modifier as u64;
         let v = [from.0 as i64, from.1 as i64, to[0] as i64, to[1] as i64, 0, revs as i64, graph as i64, arg8 as i64];
         io.i[..8].copy_from_slice(&v);
-        crate::astar::pm::path_manager_call(crate::astar::pm::global(), 15, &mut io);
+        // SAFETY: live objects (the caller's)
+        unsafe { crate::astar::pm::path_manager_call(crate::astar::pm::global(), 15, &mut io) };
         // SAFETY: the maker's reference (or null)
         unsafe { ee_astar_modifier_release(modifier) };
     }

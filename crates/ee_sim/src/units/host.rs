@@ -989,7 +989,7 @@ pub mod game {
                 crate::units::goals::unit_queues(crate::units::goal_spec::resolve(unit)).get(queue as usize)
             {
                 // SAFETY: the unit's live queue
-                crate::units::goals::ee_units_gq_clear(*q);
+                unsafe { crate::units::goals::ee_units_gq_clear(*q) };
             }
         }
         fn unit_clear_air_traffic(&mut self, unit: u32) {

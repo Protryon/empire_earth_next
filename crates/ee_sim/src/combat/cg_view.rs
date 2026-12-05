@@ -229,7 +229,10 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
         EE_UNITS_CG_PATH_ATTEMPTS => {
             use crate::units::goal_calls::ee_units_goal_set_path_attempts;
             use crate::units::rust_goal::EE_UNITS_GOAL_SET_PATH_ATTEMPTS;
-            ee_units_goal_set_path_attempts(EE_UNITS_GOAL_SET_PATH_ATTEMPTS, a as usize as *mut _, b as c_long);
+            // SAFETY: live objects (the caller's)
+            unsafe {
+                ee_units_goal_set_path_attempts(EE_UNITS_GOAL_SET_PATH_ATTEMPTS, a as usize as *mut _, b as c_long)
+            };
             0
         }
         EE_UNITS_CG_RELOAD_TIMER => {

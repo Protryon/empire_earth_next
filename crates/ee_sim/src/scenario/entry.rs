@@ -262,13 +262,19 @@ pub extern "C" fn ee_scenario_area_defaults() -> EeScenarioAreaFields {
 }
 
 /// `EESMArea::IsUnset`.
-pub fn ee_scenario_area_is_unset(f: *const EeScenarioAreaFields) -> bool {
+///
+/// # Safety
+/// The pointer arguments are live (the caller's contract).
+pub unsafe fn ee_scenario_area_is_unset(f: *const EeScenarioAreaFields) -> bool {
     // SAFETY: live area record
     unsafe { (*f).is_unset() }
 }
 
 /// `EESMArea::IsOffMap`.
-pub fn ee_scenario_area_is_off_map(f: *const EeScenarioAreaFields) -> bool {
+///
+/// # Safety
+/// The pointer arguments are live (the caller's contract).
+pub unsafe fn ee_scenario_area_is_off_map(f: *const EeScenarioAreaFields) -> bool {
     // SAFETY: live area record
     unsafe { (*f).is_off_map() }
 }

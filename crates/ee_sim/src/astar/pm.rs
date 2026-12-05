@@ -1925,7 +1925,7 @@ unsafe fn with<R>(p: *mut EePathManager, body: impl FnOnce(&mut PathManager, &mu
 ///
 /// # Safety
 /// `p` a live manager, `io` live; the handles live objects of their kinds.
-pub fn path_manager_call(p: *mut EePathManager, what: i32, io: &mut EePathIo) -> i64 {
+pub unsafe fn path_manager_call(p: *mut EePathManager, what: i32, io: &mut EePathIo) -> i64 {
     // SAFETY: live path manager handle
     unsafe {
         with(p, |m, host| {
@@ -2100,7 +2100,8 @@ fn call_global(what: i32) {
     let p = GLOBAL.load(Ordering::Acquire);
     if !p.is_null() {
         let mut io = EePathIo::default();
-        path_manager_call(p, what, &mut io);
+        // SAFETY: live objects (the caller's)
+        unsafe { path_manager_call(p, what, &mut io) };
     }
 }
 

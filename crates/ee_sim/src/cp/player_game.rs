@@ -254,7 +254,8 @@ impl Cp {
         if s.is_null() {
             return name != c"held";
         }
-        crate::ai::units_bind::reflex_on(s, name)
+        // SAFETY: live objects (the caller's)
+        unsafe { crate::ai::units_bind::reflex_on(s, name) }
     }
     /// `EECPUnitsHolds(player, unit)` (`unit` the complex unit; 0: none)
     fn holds(&self, unit: u64) -> bool {
@@ -263,7 +264,8 @@ impl Cp {
             return false;
         }
         let id = unit_view(unit, |u| u.id()).unwrap_or(0);
-        crate::ai::units_bind::holds_id(s, id as c_long)
+        // SAFETY: live objects (the caller's)
+        unsafe { crate::ai::units_bind::holds_id(s, id as c_long) }
     }
     fn scope(&self, method: u32) -> Scope {
         Scope::open(self.me(), method, true)

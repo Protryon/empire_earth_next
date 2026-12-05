@@ -280,7 +280,8 @@ mod game {
         let mut io = crate::astar::pm::EePathIo::default();
         io.h[0] = unit;
         io.i[..values.len()].copy_from_slice(values);
-        crate::astar::pm::path_manager_call(crate::astar::pm::global(), what, &mut io)
+        // SAFETY: live objects (the caller's)
+        unsafe { crate::astar::pm::path_manager_call(crate::astar::pm::global(), what, &mut io) }
     }
 
     /// `EEComplexUnit::RefreshPath`: the unit's pending group path completed (`CompleteAutoPath` of its active
@@ -828,7 +829,10 @@ pub unsafe extern "C" fn ee_units_waypoints_free(list: *mut EeUnitsWaypoints) {
 }
 
 /// `*to = *from` (the deque's assignment).
-pub fn ee_units_waypoints_assign(to: *mut EeUnitsWaypoints, from: *const EeUnitsWaypoints) {
+///
+/// # Safety
+/// The pointer arguments are live (the caller's contract).
+pub unsafe fn ee_units_waypoints_assign(to: *mut EeUnitsWaypoints, from: *const EeUnitsWaypoints) {
     if !std::ptr::eq(to, from) {
         // SAFETY: live waypoint lists
         unsafe { (*to).list.clone_from(&(*from).list) };
@@ -856,13 +860,19 @@ pub unsafe extern "C" fn ee_units_waypoints_at(list: *const EeUnitsWaypoints, i:
 }
 
 /// Appends a waypoint as it is (a load's).
-pub fn ee_units_waypoints_push(list: *mut EeUnitsWaypoints, w: &EeUnitsWaypoint) {
+///
+/// # Safety
+/// The pointer arguments are live (the caller's contract).
+pub unsafe fn ee_units_waypoints_push(list: *mut EeUnitsWaypoints, w: &EeUnitsWaypoint) {
     // SAFETY: live waypoint list
     unsafe { (*list).push_back(*w) }
 }
 
 /// Empties the list (the unit's reset; `DropPath` is [`ee_units_waypoints_drop`]).
-pub fn ee_units_waypoints_clear(list: *mut EeUnitsWaypoints) {
+///
+/// # Safety
+/// The pointer arguments are live (the caller's contract).
+pub unsafe fn ee_units_waypoints_clear(list: *mut EeUnitsWaypoints) {
     // SAFETY: live waypoint list
     unsafe { (*list).clear() }
 }

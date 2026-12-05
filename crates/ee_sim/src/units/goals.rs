@@ -475,13 +475,19 @@ pub unsafe extern "C" fn ee_units_gq_free(q: *mut EeUnitsGoalQueue) {
 
 /// `Clear()`.
 ///
-pub fn ee_units_gq_clear(q: *mut EeUnitsGoalQueue) {
+///
+/// # Safety
+/// The pointer arguments are live (the caller's contract).
+pub unsafe fn ee_units_gq_clear(q: *mut EeUnitsGoalQueue) {
     // SAFETY: live queue
     unsafe { EeUnitsGoalQueue::clear(q, &mut Goals) };
 }
 
 /// `mUnit`.
-pub fn ee_units_gq_unit(q: *const EeUnitsGoalQueue) -> u64 {
+///
+/// # Safety
+/// The pointer arguments are live (the caller's contract).
+pub unsafe fn ee_units_gq_unit(q: *const EeUnitsGoalQueue) -> u64 {
     // SAFETY: live queue
     unsafe { (*q).unit }
 }
@@ -509,7 +515,10 @@ pub unsafe extern "C" fn ee_units_gq_get(q: *const EeUnitsGoalQueue, index: usiz
 
 /// The deque's edits (no goal deleted or owned): 0 `push_back`, 1 `push_front`, 2 `pop_back`, 3 `pop_front`,
 /// 4 `insert(index)`, 5 `erase(index .. index + count)`, 6 `clear`, 7 `resize(index, goal)`, 8 `Set(index, goal)`.
-pub fn ee_units_gq_edit(q: *mut EeUnitsGoalQueue, edit: i32, index: usize, count: usize, goal: u64) {
+///
+/// # Safety
+/// The pointer arguments are live (the caller's contract).
+pub unsafe fn ee_units_gq_edit(q: *mut EeUnitsGoalQueue, edit: i32, index: usize, count: usize, goal: u64) {
     // SAFETY: live queue
     let goals = unsafe { &mut (*q).goals };
     match edit {
@@ -541,7 +550,10 @@ pub fn ee_units_gq_edit(q: *mut EeUnitsGoalQueue, edit: i32, index: usize, count
 
 /// The container's goal operations, the unit owning what it adds: 0 `Add` (push_back), 1 `AddFront`, 2
 /// `Insert(index)`, 3 `PopBack` (deleted), 4 `PopFront` (deleted).
-pub fn ee_units_gq_goal_op(q: *mut EeUnitsGoalQueue, op: i32, index: usize, goal: u64) {
+///
+/// # Safety
+/// The pointer arguments are live (the caller's contract).
+pub unsafe fn ee_units_gq_goal_op(q: *mut EeUnitsGoalQueue, op: i32, index: usize, goal: u64) {
     let w = &mut Goals;
     match op {
         0..=2 => {
@@ -583,7 +595,10 @@ pub unsafe extern "C" fn ee_units_gq_timer(q: *mut EeUnitsGoalQueue, op: i32, ti
 }
 
 /// `EEGoalQueueContainer::Save(major, minor, file)` (`save` over the C++ file): the status.
-pub fn ee_units_gq_save_file(
+///
+/// # Safety
+/// The pointer arguments are live (the caller's contract).
+pub unsafe fn ee_units_gq_save_file(
     q: *const EeUnitsGoalQueue,
     file: *mut std::ffi::c_void,
     major: c_ulong,
@@ -595,7 +610,10 @@ pub fn ee_units_gq_save_file(
 }
 
 /// `EEGoalQueueContainer::Load(major, minor, file)` (`load` over the C++ file): the status.
-pub fn ee_units_gq_load_file(
+///
+/// # Safety
+/// The pointer arguments are live (the caller's contract).
+pub unsafe fn ee_units_gq_load_file(
     q: *mut EeUnitsGoalQueue,
     file: *mut std::ffi::c_void,
     major: c_ulong,

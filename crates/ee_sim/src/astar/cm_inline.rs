@@ -62,14 +62,20 @@ pub unsafe extern "C" fn ee_astar_cm_continent_id_at(r: *const EeAStarCmRecord, 
 }
 
 /// `GetContinentID(unit)`: the id at the unit's tile (0 off the grid).
-pub fn ee_astar_cm_unit_continent_id(r: *const EeAStarCmRecord, unit: u64) -> u16 {
+///
+/// # Safety
+/// The pointer arguments are live (the caller's contract).
+pub unsafe fn ee_astar_cm_unit_continent_id(r: *const EeAStarCmRecord, unit: u64) -> u16 {
     let (x, y) = unit_tile(unit);
     // SAFETY: live continent manager record
     unsafe { cm_io::continent_id_at(rec(r), x, y) }
 }
 
 /// `GetContinentAt(x, y)`: the continent at the tile (0 if none).
-pub fn ee_astar_cm_continent_at(r: *const EeAStarCmRecord, x: c_long, y: c_long) -> u64 {
+///
+/// # Safety
+/// The pointer arguments are live (the caller's contract).
+pub unsafe fn ee_astar_cm_continent_at(r: *const EeAStarCmRecord, x: c_long, y: c_long) -> u64 {
     // SAFETY: live continent manager record
     unsafe {
         let r = rec(r);
@@ -78,9 +84,13 @@ pub fn ee_astar_cm_continent_at(r: *const EeAStarCmRecord, x: c_long, y: c_long)
 }
 
 /// `GetContinentAt(unit)`: the continent at the unit's tile (0 off the grid or none).
-pub fn ee_astar_cm_unit_continent_at(r: *const EeAStarCmRecord, unit: u64) -> u64 {
+///
+/// # Safety
+/// The pointer arguments are live (the caller's contract).
+pub unsafe fn ee_astar_cm_unit_continent_at(r: *const EeAStarCmRecord, unit: u64) -> u64 {
     let (x, y) = unit_tile(unit);
-    ee_astar_cm_continent_at(r, x, y)
+    // SAFETY: live objects (the caller's)
+    unsafe { ee_astar_cm_continent_at(r, x, y) }
 }
 
 /// `GetContinent(unit, kind)`: the region id of kind `kind` at the unit's tile (with its CNTQ record).
@@ -105,7 +115,10 @@ pub unsafe extern "C" fn ee_astar_cmq_unit_area_at(r: *const EeAStarCmRecord, ki
 }
 
 /// `GetPathSubSectorAt(x, y)`: the sub sector at the tile (0 if none).
-pub fn ee_astar_cm_sub_sector_at(r: *const EeAStarCmRecord, x: c_long, y: c_long) -> u64 {
+///
+/// # Safety
+/// The pointer arguments are live (the caller's contract).
+pub unsafe fn ee_astar_cm_sub_sector_at(r: *const EeAStarCmRecord, x: c_long, y: c_long) -> u64 {
     // SAFETY: live continent manager record
     unsafe {
         let r = rec(r);

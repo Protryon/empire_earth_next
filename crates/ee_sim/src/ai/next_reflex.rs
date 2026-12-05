@@ -96,12 +96,14 @@ fn reflex_on(me: *mut c_void, name: &CStr) -> bool {
     if u.is_null() {
         return name != c"held";
     }
-    crate::ai::units_bind::reflex_on(u, name)
+    // SAFETY: live objects (the caller's)
+    unsafe { crate::ai::units_bind::reflex_on(u, name) }
 }
 
 fn holds(me: *mut c_void, id: c_long) -> bool {
     let u = units_state_of(me);
-    !u.is_null() && crate::ai::units_bind::holds_id(u, id)
+    // SAFETY: live objects (the caller's)
+    !u.is_null() && unsafe { crate::ai::units_bind::holds_id(u, id) }
 }
 
 /// The orders (`ClearGoalQueue(0)`, `SetGoal(...)`, `StartAction(kActionPrepareToMove)`, `ActionChanged`; with

@@ -147,12 +147,16 @@ pub unsafe extern "C" fn ee_units_cls_can_enter(
     u8::from(unsafe { can_enter(&*c, &*other) })
 }
 
-pub fn ee_units_cls_num_goal_queues(c: *const EeUnitsUnitClassFields) -> i32 {
+/// # Safety
+/// The pointer arguments are live (the caller's contract).
+pub unsafe fn ee_units_cls_num_goal_queues(c: *const EeUnitsUnitClassFields) -> i32 {
     // SAFETY: live class record
     num_goal_queues(unsafe { &*c })
 }
 
-pub fn ee_units_cls_passable_flags(
+/// # Safety
+/// The pointer arguments are live (the caller's contract).
+pub unsafe fn ee_units_cls_passable_flags(
     c: *const EeUnitsUnitClassFields,
     stats: *const EeUnitsUnitClassUpgradeFields,
 ) -> i32 {
@@ -160,7 +164,9 @@ pub fn ee_units_cls_passable_flags(
     unsafe { passable_flags(&*c, stats.as_ref()) }
 }
 
-pub fn ee_units_cls_can_move_on_terrain(
+/// # Safety
+/// The pointer arguments are live (the caller's contract).
+pub unsafe fn ee_units_cls_can_move_on_terrain(
     c: *const EeUnitsUnitClassFields,
     stats: *const EeUnitsUnitClassUpgradeFields,
     terrain: i32,

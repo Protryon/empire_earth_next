@@ -675,7 +675,10 @@ unsafe fn st<'a>(s: *mut c_void) -> &'a mut UnitsState {
 }
 
 /// `EECPUnitsHoldsID`.
-pub fn holds_id(s: *mut c_void, id: c_long) -> bool {
+///
+/// # Safety
+/// The pointer arguments are live (the caller's contract).
+pub unsafe fn holds_id(s: *mut c_void, id: c_long) -> bool {
     // SAFETY: live state
     unsafe { st(s) }.held.contains(&id)
 }
@@ -694,7 +697,10 @@ pub unsafe extern "C" fn ee_ai_units_held(s: *mut c_void, out: *mut c_long, cap:
 }
 
 /// `EECPUnitsReflexOn` of a state: "held" (off by default), "naval_flee", "danger", "militia"; others true.
-pub fn reflex_on(s: *mut c_void, name: &CStr) -> bool {
+///
+/// # Safety
+/// The pointer arguments are live (the caller's contract).
+pub unsafe fn reflex_on(s: *mut c_void, name: &CStr) -> bool {
     // SAFETY: live state
     let s = unsafe { st(s) };
     match name.to_bytes() {
@@ -892,13 +898,19 @@ pub unsafe extern "C" fn ee_ai_units_on_taken(s: *mut c_void, me: *mut c_void, u
 }
 
 /// One swap of `EECPUnitsOnSwapped`.
-pub fn on_swap(s: *mut c_void, old: c_long, new: c_long, new_mine: bool, new_type: c_long, now: c_long) {
+///
+/// # Safety
+/// The pointer arguments are live (the caller's contract).
+pub unsafe fn on_swap(s: *mut c_void, old: c_long, new: c_long, new_mine: bool, new_type: c_long, now: c_long) {
     // SAFETY: live state
     unsafe { st(s) }.on_swap(old, new, new_mine, new_type, now);
 }
 
 /// The swaps' end: forwarding entries past their life go.
-pub fn forward_expire(s: *mut c_void, now: c_long) {
+///
+/// # Safety
+/// The pointer arguments are live (the caller's contract).
+pub unsafe fn forward_expire(s: *mut c_void, now: c_long) {
     // SAFETY: live state
     unsafe { st(s) }.forward_expire(now);
 }
