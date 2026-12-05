@@ -93,59 +93,47 @@ impl RuleNumberC {
     }
 }
 
-/// `EERuleList<T>` (ee/EERules.h): a view of a list the store owns.
-#[repr(C)]
+/// A view of a mirrored rules list.
 pub struct RuleListC<T> {
-    pub data: *const T,
+    pub data: Vec<T>,
     pub size: usize,
 }
 
-/// `EERuleText` (ee/EERules.h): a NUL-terminated text the store owns, its length without the NUL.
-#[repr(C)]
+/// A NUL-terminated mirrored rules text and its length without the NUL.
 pub struct RuleTextC {
-    pub data: *const u8,
+    pub data: Vec<u8>,
     pub size: usize,
 }
 
 impl<T> RuleListC<T> {
     /// A list of nothing.
     pub const fn empty() -> RuleListC<T> {
-        RuleListC { data: std::ptr::null(), size: 0 }
+        RuleListC { data: Vec::new(), size: 0 }
     }
 }
 
 /// The media of an epoch the rules do not hold (the C++ `EERules::Epoch` over no epochs): the defaults, no songs
 /// and no removal effects.
 pub fn epoch_none() -> EEEpochMedia {
-    let mut media = EpochMedia::default().mirror(&mut MirrorStore::default());
+    let mut media = EpochMedia::default().mirror(&mut MirrorStore);
     media.mMusic = RuleListC::empty();
     media.mRemovalEffects = RuleListC::empty();
     media
 }
 
-/// The storage the C++ mirror's lists and texts point into.
+/// Builder passed to generated `mirror()` methods.
 #[derive(Default)]
-pub struct MirrorStore {
-    blocks: Vec<Box<dyn std::any::Any + Send>>,
-}
-
-// SAFETY: the raw pointers in the mirror types point into boxed vectors the store owns; nothing aliases them mutably.
-unsafe impl<T> Send for RuleListC<T> {}
-// SAFETY: as RuleListC's.
-unsafe impl Send for RuleTextC {}
+pub struct MirrorStore;
 
 impl MirrorStore {
-    pub fn list<T: Send + 'static>(&mut self, v: Vec<T>) -> RuleListC<T> {
-        let list = RuleListC { data: v.as_ptr(), size: v.len() };
-        self.blocks.push(Box::new(v));
-        list
+    pub fn list<T>(&mut self, v: Vec<T>) -> RuleListC<T> {
+        let size = v.len();
+        RuleListC { data: v, size }
     }
     pub fn text(&mut self, v: &[u8]) -> RuleTextC {
         let mut bytes = v.to_vec();
         bytes.push(0);
-        let text_view = RuleTextC { data: bytes.as_ptr(), size: v.len() };
-        self.blocks.push(Box::new(bytes));
-        text_view
+        RuleTextC { data: bytes, size: v.len() }
     }
 }
 
@@ -1470,24 +1458,24 @@ mod tests {
     #[test]
     fn mirror_writes_every_section() {
         let r = Rules::default();
-        let mut s = MirrorStore::default();
+        let mut s = MirrorStore;
         let m = r.mirror(&mut s);
         assert_eq!(m.mCombat.mMinimumDamage, r.combat.minimum_damage as c_long);
         assert_eq!(m.mCombat.mFanaticFactor, RuleNumberC::of(&r.combat.fanatic_factor));
         assert_eq!(m.mEpochs.size, r.epochs.len());
-        let e = unsafe { &*m.mEpochs.data.add(m.mEpochs.size - 1) };
+        let e = &m.mEpochs.data[m.mEpochs.size - 1];
         assert_eq!(e.mHighTechTools, r.epochs.last().unwrap().high_tech_tools);
         assert_eq!(e.mRemovalEffects.size, r.epochs.last().unwrap().removal_effects.len());
         let g = &m.mGameOptions;
         assert_eq!(g.mMapSizes.size, r.game_options.map_sizes.len());
-        let first = unsafe { &*g.mMapSizes.data };
-        let id = unsafe { std::slice::from_raw_parts(first.mID.data, first.mID.size + 1) };
+        let first = &g.mMapSizes.data[0];
+        let id = &first.mID.data;
         assert_eq!(&id[..first.mID.size], &r.game_options.map_sizes[0].id[..]);
         assert_eq!(id[first.mID.size], 0);
         assert_eq!(first.mTiles, r.game_options.map_sizes[0].tiles as c_long);
         let p = &m.mAIPersonalities;
         assert_eq!(p.mPersonalities.size, r.ai_personalities.personalities.len());
-        let p0 = unsafe { &*p.mPersonalities.data };
+        let p0 = &p.mPersonalities.data[0];
         assert_eq!(p0.mFloor, r.ai_personalities.personalities[0].floor);
         assert_eq!(m.mCivBuilder.mPowersID.size, r.civ_builder.powers_id.len());
         // the C++ enums are the name tables' positions

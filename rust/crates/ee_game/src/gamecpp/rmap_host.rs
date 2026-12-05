@@ -138,15 +138,16 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
     let map = || world().map;
     let rts = || unsafe { &*super::map::map_rts(map()) };
     let mesh = || super::rast::mesh_of(map()) as *mut EeGeTerrainMesh;
-    let sizes = || unsafe { &(*ee_data::ffi::ee_data_rules_game()).rules().game_options.map_sizes };
     let (x, y) = (a[0] as c_ulong, a[1] as c_ulong);
     // SAFETY: each arm is the C++ statement's call on the live object
     Some(match op {
         O::PlayerCount => world().players_len as i64,
         O::Player => unsafe { *world().players_ptr.add(a[0] as usize) as i64 },
-        O::RuleMapSizeCount => sizes().len() as i64,
-        O::RuleMapSizeTiles => sizes()[a[0] as usize].tiles as c_long as i64,
-        O::RuleMapSizeScript => sizes()[a[0] as usize].script_size as c_long as i64,
+        O::RuleMapSizeCount => ee_data::ffi::game_rules().game_options.map_sizes.len() as i64,
+        O::RuleMapSizeTiles => ee_data::ffi::game_rules().game_options.map_sizes[a[0] as usize].tiles as c_long as i64,
+        O::RuleMapSizeScript => {
+            ee_data::ffi::game_rules().game_options.map_sizes[a[0] as usize].script_size as c_long as i64
+        }
         O::MapTileCount => super::map::ee_gamecpp_map_tile_count(map() as *mut c_void) as i64,
         // `EEMap::IsEdgeTile((long)a0, (long)a1)`
         O::MapIsEdgeTile => {

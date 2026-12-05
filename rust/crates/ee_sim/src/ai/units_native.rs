@@ -265,7 +265,7 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
                 let world = WorldView::global(&t).map_or(0, |w| w.player_population_limit());
                 f.mPopulationLimitBonus.wrapping_add(f.mShareBonus).wrapping_add(world as c_long) as i64
             }
-            EE_AI_UNITS_HOST_T_BEHAVIORS => std::ptr::addr_of!(ee_data::tables::gCPBehaviors) as usize as i64,
+            EE_AI_UNITS_HOST_T_BEHAVIORS => 0,
             // EEAreTilesLevel over the record's tiles
             EE_AI_UNITS_HOST_TILES_LEVEL => {
                 let r = &*(out as *const EeAiUnitsTiles);

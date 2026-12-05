@@ -15,12 +15,10 @@
 
 #![allow(non_snake_case)]
 
-use ee_data::ffi::EeDataRules;
 use ee_data::generated::rules_gen::{CivAttribute, CivPowerRule, K_CIV_STAT_POWER};
 use ee_data::rules::Rules;
 use std::os::raw::c_char;
-use std::sync::atomic::{AtomicPtr, Ordering};
-use std::sync::{OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 /// An upgrade id: (category << 16) | level (ee/EECivUpgrade.h).
 pub type EeTechCivUpgrade = u32;
@@ -198,26 +196,9 @@ pub fn tables_mut() -> RwLockWriteGuard<'static, CivTables> {
 
 // ------------------------------------------------------------------------------------------------ the rules
 
-static RULES: AtomicPtr<EeDataRules> = AtomicPtr::new(std::ptr::null_mut());
-
-/// The game's rules (`EEGetRules()`'s Rust owner): the C++ binds them once, before the database loads.
-///
-/// # Safety
-/// `rules` lives for the rest of the process (or is null) and is written only while no thread reads the civilization
-/// tables (the database load).
-pub unsafe fn bind_rules(rules: *const EeDataRules) {
-    RULES.store(rules as *mut EeDataRules, Ordering::Release);
-}
-
-/// The rules: the bound ones, else the defaults (unit tests, a tool without the game).
-pub fn rules() -> &'static Rules {
-    let p = RULES.load(Ordering::Acquire);
-    if p.is_null() {
-        static DEFAULT: OnceLock<Rules> = OnceLock::new();
-        return DEFAULT.get_or_init(Rules::default);
-    }
-    // SAFETY: bind_rules' contract
-    unsafe { (*p).rules() }
+/// The game's rules (defaults in unit tests, loaded rules in the game).
+pub fn rules() -> RwLockReadGuard<'static, Rules> {
+    ee_data::ffi::game_rules()
 }
 
 /// `EECivBuilderRules::Find`: the first attribute of a level.
@@ -593,16 +574,6 @@ pub fn has_power(rules: &Rules, purchased: &[EeTechCivUpgrade], id: i32) -> bool
 
 // ------------------------------------------------------------------------------------------------ the C ABI
 
-/// Binds the game's rules ([`bind_rules`]).
-///
-/// # Safety
-/// As [`bind_rules`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_civ_bind_rules(rules: *const EeDataRules) {
-    // SAFETY: the caller's contract
-    unsafe { bind_rules(rules) }
-}
-
 /// The bytes at `data` (none for a null pointer).
 ///
 /// # Safety
@@ -624,7 +595,7 @@ unsafe fn slice<'a, T>(data: *const T, size: usize) -> &'a [T] {
 pub unsafe extern "C" fn ee_tech_civ_load(data: *const u8, size: usize, powers_cost: i32) -> i32 {
     // SAFETY: the caller's contract
     let bytes = unsafe { slice(data, size) };
-    tables_mut().load(bytes, rules(), powers_cost)
+    tables_mut().load(bytes, &rules(), powers_cost)
 }
 
 /// `LoadPremadeCivilizations` over the table's bytes.
@@ -755,19 +726,19 @@ pub extern "C" fn ee_tech_civ_power_upgrade(index: u32) -> EeTechCivUpgrade {
 /// `LevelNameID`
 #[no_mangle]
 pub extern "C" fn ee_tech_civ_level_name_id(level: u32) -> i32 {
-    level_name_id(rules(), level)
+    level_name_id(&rules(), level)
 }
 
 /// `IsPowerLevel`
 #[no_mangle]
 pub extern "C" fn ee_tech_civ_is_power_level(level: u32) -> bool {
-    is_power_level(rules(), level)
+    is_power_level(&rules(), level)
 }
 
 /// `PowerLevel`
 #[no_mangle]
 pub extern "C" fn ee_tech_civ_power_level(power_id: u32) -> u32 {
-    power_level(rules(), power_id)
+    power_level(&rules(), power_id)
 }
 
 /// `FromLegacy`
@@ -798,7 +769,7 @@ pub unsafe extern "C" fn ee_tech_civ_upgrade_key(
     ctx: *mut std::ffi::c_void,
     out: unsafe extern "C" fn(ctx: *mut std::ffi::c_void, bytes: *const u8, length: usize),
 ) -> bool {
-    let key = tables().upgrade_key(rules(), upgrade);
+    let key = tables().upgrade_key(&rules(), upgrade);
     match key {
         Some(key) => {
             // SAFETY: the caller's contract
@@ -821,7 +792,7 @@ pub unsafe extern "C" fn ee_tech_civ_find_upgrade_key(
 ) -> bool {
     // SAFETY: the caller's contract
     let key = unsafe { slice(key, length) };
-    match tables().find_upgrade_key(rules(), key) {
+    match tables().find_upgrade_key(&rules(), key) {
         Some(u) => {
             // SAFETY: the caller's contract
             unsafe { *upgrade = u };
@@ -929,5 +900,5 @@ pub extern "C" fn ee_tech_civ_power_record(id: i32) -> *mut EeTechCivPower {
 #[no_mangle]
 pub unsafe extern "C" fn ee_tech_civ_has_power(purchased: *const EeTechCivUpgrade, count: usize, id: i32) -> bool {
     // SAFETY: the caller's contract
-    has_power(rules(), unsafe { slice(purchased, count) }, id)
+    has_power(&rules(), unsafe { slice(purchased, count) }, id)
 }

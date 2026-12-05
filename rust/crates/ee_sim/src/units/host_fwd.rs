@@ -461,8 +461,7 @@ pub(crate) unsafe fn player_epoch(player: u64) -> c_long {
 
 /// `EEGetRules().Epoch(epoch).mHighTechTools`
 pub(crate) fn epoch_high_tech_tools(epoch: c_long) -> i64 {
-    // SAFETY: game rules singleton live
-    let rules = unsafe { (*ee_data::ffi::ee_data_rules_game()).rules() };
+    let rules = ee_data::ffi::game_rules();
     if rules.epochs.is_empty() {
         return 0;
     }
@@ -473,8 +472,7 @@ pub(crate) fn epoch_high_tech_tools(epoch: c_long) -> i64 {
 /// `EESoundObject::Get(EEGetRules().Epoch(epoch).mRemovalSound)` (`thunder == false`)
 /// or `mRemovalThunder` (`thunder == true`).
 pub(crate) fn epoch_sound(epoch: c_long, thunder: bool) -> u64 {
-    // SAFETY: game rules singleton live
-    let rules = unsafe { (*ee_data::ffi::ee_data_rules_game()).rules() };
+    let rules = ee_data::ffi::game_rules();
     let id = if rules.epochs.is_empty() {
         let none = ee_data::rules::epoch_none();
         if thunder {

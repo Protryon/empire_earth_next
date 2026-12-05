@@ -1321,8 +1321,7 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         // `sEELobbyColor = EEGetPlayerColor(a)` and its channels (EEColorTable's main colour: ee_data's table)
         Op::PlayerColorGet => {
             let mut rgb = PLAYER_COLOR.lock().unwrap_or_else(|e| e.into_inner());
-            // SAFETY: three floats
-            unsafe { ee_data::tables::ee_data_player_color(a as c_ulong as usize, 0, rgb.as_mut_ptr()) };
+            ee_data::tables::ee_data_player_color(a as c_ulong as usize, 0, &mut rgb);
             0
         }
         Op::PlayerColorRed | Op::PlayerColorGreen | Op::PlayerColorBlue => {

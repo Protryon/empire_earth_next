@@ -228,7 +228,7 @@ pub(crate) fn op<C: Cpp + ?Sized>(
             0
         }
         EE_SCREENS_CBW_UPGRADE_KEY => {
-            let key = civ::tables().upgrade_key(civ::rules(), a as u32);
+            let key = civ::tables().upgrade_key(&civ::rules(), a as u32);
             out.text.extend_from_slice(key.as_deref().unwrap_or_default());
             key.is_some() as i64
         }

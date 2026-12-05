@@ -337,13 +337,7 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             ee_render::ge::smallobj::ee_ge_text_set_font(crate::screens::editor_sefmx_direct::ge_text(text), font)
         }
     };
-    let behavior = |k: i32| {
-        // SAFETY: the behaviours' table (129 rows), read on the UI thread as the C++ did
-        unsafe {
-            &*(core::ptr::addr_of!(ee_data::tables::gCPBehaviors) as *const ee_data::tables::EeDataCpBehavior)
-                .add(k as usize)
-        }
-    };
+    let behavior = |k: i32| ee_data::tables::cp_behavior(k as usize);
     match op {
         EE_SCREENS_SEETX_LIST_GETEXT => out(direct::list_text(p[0] as Cpp, 0)),
         EE_SCREENS_SEETX_COMBO_LIST_FONT_530 => font(direct::list_text(direct::combo_list(p[0] as Cpp), 0)),
@@ -518,7 +512,7 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
                     core::ptr::null_mut(),
                 ) as c_ulong as usize;
                 let mut rgb = [0.0f32; 3];
-                ee_data::tables::ee_data_player_color(idx, 0, rgb.as_mut_ptr());
+                ee_data::tables::ee_data_player_color(idx, 0, &mut rgb);
                 let pl =
                     ee_sim::units::player_objects::objects_of(crate::gamecpp::records::g_player(i[0] as usize) as u64);
                 if op == EE_SCREENS_SEPX_COLOR_DIFFERS {

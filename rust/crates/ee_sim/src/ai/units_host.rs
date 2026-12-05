@@ -281,17 +281,22 @@ unsafe fn tuning(me: *mut c_void, t: &mut EeAiUnitsTuning) {
     t.prehistoric_peace = personality::prehistoric_peace_on(id);
     t.stone_peace = personality::stone_peace_on(id);
     t.naval_flee = personality::naval_flee_on(id);
-    let b = q(EE_AI_UNITS_HOST_T_BEHAVIORS, 0) as usize as *const crate::cp::init::EeCpBehavior;
-    // SAFETY: gCPBehaviors' 129 records (ee_sim::cp::init's layout, checked by the C++)
-    let row = |i: usize| unsafe { *b.add(i) };
-    t.epoch_advance_time_scale = row(94).fv;
+    let row = |i: usize| ee_data::tables::cp_behavior(i);
+    t.epoch_advance_time_scale = row(94).mFloatValue;
     let (f, d) = (row(124), row(125));
-    let fighters = [f.i1, f.i2, f.fv as c_long as i32, d.i1, d.i2, d.fv as c_long as i32];
+    let fighters = [
+        f.mIntValue1 as i32,
+        f.mIntValue2 as i32,
+        f.mFloatValue as c_long as i32,
+        d.mIntValue1 as i32,
+        d.mIntValue2 as i32,
+        d.mFloatValue as c_long as i32,
+    ];
     for (slot, n) in t.carrier_fighters.iter_mut().zip(fighters) {
         *slot = n as c_long;
     }
-    t.population_cap_own_weight = row(93).fv;
-    t.population_cap_other_weight = row(92).fv;
+    t.population_cap_own_weight = row(93).mFloatValue;
+    t.population_cap_other_weight = row(92).mFloatValue;
 }
 
 /// An area's random point (`GetTileSet().GetRandomPoint(URandom(seed))`); false for an empty area.

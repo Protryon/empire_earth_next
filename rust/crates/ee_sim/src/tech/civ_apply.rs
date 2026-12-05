@@ -293,7 +293,8 @@ fn process_upgrade<H: CivHost>(h: &mut H, player: i32, index: u32, value: f32, u
 /// unit class. An attribute that applies a power applies only its power; one that raises the line of sight takes
 /// the class's units' sight off around it.
 pub fn apply_upgrade_level<H: CivHost>(h: &mut H, index: u32, unit_type: i64, value: f32, player: i32) {
-    let Some(attribute) = find_attribute(civ::rules(), index as i32) else {
+    let r = civ::rules();
+    let Some(attribute) = find_attribute(&r, index as i32) else {
         return;
     };
     let mut sight = false;
@@ -485,7 +486,8 @@ pub fn apply_power<H: CivHost>(h: &mut H, player: i32, id: i32) {
         return;
     };
     ask(h, EE_TECH_CIV_OP_RESEARCH, player, power.mTechnology as i64, 0, 0.0);
-    let Some(rule) = find_power_rule(civ::rules(), id.wrapping_sub(POWER_FIRST)) else {
+    let r = civ::rules();
+    let Some(rule) = find_power_rule(&r, id.wrapping_sub(POWER_FIRST)) else {
         return;
     };
     for e in &rule.effects {

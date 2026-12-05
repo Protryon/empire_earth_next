@@ -82,7 +82,6 @@ mod sys {
         pub fn ee_rts_graphics_set_surface(g: *mut c_void, s: *mut c_void);
         pub fn ee_rts_mouse_pointer_post(msg: u32, surface: *mut c_void);
         pub fn ee_gfx_geffect_sort_media(data: *const *mut c_void, size: usize);
-        pub static ee_db_media: ee_data::db_tables::EeDbPtrTable;
         pub fn gx_game_size(percent: c_ulong, windowed: bool, out_w: *mut c_ulong, out_h: *mut c_ulong);
         pub fn PlatWindowShow(win: *mut c_void, show: i32);
         pub fn PlatWindowRaise(win: *mut c_void);
@@ -947,12 +946,12 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::MmPackDark => {
                 let mut c = [0.0f32; 3];
-                ee_data::tables::ee_data_player_color(a[0] as c_ulong as usize, 2, c.as_mut_ptr());
+                ee_data::tables::ee_data_player_color(a[0] as c_ulong as usize, 2, &mut c);
                 ee_ge_pack_color_float(2, c[0], c[1], c[2], 1.0) as i64
             }
             O::MmPackColor2 => {
                 let mut c = [0.0f32; 3];
-                ee_data::tables::ee_data_player_color(a[0] as c_ulong as usize, 1, c.as_mut_ptr());
+                ee_data::tables::ee_data_player_color(a[0] as c_ulong as usize, 1, &mut c);
                 ee_ge_pack_color_float(2, c[0], c[1], c[2], 1.0) as i64
             }
             O::MpTypeCount => ee_data::tables::ee_data_list_count(ee_data::tables::EeDataList::TerrainTypes) as i64,
@@ -1036,13 +1035,13 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::PlColorIsPlayerColor => {
                 let mut c = [0.0f32; 3];
-                ee_data::tables::ee_data_player_color(a[0] as c_ulong as usize, 0, c.as_mut_ptr());
+                ee_data::tables::ee_data_player_color(a[0] as c_ulong as usize, 0, &mut c);
                 let pl_c = (*ee_sim::units::player_objects::objects_of(p as u64)).mColor;
                 i64::from(c[0] == pl_c.red && c[1] == pl_c.green && c[2] == pl_c.blue)
             }
             O::PlSetPlayerColor => {
                 let mut c = [0.0f32; 3];
-                ee_data::tables::ee_data_player_color(a[0] as c_ulong as usize, 0, c.as_mut_ptr());
+                ee_data::tables::ee_data_player_color(a[0] as c_ulong as usize, 0, &mut c);
                 let po = ee_sim::units::player_objects::objects_of(p as u64);
                 ee_sim::units::player_rest::ee_units_player_set_color(
                     core::ptr::addr_of_mut!((*po).mColor).cast(),
@@ -1333,8 +1332,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::GfxEffectsSortMedia => {
-                let tbl = &*addr_of!(sys::ee_db_media);
-                sys::ee_gfx_geffect_sort_media(tbl.mData.cast(), tbl.mSize);
+                let media = ee_data::db_tables::media().snapshot();
+                sys::ee_gfx_geffect_sort_media(media.as_ptr(), media.len());
                 0
             }
             O::EntryArchiveCount => path_obj::ee_fs_path_count(path_of(*addr_of!(g::gDataPath) as usize), false) as i64,
@@ -1559,7 +1558,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                     &mut |_| {},
                     &mut |i, rec| {
                         let mut v = percents.borrow_mut();
-                        ee_data::tables::ee_data_damage_table_from_record(rec, v.as_mut_ptr().add(i as usize * COLS));
+                        ee_data::tables::ee_data_damage_table_from_record(rec, &mut v[i as usize * COLS..]);
                     },
                     false,
                 );
@@ -1606,7 +1605,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                     ee_sim::app::unit_sets::ee_unit_sets_record_size(),
                     &mut |_| true,
                     &mut |_| {},
-                    &mut |_, rec| ee_sim::app::unit_sets::ee_unit_sets_load(rec),
+                    &mut |_, rec| ee_sim::app::unit_sets::ee_unit_sets_load(rec.as_ptr()),
                     false,
                 );
                 ee_sim::app::unit_sets::ee_unit_sets_link();
@@ -2976,8 +2975,7 @@ fn db_load_list(file: P, list: ee_data::tables::EeDataList) -> i64 {
             true
         },
         &mut |_| {},
-        // SAFETY: `rec` points to `ee_data_list_record_size(list)` bytes.
-        &mut |i, rec| unsafe { ee_data::tables::ee_data_list_load(list, i as usize, rec) },
+        &mut |i, rec| ee_data::tables::ee_data_list_load(list, i as usize, rec),
         false,
     )
 }

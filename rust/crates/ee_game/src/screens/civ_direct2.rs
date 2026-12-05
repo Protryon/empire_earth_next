@@ -736,14 +736,10 @@ pub(crate) fn cbh_print_text(text: EeScreensShimText) {
 
 pub(crate) fn cbh_quote(text: EeScreensShimText, out: EeScreensShimOut) {
     let b = shim_bytes(text);
-    let mut q = ee_data::ffi::EeDataBytes { ptr: core::ptr::null_mut(), len: 0 };
-    // SAFETY: `b` is readable for `b.len()`; `ee_data_quote_text` allocates `q` freed by `ee_data_bytes_free`
+    let q = ee_data::text::quote_text(b);
+    // SAFETY: `q` is readable for `q.len()`
     unsafe {
-        ee_data::ffi::ee_data_quote_text(b.as_ptr(), b.len(), &mut q);
-        if !q.ptr.is_null() {
-            crate::screens::game_cpp::ee_screens_shim_out(out.0, q.ptr, q.len);
-        }
-        ee_data::ffi::ee_data_bytes_free(q);
+        crate::screens::game_cpp::ee_screens_shim_out(out.0, q.as_ptr(), q.len());
     }
 }
 
@@ -1120,9 +1116,5 @@ pub(crate) fn civh_add_effect(player: i32, effect: usize) {
 }
 
 pub(crate) fn civm_powers_cost() -> i64 {
-    // SAFETY: live game rules
-    unsafe {
-        crate::gamecpp::options::rule_long(&(*ee_data::ffi::ee_data_rules_game()).rules().civ_builder.powers_cost)
-            as c_long as i64
-    }
+    crate::gamecpp::options::rule_long(&ee_data::ffi::game_rules().civ_builder.powers_cost) as c_long as i64
 }

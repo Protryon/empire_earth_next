@@ -4,7 +4,6 @@
 //! process (as the C++'s statics were), and a key without an id is named "<table>_<key>".
 
 use std::collections::BTreeMap;
-use std::ffi::{c_char, c_void, CStr};
 use std::sync::{Mutex, OnceLock};
 
 use super::names::Names;
@@ -28,25 +27,18 @@ fn names(table: usize) -> &'static Names {
     })[table]
 }
 
-unsafe extern "C" fn visit(ctx: *mut c_void, key: i32, id: *const u8, len: usize) {
-    let map = &mut *(ctx as *mut BTreeMap<i64, Vec<u8>>);
-    let bytes = if len == 0 { Vec::new() } else { std::slice::from_raw_parts(id, len).to_vec() };
-    map.insert(i64::from(key), bytes);
-}
-
 /// The row ids of a table just loaded from its text (dbobjects, dbtechtree; other tables: nothing): kept for the
 /// names tables (emptied first; a table that does not parse leaves what was read before the failure).
-///
-/// # Safety
-/// `content` is the db text content (an `EeDataContent*`), `table` NUL ended.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_names_capture(content: *mut c_void, table: *const c_char) {
-    let name = CStr::from_ptr(table).to_bytes();
+pub fn capture(content: &mut ee_data::content::Content, name: &[u8]) {
     let Some(k) = table_index(name) else { return };
+    let Ok(table_name) = std::str::from_utf8(name) else { return };
     let mut ids = IDS.lock().unwrap_or_else(|e| e.into_inner());
     ids[k].clear();
-    let map = &mut ids[k] as *mut BTreeMap<i64, Vec<u8>> as *mut c_void;
-    ee_data::ffi::ee_data_ids(content as *mut ee_data::ffi::EeDataContent, table, visit, map, std::ptr::null_mut());
+    if let Ok(table_ids) = content.ids(table_name) {
+        for (&key, id) in &table_ids.ids {
+            ids[k].insert(i64::from(key as i32), id.to_vec());
+        }
+    }
 }
 
 /// `EECPNextClassName`: a class's data id ("dbobjects_<n>" without one).
@@ -97,20 +89,6 @@ pub unsafe extern "C" fn ee_ai_name_copy(op: u8, key: i64, buf: *mut u8, cap: us
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn capture_visit_keeps_the_last_id_of_a_key() {
-        let mut map = BTreeMap::new();
-        let ctx = &mut map as *mut BTreeMap<i64, Vec<u8>> as *mut c_void;
-        // SAFETY: the map and the bytes are live
-        unsafe {
-            visit(ctx, 3, b"citizen".as_ptr(), 7);
-            visit(ctx, 3, b"citizen_2".as_ptr(), 9);
-            visit(ctx, -1, std::ptr::null(), 0);
-        }
-        assert_eq!(map.get(&3i64).map(Vec::as_slice), Some(&b"citizen_2"[..]));
-        assert_eq!(map.get(&-1i64).map(Vec::as_slice), Some(&b""[..]));
-    }
 
     #[test]
     fn tables_by_name() {

@@ -82,7 +82,7 @@ fn read_keyed(tables: &civ::CivTables, bytes: &[u8], file: &[u8]) -> CivFile {
         Ok((name, keys)) => {
             out.name = Some(name.split(|&b| b == 0).next().unwrap_or(&[]).to_vec());
             for (key, line) in keys {
-                match tables.find_upgrade_key(civ::rules(), &key) {
+                match tables.find_upgrade_key(&civ::rules(), &key) {
                     Some(u) => out.upgrades.push(u),
                     None => {
                         let mut e = file.to_vec();

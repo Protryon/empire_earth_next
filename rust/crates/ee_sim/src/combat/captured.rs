@@ -261,7 +261,8 @@ pub unsafe extern "C" fn ee_combat_attack_factor_of(
             input.target_human = i32::from(kind_of(q) == EeUnitsPlayerKindTag::Human && target != 0);
             let family = crate::world_field!(c.fields(), mFamily);
             input.factor = crate::combat::damage_table::ee_combat_damage_factor(family as i32, kind as i32);
-            let list = &ee_data::ffi::game_rules().game_options.difficulties;
+            let rules = ee_data::ffi::game_rules();
+            let list = &rules.game_options.difficulties;
             let difficulty = crate::world::view::world_options(false).mDifficulty as usize;
             if let Some(rule) = list.get(difficulty) {
                 input.has_rule = 1;

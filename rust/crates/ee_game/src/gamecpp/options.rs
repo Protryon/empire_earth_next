@@ -67,10 +67,18 @@ fn slot(o: P, i: u32) -> *mut EeAppOptionsPlayerFields {
     gobj::opt_slot(o, i) as *mut EeAppOptionsPlayerFields
 }
 
-/// `EEGetRules().mGameOptions`: gameoptions.yaml's rules (the Rust rules the C++ mirror copies; game core 24, fork
-/// E: were EEGameLog.cpp's `Eo` rule cases).
-pub(crate) fn option_rules() -> &'static ee_data::generated::rules_gen::GameOptionRules {
-    &ee_data::ffi::game_rules().game_options
+pub(crate) struct OptionRulesGuard(std::sync::RwLockReadGuard<'static, ee_data::rules::Rules>);
+
+impl std::ops::Deref for OptionRulesGuard {
+    type Target = ee_data::generated::rules_gen::GameOptionRules;
+    fn deref(&self) -> &Self::Target {
+        &self.0.game_options
+    }
+}
+
+/// `EEGetRules().mGameOptions`: gameoptions.yaml's rules.
+pub(crate) fn option_rules() -> OptionRulesGuard {
+    OptionRulesGuard(ee_data::ffi::game_rules())
 }
 
 /// `EERuleLong` (ee/EERulesWorld.h): a rule number as an unsigned integer, a constant or a dbworld value.
@@ -287,7 +295,8 @@ pub unsafe extern "C" fn ee_gamecpp_options_map_dimensions(
     height: *mut c_long,
 ) {
     let size = fields(options as P).mMapSize;
-    let sizes = &option_rules().map_sizes;
+    let rules = option_rules();
+    let sizes = &rules.map_sizes;
     let tiles = if (size as usize) < sizes.len() { sizes[size as usize].tiles as c_long } else { 0 };
     // SAFETY: the caller's out values
     unsafe {

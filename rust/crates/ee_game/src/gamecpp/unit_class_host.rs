@@ -360,7 +360,7 @@ pub unsafe extern "C" fn uc_host(
                 ee_data::tables::ee_data_objects_begin(count as usize);
                 for i in 0..count as usize {
                     res = ee_fs_file_read(file, buf.as_mut_ptr().cast(), rec_size as c_ulong, &mut read);
-                    ee_data::tables::ee_data_objects_load(i, buf.as_ptr());
+                    ee_data::tables::ee_data_objects_load(i, &buf);
                     if res != 0 {
                         break;
                     }
@@ -571,7 +571,7 @@ pub unsafe extern "C" fn uc_host(
                 let pl = rec::rts(unit_p).mPlayer as usize;
                 let tech = (*ee_sim::units::player_objects::objects_of(pl as u64)).mTechnologies;
                 let epoch = crate::tech_tree::objects::current_epoch(tech as P) as i32;
-                let rules = (*ee_data::ffi::ee_data_rules_game()).rules();
+                let rules = ee_data::ffi::game_rules();
                 let idx = (epoch.clamp(0, rules.epochs.len().saturating_sub(1) as i32)) as usize;
                 let eff_id = rules.epochs[idx].removal_effects[b as usize] as u32;
                 let geff = sys::ee_gfx_geffect_get(eff_id as c_ulong);

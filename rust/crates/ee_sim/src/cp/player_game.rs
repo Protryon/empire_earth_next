@@ -371,14 +371,16 @@ fn land_building(unit: u64) -> bool {
 #[no_mangle]
 pub unsafe extern "C" fn ee_cp_pl_init(player: u64) {
     let cp = Cp::of(player);
-    let behaviors = cp.q(EE_CP_PLAYER_BEHAVIORS, 0, 0, &[]) as usize as *const super::init::EeCpBehavior;
+    let behaviors_guard = ee_data::tables::cp_behaviors();
+    let behaviors = behaviors_guard.as_ptr() as *const super::init::EeCpBehavior;
     let level = cp.q(EE_CP_PLAYER_AI_LEVEL, 0, 0, &[]) as c_long;
     let cheat = cp.cheat_on(ops::CHEAT_COST);
-    // SAFETY: the player's record; the behaviour table
+    // SAFETY: the player's record; the behaviour table (held locked across ee_cp_init)
     unsafe {
         super::ffi::ee_cp_init(cp.ctx.fields, behaviors, level, cp.ctx.player_id as c_ulong, cheat);
         pg::ee_cp_lists_new(cp.ctx.fields);
     }
+    drop(behaviors_guard);
     placement_new(player);
     // `mComputerPlayer = this` (the `EEPlayer` base is at offset 0: EEWorldLayout.cpp checks it)
     // SAFETY: the player being constructed, its `EEPlayer` base made

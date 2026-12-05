@@ -67,7 +67,7 @@ fn load_standard() {
     let powers: Vec<EeTechCivPower> = (0..23).map(|i| power(0x26 + i, 0.25 + i as f32)).collect();
     assert_eq!(t.load_powers(&bytes_of(&powers)), CIV_OK);
     let cats = [category(1, 5, 3, &[(0.1, 2.0), (0.2, 3.0)]), category(0, 6, 4, &[]), category(2, 7, 5, &[(0.5, 6.0)])];
-    assert_eq!(t.load(&bytes_of(&cats), rules(), 77), CIV_OK);
+    assert_eq!(t.load(&bytes_of(&cats), &rules(), 77), CIV_OK);
 }
 
 #[test]
@@ -119,13 +119,13 @@ fn load_skips_unindexed_categories_and_appends_the_powers() {
     assert_eq!(t.power_upgrade(0x26), (2 << 16) | 0x26);
     // the default rules have no category texts: no ids, no keys
     assert!(t.ids.iter().all(|id| id.is_empty()));
-    assert_eq!(t.upgrade_key(rules(), make_upgrade(0, 1)), None);
+    assert_eq!(t.upgrade_key(&rules(), make_upgrade(0, 1)), None);
 }
 
 #[test]
 fn load_of_a_short_count_is_its_error() {
     let _g = locked();
-    assert_eq!(tables_mut().load(&[1, 0], rules(), 0), CIV_END_OF_FILE);
+    assert_eq!(tables_mut().load(&[1, 0], &rules(), 0), CIV_END_OF_FILE);
     assert_eq!(tables().category_count(), 0);
     assert_eq!(tables_mut().load_powers(&[]), CIV_END_OF_FILE);
 }
@@ -138,6 +138,7 @@ fn keys_use_the_category_ids() {
     t.ids[0] = b"vanilla".to_vec();
     t.ids[2] = b"special_powers".to_vec();
     let r = rules();
+    let r = &*r;
     assert_eq!(t.upgrade_key(r, make_upgrade(0, 5)), Some(b"vanilla.range".to_vec()));
     assert_eq!(t.upgrade_key(r, make_upgrade(2, 0x31)), Some(b"special_powers.camouflage".to_vec()));
     assert_eq!(t.upgrade_key(r, make_upgrade(1, 1)), None);
@@ -214,6 +215,7 @@ fn legacy_ids_and_levels() {
     assert_eq!(to_legacy(5 << 16 | 0x40), (false, (5 << 6)));
     assert_eq!(to_legacy(0x400 << 16), (false, 0x400 << 6));
     let r = rules();
+    let r = &*r;
     assert_eq!(level_name_id(r, 1), 29717);
     assert_eq!(level_name_id(r, 22), 22 + IDS_CIV_BONUS_BASE);
     assert_eq!(level_name_id(r, 0x50), 0x50 + IDS_CIV_POWER_BASE);

@@ -41,7 +41,7 @@ impl Default for FGobj {
             top_point: Ge3DPoint::default(),
             turrets: [0; 3],
             orbitals: [0; 3],
-            media_use: EeDataMediaUse { mMediaCount: 0, mIsLoading: 0 },
+            media_use: EeDataMediaUse::default(),
         }
     }
 }

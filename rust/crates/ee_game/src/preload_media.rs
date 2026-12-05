@@ -180,7 +180,7 @@ fn graphic_new() -> P {
         media_kind: EE_MEDIA_KIND_GRAPHIC,
         // SAFETY: all-zeros is valid for `EeDataGraphicObjectFields`, initialized below by `ee_data_graphic_object_default`
         fields: unsafe { core::mem::zeroed() },
-        usage: EeDataMediaUse { mMediaCount: 0, mIsLoading: 0 },
+        usage: EeDataMediaUse::default(),
         mTurretParts: EePtrVec3::EMPTY,
         mOrbitals: EePtrVec3::EMPTY,
         mWheels: EePtrVec3::EMPTY,
@@ -204,8 +204,7 @@ fn graphic_new() -> P {
         mSounds1: [std::ptr::null_mut(); 14],
         mSounds2: [std::ptr::null_mut(); 14],
     });
-    // SAFETY: newly allocated `fields`
-    unsafe { ee_data::tables::ee_data_graphic_object_default(&mut obj.fields) };
+    obj.fields = ee_data::tables::graphic_object_default();
     Box::into_raw(obj) as P
 }
 
@@ -251,18 +250,13 @@ extern "C" fn music_free(p: *mut c_void) {
     }
 }
 
-fn music_new(record: *const u8) -> P {
+fn music_new(record: &[u8]) -> P {
     // SAFETY: `music_free` matches `EeGameMusicObject`
     let kind =
         unsafe { ee_base::util::refcount::ee_ref_kind(ee_base::util::refcount::EeRefKind::MusicObject, music_free) };
     let mut fields = ee_data::tables::EeDataMusicFields::default();
-    // SAFETY: a whole dbmusic record; `name.text` has `name.length` bytes
-    let name = unsafe { ee_data::tables::ee_data_music_from_record(record, &mut fields) };
-    let raw = if name.text.is_null() {
-        &[][..]
-    } else {
-        unsafe { std::slice::from_raw_parts(name.text.cast::<u8>(), name.length) }
-    };
+    let name = ee_data::tables::ee_data_music_from_record(record, &mut fields);
+    let raw = name.as_bytes();
     let len = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
     let mut bytes = Vec::with_capacity(len + 4);
     bytes.extend_from_slice(&raw[..len]);
@@ -271,7 +265,7 @@ fn music_new(record: *const u8) -> P {
         ref_count: EeRefCounter { mRefKind: kind, mReferenceCount: 1 },
         media_kind: EE_MEDIA_KIND_MUSIC,
         fields,
-        usage: EeDataMediaUse { mMediaCount: 0, mIsLoading: 0 },
+        usage: EeDataMediaUse::default(),
         mFileName: ee_base::ustring::EeUWideStringObj::from_bytes(&bytes),
         mScoreID: -1,
     })) as P
@@ -380,18 +374,14 @@ extern "C" fn graphic_unload_step(object: *mut c_void) -> c_long {
 
 /// `EEGraphicObject::LoadMedia`: loads the models, textures, sounds and parts on first use.
 pub fn graphic_load_media(object: P) -> c_long {
-    let usage: *mut EeDataMediaUse = &mut graphic_obj(object).usage;
     let load = step(object as *mut c_void, graphic_load_step);
-    // SAFETY: the graphic object's live use; the steps outlive the call
-    unsafe { ee_data::media::ee_data_media_acquire(usage, &rust_media_lock(), &load, &NO_STEP, false) }
+    ee_data::media::acquire(&graphic_obj(object).usage, &rust_media_lock(), &load, &NO_STEP, false)
 }
 
 /// `EEGraphicObject::UnloadMedia`: releases the models, textures, sounds and parts on last use; 0.
 pub fn graphic_unload_media(object: P) -> c_long {
-    let usage: *mut EeDataMediaUse = &mut graphic_obj(object).usage;
     let unload = step(object as *mut c_void, graphic_unload_step);
-    // SAFETY: as `graphic_load_media`
-    unsafe { ee_data::media::ee_data_media_release(usage, &rust_media_lock(), &unload) };
+    ee_data::media::release(&graphic_obj(object).usage, &rust_media_lock(), &unload);
     0
 }
 
@@ -477,7 +467,7 @@ fn sound_new() -> P {
     Box::into_raw(Box::new(EeGameSound {
         kind: EE_MEDIA_KIND_SOUND,
         fields: ee_data::tables::EeDataSoundFields::default(),
-        usage: EeDataMediaUse { mMediaCount: 0, mIsLoading: 0 },
+        usage: EeDataMediaUse::default(),
         members: EeGameSoundMembers { mName: EeUStringObj { rec: ee_ustring_new() }, mSampleID: 0 },
     })) as P
 }
@@ -656,7 +646,7 @@ pub fn dump_sounds(file: P) {
     for i in 0..sounds().len() {
         let sound = sounds().at(i) as P;
         if sound != 0 {
-            let count = sound_obj(sound).usage.mMediaCount as i64 as c_long;
+            let count = sound_obj(sound).usage.count() as i64 as c_long;
             if count > 0 {
                 print(file, &media_count_line(sound_obj(sound).members.mName.bytes(), b"", count));
             }
@@ -720,8 +710,11 @@ pub unsafe fn read_new_music(out: *mut u8) -> c_long {
         if result == 0 {
             // SAFETY: its stream is open
             let (name, reverb) = scan_new_music(&unsafe { fs::ee_fs_spec_read_stream(&mut file.0) });
-            // SAFETY: the name is NUL-terminated (at most 255 bytes); `out` is the caller's record
-            unsafe { ee_data::tables::ee_data_new_music_record(name.as_ptr().cast(), reverb.as_ptr(), out) };
+            let nlen = name.iter().position(|&b| b == 0).unwrap_or(name.len());
+            // SAFETY: `out` is the caller's record of `ee_data_music_record_size()` bytes
+            let out_slice =
+                unsafe { std::slice::from_raw_parts_mut(out, ee_data::tables::ee_data_music_record_size()) };
+            ee_data::tables::ee_data_new_music_record(&name[..nlen], reverb, out_slice);
             // SAFETY: a live, open spec
             result = unsafe { fs::ee_fs_spec_close(&mut file.0) };
         }
@@ -864,8 +857,7 @@ pub fn load_sounds(file: P) -> c_long {
             unsafe { ee_ustring_load_file(sound_obj(sound.get()).members.mName.us(), file as *mut c_void) };
         },
         |index, record| {
-            // SAFETY: a whole record; the fields are the new sound's
-            unsafe { ee_data::tables::ee_data_sound_from_record(record.as_ptr(), &mut sound_obj(sound.get()).fields) };
+            ee_data::tables::ee_data_sound_from_record(record, &mut sound_obj(sound.get()).fields);
             sounds().set(index as usize, sound.get() as *mut c_void);
         },
     )
@@ -904,8 +896,8 @@ pub fn load_graphic_objects(file: P) -> c_long {
         |index, record| {
             let o = object.get();
             let fields = (o + gfx().gobj_fields as usize) as *mut ee_data::tables::EeDataGraphicObjectFields;
-            // SAFETY: a whole record; the fields are the new object's base
-            let sounds = unsafe { ee_data::tables::ee_data_graphic_object_from_record(record.as_ptr(), fields) };
+            // SAFETY: the fields are the new object's base
+            let sounds = ee_data::tables::ee_data_graphic_object_from_record(record, unsafe { &mut *fields });
             for k in 0..sounds.sound1.len() {
                 for (which, id) in [(0, sounds.sound1[k]), (1, sounds.sound2[k])] {
                     let sound = sound_get(id);
@@ -953,9 +945,7 @@ pub fn load_effects(file: P) -> c_long {
             let mut fields = EeDataGraphicEffectFields::default();
             let mut links = links.borrow_mut();
             let link = &mut links[index as usize];
-            // SAFETY: a whole record; the outputs are locals
-            let is_effect =
-                unsafe { ee_data::tables::ee_data_graphic_effect_from_record(record.as_ptr(), &mut fields, link) };
+            let is_effect = ee_data::tables::ee_data_graphic_effect_from_record(record, &mut fields, link);
             let effect = if is_effect { effect_new(fields, link.media as u64) } else { 0 };
             effects.borrow_mut()[index as usize] = effect;
         },
@@ -984,26 +974,15 @@ pub fn load_music(file: P) -> c_long {
             |_| true,
             |_| {},
             |index, row| {
-                songs.borrow_mut().push(music_new(row.as_ptr()));
+                songs.borrow_mut().push(music_new(row));
                 let mut flags = [false; 14];
-                // SAFETY: a whole record; room for its 14 flags
-                unsafe { ee_data::tables::ee_data_music_epoch_flags(row.as_ptr(), flags.as_mut_ptr()) };
-                // EEGetRules().SetMusicFromFlags(index, flags, 14), its mirror refreshed
-                // SAFETY: the game's rules; the 14 flags
-                unsafe {
-                    ee_data::ffi::ee_data_rules_set_music_from_flags(
-                        ee_data::ffi::ee_data_rules_game(),
-                        index as i32,
-                        flags.as_ptr(),
-                        14,
-                    )
-                };
-                ee_data::ffi::game_rules_refresh();
+                ee_data::tables::ee_data_music_epoch_flags(row, &mut flags);
+                ee_data::ffi::game_rules_mut().set_music_from_flags(index as i32, &flags);
             },
         );
         add_epoch_songs(&songs.into_inner());
     } else {
-        add_song_to_every_epoch(music_new(record.as_ptr()));
+        add_song_to_every_epoch(music_new(&record));
     }
     result
 }
@@ -1013,7 +992,7 @@ pub fn load_music(file: P) -> c_long {
 /// `~EEGraphicObject`: its media unloaded if loaded, its names freed.
 pub fn graphic_free(object: P) {
     if table::media_count(object) != 0 {
-        graphic_obj(object).usage.mMediaCount = 1;
+        graphic_obj(object).usage.set_count(1);
         graphic_unload_media(object);
     }
     for slot in 0..GRAPHIC_NAMES {
@@ -1061,8 +1040,8 @@ pub fn sound_delete(sound: P) {
     if sound == 0 {
         return;
     }
-    if sound_obj(sound).usage.mMediaCount as i64 as c_ulong != 0 {
-        sound_obj(sound).usage.mMediaCount = 1;
+    if sound_obj(sound).usage.count() as i64 as c_ulong != 0 {
+        sound_obj(sound).usage.set_count(1);
         sound_unload_media(sound);
     }
     // SAFETY: a sound allocation of this module no one uses again
@@ -1126,18 +1105,14 @@ extern "C" fn sound_unload_step(sound: *mut c_void) -> c_long {
 
 /// `EESoundObject::LoadMedia`: the sample loaded on first use; 9 when it has no name or does not load.
 pub fn sound_load_media(sound: P) -> c_long {
-    let usage: *mut EeDataMediaUse = &mut sound_obj(sound).usage;
     let load = step(sound as *mut c_void, sound_load_step);
-    // SAFETY: the sound's live use; the steps outlive the call
-    unsafe { ee_data::media::ee_data_media_acquire(usage, &rust_media_lock(), &load, &NO_STEP, false) }
+    ee_data::media::acquire(&sound_obj(sound).usage, &rust_media_lock(), &load, &NO_STEP, false)
 }
 
 /// `EESoundObject::UnloadMedia`: the last use unloads the sample; 0.
 pub fn sound_unload_media(sound: P) -> c_long {
-    let usage: *mut EeDataMediaUse = &mut sound_obj(sound).usage;
     let unload = step(sound as *mut c_void, sound_unload_step);
-    // SAFETY: as sound_load_media
-    unsafe { ee_data::media::ee_data_media_release(usage, &rust_media_lock(), &unload) };
+    ee_data::media::release(&sound_obj(sound).usage, &rust_media_lock(), &unload);
     0
 }
 
@@ -1182,20 +1157,16 @@ extern "C" fn music_unload_step(context: *mut c_void) -> c_long {
 
 /// `EEMusicObject::LoadScore`: the score loaded on first use (a failed load leaves the count at 0).
 pub fn music_load_score(song: P) -> c_long {
-    let usage: *mut EeDataMediaUse = &mut music_obj(song).usage;
     let load = step(song as *mut c_void, music_load_step);
-    // SAFETY: the song's live use; the steps outlive the call
-    unsafe { ee_data::media::ee_data_media_acquire(usage, &rust_media_lock(), &load, &NO_STEP, true) }
+    ee_data::media::acquire(&music_obj(song).usage, &rust_media_lock(), &load, &NO_STEP, true)
 }
 
 /// `EEMusicObject::UnloadScore`: the last use unloads the score unless the conductor is busy with it (5).
 pub fn music_unload_score(song: P) -> c_long {
     let mut unload = MusicUnload { song, result: 0 };
     let context = &mut unload as *mut MusicUnload as *mut c_void;
-    let usage: *mut EeDataMediaUse = &mut music_obj(song).usage;
     let step = step(context, music_unload_step);
-    // SAFETY: as `music_load_score`
-    unsafe { ee_data::media::ee_data_media_release(usage, &rust_media_lock(), &step) };
+    ee_data::media::release(&music_obj(song).usage, &rust_media_lock(), &step);
     unload.result
 }
 

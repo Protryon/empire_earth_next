@@ -26,16 +26,7 @@ fn sound_manager() -> *mut EeSoundManager {
 /// `EESoundObject::Get(index)`.
 #[no_mangle]
 pub extern "C" fn ee_units_snd_get(index: c_ulong) -> *mut c_void {
-    // SAFETY: ee_db_sounds table filled by preload_media
-    unsafe {
-        let tbl = std::ptr::addr_of!(ee_data::db_tables::ee_db_sounds);
-        let idx = index as usize;
-        if idx < (*tbl).mSize {
-            *(*tbl).mData.add(idx)
-        } else {
-            std::ptr::null_mut()
-        }
-    }
+    ee_data::db_tables::sounds().at(index as usize)
 }
 
 /// `EESoundObject::LoadMedia` (`load`) / `UnloadMedia` (`!load`).
@@ -177,16 +168,7 @@ pub unsafe extern "C" fn ee_units_fx_media(effect: *mut c_void, load: bool) {
 /// `EEMedia::Get(index)` (`ee_db_media`).
 #[no_mangle]
 pub extern "C" fn ee_units_media_get(index: c_ulong) -> *mut c_void {
-    // SAFETY: ee_db_media table filled by preload_media
-    unsafe {
-        let tbl = std::ptr::addr_of!(ee_data::db_tables::ee_db_media);
-        let idx = index as usize;
-        if idx < (*tbl).mSize {
-            *(*tbl).mData.add(idx)
-        } else {
-            std::ptr::null_mut()
-        }
-    }
+    ee_data::db_tables::media().at(index as usize)
 }
 
 /// `EEModel::LoadMedia()` (`load`) / `UnloadMedia()` (`!load`).
@@ -205,16 +187,7 @@ pub extern "C" fn ee_units_btn_get(index: c_long) -> *mut c_void {
     if index < 0 {
         return std::ptr::null_mut();
     }
-    // SAFETY: ee_db_buttons table filled by preload_media
-    unsafe {
-        let tbl = std::ptr::addr_of!(ee_data::db_tables::ee_db_buttons);
-        let idx = index as usize;
-        if idx < (*tbl).mSize {
-            *(*tbl).mData.add(idx)
-        } else {
-            std::ptr::null_mut()
-        }
-    }
+    ee_data::db_tables::buttons().at(index as usize)
 }
 
 /// `ee_gamecpp_db_button_acquire(EEButtonObject::Get(index))` (`acquire`) / `release` (`!acquire`).

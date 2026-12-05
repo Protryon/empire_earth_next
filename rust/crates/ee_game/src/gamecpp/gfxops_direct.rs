@@ -1386,7 +1386,7 @@ mod imp {
                 (e.bottom - e.top) as f64
             }
             O::RulesSpeedFactor => {
-                let n = &ee_data::ffi::game_rules().game_options.speeds[a[0] as usize].factor;
+                let n = ee_data::ffi::game_rules().game_options.speeds[a[0] as usize].factor;
                 let v = if n.world_row < 0 {
                     n.float
                 } else {

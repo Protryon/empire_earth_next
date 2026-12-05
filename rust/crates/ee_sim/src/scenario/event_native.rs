@@ -152,12 +152,8 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             }
             EE_SCENARIO_EV_BUTTON => {
                 // `EEButtonObject::Get(index)` (NULL past the table)
-                let (t, index) = (ee_data::db_tables::buttons(), a[0] as c_ulong as u32 as usize);
-                if index < t.mSize {
-                    *t.mData.add(index) as i64
-                } else {
-                    0
-                }
+                let index = a[0] as c_ulong as u32 as usize;
+                ee_data::db_tables::buttons().at(index) as i64
             }
             EE_SCENARIO_EV_SET_CLASS_BUTTON => set_class_media(a[0], a[1], EE_UNITS_MEDIA_BUTTON, a[2]),
             EE_SCENARIO_EV_SET_CLASS_MODEL => set_class_media(a[0], a[1], EE_UNITS_MEDIA_MODEL, a[2]),

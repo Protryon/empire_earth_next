@@ -1219,8 +1219,7 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
     Some(match op {
         EE_SCREENS_SH_BG_PLAYER_COLOR => {
             let mut rgb = [0.0f32; 3];
-            // SAFETY: 3 floats for RGB colour
-            unsafe { ee_data::tables::ee_data_player_color(a as c_ulong as usize, 0, rgb.as_mut_ptr()) };
+            ee_data::tables::ee_data_player_color(a as c_ulong as usize, 0, &mut rgb);
             direct::control_set_bg(ctl, true, [rgb[0], rgb[1], rgb[2], 0.0]);
             0
         }

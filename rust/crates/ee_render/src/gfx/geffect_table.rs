@@ -84,9 +84,7 @@ impl Effect {
 /// A graphic object's `mMediaCount` (its `EeDataMediaUse` base).
 pub fn media_count(object: usize) -> c_ulong {
     // SAFETY: a live graphic object's use count base
-    unsafe {
-        std::ptr::read_unaligned((object + layout().gobj_media_use as usize) as *const EeDataMediaUse).mMediaCount
-    }
+    unsafe { (&*((object + layout().gobj_media_use as usize) as *const EeDataMediaUse)).count() }
 }
 
 /// `RecordNotPreloaded` (0xd723c): the effect's id, when its graphic is not loaded yet.

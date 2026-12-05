@@ -621,7 +621,6 @@ pub(crate) unsafe fn init_globals() {
 
         // gUnitSetManager: empty; gAEManager: already zeroed.
         crate::gamecpp::ambient_io::init_game();
-        ee_sim::tech::civ::ee_tech_civ_bind_rules(ee_data::ffi::ee_data_rules_game());
 
         init_uws(addr_of_mut!(gCampaignAOCRoman).cast(), Some(c"AOCRoman"));
         init_uws(addr_of_mut!(gCampaignAOCPacific).cast(), Some(c"AOCPacific"));

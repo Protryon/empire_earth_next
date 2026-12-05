@@ -47,7 +47,7 @@ fn addr<T>(b: &T) -> usize {
 fn the_tables_and_the_loads() {
     register();
     // two graphics of kind 5 (one loaded), one of kind 6, an empty slot
-    let loaded = Box::new(FGobj { media_use: EeDataMediaUse { mMediaCount: 1, mIsLoading: 0 }, ..Default::default() });
+    let loaded = Box::new(FGobj { media_use: EeDataMediaUse::new(1, 0), ..Default::default() });
     let mut kind5 = Box::new(FGobj::default());
     kind5.fields.mKind = 5;
     let mut kind5b = Box::new(FGobj::default());

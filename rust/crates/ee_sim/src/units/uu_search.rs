@@ -723,8 +723,7 @@ pub(crate) mod game {
         }
         fn targeting_table(&mut self) -> [i32; 30] {
             let mut t = [0i32; 30];
-            // SAFETY: room for the table's 30 values
-            unsafe { ee_data::tables::ee_data_ai_targeting_table(t.as_mut_ptr()) };
+            ee_data::tables::ee_data_ai_targeting_table(&mut t);
             t
         }
         fn regions_size(&mut self, regions: u64) -> i32 {

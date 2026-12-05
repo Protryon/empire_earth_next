@@ -196,11 +196,10 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
         Some(match op {
             // ---- the computer player's (EE_CP_PLAYER_*)
             EE_CP_PLAYER_BEHAVIOR_FLOAT => {
-                let t = std::ptr::addr_of!(ee_data::tables::gCPBehaviors) as *const super::init::EeCpBehavior;
-                io.f[0] = (*t.add(v0 as usize)).fv;
+                io.f[0] = ee_data::tables::cp_behavior(v0 as usize).mFloatValue;
                 0
             }
-            EE_CP_PLAYER_BEHAVIORS => std::ptr::addr_of!(ee_data::tables::gCPBehaviors) as usize as i64,
+            EE_CP_PLAYER_BEHAVIORS => 0,
             EE_CP_PLAYER_BASE_POP_LIMIT => {
                 base_virtual(me, crate::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT, 0, 0, 0)
             }

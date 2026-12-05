@@ -1644,8 +1644,7 @@ pub fn player_is_human(index: u32) -> bool {
 /// `EEGetPlayerColor(player)`'s channel `k`.
 fn player_colour_channel(player: u32, k: usize) -> f32 {
     let mut rgb = [1.0f32; 3];
-    // SAFETY: three floats
-    unsafe { ee_data::tables::ee_data_player_color(player as c_ulong as usize, 0, rgb.as_mut_ptr()) };
+    ee_data::tables::ee_data_player_color(player as c_ulong as usize, 0, &mut rgb);
     rgb[k]
 }
 

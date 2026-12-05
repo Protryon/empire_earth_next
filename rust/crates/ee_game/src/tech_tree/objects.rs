@@ -53,12 +53,7 @@ pub(crate) fn button(node: P) -> P {
 
 /// `EEButtonObject::Get(id)` (NULL past the table).
 pub(crate) fn button_get(id: i64) -> P {
-    let (t, index) = (ee_data::db_tables::buttons(), id as c_ulong as u32 as usize);
-    if index >= t.mSize {
-        return 0;
-    }
-    // SAFETY: an element of the loaded button table
-    unsafe { *t.mData.add(index) as P }
+    ee_data::db_tables::buttons().at(id as c_ulong as u32 as usize) as P
 }
 
 /// `mButton = EEButtonObject::Get(id)`.

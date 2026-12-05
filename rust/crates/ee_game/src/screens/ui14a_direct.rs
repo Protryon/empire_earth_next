@@ -537,13 +537,7 @@ pub(crate) fn sb_count_queued(call: usize, improvement: i64, kind: i64) -> i64 {
 
 /// `EEButtonObject::Get(index)` (NULL past the table).
 fn button_at(index: c_ulong) -> usize {
-    let t = ee_data::db_tables::buttons();
-    if (index as usize) < t.mSize {
-        // SAFETY: an element of the loaded table
-        unsafe { *t.mData.add(index as usize) as usize }
-    } else {
-        0
-    }
+    ee_data::db_tables::buttons().at(index as usize) as usize
 }
 fn button<'a>(b: usize) -> &'a EeGameButton {
     // SAFETY: a live button object
@@ -1081,12 +1075,7 @@ pub(crate) fn up_text_cost(call: usize, node: usize, unit: usize, factor: f32) {
 // ---- the media and the sounds (`EEMedia::Get`, `EESoundObject::Get`: the db tables' rows)
 
 fn row(table: &ee_data::db_tables::EeDbPtrTable, index: c_ulong) -> *mut c_void {
-    if (index as usize) < table.mSize {
-        // SAFETY: an element of the loaded table
-        unsafe { *table.mData.add(index as usize) }
-    } else {
-        core::ptr::null_mut()
-    }
+    table.at(index as usize)
 }
 pub(crate) fn mf_media_get(rec: usize, media: i64) {
     fc(rec).o.mMedia = row(ee_data::db_tables::media(), media as c_long as c_ulong)

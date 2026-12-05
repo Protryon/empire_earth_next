@@ -1387,11 +1387,12 @@ pub extern "C" fn ee_screens_sefx_text() -> *const c_char {
 /// kind radio, the button's text, the radio-on bitmap's height; None for the C++ host's.
 fn sempx_texts(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32> {
     use crate::screens::editor_tabsx::*;
-    // SAFETY: the game's rules (EEGetRules()'s), loaded
-    let sizes = || unsafe { &(*ee_data::ffi::ee_data_rules_game()).rules().game_options.map_sizes };
     match op {
-        EE_SCREENS_SEMPX_MAP_SIZES => return Some(sizes().len() as i32),
-        EE_SCREENS_SEMPX_MAP_SIZE_NAME => get_string(sizes()[i[0] as usize].name_id as i64, &SEFX_TEXT),
+        EE_SCREENS_SEMPX_MAP_SIZES => return Some(ee_data::ffi::game_rules().game_options.map_sizes.len() as i32),
+        EE_SCREENS_SEMPX_MAP_SIZE_NAME => {
+            let name_id = ee_data::ffi::game_rules().game_options.map_sizes[i[0] as usize].name_id as i64;
+            get_string(name_id, &SEFX_TEXT);
+        }
         EE_SCREENS_SEMPX_PUSH_TEXT => {
             let t = text_of(&SEFX_TEXT);
             // SAFETY: a NUL-terminated text

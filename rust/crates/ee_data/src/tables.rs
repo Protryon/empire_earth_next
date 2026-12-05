@@ -9,19 +9,11 @@
 //! the `ee_data_*_from_record` copy here.
 #![allow(non_snake_case)]
 
-use std::ffi::{c_char, c_long, c_ulong, c_void};
+use std::ffi::{c_long, c_ulong, c_void};
+use std::sync::{RwLock, RwLockReadGuard};
 
 /// `kHeightEpsilon`: a percentage's factor.
 const PERCENT: f32 = 0.01;
-
-/// Reads a record from the bytes the C++ read (`size_of::<T>()` of them, any alignment).
-///
-/// # Safety
-/// `bytes` points at `size_of::<T>()` readable bytes.
-unsafe fn record<T: Copy>(bytes: *const u8) -> T {
-    // SAFETY: the caller's guarantee; every record is plain integers, floats and bytes
-    unsafe { std::ptr::read_unaligned(bytes as *const T) }
-}
 
 // ---- EEAnimal (db\dbanimals)
 
@@ -180,27 +172,17 @@ pub fn animal_fields(r: &DbAnimal) -> (EeDataAnimalFields, EeDataAnimalMedia) {
 }
 
 /// The size of a dbanimals record.
-#[no_mangle]
-pub extern "C" fn ee_data_animal_record_size() -> usize {
+pub fn ee_data_animal_record_size() -> usize {
     core::mem::size_of::<DbAnimal>()
 }
 
 /// `EEAnimal::Load`'s copy of one record into the class's members and the media it names.
 ///
-/// # Safety
-/// `bytes` holds `ee_data_animal_record_size()` bytes; `fields` and `media` are writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_data_animal_from_record(
-    bytes: *const u8,
-    fields: *mut EeDataAnimalFields,
-    media: *mut EeDataAnimalMedia,
-) {
-    // SAFETY: the caller's guarantee
-    unsafe {
-        let (f, m) = animal_fields(&record::<DbAnimal>(bytes));
-        *fields = f;
-        *media = m;
-    }
+/// `EEAnimal::Load`'s copy of one record.
+pub fn ee_data_animal_from_record(bytes: &[u8], fields: &mut EeDataAnimalFields, media: &mut EeDataAnimalMedia) {
+    let (f, m) = animal_fields(&DbAnimal::from_bytes(bytes));
+    *fields = f;
+    *media = m;
 }
 
 // ---- EEUnitBehavior and EEToHitTable (db\dbunitbehavior, db\dbweapontohit)
@@ -254,25 +236,15 @@ pub fn unit_behavior_fields(r: &DbUnitBehavior) -> Option<EeDataUnitBehaviorFiel
 }
 
 /// The size of a dbunitbehavior record.
-#[no_mangle]
-pub extern "C" fn ee_data_unit_behavior_record_size() -> usize {
+pub fn ee_data_unit_behavior_record_size() -> usize {
     core::mem::size_of::<DbUnitBehavior>()
 }
 
 /// `EEUnitBehavior::Load`'s copy of one record; false (and `fields` untouched) for a row without a behaviour.
-///
-/// # Safety
-/// `bytes` holds `ee_data_unit_behavior_record_size()` bytes; `fields` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_data_unit_behavior_from_record(
-    bytes: *const u8,
-    fields: *mut EeDataUnitBehaviorFields,
-) -> bool {
-    // SAFETY: the caller's guarantee
-    match unit_behavior_fields(&unsafe { record::<DbUnitBehavior>(bytes) }) {
+pub fn ee_data_unit_behavior_from_record(bytes: &[u8], fields: &mut EeDataUnitBehaviorFields) -> bool {
+    match unit_behavior_fields(&DbUnitBehavior::from_bytes(bytes)) {
         Some(f) => {
-            // SAFETY: the caller's guarantee
-            unsafe { *fields = f };
+            *fields = f;
             true
         }
         None => false,
@@ -301,55 +273,30 @@ pub fn to_hit_factors(r: &DbToHit) -> [f32; 6] {
 }
 
 /// The size of a dbweapontohit record.
-#[no_mangle]
-pub extern "C" fn ee_data_to_hit_record_size() -> usize {
+pub fn ee_data_to_hit_record_size() -> usize {
     core::mem::size_of::<DbToHit>()
 }
 
 /// `EEToHitTable::Load`'s row of six factors from one record.
-///
-/// # Safety
-/// `bytes` holds `ee_data_to_hit_record_size()` bytes; `out` has room for six floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_data_to_hit_from_record(bytes: *const u8, out: *mut f32) {
-    // SAFETY: the caller's guarantee
-    unsafe {
-        let row = to_hit_factors(&record::<DbToHit>(bytes));
-        std::ptr::copy_nonoverlapping(row.as_ptr(), out, 6);
-    }
+/// `EEToHitTable::Load`'s copy of one record.
+pub fn ee_data_to_hit_from_record(bytes: &[u8], out: &mut [f32; 6]) {
+    *out = to_hit_factors(&DbToHit::from_bytes(bytes));
 }
 
-/// `gWeaponToHitFactors[6][6]` (the C++ declares it `extern "C" float gWeaponToHitFactors[6][6]`): zero until the
-/// table loads.
-/// Aligned to 16, as [`EeDataCpBehaviorTable`].
-#[repr(C, align(16))]
-pub struct EeDataToHitTable(std::cell::UnsafeCell<[[f32; 6]; 6]>);
-
-// SAFETY: as the C++ global it is: the database loads it before the games that read it start
-unsafe impl Sync for EeDataToHitTable {}
-
-/// cbindgen:ignore
-#[no_mangle]
-#[allow(non_upper_case_globals)]
-pub static gWeaponToHitFactors: EeDataToHitTable = EeDataToHitTable(std::cell::UnsafeCell::new([[0.0; 6]; 6]));
+static WEAPON_TO_HIT_FACTORS: RwLock<[[f32; 6]; 6]> = RwLock::new([[0.0; 6]; 6]);
 
 /// `gWeaponToHitFactors[weapon][kind]` (the table loaded before any game reads it).
 pub fn weapon_to_hit_factor(weapon: usize, kind: usize) -> f32 {
-    // SAFETY: as the C++ global: written only while the database loads
-    unsafe { (*gWeaponToHitFactors.0.get())[weapon][kind] }
+    WEAPON_TO_HIT_FACTORS.read().unwrap_or_else(|e| e.into_inner())[weapon][kind]
 }
 
 /// `EEToHitTable::Load`'s row `index` (below 6) of `gWeaponToHitFactors` from one record.
-///
-/// # Safety
-/// `bytes` holds `ee_data_to_hit_record_size()` bytes; no other thread reads the table while it loads.
-#[no_mangle]
-pub unsafe extern "C" fn ee_data_to_hit_load(index: usize, bytes: *const u8) {
+pub fn ee_data_to_hit_load(index: usize, bytes: &[u8]) {
     if index >= 6 {
         return;
     }
-    // SAFETY: the caller's guarantee
-    unsafe { ee_data_to_hit_from_record(bytes, (*gWeaponToHitFactors.0.get())[index].as_mut_ptr()) };
+    let row = to_hit_factors(&DbToHit::from_bytes(bytes));
+    WEAPON_TO_HIT_FACTORS.write().unwrap_or_else(|e| e.into_inner())[index] = row;
 }
 
 // ---- EEStartingResources (db\dbstartingresources)
@@ -393,8 +340,7 @@ pub fn starting_resources_fields(r: &DbStartingResources) -> Option<EeDataStarti
 }
 
 /// The size of a dbstartingresources record.
-#[no_mangle]
-pub extern "C" fn ee_data_starting_resources_record_size() -> usize {
+pub fn ee_data_starting_resources_record_size() -> usize {
     core::mem::size_of::<DbStartingResources>()
 }
 
@@ -552,11 +498,8 @@ pub fn player_colors(r: &DbColor) -> EeDataPlayerColors {
 
 /// `EEColorTable`'s colour `which` (0 the main, 1 the second, 2 the dark shade, 3 the fourth) of player colour
 /// `index` into `out[3]`; white (`GEColor()`, the class's `sColor`) past the table or for a row not loaded.
-///
-/// # Safety
-/// `out` has three writable floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_data_player_color(index: usize, which: u32, out: *mut f32) {
+/// A player colour's RGB triplet (`which`: 0 main, 1 second, 2 dark, 3 fourth; white past the table).
+pub fn ee_data_player_color(index: usize, which: u32, out: &mut [f32; 3]) {
     let mut t = tables();
     let rgb = match t[EeDataList::Colors as usize].get_mut(index) {
         Some(Some(e)) => match **e {
@@ -565,13 +508,11 @@ pub unsafe extern "C" fn ee_data_player_color(index: usize, which: u32, out: *mu
         },
         _ => [1.0; 3],
     };
-    // SAFETY: the caller's guarantee
-    unsafe { std::slice::from_raw_parts_mut(out, 3).copy_from_slice(&rgb) };
+    *out = rgb;
 }
 
 /// `EEColorTable::FindIndex`: the first player colour whose main colour equals (red, green, blue), else 0.
-#[no_mangle]
-pub extern "C" fn ee_data_player_color_find(red: f32, green: f32, blue: f32) -> usize {
+pub fn ee_data_player_color_find(red: f32, green: f32, blue: f32) -> usize {
     let t = tables();
     t[EeDataList::Colors as usize]
         .iter()
@@ -626,8 +567,7 @@ pub fn ai_targeting_row(r: &DbAiTargeting) -> [c_long; 10] {
 }
 
 /// The size of a dbaiunittargeting record.
-#[no_mangle]
-pub extern "C" fn ee_data_ai_targeting_record_size() -> usize {
+pub fn ee_data_ai_targeting_record_size() -> usize {
     core::mem::size_of::<DbAiTargeting>()
 }
 
@@ -640,21 +580,15 @@ fn ai_targeting() -> std::sync::MutexGuard<'static, Option<[[c_long; 10]; 3]>> {
 }
 
 /// `EEAIUnitTargetingTable::Load`'s start: the table is emptied; it is read only from three records (false: not read).
-#[no_mangle]
-pub extern "C" fn ee_data_ai_targeting_begin(count: usize) -> bool {
+pub fn ee_data_ai_targeting_begin(count: usize) -> bool {
     let mut t = ai_targeting();
     *t = (count == 3).then_some([[0; 10]; 3]);
     t.is_some()
 }
 
 /// `EEAIUnitTargetingTable::Load`'s row `index` (0..2) from one record.
-///
-/// # Safety
-/// `bytes` holds `ee_data_ai_targeting_record_size()` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_data_ai_targeting_load(index: usize, bytes: *const u8) {
-    // SAFETY: the caller's guarantee
-    let row = ai_targeting_row(&unsafe { record::<DbAiTargeting>(bytes) });
+pub fn ee_data_ai_targeting_load(index: usize, bytes: &[u8]) {
+    let row = ai_targeting_row(&DbAiTargeting::from_bytes(bytes));
     if let Some(t) = ai_targeting().as_mut() {
         if let Some(r) = t.get_mut(index) {
             *r = row;
@@ -663,21 +597,15 @@ pub unsafe extern "C" fn ee_data_ai_targeting_load(index: usize, bytes: *const u
 }
 
 /// `EEAIUnitTargetingTable::Unload`
-#[no_mangle]
-pub extern "C" fn ee_data_ai_targeting_unload() {
+pub fn ee_data_ai_targeting_unload() {
     *ai_targeting() = None;
 }
 
 /// The table's 30 weights, row by row, as 32-bit values into `out` (false, `out` untouched: not loaded).
-///
-/// # Safety
-/// `out` has room for 30 values.
-#[no_mangle]
-pub unsafe extern "C" fn ee_data_ai_targeting_table(out: *mut i32) -> bool {
+pub fn ee_data_ai_targeting_table(out: &mut [i32; 30]) -> bool {
     let Some(t) = *ai_targeting() else { return false };
     for (k, v) in t.iter().flatten().enumerate() {
-        // SAFETY: the caller's room
-        unsafe { *out.add(k) = i64::from(*v) as i32 };
+        out[k] = i64::from(*v) as i32;
     }
     true
 }
@@ -731,8 +659,7 @@ pub fn terrain_type_fields(r: &DbTerrainType) -> EeDataTerrainTypeFields {
 
 #[test]
 fn a_terrain_type_keeps_its_palette_index_as_l18() {
-    // SAFETY: plain integers and bytes
-    let mut r: DbTerrainType = unsafe { std::mem::zeroed() };
+    let mut r = DbTerrainType::zeroed();
     (r.mID, r.mFirstColor, r.mLastColor, r.mNameID, r.mUnusedPaletteIndex, r.mIsInEditor) = (3, 10, 20, 900, 7, 1);
     let f = terrain_type_fields(&r);
     assert_eq!((f.mID, f.mFirstColor, f.mLastColor, f.mNameID, f.mL18, f.mIsInEditor), (3, 10, 20, 900, 7, true));
@@ -848,8 +775,7 @@ pub fn game_variant_fields(r: &DbGameVariant) -> Option<EeDataGameVariantFields>
 
 #[test]
 fn a_game_variant_splits_its_pairs() {
-    // SAFETY: plain integers, floats and bytes
-    let mut r: DbGameVariant = unsafe { std::mem::zeroed() };
+    let mut r = DbGameVariant::zeroed();
     (r.mIndex, r.mFactor0, r.mSet0, r.mFactor9, r.mSet9, r.mCostSet, r.mSelectable) = (1, 0.5, 3, 2.0, 7, 12, 1);
     r.mEarthquakeDamageFactor = 0.25;
     let f = game_variant_fields(&r).unwrap();
@@ -862,20 +788,20 @@ fn a_game_variant_splits_its_pairs() {
 
 // ---- Names in records
 
-/// A text field of a record as the C++ copies it into a `UString`: its bytes up to the first NUL (or the whole
-/// field), pointing into the record the C++ read.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct EeDataName {
-    pub text: *const c_char,
-    pub length: usize,
+/// A name read out of a record's fixed byte field (up to its first NUL).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EeDataName(pub Vec<u8>);
+
+impl EeDataName {
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
 }
 
-/// The name in `field` (at `offset` in the record at `bytes`): up to its first NUL, or all of it.
-fn name_at(bytes: *const u8, offset: usize, field: &[u8]) -> EeDataName {
+/// The name in `field`: up to its first NUL, or all of it.
+fn name_of_field(field: &[u8]) -> EeDataName {
     let length = field.iter().position(|&b| b == 0).unwrap_or(field.len());
-    // SAFETY: `offset` is the field's offset in the record `bytes` points at
-    EeDataName { text: unsafe { bytes.add(offset) } as *const c_char, length }
+    EeDataName(field[..length].to_vec())
 }
 
 // ---- EETerrainTable and EECliffTerrainTable (db\dbterrain, db\dbcliffterrain)
@@ -940,9 +866,8 @@ pub struct EeDataTerrainFields {
     pub mIsAmbientsOnly: bool,
 }
 
-/// What a terrain record gives the C++ besides its plain members.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
+/// What a terrain record gives the loader besides its plain members.
+#[derive(Clone, Debug, Default)]
 pub struct EeDataTerrainExtra {
     pub name: EeDataName,
     /// The colour, a component each in 0..1.
@@ -980,46 +905,23 @@ pub fn terrain_fields(r: &DbTerrain) -> EeDataTerrainFields {
 }
 
 /// The size of a dbterrain record (after its lead string).
-#[no_mangle]
-pub extern "C" fn ee_data_terrain_record_size() -> usize {
+pub fn ee_data_terrain_record_size() -> usize {
     core::mem::size_of::<DbTerrain>()
 }
 
 /// The terrain constructor's members.
 ///
-/// # Safety
-/// `fields` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_data_terrain_default(fields: *mut EeDataTerrainFields) {
-    // SAFETY: the caller's guarantee
-    unsafe { *fields = terrain_default() };
-}
-
-/// `EETerrainTable::Load`'s copy of one record: the plain members, and the name (pointing into `bytes`), colour and
-/// unit class ranges.
-///
-/// # Safety
-/// `bytes` holds `ee_data_terrain_record_size()` bytes and outlives the name's use; `fields` and `extra` are
-/// writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_data_terrain_from_record(
-    bytes: *const u8,
-    fields: *mut EeDataTerrainFields,
-    extra: *mut EeDataTerrainExtra,
-) {
-    // SAFETY: the caller's guarantee
-    let r = unsafe { record::<DbTerrain>(bytes) };
+/// `EETerrainTable::Load`'s copy of one record: the plain members, and the name, colour and unit class ranges.
+pub fn ee_data_terrain_from_record(bytes: &[u8], fields: &mut EeDataTerrainFields, extra: &mut EeDataTerrainExtra) {
+    let r = DbTerrain::from_bytes(bytes);
     let component = |c: i32| c as f32 / 255.0;
-    // SAFETY: the caller's guarantee
-    unsafe {
-        *fields = terrain_fields(&r);
-        *extra = EeDataTerrainExtra {
-            name: name_at(bytes, core::mem::offset_of!(DbTerrain, mName), &r.mName),
-            color: [component(r.mRed), component(r.mGreen), component(r.mBlue)],
-            first: r.mFirst,
-            last: r.mLast,
-        };
-    }
+    *fields = terrain_fields(&r);
+    *extra = EeDataTerrainExtra {
+        name: name_of_field(&r.mName),
+        color: [component(r.mRed), component(r.mGreen), component(r.mBlue)],
+        first: r.mFirst,
+        last: r.mLast,
+    };
 }
 
 /// A terrain texture's file: `name` numbered `_n` before its extension (the last `.`), or after it without one.
@@ -1029,30 +931,6 @@ pub fn terrain_texture_file(name: &[u8], n: c_long) -> Vec<u8> {
         Some(dot) => [&name[..dot], number.as_bytes(), &name[dot..]].concat(),
         None => [name, number.as_bytes()].concat(),
     }
-}
-
-/// [`terrain_texture_file`] of the NUL-terminated `name` into `out` (NUL-terminated, cut to `capacity - 1`
-/// bytes); returns the file name's full length.
-///
-/// # Safety
-/// `name` is NUL-terminated; `out` has room for `capacity` bytes (`capacity` > 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_data_terrain_texture_file(
-    name: *const c_char,
-    n: c_long,
-    out: *mut c_char,
-    capacity: usize,
-) -> usize {
-    // SAFETY: the caller's guarantee
-    let name = unsafe { std::ffi::CStr::from_ptr(name) }.to_bytes();
-    let file = terrain_texture_file(name, n);
-    let kept = file.len().min(capacity - 1);
-    // SAFETY: the caller's guarantee: room for `capacity` bytes
-    unsafe {
-        std::ptr::copy_nonoverlapping(file.as_ptr(), out as *mut u8, kept);
-        *out.add(kept) = 0;
-    }
-    file.len()
 }
 
 /// One record of dbcliffterrain (`EECliffTerrainRecord`, 124 bytes).
@@ -1092,31 +970,21 @@ pub fn cliff_terrain_fields(r: &DbCliffTerrain) -> Option<EeDataCliffTerrainFiel
 }
 
 /// The size of a dbcliffterrain record.
-#[no_mangle]
-pub extern "C" fn ee_data_cliff_terrain_record_size() -> usize {
+pub fn ee_data_cliff_terrain_record_size() -> usize {
     core::mem::size_of::<DbCliffTerrain>()
 }
 
 /// `EECliffTerrainTable::Load`'s copy of one record; false (and the outputs untouched) for a row without one.
-///
-/// # Safety
-/// `bytes` holds `ee_data_cliff_terrain_record_size()` bytes and outlives the name's use; `fields` and `name` are
-/// writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_data_cliff_terrain_from_record(
-    bytes: *const u8,
-    fields: *mut EeDataCliffTerrainFields,
-    name: *mut EeDataName,
+pub fn ee_data_cliff_terrain_from_record(
+    bytes: &[u8],
+    fields: &mut EeDataCliffTerrainFields,
+    name: &mut EeDataName,
 ) -> bool {
-    // SAFETY: the caller's guarantee
-    let r = unsafe { record::<DbCliffTerrain>(bytes) };
+    let r = DbCliffTerrain::from_bytes(bytes);
     match cliff_terrain_fields(&r) {
         Some(f) => {
-            // SAFETY: the caller's guarantee
-            unsafe {
-                *fields = f;
-                *name = name_at(bytes, core::mem::offset_of!(DbCliffTerrain, mName), &r.mName);
-            }
+            *fields = f;
+            *name = name_of_field(&r.mName);
             true
         }
         None => false,
@@ -1167,22 +1035,15 @@ pub fn button_fields(r: &DbButton) -> EeDataButtonFields {
 }
 
 /// The size of a dbbuttons record.
-#[no_mangle]
-pub extern "C" fn ee_data_button_record_size() -> usize {
+pub fn ee_data_button_record_size() -> usize {
     core::mem::size_of::<DbButton>()
 }
 
-/// `EEButtonObject::Load`'s copy of one record; returns the texture file's name (pointing into `bytes`).
-///
-/// # Safety
-/// `bytes` holds `ee_data_button_record_size()` bytes and outlives the name's use; `fields` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_data_button_from_record(bytes: *const u8, fields: *mut EeDataButtonFields) -> EeDataName {
-    // SAFETY: the caller's guarantee
-    let r = unsafe { record::<DbButton>(bytes) };
-    // SAFETY: the caller's guarantee
-    unsafe { *fields = button_fields(&r) };
-    name_at(bytes, core::mem::offset_of!(DbButton, mFileName), &r.mFileName)
+/// `EEButtonObject::Load`'s copy of one record; returns the texture file's name.
+pub fn ee_data_button_from_record(bytes: &[u8], fields: &mut EeDataButtonFields) -> EeDataName {
+    let r = DbButton::from_bytes(bytes);
+    *fields = button_fields(&r);
+    name_of_field(&r.mFileName)
 }
 
 /// A button texture's sizes, as `EEButtonObject`'s bitmap setters read them.
@@ -1244,39 +1105,21 @@ pub fn button_cell(t: &EeDataButtonTexture, cell: [f32; 2], inset: bool, rect: [
     }
 }
 
-/// [`button_cell_offset`] for the C++.
-///
-/// # Safety
-/// `texture` is readable; `out` has room for two floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_data_button_cell_offset(
-    column: c_long,
-    row: c_long,
-    texture: *const EeDataButtonTexture,
-    out: *mut f32,
-) {
-    // SAFETY: the caller's guarantee
-    unsafe {
-        let o = button_cell_offset(column, row, &*texture);
-        std::ptr::copy_nonoverlapping(o.as_ptr(), out, 2);
-    }
+/// `EEButtonObject::LoadTexture`'s cell offset.
+pub fn ee_data_button_cell_offset(column: c_long, row: c_long, texture: &EeDataButtonTexture, out: &mut [f32; 2]) {
+    *out = button_cell_offset(column, row, texture);
 }
 
-/// [`button_cell`] for the C++: the cell offset (`mCellU`, `mCellV`), the inset flag and the rectangle's size.
-///
-/// # Safety
-/// `texture` is readable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_data_button_cell(
-    texture: *const EeDataButtonTexture,
+/// `EEButtonObject`'s button cell on a bitmap.
+pub fn ee_data_button_cell(
+    texture: &EeDataButtonTexture,
     cell_u: f32,
     cell_v: f32,
     inset: bool,
     width: f32,
     height: f32,
 ) -> EeDataButtonCell {
-    // SAFETY: the caller's guarantee
-    button_cell(unsafe { &*texture }, [cell_u, cell_v], inset, [width, height])
+    button_cell(texture, [cell_u, cell_v], inset, [width, height])
 }
 
 // ---- the damage tables (db\dbfamily)
@@ -1301,22 +1144,15 @@ pub struct DbDamageTable {
 const _: () = assert!(core::mem::size_of::<DbDamageTable>() == 380);
 
 /// The size of a dbfamily record.
-#[no_mangle]
-pub extern "C" fn ee_data_damage_table_record_size() -> usize {
+pub fn ee_data_damage_table_record_size() -> usize {
     core::mem::size_of::<DbDamageTable>()
 }
 
 /// `EETerrainTypeTable::LoadDamageTables`' row of percentages from one record.
-///
-/// # Safety
-/// `bytes` holds `ee_data_damage_table_record_size()` bytes; `out` has room for 0x44 `int32_t`s.
-#[no_mangle]
-pub unsafe extern "C" fn ee_data_damage_table_from_record(bytes: *const u8, out: *mut i32) {
-    // SAFETY: the caller's guarantee
-    unsafe {
-        let r = record::<DbDamageTable>(bytes);
-        std::ptr::copy_nonoverlapping(r.mDamage.as_ptr(), out, DAMAGE_COLUMNS);
-    }
+/// `EEDamageTable::Load`'s copy of one record's 0x44 damage columns.
+pub fn ee_data_damage_table_from_record(bytes: &[u8], out: &mut [i32]) {
+    let r = DbDamageTable::from_bytes(bytes);
+    out[..DAMAGE_COLUMNS].copy_from_slice(&r.mDamage);
 }
 
 // ---- EESoundObject (db\dbsounds)
@@ -1365,19 +1201,13 @@ pub fn sound_fields(r: &DbSound) -> EeDataSoundFields {
 }
 
 /// The size of a dbsounds record (after its lead string).
-#[no_mangle]
-pub extern "C" fn ee_data_sound_record_size() -> usize {
+pub fn ee_data_sound_record_size() -> usize {
     core::mem::size_of::<DbSound>()
 }
 
 /// `EESoundObject::LoadTable`'s copy of one record.
-///
-/// # Safety
-/// `bytes` holds `ee_data_sound_record_size()` bytes; `fields` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_data_sound_from_record(bytes: *const u8, fields: *mut EeDataSoundFields) {
-    // SAFETY: the caller's guarantee
-    unsafe { *fields = sound_fields(&record::<DbSound>(bytes)) };
+pub fn ee_data_sound_from_record(bytes: &[u8], fields: &mut EeDataSoundFields) {
+    *fields = sound_fields(&DbSound::from_bytes(bytes));
 }
 
 // ---- EEGraphicEffect (db\dbgfxeffects)
@@ -1528,8 +1358,7 @@ pub fn graphic_effect_fields(r: &DbGraphicEffect) -> Option<(EeDataGraphicEffect
 }
 
 /// The size of a dbgfxeffects record.
-#[no_mangle]
-pub extern "C" fn ee_data_graphic_effect_record_size() -> usize {
+pub fn ee_data_graphic_effect_record_size() -> usize {
     core::mem::size_of::<DbGraphicEffect>()
 }
 
@@ -1537,20 +1366,15 @@ pub extern "C" fn ee_data_graphic_effect_record_size() -> usize {
 ///
 /// # Safety
 /// `bytes` holds `ee_data_graphic_effect_record_size()` bytes; `fields` and `links` are writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_data_graphic_effect_from_record(
-    bytes: *const u8,
-    fields: *mut EeDataGraphicEffectFields,
-    links: *mut EeDataGraphicEffectLinks,
+pub fn ee_data_graphic_effect_from_record(
+    bytes: &[u8],
+    fields: &mut EeDataGraphicEffectFields,
+    links: &mut EeDataGraphicEffectLinks,
 ) -> bool {
-    // SAFETY: the caller's guarantee
-    match graphic_effect_fields(&unsafe { record::<DbGraphicEffect>(bytes) }) {
+    match graphic_effect_fields(&DbGraphicEffect::from_bytes(bytes)) {
         Some((f, l)) => {
-            // SAFETY: the caller's guarantee
-            unsafe {
-                *fields = f;
-                *links = l;
-            }
+            *fields = f;
+            *links = l;
             true
         }
         None => false,
@@ -1615,29 +1439,21 @@ pub fn music_fields(r: &DbMusic) -> EeDataMusicFields {
 }
 
 /// The size of a dbmusic record.
-#[no_mangle]
-pub extern "C" fn ee_data_music_record_size() -> usize {
+pub fn ee_data_music_record_size() -> usize {
     core::mem::size_of::<DbMusic>()
 }
 
-/// `EEMusicObject`'s copy of one record (the file name points into `bytes`; the C++ appends ".sgt").
-///
-/// # Safety
-/// `bytes` holds `ee_data_music_record_size()` bytes and outlives the name's use; `fields` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_data_music_from_record(bytes: *const u8, fields: *mut EeDataMusicFields) -> EeDataName {
-    // SAFETY: the caller's guarantee
-    let r = unsafe { record::<DbMusic>(bytes) };
-    // SAFETY: the caller's guarantee
-    unsafe { *fields = music_fields(&r) };
-    name_at(bytes, core::mem::offset_of!(DbMusic, mFileName), &r.mFileName)
+/// `EEMusicObject`'s copy of one record (the file name; the caller appends ".sgt").
+pub fn ee_data_music_from_record(bytes: &[u8], fields: &mut EeDataMusicFields) -> EeDataName {
+    let r = DbMusic::from_bytes(bytes);
+    *fields = music_fields(&r);
+    name_of_field(&r.mFileName)
 }
 
 /// `EEMusicObject::ReadNewMusic`'s record: the file name (cut to the field, NUL-terminated as `sprintf` left it
 /// when it fits), the four reverb values and every epoch on.
 pub fn new_music_record(file: &[u8], reverb: [f32; 4]) -> DbMusic {
-    // SAFETY: plain integers, floats and bytes
-    let mut r: DbMusic = unsafe { std::mem::zeroed() };
+    let mut r = DbMusic::zeroed();
     let kept = file.len().min(r.mFileName.len() - 1);
     r.mFileName[..kept].copy_from_slice(&file[..kept]);
     (r.mReverbGain, r.mReverbHighFreqRTRatio, r.mReverbMix, r.mReverbTime) =
@@ -1647,32 +1463,17 @@ pub fn new_music_record(file: &[u8], reverb: [f32; 4]) -> DbMusic {
 }
 
 /// The flags of a record for `EERules::SetMusicFromFlags` (14, prehistoric .. nano).
-///
-/// # Safety
-/// `bytes` holds `ee_data_music_record_size()` bytes; `out` has room for 14 bools.
-#[no_mangle]
-pub unsafe extern "C" fn ee_data_music_epoch_flags(bytes: *const u8, out: *mut bool) {
-    // SAFETY: the caller's guarantee
-    unsafe {
-        let r = record::<DbMusic>(bytes);
-        for (k, flag) in r.mInEpoch.iter().enumerate() {
-            *out.add(k) = *flag != 0;
-        }
+pub fn ee_data_music_epoch_flags(bytes: &[u8], out: &mut [bool; 14]) {
+    let r = DbMusic::from_bytes(bytes);
+    for (k, flag) in r.mInEpoch.iter().enumerate() {
+        out[k] = *flag != 0;
     }
 }
 
-/// [`new_music_record`] into `out` from the NUL-terminated file name and the four reverb values.
-///
-/// # Safety
-/// `file` is NUL-terminated, `reverb` holds four floats; `out` has room for `ee_data_music_record_size()` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_data_new_music_record(file: *const c_char, reverb: *const f32, out: *mut u8) {
-    // SAFETY: the caller's guarantee
-    unsafe {
-        let file = std::ffi::CStr::from_ptr(file).to_bytes();
-        let r = new_music_record(file, [*reverb, *reverb.add(1), *reverb.add(2), *reverb.add(3)]);
-        std::ptr::write_unaligned(out as *mut DbMusic, r);
-    }
+/// [`new_music_record`] encoded as bytes from the file name and the four reverb values.
+pub fn ee_data_new_music_record(file: &[u8], reverb: [f32; 4], out: &mut [u8]) {
+    let bytes = new_music_record(file, reverb).to_bytes();
+    out[..bytes.len()].copy_from_slice(&bytes);
 }
 
 // ---- EEGraphicObject (db\dbgraphics)
@@ -2054,32 +1855,19 @@ pub fn graphic_object_fields(r: &DbGraphicObject, fields: &mut EeDataGraphicObje
 }
 
 /// The size of a dbgraphics record (after its lead strings).
-#[no_mangle]
-pub extern "C" fn ee_data_graphic_object_record_size() -> usize {
+pub fn ee_data_graphic_object_record_size() -> usize {
     core::mem::size_of::<DbGraphicObject>()
 }
 
 /// The graphic object constructor's members.
 ///
 /// # Safety
-/// `fields` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_data_graphic_object_default(fields: *mut EeDataGraphicObjectFields) {
-    // SAFETY: the caller's guarantee
-    unsafe { *fields = graphic_object_default() };
-}
-
 /// The record loader's copy of one record over the object's members; returns the sounds the states name.
-///
-/// # Safety
-/// `bytes` holds `ee_data_graphic_object_record_size()` bytes; `fields` is readable and writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_data_graphic_object_from_record(
-    bytes: *const u8,
-    fields: *mut EeDataGraphicObjectFields,
+pub fn ee_data_graphic_object_from_record(
+    bytes: &[u8],
+    fields: &mut EeDataGraphicObjectFields,
 ) -> EeDataGraphicObjectSounds {
-    // SAFETY: the caller's guarantee
-    unsafe { graphic_object_fields(&record::<DbGraphicObject>(bytes), &mut *fields) }
+    graphic_object_fields(&DbGraphicObject::from_bytes(bytes), fields)
 }
 
 /// The tag-point kind names, one per graphic-effect kind (0x48; the last two empty: never matched).
@@ -2165,49 +1953,6 @@ pub fn graphic_frame_maps(
         }
     }
     slots
-}
-
-/// One part for [`ee_data_graphic_frame_maps`].
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct EeDataGraphicFramePart {
-    pub frame_count: c_ulong,
-    pub start: c_ulong,
-    pub last: c_ulong,
-    /// NUL-terminated, or NULL.
-    pub model: *const c_char,
-    pub shares: bool,
-}
-
-/// [`graphic_frame_maps`] over `count` parts: `insert(context, slot, frame, value)` for each entry, each part's slot
-/// into `slots`.
-///
-/// # Safety
-/// `parts` holds `count` parts (their models NUL-terminated or NULL); `slots` has room for `count`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_data_graphic_frame_maps(
-    parts: *const EeDataGraphicFramePart,
-    count: usize,
-    slots: *mut c_long,
-    insert: extern "C" fn(context: *mut c_void, slot: c_long, frame: c_ulong, value: c_long),
-    context: *mut c_void,
-) {
-    // SAFETY: the caller's guarantee
-    let parts = unsafe { std::slice::from_raw_parts(parts, count) };
-    let parts: Vec<GraphicFramePart<'_>> = parts
-        .iter()
-        .map(|p| GraphicFramePart {
-            frame_count: p.frame_count,
-            shares: p.shares,
-            start: p.start,
-            last: p.last,
-            // SAFETY: the caller's guarantee
-            model: (!p.model.is_null()).then(|| unsafe { std::ffi::CStr::from_ptr(p.model) }.to_bytes()),
-        })
-        .collect();
-    let out = graphic_frame_maps(&parts, |slot, frame, value| insert(context, slot, frame, value));
-    // SAFETY: room for `count`
-    unsafe { std::ptr::copy_nonoverlapping(out.as_ptr(), slots, count) };
 }
 
 // ---- the tables the game does not read (db\dbrandommap, db\dbterraingraytextures)
@@ -2764,48 +2509,39 @@ pub const EE_DATA_OBJECT_RECORD: usize = 0x7a8;
 static OBJECTS: std::sync::RwLock<Vec<Option<Box<[u8; EE_DATA_OBJECT_RECORD]>>>> = std::sync::RwLock::new(Vec::new());
 
 /// The size of a dbobjects record.
-#[no_mangle]
-pub extern "C" fn ee_data_object_record_size() -> usize {
+pub fn ee_data_object_record_size() -> usize {
     EE_DATA_OBJECT_RECORD
 }
 
 /// `EEDatabase::Clear`: no records.
-#[no_mangle]
-pub extern "C" fn ee_data_objects_clear() {
+pub fn ee_data_objects_clear() {
     OBJECTS.write().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 /// A load's start: `count` empty slots.
-#[no_mangle]
-pub extern "C" fn ee_data_objects_begin(count: usize) {
+pub fn ee_data_objects_begin(count: usize) {
     let mut o = OBJECTS.write().unwrap_or_else(|e| e.into_inner());
     o.clear();
     o.resize_with(count, || None);
 }
 
 /// Record `index` (past the slots it is dropped).
-///
-/// # Safety
-/// `bytes` holds a whole record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_data_objects_load(index: usize, bytes: *const u8) {
-    // SAFETY: the caller's guarantee
-    let r: [u8; EE_DATA_OBJECT_RECORD] =
-        unsafe { std::ptr::read_unaligned(bytes as *const [u8; EE_DATA_OBJECT_RECORD]) };
+pub fn ee_data_objects_load(index: usize, bytes: &[u8]) {
+    let mut r = [0u8; EE_DATA_OBJECT_RECORD];
+    let n = bytes.len().min(EE_DATA_OBJECT_RECORD);
+    r[..n].copy_from_slice(&bytes[..n]);
     if let Some(slot) = OBJECTS.write().unwrap_or_else(|e| e.into_inner()).get_mut(index) {
         *slot = Some(Box::new(r));
     }
 }
 
 /// The record count (`GetCount`).
-#[no_mangle]
-pub extern "C" fn ee_data_objects_count() -> usize {
+pub fn ee_data_objects_count() -> usize {
     OBJECTS.read().unwrap_or_else(|e| e.into_inner()).len()
 }
 
 /// Record `index`'s bytes (`GetEntry`: NULL past the end or for a slot not loaded).
-#[no_mangle]
-pub extern "C" fn ee_data_objects_get(index: usize) -> *mut u8 {
+pub fn ee_data_objects_get(index: usize) -> *mut u8 {
     match OBJECTS.write().unwrap_or_else(|e| e.into_inner()).get_mut(index) {
         Some(Some(r)) => r.as_mut_ptr(),
         _ => std::ptr::null_mut(),
@@ -2821,12 +2557,11 @@ mod object_tests {
         // (the only test of the objects)
         ee_data_objects_begin(2);
         let r = [7u8; EE_DATA_OBJECT_RECORD];
-        // SAFETY: one record's bytes
-        unsafe { ee_data_objects_load(1, r.as_ptr()) };
+        ee_data_objects_load(1, &r);
         assert_eq!(ee_data_objects_count(), 2);
         assert!(ee_data_objects_get(0).is_null() && ee_data_objects_get(2).is_null());
-        // SAFETY: a loaded record
-        assert_eq!(unsafe { *ee_data_objects_get(1).add(0x7a7) }, 7);
+        assert!(!ee_data_objects_get(1).is_null());
+        assert_eq!(OBJECTS.read().unwrap()[1].as_ref().unwrap()[0x7a7], 7);
         ee_data_objects_clear();
         assert_eq!(ee_data_objects_count(), 0);
     }
@@ -2873,41 +2608,32 @@ const _: () = assert!(core::mem::size_of::<DbAmbientSound>() == 152);
 static WORLD: std::sync::RwLock<Vec<EeDataWorldEntry>> = std::sync::RwLock::new(Vec::new());
 
 /// The size of a dbworld record.
-#[no_mangle]
-pub extern "C" fn ee_data_world_record_size() -> usize {
+pub fn ee_data_world_record_size() -> usize {
     core::mem::size_of::<EeDataWorldEntry>()
 }
 
 /// `EEWorldTable::Clear`: no rows.
-#[no_mangle]
-pub extern "C" fn ee_data_world_clear() {
+pub fn ee_data_world_clear() {
     WORLD.write().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 /// A load's start: `count` zeroed rows.
-#[no_mangle]
-pub extern "C" fn ee_data_world_begin(count: usize) {
+pub fn ee_data_world_begin(count: usize) {
     let mut w = WORLD.write().unwrap_or_else(|e| e.into_inner());
     w.clear();
     w.resize(count, EeDataWorldEntry::default());
 }
 
 /// Row `index` from its record (`ee_data_world_record_size()` bytes); past the rows it is dropped.
-///
-/// # Safety
-/// `bytes` holds a whole record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_data_world_load(index: usize, bytes: *const u8) {
-    // SAFETY: the caller's guarantee (the record is plain 4-byte fields)
-    let e: EeDataWorldEntry = unsafe { std::ptr::read_unaligned(bytes as *const EeDataWorldEntry) };
+pub fn ee_data_world_load(index: usize, bytes: &[u8]) {
+    let e = EeDataWorldEntry::from_bytes(bytes);
     if let Some(slot) = WORLD.write().unwrap_or_else(|e| e.into_inner()).get_mut(index) {
         *slot = e;
     }
 }
 
 /// Row `id` (`EEWorldConstant`); zero past the table (where the C++ read past its vector).
-#[no_mangle]
-pub extern "C" fn ee_data_world_entry(id: u32) -> EeDataWorldEntry {
+pub fn ee_data_world_entry(id: u32) -> EeDataWorldEntry {
     WORLD.read().unwrap_or_else(|e| e.into_inner()).get(id as usize).copied().unwrap_or_default()
 }
 
@@ -2920,10 +2646,9 @@ mod world_tests {
         // (the only test of the world table)
         ee_data_world_begin(2);
         let e = EeDataWorldEntry { mFloatValue: 1.5, mLongValue: -3, mLongValue2: 7, ..Default::default() };
-        // SAFETY: one record's bytes
-        unsafe { ee_data_world_load(1, &e as *const EeDataWorldEntry as *const u8) };
-        // SAFETY: as above
-        unsafe { ee_data_world_load(5, &e as *const EeDataWorldEntry as *const u8) };
+        let bytes = e.to_bytes();
+        ee_data_world_load(1, &bytes);
+        ee_data_world_load(5, &bytes);
         assert_eq!(ee_data_world_entry(1), e);
         assert_eq!(ee_data_world_entry(0), EeDataWorldEntry::default());
         assert_eq!(ee_data_world_entry(5), EeDataWorldEntry::default());
@@ -2991,16 +2716,7 @@ pub enum EECPBehaviorID {
 ///
 /// Aligned to 16: the C++ compiler aligns a large global so, and its vector loads of the records assume it (a
 /// `pshufd` from an unaligned table faulted: PORT_LEARNINGS "The game's leaves, round 2").
-#[repr(C, align(16))]
-pub struct EeDataCpBehaviorTable(std::cell::UnsafeCell<[EeDataCpBehavior; EE_DATA_CP_BEHAVIORS]>);
-
-// SAFETY: as the C++ global it is: the database loads it before the games that read it start
-unsafe impl Sync for EeDataCpBehaviorTable {}
-
-/// cbindgen:ignore
-#[no_mangle]
-#[allow(non_upper_case_globals)]
-pub static gCPBehaviors: EeDataCpBehaviorTable = EeDataCpBehaviorTable(std::cell::UnsafeCell::new(
+static CP_BEHAVIORS: RwLock<[EeDataCpBehavior; EE_DATA_CP_BEHAVIORS]> = RwLock::new(
     [EeDataCpBehavior {
         mUnused1: 0,
         mIndex: 0,
@@ -3017,7 +2733,17 @@ pub static gCPBehaviors: EeDataCpBehaviorTable = EeDataCpBehaviorTable(std::cell
         mFloatValue: 0.0,
         mIsSettable: false,
     }; EE_DATA_CP_BEHAVIORS],
-));
+);
+
+/// Read lock on the `gCPBehaviors` table (129 records).
+pub fn cp_behaviors() -> RwLockReadGuard<'static, [EeDataCpBehavior; EE_DATA_CP_BEHAVIORS]> {
+    CP_BEHAVIORS.read().unwrap_or_else(|e| e.into_inner())
+}
+
+/// One row of `gCPBehaviors` by index.
+pub fn cp_behavior(index: usize) -> EeDataCpBehavior {
+    cp_behaviors()[index]
+}
 
 /// `EECPBehavior::Load`'s copy of one record into its slot of `table`: a record whose index is 0 or less, or past
 /// the table (new: the original wrote past the array), is skipped; record 48's float value is squared.
@@ -3032,22 +2758,17 @@ pub fn cp_behavior_store(table: &mut [EeDataCpBehavior; EE_DATA_CP_BEHAVIORS], r
     }
 }
 
-/// `EECPBehavior::Load`'s copy of one record (`ee_data_cp_behavior_record_size()` bytes) into `gCPBehaviors`.
-///
-/// # Safety
-/// `bytes` holds a whole record; no other thread reads the table while it loads.
-#[no_mangle]
-pub unsafe extern "C" fn ee_data_cp_behavior_load(bytes: *const u8) {
-    // (the bool member from its byte: any non-zero byte is true)
-    // SAFETY: the caller's guarantee
-    let r: EeDataCpBehavior = unsafe { std::ptr::read_unaligned(bytes as *const [u8; 56]) }.into_record();
-    // SAFETY: the caller's guarantee: the load is the table's only user
-    cp_behavior_store(unsafe { &mut *gCPBehaviors.0.get() }, &r);
+/// `EECPBehavior::Load`'s copy of one record (`ee_data_cp_behavior_record_size()` bytes) into `CP_BEHAVIORS`.
+pub fn ee_data_cp_behavior_load(bytes: &[u8]) {
+    let mut raw = [0u8; 56];
+    let n = bytes.len().min(56);
+    raw[..n].copy_from_slice(&bytes[..n]);
+    let r = raw.into_record();
+    cp_behavior_store(&mut CP_BEHAVIORS.write().unwrap_or_else(|e| e.into_inner()), &r);
 }
 
 /// The size of a dbcpbehavior record.
-#[no_mangle]
-pub extern "C" fn ee_data_cp_behavior_record_size() -> usize {
+pub fn ee_data_cp_behavior_record_size() -> usize {
     core::mem::size_of::<EeDataCpBehavior>()
 }
 
@@ -3104,8 +2825,6 @@ mod cp_behavior_tests {
             assert_eq!(t, before);
         }
         assert_eq!(core::mem::offset_of!(EeDataCpBehavior, mFloatValue), 0x30);
-        assert_eq!(gCPBehaviors.0.get() as usize % 16, 0, "the C++ reads the table with aligned vector loads");
-        assert_eq!(gWeaponToHitFactors.0.get() as usize % 16, 0);
         assert_eq!(core::mem::offset_of!(EeDataCpBehavior, mIsSettable), 0x34);
     }
 }
@@ -3164,20 +2883,16 @@ fn tables() -> std::sync::MutexGuard<'static, Lists> {
 }
 
 /// A record's entry for `list` (`None`: a skipped or NULL row), by the tables' copies above.
-///
-/// # Safety
-/// `bytes` holds a whole record of the list's table.
-unsafe fn entry_of(list: EeDataList, bytes: *const u8) -> Option<Entry> {
-    // SAFETY: the caller's guarantee
-    unsafe {
-        match list {
-            EeDataList::StartingResources => starting_resources_fields(&record(bytes)).map(Entry::StartingResources),
-            EeDataList::GameVariants => game_variant_fields(&record(bytes)).map(Entry::GameVariant),
-            EeDataList::UnitBehaviors => unit_behavior_fields(&record(bytes)).map(Entry::UnitBehavior),
-            EeDataList::Upgrades => upgrade_fields(&record(bytes)).map(Entry::Upgrade),
-            EeDataList::TerrainTypes => Some(Entry::TerrainType(terrain_type_fields(&record(bytes)))),
-            EeDataList::Colors => Some(Entry::Color(player_colors(&record(bytes)))),
+fn entry_of(list: EeDataList, bytes: &[u8]) -> Option<Entry> {
+    match list {
+        EeDataList::StartingResources => {
+            starting_resources_fields(&DbStartingResources::from_bytes(bytes)).map(Entry::StartingResources)
         }
+        EeDataList::GameVariants => game_variant_fields(&DbGameVariant::from_bytes(bytes)).map(Entry::GameVariant),
+        EeDataList::UnitBehaviors => unit_behavior_fields(&DbUnitBehavior::from_bytes(bytes)).map(Entry::UnitBehavior),
+        EeDataList::Upgrades => upgrade_fields(&DbUpgrade::from_bytes(bytes)).map(Entry::Upgrade),
+        EeDataList::TerrainTypes => Some(Entry::TerrainType(terrain_type_fields(&DbTerrainType::from_bytes(bytes)))),
+        EeDataList::Colors => Some(Entry::Color(player_colors(&DbColor::from_bytes(bytes)))),
     }
 }
 
@@ -3187,8 +2902,7 @@ fn slotted(list: EeDataList) -> bool {
 }
 
 /// The size of a record of `list`'s table.
-#[no_mangle]
-pub extern "C" fn ee_data_list_record_size(list: EeDataList) -> usize {
+pub fn ee_data_list_record_size(list: EeDataList) -> usize {
     match list {
         EeDataList::StartingResources => core::mem::size_of::<DbStartingResources>(),
         EeDataList::GameVariants => core::mem::size_of::<DbGameVariant>(),
@@ -3200,8 +2914,7 @@ pub extern "C" fn ee_data_list_record_size(list: EeDataList) -> usize {
 }
 
 /// A load's start: a slotted list gets `count` slots (as `resize(count, NULL)` did: the first ones stay).
-#[no_mangle]
-pub extern "C" fn ee_data_list_begin(list: EeDataList, count: usize) {
+pub fn ee_data_list_begin(list: EeDataList, count: usize) {
     if slotted(list) {
         let mut t = tables();
         t[list as usize].resize_with(count, || None);
@@ -3209,13 +2922,8 @@ pub extern "C" fn ee_data_list_begin(list: EeDataList, count: usize) {
 }
 
 /// Row `index`'s record: a slotted list's slot gets its entry, another list appends it (a skipped row adds nothing).
-///
-/// # Safety
-/// `bytes` holds `ee_data_list_record_size(list)` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_data_list_load(list: EeDataList, index: usize, bytes: *const u8) {
-    // SAFETY: the caller's guarantee
-    let entry = unsafe { entry_of(list, bytes) }.map(Box::new);
+pub fn ee_data_list_load(list: EeDataList, index: usize, bytes: &[u8]) {
+    let entry = entry_of(list, bytes).map(Box::new);
     let mut t = tables();
     let v = &mut t[list as usize];
     if slotted(list) {
@@ -3229,8 +2937,7 @@ pub unsafe extern "C" fn ee_data_list_load(list: EeDataList, index: usize, bytes
 }
 
 /// The entry at `index` (its members: the class's base), NULL for a NULL slot or past the end.
-#[no_mangle]
-pub extern "C" fn ee_data_list_get(list: EeDataList, index: usize) -> *mut c_void {
+pub fn ee_data_list_get(list: EeDataList, index: usize) -> *mut c_void {
     let mut t = tables();
     match t[list as usize].get_mut(index) {
         Some(Some(e)) => e.fields(),
@@ -3239,14 +2946,12 @@ pub extern "C" fn ee_data_list_get(list: EeDataList, index: usize) -> *mut c_voi
 }
 
 /// The list's length.
-#[no_mangle]
-pub extern "C" fn ee_data_list_count(list: EeDataList) -> usize {
+pub fn ee_data_list_count(list: EeDataList) -> usize {
     tables()[list as usize].len()
 }
 
 /// Empties the list (its entries' pointers end).
-#[no_mangle]
-pub extern "C" fn ee_data_list_clear(list: EeDataList) {
+pub fn ee_data_list_clear(list: EeDataList) {
     tables()[list as usize].clear();
 }
 
@@ -3254,30 +2959,20 @@ pub extern "C" fn ee_data_list_clear(list: EeDataList) {
 mod list_tests {
     use super::*;
 
-    fn bytes_of<T: Copy>(r: &T) -> Vec<u8> {
-        // SAFETY: a record is `size_of::<T>()` plain bytes
-        unsafe { std::slice::from_raw_parts(r as *const T as *const u8, std::mem::size_of::<T>()) }.to_vec()
-    }
-
     #[test]
     fn the_player_colours_list_reads_and_finds() {
         // (the only test of the Colors list)
         ee_data_list_clear(EeDataList::Colors);
         ee_data_list_begin(EeDataList::Colors, 2);
-        // SAFETY: a plain record
-        let mut r: DbColor = unsafe { std::mem::zeroed() };
+        let mut r = DbColor::zeroed();
         (r.mColorRed, r.mColorGreen, r.mColor2Red) = (0.5, 0.25, 1.0);
-        // SAFETY: one record's bytes
-        unsafe { ee_data_list_load(EeDataList::Colors, 1, bytes_of(&r).as_ptr()) };
+        ee_data_list_load(EeDataList::Colors, 1, &r.to_bytes());
         let mut out = [0.0f32; 3];
-        // SAFETY: room for three
-        unsafe { ee_data_player_color(1, 2, out.as_mut_ptr()) };
+        ee_data_player_color(1, 2, &mut out);
         assert_eq!(out, [0.6, 0.0, 0.0]);
-        // SAFETY: as above
-        unsafe { ee_data_player_color(0, 0, out.as_mut_ptr()) };
+        ee_data_player_color(0, 0, &mut out);
         assert_eq!(out, [1.0; 3], "a row not loaded reads white");
-        // SAFETY: as above
-        unsafe { ee_data_player_color(5, 0, out.as_mut_ptr()) };
+        ee_data_player_color(5, 0, &mut out);
         assert_eq!(out, [1.0; 3], "past the table reads white");
         assert_eq!(ee_data_player_color_find(0.5, 0.25, 0.0), 1);
         assert_eq!(ee_data_player_color_find(0.5, 0.25, 0.1), 0);
@@ -3289,38 +2984,38 @@ mod list_tests {
     fn skipped_rows_and_null_slots() {
         // the lists are process statics: this test is the only one using them
         ee_data_list_clear(EeDataList::StartingResources);
-        // SAFETY: plain integers and bytes
-        let mut r: DbStartingResources = unsafe { std::mem::zeroed() };
+        let mut r = DbStartingResources::zeroed();
         for (i, index) in [0, -1, 2].into_iter().enumerate() {
             r.mIndex = index;
             r.mFood = i as i32 * 10;
-            // SAFETY: a whole record
-            unsafe { ee_data_list_load(EeDataList::StartingResources, i, bytes_of(&r).as_ptr()) };
+            ee_data_list_load(EeDataList::StartingResources, i, &r.to_bytes());
         }
         assert_eq!(ee_data_list_count(EeDataList::StartingResources), 2);
-        let second = ee_data_list_get(EeDataList::StartingResources, 1) as *const EeDataStartingResourcesFields;
-        // SAFETY: a live entry
-        assert_eq!(unsafe { (*second).mAmounts[0] }, 20);
+        assert!(!ee_data_list_get(EeDataList::StartingResources, 1).is_null());
+        match tables()[EeDataList::StartingResources as usize][1].as_deref() {
+            Some(Entry::StartingResources(f)) => assert_eq!(f.mAmounts[0], 20),
+            _ => panic!("expected StartingResources"),
+        }
         assert!(ee_data_list_get(EeDataList::StartingResources, 2).is_null());
 
         ee_data_list_clear(EeDataList::UnitBehaviors);
         ee_data_list_begin(EeDataList::UnitBehaviors, 3);
-        // SAFETY: plain integers and bytes
-        let mut b: DbUnitBehavior = unsafe { std::mem::zeroed() };
+        let mut b = DbUnitBehavior::zeroed();
         b.mIndex = 0;
         b.mCanFlee = 1;
-        // SAFETY: a whole record
-        unsafe { ee_data_list_load(EeDataList::UnitBehaviors, 2, bytes_of(&b).as_ptr()) };
+        ee_data_list_load(EeDataList::UnitBehaviors, 2, &b.to_bytes());
         b.mIndex = -1;
-        // SAFETY: a whole record
-        unsafe { ee_data_list_load(EeDataList::UnitBehaviors, 0, bytes_of(&b).as_ptr()) };
+        ee_data_list_load(EeDataList::UnitBehaviors, 0, &b.to_bytes());
         assert_eq!(ee_data_list_count(EeDataList::UnitBehaviors), 3);
         assert!(ee_data_list_get(EeDataList::UnitBehaviors, 0).is_null());
         assert!(ee_data_list_get(EeDataList::UnitBehaviors, 1).is_null());
-        let p = ee_data_list_get(EeDataList::UnitBehaviors, 2) as *const EeDataUnitBehaviorFields;
-        // SAFETY: a live entry; its address is stable
-        assert!(unsafe { (*p).mCanFlee });
-        assert_eq!(ee_data_list_get(EeDataList::UnitBehaviors, 2) as *const EeDataUnitBehaviorFields, p);
+        let p = ee_data_list_get(EeDataList::UnitBehaviors, 2);
+        assert!(!p.is_null());
+        match tables()[EeDataList::UnitBehaviors as usize][2].as_deref() {
+            Some(Entry::UnitBehavior(f)) => assert!(f.mCanFlee),
+            _ => panic!("expected UnitBehavior"),
+        }
+        assert_eq!(ee_data_list_get(EeDataList::UnitBehaviors, 2), p);
         ee_data_list_clear(EeDataList::UnitBehaviors);
         assert_eq!(ee_data_list_count(EeDataList::UnitBehaviors), 0);
         assert_eq!(ee_data_list_record_size(EeDataList::Upgrades), 240);
@@ -3355,24 +3050,21 @@ pub fn pick_song(
 }
 
 /// `LoadTable`'s start: `epochs` empty song lists.
-#[no_mangle]
-pub extern "C" fn ee_data_songs_reset(epochs: usize) {
+pub fn ee_data_songs_reset(epochs: usize) {
     let mut s = songs();
     s.0 = vec![Vec::new(); epochs];
     s.1 = vec![Vec::new(); epochs];
 }
 
 /// Adds a song to an epoch's list (the C++ takes its reference).
-#[no_mangle]
-pub extern "C" fn ee_data_songs_add(epoch: usize, song: *mut c_void) {
+pub fn ee_data_songs_add(epoch: usize, song: *mut c_void) {
     if let Some(list) = songs().0.get_mut(epoch) {
         list.push(song as usize);
     }
 }
 
 /// `GetRandom`: the epoch's next song (see [`pick_song`]); NULL for an epoch out of range or without songs.
-#[no_mangle]
-pub extern "C" fn ee_data_songs_random(
+pub fn ee_data_songs_random(
     epoch: c_long,
     draw: extern "C" fn(context: *mut c_void, minimum: c_long, maximum: c_long) -> c_long,
     context: *mut c_void,
@@ -3387,8 +3079,7 @@ pub extern "C" fn ee_data_songs_random(
 }
 
 /// `ClearAll`: `release` for each song of each epoch (in order), then every list empty (the epochs stay).
-#[no_mangle]
-pub extern "C" fn ee_data_songs_clear(release: extern "C" fn(song: *mut c_void)) {
+pub fn ee_data_songs_clear(release: extern "C" fn(song: *mut c_void)) {
     let lists: Vec<Vec<usize>> = {
         let mut s = songs();
         let lists = s.0.iter_mut().map(std::mem::take).collect();
@@ -3431,38 +3122,27 @@ mod song_tests {
 mod tests_more {
     use super::*;
 
-    fn zeroed<T: Copy>() -> T {
-        // SAFETY: the records are plain integers, floats and bytes
-        unsafe { std::mem::zeroed() }
-    }
-
     #[test]
     fn the_targeting_table_holds_three_rows_or_nothing() {
-        let mut r: DbAiTargeting = zeroed();
+        let mut r = DbAiTargeting::zeroed();
         r.mAttackerBonus = 5;
         r.mMaxValue = -7;
-        // SAFETY: a plain record's bytes
-        let bytes =
-            unsafe { std::slice::from_raw_parts(&r as *const DbAiTargeting as *const u8, size_of::<DbAiTargeting>()) };
+        let bytes = r.to_bytes();
         let mut out = [9i32; 30];
         assert!(!ee_data_ai_targeting_begin(2));
-        // SAFETY: room for 30
-        assert!(!unsafe { ee_data_ai_targeting_table(out.as_mut_ptr()) });
+        assert!(!ee_data_ai_targeting_table(&mut out));
         assert_eq!(out, [9; 30]);
         assert!(ee_data_ai_targeting_begin(3));
-        // SAFETY: one record's bytes
-        unsafe { ee_data_ai_targeting_load(1, bytes.as_ptr()) };
-        // SAFETY: room for 30
-        assert!(unsafe { ee_data_ai_targeting_table(out.as_mut_ptr()) });
+        ee_data_ai_targeting_load(1, &bytes);
+        assert!(ee_data_ai_targeting_table(&mut out));
         assert_eq!((out[0], out[10], out[19], out[20]), (0, 5, -7, 0));
         ee_data_ai_targeting_unload();
-        // SAFETY: room for 30
-        assert!(!unsafe { ee_data_ai_targeting_table(out.as_mut_ptr()) });
+        assert!(!ee_data_ai_targeting_table(&mut out));
     }
 
     #[test]
     fn upgrades_pair_cost_and_step_and_leave_factor_13() {
-        let mut r: DbUpgrade = zeroed();
+        let mut r = DbUpgrade::zeroed();
         r.mIndex = 0;
         r.mAttackCost = 2.0;
         r.mAttackStep = 0.5;
@@ -3485,7 +3165,7 @@ mod tests_more {
 
     #[test]
     fn the_dark_colour_is_the_second_at_sixty_percent() {
-        let mut r: DbColor = zeroed();
+        let mut r = DbColor::zeroed();
         (r.mColorRed, r.mColor2Red, r.mColor2Blue, r.mColor4Green) = (0.1, 0.5, 1.0, 0.25);
         let c = player_colors(&r);
         assert_eq!(c.colors[0], [0.1, 0.0, 0.0]);
@@ -3496,7 +3176,7 @@ mod tests_more {
 
     #[test]
     fn targeting_rows_skip_the_unused_values() {
-        let mut r: DbAiTargeting = zeroed();
+        let mut r = DbAiTargeting::zeroed();
         (r.mAttackerBonus, r.mImmobileTargetBonus, r.mUnused1, r.mMaxValue) = (1, 9, 77, 10);
         assert_eq!(ai_targeting_row(&r), [1, 0, 0, 0, 0, 0, 0, 0, 9, 10]);
         assert_eq!(core::mem::offset_of!(DbAiTargeting, mMaxValue), 0x9c);
@@ -3506,16 +3186,6 @@ mod tests_more {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn zeroed<T: Copy>() -> T {
-        // SAFETY: the records are plain integers, floats and bytes: all bits zero is a value of each
-        unsafe { std::mem::zeroed() }
-    }
-
-    fn bytes_of<T: Copy>(r: &T) -> Vec<u8> {
-        // SAFETY: a record is `size_of::<T>()` plain bytes
-        unsafe { std::slice::from_raw_parts(r as *const T as *const u8, std::mem::size_of::<T>()) }.to_vec()
-    }
 
     #[test]
     fn the_records_sit_at_the_offsets_of_the_file() {
@@ -3532,7 +3202,7 @@ mod tests {
 
     #[test]
     fn an_animal_keeps_milliseconds_and_names_its_media() {
-        let mut r: DbAnimal = zeroed();
+        let mut r = DbAnimal::zeroed();
         r.mUnitType = 77;
         r.mMinBirthInterval = 30;
         r.mMaxFollowInterval = 3_000_000; // past the int range in milliseconds: wraps as the C++'s product
@@ -3547,8 +3217,7 @@ mod tests {
         r.mUnusedListValue3 = 9;
         let mut f = EeDataAnimalFields::default();
         let mut m = EeDataAnimalMedia::default();
-        // SAFETY: a whole record, writable outputs
-        unsafe { ee_data_animal_from_record(bytes_of(&r).as_ptr(), &mut f, &mut m) };
+        ee_data_animal_from_record(&r.to_bytes(), &mut f, &mut m);
         assert_eq!(f.mUnitType, 77);
         assert_eq!(f.mMinBirthInterval, 30_000);
         assert_eq!(f.mMaxFollowInterval, 3_000_000i32.wrapping_mul(1000) as c_long);
@@ -3561,7 +3230,7 @@ mod tests {
 
     #[test]
     fn a_behaviour_row_with_a_negative_index_is_none() {
-        let mut r: DbUnitBehavior = zeroed();
+        let mut r = DbUnitBehavior::zeroed();
         r.mIndex = -1;
         r.mCanFlee = 1;
         assert_eq!(unit_behavior_fields(&r), None);
@@ -3570,25 +3239,23 @@ mod tests {
         let f = unit_behavior_fields(&r).unwrap();
         assert!(f.mCanFlee && f.mMeleeCanMoveFreely && !f.mCanMoveFreely);
         let mut out = EeDataUnitBehaviorFields::default();
-        // SAFETY: a whole record
-        assert!(unsafe { ee_data_unit_behavior_from_record(bytes_of(&r).as_ptr(), &mut out) });
+        assert!(ee_data_unit_behavior_from_record(&r.to_bytes(), &mut out));
         assert_eq!(out, f);
     }
 
     #[test]
     fn to_hit_rows_are_fractions() {
-        let mut r: DbToHit = zeroed();
+        let mut r = DbToHit::zeroed();
         r.mPercents = [100, 50, 0, 25, 75, 33];
         let mut out = [0.0f32; 6];
-        // SAFETY: a whole record, room for six
-        unsafe { ee_data_to_hit_from_record(bytes_of(&r).as_ptr(), out.as_mut_ptr()) };
+        ee_data_to_hit_from_record(&r.to_bytes(), &mut out);
         assert_eq!(out, [100.0 * 0.01, 50.0 * 0.01, 0.0, 25.0 * 0.01, 75.0 * 0.01, 33.0 * 0.01]);
         assert_eq!(out[1].to_bits(), (50.0f32 * 0.01f32).to_bits());
     }
 
     #[test]
     fn starting_resources_put_the_amounts_in_resource_order() {
-        let mut r: DbStartingResources = zeroed();
+        let mut r = DbStartingResources::zeroed();
         r.mIndex = 2;
         (r.mFood, r.mWood, r.mStone, r.mGold, r.mIron, r.mNameID) = (1, 2, 3, 4, 5, 900);
         let f = starting_resources_fields(&r).unwrap();
@@ -3603,19 +3270,8 @@ mod tests {
 mod tests_round3 {
     use super::*;
 
-    fn zeroed<T: Copy>() -> T {
-        // SAFETY: the records are plain integers, floats and bytes
-        unsafe { std::mem::zeroed() }
-    }
-
-    fn bytes_of<T: Copy>(r: &T) -> Vec<u8> {
-        // SAFETY: a record is `size_of::<T>()` plain bytes
-        unsafe { std::slice::from_raw_parts(r as *const T as *const u8, std::mem::size_of::<T>()) }.to_vec()
-    }
-
     fn name_of(n: &EeDataName) -> Vec<u8> {
-        // SAFETY: the name points into a live record
-        unsafe { std::slice::from_raw_parts(n.text as *const u8, n.length) }.to_vec()
+        n.as_bytes().to_vec()
     }
 
     #[test]
@@ -3646,18 +3302,16 @@ mod tests_round3 {
 
     #[test]
     fn a_terrain_record_gives_its_members_name_colour_and_ranges() {
-        let mut r: DbTerrain = zeroed();
+        let mut r = DbTerrain::zeroed();
         r.mName[..5].copy_from_slice(b"Grass");
         (r.mID, r.mColumns, r.mRows, r.mColorType, r.mIsWater, r.mIsAmbientsOnly) = (7, 3, 2, 4, 1, 2);
         (r.mRed, r.mGreen, r.mBlue) = (255, 0, 51);
         r.mFirst = [10, 0, 5];
         r.mLast = [12, 9, 5];
-        let bytes = bytes_of(&r);
+        let bytes = r.to_bytes();
         let mut f = EeDataTerrainFields::default();
-        // SAFETY: plain data: the name is overwritten below
-        let mut e: EeDataTerrainExtra = unsafe { std::mem::zeroed() };
-        // SAFETY: a whole record, writable outputs
-        unsafe { ee_data_terrain_from_record(bytes.as_ptr(), &mut f, &mut e) };
+        let mut e = EeDataTerrainExtra::default();
+        ee_data_terrain_from_record(&bytes, &mut f, &mut e);
         assert_eq!((f.mID, f.mColumns, f.mRows, f.mNumTextures, f.mColorType), (7, 3, 2, 6, 4));
         assert!(f.mIsWater && f.mIsAmbientsOnly && !f.mHasAlpha);
         assert_eq!(name_of(&e.name), b"Grass");
@@ -3666,10 +3320,9 @@ mod tests_round3 {
         assert_eq!(terrain_default().mColorType, -1);
         // a name filling the field has no NUL
         r.mName = [b'x'; 0x68];
-        let bytes = bytes_of(&r);
-        // SAFETY: as above
-        unsafe { ee_data_terrain_from_record(bytes.as_ptr(), &mut f, &mut e) };
-        assert_eq!(e.name.length, 0x68);
+        let bytes = r.to_bytes();
+        ee_data_terrain_from_record(&bytes, &mut f, &mut e);
+        assert_eq!(e.name.as_bytes().len(), 0x68);
     }
 
     #[test]
@@ -3677,24 +3330,17 @@ mod tests_round3 {
         assert_eq!(terrain_texture_file(b"textures\\grass.png", 3), b"textures\\grass_3.png");
         assert_eq!(terrain_texture_file(b"a.b.c", 1), b"a.b_1.c");
         assert_eq!(terrain_texture_file(b"grass", 12), b"grass_12");
-        let mut out = [0 as c_char; 8];
-        // SAFETY: a NUL-terminated name, room for 8
-        let n = unsafe { ee_data_terrain_texture_file(c"grass.png".as_ptr(), 1, out.as_mut_ptr(), out.len()) };
-        assert_eq!(n, 11);
-        // SAFETY: NUL-terminated by the call
-        assert_eq!(unsafe { std::ffi::CStr::from_ptr(out.as_ptr()) }.to_bytes(), b"grass_1");
     }
 
     #[test]
     fn a_cliff_row_with_a_negative_index_is_empty() {
-        let mut r: DbCliffTerrain = zeroed();
+        let mut r = DbCliffTerrain::zeroed();
         r.mName[..4].copy_from_slice(b"Rock");
         (r.mIndex, r.mFirstTerrain, r.mLastTerrain, r.mUnusedValue, r.mUnusedFlag) = (0, 40, 44, 9, 1);
-        let bytes = bytes_of(&r);
+        let bytes = r.to_bytes();
         let mut f = EeDataCliffTerrainFields::default();
-        let mut n = EeDataName { text: std::ptr::null(), length: 0 };
-        // SAFETY: a whole record, writable outputs
-        assert!(unsafe { ee_data_cliff_terrain_from_record(bytes.as_ptr(), &mut f, &mut n) });
+        let mut n = EeDataName::default();
+        assert!(ee_data_cliff_terrain_from_record(&bytes, &mut f, &mut n));
         assert_eq!(f, EeDataCliffTerrainFields { mFirstTerrain: 40, mLastTerrain: 44, mL1C: 9, mB20: true });
         assert_eq!(name_of(&n), b"Rock");
         r.mIndex = -1;
@@ -3703,13 +3349,12 @@ mod tests_round3 {
 
     #[test]
     fn a_button_record_names_its_texture() {
-        let mut r: DbButton = zeroed();
+        let mut r = DbButton::zeroed();
         r.mFileName[..9].copy_from_slice(b"btn01.png");
         (r.mID, r.mRow, r.mColumn, r.mPosition, r.mHotKey) = (3, 2, 5, 7, 11);
-        let bytes = bytes_of(&r);
+        let bytes = r.to_bytes();
         let mut f = EeDataButtonFields::default();
-        // SAFETY: a whole record
-        let n = unsafe { ee_data_button_from_record(bytes.as_ptr(), &mut f) };
+        let n = ee_data_button_from_record(&bytes, &mut f);
         assert_eq!(name_of(&n), b"btn01.png");
         assert_eq!(f, EeDataButtonFields { mPosition: 7, mHotKeyIndex: 11, mColumn: 5, mRow: 2, mID: 3 });
     }
@@ -3730,19 +3375,18 @@ mod tests_round3 {
 
     #[test]
     fn damage_rows_copy_every_column() {
-        let mut r: DbDamageTable = zeroed();
+        let mut r = DbDamageTable::zeroed();
         for (k, d) in r.mDamage.iter_mut().enumerate() {
             *d = k as i32 * 3;
         }
         let mut out = [0i32; DAMAGE_COLUMNS];
-        // SAFETY: a whole record, room for the columns
-        unsafe { ee_data_damage_table_from_record(bytes_of(&r).as_ptr(), out.as_mut_ptr()) };
+        ee_data_damage_table_from_record(&r.to_bytes(), &mut out);
         assert_eq!(out, r.mDamage);
     }
 
     #[test]
     fn a_sound_keeps_its_volume_as_a_factor() {
-        let mut r: DbSound = zeroed();
+        let mut r = DbSound::zeroed();
         (r.mMaxInstances, r.mCategory, r.mUnusedPriority, r.mLooping, r.mVolume) = (4, 2, 9, 3, 80);
         let f = sound_fields(&r);
         assert_eq!(
@@ -3753,7 +3397,7 @@ mod tests_round3 {
 
     #[test]
     fn a_graphic_effect_names_its_media_and_links() {
-        let mut r: DbGraphicEffect = zeroed();
+        let mut r = DbGraphicEffect::zeroed();
         (r.mID, r.mKind, r.mMediaIndex, r.mHeight, r.mStartSize) = (5, 0x23, -1, 2.5, 1.5);
         (r.mLinkedEffectIndex1, r.mLinkedEffectIndex2, r.mLinkedEffectIndex3) = (3, -1, 0);
         (r.mIsScenarioListed, r.mEndsWithUnitOrDuration, r.mDetailLevel) = (1, 1, 2);
@@ -3768,21 +3412,19 @@ mod tests_round3 {
 
     #[test]
     fn a_song_plays_the_nano_songs_in_space() {
-        let mut r: DbMusic = zeroed();
+        let mut r = DbMusic::zeroed();
         r.mFileName[..4].copy_from_slice(b"song");
         r.mInEpoch[13] = 7;
         r.mInEpoch[0] = 1;
         r.mReverbMix = 0.5;
-        let bytes = bytes_of(&r);
+        let bytes = r.to_bytes();
         let mut f = EeDataMusicFields::default();
-        // SAFETY: a whole record
-        let n = unsafe { ee_data_music_from_record(bytes.as_ptr(), &mut f) };
+        let n = ee_data_music_from_record(&bytes, &mut f);
         assert_eq!(name_of(&n), b"song");
         assert!(f.mInEpoch[0] && !f.mInEpoch[1] && f.mInEpoch[13] && f.mInEpoch[14]);
         assert_eq!(f.mReverbMix, 0.5);
         let mut flags = [false; 14];
-        // SAFETY: a whole record, room for 14
-        unsafe { ee_data_music_epoch_flags(bytes.as_ptr(), flags.as_mut_ptr()) };
+        ee_data_music_epoch_flags(&bytes, &mut flags);
         assert_eq!(flags.iter().filter(|f| **f).count(), 2);
         let m = new_music_record(&[b'n'; 80], [1.0, 2.0, 3.0, 4.0]);
         assert_eq!(&m.mFileName[..0x33], &[b'n'; 0x33][..]);
@@ -3792,7 +3434,7 @@ mod tests_round3 {
 
     #[test]
     fn a_graphic_record_fills_its_states_by_the_stored_order() {
-        let mut r: DbGraphicObject = zeroed();
+        let mut r = DbGraphicObject::zeroed();
         (r.mMediaIndex, r.mKind, r.mIsDrawn, r.mAlphaReference, r.mMaxMipLevelsToDrop) = (12, 5, 0, 50, 3);
         (r.mFirstFrame13, r.mLastFrame13, r.mHoldTime13, r.mSound1Index13, r.mSound1Frame13) = (10, 19, 7, 4, 2);
         (r.mFirstFrame0, r.mLastFrame0, r.mUnusedHoldTime0) = (0, 4, 99);

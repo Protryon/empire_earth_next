@@ -122,12 +122,13 @@ fn position(rules: &AIPersonalityRules, id: u64) -> Option<usize> {
 }
 
 /// `EECPPersonality`: the player's personality.
-pub fn rule(id: u64) -> &'static AIPersonalityRule {
+pub fn rule(id: u64) -> AIPersonalityRule {
     init();
-    let rules = &crate::tech::civ::rules().ai_personalities;
+    let guard = crate::tech::civ::rules();
+    let rules = &guard.ai_personalities;
     match position(rules, id) {
-        Some(k) => &rules.personalities[k],
-        None => for_player(rules, id),
+        Some(k) => rules.personalities[k].clone(),
+        None => for_player(rules, id).clone(),
     }
 }
 

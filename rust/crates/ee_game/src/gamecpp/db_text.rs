@@ -8,16 +8,14 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
+use std::cell::RefCell;
 use std::ffi::{c_char, c_long, c_ulong, c_void, CStr, CString};
 use std::io::Write;
-use std::sync::atomic::{AtomicPtr, Ordering};
 use std::sync::Mutex;
 
-use ee_data::content::text_extension;
-use ee_data::ffi::{
-    ee_data_bytes_free, ee_data_compile, ee_data_content_new, ee_data_dump_table, ee_data_rules_dump,
-    ee_data_rules_load, ee_data_sink_write, EeDataBytes, EeDataContent, EeDataRules, EeDataSink,
-};
+use ee_data::content::{text_extension, Content};
+use ee_data::dump::dump_table;
+use ee_data::spec::find_table;
 
 use ee_base::fs::cppfile::{ee_fs_file_close, ee_fs_file_get_length, ee_fs_file_open, ee_fs_file_read};
 use ee_base::fs::path_obj::{delete_found_file, new_memory_file, path_find_file_status};
@@ -31,20 +29,10 @@ const DX_FAILED: c_long = 9;
 
 /// The path and folder the text tables are read from (the path of the current lookup): the `FSPath*` and the folder.
 static TEXT_PATH: Mutex<(P, Vec<u8>)> = Mutex::new((0, Vec::new()));
-/// The one compiler content of every table (made on first use, never freed: the C++'s function static).
-static CONTENT: AtomicPtr<EeDataContent> = AtomicPtr::new(std::ptr::null_mut());
 
-/// Bytes the ee_data C interface returned, taken (and freed).
-fn take(bytes: &mut EeDataBytes) -> Vec<u8> {
-    let out = if bytes.ptr.is_null() || bytes.len == 0 {
-        Vec::new()
-    } else {
-        // SAFETY: a buffer of ee_data's, `len` bytes
-        unsafe { std::slice::from_raw_parts(bytes.ptr, bytes.len) }.to_vec()
-    };
-    // SAFETY: the buffer came from ee_data and is freed once
-    unsafe { ee_data_bytes_free(std::mem::replace(bytes, EeDataBytes::empty())) };
-    out
+thread_local! {
+    /// The compiler content of every table (made on first use on this thread).
+    static CONTENT: RefCell<Option<Content>> = const { RefCell::new(None) };
 }
 
 /// Bytes as a C string (cut at a NUL, as the C++'s `c_str` is read).
@@ -132,45 +120,32 @@ const DX_FILE: &CStr = c"C:\\EEX\\Empire Earth\\Database\\EEDataTextFile.cpp";
 const DX_LINE: c_ulong = 96;
 
 /// The content's reader: a table's text through the current path and folder.
-unsafe extern "C" fn read_text_table(_: *mut c_void, table: *const c_char, sink: *mut EeDataSink) -> bool {
-    // SAFETY: the content's NUL-terminated table name
-    let table = unsafe { CStr::from_ptr(table) }.to_bytes();
+fn read_text_table(table: &str) -> Option<Vec<u8>> {
+    let table = table.as_bytes();
     let (path, directory) = TEXT_PATH.lock().unwrap().clone();
-    let Some(extension) = text_extension(table) else {
-        return false;
-    };
+    let extension = text_extension(table)?;
     if path == 0 {
-        return false;
+        return None;
     }
     let mut name = directory;
     name.extend_from_slice(table);
     name.extend_from_slice(extension.as_bytes());
     let spec = find_file(path, &name);
     if spec == 0 {
-        return false;
+        return None;
     }
     let text = read_whole_file(spec);
     file_delete(spec);
-    match text {
-        Some(t) => {
-            // SAFETY: the sink the content gave this call
-            unsafe { ee_data_sink_write(sink, t.as_ptr(), t.len()) };
-            true
-        }
-        None => false,
-    }
+    text
 }
 
-/// The compiler content every table and the rules are read through.
-fn content() -> *mut EeDataContent {
-    let c = CONTENT.load(Ordering::Acquire);
-    if !c.is_null() {
-        return c;
-    }
-    // SAFETY: the reader is a plain function, callable for the process's life
-    let made = unsafe { ee_data_content_new(read_text_table, std::ptr::null_mut()) };
-    CONTENT.store(made, Ordering::Release);
-    made
+/// Runs `f` with the thread's compiler content (created on first use).
+fn with_content<R>(f: impl FnOnce(&mut Content) -> R) -> R {
+    CONTENT.with(|slot| {
+        let mut borrow = slot.borrow_mut();
+        let content = borrow.get_or_insert_with(|| Content::new(Box::new(read_text_table)));
+        f(content)
+    })
 }
 
 /// The current lookup's path and folder.
@@ -194,21 +169,16 @@ fn dump_content(table: &[u8], data: &[u8]) {
     let Some(file) = dump_file() else {
         return;
     };
-    let name = c_text(table);
-    let mut out = EeDataBytes::empty();
-    let mut err = EeDataBytes::empty();
-    // SAFETY: the name is NUL-terminated, the data readable, the outputs writable
-    let ok = unsafe { ee_data_dump_table(name.as_ptr(), data.as_ptr(), data.len(), &mut out, &mut err) };
-    let mut json = if ok {
-        take(&mut out)
-    } else {
-        let mut j = b"\"".to_vec();
-        j.extend_from_slice(table);
-        j.extend_from_slice(b"\":\"");
-        j.extend(take(&mut err));
-        j.push(b'"');
-        j
-    };
+    let name = String::from_utf8_lossy(table);
+    let mut json = Vec::new();
+    if let Err(err) = dump_table(&name, data, &mut json) {
+        json.clear();
+        json.push(b'"');
+        json.extend_from_slice(table);
+        json.extend_from_slice(b"\":\"");
+        json.extend_from_slice(&err.text);
+        json.push(b'"');
+    }
     json.push(b'\n');
     append(&file, &json);
 }
@@ -302,20 +272,30 @@ pub extern "C" fn ee_gamecpp_db_find_file(path: *mut c_void, name: *const c_char
     }
     file_delete(spec);
     set_text_path(path, &directory);
-    let table = c_text(&stem);
-    let mut data = EeDataBytes::empty();
-    let mut err = EeDataBytes::empty();
-    // SAFETY: the content is live, the name NUL-terminated, the outputs writable
-    if !unsafe { ee_data_compile(content(), table.as_ptr(), &mut data, &mut err) } {
+    let Some(t) = find_table(&stem) else {
         let mut m = file.clone();
         m.extend_from_slice(b": ");
-        m.extend(take(&mut err)); // a broken text table
+        m.extend_from_slice(&stem);
+        m.extend_from_slice(b": not a db table with a text form");
         return failed(&m, out);
-    }
-    let data = take(&mut data);
-    // the ids the computer players' scripts name (dbobjects, dbtechtree; the other tables: nothing)
-    // SAFETY: the content is live, the name NUL-terminated
-    unsafe { ee_sim::ai::names_db::ee_ai_names_capture(content() as *mut c_void, table.as_ptr()) };
+    };
+    let compiled = with_content(|c| {
+        let res = c.compile(t);
+        if res.is_ok() {
+            // the ids the computer players' scripts name (dbobjects, dbtechtree; the other tables: nothing)
+            ee_sim::ai::names_db::capture(c, &stem);
+        }
+        res
+    });
+    let data = match compiled {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            let mut m = file.clone();
+            m.extend_from_slice(b": ");
+            m.extend_from_slice(&err.text); // a broken text table
+            return failed(&m, out);
+        }
+    };
     dump_content(&stem, &data);
     // `new FSMemoryFile(a copy of the data, its length, 1000, true)`
     // SAFETY: the caller's out pointer; the data is live for the copy
@@ -323,24 +303,17 @@ pub extern "C" fn ee_gamecpp_db_find_file(path: *mut c_void, name: *const c_char
     DX_OK as c_long
 }
 
-fn rules() -> *mut EeDataRules {
-    ee_data::ffi::ee_data_rules_game()
-}
-
 /// EELoadRules: the rules documents (next to the db tables, db\combat.yaml ...) read into the game's rules through
 /// the same content; a broken one stops the game with its message.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_db_load_rules(path: *mut c_void) {
     set_text_path(path as P, b"db\\");
-    let mut err = EeDataBytes::empty();
-    // SAFETY: the rules and the content are live, the error writable
-    if unsafe { ee_data_rules_load(rules(), content(), &mut err) } {
-        ee_data::ffi::game_rules_refresh();
-        return;
+    let res = with_content(|c| ee_data::ffi::game_rules_mut().load(c));
+    if let Err(err) = res {
+        let mut m = b"db\\".to_vec();
+        m.extend_from_slice(&err.text);
+        stop(c"Empire Earth: db rules", &c_text(&m), DX_LINE);
     }
-    let mut m = b"db\\".to_vec();
-    m.extend(take(&mut err));
-    stop(c"Empire Earth: db rules", &c_text(&m), DX_LINE);
 }
 
 /// EEDumpRules: EE_DUMP_CONTENT's rules dump (after the db tables are loaded).
@@ -349,10 +322,8 @@ pub extern "C" fn ee_gamecpp_db_dump_rules() {
     let Some(file) = dump_file() else {
         return;
     };
-    let mut out = EeDataBytes::empty();
-    // SAFETY: the rules are live, the output writable
-    unsafe { ee_data_rules_dump(rules(), &mut out) };
-    append(&file, &take(&mut out));
+    let out = ee_data::ffi::game_rules().dump();
+    append(&file, &out);
 }
 
 #[cfg(test)]
@@ -373,11 +344,6 @@ mod tests {
         assert_eq!(text_extension(b"combat"), Some(".yaml"));
         assert_eq!(text_extension(b"nothing"), None);
         assert_eq!(c_text(b"a\0b").as_bytes(), b"a");
-    }
-
-    #[test]
-    fn taking_empty_bytes_is_empty() {
-        assert!(take(&mut EeDataBytes::empty()).is_empty());
     }
 
     #[test]
