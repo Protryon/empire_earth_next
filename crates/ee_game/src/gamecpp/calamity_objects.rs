@@ -426,28 +426,19 @@ pub extern "C" fn ee_gamecpp_calamity_set_sound(c: *mut c_void, node: *mut c_voi
 
 /// `gWorld.GetContagionManager()->mRust` (the world's calamity helper's contagion manager; `mRust` is its only
 /// member).
-pub fn contagion_rust() -> *mut ee_sim::tech::contagion_store::EeContagionManager {
+pub fn contagion_rust<'a>() -> &'a mut ee_sim::tech::contagion_store::EeContagionManager {
     let helper = super::records::world(super::records::g_world()).mCalamityHelper as P;
-    super::persist_parts::pch(helper).contagion_manager() as *mut _
+    super::persist_parts::pch(helper).contagion_manager()
 }
 
 /// `GetContagionHelper(id)` (NULL for none).
 pub fn contagion_helper(id: c_long) -> P {
-    // SAFETY: the world's live manager
-    unsafe { ee_sim::tech::contagion_store_ffi::ee_contagion_manager_helper(contagion_rust(), id) as P }
+    contagion_rust().helper_mut(id).map_or(0, |h| h as *mut ee_sim::tech::contagion_store::EeContagionHelper as P)
 }
 
 /// `CreateContagionHelper(functor, calamity, target)`: the new id.
 pub fn contagion_create(functor: P, c: P, target: P) -> c_long {
-    // SAFETY: as contagion_helper
-    unsafe {
-        ee_sim::tech::contagion_store_ffi::ee_contagion_manager_create(
-            contagion_rust(),
-            functor as u64,
-            c as u64,
-            target as u64,
-        )
-    }
+    contagion_rust().create(&mut ee_sim::tech::contagion_store_ffi::CppWorld, functor as u64, c as u64, target as u64)
 }
 
 // ---- EECalamityManager
