@@ -659,10 +659,6 @@ pub(crate) mod game {
     use super::*;
     use std::ffi::c_void;
 
-    extern "C" {
-        fn ee_units_uh_host(op: i32, a: u64, b: u64, c: i64, d: i64, f: *mut f32) -> i64;
-    }
-
     /// The game's: `ee_units_uh_host` and the Rust patrol groups and unit utilities.
     pub(crate) struct UhGame;
 
@@ -683,7 +679,7 @@ pub(crate) mod game {
                 if let Some(v) = crate::units::host_fwd::uh_map(op, a, b, c, d, f) {
                     return v;
                 }
-                ee_units_uh_host(op, a, b, c, d, f.as_mut_ptr())
+                (crate::host::game().ee_units_uh_host)(op, a, b, c, d, f.as_mut_ptr())
             }
         }
         fn pg_nearest(&mut self, group: u64, x: i32, y: i32) -> u64 {

@@ -23,7 +23,7 @@ use ee_ui::obj::EeUiOp;
 use ee_audio::sound::managerobj::{ee_sound_manager_load, ee_sound_manager_play, ee_sound_manager_unload};
 use ee_base::math::types::Ge2DPoint;
 use ee_net::net::ffi_comms::EeNetCommsField;
-use ee_sim::app::unit_sets::{ee_unit_sets_contains, ee_unit_sets_for_each, ee_unit_sets_get};
+use ee_sim::app::unit_sets::{ee_unit_sets_contains, ee_unit_sets_get, unit_types};
 use ee_sim::tech::area_effect::{EeAreaEffectFields, EeAreaEffectTemplateFields, EeCxxAreaEffectTemplate};
 use ee_sim::tech::civ::ee_tech_civ_power_record;
 use ee_sim::tech::nodes::EeTechNodeFields;
@@ -963,12 +963,6 @@ thread_local! {
     static SET_TYPES: core::cell::RefCell<Vec<i64>> = const { core::cell::RefCell::new(Vec::new()) };
 }
 
-/// The set walk's visit: the type kept (`EECivcCollect::Execute`, which goes on).
-unsafe extern "C" fn collect_type(_functor: *mut c_void, unit_type: u32) -> bool {
-    SET_TYPES.with(|t| t.borrow_mut().push(unit_type as c_ulong as c_long as i64));
-    true
-}
-
 /// `kScratchCivcTypes.clear()`.
 pub(crate) fn civc_types_clear() {
     SET_TYPES.with(|t| t.borrow_mut().clear());
@@ -976,8 +970,10 @@ pub(crate) fn civc_types_clear() {
 
 /// `gUnitSetManager.ForEach(set, EECivcCollect)`: the set's unit types, in its order.
 pub(crate) fn civc_collect(set: i64) {
-    // SAFETY: the visit takes no functor
-    unsafe { ee_unit_sets_for_each(set as c_long as c_ulong as usize, core::ptr::null_mut(), collect_type) };
+    // each type kept (`EECivcCollect::Execute`, which goes on)
+    for unit_type in unit_types(set as c_long as c_ulong as usize) {
+        SET_TYPES.with(|t| t.borrow_mut().push(unit_type as c_ulong as c_long as i64));
+    }
 }
 
 /// The types collected.

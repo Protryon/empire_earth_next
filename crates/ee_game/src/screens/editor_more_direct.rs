@@ -54,8 +54,8 @@ fn is_land_building(class: usize) -> bool {
 /// Unit set `index` is one the editor shows (`GetSet(index) != NULL && GetSet(index)->ShowInEditor() == true`).
 fn set_shown(index: i32) -> bool {
     let set = ee_sim::app::unit_sets::ee_unit_sets_get(index as c_ulong as usize);
-    // SAFETY: a unit set of the manager's
-    !set.is_null() && unsafe { ee_sim::app::unit_sets::ee_unit_set_show_in_editor(set) }
+    // SAFETY: a unit set of the manager's (or null)
+    unsafe { set.as_ref() }.is_some_and(|s| s.show_in_editor)
 }
 
 /// The object screen's unit sets (were `ee_screenscpp_seobx` cases); None for another statement.
@@ -568,7 +568,8 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
             EE_SCREENS_SEPX_SET_NAME => {
                 // the set's name into the caller's buffer (p1, i3 bytes): its whole length (`EESEWrite`)
                 let set = ee_sim::app::unit_sets::ee_unit_sets_get(i[0] as c_ulong as usize);
-                let name = core::ffi::CStr::from_ptr(ee_sim::app::unit_sets::ee_unit_set_name(set)).to_bytes();
+                let name = &(*set).name;
+                let name = name.strip_suffix(&[0]).unwrap_or(name);
                 return Some(write_bytes(p[1], i[3], name));
             }
             EE_SCREENS_SEPX_SETS_COUNT => return Some(ee_sim::app::unit_sets::ee_unit_sets_count() as c_ulong as i32),

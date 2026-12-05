@@ -121,19 +121,19 @@ pub(crate) fn node_ref(node: P) -> EeTechNodeRef {
 /// `mEpochs.size()`.
 pub(crate) fn epoch_count(tree: P) -> i64 {
     // SAFETY: a live tree's record
-    unsafe { to::epoch_count(tree_fields(tree)) as i64 }
+    unsafe { (*tree_fields(tree)).epochs().len() as i64 }
 }
 
 /// `&mEpochs[i]`.
 pub(crate) fn epoch_at(tree: P, i: i64) -> P {
     // SAFETY: a live tree's record
-    unsafe { to::epoch_at(tree_fields(tree), i) }
+    unsafe { (*tree_fields(tree)).epoch(i).unwrap_or(0) }
 }
 
 /// `mEpochs.Resize(n)`: new epochs until there are `n`.
 pub(crate) fn epochs_resize(tree: P, n: i64) {
     // SAFETY: a live tree's record; no other borrow of its list
-    let list = unsafe { to::epochs(tree_fields(tree)) };
+    let list = unsafe { (*tree_fields(tree)).epochs_mut() };
     while (list.len() as i64) < n {
         list.push(to::node_new(true) as P);
     }
@@ -259,9 +259,9 @@ pub extern "C" fn ee_gamecpp_tech_obj_get(tree: *mut c_void, id: c_long) -> *mut
 pub extern "C" fn ee_gamecpp_tech_tree_free(tree: *mut c_void) {
     let t = tree_fields(tree as P);
     // SAFETY: the tree's live record, freed once
-    unsafe { ee_sim::tech::nodes::ee_tech_tree_fields_free(t) };
-    // SAFETY: as above
-    for epoch in unsafe { to::epochs_take(t) } {
+    let t = unsafe { &mut *t };
+    t.mSaved = None;
+    for epoch in t.take_epochs() {
         node_delete(epoch);
     }
 }

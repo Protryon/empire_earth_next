@@ -449,8 +449,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// `class`, `unit` live; `sound` a live `EESoundObject` or NULL; the outs live floats.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_uck_sound(
+    pub unsafe fn ee_units_uck_sound(
         class: *mut c_void,
         unit: *mut c_void,
         sound: *mut c_void,

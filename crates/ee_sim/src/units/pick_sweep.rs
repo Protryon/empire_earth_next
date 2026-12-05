@@ -101,8 +101,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// `ids` points to `count` ids and `picked` to `picked_count`.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_select_pick_capture(
+    pub unsafe fn ee_units_select_pick_capture(
         case: u32,
         player: u64,
         ids: *const u32,
@@ -122,8 +121,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// `ids` points to `count` ids and `taken` to `taken_count`.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_fill_capture(
+    pub unsafe fn ee_units_fill_capture(
         case: u32,
         player: u64,
         ids: *const u32,

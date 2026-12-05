@@ -175,8 +175,7 @@ pub fn host_op(code: i32, first_action: i32, a: i64, b: i64) {
 ///
 /// # Safety
 /// `words` points to `count` words (or `count` is 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_note_step(kind: u32, id: u32, words: *const u32, count: u32) {
+pub unsafe fn ee_units_note_step(kind: u32, id: u32, words: *const u32, count: u32) {
     if !noting() {
         return;
     }
@@ -186,27 +185,23 @@ pub unsafe extern "C" fn ee_units_note_step(kind: u32, id: u32, words: *const u3
 }
 
 /// `EEUnitUpdateCommit(id)`: after a unit's step
-#[no_mangle]
-pub extern "C" fn ee_units_note_update_commit(id: u32) {
+pub fn ee_units_note_update_commit(id: u32) {
     with(|n| n.update_commit(id));
 }
 
 /// `EEUnitActionScope(id)`: an `ActionChanged` begins
-#[no_mangle]
-pub extern "C" fn ee_units_note_action_begin(id: u32) {
+pub fn ee_units_note_action_begin(id: u32) {
     with(|n| n.action_begin(id));
 }
 
 /// `~EEUnitActionScope`: the `ActionChanged` returns
-#[no_mangle]
-pub extern "C" fn ee_units_note_action_end() {
+pub fn ee_units_note_action_end() {
     with(|n| n.action_end());
 }
 
 /// `EEUnitStepCommit()`: the tick's USTM and USST records (`ticks`: the physics' ticks done). A leaf's store read
 /// that differed from the members stops EE-SIM (exit 3).
-#[no_mangle]
-pub extern "C" fn ee_units_note_step_commit(ticks: u32) {
+pub fn ee_units_note_step_commit(ticks: u32) {
     if !noting() {
         return;
     }

@@ -1727,9 +1727,8 @@ impl MsgHost for GameHost {
 ///
 /// # Safety
 /// `record` points to the record's bytes, `list` to `list_len` bytes (any pointer when 0); the host is EEMessage.cpp's.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_netmsg_execute(
+pub unsafe fn ee_netmsg_execute(
     host: EeNetMsgHostFn,
     message: *mut c_void,
     message_type: u8,

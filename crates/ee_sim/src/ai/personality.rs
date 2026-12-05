@@ -23,12 +23,12 @@ static TRACE_HASH_ON: AtomicBool = AtomicBool::new(false);
 /// `gWorld.mLobbyOptions.mDifficulty` (the world view's copy of the lobby's options; was EEComputerPlayer.cpp's)
 #[cfg(not(test))]
 #[allow(clippy::unnecessary_cast)] // (`c_ulong` is 64 bits off Windows)
-unsafe fn ee_ai_host_difficulty() -> u32 {
+fn ee_ai_host_difficulty() -> u32 {
     crate::world::view::world_options(true).mDifficulty as u32
 }
 
 #[cfg(test)]
-unsafe fn ee_ai_host_difficulty() -> u32 {
+fn ee_ai_host_difficulty() -> u32 {
     1
 }
 
@@ -55,8 +55,7 @@ pub fn set_trace_on() {
 }
 
 /// `gCPTraceOn` for the C++ (`EE_CP_TRACE`, ee/EECPTrace.h).
-#[no_mangle]
-pub extern "C" fn ee_ai_trace_on() -> bool {
+pub fn ee_ai_trace_on() -> bool {
     trace_on()
 }
 
@@ -132,13 +131,6 @@ pub fn rule(id: u64) -> AIPersonalityRule {
     }
 }
 
-/// `EECPPersonality`'s position in the rules' list (the C++'s `mPersonalities`); -1: none (no list).
-#[no_mangle]
-pub extern "C" fn ee_ai_personality_index(id: u64) -> c_long {
-    init();
-    position(&crate::tech::civ::rules().ai_personalities, id).map_or(-1, |k| k as c_long)
-}
-
 /// `EECPExperiment`
 pub fn experiment(id: u64, name: &str) -> bool {
     init();
@@ -149,15 +141,13 @@ pub fn experiment(id: u64, name: &str) -> bool {
 ///
 /// # Safety
 /// `name` is a NUL-terminated string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_experiment(id: u64, name: *const c_char) -> bool {
+pub unsafe fn ee_ai_experiment(id: u64, name: *const c_char) -> bool {
     // SAFETY: the caller's contract
     experiment(id, unsafe { CStr::from_ptr(name) }.to_str().unwrap_or(""))
 }
 
 /// `EECPExperimentNames`: ",a,b," or "-".
-#[no_mangle]
-pub extern "C" fn ee_ai_experiment_names(id: u64) -> *const c_char {
+pub fn ee_ai_experiment_names(id: u64) -> *const c_char {
     init();
     switches::ee_ai_switch_experiment_names(id)
 }
@@ -286,8 +276,7 @@ pub fn demand_split_on(id: u64) -> bool {
 pub fn cheats(id: u64) -> c_long {
     init();
     let mask = switches::ee_ai_switch_cheats(if id == 0 { 1 } else { id });
-    // SAFETY: the lobby's options
-    let difficulty = unsafe { ee_ai_host_difficulty() } as usize;
+    let difficulty = ee_ai_host_difficulty() as usize;
     let list = &crate::tech::civ::rules().game_options.difficulties;
     list.get(difficulty).map_or(0, |d| d.ai_cheats as c_long) & mask
 }
@@ -300,15 +289,6 @@ pub fn cheat_on(id: u64, cheat: c_long) -> bool {
 /// `EECPCheatNames`: the cheats that are on ("cost,reveal,..." or "none")
 pub fn cheat_names(id: u64) -> String {
     switches::cheat_names(cheats(id))
-}
-
-/// `EECPCheatNames` for the C++: the text, valid until the next call (the C++'s static buffer).
-#[no_mangle]
-pub extern "C" fn ee_ai_cheat_names_text(id: u64) -> *const c_char {
-    static TEXT: std::sync::Mutex<Option<std::ffi::CString>> = std::sync::Mutex::new(None);
-    let text = std::ffi::CString::new(cheat_names(id)).unwrap_or_default();
-    let mut slot = TEXT.lock().unwrap_or_else(|e| e.into_inner());
-    slot.insert(text).as_ptr()
 }
 
 #[cfg(test)]

@@ -5,7 +5,6 @@
 //! `EEUnitSet*` is this module's set, boxed (its address is stable until the table is cleared).
 
 use std::collections::BTreeSet;
-use std::ffi::c_char;
 use std::sync::RwLock;
 
 /// One record of dbunitset (`EEUnitSetRecord`, 184 bytes: tools/eedata reads its layout here, overlay.py).
@@ -159,27 +158,23 @@ fn class_count() -> u32 {
 }
 
 /// The size of a dbunitset record.
-#[no_mangle]
-pub extern "C" fn ee_unit_sets_record_size() -> usize {
+pub fn ee_unit_sets_record_size() -> usize {
     std::mem::size_of::<DbUnitSet>()
 }
 
 /// Every set deleted (the manager's dtor; a load's start).
-#[no_mangle]
-pub extern "C" fn ee_unit_sets_clear() {
+pub fn ee_unit_sets_clear() {
     let mut t = write();
     t.sets.clear();
     t.links.clear();
 }
 
-/// Record `index`'s set (an empty slot for an unused record), appended; linked by [`ee_unit_sets_link`].
-///
-/// # Safety
-/// `bytes` holds a whole record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_unit_sets_load(bytes: *const u8) {
-    // SAFETY: the caller's guarantee; the record is plain bytes
-    let r: DbUnitSet = unsafe { std::ptr::read_unaligned(bytes as *const DbUnitSet) };
+/// The next record's set (an empty slot for an unused record), appended; linked by [`ee_unit_sets_link`].
+/// `bytes` is a whole record (a shorter slice panics).
+pub fn load_record(bytes: &[u8]) {
+    assert!(bytes.len() >= std::mem::size_of::<DbUnitSet>(), "a dbunitset record");
+    // SAFETY: a whole record's bytes (checked above); the record is plain integers and bytes, any bits valid
+    let r: DbUnitSet = unsafe { std::ptr::read_unaligned(bytes.as_ptr() as *const DbUnitSet) };
     let families = crate::combat::damage_table::ee_combat_damage_table_rows();
     let mut t = write();
     if r.mID > 0 {
@@ -194,22 +189,19 @@ pub unsafe extern "C" fn ee_unit_sets_load(bytes: *const u8) {
 }
 
 /// `Load`'s end: the sets' included and excluded sets.
-#[no_mangle]
-pub extern "C" fn ee_unit_sets_link() {
+pub fn ee_unit_sets_link() {
     let mut t = write();
     let links = std::mem::take(&mut t.links);
     link(&mut t.sets, &links);
 }
 
 /// The set count (`GetSize`).
-#[no_mangle]
-pub extern "C" fn ee_unit_sets_count() -> usize {
+pub fn ee_unit_sets_count() -> usize {
     read().sets.len()
 }
 
 /// Set `index` (`GetSet`: NULL past the end or for an unused record).
-#[no_mangle]
-pub extern "C" fn ee_unit_sets_get(index: usize) -> *const EeUnitSet {
+pub fn ee_unit_sets_get(index: usize) -> *const EeUnitSet {
     match read().sets.get(index) {
         Some(Some(s)) => &**s as *const EeUnitSet,
         _ => std::ptr::null(),
@@ -229,8 +221,7 @@ unsafe fn index_of(set: *const EeUnitSet) -> usize {
 ///
 /// # Safety
 /// `set` is one of [`ee_unit_sets_get`]'s, the table not cleared since.
-#[no_mangle]
-pub unsafe extern "C" fn ee_unit_set_contains(set: *const EeUnitSet, unit_type: u32) -> bool {
+pub unsafe fn ee_unit_set_contains(set: *const EeUnitSet, unit_type: u32) -> bool {
     let t = read();
     // SAFETY: the caller's contract
     let i = unsafe { index_of(set) };
@@ -244,86 +235,39 @@ pub extern "C" fn ee_unit_sets_contains(index: usize, unit_type: u32) -> bool {
     contains(&t.sets, index, unit_type, &family_of)
 }
 
-/// `IsEmpty`.
-///
-/// # Safety
-/// As [`ee_unit_set_contains`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_unit_set_is_empty(set: *const EeUnitSet) -> bool {
-    // SAFETY: the caller's contract
-    unsafe { (*set).is_empty() }
-}
-
-/// `mShowInEditor`.
-///
-/// # Safety
-/// As [`ee_unit_set_contains`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_unit_set_show_in_editor(set: *const EeUnitSet) -> bool {
-    // SAFETY: the caller's contract
-    unsafe { (*set).show_in_editor }
-}
-
-/// `GetName`: the name's bytes, NUL-terminated (valid until the table is cleared).
-///
-/// # Safety
-/// As [`ee_unit_set_contains`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_unit_set_name(set: *const EeUnitSet) -> *const c_char {
-    // SAFETY: the caller's contract
-    unsafe { (*set).name.as_ptr() as *const c_char }
-}
-
-/// `ForEach`'s walk: the first unit type above `after` (1 .. `EEUnitClassCount()` - 1) the set holds, 0 when none.
-///
-/// # Safety
-/// As [`ee_unit_set_contains`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_unit_set_next(set: *const EeUnitSet, after: u32) -> u32 {
+/// `ForEach`'s walk over set `index`: the first unit type above `after` (1 .. `EEUnitClassCount()` - 1) the set
+/// holds, 0 when none.
+fn next_type(index: usize, after: u32) -> u32 {
     let count = class_count();
     let t = read();
-    // SAFETY: the caller's contract
-    let i = unsafe { index_of(set) };
-    (after + 1..count).find(|&u| contains(&t.sets, i, u, &family_of)).unwrap_or(0)
+    (after + 1..count).find(|&u| contains(&t.sets, index, u, &family_of)).unwrap_or(0)
 }
 
-/// A unit-type callback (`EEUnitSetFunctor::Execute` through its C++ trampoline): false stops the walk.
-pub type EeUnitSetVisit = unsafe extern "C" fn(functor: *mut std::ffi::c_void, unit_type: u32) -> bool;
-
-/// `EEUnitSet::ForEach(functor)` (units round 12; was the C++ loop): each unit type of `set` in order (as
-/// `ee_unit_set_next` gives them, the table's lock not held across a call) until `visit` returns false.
+/// `ForEach`'s walk: the first unit type above `after` the set holds, 0 when none.
 ///
 /// # Safety
-/// `set` is a live set of the table; `visit` is called with `functor`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_unit_set_for_each(
-    set: *const EeUnitSet,
-    functor: *mut std::ffi::c_void,
-    visit: EeUnitSetVisit,
-) {
+/// As [`ee_unit_set_contains`].
+pub unsafe fn ee_unit_set_next(set: *const EeUnitSet, after: u32) -> u32 {
     // SAFETY: the caller's contract
-    let mut t = unsafe { ee_unit_set_next(set, 0) };
-    while t != 0 && unsafe { visit(functor, t) } {
-        t = unsafe { ee_unit_set_next(set, t) };
-    }
+    next_type(unsafe { index_of(set) }, after)
 }
 
-/// `EEUnitSetManager::ForEach(index, functor)`: set `index`'s walk when it exists; true (the original's answer).
-///
-/// # Safety
-/// As `ee_unit_set_for_each`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_unit_sets_for_each(
-    index: usize,
-    functor: *mut std::ffi::c_void,
-    visit: EeUnitSetVisit,
-) -> bool {
-    let set = ee_unit_sets_get(index);
-    if !set.is_null() {
-        // SAFETY: a set of the table; the caller's contract
-        unsafe { ee_unit_set_for_each(set, functor, visit) };
-    }
-    true
+/// `EEUnitSetManager::ForEach(index, functor)`'s walk (units round 12; was the C++ loop): set `index`'s unit types
+/// in order, none when there is no set at `index`; the table is read at each step (its lock not held between them).
+pub fn unit_types(index: usize) -> impl Iterator<Item = u32> {
+    let mut after = if matches!(read().sets.get(index), Some(Some(_))) { 0 } else { u32::MAX };
+    std::iter::from_fn(move || {
+        if after == u32::MAX {
+            return None;
+        }
+        after = next_type(index, after);
+        if after == 0 {
+            after = u32::MAX;
+            None
+        } else {
+            Some(after)
+        }
+    })
 }
 
 #[cfg(test)]
@@ -375,8 +319,10 @@ mod tests {
         // (the only test of the table)
         ee_unit_sets_clear();
         for r in [record(1, &[], &[12, 14], 0, 0), record(0, &[], &[], 0, 0), record(3, &[], &[13], 0, 0)] {
-            // SAFETY: one record's bytes
-            unsafe { ee_unit_sets_load(&r as *const DbUnitSet as *const u8) };
+            // SAFETY: the record's own bytes
+            load_record(unsafe {
+                std::slice::from_raw_parts(&r as *const DbUnitSet as *const u8, std::mem::size_of::<DbUnitSet>())
+            });
         }
         ee_unit_sets_link();
         assert_eq!(ee_unit_sets_count(), 3);
@@ -388,23 +334,13 @@ mod tests {
             assert_eq!(ee_unit_set_next(s, 0), 12);
             assert_eq!(ee_unit_set_next(s, 12), 14);
             assert_eq!(ee_unit_set_next(s, 14), 0);
-            assert_eq!(std::ffi::CStr::from_ptr(ee_unit_set_name(s)).to_bytes(), b"set");
-            // the walks: every type until the visit says stop; an unused slot visits nothing
-            unsafe extern "C" fn visit(seen: *mut std::ffi::c_void, t: u32) -> bool {
-                let seen = unsafe { &mut *(seen as *mut Vec<u32>) };
-                seen.push(t);
-                seen.len() < 2
-            }
-            let mut seen: Vec<u32> = Vec::new();
-            ee_unit_set_for_each(s, &mut seen as *mut Vec<u32> as *mut std::ffi::c_void, visit);
-            assert_eq!(seen, [12, 14]);
-            seen.clear();
-            seen.push(0);
-            assert!(ee_unit_sets_for_each(0, &mut seen as *mut Vec<u32> as *mut std::ffi::c_void, visit));
-            assert_eq!(seen, [0, 12], "stopped after the first");
-            assert!(ee_unit_sets_for_each(1, &mut seen as *mut Vec<u32> as *mut std::ffi::c_void, visit));
-            assert_eq!(seen, [0, 12]);
+            assert_eq!((*s).name, b"set\0");
         }
+        // the walks: every type in order; an unused slot or no set has none
+        assert_eq!(unit_types(0).collect::<Vec<_>>(), [12, 14]);
+        assert_eq!(unit_types(0).take(1).collect::<Vec<_>>(), [12]);
+        assert_eq!(unit_types(1).count(), 0);
+        assert_eq!(unit_types(7).count(), 0);
         assert!(!ee_unit_sets_contains(1, 12), "an unused slot holds nothing");
         assert_eq!(ee_unit_sets_record_size(), 184);
         ee_unit_sets_clear();

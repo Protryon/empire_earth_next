@@ -173,26 +173,22 @@ pub fn compose<H: Round>(h: &mut H, op: u32, a: i64) -> Option<i64> {
 // ---- the C ABI (the C++ members forward here with their round host, `EESMRoundHost(this)`)
 
 /// `EEScenarioManager::~EEScenarioManager`.
-#[no_mangle]
-pub extern "C" fn ee_scenario_manager_destroy(mut host: EeScenarioRoundHost) {
+pub fn ee_scenario_manager_destroy(mut host: EeScenarioRoundHost) {
     destroy(&mut host);
 }
 
 /// `EEScenarioManager::AddV134Effect` (`effect` the `const EESMEffect*`).
-#[no_mangle]
-pub extern "C" fn ee_scenario_add_pending(mut host: EeScenarioRoundHost, effect: *const c_void) {
+pub fn ee_scenario_add_pending(mut host: EeScenarioRoundHost, effect: *const c_void) {
     add_pending(&mut host, effect as usize as i64);
 }
 
 /// `EEScenarioManager::SetTimedEffectHasRun` (`effect` the `EESMEffect*`).
-#[no_mangle]
-pub extern "C" fn ee_scenario_set_timed_has_run(mut host: EeScenarioRoundHost, effect: *const c_void, flag: bool) {
+pub fn ee_scenario_set_timed_has_run(mut host: EeScenarioRoundHost, effect: *const c_void, flag: bool) {
     set_timed_has_run(&mut host, effect as usize as i64, flag);
 }
 
 /// `EEScenarioManager::MoveCameraToStart`.
-#[no_mangle]
-pub extern "C" fn ee_scenario_move_camera_to_start(mut host: EeScenarioRoundHost) {
+pub fn ee_scenario_move_camera_to_start(mut host: EeScenarioRoundHost) {
     move_camera_to_start(&mut host);
 }
 

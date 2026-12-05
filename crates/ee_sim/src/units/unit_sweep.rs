@@ -453,8 +453,7 @@ pub fn sweep(h: &mut dyn SweepHost, call: i64) -> (i64, i64) {
 }
 
 /// `EEPhysicsUnitSweep(call)` (EESim.cpp's every five game minutes).
-#[no_mangle]
-pub extern "C" fn ee_units_unit_sweep(call: i64) {
+pub fn ee_units_unit_sweep(call: i64) {
     let (made, failed) = sweep(&mut Game, call);
     eprintln!("EE-UNIT-SWEEP {call} made {made} failed {failed}");
 }

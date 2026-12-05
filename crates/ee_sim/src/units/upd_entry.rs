@@ -131,15 +131,13 @@ mod game {
 
 /// `EEUnitClassUpdate(kind, class, unit)` (handles: the `EEUnitClass*`, the `EEComplexUnit*`).
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_class_update(kind: i32, class: u64, unit: u64) {
+pub fn ee_units_class_update(kind: i32, class: u64, unit: u64) {
     class_update(&mut game::Game, kind, class, unit, game::host);
 }
 
 /// `EEUnitClassActionChanged(kind, class, unit)`.
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_class_action_changed(kind: i32, class: u64, unit: u64) {
+pub fn ee_units_class_action_changed(kind: i32, class: u64, unit: u64) {
     class_action_changed(&mut game::Game, kind, class, unit, game::host);
 }
 

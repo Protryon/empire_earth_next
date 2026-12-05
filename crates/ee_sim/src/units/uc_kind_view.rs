@@ -14,7 +14,7 @@
 use crate::units::uc_view::{
     air_traffic, complex_mut, effect_detailed, long, obj, physics_generate, stats_links, ulong, word, Ctx, Kind,
 };
-use crate::units::waypoints::{ee_units_waypoints_len, ee_units_waypoints_start, EeUnitsWaypoints};
+use crate::units::waypoints::EeUnitsWaypoints;
 use crate::world::layout::layout;
 use crate::world::unit_fields::EeUnitsUnitFields;
 use crate::world::view::{StatsView, UnitView};
@@ -379,13 +379,15 @@ fn ground(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64>
             // SAFETY: the unit's waypoint list handle (its member's first word, never null)
             let list = unsafe { word(u()?.handle(), layout().complex_waypoints) } as usize as *const EeUnitsWaypoints;
             // SAFETY: the live list
-            unsafe { ee_units_waypoints_len(list) as i64 }
+            unsafe { (*list).len() as i64 }
         }
         EE_UNITS_UCG_NEXT_WAYPOINT => {
             // SAFETY: as above
             let list = unsafe { word(u()?.handle(), layout().complex_waypoints) } as usize as *const EeUnitsWaypoints;
-            // SAFETY: the live list; three floats out
-            unsafe { ee_units_waypoints_start(list, f.as_mut_ptr(), std::ptr::null_mut()) };
+            // SAFETY: the live list
+            if let Some((point, _)) = unsafe { (*list).path_start() } {
+                f[..3].copy_from_slice(&point);
+            }
             0
         }
         _ => return None,

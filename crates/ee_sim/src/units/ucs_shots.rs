@@ -356,8 +356,7 @@ pub(crate) mod game {
     /// # Safety
     /// `class` is a live `EEUnitClass` (or NULL), `unit` a live `EEComplexUnit`, `f` NULL or live, on the simulation
     /// thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_ucs_call(
+    pub unsafe fn ee_units_ucs_call(
         what: i32,
         class: *mut c_void,
         unit: *mut c_void,

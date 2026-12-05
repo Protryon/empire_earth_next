@@ -490,8 +490,7 @@ pub unsafe extern "C" fn ee_gamecpp_map_area_outlines(
     count: usize,
 ) {
     extern "C" fn continent(_: *mut c_void, x: c_long, y: c_long) -> u16 {
-        // SAFETY: the registered gContinentManager's record (`GetContinent(tile, kAIPathNonSpace)`)
-        unsafe { ee_sim::astar::cm_queries::ee_astar_cmq_region_id(ee_sim::astar::world_view::cm_ptr(), x, y, 4) }
+        ee_sim::astar::world_view::registered().region_id(x, y, 4)
     }
     extern "C" fn run(map: *mut c_void, at: *const c_long) {
         // SAFETY: the run's four longs (start x, y, end x, y)

@@ -53,12 +53,8 @@ pub(crate) fn group_fwd(op: i32, a: u64) -> Option<i64> {
     Some(match op {
         // `gContinentManager.GetContinentID(theUnit)`
         EE_UNITS_GROUP_OP_CONTINENT_OF => {
-            let r = crate::astar::world_view::cm_ptr();
-            if r.is_null() {
-                return None;
-            }
-            // SAFETY: the registered manager's record; the group's live unit
-            i64::from(unsafe { crate::astar::cm_inline::ee_astar_cm_unit_continent_id(r, a) })
+            let r = crate::astar::world_view::cm()?;
+            i64::from(r.unit_continent_id(a))
         }
         // `ee_units_uc_rest(EE_UNITS_UC_DO_R_UPGRADE_INIT, NULL, NULL, a, 0, 0, NULL)` (units round 21)
         EE_UNITS_GROUP_OP_UPGRADE_INIT => {
@@ -84,7 +80,7 @@ pub(crate) unsafe fn ag_fwd(op: i32, a: u64, c: i64, d: i64) -> Option<i64> {
             // `theUnit->mGoalQueues[1].AddTime(1)`
             EE_UNITS_AG_ADD_TIME => {
                 let q = *crate::units::goals::unit_queues(a).get(1)?;
-                crate::units::goals::ee_units_gq_timer(q, 1, 1);
+                (*q).add_time_now(1);
                 0
             }
             EE_UNITS_AG_CAN_GET_TO => {

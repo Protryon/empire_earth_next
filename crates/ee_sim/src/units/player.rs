@@ -819,8 +819,7 @@ pub type EeUnitsPlayerFn = unsafe extern "C" fn(*mut c_void, i32, *mut EeUnitsPl
 static PLAYER_HOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// Registers the C++ player host (EEPlayer's constructors).
-#[no_mangle]
-pub extern "C" fn ee_units_player_set_host(host: EeUnitsPlayerFn) {
+pub fn ee_units_player_set_host(host: EeUnitsPlayerFn) {
     PLAYER_HOST.store(host as usize, std::sync::atomic::Ordering::Relaxed);
 }
 
@@ -846,8 +845,7 @@ pub fn refs_of(player: u64) -> Option<EeUnitsPlayerRefs> {
 
 /// `EEPlayerRefs(player)` for the C++ (ee/EEPlayer.h's inline constructor; player/tech round 13: was EEPlayer.cpp's):
 /// [`refs_of`] of a made player.
-#[no_mangle]
-pub extern "C" fn ee_units_player_refs(player: *const c_void) -> EeUnitsPlayerRefs {
+pub fn ee_units_player_refs(player: *const c_void) -> EeUnitsPlayerRefs {
     refs_of(player as usize as u64).expect("EEPlayerRefs before any player was made")
 }
 
@@ -932,8 +930,8 @@ pub(crate) unsafe fn with<R>(refs: *const EeUnitsPlayerRefs, body: impl FnOnce(&
 ///
 /// # Safety
 /// As [`with`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_improvement(
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn ee_units_player_improvement(
     refs: *const EeUnitsPlayerRefs,
     what: u32,
     unit_type: c_ulong,
@@ -977,15 +975,13 @@ pub unsafe extern "C" fn ee_units_player_improvement(
 }
 
 /// A new, empty queue (the constructors').
-#[no_mangle]
-pub extern "C" fn ee_units_queued_new() -> *mut EeUnitsQueued {
+pub fn ee_units_queued_new() -> *mut EeUnitsQueued {
     Box::into_raw(Box::default())
 }
 
 /// # Safety
 /// `queued` came from [`ee_units_queued_new`] (or is null) and is not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_queued_free(queued: *mut EeUnitsQueued) {
+pub unsafe fn ee_units_queued_free(queued: *mut EeUnitsQueued) {
     if !queued.is_null() {
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(queued) });
@@ -997,8 +993,7 @@ pub unsafe extern "C" fn ee_units_queued_free(queued: *mut EeUnitsQueued) {
 ///
 /// # Safety
 /// `queued` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_queued_op(queued: *mut EeUnitsQueued, what: u32, a: c_ulong, b: c_ulong) -> c_ulong {
+pub unsafe fn ee_units_queued_op(queued: *mut EeUnitsQueued, what: u32, a: c_ulong, b: c_ulong) -> c_ulong {
     // SAFETY: the caller's contract
     let q = unsafe { &mut *queued };
     match what {
@@ -1019,8 +1014,7 @@ pub unsafe extern "C" fn ee_units_queued_op(queued: *mut EeUnitsQueued, what: u3
 ///
 /// # Safety
 /// `queued` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_queued_timer(queued: *const EeUnitsQueued, a: c_ulong) -> f32 {
+pub unsafe fn ee_units_queued_timer(queued: *const EeUnitsQueued, a: c_ulong) -> f32 {
     // SAFETY: the caller's contract
     unsafe { (*queued).map.get(&a).map_or(0.0, |e| e.0) }
 }
@@ -1029,8 +1023,7 @@ pub unsafe extern "C" fn ee_units_queued_timer(queued: *const EeUnitsQueued, a: 
 ///
 /// # Safety
 /// `r` points to the record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_fields_reset(
+pub unsafe fn ee_units_player_fields_reset(
     r: *mut EeUnitsPlayerFields,
     starting_citizens: c_long,
     mining_limit: c_long,
@@ -1044,8 +1037,7 @@ pub unsafe extern "C" fn ee_units_player_fields_reset(
 ///
 /// # Safety
 /// `queued` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_queued_digest(queued: *const EeUnitsQueued) -> u64 {
+pub unsafe fn ee_units_queued_digest(queued: *const EeUnitsQueued) -> u64 {
     // SAFETY: the caller's contract
     let q = unsafe { &*queued };
     let mut h: u64 = 0xcbf29ce484222325;

@@ -221,19 +221,13 @@ pub fn walk_record(
     if !active() {
         return;
     }
-    let mut size = 0u32;
-    let head = capture_rec::ee_tech_capture_walk(
+    let mut r = Bytes(capture_rec::capture_walk(
         kind as c_long,
         if tree.is_some() { player as c_long } else { -1 },
         a as c_long,
         b as c_long,
         result as c_long,
-        &mut size,
-    );
-    // SAFETY: the buffer and size ee_tech_capture_walk returned
-    let mut r = Bytes(unsafe { std::slice::from_raw_parts(head, size as usize) }.to_vec());
-    // SAFETY: as above
-    unsafe { capture_rec::ee_tech_capture_free(head, size) };
+    ));
     if let Some((n, d, nt)) = node {
         r.0.extend_from_slice(&node_bytes(n, d, nt, epoch_count as c_long).0);
     }
@@ -266,9 +260,8 @@ pub fn walk<H: TechHost + ?Sized>(h: &mut H, t: Tree, io: &EeTechHostIo) {
 ///
 /// # Safety
 /// Each pointer is live or null.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_tech_capture_node_walk(
+pub unsafe fn ee_tech_capture_node_walk(
     kind: i32,
     tree: *const EeTechTreeFields,
     player: i32,

@@ -332,8 +332,7 @@ pub const EE_NETMSG_SWEEP_NMCU: u32 = 0x55434d4e;
 ///
 /// # Safety
 /// `sink` is the capture's C++ function.
-#[no_mangle]
-pub unsafe extern "C" fn ee_netmsg_capture_sweep(sink: unsafe extern "C" fn(kind: u8, data: *const u8, size: usize)) {
+pub unsafe fn ee_netmsg_capture_sweep(sink: unsafe extern "C" fn(kind: u8, data: *const u8, size: usize)) {
     let mut sweep = Sweep::default();
     sweep.run();
     for (kind, data) in std::mem::take(&mut sweep.items) {

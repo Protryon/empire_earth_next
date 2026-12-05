@@ -111,9 +111,9 @@ pub trait PlayerHost: PlaceHost {
     fn cargo(&mut self, unit: u64) -> Vec<u64>;
 }
 
-fn rec<H: PlayerHost + ?Sized>(h: &mut H) -> EeCpFields {
-    // SAFETY: the host's record is live; copied, never held across a call
-    unsafe { *h.fields() }
+fn rec<H: PlayerHost + ?Sized, R>(h: &mut H, f: impl FnOnce(&EeCpFields) -> R) -> R {
+    // SAFETY: the host's record is live; read for the closure, never held across a call
+    unsafe { f(&*h.fields()) }
 }
 
 fn rec_mut<H: PlayerHost + ?Sized>(h: &mut H, f: impl FnOnce(&mut EeCpFields)) {
@@ -130,7 +130,7 @@ pub fn work_out_population<H: PlayerHost + ?Sized>(h: &mut H) {
     let mut found = false;
     let mut max = 0;
     let deathmatch = h.is_deathmatch();
-    if rec(h).mIgnoreOthers {
+    if rec(h, |f| f.mIgnoreOthers) {
         return;
     }
     let mut i = 0;
@@ -161,7 +161,7 @@ pub fn work_out_population<H: PlayerHost + ?Sized>(h: &mut H) {
         }
         let mut cap =
             float_to_long((own as f32 * own_weight + max as f32 * other_weight) / (own_weight + other_weight));
-        let adjustment = rec(h).pop_limit_adjustment();
+        let adjustment = rec(h, |f| f.pop_limit_adjustment());
         cap = float_to_long(adjustment * cap as f32);
         if cap > own {
             cap = own;
@@ -416,13 +416,12 @@ pub fn choose_favorite<H: PlayerHost + ?Sized>(h: &mut H, kind: i32) {
             _ => f.mFavoriteSpaceType = chosen,
         });
     }
-    let f = rec(h);
-    let favorite = match kind {
+    let favorite = rec(h, |f| match kind {
         EE_CP_FAVORITE_LAND => f.mFavoriteLandType,
         EE_CP_FAVORITE_SEA => f.mFavoriteSeaType,
         EE_CP_FAVORITE_AIR => f.mFavoriteAirType,
         _ => f.mFavoriteSpaceType,
-    };
+    });
     let now = h.epoch();
     h.history_push(favorite as u32, now);
 }
@@ -439,12 +438,12 @@ pub fn restore_favorites<H: PlayerHost + ?Sized>(h: &mut H) {
             EE_CP_FAVORITE_AIR => f.mFavoriteAirType,
             _ => f.mFavoriteSpaceType,
         };
-        let fav = get(&rec(h)) as u32;
+        let fav = rec(h, get) as u32;
         if h.class_exists(fav as i32) {
             continue;
         }
         choose_favorite(h, kind);
-        let fav = get(&rec(h)) as u32;
+        let fav = rec(h, get) as u32;
         if !h.class_exists(fav as i32) {
             rec_mut(h, |f| match kind {
                 EE_CP_FAVORITE_LAND => f.mFavoriteLandType = default,

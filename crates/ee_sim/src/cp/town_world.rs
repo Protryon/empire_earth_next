@@ -37,7 +37,7 @@ pub(crate) fn unpack(v: i64) -> (c_long, c_long) {
 pub(crate) use game::*;
 
 #[cfg(not(test))]
-mod game {
+pub(crate) mod game {
     use std::ffi::c_void;
     use std::os::raw::{c_long, c_ulong};
 
@@ -229,7 +229,7 @@ mod game {
         if !((x as c_ulong) < r.width && (y as c_ulong) < r.height) {
             return false;
         }
-        let id = crate::astar::cm_io::continent_id_at(r, x, y);
+        let id = r.continent_id_at(x, y);
         if id == 0 {
             return false;
         }
@@ -291,13 +291,7 @@ mod game {
     ///
     /// # Safety
     /// `town` the `EETown*` being made, `area` its `EEAIArea*`, `f` its record.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_cp_town_construct(
-        town: *mut c_void,
-        area: *mut c_void,
-        f: *mut EeTownFields,
-        id: c_long,
-    ) {
+    pub unsafe fn ee_cp_town_construct(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields, id: c_long) {
         // SAFETY: the caller's contract
         unsafe {
             (*f).mTownID = id;

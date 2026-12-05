@@ -109,8 +109,7 @@ fn abs(v: f32) -> f32 {
 /// # Safety
 /// `unit` a live complex unit, `target` three floats.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_find_landing_point(unit: u64, target: *mut [f32; 3]) {
+pub unsafe fn ee_units_find_landing_point(unit: u64, target: *mut [f32; 3]) {
     let l = crate::units::unit_geom::with_unit(unit, |u| u.location()).expect("a live unit");
     // SAFETY: the caller's contract
     let target = unsafe { &mut *target };
@@ -128,15 +127,9 @@ impl AheadWorld for Ahead {
     }
     fn land_mass(&mut self, x: i32, y: i32) -> u16 {
         let r = crate::astar::world_view::cm().expect("the continent manager's record");
-        // SAFETY: the registered record
         #[allow(clippy::unnecessary_cast)] // c_long is 64 bits off Windows
-        unsafe {
-            crate::astar::cm_queries::ee_astar_cmq_region_id(
-                r,
-                x as std::os::raw::c_long,
-                y as std::os::raw::c_long,
-                LAND_MASS as std::os::raw::c_long,
-            )
+        {
+            r.region_id(x as std::os::raw::c_long, y as std::os::raw::c_long, LAND_MASS as std::os::raw::c_long)
         }
     }
     fn radius(&mut self) -> f32 {
@@ -154,8 +147,7 @@ impl AheadWorld for Ahead {
 /// # Safety
 /// `unit` a live complex unit, `out` two floats.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_random_point_ahead(unit: u64, out: *mut [f32; 2]) -> bool {
+pub unsafe fn ee_units_random_point_ahead(unit: u64, out: *mut [f32; 2]) -> bool {
     let (goal, position, tile) = crate::units::unit_geom::with_unit(unit, |u| {
         let goal = u.goal_handle();
         let (x, y) = u.tile_xy();

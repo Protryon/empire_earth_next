@@ -11,7 +11,7 @@ use std::os::raw::c_long;
 
 use super::*;
 use crate::astar::cm::EeAStarCmTable;
-use crate::cp::lists::{self, EeCpDangerZone};
+use crate::cp::lists::EeCpDangerZone;
 use crate::cp::place_game::{self as pg, EeCpPlaceIo};
 use crate::cp::place_host::EeCpUnitInfo;
 use crate::cp::player_game::{self as pl, ctx_of};
@@ -32,7 +32,10 @@ pub const EE_AI_NEXT_HOST_NEAREST_AREA: i32 = 75;
 
 fn cpp(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_void) -> i64 {
     // SAFETY: the C++ switch over the live game
-    unsafe { crate::ai::units_bind::tech_ops::next(op, a, b).unwrap_or_else(|| ee_ai_next_host(op, me, a, b, c, out)) }
+    unsafe {
+        crate::ai::units_bind::tech_ops::next(op, a, b)
+            .unwrap_or_else(|| (crate::host::game().ee_ai_next_host)(op, me, a, b, c, out))
+    }
 }
 
 /// One of the computer player's host operations (ee_sim::cp's EE_CP_PLAYER_*, EE_CP_CENTER_*).
@@ -261,12 +264,12 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
         }
         EE_AI_NEXT_HOST_DANGER_COUNT => {
             // SAFETY: the player's record
-            unsafe { lists::lists(ctx_of(me as u64).fields) }.zones.len() as i64
+            unsafe { ctx_of(me as u64) }.record().lists().zones.len() as i64
         }
         EE_AI_NEXT_HOST_DANGER => {
             // SAFETY: as above; the caller's record
             unsafe {
-                let z = lists::lists(ctx_of(me as u64).fields).zones[a as usize];
+                let z = ctx_of(me as u64).record().lists().zones[a as usize];
                 *out64 = z.x as i64;
                 *out64.add(1) = z.y as i64;
                 *out64.add(2) = z.time as i64;
@@ -276,12 +279,12 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
         EE_AI_NEXT_HOST_DANGER_ADD => {
             let z = EeCpDangerZone { x: a as c_long, y: b as c_long, time: c as _ };
             // SAFETY: the player's record
-            unsafe { lists::lists(ctx_of(me as u64).fields) }.zones.push(z);
+            unsafe { ctx_of(me as u64) }.record().lists_mut().zones.push(z);
             0
         }
         EE_AI_NEXT_HOST_DANGER_ERASE => {
             // SAFETY: as above
-            unsafe { lists::lists(ctx_of(me as u64).fields) }.zones.remove(a as usize);
+            unsafe { ctx_of(me as u64) }.record().lists_mut().zones.remove(a as usize);
             0
         }
         EE_AI_NEXT_HOST_ORDER => {

@@ -98,8 +98,8 @@ impl StatsHost for Host<'_> {
 ///
 /// # Safety
 /// `world`, `players` (`count` of them, each with a live statistics object), `host` and the out values are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_app_record_statistics(
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn ee_app_record_statistics(
     world: *const EeAppStatsWorld,
     players: *const EeAppStatsPlayer,
     count: usize,

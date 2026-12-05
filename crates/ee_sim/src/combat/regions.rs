@@ -183,8 +183,7 @@ fn unit_id(unit: EeCombatHandle) -> u32 {
 // ---- the C interface: `table` is a pointer `ee_combat_regions_new` returned and not yet freed (the map's)
 
 /// A new table of `side * side` regions of `size` tiles (`EEMap`'s; freed by `ee_combat_regions_free`).
-#[no_mangle]
-pub extern "C" fn ee_combat_regions_new(side: u32, size: i32) -> *mut EeCombatUnitRegions {
+pub fn ee_combat_regions_new(side: u32, size: i32) -> *mut EeCombatUnitRegions {
     Box::into_raw(Box::new(EeCombatUnitRegions::new(side, size)))
 }
 
@@ -192,8 +191,7 @@ pub extern "C" fn ee_combat_regions_new(side: u32, size: i32) -> *mut EeCombatUn
 ///
 /// # Safety
 /// `table` is null or a live table, not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_regions_free(table: *mut EeCombatUnitRegions) {
+pub unsafe fn ee_combat_regions_free(table: *mut EeCombatUnitRegions) {
     if !table.is_null() {
         drop(unsafe { Box::from_raw(table) });
     }
@@ -216,12 +214,7 @@ unsafe fn copy_out<T: Copy>(values: &[T], out: *mut T, cap: usize) -> usize {
 ///
 /// # Safety
 /// `table` is null or a live table; `out` is null or holds `cap` values.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_regions_order(
-    table: *const EeCombatUnitRegions,
-    out: *mut u32,
-    cap: usize,
-) -> usize {
+pub unsafe fn ee_combat_regions_order(table: *const EeCombatUnitRegions, out: *mut u32, cap: usize) -> usize {
     let order = match unsafe { table.as_ref() } {
         Some(t) => t.order(unit_id),
         None => vec![0],
@@ -234,8 +227,7 @@ pub unsafe extern "C" fn ee_combat_regions_order(
 ///
 /// # Safety
 /// `table` is null or a live table; `ids` holds `count` values.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_regions_restore(
+pub unsafe fn ee_combat_regions_restore(
     table: *mut EeCombatUnitRegions,
     index: u32,
     ids: *const u32,

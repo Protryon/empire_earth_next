@@ -16,9 +16,7 @@ use std::ffi::{c_long, c_ulong, c_void};
 use ee_base::math::um;
 use ee_sim::app::capture_record::{self, Record};
 use ee_sim::app::storm::{self as st, EeAppStormFields, StormHost};
-use ee_sim::astar::modifier_obj::{
-    ee_astar_modifier_new_storm_planner, ee_astar_modifier_new_storm_shaper, ee_astar_modifier_release,
-};
+use ee_sim::astar::modifier_obj::{handle, new_storm_planner, new_storm_shaper};
 use ee_sim::astar::request::{ee_path_request_dereference, ee_path_request_done, ee_path_request_tiles};
 use ee_sim::astar::storage::AStarRect;
 
@@ -213,14 +211,13 @@ pub fn ee_gamecpp_storm_begin(storm: *mut c_void) {
     let inner = EeGamecppStormRect::at(start).grown(4, size);
     let outer = inner.grown(4, size);
     let steps = super::app_direct::random_long(0x2d, 0x87);
-    let shaper =
-        ee_astar_modifier_new_storm_shaper(inner.astar(), outer.astar(), steps as i32, is_rain(kind), is_snow(kind));
+    let shaper = new_storm_shaper(inner.astar(), outer.astar(), steps as i32, is_rain(kind), is_snow(kind));
     let mut bounds = EeGamecppStormRect::at(start).grown(30, size);
     let path = Owned::new(O::DsPointsNew, O::DsPointsDelete);
     let visited = Owned::new(O::DsPointsNew, O::DsPointsDelete);
     let goal = ptr(&mut sm(s).goal);
     let from = ptr(&mut sm(s).start) as P;
-    h(O::DsFindPath, from, &[ptr(&mut bounds), pa(path.0), shaper as usize as i64, pa(visited.0), goal]);
+    h(O::DsFindPath, from, &[ptr(&mut bounds), pa(path.0), handle(&shaper) as usize as i64, pa(visited.0), goal]);
     let graphic = if is_rain(kind) {
         crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_RAIN], &[]) as usize
     } else if is_snow(kind) {
@@ -234,8 +231,7 @@ pub fn ee_gamecpp_storm_begin(storm: *mut c_void) {
     h(O::DsEffectReference, *effect(s), &[]);
     effect_bounds(s);
     effect_record(s).storm.sustained = true;
-    // SAFETY: the shaper this made
-    unsafe { ee_astar_modifier_release(shaper) };
+    drop(shaper);
     ee_gamecpp_storm_request_route(storm);
     fields(s).mState = 2;
 }
@@ -260,13 +256,12 @@ fn cancel_request(s: P) {
 pub fn ee_gamecpp_storm_request_route(storm: *mut c_void) {
     let s = storm as P;
     cancel_request(s);
-    let planner = ee_astar_modifier_new_storm_planner(is_rain(fields(s).mType));
+    let planner = new_storm_planner(is_rain(fields(s).mType));
     let mut flags = EeGamecppStormFlags { player: 0, flags: [true; 17] };
     let goal = ptr(&mut sm(s).goal);
     let from = ptr(&mut sm(s).start) as P;
-    *request(s) = hp(O::DsRequestPath, from, &[planner as usize as i64, ptr(&mut flags), goal]);
-    // SAFETY: the planner this made
-    unsafe { ee_astar_modifier_release(planner) };
+    *request(s) = hp(O::DsRequestPath, from, &[handle(&planner) as usize as i64, ptr(&mut flags), goal]);
+    drop(planner);
 }
 
 /// `TakePath`: the finished route reversed (to pop from the back); the request released.

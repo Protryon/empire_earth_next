@@ -16,8 +16,7 @@ fn table() -> Vec<EeCpBehavior> {
 fn run(difficulty: c_long, player: c_ulong, cheat: bool) -> EeCpFields {
     let t = table();
     let mut f = EeCpFields { mLCC4: 77, ..Default::default() };
-    // SAFETY: a live record and a whole table
-    unsafe { init(&mut f, t.as_ptr(), difficulty, player, cheat) };
+    init(&mut f, &t, difficulty, player, cheat);
     f
 }
 

@@ -35,8 +35,7 @@ pub use view::{
 
 /// A C++ read of the world through Rust views begins on this thread (counted per thread in debug builds,
 /// `view::read_depth`).
-#[no_mangle]
-pub extern "C" fn ee_world_read_begin() {
+pub fn ee_world_read_begin() {
     std::mem::forget(
         // SAFETY: the C++ caller holds the world until its `ee_world_read_end` (the contract of the pair)
         unsafe { WorldRead::begin() },
@@ -44,7 +43,6 @@ pub extern "C" fn ee_world_read_begin() {
 }
 
 /// The read `ee_world_read_begin` opened ends.
-#[no_mangle]
-pub extern "C" fn ee_world_read_end() {
+pub fn ee_world_read_end() {
     WorldRead::end_forgotten();
 }

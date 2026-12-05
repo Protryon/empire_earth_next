@@ -13,7 +13,7 @@ use std::os::raw::{c_long, c_ulong};
 
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um;
-use ee_sim::tech::contagion_store::{ee_contagion_unit_list_push, EeContagionUnitList};
+use ee_sim::tech::contagion_store::EeContagionUnitList;
 
 use super::persistent::Pf;
 use super::{ptr, P};
@@ -72,7 +72,7 @@ pub extern "C" fn ee_gamecpp_contagion_near(unit: u64, radius: f32, list: *mut c
     ee_sim::units::uu_ffi::collect_units((left as i32, top as i32, right as i32, bottom as i32), |_| true, &mut units);
     for near in units {
         // SAFETY: the Rust's list
-        unsafe { ee_contagion_unit_list_push(list as *mut EeContagionUnitList, near) };
+        unsafe { (*(list as *mut EeContagionUnitList)).push(near) };
     }
     0
 }

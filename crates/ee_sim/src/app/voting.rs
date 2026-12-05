@@ -34,8 +34,7 @@ pub fn propose(v: &mut EeAppVoting, edict: u16, arg: c_long) -> c_long {
 ///
 /// # Safety
 /// `v` is the world's live vote.
-#[no_mangle]
-pub unsafe extern "C" fn ee_app_voting_propose(v: *mut EeAppVoting, edict: u16, arg: c_long) -> c_long {
+pub unsafe fn ee_app_voting_propose(v: *mut EeAppVoting, edict: u16, arg: c_long) -> c_long {
     // SAFETY: the caller's contract
     propose(unsafe { &mut *v }, edict, arg)
 }

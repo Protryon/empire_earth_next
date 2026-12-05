@@ -1454,10 +1454,6 @@ fn c_bool(v: i64) -> bool {
 pub(crate) mod game {
     use super::*;
 
-    extern "C" {
-        fn ee_units_ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64, f: *mut [f32; 4]) -> i64;
-    }
-
     struct Game;
 
     impl UbHost for Game {
@@ -1518,7 +1514,7 @@ pub(crate) mod game {
                         }
                         // the world map's closest tile to the point f, into the longs at c and d
                         if op == EE_UNITS_UB_CLOSEST_TILE {
-                            crate::units::host_fwd::sys::map_closest_tile(
+                            (crate::host::game().ee_units_map_closest_tile)(
                                 0,
                                 f.as_ptr(),
                                 c as usize as *mut std::os::raw::c_long,
@@ -1527,7 +1523,7 @@ pub(crate) mod game {
                             return 0;
                         }
                         crate::units::fo_fwd_view::ub_fwd(op, a, b, c, d, e)
-                            .unwrap_or_else(|| ee_units_ub_host(op, a, b, c, d, e, f))
+                            .unwrap_or_else(|| (crate::host::game().ee_units_ub_host)(op, a, b, c, d, e, f))
                     }
                 }
             }

@@ -170,8 +170,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 ///
 /// # Safety
 /// As player.rs's `with`; the record's wonder state is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_player_diplomacy(
+pub unsafe fn ee_units_player_diplomacy(
     refs: *const EeUnitsPlayerRefs,
     what: u32,
     other: *mut c_void,

@@ -108,8 +108,7 @@ fn check_arity(c: &MsgClass, n: usize) {
 }
 
 /// `ExportSize` of a class whose members are all fixed (its constant); 0 for a class with variable members.
-#[no_mangle]
-pub extern "C" fn ee_netmsg_fixed_size(class_id: u32) -> u32 {
+pub fn ee_netmsg_fixed_size(class_id: u32) -> u32 {
     class(class_id).fixed_size().map_or(0, |n| n as u32)
 }
 
@@ -117,8 +116,7 @@ pub extern "C" fn ee_netmsg_fixed_size(class_id: u32) -> u32 {
 ///
 /// # Safety
 /// `slots` points to `count` slots filled as the module comment says.
-#[no_mangle]
-pub unsafe extern "C" fn ee_netmsg_export_size(class_id: u32, slots: *const EeNetMsgSlot, count: usize) -> u32 {
+pub unsafe fn ee_netmsg_export_size(class_id: u32, slots: *const EeNetMsgSlot, count: usize) -> u32 {
     let c = class(class_id);
     check_arity(c, count);
     let slots = std::slice::from_raw_parts(slots, count);
@@ -134,8 +132,7 @@ pub unsafe extern "C" fn ee_netmsg_export_size(class_id: u32, slots: *const EeNe
 ///
 /// # Safety
 /// `slots` as for `ee_netmsg_export_size`; `out` holds `out_size` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_netmsg_export(
+pub unsafe fn ee_netmsg_export(
     class_id: u32,
     slots: *const EeNetMsgSlot,
     count: usize,
@@ -174,8 +171,7 @@ impl Source for Received {
 ///
 /// # Safety
 /// `data` holds a whole message of this class; `slots` points to `count` slots whose fixed members are writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_netmsg_import(class_id: u32, data: *const u8, slots: *mut EeNetMsgSlot, count: usize) {
+pub unsafe fn ee_netmsg_import(class_id: u32, data: *const u8, slots: *mut EeNetMsgSlot, count: usize) {
     let c = class(class_id);
     check_arity(c, count);
     let slots = std::slice::from_raw_parts_mut(slots, count);
@@ -224,8 +220,7 @@ pub const EE_NETMSG_FIELD_INPUTS: u8 = 5;
 
 /// How a class's member `index` (after the header) travels: `EE_NETMSG_FIELD_*` (NONE past the last member), so a
 /// reader of the slots (the capture's member records) knows what each slot holds.
-#[no_mangle]
-pub extern "C" fn ee_netmsg_field_kind(class_id: u32, index: u32) -> u8 {
+pub fn ee_netmsg_field_kind(class_id: u32, index: u32) -> u8 {
     match class(class_id).fields.get(index as usize).map(|f| f.kind) {
         None => EE_NETMSG_FIELD_NONE,
         Some(Kind::WStr) => EE_NETMSG_FIELD_STRING,
@@ -237,14 +232,12 @@ pub extern "C" fn ee_netmsg_field_kind(class_id: u32, index: u32) -> u8 {
 }
 
 /// How many members (after the header) a class's import reads: all of them but for `EEMChangeFormation`.
-#[no_mangle]
-pub extern "C" fn ee_netmsg_import_fields(class_id: u32) -> u32 {
+pub fn ee_netmsg_import_fields(class_id: u32) -> u32 {
     class(class_id).import_fields as u32
 }
 
 /// The class the game's or the engine's factory builds for message type `message_type`, or `u32::MAX`.
-#[no_mangle]
-pub extern "C" fn ee_netmsg_class_of_type(message_type: u8) -> u32 {
+pub fn ee_netmsg_class_of_type(message_type: u8) -> u32 {
     TYPES.iter().chain(&ENGINE_TYPES).find(|t| t.0 == message_type).map_or(u32::MAX, |t| t.1)
 }
 
@@ -259,8 +252,7 @@ pub const EE_NETMSG_KIND_GAME: u8 = 2;
 /// The message kind of a type: engine, game, or none. A message object is an `EEMessage` exactly when its type is a
 /// game type: every class's constructor passes its type, and the import constructors take the type the factory
 /// dispatched on.
-#[no_mangle]
-pub extern "C" fn ee_netmsg_message_kind(message_type: u8) -> u8 {
+pub fn ee_netmsg_message_kind(message_type: u8) -> u8 {
     if ENGINE_TYPES.iter().any(|t| t.0 == message_type) {
         EE_NETMSG_KIND_ENGINE
     } else if (0x41..=0xfd).contains(&message_type) {
@@ -278,8 +270,7 @@ pub type EeNetMsgBuildInput = unsafe extern "C" fn(context: *mut std::ffi::c_voi
 ///
 /// # Safety
 /// `data` holds a received inputs list; `build` is safe to call with `context` and a pointer into it.
-#[no_mangle]
-pub unsafe extern "C" fn ee_netmsg_inputs_import(
+pub unsafe fn ee_netmsg_inputs_import(
     data: *const u8,
     build: EeNetMsgBuildInput,
     context: *mut std::ffi::c_void,
@@ -294,8 +285,7 @@ pub unsafe extern "C" fn ee_netmsg_inputs_import(
 ///
 /// # Safety
 /// `ids` holds `count` values; `out` 256 bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_netmsg_compress_units(ids: *const u32, count: usize, owner: u32, out: *mut u8) -> u8 {
+pub unsafe fn ee_netmsg_compress_units(ids: *const u32, count: usize, owner: u32, out: *mut u8) -> u8 {
     let ids = if count == 0 { &[][..] } else { std::slice::from_raw_parts(ids, count) };
     units::compress(ids, owner, &mut *(out as *mut [u8; 256]))
 }
@@ -305,13 +295,7 @@ pub unsafe extern "C" fn ee_netmsg_compress_units(ids: *const u32, count: usize,
 ///
 /// # Safety
 /// `buffer` holds 256 bytes; `out` `capacity` values.
-#[no_mangle]
-pub unsafe extern "C" fn ee_netmsg_decompress_units(
-    buffer: *const u8,
-    size: u8,
-    out: *mut i32,
-    capacity: usize,
-) -> usize {
+pub unsafe fn ee_netmsg_decompress_units(buffer: *const u8, size: u8, out: *mut i32, capacity: usize) -> usize {
     let mut ids = Vec::new();
     units::decompress(&*(buffer as *const [u8; 256]), size, &mut ids);
     let n = ids.len().min(capacity);

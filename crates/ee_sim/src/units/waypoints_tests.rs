@@ -87,34 +87,22 @@ fn merge_appends_the_waypoints_after_the_one_on_the_path() {
 }
 
 #[test]
-fn the_c_interface() {
-    let l = ee_units_waypoints_new();
-    let m = ee_units_waypoints_new();
-    // SAFETY: lists made here
-    unsafe {
-        assert_eq!(ee_units_waypoints_len(l), 0);
-        assert!(ee_units_waypoints_at(l, 0).is_null());
-        let mut out = [9.0f32; 3];
-        let mut length = 9.0f32;
-        assert_eq!(ee_units_waypoints_start(l, out.as_mut_ptr(), &mut length), EE_UNITS_WAYPOINTS_NONE);
-        assert_eq!((out, length), ([9.0; 3], 9.0));
-        ee_units_waypoints_push(l, &w(1.0, 2.0, 3.0, 4.0, 1.0));
-        ee_units_waypoints_push(l, &w(5.0, 6.0, 7.0, 8.0, 4.0));
-        assert_eq!(ee_units_waypoints_len(l), 2);
-        assert_eq!(*ee_units_waypoints_at(l, 1), w(5.0, 6.0, 7.0, 8.0, 4.0));
-        assert_eq!(ee_units_waypoints_start(l, out.as_mut_ptr(), &mut length), 0);
-        assert_eq!((out, length), ([1.0, 2.0, 3.0], 7.0));
-        assert_eq!(ee_units_waypoints_start(l, std::ptr::null_mut(), &mut length), 0);
-        assert_eq!((*l).second(), Some([5.0, 6.0, 7.0]));
-        ee_units_waypoints_assign(m, l);
-        ee_units_waypoints_assign(m, m);
-        assert_eq!(ee_units_waypoints_len(m), 2);
-        ee_units_waypoints_clear(l);
-        assert_eq!(ee_units_waypoints_len(l), 0);
-        assert_eq!(ee_units_waypoints_len(m), 2);
-        assert_eq!((*l).second(), None);
-        ee_units_waypoints_free(l);
-        ee_units_waypoints_free(m);
-        ee_units_waypoints_free(std::ptr::null_mut());
-    }
+fn the_list_members() {
+    let mut l = EeUnitsWaypoints::default();
+    assert_eq!(l.len(), 0);
+    assert!(l.get(0).is_none());
+    assert_eq!(l.path_start(), None);
+    l.push_back(w(1.0, 2.0, 3.0, 4.0, 1.0));
+    l.push_back(w(5.0, 6.0, 7.0, 8.0, 4.0));
+    assert_eq!(l.len(), 2);
+    assert_eq!(l.get(1), Some(&w(5.0, 6.0, 7.0, 8.0, 4.0)));
+    assert_eq!(l.path_start(), Some(([1.0, 2.0, 3.0], 7.0)));
+    assert_eq!(l.second(), Some([5.0, 6.0, 7.0]));
+    let mut m = EeUnitsWaypoints::default();
+    m.clone_from(&l);
+    assert_eq!(m.len(), 2);
+    l.clear();
+    assert_eq!(l.len(), 0);
+    assert_eq!(m.len(), 2);
+    assert_eq!(l.second(), None);
 }

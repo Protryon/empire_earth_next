@@ -310,38 +310,32 @@ pub fn compose<H: Round>(h: &mut H, op: u32, a: i64) -> Option<i64> {
 // ---- the C ABI (the C++ members forward here with their round host, `EESMRoundHost(this)`)
 
 /// `EEScenarioManager::EndCinematic`.
-#[no_mangle]
-pub extern "C" fn ee_scenario_end_cinematic(mut host: EeScenarioRoundHost) {
+pub fn ee_scenario_end_cinematic(mut host: EeScenarioRoundHost) {
     end_cinematic(&mut host);
 }
 
 /// `EEScenarioManager::StartCinematic`.
-#[no_mangle]
-pub extern "C" fn ee_scenario_start_cinematic(mut host: EeScenarioRoundHost) {
+pub fn ee_scenario_start_cinematic(mut host: EeScenarioRoundHost) {
     start_cinematic(&mut host);
 }
 
 /// `EEScenarioManager::ExitCinematic`.
-#[no_mangle]
-pub extern "C" fn ee_scenario_exit_cinematic(mut host: EeScenarioRoundHost) {
+pub fn ee_scenario_exit_cinematic(mut host: EeScenarioRoundHost) {
     exit_cinematic(&mut host);
 }
 
 /// `EEScenarioManager::ApplyPendingEffects`.
-#[no_mangle]
-pub extern "C" fn ee_scenario_apply_pending(mut host: EeScenarioRoundHost) {
+pub fn ee_scenario_apply_pending(mut host: EeScenarioRoundHost) {
     apply_pending(&mut host);
 }
 
 /// The scenario's unit class media unloaded (`prepare`: `Prepare`'s, traced and cleared; else the destructor's).
-#[no_mangle]
-pub extern "C" fn ee_scenario_unload_media(mut host: EeScenarioRoundHost, prepare: bool) {
+pub fn ee_scenario_unload_media(mut host: EeScenarioRoundHost, prepare: bool) {
     unload_media(&mut host, prepare);
 }
 
 /// `EEScenarioManager::ReplaceUnit`.
-#[no_mangle]
-pub extern "C" fn ee_scenario_replace_unit(mut host: EeScenarioRoundHost, old: c_long, new: c_long) {
+pub fn ee_scenario_replace_unit(mut host: EeScenarioRoundHost, old: c_long, new: c_long) {
     replace_unit(&mut host, old, new);
 }
 
