@@ -86,7 +86,6 @@ pub(crate) fn form_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isiz
 /// # Safety
 /// The C++ class's host contract: `obj` its live object, `f` the live floats its op reads and writes.
 #[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
 pub unsafe extern "C" fn ee_ui_form_host(
     obj: *mut core::ffi::c_void,
     op: crate::obj::EeUiOp,

@@ -23,8 +23,7 @@ unsafe fn c_bytes<'a>(s: *const c_char) -> Option<&'a [u8]> {
 /// # Safety
 /// `rec` a live hot key record whose key is set.
 #[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_hotkey_display_name(rec: *const crate::hotkeyobj::EeUiHotKeyFields) -> *const c_char {
+pub unsafe fn ee_ui_hotkey_display_name(rec: *const crate::hotkeyobj::EeUiHotKeyFields) -> *const c_char {
     thread_local! {
         static NAME: core::cell::RefCell<Vec<u8>> = const { core::cell::RefCell::new(Vec::new()) };
     }

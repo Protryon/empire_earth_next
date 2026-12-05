@@ -376,9 +376,8 @@ pub unsafe fn init_lbstring_in_place<T>(
 /// `form` is a live `UIForm*`; `ops` is `'static` or outlives the list; `data` points to `count` contiguous `T`s
 /// (or is null when `count == 0`).
 /// cbindgen:ignore
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_ui_make_list_box_raw(
+pub unsafe fn ee_ui_make_list_box_raw(
     id: c_ulong,
     ops: *const EeUiLineOps,
     data: *const c_void,

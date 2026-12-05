@@ -215,12 +215,12 @@ pub mod variantobj;
 pub mod wrap;
 
 // the hot keys' name and order (UIHotKey.cpp, UIForm.cpp)
-mod hotkey_ffi;
+pub mod hotkey_ffi;
 // imports nothing: the clipped text draw takes the C++'s draw as a function
 mod draw_ffi;
 // imports the C++ controls' and form's mouse calls (UIControl.cpp, UIForm.cpp), absent from a test binary
 #[cfg(not(any(test, feature = "no_cpp")))]
-mod mouse_ffi;
+pub mod mouse_ffi;
 // imports the C++ scrolling label's members, timers and lines (UITLScrolling.cpp), absent from a test binary
 // imports the C++ text measuring (UITextLabel.cpp)
 

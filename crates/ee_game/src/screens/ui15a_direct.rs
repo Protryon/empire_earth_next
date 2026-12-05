@@ -69,36 +69,15 @@ mod sys {
     pub(crate) use ee_sim::units::player_econ::game::ee_units_player_virtual;
     pub(crate) use ee_sim::units::ucb_gate::game::ee_units_ucb_gate;
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_pick_wall_pieces;
+    pub(crate) use ee_ui::hotkey_ffi::ee_ui_hotkey_display_name;
+    pub(crate) use ee_ui::lle_hosts::ee_ui_font_table_host;
+    pub(crate) use ee_ui::lle_hosts::ee_ui_table_setup_text;
+    pub(crate) use ee_ui::lle_manager::ee_ui_manager_load_database;
+    pub(crate) use ee_ui::lle_table::ee_ui_table_create_bitmap;
+    pub(crate) use ee_ui::lle_table::ee_ui_table_setup_strings;
+    pub(crate) use ee_ui::mouse_ffi::ee_ui_control_update_mouse;
     extern "C" {
         pub fn ee_units_ghost_build_walls(args: *const ee_sim::units::ghost_make::EeUnitsGhostWalls);
-        /// `UIControl::UpdateMouse` (`ee_ui::mouse_ffi::ee_ui_control_update_mouse`).
-        pub fn ee_ui_control_update_mouse(control: *mut c_void, location: *const c_void) -> core::ffi::c_long;
-        /// `UIControlsTable::SetupStringArray` (`ee_ui::lle_table`; not in `ee_ui`'s `no_cpp` build).
-        pub fn ee_ui_table_setup_strings(table: *const c_void, manager: *mut c_void, strings: *mut c_void);
-        /// `UIControlsTable::CreateBitmap` (`ee_ui::lle_table`; not in `ee_ui`'s `no_cpp` build).
-        pub fn ee_ui_table_create_bitmap(
-            manager: *mut c_void,
-            rect: *const c_void,
-            name: *const c_void,
-            alpha: bool,
-            texture_rect: *const c_void,
-        ) -> *mut c_void;
-        /// `UIControlsTable::SetupGEText` (`ee_ui::lle_hosts`; not in `ee_ui`'s `no_cpp` build).
-        pub fn ee_ui_table_setup_text(table: *mut c_void, text: *mut c_void);
-        /// `UIHotKey::GetHotKeyName` (`ee_ui::hotkey_ffi`).
-        pub fn ee_ui_hotkey_display_name(rec: *const ee_ui::hotkeyobj::EeUiHotKeyFields) -> *const core::ffi::c_char;
-        /// `UIManager::LoadDatabase` (`ee_ui::lle_manager`; not in `ee_ui`'s `no_cpp` build).
-        pub fn ee_ui_manager_load_database(manager: *mut c_void, path: *mut c_void, directory: *const c_void);
-        /// `UIFontTable`'s host (`ee_ui::lle_hosts`; not in `ee_ui`'s `no_cpp` build).
-        pub fn ee_ui_font_table_host(
-            obj: *mut c_void,
-            op: ee_ui::obj::EeUiOp,
-            a: isize,
-            b: isize,
-            c: isize,
-            d: isize,
-            f: *mut f32,
-        ) -> isize;
         /// `GXGameSize` (`ee_render::gx::ffi::gx_game_size`).
         pub fn gx_game_size(percent: c_ulong, windowed: bool, out_width: *mut c_ulong, out_height: *mut c_ulong);
         /// `ee_units_ucp_can_convert` (`ee_sim::units::ucp_people`).
@@ -4073,7 +4052,6 @@ pub(crate) fn um_strings_clear() {
 /// # Safety
 /// `at` points to uninitialized 88-byte, 8-byte-aligned storage for `EECampaign`.
 /// cbindgen:ignore
-#[no_mangle]
 pub unsafe extern "C" fn ee_screenscpp_cem_make(at: *mut c_void) {
     // Layout verified by static_assert in EEGraphics.cpp:
     // +0: std::vector<UWideString> mScenarios (3 pointers, zero-initialized)
@@ -4104,8 +4082,7 @@ pub unsafe extern "C" fn ee_screenscpp_cem_make(at: *mut c_void) {
 /// # Safety
 /// `name` and `directory` are valid byte slices; `spec` is a valid out-pointer.
 /// cbindgen:ignore
-#[no_mangle]
-pub unsafe extern "C" fn ee_screenscpp_open_save_game_file(
+pub unsafe fn ee_screenscpp_open_save_game_file(
     name: EeScreensShimText,
     directory: EeScreensShimText,
     spec: *mut usize,

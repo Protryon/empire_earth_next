@@ -516,7 +516,7 @@ shims! {
 /// The `rust:` part's calls on the Graphics Engine's and the files' objects (UI round 14).
 #[cfg(not(any(test, feature = "no_cpp")))]
 #[path = "lle_ge.rs"]
-pub(crate) mod gecalls;
+pub mod gecalls;
 
 /// The calls of `shims!`'s `rust:` part: what their C++ shims called, Rust's own (the input entities are ee_base's
 /// records, a `GEText`'s only member is ee_render's text, the key slots are [`crate::lle_control`]'s).

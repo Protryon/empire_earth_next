@@ -1687,19 +1687,8 @@ mod round13 {
     }
     /// `UIFontTable::CreateClosestFont(index, height)`.
     fn closest_font(index: c_ulong, height: c_ulong) -> usize {
-        // the toolkit's game-side host (ee_ui lle_hosts.rs; not in its no_cpp build, the tests')
-        extern "C" {
-            fn ee_ui_font_table_host(
-                o: *mut c_void,
-                op: ee_ui::obj::EeUiOp,
-                a: isize,
-                b: isize,
-                c: isize,
-                d: isize,
-                f: *mut f32,
-            ) -> isize;
-        }
         use ee_ui::fonttableobj::{ee_ui_font_tables, EeUiFontsCall};
+        use ee_ui::lle_hosts::ee_ui_font_table_host;
         // SAFETY: the game's font table host
         unsafe {
             ee_ui_font_tables(
@@ -1862,9 +1851,6 @@ mod round13 {
     /// 13); `None` for the C++ host's other cases.
     pub(crate) fn shell_op(c: usize, op: u32, a: i64, b: i64, f: &[f32; 4]) -> Option<i64> {
         // ReleaseCapturedKeyboard's virtual (ee_ui lle_hosts.rs; not in its no_cpp build)
-        extern "C" {
-            fn ee_ui_control_virt(control: *mut c_void, which: u32, f: *const f32);
-        }
         use crate::screens::shells::{
             EE_SCREENS_SH_BG_COLOR, EE_SCREENS_SH_BG_OPACITY, EE_SCREENS_SH_FIRE, EE_SCREENS_SH_RELEASE_MOUSE,
         };
@@ -1881,6 +1867,7 @@ mod round13 {
             EE_SCREENS_SH_ALWAYS_DIRTY, EE_SCREENS_SH_BITMAP_ROTATION, EE_SCREENS_SH_KEYBOARD,
         };
         use ee_render::ge::bmpobj::ee_ge_bmp_set_rotation;
+        use ee_ui::lle_hosts::ee_ui_control_virt;
         match op {
             EE_SCREENS_SH_BG_OPACITY => direct::control_set_bg(ui(c), false, [f[0], 0.0, 0.0, 0.0]),
             EE_SCREENS_SH_BG_COLOR => direct::control_set_bg(ui(c), true, [f[0], f[1], f[2], 0.0]),
@@ -2172,11 +2159,8 @@ mod round13 {
 
     fn key_pressed(which: ee_ui::lle_control::EeUiKeyPress) -> bool {
         // `UIControl::<which>KeyPressed()` (ee_ui lle_control.rs; not in its no_cpp build)
-        extern "C" {
-            fn ee_ui_key_pressed(which: ee_ui::lle_control::EeUiKeyPress) -> bool;
-        }
-        // SAFETY: the toolkit's key state (a plain read)
-        unsafe { ee_ui_key_pressed(which) }
+        use ee_ui::lle_control::ee_ui_key_pressed;
+        ee_ui_key_pressed(which)
     }
     /// `UIControl::ControlKeyPressed()`.
     pub(crate) fn ib_ctrl() -> bool {

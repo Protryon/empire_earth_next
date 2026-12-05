@@ -508,8 +508,7 @@ hosts! {
 /// # Safety
 /// `control` a live control, `f` four floats.
 #[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_control_virt(control: *mut c_void, which: u32, f: *const f32) {
+pub unsafe fn ee_ui_control_virt(control: *mut c_void, which: u32, f: *const f32) {
     // SAFETY: the contract
     let v = unsafe { [*f, *f.add(1), *f.add(2), *f.add(3)] };
     match which {

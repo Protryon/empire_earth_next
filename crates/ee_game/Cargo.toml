@@ -44,5 +44,5 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphic
 test_profile = []
 
 [dev-dependencies]
-ee_ui = { path = "../ee_ui", features = ["no_cpp"] }
+ee_ui = { path = "../ee_ui" }
 ee_sim = { path = "../ee_sim", features = ["test_layout"] }

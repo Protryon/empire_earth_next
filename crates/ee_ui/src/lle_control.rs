@@ -4,7 +4,7 @@
 //! whole object asks for. The control's record and methods were already Rust (`controlobj.rs`, `mouse.rs`).
 
 // the logic is the FFI hosts' (absent with no_cpp: a crate's tests that call the toolkit)
-#![cfg_attr(feature = "no_cpp", allow(dead_code))]
+#![cfg_attr(any(test, feature = "no_cpp"), allow(dead_code))]
 
 use crate::lle_cpp::{Cpp, HostArgs};
 use crate::mouse::{ButtonQuery, ControlMouseCall};
@@ -183,8 +183,7 @@ pub(crate) fn key_pressed<C: Cpp + ?Sized>(c: &mut C, which: EeUiKeyPress) -> bo
 
 /// `UIControl::<which>KeyPressed()`.
 #[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
-pub extern "C" fn ee_ui_key_pressed(which: EeUiKeyPress) -> bool {
+pub fn ee_ui_key_pressed(which: EeUiKeyPress) -> bool {
     key_pressed(&mut crate::lle_cpp::Ffi, which)
 }
 
@@ -279,9 +278,8 @@ pub unsafe extern "C" fn ee_ui_control_draw_border(
 /// # Safety
 /// `rec` is the live base of the C++ control `cpp`; `rect` four live floats.
 #[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_ui_control_construct(
+pub unsafe fn ee_ui_control_construct(
     rec: *mut crate::controlobj::EeUiControlFields,
     cpp: *mut c_void,
     control_type: core::ffi::c_ulong,

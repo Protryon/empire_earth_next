@@ -145,8 +145,7 @@ pub(crate) fn texture_load_ui(manager: usize, name: EeUiShimText, depth: u32, al
 /// [`texture_load_ui`] under its C++ shim's name: ee_game's editor (screens editor_sefmx_direct.rs) still calls it.
 ///
 /// cbindgen:ignore
-#[no_mangle]
-pub extern "C" fn ee_uicpp_texture_load_ui(manager: usize, name: EeUiShimText, depth: u32, alpha: bool) -> usize {
+pub fn ee_uicpp_texture_load_ui(manager: usize, name: EeUiShimText, depth: u32, alpha: bool) -> usize {
     texture_load_ui(manager, name, depth, alpha)
 }
 /// The same with the name a `UString*`.

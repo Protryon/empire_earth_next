@@ -671,8 +671,7 @@ pub unsafe fn ee_screens_ga_select_in_rectangle(r: *mut EeScreensGaFields, rect:
 ///
 /// # Safety
 /// As `ee_screens_ga_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_ga_paint_set_area(
+pub unsafe fn ee_screens_ga_paint_set_area(
     r: *mut EeScreensGaFields,
     left: i32,
     top: i32,

@@ -141,8 +141,7 @@ pub(crate) fn create_bitmap<C: Cpp + ?Sized>(
 /// # Safety
 /// `table`, `manager` and `strings` (a `std::vector<UWideString>*`) are the C++ caller's live objects.
 #[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_table_setup_strings(
+pub unsafe fn ee_ui_table_setup_strings(
     table: *const core::ffi::c_void,
     manager: *mut core::ffi::c_void,
     strings: *mut core::ffi::c_void,
@@ -155,8 +154,7 @@ pub unsafe extern "C" fn ee_ui_table_setup_strings(
 /// # Safety
 /// `manager`, the rectangles (`const GERectangle*`) and `name` (a `const UString*`) are the caller's live objects.
 #[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_table_create_bitmap(
+pub unsafe fn ee_ui_table_create_bitmap(
     manager: *mut core::ffi::c_void,
     rect: *const core::ffi::c_void,
     name: *const core::ffi::c_void,

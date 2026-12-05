@@ -502,22 +502,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
 #[repr(transparent)]
 struct StagedTerrainLine(EeScreensSeTerrainLine);
 
-extern "C" {
-    fn ee_ui_make_list_box_raw(
-        id: c_ulong,
-        ops: *const ee_ui::listobj::EeUiLineOps,
-        data: *const c_void,
-        count: usize,
-        line_size: usize,
-        line_height: c_ulong,
-        auto_select: bool,
-        rect: ee_ui::rect::UiRect,
-        form: *mut c_void,
-        index: c_ulong,
-        border: c_ulong,
-        kind: ee_ui::listobj::EeUiListKind,
-    ) -> *mut c_void;
-}
+use ee_ui::lle_make::ee_ui_make_list_box_raw;
 
 // SAFETY: only accessed under `STAGED_LINES` mutex on the UI thread
 unsafe impl Send for StagedTerrainLine {}
