@@ -15,6 +15,7 @@ use crate::gamecpp::pobj;
 use std::ffi::{c_long, c_ulong, c_void};
 use std::ptr::addr_of_mut;
 
+use ee_base::fs::CppFile;
 use ee_base::math::types::GeTransformation;
 use ee_sim::ai::next_game::schedule;
 use ee_sim::app::active_ffi::{ee_app_active_list, ee_app_active_set, ee_app_active_set_list};
@@ -419,11 +420,10 @@ unsafe extern "C" fn file_primitive(file: *mut c_void, op: i32, _index: u32, io:
 /// (`EELoad/SaveActiveGroups`); a save's result is 0, as the C++ calls' was dropped. None for the other parts.
 fn rust_part(file: *mut c_void, load: bool, which: i64) -> Option<i64> {
     let path = |part: SavedPart| {
-        // SAFETY: the saved game's file
         if load {
-            i64::from(unsafe { load_part(part, file) }.err().unwrap_or(0))
+            i64::from(load_part(part, CppFile(file)).err().unwrap_or(0))
         } else {
-            unsafe { save_part(part, file) };
+            save_part(part, CppFile(file));
             0
         }
     };

@@ -2073,12 +2073,9 @@ pub enum SavedPart {
     GraphSearches,
 }
 
-/// Writes the game's manager's part `part` into the C++ file.
-///
-/// # Safety
-/// `file` an open `FSFile`.
-pub unsafe fn save_part(part: SavedPart, file: *mut c_void) {
-    let mut file = CFile(CppFile(file));
+/// Writes the game's manager's part `part` into the saved game's file.
+pub fn save_part(part: SavedPart, file: CppFile) {
+    let mut file = CFile(file);
     with_manager(|m, host| match part {
         SavedPart::Running => m.save_running(&mut file),
         SavedPart::Searches => m.save_searches(host, &mut file),
@@ -2088,11 +2085,8 @@ pub unsafe fn save_part(part: SavedPart, file: *mut c_void) {
 
 /// Reads the game's manager's part `part` from the C++ file; the file's error when it fails. A loaded running
 /// state and tile searches go back at the loaded game's first tick.
-///
-/// # Safety
-/// `file` an open `FSFile`.
-pub unsafe fn load_part(part: SavedPart, file: *mut c_void) -> Result<(), i32> {
-    let mut file = CFile(CppFile(file));
+pub fn load_part(part: SavedPart, file: CppFile) -> Result<(), i32> {
+    let mut file = CFile(file);
     let r = with_manager(|m, host| match part {
         SavedPart::Running => m.load_running(&mut file),
         SavedPart::Searches => m.load_searches(&mut file),
