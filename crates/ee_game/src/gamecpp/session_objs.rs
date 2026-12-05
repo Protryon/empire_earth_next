@@ -370,8 +370,7 @@ pub unsafe fn comms_delete(comms: *mut c_void) {
 }
 
 /// EEClient::ResetFastSelection.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_client_reset_fast(client: *mut c_void) {
+pub fn ee_gamecpp_client_reset_fast(client: *mut c_void) {
     // SAFETY: the client's plain tail
     unsafe { client_reset_fast(&mut *crate::gamecpp::records::client_fields(client as P)) }
 }
@@ -386,8 +385,7 @@ unsafe extern "C" fn session_host(op: u32, call: *mut EeNetSessCall) -> i64 {
 ///
 /// # Safety
 /// `comms` is the live server or client; `player` and `version` are NULL or live for the call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_session(
+pub unsafe fn ee_gamecpp_session(
     comms: *mut c_void,
     server: bool,
     what: u32,

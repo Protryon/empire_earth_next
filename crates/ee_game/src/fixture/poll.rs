@@ -12,8 +12,8 @@ use super::text;
 const EE_FIXTURE_LIST_KINDS: [&str; 4] = ["", "combo", "check", "list"];
 
 // the renderer's TEST ONLY frame hook and read-back (ee_render gx ffi.rs)
-use ee_render::gx::ffi::GXTestReadFrame;
-use ee_render::gx::ffi::GXTestSetPresentHook;
+use ee_render::gx::ffi::test_read_frame;
+use ee_render::gx::ffi::test_set_present_hook;
 
 static DIRECTORY: OnceLock<String> = OnceLock::new();
 static FRAME_WANTED: AtomicBool = AtomicBool::new(false);
@@ -73,7 +73,7 @@ pub fn configure() {
 pub fn start() {
     let Some(dir) = std::env::var("EE_TEST_UI").ok().filter(|d| !d.is_empty()) else { return };
     let _ = DIRECTORY.set(dir.clone());
-    GXTestSetPresentHook(Some(present_hook));
+    test_set_present_hook(Some(present_hook));
     Call::new(Op::Install).i(&[1]).go();
     host::stderr(&format!("TEST UI fixture on {dir}\n"));
     std::thread::spawn(move || {
@@ -94,14 +94,14 @@ extern "C" fn present_hook(_window: *mut std::ffi::c_void, frame: *mut std::ffi:
     let Some(dir) = DIRECTORY.get() else { return };
     let (mut width, mut height) = (0, 0);
     // SAFETY: the renderer's frame, inside its present
-    unsafe { GXTestReadFrame(frame, std::ptr::null_mut(), 0, &mut width, &mut height) };
+    unsafe { test_read_frame(frame, std::ptr::null_mut(), 0, &mut width, &mut height) };
     if width == 0 || height == 0 || width > 16384 || height > 16384 {
         return;
     }
     let mut pixels = vec![0u8; width as usize * height as usize * 4];
     // SAFETY: as above; the buffer holds the frame
     let read =
-        unsafe { GXTestReadFrame(frame, pixels.as_mut_ptr().cast(), pixels.len() as _, &mut width, &mut height) };
+        unsafe { test_read_frame(frame, pixels.as_mut_ptr().cast(), pixels.len() as _, &mut width, &mut height) };
     if read != 0 {
         return;
     }

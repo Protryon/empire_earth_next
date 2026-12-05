@@ -249,7 +249,6 @@ extern "C" fn ui_shutdown(_forced: bool) {
 
 /// `UIInitialize` (User Interface.cpp, UI round 16): registers the user interface's shutdown hook; always kErrorOK.
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_ui_initialize() -> core::ffi::c_long {
+pub fn ee_ui_initialize() -> core::ffi::c_long {
     ee_base::util::system::ee_util_register_shutdown(ui_shutdown)
 }

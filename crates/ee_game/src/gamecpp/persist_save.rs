@@ -352,13 +352,7 @@ fn write_save(name: P, time: c_ulong, file: P, other: P) -> i64 {
 
 /// `LoadSavedGameFile`: a saved game validated and loaded with the sound muted (a multiplayer reload or into the game
 /// state), the graphics resumed after when asked; 9 when the file is not a valid save.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_ps_load_saved_game_file(
-    file: *mut c_void,
-    reload: bool,
-    quiet: bool,
-    resume: bool,
-) -> c_long {
+pub fn ee_gamecpp_ps_load_saved_game_file(file: *mut c_void, reload: bool, quiet: bool, resume: bool) -> c_long {
     let file = file as P;
     let r = if mute(true, quiet) == 0 && ee_gamecpp_ps_validate(file as *mut c_void, error_message() as *mut c_void) {
         let r = load_into_game(file, reload, game_state());

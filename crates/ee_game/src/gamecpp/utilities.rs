@@ -315,8 +315,7 @@ pub fn ee_gamecpp_camera_point(point: *const c_void, out: *mut c_void, depth: *m
 }
 
 /// `EEOrderAtCursor`: the click confirmation at the ground point under the cursor.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_order_at_cursor(screen: *const c_void, unit: *mut c_void) {
+pub fn ee_gamecpp_order_at_cursor(screen: *const c_void, unit: *mut c_void) {
     let mut point = Ge3DPoint::new(0.0, 0.0, 0.0);
     let mut tile: P = 0;
     ee_gamecpp_point_unit_or_tile(
@@ -367,8 +366,7 @@ fn world_map() -> *mut c_void {
 }
 
 /// `EEGetFirstSelectedUnit`: the local player's first selected unit; false when nothing is selected.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_first_selected_unit(out: *mut *mut c_void) -> bool {
+pub fn ee_gamecpp_first_selected_unit(out: *mut *mut c_void) -> bool {
     let group = crate::gamecpp::pobj(crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world()))
         .mSelectedGroup as P;
     if crate::gamecpp::sim_calls::group_len(group) == 0 {

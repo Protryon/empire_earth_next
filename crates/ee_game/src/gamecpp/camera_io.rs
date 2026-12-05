@@ -262,8 +262,7 @@ pub fn ee_screenscpp_camera_set_changed() {
 }
 
 /// `SetLocation((x, y, z), flag1, flag2)`.
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_camera_set_location(x: f32, y: f32, z: f32, immediate: bool, follow_terrain: bool) {
+pub fn ee_screenscpp_camera_set_location(x: f32, y: f32, z: f32, immediate: bool, follow_terrain: bool) {
     set_location(&Ge3DPoint::new(x, y, z), immediate, follow_terrain);
 }
 

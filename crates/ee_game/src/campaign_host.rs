@@ -122,8 +122,7 @@ unsafe fn wide_vec_push(v: *mut WideVec, text: *const c_char) {
 ///
 /// # Safety
 /// `p` is a live `WideVec*` for ops 1..=3; `text` is a C string (or null) for op 3.
-#[no_mangle]
-pub unsafe extern "C" fn ee_campaign_vec_op(op: u32, p: usize, text: *const c_char) -> i64 {
+pub unsafe fn ee_campaign_vec_op(op: u32, p: usize, text: *const c_char) -> i64 {
     match op {
         0 => Box::into_raw(Box::new(WideVec {
             first: core::ptr::null_mut(),

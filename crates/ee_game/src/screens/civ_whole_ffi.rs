@@ -51,8 +51,7 @@ pub(crate) fn apply_civilization_file(name: &[u8], player: usize) -> c_long {
 }
 
 /// `EEApplyCivilizationFile(name, player)` for the C++ callers (`name` NUL-terminated, `player` the `EEPlayer*`).
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_civ_apply_file(name: *const core::ffi::c_char, player: *mut c_void) -> c_long {
+pub unsafe fn ee_screens_civ_apply_file(name: *const core::ffi::c_char, player: *mut c_void) -> c_long {
     // SAFETY: the caller's string
     let name = if name.is_null() { &[][..] } else { unsafe { core::ffi::CStr::from_ptr(name) }.to_bytes() };
     apply_civilization_file(name, player as usize)

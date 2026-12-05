@@ -72,7 +72,7 @@ fn id(surface: *mut c_void) -> SurfaceId {
     surface_of_handle(surface)
 }
 
-/// Runs a present left for this layer: the hook first, outside the state borrow (it may call `GXTestReadFrame`).
+/// Runs a present left for this layer: the hook first, outside the state borrow (it may call `test_read_frame`).
 fn run_present(guard: &ReentrantMutexGuard<'static, Shared>, outcome: Outcome) -> GxResult {
     if let Some(request) = outcome.present {
         let arguments = guard.gx.borrow().hook_arguments(&request);
@@ -500,29 +500,21 @@ pub(crate) unsafe fn dd_enumerate(
 
 // ---- C ABI exports still imported by ee_game ----
 
-#[no_mangle]
-pub unsafe extern "C" fn gx_direct_draw_create(out: *mut *mut c_void) -> GxResult {
+pub unsafe fn gx_direct_draw_create(out: *mut *mut c_void) -> GxResult {
     let (res, h) = dd_create();
     *out = h;
     res
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn gx_direct_draw_release(dd: *mut c_void) -> c_ulong {
+pub unsafe fn gx_direct_draw_release(dd: *mut c_void) -> c_ulong {
     dd_release(dd)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn gx_direct_draw_set_cooperative_level(
-    dd: *mut c_void,
-    window: *mut c_void,
-    flags: c_ulong,
-) -> GxResult {
+pub unsafe fn gx_direct_draw_set_cooperative_level(dd: *mut c_void, window: *mut c_void, flags: c_ulong) -> GxResult {
     dd_set_cooperative_level(dd, window, flags)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn gx_direct_draw_create_surface(
+pub unsafe fn gx_direct_draw_create_surface(
     dd: *mut c_void,
     desc: *mut GxSurfaceDesc,
     out: *mut *mut c_void,
@@ -532,13 +524,11 @@ pub unsafe extern "C" fn gx_direct_draw_create_surface(
     res
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn gx_surface_release(surface: *mut c_void) -> c_ulong {
+pub unsafe fn gx_surface_release(surface: *mut c_void) -> c_ulong {
     surface_release(surface)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn gx_surface_blt(
+pub unsafe fn gx_surface_blt(
     surface: *mut c_void,
     destination: *const RECT,
     source: *mut c_void,
@@ -550,8 +540,7 @@ pub unsafe extern "C" fn gx_surface_blt(
     surface_blt(surface, destination.as_ref().copied(), source, source_rect.as_ref().copied(), flags as u32, fill)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn gx_surface_lock(
+pub unsafe fn gx_surface_lock(
     surface: *mut c_void,
     rect_pointer: *const RECT,
     out: *mut GxSurfaceDesc,
@@ -566,28 +555,23 @@ pub unsafe extern "C" fn gx_surface_lock(
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn gx_surface_unlock(surface: *mut c_void) -> GxResult {
+pub unsafe fn gx_surface_unlock(surface: *mut c_void) -> GxResult {
     surface_unlock(surface)
 }
 
-#[no_mangle]
-pub extern "C" fn gx_set_render_percent(percent: c_ulong) {
+pub fn gx_set_render_percent(percent: c_ulong) {
     settings().set_render_percent(percent as u32);
 }
 
-#[no_mangle]
-pub extern "C" fn gx_set_frame_limit(frames_per_second: c_long) {
+pub fn gx_set_frame_limit(frames_per_second: c_long) {
     settings().set_frame_limit(frames_per_second as i64);
 }
 
-#[no_mangle]
-pub extern "C" fn gx_set_texture_filtering(mode: c_ulong) {
+pub fn gx_set_texture_filtering(mode: c_ulong) {
     settings().set_texture_filtering(mode as u32);
 }
 
-#[no_mangle]
-pub extern "C" fn gx_set_brightness(gamma: f32) {
+pub fn gx_set_brightness(gamma: f32) {
     settings().set_brightness(gamma);
 }
 
@@ -605,14 +589,12 @@ pub unsafe extern "C" fn gx_game_size(
 }
 
 /// TEST ONLY: a callback before every presented frame.
-#[no_mangle]
-pub extern "C" fn GXTestSetPresentHook(hook: Option<extern "C" fn(*mut c_void, *mut c_void)>) {
+pub fn test_set_present_hook(hook: Option<extern "C" fn(*mut c_void, *mut c_void)>) {
     with(|gx| gx.set_test_present_hook(hook));
 }
 
 /// TEST ONLY: a read-back of a frame as 32-bit BGRA rows.
-#[no_mangle]
-pub unsafe extern "C" fn GXTestReadFrame(
+pub unsafe fn test_read_frame(
     frame: *mut c_void,
     out_pixels: *mut c_void,
     capacity: c_ulong,

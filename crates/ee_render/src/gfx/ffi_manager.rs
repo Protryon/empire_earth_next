@@ -457,8 +457,7 @@ pub(crate) fn destroy(m: *mut EeGfxEffectManager, handle: u32) {
 }
 
 /// `GetEffect`: the effect under the handle (null: none).
-#[no_mangle]
-pub extern "C" fn ee_gfx_manager_find(m: *mut EeGfxEffectManager, handle: u32) -> EffectPtr {
+pub fn ee_gfx_manager_find(m: *mut EeGfxEffectManager, handle: u32) -> EffectPtr {
     find(m, handle)
 }
 

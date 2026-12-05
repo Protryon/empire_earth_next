@@ -1072,8 +1072,7 @@ pub unsafe extern "C" fn ee_rts_graphics_shutdown(graphics: *mut c_void) {
 /// # Safety
 /// `graphics` is the live object.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_graphics_post_resume(graphics: *mut c_void) {
+pub unsafe fn ee_rts_graphics_post_resume(graphics: *mut c_void) {
     unsafe { post_resume(&mut Ffi, &mut Plat, graphics as usize) }
 }
 

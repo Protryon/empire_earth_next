@@ -1664,8 +1664,7 @@ pub fn ee_gamecpp_world_player_by_slot(w: *mut c_void, slot: u8) -> *mut c_void 
 ///
 /// # Safety
 /// `point` is two floats, `out` three.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_world_screen_to_world(point: *const [f32; 2], out: *mut [f32; 3]) {
+pub unsafe fn ee_gamecpp_world_screen_to_world(point: *const [f32; 2], out: *mut [f32; 3]) {
     let scale = 1.0f32 / hd(O::MpViewHalfWidth, 0, &[], &[]);
     // SAFETY: the game's viewport (Rust's storage, for the program's life)
     let ortho = unsafe { (*super::rast::game_viewport()).orthographic_rectangle };

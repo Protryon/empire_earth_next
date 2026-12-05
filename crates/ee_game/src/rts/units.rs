@@ -827,8 +827,7 @@ pub(crate) mod ffi {
     }
 
     /// `RTSUnit::RTSUnit`'s body.
-    #[no_mangle]
-    pub extern "C" fn ee_rts_unit_construct(unit: *mut c_void) {
+    pub fn ee_rts_unit_construct(unit: *mut c_void) {
         construct(&mut Ffi, unit as usize)
     }
 
@@ -899,8 +898,7 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// As [`ee_rts_eeplayer_add_pending_units`].
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_rts_eeplayer_release_pending_units(player: *mut c_void, groups: *mut c_void) {
+    pub unsafe fn ee_rts_eeplayer_release_pending_units(player: *mut c_void, groups: *mut c_void) {
         // SAFETY: the caller's contract
         unsafe { ee_sim::units::group_obj::ee_units_player_groups_do(groups.cast(), 1) };
         release_pending_units(&mut Ffi, player as usize)

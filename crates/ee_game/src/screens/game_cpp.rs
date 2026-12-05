@@ -525,7 +525,7 @@ shims! {
     fn hot_key_unit_y(index: u32) -> f32 = es_direct::hot_key_unit_y;
     fn hot_key_unit_z(index: u32) -> f32 = es_direct::hot_key_unit_z;
     fn camera_set_changed() = crate::gamecpp::camera_io::ee_screenscpp_camera_set_changed;
-    fn camera_set_location(x: f32, y: f32, z: f32, flag1: bool, flag2: bool) = ee_screenscpp_camera_set_location;
+    fn camera_set_location(x: f32, y: f32, z: f32, flag1: bool, flag2: bool) = crate::gamecpp::camera_io::ee_screenscpp_camera_set_location;
     fn mini_map_refresh() = crate::gamecpp::minimap::ee_screenscpp_mini_map_refresh;
     fn set_camera_following(following: bool) = es_direct::set_camera_following;
     fn hot_key_new() -> usize = obj_direct::hot_key_new;

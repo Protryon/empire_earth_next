@@ -249,8 +249,7 @@ pub(crate) fn find_in_data_path(name: &CStr, file: &mut P) -> i64 {
 }
 
 /// EEDbFindFile: the table's text form compiled and served as a new memory file (kErrorOK), or the game stopped.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_db_find_file(path: *mut c_void, name: *const c_char, out: *mut *mut c_void) -> c_long {
+pub fn ee_gamecpp_db_find_file(path: *mut c_void, name: *const c_char, out: *mut *mut c_void) -> c_long {
     let path = path as P;
     let out = out as *mut P;
     // SAFETY: the UString's NUL-terminated text
