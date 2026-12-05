@@ -91,8 +91,6 @@ pub struct EeWonUdpManager {
 // SAFETY: the state is touched by the thread running the manager's calls (the C++ contract); no borrow lives across
 // a hook
 unsafe impl Send for EeWonUdpManager {}
-// SAFETY: as Send
-unsafe impl Sync for EeWonUdpManager {}
 
 impl EeWonUdpManager {
     /// `UDPManager()`: unbound, no ops, 1024-byte receives.
