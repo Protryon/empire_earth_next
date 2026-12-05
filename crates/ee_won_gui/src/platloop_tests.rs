@@ -107,7 +107,7 @@ extern "C" fn ui_host(_me: *mut c_void, op: EeWonPlatWmOp, _a: isize, _b: isize,
 thread_local! {
     static LOOP: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
-extern "C" fn no_event(_out: *mut c_void, timeout: u32) -> i32 {
+fn no_event(_out: *mut ee_base::plat_ui::event::PlatInputEvent, timeout: u32) -> i32 {
     LOOP.with(|l| l.borrow_mut().push(format!("wait {}", timeout.min(50))));
     0
 }

@@ -8,10 +8,10 @@ use std::ptr::NonNull;
 
 /// cbindgen:ignore
 mod sys {
-    use std::ffi::{c_char, c_int, c_long, c_void};
+    use std::ffi::{c_int, c_long, c_void};
+    // the platform layer's fopen (ee_base plat_sys): Windows-form paths and the CRT's text mode on every system
+    pub use ee_base::plat_sys::file::imp::PlatFOpen;
     extern "C" {
-        // the platform layer's fopen (ee_base plat_sys): Windows-form paths and the CRT's text mode on every system
-        pub fn PlatFOpen(path: *const c_char, mode: *const c_char) -> *mut c_void;
         pub fn fclose(file: *mut c_void) -> c_int;
         pub fn fread(data: *mut c_void, size: usize, count: usize, file: *mut c_void) -> usize;
         pub fn fwrite(data: *const c_void, size: usize, count: usize, file: *mut c_void) -> usize;

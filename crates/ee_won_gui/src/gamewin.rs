@@ -1015,7 +1015,7 @@ pub(crate) fn plat_win_op(window: isize, op: EeWonPlatWinOp, a: isize, b: isize,
             }
             // SAFETY: `a` the live platform window
             O::PlatMinimize => {
-                unsafe { plat::PlatWindowMinimize(a as *mut c_void) };
+                unsafe { plat::PlatWindowMinimize(a as *mut _) };
                 return Some(0);
             }
             O::HasWm => return Some(isize::from(!plat_wm.is_null())),
@@ -1236,12 +1236,12 @@ pub(crate) fn plat_wm_op(op: EeWonPlatWmOp, window: isize, b: isize, c: isize, d
         O::Modifiers if manager().is_some() => return Some(unsafe { plat::PlatModifiers() } as isize),
         // SAFETY: `window` the live platform window, `b` two ints (the op's contract)
         O::ClientSize if manager().is_some() => {
-            unsafe { plat::PlatWindowGetClientSize(window as *mut c_void, b as *mut i32, (b as *mut i32).add(1)) };
+            unsafe { plat::PlatWindowGetClientSize(window as *mut _, b as *mut i32, (b as *mut i32).add(1)) };
             return Some(0);
         }
         // SAFETY: as above
         O::Minimize if manager().is_some() => {
-            unsafe { plat::PlatWindowMinimize(window as *mut c_void) };
+            unsafe { plat::PlatWindowMinimize(window as *mut _) };
             return Some(0);
         }
         // SAFETY: no arguments

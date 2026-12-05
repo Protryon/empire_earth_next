@@ -48,10 +48,10 @@ const MAX_PATH: c_ulong = 260;
 
 // ------------------------------------------------------------------------------------------- the platform layer
 
-const PLAT_FILE_OK: c_int = 0;
-const PLAT_FILE_EXISTS: c_int = 1;
-const PLAT_FILE_BAD_PATH: c_int = 2;
-const PLAT_FILE_NO_MORE: c_int = 3;
+const PLAT_FILE_OK: PlatFileResult = PlatFileResult::Ok;
+const PLAT_FILE_EXISTS: PlatFileResult = PlatFileResult::Exists;
+const PLAT_FILE_BAD_PATH: PlatFileResult = PlatFileResult::BadPath;
+const PLAT_FILE_NO_MORE: PlatFileResult = PlatFileResult::NoMore;
 const PLAT_ATTR_READONLY: u32 = 0x01;
 const PLAT_ATTR_DIRECTORY: u32 = 0x10;
 const PLAT_ATTR_NORMAL: u32 = 0x80;
@@ -75,37 +75,18 @@ impl PlatFindData {
     }
 }
 
-/// The platform layer (ee_plat_sys) and the C runtime's fclose, by their C names.
-/// cbindgen:ignore
-mod sys {
-    use super::PlatFindData;
-    use std::ffi::{c_char, c_int, c_void};
-    extern "C" {
-        pub fn PlatGetLastError() -> u32;
-        pub fn PlatPathGetAttributes(path: *const c_char) -> u32;
-        pub fn PlatPathSetAttributes(path: *const c_char, attributes: u32) -> c_int;
-        pub fn PlatDeleteFile(path: *const c_char) -> c_int;
-        pub fn PlatCopyFile(source: *const c_char, destination: *const c_char, fail_if_exists: c_int) -> c_int;
-        pub fn PlatCreateDirectory(path: *const c_char) -> c_int;
-        pub fn PlatRemoveDirectory(path: *const c_char) -> c_int;
-        pub fn PlatFileOpen(path: *const c_char, access: u32) -> *mut c_void;
-        pub fn PlatFileCreateNew(path: *const c_char) -> c_int;
-        pub fn PlatFOpen(path: *const c_char, mode: *const c_char) -> *mut c_void;
-        pub fn PlatFileClose(file: *mut c_void) -> c_int;
-        pub fn PlatFileRead(file: *mut c_void, data: *mut c_void, length: u32, read: *mut u32) -> c_int;
-        pub fn PlatFileWrite(file: *mut c_void, data: *const c_void, length: u32, written: *mut u32) -> c_int;
-        pub fn PlatFileGetSize(file: *mut c_void) -> u32;
-        pub fn PlatFileSeek(file: *mut c_void, offset: i32, origin: c_int) -> u32;
-        pub fn PlatFileTruncate(file: *mut c_void) -> c_int;
-        pub fn PlatFindFirst(pattern: *const c_char, out: *mut PlatFindData) -> *mut c_void;
-        pub fn PlatFindNext(find: *mut c_void, out: *mut PlatFindData) -> c_int;
-        pub fn PlatFindClose(find: *mut c_void);
-        pub fn PlatGetCurrentDirectory(path: *mut c_char, size: u32) -> u32;
-        pub fn fclose(stream: *mut c_void) -> c_int;
-        pub fn fread(buffer: *mut c_void, size: usize, count: usize, stream: *mut c_void) -> usize;
-    }
+use crate::plat_sys::constants::PlatFileResult;
+/// The platform layer (plat_sys), and the C runtime's for the streams `PlatFOpen` gives.
+use crate::plat_sys::file::imp::{
+    PlatCopyFile, PlatCreateDirectory, PlatDeleteFile, PlatFOpen, PlatFileClose, PlatFileCreateNew, PlatFileGetSize,
+    PlatFileOpen, PlatFileRead, PlatFileSeek, PlatFileTruncate, PlatFileWrite, PlatFindClose, PlatFindFirst,
+    PlatFindNext, PlatGetCurrentDirectory, PlatPathGetAttributes, PlatPathSetAttributes, PlatRemoveDirectory,
+};
+use crate::plat_sys::thread::imp::PlatGetLastError;
+extern "C" {
+    fn fclose(stream: *mut std::ffi::c_void) -> c_int;
+    fn fread(buffer: *mut std::ffi::c_void, size: usize, count: usize, stream: *mut std::ffi::c_void) -> usize;
 }
-use sys::*;
 
 #[cfg(test)]
 thread_local! {
@@ -563,7 +544,7 @@ pub unsafe fn ee_fs_spec_assign(s: *mut EeFsSpec, from: *const EeFsSpec) {
 /// # Safety
 /// `s` is a live record whose handle is a search's (or NULL).
 pub unsafe fn ee_fs_spec_close_search(s: *mut EeFsSpec) {
-    PlatFindClose((*s).handle);
+    PlatFindClose((*s).handle.cast());
     (*s).handle = ptr::null_mut();
 }
 
@@ -626,7 +607,7 @@ pub unsafe fn ee_fs_spec_close(s: *mut EeFsSpec) -> c_long {
         return status::OK as c_long;
     }
     if !s.handle.is_null() {
-        if PlatFileClose(s.handle) != 0 {
+        if PlatFileClose(s.handle.cast()) != 0 {
             s.handle = ptr::null_mut();
             s.is_open = false;
             return status::OK as c_long;
@@ -802,7 +783,7 @@ pub unsafe fn ee_fs_spec_first_file(
     ee_fs_spec_init_path(&mut spec.0, &whole, startup_volume, startup_directory);
     whole.free();
     let mut data = PlatFindData::zeroed();
-    (*s).handle = PlatFindFirst(cp(&p), &mut data);
+    (*s).handle = PlatFindFirst(cp(&p), std::ptr::from_mut(&mut data).cast()).cast();
     if (*s).handle.is_null() {
         return status::NOT_FOUND as c_long;
     }
@@ -826,9 +807,9 @@ pub unsafe fn ee_fs_spec_next_file(s: *mut EeFsSpec, out: *mut EeFsSpec) -> c_lo
     }
     loop {
         let mut data = PlatFindData::zeroed();
-        let next = PlatFindNext((*s).handle, &mut data);
+        let next = PlatFindNext((*s).handle.cast(), std::ptr::from_mut(&mut data).cast());
         if next != PLAT_FILE_OK {
-            PlatFindClose((*s).handle);
+            PlatFindClose((*s).handle.cast());
             (*s).handle = ptr::null_mut();
             if next == PLAT_FILE_NO_MORE {
                 return code::NO_MORE_FILES as c_long;
@@ -863,7 +844,7 @@ pub unsafe fn ee_fs_spec_get_length(s: *const EeFsSpec, out: *mut c_ulong) -> c_
     if s.handle.is_null() {
         return status::FAILED as c_long;
     }
-    let length = PlatFileGetSize(s.handle);
+    let length = PlatFileGetSize(s.handle.cast());
     if length == 0xFFFF_FFFF {
         record_native();
         return code::NATIVE_ERROR as c_long;
@@ -908,7 +889,7 @@ pub unsafe fn ee_fs_spec_get_position(s: *const EeFsSpec, out: *mut c_long) -> c
     if s.handle.is_null() {
         return status::FAILED as c_long;
     }
-    let position = PlatFileSeek(s.handle, 0, PLAT_SEEK_CURRENT);
+    let position = PlatFileSeek(s.handle.cast(), 0, PLAT_SEEK_CURRENT);
     if position == 0xFFFF_FFFF {
         record_native();
         return code::NATIVE_ERROR as c_long;
@@ -990,7 +971,7 @@ pub unsafe fn ee_fs_spec_open(s: *mut EeFsSpec, access: c_ulong) -> c_long {
     };
     let p = path(&[&s.volume, &s.directory, &s.file]);
     let file = PlatFileOpen(cp(&p), platform);
-    s.handle = file;
+    s.handle = file.cast();
     if file.is_null() {
         s.is_open = false;
         record_native();
@@ -1022,7 +1003,7 @@ pub unsafe fn ee_fs_spec_read(s: *const EeFsSpec, out: *mut u8, length: c_ulong,
         return code::NOT_READABLE as c_long;
     }
     let mut count = 0u32;
-    let ok = PlatFileRead(s.handle, out.cast(), length as u32, &mut count);
+    let ok = PlatFileRead(s.handle.cast(), out.cast(), length as u32, &mut count);
     *read = count as c_ulong;
     if count == 0 {
         if ok != 0 {
@@ -1062,7 +1043,9 @@ pub unsafe fn ee_fs_spec_set_length(s: *const EeFsSpec, length: c_ulong) -> c_lo
     if s.file_access & 6 == 0 {
         return code::NOT_WRITABLE as c_long;
     }
-    if PlatFileSeek(s.handle, length as i32, PLAT_SEEK_BEGIN) == 0xFFFF_FFFF || PlatFileTruncate(s.handle) == 0 {
+    if PlatFileSeek(s.handle.cast(), length as i32, PLAT_SEEK_BEGIN) == 0xFFFF_FFFF
+        || PlatFileTruncate(s.handle.cast()) == 0
+    {
         record_native();
         return code::NATIVE_ERROR as c_long;
     }
@@ -1082,7 +1065,7 @@ pub unsafe fn ee_fs_spec_set_position(s: *const EeFsSpec, offset: c_long, origin
     if s.handle.is_null() {
         return status::FAILED as c_long;
     }
-    let length = PlatFileGetSize(s.handle);
+    let length = PlatFileGetSize(s.handle.cast());
     if length == 0xFFFF_FFFF {
         record_native();
         return code::NATIVE_ERROR as c_long;
@@ -1092,7 +1075,7 @@ pub unsafe fn ee_fs_spec_set_position(s: *const EeFsSpec, offset: c_long, origin
         2 => PLAT_SEEK_CURRENT,
         _ => PLAT_SEEK_END,
     };
-    let position = PlatFileSeek(s.handle, 0, method);
+    let position = PlatFileSeek(s.handle.cast(), 0, method);
     if position == 0xFFFF_FFFF {
         record_native();
         return code::NATIVE_ERROR as c_long;
@@ -1102,7 +1085,7 @@ pub unsafe fn ee_fs_spec_set_position(s: *const EeFsSpec, offset: c_long, origin
     {
         return status::BEYOND_END as c_long;
     }
-    if PlatFileSeek(s.handle, offset as i32, method) == 0xFFFF_FFFF {
+    if PlatFileSeek(s.handle.cast(), offset as i32, method) == 0xFFFF_FFFF {
         record_native();
         return code::NATIVE_ERROR as c_long;
     }
@@ -1125,7 +1108,7 @@ pub unsafe fn ee_fs_spec_write(s: *const EeFsSpec, data: *const u8, length: c_ul
         return code::NOT_WRITABLE as c_long;
     }
     let mut count = 0u32;
-    let ok = PlatFileWrite(s.handle, data.cast(), length as u32, &mut count);
+    let ok = PlatFileWrite(s.handle.cast(), data.cast(), length as u32, &mut count);
     *written = count as c_ulong;
     if ok == 0 || *written != length {
         record_native();

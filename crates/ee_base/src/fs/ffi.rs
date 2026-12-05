@@ -378,14 +378,8 @@ mod tests {
 
 /// cbindgen:ignore
 mod disk {
-    use std::ffi::{c_char, c_int, c_void};
-    extern "C" {
-        pub fn PlatFOpen(path: *const c_char, mode: *const c_char) -> *mut c_void;
-        pub fn PlatDeleteFile(path: *const c_char) -> c_int;
-        pub fn PlatGetTempDirectory(path: *mut c_char, size: u32) -> u32;
-        pub fn PlatCreateTempFile(directory: *const c_char, prefix: *const c_char, path: *mut c_char) -> i32;
-        pub fn PlatGetLastError() -> u32;
-    }
+    pub use crate::plat_sys::file::imp::{PlatCreateTempFile, PlatDeleteFile, PlatFOpen, PlatGetTempDirectory};
+    pub use crate::plat_sys::thread::imp::PlatGetLastError;
 }
 
 /// The memory file's contents, compacted, written to a stdio stream (none when empty); the compaction's result.

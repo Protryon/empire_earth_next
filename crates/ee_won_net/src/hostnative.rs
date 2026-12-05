@@ -26,13 +26,11 @@ use crate::hostop::{
 /// cbindgen:ignore
 mod sys {
     use std::ffi::{c_char, c_int, c_uint, c_void};
+    // the platform layer (ee_base plat_sys)
+    pub use ee_base::plat_sys::file::imp::{
+        PlatFileClose, PlatFileGetSize, PlatFileGetWriteTime, PlatFileOpen, PlatPathGetAttributes,
+    };
     extern "C" {
-        // the platform layer (ee_base plat_sys: not public; the clock is called directly)
-        pub fn PlatPathGetAttributes(path: *const c_char) -> u32;
-        pub fn PlatFileOpen(path: *const c_char, access: u32) -> *mut c_void;
-        pub fn PlatFileClose(file: *mut c_void) -> i32;
-        pub fn PlatFileGetSize(file: *mut c_void) -> u32;
-        pub fn PlatFileGetWriteTime(file: *mut c_void, time: *mut u64) -> i32;
         // the CRT
         pub fn rand() -> c_int;
         pub fn srand(seed: c_uint);

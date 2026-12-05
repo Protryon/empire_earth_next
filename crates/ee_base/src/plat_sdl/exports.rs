@@ -518,8 +518,7 @@ pub unsafe extern "C" fn PlatWindowPollEvent(out: *mut PlatInputEvent) -> c_int 
     0
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatWindowWaitEvent(out: *mut PlatInputEvent, timeout_ms: u32) -> c_int {
+pub unsafe fn PlatWindowWaitEvent(out: *mut PlatInputEvent, timeout_ms: u32) -> c_int {
     let start = PlatTimeMilliseconds();
     loop {
         let mut e = SdlEvent::zeroed();
@@ -541,8 +540,7 @@ pub unsafe extern "C" fn PlatKeyIsToggled(virtual_key: u32) -> c_int {
     keys::key_is_toggled(virtual_key, SDL_GetModState())
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatModifiers() -> u32 {
+pub unsafe fn PlatModifiers() -> u32 {
     keys::modifiers_of(SDL_GetModState())
 }
 
@@ -625,8 +623,7 @@ pub unsafe extern "C" fn PlatTextInputCancel(window: *mut PlatWindow) {
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatWindowWake() {
+pub unsafe fn PlatWindowWake() {
     let event_type = WAKE_EVENT.load(Ordering::SeqCst);
     if event_type == 0 {
         return;
@@ -639,8 +636,7 @@ pub unsafe extern "C" fn PlatWindowWake() {
 // the window system's thread only, as the C++'s plain table
 static CURSORS: [AtomicPtr<SdlCursor>; 6] = [const { AtomicPtr::new(null_mut()) }; 6];
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatCursorSetSystem(cursor: u32) {
+pub unsafe fn PlatCursorSetSystem(cursor: u32) {
     let i = system_cursor_index(cursor);
     let mut c = CURSORS[i].load(Ordering::Relaxed);
     if c.is_null() {
@@ -652,8 +648,7 @@ pub unsafe extern "C" fn PlatCursorSetSystem(cursor: u32) {
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatCursorCreate(
+pub unsafe fn PlatCursorCreate(
     bgra: *const u32,
     width: c_int,
     height: c_int,
@@ -682,8 +677,7 @@ pub unsafe extern "C" fn PlatCursorSet(cursor: *mut c_void) {
     SDL_SetCursor(if cursor.is_null() { SDL_GetDefaultCursor() } else { cursor as *mut SdlCursor });
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatCursorDestroy(cursor: *mut c_void) {
+pub unsafe fn PlatCursorDestroy(cursor: *mut c_void) {
     if !cursor.is_null() {
         SDL_DestroyCursor(cursor as *mut SdlCursor);
     }

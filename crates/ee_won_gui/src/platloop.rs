@@ -15,7 +15,7 @@ use std::ffi::c_void;
 #[derive(Clone, Copy)]
 pub struct EeWonPlatLoopFns {
     /// `PlatWindowWaitEvent(out, timeout)`: nonzero with an event.
-    pub wait: unsafe extern "C" fn(out: *mut c_void, timeout_ms: u32) -> i32,
+    pub wait: unsafe fn(out: *mut ee_base::plat_ui::event::PlatInputEvent, timeout_ms: u32) -> i32,
     /// `PlatTimeMilliseconds64()`.
     pub now: unsafe extern "C" fn() -> u64,
     /// `PlatSleep(ms)`.
@@ -77,7 +77,7 @@ pub unsafe fn ee_won_plat_wm_next_event(
         // SAFETY: the contract
         || unsafe { (f.now)() } as u32,
         // SAFETY: the contract
-        |e, t| unsafe { (f.wait)(e as *mut EeWonPlatEvent as *mut c_void, t) } != 0,
+        |e, t| unsafe { (f.wait)(std::ptr::from_mut(e).cast(), t) } != 0,
         |e| plat_wm_event(m, e),
         |e| {
             if let Some(g) = forward {

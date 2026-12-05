@@ -109,9 +109,9 @@ pub type EeWonBrowserHostFn =
 
 /// cbindgen:ignore
 mod stdio {
-    use std::ffi::{c_char, c_int, c_void};
+    pub use ee_base::plat_sys::file::imp::PlatFOpen;
+    use std::ffi::{c_int, c_void};
     extern "C" {
-        pub fn PlatFOpen(path: *const c_char, mode: *const c_char) -> *mut c_void;
         pub fn fclose(file: *mut c_void) -> c_int;
         pub fn fread(data: *mut c_void, size: usize, count: usize, file: *mut c_void) -> usize;
     }

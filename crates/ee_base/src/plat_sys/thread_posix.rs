@@ -33,8 +33,7 @@ pub unsafe extern "C" fn PlatGetLastError() -> u32 {
     last_error::get()
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatCurrentThreadId() -> u32 {
+pub unsafe fn PlatCurrentThreadId() -> u32 {
     #[cfg(target_os = "linux")]
     {
         libc::syscall(libc::SYS_gettid) as u32

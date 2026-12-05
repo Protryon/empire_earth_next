@@ -51,8 +51,7 @@ pub unsafe extern "C" fn PlatGetLastError() -> u32 {
     GetLastError()
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatCurrentThreadId() -> u32 {
+pub unsafe fn PlatCurrentThreadId() -> u32 {
     GetCurrentThreadId()
 }
 

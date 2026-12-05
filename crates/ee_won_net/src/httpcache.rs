@@ -31,15 +31,11 @@ use crate::http::{cache_file_name, free_id};
 
 /// cbindgen:ignore
 mod sys {
-    use std::ffi::{c_char, c_int};
-    extern "C" {
-        // the platform layer (ee_plat_sys)
-        pub fn PlatPathGetAttributes(path: *const c_char) -> u32;
-        pub fn PlatPathSetAttributes(path: *const c_char, attributes: u32) -> c_int;
-        pub fn PlatDeleteFile(path: *const c_char) -> c_int;
-        pub fn PlatCreateDirectory(path: *const c_char) -> c_int;
-        pub fn PlatGetCurrentDirectory(path: *mut c_char, size: u32) -> u32;
-    }
+
+    // the platform layer (ee_base plat_sys)
+    pub use ee_base::plat_sys::file::imp::{
+        PlatCreateDirectory, PlatDeleteFile, PlatGetCurrentDirectory, PlatPathGetAttributes, PlatPathSetAttributes,
+    };
 }
 
 const PLAT_ATTR_READONLY: u32 = 0x01;

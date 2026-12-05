@@ -36,11 +36,7 @@ mod code {
 
 /// cbindgen:ignore
 mod sys {
-    use std::ffi::c_void;
-    extern "C" {
-        pub fn PlatFileMap(file: *mut c_void, view: *mut *const c_void) -> *mut c_void;
-        pub fn PlatFileUnmap(mapping: *mut c_void, view: *const c_void);
-    }
+    pub use crate::plat_sys::file::imp::{PlatFileMap, PlatFileUnmap};
 }
 
 const FILE: &CStr = c"C:\\EEX\\Low-Level Engine\\File System\\FSArchive.cpp";
@@ -229,7 +225,7 @@ pub unsafe fn ee_fs_arch_set_archive(a: *mut EeFsArchiveObj, file: *const EeFsSp
 /// `Reset`: the view unmapped, the archive file closed, the file table emptied.
 unsafe fn reset(a: *mut EeFsArchiveObj) {
     if !(*a).mapping.is_null() {
-        sys::PlatFileUnmap((*a).mapping, (*a).view.cast());
+        sys::PlatFileUnmap((*a).mapping.cast(), (*a).view.cast());
         (*a).mapping = ptr::null_mut();
     }
     (*a).view = ptr::null();
@@ -274,7 +270,7 @@ pub unsafe fn ee_fs_arch_open(a: *mut EeFsArchiveObj) -> c_long {
         let mut view: *const c_void = ptr::null();
         let mut length: c_ulong = 0;
         ee_fs_spec_get_length(file, &mut length);
-        (*a).mapping = sys::PlatFileMap((*file).handle, &mut view);
+        (*a).mapping = sys::PlatFileMap((*file).handle.cast(), &mut view).cast();
         if !(*a).mapping.is_null() {
             (*a).view = view.cast();
             (*a).view_length = length;
