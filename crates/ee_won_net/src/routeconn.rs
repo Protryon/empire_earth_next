@@ -16,6 +16,7 @@ use std::ffi::{c_long, c_void};
 
 use ee_base::plat_sys::thread::imp as plat;
 
+use crate::platlock::Held;
 use crate::routemsg::{dispatch, header, unsolicited, EE_WON_RT_UNPACK_FAILURE};
 
 /// How many op types have a completion slot (`mCompletions[61]`).
@@ -81,32 +82,6 @@ pub struct EeWonRouteConn {
 
 // SAFETY: the state is touched under `lock` only (or by the owner); no borrow lives across a hook
 unsafe impl Send for EeWonRouteConn {}
-// SAFETY: as Send
-unsafe impl Sync for EeWonRouteConn {}
-
-/// The socket's lock, held for a scope; `leave` releases it early as `AutoCrit::Leave` did.
-struct Held(*mut plat::PlatMutex, bool);
-
-impl Held {
-    fn new(m: *mut plat::PlatMutex) -> Held {
-        // SAFETY: the socket's live mutex
-        unsafe { plat::PlatMutexLock(m) };
-        Held(m, true)
-    }
-    fn leave(&mut self) {
-        if self.1 {
-            self.1 = false;
-            // SAFETY: locked in `new`
-            unsafe { plat::PlatMutexUnlock(self.0) };
-        }
-    }
-}
-
-impl Drop for Held {
-    fn drop(&mut self) {
-        self.leave();
-    }
-}
 
 /// A local `SmartPtr<RoutingOp>`: assignments take the new reference before dropping the old; released on drop.
 struct Local<'a> {
@@ -360,8 +335,7 @@ impl Drop for EeWonRouteConn {
 ///
 /// # Safety
 /// `r` is a live routing connection object, freed once.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeconn_free(r: *mut EeWonRouteConn) {
+pub unsafe fn ee_won_routeconn_free(r: *mut EeWonRouteConn) {
     if !r.is_null() {
         crate::objreg::leave(r as *const std::ffi::c_void);
         // SAFETY: the caller's contract
@@ -380,16 +354,14 @@ macro_rules! r {
 ///
 /// # Safety
 /// As `ee_won_routeconn_set_completion`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeconn_close_hook(r: *const EeWonRouteConn) {
+pub unsafe fn ee_won_routeconn_close_hook(r: *const EeWonRouteConn) {
     r!(r).close_hook()
 }
 /// `KillHook`.
 ///
 /// # Safety
 /// As `ee_won_routeconn_set_completion`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeconn_kill_hook(r: *const EeWonRouteConn) {
+pub unsafe fn ee_won_routeconn_kill_hook(r: *const EeWonRouteConn) {
     r!(r).kill_hook()
 }
 

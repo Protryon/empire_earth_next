@@ -62,7 +62,7 @@ fn new_peer_data_holds_the_given_block_handle() {
     let o = peer_obj(p);
     // SAFETY: the reference just made
     unsafe {
-        assert_eq!(peerobj::ee_won_authobj_num(o, EE_WON_AUTHOBJ_PEER_DELTA, 0, 0, 0), 9);
+        assert_eq!(peerobj::ee_won_authobj_num(&*o, EE_WON_AUTHOBJ_PEER_DELTA, 0, 0, 0), 9);
         peerobj::ee_won_authobj_free(o);
     }
     assert!(peer_obj(b).is_null() && peer_obj(Obj(0x1000)).is_null());
@@ -88,7 +88,7 @@ fn the_context_calls_reach_the_rust_context() {
     let pd = call(EE_WON_HOST_PEER_CTX_DATA, [N; 3], [0, 0], &[], c).num as usize as *mut peerobj::EeWonAuthObj;
     // SAFETY: the reference the call made
     unsafe {
-        assert_eq!(peerobj::ee_won_authobj_num(pd, EE_WON_AUTHOBJ_PEER_DELTA, 0, 0, 0), 42);
+        assert_eq!(peerobj::ee_won_authobj_num(&*pd, EE_WON_AUTHOBJ_PEER_DELTA, 0, 0, 0), 42);
         peerobj::ee_won_authobj_free(pd);
     }
     // a certificate is no peer data: none

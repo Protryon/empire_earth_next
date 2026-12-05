@@ -296,9 +296,7 @@ fn game_xfer_op(
         }
         #[cfg(not(test))]
         Op::Open => {
-            extern "C" {
-                fn PlatFOpen(path: *const std::ffi::c_char, mode: *const std::ffi::c_char) -> *mut c_void;
-            }
+            use ee_base::plat_sys::file::imp::PlatFOpen;
             // SAFETY: a NUL-ended path (the op's contract)
             Some(unsafe { PlatFOpen(a as *const std::ffi::c_char, c"rb".as_ptr()) } as isize)
         }

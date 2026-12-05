@@ -603,13 +603,7 @@ fn as_c_text(value: &[u8]) -> &[u8] {
     value.split(|&c| c == 0).next().unwrap_or(&[])
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatConfigGetString(
-    block: *const c_char,
-    key: *const c_char,
-    out: *mut c_char,
-    size: u32,
-) -> c_int {
+pub unsafe fn PlatConfigGetString(block: *const c_char, key: *const c_char, out: *mut c_char, size: u32) -> c_int {
     if key.is_null() || out.is_null() || size == 0 {
         return 0;
     }
@@ -619,8 +613,7 @@ pub unsafe extern "C" fn PlatConfigGetString(
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatConfigGetInt(block: *const c_char, key: *const c_char, out: *mut i32) -> c_int {
+pub unsafe fn PlatConfigGetInt(block: *const c_char, key: *const c_char, out: *mut i32) -> c_int {
     if out.is_null() || key.is_null() {
         return 0;
     }
@@ -640,24 +633,20 @@ pub unsafe extern "C" fn PlatConfigGetInt(block: *const c_char, key: *const c_ch
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatConfigSetString(block: *const c_char, key: *const c_char, value: *const c_char) -> c_int {
+pub unsafe fn PlatConfigSetString(block: *const c_char, key: *const c_char, value: *const c_char) -> c_int {
     with_store(|store| store.set(bytes(block), bytes(key), bytes(value).to_vec(), false)) as c_int
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatConfigSetInt(block: *const c_char, key: *const c_char, value: i32) -> c_int {
+pub unsafe fn PlatConfigSetInt(block: *const c_char, key: *const c_char, value: i32) -> c_int {
     with_store(|store| store.set(bytes(block), bytes(key), value.to_string().into_bytes(), true)) as c_int
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatConfigSetBool(block: *const c_char, key: *const c_char, value: c_int) -> c_int {
+pub unsafe fn PlatConfigSetBool(block: *const c_char, key: *const c_char, value: c_int) -> c_int {
     let text = if value != 0 { &b"true"[..] } else { &b"false"[..] };
     with_store(|store| store.set(bytes(block), bytes(key), text.to_vec(), true)) as c_int
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatConfigDelete(block: *const c_char, key: *const c_char) -> c_int {
+pub unsafe fn PlatConfigDelete(block: *const c_char, key: *const c_char) -> c_int {
     let key = (!key.is_null()).then(|| bytes(key));
     with_store(|store| store.delete(bytes(block), key)) as c_int
 }

@@ -353,29 +353,23 @@ fn made_class(e: EeWonGuiReg) -> Option<crate::compmade::EeWonMadeClass> {
 }
 
 /// The host: the component factory of an entry whose component is a C++ class, as a function pointer.
-pub type EeWonGuiRegHostFn = Option<unsafe extern "C" fn(entry: EeWonGuiReg) -> isize>;
+pub type EeWonGuiRegHostFn = Option<fn(entry: EeWonGuiReg) -> isize>;
 
 /// The control ids `WONGUIConfig_Init` registers last (WONLobbyGUI.h `ControlId_Ok`, `ControlId_Cancel`).
 const CONTROL_IDS: [(&str, i32); 2] = [("Ok", 100001), ("Cancel", 100002)];
 
 /// Runs `WONGUIConfig_Init` with no C++ `RegHost` (in pure-Rust mode every entry is Rust-made).
 pub fn game_config_init() {
-    // SAFETY: `None` host is valid in real-game mode
-    unsafe { ee_won_gui_config_init(None) };
+    ee_won_gui_config_init(None);
 }
 
 /// `WONGUIConfig_Init`: every entry's allocator added (the first of a name stays), then the control ids.
-///
-/// # Safety
-/// `host` answers every `EeWonGuiReg` with function pointers the configs' allocation calls.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_config_init(host: EeWonGuiRegHostFn) {
+pub fn ee_won_gui_config_init(host: EeWonGuiRegHostFn) {
     if host.is_none() && !crate::compobj::is_real_game() {
         return;
     }
     for (name, (e, kind, comp)) in NAMES.iter().zip(ENTRIES) {
-        // SAFETY: the caller's host (or 0 in the game where every entry is Rust-made)
-        let comp = if comp == CPP { Make::Fn(host.map_or(0, |h| unsafe { h(e) } as usize)) } else { comp };
+        let comp = if comp == CPP { Make::Fn(host.map_or(0, |h| h(e) as usize)) } else { comp };
         // the plain classes Rust makes in the game (compmade.rs; R6 WON GUI round 48..56: their C++ factories went)
         let comp = match (comp, made_class(e)) {
             (Make::Fn(0), Some(k)) if crate::compobj::is_real_game() => Make::Made(k),

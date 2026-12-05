@@ -34,21 +34,14 @@ impl<T: Copy> CVar<T> {
     }
 }
 
-#[no_mangle]
 pub static gPlatSimMode: CVar<c_int> = CVar::new(0);
-#[no_mangle]
 pub static gPlatSimRun: CVar<c_int> = CVar::new(0);
-#[no_mangle]
 pub static gPlatSimAfterTick: CVar<Option<unsafe extern "C" fn()>> = CVar::new(None);
-#[no_mangle]
 pub static gPlatSimSeedSet: CVar<c_int> = CVar::new(0);
-#[no_mangle]
 pub static gPlatSimSeed: CVar<u32> = CVar::new(0);
-#[no_mangle]
 pub static gPlatSimNoHumanDefeat: CVar<c_int> = CVar::new(0);
 #[no_mangle]
 pub static gPlatSimPortOffset: CVar<c_int> = CVar::new(0);
-#[no_mangle]
 pub static gPlatSimNoHumanDefeatHits: CVar<c_long> = CVar::new(0);
 
 /// The display EE-SIM's game sees (logical size and pixels): the one the simulation goldens were made with (the
@@ -65,13 +58,11 @@ pub fn sim_display_size() -> Option<(c_int, c_int)> {
 
 static DEBUG_HANDLER: AtomicUsize = AtomicUsize::new(0);
 
-#[no_mangle]
-pub extern "C" fn PlatDebugSetHandler(handler: PlatDebugHandler) {
+pub fn PlatDebugSetHandler(handler: PlatDebugHandler) {
     DEBUG_HANDLER.store(handler.map_or(0, |f| f as usize), Ordering::SeqCst);
 }
 
-#[no_mangle]
-pub extern "C" fn PlatDebugGetHandler() -> PlatDebugHandler {
+pub fn PlatDebugGetHandler() -> PlatDebugHandler {
     match DEBUG_HANDLER.load(Ordering::SeqCst) {
         0 => None,
         // SAFETY: only `PlatDebugSetHandler` stores here, and only such a function pointer.

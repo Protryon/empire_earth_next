@@ -56,7 +56,7 @@ struct Table {
 }
 
 /// A world's own lookup of a component's block (`ee_won_comp_members_resolver`).
-pub type EeWonCompResolveFn = Option<unsafe extern "C" fn(c: isize) -> *mut EeWonCompMembers>;
+pub type EeWonCompResolveFn = Option<fn(c: isize) -> *mut EeWonCompMembers>;
 
 thread_local! {
     static TABLE: Cell<Table> = const { Cell::new(Table { base: 0, first: 0, count: 0, stride: 0 }) };
@@ -65,16 +65,14 @@ thread_local! {
 
 /// A world's components by id (drivers and tests): the ids `first..first + count` resolve to the blocks at
 /// `base + (id - first) * stride`. `base` NULL removes the table.
-#[no_mangle]
-pub extern "C" fn ee_won_comp_members_table(base: *mut EeWonCompMembers, first: isize, count: isize, stride: usize) {
+pub fn ee_won_comp_members_table(base: *mut EeWonCompMembers, first: isize, count: isize, stride: usize) {
     TABLE.with(|t| t.set(Table { base: base as usize, first, count, stride }));
 }
 
 /// A world whose components live in a map (drivers and tests): `f` answers a component's block, an id outside a
 /// registered table. A world whose Rust objects only read the members may answer a block filled from its own state
 /// at each call (the block is read at once, before any other call). NULL removes it.
-#[no_mangle]
-pub extern "C" fn ee_won_comp_members_resolver(f: EeWonCompResolveFn) {
+pub fn ee_won_comp_members_resolver(f: EeWonCompResolveFn) {
     RESOLVE.with(|r| r.set(f));
 }
 
@@ -85,8 +83,7 @@ pub fn at(c: isize) -> *mut EeWonCompMembers {
         return (t.base + (c - t.first) as usize * t.stride) as *mut EeWonCompMembers;
     }
     if let Some(f) = RESOLVE.with(|r| r.get()) {
-        // SAFETY: the world's lookup, registered for this thread
-        return unsafe { f(c) };
+        return f(c);
     }
     (c as usize).wrapping_add(EE_WON_COMP_MEMBERS_AT) as *mut EeWonCompMembers
 }
@@ -258,7 +255,7 @@ thread_local! {
 }
 
 #[cfg(test)]
-unsafe extern "C" fn fill_resolve(c: isize) -> *mut EeWonCompMembers {
+fn fill_resolve(c: isize) -> *mut EeWonCompMembers {
     let f = FILL.with(|f| f.get()).expect("compmem: no filled world");
     let m = f(c);
     SCRATCH.with(|s| {
@@ -300,7 +297,7 @@ thread_local! {
 }
 
 #[cfg(test)]
-unsafe extern "C" fn map_resolve(c: isize) -> *mut EeWonCompMembers {
+fn map_resolve(c: isize) -> *mut EeWonCompMembers {
     map_block(c)
 }
 

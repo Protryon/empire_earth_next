@@ -1591,8 +1591,7 @@ pub fn ee_won_pingop_body(
 ///
 /// # Safety
 /// `p` came from [`ee_won_pingop_new`] (or is null), not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_pingop_free(p: *mut EeWonPingOp) {
+pub unsafe fn ee_won_pingop_free(p: *mut EeWonPingOp) {
     if !p.is_null() {
         // SAFETY: the contract
         drop(unsafe { Box::from_raw(p) });
@@ -1603,8 +1602,7 @@ pub unsafe extern "C" fn ee_won_pingop_free(p: *mut EeWonPingOp) {
 ///
 /// # Safety
 /// `p` is a live ping op; for `CheckResponse`, `a` is a live reader.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_pingop_call(p: *const EeWonPingOp, call: EeWonPingOpCall, a: isize) -> i64 {
+pub unsafe fn ee_won_pingop_call(p: *const EeWonPingOp, call: EeWonPingOpCall, a: isize) -> i64 {
     // SAFETY: the contract
     let Some(x) = (unsafe { p.as_ref() }) else { return 0 };
     match call {

@@ -41,8 +41,7 @@ static CALLS: AtomicPtr<EeFsCppCalls> = AtomicPtr::new(ptr::null_mut());
 ///
 /// # Safety
 /// `calls` lives for the rest of the process.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_cpp_register(calls: *const EeFsCppCalls) -> bool {
+pub unsafe fn ee_fs_cpp_register(calls: *const EeFsCppCalls) -> bool {
     CALLS.store(calls as *mut EeFsCppCalls, Ordering::Release);
     true
 }
@@ -55,8 +54,7 @@ fn calls() -> &'static EeFsCppCalls {
 }
 
 /// `FSPersistentList::CreateDefaultPersistent`: a new default object of the type registered under the tag, or NULL.
-#[no_mangle]
-pub extern "C" fn ee_fs_persistent_create_default(tag: c_long) -> *mut c_void {
+pub fn ee_fs_persistent_create_default(tag: c_long) -> *mut c_void {
     let prototype = ee_fs_persistent_find(tag as i32);
     if prototype.is_null() {
         return ptr::null_mut();
@@ -70,8 +68,7 @@ pub extern "C" fn ee_fs_persistent_create_default(tag: c_long) -> *mut c_void {
 ///
 /// # Safety
 /// `p` is a live C++ `FSPersistent` the registry takes over.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_persistent_register_object(p: *mut c_void) -> c_long {
+pub unsafe fn ee_fs_persistent_register_object(p: *mut c_void) -> c_long {
     let c = calls();
     // SAFETY: the function's contract
     unsafe {
@@ -88,8 +85,7 @@ pub unsafe extern "C" fn ee_fs_persistent_register_object(p: *mut c_void) -> c_l
 ///
 /// # Safety
 /// `chunk` is a live record; `out` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_chunk_load_persistent(chunk: *const EeFsChunk, out: *mut *mut c_void) -> c_long {
+pub unsafe fn ee_fs_chunk_load_persistent(chunk: *const EeFsChunk, out: *mut *mut c_void) -> c_long {
     // SAFETY: the function's contract
     unsafe {
         let chunk = &*chunk;
@@ -109,8 +105,7 @@ pub unsafe extern "C" fn ee_fs_chunk_load_persistent(chunk: *const EeFsChunk, ou
 ///
 /// # Safety
 /// `chunk` is a live record; `p` a live C++ `FSPersistent`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_chunk_save_persistent(
+pub unsafe fn ee_fs_chunk_save_persistent(
     chunk: *mut EeFsChunk,
     major: c_ulong,
     minor: c_ulong,
@@ -136,12 +131,7 @@ pub unsafe extern "C" fn ee_fs_chunk_save_persistent(
 ///
 /// # Safety
 /// `a` is a live record, `name` a live `UString`, `out` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_arch_find_file(
-    a: *const EeFsArchiveObj,
-    name: *const EeFsString,
-    out: *mut *mut c_void,
-) -> c_long {
+pub unsafe fn ee_fs_arch_find_file(a: *const EeFsArchiveObj, name: *const EeFsString, out: *mut *mut c_void) -> c_long {
     // SAFETY: the function's contract
     unsafe {
         let mut lower = EeFsString::blank();

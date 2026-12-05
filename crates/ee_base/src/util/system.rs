@@ -74,8 +74,7 @@ pub fn os_type(version: u32) -> u32 {
 }
 
 /// `URegisterShutdown`: always 0 (`kErrorOK`).
-#[no_mangle]
-pub extern "C" fn ee_util_register_shutdown(function: EeUtilShutdownFn) -> c_long {
+pub fn ee_util_register_shutdown(function: EeUtilShutdownFn) -> c_long {
     with_list(|list| list.push(ShutdownEntry::Extern(function)));
     0
 }
@@ -88,8 +87,7 @@ pub fn register_shutdown_fn(function: fn(bool)) -> i32 {
 
 /// `UShutdown`: the registered functions, last first; with `terminate`, the platform's shutdown and the end of the
 /// process (`exit(0)` when forced, else `abort()`).
-#[no_mangle]
-pub extern "C" fn ee_util_shutdown(forced: bool, terminate: bool) {
+pub fn ee_util_shutdown(forced: bool, terminate: bool) {
     #[cfg(not(test))]
     IN_PROGRESS.store(true, Ordering::SeqCst);
     #[cfg(test)]
@@ -117,8 +115,7 @@ pub extern "C" fn ee_util_shutdown(forced: bool, terminate: bool) {
 }
 
 /// `UShutdownInProgress`.
-#[no_mangle]
-pub extern "C" fn ee_util_shutdown_in_progress() -> bool {
+pub fn ee_util_shutdown_in_progress() -> bool {
     #[cfg(not(test))]
     return IN_PROGRESS.load(Ordering::SeqCst);
     #[cfg(test)]
@@ -126,8 +123,7 @@ pub extern "C" fn ee_util_shutdown_in_progress() -> bool {
 }
 
 /// `UGetOSLanguage`.
-#[no_mangle]
-pub extern "C" fn ee_util_os_language() -> u16 {
+pub fn ee_util_os_language() -> u16 {
     crate::plat_core::message::PlatSystemLanguageId()
 }
 

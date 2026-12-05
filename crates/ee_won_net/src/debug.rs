@@ -65,8 +65,7 @@ pub fn dump_stack() -> i32 {
 ///
 /// # Safety
 /// `name` holds `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_debug_set_stack_file(name: *const u8, length: usize) {
+pub unsafe fn ee_won_debug_set_stack_file(name: *const u8, length: usize) {
     // SAFETY: the caller's bytes
     *stack_file() = unsafe { bytes(name, length) }.to_vec();
 }
@@ -75,16 +74,14 @@ pub unsafe extern "C" fn ee_won_debug_set_stack_file(name: *const u8, length: us
 ///
 /// # Safety
 /// `sink` receives the name during the call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_debug_stack_file(sink: EeWonByteSink, context: *mut c_void) {
+pub unsafe fn ee_won_debug_stack_file(sink: EeWonByteSink, context: *mut c_void) {
     let name = stack_file().clone();
     // SAFETY: the sink's contract
     unsafe { give(sink, context, &name) }
 }
 
 /// `WONDebug::DumpStackToFile`: an exception filter's value.
-#[no_mangle]
-pub extern "C" fn ee_won_debug_dump_stack() -> i32 {
+pub fn ee_won_debug_dump_stack() -> i32 {
     dump_stack()
 }
 

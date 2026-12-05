@@ -70,8 +70,7 @@ const COUNT_AT: usize = core::mem::size_of::<usize>();
 ///
 /// # Safety
 /// `delete_fn` deletes an object of `kind`'s class.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ref_kind(kind: EeRefKind, delete_fn: unsafe extern "C" fn(object: *mut c_void)) -> usize {
+pub unsafe fn ee_ref_kind(kind: EeRefKind, delete_fn: unsafe extern "C" fn(object: *mut c_void)) -> usize {
     DELETES[kind as usize].store(delete_fn as *mut c_void, Ordering::Release);
     kind as usize
 }
@@ -80,8 +79,7 @@ pub unsafe extern "C" fn ee_ref_kind(kind: EeRefKind, delete_fn: unsafe extern "
 ///
 /// # Safety
 /// `object` is a live counted object no one references any more.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ref_delete(object: *mut c_void) {
+pub unsafe fn ee_ref_delete(object: *mut c_void) {
     // SAFETY: the kind word at 0 (the callers' contract)
     let kind = unsafe { *(object as *const usize) };
     let delete_fn = DELETES.get(kind).map_or(core::ptr::null_mut(), |d| d.load(Ordering::Acquire));

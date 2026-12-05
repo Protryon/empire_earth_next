@@ -35,59 +35,62 @@ fn keep(text: String) -> isize {
     p
 }
 
-unsafe extern "C" fn host(op: EeWonActionOp, a: isize, b: isize) -> isize {
-    use EeWonActionOp as Op;
-    let (line, r) = WORLD.with(|w| {
-        let w = w.borrow();
-        match op {
-            Op::CurrentFormIs => (format!("form is {a}"), (w.form == a) as isize),
-            Op::CurrentControl => (format!("current control {a}"), 100 + a),
-            Op::FormControl => (format!("form {a} control {b}"), 1000 * a + b),
-            Op::TextNew => ("text new".into(), 77),
-            Op::TextBytes => ("text bytes".into(), keep("players".into())),
-            Op::TextDelete => ("text delete".into(), 0),
-            Op::ResString => (format!("res {a} {b}"), 0),
-            Op::LabelSetText => (format!("label {a} set {}", s(b)), 0),
-            Op::LabelHasScrollBar => (format!("label {a} bar"), w.bar as isize),
-            Op::LabelSliderMax => (format!("label {a} max"), w.max),
-            Op::LabelSliderValue => (format!("label {a} value"), w.value),
-            Op::LabelAppendText => (format!("label {a} append {}", s(b)), 0),
-            Op::LabelSetLine => (format!("label {a} line {b}"), 0),
-            Op::ListDisplayLine => (format!("list {a} display"), w.display),
-            Op::ListDeleteAll => (format!("list {a} delete all"), 0),
-            Op::ListLineCount => (format!("list {a} count"), w.lines),
-            Op::ListSetLine => (format!("list {a} line {b}"), 0),
-            Op::ListAppend => (format!("list {a} append {}", s(b)), 0),
-            Op::GamesBox => ("games box".into(), 500),
-            Op::GamesLineCount => ("games count".into(), w.lines),
-            Op::GamesDisplayLine => ("games display".into(), w.display),
-            Op::GamesSelection => match w.selection {
-                Some(n) => {
-                    *(b as *mut c_ulong) = n;
-                    ("games selection".into(), 0)
+fn host(op: EeWonActionOp, a: isize, b: isize) -> isize {
+    // SAFETY: the ops' C strings and records are the test world's, live for the call
+    unsafe {
+        use EeWonActionOp as Op;
+        let (line, r) = WORLD.with(|w| {
+            let w = w.borrow();
+            match op {
+                Op::CurrentFormIs => (format!("form is {a}"), (w.form == a) as isize),
+                Op::CurrentControl => (format!("current control {a}"), 100 + a),
+                Op::FormControl => (format!("form {a} control {b}"), 1000 * a + b),
+                Op::TextNew => ("text new".into(), 77),
+                Op::TextBytes => ("text bytes".into(), keep("players".into())),
+                Op::TextDelete => ("text delete".into(), 0),
+                Op::ResString => (format!("res {a} {b}"), 0),
+                Op::LabelSetText => (format!("label {a} set {}", s(b)), 0),
+                Op::LabelHasScrollBar => (format!("label {a} bar"), w.bar as isize),
+                Op::LabelSliderMax => (format!("label {a} max"), w.max),
+                Op::LabelSliderValue => (format!("label {a} value"), w.value),
+                Op::LabelAppendText => (format!("label {a} append {}", s(b)), 0),
+                Op::LabelSetLine => (format!("label {a} line {b}"), 0),
+                Op::ListDisplayLine => (format!("list {a} display"), w.display),
+                Op::ListDeleteAll => (format!("list {a} delete all"), 0),
+                Op::ListLineCount => (format!("list {a} count"), w.lines),
+                Op::ListSetLine => (format!("list {a} line {b}"), 0),
+                Op::ListAppend => (format!("list {a} append {}", s(b)), 0),
+                Op::GamesBox => ("games box".into(), 500),
+                Op::GamesLineCount => ("games count".into(), w.lines),
+                Op::GamesDisplayLine => ("games display".into(), w.display),
+                Op::GamesSelection => match w.selection {
+                    Some(n) => {
+                        *(b as *mut c_ulong) = n;
+                        ("games selection".into(), 0)
+                    }
+                    None => ("games selection".into(), 1),
+                },
+                Op::GamesName => (format!("games name {b}"), keep(format!("game{b}"))),
+                Op::GamesDeleteAll => ("games delete all".into(), 0),
+                Op::GamesSetLine => (format!("games line {b}"), 0),
+                Op::GamesSelect => (format!("games select {b}"), 0),
+                Op::GamesAppend => {
+                    let l = &*(b as *const EeWonActionLine);
+                    let flags = format!("{}{}{}", l.has_password as u8, l.is_private as u8, l.is_in_progress as u8);
+                    (format!("games append {} {} {} {flags}", s(l.name as isize), l.humans, l.players), 0)
                 }
-                None => ("games selection".into(), 1),
-            },
-            Op::GamesName => (format!("games name {b}"), keep(format!("game{b}"))),
-            Op::GamesDeleteAll => ("games delete all".into(), 0),
-            Op::GamesSetLine => (format!("games line {b}"), 0),
-            Op::GamesSelect => (format!("games select {b}"), 0),
-            Op::GamesAppend => {
-                let l = &*(b as *const EeWonActionLine);
-                let flags = format!("{}{}{}", l.has_password as u8, l.is_private as u8, l.is_in_progress as u8);
-                (format!("games append {} {} {} {flags}", s(l.name as isize), l.humans, l.players), 0)
+                Op::RoomsBox => ("rooms box".into(), 600),
+                Op::RoomsDeleteAll => ("rooms delete all".into(), 0),
+                Op::RoomsAppend => {
+                    let l = &*(b as *const EeWonActionLine);
+                    let texts = format!("{}|{}", s(l.name as isize), s(l.description as isize));
+                    (format!("rooms append {texts}|{}|{}", l.humans, l.players), 0)
+                }
             }
-            Op::RoomsBox => ("rooms box".into(), 600),
-            Op::RoomsDeleteAll => ("rooms delete all".into(), 0),
-            Op::RoomsAppend => {
-                let l = &*(b as *const EeWonActionLine);
-                let texts = format!("{}|{}", s(l.name as isize), s(l.description as isize));
-                (format!("rooms append {texts}|{}|{}", l.humans, l.players), 0)
-            }
-        }
-    });
-    LOG.with(|l| l.borrow_mut().push(line));
-    r
+        });
+        LOG.with(|l| l.borrow_mut().push(line));
+        r
+    }
 }
 
 fn run(mut a: EeWonAction) -> Vec<String> {

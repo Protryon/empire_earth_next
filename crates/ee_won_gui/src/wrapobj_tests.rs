@@ -232,7 +232,7 @@ fn the_fonts_measure_is_the_old_cpp_measure() {
                         o.set_max_width(max_width);
                         o.centered = centered;
                     }
-                    let units: Vec<u32> = text.iter().map(|&u| u32::from(u)).collect();
+                    let units: Vec<u32> = text.iter().map(|&u| u as u32).collect();
                     let p = text.as_ptr() as *const c_void;
                     let n = text.len() as i32;
                     a.calc(true, &units, &m, height);
@@ -240,8 +240,7 @@ fn the_fonts_measure_is_the_old_cpp_measure() {
                     unsafe { wrap_calc_font(&mut b, font, p, n) };
                     assert_eq!(a, b, "{t:?} size {size} width {max_width}");
                     let oa = a.paint(n, height, 3, 5, &m);
-                    // SAFETY: live font and text units
-                    let ob = unsafe { wrap_paint_font(&b, font, p, n, 3, 5) };
+                    let ob = wrap_paint_font(&b, font, p, n, 3, 5);
                     assert_eq!(oa.len(), ob.len());
                     assert_eq!(ops_text(&oa), ops_text(&ob), "{t:?} size {size} width {max_width}");
                     // no font: nothing changes and nothing is measured

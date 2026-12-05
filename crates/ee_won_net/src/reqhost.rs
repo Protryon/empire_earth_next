@@ -721,8 +721,7 @@ impl Plan for ReqPlan {
 ///
 /// # Safety
 /// `op` came from a Rust op constructor and is not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_hostop_request(op: *mut EeWonReqOp) -> *mut EeWonHostOp {
+pub unsafe fn ee_won_hostop_request(op: *mut EeWonReqOp) -> *mut EeWonHostOp {
     // SAFETY: the constructors' box, taken
     let b = unsafe { Box::from_raw(op) };
     EeWonHostOp::boxed(ReqPlan::new(Box::new(Plain(b.op))))
@@ -736,8 +735,7 @@ pub unsafe extern "C" fn ee_won_hostop_request(op: *mut EeWonReqOp) -> *mut EeWo
 /// # Safety
 /// `op` came from a Rust op constructor and is not used after; `obj` and `auth` NULL or live `RefCount*`s; `addr`
 /// six bytes when `context` is false.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_hostop_new_request(
+pub unsafe fn ee_won_hostop_new_request(
     op: *mut EeWonReqOp,
     context: bool,
     obj: *mut c_void,

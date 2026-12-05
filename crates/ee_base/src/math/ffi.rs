@@ -39,32 +39,27 @@ unsafe fn put<T>(out: *mut T, value: Option<T>) -> bool {
 // ---- UMath ----
 
 /// `UMCos`.
-#[no_mangle]
-pub extern "C" fn ee_ge_um_cos(angle: f32) -> f32 {
+pub fn ee_ge_um_cos(angle: f32) -> f32 {
     um::um_cos(angle)
 }
 
 /// `UMArcCos`.
-#[no_mangle]
-pub extern "C" fn ee_ge_um_arccos(value: f32) -> f32 {
+pub fn ee_ge_um_arccos(value: f32) -> f32 {
     um::um_arccos(value)
 }
 
 /// `UMArcTan`.
-#[no_mangle]
-pub extern "C" fn ee_ge_um_arctan(value: f32) -> f32 {
+pub fn ee_ge_um_arctan(value: f32) -> f32 {
     um::um_arctan(value)
 }
 
 /// `UMArcTan2`.
-#[no_mangle]
-pub extern "C" fn ee_ge_um_arctan2(y: f32, x: f32) -> f32 {
+pub fn ee_ge_um_arctan2(y: f32, x: f32) -> f32 {
     um::um_arctan2(y, x)
 }
 
 /// `UMTan`.
-#[no_mangle]
-pub extern "C" fn ee_ge_um_tan(angle: f32) -> f32 {
+pub fn ee_ge_um_tan(angle: f32) -> f32 {
     um::um_tan(angle)
 }
 
@@ -72,8 +67,7 @@ pub extern "C" fn ee_ge_um_tan(angle: f32) -> f32 {
 ///
 /// # Safety
 /// `root1` and `root2` are valid for writes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_um_quadratic(a: f32, b: f32, c: f32, root1: *mut f32, root2: *mut f32) -> bool {
+pub unsafe fn ee_ge_um_quadratic(a: f32, b: f32, c: f32, root1: *mut f32, root2: *mut f32) -> bool {
     match um::um_quadratic(a, b, c) {
         Some((r1, r2)) => {
             // SAFETY: the function's contract
@@ -93,8 +87,7 @@ pub unsafe extern "C" fn ee_ge_um_quadratic(a: f32, b: f32, c: f32, root1: *mut 
 ///
 /// # Safety
 /// The pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_2d_direction(p: *const Ge2DPoint, from: *const Ge2DPoint, to: *const Ge2DPoint) -> f32 {
+pub unsafe fn ee_ge_2d_direction(p: *const Ge2DPoint, from: *const Ge2DPoint, to: *const Ge2DPoint) -> f32 {
     // SAFETY: the function's contract
     unsafe { (*p).direction(*from, *to) }
 }
@@ -103,8 +96,7 @@ pub unsafe extern "C" fn ee_ge_2d_direction(p: *const Ge2DPoint, from: *const Ge
 ///
 /// # Safety
 /// The pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_2d_distance(p: *const Ge2DPoint, q: *const Ge2DPoint) -> f32 {
+pub unsafe fn ee_ge_2d_distance(p: *const Ge2DPoint, q: *const Ge2DPoint) -> f32 {
     // SAFETY: the function's contract
     unsafe { (*p).distance_to(*q) }
 }
@@ -113,8 +105,7 @@ pub unsafe extern "C" fn ee_ge_2d_distance(p: *const Ge2DPoint, q: *const Ge2DPo
 ///
 /// # Safety
 /// The pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_2d_distance_squared(p: *const Ge2DPoint, q: *const Ge2DPoint) -> f32 {
+pub unsafe fn ee_ge_2d_distance_squared(p: *const Ge2DPoint, q: *const Ge2DPoint) -> f32 {
     // SAFETY: the function's contract
     unsafe { (*p).distance_to_squared(*q) }
 }
@@ -123,13 +114,7 @@ pub unsafe extern "C" fn ee_ge_2d_distance_squared(p: *const Ge2DPoint, q: *cons
 ///
 /// # Safety
 /// The pointers are valid; they may be equal.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_2d_rotate(
-    p: *const Ge2DPoint,
-    angle: f32,
-    center: *const Ge2DPoint,
-    out: *mut Ge2DPoint,
-) {
+pub unsafe fn ee_ge_2d_rotate(p: *const Ge2DPoint, angle: f32, center: *const Ge2DPoint, out: *mut Ge2DPoint) {
     // SAFETY: the function's contract (inputs copied before the store)
     unsafe {
         let r = (*p).rotated(angle, *center);
@@ -142,8 +127,7 @@ pub unsafe extern "C" fn ee_ge_2d_rotate(
 ///
 /// # Safety
 /// The pointers are valid; `push` may be called with `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_2d_interpolate(
+pub unsafe fn ee_ge_2d_interpolate(
     from: *const Ge2DPoint,
     to: *const Ge2DPoint,
     step: f32,
@@ -162,8 +146,7 @@ pub unsafe extern "C" fn ee_ge_2d_interpolate(
 ///
 /// # Safety
 /// The pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_3d_distance(p: *const Ge3DPoint, q: *const Ge3DPoint) -> f32 {
+pub unsafe fn ee_ge_3d_distance(p: *const Ge3DPoint, q: *const Ge3DPoint) -> f32 {
     // SAFETY: the function's contract
     unsafe { (*p).distance_to(*q) }
 }
@@ -172,8 +155,7 @@ pub unsafe extern "C" fn ee_ge_3d_distance(p: *const Ge3DPoint, q: *const Ge3DPo
 ///
 /// # Safety
 /// The pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_3d_distance_squared(p: *const Ge3DPoint, q: *const Ge3DPoint) -> f32 {
+pub unsafe fn ee_ge_3d_distance_squared(p: *const Ge3DPoint, q: *const Ge3DPoint) -> f32 {
     // SAFETY: the function's contract
     unsafe { (*p).distance_to_squared(*q) }
 }
@@ -182,8 +164,7 @@ pub unsafe extern "C" fn ee_ge_3d_distance_squared(p: *const Ge3DPoint, q: *cons
 ///
 /// # Safety
 /// The pointers are valid; `push` may be called with `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_3d_interpolate(
+pub unsafe fn ee_ge_3d_interpolate(
     from: *const Ge3DPoint,
     to: *const Ge3DPoint,
     step: f32,
@@ -204,8 +185,7 @@ pub unsafe extern "C" fn ee_ge_3d_interpolate(
 ///
 /// # Safety
 /// `v` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_vector_magnitude(v: *const GeVector) -> f32 {
+pub unsafe fn ee_ge_vector_magnitude(v: *const GeVector) -> f32 {
     // SAFETY: the function's contract
     unsafe { (*v).magnitude() }
 }
@@ -214,8 +194,7 @@ pub unsafe extern "C" fn ee_ge_vector_magnitude(v: *const GeVector) -> f32 {
 ///
 /// # Safety
 /// `v` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_vector_normalize(v: *mut GeVector) {
+pub unsafe fn ee_ge_vector_normalize(v: *mut GeVector) {
     // SAFETY: the function's contract
     unsafe { (*v).normalize() }
 }
@@ -224,8 +203,7 @@ pub unsafe extern "C" fn ee_ge_vector_normalize(v: *mut GeVector) {
 ///
 /// # Safety
 /// `v` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_vector_magnitude_squared(v: *const GeVector) -> f32 {
+pub unsafe fn ee_ge_vector_magnitude_squared(v: *const GeVector) -> f32 {
     // SAFETY: the function's contract
     unsafe { (*v).magnitude_squared() }
 }
@@ -234,8 +212,7 @@ pub unsafe extern "C" fn ee_ge_vector_magnitude_squared(v: *const GeVector) -> f
 ///
 /// # Safety
 /// The pointers are valid; any of them may be equal.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_vector_cross(v: *const GeVector, other: *const GeVector, out: *mut GeVector) {
+pub unsafe fn ee_ge_vector_cross(v: *const GeVector, other: *const GeVector, out: *mut GeVector) {
     // SAFETY: the function's contract
     unsafe { cross_product_raw(v, other, out) }
 }
@@ -244,8 +221,7 @@ pub unsafe extern "C" fn ee_ge_vector_cross(v: *const GeVector, other: *const Ge
 ///
 /// # Safety
 /// `out` is valid for `count` vectors.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_vector_quantized_table(out: *mut GeVector, count: usize) {
+pub unsafe fn ee_ge_vector_quantized_table(out: *mut GeVector, count: usize) {
     assert_eq!(count, QUANT_COUNT, "the quantized-vector table has 41 x 246 entries");
     // SAFETY: the function's contract
     let table = unsafe { std::slice::from_raw_parts_mut(out, count) };
@@ -257,8 +233,7 @@ pub unsafe extern "C" fn ee_ge_vector_quantized_table(out: *mut GeVector, count:
 ///
 /// # Safety
 /// `v` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_vector_quantized_index(v: *const GeVector) -> i32 {
+pub unsafe fn ee_ge_vector_quantized_index(v: *const GeVector) -> i32 {
     // SAFETY: the function's contract
     quantized_index(unsafe { *v })
 }
@@ -273,8 +248,7 @@ static QUANT_ZERO_VECTOR: GeVector = GeVector { x: 0.0, y: 0.0, z: 0.0 };
 ///
 /// # Safety
 /// `v` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_vector_quantized(v: *const GeVector) -> *const GeVector {
+pub unsafe fn ee_ge_vector_quantized(v: *const GeVector) -> *const GeVector {
     // SAFETY: the function's contract
     let index = quantized_index(unsafe { *v });
     if index >= 0 {
@@ -297,8 +271,7 @@ pub unsafe extern "C" fn ee_ge_vector_quantized(v: *const GeVector) -> *const Ge
 ///
 /// # Safety
 /// The pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_line_intersects_point(
+pub unsafe fn ee_ge_line_intersects_point(
     line: *const Ge3DLine,
     point: *const Ge3DPoint,
     tolerance: f32,
@@ -312,8 +285,7 @@ pub unsafe extern "C" fn ee_ge_line_intersects_point(
 ///
 /// # Safety
 /// The pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_line_intersects_line(
+pub unsafe fn ee_ge_line_intersects_line(
     line: *const Ge3DLine,
     other: *const Ge3DLine,
     t: *mut f32,
@@ -334,8 +306,7 @@ pub unsafe extern "C" fn ee_ge_line_intersects_line(
 ///
 /// # Safety
 /// The pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_line_intersects_2d(
+pub unsafe fn ee_ge_line_intersects_2d(
     line: *const Ge3DLine,
     other: *const Ge3DLine,
     t: *mut f32,
@@ -358,12 +329,7 @@ pub unsafe extern "C" fn ee_ge_line_intersects_2d(
 ///
 /// # Safety
 /// The pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_line_intersects_plane(
-    line: *const Ge3DLine,
-    plane: *const Ge3DPlane,
-    t: *mut f32,
-) -> bool {
+pub unsafe fn ee_ge_line_intersects_plane(line: *const Ge3DLine, plane: *const Ge3DPlane, t: *mut f32) -> bool {
     // SAFETY: the function's contract
     unsafe { put(t, (*line).intersects_plane(&*plane)) }
 }
@@ -373,8 +339,7 @@ pub unsafe extern "C" fn ee_ge_line_intersects_plane(
 ///
 /// # Safety
 /// `line` and `t` are valid; `point` is null or valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_line_solve(
+pub unsafe fn ee_ge_line_solve(
     line: *const Ge3DLine,
     axis: u32,
     value: f32,
@@ -413,8 +378,7 @@ pub unsafe extern "C" fn ee_ge_line_solve(
 ///
 /// # Safety
 /// The pointers are valid; `out` may be the storage of an input.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_plane_define(
+pub unsafe fn ee_ge_plane_define(
     p1: *const Ge3DPoint,
     p2: *const Ge3DPoint,
     p3: *const Ge3DPoint,
@@ -431,12 +395,7 @@ pub unsafe extern "C" fn ee_ge_plane_define(
 ///
 /// # Safety
 /// The pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_plane_intersects(
-    plane: *const Ge3DPlane,
-    other: *const Ge3DPlane,
-    out: *mut Ge3DLine,
-) -> bool {
+pub unsafe fn ee_ge_plane_intersects(plane: *const Ge3DPlane, other: *const Ge3DPlane, out: *mut Ge3DLine) -> bool {
     // SAFETY: the function's contract
     unsafe { put(out, (*plane).intersects(&*other)) }
 }
@@ -445,8 +404,7 @@ pub unsafe extern "C" fn ee_ge_plane_intersects(
 ///
 /// # Safety
 /// The pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_plane_side(plane: *const Ge3DPlane, point: *const Ge3DPoint, test: u32) -> bool {
+pub unsafe fn ee_ge_plane_side(plane: *const Ge3DPlane, point: *const Ge3DPoint, test: u32) -> bool {
     // SAFETY: the function's contract
     let (plane, point) = unsafe { (*plane, *point) };
     match test {
@@ -464,12 +422,7 @@ pub unsafe extern "C" fn ee_ge_plane_side(plane: *const Ge3DPlane, point: *const
 ///
 /// # Safety
 /// The pointers are valid; `out` may equal either input.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_t_compose(
-    a: *const GeTransformation,
-    b: *const GeTransformation,
-    out: *mut GeTransformation,
-) {
+pub unsafe fn ee_ge_t_compose(a: *const GeTransformation, b: *const GeTransformation, out: *mut GeTransformation) {
     // SAFETY: the function's contract (inputs copied before the store)
     unsafe {
         let c = (*a).compose(&*b);
@@ -481,8 +434,7 @@ pub unsafe extern "C" fn ee_ge_t_compose(
 ///
 /// # Safety
 /// The pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_t_apply_line(t: *const GeTransformation, line: *const Ge3DLine, out: *mut Ge3DLine) {
+pub unsafe fn ee_ge_t_apply_line(t: *const GeTransformation, line: *const Ge3DLine, out: *mut Ge3DLine) {
     // SAFETY: the function's contract
     unsafe {
         let l = (*t).apply_line(&*line);
@@ -494,8 +446,7 @@ pub unsafe extern "C" fn ee_ge_t_apply_line(t: *const GeTransformation, line: *c
 ///
 /// # Safety
 /// The pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_t_apply_plane(t: *const GeTransformation, plane: *const Ge3DPlane, out: *mut Ge3DPlane) {
+pub unsafe fn ee_ge_t_apply_plane(t: *const GeTransformation, plane: *const Ge3DPlane, out: *mut Ge3DPlane) {
     // SAFETY: the function's contract
     unsafe {
         let p = (*t).apply_plane(&*plane);
@@ -507,8 +458,7 @@ pub unsafe extern "C" fn ee_ge_t_apply_plane(t: *const GeTransformation, plane: 
 ///
 /// # Safety
 /// The pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_t_orientation(t: *const GeTransformation, out: *mut GeOrientation) {
+pub unsafe fn ee_ge_t_orientation(t: *const GeTransformation, out: *mut GeOrientation) {
     // SAFETY: the function's contract
     unsafe {
         let o = (*t).orientation();
@@ -520,8 +470,7 @@ pub unsafe extern "C" fn ee_ge_t_orientation(t: *const GeTransformation, out: *m
 ///
 /// # Safety
 /// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_t_yaw(t: *const GeTransformation) -> f32 {
+pub unsafe fn ee_ge_t_yaw(t: *const GeTransformation) -> f32 {
     // SAFETY: the function's contract
     unsafe { (*t).yaw() }
 }
@@ -530,8 +479,7 @@ pub unsafe extern "C" fn ee_ge_t_yaw(t: *const GeTransformation) -> f32 {
 ///
 /// # Safety
 /// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_t_pitch(t: *const GeTransformation) -> f32 {
+pub unsafe fn ee_ge_t_pitch(t: *const GeTransformation) -> f32 {
     // SAFETY: the function's contract
     unsafe { (*t).pitch() }
 }
@@ -540,8 +488,7 @@ pub unsafe extern "C" fn ee_ge_t_pitch(t: *const GeTransformation) -> f32 {
 ///
 /// # Safety
 /// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_t_roll(t: *const GeTransformation) -> f32 {
+pub unsafe fn ee_ge_t_roll(t: *const GeTransformation) -> f32 {
     // SAFETY: the function's contract
     unsafe { (*t).roll() }
 }
@@ -550,8 +497,7 @@ pub unsafe extern "C" fn ee_ge_t_roll(t: *const GeTransformation) -> f32 {
 ///
 /// # Safety
 /// The pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_t_distance_to_point(t: *const GeTransformation, p: *const Ge3DPoint) -> f32 {
+pub unsafe fn ee_ge_t_distance_to_point(t: *const GeTransformation, p: *const Ge3DPoint) -> f32 {
     // SAFETY: the function's contract
     unsafe { (*t).distance_to_point(*p) }
 }
@@ -560,8 +506,7 @@ pub unsafe extern "C" fn ee_ge_t_distance_to_point(t: *const GeTransformation, p
 ///
 /// # Safety
 /// The pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_t_distance_squared_to_point(t: *const GeTransformation, p: *const Ge3DPoint) -> f32 {
+pub unsafe fn ee_ge_t_distance_squared_to_point(t: *const GeTransformation, p: *const Ge3DPoint) -> f32 {
     // SAFETY: the function's contract
     unsafe { (*t).distance_squared_to_point(*p) }
 }
@@ -570,8 +515,7 @@ pub unsafe extern "C" fn ee_ge_t_distance_squared_to_point(t: *const GeTransform
 ///
 /// # Safety
 /// The pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_t_distance_to(t: *const GeTransformation, other: *const GeTransformation) -> f32 {
+pub unsafe fn ee_ge_t_distance_to(t: *const GeTransformation, other: *const GeTransformation) -> f32 {
     // SAFETY: the function's contract
     unsafe { (*t).distance_to(&*other) }
 }
@@ -580,11 +524,7 @@ pub unsafe extern "C" fn ee_ge_t_distance_to(t: *const GeTransformation, other: 
 ///
 /// # Safety
 /// The pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_t_distance_squared_to(
-    t: *const GeTransformation,
-    other: *const GeTransformation,
-) -> f32 {
+pub unsafe fn ee_ge_t_distance_squared_to(t: *const GeTransformation, other: *const GeTransformation) -> f32 {
     // SAFETY: the function's contract
     unsafe { (*t).distance_squared_to(&*other) }
 }
@@ -593,8 +533,7 @@ pub unsafe extern "C" fn ee_ge_t_distance_squared_to(
 ///
 /// # Safety
 /// The pointers are valid; they may be equal.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_t_make_inverse(t: *const GeTransformation, out: *mut GeTransformation) {
+pub unsafe fn ee_ge_t_make_inverse(t: *const GeTransformation, out: *mut GeTransformation) {
     // SAFETY: the function's contract
     unsafe { make_inverse_raw(t, out) }
 }
@@ -603,12 +542,7 @@ pub unsafe extern "C" fn ee_ge_t_make_inverse(t: *const GeTransformation, out: *
 ///
 /// # Safety
 /// The pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_t_make_look_at(
-    t: *mut GeTransformation,
-    eye: *const Ge3DPoint,
-    target: *const Ge3DPoint,
-) {
+pub unsafe fn ee_ge_t_make_look_at(t: *mut GeTransformation, eye: *const Ge3DPoint, target: *const Ge3DPoint) {
     // SAFETY: the function's contract (inputs copied before the store)
     unsafe {
         let (eye, target) = (*eye, *target);
@@ -622,8 +556,7 @@ pub unsafe extern "C" fn ee_ge_t_make_look_at(
 ///
 /// # Safety
 /// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_t_normalize(t: *mut GeTransformation) {
+pub unsafe fn ee_ge_t_normalize(t: *mut GeTransformation) {
     // SAFETY: the function's contract
     unsafe { (*t).normalize() }
 }
@@ -632,8 +565,7 @@ pub unsafe extern "C" fn ee_ge_t_normalize(t: *mut GeTransformation) {
 ///
 /// # Safety
 /// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_t_revolve(t: *mut GeTransformation, yaw: f32, pitch: f32, roll: f32) {
+pub unsafe fn ee_ge_t_revolve(t: *mut GeTransformation, yaw: f32, pitch: f32, roll: f32) {
     // SAFETY: the function's contract
     unsafe { (*t).revolve(yaw, pitch, roll) }
 }
@@ -642,8 +574,7 @@ pub unsafe extern "C" fn ee_ge_t_revolve(t: *mut GeTransformation, yaw: f32, pit
 ///
 /// # Safety
 /// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_t_rotate(t: *mut GeTransformation, yaw: f32, pitch: f32, roll: f32) {
+pub unsafe fn ee_ge_t_rotate(t: *mut GeTransformation, yaw: f32, pitch: f32, roll: f32) {
     // SAFETY: the function's contract
     unsafe { (*t).rotate(yaw, pitch, roll) }
 }
@@ -652,8 +583,7 @@ pub unsafe extern "C" fn ee_ge_t_rotate(t: *mut GeTransformation, yaw: f32, pitc
 ///
 /// # Safety
 /// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_t_scale(t: *mut GeTransformation, x: f32, y: f32, z: f32) {
+pub unsafe fn ee_ge_t_scale(t: *mut GeTransformation, x: f32, y: f32, z: f32) {
     // SAFETY: the function's contract
     unsafe { (*t).scale(x, y, z) }
 }
@@ -662,14 +592,7 @@ pub unsafe extern "C" fn ee_ge_t_scale(t: *mut GeTransformation, x: f32, y: f32,
 ///
 /// # Safety
 /// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_t_set_orientation(
-    t: *mut GeTransformation,
-    order: u32,
-    yaw: f32,
-    pitch: f32,
-    roll: f32,
-) {
+pub unsafe fn ee_ge_t_set_orientation(t: *mut GeTransformation, order: u32, yaw: f32, pitch: f32, roll: f32) {
     let order = match order {
         0 => RotationOrder::Pry,
         1 => RotationOrder::Pyr,
@@ -686,8 +609,7 @@ pub unsafe extern "C" fn ee_ge_t_set_orientation(
 ///
 /// # Safety
 /// `o` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_orientation_normalize(o: *mut GeOrientation) {
+pub unsafe fn ee_ge_orientation_normalize(o: *mut GeOrientation) {
     // SAFETY: the function's contract
     unsafe { (*o).normalize() }
 }
@@ -696,8 +618,7 @@ pub unsafe extern "C" fn ee_ge_orientation_normalize(o: *mut GeOrientation) {
 ///
 /// # Safety
 /// The pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_quat_from(t: *const GeTransformation, out: *mut GeQuaternion) {
+pub unsafe fn ee_ge_quat_from(t: *const GeTransformation, out: *mut GeQuaternion) {
     // SAFETY: the function's contract
     unsafe {
         let q = GeQuaternion::from_transformation(&*t);
@@ -709,8 +630,7 @@ pub unsafe extern "C" fn ee_ge_quat_from(t: *const GeTransformation, out: *mut G
 ///
 /// # Safety
 /// The pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_quat_to(q: *const GeQuaternion, out: *mut GeTransformation) {
+pub unsafe fn ee_ge_quat_to(q: *const GeQuaternion, out: *mut GeTransformation) {
     // SAFETY: the function's contract
     unsafe {
         let t = (*q).to_transformation();
@@ -722,8 +642,7 @@ pub unsafe extern "C" fn ee_ge_quat_to(q: *const GeQuaternion, out: *mut GeTrans
 ///
 /// # Safety
 /// `q` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_quat_normalize(q: *mut GeQuaternion) {
+pub unsafe fn ee_ge_quat_normalize(q: *mut GeQuaternion) {
     // SAFETY: the function's contract
     unsafe { (*q).normalize() }
 }
@@ -732,13 +651,7 @@ pub unsafe extern "C" fn ee_ge_quat_normalize(q: *mut GeQuaternion) {
 ///
 /// # Safety
 /// The pointers are valid; `out` may equal either input.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_quat_slerp(
-    q: *const GeQuaternion,
-    target: *const GeQuaternion,
-    t: f32,
-    out: *mut GeQuaternion,
-) {
+pub unsafe fn ee_ge_quat_slerp(q: *const GeQuaternion, target: *const GeQuaternion, t: f32, out: *mut GeQuaternion) {
     // SAFETY: the function's contract (inputs copied before the store)
     unsafe {
         let r = (*q).slerp(&*target, t);
@@ -752,8 +665,7 @@ pub unsafe extern "C" fn ee_ge_quat_slerp(
 ///
 /// # Safety
 /// `b` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_bbox_compute_dimensions(b: *mut GeBoundingBox) {
+pub unsafe fn ee_ge_bbox_compute_dimensions(b: *mut GeBoundingBox) {
     // SAFETY: the function's contract
     unsafe { (*b).compute_dimensions() }
 }
@@ -762,8 +674,7 @@ pub unsafe extern "C" fn ee_ge_bbox_compute_dimensions(b: *mut GeBoundingBox) {
 ///
 /// # Safety
 /// The pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_bbox_contains(b: *const GeBoundingBox, p: *const Ge3DPoint) -> bool {
+pub unsafe fn ee_ge_bbox_contains(b: *const GeBoundingBox, p: *const Ge3DPoint) -> bool {
     // SAFETY: the function's contract
     unsafe { (*b).contains(*p) }
 }
@@ -772,8 +683,7 @@ pub unsafe extern "C" fn ee_ge_bbox_contains(b: *const GeBoundingBox, p: *const 
 ///
 /// # Safety
 /// The pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_bbox_intersects(b: *const GeBoundingBox, other: *const GeBoundingBox) -> bool {
+pub unsafe fn ee_ge_bbox_intersects(b: *const GeBoundingBox, other: *const GeBoundingBox) -> bool {
     // SAFETY: the function's contract
     unsafe { (*b).intersects(&*other) }
 }
@@ -782,12 +692,7 @@ pub unsafe extern "C" fn ee_ge_bbox_intersects(b: *const GeBoundingBox, other: *
 ///
 /// # Safety
 /// The pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_bbox_intersects_line(
-    b: *const GeBoundingBox,
-    line: *const Ge3DLine,
-    distance: *mut f32,
-) -> bool {
+pub unsafe fn ee_ge_bbox_intersects_line(b: *const GeBoundingBox, line: *const Ge3DLine, distance: *mut f32) -> bool {
     // SAFETY: the function's contract
     unsafe {
         let (hit, d) = (*b).intersects_line(&*line);
@@ -800,12 +705,7 @@ pub unsafe extern "C" fn ee_ge_bbox_intersects_line(
 ///
 /// # Safety
 /// The pointers are valid; `out` may equal `b`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_bbox_transform(
-    b: *const GeBoundingBox,
-    t: *const GeTransformation,
-    out: *mut GeBoundingBox,
-) {
+pub unsafe fn ee_ge_bbox_transform(b: *const GeBoundingBox, t: *const GeTransformation, out: *mut GeBoundingBox) {
     // SAFETY: the function's contract (inputs copied before the store)
     unsafe {
         let o = (*b).transform(&*t);
@@ -817,8 +717,7 @@ pub unsafe extern "C" fn ee_ge_bbox_transform(
 ///
 /// # Safety
 /// The pointers are valid; they may be equal.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_rect_and_in_place(r: *mut GeRectangle, other: *const GeRectangle) -> bool {
+pub unsafe fn ee_ge_rect_and_in_place(r: *mut GeRectangle, other: *const GeRectangle) -> bool {
     // SAFETY: the function's contract (inputs copied before the store)
     unsafe {
         let other = *other;
@@ -833,12 +732,7 @@ pub unsafe extern "C" fn ee_ge_rect_and_in_place(r: *mut GeRectangle, other: *co
 ///
 /// # Safety
 /// The pointers are valid; `out` may equal either input.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_rect_and(
-    r: *const GeRectangle,
-    other: *const GeRectangle,
-    out: *mut GeRectangle,
-) -> bool {
+pub unsafe fn ee_ge_rect_and(r: *const GeRectangle, other: *const GeRectangle, out: *mut GeRectangle) -> bool {
     // SAFETY: the function's contract (inputs copied before the store)
     unsafe { put(out, (*r).and(&*other)) }
 }
@@ -848,8 +742,7 @@ pub unsafe extern "C" fn ee_ge_rect_and(
 ///
 /// # Safety
 /// The pointers are valid; `push` may be called with `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_rect_remove_intersecting(
+pub unsafe fn ee_ge_rect_remove_intersecting(
     r: *const GeRectangle,
     other: *const GeRectangle,
     existing: usize,

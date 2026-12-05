@@ -205,8 +205,7 @@ fn game_string_op(op: EeWonLobbyPopupOp) -> Option<EeWonLobbyPopupOp> {
 }
 
 /// `string_row` for the drivers: the row, or -1.
-#[no_mangle]
-pub extern "C" fn ee_won_lobbypopup_string_row(s: isize) -> i32 {
+pub fn ee_won_lobbypopup_string_row(s: isize) -> i32 {
     string_row(s).map_or(-1, |r| r as i32)
 }
 
@@ -606,18 +605,17 @@ pub fn ee_won_lobbypopup_free(p: *mut EeWonLobbyPopup) {
 ///
 /// # Safety
 /// `a` a live ComponentEvent for the event.
-unsafe extern "C" fn popup_layer(
+fn popup_layer(
     _me: *mut c_void,
     obj: *mut c_void,
     k: ee_won_gui::compobj::EeWonCompCall,
     a: isize,
     _b: isize,
     _c: isize,
-    done: *mut bool,
+    done: &mut bool,
 ) -> isize {
     if k != ee_won_gui::compobj::EeWonCompCall::HandleEvent {
-        // SAFETY: the dispatch's flag
-        unsafe { *done = false };
+        *done = false;
         return 0;
     }
     // SAFETY: a live ComponentEvent: its record at `mEv`
@@ -629,7 +627,7 @@ unsafe extern "C" fn popup_layer(
 }
 
 /// The popup's free at its component's end: its layer popped, then its Rust object.
-unsafe fn popup_sub_free(c: isize, obj: isize) {
+fn popup_sub_free(c: isize, obj: isize) {
     ee_won_gui::compkind::pop(c, Some(popup_layer));
     ee_won_lobbypopup_free(obj as *mut EeWonLobbyPopup);
 }

@@ -21,7 +21,7 @@ pub mod socket;
 pub mod thread;
 
 #[cfg(unix)]
-mod last_error;
+pub(crate) mod last_error;
 #[cfg(unix)]
 mod native_path;
 #[cfg(any(unix, test))]

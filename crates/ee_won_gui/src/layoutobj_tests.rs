@@ -92,7 +92,7 @@ fn release(t: *mut Shell) {
     }
 }
 
-unsafe extern "C" fn host(_comp: *mut c_void, op: Op, a: isize, b: isize, c: isize, _d: isize) -> isize {
+fn host(_comp: *mut c_void, op: Op, a: isize, b: isize, c: isize, _d: isize) -> isize {
     let k = a as usize;
     match op {
         Op::ChildSetPos => {

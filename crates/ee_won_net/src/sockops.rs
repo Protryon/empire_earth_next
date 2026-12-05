@@ -894,8 +894,7 @@ macro_rules! op {
 ///
 /// # Safety
 /// As `ee_won_socketop_new`, `ee_won_socketop_set_socket` and `ee_won_socketop_init_kind`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_new_kind(
+pub unsafe fn ee_won_socketop_new_kind(
     op: *mut c_void,
     core: *const crate::cppcore::EeWonCoreHooks,
     kind: EeWonCoreSocketOp,
@@ -916,24 +915,21 @@ pub unsafe extern "C" fn ee_won_socketop_new_kind(
 ///
 /// # Safety
 /// As `ee_won_socketop_init_send`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_duplicate(o: *const EeWonSocketOp) -> *mut c_void {
+pub unsafe fn ee_won_socketop_duplicate(o: *const EeWonSocketOp) -> *mut c_void {
     op!(o).duplicate()
 }
 /// The op class's `Start`.
 ///
 /// # Safety
 /// As `ee_won_socketop_init_send`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_start(o: *const EeWonSocketOp, timing: OpTiming) -> std::ffi::c_long {
+pub unsafe fn ee_won_socketop_start(o: *const EeWonSocketOp, timing: OpTiming) -> std::ffi::c_long {
     op!(o).op_start(timing) as std::ffi::c_long
 }
 /// The op class's `Continue`.
 ///
 /// # Safety
 /// As `ee_won_socketop_init_send`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_continue(o: *const EeWonSocketOp, timing: OpTiming) -> std::ffi::c_long {
+pub unsafe fn ee_won_socketop_continue(o: *const EeWonSocketOp, timing: OpTiming) -> std::ffi::c_long {
     op!(o).op_continue(timing) as std::ffi::c_long
 }
 /// `SocketOp::CleanupHook` (2b60c0, R6 WON lobby and network round 37): the op `cpp_op` (the C++ `SocketOp*`) leaves
@@ -942,12 +938,7 @@ pub unsafe extern "C" fn ee_won_socketop_continue(o: *const EeWonSocketOp, timin
 ///
 /// # Safety
 /// As `ee_won_socketop_init_send`; `cpp_op` is the object's C++ op.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_cleanup(
-    o: *const EeWonSocketOp,
-    cpp_op: *mut c_void,
-    status: std::ffi::c_long,
-) {
+pub unsafe fn ee_won_socketop_cleanup(o: *const EeWonSocketOp, cpp_op: *mut c_void, status: std::ffi::c_long) {
     // a body's class overrides it (SendFileOp's closed its file, without the base's)
     if let Some(b) = op!(o).body() {
         // SAFETY: as `op_start`
@@ -964,24 +955,21 @@ pub unsafe extern "C" fn ee_won_socketop_cleanup(
 ///
 /// # Safety
 /// As `ee_won_socketop_init_send`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_received(o: *const EeWonSocketOp) -> *mut c_void {
+pub unsafe fn ee_won_socketop_received(o: *const EeWonSocketOp) -> *mut c_void {
     op!(o).received() as *mut c_void
 }
 /// `RecvMsgOp::GetMsg`: a borrowed `ByteBuffer*`.
 ///
 /// # Safety
 /// As `ee_won_socketop_init_send`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_message(o: *const EeWonSocketOp) -> *mut c_void {
+pub unsafe fn ee_won_socketop_message(o: *const EeWonSocketOp) -> *mut c_void {
     op!(o).message() as *mut c_void
 }
 /// `ConnectOp::GetAddr` / `RecvBytesFromOp::GetAddr`: a new value (the C++ `IPAddr` adopts it).
 ///
 /// # Safety
 /// As `ee_won_socketop_init_send`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_address(o: *const EeWonSocketOp) -> *mut EeWonIpAddr {
+pub unsafe fn ee_won_socketop_address(o: *const EeWonSocketOp) -> *mut EeWonIpAddr {
     Box::into_raw(Box::new(op!(o).address()))
 }
 

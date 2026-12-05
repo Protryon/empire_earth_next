@@ -22,6 +22,7 @@ use ee_base::plat_sys::thread::imp as plat;
 
 use crate::asyncop::{OpHandle, OpQueue, PumpPlan, QueueResult, TimerQueue};
 use crate::ops;
+use crate::platlock::{Held, PlatLock, PlatSignal};
 
 /// `ThreadPriority_Normal` (the enum: Highest, High, Normal, Low, Lowest).
 pub const EE_WON_THREAD_PRIORITY_NORMAL: i32 = 2;
@@ -34,24 +35,6 @@ pub fn platform_priority(priority: i32) -> i32 {
         3 => PLAT_PRIORITY_BELOW_NORMAL,
         4 => PLAT_PRIORITY_LOWEST,
         _ => PLAT_PRIORITY_NORMAL,
-    }
-}
-
-/// A recursive platform lock held for a scope.
-struct Locked(*mut plat::PlatMutex);
-
-impl Locked {
-    fn new(m: *mut plat::PlatMutex) -> Locked {
-        // SAFETY: `m` is the owner's live mutex
-        unsafe { plat::PlatMutexLock(m) };
-        Locked(m)
-    }
-}
-
-impl Drop for Locked {
-    fn drop(&mut self) {
-        // SAFETY: locked in `new`
-        unsafe { plat::PlatMutexUnlock(self.0) };
     }
 }
 
@@ -73,7 +56,7 @@ pub struct EeWonThread {
     running: AtomicBool,
     auto_delete: AtomicBool,
     priority: AtomicI32,
-    signal: *mut plat::PlatEvent,
+    signal: PlatSignal,
     handle: AtomicPtr<plat::PlatThread>,
     thread_id: AtomicU32,
     body: EeWonThreadBody,
@@ -82,8 +65,6 @@ pub struct EeWonThread {
 // SAFETY: the fields are atomics or platform handles made for use across threads; `body` is the C++ object's
 // entry, called only on the thread this object starts
 unsafe impl Send for EeWonThread {}
-// SAFETY: as Send
-unsafe impl Sync for EeWonThread {}
 
 unsafe extern "C" fn thread_main(parameter: *mut c_void) -> u32 {
     // SAFETY: `start` passes the live object; the C++ owner outlives the thread unless it auto-deletes, which
@@ -114,8 +95,7 @@ impl EeWonThread {
             running: AtomicBool::new(false),
             auto_delete: AtomicBool::new(false),
             priority: AtomicI32::new(EE_WON_THREAD_PRIORITY_NORMAL),
-            // SAFETY: plain platform call
-            signal: unsafe { plat::PlatEventCreate(0, 0) },
+            signal: PlatSignal::new(),
             handle: AtomicPtr::new(null_mut()),
             thread_id: AtomicU32::new(0),
             body,
@@ -169,14 +149,12 @@ impl EeWonThread {
 
     /// `Signal`.
     pub fn signal(&self) {
-        // SAFETY: the object's event
-        unsafe { plat::PlatEventSet(self.signal) };
+        self.signal.set();
     }
 
     /// `mSignalEvent.WaitFor`: true when signalled.
     pub fn wait_signal(&self, milliseconds: u32) -> bool {
-        // SAFETY: the object's event
-        unsafe { plat::PlatEventWait(self.signal, milliseconds) == 0 }
+        self.signal.wait(milliseconds)
     }
 
     /// `InThisThread`.
@@ -219,13 +197,11 @@ impl EeWonThread {
 
 impl Drop for EeWonThread {
     fn drop(&mut self) {
-        // SAFETY: the object's event and thread handles (the C++ never closed the thread's)
-        unsafe {
-            plat::PlatEventDestroy(self.signal);
-            let h = self.handle.load(Ordering::SeqCst);
-            if !h.is_null() {
-                plat::PlatThreadClose(h);
-            }
+        // the thread's handle (the C++ never closed it); the event is the signal's own
+        let h = self.handle.load(Ordering::SeqCst);
+        if !h.is_null() {
+            // SAFETY: the object's thread handle, closed once
+            unsafe { plat::PlatThreadClose(h) };
         }
     }
 }
@@ -254,7 +230,7 @@ struct TimerState {
 /// `TimerThread`: the deadline queue (holding a reference per op, taken by the C++ before `add`), its lock, the
 /// signal and the thread that pumps it.
 pub struct EeWonTimerThread {
-    lock: *mut plat::PlatMutex,
+    lock: PlatLock,
     state: std::cell::UnsafeCell<TimerState>,
     hooks: EeWonTimerHooks,
     thread: EeWonThread,
@@ -262,8 +238,6 @@ pub struct EeWonTimerThread {
 
 // SAFETY: `state` is touched only under `lock`; the rest are platform handles and atomics
 unsafe impl Send for EeWonTimerThread {}
-// SAFETY: as Send
-unsafe impl Sync for EeWonTimerThread {}
 
 unsafe extern "C" fn timer_thread_run(context: *mut c_void) {
     // SAFETY: the timer thread passes itself
@@ -276,7 +250,7 @@ impl EeWonTimerThread {
     pub fn new(hooks: EeWonTimerHooks) -> Box<EeWonTimerThread> {
         let mut t = Box::new(EeWonTimerThread {
             // SAFETY: plain platform call
-            lock: unsafe { plat::PlatMutexCreate() },
+            lock: PlatLock::new(),
             state: std::cell::UnsafeCell::new(TimerState { queue: TimerQueue::new(), keys: BTreeMap::new() }),
             hooks,
             thread: EeWonThread::new(EeWonThreadBody { run: None, destroy: None, context: null_mut() }),
@@ -287,7 +261,7 @@ impl EeWonTimerThread {
     }
 
     #[allow(clippy::mut_from_ref)]
-    fn state(&self, _held: &Locked) -> &mut TimerState {
+    fn state(&self, _held: &Held) -> &mut TimerState {
         // SAFETY: the lock is held (the guard proves it), and the lock is recursive only for the callbacks, which
         // re-enter through `add`/`remove` after the caller's borrow ended
         unsafe { &mut *self.state.get() }
@@ -303,7 +277,7 @@ impl EeWonTimerThread {
     /// `AddTimerOp`: the op times out after `timeout` ms; true when it was queued already (its earlier entry is
     /// gone: the C++ releases that entry's reference).
     pub fn add(&self, op: OpHandle, timeout: u32) -> bool {
-        let held = Locked::new(self.lock);
+        let held = self.lock.hold();
         let s = self.state(&held);
         let replaced = match s.keys.remove(&op) {
             Some(k) => s.queue.remove(k).is_some(),
@@ -318,7 +292,7 @@ impl EeWonTimerThread {
 
     /// `RemoveTimerOp`: true when the op was queued (the C++ releases the entry's reference).
     pub fn remove(&self, op: OpHandle) -> bool {
-        let held = Locked::new(self.lock);
+        let held = self.lock.hold();
         let s = self.state(&held);
         match s.keys.remove(&op) {
             Some(k) => s.queue.remove(k).is_some(),
@@ -328,7 +302,7 @@ impl EeWonTimerThread {
 
     /// `Pump`: every due op's `due` hook, under the lock, in deadline order.
     pub fn pump(&self) {
-        let held = Locked::new(self.lock);
+        let held = self.lock.hold();
         let due = {
             let s = self.state(&held);
             let due = s.queue.pump(ops::tick());
@@ -344,7 +318,7 @@ impl EeWonTimerThread {
 
     /// `PurgeOps`: every queued op's `purged` hook, under the lock.
     pub fn purge(&self) {
-        let held = Locked::new(self.lock);
+        let held = self.lock.hold();
         let gone = {
             let s = self.state(&held);
             s.keys.clear();
@@ -357,13 +331,13 @@ impl EeWonTimerThread {
 
     /// `GetWaitTime`.
     pub fn wait_time(&self) -> u32 {
-        let held = Locked::new(self.lock);
+        let held = self.lock.hold();
         self.state(&held).queue.wait_time()
     }
 
     /// The number of ops queued.
     pub fn len(&self) -> usize {
-        let held = Locked::new(self.lock);
+        let held = self.lock.hold();
         self.state(&held).queue.len()
     }
 
@@ -374,7 +348,7 @@ impl EeWonTimerThread {
     /// `ThreadFunc`: waits for the next deadline or a signal and pumps, until stopped.
     fn thread_func(&self) {
         {
-            let held = Locked::new(self.lock);
+            let held = self.lock.hold();
             self.state(&held).queue.set_last_tick(ops::tick());
         }
         loop {
@@ -411,8 +385,6 @@ impl Drop for EeWonTimerThread {
     fn drop(&mut self) {
         // `~TimerThread`: every pending op killed first
         self.purge();
-        // SAFETY: the object's lock; no thread uses it any more
-        unsafe { plat::PlatMutexDestroy(self.lock) };
     }
 }
 
@@ -443,8 +415,8 @@ struct ContainerState {
 
 /// `AsyncOpContainer`: the queue of ops (a reference each), the op being pumped, the lock and the signal.
 pub struct EeWonOpContainer {
-    lock: *mut plat::PlatMutex,
-    signal: *mut plat::PlatEvent,
+    lock: PlatLock,
+    signal: PlatSignal,
     state: std::cell::UnsafeCell<ContainerState>,
     hooks: EeWonContainerHooks,
 }
@@ -452,15 +424,12 @@ pub struct EeWonOpContainer {
 // SAFETY: `state` is touched under `lock` (the purge as the C++ did: by the owner's thread); handles are the
 // platform's
 unsafe impl Send for EeWonOpContainer {}
-// SAFETY: as Send
-unsafe impl Sync for EeWonOpContainer {}
 
 impl EeWonOpContainer {
     pub fn new(hooks: EeWonContainerHooks) -> EeWonOpContainer {
         EeWonOpContainer {
-            // SAFETY: plain platform calls
-            lock: unsafe { plat::PlatMutexCreate() },
-            signal: unsafe { plat::PlatEventCreate(0, 0) },
+            lock: PlatLock::new(),
+            signal: PlatSignal::new(),
             state: std::cell::UnsafeCell::new(ContainerState { queue: OpQueue::new(), current: 0, purging: false }),
             hooks,
         }
@@ -496,7 +465,7 @@ impl EeWonOpContainer {
     /// `QueueOp`: queues the op (not the one being pumped unless it still runs) with a reference; the first entry
     /// signals.
     pub fn queue(&self, op: OpHandle) {
-        let _held = Locked::new(self.lock);
+        let _held = self.lock.hold();
         let current = self.state().current;
         let current_pending = current != 0 && self.ask(self.hooks.is_pending, current);
         let purging = self.state().purging;
@@ -506,8 +475,7 @@ impl EeWonOpContainer {
         }
         self.call(self.hooks.add_ref, op);
         if result == QueueResult::QueuedSignal {
-            // SAFETY: the object's event
-            unsafe { plat::PlatEventSet(self.signal) };
+            self.signal.set();
         }
     }
 
@@ -528,21 +496,18 @@ impl EeWonOpContainer {
     /// `Pump`: waits up to `wait` ms for work when the plan says so, then runs and completes queued ops until
     /// `max_ops` ran or the time is up.
     pub fn pump(&self, wait: u32, max_ops: i32) {
-        let held = Locked::new(self.lock);
+        // the lock is held once by this call (the pump is not re-entered from an op)
+        let mut held = self.lock.hold();
         let queued = self.state().queue.len();
         let mut plan = PumpPlan::new(ops::tick(), wait, max_ops, queued);
         if plan.should_wait(queued) {
-            // SAFETY: the lock is held once by this call (the pump is not re-entered from an op)
-            unsafe { plat::PlatMutexUnlock(self.lock) };
-            // SAFETY: the object's event
-            unsafe { plat::PlatEventWait(self.signal, wait) };
-            // SAFETY: as above
-            unsafe { plat::PlatMutexLock(self.lock) };
+            held.leave();
+            self.signal.wait(wait);
+            held.enter();
         }
         while let Some(op) = self.state().queue.pop() {
             self.set_current(op);
-            // SAFETY: held above; re-taken below
-            unsafe { plat::PlatMutexUnlock(self.lock) };
+            held.leave();
             if self.ask(self.hooks.is_pending, op) {
                 self.call(self.hooks.start_run_async, op);
             }
@@ -550,8 +515,7 @@ impl EeWonOpContainer {
                 self.call(self.hooks.complete, op);
             }
             self.set_current(0);
-            // SAFETY: as above
-            unsafe { plat::PlatMutexLock(self.lock) };
+            held.enter();
             if !plan.go_on(ops::tick()) {
                 break;
             }
@@ -562,7 +526,7 @@ impl EeWonOpContainer {
 
     /// The number of ops queued.
     pub fn len(&self) -> usize {
-        let _held = Locked::new(self.lock);
+        let _held = self.lock.hold();
         self.state().queue.len()
     }
 
@@ -585,11 +549,6 @@ impl Drop for EeWonOpContainer {
         // `~AsyncOpContainer`: every queued op killed and completed, then the current op's reference
         self.purge();
         self.set_current(0);
-        // SAFETY: the object's handles; nothing uses them any more
-        unsafe {
-            plat::PlatEventDestroy(self.signal);
-            plat::PlatMutexDestroy(self.lock);
-        }
     }
 }
 

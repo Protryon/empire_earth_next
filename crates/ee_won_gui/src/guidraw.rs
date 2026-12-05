@@ -405,11 +405,8 @@ pub fn stretch_paint(
     p.ops
 }
 
-/// # Safety
-/// `out` has room for `cap` operations (or is NULL).
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_gui_draw_stretch_paint(
+pub fn ee_won_gui_draw_stretch_paint(
     skip_center: bool,
     left: i32,
     right: i32,

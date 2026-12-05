@@ -159,25 +159,21 @@ pub fn can_add_friend(count: usize) -> bool {
 // ---- the C ABI
 
 /// `room_spec`; a negative group is none.
-#[no_mangle]
-pub extern "C" fn ee_won_routing_room_spec(id: u16, chat_group: i32, game_group: i32) -> i32 {
+pub fn ee_won_routing_room_spec(id: u16, chat_group: i32, game_group: i32) -> i32 {
     let g = |v: i32| u16::try_from(v).ok();
     room_spec(id, g(chat_group), g(game_group))
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_routing_group_of_spec(spec: i32) -> i32 {
+pub fn ee_won_routing_group_of_spec(spec: i32) -> i32 {
     group_of_spec(spec)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_routing_ping_ceiling(have_config: bool, config_ceiling: u16) -> u16 {
+pub fn ee_won_routing_ping_ceiling(have_config: bool, config_ceiling: u16) -> u16 {
     ping_ceiling(have_config, config_ceiling)
 }
 
 #[allow(clippy::too_many_arguments)]
-#[no_mangle]
-pub extern "C" fn ee_won_routing_quick_play_rank(
+pub fn ee_won_routing_quick_play_rank(
     password: bool,
     ask_to_join: bool,
     can_join: bool,
@@ -190,8 +186,7 @@ pub extern "C" fn ee_won_routing_quick_play_rank(
     quick_play_rank(password, ask_to_join, can_join, ping, skill, wanted, ping_limit, ceiling)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_routing_should_locate_friend(
+pub fn ee_won_routing_should_locate_friend(
     locating: bool,
     on_current_server: bool,
     server_count: usize,
@@ -202,8 +197,7 @@ pub extern "C" fn ee_won_routing_should_locate_friend(
     should_locate_friend(locating, on_current_server, server_count, connected, now, last_locate)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_routing_can_add_friend(count: usize) -> bool {
+pub fn ee_won_routing_can_add_friend(count: usize) -> bool {
     can_add_friend(count)
 }
 

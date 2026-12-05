@@ -24,12 +24,11 @@ fn set(f: Mf, v: isize) -> String {
 }
 
 /// A shell of `kind` made with `args` over the scripted host, on a 40 x 20 component.
-fn made(kind: EeWonShellKind, args: [isize; 3]) -> (*mut EeWonShell, crate::compmem::FilledWorld) {
+fn made(kind: EeWonShellKind, args: [isize; 3]) -> (crate::handles::Handle<EeWonShell>, crate::compmem::FilledWorld) {
     let w = crate::compmem::filled_world(|_| crate::compmem::block(0, 0, 40, 20));
     let s = ee_won_shell_new(kind, 0x5e20 as *mut c_void, std::ptr::null_mut(), Some(host));
     take();
-    // SAFETY: the shell just made
-    unsafe { ee_won_shell_init(s, args[0], args[1], args[2]) };
+    ee_won_shell_init(s, args[0], args[1], args[2]);
     (s, w)
 }
 
@@ -45,8 +44,7 @@ fn the_buttons_constructors() {
         btn(Bc::SetButtonFlags, 0x400, 1),
     ];
     assert_eq!(take(), init);
-    // SAFETY: made above
-    unsafe {
+    {
         ee_won_shell_init(s, 0x1234, 0, 0);
         let mut text = init.clone();
         text.push("WrapSetText 4660 0 0 0".into());
@@ -59,8 +57,7 @@ fn the_buttons_constructors() {
     let mut header = init.clone();
     header.extend([comp(Cc::SetFlags, 8, 0), msb(M::IncrementHorzTextPad, 2, 0, 0), msb(M::SetHorzAlign, 0, 0, 0)]);
     assert_eq!(take(), header);
-    // SAFETY: made above
-    unsafe { ee_won_shell_free(s) };
+    ee_won_shell_free(s);
 }
 
 #[test]
@@ -76,8 +73,7 @@ fn the_labels_and_tabs_constructors() {
     let mut d = pads.to_vec();
     d.extend([set(Mf::HAlign, 0), btn(Bc::SetButtonFlags, 0x200, 1)]);
     assert_eq!(take(), d);
-    // SAFETY: made above
-    unsafe {
+    {
         ee_won_shell_init(s, 0x55, 0, 0);
         let mut t = pads.to_vec();
         t.extend([btn(Bc::SetButtonFlags, 0x200, 1), btn(Bc::SetText, 0x55, 1), comp(Cc::SetDesiredSize, 0, 0)]);
@@ -88,8 +84,7 @@ fn the_labels_and_tabs_constructors() {
     let (s, _w) = made(EeWonShellKind::MsTabButton, [0, 1, 3]);
     assert_eq!(take(), [set(Mf::Transparent, 0), btn(Bc::SetButtonFlags, 0x48, 1), set(Mf::VAlign, 1)]);
     // its desired size: the base's plus 16 by 5 and the lower amount (the op's)
-    // SAFETY: made above; two live ints
-    unsafe {
+    {
         ee_won_shell_op(s, EeWonShellOp::SetLowerAmount, 4, 0);
         let (mut w, mut h) = (10i32, 11i32);
         let (pw, ph) = (&mut w as *mut i32 as isize, &mut h as *mut i32 as isize);
@@ -104,20 +99,16 @@ fn the_labels_and_tabs_constructors() {
 fn the_arrows_frames_and_plain_ones() {
     let (s, _w) = made(EeWonShellKind::MaxSplitterButton, [1, 0, 0]);
     assert_eq!(take(), [btn(Bc::SetButtonFlags, 2, 1), comp(Cc::SetSize, 15, 15), btn(Bc::SetButtonFlags, 2, 0)]);
-    // SAFETY: made above
-    unsafe { ee_won_shell_free(s) };
+    ee_won_shell_free(s);
     let (s, _w) = made(EeWonShellKind::Ms3DFrame, [1, 1, 0]);
     assert_eq!(take(), [comp(Cc::SetFlags, 0x800, 1)]);
-    // SAFETY: made above
-    unsafe { ee_won_shell_free(s) };
+    ee_won_shell_free(s);
     let (s, _w) = made(EeWonShellKind::MsCloseButton, [0, 0, 0]);
     assert_eq!(take(), [comp(Cc::SetSize, 16, 14)]);
-    // SAFETY: made above
-    unsafe { ee_won_shell_free(s) };
+    ee_won_shell_free(s);
     let (s, _w) = made(EeWonShellKind::MsSeperator, [6, 0, 0]);
     assert_eq!(take(), [comp(Cc::SetSize, 40, 6)]);
-    // SAFETY: made above; the paint: the base's, then two etched lines across the middle
-    unsafe {
+    {
         ee_won_shell_virtual(s, EeWonShellVirt::Paint, 3, 0, 0);
         assert_eq!(
             take(),
@@ -139,8 +130,7 @@ fn the_arrows_frames_and_plain_ones() {
     {
         let (s, _w) = made(k, [0, 0, 0]);
         assert_eq!(take().len(), init, "{k:?}");
-        // SAFETY: made above
-        unsafe {
+        {
             ee_won_shell_virtual(s, EeWonShellVirt::Paint, 3, 0, 0);
             let t = take();
             assert_eq!(t[0], "Base 2 3 0 0", "{k:?}");
@@ -154,18 +144,15 @@ fn the_arrows_frames_and_plain_ones() {
 fn the_boxes_are_the_ms_button_bases() {
     let (s, _w) = made(EeWonShellKind::MsRadioButton, [0, 0, 0]);
     assert_eq!(take(), [msb(M::BoxInit, 1, 13, 0)]);
-    // SAFETY: made above
-    unsafe {
-        ee_won_shell_virtual(s, EeWonShellVirt::Paint, 3, 0, 0);
-        assert_eq!(take(), [msb(M::BoxPaint, 1, 3, 13)]);
-        ee_won_shell_free(s);
-    }
+    ee_won_shell_virtual(s, EeWonShellVirt::Paint, 3, 0, 0);
+    assert_eq!(take(), [msb(M::BoxPaint, 1, 3, 13)]);
+    ee_won_shell_free(s);
+
     // the push button's paint reads the press, transparency and default states (each read answers 7 here: not
     // pressed, transparent, default) then draws, its text through the base's DrawButtonText
     let (s, _w) = made(EeWonShellKind::MsButton, [0, 0, 0]);
     take();
-    // SAFETY: made above
-    unsafe {
+    {
         ee_won_shell_virtual(s, EeWonShellVirt::Paint, 3, 0, 0);
         let t = take();
         assert_eq!(

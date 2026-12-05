@@ -269,8 +269,7 @@ impl EeWonInput {
             return r;
         }
         match self.host {
-            // SAFETY: the host was given with this object's component; no borrow of the state is live here
-            Some(h) => unsafe { h(self.comp as *mut c_void, op, a, b, c, 0) },
+            Some(h) => h(self.comp as *mut c_void, op, a, b, c, 0),
             None => 0,
         }
     }
@@ -862,8 +861,7 @@ unsafe extern "C" fn measure_char(ctx: *mut c_void, index: i32) -> i32 {
 // ---- the C ABI
 
 /// A new Rust InputBox for the C++ `component`, its calls out through `host`.
-#[no_mangle]
-pub extern "C" fn ee_won_input_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonInput {
+pub fn ee_won_input_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonInput {
     let made = handles::insert(EeWonInput::new(component, host));
     crate::registry::register(component, crate::registry::EeWonGuiKind::Input, made as *const std::ffi::c_void);
     made
@@ -883,25 +881,12 @@ pub(crate) fn input_call(input: *const EeWonInput, call: EeWonInputCall, a: isiz
     handles::lookup::<EeWonInput>(input as usize).map_or(0, |i| i.call(call, a, b, c))
 }
 
-/// # Safety
-/// `input` came from `ee_won_input_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_input_free(input: *mut EeWonInput) {
+pub fn ee_won_input_free(input: *mut EeWonInput) {
     input_free(input);
 }
 
 /// One of InputBox's methods (`EeWonInputCall`).
-///
-/// # Safety
-/// `input` is live; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_input_call(
-    input: *const EeWonInput,
-    call: EeWonInputCall,
-    a: isize,
-    b: isize,
-    c: isize,
-) -> isize {
+pub fn ee_won_input_call(input: *const EeWonInput, call: EeWonInputCall, a: isize, b: isize, c: isize) -> isize {
     input_call(input, call, a, b, c)
 }
 
@@ -922,7 +907,7 @@ pub(crate) fn numeric_filter(text: &[u32], sel_start: i32) -> bool {
 /// The game's input box `widget` filters its typed text with `InputBox::NumericFilter` (the original's
 /// `mInputFilter = InputBox::NumericFilter`; lobbydlg.rs's LAN port box). Nothing for a widget with no Rust box.
 pub fn set_numeric(widget: isize) {
-    if let Some(b) = crate::registry::lookup::<EeWonInput>(widget, crate::registry::EeWonGuiKind::Input) {
+    if let Some(b) = crate::registry::lookup::<EeWonInput>(widget) {
         b.numeric.store(true, Ordering::Relaxed);
     }
 }
@@ -930,16 +915,12 @@ pub fn set_numeric(widget: isize) {
 /// The game's input box `widget`'s `GetText()`: its Rust box's real text (a `GUIString`'s text pointer, the box's
 /// reference). None for a widget with no Rust box.
 pub fn game_real_text(widget: isize) -> Option<isize> {
-    let b = crate::registry::lookup::<EeWonInput>(widget, crate::registry::EeWonGuiKind::Input)?;
+    let b = crate::registry::lookup::<EeWonInput>(widget)?;
     Some(b.real_gstr.load(Ordering::Acquire) as isize)
 }
 
 /// `InputBox::GetText()`: the box's real text as a `const GUIString&` (the box's one text pointer).
-///
-/// # Safety
-/// `input` is live; the reference is used while the box lives and its text is not changed.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_input_real_text(input: *const EeWonInput) -> *const c_void {
+pub fn ee_won_input_real_text(input: *const EeWonInput) -> *const c_void {
     handles::lookup::<EeWonInput>(input as usize).map_or(std::ptr::null(), |i| i.real_gstr.as_ptr() as *const c_void)
 }
 
@@ -967,8 +948,7 @@ static INPUT_AT: std::sync::Mutex<Option<EeWonInputAt>> = std::sync::Mutex::new(
 ///
 /// # Safety
 /// `at` points at the offsets.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_input_members_register(at: *const EeWonInputAt) {
+pub unsafe fn ee_won_input_members_register(at: *const EeWonInputAt) {
     if let Ok(mut s) = INPUT_AT.lock() {
         // SAFETY: the contract
         *s = Some(unsafe { *at });
@@ -1009,7 +989,7 @@ pub(crate) fn game_host_op(me: isize, op: Op, a: isize, b: isize) -> Option<isiz
     let icon = || unsafe { crate::imgobj::image_of(word(at.icon)) };
     // SAFETY: as above: the box's record (no reference outlives its statement)
     let rec = || unsafe { &mut *crate::records::input_box(me) };
-    let rust = || crate::registry::lookup::<EeWonInput>(me, crate::registry::EeWonGuiKind::Input);
+    let rust = || crate::registry::lookup::<EeWonInput>(me);
     Some(match op {
         Op::FontHeight => font_metric(font(), 0) as isize,
         Op::FontCharWidth => font_char_width(font(), a as i32) as isize,

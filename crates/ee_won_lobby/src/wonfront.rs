@@ -19,8 +19,7 @@ pub type EeWonFrontHostFn = Option<unsafe extern "C" fn(op: EeWonFrontOp, a: isi
 static HOST: AtomicUsize = AtomicUsize::new(0);
 
 /// Sets the host (EEUIEWonNetArenaGameEvents.cpp at static initialisation, the driver before its first call).
-#[no_mangle]
-pub extern "C" fn ee_won_front_set_host(host: EeWonFrontHostFn) {
+pub fn ee_won_front_set_host(host: EeWonFrontHostFn) {
     HOST.store(host.map_or(0, |f| f as usize), Ordering::Relaxed);
 }
 
@@ -544,8 +543,7 @@ fn cz(s: &[u8]) -> Vec<u8> {
 ///
 /// # Safety
 /// `sink` is the op's live sink, `data` holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_front_sink(sink: *mut c_void, data: *const u8, len: usize) {
+pub unsafe fn ee_won_front_sink(sink: *mut c_void, data: *const u8, len: usize) {
     let s = &mut *(sink as *mut Vec<u8>);
     if len > 0 {
         s.extend_from_slice(std::slice::from_raw_parts(data, len));
@@ -642,8 +640,7 @@ fn poll() -> isize {
 ///
 /// # Safety
 /// `m` is a manager [`manager`] made, not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_front_games_manager_free(m: *mut c_void) {
+pub unsafe fn ee_won_front_games_manager_free(m: *mut c_void) {
     // SAFETY: the contract
     let m = unsafe { Box::from_raw(m as *mut GamesManager) };
     h(Op::PollDelete, m.poll, 0, 0);
@@ -1440,14 +1437,12 @@ pub fn event_deref(e: isize) {
 }
 
 /// One of the C++ functions [`EeWonFrontCall`] names.
-#[no_mangle]
-pub extern "C" fn ee_won_front_call(call_: EeWonFrontCall, obj: *mut c_void, a: isize) -> isize {
+pub fn ee_won_front_call(call_: EeWonFrontCall, obj: *mut c_void, a: isize) -> isize {
     call(call_, obj as isize, a)
 }
 
 /// Resets the originals' statics (the driver, between its two sides' runs).
-#[no_mangle]
-pub extern "C" fn ee_won_front_reset() {
+pub fn ee_won_front_reset() {
     set_last(&HOST_OR_JOIN_LAST, 0);
     set_last(&JOIN_ROOM_LAST, 0);
     set_last(&ROOMS_LAST_UPDATE, 0);

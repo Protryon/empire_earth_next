@@ -17,8 +17,7 @@ thread_local! {
 
 /// `WONStatusToString` (WONRouting.h's inline shim; WONStatus.cpp is deleted): the status's name. A `WS_` name is a
 /// static string; another (a number, a DB proxy game-specific error) is valid until this thread's next unnamed one.
-#[no_mangle]
-pub extern "C" fn ee_won_status_text(s: c_long) -> *const c_char {
+pub fn ee_won_status_text(s: c_long) -> *const c_char {
     if let Some(n) = status::named(s as status::Status) {
         return n.as_ptr();
     }
@@ -40,8 +39,7 @@ pub type EeWonAddressSink = unsafe extern "C" fn(context: *mut c_void, name: *co
 ///
 /// # Safety
 /// The sink is called during the call only.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ipaddr_local_addresses(details: bool, sink: EeWonAddressSink, context: *mut c_void) {
+pub unsafe fn ee_won_ipaddr_local_addresses(details: bool, sink: EeWonAddressSink, context: *mut c_void) {
     for (name, host) in ipaddr::local_addresses(details) {
         // SAFETY: the sink's contract
         unsafe { sink(context, name.as_ptr(), name.len(), host) };
@@ -49,30 +47,26 @@ pub unsafe extern "C" fn ee_won_ipaddr_local_addresses(details: bool, sink: EeWo
 }
 
 /// `AsyncSocket::HasInternetConnection`.
-#[no_mangle]
-pub extern "C" fn ee_won_has_internet_connection() -> bool {
+pub fn ee_won_has_internet_connection() -> bool {
     ipaddr::has_internet_connection()
 }
 
 // ---- AsyncSocket's socket system (the socket itself is sockobj.rs's object)
 
 /// `StartWinsock`.
-#[no_mangle]
-pub extern "C" fn ee_won_socket_start() -> c_long {
+pub fn ee_won_socket_start() -> c_long {
     socket::start() as c_long
 }
 
 /// `StopWinsock`.
-#[no_mangle]
-pub extern "C" fn ee_won_socket_stop() -> c_long {
+pub fn ee_won_socket_stop() -> c_long {
     socket::stop() as c_long
 }
 
 // ---- the ops
 
 /// WON's millisecond tick (`WONTickCount`).
-#[no_mangle]
-pub extern "C" fn ee_won_tick() -> u32 {
+pub fn ee_won_tick() -> u32 {
     ops::tick()
 }
 

@@ -59,8 +59,7 @@ fn row_call(item: isize, call: crate::rowobj::EeWonRowCall, list: isize, a: isiz
     if row.is_null() {
         return 0;
     }
-    // SAFETY: the shell's live row; the arguments as the call says
-    unsafe { crate::rowobj::ee_won_row_call(row, call, item as *mut c_void, list as *mut c_void, a, b, c) }
+    crate::rowobj::ee_won_row_call(row, call, item as *mut c_void, list as *mut c_void, a, b, c)
 }
 
 fn node_call(item: isize, list: isize, call: crate::treeobj::EeWonTNodeCall, a: isize, b: isize, c: isize) -> isize {
@@ -91,14 +90,14 @@ fn component(item: isize) -> isize {
 /// A virtual of the component item's component, through the list's container host.
 fn comp_virt(item: isize, list: isize, v: V, x: isize, y: isize) {
     let c = component(item);
-    if let (true, Some(ct)) = (c != 0, crate::registry::lookup::<crate::ctobj::EeWonContainer>(list, Reg::Container)) {
+    if let (true, Some(ct)) = (c != 0, crate::registry::lookup::<crate::ctobj::EeWonContainer>(list)) {
         ct.child_virt(c, v, x, y);
     }
 }
 
 fn comp_button(item: isize, list: isize, down: bool, x: isize, y: isize, b: isize) {
     let c = component(item);
-    if let (true, Some(ct)) = (c != 0, crate::registry::lookup::<crate::ctobj::EeWonContainer>(list, Reg::Container)) {
+    if let (true, Some(ct)) = (c != 0, crate::registry::lookup::<crate::ctobj::EeWonContainer>(list)) {
         ct.child_button(c, down, x, y, b);
     }
 }

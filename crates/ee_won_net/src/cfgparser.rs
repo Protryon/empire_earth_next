@@ -257,8 +257,7 @@ impl Parser {
             None => Vec::new(),
         };
         let c = CString::new(c_str(path)).unwrap_or_default();
-        // SAFETY: a C string
-        unsafe { open_file(&mut self.reader, &mut self.unicode, c.as_ptr()) }
+        open_file(&mut self.reader, &mut self.unicode, &c)
     }
 
     /// `Reset`: the defines, pushback, error and warnings dropped, line 1, not stopped, the file rewound.
@@ -412,15 +411,13 @@ unsafe fn give(sink: EeWonByteSink, context: *mut c_void, data: &[u8]) {
     unsafe { sink(context, data.as_ptr(), data.len()) };
 }
 
-#[no_mangle]
-pub extern "C" fn ee_won_cfgp_new() -> *mut EeWonCfgParser {
+pub fn ee_won_cfgp_new() -> *mut EeWonCfgParser {
     Box::into_raw(Box::new(Parser::new()))
 }
 
 /// # Safety
 /// `parser` is from `ee_won_cfgp_new` (or NULL), not used afterwards.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgp_free(parser: *mut EeWonCfgParser) {
+pub unsafe fn ee_won_cfgp_free(parser: *mut EeWonCfgParser) {
     if !parser.is_null() {
         drop(unsafe { Box::from_raw(parser) });
     }
@@ -428,8 +425,7 @@ pub unsafe extern "C" fn ee_won_cfgp_free(parser: *mut EeWonCfgParser) {
 
 /// # Safety
 /// `parser` is a parser.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgp_field(parser: *mut EeWonCfgParser, field: EeWonCfgpField) -> i32 {
+pub unsafe fn ee_won_cfgp_field(parser: *mut EeWonCfgParser, field: EeWonCfgpField) -> i32 {
     let p = unsafe { p(parser) };
     match field {
         EeWonCfgpField::Line => p.line,
@@ -446,8 +442,7 @@ pub unsafe extern "C" fn ee_won_cfgp_field(parser: *mut EeWonCfgParser, field: E
 ///
 /// # Safety
 /// `parser` is a parser.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgp_set_field(parser: *mut EeWonCfgParser, field: EeWonCfgpField, value: i32) {
+pub unsafe fn ee_won_cfgp_set_field(parser: *mut EeWonCfgParser, field: EeWonCfgpField, value: i32) {
     let p = unsafe { p(parser) };
     match field {
         EeWonCfgpField::Line => p.line = value,
@@ -463,47 +458,33 @@ pub unsafe extern "C" fn ee_won_cfgp_set_field(parser: *mut EeWonCfgParser, fiel
 ///
 /// # Safety
 /// As `ee_won_cfgp_text`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgp_abort_reason(
-    parser: *mut EeWonCfgParser,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) {
+pub unsafe fn ee_won_cfgp_abort_reason(parser: *mut EeWonCfgParser, sink: EeWonByteSink, context: *mut c_void) {
     let text = unsafe { p(parser) }.abort_reason();
     unsafe { give(sink, context, text) };
 }
 
 /// # Safety
 /// `parser` is a parser; `text` holds `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgp_set_error(
-    parser: *mut EeWonCfgParser,
-    text: *const u8,
-    length: usize,
-    append: bool,
-) {
+pub unsafe fn ee_won_cfgp_set_error(parser: *mut EeWonCfgParser, text: *const u8, length: usize, append: bool) {
     unsafe { p(parser) }.set_error(unsafe { bytes(text, length) }, append);
 }
 
 /// # Safety
 /// `parser` is a parser; `text` holds `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgp_add_warning(parser: *mut EeWonCfgParser, text: *const u8, length: usize) {
+pub unsafe fn ee_won_cfgp_add_warning(parser: *mut EeWonCfgParser, text: *const u8, length: usize) {
     unsafe { p(parser) }.add_warning(unsafe { bytes(text, length) });
 }
 
 /// # Safety
 /// Both are parsers (they may be the same one).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgp_copy_warnings(parser: *mut EeWonCfgParser, source: *mut EeWonCfgParser) {
+pub unsafe fn ee_won_cfgp_copy_warnings(parser: *mut EeWonCfgParser, source: *mut EeWonCfgParser) {
     let more = unsafe { &*source }.warnings.clone();
     unsafe { p(parser) }.warnings.extend_from_slice(&more);
 }
 
 /// # Safety
 /// `parser` is a parser.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgp_close_file(parser: *mut EeWonCfgParser) {
+pub unsafe fn ee_won_cfgp_close_file(parser: *mut EeWonCfgParser) {
     unsafe { p(parser) }.close_file();
 }
 
@@ -511,8 +492,7 @@ pub unsafe extern "C" fn ee_won_cfgp_close_file(parser: *mut EeWonCfgParser) {
 ///
 /// # Safety
 /// `parser` is a parser; `path` holds `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgp_open_file(
+pub unsafe fn ee_won_cfgp_open_file(
     parser: *mut EeWonCfgParser,
     path: *const u8,
     length: usize,
@@ -527,8 +507,7 @@ pub unsafe extern "C" fn ee_won_cfgp_open_file(
 ///
 /// # Safety
 /// `parser` is a parser; the texts hold their lengths.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfgp_add_define(
+pub unsafe fn ee_won_cfgp_add_define(
     parser: *mut EeWonCfgParser,
     name: *const u8,
     name_len: usize,

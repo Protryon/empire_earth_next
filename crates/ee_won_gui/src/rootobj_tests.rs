@@ -18,7 +18,7 @@ thread_local! {
     static GRAB: Cell<EeWonRootGrab> = Cell::new(EeWonRootGrab::default());
 }
 
-unsafe extern "C" fn counting_host(_c: *mut c_void, op: Op, a: isize, b: isize, _cc: isize, _d: isize) -> isize {
+fn counting_host(_c: *mut c_void, op: Op, a: isize, b: isize, _cc: isize, _d: isize) -> isize {
     match op {
         Op::RootGrabberRead => {
             // SAFETY: the Rust passes its grab state

@@ -326,7 +326,7 @@ mod imp {
 #[cfg(unix)]
 mod imp {
     use super::*;
-    use crate::plat_core::seam;
+    use crate::plat_sys::last_error;
     use std::ffi::OsStr;
     use std::os::unix::ffi::{OsStrExt, OsStringExt};
     use std::path::Path;
@@ -337,9 +337,8 @@ mod imp {
 
     pub(super) fn record(failure: &Failure) {
         match *failure {
-            // SAFETY: plain C functions, callable from any thread.
-            Failure::Code(code) => unsafe { seam::ee_plat_posix_set_last_error(code) },
-            Failure::Errno(errno) => unsafe { seam::ee_plat_posix_set_last_error_errno(errno) },
+            Failure::Code(code) => last_error::set(code),
+            Failure::Errno(errno) => last_error::set(last_error::from_errno(errno)),
         }
     }
 
@@ -474,18 +473,15 @@ mod imp {
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatPathToNative(input: *const c_char, out: *mut c_char, size: u32) -> u32 {
+pub unsafe fn PlatPathToNative(input: *const c_char, out: *mut c_char, size: u32) -> u32 {
     imp::to_native(input, out, size)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatPathFromNative(input: *const c_char, out: *mut c_char, size: u32) -> u32 {
+pub unsafe fn PlatPathFromNative(input: *const c_char, out: *mut c_char, size: u32) -> u32 {
     imp::from_native(input, out, size)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatPathSetVolumeRoot(volume: c_char, root: *const c_char) -> c_int {
+pub unsafe fn PlatPathSetVolumeRoot(volume: c_char, root: *const c_char) -> c_int {
     imp::set_volume_root(volume, root)
 }
 
@@ -499,8 +495,7 @@ pub unsafe extern "C" fn PlatPathEnterDataRoot() -> c_int {
     imp::enter_data_root()
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatPathGetExecutableName(out: *mut c_char, size: u32) -> u32 {
+pub unsafe fn PlatPathGetExecutableName(out: *mut c_char, size: u32) -> u32 {
     imp::get_executable_name(out, size)
 }
 
@@ -709,9 +704,7 @@ mod tests {
     #[cfg(unix)]
     mod ffi {
         use super::*;
-        extern "C" {
-            fn PlatGetLastError() -> u32;
-        }
+        use crate::plat_sys::thread::imp::PlatGetLastError;
 
         #[test]
         fn c_api_on_the_real_file_system() {

@@ -512,7 +512,6 @@ fn call(w: W, c: EeWonPlatWinCall, a: isize, b: isize, cc: isize, d: isize) -> i
 
 /// The game's window host (WindowManager.cpp's PlatWinHost until R6 WON GUI round 49): every call is the window's
 /// own Rust parts' (gamewin.rs plat_win_op), so nothing is left to answer.
-#[no_mangle]
 pub extern "C" fn ee_won_plat_win_game_host(
     _: *mut c_void,
     _: EeWonPlatWinOp,
@@ -525,8 +524,7 @@ pub extern "C" fn ee_won_plat_win_game_host(
 }
 
 /// A new window for the shell `me` and its host.
-#[no_mangle]
-pub extern "C" fn ee_won_plat_win_new(me: *mut c_void, host: EeWonPlatWinHost) -> *mut EeWonPlatWin {
+pub fn ee_won_plat_win_new(me: *mut c_void, host: EeWonPlatWinHost) -> *mut EeWonPlatWin {
     handles::insert(EeWonPlatWin {
         me: me as usize,
         host,
@@ -549,8 +547,7 @@ pub extern "C" fn ee_won_plat_win_new(me: *mut c_void, host: EeWonPlatWinHost) -
 ///
 /// # Safety
 /// `units` holds `n` units (or `n` is 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_plat_win_set_title(w: *mut EeWonPlatWin, units: *const c_void, n: usize) {
+pub unsafe fn ee_won_plat_win_set_title(w: *mut EeWonPlatWin, units: *const c_void, n: usize) {
     // SAFETY: the contract
     let t = if n == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(units as *const WChar, n) } };
     if let Some(pw) = handles::lookup::<EeWonPlatWin>(w as usize) {
@@ -562,8 +559,7 @@ pub unsafe extern "C" fn ee_won_plat_win_set_title(w: *mut EeWonPlatWin, units: 
 ///
 /// # Safety
 /// `n` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_plat_win_title(w: *const EeWonPlatWin, n: *mut i32) -> *const c_void {
+pub unsafe fn ee_won_plat_win_title(w: *const EeWonPlatWin, n: *mut i32) -> *const c_void {
     let Some(pw) = handles::lookup::<EeWonPlatWin>(w as usize) else {
         // SAFETY: the contract
         unsafe { *n = 0 };
@@ -576,21 +572,12 @@ pub unsafe extern "C" fn ee_won_plat_win_title(w: *const EeWonPlatWin, n: *mut i
 }
 
 /// Frees the platform window handle (after its Destroy call).
-#[no_mangle]
-pub extern "C" fn ee_won_plat_win_free(w: *mut EeWonPlatWin) {
+pub fn ee_won_plat_win_free(w: *mut EeWonPlatWin) {
     handles::remove::<EeWonPlatWin>(w as usize);
 }
 
 /// One of the window's calls (`EeWonPlatWinCall`, its arguments as each says).
-#[no_mangle]
-pub extern "C" fn ee_won_plat_win(
-    w: *mut EeWonPlatWin,
-    c: EeWonPlatWinCall,
-    a: isize,
-    b: isize,
-    cc: isize,
-    d: isize,
-) -> isize {
+pub fn ee_won_plat_win(w: *mut EeWonPlatWin, c: EeWonPlatWinCall, a: isize, b: isize, cc: isize, d: isize) -> isize {
     handles::lookup::<EeWonPlatWin>(w as usize).map_or(0, |pw| call(&pw, c, a, b, cc, d))
 }
 

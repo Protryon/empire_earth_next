@@ -15,7 +15,7 @@ use std::ffi::c_void;
 #[derive(Clone, Copy)]
 pub struct EeWonPlatLoopFns {
     /// `PlatWindowWaitEvent(out, timeout)`: nonzero with an event.
-    pub wait: unsafe extern "C" fn(out: *mut c_void, timeout_ms: u32) -> i32,
+    pub wait: unsafe fn(out: *mut ee_base::plat_ui::event::PlatInputEvent, timeout_ms: u32) -> i32,
     /// `PlatTimeMilliseconds64()`.
     pub now: unsafe extern "C" fn() -> u64,
     /// `PlatSleep(ms)`.
@@ -64,8 +64,7 @@ pub fn pass(
 ///
 /// # Safety
 /// `m` and `wm` are the live manager's two objects; `fns` is live; the calls out may re-enter both.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_plat_wm_next_event(
+pub unsafe fn ee_won_plat_wm_next_event(
     m: *const EeWonPlatWm,
     fns: *const EeWonPlatLoopFns,
     wm: *const EeWonWm,
@@ -78,7 +77,7 @@ pub unsafe extern "C" fn ee_won_plat_wm_next_event(
         // SAFETY: the contract
         || unsafe { (f.now)() } as u32,
         // SAFETY: the contract
-        |e, t| unsafe { (f.wait)(e as *mut EeWonPlatEvent as *mut c_void, t) } != 0,
+        |e, t| unsafe { (f.wait)(std::ptr::from_mut(e).cast(), t) } != 0,
         |e| plat_wm_event(m, e),
         |e| {
             if let Some(g) = forward {
@@ -105,9 +104,8 @@ pub unsafe extern "C" fn ee_won_plat_wm_next_event(
 ///
 /// # Safety
 /// `m` is a live manager; the seven outs are writable.
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_plat_wm_lock_frame_out(
+pub unsafe fn ee_won_plat_wm_lock_frame_out(
     m: *const EeWonPlatWm,
     pixels: *mut *const u32,
     width: *mut i32,
@@ -137,8 +135,7 @@ pub unsafe extern "C" fn ee_won_plat_wm_lock_frame_out(
 ///
 /// # Safety
 /// `m` is a live manager; the outs are writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_plat_wm_surface_size(m: *const EeWonPlatWm, width: *mut i32, height: *mut i32) {
+pub unsafe fn ee_won_plat_wm_surface_size(m: *const EeWonPlatWm, width: *mut i32, height: *mut i32) {
     let w = plat_wm_call(m, C::SurfaceWidth, 0, 0) as i32;
     let h = plat_wm_call(m, C::SurfaceHeight, 0, 0) as i32;
     // SAFETY: the contract
@@ -152,8 +149,7 @@ pub unsafe extern "C" fn ee_won_plat_wm_surface_size(m: *const EeWonPlatWm, widt
 ///
 /// # Safety
 /// `m` is a live manager; `rect` holds four ints.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_plat_wm_screen_rect(m: *const EeWonPlatWm, rect: *mut i32) {
+pub unsafe fn ee_won_plat_wm_screen_rect(m: *const EeWonPlatWm, rect: *mut i32) {
     let w = plat_wm_call(m, C::SurfaceWidth, 0, 0) as i32;
     let h = plat_wm_call(m, C::SurfaceHeight, 0, 0) as i32;
     // SAFETY: the contract

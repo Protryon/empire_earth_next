@@ -37,7 +37,7 @@ pub enum EeWonCursorOp {
 }
 
 /// The host of [`EeWonCursorOp`].
-pub type EeWonCursorHost = Option<unsafe extern "C" fn(op: EeWonCursorOp, a: isize, b: isize, c: isize) -> isize>;
+pub type EeWonCursorHost = Option<fn(op: EeWonCursorOp, a: isize, b: isize, c: isize) -> isize>;
 
 enum Kind {
     /// `Cursor` itself.
@@ -72,8 +72,7 @@ impl EeWonCursor {
             }
         }
         match self.host {
-            // SAFETY: the host's contract (the constructors')
-            Some(h) => unsafe { h(op, a, b, c) },
+            Some(h) => h(op, a, b, c),
             None => 0,
         }
     }
@@ -145,14 +144,12 @@ fn boxed(host: EeWonCursorHost, kind: Kind) -> *mut EeWonCursor {
 }
 
 /// `Cursor()`: no native cursor, no component.
-#[no_mangle]
-pub extern "C" fn ee_won_cursor_new() -> *mut EeWonCursor {
+pub fn ee_won_cursor_new() -> *mut EeWonCursor {
     boxed(None, Kind::Plain)
 }
 
 /// `PlatCursor(inSystem)`: a system cursor (`PlatSystemCursor`).
-#[no_mangle]
-pub extern "C" fn ee_won_cursor_new_system(fns: &EeWonPlatCursorFns, cursor: u32) -> *mut EeWonCursor {
+pub fn ee_won_cursor_new_system(fns: &EeWonPlatCursorFns, cursor: u32) -> *mut EeWonCursor {
     boxed(None, Kind::Plat(Mutex::new(new_system(fns, cursor))))
 }
 
@@ -172,8 +169,7 @@ pub(crate) fn new_pixels_cursor(
 ///
 /// # Safety
 /// `pixels` holds `width * height` values (or is NULL with a size of 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cursor_new_pixels(
+pub unsafe fn ee_won_cursor_new_pixels(
     fns: &EeWonPlatCursorFns,
     pixels: *const u32,
     width: i32,
@@ -188,8 +184,7 @@ pub unsafe extern "C" fn ee_won_cursor_new_pixels(
 }
 
 /// `CursorRef(cursor)`: holds the cursor (NULL: none).
-#[no_mangle]
-pub extern "C" fn ee_won_cursor_new_ref(host: EeWonCursorHost, cursor: isize) -> *mut EeWonCursor {
+pub fn ee_won_cursor_new_ref(host: EeWonCursorHost, cursor: isize) -> *mut EeWonCursor {
     let c = EeWonCursor { host, kind: Kind::Ref(AtomicIsize::new(cursor)) };
     if cursor != 0 {
         c.host(EeWonCursorOp::Hold, cursor, 0, 0);
@@ -198,13 +193,7 @@ pub extern "C" fn ee_won_cursor_new_ref(host: EeWonCursorHost, cursor: isize) ->
 }
 
 /// `ComponentCursor(component, mouseX, mouseY)`: holds the component (NULL: none).
-#[no_mangle]
-pub extern "C" fn ee_won_cursor_new_component(
-    host: EeWonCursorHost,
-    component: isize,
-    x: i32,
-    y: i32,
-) -> *mut EeWonCursor {
+pub fn ee_won_cursor_new_component(host: EeWonCursorHost, component: isize, x: i32, y: i32) -> *mut EeWonCursor {
     let c = EeWonCursor { host, kind: Kind::Component(component, x, y) };
     if component != 0 {
         c.host(EeWonCursorOp::CompHold, component, 0, 0);
@@ -214,8 +203,7 @@ pub extern "C" fn ee_won_cursor_new_component(
 
 /// The cursor's destruction: what it holds given back (a reference's cursor, a component cursor's component, the
 /// platform cursor).
-#[no_mangle]
-pub extern "C" fn ee_won_cursor_free(c: *mut EeWonCursor) {
+pub fn ee_won_cursor_free(c: *mut EeWonCursor) {
     let Some(me) = handles::remove::<EeWonCursor>(c as usize) else { return };
     match &me.kind {
         Kind::Plain | Kind::Plat(_) => {}
@@ -234,8 +222,7 @@ pub extern "C" fn ee_won_cursor_free(c: *mut EeWonCursor) {
 }
 
 /// `GetNative()` of the cursor whose handle is `me`.
-#[no_mangle]
-pub extern "C" fn ee_won_cursor_native(c: *const EeWonCursor, me: isize) -> isize {
+pub fn ee_won_cursor_native(c: *const EeWonCursor, me: isize) -> isize {
     handles::lookup::<EeWonCursor>(c as usize).map_or(0, |cur| cur.native(me))
 }
 
@@ -247,16 +234,14 @@ pub const EE_WON_CURSOR_RUST_AT: usize = 16;
 ///
 /// # Safety
 /// `x` and `y` are writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cursor_component(c: *const EeWonCursor, x: *mut i32, y: *mut i32) -> isize {
+pub unsafe fn ee_won_cursor_component(c: *const EeWonCursor, x: *mut i32, y: *mut i32) -> isize {
     // SAFETY: the contract
     handles::lookup::<EeWonCursor>(c as usize).map_or(0, |cur| unsafe { cur.component(x, y) })
 }
 
 /// The platform window's cursor change (PlatGUIWindow's `dynamic_cast<PlatCursor*>`): a platform cursor is shown
 /// (`show(1)`: PlatCursorShow) and made the pointer's shape; any other cursor, or none, changes nothing.
-#[no_mangle]
-pub extern "C" fn ee_won_cursor_apply(c: *const EeWonCursor, show: unsafe extern "C" fn(show: i32)) {
+pub fn ee_won_cursor_apply(c: *const EeWonCursor, show: unsafe extern "C" fn(show: i32)) {
     let Some(cur) = handles::lookup::<EeWonCursor>(c as usize) else { return };
     if let Kind::Plat(p) = &cur.kind {
         // SAFETY: the platform's call
@@ -273,29 +258,25 @@ fn slot(kind: i32) -> Option<usize> {
 }
 
 /// `Cursor::GetStandardCursor(type)`: the table's cursor (a reference to the one last set), NULL when none was set.
-#[no_mangle]
-pub extern "C" fn ee_won_cursor_standard(kind: i32) -> isize {
+pub fn ee_won_cursor_standard(kind: i32) -> isize {
     slot(kind).map_or(0, |i| STANDARD.lock().unwrap_or_else(|e| e.into_inner())[i])
 }
 
 /// `Cursor::SetStandardCursor(type, cursor)`: the first time the table gets a new reference to the cursor (held);
 /// afterwards that reference is pointed at the new cursor, so everyone who took the table's cursor follows.
-#[no_mangle]
-pub extern "C" fn ee_won_cursor_set_standard(host: EeWonCursorHost, kind: i32, cursor: isize) {
+pub fn ee_won_cursor_set_standard(host: EeWonCursorHost, kind: i32, cursor: isize) {
     let (Some(i), Some(h)) = (slot(kind), host) else { return };
     let have = STANDARD.lock().unwrap_or_else(|e| e.into_inner())[i];
     if have == 0 {
         let r = ee_won_cursor_new_ref(host, cursor) as isize;
-        // SAFETY: the host's Wrap and Hold contract
-        let made = unsafe {
+        let made = {
             let made = h(EeWonCursorOp::Wrap, r, 0, 0);
             h(EeWonCursorOp::Hold, made, 0, 0);
             made
         };
         STANDARD.lock().unwrap_or_else(|e| e.into_inner())[i] = made;
     } else {
-        // SAFETY: the table's handle is live (held); its Rust cursor
-        let r = unsafe { h(EeWonCursorOp::RustOf, have, 0, 0) } as usize;
+        let r = h(EeWonCursorOp::RustOf, have, 0, 0) as usize;
         if let Some(cur) = handles::lookup::<EeWonCursor>(r) {
             cur.set_inner(cursor);
         }
@@ -305,20 +286,17 @@ pub extern "C" fn ee_won_cursor_set_standard(host: EeWonCursorHost, kind: i32, c
 /// PlatWindowManager's constructor: the standard cursors, the WON hand from its bits (32 x 32, hot spot 12, 4;
 /// platimg.rs), the others the system's (`PLAT_CURSOR_ARROW`, `_IBEAM`, `_SIZE_WE`, `_SIZE_NS`, `_SIZE_ALL`), set in
 /// the original's order.
-#[no_mangle]
-pub extern "C" fn ee_won_cursor_install_standard(host: EeWonCursorHost, fns: &EeWonPlatCursorFns) {
+pub fn ee_won_cursor_install_standard(host: EeWonCursorHost, fns: &EeWonPlatCursorFns) {
     let Some(h) = host else { return };
     let hand = crate::platimg::hand_cursor();
     // (StandardCursor, the cursor): Hand, Arrow, IBeam, EastWest, NorthSouth, NorthSouthEastWest
     let first = new_pixels_cursor(fns, &hand, 32, 32, 12, 4);
     let rest = [(0, 0u32), (2, 2), (3, 3), (4, 4), (5, 5)];
-    // SAFETY: the host's Wrap contract
-    let wrapped_first = unsafe { h(EeWonCursorOp::Wrap, first as isize, 0, 0) };
+    let wrapped_first = h(EeWonCursorOp::Wrap, first as isize, 0, 0);
     ee_won_cursor_set_standard(host, 1, wrapped_first);
     for (kind, system) in rest {
         let c = ee_won_cursor_new_system(fns, system);
-        // SAFETY: the host's Wrap contract
-        let w = unsafe { h(EeWonCursorOp::Wrap, c as isize, 0, 0) };
+        let w = h(EeWonCursorOp::Wrap, c as isize, 0, 0);
         ee_won_cursor_set_standard(host, kind, w);
     }
 }
@@ -347,8 +325,7 @@ fn rust_of(handle: isize) -> *const EeWonCursor {
 ///
 /// # Safety
 /// As [`EeWonCursorHost`]'s contract: `a` (`b`, `c`) as [`EeWonCursorOp`] says.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cursor_game_host(op: EeWonCursorOp, a: isize, b: isize, c: isize) -> isize {
+pub fn ee_won_cursor_game_host(op: EeWonCursorOp, a: isize, b: isize, c: isize) -> isize {
     use EeWonCursorOp as O;
     match op {
         O::Hold | O::CompHold => crate::gamewin::rf(a, true).unwrap_or(0),

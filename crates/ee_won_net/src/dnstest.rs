@@ -91,8 +91,7 @@ impl Plan for DnsTest {
 ///
 /// # Safety
 /// `host` holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_dnstest_new(host: *const u8, len: usize) -> *mut EeWonHostOp {
+pub unsafe fn ee_won_dnstest_new(host: *const u8, len: usize) -> *mut EeWonHostOp {
     // SAFETY: the contract
     let host = unsafe { crate::ffi::bytes(host, len) }.to_vec();
     EeWonHostOp::boxed(DnsTest { host, addr: None })

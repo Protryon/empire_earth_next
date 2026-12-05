@@ -80,7 +80,7 @@ fn input() -> &'static EeWonInput {
     unsafe { &*with(|r| r.input) }
 }
 
-unsafe extern "C" fn replay_host(_comp: *mut c_void, op: Op, a: isize, b: isize, c: isize, _d: isize) -> isize {
+fn replay_host(_comp: *mut c_void, op: Op, a: isize, b: isize, c: isize, _d: isize) -> isize {
     let n = op as u32;
     match op {
         Op::Get => with(|r| {

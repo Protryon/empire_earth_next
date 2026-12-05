@@ -28,14 +28,12 @@ fn new_listener(comp: isize, func: Option<unsafe extern "C" fn(*mut c_void)>) ->
 }
 
 /// `new ComponentListenerComp(comp)`: a listener that hands the events on to the component (no reference yet).
-#[no_mangle]
-pub extern "C" fn ee_won_listener_comp(comp: *mut c_void) -> *mut c_void {
+pub fn ee_won_listener_comp(comp: *mut c_void) -> *mut c_void {
     new_listener(comp as isize, None)
 }
 
 /// `new ComponentListenerFunc(func)`: a listener that calls the function with each event (no reference yet).
-#[no_mangle]
-pub extern "C" fn ee_won_listener_func(func: Option<unsafe extern "C" fn(*mut c_void)>) -> *mut c_void {
+pub fn ee_won_listener_func(func: Option<unsafe extern "C" fn(*mut c_void)>) -> *mut c_void {
     new_listener(0, func)
 }
 
@@ -76,7 +74,7 @@ pub(crate) unsafe fn free_listener(l: *mut c_void) {
 mod tests {
     use super::*;
 
-    unsafe extern "C" fn seen(ev: *mut c_void) {
+    extern "C" fn seen(ev: *mut c_void) {
         SEEN.with(|s| s.set(ev as isize));
     }
     thread_local! { static SEEN: std::cell::Cell<isize> = const { std::cell::Cell::new(0) }; }

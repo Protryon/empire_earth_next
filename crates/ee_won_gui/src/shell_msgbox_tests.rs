@@ -29,17 +29,14 @@ fn norm(t: Vec<String>) -> Vec<String> {
 fn the_box_with_empty_texts() {
     let _w = crate::compmem::filled_world(|_| crate::compmem::block(0, 0, 40, 20));
     let s = ee_won_shell_new(EeWonShellKind::MsMessageBox, ME as *mut c_void, std::ptr::null_mut(), Some(host));
-    // SAFETY: the shell just made
-    unsafe {
-        assert_eq!(std::ffi::CStr::from_ptr(ee_won_shell_name(s)).to_str().unwrap(), "MSMessageBox");
-        assert_eq!(ee_won_shell_overrides(s), 0);
-    }
+    assert_eq!(ee_won_shell_name(s).to_str().unwrap(), "MSMessageBox");
+    assert_eq!(ee_won_shell_overrides(s), 0);
+
     assert_eq!(ee_won_shell_base(EeWonShellKind::MsMessageBox), EeWonShellBase::Dialog);
     take();
     // every text an empty one (no GUIString: length 0), "Ok" too: the host answers 7 for each new widget
     let t = EeWonMsgBoxTexts { title: 0, message: 0, buttons: [0; 3], ok: 0 };
-    // SAFETY: as above
-    unsafe { ee_won_shell_init(s, &t as *const EeWonMsgBoxTexts as isize, 0, 0) };
+    ee_won_shell_init(s, &t as *const EeWonMsgBoxTexts as isize, 0, 0);
     let new = |k: EeWonShellKind| format!("New {} 0 0 0", k as isize);
     let r = |d: isize| format!("Ref 7 {d} 0 0");
     let ct = |a| call(ME, G::Container, Ct::AddChild as isize, a, 0);
@@ -79,11 +76,9 @@ fn the_box_with_empty_texts() {
         ct(7),
     ];
     assert_eq!(norm(take()), expect);
-    // SAFETY: as above
-    unsafe {
-        assert_eq!(ee_won_shell_op(s, EeWonShellOp::GetButton1, 0, 0), 7);
-        ee_won_shell_free(s);
-    }
+    assert_eq!(ee_won_shell_op(s, EeWonShellOp::GetButton1, 0, 0), 7);
+    ee_won_shell_free(s);
+
     assert_eq!(take(), [r(-1), r(-1), r(-1), r(-1)]);
 }
 
@@ -92,11 +87,9 @@ fn without_texts_it_is_the_dialog_alone() {
     let _w = crate::compmem::filled_world(|_| crate::compmem::block(0, 0, 40, 20));
     let s = ee_won_shell_new(EeWonShellKind::MsMessageBox, ME as *mut c_void, std::ptr::null_mut(), Some(host));
     take();
-    // SAFETY: the shell just made
-    unsafe { ee_won_shell_init(s, 0, 0, 0) };
+    ee_won_shell_init(s, 0, 0, 0);
     assert_eq!(norm(take()).len(), 5);
-    // SAFETY: as above
-    unsafe { ee_won_shell_free(s) };
+    ee_won_shell_free(s);
     assert!(take().is_empty());
 }
 

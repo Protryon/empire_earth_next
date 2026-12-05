@@ -97,7 +97,4 @@ extern "C" {
 
     // the C runtime: PlatClipboardGetText's result is free()d by the caller
     pub fn malloc(size: usize) -> *mut c_void;
-    // the rest of the platform layer (ee_plat_core)
-    pub fn PlatTimeMilliseconds() -> u32;
-    pub fn PlatMessageSetHandler(handler: Option<unsafe extern "C" fn(*const c_char, *const c_char, u32)>);
 }

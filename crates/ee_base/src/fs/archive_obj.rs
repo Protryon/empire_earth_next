@@ -36,11 +36,7 @@ mod code {
 
 /// cbindgen:ignore
 mod sys {
-    use std::ffi::c_void;
-    extern "C" {
-        pub fn PlatFileMap(file: *mut c_void, view: *mut *const c_void) -> *mut c_void;
-        pub fn PlatFileUnmap(mapping: *mut c_void, view: *const c_void);
-    }
+    pub use crate::plat_sys::file::imp::{PlatFileMap, PlatFileUnmap};
 }
 
 const FILE: &CStr = c"C:\\EEX\\Low-Level Engine\\File System\\FSArchive.cpp";
@@ -181,8 +177,7 @@ unsafe fn view<'a>(a: *const EeFsArchiveObj) -> &'a [u8] {
 ///
 /// # Safety
 /// `a` is a live record (its archive file constructed).
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_arch_init(a: *mut EeFsArchiveObj) {
+pub unsafe fn ee_fs_arch_init(a: *mut EeFsArchiveObj) {
     (*a).table = Box::into_raw(Box::new(Archive::new()));
     (*a).mapping = ptr::null_mut();
     (*a).view = ptr::null();
@@ -193,8 +188,7 @@ pub unsafe extern "C" fn ee_fs_arch_init(a: *mut EeFsArchiveObj) {
 ///
 /// # Safety
 /// As [`ee_fs_arch_init`]; `file` is a live spec.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_arch_init_file(a: *mut EeFsArchiveObj, file: *const EeFsSpec) {
+pub unsafe fn ee_fs_arch_init_file(a: *mut EeFsArchiveObj, file: *const EeFsSpec) {
     ee_fs_arch_init(a);
     ee_fs_spec_assign(&mut (*a).archive_file, file);
 }
@@ -203,8 +197,7 @@ pub unsafe extern "C" fn ee_fs_arch_init_file(a: *mut EeFsArchiveObj, file: *con
 ///
 /// # Safety
 /// `a` is a live record; its tables are dead afterwards.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_arch_finish(a: *mut EeFsArchiveObj) {
+pub unsafe fn ee_fs_arch_finish(a: *mut EeFsArchiveObj) {
     ee_fs_arch_close(a);
     drop(Box::from_raw((*a).table));
     (*a).table = ptr::null_mut();
@@ -214,8 +207,7 @@ pub unsafe extern "C" fn ee_fs_arch_finish(a: *mut EeFsArchiveObj) {
 ///
 /// # Safety
 /// Both are live records.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_arch_assign(a: *mut EeFsArchiveObj, from: *const EeFsArchiveObj) {
+pub unsafe fn ee_fs_arch_assign(a: *mut EeFsArchiveObj, from: *const EeFsArchiveObj) {
     ee_fs_arch_close(a);
     ee_fs_spec_assign(&mut (*a).archive_file, &(*from).archive_file);
 }
@@ -224,8 +216,7 @@ pub unsafe extern "C" fn ee_fs_arch_assign(a: *mut EeFsArchiveObj, from: *const 
 ///
 /// # Safety
 /// `a` is a live record, `file` a live spec.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_arch_set_archive(a: *mut EeFsArchiveObj, file: *const EeFsSpec) -> c_long {
+pub unsafe fn ee_fs_arch_set_archive(a: *mut EeFsArchiveObj, file: *const EeFsSpec) -> c_long {
     ee_fs_arch_close(a);
     ee_fs_spec_assign(&mut (*a).archive_file, file);
     status::OK as c_long
@@ -234,7 +225,7 @@ pub unsafe extern "C" fn ee_fs_arch_set_archive(a: *mut EeFsArchiveObj, file: *c
 /// `Reset`: the view unmapped, the archive file closed, the file table emptied.
 unsafe fn reset(a: *mut EeFsArchiveObj) {
     if !(*a).mapping.is_null() {
-        sys::PlatFileUnmap((*a).mapping, (*a).view.cast());
+        sys::PlatFileUnmap((*a).mapping.cast(), (*a).view.cast());
         (*a).mapping = ptr::null_mut();
     }
     (*a).view = ptr::null();
@@ -247,8 +238,7 @@ unsafe fn reset(a: *mut EeFsArchiveObj) {
 ///
 /// # Safety
 /// `a` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_arch_close(a: *mut EeFsArchiveObj) -> c_long {
+pub unsafe fn ee_fs_arch_close(a: *mut EeFsArchiveObj) -> c_long {
     reset(a);
     (*(*a).table).clear_tags();
     status::OK as c_long
@@ -259,8 +249,7 @@ pub unsafe extern "C" fn ee_fs_arch_close(a: *mut EeFsArchiveObj) -> c_long {
 ///
 /// # Safety
 /// `a` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_arch_open(a: *mut EeFsArchiveObj) -> c_long {
+pub unsafe fn ee_fs_arch_open(a: *mut EeFsArchiveObj) -> c_long {
     if (*a).archive_file.is_open {
         return code::ALREADY_EXISTS as c_long;
     }
@@ -281,7 +270,7 @@ pub unsafe extern "C" fn ee_fs_arch_open(a: *mut EeFsArchiveObj) -> c_long {
         let mut view: *const c_void = ptr::null();
         let mut length: c_ulong = 0;
         ee_fs_spec_get_length(file, &mut length);
-        (*a).mapping = sys::PlatFileMap((*file).handle, &mut view);
+        (*a).mapping = sys::PlatFileMap((*file).handle.cast(), &mut view).cast();
         if !(*a).mapping.is_null() {
             (*a).view = view.cast();
             (*a).view_length = length;
@@ -304,12 +293,7 @@ pub unsafe extern "C" fn ee_fs_arch_open(a: *mut EeFsArchiveObj) -> c_long {
 ///
 /// # Safety
 /// `a` is a live record, `name` a C string, `out` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_arch_find(
-    a: *const EeFsArchiveObj,
-    name: *const c_char,
-    out: *mut *mut EeFsMemFile,
-) -> c_long {
+pub unsafe fn ee_fs_arch_find(a: *const EeFsArchiveObj, name: *const c_char, out: *mut *mut EeFsMemFile) -> c_long {
     let Some(entry) = (*(*a).table).fat_find(CStr::from_ptr(name).to_bytes()) else {
         return status::NOT_FOUND as c_long;
     };
@@ -323,12 +307,7 @@ pub unsafe extern "C" fn ee_fs_arch_find(
 ///
 /// # Safety
 /// `a` is a live record, `member` the found member's live spec record, `name` the lower-cased name's live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_arch_name_member(
-    a: *const EeFsArchiveObj,
-    member: *mut EeFsSpec,
-    name: *const EeFsString,
-) {
+pub unsafe fn ee_fs_arch_name_member(a: *const EeFsArchiveObj, member: *mut EeFsSpec, name: *const EeFsString) {
     let file = &(*a).archive_file;
     ee_ustring_assign((*member).volume.us(), file.volume.usc());
     let directory = Local::concat(&file.directory, &file.file);
@@ -548,8 +527,7 @@ unsafe fn finish_create(a: *mut EeFsArchiveObj, root: *const EeFsSpec, level: c_
 ///
 /// # Safety
 /// `a` is a live record, `root` a live spec, `pattern` a C string, the startup strings live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_arch_create_walk(
+pub unsafe fn ee_fs_arch_create_walk(
     a: *mut EeFsArchiveObj,
     root: *const EeFsSpec,
     pattern: *const c_char,
@@ -572,8 +550,7 @@ pub unsafe extern "C" fn ee_fs_arch_create_walk(
 /// # Safety
 /// `a` is a live record, `root` a live spec, `files` an array of `count` live `UString`s (a `std::vector<UString>`'s
 /// data: a `UString` is an [`EeFsString`]).
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_arch_create_list(
+pub unsafe fn ee_fs_arch_create_list(
     a: *mut EeFsArchiveObj,
     root: *const EeFsSpec,
     files: *const EeFsString,
@@ -595,8 +572,7 @@ pub unsafe extern "C" fn ee_fs_arch_create_list(
 ///
 /// # Safety
 /// `a` is a live record, `destination` a live spec, the startup strings live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_arch_extract_all(
+pub unsafe fn ee_fs_arch_extract_all(
     a: *mut EeFsArchiveObj,
     destination: *const EeFsSpec,
     startup_volume: *const EeFsString,

@@ -444,8 +444,7 @@ pub fn layout_zero_rest(chain: bool, repeat: bool, read: i32) -> bool {
 ///
 /// # Safety
 /// Both outs are writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_layout_keyword(index: i32, out_name: *mut *const u8, out_flag: *mut i32) -> bool {
+pub unsafe fn ee_won_gui_layout_keyword(index: i32, out_name: *mut *const u8, out_flag: *mut i32) -> bool {
     const NAMES: [&[u8]; 15] = [
         b"SameWidth\0",
         b"SameHeight\0",

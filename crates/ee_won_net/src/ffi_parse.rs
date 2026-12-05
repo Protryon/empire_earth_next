@@ -149,8 +149,7 @@ pub fn read_string_list(text: &[u8]) -> Vec<Vec<u8>> {
 ///
 /// # Safety
 /// `text` is a NUL-terminated string of `unit_size`-byte units (1, 2 or 4) and `pos + offset` inside it.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_parser_get_char(text: *const c_void, unit_size: u32, pos: i32, offset: i32) -> u8 {
+pub unsafe fn ee_won_parser_get_char(text: *const c_void, unit_size: u32, pos: i32, offset: i32) -> u8 {
     RawText { text, unit_size }.char_at(pos.wrapping_add(offset))
 }
 
@@ -158,8 +157,7 @@ pub unsafe extern "C" fn ee_won_parser_get_char(text: *const c_void, unit_size: 
 ///
 /// # Safety
 /// As `ee_won_parser_get_char`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_parser_get_wchar(text: *const c_void, unit_size: u32, pos: i32, offset: i32) -> u32 {
+pub unsafe fn ee_won_parser_get_wchar(text: *const c_void, unit_size: u32, pos: i32, offset: i32) -> u32 {
     RawText { text, unit_size }.wchar_at(pos.wrapping_add(offset))
 }
 
@@ -167,8 +165,7 @@ pub unsafe extern "C" fn ee_won_parser_get_wchar(text: *const c_void, unit_size:
 ///
 /// # Safety
 /// `text` is a NUL-terminated string of `unit_size`-byte units, `*pos` inside it.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_parser_skip_whitespace(text: *const c_void, unit_size: u32, pos: *mut i32) {
+pub unsafe fn ee_won_parser_skip_whitespace(text: *const c_void, unit_size: u32, pos: *mut i32) {
     unsafe { with(text, unit_size, pos, |p| p.skip_whitespace()) }
 }
 
@@ -176,13 +173,7 @@ pub unsafe extern "C" fn ee_won_parser_skip_whitespace(text: *const c_void, unit
 ///
 /// # Safety
 /// As `ee_won_parser_skip_whitespace`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_parser_check_next_char(
-    text: *const c_void,
-    unit_size: u32,
-    pos: *mut i32,
-    ch: i32,
-) -> bool {
+pub unsafe fn ee_won_parser_check_next_char(text: *const c_void, unit_size: u32, pos: *mut i32, ch: i32) -> bool {
     unsafe { with(text, unit_size, pos, |p| p.check_next_char(ch)) }
 }
 
@@ -190,8 +181,7 @@ pub unsafe extern "C" fn ee_won_parser_check_next_char(
 ///
 /// # Safety
 /// As `ee_won_parser_skip_whitespace`; `sink` takes the bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_parser_read_string(
+pub unsafe fn ee_won_parser_read_string(
     text: *const c_void,
     unit_size: u32,
     pos: *mut i32,
@@ -207,8 +197,7 @@ pub unsafe extern "C" fn ee_won_parser_read_string(
 ///
 /// # Safety
 /// As `ee_won_parser_read_string`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_parser_read_wstring(
+pub unsafe fn ee_won_parser_read_wstring(
     text: *const c_void,
     unit_size: u32,
     pos: *mut i32,
@@ -224,13 +213,7 @@ pub unsafe extern "C" fn ee_won_parser_read_wstring(
 ///
 /// # Safety
 /// As `ee_won_parser_skip_whitespace`; `out` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_parser_read_int(
-    text: *const c_void,
-    unit_size: u32,
-    pos: *mut i32,
-    out: *mut i32,
-) -> bool {
+pub unsafe fn ee_won_parser_read_int(text: *const c_void, unit_size: u32, pos: *mut i32, out: *mut i32) -> bool {
     match unsafe { with(text, unit_size, pos, |p| p.read_int()) } {
         Some(v) => {
             unsafe { *out = v };
@@ -244,13 +227,7 @@ pub unsafe extern "C" fn ee_won_parser_read_int(
 ///
 /// # Safety
 /// As `ee_won_parser_read_int`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_parser_read_bool(
-    text: *const c_void,
-    unit_size: u32,
-    pos: *mut i32,
-    out: *mut bool,
-) -> bool {
+pub unsafe fn ee_won_parser_read_bool(text: *const c_void, unit_size: u32, pos: *mut i32, out: *mut bool) -> bool {
     match unsafe { with(text, unit_size, pos, |p| p.read_bool()) } {
         Some(v) => {
             unsafe { *out = v };

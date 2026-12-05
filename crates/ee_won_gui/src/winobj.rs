@@ -313,8 +313,7 @@ impl EeWonWindow {
             return r;
         }
         match self.host {
-            // SAFETY: the host was given with this object's window; no borrow of the state is live here
-            Some(h) => unsafe { h(self.comp as *mut c_void, op, a, b, c, d) },
+            Some(h) => h(self.comp as *mut c_void, op, a, b, c, d),
             None => 0,
         }
     }
@@ -882,22 +881,15 @@ impl EeWonWindow {
 }
 
 /// A new Rust Window for the C++ `window`, its calls out through `host`.
-#[no_mangle]
-pub extern "C" fn ee_won_win_new(window: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonWindow {
+pub fn ee_won_win_new(window: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonWindow {
     handles::insert(EeWonWindow::new(window, host))
 }
 
 /// The window's object freed (the child set with it).
-#[no_mangle]
-pub extern "C" fn ee_won_win_free(win: *mut EeWonWindow) {
+pub fn ee_won_win_free(win: *mut EeWonWindow) {
     if let Some(w) = handles::remove::<EeWonWindow>(win as usize) {
         crate::gamewin::unbind(w.comp as isize);
     }
-}
-
-/// Safe internal window call.
-pub(crate) fn win_call(win: *const EeWonWindow, call: EeWonWinCall, a: isize, b: isize) -> isize {
-    handles::lookup::<EeWonWindow>(win as usize).map_or(0, |w| w.call(call, a, b))
 }
 
 /// Safe internal window font lookup.
@@ -915,13 +907,9 @@ pub(crate) fn win_get_font(
     })
 }
 
-/// One of Window's methods (`EeWonWinCall`).
-///
-/// # Safety
-/// `win` is live; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_win_call(win: *const EeWonWindow, call: EeWonWinCall, a: isize, b: isize) -> isize {
-    win_call(win, call, a, b)
+/// One of Window's methods (`EeWonWinCall`) on the window `win` (0 when it is gone).
+pub fn ee_won_win_call(win: crate::handles::Handle<EeWonWindow>, call: EeWonWinCall, a: isize, b: isize) -> isize {
+    win.get().map_or(0, |w| w.call(call, a, b))
 }
 
 impl EeWonWindow {
@@ -1014,8 +1002,7 @@ pub(crate) unsafe fn game_root(
 }
 
 /// `Window::Create`: the manager's default icon when the window has none, then the create.
-#[no_mangle]
-pub extern "C" fn ee_won_win_create(win: *const EeWonWindow, width: i32, height: i32) {
+pub fn ee_won_win_create(win: *const EeWonWindow, width: i32, height: i32) {
     let Some(w) = handles::lookup::<EeWonWindow>(win as usize) else { return };
     if w.op(Op::WinHasIcon, 0, 0, 0, 0) == 0 {
         w.op(Op::WinIconDefault, 0, 0, 0, 0);

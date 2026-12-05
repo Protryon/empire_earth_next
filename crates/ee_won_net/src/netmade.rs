@@ -57,8 +57,7 @@ pub static GAME_OPS: EeWonAsyncOpHooks = EeWonAsyncOpHooks {
 };
 
 /// The game's op table (the op objects', the trackers', the core's and the auth context's).
-#[no_mangle]
-pub extern "C" fn ee_won_netmade_ops() -> *const EeWonAsyncOpHooks {
+pub fn ee_won_netmade_ops() -> *const EeWonAsyncOpHooks {
     &GAME_OPS
 }
 
@@ -67,8 +66,7 @@ pub extern "C" fn ee_won_netmade_ops() -> *const EeWonAsyncOpHooks {
 ///
 /// # Safety
 /// `core` is the game's static table.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_netmade_bind(core: *const EeWonCoreHooks) {
+pub unsafe fn ee_won_netmade_bind(core: *const EeWonCoreHooks) {
     crate::cppcore::bind(core);
     crate::cppcore::ee_won_core_set_new_host_op(Some(ee_won_netmade_host_op));
 }
@@ -98,7 +96,6 @@ fn make_op(kind: EeWonRcKind) -> *mut NetRc {
 }
 
 /// `new AsyncOp`: an idle op (no reference taken yet, as every maker here).
-#[no_mangle]
 pub extern "C" fn ee_won_netmade_op() -> *mut c_void {
     make_op(EeWonRcKind::NetOp).cast()
 }
@@ -108,7 +105,6 @@ pub extern "C" fn ee_won_netmade_op() -> *mut c_void {
 ///
 /// # Safety
 /// `socket` and `bytes` are null or live RefCounts; `addr` null or a live value; the core table is bound.
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_netmade_socketop(
     kind: EeWonCoreSocketOp,
     socket: *mut c_void,
@@ -129,7 +125,6 @@ pub unsafe extern "C" fn ee_won_netmade_socketop(
 ///
 /// # Safety
 /// `addr` is null or a live value; the core table is bound.
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_netmade_udp_recvop(addr: *const EeWonIpAddr) -> *mut c_void {
     let r = make_op(EeWonRcKind::NetUdpRecvOp);
     // SAFETY: the new op; the caller's contract
@@ -141,8 +136,7 @@ pub unsafe extern "C" fn ee_won_netmade_udp_recvop(addr: *const EeWonIpAddr) -> 
 ///
 /// # Safety
 /// `addr` is a live value; `manager` null or a live manager; the core table is bound.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_netmade_udp_sendrecvop(
+pub unsafe fn ee_won_netmade_udp_sendrecvop(
     body: EeWonUdpBody,
     addr: *const EeWonIpAddr,
     manager: *mut c_void,
@@ -159,7 +153,6 @@ pub unsafe extern "C" fn ee_won_netmade_udp_sendrecvop(
 ///
 /// # Safety
 /// `conn` is null or a live routing connection.
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_netmade_route_op(conn: *mut c_void, ty: i32) -> *mut c_void {
     let r = make_op(EeWonRcKind::NetRouteOp);
     crate::cppcore::ref_add(conn);
@@ -187,7 +180,6 @@ fn make_host(op: *mut EeWonHostOp) -> *mut NetRc {
 ///
 /// # Safety
 /// `op` is a new Rust op, taken.
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_netmade_host_op(op: *mut EeWonHostOp) -> *mut c_void {
     let r = make_host(op);
     // SAFETY: the new op's objects
@@ -201,8 +193,7 @@ pub unsafe extern "C" fn ee_won_netmade_host_op(op: *mut EeWonHostOp) -> *mut c_
 ///
 /// # Safety
 /// As [`ee_won_netmade_host_op`]; `obj` and `obj2` are what the init takes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_netmade_host_op_init(
+pub unsafe fn ee_won_netmade_host_op_init(
     op: *mut EeWonHostOp,
     init: EeWonHostInit,
     obj: *mut c_void,
@@ -240,8 +231,7 @@ fn make_queue(kind: EeWonRcKind, ty: i32) -> *mut NetRc {
 ///
 /// # Safety
 /// The core table is bound.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_netmade_socket(ty: i32) -> *mut c_void {
+pub unsafe fn ee_won_netmade_socket(ty: i32) -> *mut c_void {
     make_socket(EeWonRcKind::NetSocket, ty).cast()
 }
 
@@ -249,7 +239,6 @@ pub unsafe extern "C" fn ee_won_netmade_socket(ty: i32) -> *mut c_void {
 ///
 /// # Safety
 /// The core table is bound.
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_netmade_queue_socket(ty: i32, blocking: bool) -> *mut c_void {
     make_queue(if blocking { EeWonRcKind::NetBlockingSocket } else { EeWonRcKind::NetQueueSocket }, ty).cast()
 }
@@ -259,8 +248,7 @@ pub unsafe extern "C" fn ee_won_netmade_queue_socket(ty: i32, blocking: bool) ->
 ///
 /// # Safety
 /// `hooks` is a static table; the core table is bound.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_netmade_lan_socket(hooks: *const EeWonLanSocketHooks) -> *mut c_void {
+pub unsafe fn ee_won_netmade_lan_socket(hooks: *const EeWonLanSocketHooks) -> *mut c_void {
     let r = make_queue(EeWonRcKind::NetLanSocket, 0);
     // SAFETY: the new socket; the caller's table
     unsafe {
@@ -278,8 +266,7 @@ pub unsafe extern "C" fn ee_won_netmade_lan_socket(hooks: *const EeWonLanSocketH
 ///
 /// # Safety
 /// The core table is bound.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_netmade_route_conn() -> *mut c_void {
+pub unsafe fn ee_won_netmade_route_conn() -> *mut c_void {
     let r = make_queue(EeWonRcKind::NetRouteConn, 0);
     // SAFETY: the new socket and its lock
     unsafe {
@@ -295,8 +282,7 @@ pub unsafe extern "C" fn ee_won_netmade_route_conn() -> *mut c_void {
 ///
 /// # Safety
 /// The core table is bound.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_netmade_udp_manager() -> *mut c_void {
+pub unsafe fn ee_won_netmade_udp_manager() -> *mut c_void {
     let r = make(EeWonRcKind::NetUdpManager, 0);
     // SAFETY: the new RefCount
     unsafe { (*r).parts[0] = crate::udpmgr::ee_won_udpmanager_new(r.cast(), core()).cast() };
@@ -329,7 +315,6 @@ fn kind_of(s: *mut c_void) -> Option<(EeWonRcKind, &'static NetRc)> {
 ///
 /// # Safety
 /// `s` is a live socket; the core table is bound.
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_netmade_duplicate(s: *mut c_void) -> *mut c_void {
     let Some((k, r)) = kind_of(s) else { return null_mut() };
     // SAFETY: the bound table; a LAN socket's static client table
@@ -347,7 +332,6 @@ pub unsafe extern "C" fn ee_won_netmade_duplicate(s: *mut c_void) -> *mut c_void
 ///
 /// # Safety
 /// `s` is a live socket.
-#[no_mangle]
 pub unsafe extern "C" fn ee_won_netmade_bind_local(s: *mut c_void, port: u16, reuse: bool) -> c_long {
     let sock = crate::cppcore::object_of(s, K::Socket);
     if sock.is_null() {

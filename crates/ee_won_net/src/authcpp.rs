@@ -114,8 +114,7 @@ pub(crate) fn native_hooks(ctx: *mut c_void) -> EeWonAuthFlowHooks {
 ///
 /// # Safety
 /// `core` is the library's static table; `ctx` outlives the object's use of it; `secret_file` holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_authctx_new_core(
+pub unsafe fn ee_won_authctx_new_core(
     ctx: *mut c_void,
     core: *const crate::cppcore::EeWonCoreHooks,
     new_cert_op: Option<unsafe extern "C" fn(context: *mut c_void) -> *mut c_void>,
@@ -137,8 +136,7 @@ pub unsafe extern "C" fn ee_won_authctx_new_core(
 ///
 /// # Safety
 /// As `ee_won_authctx_new_core`; `servers` is a live object.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_authctx_new_default(
+pub unsafe fn ee_won_authctx_new_default(
     ctx: *mut c_void,
     core: *const crate::cppcore::EeWonCoreHooks,
     new_cert_op: Option<unsafe extern "C" fn(context: *mut c_void) -> *mut c_void>,
@@ -152,7 +150,7 @@ pub unsafe extern "C" fn ee_won_authctx_new_default(
         crate::objreg::enter(ctx, crate::cppcore::EeWonCoreObject::AuthCtx, c.cast());
         crate::authobj::ee_won_authctx_set_server_context(c, servers);
         let dir = crate::hostnative::file_directory();
-        crate::authobj::ee_won_auth_verifier_init(dir.as_ptr(), dir.len());
+        crate::authobj::ee_won_auth_verifier_init(&dir);
         c
     }
 }
@@ -181,8 +179,7 @@ unsafe fn free_made_auth(data: *mut c_void) {
 }
 
 /// A new Rust-made `AuthContext` (`EeWonRcKind::Boxed`, 0 references; R6 WON round 56).
-#[no_mangle]
-pub extern "C" fn ee_won_authctx_made_new() -> *mut c_void {
+pub fn ee_won_authctx_made_new() -> *mut c_void {
     crate::rckind::boxed_new(
         |rc| {
             let servers = crate::servctx::ee_won_ctx_make();

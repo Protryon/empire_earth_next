@@ -18,8 +18,7 @@ fn registry() -> std::sync::MutexGuard<'static, Registry> {
 
 /// Registers a prototype under its tag -> whether it was taken (false: the tag was already registered, the caller
 /// deletes the prototype).
-#[no_mangle]
-pub extern "C" fn ee_fs_persistent_register(tag: i32, prototype: *mut c_void) -> bool {
+pub fn ee_fs_persistent_register(tag: i32, prototype: *mut c_void) -> bool {
     let mut r = registry();
     if r.0.contains_key(&tag) {
         return false;
@@ -29,15 +28,13 @@ pub extern "C" fn ee_fs_persistent_register(tag: i32, prototype: *mut c_void) ->
 }
 
 /// The prototype registered under a tag, or NULL.
-#[no_mangle]
-pub extern "C" fn ee_fs_persistent_find(tag: i32) -> *mut c_void {
+pub fn ee_fs_persistent_find(tag: i32) -> *mut c_void {
     registry().0.get(&tag).map_or(std::ptr::null_mut(), |&p| p as *mut c_void)
 }
 
 /// Takes one prototype out of the registry for the caller to delete (the lowest tag first), NULL when empty: the
 /// shutdown loops until NULL.
-#[no_mangle]
-pub extern "C" fn ee_fs_persistent_take() -> *mut c_void {
+pub fn ee_fs_persistent_take() -> *mut c_void {
     registry().0.pop_first().map_or(std::ptr::null_mut(), |(_, p)| p as *mut c_void)
 }
 
