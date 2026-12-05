@@ -218,8 +218,7 @@ pub fn calamity_new(kl: P, caster_unit: P, with_class: bool) -> P {
 }
 
 /// `delete calamity`: the destructor's body, the effect generations freed, the object freed.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_delete(c: *mut c_void) {
+pub fn ee_gamecpp_calamity_delete(c: *mut c_void) {
     use ee_sim::world::unit_arrays::RawArray;
     if c.is_null() {
         return;
@@ -232,13 +231,7 @@ pub extern "C" fn ee_gamecpp_calamity_delete(c: *mut c_void) {
 
 /// `EECalamity(class, caster)` (`with_class`) and `EECalamity()`: no units or sounds, Reset; the class, the caster
 /// (referenced), the class's media for the caster's player (nature without a caster).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_construct(
-    c: *mut c_void,
-    kl: *mut c_void,
-    caster_unit: *mut c_void,
-    with_class: bool,
-) {
+pub fn ee_gamecpp_calamity_construct(c: *mut c_void, kl: *mut c_void, caster_unit: *mut c_void, with_class: bool) {
     let c = c as P;
     super::records::cal_links(c).mTargetUnit = core::ptr::null_mut();
     super::records::cal_links(c).mCasterUnit = core::ptr::null_mut();
@@ -257,8 +250,7 @@ pub extern "C" fn ee_gamecpp_calamity_construct(
 
 /// `~EECalamity`: the sounds stopped, the class's media unloaded unless it has a caster id but no caster unit, the
 /// units released.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_destruct(c: *mut c_void) {
+pub fn ee_gamecpp_calamity_destruct(c: *mut c_void) {
     let c = c as P;
     ee_gamecpp_calamity_stop_sound(c as *mut c_void, false);
     ee_gamecpp_calamity_stop_sound(c as *mut c_void, true);
@@ -269,8 +261,7 @@ pub extern "C" fn ee_gamecpp_calamity_destruct(c: *mut c_void) {
 }
 
 /// `StopSound` (`secondary` false) and `StopSecondarySound`: the sound stopped and released.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_stop_sound(c: *mut c_void, secondary: bool) {
+pub fn ee_gamecpp_calamity_stop_sound(c: *mut c_void, secondary: bool) {
     let c = c as P;
     let node = *sound_slot(c, secondary) as P;
     if node != 0 {
@@ -280,8 +271,7 @@ pub extern "C" fn ee_gamecpp_calamity_stop_sound(c: *mut c_void, secondary: bool
 }
 
 /// `ReleaseSound` and `ReleaseSecondarySound`: the sound released without stopping it.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_release_sound(c: *mut c_void, secondary: bool) {
+pub fn ee_gamecpp_calamity_release_sound(c: *mut c_void, secondary: bool) {
     let c = c as P;
     let node = *sound_slot(c, secondary) as P;
     if node != 0 {
@@ -292,8 +282,7 @@ pub extern "C" fn ee_gamecpp_calamity_release_sound(c: *mut c_void, secondary: b
 
 /// `Reset`: no class, target or caster (both released), the sounds released, the effect generations and handle
 /// zeroed, the numbers a new calamity's (ee_tech calamity_record.rs reset).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_reset(c: *mut c_void) {
+pub fn ee_gamecpp_calamity_reset(c: *mut c_void) {
     let c = c as P;
     super::records::cal_links(c).mClass = core::ptr::null_mut();
     if target(c) != 0 {
@@ -323,8 +312,7 @@ fn f6(x: f32) -> String {
 }
 
 /// `DumpOutOfSynch`: the calamity's state in the out-of-sync dump.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_dump(c: *mut c_void, file: *mut c_void) {
+pub fn ee_gamecpp_calamity_dump(c: *mut c_void, file: *mut c_void) {
     let (c, file) = (c as P, file as P);
     let f = *cal(c);
     let at = target_location(c);
@@ -357,8 +345,7 @@ pub extern "C" fn ee_gamecpp_calamity_dump(c: *mut c_void, file: *mut c_void) {
 }
 
 /// `GetDiscreteUpdates`: the whole discrete update periods elapsed; the remainder kept.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_discrete_updates(c: *mut c_void) -> c_ulong {
+pub fn ee_gamecpp_calamity_discrete_updates(c: *mut c_void) -> c_ulong {
     let f = cal(c as P);
     let d = ee_sim::tech::ffi::ee_calamity_discrete_updates(f.mTimeElapsedSinceLastUpdate, f.mDiscreteUpdateTime);
     cal(c as P).mTimeElapsedSinceLastUpdate = d.elapsed;
@@ -366,8 +353,7 @@ pub extern "C" fn ee_gamecpp_calamity_discrete_updates(c: *mut c_void) -> c_ulon
 }
 
 /// `PlaySound`: the class's.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_play_sound(c: *mut c_void) {
+pub fn ee_gamecpp_calamity_play_sound(c: *mut c_void) {
     let c = c as P;
     if class_of(c) != 0 {
         ee_gamecpp_calamity_class_play_sound(class_of(c) as *mut c_void, c as *mut c_void);
@@ -376,8 +362,7 @@ pub extern "C" fn ee_gamecpp_calamity_play_sound(c: *mut c_void) {
 
 /// `SetCasterUnit` (`target` false) and `SetTargetUnit`: the reference and the unit's id moved to it (-1 when
 /// cleared); a target also sets whether the calamity has one.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_set_unit(c: *mut c_void, u: *mut c_void, is_target: bool) {
+pub fn ee_gamecpp_calamity_set_unit(c: *mut c_void, u: *mut c_void, is_target: bool) {
     let (c, u) = (c as P, u as P);
     let slot = |c: P| {
         let l = super::records::cal_links(c);
@@ -412,8 +397,7 @@ pub extern "C" fn ee_gamecpp_calamity_set_unit(c: *mut c_void, u: *mut c_void, i
 }
 
 /// `SetSound` (`secondary` false) and `SetSecondarySound`: the current one stopped, the new one kept referenced.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_set_sound(c: *mut c_void, node: *mut c_void, secondary: bool) {
+pub fn ee_gamecpp_calamity_set_sound(c: *mut c_void, node: *mut c_void, secondary: bool) {
     let (c, node) = (c as P, node as P);
     ee_gamecpp_calamity_stop_sound(c as *mut c_void, secondary);
     *sound_slot(c, secondary) = node as *mut _;
@@ -538,8 +522,7 @@ fn class_delete(kl: P) {
 }
 
 /// `GetCalamityClass`: the class of the enum, NULL out of range.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_class_of(m: *mut c_void, class_enum: c_ulong) -> *mut c_void {
+pub fn ee_gamecpp_calamity_class_of(m: *mut c_void, class_enum: c_ulong) -> *mut c_void {
     let m = m as P;
     if class_enum < classes(m) {
         class_at(m, class_enum as usize) as *mut c_void
@@ -574,8 +557,7 @@ fn new_calamity(kl: P, caster_unit: P, at: Option<Ge3DPoint>, target_unit: P) ->
 }
 
 /// `DestroyCalamities`: every active calamity stopped (CALT) and deleted (asserting that all were).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_destroy_all(m: *mut c_void) {
+pub fn ee_gamecpp_calamity_destroy_all(m: *mut c_void) {
     let m = m as P;
     let n = active(m);
     for i in 0..active(m) {
@@ -597,8 +579,7 @@ pub extern "C" fn ee_gamecpp_calamity_destroy_all(m: *mut c_void) {
 
 /// `LoadCalamityClasses`: the class records read, each record's class (when its kind has one) created and
 /// initialized; the record count's read result.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_load_classes(m: *mut c_void, file: *mut c_void) -> c_long {
+pub fn ee_gamecpp_calamity_load_classes(m: *mut c_void, file: *mut c_void) -> c_long {
     let (m, file) = (m as P, file as P);
     keep_manager(m);
     let mut count: c_ulong = 0;
@@ -693,8 +674,7 @@ fn capture_cast(
 /// `CreateGlobalCalamity` (`kind` 0), `CreateLocationCalamity` (1, at the tile), `CreateUnitCalamity` (2, on the
 /// target): a calamity of the class for the caster and player started; false if the class, tile, target or caster
 /// does not exist.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_create(
+pub fn ee_gamecpp_calamity_create(
     m: *mut c_void,
     kind: i32,
     class_enum: c_ulong,
@@ -755,8 +735,7 @@ pub extern "C" fn ee_gamecpp_calamity_create(
 }
 
 /// `DumpOutOfSynch`: every active calamity in the out-of-sync dump.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_dump_all(m: *mut c_void, file: *mut c_void) {
+pub fn ee_gamecpp_calamity_dump_all(m: *mut c_void, file: *mut c_void) {
     let (m, file) = (m as P, file as P);
     puts(file, "OUT OF SYNCH DUMP:  ************************** CALAMITY MANAGER DUMP **************************\n\n");
     for i in 0..active(m) {
@@ -769,8 +748,7 @@ pub extern "C" fn ee_gamecpp_calamity_dump_all(m: *mut c_void, file: *mut c_void
 ///
 /// # Safety
 /// `out` valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_calamity_index(
+pub unsafe fn ee_gamecpp_calamity_index(
     m: *mut c_void,
     object: *mut c_void,
     in_classes: bool,
@@ -793,8 +771,7 @@ pub unsafe extern "C" fn ee_gamecpp_calamity_index(
 ///
 /// # Safety
 /// `out` valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_calamity_type(m: *mut c_void, class_enum: c_ulong, out: *mut c_long) -> bool {
+pub unsafe fn ee_gamecpp_calamity_type(m: *mut c_void, class_enum: c_ulong, out: *mut c_long) -> bool {
     let kl = ee_gamecpp_calamity_class_of(m, class_enum) as P;
     if kl == 0 {
         return false;
@@ -805,8 +782,7 @@ pub unsafe extern "C" fn ee_gamecpp_calamity_type(m: *mut c_void, class_enum: c_
 }
 
 /// `GetOutOfSynchChecksum`: the sum of the active calamities' (a long, wrapping).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_checksum_all(m: *mut c_void) -> c_long {
+pub fn ee_gamecpp_calamity_checksum_all(m: *mut c_void) -> c_long {
     let m = m as P;
     let mut sum: c_long = 0;
     for i in 0..active(m) {
@@ -816,8 +792,7 @@ pub extern "C" fn ee_gamecpp_calamity_checksum_all(m: *mut c_void) -> c_long {
 }
 
 /// `EECalamity::GetOutOfSynchChecksum` (ee_tech calamity_record.rs checksum).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_checksum(c: *mut c_void) -> c_long {
+pub fn ee_gamecpp_calamity_checksum(c: *mut c_void) -> c_long {
     let c = c as P;
     let at = target_location(c);
     let tile = super::records::cal_tile(c);
@@ -835,15 +810,13 @@ pub extern "C" fn ee_gamecpp_calamity_checksum(c: *mut c_void) -> c_long {
 }
 
 /// `IsCalamityActive`: a calamity of the class is active.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_is_active(m: *mut c_void, class_enum: c_long) -> bool {
+pub fn ee_gamecpp_calamity_is_active(m: *mut c_void, class_enum: c_long) -> bool {
     let m = m as P;
     (0..active(m)).any(|i| klass(class_of(active_at(m, i))).mClassEnum == class_enum)
 }
 
 /// `LoadMedia` (`load`) and `UnloadMedia` of the class of the enum for the player.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_class_media(m: *mut c_void, pl: *mut c_void, class_enum: c_ulong, load: bool) {
+pub fn ee_gamecpp_calamity_class_media(m: *mut c_void, pl: *mut c_void, class_enum: c_ulong, load: bool) {
     let m = m as P;
     if !(class_enum < classes(m)) {
         return;
@@ -875,8 +848,7 @@ pub fn calamity_restore(major: c_ulong, minor: c_ulong, list: &[P]) {
 
 /// `AddCalamity`: the calamity started (CALT, CALS) and kept active, or deleted when it does not start (CALK on
 /// its start).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_add(m: *mut c_void, c: *mut c_void) {
+pub fn ee_gamecpp_calamity_add(m: *mut c_void, c: *mut c_void) {
     let (m, c) = (m as P, c as P);
     let started = cap::ee_gamecpp_capture_calamity_start(class_of(c) as *mut c_void, c as *mut c_void, false); // CALT (TEST ONLY): Start
     if capture_active() {
@@ -898,8 +870,7 @@ pub extern "C" fn ee_gamecpp_calamity_add(m: *mut c_void, c: *mut c_void) {
 }
 
 /// `DestroyCalamityClasses`: the active calamities destroyed, every class deleted (asserting that all were).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_destroy_classes(m: *mut c_void) {
+pub fn ee_gamecpp_calamity_destroy_classes(m: *mut c_void) {
     let m = m as P;
     let n = classes(m);
     ee_gamecpp_calamity_destroy_all(m as *mut c_void);
@@ -916,8 +887,7 @@ pub extern "C" fn ee_gamecpp_calamity_destroy_classes(m: *mut c_void) {
 
 /// `Update`: every player's earthquake-shaken flag cleared, each active calamity updated (CALW, CALU, CALK) and the
 /// ones that report 7 (done) stopped (CALT) and deleted.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_update_all(m: *mut c_void, elapsed: f32) {
+pub fn ee_gamecpp_calamity_update_all(m: *mut c_void, elapsed: f32) {
     let m = m as P;
     keep_manager(m);
     let world = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
@@ -999,8 +969,7 @@ fn pick_unit_at_mouse() -> P {
 }
 
 /// `GetDefaultTarget`: a unit class's: the id of the unit under the mouse, -1 if none; -1 for the others.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_class_default_target(kl: *mut c_void) -> c_long {
+pub fn ee_gamecpp_calamity_class_default_target(kl: *mut c_void) -> c_long {
     let kl = kl as P;
     let mut id: c_long = -1;
     if cc::ee_calamity_class_target_kind(klass(kl).mClassEnum as i32) != cc::EE_CALAMITY_TARGET_UNIT {
@@ -1069,8 +1038,7 @@ fn media_steps(kl: P, list: u32, pl: P, on_demand: bool) {
 }
 
 /// `~EECalamityClass` (`list` 2), `LoadMedia` (0) and `UnloadMedia` (1): the class's media list in its order.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_class_media_list(kl: *mut c_void, list: u32, pl: *mut c_void, on_demand: bool) {
+pub fn ee_gamecpp_calamity_class_media_list(kl: *mut c_void, list: u32, pl: *mut c_void, on_demand: bool) {
     media_steps(kl as P, list, pl as P, on_demand);
 }
 
@@ -1100,8 +1068,7 @@ fn media(kl: P) -> EeCalamityClassMedia {
 ///
 /// # Safety
 /// `data` is the class's db record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_calamity_class_initialize(kl: *mut c_void, data: *const EeCalamityData) {
+pub unsafe fn ee_gamecpp_calamity_class_initialize(kl: *mut c_void, data: *const EeCalamityData) {
     let kl = kl as P;
     // SAFETY: the caller's contract
     let d = unsafe { *data };
@@ -1146,8 +1113,7 @@ pub unsafe extern "C" fn ee_gamecpp_calamity_class_initialize(kl: *mut c_void, d
 
 /// `Start` (`which` 0), `Stop` (1), `Update` (2): the class's parameters and sounds (ee_tech calamity_class.rs run),
 /// the run in Rust over the run's host (calamity_io.rs `CalHost`).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_class_run(kl: *mut c_void, c: *mut c_void, which: u32, elapsed: f32) -> c_long {
+pub fn ee_gamecpp_calamity_class_run(kl: *mut c_void, c: *mut c_void, which: u32, elapsed: f32) -> c_long {
     let (kl, c) = (kl as P, c as P);
     let mut m = media(kl);
     if which == cc::EE_CALAMITY_RUN_UPDATE {
@@ -1174,8 +1140,7 @@ fn options_variant() -> i64 {
 
 /// `Reset` of a new calamity: its placeholders (ee_tech calamity_class.rs reset), the time warp's target tile, the
 /// fire's and the plague's contagion helper on the target.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_class_reset(kl: *mut c_void, c: *mut c_void) {
+pub fn ee_gamecpp_calamity_class_reset(kl: *mut c_void, c: *mut c_void) {
     let (kl, c) = (kl as P, c as P);
     let mut r = EeCalamityReset::default();
     let t = target(c);
@@ -1222,8 +1187,7 @@ fn wmax(a: f32, b: f32) -> f32 {
 
 /// `UpdateSound`: the calamity's main or secondary sound for its target location with the falloff; a volume other
 /// than -1 replaces the computed one (clamped to 0..1).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_class_update_sound(
+pub fn ee_gamecpp_calamity_class_update_sound(
     c: *mut c_void,
     sound: *mut c_void,
     volume: f32,
@@ -1247,8 +1211,7 @@ pub extern "C" fn ee_gamecpp_calamity_class_update_sound(
 
 /// `PlaySound`: the earthquake's, hurricane's and volcano's looping main sound, the meteor storm's once at the
 /// target (ee_tech calamity_class.rs sound_mode); nothing for the others.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_class_play_sound(kl: *mut c_void, c: *mut c_void) {
+pub fn ee_gamecpp_calamity_class_play_sound(kl: *mut c_void, c: *mut c_void) {
     let (kl, c) = (kl as P, c as P);
     let mode = cc::ee_calamity_class_sound_mode(klass(kl).mClassEnum as i32);
     let sound = klass(kl).mSound as P;
@@ -1313,13 +1276,7 @@ pub unsafe extern "C" fn ee_gamecpp_calamity_class_can_cast(
 
 /// `IsValidLocation` of a location class: the shared rule over the class's radius, water flag, map area, space
 /// terrain and placed unit class.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_class_valid_location(
-    kl: *mut c_void,
-    cx: *mut c_void,
-    x: c_ulong,
-    y: c_ulong,
-) -> bool {
+pub fn ee_gamecpp_calamity_class_valid_location(kl: *mut c_void, cx: *mut c_void, x: c_ulong, y: c_ulong) -> bool {
     let kl = kl as P;
     let mut cast = cast_of(kl, cx as P, x, y);
     // SAFETY: the class's live record; our cast
@@ -1342,12 +1299,7 @@ pub(crate) fn functor_can_infect(functor: P, unit: P) -> bool {
 
 /// `IsValidTarget` of a unit class: the fire's and the plague's functor decides (CanInfect), the others' the shared
 /// rule.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_class_valid_target(
-    kl: *mut c_void,
-    cx: *mut c_void,
-    target_unit: *mut c_void,
-) -> bool {
+pub fn ee_gamecpp_calamity_class_valid_target(kl: *mut c_void, cx: *mut c_void, target_unit: *mut c_void) -> bool {
     let kl = kl as P;
     if cc::ee_calamity_class_targets_by_functor(klass(kl).mClassEnum as i32) {
         return functor_can_infect(klass(kl).mFunctor as P, target_unit as P);
@@ -1447,8 +1399,7 @@ fn functor_delete(fu: P) {
 }
 
 /// `Update`: the whole discrete update periods elapsed on the calamity for this update's damage.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_functor_update(fu: *mut c_void, elapsed: f32, c: *mut c_void) {
+pub fn ee_gamecpp_functor_update(fu: *mut c_void, elapsed: f32, c: *mut c_void) {
     let (fu, c) = (fu as P, c as P);
     // SAFETY: the live functor's record
     cal(c).mDiscreteUpdateTime = unsafe { cf::ee_contagion_functor_discrete_time(functor(fu)) };
@@ -1468,8 +1419,7 @@ const CONT_CURE: i64 = 9;
 
 /// `Infect`: the kind's effect on a newly infected unit (the fire's burn, the leprosy's and plague's effects, the
 /// area effect's target effect, the extra damage's morale, the mind control's hold).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_functor_infect(fu: *mut c_void, u: *mut c_void, c: *mut c_void) {
+pub fn ee_gamecpp_functor_infect(fu: *mut c_void, u: *mut c_void, c: *mut c_void) {
     let (fu, u, c) = (fu as P, u as P, c as P);
     contagion_event(CONT_INFECT, rts(u).mUnitID as i64, 0);
     let cx = complex(u);
@@ -1562,8 +1512,7 @@ pub extern "C" fn ee_gamecpp_functor_infect(fu: *mut c_void, u: *mut c_void, c: 
 
 /// `Cure`: the kind's effect undone (the fire put out, the plague's deletable flag, the extra damage's morale, the
 /// mind control's release); nothing for the leprosy and the area effects.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_functor_cure(fu: *mut c_void, u: *mut c_void, c: *mut c_void) {
+pub fn ee_gamecpp_functor_cure(fu: *mut c_void, u: *mut c_void, c: *mut c_void) {
     let (fu, u) = (fu as P, u as P);
     let _ = c;
     let kind = functor(fu).mKind;
@@ -1631,8 +1580,7 @@ pub extern "C" fn ee_gamecpp_functor_cure(fu: *mut c_void, u: *mut c_void, c: *m
 /// `Apply`: the unit damaged per elapsed period (ee_tech contagion_functor.rs apply_damage); the fire and the plague
 /// keep it from being deleted (the fire before, unless it is carried; the plague after), the area effect shows its
 /// hit effect.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_functor_apply(fu: *mut c_void, u: *mut c_void, elapsed: f32, c: *mut c_void) {
+pub fn ee_gamecpp_functor_apply(fu: *mut c_void, u: *mut c_void, elapsed: f32, c: *mut c_void) {
     let (fu, u, c) = (fu as P, u as P, c as P);
     let _ = elapsed;
     let cx = complex(u);

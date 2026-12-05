@@ -94,8 +94,7 @@ fn lists<'a>(p: P) -> &'a mut Lists {
 
 /// `new EEPhysics(graphics, timer)`: the engine's part first (the thread, its events, the timer: 1 tick a second,
 /// priority 0xf), then the save-game lock, the clocks reset and the thread's main loop started.
-#[no_mangle]
-pub extern "C" fn ee_physics_new(graphics: *mut c_void, timer: *mut c_void) -> *mut c_void {
+pub fn ee_physics_new(graphics: *mut c_void, timer: *mut c_void) -> *mut c_void {
     // SAFETY: every member is an integer, a float, a bool or a pointer: zero is a valid value of each
     let mut o: Box<EePhysicsObject> = Box::new(unsafe { std::mem::zeroed() });
     o.random = [1, 0x343fd, 0x8000_0000, 0x269ec3];
@@ -116,8 +115,7 @@ pub extern "C" fn ee_physics_new(graphics: *mut c_void, timer: *mut c_void) -> *
 ///
 /// # Safety
 /// `p` is from [`ee_physics_new`], not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_physics_delete(p: *mut c_void) {
+pub unsafe fn ee_physics_delete(p: *mut c_void) {
     if p.is_null() {
         return;
     }
@@ -916,8 +914,7 @@ fn queue_fixup(last: bool, fixup: Fixup) {
 
 /// Queues a C fixup, `run(data)` at the loaded game's first tick (`last`: after every other fixup of that tick; was
 /// EEAfterLoad / EEAfterLoadLast's `std::function`).
-#[no_mangle]
-pub extern "C" fn ee_physics_after_load_call(last: bool, run: extern "C" fn(usize), data: usize) {
+pub fn ee_physics_after_load_call(last: bool, run: extern "C" fn(usize), data: usize) {
     queue_fixup(last, Fixup::Cpp(run as P, data));
 }
 
@@ -998,8 +995,7 @@ fn campaign_win() {
 }
 
 /// The constructor's body: the save-game lock, the clocks and queues reset (`Init`), the thread's main loop started.
-#[no_mangle]
-pub extern "C" fn ee_physics_construct(p: *mut c_void) {
+pub fn ee_physics_construct(p: *mut c_void) {
     crate::gamecpp::gameops_direct::verify(0, &[h(O::CreateSaveLock, this(p), &[]), 281], &[]);
     ee_physics_init(p);
     h(O::StartMainLoop, this(p), &[]);
@@ -1039,8 +1035,7 @@ unsafe extern "C" fn save_operation(
 ///
 /// # Safety
 /// `p` is the live physics; `file` a live `FSFile`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_physics_load(p: *mut c_void, file: *mut c_void, major: u32, minor: u32) -> c_long {
+pub unsafe fn ee_physics_load(p: *mut c_void, file: *mut c_void, major: u32, minor: u32) -> c_long {
     let p = this(p);
     let c = SaveFile { physics: p, file };
     // SAFETY: the record is the physics'; `c` outlives the call
@@ -1063,8 +1058,7 @@ pub unsafe extern "C" fn ee_physics_load(p: *mut c_void, file: *mut c_void, majo
 ///
 /// # Safety
 /// As [`ee_physics_load`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_physics_save(p: *mut c_void, file: *mut c_void, _major: u32, _minor: u32) -> c_long {
+pub unsafe fn ee_physics_save(p: *mut c_void, file: *mut c_void, _major: u32, _minor: u32) -> c_long {
     let p = this(p);
     let c = SaveFile { physics: p, file };
     // SAFETY: as `ee_physics_load`
@@ -1078,8 +1072,7 @@ static LOADED_SEED: AtomicU32 = AtomicU32::new(0);
 static LOADED_SEED_PENDING: AtomicBool = AtomicBool::new(false);
 
 /// A loaded game's seed, put back at its first tick.
-#[no_mangle]
-pub extern "C" fn ee_physics_loaded_seed(seed: u32) {
+pub fn ee_physics_loaded_seed(seed: u32) {
     LOADED_SEED.store(seed, Ordering::Relaxed);
     LOADED_SEED_PENDING.store(true, Ordering::Relaxed);
 }
@@ -2188,24 +2181,20 @@ fn this(p: *mut c_void) -> P {
     p as P
 }
 
-#[no_mangle]
-pub extern "C" fn ee_physics_init(p: *mut c_void) {
+pub fn ee_physics_init(p: *mut c_void) {
     init(this(p))
 }
 
-#[no_mangle]
-pub extern "C" fn ee_physics_clear_server_messages(p: *mut c_void) {
+pub fn ee_physics_clear_server_messages(p: *mut c_void) {
     clear_server_messages(this(p))
 }
 
-#[no_mangle]
-pub extern "C" fn ee_physics_flush_world(p: *mut c_void) {
+pub fn ee_physics_flush_world(p: *mut c_void) {
     flush_world(this(p))
 }
 
 /// `RunOwedTicks`: every owed tick, draining the input queue for more whenever none are left.
-#[no_mangle]
-pub extern "C" fn ee_physics_run_owed_ticks(p: *mut c_void) {
+pub fn ee_physics_run_owed_ticks(p: *mut c_void) {
     let p = this(p);
     if get!(rec(p), mTicksToProcess) == 0 {
         drain_input(p);
@@ -2218,13 +2207,11 @@ pub extern "C" fn ee_physics_run_owed_ticks(p: *mut c_void) {
     }
 }
 
-#[no_mangle]
-pub extern "C" fn ee_physics_end_game(p: *mut c_void, victory: bool) {
+pub fn ee_physics_end_game(p: *mut c_void, victory: bool) {
     end_game(this(p), victory)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_physics_out_of_synch_checksum(p: *mut c_void, dump: bool, flags: c_ulong) -> c_ulong {
+pub fn ee_physics_out_of_synch_checksum(p: *mut c_void, dump: bool, flags: c_ulong) -> c_ulong {
     out_of_synch_checksum(this(p), dump, flags)
 }
 
@@ -2232,8 +2219,7 @@ pub extern "C" fn ee_physics_out_of_synch_checksum(p: *mut c_void, dump: bool, f
 ///
 /// # Safety
 /// `out` has room for `capacity` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_physics_time_string(p: *mut c_void, out: *mut c_char, capacity: usize) {
+pub unsafe fn ee_physics_time_string(p: *mut c_void, out: *mut c_char, capacity: usize) {
     let text = time_string(this(p));
     let n = text.len().min(capacity.saturating_sub(1));
     // SAFETY: the caller's guarantee
@@ -2247,8 +2233,7 @@ pub unsafe extern "C" fn ee_physics_time_string(p: *mut c_void, out: *mut c_char
 ///
 /// # Safety
 /// Both outputs are writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_physics_minutes_and_seconds(
+pub unsafe fn ee_physics_minutes_and_seconds(
     p: *mut c_void,
     minutes: *mut c_ulong,
     seconds: *mut c_ulong,
@@ -2268,45 +2253,29 @@ pub extern "C" fn ee_physics_unit_swap_kind(p: *mut c_void, unit: *mut c_void) -
     unit_swap_kind(this(p), unit as P)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_physics_handle_message(
-    p: *mut c_void,
-    message: u32,
-    parameter1: *mut c_void,
-    _parameter2: *mut c_void,
-) {
+pub fn ee_physics_handle_message(p: *mut c_void, message: u32, parameter1: *mut c_void, _parameter2: *mut c_void) {
     handle_message(this(p), message, parameter1 as usize)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_physics_idle(p: *mut c_void) {
+pub fn ee_physics_idle(p: *mut c_void) {
     idle(this(p))
 }
 
-#[no_mangle]
-pub extern "C" fn ee_physics_tick(p: *mut c_void) {
+pub fn ee_physics_tick(p: *mut c_void) {
     tick(this(p))
 }
 
-#[no_mangle]
-pub extern "C" fn ee_physics_queue_message(p: *mut c_void, message: *mut c_void) {
+pub fn ee_physics_queue_message(p: *mut c_void, message: *mut c_void) {
     queue_message(this(p), message as P)
-}
-
-#[no_mangle]
-pub extern "C" fn ee_physics_report_statistics(p: *mut c_void) {
-    report_statistics(this(p))
 }
 
 /// `PostAutoSave` (0x50a), `PostShowDialogMessage` (0x508), `PostInit` (0x509): the message posted to the physics
 /// thread -> the post's result (0 with no thread).
-#[no_mangle]
-pub extern "C" fn ee_physics_post(p: *mut c_void, message: u32) -> c_long {
+pub fn ee_physics_post(p: *mut c_void, message: u32) -> c_long {
     h(O::ThreadPost, this(p), &[message as i64]) as c_long
 }
 
-#[no_mangle]
-pub extern "C" fn ee_physics_update_timing(p: *mut c_void) {
+pub fn ee_physics_update_timing(p: *mut c_void) {
     update_timing(this(p))
 }
 

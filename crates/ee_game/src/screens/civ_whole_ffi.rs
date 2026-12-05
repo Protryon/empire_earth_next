@@ -133,15 +133,13 @@ pub extern "C" fn ee_screens_aes_load_templates(manager: *mut c_void, file: *mut
 }
 
 /// `EEAESaveRunningState`: written to the `FSFile` `file`.
-#[no_mangle]
-pub extern "C" fn ee_screens_aes_save(file: *mut c_void) {
+pub fn ee_screens_aes_save(file: *mut c_void) {
     let io = ee_sim::tech::calamity_record::EeCalamityIoFfi { ctx: file, call: Some(aes_io_call) };
     crate::screens::area_effect_running::save(&mut crate::screens::game_cpp::Ffi, io)
 }
 
 /// `EEAELoadRunningState`: read from the `FSFile` `file` -> the read's result.
-#[no_mangle]
-pub extern "C" fn ee_screens_aes_load(file: *mut c_void) -> c_long {
+pub fn ee_screens_aes_load(file: *mut c_void) -> c_long {
     let io = ee_sim::tech::calamity_record::EeCalamityIoFfi { ctx: file, call: Some(aes_io_call) };
     crate::screens::area_effect_running::load(&mut crate::screens::game_cpp::Ffi, io)
 }
@@ -201,20 +199,17 @@ unsafe fn bytes<'a>(text: *const u8, length: usize) -> &'a [u8] {
 // ---- the builder's entry points
 
 /// `CivBuilderEditCivilization`.
-#[no_mangle]
-pub extern "C" fn ee_screens_cb_edit_civilization() -> c_long {
+pub fn ee_screens_cb_edit_civilization() -> c_long {
     civ_whole::edit_civilization(&mut Host)
 }
 
 /// `CivBuilderCreateCivilization(civ, reload)` (`civ` an `EECivilization*`).
-#[no_mangle]
-pub extern "C" fn ee_screens_cb_create_civilization(civ: *mut c_void, reload: bool) -> c_long {
-    civ_whole::create_civilization(&mut Host, civ as usize, reload)
+pub fn ee_screens_cb_create_civilization(civ: usize, reload: bool) -> c_long {
+    civ_whole::create_civilization(&mut Host, civ, reload)
 }
 
 /// `EEProcessTimerExpired`.
-#[no_mangle]
-pub extern "C" fn ee_screens_cb_timer_expired() -> c_long {
+pub fn ee_screens_cb_timer_expired() -> c_long {
     civ_whole::process_timer_expired(&mut Host)
 }
 
@@ -225,26 +220,22 @@ pub extern "C" fn ee_screens_cb_set_blinking(blinking: bool) -> c_long {
 }
 
 /// `CivBuilderSaveCivilization(name, overwrite)` (UTF-8 bytes).
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_cb_save_civilization(name: *const u8, length: usize, overwrite: bool) -> c_long {
+pub unsafe fn ee_screens_cb_save_civilization(name: *const u8, length: usize, overwrite: bool) -> c_long {
     civ_whole::save_civilization(&mut Host, unsafe { bytes(name, length) }, overwrite)
 }
 
 /// `CivBuilderEditCurrentCivilization`: the current player's civilization edited.
-#[no_mangle]
-pub extern "C" fn ee_screens_cb_edit_current() {
+pub fn ee_screens_cb_edit_current() {
     civ_whole::edit_current_civilization(&mut Host)
 }
 
 /// The edited civilization deleted (`delete gEditableCivilization`).
-#[no_mangle]
-pub extern "C" fn ee_screens_cb_free_civilization() {
+pub fn ee_screens_cb_free_civilization() {
     civ_whole::free_editable()
 }
 
 /// A question's Yes (`EE_SCREENS_CBW_ANSWER_*`) with its form.
-#[no_mangle]
-pub extern "C" fn ee_screens_cb_answer(which: i64, form: *mut c_void) {
+pub fn ee_screens_cb_answer(which: i64, form: *mut c_void) {
     civ_whole::answer(&mut Host, which, form as usize)
 }
 
@@ -252,8 +243,7 @@ pub extern "C" fn ee_screens_cb_answer(which: i64, form: *mut c_void) {
 /// 2 a creator, 3 an unlimited creator), 1 its points left, 2 its maximum, 3 `mPointsLeft`, 4 its player, 5 whether
 /// it has choices, 6 whether it can change, 7 its picked upgrades' count, 8 picked upgrade `index`, 9 its upgrade ids'
 /// count, 10 id `index`.
-#[no_mangle]
-pub extern "C" fn ee_screens_cb_civilization_query(what: u32, index: u32) -> i64 {
+pub fn ee_screens_cb_civilization_query(what: u32, index: u32) -> i64 {
     let Some(e) = civ_whole::editable() else { return 0 };
     let h = &mut Host;
     match what {
@@ -277,8 +267,7 @@ pub extern "C" fn ee_screens_cb_civilization_query(what: u32, index: u32) -> i64
 }
 
 /// TEST ONLY: the edited civilization's name into `out` (`capacity` bytes) -> its length.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_cb_civilization_name(out: *mut u8, capacity: usize) -> usize {
+pub unsafe fn ee_screens_cb_civilization_name(out: *mut u8, capacity: usize) -> usize {
     let name = civ_whole::editable().map(|e| e.name()).unwrap_or_default();
     if !out.is_null() {
         let n = name.len().min(capacity);
@@ -288,8 +277,7 @@ pub unsafe extern "C" fn ee_screens_cb_civilization_name(out: *mut u8, capacity:
 }
 
 /// TEST ONLY: the last saved civilization file's name (`gLastCivilizationFile`) into `out` -> its length.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_cb_last_file(out: *mut u8, capacity: usize) -> usize {
+pub unsafe fn ee_screens_cb_last_file(out: *mut u8, capacity: usize) -> usize {
     let name = civ_whole::state().last_file;
     if !out.is_null() {
         let n = name.len().min(capacity);

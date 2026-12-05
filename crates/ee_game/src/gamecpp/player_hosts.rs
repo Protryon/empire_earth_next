@@ -59,7 +59,6 @@ mod game {
     ///
     /// # Safety
     /// `list` is a live player's event list; `event` a live event where the operation reads one.
-    #[no_mangle]
     pub unsafe extern "C" fn ee_plcpp_events_host(
         list: *mut EeUnitsPlayerEventList,
         _player: *mut c_void,
@@ -123,8 +122,7 @@ mod game {
     ///
     /// # Safety
     /// `list` is the live event list of the live player `player`.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_gamecpp_player_add_event(
+    pub unsafe fn ee_gamecpp_player_add_event(
         list: *mut c_void,
         player: *mut c_void,
         x: c_long,
@@ -344,7 +342,6 @@ mod hosts {
     ///
     /// # Safety
     /// `player` is a live player; `io` a live record.
-    #[no_mangle]
     pub unsafe extern "C" fn ee_plcpp_host(player: *mut c_void, op: i32, io: *mut EeUnitsPlayerIo) -> i64 {
         // SAFETY: the caller's record
         let io = unsafe { &mut *io };

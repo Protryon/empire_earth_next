@@ -342,12 +342,6 @@ pub(crate) fn ghost_lock_create(w: P) {
     rec::world(w).mGhostUnitsLock = ee_base::ts::ee_ts_section_new().cast();
 }
 
-/// `TSScheduler::DestroyCriticalSection(world->mGhostUnitsLock)` (the member keeps its value, as the C++).
-pub(crate) fn ghost_lock_free(w: P) {
-    // SAFETY: the world's section (NULL is ignored)
-    unsafe { ee_base::ts::ee_ts_section_free(rec::world(w).mGhostUnitsLock.cast()) };
-}
-
 /// `gWorld.GetGameVariant()->GetFactor(unit type)` (screens civ_direct2.rs, absent from the test build).
 pub(crate) fn variant_factor(unit_type: i64) -> f32 {
     #[cfg(not(test))]

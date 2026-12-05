@@ -364,8 +364,7 @@ fn load_unit_media(pl: P, button_player_of_unit: bool) {
 // ---- EEWorld
 
 /// The ctor's members (the world layout registered first; the ghost lock made; the statistics reset).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_world_init(w: *mut c_void) {
+pub fn ee_gamecpp_world_init(w: *mut c_void) {
     super::unit_ai_host::register_goal_host();
     let w = w as P;
     h(O::WorldLayoutRegister, 0, &[]);
@@ -409,23 +408,6 @@ pub extern "C" fn ee_gamecpp_world_init(w: *mut c_void) {
     super::stats_history::with(|s| s.reset());
 }
 
-/// EEWorld::~EEWorld: the ghost lock freed; the influence table, effect manager, ghost units, scenario, environment
-/// and calamity managers deleted, in the C++'s order (the members' own dtors and RTSWorld's follow in C++).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_world_destroy(w: *mut c_void) {
-    let w = w as P;
-    crate::gamecpp::app_direct::ghost_lock_free(w);
-    h(O::WDeleteInfluence, w, &[]);
-    h(O::WSetEffectManager, w, &[0]);
-    for i in 0..ee_sim::app::ghosts::count() {
-        h(O::GhostDelete, ee_sim::app::ghosts::at(i), &[]);
-    }
-    while !ee_sim::app::ghosts::ee_app_ghost_pop().is_null() {}
-    h(O::WDeleteScenario, w, &[]);
-    h(O::WDeleteEnvironment, w, &[]);
-    super::persist_parts::delete_calamities(wf(w).mCalamityHelper as P);
-}
-
 /// `gWorld.Clear()` (game core 24: was the hosts' `WorldClear` cases).
 pub fn clear_g_world() {
     ee_gamecpp_world_clear(core::ptr::addr_of_mut!(super::global_objects::gWorld).cast());
@@ -433,8 +415,7 @@ pub fn clear_g_world() {
 
 /// EEWorld::Clear: tears down the current game (the end statistics, the media, every unit, ghost, effect, calamity
 /// and manager, the minimap and active lists; campaign games back to the campaign screen).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_world_clear(w: *mut c_void) {
+pub fn ee_gamecpp_world_clear(w: *mut c_void) {
     let w = w as P;
     wf(w).mClearing = true;
     // ids resolve to the old world's units while it is torn down (a reload has loaded its units already)
@@ -522,8 +503,7 @@ pub extern "C" fn ee_gamecpp_world_clear(w: *mut c_void) {
 }
 
 /// EEWorld::RestartUnits (`on`) and RefreshUnits: every unit's sight on (off), the local player's terrain refreshed.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_world_sight_all(w: *mut c_void, on: bool) {
+pub fn ee_gamecpp_world_sight_all(w: *mut c_void, on: bool) {
     let w = w as P;
     let mut u = super::app_direct::world_first_unit(w);
     while u != 0 {
@@ -543,14 +523,7 @@ pub extern "C" fn ee_gamecpp_world_sight_all(w: *mut c_void, on: bool) {
 
 /// EEWorld::ReplacePlayer: a human player copied from the player by a save and load replaces it; the old player's
 /// units killed, its alliances, pending units and media moved to the copy.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_world_replace_player(
-    w: *mut c_void,
-    index: c_ulong,
-    major: c_ulong,
-    minor: c_ulong,
-    m: *mut c_void,
-) {
+pub fn ee_gamecpp_world_replace_player(w: *mut c_void, index: c_ulong, major: c_ulong, minor: c_ulong, m: *mut c_void) {
     let w = w as P;
     let file = hp(O::MemFileNew, 0, &[1000, 1, 1]);
     let old = player(w, index);
@@ -614,8 +587,7 @@ pub extern "C" fn ee_gamecpp_world_replace_player(
 
 /// EEWorld::RemoveAllUnits: every player's units (pending ones included) killed and removed, the queued placements
 /// dropped, the unit list emptied.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_world_remove_all_units(w: *mut c_void) {
+pub fn ee_gamecpp_world_remove_all_units(w: *mut c_void) {
     let w = w as P;
     let mut was_clear = false;
     if !wf(w).mClearing {
@@ -655,8 +627,7 @@ pub extern "C" fn ee_gamecpp_world_clear_ghosts(w: *mut c_void) {
 
 /// EEWorld::SetDiplomaticStance: the stance; the teams joined when the alliance becomes mutual, split when a mutual
 /// alliance ends.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_world_set_stance(w: *mut c_void, id: c_ulong, other: c_long, stance: c_long) {
+pub fn ee_gamecpp_world_set_stance(w: *mut c_void, id: c_ulong, other: c_long, stance: c_long) {
     let w = w as P;
     let pl = player(w, id);
     let ot = player(w, other as c_ulong);
@@ -672,8 +643,7 @@ pub extern "C" fn ee_gamecpp_world_set_stance(w: *mut c_void, id: c_ulong, other
 }
 
 /// EEWorld::RebuildTeams' stances after the teams: Gaia and every player at war with each other.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_world_gaia_stances(w: *mut c_void) {
+pub fn ee_gamecpp_world_gaia_stances(w: *mut c_void) {
     let w = w as P;
     let gaia = player(w, 0);
     for k in 1..num_players(w) {
@@ -687,8 +657,7 @@ pub extern "C" fn ee_gamecpp_world_gaia_stances(w: *mut c_void) {
 }
 
 /// EEWorld::DumpMedia: every loaded medium to the file (the leaks too when asked).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_world_dump_media(w: *mut c_void, file: *mut c_void, leaks: bool) {
+pub fn ee_gamecpp_world_dump_media(w: *mut c_void, file: *mut c_void, leaks: bool) {
     let (w, file) = (w as P, file as P);
     for i in 0..num_players(w) {
         if player(w, i) != 0 {
@@ -720,9 +689,8 @@ pub extern "C" fn ee_gamecpp_world_dump_media(w: *mut c_void, file: *mut c_void,
 /// EEWorld::RemovePlayerFromGame: the player out of the game (out, off its teams, the map revealed but for a lost
 /// scenario, its end time, any cinematic ended; the local player's minimap redrawn).
 /// The legacy harness's --no-human-defeat guard breaks at its entry (tools/harness/no_human_defeat.py OUT_SYMBOL).
-#[no_mangle]
 #[inline(never)]
-pub extern "C" fn ee_gamecpp_world_remove_player(w: *mut c_void, won: bool, id: c_ulong) {
+pub fn ee_gamecpp_world_remove_player(w: *mut c_void, won: bool, id: c_ulong) {
     let w = w as P;
     // TEST ONLY: the headless simulation keeps the idle local human in (platform/PlatSim.h; --no-human-defeat)
     use ee_base::plat_core::sim::{gPlatSimNoHumanDefeat, gPlatSimNoHumanDefeatHits};
@@ -753,8 +721,7 @@ pub extern "C" fn ee_gamecpp_world_remove_player(w: *mut c_void, won: bool, id: 
 
 /// EEWorld::AddComputerPlayers: the empty slots after the state's players filled with computer players in unused
 /// colours and 999,999 of each resource (the scenario editor), their foundation media loaded.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_world_add_computers(w: *mut c_void, _st: *mut c_void) {
+pub fn ee_gamecpp_world_add_computers(w: *mut c_void, _st: *mut c_void) {
     let w = w as P;
     let name = hp(O::StrNew, 0, &[]);
     let mut used = [false; 17];
@@ -813,8 +780,7 @@ fn start_teams(w: P) {
 
 /// EEWorld::StartGame: the world set up from a game state (map, players, teams, local player, camera, sight,
 /// minimap, calamities, music, media), the load progress reported; in multiplayer the local player found by name.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool) {
+pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool) {
     let (w, st) = (w as P, st as P);
     let progress_obj = hp(O::CampaignProgressNew, 0, &[]);
     let mut local: c_ulong = 0;
@@ -1097,8 +1063,7 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
 /// EEWorld::CreatePlayers: the game state's players installed (their pending units placed, tech trees, map
 /// restrictions and variant hit points applied, media loaded); a loaded game's pointers repaired and flagged computer
 /// players replaced.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_void) {
+pub fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_void) {
     let (w, st) = (w as P, st as P);
     let loaded = sf(st).mIsLoadedGame;
     let major = sf(st).mMajorVersion as i64;
@@ -1218,8 +1183,7 @@ pub extern "C" fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_voi
 }
 
 /// EEWorld::LoadMedia: the shared command confirmation effects and button sounds, once per game.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_world_load_media(w: *mut c_void) {
+pub fn ee_gamecpp_world_load_media(w: *mut c_void) {
     let w = w as P;
     if media_loaded(w) {
         return;
@@ -1234,8 +1198,7 @@ pub extern "C" fn ee_gamecpp_world_load_media(w: *mut c_void) {
 }
 
 /// EEWorld::UnloadMedia: the per-player foundation media, the shared effects and the button sounds.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_world_unload_media(w: *mut c_void) {
+pub fn ee_gamecpp_world_unload_media(w: *mut c_void) {
     let w = w as P;
     if media_loaded(w) != true {
         return;
@@ -1257,8 +1220,7 @@ pub extern "C" fn ee_gamecpp_world_unload_media(w: *mut c_void) {
 
 /// EEWorld::PauseGame (`pause`) and UnpauseGame: a running single-player game on the server; PauseGame answers 2
 /// when it is already paused.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_world_pause(pause: bool) -> c_long {
+pub fn ee_gamecpp_world_pause(pause: bool) -> c_long {
     let running = crate::gamecpp::net::global().is_server()
         && i64::from(crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed)) > 0
         && !super::cheats::multiplayer_session();
@@ -1318,8 +1280,7 @@ fn active_clear() {
 
 /// EEWorld::UpdateActiveUnits: the queued unit activations and deactivations applied to the list of units stepped
 /// every tick.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_world_update_active() {
+pub fn ee_gamecpp_world_update_active() {
     ee_gamecpp_world_queue_born();
     ee_sim::app::active::Lists::world().update(&mut active_refs);
 }
@@ -1348,8 +1309,7 @@ pub extern "C" fn ee_gamecpp_world_deactivate(cx: *mut c_void) {
 
 /// EEWorld::QueueBornDeactivations: the waiting deactivations whose units have an id now join the queue; a unit
 /// still without one is dropped.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_world_queue_born() {
+pub fn ee_gamecpp_world_queue_born() {
     let waiting = std::mem::take(&mut *UNBORN.lock().unwrap_or_else(|e| e.into_inner()));
     for cx in waiting {
         if rts(cx).mUnitID as u32 == u32::MAX
@@ -1362,8 +1322,7 @@ pub extern "C" fn ee_gamecpp_world_queue_born() {
 
 /// EEWorld::RebuildActiveUnits: the active list from the placed units (first parts; units of inactive classes only
 /// when dead), the pending queues dropped.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_world_rebuild_active(w: *mut c_void) {
+pub fn ee_gamecpp_world_rebuild_active(w: *mut c_void) {
     let _ = w;
     active_clear();
     let mut u = super::app_direct::world_first_unit(crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize);
@@ -1385,8 +1344,7 @@ pub extern "C" fn ee_gamecpp_world_rebuild_active(w: *mut c_void) {
 
 /// EEWorld::Reset: effects and calamities cleared, a fresh calamity helper, every unit removed, the scenario and
 /// environment managers dropped.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_world_reset(w: *mut c_void) {
+pub fn ee_gamecpp_world_reset(w: *mut c_void) {
     let w = w as P;
     super::app_direct::clear_effects(wf(w).mEffectManager as P);
     if super::calamity_objects::calamity_manager() != 0 {
@@ -1404,8 +1362,7 @@ pub extern "C" fn ee_gamecpp_world_reset(w: *mut c_void) {
 }
 
 /// EEWorld::RemoveDisconnectedPlayer: flagged disconnected (unless observing), off its teams, out, its slot freed.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_world_remove_disconnected(w: *mut c_void, id: c_ulong) {
+pub fn ee_gamecpp_world_remove_disconnected(w: *mut c_void, id: c_ulong) {
     let w = w as P;
     let pl = player(w, id);
     if !prts(pl).mObserverMode {
@@ -1417,8 +1374,7 @@ pub extern "C" fn ee_gamecpp_world_remove_disconnected(w: *mut c_void, id: c_ulo
 }
 
 /// EEWorld::NotifyPlayersLoaded: every player finishes loading its units.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_world_notify_loaded(w: *mut c_void, major: c_ulong, minor: c_ulong) {
+pub fn ee_gamecpp_world_notify_loaded(w: *mut c_void, major: c_ulong, minor: c_ulong) {
     let w = w as P;
     for i in 0..num_players(w) {
         if player(w, i) != 0 {
@@ -1480,8 +1436,7 @@ pub extern "C" fn ee_gamecpp_world_resort(u: *mut c_void) {
 
 /// EEWorld::SetPopulationLimit (`limit`) and SetNumPlayers: the RTSWorld's, then every player's share bonus and
 /// civilization population bonus again.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_world_set_count(w: *mut c_void, population: bool, value: c_ulong) {
+pub fn ee_gamecpp_world_set_count(w: *mut c_void, population: bool, value: c_ulong) {
     let w = w as P;
     if population {
         // RTSWorld::SetPopulationLimit
@@ -1503,8 +1458,7 @@ pub extern "C" fn ee_gamecpp_world_set_count(w: *mut c_void, population: bool, v
 }
 
 /// EEWorld::MarkPlayerOut: observer mode, its game options entry marked out (type 2).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_world_mark_out(w: *mut c_void, id: c_ulong) {
+pub fn ee_gamecpp_world_mark_out(w: *mut c_void, id: c_ulong) {
     let w = w as P;
     let entry = hp(O::OptionsPlayerNew, 0, &[]);
     prts(player(w, id)).mObserverMode = true;
@@ -1519,8 +1473,7 @@ pub extern "C" fn ee_gamecpp_world_mark_out(w: *mut c_void, id: c_ulong) {
 }
 
 /// EEWorld::SetTimeOfDay: the time of day, the sun's and moon's light directions.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_world_set_time_of_day(w: *mut c_void, time_of_day: f32) {
+pub fn ee_gamecpp_world_set_time_of_day(w: *mut c_void, time_of_day: f32) {
     let w = w as P;
     let mut t = GeTransformation::IDENTITY;
     let down = GeVector::new(-1.0, 0.0, 0.0);
@@ -1538,8 +1491,7 @@ pub extern "C" fn ee_gamecpp_world_set_time_of_day(w: *mut c_void, time_of_day: 
 
 /// EEWorld::PlaceQueuedUnits: the queued units on their tiles, the minimap, regions and influence table, linked into
 /// the x-sorted list, their contacts found.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_world_place_queued(w: *mut c_void) {
+pub fn ee_gamecpp_world_place_queued(w: *mut c_void) {
     let w = w as P;
     for (u, at) in crate::rts::world::queued() {
         let (u, mut at) = (u as P, at as P);
@@ -1628,8 +1580,7 @@ pub extern "C" fn ee_gamecpp_world_place_queued(w: *mut c_void) {
 
 /// EEWorld::MovePlayerToSlot: the player to a new lobby slot and name, its old slot and name to the slot's previous
 /// holder; the local view switched to it when it takes the local slot.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_world_move_to_slot(slot: u8, new_slot: u8, player_index: u8, name: *mut c_void) {
+pub fn ee_gamecpp_world_move_to_slot(slot: u8, new_slot: u8, player_index: u8, name: *mut c_void) {
     let world = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
     let mut selected: P = 0;
     let old = ee_gamecpp_world_player_by_slot(world as *mut c_void, slot) as P;
@@ -1687,8 +1638,7 @@ pub extern "C" fn ee_gamecpp_world_move_to_slot(slot: u8, new_slot: u8, player_i
 }
 
 /// EEWorld::GetPlayerIndex: the player's index in the world, -1 if absent (the last match).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_world_player_index(w: *mut c_void, pl: *mut c_void) -> c_long {
+pub fn ee_gamecpp_world_player_index(w: *mut c_void, pl: *mut c_void) -> c_long {
     let w = w as P;
     let mut result: c_long = -1;
     for i in 0..num_players(w) {
@@ -1700,8 +1650,7 @@ pub extern "C" fn ee_gamecpp_world_player_index(w: *mut c_void, pl: *mut c_void)
 }
 
 /// EEWorld::GetPlayerBySlot: the player (Gaia excluded) in a lobby slot, or NULL.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_world_player_by_slot(w: *mut c_void, slot: u8) -> *mut c_void {
+pub fn ee_gamecpp_world_player_by_slot(w: *mut c_void, slot: u8) -> *mut c_void {
     let w = w as P;
     for i in 1..num_players(w) {
         if prts(player(w, i)).mSlot == slot {

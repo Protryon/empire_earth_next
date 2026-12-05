@@ -59,16 +59,14 @@ pub unsafe extern "C" fn ee_screens_ui_post_event(
 }
 
 /// `EEUserInterface::ShowLoadedObject(object)` (0x40c): the object referenced, then posted.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_ui_show_loaded(rec: *const EeScreensUserInterfaceFields, object: *mut c_void) {
+pub unsafe fn ee_screens_ui_show_loaded(rec: *const EeScreensUserInterfaceFields, object: *mut c_void) {
     crate::screens::obj_direct::ref_reference(object as usize);
     post(&*rec, 0x40c, object, core::ptr::null_mut());
 }
 
 /// `EEUserInterface::ResumeGraphics`: the graphics thread told to resume, then waited for (1 ms sleeps) until it
 /// is not paused.
-#[no_mangle]
-pub extern "C" fn ee_screens_ui_resume_graphics() {
+pub fn ee_screens_ui_resume_graphics() {
     crate::screens::gfx_direct::post_resume();
     while crate::screens::uit_direct::ui_graphics_paused() {
         ee_base::plat_core::time::PlatSleep(1);

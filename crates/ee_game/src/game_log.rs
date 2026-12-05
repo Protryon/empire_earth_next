@@ -465,14 +465,12 @@ fn killer(unit: P) -> usize {
 }
 
 /// `EEGameLogOn`: a game log is open.
-#[no_mangle]
-pub extern "C" fn ee_game_log_on() -> bool {
+pub fn ee_game_log_on() -> bool {
     OPEN.load(Ordering::SeqCst)
 }
 
 /// `EEGameLogTick`: every physics tick (EEArtificialIntelligence::Update).
-#[no_mangle]
-pub extern "C" fn ee_game_log_tick(time: c_ulong) {
+pub fn ee_game_log_tick(time: c_ulong) {
     let time = u64::from(time);
     let mut l = log();
     if !l.started || time + 1000 < l.last_time {
@@ -516,8 +514,7 @@ pub extern "C" fn ee_game_log_tick(time: c_ulong) {
 ///
 /// # Safety
 /// `text` is NUL ended or NULL.
-#[no_mangle]
-pub unsafe extern "C" fn ee_game_log_line(text: *const c_char) {
+pub unsafe fn ee_game_log_line(text: *const c_char) {
     if text.is_null() {
         return;
     }
@@ -601,8 +598,7 @@ pub extern "C" fn ee_game_log_unit_lost(player: u64, unit: u64) {
 ///
 /// # Safety
 /// `text` is NUL ended or NULL.
-#[no_mangle]
-pub unsafe extern "C" fn ee_game_log_chat(player: c_ulong, text: *const c_char) {
+pub unsafe fn ee_game_log_chat(player: c_ulong, text: *const c_char) {
     let _l = log();
     if !OPEN.load(Ordering::SeqCst) || text.is_null() {
         return;

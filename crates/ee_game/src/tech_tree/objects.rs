@@ -255,8 +255,7 @@ pub extern "C" fn ee_gamecpp_tech_obj_get(tree: *mut c_void, id: c_long) -> *mut
 }
 
 /// `~EETechTree`: the saved game's lists, then the epochs in order.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_tech_tree_free(tree: *mut c_void) {
+pub fn ee_gamecpp_tech_tree_free(tree: *mut c_void) {
     let t = tree_fields(tree as P);
     // SAFETY: the tree's live record, freed once
     unsafe { ee_sim::tech::nodes::ee_tech_tree_fields_free(t) };

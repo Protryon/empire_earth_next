@@ -96,8 +96,7 @@ fn read_record(node: P, file: P, epoch: bool) -> (EeTechTreeRecord, i64) {
 
 /// EETechTreeNode::Load: the node's record from the tech tree file, a cost table per unit class scaled by its
 /// factor, its epoch and its button.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_tech_node_load(node: *mut c_void, file: *mut c_void, tree: *mut c_void) -> c_long {
+pub fn ee_gamecpp_tech_node_load(node: *mut c_void, file: *mut c_void, tree: *mut c_void) -> c_long {
     let node = node as P;
     let file = file as P;
     ob::data_new(node);
@@ -129,8 +128,7 @@ pub extern "C" fn ee_gamecpp_tech_node_load(node: *mut c_void, file: *mut c_void
 
 /// EETechTreeEpoch::Load: the epoch's record and its tech nodes from the tech tree file (nodes with epoch ids are
 /// dropped).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_tech_epoch_load(epoch: *mut c_void, file: *mut c_void, tree: *mut c_void) -> c_long {
+pub fn ee_gamecpp_tech_epoch_load(epoch: *mut c_void, file: *mut c_void, tree: *mut c_void) -> c_long {
     let epoch = epoch as P;
     let file = file as P;
     let tree = tree as P;
@@ -171,8 +169,7 @@ pub extern "C" fn ee_gamecpp_tech_epoch_load(epoch: *mut c_void, file: *mut c_vo
 }
 
 /// EETechTreeNode::operator=: another node's state, its data (with its class cost tables) shared.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_tech_node_assign(node: *mut c_void, other: *const c_void) -> *mut c_void {
+pub fn ee_gamecpp_tech_node_assign(node: *mut c_void, other: *const c_void) -> *mut c_void {
     let (n, o) = (node as P, other as P);
     if n != o {
         // the record's fields: ee_tech nodes.rs assign (the original's copy of mData->mMakesUnit onto the same
@@ -186,8 +183,7 @@ pub extern "C" fn ee_gamecpp_tech_node_assign(node: *mut c_void, other: *const c
 
 /// EETechTreeEpoch::operator=: another epoch's state, its nodes deep-copied for this epoch's tree (the node data
 /// stays shared).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_tech_epoch_assign(epoch: *mut c_void, other: *const c_void) -> *mut c_void {
+pub fn ee_gamecpp_tech_epoch_assign(epoch: *mut c_void, other: *const c_void) -> *mut c_void {
     let (e, o) = (epoch as P, other as P);
     ob::share(e, o);
     // SAFETY: the two epochs' records (the record's fields, counting off: ee_tech nodes.rs assign)
@@ -203,8 +199,7 @@ pub extern "C" fn ee_gamecpp_tech_epoch_assign(epoch: *mut c_void, other: *const
 }
 
 /// The EETechTree constructor's body: every epoch, the prehistoric one current, the end the last.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_tech_tree_init(tree: *mut c_void) {
+pub fn ee_gamecpp_tech_tree_init(tree: *mut c_void) {
     let tree = tree as P;
     let t = tree_fields(tree);
     // SAFETY: the new tree's record
@@ -265,8 +260,7 @@ pub(crate) fn ee_gamecpp_tech_set_player(tree: *mut c_void, player: *mut c_void)
 
 /// The node's destructor (`destroy`: its unit media unloaded when loaded and its unit classes given their default
 /// buttons back) and ClearClassCosts (the class cost tables freed).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_tech_node_free(node: *mut c_void, destroy: bool) {
+pub fn ee_gamecpp_tech_node_free(node: *mut c_void, destroy: bool) {
     let n = node as P;
     if destroy {
         let tree = ob::tree_of(n);
@@ -303,8 +297,7 @@ fn swap_button(player: P, class: c_ulong, old: u64, new: i64) {
 }
 
 /// EETechTreeNode::Unload: the node's data deleted; 0.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_tech_node_unload(node: *mut c_void) -> c_long {
+pub fn ee_gamecpp_tech_node_unload(node: *mut c_void) -> c_long {
     if !node_data(node as P).is_null() {
         ob::data_delete(node as P);
     }
@@ -325,8 +318,7 @@ pub extern "C" fn ee_gamecpp_tech_node_set_button(node: *mut c_void, button: c_u
 
 /// EETechTreeNode::NeedsUnitMedia (`captured`: TNMT records the answer) and NeedsUnitMediaUncaptured: whether the
 /// node makes a building or mine whose media this game needs (ee_tech tree.rs needs_unit_media).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_tech_needs_unit_media(node: *mut c_void, captured: bool) -> bool {
+pub fn ee_gamecpp_tech_needs_unit_media(node: *mut c_void, captured: bool) -> bool {
     let n = node as P;
     // the node's class (none for an id 0 or less or an empty table entry) and its family
     let class_family = || {
@@ -368,8 +360,7 @@ pub extern "C" fn ee_gamecpp_tech_needs_unit_media(node: *mut c_void, captured: 
 }
 
 /// EETechTreeEpoch::GetBuildTime: the epoch's research time (computer players need half of it); TNMT records it.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_tech_epoch_build_time(epoch: *mut c_void) -> c_long {
+pub fn ee_gamecpp_tech_epoch_build_time(epoch: *mut c_void) -> c_long {
     let e = epoch as P;
     // (TNWK, TEST ONLY: asked once, as the test did)
     let human = i64::from(crate::gamecpp::records::player_is_human(tree_player(ob::tree_of(e)) as usize)) as i32;
@@ -482,8 +473,7 @@ thread_local! {
 
 /// EETechTree::SumCosts: the resource costs of a tech and every unresearched prerequisite and upgrade path to it;
 /// TSUM (TEST ONLY) records the outermost call: player, id, unit class, the seven costs before and after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_tech_sum_costs_captured(
+pub unsafe fn ee_gamecpp_tech_sum_costs_captured(
     tree: *mut c_void,
     id: c_long,
     unit_class: c_long,

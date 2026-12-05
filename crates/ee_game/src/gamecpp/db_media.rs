@@ -452,7 +452,6 @@ fn grid_count(t: P) -> usize {
 
 /// EETerrainTable::Load(FSFileSpec*): the terrains read (each after its texture file name), their textures numbered
 /// over the table, the first named one the default terrain.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_db_terrain_load(file: *mut c_void) -> c_long {
     let file = file as P;
     let default = std::ptr::addr_of_mut!(super::globals::gDefaultTerrain);
@@ -513,8 +512,7 @@ pub extern "C" fn ee_gamecpp_db_terrain_load(file: *mut c_void) -> c_long {
 
 /// EETerrainTable::Unload: every terrain's textures released, the terrains destroyed, the table emptied (the texture
 /// arrays are not freed).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_db_terrain_unload() {
+pub fn ee_gamecpp_db_terrain_unload() {
     let count = terrains().len();
     for i in 0..count {
         let t = terrains().at(i) as P;
@@ -534,8 +532,7 @@ pub extern "C" fn ee_gamecpp_db_terrain_unload() {
 }
 
 /// EETerrainTable::DumpAllLoadedMedia: each referenced terrain and each with a list-box preview.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_db_terrain_dump(file: *mut c_void) {
+pub fn ee_gamecpp_db_terrain_dump(file: *mut c_void) {
     let file = file as P;
     print(file, b"\n\n**********Terrain Table*********\n\n");
     let count = terrains().len() as c_ulong;
@@ -582,8 +579,7 @@ fn attach(t: P, set: P) {
 /// EETerrainTable::Load(GETerrainMesh&) (`load`) and Unload(GETerrainMesh&): the first reference loads the textures
 /// and attaches them to the mesh's texture set; the last detaches and releases them. `mesh` is the map's
 /// `GETerrainMesh*` (no vtable: its one member is the pointer to its Rust object).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_db_terrain_mesh(terrain: *mut c_void, mesh: *mut c_void, load: bool) {
+pub fn ee_gamecpp_db_terrain_mesh(terrain: *mut c_void, mesh: *mut c_void, load: bool) {
     let t = terrain as P;
     // SAFETY: the caller's live GETerrainMesh
     let mesh = unsafe { *(mesh as *const *const EeGeTerrainMesh) };
@@ -627,8 +623,7 @@ pub extern "C" fn ee_gamecpp_db_terrain_mesh(terrain: *mut c_void, mesh: *mut c_
 }
 
 /// EETerrainTable::AttachTextures: the loaded textures (columns mirrored) into a texture set, once any load is done.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_db_terrain_attach(terrain: *mut c_void, texture_set: *mut c_void) {
+pub fn ee_gamecpp_db_terrain_attach(terrain: *mut c_void, texture_set: *mut c_void) {
     let t = terrain as P;
     let lock = media_lock();
     let usage = &terrain_obj(t).usage;
@@ -643,8 +638,7 @@ pub extern "C" fn ee_gamecpp_db_terrain_attach(terrain: *mut c_void, texture_set
 
 /// EETerrainTable::LoadTexture: one terrain texture with its terrain stage modes (clamped; a linear mip filter when
 /// trilinear filtering is on). No NULL test: the original references the result directly.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_db_terrain_texture(terrain: *mut c_void, name: *const c_char) -> *mut c_void {
+pub fn ee_gamecpp_db_terrain_texture(terrain: *mut c_void, name: *const c_char) -> *mut c_void {
     let description = EeGeTextureDescription {
         surface_volatility: 1,
         frame_format: 0,
@@ -685,8 +679,7 @@ fn load_texture(t: P, n: c_long) -> P {
 }
 
 /// EETerrainTable::LoadTextures: every texture of the grid (numbered _n, from the last down) into a new array.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_db_terrain_textures(terrain: *mut c_void) {
+pub fn ee_gamecpp_db_terrain_textures(terrain: *mut c_void) {
     let t = terrain as P;
     let count = grid_count(t);
     let array = new_array::<P>(count, 0);
@@ -700,8 +693,7 @@ pub extern "C" fn ee_gamecpp_db_terrain_textures(terrain: *mut c_void) {
 
 /// EELoadTerrainPreviews (`load`) and EEReleaseTerrainPreviews: each terrain's list-box preview (its texture _1)
 /// loaded or released, and its first unit class's button referenced or dereferenced.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_db_terrain_previews(load: bool) {
+pub fn ee_gamecpp_db_terrain_previews(load: bool) {
     let count = terrains().len() as c_ulong;
     for i in 0..count {
         let t = terrain_get(i as c_long);
@@ -735,7 +727,6 @@ pub extern "C" fn ee_gamecpp_db_terrain_previews(load: bool) {
 // ---- the cliff terrains
 
 /// EECliffTerrainTable::Load: the cliff terrains (NULL for a row with a negative index); the first one noted.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_db_cliff_load(file: *mut c_void) -> c_long {
     let first = std::ptr::addr_of_mut!(super::globals::gFirstCliffTerrain);
     let mut found = false;
@@ -782,8 +773,7 @@ fn cliff_delete(c: P) {
 }
 
 /// EECliffTerrainTable::Unload: every cliff terrain destroyed, the table emptied; 0.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_db_cliff_unload() -> c_long {
+pub fn ee_gamecpp_db_cliff_unload() -> c_long {
     let count = cliff_terrains().len();
     for i in 0..count {
         cliff_delete(cliff_terrains().at(i) as P);
@@ -827,8 +817,7 @@ fn button_delete(b: P) {
 }
 
 /// EEButtonObject::Load: the button images (stopping at the first read error).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_db_button_load(file: *mut c_void) -> c_long {
+pub fn ee_gamecpp_db_button_load(file: *mut c_void) -> c_long {
     read_records(
         file as P,
         ee_data_button_record_size(),
@@ -858,8 +847,7 @@ pub extern "C" fn ee_gamecpp_db_button_load(file: *mut c_void) -> c_long {
 }
 
 /// EEButtonObject::Unload: every button image destroyed, the table emptied.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_db_button_unload() {
+pub fn ee_gamecpp_db_button_unload() {
     let count = buttons().len();
     for i in 0..count {
         button_delete(buttons().at(i) as P);
@@ -868,8 +856,7 @@ pub extern "C" fn ee_gamecpp_db_button_unload() {
 }
 
 /// EEButtonObject::DumpAllLoadedMedia: each referenced button image.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_db_button_dump(file: *mut c_void) {
+pub fn ee_gamecpp_db_button_dump(file: *mut c_void) {
     let file = file as P;
     print(file, b"\n\n**********Button Database Table*********\n\n");
     let count = buttons().len();
@@ -927,8 +914,7 @@ fn button_texture(texture: P, surface_height: bool) -> EeDataButtonTexture {
 
 /// EEButtonObject::LoadTexture: the texture (a mip level dropped at 800 pixels wide or less, alpha for ids below 50)
 /// and its cell's offset; 3 when the texture is missing.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_db_button_load_texture(button: *mut c_void) -> c_long {
+pub fn ee_gamecpp_db_button_load_texture(button: *mut c_void) -> c_long {
     let b = button as P;
     let pixel_depth = pixel_depth();
     let mip_levels_to_drop = button_mip_drop();
@@ -965,8 +951,7 @@ pub extern "C" fn ee_gamecpp_db_button_load_texture(button: *mut c_void) -> c_lo
 
 /// EEButtonObject::SetFaceBitmap (`face`: inset by one texel; skipped without a texture or its surface) and
 /// SetPressedBitmap: the button's cell on a bitmap scaled to a rectangle.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_db_button_bitmap(
+pub fn ee_gamecpp_db_button_bitmap(
     button: *mut c_void,
     face: bool,
     bitmap: *mut c_void,
@@ -1006,8 +991,7 @@ pub extern "C" fn ee_gamecpp_db_button_bitmap(
 
 /// EEButtonObject::Reload: every referenced button image's texture reloaded (as on its first load), under the lock;
 /// the first error.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_db_button_reload() -> c_long {
+pub fn ee_gamecpp_db_button_reload() -> c_long {
     let mut description = EeGeTextureDescription {
         surface_volatility: 1,
         frame_format: 0,
@@ -1049,8 +1033,7 @@ const HOTKEY_RECORD_AT: usize = {
 };
 
 /// EEButtonObject::GetHotKey (and the node's): the hot key of an index (its `UIHotKey*`), NULL out of range.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_db_hot_key(index: c_long) -> *mut c_void {
+pub fn ee_gamecpp_db_hot_key(index: c_long) -> *mut c_void {
     if index > 0 && index < ee_ui::hotkeyobj::ee_ui_hotkey_count() as c_long {
         let record = ee_ui::hotkeyobj::ee_ui_hotkey_at(index as c_ulong);
         if !record.is_null() {
@@ -1074,8 +1057,7 @@ fn animal_lists<'a>(a: P) -> &'a mut AnimalLists {
 
 /// The animal type's destructor (`with_media`: its sounds and then its media released) and ClearSounds (its sounds
 /// released, last first, and the list emptied).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_db_animal_free(animal: *mut c_void, with_media: bool) {
+pub fn ee_gamecpp_db_animal_free(animal: *mut c_void, with_media: bool) {
     let a = animal as P;
     let sounds = std::mem::take(&mut animal_lists(a).sounds);
     for &sound in sounds.iter().rev() {
@@ -1103,8 +1085,7 @@ fn animal_delete(a: P) {
 }
 
 /// EEAnimal::Load: the animal types (any loaded ones unloaded first), each one's media and up to three sounds loaded.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_db_animal_load(file: *mut c_void) -> c_long {
+pub fn ee_gamecpp_db_animal_load(file: *mut c_void) -> c_long {
     if !animals().is_empty() {
         ee_gamecpp_db_animal_unload();
     }
@@ -1156,8 +1137,7 @@ pub extern "C" fn ee_gamecpp_db_animal_load(file: *mut c_void) -> c_long {
 }
 
 /// EEAnimal::Unload: every animal type destroyed (last first), the table emptied.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_db_animal_unload() {
+pub fn ee_gamecpp_db_animal_unload() {
     let count = animals().len();
     for i in (0..count).rev() {
         animal_delete(animals().at(i) as P);
@@ -1207,8 +1187,7 @@ fn verify(ok: bool, line: c_ulong) {
 
 /// EETerrainColorTable::Load: the terrain colours from the pixels of the colour palette texture (16 per row; each
 /// component / 255); the texture load status.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_db_colors_load() -> c_long {
+pub fn ee_gamecpp_db_colors_load() -> c_long {
     let mut description = DbSurfaceDescription {
         kind: DC_SYSTEM_MEMORY,
         pixel_format: DC_A8R8G8B8,
@@ -1261,8 +1240,7 @@ pub extern "C" fn ee_gamecpp_db_colors_load() -> c_long {
 }
 
 /// EETerrainColorTable::Unload: every colour destroyed, the table emptied.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_db_colors_unload() {
+pub fn ee_gamecpp_db_colors_unload() {
     let count = terrain_colors().len();
     for i in 0..count {
         let c = terrain_colors().at(i);

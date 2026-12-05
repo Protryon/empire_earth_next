@@ -333,8 +333,7 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// `world` is the C++ object under construction.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_rts_world_construct(world: *mut c_void) {
+    pub unsafe fn ee_rts_world_construct(world: *mut c_void) {
         let mut lock = |slot: *mut *mut c_void| unsafe { ee_base::ts::ee_ts_lock_new(slot.cast()) };
         let mut verify = |ok: bool| {
             if !ok {
@@ -357,8 +356,7 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// `world` is the live object.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_rts_world_update_population_limit(world: *mut c_void, recount: bool) {
+    pub unsafe fn ee_rts_world_update_population_limit(world: *mut c_void, recount: bool) {
         unsafe { update_population_limit(&mut Ffi, world as usize, recount) }
     }
 
@@ -366,8 +364,7 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// `world` is the live object.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_rts_world_clear(world: *mut c_void) {
+    pub unsafe fn ee_rts_world_clear(world: *mut c_void) {
         unsafe { clear(&mut Ffi, world as usize) }
     }
 
@@ -375,8 +372,7 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// `world` is the live object.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_rts_world_reset(world: *mut c_void) {
+    pub unsafe fn ee_rts_world_reset(world: *mut c_void) {
         unsafe { reset(&mut Ffi, world as usize) }
     }
 
@@ -384,8 +380,7 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// `world` is the live object, `checksum` an `ESChecksum*`.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_rts_world_checksum(world: *mut c_void, checksum: *mut c_void) {
+    pub unsafe fn ee_rts_world_checksum(world: *mut c_void, checksum: *mut c_void) {
         unsafe { super::checksum(&mut Ffi, world as usize, checksum as usize) }
     }
 
@@ -420,8 +415,7 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// `world` is the live object; `index` < 17.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_rts_world_set_player(world: *mut c_void, index: c_long, player: *mut c_void) {
+    pub unsafe fn ee_rts_world_set_player(world: *mut c_void, index: c_long, player: *mut c_void) {
         unsafe { set_player(&mut Ffi, world as usize, index as usize, player as usize) }
     }
 
@@ -429,8 +423,7 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// `world` is the live object.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_rts_world_set_num_players(world: *mut c_void, n: c_ulong) {
+    pub unsafe fn ee_rts_world_set_num_players(world: *mut c_void, n: c_ulong) {
         unsafe { set_num_players(&mut Ffi, world as usize, n) }
     }
 }

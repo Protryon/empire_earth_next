@@ -173,8 +173,7 @@ pub fn display_clear() {
 
 /// `EEEnumerateDisplayDevices`: every rasterizer that activates, its screens, and their 16-bit (and supported
 /// 32-bit) modes of at least 640 x 480 whose three buffers fit the video memory; nothing while one is active.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_enumerate_display_devices() {
+pub fn ee_gamecpp_enumerate_display_devices() {
     let mut last = EeGamecppVideoMode {
         pixel_format: ee_render::gestate::GEPixelFormatID::kPixelFormatA8R8G8B8 as c_ulong,
         ..EeGamecppVideoMode::default()
@@ -234,8 +233,7 @@ fn parameters(sound: P, location: P) -> [f32; 3] {
 
 /// `PlayAnimationSound`: an animation frame's sound at a location started, restarted or updated; the referenced
 /// instance now playing (the given one when nothing changes).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_play_animation_sound(
+pub fn ee_gamecpp_play_animation_sound(
     location: *const c_void,
     graphic: *mut c_void,
     animation: c_long,
@@ -303,8 +301,7 @@ pub fn by_depth(p: Ge3DPoint, depth: f32) -> Ge3DPoint {
 }
 
 /// `EEGetCameraPoint`: a world point in camera space, divided by its depth, and the depth.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_camera_point(point: *const c_void, out: *mut c_void, depth: *mut f32) {
+pub fn ee_gamecpp_camera_point(point: *const c_void, out: *mut c_void, depth: *mut f32) {
     let mut camera = Ge3DPoint::default();
     let mut normalized = Ge3DPoint::default();
     let mut d = 0f32;
@@ -332,8 +329,7 @@ pub extern "C" fn ee_gamecpp_order_at_cursor(screen: *const c_void, unit: *mut c
 }
 
 /// `EEMakeCalamityEffect`: the local-only click confirmation on a unit or on the ground.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_make_click_effect(location: *const c_void, unit: *mut c_void) {
+pub fn ee_gamecpp_make_click_effect(location: *const c_void, unit: *mut c_void) {
     // SAFETY: the caller's GE3DPoint
     let mut at = unsafe { *(location as *const Ge3DPoint) };
     let u = unit as P;
@@ -385,8 +381,7 @@ pub extern "C" fn ee_gamecpp_first_selected_unit(out: *mut *mut c_void) -> bool 
 
 /// `EEPointUnitOrTileXY`: the tile under a screen point (the visible tile picked first); false when only the plain
 /// map lookup hit.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_point_tile_xy(
+pub fn ee_gamecpp_point_tile_xy(
     screen: *const c_void,
     tile: *mut *mut c_void,
     x: *mut c_long,
@@ -406,8 +401,7 @@ pub extern "C" fn ee_gamecpp_point_tile_xy(
 
 /// `EEPointUnitOrTile`: the ground point under a screen point; without a pick the tile centre at terrain height,
 /// and false.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_point_unit_or_tile(
+pub fn ee_gamecpp_point_unit_or_tile(
     screen: *const c_void,
     tile: *mut *mut c_void,
     out: *mut c_void,
@@ -434,8 +428,7 @@ pub extern "C" fn ee_gamecpp_point_unit_or_tile(
 
 /// `EEExitGame`: a client removes itself (the server lost) or tells the server; the server posts the removal of
 /// every player when the game is open, running or paused.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_exit_game() {
+pub fn ee_gamecpp_exit_game() {
     if h(O::DuIsClient, 0, &[]) != 0 {
         if h(O::DuClientConnected, 0, &[]) != 0 {
             if super::session_objs::client_tail(super::globals::get!(gCommunications) as P).mIsServerLost {

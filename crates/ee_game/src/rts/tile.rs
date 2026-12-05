@@ -267,8 +267,7 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// `tile` is a live tile.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_rts_tile_remove_all_units(tile: *mut c_void) {
+    pub unsafe fn ee_rts_tile_remove_all_units(tile: *mut c_void) {
         unsafe { remove_all_units(&mut Ffi, tile as usize) }
     }
 

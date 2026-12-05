@@ -91,8 +91,7 @@ pub unsafe extern "C" fn ee_screens_ae_dump(effect: *mut EeCxxAreaEffect, file: 
 }
 
 /// `AppliedTo(unit)` (the shim list's `aem_applied_to`).
-#[no_mangle]
-pub extern "C" fn ee_screens_ae_applied_to(effect: usize, unit: usize) {
+pub fn ee_screens_ae_applied_to(effect: usize, unit: usize) {
     obj::applied(&mut Ffi, effect, unit, false)
 }
 
@@ -108,8 +107,7 @@ pub extern "C" fn ee_screens_ae_covers(effect: usize, player: u64, unit: usize, 
 }
 
 /// `GetStrength` (`ael_strength`).
-#[no_mangle]
-pub extern "C" fn ee_screens_ae_strength(effect: usize) -> i64 {
+pub fn ee_screens_ae_strength(effect: usize) -> i64 {
     obj::strength(&mut Ffi, effect) as i64
 }
 
@@ -124,16 +122,14 @@ pub extern "C" fn ee_screens_ae_radius(effect: usize) -> f32 {
 }
 
 /// `IsImmunity` (`aem_is_immunity`).
-#[no_mangle]
-pub extern "C" fn ee_screens_ae_is_immunity(effect: usize) -> bool {
+pub fn ee_screens_ae_is_immunity(effect: usize) -> bool {
     let p = Ffi.ae_fields(effect) as *const EeAreaEffectFields;
     // SAFETY: the live effect's record
     is_immunity(unsafe { &*p })
 }
 
 /// `Modify(kind, *value, *out)` (`ael_modify`: `value` and `out` the caller's longs, maybe the same).
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_ae_modify(effect: usize, kind: i64, value: usize, out: usize) -> bool {
+pub unsafe fn ee_screens_ae_modify(effect: usize, kind: i64, value: usize, out: usize) -> bool {
     // SAFETY: the caller's long, read at the call (as the original's by-value copy)
     let v = unsafe { *(value as *const c_long) };
     match obj::modify(&mut Ffi, effect, kind as c_long, v) {
@@ -147,8 +143,7 @@ pub unsafe extern "C" fn ee_screens_ae_modify(effect: usize, kind: i64, value: u
 }
 
 /// `MarkDirty` (`ael_mark_dirty`).
-#[no_mangle]
-pub extern "C" fn ee_screens_ae_mark_dirty(effect: usize) {
+pub fn ee_screens_ae_mark_dirty(effect: usize) {
     obj::mark_dirty(&mut Ffi, effect)
 }
 
@@ -159,49 +154,41 @@ pub extern "C" fn ee_screens_ae_recount(effect: usize, _value: f32) {
 }
 
 /// `Tick(unit, elapsed)` (`ael_tick`).
-#[no_mangle]
-pub extern "C" fn ee_screens_ae_tick(effect: usize, unit: usize, elapsed: f32) {
+pub fn ee_screens_ae_tick(effect: usize, unit: usize, elapsed: f32) {
     obj::tick(&mut Ffi, effect, unit, elapsed)
 }
 
 /// `ShowOn(unit)` (`ael_show_on`).
-#[no_mangle]
-pub extern "C" fn ee_screens_ae_show_on(effect: usize, unit: usize) {
+pub fn ee_screens_ae_show_on(effect: usize, unit: usize) {
     obj::show_on(&mut Ffi, effect, unit)
 }
 
 /// `IsInRange(point)` (`aem_in_range`).
-#[no_mangle]
-pub extern "C" fn ee_screens_ae_in_range(effect: usize, x: f32, y: f32) -> bool {
+pub fn ee_screens_ae_in_range(effect: usize, x: f32, y: f32) -> bool {
     obj::in_range(&mut Ffi, effect, x, y)
 }
 
 /// The effect's template's `AffectsPlayer(player, (long)(unsigned long)other)` (`aem_affects_player`).
-#[no_mangle]
-pub extern "C" fn ee_screens_ae_affects_player(effect: usize, player: i64, other: u64) -> bool {
+pub fn ee_screens_ae_affects_player(effect: usize, player: i64, other: u64) -> bool {
     let t = Ffi.ae_template(effect);
     obj::template_affects(&mut Ffi, t, player as i32, other as c_ulong as c_long as i32, false)
 }
 
 /// The same reversed (`aem_affects_player_reversed`).
-#[no_mangle]
-pub extern "C" fn ee_screens_ae_affects_player_reversed(effect: usize, player: i64, other: u64) -> bool {
+pub fn ee_screens_ae_affects_player_reversed(effect: usize, player: i64, other: u64) -> bool {
     let t = Ffi.ae_template(effect);
     obj::template_affects(&mut Ffi, t, player as i32, other as c_ulong as c_long as i32, true)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screens_aem_tick(manager: usize, elapsed: f32) {
+pub fn ee_screens_aem_tick(manager: usize, elapsed: f32) {
     obj::manager_tick(&mut Ffi, manager, elapsed)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screens_aem_clear(manager: usize) {
+pub fn ee_screens_aem_clear(manager: usize) {
     obj::manager_clear(&mut Ffi, manager)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screens_aem_clear_effects(manager: usize) {
+pub fn ee_screens_aem_clear_effects(manager: usize) {
     obj::clear_effects(&mut Ffi, manager)
 }
 

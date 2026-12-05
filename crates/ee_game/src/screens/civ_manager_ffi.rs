@@ -24,8 +24,7 @@ pub extern "C" fn ee_screens_civm_has_power(player: usize, id: c_long) -> bool {
 }
 
 /// `SplitAttribute(upgrade, category, index)`: each out written when given.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_civm_split(upgrade: u32, category: *mut c_ulong, index: *mut c_ulong) {
+pub unsafe fn ee_screens_civm_split(upgrade: u32, category: *mut c_ulong, index: *mut c_ulong) {
     let (c, i) = m::split(upgrade);
     // SAFETY: the caller's outs (or null)
     unsafe {
@@ -39,8 +38,7 @@ pub unsafe extern "C" fn ee_screens_civm_split(upgrade: u32, category: *mut c_ul
 }
 
 /// `GetCategoryNameID(category, out)`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_civm_category_name_id(category: u32, out: *mut c_long) -> bool {
+pub unsafe fn ee_screens_civm_category_name_id(category: u32, out: *mut c_long) -> bool {
     let entry = ee_sim::tech::civ::ee_tech_civ_category(category);
     if entry.is_null() {
         return false;

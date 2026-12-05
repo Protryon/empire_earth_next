@@ -137,8 +137,7 @@ fn effect_generations(c: P, f: Pf, loading: bool) -> c_long {
 ///
 /// # Safety
 /// `calamity` and `file` are live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_calamity_io(calamity: *mut c_void, file: *mut c_void, loading: bool) -> c_long {
+pub unsafe fn ee_gamecpp_calamity_io(calamity: *mut c_void, file: *mut c_void, loading: bool) -> c_long {
     let c = calamity as P;
     let mut io = CalamityIo { calamity: c, file: Pf(file as P), loading };
     let ffi = EeCalamityIoFfi { ctx: &mut io as *mut CalamityIo as *mut c_void, call: Some(calamity_io_call) };

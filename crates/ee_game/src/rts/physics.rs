@@ -877,8 +877,7 @@ use ee_base::shim::ShimFfi as Ffi;
 /// # Safety
 /// `physics` is the C++ object under construction (`RTSPhysics*`).
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_physics_construct(
+pub unsafe fn ee_rts_physics_construct(
     physics: *mut c_void,
     graphics: *mut c_void,
     timer: *mut c_void,
@@ -903,8 +902,7 @@ pub unsafe extern "C" fn ee_rts_physics_construct(
 /// # Safety
 /// `physics` is the C++ object being destroyed.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_physics_destruct(physics: *mut c_void) {
+pub unsafe fn ee_rts_physics_destruct(physics: *mut c_void) {
     unsafe { destruct(&mut Ffi, &mut Plat, physics as usize) }
 }
 
@@ -913,7 +911,6 @@ pub unsafe extern "C" fn ee_rts_physics_destruct(physics: *mut c_void) {
 /// # Safety
 /// `physics` is the live `RTSPhysics*`.
 #[cfg(not(test))]
-#[no_mangle]
 pub unsafe extern "C" fn ee_rts_physics_main(physics: *mut c_void) -> c_ulong {
     unsafe { main_loop(&mut Ffi, &mut Plat, physics as usize) }
 }
@@ -933,8 +930,7 @@ pub unsafe extern "C" fn ee_rts_physics_random_range(physics: *mut c_void, min: 
 /// # Safety
 /// `physics` is the live `RTSPhysics*`, `file` an `FSFile*`.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_physics_load(physics: *mut c_void, file: *mut c_void) -> c_long {
+pub unsafe fn ee_rts_physics_load(physics: *mut c_void, file: *mut c_void) -> c_long {
     unsafe { load(&mut Ffi, &mut Plat, physics as usize, file as usize) }
 }
 
@@ -943,8 +939,7 @@ pub unsafe extern "C" fn ee_rts_physics_load(physics: *mut c_void, file: *mut c_
 /// # Safety
 /// As [`ee_rts_physics_load`].
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_physics_save(physics: *mut c_void, file: *mut c_void) -> c_long {
+pub unsafe fn ee_rts_physics_save(physics: *mut c_void, file: *mut c_void) -> c_long {
     unsafe { save(&mut Ffi, physics as usize, file as usize) }
 }
 
@@ -953,8 +948,7 @@ pub unsafe extern "C" fn ee_rts_physics_save(physics: *mut c_void, file: *mut c_
 /// # Safety
 /// `physics` is the live `RTSPhysics*`.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_physics_set_speed(physics: *mut c_void, speed: f32) {
+pub unsafe fn ee_rts_physics_set_speed(physics: *mut c_void, speed: f32) {
     unsafe { set_speed(&mut Ffi, &mut Plat, physics as usize, speed) }
 }
 
@@ -963,8 +957,7 @@ pub unsafe extern "C" fn ee_rts_physics_set_speed(physics: *mut c_void, speed: f
 /// # Safety
 /// `physics` is the live `RTSPhysics*`.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_physics_handle_message(physics: *mut c_void, message: c_ulong) {
+pub unsafe fn ee_rts_physics_handle_message(physics: *mut c_void, message: c_ulong) {
     unsafe { handle_message(&mut Ffi, &mut Plat, physics as usize, message) }
 }
 
