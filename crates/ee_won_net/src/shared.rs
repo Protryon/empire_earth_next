@@ -31,7 +31,7 @@ fn token() -> usize {
     thread_local! {
         static T: u8 = const { 0 };
     }
-    T.with(|t| t as *const u8 as usize)
+    T.with(|t| std::ptr::from_ref(t).addr())
 }
 
 /// Releases the lock (and the ownership) when the outermost `with` ends, also on unwind.
