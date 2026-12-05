@@ -9,14 +9,7 @@ thread_local! {
 }
 
 /// A scripted host: every op traced; a read answers 7.
-pub(crate) unsafe extern "C" fn host(
-    _me: *mut c_void,
-    op: EeWonShellHostOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-) -> isize {
+pub(crate) fn host(_me: *mut c_void, op: EeWonShellHostOp, a: isize, b: isize, c: isize, d: isize) -> isize {
     let line = if op == EeWonShellHostOp::Draw {
         // SAFETY: the op's draw operation
         let o = unsafe { &*(b as *const EeWonDrawOp) };

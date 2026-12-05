@@ -1027,8 +1027,7 @@ pub(crate) fn game_lobbycpp_host(
     let b = in_b as isize;
     match op {
         O::StSetMyClientFromNet => {
-            // SAFETY: netdisp call
-            let cl = unsafe { ee_won_netdisp_call(None, EeWonNetDispCall::MyClient, 0, 0) } as *mut c_void;
+            let cl = ee_won_netdisp_call(None, EeWonNetDispCall::MyClient, 0, 0) as *mut c_void;
             ee_won_logicshell_made_set_slot(logic, K_STAGING_MY_CLIENT, cl);
             ee_won_logicshell_made_slot(logic, K_STAGING_MY_CLIENT) as isize
         }
@@ -1161,8 +1160,7 @@ pub(crate) fn game_lobbycpp_host(
         }
         O::NetSendToCaptain => {
             let (msg, hold) = lobby_host_message(in_a, in_c, in_d);
-            // SAFETY: netdisp call
-            unsafe { ee_won_netdisp_call(None, EeWonNetDispCall::SendToCaptain, msg as isize, 0) };
+            ee_won_netdisp_call(None, EeWonNetDispCall::SendToCaptain, msg as isize, 0);
             if !hold.is_null() {
                 rc(false, hold as isize);
             }
@@ -1170,8 +1168,7 @@ pub(crate) fn game_lobbycpp_host(
         }
         O::NetBroadcastToGame => {
             let (msg, hold) = lobby_host_message(in_a, in_c, in_d);
-            // SAFETY: netdisp call
-            unsafe { ee_won_netdisp_call(None, EeWonNetDispCall::BroadcastToGame, msg as isize, 0) };
+            ee_won_netdisp_call(None, EeWonNetDispCall::BroadcastToGame, msg as isize, 0);
             if !hold.is_null() {
                 rc(false, hold as isize);
             }
@@ -1179,8 +1176,7 @@ pub(crate) fn game_lobbycpp_host(
         }
         O::NetSendToClient => {
             let (msg, hold) = lobby_host_message(in_a, in_c, in_d);
-            // SAFETY: netdisp call
-            unsafe { ee_won_netdisp_call(None, EeWonNetDispCall::SendToClient, b, msg as isize) };
+            ee_won_netdisp_call(None, EeWonNetDispCall::SendToClient, b, msg as isize);
             if !hold.is_null() {
                 rc(false, hold as isize);
             }

@@ -16,7 +16,7 @@ thread_local! {
     static W: RefCell<World> = RefCell::new(World::default());
 }
 
-unsafe extern "C" fn host(_me: *mut c_void, op: EeWonLeafOp, a: isize, b: isize) -> isize {
+fn host(_me: *mut c_void, op: EeWonLeafOp, a: isize, b: isize) -> isize {
     use EeWonLeafOp::*;
     W.with(|w| {
         let mut w = w.borrow_mut();
@@ -78,7 +78,7 @@ fn the_desired_size_is_the_largest_state_image_and_the_paint_falls_back_to_the_n
     assert_eq!(log(), ["BtnBasePaint 1 0"]);
 }
 
-extern "C" fn item_host(_me: *mut c_void, op: EeWonLeafOp, a: isize, b: isize) -> isize {
+fn item_host(_me: *mut c_void, op: EeWonLeafOp, a: isize, b: isize) -> isize {
     use EeWonLeafOp::*;
     W.with(|w| {
         let mut w = w.borrow_mut();

@@ -1309,10 +1309,7 @@ pub fn ee_won_lobby_get_container() -> *mut c_void {
 
 /// `GetMyLobbyPlayer()` C++ entry.
 pub fn ee_won_lobby_my_player() -> *mut c_void {
-    // SAFETY: `netdisp.rs` answers all ops in Rust in the game
-    unsafe {
-        crate::netdisp::ee_won_netdisp_call(None, crate::netdisp::EeWonNetDispCall::MyPlayer, 0, 0) as *mut c_void
-    }
+    crate::netdisp::ee_won_netdisp_call(None, crate::netdisp::EeWonNetDispCall::MyPlayer, 0, 0) as *mut c_void
 }
 
 /// `ee_won_lobbyprv_game_op`: answers `ErrorScreenHost`, `RunHost`, and `NetHost` ops in Rust.
@@ -1358,8 +1355,7 @@ pub(crate) fn run_op(op: crate::lobbyrun::EeWonRunOp, a: isize) -> Option<isize>
             0
         }
         O::NetSuspend => {
-            // SAFETY: `netdisp.rs` answers all ops in Rust
-            unsafe { crate::netdisp::ee_won_netdisp_call(None, crate::netdisp::EeWonNetDispCall::Suspend, 0, 0) };
+            crate::netdisp::ee_won_netdisp_call(None, crate::netdisp::EeWonNetDispCall::Suspend, 0, 0);
             0
         }
         O::MusicOn => {
@@ -1371,8 +1367,7 @@ pub(crate) fn run_op(op: crate::lobbyrun::EeWonRunOp, a: isize) -> Option<isize>
             isize::from(r != 0)
         }
         O::NetResume => {
-            // SAFETY: `netdisp.rs` answers all ops in Rust
-            unsafe { crate::netdisp::ee_won_netdisp_call(None, crate::netdisp::EeWonNetDispCall::Resume, 0, 0) };
+            crate::netdisp::ee_won_netdisp_call(None, crate::netdisp::EeWonNetDispCall::Resume, 0, 0);
             0
         }
         O::InitLogicInit => {

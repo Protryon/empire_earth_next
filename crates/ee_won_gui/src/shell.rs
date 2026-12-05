@@ -489,9 +489,8 @@ pub enum EeWonShellHostOp {
 }
 
 /// The C++ host: `(shell, op, a, b, c, d) -> result`, `shell` the C++ `WONShell*` the kind belongs to.
-pub type EeWonShellHostFn = Option<
-    unsafe extern "C" fn(shell: *mut c_void, op: EeWonShellHostOp, a: isize, b: isize, c: isize, d: isize) -> isize,
->;
+pub type EeWonShellHostFn =
+    Option<fn(shell: *mut c_void, op: EeWonShellHostOp, a: isize, b: isize, c: isize, d: isize) -> isize>;
 
 /// The game's shell host (WindowManager.cpp's `ee_won_guicpp_shell_call` until R6 WON round 52): the makings the
 /// kinds' Rust objects ask for that no Rust object of theirs answers. Every other op answers 0, as the C++ host's
@@ -499,7 +498,7 @@ pub type EeWonShellHostFn = Option<
 ///
 /// # Safety
 /// The ops' contracts: `a` a live component for `MsgShellOp`; a kind's or op's own number.
-pub unsafe extern "C" fn ee_won_shell_game_host(
+pub fn ee_won_shell_game_host(
     _shell: *mut c_void,
     op: EeWonShellHostOp,
     a: isize,
@@ -680,8 +679,7 @@ impl Sh {
             return r;
         }
         match self.host {
-            // SAFETY: the host was given with this shell; the kinds hold no borrow across a call
-            Some(h) => unsafe { h(self.me as *mut c_void, op, a, b, c, d) },
+            Some(h) => h(self.me as *mut c_void, op, a, b, c, d),
             None => 0,
         }
     }
@@ -1220,22 +1218,21 @@ fn call_of(v: EeWonShellVirt) -> EeWonCompCall {
 }
 
 /// The shell's layer: the calls its kind overrides (its mask), the others the base classes' layers below.
-unsafe extern "C" fn shell_layer(
+fn shell_layer(
     _me: *mut c_void,
     obj: *mut c_void,
     k: EeWonCompCall,
     a: isize,
     b: isize,
     c: isize,
-    done: *mut bool,
+    done: &mut bool,
 ) -> isize {
     // SAFETY: the layer's shell, live while its layer is pushed
     let s = unsafe { shell(obj as *const EeWonShell) };
     match virt_of(k) {
         Some(v) if s.overrides() & bit(v) != 0 => s.virt(v, a, b, c),
         _ => {
-            // SAFETY: the dispatch's flag
-            unsafe { *done = false };
+            *done = false;
             0
         }
     }

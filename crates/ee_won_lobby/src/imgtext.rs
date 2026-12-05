@@ -187,15 +187,7 @@ impl EeWonImgText {
 ///
 /// # Safety
 /// `obj` the live object; `a` as the call says.
-unsafe extern "C" fn imgtext_layer(
-    me: *mut c_void,
-    obj: *mut c_void,
-    k: K,
-    a: isize,
-    _b: isize,
-    _c: isize,
-    done: *mut bool,
-) -> isize {
+fn imgtext_layer(me: *mut c_void, obj: *mut c_void, k: K, a: isize, _b: isize, _c: isize, done: &mut bool) -> isize {
     // SAFETY: the layer's object (the contract); the dispatch does not re-enter it while it runs
     let p = unsafe { &mut *(obj as *mut EeWonImgText) };
     match k {
@@ -212,8 +204,7 @@ unsafe extern "C" fn imgtext_layer(
             0
         }
         _ => {
-            // SAFETY: the dispatch's flag (the base's call: ImageButton's layer, then the component's)
-            unsafe { *done = false };
+            *done = false;
             0
         }
     }

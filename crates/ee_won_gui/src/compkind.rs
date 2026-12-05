@@ -22,20 +22,12 @@ use crate::compobj::EeWonCompCall;
 /// A layer's function: the call `k` on the component `me` whose layer holds `obj`; it sets `*done = false` for a
 /// call its class does not override (the dispatch then asks the layer below).
 pub type EeWonLayerFn = Option<
-    unsafe extern "C" fn(
-        me: *mut c_void,
-        obj: *mut c_void,
-        k: EeWonCompCall,
-        a: isize,
-        b: isize,
-        c: isize,
-        done: *mut bool,
-    ) -> isize,
+    fn(me: *mut c_void, obj: *mut c_void, k: EeWonCompCall, a: isize, b: isize, c: isize, done: &mut bool) -> isize,
 >;
 
 #[derive(Clone, Copy)]
 struct Layer {
-    f: unsafe extern "C" fn(*mut c_void, *mut c_void, EeWonCompCall, isize, isize, isize, *mut bool) -> isize,
+    f: fn(*mut c_void, *mut c_void, EeWonCompCall, isize, isize, isize, &mut bool) -> isize,
     obj: usize,
 }
 
@@ -122,21 +114,20 @@ pub fn push_game(me: *mut c_void, f: EeWonLayerFn, obj: *const c_void) {
 /// mapped to the family's call (`$v`) and run by `$body` with the same arguments (the C++ forwards' order).
 macro_rules! comp_layer {
     ($name:ident, $obj:ty, |$o:ident, $v:ident, $a:ident, $b:ident, $c:ident| $body:expr, { $($k:ident => $call:expr),* $(,)? }) => {
-        pub(crate) unsafe extern "C" fn $name(
+        pub(crate) fn $name(
             _me: *mut ::std::ffi::c_void,
             obj: *mut ::std::ffi::c_void,
             k: $crate::compobj::EeWonCompCall,
             $a: isize,
             $b: isize,
             $c: isize,
-            done: *mut bool,
+            done: &mut bool,
         ) -> isize {
             use $crate::compobj::EeWonCompCall as K;
             let $v = match k {
                 $(K::$k => $call,)*
                 _ => {
-                    // SAFETY: the dispatch's flag
-                    unsafe { *done = false };
+                    *done = false;
                     return 0;
                 }
             };
@@ -150,20 +141,19 @@ macro_rules! comp_layer {
 
 macro_rules! comp_layer_safe {
     ($name:ident, $obj:ty, |$o:ident, $v:ident, $a:ident, $b:ident, $c:ident| $body:expr, { $($call:ident => $var:expr),+ $(,)? }) => {
-        pub(crate) extern "C" fn $name(
+        pub(crate) fn $name(
+            _me: *mut c_void,
             obj: *mut c_void,
-            _comp: *mut c_void,
             call: EeWonCompCall,
             $a: isize,
             $b: isize,
             $c: isize,
-            handled: *mut bool,
+            done: &mut bool,
         ) -> isize {
             let $v = match call {
                 $(EeWonCompCall::$call => $var,)+
                 _ => {
-                    // SAFETY: the dispatcher's own `handled` flag
-                    unsafe { *handled = false };
+                    *done = false;
                     return 0;
                 }
             };
@@ -358,8 +348,7 @@ fn run_from(me: isize, layers: &[Layer], top: usize, k: EeWonCompCall, a: isize,
         let l = layers[i];
         let mut done = true;
         FRAMES.with(|s| s.borrow_mut().push((me as usize, i)));
-        // SAFETY: a layer's function with its component and object (live while the layer is pushed)
-        let r = unsafe { (l.f)(me as *mut c_void, l.obj as *mut c_void, k, a, b, c, &mut done) };
+        let r = (l.f)(me as *mut c_void, l.obj as *mut c_void, k, a, b, c, &mut done);
         FRAMES.with(|s| s.borrow_mut().pop());
         if done {
             return Some(r);
@@ -397,34 +386,32 @@ pub fn has_layers(me: isize) -> bool {
 mod tests {
     use super::*;
 
-    unsafe extern "C" fn paints(
+    fn paints(
         _me: *mut c_void,
         obj: *mut c_void,
         k: EeWonCompCall,
         a: isize,
         _b: isize,
         _c: isize,
-        done: *mut bool,
+        done: &mut bool,
     ) -> isize {
         if k != EeWonCompCall::Paint {
-            // SAFETY: the dispatch's flag
-            unsafe { *done = false };
+            *done = false;
             return 0;
         }
         obj as isize * 10 + a
     }
-    unsafe extern "C" fn base_paints(
+    fn base_paints(
         me: *mut c_void,
         _obj: *mut c_void,
         k: EeWonCompCall,
         a: isize,
         _b: isize,
         _c: isize,
-        done: *mut bool,
+        done: &mut bool,
     ) -> isize {
         if k != EeWonCompCall::Paint {
-            // SAFETY: the dispatch's flag
-            unsafe { *done = false };
+            *done = false;
             return 0;
         }
         1000 + below(me as isize, k, a, 0, 0).unwrap_or(-1)

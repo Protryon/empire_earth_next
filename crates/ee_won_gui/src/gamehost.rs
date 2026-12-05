@@ -574,14 +574,14 @@ fn draw(g: isize, ops: &[crate::guidraw::EeWonDrawOp], slots: &crate::gfxrun::Ee
 
 /// ImageComponent's GetDesiredSize (the image's size, 10 x 10 without one) and Paint (the base's, then the image
 /// stretched, once or tiled: guidraw.rs image_component_paint).
-pub(crate) unsafe extern "C" fn image_layer(
+pub(crate) fn image_layer(
     me: *mut c_void,
     _obj: *mut c_void,
     k: KC,
     a: isize,
     b: isize,
     _c: isize,
-    done: *mut bool,
+    done: &mut bool,
 ) -> isize {
     let c = me as isize;
     let at = crate::records::EE_WON_COMPONENT_SIZE;
@@ -605,25 +605,24 @@ pub(crate) unsafe extern "C" fn image_layer(
             draw(a, &ops, &slots);
         }
         // SAFETY: the dispatch's flag
-        _ => unsafe { *done = false },
+        _ => *done = false,
     }
     0
 }
 
 /// RectangleComponent's Paint: the base's, then the fill and the outline, each when set (guidraw.rs
 /// rectangle_paint).
-pub(crate) unsafe extern "C" fn rect_layer(
+pub(crate) fn rect_layer(
     me: *mut c_void,
     _obj: *mut c_void,
     k: KC,
     a: isize,
     _b: isize,
     _c: isize,
-    done: *mut bool,
+    done: &mut bool,
 ) -> isize {
     if k != KC::Paint {
-        // SAFETY: the dispatch's flag
-        unsafe { *done = false };
+        *done = false;
         return 0;
     }
     let c = me as isize;
@@ -643,18 +642,17 @@ pub(crate) unsafe extern "C" fn rect_layer(
 
 /// RectangleComponent3D's Paint (its override called no base): the fill when set, then the frames (guidraw.rs
 /// rectangle_3d_paint; R6 WON GUI round 49: WindowManager.cpp's).
-pub(crate) unsafe extern "C" fn rect3d_layer(
+pub(crate) fn rect3d_layer(
     me: *mut c_void,
     _obj: *mut c_void,
     k: KC,
     a: isize,
     _b: isize,
     _c: isize,
-    done: *mut bool,
+    done: &mut bool,
 ) -> isize {
     if k != KC::Paint {
-        // SAFETY: the dispatch's flag
-        unsafe { *done = false };
+        *done = false;
         return 0;
     }
     let c = me as isize;
@@ -669,22 +667,21 @@ pub(crate) unsafe extern "C" fn rect3d_layer(
 /// A layer function's signature, for the plain classes' small layers below.
 macro_rules! small_layer {
     ($name:ident, |$me:ident, $k:ident, $a:ident| $body:block) => {
-        pub(crate) unsafe extern "C" fn $name(
+        pub(crate) fn $name(
             $me: *mut c_void,
             _obj: *mut c_void,
             $k: KC,
             $a: isize,
             _b: isize,
             _c: isize,
-            done: *mut bool,
+            done: &mut bool,
         ) -> isize {
             #[allow(clippy::redundant_closure_call)]
             let r: Option<isize> = (|| $body)();
             match r {
                 Some(r) => r,
                 None => {
-                    // SAFETY: the dispatch's flag
-                    unsafe { *done = false };
+                    *done = false;
                     0
                 }
             }

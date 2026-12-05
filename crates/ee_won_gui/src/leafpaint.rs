@@ -315,7 +315,7 @@ unsafe fn word(p: isize, off: usize) -> isize {
     unsafe { *((p as usize + off) as *const isize) }
 }
 
-pub type EeWonLeafHostFn = Option<unsafe extern "C" fn(me: *mut c_void, op: EeWonLeafOp, a: isize, b: isize) -> isize>;
+pub type EeWonLeafHostFn = Option<fn(me: *mut c_void, op: EeWonLeafOp, a: isize, b: isize) -> isize>;
 
 /// One C++ object and its host.
 pub struct EeWonLeaf {
@@ -344,8 +344,7 @@ impl EeWonLeaf {
             return r;
         }
         match self.host {
-            // SAFETY: the host was given with this object
-            Some(h) => unsafe { h(self.me, o, a, b) },
+            Some(h) => h(self.me, o, a, b),
             None => 0,
         }
     }

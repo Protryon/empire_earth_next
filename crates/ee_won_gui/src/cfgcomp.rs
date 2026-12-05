@@ -294,16 +294,15 @@ pub enum EeWonCfgTabOp {
 }
 
 /// The host's op function: `ok` cleared by an op that threw (its exception kept in the frame).
-pub type EeWonCfgTabOpFn = Option<
-    unsafe extern "C" fn(frame: *mut c_void, op: EeWonCfgTabOp, x: isize, y: isize, z: isize, ok: *mut bool) -> isize,
->;
+pub type EeWonCfgTabOpFn =
+    Option<fn(frame: *mut c_void, op: EeWonCfgTabOp, x: isize, y: isize, z: isize, ok: &mut bool) -> isize>;
 
 /// An op threw (or the composition failed with the frame's `Fail`): the frame holds the exception.
 struct Thrown;
 type R<T> = Result<T, Thrown>;
 
 struct Ops {
-    f: unsafe extern "C" fn(*mut c_void, EeWonCfgTabOp, isize, isize, isize, *mut bool) -> isize,
+    f: fn(*mut c_void, EeWonCfgTabOp, isize, isize, isize, &mut bool) -> isize,
     frame: *mut c_void,
 }
 
@@ -314,8 +313,7 @@ impl Ops {
             return Ok(r);
         }
         let mut ok = true;
-        // SAFETY: the host's contract (the frame is its own)
-        let r = unsafe { (self.f)(self.frame, op, x, y, z, &mut ok) };
+        let r = (self.f)(self.frame, op, x, y, z, &mut ok);
         if ok {
             Ok(r)
         } else {
@@ -773,16 +771,8 @@ pub enum EeWonCfgKeyOp {
 }
 
 /// The op function of `Virtual24`'s config: `ok` cleared by an op that threw (the host keeps the exception).
-pub type EeWonCfgKeyHost = Option<
-    unsafe extern "C" fn(
-        config: *mut c_void,
-        op: EeWonCfgKeyOp,
-        table: i32,
-        key: *const u8,
-        len: usize,
-        ok: *mut bool,
-    ) -> bool,
->;
+pub type EeWonCfgKeyHost =
+    Option<fn(config: *mut c_void, op: EeWonCfgKeyOp, table: i32, key: *const u8, len: usize, ok: &mut bool) -> bool>;
 
 /// The walk of `kind`'s steps for the key `k` over `op` (`Virtual24`'s three ops): whether a step held the key; the
 /// first failure ends it (the game's walk: cfgtabgame.rs `v24`).

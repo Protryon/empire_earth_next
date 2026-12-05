@@ -974,8 +974,7 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
 }
 
 /// The host's op function (cfgcomp.rs `EeWonCfgTabOpFn`'s).
-pub(crate) type TabOpFn =
-    unsafe extern "C" fn(*mut c_void, crate::cfgcomp::EeWonCfgTabOp, isize, isize, isize, *mut bool) -> isize;
+pub(crate) type TabOpFn = fn(*mut c_void, crate::cfgcomp::EeWonCfgTabOp, isize, isize, isize, &mut bool) -> isize;
 
 /// The table reader's C++ frame (CfgTabFrame) through its host's `arg`: its values and the addresses of its slots
 /// (R6 WON round 52).
@@ -1099,8 +1098,7 @@ pub(crate) fn tab_op(
     // the frame's values and slots (the host's `Arg` op: CfgTabArg)
     let fa = |w: A, slot: i32| {
         let mut ok = true;
-        // SAFETY: the host's op over its own frame
-        unsafe { f(frame, T::Arg, w as isize, slot as isize, 0, &mut ok) }
+        f(frame, T::Arg, w as isize, slot as isize, 0, &mut ok)
     };
     let fr = Fr(&fa);
     let lay = |k: L, r0: isize, r1: isize, i: [i32; 3], h: bool| {
@@ -1200,9 +1198,8 @@ pub(crate) fn tab_op(
         T::CursorNew => {
             let image = fa(A::Image, 0);
             let comp = crate::compmade::ee_won_image_comp_new(image as *mut c_void, false) as isize;
-            let host = Some(crate::cursorobj::ee_won_cursor_game_host as unsafe extern "C" fn(_, _, _, _) -> _);
-            // SAFETY: the game's cursor host; a new image component
-            let cur = unsafe {
+            let host = Some(crate::cursorobj::ee_won_cursor_game_host as fn(_, _, _, _) -> _);
+            let cur = {
                 let c = crate::cursorobj::ee_won_cursor_new_component(host, comp, 0, 0);
                 crate::cursorobj::ee_won_cursor_game_host(crate::cursorobj::EeWonCursorOp::Wrap, c as isize, 0, 0)
             };

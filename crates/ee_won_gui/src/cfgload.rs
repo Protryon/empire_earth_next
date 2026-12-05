@@ -77,31 +77,15 @@ pub const EE_WON_CFG_LOAD_CAUGHT: isize = 1;
 
 /// The host: `frame` the C++ call's frame; `ok` cleared by an op that threw (its exception kept in the frame).
 pub type EeWonCfgLoadHost = Option<
-    unsafe extern "C" fn(
-        frame: *mut c_void,
-        op: EeWonCfgLoadOp,
-        c: *mut c_void,
-        a: isize,
-        b: isize,
-        d: isize,
-        ok: *mut bool,
-    ) -> isize,
+    fn(frame: *mut c_void, op: EeWonCfgLoadOp, c: *mut c_void, a: isize, b: isize, d: isize, ok: &mut bool) -> isize,
 >;
 
-extern "C" fn no_host(
-    _: *mut c_void,
-    _: EeWonCfgLoadOp,
-    _: *mut c_void,
-    _: isize,
-    _: isize,
-    _: isize,
-    _: *mut bool,
-) -> isize {
+fn no_host(_: *mut c_void, _: EeWonCfgLoadOp, _: *mut c_void, _: isize, _: isize, _: isize, _: &mut bool) -> isize {
     0
 }
 
 struct Host {
-    f: unsafe extern "C" fn(*mut c_void, EeWonCfgLoadOp, *mut c_void, isize, isize, isize, *mut bool) -> isize,
+    f: fn(*mut c_void, EeWonCfgLoadOp, *mut c_void, isize, isize, isize, &mut bool) -> isize,
     frame: *mut c_void,
 }
 
@@ -115,8 +99,7 @@ impl Host {
             return if r == ee_won_net::exc::EE_WON_THROWN { Err(Thrown) } else { Ok(r) };
         }
         let mut ok = true;
-        // SAFETY: the host's contract (its objects are the C++ ones handed to us)
-        let r = unsafe { (self.f)(self.frame, op, c, a, b, d, &mut ok) };
+        let r = (self.f)(self.frame, op, c, a, b, d, &mut ok);
         // (a game op's guard answers EE_WON_THROWN, its exception in the channel: exc.rs)
         if ok && r != ee_won_net::exc::EE_WON_THROWN {
             Ok(r)

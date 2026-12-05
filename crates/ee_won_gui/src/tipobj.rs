@@ -100,7 +100,7 @@ pub fn ee_won_tip_register(at: usize) {
 }
 
 /// The host: `me` the C++ object, `op`, two arguments.
-pub type EeWonTipHostFn = Option<unsafe extern "C" fn(me: *mut c_void, op: EeWonTipOp, a: isize, b: isize) -> isize>;
+pub type EeWonTipHostFn = Option<fn(me: *mut c_void, op: EeWonTipOp, a: isize, b: isize) -> isize>;
 
 /// The Rust ListAreaToolTip over its C++ object (no state of its own: the list and the item are the C++ members).
 pub struct EeWonTip {
@@ -138,8 +138,7 @@ impl EeWonTip {
             return r;
         }
         match self.host {
-            // SAFETY: the host was given with this object
-            Some(h) => unsafe { h(self.me, o, a, b) },
+            Some(h) => h(self.me, o, a, b),
             None => 0,
         }
     }

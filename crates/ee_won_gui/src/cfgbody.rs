@@ -149,22 +149,14 @@ pub enum EeWonCfgBodyOp {
 
 /// The host: `ok` cleared by an op that threw (its exception kept in the frame).
 pub type EeWonCfgBodyHost = Option<
-    unsafe extern "C" fn(
-        frame: *mut c_void,
-        op: EeWonCfgBodyOp,
-        k: *mut c_void,
-        x: isize,
-        y: isize,
-        z: isize,
-        ok: *mut bool,
-    ) -> isize,
+    fn(frame: *mut c_void, op: EeWonCfgBodyOp, k: *mut c_void, x: isize, y: isize, z: isize, ok: &mut bool) -> isize,
 >;
 
 struct Thrown;
 type R<T> = Result<T, Thrown>;
 
 struct Ops {
-    f: unsafe extern "C" fn(*mut c_void, EeWonCfgBodyOp, *mut c_void, isize, isize, isize, *mut bool) -> isize,
+    f: fn(*mut c_void, EeWonCfgBodyOp, *mut c_void, isize, isize, isize, &mut bool) -> isize,
     frame: *mut c_void,
     k: *mut c_void,
 }
@@ -176,8 +168,7 @@ impl Ops {
             return if r == ee_won_net::exc::EE_WON_THROWN { Err(Thrown) } else { Ok(r) };
         }
         let mut ok = true;
-        // SAFETY: the host's contract
-        let r = unsafe { (self.f)(self.frame, op, self.k, x, y, z, &mut ok) };
+        let r = (self.f)(self.frame, op, self.k, x, y, z, &mut ok);
         // (a game op's guard answers EE_WON_THROWN, its exception in the channel: exc.rs)
         if ok && r != ee_won_net::exc::EE_WON_THROWN {
             Ok(r)
@@ -357,15 +348,7 @@ fn run(o: &Ops, which: EeWonCfgBody, a: isize, b: isize, c: isize) -> R<isize> {
 }
 
 /// The game's host: every op is cfggame.rs's (R6 WON round 55: WindowManager.cpp's CfgBodyHost gone).
-extern "C" fn no_host(
-    _: *mut c_void,
-    _: EeWonCfgBodyOp,
-    _: *mut c_void,
-    _: isize,
-    _: isize,
-    _: isize,
-    _: *mut bool,
-) -> isize {
+fn no_host(_: *mut c_void, _: EeWonCfgBodyOp, _: *mut c_void, _: isize, _: isize, _: isize, _: &mut bool) -> isize {
     0
 }
 

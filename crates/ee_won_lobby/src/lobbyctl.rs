@@ -3222,14 +3222,14 @@ pub(crate) fn of_ctl(ctl: isize) -> Option<*const EeWonLobbyCtl> {
 ///
 /// # Safety
 /// `a` as the call says.
-unsafe extern "C" fn dlg_ctl_layer(
+fn dlg_ctl_layer(
     _me: *mut c_void,
     obj: *mut c_void,
     k: ee_won_gui::compobj::EeWonCompCall,
     a: isize,
     _b: isize,
     _c: isize,
-    done: *mut bool,
+    done: &mut bool,
 ) -> isize {
     use ee_won_gui::compobj::EeWonCompCall as K;
     let ctl = obj as *const EeWonLobbyCtl;
@@ -3255,7 +3255,7 @@ unsafe extern "C" fn dlg_ctl_layer(
             return ee_won_lobbyctl_call(ctl, EeWonLobbyCtlCall::Timer, a, 0, 0);
         }
         // SAFETY: the dispatch's flag
-        _ => unsafe { *done = false },
+        _ => *done = false,
     }
     0
 }

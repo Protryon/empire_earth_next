@@ -63,7 +63,7 @@ fn comp(i: usize) -> i32 {
     W.with(|w| w.borrow().comps[i])
 }
 
-unsafe extern "C" fn host(op: EeWonCursorOp, a: isize, b: isize, c: isize) -> isize {
+fn host(op: EeWonCursorOp, a: isize, b: isize, c: isize) -> isize {
     use EeWonCursorOp as O;
     match op {
         O::Hold => hold(a),

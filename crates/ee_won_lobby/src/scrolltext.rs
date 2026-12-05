@@ -380,14 +380,14 @@ const FLAG_CLIP: isize = 0x2000;
 ///
 /// # Safety
 /// `a` the paint's Graphics.
-unsafe extern "C" fn scroll_layer(
+fn scroll_layer(
     _me: *mut c_void,
     obj: *mut c_void,
     k: ee_won_gui::compobj::EeWonCompCall,
     a: isize,
     _b: isize,
     _c: isize,
-    done: *mut bool,
+    done: &mut bool,
 ) -> isize {
     use ee_won_gui::compobj::EeWonCompCall as K;
     let st = obj as *const EeWonScrollText;
@@ -395,8 +395,7 @@ unsafe extern "C" fn scroll_layer(
         K::Paint => ee_won_scrolltext_call(st, EeWonScrollTextCall::Paint, a, 0),
         K::TimerEvent => ee_won_scrolltext_call(st, EeWonScrollTextCall::Timer, a, 0),
         _ => {
-            // SAFETY: the dispatch's flag
-            unsafe { *done = false };
+            *done = false;
             0
         }
     }

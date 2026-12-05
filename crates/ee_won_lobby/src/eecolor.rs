@@ -486,14 +486,14 @@ pub fn ee_won_eecolor_call(p: *const EeWonEeColor, call: EeWonEeColorCall, a: is
 ///
 /// # Safety
 /// `a`..`c` as the call says.
-unsafe extern "C" fn color_layer(
+fn color_layer(
     _me: *mut c_void,
     obj: *mut c_void,
     k: ee_won_gui::compobj::EeWonCompCall,
     a: isize,
     b: isize,
     c: isize,
-    done: *mut bool,
+    done: &mut bool,
 ) -> isize {
     use ee_won_gui::compobj::EeWonCompCall as K;
     use EeWonEeColorCall as C;
@@ -524,8 +524,7 @@ unsafe extern "C" fn color_layer(
         (false, K::MouseMove) => ee_won_eecolor_call(p, C::MouseMove, a, b, 0),
         (false, K::AddedToParent) => ee_won_eecolor_call(p, C::AddedToParent, 0, 0, 0),
         _ => {
-            // SAFETY: the dispatch's flag
-            unsafe { *done = false };
+            *done = false;
             0
         }
     }

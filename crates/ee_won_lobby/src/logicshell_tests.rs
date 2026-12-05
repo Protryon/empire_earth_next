@@ -275,7 +275,7 @@ thread_local! {
     static THROW_AT: std::cell::Cell<i32> = const { std::cell::Cell::new(-1) };
 }
 
-unsafe extern "C" fn find(
+fn find(
     logic: *mut c_void,
     config: *mut c_void,
     slot: i32,

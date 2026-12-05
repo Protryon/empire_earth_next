@@ -429,7 +429,7 @@ extern "C" fn apply(p: *mut c_void, setter: i32) -> bool {
 }
 
 /// The compositions' one-statement ops (`CfgTabOp`'s cases; the rest are cfggame.rs `tab_op`'s).
-unsafe extern "C" fn op(p: *mut c_void, o: T, x: isize, y: isize, z: isize, ok: *mut bool) -> isize {
+fn op(p: *mut c_void, o: T, x: isize, y: isize, z: isize, ok: &mut bool) -> isize {
     use crate::cfgkind::EeWonCfgKind as K;
     // SAFETY: the run's frame (each case calls out before it touches the frame again)
     let (cx, config, cc) = unsafe { (fr(p).cx, fr(p).config, fr(p).cc) };
@@ -572,8 +572,7 @@ unsafe extern "C" fn op(p: *mut c_void, o: T, x: isize, y: isize, z: isize, ok: 
         Ok(v) => v,
         Err(e) => {
             a().err = Some(e);
-            // SAFETY: the caller's flag
-            unsafe { *ok = false };
+            *ok = false;
             0
         }
     }

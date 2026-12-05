@@ -758,15 +758,7 @@ fn root_get(id: usize) -> Option<std::rc::Rc<GameRoot>> {
 ///
 /// # Safety
 /// `me` the live screen; `a` the call's argument.
-unsafe extern "C" fn root_layer(
-    me: *mut c_void,
-    obj: *mut c_void,
-    k: K,
-    a: isize,
-    _b: isize,
-    _c: isize,
-    done: *mut bool,
-) -> isize {
+fn root_layer(me: *mut c_void, obj: *mut c_void, k: K, a: isize, _b: isize, _c: isize, done: &mut bool) -> isize {
     let Some(root) = root_get(obj as usize) else { return 0 };
     match k {
         K::InitComponent => game_call(me, &root, EeWonRootScreenCall::InitComponent, a, 0),
@@ -780,8 +772,7 @@ unsafe extern "C" fn root_layer(
             game_call(me, &root, EeWonRootScreenCall::Event, a, r.kind as isize)
         }
         _ => {
-            // SAFETY: the dispatch's flag
-            unsafe { *done = false };
+            *done = false;
             0
         }
     }

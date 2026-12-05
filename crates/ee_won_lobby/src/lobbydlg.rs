@@ -1867,14 +1867,14 @@ pub fn ee_won_lobbydlg_free(dlg: *mut EeWonLobbyDlg) {
 ///
 /// # Safety
 /// `a` as the call says.
-unsafe extern "C" fn dlg_layer(
+fn dlg_layer(
     _me: *mut c_void,
     obj: *mut c_void,
     k: ee_won_gui::compobj::EeWonCompCall,
     a: isize,
     _b: isize,
     _c: isize,
-    done: *mut bool,
+    done: &mut bool,
 ) -> isize {
     use ee_won_gui::compobj::EeWonCompCall as K;
     let dlg = obj as *const EeWonLobbyDlg;
@@ -1898,8 +1898,7 @@ unsafe extern "C" fn dlg_layer(
             0
         }
         _ => {
-            // SAFETY: the dispatch's flag
-            unsafe { *done = false };
+            *done = false;
             0
         }
     }

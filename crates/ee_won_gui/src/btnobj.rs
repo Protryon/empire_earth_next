@@ -669,24 +669,21 @@ pub(crate) fn btn_image_free(component: *mut c_void) {
 
 /// ImageButton's overrides: `GetDesiredSize` (the largest of its five images) and `Paint` (the image of the state;
 /// leafpaint.rs over its members in place).
-unsafe extern "C" fn imgbtn_layer(
+fn imgbtn_layer(
     me: *mut c_void,
     _obj: *mut c_void,
     k: crate::compobj::EeWonCompCall,
     a: isize,
     b: isize,
     _c: isize,
-    done: *mut bool,
+    done: &mut bool,
 ) -> isize {
     use crate::compobj::EeWonCompCall as K;
     use crate::leafpaint::{ee_won_leaf_call, EeWonLeafCall as L};
-    // SAFETY: the layer's live image button; the calls' arguments as the dispatch passes them
-    unsafe {
-        match k {
-            K::DesiredSize => ee_won_leaf_call(me, None, L::ImageButtonSize, a, b),
-            K::Paint => ee_won_leaf_call(me, None, L::ImageButtonPaint, a, 0),
-            _ => *done = false,
-        }
+    match k {
+        K::DesiredSize => ee_won_leaf_call(me, None, L::ImageButtonSize, a, b),
+        K::Paint => ee_won_leaf_call(me, None, L::ImageButtonPaint, a, 0),
+        _ => *done = false,
     }
     0
 }
