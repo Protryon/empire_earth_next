@@ -8,7 +8,7 @@ use std::ffi::{c_ulong, CString};
 use super::*;
 
 const GOLDEN: &str = include_str!("golden_file.txt");
-const SOURCE: &str = include_str!("../../../../tests/won/won_file_test.cpp");
+const SOURCE: &str = include_str!("golden_won_file.txt");
 
 fn script() -> Vec<String> {
     let start = SOURCE.find("kScript[] = {").expect("the script");

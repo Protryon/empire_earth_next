@@ -330,11 +330,7 @@ CHECKS = [
          # the scalar members are RootScreen's record (R6 WON lobby and network round 41)
          rust=[(RS / "ee_won_lobby" / "src" / "rootscreen.rs", "game_call")],
          allowed={"EventControlId": "R6 WON GUI round 40: rootscreen.rs's op reads it in the game (lobbytext.rs); the tests' hosts answer it"}),
-    # the game's WON front end (R6 WON round 31: wonnet.rs; its host's statements are ee/EEWonNetHost.inl)
-    dict(enum="EeWonNetOp", header="won_lobby/wonnet.h",
-         hosts=[ROOT / "tests" / "won" / "won_wonnet_host.inl"],
-         # the routing connection's calls over its Rust objects (R6 WON lobby and network round 41)
-         rust=[(RS / "ee_won_lobby" / "src" / "wonnet.rs", "game_routing_op")], allowed={}),
+    # (EeWonNetOp retired with tests/won/won_wonnet_host.inl)
     # the WONGUI component hosts' one-statement cases (R6 WON round 32: guisplit.rs composes them; checked from the
     # round's first value on: the older ops are answered by the components' Rust objects and hosts this tool does
     # not follow)
@@ -358,9 +354,7 @@ CHECKS = [
               [(RS / "ee_won_gui" / "src" / "gamehost.rs", "gui_op")],
          allowed={"TextDrawSeg": "gamewin.rs text_host_op draws the segment before its match (R6 WON GUI round 44)"}),
     # the front end's screens (R6 WON round 32: wonfront.rs; its host's statements are ee/EEWonFrontHost.inl)
-    # the front end's UI-thread action (R6 WON lobby and network round 37: wonaction.rs; ee/EEAWonNetHost.inl)
-    dict(enum="EeWonActionOp", header="won_lobby/wonaction.h",
-         hosts=[ROOT / "tests" / "won" / "won_action_host.inl"], rust=[], allowed={}),
+    # (EeWonActionOp retired with tests/won/won_action_host.inl)
     dict(enum="EeWonFrontOp", header="won_lobby/wonfront.h",
          hosts=[], rust=[(RS / "ee_game" / "src" / "won_front.rs", "front_host")], allowed={}),
     # R6 WON round 33 (lobby): WONLobbyPrv (lobbyprv.rs), the model's buffers (modelbuf.rs), ChatCtrl's link
@@ -386,9 +380,7 @@ CHECKS = [
     # R6 WON round 34 (net): the model's directory reads (dirread.rs)
     dict(enum="EeWonDirReadOp", header="won_lobby/dirread.h", hosts=[],
          rust=[(RS / "ee_won_lobby" / "src" / "dirread.rs", "game_op")], allowed={}),
-    # R6 WON lobby and network round 35: the typed config values' containers (the drivers' C++ members since WON lobby/net 43), the logic manager, the error screen
-    dict(enum="EeWonCfgValOp", header="won_net/cfgval.h",
-         hosts=[ROOT / "tests" / "won" / "drv" / "won_drv_Config_ConfigObject.inl"], rust=[], allowed={}),  # (the drivers' only)
+    # R6 WON lobby and network round 35: the logic manager, the error screen (EeWonCfgValOp retired with tests/won/)
     dict(enum="EeWonLogicMgrOp", header="won_lobby/logicmgr.h", hosts=[], rust=[(RS / "ee_won_lobby" / "src" / "hostops.rs", "logicmgr_ref"), (RS / "ee_won_lobby" / "src" / "lobbytext.rs", "logicmgr_op"), (RS / "ee_won_lobby" / "src" / "logicmgr.rs", "op")], allowed={}),
     dict(enum="EeWonErrScreenOp", header="won_lobby/errscreen.h", hosts=[], rust=[(RS / "ee_won_lobby" / "src" / "gameprv.rs", "errscreen_op")],
          allowed={v: "R6 WON round 54: the game builds the dialog in Rust (errscreen.rs game_build, no op); won_logic35's world answers it"
