@@ -15,7 +15,7 @@ import scalars
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-OUT = ROOT / 'rust' / 'crates' / 'ee_data' / 'src' / 'generated' / 'specs_gen.rs'
+OUT = ROOT / 'crates' / 'ee_data' / 'src' / 'generated' / 'specs_gen.rs'
 
 RUST_INT = {'s8': 'i8', 'u8': 'u8', 'bool': 'u8', 's16': 'i16', 'u16': 'u16', 's32': 'i32', 'u32': 'u32', 'f32': 'f32'}
 SPEC_TYPE = {'s8': 'S8', 'u8': 'U8', 'bool': 'Bool', 's16': 'S16', 'u16': 'U16', 's32': 'S32', 'u32': 'U32', 'f32': 'F32',
