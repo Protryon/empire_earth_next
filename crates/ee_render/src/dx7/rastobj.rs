@@ -604,24 +604,6 @@ impl EeDx7Rasterizer {
         raster::end_scene(&mut RawGx, &mut RawHost, unsafe { Self::device(p, screen) })
     }
 
-    /// `CanDoCurrentState`: the texture, then whether the device validates the state in one pass.
-    ///
-    /// # Safety
-    /// As `begin_scene`.
-    pub unsafe fn can_do_current_state(p: *mut Self, texture: H, screen: c_ulong) -> bool {
-        // SAFETY: the caller's contract
-        unsafe {
-            Self::set_texture(p, texture, screen);
-            let (error, _) = RawGx.device_validate(Self::device(p, screen));
-            if error == GX_OK {
-                true
-            } else {
-                RawHost.record_native_error(error);
-                false
-            }
-        }
-    }
-
     /// `Clear`.
     ///
     /// # Safety
