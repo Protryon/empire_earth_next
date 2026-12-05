@@ -385,10 +385,11 @@ fn wm_op(op: Op, a: isize, b: isize, c: isize, out: Out) -> Option<isize> {
     let handle = |window: isize, handler: C, e: isize| {
         let r = rec_at(e);
         let p = if r.is_null() { None } else { crate::gamewin::parts(window) }?;
-        // SAFETY: the live record, copied; the window's live Rust window (the bind's contract)
-        unsafe {
-            let ev = (*r).ev;
-            (*p.win).call(handler, &ev as *const crate::winobj::EeWonWinEvent as isize, 0);
+        // SAFETY: the live record, copied
+        let ev = unsafe { (*r).ev };
+        // the window's Rust window: a handle-table object, looked up
+        if let Some(w) = p.win.get() {
+            w.call(handler, &ev as *const crate::winobj::EeWonWinEvent as isize, 0);
         }
         Some(0)
     };

@@ -1743,7 +1743,7 @@ pub(crate) fn dlg_op(dialog: isize, op: crate::lobbydlg::EeWonLobbyDlgOp, a: isi
 pub(crate) fn dlglogic_op(op: crate::dlglogic::EeWonDlgLogicOp, a: isize, b: isize, c: isize) -> Option<isize> {
     use crate::dlglogic::EeWonDlgLogicOp as O;
     use crate::lobbydlg::EeWonLobbyDlgKind as DK;
-    use ee_won_gui::winobj::{ee_won_win_call, EeWonWinCall, EeWonWinField};
+    use ee_won_gui::winobj::{EeWonWinCall, EeWonWinField};
     if !compobj::is_real_game() {
         return None;
     }
@@ -1780,23 +1780,26 @@ pub(crate) fn dlglogic_op(op: crate::dlglogic::EeWonDlgLogicOp, a: isize, b: isi
         O::RootWindow => ee_won_lobby_root_window() as isize,
         O::WindowClose => {
             if let Some(p) = gamewin::parts(a) {
-                // SAFETY: live `EeWonWindow*`
-                unsafe { ee_won_win_call(p.win, EeWonWinCall::Close, 0, 0) };
+                if let Some(w) = p.win.get() {
+                    w.call(EeWonWinCall::Close, 0, 0);
+                }
             }
             0
         }
         O::SetClientSize => {
             if let Some(p) = gamewin::parts(a) {
-                // SAFETY: live `EeWonWindow*`
-                unsafe { ee_won_win_call(p.win, EeWonWinCall::SetClientSize, b as i32 as isize, c as i32 as isize) };
+                if let Some(w) = p.win.get() {
+                    w.call(EeWonWinCall::SetClientSize, b as i32 as isize, c as i32 as isize);
+                }
             }
             0
         }
         O::WindowRoot => gamewin::parts(a).map_or(0, |p| p.root),
         O::WindowCenter => {
             if let Some(p) = gamewin::parts(a) {
-                // SAFETY: live `EeWonWindow*`
-                unsafe { ee_won_win_call(p.win, EeWonWinCall::Center, 1, 0) };
+                if let Some(w) = p.win.get() {
+                    w.call(EeWonWinCall::Center, 1, 0);
+                }
             }
             0
         }
@@ -1806,8 +1809,9 @@ pub(crate) fn dlglogic_op(op: crate::dlglogic::EeWonDlgLogicOp, a: isize, b: isi
         }
         O::WindowShow => {
             if let Some(p) = gamewin::parts(a) {
-                // SAFETY: live `EeWonWindow*`
-                unsafe { ee_won_win_call(p.win, EeWonWinCall::Show, 1, 0) };
+                if let Some(w) = p.win.get() {
+                    w.call(EeWonWinCall::Show, 1, 0);
+                }
             }
             0
         }
@@ -1847,8 +1851,9 @@ pub(crate) fn dlglogic_op(op: crate::dlglogic::EeWonDlgLogicOp, a: isize, b: isi
         O::NewWindowOneComponent => {
             let w = *DLG_NEW_WINDOW.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(p) = gamewin::parts(w as isize) {
-                // SAFETY: live `EeWonWindow*`
-                unsafe { ee_won_win_call(p.win, EeWonWinCall::SetField, EeWonWinField::OneComponent as isize, 1) };
+                if let Some(w) = p.win.get() {
+                    w.call(EeWonWinCall::SetField, EeWonWinField::OneComponent as isize, 1);
+                }
             }
             0
         }
@@ -1863,15 +1868,17 @@ pub(crate) fn dlglogic_op(op: crate::dlglogic::EeWonDlgLogicOp, a: isize, b: isi
         }
         O::WindowSetParent => {
             if let Some(p) = gamewin::parts(a) {
-                // SAFETY: live `EeWonWindow*`
-                unsafe { ee_won_win_call(p.win, EeWonWinCall::SetParent, b, 0) };
+                if let Some(w) = p.win.get() {
+                    w.call(EeWonWinCall::SetParent, b, 0);
+                }
             }
             0
         }
         O::WindowSetPopupStyle => {
             if let Some(p) = gamewin::parts(a) {
-                // SAFETY: live `EeWonWindow*`
-                unsafe { ee_won_win_call(p.win, EeWonWinCall::SetField, EeWonWinField::Style as isize, 0x22) };
+                if let Some(w) = p.win.get() {
+                    w.call(EeWonWinCall::SetField, EeWonWinField::Style as isize, 0x22);
+                }
             }
             0
         }

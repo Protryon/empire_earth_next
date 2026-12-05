@@ -892,11 +892,6 @@ pub fn ee_won_win_free(win: *mut EeWonWindow) {
     }
 }
 
-/// Safe internal window call.
-pub(crate) fn win_call(win: *const EeWonWindow, call: EeWonWinCall, a: isize, b: isize) -> isize {
-    handles::lookup::<EeWonWindow>(win as usize).map_or(0, |w| w.call(call, a, b))
-}
-
 /// Safe internal window font lookup.
 pub(crate) fn win_get_font(
     win: *const EeWonWindow,
@@ -912,12 +907,9 @@ pub(crate) fn win_get_font(
     })
 }
 
-/// One of Window's methods (`EeWonWinCall`).
-///
-/// # Safety
-/// `win` is live; the call's arguments as documented.
-pub unsafe fn ee_won_win_call(win: *const EeWonWindow, call: EeWonWinCall, a: isize, b: isize) -> isize {
-    win_call(win, call, a, b)
+/// One of Window's methods (`EeWonWinCall`) on the window `win` (0 when it is gone).
+pub fn ee_won_win_call(win: crate::handles::Handle<EeWonWindow>, call: EeWonWinCall, a: isize, b: isize) -> isize {
+    win.get().map_or(0, |w| w.call(call, a, b))
 }
 
 impl EeWonWindow {

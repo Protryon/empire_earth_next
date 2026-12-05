@@ -45,7 +45,7 @@ use ee_won_gui::compmem;
 use ee_won_gui::compobj::{ee_won_comp_call, ee_won_comp_game_host, EeWonCompCall};
 use ee_won_gui::gamewin;
 use ee_won_gui::guistrobj::{self, EE_WON_GSTR_WCHAR};
-use ee_won_gui::winobj::{ee_won_win_call, EeWonWinCall, EeWonWinField};
+use ee_won_gui::winobj::{EeWonWinCall, EeWonWinField};
 use ee_won_gui::wmobj::{ee_won_wm_call, EeWonWmCall, EeWonWmField};
 use ee_won_net::authcpp::made_auth_core;
 use ee_won_net::authlogin::{ee_won_auth_login_set_wide, EE_WON_AUTH_LOGIN_NAME, EE_WON_AUTH_LOGIN_PASSWORD};
@@ -618,8 +618,7 @@ pub fn game_account_host(_obj: *mut c_void, op: EeWonLogicOp, a: isize, b: isize
         O::RootWindow => ee_won_lobby_root_window() as isize,
         O::KeyMod => {
             if let Some(p) = gamewin::parts(a) {
-                // SAFETY: `p.win` is a live `EeWonWindow*`
-                unsafe { ee_won_win_call(p.win, EeWonWinCall::GetField, EeWonWinField::KeyMod as isize, 0) }
+                p.win.get().map_or(0, |w| w.call(EeWonWinCall::GetField, EeWonWinField::KeyMod as isize, 0))
             } else {
                 0
             }
