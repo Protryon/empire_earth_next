@@ -107,14 +107,12 @@ unsafe fn unit_deref(u: usize) {
 
 /// `ee_screenscpp_see_wrap`: wraps an `EeScreensSeeEvent*` in a Rust-allocated `UIEvent`.
 /// cbindgen:ignore
-#[export_name = "ee_screenscpp_see_wrap"]
 pub unsafe extern "C" fn see_wrap(event: *mut c_void) -> *mut c_void {
     ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::ScenarioEditor, event as usize, 0, 0)
 }
 
 /// `ee_screenscpp_sea_new`: allocates an `EESEARust` (`EE_SCREENS_GA_EDITOR_WHOLE`) and begins its `SewAction`.
 /// cbindgen:ignore
-#[export_name = "ee_screenscpp_sea_new"]
 #[allow(unused_variables)]
 pub unsafe extern "C" fn sea_new(kind: u32, obj: *mut c_void, args: *const i32) -> *mut c_void {
     #[cfg(not(test))]
@@ -141,7 +139,6 @@ pub unsafe extern "C" fn sea_new(kind: u32, obj: *mut c_void, args: *const i32) 
 
 /// `ee_screenscpp_seax` (was `EESEARust.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_screenscpp_seax"]
 #[allow(unused_variables)]
 pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut i32, f: *mut f32) -> isize {
     use crate::screens::editor_actions::*;

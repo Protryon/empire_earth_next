@@ -63,14 +63,12 @@ thread_local! {
 
 /// Callback for `EEComplexUnit::sMemoryPool.GetUsed` (called from `ee_units_cu_cpp_pool`).
 /// cbindgen:ignore
-#[export_name = "ee_units_cu_leaked_push"]
 pub extern "C" fn cu_leaked_push(unit: usize) {
     CU_LEAKED.with(|v| v.borrow_mut().push(unit));
 }
 
 /// `ee_units_cu_host` (was `EEComplexUnit.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_units_cu_host"]
 #[allow(unused_variables)]
 pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64, io_f: *mut [f32; 4]) -> i64 {
     use ee_sim::units::cu_body::*;
@@ -367,7 +365,6 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
 
 /// `ee_units_eu_host` (was `EEComplexUnit.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_units_eu_host"]
 pub unsafe extern "C" fn eu_host(op: i32, unit: *mut c_void, _a: u64, _b: i64, _c: i64) -> i64 {
     use ee_sim::units::eu_describe::EE_UNITS_EUM_CLASS_NAME;
     use ee_sim::units::eu_more::EE_UNITS_EUM_DELETE;
@@ -391,7 +388,6 @@ struct ComplexDoppelgangerObj {
 
 /// `ee_units_dm_host` (was `EEComplexUnit.cpp` / `EEDoppelgangerManager`).
 /// cbindgen:ignore
-#[export_name = "ee_units_dm_host"]
 pub unsafe extern "C" fn dm_host(op: i32, a: u64, b: i64, _c: i64) -> i64 {
     use ee_sim::units::dm_body::{
         EE_UNITS_DM_COMPLEX_POOL_DELETE, EE_UNITS_DM_DOPPELGANGER_AT, EE_UNITS_DM_NEW, EE_UNITS_DM_NUM_DOPPELGANGERS,

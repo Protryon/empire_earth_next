@@ -204,7 +204,6 @@ thread_local! {
 
 /// `ee_units_uc_host` (was `EEUnitClass.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_units_uc_host"]
 #[allow(unused_variables)]
 pub unsafe extern "C" fn uc_host(
     op: i32,
@@ -561,7 +560,6 @@ pub unsafe extern "C" fn uc_host(
 
 /// `ee_units_upgrade_call` (was `EEUnitClass.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_units_upgrade_call"]
 pub unsafe extern "C" fn upgrade_call(op: i32, upgrade: *mut c_void, arg: c_long, value: *mut c_void) -> u64 {
     use ee_sim::units::improvement::*;
     use ee_sim::units::upgrade_media::*;

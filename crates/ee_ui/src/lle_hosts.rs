@@ -482,10 +482,8 @@ macro_rules! hosts {
 }
 
 hosts! {
-    #[no_mangle]
     ee_ui_button_host => [base, media, part, button];
     ee_ui_graph_host => [base, media, graph];
-    #[no_mangle]
     ee_ui_slider_host => [base, media, slider];
     ee_ui_status_bar_host => [base, media];
     ee_ui_label_host => [base, media, part, label];
@@ -496,7 +494,6 @@ hosts! {
     ee_ui_file_list_host => [file_shared, file_list];
     ee_ui_file_combo_host => [file_shared, file_combo];
     ee_ui_hotkey_host => [hotkey];
-    #[no_mangle]
     ee_ui_font_table_host => [fonts];
     ee_ui_bg_table_host => [bg_table];
 }

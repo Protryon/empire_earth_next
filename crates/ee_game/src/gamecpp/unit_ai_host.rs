@@ -66,7 +66,6 @@ thread_local! {
 
 /// `ee_units_cls_cond_host`: the unit AI script file's read (was `EEUnitAI.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_units_cls_cond_host"]
 pub unsafe extern "C" fn cls_cond_host(op: i32, a: u64, b: u64, c: i64, d: i64, _io: *mut c_void) -> i64 {
     match op {
         EE_UNITS_SCRIPT_H_NAME => {
@@ -259,7 +258,6 @@ pub unsafe fn ee_gamecpp_goal_attack_target(goal: *const EeUnitsGoalBase) -> *mu
 
 /// `ee_units_group_host` (was `EEUnitAI.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_units_group_host"]
 pub unsafe extern "C" fn group_host(op: i32, _a: u64, _b: u64, c: i64, _d: i64, io: *mut EeUnitsGroupIo) -> i64 {
     match op {
         EE_UNITS_GROUP_OP_POST_SAVED_GROUP_DO => {
@@ -281,7 +279,6 @@ pub unsafe extern "C" fn group_host(op: i32, _a: u64, _b: u64, c: i64, _d: i64, 
 
 /// `ee_units_uh_host` (was `EEUnitAI.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_units_uh_host"]
 pub unsafe extern "C" fn uh_host(op: i32, _a: u64, b: u64, c: i64, _d: i64, _f: *mut f32) -> i64 {
     match op {
         EE_UNITS_UH_TILE_DOPPELGANGERS => crate::gamecpp::map::tile_doppelgangers(b as P).len() as i64,
@@ -301,7 +298,6 @@ fn _cstr_marker(_: &CStr) {}
 
 /// `ee_units_uu_host_sound_view` (was `EEFOFindNewTargetNearOldTarget.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_units_uu_host_sound_view"]
 pub unsafe extern "C" fn uu_host_sound_view(which: i32, location: *const [f32; 3], out_values: *mut [f32; 4]) -> f32 {
     use ee_sim::units::uu_world::{
         EE_UNITS_UU_SOUND_CAMERA, EE_UNITS_UU_SOUND_CAMERA_POINT, EE_UNITS_UU_SOUND_SEEN, EE_UNITS_UU_SOUND_Y_CLIP,
@@ -372,7 +368,6 @@ pub unsafe extern "C" fn uu_host_sound_view(which: i32, location: *const [f32; 3
 
 /// `ee_units_uu_host_world` (was `EEFOFindNewTargetNearOldTarget.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_units_uu_host_world"]
 pub unsafe extern "C" fn uu_host_world(which: i32, a: u64, b: u64, _c: u64, _x: i32, _y: i32, _f: f32) -> u64 {
     match which {
         25 => {
@@ -402,7 +397,6 @@ pub unsafe extern "C" fn uu_host_world(which: i32, a: u64, b: u64, _c: u64, _x: 
 
 /// `ee_units_uu_host_set_transformation` (was `EEFOFindNewTargetNearOldTarget.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_units_uu_host_set_transformation"]
 pub unsafe extern "C" fn uu_host_set_transformation(complex: u64, matrix: *const f32) {
     #[cfg(not(test))]
     ee_sim::units::u12a_small::game::ee_units_cu_set_transformation(
@@ -416,7 +410,6 @@ pub unsafe extern "C" fn uu_host_set_transformation(complex: u64, matrix: *const
 
 /// `ee_units_uu_host_units_len` (was `EEFOFindNewTargetNearOldTarget.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_units_uu_host_units_len"]
 pub unsafe extern "C" fn uu_host_units_len(units: *const c_void) -> u32 {
     let ptrs = units as *const *const usize;
     let (begin, end) = (*ptrs, *ptrs.add(1));
@@ -429,7 +422,6 @@ pub unsafe extern "C" fn uu_host_units_len(units: *const c_void) -> u32 {
 
 /// `ee_units_uu_host_units_get` (was `EEFOFindNewTargetNearOldTarget.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_units_uu_host_units_get"]
 pub unsafe extern "C" fn uu_host_units_get(units: *const c_void, out: *mut u64) {
     let ptrs = units as *const *const usize;
     let (begin, end) = (*ptrs, *ptrs.add(1));
@@ -445,7 +437,6 @@ pub unsafe extern "C" fn uu_host_units_get(units: *const c_void, out: *mut u64) 
 
 /// `ee_units_upgrade_host` (was `EEUnitClass.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_units_upgrade_host"]
 pub unsafe extern "C" fn upgrade_host(
     op: i32,
     _upgrade: *mut c_void,
@@ -475,7 +466,6 @@ pub unsafe extern "C" fn upgrade_host(
 
 /// `ee_units_dop_host` (was `EEComplexUnit.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_units_dop_host"]
 pub unsafe extern "C" fn dop_host(op: i32, unit: *mut c_void, _a: u64, b: i64, _c: i64) -> i64 {
     if op == ee_sim::units::dop_repair::EE_UNITS_DOP_ADD_WONDER {
         let pl = rec::rts(unit as usize).mPlayer as P;
@@ -561,7 +551,6 @@ unsafe fn res_string_bytes(id: c_long) -> Option<Vec<u8>> {
 
 /// `ee_units_ub_host` (was `EEFOFindNewTargetNearOldTarget.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_units_ub_host"]
 #[allow(unused_variables, unused_mut)]
 pub unsafe extern "C" fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64, io_f: *mut [f32; 4]) -> i64 {
     use ee_sim::units::uu_body::*;
@@ -901,7 +890,6 @@ pub unsafe extern "C" fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64
 
 /// `ee_units_ghost_host` (was `EEComplexUnit.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_units_ghost_host"]
 pub unsafe extern "C" fn ghost_host(op: i32, ghost: *mut c_void, a: u64, b: i64, c: i64) -> i64 {
     use ee_sim::units::ghost_body::*;
     use ee_sim::units::ghost_make::EE_UNITS_GHOST_NEW;
