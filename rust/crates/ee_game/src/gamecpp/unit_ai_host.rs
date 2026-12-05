@@ -920,6 +920,29 @@ pub unsafe extern "C" fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64
             UB_SCRATCH.with(|s| s.borrow_mut().corners.clear());
             0
         }
+        EE_UNITS_UB_PICK_WALL_PIECES => {
+            // the corner of every wall tile of the previewed line: a as the caller's std::vector<EETileCoordinate>
+            let len = if a == 0 {
+                0
+            } else {
+                // SAFETY: the vector's header (begin, end, capacity)
+                unsafe {
+                    let begin = *(a as *const usize);
+                    let end = *((a as *const usize).add(1));
+                    end.saturating_sub(begin) / core::mem::size_of::<[i32; 2]>()
+                }
+            };
+            let mut corners = UB_SCRATCH.with(|s| core::mem::take(&mut s.borrow_mut().corners));
+            corners.resize(len, 0);
+            // SAFETY: the caller's tile vector, the live world map and the corner array `len` long
+            ee_sim::units::uu_ffi::ee_units_uu_pick_wall_pieces(
+                rec::g_rts().mMap as usize as u64,
+                a as *const c_void,
+                corners.as_mut_ptr(),
+            );
+            UB_SCRATCH.with(|s| s.borrow_mut().corners = corners);
+            0
+        }
         _ => 0,
     }
 }

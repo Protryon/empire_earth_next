@@ -68,7 +68,6 @@ pub(crate) struct EeScenarioManagerLayout {
 mod sys {
     use core::ffi::{c_char, c_long, c_ulong, c_void};
     extern "C" {
-        pub fn ee_scenariocpp_strings_push_text(p: *mut c_void, s: *const c_char);
         pub fn ee_units_uu_host_tiles_set(out: *mut c_void, tiles: *const [c_long; 2], count: u32);
         pub fn ee_units_ub_body(what: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> i64;
         pub fn ee_units_player_rest(player: *mut c_void, what: u32, a: u64, b: i64, c: i64) -> i64;
@@ -145,7 +144,7 @@ pub(crate) unsafe fn camera_move_to(
 pub(crate) unsafe fn graphics_post(msg: u32, value: usize) {
     let gfx = *addr_of!(g::gGraphics) as *const EeRtsGraphicsFields;
     if !gfx.is_null() {
-        ee_base::ts::ee_ts_thread_post((*gfx).mThread.cast(), msg as u64, value as *mut c_void, null_mut(), true);
+        ee_base::ts::ee_ts_thread_post((*gfx).mThread.cast(), msg, value as *mut c_void, null_mut(), true);
     }
 }
 
@@ -507,7 +506,7 @@ unsafe extern "C" fn entry(op: u32, p: *mut c_void, a: i64, b: i64) -> i64 {
         }
         ee_sim::scenario::entry::EE_SCENARIO_EN_STRINGS_PUSH_TEXT => {
             #[cfg(not(test))]
-            sys::ee_scenariocpp_strings_push_text(p, a as usize as *const c_char);
+            crate::campaign_host::ee_campaign_vec_op(3, p as usize, a as usize as *const c_char);
             0
         }
         _ => 0,
@@ -1340,7 +1339,7 @@ unsafe extern "C" fn world_class(_: *mut c_void, op: u32, a: *const i64) -> i64 
                             ee_sim::units::player_lists::EE_UNITS_LISTS_HERDS,
                             i,
                         ) as usize;
-                        if (*(herd as *const ee_sim::cp::herd::EeHerdFields)).mAnimalID == animal as u64 {
+                        if (*(herd as *const ee_sim::cp::herd::EeHerdFields)).mAnimalID == animal as u32 {
                             herds.push(herd);
                         }
                     }

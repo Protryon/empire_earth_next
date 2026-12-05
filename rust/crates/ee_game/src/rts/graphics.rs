@@ -896,10 +896,31 @@ impl GraphicsPlat for Plat {
 #[cfg(not(test))]
 const FP_PRECISION_24: c_ulong = 0x20000;
 
+#[cfg(all(not(test), windows))]
+#[link(name = "kernel32")]
+extern "system" {
+    fn Sleep(milliseconds: u32);
+}
+
+/// `EEGraphics::Main` (exported under its MSVC name on Windows x64 so `tools/harness/timeshim.c` caps frame rate by
+/// `Sleep`'s caller return address inside `EEGraphics::Main`).
+///
+/// # Safety
+/// `graphics` must be a live `EEGraphics` pointer.
+///
+/// cbindgen:ignore
 #[cfg(not(test))]
-extern "C" {
-    /// `EEGraphics::Main` (the C++ loop over [`ee_rts_graphics_pass`] and `Sleep(1)`).
-    fn ee_rtsgcpp_main(graphics: *mut c_void) -> c_ulong;
+#[cfg_attr(all(windows, target_arch = "x86_64"), export_name = "?Main@EEGraphics@@SAKPEAX@Z")]
+#[inline(never)]
+pub unsafe extern "C" fn ee_rtsgcpp_main(graphics: *mut c_void) -> c_ulong {
+    ee_rts_graphics_start(graphics);
+    while ee_rts_graphics_pass(graphics) {
+        #[cfg(windows)]
+        Sleep(1);
+        #[cfg(not(windows))]
+        ee_base::plat_core::time::PlatSleep(1);
+    }
+    0
 }
 
 #[cfg(not(test))]

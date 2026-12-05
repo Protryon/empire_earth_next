@@ -50,9 +50,6 @@ struct EeRtsVideoMode {
 
 extern "C" {
 
-/// `EEGraphics::Main` (the C++ loop over [`ee_rts_graphics_pass`] and `Sleep(1)`).
-extern unsigned long ee_rtsgcpp_main(void *graphics);
-
 /// `EEGraphics::EEGraphics`: RTSGraphics' construction, then the game's (gamecpp render_to.rs).
 ///
 /// # Safety

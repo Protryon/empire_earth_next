@@ -77,8 +77,8 @@ static int Dump(bool inText, const char* inDir, const char* inOut)
             return 1;
         }
     }
-    // the rules (ee/EERules.h): from the documents (text), or the defaults with dbmusic's songs (binary)
-    EERules theRules;
+    // the rules (ee_data's Rust rules): from the documents (text), or the defaults with dbmusic's songs (binary)
+    EeDataRules* theRules = ee_data_rules_new();
     if (inText) {
         std::string err;
         if (!EEDataText::LoadRules(theRules, c, err)) {
@@ -95,6 +95,7 @@ static int Dump(bool inText, const char* inDir, const char* inOut)
     }
     std::string rules;
     EEDataText::DumpRules(theRules, rules);
+    ee_data_rules_free(theRules);
     for (size_t at = 0, end; at < rules.size(); at = end + 1) {   // one entry per line
         end = rules.find('\n', at);
         json += ",\n" + rules.substr(at, end - at);
@@ -169,11 +170,12 @@ static int RulesBatch(const char* inDir, const char* inTextDir)
             }
             return others(inTable, outText);
         });
-        EERules theRules;
+        EeDataRules* theRules = ee_data_rules_new();
         std::string err, dump;
         bool ok = EEDataText::LoadRules(theRules, c, err);
         if (ok)
             EEDataText::DumpRules(theRules, dump);
+        ee_data_rules_free(theRules);
         std::string out = (std::filesystem::path(inDir) / (name + (ok ? ".out" : ".err"))).string();
         FILE* f = fopen(out.c_str(), "wb");
         if (!f)

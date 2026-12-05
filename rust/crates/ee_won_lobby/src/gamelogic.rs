@@ -1237,7 +1237,7 @@ pub unsafe extern "C" fn game_lobbycpp_host(
         }
         O::BufSkip => {
             let r = modelbuf::reader(b);
-            r.pos = r.pos.wrapping_add(in_c as i64);
+            r.pos = r.pos.wrapping_add(in_c as c_long);
             0
         }
         O::HandleBytes => {

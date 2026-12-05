@@ -1033,12 +1033,28 @@ pub mod game {
         }
     }
 
+    /// `EEPlayer::SetGameResult(long)` (exported under its MSVC name on Windows x64 for `tools/harness/no_human_defeat.py`).
+    ///
+    /// # Safety
+    /// `player` must be a live `EEPlayer` pointer.
+    ///
+    /// cbindgen:ignore
+    #[cfg_attr(all(windows, target_arch = "x86_64"), export_name = "?SetGameResult@EEPlayer@@QEAAXJ@Z")]
+    #[inline(never)]
+    pub unsafe extern "C" fn ee_player_set_game_result(player: *mut c_void, state: c_long) {
+        set_game_result(&mut Game, player as u64, state);
+    }
+
     /// The player's member `what` (`EE_UNITS_PLAYER_REST_*`) on `player`.
     ///
     /// # Safety
     /// `player` a live player; `a` the member's object where it takes one.
     #[no_mangle]
     pub unsafe extern "C" fn ee_units_player_rest(player: *mut c_void, what: u32, a: u64, b: i64, c: i64) -> i64 {
+        if what == EE_UNITS_PLAYER_REST_SET_GAME_RESULT {
+            ee_player_set_game_result(player, b as c_long);
+            return 0;
+        }
         run(&mut Game, player as u64, what, a, b, c)
     }
 }

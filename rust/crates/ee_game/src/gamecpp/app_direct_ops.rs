@@ -91,9 +91,6 @@ mod sys {
         pub fn PlatWindowGetDisplayLogicalSize(win: *mut c_void, w: *mut i32, h: *mut i32) -> i32;
         pub fn PlatMessageShow(title: *const c_char, text: *const c_char, flags: u32);
         pub fn PlatPathGetAttributes(path: *const c_char) -> u32;
-        pub fn ee_world_layout_fill(out: *mut ee_sim::world::EeWorldLayout);
-        pub fn ee_units_unit_new() -> u64;
-        pub fn ee_units_cu_cpp_pool(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64) -> i64;
     }
 }
 
@@ -2576,7 +2573,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                     size_of::<EeTileObj>() - 3 * size_of::<*mut c_void>() == offset_of!(EeTileObj, doppelgangers)
                 );
                 let mut layout = ee_sim::world::EeWorldLayout::default();
-                sys::ee_world_layout_fill(&mut layout);
+                super::unit_objs::world_layout_fill(&mut layout);
                 layout.size = size_of::<ee_sim::world::EeWorldLayout>() as u64;
                 layout.tile_stride = size_of::<EeTileObj>() as u64;
                 layout.tile_terrain_type = offset_of!(EeTileObj, terrain_type) as u64;
@@ -2638,7 +2635,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 super::persistent::MemFile::free(p);
                 0
             }
-            O::PwUnitCreate => sys::ee_units_unit_new() as i64,
+            O::PwUnitCreate => super::unit_objs::unit_new() as i64,
             O::FileSpecNew => path_obj::spec_object_new() as usize as i64,
             O::CampaignNew => crate::campaign_host::campaign_new() as i64,
             O::CampaignDelete => {
@@ -2674,7 +2671,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::DoppelgangerSetPool | O::DoppelgangerSetComplexPool => 0,
-            O::NodePoolDumpStats => sys::ee_units_cu_cpp_pool(
+            O::NodePoolDumpStats => super::unit_objs::complex_pool_op(
                 ee_sim::units::u12a_small::EE_UNITS_CU_T_NODE_POOL_DUMP_STATS,
                 core::ptr::null_mut(),
                 0,

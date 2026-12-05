@@ -10,7 +10,6 @@
 #include <vector>
 
 #include "rust/data/ffi.h"
-#include "ee/EERules.h"
 
 namespace EEDataText {
 
@@ -142,30 +141,27 @@ inline bool ReadCivilization(const std::string& inText, const char* inWhere, std
 
 // The rules documents and epochs.yaml's media read from the Content into inRules (references by id); false with a
 // message on the first problem
-inline bool LoadRules(EERules& inRules, Content& inContent, std::string& outError)
+inline bool LoadRules(EeDataRules* inRules, Content& inContent, std::string& outError)
 {
     EeDataBytes theError{nullptr, 0};
-    if (!ee_data_rules_load(const_cast<EeDataRules*>(inRules.RustRules()), inContent.Handle(), &theError)) {
+    if (!ee_data_rules_load(inRules, inContent.Handle(), &theError)) {
         outError = TakeBytes(theError);
         return false;
     }
-    inRules.Refresh();
     return true;
 }
 
 // The songs from a whole dbmusic.dat (the binary load); false on a short file
-inline bool RulesMusicFromDbmusicFile(EERules& inRules, const unsigned char* inData, size_t inSize)
+inline bool RulesMusicFromDbmusicFile(EeDataRules* inRules, const unsigned char* inData, size_t inSize)
 {
-    bool theOK = ee_data_rules_music_from_dbmusic(const_cast<EeDataRules*>(inRules.RustRules()), inData, inSize);
-    inRules.Refresh();
-    return theOK;
+    return ee_data_rules_music_from_dbmusic(inRules, inData, inSize);
 }
 
 // The content dump of the rules (docs/MODDING_PLAN.md gate G1): `"rules.<doc>":{...}` lines, values resolved
-inline void DumpRules(const EERules& inRules, std::string& outJson)
+inline void DumpRules(const EeDataRules* inRules, std::string& outJson)
 {
     EeDataBytes theBytes{nullptr, 0};
-    ee_data_rules_dump(inRules.RustRules(), &theBytes);
+    ee_data_rules_dump(inRules, &theBytes);
     outJson += TakeBytes(theBytes);
 }
 
