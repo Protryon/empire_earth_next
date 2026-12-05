@@ -248,7 +248,8 @@ pub(crate) fn register_goal_host() {
 }
 
 /// `EEUGRust::DumpOutOfSynch(FILE*)` (was `EEUnitAI.cpp`).
-pub unsafe fn ee_gamecpp_goal_dump(goal: *const EeUnitsGoalBase, file: *mut c_void) {
+#[no_mangle]
+pub unsafe extern "C" fn ee_gamecpp_goal_dump(goal: *const EeUnitsGoalBase, file: *mut c_void) {
     let mut ctx = EeUnitsGoalContext { file: null_mut(), text: null_mut(), dump: file };
     let host = EeUnitsGoalHost { context: (&mut ctx as *mut EeUnitsGoalContext).cast(), op: goal_host_op };
     let mut io = EeUnitsGoalIo::default();
@@ -256,7 +257,8 @@ pub unsafe fn ee_gamecpp_goal_dump(goal: *const EeUnitsGoalBase, file: *mut c_vo
 }
 
 /// `EEUGRust::GetDebugLine(UWideString&)` (was `EEUnitAI.cpp`).
-pub unsafe fn ee_gamecpp_goal_debug_line(goal: *const EeUnitsGoalBase, text: *mut c_void) {
+#[no_mangle]
+pub unsafe extern "C" fn ee_gamecpp_goal_debug_line(goal: *const EeUnitsGoalBase, text: *mut c_void) {
     let mut ctx = EeUnitsGoalContext { file: null_mut(), text, dump: null_mut() };
     let host = EeUnitsGoalHost { context: (&mut ctx as *mut EeUnitsGoalContext).cast(), op: goal_host_op };
     let mut io = EeUnitsGoalIo::default();
@@ -264,7 +266,8 @@ pub unsafe fn ee_gamecpp_goal_debug_line(goal: *const EeUnitsGoalBase, text: *mu
 }
 
 /// `EEUnitGoal::GetAttackTarget()` (was `EEUnitAI.cpp`).
-pub unsafe fn ee_gamecpp_goal_attack_target(goal: *const EeUnitsGoalBase) -> *mut c_void {
+#[no_mangle]
+pub unsafe extern "C" fn ee_gamecpp_goal_attack_target(goal: *const EeUnitsGoalBase) -> *mut c_void {
     ee_sim::combat::goal_attack::ee_combat_attack_of(goal as usize as u64).target as usize as *mut c_void
 }
 
