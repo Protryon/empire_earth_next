@@ -14,15 +14,13 @@ unsafe fn dispatch(_target: *const core::ffi::c_void, call: u32, a: isize, b: is
     // the driver's calls: 1 Create, 2 CreateClosestFont, 3 DeleteAll, 4 GetFont, 5 FindOrCreateFont (b: the style,
     // quality and size in 16, 16 and 32 bits)
     // SAFETY: the host is the running replay's
-    unsafe {
-        match call {
-            1 => ee_ui_font_tables(EeUiFontsCall::Create, a, 0x7100, 0, 0, h),
-            2 => ee_ui_font_tables(EeUiFontsCall::CreateClosestFont, a, b, 0, 0, h),
-            3 => ee_ui_font_tables(EeUiFontsCall::DeleteAll, 0, 0, 0, 0, h),
-            4 => ee_ui_font_tables(EeUiFontsCall::GetFont, a, 0, 0, 0, h),
-            5 => ee_ui_font_tables(EeUiFontsCall::FindOrCreateFont, a, b & 0xffff, (b >> 16) & 0xffff, b >> 32, h),
-            _ => panic!("call {call}"),
-        }
+    match call {
+        1 => ee_ui_font_tables(EeUiFontsCall::Create, a, 0x7100, 0, 0, h),
+        2 => ee_ui_font_tables(EeUiFontsCall::CreateClosestFont, a, b, 0, 0, h),
+        3 => ee_ui_font_tables(EeUiFontsCall::DeleteAll, 0, 0, 0, 0, h),
+        4 => ee_ui_font_tables(EeUiFontsCall::GetFont, a, 0, 0, 0, h),
+        5 => ee_ui_font_tables(EeUiFontsCall::FindOrCreateFont, a, b & 0xffff, (b >> 16) & 0xffff, b >> 32, h),
+        _ => panic!("call {call}"),
     }
 }
 
@@ -73,9 +71,7 @@ fn a_font_that_never_matches_fails() {
 fn an_empty_record_has_no_font() {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     lists().tables = vec![None];
-    // SAFETY: no op is made for an empty record
-    assert_eq!(unsafe { ee_ui_font_tables(EeUiFontsCall::GetFont, 0, 0, 0, 0, None) }, 0);
-    // SAFETY: as above; past the table
-    assert_eq!(unsafe { ee_ui_font_tables(EeUiFontsCall::CreateClosestFont, 3, 12, 0, 0, None) }, 0);
+    assert_eq!(ee_ui_font_tables(EeUiFontsCall::GetFont, 0, 0, 0, 0, None), 0);
+    assert_eq!(ee_ui_font_tables(EeUiFontsCall::CreateClosestFont, 3, 12, 0, 0, None), 0);
     lists().tables.clear();
 }

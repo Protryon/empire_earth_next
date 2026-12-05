@@ -3,8 +3,8 @@
 //! first control looks up, the mouse dispatch's button and handler calls (`mouse_ffi.rs`) and the manager bitmap a
 //! whole object asks for. The control's record and methods were already Rust (`controlobj.rs`, `mouse.rs`).
 
-// the logic is the FFI hosts' (absent with no_cpp: a crate's tests that call the toolkit)
-#![cfg_attr(feature = "no_cpp", allow(dead_code))]
+// the logic is the game's hosts (absent from the crate's own tests)
+#![cfg_attr(test, allow(dead_code))]
 
 use crate::lle_cpp::{Cpp, HostArgs};
 use crate::mouse::{ButtonQuery, ControlMouseCall};
@@ -37,7 +37,7 @@ pub(crate) fn event_call4<C: Cpp + ?Sized>(c: &mut C, event: usize, b: isize) {
 ///
 /// # Safety
 /// The C++ class's host contract: `obj` its live object, `f` the live floats its op reads and writes.
-#[cfg(not(any(test, feature = "no_cpp")))]
+#[cfg(not(test))]
 pub unsafe extern "C" fn ee_ui_control_host(
     obj: *mut core::ffi::c_void,
     op: crate::obj::EeUiOp,
@@ -182,9 +182,8 @@ pub(crate) fn key_pressed<C: Cpp + ?Sized>(c: &mut C, which: EeUiKeyPress) -> bo
 }
 
 /// `UIControl::<which>KeyPressed()`.
-#[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
-pub extern "C" fn ee_ui_key_pressed(which: EeUiKeyPress) -> bool {
+#[cfg(not(test))]
+pub fn ee_ui_key_pressed(which: EeUiKeyPress) -> bool {
     key_pressed(&mut crate::lle_cpp::Ffi, which)
 }
 
@@ -226,7 +225,7 @@ pub extern "C" fn ee_ui_obj_manager_bitmap(a: isize) -> u32 {
 }
 
 /// The constructor's key lookup.
-#[cfg(not(any(test, feature = "no_cpp")))]
+#[cfg(not(test))]
 pub extern "C" fn ee_ui_control_fetch_keys() {
     fetch_keys(&mut crate::lle_cpp::Ffi);
 }
@@ -278,11 +277,10 @@ pub unsafe extern "C" fn ee_ui_control_draw_border(
 ///
 /// # Safety
 /// `rec` is the live base of the C++ control `cpp`; `rect` four live floats.
-#[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
+#[cfg(not(test))]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_ui_control_construct(
-    rec: *mut crate::controlobj::EeUiControlFields,
+pub unsafe fn ee_ui_control_construct(
+    rec: &mut crate::controlobj::EeUiControlFields,
     cpp: *mut c_void,
     control_type: core::ffi::c_ulong,
     id: core::ffi::c_ulong,
@@ -294,8 +292,8 @@ pub unsafe extern "C" fn ee_ui_control_construct(
 ) {
     // SAFETY: the contract; the rhombi are the record's before its state (the C++ constructor's order)
     unsafe {
-        (*rec).mBgRhombus = crate::lle_hosts::ge::rhombus_new() as *mut c_void;
-        (*rec).mCopiedBgRhombus = crate::lle_hosts::ge::rhombus_new() as *mut c_void;
+        rec.mBgRhombus = crate::lle_hosts::ge::rhombus_new() as *mut c_void;
+        rec.mCopiedBgRhombus = crate::lle_hosts::ge::rhombus_new() as *mut c_void;
         crate::controlobj::ee_ui_control_init(
             rec,
             cpp,
@@ -307,7 +305,7 @@ pub unsafe extern "C" fn ee_ui_control_construct(
             index,
             border_thickness,
         );
-        (*rec).mBorderType = border_type;
+        rec.mBorderType = border_type;
     }
     ee_ui_control_fetch_keys();
 }
@@ -317,14 +315,14 @@ pub unsafe extern "C" fn ee_ui_control_construct(
 ///
 /// # Safety
 /// `rec` a live record [`ee_ui_control_construct`] set up, its control being destroyed.
-#[cfg(not(any(test, feature = "no_cpp")))]
-pub unsafe fn ee_ui_control_destruct(rec: *mut crate::controlobj::EeUiControlFields) {
+#[cfg(not(test))]
+pub fn ee_ui_control_destruct(rec: &mut crate::controlobj::EeUiControlFields) {
     // SAFETY: the contract
     unsafe {
         crate::ctlslots::drop_kinds(rec);
         crate::controlobj::ee_ui_control_release(rec);
-        crate::lle_hosts::ge::prim_delete((*rec).mBgRhombus as usize);
-        crate::lle_hosts::ge::prim_delete((*rec).mCopiedBgRhombus as usize);
+        crate::lle_hosts::ge::prim_delete(rec.mBgRhombus as usize);
+        crate::lle_hosts::ge::prim_delete(rec.mCopiedBgRhombus as usize);
     }
 }
 
@@ -349,7 +347,7 @@ pub unsafe extern "C" fn free_box<T>(p: *mut c_void) {
 ///
 /// # Safety
 /// `obj` is NULL or a live `UIControl*` not used again.
-#[cfg(not(any(test, feature = "no_cpp")))]
+#[cfg(not(test))]
 pub(crate) unsafe fn delete_control_rust(obj: *mut c_void) -> bool {
     if obj.is_null() {
         return true;
@@ -360,7 +358,7 @@ pub(crate) unsafe fn delete_control_rust(obj: *mut c_void) -> bool {
     if let Some(f) = free_fn {
         // SAFETY: `head` is live; destruct runs before freeing its allocation
         unsafe {
-            ee_ui_control_destruct(core::ptr::addr_of_mut!((*head).fields));
+            ee_ui_control_destruct(&mut *core::ptr::addr_of_mut!((*head).fields));
             f(obj);
         }
         true

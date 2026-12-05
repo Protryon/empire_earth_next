@@ -14,42 +14,22 @@ use crate::screens::game_actions_host::{ee_screens_gah_run, GaCpp};
 mod sys {
     use core::ffi::c_void;
 
-    use crate::screens::game_actions::EeScreensGaFields;
-
+    pub(crate) use crate::gamecpp::game_actions_cpp_host::ga as ee_screenscpp_ga;
+    pub(crate) use crate::gamecpp::persist_save::ee_gamecpp_ps_load_saved_game_file;
+    pub(crate) use crate::gamecpp::session_objs::ee_gamecpp_client_reset_fast;
+    pub(crate) use crate::gamecpp::session_objs::ee_gamecpp_session;
+    pub(crate) use crate::gamecpp::utilities::ee_gamecpp_first_selected_unit;
+    pub(crate) use crate::gamecpp::utilities::ee_gamecpp_order_at_cursor;
+    pub(crate) use crate::gamecpp::world::ee_gamecpp_world_screen_to_world;
+    pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_post;
+    pub(crate) use ee_sim::units::player_kind::ee_units_player_can_produce;
+    pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_footprint_visible;
+    pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_targetable;
+    pub(crate) use ee_won_lobby::wonnet::ee_won_wonnet_call;
     extern "C" {
-        pub fn ee_screenscpp_ga(op: u32, r: *mut EeScreensGaFields, p: *mut c_void, i: *mut i64, f: *mut f32) -> i64;
         pub fn ee_cp_is_animal_on_map(unit: u64) -> bool;
-        pub fn ee_units_uu_footprint_visible(unit: u64, player: u64) -> i32;
-        pub fn ee_units_uu_targetable(a: u64, cls: u64, b: u64) -> i64;
-        pub fn ee_gamecpp_first_selected_unit(out: *mut *mut c_void) -> i64;
         pub fn ee_ge_tm_is_valid(mesh: *const c_void, x: core::ffi::c_ulong, y: core::ffi::c_ulong, tile: bool)
             -> bool;
-        pub fn ee_units_player_can_produce(
-            pl: *mut c_void,
-            a: i64,
-            b: i64,
-            c: i64,
-            d: bool,
-            e: i64,
-            f: *mut c_void,
-        ) -> i64;
-        pub fn ee_gamecpp_world_screen_to_world(src: *const [f32; 2], dst: *mut [f32; 3]);
-        pub fn ee_gamecpp_order_at_cursor(pt: *const [f32; 2], unit: *mut c_void);
-        pub fn ee_screens_ui_post(ui: *const c_void, msg: u32, p1: *mut c_void, p2: *mut c_void) -> i32;
-        pub fn ee_won_wonnet_call(w: *mut c_void, call: u32, a: i64, b: i64, c: i64) -> i64;
-        pub fn ee_gamecpp_client_reset_fast(c: *mut c_void);
-        pub fn ee_gamecpp_session(
-            c: *mut c_void,
-            server: bool,
-            op: u32,
-            a: i64,
-            b: i64,
-            d: i64,
-            e: i64,
-            p: *mut c_void,
-            q: *mut c_void,
-        ) -> i64;
-        pub fn ee_gamecpp_ps_load_saved_game_file(spec: *mut c_void, a: bool, b: bool, c: bool) -> i64;
     }
 }
 
@@ -70,7 +50,7 @@ impl GaCpp for Cpp {
         if let Some(v) = direct_case(key, r, p, i, f) {
             return v;
         }
-        unsafe { sys::ee_screenscpp_ga(key, r, p as *mut c_void, i.as_mut_ptr(), f.as_mut_ptr()) }
+        unsafe { sys::ee_screenscpp_ga(key, r.cast(), p as *mut c_void, i.as_mut_ptr(), f.as_mut_ptr()) }
     }
 }
 
@@ -551,19 +531,13 @@ unsafe fn with<R>(r: *mut EeScreensGaFields, code: impl FnOnce(&mut Ga<'_, Host>
 }
 
 /// The constructor's members (the record value-initialised): its kind set, then the kind's defaults.
-///
-/// # Safety
-/// `r` is the action's record.
-pub unsafe fn ee_screens_ga_init(r: *mut EeScreensGaFields, kind: u32) {
-    unsafe { (*r).mKind = kind };
+pub fn ee_screens_ga_init(r: &mut EeScreensGaFields, kind: u32) {
+    (r.mKind = kind);
     unsafe { with(r, |g| g.init()) }
 }
 
 /// The destructor's releases.
-///
-/// # Safety
-/// As `ee_screens_ga_init`.
-pub unsafe fn ee_screens_ga_free(r: *mut EeScreensGaFields) {
+pub fn ee_screens_ga_free(r: &mut EeScreensGaFields) {
     unsafe { with(r, |g| g.free()) }
 }
 
@@ -594,10 +568,7 @@ pub unsafe fn ee_screens_ga_click_execute(
 }
 
 /// The mouse click's `SelectAtMouse`.
-///
-/// # Safety
-/// As `ee_screens_ga_init`.
-pub unsafe fn ee_screens_ga_select_at_mouse(r: *mut EeScreensGaFields, modifiers: u32) {
+pub fn ee_screens_ga_select_at_mouse(r: &mut EeScreensGaFields, modifiers: u32) {
     unsafe { with(r, |g| g.select_at_mouse(modifiers)) }
 }
 
@@ -616,42 +587,27 @@ pub unsafe fn ee_screens_ga_select_units(
 }
 
 /// The build's `Build`.
-///
-/// # Safety
-/// As `ee_screens_ga_init`.
-pub unsafe fn ee_screens_ga_build(r: *mut EeScreensGaFields, x: f32, y: f32) {
+pub fn ee_screens_ga_build(r: &mut EeScreensGaFields, x: f32, y: f32) {
     unsafe { with(r, |g| g.build(x, y)) }
 }
 
 /// The build's `BuildGate`.
-///
-/// # Safety
-/// As `ee_screens_ga_init`.
-pub unsafe fn ee_screens_ga_build_gate(r: *mut EeScreensGaFields, x: f32, y: f32, side: i32) {
+pub fn ee_screens_ga_build_gate(r: &mut EeScreensGaFields, x: f32, y: f32, side: i32) {
     unsafe { with(r, |g| g.build_gate(x, y, side)) }
 }
 
 /// The build's `BuildWall`.
-///
-/// # Safety
-/// As `ee_screens_ga_init`.
-pub unsafe fn ee_screens_ga_build_wall(r: *mut EeScreensGaFields, x0: f32, y0: f32, x1: f32, y1: f32) {
+pub fn ee_screens_ga_build_wall(r: &mut EeScreensGaFields, x0: f32, y0: f32, x1: f32, y1: f32) {
     unsafe { with(r, |g| g.build_wall(x0, y0, x1, y1)) }
 }
 
 /// The calamity's `Cast`.
-///
-/// # Safety
-/// As `ee_screens_ga_init`.
-pub unsafe fn ee_screens_ga_cast(r: *mut EeScreensGaFields, x: f32, y: f32) {
+pub fn ee_screens_ga_cast(r: &mut EeScreensGaFields, x: f32, y: f32) {
     unsafe { with(r, |g| g.cast((x, y))) }
 }
 
 /// The calamity's `Check`.
-///
-/// # Safety
-/// As `ee_screens_ga_init`.
-pub unsafe fn ee_screens_ga_check(r: *mut EeScreensGaFields, x: f32, y: f32) -> i32 {
+pub fn ee_screens_ga_check(r: &mut EeScreensGaFields, x: f32, y: f32) -> i32 {
     unsafe { with(r, |g| g.check((x, y))) }
 }
 
@@ -691,8 +647,7 @@ pub unsafe fn ee_screens_ga_select_in_rectangle(r: *mut EeScreensGaFields, rect:
 ///
 /// # Safety
 /// As `ee_screens_ga_init`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_ga_paint_set_area(
+pub unsafe fn ee_screens_ga_paint_set_area(
     r: *mut EeScreensGaFields,
     left: i32,
     top: i32,
@@ -750,7 +705,7 @@ fn direct_case(key: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], 
             }
             EE_SCREENS_GAH_FS_CALL => {
                 let mut out: *mut c_void = i[1] as usize as *mut c_void;
-                let res = sys::ee_gamecpp_first_selected_unit(&mut out);
+                let res = sys::ee_gamecpp_first_selected_unit(&mut out) as i64;
                 i[1] = out as usize as i64;
                 res
             }
@@ -858,7 +813,7 @@ fn direct_case(key: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], 
                 }
                 (EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_TARGETABLE) => {
                     let cls = un(p).mUnitClass as u64;
-                    sys::ee_units_uu_targetable(0, cls, 0)
+                    sys::ee_units_uu_targetable(0, cls, 0) as i64
                 }
                 (EE_SCREENS_GA_OP_MAP, EE_SCREENS_GA_M_VALID_TILE) => {
                     sys::ee_ge_tm_is_valid(mesh().cast(), i[1] as c_long as c_ulong, i[2] as c_long as c_ulong, true)
@@ -868,15 +823,21 @@ fn direct_case(key: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], 
                     f[0] = ee_render::ge::tmobj::ee_ge_tm_mesh_z(mesh(), f[0], f[1]);
                     0
                 }
-                (EE_SCREENS_GA_OP_TECH, EE_SCREENS_GA_K_CAN_PRODUCE) => {
-                    sys::ee_units_player_can_produce(cur_pl() as *mut c_void, i[1], 0x20, 1, true, 3, null_mut())
-                }
+                (EE_SCREENS_GA_OP_TECH, EE_SCREENS_GA_K_CAN_PRODUCE) => sys::ee_units_player_can_produce(
+                    cur_pl() as *mut c_void,
+                    i[1] as core::ffi::c_long,
+                    0x20,
+                    1,
+                    true,
+                    3,
+                    null_mut(),
+                ) as i64,
                 (EE_SCREENS_GA_OP_CALAMITY, EE_SCREENS_GA_A_DEFAULT_TARGET) => {
                     cal::ee_gamecpp_calamity_class_default_target(p as *mut c_void) as i64
                 }
                 (EE_SCREENS_GA_OP_CALAMITY, EE_SCREENS_GA_A_ORDER_AT_CURSOR) => {
                     let pt = [f[0], f[1]];
-                    sys::ee_gamecpp_order_at_cursor(&pt, i[1] as usize as *mut c_void);
+                    sys::ee_gamecpp_order_at_cursor(pt.as_ptr().cast(), i[1] as usize as *mut c_void);
                     0
                 }
                 (EE_SCREENS_GA_OP_CALAMITY, EE_SCREENS_GA_A_CAN_CAST) => {
@@ -924,8 +885,8 @@ fn direct_case(key: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], 
                         0
                     } else {
                         (sys::ee_won_wonnet_call(
-                            w,
-                            ee_won_lobby::wonnet::EeWonNetCall::IsBehindFirewall as u32,
+                            w.cast(),
+                            ee_won_lobby::wonnet::EeWonNetCall::IsBehindFirewall,
                             0,
                             0,
                             0,

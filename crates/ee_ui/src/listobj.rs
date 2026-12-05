@@ -278,7 +278,7 @@ pub struct EeUiList {
     lines: SyncCell<Vec<usize>>,
     copy: SyncCell<Vec<usize>>,
     /// The string list's two `GEText`s (`UILBString::mText`, `mCopiedText`: GE shells it owns; LLE/UI round 11).
-    #[cfg_attr(any(test, feature = "no_cpp"), allow(dead_code))]
+    #[cfg_attr(test, allow(dead_code))]
     texts: SyncCell<Vec<usize>>,
 }
 
@@ -307,7 +307,7 @@ pub(crate) fn list_kind_of(list: *const EeUiList) -> Option<EeUiListKind> {
     LISTS.get(list).map(|o| o.kind())
 }
 
-#[cfg(not(any(test, feature = "no_cpp")))]
+#[cfg(not(test))]
 pub(crate) fn get_list(list: *const EeUiList) -> Option<std::sync::Arc<EeUiList>> {
     LISTS.get(list)
 }
@@ -883,7 +883,7 @@ impl EeUiList {
         self.op(Op::RhombusDelete, self.selected, 0);
         self.op(Op::RhombusDelete, self.copied_selected, 0);
         self.free_lines(true);
-        #[cfg(not(any(test, feature = "no_cpp")))]
+        #[cfg(not(test))]
         for t in self.texts.take() {
             // SAFETY: made by ee_ui_list_new_text, freed once
             unsafe { crate::lle_hosts::ge::text_free(t) };
@@ -1398,9 +1398,13 @@ pub unsafe extern "C" fn ee_ui_list_free(list: *mut EeUiList) {
 }
 
 /// A `GEText` of `font` the list owns (a string list's `mText` and `mCopiedText`, freed with the list).
-#[cfg(not(any(test, feature = "no_cpp")))]
-pub fn ee_ui_list_new_text(list: *const EeUiList, font: *mut c_void) -> *mut c_void {
-    let t = crate::lle_hosts::ge::text_new(font);
+///
+/// # Safety
+/// `font` is a live font (or NULL).
+#[cfg(not(test))]
+pub unsafe fn ee_ui_list_new_text(list: *const EeUiList, font: *mut c_void) -> *mut c_void {
+    // SAFETY: the contract
+    let t = unsafe { crate::lle_hosts::ge::text_new(font) };
     if let Some(o) = LISTS.get(list) {
         o.texts.borrow_mut().push(t);
     }

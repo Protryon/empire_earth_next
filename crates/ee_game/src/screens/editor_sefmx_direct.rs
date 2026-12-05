@@ -750,15 +750,10 @@ mod sys {
 
     use core::ffi::c_char;
 
+    pub(crate) use crate::gamecpp::editor_actions_host::sea_new as ee_screenscpp_sea_new;
+    pub(crate) use crate::gamecpp::editor_actions_host::see_wrap as ee_screenscpp_see_wrap;
+    pub(crate) use ee_ui::lle_cpp::gecalls::ee_uicpp_texture_load_ui;
     extern "C" {
-        pub fn ee_screenscpp_see_wrap(event: *mut c_void) -> *mut c_void;
-        pub fn ee_screenscpp_sea_new(kind: u32, object: *mut c_void, args: *const i32) -> *mut c_void;
-        pub fn ee_uicpp_texture_load_ui(
-            manager: usize,
-            name: ee_ui::lle_cpp::EeUiShimText,
-            depth: u32,
-            alpha: bool,
-        ) -> usize;
         pub fn PlatFOpen(path: *const c_char, mode: *const c_char) -> *mut c_void;
     }
 }

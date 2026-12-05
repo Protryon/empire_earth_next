@@ -1233,26 +1233,21 @@ fn main_build<'a>() -> &'a mut GaF {
     ga(objects(main_game_form()).mBuild)
 }
 pub(crate) fn pl_main_build_gate(x: f32, y: f32, direction: i32) {
-    // SAFETY: the form's live build action
-    unsafe { gaf::ee_screens_ga_build_gate(main_build(), x, y, direction) }
+    gaf::ee_screens_ga_build_gate(main_build(), x, y, direction)
 }
 pub(crate) fn pl_main_build_wall(start_x: f32, start_y: f32, end_x: f32, end_y: f32) {
-    // SAFETY: the form's live build action
-    unsafe { gaf::ee_screens_ga_build_wall(main_build(), start_x, start_y, end_x, end_y) }
+    gaf::ee_screens_ga_build_wall(main_build(), start_x, start_y, end_x, end_y)
 }
 pub(crate) fn build_at(rec: usize, x: f32, y: f32) {
-    // SAFETY: the form's live build action
-    unsafe { gaf::ee_screens_ga_build(ga(objects(form(rec)).mBuild), x, y) }
+    gaf::ee_screens_ga_build(ga(objects(form(rec)).mBuild), x, y)
 }
 pub(crate) fn md_calamity_check(rec: usize, x: f32, y: f32) -> i64 {
-    // SAFETY: the form's live calamity action
-    unsafe { gaf::ee_screens_ga_check(ga(objects(form(rec)).mCalamity), x, y) as i64 }
+    gaf::ee_screens_ga_check(ga(objects(form(rec)).mCalamity), x, y) as i64
 }
 /// `mCalamity->Cast(mForm->GetMouseLocation())`.
 pub(crate) fn mf_calamity_cast(rec: usize) {
     let (x, y) = crate::screens::uit_direct::sh_form_mouse(form(rec) as usize);
-    // SAFETY: the form's live calamity action
-    unsafe { gaf::ee_screens_ga_cast(ga(objects(form(rec)).mCalamity), x, y) }
+    gaf::ee_screens_ga_cast(ga(objects(form(rec)).mCalamity), x, y)
 }
 /// `mScroll->Update(gMouse->mPosition)`.
 pub(crate) fn mf_scroll(rec: usize) {
@@ -1271,8 +1266,7 @@ pub(crate) fn su_click_execute(ctl: usize, x: f32, y: f32) {
     unsafe { gaf::ee_screens_ga_click_execute(ga(su(ctl).mClick), x, y, true, 1, false, 0.0, false) }
 }
 pub(crate) fn su_click(ctl: usize, mode: u32) {
-    // SAFETY: the control's live click action
-    unsafe { gaf::ee_screens_ga_select_at_mouse(ga(su(ctl).mClick), mode) }
+    gaf::ee_screens_ga_select_at_mouse(ga(su(ctl).mClick), mode)
 }
 /// `mLasso->SelectInRectangle(GERectangle(left, top, right, bottom), mode)`.
 pub(crate) fn su_lasso_in_rect(ctl: usize, left: f32, top: f32, right: f32, bottom: f32, _mode: i64) {
@@ -1362,7 +1356,7 @@ fn with_up_call<R>(button: usize, out: *mut c_void, f: impl FnOnce(*mut c_void) 
 }
 /// `button->GetDisabled()`.
 pub(crate) fn upb_disabled(button: usize) -> bool {
-    with_up_call(button, core::ptr::null_mut(), |call| crate::screens::upgrade_ffi::ee_screens_upgrade_disabled(call))
+    with_up_call(button, core::ptr::null_mut(), crate::screens::upgrade_ffi::ee_screens_upgrade_disabled)
 }
 /// `button->GetCanUpgrade(*unit, NULL)`.
 pub(crate) fn upb_can_upgrade(button: usize, unit: crate::screens::game_cpp::EeScreensShimPtrOut) -> bool {
@@ -1385,7 +1379,7 @@ pub(crate) fn sb_upgrade_cost_label(call: usize, ctl: i64, label: i64) {
 /// `button ctl->UpdateCost(mText)`.
 pub(crate) fn sb_upgrade_update_cost(call: usize, ctl: i64) {
     let out = &mut bc(call).text as *mut _ as *mut c_void;
-    with_up_call(box_control(call, ctl), out, |call| crate::screens::upgrade_ffi::ee_screens_upgrade_update_cost(call))
+    with_up_call(box_control(call, ctl), out, crate::screens::upgrade_ffi::ee_screens_upgrade_update_cost)
 }
 
 /// `gCommunications != NULL ? gCommunications->GetNumHumanPlayers() : 0`.

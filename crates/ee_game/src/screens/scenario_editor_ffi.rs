@@ -16,9 +16,7 @@ impl SeHost for Editor<'_> {
         }
         use crate::screens::editor_tabsx as tabsx;
         let (form, entity) = (self.0 .0 as usize, self.0 .1 as usize);
-        if let Some(r) =
-            unsafe { tabsx::se(&mut crate::screens::editor_sefmx::cpp, &mut tabsx::sex, form, entity, op, a, b) }
-        {
+        if let Some(r) = tabsx::se(&mut crate::screens::editor_sefmx::cpp, &mut tabsx::sex, form, entity, op, a, b) {
             return r;
         }
         // (once EESEEvents.cpp's ee_screenscpp_se)

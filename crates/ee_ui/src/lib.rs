@@ -59,9 +59,9 @@ pub mod lle_control;
 pub mod lle_cpp;
 pub mod lle_form;
 pub mod lle_hosts;
-#[cfg(not(any(test, feature = "no_cpp")))]
+#[cfg(not(test))]
 pub mod lle_make;
-#[cfg(any(test, feature = "no_cpp"))]
+#[cfg(test)]
 #[allow(clippy::missing_safety_doc)]
 pub mod lle_make {
     use core::ffi::{c_ulong, c_void};
@@ -215,12 +215,12 @@ pub mod variantobj;
 pub mod wrap;
 
 // the hot keys' name and order (UIHotKey.cpp, UIForm.cpp)
-mod hotkey_ffi;
+pub mod hotkey_ffi;
 // imports nothing: the clipped text draw takes the C++'s draw as a function
 mod draw_ffi;
 // imports the C++ controls' and form's mouse calls (UIControl.cpp, UIForm.cpp), absent from a test binary
-#[cfg(not(any(test, feature = "no_cpp")))]
-mod mouse_ffi;
+#[cfg(not(test))]
+pub mod mouse_ffi;
 // imports the C++ scrolling label's members, timers and lines (UITLScrolling.cpp), absent from a test binary
 // imports the C++ text measuring (UITextLabel.cpp)
 

@@ -935,9 +935,9 @@ pub unsafe fn full_background_new(
 ) -> *mut EeUiBackgroundFields {
     // SAFETY: all-zero record is initialized by `ee_ui_bg_full_init`
     let bg = Box::into_raw(Box::new(unsafe { core::mem::zeroed::<EeUiBackgroundFields>() }));
-    #[cfg(not(any(test, feature = "no_cpp")))]
+    #[cfg(not(test))]
     let host: EeUiHostFn = Some(crate::lle_hosts::ee_ui_background_full_host);
-    #[cfg(any(test, feature = "no_cpp"))]
+    #[cfg(test)]
     let host: EeUiHostFn = None;
     // SAFETY: the caller's contract
     unsafe {

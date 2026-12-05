@@ -48,8 +48,7 @@ pub unsafe extern "C" fn ee_screens_ui_destroy(rec: *mut EeScreensUserInterfaceF
 }
 
 /// `EEUserInterface::PostEvent(event, form)` (0x40e): the event referenced, then posted with its form.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_ui_post_event(
+pub unsafe fn ee_screens_ui_post_event(
     rec: *const EeScreensUserInterfaceFields,
     event: *mut c_void,
     form: *mut c_void,

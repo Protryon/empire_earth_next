@@ -78,16 +78,16 @@ struct Rhombi {
 }
 
 impl Rhombi {
-    #[cfg(not(any(test, feature = "no_cpp")))]
+    #[cfg(not(test))]
     fn new() -> Self {
         let n = || crate::lle_hosts::ge::rhombus_new() as isize;
         Rhombi { bar: n(), copy: n() }
     }
-    #[cfg(any(test, feature = "no_cpp"))]
+    #[cfg(test)]
     fn new() -> Self {
         Rhombi { bar: BAR, copy: COPY }
     }
-    #[cfg(not(any(test, feature = "no_cpp")))]
+    #[cfg(not(test))]
     fn free(self) {
         // SAFETY: made by new, freed once (the object's release)
         unsafe {
@@ -95,7 +95,7 @@ impl Rhombi {
             crate::lle_hosts::ge::prim_delete(self.copy as usize);
         }
     }
-    #[cfg(any(test, feature = "no_cpp"))]
+    #[cfg(test)]
     fn free(self) {}
 }
 

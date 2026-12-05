@@ -127,11 +127,12 @@ fn world(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
     mod sys {
         use core::ffi::c_void;
 
+        pub(crate) use crate::gamecpp::editor_actions_host::sea_new as ee_screenscpp_sea_new;
+        pub(crate) use crate::rts::units::ffi::ee_rts_eeplayer_release_pending_units;
+        pub(crate) use crate::rts::units::ffi::ee_rts_player_remove_killed_units;
+        pub(crate) use crate::rts::world::ffi::ee_rts_world_flush_queued_placements;
+        pub(crate) use ee_sim::units::player_rest::game::ee_units_player_rest;
         extern "C" {
-            pub fn ee_units_player_rest(player: *mut c_void, what: u32, a: u64, b: i64, c: i64) -> i64;
-            pub fn ee_rts_world_flush_queued_placements(world: *mut c_void);
-            pub fn ee_rts_player_remove_killed_units(player: *mut c_void);
-            pub fn ee_rts_eeplayer_release_pending_units(player: *mut c_void, groups: *mut c_void);
             pub fn ee_scenario_en_text(
                 m: *mut c_void,
                 file: *mut c_void,
@@ -139,7 +140,6 @@ fn world(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
                 kind: core::ffi::c_ulong,
                 v: bool,
             ) -> core::ffi::c_long;
-            pub fn ee_screenscpp_sea_new(kind: u32, object: *mut c_void, args: *const i32) -> *mut c_void;
         }
     }
     use ee_sim::units::player_rest::{

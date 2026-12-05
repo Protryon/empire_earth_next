@@ -59,7 +59,7 @@ const _: () = {
 unsafe extern "C" fn ga_delete(object: *mut c_void) {
     let mut b = Box::from_raw(object as *mut EeARustObj);
     #[cfg(not(test))]
-    crate::screens::game_actions_ffi::ee_screens_ga_free(addr_of_mut!(b.fields));
+    crate::screens::game_actions_ffi::ee_screens_ga_free(&mut *addr_of_mut!(b.fields));
     b.detected_name.free();
     b.name.free();
     b.description.free();
@@ -91,7 +91,7 @@ pub(crate) unsafe fn ga_new(kind: u32) -> *mut c_void {
     });
     let p = Box::into_raw(obj);
     #[cfg(not(test))]
-    crate::screens::game_actions_ffi::ee_screens_ga_init(addr_of_mut!((*p).fields), kind);
+    crate::screens::game_actions_ffi::ee_screens_ga_init(&mut *addr_of_mut!((*p).fields), kind);
     #[cfg(test)]
     let _ = kind;
     p.cast()

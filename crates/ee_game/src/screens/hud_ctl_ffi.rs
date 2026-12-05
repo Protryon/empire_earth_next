@@ -11,7 +11,7 @@ use crate::screens::ping::{self, EeScreensPingFields};
 use crate::screens::select_units::{self, EeScreensSelectUnitsFields, *};
 
 /// `EEUICPing`'s constructor part: the bars placed from the location (x, y).
-pub unsafe fn ee_screens_ping_init(rec: *mut EeScreensPingFields, ctl: *mut c_void, x: f32, y: f32) {
+pub unsafe fn ee_screens_ping_init(rec: &mut EeScreensPingFields, ctl: *mut c_void, x: f32, y: f32) {
     if ee_render::ge::list2d::ready() {
         crate::screens::hud_draw::ping_init(ctl);
     }

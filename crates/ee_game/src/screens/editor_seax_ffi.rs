@@ -16,18 +16,8 @@ use crate::screens::editor_whole::{
 
 /// cbindgen:ignore
 mod sys {
-    use core::ffi::c_void;
 
-    extern "C" {
-        pub fn ee_screenscpp_seax(
-            op: u32,
-            p: *mut c_void,
-            q: *mut c_void,
-            t: *mut f32,
-            i: *mut i32,
-            f: *mut f32,
-        ) -> isize;
-    }
+    pub(crate) use crate::gamecpp::editor_actions_host::seax as ee_screenscpp_seax;
 }
 
 /// An op of the C++'s merged hosts in `ee_screenscpp_seax` (`EE_SCREENS_SEAX_SEA` + an `EE_SCREENS_SEA_*` op, `_SEW` +
