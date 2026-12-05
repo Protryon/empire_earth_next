@@ -265,8 +265,7 @@ static WORLD: AtomicPtr<EeGfxEffectWorld> = AtomicPtr::new(std::ptr::null_mut())
 ///
 /// # Safety
 /// `world` lives for the rest of the program.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_effect_world_set(world: *const EeGfxEffectWorld) {
+pub unsafe fn ee_gfx_effect_world_set(world: *const EeGfxEffectWorld) {
     WORLD.store(world as *mut EeGfxEffectWorld, Ordering::Release);
 }
 
@@ -297,8 +296,7 @@ fn head<'a>(e: EffectPtr) -> &'a mut EeGfxEffectHead {
 
 /// A new effect (zeroed: the port's `operator new`), its record a new one's (`Init`'s values, kind 0), one
 /// reference.
-#[no_mangle]
-pub extern "C" fn ee_gfx_effect_new() -> EffectPtr {
+pub fn ee_gfx_effect_new() -> EffectPtr {
     let e = Box::new(Effect {
         head: EeGfxEffectHead {
             record: Box::into_raw(Box::new(EeGfxEffectRecord::new(0))),
@@ -326,10 +324,9 @@ pub extern "C" fn ee_gfx_effect_new() -> EffectPtr {
 /// The kind's class: a 2D kind (`EEEffect2D`'s constructor) references its shared plane model, the ground plane for
 /// the shockwave's, confirmation's, pulse wave's, ripple's, vortex's and decal's, else the standing one; the 2D
 /// particle's motion, age, look and timing cleared (`EEE2DParticle::Clear`).
-#[no_mangle]
-pub extern "C" fn ee_gfx_effect_begin(e: EffectPtr, kind: i32) {
+pub fn ee_gfx_effect_begin(e: EffectPtr, kind: i32) {
     rec(e).kind = kind;
-    let is_2d = crate::gfx::effect_kinds::ee_gfx_effect_is_2d(kind);
+    let is_2d = crate::gfx::effect_kinds::is_2d(kind);
     head(e).is_2d = is_2d;
     if !is_2d {
         return;
@@ -350,8 +347,7 @@ pub extern "C" fn ee_gfx_effect_begin(e: EffectPtr, kind: i32) {
 
 /// The original base constructor's part (`EEEffect` 0x10258e: `Init`, both pointers referenced, the kind, the
 /// keeps-unit flag, the media load on demand unless a save is loading), then the kind's class.
-#[no_mangle]
-pub extern "C" fn ee_gfx_effect_attach(e: EffectPtr, unit: u64, graphic_effect: u64, kind: i32, keeps_unit: bool) {
+pub fn ee_gfx_effect_attach(e: EffectPtr, unit: u64, graphic_effect: u64, kind: i32, keeps_unit: bool) {
     let w = world();
     rec(e).init();
     head(e).unit = unit;
@@ -371,8 +367,7 @@ pub extern "C" fn ee_gfx_effect_attach(e: EffectPtr, unit: u64, graphic_effect: 
 }
 
 /// `UReferenceCounter::Reference`.
-#[no_mangle]
-pub extern "C" fn ee_gfx_effect_reference(e: EffectPtr) {
+pub fn ee_gfx_effect_reference(e: EffectPtr) {
     head(e).references += 1;
 }
 
@@ -380,8 +375,7 @@ pub extern "C" fn ee_gfx_effect_reference(e: EffectPtr) {
 ///
 /// # Safety
 /// `e` is a live effect; it is not used after its last reference.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_effect_release(e: EffectPtr) {
+pub unsafe fn ee_gfx_effect_release(e: EffectPtr) {
     head(e).references -= 1;
     if head(e).references == 0 {
         // SAFETY: the last reference
@@ -492,8 +486,7 @@ fn release_base(e: EffectPtr) {
 
 /// `ReleaseResources`: what the destructor releases without destroying the effect (the particles' graphic object,
 /// the marching line's regions, the 2D parts and plane model, the base's).
-#[no_mangle]
-pub extern "C" fn ee_gfx_effect_release_resources(e: EffectPtr) {
+pub fn ee_gfx_effect_release_resources(e: EffectPtr) {
     let w = world();
     let k = rec(e).kind;
     if (k == kind::PARTICLE_3D || k == kind::PARTICLE_2D) && head(e).graphic_object != 0 {
@@ -521,8 +514,7 @@ pub extern "C" fn ee_gfx_effect_release_resources(e: EffectPtr) {
 
 /// `GetGraphicObject`: the graphic effect's object (`GetMedia`: a random one of its kind without one; 0 without a
 /// graphic effect).
-#[no_mangle]
-pub extern "C" fn ee_gfx_effect_graphic_object(e: EffectPtr) -> u64 {
+pub fn ee_gfx_effect_graphic_object(e: EffectPtr) -> u64 {
     let g = head(e).graphic_effect;
     if g == 0 {
         0
@@ -606,8 +598,7 @@ fn tile_visible(e: EffectPtr, x: i64, y: i64) -> bool {
 /// The base queues: 10 (skip) for an effect shown only to another player; with `in_view` also off the map, on a tile
 /// the current player does not see (the 3D kinds' tile test) unless the camera is free, or with its bounding sphere
 /// out of view (`EEEffect2D::Queue` at its position, `EEEffect3D::Queue` at its translation); else 0.
-#[no_mangle]
-pub extern "C" fn ee_gfx_effect_base_queue(e: EffectPtr, in_view: bool) -> i32 {
+pub fn ee_gfx_effect_base_queue(e: EffectPtr, in_view: bool) -> i32 {
     let w = world();
     let r = rec(e);
     if r.local_only && i64::from(r.player) != current_player().1 {
@@ -659,8 +650,7 @@ impl EeGfxEffectRegions {
 }
 
 /// The map's effect regions: `count` regions per side of `size` tiles (`EEMap`'s `new EEEffectsTable(this, 10)`).
-#[no_mangle]
-pub extern "C" fn ee_gfx_effect_regions_new(count: u32, size: i32) -> *mut EeGfxEffectRegions {
+pub fn ee_gfx_effect_regions_new(count: u32, size: i32) -> *mut EeGfxEffectRegions {
     let n = u64::from(count);
     Box::into_raw(Box::new(EeGfxEffectRegions { size, count: n, cells: vec![Vec::new(); (n * n) as usize] }))
 }
@@ -669,8 +659,7 @@ pub extern "C" fn ee_gfx_effect_regions_new(count: u32, size: i32) -> *mut EeGfx
 ///
 /// # Safety
 /// `r` is null or from `ee_gfx_effect_regions_new`, not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_effect_regions_free(r: *mut EeGfxEffectRegions) {
+pub unsafe fn ee_gfx_effect_regions_free(r: *mut EeGfxEffectRegions) {
     if !r.is_null() {
         // SAFETY: the function's contract
         drop(unsafe { Box::from_raw(r) });
@@ -765,8 +754,7 @@ fn remove_regions(e: EffectPtr) {
 }
 
 /// `MoveToPoint`: to the region under the point (the marching line: its regions along it again).
-#[no_mangle]
-pub extern "C" fn ee_gfx_effect_move_to_point(e: EffectPtr, at: Ge3DPoint) {
+pub fn ee_gfx_effect_move_to_point(e: EffectPtr, at: Ge3DPoint) {
     let march = rec(e).kind == kind::MARCHING_LINE;
     if march {
         remove_regions(e);
@@ -779,22 +767,19 @@ pub extern "C" fn ee_gfx_effect_move_to_point(e: EffectPtr, at: Ge3DPoint) {
 }
 
 /// `SetPosition` (the 2D kinds'): the position, then its region.
-#[no_mangle]
-pub extern "C" fn ee_gfx_effect_set_position(e: EffectPtr, at: Ge3DPoint) {
+pub fn ee_gfx_effect_set_position(e: EffectPtr, at: Ge3DPoint) {
     rec(e).position = at;
     ee_gfx_effect_move_to_point(e, at);
 }
 
 /// `SetTransformation` (the 3D kinds'): the transformation, then the region under its translation.
-#[no_mangle]
-pub extern "C" fn ee_gfx_effect_set_transformation(e: EffectPtr, t: GeTransformation) {
+pub fn ee_gfx_effect_set_transformation(e: EffectPtr, t: GeTransformation) {
     rec(e).transformation = t;
     ee_gfx_effect_move_to_point(e, Ge3DPoint { x: t.x(), y: t.y(), z: t.z() });
 }
 
 /// `SetFrom` / `SetTo` (the marching line's ends, set unless the end follows a unit): whether it was set.
-#[no_mangle]
-pub extern "C" fn ee_gfx_effect_set_end(e: EffectPtr, to: bool, at: Ge3DPoint) -> bool {
+pub fn ee_gfx_effect_set_end(e: EffectPtr, to: bool, at: Ge3DPoint) -> bool {
     let unit = if to { head(e).to_unit } else { head(e).from_unit };
     if unit != 0 {
         return false;
@@ -808,8 +793,7 @@ pub extern "C" fn ee_gfx_effect_set_end(e: EffectPtr, to: bool, at: Ge3DPoint) -
 }
 
 /// `SetLocation` (the icon's and goal's): a fixed one moves to `at`; others ignore it.
-#[no_mangle]
-pub extern "C" fn ee_gfx_effect_set_location(e: EffectPtr, at: Ge3DPoint) {
+pub fn ee_gfx_effect_set_location(e: EffectPtr, at: Ge3DPoint) {
     let k = rec(e).kind;
     if (k == kind::ICON || k == kind::GOAL) && !rec(e).icon.follow_unit {
         rec(e).icon.location = at;
@@ -818,8 +802,7 @@ pub extern "C" fn ee_gfx_effect_set_location(e: EffectPtr, at: Ge3DPoint) {
 
 /// `ReplaceUnit`: the effect on `old` moves to `new` unless it keeps its unit; the marching line's ends and the
 /// tracer beam's target (unless it keeps its unit) too; the farm's is empty.
-#[no_mangle]
-pub extern "C" fn ee_gfx_effect_replace_unit(e: EffectPtr, old: u64, new: u64) {
+pub fn ee_gfx_effect_replace_unit(e: EffectPtr, old: u64, new: u64) {
     let w = world();
     let k = rec(e).kind;
     if k == kind::FARM {
@@ -848,8 +831,7 @@ pub extern "C" fn ee_gfx_effect_replace_unit(e: EffectPtr, old: u64, new: u64) {
 }
 
 /// The farm's `ElevationChanged`: rebuilt on its unit when the changed rectangle overlaps its field.
-#[no_mangle]
-pub extern "C" fn ee_gfx_effect_elevation_changed(e: EffectPtr, left: i64, bottom: i64, right: i64, top: i64) {
+pub fn ee_gfx_effect_elevation_changed(e: EffectPtr, left: i64, bottom: i64, right: i64, top: i64) {
     if rec(e).kind != kind::FARM {
         return;
     }
@@ -859,7 +841,7 @@ pub extern "C" fn ee_gfx_effect_elevation_changed(e: EffectPtr, left: i64, botto
     if !(l <= a.right) || !(r >= a.left) || !(t <= a.bottom) || !(b >= a.top) {
         return;
     }
-    ee_gfx_effect_call(e, EeGfxEffect3DOp::Rebuild, std::ptr::null_mut());
+    crate::gfx::effect_obj::ee_gfx_effect_call_arg(e, EeGfxEffect3DOp::Rebuild, std::ptr::null_mut());
 }
 
 // ---- Load, Save, RepairPointers
@@ -918,12 +900,11 @@ fn copy(e: EffectPtr) -> EeGfxEffectRecord {
 ///
 /// # Safety
 /// `e` is a live effect; `file` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_effect_load(e: EffectPtr, file: *const EeGfxEffectFile, major: u32, minor: u32) -> i32 {
+pub unsafe fn ee_gfx_effect_load(e: EffectPtr, file: *const EeGfxEffectFile, major: u32, minor: u32) -> i32 {
     let w = world();
     let k = rec(e).kind;
     if k == kind::CONFIRMATION {
-        return ee_gfx_effect_call(e, EeGfxEffect3DOp::Load, std::ptr::null_mut());
+        return crate::gfx::effect_obj::ee_gfx_effect_call_arg(e, EeGfxEffect3DOp::Load, std::ptr::null_mut());
     }
     // SAFETY: the function's contract
     let f = unsafe { &*file };
@@ -964,11 +945,10 @@ pub unsafe extern "C" fn ee_gfx_effect_load(e: EffectPtr, file: *const EeGfxEffe
 ///
 /// # Safety
 /// `e` is a live effect; `file` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_effect_save(e: EffectPtr, file: *const EeGfxEffectFile, major: u32, minor: u32) -> i32 {
+pub unsafe fn ee_gfx_effect_save(e: EffectPtr, file: *const EeGfxEffectFile, major: u32, minor: u32) -> i32 {
     let k = rec(e).kind;
     if k == kind::CONFIRMATION {
-        return ee_gfx_effect_call(e, EeGfxEffect3DOp::Save, std::ptr::null_mut());
+        return crate::gfx::effect_obj::ee_gfx_effect_call_arg(e, EeGfxEffect3DOp::Save, std::ptr::null_mut());
     }
     let drawn = rec(e).particle.draw_position;
     if k == kind::PARTICLE_2D && rec(e).position != drawn {
@@ -1006,12 +986,11 @@ pub unsafe extern "C" fn ee_gfx_effect_save(e: EffectPtr, file: *const EeGfxEffe
 /// `RepairPointers`: the saved unit id back to the unit (7 when it is gone) and the map region joined (not the
 /// command confirmation's), then the tracer beam's target, the marching line's ends, the kind's own, or the light
 /// glow's set-up again.
-#[no_mangle]
-pub extern "C" fn ee_gfx_effect_repair(e: EffectPtr) -> i32 {
+pub fn ee_gfx_effect_repair(e: EffectPtr) -> i32 {
     let w = world();
     let k = rec(e).kind;
     if k == kind::CONFIRMATION {
-        return ee_gfx_effect_call(e, EeGfxEffect3DOp::Repair, std::ptr::null_mut());
+        return crate::gfx::effect_obj::ee_gfx_effect_call_arg(e, EeGfxEffect3DOp::Repair, std::ptr::null_mut());
     }
     let mut res = 0;
     head(e).unit_is_saved_id = false;
@@ -1030,7 +1009,7 @@ pub extern "C" fn ee_gfx_effect_repair(e: EffectPtr) -> i32 {
     regions_add(rec(e).tile_x as i64, rec(e).tile_y as i64, e);
     if head(e).is_2d {
         return if k == kind::LIGHT_GLOW && res == 0 {
-            ee_gfx_effect_call(e, EeGfxEffect3DOp::SetUp, std::ptr::null_mut())
+            crate::gfx::effect_obj::ee_gfx_effect_call_arg(e, EeGfxEffect3DOp::SetUp, std::ptr::null_mut())
         } else {
             res
         };
@@ -1067,7 +1046,7 @@ pub extern "C" fn ee_gfx_effect_repair(e: EffectPtr) -> i32 {
     if res != 0 {
         res
     } else {
-        ee_gfx_effect_call(e, EeGfxEffect3DOp::Repair, std::ptr::null_mut())
+        crate::gfx::effect_obj::ee_gfx_effect_call_arg(e, EeGfxEffect3DOp::Repair, std::ptr::null_mut())
     }
 }
 
@@ -1477,8 +1456,7 @@ extern "C" fn a_tracer_impact(context: *mut c_void, point: Ge3DPoint) -> i32 {
 ///
 /// # Safety
 /// `graphic_effect` is a live graphic effect; the game's manager is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_effects_decal_impact(graphic_effect: u64, at: Ge3DPoint) {
+pub unsafe fn ee_gfx_effects_decal_impact(graphic_effect: u64, at: Ge3DPoint) {
     let host = decal_host();
     // SAFETY: the function's contract
     unsafe { crate::gfx::effect_placement::ee_gfx_decal_impact(&host, graphic_effect as *mut c_void, &at) }
@@ -1489,8 +1467,7 @@ pub unsafe extern "C" fn ee_gfx_effects_decal_impact(graphic_effect: u64, at: Ge
 ///
 /// # Safety
 /// As [`ee_gfx_effects_decal_impact`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_effects_decal_track(graphic_effect: u64, at: Ge3DPoint, kind: u32, m00: f32, m10: f32) {
+pub unsafe fn ee_gfx_effects_decal_track(graphic_effect: u64, at: Ge3DPoint, kind: u32, m00: f32, m10: f32) {
     let host = decal_host();
     // SAFETY: the function's contract
     unsafe {
@@ -1618,8 +1595,7 @@ extern "C" fn g_mesh_normal(_: *mut c_void, x: f32, y: f32, out: *mut Ge3DPoint)
 }
 
 /// The terrain mesh as the particles' move asks it (`EEParticleGround`).
-#[no_mangle]
-pub extern "C" fn ee_gfx_particle_ground() -> crate::gfx::ffi_effect::EeGfxParticleGround {
+pub fn ee_gfx_particle_ground() -> crate::gfx::ffi_effect::EeGfxParticleGround {
     crate::gfx::ffi_effect::EeGfxParticleGround {
         context: std::ptr::null_mut(),
         is_valid_tile: g_valid_tile,
@@ -1774,8 +1750,7 @@ extern "C" fn a_weapon_point(context: *mut c_void, site: i32) -> Ge3DPoint {
 }
 
 /// The graphic object of the 2D part `index` (the impact's sound reads the first one's).
-#[no_mangle]
-pub extern "C" fn ee_gfx_effect_part_object(e: EffectPtr, index: u32) -> u64 {
+pub fn ee_gfx_effect_part_object(e: EffectPtr, index: u32) -> u64 {
     obj(e).parts[index as usize].object
 }
 
@@ -1785,8 +1760,7 @@ fn unit_and_player(e: EffectPtr) -> (u64, u64) {
 }
 
 /// One operation by the kind's class (`arg`: a constructor's unit, point or line, for the C++ answers that need it).
-#[no_mangle]
-pub extern "C" fn ee_gfx_effect_call_arg(e: EffectPtr, op: EeGfxEffect3DOp, arg: *mut c_void) -> i32 {
+pub fn ee_gfx_effect_call_arg(e: EffectPtr, op: EeGfxEffect3DOp, arg: *mut c_void) -> i32 {
     let w = world();
     let ask = EeGfxEffectAsk { effect: e, op, arg };
     let (unit, player) = unit_and_player(e);
@@ -1804,12 +1778,6 @@ pub extern "C" fn ee_gfx_effect_call_arg(e: EffectPtr, op: EeGfxEffect3DOp, arg:
     }
 }
 
-/// One operation by the kind's class.
-#[no_mangle]
-pub extern "C" fn ee_gfx_effect_call(e: EffectPtr, op: EeGfxEffect3DOp, arg: *mut c_void) -> i32 {
-    ee_gfx_effect_call_arg(e, op, arg)
-}
-
 /// `Load` or `Save` of the kind's class after the base's (`base`: the 3D base's result).
 fn file_op(e: EffectPtr, op: EeGfxEffect3DOp, f: &EeGfxEffectFile, base: i32, major: u32, minor: u32) -> i32 {
     let ask = EeGfxEffectAsk { effect: e, op, arg: std::ptr::null_mut() };
@@ -1825,9 +1793,8 @@ fn file_op(e: EffectPtr, op: EeGfxEffect3DOp, f: &EeGfxEffectFile, base: i32, ma
 }
 
 /// `SetUp`.
-#[no_mangle]
-pub extern "C" fn ee_gfx_effect_set_up(e: EffectPtr) -> i32 {
-    ee_gfx_effect_call(e, EeGfxEffect3DOp::SetUp, std::ptr::null_mut())
+pub fn ee_gfx_effect_set_up(e: EffectPtr) -> i32 {
+    crate::gfx::effect_obj::ee_gfx_effect_call_arg(e, EeGfxEffect3DOp::SetUp, std::ptr::null_mut())
 }
 
 // ---- the render queues
@@ -1845,8 +1812,7 @@ fn queue_push(index: u32, texture: u64, e: EffectPtr) {
 ///
 /// # Safety
 /// The queued effects are live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_effect_queues_clear(release: bool) {
+pub unsafe fn ee_gfx_effect_queues_clear(release: bool) {
     let queued: Vec<usize> = {
         let mut q = QUEUES.lock();
         let all = q.iter().flat_map(|m| m.values().flat_map(|d| d.iter().copied())).collect();
@@ -1869,8 +1835,7 @@ pub unsafe extern "C" fn ee_gfx_effect_queues_clear(release: bool) {
 ///
 /// # Safety
 /// `rows` holds `count` triples; the regions' effects are live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_effect_queues_fill(rows: *const i64, count: usize) {
+pub unsafe fn ee_gfx_effect_queues_fill(rows: *const i64, count: usize) {
     // SAFETY: the function's contract
     unsafe { ee_gfx_effect_queues_clear(true) };
     let Some(size) = with_regions(|t| t.size as i64) else { return };
@@ -1891,7 +1856,8 @@ pub unsafe extern "C" fn ee_gfx_effect_queues_fill(rows: *const i64, count: usiz
                 if r.local_only && i64::from(r.player) != current {
                     continue;
                 }
-                if ee_gfx_effect_call(e, EeGfxEffect3DOp::Queue, std::ptr::null_mut()) == 0 {
+                if crate::gfx::effect_obj::ee_gfx_effect_call_arg(e, EeGfxEffect3DOp::Queue, std::ptr::null_mut()) == 0
+                {
                     ee_gfx_effect_reference(e);
                 }
             }
@@ -1903,8 +1869,7 @@ pub unsafe extern "C" fn ee_gfx_effect_queues_fill(rows: *const i64, count: usiz
 ///
 /// # Safety
 /// The queued effects are live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_effect_queues_draw(pass: u32) {
+pub unsafe fn ee_gfx_effect_queues_draw(pass: u32) {
     let index = (pass - 2) as usize;
     let op = match pass {
         2 => EeGfxEffect3DOp::DrawPass2,
@@ -1922,7 +1887,7 @@ pub unsafe extern "C" fn ee_gfx_effect_queues_draw(pass: u32) {
             unsafe { crate::gfx::ffi::ee_gfx_effect_batches_begin(raster, texture as *mut c_void) };
         }
         for e in effects {
-            ee_gfx_effect_call(e as EffectPtr, op, std::ptr::null_mut());
+            crate::gfx::effect_obj::ee_gfx_effect_call_arg(e as EffectPtr, op, std::ptr::null_mut());
         }
         if pass != 3 {
             // SAFETY: as above
@@ -1941,8 +1906,7 @@ pub unsafe extern "C" fn ee_gfx_effect_queues_draw(pass: u32) {
 ///
 /// # Safety
 /// `bounds` holds four values.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_effect_storm_move(e: EffectPtr, x: i32, y: i32, bounds: *mut i32) -> bool {
+pub unsafe fn ee_gfx_effect_storm_move(e: EffectPtr, x: i32, y: i32, bounds: *mut i32) -> bool {
     let mut p = Ge3DPoint::default();
     // SAFETY: the function's contract
     let moved =

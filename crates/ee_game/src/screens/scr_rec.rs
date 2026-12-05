@@ -296,21 +296,6 @@ pub(crate) fn sc_complex_mark_moved(complex: usize) {
 
 // ---- the scenario intro manager's flags (`SCI(m)`), the main game form's
 
-pub(crate) fn sci_clear_loading(m: usize) {
-    sci_fields(m).mIsLoadingFromGame = false
-}
-pub(crate) fn sci_clear_in_game(m: usize) {
-    sci_fields(m).mIsInGame = false
-}
-pub(crate) fn sci_clear_ba0(m: usize) {
-    sci_fields(m).mBA0 = false
-}
-pub(crate) fn sci_clear_campaign(m: usize) {
-    sci_fields(m).mIsCampaign = false
-}
-pub(crate) fn sci_clear_scroll(m: usize) {
-    sci_fields(m).mScrollBriefingToEnd = false
-}
 pub(crate) fn sci_set_info_blinking(form: usize, blinking: bool) {
     with_rec!(form, MainForm, MfF, |r| r.mInfoBlinking = blinking)
 }

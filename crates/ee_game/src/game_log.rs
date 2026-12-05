@@ -465,14 +465,12 @@ fn killer(unit: P) -> usize {
 }
 
 /// `EEGameLogOn`: a game log is open.
-#[no_mangle]
-pub extern "C" fn ee_game_log_on() -> bool {
+pub fn ee_game_log_on() -> bool {
     OPEN.load(Ordering::SeqCst)
 }
 
 /// `EEGameLogTick`: every physics tick (EEArtificialIntelligence::Update).
-#[no_mangle]
-pub extern "C" fn ee_game_log_tick(time: c_ulong) {
+pub fn ee_game_log_tick(time: c_ulong) {
     let time = u64::from(time);
     let mut l = log();
     if !l.started || time + 1000 < l.last_time {
@@ -516,8 +514,7 @@ pub extern "C" fn ee_game_log_tick(time: c_ulong) {
 ///
 /// # Safety
 /// `text` is NUL ended or NULL.
-#[no_mangle]
-pub unsafe extern "C" fn ee_game_log_line(text: *const c_char) {
+pub unsafe fn ee_game_log_line(text: *const c_char) {
     if text.is_null() {
         return;
     }
@@ -533,7 +530,6 @@ pub unsafe extern "C" fn ee_game_log_line(text: *const c_char) {
 ///
 /// # Safety
 /// `text` holds `capacity` bytes (op 0, 1) or a NUL-ended line (op 2).
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_order_log_host(op: u8, key: i64, text: *mut u8, capacity: usize) -> usize {
     if op == 2 {
         // SAFETY: the contract
@@ -554,7 +550,6 @@ pub extern "C" fn ee_game_log_income_cpp(player: *mut std::ffi::c_void, resource
 }
 
 /// `EEGameLogIncome`: EEPlayer::AddResource's amount for `player` (NULL: none).
-#[no_mangle]
 pub extern "C" fn ee_game_log_income(player: u64, resource: c_long, amount: c_long) {
     if !OPEN.load(Ordering::SeqCst) || player == 0 || amount <= 0 || !(0..=6).contains(&resource) {
         return;
@@ -566,7 +561,6 @@ pub extern "C" fn ee_game_log_income(player: u64, resource: c_long, amount: c_lo
 }
 
 /// `EEGameLogUnitLost`: player `player`'s unit `unit` taken (EEPlayer::UnitTaken, not swapped).
-#[no_mangle]
 pub extern "C" fn ee_game_log_unit_lost(player: u64, unit: u64) {
     if !OPEN.load(Ordering::SeqCst) || player == 0 || unit == 0 {
         return;
@@ -601,8 +595,7 @@ pub extern "C" fn ee_game_log_unit_lost(player: u64, unit: u64) {
 ///
 /// # Safety
 /// `text` is NUL ended or NULL.
-#[no_mangle]
-pub unsafe extern "C" fn ee_game_log_chat(player: c_ulong, text: *const c_char) {
+pub unsafe fn ee_game_log_chat(player: c_ulong, text: *const c_char) {
     let _l = log();
     if !OPEN.load(Ordering::SeqCst) || text.is_null() {
         return;

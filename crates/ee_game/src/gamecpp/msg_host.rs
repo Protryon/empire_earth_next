@@ -197,7 +197,6 @@ fn option(o: &mut EeAppOptionsFields, which: i64, v: i64) -> bool {
 ///
 /// # Safety
 /// `c` is the body's live call; its objects are the world's.
-#[no_mangle]
 pub unsafe extern "C" fn ee_gamecpp_netmsg_host(op: u32, c: *mut c_void) -> i64 {
     let call = c as P;
     let c = &*(c as *const EeNetMsgCall);

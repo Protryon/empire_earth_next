@@ -545,7 +545,7 @@ pub fn run<H: DmHost + ?Sized>(h: &mut H, what: i32, a: u64, b: i64, c: i64, d: 
 }
 
 #[cfg(not(test))]
-pub(crate) mod game {
+pub mod game {
     use super::*;
     #[allow(unused_imports)] // the file's reads and writes (CppFile's trait methods)
     use ee_base::fs::{FsFile, FsWrite};
@@ -702,8 +702,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// The objects named are live, on the simulation thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_dm_body(what: i32, a: *mut c_void, b: i64, c: i64, d: i64) -> i64 {
+    pub unsafe fn ee_units_dm_body(what: i32, a: *mut c_void, b: i64, c: i64, d: i64) -> i64 {
         run(&mut Game, what, a as usize as u64, b, c, d)
     }
 }

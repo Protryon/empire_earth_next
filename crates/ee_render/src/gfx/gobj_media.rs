@@ -298,8 +298,7 @@ fn description(load: &EeGfxGobjLoad, has_alpha: bool) -> EeGeTextureDescription 
 ///
 /// # Safety
 /// `object` is a live `EEGraphicObject` of the registered layout; `load` and its host are valid; the managers live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_gobj_load(object: *mut c_void, load: *const EeGfxGobjLoad) -> c_long {
+pub unsafe fn ee_gfx_gobj_load(object: *mut c_void, load: *const EeGfxGobjLoad) -> c_long {
     let l = layout();
     // SAFETY: the caller's contract
     let load = unsafe { &*load };
@@ -450,8 +449,7 @@ fn dereference_texture(texture: usize) {
 ///
 /// # Safety
 /// `object` is a live `EEGraphicObject` of the registered layout; `host` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_gobj_unload(object: *mut c_void, host: *const EeGfxGobjHost) {
+pub unsafe fn ee_gfx_gobj_unload(object: *mut c_void, host: *const EeGfxGobjHost) {
     let l = layout();
     // SAFETY: the caller's contract
     let host = unsafe { &*host };

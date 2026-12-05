@@ -50,8 +50,7 @@ fn verify(line: std::ffi::c_ulong, expression: &std::ffi::CStr) {
 ///
 /// # Safety
 /// `memory` is a received message buffer (its type at byte 1).
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_msg_build(memory: *mut c_void) -> *mut c_void {
+pub unsafe fn ee_gamecpp_msg_build(memory: *mut c_void) -> *mut c_void {
     let m = memory as P;
     let kind = *(memory as *const u8).add(1);
     if m == 0 {
@@ -73,12 +72,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_build(memory: *mut c_void) -> *mut c_voi
 ///
 /// # Safety
 /// `rectangle` is a live GERectangle.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_msg_select_units(
-    rectangle: *const c_void,
-    unit_type: c_long,
-    kind: u8,
-) -> *mut c_void {
+pub unsafe fn ee_gamecpp_msg_select_units(rectangle: *const c_void, unit_type: c_long, kind: u8) -> *mut c_void {
     let current = super::records::world_current_player(super::records::g_world());
     // the local player's units of the type (only the low 32 (24) bits of an id count)
     // SAFETY: the caller's rectangle, the live picker and player

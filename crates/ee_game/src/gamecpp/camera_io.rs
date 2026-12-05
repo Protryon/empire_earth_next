@@ -33,8 +33,7 @@ static FIELDS: AtomicUsize = AtomicUsize::new(0);
 ///
 /// # Safety
 /// `camera` is the EECameraControl being constructed and `rec` its record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_camera_new(camera: *mut c_void, rec: *mut EeAppCameraFields) {
+pub unsafe fn ee_gamecpp_camera_new(camera: *mut c_void, rec: *mut EeAppCameraFields) {
     // SAFETY: the caller's record
     unsafe { *rec = EeAppCameraFields::default() };
     CAMERA.store(camera as usize, Ordering::Relaxed);
@@ -258,38 +257,32 @@ pub fn follow_swapped(unit: P) {
 // ---- the screens' camera calls (were EEScreens.cpp's, EEUIFMainGame.cpp's and EEUserInterface.cpp's shims)
 
 /// `SetChanged`.
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_camera_set_changed() {
+pub fn ee_screenscpp_camera_set_changed() {
     set_changed();
 }
 
 /// `SetLocation((x, y, z), flag1, flag2)`.
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_camera_set_location(x: f32, y: f32, z: f32, immediate: bool, follow_terrain: bool) {
+pub fn ee_screenscpp_camera_set_location(x: f32, y: f32, z: f32, immediate: bool, follow_terrain: bool) {
     set_location(&Ge3DPoint::new(x, y, z), immediate, follow_terrain);
 }
 
 /// `Follow(unit, follow, 1, 0, 0)`.
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_camera_follow(unit: usize, flag: bool) {
+pub fn ee_screenscpp_camera_follow(unit: usize, flag: bool) {
     follow(unit, flag, 1.0, 0.0, 0.0);
 }
 
 /// `ClearUnitA`.
-#[no_mangle]
 pub extern "C" fn ee_screenscpp_camera_clear_unit_a() {
     clear_unit_a();
 }
 
 /// `ClearUnitB`.
-#[no_mangle]
 pub extern "C" fn ee_screenscpp_camera_clear_unit_b() {
     clear_unit_b();
 }
 
 /// `Update(seconds)`.
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_camera_update(seconds: f32) {
+pub fn ee_screenscpp_camera_update(seconds: f32) {
     update(seconds);
 }
 
@@ -491,8 +484,7 @@ impl CameraHost for CameraIoHost {
 }
 
 /// `AddKey`: a key appended to the camera's path -> 0, or 5 while a path plays (the camera locked).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_camera_add_key(camera: *mut c_void, key: *const c_void) -> c_long {
+pub fn ee_gamecpp_camera_add_key(camera: *mut c_void, key: *const c_void) -> c_long {
     let _ = camera;
     // SAFETY: the camera's record
     let locked = unsafe { (*fields()).mLocked };

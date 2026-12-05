@@ -7,12 +7,10 @@ use crate::gx::abi::NativeWindow;
 use crate::gx::gx::Platform;
 use crate::gx::modes::DisplayInfo;
 
-extern "C" {
-    fn PlatWindowGetClientSize(window: *mut c_void, width: *mut i32, height: *mut i32);
-    fn PlatWindowGetDisplaySize(window: *mut c_void, width: *mut i32, height: *mut i32) -> i32;
-    fn PlatWindowGetDisplayLogicalSize(window: *mut c_void, width: *mut i32, height: *mut i32) -> i32;
-    fn PlatWindowGetNative(window: *mut c_void, native: *mut NativeWindow) -> i32;
-}
+use ee_base::plat_sdl::exports::PlatWindowGetClientSize;
+use ee_base::plat_sdl::exports::PlatWindowGetDisplayLogicalSize;
+use ee_base::plat_sdl::exports::PlatWindowGetDisplaySize;
+use ee_base::plat_sdl::exports::PlatWindowGetNative;
 
 /// `GXLog`: the game's debug output (the harness and the debugger read it) and, with `EE_GX_LOG`, stderr.
 pub fn gx_log(line: &str) {
@@ -33,7 +31,9 @@ pub struct RealPlatform;
 
 // `window` values reach here from the renderer's objects: never null, always a live PlatWindow
 
-fn size_of_call(f: unsafe extern "C" fn(*mut c_void, *mut i32, *mut i32) -> i32) -> Option<(i32, i32)> {
+fn size_of_call(
+    f: unsafe extern "C" fn(*mut ee_base::plat_sdl::exports::PlatWindow, *mut i32, *mut i32) -> i32,
+) -> Option<(i32, i32)> {
     let (mut width, mut height) = (0, 0);
     // SAFETY: the window system is started by the time GX is created; the pointers are to local variables
     (unsafe { f(std::ptr::null_mut(), &mut width, &mut height) } != 0).then_some((width, height))
@@ -52,7 +52,7 @@ impl Platform for RealPlatform {
     fn client_size(&self, window: *mut c_void) -> (i32, i32) {
         let (mut width, mut height) = (0, 0);
         // SAFETY: `window` is the live window the primary surface shows in
-        unsafe { PlatWindowGetClientSize(window, &mut width, &mut height) };
+        unsafe { PlatWindowGetClientSize(window.cast(), &mut width, &mut height) };
         (width, height)
     }
 
@@ -66,7 +66,7 @@ impl Platform for RealPlatform {
     fn native_window(&self, window: *mut c_void) -> NativeWindow {
         let mut native = NativeWindow::default();
         // SAFETY: `window` is a live PlatWindow; the out pointer is local
-        unsafe { PlatWindowGetNative(window, &mut native) };
+        unsafe { PlatWindowGetNative(window.cast(), (&mut native as *mut NativeWindow).cast()) };
         native
     }
 

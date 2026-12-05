@@ -126,9 +126,9 @@ pub use EeRmapCpp as O;
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
+    pub(crate) use ee_base::plat_sys::file::imp::PlatFOpen;
     extern "C" {
         // the platform layer's stdio open (src/Platform: the CRT's text mode, the game's paths)
-        pub fn PlatFOpen(path: *const core::ffi::c_char, mode: *const core::ffi::c_char) -> *mut core::ffi::c_void;
     }
     pub use libc::{fclose, fread};
 }

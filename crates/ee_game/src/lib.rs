@@ -108,7 +108,6 @@ use ee_sim as _;
 ///
 /// # Safety
 /// `out` must point to a writable record; `object` is 0 or a live unit.
-#[no_mangle]
 pub unsafe extern "C" fn ee_combat_store_unit_of(
     object: u64,
     out: *mut ee_sim::combat::store::EeCombatStoredUnit,
@@ -144,7 +143,6 @@ pub unsafe extern "C" fn ee_combat_store_unit_of(
 ///
 /// # Safety
 /// `out` must point to a writable record.
-#[no_mangle]
 pub unsafe extern "C" fn ee_combat_store_stats_of(
     object: u64,
     out: *mut ee_sim::combat::store::EeCombatStoredStats,
@@ -180,7 +178,6 @@ pub unsafe extern "C" fn ee_combat_store_stats_of(
 ///
 /// # Safety
 /// `out` must point to a writable table; `object` is 0 or a live player.
-#[no_mangle]
 pub unsafe extern "C" fn ee_combat_store_player_of(
     object: u64,
     out: *mut ee_sim::combat::store::EeCombatStoredPlayer,
@@ -214,12 +211,8 @@ pub unsafe extern "C" fn ee_combat_store_player_of(
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod host {
-    extern "C" {
-        /// The record of the live unit `object` as its object is now (its `mPlayer` as the list's player).
-        pub fn ee_combat_host_unit_record(object: u64, out: *mut ee_sim::units::store::EeUnitRecord);
-        /// The live player `object`'s `mPlayerID` and 17 `mEnemies` words.
-        pub fn ee_combat_host_player_table(object: u64, id: *mut u32, enemies: *mut u32);
-    }
+    pub(crate) use ee_sim::units::us_fill::game::ee_combat_host_player_table;
+    pub(crate) use ee_sim::units::us_fill::game::ee_combat_host_unit_record;
 }
 
 #[cfg(not(test))]
@@ -276,8 +269,7 @@ use ee_sim as _;
 pub const EE_RUST_ABI_VERSION: u32 = 1;
 
 /// Returns `EE_RUST_ABI_VERSION`.
-#[no_mangle]
-pub extern "C" fn ee_rust_abi_version() -> u32 {
+pub fn ee_rust_abi_version() -> u32 {
     EE_RUST_ABI_VERSION
 }
 
@@ -286,8 +278,7 @@ pub extern "C" fn ee_rust_abi_version() -> u32 {
 /// # Safety
 /// `log` must be callable from any thread for the life of the process, with a NUL-terminated line valid during the
 /// call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_char)) {
+pub unsafe fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_char)) {
     ee_base::panic::install(log);
     // the game's functions the simulation calls (sim_host.rs; ee_sim host.rs)
     #[cfg(not(test))]

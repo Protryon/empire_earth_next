@@ -84,8 +84,7 @@ unsafe fn on_copy<T>(r: *mut EeGfxEffectRecord, f: impl FnOnce(&mut EeGfxEffectR
 }
 
 /// A new effect's record (`Init`'s values, the identity, `kind`), freed by `ee_gfx_effect_record_free`.
-#[no_mangle]
-pub extern "C" fn ee_gfx_effect_record_new(kind: i32) -> *mut EeGfxEffectRecord {
+pub fn ee_gfx_effect_record_new(kind: i32) -> *mut EeGfxEffectRecord {
     Box::into_raw(Box::new(EeGfxEffectRecord::new(kind)))
 }
 
@@ -93,8 +92,7 @@ pub extern "C" fn ee_gfx_effect_record_new(kind: i32) -> *mut EeGfxEffectRecord 
 ///
 /// # Safety
 /// `r` is null or from `ee_gfx_effect_record_new`, not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_effect_record_free(r: *mut EeGfxEffectRecord) {
+pub unsafe fn ee_gfx_effect_record_free(r: *mut EeGfxEffectRecord) {
     if !r.is_null() {
         // SAFETY: the function's contract
         let record = unsafe { Box::from_raw(r) };
@@ -223,8 +221,7 @@ impl ParticleGround for Ground<'_> {
 ///
 /// # Safety
 /// `r` is a live record; the pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_effect_ambient_new(
+pub unsafe fn ee_gfx_effect_ambient_new(
     r: *mut EeGfxEffectRecord,
     at: *const Ge3DPoint,
     n: *const EeGfxAmbientNew,
@@ -261,8 +258,7 @@ impl DamagedHost for Damaged<'_> {
 ///
 /// # Safety
 /// `r` is a live record; `tick` and `host` are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_effect_damaged_step(
+pub unsafe fn ee_gfx_effect_damaged_step(
     r: *mut EeGfxEffectRecord,
     tick: *const EeGfxDamagedTick,
     host: *const EeGfxDamagedHost,
@@ -283,8 +279,7 @@ pub unsafe extern "C" fn ee_gfx_effect_damaged_step(
 ///
 /// # Safety
 /// `r` is a live record; `file` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_effect_load_damaged(
+pub unsafe fn ee_gfx_effect_load_damaged(
     r: *mut EeGfxEffectRecord,
     file: *const EeGfxEffectFile,
     major: u32,
@@ -305,8 +300,7 @@ pub unsafe extern "C" fn ee_gfx_effect_load_damaged(
 ///
 /// # Safety
 /// `r` is a live record; `file` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_effect_save_damaged(
+pub unsafe fn ee_gfx_effect_save_damaged(
     r: *mut EeGfxEffectRecord,
     file: *const EeGfxEffectFile,
     has_linked2: bool,
@@ -326,18 +320,6 @@ pub unsafe extern "C" fn ee_gfx_effect_save_damaged(
 pub struct EeGfxEmitterHost {
     pub context: *mut c_void,
     pub line: extern "C" fn(context: *mut c_void, start: *const Ge3DPoint, direction: *const Ge3DPoint) -> i32,
-}
-
-/// `EEEffect::GetRandom`.
-#[no_mangle]
-pub extern "C" fn ee_gfx_effect_random() -> f32 {
-    effect_state::random()
-}
-
-/// The effects' random seed (TEST ONLY: the EFST capture).
-#[no_mangle]
-pub extern "C" fn ee_gfx_effect_random_seed() -> u32 {
-    effect_state::random_seed()
 }
 
 // ---- the weather storms (effect_storm.rs)
@@ -442,8 +424,7 @@ unsafe fn storm_lists<'a>(r: *const EeGfxEffectRecord) -> Option<&'a EeGfxStormL
 ///
 /// # Safety
 /// `r` is a live record; `tiles` holds `2 * count` values (or is null with 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_storm_new(r: *mut EeGfxEffectRecord, tiles: *const i32, count: u32) {
+pub unsafe fn ee_gfx_storm_new(r: *mut EeGfxEffectRecord, tiles: *const i32, count: u32) {
     let mut v = Vec::with_capacity(count as usize);
     for i in 0..count as usize {
         // SAFETY: the function's contract
@@ -457,8 +438,7 @@ pub unsafe extern "C" fn ee_gfx_storm_new(r: *mut EeGfxEffectRecord, tiles: *con
 ///
 /// # Safety
 /// `r` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_rain_new(r: *mut EeGfxEffectRecord) {
+pub unsafe fn ee_gfx_rain_new(r: *mut EeGfxEffectRecord) {
     // SAFETY: the function's contract
     unsafe { on_copy(r, effect_storm::rain_new) }
 }
@@ -467,12 +447,7 @@ pub unsafe extern "C" fn ee_gfx_rain_new(r: *mut EeGfxEffectRecord) {
 ///
 /// # Safety
 /// `r` is a live record; `host` and `out` are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_storm_center(
-    r: *mut EeGfxEffectRecord,
-    host: *const EeGfxStormHost,
-    out: *mut Ge3DPoint,
-) -> bool {
+pub unsafe fn ee_gfx_storm_center(r: *mut EeGfxEffectRecord, host: *const EeGfxStormHost, out: *mut Ge3DPoint) -> bool {
     // SAFETY: the function's contract
     unsafe {
         match on_storm(r, |r, l| effect_storm::storm_center(r, l, &mut Storm(&*host))) {
@@ -490,8 +465,7 @@ pub unsafe extern "C" fn ee_gfx_storm_center(
 ///
 /// # Safety
 /// `r` is a live record; `bounds` holds 4 values; `host` and `out` are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_storm_move(
+pub unsafe fn ee_gfx_storm_move(
     r: *mut EeGfxEffectRecord,
     to_x: i32,
     to_y: i32,
@@ -519,8 +493,7 @@ pub unsafe extern "C" fn ee_gfx_storm_move(
 ///
 /// # Safety
 /// `r` is a live record; `bounds` holds 4 values.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_storm_bounds(r: *const EeGfxEffectRecord, bounds: *mut i32) -> bool {
+pub unsafe fn ee_gfx_storm_bounds(r: *const EeGfxEffectRecord, bounds: *mut i32) -> bool {
     // SAFETY: the function's contract
     unsafe {
         let Some(l) = storm_lists(r) else {
@@ -541,8 +514,7 @@ pub unsafe extern "C" fn ee_gfx_storm_bounds(r: *const EeGfxEffectRecord, bounds
 ///
 /// # Safety
 /// `r` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_storm_tile_count(r: *const EeGfxEffectRecord) -> u32 {
+pub unsafe fn ee_gfx_storm_tile_count(r: *const EeGfxEffectRecord) -> u32 {
     // SAFETY: the function's contract
     unsafe { storm_lists(r).map_or(0, |l| l.tiles.len() as u32) }
 }
@@ -551,8 +523,7 @@ pub unsafe extern "C" fn ee_gfx_storm_tile_count(r: *const EeGfxEffectRecord) ->
 ///
 /// # Safety
 /// `r` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_storm_drop_count(r: *const EeGfxEffectRecord) -> u32 {
+pub unsafe fn ee_gfx_storm_drop_count(r: *const EeGfxEffectRecord) -> u32 {
     // SAFETY: the function's contract
     unsafe { storm_lists(r).map_or(0, |l| l.drops.len() as u32) }
 }
@@ -561,8 +532,7 @@ pub unsafe extern "C" fn ee_gfx_storm_drop_count(r: *const EeGfxEffectRecord) ->
 ///
 /// # Safety
 /// `r` is a live record; `out` holds `count` draws.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_storm_draws(r: *const EeGfxEffectRecord, out: *mut EeGfxStormDraw, count: u32) {
+pub unsafe fn ee_gfx_storm_draws(r: *const EeGfxEffectRecord, out: *mut EeGfxStormDraw, count: u32) {
     // SAFETY: the function's contract
     unsafe {
         if let Some(l) = storm_lists(r) {
@@ -577,8 +547,7 @@ pub unsafe extern "C" fn ee_gfx_storm_draws(r: *const EeGfxEffectRecord, out: *m
 ///
 /// # Safety
 /// `r` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_rain_rumble(r: *mut EeGfxEffectRecord, tick_time: f32) -> i32 {
+pub unsafe fn ee_gfx_rain_rumble(r: *mut EeGfxEffectRecord, tick_time: f32) -> i32 {
     // SAFETY: the function's contract
     unsafe { on_copy(r, |r| effect_storm::rain_rumble(r, tick_time)) }
 }

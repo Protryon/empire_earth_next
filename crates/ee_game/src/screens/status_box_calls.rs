@@ -202,18 +202,15 @@ pub(crate) mod ffi {
     use crate::screens::game_cpp::Ffi;
 
     /// `EEUIFMGStatusBox::LoadIcons`.
-    #[no_mangle]
-    pub extern "C" fn ee_screens_sb_load_icons() {
+    pub fn ee_screens_sb_load_icons() {
         crate::screens::ui15a_direct::sb_load_icons();
     }
     /// `EEUIFMGStatusBox::UnloadIcons`.
-    #[no_mangle]
-    pub extern "C" fn ee_screens_sb_unload_icons() {
+    pub fn ee_screens_sb_unload_icons() {
         super::unload_icons(&mut Ffi)
     }
     /// `EEUIFMGStatusBox::ReloadIcons`: the first error.
-    #[no_mangle]
-    pub extern "C" fn ee_screens_sb_reload_icons() -> i64 {
+    pub fn ee_screens_sb_reload_icons() -> i64 {
         super::reload_icons(&mut Ffi)
     }
 }

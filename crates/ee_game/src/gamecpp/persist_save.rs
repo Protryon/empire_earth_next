@@ -183,8 +183,7 @@ fn game_state() -> P {
 
 /// `GetIsLoadingScenario()`: set while Load reads a scenario file (was EESaveLoad.cpp's byte 0x531a40; the scenario
 /// manager's loader asks).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_loading_scenario() -> bool {
+pub fn ee_gamecpp_loading_scenario() -> bool {
     ee_sim::world::game_hooks::loading_scenario()
 }
 
@@ -220,12 +219,7 @@ pub fn trim_auto_saves_now() {
 
 /// `TrimAutoSaves`: the files matching a pattern in a directory deleted, lowest (FSFileSpec order) first, until at
 /// most `max` remain.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_ps_trim_auto_saves(
-    pattern: *const c_void,
-    directory: *const c_void,
-    max: c_ulong,
-) -> c_long {
+pub fn ee_gamecpp_ps_trim_auto_saves(pattern: *const c_void, directory: *const c_void, max: c_ulong) -> c_long {
     use ee_base::fs::cppfile::{ee_fs_file_delete, ee_fs_file_first_file, ee_fs_file_next_file};
     use ee_base::ustring::{ee_ustring_assign, ee_ustring_startup_path, EeUStringObj};
     let (mut dir, mut file) = (new_spec(), new_spec());
@@ -358,13 +352,7 @@ fn write_save(name: P, time: c_ulong, file: P, other: P) -> i64 {
 
 /// `LoadSavedGameFile`: a saved game validated and loaded with the sound muted (a multiplayer reload or into the game
 /// state), the graphics resumed after when asked; 9 when the file is not a valid save.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_ps_load_saved_game_file(
-    file: *mut c_void,
-    reload: bool,
-    quiet: bool,
-    resume: bool,
-) -> c_long {
+pub fn ee_gamecpp_ps_load_saved_game_file(file: *mut c_void, reload: bool, quiet: bool, resume: bool) -> c_long {
     let file = file as P;
     let r = if mute(true, quiet) == 0 && ee_gamecpp_ps_validate(file as *mut c_void, error_message() as *mut c_void) {
         let r = load_into_game(file, reload, game_state());
@@ -384,8 +372,7 @@ pub extern "C" fn ee_gamecpp_ps_load_saved_game_file(
 
 /// `EELoadSavedGameFile`: a saved game opened from a directory, validated and loaded into the game state with the sound
 /// muted, the graphics resumed after when asked; the first error.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_ps_load_from_directory(
+pub fn ee_gamecpp_ps_load_from_directory(
     name: *const c_void,
     reload: bool,
     quiet: bool,
@@ -412,13 +399,7 @@ pub extern "C" fn ee_gamecpp_ps_load_from_directory(
 }
 
 /// `SaveGame`: the game saved to a file in a directory with the sound muted; the first error.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_ps_save_game(
-    name: *const c_void,
-    time: c_ulong,
-    quiet: bool,
-    directory: *const c_void,
-) -> c_long {
+pub fn ee_gamecpp_ps_save_game(name: *const c_void, time: c_ulong, quiet: bool, directory: *const c_void) -> c_long {
     let file = owned(O::FileSpecNew, O::FxFileSpecDelete);
     // the original reads the physics CT count into a local it never uses (0x14d080)
     let mut r = open_save_file(file.0, false, name as P, directory as P);
@@ -692,8 +673,7 @@ fn slot_name(options: P, i: i64) -> Vec<u8> {
 /// `EECheckSavedGameOptions`: a save's players against the lobby (the scenario slots for a multiplayer scenario, else
 /// every lobby player a saved one and all saved humans present); the problems listed (the lobby's missing list);
 /// whether there are none.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_ps_check_saved_options(
+pub fn ee_gamecpp_ps_check_saved_options(
     saved: *mut c_void,
     current: *mut c_void,
     mut all_found: bool,
@@ -764,8 +744,7 @@ fn slot<'a>(options: P, i: i64) -> &'a EeAppOptionsPlayerFields {
 
 /// `EEValidateSaveGameFile`: whether a file holds a save this build can load; on failure the error message set (the
 /// header check's specific text, else the generic "save game invalid").
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_ps_validate(file: *mut c_void, message: *mut c_void) -> bool {
+pub fn ee_gamecpp_ps_validate(file: *mut c_void, message: *mut c_void) -> bool {
     let (file, message) = (file as P, message as P);
     let header = super::persist_parts::Header::new();
     let memory = super::persistent::MemFile::new(1000, 1);
@@ -854,13 +833,7 @@ fn header_tags(header: P) -> Vec<c_long> {
 }
 
 /// `WriteSaveGame`'s C++ entry.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_ps_write_save(
-    name: *const c_void,
-    time: c_ulong,
-    file: *mut c_void,
-    other: *mut c_void,
-) -> c_long {
+pub fn ee_gamecpp_ps_write_save(name: *const c_void, time: c_ulong, file: *mut c_void, other: *mut c_void) -> c_long {
     write_save(name as P, time, file as P, other as P) as c_long
 }
 
@@ -884,8 +857,7 @@ fn loader_load(state: P, file: P) -> bool {
 }
 
 /// `EEGameStateLoader::Load`'s C++ entry.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_loader_load(state: *mut c_void, file: *mut c_void) -> bool {
+pub fn ee_gamecpp_loader_load(state: *mut c_void, file: *mut c_void) -> bool {
     loader_load(state as P, file as P)
 }
 
@@ -1028,8 +1000,7 @@ fn restore_persistents(st: P, tags: &[c_long], file: P) -> i64 {
 }
 
 /// `EEGameState::SetDefaultMapCenter`: the camera centred on the middle of the map, if there is one.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_st_default_map_center(state: *mut c_void) {
+pub fn ee_gamecpp_st_default_map_center(state: *mut c_void) {
     let st = state as P;
     let map = tail(st).mMap as P;
     if map == 0 {
@@ -1110,8 +1081,7 @@ fn prts<'a>(pl: P) -> &'a mut EeUnitsRtsPlayerFields {
 }
 
 /// `EELoadPersistent`: one chunk (by tag) read out of a saved game file without loading the rest; the read error.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_ps_load_persistent(name: *const c_void, tag: c_long, out: *mut *mut c_void) -> c_long {
+pub fn ee_gamecpp_ps_load_persistent(name: *const c_void, tag: c_long, out: *mut *mut c_void) -> c_long {
     let header = super::persist_parts::Header::new();
     let memory = super::persistent::MemFile::new(1000, 1);
     // `gDataPath->FindFile(*name, found)` (`name` a UString)
@@ -1160,11 +1130,9 @@ pub extern "C" fn ee_gamecpp_ps_load_persistent(name: *const c_void, tag: c_long
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod plat {
-    use std::ffi::{c_char, c_int};
-    extern "C" {
-        pub fn PlatDeleteFile(path: *const c_char) -> c_int;
-        pub fn PlatGetLastError() -> u32;
-    }
+
+    pub(crate) use ee_base::plat_sys::file::imp::PlatDeleteFile;
+    pub(crate) use ee_base::plat_sys::thread::imp::PlatGetLastError;
 }
 
 /// `PLAT_MAX_PATH`.

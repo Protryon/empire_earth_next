@@ -24,12 +24,9 @@ mod direct {
     use std::ffi::{c_long, c_ulong, c_void};
 
     use crate::dx7::rastobj::{ee_dx7r_deactivate, EeDx7Rasterizer};
-    use crate::ge::rastobj::{ee_ge_rast_activate, ee_ge_rast_get, EeGeRastVal, EeGeRasterizer};
+    use crate::ge::rastobj::{ee_ge_rast_get, EeGeRastVal, EeGeRasterizer};
 
-    extern "C" {
-        /// The fonts built into the program (src/Platform/Common/PlatFontData.c).
-        fn PlatFontRegisterBuiltIn() -> i32;
-    }
+    use ee_base::plat_ui::font::PlatFontRegisterBuiltIn;
 
     /// `GERasterizer`'s members (lle/GERasterizer.h, field for field).
     #[repr(C)]
@@ -44,8 +41,7 @@ mod direct {
     }
 
     pub fn fonts_register_builtin() -> bool {
-        // SAFETY: a C function with no arguments
-        unsafe { PlatFontRegisterBuiltIn() != 0 }
+        PlatFontRegisterBuiltIn() != 0
     }
 
     pub fn fonts_missing() {
@@ -78,7 +74,7 @@ mod direct {
 
     pub fn activate(rasterizer: *mut c_void) -> c_long {
         // SAFETY: the rasterizer's Rust object
-        unsafe { ee_ge_rast_activate(of(rasterizer).rust) as c_long }
+        unsafe { crate::ge::rastobj::EeGeRasterizer::activate(of(rasterizer).rust) as c_long }
     }
 
     pub fn screen_count(rasterizer: *mut c_void) -> c_ulong {
@@ -136,8 +132,7 @@ pub fn initialize<C: GeStartCpp, L: GeStartLists>(c: &mut C, lists: &mut L) -> c
 
 /// `GEInitialize(directory, instance)` (neither is read: the instance went to GEScreen::sInstance, which nothing read).
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_ge_initialize(_instance: *mut c_void) -> c_long {
+pub fn ee_ge_initialize(_instance: *mut c_void) -> c_long {
     initialize(&mut ee_base::shim::ShimFfi, &mut Lists)
 }
 

@@ -477,8 +477,7 @@ fn file_host(file: *mut std::ffi::c_void, major: c_ulong, minor: c_ulong, unit: 
 // ---- the container's entry points (ee/EEUnitVectorItem.h's inline members; `q` a live queue throughout)
 
 /// `EEUnitVectorItem(inUnit)`: an empty queue of the unit, its timer stopped.
-#[no_mangle]
-pub extern "C" fn ee_units_gq_new(unit: u64) -> *mut EeUnitsGoalQueue {
+pub fn ee_units_gq_new(unit: u64) -> *mut EeUnitsGoalQueue {
     Box::into_raw(Box::new(EeUnitsGoalQueue { unit, ..Default::default() }))
 }
 
@@ -487,8 +486,7 @@ pub extern "C" fn ee_units_gq_new(unit: u64) -> *mut EeUnitsGoalQueue {
 ///
 /// # Safety
 /// `other` is a live queue.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_gq_copy(other: *const EeUnitsGoalQueue) -> *mut EeUnitsGoalQueue {
+pub unsafe fn ee_units_gq_copy(other: *const EeUnitsGoalQueue) -> *mut EeUnitsGoalQueue {
     let q = ee_units_gq_new(0);
     EeUnitsGoalQueue::assign(q, other, &mut Goals);
     q
@@ -498,8 +496,7 @@ pub unsafe extern "C" fn ee_units_gq_copy(other: *const EeUnitsGoalQueue) -> *mu
 ///
 /// # Safety
 /// `q` is a queue made by [`ee_units_gq_new`] or null, used by no one afterwards.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_gq_free(q: *mut EeUnitsGoalQueue) {
+pub unsafe fn ee_units_gq_free(q: *mut EeUnitsGoalQueue) {
     if q.is_null() {
         return;
     }
@@ -684,8 +681,7 @@ pub fn ee_units_unit_refresh_active_goal(unit: u64) {
 /// `QueueGoal(goal, index)` (EEComplexUnit::QueueGoal 0x3d416; player/tech round 10, was EEComputerPlayer.cpp's):
 /// the goal appended to queue `index`, its owner the queue's unit, the goals refreshed, then the active goal.
 #[cfg(not(test))]
-#[no_mangle]
-pub extern "C" fn ee_units_unit_queue_goal(unit: u64, goal: u64, index: u32) {
+pub fn ee_units_unit_queue_goal(unit: u64, goal: u64, index: u32) {
     let q = unit_queues(unit)[index as usize];
     // SAFETY: the unit's live queue and the new goal
     unsafe {
@@ -704,8 +700,7 @@ pub extern "C" fn ee_units_unit_queue_goal(unit: u64, goal: u64, index: u32) {
 }
 
 /// `SetGoal(inGoal, inKeepCurrent, inIndex)`.
-#[no_mangle]
-pub extern "C" fn ee_units_unit_set_goal(unit: u64, goal: u64, keep: bool, index: i32) {
+pub fn ee_units_unit_set_goal(unit: u64, goal: u64, keep: bool, index: i32) {
     if index >= 0 {
         set_goal(unit, goal, keep, index as usize, &mut Goals);
     }

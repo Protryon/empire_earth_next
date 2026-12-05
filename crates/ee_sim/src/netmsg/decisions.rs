@@ -219,8 +219,7 @@ pub unsafe fn ee_netmsg_capture_decision(kind: u32, values: *const i64, count: u
 ///
 /// # Safety
 /// `rates` points to 7 values; the caller holds the world.
-#[no_mangle]
-pub unsafe extern "C" fn ee_netmsg_capture_decision_sweep(rates: *const f32) {
+pub unsafe fn ee_netmsg_capture_decision_sweep(rates: *const f32) {
     static TABLES_DONE: AtomicBool = AtomicBool::new(false);
     if !capture::ee_app_capture_active() {
         return;

@@ -33,12 +33,9 @@ use crate::screens::hud_direct::{label_set_text, label_text};
 
 /// cbindgen:ignore
 mod sys {
-    use core::ffi::c_void;
 
-    extern "C" {
-        pub fn ee_screenscpp_see_wrap(event: *mut c_void) -> *mut c_void;
-        pub fn ee_screenscpp_sea_new(kind: u32, object: *mut c_void, args: *const i32) -> *mut c_void;
-    }
+    pub(crate) use crate::gamecpp::editor_actions_host::sea_new as ee_screenscpp_sea_new;
+    pub(crate) use crate::gamecpp::editor_actions_host::see_wrap as ee_screenscpp_see_wrap;
 }
 
 /// Text-alignment notes for EE-SIM editor labels (was EEGraphics.cpp's `gSeetAlignments`, read by `sed_host.rs`).
@@ -95,7 +92,7 @@ const SETS_NAMES: usize = 2;
 ///
 /// # Safety
 /// `out` is a live [`EeScenarioNames`].
-unsafe fn names_into(which: u32, out: usize) {
+fn names_into(which: u32, out: usize) {
     let m = crate::screens::editor_trigx_ffi::scenario_manager();
     ee_scenario_en_list(m, EE_SCENARIO_LS_NAMES, which, 0, 0, out as *mut c_void);
 }
@@ -108,8 +105,7 @@ fn with_names<R>(k: usize, f: impl FnOnce(&mut EeScenarioNames) -> R) -> R {
 /// The kept list `k` filled from the scenario manager's names `which`.
 fn names_get(k: usize, which: u32) {
     let mut v = with_names(k, core::mem::take);
-    // SAFETY: a live list, out of the cell while the manager fills it
-    unsafe { names_into(which, &mut v as *mut EeScenarioNames as usize) };
+    names_into(which, &mut v as *mut EeScenarioNames as usize);
     with_names(k, |n| *n = v);
 }
 

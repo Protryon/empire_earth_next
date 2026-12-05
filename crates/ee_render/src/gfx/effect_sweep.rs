@@ -132,8 +132,7 @@ fn placed(u: &UnitView<'_>) -> bool {
 ///
 /// # Safety
 /// The game is over; `m` is null or the game's live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_effects_sweep(m: *mut EeGfxEffectManager) {
+pub unsafe fn ee_gfx_effects_sweep(m: *mut EeGfxEffectManager) {
     if m.is_null() {
         return;
     }

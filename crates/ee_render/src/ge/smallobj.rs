@@ -87,12 +87,10 @@ impl Host {
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod plat_window {
-    use std::ffi::c_void;
-    extern "C" {
-        pub fn PlatWindowDestroy(window: *mut c_void);
-        pub fn PlatWindowSetSize(window: *mut c_void, width: i32, height: i32);
-        pub fn PlatWindowGetPosition(window: *mut c_void, out_x: *mut i32, out_y: *mut i32);
-    }
+
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowDestroy;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowGetPosition;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowSetSize;
 }
 
 #[cfg(not(test))]
@@ -117,15 +115,15 @@ unsafe fn platform_op(op: EeGeObjOp, obj: usize, a: isize, b: isize) -> Option<i
         }
         EeGeObjOp::TextOps => crate::ge::font_ffi::platform_text_ops() as isize,
         EeGeObjOp::PlatWindowDestroy => {
-            unsafe { plat_window::PlatWindowDestroy(obj as *mut c_void) };
+            unsafe { plat_window::PlatWindowDestroy(obj as *mut _) };
             0
         }
         EeGeObjOp::PlatWindowSetSize => {
-            unsafe { plat_window::PlatWindowSetSize(obj as *mut c_void, a as i32, b as i32) };
+            unsafe { plat_window::PlatWindowSetSize(obj as *mut _, a as i32, b as i32) };
             0
         }
         EeGeObjOp::PlatWindowPosition => {
-            unsafe { plat_window::PlatWindowGetPosition(obj as *mut c_void, a as *mut i32, b as *mut i32) };
+            unsafe { plat_window::PlatWindowGetPosition(obj as *mut _, a as *mut i32, b as *mut i32) };
             0
         }
         // the objects' own strings (cppobj.rs `owned`; were the C++ host's news and deletes)
@@ -191,13 +189,7 @@ pub struct EeGeMat {
 ///
 /// # Safety
 /// `host` serves `owner` until `ee_ge_mat_destroy`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mat_new(
-    host: EeGeObjHostFn,
-    owner: *mut c_void,
-    screens: c_ulong,
-    lods: c_ulong,
-) -> *mut EeGeMat {
+pub unsafe fn ee_ge_mat_new(host: EeGeObjHostFn, owner: *mut c_void, screens: c_ulong, lods: c_ulong) -> *mut EeGeMat {
     let host = Host { host, owner: owner as usize };
     // SAFETY: the host's contract
     let name = unsafe { host.op(EeGeObjOp::StrNew, 0, 0, 0) } as usize;
@@ -219,8 +211,7 @@ pub unsafe extern "C" fn ee_ge_mat_new(
 ///
 /// # Safety
 /// `p` is from `ee_ge_mat_new`; it is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mat_destroy(p: *mut EeGeMat) {
+pub unsafe fn ee_ge_mat_destroy(p: *mut EeGeMat) {
     // SAFETY: the caller's contract
     let m = unsafe { Box::from_raw(p) };
     for &texture in &m.textures {
@@ -237,8 +228,7 @@ pub unsafe extern "C" fn ee_ge_mat_destroy(p: *mut EeGeMat) {
 ///
 /// # Safety
 /// `p` is live; `texture` is a texture or NULL; `screen` is one of its screens.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mat_set_texture(p: *mut EeGeMat, texture: *mut c_void, screen: c_ulong) {
+pub unsafe fn ee_ge_mat_set_texture(p: *mut EeGeMat, texture: *mut c_void, screen: c_ulong) {
     // SAFETY: the caller's contract (no reference is held across a host call)
     unsafe {
         let host = (*p).host;
@@ -259,8 +249,7 @@ pub unsafe extern "C" fn ee_ge_mat_set_texture(p: *mut EeGeMat, texture: *mut c_
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mat_texture(p: *const EeGeMat, screen: c_ulong) -> *mut c_void {
+pub unsafe fn ee_ge_mat_texture(p: *const EeGeMat, screen: c_ulong) -> *mut c_void {
     // SAFETY: the caller's contract
     let textures: &Vec<usize> = unsafe { &(*p).textures };
     textures.get(screen as usize).copied().unwrap_or(0) as *mut c_void
@@ -270,8 +259,7 @@ pub unsafe extern "C" fn ee_ge_mat_texture(p: *const EeGeMat, screen: c_ulong) -
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mat_name(p: *const EeGeMat) -> *mut c_void {
+pub unsafe fn ee_ge_mat_name(p: *const EeGeMat) -> *mut c_void {
     // SAFETY: the caller's contract
     unsafe { (*p).name as *mut c_void }
 }
@@ -280,8 +268,7 @@ pub unsafe extern "C" fn ee_ge_mat_name(p: *const EeGeMat) -> *mut c_void {
 ///
 /// # Safety
 /// `p` is live; `name` is a `UString`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mat_set_name(p: *mut EeGeMat, name: *const c_void) {
+pub unsafe fn ee_ge_mat_set_name(p: *mut EeGeMat, name: *const c_void) {
     // SAFETY: the caller's contract
     unsafe { cppobj::str_assign((*p).name, name as usize) }
 }
@@ -290,8 +277,7 @@ pub unsafe extern "C" fn ee_ge_mat_set_name(p: *mut EeGeMat, name: *const c_void
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mat_color(p: *mut EeGeMat) -> *mut f32 {
+pub unsafe fn ee_ge_mat_color(p: *mut EeGeMat) -> *mut f32 {
     // SAFETY: the caller's contract
     unsafe { (*p).color.as_mut_ptr() }
 }
@@ -300,8 +286,7 @@ pub unsafe extern "C" fn ee_ge_mat_color(p: *mut EeGeMat) -> *mut f32 {
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mat_opacity(p: *const EeGeMat) -> f32 {
+pub unsafe fn ee_ge_mat_opacity(p: *const EeGeMat) -> f32 {
     // SAFETY: the caller's contract
     unsafe { (*p).opacity }
 }
@@ -310,8 +295,7 @@ pub unsafe extern "C" fn ee_ge_mat_opacity(p: *const EeGeMat) -> f32 {
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mat_set_opacity(p: *mut EeGeMat, opacity: f32) {
+pub unsafe fn ee_ge_mat_set_opacity(p: *mut EeGeMat, opacity: f32) {
     // SAFETY: the caller's contract
     unsafe { (*p).opacity = opacity }
 }
@@ -320,8 +304,7 @@ pub unsafe extern "C" fn ee_ge_mat_set_opacity(p: *mut EeGeMat, opacity: f32) {
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mat_get(p: *const EeGeMat, field: EeGeMatField, lod: c_ulong) -> c_ulong {
+pub unsafe fn ee_ge_mat_get(p: *const EeGeMat, field: EeGeMatField, lod: c_ulong) -> c_ulong {
     // SAFETY: the caller's contract
     let m = unsafe { &*p };
     match field {
@@ -339,8 +322,7 @@ pub unsafe extern "C" fn ee_ge_mat_get(p: *const EeGeMat, field: EeGeMatField, l
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mat_set(p: *mut EeGeMat, field: EeGeMatField, lod: c_ulong, value: c_ulong) {
+pub unsafe fn ee_ge_mat_set(p: *mut EeGeMat, field: EeGeMatField, lod: c_ulong, value: c_ulong) {
     // SAFETY: the caller's contract
     let m = unsafe { &mut *p };
     let slot = match field {
@@ -361,8 +343,7 @@ pub unsafe extern "C" fn ee_ge_mat_set(p: *mut EeGeMat, field: EeGeMatField, lod
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mat_size_of(
+pub unsafe fn ee_ge_mat_size_of(
     p: *const EeGeMat,
     object: usize,
     string: usize,
@@ -376,15 +357,7 @@ pub unsafe extern "C" fn ee_ge_mat_size_of(
     };
     // SAFETY: the material's own string
     let name_size = unsafe { cppobj::str_size_of(name) };
-    crate::ge::texture_ffi::ee_ge_material_size_of(
-        object,
-        string,
-        name_size,
-        screens as c_ulong,
-        pointer,
-        lods as c_ulong,
-        ulong,
-    )
+    crate::ge::texture::material_size_of(object, string, name_size, screens as c_ulong, pointer, lods as c_ulong, ulong)
 }
 
 // ---- GEFont
@@ -423,8 +396,7 @@ pub struct EeGeFont {
 ///
 /// # Safety
 /// `host` serves `owner` until `ee_ge_font_destroy`; `name` is a `UString`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_font_new(
+pub unsafe fn ee_ge_font_new(
     host: EeGeObjHostFn,
     owner: *mut c_void,
     name: *const c_void,
@@ -453,8 +425,7 @@ pub unsafe extern "C" fn ee_ge_font_new(
 ///
 /// # Safety
 /// `p` is from `ee_ge_font_new`; it is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_font_destroy(p: *mut EeGeFont) {
+pub unsafe fn ee_ge_font_destroy(p: *mut EeGeFont) {
     // SAFETY: the caller's contract
     let f = unsafe { Box::from_raw(p) };
     // SAFETY: the font's own objects
@@ -471,8 +442,7 @@ pub unsafe extern "C" fn ee_ge_font_destroy(p: *mut EeGeFont) {
 ///
 /// # Safety
 /// `p` is live; `name` is a `UString`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_font_compare(
+pub unsafe fn ee_ge_font_compare(
     p: *const EeGeFont,
     name: *const c_void,
     style: c_ulong,
@@ -492,8 +462,7 @@ pub unsafe extern "C" fn ee_ge_font_compare(
 ///
 /// # Safety
 /// `p` is live; `bitmap` is a font bitmap.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_font_set_bitmap(p: *mut EeGeFont, bitmap: *mut c_void) {
+pub unsafe fn ee_ge_font_set_bitmap(p: *mut EeGeFont, bitmap: *mut c_void) {
     // SAFETY: the caller's contract
     unsafe {
         (*p).bitmap = bitmap as usize;
@@ -505,8 +474,7 @@ pub unsafe extern "C" fn ee_ge_font_set_bitmap(p: *mut EeGeFont, bitmap: *mut c_
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_font_bitmap(p: *const EeGeFont) -> *mut c_void {
+pub unsafe fn ee_ge_font_bitmap(p: *const EeGeFont) -> *mut c_void {
     // SAFETY: the caller's contract
     unsafe { (*p).bitmap as *mut c_void }
 }
@@ -515,8 +483,7 @@ pub unsafe extern "C" fn ee_ge_font_bitmap(p: *const EeGeFont) -> *mut c_void {
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_font_name(p: *const EeGeFont) -> *const c_void {
+pub unsafe fn ee_ge_font_name(p: *const EeGeFont) -> *const c_void {
     // SAFETY: the caller's contract
     unsafe { (*p).name as *const c_void }
 }
@@ -525,8 +492,7 @@ pub unsafe extern "C" fn ee_ge_font_name(p: *const EeGeFont) -> *const c_void {
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_font_os(p: *const EeGeFont) -> *mut c_void {
+pub unsafe fn ee_ge_font_os(p: *const EeGeFont) -> *mut c_void {
     // SAFETY: the caller's contract
     unsafe { (*p).font as *mut c_void }
 }
@@ -535,8 +501,7 @@ pub unsafe extern "C" fn ee_ge_font_os(p: *const EeGeFont) -> *mut c_void {
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_font_value(p: *const EeGeFont, value: EeGeFontValue) -> c_long {
+pub unsafe fn ee_ge_font_value(p: *const EeGeFont, value: EeGeFontValue) -> c_long {
     // SAFETY: the caller's contract
     let f = unsafe { &*p };
     match value {
@@ -569,8 +534,7 @@ pub struct EeGeText {
 ///
 /// # Safety
 /// `host` serves `owner` until `ee_ge_text_destroy`; `font` is a `GEFont`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_text_new(host: EeGeObjHostFn, owner: *mut c_void, font: *mut c_void) -> *mut EeGeText {
+pub unsafe fn ee_ge_text_new(host: EeGeObjHostFn, owner: *mut c_void, font: *mut c_void) -> *mut EeGeText {
     let host = Host { host, owner: owner as usize };
     // SAFETY: the host's contract
     unsafe {
@@ -594,8 +558,7 @@ pub unsafe extern "C" fn ee_ge_text_new(host: EeGeObjHostFn, owner: *mut c_void,
 ///
 /// # Safety
 /// `p` is from `ee_ge_text_new`; it is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_text_destroy(p: *mut EeGeText) {
+pub unsafe fn ee_ge_text_destroy(p: *mut EeGeText) {
     // SAFETY: the caller's contract
     let t = unsafe { Box::from_raw(p) };
     // SAFETY: the text's own objects
@@ -651,8 +614,7 @@ pub unsafe fn text_measure(
 ///
 /// # Safety
 /// `p` and `from` are live and distinct.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_text_assign(p: *mut EeGeText, from: *const EeGeText) {
+pub unsafe fn ee_ge_text_assign(p: *mut EeGeText, from: *const EeGeText) {
     // SAFETY: the caller's contract
     unsafe {
         let host = (*p).host;
@@ -673,8 +635,7 @@ pub unsafe extern "C" fn ee_ge_text_assign(p: *mut EeGeText, from: *const EeGeTe
 ///
 /// # Safety
 /// `p` is live; `font` is a `GEFont`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_text_set_font(p: *mut EeGeText, font: *mut c_void) {
+pub unsafe fn ee_ge_text_set_font(p: *mut EeGeText, font: *mut c_void) {
     // SAFETY: the caller's contract
     unsafe {
         let host = (*p).host;
@@ -689,8 +650,7 @@ pub unsafe extern "C" fn ee_ge_text_set_font(p: *mut EeGeText, font: *mut c_void
 ///
 /// # Safety
 /// `p` is live; `text` is a `UWideString`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_text_set_text(p: *mut EeGeText, text: *const c_void) {
+pub unsafe fn ee_ge_text_set_text(p: *mut EeGeText, text: *const c_void) {
     // SAFETY: the caller's contract
     unsafe {
         cppobj::wstr_assign((*p).text, text as usize);
@@ -737,8 +697,7 @@ pub unsafe fn text_set_c_string(p: *mut EeGeText, text: *const std::ffi::c_char)
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_text_string(p: *const EeGeText) -> *const c_void {
+pub unsafe fn ee_ge_text_string(p: *const EeGeText) -> *const c_void {
     // SAFETY: the caller's contract
     unsafe { (*p).text as *const c_void }
 }
@@ -747,8 +706,7 @@ pub unsafe extern "C" fn ee_ge_text_string(p: *const EeGeText) -> *const c_void 
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_text_font(p: *const EeGeText) -> *mut c_void {
+pub unsafe fn ee_ge_text_font(p: *const EeGeText) -> *mut c_void {
     // SAFETY: the caller's contract
     unsafe { (*p).font as *mut c_void }
 }
@@ -757,8 +715,7 @@ pub unsafe extern "C" fn ee_ge_text_font(p: *const EeGeText) -> *mut c_void {
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_text_color(p: *mut EeGeText, foreground: bool) -> *mut f32 {
+pub unsafe fn ee_ge_text_color(p: *mut EeGeText, foreground: bool) -> *mut f32 {
     // SAFETY: the caller's contract
     unsafe {
         if foreground {
@@ -773,8 +730,7 @@ pub unsafe extern "C" fn ee_ge_text_color(p: *mut EeGeText, foreground: bool) ->
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_text_location(p: *mut EeGeText) -> *mut Ge2DPoint {
+pub unsafe fn ee_ge_text_location(p: *mut EeGeText) -> *mut Ge2DPoint {
     // SAFETY: the caller's contract
     unsafe { &mut (*p).location }
 }
@@ -783,8 +739,7 @@ pub unsafe extern "C" fn ee_ge_text_location(p: *mut EeGeText) -> *mut Ge2DPoint
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_text_extent_of(p: *const EeGeText) -> *const GeRectangle {
+pub unsafe fn ee_ge_text_extent_of(p: *const EeGeText) -> *const GeRectangle {
     // SAFETY: the caller's contract
     unsafe { &(*p).extent }
 }
@@ -793,8 +748,7 @@ pub unsafe extern "C" fn ee_ge_text_extent_of(p: *const EeGeText) -> *const GeRe
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_text_alignment(p: *const EeGeText) -> c_ulong {
+pub unsafe fn ee_ge_text_alignment(p: *const EeGeText) -> c_ulong {
     // SAFETY: the caller's contract
     unsafe { (*p).alignment }
 }
@@ -803,8 +757,7 @@ pub unsafe extern "C" fn ee_ge_text_alignment(p: *const EeGeText) -> c_ulong {
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_text_set_alignment(p: *mut EeGeText, alignment: c_ulong) {
+pub unsafe fn ee_ge_text_set_alignment(p: *mut EeGeText, alignment: c_ulong) {
     // SAFETY: the caller's contract
     unsafe { (*p).alignment = alignment }
 }
@@ -813,8 +766,7 @@ pub unsafe extern "C" fn ee_ge_text_set_alignment(p: *mut EeGeText, alignment: c
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_text_transparent(p: *const EeGeText) -> bool {
+pub unsafe fn ee_ge_text_transparent(p: *const EeGeText) -> bool {
     // SAFETY: the caller's contract
     unsafe { (*p).transparent }
 }
@@ -823,8 +775,7 @@ pub unsafe extern "C" fn ee_ge_text_transparent(p: *const EeGeText) -> bool {
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_text_set_transparent(p: *mut EeGeText, transparent: bool) {
+pub unsafe fn ee_ge_text_set_transparent(p: *mut EeGeText, transparent: bool) {
     // SAFETY: the caller's contract
     unsafe { (*p).transparent = transparent }
 }
@@ -850,8 +801,7 @@ pub struct EeGeWin {
 ///
 /// # Safety
 /// `host` serves `owner` until `ee_ge_win_destroy`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_win_new(
+pub unsafe fn ee_ge_win_new(
     host: EeGeObjHostFn,
     owner: *mut c_void,
     window: *mut c_void,
@@ -876,8 +826,7 @@ pub unsafe extern "C" fn ee_ge_win_new(
 ///
 /// # Safety
 /// `p` is from `ee_ge_win_new`; it is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_win_destroy(p: *mut EeGeWin) {
+pub unsafe fn ee_ge_win_destroy(p: *mut EeGeWin) {
     // SAFETY: the caller's contract
     let w = unsafe { Box::from_raw(p) };
     let _ = w.depth;
@@ -891,8 +840,7 @@ pub unsafe extern "C" fn ee_ge_win_destroy(p: *mut EeGeWin) {
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_win_origin(p: *mut EeGeWin) -> *const Ge2DPoint {
+pub unsafe fn ee_ge_win_origin(p: *mut EeGeWin) -> *const Ge2DPoint {
     // SAFETY: the caller's contract
     unsafe {
         let (host, window) = ((*p).host, (*p).window);
@@ -907,8 +855,7 @@ pub unsafe extern "C" fn ee_ge_win_origin(p: *mut EeGeWin) -> *const Ge2DPoint {
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_win_size(p: *const EeGeWin, height: bool) -> c_ulong {
+pub unsafe fn ee_ge_win_size(p: *const EeGeWin, height: bool) -> c_ulong {
     // SAFETY: the caller's contract
     unsafe {
         if height {
@@ -923,8 +870,7 @@ pub unsafe extern "C" fn ee_ge_win_size(p: *const EeGeWin, height: bool) -> c_ul
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_win_os(p: *const EeGeWin) -> *mut c_void {
+pub unsafe fn ee_ge_win_os(p: *const EeGeWin) -> *mut c_void {
     // SAFETY: the caller's contract
     unsafe { (*p).window as *mut c_void }
 }
@@ -933,8 +879,7 @@ pub unsafe extern "C" fn ee_ge_win_os(p: *const EeGeWin) -> *mut c_void {
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_win_resize(p: *mut EeGeWin, width: c_ulong, height: c_ulong) {
+pub unsafe fn ee_ge_win_resize(p: *mut EeGeWin, width: c_ulong, height: c_ulong) {
     // SAFETY: the caller's contract
     unsafe {
         let (host, window) = ((*p).host, (*p).window);

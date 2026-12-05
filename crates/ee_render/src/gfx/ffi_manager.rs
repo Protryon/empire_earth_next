@@ -76,8 +76,7 @@ static WORLD: std::sync::atomic::AtomicPtr<EeGfxManagerWorld> = std::sync::atomi
 ///
 /// # Safety
 /// `world` lives for the rest of the program.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_manager_world_set(world: *const EeGfxManagerWorld) {
+pub unsafe fn ee_gfx_manager_world_set(world: *const EeGfxManagerWorld) {
     WORLD.store(world as *mut EeGfxManagerWorld, std::sync::atomic::Ordering::Release);
 }
 
@@ -240,7 +239,7 @@ impl ManagerHost for Objects {
 
 /// A load-time effect of a saved kind (the original's Load switch: `effect_kinds.rs`; null for a kind without one).
 fn new_loaded(kind: u32) -> EffectPtr {
-    if !crate::gfx::effect_kinds::ee_gfx_effect_loadable(kind as i32) {
+    if !crate::gfx::effect_kinds::loadable(kind as i32) {
         return std::ptr::null_mut();
     }
     let e = obj::ee_gfx_effect_new();
@@ -249,8 +248,7 @@ fn new_loaded(kind: u32) -> EffectPtr {
 }
 
 /// A load-time effect of `kind` (null for a kind without one).
-#[no_mangle]
-pub extern "C" fn ee_gfx_effect_new_loaded(kind: u32) -> EffectPtr {
+pub fn ee_gfx_effect_new_loaded(kind: u32) -> EffectPtr {
     new_loaded(kind)
 }
 
@@ -281,7 +279,11 @@ extern "C" fn damaged_destroy(_context: *mut c_void, handle: u32) {
 fn step(e: EffectPtr) -> i32 {
     // SAFETY: a live effect's record
     if unsafe { (*(*e).record).kind } != obj::kind::DAMAGED {
-        return obj::ee_gfx_effect_call(e, crate::gfx::effect_rising::EeGfxEffect3DOp::Step, std::ptr::null_mut());
+        return crate::gfx::effect_obj::ee_gfx_effect_call_arg(
+            e,
+            crate::gfx::effect_rising::EeGfxEffect3DOp::Step,
+            std::ptr::null_mut(),
+        );
     }
     let tick = (mworld().damaged_tick)(e);
     let host = crate::gfx::ffi_effect::EeGfxDamagedHost {
@@ -366,8 +368,7 @@ fn goal_host() -> EeGfxGoalHost {
 // ---- the C interface
 
 /// A new manager: no effects, no queued destructions, no markers (`EEEffectManager`'s constructor).
-#[no_mangle]
-pub extern "C" fn ee_gfx_manager_new() -> *mut EeGfxEffectManager {
+pub fn ee_gfx_manager_new() -> *mut EeGfxEffectManager {
     Box::into_raw(Box::new(EeGfxEffectManager {
         store: EffectStore::new(),
         goals: crate::gfx::goal_markers::ee_gfx_goals_new(),
@@ -379,8 +380,7 @@ pub extern "C" fn ee_gfx_manager_new() -> *mut EeGfxEffectManager {
 ///
 /// # Safety
 /// `m` is null or a live manager, not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_manager_free(m: *mut EeGfxEffectManager) {
+pub unsafe fn ee_gfx_manager_free(m: *mut EeGfxEffectManager) {
     if m.is_null() {
         return;
     }
@@ -427,8 +427,7 @@ pub(crate) fn create(m: *mut EeGfxEffectManager, args: &EeGfxEffectArgs, out_han
 ///
 /// # Safety
 /// `m` is a live manager; `args` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_manager_create(
+pub unsafe fn ee_gfx_manager_create(
     m: *mut EeGfxEffectManager,
     args: *const EeGfxEffectArgs,
     out_handle: *mut u32,
@@ -458,46 +457,39 @@ pub(crate) fn destroy(m: *mut EeGfxEffectManager, handle: u32) {
 }
 
 /// `GetEffect`: the effect under the handle (null: none).
-#[no_mangle]
-pub extern "C" fn ee_gfx_manager_find(m: *mut EeGfxEffectManager, handle: u32) -> EffectPtr {
+pub fn ee_gfx_manager_find(m: *mut EeGfxEffectManager, handle: u32) -> EffectPtr {
     find(m, handle)
 }
 
 /// `DestroyEffect`: the handle queued for the next update.
-#[no_mangle]
-pub extern "C" fn ee_gfx_manager_destroy(m: *mut EeGfxEffectManager, handle: u32) {
+pub fn ee_gfx_manager_destroy(m: *mut EeGfxEffectManager, handle: u32) {
     destroy(m, handle)
 }
 
 /// The effect list's first effect (newest first; null: none).
-#[no_mangle]
-pub extern "C" fn ee_gfx_manager_first(m: *const EeGfxEffectManager) -> EffectPtr {
+pub fn ee_gfx_manager_first(m: *const EeGfxEffectManager) -> EffectPtr {
     ep(store_of(m).head())
 }
 
 /// The effect after `e` in the list (null: none).
-#[no_mangle]
-pub extern "C" fn ee_gfx_manager_next(m: *const EeGfxEffectManager, e: EffectPtr) -> EffectPtr {
+pub fn ee_gfx_manager_next(m: *const EeGfxEffectManager, e: EffectPtr) -> EffectPtr {
     ep(store_of(m).next(e as effect_store::EffectPtr))
 }
 
 /// The index's size, or the destruction queue's.
-#[no_mangle]
-pub extern "C" fn ee_gfx_manager_count(m: *const EeGfxEffectManager, destroyed: bool) -> u32 {
+pub fn ee_gfx_manager_count(m: *const EeGfxEffectManager, destroyed: bool) -> u32 {
     let s = store_of(m);
     (if destroyed { s.destroyed_len() } else { s.count() }) as u32
 }
 
 /// `ClearEffects`: every effect, in handle order, released, removed and unindexed.
-#[no_mangle]
-pub extern "C" fn ee_gfx_manager_clear(m: *mut EeGfxEffectManager) {
+pub fn ee_gfx_manager_clear(m: *mut EeGfxEffectManager) {
     effect_manager::clear(&mut Store(m), &mut Objects::of(m))
 }
 
 /// `RepairPointers`: each effect's, dropping those whose unit is gone or that are above the detail setting; the
 /// first other error.
-#[no_mangle]
-pub extern "C" fn ee_gfx_manager_repair(m: *mut EeGfxEffectManager) -> i32 {
+pub fn ee_gfx_manager_repair(m: *mut EeGfxEffectManager) -> i32 {
     effect_manager::repair(&mut Store(m), &mut Objects::of(m))
 }
 
@@ -505,8 +497,7 @@ pub extern "C" fn ee_gfx_manager_repair(m: *mut EeGfxEffectManager) -> i32 {
 ///
 /// # Safety
 /// `m` is a live manager; `file` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_manager_load(
+pub unsafe fn ee_gfx_manager_load(
     m: *mut EeGfxEffectManager,
     file: *const EeGfxEffectFile,
     major: u32,
@@ -521,8 +512,7 @@ pub unsafe extern "C" fn ee_gfx_manager_load(
 ///
 /// # Safety
 /// `m` is a live manager; `file` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_manager_save(
+pub unsafe fn ee_gfx_manager_save(
     m: *mut EeGfxEffectManager,
     file: *const EeGfxEffectFile,
     major: u32,
@@ -535,16 +525,14 @@ pub unsafe extern "C" fn ee_gfx_manager_save(
 
 /// `Update`: the goal markers, the queued destructions, every effect's step (removing those that finish), then the
 /// TEST ONLY captures (EFMU, EFST).
-#[no_mangle]
-pub extern "C" fn ee_gfx_manager_update(m: *mut EeGfxEffectManager) {
+pub fn ee_gfx_manager_update(m: *mut EeGfxEffectManager) {
     effect_manager::update(&mut Store(m), &mut Objects::of(m));
     capture_manager(m);
     capture_states(m);
 }
 
 /// `ReplaceUnit`: every effect on `old` moves to `new`.
-#[no_mangle]
-pub extern "C" fn ee_gfx_manager_replace_unit(m: *mut EeGfxEffectManager, old: u64, new: u64) {
+pub fn ee_gfx_manager_replace_unit(m: *mut EeGfxEffectManager, old: u64, new: u64) {
     let mut e = ee_gfx_manager_first(m);
     while !e.is_null() {
         obj::ee_gfx_effect_replace_unit(e, old, new);
@@ -553,14 +541,7 @@ pub extern "C" fn ee_gfx_manager_replace_unit(m: *mut EeGfxEffectManager, old: u
 }
 
 /// `ElevationChanged`: every effect told that the terrain changed in the rectangle (the next one taken first).
-#[no_mangle]
-pub extern "C" fn ee_gfx_manager_elevation_changed(
-    m: *mut EeGfxEffectManager,
-    left: i64,
-    top: i64,
-    right: i64,
-    bottom: i64,
-) {
+pub fn ee_gfx_manager_elevation_changed(m: *mut EeGfxEffectManager, left: i64, top: i64, right: i64, bottom: i64) {
     let mut e = ee_gfx_manager_first(m);
     while !e.is_null() {
         let next = ee_gfx_manager_next(m, e);
@@ -648,13 +629,7 @@ fn capture_states(m: *mut EeGfxEffectManager) {
     let bytes = memory_bytes(&file);
     (w.memory_file_free)(file.context);
     let hash = fnv(FNV_START, &bytes);
-    let words = [
-        crate::gfx::ffi_effect::ee_gfx_effect_random_seed(),
-        count,
-        bytes.len() as u32,
-        hash as u32,
-        (hash >> 32) as u32,
-    ];
+    let words = [crate::gfx::effect_state::random_seed(), count, bytes.len() as u32, hash as u32, (hash >> 32) as u32];
     commit(EFST, &words, &[]);
 }
 

@@ -14,7 +14,7 @@ use std::sync::Mutex;
 use ee_base::math::types::{GeRectangle, GeVector};
 use ee_render::ge::viewport::GeViewport;
 use ee_render::gfx::effects::EeGfxColor;
-use ee_render::gfx::ffi::{ee_gfx_minimap_transforms, ee_gfx_minimap_view};
+use ee_render::gfx::ffi::ee_gfx_minimap_view;
 use ee_sim::units::uu_ffi::ee_units_uu_cloaked_enemy;
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 
@@ -261,8 +261,7 @@ fn call(mm: P, what: u32, item: Option<&EeAppMiniMapItem>, x: c_long, y: c_long,
 // ---- the methods
 
 /// EEMiniMap's constructor's body: the Rust half, the map attached if given, the terrain light.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_minimap_construct(mm: *mut c_void, map: *mut c_void) {
+pub fn ee_gamecpp_minimap_construct(mm: *mut c_void, map: *mut c_void) {
     let mm = mm as P;
     let t = mini(mm);
     t.mRust = Box::into_raw(Box::default());
@@ -283,7 +282,6 @@ pub extern "C" fn ee_gamecpp_minimap_construct(mm: *mut c_void, map: *mut c_void
 }
 
 /// AddDoppelganger (4) and RemoveDoppelganger (5): a building image's dot (a wall's next three segments too).
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_minimap_doppelganger(
     mm: *mut c_void,
     d: *mut c_void,
@@ -297,7 +295,6 @@ pub extern "C" fn ee_gamecpp_minimap_doppelganger(
 }
 
 /// MoveUnit: a unit's dot between cells (-10000: off the map).
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_minimap_move_unit(
     mm: *mut c_void,
     unit: *mut c_void,
@@ -311,14 +308,12 @@ pub extern "C" fn ee_gamecpp_minimap_move_unit(
 }
 
 /// CountCellOff (0) and CountCellOn (1).
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_minimap_count_cell(mm: *mut c_void, x: c_long, y: c_long, on: bool) {
     call(mm as P, on as u32, None, x, y, 0, 0);
 }
 
 /// UpdateWorldTexture: the 64 x 64 unit layer copied into the world texture and locked again.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_minimap_update_world_texture(mm: *mut c_void) {
+pub fn ee_gamecpp_minimap_update_world_texture(mm: *mut c_void) {
     let m = mm as P;
     let mut r = GeRectangle { left: 0.0, right: 64.0, top: 0.0, bottom: 64.0 };
     h(O::MmUnitUnlock, m, &[]);
@@ -327,8 +322,7 @@ pub extern "C" fn ee_gamecpp_minimap_update_world_texture(mm: *mut c_void) {
 }
 
 /// LockUnitLayer: the unit layer locked, its pixels to the Rust half.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_minimap_lock_unit_layer(mm: *mut c_void) {
+pub fn ee_gamecpp_minimap_lock_unit_layer(mm: *mut c_void) {
     let m = mm as P;
     h(O::MmUnitLock, m, &[]);
     let pixels = hp(O::MmUnitMemory, m, &[]);
@@ -345,14 +339,13 @@ pub extern "C" fn ee_gamecpp_minimap_lock_unit_layer(mm: *mut c_void) {
 
 /// SetMap: the map/pixel and map/cell transformations (rotated 45 degrees, centred), the map size of one pixel, the
 /// mini map redrawn (ee_gfx minimap.rs).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_minimap_set_map(mm: *mut c_void, map: *mut c_void) {
+pub fn ee_gamecpp_minimap_set_map(mm: *mut c_void, map: *mut c_void) {
     let m = mm as P;
     let mm_ = mini(m);
     mm_.mL12174 = map.cast();
     // SAFETY: the map's record
     let r = unsafe { *super::map::map_rts(map as P) };
-    let t = ee_gfx_minimap_transforms(r.mL195610 as i32, r.mL195614 as i32, r.mSize as i32);
+    let t = ee_render::gfx::minimap::transforms(r.mL195610 as i32, r.mL195614 as i32, r.mSize as i32);
     mm_.mMapToPixel = t.map_to_pixel;
     mm_.mPixelToMap = t.pixel_to_map;
     mm_.mMapToCell = t.map_to_cell;
@@ -373,8 +366,7 @@ pub extern "C" fn ee_gamecpp_minimap_set_map(mm: *mut c_void, map: *mut c_void) 
 }
 
 /// Redraw: the unit layer and every dot cleared, every tile's sight and contents read again (ee_app minimap.rs).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_minimap_redraw(mm: *mut c_void) {
+pub fn ee_gamecpp_minimap_redraw(mm: *mut c_void) {
     let m = mm as P;
     let map = super::map::world_map();
     if map == 0 {
@@ -390,8 +382,7 @@ pub extern "C" fn ee_gamecpp_minimap_redraw(mm: *mut c_void) {
 }
 
 /// Recolor: every player's dots in their current colours (units in the player colour, buildings in the shade).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_minimap_recolor(mm: *mut c_void) {
+pub fn ee_gamecpp_minimap_recolor(mm: *mut c_void) {
     let mut units = [0u16; 17];
     let mut colors = [0u16; 17];
     let players = super::map::num_players() as c_ulong;
@@ -404,8 +395,7 @@ pub extern "C" fn ee_gamecpp_minimap_recolor(mm: *mut c_void) {
 }
 
 /// Refresh: the camera's view trapezoid on the mini map (ee_gfx minimap.rs).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_minimap_refresh(mm: *mut c_void) {
+pub fn ee_gamecpp_minimap_refresh(mm: *mut c_void) {
     let m = mm as P;
     let viewport = super::rast::game_viewport() as *const GeViewport;
     let orthographic = h(O::MpOrthographic, 0, &[]) != 0;
@@ -435,26 +425,22 @@ fn world() -> *mut c_void {
 // ---- the screens' mini map calls (were EEScreens.cpp's and EEUserInterface.cpp's shims)
 
 /// `gMiniMap`.
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_mini_map() -> usize {
+pub fn ee_screenscpp_mini_map() -> usize {
     world() as usize
 }
 
 /// `gMiniMap->Refresh()`.
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_mini_map_refresh() {
+pub fn ee_screenscpp_mini_map_refresh() {
     ee_gamecpp_minimap_refresh(world());
 }
 
 /// `gMiniMap->RedrawAll()`.
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_mini_map_redraw_all() {
+pub fn ee_screenscpp_mini_map_redraw_all() {
     ee_gamecpp_minimap_redraw_all(world());
 }
 
 /// `gMiniMap->Redraw()`.
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_mini_map_redraw() {
+pub fn ee_screenscpp_mini_map_redraw() {
     ee_gamecpp_minimap_redraw(world());
 }
 
@@ -464,8 +450,7 @@ pub fn count_cell(x: c_long, y: c_long, on: bool) {
 }
 
 /// RedrawAll: every terrain pixel recomputed, the terrain texture flagged changed.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_minimap_redraw_all(mm: *mut c_void) {
+pub fn ee_gamecpp_minimap_redraw_all(mm: *mut c_void) {
     let m = mm as P;
     section(mini(m).mTerrainCriticalSection, true);
     ee_gamecpp_minimap_redraw_pixels(mm, 0, 0x80, 0, 0x80);
@@ -474,14 +459,7 @@ pub extern "C" fn ee_gamecpp_minimap_redraw_all(mm: *mut c_void) {
 }
 
 /// RedrawRect: the terrain pixels covering a map rectangle recomputed, the texture flagged changed.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_minimap_redraw_rect(
-    mm: *mut c_void,
-    left: c_long,
-    right: c_long,
-    bottom: c_long,
-    top: c_long,
-) {
+pub fn ee_gamecpp_minimap_redraw_rect(mm: *mut c_void, left: c_long, right: c_long, bottom: c_long, top: c_long) {
     let m = mm as P;
     section(mini(m).mTerrainCriticalSection, true);
     // SAFETY: the mini map's Rust half
@@ -492,14 +470,7 @@ pub extern "C" fn ee_gamecpp_minimap_redraw_rect(
 }
 
 /// RedrawPixels: each pixel's terrain colour in a texture rectangle (ee_app minimap.rs), MMPX's record.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_minimap_redraw_pixels(
-    mm: *mut c_void,
-    left: c_long,
-    right: c_long,
-    bottom: c_long,
-    top: c_long,
-) {
+pub fn ee_gamecpp_minimap_redraw_pixels(mm: *mut c_void, left: c_long, right: c_long, bottom: c_long, top: c_long) {
     let m = mm as P;
     h(O::MmTerrainLock, m, &[]);
     let bits = hp(O::MmTerrainMemory, m, &[]) as *mut u16;

@@ -1594,8 +1594,7 @@ pub unsafe fn ee_units_pm_step(kind: i32, obj: *mut std::ffi::c_void) {
 /// # Safety
 /// As [`ee_units_pm_step`].
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_pm_step0(kind: i32, obj: *mut std::ffi::c_void) {
+pub unsafe fn ee_units_pm_step0(kind: i32, obj: *mut std::ffi::c_void) {
     let Some(k) = Kind::from_index(kind) else { return };
     with_game_host(|h| {
         let unit = h.view(obj as u64);
@@ -1624,8 +1623,7 @@ static MODELS: [std::ffi::c_long; 12] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
 /// `gPhysicsModels[kind]`: the kind's singleton (an `EEPhysicsModel*`, never written; `EEUnitClass::mPhysicsModel`
 /// points at one), NULL past the twelve.
-#[no_mangle]
-pub extern "C" fn ee_units_pm_model(kind: std::ffi::c_long) -> *mut std::ffi::c_void {
+pub fn ee_units_pm_model(kind: std::ffi::c_long) -> *mut std::ffi::c_void {
     MODELS.get(kind as usize).map_or(std::ptr::null_mut(), |m| m as *const std::ffi::c_long as *mut std::ffi::c_void)
 }
 

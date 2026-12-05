@@ -63,20 +63,17 @@ fn se_unit_call(what: u32, arg: *mut c_void) {
 fn se_unit_call(_what: u32, _arg: *mut c_void) {}
 
 /// `EEUIBuildWall()` (`editor`: `EESEUIBuildWall()`).
-#[no_mangle]
-pub extern "C" fn ee_screens_wall_new(editor: bool) -> EeScreensBuildWallFields {
+pub fn ee_screens_wall_new(editor: bool) -> EeScreensBuildWallFields {
     EeScreensBuildWallFields::new(editor)
 }
 
 /// `EEUIBuildGate()` (`editor`: `EESEUIBuildGate()`).
-#[no_mangle]
-pub extern "C" fn ee_screens_gate_new(editor: bool) -> EeScreensBuildGateFields {
+pub fn ee_screens_gate_new(editor: bool) -> EeScreensBuildGateFields {
     EeScreensBuildGateFields::new(editor)
 }
 
 /// `EEUIBuildWall::Cancel` (the main game form leaves the mode) or `EESEUIBuildWall::Cancel` (the unit tab's).
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_wall_cancel(wall: *mut EeScreensBuildWallFields) {
+pub unsafe fn ee_screens_wall_cancel(wall: *mut EeScreensBuildWallFields) {
     // SAFETY: the placement's live record
     unsafe {
         if (*wall).editor {
@@ -89,8 +86,7 @@ pub unsafe extern "C" fn ee_screens_wall_cancel(wall: *mut EeScreensBuildWallFie
 
 /// `EEUIBuildWall::Build` (the main game form's build action builds the wall from the start to the end) or
 /// `EESEUIBuildWall::Build` (the unit tab places it).
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_wall_build(wall: *mut EeScreensBuildWallFields) {
+pub unsafe fn ee_screens_wall_build(wall: *mut EeScreensBuildWallFields) {
     // SAFETY: the placement's live record
     unsafe {
         let w = &*wall;
@@ -103,8 +99,7 @@ pub unsafe extern "C" fn ee_screens_wall_build(wall: *mut EeScreensBuildWallFiel
 }
 
 /// `EEUIBuildGate::Cancel` or `EESEUIBuildGate::Cancel`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_gate_cancel(gate: *mut EeScreensBuildGateFields) {
+pub unsafe fn ee_screens_gate_cancel(gate: *mut EeScreensBuildGateFields) {
     // SAFETY: the placement's live record
     unsafe {
         if (*gate).editor {
@@ -116,8 +111,7 @@ pub unsafe extern "C" fn ee_screens_gate_cancel(gate: *mut EeScreensBuildGateFie
 }
 
 /// `EEUIBuildGate::Build(location, direction)` (the main game form's build action) or `EESEUIBuildGate::Build`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_gate_build(gate: *mut EeScreensBuildGateFields, x: f32, y: f32, direction: i32) {
+pub unsafe fn ee_screens_gate_build(gate: *mut EeScreensBuildGateFields, x: f32, y: f32, direction: i32) {
     // SAFETY: the placement's live record
     unsafe {
         if (*gate).editor {

@@ -625,8 +625,7 @@ pub mod game {
     ///
     /// # Safety
     /// The objects are live, on the simulation thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_ucb_gate(
+    pub unsafe fn ee_units_ucb_gate(
         what: i32,
         class: *mut c_void,
         unit: *mut c_void,

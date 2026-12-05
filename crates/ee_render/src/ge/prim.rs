@@ -259,8 +259,7 @@ impl EeGePrim {
 ///
 /// # Safety
 /// `host` serves `owner` until `ee_ge_prim_destroy`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_prim_new(host: EeGeBmpHostFn, owner: *mut c_void, kind: EeGePrimKind) -> *mut EeGePrim {
+pub unsafe fn ee_ge_prim_new(host: EeGeBmpHostFn, owner: *mut c_void, kind: EeGePrimKind) -> *mut EeGePrim {
     // SAFETY: the caller's contract
     unsafe { EeGePrim::create(host, owner as usize, kind) }
 }
@@ -269,8 +268,7 @@ pub unsafe extern "C" fn ee_ge_prim_new(host: EeGeBmpHostFn, owner: *mut c_void,
 ///
 /// # Safety
 /// As `ee_ge_prim_new`; the pointers are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_prim_new_line(
+pub unsafe fn ee_ge_prim_new_line(
     host: EeGeBmpHostFn,
     owner: *mut c_void,
     start: *const Ge2DPoint,
@@ -287,8 +285,7 @@ pub unsafe extern "C" fn ee_ge_prim_new_line(
 ///
 /// # Safety
 /// `p` is live (freed).
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_prim_destroy(p: *mut EeGePrim) {
+pub unsafe fn ee_ge_prim_destroy(p: *mut EeGePrim) {
     // SAFETY: the caller's contract
     unsafe { EeGePrim::destroy(p) }
 }
@@ -298,8 +295,7 @@ pub unsafe extern "C" fn ee_ge_prim_destroy(p: *mut EeGePrim) {
 ///
 /// # Safety
 /// `p` is live; `arg` points at what `op` reads or writes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_prim_vertex(p: *mut EeGePrim, op: EeGeBmpOp, i: c_ulong, arg: *mut c_void) {
+pub unsafe fn ee_ge_prim_vertex(p: *mut EeGePrim, op: EeGeBmpOp, i: c_ulong, arg: *mut c_void) {
     // SAFETY: the caller's contract
     unsafe { EeGePrim::vertex(p, op, i as usize, arg) };
 }
@@ -308,8 +304,7 @@ pub unsafe extern "C" fn ee_ge_prim_vertex(p: *mut EeGePrim, op: EeGeBmpOp, i: c
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_prim_opacity(p: *mut EeGePrim, i: c_ulong) -> f32 {
+pub unsafe fn ee_ge_prim_opacity(p: *mut EeGePrim, i: c_ulong) -> f32 {
     // SAFETY: the caller's contract
     unsafe {
         let vertices = pr(p).vertices;
@@ -321,8 +316,7 @@ pub unsafe extern "C" fn ee_ge_prim_opacity(p: *mut EeGePrim, i: c_ulong) -> f32
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_prim_set_opacity(p: *mut EeGePrim, i: c_ulong, opacity: f32) {
+pub unsafe fn ee_ge_prim_set_opacity(p: *mut EeGePrim, i: c_ulong, opacity: f32) {
     // SAFETY: the caller's contract
     unsafe { EeGePrim::set_opacity(p, i as usize, opacity) }
 }
@@ -331,8 +325,7 @@ pub unsafe extern "C" fn ee_ge_prim_set_opacity(p: *mut EeGePrim, i: c_ulong, op
 ///
 /// # Safety
 /// `p` is live; `point` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_prim_set_xy(p: *mut EeGePrim, i: c_ulong, point: *const Ge2DPoint) {
+pub unsafe fn ee_ge_prim_set_xy(p: *mut EeGePrim, i: c_ulong, point: *const Ge2DPoint) {
     // SAFETY: the caller's contract
     unsafe {
         let point = Ge3DPoint { x: (*point).x, y: (*point).y, z: 0.0 };
@@ -344,8 +337,7 @@ pub unsafe extern "C" fn ee_ge_prim_set_xy(p: *mut EeGePrim, i: c_ulong, point: 
 ///
 /// # Safety
 /// `p` is live; `out` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_prim_xy(p: *mut EeGePrim, i: c_ulong, out: *mut Ge2DPoint) {
+pub unsafe fn ee_ge_prim_xy(p: *mut EeGePrim, i: c_ulong, out: *mut Ge2DPoint) {
     // SAFETY: the caller's contract
     unsafe {
         let mut point = Ge3DPoint::default();
@@ -359,8 +351,7 @@ pub unsafe extern "C" fn ee_ge_prim_xy(p: *mut EeGePrim, i: c_ulong, out: *mut G
 ///
 /// # Safety
 /// `p` is live; `texture` a texture or NULL.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_prim_set_texture(p: *mut EeGePrim, texture: *mut c_void, screen: c_ulong) {
+pub unsafe fn ee_ge_prim_set_texture(p: *mut EeGePrim, texture: *mut c_void, screen: c_ulong) {
     // SAFETY: the caller's contract
     unsafe { EeGePrim::set_texture(p, texture as usize, screen) }
 }
@@ -369,8 +360,7 @@ pub unsafe extern "C" fn ee_ge_prim_set_texture(p: *mut EeGePrim, texture: *mut 
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_prim_texture(p: *const EeGePrim, screen: c_ulong) -> *mut c_void {
+pub unsafe fn ee_ge_prim_texture(p: *const EeGePrim, screen: c_ulong) -> *mut c_void {
     // SAFETY: the caller's contract
     let prim = unsafe { &*p };
     prim.textures.get(screen as usize).copied().unwrap_or(0) as *mut c_void
@@ -380,8 +370,7 @@ pub unsafe extern "C" fn ee_ge_prim_texture(p: *const EeGePrim, screen: c_ulong)
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_prim_vertices(p: *const EeGePrim) -> *mut c_void {
+pub unsafe fn ee_ge_prim_vertices(p: *const EeGePrim) -> *mut c_void {
     // SAFETY: the caller's contract
     unsafe { (*p).vertices as *mut c_void }
 }
@@ -390,8 +379,7 @@ pub unsafe extern "C" fn ee_ge_prim_vertices(p: *const EeGePrim) -> *mut c_void 
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_prim_rectangle(p: *const EeGePrim) -> *const GeRectangle {
+pub unsafe fn ee_ge_prim_rectangle(p: *const EeGePrim) -> *const GeRectangle {
     // SAFETY: the caller's contract
     unsafe { &(*p).rectangle }
 }
@@ -400,8 +388,7 @@ pub unsafe extern "C" fn ee_ge_prim_rectangle(p: *const EeGePrim) -> *const GeRe
 ///
 /// # Safety
 /// `p` is live; `rectangle` is valid or NULL.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_prim_place(p: *mut EeGePrim, rectangle: *const GeRectangle, rotation: f32) {
+pub unsafe fn ee_ge_prim_place(p: *mut EeGePrim, rectangle: *const GeRectangle, rotation: f32) {
     // SAFETY: the caller's contract
     unsafe {
         if rectangle.is_null() {
@@ -417,8 +404,7 @@ pub unsafe extern "C" fn ee_ge_prim_place(p: *mut EeGePrim, rectangle: *const Ge
 ///
 /// # Safety
 /// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_prim_set_depths(p: *mut EeGePrim, z: *const [f32; 4]) {
+pub unsafe fn ee_ge_prim_set_depths(p: *mut EeGePrim, z: *const [f32; 4]) {
     // SAFETY: the caller's contract
     unsafe {
         let mut points = [Ge3DPoint::default(); 4];
@@ -439,8 +425,7 @@ pub unsafe extern "C" fn ee_ge_prim_set_depths(p: *mut EeGePrim, z: *const [f32;
 ///
 /// # Safety
 /// `p` is live; the pointers before the first NULL are valid for `op`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_prim_vertices4(
+pub unsafe fn ee_ge_prim_vertices4(
     p: *mut EeGePrim,
     op: EeGeBmpOp,
     a: *const c_void,
@@ -458,8 +443,7 @@ pub unsafe extern "C" fn ee_ge_prim_vertices4(
 ///
 /// # Safety
 /// `p` is live; the pointers before the first NULL are valid for writes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_prim_opacities(p: *mut EeGePrim, a: *mut f32, b: *mut f32, c: *mut f32, d: *mut f32) {
+pub unsafe fn ee_ge_prim_opacities(p: *mut EeGePrim, a: *mut f32, b: *mut f32, c: *mut f32, d: *mut f32) {
     for (i, out) in [a, b, c, d].into_iter().take_while(|v| !v.is_null()).enumerate() {
         // SAFETY: the caller's contract
         unsafe { *out = ee_ge_prim_opacity(p, i as c_ulong) };
@@ -470,8 +454,7 @@ pub unsafe extern "C" fn ee_ge_prim_opacities(p: *mut EeGePrim, a: *mut f32, b: 
 ///
 /// # Safety
 /// `p` is live with at least `count` vertices.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_prim_set_opacities(p: *mut EeGePrim, count: c_ulong, a: f32, b: f32, c: f32, d: f32) {
+pub unsafe fn ee_ge_prim_set_opacities(p: *mut EeGePrim, count: c_ulong, a: f32, b: f32, c: f32, d: f32) {
     for (i, opacity) in [a, b, c, d].into_iter().take(count as usize).enumerate() {
         // SAFETY: the caller's contract
         unsafe { EeGePrim::set_opacity(p, i, opacity) };
@@ -482,8 +465,7 @@ pub unsafe extern "C" fn ee_ge_prim_set_opacities(p: *mut EeGePrim, count: c_ulo
 ///
 /// # Safety
 /// `p` and `from` are live rhombi.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_prim_assign(p: *mut EeGePrim, from: *const EeGePrim) {
+pub unsafe fn ee_ge_prim_assign(p: *mut EeGePrim, from: *const EeGePrim) {
     // SAFETY: the caller's contract
     unsafe {
         let (vertices, source) = (pr(p).vertices, (*from).vertices);

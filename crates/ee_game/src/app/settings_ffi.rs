@@ -52,7 +52,6 @@ impl Config for PlatConfig {
 ///
 /// # Safety
 /// `out` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_app_settings_default(out: *mut EeAppSettingsFields) {
+pub unsafe fn ee_app_settings_default(out: *mut EeAppSettingsFields) {
     unsafe { *out = EeAppSettingsFields::default() };
 }

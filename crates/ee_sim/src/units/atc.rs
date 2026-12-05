@@ -1032,8 +1032,7 @@ pub fn host_update(p: *mut EeUnitsAtc) {
 ///
 /// # Safety
 /// `p` is a live state and `airport` a live complex unit.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_atc_remove_airport(p: *mut EeUnitsAtc, airport: Unit) {
+pub unsafe fn ee_units_atc_remove_airport(p: *mut EeUnitsAtc, airport: Unit) {
     remove_airport(AtcRef(p), &mut host(), airport);
 }
 /// `GetChecksum()` (the out-of-sync checksum)

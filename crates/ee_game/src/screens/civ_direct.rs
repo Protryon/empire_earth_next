@@ -481,9 +481,7 @@ pub(crate) fn civh_first_unit(player: i32) -> usize {
 /// `ee_units_ub_body(EE_UNITS_UB_DO_RECOMPUTE_AREA_EFFECTS, gWorld.mPlayers[player])` (player/tech round 12: was
 /// EECivilizationBuilder.cpp's shim)
 pub(crate) fn civh_recompute_area_effects(player: i32) {
-    extern "C" {
-        fn ee_units_ub_body(what: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> i64;
-    }
+    use ee_sim::units::uu_body::game::ee_units_ub_body;
     use ee_sim::units::uu_body::EE_UNITS_UB_DO_RECOMPUTE_AREA_EFFECTS;
     // SAFETY: the world's live player, on the simulation thread
     unsafe { ee_units_ub_body(EE_UNITS_UB_DO_RECOMPUTE_AREA_EFFECTS, player_handle(player as i64) as u64, 0, 0, 0, 0) };

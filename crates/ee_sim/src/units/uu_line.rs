@@ -349,8 +349,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// `blocker` points to a pointer, `x` and `y` to longs.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_lf_line_blocked(
+    pub unsafe fn ee_units_lf_line_blocked(
         unit: u64,
         target: u64,
         blocker: *mut u64,

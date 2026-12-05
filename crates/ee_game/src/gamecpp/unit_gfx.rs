@@ -30,7 +30,6 @@ struct EeTurretPart {
 ///
 /// # Safety
 /// `gobj` is a live `EEGraphicObject*`, `anim < 14`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_gobj_model(gobj: *const c_void, anim: usize) -> *mut c_void {
     // SAFETY: gobj_models offset from EeGfxLayout
     unsafe { *((gobj as usize + gfx().gobj_models as usize) as *const *mut c_void).add(anim) }
@@ -40,7 +39,6 @@ pub unsafe extern "C" fn ee_units_gobj_model(gobj: *const c_void, anim: usize) -
 ///
 /// # Safety
 /// `gobj` is a live `EEGraphicObject*`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_gobj_main_model(gobj: *const c_void) -> *mut c_void {
     // SAFETY: gobj_model offset from EeGfxLayout
     unsafe { *((gobj as usize + gfx().gobj_model as usize) as *const *mut c_void) }
@@ -50,7 +48,6 @@ pub unsafe extern "C" fn ee_units_gobj_main_model(gobj: *const c_void) -> *mut c
 ///
 /// # Safety
 /// `gobj` is a live `EEGraphicObject*`, `anim < 14`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_gobj_sound(gobj: *const c_void, which: i32, anim: usize) -> *mut c_void {
     let off = if which == 0 { gfx().gobj_sounds1 } else { gfx().gobj_sounds2 };
     // SAFETY: gobj_sounds1/2 offset from EeGfxLayout
@@ -61,7 +58,6 @@ pub unsafe extern "C" fn ee_units_gobj_sound(gobj: *const c_void, which: i32, an
 ///
 /// # Safety
 /// `gobj` is a live `EEGraphicObject*`, `anim < 14`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_gobj_tag_points(gobj: *const c_void, anim: usize) -> *mut c_void {
     // SAFETY: gobj_tag_points offset from EeGfxLayout
     unsafe { *((gobj as usize + gfx().gobj_tag_points as usize) as *const *mut c_void).add(anim) }
@@ -71,7 +67,6 @@ pub unsafe extern "C" fn ee_units_gobj_tag_points(gobj: *const c_void, anim: usi
 ///
 /// # Safety
 /// `gobj` is a live `EEGraphicObject*`, `part < 14`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_gobj_find_tags(gobj: *const c_void, part: usize, kind: c_long) -> *mut c_void {
     // SAFETY: gobj_tags and gobj_models offsets from EeGfxLayout
     unsafe {
@@ -86,7 +81,6 @@ pub unsafe extern "C" fn ee_units_gobj_find_tags(gobj: *const c_void, part: usiz
 ///
 /// # Safety
 /// `gobj` is a live `EEGraphicObject*`, `out` is writable.
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_gobj_point(gobj: *const c_void, top: bool, out: *mut [f32; 3]) {
     let off = if top { gfx().gobj_top_point } else { gfx().gobj_default_point };
     // SAFETY: gobj_top_point/gobj_default_point offset from EeGfxLayout
@@ -97,7 +91,6 @@ pub unsafe extern "C" fn ee_units_gobj_point(gobj: *const c_void, top: bool, out
 ///
 /// # Safety
 /// `gobj` is a live `EEGraphicObject*`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_gobj_vec_len(gobj: *const c_void, which: i32) -> usize {
     let off = if which == 0 { gfx().gobj_turret_parts } else { gfx().gobj_orbitals };
     // SAFETY: MSVC std::vector<T*> layout {first, last, end}
@@ -115,7 +108,6 @@ pub unsafe extern "C" fn ee_units_gobj_vec_len(gobj: *const c_void, which: i32) 
 ///
 /// # Safety
 /// `gobj` is a live `EEGraphicObject*`, `idx < mTurretParts.size()`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_gobj_turret_part(
     gobj: *const c_void,
     idx: usize,
@@ -139,7 +131,6 @@ pub unsafe extern "C" fn ee_units_gobj_turret_part(
 ///
 /// # Safety
 /// `model` is a live `GEModel*`, `out` is writable.
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_gemod_box_top(model: *const c_void, frame: c_ulong, out: *mut [f32; 3]) {
     // SAFETY: live GEModel and its bounding boxes
     unsafe {
@@ -154,7 +145,6 @@ pub unsafe extern "C" fn ee_units_gemod_box_top(model: *const c_void, frame: c_u
 ///
 /// # Safety
 /// `model` is a live `GEModel*`, `t` is a valid 4x4 transformation.
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_gemod_box_transform_top_z(
     model: *const c_void,
     frame: c_ulong,
@@ -173,7 +163,6 @@ pub unsafe extern "C" fn ee_units_gemod_box_transform_top_z(
 ///
 /// # Safety
 /// `model` is a live `GEModel*`, `out` is writable.
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_gemod_internal_transform(
     model: *const c_void,
     frame: c_ulong,
@@ -191,7 +180,6 @@ pub unsafe extern "C" fn ee_units_gemod_internal_transform(
 ///
 /// # Safety
 /// `model` is a live `GEModel*`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_gemod_parent(model: *const c_void) -> *mut c_void {
     // SAFETY: live GEModel
     unsafe {
@@ -204,7 +192,6 @@ pub unsafe extern "C" fn ee_units_gemod_parent(model: *const c_void) -> *mut c_v
 ///
 /// # Safety
 /// `model` is a live `GEModel*`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_gemod_frame_count(model: *const c_void) -> c_ulong {
     // SAFETY: live GEModel
     unsafe {
@@ -217,7 +204,6 @@ pub unsafe extern "C" fn ee_units_gemod_frame_count(model: *const c_void) -> c_u
 ///
 /// # Safety
 /// `model` is a live `GEModel*`, `out` is writable.
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_gemod_tag_point(
     model: *const c_void,
     idx: c_ulong,

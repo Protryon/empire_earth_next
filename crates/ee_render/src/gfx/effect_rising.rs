@@ -965,7 +965,7 @@ pub fn effect3d_file<H: Effect3DHost, F: EffectFile>(
 ///
 /// # Safety
 /// As `effect3d`.
-unsafe fn rising<H: Effect3DHost, R: Raster>(
+fn rising<H: Effect3DHost, R: Raster>(
     op: EeGfxEffect3DOp,
     r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,

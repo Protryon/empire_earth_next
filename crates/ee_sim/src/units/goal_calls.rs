@@ -54,9 +54,8 @@ pub unsafe fn ee_units_goal_new_io(
 ///
 /// # Safety
 /// As [`ee_units_goal_new_io`].
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_units_goal_new_call(
+pub unsafe fn ee_units_goal_new_call(
     kind: u8,
     arg: bool,
     op: i32,
@@ -73,15 +72,7 @@ pub unsafe extern "C" fn ee_units_goal_new_call(
 
 /// A new goal of a kind made by its operation over a point (`f[0..3]`; the attack-ground goal's
 /// `EE_COMBAT_GOAL_NEW_GROUND`).
-#[no_mangle]
-pub extern "C" fn ee_units_goal_new_point(
-    kind: u8,
-    arg: bool,
-    op: i32,
-    x: f32,
-    y: f32,
-    z: f32,
-) -> *mut EeUnitsGoalBase {
+pub fn ee_units_goal_new_point(kind: u8, arg: bool, op: i32, x: f32, y: f32, z: f32) -> *mut EeUnitsGoalBase {
     let mut io = EeUnitsGoalIo::default();
     io.f[..3].copy_from_slice(&[x, y, z]);
     // SAFETY: a local block; no handles
@@ -95,8 +86,7 @@ pub extern "C" fn ee_units_goal_new_point(
 /// # Safety
 /// `units` a live `std::vector<EEComplexUnit*>`; the handles live.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_goal_new_load(
+pub unsafe fn ee_units_goal_new_load(
     kind: u8,
     arg: bool,
     container: u64,
@@ -255,17 +245,15 @@ pub fn ee_units_location_goal_set_point(goal: u64, x: f32, y: f32, z: f32) {
 }
 
 /// The location goal's point by value (`EEUGRust::GetLocation`).
-#[no_mangle]
-pub extern "C" fn ee_units_location_goal_point(goal: u64) -> Ge3DPoint {
+pub fn ee_units_location_goal_point(goal: u64) -> Ge3DPoint {
     let l = crate::units::location::get(goal).location;
     Ge3DPoint { x: l[0], y: l[1], z: l[2] }
 }
 
 /// `NewLocationGoal(point, arg, forced, face, yaw, auto, state)` (EEUGRust.cpp): a location goal made by its
 /// `EE_UNITS_GOAL_NEW_LOCATION` (the flags in `i`, the point and yaw in `f`).
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub extern "C" fn ee_units_goal_new_location(
+pub fn ee_units_goal_new_location(
     arg: bool,
     x: f32,
     y: f32,

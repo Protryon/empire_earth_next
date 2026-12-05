@@ -4,6 +4,9 @@
 // makes those calls itself through [`crate::direct`], which finds each Rust object by the C++ pointer the op holds.
 // The virtuals (a game class may override them) stay C++ shims. Included by lle_hosts.rs as `chains`.
 
+// the ops that only call (`... * 0`: the C++ case's statement, then 0)
+#![allow(clippy::erasing_op)]
+
 use core::ffi::{c_ulong, c_void};
 
 use crate::bgobj::EeUiBackgroundFields;
@@ -873,11 +876,11 @@ pub(crate) fn tbl_text_fg(o: *mut c_void, a: isize, _b: isize, _c: isize, _d: is
 }
 /// `t->GetStringTableBegin()`.
 pub(crate) fn table_string_begin(t: usize) -> i32 {
-    table(t as Cpp, |t| t.fields.string_table_begin) as i32
+    table(t as Cpp, |t| t.fields.string_table_begin)
 }
 /// `t->GetStringTableEnd()`.
 pub(crate) fn table_string_end(t: usize) -> i32 {
-    table(t as Cpp, |t| t.fields.string_table_end) as i32
+    table(t as Cpp, |t| t.fields.string_table_end)
 }
 /// `UIControlsTable::GetUIControlsTable(index)`.
 pub(crate) fn table_get(index: u32) -> usize {
@@ -899,17 +902,14 @@ use crate::tableobj::{ee_ui_controls_tables, EeUiTablesCall};
 /// # Safety
 /// `file` a live `FSFileSpec`, `m` the live manager.
 pub(crate) unsafe fn db_fonts(file: usize, m: usize) -> core::ffi::c_long {
-    // SAFETY: the contract
-    unsafe {
-        ee_ui_font_tables(
-            EeUiFontsCall::Create,
-            file as isize,
-            m as isize,
-            0,
-            0,
-            Some(crate::lle_hosts::ee_ui_font_table_host),
-        ) as core::ffi::c_long
-    }
+    ee_ui_font_tables(
+        EeUiFontsCall::Create,
+        file as isize,
+        m as isize,
+        0,
+        0,
+        Some(crate::lle_hosts::ee_ui_font_table_host),
+    ) as core::ffi::c_long
 }
 /// `UIForm::Create(*file, m)`.
 ///
@@ -998,8 +998,7 @@ pub(crate) fn db_remove_backgrounds() {
 }
 /// `UIFontTable::DeleteAll()`.
 pub(crate) fn db_remove_fonts() {
-    // SAFETY: no arguments
-    unsafe { ee_ui_font_tables(EeUiFontsCall::DeleteAll, 0, 0, 0, 0, Some(crate::lle_hosts::ee_ui_font_table_host)) };
+    ee_ui_font_tables(EeUiFontsCall::DeleteAll, 0, 0, 0, 0, Some(crate::lle_hosts::ee_ui_font_table_host));
 }
 
 ops! {
@@ -1011,17 +1010,14 @@ ops! {
 
 /// `UIFontTable::CreateClosestFont(a, b)`.
 pub(crate) fn tbl_font_closest(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    // SAFETY: the host contract
-    unsafe {
-        ee_ui_font_tables(
-            EeUiFontsCall::CreateClosestFont,
-            ul(a),
-            ul(b),
-            0,
-            0,
-            Some(crate::lle_hosts::ee_ui_font_table_host),
-        )
-    }
+    ee_ui_font_tables(
+        EeUiFontsCall::CreateClosestFont,
+        ul(a),
+        ul(b),
+        0,
+        0,
+        Some(crate::lle_hosts::ee_ui_font_table_host),
+    )
 }
 
 // ---- the combo box's parts (`PartOf(i)`: the Rust combo box's part `i`, a C++ control)
@@ -1740,17 +1736,14 @@ ops! {
 
 // ---- the forms' managers (LLE/UI round 12): the post-game summary's is Rust-made, its kind word alone
 // (`UIFormManager::mKind`, lle/UIFormManager.h; EEPGSFormManager had no other member); the game's other managers are
-// Rust-made too since round 13, deleted by the game (ee_game screens form_managers.rs)
-extern "C" {
-    fn ee_screens_form_manager_delete(m: usize);
-}
+// Rust-made too since round 13, deleted by the game (ee_game screens form_managers.rs, its manager hook)
 ops! {
     /// The form's manager `a` deleted by its kind (`UIForm::SetFormManager`'s and the form's destructor's).
     form_manager_delete => |o, a, b, f| {
         if a != 0 && *(a as *const usize) == direct::FORM_MANAGER_POST_GAME {
             drop(Box::from_raw(a as *mut usize));
         } else if a != 0 {
-            ee_screens_form_manager_delete(a as usize);
+            (crate::lle_hosts::hooks().form_manager_delete)(a as usize);
         }
         0
     };

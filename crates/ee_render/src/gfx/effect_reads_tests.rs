@@ -302,9 +302,9 @@ fn without_tag_points_the_readers_take_the_units_own_place() {
     a.follow(&mut rec, |_| moved_to = true);
     assert!(moved_to);
     assert_eq!(rec.transformation.m, moved(10.0, 20.0, 1.0));
-    let seed = crate::gfx::ffi_effect::ee_gfx_effect_random_seed();
+    let seed = crate::gfx::effect_state::random_seed();
     assert_eq!(a.spawn_point(5), Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 });
-    assert_eq!(crate::gfx::ffi_effect::ee_gfx_effect_random_seed(), seed, "no random draw without points");
+    assert_eq!(crate::gfx::effect_state::random_seed(), seed, "no random draw without points");
     assert_eq!(a.tag_count(5), 0);
     assert_eq!(ask(&w, &r, 1).tag_count(5), -1);
     assert_eq!(a.vent_count(), 0);

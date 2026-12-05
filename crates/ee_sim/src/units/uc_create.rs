@@ -1041,7 +1041,7 @@ pub fn dispatch<H: UcCreateRust + crate::units::uc_anim::UcRegions + ?Sized>(
 }
 
 #[cfg(not(test))]
-pub(crate) mod game {
+pub mod game {
     use super::*;
     use crate::units::uc_body::game::Game;
     use std::os::raw::c_void;
@@ -1071,9 +1071,8 @@ pub(crate) mod game {
     /// # Safety
     /// `class` is a live `EEUnitClass`, `unit` a live `EEComplexUnit` (or NULL), `f` and `m` NULL or live, on the
     /// simulation thread.
-    #[no_mangle]
     #[allow(clippy::too_many_arguments)]
-    pub unsafe extern "C" fn ee_units_uc_call(
+    pub unsafe fn ee_units_uc_call(
         what: i32,
         class: *mut c_void,
         unit: *mut c_void,
@@ -1095,9 +1094,8 @@ pub(crate) mod game {
     /// # Safety
     /// `class` is a live `EEUnitClass`, `player` a live `EEPlayer`, `map` NULL or the live map, on the simulation
     /// thread.
-    #[no_mangle]
     #[allow(clippy::too_many_arguments)]
-    pub unsafe extern "C" fn ee_units_uc_create_at(
+    pub unsafe fn ee_units_uc_create_at(
         class: *mut c_void,
         player: *mut c_void,
         x: f32,

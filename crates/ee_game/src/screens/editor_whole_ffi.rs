@@ -228,7 +228,7 @@ impl SeeHost for Host {
             return 0;
         }
         use crate::screens::editor_tabsx as tabsx;
-        if let Some(r) = unsafe { tabsx::see(&mut crate::screens::editor_sefmx::cpp, &mut tabsx::seex, op, p, i, f) } {
+        if let Some(r) = tabsx::see(&mut crate::screens::editor_sefmx::cpp, &mut tabsx::seex, op, p, i, f) {
             return r;
         }
         use crate::screens::editor_events as ev;

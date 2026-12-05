@@ -69,8 +69,7 @@ pub unsafe extern "C" fn ee_screens_sepl_free(screen: *mut EeScreensSePlayers) {
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_sepl_new` (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_sepl_call(screen: *const EeScreensSePlayers, what: u32, a: u32, b: u32) -> u32 {
+pub unsafe fn ee_screens_sepl_call(screen: *const EeScreensSePlayers, what: u32, a: u32, b: u32) -> u32 {
     if screen.is_null() {
         return 0;
     }
@@ -99,12 +98,7 @@ pub unsafe extern "C" fn ee_screens_sepl_call(screen: *const EeScreensSePlayers,
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_sepl_new` (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_sepl_control(
-    screen: *const EeScreensSePlayers,
-    row: u32,
-    which: u32,
-) -> *mut c_void {
+pub unsafe fn ee_screens_sepl_control(screen: *const EeScreensSePlayers, row: u32, which: u32) -> *mut c_void {
     if screen.is_null() {
         return core::ptr::null_mut();
     }

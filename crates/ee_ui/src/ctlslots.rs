@@ -420,12 +420,8 @@ pub fn register_drop(f: ControlDropFn) {
 }
 
 /// The destructor's parts of every class of the control (its record `r`) but `UIControl`'s, the most derived first.
-///
-/// # Safety
-/// `r` a live control's record whose C++ object is being destroyed (each part runs once).
-pub unsafe fn drop_kinds(r: *mut EeUiControlFields) {
-    // SAFETY: the contract
-    let (mut k, cpp) = unsafe { (Some((*r).mControlKind), (*r).mCpp) };
+pub fn drop_kinds(r: &mut EeUiControlFields) {
+    let (mut k, cpp) = (Some(r.mControlKind), r.mCpp);
     while let Some(c) = k {
         if c.is_game() {
             if let Some(g) = GAME_DROP.get() {
@@ -443,7 +439,7 @@ pub unsafe fn drop_kinds(r: *mut EeUiControlFields) {
 ///
 /// # Safety
 /// As [`drop_kinds`].
-#[cfg(not(any(test, feature = "no_cpp")))]
+#[cfg(not(test))]
 fn toolkit_drop(k: K, r: *mut EeUiControlFields, cpp: Cpp) {
     use crate::{buttonobj as bo, comboobj as co, editobj as eo, filelistobj as fo, graphobj as go, labelobj as lo};
     use crate::{listobj as li, scrollbarobj as so, sliderobj as sl, statusobj as st};
@@ -472,15 +468,14 @@ fn toolkit_drop(k: K, r: *mut EeUiControlFields, cpp: Cpp) {
         _ => {}
     }
 }
-#[cfg(any(test, feature = "no_cpp"))]
+#[cfg(test)]
 fn toolkit_drop(_k: K, _r: *mut EeUiControlFields, _cpp: Cpp) {}
 
 /// A control's slot (`UIControl`'s once-virtual member) for the C++ members (`UIControl::Slot`).
 ///
 /// # Safety
 /// `r` a live control's record; `f` NULL or four floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_control_slot(
+pub unsafe fn ee_ui_control_slot(
     r: *mut EeUiControlFields,
     slot: EeUiControlSlot,
     a: isize,
@@ -495,8 +490,7 @@ pub unsafe extern "C" fn ee_ui_control_slot(
 ///
 /// # Safety
 /// As [`ee_ui_control_slot`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_control_base_slot(
+pub unsafe fn ee_ui_control_base_slot(
     r: *mut EeUiControlFields,
     base: EeUiControlKind,
     slot: EeUiControlSlot,
@@ -509,7 +503,7 @@ pub unsafe extern "C" fn ee_ui_control_base_slot(
 }
 
 // ---- the toolkit's own callers (lle_cpp.rs; once UIControl.cpp's and UIComboBox.cpp's one-statement shims)
-#[cfg_attr(any(test, feature = "no_cpp"), allow(dead_code))]
+#[cfg_attr(test, allow(dead_code))]
 pub(crate) mod cpp {
     use super::*;
 

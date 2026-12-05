@@ -59,7 +59,7 @@ const _: () = {
 unsafe extern "C" fn ga_delete(object: *mut c_void) {
     let mut b = Box::from_raw(object as *mut EeARustObj);
     #[cfg(not(test))]
-    crate::screens::game_actions_ffi::ee_screens_ga_free(addr_of_mut!(b.fields));
+    crate::screens::game_actions_ffi::ee_screens_ga_free(&mut *addr_of_mut!(b.fields));
     b.detected_name.free();
     b.name.free();
     b.description.free();
@@ -91,7 +91,7 @@ pub(crate) unsafe fn ga_new(kind: u32) -> *mut c_void {
     });
     let p = Box::into_raw(obj);
     #[cfg(not(test))]
-    crate::screens::game_actions_ffi::ee_screens_ga_init(addr_of_mut!((*p).fields), kind);
+    crate::screens::game_actions_ffi::ee_screens_ga_init(&mut *addr_of_mut!((*p).fields), kind);
     #[cfg(test)]
     let _ = kind;
     p.cast()
@@ -135,47 +135,19 @@ unsafe fn set_spec_file_bytes(spec: *mut EeFsSpec, bytes: &[u8]) {
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
-    use core::ffi::{c_char, c_long, c_ulong, c_void};
-    extern "C" {
-        pub fn ee_units_eu_can_gather(
-            unit: *mut c_void,
-            other: *mut c_void,
-            x: i64,
-            y: i64,
-            visible: u8,
-            ignore: u8,
-        ) -> u8;
-        pub fn ee_units_lf_can_heal(unit: u64, target: u64) -> u8;
-        pub fn ee_units_cgq_is_seen_by(unit: u64, player: u64, explored: bool) -> bool;
-        pub fn ee_units_uck_dispatch(
-            row: usize,
-            cls: *mut c_void,
-            unit: *mut c_void,
-            a: u64,
-            b: i64,
-            c: i64,
-            out: *mut f32,
-        ) -> i64;
-        pub fn ee_units_events_next(list: *mut c_void, x: *mut c_long, y: *mut c_long) -> bool;
-        pub fn ee_gfx_geffect_get(index: c_ulong) -> *mut c_void;
-        pub fn ee_gfx_manager_find(m: *mut c_void, handle: u32) -> *mut c_void;
-        pub fn ee_screens_actions_post(action: *mut c_void);
-        pub fn ee_screens_valid_name(text: *const c_char, len: c_ulong) -> bool;
-        pub fn ee_screens_civ_apply_file(file: *const c_char, player: *mut c_void);
-        pub fn ee_units_player_econ(
-            refs: *const c_void,
-            op: u32,
-            obj: *mut c_void,
-            a: c_long,
-            b: c_long,
-            flag: bool,
-            c: i64,
-            d: i64,
-            f: f32,
-            out: *mut c_void,
-        ) -> i64;
-        pub fn ee_fs_mem_save_prefixed(file: *mut c_void, file_obj: *mut c_void) -> i32;
-    }
+    pub(crate) use crate::screens::actions_ffi::ee_screens_actions_post;
+    pub(crate) use crate::screens::civ_whole_ffi::ee_screens_civ_apply_file;
+    pub(crate) use crate::screens::single_player_ffi::ee_screens_valid_name;
+
+    pub(crate) use ee_base::fs::ffi::ee_fs_mem_save_prefixed;
+    pub(crate) use ee_render::gfx::ffi_manager::ee_gfx_manager_find;
+    pub(crate) use ee_render::gfx::geffect_table::ee_gfx_geffect_get;
+    pub(crate) use ee_sim::combat::cg_query::ee_units_cgq_is_seen_by;
+    pub(crate) use ee_sim::units::eu_body::game::ee_units_eu_can_gather;
+    pub(crate) use ee_sim::units::player_econ::game::ee_units_player_econ;
+    pub(crate) use ee_sim::units::player_events::ee_units_events_next;
+    pub(crate) use ee_sim::units::uck_dispatch::game::ee_units_uck_dispatch;
+    pub(crate) use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
 }
 
 #[repr(C)]
@@ -260,7 +232,6 @@ unsafe fn as_complex(p: *mut c_void, is_complex: i64) -> usize {
 
 /// `ee_screenscpp_ga` (was `EEARust.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_screenscpp_ga"]
 #[allow(unused_variables)]
 pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f32) -> i64 {
     use crate::screens::game_actions::*;
@@ -358,7 +329,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
                 let ev_list = *((cur_pl() + core::mem::offset_of!(ee_sim::world::heads::PlayerHead, events))
                     as *const *mut c_void);
                 let xy = i.add(1) as *mut c_long;
-                i64::from(sys::ee_units_events_next(ev_list, xy, xy.add(1)))
+                i64::from(sys::ee_units_events_next(ev_list.cast(), xy, xy.add(1)))
             }
             #[cfg(test)]
             0
@@ -558,9 +529,9 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
                         core::ptr::from_ref(&refs).cast(),
                         ee_sim::units::player_econ::EE_UNITS_ECON_APPLY_IMPROVEMENT,
                         null_mut(),
-                        ut,
-                        (*ga_obj(r)).fields.mImprovement as c_long,
-                        iv(1) != 0,
+                        i64::from(ut),
+                        i64::from((*ga_obj(r)).fields.mImprovement as c_long),
+                        i64::from(iv(1) != 0),
                         0,
                         0,
                         0.0,
@@ -634,7 +605,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             #[cfg(not(test))]
             {
                 let mf = p as *const FsMemoryFileObj;
-                sys::ee_fs_mem_save_prefixed((*mf).state, iv(1) as usize as *mut c_void);
+                sys::ee_fs_mem_save_prefixed((*mf).state.cast(), iv(1) as usize as *mut c_void);
             }
             0
         }

@@ -274,7 +274,7 @@ pub fn run<H: CuMoreHost + ?Sized>(h: &mut H, what: i32, unit: u64, a: i64, b: i
 }
 
 #[cfg(not(test))]
-pub(crate) mod game {
+pub mod game {
     use super::*;
     use crate::units::cu_body::game::Game;
     use std::os::raw::c_void;
@@ -294,8 +294,7 @@ pub(crate) mod game {
     /// # Safety
     /// `unit` is a live `EEComplexUnit`, the outs null or writable, on the simulation thread.
     #[allow(clippy::too_many_arguments)]
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_cu_more(
+    pub unsafe fn ee_units_cu_more(
         what: i32,
         unit: *mut c_void,
         a: i64,

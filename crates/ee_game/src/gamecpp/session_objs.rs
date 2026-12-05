@@ -9,7 +9,7 @@
 //! only a LAN game (the lead's gates) runs.
 
 use std::collections::BTreeMap;
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::{c_ulong, c_void};
 use std::sync::{Mutex, MutexGuard};
 
 use ee_base::ts::{ee_ts_section_free, ee_ts_section_new, EeTsSection};
@@ -41,8 +41,7 @@ fn send_to_slots() -> MutexGuard<'static, BTreeMap<u8, u8>> {
 }
 
 /// EEServer::GetSendToSlot: a lobby slot's network slot, 0xff when none.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_server_send_to_slot(lobby: u8) -> u8 {
+pub fn ee_gamecpp_server_send_to_slot(lobby: u8) -> u8 {
     send_to_slots().get(&lobby).copied().unwrap_or(0xff)
 }
 
@@ -178,8 +177,7 @@ pub fn client_fast_lock(client: P) -> *mut EeTsSection {
 }
 
 /// EEServer's constructor body: the members, the fast selection, the three locks (search, fast selection, attempt).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_server_init(server: *mut c_void) {
+pub fn ee_gamecpp_server_init(server: *mut c_void) {
     let s = server as P;
     // SAFETY: the server's plain tail, no C++ call while written
     unsafe {
@@ -196,8 +194,7 @@ pub extern "C" fn ee_gamecpp_server_init(server: *mut c_void) {
 }
 
 /// EEServer's destructor body: the threads stopped, the three locks released.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_server_drop(server: *mut c_void) {
+pub fn ee_gamecpp_server_drop(server: *mut c_void) {
     let s = server as P;
     ee_net::net::ffi_server::ee_net_sv_stop_threads(super::net::net(server).server);
     let o = server_object(s);
@@ -212,8 +209,7 @@ pub extern "C" fn ee_gamecpp_server_drop(server: *mut c_void) {
 }
 
 /// EEClient's constructor body: the members, the fast selection, the lock.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_client_init(client: *mut c_void) {
+pub fn ee_gamecpp_client_init(client: *mut c_void) {
     let c = client as P;
     // SAFETY: the client's plain tail, no C++ call while written
     unsafe {
@@ -225,8 +221,7 @@ pub extern "C" fn ee_gamecpp_client_init(client: *mut c_void) {
 }
 
 /// EEClient's destructor body.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_client_drop(client: *mut c_void) {
+pub fn ee_gamecpp_client_drop(client: *mut c_void) {
     let c = client as P;
     ee_net::net::ffi_client::ee_net_cl_stop_threads(super::net::net(client).client);
     // SAFETY: the lock the constructor made, not used again
@@ -234,8 +229,7 @@ pub extern "C" fn ee_gamecpp_client_drop(client: *mut c_void) {
 }
 
 /// Allocates zeroed memory for `EEServer`/`EEClient` (shared with `EEServer::operator new` in `EEServer.h`).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_comms_alloc(size: usize) -> *mut c_void {
+pub fn ee_gamecpp_comms_alloc(size: usize) -> *mut c_void {
     // SAFETY: standard C allocator, zeroed
     unsafe { libc::calloc(1, size.max(1)) }
 }
@@ -244,8 +238,7 @@ pub extern "C" fn ee_gamecpp_comms_alloc(size: usize) -> *mut c_void {
 ///
 /// # Safety
 /// `ptr` came from `ee_gamecpp_comms_alloc` (or is NULL) and is not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_comms_free(ptr: *mut c_void) {
+pub unsafe fn ee_gamecpp_comms_free(ptr: *mut c_void) {
     if !ptr.is_null() {
         libc::free(ptr);
     }
@@ -377,8 +370,7 @@ pub unsafe fn comms_delete(comms: *mut c_void) {
 }
 
 /// EEClient::ResetFastSelection.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_client_reset_fast(client: *mut c_void) {
+pub fn ee_gamecpp_client_reset_fast(client: *mut c_void) {
     // SAFETY: the client's plain tail
     unsafe { client_reset_fast(&mut *crate::gamecpp::records::client_fields(client as P)) }
 }
@@ -393,8 +385,7 @@ unsafe extern "C" fn session_host(op: u32, call: *mut EeNetSessCall) -> i64 {
 ///
 /// # Safety
 /// `comms` is the live server or client; `player` and `version` are NULL or live for the call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_session(
+pub unsafe fn ee_gamecpp_session(
     comms: *mut c_void,
     server: bool,
     what: u32,
@@ -545,8 +536,7 @@ pub fn new_player_info(player: P) -> P {
 ///
 /// # Safety
 /// `server` and `player` are live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_server_refuse(server: *mut c_void, player: *mut c_void) {
+pub unsafe fn ee_gamecpp_server_refuse(server: *mut c_void, player: *mut c_void) {
     let (s, p) = (server as P, player as P);
     let slot = fields(p).mSlot as i64;
     let send_to = ee_gamecpp_server_send_to_slot(slot as u8) as i64;
@@ -577,24 +567,8 @@ pub fn send_ping_stat(server: P, player: i64, ping: f32) {
     super::msg_direct::lobby_read_unlock();
 }
 
-/// EEServer::GetFreePlayerSlot: the first world player index below the maximum that holds no player, else 0xff.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_server_free_player_slot(server: *mut c_void) -> u8 {
-    let max = super::net::net(server).sv_get(ee_net::net::ffi_server::EeNetSvGet::MaxPlayers) as u8;
-    free_player_slot(max, |i| crate::gamecpp::records::g_player(i as usize) != 0)
-}
-
-/// EEServer::PlayWarningSound: 1 out of sync, 2 resending.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_server_warning_sound(sound: c_long) {
-    if sound == 1 || sound == 2 {
-        sd::load_sound(if sound == 1 { b"sounds\\OutOfSynch.wav" } else { b"sounds\\Resending.wav" });
-    }
-}
-
 /// EEServer::HandleXferStatus: a file transfer's progress sent for the lobby slot of the network slot.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_server_xfer_status(server: *mut c_void, slot: u8, percent: u8, xfer_id: u32, status: u8) {
+pub fn ee_gamecpp_server_xfer_status(server: *mut c_void, slot: u8, percent: u8, xfer_id: u32, status: u8) {
     let s = server as P;
     let player = lobby_slot(slot) as i64;
     // ProcessLocalUserInput(new NEMRecord(kNetMessageXferStatus, {player, percent, id, status}), kSlotNone)
@@ -605,14 +579,6 @@ pub extern "C" fn ee_gamecpp_server_xfer_status(server: *mut c_void, slot: u8, p
         values.len(),
     );
     super::net::net(s as *const c_void).local_input(message as *mut c_void, 0xff);
-}
-
-/// EEServer::ServerSlot48: message 0x12 posted to the UI thread (two zero parameters).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_server_post_12() {
-    let first: c_long = 0;
-    let second: c_long = 0;
-    sd::ui_thread_post_12(&first as *const c_long as usize, &second as *const c_long as usize);
 }
 
 // ---- the engine's calls out to the game (were NESynchronousServer::GameHost<EEServer>,
@@ -660,8 +626,7 @@ pub fn remove_player(player: u8, booted: bool, out_of_synch: bool, exiting: bool
 ///
 /// # Safety
 /// `server` is the live `EEServer`; the arguments as each op of `EeNetSvOp` says.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_server_game_host(
+pub unsafe fn ee_gamecpp_server_game_host(
     server: *mut c_void,
     op: ee_net::net::ffi_server::EeNetSvOp,
     a: usize,
@@ -719,8 +684,7 @@ pub unsafe extern "C" fn ee_gamecpp_server_game_host(
 ///
 /// # Safety
 /// As [`ee_gamecpp_server_game_host`], with `EeNetMmOp`'s arguments.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_server_mm_host(
+pub unsafe fn ee_gamecpp_server_mm_host(
     server: *mut c_void,
     op: ee_net::net::ffi::EeNetMmOp,
     a: usize,
@@ -755,8 +719,7 @@ pub unsafe extern "C" fn ee_gamecpp_server_mm_host(
 ///
 /// # Safety
 /// `client` is the live `EEClient`; the arguments as each op of `EeNetClOp` says.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_client_game_host(
+pub unsafe fn ee_gamecpp_client_game_host(
     client: *mut c_void,
     op: ee_net::net::ffi_client::EeNetClOp,
     a: usize,

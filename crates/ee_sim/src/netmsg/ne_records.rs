@@ -215,8 +215,7 @@ static BUILDERS: [AtomicUsize; 256] = [const { AtomicUsize::new(0) }; 256];
 
 /// Registers `builder` (NULL: none) for the types `first..=last` (`NEMessage::RegisterKnownMessages` 0x20..0x3c,
 /// `EEMessage::RegisterKnownMessages` 0x41..0xfd).
-#[no_mangle]
-pub extern "C" fn ee_netmsg_register_builder(
+pub fn ee_netmsg_register_builder(
     first: u8,
     last: u8,
     builder: Option<unsafe extern "C" fn(data: *mut u8) -> *mut c_void>,

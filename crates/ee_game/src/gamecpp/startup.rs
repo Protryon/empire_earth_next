@@ -292,8 +292,7 @@ fn stop_physics_timer() {
 }
 
 /// EESetThreadFloatingPoint: the calling thread's FPU at 53-bit precision and round to nearest.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_startup_thread_fp() {
+pub fn ee_gamecpp_startup_thread_fp() {
     if fp::ee_util_fp_precision() != PRECISION_53 {
         fp::ee_util_fp_set_precision(PRECISION_53);
     }
@@ -304,8 +303,7 @@ pub extern "C" fn ee_gamecpp_startup_thread_fp() {
 
 /// EEAttackPlayers: every computer player at war with the player attacks it; with the flag, the others (its allies
 /// and its own computer player) defend it.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_startup_attack_players(player: c_long, flag: u8) {
+pub fn ee_gamecpp_startup_attack_players(player: c_long, flag: u8) {
     let pl = crate::gamecpp::records::g_player(player as usize);
     if pl == 0 {
         return;
@@ -351,8 +349,7 @@ pub extern "C" fn ee_gamecpp_startup_attack_players(player: c_long, flag: u8) {
 
 /// EELoadNetworkSettings: the five campaign checksums from string resources 0x32..0x34, 0x37, 0x36 (a missing
 /// string keeps the value).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_startup_network_settings() {
+pub fn ee_gamecpp_startup_network_settings() {
     let s = Owned::new(O::StrNew, O::StrFree);
     for (k, id) in [0x32i64, 0x33, 0x34, 0x37, 0x36].into_iter().enumerate() {
         if h(O::ResString, s.0, &[id]) == KESE_OK {
@@ -373,8 +370,7 @@ pub extern "C" fn ee_gamecpp_startup_network_settings() {
 
 /// EEInitializePart1: the engine (input, threads, timers) started, the display opened and the graphics, sound,
 /// network, database, game objects and user interface initialised; false (after a message box) when the sound fails.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_startup_part1() -> bool {
+pub fn ee_gamecpp_startup_part1() -> bool {
     let r = register_shutdown(super::entry::release_instance_mutex);
     verify(r == KESE_OK, 796);
     let r = i64::from(ee_base::ts::ee_ts_system_initialize());
@@ -424,8 +420,7 @@ pub extern "C" fn ee_gamecpp_startup_part1() -> bool {
 
 /// EEInitializeGraphics: the texture and model managers, the screen at 640x480, the render states, the render
 /// objects and every UI font; the graphics shutdown registered.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_startup_graphics() {
+pub fn ee_gamecpp_startup_graphics() {
     let resource_name = Owned::new(O::StrNew, O::StrFree);
     let font_name = Owned::new(O::UStrNew, O::UStrFree);
     h(O::NewTextureManager, 0, &[]);
@@ -465,8 +460,7 @@ pub extern "C" fn ee_gamecpp_startup_graphics() {
 
 /// EERegisterPersistents: the saved game's persistent sections (checksum, map, scenario, players, world, effects,
 /// ...) in their order, and the list's shutdown.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_startup_persistents() {
+pub fn ee_gamecpp_startup_persistents() {
     use super::persist_save::{
         PS_TAG_CALAMITIES, PS_TAG_CAMERA, PS_TAG_CHECKSUM, PS_TAG_EFFECTS, PS_TAG_ENVIRONMENT, PS_TAG_MAP,
         PS_TAG_MULTIPLAYER, PS_TAG_PLAYERS, PS_TAG_SCENARIO, PS_TAG_SEED, PS_TAG_WORLD,
@@ -499,8 +493,7 @@ pub(super) fn create_plane_models() {
 
 /// EELoadGameMedia: the status box's icons, the mini map's, the effects', the units', the sky's and the ground
 /// shadows' media.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_startup_load_media() {
+pub fn ee_gamecpp_startup_load_media() {
     game_ui(UI_LOAD_ICONS);
     game_ui(UI_MINIMAP_LOAD_MEDIA);
     create_plane_models();
@@ -511,8 +504,7 @@ pub extern "C" fn ee_gamecpp_startup_load_media() {
 }
 
 /// EEUnloadGameMedia: the same released.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_startup_unload_media() {
+pub fn ee_gamecpp_startup_unload_media() {
     game_ui(UI_UNLOAD_ICONS);
     game_ui(UI_MINIMAP_UNLOAD_MEDIA);
     // SAFETY: the render objects' rasterizer
@@ -524,16 +516,14 @@ pub extern "C" fn ee_gamecpp_startup_unload_media() {
 }
 
 /// EESetDataPaths: the texture, model and sound managers pointed at the data search path.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_startup_set_data_paths() {
+pub fn ee_gamecpp_startup_set_data_paths() {
     super::app_direct::managers_set_path();
     h(O::SoundSetPath, 0, &[]);
 }
 
 /// EEShowSinglePlayerScreen: the data search path (the game's Data folder, behind a Data\data.ssa when one is
 /// present) and the civilization path made, replacing the previous ones.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_startup_data_paths() {
+pub fn ee_gamecpp_startup_data_paths() {
     let archive = Owned::new(O::ArchiveNew, O::ArchiveDelete);
     let archive_file = Owned::new(O::FileSpecNew, O::FxFileSpecDelete);
     let directory = Owned::new(O::FileSpecNew, O::FxFileSpecDelete);
@@ -567,8 +557,7 @@ pub extern "C" fn ee_gamecpp_startup_data_paths() {
 ///
 /// # Safety
 /// `rectangle` is the caller's rectangle.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_startup_game_view(rectangle: *const GeRectangle) {
+pub unsafe fn ee_gamecpp_startup_game_view(rectangle: *const GeRectangle) {
     // SAFETY: the caller's rectangle
     let input = unsafe { *rectangle };
     let mut r = GeRectangle::default();
@@ -592,8 +581,7 @@ pub unsafe extern "C" fn ee_gamecpp_startup_game_view(rectangle: *const GeRectan
 
 /// EEInitializeThreads: the music manager, the mouse pointer, graphics, data preloading and physics threads; their
 /// shutdown registered.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_startup_threads() {
+pub fn ee_gamecpp_startup_threads() {
     h(O::NewMusicManager, 0, &[]);
     verify(crate::gamecpp::globals::have!(gMusicManager), 2006);
     crate::rts::mouse_pointer::create();
@@ -614,8 +602,7 @@ pub extern "C" fn ee_gamecpp_startup_threads() {
 
 /// EESetVideoMode: the screen switched to the mode of that size and depth (optionally the lowest refresh above
 /// 60 Hz), the window resized and both surfaces cleared; nothing when the mode is already active.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_startup_video_mode(width: c_ulong, height: c_ulong, bits: c_ulong, prefer_refresh: bool) {
+pub fn ee_gamecpp_startup_video_mode(width: c_ulong, height: c_ulong, bits: c_ulong, prefer_refresh: bool) {
     let screen = screen();
     let count = h(O::ScreenModeCount, 0, &[screen]) as c_ulong;
     let mut refresh: c_ulong = 0;
@@ -670,8 +657,7 @@ pub extern "C" fn ee_gamecpp_startup_video_mode(width: c_ulong, height: c_ulong,
 }
 
 /// EEStopAllSounds: the music, the ambient sounds (disabled) and every one-shot sound stopped.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_startup_stop_sounds() {
+pub fn ee_gamecpp_startup_stop_sounds() {
     if crate::gamecpp::globals::have!(gMusicManager) {
         h(O::MusicStop, 0, &[]);
     }
@@ -682,8 +668,7 @@ pub extern "C" fn ee_gamecpp_startup_stop_sounds() {
 
 /// EEClearGame: graphics and physics paused, the scene released, the communications deleted, the world and the
 /// game state cleared under the world lock.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_startup_clear_game() {
+pub fn ee_gamecpp_startup_clear_game() {
     pause_graphics();
     stop_physics_timer();
     h(O::GraphicsReleaseScene, 0, &[]);
@@ -702,8 +687,7 @@ pub extern "C" fn ee_gamecpp_startup_clear_game() {
 }
 
 /// EEInitializePart2: the game threads and the saved game's persistent sections.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_startup_part2() {
+pub fn ee_gamecpp_startup_part2() {
     ee_gamecpp_startup_threads();
     ee_gamecpp_startup_thread_fp();
     ee_gamecpp_startup_persistents();
@@ -711,8 +695,7 @@ pub extern "C" fn ee_gamecpp_startup_part2() {
 }
 
 /// EEStartMenuScreen: the menus' screen after start-up (the port plays no intro movies).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_startup_menu_screen() {
+pub fn ee_gamecpp_startup_menu_screen() {
     let screen = screen();
     h(O::WindowRaise, 0, &[]);
     h(O::IsMouseResume, 0, &[]);
@@ -730,8 +713,7 @@ pub extern "C" fn ee_gamecpp_startup_menu_screen() {
 
 /// EEGraphicsShutdown: the models, textures and fonts released, the start-up video mode restored, the game window
 /// destroyed, the render objects and the texture and model managers deleted.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_startup_graphics_shutdown() {
+pub fn ee_gamecpp_startup_graphics_shutdown() {
     h(O::ModelsRemoveAll, 0, &[]);
     for &texture in super::render_object::CLIFF_TEXTURES.lock().unwrap().iter() {
         // SAFETY: a texture the cliff textures referenced
@@ -761,8 +743,7 @@ const THREAD_MESSAGE_QUIT: c_ulong = 0x401;
 ///
 /// # Safety
 /// `thread` is the object's live TSThread, `done` its TSEvent (the Thread System's records).
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_startup_quit_thread(thread: *mut c_void, done: *mut c_void) {
+pub unsafe fn ee_gamecpp_startup_quit_thread(thread: *mut c_void, done: *mut c_void) {
     // SAFETY: the caller's live thread and event
     unsafe {
         ee_base::ts::ee_ts_thread_post(
@@ -779,8 +760,7 @@ pub unsafe extern "C" fn ee_gamecpp_startup_quit_thread(thread: *mut c_void, don
 /// EEShutdownThreads: the physics stopped, the communications and the WON connection deleted, then the physics,
 /// data preloading, graphics and mouse pointer threads shut down and deleted, the music manager and the user
 /// interface deleted.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_startup_shutdown_threads() {
+pub fn ee_gamecpp_startup_shutdown_threads() {
     stop_physics_timer();
     h(O::CommDelete, 0, &[]);
     let won = crate::gamecpp::globals::get!(gWonNet);
@@ -814,8 +794,7 @@ pub extern "C" fn ee_gamecpp_startup_shutdown_threads() {
 /// EEChangeGameScreen: the display made again at the new size (full screen or not): the rasterizer reactivated,
 /// the render states and the camera reset, the mouse, textures, buttons and icons reloaded and the mouse pointer
 /// thread restarted.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_startup_change_screen(width: c_ulong, height: c_ulong, full_screen: bool) {
+pub fn ee_gamecpp_startup_change_screen(width: c_ulong, height: c_ulong, full_screen: bool) {
     let mut origin = [0f32; 2];
     h(O::WindowClientOrigin, 0, &[ptr(&mut origin)]);
     let screen = screen();
@@ -902,9 +881,8 @@ fn rasterizer_count() -> i64 {
 
 /// EEInitializeDisplay: the graphics engine started, the preferred rasterizer picked, the screen, depths and
 /// resolution validated (800x600x16 as the fallback), the game window made and captured.
-#[no_mangle]
 #[inline(never)]
-pub extern "C" fn ee_gamecpp_startup_display() -> bool {
+pub fn ee_gamecpp_startup_display() -> bool {
     let r = h(O::GeInitialize, 0, &[]);
     verify(r == KESE_OK, 3369);
     super::utilities::ee_gamecpp_enumerate_display_devices();
@@ -1003,9 +981,8 @@ pub extern "C" fn ee_gamecpp_startup_display() -> bool {
 /// EEInitializeSounds: the sound engine and the music conductor from the preferences and the sound manager; false
 /// if the sound engine fails. Out of line: the legacy harness's audio guard and result observer name it
 /// (tools/harness/game_session.py, exe_boot.c --audio-entry).
-#[no_mangle]
 #[inline(never)]
-pub extern "C" fn ee_gamecpp_startup_sounds() -> bool {
+pub fn ee_gamecpp_startup_sounds() -> bool {
     if h(O::SeInitialize, 0, &[]) != KESE_OK {
         return false;
     }
@@ -1049,8 +1026,7 @@ pub extern "C" fn ee_gamecpp_startup_sounds() -> bool {
 }
 
 /// EEDeleteSoundManager: the sound manager destroyed, its memory pool logged and freed with its locks.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_startup_delete_sound_manager() {
+pub fn ee_gamecpp_startup_delete_sound_manager() {
     h(O::SoundManagerDestroy, 0, &[]);
     h(O::SoundPoolDump, 0, &[]);
     ee_audio::sound::objects::ee_sound_pool_cleanup();
@@ -1151,8 +1127,7 @@ const TABLES_3: [(Load, i64); 12] = [
 
 /// EEInitializeDatabase: the rules and every db table in start-up order, the user folders (campaigns, saved games,
 /// scenarios, users) made, the ambient sounds loaded, the game pools sized and the database shutdown registered.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_startup_database() {
+pub fn ee_gamecpp_startup_database() {
     super::db_text::ee_gamecpp_db_load_rules(crate::gamecpp::globals::get!(gDataPath));
     let mut k = 0usize;
     for (load, line) in TABLES_1 {
@@ -1228,8 +1203,7 @@ const IDS_CIVILIZATIONS: i64 = 29783;
 const SOUND_HOT_KEY_ALARM: i64 = 0x3c2;
 
 /// EEInitGamePools: the memory pools of the tile unit lists, sounds, doppelgangers and particles.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_startup_game_pools() {
+pub fn ee_gamecpp_startup_game_pools() {
     h(O::TileSetUnitListPool, 0, &[500, 100]);
     h(O::SoundsPoolInit, 0, &[500, 100, 10]);
     h(O::DoppelgangerSetPool, 0, &[500, 100]);
@@ -1238,8 +1212,7 @@ pub extern "C" fn ee_gamecpp_startup_game_pools() {
 
 /// EEInitializeGameObjects: the random maps, the game options, the physics models and sight rings, the mouse, the
 /// unit classes, the UI manager, the AI, the cheat codes and the game timer; their shutdown registered.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_startup_game_objects() {
+pub fn ee_gamecpp_startup_game_objects() {
     ee_sim::rmap::object::ee_rmap_initialize_generators();
     super::options::ee_gamecpp_options_set_defaults(super::records::lobby_options_ptr() as *mut c_void);
     let world = super::records::world_options_ptr(super::records::g_world());
@@ -1281,8 +1254,7 @@ pub extern "C" fn ee_gamecpp_startup_game_objects() {
 
 /// EEDeleteGameObjects: the game timer, the AI, the cheat codes, the UI manager, the mouse and the mini map deleted
 /// and the world and the game state cleared.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_startup_delete_game_objects() {
+pub fn ee_gamecpp_startup_delete_game_objects() {
     // SAFETY: the game timer made at start-up (or null)
     unsafe {
         ee_base::time::ee_time_timer_free(GAME_TIMER.swap(0, Ordering::Relaxed) as *mut ee_base::time::EeTimeTimer)
@@ -1305,7 +1277,6 @@ pub extern "C" fn ee_gamecpp_startup_delete_game_objects() {
 
 /// EEDeleteDatabase: every db table and its media unloaded, the calamity manager and the language resources
 /// deleted, the pools freed.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
     super::app_direct::path_manager_call(3);
     h(O::TileReleaseUnitListPool, 0, &[]);

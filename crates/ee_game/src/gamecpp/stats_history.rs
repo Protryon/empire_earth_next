@@ -112,16 +112,14 @@ unsafe fn shim_out(out: *mut c_void, text: &[u8]) {
 ///
 /// # Safety
 /// `out` is an `EeScreensShimOut` of a live `Vec<u8>`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screenscpp_gt_world_campaign_name(out: *mut c_void) {
+pub unsafe fn ee_screenscpp_gt_world_campaign_name(out: crate::screens::game_cpp::EeScreensShimOut) {
     let name = with(|h| h.campaign_name.clone());
     // SAFETY: the caller's contract
-    unsafe { shim_out(out, &name) };
+    unsafe { shim_out(out.0, &name) };
 }
 
 /// The records' count.
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_gt_record_count() -> u32 {
+pub fn ee_screenscpp_gt_record_count() -> u32 {
     with(|h| h.records.len() as u32)
 }
 
@@ -129,173 +127,141 @@ pub extern "C" fn ee_screenscpp_gt_record_count() -> u32 {
 ///
 /// # Safety
 /// `out` is an `EeScreensShimOut` of a live `Vec<u8>`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screenscpp_gt_record_name(index: u32, out: *mut c_void) {
+pub unsafe fn ee_screenscpp_gt_record_name(index: u32, out: crate::screens::game_cpp::EeScreensShimOut) {
     let name = with(|h| h.records.get(index as usize).map(|r| r.name.clone()).unwrap_or_default());
     // SAFETY: the caller's contract
-    unsafe { shim_out(out, &name) };
+    unsafe { shim_out(out.0, &name) };
 }
 
 /// `gWorld.mStatistics.GetRecords().size() == 1`.
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_ug_one_record() -> bool {
+pub fn ee_screenscpp_ug_one_record() -> bool {
     with(|h| h.records.len() == 1)
 }
 
 // ---- the post-game summary's records and series (post_game_calls.rs; were EEScreens.cpp's)
 
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_pgs_records() -> u32 {
+pub fn ee_screenscpp_pgs_records() -> u32 {
     with(|h| h.records.len() as u32)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_pgs_start_time() -> i32 {
+pub fn ee_screenscpp_pgs_start_time() -> i32 {
     with(|h| h.tail.start_time as i32)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_pgs_end_time() -> i32 {
+pub fn ee_screenscpp_pgs_end_time() -> i32 {
     with(|h| h.tail.end_time as i32)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_pgs_current_record() -> i32 {
+pub fn ee_screenscpp_pgs_current_record() -> i32 {
     with(|h| h.tail.current_record_index as i32)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_pgs_tile_count() -> i32 {
+pub fn ee_screenscpp_pgs_tile_count() -> i32 {
     with(|h| h.tail.tile_count as i32)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_pgs_victory_enabled() -> bool {
+pub fn ee_screenscpp_pgs_victory_enabled() -> bool {
     with(|h| h.tail.victory_enabled)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_pgs_is_scenario() -> bool {
+pub fn ee_screenscpp_pgs_is_scenario() -> bool {
     with(|h| h.tail.is_scenario)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_pgs_is_campaign() -> bool {
+pub fn ee_screenscpp_pgs_is_campaign() -> bool {
     with(|h| h.tail.is_campaign)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_pgs_current_slot() -> u8 {
+pub fn ee_screenscpp_pgs_current_slot() -> u8 {
     with(|h| h.current_slot())
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_pr_red(record: u32) -> f32 {
+pub fn ee_screenscpp_pr_red(record: u32) -> f32 {
     tail(record).color[0]
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_pr_green(record: u32) -> f32 {
+pub fn ee_screenscpp_pr_green(record: u32) -> f32 {
     tail(record).color[1]
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_pr_blue(record: u32) -> f32 {
+pub fn ee_screenscpp_pr_blue(record: u32) -> f32 {
     tail(record).color[2]
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_pr_result(record: u32) -> i32 {
+pub fn ee_screenscpp_pr_result(record: u32) -> i32 {
     tail(record).result as i32
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_pr_team(record: u32) -> u32 {
+pub fn ee_screenscpp_pr_team(record: u32) -> u32 {
     tail(record).team as u32
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_pr_end_time(record: u32) -> u32 {
+pub fn ee_screenscpp_pr_end_time(record: u32) -> u32 {
     tail(record).end_time as u32
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_pr_resource(record: u32, index: u32) -> u32 {
+pub fn ee_screenscpp_pr_resource(record: u32, index: u32) -> u32 {
     tail(record).resources.get(index as usize).map_or(0, |v| *v as u32)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_pr_score(record: u32) -> u32 {
+pub fn ee_screenscpp_pr_score(record: u32) -> u32 {
     tail(record).score as u32
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_pr_economy_score(record: u32) -> u32 {
+pub fn ee_screenscpp_pr_economy_score(record: u32) -> u32 {
     tail(record).economy_score as u32
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_pr_epoch_score(record: u32) -> u32 {
+pub fn ee_screenscpp_pr_epoch_score(record: u32) -> u32 {
     tail(record).epoch_score as u32
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_pr_military_score(record: u32) -> u32 {
+pub fn ee_screenscpp_pr_military_score(record: u32) -> u32 {
     tail(record).military_score as u32
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_pr_tech_score(record: u32) -> u32 {
+pub fn ee_screenscpp_pr_tech_score(record: u32) -> u32 {
     tail(record).tech_score as u32
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_pr_slot(record: u32) -> u8 {
+pub fn ee_screenscpp_pr_slot(record: u32) -> u8 {
     tail(record).slot
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_pr_human(record: u32) -> bool {
+pub fn ee_screenscpp_pr_human(record: u32) -> bool {
     tail(record).is_human
 }
 
 /// `mStatistics.GetValue(series)`: the series' largest value.
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_pr_value(record: u32, index: u32) -> u32 {
+pub fn ee_screenscpp_pr_value(record: u32, index: u32) -> u32 {
     series(record, |s| s.max(index as usize)) as u32
 }
 
 /// `mStatistics.GetLastValue(series)`.
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_pr_last_value(record: u32, index: u32) -> u32 {
+pub fn ee_screenscpp_pr_last_value(record: u32, index: u32) -> u32 {
     series(record, |s| s.last(index as usize)) as u32
 }
 
 /// `mStatistics.CountIncreases(series)`.
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_pr_increases(record: u32, index: u32) -> u32 {
+pub fn ee_screenscpp_pr_increases(record: u32, index: u32) -> u32 {
     series(record, |s| s.count_increases(index as usize)) as u32
 }
 
 /// `mStatistics.GetSeries(series)` kept for the three reads below.
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_pr_series_load(record: u32, index: u32) {
+pub fn ee_screenscpp_pr_series_load(record: u32, index: u32) {
     let points = series(record, |s| s.series.get(index as usize).map(|x| x.points.clone()).unwrap_or_default());
     *SERIES.lock().unwrap_or_else(|e| e.into_inner()) = points;
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_pr_series_count() -> u32 {
+pub fn ee_screenscpp_pr_series_count() -> u32 {
     SERIES.lock().unwrap_or_else(|e| e.into_inner()).len() as u32
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_pr_series_time(index: u32) -> u32 {
+pub fn ee_screenscpp_pr_series_time(index: u32) -> u32 {
     SERIES.lock().unwrap_or_else(|e| e.into_inner()).get(index as usize).map_or(0, |p| p.time as u32)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screenscpp_pr_series_value(index: u32) -> u32 {
+pub fn ee_screenscpp_pr_series_value(index: u32) -> u32 {
     SERIES.lock().unwrap_or_else(|e| e.into_inner()).get(index as usize).map_or(0, |p| p.value as u32)
 }
 

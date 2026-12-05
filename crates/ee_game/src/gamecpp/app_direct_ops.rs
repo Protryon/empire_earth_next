@@ -37,59 +37,38 @@ use crate::screens::fs_direct;
 
 /// cbindgen:ignore
 mod sys {
-    use core::ffi::{c_char, c_long, c_ulong, c_void};
-    extern "C" {
-        pub fn ee_gamecpp_report_load_failure(text: *const c_char, is_failure: bool, checksum: *const c_void);
-        pub fn ee_units_player_rest(player: *mut c_void, what: u32, a: u64, b: i64, c: i64) -> i64;
-        pub fn ee_units_player_virtual(
-            refs: *const c_void,
-            op: i32,
-            obj: *mut c_void,
-            a: i64,
-            b: i64,
-            base: bool,
-        ) -> i64;
-        pub fn ee_screens_aes_load_templates(manager: *mut c_void, file: *mut c_void) -> c_long;
-        pub fn ee_screens_ui_construct(rec: *mut c_void);
-        pub fn ee_screens_ui_destroy(rec: *mut c_void);
-        pub fn ee_rts_minimap_construct(map: *mut c_void, player: *mut c_void, screen: *mut c_void);
-        pub fn ee_rts_minimap_destruct(map: *mut c_void);
-        pub fn ee_scenario_en_manager(m: *mut c_void, op: u32);
-        pub fn ee_scenario_en_round(m: *mut c_void, op: u32, effect: *const c_void, a: c_long, b: c_long);
-        pub fn ee_ui_font_table_host(
-            obj: *mut c_void,
-            op: ee_ui::obj::EeUiOp,
-            a: isize,
-            b: isize,
-            c: isize,
-            d: isize,
-            f: *mut f32,
-        ) -> isize;
-        pub fn ee_netmsg_register_builder(
-            first: u8,
-            last: u8,
-            builder: Option<unsafe extern "C" fn(*mut u8) -> *mut c_void>,
-        );
-        pub fn ee_units_dm_body(what: i32, a: *mut c_void, b: i64, c: i64, d: i64) -> i64;
-        pub fn ee_gamecpp_tech_load_file(tree: *mut c_void, file: *mut c_void) -> c_long;
-        pub fn ee_screens_civm_load(file: usize, kind: i32) -> c_long;
-        pub fn ee_screens_ui_run(ui: *mut c_void) -> c_long;
-        pub fn ee_gamecpp_ps_validate(file: *mut c_void, error: *mut c_void) -> c_long;
-        pub fn ee_campaign_load(campaign: *mut c_void, file: *const c_char, error: *mut c_void, check: bool) -> bool;
-        pub fn ee_screens_ui_post(ui: *const c_void, msg: u32, p1: *mut c_void, p2: *mut c_void) -> i32;
-        pub fn ee_rts_graphics_shutdown(g: *mut c_void);
-        pub fn ee_rts_graphics_set_surface(g: *mut c_void, s: *mut c_void);
-        pub fn ee_rts_mouse_pointer_post(msg: u32, surface: *mut c_void);
-        pub fn ee_gfx_geffect_sort_media(data: *const *mut c_void, size: usize);
-        pub fn gx_game_size(percent: c_ulong, windowed: bool, out_w: *mut c_ulong, out_h: *mut c_ulong);
-        pub fn PlatWindowShow(win: *mut c_void, show: i32);
-        pub fn PlatWindowRaise(win: *mut c_void);
-        pub fn PlatWindowSetFixedSize(win: *mut c_void, fixed: i32);
-        pub fn PlatTextInputStart(win: *mut c_void, x: i32, y: i32, w: i32, h: i32);
-        pub fn PlatWindowGetDisplayLogicalSize(win: *mut c_void, w: *mut i32, h: *mut i32) -> i32;
-        pub fn PlatMessageShow(title: *const c_char, text: *const c_char, flags: u32);
-        pub fn PlatPathGetAttributes(path: *const c_char) -> u32;
-    }
+    pub(crate) use crate::campaign::ee_campaign_load;
+    pub(crate) use crate::gamecpp::persist_save::ee_gamecpp_ps_validate;
+    pub(crate) use crate::gamecpp::utilities::ee_gamecpp_report_load_failure;
+    pub(crate) use crate::rts::graphics::ee_rts_graphics_set_surface;
+    pub(crate) use crate::rts::graphics::ee_rts_graphics_shutdown;
+    pub(crate) use crate::rts::minimap::ffi::ee_rts_minimap_construct;
+    pub(crate) use crate::rts::minimap::ffi::ee_rts_minimap_destruct;
+    pub(crate) use crate::rts::mouse_pointer::ee_rts_mouse_pointer_post;
+    pub(crate) use crate::screens::civ_manager_ffi::ee_screens_civm_load;
+    pub(crate) use crate::screens::civ_whole_ffi::ee_screens_aes_load_templates;
+    pub(crate) use crate::screens::ui_game_ffi::ee_screens_ui_run;
+    pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_construct;
+    pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_destroy;
+    pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_post;
+    pub(crate) use crate::tech_tree::host::ee_gamecpp_tech_load_file;
+
+    pub(crate) use ee_base::plat_core::message::PlatMessageShow;
+    pub(crate) use ee_base::plat_sdl::exports::PlatTextInputStart;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowGetDisplayLogicalSize;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowRaise;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowSetFixedSize;
+    pub(crate) use ee_base::plat_sdl::exports::PlatWindowShow;
+    pub(crate) use ee_base::plat_sys::file::imp::PlatPathGetAttributes;
+    pub(crate) use ee_render::gfx::geffect_table::ee_gfx_geffect_sort_media;
+    pub(crate) use ee_render::gx::ffi::gx_game_size;
+    pub(crate) use ee_sim::netmsg::ne_records::ee_netmsg_register_builder;
+    pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_manager;
+    pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_round;
+    pub(crate) use ee_sim::units::dm_body::game::ee_units_dm_body;
+    pub(crate) use ee_sim::units::player_econ::game::ee_units_player_virtual;
+    pub(crate) use ee_sim::units::player_rest::game::ee_units_player_rest;
+    pub(crate) use ee_ui::lle_hosts::ee_ui_font_table_host;
 }
 
 fn startup(directory: bool) -> *const EeFsString {
@@ -586,7 +565,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::ReportGameLoaded => {
                 let checksum = p + gobj::STATE_CHECKSUM;
-                sys::ee_gamecpp_report_load_failure(c"Game loaded.".as_ptr(), false, checksum as *const c_void);
+                sys::ee_gamecpp_report_load_failure(c"Game loaded.".as_ptr(), false, checksum as *mut c_void);
                 0
             }
             O::PlEffectMedia => {
@@ -678,7 +657,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
 
             // ---- Empire Earth.cpp (EEStartupOp)
             O::WindowHide => {
-                sys::PlatWindowShow(ee_ge_win_os(game_window_rust()), 0);
+                sys::PlatWindowShow(ee_ge_win_os(game_window_rust()).cast(), 0);
                 0
             }
             O::MessageShowError => {
@@ -695,15 +674,15 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::WindowHeight => ee_ge_win_size(game_window_rust(), true) as i64,
             O::WindowRaise => {
-                sys::PlatWindowRaise(ee_ge_win_os(game_window_rust()));
+                sys::PlatWindowRaise(ee_ge_win_os(game_window_rust()).cast());
                 0
             }
             O::WindowSetFixedSize => {
-                sys::PlatWindowSetFixedSize(ee_ge_win_os(game_window_rust()), 1);
+                sys::PlatWindowSetFixedSize(ee_ge_win_os(game_window_rust()).cast(), 1);
                 0
             }
             O::WindowTextInputStart => {
-                sys::PlatTextInputStart(ee_ge_win_os(game_window_rust()), 0, 0, 0, 0);
+                sys::PlatTextInputStart(ee_ge_win_os(game_window_rust()).cast(), 0, 0, 0, 0);
                 0
             }
             O::DisplayLogicalSize => sys::PlatWindowGetDisplayLogicalSize(
@@ -1695,13 +1674,13 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 >()))
                 .cast();
                 sys::ee_screens_ui_construct(ptr);
-                *core::ptr::addr_of_mut!(g::gUserInterface) = ptr;
+                *core::ptr::addr_of_mut!(g::gUserInterface) = ptr.cast();
                 0
             }
             O::UserInterfaceDelete => {
                 let ptr = core::ptr::replace(core::ptr::addr_of_mut!(g::gUserInterface), core::ptr::null_mut());
                 if !ptr.is_null() {
-                    sys::ee_screens_ui_destroy(ptr);
+                    sys::ee_screens_ui_destroy(ptr.cast());
                     drop(Box::from_raw(ptr as *mut crate::screens::ui_objects::EeScreensUserInterfaceFields));
                 }
                 0
@@ -2697,8 +2676,7 @@ fn scenario_manager_new() -> *mut ScenarioManagerObj {
     obj.fields.mTimedEffects = ee_sim::scenario::ffi::ee_scenario_timed_new().cast();
     obj.fields.mLists = ee_sim::scenario::manager::ee_scenario_lists_new().cast();
     let ptr = Box::into_raw(Box::new(obj));
-    // SAFETY: the new manager, live
-    unsafe { sys::ee_scenario_en_manager(ptr.cast(), ee_sim::scenario::entry::EE_SCENARIO_MN_RESET) };
+    sys::ee_scenario_en_manager(ptr.cast(), ee_sim::scenario::entry::EE_SCENARIO_MN_RESET);
     ptr
 }
 
@@ -2784,14 +2762,12 @@ impl<T> Drop for PtrVec<T> {
 
 /// cbindgen:ignore
 #[cfg(not(test))]
-#[no_mangle]
 pub extern "C" fn ee_units_uu_host_tiles_new() -> *mut c_void {
     Box::into_raw(Box::new(PtrVec::<[c_long; 2]>::new())).cast()
 }
 
 /// cbindgen:ignore
 #[cfg(not(test))]
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_uu_host_tiles_delete(tiles: *mut c_void) {
     if !tiles.is_null() {
         drop(Box::from_raw(tiles as *mut PtrVec<[c_long; 2]>));
@@ -2800,7 +2776,6 @@ pub unsafe extern "C" fn ee_units_uu_host_tiles_delete(tiles: *mut c_void) {
 
 /// cbindgen:ignore
 #[cfg(not(test))]
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_uu_host_tiles_set(out: *mut c_void, tiles: *const [c_long; 2], count: u32) {
     let slice = if count == 0 { &[] } else { core::slice::from_raw_parts(tiles, count as usize) };
     (*(out as *mut PtrVec<[c_long; 2]>)).assign(slice);
@@ -2808,14 +2783,12 @@ pub unsafe extern "C" fn ee_units_uu_host_tiles_set(out: *mut c_void, tiles: *co
 
 /// cbindgen:ignore
 #[cfg(not(test))]
-#[no_mangle]
 pub extern "C" fn ee_units_uu_host_units_new() -> *mut c_void {
     Box::into_raw(Box::new(PtrVec::<usize>::new())).cast()
 }
 
 /// cbindgen:ignore
 #[cfg(not(test))]
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_uu_host_units_delete(units: *mut c_void) {
     if !units.is_null() {
         drop(Box::from_raw(units as *mut PtrVec<usize>));
@@ -2824,7 +2797,6 @@ pub unsafe extern "C" fn ee_units_uu_host_units_delete(units: *mut c_void) {
 
 /// cbindgen:ignore
 #[cfg(not(test))]
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_uu_host_units_set(out: *mut c_void, units: *const u64, count: u32) {
     let v = &mut *(out as *mut PtrVec<usize>);
     v.with_vec(|buf| {
@@ -2847,7 +2819,6 @@ struct GePhysicalModelObj {
 /// `EEComplexUnit::mPhysicalModel.Intersects(...)` for `ee_sim::combat::cg_context` (was `Empire Earth.cpp`).
 /// cbindgen:ignore
 #[cfg(not(test))]
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_cgq_intersects(
     context: *mut c_void,
     candidate: u64,
@@ -2962,7 +2933,6 @@ fn db_load_list(file: P, list: ee_data::tables::EeDataList) -> i64 {
 /// `EEWorld::CheckGameOver`'s host (was `ee_units_game_over_host` in `Empire Earth.cpp`).
 /// cbindgen:ignore
 #[cfg(not(test))]
-#[no_mangle]
 pub unsafe extern "C" fn ee_units_game_over_host(op: i32, a: i64, b: i64) -> i64 {
     use ee_sim::units::game_over_host::*;
     match op {

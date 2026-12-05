@@ -97,8 +97,7 @@ pub unsafe extern "C" fn ee_screens_secd_call(screen: *const EeScreensSeConditio
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_secd_new` (or is NULL); `names` is a vector.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_secd_names(screen: *const EeScreensSeConditionScreen, names: *mut c_void) {
+pub unsafe fn ee_screens_secd_names(screen: *const EeScreensSeConditionScreen, names: *mut c_void) {
     if screen.is_null() {
         return;
     }
@@ -110,8 +109,7 @@ pub unsafe extern "C" fn ee_screens_secd_names(screen: *const EeScreensSeConditi
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_secd_new` (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_secd_handle(screen: *const EeScreensSeConditionScreen, which: u32) -> *mut c_void {
+pub unsafe fn ee_screens_secd_handle(screen: *const EeScreensSeConditionScreen, which: u32) -> *mut c_void {
     if screen.is_null() {
         return core::ptr::null_mut();
     }
@@ -163,8 +161,7 @@ pub unsafe extern "C" fn ee_screens_sefx_call(screen: *const EeScreensSeEffectSc
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_sefx_new` (or is NULL); `names` is a vector.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_sefx_names(screen: *const EeScreensSeEffectScreen, names: *mut c_void) {
+pub unsafe fn ee_screens_sefx_names(screen: *const EeScreensSeEffectScreen, names: *mut c_void) {
     if screen.is_null() {
         return;
     }
@@ -176,8 +173,7 @@ pub unsafe extern "C" fn ee_screens_sefx_names(screen: *const EeScreensSeEffectS
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_sefx_new` (or is NULL).
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_sefx_handle(screen: *const EeScreensSeEffectScreen, which: u32) -> *mut c_void {
+pub unsafe fn ee_screens_sefx_handle(screen: *const EeScreensSeEffectScreen, which: u32) -> *mut c_void {
     if screen.is_null() {
         return core::ptr::null_mut();
     }

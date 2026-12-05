@@ -53,14 +53,7 @@ static SCREENS_UI_EVENT_STATE: EventState = EventState::new();
 ///
 /// # Safety
 /// `text` is NULL or zero-terminated.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_ui_event(
-    kind: u32,
-    virtual_key: u32,
-    text: *const c_char,
-    cursor: i32,
-    length: i32,
-) {
+pub unsafe fn ee_screens_ui_event(kind: u32, virtual_key: u32, text: *const c_char, cursor: i32, length: i32) {
     let bytes = if text.is_null() { &[][..] } else { unsafe { CStr::from_ptr(text) }.to_bytes() };
     let ev = WindowEvent { kind, virtual_key, text_address: text as i64, text: bytes, cursor, length };
     handle_event(&mut EventHost, &SCREENS_UI_EVENT_STATE, &ev, plat_utf8_length);

@@ -1132,8 +1132,7 @@ pub mod game {
     ///
     /// # Safety
     /// `unit` is a live `EEComplexUnit`, on the simulation thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_cu_body(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64) -> i64 {
+    pub unsafe fn ee_units_cu_body(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64) -> i64 {
         run(&mut Game, what, unit as usize as u64, a, b, c)
     }
 }

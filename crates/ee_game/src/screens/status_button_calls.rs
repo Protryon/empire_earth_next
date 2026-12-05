@@ -293,8 +293,7 @@ pub(crate) mod ffi {
 
     /// `EEUIFMGStatusButton`'s constructor's body (`rectangle` the `GERectangle*`, `table` the
     /// `UIControlsTable*`).
-    #[no_mangle]
-    pub extern "C" fn ee_screens_sbt_construct(button: usize, manager: usize, rectangle: usize, table: usize) {
+    pub fn ee_screens_sbt_construct(button: usize, manager: usize, rectangle: usize, table: usize) {
         super::construct(&mut Ffi, button, manager, rectangle, table)
     }
     /// `~EEUIFMGStatusButton`'s body.

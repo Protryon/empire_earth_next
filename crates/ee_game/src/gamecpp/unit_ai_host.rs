@@ -45,23 +45,12 @@ const WEAPON_TOTAL: c_long = 6;
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
-    use core::ffi::{c_char, c_ulong};
-    extern "C" {
-        pub fn ee_error_verify(file: *const c_char, line: c_ulong, expr: *const c_char);
-        pub fn ee_units_uu_targetable(a: u64, cls: u64, b: u64) -> i64;
-        pub fn ee_units_ub_body(what: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> i64;
-        pub fn ee_units_ghost_build_walls(args: *const ee_sim::units::ghost_make::EeUnitsGhostWalls);
-        pub fn ee_units_sr_search_target(
-            unit: u64,
-            left: core::ffi::c_long,
-            top: core::ffi::c_long,
-            right: core::ffi::c_long,
-            bottom: core::ffi::c_long,
-            x: core::ffi::c_long,
-            y: core::ffi::c_long,
-            scale: f32,
-        ) -> u64;
-    }
+
+    pub(crate) use ee_base::error::ee_error_verify;
+    pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_build_walls;
+    pub(crate) use ee_sim::units::uu_body::game::ee_units_ub_body;
+    pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_targetable;
+    pub(crate) use ee_sim::units::uu_search::game::ee_units_sr_search_target;
 }
 
 unsafe fn class_name_ptr(cls: usize) -> *const core::ffi::c_char {
@@ -77,7 +66,6 @@ thread_local! {
 
 /// `ee_units_cls_cond_host`: the unit AI script file's read (was `EEUnitAI.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_units_cls_cond_host"]
 pub unsafe extern "C" fn cls_cond_host(op: i32, a: u64, b: u64, c: i64, d: i64, _io: *mut c_void) -> i64 {
     match op {
         EE_UNITS_SCRIPT_H_NAME => {
@@ -248,8 +236,7 @@ pub(crate) fn register_goal_host() {
 }
 
 /// `EEUGRust::DumpOutOfSynch(FILE*)` (was `EEUnitAI.cpp`).
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_goal_dump(goal: *const EeUnitsGoalBase, file: *mut c_void) {
+pub unsafe fn ee_gamecpp_goal_dump(goal: *const EeUnitsGoalBase, file: *mut c_void) {
     let mut ctx = EeUnitsGoalContext { file: null_mut(), text: null_mut(), dump: file };
     let host = EeUnitsGoalHost { context: (&mut ctx as *mut EeUnitsGoalContext).cast(), op: goal_host_op };
     let mut io = EeUnitsGoalIo::default();
@@ -257,8 +244,7 @@ pub unsafe extern "C" fn ee_gamecpp_goal_dump(goal: *const EeUnitsGoalBase, file
 }
 
 /// `EEUGRust::GetDebugLine(UWideString&)` (was `EEUnitAI.cpp`).
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_goal_debug_line(goal: *const EeUnitsGoalBase, text: *mut c_void) {
+pub unsafe fn ee_gamecpp_goal_debug_line(goal: *const EeUnitsGoalBase, text: *mut c_void) {
     let mut ctx = EeUnitsGoalContext { file: null_mut(), text, dump: null_mut() };
     let host = EeUnitsGoalHost { context: (&mut ctx as *mut EeUnitsGoalContext).cast(), op: goal_host_op };
     let mut io = EeUnitsGoalIo::default();
@@ -266,14 +252,12 @@ pub unsafe extern "C" fn ee_gamecpp_goal_debug_line(goal: *const EeUnitsGoalBase
 }
 
 /// `EEUnitGoal::GetAttackTarget()` (was `EEUnitAI.cpp`).
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_goal_attack_target(goal: *const EeUnitsGoalBase) -> *mut c_void {
+pub unsafe fn ee_gamecpp_goal_attack_target(goal: *const EeUnitsGoalBase) -> *mut c_void {
     ee_sim::combat::goal_attack::ee_combat_attack_of(goal as usize as u64).target as usize as *mut c_void
 }
 
 /// `ee_units_group_host` (was `EEUnitAI.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_units_group_host"]
 pub unsafe extern "C" fn group_host(op: i32, _a: u64, _b: u64, c: i64, _d: i64, io: *mut EeUnitsGroupIo) -> i64 {
     match op {
         EE_UNITS_GROUP_OP_POST_SAVED_GROUP_DO => {
@@ -295,7 +279,6 @@ pub unsafe extern "C" fn group_host(op: i32, _a: u64, _b: u64, c: i64, _d: i64, 
 
 /// `ee_units_uh_host` (was `EEUnitAI.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_units_uh_host"]
 pub unsafe extern "C" fn uh_host(op: i32, _a: u64, b: u64, c: i64, _d: i64, _f: *mut f32) -> i64 {
     match op {
         EE_UNITS_UH_TILE_DOPPELGANGERS => crate::gamecpp::map::tile_doppelgangers(b as P).len() as i64,
@@ -315,7 +298,6 @@ fn _cstr_marker(_: &CStr) {}
 
 /// `ee_units_uu_host_sound_view` (was `EEFOFindNewTargetNearOldTarget.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_units_uu_host_sound_view"]
 pub unsafe extern "C" fn uu_host_sound_view(which: i32, location: *const [f32; 3], out_values: *mut [f32; 4]) -> f32 {
     use ee_sim::units::uu_world::{
         EE_UNITS_UU_SOUND_CAMERA, EE_UNITS_UU_SOUND_CAMERA_POINT, EE_UNITS_UU_SOUND_SEEN, EE_UNITS_UU_SOUND_Y_CLIP,
@@ -386,7 +368,6 @@ pub unsafe extern "C" fn uu_host_sound_view(which: i32, location: *const [f32; 3
 
 /// `ee_units_uu_host_world` (was `EEFOFindNewTargetNearOldTarget.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_units_uu_host_world"]
 pub unsafe extern "C" fn uu_host_world(which: i32, a: u64, b: u64, _c: u64, _x: i32, _y: i32, _f: f32) -> u64 {
     match which {
         25 => {
@@ -416,7 +397,6 @@ pub unsafe extern "C" fn uu_host_world(which: i32, a: u64, b: u64, _c: u64, _x: 
 
 /// `ee_units_uu_host_set_transformation` (was `EEFOFindNewTargetNearOldTarget.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_units_uu_host_set_transformation"]
 pub unsafe extern "C" fn uu_host_set_transformation(complex: u64, matrix: *const f32) {
     #[cfg(not(test))]
     ee_sim::units::u12a_small::game::ee_units_cu_set_transformation(
@@ -430,7 +410,6 @@ pub unsafe extern "C" fn uu_host_set_transformation(complex: u64, matrix: *const
 
 /// `ee_units_uu_host_units_len` (was `EEFOFindNewTargetNearOldTarget.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_units_uu_host_units_len"]
 pub unsafe extern "C" fn uu_host_units_len(units: *const c_void) -> u32 {
     let ptrs = units as *const *const usize;
     let (begin, end) = (*ptrs, *ptrs.add(1));
@@ -443,7 +422,6 @@ pub unsafe extern "C" fn uu_host_units_len(units: *const c_void) -> u32 {
 
 /// `ee_units_uu_host_units_get` (was `EEFOFindNewTargetNearOldTarget.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_units_uu_host_units_get"]
 pub unsafe extern "C" fn uu_host_units_get(units: *const c_void, out: *mut u64) {
     let ptrs = units as *const *const usize;
     let (begin, end) = (*ptrs, *ptrs.add(1));
@@ -459,7 +437,6 @@ pub unsafe extern "C" fn uu_host_units_get(units: *const c_void, out: *mut u64) 
 
 /// `ee_units_upgrade_host` (was `EEUnitClass.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_units_upgrade_host"]
 pub unsafe extern "C" fn upgrade_host(
     op: i32,
     _upgrade: *mut c_void,
@@ -489,7 +466,6 @@ pub unsafe extern "C" fn upgrade_host(
 
 /// `ee_units_dop_host` (was `EEComplexUnit.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_units_dop_host"]
 pub unsafe extern "C" fn dop_host(op: i32, unit: *mut c_void, _a: u64, b: i64, _c: i64) -> i64 {
     if op == ee_sim::units::dop_repair::EE_UNITS_DOP_ADD_WONDER {
         let pl = rec::rts(unit as usize).mPlayer as P;
@@ -499,21 +475,19 @@ pub unsafe extern "C" fn dop_host(op: i32, unit: *mut c_void, _a: u64, b: i64, _
 }
 
 /// `ee_rtsucpp_dummy_head`, `_head_first_slot`, `_link_new`, `_link_delete` (was `EEComplexUnit.cpp`).
-/// cbindgen:ignore
-#[export_name = "ee_rtsucpp_dummy_head"]
-pub unsafe extern "C" fn rtsucpp_dummy_head(link: *mut c_void) -> *mut c_void {
+/// The world's unit list head when `link` is it, else 0.
+pub fn rtsucpp_dummy_head(link: usize) -> usize {
     let head = rec::g_world() + ee_sim::world::layout::layout().world_units_first as usize;
-    if link as usize == head {
+    if link == head {
         link
     } else {
-        null_mut()
+        0
     }
 }
 
-/// cbindgen:ignore
-#[export_name = "ee_rtsucpp_head_first_slot"]
-pub unsafe extern "C" fn rtsucpp_head_first_slot(head: *mut c_void) -> *mut *mut c_void {
-    head as *mut *mut c_void
+/// The head's first slot (its first member).
+pub fn rtsucpp_head_first_slot(head: usize) -> *mut usize {
+    head as *mut usize
 }
 
 #[repr(C)]
@@ -522,17 +496,18 @@ struct RtsUnitLink {
     next: *mut c_void,
 }
 
-/// cbindgen:ignore
-#[export_name = "ee_rtsucpp_link_new"]
-pub extern "C" fn rtsucpp_link_new() -> *mut c_void {
-    Box::into_raw(Box::new(RtsUnitLink { unit: null_mut(), next: null_mut() })).cast()
+/// A new unit list link (unlinked).
+pub fn rtsucpp_link_new() -> usize {
+    Box::into_raw(Box::new(RtsUnitLink { unit: null_mut(), next: null_mut() })) as usize
 }
 
-/// cbindgen:ignore
-#[export_name = "ee_rtsucpp_link_delete"]
-pub unsafe extern "C" fn rtsucpp_link_delete(link: *mut c_void) {
-    if !link.is_null() {
-        drop(Box::from_raw(link as *mut RtsUnitLink));
+/// Frees a link [`rtsucpp_link_new`] made (0: nothing).
+///
+/// # Safety
+/// `link` is 0 or a link `rtsucpp_link_new` made, freed once.
+pub unsafe fn rtsucpp_link_delete(link: usize) {
+    if link != 0 {
+        drop(unsafe { Box::from_raw(link as *mut RtsUnitLink) });
     }
 }
 
@@ -576,7 +551,6 @@ unsafe fn res_string_bytes(id: c_long) -> Option<Vec<u8>> {
 
 /// `ee_units_ub_host` (was `EEFOFindNewTargetNearOldTarget.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_units_ub_host"]
 #[allow(unused_variables, unused_mut)]
 pub unsafe extern "C" fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64, io_f: *mut [f32; 4]) -> i64 {
     use ee_sim::units::uu_body::*;
@@ -916,7 +890,6 @@ pub unsafe extern "C" fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64
 
 /// `ee_units_ghost_host` (was `EEComplexUnit.cpp`).
 /// cbindgen:ignore
-#[export_name = "ee_units_ghost_host"]
 pub unsafe extern "C" fn ghost_host(op: i32, ghost: *mut c_void, a: u64, b: i64, c: i64) -> i64 {
     use ee_sim::units::ghost_body::*;
     use ee_sim::units::ghost_make::EE_UNITS_GHOST_NEW;

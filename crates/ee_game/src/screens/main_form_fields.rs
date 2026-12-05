@@ -57,8 +57,8 @@ pub struct EeScreensMainFormObjects {
     pub mGrabScroll: *mut c_void,
     /// a `TSCriticalSection*` guarding the error strings
     pub mErrorCriticalSection: *mut c_void,
-    /// an `EEUIFMGUnitHack*`
-    pub mUnitHack: *mut c_void,
+    /// the unit hack (a `Box` the form owns: ui14a_direct.rs)
+    pub mUnitHack: *mut crate::screens::unit_hack::UnitHack,
     /// a `TMPoll*` (200 ms)
     pub mPoll: *mut c_void,
     /// the actions: `EEAScroll*`, `EEAMouseClick*`, `EEALasso*`, `EEABuild*`, `EEACalamity*`
@@ -158,8 +158,7 @@ impl EeScreensStatusBoxFields {
 ///
 /// # Safety
 /// `record` is the new box's record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_status_box_init(record: *mut EeScreensStatusBoxFields, form: *mut c_void) {
+pub unsafe fn ee_screens_status_box_init(record: *mut EeScreensStatusBoxFields, form: *mut c_void) {
     let null = core::ptr::null_mut();
     // SAFETY: the contract
     unsafe {
@@ -187,8 +186,7 @@ pub unsafe extern "C" fn ee_screens_status_box_init(record: *mut EeScreensStatus
 ///
 /// # Safety
 /// `record` is a live box's record; `index` is below 9.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_status_box_set_controls(
+pub unsafe fn ee_screens_status_box_set_controls(
     record: *mut EeScreensStatusBoxFields,
     index: i64,
     icon: *mut c_void,
@@ -205,11 +203,7 @@ pub unsafe extern "C" fn ee_screens_status_box_set_controls(
 ///
 /// # Safety
 /// `record` is a live box's record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_status_box_control(
-    record: *const EeScreensStatusBoxFields,
-    id: i64,
-) -> *mut c_void {
+pub unsafe fn ee_screens_status_box_control(record: *const EeScreensStatusBoxFields, id: i64) -> *mut c_void {
     // SAFETY: the contract
     unsafe { (*record).control(id) }
 }
@@ -218,8 +212,7 @@ pub unsafe extern "C" fn ee_screens_status_box_control(
 static BUTTON_OFFSET: AtomicUsize = AtomicUsize::new(usize::MAX);
 
 /// `EEUIFMGStatusButton`'s constructor: the button `button` and its record `fields`.
-#[no_mangle]
-pub extern "C" fn ee_screens_status_button_fields(button: *mut c_void, fields: *mut EeScreensStatusButtonFields) {
+pub fn ee_screens_status_button_fields(button: *mut c_void, fields: *mut EeScreensStatusButtonFields) {
     BUTTON_OFFSET.store(fields as usize - button as usize, Ordering::Relaxed);
 }
 
@@ -332,8 +325,7 @@ pub struct EeScreensMainGroupFields {
 static GROUP_OFFSET: AtomicUsize = AtomicUsize::new(usize::MAX);
 
 /// `EEUIFMGMainGroup`'s constructor: the group `group` and its record `fields`.
-#[no_mangle]
-pub extern "C" fn ee_screens_main_group_fields(group: *mut c_void, fields: *mut EeScreensMainGroupFields) {
+pub fn ee_screens_main_group_fields(group: *mut c_void, fields: *mut EeScreensMainGroupFields) {
     GROUP_OFFSET.store(fields as usize - group as usize, Ordering::Relaxed);
 }
 

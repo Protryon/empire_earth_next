@@ -3,8 +3,8 @@
 //! texture's load, the events' host ([`event_call`], `ee_ui_event_host`), the database's load and removal, the
 //! shared mouse buttons. The manager's state and methods were already Rust (`managerobj.rs`).
 
-// the logic is the FFI hosts' (absent with no_cpp: a crate's tests that call the toolkit)
-#![cfg_attr(feature = "no_cpp", allow(dead_code))]
+// the logic is the game's hosts (absent from the crate's own tests)
+#![cfg_attr(test, allow(dead_code))]
 
 use core::ffi::c_long;
 
@@ -148,8 +148,7 @@ pub(crate) fn new_lock<C: Cpp + ?Sized>(c: &mut C, line: u32) -> usize {
 ///
 /// # Safety
 /// The C++ class's host contract: `obj` its live object, `f` the live floats its op reads and writes.
-#[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
+#[cfg(not(test))]
 pub unsafe extern "C" fn ee_ui_manager_host(
     obj: *mut core::ffi::c_void,
     op: crate::obj::EeUiOp,
@@ -195,8 +194,7 @@ pub(crate) fn event_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isi
 ///
 /// # Safety
 /// The C++ class's host contract: `obj` its live object, `f` the live floats its op reads and writes.
-#[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
+#[cfg(not(test))]
 pub unsafe extern "C" fn ee_ui_event_host(
     obj: *mut core::ffi::c_void,
     op: crate::obj::EeUiOp,
@@ -307,9 +305,8 @@ pub(crate) fn set_mouse_left_handed<C: Cpp + ?Sized>(c: &mut C, left: bool) {
 ///
 /// # Safety
 /// `manager`, `path` and `directory` (a `const UString*`) are the C++ caller's live objects.
-#[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_manager_load_database(
+#[cfg(not(test))]
+pub unsafe fn ee_ui_manager_load_database(
     manager: *mut core::ffi::c_void,
     path: *mut core::ffi::c_void,
     directory: *const core::ffi::c_void,
@@ -322,9 +319,8 @@ pub unsafe extern "C" fn ee_ui_manager_load_database(
 ///
 /// # Safety
 /// `manager` is the live manager `ee_ui_manager_new` made.
-#[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_manager_start(manager: *const crate::managerobj::EeUiManager) {
+#[cfg(not(test))]
+pub unsafe fn ee_ui_manager_start(manager: *const crate::managerobj::EeUiManager) {
     use crate::managerobj::{ee_ui_manager_call, EeUiManagerCall};
     // SAFETY: the contract
     unsafe { ee_ui_manager_call(manager, EeUiManagerCall::Init, 0, 0, 0, core::ptr::null_mut()) };
@@ -335,9 +331,8 @@ pub unsafe extern "C" fn ee_ui_manager_start(manager: *const crate::managerobj::
 ///
 /// # Safety
 /// `manager` came from `ee_ui_manager_new` (or is NULL) and is not used again.
-#[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_manager_destroy(manager: *mut crate::managerobj::EeUiManager) {
+#[cfg(not(test))]
+pub unsafe fn ee_ui_manager_destroy(manager: *mut crate::managerobj::EeUiManager) {
     // SAFETY: the contract
     crate::managerobj::ee_ui_manager_free(manager);
     remove_database(&mut crate::lle_cpp::Ffi);
@@ -347,21 +342,18 @@ pub unsafe extern "C" fn ee_ui_manager_destroy(manager: *mut crate::managerobj::
 static MOUSE_LEFT_HANDED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 /// `UIManager::sMouseLeftHanded`.
-#[no_mangle]
-pub extern "C" fn ee_ui_mouse_left_handed() -> bool {
+pub fn ee_ui_mouse_left_handed() -> bool {
     MOUSE_LEFT_HANDED.load(core::sync::atomic::Ordering::Relaxed)
 }
 
 /// `UIManager::sMouseLeftHanded = left`.
-#[no_mangle]
-pub extern "C" fn ee_ui_mouse_set_left_handed(left: bool) {
+pub fn ee_ui_mouse_set_left_handed(left: bool) {
     MOUSE_LEFT_HANDED.store(left, core::sync::atomic::Ordering::Relaxed)
 }
 
 /// `UIManager::SetMouseLeftHanded` (the C++ member's body).
-#[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
-pub extern "C" fn ee_ui_manager_set_mouse_left_handed(left: bool) {
+#[cfg(not(test))]
+pub fn ee_ui_manager_set_mouse_left_handed(left: bool) {
     set_mouse_left_handed(&mut crate::lle_cpp::Ffi, left);
 }
 

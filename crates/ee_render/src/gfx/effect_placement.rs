@@ -195,12 +195,7 @@ pub const EE_GFX_TRACK_HORSE: u32 = 2;
 ///
 /// # Safety
 /// `host` and `location` are valid; `effect` is a graphic effect the host answers for.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_decal_impact(
-    host: *const EeGfxDecalHost,
-    effect: *mut c_void,
-    location: *const Ge3DPoint,
-) {
+pub unsafe fn ee_gfx_decal_impact(host: *const EeGfxDecalHost, effect: *mut c_void, location: *const Ge3DPoint) {
     // SAFETY: the function's contract
     unsafe { impact(&mut &*host, effect, &*location) }
 }
@@ -209,8 +204,7 @@ pub unsafe extern "C" fn ee_gfx_decal_impact(
 ///
 /// # Safety
 /// `host` and `position` are valid; `effect` is a graphic effect the host answers for.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_decal_track(
+pub unsafe fn ee_gfx_decal_track(
     host: *const EeGfxDecalHost,
     effect: *mut c_void,
     position: *const Ge3DPoint,

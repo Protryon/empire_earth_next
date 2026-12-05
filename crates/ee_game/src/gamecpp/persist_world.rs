@@ -206,13 +206,7 @@ pub(super) fn ee_gamecpp_pwh_from_world(helper: *mut c_void, world: *mut c_void)
 
 /// `EEPWorldHelper::Load`: the teams, world settings and id counters (the Carbon flag from 0.239 on), the running
 /// state (from 0.254: world_save.rs), then the chat log and the main game form; only the form's error.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_pwh_load(
-    helper: *mut c_void,
-    major: c_ulong,
-    minor: c_ulong,
-    file: *mut c_void,
-) -> c_long {
+pub fn ee_gamecpp_pwh_load(helper: *mut c_void, major: c_ulong, minor: c_ulong, file: *mut c_void) -> c_long {
     let (helper, file) = (helper as P, Pf(file as P));
     super::teams::helper_load(helper, major, minor, file);
     let f = fields(helper);
@@ -274,13 +268,7 @@ fn main_form_io(file: Pf, major: c_ulong, minor: c_ulong, save: bool) -> c_long 
 
 /// `EEPWorldHelper::Save`: as Load's order (the Carbon flag always), the running state, the chat log and the main game
 /// form; only the form's error.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_pwh_save(
-    helper: *mut c_void,
-    major: c_ulong,
-    minor: c_ulong,
-    file: *mut c_void,
-) -> c_long {
+pub fn ee_gamecpp_pwh_save(helper: *mut c_void, major: c_ulong, minor: c_ulong, file: *mut c_void) -> c_long {
     let (helper, file) = (helper as P, Pf(file as P));
     super::teams::helper_save(helper, file);
     // SAFETY: the helper's members (no C++ call changes them while they are written)
@@ -313,8 +301,7 @@ pub extern "C" fn ee_gamecpp_pwh_save(
 
 /// `EEPWorldHelper::Restore`: the loaded teams, world settings and id counters into the game state (and its scenario
 /// manager, if any).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_pwh_restore(helper: *mut c_void, state: *mut c_void) {
+pub fn ee_gamecpp_pwh_restore(helper: *mut c_void, state: *mut c_void) {
     let (helper, st) = (helper as P, state as P);
     let scenario = *scenario_of(helper);
     if scenario != 0 {
@@ -514,7 +501,6 @@ extern "C" fn restore_at_first_tick(pending: usize) {
 ///
 /// # Safety
 /// `ctx` is null (the first tick's restore) or a live [`PwCtx`]; `io` is a live record.
-#[no_mangle]
 pub unsafe extern "C" fn ee_gamecpp_pworld_host(ctx: *mut c_void, op: i32, io: *mut EeUnitsWorldIo) -> i64 {
     // SAFETY: the caller's record and context
     let io = unsafe { &mut *io };
@@ -847,7 +833,6 @@ extern "C" fn ghost_unit_id(unit: *mut c_void) -> c_ulong {
 
 /// `EEFindLoadedGhostUnit` (save 0.262 on): the unit made for the ghost of id `id` (made at the first ask, held by
 /// world_save.rs until the first tick), or null.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_find_loaded_ghost_unit(id: c_ulong) -> *mut c_void {
     // SAFETY: world_save.rs's made units, asked by their id
     let made = unsafe { ee_units_world_ghost_made_find(id, ghost_unit_id) };

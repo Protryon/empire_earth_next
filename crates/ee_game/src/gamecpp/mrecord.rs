@@ -139,8 +139,7 @@ pub unsafe fn list_append(m: P, from: *const u8, count: usize) {
 ///
 /// # Safety
 /// `message` is a game record being destroyed.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_mrecord_list_free(message: *mut c_void) {
+pub unsafe fn ee_gamecpp_mrecord_list_free(message: *mut c_void) {
     let slot = list_slot(message as P);
     // SAFETY: a list this module made (or NULL)
     unsafe {
@@ -199,12 +198,7 @@ fn alloc_record(kind: u8, can_send_when_out: bool) -> P {
 ///
 /// # Safety
 /// `values` points at `count` values (their strings and lists alive for the call).
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_mrecord_new(
-    kind: u8,
-    values: *const EeGamecppMrValue,
-    count: usize,
-) -> *mut c_void {
+pub unsafe fn ee_gamecpp_mrecord_new(kind: u8, values: *const EeGamecppMrValue, count: usize) -> *mut c_void {
     let when_out =
         ee_sim::netmsg::records::ee_netmsg_record_flags(kind) & ee_sim::netmsg::records::EE_NETMSG_RECORD_WHEN_OUT != 0;
     let m = alloc_record(kind, when_out) as *mut c_void;
@@ -290,8 +284,7 @@ pub fn execute(m: P, framing: u8) {
 ///
 /// # Safety
 /// `out` and `out_size` are writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_msg_export(message: *mut c_void, out: *mut *mut u8, out_size: *mut c_ulong) {
+pub unsafe fn ee_gamecpp_msg_export(message: *mut c_void, out: *mut *mut u8, out_size: *mut c_ulong) {
     let m = message as P;
     let mut slots = empty_slots();
     let (class, n) = codec_slots(m, &mut slots);
@@ -306,8 +299,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_export(message: *mut c_void, out: *mut *
 }
 
 /// EEMessage::ExportSize: the class's fixed size, else the codec's size of the members.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_msg_export_size(message: *mut c_void) -> c_ulong {
+pub fn ee_gamecpp_msg_export_size(message: *mut c_void) -> c_ulong {
     let mut slots = empty_slots();
     let (class, n) = codec_slots(message as P, &mut slots);
     let fixed = ee_netmsg_fixed_size(class);
@@ -326,8 +318,7 @@ fn field_at(m: P, index: u32, size: usize) -> *mut u8 {
 }
 
 /// EEMRecord::Field.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_mrecord_field(message: *const c_void, index: u32, size: usize) -> *mut u8 {
+pub fn ee_gamecpp_mrecord_field(message: *const c_void, index: u32, size: usize) -> *mut u8 {
     field_at(message as P, index, size)
 }
 
@@ -362,8 +353,7 @@ pub fn member_bytes(kind: u8, size: usize, v: &EeGamecppMrValue) -> Option<Vec<u
 ///
 /// # Safety
 /// `values` points at `count` values (their strings and lists alive for the call).
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_mrecord_init(message: *mut c_void, values: *const EeGamecppMrValue, count: usize) {
+pub unsafe fn ee_gamecpp_mrecord_init(message: *mut c_void, values: *const EeGamecppMrValue, count: usize) {
     let m = message as P;
     let t = message_type(m);
     // SAFETY: the record's bytes
@@ -439,11 +429,7 @@ impl EeGamecppMrValue {
 ///
 /// # Safety
 /// `options` is a live EEGameOptions' plain members and `map_type` its UWideString.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_new_full_options(
-    options: *const EeAppOptionsFields,
-    map_type: *const c_void,
-) -> *mut c_void {
+pub unsafe fn ee_gamecpp_new_full_options(options: *const EeAppOptionsFields, map_type: *const c_void) -> *mut c_void {
     // SAFETY: the caller's options
     let o = unsafe { &*options };
     let i = |x: i64| EeGamecppMrValue::integer(x);
@@ -476,11 +462,7 @@ pub unsafe extern "C" fn ee_gamecpp_new_full_options(
 ///
 /// # Safety
 /// `player` is a live EEGameOptionsPlayer's plain members and `name` its UWideString.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_new_full_player(
-    player: *const EeAppOptionsPlayerFields,
-    name: *const c_void,
-) -> *mut c_void {
+pub unsafe fn ee_gamecpp_new_full_player(player: *const EeAppOptionsPlayerFields, name: *const c_void) -> *mut c_void {
     // SAFETY: the caller's slot
     let p = unsafe { &*player };
     let i = |x: i64| EeGamecppMrValue::integer(x);
@@ -520,12 +502,7 @@ pub fn ga_value(v: &EeScreensGaValue) -> EeGamecppMrValue {
 ///
 /// # Safety
 /// `values` points at `count` values.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screenscpp_ga_record(
-    kind: u32,
-    values: *const EeScreensGaValue,
-    count: u32,
-) -> *mut c_void {
+pub unsafe fn ee_screenscpp_ga_record(kind: u32, values: *const EeScreensGaValue, count: u32) -> *mut c_void {
     let values =
         if count == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(values, count.min(7) as usize) } };
     let values: Vec<EeGamecppMrValue> = values.iter().map(ga_value).collect();
@@ -537,12 +514,7 @@ pub unsafe extern "C" fn ee_screenscpp_ga_record(
 ///
 /// # Safety
 /// `slots` has room for 32 (`MR_MAX_SLOTS`); `class` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_mrecord_slots(
-    message: *mut c_void,
-    slots: *mut EeNetMsgSlot,
-    class: *mut u32,
-) -> usize {
+pub unsafe fn ee_gamecpp_mrecord_slots(message: *mut c_void, slots: *mut EeNetMsgSlot, class: *mut u32) -> usize {
     let m = message as P;
     let c = ee_netmsg_record_class(message_type(m));
     // SAFETY: the caller's out values
@@ -589,8 +561,7 @@ pub unsafe extern "C" fn ee_gamecpp_mrecord_slots(
 ///
 /// # Safety
 /// `data` holds the received message (NULL fails the check).
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_mrecord_import(message: *mut c_void, data: *mut u8, fresh: bool) {
+pub unsafe fn ee_gamecpp_mrecord_import(message: *mut c_void, data: *mut u8, fresh: bool) {
     let m = message as P;
     if fresh {
         // SAFETY: the record's bytes
@@ -630,8 +601,7 @@ pub unsafe extern "C" fn ee_gamecpp_mrecord_import(message: *mut c_void, data: *
 ///
 /// # Safety
 /// `out` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_mrecord_wait_id(message: *const c_void, out: *mut c_ulong) -> bool {
+pub unsafe fn ee_gamecpp_mrecord_wait_id(message: *const c_void, out: *mut c_ulong) -> bool {
     let m = message as P;
     let rules = ee_netmsg_record_rules(message_type(m));
     if rules.wait_field != 0 {
@@ -642,8 +612,7 @@ pub unsafe extern "C" fn ee_gamecpp_mrecord_wait_id(message: *const c_void, out:
 }
 
 /// SetSendToAllAndWaitMessageID: the type's wait member, if it has one.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_mrecord_set_wait_id(message: *mut c_void, id: c_ulong) {
+pub fn ee_gamecpp_mrecord_set_wait_id(message: *mut c_void, id: c_ulong) {
     let m = message as P;
     let rules = ee_netmsg_record_rules(message_type(m));
     if rules.wait_field != 0 {
@@ -654,8 +623,7 @@ pub extern "C" fn ee_gamecpp_mrecord_set_wait_id(message: *mut c_void, id: c_ulo
 }
 
 /// IsResponse: the type's rule (the response's type, this message's and the response's members equal as int32).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_mrecord_is_response(message: *mut c_void, other: *mut c_void) -> bool {
+pub fn ee_gamecpp_mrecord_is_response(message: *mut c_void, other: *mut c_void) -> bool {
     let (m, o) = (message as P, other as P);
     let rules = ee_netmsg_record_rules(message_type(m));
     rules.response_type != 0

@@ -234,8 +234,7 @@ pub const HEADS: &[&[RecordBase]] = &[UnitHead::BASES, ComplexUnitHead::BASES, U
 ///
 /// # Safety
 /// `bases` points to `count` records with NUL-terminated names.
-#[no_mangle]
-pub unsafe extern "C" fn ee_world_record_bases_check(bases: *const EeRecordBase, count: usize) -> bool {
+pub unsafe fn ee_world_record_bases_check(bases: *const EeRecordBase, count: usize) -> bool {
     // SAFETY: the caller's contract
     let cpp = unsafe { record_head::from_ffi(bases, count) };
     match record_head::check(&cpp, HEADS) {

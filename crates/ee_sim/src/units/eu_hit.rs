@@ -339,7 +339,7 @@ pub fn take_hit<H: EuHost + ?Sized>(h: &mut H, unit: u64, attacker: u64, damage_
 }
 
 #[cfg(not(test))]
-pub(crate) mod game {
+pub mod game {
     use super::*;
     use std::os::raw::c_void;
 
@@ -366,14 +366,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// `unit` is a live `EEUnit`, `attacker` a live one or null, on the simulation thread.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_units_eu_take_hit(
-        unit: *mut c_void,
-        attacker: *mut c_void,
-        damage: i64,
-        player: u32,
-        mode: i64,
-    ) {
+    pub unsafe fn ee_units_eu_take_hit(unit: *mut c_void, attacker: *mut c_void, damage: i64, player: u32, mode: i64) {
         take_hit(&mut Game, unit as usize as u64, attacker as usize as u64, damage, i64::from(player), mode);
     }
 }

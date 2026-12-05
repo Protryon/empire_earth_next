@@ -26,20 +26,9 @@ use super::records as rec;
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
-    use core::ffi::c_void;
-    extern "C" {
-        pub fn ee_units_uc_create_at(
-            class: *mut c_void,
-            player: *mut c_void,
-            x: f32,
-            y: f32,
-            tile_x: u32,
-            tile_y: u32,
-            map: *mut c_void,
-            angle: f32,
-        ) -> *mut c_void;
-        pub fn ee_units_cu_body(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64) -> i64;
-    }
+
+    pub(crate) use ee_sim::units::cu_body::game::ee_units_cu_body;
+    pub(crate) use ee_sim::units::uc_create::game::ee_units_uc_create_at;
 }
 #[cfg(not(test))]
 use sys::{ee_units_cu_body, ee_units_uc_create_at};

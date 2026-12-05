@@ -108,7 +108,6 @@ pub extern "C" fn ee_screens_seu_lasso_in_rectangle(action: *mut c_void, rectang
 }
 
 /// `EESEARotateUnits::Virtual4`.
-#[no_mangle]
-pub extern "C" fn ee_screens_seu_rotate(yaw: f32) {
+pub fn ee_screens_seu_rotate(yaw: f32) {
     rotate_selection(&mut Selection, yaw);
 }

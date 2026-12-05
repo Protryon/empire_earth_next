@@ -463,8 +463,7 @@ fn hdr_strings(header: P) -> [*mut *mut ee_base::ustring::EeUString; 4] {
 
 /// `new EEPSaveGameHeader`: the members made in order (the strings, the options, the media strings), then the
 /// constructor's body ([`hdr_init`]).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_hdr_new() -> *mut c_void {
+pub fn ee_gamecpp_hdr_new() -> *mut c_void {
     let l = std::alloc::Layout::new::<HeaderM>();
     // SAFETY: a non-zero size
     let header = unsafe { std::alloc::alloc_zeroed(l) } as P;
@@ -490,8 +489,7 @@ pub extern "C" fn ee_gamecpp_hdr_new() -> *mut c_void {
 ///
 /// # Safety
 /// `header` is NULL or a header [`ee_gamecpp_hdr_new`] made, not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_hdr_delete(header: *mut c_void) {
+pub unsafe fn ee_gamecpp_hdr_delete(header: *mut c_void) {
     let header = header as P;
     if header == 0 {
         return;
@@ -576,8 +574,7 @@ fn hdr_string(s: &ee_base::ustring::EeUStringObj, file: Pf, save: bool) -> i64 {
 
 /// `EEPSaveGameHeader::Load`: the name and version part, then the body (a save older than 0.255 holds Windows-1252
 /// text, converted as it loads); the first read error.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_hdr_load(header: *mut c_void, file: *mut c_void) -> c_long {
+pub fn ee_gamecpp_hdr_load(header: *mut c_void, file: *mut c_void) -> c_long {
     let (header, file) = (header as P, Pf(file as P));
     let mut r = load_header(header, file);
     if r == PF_OK {
@@ -677,8 +674,7 @@ fn load_body(header: P, file: Pf) -> i64 {
 }
 
 /// `EEPSaveGameHeader::LoadFromFile`: a save file opened, copied into memory and its header read from there.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_hdr_load_from_file(header: *mut c_void, file: *mut c_void) -> c_long {
+pub fn ee_gamecpp_hdr_load_from_file(header: *mut c_void, file: *mut c_void) -> c_long {
     let (header, file) = (header as P, file as P);
     let memory = super::persistent::MemFile::new(1000, 1);
     let mut r = Pf(file).open(1);
@@ -695,8 +691,7 @@ pub extern "C" fn ee_gamecpp_hdr_load_from_file(header: *mut c_void, file: *mut 
 }
 
 /// `EEPSaveGameHeader::Save`: the name and version part, then the body; the first write error.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_hdr_save(header: *mut c_void, file: *mut c_void) -> c_long {
+pub fn ee_gamecpp_hdr_save(header: *mut c_void, file: *mut c_void) -> c_long {
     let (header, file) = (header as P, Pf(file as P));
     let f = hdr(header);
     // the header part
@@ -762,8 +757,7 @@ pub extern "C" fn ee_gamecpp_hdr_save(header: *mut c_void, file: *mut c_void) ->
 
 /// `EEPMultiplayerHelper::Load`: the physics state and the eight network tick counters; only the server's or client's
 /// physics tick restored from them; the first read error.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_pmh_load(major: c_ulong, minor: c_ulong, file: *mut c_void) -> c_long {
+pub fn ee_gamecpp_pmh_load(major: c_ulong, minor: c_ulong, file: *mut c_void) -> c_long {
     let file = Pf(file as P);
     // the message number, the client's CT and PT, the communications' CT and last tick, the server's last CT, CT, PT
     let mut v: [c_ulong; 8] = [0; 8];
@@ -789,8 +783,7 @@ pub extern "C" fn ee_gamecpp_pmh_load(major: c_ulong, minor: c_ulong, file: *mut
 
 /// `EEPMultiplayerHelper::Save`: the physics state and the server's or client's network tick counters (nothing for
 /// versions up to 0.12); the first write error.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_pmh_save(major: c_ulong, minor: c_ulong, file: *mut c_void) -> c_long {
+pub fn ee_gamecpp_pmh_save(major: c_ulong, minor: c_ulong, file: *mut c_void) -> c_long {
     let file = Pf(file as P);
     if major <= 0 && minor <= 12 {
         return PF_OK as c_long;
@@ -829,13 +822,7 @@ fn cal<'a>(calamity: P) -> &'a mut EeCalamityFields {
 }
 
 /// `EEPCalamityHelper::Load`: the active calamities, then the contagion manager; the contagion manager's error.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_pch_load(
-    helper: *mut c_void,
-    major: c_ulong,
-    minor: c_ulong,
-    file: *mut c_void,
-) -> c_long {
+pub fn ee_gamecpp_pch_load(helper: *mut c_void, major: c_ulong, minor: c_ulong, file: *mut c_void) -> c_long {
     let (helper, file) = (helper as P, Pf(file as P));
     let list = pch(helper).calamities_new();
     let mut count: c_long = 0;
@@ -858,8 +845,7 @@ pub extern "C" fn ee_gamecpp_pch_load(
 
 /// `EEPCalamityHelper::RepairPointers`: the loaded calamities reconnected to their caster and target units and their
 /// media loaded (those whose units are gone deleted); then the contagions reconnected.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_pch_repair(helper: *mut c_void) -> c_long {
+pub fn ee_gamecpp_pch_repair(helper: *mut c_void) -> c_long {
     let helper = helper as P;
     let Some(list) = pch(helper).calamities() else {
         return 0;
@@ -920,8 +906,7 @@ pub extern "C" fn ee_gamecpp_pch_repair(helper: *mut c_void) -> c_long {
 
 /// `EEPCalamityHelper::Save`: the calamity manager's active calamities (with their current target ids) and the world's
 /// contagions.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_pch_save(major: c_ulong, minor: c_ulong, file: *mut c_void) -> c_long {
+pub fn ee_gamecpp_pch_save(major: c_ulong, minor: c_ulong, file: *mut c_void) -> c_long {
     let file = Pf(file as P);
     let active = crate::gamecpp::calamity_objects::calamity_manager();
     verify(active != 0, 334, c"a[0] != 0");
@@ -1054,8 +1039,7 @@ fn checksum_set(chunk: P) -> *mut EeErrorChecksum {
 }
 
 /// `EEPChecksum::Load`: the verbose flag and the described checksum entries; the first read error.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_pc_load(chunk: *mut c_void, file: *mut c_void) -> c_long {
+pub fn ee_gamecpp_pc_load(chunk: *mut c_void, file: *mut c_void) -> c_long {
     let (chunk, file) = (chunk as P, Pf(file as P));
     let set = checksum_set(chunk);
     // SAFETY: the chunk's live set
@@ -1095,8 +1079,7 @@ pub extern "C" fn ee_gamecpp_pc_load(chunk: *mut c_void, file: *mut c_void) -> c
 }
 
 /// `EEPChecksum::Save`: the verbose flag and the described checksum entries; the first write error.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_pc_save(chunk: *mut c_void, file: *mut c_void) -> c_long {
+pub fn ee_gamecpp_pc_save(chunk: *mut c_void, file: *mut c_void) -> c_long {
     let (chunk, file) = (chunk as P, Pf(file as P));
     let set = checksum_set(chunk);
     // SAFETY: the chunk's live set

@@ -9,8 +9,7 @@ use ee_base::math::types::{Ge3DPlane, GeRectangle, GeTransformation};
 ///
 /// # Safety
 /// `out` is valid for a write.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_viewport_default(out: *mut GeViewport) {
+pub unsafe fn ee_ge_viewport_default(out: *mut GeViewport) {
     // SAFETY: the function's contract
     unsafe { *out = GeViewport::default() };
 }
@@ -19,8 +18,7 @@ pub unsafe extern "C" fn ee_ge_viewport_default(out: *mut GeViewport) {
 ///
 /// # Safety
 /// `v` and `rectangle` are valid; `out` holds six planes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_viewport_frustum_planes(
+pub unsafe fn ee_ge_viewport_frustum_planes(
     v: *const GeViewport,
     rectangle: *const GeRectangle,
     orthographic: bool,
@@ -37,8 +35,7 @@ pub unsafe extern "C" fn ee_ge_viewport_frustum_planes(
 ///
 /// # Safety
 /// `v` is a live viewport.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_viewport_set_field_of_view(v: *mut GeViewport, field_of_view: f32) {
+pub unsafe fn ee_ge_viewport_set_field_of_view(v: *mut GeViewport, field_of_view: f32) {
     // SAFETY: the function's contract
     unsafe { (*v).set_field_of_view(field_of_view) };
 }
@@ -47,8 +44,7 @@ pub unsafe extern "C" fn ee_ge_viewport_set_field_of_view(v: *mut GeViewport, fi
 ///
 /// # Safety
 /// `v` is a live viewport.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_viewport_set_front(v: *mut GeViewport, distance: f32) {
+pub unsafe fn ee_ge_viewport_set_front(v: *mut GeViewport, distance: f32) {
     // SAFETY: the function's contract
     unsafe { (*v).set_front_clipping_distance(distance) };
 }
@@ -57,8 +53,7 @@ pub unsafe extern "C" fn ee_ge_viewport_set_front(v: *mut GeViewport, distance: 
 ///
 /// # Safety
 /// `v` is a live viewport.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_viewport_set_rear(v: *mut GeViewport, distance: f32) {
+pub unsafe fn ee_ge_viewport_set_rear(v: *mut GeViewport, distance: f32) {
     // SAFETY: the function's contract
     unsafe { (*v).set_rear_clipping_distance(distance) };
 }
@@ -67,8 +62,7 @@ pub unsafe extern "C" fn ee_ge_viewport_set_rear(v: *mut GeViewport, distance: f
 ///
 /// # Safety
 /// `v` is a live viewport; `rectangle` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_viewport_set_view_rectangle(v: *mut GeViewport, rectangle: *const GeRectangle) {
+pub unsafe fn ee_ge_viewport_set_view_rectangle(v: *mut GeViewport, rectangle: *const GeRectangle) {
     // SAFETY: the function's contract (the rectangle is copied first)
     unsafe {
         let r = *rectangle;
@@ -80,8 +74,7 @@ pub unsafe extern "C" fn ee_ge_viewport_set_view_rectangle(v: *mut GeViewport, r
 ///
 /// # Safety
 /// `v` is a live viewport; `camera` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_viewport_set_camera(v: *mut GeViewport, camera: *const GeTransformation) {
+pub unsafe fn ee_ge_viewport_set_camera(v: *mut GeViewport, camera: *const GeTransformation) {
     // SAFETY: the function's contract (the camera is copied first)
     unsafe {
         let c = *camera;
@@ -93,8 +86,7 @@ pub unsafe extern "C" fn ee_ge_viewport_set_camera(v: *mut GeViewport, camera: *
 ///
 /// # Safety
 /// `v` is a live viewport; `rectangle` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_viewport_set_orthographic_rectangle(v: *mut GeViewport, rectangle: *const GeRectangle) {
+pub unsafe fn ee_ge_viewport_set_orthographic_rectangle(v: *mut GeViewport, rectangle: *const GeRectangle) {
     // SAFETY: the function's contract (the rectangle is copied first)
     unsafe {
         let r = *rectangle;
@@ -106,8 +98,7 @@ pub unsafe extern "C" fn ee_ge_viewport_set_orthographic_rectangle(v: *mut GeVie
 ///
 /// # Safety
 /// `v` is a live viewport.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_viewport_set_depth_range(v: *mut GeViewport, near: f32, far: f32) {
+pub unsafe fn ee_ge_viewport_set_depth_range(v: *mut GeViewport, near: f32, far: f32) {
     // SAFETY: the function's contract
     unsafe {
         (*v).near_depth = near;

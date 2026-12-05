@@ -24,8 +24,7 @@ impl GroundHeights for Ground<'_> {
 ///
 /// # Safety
 /// `ground` is readable; `points` has room for `EE_GFX_RING_POINTS`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gfx_capture_ground_circle(
+pub unsafe fn ee_gfx_capture_ground_circle(
     ground: *const EeGfxParticleGround,
     x: f32,
     y: f32,

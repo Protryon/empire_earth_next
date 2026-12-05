@@ -60,7 +60,7 @@ mod imp {
     use ee_base::ts::{ee_ts_section_free, ee_ts_section_new};
     use ee_render::dx7::draw_ffi::ee_dx7r_draw_lines;
     use ee_render::dx7::draw_ffi::{ee_dx7r_draw_model, ee_dx7r_draw_rhombus};
-    use ee_render::dx7::rastobj::{ee_dx7r_add_light, ee_dx7r_update_light};
+    use ee_render::dx7::rastobj::ee_dx7r_add_light;
     use ee_render::dx7::scrobj::ee_dx7sc_flag;
     use ee_render::dx7::surfobj::{ee_dx7sf_lock, ee_dx7sf_unlock};
     use ee_render::ge::bmpobj::EeGeBmpOp;
@@ -72,8 +72,8 @@ mod imp {
     };
     use ee_render::ge::manobj::{ee_ge_modman_create, ee_ge_modman_create_sub};
     use ee_render::ge::modobj::{
-        ee_ge_mod_compute_bounding_volumes, ee_ge_mod_compute_normals, ee_ge_mod_get, ee_ge_mod_prepare_transforms,
-        ee_ge_mod_ptr, ee_ge_mod_set_transform, EeGeModPtr, EeGeModVal, EeGeModXf, EeGeModel,
+        ee_ge_mod_compute_bounding_volumes, ee_ge_mod_get, ee_ge_mod_prepare_transforms, ee_ge_mod_ptr,
+        ee_ge_mod_set_transform, EeGeModPtr, EeGeModVal, EeGeModXf, EeGeModel,
     };
     use ee_render::ge::modobj::{ee_ge_pm_assign, ee_ge_pm_set_model};
     use ee_render::ge::prim::{
@@ -305,10 +305,7 @@ mod imp {
         }
     }
 
-    extern "C" {
-        /// `EEDoppelgangerManager`'s body `what` (`EE_UNITS_DM_DO_*`: 3 has of player, 4 has, 5 get).
-        fn ee_units_dm_body(what: i32, a: *mut c_void, b: i64, c: i64, d: i64) -> i64;
-    }
+    use ee_sim::units::dm_body::game::ee_units_dm_body;
 
     /// `gSoundManager` (the Rust manager itself).
     fn sound_manager() -> usize {
@@ -688,7 +685,7 @@ mod imp {
                 // ---- the models and their first material
                 O::OvModelName => cppobj::str_text(ee_ge_mod_ptr(model(p), EeGeModPtr::Name) as usize) as i64,
                 O::FxModelComputeNormals => {
-                    ee_ge_mod_compute_normals(model(p));
+                    ee_render::ge::modobj::EeGeModel::compute_normals(model(p));
                     0
                 }
                 O::FxModelComputeBounds => {
@@ -798,7 +795,12 @@ mod imp {
                     0
                 }
                 O::RoRastUpdateLight => {
-                    ee_dx7r_update_light(ge::dx7r(rasterizer()), *LIGHT.1.get() as u32, light().cast(), screen_index());
+                    ee_render::dx7::rastobj::EeDx7Rasterizer::update_light(
+                        ge::dx7r(rasterizer()),
+                        *LIGHT.1.get() as u32,
+                        light().cast(),
+                        screen_index(),
+                    );
                     0
                 }
                 // ---- the orbitals and the complex units' physical models

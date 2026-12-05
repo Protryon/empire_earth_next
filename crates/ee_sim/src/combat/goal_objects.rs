@@ -618,8 +618,7 @@ pub unsafe fn ee_combat_ground_target(goal: u64, out: *mut [f32; 3]) {
 }
 
 /// The attack-ground goal's target point by value (`GetGroundTarget()`).
-#[no_mangle]
-pub extern "C" fn ee_combat_ground_target_point(goal: u64) -> ee_base::math::types::Ge3DPoint {
+pub fn ee_combat_ground_target_point(goal: u64) -> ee_base::math::types::Ge3DPoint {
     let t = ground_of(goal).target;
     ee_base::math::types::Ge3DPoint { x: f32::from_bits(t[0]), y: f32::from_bits(t[1]), z: f32::from_bits(t[2]) }
 }

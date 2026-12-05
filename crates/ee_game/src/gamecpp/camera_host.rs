@@ -27,8 +27,7 @@ fn fields(_: P) -> *mut EeAppCameraFields {
 
 /// `GetUnitPoint`: a unit's model centre at its camera-focus height (scaled, at its location), else its tile's
 /// centre just above the terrain.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_camera_unit_point(unit: *mut c_void, out: *mut c_void) {
+pub fn ee_gamecpp_camera_unit_point(unit: *mut c_void, out: *mut c_void) {
     let u = unit as P;
     let cx = crate::gamecpp::records::un(u).mComplexUnit as P;
     if cx != 0 {
@@ -86,8 +85,7 @@ fn set_world_camera(view: &ee_base::math::types::GeTransformation) {
 ///
 /// # Safety
 /// `camera` is a live EECameraControl.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_camera_update(camera: *mut c_void, elapsed: f32) {
+pub unsafe fn ee_gamecpp_camera_update(camera: *mut c_void, elapsed: f32) {
     let c = camera as P;
     ee_gamecpp_capture_camera(camera, 0, elapsed);
     let mut size = 0.0f32;
@@ -140,8 +138,7 @@ pub fn camera_flags(c: &EeAppCameraFields) -> u32 {
 /// CAMU (TEST ONLY): the camera's whole state (the poses, the view, the target, the followed units' ids, the move's
 /// numbers, the mode and flags, every key of the path) and the viewport's clipping distances, at each update's start
 /// (phase 0, with its elapsed time) and end (1).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_capture_camera(camera: *mut c_void, phase: u32, elapsed: f32) {
+pub fn ee_gamecpp_capture_camera(camera: *mut c_void, phase: u32, elapsed: f32) {
     if !capture_record::active() {
         return;
     }

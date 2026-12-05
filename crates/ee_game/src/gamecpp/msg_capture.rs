@@ -128,8 +128,7 @@ fn members(r: &mut Record, m: P) {
 }
 
 /// NMIM (NMSW in the sweep): a game message the factory built from `data`.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_msgcap_import(message: *mut std::ffi::c_void, data: *const u8) {
+pub fn ee_gamecpp_msgcap_import(message: *mut std::ffi::c_void, data: *const u8) {
     let m = message as P;
     if m == 0 || !active() || ENGINE_SWEEP.load(Ordering::Relaxed) {
         return;
@@ -160,8 +159,7 @@ fn release(m: P) {
 }
 
 /// NMEX: a game message the physics executes (types 0x41..0xfd), then built again from its export (its NMIM).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_msgcap_executed(message: *mut std::ffi::c_void) {
+pub fn ee_gamecpp_msgcap_executed(message: *mut std::ffi::c_void) {
     let m = message as P;
     if m == 0 || !active() {
         return;
@@ -278,8 +276,7 @@ unsafe extern "C" fn sweep_item(kind: u8, data: *const u8, size: usize) {
 }
 
 /// The sweep (EEMessageCaptureSweep): ee_sim's edge payloads, each item built.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_msgcap_sweep() {
+pub fn ee_gamecpp_msgcap_sweep() {
     if !active() {
         return;
     }
