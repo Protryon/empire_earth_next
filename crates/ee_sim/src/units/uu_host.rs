@@ -857,8 +857,7 @@ pub unsafe fn units_of(v: *const c_void) -> Vec<u64> {
 
 /// A fresh, empty `std::vector<EEUnit*>` (its owner deletes it: [`units_vector_delete`]).
 pub fn units_vector_new() -> u64 {
-    // SAFETY: a plain allocation
-    unsafe { (crate::host::game().ee_units_uu_host_units_new)() as usize as u64 }
+    (crate::host::game().ee_units_uu_host_units_new)() as usize as u64
 }
 
 /// Deletes a vector of [`units_vector_new`].

@@ -2694,8 +2694,9 @@ struct ScenarioManagerObj {
     media_strings: [EeUWideStringObj; 7],
 }
 
-unsafe fn scenario_manager_new() -> *mut ScenarioManagerObj {
-    let mut obj: ScenarioManagerObj = core::mem::zeroed();
+fn scenario_manager_new() -> *mut ScenarioManagerObj {
+    // SAFETY: the manager's C record is valid all zero (its C++ constructor's state before its members' own)
+    let mut obj: ScenarioManagerObj = unsafe { core::mem::zeroed() };
     obj.k008.mT00 = ee_base::math::types::GeTransformation::IDENTITY;
     obj.k008.mT40 = ee_base::math::types::GeTransformation::IDENTITY;
     obj.data.mExportFileName.rec = ee_base::ustring::ee_uwstring_new();
@@ -2703,10 +2704,11 @@ unsafe fn scenario_manager_new() -> *mut ScenarioManagerObj {
     for s in &mut obj.media_strings {
         s.rec = ee_base::ustring::ee_uwstring_new();
     }
+    obj.fields.mTimedEffects = ee_sim::scenario::ffi::ee_scenario_timed_new().cast();
+    obj.fields.mLists = ee_sim::scenario::manager::ee_scenario_lists_new().cast();
     let ptr = Box::into_raw(Box::new(obj));
-    (*ptr).fields.mTimedEffects = ee_sim::scenario::ffi::ee_scenario_timed_new().cast();
-    (*ptr).fields.mLists = ee_sim::scenario::manager::ee_scenario_lists_new().cast();
-    sys::ee_scenario_en_manager(ptr.cast(), ee_sim::scenario::entry::EE_SCENARIO_MN_RESET);
+    // SAFETY: the new manager, live
+    unsafe { sys::ee_scenario_en_manager(ptr.cast(), ee_sim::scenario::entry::EE_SCENARIO_MN_RESET) };
     ptr
 }
 
@@ -2793,7 +2795,7 @@ impl<T> Drop for PtrVec<T> {
 /// cbindgen:ignore
 #[cfg(not(test))]
 #[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_host_tiles_new() -> *mut c_void {
+pub extern "C" fn ee_units_uu_host_tiles_new() -> *mut c_void {
     Box::into_raw(Box::new(PtrVec::<[c_long; 2]>::new())).cast()
 }
 
@@ -2817,7 +2819,7 @@ pub unsafe extern "C" fn ee_units_uu_host_tiles_set(out: *mut c_void, tiles: *co
 /// cbindgen:ignore
 #[cfg(not(test))]
 #[no_mangle]
-pub unsafe extern "C" fn ee_units_uu_host_units_new() -> *mut c_void {
+pub extern "C" fn ee_units_uu_host_units_new() -> *mut c_void {
     Box::into_raw(Box::new(PtrVec::<usize>::new())).cast()
 }
 
@@ -2917,10 +2919,11 @@ unsafe fn opt_player_assign(dst: P, src: P) {
     ee_uwstring_assign(dst_name, src_name);
 }
 
-unsafe fn largest_continent(kind: c_long) -> i64 {
-    let cm = core::ptr::addr_of_mut!(gobj::gContinentManager) as *mut ee_sim::astar::cm::EeAStarCmRecord;
-    let idx = (*cm).largest_continent(kind) as u16 as usize;
-    (*cm).table(ee_sim::astar::cm::EeAStarCmTable::Continents)[idx] as i64
+fn largest_continent(kind: c_long) -> i64 {
+    // SAFETY: the continent manager's record heads the global's storage, live for the program
+    let cm = unsafe { &*(core::ptr::addr_of!(gobj::gContinentManager) as *const ee_sim::astar::cm::EeAStarCmRecord) };
+    let idx = cm.largest_continent(kind) as u16 as usize;
+    cm.table(ee_sim::astar::cm::EeAStarCmTable::Continents)[idx] as i64
 }
 
 extern "C" fn ds_push_tile(list: *mut c_void, x: i32, y: i32) {
@@ -2940,14 +2943,14 @@ extern "C" fn du_push_error(ctx: *mut c_void, text: *const c_char) {
     unsafe { (*(ctx as *mut Vec<std::ffi::CString>)).push(cstr) };
 }
 
-unsafe extern "C" fn shutdown_persistents(_: bool) {
+extern "C" fn shutdown_persistents(_: bool) {
     loop {
         let p = ee_base::fs::persistent_list::ee_fs_persistent_take();
         if p.is_null() {
             break;
         }
         // SAFETY: live persistent object registered via FSPersistentList
-        super::persistent::ee_gamecpp_persistent_delete(p);
+        unsafe { super::persistent::ee_gamecpp_persistent_delete(p) };
     }
 }
 

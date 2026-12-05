@@ -87,7 +87,7 @@ pub struct GameHost {
     pub ee_screenscpp_civl_open: extern "C" fn(usize) -> i32,
     pub ee_screenscpp_civl_length: extern "C" fn(usize, *mut c_ulong) -> i32,
     pub ee_gamecpp_tech_node_set_button: extern "C" fn(*mut c_void, c_ulong),
-    pub ee_screens_ui_post: unsafe extern "C" fn(*const c_void, u32, *mut c_void, *mut c_void) -> c_long,
+    pub ee_screens_ui_post: unsafe fn(*const c_void, u32, *mut c_void, *mut c_void) -> c_long,
     pub ee_units_upgrade_call: unsafe extern "C" fn(i32, *mut c_void, c_long, *mut c_void) -> u64,
     /// One read (`EE_SCENARIO_CAP_*`; EEScenarioCapture.cpp).
     pub ee_scenariocpp_capture: unsafe extern "C" fn(u32, *const c_void, i64, i64) -> i64,
@@ -178,7 +178,7 @@ pub struct GameHost {
     pub ee_screenscpp_camera_clear_unit_b: extern "C" fn(),
     pub ee_gamecpp_minimap_doppelganger: extern "C" fn(*mut c_void, *mut c_void, c_long, c_long, bool, bool),
     /// `gUserInterface`'s once-only icon bar post (screens ui_objects_ffi.rs; its record is the class's only base)
-    pub ee_screens_ui_post_icon_bar_once: unsafe extern "C" fn(*mut c_void),
+    pub ee_screens_ui_post_icon_bar_once: unsafe fn(*mut c_void),
     /// the area-effect list's dirty mark (screens), a player's pending unit (rts units.rs), the physics' unit
     /// swap queue (physics.rs)
     pub ee_screens_ael_mark_dirty: extern "C" fn(*mut c_void),
@@ -192,7 +192,7 @@ pub struct GameHost {
     pub ee_rts_eeplayer_add_pending_units: unsafe extern "C" fn(*mut c_void, *mut c_void, bool, bool),
     pub ee_gamecpp_tech_obj_unit_class: extern "C" fn(*mut c_void, std::os::raw::c_ulong) -> c_long,
     pub ee_ge_pm_set_model: unsafe extern "C" fn(*mut *mut c_void, *mut c_void),
-    pub ee_rts_minimap_ping: unsafe extern "C" fn(*mut c_void, *const [f32; 2]),
+    pub ee_rts_minimap_ping: unsafe fn(*mut c_void, *const [f32; 2]),
     pub ee_screens_aem_find:
         extern "C" fn(*mut c_void, c_long, f32, f32, std::os::raw::c_ulong, bool, *mut c_void) -> *mut c_void,
     pub ee_units_snd_get: extern "C" fn(std::os::raw::c_ulong) -> *mut c_void,
@@ -216,8 +216,8 @@ pub struct GameHost {
     pub ee_units_gobj_vec_len: unsafe extern "C" fn(*const c_void, i32) -> usize,
     pub ee_units_gemod_parent: unsafe extern "C" fn(*const c_void) -> *mut c_void,
     pub ee_units_gemod_frame_count: unsafe extern "C" fn(*const c_void) -> c_ulong,
-    pub ee_gfx_tag_point: unsafe extern "C" fn(*const c_void, c_ulong, *const [[f32; 4]; 4], *const f32, *mut [f32; 3]),
-    pub ee_gfx_tag_offset: unsafe extern "C" fn(*const c_void, c_ulong, *const f32, *mut [f32; 3]),
+    pub ee_gfx_tag_point: unsafe fn(*const c_void, c_ulong, *const [[f32; 4]; 4], *const f32, *mut [f32; 3]),
+    pub ee_gfx_tag_offset: unsafe fn(*const c_void, c_ulong, *const f32, *mut [f32; 3]),
     pub ee_gfx_tags_scale: unsafe extern "C" fn(*mut GeTransformation, f32),
     pub ee_preload_find_turret_part: unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_ulong) -> i32,
     /// `EECPNextClassName(key)` (`op` 0) or `EECPNextTechName(key)` (1) into `text` -> its length; `EEGameLogLine`
@@ -269,10 +269,10 @@ pub struct GameHost {
     pub ee_units_upgrade_host: unsafe extern "C" fn(i32, *mut c_void, *mut c_void, *mut c_void) -> c_long,
     pub ee_screens_aem_template_media: extern "C" fn(usize, u64, bool),
     /// a fresh `std::vector<U2DPoint<long> >` (a body's local list), and its end
-    pub ee_units_uu_host_tiles_new: unsafe extern "C" fn() -> *mut c_void,
+    pub ee_units_uu_host_tiles_new: extern "C" fn() -> *mut c_void,
     pub ee_units_uu_host_tiles_delete: unsafe extern "C" fn(*mut c_void),
     /// a fresh `std::vector<EEUnit*>`, and its end
-    pub ee_units_uu_host_units_new: unsafe extern "C" fn() -> *mut c_void,
+    pub ee_units_uu_host_units_new: extern "C" fn() -> *mut c_void,
     pub ee_units_uu_host_units_delete: unsafe extern "C" fn(*mut c_void),
     pub ee_units_uu_host_set_transformation: unsafe extern "C" fn(u64, *const f32),
     pub ee_units_uu_host_units_len: unsafe extern "C" fn(*const c_void) -> u32,

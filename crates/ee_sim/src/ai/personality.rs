@@ -23,12 +23,12 @@ static TRACE_HASH_ON: AtomicBool = AtomicBool::new(false);
 /// `gWorld.mLobbyOptions.mDifficulty` (the world view's copy of the lobby's options; was EEComputerPlayer.cpp's)
 #[cfg(not(test))]
 #[allow(clippy::unnecessary_cast)] // (`c_ulong` is 64 bits off Windows)
-unsafe fn ee_ai_host_difficulty() -> u32 {
+fn ee_ai_host_difficulty() -> u32 {
     crate::world::view::world_options(true).mDifficulty as u32
 }
 
 #[cfg(test)]
-unsafe fn ee_ai_host_difficulty() -> u32 {
+fn ee_ai_host_difficulty() -> u32 {
     1
 }
 
@@ -276,8 +276,7 @@ pub fn demand_split_on(id: u64) -> bool {
 pub fn cheats(id: u64) -> c_long {
     init();
     let mask = switches::ee_ai_switch_cheats(if id == 0 { 1 } else { id });
-    // SAFETY: the lobby's options
-    let difficulty = unsafe { ee_ai_host_difficulty() } as usize;
+    let difficulty = ee_ai_host_difficulty() as usize;
     let list = &crate::tech::civ::rules().game_options.difficulties;
     list.get(difficulty).map_or(0, |d| d.ai_cheats as c_long) & mask
 }

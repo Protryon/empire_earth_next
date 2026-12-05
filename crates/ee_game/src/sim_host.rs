@@ -247,28 +247,22 @@ pub fn register() {
 // The functions whose records the simulation cannot name (the user interface's, the minimap's, the renderer's tag
 // point): the same call with the pointers cast to them.
 
-unsafe extern "C" fn ui_post(rec: *const c_void, message: u32, p1: *mut c_void, p2: *mut c_void) -> std::ffi::c_long {
+unsafe fn ui_post(rec: *const c_void, message: u32, p1: *mut c_void, p2: *mut c_void) -> std::ffi::c_long {
     crate::screens::ui_objects_ffi::ee_screens_ui_post(rec.cast(), message, p1, p2)
 }
 
-unsafe extern "C" fn ui_post_icon_bar_once(rec: *mut c_void) {
+unsafe fn ui_post_icon_bar_once(rec: *mut c_void) {
     crate::screens::ui_objects_ffi::ee_screens_ui_post_icon_bar_once(rec.cast())
 }
 
-unsafe extern "C" fn minimap_ping(map: *mut c_void, point: *const [f32; 2]) {
+unsafe fn minimap_ping(map: *mut c_void, point: *const [f32; 2]) {
     crate::rts::minimap::ffi::ee_rts_minimap_ping(map.cast(), point.cast())
 }
 
-unsafe extern "C" fn tag_point(
-    tag: *const c_void,
-    frame: c_ulong,
-    t: *const [[f32; 4]; 4],
-    part: *const f32,
-    out: *mut [f32; 3],
-) {
+unsafe fn tag_point(tag: *const c_void, frame: c_ulong, t: *const [[f32; 4]; 4], part: *const f32, out: *mut [f32; 3]) {
     ee_render::gfx::tags::ee_gfx_tag_point(tag.cast(), frame, t.cast(), part.cast(), out.cast())
 }
 
-unsafe extern "C" fn tag_offset(tag: *const c_void, frame: c_ulong, part: *const f32, out: *mut [f32; 3]) {
+unsafe fn tag_offset(tag: *const c_void, frame: c_ulong, part: *const f32, out: *mut [f32; 3]) {
     ee_render::gfx::tags::ee_gfx_tag_offset(tag.cast(), frame, part.cast(), out.cast())
 }
