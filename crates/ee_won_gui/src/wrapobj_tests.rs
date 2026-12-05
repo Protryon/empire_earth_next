@@ -232,7 +232,7 @@ fn the_fonts_measure_is_the_old_cpp_measure() {
                         o.set_max_width(max_width);
                         o.centered = centered;
                     }
-                    let units: Vec<u32> = text.iter().map(|&u| u32::from(u)).collect();
+                    let units: Vec<u32> = text.iter().map(|&u| u as u32).collect();
                     let p = text.as_ptr() as *const c_void;
                     let n = text.len() as i32;
                     a.calc(true, &units, &m, height);

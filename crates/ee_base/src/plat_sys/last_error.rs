@@ -121,10 +121,10 @@ mod tests {
     }
 
     #[test]
-    fn the_seam_sets_the_error_the_getter_returns() {
-        ee_plat_posix_set_last_error(183);
+    fn set_and_from_errno_reach_the_getter() {
+        set(183);
         assert_eq!(get(), 183);
-        ee_plat_posix_set_last_error_errno(libc::ENOENT);
+        set(from_errno(libc::ENOENT));
         assert_eq!(get(), 2);
     }
 }

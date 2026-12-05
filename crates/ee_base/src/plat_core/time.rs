@@ -969,7 +969,7 @@ mod tests {
         fn event_timers_set_the_event() {
             let _guard = crate::plat_core::test_globals();
             let event = unsafe { PlatEventCreate(0, 0) };
-            let id = unsafe { PlatTimerStartEvent(5, 0, event) };
+            let id = unsafe { PlatTimerStartEvent(5, 0, event.cast()) };
             assert_ne!(id, 0);
             PlatSleep(100);
             assert_eq!(unsafe { PlatEventWait(event, 0) }, 0, "the timer set the event");

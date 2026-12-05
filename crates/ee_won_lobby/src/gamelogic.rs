@@ -279,7 +279,7 @@ pub fn game_ping_host(_obj: *mut c_void, op: EeWonLogicOp, a: isize, b: isize, c
         O::ReplyNew => modelbuf::game_writer_new_cfg(3, true),
         O::BufAppend => {
             // SAFETY: `a` is a live `GameWriteBuffer`, `b` points to `c` bytes
-            unsafe { ee_won_writer_append(modelbuf::writer(a), b as *const u8, c as u32) };
+            unsafe { ee_won_writer_append(modelbuf::writer(a), b as *const u8, c as _) };
             0
         }
         O::WriteSummary => {
@@ -1106,7 +1106,7 @@ pub(crate) fn game_lobbycpp_host(
         O::WbufNew => modelbuf::game_writer_new(),
         O::WbufAppend => {
             // SAFETY: `a` is a live `GameWriteBuffer`, `in_c` points to `in_d` bytes
-            unsafe { ee_won_writer_append(modelbuf::writer(a), in_c as *const u8, in_d as u32) };
+            unsafe { ee_won_writer_append(modelbuf::writer(a), in_c as *const u8, in_d as _) };
             0
         }
         O::ClientWritePlayer => {
@@ -1138,13 +1138,13 @@ pub(crate) fn game_lobbycpp_host(
         }
         O::BufSkip => {
             let r = modelbuf::reader(b);
-            r.pos = r.pos.wrapping_add(in_c as i32);
+            r.pos = r.pos.wrapping_add(in_c as _);
             0
         }
         O::HandleBytes => {
             let mut rb = EeWonReadBuffer { data: null(), length: 0, pos: 0 };
             // SAFETY: `in_c` points to `in_d` bytes
-            unsafe { ee_won_reader_set(&mut rb, in_c as *const u8, in_d as u32) };
+            unsafe { ee_won_reader_set(&mut rb, in_c as *const u8, in_d as _) };
             let st = ee_won_logicshell_made_rust(logic) as *const EeWonStaging;
             let data_ptr = rb.data.wrapping_add(rb.pos as usize) as isize;
             let rem = rb.length.saturating_sub(rb.pos) as isize;
@@ -1327,7 +1327,7 @@ pub(crate) fn game_lobbycpp_host(
         O::LanGameReadSummary => {
             let mut rb = EeWonReadBuffer { data: null(), length: 0, pos: 0 };
             // SAFETY: `in_c` points to `in_d` bytes
-            unsafe { ee_won_reader_set(&mut rb, in_c as *const u8, in_d as u32) };
+            unsafe { ee_won_reader_set(&mut rb, in_c as *const u8, in_d as _) };
             isize::from(
                 modelbuf::game_call(b, EeWonModelBufCall::ReadSummary, &mut rb as *mut EeWonReadBuffer as isize, 0, 0)
                     != 0,
