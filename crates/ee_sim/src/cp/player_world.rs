@@ -107,10 +107,6 @@ fn cm() -> *const crate::astar::cm::EeAStarCmRecord {
     crate::astar::world_view::cm_ptr()
 }
 
-// ee_game's bodies the operations below call (resolved in the game's library: ee_game is above ee_sim)
-/// cbindgen:ignore
-mod game_calls {}
-
 /// Player/tech round 10 (fork C): the operations whose EEPlayer.cpp statement called ee_game's body or wrote a tech
 /// node's record (were `ee_cp_player_host`'s cases); None: not one of them.
 ///

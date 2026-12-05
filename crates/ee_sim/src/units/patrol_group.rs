@@ -434,12 +434,6 @@ pub fn set_group_fields(group: u64, fields: GroupFields) {
     with_group(group, |g| g.fields = fields);
 }
 
-// ee_game's body the route's unit removal calls (resolved in the game's library: ee_game is above ee_sim)
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod game_calls {}
-#[cfg(not(test))]
-
 /// The object as the units' C calls take it.
 #[cfg(not(test))]
 fn vp(obj: u64) -> *mut std::ffi::c_void {

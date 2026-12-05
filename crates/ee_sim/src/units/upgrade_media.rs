@@ -288,10 +288,6 @@ mod game {
     use super::*;
     use std::ffi::c_void;
 
-    /// The game's button counts (ee_game gamecpp, declared in its header)
-    /// cbindgen:ignore
-    mod sys {}
-
     /// `ee_gamecpp_db_button_acquire(button)` or its release (the host's answer: 0)
     fn button(object: u64, acquire: bool) -> c_long {
         let b = object as usize as *mut c_void;

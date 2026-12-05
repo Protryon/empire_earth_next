@@ -139,9 +139,6 @@ pub(crate) mod game {
         }
     }
 
-    /// cbindgen:ignore
-    mod media {}
-
     /// `herd->GetAnimal()`'s record (`herd` a live `EEHerd*`; units round 21: the unit AI's herd flags)
     ///
     /// # Safety

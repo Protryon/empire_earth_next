@@ -465,9 +465,7 @@ impl GroupHost for GameGroups {
         taken
     }
     fn clear_area_outlines(&mut self) {
-        {
-            (crate::host::game().ee_gamecpp_map_clear_runs)(crate::units::host_fwd::world_map() as usize as *mut _)
-        };
+        (crate::host::game().ee_gamecpp_map_clear_runs)(crate::units::host_fwd::world_map() as usize as *mut _);
     }
     fn area_outlines(&mut self, areas: &[[i64; 4]], continents: &[u16]) {
         // (left, right, top, bottom) as `U2DRectangle<long>` holds them: bottom, left, right, top

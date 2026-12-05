@@ -25,10 +25,6 @@ use crate::units::unit_sweep::*;
 use crate::world::layout::layout;
 use crate::world::{UnitView, WorldRead};
 
-/// ee_game's exports the sweeps call (declared in rust/game/rts.h, rust/game/gamecpp.h)
-/// cbindgen:ignore
-mod sys {}
-
 /// `PLAYER_GROUPS_PENDING` (rust/sim/units.h `EE_UNITS_PLAYER_GROUPS_PENDING`)
 use crate::units::group_obj::EE_UNITS_PLAYER_GROUPS_PENDING as PENDING;
 /// `true ? 13 : 14`: the group's `AddMember(unit, true)`

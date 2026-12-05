@@ -121,16 +121,14 @@ fn with_game(world: u64, map: u64, f: impl FnOnce(&mut Game<'_>)) {
 /// `RTSTile::AddSight(player)` (`on` 1) / `RemoveSight(player)` of tile `tile`, in the TSGT scope `scope`
 /// (`kSightTileAdd`, `kSightTileRemove`)
 pub fn ee_units_tile_sight_tile(world: u64, scope: u32, on: u8, tile: u64, player: u64) {
-    {
-        (crate::host::game().ee_app_sight_open_tile)(
-            scope,
-            player as usize as *const c_void,
-            tile as usize as *const c_void,
-            -1,
-            -1,
-            0,
-        )
-    };
+    (crate::host::game().ee_app_sight_open_tile)(
+        scope,
+        player as usize as *const c_void,
+        tile as usize as *const c_void,
+        -1,
+        -1,
+        0,
+    );
     with_game(world, 0, |g| tile_sight::tile_sight(g, on != 0, tile, player));
     (crate::host::game().ee_app_sight_close)();
 }
@@ -150,16 +148,14 @@ pub extern "C" fn ee_units_tile_sight_player(
     x: i64,
     y: i64,
 ) {
-    {
-        (crate::host::game().ee_app_sight_open_tile)(
-            scope,
-            player as usize as *const c_void,
-            tile as usize as *const c_void,
-            x as c_long,
-            y as c_long,
-            0,
-        )
-    };
+    (crate::host::game().ee_app_sight_open_tile)(
+        scope,
+        player as usize as *const c_void,
+        tile as usize as *const c_void,
+        x as c_long,
+        y as c_long,
+        0,
+    );
     let (x, y) = if on != 0 { (x, y) } else { (0, 0) };
     with_game(world, 0, |g| tile_sight::player_sight(g, on != 0, shared != 0, player, tile, x, y));
     (crate::host::game().ee_app_sight_close)();

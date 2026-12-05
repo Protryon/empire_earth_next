@@ -16,11 +16,6 @@ use crate::tech::tree_objects as to;
 use crate::tech_tree_ids::EETechTreeTechID as T;
 use crate::world::layout::{self, EeWorldLayout};
 
-/// ee_game's exports (declared in its header)
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod sys {}
-
 /// `node->GetBuildTime()`.
 fn build_time(n: usize) -> i64 {
     #[cfg(not(test))]
@@ -164,9 +159,7 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
             let player = unit_player(unit)?;
             let n = node_of(player, current_research(unit)?);
             #[cfg(not(test))]
-            {
-                (crate::host::game().ee_gamecpp_tech_obj_media)(n as *mut c_void, player as *mut c_void, false)
-            };
+            (crate::host::game().ee_gamecpp_tech_obj_media)(n as *mut c_void, player as *mut c_void, false);
             #[cfg(test)]
             let _ = (n, player);
             0

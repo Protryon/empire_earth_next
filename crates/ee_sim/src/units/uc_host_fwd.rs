@@ -143,11 +143,6 @@ unsafe fn new_unload(transport: u64, x: i64, y: i64) -> i64 {
     h(goal) as i64
 }
 
-/// The game's exports these statements call (ee_game rts, declared in its header; absent from a test binary, as this
-/// module is)
-/// cbindgen:ignore
-mod sys {}
-
 /// `player->mTechnologies->Get(id)`'s answer `f` (None: no player, tree or node)
 fn tech_node<R>(player: u64, id: i64, f: impl FnOnce(&crate::world::tech_view::NodeView<'_>) -> R) -> Option<R> {
     // SAFETY: a live player the body hands over (the world held)
