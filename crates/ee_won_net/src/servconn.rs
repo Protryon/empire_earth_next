@@ -18,6 +18,7 @@ use std::ptr::null_mut;
 
 use ee_base::plat_sys::thread::imp as plat;
 
+use crate::platlock::Held;
 use crate::server::{keep_alive_ms, no_op};
 use crate::status::*;
 
@@ -95,30 +96,6 @@ pub struct EeWonServerConn {
 unsafe impl Send for EeWonServerConn {}
 // SAFETY: as Send
 unsafe impl Sync for EeWonServerConn {}
-
-/// The socket's lock, held for a scope (an `AutoCrit`); `leave` releases it early as `AutoCrit::Leave` did.
-struct Held(*mut plat::PlatMutex, bool);
-
-impl Held {
-    fn new(m: *mut plat::PlatMutex) -> Held {
-        // SAFETY: the socket's live mutex
-        unsafe { plat::PlatMutexLock(m) };
-        Held(m, true)
-    }
-    fn leave(&mut self) {
-        if self.1 {
-            self.1 = false;
-            // SAFETY: locked in `new`
-            unsafe { plat::PlatMutexUnlock(self.0) };
-        }
-    }
-}
-
-impl Drop for Held {
-    fn drop(&mut self) {
-        self.leave();
-    }
-}
 
 /// A reference held for a scope (a C++ local `SmartPtr`): released on drop.
 struct Ref<'a> {

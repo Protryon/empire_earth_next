@@ -453,133 +453,77 @@ impl Drop for EeWonAuthFlow {
 
 // ---- the C ABI (AuthContext.cpp; `f` is from `ee_won_auth_flow_new`)
 
-pub(crate) fn addr_key(a: *const EeWonIpAddr) -> [u8; 6] {
-    // SAFETY: a live IPAddr value (contract)
-    unsafe { &*a }.addr().six_bytes()
-}
-
-macro_rules! flow {
-    ($f:expr) => {
-        // SAFETY: a live flow (contract)
-        unsafe { &*$f }
-    };
+pub(crate) fn addr_key(a: &EeWonIpAddr) -> [u8; 6] {
+    a.addr().six_bytes()
 }
 
 /// A flow alone (the drivers'; the game's is the auth context's): its sessions are stand-ins held through the hooks
 /// with `session_last_use` as their `GetLastUseTime`, or session handles when it is NULL.
-///
-/// # Safety
-/// `hooks` points to a hook table; its context outlives the flow.
-pub unsafe fn ee_won_auth_flow_new(
-    hooks: *const EeWonAuthFlowHooks,
+pub fn ee_won_auth_flow_new(
+    hooks: &EeWonAuthFlowHooks,
     session_last_use: Option<unsafe extern "C" fn(*mut c_void) -> i64>,
-) -> *mut EeWonAuthFlow {
-    // SAFETY: the caller's table
-    Box::into_raw(Box::new(EeWonAuthFlow::with_sessions(unsafe { *hooks }, session_last_use)))
+) -> Box<EeWonAuthFlow> {
+    Box::new(EeWonAuthFlow::with_sessions(*hooks, session_last_use))
 }
 
-/// The members' references dropped.
-///
-/// # Safety
-/// `f` is from `ee_won_auth_flow_new` (or NULL), not used afterwards.
-pub unsafe fn ee_won_auth_flow_free(f: *mut EeWonAuthFlow) {
-    if !f.is_null() {
-        // SAFETY: the caller's flow
-        drop(unsafe { Box::from_raw(f) });
-    }
-}
-
-/// # Safety
-/// `f` a flow, `a` a live IPAddr value, `session` a session (as the flow was made) or NULL.
-pub unsafe fn ee_won_auth_flow_put_session(
-    f: *const EeWonAuthFlow,
-    a: *const EeWonIpAddr,
-    session: *mut c_void,
-    now: i64,
-) {
-    flow!(f).put_session(addr_key(a), session, now)
+pub fn ee_won_auth_flow_put_session(f: &EeWonAuthFlow, a: &EeWonIpAddr, session: *mut c_void, now: i64) {
+    f.put_session(addr_key(a), session, now)
 }
 
 /// A reference the caller adopts, or NULL.
-///
-/// # Safety
-/// `f` a flow, `a` a live IPAddr value.
-pub unsafe fn ee_won_auth_flow_get_session(f: *const EeWonAuthFlow, a: *const EeWonIpAddr, now: i64) -> *mut c_void {
-    flow!(f).get_session(addr_key(a), now)
+pub fn ee_won_auth_flow_get_session(f: &EeWonAuthFlow, a: &EeWonIpAddr, now: i64) -> *mut c_void {
+    f.get_session(addr_key(a), now)
 }
 
-/// `SetPeerData(data)`: a reference of its own to `peer` (NULL: none), then the sessions cleared.
-///
-/// # Safety
-/// `f` a flow, `peer` a live peer data object or NULL.
-pub unsafe fn ee_won_auth_flow_set_peer_data(f: *const EeWonAuthFlow, peer: *const EeWonAuthObj) {
-    // SAFETY: the caller's object
-    flow!(f).set_peer_data(unsafe { peerobj::peer_of(peer) })
+/// `SetPeerData(data)`: a reference of its own to `peer` (none: none), then the sessions cleared.
+pub fn ee_won_auth_flow_set_peer_data(f: &EeWonAuthFlow, peer: Option<&EeWonAuthObj>) {
+    f.set_peer_data(peerobj::peer_of(peer))
 }
 
 /// `GetPeerData()`: a new reference the caller frees (`ee_won_authobj_free`), NULL for none.
-///
-/// # Safety
-/// `f` a flow.
-pub unsafe fn ee_won_auth_flow_peer_data(f: *const EeWonAuthFlow) -> *mut EeWonAuthObj {
-    flow!(f).peer_data().map_or(std::ptr::null_mut(), peerobj::peer_ref)
+pub fn ee_won_auth_flow_peer_data(f: &EeWonAuthFlow) -> *mut EeWonAuthObj {
+    f.peer_data().map_or(std::ptr::null_mut(), peerobj::peer_ref)
 }
 
-/// # Safety
-/// `f` a flow, `op` the completing timer's `RefCount*`.
-pub unsafe fn ee_won_auth_flow_auto_refresh_callback(f: *const EeWonAuthFlow, op: *mut c_void) {
-    flow!(f).auto_refresh_callback(op)
+/// `op` the completing timer's `RefCount*`.
+pub fn ee_won_auth_flow_auto_refresh_callback(f: &EeWonAuthFlow, op: *mut c_void) {
+    f.auto_refresh_callback(op)
 }
 
-/// # Safety
-/// `f` a flow.
-pub unsafe fn ee_won_auth_flow_stop_auto_refresh(f: *const EeWonAuthFlow) {
-    flow!(f).stop_auto_refresh()
+pub fn ee_won_auth_flow_stop_auto_refresh(f: &EeWonAuthFlow) {
+    f.stop_auto_refresh()
 }
 
-/// # Safety
-/// `f` a flow.
-pub unsafe fn ee_won_auth_flow_set_do_auto_refresh(f: *const EeWonAuthFlow, enabled: bool, now: i64) {
-    flow!(f).set_do_auto_refresh(enabled, now)
+pub fn ee_won_auth_flow_set_do_auto_refresh(f: &EeWonAuthFlow, enabled: bool, now: i64) {
+    f.set_do_auto_refresh(enabled, now)
 }
 
-/// # Safety
-/// `f` a flow.
-pub unsafe fn ee_won_auth_flow_kill(f: *const EeWonAuthFlow) {
-    flow!(f).kill()
+pub fn ee_won_auth_flow_kill(f: &EeWonAuthFlow) {
+    f.kill()
 }
 
-/// # Safety
-/// `f` a flow.
-pub unsafe fn ee_won_auth_flow_start_auto_refresh(f: *const EeWonAuthFlow, force: bool, now: i64) {
-    flow!(f).start_auto_refresh(force, now)
+pub fn ee_won_auth_flow_start_auto_refresh(f: &EeWonAuthFlow, force: bool, now: i64) {
+    f.start_auto_refresh(force, now)
 }
 
-/// # Safety
-/// `f` a flow, `op` the completing request's `RefCount*`.
-pub unsafe fn ee_won_auth_flow_get_cert_callback(f: *const EeWonAuthFlow, op: *mut c_void, now: i64) {
-    flow!(f).get_cert_callback(op, now)
+/// `op` the completing request's `RefCount*`.
+pub fn ee_won_auth_flow_get_cert_callback(f: &EeWonAuthFlow, op: *mut c_void, now: i64) {
+    f.get_cert_callback(op, now)
 }
 
 /// `RefreshAsync(op, timeout)`: `light` the waiting op's run (an `AsyncOp`'s `RefCount*`, or NULL for none),
-/// `cert` its member (borrowed: the set takes a reference of its own).
-///
-/// # Safety
-/// `f` a flow; `light` NULL or a live op; `cert` NULL or from `ee_won_light_cert_new`.
-pub unsafe fn ee_won_auth_flow_refresh_async(
-    f: *const EeWonAuthFlow,
+/// `cert` its member (the set takes a reference of its own).
+pub fn ee_won_auth_flow_refresh_async(
+    f: &EeWonAuthFlow,
     light: *mut c_void,
-    cert: *const EeWonLightCert,
+    cert: Option<&Arc<EeWonLightCert>>,
     timeout: u32,
 ) {
-    // SAFETY: the caller's object
-    flow!(f).refresh_async(light, unsafe { light_ref(cert) }, timeout)
+    f.refresh_async(light, cert.cloned(), timeout)
 }
 
-/// # Safety
-/// `f` a flow.
-pub unsafe fn ee_won_auth_flow_refresh_block(f: *const EeWonAuthFlow, timeout: u32, now: i64) -> c_long {
-    flow!(f).refresh_block(timeout, now)
+pub fn ee_won_auth_flow_refresh_block(f: &EeWonAuthFlow, timeout: u32, now: i64) -> c_long {
+    f.refresh_block(timeout, now)
 }
 
 /// A new reference of the caller's to a borrowed light op member.
@@ -614,21 +558,13 @@ pub unsafe fn ee_won_light_cert_free(cert: *mut EeWonLightCert) {
 }
 
 /// `GetPeerData()`: a new reference (`ee_won_authobj_free`), NULL for none.
-///
-/// # Safety
-/// `cert` a live light op member.
-pub unsafe fn ee_won_light_cert_peer(cert: *const EeWonLightCert) -> *mut EeWonAuthObj {
-    // SAFETY: the caller's object
-    unsafe { &*cert }.peer().map_or(std::ptr::null_mut(), peerobj::peer_ref)
+pub fn ee_won_light_cert_peer(cert: &EeWonLightCert) -> *mut EeWonAuthObj {
+    cert.peer().map_or(std::ptr::null_mut(), peerobj::peer_ref)
 }
 
-/// `SetPeerData(data)` (NULL: none; a reference of its own).
-///
-/// # Safety
-/// `cert` a live light op member, `peer` NULL or a live peer data object.
-pub unsafe fn ee_won_light_cert_set_peer(cert: *const EeWonLightCert, peer: *const EeWonAuthObj) {
-    // SAFETY: the caller's objects
-    unsafe { &*cert }.set_peer(unsafe { peerobj::peer_of(peer) })
+/// `SetPeerData(data)` (none: none; a reference of its own).
+pub fn ee_won_light_cert_set_peer(cert: &EeWonLightCert, peer: Option<&EeWonAuthObj>) {
+    cert.set_peer(peerobj::peer_of(peer))
 }
 
 #[cfg(test)]

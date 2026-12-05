@@ -19,6 +19,7 @@ use std::ptr::null_mut;
 use ee_base::plat_sys::thread::imp as plat;
 
 use crate::asyncop::{self, QueueCompletion, QueueNext, QueueOpKind};
+use crate::platlock::Held;
 use crate::status::*;
 
 /// A C++ call on one object (an op, a completion or the socket).
@@ -66,23 +67,6 @@ pub struct EeWonQueueSocketHooks {
     pub socket_close: EeWonQueueFn,
     pub socket_valid: Option<unsafe extern "C" fn(socket: *mut c_void) -> bool>,
     pub socket_datagram: Option<unsafe extern "C" fn(socket: *mut c_void) -> bool>,
-}
-
-struct Held(*mut plat::PlatMutex);
-
-impl Held {
-    fn new(m: *mut plat::PlatMutex) -> Held {
-        // SAFETY: the socket's live mutex
-        unsafe { plat::PlatMutexLock(m) };
-        Held(m)
-    }
-}
-
-impl Drop for Held {
-    fn drop(&mut self) {
-        // SAFETY: locked in `new`
-        unsafe { plat::PlatMutexUnlock(self.0) };
-    }
 }
 
 #[derive(Default)]

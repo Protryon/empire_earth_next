@@ -34,7 +34,7 @@
 //! empty dump. `golden_gamespy.txt` (won_gamespy_test, recorded over the C units before the move) is the check.
 
 use std::collections::BTreeMap;
-use std::ffi::{c_char, c_void, CString};
+use std::ffi::{c_char, c_void, CStr, CString};
 use std::ptr::null_mut;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, Weak};
 
@@ -1031,50 +1031,28 @@ pub const EE_WON_GAMESPY_UNLOCK: i32 = 7;
 /// the number: the map
 pub const EE_WON_GAMESPY_ERASE_ALL: i32 = 8;
 
-/// A new instance: C strings for the name, version and key; the shim (`GameSpySupport*`), its directory servers
-/// (`ServerContext*`, a reference taken) and the library's core table (bound).
-///
-/// # Safety
-/// The strings are NUL-ended; the objects live C++ objects (the shim owns the result).
-pub unsafe fn ee_won_gamespy_new(
-    name: *const c_char,
-    version: *const c_char,
-    secret_key: *const c_char,
+/// A new GameSpy support object over the shim and directories (the library's table bound first); NULL texts are
+/// empty.
+pub fn ee_won_gamespy_new(
+    name: Option<&CStr>,
+    version: Option<&CStr>,
+    secret_key: Option<&CStr>,
     shim: *mut c_void,
     dirs: *mut c_void,
     core: *const EeWonCoreHooks,
-) -> *mut EeWonGameSpy {
+) -> Box<EeWonGameSpy> {
     cppcore::bind(core);
-    // SAFETY: the contract's C strings
-    let text = |s: *const c_char| if s.is_null() { &[][..] } else { unsafe { std::ffi::CStr::from_ptr(s) }.to_bytes() };
-    Box::into_raw(Box::new(EeWonGameSpy::new(text(name), text(version), text(secret_key), shim, dirs)))
-}
-
-/// # Safety
-/// `g` from [`ee_won_gamespy_new`], freed once.
-pub unsafe fn ee_won_gamespy_free(g: *mut EeWonGameSpy) {
-    if !g.is_null() {
-        // SAFETY: the constructor's box
-        drop(unsafe { Box::from_raw(g) });
-    }
+    let text = |s: Option<&CStr>| s.map_or(&[][..], CStr::to_bytes).to_vec();
+    Box::new(EeWonGameSpy::new(&text(name), &text(version), &text(secret_key), shim, dirs))
 }
 
 /// `Startup(addr)`: the address's `GetHostString(true)` and port.
-///
-/// # Safety
-/// `g` live; `host` holds `length` bytes.
-pub unsafe fn ee_won_gamespy_startup(g: *const EeWonGameSpy, host: *const u8, length: usize, port: u16) -> i32 {
-    // SAFETY: the contract
-    unsafe { (*g).startup(crate::ffi::bytes(host, length), port) }
+pub fn ee_won_gamespy_startup(g: &EeWonGameSpy, host: &[u8], port: u16) -> i32 {
+    g.startup(host, port)
 }
 
 /// The calls without arguments but a number ([`EE_WON_GAMESPY_SHUTDOWN`] ..): their result (0 for none).
-///
-/// # Safety
-/// `g` live.
-pub unsafe fn ee_won_gamespy_op(g: *const EeWonGameSpy, which: i32, num: i64) -> i64 {
-    // SAFETY: the contract
-    let g = unsafe { &*g };
+pub fn ee_won_gamespy_op(g: &EeWonGameSpy, which: i32, num: i64) -> i64 {
     match which {
         EE_WON_GAMESPY_SHUTDOWN => g.shutdown(),
         EE_WON_GAMESPY_PUMP => g.pump(),
@@ -1090,39 +1068,26 @@ pub unsafe fn ee_won_gamespy_op(g: *const EeWonGameSpy, which: i32, num: i64) ->
     0
 }
 
-/// `SetKeyValue(type, key, value)` (C strings); a NULL value erases the key and returns whether it was there
-/// (`EraseKeyValue`); `SetGameMode(value)` for a NULL key.
-///
-/// # Safety
-/// `g` live; the strings NUL-ended or NULL.
-pub unsafe fn ee_won_gamespy_set(g: *const EeWonGameSpy, kind: i32, key: *const c_char, value: *const c_char) -> bool {
-    // SAFETY: the contract
-    let (g, text) = (unsafe { &*g }, |s: *const c_char| unsafe { std::ffi::CStr::from_ptr(s) }.to_bytes());
-    match (key.is_null(), value.is_null()) {
-        (true, false) => g.set_game_mode(text(value)),
-        (false, true) => return g.erase_key_value(kind as usize, text(key)),
-        (false, false) => g.set_key_value(kind as usize, text(key), text(value)),
+/// `SetKeyValue(type, key, value)`; no value erases the key and returns whether it was there (`EraseKeyValue`);
+/// `SetGameMode(value)` for no key.
+pub fn ee_won_gamespy_set(g: &EeWonGameSpy, kind: i32, key: Option<&[u8]>, value: Option<&[u8]>) -> bool {
+    match (key, value) {
+        (None, Some(value)) => g.set_game_mode(value),
+        (Some(key), None) => return g.erase_key_value(kind as usize, key),
+        (Some(key), Some(value)) => g.set_key_value(kind as usize, key, value),
         _ => {}
     }
     false
 }
 
 /// `GetKeyValue(type, key)`: the value's C string, valid until the key changes, or NULL.
-///
-/// # Safety
-/// `g` live; `key` NUL-ended.
-pub unsafe fn ee_won_gamespy_get(g: *const EeWonGameSpy, kind: i32, key: *const c_char) -> *const c_char {
-    // SAFETY: the contract
-    unsafe { (*g).key_value(kind as usize, std::ffi::CStr::from_ptr(key).to_bytes()) }
+pub fn ee_won_gamespy_get(g: &EeWonGameSpy, kind: i32, key: &[u8]) -> *const c_char {
+    g.key_value(kind as usize, key)
 }
 
 /// `qr_hostname`: the master server's host the next start-up resolves (a test's stand-in).
-///
-/// # Safety
-/// `host` NUL-ended.
-pub unsafe fn ee_won_gamespy_set_master_host(host: *const c_char) {
-    // SAFETY: the contract
-    set_master_host(unsafe { std::ffi::CStr::from_ptr(host) }.to_bytes());
+pub fn ee_won_gamespy_set_master_host(host: &[u8]) {
+    set_master_host(host);
 }
 
 #[cfg(test)]

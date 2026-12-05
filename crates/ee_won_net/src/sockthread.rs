@@ -8,9 +8,8 @@
 use std::cell::UnsafeCell;
 use std::ffi::{c_long, c_void};
 
-use ee_base::plat_sys::thread::imp as plat;
-
 use crate::asyncop::{socket_op_finishes, socket_pump_wait, OpHandle, OpSet};
+use crate::platlock::PlatLock;
 use crate::status::*;
 
 /// A C++ call on a socket op (`SocketOp*`).
@@ -75,28 +74,10 @@ impl EeWonSocketOpHooks {
     }
 }
 
-/// A recursive platform lock held for a scope.
-struct Held(*mut plat::PlatMutex);
-
-impl Held {
-    fn new(m: *mut plat::PlatMutex) -> Held {
-        // SAFETY: `m` is the owner's live mutex
-        unsafe { plat::PlatMutexLock(m) };
-        Held(m)
-    }
-}
-
-impl Drop for Held {
-    fn drop(&mut self) {
-        // SAFETY: locked in `new`
-        unsafe { plat::PlatMutexUnlock(self.0) };
-    }
-}
-
 /// `SocketThreadSimple`'s op set and lock (the base's `mDataCrit`).
 pub struct EeWonSocketThread {
     hooks: &'static EeWonSocketOpHooks,
-    lock: *mut plat::PlatMutex,
+    lock: PlatLock,
     ops: UnsafeCell<OpSet>,
 }
 
@@ -107,12 +88,7 @@ unsafe impl Sync for EeWonSocketThread {}
 
 impl EeWonSocketThread {
     pub fn new(hooks: &'static EeWonSocketOpHooks) -> EeWonSocketThread {
-        EeWonSocketThread {
-            hooks,
-            // SAFETY: a plain platform call
-            lock: unsafe { plat::PlatMutexCreate() },
-            ops: UnsafeCell::new(OpSet::new()),
-        }
+        EeWonSocketThread { hooks, lock: PlatLock::new(), ops: UnsafeCell::new(OpSet::new()) }
     }
 
     #[allow(clippy::mut_from_ref)]
@@ -123,7 +99,7 @@ impl EeWonSocketThread {
 
     /// `AddSocketOp`: held with a reference (once), marked in the thread.
     pub fn add(&self, op: OpHandle) {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         if self.ops().insert(op) {
             self.hooks.call(self.hooks.add_ref, op);
         }
@@ -132,7 +108,7 @@ impl EeWonSocketThread {
 
     /// `RemoveSocketOp`: no longer held nor marked.
     pub fn remove(&self, op: OpHandle) {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         let held = self.ops().remove(op);
         self.hooks.set_in_thread(op, false);
         if held {
@@ -144,7 +120,7 @@ impl EeWonSocketThread {
     /// thread's signal after it (at most 20 ms; 0: none).
     pub fn pump(&self, wait: u32) -> u32 {
         {
-            let _held = Held::new(self.lock);
+            let _held = self.lock.hold();
             let snapshot = self.ops().snapshot();
             for op in snapshot {
                 if self.hooks.do_op(op) && self.ops().remove(op) {
@@ -158,7 +134,7 @@ impl EeWonSocketThread {
     /// `PurgeOps`: every op out of the set, then killed with its completion and released.
     pub fn purge(&self) {
         let ops = {
-            let _held = Held::new(self.lock);
+            let _held = self.lock.hold();
             self.ops().take_all()
         };
         for op in ops {
@@ -169,7 +145,7 @@ impl EeWonSocketThread {
 
     /// The number of ops held.
     pub fn len(&self) -> usize {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         self.ops().len()
     }
 
@@ -182,66 +158,36 @@ impl Drop for EeWonSocketThread {
     fn drop(&mut self) {
         // `~SocketThreadSimple`: the purge, then the lock
         self.purge();
-        // SAFETY: the object's mutex; nothing holds it any more
-        unsafe { plat::PlatMutexDestroy(self.lock) };
     }
 }
 
-/// A socket thread whose calls on its ops are answered in Rust over the library's `core` table (cppcore.rs).
-///
-/// # Safety
-/// `core` is the library's static table.
-pub unsafe fn ee_won_socket_thread_new(core: *const crate::cppcore::EeWonCoreHooks) -> *mut EeWonSocketThread {
+/// A socket thread whose calls on its ops are answered in Rust over the library's `core` table (cppcore.rs, bound).
+pub fn ee_won_socket_thread_new(core: *const crate::cppcore::EeWonCoreHooks) -> Box<EeWonSocketThread> {
     crate::cppcore::bind(core);
-    Box::into_raw(Box::new(EeWonSocketThread::new(&crate::cppcore::NATIVE_SOCKET_THREAD)))
+    Box::new(EeWonSocketThread::new(&crate::cppcore::NATIVE_SOCKET_THREAD))
 }
 
-/// # Safety
-/// `t` came from `ee_won_socket_thread_new` (or is null).
-pub unsafe fn ee_won_socket_thread_free(t: *mut EeWonSocketThread) {
-    if !t.is_null() {
-        // SAFETY: the caller's contract
-        drop(unsafe { Box::from_raw(t) });
-    }
+/// `op` is a live op.
+pub fn ee_won_socket_thread_add(t: &EeWonSocketThread, op: *mut c_void) {
+    t.add(op as OpHandle)
 }
 
-/// # Safety
-/// `t` is valid; `op` is a live op.
-pub unsafe fn ee_won_socket_thread_add(t: *const EeWonSocketThread, op: *mut c_void) {
-    // SAFETY: the caller's contract
-    unsafe { (*t).add(op as OpHandle) }
-}
-
-/// # Safety
-/// `t` is valid; `op` is a live op.
-pub unsafe fn ee_won_socket_thread_remove(t: *const EeWonSocketThread, op: *mut c_void) {
-    // SAFETY: the caller's contract
-    unsafe { (*t).remove(op as OpHandle) }
+/// `op` is a live op.
+pub fn ee_won_socket_thread_remove(t: &EeWonSocketThread, op: *mut c_void) {
+    t.remove(op as OpHandle)
 }
 
 /// `SocketThreadSimple::Pump` (R6 WON round 33): the pump's work, then a wait of the time it gives on the thread's
 /// signal (none for 0).
-///
-/// # Safety
-/// `t` and `thread` are valid.
-pub unsafe fn ee_won_socket_thread_pump_wait(
-    t: *const EeWonSocketThread,
-    thread: *const crate::thread::EeWonThread,
-    wait: u32,
-) {
-    // SAFETY: the caller's contract
-    let w = unsafe { (*t).pump(wait) };
+pub fn ee_won_socket_thread_pump_wait(t: &EeWonSocketThread, thread: &crate::thread::EeWonThread, wait: u32) {
+    let w = t.pump(wait);
     if w > 0 {
-        // SAFETY: as above
-        unsafe { (*thread).wait_signal(w) };
+        thread.wait_signal(w);
     }
 }
 
-/// # Safety
-/// `t` is valid.
-pub unsafe fn ee_won_socket_thread_purge(t: *const EeWonSocketThread) {
-    // SAFETY: the caller's contract
-    unsafe { (*t).purge() }
+pub fn ee_won_socket_thread_purge(t: &EeWonSocketThread) {
+    t.purge()
 }
 
 /// The library's socket thread: the ops ([`EeWonSocketThread`]), the thread that pumps them, and the single-threaded

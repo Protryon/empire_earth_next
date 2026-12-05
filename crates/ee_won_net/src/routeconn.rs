@@ -16,6 +16,7 @@ use std::ffi::{c_long, c_void};
 
 use ee_base::plat_sys::thread::imp as plat;
 
+use crate::platlock::Held;
 use crate::routemsg::{dispatch, header, unsolicited, EE_WON_RT_UNPACK_FAILURE};
 
 /// How many op types have a completion slot (`mCompletions[61]`).
@@ -83,30 +84,6 @@ pub struct EeWonRouteConn {
 unsafe impl Send for EeWonRouteConn {}
 // SAFETY: as Send
 unsafe impl Sync for EeWonRouteConn {}
-
-/// The socket's lock, held for a scope; `leave` releases it early as `AutoCrit::Leave` did.
-struct Held(*mut plat::PlatMutex, bool);
-
-impl Held {
-    fn new(m: *mut plat::PlatMutex) -> Held {
-        // SAFETY: the socket's live mutex
-        unsafe { plat::PlatMutexLock(m) };
-        Held(m, true)
-    }
-    fn leave(&mut self) {
-        if self.1 {
-            self.1 = false;
-            // SAFETY: locked in `new`
-            unsafe { plat::PlatMutexUnlock(self.0) };
-        }
-    }
-}
-
-impl Drop for Held {
-    fn drop(&mut self) {
-        self.leave();
-    }
-}
 
 /// A local `SmartPtr<RoutingOp>`: assignments take the new reference before dropping the old; released on drop.
 struct Local<'a> {

@@ -522,7 +522,7 @@ unsafe extern "C" fn host_fn(_host: *mut c_void, call: *mut EeWonHostCall) {
                 }
                 let null = n == 0 && s.pick(2) == 0;
                 let given = if null { None } else { Some(b.clone()) };
-                give(c, &given);
+                unsafe { give(c, &given) };
                 s.log(format!("addrs#{o0}={}", hex(&b)));
             }
             EE_WON_HOST_CTX_FAILED => s.log(format!("failed#{o0} {}", hex(&addr))),

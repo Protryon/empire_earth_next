@@ -597,11 +597,8 @@ pub unsafe fn ee_won_http_session_kill_all(s: *const EeWonHttpSession) {
     unsafe { &*s }.kill_all()
 }
 
-/// # Safety
-/// `s` a session.
-pub unsafe fn ee_won_http_session_num_ops(s: *const EeWonHttpSession) -> c_int {
-    // SAFETY: a live session (contract)
-    unsafe { &*s }.num_ops()
+pub fn ee_won_http_session_num_ops(s: &EeWonHttpSession) -> c_int {
+    s.num_ops()
 }
 
 #[cfg(test)]

@@ -12,7 +12,7 @@
 //! - The character classes are the C runtime's (`isspace` of any value below 256, the define names' `toupper` of
 //!   each signed `char`), so the game's locale keeps its say (`ffi_parse::CrtCtype`).
 
-use std::ffi::{c_char, c_long, c_void};
+use std::ffi::{c_long, c_void, CStr};
 use std::sync::atomic::{AtomicI32, Ordering};
 
 use crate::file::{EeWonFileReader, WON_FILE_OK};
@@ -477,18 +477,15 @@ pub fn read_token<S: Source>(
 
 /// `OpenFile`'s part after the names: opens the file as text, and when it starts FF FE ?? 00 reopens it binary past
 /// the two bytes (a UTF-16 file); then reads it into memory. The status is the reader's (an exception in C++).
-///
-/// # Safety
-/// `path` is a C string.
-pub unsafe fn open_file(reader: &mut EeWonFileReader, unicode: &mut bool, path: *const c_char) -> (bool, i32) {
-    unsafe { reader.open_text(path) };
+pub fn open_file(reader: &mut EeWonFileReader, unicode: &mut bool, path: &CStr) -> (bool, i32) {
+    reader.open_text_path(path);
     if reader.is_open() {
         let first = reader.try_read_byte();
         let second = reader.try_read_byte();
         reader.try_read_byte();
         let fourth = reader.try_read_byte();
         if first == 0xff && second == 0xfe && fourth == 0 {
-            unsafe { reader.open(path) };
+            reader.open_path(path);
             let status = reader.skip(2);
             if status != WON_FILE_OK {
                 return (reader.is_open(), status);

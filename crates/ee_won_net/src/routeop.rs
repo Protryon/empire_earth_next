@@ -1260,11 +1260,8 @@ pub unsafe fn ee_won_routeop_free(op: *mut EeWonRouteOp) {
 }
 
 /// The op's type (`GetType`).
-///
-/// # Safety
-/// `op` is a live op.
-pub unsafe fn ee_won_routeop_type(op: *const EeWonRouteOp) -> i32 {
-    unsafe { op_ref(op) }.ty
+pub fn ee_won_routeop_type(op: &EeWonRouteOp) -> i32 {
+    op.0.ty
 }
 
 /// The op type a notification kind (routemsg's `EE_WON_RT_N_*`) makes (0 for none).
@@ -1336,31 +1333,14 @@ pub unsafe fn ee_won_routeop_data(op: *const EeWonRouteOp, sink: EeWonByteSink, 
     }
 }
 
-/// The recipients: copies up to `capacity` into `out`, returns how many there are.
-///
-/// # Safety
-/// `op` is a live op; `out` holds `capacity` entries (or is null with 0).
-pub unsafe fn ee_won_routeop_ids(op: *const EeWonRouteOp, out: *mut u16, capacity: usize) -> usize {
-    let ids = &unsafe { op_ref(op) }.ids;
-    for (i, &id) in ids.iter().take(capacity).enumerate() {
-        // SAFETY: `i` < capacity
-        unsafe { *out.add(i) = id };
-    }
-    ids.len()
+/// The recipients.
+pub fn ee_won_routeop_ids(op: &EeWonRouteOp) -> &[u16] {
+    &op.0.ids
 }
 
 /// Assigns the recipients.
-///
-/// # Safety
-/// `op` is a live op; `ids` holds `count` entries.
-pub unsafe fn ee_won_routeop_set_ids(op: *mut EeWonRouteOp, ids: *const u16, count: usize) {
-    let v = if ids.is_null() || count == 0 {
-        Vec::new()
-    } else {
-        // SAFETY: the contract
-        unsafe { std::slice::from_raw_parts(ids, count) }.to_vec()
-    };
-    unsafe { op_mut(op) }.ids = v;
+pub fn ee_won_routeop_set_ids(op: &mut EeWonRouteOp, ids: &[u16]) {
+    op.0.ids = ids.to_vec();
 }
 
 /// How `ee_won_routeop_reply` ended.
@@ -1402,13 +1382,9 @@ pub unsafe fn ee_won_routeop_reply(
     }
 }
 
-/// `ParseGroupListObj`: a group list body (`length` bytes) into the op's group map; false when it ran short.
-///
-/// # Safety
-/// `op` is a live op; `data` holds `length` bytes.
-pub unsafe fn ee_won_routeop_parse_group_list(op: *mut EeWonRouteOp, data: *const u8, length: usize) -> bool {
-    let d = unsafe { crate::ffi::bytes(data, length) };
-    unsafe { op_mut(op) }.parse_group_list(d)
+/// `ParseGroupListObj`: a group list body into the op's group map; false when it ran short.
+pub fn ee_won_routeop_parse_group_list(op: &mut EeWonRouteOp, data: &[u8]) -> bool {
+    op.0.parse_group_list(data)
 }
 
 /// A connection-less group list op holding the groups of a group list request op's replies (`SyncGroupsOfQuery`:

@@ -21,6 +21,7 @@ use ee_base::plat_sys::thread::imp as plat;
 use crate::ipaddr::Addr;
 use crate::ipobj::EeWonIpAddr;
 use crate::ops::LockedSocket;
+use crate::platlock::PlatLock;
 use crate::socket::{self, Socket, KIND_STREAM};
 use crate::status::*;
 
@@ -44,31 +45,13 @@ pub struct EeWonAsyncSocketHooks {
     pub transform_free: Option<unsafe extern "C" fn(transform: *mut c_void)>,
 }
 
-/// A recursive platform lock held for a scope.
-struct Held(*mut plat::PlatMutex);
-
-impl Held {
-    fn new(m: *mut plat::PlatMutex) -> Held {
-        // SAFETY: the socket's live mutex
-        unsafe { plat::PlatMutexLock(m) };
-        Held(m)
-    }
-}
-
-impl Drop for Held {
-    fn drop(&mut self) {
-        // SAFETY: locked in `new`
-        unsafe { plat::PlatMutexUnlock(self.0) };
-    }
-}
-
 /// `AsyncSocket`'s state and steps.
 pub struct EeWonAsyncSocket {
     /// the C++ `AsyncSocket*` the hooks get
     socket: *mut c_void,
     hooks: &'static EeWonAsyncSocketHooks,
     /// `mDataCrit`: the socket's recursive lock, owned
-    lock: *mut plat::PlatMutex,
+    lock: PlatLock,
     /// `mDestAddr`: the peer of a connect or an accept (under the lock)
     dest: UnsafeCell<EeWonIpAddr>,
     core: UnsafeCell<Socket>,
@@ -93,7 +76,7 @@ impl EeWonAsyncSocket {
             socket,
             hooks,
             // SAFETY: a plain platform call; destroyed in `drop`
-            lock: unsafe { plat::PlatMutexCreate() },
+            lock: PlatLock::new(),
             dest: UnsafeCell::new(EeWonIpAddr::default()),
             core: UnsafeCell::new(Socket::new(kind)),
             length_field_size: AtomicU8::new(4),
@@ -124,7 +107,7 @@ impl EeWonAsyncSocket {
 
     /// The socket for the ops' loops (`ops::send_all`, `ops::recv_line`): the core and the lock.
     pub fn locked(&self) -> LockedSocket {
-        LockedSocket { core: self.core.get(), lock: self.lock.cast() }
+        LockedSocket { core: self.core.get(), lock: self.lock.raw().cast() }
     }
 
     pub fn kind(&self) -> i32 {
@@ -144,7 +127,7 @@ impl EeWonAsyncSocket {
         self.core().status as Status
     }
     pub fn handle(&self) -> PlatSocket {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         self.core().handle
     }
     pub fn length_field_size(&self) -> u8 {
@@ -159,7 +142,7 @@ impl EeWonAsyncSocket {
 
     /// The lock (`mDataCrit`'s), for the subclasses and the connections.
     pub fn mutex(&self) -> *mut plat::PlatMutex {
-        self.lock
+        self.lock.raw()
     }
 
     #[allow(clippy::mut_from_ref)]
@@ -170,13 +153,13 @@ impl EeWonAsyncSocket {
 
     /// `GetDestAddr`: a copy, taken under the lock (the original returned a reference to the member).
     pub fn dest_addr(&self) -> EeWonIpAddr {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         self.dest().clone()
     }
 
     /// `SetDestAddr`.
     pub fn set_dest_addr(&self, addr: &EeWonIpAddr) {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         *self.dest() = addr.clone();
     }
 
@@ -188,7 +171,7 @@ impl EeWonAsyncSocket {
         if !addr.valid {
             return WS_INVALID_ADDRESS;
         }
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         let s = self.connect_prepare(local_host);
         if s != WS_SUCCESS {
             return s;
@@ -215,21 +198,21 @@ impl EeWonAsyncSocket {
     /// `Close`: the socket thread's callback, then under the lock the close hook and the handle's close.
     pub fn close(&self) {
         self.notify_thread();
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         self.call(self.hooks.close_hook);
         self.core().close_handle();
     }
 
     /// `ClosePrv`: the handle's close alone.
     pub fn close_handle(&self) {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         self.core().close_handle();
     }
 
     /// `Kill`: as `Close`, with the kill hook after the close hook.
     pub fn kill(&self) {
         self.notify_thread();
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         self.call(self.hooks.close_hook);
         self.call(self.hooks.kill_hook);
         self.core().close_handle();
@@ -237,7 +220,7 @@ impl EeWonAsyncSocket {
 
     /// `Open`: an open socket is closed first; a fresh handle, then the open hook. 0 or the error.
     pub fn open(&self) -> Status {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         if self.is_valid() {
             self.close();
         }
@@ -251,7 +234,7 @@ impl EeWonAsyncSocket {
 
     /// `Bind`: opened first when closed; address reuse when asked.
     pub fn bind(&self, addr: Addr, reuse: bool) -> Status {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         if !self.is_valid() {
             let s = self.open();
             if s != WS_SUCCESS {
@@ -264,7 +247,7 @@ impl EeWonAsyncSocket {
     /// `Fn2B0E60`'s first part (the caller holds the lock and has checked the address): a connected stream socket
     /// is disconnected; a closed socket is opened and, when the local host is set, bound to it (`Fn2B0D90(0, 0)`).
     pub fn connect_prepare(&self, local_host: u32) -> Status {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         if self.kind() == KIND_STREAM && self.is_connected() {
             self.disconnect();
         }
@@ -285,32 +268,32 @@ impl EeWonAsyncSocket {
 
     /// `Fn2B0E60`'s connect (after `connect_prepare` and the destination's store).
     pub fn connect(&self, addr: Addr) -> Status {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         self.core().connect(addr)
     }
 
     /// `Listen`.
     pub fn listen(&self, backlog: i32) -> Status {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         self.core().listen(backlog)
     }
 
     /// `f` under the socket's lock (`AutoCrit aCrit(GetDataLock())`).
     pub(crate) fn with_lock<R>(&self, f: impl FnOnce() -> R) -> R {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         f()
     }
 
     /// `Accept`'s system part (the caller duplicates the socket and [`adopt`](Self::adopt)s the handle into it).
     pub fn accept(&self) -> Result<(PlatSocket, Addr), Status> {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         self.core().accept()
     }
 
     /// The accepted handle into this new socket, and its peer as the destination (an address made from the
     /// sockaddr, as `Accept`'s `IPAddr(sockaddr)`).
     pub fn adopt(&self, handle: PlatSocket, peer: Addr) {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         self.core().adopt(handle);
         let mut a = EeWonIpAddr::default();
         a.set_sockaddr(peer_sockaddr(peer));
@@ -332,19 +315,19 @@ impl EeWonAsyncSocket {
 
     /// `Send`.
     pub fn send(&self, data: &[u8], sent: &mut i32) -> Status {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         self.core().send(data, sent)
     }
 
     /// `Recv`.
     pub fn recv(&self, buffer: &mut [u8], received: &mut i32) -> Status {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         self.core().recv(buffer, received)
     }
 
     /// `SendTo`: a datagram socket only; opened first when closed.
     pub fn send_to(&self, data: &[u8], to: Addr) -> Status {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         let s = self.core().datagram_only();
         if s != WS_SUCCESS {
             return s;
@@ -360,13 +343,13 @@ impl EeWonAsyncSocket {
 
     /// `RecvFrom`.
     pub fn recv_from(&self, buffer: &mut [u8], from: &mut Option<Addr>, received: &mut i32) -> Status {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         self.core().recv_from(buffer, from, received)
     }
 
     /// `Disconnect`: a stream socket closes; a datagram socket dissolves its peer (and closes when that fails).
     pub fn disconnect(&self) {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         if self.kind() != KIND_STREAM {
             if !self.core().dissolve_peer() {
                 self.close();
@@ -378,7 +361,7 @@ impl EeWonAsyncSocket {
 
     /// `SetType`: a change of type closes the socket.
     pub fn set_type(&self, kind: i32) {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         if self.kind() != kind {
             self.close();
         }
@@ -402,13 +385,13 @@ impl EeWonAsyncSocket {
 
     /// `AddMsgTransform`: appended; the socket owns it.
     pub fn add_transform(&self, transform: *mut c_void) {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         self.transforms().push(transform);
     }
 
     /// `RemoveAllMsgTransforms`: each deleted, in order.
     pub fn remove_all_transforms(&self) {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         let all = std::mem::take(self.transforms());
         self.free_transforms(&all);
     }
@@ -427,7 +410,7 @@ impl EeWonAsyncSocket {
     /// # Safety
     /// `message` is the caller's live `ByteBufferPtr*`.
     pub unsafe fn transform_send(&self, message: *mut c_void) -> Status {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         let chain = self.transforms().clone();
         for t in chain {
             // SAFETY: the hooks' contract; an owned transform and the caller's message
@@ -444,7 +427,7 @@ impl EeWonAsyncSocket {
     /// # Safety
     /// `message` is the caller's live `ByteBufferPtr*`.
     pub unsafe fn transform_recv(&self, message: *mut c_void) -> Status {
-        let _held = Held::new(self.lock);
+        let _held = self.lock.hold();
         let chain = self.transforms().clone();
         for &t in chain.iter().rev() {
             // SAFETY: as transform_send
@@ -464,8 +447,6 @@ impl Drop for EeWonAsyncSocket {
         let all = std::mem::take(self.transforms());
         self.free_transforms(&all);
         self.core().destroyed();
-        // SAFETY: created in `new`, no longer held
-        unsafe { plat::PlatMutexDestroy(self.lock) };
     }
 }
 

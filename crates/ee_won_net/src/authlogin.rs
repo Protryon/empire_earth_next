@@ -20,6 +20,7 @@ use std::ffi::c_void;
 use std::sync::Mutex;
 
 use crate::authctx::{self, Community, CommunityData, Secrets};
+use crate::cfile::CFile;
 use crate::ffi::EeWonByteSink;
 use crate::md5::Md5;
 use crate::text;
@@ -276,56 +277,25 @@ impl Login {
 
 // ---- the C ABI (AuthContext.cpp's shim)
 
-/// cbindgen:ignore
-mod stdio {
-    use std::ffi::{c_char, c_int, c_void};
-    extern "C" {
-        pub fn PlatFOpen(path: *const c_char, mode: *const c_char) -> *mut c_void;
-        pub fn fclose(file: *mut c_void) -> c_int;
-        pub fn fread(data: *mut c_void, size: usize, count: usize, file: *mut c_void) -> usize;
-        pub fn feof(file: *mut c_void) -> c_int;
-        pub fn fwrite(data: *const c_void, size: usize, count: usize, file: *mut c_void) -> usize;
-    }
-}
-
-/// An open `FILE*` as a stream (closed when dropped).
-struct CFile(*mut c_void);
-
 impl Stream for CFile {
     fn read(&mut self, buf: &mut [u8]) -> usize {
-        // SAFETY: the open FILE*, the buffer's bytes
-        unsafe { stdio::fread(buf.as_mut_ptr().cast(), 1, buf.len(), self.0) }
+        CFile::read(self, buf)
     }
     fn eof(&self) -> bool {
-        // SAFETY: the open FILE*
-        unsafe { stdio::feof(self.0) != 0 }
-    }
-}
-
-impl Drop for CFile {
-    fn drop(&mut self) {
-        // SAFETY: the open FILE*, closed once
-        unsafe { stdio::fclose(self.0) };
+        CFile::eof(self)
     }
 }
 
 fn open_c(path: &[u8]) -> Option<Box<dyn Stream>> {
     let p = std::ffi::CString::new(path.to_vec()).ok()?;
-    // SAFETY: two C strings
-    let f = unsafe { stdio::PlatFOpen(p.as_ptr(), c"rb".as_ptr()) };
-    (!f.is_null()).then(|| Box::new(CFile(f)) as Box<dyn Stream>)
+    CFile::open(&p, c"rb").map(|f| Box::new(f) as Box<dyn Stream>)
 }
 
 /// A file's whole bytes through `PlatFOpen(path, mode)` and `fread` (`None`: it did not open). For the other WON
 /// objects that read their files in Rust (httpdoc.rs).
 pub(crate) fn read_file(path: &[u8], mode: &std::ffi::CStr) -> Option<Vec<u8>> {
     let p = std::ffi::CString::new(path.to_vec()).ok()?;
-    // SAFETY: two C strings
-    let f = unsafe { stdio::PlatFOpen(p.as_ptr(), mode.as_ptr()) };
-    if f.is_null() {
-        return None;
-    }
-    let mut file = CFile(f);
+    let mut file = CFile::open(&p, mode)?;
     let mut out = Vec::new();
     let mut buffer = [0u8; 1024];
     while !file.eof() {
@@ -341,16 +311,10 @@ pub(crate) fn write_file(path: &[u8], data: &[u8]) -> bool {
     let Ok(p) = std::ffi::CString::new(path.to_vec()) else {
         return false;
     };
-    // SAFETY: two C strings
-    let f = unsafe { stdio::PlatFOpen(p.as_ptr(), c"wb".as_ptr()) };
-    if f.is_null() {
+    let Some(mut file) = CFile::open(&p, c"wb") else {
         return false;
-    }
-    let file = CFile(f);
-    if !data.is_empty() {
-        // SAFETY: the open FILE*, the data's bytes
-        unsafe { stdio::fwrite(data.as_ptr().cast(), 1, data.len(), file.0) };
-    }
+    };
+    file.write(data);
     true
 }
 
@@ -545,7 +509,7 @@ pub unsafe fn ee_won_auth_login_secrets(
 ) -> bool {
     let mut g = unsafe { login(l) };
     let path = std::ffi::CString::new(g.secret_file.clone()).unwrap_or_default();
-    let p = path.as_ptr();
+    let p = path.as_c_str();
     let key = || {
         let mut k = [0u8; 8];
         // SAFETY: 8 bytes (contract)
@@ -553,28 +517,25 @@ pub unsafe fn ee_won_auth_login_secrets(
         k
     };
     let s = &mut g.secrets;
-    // SAFETY: the path a C string
-    unsafe {
-        match which {
-            0 => authctx::load_secrets(s, p),
-            1 => authctx::save_secrets(s, p),
-            2 => {
-                s.add(key());
+    match which {
+        0 => authctx::load_secrets(s, p),
+        1 => authctx::save_secrets(s, p),
+        2 => {
+            s.add(key());
+            authctx::save_secrets(s, p);
+            true
+        }
+        3 => {
+            if s.remove(&key()) {
                 authctx::save_secrets(s, p);
-                true
             }
-            3 => {
-                if s.remove(&key()) {
-                    authctx::save_secrets(s, p);
-                }
-                true
+            true
+        }
+        _ => {
+            if s.commit(t0, t1) {
+                authctx::save_secrets(s, p);
             }
-            _ => {
-                if s.commit(t0, t1) {
-                    authctx::save_secrets(s, p);
-                }
-                true
-            }
+            true
         }
     }
 }

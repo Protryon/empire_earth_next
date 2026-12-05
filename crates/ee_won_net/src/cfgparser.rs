@@ -257,8 +257,7 @@ impl Parser {
             None => Vec::new(),
         };
         let c = CString::new(c_str(path)).unwrap_or_default();
-        // SAFETY: a C string
-        unsafe { open_file(&mut self.reader, &mut self.unicode, c.as_ptr()) }
+        open_file(&mut self.reader, &mut self.unicode, &c)
     }
 
     /// `Reset`: the defines, pushback, error and warnings dropped, line 1, not stopped, the file rewound.
