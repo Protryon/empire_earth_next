@@ -1183,12 +1183,13 @@ pub mod game {
         }
         fn patrol_id(&mut self, group: u64) -> u64 {
             // SAFETY: the player's live patrol group
-            unsafe { crate::units::patrol_group::ee_units_pg_id(group as *mut _) as u64 }
+            u64::from(unsafe { crate::units::patrol_group::group_ref(group) }.id())
         }
         fn off_map(&mut self, player: u64, what: u32) {
+            use crate::units::player_lists::OffMapOp;
             let lists = crate::units::player_lists::player_lists(player);
             // SAFETY: the live player's lists
-            unsafe { crate::units::player_lists::ee_units_off_map(lists, what, 0, 0, 0, 0) };
+            unsafe { &mut *lists }.off_map(if what == 2 { OffMapOp::Clear } else { OffMapOp::Repair });
         }
         fn patrol_repair(&mut self, group: u64) {
             crate::units::patrol_group::game_repair(group);

@@ -830,10 +830,7 @@ pub fn run<H: RestHost + ?Sized>(h: &mut H, p: u64, what: u32, a: u64, b: i64, c
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::patrol_group::{
-        ee_units_pg_is_town_patrol, ee_units_pg_point, ee_units_pg_point_count, game_dereference, reference,
-        EeUnitsPatrolGroup,
-    };
+    use crate::units::patrol_group::{game_dereference, group_ref, reference};
     use crate::world::layout::layout;
     use crate::world::{PlayerView, UnitView, WorldRead};
     use std::ffi::c_void;
@@ -844,10 +841,6 @@ pub mod game {
         // SAFETY: the C++ passes a live unit and holds the world for the call
         let t = unsafe { WorldRead::begin() };
         unsafe { UnitView::of(&t, u) }.map_or(none, |v| f(&v))
-    }
-
-    fn g(group: u64) -> *mut EeUnitsPatrolGroup {
-        group as usize as *mut EeUnitsPatrolGroup
     }
 
     impl RestHost for Game {
@@ -888,11 +881,12 @@ pub mod game {
             game_dereference(group)
         }
         fn pg_is_town_patrol(&mut self, group: u64) -> bool {
-            unsafe { ee_units_pg_is_town_patrol(g(group)) }
+            // SAFETY: the player's live patrol group
+            unsafe { group_ref(group) }.is_town_patrol()
         }
         fn pg_points(&mut self, group: u64) -> Vec<u64> {
-            let n = unsafe { ee_units_pg_point_count(g(group)) } as usize;
-            (0..n).map(|i| unsafe { ee_units_pg_point(g(group), i) } as u64).collect()
+            // SAFETY: as above
+            unsafe { group_ref(group) }.points().to_vec()
         }
         fn class_size_type(&mut self, u: u64) -> (c_long, c_long) {
             unit(u, |v| v.class().map_or((0, 0), |c| (c.tile_size() as c_long, c.unit_type() as c_long)), (0, 0))

@@ -735,8 +735,7 @@ impl UuWorld for Game {
     ) -> Option<Tile> {
         // FindPath(unit, the map, from, to, (left, top, right, bottom), kind 0xb, the limit, the walls' modifier)
         let map = read(|t| WorldView::global(t).and_then(|w| w.map()).map_or(0, |m| m.handle()));
-        let modifier =
-            if walls { crate::astar::modifier_obj::ee_astar_modifier_new_walls() } else { std::ptr::null_mut() };
+        let modifier = walls.then(crate::astar::modifier_obj::new_walls);
         let window = crate::astar::pm_entry::EePathWindow {
             top: bounds[1],
             left: bounds[0],
@@ -753,11 +752,10 @@ impl UuWorld for Game {
                 window,
                 0xb,
                 limit as i32,
-                modifier as u64,
+                crate::astar::modifier_obj::handle_of(modifier.as_ref()),
             )
         };
-        // SAFETY: made above (or null)
-        unsafe { crate::astar::modifier_obj::ee_astar_modifier_release(modifier) };
+        drop(modifier);
         path.first().map(|p| [p.x, p.y])
     }
     fn can_take(&mut self, container: u64, unit: u64, kind: u32) {

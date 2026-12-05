@@ -439,7 +439,7 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
                 (*uf(unit)).mComplexUnit.cast(),
             )),
             EE_UNITS_EU_REMOVE_OFF_MAP => {
-                crate::units::player_lists::ee_units_off_map((*objects(owner(unit))).mLists, 1, unit, 0, 0, 0);
+                (*(*objects(owner(unit))).mLists).off_map(crate::units::player_lists::OffMapOp::Remove { unit });
                 0
             }
             EE_UNITS_EUM_CLEARING => world_clearing(),

@@ -545,22 +545,6 @@ pub unsafe fn ee_units_lists_at(l: *const EeUnitsPlayerLists, list: u32, i: usiz
     unsafe { &*l }.lists.get(list as usize).and_then(|v| v.get(i)).copied().unwrap_or(0)
 }
 
-/// The off-map records: `what` 0 `AddOffMapUnit(unit)` at (`x`, `y`) and `time`, 1 `RemoveOffMapUnit(unit)`, 2 the
-/// records deleted, 3 `RepairPointers`' walk.
-///
-/// # Safety
-/// `l` is live; `unit` a live unit (for 0, 1); the world is loaded (for 3).
-pub unsafe fn ee_units_off_map(l: *mut EeUnitsPlayerLists, what: u32, unit: u64, x: c_long, y: c_long, time: c_ulong) {
-    // SAFETY: the caller's contract; the host's calls never reach the lists
-    let l = unsafe { &mut *l };
-    match what {
-        0 => l.off_map_add(&mut Ffi, unit, x, y, time),
-        1 => l.off_map_remove(&mut Ffi, unit),
-        2 => l.off_map_clear(&mut Ffi),
-        _ => l.off_map_repair(&mut Ffi),
-    }
-}
-
 /// `GetOffMapInfo(unit)`: the record (null none), live until the next off-map call.
 ///
 /// # Safety
@@ -571,34 +555,71 @@ pub unsafe extern "C" fn ee_units_off_map_info(l: *mut EeUnitsPlayerLists, unit:
     unsafe { &mut *l }.off_map_find(unit).map_or(std::ptr::null_mut(), |r| r as *mut EeUnitsOffMapInfo)
 }
 
-/// The player's save of the records: `what` 0 the count (into `io.i`), 1 record `index`'s Save; its load: 2 the
-/// records made (`io.i` of them, empty), 3 record `index`'s Load. The file's primitives through `f` with `ctx`.
-///
-/// # Safety
-/// `l` is live; `f` is valid with `ctx` for the call; `index` is below the count.
-pub unsafe fn ee_units_off_map_file(
-    l: *mut EeUnitsPlayerLists,
-    what: u32,
-    index: u32,
-    ctx: *mut c_void,
-    f: EeUnitsPlayerSaveFn,
-    io: *mut EeUnitsPlayerSaveIo,
-) -> i32 {
-    // SAFETY: the caller's contract; the primitives never reach the lists
-    let (l, io) = unsafe { (&mut *l, &mut *io) };
-    let mut file = FileHost { ctx, f };
-    match what {
-        0 => {
-            io.i = l.off_map.len() as i64;
-            0
+/// An off-map records' operation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OffMapOp {
+    /// `AddOffMapUnit(unit)` at (`x`, `y`) and `time`
+    Add { unit: u64, x: c_long, y: c_long, time: c_ulong },
+    /// `RemoveOffMapUnit(unit)`
+    Remove { unit: u64 },
+    /// the records deleted
+    Clear,
+    /// `RepairPointers`' walk
+    Repair,
+}
+
+/// The player's save and load of the off-map records.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OffMapFile {
+    /// the count (into `io.i`)
+    Count,
+    /// record `index`'s Save
+    Save(u32),
+    /// the load's records made (`io.i` of them, empty)
+    Resize,
+    /// record `index`'s Load
+    Load(u32),
+}
+
+impl EeUnitsPlayerLists {
+    /// One off-map operation with the game's host (`unit` a live unit for add and remove; the world loaded for
+    /// the repair). The host's calls never reach the lists.
+    pub fn off_map(&mut self, op: OffMapOp) {
+        match op {
+            OffMapOp::Add { unit, x, y, time } => self.off_map_add(&mut Ffi, unit, x, y, time),
+            OffMapOp::Remove { unit } => self.off_map_remove(&mut Ffi, unit),
+            OffMapOp::Clear => self.off_map_clear(&mut Ffi),
+            OffMapOp::Repair => self.off_map_repair(&mut Ffi),
         }
-        1 => l.off_map.get(index as usize).map_or(0, |r| off_map_save(r, &mut Ffi, &mut file)),
-        2 => {
-            l.off_map.clear();
-            l.off_map.resize_with(io.i.max(0) as usize, Box::default);
-            0
+    }
+
+    /// The records' save or load through the file's primitives (`f` with `ctx`): the file's result.
+    ///
+    /// # Safety
+    /// `f` is valid with `ctx` for the call; the primitives never reach the lists.
+    pub unsafe fn off_map_file(
+        &mut self,
+        op: OffMapFile,
+        ctx: *mut c_void,
+        f: EeUnitsPlayerSaveFn,
+        io: &mut EeUnitsPlayerSaveIo,
+    ) -> i32 {
+        let mut file = FileHost { ctx, f };
+        match op {
+            OffMapFile::Count => {
+                io.i = self.off_map.len() as i64;
+                0
+            }
+            OffMapFile::Save(index) => {
+                self.off_map.get(index as usize).map_or(0, |r| off_map_save(r, &mut Ffi, &mut file))
+            }
+            OffMapFile::Resize => {
+                self.off_map.clear();
+                self.off_map.resize_with(io.i.max(0) as usize, Box::default);
+                0
+            }
+            OffMapFile::Load(index) => self.off_map.get_mut(index as usize).map_or(0, |r| off_map_load(r, &mut file)),
         }
-        _ => l.off_map.get_mut(index as usize).map_or(0, |r| off_map_load(r, &mut file)),
     }
 }
 

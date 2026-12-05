@@ -217,12 +217,15 @@ pub(crate) fn area_random_point(area: P) -> [c_long; 2] {
 
 /// `gPathManager.Call(what)`: Reset (2), Clear (3), FreePaths (4), RequestPendingPaths (5).
 pub(crate) fn path_manager_call(what: i32) {
-    // SAFETY: the game's path manager (its Rust object is its first member)
-    unsafe {
-        let manager =
-            *(std::ptr::addr_of!(super::global_objects::gPathManager) as *const *mut ee_sim::astar::pm::EePathManager);
-        ee_sim::astar::pm::ee_path_manager_call_values(manager, what, 0, 0, std::ptr::null(), 0, std::ptr::null_mut());
-    }
+    use ee_sim::astar::pm::PathCall;
+    let call = match what {
+        2 => PathCall::Reset,
+        3 => PathCall::Clear,
+        4 => PathCall::FreePaths,
+        5 => PathCall::RequestPendingPaths,
+        _ => return,
+    };
+    ee_sim::astar::pm::call(call);
 }
 
 /// `gContinentManager.BuildRegions(map)`.

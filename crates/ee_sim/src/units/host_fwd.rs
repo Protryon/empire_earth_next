@@ -1892,13 +1892,13 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             EE_UNITS_EU_ADD_OFF_MAP => {
                 let player = (*rts(unit)).mPlayer as u64;
                 let time = if physics() != 0 { crate::units::cu_view::game_time() } else { 0 };
-                crate::units::player_lists::ee_units_off_map(
-                    (*crate::units::player_objects::objects_of(player)).mLists,
-                    0,
-                    unit,
-                    (*rts(unit)).mTileX,
-                    (*rts(unit)).mTileY,
-                    time as c_ulong,
+                (*(*crate::units::player_objects::objects_of(player)).mLists).off_map(
+                    crate::units::player_lists::OffMapOp::Add {
+                        unit,
+                        x: (*rts(unit)).mTileX,
+                        y: (*rts(unit)).mTileY,
+                        time: time as c_ulong,
+                    },
                 );
                 0
             }

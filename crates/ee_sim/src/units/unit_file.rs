@@ -164,11 +164,13 @@ unsafe fn statement(ctx: &Context, op: i32, index: u32, io: &mut EeUnitsUnitSave
                 crate::units::goals::ee_units_gq_save_file(q, file, ctx.major, ctx.minor)
             }
             EE_UNITS_DOPS_PATH_GOAL => {
-                let mut tile = [0 as c_long; 2];
-                let found =
-                    crate::astar::pm::ee_path_manager_path_goal(crate::astar::pm::global(), unit, tile.as_mut_ptr());
-                GOAL_TILE.set(U2DPointLong { x: tile[0], y: tile[1] });
-                io.b = u8::from(found);
+                let goal = match crate::astar::pm::call(crate::astar::pm::PathCall::PathGoal { unit }) {
+                    crate::astar::pm::PathReply::Goal(goal) => goal,
+                    _ => None,
+                };
+                let (x, y) = goal.unwrap_or((0, 0));
+                GOAL_TILE.set(U2DPointLong { x: x as c_long, y: y as c_long });
+                io.b = u8::from(goal.is_none());
                 0
             }
             EE_UNITS_DOPS_TILE_SAVE => {
@@ -199,16 +201,10 @@ unsafe fn statement(ctx: &Context, op: i32, index: u32, io: &mut EeUnitsUnitSave
             }
             EE_UNITS_DOPS_ADD_PENDING => {
                 let tile = GOAL_TILE.get();
-                let values = [i64::from((*crate::units::rec::rts(unit)).mUnitID as u32), tile.x as i64, tile.y as i64];
-                crate::astar::pm::ee_path_manager_call_values(
-                    crate::astar::pm::global(),
-                    17,
-                    0,
-                    0,
-                    values.as_ptr(),
-                    values.len(),
-                    std::ptr::null_mut(),
-                );
+                crate::astar::pm::call(crate::astar::pm::PathCall::AddPending {
+                    unit: (*crate::units::rec::rts(unit)).mUnitID as u32,
+                    tile: (tile.x as i32, tile.y as i32),
+                });
                 0
             }
             EE_UNITS_DOPS_LOADING_SCENARIO => {

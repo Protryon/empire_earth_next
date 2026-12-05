@@ -558,15 +558,6 @@ const RUNNING_GROUPS: u32 = ee_sim::units::group_obj::EE_UNITS_PLAYER_GROUPS_RUN
 /// `kCivPowerJustInTimeManufacturing`
 const JIT_POWER: c_long = ee_sim::tech_consts::EECivPowerID::kCivPowerJustInTimeManufacturing as c_long;
 
-/// `gPathManager.mRust` (the manager's Rust object, its first member)
-fn path_manager() -> *mut ee_sim::astar::pm::EePathManager {
-    // SAFETY: the global object's first member
-    unsafe {
-        *(std::ptr::addr_of!(crate::gamecpp::global_objects::gPathManager)
-            as *const *mut ee_sim::astar::pm::EePathManager)
-    }
-}
-
 /// A unit's virtual call (`ee_units_unit_call`: `what`, two values)
 fn unit_call(what: i32, unit: P, a: i64, b: i64) -> i64 {
     // SAFETY: a live unit
@@ -1324,7 +1315,7 @@ fn dump_out_of_synch(p: P, flags: c_ulong) {
         }
     }
     // SAFETY: the live path manager's Rust object, the open dump file
-    unsafe { ee_sim::astar::pm::ee_path_manager_dump_file(path_manager(), 1, file as *mut c_void) };
+    unsafe { ee_sim::astar::pm::dump_file(ee_sim::astar::pm::PathDump::OutOfSynch, file as *mut c_void) };
     if flags & 4 != 0 {
         crate::gamecpp::map::ee_gamecpp_map_dump(
             crate::gamecpp::records::g_rts().mMap as *mut c_void,
@@ -1676,18 +1667,7 @@ fn tick(p: P) {
     }
     update_weather(p);
     // `gPathManager.Update()`
-    // SAFETY: the live path manager
-    unsafe {
-        ee_sim::astar::pm::ee_path_manager_call_values(
-            path_manager(),
-            1,
-            0,
-            0,
-            std::ptr::null(),
-            0,
-            std::ptr::null_mut(),
-        )
-    };
+    ee_sim::astar::pm::call(ee_sim::astar::pm::PathCall::Update);
     update_area_effects_clock(p);
     check_shift_mode(p);
     update_units();

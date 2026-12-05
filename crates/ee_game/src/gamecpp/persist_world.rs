@@ -15,12 +15,13 @@ use crate::gamecpp::pobj;
 use std::ffi::{c_long, c_ulong, c_void};
 use std::ptr::addr_of_mut;
 
+use ee_base::fs::CppFile;
 use ee_base::math::types::GeTransformation;
 use ee_sim::ai::next_game::schedule;
 use ee_sim::app::active_ffi::{ee_app_active_list, ee_app_active_set, ee_app_active_set_list};
 use ee_sim::astar::cm_file::ee_astar_cm_load_regions;
 use ee_sim::astar::cm_io;
-use ee_sim::astar::pm::ee_path_manager_file;
+use ee_sim::astar::pm::{load_part, save_part, SavedPart};
 use ee_sim::combat::regions::{ee_combat_regions_order, ee_combat_regions_restore, EeCombatUnitRegions};
 use ee_sim::cp::player_game::ee_cp_pl_state_block;
 use ee_sim::save_versions::*;
@@ -418,12 +419,11 @@ unsafe extern "C" fn file_primitive(file: *mut c_void, op: i32, _index: u32, io:
 /// `EECPLoad/SaveResourceState`), the continent regions (`EELoad/SaveContinentRegions`) and the active groups
 /// (`EELoad/SaveActiveGroups`); a save's result is 0, as the C++ calls' was dropped. None for the other parts.
 fn rust_part(file: *mut c_void, load: bool, which: i64) -> Option<i64> {
-    let path = |what: i32| {
-        // SAFETY: the game's path manager (gPathManager's) and the saved game's file
-        let r = unsafe { ee_path_manager_file(ee_sim::astar::pm::global(), what, load, file) } as i64;
+    let path = |part: SavedPart| {
         if load {
-            r
+            i64::from(load_part(part, CppFile(file)).err().unwrap_or(0))
         } else {
+            save_part(part, CppFile(file));
             0
         }
     };
@@ -438,9 +438,9 @@ fn rust_part(file: *mut c_void, load: bool, which: i64) -> Option<i64> {
     };
     // SAFETY (the calls below): the saved game's file, its primitives and the game's continent record
     Some(match which {
-        EE_UNITS_WORLD_PART_PATH_RUNNING => path(0),
-        EE_UNITS_WORLD_PART_PATH_SEARCHES => path(1),
-        EE_UNITS_WORLD_PART_GRAPH_SEARCHES => path(2),
+        EE_UNITS_WORLD_PART_PATH_RUNNING => path(SavedPart::Running),
+        EE_UNITS_WORLD_PART_PATH_SEARCHES => path(SavedPart::Searches),
+        EE_UNITS_WORLD_PART_GRAPH_SEARCHES => path(SavedPart::GraphSearches),
         EE_UNITS_WORLD_PART_EXPERIMENT_TIMERS => state(0),
         EE_UNITS_WORLD_PART_RESOURCE_STATE => state(2),
         EE_UNITS_WORLD_PART_CONTINENT_REGIONS if load => (unsafe { ee_astar_cm_load_regions(file) }) as i64,

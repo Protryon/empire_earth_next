@@ -13,7 +13,7 @@
 use crate::astar::continent_grid::EePoint;
 use crate::astar::ffi::{view, CView, EeAStarNodeView, EeAStarViewCallbacks};
 use crate::astar::machine::{self, Host, MachineState};
-use crate::astar::modifier_obj::{self, EeAStarModifier};
+use crate::astar::modifier_obj;
 use crate::astar::path_goals::{self, EeAStarPathGoal};
 use crate::astar::path_splice::EePathPoint;
 use crate::astar::pm::*;
@@ -211,7 +211,9 @@ impl Host for PathHost<'_> {
         if self.bounded && !g.modifier.is_null() {
             // the bounded modifier inspects the node (it may move the goal: the enemy-in-range modifier)
             // SAFETY: the goal's referenced bounded modifier, attached to this goal
-            unsafe { modifier_obj::check_node(g.bounded_modifier as *mut EeAStarModifier, node) };
+            if let Some(m) = unsafe { modifier_obj::from_handle(g.bounded_modifier) } {
+                unsafe { m.check_node(node) };
+            }
         }
         let (x, y) = node.unwrap_or((0, 0));
         note_bool(EV_GOAL_NODE, i32::from(node.is_some()), x, y, 0, 0, result)
@@ -333,7 +335,7 @@ impl PathSearch {
 
     fn release_base_modifier(&mut self, _raw: &mut Raw) {
         // SAFETY: the goal's reference
-        unsafe { modifier_obj::release(self.goal().modifier as *mut EeAStarModifier) };
+        unsafe { modifier_obj::release(self.goal().modifier) };
         self.goal_mut().modifier = ptr::null_mut();
     }
 
@@ -341,7 +343,7 @@ impl PathSearch {
     pub fn release_modifier(&mut self, raw: &mut Raw) {
         if self.bounded {
             // SAFETY: the goal's reference
-            unsafe { modifier_obj::release(self.goal().bounded_modifier as *mut EeAStarModifier) };
+            unsafe { modifier_obj::release(self.goal().bounded_modifier) };
             self.goal_mut().bounded_modifier = ptr::null_mut();
         }
         self.release_base_modifier(raw);
@@ -354,27 +356,22 @@ impl PathSearch {
         }
         self.release_modifier(raw);
         self.goal_mut().modifier = modifier as *mut c_void;
-        let m = modifier as *mut EeAStarModifier;
-        // SAFETY: the caller's live modifier
-        unsafe {
-            modifier_obj::reference(m);
-            modifier_obj::attach(m, self.goal, false);
-        }
-        if self.bounded {
+        // SAFETY: the caller's live modifier (or none)
+        let Some(m) = (unsafe { modifier_obj::from_handle(modifier as *const c_void) }) else { return };
+        // SAFETY: as above
+        unsafe { modifier_obj::reference(modifier as *const c_void) };
+        m.attach(self.goal, false);
+        if self.bounded && m.attach(self.goal, true) {
+            self.goal_mut().bounded_modifier = modifier as *mut c_void;
             // SAFETY: as above
-            let b = unsafe { modifier_obj::attach(m, self.goal, true) };
-            self.goal_mut().bounded_modifier = b as *mut c_void;
-            unsafe { modifier_obj::reference(b) };
+            unsafe { modifier_obj::reference(modifier as *const c_void) };
         }
     }
 
     /// A new modifier of the machine type for this goal (sea, space), set and its own reference dropped.
     fn type_modifier(&mut self, raw: &mut Raw, machine_type: i64) {
-        let m = modifier_obj::new_for_machine(machine_type, self.bounded, self.goal);
-        if !m.is_null() {
-            self.set_modifier(raw, m as u64);
-            // SAFETY: the maker's reference
-            unsafe { modifier_obj::release(m) };
+        if let Some(m) = modifier_obj::new_for_machine(machine_type, self.bounded, self.goal) {
+            self.set_modifier(raw, modifier_obj::handle(&m));
         }
     }
 
