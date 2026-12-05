@@ -121,6 +121,7 @@ pub unsafe fn ee_gfx_volcano_image(
 ///
 /// # Safety
 /// `area` is valid; the arrays hold their counts (or are null).
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn ee_gfx_volcano_build(
     area: *const EeGfxVolcanoArea,
     colors: *const EeGfxColor,

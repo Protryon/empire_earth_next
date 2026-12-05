@@ -149,6 +149,7 @@ pub unsafe fn ee_ge_surf_row_in(
 ///
 /// # Safety
 /// `src` holds the picture; the surface (`bytes_per_row` a row) holds its rows.
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn ee_ge_surf_png_store(
     format: c_ulong,
     depth: c_ulong,

@@ -1106,6 +1106,7 @@ pub unsafe fn ee_ge_rast_placed_pixel_size(
 ///
 /// # Safety
 /// `p` is live; `model` is a C++ model; the pointers are valid.
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn ee_ge_rast_model_visible(
     p: *mut EeGeRasterizer,
     model: *mut c_void,

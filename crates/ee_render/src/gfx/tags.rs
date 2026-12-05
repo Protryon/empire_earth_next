@@ -463,6 +463,7 @@ pub unsafe fn ee_gfx_tags_free(p: *mut EeGfxGraphicTags) {
 ///
 /// # Safety
 /// `p` is a live store; `model` and `part0` live models (or `part0` NULL); the pointers valid.
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn ee_gfx_tags_collect(
     p: *mut EeGfxGraphicTags,
     part: c_ulong,
