@@ -31,6 +31,11 @@ What was done:
   unsafe `registry::get` is gone; handles carry a generation, so a stale one finds nothing. The widget host and
   layer fn types are safe Rust fns. Fixed: the handle families' layer overrides never ran (the macro's parameters
   were swapped).
+- The LAN game crashed on the round's base (the earlier unsafe pass, f3404f600 / 507411e88); fixed here and on
+  `fix-won-lan` for `rust`: the game window's handle dereferenced as a pointer (now a typed `Handle<EeWonWindow>` in
+  `gamewin::Parts`), a transfer lookup hoisted out of its match (every op read its argument as a RefCount), twelve
+  lobby object tables made `thread_local!` (the game thread saw none: now `ee_won_net::shared::SharedTable`), and
+  the layer macro's swapped parameters.
 - ee_base: plat_core <-> plat_sys/plat_sdl/input calls that went through link-time imports (two crates before the
   restructure) are direct calls; the POSIX build compiles again (`terminated` was test-only).
 

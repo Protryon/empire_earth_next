@@ -46307,3 +46307,12 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 - **Handle macros with swapped parameters fail silently**: a layer macro that named its parameters `(obj, _comp)`
   while the dispatch passed `(me, obj)` made every handle-table widget's override look up the wrong key and return
   None, so the overrides never ran. A typed `Handle<T>` would have made that a compile error.
+- **A `thread_local!` object table is a representation change across threads**: the lobby's objects were raw
+  pointers any thread could follow; tables made thread-local left the game thread's session messages with an empty
+  table ("lobby model: a NULL object"). A table the game and the lobby share is process-wide (SharedTable).
+- **Hoisting a lookup out of a `match` changes which ops run it**: a transfer lookup moved above the match read
+  every op's argument as a RefCount (a NULL deref on the first op). Keep argument interpretation inside the arms.
+- **Live gates are the only proof for WON code**: unit tests and goldens passed through all of the above; the LAN
+  game (four crashes, one dead button) found each. Symbolize a fault's frames with `llvm-symbolizer
+  --obj=build/clang-test/exe/EE-AOC.exe 0xADDR` (the staged copy has no PDB); a panic's backtrace there is unknown
+  frames, so a temporary NULL read in the panicking spot gives the fault handler's frame list instead.
