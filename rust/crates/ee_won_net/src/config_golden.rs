@@ -12,7 +12,7 @@ use super::*;
 use crate::parser::CLocale;
 
 const GOLDEN: &str = include_str!("golden_config.txt");
-const SOURCE: &str = include_str!("../../../../tests/won/won_config_test.cpp");
+const SOURCE: &str = include_str!("golden_won_config.txt");
 
 /// The line count is process-wide: the tests that read characters take turns.
 pub(crate) static LOCK: Mutex<()> = Mutex::new(());

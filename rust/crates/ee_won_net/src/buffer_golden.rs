@@ -11,7 +11,7 @@ use crate::buffer::{EeWonByteBuffer, EeWonReadBuffer, EeWonWriteBuffer};
 use crate::text;
 
 const GOLDEN: &str = include_str!("golden_buffer.txt");
-const SOURCE: &str = include_str!("../../../../tests/won/won_buffer_test.cpp");
+const SOURCE: &str = include_str!("golden_won_buffer.txt");
 const PAST_END: &str = "Attempt to read past end of buffer.";
 
 fn script() -> Vec<String> {
