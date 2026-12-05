@@ -33,7 +33,7 @@ use ee_sim::tech::calamity_class::{
 };
 use ee_sim::tech::calamity_record::EeCalamityFields;
 use ee_sim::tech::calamity_update::{EeCalamityCall, EeCalamityOp, EeCalamityReply, EeCalamityState};
-use ee_sim::tech::contagion_functor::{self as cf, EeContagionFunctorFields};
+use ee_sim::tech::contagion_functor::EeContagionFunctorFields;
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
@@ -1419,8 +1419,7 @@ pub extern "C" fn ee_gamecpp_calamity_class_place(kl: *mut c_void, u: *mut c_voi
 fn functor_new(kl: P, kind: u32) -> P {
     let fu =
         Box::into_raw(Box::new(ContagionFunctor { fields: EeContagionFunctorFields::default(), effects: [0; 3] })) as P;
-    // SAFETY: the new functor's and the live class's records
-    unsafe { cf::ee_contagion_functor_init(&mut fobj(fu).fields, super::records::kl_fields(kl), kind) };
+    fobj(fu).fields = EeContagionFunctorFields::new(klass(kl), kind);
     let k = klass(kl);
     if kind == cc::EE_CALAMITY_FUNCTOR_FIRE {
         fobj(fu).effects[0] = k.mGraphicEffect2 as P;
@@ -1450,8 +1449,7 @@ fn functor_delete(fu: P) {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_functor_update(fu: *mut c_void, elapsed: f32, c: *mut c_void) {
     let (fu, c) = (fu as P, c as P);
-    // SAFETY: the live functor's record
-    cal(c).mDiscreteUpdateTime = unsafe { cf::ee_contagion_functor_discrete_time(functor(fu)) };
+    cal(c).mDiscreteUpdateTime = functor(fu).discrete_time();
     cal(c).mTimeElapsedSinceLastUpdate += elapsed;
     functor(fu).mUpdates = ee_gamecpp_calamity_discrete_updates(c as *mut c_void);
 }
@@ -1645,8 +1643,7 @@ pub extern "C" fn ee_gamecpp_functor_apply(fu: *mut c_void, u: *mut c_void, elap
     } else {
         0.0
     };
-    // SAFETY: the live functor's record
-    let hit = unsafe { cf::ee_contagion_functor_apply_damage(functor(fu), uf(u).mHitPoints as i32, attack) };
+    let hit = functor(fu).apply_damage(uf(u).mHitPoints as i32, attack);
     if hit.hits
         && (kind != cc::EE_CALAMITY_FUNCTOR_FIRE
             || cx == 0

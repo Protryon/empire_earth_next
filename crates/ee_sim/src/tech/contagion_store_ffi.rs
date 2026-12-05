@@ -6,7 +6,7 @@
 use std::ffi::c_void;
 use std::os::raw::{c_long, c_ulong};
 
-use crate::tech::contagion_functor::{params, EeContagionFunctorFields};
+use crate::tech::contagion_functor::EeContagionFunctorFields;
 use crate::tech::contagion_save::EeContagionHelperFields;
 use crate::tech::contagion_store::*;
 use crate::world::{PlayerView, UnitView, WorldRead};
@@ -279,7 +279,7 @@ pub unsafe fn ee_contagion_helper_add_unit(h: *mut EeContagionHelper, unit: u64,
 pub unsafe fn ee_contagion_helper_update(h: *mut EeContagionHelper, blocked_by_immunity: bool, elapsed: f32) {
     // SAFETY: as the module's; the functor is an EEContagionFunctor, its first base the record
     unsafe {
-        let p = params(&*((*h).functor as *const EeContagionFunctorFields), blocked_by_immunity);
+        let p = (*((*h).functor as *const EeContagionFunctorFields)).params(blocked_by_immunity);
         (*h).update(&mut CppWorld, &p, elapsed);
     }
 }
