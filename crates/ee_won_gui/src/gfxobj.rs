@@ -115,31 +115,69 @@ pub enum EeWonGfxCall {
     BaseFillRect,
 }
 
-/// One Graphics call's context: the C++ object's members and clip stack (raw: a hook may call back into this
-/// object's Graphics, so no reference to them lives across a hook), its scheme's 17 colours (or none) and its hooks.
-pub struct Gfx<H: FnMut(EeWonGfxHook, &[i32; 7], *const c_void) -> u32> {
+/// Backing store for a `Gfx` call's state and clip stack (either safe interior-mutable references or raw pointers
+/// for C++-layout `MadeGraphics`).
+pub trait GfxStore {
+    fn get_st(&self) -> EeWonGfxState;
+    fn edit_st(&mut self, f: impl FnOnce(&mut EeWonGfxState));
+    fn edit_stack(&mut self, f: impl FnOnce(&mut Vec<EeWonRect>));
+}
+
+impl GfxStore for (&std::cell::Cell<EeWonGfxState>, &std::cell::RefCell<EeWonGfx>) {
+    fn get_st(&self) -> EeWonGfxState {
+        self.0.get()
+    }
+    fn edit_st(&mut self, f: impl FnOnce(&mut EeWonGfxState)) {
+        let mut s = self.0.get();
+        f(&mut s);
+        self.0.set(s);
+    }
+    fn edit_stack(&mut self, f: impl FnOnce(&mut Vec<EeWonRect>)) {
+        f(&mut self.1.borrow_mut().stack);
+    }
+}
+
+/// Raw-pointer store for C++-layout `MadeGraphics` (no reference lives across a hook).
+pub struct RawGfxStore {
     pub st: *mut EeWonGfxState,
     pub obj: *mut EeWonGfx,
+}
+
+impl GfxStore for RawGfxStore {
+    fn get_st(&self) -> EeWonGfxState {
+        // SAFETY: live (the caller's contract); read, not held
+        unsafe { *self.st }
+    }
+    fn edit_st(&mut self, f: impl FnOnce(&mut EeWonGfxState)) {
+        // SAFETY: live; the reference ends before any hook
+        f(unsafe { &mut *self.st })
+    }
+    fn edit_stack(&mut self, f: impl FnOnce(&mut Vec<EeWonRect>)) {
+        // SAFETY: live; the reference ends before any hook
+        f(unsafe { &mut (*self.obj).stack })
+    }
+}
+
+/// One Graphics call's context: its state and clip stack store, its scheme's 17 colours (or none) and its hooks.
+pub struct Gfx<S: GfxStore, H: FnMut(EeWonGfxHook, &[i32; 7], *const c_void) -> u32> {
+    pub store: S,
     pub scheme: Option<[u32; 17]>,
     pub hook: H,
 }
 
 const NO_CLIP: EeWonRect = EeWonRect { x: -10_000_000, y: -10_000_000, width: 20_000_001, height: 20_000_001 };
 
-impl<H: FnMut(EeWonGfxHook, &[i32; 7], *const c_void) -> u32> Gfx<H> {
+impl<S: GfxStore, H: FnMut(EeWonGfxHook, &[i32; 7], *const c_void) -> u32> Gfx<S, H> {
     fn st(&self) -> EeWonGfxState {
-        // SAFETY: live (the caller's contract); read, not held
-        unsafe { *self.st }
+        self.store.get_st()
     }
 
     fn set_st(&mut self, f: impl FnOnce(&mut EeWonGfxState)) {
-        // SAFETY: live; the reference ends before any hook
-        f(unsafe { &mut *self.st })
+        self.store.edit_st(f)
     }
 
     fn stack(&mut self, f: impl FnOnce(&mut Vec<EeWonRect>)) {
-        // SAFETY: live; the reference ends before any hook
-        f(unsafe { &mut (*self.obj).stack })
+        self.store.edit_stack(f)
     }
 
     fn hook(&mut self, h: EeWonGfxHook, a: &[i32], p: *const c_void) -> u32 {
@@ -325,36 +363,6 @@ pub unsafe extern "C" fn ee_won_gfx_free(o: *mut EeWonGfx) {
         // SAFETY: the contract
         drop(unsafe { Box::from_raw(o) });
     }
-}
-
-/// One Graphics method on the C++ object `g` (its members `st`, its clip stack `o`, its scheme's 17 colours at
-/// `scheme` or NULL): `a` holds seven ints, `p` the image or text; the host calls `g`'s hooks.
-///
-/// # Safety
-/// `g` is live for the host; `o`, `st` and `a` are live (seven ints); `scheme` is NULL or 17 colours. The host may
-/// call back into Graphics on another object only.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gfx_call(
-    g: *mut c_void,
-    host: EeWonGfxHost,
-    o: *mut EeWonGfx,
-    st: *mut EeWonGfxState,
-    scheme: *const u32,
-    call: EeWonGfxCall,
-    a: *const i32,
-    p: *const c_void,
-) -> u32 {
-    // SAFETY: the contract (copied: the scheme is the C++'s, read once per call as the original read it per call)
-    let (args, scheme) =
-        unsafe { (*(a as *const [i32; 7]), (!scheme.is_null()).then(|| *(scheme as *const [u32; 17]))) };
-    let mut gfx = Gfx {
-        st,
-        obj: o,
-        scheme,
-        // SAFETY: the host's contract
-        hook: |h: EeWonGfxHook, x: &[i32; 7], q: *const c_void| unsafe { host(g, h, x.as_ptr(), q) },
-    };
-    gfx.call(call, &args, p)
 }
 
 #[cfg(test)]

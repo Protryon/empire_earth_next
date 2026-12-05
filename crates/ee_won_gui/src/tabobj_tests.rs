@@ -43,10 +43,13 @@ unsafe extern "C" fn parts_host(c: *mut c_void, op: Op, a: isize, b: isize, _cc:
 #[test]
 fn the_control_makes_and_holds_its_parts() {
     let _w = crate::compmem::zeroed_world(16);
-    let bar = EeWonTabBar::new(dangling(), Some(parts_host), std::ptr::null(), std::ptr::null());
-    PARTS.with(|p| *p.borrow_mut() = (Vec::new(), 0, &bar as *const EeWonTabBar as isize));
-    let ct = crate::ctobj::EeWonContainer::new(3 as *mut c_void, Some(parts_host), false);
-    let t = EeWonTabCtrl::new(2 as *mut c_void, Some(parts_host), &ct);
+    let bar_h = handles::insert(EeWonTabBar::new(dangling(), Some(parts_host), std::ptr::null(), std::ptr::null()));
+    let bar = handles::lookup::<EeWonTabBar>(bar_h as usize).unwrap();
+    PARTS.with(|p| *p.borrow_mut() = (Vec::new(), 0, bar_h as isize));
+    let ct = crate::ctobj::ee_won_ct_new(3 as *mut c_void, Some(parts_host), false);
+    let t_h = handles::insert(EeWonTabCtrl::new(2 as *mut c_void, Some(parts_host), ct));
+    let t = handles::lookup::<EeWonTabCtrl>(t_h as usize).unwrap();
+    t.self_handle.store(t_h as usize, Ordering::Relaxed);
     t.make_parts();
     let log = PARTS.with(|p| std::mem::take(&mut p.borrow_mut().0));
     // made and held: the bottom bar's container (5), the top bar's container (6), the bottom bar (9, given the
@@ -69,20 +72,22 @@ fn the_control_makes_and_holds_its_parts() {
     {
         let s = t.st.borrow();
         assert_eq!((s.bottom_ct, s.top_ct, s.bottom_bar, s.top_bar, s.layout), (5, 6, 9, 7, 10));
-        assert!(std::ptr::eq(s.bar, &bar) && s.owns_parts);
+        assert!(s.bar == bar_h as usize && s.owns_parts);
     }
     // the constructor's statements ran on them (`init`): the layout point added
     assert!(log.contains(&"TabAddLayoutPoint 10 0".to_string()));
-    bar.ctrl.set(&t);
+    bar.ctrl.store(t_h, Ordering::Relaxed);
     t.destroy();
     let log = PARTS.with(|p| std::mem::take(&mut p.borrow_mut().0));
     assert_eq!(log, ["ChildRelease 6 0", "ChildRelease 5 0", "ChildRelease 7 0", "ChildRelease 9 0"]);
-    assert!(bar.ctrl.get().is_null());
+    assert!(bar.ctrl.load(Ordering::Relaxed).is_null());
     // a control given its parts (`init`: the drivers) releases none
-    let u = EeWonTabCtrl::new(2 as *mut c_void, Some(parts_host), &ct);
+    let u = EeWonTabCtrl::new(2 as *mut c_void, Some(parts_host), ct);
     u.destroy();
     assert!(PARTS.with(|p| p.borrow().0.is_empty()));
-    ct.destroy();
+    handles::remove::<EeWonTabCtrl>(t_h as usize);
+    handles::remove::<EeWonTabBar>(bar_h as usize);
+    crate::ctobj::ct_free(ct);
 }
 
 thread_local! {
@@ -104,13 +109,15 @@ fn dangling() -> *mut c_void {
 #[test]
 fn the_constructor_state_the_fields_and_copied_attributes() {
     let _w = crate::compmem::zeroed_world(16);
-    let bar = EeWonTabBar::new(dangling(), Some(counting_host), std::ptr::null(), std::ptr::null());
-    let other_bar = EeWonTabBar::new(dangling(), Some(counting_host), std::ptr::null(), std::ptr::null());
-    let ct = crate::ctobj::EeWonContainer::new(3 as *mut c_void, Some(counting_host), false);
-    let t = EeWonTabCtrl::new(2 as *mut c_void, Some(counting_host), &ct);
-    let u = EeWonTabCtrl::new(dangling(), Some(counting_host), std::ptr::null());
-    t.st.borrow_mut().bar = &bar;
-    u.st.borrow_mut().bar = &other_bar;
+    let bar_h = handles::insert(EeWonTabBar::new(dangling(), Some(counting_host), std::ptr::null(), std::ptr::null()));
+    let other_bar_h =
+        handles::insert(EeWonTabBar::new(dangling(), Some(counting_host), std::ptr::null(), std::ptr::null()));
+    let ct = crate::ctobj::ee_won_ct_new(3 as *mut c_void, Some(counting_host), false);
+    let t = EeWonTabCtrl::new(2 as *mut c_void, Some(counting_host), ct);
+    let u_h = handles::insert(EeWonTabCtrl::new(dangling(), Some(counting_host), std::ptr::null()));
+    let u = handles::lookup::<EeWonTabCtrl>(u_h as usize).unwrap();
+    t.st.borrow_mut().bar = bar_h as usize;
+    u.st.borrow_mut().bar = other_bar_h as usize;
     type F = EeWonTabField;
     let f = |c: &EeWonTabCtrl, k: F| c.field(k as i32);
     assert_eq!(f(&t, F::CurTabId), -1);
@@ -129,7 +136,7 @@ fn the_constructor_state_the_fields_and_copied_attributes() {
     u.call(EeWonTabCall::SetTabBarOnRight, 1, 0);
     u.st.borrow_mut().on_bottom = true;
     u.st.borrow_mut().pads = [1, 2, 3, 4];
-    t.call(EeWonTabCall::CopyAttributes, &u as *const EeWonTabCtrl as isize, 0);
+    t.call(EeWonTabCall::CopyAttributes, u_h as isize, 0);
     assert_eq!(
         [F::TabBarHeight, F::TabOverlap, F::TabBarOverlap, F::BottomTabTopOffset, F::BottomTabLeftOffset]
             .map(|k| f(&t, k)),
@@ -156,7 +163,11 @@ fn the_constructor_state_the_fields_and_copied_attributes() {
         HELD.with(|h| h.borrow().clone()),
         vec![(hold, 7), (hold, 8), (release, 8), (hold, 9), (release, 9), (release, 7)]
     );
-    assert!(bar.ctrl.get().is_null());
+    assert!(handles::lookup::<EeWonTabBar>(bar_h as usize).unwrap().ctrl.load(Ordering::Relaxed).is_null());
+    handles::remove::<EeWonTabCtrl>(u_h as usize);
+    handles::remove::<EeWonTabBar>(bar_h as usize);
+    handles::remove::<EeWonTabBar>(other_bar_h as usize);
+    crate::ctobj::ct_free(ct);
 }
 
 // ---- the golden's replay: component 1 the control over container 1, 2 its bottom bar over container 2
@@ -166,16 +177,12 @@ thread_local! {
     static BAR: Cell<usize> = const { Cell::new(0) };
 }
 
-fn tab_of() -> Option<&'static EeWonTabCtrl> {
-    let p = TAB.with(|t| t.get());
-    // SAFETY: the replay's control lives until its "free-tab" line
-    (p != 0).then(|| unsafe { &*(p as *const EeWonTabCtrl) })
+fn tab_of() -> Option<Arc<EeWonTabCtrl>> {
+    handles::lookup::<EeWonTabCtrl>(TAB.with(|t| t.get()))
 }
 
-fn bar_of() -> Option<&'static EeWonTabBar> {
-    let p = BAR.with(|t| t.get());
-    // SAFETY: the replay's bar lives until its "free-bar" line
-    (p != 0).then(|| unsafe { &*(p as *const EeWonTabBar) })
+fn bar_of() -> Option<Arc<EeWonTabBar>> {
+    handles::lookup::<EeWonTabBar>(BAR.with(|t| t.get()))
 }
 
 fn ct_of(id: usize) -> *const crate::ctobj::EeWonContainer {
@@ -218,7 +225,7 @@ fn line(me: isize, op: Op, a: isize, b: isize, _c: isize, _d: isize) -> Option<S
     match op {
         Op::FireEvent => {
             // SAFETY: the Rust fires an event code of the enum
-            let e = unsafe { std::mem::transmute::<u32, EeWonGuiEvent>(a as u32) };
+            let e = EeWonGuiEvent::from_u32(a as u32).unwrap();
             Some(format!("op {} fire {} {b} @{me}", op as u32, crate::guihost::ee_won_gui_event_type(e)))
         }
         Op::ChildSetPosSize => {
@@ -247,12 +254,12 @@ fn tab_call_of(n: i64) -> EeWonTabCall {
 fn word(w: &str, n: &[i64]) -> bool {
     match w {
         "tabctrl" => {
-            let t = Box::into_raw(Box::new(EeWonTabCtrl::new(dangling(), Some(replay_host), ct_of(1))));
+            let t = handles::insert(EeWonTabCtrl::new(dangling(), Some(replay_host), ct_of(1)));
             TAB.with(|c| c.set(t as usize));
         }
         "tabbar" => {
             let ctrl = TAB.with(|c| c.get()) as *const EeWonTabCtrl;
-            let b = Box::into_raw(Box::new(EeWonTabBar::new(2 as *mut c_void, Some(replay_host), ct_of(2), ctrl)));
+            let b = handles::insert(EeWonTabBar::new(2 as *mut c_void, Some(replay_host), ct_of(2), ctrl));
             BAR.with(|c| c.set(b as usize));
         }
         "tabinit" => {
@@ -289,13 +296,11 @@ fn word(w: &str, n: &[i64]) -> bool {
         }
         "free-tab" => {
             let p = TAB.with(|c| c.replace(0));
-            // SAFETY: made by "tabctrl"; taken out first
-            unsafe { ee_won_tab_free(p as *mut EeWonTabCtrl) };
+            ee_won_tab_free(p as *mut EeWonTabCtrl);
         }
         "free-bar" => {
             let p = BAR.with(|c| c.replace(0));
-            // SAFETY: made by "tabbar"; taken out first
-            unsafe { ee_won_tabbar_free(p as *mut EeWonTabBar) };
+            ee_won_tabbar_free(p as *mut EeWonTabBar);
         }
         _ => return false,
     }
@@ -305,12 +310,10 @@ fn word(w: &str, n: &[i64]) -> bool {
 fn cleanup() {
     let (t, b) = (TAB.with(|c| c.replace(0)), BAR.with(|c| c.replace(0)));
     if t != 0 {
-        // SAFETY: made by "tabctrl" and not freed: freed without its destructor's calls
-        drop(unsafe { Box::from_raw(t as *mut EeWonTabCtrl) });
+        handles::remove::<EeWonTabCtrl>(t);
     }
     if b != 0 {
-        // SAFETY: made by "tabbar" and not freed
-        drop(unsafe { Box::from_raw(b as *mut EeWonTabBar) });
+        handles::remove::<EeWonTabBar>(b);
     }
 }
 

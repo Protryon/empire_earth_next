@@ -392,45 +392,6 @@ pub unsafe extern "C" fn ee_won_gui_cfg_name(table: i32, text: *const c_void, le
     })
 }
 
-/// The number of tables, for the drivers.
-#[no_mangle]
-pub extern "C" fn ee_won_gui_cfg_table_count() -> i32 {
-    TABLES.len() as i32
-}
-
-/// A table's kind (0 keys, 1 names, -1 none) and its `i`th name into `out` (room for `room` bytes; the name's
-/// length is returned through `out_len`, -1 past the end), for the drivers.
-///
-/// # Safety
-/// `out` has room for `room` bytes; `out_len` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_cfg_table_name(
-    table: i32,
-    i: usize,
-    out: *mut u8,
-    room: usize,
-    out_len: *mut i64,
-) -> i32 {
-    let kind = match self::table(table) {
-        Some((Kind::Key, _)) => 0,
-        Some((Kind::Name, _)) => 1,
-        None => -1,
-    };
-    let n = names(table);
-    // SAFETY: writable (the contract)
-    unsafe {
-        match n.get(i) {
-            Some(s) => {
-                let c = s.len().min(room);
-                std::ptr::copy_nonoverlapping(s.as_ptr(), out, c);
-                *out_len = s.len() as i64;
-            }
-            None => *out_len = -1,
-        }
-    }
-    kind
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

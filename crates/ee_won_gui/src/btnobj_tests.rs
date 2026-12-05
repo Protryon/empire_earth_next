@@ -183,7 +183,7 @@ fn read(me: isize, op: Op, a: isize, _b: isize, _c: isize, _d: isize) -> Option<
 fn line(me: isize, op: Op, a: isize, b: isize, _c: isize, _d: isize) -> Option<String> {
     (op == Op::FireEvent).then(|| {
         // SAFETY: the Rust fires an event code of the enum
-        let e = unsafe { std::mem::transmute::<u32, EeWonGuiEvent>(a as u32) };
+        let e = EeWonGuiEvent::from_u32(a as u32).unwrap();
         format!("op {} fire {} {b} @{me}", op as u32, crate::guihost::ee_won_gui_event_type(e))
     })
 }

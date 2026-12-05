@@ -26,12 +26,6 @@ pub struct EeWonImgRaw {
     pub pixels: *mut std::ffi::c_void,
 }
 
-/// A result as the C ABI's: true or false, and a FileReader status the C++ throws (0: none).
-fn answer<T>(r: &Result<T, Stop>, thrown: &mut i32) -> bool {
-    *thrown = if let Err(Stop::Throw(s)) = r { *s } else { 0 };
-    r.is_ok()
-}
-
 /// `FileReader::Available()` (`length() - pos()`).
 fn available(r: &mut EeWonFileReader) -> Result<u64, Stop> {
     let (len, s) = r.length();
@@ -128,54 +122,6 @@ pub fn decode(kind: EeWonImgKind, r: &mut EeWonFileReader) -> Result<(i32, i32, 
         EeWonImgKind::Png => png_decode(r),
         EeWonImgKind::Jpg => jpeg::decode_argb(&mut FileInput(r)).map(|(w, h, px)| (w as i32, h as i32, false, px)),
     }
-}
-
-/// `DoGetAttrib` -> true with the size in `wh`; `thrown` the FileReader status the C++ throws (0: none).
-#[no_mangle]
-pub extern "C" fn ee_won_img_attrib(
-    kind: EeWonImgKind,
-    reader: &mut EeWonFileReader,
-    wh: &mut [i32; 2],
-    thrown: &mut i32,
-) -> bool {
-    let r = attributes(kind, reader);
-    if let Ok((w, h)) = r {
-        *wh = [w, h];
-    }
-    answer(&r, thrown)
-}
-
-/// `DoDecodeRaw` -> true with the image in `out` (its pixels for `ee_won_img_take`), false for NULL; `thrown` the
-/// FileReader status the C++ throws (0: none).
-#[no_mangle]
-pub extern "C" fn ee_won_img_decode(
-    kind: EeWonImgKind,
-    reader: &mut EeWonFileReader,
-    out: &mut EeWonImgRaw,
-    thrown: &mut i32,
-) -> bool {
-    let r = decode(kind, reader);
-    let ok = answer(&r, thrown);
-    if let Ok((w, h, t, px)) = r {
-        *out = EeWonImgRaw { width: w, height: h, transparent: t, pixels: Box::into_raw(Box::new(px)).cast() };
-    }
-    ok
-}
-
-/// The decoded pixels into the new image's `width * height` pixels, and freed.
-///
-/// # Safety
-/// `out` came from `ee_won_img_decode`; `dst` holds its pixels.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_img_take(out: &mut EeWonImgRaw, dst: *mut u32) {
-    if out.pixels.is_null() {
-        return;
-    }
-    // SAFETY: the box made above, taken once
-    let px = unsafe { Box::from_raw(out.pixels.cast::<Vec<u32>>()) };
-    out.pixels = std::ptr::null_mut();
-    // SAFETY: the contract
-    unsafe { std::ptr::copy_nonoverlapping(px.as_ptr(), dst, px.len()) };
 }
 
 #[cfg(test)]

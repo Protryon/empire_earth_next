@@ -108,65 +108,6 @@ pub struct EeWonExprHost {
     pub int_value: extern "C" fn(ctx: *mut c_void, out: *mut i32) -> bool,
 }
 
-struct Host<'a>(&'a EeWonExprHost);
-
-impl ExprSource for Host<'_> {
-    fn skip_whitespace(&mut self) {
-        (self.0.skip_whitespace)(self.0.ctx)
-    }
-    fn peek(&mut self) -> u8 {
-        (self.0.peek)(self.0.ctx)
-    }
-    fn advance(&mut self, n: i32) {
-        (self.0.advance)(self.0.ctx, n)
-    }
-    fn int_value(&mut self) -> Option<i32> {
-        let mut v = 0;
-        (self.0.int_value)(self.0.ctx, &mut v).then_some(v)
-    }
-}
-
-/// `parse_expression` through `host`: 0 with the value in `out`, else the `ExprError`.
-///
-/// # Safety
-/// `host` is valid and its callbacks do not unwind; `out` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfg_expr(host: *const EeWonExprHost, level: i32, out: *mut i32) -> i32 {
-    // SAFETY: valid (the contract)
-    let mut h = Host(unsafe { &*host });
-    match parse_expression(&mut h, level) {
-        Ok(v) => {
-            // SAFETY: writable (the contract)
-            unsafe { *out = v };
-            0
-        }
-        Err(e) => e as i32,
-    }
-}
-
-#[no_mangle]
-pub extern "C" fn ee_won_cfg_name_char(c: i8) -> bool {
-    name_char(c)
-}
-
-/// `name_kind` over `len` bytes: the kind, the offset into `out_at`.
-///
-/// # Safety
-/// `name` holds `len` bytes (or is NULL with 0); `out_at` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_cfg_name_kind(name: *const u8, len: usize, out_at: *mut usize) -> i32 {
-    let n: &[u8] = if len == 0 || name.is_null() {
-        &[]
-    } else {
-        // SAFETY: `len` bytes (the contract)
-        unsafe { std::slice::from_raw_parts(name, len) }
-    };
-    let (k, at) = name_kind(n);
-    // SAFETY: writable (the contract)
-    unsafe { *out_at = at };
-    k
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

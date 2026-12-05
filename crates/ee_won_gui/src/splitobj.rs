@@ -9,7 +9,7 @@
 //! maximise buttons are held with a reference, as the original's `SmartPtr`s) and the events. `guictl` keeps the
 //! split's decisions, as before.
 
-use std::cell::RefCell;
+use crate::handles::{self, HandleTable, Handled, StateCell as RefCell};
 use std::ffi::c_void;
 
 use crate::compmem as mem;
@@ -94,16 +94,24 @@ struct State {
 
 /// The Rust Splitter.
 pub struct EeWonSplitter {
-    comp: *mut c_void,
+    comp: usize,
     host: EeWonGuiHostFn,
     st: RefCell<State>,
+}
+
+static SPLIT_TABLE: HandleTable<EeWonSplitter> = HandleTable::new(6);
+
+impl Handled for EeWonSplitter {
+    fn handle_table() -> &'static HandleTable<Self> {
+        &SPLIT_TABLE
+    }
 }
 
 impl EeWonSplitter {
     /// The constructor's state (the C++ constructor sets the clip flag).
     pub fn new(comp: *mut c_void, host: EeWonGuiHostFn) -> Self {
         EeWonSplitter {
-            comp,
+            comp: comp as usize,
             host,
             st: RefCell::new(State {
                 quadrants: Vec::new(),
@@ -139,7 +147,7 @@ impl EeWonSplitter {
         }
         match self.host {
             // SAFETY: the host was given with this object's component; no borrow of the state is live here
-            Some(h) => unsafe { h(self.comp, op, a, b, c, 0) },
+            Some(h) => unsafe { h(self.comp as *mut c_void, op, a, b, c, 0) },
             None => 0,
         }
     }
@@ -473,38 +481,23 @@ impl Drop for EeWonSplitter {
 // ---- the C ABI
 
 /// A new Rust Splitter for the C++ `component`, its calls out through `host`.
-#[no_mangle]
-pub extern "C" fn ee_won_split_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonSplitter {
-    let made = Box::into_raw(Box::new(EeWonSplitter::new(component, host)));
+pub fn ee_won_split_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonSplitter {
+    let made = handles::insert(EeWonSplitter::new(component, host));
     crate::registry::register(component, crate::registry::EeWonGuiKind::Splitter, made as *const c_void);
     made
 }
 
-/// # Safety
-/// `split` came from `ee_won_split_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_split_free(split: *mut EeWonSplitter) {
+/// Frees a Rust Splitter (`split` came from `ee_won_split_new`, or is NULL).
+pub fn ee_won_split_free(split: *mut EeWonSplitter) {
     if !split.is_null() {
         crate::registry::unregister(split as *const c_void);
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(split) });
+        drop(handles::remove::<EeWonSplitter>(split as usize));
     }
 }
 
 /// One of Splitter's methods (`EeWonSplitCall`).
-///
-/// # Safety
-/// `split` is live; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_split_call(
-    split: *const EeWonSplitter,
-    call: EeWonSplitCall,
-    a: isize,
-    b: isize,
-    c: isize,
-) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*split).call(call, a, b, c) }
+pub fn ee_won_split_call(split: *const EeWonSplitter, call: EeWonSplitCall, a: isize, b: isize, c: isize) -> isize {
+    handles::lookup::<EeWonSplitter>(split as usize).map_or(0, |s| s.call(call, a, b, c))
 }
 
 #[cfg(test)]

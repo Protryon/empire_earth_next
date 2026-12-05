@@ -11,7 +11,7 @@
 //! Every method is the original's statements in order with the calls out at the same points (`guimenu` and
 //! `guiwin` keep the decisions). The state is behind a `RefCell` never borrowed across a call out.
 
-use std::cell::RefCell;
+use crate::handles::{self, HandleTable, Handled, StateCell as RefCell};
 use std::ffi::c_void;
 
 use crate::guictl::EeWonRect4;
@@ -65,17 +65,25 @@ pub enum EeWonMenuCall {
 
 /// The Rust PopupMenu.
 pub struct EeWonMenu {
-    comp: *mut c_void,
+    comp: usize,
     host: EeWonGuiHostFn,
-    list: *const EeWonList,
+    list: usize,
     st: RefCell<MenuState>,
+}
+
+static MENU_TABLE: HandleTable<EeWonMenu> = HandleTable::new(3);
+
+impl Handled for EeWonMenu {
+    fn handle_table() -> &'static HandleTable<Self> {
+        &MENU_TABLE
+    }
 }
 
 impl EeWonMenu {
     /// The constructor's state (no submenu, no release seen, the timer at 0, mouse mode). The original left the
     /// last mouse place unset (only keyboard mode reads it, after a move set it): 0 here.
     pub fn new(comp: *mut c_void, host: EeWonGuiHostFn, list: *const EeWonList) -> Self {
-        EeWonMenu { comp, host, list, st: RefCell::new(MenuState::default()) }
+        EeWonMenu { comp: comp as usize, host, list: list as usize, st: RefCell::new(MenuState::default()) }
     }
 
     fn op(&self, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
@@ -89,7 +97,7 @@ impl EeWonMenu {
         }
         match self.host {
             // SAFETY: the host was given with this object's component; no borrow of the state is live here
-            Some(h) => unsafe { h(self.comp, op, a, b, c, d) },
+            Some(h) => unsafe { h(self.comp as *mut c_void, op, a, b, c, d) },
             None => 0,
         }
     }
@@ -97,12 +105,7 @@ impl EeWonMenu {
         self.op(op, a, 0, 0, 0)
     }
     fn base(&self, c: L, a: isize, b: isize, cc: isize) -> isize {
-        if self.list.is_null() {
-            return 0;
-        }
-        // SAFETY: the list's Rust object lives as long as the C++ menu (the base's destructor frees it after this
-        // one); a shared reference: the calls out re-enter through it
-        unsafe { (*self.list).call(c, a, b, cc) }
+        crate::listobj::list_call(self.list as *const EeWonList, c, a, b, cc)
     }
     fn keyboard(&self) -> bool {
         self.st.borrow().keyboard
@@ -345,42 +348,23 @@ impl Drop for EeWonMenu {
 // ---- the C ABI
 
 /// A new Rust PopupMenu for the C++ `component`, its calls out through `host`, its base the Rust list `list`.
-#[no_mangle]
-pub extern "C" fn ee_won_menu_new(
-    component: *mut c_void,
-    host: EeWonGuiHostFn,
-    list: *const EeWonList,
-) -> *mut EeWonMenu {
-    let made = Box::into_raw(Box::new(EeWonMenu::new(component, host, list)));
+pub fn ee_won_menu_new(component: *mut c_void, host: EeWonGuiHostFn, list: *const EeWonList) -> *mut EeWonMenu {
+    let made = handles::insert(EeWonMenu::new(component, host, list));
     crate::registry::register(component, crate::registry::EeWonGuiKind::Menu, made as *const std::ffi::c_void);
     made
 }
 
-/// # Safety
-/// `menu` came from `ee_won_menu_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_menu_free(menu: *mut EeWonMenu) {
+/// Frees a Rust PopupMenu (`menu` came from `ee_won_menu_new`, or is NULL).
+pub fn ee_won_menu_free(menu: *mut EeWonMenu) {
     if !menu.is_null() {
         crate::registry::unregister(menu as *const std::ffi::c_void);
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(menu) });
+        drop(handles::remove::<EeWonMenu>(menu as usize));
     }
 }
 
 /// One of PopupMenu's methods (`EeWonMenuCall`).
-///
-/// # Safety
-/// `menu` is live; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_menu_call(
-    menu: *const EeWonMenu,
-    call: EeWonMenuCall,
-    a: isize,
-    b: isize,
-    c: isize,
-) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*menu).call(call, a, b, c) }
+pub fn ee_won_menu_call(menu: *const EeWonMenu, call: EeWonMenuCall, a: isize, b: isize, c: isize) -> isize {
+    handles::lookup::<EeWonMenu>(menu as usize).map_or(0, |m| m.call(call, a, b, c))
 }
 
 #[cfg(test)]

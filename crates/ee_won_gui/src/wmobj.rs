@@ -13,7 +13,6 @@
 //! original's order: an assignment releases the old object and then holds the new one, nothing when they are the
 //! same; locals are given back in the reverse order of their making.
 
-use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -23,6 +22,7 @@ use crate::guictl::EeWonRect4;
 use crate::guievent;
 use crate::guihost::{EeWonGuiHostFn, EeWonGuiOp as Op};
 use crate::guiwin;
+use crate::handles::{self, HandleTable, Handled, StateCell};
 use crate::wmcache::Caches;
 use crate::wmloop::Loop;
 
@@ -96,13 +96,12 @@ const COMPONENT_EVENT_END_POPUP: isize = 30;
 /// the container's, the references and (round 40) the two virtuals through the component host.
 fn game_comp(call: EeWonWmComp, comp: isize, c: isize, d: isize) -> Option<isize> {
     use crate::compobj::{ee_won_comp_call, host, EeWonCompCall as K};
-    use crate::ctobj::{ee_won_ct_call, EeWonContainer, EeWonCtCall as T};
+    use crate::ctobj::{ct_call, EeWonContainer, EeWonCtCall as T};
     use EeWonWmComp as W;
     // SAFETY: the game's live component (the manager's call's contract); the calls re-enter through their entries
     let kc = |k: K, a: isize, b: isize| unsafe { ee_won_comp_call(comp as *mut c_void, host(), k, a, b, 0) };
     let m = crate::compmem::get(comp);
-    // SAFETY: as `kc`; `comp` is a container (the call's contract)
-    let ct = |k: T| unsafe { ee_won_ct_call(m.ct as *const EeWonContainer, k, 0, 0, 0) };
+    let ct = |k: T| ct_call(m.ct as *const EeWonContainer, k, 0, 0, 0);
     Some(match call {
         W::SetFlags => kc(K::SetFlags, c, (d != 0) as isize),
         W::Parent => m.parent,
@@ -132,8 +131,7 @@ fn game_comp(call: EeWonWmComp, comp: isize, c: isize, d: isize) -> Option<isize
         // `FireEvent(ComponentEvent_EndPopup)` and the container's own FindChildAt (no class overrides
         // FindClickChildAt or FindChildAt): R6 WON GUI round 40
         W::FireEndPopup => kc(K::FireEvent, COMPONENT_EVENT_END_POPUP, 0),
-        // SAFETY: as `kc`; `comp` is a container (the call's contract)
-        W::ClickChildAt => unsafe { ee_won_ct_call(m.ct as *const EeWonContainer, T::FindChildAt, c, d, 0) },
+        W::ClickChildAt => ct_call(m.ct as *const EeWonContainer, T::FindChildAt, c, d, 0),
         // the two virtuals through the component host (R6 WON GUI round 40)
         W::MouseWheel => {
             crate::compobj::comp().v_mouse_wheel(comp, c);
@@ -594,27 +592,34 @@ enum Held {
 /// `cur_depth` (an atomic: the message loop's depth PostEvent reads), and make the event's `Hold` and the
 /// `Signal` ops, which the C++ answers on any thread.
 pub struct EeWonWm {
-    comp: *mut c_void,
+    comp: usize,
     host: EeWonGuiHostFn,
-    st: RefCell<State>,
-    pub(crate) caches: RefCell<Caches>,
+    st: StateCell<State>,
+    pub(crate) caches: StateCell<Caches>,
     /// the window set, the timers, the broadcasts and the screen state (`wmloop.rs`)
-    pub(crate) lp: RefCell<Loop>,
+    pub(crate) lp: StateCell<Loop>,
     /// `mWindowEventList`: the queued events, each held
     pub(crate) events: Mutex<VecDeque<isize>>,
     /// `mCurMsgLoopDepth`
     pub(crate) cur_depth: AtomicI32,
 }
 
+static WMS: HandleTable<EeWonWm> = HandleTable::new(28);
+impl Handled for EeWonWm {
+    fn handle_table() -> &'static HandleTable<Self> {
+        &WMS
+    }
+}
+
 impl EeWonWm {
     /// The constructor's state: no popup, no dialog, no focus, popups in their own window.
     pub fn new(comp: *mut c_void, host: EeWonGuiHostFn) -> Self {
         EeWonWm {
-            comp,
+            comp: comp as usize,
             host,
-            st: RefCell::new(State { own_window: true, ..State::default() }),
-            caches: RefCell::new(Caches::default()),
-            lp: RefCell::new(Loop::default()),
+            st: StateCell::new(State { own_window: true, ..State::default() }),
+            caches: StateCell::new(Caches::default()),
+            lp: StateCell::new(Loop::default()),
             events: Mutex::new(VecDeque::new()),
             cur_depth: AtomicI32::new(0),
         }
@@ -623,7 +628,7 @@ impl EeWonWm {
     pub(crate) fn op(&self, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
         match self.host {
             // SAFETY: the host was given with this object's manager; no borrow of the state is live here
-            Some(h) => unsafe { h(self.comp, op, a, b, c, d) },
+            Some(h) => unsafe { h(self.comp as *mut c_void, op, a, b, c, d) },
             None => 0,
         }
     }
@@ -1285,11 +1290,33 @@ impl EeWonWm {
         }
         let s = self.st.borrow();
         let b = isize::from;
-        if !(F::EndPopup as i32..=F::PopupFront as i32).contains(&f) {
+        const ALL: [F; 22] = [
+            F::EndPopup,
+            F::InDoPopup,
+            F::InEndPopup,
+            F::PopupIsUp,
+            F::OwnWindow,
+            F::PopupFlags,
+            F::CaptureSupport,
+            F::CurDepth,
+            F::TargetDepth,
+            F::DialogResult,
+            F::ModalWindow,
+            F::ModalComponent,
+            F::PopupWindowSave,
+            F::PopupOwnerWindow,
+            F::PopupInput,
+            F::PopupOwner,
+            F::FocusWindow,
+            F::MouseDownWindow,
+            F::LastLoseFocusTick,
+            F::PopupCount,
+            F::PopupBack,
+            F::PopupFront,
+        ];
+        let Some(&field) = usize::try_from(f - 1).ok().and_then(|i| ALL.get(i)) else {
             return 0;
-        }
-        // SAFETY: in the enum's range (checked above); the enum is repr(u32) with consecutive values
-        let field: F = unsafe { std::mem::transmute::<u32, F>(f as u32) };
+        };
         match field {
             F::EndPopup => b(s.end_popup),
             F::InDoPopup => b(s.in_do_popup),
@@ -1431,27 +1458,25 @@ impl EeWonWm {
 /// A new Rust WindowManager for the C++ `manager`, its calls out through `host`.
 #[no_mangle]
 pub extern "C" fn ee_won_wm_new(manager: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonWm {
-    Box::into_raw(Box::new(EeWonWm::new(manager, host)))
+    handles::insert(EeWonWm::new(manager, host))
 }
 
 /// The manager's object freed, its held members given back first (the broadcast set, the deferred timer
 /// removals, the timer events, the event list and the window set; then the popup members; then the caches: the
 /// original's members in reverse order).
-///
-/// # Safety
-/// `wm` came from `ee_won_wm_new` (or is NULL) and is not used again.
 #[no_mangle]
-pub unsafe extern "C" fn ee_won_wm_free(wm: *mut EeWonWm) {
-    if !wm.is_null() {
-        // SAFETY: the contract
-        unsafe {
-            (*wm).release_loop();
-            (*wm).release_members();
-            (*wm).release_caches();
-            crate::gamewin::unbind_manager(wm as isize);
-            drop(Box::from_raw(wm));
-        }
+pub extern "C" fn ee_won_wm_free(wm: *mut EeWonWm) {
+    if let Some(w) = handles::remove::<EeWonWm>(wm as usize) {
+        w.release_loop();
+        w.release_members();
+        w.release_caches();
+        crate::gamewin::unbind_manager(wm as isize);
     }
+}
+
+/// Safe internal WindowManager call.
+pub(crate) fn wm_call(wm: *const EeWonWm, call: EeWonWmCall, a: isize, b: isize, c: isize, d: isize) -> isize {
+    handles::lookup::<EeWonWm>(wm as usize).map_or(0, |w| w.call(call, a, b, c, d))
 }
 
 /// One of WindowManager's methods (`EeWonWmCall`).
@@ -1467,32 +1492,13 @@ pub unsafe extern "C" fn ee_won_wm_call(
     c: isize,
     d: isize,
 ) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*wm).call(call, a, b, c, d) }
+    wm_call(wm, call, a, b, c, d)
 }
 
 /// The popup list's `i`-th entry (0 past the end; the goldens' trace of the list).
-///
-/// # Safety
-/// `wm` is live.
 #[no_mangle]
-pub unsafe extern "C" fn ee_won_wm_popup_at(wm: *const EeWonWm, i: usize) -> isize {
-    // SAFETY: live (the contract)
-    unsafe { (*wm).st.borrow().popups.get(i).copied().unwrap_or(0) }
-}
-
-/// The caches as one line (the goldens' trace) into `buf` (at most `cap` bytes); the length written.
-///
-/// # Safety
-/// `wm` is live; `buf` has room for `cap` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_wm_cache_line(wm: *const EeWonWm, buf: *mut u8, cap: usize) -> usize {
-    // SAFETY: live (the contract)
-    let s = unsafe { (*wm).cache_line() };
-    let n = s.len().min(cap);
-    // SAFETY: room for `cap` bytes (the contract)
-    unsafe { std::ptr::copy_nonoverlapping(s.as_ptr(), buf, n) };
-    n
+pub extern "C" fn ee_won_wm_popup_at(wm: *const EeWonWm, i: usize) -> isize {
+    handles::lookup::<EeWonWm>(wm as usize).map_or(0, |w| w.st.borrow().popups.get(i).copied().unwrap_or(0))
 }
 
 /// `InitColorScheme`'s 17 standard colours, in `StandardColor` order (3D dark shadow, face, highlight, shadow,

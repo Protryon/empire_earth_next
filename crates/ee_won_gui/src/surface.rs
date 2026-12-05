@@ -17,7 +17,6 @@
 //! this SDK never had) and its unused `my_round` were not code; they are not ported.
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicI32, Ordering};
 
 /// `SurfaceFormat`.
 pub const EE_WON_SURFACE_32: i32 = 0;
@@ -79,9 +78,6 @@ pub enum EeWonSurfaceDraw {
     /// `ClearClipRect()`.
     ClearClipRect,
 }
-
-/// `SetDefaultSurfaceFormat`'s format (`gDefaultSurfaceFormat`).
-static DEFAULT_FORMAT: AtomicI32 = AtomicI32::new(EE_WON_SURFACE_32);
 
 /// `SurfaceColorFrom32`: a 0x00RRGGBB colour in the format's pixel value.
 pub fn color_from_32(c: u32, format: i32) -> u32 {
@@ -901,13 +897,11 @@ impl EeWonSurface {
     /// row pitch, as the original read them; `src` None copies within this surface (pixel by pixel in the
     /// original's order).
     ///
-    /// # Safety
-    /// `mask` is null or covers the source's rows (`(width + 7) / 8` bytes each).
     #[allow(clippy::too_many_arguments)]
-    pub unsafe fn copy(
+    pub fn copy(
         &mut self,
         src: Option<&EeWonSurface>,
-        mask: *const u8,
+        mask: Option<&[u8]>,
         x: i32,
         y: i32,
         left: i32,
@@ -919,39 +913,36 @@ impl EeWonSurface {
             Some(s) => (s.width, s.height, s.pixels_per_row, Some(s.bytes())),
             None => (self.width, self.height, self.pixels_per_row, None),
         };
-        // SAFETY: the contract
-        unsafe {
-            if self.wide {
-                Self::copy_px::<u32>(
-                    &mut self.canvas::<u32>(),
-                    src_bytes,
-                    src_w,
-                    src_h,
-                    src_ppr,
-                    mask,
-                    [x, y, left, top, w, h],
-                );
-            } else {
-                Self::copy_px::<u16>(
-                    &mut self.canvas::<u16>(),
-                    src_bytes,
-                    src_w,
-                    src_h,
-                    src_ppr,
-                    mask,
-                    [x, y, left, top, w, h],
-                );
-            }
+        if self.wide {
+            Self::copy_px::<u32>(
+                &mut self.canvas::<u32>(),
+                src_bytes,
+                src_w,
+                src_h,
+                src_ppr,
+                mask,
+                [x, y, left, top, w, h],
+            );
+        } else {
+            Self::copy_px::<u16>(
+                &mut self.canvas::<u16>(),
+                src_bytes,
+                src_w,
+                src_h,
+                src_ppr,
+                mask,
+                [x, y, left, top, w, h],
+            );
         }
     }
 
-    unsafe fn copy_px<P: Px>(
+    fn copy_px<P: Px>(
         cv: &mut Canvas<'_, P>,
         src: Option<&[u8]>,
         src_w: i32,
         src_h: i32,
         src_ppr: i32,
-        mask: *const u8,
+        mask: Option<&[u8]>,
         r: [i32; 6],
     ) {
         let [mut x, mut y, mut left, mut top, mut w, mut h] = r;
@@ -994,10 +985,12 @@ impl EeWonSurface {
             let mut mp = mask_row0 + i * mbpr;
             let mut m = mask_start;
             for j in 0..w as i64 {
-                let skip = !mask.is_null() && {
-                    // SAFETY: the contract (the mask covers the source's rows); outside them nothing is read
-                    let byte = if mp >= 0 && mp < mask_len { unsafe { *mask.add(mp as usize) } } else { 0 };
-                    byte & m != 0
+                let skip = match mask {
+                    Some(mb) => {
+                        let byte = if mp >= 0 && mp < mask_len { mb.get(mp as usize).copied().unwrap_or(0) } else { 0 };
+                        byte & m != 0
+                    }
+                    None => false,
                 };
                 if !skip {
                     let v = read(cv, s + j);
@@ -1006,7 +999,7 @@ impl EeWonSurface {
                         cv.px[di as usize] = v;
                     }
                 }
-                if !mask.is_null() {
+                if mask.is_some() {
                     m >>= 1;
                     if m == 0 {
                         m = 128;
@@ -1041,30 +1034,6 @@ pub extern "C" fn ee_won_surface_new(format: i32) -> *mut EeWonSurface {
     }
 }
 
-/// `GetNewSurface(gDefaultSurfaceFormat)`.
-#[no_mangle]
-pub extern "C" fn ee_won_surface_new_default() -> *mut EeWonSurface {
-    ee_won_surface_new(DEFAULT_FORMAT.load(Ordering::Relaxed))
-}
-
-/// `SetDefaultSurfaceFormat(format)`.
-#[no_mangle]
-pub extern "C" fn ee_won_surface_set_default_format(format: i32) {
-    DEFAULT_FORMAT.store(format, Ordering::Relaxed);
-}
-
-/// `SURFACE_32_TO_555` / `SURFACE_32_TO_565` (`SurfaceColorFrom32`).
-#[no_mangle]
-pub extern "C" fn ee_won_surface_color_from32(c: u32, format: i32) -> u32 {
-    color_from_32(c, format)
-}
-
-/// `SURFACE_555_TO_32` / `SURFACE_565_TO_32`.
-#[no_mangle]
-pub extern "C" fn ee_won_surface_color_to32(p: u32, format: i32) -> u32 {
-    color_to_32(p, format)
-}
-
 /// The surface's destruction (its pixels freed).
 ///
 /// # Safety
@@ -1085,116 +1054,6 @@ pub unsafe extern "C" fn ee_won_surface_free(s: *mut EeWonSurface) {
 pub unsafe extern "C" fn ee_won_surface_create(s: *mut EeWonSurface, width: i32, height: i32) {
     // SAFETY: the contract
     unsafe { (*s).create(width, height) }
-}
-
-/// `Free()`.
-///
-/// # Safety
-/// `s` is a live surface.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_surface_release(s: *mut EeWonSurface) {
-    // SAFETY: the contract
-    unsafe { (*s).release() }
-}
-
-/// A field (`EeWonSurfaceField`).
-///
-/// # Safety
-/// `s` is a live surface.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_surface_get(s: *const EeWonSurface, f: EeWonSurfaceField) -> i32 {
-    // SAFETY: the contract
-    unsafe { (*s).field(f) }
-}
-
-/// `GetPixelsBase()`.
-///
-/// # Safety
-/// `s` is a live surface.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_surface_pixels(s: *mut EeWonSurface) -> *mut c_void {
-    // SAFETY: the contract
-    unsafe { (*s).pixels() }
-}
-
-/// A drawing method (`EeWonSurfaceDraw` with its arguments in the original's order).
-///
-/// # Safety
-/// `s` is a live surface.
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_surface_draw(
-    s: *mut EeWonSurface,
-    op: EeWonSurfaceDraw,
-    a: i32,
-    b: i32,
-    c: i32,
-    d: i32,
-    e: i32,
-    f: i32,
-) {
-    // SAFETY: the contract
-    unsafe { (*s).draw(op, a, b, c, d, e, f) }
-}
-
-/// `GetPixel(x, y)`.
-///
-/// # Safety
-/// `s` is a live surface.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_surface_pixel(s: *mut EeWonSurface, x: i32, y: i32) -> u32 {
-    // SAFETY: the contract
-    unsafe { (*s).pixel(x, y) }
-}
-
-/// `CopySurface(src, mask, x, y, left, top, width, height)` (`mask` null: the copy without a mask).
-///
-/// # Safety
-/// `s` and `src` are live surfaces (possibly the same); `mask` is null or covers the source's rows.
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_won_surface_copy(
-    s: *mut EeWonSurface,
-    src: *const EeWonSurface,
-    mask: *const u8,
-    x: i32,
-    y: i32,
-    left: i32,
-    top: i32,
-    width: i32,
-    height: i32,
-) {
-    // SAFETY: the contract; the source's pixels are copied out before the destination is borrowed
-    unsafe {
-        if std::ptr::eq(s as *const EeWonSurface, src) {
-            (*s).copy(None, mask, x, y, left, top, width, height);
-        } else {
-            (*s).copy(Some(&*src), mask, x, y, left, top, width, height);
-        }
-    }
-}
-
-/// `Duplicate()`: a new surface.
-///
-/// # Safety
-/// `s` is a live surface.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_surface_duplicate(s: *const EeWonSurface) -> *mut EeWonSurface {
-    // SAFETY: the contract
-    Box::into_raw(Box::new(unsafe { (*s).duplicate() }))
-}
-
-/// The BITMAPINFO header's fields (`EeWonSurface::bitmap_info`) into `out` (eight ints).
-///
-/// # Safety
-/// `s` is a live surface, `out` points at eight ints.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_surface_bitmap_info(s: *const EeWonSurface, out: *mut i32) {
-    // SAFETY: the contract
-    unsafe {
-        let v = (*s).bitmap_info();
-        std::ptr::copy_nonoverlapping(v.as_ptr(), out, 8);
-    }
 }
 
 #[cfg(test)]

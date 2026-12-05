@@ -15,7 +15,7 @@
 //! Every function returning an image returns its handle with one reference the caller owns (0 for NULL).
 
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, CStr};
+use std::ffi::CStr;
 use std::rc::Rc;
 
 use crate::guidraw::{
@@ -24,7 +24,7 @@ use crate::guidraw::{
 use crate::imgdec::{self, EeWonImgKind};
 use crate::imgfilter::{self, EeWonRawPixels};
 use crate::mspaint::{EeWonMsPaint, EeWonMsPaintKind, Plan as MsPlan};
-use crate::platimg::{self, EeWonPlatMask};
+use crate::platimg;
 use crate::stretchobj::EeWonStretchImg;
 use crate::surface::EeWonSurface;
 use ee_base::jpeg::Stop;
@@ -154,9 +154,6 @@ impl Palette {
     pub fn duplicate(&self) -> Rc<Palette> {
         Rc::new(Palette { colors: self.colors.iter().map(|c| Cell::new(c.get())).collect() })
     }
-    fn ptr(&self) -> *mut u32 {
-        self.colors.as_ptr() as *mut u32
-    }
 }
 
 /// A native image's transparency mask (`PlatNativeMask`: RawImage1's rows, MSB first; a set bit is transparent).
@@ -168,13 +165,8 @@ pub struct Mask {
 }
 
 impl Mask {
-    fn plat(&self) -> EeWonPlatMask {
-        EeWonPlatMask {
-            bits: self.bits.as_ptr(),
-            width: self.width,
-            height: self.height,
-            bytes_per_row: self.bytes_per_row,
-        }
+    fn plat(&self) -> platimg::Mask<'_> {
+        platimg::Mask { bits: &self.bits, width: self.width, height: self.height, bpr: self.bytes_per_row }
     }
 }
 
@@ -579,16 +571,28 @@ impl EeWonImage {
     fn native_of_raw(&self) -> Ref {
         let n = Self::new_native(self.host, self.width(), self.height(), 1.0);
         let surf = n.native_surf();
-        let p = self.raw_pixels().expect("a raw image");
-        let (pal, colors, transparent) = match &self.kind {
-            Kind::Raw8 { palette, transparent, .. } => match &*palette.borrow() {
-                Some(p) => (p.ptr() as *const u32, p.colors.len() as i32, transparent.get()),
-                None => (std::ptr::null(), 0, transparent.get()),
-            },
-            _ => (std::ptr::null(), 0, -1),
+        let (w, h) = (self.width(), self.height());
+        let (kind, data, pitch, pal, transparent): (i32, Vec<u8>, i32, Vec<u32>, i32) = match &self.kind {
+            Kind::Raw32 { px, .. } => {
+                let mut b = Vec::with_capacity(px.len() * 4);
+                for c in px.iter() {
+                    b.extend_from_slice(&c.get().to_ne_bytes());
+                }
+                (2, b, w * 4, Vec::new(), -1)
+            }
+            Kind::Raw8 { px, bytes_per_row, palette, transparent } => {
+                let b: Vec<u8> = px.iter().map(Cell::get).collect();
+                let pal = palette
+                    .borrow()
+                    .as_ref()
+                    .map_or_else(Vec::new, |p| p.colors.iter().map(Cell::get).collect());
+                (1, b, *bytes_per_row, pal, transparent.get())
+            }
+            Kind::Raw1 { px, bytes_per_row } => (0, px.iter().map(Cell::get).collect(), *bytes_per_row, Vec::new(), -1),
+            _ => unreachable!("a raw image"),
         };
-        // SAFETY: the raw image's live pixels, the new image's live surface
-        unsafe { platimg::ee_won_plat_img_from_raw(&p, pal, colors, transparent, surf) };
+        // SAFETY: the new image's live surface
+        platimg::from_raw_surface(kind, &data, pitch, w, h, &pal, transparent, unsafe { &mut *surf });
         Self::wrap(n)
     }
 
@@ -641,24 +645,41 @@ impl EeWonImage {
         }
         let m = self.native_mask();
         let pm = m.as_ref().map(|m| m.plat());
-        // SAFETY: live surfaces; the mask's bits live while `m` does
-        unsafe {
-            platimg::ee_won_plat_img_draw(
-                dst,
+        let src = self.native_surf();
+        if std::ptr::eq(dst, src) {
+            // SAFETY: live surface
+            platimg::draw_same_surface(
+                unsafe { &mut *src },
                 dscale,
-                self.native_surf(),
                 self.native_scale(),
                 self.width(),
                 self.height(),
-                pm.as_ref().map_or(std::ptr::null(), |p| p as *const EeWonPlatMask),
+                pm,
                 x,
                 y,
                 left,
                 top,
                 w,
                 h,
-            )
-        };
+            );
+        } else {
+            // SAFETY: live distinct surfaces
+            platimg::draw_surfaces(
+                unsafe { &mut *dst },
+                dscale,
+                unsafe { &mut *src },
+                self.native_scale(),
+                self.width(),
+                self.height(),
+                pm,
+                x,
+                y,
+                left,
+                top,
+                w,
+                h,
+            );
+        }
     }
 
     /// `ProgramImage::Draw`: the paint at (x, y) through the context's Graphics, clipped to the source rectangle when
@@ -850,16 +871,7 @@ impl EeWonImage {
                 // the pixels of alpha 0 cleared and masked (imgfilter.rs mask32)
                 let mask = Self::new_raw1(host, self.width(), self.height());
                 let Kind::Raw1 { px: mp, bytes_per_row } = &mask.kind else { unreachable!() };
-                // SAFETY: the live pixels and mask bits
-                unsafe {
-                    imgfilter::ee_won_imgf_mask32(
-                        px.as_ptr() as *mut u32,
-                        self.width(),
-                        self.height(),
-                        mp.as_ptr() as *mut u8,
-                        *bytes_per_row,
-                    )
-                };
+                imgfilter::mask32_cells(px, self.width(), self.height(), mp, *bytes_per_row);
                 let n = self.native_of_raw();
                 if let Some(i) = n.img() {
                     i.set_native_mask(Some(mask.mask_of_raw1()));
@@ -871,18 +883,7 @@ impl EeWonImage {
                 if transparent.get() != -1 {
                     let mask = Self::new_raw1(host, self.width(), self.height());
                     let Kind::Raw1 { px: mp, bytes_per_row: mb } = &mask.kind else { unreachable!() };
-                    // SAFETY: the live pixels and mask bits
-                    unsafe {
-                        imgfilter::ee_won_imgf_mask8(
-                            px.as_ptr() as *const u8,
-                            self.width(),
-                            self.height(),
-                            *bytes_per_row,
-                            transparent.get(),
-                            mp.as_ptr() as *mut u8,
-                            *mb,
-                        )
-                    };
+                    imgfilter::mask8_cells(px, self.width(), self.height(), *bytes_per_row, transparent.get(), mp, *mb);
                     if let Some(i) = n.img() {
                         i.set_native_mask(Some(mask.mask_of_raw1()));
                     }
@@ -940,17 +941,19 @@ impl EeWonImage {
             if m.is_some() {
                 transparent.set(true);
             }
-            // SAFETY: the live surface, the new pixels (width * height)
-            unsafe {
-                platimg::ee_won_plat_img_raw(
-                    self.native_surf(),
-                    self.native_scale(),
-                    self.width(),
-                    self.height(),
-                    pm.as_ref().map_or(std::ptr::null(), |p| p as *const EeWonPlatMask),
-                    px.as_ptr() as *mut u32,
-                )
-            };
+            let mut buf = vec![0u32; (self.width().max(0) as usize) * (self.height().max(0) as usize)];
+            // SAFETY: the live surface
+            platimg::raw_surface(
+                unsafe { &mut *self.native_surf() },
+                self.native_scale(),
+                self.width(),
+                self.height(),
+                pm,
+                &mut buf,
+            );
+            for (dst, src) in px.iter().zip(buf.iter()) {
+                dst.set(*src);
+            }
         }
         Self::wrap(o)
     }
@@ -968,7 +971,7 @@ impl EeWonImage {
         let d = self.raw_like(w, h)?;
         let (s, dp) = (self.raw_pixels()?, d.raw_pixels()?);
         // SAFETY: both images' live pixels
-        unsafe { imgfilter::ee_won_imgf_crop(&s, &dp, x * size, y, w * size, h) };
+        unsafe { imgfilter::crop_rows(&s, &dp, x * size, y, w * size, h) };
         Some(Self::wrap(d))
     }
 
@@ -983,7 +986,7 @@ impl EeWonImage {
         };
         let (s, dp) = (self.raw_pixels().expect("raw"), d.raw_pixels().expect("raw"));
         // SAFETY: both images' live pixels
-        unsafe { imgfilter::ee_won_imgf_scale(&s, &dp) };
+        unsafe { imgfilter::scale(&s, &dp) };
         Self::wrap(d)
     }
 
@@ -994,14 +997,12 @@ impl EeWonImage {
             Kind::Raw8 { palette, .. } => {
                 let d = palette.borrow().as_ref().map(|p| p.duplicate());
                 if let Some(p) = &d {
-                    // SAFETY: the palette's live colours
-                    unsafe { imgfilter::ee_won_imgf_tint(p.ptr(), p.colors.len(), r, g, b, false) };
+                    imgfilter::tint_cells(&p.colors, r, g, b, false);
                 }
                 *palette.borrow_mut() = d;
             }
             Kind::Raw32 { px, .. } => {
-                // SAFETY: the live pixels
-                unsafe { imgfilter::ee_won_imgf_tint(px.as_ptr() as *mut u32, px.len(), r, g, b, true) };
+                imgfilter::tint_cells(px, r, g, b, true);
             }
             _ => {}
         }
@@ -1014,8 +1015,7 @@ impl EeWonImage {
         match &self.kind {
             Kind::Raw8 { palette, transparent, .. } => {
                 if let Some(p) = &*palette.borrow() {
-                    // SAFETY: the palette's live colours
-                    let i = unsafe { imgfilter::ee_won_imgf_palette_find(p.ptr(), p.colors.len(), color) };
+                    let i = imgfilter::palette_find_cells(&p.colors, color);
                     if i >= 0 {
                         transparent.set(i);
                     }
@@ -1023,8 +1023,7 @@ impl EeWonImage {
             }
             Kind::Raw32 { px, transparent } => {
                 transparent.set(true);
-                // SAFETY: the live pixels
-                unsafe { imgfilter::ee_won_imgf_transparent32(px.as_ptr() as *mut u32, px.len(), color) };
+                imgfilter::transparent32_cells(px, color);
             }
             _ => {}
         }
@@ -1043,7 +1042,7 @@ impl EeWonImage {
         let d = self.raw_like(w, h)?;
         let (s, dp) = (self.raw_pixels()?, d.raw_pixels()?);
         // SAFETY: both images' live pixels
-        unsafe { imgfilter::ee_won_imgf_stretch_run(&s, &dp, ops.as_ptr(), ops.len()) };
+        unsafe { imgfilter::stretch_run(&s, &dp, &ops) };
         Some(Self::wrap(d))
     }
 }
@@ -1205,31 +1204,26 @@ impl EeWonImgDecoder {
             return image;
         }
         let mut raw: Option<Ref> = None;
-        let mut name = [0u8; 4096];
-        for i in 0..2 {
+        for cand in platimg::pack_names(path.to_bytes()) {
             if raw.is_some() {
                 break;
             }
-            // SAFETY: a C string, the buffer's size
-            if unsafe { platimg::ee_won_plat_pack_name(path.as_ptr() as *const u8, i, name.as_mut_ptr(), name.len()) }
-                < 0
-            {
-                break;
-            }
-            let n = CStr::from_bytes_until_nul(&name).expect("NUL-terminated");
-            let mut r = Self::open(n);
+            let Ok(n) = std::ffi::CString::new(cand) else { continue };
+            let mut r = Self::open(&n);
             if !r.is_open() {
                 continue;
             }
-            self.set_file_name(n.to_bytes());
+            self.set_file_name(n.as_bytes());
             raw = self.decode_reader(&mut r).unwrap_or(None);
             r.close();
         }
         let Some(raw) = raw else { return image };
         let Some(ri) = raw.img() else { return image };
-        let mut b = 1;
-        // SAFETY: a valid out pointer
-        let scale = unsafe { platimg::ee_won_plat_pack_fit(ri.width(), ri.height(), w, h, shift, &mut b) };
+        let f = platimg::pack_factor(ri.width(), ri.height(), w, h);
+        if f == 0 {
+            return image;
+        }
+        let (scale, b) = platimg::pack_scale(f, shift);
         if scale == 0 {
             return image;
         }
@@ -1244,18 +1238,8 @@ impl EeWonImgDecoder {
         let m = img.native_mask();
         o.set_native_mask(m.clone());
         let pm = m.as_ref().map(|m| m.plat());
-        // SAFETY: two live distinct surfaces; the mask's bits live while `m` does
-        unsafe {
-            platimg::ee_won_plat_pack_reduce(
-                pi.native_surf(),
-                o.native_surf(),
-                w,
-                h,
-                scale,
-                b,
-                pm.as_ref().map_or(std::ptr::null(), |p| p as *const EeWonPlatMask),
-            )
-        };
+        // SAFETY: two live distinct surfaces
+        platimg::pack_reduce_surfaces(unsafe { &mut *pi.native_surf() }, unsafe { &mut *o.native_surf() }, w, h, scale, b, pm);
         EeWonImage::wrap(o)
     }
 }
@@ -1612,64 +1596,35 @@ pub unsafe extern "C" fn ee_won_image_call(
     }
 }
 
-/// A RawImage8's palette: a new one of the `n` colours (the drivers'; the game's 8-bit images have none).
-///
-/// # Safety
-/// `o` is a live image; `colors` holds `n` colours.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_image_set_palette(o: *const EeWonImage, colors: *const u32, n: usize) {
-    if let Kind::Raw8 { palette, .. } = &obj(o).kind {
-        let p = Palette::new(n);
-        for (i, c) in p.colors.iter().enumerate() {
-            // SAFETY: the contract
-            c.set(unsafe { *colors.add(i) });
-        }
-        *palette.borrow_mut() = Some(p);
-    }
-}
+static DECODER_TABLE: crate::handles::HandleTable<std::sync::Mutex<EeWonImgDecoder>> =
+    crate::handles::HandleTable::new(36);
 
-/// A RawImage8's palette's first `cap` colours into `out`; its colour count (-1: none).
-///
-/// # Safety
-/// `o` is a live image; `out` holds `cap` colours.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_image_palette(o: *const EeWonImage, out: *mut u32, cap: usize) -> isize {
-    let Kind::Raw8 { palette, .. } = &obj(o).kind else { return -1 };
-    let Some(p) = &*palette.borrow() else { return -1 };
-    for (i, c) in p.colors.iter().take(cap).enumerate() {
-        // SAFETY: the contract
-        unsafe { *out.add(i) = c.get() };
+impl crate::handles::Handled for std::sync::Mutex<EeWonImgDecoder> {
+    fn handle_table() -> &'static crate::handles::HandleTable<Self> {
+        &DECODER_TABLE
     }
-    p.colors.len() as isize
 }
 
 /// A new multi-decoder.
 #[no_mangle]
 pub extern "C" fn ee_won_img_decoder_new(host: EeWonImageHostFn) -> *mut EeWonImgDecoder {
-    Box::into_raw(Box::new(EeWonImgDecoder::new(host)))
+    crate::handles::insert(std::sync::Mutex::new(EeWonImgDecoder::new(host))) as *mut EeWonImgDecoder
 }
 
-/// # Safety
-/// `d` came from `ee_won_img_decoder_new`, freed once.
+/// Frees a multi-decoder from `ee_won_img_decoder_new`.
 #[no_mangle]
-pub unsafe extern "C" fn ee_won_img_decoder_free(d: *mut EeWonImgDecoder) {
-    if !d.is_null() {
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(d) });
-    }
+pub extern "C" fn ee_won_img_decoder_free(d: *mut EeWonImgDecoder) {
+    crate::handles::remove::<std::sync::Mutex<EeWonImgDecoder>>(d as usize);
 }
 
 /// `AddDecoder(kind's decoder, extension)`.
-///
-/// # Safety
-/// `d` is live; `ext` a C string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_img_decoder_add(d: *mut EeWonImgDecoder, kind: EeWonImgKind, ext: *const c_char) {
-    // SAFETY: the contract
-    unsafe { (*d).add(kind, CStr::from_ptr(ext).to_bytes()) };
+pub(crate) fn decoder_add(d: *mut EeWonImgDecoder, kind: EeWonImgKind, ext: &[u8]) {
+    if let Some(m) = crate::handles::lookup::<std::sync::Mutex<EeWonImgDecoder>>(d as usize) {
+        m.lock().unwrap_or_else(|e| e.into_inner()).add(kind, ext);
+    }
 }
 
-/// What the decoder does with a path (`ee_won_img_decoder_run`).
+/// What the decoder does with a path (`decoder_run`).
 #[repr(i32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonImgDecoderRun {
@@ -1681,46 +1636,32 @@ pub enum EeWonImgDecoderRun {
     Attributes = 2,
 }
 
-/// A decode of `path`: an image's handle with one reference (or 0), and the FileReader status the C++ throws in
-/// `*thrown` (0: none).
-///
-/// # Safety
-/// `d` is live; `path` a C string; `wh` holds two ints; `thrown` valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_img_decoder_run(
+/// A decode of `path`: an image's handle with one reference (or 0), or `Err(status)` for a FileReader status.
+pub(crate) fn decoder_run(
     d: *mut EeWonImgDecoder,
     run: EeWonImgDecoderRun,
     ctx: isize,
-    path: *const c_char,
-    wh: *mut i32,
-    thrown: *mut i32,
-) -> isize {
-    // SAFETY: the contract
-    let (d, p) = unsafe { (&mut *d, CStr::from_ptr(path)) };
-    // SAFETY: the contract
-    unsafe { *thrown = 0 };
+    path: &CStr,
+    wh: &mut [i32; 2],
+) -> Result<isize, i32> {
+    let Some(m) = crate::handles::lookup::<std::sync::Mutex<EeWonImgDecoder>>(d as usize) else {
+        return Ok(0);
+    };
+    let mut dec = m.lock().unwrap_or_else(|e| e.into_inner());
     let r = match run {
-        EeWonImgDecoderRun::Decode => d.decode(ctx, p),
-        EeWonImgDecoderRun::DecodeRaw => d.decode_raw(p),
+        EeWonImgDecoderRun::Decode => dec.decode(ctx, path),
+        EeWonImgDecoderRun::DecodeRaw => dec.decode_raw(path),
         EeWonImgDecoderRun::Attributes => {
-            return match d.attributes(p) {
+            return Ok(match dec.attributes(path) {
                 Some((w, h)) => {
-                    // SAFETY: the contract
-                    unsafe { (*wh, *wh.add(1)) = (w, h) };
+                    *wh = [w, h];
                     1
                 }
                 None => 0,
-            };
+            });
         }
     };
-    match r {
-        Ok(i) => i.map_or(0, Ref::into_raw),
-        Err(s) => {
-            // SAFETY: the contract
-            unsafe { *thrown = s };
-            0
-        }
-    }
+    r.map(|i| i.map_or(0, Ref::into_raw))
 }
 
 #[cfg(test)]
@@ -1751,12 +1692,6 @@ pub unsafe extern "C" fn ee_won_image_handle(o: *mut EeWonImage) -> *mut std::ff
     // SAFETY: the contract
     unsafe { ee_won_image_bind(o, h as isize) };
     h as *mut std::ffi::c_void
-}
-
-/// `Window::CreateImage(w, h)` in the game: a new offscreen image (one reference; 0 before the window manager).
-#[no_mangle]
-pub extern "C" fn ee_won_image_offscreen(w: i32, h: i32) -> *mut std::ffi::c_void {
-    crate::gamewin::new_image(w as isize, h as isize) as *mut std::ffi::c_void
 }
 
 /// A Rust-made handle freed at its last reference, with its image (`~Image`).

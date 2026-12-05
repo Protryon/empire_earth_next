@@ -82,16 +82,13 @@ fn steps(kind: EeWonGuiCtor) -> &'static [(Op, isize)] {
 fn construct(made: *mut c_void, component: *mut c_void, host: EeWonGuiHostFn, kind: EeWonGuiCtor, arg: isize) {
     if kind == EeWonGuiCtor::TreeArea && !made.is_null() {
         // `TCall(EeWonTreeCall::Init)`: the tree's own Rust object
-        // SAFETY: `made` is the tree's new Rust object (the contract)
-        unsafe {
-            crate::treeobj::ee_won_tree_call(
-                made as *const crate::treeobj::EeWonTree,
-                crate::treeobj::EeWonTreeCall::Init,
-                0,
-                0,
-                0,
-            )
-        };
+        crate::treeobj::ee_won_tree_call(
+            made as *const crate::treeobj::EeWonTree,
+            crate::treeobj::EeWonTreeCall::Init,
+            0,
+            0,
+            0,
+        );
     }
     // (a class with no C++ case left has no host in the game: R6 WON GUI round 48, the list header's)
     if host.is_none() && !crate::compobj::is_real_game() {

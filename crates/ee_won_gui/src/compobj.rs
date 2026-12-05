@@ -17,7 +17,6 @@
 
 use std::cell::Cell;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::compmem as mem;
 use crate::guifocus::want_focus;
@@ -545,7 +544,7 @@ pub(crate) fn event_set_comp(r: *mut EeWonCompEventRec, c: isize) {
 }
 
 /// The game's component host (`ee_won_guicpp_comp_call`, registered by ComponentLifetime.cpp at start).
-static GAME_HOST: AtomicUsize = AtomicUsize::new(0);
+static GAME_HOST: std::sync::RwLock<EeWonGuiHostFn> = std::sync::RwLock::new(None);
 
 thread_local! {
     /// A world's component host (drivers and tests), ahead of the game's on its thread.
@@ -570,7 +569,9 @@ pub extern "C" fn ee_won_comp_game_host(
 /// (its virtuals, its parent, window, events and extra data).
 #[no_mangle]
 pub extern "C" fn ee_won_comp_host_register(host: EeWonGuiHostFn) {
-    GAME_HOST.store(host.map_or(0, |f| f as usize), Ordering::Release);
+    if let Ok(mut g) = GAME_HOST.write() {
+        *g = host;
+    }
     // the game's C++ members' offsets (R6 WON GUI round 46: no registration of their own)
     if host.is_some() {
         crate::gamehost::register_game_layouts();
@@ -592,14 +593,14 @@ pub fn is_game() -> bool {
     if FORCE_GAME.with(|f| f.get()) {
         return true;
     }
-    WORLD_HOST.with(|h| h.get()).is_none() && GAME_HOST.load(Ordering::Acquire) != 0
+    WORLD_HOST.with(|h| h.get()).is_none() && GAME_HOST.read().ok().and_then(|g| *g).is_some()
 }
 
 /// The game itself: its component host registered and no world's on this thread, the crate's tests' forced game
 /// not included (the paths of R6 WON GUI round 44 that make C++-shaped objects or run the game's draws on
 /// pointers a test world fakes).
 pub fn is_real_game() -> bool {
-    WORLD_HOST.with(|h| h.get()).is_none() && GAME_HOST.load(Ordering::Acquire) != 0
+    WORLD_HOST.with(|h| h.get()).is_none() && GAME_HOST.read().ok().and_then(|g| *g).is_some()
 }
 
 #[cfg(test)]
@@ -619,14 +620,7 @@ pub fn host() -> EeWonGuiHostFn {
     if let Some(f) = WORLD_HOST.with(|h| h.get()) {
         return Some(f);
     }
-    let f = GAME_HOST.load(Ordering::Acquire);
-    if f == 0 {
-        return None;
-    }
-    // SAFETY: a value `ee_won_comp_host_register` stored from a host function pointer
-    Some(unsafe {
-        std::mem::transmute::<usize, unsafe extern "C" fn(*mut c_void, Op, isize, isize, isize, isize) -> isize>(f)
-    })
+    GAME_HOST.read().ok().and_then(|g| *g)
 }
 
 /// A test's component host on its thread, until the guard is dropped.
@@ -709,8 +703,10 @@ impl Comp {
         if OWN_EXTRA.with(|f| f.get()) {
             return true;
         }
-        let game = GAME_HOST.load(Ordering::Acquire);
-        game != 0 && self.host.map_or(0, |f| f as usize) == game
+        let Some(game) = GAME_HOST.read().ok().and_then(|g| *g) else {
+            return false;
+        };
+        self.host.is_some_and(|f| std::ptr::fn_addr_eq(f, game))
     }
     fn extra(&self, c: isize, e: EeWonCompExtra) -> isize {
         if !self.owns_extra() {
@@ -1499,20 +1495,16 @@ unsafe fn levels(me: *mut c_void, host: EeWonGuiHostFn, call: EeWonCompCall, a: 
     // (only the game's components carry the member: a driver's world may lay out fewer)
     let ct = if is_game() { mem::get(me as isize).ct } else { 0 };
     if ct != 0 {
-        // SAFETY: a live container's own Rust object; its root, when it is a root container's, lives until it
-        // clears the link
-        let root = unsafe { (*(ct as *const crate::ctobj::EeWonContainer)).root.get() };
+        let root = crate::ctobj::ct_root(ct as *const crate::ctobj::EeWonContainer);
         if !root.is_null() {
             if let Some(k) = root_call(call) {
-                // SAFETY: as above
-                return unsafe { crate::rootobj::ee_won_root_call(root, k, a, b, c) };
+                return crate::rootobj::ee_won_root_call(root, k, a, b, c);
             }
         }
         if let Some(k) = container_call(call) {
             // (GetMouseChild is the container's field)
             let a = if call == EeWonCompCall::MouseChild { crate::ctobj::EeWonCtField::MouseChild as isize } else { a };
-            // SAFETY: a live container's own Rust object (Container sets it, its destructor clears it)
-            return unsafe { crate::ctobj::ee_won_ct_call(ct as *const crate::ctobj::EeWonContainer, k, a, b, c) };
+            return crate::ctobj::ct_call(ct as *const crate::ctobj::EeWonContainer, k, a, b, c);
         }
     }
     Comp::new(host).call(me as isize, call, a, b, c)

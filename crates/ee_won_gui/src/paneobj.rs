@@ -10,7 +10,7 @@
 //! ScrollPaint) is called through the C++ object, so the subclasses' overrides run. `guiscroll` keeps the
 //! clamp, view and size arithmetic, as before.
 
-use std::cell::RefCell;
+use crate::handles::{self, HandleTable, Handled, StateCell as RefCell};
 use std::ffi::c_void;
 
 use crate::compmem as mem;
@@ -86,16 +86,24 @@ struct State {
 
 /// The Rust ScrollArea.
 pub struct EeWonScrollPane {
-    comp: *mut c_void,
+    comp: usize,
     host: EeWonGuiHostFn,
     st: RefCell<State>,
+}
+
+static PANE_TABLE: HandleTable<EeWonScrollPane> = HandleTable::new(7);
+
+impl Handled for EeWonScrollPane {
+    fn handle_table() -> &'static HandleTable<Self> {
+        &PANE_TABLE
+    }
 }
 
 impl EeWonScrollPane {
     /// The constructor's state: every number 0, the scroll amounts 10, no scroller (the C++ constructor makes the
     /// viewport and adds it).
     pub fn new(comp: *mut c_void, host: EeWonGuiHostFn) -> Self {
-        EeWonScrollPane { comp, host, st: RefCell::new(State { amounts: [10; 4], ..State::default() }) }
+        EeWonScrollPane { comp: comp as usize, host, st: RefCell::new(State { amounts: [10; 4], ..State::default() }) }
     }
 
     fn op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {
@@ -109,7 +117,7 @@ impl EeWonScrollPane {
         }
         match self.host {
             // SAFETY: the host was given with this object's component; no borrow of the state is live here
-            Some(h) => unsafe { h(self.comp, op, a, b, c, 0) },
+            Some(h) => unsafe { h(self.comp as *mut c_void, op, a, b, c, 0) },
             None => 0,
         }
     }
@@ -397,38 +405,23 @@ impl EeWonScrollPane {
 }
 
 /// A new Rust ScrollArea for the C++ `component`, its calls out through `host`.
-#[no_mangle]
-pub extern "C" fn ee_won_pane_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonScrollPane {
-    let made = Box::into_raw(Box::new(EeWonScrollPane::new(component, host)));
+pub fn ee_won_pane_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonScrollPane {
+    let made = handles::insert(EeWonScrollPane::new(component, host));
     crate::registry::register(component, crate::registry::EeWonGuiKind::Pane, made as *const std::ffi::c_void);
     made
 }
 
-/// # Safety
-/// `pane` came from `ee_won_pane_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_pane_free(pane: *mut EeWonScrollPane) {
+/// Frees a Rust ScrollArea (`pane` came from `ee_won_pane_new`, or is NULL).
+pub fn ee_won_pane_free(pane: *mut EeWonScrollPane) {
     if !pane.is_null() {
         crate::registry::unregister(pane as *const std::ffi::c_void);
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(pane) });
+        drop(handles::remove::<EeWonScrollPane>(pane as usize));
     }
 }
 
 /// One of ScrollArea's methods (`EeWonPaneCall`).
-///
-/// # Safety
-/// `pane` is live; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_pane_call(
-    pane: *const EeWonScrollPane,
-    call: EeWonPaneCall,
-    a: isize,
-    b: isize,
-    c: isize,
-) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*pane).call(call, a, b, c) }
+pub fn ee_won_pane_call(pane: *const EeWonScrollPane, call: EeWonPaneCall, a: isize, b: isize, c: isize) -> isize {
+    handles::lookup::<EeWonScrollPane>(pane as usize).map_or(0, |p| p.call(call, a, b, c))
 }
 
 #[cfg(test)]

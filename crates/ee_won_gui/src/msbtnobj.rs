@@ -10,7 +10,7 @@
 //! the `Wrap*` ops and the `Draw` op's text slot. The button's and component's methods are `SkinBtn` ops
 //! (`EeWonSkinBtn`).
 
-use std::cell::RefCell;
+use crate::handles::{self, HandleTable, Handled, StateCell as RefCell};
 use std::ffi::c_void;
 
 use crate::guidraw::{
@@ -125,9 +125,17 @@ struct State {
 
 /// The Rust MSButtonBase.
 pub struct EeWonMsButton {
-    comp: *mut c_void,
+    comp: usize,
     host: EeWonGuiHostFn,
     st: RefCell<State>,
+}
+
+static MSBTN_TABLE: HandleTable<EeWonMsButton> = HandleTable::new(4);
+
+impl Handled for EeWonMsButton {
+    fn handle_table() -> &'static HandleTable<Self> {
+        &MSBTN_TABLE
+    }
 }
 
 fn draw_op(kind: i32, args: &[i32]) -> EeWonDrawOp {
@@ -144,7 +152,7 @@ impl EeWonMsButton {
     /// the button text colour, centred both ways, the focus around the window, 2-pixel pads.
     pub fn new(comp: *mut c_void, host: EeWonGuiHostFn) -> Self {
         EeWonMsButton {
-            comp,
+            comp: comp as usize,
             host,
             st: RefCell::new(State {
                 standard_text_color: SYS_BUTTON_TEXT,
@@ -182,7 +190,7 @@ impl EeWonMsButton {
         }
         match self.host {
             // SAFETY: the host was given with this object's component; no borrow of the state is live here
-            Some(h) => unsafe { h(self.comp, op, a, b, c, 0) },
+            Some(h) => unsafe { h(self.comp as *mut c_void, op, a, b, c, 0) },
             None => 0,
         }
     }
@@ -532,38 +540,23 @@ fn field_of(v: i32) -> Option<EeWonMsBtnField> {
 // ---- the C ABI
 
 /// A new Rust MSButtonBase for the C++ `component`, its calls out through `host`.
-#[no_mangle]
-pub extern "C" fn ee_won_msbtn_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonMsButton {
-    let made = Box::into_raw(Box::new(EeWonMsButton::new(component, host)));
+pub fn ee_won_msbtn_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonMsButton {
+    let made = handles::insert(EeWonMsButton::new(component, host));
     crate::registry::register(component, crate::registry::EeWonGuiKind::MsButton, made as *const std::ffi::c_void);
     made
 }
 
-/// # Safety
-/// `btn` came from `ee_won_msbtn_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_msbtn_free(btn: *mut EeWonMsButton) {
+/// Frees a Rust MSButtonBase (`btn` came from `ee_won_msbtn_new`, or is NULL).
+pub fn ee_won_msbtn_free(btn: *mut EeWonMsButton) {
     if !btn.is_null() {
         crate::registry::unregister(btn as *const std::ffi::c_void);
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(btn) });
+        drop(handles::remove::<EeWonMsButton>(btn as usize));
     }
 }
 
 /// One of MSButtonBase's methods (`EeWonMsBtnCall`).
-///
-/// # Safety
-/// `btn` is live; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_msbtn_call(
-    btn: *const EeWonMsButton,
-    call: EeWonMsBtnCall,
-    a: isize,
-    b: isize,
-    c: isize,
-) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*btn).call(call, a, b, c) }
+pub fn ee_won_msbtn_call(btn: *const EeWonMsButton, call: EeWonMsBtnCall, a: isize, b: isize, c: isize) -> isize {
+    handles::lookup::<EeWonMsButton>(btn as usize).map_or(0, |b_obj| b_obj.call(call, a, b, c))
 }
 
 #[cfg(test)]

@@ -522,8 +522,7 @@ impl EeWonLeaf {
                     }
                 }
             }
-            // SAFETY: as above
-            ItemFontHeight => (unsafe { crate::platfont::ee_won_plat_font_metric(font(), 0) }) as isize,
+            ItemFontHeight => crate::platfont::font_metric(font(), 0) as isize,
             ItemListFlag => isize::from(list(crate::listobj::EeWonListCall::ListFlags) & b != 0),
             ItemListPaintWidth => list(crate::listobj::EeWonListCall::PaintWidth) as i32 as isize,
             ItemListSel | MenuListSel => sel(),
@@ -987,26 +986,6 @@ pub unsafe extern "C" fn ee_won_leaf_call(
     b: isize,
 ) {
     EeWonLeaf::new(me, host).call(c, a, b)
-}
-
-/// `Background::Paint(*(Graphics*)g, x, y, width, height, x_offset, y_offset)` on the C++ background `me` through its
-/// host.
-///
-/// # Safety
-/// `host` answers `me`'s ops; `g` is the Graphics the host's draw ops take.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_leaf_background(
-    me: *mut c_void,
-    host: EeWonLeafHostFn,
-    g: isize,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-    x_offset: i32,
-    y_offset: i32,
-) {
-    EeWonLeaf::new(me, host).background_paint(g, [x, y, width, height, x_offset, y_offset])
 }
 
 #[cfg(test)]

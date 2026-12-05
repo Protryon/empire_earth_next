@@ -15,7 +15,7 @@
 //! the container's (FindChildAt, ChildInvalidated, MouseEnter) are gone: the container's own run.
 
 use crate::compmem as mem;
-use std::cell::RefCell;
+use crate::handles::{self, HandleTable, Handled, StateCell as RefCell};
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 
@@ -119,10 +119,18 @@ struct State {
 
 /// The Rust RootContainer.
 pub struct EeWonRoot {
-    comp: *mut c_void,
+    comp: usize,
     host: EeWonGuiHostFn,
-    ct: *const EeWonContainer,
+    ct: usize,
     st: RefCell<State>,
+}
+
+static ROOT_TABLE: HandleTable<EeWonRoot> = HandleTable::new(10);
+
+impl Handled for EeWonRoot {
+    fn handle_table() -> &'static HandleTable<Self> {
+        &ROOT_TABLE
+    }
 }
 
 fn rect_of(r: EeWonRect4) -> EeWonRect {
@@ -133,9 +141,9 @@ impl EeWonRoot {
     /// The constructor's state: no invalid rectangle, no cursor component, no drag (allowed), no background.
     pub fn new(comp: *mut c_void, host: EeWonGuiHostFn, ct: *const EeWonContainer) -> Self {
         EeWonRoot {
-            comp,
+            comp: comp as usize,
             host,
-            ct,
+            ct: ct as usize,
             st: RefCell::new(State {
                 invalid: EeWonRect { x: 0, y: 0, width: 0, height: 0 },
                 cursor_component: 0,
@@ -157,13 +165,12 @@ impl EeWonRoot {
         }
         match self.host {
             // SAFETY: the host was given with this object's component; no borrow of the state is live here
-            Some(h) => unsafe { h(self.comp, op, a, b, c, d) },
+            Some(h) => unsafe { h(self.comp as *mut c_void, op, a, b, c, d) },
             None => 0,
         }
     }
-    fn ct(&self) -> &EeWonContainer {
-        // SAFETY: the base's Rust object outlives this one (made before it, freed after it)
-        unsafe { &*self.ct }
+    fn ct(&self) -> std::sync::Arc<EeWonContainer> {
+        handles::lookup::<EeWonContainer>(self.ct).expect("container outlives root")
     }
     fn me(&self) -> isize {
         self.comp as isize
@@ -450,54 +457,31 @@ impl EeWonRoot {
 ///
 /// # Safety
 /// `ct` is the component's live container object and outlives the root's.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_root_new(
-    component: *mut c_void,
-    host: EeWonGuiHostFn,
-    ct: *const EeWonContainer,
-) -> *mut EeWonRoot {
-    let root = Box::into_raw(Box::new(EeWonRoot::new(component, host, ct)));
+pub fn ee_won_root_new(component: *mut c_void, host: EeWonGuiHostFn, ct: *const EeWonContainer) -> *mut EeWonRoot {
+    let root = handles::insert(EeWonRoot::new(component, host, ct));
     // the game's root: Component's and the container's entries run this object's overrides (compobj.rs
     // ee_won_comp_call, ctobj.rs ee_won_ct_call) until it is freed; a driver's world calls ee_won_root_call itself
     if crate::compobj::is_game() && !ct.is_null() {
-        // SAFETY: the live container (the contract)
-        unsafe { (*ct).root.set(root) };
+        crate::ctobj::ct_set_root(ct, root);
     }
     root
 }
 
 /// The destructor's statements (the queued backgrounds' images released), then the object freed.
-///
-/// # Safety
-/// `root` came from `ee_won_root_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_root_free(root: *mut EeWonRoot) {
+pub fn ee_won_root_free(root: *mut EeWonRoot) {
     if !root.is_null() {
-        // SAFETY: the contract
-        unsafe {
-            if !(*root).ct.is_null() && std::ptr::eq((*(*root).ct).root.get(), root) {
-                (*(*root).ct).root.set(std::ptr::null());
+        if let Some(r) = handles::remove::<EeWonRoot>(root as usize) {
+            if r.ct != 0 {
+                crate::ctobj::ct_clear_root(r.ct as *const EeWonContainer, root);
             }
-            (*root).destroy();
-            drop(Box::from_raw(root));
+            r.destroy();
         }
     }
 }
 
 /// One of RootContainer's methods (`EeWonRootCall`).
-///
-/// # Safety
-/// `root` is live; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_root_call(
-    root: *const EeWonRoot,
-    call: EeWonRootCall,
-    a: isize,
-    b: isize,
-    c: isize,
-) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*root).call(call, a, b, c) }
+pub fn ee_won_root_call(root: *const EeWonRoot, call: EeWonRootCall, a: isize, b: isize, c: isize) -> isize {
+    handles::lookup::<EeWonRoot>(root as usize).map_or(0, |r| r.call(call, a, b, c))
 }
 
 #[cfg(test)]

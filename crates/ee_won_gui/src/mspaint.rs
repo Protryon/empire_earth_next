@@ -647,26 +647,6 @@ impl Plan {
     }
 }
 
-/// The plan of `p` (an [`EeWonMsPaintKind`] paint) into `out` (`cap` entries); answers the plan's length, which
-/// may be more than `cap` (the C++ asks again with room).
-///
-/// # Safety
-/// `p` is live; `out` has room for `cap` operations (or is NULL with `cap` 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_mspaint_plan(p: *const EeWonMsPaint, out: *mut EeWonDrawOp, cap: usize) -> usize {
-    let mut plan = Plan::default();
-    // SAFETY: the contract
-    plan.paint(unsafe { &*p });
-    let n = plan.ops.len();
-    if !out.is_null() {
-        for (i, o) in plan.ops.iter().take(cap).enumerate() {
-            // SAFETY: i < cap
-            unsafe { *out.add(i) = *o };
-        }
-    }
-    n
-}
-
 #[cfg(test)]
 #[path = "mspaint_tests.rs"]
 mod tests;

@@ -69,8 +69,7 @@ fn node_call(item: isize, list: isize, call: crate::treeobj::EeWonTNodeCall, a: 
         return 0;
     }
     let tree = if list != 0 { find(list, Reg::Tree) as *const crate::treeobj::EeWonTree } else { std::ptr::null() };
-    // SAFETY: the row's live Rust row and the list's tree (or none)
-    unsafe { crate::treeobj::ee_won_tnode_call(node, tree, call, a, b, c) }
+    crate::treeobj::ee_won_tnode_call(node, tree, call, a, b, c)
 }
 
 fn mrow_call(item: isize, list: isize, call: crate::multiobj::EeWonMRowCall, a: isize, b: isize, c: isize) -> isize {
@@ -79,8 +78,7 @@ fn mrow_call(item: isize, list: isize, call: crate::multiobj::EeWonMRowCall, a: 
         return 0;
     }
     let multi = if list != 0 { find(list, Reg::Multi) as *const crate::multiobj::EeWonMulti } else { std::ptr::null() };
-    // SAFETY: the row's live Rust row and the list's multi-column list (or none)
-    unsafe { crate::multiobj::ee_won_mrow_call(row, multi, call, a, b, c) }
+    crate::multiobj::ee_won_mrow_call(row, multi, call, a, b, c)
 }
 
 /// A component item's component (`mComponent`, at the registered offset; 0 before the registration).
@@ -93,20 +91,14 @@ fn component(item: isize) -> isize {
 /// A virtual of the component item's component, through the list's container host.
 fn comp_virt(item: isize, list: isize, v: V, x: isize, y: isize) {
     let c = component(item);
-    // SAFETY: the list's live Rust container (a ListArea is a container)
-    if let (true, Some(ct)) =
-        (c != 0, unsafe { crate::registry::get::<crate::ctobj::EeWonContainer>(list, Reg::Container) })
-    {
+    if let (true, Some(ct)) = (c != 0, crate::registry::lookup::<crate::ctobj::EeWonContainer>(list, Reg::Container)) {
         ct.child_virt(c, v, x, y);
     }
 }
 
 fn comp_button(item: isize, list: isize, down: bool, x: isize, y: isize, b: isize) {
     let c = component(item);
-    // SAFETY: as comp_virt
-    if let (true, Some(ct)) =
-        (c != 0, unsafe { crate::registry::get::<crate::ctobj::EeWonContainer>(list, Reg::Container) })
-    {
+    if let (true, Some(ct)) = (c != 0, crate::registry::lookup::<crate::ctobj::EeWonContainer>(list, Reg::Container)) {
         ct.child_button(c, down, x, y, b);
     }
 }

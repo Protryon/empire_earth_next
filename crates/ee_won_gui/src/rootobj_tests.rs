@@ -90,10 +90,9 @@ thread_local! {
     static ROOT: Cell<usize> = const { Cell::new(0) };
 }
 
-fn root_of() -> Option<&'static EeWonRoot> {
+fn root_of() -> Option<std::sync::Arc<EeWonRoot>> {
     let p = ROOT.with(|t| t.get());
-    // SAFETY: the replay's root lives until its "free-root" line
-    (p != 0).then(|| unsafe { &*(p as *const EeWonRoot) })
+    crate::handles::lookup::<EeWonRoot>(p)
 }
 
 /// The root's overrides of the container's calls (the C++ test's `RootOverride`).
@@ -167,12 +166,7 @@ fn read(_me: isize, op: Op, a: isize, b: isize, c: isize, _d: isize) -> Option<i
         }
         Op::RootMouseChildOf => {
             let p = if (1..=4).contains(&a) { ct_ptr(a as usize) } else { 0 };
-            // SAFETY: a replay container lives until its "free" line
-            Some(if p == 0 {
-                0
-            } else {
-                unsafe { &*(p as *const EeWonContainer) }.field(EeWonCtField::MouseChild as i32)
-            })
+            Some(handles::lookup::<EeWonContainer>(p).map_or(0, |ct| ct.field(EeWonCtField::MouseChild as i32)))
         }
         Op::RootScheme => Some(0xA100),
         Op::RootImageSize => {
@@ -230,7 +224,8 @@ fn word(w: &str, n: &[i64]) -> bool {
         "grab" => {} // the driver's change of a grabber: its reads are traced
         "root-new" => {
             let ct = ct_ptr(1) as *const EeWonContainer;
-            let r = Box::into_raw(Box::new(EeWonRoot::new(std::ptr::dangling_mut::<c_void>(), Some(replay_host), ct)));
+            // SAFETY: container 1 is live
+            let r = ee_won_root_new(std::ptr::dangling_mut::<c_void>(), Some(replay_host), ct);
             ROOT.with(|t| t.set(r as usize));
         }
         "root" => {
@@ -245,8 +240,7 @@ fn word(w: &str, n: &[i64]) -> bool {
         }
         "free-root" => {
             let p = ROOT.with(|t| t.replace(0));
-            // SAFETY: made by "root-new"; taken out first
-            unsafe { ee_won_root_free(p as *mut EeWonRoot) };
+            ee_won_root_free(p as *mut EeWonRoot);
         }
         _ => return false,
     }
@@ -256,8 +250,7 @@ fn word(w: &str, n: &[i64]) -> bool {
 fn cleanup() {
     let p = ROOT.with(|t| t.replace(0));
     if p != 0 {
-        // SAFETY: made by "root-new" and not freed: freed without its destructor's calls
-        drop(unsafe { Box::from_raw(p as *mut EeWonRoot) });
+        drop(crate::handles::remove::<EeWonRoot>(p));
     }
 }
 

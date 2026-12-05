@@ -39,10 +39,9 @@ thread_local! {
     static COMBO: Cell<usize> = const { Cell::new(0) };
 }
 
-fn combo_of() -> Option<&'static EeWonComboBox> {
+fn combo_of() -> Option<std::sync::Arc<EeWonComboBox>> {
     let p = COMBO.with(|t| t.get());
-    // SAFETY: the replay's combo box lives until its "free-combo" line
-    (p != 0).then(|| unsafe { &*(p as *const EeWonComboBox) })
+    crate::handles::lookup::<EeWonComboBox>(p)
 }
 
 /// The combo box's overrides of the container's calls (the C++ test's `ComboOverride`).
@@ -73,7 +72,7 @@ fn read(_me: isize, op: Op, _a: isize, _b: isize, _c: isize, _d: isize) -> Optio
 fn line(me: isize, op: Op, a: isize, b: isize, _c: isize, _d: isize) -> Option<String> {
     (op == Op::FireEvent).then(|| {
         // SAFETY: the Rust fires an event code of the enum
-        let e = unsafe { std::mem::transmute::<u32, EeWonGuiEvent>(a as u32) };
+        let e = EeWonGuiEvent::from_u32(a as u32).unwrap();
         format!("op {} fire {} {b} @{me}", op as u32, crate::guihost::ee_won_gui_event_type(e))
     })
 }
@@ -88,8 +87,7 @@ fn word(w: &str, n: &[i64]) -> bool {
     match w {
         "combo-new" => {
             let ct = crate::ctobj::tests::ct_ptr(1) as *const crate::ctobj::EeWonContainer;
-            let c =
-                Box::into_raw(Box::new(EeWonComboBox::new(std::ptr::dangling_mut::<c_void>(), Some(replay_host), ct)));
+            let c = ee_won_combo_new(std::ptr::dangling_mut::<c_void>(), Some(replay_host), ct);
             COMBO.with(|t| t.set(c as usize));
         }
         "combo" => {
@@ -103,8 +101,7 @@ fn word(w: &str, n: &[i64]) -> bool {
         }
         "free-combo" => {
             let p = COMBO.with(|t| t.replace(0));
-            // SAFETY: made by "combo-new"; taken out first
-            unsafe { ee_won_combo_free(p as *mut EeWonComboBox) };
+            ee_won_combo_free(p as *mut EeWonComboBox);
         }
         _ => return false,
     }
@@ -114,8 +111,8 @@ fn word(w: &str, n: &[i64]) -> bool {
 fn cleanup() {
     let p = COMBO.with(|t| t.replace(0));
     if p != 0 {
-        // SAFETY: made by "combo-new" and not freed: freed without its destructor's call
-        drop(unsafe { Box::from_raw(p as *mut EeWonComboBox) });
+        crate::registry::unregister(p as *const c_void);
+        drop(crate::handles::remove::<EeWonComboBox>(p));
     }
 }
 

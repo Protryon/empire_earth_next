@@ -54,7 +54,7 @@ fn the_kinds_bases_and_names() {
 
 #[test]
 fn without_the_game_every_call_is_a_host_op() {
-    let sh = Sh { comp: 0x5e12, me: std::ptr::null_mut(), host: Some(host) };
+    let sh = Sh { comp: 0x5e12, me: 0, host: Some(host) };
     take();
     sh.set_flags(8, true);
     sh.set_button_flags(0x400, false);
@@ -73,7 +73,7 @@ fn without_the_game_every_call_is_a_host_op() {
 
 #[test]
 fn an_ms_paint_runs_its_plan_and_its_text_call() {
-    let sh = Sh { comp: 0x5e13, me: std::ptr::null_mut(), host: Some(host) };
+    let sh = Sh { comp: 0x5e13, me: 0, host: Some(host) };
     take();
     // the label's plan: the face unless transparent, then the text
     sh.ms_paint(9, &ms_paint_of(EeWonMsPaintKind::Label, 30, 20, 0, 0, 0, 0), true);

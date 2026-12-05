@@ -352,23 +352,22 @@ fn the_font_cache_asks_the_platform_once() {
     assert_eq!(unsafe { w.get_font(map, 7, face.as_ptr(), face.len(), 0, 9) }, 0);
     assert!(!take().iter().any(|e| e.1 == Op::WinFontHold));
     // SAFETY: a live map
-    while unsafe { crate::fontmap::ee_won_fontmap_pop(map) } >= 0 {}
-    // SAFETY: from ee_won_fontmap_new
-    unsafe { crate::fontmap::ee_won_fontmap_free(map) };
+    while crate::fontmap::ee_won_fontmap_pop(map) >= 0 {}
+    crate::fontmap::ee_won_fontmap_free(map);
 }
 
 #[test]
 fn create_sets_the_default_icon_only_without_one() {
     take();
-    let w = new_win(1);
-    // SAFETY: a live window
-    unsafe { ee_won_win_create(&w, 100, 80) };
+    let w = ee_won_win_new(1 as *mut c_void, Some(rec_host));
+    ee_won_win_create(w, 100, 80);
+    ee_won_win_free(w);
     let ops: Vec<Op> = take().iter().map(|e| e.1).collect();
     assert_eq!(&ops[..2], [Op::WinHasIcon, Op::WinIconDefault]);
-    let w = new_win(1);
+    let w = ee_won_win_new(1 as *mut c_void, Some(rec_host));
     answer(Op::WinHasIcon, 0, 1);
-    // SAFETY: as above
-    unsafe { ee_won_win_create(&w, 100, 80) };
+    ee_won_win_create(w, 100, 80);
+    ee_won_win_free(w);
     let ops: Vec<Op> = take().iter().map(|e| e.1).collect();
     assert_eq!(ops[0], Op::WinHasIcon);
     assert!(!ops.contains(&Op::WinIconDefault));

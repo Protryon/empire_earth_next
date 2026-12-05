@@ -33,6 +33,7 @@ const EVENT_LIST_ITEM_UP_CLICKED: i32 = 24;
 const EVENT_END_POPUP: i32 = 30;
 
 /// `PopupFlag_StandardPopup` without `WantInput` and `EndOnEscape`: the menu bar's menus.
+#[cfg(test)]
 const BAR_POPUP_FLAGS: i32 = 0x23e7 & !0x80 & !0x20;
 /// A submenu's popup flags (`CheckSubMenu`).
 const SUBMENU_POPUP_FLAGS: i32 = 0x33c7;
@@ -193,157 +194,8 @@ pub fn bar_item_size(text_width: i32, font_height: i32) -> (i32, i32) {
 // ---- the C ABI
 
 #[no_mangle]
-pub extern "C" fn ee_won_gui_menu_popup_key(has_sub: bool, key: i32, sub_has_sel: bool) -> u8 {
-    popup_key(has_sub, key, sub_has_sel)
-}
-
-#[no_mangle]
-pub extern "C" fn ee_won_gui_menu_check_sub(
-    is_item: bool,
-    has_cur_sub: bool,
-    same_sub: bool,
-    item_has_sub: bool,
-    disabled: bool,
-) -> u8 {
-    check_sub(is_item, has_cur_sub, same_sub, item_has_sub, disabled)
-}
-
-#[no_mangle]
 pub extern "C" fn ee_won_gui_menu_submenu_flags() -> i32 {
     SUBMENU_POPUP_FLAGS
-}
-
-#[no_mangle]
-pub extern "C" fn ee_won_gui_menu_popup_event(from_sub: bool, event_type: i32) -> u8 {
-    popup_event(from_sub, event_type)
-}
-
-#[no_mangle]
-pub extern "C" fn ee_won_gui_menu_sel_clears_sub(keyboard: bool, has_sub: bool, sel_is_sub_item: bool) -> bool {
-    sel_clears_sub(keyboard, has_sub, sel_is_sub_item)
-}
-
-#[no_mangle]
-pub extern "C" fn ee_won_gui_menubar_key_asks_popup(state: i32) -> bool {
-    bar_key_asks_popup(state)
-}
-
-/// `bar_key`: the step; the state and the item into the outs.
-///
-/// # Safety
-/// The outs are writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_menubar_key(
-    state: i32,
-    key: i32,
-    id: i32,
-    count: usize,
-    out_state: *mut i32,
-    out_id: *mut i32,
-) -> u8 {
-    let (s, i, step) = bar_key(state, key, id, count);
-    // SAFETY: writable (the contract)
-    unsafe {
-        *out_state = s;
-        *out_id = i;
-    }
-    step
-}
-
-#[no_mangle]
-pub extern "C" fn ee_won_gui_menubar_check(
-    state: i32,
-    has_cur: bool,
-    has_check: bool,
-    check_is_cur: bool,
-    check_is_item: bool,
-) -> u8 {
-    bar_check(state, has_cur, has_check, check_is_cur, check_is_item)
-}
-
-#[no_mangle]
-pub extern "C" fn ee_won_gui_menubar_popup_flags() -> i32 {
-    BAR_POPUP_FLAGS
-}
-
-/// `bar_popup_place`: x, y into `out_y`.
-///
-/// # Safety
-/// `out_y` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_menubar_popup_place(left: i32, top: i32, height: i32, out_y: *mut i32) -> i32 {
-    let (x, y) = bar_popup_place(left, top, height);
-    // SAFETY: writable (the contract)
-    unsafe { *out_y = y };
-    x
-}
-
-/// `bar_popup_avoid` into `out` (x, y, width, height).
-///
-/// # Safety
-/// `out` has room for 4.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_menubar_popup_avoid(root_y: i32, height: i32, out: *mut i32) {
-    let r = bar_popup_avoid(root_y, height);
-    // SAFETY: room for 4 (the contract)
-    unsafe { std::ptr::copy_nonoverlapping(r.as_ptr(), out, 4) };
-}
-
-#[no_mangle]
-pub extern "C" fn ee_won_gui_menubar_event(event_type: i32, state: i32) -> u8 {
-    bar_event(event_type, state)
-}
-
-#[no_mangle]
-pub extern "C" fn ee_won_gui_menu_item_chosen(is_item: bool, has_sub: bool, disabled: bool) -> bool {
-    item_chosen(is_item, has_sub, disabled)
-}
-
-/// `bar_press`: whether the bar opens; the state into `out_state`.
-///
-/// # Safety
-/// `out_state` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_menubar_press(state: i32, out_state: *mut i32) -> bool {
-    let (s, opens) = bar_press(state);
-    // SAFETY: writable (the contract)
-    unsafe { *out_state = s };
-    opens
-}
-
-#[no_mangle]
-pub extern "C" fn ee_won_gui_menubar_moved(x: i32, y: i32, last_x: i32, last_y: i32) -> bool {
-    bar_moved(x, y, last_x, last_y)
-}
-
-/// `bar_item_place`: x, y into `out_y` (`has_prev` false: the first item).
-///
-/// # Safety
-/// `out_y` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_menubar_item_place(
-    has_prev: bool,
-    left: i32,
-    top: i32,
-    width: i32,
-    out_y: *mut i32,
-) -> i32 {
-    let (x, y) = bar_item_place(has_prev.then_some((left, top, width)));
-    // SAFETY: writable (the contract)
-    unsafe { *out_y = y };
-    x
-}
-
-/// `bar_item_size`: width, height into `out_h`.
-///
-/// # Safety
-/// `out_h` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_gui_menubar_item_size(text_width: i32, font_height: i32, out_h: *mut i32) -> i32 {
-    let (w, h) = bar_item_size(text_width, font_height);
-    // SAFETY: writable (the contract)
-    unsafe { *out_h = h };
-    w
 }
 
 #[cfg(test)]

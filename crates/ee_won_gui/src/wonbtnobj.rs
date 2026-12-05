@@ -10,7 +10,7 @@
 //! as the original's were. The paint is ee_won's existing plans (`guidraw::button`, `button_text_paint`) through
 //! the `Draw` op, its image and text slots the state's.
 
-use std::cell::RefCell;
+use crate::handles::{self, HandleTable, Handled, StateCell as RefCell};
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 
@@ -133,9 +133,17 @@ struct State {
 
 /// The Rust WONButton.
 pub struct EeWonWonButton {
-    comp: *mut c_void,
+    comp: usize,
     host: EeWonGuiHostFn,
     st: RefCell<State>,
+}
+
+static WONBTN_TABLE: HandleTable<EeWonWonButton> = HandleTable::new(8);
+
+impl Handled for EeWonWonButton {
+    fn handle_table() -> &'static HandleTable<Self> {
+        &WONBTN_TABLE
+    }
 }
 
 impl EeWonWonButton {
@@ -145,7 +153,7 @@ impl EeWonWonButton {
     pub fn new(comp: *mut c_void, host: EeWonGuiHostFn) -> Self {
         let cell = Cell { text: 0, image: 0, color: -1 };
         EeWonWonButton {
-            comp,
+            comp: comp as usize,
             host,
             st: RefCell::new(State {
                 cells: [[cell; 2]; 5],
@@ -190,7 +198,7 @@ impl EeWonWonButton {
         }
         match self.host {
             // SAFETY: the host was given with this object's component; no borrow of the state is live here
-            Some(h) => unsafe { h(self.comp, op, a, b, c, d) },
+            Some(h) => unsafe { h(self.comp as *mut c_void, op, a, b, c, d) },
             None => 0,
         }
     }
@@ -788,30 +796,22 @@ fn wb_field_of(v: i32) -> Option<EeWonWbField> {
 // ---- the C ABI
 
 /// A new Rust WONButton for the C++ `component`, its calls out through `host`.
-#[no_mangle]
-pub extern "C" fn ee_won_wonbtn_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonWonButton {
-    let made = Box::into_raw(Box::new(EeWonWonButton::new(component, host)));
+pub fn ee_won_wonbtn_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonWonButton {
+    let made = handles::insert(EeWonWonButton::new(component, host));
     crate::registry::register(component, crate::registry::EeWonGuiKind::WonButton, made as *const std::ffi::c_void);
     made
 }
 
-/// # Safety
-/// `btn` came from `ee_won_wonbtn_new` (or is NULL) and is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_wonbtn_free(btn: *mut EeWonWonButton) {
+/// Frees a Rust WONButton (`btn` came from `ee_won_wonbtn_new`, or is NULL).
+pub fn ee_won_wonbtn_free(btn: *mut EeWonWonButton) {
     if !btn.is_null() {
         crate::registry::unregister(btn as *const std::ffi::c_void);
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(btn) });
+        drop(handles::remove::<EeWonWonButton>(btn as usize));
     }
 }
 
 /// One of WONButton's methods (`EeWonWbCall`).
-///
-/// # Safety
-/// `btn` is live; the call's arguments as documented.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_wonbtn_call(
+pub fn ee_won_wonbtn_call(
     btn: *const EeWonWonButton,
     call: EeWonWbCall,
     a: isize,
@@ -819,16 +819,11 @@ pub unsafe extern "C" fn ee_won_wonbtn_call(
     c: isize,
     d: isize,
 ) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*btn).call(call, a, b, c, d) }
+    handles::lookup::<EeWonWonButton>(btn as usize).map_or(0, |b_obj| b_obj.call(call, a, b, c, d))
 }
 
 /// `SetButtonState(state, image, color, font, checked)`.
-///
-/// # Safety
-/// `btn` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_wonbtn_set_state(
+pub fn ee_won_wonbtn_set_state(
     btn: *const EeWonWonButton,
     state: i32,
     image: *mut c_void,
@@ -836,22 +831,9 @@ pub unsafe extern "C" fn ee_won_wonbtn_set_state(
     font: *mut c_void,
     checked: bool,
 ) {
-    // SAFETY: live (the contract)
-    unsafe { (*btn).set_button_state(state, image as isize, color, font as isize, checked) }
-}
-
-/// `CopyAttributes(from)`: `from` the source's Rust button, `from_comp` its C++ `WONButton*`.
-///
-/// # Safety
-/// Both buttons are live and distinct (`Duplicate` copies onto a new button).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_wonbtn_copy(
-    btn: *const EeWonWonButton,
-    from: *const EeWonWonButton,
-    from_comp: *mut c_void,
-) {
-    // SAFETY: live (the contract)
-    unsafe { (*btn).copy_attributes(&*from, from_comp as isize) }
+    if let Some(b_obj) = handles::lookup::<EeWonWonButton>(btn as usize) {
+        b_obj.set_button_state(state, image as isize, color, font as isize, checked);
+    }
 }
 
 #[cfg(test)]

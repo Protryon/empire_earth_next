@@ -194,12 +194,8 @@ fn golden_replay() {
                     fill_words(&mut dst.words_mut().unwrap()[..n], dseed);
                 }
                 dst.draw(EeWonSurfaceDraw::SetClipRect, c[0], c[1], c[2], c[3], 0, 0);
-                let m = EeWonPlatMask { bits: bits.as_ptr(), width: mw, height: mh, bytes_per_row: bpr };
-                let mp: *const EeWonPlatMask = if mk != 0 { &m } else { std::ptr::null() };
-                // SAFETY: live surfaces and a mask over `bits`
-                unsafe {
-                    ee_won_plat_img_draw(&mut dst, ds, &mut src, ss, sw, sh, mp, a[0], a[1], a[2], a[3], a[4], a[5])
-                };
+                let m = (mk != 0).then_some(Mask { bits: &bits, width: mw, height: mh, bpr });
+                draw_surfaces(&mut dst, ds, &mut src, ss, sw, sh, m, a[0], a[1], a[2], a[3], a[4], a[5]);
                 assert_eq!(format!("{:08x}", surface_hash(&mut dst)), want, "{line}");
                 counts[0] += 1;
             }
@@ -209,11 +205,9 @@ fn golden_replay() {
                 let (mk, mw, mh, mseed) = (v[4] as i32, v[5] as i32, v[6] as i32, v[7] as u32);
                 let mut src = image(sw, sh, ss, sseed);
                 let (bits, bpr) = mask_bits(mw, mh, mseed);
-                let m = EeWonPlatMask { bits: bits.as_ptr(), width: mw, height: mh, bytes_per_row: bpr };
-                let mp: *const EeWonPlatMask = if mk != 0 { &m } else { std::ptr::null() };
+                let m = (mk != 0).then_some(Mask { bits: &bits, width: mw, height: mh, bpr });
                 let mut out = vec![0u32; (sw * sh) as usize];
-                // SAFETY: a live surface, `out` of its logical size
-                unsafe { ee_won_plat_img_raw(&mut src, ss, sw, sh, mp, out.as_mut_ptr()) };
+                raw_surface(&mut src, ss, sw, sh, m, &mut out);
                 assert_eq!(format!("{sw}x{sh} {mk} {:08x}", fnv(&words_bytes(&out))), want, "{line}");
                 counts[1] += 1;
             }

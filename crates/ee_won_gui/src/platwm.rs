@@ -1122,35 +1122,34 @@ pub enum EeWonPlatWmCall {
 }
 
 /// A new manager for the C++ `me` and its host.
-#[no_mangle]
-pub extern "C" fn ee_won_plat_wm_new(me: *mut c_void, host: EeWonPlatWmHost) -> *mut EeWonPlatWm {
-    Box::into_raw(Box::new(EeWonPlatWm::new(me, host)))
-}
+static PLAT_WM_TABLE: crate::handles::HandleTable<EeWonPlatWm> = crate::handles::HandleTable::new(37);
 
-/// The manager's destruction.
-///
-/// # Safety
-/// `m` is null or from `ee_won_plat_wm_new`, not freed before.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_plat_wm_free(m: *mut EeWonPlatWm) {
-    if !m.is_null() {
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(m) });
+impl crate::handles::Handled for EeWonPlatWm {
+    fn handle_table() -> &'static crate::handles::HandleTable<Self> {
+        &PLAT_WM_TABLE
     }
 }
 
-/// A call (`EeWonPlatWmCall`).
-///
-/// # Safety
-/// `m` is a live manager; a window argument is a live window (or null where the call takes one).
 #[no_mangle]
-pub unsafe extern "C" fn ee_won_plat_wm(m: *const EeWonPlatWm, call: EeWonPlatWmCall, a: isize, b: isize) -> isize {
+pub extern "C" fn ee_won_plat_wm_new(me: *mut c_void, host: EeWonPlatWmHost) -> *mut EeWonPlatWm {
+    crate::handles::insert(EeWonPlatWm::new(me, host)) as *mut EeWonPlatWm
+}
+
+/// The manager's destruction.
+#[no_mangle]
+pub extern "C" fn ee_won_plat_wm_free(m: *mut EeWonPlatWm) {
+    crate::handles::remove::<EeWonPlatWm>(m as usize);
+}
+
+/// Safe internal dispatch for [`ee_won_plat_wm`].
+pub(crate) fn plat_wm_call(m: *const EeWonPlatWm, call: EeWonPlatWmCall, a: isize, b: isize) -> isize {
     use EeWonPlatWmCall as C;
     if call == C::Classic {
         return usize::try_from(a).ok().and_then(|i| CLASSIC.get(i)).map_or(-1, |&c| c as isize);
     }
-    // SAFETY: the contract
-    let m = unsafe { &*m };
+    let Some(m) = crate::handles::lookup::<EeWonPlatWm>(m as usize) else {
+        return 0;
+    };
     let p = a as *mut c_void;
     match call {
         C::SetSurfaceSize => m.set_surface_size(a as i32, b as i32),
@@ -1177,24 +1176,30 @@ pub unsafe extern "C" fn ee_won_plat_wm(m: *const EeWonPlatWm, call: EeWonPlatWm
     0
 }
 
+/// A call (`EeWonPlatWmCall`).
+///
+/// # Safety
+/// `m` is a live manager; a window argument is a live window (or null where the call takes one).
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_plat_wm(m: *const EeWonPlatWm, call: EeWonPlatWmCall, a: isize, b: isize) -> isize {
+    plat_wm_call(m, call, a, b)
+}
+
 /// `SetPixelScale(scale)`.
 ///
 /// # Safety
 /// `m` is a live manager.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_plat_wm_set_scale(m: *const EeWonPlatWm, scale: f32) {
-    // SAFETY: the contract
-    unsafe { (*m).set_pixel_scale(scale) }
+    if let Some(m) = crate::handles::lookup::<EeWonPlatWm>(m as usize) {
+        m.set_pixel_scale(scale);
+    }
 }
 
 /// `GetPixelScale()`.
-///
-/// # Safety
-/// `m` is a live manager.
 #[no_mangle]
-pub unsafe extern "C" fn ee_won_plat_wm_scale(m: *const EeWonPlatWm) -> f32 {
-    // SAFETY: the contract
-    unsafe { (*m).pixel_scale() }
+pub extern "C" fn ee_won_plat_wm_scale(m: *const EeWonPlatWm) -> f32 {
+    crate::handles::lookup::<EeWonPlatWm>(m as usize).map_or(1.0, |m| m.pixel_scale())
 }
 
 /// `SetPresentRect(l, t, w, h)`.
@@ -1203,74 +1208,29 @@ pub unsafe extern "C" fn ee_won_plat_wm_scale(m: *const EeWonPlatWm) -> f32 {
 /// `m` is a live manager.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_plat_wm_present(m: *const EeWonPlatWm, l: f32, t: f32, w: f32, h: f32) {
-    // SAFETY: the contract
-    unsafe { (*m).set_present_rect(l, t, w, h) }
+    if let Some(m) = crate::handles::lookup::<EeWonPlatWm>(m as usize) {
+        m.set_present_rect(l, t, w, h);
+    }
 }
 
-/// `LockFrame(...)`: `out` gets the pixels' address and then width, height, pitch, logical width, logical height,
-/// serial in `ints` (six).
-///
-/// # Safety
-/// `m` is a live manager; `pixels` writable, `ints` six writable ints.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_plat_wm_lock_frame(
-    m: *const EeWonPlatWm,
-    pixels: *mut *const u32,
-    ints: *mut u32,
-) -> bool {
+/// `LockFrame(...)`: returns the pixels pointer and `[width, height, pitch, logical_w, logical_h, serial]`.
+pub(crate) fn plat_wm_lock_frame(m: *const EeWonPlatWm) -> Option<(*const u32, [u32; 6])> {
+    let m = crate::handles::lookup::<EeWonPlatWm>(m as usize)?;
     let mut o = (std::ptr::null(), 0, 0, 0, 0, 0, 0u32);
-    // SAFETY: the contract
-    if !unsafe { (*m).lock_frame(&mut o) } {
-        return false;
+    if !m.lock_frame(&mut o) {
+        return None;
     }
-    // SAFETY: the contract
-    unsafe {
-        *pixels = o.0;
-        for (k, v) in [o.1 as u32, o.2 as u32, o.3 as u32, o.4 as u32, o.5 as u32, o.6].into_iter().enumerate() {
-            *ints.add(k) = v;
-        }
-    }
-    true
+    Some((o.0, [o.1 as u32, o.2 as u32, o.3 as u32, o.4 as u32, o.5 as u32, o.6]))
 }
 
 /// HandlePlatEvent's translation: true when the event goes on to the game's forward function.
-///
-/// # Safety
-/// `m` is a live manager; `e` a `PlatInputEvent`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_plat_wm_event(m: *const EeWonPlatWm, e: *const EeWonPlatEvent) -> bool {
-    // SAFETY: the contract (the event copied: the handlers call out)
-    let ev = unsafe { *e };
-    // SAFETY: the contract
-    unsafe { (*m).handle(&ev) }
+pub(crate) fn plat_wm_event(m: *const EeWonPlatWm, ev: &EeWonPlatEvent) -> bool {
+    crate::handles::lookup::<EeWonPlatWm>(m as usize).is_some_and(|m| m.handle(ev))
 }
 
 /// `GetMousePosition(x, y)`.
-///
-/// # Safety
-/// `m` is a live manager; `x`, `y` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_plat_wm_mouse(m: *const EeWonPlatWm, x: *mut i32, y: *mut i32) -> bool {
-    // SAFETY: the contract
-    let (mx, my, have) = unsafe { (*m).mouse() };
-    // SAFETY: the contract
-    unsafe {
-        *x = mx;
-        *y = my;
-    }
-    have
-}
-
-/// `PlatGUIWindow::GetClientRect` of the window's fields at `i` into the four ints at `out`.
-///
-/// # Safety
-/// `i` is readable, `out` four writable ints.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_plat_client_rect(i: *const EeWonPlatWinInfo, out: *mut i32) {
-    // SAFETY: the contract
-    let r = client_rect(unsafe { &*i });
-    // SAFETY: the contract
-    unsafe { std::ptr::copy_nonoverlapping(r.as_ptr(), out, 4) };
+pub(crate) fn plat_wm_mouse(m: *const EeWonPlatWm) -> (i32, i32, bool) {
+    crate::handles::lookup::<EeWonPlatWm>(m as usize).map_or((0, 0, false), |m| m.mouse())
 }
 
 #[cfg(test)]

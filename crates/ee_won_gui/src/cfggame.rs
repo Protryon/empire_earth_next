@@ -197,6 +197,11 @@ fn kc(c: isize, k: K, a: isize, b: isize, cc: isize) -> isize {
     unsafe { crate::compobj::ee_won_comp_call(c as *mut c_void, crate::compobj::host(), k, a, b, cc) }
 }
 
+/// `c`'s Rust object of `kind` as its type (handle-table backed, safe).
+fn hobj<T: crate::handles::Handled>(c: isize, kind: G) -> Option<std::sync::Arc<T>> {
+    crate::registry::lookup::<T>(c, kind)
+}
+
 /// `c`'s Rust object of `kind` as its type.
 fn obj<'a, T>(c: isize, kind: G) -> Option<&'a T> {
     // SAFETY: the game's live widget `c`; `T` is the type `kind` names
@@ -224,8 +229,8 @@ fn shell_op(c: isize, op: crate::shell::EeWonShellOp, a: isize) -> isize {
 fn part(c: isize, p: P) -> isize {
     use crate::barobj::{EeWonBarCall as B, EeWonScrollbar};
     use crate::scrollerobj::{EeWonScroller, EeWonScrollerCall as S};
-    let bar = |i: isize| obj::<EeWonScrollbar>(c, G::Bar).map_or(0, |b| b.call(B::GetPart, i, 0, 0));
-    let scroller = |s: S, a: isize| obj::<EeWonScroller>(c, G::Scroller).map_or(0, |x| x.call(s, a, 0, 0));
+    let bar = |i: isize| hobj::<EeWonScrollbar>(c, G::Bar).map_or(0, |b| b.call(B::GetPart, i, 0, 0));
+    let scroller = |s: S, a: isize| hobj::<EeWonScroller>(c, G::Scroller).map_or(0, |x| x.call(s, a, 0, 0));
     match p {
         P::ComboList => crate::comboobj::game_part(c, crate::comboobj::PART_LIST_AREA).unwrap_or(0),
         P::ComboEdit => crate::comboobj::game_part(c, 0).unwrap_or(0),
@@ -450,16 +455,14 @@ pub(crate) fn cc_op(
             i
         }
         O::Body => {
-            // SAFETY: a body the reader names (`EeWonCfgBody`, repr(i32))
-            let which = unsafe { std::mem::transmute::<i32, crate::cfgbody::EeWonCfgBody>(a as i32) };
+            let which = crate::cfgbody::EeWonCfgBody::from_i32(a as i32)?;
             crate::cfgbody::game(c, which, b, d, e).unwrap_or(ee_won_net::exc::EE_WON_THROWN)
         }
         // `ee_won_skin_ensure(ee_won_guicpp_shell_call)`: the game's skin made when there is none
         O::SkinEnsure => z(crate::skinobj::ee_won_skin_ensure(crate::shell::game_host()) as isize),
         // `WONShellNew((EeWonShellKind)a, b, d, e)`
         O::NewShell => {
-            // SAFETY: a kind the reader names (`EeWonShellKind`, repr(u32))
-            let k = unsafe { std::mem::transmute::<u32, crate::shell::EeWonShellKind>(a as u32) };
+            let k = crate::shell::EeWonShellKind::from_u32(a as u32)?;
             crate::shell::game_new(k, b, d, e)?
         }
         _ => return None,
@@ -905,7 +908,7 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
         }
         _ if s == key(EE_WON_CFG_T_COMBO, 7) => {
             let edit = member(c, crate::records::EE_WON_COMBO_PARTS_AT);
-            let Some(e) = obj::<crate::inputobj::EeWonInput>(edit, G::Input) else { return false };
+            let Some(e) = hobj::<crate::inputobj::EeWonInput>(edit, G::Input) else { return false };
             e.call(crate::inputobj::EeWonInputCall::SetMaxChars, i(0) as isize, 0, 0);
         }
         // the text colours and the disabled-colour flag of the list, input box and text area records
@@ -930,7 +933,7 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
                 _ => (Bc::SetFontSize, i(0) as isize),
             };
             // SAFETY: the page view's live Rust record
-            unsafe { crate::browserobj::ee_won_browser_call(b, call, a, 0, 0, 0, 0) };
+            crate::browserobj::browser_call(b, call, a, 0, 0, 0, 0);
         }
         // MSButtonBase's `SetFont(f[0])` and `SetWrap(i[0] != 0)` on its wrapped text (R6 WON round 52: its view went)
         _ if s == key(EE_WON_CFG_T_MSBUTTON, 0) || s == key(EE_WON_CFG_T_MSBUTTON, 6) => {
@@ -945,7 +948,7 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
         }
         // `SetDefaultButton(static_cast<Button*>(c[0]))`
         _ if s == key(EE_WON_CFG_T_DIALOG, 4) => {
-            let Some(d) = obj::<crate::dialogobj::EeWonDialog>(c, G::Dialog) else { return false };
+            let Some(d) = hobj::<crate::dialogobj::EeWonDialog>(c, G::Dialog) else { return false };
             d.call(crate::dialogobj::EeWonDlgCall::SetDefaultButton, arg(A::Comp, 0), 0, 0);
         }
         // the WON list control's list (its scroll area, a MultiListArea)
@@ -954,14 +957,14 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
             || s == key(EE_WON_CFG_T_WLISTCTRL, 3) =>
         {
             use crate::scrollerobj::{EeWonScroller, EeWonScrollerCall as Sc};
-            let Some(sc) = obj::<EeWonScroller>(c, G::Scroller) else { return false };
+            let Some(sc) = hobj::<EeWonScroller>(c, G::Scroller) else { return false };
             let area = sc.call(Sc::GetScrollArea, 0, 0, 0);
             if s & 0xff == 3 {
-                let Some(l) = obj::<crate::listobj::EeWonList>(area, G::List) else { return false };
+                let Some(l) = hobj::<crate::listobj::EeWonList>(area, G::List) else { return false };
                 l.call(crate::listobj::EeWonListCall::SetListFlags, i(1) as isize, on(0), 0);
             } else {
                 use crate::multiobj::EeWonMultiCall as M;
-                let Some(m) = obj::<crate::multiobj::EeWonMulti>(area, G::Multi) else { return false };
+                let Some(m) = hobj::<crate::multiobj::EeWonMulti>(area, G::Multi) else { return false };
                 m.call(if s & 0xff == 1 { M::SetNumColumns } else { M::SetDynamicSizeColumn }, i(0) as isize, 0, 0);
             }
         }
@@ -1142,16 +1145,13 @@ pub(crate) fn tab_op(
         // `mContainer->Fn2F6140(c[0], x[0], c[1], x[1], x[2], x[3], x[4], mCurLayoutId)`
         T::PointAdd => {
             let ct = crate::compmem::get(member(cfg(), at()?.container)).ct as *const crate::ctobj::EeWonContainer;
-            // SAFETY: the config's container's live Rust container, a held layout point
-            unsafe {
-                crate::ctobj::ee_won_ct_layout_call(
-                    ct,
-                    crate::layoutobj::EeWonLayoutMgrCall::AddLayoutPoint,
-                    member(x, 0),
-                    0,
-                    0,
-                )
-            };
+            crate::ctobj::ee_won_ct_layout_call(
+                ct,
+                crate::layoutobj::EeWonLayoutMgrCall::AddLayoutPoint,
+                member(x, 0),
+                0,
+                0,
+            );
             0
         }
         T::AddLayoutRule => {
@@ -1226,14 +1226,8 @@ pub(crate) fn tab_op(
         T::LayNoOverlap => lay(L::NoOverlap, fr.comp(1), fr.comp(0), [fr.int(2), fr.int(0), fr.int(1)], false),
         // `WONSetStandardCursor((StandardCursor)i[0], ((SmartPtr<Cursor>*)x)->get())`
         T::SetStdCursor => {
-            // SAFETY: the game's cursor host and a live cursor (or none)
-            unsafe {
-                crate::cursorobj::ee_won_cursor_set_standard(
-                    Some(crate::cursorobj::ee_won_cursor_game_host),
-                    fr.int(0),
-                    member(x, 0),
-                )
-            };
+            let cur = member(x, 0);
+            crate::cursorobj::ee_won_cursor_set_standard(Some(crate::cursorobj::ee_won_cursor_game_host), fr.int(0), cur);
             0
         }
         // the skin's `CopySimpleButtonType` / `CopyButtonType(s[0], comp)` and `SetButtonType(x, s[0], y)`
@@ -1306,26 +1300,18 @@ pub(crate) fn tab_op(
         // `mContainer->EnableLayoutInstructions(x, y != 0)`
         T::EnableLayout => {
             let ct = crate::compmem::get(member(cfg(), at()?.container)).ct as *const crate::ctobj::EeWonContainer;
-            // SAFETY: the config's container's live Rust container
-            zz(unsafe {
-                crate::ctobj::ee_won_ct_layout_call(
-                    ct,
-                    crate::layoutobj::EeWonLayoutMgrCall::EnableInstructions,
-                    x,
-                    isize::from(y != 0),
-                    0,
-                )
-            })
+            zz(crate::ctobj::ee_won_ct_layout_call(
+                ct,
+                crate::layoutobj::EeWonLayoutMgrCall::EnableInstructions,
+                x,
+                isize::from(y != 0),
+                0,
+            ))
         }
         // `WONSkinSet((EeWonSkinSlot)x, (int)y, (Component*)z)`
         T::SkinSet => {
-            let slot = u32::try_from(x).ok()?;
-            // SAFETY: a slot the reader names (`EeWonSkinSlot`, repr(u32))
-            let slot = unsafe { std::mem::transmute::<u32, crate::skinobj::EeWonSkinSlot>(slot) };
-            // SAFETY: the game's skin
-            unsafe {
-                crate::skinobj::ee_won_skin_set(crate::skinobj::ee_won_skin_global(), slot, y as i32, z as *mut c_void)
-            };
+            let slot = crate::skinobj::EeWonSkinSlot::from_u32(u32::try_from(x).ok()?)?;
+            crate::skinobj::ee_won_skin_set(crate::skinobj::ee_won_skin_global(), slot, y as i32, z as *mut c_void);
             0
         }
         // `((WONButton*)x)->SetButtonFlags(8, true)`
@@ -1336,7 +1322,7 @@ pub(crate) fn tab_op(
         // the WON button's `GetRightTextPad()` and `SetHorzTextPad(x, y)` (R6 WON round 52: WONButton has no view)
         T::RightTextPad | T::SetHorzTextPad => {
             use crate::wonbtnobj::{EeWonWbCall as Wb, EeWonWbField as F};
-            let wb = obj::<crate::wonbtnobj::EeWonWonButton>(comp()?, G::WonButton)?;
+            let wb = hobj::<crate::wonbtnobj::EeWonWonButton>(comp()?, G::WonButton)?;
             if op == T::RightTextPad {
                 wb.call(Wb::Get, F::RightTextPad as isize, 0, 0, 0)
             } else {
@@ -1378,7 +1364,7 @@ pub(crate) fn tab_op(
         T::IsScrollArea => isize::from(x != 0 && !find(x, G::Pane).is_null()),
         // `((Scrollbar*)comp)->SetScrollRect(new Button)` (R6 WON GUI round 51: Scrollbar has no view)
         T::NewScrollRect => {
-            let bar = obj::<crate::barobj::EeWonScrollbar>(comp()?, G::Bar)?;
+            let bar = hobj::<crate::barobj::EeWonScrollbar>(comp()?, G::Bar)?;
             bar.call(crate::barobj::EeWonBarCall::SetPart, 2, crate::compmade::new_button(), 0);
             0
         }
@@ -1601,8 +1587,7 @@ pub(crate) fn body_op(op: crate::cfgbody::EeWonCfgBodyOp, k: isize, x: isize, y:
             if rust.is_null() {
                 return Some(0);
             }
-            // SAFETY: the config's live font's platform font
-            unsafe { crate::platfont::ee_won_plat_font_metric(rust, 0) as isize }
+            crate::platfont::font_metric(rust, 0) as isize
         }
         // the font config's font's descriptor against its own (the face without case), its font fetched from the
         // default window by its descriptor, its descriptor taken from font `x`; the filter's image = its raw
