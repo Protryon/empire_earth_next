@@ -27,7 +27,7 @@ fn the_decal_sets_up_grows_fades_and_ages() {
         ..Default::default()
     };
     // SAFETY (each call): the record is live and only reached through this pointer during the call
-    unsafe {
+    {
         assert_eq!(effect2d(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h, &mut x), 0);
         assert_eq!((r.position, r.bounding_radius), (Ge3DPoint { x: 4.0, y: 5.0, z: 6.0 }, 3.0));
         assert_eq!(effect2d(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h, &mut x), 0);
@@ -75,7 +75,7 @@ fn the_particle_moves_in_the_queue_and_steps_to_the_move() {
         ..Default::default()
     };
     // SAFETY (each call): as above
-    unsafe {
+    {
         assert_eq!(effect2d(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h, &mut x), 0);
         assert_eq!((r.bounding_radius, r.particle.yaw, r.particle.brightness), (3.0, 0.0, 0.5));
         assert_eq!(effect2d(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h, &mut x), 0);
@@ -117,7 +117,7 @@ fn the_damage_controller_draws_and_sets_up_nothing() {
     let mut x = LogRaster::default();
     let g = EeGfxGraphicFacts::default();
     // SAFETY (each call): the record is live and only reached through this pointer during the call
-    unsafe {
+    {
         assert_eq!(effect2d(EeGfxEffect3DOp::Create, &mut r, &g, &mut h, &mut x), 0);
         assert_eq!(effect2d(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h, &mut x), 0);
         assert_eq!(effect2d(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h, &mut x), 10);

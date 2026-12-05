@@ -22,7 +22,7 @@ impl Effect3DHost for Host {
     fn model_height(&mut self) -> f32 {
         0.0
     }
-    fn move_to(&mut self) {
+    fn move_to(&mut self, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
@@ -43,11 +43,11 @@ impl Effect3DHost for Host {
     fn texture(&mut self) -> EeGfxModel {
         std::ptr::null_mut()
     }
-    fn follow_unit(&mut self) {}
+    fn follow_unit(&mut self, _r: &mut EeGfxEffectRecord) {}
     fn model_at(&mut self, _index: u32) -> EeGfxModel {
         std::ptr::null_mut()
     }
-    fn shot_hit(&mut self) {}
+    fn shot_hit(&mut self, _at: Ge3DPoint) {}
     fn beam_start(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -58,7 +58,7 @@ impl Effect3DHost for Host {
         false
     }
     fn place_linked(&mut self, _point: &Ge3DPoint) {}
-    fn tracer_ends(&mut self) -> EeGfxTracerEnds {
+    fn tracer_ends(&mut self, _weapon: u32, _target_point: Ge3DPoint) -> EeGfxTracerEnds {
         self.calls.push("ends".into());
         EeGfxTracerEnds {
             start: Ge3DPoint { x: 1.0, y: 0.0, z: 2.0 },
@@ -66,7 +66,7 @@ impl Effect3DHost for Host {
             has_target: self.target,
         }
     }
-    fn tracer_impact(&mut self) -> i32 {
+    fn tracer_impact(&mut self, _point: Ge3DPoint) -> i32 {
         self.calls.push("impact".into());
         self.impact
     }

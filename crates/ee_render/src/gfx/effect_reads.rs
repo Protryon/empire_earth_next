@@ -448,11 +448,6 @@ pub struct Ask<'a> {
 }
 
 impl Ask<'_> {
-    #[allow(clippy::mut_from_ref)]
-    fn record(&self) -> &mut EeGfxEffectRecord {
-        // SAFETY: the effect's live record; no other reference to it lives during an answer
-        unsafe { &mut *self.refs.record }
-    }
     fn graphic_effect(&self) -> GraphicEffect {
         GraphicEffect(self.refs.graphic_effect as usize)
     }
@@ -702,7 +697,7 @@ impl Ask<'_> {
     /// `EEE3DBlastWave`'s and `EEE3DShield`'s `FollowUnit` (0xe904a): to the unit's first tag point of kind 0x12 in its
     /// scaled location (the orientation kept), else to its location; the record's transformation, then the host's
     /// `move_to`
-    pub fn follow(&self, move_to: impl FnOnce()) {
+    pub fn follow(&self, r: &mut EeGfxEffectRecord, move_to: impl FnOnce(Ge3DPoint)) {
         let c = self.complex_handle();
         let graphic = self.graphic_of(c);
         let t = self.view(c, |c| {
@@ -718,8 +713,8 @@ impl Ask<'_> {
                 None => location,
             }
         });
-        self.record().transformation = t;
-        move_to();
+        r.transformation = t;
+        move_to(Ge3DPoint { x: t.x(), y: t.y(), z: t.z() });
     }
     /// `EEE3DCitizenBeam::Aim` (0xe9606): the unit's first weapon tag point at its frame in its scaled location
     pub fn beam_start(&self) -> Ge3DPoint {
@@ -797,15 +792,13 @@ impl Ask<'_> {
     /// point's model is one), or its tag point of kind 6 (int param 1 is 1), or its stats' default point, to the
     /// target point on the target's location (scaled by the target's scale when the weapon tag point was used) or
     /// the fixed point
-    pub fn tracer_ends(&self) -> EeGfxTracerEnds {
+    pub fn tracer_ends(&self, weapon_tag_point: u32, target_point: Ge3DPoint) -> EeGfxTracerEnds {
         let unit_h = self.complex_handle();
         let graphic = self.graphic_of(self.unit);
         let target = self.target();
         let target_c = if target != 0 { self.view(target, |t| t.complex_unit_handle()) } else { 0 };
         let int1 = self.graphic_effect().fields().mIntParam1;
-        let r = self.record();
-        let weapon = r.tracer.weapon_tag_point as usize;
-        let target_point = r.tracer.target_point;
+        let weapon = weapon_tag_point as usize;
         let (mut from, scale, frame, a, turret) = self.view(unit_h, |c| {
             let p = physical(&c);
             (p.location, p.scale, p.frame, animation(&c), c.handle())
@@ -852,9 +845,9 @@ impl Ask<'_> {
     }
 
     /// The smoke generators' unit (`EEE3DSmokeGenerator::Step`, 0xf9a1b); the damage smoke's (kind 0x2c) whole unit
-    pub fn smoke_unit(&self) -> EeGfxSmokeUnit {
+    pub fn smoke_unit(&self, kind: i32) -> EeGfxSmokeUnit {
         let mut facts = EeGfxSmokeUnit::default();
-        if self.record().kind == 0x2c {
+        if kind == 0x2c {
             let c = self.complex_handle();
             let list = self.graphic_of(self.unit).tag_points(self.view(c, |c| animation(&c)), 0);
             let (location, command) = self.view(c, |c| (physical(&c).location, c.command_type()));
@@ -888,7 +881,7 @@ impl Ask<'_> {
 
     /// The emitter's unit for its step (0xf6417): its death and hit points; followed (the graphic effect's flag 1),
     /// the tag point at its frame in its scaled location (turned by its turret part), else its position
-    pub fn emitter_unit(&self) -> EeGfxEmitterUnit {
+    pub fn emitter_unit(&self, tag_point_idx: u32) -> EeGfxEmitterUnit {
         let mut facts = EeGfxEmitterUnit::default();
         if self.unit == 0 {
             return facts;
@@ -906,7 +899,7 @@ impl Ask<'_> {
             let (p, a) = self.view(c, |c| (physical(&c), animation(&c)));
             let mut t = p.location;
             let list = graphic.tag_points(a, ge.mTagPointKind);
-            let tag = self.record().emitter.tag_point as usize;
+            let tag = tag_point_idx as usize;
             let location;
             match list {
                 Some(list) if ge.mTagPointKind != 0x15 => {

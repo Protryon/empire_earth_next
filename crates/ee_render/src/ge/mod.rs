@@ -32,7 +32,6 @@ pub mod bitmap;
 pub mod bmpobj;
 pub mod cppobj;
 pub mod fbobj;
-pub mod ffi;
 pub mod font;
 pub mod font_ffi;
 pub mod game_hosts;
@@ -73,8 +72,6 @@ pub mod rastobj;
 pub mod smallobj;
 /// `GEInitialize` and `GEShutdown`: the engine's start-up over one-statement C++ shims.
 pub mod startup;
-/// TEST ONLY: the store gate's reads of the arrays' capture.
-pub mod store_capture;
 pub mod surface_px;
 pub mod terrain;
 pub mod terrain_mesh;

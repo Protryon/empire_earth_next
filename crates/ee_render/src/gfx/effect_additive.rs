@@ -52,26 +52,26 @@ impl Default for EeGfxEffectPass {
 ///
 /// # Safety
 /// As `additive`.
-unsafe fn follow_unit<H: Effect3DHost>(r: *mut EeGfxEffectRecord, h: &mut H) {
+fn follow_unit<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H) {
     let scale = h.unit_scale();
     let location = h.unit_location();
     // SAFETY (every access below): the function's contract
-    unsafe {
-        (*r).pass.scale = scale;
-        (*r).transformation = location;
+    {
+        r.pass.scale = scale;
+        r.transformation = location;
     }
-    h.move_to();
+    h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
     let radius = h.unit_model_radius();
-    unsafe { (*r).bounding_radius = radius * (*r).pass.scale };
+    r.bounding_radius = radius * r.pass.scale;
 }
 
 /// The additive pass's virtuals.
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-pub(crate) unsafe fn additive<H: Effect3DHost, R: Raster>(
+pub(crate) fn additive<H: Effect3DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
@@ -82,36 +82,36 @@ pub(crate) unsafe fn additive<H: Effect3DHost, R: Raster>(
         EeGfxEffect3DOp::SetUp => {
             h.load_media();
             let result = h.unit_model_media();
-            unsafe { follow_unit(r, h) };
+            follow_unit(r, h);
             result
         }
         EeGfxEffect3DOp::Queue => {
             let result = h.base_queue();
             if result == 0 {
                 let frame = h.unit_frame();
-                unsafe {
-                    (*r).pass.draw_transformation = (*r).transformation;
-                    (*r).pass.frame = frame.frame;
-                    (*r).pass.model_index = frame.animation;
-                    (*r).pass.draw_scale = (*r).pass.scale;
+                {
+                    r.pass.draw_transformation = r.transformation;
+                    r.pass.frame = frame.frame;
+                    r.pass.model_index = frame.animation;
+                    r.pass.draw_scale = r.pass.scale;
                 }
                 h.queue(3);
             }
             result
         }
-        EeGfxEffect3DOp::DrawPass5 => unsafe { draw(r, g, h, x) },
+        EeGfxEffect3DOp::DrawPass5 => draw(r, g, h, x),
         // after a load: the unit's model and scale
         EeGfxEffect3DOp::Repair => {
             let result = h.unit_model_media();
             let scale = h.unit_scale();
-            unsafe { (*r).pass.scale = scale };
+            r.pass.scale = scale;
             result
         }
         EeGfxEffect3DOp::Step => {
             if g.unit_hit_points == 0 {
                 7
             } else {
-                unsafe { follow_unit(r, h) };
+                follow_unit(r, h);
                 0
             }
         }
@@ -123,14 +123,9 @@ pub(crate) unsafe fn additive<H: Effect3DHost, R: Raster>(
 ///
 /// # Safety
 /// As `additive`.
-unsafe fn draw<H: Effect3DHost, R: Raster>(
-    r: *mut EeGfxEffectRecord,
-    g: &EeGfxGraphicFacts,
-    h: &mut H,
-    x: &mut R,
-) -> i32 {
+fn draw<H: Effect3DHost, R: Raster>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut R) -> i32 {
     // SAFETY (every access below): the function's contract
-    let p = unsafe { (*r).pass };
+    let p = r.pass;
     let model = h.unit_model_at(p.model_index);
     x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
     let fog = x.get_fog();

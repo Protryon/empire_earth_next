@@ -23,7 +23,7 @@ impl Effect3DHost for Host {
     fn model_height(&mut self) -> f32 {
         0.0
     }
-    fn move_to(&mut self) {
+    fn move_to(&mut self, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
@@ -44,12 +44,12 @@ impl Effect3DHost for Host {
         self.calls.push("texture 0".into());
         std::ptr::null_mut()
     }
-    fn follow_unit(&mut self) {}
+    fn follow_unit(&mut self, _r: &mut EeGfxEffectRecord) {}
     fn model_at(&mut self, index: u32) -> EeGfxModel {
         self.calls.push(format!("model {index}"));
         std::ptr::null_mut()
     }
-    fn shot_hit(&mut self) {}
+    fn shot_hit(&mut self, _at: Ge3DPoint) {}
     fn beam_start(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }

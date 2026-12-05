@@ -3,7 +3,7 @@
 //! per-class end-of-file and short-read rules, and the position a failed load leaves, stay exactly the C++'s).
 //! `GERustIO.h` fills the table from an `FSFile&`. Results are the engine's `long` codes, 0 for `kErrorOK`.
 
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::{c_long, c_void};
 
 use ee_base::fs::{CppFile, FsFile, FsWrite};
 
@@ -12,31 +12,6 @@ pub(crate) const OK: c_long = 0;
 /// `kErrorFailed` (`LowLevelEngineCore.h`).
 #[cfg(test)]
 pub(crate) const FAILED: c_long = 9;
-
-/// The typed reads and writes of one `FSFile` (`FSFile::Read(T&)`, `FSFile::Write(const T&)`).
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct EeGeFieldIo {
-    pub file: *mut c_void,
-    pub read_u8: unsafe extern "C" fn(file: *mut c_void, out: *mut u8) -> c_long,
-    pub read_u16: unsafe extern "C" fn(file: *mut c_void, out: *mut u16) -> c_long,
-    pub read_u32: unsafe extern "C" fn(file: *mut c_void, out: *mut u32) -> c_long,
-    pub read_f32: unsafe extern "C" fn(file: *mut c_void, out: *mut f32) -> c_long,
-    pub write_u8: unsafe extern "C" fn(file: *mut c_void, value: u8) -> c_long,
-    pub write_u16: unsafe extern "C" fn(file: *mut c_void, value: u16) -> c_long,
-    pub write_u32: unsafe extern "C" fn(file: *mut c_void, value: u32) -> c_long,
-    pub write_f32: unsafe extern "C" fn(file: *mut c_void, value: f32) -> c_long,
-    /// `Read(char*, length, read)`.
-    pub read_bytes:
-        unsafe extern "C" fn(file: *mut c_void, out: *mut u8, length: c_ulong, read: *mut c_ulong) -> c_long,
-    /// `Write(const char*, length, written)`.
-    pub write_bytes:
-        unsafe extern "C" fn(file: *mut c_void, data: *const u8, length: c_ulong, written: *mut c_ulong) -> c_long,
-    /// `FSFileSpec::GetPosition` (a plain `FSFile` has none: `kErrorFailed`).
-    pub get_position: unsafe extern "C" fn(file: *mut c_void, out: *mut c_long) -> c_long,
-    /// `FSFileSpec::SetPosition(offset, kFileOriginBegin, false)`.
-    pub set_position: unsafe extern "C" fn(file: *mut c_void, offset: c_long) -> c_long,
-}
 
 /// The Rust side of a field stream: what the codecs are written against, so that they test over a byte buffer.
 pub trait FieldIo {
@@ -69,133 +44,58 @@ pub trait FieldIo {
     }
 }
 
-/// A field stream over the C++ table.
-pub struct CppIo(pub EeGeFieldIo);
+/// A field stream over an `FSFile*` (`ee_base::fs::CppFile`). A plain `FSFile` has no position: both position calls
+/// fail (`kErrorFailed`).
+pub struct CppFileIo(pub CppFile);
 
-impl FieldIo for CppIo {
-    fn read_u8(&mut self, out: &mut u8) -> c_long {
-        // SAFETY: the table's functions take its own file and a valid out pointer
-        unsafe { (self.0.read_u8)(self.0.file, out) }
-    }
-    fn read_u16(&mut self, out: &mut u16) -> c_long {
-        // SAFETY: as above
-        unsafe { (self.0.read_u16)(self.0.file, out) }
-    }
-    fn read_u32(&mut self, out: &mut u32) -> c_long {
-        // SAFETY: as above
-        unsafe { (self.0.read_u32)(self.0.file, out) }
-    }
-    fn read_f32(&mut self, out: &mut f32) -> c_long {
-        // SAFETY: as above
-        unsafe { (self.0.read_f32)(self.0.file, out) }
-    }
-    fn write_u8(&mut self, value: u8) -> c_long {
-        // SAFETY: as above
-        unsafe { (self.0.write_u8)(self.0.file, value) }
-    }
-    fn write_u16(&mut self, value: u16) -> c_long {
-        // SAFETY: as above
-        unsafe { (self.0.write_u16)(self.0.file, value) }
-    }
-    fn write_u32(&mut self, value: u32) -> c_long {
-        // SAFETY: as above
-        unsafe { (self.0.write_u32)(self.0.file, value) }
-    }
-    fn write_f32(&mut self, value: f32) -> c_long {
-        // SAFETY: as above
-        unsafe { (self.0.write_f32)(self.0.file, value) }
-    }
-    fn read_bytes(&mut self, out: &mut [u8], read: &mut u32) -> c_long {
-        let mut count = *read as c_ulong;
-        // SAFETY: `out` is valid for its length
-        let status = unsafe { (self.0.read_bytes)(self.0.file, out.as_mut_ptr(), out.len() as c_ulong, &mut count) };
-        *read = count as u32;
-        status
-    }
-    fn write_bytes(&mut self, data: &[u8], written: &mut u32) -> c_long {
-        let mut count = *written as c_ulong;
-        // SAFETY: `data` is valid for its length
-        let status = unsafe { (self.0.write_bytes)(self.0.file, data.as_ptr(), data.len() as c_ulong, &mut count) };
-        *written = count as u32;
-        status
-    }
-    fn get_position(&mut self, out: &mut c_long) -> c_long {
-        // SAFETY: as above
-        unsafe { (self.0.get_position)(self.0.file, out) }
-    }
-    fn set_position(&mut self, offset: c_long) -> c_long {
-        // SAFETY: as above
-        unsafe { (self.0.set_position)(self.0.file, offset) }
+impl CppFileIo {
+    pub fn from_raw(file: *mut c_void) -> Self {
+        Self(CppFile(file))
     }
 }
 
-/// A C++ `FSFile*` as a field stream: each field through the file's virtual `Read`/`Write` (ee_base `CppFile`: the
-/// object's class by its kind). A plain `FSFile` has no position: both position calls fail (`kErrorFailed`).
-pub fn cpp_file_io(file: *mut c_void) -> EeGeFieldIo {
-    unsafe extern "C" fn read_u8(f: *mut c_void, o: *mut u8) -> c_long {
-        // SAFETY: a live C++ file and a valid out pointer (the table's contract)
-        c_long::from(CppFile(f).read_u8(unsafe { &mut *o }))
+impl FieldIo for CppFileIo {
+    fn read_u8(&mut self, out: &mut u8) -> c_long {
+        c_long::from(self.0.read_u8(out))
     }
-    unsafe extern "C" fn read_u16(f: *mut c_void, o: *mut u16) -> c_long {
-        // SAFETY: as above
-        c_long::from(CppFile(f).read_u16(unsafe { &mut *o }))
+    fn read_u16(&mut self, out: &mut u16) -> c_long {
+        c_long::from(self.0.read_u16(out))
     }
-    unsafe extern "C" fn read_u32(f: *mut c_void, o: *mut u32) -> c_long {
-        // SAFETY: as above
-        c_long::from(FsFile::read_u32(&mut CppFile(f), unsafe { &mut *o }))
+    fn read_u32(&mut self, out: &mut u32) -> c_long {
+        c_long::from(FsFile::read_u32(&mut self.0, out))
     }
-    unsafe extern "C" fn read_f32(f: *mut c_void, o: *mut f32) -> c_long {
-        // SAFETY: as above
-        c_long::from(CppFile(f).read_f32(unsafe { &mut *o }))
+    fn read_f32(&mut self, out: &mut f32) -> c_long {
+        c_long::from(self.0.read_f32(out))
     }
-    unsafe extern "C" fn write_u8(f: *mut c_void, v: u8) -> c_long {
-        c_long::from(CppFile(f).write_u8(v))
+    fn write_u8(&mut self, value: u8) -> c_long {
+        c_long::from(self.0.write_u8(value))
     }
-    unsafe extern "C" fn write_u16(f: *mut c_void, v: u16) -> c_long {
-        c_long::from(CppFile(f).write_u16(v))
+    fn write_u16(&mut self, value: u16) -> c_long {
+        c_long::from(self.0.write_u16(value))
     }
-    unsafe extern "C" fn write_u32(f: *mut c_void, v: u32) -> c_long {
-        c_long::from(FsWrite::write_u32(&mut CppFile(f), v))
+    fn write_u32(&mut self, value: u32) -> c_long {
+        c_long::from(FsWrite::write_u32(&mut self.0, value))
     }
-    unsafe extern "C" fn write_f32(f: *mut c_void, v: f32) -> c_long {
-        c_long::from(CppFile(f).write_f32(v))
+    fn write_f32(&mut self, value: f32) -> c_long {
+        c_long::from(self.0.write_f32(value))
     }
-    unsafe extern "C" fn read_bytes(f: *mut c_void, o: *mut u8, n: c_ulong, r: *mut c_ulong) -> c_long {
-        // SAFETY: `o` holds `n` bytes, `r` is valid (the table's contract)
-        unsafe {
-            let (status, read) = CppFile(f).read_text(std::slice::from_raw_parts_mut(o, n as usize));
-            *r = read;
-            c_long::from(status)
-        }
+    #[allow(clippy::unnecessary_cast)]
+    fn read_bytes(&mut self, out: &mut [u8], read: &mut u32) -> c_long {
+        let (status, n) = self.0.read_text(out);
+        *read = n as u32;
+        c_long::from(status)
     }
-    unsafe extern "C" fn write_bytes(f: *mut c_void, d: *const u8, n: c_ulong, w: *mut c_ulong) -> c_long {
-        // SAFETY: `d` holds `n` bytes, `w` is valid (the table's contract)
-        unsafe {
-            let (status, written) = CppFile(f).write_text(std::slice::from_raw_parts(d, n as usize));
-            *w = written;
-            c_long::from(status)
-        }
+    #[allow(clippy::unnecessary_cast)]
+    fn write_bytes(&mut self, data: &[u8], written: &mut u32) -> c_long {
+        let (status, n) = self.0.write_text(data);
+        *written = n as u32;
+        c_long::from(status)
     }
-    unsafe extern "C" fn no_position(_: *mut c_void, _: *mut c_long) -> c_long {
+    fn get_position(&mut self, _out: &mut c_long) -> c_long {
         9
     }
-    unsafe extern "C" fn no_set_position(_: *mut c_void, _: c_long) -> c_long {
+    fn set_position(&mut self, _offset: c_long) -> c_long {
         9
-    }
-    EeGeFieldIo {
-        file,
-        read_u8,
-        read_u16,
-        read_u32,
-        read_f32,
-        write_u8,
-        write_u16,
-        write_u32,
-        write_f32,
-        read_bytes,
-        write_bytes,
-        get_position: no_position,
-        set_position: no_set_position,
     }
 }
 

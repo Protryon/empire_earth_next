@@ -35,36 +35,36 @@ fn alpha_ref(g: &EeGfxGraphicFacts) -> f32 {
 ///
 /// # Safety
 /// As `effect_2d::effect2d`.
-pub unsafe fn decal<H: Effect2DHost, R: Raster>(
+pub fn decal<H: Effect2DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
 ) -> i32 {
     // SAFETY: the function's contract
-    if unsafe { (*r).kind } == EE_GFX_EFFECT_KIND_PARTICLE_2D {
-        return unsafe { particle(op, r, g, h, x) };
+    if r.kind == EE_GFX_EFFECT_KIND_PARTICLE_2D {
+        return particle(op, r, g, h, x);
     }
     // SAFETY (every access below): the function's contract; no reference to the record lives across a host call
     match op {
         // 0xdeb58: the media, the effect at its transformation's position, the effect's size as its radius
         EeGfxEffect3DOp::SetUp => {
             let res = h.object_media();
-            unsafe {
-                let t = (*r).ambient.transformation;
-                (*r).position = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
+            {
+                let t = r.ambient.transformation;
+                r.position = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
             }
-            h.move_to_point();
-            unsafe { (*r).bounding_radius = g.size };
+            h.move_to_point(r.position);
+            r.bounding_radius = g.size;
             res
         }
         // 0xdeab2: the age and size for the draw (flag 2: growing over the first tenth of life), render queue 0
         EeGfxEffect3DOp::Queue => {
             let res = h.base_queue();
             if res == 0 {
-                unsafe {
-                    let a = &mut (*r).ambient;
+                {
+                    let a = &mut r.ambient;
                     a.draw_age = a.age;
                     a.draw_size = if g.flag2 && a.age < 0.1 { (a.age * 10.0) * a.size } else { a.size };
                 }
@@ -74,7 +74,7 @@ pub unsafe fn decal<H: Effect2DHost, R: Raster>(
         }
         // 0xdebba: flat on the ground, fading over the last fifth of life; nothing while hidden
         EeGfxEffect3DOp::DrawPass2 => {
-            let a = unsafe { (*r).ambient };
+            let a = r.ambient;
             if a.hidden != 0.0 {
                 return 0;
             }
@@ -86,7 +86,7 @@ pub unsafe fn decal<H: Effect2DHost, R: Raster>(
             0
         }
         // 0xdee2b: aged by the tick over the duration; 7 once over
-        EeGfxEffect3DOp::Step => unsafe { ambient_step(&mut *r, g.tick_seconds, g.duration) },
+        EeGfxEffect3DOp::Step => ambient_step(r, g.tick_seconds, g.duration),
         _ => 0,
     }
 }
@@ -95,9 +95,9 @@ pub unsafe fn decal<H: Effect2DHost, R: Raster>(
 ///
 /// # Safety
 /// As `decal`.
-unsafe fn particle<H: Effect2DHost, R: Raster>(
+fn particle<H: Effect2DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
@@ -107,9 +107,9 @@ unsafe fn particle<H: Effect2DHost, R: Raster>(
         // 0xe4b47: the size as the radius, age 0, a random turn (int param 1 of 0) and brightness, the media
         EeGfxEffect3DOp::SetUp => {
             let s = EeGfxParticleSetUp { int_param1: g.int_param1, param2: g.param2, param3: g.param3 };
-            unsafe {
-                (*r).bounding_radius = g.size;
-                particle_set_up(&mut *r, &s);
+            {
+                r.bounding_radius = g.size;
+                particle_set_up(r, &s);
             }
             h.object_media()
         }
@@ -117,9 +117,9 @@ unsafe fn particle<H: Effect2DHost, R: Raster>(
         EeGfxEffect3DOp::Queue => {
             let mut res = h.base_queue();
             if res == 0 {
-                let tick = h.particle_tick();
+                let tick = h.particle_tick(r.position);
                 let ground = h.particle_ground();
-                res = unsafe { particle_update(&mut *r, &tick, &mut Ground(&ground)) };
+                res = particle_update(r, &tick, &mut Ground(&ground));
                 if res == 0 {
                     h.queue(4);
                 }
@@ -129,7 +129,7 @@ unsafe fn particle<H: Effect2DHost, R: Raster>(
         // 0xe5078: a sprite in the effect's colour from the start size to the size, fading with age (flag 1: glowing,
         // else blended)
         EeGfxEffect3DOp::DrawPass6 => {
-            let p = unsafe { (*r).particle };
+            let p = r.particle;
             let color = EeGfxColor { red: g.param5, green: g.param6, blue: g.param7 };
             let size = (g.size - g.start_size) * p.draw_age + g.start_size;
             let kind = if g.flag1 { EE_GFX_SPRITE_GLOW } else { EE_GFX_SPRITE_BLENDED };
@@ -147,12 +147,12 @@ unsafe fn particle<H: Effect2DHost, R: Raster>(
         }
         // 0xe520d: 7 once its duration is over; else at the position the move left
         EeGfxEffect3DOp::Step => {
-            let now = h.particle_tick().now;
+            let now = h.particle_tick(r.position).now;
             let mut moved = false;
-            let res = unsafe { particle_step(&mut *r, now, &mut moved) };
+            let res = particle_step(r, now, &mut moved);
             if moved {
-                unsafe { (*r).position = (*r).particle.draw_position };
-                h.move_to_point();
+                r.position = r.particle.draw_position;
+                h.move_to_point(r.position);
             }
             res
         }
@@ -182,7 +182,7 @@ pub fn decal_file<H: Effect2DHost, F: EffectFile>(
         let res = load_particle(r, f, major, minor, &mut loaded);
         if loaded {
             r.particle.draw_position = r.position;
-            r.particle.duration = h.particle_tick().duration as i32 as f32;
+            r.particle.duration = h.particle_tick(r.position).duration as i32 as f32;
         }
         return res;
     }

@@ -61,38 +61,33 @@ impl<H: Effect3DHost> SmokeHost for Smoke<'_, H> {
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-pub unsafe fn smoke<H: Effect3DHost>(
-    op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
-    g: &EeGfxGraphicFacts,
-    h: &mut H,
-) -> i32 {
+pub fn smoke<H: Effect3DHost>(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) -> i32 {
     // SAFETY (every access below): the function's contract; no reference to the record is kept across a host call
     match op {
         // 0x4f98b4: at a fixed point (the C++ put it in the record's `aged.location`)
         EeGfxEffect3DOp::CreateAt => {
-            unsafe {
-                let p = (*r).aged.location;
+            {
+                let p = r.aged.location;
                 let mut t = identity();
                 t.m[0][3] = p.x;
                 t.m[1][3] = p.y;
                 t.m[2][3] = p.z;
-                (*r).transformation = t;
+                r.transformation = t;
             }
-            h.move_to();
+            h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
             OK
         }
         // 0x4ebc56: the destruction smoke's lines; the others set up nothing
         EeGfxEffect3DOp::SetUp => {
-            if unsafe { (*r).kind } != EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE {
+            if r.kind != EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE {
                 return OK;
             }
             let s = EeGfxSmokeSetUp { param1: g.param1, param2: g.param2, int_param1: g.int_param1 };
-            smoke_set_up(unsafe { &*r }, &s, &mut Smoke(h))
+            smoke_set_up(&*r, &s, &mut Smoke(h))
         }
         // 0x4f9a1b: the puffs (the damage smoke's 0xea75c at its unit's tag points)
         EeGfxEffect3DOp::Step => {
-            let u = h.smoke_unit();
+            let u = h.smoke_unit(r.kind);
             let t = EeGfxSmokeTick {
                 tick_seconds: g.tick_seconds,
                 tick_time: g.tick_time,
@@ -109,7 +104,7 @@ pub unsafe fn smoke<H: Effect3DHost>(
                 has_tag_points: u.has_tag_points,
                 tag_point_count: u.tag_point_count,
             };
-            smoke_step(unsafe { &mut *r }, &t, &mut Smoke(h))
+            smoke_step(r, &t, &mut Smoke(h))
         }
         // nothing to draw (ICF-folded into 0x1020dc)
         EeGfxEffect3DOp::Queue => 10,
@@ -137,7 +132,7 @@ mod tests {
         fn model_height(&mut self) -> f32 {
             0.0
         }
-        fn move_to(&mut self) {
+        fn move_to(&mut self, _at: Ge3DPoint) {
             self.calls.push("move".into());
         }
         fn create_line(&mut self, s: &Ge3DPoint, d: &GeVector, l: u32) {
@@ -156,11 +151,11 @@ mod tests {
         fn texture(&mut self) -> EeGfxModel {
             std::ptr::null_mut()
         }
-        fn follow_unit(&mut self) {}
+        fn follow_unit(&mut self, _r: &mut EeGfxEffectRecord) {}
         fn model_at(&mut self, _index: u32) -> EeGfxModel {
             std::ptr::null_mut()
         }
-        fn shot_hit(&mut self) {}
+        fn shot_hit(&mut self, _at: Ge3DPoint) {}
         fn beam_start(&mut self) -> Ge3DPoint {
             Ge3DPoint::default()
         }
@@ -171,7 +166,7 @@ mod tests {
             false
         }
         fn place_linked(&mut self, _point: &Ge3DPoint) {}
-        fn smoke_unit(&mut self) -> EeGfxSmokeUnit {
+        fn smoke_unit(&mut self, _kind: i32) -> EeGfxSmokeUnit {
             self.unit
         }
         fn smoke_tag_point(&mut self, i: u32) -> Ge3DPoint {

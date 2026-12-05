@@ -86,9 +86,9 @@ fn ground<H: Effect3DHost>(h: &mut H) -> crate::gfx::ffi_effect::EeGfxParticleGr
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-unsafe fn position(r: *const EeGfxEffectRecord) -> Ge3DPoint {
+fn position(r: &EeGfxEffectRecord) -> Ge3DPoint {
     // SAFETY: the function's contract
-    let t = unsafe { (*r).transformation };
+    let t = r.transformation;
     Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] }
 }
 
@@ -96,14 +96,14 @@ unsafe fn position(r: *const EeGfxEffectRecord) -> Ge3DPoint {
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-unsafe fn place<H: Effect3DHost>(r: *mut EeGfxEffectRecord, h: &mut H, p: Ge3DPoint) {
+fn place<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, p: Ge3DPoint) {
     let mut t = identity();
     t.m[0][3] = p.x;
     t.m[1][3] = p.y;
     t.m[2][3] = p.z;
     // SAFETY: the function's contract
-    unsafe { (*r).transformation = t };
-    h.move_to();
+    r.transformation = t;
+    h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
 }
 
 /// The emitter's lines through the host (`CreateLineEffect` of the graphic effect's linked effect 1).
@@ -119,9 +119,9 @@ impl<H: Effect3DHost> EmitterHost for Lines<'_, H> {
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-unsafe fn particle<H: Effect3DHost, R: Raster>(
+fn particle<H: Effect3DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
@@ -131,11 +131,11 @@ unsafe fn particle<H: Effect3DHost, R: Raster>(
         // 0x4f4d77 / 0x4f4e27: at the point or the line's start (the C++ put it in the record's `aged.location`, the
         // line's direction in the velocity), the game clock, the graphic effect's duration
         EeGfxEffect3DOp::CreateAt | EeGfxEffect3DOp::CreateLine => {
-            let p = unsafe { (*r).aged.location };
-            unsafe { place(r, h, p) };
+            let p = r.aged.location;
+            place(r, h, p);
             let now = h.particle_tick(&p).now;
-            unsafe {
-                let s = &mut (*r).particle;
+            {
+                let s = &mut r.particle;
                 s.draw_position = p;
                 s.last_time = now;
                 s.duration = g.duration as f32;
@@ -145,9 +145,9 @@ unsafe fn particle<H: Effect3DHost, R: Raster>(
         // 0x4f4f56: the turn and brightness, the radius, the media
         EeGfxEffect3DOp::SetUp => {
             let s = EeGfxParticleSetUp { int_param1: g.int_param1, param2: g.param2, param3: g.param3 };
-            unsafe {
-                particle_set_up(&mut *r, &s);
-                (*r).bounding_radius = g.size;
+            {
+                particle_set_up(r, &s);
+                r.bounding_radius = g.size;
             }
             h.load_media()
         }
@@ -155,26 +155,26 @@ unsafe fn particle<H: Effect3DHost, R: Raster>(
         EeGfxEffect3DOp::Queue => {
             let mut res = h.base_queue();
             if res == OK {
-                let p = unsafe { position(r) };
+                let p = position(r);
                 let tick = h.particle_tick(&p);
                 let table = ground(h);
-                res = unsafe { particle_update(&mut *r, &tick, &mut Ground(&table)) };
+                res = particle_update(r, &tick, &mut Ground(&table));
                 if res == OK {
                     h.queue(4);
                 }
             }
             res
         }
-        EeGfxEffect3DOp::DrawPass6 => unsafe { particle_draw(r, g, h, x) },
+        EeGfxEffect3DOp::DrawPass6 => particle_draw(r, g, h, x),
         // 0x4f588d: 7 once outlived; the moved position applied
         EeGfxEffect3DOp::Step => {
-            let p = unsafe { position(r) };
+            let p = position(r);
             let now = h.particle_tick(&p).now;
             let mut moved = false;
-            let res = unsafe { particle_step(&mut *r, now, &mut moved) };
+            let res = particle_step(r, now, &mut moved);
             if moved {
-                let q = unsafe { (*r).particle.draw_position };
-                unsafe { place(r, h, q) };
+                let q = r.particle.draw_position;
+                place(r, h, q);
             }
             res
         }
@@ -188,14 +188,14 @@ unsafe fn particle<H: Effect3DHost, R: Raster>(
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-unsafe fn particle_draw<H: Effect3DHost, R: Raster>(
-    r: *mut EeGfxEffectRecord,
+fn particle_draw<H: Effect3DHost, R: Raster>(
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
 ) -> i32 {
     // SAFETY: the function's contract
-    let p = unsafe { (*r).particle };
+    let p = r.particle;
     let model = h.model();
     let color = EeGfxColor { red: g.param5, green: g.param6, blue: g.param7 };
     let size = (g.size - g.start_size) * p.draw_age + g.start_size;
@@ -239,18 +239,13 @@ unsafe fn particle_draw<H: Effect3DHost, R: Raster>(
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-unsafe fn emitter<H: Effect3DHost>(
-    op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
-    g: &EeGfxGraphicFacts,
-    h: &mut H,
-) -> i32 {
+fn emitter<H: Effect3DHost>(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) -> i32 {
     // SAFETY (every access below): the function's contract; no reference to the record is kept across a host call
     match op {
         // 0x4f5dd7 / 0x4f5e82: at the point or the line's start (the C++ put the line's direction in the velocity)
         EeGfxEffect3DOp::CreateAt | EeGfxEffect3DOp::CreateLine => {
-            let p = unsafe { (*r).aged.location };
-            unsafe { place(r, h, p) };
+            let p = r.aged.location;
+            place(r, h, p);
             OK
         }
         // 0x4f5f23: on the unit (the C++ places it)
@@ -260,15 +255,15 @@ unsafe fn emitter<H: Effect3DHost>(
         }
         // 0x4f634b: the timers
         EeGfxEffect3DOp::SetUp => {
-            unsafe {
-                (*r).emitter.time = 0.0;
-                (*r).emitter.emit_time = 0.0;
+            {
+                r.emitter.time = 0.0;
+                r.emitter.emit_time = 0.0;
             }
             OK
         }
         // nothing to draw (ICF-folded into 0x1020dc)
         EeGfxEffect3DOp::Queue => 10,
-        EeGfxEffect3DOp::Step => unsafe { emitter_step(r, g, h) },
+        EeGfxEffect3DOp::Step => emitter_step(r, g, h),
         _ => OK,
     }
 }
@@ -278,18 +273,18 @@ unsafe fn emitter<H: Effect3DHost>(
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-unsafe fn emitter_step<H: Effect3DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) -> i32 {
+fn emitter_step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) -> i32 {
     // SAFETY (every access below): the function's contract
-    let delta = unsafe { emitter_begin(&mut *r, g.tick_seconds) };
+    let delta = emitter_begin(r, g.tick_seconds);
     let seconds = delta / 1000.0;
     let mut location = Ge3DPoint::default();
     let mut transformation = identity();
     let mut res;
-    let unit = h.emitter_unit();
-    let time = |r: *mut EeGfxEffectRecord| unsafe { (*r).emitter.time };
-    let over = |r: *mut EeGfxEffectRecord| (g.duration as f32) < time(r);
+    let unit = h.emitter_unit(r.emitter.tag_point);
+    let time = |r: &mut EeGfxEffectRecord| r.emitter.time;
+    let over = |r: &mut EeGfxEffectRecord| (g.duration as f32) < time(r);
     // `Move` (0x4f60f5): drag, gravity, wind and rise; a bounce off the terrain (7 off the map with it)
-    let step = |r: *mut EeGfxEffectRecord, h: &mut H, out: &mut Ge3DPoint| {
+    let step = |r: &mut EeGfxEffectRecord, h: &mut H, out: &mut Ge3DPoint| {
         let wind = h.particle_tick(out).wind;
         let m = EeGfxEmitterMove {
             wind,
@@ -301,7 +296,7 @@ unsafe fn emitter_step<H: Effect3DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGrap
             flag2: g.flag2,
         };
         let table = ground(h);
-        unsafe { emitter_move(&mut *r, seconds, &m, &mut Ground(&table), out) }
+        emitter_move(r, seconds, &m, &mut Ground(&table), out)
     };
     if unit.has_unit && unit.complex {
         if g.flag1 {
@@ -310,7 +305,7 @@ unsafe fn emitter_step<H: Effect3DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGrap
             res = unit.follow_result;
         } else {
             res = step(r, h, &mut location);
-            transformation = unsafe { (*r).transformation };
+            transformation = r.transformation;
         }
         if g.flag2 {
             if unit.dead {
@@ -325,7 +320,7 @@ unsafe fn emitter_step<H: Effect3DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGrap
         }
     } else if unit.has_unit {
         if g.flag1 {
-            location = unsafe { position(r) };
+            location = position(r);
             res = OK;
         } else {
             res = step(r, h, &mut location);
@@ -351,9 +346,9 @@ unsafe fn emitter_step<H: Effect3DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGrap
         transformation.m[0][3] = location.x;
         transformation.m[1][3] = location.y;
         transformation.m[2][3] = location.z;
-        unsafe { (*r).transformation = transformation };
-        h.move_to();
-        let first = unsafe { !(*r).emitter.stepped };
+        r.transformation = transformation;
+        h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+        let first = !r.emitter.stepped;
         h.emitter_sound(&location, first);
         let b = EeGfxEmitterBurst {
             count: g.int_param3 as u32,
@@ -368,9 +363,9 @@ unsafe fn emitter_step<H: Effect3DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGrap
             int_param1: g.int_param1,
             int_param2: g.int_param2,
         };
-        res = unsafe { on_burst(r, delta, location, &transformation, &b, res, h) };
+        res = on_burst(r, delta, location, &transformation, &b, res, h);
     }
-    unsafe { (*r).emitter.stepped = true };
+    r.emitter.stepped = true;
     res
 }
 
@@ -378,8 +373,8 @@ unsafe fn emitter_step<H: Effect3DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGrap
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-unsafe fn on_burst<H: Effect3DHost>(
-    r: *mut EeGfxEffectRecord,
+fn on_burst<H: Effect3DHost>(
+    r: &mut EeGfxEffectRecord,
     delta: f32,
     location: Ge3DPoint,
     transformation: &GeTransformation,
@@ -387,21 +382,16 @@ unsafe fn on_burst<H: Effect3DHost>(
     res: i32,
     h: &mut H,
 ) -> i32 {
-    // SAFETY: the function's contract; the copy is the only reference while the burst runs
-    let mut local = unsafe { r.read() };
-    let out = emitter_burst(&mut local, delta, location, transformation, b, res, &mut Lines(h));
-    // SAFETY: as above
-    unsafe { (*r).emitter = local.emitter };
-    out
+    emitter_burst(r, delta, location, transformation, b, res, &mut Lines(h))
 }
 
 /// The marching line's virtuals.
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-unsafe fn march<H: Effect3DHost, R: Raster>(
+fn march<H: Effect3DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
@@ -410,9 +400,9 @@ unsafe fn march<H: Effect3DHost, R: Raster>(
     match op {
         // 0x4f38a4: the timers, the graphic object's media
         EeGfxEffect3DOp::SetUp => {
-            unsafe {
-                (*r).march.cc = 0.0;
-                (*r).march.time = 0.0;
+            {
+                r.march.cc = 0.0;
+                r.march.time = 0.0;
             }
             h.march_media();
             OK
@@ -426,11 +416,11 @@ unsafe fn march<H: Effect3DHost, R: Raster>(
         EeGfxEffect3DOp::Queue => {
             let res = h.effect_queue();
             if res == OK {
-                let (from, to) = unsafe { ((*r).march.from, (*r).march.to) };
+                let (from, to) = (r.march.from, r.march.to);
                 let ends = h.march_ends(&from, &to);
-                unsafe {
-                    (*r).march.draw_from = ends[0];
-                    (*r).march.draw_to = ends[1];
+                {
+                    r.march.draw_from = ends[0];
+                    r.march.draw_to = ends[1];
                 }
                 h.queue(2);
             }
@@ -439,7 +429,7 @@ unsafe fn march<H: Effect3DHost, R: Raster>(
         // 0x4f3c68: a screen line between the projected ends, opaque to 0.3, without fog, depth test only
         EeGfxEffect3DOp::DrawPass4 => {
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-            let (from, to) = unsafe { ((*r).march.draw_from, (*r).march.draw_to) };
+            let (from, to) = (r.march.draw_from, r.march.draw_to);
             let start = x.screen_point(&from);
             let end = x.screen_point(&to);
             let fog = x.get_fog();
@@ -459,9 +449,9 @@ unsafe fn march<H: Effect3DHost, R: Raster>(
         }
         // 0x4f4068: 7 once a set duration is up
         EeGfxEffect3DOp::Step => {
-            let time = unsafe {
-                (*r).march.time += g.tick_time;
-                (*r).march.time
+            let time = {
+                r.march.time += g.tick_time;
+                r.march.time
             };
             if time >= g.duration as f32 && g.duration != 0 {
                 ENDED
@@ -477,18 +467,18 @@ unsafe fn march<H: Effect3DHost, R: Raster>(
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-pub unsafe fn particles<H: Effect3DHost, R: Raster>(
+pub fn particles<H: Effect3DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
 ) -> i32 {
     // SAFETY: the function's contract
-    match unsafe { (*r).kind } {
-        EE_GFX_EFFECT_KIND_PARTICLE_3D => unsafe { particle(op, r, g, h, x) },
-        EE_GFX_EFFECT_KIND_EMITTER => unsafe { emitter(op, r, g, h) },
-        _ => unsafe { march(op, r, g, h, x) },
+    match r.kind {
+        EE_GFX_EFFECT_KIND_PARTICLE_3D => particle(op, r, g, h, x),
+        EE_GFX_EFFECT_KIND_EMITTER => emitter(op, r, g, h),
+        _ => march(op, r, g, h, x),
     }
 }
 

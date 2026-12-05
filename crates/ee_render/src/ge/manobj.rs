@@ -648,16 +648,6 @@ pub unsafe extern "C" fn ee_ge_modman_dump(p: *mut EeGeModelManager, file: *mut 
     unsafe { EeGeModelManager::dump(p, file as usize) }
 }
 
-/// `GetMemoryFootprint`.
-///
-/// # Safety
-/// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_modman_footprint(p: *mut EeGeModelManager) -> c_ulong {
-    // SAFETY: the caller's contract
-    unsafe { mm(p).footprint }
-}
-
 /// `LoadModel(name, shared)`: `shared` the frames the model shares (the original's `std::map<unsigned long, long>`).
 ///
 /// # Safety

@@ -9,7 +9,6 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_orbit::EeGfxOrbitals;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
-use crate::gfx::effect_sprite::EeGfxEffectSprite;
 use crate::gfx::effect_state::{EeGfxEffectRecord, EffectFile, OK};
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{Raster, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_AND_WRITE};
@@ -17,26 +16,17 @@ use crate::gfx::raster::{Raster, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_T
 /// `kEffect2DVortex`.
 pub const EE_GFX_EFFECT_KIND_VORTEX: i32 = 0x31;
 
-/// The record's sprite state.
-///
-/// # Safety
-/// `r` is a live record; the reference does not live across a host call.
-unsafe fn sp<'a>(r: *mut EeGfxEffectRecord) -> &'a mut EeGfxEffectSprite {
-    // SAFETY: the function's contract
-    unsafe { &mut (*r).sprite }
-}
-
 /// The record's orbitals (made on first use).
 ///
 /// # Safety
 /// As `sp`.
-unsafe fn orbitals<'a>(r: *mut EeGfxEffectRecord) -> &'a mut EeGfxOrbitals {
+fn orbitals<'a>(r: &mut EeGfxEffectRecord) -> &'a mut EeGfxOrbitals {
     // SAFETY: the function's contract; the list is the record's own Box, freed with it
     unsafe {
-        if (*r).orbit.orbitals.is_null() {
-            (*r).orbit.orbitals = Box::into_raw(Box::default());
+        if r.orbit.orbitals.is_null() {
+            r.orbit.orbitals = Box::into_raw(Box::default());
         }
-        &mut *(*r).orbit.orbitals
+        &mut *r.orbit.orbitals
     }
 }
 
@@ -44,9 +34,9 @@ unsafe fn orbitals<'a>(r: *mut EeGfxEffectRecord) -> &'a mut EeGfxOrbitals {
 ///
 /// # Safety
 /// As `effect_2d::effect2d`.
-pub unsafe fn vortex<H: Effect2DHost, R: Raster>(
+pub fn vortex<H: Effect2DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
@@ -55,23 +45,23 @@ pub unsafe fn vortex<H: Effect2DHost, R: Raster>(
     match op {
         // 0xe777f at the point (the C++ put it in `start`): age 0, frame 0, no orbitals
         EeGfxEffect3DOp::CreateAt => {
-            unsafe {
-                let p = sp(r).start;
-                sp(r).start = Ge3DPoint::default();
-                (*r).position = p;
+            {
+                let p = r.sprite.start;
+                r.sprite.start = Ge3DPoint::default();
+                r.position = p;
             }
-            h.move_to_point();
+            h.move_to_point(r.position);
             0
         }
         // 0xe790f: the media at age 0 and spin 0.1; the radius
         EeGfxEffect3DOp::SetUp => {
             let res = h.object_media();
-            unsafe {
-                let s = sp(r);
+            {
+                let s = &mut r.sprite;
                 s.age = 0.0;
                 s.angle = 0.1;
                 s.draw_angle = 0.1;
-                (*r).bounding_radius = g.size;
+                r.bounding_radius = g.size;
             }
             res
         }
@@ -79,12 +69,12 @@ pub unsafe fn vortex<H: Effect2DHost, R: Raster>(
         EeGfxEffect3DOp::Queue => {
             let res = h.base_queue();
             if res == 0 {
-                unsafe {
-                    let s = sp(r);
+                {
+                    let s = &mut r.sprite;
                     s.draw_frame = s.frame;
                     s.draw_age = s.age;
                     s.draw_angle = s.angle;
-                    s.draw_position = (*r).position;
+                    s.draw_position = r.position;
                 }
                 h.queue(3);
             }
@@ -98,7 +88,7 @@ pub unsafe fn vortex<H: Effect2DHost, R: Raster>(
             x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
             x.set_shading_source(0);
             x.lighting(EeGfxLighting::Unit);
-            let s = unsafe { *sp(r) };
+            let s = r.sprite;
             let mut t = GeTransformation::IDENTITY;
             t.m[0][3] = s.draw_position.x;
             t.m[1][3] = s.draw_position.y;
@@ -106,9 +96,9 @@ pub unsafe fn vortex<H: Effect2DHost, R: Raster>(
             x.model_transform(model, &t);
             x.model_frame(model, s.draw_frame);
             x.model_scale(model, g.size);
-            let count = unsafe { (*r).orbit.count };
+            let count = r.orbit.count;
             for i in 0..count.max(0) as usize {
-                let (orbital, angle) = unsafe {
+                let (orbital, angle) = {
                     let o = orbitals(r);
                     (o.list[i].model, o.angles[i])
                 };
@@ -128,8 +118,8 @@ pub unsafe fn vortex<H: Effect2DHost, R: Raster>(
         }
         // 0xe7c57: ages and spins; follows a unit with a complex unit; the orbitals turn; 7 once over
         EeGfxEffect3DOp::Step => {
-            let age = unsafe {
-                let s = sp(r);
+            let age = {
+                let s = &mut r.sprite;
                 s.age += g.tick_time / g.duration as f32;
                 s.angle += g.param1 * g.tick_time;
                 if s.angle > 1.0 {
@@ -142,12 +132,12 @@ pub unsafe fn vortex<H: Effect2DHost, R: Raster>(
             }
             if g.has_unit && h.has_complex() {
                 let l = h.unit_location();
-                unsafe { (*r).position = Ge3DPoint { x: l.m[0][3], y: l.m[1][3], z: l.m[2][3] } };
-                h.move_to_point();
+                r.position = Ge3DPoint { x: l.m[0][3], y: l.m[1][3], z: l.m[2][3] };
+                h.move_to_point(r.position);
             }
-            let count = unsafe { (*r).orbit.count };
+            let count = r.orbit.count;
             for i in 0..count.max(0) as usize {
-                unsafe { orbitals(r).list[i].update(g.tick_seconds) };
+                orbitals(r).list[i].update(g.tick_seconds);
             }
             0
         }
@@ -162,9 +152,7 @@ pub fn vortex_file<H: Effect2DHost, F: EffectFile>(load: bool, r: &mut EeGfxEffe
         h.object_media();
         let count = h.orbital_count();
         r.orbit.count = count as i32;
-        let rp: *mut EeGfxEffectRecord = r;
-        // SAFETY: `r` is live and the list its own; the host's orbital calls do not reach the record
-        let o = unsafe { orbitals(rp) };
+        let o = orbitals(r);
         o.angles.resize(count as usize, 0.0);
         for i in 0..count {
             o.list.push(h.orbital(i));

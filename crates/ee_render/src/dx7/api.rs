@@ -14,7 +14,9 @@ pub(crate) const GXERR_SURFACEBUSY: i32 = (0x8876_0000u32 | 430) as i32;
 pub(crate) const GXERR_SURFACELOST: i32 = (0x8876_0000u32 | 450) as i32;
 pub(crate) const GXERR_WASSTILLDRAWING: i32 = (0x8876_0000u32 | 540) as i32;
 pub(crate) const GXERR_NOTLOCKED: i32 = (0x8876_0000u32 | 584) as i32;
+#[cfg(test)]
 pub(crate) const GXENUMRET_CANCEL: i32 = 0;
+#[cfg(test)]
 pub(crate) const GXENUMRET_OK: i32 = 1;
 
 // ESError (lle/LowLevelEngineCore.h)

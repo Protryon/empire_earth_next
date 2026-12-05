@@ -162,7 +162,7 @@ pub struct EeGfxEffect3DHost {
     /// models)
     pub refs: crate::gfx::effect_reads::EeGfxEffectRefs,
     /// `MoveToTransformation(mTransformation)` (the region)
-    pub move_to: extern "C" fn(context: *mut c_void),
+    pub move_to: extern "C" fn(context: *mut c_void, at: Ge3DPoint),
     /// `gEffectManager->CreateLineEffect` from `start` along `direction` with linked effect 1 or 2
     pub create_line:
         extern "C" fn(context: *mut c_void, start: *const Ge3DPoint, direction: *const GeVector, linked: u32),
@@ -174,7 +174,7 @@ pub struct EeGfxEffect3DHost {
     pub load_media: extern "C" fn(context: *mut c_void) -> i32,
     /// a tracer's end: its graphic effect's linked effect 1 placed at the effect's position, then the unit's
     /// `UnitDamaged` (each when there is one)
-    pub shot_hit: extern "C" fn(context: *mut c_void),
+    pub shot_hit: extern "C" fn(context: *mut c_void, at: Ge3DPoint),
     /// the graphic effect's linked effect 1 placed at `point` (`CreatePlacedEffect`), when there is one
     pub place_linked: extern "C" fn(context: *mut c_void, point: *const Ge3DPoint),
     /// the unit's model is the effect's second model (`mUnit->GetModel()`); its `LoadMedia`
@@ -202,7 +202,7 @@ pub struct EeGfxEffect3DHost {
     pub queue_screen: extern "C" fn(context: *mut c_void, index: u32),
     /// the tracer beam's impact: the linked effect 1 placed at the target point on the target unit (or at the fixed
     /// point); the placement's result
-    pub tracer_impact: extern "C" fn(context: *mut c_void) -> i32,
+    pub tracer_impact: extern "C" fn(context: *mut c_void, point: Ge3DPoint) -> i32,
     /// the tracer beam's hit: the target unit's class's `UnitDamaged`
     pub tracer_hit: extern "C" fn(context: *mut c_void),
     /// the tracer beam's target as its saved id (`Load`: `RepairPointers` resolves it)
@@ -260,16 +260,16 @@ pub struct EeGfxEffect3DHost {
 pub trait Effect3DHost {
     fn unit_position(&mut self) -> Ge3DPoint;
     fn model_height(&mut self) -> f32;
-    fn move_to(&mut self);
+    fn move_to(&mut self, at: Ge3DPoint);
     fn create_line(&mut self, start: &Ge3DPoint, direction: &GeVector, linked: u32);
     fn base_queue(&mut self) -> i32;
     fn queue(&mut self, index: u32);
     fn load_media(&mut self) -> i32;
     fn model(&mut self) -> EeGfxModel;
     fn texture(&mut self) -> EeGfxModel;
-    fn follow_unit(&mut self);
+    fn follow_unit(&mut self, r: &mut EeGfxEffectRecord);
     fn model_at(&mut self, index: u32) -> EeGfxModel;
-    fn shot_hit(&mut self);
+    fn shot_hit(&mut self, at: Ge3DPoint);
     fn beam_start(&mut self) -> Ge3DPoint;
     fn beam_unit(&mut self) -> EeGfxBeamUnit;
     fn beam_hidden(&mut self) -> bool;
@@ -383,10 +383,10 @@ pub trait Effect3DHost {
     }
     fn queue_screen(&mut self, _index: u32) {}
     /// the tests' hosts that make no tracer beam aim from the origin to the origin, without a target
-    fn tracer_ends(&mut self) -> EeGfxTracerEnds {
+    fn tracer_ends(&mut self, _weapon: u32, _target_point: Ge3DPoint) -> EeGfxTracerEnds {
         EeGfxTracerEnds::default()
     }
-    fn tracer_impact(&mut self) -> i32 {
+    fn tracer_impact(&mut self, _point: Ge3DPoint) -> i32 {
         0
     }
     fn tracer_hit(&mut self) {}
@@ -427,7 +427,7 @@ pub trait Effect3DHost {
     fn ground_point(&mut self, point: &Ge3DPoint) -> Ge3DPoint {
         *point
     }
-    fn smoke_unit(&mut self) -> EeGfxSmokeUnit {
+    fn smoke_unit(&mut self, _kind: i32) -> EeGfxSmokeUnit {
         EeGfxSmokeUnit::default()
     }
     fn smoke_tag_point(&mut self, _index: u32) -> Ge3DPoint {
@@ -463,7 +463,7 @@ pub trait Effect3DHost {
         0
     }
     fn emitter_place(&mut self) {}
-    fn emitter_unit(&mut self) -> EeGfxEmitterUnit {
+    fn emitter_unit(&mut self, _tag_point: u32) -> EeGfxEmitterUnit {
         EeGfxEmitterUnit::default()
     }
     fn emitter_sound(&mut self, _location: &Ge3DPoint, _first: bool) {}
@@ -497,8 +497,8 @@ impl Effect3DHost for &EeGfxEffect3DHost {
     fn model_height(&mut self) -> f32 {
         self.ask().model_height()
     }
-    fn move_to(&mut self) {
-        (self.move_to)(self.context)
+    fn move_to(&mut self, at: Ge3DPoint) {
+        (self.move_to)(self.context, at)
     }
     fn create_line(&mut self, start: &Ge3DPoint, direction: &GeVector, linked: u32) {
         (self.create_line)(self.context, start, direction, linked)
@@ -518,15 +518,15 @@ impl Effect3DHost for &EeGfxEffect3DHost {
     fn texture(&mut self) -> EeGfxModel {
         self.ask().texture_at(0)
     }
-    fn follow_unit(&mut self) {
+    fn follow_unit(&mut self, r: &mut EeGfxEffectRecord) {
         let (move_to, context) = (self.move_to, self.context);
-        self.ask().follow(|| move_to(context))
+        self.ask().follow(r, |at| move_to(context, at))
     }
     fn model_at(&mut self, index: u32) -> EeGfxModel {
         self.ask().model_at(index)
     }
-    fn shot_hit(&mut self) {
-        (self.shot_hit)(self.context)
+    fn shot_hit(&mut self, at: Ge3DPoint) {
+        (self.shot_hit)(self.context, at)
     }
     fn beam_start(&mut self) -> Ge3DPoint {
         self.ask().beam_start()
@@ -656,11 +656,11 @@ impl Effect3DHost for &EeGfxEffect3DHost {
     fn queue_screen(&mut self, index: u32) {
         (self.queue_screen)(self.context, index)
     }
-    fn tracer_ends(&mut self) -> EeGfxTracerEnds {
-        self.ask().tracer_ends()
+    fn tracer_ends(&mut self, weapon: u32, target_point: Ge3DPoint) -> EeGfxTracerEnds {
+        self.ask().tracer_ends(weapon, target_point)
     }
-    fn tracer_impact(&mut self) -> i32 {
-        (self.tracer_impact)(self.context)
+    fn tracer_impact(&mut self, point: Ge3DPoint) -> i32 {
+        (self.tracer_impact)(self.context, point)
     }
     fn tracer_hit(&mut self) {
         (self.tracer_hit)(self.context)
@@ -708,8 +708,8 @@ impl Effect3DHost for &EeGfxEffect3DHost {
     fn ground_point(&mut self, point: &Ge3DPoint) -> Ge3DPoint {
         (self.ground_point)(self.context, point)
     }
-    fn smoke_unit(&mut self) -> EeGfxSmokeUnit {
-        self.ask().smoke_unit()
+    fn smoke_unit(&mut self, kind: i32) -> EeGfxSmokeUnit {
+        self.ask().smoke_unit(kind)
     }
     fn smoke_tag_point(&mut self, index: u32) -> Ge3DPoint {
         self.ask().smoke_tag_point(index)
@@ -752,8 +752,8 @@ impl Effect3DHost for &EeGfxEffect3DHost {
     fn emitter_place(&mut self) {
         (self.emitter_place)(self.context)
     }
-    fn emitter_unit(&mut self) -> EeGfxEmitterUnit {
-        self.ask().emitter_unit()
+    fn emitter_unit(&mut self, tag_point: u32) -> EeGfxEmitterUnit {
+        self.ask().emitter_unit(tag_point)
     }
     fn emitter_sound(&mut self, location: &Ge3DPoint, first: bool) {
         (self.emitter_sound)(self.context, location, first)
@@ -793,29 +793,35 @@ pub unsafe fn effect3d<H: Effect3DHost, R: Raster>(
     // SAFETY: the function's contract
     let kind = unsafe { (*r).kind };
     match kind {
-        EE_GFX_EFFECT_KIND_TELEPORT | EE_GFX_EFFECT_KIND_TIME_WARP => unsafe { rising(op, r, g, h, x) },
-        EE_GFX_EFFECT_KIND_BLAST_WAVE | EE_GFX_EFFECT_KIND_SHIELD => unsafe { follow(op, r, g, h, x) },
-        k if is_shot(k) => unsafe { shot(op, r, g, h, x) },
-        EE_GFX_EFFECT_KIND_CITIZEN_BEAM => unsafe { beam(op, r, g, h, x) },
-        EE_GFX_EFFECT_KIND_WATER_SPLASH | EE_GFX_EFFECT_KIND_SCREEN_FLASH => unsafe { aged(op, r, g, h, x) },
-        EE_GFX_EFFECT_KIND_ADDITIVE_PASS => unsafe { additive(op, r, g, h, x) },
-        EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE | EE_GFX_EFFECT_KIND_DISEASE | EE_GFX_EFFECT_KIND_VIRUS => unsafe {
-            orbit(op, r, g, h, x)
-        },
-        EE_GFX_EFFECT_KIND_HURRICANE => unsafe { hurricane(op, r, g, h, x) },
-        EE_GFX_EFFECT_KIND_NUCLEAR_EXPLOSION | EE_GFX_EFFECT_KIND_ENERGY_WAVE => unsafe { blast(op, r, g, h, x) },
-        EE_GFX_EFFECT_KIND_MULTI_EFFECT => unsafe { multi(op, r, g, h, x) },
-        EE_GFX_EFFECT_KIND_ENERGY_WALL => unsafe { wall(op, r, g, h, x) },
-        EE_GFX_EFFECT_KIND_DAMAGE_VENT => unsafe { damage_vent(op, r, g, h, x) },
-        EE_GFX_EFFECT_KIND_ICON | EE_GFX_EFFECT_KIND_GOAL => unsafe { icon(op, r, g, h, x) },
-        EE_GFX_EFFECT_KIND_TRACER_BEAM => unsafe { tracer(op, r, g, h, x) },
         EE_GFX_EFFECT_KIND_VOLCANO => unsafe { volcano(op, r, g, h, x) },
-        EE_GFX_EFFECT_KIND_FARM => unsafe { farm_effect(op, r, g, h, x) },
-        EE_GFX_EFFECT_KIND_EARTHQUAKE => unsafe { quake(op, r, g, h, x) },
-        k if is_smoke(k) => unsafe { smoke(op, r, g, h) },
         k if is_weather(k) => unsafe { weather(op, r, g, h, x) },
-        k if is_particle(k) => unsafe { particles(op, r, g, h, x) },
-        _ => 0,
+        _ => {
+            // SAFETY: non-volcano/weather 3D effects do not read `(*head(e).record)` during host callbacks
+            let r = unsafe { &mut *r };
+            match kind {
+                EE_GFX_EFFECT_KIND_TELEPORT | EE_GFX_EFFECT_KIND_TIME_WARP => rising(op, r, g, h, x),
+                EE_GFX_EFFECT_KIND_BLAST_WAVE | EE_GFX_EFFECT_KIND_SHIELD => follow(op, r, g, h, x),
+                k if is_shot(k) => shot(op, r, g, h, x),
+                EE_GFX_EFFECT_KIND_CITIZEN_BEAM => beam(op, r, g, h, x),
+                EE_GFX_EFFECT_KIND_WATER_SPLASH | EE_GFX_EFFECT_KIND_SCREEN_FLASH => aged(op, r, g, h, x),
+                EE_GFX_EFFECT_KIND_ADDITIVE_PASS => additive(op, r, g, h, x),
+                EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE | EE_GFX_EFFECT_KIND_DISEASE | EE_GFX_EFFECT_KIND_VIRUS => {
+                    orbit(op, r, g, h, x)
+                }
+                EE_GFX_EFFECT_KIND_HURRICANE => hurricane(op, r, g, h, x),
+                EE_GFX_EFFECT_KIND_NUCLEAR_EXPLOSION | EE_GFX_EFFECT_KIND_ENERGY_WAVE => blast(op, r, g, h, x),
+                EE_GFX_EFFECT_KIND_MULTI_EFFECT => multi(op, r, g, h, x),
+                EE_GFX_EFFECT_KIND_ENERGY_WALL => wall(op, r, g, h, x),
+                EE_GFX_EFFECT_KIND_DAMAGE_VENT => damage_vent(op, r, g, h, x),
+                EE_GFX_EFFECT_KIND_ICON | EE_GFX_EFFECT_KIND_GOAL => icon(op, r, g, h, x),
+                EE_GFX_EFFECT_KIND_TRACER_BEAM => tracer(op, r, g, h, x),
+                EE_GFX_EFFECT_KIND_FARM => farm_effect(op, r, g, h, x),
+                EE_GFX_EFFECT_KIND_EARTHQUAKE => quake(op, r, g, h, x),
+                k if is_smoke(k) => smoke(op, r, g, h),
+                k if is_particle(k) => particles(op, r, g, h, x),
+                _ => 0,
+            }
+        }
     }
 }
 
@@ -879,7 +885,7 @@ pub fn effect3d_file<H: Effect3DHost, F: EffectFile>(
             // the base's result is ignored
             if load {
                 // SAFETY: `r` is the only reference to the record during the call
-                unsafe { load_orbit(r, f, h) }
+                load_orbit(r, f, h)
             } else {
                 save_orbit(r, f)
             }
@@ -888,7 +894,7 @@ pub fn effect3d_file<H: Effect3DHost, F: EffectFile>(
             // the base's result is ignored
             if load {
                 // SAFETY: `r` is the only reference to the record during the call
-                unsafe { load_hurricane(r, f, h) }
+                load_hurricane(r, f, h)
             } else {
                 save_hurricane(r, f)
             }
@@ -897,7 +903,7 @@ pub fn effect3d_file<H: Effect3DHost, F: EffectFile>(
             // the base's result is ignored
             if load {
                 // SAFETY: `r` is the only reference to the record during the call
-                unsafe { load_blast(r, f, h) }
+                load_blast(r, f, h)
             } else {
                 save_blast(r, f)
             }
@@ -961,18 +967,18 @@ pub fn effect3d_file<H: Effect3DHost, F: EffectFile>(
 /// As `effect3d`.
 unsafe fn rising<H: Effect3DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
 ) -> i32 {
     // SAFETY (every access below): the function's contract; no reference to the record is kept
-    let warp = unsafe { (*r).kind } == EE_GFX_EFFECT_KIND_TIME_WARP;
+    let warp = r.kind == EE_GFX_EFFECT_KIND_TIME_WARP;
     match op {
         EeGfxEffect3DOp::Create => {
             if warp {
                 // the warp's age starts at zero (the original left it unset)
-                unsafe { (*r).aged.age = 0.0 };
+                r.aged.age = 0.0;
             }
             let mut point = h.unit_position();
             let mut t = identity();
@@ -986,9 +992,9 @@ unsafe fn rising<H: Effect3DHost, R: Raster>(
             } else {
                 t.m[2][3] = point.z - height;
             }
-            unsafe { (*r).transformation = t };
-            h.move_to();
-            unsafe { (*r).bounding_radius = g.size };
+            r.transformation = t;
+            h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+            r.bounding_radius = g.size;
             let direction = GeVector { x: 0.0, y: 0.0, z: if g.flag1 { -g.param1 } else { g.param1 } };
             h.create_line(&point, &direction, 1);
             h.create_line(&point, &direction, 2);
@@ -998,18 +1004,18 @@ unsafe fn rising<H: Effect3DHost, R: Raster>(
         EeGfxEffect3DOp::SetUp => {
             h.load_media();
             if !warp {
-                unsafe { (*r).aged.age = 0.0 };
+                r.aged.age = 0.0;
             }
-            unsafe { (*r).bounding_radius = g.size };
+            r.bounding_radius = g.size;
             0
         }
         EeGfxEffect3DOp::Queue => {
             let result = h.base_queue();
             if result == 0 {
-                unsafe {
-                    (*r).aged.draw_age = (*r).aged.age;
-                    let t = (*r).transformation;
-                    (*r).aged.location = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
+                {
+                    r.aged.draw_age = r.aged.age;
+                    let t = r.transformation;
+                    r.aged.location = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
                 }
                 h.queue(2);
             }
@@ -1026,7 +1032,7 @@ unsafe fn rising<H: Effect3DHost, R: Raster>(
             x.lighting(EeGfxLighting::White);
             x.set_alpha_testing(0);
             x.model_opacity(model, 0.0);
-            let (location, mut t) = unsafe { ((*r).aged.location, (*r).transformation) };
+            let (location, mut t) = (r.aged.location, r.transformation);
             x.fog_factor(&location, fog);
             t.m[0][3] = location.x;
             t.m[1][3] = location.y;
@@ -1048,11 +1054,9 @@ unsafe fn rising<H: Effect3DHost, R: Raster>(
                 speed: if warp { g.param1 } else { g.param2 },
                 sinking: g.flag1,
             };
-            let mut local = unsafe { r.read() };
-            let result = timed_step(&mut local, &tick);
-            unsafe { r.write(local) };
+            let result = timed_step(r, &tick);
             if result == EE_GFX_EFFECT_MOVED {
-                h.move_to();
+                h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
                 0
             } else {
                 result
@@ -1080,7 +1084,7 @@ mod tests {
         fn model_height(&mut self) -> f32 {
             2.0
         }
-        fn move_to(&mut self) {
+        fn move_to(&mut self, _at: Ge3DPoint) {
             self.calls.push("move".into());
         }
         fn create_line(&mut self, s: &Ge3DPoint, d: &GeVector, linked: u32) {
@@ -1102,13 +1106,13 @@ mod tests {
         fn texture(&mut self) -> EeGfxModel {
             std::ptr::null_mut()
         }
-        fn follow_unit(&mut self) {
+        fn follow_unit(&mut self, _r: &mut EeGfxEffectRecord) {
             self.calls.push("follow".into());
         }
         fn model_at(&mut self, _index: u32) -> EeGfxModel {
             std::ptr::null_mut()
         }
-        fn shot_hit(&mut self) {
+        fn shot_hit(&mut self, _at: Ge3DPoint) {
             self.calls.push("hit".into());
         }
         fn beam_start(&mut self) -> Ge3DPoint {

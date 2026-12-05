@@ -61,7 +61,7 @@ fn set_up_makes_a_spot_per_tag_or_one_default() {
     let mut x = LogRaster::default();
     let g = EeGfxGraphicFacts { size: 1.5, ..Default::default() };
     // SAFETY (each call): the record is live and only reached through this pointer during the call
-    unsafe {
+    {
         assert_eq!(effect2d(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h, &mut x), 0);
         assert_eq!(spots(&mut r).len(), 2);
         assert_eq!(spots(&mut r)[1].start, 10);
@@ -89,7 +89,7 @@ fn step_blinks_the_spots_on_screen_and_hides_off_it() {
     let mut x = LogRaster::default();
     let g = EeGfxGraphicFacts { tick_time: 150.0, unit_hit_points: 3, time1: 300, size: 2.0, ..Default::default() };
     // SAFETY (each call): as above
-    unsafe {
+    {
         effect2d(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h, &mut x);
         // age 150: the first lit (150 % 200 > 100: off), the second not started
         assert_eq!(effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, &mut x), 0);

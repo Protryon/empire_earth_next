@@ -10,7 +10,6 @@ use ee_base::math::um;
 
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
-use crate::gfx::effect_sprite::EeGfxEffectSprite;
 use crate::gfx::effect_state::{
     load_plume, load_point, plume_new, plume_step, random, random_long, save_plume, save_point, EeGfxEffectRecord,
     EeGfxPlumeTick, EffectFile, EE_GFX_EFFECT_KIND_SMOKE_PLUME, EE_GFX_EFFECT_KIND_VELOCITY_PARTICLE, OK,
@@ -53,23 +52,14 @@ pub struct EeGfx2DPlace {
     pub height: f32,
 }
 
-/// The record's sprite state.
-///
-/// # Safety
-/// `r` is a live record; the reference does not live across a host call.
-unsafe fn sp<'a>(r: *mut EeGfxEffectRecord) -> &'a mut EeGfxEffectSprite {
-    // SAFETY: the function's contract
-    unsafe { &mut (*r).sprite }
-}
-
 /// `SetPosition(p)`.
 ///
 /// # Safety
 /// As `sp`.
-unsafe fn set_position<H: Effect2DHost>(r: *mut EeGfxEffectRecord, p: Ge3DPoint, h: &mut H) {
+fn set_position<H: Effect2DHost>(r: &mut EeGfxEffectRecord, p: Ge3DPoint, h: &mut H) {
     // SAFETY: the function's contract
-    unsafe { (*r).position = p };
-    h.move_to_point();
+    r.position = p;
+    h.move_to_point(r.position);
 }
 
 fn alpha_ref(g: &EeGfxGraphicFacts) -> f32 {
@@ -84,10 +74,10 @@ fn alpha_ref(g: &EeGfxGraphicFacts) -> f32 {
 ///
 /// # Safety
 /// As `sp`.
-unsafe fn make_parts<H: Effect2DHost>(r: *mut EeGfxEffectRecord, lift: f32, h: &mut H) -> EeGfx2DPlace {
+fn make_parts<H: Effect2DHost>(r: &mut EeGfxEffectRecord, lift: f32, h: &mut H) -> EeGfx2DPlace {
     let place = h.create_parts(lift);
     // SAFETY: the function's contract
-    unsafe { set_position(r, place.position, h) };
+    set_position(r, place.position, h);
     place
 }
 
@@ -95,20 +85,20 @@ unsafe fn make_parts<H: Effect2DHost>(r: *mut EeGfxEffectRecord, lift: f32, h: &
 ///
 /// # Safety
 /// As `effect_2d::effect2d`.
-pub unsafe fn parts<H: Effect2DHost, R: Raster>(
+pub fn parts<H: Effect2DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
 ) -> i32 {
     // SAFETY (every access below): the function's contract; no reference to the record lives across a host call
-    let kind = unsafe { (*r).kind };
+    let kind = r.kind;
     match (kind, op) {
         // 0xdf6d0: a random spin direction
         (EE_GFX_EFFECT_KIND_EXHAUST_TRAIL, EeGfxEffect3DOp::Create) => {
             let clockwise = random() < 0.5;
-            let s = unsafe { sp(r) };
+            let s = &mut r.sprite;
             s.angle = 0.0;
             s.draw_angle = 0.0;
             s.flag = clockwise;
@@ -117,8 +107,8 @@ pub unsafe fn parts<H: Effect2DHost, R: Raster>(
         // 0xdfdd2 / 0xdf7f2: the parts, 0.4 up for the explosion
         (EE_GFX_EFFECT_KIND_EXPLOSION | EE_GFX_EFFECT_KIND_EXHAUST_TRAIL, EeGfxEffect3DOp::SetUp) => {
             let lift = if kind == EE_GFX_EFFECT_KIND_EXPLOSION { EXPLOSION_LIFT } else { 0.0 };
-            let place = unsafe { make_parts(r, lift, h) };
-            unsafe { (*r).bounding_radius = place.height };
+            let place = make_parts(r, lift, h);
+            r.bounding_radius = place.height;
             0
         }
         // 0xe0498: the parts raised by half the size, each on a random frame of its animation
@@ -132,9 +122,9 @@ pub unsafe fn parts<H: Effect2DHost, R: Raster>(
                 part.frame = frames.start.wrapping_add(random_long(0, frames.count.wrapping_sub(1) as i32) as u32);
                 h.set_part(i, &part);
             }
-            unsafe {
+            {
                 set_position(r, place.position, h);
-                (*r).bounding_radius = place.height;
+                r.bounding_radius = place.height;
             }
             0
         }
@@ -143,7 +133,7 @@ pub unsafe fn parts<H: Effect2DHost, R: Raster>(
             let res = h.base_queue();
             if res == 0 {
                 if kind == EE_GFX_EFFECT_KIND_EXHAUST_TRAIL {
-                    unsafe { sp(r).draw_angle = sp(r).angle };
+                    r.sprite.draw_angle = r.sprite.angle;
                 }
                 h.parts_snapshot();
                 h.queue(if kind == EE_GFX_EFFECT_KIND_EXPLOSION { 4 } else { 3 });
@@ -161,7 +151,7 @@ pub unsafe fn parts<H: Effect2DHost, R: Raster>(
                     let damage = 1.0 - health / g.param2;
                     let shown = um::lrintf(count as f32 * damage);
                     let last = count as i32 - 1;
-                    unsafe { sp(r).last_part = if shown < last { shown } else { last } };
+                    r.sprite.last_part = if shown < last { shown } else { last };
                     h.queue(4);
                 } else {
                     res = 9;
@@ -174,7 +164,7 @@ pub unsafe fn parts<H: Effect2DHost, R: Raster>(
             let fire = kind == EE_GFX_EFFECT_KIND_FIRE;
             let mut t = if fire { GeTransformation::IDENTITY } else { x.camera() };
             let model = h.model();
-            let count = if fire { unsafe { sp(r).last_part as u32 }.wrapping_add(1) } else { h.part_count() };
+            let count = if fire { (r.sprite.last_part as u32).wrapping_add(1) } else { h.part_count() };
             x.set_alpha_ref(alpha_ref(g));
             let fog = x.get_fog();
             if fire {
@@ -217,7 +207,7 @@ pub unsafe fn parts<H: Effect2DHost, R: Raster>(
             let count = h.part_count();
             x.set_alpha_ref(alpha_ref(g));
             let mut spin = GeTransformation::IDENTITY;
-            spin.set_orientation(RotationOrder::Ypr, 0.0, 0.0, unsafe { sp(r).draw_angle });
+            spin.set_orientation(RotationOrder::Ypr, 0.0, 0.0, r.sprite.draw_angle);
             let mut t = x.camera().compose(&spin);
             x.set_zbuffer(ZBUFFER_TEST_ONLY);
             x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
@@ -245,7 +235,7 @@ pub unsafe fn parts<H: Effect2DHost, R: Raster>(
         (EE_GFX_EFFECT_KIND_EXPLOSION | EE_GFX_EFFECT_KIND_EXHAUST_TRAIL, EeGfxEffect3DOp::Step) => {
             if kind == EE_GFX_EFFECT_KIND_EXHAUST_TRAIL {
                 let spin = g.tick_seconds * 6.283_185_5;
-                let s = unsafe { sp(r) };
+                let s = &mut r.sprite;
                 if s.flag {
                     s.angle += spin;
                     if s.angle > 3.141_592_7 {
@@ -264,7 +254,7 @@ pub unsafe fn parts<H: Effect2DHost, R: Raster>(
                 let mut part = h.part(i);
                 if !part.done {
                     if kind == EE_GFX_EFFECT_KIND_EXPLOSION {
-                        unsafe { explosion_part(r, i, &mut part, g, h) };
+                        explosion_part(r, i, &mut part, g, h);
                     } else {
                         exhaust_part(i, &mut part, g, h);
                     }
@@ -283,20 +273,20 @@ pub unsafe fn parts<H: Effect2DHost, R: Raster>(
         (EE_GFX_EFFECT_KIND_FIRE, EeGfxEffect3DOp::Step) => {
             let location = h.unit_point();
             let count = h.part_count();
-            if unsafe { (*r).position } != location {
-                unsafe { set_position(r, location, h) };
+            if r.position != location {
+                set_position(r, location, h);
             }
             if g.unit_hit_points as f32 / h.max_hit_points() as f32 <= g.param2 && g.unit_hit_points > 0 {
                 for i in 0..count {
-                    unsafe { fire_part(r, i, g, h) };
+                    fire_part(r, i, g, h);
                 }
                 0
             } else {
                 7
             }
         }
-        (EE_GFX_EFFECT_KIND_SMOKE_MUZZLE_BLAST, _) => unsafe { blast(op, r, g, h, x) },
-        (EE_GFX_EFFECT_KIND_SMOKE_PLUME | EE_GFX_EFFECT_KIND_VELOCITY_PARTICLE, _) => unsafe { plume(op, r, g, h, x) },
+        (EE_GFX_EFFECT_KIND_SMOKE_MUZZLE_BLAST, _) => blast(op, r, g, h, x),
+        (EE_GFX_EFFECT_KIND_SMOKE_PLUME | EE_GFX_EFFECT_KIND_VELOCITY_PARTICLE, _) => plume(op, r, g, h, x),
         _ => 0,
     }
 }
@@ -305,15 +295,15 @@ pub unsafe fn parts<H: Effect2DHost, R: Raster>(
 ///
 /// # Safety
 /// As `sp`.
-unsafe fn explosion_part<H: Effect2DHost>(
-    r: *mut EeGfxEffectRecord,
+fn explosion_part<H: Effect2DHost>(
+    r: &mut EeGfxEffectRecord,
     i: u32,
     part: &mut EeGfx2DPart,
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) {
     // SAFETY: the function's contract
-    let location = unsafe { (*r).position };
+    let location = r.position;
     let (time, old) = (part.time, part.frame);
     let frames = h.part_frames(i);
     let start = part.frame == frames.start && time == 0.0;
@@ -364,9 +354,9 @@ fn exhaust_part<H: Effect2DHost>(i: u32, part: &mut EeGfx2DPart, g: &EeGfxGraphi
 ///
 /// # Safety
 /// As `sp`.
-unsafe fn fire_part<H: Effect2DHost>(r: *mut EeGfxEffectRecord, i: u32, g: &EeGfxGraphicFacts, h: &mut H) {
+fn fire_part<H: Effect2DHost>(r: &mut EeGfxEffectRecord, i: u32, g: &EeGfxGraphicFacts, h: &mut H) {
     // SAFETY: the function's contract
-    let location = unsafe { (*r).position };
+    let location = r.position;
     let mut half = g.size * 0.5;
     let mut part = h.part(i);
     let (time, old) = (part.time, part.frame);
@@ -397,9 +387,9 @@ unsafe fn fire_part<H: Effect2DHost>(r: *mut EeGfxEffectRecord, i: u32, g: &EeGf
 ///
 /// # Safety
 /// As `parts`.
-unsafe fn blast<H: Effect2DHost, R: Raster>(
+fn blast<H: Effect2DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
@@ -409,19 +399,19 @@ unsafe fn blast<H: Effect2DHost, R: Raster>(
         // 0xe6664 between two units / 0xe6a07 at a point: the C++ put the weapon point in `start` and the target in
         // `draw_position`; the direction, the place, the radius, a random rotation
         EeGfxEffect3DOp::CreateBetween => {
-            let (start, end) = unsafe { (sp(r).start, sp(r).draw_position) };
+            let (start, end) = (r.sprite.start, r.sprite.draw_position);
             let mut v = GeVector { x: end.x - start.x, y: end.y - start.y, z: end.z - start.z };
             v.normalize();
-            unsafe {
-                let s = sp(r);
+            {
+                let s = &mut r.sprite;
                 s.velocity = Ge3DPoint { x: v.x, y: v.y, z: v.z };
                 s.start = Ge3DPoint::default();
                 s.draw_position = Ge3DPoint::default();
                 set_position(r, start, h);
-                (*r).bounding_radius = g.size;
+                r.bounding_radius = g.size;
             }
             let rotation = random() * 6.283_185_5;
-            let s = unsafe { sp(r) };
+            let s = &mut r.sprite;
             s.age = 0.0;
             s.rotation = rotation;
             0
@@ -432,10 +422,10 @@ unsafe fn blast<H: Effect2DHost, R: Raster>(
         EeGfxEffect3DOp::Queue => {
             let res = h.base_queue();
             if res == 0 {
-                unsafe {
-                    let s = sp(r);
+                {
+                    let s = &mut r.sprite;
                     s.draw_age = s.age;
-                    s.draw_position = (*r).position;
+                    s.draw_position = r.position;
                 }
                 h.queue(4);
             }
@@ -444,7 +434,7 @@ unsafe fn blast<H: Effect2DHost, R: Raster>(
         // 0xe6b44: a growing, fading puff, then up to two smaller turned puffs back along the direction once their
         // delays (time 1, twice time 1) have passed; 0
         EeGfxEffect3DOp::DrawPass6 => {
-            let s = unsafe { *sp(r) };
+            let s = r.sprite;
             let white = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
             let mut p = s.draw_position;
             let age = s.draw_age / g.duration as f32;
@@ -479,9 +469,9 @@ unsafe fn blast<H: Effect2DHost, R: Raster>(
             let wind = h.wind();
             let elapsed = g.tick_seconds * 1000.0;
             let mut step = g.param1 * g.tick_seconds;
-            let age = unsafe {
-                sp(r).age += elapsed;
-                sp(r).age
+            let age = {
+                r.sprite.age += elapsed;
+                r.sprite.age
             };
             if !(age <= g.duration as f32) {
                 return 7;
@@ -491,13 +481,13 @@ unsafe fn blast<H: Effect2DHost, R: Raster>(
                 fade = 0.0;
             }
             step = fade * fade * step;
-            let (v, at) = unsafe { (sp(r).velocity, (*r).position) };
+            let (v, at) = (r.sprite.velocity, r.position);
             let p = Ge3DPoint {
                 x: v.x * step + wind.x * elapsed / 10.0 + at.x,
                 y: v.y * step + wind.y * elapsed / 10.0 + at.y,
                 z: (wind.z + BLAST_RISE) * elapsed / 10.0 + v.z * step + at.z,
             };
-            unsafe { set_position(r, p, h) };
+            set_position(r, p, h);
             0
         }
         _ => 0,
@@ -508,9 +498,9 @@ unsafe fn blast<H: Effect2DHost, R: Raster>(
 ///
 /// # Safety
 /// As `parts`.
-unsafe fn plume<H: Effect2DHost, R: Raster>(
+fn plume<H: Effect2DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
@@ -520,21 +510,19 @@ unsafe fn plume<H: Effect2DHost, R: Raster>(
         // 0xe6f35 at a point / the velocity particle along a line (the C++ put the start in `start`, the direction in
         // `velocity`): a random rotation and brightness
         EeGfxEffect3DOp::CreateAt | EeGfxEffect3DOp::CreateLine => {
-            let mut local = unsafe { r.read() };
-            let (start, velocity) = (local.sprite.start, local.sprite.velocity);
-            local.sprite.start = Ge3DPoint::default();
-            local.sprite.velocity = Ge3DPoint::default();
+            let (start, velocity) = (r.sprite.start, r.sprite.velocity);
+            r.sprite.start = Ge3DPoint::default();
+            r.sprite.velocity = Ge3DPoint::default();
             let velocity = if op == EeGfxEffect3DOp::CreateLine { velocity } else { Ge3DPoint::default() };
-            plume_new(&mut local, start, g.param1, g.param2, velocity);
-            unsafe { r.write(local) };
+            plume_new(r, start, g.param1, g.param2, velocity);
             0
         }
         // 0xe7049: the media; at the puff, the radius
         EeGfxEffect3DOp::SetUp => {
             let res = h.object_media();
-            unsafe {
-                set_position(r, (*r).plume.start, h);
-                (*r).bounding_radius = g.size;
+            {
+                set_position(r, r.plume.start, h);
+                r.bounding_radius = g.size;
             }
             res
         }
@@ -542,10 +530,10 @@ unsafe fn plume<H: Effect2DHost, R: Raster>(
         EeGfxEffect3DOp::Queue => {
             let res = h.base_queue();
             if res == 0 {
-                unsafe {
-                    let s = sp(r);
-                    s.draw_age = (*r).plume.age;
-                    s.draw_position = (*r).plume.start;
+                {
+                    let s = &mut r.sprite;
+                    s.draw_age = r.plume.age;
+                    s.draw_position = r.plume.start;
                 }
                 h.queue(4);
             }
@@ -553,7 +541,7 @@ unsafe fn plume<H: Effect2DHost, R: Raster>(
         }
         // 0xe711b: a smoke sprite growing from the start size and fading with age; 0
         EeGfxEffect3DOp::DrawPass6 => {
-            let (s, p) = unsafe { (*sp(r), (*r).plume) };
+            let (s, p) = { (r.sprite, r.plume) };
             let size = (g.size - g.start_size) * s.draw_age + g.start_size;
             let white = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
             x.sprite(
@@ -580,11 +568,9 @@ unsafe fn plume<H: Effect2DHost, R: Raster>(
                 flag1: g.flag1,
             };
             let mut moved = false;
-            let mut local = unsafe { r.read() };
-            let res = plume_step(&mut local, &tick, &mut moved);
-            unsafe { r.write(local) };
+            let res = plume_step(r, &tick, &mut moved);
             if moved {
-                unsafe { set_position(r, (*r).plume.start, h) };
+                set_position(r, r.plume.start, h);
             }
             res
         }

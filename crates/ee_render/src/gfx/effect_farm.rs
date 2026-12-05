@@ -145,9 +145,8 @@ pub(crate) fn flat_terrain() -> EeGfxFarmTerrain {
 ///
 /// # Safety
 /// `r` is a live record; no other reference to it lives during the use.
-unsafe fn f<'a>(r: *mut EeGfxEffectRecord) -> &'a mut EeGfxEffectFarm {
-    // SAFETY: the function's contract
-    unsafe { &mut (*r).farm }
+fn f(r: &mut EeGfxEffectRecord) -> &mut EeGfxEffectFarm {
+    &mut r.farm
 }
 
 /// The crop frame of the unit's variant (`GetCropFrame`; its `mCloaked`, 0..4 as the farm sets it: the original read
@@ -252,10 +251,10 @@ fn build_copies<R: Raster>(a: &mut EeGfxEffectFarm, g: &EeGfxGraphicFacts, x: &m
 
 /// `BuildGroundModel` (0x4ee7cd): the ground mesh over the field's tiles (also into the draw copy), placed; the farm's
 /// crop variant from its first drop site's tile; the ground texture.
-fn build_ground<H: Effect3DHost, R: Raster>(r: *mut EeGfxEffectRecord, h: &mut H, x: &mut R) -> i32 {
+fn build_ground<H: Effect3DHost, R: Raster>(r: &mut EeGfxEffectRecord, h: &mut H, x: &mut R) -> i32 {
     let u = h.farm_unit();
     // SAFETY: the caller's contract; no reference to the record is kept across a host call
-    let a = unsafe { f(r) };
+    let a = f(r);
     let size = u.tile_size as f32;
     let width = um::floor(a.area.right - a.area.left + 1.0);
     let polygons = width.wrapping_mul(width).wrapping_mul(2) as u32;
@@ -286,11 +285,11 @@ fn build_ground<H: Effect3DHost, R: Raster>(r: *mut EeGfxEffectRecord, h: &mut H
     x.model_prepare(a.ground_copy);
     let ground = a.ground;
     // SAFETY: as above
-    unsafe { (*r).transformation = transformation };
-    h.move_to();
+    r.transformation = transformation;
+    h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
     let radius = x.bounding_radius(ground) * size;
     // SAFETY: as above
-    unsafe { (*r).bounding_radius = radius };
+    r.bounding_radius = radius;
     let (mut tx, mut ty) = (0, 0);
     let kind = if h.farm_drop_site(&mut tx, &mut ty) {
         TILE_VARIANT[((tx >> 1) & 3) as usize][((ty >> 1) & 3) as usize]
@@ -300,7 +299,7 @@ fn build_ground<H: Effect3DHost, R: Raster>(r: *mut EeGfxEffectRecord, h: &mut H
     h.farm_set_variant(kind);
     let texture = h.texture_at(CROP_KIND[kind as usize]);
     // SAFETY: as above
-    let a = unsafe { f(r) };
+    let a = f(r);
     x.model_texture(a.ground, texture);
     x.model_texture(a.ground_copy, texture);
     OK
@@ -308,10 +307,10 @@ fn build_ground<H: Effect3DHost, R: Raster>(r: *mut EeGfxEffectRecord, h: &mut H
 
 /// `BuildCrops` (0x4ef5fa): the crop rows as the ground's sub-model (as many rows a tile row as the effect's first int
 /// parameter), also into the draw copy, textured with the variant's crop frame.
-fn build_crops<H: Effect3DHost, R: Raster>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut R) {
+fn build_crops<H: Effect3DHost, R: Raster>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut R) {
     let u = h.farm_unit();
     // SAFETY: the caller's contract; no reference to the record is kept across a host call
-    let a = unsafe { f(r) };
+    let a = f(r);
     let size = u.tile_size as f32;
     let rows = g.int_param1 as u32;
     let width = um::floor(a.area.right - a.area.left + 1.0) as u32;
@@ -341,14 +340,14 @@ fn build_crops<H: Effect3DHost, R: Raster>(r: *mut EeGfxEffectRecord, g: &EeGfxG
 }
 
 /// `SetUp` (0x4f0c04): the graphic, the ground model, the sway reset; crops once the farm is built.
-fn set_up<H: Effect3DHost, R: Raster>(r: *mut EeGfxEffectRecord, h: &mut H, x: &mut R) -> i32 {
+fn set_up<H: Effect3DHost, R: Raster>(r: &mut EeGfxEffectRecord, h: &mut H, x: &mut R) -> i32 {
     let mut result = h.load_media();
     if result == OK {
         result = build_ground(r, h, x);
     }
     let built = h.farm_unit().built;
     // SAFETY: the caller's contract
-    let a = unsafe { f(r) };
+    let a = f(r);
     a.has_crops = built;
     a.sway_a = 0;
     a.phase = 0.0;
@@ -358,10 +357,10 @@ fn set_up<H: Effect3DHost, R: Raster>(r: *mut EeGfxEffectRecord, h: &mut H, x: &
 
 /// The field placed again on its unit, set up, and the crops built if the farm is (the free camera's move,
 /// `ElevationChanged`).
-fn rebuild<H: Effect3DHost, R: Raster>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut R) {
+fn rebuild<H: Effect3DHost, R: Raster>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut R) {
     let u = h.farm_unit();
     // SAFETY: the caller's contract
-    place_area(unsafe { f(r) }, &u);
+    place_area(f(r), &u);
     set_up(r, h, x);
     if h.farm_unit().built {
         build_crops(r, g, h, x);
@@ -372,9 +371,9 @@ fn rebuild<H: Effect3DHost, R: Raster>(r: *mut EeGfxEffectRecord, g: &EeGfxGraph
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-pub unsafe fn farm_effect<H: Effect3DHost, R: Raster>(
+pub fn farm_effect<H: Effect3DHost, R: Raster>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut R,
@@ -384,7 +383,7 @@ pub unsafe fn farm_effect<H: Effect3DHost, R: Raster>(
         // 0x4ee64c: the area, the flags, the draw copies
         EeGfxEffect3DOp::Create => {
             let u = h.farm_unit();
-            let a = unsafe { f(r) };
+            let a = f(r);
             place_area(a, &u);
             a.ground = std::ptr::null_mut();
             a.ground_copy = std::ptr::null_mut();
@@ -407,7 +406,7 @@ pub unsafe fn farm_effect<H: Effect3DHost, R: Raster>(
         // 0x4f0f26: after the base's pointers, the area clamped to the farm's size, the models rebuilt
         EeGfxEffect3DOp::Repair => {
             let u = h.farm_unit();
-            let a = unsafe { f(r) };
+            let a = f(r);
             let size = u.tile_size as f32;
             a.row_length = u.tile_size.wrapping_add(1);
             if a.area.right - a.area.left > size - 1.0 && a.area.bottom - a.area.top > size - 1.0 {
@@ -417,25 +416,25 @@ pub unsafe fn farm_effect<H: Effect3DHost, R: Raster>(
             build_copies(a, g, x);
             let result = build_ground(r, h, x);
             let built = h.farm_unit().built;
-            unsafe { f(r) }.has_crops = built;
+            f(r).has_crops = built;
             if built {
                 build_crops(r, g, h, x);
-                unsafe { f(r) }.rebuild = false;
+                f(r).rebuild = false;
             } else {
-                unsafe { f(r) }.rebuild = true;
+                f(r).rebuild = true;
             }
-            unsafe { f(r) }.phase = 0.0;
+            f(r).phase = 0.0;
             result
         }
         // 0x4f02e7: the draw copies refreshed, queue 0, the draw's reads of the unit
         EeGfxEffect3DOp::Queue => {
             let result = h.base_queue();
-            let a = unsafe { f(r) };
+            let a = f(r);
             if result != OK || a.ground_copy.is_null() || a.crops_copy.is_null() {
                 return 10;
             }
             let built = h.farm_doppelganger();
-            let a = unsafe { f(r) };
+            let a = f(r);
             if built >= 0 {
                 a.draw_crops = built != 0;
                 a.doppelganger = true;
@@ -451,20 +450,19 @@ pub unsafe fn farm_effect<H: Effect3DHost, R: Raster>(
             x.copy_vertices(a.ground, a.ground_copy, true);
             x.model_bounds(a.ground_copy);
             h.queue(0);
-            let opacity = h.farm_opacity(unsafe { f(r) }.draw_opacity);
-            unsafe { f(r) }.draw_opacity = opacity;
+            let opacity = h.farm_opacity(f(r).draw_opacity);
+            f(r).draw_opacity = opacity;
             let u = h.farm_unit();
-            if g.free_camera && has_moved(unsafe { f(r) }, &u) && u.tile_x != OFF_MAP && u.tile_y != OFF_MAP {
+            if g.free_camera && has_moved(f(r), &u) && u.tile_x != OFF_MAP && u.tile_y != OFF_MAP {
                 rebuild(r, g, h, x);
             }
             let u = h.farm_unit();
-            unsafe { f(r) }.draw_shown =
-                (g.unit_hit_points > 0 || !g.free_camera) && u.tile_x != OFF_MAP && u.tile_y != OFF_MAP;
+            f(r).draw_shown = (g.unit_hit_points > 0 || !g.free_camera) && u.tile_x != OFF_MAP && u.tile_y != OFF_MAP;
             OK
         }
         // 0x4f0ce2: the ground and the crops at the unit's opacity
         EeGfxEffect3DOp::DrawPass2 => {
-            let a = *unsafe { f(r) };
+            let a = *f(r);
             if !a.draw_shown {
                 return 0;
             }
@@ -500,17 +498,17 @@ pub unsafe fn farm_effect<H: Effect3DHost, R: Raster>(
             if g.unit_hit_points <= 0 && !h.farm_doppelganger_any() {
                 return 7;
             }
-            let a = unsafe { f(r) };
+            let a = f(r);
             if a.rebuild && u.built {
                 build_crops(r, g, h, x);
-                unsafe { f(r) }.rebuild = false;
+                f(r).rebuild = false;
             }
-            let a = unsafe { f(r) };
+            let a = f(r);
             a.has_crops = u.built;
             if a.has_crops {
                 let crops = x.sub_model(a.ground, 0);
                 if !h.farm_loops(crop_frame(&u)) {
-                    let a = unsafe { f(r) };
+                    let a = f(r);
                     a.phase = g.tick_time / g.param2 + a.phase;
                     if a.phase > 1.0 {
                         a.sway_b = a.sway_b.wrapping_add(1);
@@ -540,7 +538,7 @@ pub unsafe fn farm_effect<H: Effect3DHost, R: Raster>(
                     }
                 }
             }
-            h.set_scaled_model(unsafe { f(r) }.ground);
+            h.set_scaled_model(f(r).ground);
             OK
         }
         _ => 0,
