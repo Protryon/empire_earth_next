@@ -350,13 +350,12 @@ impl ListsHost for Ffi {
 /// EEPlayer.cpp's `ee_units_lists_host`).
 #[cfg(not(test))]
 fn ffi_call(op: i32, value: u64) -> u64 {
-    use crate::units::patrol_group::{ee_units_pg_dereference, ee_units_pg_reference, EeUnitsPatrolGroup};
-    let g = value as usize as *mut EeUnitsPatrolGroup;
+    use crate::units::patrol_group::{game_dereference, reference};
     // SAFETY: a live patrol group of the player's list; live units (the callers' contract)
     unsafe {
         match op {
-            EE_UNITS_LISTS_HOST_PG_REFERENCE => ee_units_pg_reference(g),
-            EE_UNITS_LISTS_HOST_PG_DEREFERENCE => ee_units_pg_dereference(g),
+            EE_UNITS_LISTS_HOST_PG_REFERENCE => reference(value),
+            EE_UNITS_LISTS_HOST_PG_DEREFERENCE => game_dereference(value),
             // the unit's `GetUnitID()` (its record's `mUnitID`)
             EE_UNITS_LISTS_HOST_UNIT_ID => {
                 let at = value as usize + crate::world::heads::RTS_UNIT_FIELDS;

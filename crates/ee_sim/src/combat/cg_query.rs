@@ -592,7 +592,6 @@ pub unsafe extern "C" fn ee_units_cgq_faces_point(class: u64, unit: u64, x: f32,
 #[cfg(not(test))]
 mod game {
     use super::*;
-    use crate::combat::reads::EeCombatQueryHost;
     use crate::combat::world::EeCombatWorldHost;
 
     /// `f` over a query context and host of `unit`, `goal` and `class` (cg_context.rs: one per call).
@@ -604,48 +603,43 @@ mod game {
         r.expect("the trampoline called the body")
     }
 
-    fn query(h: &EeCombatWorldHost) -> *const EeCombatQueryHost {
-        &h.query
-    }
-
     pub struct Game;
 
     impl Queries for Game {
         fn world(&mut self, function: i32, unit: u64, target: u64, class: u64, tile: &mut [i32; 2]) -> i32 {
-            // SAFETY (every call below): the trampoline's live host
-            with(unit, 0, class, |h| unsafe { crate::combat::world::ee_combat_world(function, unit, target, h, tile) })
+            with(unit, 0, class, |h| crate::combat::world::combat_world(function, unit, target, h, tile))
         }
         fn compute_damage(&mut self, unit: u64, target: u64, class: u64, call: &mut EeCombatDamageCall) -> bool {
             with(unit, 0, class, |h| unsafe { crate::combat::damage::ee_combat_compute_damage(call, unit, target, h) })
         }
         fn attack_position(&mut self, firing: bool, attacker: u64, target: u64, point: &mut [f32; 3]) {
-            with(attacker, 0, 0, |h| unsafe {
-                crate::combat::leaves::ee_combat_attack_position(i32::from(firing), attacker, target, h, point)
-            })
+            with(attacker, 0, 0, |h| crate::combat::leaves::host_attack_position(firing, attacker, target, h, point))
         }
         fn find_drop_location(&mut self, unit: u64, target: u64, point: &mut [f32; 3]) -> u64 {
-            with(unit, 0, 0, |h| unsafe { crate::combat::leaves::ee_combat_find_drop_location(unit, target, h, point) })
+            with(unit, 0, 0, |h| crate::combat::leaves::host_find_drop_location(unit, target, h, point))
         }
         fn hit_distance_squared(&mut self, unit: u64, target: u64, x: f32, y: f32) -> f32 {
-            with(unit, 0, 0, |h| unsafe {
-                crate::combat::leaves::ee_combat_hit_distance_squared(unit, target, x, y, h)
-            })
+            with(unit, 0, 0, |h| crate::combat::leaves::host_hit_distance_squared(unit, target, x, y, h))
         }
         fn is_seen_by(&mut self, unit: u64, player: u64, explored: bool) -> bool {
-            with(0, 0, 0, |h| unsafe {
-                crate::combat::leaves::ee_combat_is_seen_by(unit, player, i32::from(explored), h)
-            })
+            with(0, 0, 0, |h| crate::combat::leaves::host_is_seen_by(unit, player, explored, h))
         }
         fn impact_unit(&mut self, unit: u64) -> u64 {
-            with(unit, 0, 0, |h| unsafe { crate::combat::reads::ee_combat_impact_unit(unit, query(h)) })
+            with(unit, 0, 0, |h| {
+                let mut q = h.query;
+                crate::combat::reads::host_impact_unit(unit, &mut q)
+            })
         }
         fn in_reach(&mut self, unit: u64, target: u64) -> bool {
-            with(unit, 0, 0, |h| unsafe { crate::combat::reads::ee_combat_in_reach(unit, target, query(h)) != 0 })
+            with(unit, 0, 0, |h| {
+                let mut q = h.query;
+                crate::combat::reads::host_in_reach(unit, target, &mut q)
+            })
         }
         fn still_reachable(&mut self, unit: u64, goal: u64) -> (bool, u32) {
             with(unit, goal, 0, |h| {
-                let r = unsafe { crate::combat::reads::ee_combat_still_reachable(unit, query(h)) != 0 };
                 let mut q = h.query;
+                let r = crate::combat::reads::host_still_reachable(unit, &mut q);
                 (
                     r,
                     crate::combat::reads::QueryHost::read(
@@ -658,21 +652,25 @@ mod game {
             })
         }
         fn gate_closed(&mut self, unit: u64, goal: u64) -> bool {
-            with(unit, goal, 0, |h| unsafe { crate::combat::reads::ee_combat_gate_closed(unit, query(h)) != 0 })
+            with(unit, goal, 0, |h| {
+                let mut q = h.query;
+                crate::combat::reads::host_gate_closed(unit, &mut q)
+            })
         }
         fn heal_in_range(&mut self, healer: u64, target: u64) -> bool {
-            with(healer, 0, 0, |h| unsafe {
-                crate::combat::reads::ee_combat_heal_in_range(healer, target, query(h)) != 0
+            with(healer, 0, 0, |h| {
+                let mut q = h.query;
+                crate::combat::reads::host_heal_in_range(healer, target, &mut q)
             })
         }
         fn enemy_in_range(&mut self, unit: u64) -> bool {
-            with(unit, 0, 0, |h| unsafe { crate::combat::reads::ee_combat_enemy_in_range(unit, query(h)) != 0 })
+            with(unit, 0, 0, |h| {
+                let mut q = h.query;
+                crate::combat::reads::host_enemy_in_range(unit, &mut q)
+            })
         }
         fn attack_target(&mut self, goal: u64) -> u64 {
-            let mut r = crate::combat::goal_attack::EeCombatAttackGoal::default();
-            // SAFETY: the caller's live attack goal
-            unsafe { crate::combat::goal_attack::ee_combat_attack_get(goal, &mut r) };
-            r.target
+            crate::combat::goal_attack::attack_of(goal).target
         }
         fn path_attempts(&mut self, goal: u64) -> u32 {
             // SAFETY: the caller's live goal (headed by its base record)
@@ -748,34 +746,25 @@ mod game {
     }
 }
 
-// The entry points (each the C++ function's whole body; every handle a live object of its kind or 0, every pointer
-// writable where the original wrote it).
+// Internal entry points (each the query's whole body over `game::Game`).
 
 /// `EECombatWorld(function, unit, target, class, ioX, ioY)`
-/// # Safety
-/// As above.
 #[cfg(not(test))]
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_units_cgq_world(
+pub fn cgq_world(
     function: i32,
     unit: u64,
     target: u64,
     class: u64,
-    io_x: *mut c_long,
-    io_y: *mut c_long,
+    io_x: Option<&mut c_long>,
+    io_y: Option<&mut c_long>,
 ) -> i32 {
-    let q = &mut game::Game;
-    world(q, function, unit, target, class, unsafe { io_x.as_mut() }, unsafe { io_y.as_mut() })
+    world(&mut game::Game, function, unit, target, class, io_x, io_y)
 }
 
 /// `EECombatComputeDamage(form, unit, target, attack, ammo, weapon, friendly, outAmount)` (`class` the unit's)
-/// # Safety
-/// As above.
 #[cfg(not(test))]
-#[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_units_cgq_compute_damage(
+pub fn cgq_compute_damage(
     form: i32,
     unit: u64,
     target: u64,
@@ -784,211 +773,132 @@ pub unsafe extern "C" fn ee_units_cgq_compute_damage(
     ammo: c_long,
     weapon: c_long,
     friendly_factor: f32,
-    out_amount: *mut c_long,
+    out_amount: &mut c_long,
 ) -> bool {
-    let q = &mut game::Game;
-    compute_damage(q, form, unit, target, class, attack, ammo, weapon, friendly_factor, unsafe { &mut *out_amount })
+    compute_damage(&mut game::Game, form, unit, target, class, attack, ammo, weapon, friendly_factor, out_amount)
 }
 
 /// `EECombatAttackPosition(firing, attacker, target, ioLocation)` (the point's three floats)
-/// # Safety
-/// As above.
 #[cfg(not(test))]
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_units_cgq_attack_position(firing: bool, attacker: u64, target: u64, point: *mut [f32; 3]) {
-    let q = &mut game::Game;
-    q.attack_position(firing, attacker, target, unsafe { &mut *point })
+pub fn cgq_attack_position(firing: bool, attacker: u64, target: u64, point: &mut [f32; 3]) {
+    game::Game.attack_position(firing, attacker, target, point)
 }
 
 /// `EECombatFindDropLocation(unit, target, outLocation)`
 /// # Safety
-/// As above.
+/// Every handle a live object of its kind or 0; `point` writable.
 #[cfg(not(test))]
 #[no_mangle]
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ee_units_cgq_find_drop_location(unit: u64, target: u64, point: *mut [f32; 3]) -> u64 {
     let q = &mut game::Game;
     q.find_drop_location(unit, target, unsafe { &mut *point })
 }
 
 /// `EECombatHitDistanceSquared(unit, target, x, y)`
-/// # Safety
-/// As above.
 #[cfg(not(test))]
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_units_cgq_hit_distance_squared(unit: u64, target: u64, x: f32, y: f32) -> f32 {
-    let q = &mut game::Game;
-    q.hit_distance_squared(unit, target, x, y)
+pub fn cgq_hit_distance_squared(unit: u64, target: u64, x: f32, y: f32) -> f32 {
+    game::Game.hit_distance_squared(unit, target, x, y)
 }
 
 /// `EECombatIsSeenBy(unit, player, explored)`
 /// # Safety
-/// As above.
+/// Every handle a live object of its kind or 0.
 #[cfg(not(test))]
 #[no_mangle]
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ee_units_cgq_is_seen_by(unit: u64, player: u64, explored: bool) -> bool {
     let q = &mut game::Game;
     q.is_seen_by(unit, player, explored)
 }
 
 /// `EECombatFindImpactUnit(unit)`
-/// # Safety
-/// As above.
 #[cfg(not(test))]
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_units_cgq_impact_unit(unit: u64) -> u64 {
-    let q = &mut game::Game;
-    q.impact_unit(unit)
+pub fn cgq_impact_unit(unit: u64) -> u64 {
+    game::Game.impact_unit(unit)
 }
 
 /// `EECombatIsInReach(unit, target)`
-/// # Safety
-/// As above.
 #[cfg(not(test))]
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_units_cgq_in_reach(unit: u64, target: u64) -> bool {
-    let q = &mut game::Game;
-    q.in_reach(unit, target)
+pub fn cgq_in_reach(unit: u64, target: u64) -> bool {
+    game::Game.in_reach(unit, target)
 }
 
 /// `EECombatIsStillReachable(unit, goal)` with its CBQR record
-/// # Safety
-/// As above.
 #[cfg(not(test))]
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_units_cgq_still_reachable(unit: u64, goal: u64) -> bool {
-    let q = &mut game::Game;
-    still_reachable(q, unit, goal)
+pub fn cgq_still_reachable(unit: u64, goal: u64) -> bool {
+    still_reachable(&mut game::Game, unit, goal)
 }
 
 /// `EECombatIsGateClosed(unit, goal)` with its CBQR record
-/// # Safety
-/// As above.
 #[cfg(not(test))]
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_units_cgq_gate_closed(unit: u64, goal: u64) -> bool {
-    let q = &mut game::Game;
-    gate_closed(q, unit, goal)
+pub fn cgq_gate_closed(unit: u64, goal: u64) -> bool {
+    gate_closed(&mut game::Game, unit, goal)
 }
 
 /// `EEIsEnemyWithinRange(unit)` with its CBQR record
-/// # Safety
-/// As above.
 #[cfg(not(test))]
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_units_cgq_is_enemy_within_range(unit: u64) -> bool {
-    let q = &mut game::Game;
-    is_enemy_within_range(q, unit)
+pub fn cgq_is_enemy_within_range(unit: u64) -> bool {
+    is_enemy_within_range(&mut game::Game, unit)
 }
 
 /// `EEIsAttackReachable(unit, target, outTile)` with its CBXR record (`x`, `y` the tile's longs)
-/// # Safety
-/// As above.
 #[cfg(not(test))]
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_units_cgq_is_attack_reachable(
-    unit: u64,
-    target: u64,
-    x: *mut c_long,
-    y: *mut c_long,
-) -> bool {
-    let q = &mut game::Game;
-    is_attack_reachable(q, unit, target, unsafe { &mut *x }, unsafe { &mut *y })
+pub fn cgq_is_attack_reachable(unit: u64, target: u64, x: &mut c_long, y: &mut c_long) -> bool {
+    is_attack_reachable(&mut game::Game, unit, target, x, y)
 }
 
 /// `EENearOldScreen`: a candidate of the old target's screen (`range` its `mDistanceSquared`) with its CBFS record
-/// # Safety
-/// As above.
 #[cfg(not(test))]
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_units_cgq_near_old_screen(candidate: u64, target: u64, range: f32) -> bool {
-    let q = &mut game::Game;
-    near_old_screen(q, candidate, target, range)
+pub fn cgq_near_old_screen(candidate: u64, target: u64, range: f32) -> bool {
+    near_old_screen(&mut game::Game, candidate, target, range)
 }
 
 /// `EEIsInWorkReach(unit, target)` with its CBRW record
-/// # Safety
-/// As above.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_cgq_in_work_reach(unit: u64, target: u64) -> bool {
+pub fn cgq_in_work_reach(unit: u64, target: u64) -> bool {
     in_work_reach(&mut game::Game, unit, target)
 }
 
 /// `EEIsInGatherReach(distance, unit, target)` with its CBRT record
-/// # Safety
-/// As above.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_cgq_in_gather_reach(distance_squared: f32, unit: u64, target: u64) -> bool {
+pub fn cgq_in_gather_reach(distance_squared: f32, unit: u64, target: u64) -> bool {
     in_gather_reach(&mut game::Game, distance_squared, unit, target)
 }
 
 /// `EEIsInContactRange(unit, target, distance)`
-/// # Safety
-/// As above.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_cgq_in_contact_range(unit: u64, target: u64, distance_squared: f32) -> bool {
+pub fn cgq_in_contact_range(unit: u64, target: u64, distance_squared: f32) -> bool {
     in_contact_range(&mut game::Game, unit, target, distance_squared)
 }
 
 /// `EECombatCaptureIgnored(func, unit, target, result, checkLocation)` (CBXR's fold)
-/// # Safety
-/// As above.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_cgq_capture_ignored(func: u32, unit: u64, target: u64, result: i32, check: u32) {
+pub fn cgq_capture_ignored(func: u32, unit: u64, target: u64, result: i32, check: u32) {
     capture_ignored(&mut game::Game, func, unit, target, result, check)
 }
 
 /// `EECombatShotTarget(unit)`
-/// # Safety
-/// As above.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_cgq_shot_target(unit: u64) -> u64 {
+pub fn cgq_shot_target(unit: u64) -> u64 {
     shot_target(&mut game::Game, unit)
 }
 
 /// The query host's `ATTACK_REACHABLE` (`EEIsAttackReachable` from a zero tile, its CBXR record)
-/// # Safety
-/// As above.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_cgq_attack_reachable_from_zero(unit: u64, target: u64) -> bool {
+pub fn cgq_attack_reachable_from_zero(unit: u64, target: u64) -> bool {
     let (mut x, mut y): (c_long, c_long) = (0, 0);
     is_attack_reachable(&mut game::Game, unit, target, &mut x, &mut y)
 }
 
 /// The query host's `CONTACT_RANGE` (`EEIsInContactRange` of the distance's bits)
-/// # Safety
-/// As above.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_cgq_in_contact_range_bits(unit: u64, target: u64, bits: i32) -> bool {
+pub fn cgq_in_contact_range_bits(unit: u64, target: u64, bits: i32) -> bool {
     in_contact_range(&mut game::Game, unit, target, f32::from_bits(bits as u32))
 }
 
 /// `EECombatHealInRange(healer, target)`
-/// # Safety
-/// As above.
 #[cfg(not(test))]
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_units_cgq_heal_in_range(healer: u64, target: u64) -> bool {
-    let q = &mut game::Game;
-    q.heal_in_range(healer, target)
+pub fn cgq_heal_in_range(healer: u64, target: u64) -> bool {
+    game::Game.heal_in_range(healer, target)
 }
 
 #[cfg(test)]

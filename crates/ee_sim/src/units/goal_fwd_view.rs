@@ -260,7 +260,7 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
                 (*(a as usize as *const EeCalamityClassFields)).mRange as i64
             }
             goal_split::EE_UNITS_GOAL_HOST_X_IN_CONTACT_RANGE => {
-                i64::from(crate::combat::cg_query::ee_units_cgq_in_contact_range(a, b, io.f[0]))
+                i64::from(crate::combat::cg_query::cgq_in_contact_range(a, b, io.f[0]))
             }
             goal_split::EE_UNITS_GOAL_HOST_X_CAN_MOVE_ON_TERRAIN => {
                 let stats = if a != 0 { (*rec::unit(a)).mStats as usize as *const _ } else { std::ptr::null() };
@@ -393,7 +393,7 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
                 0
             }
             rust_goal::EE_UNITS_GOAL_HOST_IN_WORK_REACH => {
-                i64::from(crate::combat::cg_query::ee_units_cgq_in_work_reach(a, b))
+                i64::from(crate::combat::cg_query::cgq_in_work_reach(a, b))
             }
             crate::combat::goal_objects::EE_COMBAT_G_CAN_REACH_TILE => {
                 let w = crate::units::cu_world::EE_UNITS_CU_DO_CAN_REACH_TILE;
@@ -650,7 +650,7 @@ pub(crate) unsafe fn gt_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, f: &[f32; 4
             // sGtSpot, sGtUnits, sGtTiles and sGtTarget)
             EE_UNITS_GT_FREE_SPOT => {
                 let mut spot = GT_SPOT.get();
-                let r = crate::units::uu_ffi::ee_units_uu_spot(1, a, b, &mut spot);
+                let r = crate::units::uu_ffi::spot(1, a, b, &mut spot);
                 GT_SPOT.set(spot);
                 i64::from(r)
             }

@@ -33,17 +33,6 @@ pub use view::{
     ClassView, GroupView, MapView, PlayerView, Record, StatsView, TileView, UnitView, WorldRead, WorldView,
 };
 
-/// The C++ registers the build's layout (`EEWorldLayoutRegister`, once at start-up). False for a layout of another
-/// size (a stale header) or a second, different one.
-///
-/// # Safety
-/// `layout` points to a valid layout.
-#[no_mangle]
-pub unsafe extern "C" fn ee_world_set_layout(layout: *const EeWorldLayout) -> bool {
-    // SAFETY: the caller's contract
-    layout::set(unsafe { *layout })
-}
-
 /// A C++ read of the world through Rust views begins on this thread (counted per thread in debug builds,
 /// `view::read_depth`).
 #[no_mangle]

@@ -13,9 +13,9 @@ use std::ffi::c_ulong;
 
 use crate::astar::cm::{EeAStarCmFree, EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_io;
-use crate::astar::ffi::{ee_astar_sub_sector_links_free, ee_astar_sub_sector_links_get, EeSubSectorLinks};
 use crate::astar::sector_rec::EeAStarSubSectorLink;
 use crate::astar::sparse::PointList;
+use crate::astar::sub_sector_links::EeSubSectorLink;
 
 fn table(r: &EeAStarCmRecord, t: EeAStarCmTable, index: usize) -> u64 {
     r.tables().tables[t as usize].get(index).copied().unwrap_or(0)
@@ -57,21 +57,17 @@ pub unsafe fn link_sub_sectors(r: &EeAStarCmRecord, sub: u64, other_id: u16, add
     }
 }
 
-/// `ApplySubSectorLinks`: the walk's calls in order (the links freed after).
+/// `ApplySubSectorLinks`: the walk's calls in order.
 ///
 /// # Safety
-/// `links` from `ee_astar_sub_sector_links`; the table's sub sectors live.
-pub unsafe fn apply_links(r: &EeAStarCmRecord, links: *mut EeSubSectorLinks) {
-    let mut count = 0usize;
-    let data = ee_astar_sub_sector_links_get(links, &mut count);
-    let list = if count == 0 { &[][..] } else { std::slice::from_raw_parts(data, count) };
+/// The table's sub sectors are live.
+pub unsafe fn apply_links(r: &EeAStarCmRecord, list: &[EeSubSectorLink]) {
     for l in list {
         let first = if l.first != 0 { table(r, EeAStarCmTable::PathSubSectors, l.first as usize) } else { 0 };
         let second = if l.second != 0 { table(r, EeAStarCmTable::PathSubSectors, l.second as usize) } else { 0 };
         let sub = table(r, EeAStarCmTable::PathSubSectors, l.sub as usize);
         link_sub_sectors(r, sub, l.other, l.add, first, second);
     }
-    ee_astar_sub_sector_links_free(links);
 }
 
 /// `RemoveSubSectors(sector)`.
@@ -110,26 +106,6 @@ pub unsafe fn remove_sub_sectors(r: &mut EeAStarCmRecord, sector: u64) {
     }
     (*cm_io::sector(sector).lists).sub_sectors.clear();
     r.tables_mut().free[EeAStarCmFree::SubSectors as usize].extend_from_slice(&ids);
-}
-
-// ---- the C interface
-
-/// `ApplySubSectorLinks`.
-///
-/// # Safety
-/// As `apply_links`; `r` the manager's record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_apply_links(r: *const EeAStarCmRecord, links: *mut EeSubSectorLinks) {
-    apply_links(&*r, links);
-}
-
-/// `RemoveSubSectors`.
-///
-/// # Safety
-/// As `remove_sub_sectors`; `r` the manager's record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_remove_sub_sectors(r: *mut EeAStarCmRecord, sector: u64) {
-    remove_sub_sectors(&mut *r, sector);
 }
 
 #[cfg(test)]

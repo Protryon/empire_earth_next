@@ -6,9 +6,7 @@
 
 use crate::units::cls_dispatch::{EE_UNITS_BODY_IS_LAND_BUILDING, EE_UNIT_CLASS_BODIES};
 #[cfg(not(test))]
-use crate::units::patrol_group::{
-    ee_units_pg_dereference, ee_units_pg_last, ee_units_pg_reference, ee_units_pg_remove, EeUnitsPatrolGroup,
-};
+use crate::units::patrol_group::{game_dereference, game_last, game_remove, reference};
 use crate::units::player::{EeUnitsPlayerIo, EE_UNITS_PLAYER_IS_LOCAL, EE_UNITS_PLAYER_NODE_INFO};
 use crate::units::player_areas::{EE_UNITS_PLAYER_AREA_AT, EE_UNITS_PLAYER_AREA_COUNT};
 use crate::units::player_diplomacy::{EE_UNITS_PLAYER_IS_CURRENT, EE_UNITS_PLAYER_VIEW, EE_UNITS_PLAYER_VIEWED_OF};
@@ -165,28 +163,25 @@ pub unsafe fn answer(player: u64, op: i32, io: &mut EeUnitsPlayerIo) -> Option<i
             0
         }
         EE_UNITS_PLAYER_X_EXPLORATION_AMOUNT => {
-            let mut power = crate::tech::civ::EeTechCivPower::default();
-            // SAFETY: a local record
-            unsafe { crate::tech::civ::ee_tech_civ_power(POWER_EXPLORATION, &mut power) };
-            io.f[0] = power.mAmount;
+            io.f[0] = crate::tech::civ::tables().power(POWER_EXPLORATION).map_or(0.0, |p| p.mAmount);
             0
         }
-        // the patrol groups (patrol_group.rs; SAFETY each: the player's live group and point)
+        // the patrol groups (patrol_group.rs)
         #[cfg(not(test))]
-        EE_UNITS_PLAYER_X_PG_LAST => unsafe { ee_units_pg_last(a0 as usize as *mut EeUnitsPatrolGroup) as i64 },
+        EE_UNITS_PLAYER_X_PG_LAST => game_last(a0 as u64) as i64,
         #[cfg(not(test))]
         EE_UNITS_PLAYER_X_PG_REMOVE => {
-            unsafe { ee_units_pg_remove(a0 as usize as *mut EeUnitsPatrolGroup, a1 as usize as *mut std::ffi::c_void) };
+            game_remove(a0 as u64, a1 as u64);
             0
         }
         #[cfg(not(test))]
         EE_UNITS_PLAYER_X_PG_REFERENCE => {
-            unsafe { ee_units_pg_reference(a0 as usize as *mut EeUnitsPatrolGroup) };
+            reference(a0 as u64);
             0
         }
         #[cfg(not(test))]
         EE_UNITS_PLAYER_X_PG_DEREFERENCE => {
-            unsafe { ee_units_pg_dereference(a0 as usize as *mut EeUnitsPatrolGroup) };
+            game_dereference(a0 as u64);
             0
         }
         EE_UNITS_PLAYER_AREA_AT => {

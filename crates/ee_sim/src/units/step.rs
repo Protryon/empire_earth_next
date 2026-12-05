@@ -194,78 +194,37 @@ pub(crate) fn count_read(differs: Option<bool>) {
     })
 }
 
-/// `UpdateReloadTimer` / `UpdateTargetSearchTimer` (`which`: `EE_UNITS_STEP_*`) over the store: true and the new
-/// timer in `out` when the C++ writes it.
-///
-/// # Safety
-/// `out` points to a writable i64.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_step_countdown(
-    id: u32,
-    object: u64,
-    which: u32,
-    member: i64,
-    tick_ms: i64,
-    out: *mut i64,
-) -> bool {
-    let r = crate::units::store::with_store(|s| {
+/// `UpdateReloadTimer` / `UpdateTargetSearchTimer` (`which`: `EE_UNITS_STEP_*`) over the store.
+pub fn store_step_countdown(id: u32, object: u64, which: u32, member: i64, tick_ms: i64) -> Option<i64> {
+    crate::units::store::with_store(|s| {
         with_reads(|reads| step_countdown(s, reads, id, object, which, member, tick_ms))
-    });
-    match r {
-        Some(v) => {
-            // SAFETY: the caller's contract
-            unsafe { *out = v };
-            true
-        }
-        None => false,
-    }
+    })
 }
 
-/// `UpdateHealSearchTimer` over the store: true and the new timer in `out` when the C++ writes it.
-///
-/// # Safety
-/// `out` points to a writable f32.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_step_heal(id: u32, object: u64, member: f32, tick_time: f32, out: *mut f32) -> bool {
-    let r = crate::units::store::with_store(|s| with_reads(|reads| step_heal(s, reads, id, object, member, tick_time)));
-    match r {
-        Some(v) => {
-            // SAFETY: the caller's contract
-            unsafe { *out = v };
-            true
-        }
-        None => false,
-    }
+/// `UpdateHealSearchTimer` over the store.
+pub fn store_step_heal(id: u32, object: u64, member: f32, tick_time: f32) -> Option<f32> {
+    crate::units::store::with_store(|s| with_reads(|reads| step_heal(s, reads, id, object, member, tick_time)))
 }
 
-/// `RegeneratePower` over the store (`member_*`: the C++ members, used when the unit has no record).
-///
-/// # Safety
-/// `inp` points to a valid input, `out` to a writable output.
-#[no_mangle]
+/// `RegeneratePower` over the store (`member_*`: the unit members, used when the unit has no record).
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_units_step_power(
+pub fn store_step_power(
     id: u32,
     object: u64,
     member_power: i64,
     member_timer: i64,
-    member_built: u8,
-    member_land_building: u8,
-    inp: *const EeUnitsPowerIn,
-    out: *mut EeUnitsPowerOut,
-) {
+    member_built: bool,
+    member_land_building: bool,
+    inp: &EeUnitsPowerIn,
+) -> EeUnitsPowerOut {
     let member = EeUnitRecord {
         power: member_power,
         power_regen_timer: member_timer,
-        built: member_built,
-        land_building: member_land_building,
+        built: u8::from(member_built),
+        land_building: u8::from(member_land_building),
         ..Default::default()
     };
-    // SAFETY: the caller's contract
-    let inp = unsafe { *inp };
-    let r = crate::units::store::with_store(|s| with_reads(|reads| step_power(s, reads, id, object, &member, &inp)));
-    // SAFETY: the caller's contract
-    unsafe { *out = r };
+    crate::units::store::with_store(|s| with_reads(|reads| step_power(s, reads, id, object, &member, inp)))
 }
 
 // ---- the eleventh round: the rotting countdowns, the camouflage timers, the cloak fade
@@ -492,58 +451,31 @@ pub extern "C" fn ee_units_step_rotting(id: u32, object: u64, member: i64, tick_
     crate::units::store::with_store(|s| with_reads(|reads| step_rotting(s, reads, id, object, member, tick_ms)))
 }
 
-/// `UpdateResourcesRotting` over the store: the new time, and true with the new amount in `out_amount` past 4 s.
-///
-/// # Safety
-/// Both outputs point to writable i64s.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_step_resources_rotting(
+/// `UpdateResourcesRotting` over the store.
+pub fn store_step_resources_rotting(
     id: u32,
     object: u64,
     member_time: i64,
     member_amount: i64,
     tick_ms: i64,
-    out_time: *mut i64,
-    out_amount: *mut i64,
-) -> bool {
-    let (t, a) = crate::units::store::with_store(|s| {
+) -> (i64, Option<i64>) {
+    crate::units::store::with_store(|s| {
         with_reads(|reads| step_resources_rotting(s, reads, id, object, member_time, member_amount, tick_ms))
-    });
-    // SAFETY: the caller's contract
-    unsafe {
-        *out_time = t;
-        if let Some(a) = a {
-            *out_amount = a;
-        }
-    }
-    a.is_some()
+    })
 }
 
-/// `UpdateCamouflageTimer`'s timers over the store: the events in `out` (room for `EE_UNITS_CAMO_MAX_EVENTS`), their
-/// count returned.
-///
-/// # Safety
-/// `out` points to `EE_UNITS_CAMO_MAX_EVENTS` writable events.
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_units_step_camouflage(
+/// `UpdateCamouflageTimer`'s timers over the store.
+pub fn store_step_camouflage(
     id: u32,
     object: u64,
     member_timer: u32,
     second: u32,
-    no_vital: u8,
+    no_vital: bool,
     tick_ms: i64,
-    out: *mut EeUnitsCamoEvent,
-) -> u32 {
-    let events = crate::units::store::with_store(|s| {
-        with_reads(|reads| step_camouflage(s, reads, id, object, member_timer, second, no_vital != 0, tick_ms))
-    });
-    let n = events.len().min(EE_UNITS_CAMO_MAX_EVENTS);
-    for (i, e) in events.iter().take(n).enumerate() {
-        // SAFETY: the caller's contract (n <= EE_UNITS_CAMO_MAX_EVENTS)
-        unsafe { *out.add(i) = *e };
-    }
-    n as u32
+) -> Vec<EeUnitsCamoEvent> {
+    crate::units::store::with_store(|s| {
+        with_reads(|reads| step_camouflage(s, reads, id, object, member_timer, second, no_vital, tick_ms))
+    })
 }
 
 /// `UpdateCamouflageTimer`'s cloak opacity (the pulse test and the game time handed in).
@@ -650,10 +582,8 @@ mod round11_tests {
         let mut reads = Reads::default();
         assert_eq!(codes(&step_camouflage(&mut s, &mut reads, 5, 0x50, 1000, 0, false, 125)), vec![(9, 875), (7, 0)]);
         assert_eq!((reads.mismatches, reads.unrecorded), (0, 0));
-        let mut out = [EeUnitsCamoEvent::default(); EE_UNITS_CAMO_MAX_EVENTS];
-        // SAFETY: room for the most events
-        let n = unsafe { ee_units_step_camouflage(9, 0x90, 1000, 0, 1, 125, out.as_mut_ptr()) };
-        assert_eq!(n, 5);
+        let events = store_step_camouflage(9, 0x90, 1000, 0, true, 125);
+        assert_eq!(events.len(), 5);
     }
 }
 

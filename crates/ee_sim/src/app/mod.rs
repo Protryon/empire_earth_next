@@ -23,7 +23,6 @@ pub mod statistics_ffi;
 #[cfg(test)]
 mod statistics_tests;
 pub mod storm;
-pub mod storm_ffi;
 #[cfg(test)]
 mod storm_tests;
 pub mod team_save;

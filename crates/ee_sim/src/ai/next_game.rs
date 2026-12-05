@@ -159,13 +159,7 @@ pub fn engine_ai(me: *mut c_void) -> Vec<u8> {
         if (*o).mEngine != ENGINE_NEXT || (*o).mNextState.is_null() {
             return Vec::new();
         }
-        let mut len = 0usize;
-        let ai = ee_ai_next_state_ai((*o).mNextState.cast(), &mut len);
-        if len == 0 {
-            Vec::new()
-        } else {
-            std::slice::from_raw_parts(ai, len).to_vec()
-        }
+        (&*((*o).mNextState as *const NextState)).ai.clone()
     }
 }
 
@@ -590,17 +584,6 @@ pub unsafe extern "C" fn ee_ai_next_state_free(s: *mut c_void) {
     }
 }
 
-/// The state's AI id (`mAI`): `len` bytes at the result, valid until the state changes.
-///
-/// # Safety
-/// `s` is a live state; `len` valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_next_state_ai(s: *const c_void, len: *mut usize) -> *const u8 {
-    let s = &*(s as *const NextState);
-    *len = s.ai.len();
-    s.ai.as_ptr()
-}
-
 /// Sets the state's AI id.
 ///
 /// # Safety
@@ -612,21 +595,15 @@ pub unsafe extern "C" fn ee_ai_next_state_set_ai(s: *mut c_void, data: *const u8
 }
 
 /// `EECPNextIncome`: a resource index 0..4 got `amount`.
-///
-/// # Safety
-/// `s` is a live state.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_next_income(s: *mut c_void, index: c_long, amount: c_long) {
-    (*(s as *mut NextState)).income(index, amount);
+pub fn next_income(s: *mut c_void, index: c_long, amount: c_long) {
+    // SAFETY: live state
+    unsafe { (*(s as *mut NextState)).income(index, amount) };
 }
 
 /// `EECPNextEventAdd`.
-///
-/// # Safety
-/// `s` is a live state.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_next_event_add(s: *mut c_void, kind: c_long, unit_type: c_long, count: c_long) {
-    (*(s as *mut NextState)).event_add(kind, unit_type, count);
+pub fn next_event_add(s: *mut c_void, kind: c_long, unit_type: c_long, count: c_long) {
+    // SAFETY: live state
+    unsafe { (*(s as *mut NextState)).event_add(kind, unit_type, count) };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -2601,75 +2578,43 @@ pub unsafe extern "C" fn ee_ai_next_micro_tick(time: c_ulong) {
 // ---------------------------------------------------------------------------------------------------------------
 // The gather safety's C ABI (the placement and the bindings' host call these)
 
-/// `EECPNextSiteThreat`: the unit id of the threat at a tile (0: none) and its kind (`kind`).
-///
-/// # Safety
-/// `me` is a live computer player; `kind` null or valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_next_site_threat(
-    me: *mut c_void,
-    x: c_long,
-    y: c_long,
-    now_only: bool,
-    kind: *mut c_long,
-) -> c_long {
-    let s = &*state_of(me);
-    let t = WorldRead::begin();
-    let Some(g) = G::new(&t, me) else { return 0 };
-    let (unit, k) = site_threat(&g, s, x, y, now_only);
-    if !kind.is_null() {
-        *kind = k;
-    }
-    unit
+/// `EECPNextSiteThreat`: the unit id of the threat at a tile (0: none) and its kind.
+pub fn next_site_threat(me: *mut c_void, x: c_long, y: c_long, now_only: bool) -> (c_long, c_long) {
+    // SAFETY: live computer player on simulation thread
+    let (s, t) = unsafe { (&*state_of(me), WorldRead::begin()) };
+    let Some(g) = G::new(&t, me) else { return (0, 0) };
+    site_threat(&g, s, x, y, now_only)
 }
 
-/// `EECPNextSiteBlocked`: why the gatherer finders pass a resource unit over (`cause`: the unit id that blocks it).
-///
-/// # Safety
-/// `me` is a live computer player, `unit` a live unit; `cause` null or valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_next_site_blocked(me: *mut c_void, unit: u64, cause: *mut c_long) -> c_long {
-    let s = &*state_of(me);
-    let t = WorldRead::begin();
-    let Some(g) = G::new(&t, me) else { return 0 };
-    let Some(u) = g.unit(unit) else { return 0 };
-    let (b, c) = site_blocked(&g, s, &u);
-    if !cause.is_null() {
-        *cause = c;
-    }
-    b
+/// `EECPNextSiteBlocked`: why the gatherer finders pass a resource unit over.
+pub fn next_site_blocked(me: *mut c_void, unit: u64) -> (c_long, c_long) {
+    // SAFETY: live computer player and unit on simulation thread
+    let (s, t) = unsafe { (&*state_of(me), WorldRead::begin()) };
+    let Some(g) = G::new(&t, me) else { return (0, 0) };
+    let Some(u) = g.unit(unit) else { return (0, 0) };
+    site_blocked(&g, s, &u)
 }
 
 /// `EECPNextBuildUnsafe`.
-///
-/// # Safety
-/// `me` is a live computer player.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_next_build_unsafe(me: *mut c_void, x: c_long, y: c_long) -> c_long {
-    let s = &*state_of(me);
-    let t = WorldRead::begin();
+pub fn next_build_unsafe(me: *mut c_void, x: c_long, y: c_long) -> c_long {
+    // SAFETY: live computer player on simulation thread
+    let (s, t) = unsafe { (&*state_of(me), WorldRead::begin()) };
     let Some(g) = G::new(&t, me) else { return 0 };
     build_unsafe(&g, s, x, y)
 }
 
 /// `EECPNextAssigned`.
-///
-/// # Safety
-/// `me` is a live computer player, `unit` a live unit.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_next_assigned(me: *mut c_void, unit: u64) -> c_long {
-    let t = WorldRead::begin();
+pub fn next_assigned(me: *mut c_void, unit: u64) -> c_long {
+    // SAFETY: live computer player on simulation thread
+    let t = unsafe { WorldRead::begin() };
     let Some(g) = G::new(&t, me) else { return 0 };
     assigned(&g, unit)
 }
 
 /// `EECPNextHasRoom`.
-///
-/// # Safety
-/// `me` is a live computer player, `unit` a live unit.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_next_has_room(me: *mut c_void, unit: u64) -> bool {
-    let t = WorldRead::begin();
+pub fn next_has_room(me: *mut c_void, unit: u64) -> bool {
+    // SAFETY: live computer player on simulation thread
+    let t = unsafe { WorldRead::begin() };
     let Some(g) = G::new(&t, me) else { return false };
     let Some(u) = g.unit(unit) else { return false };
     has_room(&g, &u)

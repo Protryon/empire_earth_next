@@ -51,20 +51,14 @@ pub struct EeUnitsGoalBase {
 
 /// A goal object's `mKind` (units round 15: a goal's address is its `EeUnitsGoalBase`, the C++ `EEUnitGoal`'s only
 /// base, so the layout carries no goal offsets).
-///
-/// # Safety
-/// `goal` is a live goal.
-pub unsafe fn goal_kind_at(goal: usize) -> u8 {
-    // SAFETY: the caller's contract
+pub fn goal_kind_at(goal: usize) -> u8 {
+    // SAFETY: live goal handle
     unsafe { (*(goal as *const EeUnitsGoalBase)).kind }
 }
 
 /// A goal object's `mID`.
-///
-/// # Safety
-/// As [`goal_kind_at`].
-pub unsafe fn goal_id_at(goal: usize) -> c_ulong {
-    // SAFETY: the caller's contract
+pub fn goal_id_at(goal: usize) -> c_ulong {
+    // SAFETY: live goal handle
     unsafe { (*(goal as *const EeUnitsGoalBase)).id }
 }
 

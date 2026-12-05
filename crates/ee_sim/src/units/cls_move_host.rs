@@ -176,9 +176,7 @@ impl MoveHost for ClsGame {
         uu_ffi::ee_units_uu_can_stand_on(tile[0], tile[1], unit) != 0
     }
     fn tile_top_above(&mut self, x: i32, y: i32) -> bool {
-        let mut wall = 0u64;
-        // SAFETY: `wall` is writable
-        unsafe { uu_ffi::ee_units_uu_tile_top_above(x, y, 0.0, 1, &mut wall) != 0 }
+        uu_ffi::tile_top_above(x, y, 0.0, true).0
     }
     fn unit_tiles(&mut self, unit: u64, margin: f32) -> Vec<Tile> {
         // `EEGetUnitTiles` (53) on an empty vector, noted as its entry point notes it
@@ -193,10 +191,7 @@ impl MoveHost for ClsGame {
         self.0.tile_line(from[0], from[1], to[0], to[1], ends, thin)
     }
     fn move_in_direction(&mut self, x: f32, y: f32, direction: i32, distance: i32) -> [f32; 2] {
-        let mut out = [0.0f32; 2];
-        // SAFETY: two writable floats
-        unsafe { uu_ffi::ee_units_uu_move_in_direction(x, y, direction, distance, &mut out) };
-        out
+        uu_ffi::move_in_direction(x, y, direction, distance)
     }
     fn turn_away(&mut self, direction: i32, spread: bool) -> i32 {
         uu_ffi::ee_units_uu_turn_away(direction, i32::from(spread))
@@ -289,9 +284,7 @@ impl MoveHost for ClsGame {
         // units round 19 (was the C++ case over EEFOFindNewTargetInMeleeRange): `EEFindNewTarget(the melee screen of
         // (unit, target), attack, unit, its tile, 1, target && target's class mIsWall, 1)`
         use crate::units::uu_search::{game::find_new_target_screened, TargetScreen};
-        // SAFETY: the class bodies run inside the C++ call that handed over the live units
-        let range =
-            unsafe { crate::combat::cg_query::ee_units_cgq_hit_distance_squared(unit, target, -10000.0, -10000.0) };
+        let range = crate::combat::cg_query::cgq_hit_distance_squared(unit, target, -10000.0, -10000.0);
         let (x, y) = tile_of(unit);
         // SAFETY: as above; a live target has a class
         let wall = target != 0 && unsafe { (*crate::units::rec::class(target)).mIsWall };
@@ -398,8 +391,7 @@ impl MoveHost for ClsGame {
         io.h[1] = modifier as u64;
         let v = [from.0 as i64, from.1 as i64, to[0] as i64, to[1] as i64, 0, revs as i64, graph as i64, arg8 as i64];
         io.i[..8].copy_from_slice(&v);
-        // SAFETY: the game's live manager; a live unit
-        unsafe { crate::astar::pm::ee_path_manager_call(crate::astar::pm::global(), 15, &mut io) };
+        crate::astar::pm::path_manager_call(crate::astar::pm::global(), 15, &mut io);
         // SAFETY: the maker's reference (or null)
         unsafe { ee_astar_modifier_release(modifier) };
     }

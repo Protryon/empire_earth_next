@@ -76,7 +76,7 @@ pub(crate) fn bounded_inputs(unit_id: u32, kind: i32, from: (i32, i32), to: (i32
 #[cfg(not(test))]
 mod game {
     use super::*;
-    use crate::astar::pm::ee_path_manager_call;
+    use crate::astar::pm::path_manager_call;
     use crate::astar::pm_capture::{ee_path_capture_close, ee_path_capture_open, ee_path_capture_word};
     use crate::world::{UnitView, WorldRead};
 
@@ -126,8 +126,7 @@ mod game {
             io.i[k] = i64::from(*x);
         }
         io.i[10] = modifier as i64;
-        // SAFETY: as above
-        unsafe { ee_path_manager_call(p, 27, &mut io) };
+        path_manager_call(p, 27, &mut io);
         if capture {
             let mut w = Words(Vec::new());
             w.tiles(&path);
@@ -187,8 +186,7 @@ mod game {
             io.i[k] = i64::from(*x);
         }
         io.i[6] = &mut path as *mut Vec<EePathPoint> as i64;
-        // SAFETY: as above
-        let reached = unsafe { ee_path_manager_call(p, 28, &mut io) } != 0;
+        let reached = path_manager_call(p, 28, &mut io) != 0;
         if capture {
             let mut w = Words(Vec::new());
             w.i(reached as i32).points(&path);

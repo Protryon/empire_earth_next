@@ -64,7 +64,7 @@ impl RestHost for World {
         self.warnings.clone()
     }
     fn saved(&mut self, _: u64) -> *mut EeUnitsPlayerSaved {
-        let s = self.saved.get_or_insert_with(|| Box::new(unsafe { std::mem::zeroed() }));
+        let s = self.saved.get_or_insert_with(|| Box::new(EeUnitsPlayerSaved::default()));
         &mut **s
     }
     fn is_complex(&mut self, _: u64) -> bool {

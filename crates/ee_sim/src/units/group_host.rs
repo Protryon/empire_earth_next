@@ -295,7 +295,7 @@ impl GroupHost for GameGroups {
     }
     fn formation_place(&mut self, formation: u64, units: &[u64]) -> Vec<[f32; 3]> {
         // SAFETY: a live formation and the group's live units
-        unsafe { formation_place(formation, units) }.into_iter().map(|s| s.position).collect()
+        formation_place(formation, units).into_iter().map(|s| s.position).collect()
     }
     fn formation_state(&mut self, formation: u64) -> FormationState {
         // SAFETY: as above
@@ -333,7 +333,7 @@ impl GroupHost for GameGroups {
     fn subsector_at(&mut self, x: i64, y: i64) -> (i64, i64) {
         // `gContinentManager.GetPathSubSectorAt(x, y)->GetLocation()` (cm_inline.rs; the C++ read it unchecked)
         // SAFETY: the registered manager's record; its live sub sector
-        let sub = unsafe { crate::astar::cm_inline::ee_astar_cm_sub_sector_at(cm(), x as c_long, y as c_long) };
+        let sub = crate::astar::cm_inline::ee_astar_cm_sub_sector_at(cm(), x as c_long, y as c_long);
         let at = sub as usize + crate::astar::objects::LAYOUT.sub_sector;
         // SAFETY: as above
         let l = unsafe { (*(at as *const crate::astar::sector_rec::EeAStarSubSectorRecord)).location };
@@ -382,10 +382,7 @@ impl GroupHost for GameGroups {
     }
     fn set_group_path(&mut self, unit: u64, points: &[[f32; 3]]) {
         // `unit->SetGroupPathGoals(points)` (waypoints.rs)
-        // SAFETY: a live complex unit of the body's world
-        unsafe {
-            crate::units::waypoints::ee_units_waypoints_group_path_goals(unit, points.as_ptr().cast(), points.len())
-        }
+        crate::units::waypoints::ee_units_waypoints_group_path_goals(unit, points);
     }
     fn clear_build_targets(&mut self, unit: u64) {
         // SAFETY: a live complex unit
@@ -455,7 +452,7 @@ impl GroupHost for GameGroups {
     }
     fn goal_moves_together(&mut self, goal: u64) -> bool {
         // SAFETY: a live goal's kind byte
-        let kind = unsafe { crate::units::goal_obj::goal_kind_at(goal as usize) };
+        let kind = crate::units::goal_obj::goal_kind_at(goal as usize);
         kind == GOAL_LOCATION && crate::units::location::get(goal).group_movement
     }
     fn keeps(&mut self, test: u32, id: u32) -> bool {
@@ -573,11 +570,8 @@ impl crate::units::selection::SelectionHost for GameGroups {
         f.mLastAcknowledgementTime = time;
     }
     fn select_pick(&mut self, player: u64, ids: &[u32]) -> Vec<u32> {
-        let mut picked = vec![0u32; ids.len() + 1];
-        // SAFETY: the slices' lengths
-        let n =
-            unsafe { crate::units::ffi::ee_units_select_pick(player, ids.as_ptr(), ids.len(), picked.as_mut_ptr()) };
-        // SAFETY: as above (TEST ONLY: off by default)
+        let picked = crate::units::ffi::select_pick(player, ids);
+        // SAFETY: the slices' lengths (TEST ONLY: off by default)
         unsafe {
             crate::units::pick_sweep::game::ee_units_select_pick_capture(
                 100,
@@ -585,10 +579,9 @@ impl crate::units::selection::SelectionHost for GameGroups {
                 ids.as_ptr(),
                 ids.len(),
                 picked.as_ptr(),
-                n,
+                picked.len(),
             )
         };
-        picked.truncate(n);
         picked
     }
 }
@@ -806,20 +799,10 @@ pub extern "C" fn ee_units_group_new(kind: u8, player: *mut c_void, index: c_lon
     go::new(&mut GameGroups, kind, player as u64, index)
 }
 
-/// `Reference()`.
-///
-/// # Safety
-/// `g` is a live group (as for every entry point below).
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_group_reference(g: *mut EeUnitsGroup) {
-    // SAFETY: the caller's contract
-    unsafe { go::reference(g) }
-}
-
 /// `GetNumUnits()`.
 ///
 /// # Safety
-/// As [`ee_units_group_reference`].
+/// `g` is a live group (as for every entry point below).
 #[no_mangle]
 pub unsafe extern "C" fn ee_units_group_len(g: *mut EeUnitsGroup) -> c_ulong {
     // SAFETY: the caller's contract

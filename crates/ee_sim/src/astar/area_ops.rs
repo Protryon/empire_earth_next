@@ -13,7 +13,7 @@ use std::ffi::{c_long, c_void};
 use crate::app::capture_record::{
     ee_sim_capture_geom_begin as begin, ee_sim_capture_geom_commit as commit, ee_sim_capture_geom_enter,
     ee_sim_capture_geom_float as float, ee_sim_capture_geom_leave, ee_sim_capture_geom_point,
-    ee_sim_capture_geom_points, ee_sim_capture_geom_value as value,
+    capture_geom_points, ee_sim_capture_geom_value as value,
 };
 use crate::astar::area::EeAStarAreaRecord;
 use crate::astar::area_geom::{self, EeHullRect};
@@ -48,8 +48,7 @@ fn point(p: EeHullPoint) {
 }
 
 fn points(p: &[EeHullPoint], whole: bool) {
-    // SAFETY: an `EeHullPoint` is two C `long`s, the layout the capture reads
-    unsafe { ee_sim_capture_geom_points(p.as_ptr() as *const c_long, p.len(), whole) };
+    capture_geom_points(p.iter().map(|q| (q.x as i64 as i32, q.y as i64 as i32)), whole);
 }
 
 fn tile_points(set: &SparseArray, list: PointList) -> Vec<EeHullPoint> {
@@ -70,17 +69,6 @@ fn capture_set_points(r: &EeAStarAreaRecord, input: &[EeHullPoint]) {
     point(r.hull_center);
     float(r.hull_area);
     commit();
-}
-
-/// # Safety
-/// `points` holds `count` points, or `count` is 0.
-unsafe fn slice<'a, T>(points: *const T, count: usize) -> &'a [T] {
-    if count == 0 || points.is_null() {
-        &[]
-    } else {
-        // SAFETY: the caller's contract
-        unsafe { std::slice::from_raw_parts(points, count) }
-    }
 }
 
 /// `HullContains(point)`: the hull's bounds, then the outline (HULL 6).
@@ -107,16 +95,7 @@ pub unsafe extern "C" fn ee_astar_area_hull_contains(r: *const EeAStarAreaRecord
 }
 
 /// `GetHullClosestOutlinePoint(point)` (HULL 2).
-///
-/// # Safety
-/// `r` a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_area_hull_closest_outline_point(
-    r: *const EeAStarAreaRecord,
-    p: EeHullPoint,
-) -> EeHullPoint {
-    // SAFETY: the caller's contract
-    let r = unsafe { &*r };
+pub fn hull_closest_outline_point(r: &EeAStarAreaRecord, p: EeHullPoint) -> EeHullPoint {
     let scope = Scope::new();
     let result = hull::closest_outline_point(r.hull_points(), p);
     if scope.outer {
@@ -130,13 +109,7 @@ pub unsafe extern "C" fn ee_astar_area_hull_closest_outline_point(
 }
 
 /// `SetHullPoints(points)`: `SetPoints(points, false)` (HULL 1).
-///
-/// # Safety
-/// `r` a live record, `p` holds `count` points (NULL when 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_area_set_hull_points(r: *mut EeAStarAreaRecord, p: *const EeHullPoint, count: usize) {
-    // SAFETY: the caller's contract
-    let (r, input) = unsafe { (&mut *r, slice(p, count)) };
+pub fn set_hull_points(r: &mut EeAStarAreaRecord, input: &[EeHullPoint]) {
     let scope = Scope::new();
     r.set_hull(input);
     if scope.outer {
@@ -145,17 +118,8 @@ pub unsafe extern "C" fn ee_astar_area_set_hull_points(r: *mut EeAStarAreaRecord
 }
 
 /// `UpdateHull`: the hull of the tiles' extreme edge points, then the region bounds (HULL 1 of those points).
-///
-/// # Safety
-/// `r` a live record, `tiles` a live set.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_area_update_hull_captured(
-    r: *mut EeAStarAreaRecord,
-    tiles: *const EeSparseArray,
-    region_size: c_long,
-) {
-    // SAFETY: the caller's contract
-    let (r, set) = unsafe { (&mut *r, &(*tiles).set) };
+pub fn update_hull_captured(r: &mut EeAStarAreaRecord, tiles: &EeSparseArray, region_size: c_long) {
+    let set = &tiles.set;
     let scope = Scope::new();
     r.update_hull(set, region_size);
     if scope.outer {
@@ -164,17 +128,8 @@ pub unsafe extern "C" fn ee_astar_area_update_hull_captured(
 }
 
 /// `RemoveTile(tile)`: whether it was there (then the hull is rebuilt: HULL 1 of the extreme points).
-///
-/// # Safety
-/// `r` a live record, `tiles` a live set.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_area_remove_tile_captured(
-    r: *mut EeAStarAreaRecord,
-    tiles: *mut EeSparseArray,
-    p: EeHullPoint,
-) -> bool {
-    // SAFETY: the caller's contract
-    let (r, set) = unsafe { (&mut *r, &mut (*tiles).set) };
+pub fn remove_tile_captured(r: &mut EeAStarAreaRecord, tiles: &mut EeSparseArray, p: EeHullPoint) -> bool {
+    let set = &mut tiles.set;
     let scope = Scope::new();
     let removed = r.remove_tile(set, EePoint { x: p.x as i32, y: p.y as i32 });
     if removed && scope.outer {
@@ -184,16 +139,7 @@ pub unsafe extern "C" fn ee_astar_area_remove_tile_captured(
 }
 
 /// `GetHullDistanceSquared(other)`: between the hulls' closest points (AREA 4).
-///
-/// # Safety
-/// `r`, `other` live records.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_area_hull_distance_squared(
-    r: *const EeAStarAreaRecord,
-    other: *const EeAStarAreaRecord,
-) -> f32 {
-    // SAFETY: the caller's contract
-    let (r, other) = unsafe { (&*r, &*other) };
+pub fn hull_distance_squared(r: &EeAStarAreaRecord, other: &EeAStarAreaRecord) -> f32 {
     let scope = Scope::new();
     let result = area_geom::hull_distance_squared(r.hull_points(), other.hull_points());
     if scope.outer {
@@ -207,13 +153,7 @@ pub unsafe extern "C" fn ee_astar_area_hull_distance_squared(
 }
 
 /// `GetClosestHullPoint(point)`: the point inside the hull, else the closest outline point (AREA 3).
-///
-/// # Safety
-/// `r` a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_area_closest_hull_point(r: *const EeAStarAreaRecord, p: EeHullPoint) -> EeHullPoint {
-    // SAFETY: the caller's contract
-    let r = unsafe { &*r };
+pub fn closest_hull_point(r: &EeAStarAreaRecord, p: EeHullPoint) -> EeHullPoint {
     let scope = Scope::new();
     let bounds: EeHullRect = r.hull_bounds;
     let result = area_geom::closest_hull_point(r.hull_points(), &bounds, p);
@@ -229,20 +169,15 @@ pub unsafe extern "C" fn ee_astar_area_closest_hull_point(r: *const EeAStarAreaR
 
 /// `GetClosestPoints(other, outThis, outOther)`: this area's tile and the other's hull outline point closest to each
 /// other; false (both (0, 0)) when either area has no tiles (AREA 1).
-///
-/// # Safety
-/// `r`, `other` live records; `tiles`, `other_tiles` their live sets; the outputs writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_area_closest_points(
-    r: *const EeAStarAreaRecord,
-    tiles: *const EeSparseArray,
-    other: *const EeAStarAreaRecord,
-    other_tiles: *const EeSparseArray,
-    out_this: *mut EeHullPoint,
-    out_other: *mut EeHullPoint,
+pub fn closest_points(
+    _r: &EeAStarAreaRecord,
+    tiles: &EeSparseArray,
+    other: &EeAStarAreaRecord,
+    other_tiles: &EeSparseArray,
+    out_this: &mut EeHullPoint,
+    out_other: &mut EeHullPoint,
 ) -> bool {
-    // SAFETY: the caller's contract
-    let (_r, set, other, other_set) = unsafe { (&*r, &(*tiles).set, &*other, &(*other_tiles).set) };
+    let (set, other_set) = (&tiles.set, &other_tiles.set);
     let scope = Scope::new();
     let result = set.size() != 0 && other_set.size() != 0;
     let mut this_point = EeHullPoint::default();
@@ -255,11 +190,8 @@ pub unsafe extern "C" fn ee_astar_area_closest_points(
             other_point = b;
         }
     }
-    // SAFETY: the caller's contract
-    unsafe {
-        *out_this = this_point;
-        *out_other = other_point;
-    }
+    *out_this = this_point;
+    *out_other = other_point;
     if scope.outer {
         begin(AREA, 1);
         value(set.size());
@@ -315,29 +247,23 @@ mod tests {
     fn the_queries_match_the_geometry_they_wrap() {
         let tiles = set_of(&[(0, 0), (0, 4), (4, 0), (4, 4), (2, 2)]);
         let mut r = EeAStarAreaRecord::default();
-        // SAFETY: a live record and set
-        unsafe { ee_astar_area_update_hull_captured(&mut r, &tiles, 1) };
+        update_hull_captured(&mut r, &tiles, 1);
         let inside = EeHullPoint::new(2, 2);
         let outside = EeHullPoint::new(9, 9);
-        // SAFETY: as above
+        // SAFETY: live record
         unsafe {
             assert!(ee_astar_area_hull_contains(&r, inside));
             assert!(!ee_astar_area_hull_contains(&r, outside));
-            assert_eq!(ee_astar_area_closest_hull_point(&r, inside), inside);
-            assert_eq!(
-                ee_astar_area_hull_closest_outline_point(&r, outside),
-                hull::closest_outline_point(r.hull_points(), outside)
-            );
-            assert_eq!(ee_astar_area_hull_distance_squared(&r, &r), 0.0);
         }
+        assert_eq!(closest_hull_point(&r, inside), inside);
+        assert_eq!(hull_closest_outline_point(&r, outside), hull::closest_outline_point(r.hull_points(), outside));
+        assert_eq!(hull_distance_squared(&r, &r), 0.0);
         let empty = EeSparseArray::default();
         let e = EeAStarAreaRecord::default();
         let (mut a, mut b) = (EeHullPoint::new(7, 7), EeHullPoint::new(7, 7));
-        // SAFETY: as above
-        assert!(!unsafe { ee_astar_area_closest_points(&r, &tiles, &e, &empty, &mut a, &mut b) });
+        assert!(!closest_points(&r, &tiles, &e, &empty, &mut a, &mut b));
         assert_eq!((a, b), (EeHullPoint::default(), EeHullPoint::default()), "no tiles: both (0, 0)");
-        // SAFETY: as above
-        assert!(unsafe { ee_astar_area_closest_points(&r, &tiles, &r, &tiles, &mut a, &mut b) });
+        assert!(closest_points(&r, &tiles, &r, &tiles, &mut a, &mut b));
         let mut out: Vec<(c_long, c_long)> = Vec::new();
         extern "C" fn push(ctx: *mut c_void, x: c_long, y: c_long) {
             // SAFETY: the test's vector
@@ -347,14 +273,10 @@ mod tests {
         unsafe { ee_astar_area_get_tiles(&r, 0, &mut out as *mut _ as *mut c_void, push) };
         assert!(out.contains(&(2, 2)) && out.contains(&(0, 0)));
         let mut tiles = tiles;
-        // SAFETY: as above
-        unsafe {
-            assert!(ee_astar_area_remove_tile_captured(&mut r, &mut tiles, EeHullPoint::new(4, 4)));
-            assert!(!ee_astar_area_remove_tile_captured(&mut r, &mut tiles, EeHullPoint::new(4, 4)));
-        }
+        assert!(remove_tile_captured(&mut r, &mut tiles, EeHullPoint::new(4, 4)));
+        assert!(!remove_tile_captured(&mut r, &mut tiles, EeHullPoint::new(4, 4)));
         let pts = [EeHullPoint::new(0, 0), EeHullPoint::new(3, 0), EeHullPoint::new(0, 3)];
-        // SAFETY: as above
-        unsafe { ee_astar_area_set_hull_points(&mut r, pts.as_ptr(), pts.len()) };
+        set_hull_points(&mut r, &pts);
         assert_eq!(r.hull_points().len(), 3);
         r.free();
     }

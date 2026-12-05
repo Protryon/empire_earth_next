@@ -401,23 +401,28 @@ impl PlaceHost for Game {
         self.q(EE_CP_CENTER_WORLD_COMPLEX, 0, &[id as i64]) as u64
     }
     fn scope_open(&mut self, method: u32) -> u64 {
-        // SAFETY: the context's player is the live computer player
-        unsafe { pc::ee_cp_scope_begin(self.ctx().player, method, false) as u64 }
+        pc::scope_begin(self.ctx().player, method, false)
+            .map_or(0, |s| Box::into_raw(Box::new(s)) as u64)
     }
     fn scope_on(&mut self, scope: u64) -> bool {
         scope != 0
     }
     fn scope_word(&mut self, scope: u64, word: u32) {
         // SAFETY: a scope this host opened
-        unsafe { pc::ee_cp_scope_word(scope as *mut pc::EeCpPlaceScope, word) }
+        if let Some(s) = unsafe { (scope as *mut pc::EeCpPlaceScope).as_mut() } {
+            s.word(word);
+        }
     }
     fn scope_unit(&mut self, scope: u64, unit: u64) {
         // SAFETY: as above; the host's units are live
-        unsafe { pc::ee_cp_scope_unit(scope as *mut pc::EeCpPlaceScope, unit) }
+        if let Some(s) = unsafe { (scope as *mut pc::EeCpPlaceScope).as_mut() } {
+            s.record_unit(unit);
+        }
     }
     fn scope_close(&mut self, scope: u64) {
         // SAFETY: as above
-        unsafe { pc::ee_cp_scope_end(scope as *mut pc::EeCpPlaceScope, false) }
+        let s = if scope == 0 { None } else { Some(*unsafe { Box::from_raw(scope as *mut pc::EeCpPlaceScope) }) };
+        pc::scope_end(s, false);
     }
     fn has_player0(&mut self) -> bool {
         self.q(EE_CP_PLACE_HAS_PLAYER0, 0, &[]) != 0
@@ -712,8 +717,7 @@ impl PlayerHost for Game {
         let ctx = self.ctx;
         let key = |c: u64| {
             let mut t = [0i32; 2];
-            // SAFETY: the player's listed centre
-            unsafe { ee_cp_center_get_center(ctx, c, t.as_mut_ptr()) };
+            lists::get_center(&mut Game { ctx }, c, &mut t);
             let (dx, dy) =
                 ((from[0] as c_long).wrapping_sub(t[0] as c_long), (from[1] as c_long).wrapping_sub(t[1] as c_long));
             dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
@@ -776,45 +780,27 @@ impl PlayerHost for Game {
 }
 
 /// The host over a call's context, and the placement's own data (None: no placement).
-///
-/// # Safety
-/// `ctx` is the C++ caller's context, valid for the call.
-unsafe fn game(ctx: *const EeCpPlaceCtx) -> Game {
+fn game(ctx: &EeCpPlaceCtx) -> Game {
     Game { ctx }
 }
 
 /// # Safety
 /// `ctx`'s placement is live (or null) and not otherwise borrowed during the call.
-unsafe fn state<'a>(ctx: *const EeCpPlaceCtx) -> Option<&'a mut EeCpPlacement> {
+unsafe fn state(ctx: &EeCpPlaceCtx) -> Option<&'static mut EeCpPlacement> {
     // SAFETY: the caller's contract
-    unsafe { (*ctx).placement.as_mut() }
-}
-
-fn tile_in(p: *const i32) -> Tile {
-    // SAFETY: the callers pass two int32_t
-    unsafe { [*p, *p.add(1)] }
-}
-
-fn tile_out(p: *mut i32, t: Tile) {
-    // SAFETY: as above
-    unsafe {
-        *p = t[0];
-        *p.add(1) = t[1];
-    }
+    unsafe { ctx.placement.as_mut() }
 }
 
 // ---- the placement's data
 
-/// A placement's own data, for `EECPPlacement::mRust` (`ee_cp_placement_free` frees it).
-#[no_mangle]
-pub extern "C" fn ee_cp_placement_new() -> *mut EeCpPlacement {
+/// A placement's own data, for `EECPPlacement::mRust` (`placement_free` frees it).
+pub fn placement_new() -> *mut EeCpPlacement {
     Box::into_raw(Box::default())
 }
 
 /// # Safety
-/// `p` is null or came from [`ee_cp_placement_new`] and is not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_placement_free(p: *mut EeCpPlacement) {
+/// `p` is null or came from [`placement_new`] and is not used after.
+pub unsafe fn placement_free(p: *mut EeCpPlacement) {
     if !p.is_null() {
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(p) });
@@ -824,81 +810,54 @@ pub unsafe extern "C" fn ee_cp_placement_free(p: *mut EeCpPlacement) {
 // ---- EECPPlacement's members
 
 /// `UnitAdded`
-///
-/// # Safety
-/// `ctx` is the C++ caller's context; the pointer arguments are valid for the call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_unit_added(ctx: *const EeCpPlaceCtx, unit: u64) {
-    // SAFETY: the caller's contract
-    let (mut h, s) = unsafe { (game(ctx), state(ctx)) };
-    if let Some(s) = s {
+pub fn unit_added(ctx: &EeCpPlaceCtx, unit: u64) {
+    let mut h = game(ctx);
+    // SAFETY: ctx's placement is live for the call
+    if let Some(s) = unsafe { state(ctx) } {
         pl::unit_added(&mut h, s, unit)
     }
 }
 
 /// `Reset`
-///
-/// # Safety
-/// `ctx` is the C++ caller's context; the pointer arguments are valid for the call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_placement_reset(ctx: *const EeCpPlaceCtx) {
-    // SAFETY: the caller's contract
-    let (mut h, s) = unsafe { (game(ctx), state(ctx)) };
-    if let Some(s) = s {
+pub fn placement_reset(ctx: &EeCpPlaceCtx) {
+    let mut h = game(ctx);
+    // SAFETY: ctx's placement is live for the call
+    if let Some(s) = unsafe { state(ctx) } {
         pl::reset(&mut h, s)
     }
 }
 
 /// `Restore`
-///
-/// # Safety
-/// `ctx` is the C++ caller's context; the pointer arguments are valid for the call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_placement_restore(ctx: *const EeCpPlaceCtx) -> i32 {
-    // SAFETY: the caller's contract
-    let (mut h, s) = unsafe { (game(ctx), state(ctx)) };
-    match s {
+pub fn placement_restore(ctx: &EeCpPlaceCtx) -> i32 {
+    let mut h = game(ctx);
+    // SAFETY: ctx's placement is live for the call
+    match unsafe { state(ctx) } {
         Some(s) => pl::restore(&mut h, s),
         None => 0,
     }
 }
 
 /// `EECPCountOwn`
-///
-/// # Safety
-/// `ctx` is the C++ caller's context; the pointer arguments are valid for the call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_count_own(ctx: *const EeCpPlaceCtx, unit_type: i32) -> i32 {
-    // SAFETY: the caller's contract
-    let (mut h, _s) = unsafe { (game(ctx), state(ctx)) };
-    pl::count_own(&mut h, unit_type)
+pub fn count_own(ctx: &EeCpPlaceCtx, unit_type: i32) -> i32 {
+    pl::count_own(&mut game(ctx), unit_type)
 }
 
-/// `EECPNextPlaceSearch` (`units`: `count` ids)
-///
-/// # Safety
-/// `ctx` is the C++ caller's context; the pointer arguments are valid for the call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_next_place_search(
-    ctx: *const EeCpPlaceCtx,
+/// `EECPNextPlaceSearch`
+#[allow(clippy::too_many_arguments)]
+pub fn next_place_search(
+    ctx: &EeCpPlaceCtx,
     class: i32,
     mode: i32,
     x: i32,
     y: i32,
     first: i32,
     last: i32,
-    units: *const i64,
-    count: usize,
+    ids: &[i64],
     site: i32,
 ) -> EeCpPlaceResult {
-    // SAFETY: the caller's contract
-    let (mut h, s) = unsafe { (game(ctx), state(ctx)) };
-    let ids: &[i64] = if count == 0 {
-        &[]
-    } else {
-        // SAFETY: the caller's contract: `count` ids
-        unsafe { std::slice::from_raw_parts(units, count) }
-    };
+    let mut h = game(ctx);
+    // SAFETY: ctx's placement is live for the call
+    let s = unsafe { state(ctx) };
     pl::next_place_search(&mut h, s.as_deref(), class, mode, [x, y], first, last, ids, site)
 }
 
@@ -919,22 +878,16 @@ pub extern "C" fn ee_cp_wall_class(epoch: i32) -> i32 {
 ///
 /// # Safety
 /// `p` is a live record without lists.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_lists_new(p: *mut EeCpFields) {
+pub unsafe fn lists_new(p: *mut EeCpFields) {
     // SAFETY: the caller's contract
     unsafe { (*p).mLists = Box::into_raw(Box::<lists::EeCpLists>::default()) as usize as u64 };
 }
 
 /// The destructor's: the units to kill dereferenced (from the last), the centres deleted, the lists dropped.
-///
-/// # Safety
-/// `ctx` is a call's context of a player whose lists were made; they are not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_lists_free(ctx: *const EeCpPlaceCtx) {
-    // SAFETY: the caller's contract
-    let mut h = unsafe { game(ctx) };
-    let p = h.ctx().fields;
-    // SAFETY: as above
+pub fn lists_free(ctx: &EeCpPlaceCtx) {
+    let mut h = game(ctx);
+    let p = ctx.fields;
+    // SAFETY: the player's live lists
     let kill = std::mem::take(&mut unsafe { lists::lists(p) }.kill);
     for &id in kill.iter().rev() {
         let u = h.resolve(id);
@@ -951,276 +904,152 @@ pub unsafe extern "C" fn ee_cp_lists_free(ctx: *const EeCpPlaceCtx) {
 }
 
 /// `DeleteVectorContents(mResourceCenters)` (`Clear`).
-///
-/// # Safety
-/// `ctx` is a call's context.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_centers_delete(ctx: *const EeCpPlaceCtx) {
-    // SAFETY: the caller's contract
-    let mut h = unsafe { game(ctx) };
-    let p = h.ctx().fields;
-    // SAFETY: as above
-    unsafe { lists::delete_centers(&mut h, p) };
+pub fn centers_delete(ctx: &EeCpPlaceCtx) {
+    // SAFETY: the player's live lists
+    unsafe { lists::delete_centers(&mut game(ctx), ctx.fields) };
 }
 
 /// The centres' count.
 ///
 /// # Safety
 /// `p` is a live record with lists.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_center_count(p: *const EeCpFields) -> usize {
+pub unsafe fn center_count(p: *const EeCpFields) -> usize {
     // SAFETY: the caller's contract
     unsafe { lists::lists(p) }.centers.len()
 }
 
 /// Every centre's `AdoptDropSite(unit)` (`UnitCompleted`, `UnitsSwapped`; `unit` an `EEUnit*`).
-///
-/// # Safety
-/// `ctx` is a call's context; `unit` a live unit.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_centers_adopt(ctx: *const EeCpPlaceCtx, unit: u64) {
-    // SAFETY: the caller's contract
-    let mut h = unsafe { game(ctx) };
-    let p = h.ctx().fields;
-    // SAFETY: as above
-    unsafe { lists::adopt_by_all(&mut h, p, unit) };
+pub fn centers_adopt(ctx: &EeCpPlaceCtx, unit: u64) {
+    // SAFETY: the player's live lists
+    unsafe { lists::adopt_by_all(&mut game(ctx), ctx.fields, unit) };
 }
 
 /// Every centre's `ReleaseUnit(unit)` (`UnitTaken`).
-///
-/// # Safety
-/// As [`ee_cp_centers_adopt`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_centers_release(ctx: *const EeCpPlaceCtx, unit: u64) {
-    // SAFETY: the caller's contract
-    let mut h = unsafe { game(ctx) };
-    let p = h.ctx().fields;
-    // SAFETY: as above
-    unsafe { lists::release_by_all(&mut h, p, unit) };
+pub fn centers_release(ctx: &EeCpPlaceCtx, unit: u64) {
+    // SAFETY: the player's live lists
+    unsafe { lists::release_by_all(&mut game(ctx), ctx.fields, unit) };
 }
 
 /// Every centre's `Restore` until one fails (`RestoreManagers`): the result.
-///
-/// # Safety
-/// `ctx` is a call's context.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_centers_restore(ctx: *const EeCpPlaceCtx, major: u32, minor: u32) -> i32 {
-    // SAFETY: the caller's contract
-    let mut h = unsafe { game(ctx) };
-    let p = h.ctx().fields;
-    // SAFETY: as above
-    unsafe { lists::restore_all(&mut h, p, major, minor) }
+pub fn centers_restore(ctx: &EeCpPlaceCtx, major: u32, minor: u32) -> i32 {
+    // SAFETY: the player's live lists
+    unsafe { lists::restore_all(&mut game(ctx), ctx.fields, major, minor) }
 }
 
 /// A new centre loaded from the file and listed (`cp::save`'s CENTER_LOAD): the read's result.
 ///
 /// # Safety
-/// `ctx` is a call's context; `host` serves the file's primitives on `file`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_center_load(
-    ctx: *const EeCpPlaceCtx,
+/// `host` serves the file's primitives on `file`.
+pub unsafe fn center_load(
+    ctx: &EeCpPlaceCtx,
     file: *mut c_void,
     host: EeUnitsPlayerSaveFn,
     major: u32,
     minor: u32,
 ) -> i32 {
+    let mut h = game(ctx);
     // SAFETY: the caller's contract
-    let (mut h, mut f) = unsafe { (game(ctx), SaveFile::new(file, host)) };
-    let p = h.ctx().fields;
-    // SAFETY: as above
-    unsafe { lists::load(&mut h, p, major, minor, &mut f) }
+    let mut f = unsafe { SaveFile::new(file, host) };
+    // SAFETY: the player's live lists
+    unsafe { lists::load(&mut h, ctx.fields, major, minor, &mut f) }
 }
 
 /// Centre `i`'s `Save` (`cp::save`'s CENTER_SAVE).
 ///
 /// # Safety
-/// As [`ee_cp_center_load`]; `i` below the count.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_center_save_at(
-    ctx: *const EeCpPlaceCtx,
+/// As [`center_load`]; `i` below the count.
+pub unsafe fn center_save_at(
+    ctx: &EeCpPlaceCtx,
     i: usize,
     file: *mut c_void,
     host: EeUnitsPlayerSaveFn,
     major: u32,
     minor: u32,
 ) -> i32 {
+    let mut h = game(ctx);
     // SAFETY: the caller's contract
-    let (mut h, mut f) = unsafe { (game(ctx), SaveFile::new(file, host)) };
-    let p = h.ctx().fields;
-    // SAFETY: as above
-    let c = lists::handle_of(&unsafe { lists::lists(p) }.centers[i]);
+    let mut f = unsafe { SaveFile::new(file, host) };
+    // SAFETY: the player's live lists
+    let c = lists::handle_of(&unsafe { lists::lists(ctx.fields) }.centers[i]);
     lists::save(&mut h, c, major, minor, &mut f)
 }
 
-/// Centre `c`'s `GetCenter` with its PLCE record (the centres' sort's comparator; `tile` in and out).
-///
-/// # Safety
-/// `ctx` is a call's context; `c` a live centre's handle; `tile` two words.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_center_get_center(ctx: *const EeCpPlaceCtx, c: u64, tile: *mut i32) {
-    // SAFETY: the caller's contract
-    let mut h = unsafe { game(ctx) };
-    let mut t = tile_in(tile);
-    lists::get_center(&mut h, c, &mut t);
-    tile_out(tile, t);
-}
-
-/// Centre `i`'s main unit (`EEUnit*`, 0 none), active flag and unit count into `out[3]` (the next engine's view).
-///
-/// # Safety
-/// `ctx` is a call's context; `i` below the count; `out` three words.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_center_info(ctx: *const EeCpPlaceCtx, i: usize, out: *mut i64) {
-    // SAFETY: the caller's contract
-    let mut h = unsafe { game(ctx) };
-    let p = h.ctx().fields;
-    // SAFETY: as above
+/// Centre `i`'s main unit (`EEUnit*`, 0 none), active flag and unit count (the next engine's view).
+pub fn center_info(ctx: &EeCpPlaceCtx, i: usize) -> [i64; 3] {
+    let mut h = game(ctx);
+    // SAFETY: the player's live lists
     let (main, active, n) = {
-        let c = &unsafe { lists::lists(p) }.centers[i];
+        let c = &unsafe { lists::lists(ctx.fields) }.centers[i];
         (c.main, c.active, c.units.len())
     };
     let main = h.resolve(main);
-    // SAFETY: as above
-    unsafe { std::slice::from_raw_parts_mut(out, 3).copy_from_slice(&[main as i64, i64::from(active), n as i64]) };
+    [main as i64, i64::from(active), n as i64]
 }
 
 /// Centre `i`'s unit `j` (`EEUnit*`, 0 freed).
-///
-/// # Safety
-/// As [`ee_cp_center_info`]; `j` below its count.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_center_unit(ctx: *const EeCpPlaceCtx, i: usize, j: usize) -> u64 {
-    // SAFETY: the caller's contract
-    let mut h = unsafe { game(ctx) };
-    let p = h.ctx().fields;
-    // SAFETY: as above
-    let id = unsafe { lists::lists(p) }.centers[i].units[j];
+pub fn center_unit(ctx: &EeCpPlaceCtx, i: usize, j: usize) -> u64 {
+    let mut h = game(ctx);
+    // SAFETY: the player's live lists
+    let id = unsafe { lists::lists(ctx.fields) }.centers[i].units[j];
     h.resolve(id)
 }
 
 /// Centre `i`'s `GetCenter` on a default tile (the next engine's view).
-///
-/// # Safety
-/// As [`ee_cp_center_info`]; `tile` two words.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_center_get_center_at(ctx: *const EeCpPlaceCtx, i: usize, tile: *mut i32) {
-    // SAFETY: the caller's contract
-    let mut h = unsafe { game(ctx) };
-    let p = h.ctx().fields;
-    // SAFETY: as above
-    let c = lists::handle_of(&unsafe { lists::lists(p) }.centers[i]);
-    let mut t = tile_in(tile);
-    lists::get_center(&mut h, c, &mut t);
-    tile_out(tile, t);
+pub fn center_get_center_at(ctx: &EeCpPlaceCtx, i: usize, tile: &mut Tile) {
+    let mut h = game(ctx);
+    // SAFETY: the player's live lists
+    let c = lists::handle_of(&unsafe { lists::lists(ctx.fields) }.centers[i]);
+    lists::get_center(&mut h, c, tile);
 }
 
 // ---- EEComputerPlayer's own bodies (ee_sim::cp::events)
 
 /// `WorkOutPopulation`
-///
-/// # Safety
-/// `ctx` is the C++ caller's context.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_work_out_population(ctx: *const EeCpPlaceCtx) {
-    // SAFETY: the caller's contract
-    let mut h = unsafe { game(ctx) };
-    ev::work_out_population(&mut h)
+pub fn work_out_population(ctx: &EeCpPlaceCtx) {
+    ev::work_out_population(&mut game(ctx))
 }
 
 /// `Regroup`
-///
-/// # Safety
-/// As [`ee_cp_work_out_population`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_regroup(ctx: *const EeCpPlaceCtx) {
-    // SAFETY: the caller's contract
-    let mut h = unsafe { game(ctx) };
-    ev::regroup(&mut h)
+pub fn regroup(ctx: &EeCpPlaceCtx) {
+    ev::regroup(&mut game(ctx))
 }
 
 /// `UpdateGroups`
-///
-/// # Safety
-/// As [`ee_cp_work_out_population`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_update_groups(ctx: *const EeCpPlaceCtx) {
-    // SAFETY: the caller's contract
-    let mut h = unsafe { game(ctx) };
-    ev::update_groups(&mut h)
+pub fn update_groups(ctx: &EeCpPlaceCtx) {
+    ev::update_groups(&mut game(ctx))
 }
 
 /// `ChooseFavorite*Type` (`kind`: `EE_CP_FAVORITE_*`)
-///
-/// # Safety
-/// As [`ee_cp_work_out_population`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_choose_favorite(ctx: *const EeCpPlaceCtx, kind: i32) {
-    // SAFETY: the caller's contract
-    let mut h = unsafe { game(ctx) };
-    ev::choose_favorite(&mut h, kind)
+pub fn choose_favorite(ctx: &EeCpPlaceCtx, kind: i32) {
+    ev::choose_favorite(&mut game(ctx), kind)
 }
 
 /// RestoreManagers' missing favourites
-///
-/// # Safety
-/// As [`ee_cp_work_out_population`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_restore_favorites(ctx: *const EeCpPlaceCtx) {
-    // SAFETY: the caller's contract
-    let mut h = unsafe { game(ctx) };
-    ev::restore_favorites(&mut h)
+pub fn restore_favorites(ctx: &EeCpPlaceCtx) {
+    ev::restore_favorites(&mut game(ctx))
 }
 
 /// `ChooseCivilization`'s pick: the civilization's name (NUL-terminated), or null for none
-///
-/// # Safety
-/// As [`ee_cp_work_out_population`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_choose_civilization(
-    ctx: *const EeCpPlaceCtx,
-    epoch: i32,
-    waterless: bool,
-    space: bool,
-) -> *const u8 {
-    // SAFETY: the caller's contract
-    let mut h = unsafe { game(ctx) };
-    match ev::choose_civilization(&mut h, epoch, waterless, space) {
+pub fn choose_civilization(ctx: &EeCpPlaceCtx, epoch: i32, waterless: bool, space: bool) -> *const u8 {
+    match ev::choose_civilization(&mut game(ctx), epoch, waterless, space) {
         Some(i) => ev::CP_CIVILIZATIONS[i].as_ptr(),
         None => std::ptr::null(),
     }
 }
 
 /// `EECPRetireObsoleteUnits`
-///
-/// # Safety
-/// As [`ee_cp_work_out_population`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_retire_obsolete_units(ctx: *const EeCpPlaceCtx) {
-    // SAFETY: the caller's contract
-    let mut h = unsafe { game(ctx) };
-    ev::retire_obsolete_units(&mut h)
+pub fn retire_obsolete_units(ctx: &EeCpPlaceCtx) {
+    ev::retire_obsolete_units(&mut game(ctx))
 }
 
 /// `EECPPendingEpoch`
-///
-/// # Safety
-/// As [`ee_cp_work_out_population`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pending_epoch(ctx: *const EeCpPlaceCtx) -> i32 {
-    // SAFETY: the caller's contract
-    let mut h = unsafe { game(ctx) };
-    ev::pending_epoch(&mut h)
+pub fn pending_epoch(ctx: &EeCpPlaceCtx) -> i32 {
+    ev::pending_epoch(&mut game(ctx))
 }
 
 /// `AvoidsEnemies`
-///
-/// # Safety
-/// As [`ee_cp_work_out_population`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_avoids_enemies(ctx: *const EeCpPlaceCtx, unit: u64) -> bool {
-    // SAFETY: the caller's contract
-    let mut h = unsafe { game(ctx) };
-    ev::avoids_enemies(&mut h, unit)
+pub fn avoids_enemies(ctx: &EeCpPlaceCtx, unit: u64) -> bool {
+    ev::avoids_enemies(&mut game(ctx), unit)
 }
 
 /// `gWorld.mMap->mMapCharacteristics` (0 without a map).

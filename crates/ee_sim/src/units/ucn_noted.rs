@@ -118,20 +118,6 @@ pub extern "C" fn ee_units_ucn_can_unload_at(class: u64, transport: u64, x: i32,
     r
 }
 
-/// `FilterLoadable` (note 6).
-///
-/// # Safety
-/// `units` and `rejected` are live `std::vector<EEComplexUnit*>`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_ucn_filter_loadable(class: u64, units: u64, transport: u64, rejected: u64) {
-    let mut n = note(6);
-    n.c(&mut W, class).us(&mut W, units).u(&mut W, transport).us(&mut W, rejected);
-    // SAFETY: the caller's contract
-    unsafe { crate::units::cls_host::ee_units_tr_filter_loadable(class, ptr(units), transport, ptr(rejected)) };
-    n.us(&mut W, units).us(&mut W, rejected);
-    done(n);
-}
-
 /// `FilterLoadable` (note 6) over Rust lists (units round 22: the uh host's lists were C++ vectors).
 pub fn filter_loadable_list(class: u64, units: &mut Vec<u64>, transport: u64, rejected: &mut Vec<u64>) {
     let mut n = note(6);
@@ -642,8 +628,7 @@ pub extern "C" fn ee_units_ucn_faces_point(class: u64, unit: u64, x: f32, y: f32
 pub extern "C" fn ee_units_ucn_impact_unit(unit: u64) -> u64 {
     use crate::combat::cg_query as q;
     let outer = q::ee_combat_host_read_enter(0);
-    // SAFETY: the member's live unit
-    let found = unsafe { q::ee_units_cgq_impact_unit(unit) };
+    let found = q::cgq_impact_unit(unit);
     if outer {
         // SAFETY: the live unit and its owner
         let (goal, firing) = read(|t| unsafe {
@@ -690,20 +675,10 @@ fn rest(what: i32, class: u64, a: u64) -> u64 {
 
 /// `EETurnGatePart(transformation, direction, index)` (note 24): the piece's animation; a turning piece faces its
 /// yaw (`SetOrientationYPR(yaw, 0, 0)`).
-///
-/// # Safety
-/// `t` is a live transformation.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_ucn_turn_gate_part(
-    t: *mut ee_base::math::types::GeTransformation,
-    direction: i32,
-    index: i32,
-) -> c_long {
+pub fn turn_gate_part(t: &mut ee_base::math::types::GeTransformation, direction: i32, index: i32) -> c_long {
     let mut n = note(24);
     n.i(i64::from(direction)).i(i64::from(index));
     let (action, turn) = crate::units::cls_building::gate_part_turn(direction, index);
-    // SAFETY: the caller's contract
-    let t = unsafe { &mut *t };
     if let Some(yaw) = turn {
         t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, 0.0, 0.0);
     }
@@ -744,12 +719,8 @@ pub extern "C" fn ee_units_ucn_gate_part(class: u64, gate: u64, index: c_long) -
 #[no_mangle]
 pub extern "C" fn ee_units_ucn_fire_shot(class: u64, unit: u64) {
     use crate::combat::cg_query as q;
-    let null = std::ptr::null_mut();
-    // SAFETY: the member's live class and unit
-    let target = unsafe {
-        q::ee_units_cgq_world(crate::combat::world::EE_COMBAT_WORLD_FIRE_SHOT, unit, 0, class, null, null);
-        q::ee_units_cgq_shot_target(unit)
-    };
+    q::cgq_world(crate::combat::world::EE_COMBAT_WORLD_FIRE_SHOT, unit, 0, class, None, None);
+    let target = q::cgq_shot_target(unit);
     crate::combat::capture_units::ee_combat_capture_x_action(q::EE_COMBAT_XA_FIRE_SHOT, unit, target, 0);
 }
 
@@ -761,8 +732,6 @@ pub extern "C" fn ee_units_ucn_attacked(class: u64, unit: u64) {
     // SAFETY: the member's live unit and its last attacker
     let attacker = read(|t| unsafe { UnitView::of(t, unit) }.map_or(0, |u| u.last_attacker_handle()));
     let before = if attacker != 0 { W.unit_id(attacker) } else { 0 };
-    let null = std::ptr::null_mut();
-    // SAFETY: the member's live class and unit
-    unsafe { q::ee_units_cgq_world(crate::combat::world::EE_COMBAT_WORLD_ATTACKED, unit, 0, class, null, null) };
+    q::cgq_world(crate::combat::world::EE_COMBAT_WORLD_ATTACKED, unit, 0, class, None, None);
     crate::combat::capture_units::ee_combat_capture_x_action(q::EE_COMBAT_XA_ATTACKED, unit, 0, before);
 }

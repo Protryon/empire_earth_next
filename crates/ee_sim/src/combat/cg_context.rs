@@ -93,10 +93,7 @@ unsafe extern "C" fn read(ctx: *mut c_void, code: i32, object: u64, _arg: i32) -
     let answer = match code {
         EE_COMBAT_Q_DISTANCE_SQUARED => {
             let (a, b) = (unit(me, |u| Some(u.transform())), unit(object, |u| Some(u.transform())));
-            a.zip(b).map(|(a, b)| {
-                // SAFETY: two local transformations
-                unsafe { crate::units::u12a_small::game::ee_units_cu_distance_squared(&a, &b) }.to_bits()
-            })
+            a.zip(b).map(|(a, b)| crate::units::u12a_small::game::cu_distance_squared(&a, &b).to_bits())
         }
         // the gate class's IsSidePart(object's complex unit): the last part with one before it, or the one before
         EE_COMBAT_Q_SIDE_PART => side_part(object).map(u32::from),
@@ -107,9 +104,8 @@ unsafe extern "C" fn read(ctx: *mut c_void, code: i32, object: u64, _arg: i32) -
         EE_COMBAT_Q_MOVES_FREELY => moves_freely(object).map(u32::from),
         // units round 22 (were the C++ host's): the unit's top speed (its pace in a group)
         crate::combat::leaves::EE_COMBAT_Q_MAX_VELOCITY => {
-            use crate::units::pm_flight::{ee_units_pm_unit_rate, EE_UNITS_PM_RATE_MAX_VELOCITY};
-            // SAFETY: a live complex unit
-            Some(unsafe { ee_units_pm_unit_rate(p(object), EE_UNITS_PM_RATE_MAX_VELOCITY) }.to_bits())
+            use crate::units::pm_flight::{unit_rate, EE_UNITS_PM_RATE_MAX_VELOCITY};
+            Some(unit_rate(object, EE_UNITS_PM_RATE_MAX_VELOCITY).to_bits())
         }
         EE_COMBAT_Q_MODEL => Some(u32::from(!unsafe { crate::units::host_fwd::unit_pm_model(object) }.is_null())),
         EE_COMBAT_Q_DUMMY_HEAD => Some(u32::from(object == 0 || crate::units::host_fwd::is_dummy_head(object))),

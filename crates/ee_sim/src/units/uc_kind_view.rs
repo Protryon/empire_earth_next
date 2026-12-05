@@ -61,7 +61,7 @@ fn goal_kind(goal: u64) -> Option<i64> {
         return None;
     }
     // SAFETY: a live goal's kind byte
-    Some(i64::from(unsafe { crate::units::goal_obj::goal_kind_at(goal as usize) }))
+    Some(i64::from(crate::units::goal_obj::goal_kind_at(goal as usize)))
 }
 
 /// `GE3DPoint(f[0], f[1], f[2])`.

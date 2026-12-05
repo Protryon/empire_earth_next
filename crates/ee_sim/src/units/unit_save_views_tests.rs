@@ -149,8 +149,7 @@ fn ids_from_pointer_members() {
     let mut tclass = Box::<FakeClass>::default();
     tclass.fields.mTransportCapacity = 4;
     transport.class = addr(&*tclass);
-    // SAFETY: the record is numbers and raw pointers: all zeroes is a valid value
-    let mut herd = Box::new(Herd { fields: unsafe { std::mem::zeroed() } });
+    let mut herd = Box::new(Herd { fields: crate::cp::herd::EeHerdFields::default() });
     herd.fields.mID = 321;
     u.ptrs[2] = addr(&*base);
     u.container = addr(&*transport);

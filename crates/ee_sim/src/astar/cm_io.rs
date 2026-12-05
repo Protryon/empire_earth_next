@@ -1515,163 +1515,35 @@ pub unsafe fn read_regions(r: &mut EeAStarCmRecord, bytes: &[u8]) -> Option<Load
     (i.at == bytes.len()).then_some(loaded)
 }
 
-// ---- the C interface
-
-/// A byte block (opaque to C++).
-pub struct EeAStarCmBytes(Vec<u8>);
-
-/// A load's leftovers (opaque to C++).
-pub struct EeAStarCmLoad(Loaded);
-
-/// A town or herd the saved serial table named.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EeAStarCmOwned {
-    pub player: i64,
-    pub index: i64,
-    pub serial: i64,
-}
-
-/// A load's counters.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EeAStarCmLoadInfo {
-    pub last_serial: c_ulong,
-    pub clearing: bool,
-    pub unknown_owners: u32,
-    pub unfiled_sub_sectors: u32,
-}
-
-fn bytes(v: Vec<u8>) -> *mut EeAStarCmBytes {
-    Box::into_raw(Box::new(EeAStarCmBytes(v)))
-}
-
-/// A block's bytes; `len` gets their count.
-///
-/// # Safety
-/// `b` from this module; `len` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_bytes_data(b: *const EeAStarCmBytes, len: *mut usize) -> *const u8 {
-    *len = (*b).0.len();
-    (*b).0.as_ptr()
-}
-
-/// # Safety
-/// `b` from this module (or NULL), not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_bytes_free(b: *mut EeAStarCmBytes) {
-    if !b.is_null() {
-        drop(Box::from_raw(b));
-    }
-}
-
-/// `WriteRegions`: the save block.
-///
-/// # Safety
-/// `r` the manager's record; its objects live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_write_regions(r: *const EeAStarCmRecord) -> *mut EeAStarCmBytes {
-    bytes(write_regions(&*r))
-}
-
 /// TEST ONLY: `EEAIContinentCapture(tag)`: one record of the manager's state under `tag` (CNTB, CNTR); nothing
 /// unless the capture is on.
 ///
 /// # Safety
-/// `r` the manager's record; its objects live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_capture(r: *const EeAStarCmRecord, tag: u32) {
+/// `r`'s objects are live.
+pub unsafe fn capture(r: &EeAStarCmRecord, tag: u32) {
     if !crate::app::capture_record::active() {
         return;
     }
-    crate::app::capture_record::commit(tag, &capture_fill(&*r));
-}
-
-/// `ReadRegions`: NULL on a bad block (or another map's).
-///
-/// # Safety
-/// `r` the manager's record; `data` holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_read_regions(
-    r: *mut EeAStarCmRecord,
-    data: *const u8,
-    len: usize,
-) -> *mut EeAStarCmLoad {
-    let block = if len == 0 { &[][..] } else { std::slice::from_raw_parts(data, len) };
-    match read_regions(&mut *r, block) {
-        Some(l) => Box::into_raw(Box::new(EeAStarCmLoad(l))),
-        None => std::ptr::null_mut(),
-    }
-}
-
-/// A load's counters.
-///
-/// # Safety
-/// `l` from `ee_astar_cm_read_regions`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_load_info(l: *const EeAStarCmLoad) -> EeAStarCmLoadInfo {
-    let l = &(*l).0;
-    EeAStarCmLoadInfo {
-        last_serial: l.last_serial,
-        clearing: l.clearing,
-        unknown_owners: l.unknown_owners,
-        unfiled_sub_sectors: l.unfiled_sub_sectors,
-    }
-}
-
-/// The towns (`herds` false) or herds the saved serial table named; `count` gets their number.
-///
-/// # Safety
-/// `l` from `ee_astar_cm_read_regions`; `count` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_load_owned(
-    l: *const EeAStarCmLoad,
-    herds: bool,
-    count: *mut usize,
-) -> *const EeAStarCmOwned {
-    let list = if herds { &(*l).0.herds } else { &(*l).0.towns };
-    *count = list.len();
-    list.as_ptr() as *const EeAStarCmOwned
-}
-
-/// # Safety
-/// `l` from `ee_astar_cm_read_regions` (or NULL), not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_load_free(l: *mut EeAStarCmLoad) {
-    if !l.is_null() {
-        drop(Box::from_raw(l));
-    }
+    crate::app::capture_record::commit(tag, &capture_fill(r));
 }
 
 /// `EEWriteAreaBytes`: one area (`h` an `EEAIArea*`) as the save writes it.
 ///
 /// # Safety
 /// `h` a live area.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_area_bytes(h: u64) -> *mut EeAStarCmBytes {
+pub unsafe fn area_bytes(h: u64) -> Vec<u8> {
     let mut o = Out { bytes: Vec::new(), capture: false };
     write_area(&mut o, h);
-    bytes(o.bytes)
+    o.bytes
 }
 
 /// `EEReadAreaBytes`: an area from those bytes; false unless they were exactly one area.
 ///
 /// # Safety
-/// `h` a live area; `data` holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_read_area(h: u64, data: *const u8, len: usize) -> bool {
-    let block = if len == 0 { &[][..] } else { std::slice::from_raw_parts(data, len) };
+/// `h` a live area.
+pub unsafe fn read_area_bytes(h: u64, block: &[u8]) -> bool {
     let mut i = In { bytes: block, at: 0 };
     read_area(&mut i, h).is_some() && i.at == block.len()
-}
-
-/// `FindContinent`.
-///
-/// # Safety
-/// `r` the manager's record; its objects live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_find_continent(r: *const EeAStarCmRecord, x: c_long, y: c_long) -> u64 {
-    find_continent(&*r, x, y)
 }
 
 #[cfg(test)]

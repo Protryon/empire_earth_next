@@ -199,77 +199,6 @@ pub unsafe extern "C" fn ee_combat_regions_free(table: *mut EeCombatUnitRegions)
     }
 }
 
-/// The tiles per region side.
-///
-/// # Safety
-/// `table` is a live table.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_regions_size(table: *const EeCombatUnitRegions) -> i32 {
-    unsafe { &*table }.size()
-}
-
-/// Region (x, y)'s units, its count in `len` (null and -1 off the grid); valid until the table next changes.
-///
-/// # Safety
-/// `table` is a live table, `len` a valid pointer.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_regions_units(
-    table: *const EeCombatUnitRegions,
-    x: u32,
-    y: u32,
-    len: *mut i32,
-) -> *const EeCombatHandle {
-    let (units, n) = match unsafe { &*table }.region(x, y) {
-        Some(r) => (r.as_ptr(), r.len() as i32),
-        None => (std::ptr::null(), -1),
-    };
-    unsafe { *len = n };
-    units
-}
-
-/// Region (x, y)'s number of units (-1 off the grid).
-///
-/// # Safety
-/// `table` is a live table.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_regions_len(table: *const EeCombatUnitRegions, x: u32, y: u32) -> i32 {
-    unsafe { &*table }.region(x, y).map_or(-1, |r| r.len() as i32)
-}
-
-/// Appends `unit` to region (x, y) when there is one.
-///
-/// # Safety
-/// `table` is a live table.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_regions_add(table: *mut EeCombatUnitRegions, x: u32, y: u32, unit: u64) {
-    unsafe { &mut *table }.add(x, y, unit);
-}
-
-/// Erases the first copy of `unit` from region (x, y).
-///
-/// # Safety
-/// `table` is a live table.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_regions_remove(table: *mut EeCombatUnitRegions, x: u32, y: u32, unit: u64) {
-    unsafe { &mut *table }.remove(x, y, unit);
-}
-
-/// `unit` added to (`add`) or removed from every region under the `size` by `size` tiles at (x, y).
-///
-/// # Safety
-/// `table` is a live table.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_regions_footprint(
-    table: *mut EeCombatUnitRegions,
-    x: i32,
-    y: i32,
-    size: i32,
-    unit: u64,
-    add: bool,
-) {
-    unsafe { &mut *table }.footprint(x, y, size, unit, add);
-}
-
 /// Copies up to `cap` values into `out` (none when null); answers how many there are.
 ///
 /// # Safety
@@ -280,44 +209,6 @@ unsafe fn copy_out<T: Copy>(values: &[T], out: *mut T, cap: usize) -> usize {
         unsafe { std::ptr::copy_nonoverlapping(values.as_ptr(), out, n) };
     }
     values.len()
-}
-
-/// `CollectValues`: the units of the regions under the tiles (left, top) to (right, bottom), sorted, no duplicates,
-/// into `out` (up to `cap`); answers their number.
-///
-/// # Safety
-/// `table` is a live table; `out` is null or holds `cap` values.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_regions_collect(
-    table: *const EeCombatUnitRegions,
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
-    out: *mut u64,
-    cap: usize,
-) -> usize {
-    let values = unsafe { &*table }.collect(left, top, right, bottom);
-    unsafe { copy_out(&values, out, cap) }
-}
-
-/// [`EeCombatUnitRegions::walk`] of the tiles (left, top) to (right, bottom) into `out` (up to `cap`); answers the
-/// units' number.
-///
-/// # Safety
-/// `table` is a live table; `out` is null or holds `cap` values.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_regions_walk(
-    table: *const EeCombatUnitRegions,
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
-    out: *mut u64,
-    cap: usize,
-) -> usize {
-    let values = unsafe { &*table }.walk(left, top, right, bottom);
-    unsafe { copy_out(&values, out, cap) }
 }
 
 /// The saved order (see [`EeCombatUnitRegions::order`]; a null table: no region) into `out` (up to `cap`); answers

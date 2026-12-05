@@ -838,17 +838,6 @@ pub unsafe extern "C" fn ee_area_effect_mark_dirty(e: *mut EeAreaEffectFields) {
     mark_dirty(unsafe { &mut *e });
 }
 
-/// [`checksum`].
-///
-/// # Safety
-/// `e` must be valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_area_effect_checksum(e: *const EeAreaEffectFields, unit_id: c_long) -> c_long {
-    // SAFETY: the caller's contract
-    let e = unsafe { &*e };
-    checksum(e, e.mLocation, unit_id)
-}
-
 #[cfg(test)]
 #[path = "area_effect_tests.rs"]
 mod tests;

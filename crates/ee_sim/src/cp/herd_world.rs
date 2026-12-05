@@ -400,9 +400,9 @@ pub(crate) mod game {
                 }
                 EE_CP_HERD_DISTANCE => {
                     let l = crate::world::layout::layout().complex_location as usize;
-                    io.f[0] = crate::units::u12a_small::game::ee_units_cu_distance_squared(
-                        (a as usize + l) as *const [[f32; 4]; 4],
-                        (b as usize + l) as *const [[f32; 4]; 4],
+                    io.f[0] = crate::units::u12a_small::game::cu_distance_squared(
+                        &*((a as usize + l) as *const [[f32; 4]; 4]),
+                        &*((b as usize + l) as *const [[f32; 4]; 4]),
                     );
                 }
                 EE_CP_HERD_MAP_Z => {
@@ -655,7 +655,7 @@ pub(crate) mod game {
                 unsafe { std::slice::from_raw_parts(input, input_len) }.to_vec()
             };
             // SAFETY: the live formation and units
-            let slots = unsafe { crate::formations::units::formation_place(f, &units) };
+            let slots = crate::formations::units::formation_place(f, &units);
             for &u in &units {
                 herd::ee_cp_herd_push(list2, u as i64, 0, 0, 0);
             }

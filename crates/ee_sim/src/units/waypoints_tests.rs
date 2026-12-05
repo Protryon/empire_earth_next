@@ -105,15 +105,14 @@ fn the_c_interface() {
         assert_eq!(ee_units_waypoints_start(l, out.as_mut_ptr(), &mut length), 0);
         assert_eq!((out, length), ([1.0, 2.0, 3.0], 7.0));
         assert_eq!(ee_units_waypoints_start(l, std::ptr::null_mut(), &mut length), 0);
-        assert_eq!(ee_units_waypoints_second(l, out.as_mut_ptr()), 0);
-        assert_eq!(out, [5.0, 6.0, 7.0]);
+        assert_eq!((*l).second(), Some([5.0, 6.0, 7.0]));
         ee_units_waypoints_assign(m, l);
         ee_units_waypoints_assign(m, m);
         assert_eq!(ee_units_waypoints_len(m), 2);
         ee_units_waypoints_clear(l);
         assert_eq!(ee_units_waypoints_len(l), 0);
         assert_eq!(ee_units_waypoints_len(m), 2);
-        assert_eq!(ee_units_waypoints_second(l, out.as_mut_ptr()), EE_UNITS_WAYPOINTS_NONE);
+        assert_eq!((*l).second(), None);
         ee_units_waypoints_free(l);
         ee_units_waypoints_free(m);
         ee_units_waypoints_free(std::ptr::null_mut());

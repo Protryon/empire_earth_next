@@ -463,8 +463,7 @@ impl CgWorldHost for Game<'_> {
         list.len() as i32
     }
     fn spot(&mut self, which: i32, unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
-        // SAFETY: live units of the host's call; `io` three floats
-        unsafe { crate::units::uu_ffi::ee_units_uu_spot(which, unit, target, io) != 0 }
+        crate::units::uu_ffi::spot(which, unit, target, io)
     }
     fn sorted_ring_tiles(&mut self, from: [f32; 3], x: i32, y: i32, size: i32, range: i32, corners: i32) -> Vec<Tile> {
         crate::units::uu_ffi::sorted_ring_tiles(from, x, y, size, range, corners)

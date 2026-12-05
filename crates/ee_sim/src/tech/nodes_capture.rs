@@ -197,15 +197,7 @@ pub fn research_to_epoch_record<H: TechHost + ?Sized>(h: &mut H, t: Tree, epoch:
         return;
     }
     let epochs = h.epochs();
-    // SAFETY: a null buffer asks the size; then a buffer of that size
-    let size = unsafe {
-        capture_rec::ee_tech_capture_research_to_epoch(epoch as c_long, epochs as c_long, local, std::ptr::null_mut())
-    };
-    let mut r = Bytes(vec![0u8; size as usize]);
-    // SAFETY: as above
-    unsafe {
-        capture_rec::ee_tech_capture_research_to_epoch(epoch as c_long, epochs as c_long, local, r.0.as_mut_ptr())
-    };
+    let mut r = Bytes(capture_rec::research_to_epoch_bytes(epoch as c_long, epochs as c_long, local));
     tree_state(&mut r, t, player_index(h));
     for i in 0..epochs {
         let e = h.epoch(i);

@@ -138,16 +138,6 @@ pub unsafe extern "C" fn ee_contagion_manager_free(m: *mut EeContagionManager) {
     }
 }
 
-/// The manager's `operator=`: the other's list (the same helpers), last id and indexes.
-///
-/// # Safety
-/// Both managers live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_contagion_manager_assign(m: *mut EeContagionManager, other: *const EeContagionManager) {
-    // SAFETY: the caller's contract
-    unsafe { *m = (*other).clone() };
-}
-
 /// `CreateContagionHelper`; the new id.
 ///
 /// # Safety

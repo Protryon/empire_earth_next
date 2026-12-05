@@ -795,7 +795,7 @@ fn the_world_entry_point_dispatches_and_writes_the_tile_only_when_set() {
     };
     W.with(|w| *w.borrow_mut() = reachable_world());
     let mut tile = [7, 7];
-    assert_eq!(unsafe { ee_combat_world(EE_COMBAT_WORLD_ATTACK_REACHABLE, UNIT, TARGET, &host, &mut tile) }, 0);
+    assert_eq!(combat_world(EE_COMBAT_WORLD_ATTACK_REACHABLE, UNIT, TARGET, &host, &mut tile), 0);
     assert_eq!(tile, [0, 0]);
     W.with(|w| {
         *w.borrow_mut() = reachable_world().tile(TARGET, -10000, 0).reads.clone().into_iter().fold(
@@ -807,7 +807,7 @@ fn the_world_entry_point_dispatches_and_writes_the_tile_only_when_set() {
         )
     });
     let mut tile = [7, 7];
-    assert_eq!(unsafe { ee_combat_world(EE_COMBAT_WORLD_ATTACK_REACHABLE, UNIT, TARGET, &host, &mut tile) }, 0);
+    assert_eq!(combat_world(EE_COMBAT_WORLD_ATTACK_REACHABLE, UNIT, TARGET, &host, &mut tile), 0);
     assert_eq!(tile, [7, 7]);
     W.with(|w| {
         let mut w = w.borrow_mut();
@@ -815,10 +815,10 @@ fn the_world_entry_point_dispatches_and_writes_the_tile_only_when_set() {
         w.ignored.insert(UNIT, vec![entry((0, 0), (0, 0), TARGET as u32, 10)]);
         w.set(EE_COMBAT_Q_GAME_TIME, 0, 5);
     });
-    assert_eq!(unsafe { ee_combat_world(EE_COMBAT_WORLD_IS_IGNORED_ANYWHERE, UNIT, TARGET, &host, &mut tile) }, 1);
+    assert_eq!(combat_world(EE_COMBAT_WORLD_IS_IGNORED_ANYWHERE, UNIT, TARGET, &host, &mut tile), 1);
     // with the location: the tiles (0, 0) match
-    assert_eq!(unsafe { ee_combat_world(EE_COMBAT_WORLD_IS_IGNORED, UNIT, TARGET, &host, &mut tile) }, 1);
-    assert_eq!(unsafe { ee_combat_world(EE_COMBAT_WORLD_IGNORE, UNIT, 0x999, &host, &mut tile) }, 0);
+    assert_eq!(combat_world(EE_COMBAT_WORLD_IS_IGNORED, UNIT, TARGET, &host, &mut tile), 1);
+    assert_eq!(combat_world(EE_COMBAT_WORLD_IGNORE, UNIT, 0x999, &host, &mut tile), 0);
     W.with(|w| assert_eq!(w.borrow().ignored[&UNIT].len(), 2));
-    assert_eq!(unsafe { ee_combat_world(99, UNIT, TARGET, &host, &mut tile) }, 0);
+    assert_eq!(combat_world(99, UNIT, TARGET, &host, &mut tile), 0);
 }

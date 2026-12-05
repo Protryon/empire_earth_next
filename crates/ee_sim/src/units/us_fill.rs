@@ -193,10 +193,7 @@ pub mod game {
         // SAFETY: as above
         let r = unsafe { &mut *record };
         let [rts, u, c] = fill(&mut Game, r, unit, owner, player);
-        // SAFETY: the unit's live base subobjects (or null)
-        unsafe {
-            crate::units::ffi::ee_units_store_set_fields(record, rts as usize as _, u as usize as _, c as usize as _)
-        };
+        crate::units::ffi::store_set_fields(r, rts, u, c);
     }
 
     /// The game's store (ee_units ffi.rs, players.rs).
@@ -204,23 +201,13 @@ pub mod game {
 
     impl StoreSink for Store {
         fn set_fields(&mut self, record: &mut EeUnitRecord, f: [u64; 3]) {
-            // SAFETY: the unit's live base subobjects (or null)
-            unsafe {
-                crate::units::ffi::ee_units_store_set_fields(
-                    record,
-                    f[0] as usize as _,
-                    f[1] as usize as _,
-                    f[2] as usize as _,
-                )
-            };
+            crate::units::ffi::store_set_fields(record, f[0], f[1], f[2]);
         }
         fn insert(&mut self, record: &EeUnitRecord) {
-            // SAFETY: a valid record
-            unsafe { crate::units::ffi::ee_units_store_insert(record) };
+            crate::units::ffi::store_insert(*record);
         }
         fn insert_unlisted(&mut self, record: &EeUnitRecord) {
-            // SAFETY: a valid record
-            unsafe { crate::units::ffi::ee_units_store_insert_unlisted(record) };
+            crate::units::ffi::store_insert_unlisted(*record);
         }
         fn remove(&mut self, id: u32, object: u64) {
             crate::units::ffi::ee_units_store_remove(id, object);
@@ -297,7 +284,7 @@ pub mod game {
     pub extern "C" fn ee_units_order_reset_world() {
         let ids = order_ids(&mut Game);
         // SAFETY: a live slice
-        unsafe { crate::units::ffi::ee_units_order_reset(ids.as_ptr(), ids.len()) };
+        crate::units::ffi::order_reset(&ids);
     }
 
     /// `EEUnitStorePlayerTable(player)`: the player's table in the store.

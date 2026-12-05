@@ -249,8 +249,7 @@ fn resolve(_id: u32) -> u64 {
 
 #[cfg(not(test))]
 fn reference(unit: u64, add: bool) {
-    // SAFETY: a live unit (the C++ host's Reference / Dereference)
-    unsafe { crate::astar::modifier_obj::ee_astar_mod_host_unit_reference(unit, add) }
+    crate::astar::modifier_obj::mod_host_unit_reference(unit, add)
 }
 
 #[cfg(test)]

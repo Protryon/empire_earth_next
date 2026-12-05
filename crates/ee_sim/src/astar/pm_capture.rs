@@ -105,9 +105,7 @@ fn entries(m: &PathManager, host: &mut dyn PathHost) -> Vec<Entry> {
         w[4] = q.passes;
         w[5] = if q.request != 0 { request_record(host, q.request).r.id } else { -1 };
         if q.queue == 0 && q.machine != 0 {
-            let mut i = crate::astar::path_search::EeAStarPathSearchInfo::default();
-            // SAFETY: a queued tile search's machine
-            unsafe { crate::astar::path_search::ee_astar_path_search_info(q.machine as *const c_void, false, &mut i) };
+            let i = crate::astar::path_search::path_search_info(q.machine as *const c_void, false);
             w[6..12].copy_from_slice(&[i.machine_type, i.revs, i.steps, i32::from(i.found), i.max_revs, i.rev_limit]);
         } else if q.queue == 1 && q.machine != 0 {
             let mut i = crate::astar::graph_search::EeAStarGraphSearchInfo::default();

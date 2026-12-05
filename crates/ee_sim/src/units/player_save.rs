@@ -933,15 +933,11 @@ fn lists_answer(
         }
         EE_UNITS_PLAYER_SAVE_X_HERD_LOAD | EE_UNITS_PLAYER_SAVE_HERD_SAVE => {
             let h = at(EE_UNITS_LISTS_HERDS);
-            let (o, f) = (h as usize as *mut c_void, crate::cp::herd_game::ee_cp_herd_record(h));
             let (ctx, major, minor) = (tree_file.file as *mut c_void, tree_file.major, tree_file.minor);
-            // SAFETY: the player's live herd; the saved game's open FSFile
-            return Some(unsafe {
-                if op == EE_UNITS_PLAYER_SAVE_HERD_SAVE {
-                    crate::cp::herd_game::ee_cp_herd_save(o, f, major, minor, ctx, herd_file_primitive)
-                } else {
-                    crate::cp::herd_game::ee_cp_herd_load(o, f, major, minor, ctx, herd_file_primitive)
-                }
+            return Some(if op == EE_UNITS_PLAYER_SAVE_HERD_SAVE {
+                crate::cp::herd_game::save(h, major, minor, ctx, herd_file_primitive)
+            } else {
+                crate::cp::herd_game::load(h, major, minor, ctx, herd_file_primitive)
             });
         }
         EE_UNITS_PLAYER_SAVE_PATROL_SAVE => {

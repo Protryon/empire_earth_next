@@ -473,31 +473,16 @@ pub unsafe extern "C" fn ee_units_gq_free(q: *mut EeUnitsGoalQueue) {
     drop(unsafe { Box::from_raw(q) });
 }
 
-/// The copy (the copy constructor, `operator=`): see [`EeUnitsGoalQueue::assign`].
-///
-/// # Safety
-/// Both are live queues.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_gq_assign(q: *mut EeUnitsGoalQueue, other: *const EeUnitsGoalQueue) {
-    EeUnitsGoalQueue::assign(q, other, &mut Goals);
-}
-
 /// `Clear()`.
 ///
-/// # Safety
-/// `q` is a live queue.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_gq_clear(q: *mut EeUnitsGoalQueue) {
-    EeUnitsGoalQueue::clear(q, &mut Goals);
+pub fn ee_units_gq_clear(q: *mut EeUnitsGoalQueue) {
+    // SAFETY: live queue
+    unsafe { EeUnitsGoalQueue::clear(q, &mut Goals) };
 }
 
 /// `mUnit`.
-///
-/// # Safety
-/// `q` is a live queue.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_gq_unit(q: *const EeUnitsGoalQueue) -> u64 {
-    // SAFETY: the caller's contract
+pub fn ee_units_gq_unit(q: *const EeUnitsGoalQueue) -> u64 {
+    // SAFETY: live queue
     unsafe { (*q).unit }
 }
 
@@ -524,12 +509,8 @@ pub unsafe extern "C" fn ee_units_gq_get(q: *const EeUnitsGoalQueue, index: usiz
 
 /// The deque's edits (no goal deleted or owned): 0 `push_back`, 1 `push_front`, 2 `pop_back`, 3 `pop_front`,
 /// 4 `insert(index)`, 5 `erase(index .. index + count)`, 6 `clear`, 7 `resize(index, goal)`, 8 `Set(index, goal)`.
-///
-/// # Safety
-/// `q` is a live queue.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_gq_edit(q: *mut EeUnitsGoalQueue, edit: i32, index: usize, count: usize, goal: u64) {
-    // SAFETY: the caller's contract
+pub fn ee_units_gq_edit(q: *mut EeUnitsGoalQueue, edit: i32, index: usize, count: usize, goal: u64) {
+    // SAFETY: live queue
     let goals = unsafe { &mut (*q).goals };
     match edit {
         0 => goals.push(goal),
@@ -560,24 +541,22 @@ pub unsafe extern "C" fn ee_units_gq_edit(q: *mut EeUnitsGoalQueue, edit: i32, i
 
 /// The container's goal operations, the unit owning what it adds: 0 `Add` (push_back), 1 `AddFront`, 2
 /// `Insert(index)`, 3 `PopBack` (deleted), 4 `PopFront` (deleted).
-///
-/// # Safety
-/// `q` is a live queue, `goal` a live goal for the adds.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_gq_goal_op(q: *mut EeUnitsGoalQueue, op: i32, index: usize, goal: u64) {
+pub fn ee_units_gq_goal_op(q: *mut EeUnitsGoalQueue, op: i32, index: usize, goal: u64) {
     let w = &mut Goals;
     match op {
-        // SAFETY (each): the caller's contract
         0..=2 => {
             let at = match op {
                 0 => usize::MAX,
                 1 => 0,
                 _ => index,
             };
+            // SAFETY: live queue and goal
             unsafe { (*q).insert_owned(at, goal, w) };
         }
-        3 => EeUnitsGoalQueue::pop_delete(q, false, w),
-        4 => EeUnitsGoalQueue::pop_delete(q, true, w),
+        // SAFETY: live queue
+        3 => unsafe { EeUnitsGoalQueue::pop_delete(q, false, w) },
+        // SAFETY: live queue
+        4 => unsafe { EeUnitsGoalQueue::pop_delete(q, true, w) },
         _ => {}
     }
 }
@@ -604,44 +583,33 @@ pub unsafe extern "C" fn ee_units_gq_timer(q: *mut EeUnitsGoalQueue, op: i32, ti
 }
 
 /// `EEGoalQueueContainer::Save(major, minor, file)` (`save` over the C++ file): the status.
-///
-/// # Safety
-/// `q` is a live queue, `file` a live C++ `FSFile*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_gq_save_file(
+pub fn ee_units_gq_save_file(
     q: *const EeUnitsGoalQueue,
     file: *mut std::ffi::c_void,
     major: c_ulong,
     minor: c_ulong,
 ) -> c_long {
-    // SAFETY: the caller's contract
+    // SAFETY: live queue and file
     let q = unsafe { &*q };
     save(q, &mut file_host(file, major, minor, q.unit)) as c_long
 }
 
 /// `EEGoalQueueContainer::Load(major, minor, file)` (`load` over the C++ file): the status.
-///
-/// # Safety
-/// `q` is a live queue, `file` a live C++ `FSFile*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_gq_load_file(
+pub fn ee_units_gq_load_file(
     q: *mut EeUnitsGoalQueue,
     file: *mut std::ffi::c_void,
     major: c_ulong,
     minor: c_ulong,
 ) -> c_long {
-    // SAFETY: the caller's contract
+    // SAFETY: live queue and file
     let unit = unsafe { (*q).unit };
-    load(q, &mut file_host(file, major, minor, unit), &mut Goals) as c_long
+    // SAFETY: live queue and file
+    unsafe { load(q, &mut file_host(file, major, minor, unit), &mut Goals) as c_long }
 }
 
 /// The unit's goal queues' per-tick update (`update_unit`, the refresh the unit's `RefreshGoals` and
 /// `RefreshActiveGoal`).
-///
-/// # Safety
-/// `unit` is a live complex unit.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_goal_queues_tick(unit: u64) {
+pub fn ee_units_goal_queues_tick(unit: u64) {
     update_unit(unit, game_time(), &mut file_host(std::ptr::null_mut(), 0, 0, unit), &mut Goals);
 }
 

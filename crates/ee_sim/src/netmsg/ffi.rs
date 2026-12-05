@@ -270,37 +270,6 @@ pub extern "C" fn ee_netmsg_message_kind(message_type: u8) -> u8 {
     }
 }
 
-/// `NEMPlayerInput::ExportSize`: the count byte and the travelling inputs' sizes (`inputs`: one slot per input of
-/// the list, its `size` its `ExportSize`).
-///
-/// # Safety
-/// `inputs` points to `count` slots.
-#[no_mangle]
-pub unsafe extern "C" fn ee_netmsg_inputs_size(inputs: *const EeNetMsgSlot, count: usize) -> u32 {
-    let slot = EeNetMsgSlot { data: inputs as *mut u8, size: 0, count: count as u32, offset: 0 };
-    codec::inputs_size(&input_list(&slot, false)) as u32
-}
-
-/// `NEMPlayerInput::ExportMessage`: the count byte and the travelling inputs' bytes into `out` (`out_size` bytes);
-/// returns the bytes written.
-///
-/// # Safety
-/// `inputs` points to `count` slots, each with its exported bytes; `out` holds `out_size` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_netmsg_inputs_export(
-    inputs: *const EeNetMsgSlot,
-    count: usize,
-    out: *mut u8,
-    out_size: usize,
-) -> u32 {
-    let slot = EeNetMsgSlot { data: inputs as *mut u8, size: 0, count: count as u32, offset: 0 };
-    let out = std::slice::from_raw_parts_mut(out, out_size);
-    match codec::encode_inputs(&input_list(&slot, true), out) {
-        Ok(n) => n as u32,
-        Err(e) => panic!("ee_netmsg: NEMPlayerInput: {:?}", e),
-    }
-}
-
 /// Builds one nested input from the bytes at `data`: its `ExportSize`, or 0 when no message has its type.
 pub type EeNetMsgBuildInput = unsafe extern "C" fn(context: *mut std::ffi::c_void, data: *const u8) -> u32;
 
@@ -464,19 +433,10 @@ mod tests {
         ];
         let n = unsafe { ee_netmsg_export_size(TICK, slots.as_ptr(), slots.len()) } as usize;
         assert_eq!(n, 12 + 1 + 9);
-        // the size needs no bytes
-        let sized = [
-            EeNetMsgSlot { data: std::ptr::null_mut(), size: 4, count: 0, offset: 0 },
-            EeNetMsgSlot { data: std::ptr::null_mut(), size: 5, count: 0, offset: 0 },
-        ];
-        assert_eq!(unsafe { ee_netmsg_inputs_size(sized.as_ptr(), 2) }, 10);
         let mut out = vec![0u8; n];
         assert_eq!(unsafe { ee_netmsg_export(TICK, slots.as_ptr(), slots.len(), out.as_mut_ptr(), n) } as usize, n);
         assert_eq!(&out[..13], &[0, 0x26, 0xff, 3, 0x34, 0x12, 0, 0, 2, 8, 1, 0, 2]);
         assert_eq!(&out[13..], &[0, 0x3a, 1, 2, 0, 0x41, 1, 2, 5]);
-        let mut alone = [0u8; 10];
-        assert_eq!(unsafe { ee_netmsg_inputs_export(parts.as_ptr(), 2, alone.as_mut_ptr(), 10) }, 10);
-        assert_eq!(&alone[..], &out[12..]);
 
         // back: the fixed members, then where the inputs are
         let mut back = slots;

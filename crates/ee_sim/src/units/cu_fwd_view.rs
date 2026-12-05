@@ -427,15 +427,15 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
         Some(match op {
             // units round 20 (fork C): the owner's members (player_kind.rs) and records
             EE_UNITS_EU_UNIT_TAKEN => {
-                crate::units::player_kind::ee_units_player_unit_taken(p(owner(unit)), p(unit), b != 0);
+                crate::units::player_kind::unit_taken(owner(unit), unit, b != 0);
                 0
             }
             EE_UNITS_EU_DAMAGE_TAKEN => {
-                crate::units::player_kind::ee_units_player_damage_taken(
-                    p(owner(unit)),
+                crate::units::player_kind::damage_taken(
+                    owner(unit),
                     b as c_ulong as c_long,
                     c as c_long,
-                    p(unit),
+                    unit,
                 );
                 0
             }
@@ -619,7 +619,7 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
         Some(match op {
             // units round 20 (fork C): the owner's members (player_kind.rs, player_econ.rs)
             EE_UNITS_CU_UNIT_TAKEN => {
-                pk::ee_units_player_unit_taken(p(owner(unit)), p(unit), b != 0);
+                pk::unit_taken(owner(unit), unit, b != 0);
                 0
             }
             EE_UNITS_CU_UPDATE_FREE_UNIT_POWER => {
@@ -648,7 +648,7 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
                 0
             }
             EE_UNITS_CU_PART_UNIT_COMPLETED => {
-                pk::ee_units_player_unit_completed(p(b as u64), p(a));
+                pk::unit_completed(b as u64, a);
                 0
             }
             EE_UNITS_CU_PAY => {
@@ -899,8 +899,7 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
             }
             EE_UNITS_CU_DISTANCE_SQUARED_TO_TILE => {
                 let m = at::<[[f32; 4]; 4]>(unit, layout().complex_location as usize);
-                let d =
-                    crate::units::u12a_small::game::ee_units_cu_distance_squared_to_tile(m, b as c_long, c as c_long);
+                let d = crate::units::u12a_small::game::cu_distance_squared_to_tile(&*m, b as c_long, c as c_long);
                 i64::from(d.to_bits())
             }
             // units round 20: the statements that called a former virtual or a one-call member

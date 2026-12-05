@@ -499,7 +499,7 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                 let r = &*cm();
                 b(*r.tile_flags.offset((v0 * r.flags_width + v1) as isize))
             }
-            EE_CP_PLACE_ARE_CONNECTED => b(crate::astar::cm_queries::ee_astar_cmq_are_connected(a, b_, v0)),
+            EE_CP_PLACE_ARE_CONNECTED => b(crate::astar::cm_queries::are_connected(a, b_, v0)),
             EE_CP_PLACE_TILE_CONTINENT => i64::from(crate::astar::cm_queries::ee_astar_cmq_region_id(cm(), v0, v1, 2)),
             EE_CP_PLACE_UNIT_CONTINENT => i64::from(crate::astar::cm_inline::ee_astar_cmq_unit_region_id(cm(), a, 2)),
             EE_CP_PLACE_CONTINENT_ID_AT => {
@@ -512,9 +512,7 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
             EE_CP_PLACE_FACING_QUARTER => {
                 crate::units::ucn_noted::ee_units_ucn_facing(2, v0 as i32, v1 as i32) as c_long as i64
             }
-            EE_CP_PLACE_SITE_THREAT => {
-                b(crate::ai::next_game::ee_ai_next_site_threat(p(me), v0, v1, false, null_mut()) != 0)
-            }
+            EE_CP_PLACE_SITE_THREAT => b(crate::ai::next_game::next_site_threat(p(me), v0, v1, false).0 != 0),
             EE_CP_PLACE_RANDOM => super::herd_world::random_long(0, v0) as i64,
             EE_CP_PLACE_SPACE_DOCK_OPEN => b(crate::units::uu_cloak::game::ee_units_ck_body(
                 crate::units::uu_cloak::EE_UNITS_CK_DO_SPACE_DOCK_SITE_OPEN,

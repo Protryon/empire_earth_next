@@ -18,7 +18,7 @@ use crate::units::cls_building::{self as bld, BuildingHost};
 use crate::units::cls_transport::{self as tr, Cls, TrHost};
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::uu::{EeUnitsUuUnit, UuHost};
-use crate::units::uu_host::{set_units, units_of, Game};
+use crate::units::uu_host::{units_of, Game};
 use crate::units::uu_tiles::Tile;
 
 /// One host operation's values.
@@ -369,10 +369,9 @@ impl TrHost for ClsGame {
         ee_base::math::u2d::line_tiles(from, to, 1.0).iter().map(|t| [t[0] as i32, t[1] as i32]).collect()
     }
     fn path_length(&mut self, unit: u64, tile: &mut Tile, walls: bool) -> f32 {
-        // EEGetPathLengthTo(unit, tile, 0x10, walls): ee_units_uu_path_length_to (its note included)
+        // EEGetPathLengthTo(unit, tile, 0x10, walls) (its note included)
         let mut at = [tile[0], tile[1]];
-        // SAFETY: a live unit, a local tile
-        let length = unsafe { crate::units::uu_ffi::ee_units_uu_path_length_to(unit, &mut at, 0x10, u8::from(walls)) };
+        let length = crate::units::uu_ffi::path_length_to(unit, &mut at, 0x10, walls);
         *tile = [at[0], at[1]];
         length
     }
@@ -666,11 +665,8 @@ impl ConditionHost for ClsGame {
         // the unit in its air traffic control's landing or take-off queue
         let control = self.ask(EE_UNITS_CLS_R_ATC, unit, 0) as usize as *mut crate::units::atc::EeUnitsAtc;
         let plane = unit as usize as *mut c_void;
-        // SAFETY: the player's live control and unit
-        unsafe {
-            crate::units::atc::ee_units_atc_queue_position(control, plane, 1) >= 0
-                || crate::units::atc::ee_units_atc_queue_position(control, plane, 0) >= 0
-        }
+        crate::units::atc::host_queue_position(control, plane, 1) >= 0
+            || crate::units::atc::host_queue_position(control, plane, 0) >= 0
     }
 }
 
@@ -732,32 +728,10 @@ pub unsafe extern "C" fn ee_units_tr_can_unload_near(
     tr::can_unload_near(&mut h, cls, transport, cargo, u, f, d)
 }
 
-/// `EEUnitClass::FindGatheringTile` (`units` a `std::vector<EEComplexUnit*>`).
-///
-/// # Safety
-/// `units` is a live vector; `out` two writable `long`s.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_tr_gathering_tile(
-    class: u64,
-    units: *const c_void,
-    x: i32,
-    y: i32,
-    out: *mut [c_long; 2],
-) -> i32 {
-    let (mut h, cls) = game(class);
-    // SAFETY: the caller's contract
-    unsafe {
-        let mut t = tile(out);
-        let r = tr::find_gathering_tile(&mut h, cls, &units_of(units), [x, y], &mut t);
-        set_tile(out, t);
-        r
-    }
-}
-
 /// `EEUnitClass::FindRendezvousTiles`.
 ///
 /// # Safety
-/// As [`ee_units_tr_gathering_tile`], two out tiles.
+/// `units` is a live vector; two out tiles.
 #[no_mangle]
 pub unsafe extern "C" fn ee_units_tr_rendezvous_tiles(
     class: u64,
@@ -797,31 +771,6 @@ pub unsafe extern "C" fn ee_units_tr_unload_tiles(
             set_tile(out_unload, out[0]);
             set_tile(out_first, out[1]);
             set_tile(out_tile, out[2]);
-        }
-    }
-}
-
-/// `EEUnitClass::FilterLoadable` (`units` and `rejected` `std::vector<EEComplexUnit*>`s).
-///
-/// # Safety
-/// Two live vectors.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_tr_filter_loadable(
-    class: u64,
-    units: *mut c_void,
-    transport: u64,
-    rejected: *mut c_void,
-) {
-    let (mut h, cls) = game(class);
-    // SAFETY: the caller's contract
-    unsafe {
-        let mut list = units_of(units);
-        let mut out = units_of(rejected);
-        let before = out.len();
-        tr::filter_loadable(&mut h, cls, &mut list, transport, &mut out);
-        if out.len() != before {
-            set_units(units, &list);
-            set_units(rejected, &out);
         }
     }
 }

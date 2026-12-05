@@ -184,8 +184,7 @@ pub(crate) fn ghost_scratch_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) ->
         }
         EE_UNITS_GHOST_TURN_GATE_PART => {
             let mut t = TRANSFORM.get();
-            // SAFETY: a local transformation
-            let animation = unsafe { crate::units::ucn_noted::ee_units_ucn_turn_gate_part(&mut t, b as i32, c as i32) };
+            let animation = crate::units::ucn_noted::turn_gate_part(&mut t, b as i32, c as i32);
             TRANSFORM.set(t);
             more(EE_UNITS_GHOST_M_DO_SET_ANIMATION, ghost, animation as i64)
         }
@@ -200,8 +199,7 @@ pub(crate) fn ghost_scratch_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) ->
         EE_UNITS_GHOST_ORIENT_WALL => {
             // `EEOrientWallGhost`: the piece's facing on the ghost's transformation, then its animation
             // SAFETY: the live ghost's member
-            let set =
-                unsafe { crate::units::uu_ffi::ee_units_uu_orient_wall_piece(transform(ghost), b as c_long as i32) };
+            let set = crate::units::uu_ffi::orient_wall_piece(unsafe { &mut *transform(ghost) }, b as c_long as i32);
             more(EE_UNITS_GHOST_M_DO_SET_ANIMATION, ghost, set as i64)
         }
         EE_UNITS_GHOST_SCRATCH_POINTS_CLEAR => {

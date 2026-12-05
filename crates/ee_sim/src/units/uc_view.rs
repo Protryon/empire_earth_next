@@ -230,8 +230,7 @@ fn shots(op: i32, class: u64, unit: u64, b: i64) -> Option<i64> {
         Some(0)
     };
     let condition = |kind: i32| {
-        // SAFETY: the live shot
-        let target = unsafe { ee_units_cgq_shot_target(unit) };
+        let target = crate::combat::cg_query::cgq_shot_target(unit);
         Some(i64::from(crate::combat::cg_goal::ee_units_cg_condition(kind, unit, b as u32, target, 0, class)))
     };
     match op {

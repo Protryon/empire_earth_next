@@ -199,8 +199,7 @@ mod game {
             ([l[0], l[1]], [x as i32, y as i32])
         }
         fn resource_sub_sector(&mut self, resource: u64) -> u64 {
-            // SAFETY: the registered record, a live resource
-            unsafe { crate::astar::cm_queries::ee_astar_cmq_sub_sector_at(cm(), resource) }
+            crate::astar::cm_queries::sub_sector_at(cm(), resource)
         }
         fn sub_sector_at(&mut self, x: i32, y: i32) -> u64 {
             let r = cm();
@@ -215,16 +214,8 @@ mod game {
             if start == 0 {
                 return false;
             }
-            let mut n = 0usize;
             // SAFETY: a live sub sector's record (its handle)
-            let p = unsafe {
-                crate::astar::sector_rec::ee_astar_sub_sector_neighbors(
-                    start as usize as *const EeAStarSubSectorRecord,
-                    &mut n,
-                )
-            };
-            // SAFETY: the record's list of `n` handles
-            n != 0 && unsafe { std::slice::from_raw_parts(p, n) }.contains(&other)
+            unsafe { &*(start as usize as *const EeAStarSubSectorRecord) }.neighbors().contains(&other)
         }
         fn kind(&mut self, sub: u64) -> i64 {
             // SAFETY: a live sub sector
@@ -239,8 +230,7 @@ mod game {
         fn place_on_tile(&mut self, unit: u64, x: i32, y: i32, io: &mut [f32; 3]) -> bool {
             // SAFETY: the goal's live unit; its class
             let class = unsafe { UnitView::of(self.t, unit) }.and_then(|u| u.class()).map_or(0, |c| c.handle());
-            // SAFETY: a live point
-            unsafe { crate::units::uu_ffi::ee_units_uu_find_place_on_tile(unit, class, x, y, 1, x, y, 1, io) != 0 }
+            crate::units::uu_ffi::find_place_on_tile(unit, class, x, y, 1, x, y, 1, io)
         }
     }
 
@@ -312,8 +302,7 @@ mod game {
         accessible(
             category,
             terrain,
-            // SAFETY: the registered record, two live units
-            &mut || unsafe { crate::astar::cm_queries::ee_astar_cmq_in_same_continent(cm(), unit, resource) },
+            &mut || crate::astar::cm_queries::in_same_continent(cm(), unit, resource),
             &mut || crate::units::uu_host::has_gather_point(unit, resource),
         )
     }

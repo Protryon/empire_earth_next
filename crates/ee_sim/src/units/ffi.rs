@@ -67,33 +67,16 @@ pub extern "C" fn ee_units_resolve(id: u32) -> *mut c_void {
 }
 
 /// A unit enters a player's list: its record (replacing any under its id).
-///
-/// # Safety
-/// `record` points to a valid record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_store_insert(record: *const EeUnitRecord) {
-    // SAFETY: the caller's contract
-    let record = unsafe { *record };
+pub fn store_insert(record: EeUnitRecord) {
     with_store(|s| s.insert(record));
 }
 
-/// The twenty-sixth round's: a record's object records (the C++ `Fill` passes its unit's base subobjects, null for
+/// The twenty-sixth round's: a record's object records (the C++ `Fill` passes its unit's base subobjects, 0 for
 /// a record its class does not have) and its mirrored values read from them (`store::refresh`).
-///
-/// # Safety
-/// `record` points to a writable record; each other pointer is null or a live object's record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_store_set_fields(
-    record: *mut EeUnitRecord,
-    rts: *const crate::units::unit_fields::EeUnitsRtsUnitFields,
-    unit: *const crate::units::unit_fields::EeUnitsUnitFields,
-    complex: *const crate::units::unit_fields::EeUnitsComplexUnitFields,
-) {
-    // SAFETY: the caller's contract
-    let record = unsafe { &mut *record };
-    record.rts_fields = rts as usize as u64;
-    record.unit_fields = unit as usize as u64;
-    record.complex_fields = complex as usize as u64;
+pub fn store_set_fields(record: &mut EeUnitRecord, rts: u64, unit: u64, complex: u64) {
+    record.rts_fields = rts;
+    record.unit_fields = unit;
+    record.complex_fields = complex;
     // what an object of a lesser class has of the pointer members' values (the refresh sets the others)
     record.category = -1;
     record.unit_type = -1;
@@ -142,47 +125,17 @@ pub extern "C" fn ee_units_order_count() -> u32 {
     with_order(|o| o.len()) as u32
 }
 
-/// The stepped list replaced by `count` ids in order (a load's reorder).
-///
-/// # Safety
-/// `ids` points to `count` ids (or is null with `count` 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_order_reset(ids: *const u32, count: usize) {
-    // SAFETY: the caller's contract
-    let ids = if count == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(ids, count) } };
+/// The stepped list replaced by `ids` in order (a load's reorder).
+pub fn order_reset(ids: &[u32]) {
     with_order(|o| o.reset(ids));
 }
 
-/// TEST ONLY: the deque's `count` ids (in its order) against the list (`UpdateOrder::check`: 0 the same, else the
-/// first differing index plus 1); `out_unrecorded` gets the number of listed ids with no store record.
-///
-/// # Safety
-/// `ids` points to `count` ids (or is null with `count` 0); `out_unrecorded` to a writable u32.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_order_check(ids: *const u32, count: usize, out_unrecorded: *mut u32) -> u32 {
-    // SAFETY: the caller's contract
-    let ids = if count == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(ids, count) } };
+/// TEST ONLY: the deque's `ids` (in its order) against the list (`UpdateOrder::check`: 0 the same, else the
+/// first differing index plus 1) and the number of listed ids with no store record.
+pub fn order_check(ids: &[u32]) -> (u32, u32) {
     let (result, listed) = with_order(|o| (o.check(ids), o.ids().to_vec()));
     let unrecorded = with_store(|s| listed.iter().filter(|&&id| s.get(id).is_none()).count()) as u32;
-    // SAFETY: the caller's contract
-    unsafe { *out_unrecorded = unrecorded };
-    result
-}
-
-/// The record under `id` into `out`; false (and `out` untouched) when there is none.
-///
-/// # Safety
-/// `out` points to writable memory for one record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_store_get(id: u32, out: *mut EeUnitRecord) -> bool {
-    match with_store(|s| s.get(id).copied()) {
-        Some(r) => {
-            // SAFETY: the caller's contract
-            unsafe { *out = r };
-            true
-        }
-        None => false,
-    }
+    (result, unrecorded)
 }
 
 /// The number of records.
@@ -192,66 +145,22 @@ pub extern "C" fn ee_units_store_count() -> u32 {
 }
 
 /// TEST ONLY: the objects' fields (every unit of every player's list) against the records.
-///
-/// # Safety
-/// `objects` points to `count` records (or is null with `count` 0); `out` to writable memory for the result.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_store_check(objects: *const EeUnitRecord, count: usize, out: *mut EeUnitStoreCheck) {
-    let objects = if count == 0 {
-        &[][..]
-    } else {
-        // SAFETY: the caller's contract
-        unsafe { std::slice::from_raw_parts(objects, count) }
-    };
-    let result = with_store(|s| s.check(objects));
-    // SAFETY: the caller's contract
-    unsafe { *out = result };
+pub fn store_check(objects: &[EeUnitRecord]) -> EeUnitStoreCheck {
+    with_store(|s| s.check(objects))
 }
 
 /// A unit made out of every list (a shot): its record by object (`Store::insert_unlisted`).
-///
-/// # Safety
-/// `record` points to a valid record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_store_insert_unlisted(record: *const EeUnitRecord) {
-    // SAFETY: the caller's contract
-    let record = unsafe { *record };
+pub fn store_insert_unlisted(record: EeUnitRecord) {
     with_store(|s| s.insert_unlisted(record));
 }
 
-/// TEST ONLY: the unlisted records' objects into `out` (at most `capacity`); their count.
-///
-/// # Safety
-/// `out` points to `capacity` writable words (or is null with `capacity` 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_store_unlisted(out: *mut u64, capacity: usize) -> usize {
-    let objects = with_store(|s| s.unlisted_objects());
-    for (i, o) in objects.iter().take(capacity).enumerate() {
-        // SAFETY: the caller's contract (i < capacity)
-        unsafe { *out.add(i) = *o };
-    }
-    objects.len()
+/// TEST ONLY: the unlisted records' objects.
+pub fn store_unlisted() -> Vec<u64> {
+    with_store(|s| s.unlisted_objects())
 }
 
-/// TEST ONLY: the unlisted records against `objects` (`count` records filled from the objects
-/// `ee_units_store_unlisted` named): the mismatches (`out`'s first id and field when it had none).
-///
-/// # Safety
-/// `objects` points to `count` records (or is null with `count` 0); `out` to a valid result.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_store_check_unlisted(
-    objects: *const EeUnitRecord,
-    count: usize,
-    out: *mut EeUnitStoreCheck,
-) -> u32 {
-    let objects = if count == 0 || objects.is_null() {
-        &[][..]
-    } else {
-        // SAFETY: the caller's contract
-        unsafe { std::slice::from_raw_parts(objects, count) }
-    };
-    // SAFETY: the caller's contract
-    let out = unsafe { &mut *out };
+/// TEST ONLY: the unlisted records against `objects`: the mismatches (`out`'s first id and field when it had none).
+pub fn store_check_unlisted(objects: &[EeUnitRecord], out: &mut EeUnitStoreCheck) -> u32 {
     with_store(|s| s.check_unlisted(objects, out))
 }
 
@@ -261,60 +170,30 @@ pub extern "C" fn ee_units_store_checksum_flag1() -> u64 {
     with_store(|s| s.checksum_flag1())
 }
 
-/// TEST ONLY: the world's unit chain (`count` units: their ids and objects, in order) against the records' on-map
+/// TEST ONLY: the world's unit chain (their ids and objects, in order) against the records' on-map
 /// flags (`Store::check_on_map`); the mismatches.
-///
-/// # Safety
-/// `ids` and `objects` point to `count` values each (either may be null when `count` is 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_store_check_on_map(ids: *const u32, objects: *const u64, count: usize) -> u32 {
-    let chain: Vec<(u32, u64)> = if count == 0 {
-        Vec::new()
-    } else {
-        // SAFETY: the caller's contract
-        let (ids, objects) =
-            unsafe { (std::slice::from_raw_parts(ids, count), std::slice::from_raw_parts(objects, count)) };
-        ids.iter().copied().zip(objects.iter().copied()).collect()
-    };
+pub fn store_check_on_map(ids: &[u32], objects: &[u64]) -> u32 {
+    let chain: Vec<(u32, u64)> = ids.iter().copied().zip(objects.iter().copied()).collect();
     with_store(|s| s.check_on_map(&chain))
 }
 
-/// The box selection's pick over the store (`EEPlayer::SelectUnits`; `select::select_pick`): the picked ids of
-/// `ids` into `out` (room for `count`: a pick never has more), their number.
-///
-/// # Safety
-/// `ids` points to `count` ids and `out` to room for `count` (either may be null when `count` is 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_select_pick(player: u64, ids: *const u32, count: usize, out: *mut u32) -> usize {
-    if count == 0 {
-        return 0;
+/// The box selection's pick over the store (`EEPlayer::SelectUnits`; `select::select_pick`).
+pub fn select_pick(player: u64, ids: &[u32]) -> Vec<u32> {
+    let mut picked = Vec::with_capacity(ids.len());
+    if !ids.is_empty() {
+        with_store(|s| crate::units::select::select_pick(s, player, ids, &mut picked));
     }
-    // SAFETY: the caller's contract
-    let ids = unsafe { std::slice::from_raw_parts(ids, count) };
-    let mut picked = Vec::with_capacity(count);
-    with_store(|s| crate::units::select::select_pick(s, player, ids, &mut picked));
-    // SAFETY: the caller's contract; a pick holds at most one id per input id
-    unsafe { std::ptr::copy_nonoverlapping(picked.as_ptr(), out, picked.len()) };
-    picked.len()
+    picked
 }
 
 /// `EEActiveGroup::Fill`'s test over the store (`group::fill_members`): the indices into `ids` of the units an active
-/// group takes for `slot`, in order, into `out` (room for `count`), their number.
-///
-/// # Safety
-/// `ids` points to `count` ids and `out` to room for `count` (either may be null when `count` is 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_fill_members(ids: *const u32, count: usize, slot: i64, out: *mut u32) -> usize {
-    if count == 0 {
-        return 0;
+/// group takes for `slot`, in order.
+pub fn fill_members(ids: &[u32], slot: i64) -> Vec<u32> {
+    let mut taken = Vec::with_capacity(ids.len());
+    if !ids.is_empty() {
+        with_store(|s| crate::units::group::fill_members(s, ids, slot, &mut taken));
     }
-    // SAFETY: the caller's contract
-    let ids = unsafe { std::slice::from_raw_parts(ids, count) };
-    let mut taken = Vec::with_capacity(count);
-    with_store(|s| crate::units::group::fill_members(s, ids, slot, &mut taken));
-    // SAFETY: the caller's contract; at most one index per id
-    unsafe { std::ptr::copy_nonoverlapping(taken.as_ptr(), out, taken.len()) };
-    taken.len()
+    taken
 }
 
 /// The bodies' host: the game's, or the dry host over it while this thread runs a dry sweep (`dry`, TEST ONLY).
@@ -799,16 +678,15 @@ mod tests {
             goal_kind: -1,
             ..Default::default()
         };
-        unsafe { ee_units_store_insert(&rec) };
+        store_insert(rec);
         assert!(ee_units_store_set(rec.id, 0x4000, crate::units::store::EE_UNIT_FIELD_HIT_POINTS, 55));
-        let mut out = EeUnitRecord::default();
-        assert!(unsafe { ee_units_store_get(rec.id, &mut out) });
+        let out = with_store(|s| s.get(rec.id).copied()).unwrap();
         assert_eq!(out.hit_points, 55);
         assert!(ee_units_store_count() >= 1);
         assert!(!ee_units_store_remove(rec.id, 0x4001));
         assert!(ee_units_store_remove(rec.id, 0x4000));
-        assert!(!unsafe { ee_units_store_get(rec.id, &mut out) });
-        unsafe { ee_units_store_insert(&rec) };
+        assert!(with_store(|s| s.get(rec.id).copied()).is_none());
+        store_insert(rec);
         assert_eq!(ee_units_store_clear_player(0xfc00), 1);
     }
 
@@ -828,13 +706,11 @@ mod tests {
             ..Default::default()
         };
         for id in [0xfb00_0001, 0xfb00_0002] {
-            unsafe { ee_units_store_insert(&rec(id)) };
+            store_insert(rec(id));
         }
         let ids = [0xfb00_0002u32, 0xfb00_0009, 0xfb00_0001, 0xfb00_0002];
-        let mut out = [0u32; 4];
-        let n = unsafe { ee_units_select_pick(0xfb00, ids.as_ptr(), ids.len(), out.as_mut_ptr()) };
-        assert_eq!(&out[..n], &[0xfb00_0002, 0xfb00_0001]);
-        assert_eq!(unsafe { ee_units_select_pick(0xfb00, std::ptr::null(), 0, std::ptr::null_mut()) }, 0);
+        assert_eq!(select_pick(0xfb00, &ids), &[0xfb00_0002, 0xfb00_0001]);
+        assert!(select_pick(0xfb00, &[]).is_empty());
         assert_eq!(ee_units_store_clear_player(0xfb00), 2);
     }
 
@@ -850,14 +726,12 @@ mod tests {
             ..Default::default()
         };
         for (id, hp) in [(0xfa00_0001, 5), (0xfa00_0002, 0)] {
-            unsafe { ee_units_store_insert(&rec(id, hp)) };
+            store_insert(rec(id, hp));
         }
         let ids = [0xfa00_0002u32, 0xfa00_0009, 0xfa00_0001];
-        let mut out = [0u32; 3];
-        let n = unsafe { ee_units_fill_members(ids.as_ptr(), ids.len(), 2, out.as_mut_ptr()) };
-        assert_eq!(&out[..n], &[2]);
-        assert_eq!(unsafe { ee_units_fill_members(ids.as_ptr(), ids.len(), 1, out.as_mut_ptr()) }, 0);
-        assert_eq!(unsafe { ee_units_fill_members(std::ptr::null(), 0, 0, std::ptr::null_mut()) }, 0);
+        assert_eq!(fill_members(&ids, 2), &[2]);
+        assert!(fill_members(&ids, 1).is_empty());
+        assert!(fill_members(&[], 0).is_empty());
         assert_eq!(ee_units_store_clear_player(0xfa00), 2);
     }
 
@@ -865,7 +739,7 @@ mod tests {
     fn the_ground_attackers_test_reads_the_process_store() {
         // an id and a player no other test of this crate uses
         let rec = EeUnitRecord { id: 0xf900_0001, player: 0xf900, can_attack_ground: 1, ..Default::default() };
-        unsafe { ee_units_store_insert(&rec) };
+        store_insert(rec);
         assert!(ee_units_keeps_ground_attacker(0xf900_0001));
         assert!(!ee_units_keeps_ground_attacker(0xf900_0002));
         assert_eq!(ee_units_store_clear_player(0xf900), 1);

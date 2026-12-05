@@ -94,10 +94,11 @@ pub unsafe extern "C" fn ee_units_statistics_file(
         if r != 0 {
             r as i32
         } else if save {
-            crate::units::player_stats::ee_units_stats_save((*s).mStats, file, file_primitive, (*s).mEndTime)
+            crate::units::player_stats::save(&*(*s).mStats, (*s).mEndTime, |op, io| file_primitive(file, op, 0, io))
         } else {
-            let end = std::ptr::addr_of_mut!((*s).mEndTime);
-            crate::units::player_stats::ee_units_stats_load((*s).mStats, file, file_primitive, end)
+            crate::units::player_stats::load(&mut *(*s).mStats, &mut (*s).mEndTime, |op, io| {
+                file_primitive(file, op, 0, io)
+            })
         }
     }
 }
@@ -165,10 +166,10 @@ pub unsafe fn answer(
                 crate::units::player_events::ee_units_events_file(events, f, file_primitive, save)
             }
             crate::units::player_save_split::EE_UNITS_PLAYER_SAVE_X_PATROL_LOAD => {
-                crate::units::patrol_group::ee_units_pg_load(io.i as usize as *mut _, major, minor, f)
+                crate::units::patrol_group::game_load(io.i as u64, major, minor, f as usize as u64)
             }
             EE_UNITS_PLAYER_SAVE_PATROL_SAVE => {
-                crate::units::patrol_group::ee_units_pg_save(io.i as usize as *mut _, major, minor, f)
+                crate::units::patrol_group::game_save(io.i as u64, major, minor, f as usize as u64)
             }
             // the base player's load and save (rts_player_save.rs), a unit's load through the C++
             EE_UNITS_PLAYER_SAVE_RTS_LOAD => {

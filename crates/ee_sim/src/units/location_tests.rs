@@ -169,7 +169,7 @@ fn create_clone_destroy() {
     assert_eq!(x.group_path_state, 4);
     // the group movement flag is copied by Clone, not set by a constructor
     // SAFETY: a valid record
-    unsafe { ee_units_location_goal_set(g, &EeUnitsLocationGoal { group_movement: true, ..x }) };
+    put(g, EeUnitsLocationGoal { group_movement: true, ..x });
     w.next_goal = 0x71_0002;
     let (copy, _) = run(EE_UNITS_GOAL_CLONE, g, 0, 1, &mut w);
     assert_eq!(copy as u64, 0x71_0002);
@@ -195,7 +195,7 @@ fn checksum_and_texts() {
     let g = 0x72_0001;
     let mut w = new(g, [1.0, -2.0, 0.5], 0.25, [0, 1, 1, 3]);
     // SAFETY: a valid record
-    unsafe { ee_units_location_goal_set(g, &EeUnitsLocationGoal { group_movement: true, ..get(g) }) };
+    put(g, EeUnitsLocationGoal { group_movement: true, ..get(g) });
     let want = (1.0f32.to_bits() as i32)
         .wrapping_add((-2.0f32).to_bits() as i32)
         .wrapping_add(0.5f32.to_bits() as i32)
@@ -279,7 +279,7 @@ fn facing_triggers() {
     // within a degree: snapped to the goal's yaw, the position kept
     let yaw = h + 0.01;
     // SAFETY: a valid record
-    unsafe { ee_units_location_goal_set(g, &EeUnitsLocationGoal { yaw, ..get(g) }) };
+    put(g, EeUnitsLocationGoal { yaw, ..get(g) });
     w.transformation = t;
     assert_eq!(run(EE_UNITS_GOAL_EVALUATE, g, U, 9015, &mut w).0, 1);
     assert_eq!(w.log, ["transform 7100"]);
@@ -291,7 +291,7 @@ fn facing_triggers() {
     w.log.clear();
     w.transformation = t;
     // SAFETY: a valid record
-    unsafe { ee_units_location_goal_set(g, &EeUnitsLocationGoal { yaw: h + 0.035, ..get(g) }) };
+    put(g, EeUnitsLocationGoal { yaw: h + 0.035, ..get(g) });
     assert_eq!(run(EE_UNITS_GOAL_FACE_YAW, g, U, 0, &mut w).0, 0);
     assert!(w.log.is_empty());
     // the difference wraps around the half turn
@@ -299,7 +299,7 @@ fn facing_triggers() {
     let h = heading(&t);
     w.transformation = t;
     // SAFETY: a valid record
-    unsafe { ee_units_location_goal_set(g, &EeUnitsLocationGoal { yaw: h - TAU + 0.005, ..get(g) }) };
+    put(g, EeUnitsLocationGoal { yaw: h - TAU + 0.005, ..get(g) });
     assert_eq!(run(EE_UNITS_GOAL_FACE_YAW, g, U, 0, &mut w).0, 1);
     // facing not required: no facing, or more than one goal queued (read only when facing)
     w.log.clear();
@@ -309,7 +309,7 @@ fn facing_triggers() {
     assert_eq!(run(EE_UNITS_GOAL_EVALUATE, g, U, 9014, &mut w).0, 1);
     assert_eq!(w.log, ["queue", "queue"]);
     // SAFETY: a valid record
-    unsafe { ee_units_location_goal_set(g, &EeUnitsLocationGoal { should_face: false, ..get(g) }) };
+    put(g, EeUnitsLocationGoal { should_face: false, ..get(g) });
     w.log.clear();
     assert_eq!(run(EE_UNITS_GOAL_EVALUATE, g, U, 9014, &mut w).0, 1);
     assert!(w.log.is_empty());
@@ -323,7 +323,7 @@ fn save_and_load_by_version() {
     let g = 0x75_0001;
     let mut w = new(g, [1.0, 2.0, 3.0], 0.5, [1, 1, 1, 7]);
     // SAFETY: a valid record
-    unsafe { ee_units_location_goal_set(g, &EeUnitsLocationGoal { group_movement: true, ..get(g) }) };
+    put(g, EeUnitsLocationGoal { group_movement: true, ..get(g) });
     assert_eq!(run(EE_UNITS_GOAL_SAVE, g, 0, 0x10c, &mut w).0, 0);
     let all = [1.0f32.to_bits(), 2.0f32.to_bits(), 3.0f32.to_bits(), 1, 0.5f32.to_bits(), 1, 1, 1, 7];
     assert_eq!(w.file, all);

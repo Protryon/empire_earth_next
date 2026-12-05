@@ -719,43 +719,13 @@ pub fn heal_work(i: &EeCombatHealWorkIn) -> EeCombatHealWorkOut {
     out
 }
 
-/// A shot's `ActionChanged` over the C++ host (`unit`: the shot, its plain reads the store's).
-///
-/// # Safety
-/// `host` must point to a valid table whose function may be called with its context.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_shot_action_changed(kind: i32, unit: u64, host: *const EeCombatShotHost) {
-    let mut h = unsafe { *host };
-    action_changed(kind, &mut StoredShot { host: &mut h, unit });
-}
-
-/// A shot's `Update` over the C++ host.
-///
-/// # Safety
-/// As [`ee_combat_shot_action_changed`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_shot_update(kind: i32, unit: u64, host: *const EeCombatShotHost) {
-    let mut h = unsafe { *host };
-    update(kind, &mut StoredShot { host: &mut h, unit });
-}
-
 /// A shot's `ActionChanged` (`update` false: the host-read scope's slot 1) or `Update` (slot 2) as the unit class's
 /// members ran it (EEUnitClassShots.cpp: the projectile's, the missile's and the torpedo's): the scope entered, the
-/// unit's command before, the step over the C++ host, the CBSO record (`func`) when the scope is the outermost, the
+/// unit's command before, the step over the host, the CBSO record (`func`) when the scope is the outermost, the
 /// scope left.
-///
-/// # Safety
-/// As [`ee_combat_shot_action_changed`]; `unit` is a live complex unit.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_shot_step(
-    kind: i32,
-    update: bool,
-    func: u32,
-    unit: u64,
-    host: *const EeCombatShotHost,
-) {
-    let slot = if update { 2 } else { 1 };
+fn shot_step(kind: i32, do_update: bool, func: u32, unit: u64, mut host: EeCombatShotHost) {
+    let slot = if do_update { 2 } else { 1 };
     let outer = crate::combat::cg_query::ee_combat_host_read_enter(slot);
     // EECombatCommandOf: the command's type (0: none)
     // SAFETY: the shot's thread holds the world; a live complex unit
@@ -763,13 +733,11 @@ pub unsafe extern "C" fn ee_combat_shot_step(
         let t = unsafe { crate::world::WorldRead::begin() };
         unsafe { crate::world::UnitView::of(&t, unit) }.map_or(0, |u| u.command_type())
     };
-    // SAFETY: the caller's contract
-    unsafe {
-        if update {
-            ee_combat_shot_update(kind, unit, host);
-        } else {
-            ee_combat_shot_action_changed(kind, unit, host);
-        }
+    let mut stored = StoredShot { host: &mut host, unit };
+    if do_update {
+        update(kind, &mut stored);
+    } else {
+        action_changed(kind, &mut stored);
     }
     if outer {
         crate::combat::capture_units::ee_combat_capture_shot(func, unit, before);
@@ -787,10 +755,9 @@ struct ShotContext {
     kind: i32,
 }
 
-/// A shot's `ActionChanged` or `Update` (`update`) of `class` on `unit`, its CBSO record `func`: [`ee_combat_shot_step`]
-/// over the C++ statements (units round 21: was EEUnitClass.cpp's `EECombatShotStep`, which made the context).
+/// A shot's `ActionChanged` or `Update` (`update`) of `class` on `unit`, its CBSO record `func` over the Rust host.
 #[cfg(not(test))]
-pub(crate) fn shot_step_of(kind: i32, update: bool, func: u32, class: u64, unit: u64) {
+pub(crate) fn shot_step_of(kind: i32, do_update: bool, func: u32, class: u64, unit: u64) {
     // all shot ops and op64s are answered in Rust (uc_host_fwd.rs)
     unsafe extern "C" fn op(ctx: *mut c_void, op: i32, arg: i32, arg1: i32) -> i32 {
         // SAFETY: the context below, live through the step (all shot ops are Rust)
@@ -808,8 +775,7 @@ pub(crate) fn shot_step_of(kind: i32, update: bool, func: u32, class: u64, unit:
     }
     let mut c = ShotContext { unit, class, kind };
     let host = EeCombatShotHost { ctx: (&mut c as *mut ShotContext).cast(), op, op64, unit, unit_class: class };
-    // SAFETY: the live unit and class; the context outlives the call
-    unsafe { ee_combat_shot_step(kind, update, func, unit, &host) };
+    shot_step(kind, do_update, func, unit, host);
 }
 
 #[cfg(test)]

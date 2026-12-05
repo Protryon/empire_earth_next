@@ -9,14 +9,7 @@ use std::os::raw::{c_long, c_ulong};
 use std::sync::Mutex;
 
 use crate::app::capture;
-use crate::tech::civ::{
-    ee_tech_civ_category, ee_tech_civ_category_count, ee_tech_civ_category_id, ee_tech_civ_category_level,
-    ee_tech_civ_civilization, ee_tech_civ_civilization_count, ee_tech_civ_count_in_category, ee_tech_civ_era,
-    ee_tech_civ_era_count, ee_tech_civ_extra_cost, ee_tech_civ_find_upgrade_key, ee_tech_civ_from_legacy,
-    ee_tech_civ_is_power_level, ee_tech_civ_level_count, ee_tech_civ_level_name_id, ee_tech_civ_power,
-    ee_tech_civ_power_count, ee_tech_civ_power_level, ee_tech_civ_power_upgrade, ee_tech_civ_to_legacy,
-    ee_tech_civ_upgrade_key, ee_tech_civ_upgrades, EeTechCivEntry, EeTechCivPower, EeTechCivUpgrade,
-};
+use crate::tech::civ::{self, EeTechCivEntry, EeTechCivPower, EeTechCivUpgrade};
 use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields};
 
 /// The bytes of a node's state ([`ee_tech_capture_node`])
@@ -127,21 +120,6 @@ pub unsafe extern "C" fn ee_tech_capture_node(
     r.0.len() as u32
 }
 
-/// An epoch's counters after its node's state: the required and current SOL, whether it counts SOL.
-///
-/// # Safety
-/// `node` is live; `out` holds [`EE_TECH_CAPTURE_EPOCH_SIZE`] bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_capture_epoch(node: *const EeTechNodeFields, out: *mut u8) -> u32 {
-    // SAFETY: the caller's live node
-    let n = unsafe { &*node };
-    let mut r = Bytes::default();
-    r.i32(n.mRequiredSOL as i64).i32(n.mCurrentSOL as i64).u32(n.mIsCountingSOL as u32);
-    // SAFETY: the caller's buffer
-    unsafe { std::ptr::copy_nonoverlapping(r.0.as_ptr(), out, r.0.len()) };
-    r.0.len() as u32
-}
-
 /// A tree's state: the player index, the current, start and end epoch, the epochs before wonders.
 ///
 /// # Safety
@@ -239,30 +217,16 @@ pub extern "C" fn ee_tech_capture_epoch_step(step: c_long, epoch: c_long) {
 }
 
 /// TRTE's head (the epoch, the tree's epoch count, whether the player is the local one, the collected steps) into
-/// `out`, the collection cleared; the caller appends the tree's and the epochs' states. Returns the byte count
-/// (`out` null: the count only, nothing cleared).
-///
-/// # Safety
-/// `out` is null or holds the count's bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_capture_research_to_epoch(
-    epoch: c_long,
-    epochs: c_long,
-    local: bool,
-    out: *mut u8,
-) -> u32 {
+/// `TRTE` header bytes, clearing the collected epoch steps.
+pub fn research_to_epoch_bytes(epoch: c_long, epochs: c_long, local: bool) -> Vec<u8> {
     let mut s = EPOCH_STEPS.lock().unwrap();
     let mut r = Bytes::default();
     r.i32(epoch as i64).i32(epochs as i64).u32(local as u32).u32((s.len() / 2) as u32);
     for &v in s.iter() {
         r.i32(v as i64);
     }
-    if !out.is_null() {
-        // SAFETY: the caller's buffer of the count's bytes
-        unsafe { std::ptr::copy_nonoverlapping(r.0.as_ptr(), out, r.0.len()) };
-        s.clear();
-    }
-    r.0.len() as u32
+    s.clear();
+    r.0
 }
 
 /// EVUN: one unit an effect walks: its id, unit type, hit points, the flags (complex, built, on a tile, a part),
@@ -392,60 +356,46 @@ fn text(r: &mut Bytes, t: &[u8]) {
     r.0.extend_from_slice(t);
 }
 
-unsafe extern "C" fn sink_bytes(ctx: *mut std::ffi::c_void, bytes: *const u8, length: usize) {
-    // SAFETY: the caller's live vector and bytes
-    unsafe { *(ctx as *mut Vec<u8>) = std::slice::from_raw_parts(bytes, length).to_vec() };
-}
-
-unsafe extern "C" fn sink_upgrade(ctx: *mut std::ffi::c_void, upgrade: EeTechCivUpgrade) {
-    // SAFETY: the caller's live vector
-    unsafe { (*(ctx as *mut Vec<EeTechCivUpgrade>)).push(upgrade) };
-}
-
-fn find_key(key: &[u8]) -> (bool, EeTechCivUpgrade) {
-    let mut back: EeTechCivUpgrade = 0xdeadbeef;
-    // SAFETY: the key's bytes and a writable output
-    let ok = unsafe { ee_tech_civ_find_upgrade_key(key.as_ptr(), key.len(), &mut back) };
-    (ok, back)
+fn find_key(t: &civ::CivTables, rules: &ee_data::rules::Rules, key: &[u8]) -> (bool, EeTechCivUpgrade) {
+    match t.find_upgrade_key(rules, key) {
+        Some(u) => (true, u),
+        None => (false, 0xdeadbeef),
+    }
 }
 
 fn civ_manager_bytes() -> Bytes {
+    let t = civ::tables();
+    let rules = civ::rules();
     let mut r = Bytes::default();
-    let count = ee_tech_civ_category_count();
+    let count = t.category_count();
     r.u32(count);
     for i in 0..=count {
         // one past: GetCategory's false
-        // SAFETY: a category in place (or null)
-        let entry = unsafe { ee_tech_civ_category(i).as_ref() };
+        let entry = t.category(i);
         r.u32(entry.is_some() as u32);
         if let Some(e) = entry {
             r.0.extend_from_slice(bytes_of(e));
         }
         r.u32(entry.is_some() as u32).i32(entry.map_or(-7, |e| e.mNameID as i64));
-        let levels = ee_tech_civ_level_count(i);
+        let levels = t.level_count(i);
         r.u32(levels);
         for k in 0..=levels + 1 {
-            let (mut v, mut b) = (-7.0f32, -7.0f32);
-            // SAFETY: writable outputs
-            let ok = unsafe { ee_tech_civ_category_level(i, k, &mut v, &mut b) };
+            let (ok, v, b) = match t.category_level(i, k) {
+                Some(l) => (true, l.mValue, l.mBonus),
+                None => (false, -7.0f32, -7.0f32),
+            };
             r.u32(ok as u32).f32(v).f32(b);
         }
-        let mut id: Vec<u8> = Vec::new();
-        // SAFETY: the sink takes a Vec<u8>
-        unsafe { ee_tech_civ_category_id(i, &mut id as *mut Vec<u8> as *mut std::ffi::c_void, sink_bytes) };
-        text(&mut r, &id);
+        let id = t.ids.get(i as usize).map_or(&[][..], |v| v.as_slice());
+        text(&mut r, id);
     }
-    let civs: Vec<EeTechCivEntry> = (0..ee_tech_civ_civilization_count())
-        // SAFETY: a civilization in place
-        .map(|i| unsafe { *ee_tech_civ_civilization(i) })
-        .collect();
+    let civs: &[EeTechCivEntry] = &t.civilizations;
     r.u32(civs.len() as u32);
-    for c in &civs {
+    for c in civs {
         r.0.extend_from_slice(bytes_of(c));
     }
-    r.u32(ee_tech_civ_era_count());
-    for e in 0..ee_tech_civ_era_count() {
-        let era = ee_tech_civ_era(e);
+    r.u32(t.eras.len() as u32);
+    for &era in &t.eras {
         r.i32(era as i64);
         let of_type: Vec<&EeTechCivEntry> = civs.iter().filter(|c| c.mEraNameID == era).collect();
         r.u32(of_type.len() as u32);
@@ -454,55 +404,52 @@ fn civ_manager_bytes() -> Bytes {
         }
     }
     // the upgrades: values, costs, keys both ways, legacy ids, counts
-    let mut upgrades: Vec<EeTechCivUpgrade> = Vec::new();
-    // SAFETY: the sink takes a Vec<EeTechCivUpgrade>
-    unsafe { ee_tech_civ_upgrades(&mut upgrades as *mut Vec<EeTechCivUpgrade> as *mut std::ffi::c_void, sink_upgrade) };
+    let upgrades = t.upgrades();
     r.u32(upgrades.len() as u32);
     for &u in &upgrades {
         r.u32(u);
     }
     let mut some: Vec<EeTechCivUpgrade> = Vec::new();
     for &u in &upgrades {
-        let (mut v, mut b) = (-7.0f32, -7.0f32);
-        // SAFETY: writable outputs
-        let ok = unsafe { ee_tech_civ_category_level(u >> 16, u & 0xffff, &mut v, &mut b) };
+        let (ok, v, b) = match t.category_level(u >> 16, u & 0xffff) {
+            Some(l) => (true, l.mValue, l.mBonus),
+            None => (false, -7.0f32, -7.0f32),
+        };
         r.u32(ok as u32).f32(v).f32(b);
-        r.i32(ee_tech_civ_extra_cost(u) as i64);
-        // SAFETY: the list's upgrades
-        r.i32(unsafe { ee_tech_civ_count_in_category(u, some.as_ptr(), some.len()) } as i64);
+        r.i32(t.extra_cost(u) as i64);
+        r.i32(some.iter().filter(|&&x| x >> 16 == u >> 16).count() as i64);
         some.push(u);
-        let mut key: Vec<u8> = Vec::new();
-        // SAFETY: the sink takes a Vec<u8>
-        let keyed =
-            unsafe { ee_tech_civ_upgrade_key(u, &mut key as *mut Vec<u8> as *mut std::ffi::c_void, sink_bytes) };
+        let (keyed, key) = match t.upgrade_key(&rules, u) {
+            Some(k) => (true, k),
+            None => (false, Vec::new()),
+        };
         r.u32(keyed as u32);
         text(&mut r, &key);
-        let (ok, back) = find_key(&key);
+        let (ok, back) = find_key(&t, &rules, &key);
         r.u32(ok as u32).u32(back);
-        let mut legacy = 0u32;
-        // SAFETY: a writable output
-        let fits = unsafe { ee_tech_civ_to_legacy(u, &mut legacy) };
-        r.u32(fits as u32).u32(legacy).u32(ee_tech_civ_from_legacy(legacy));
+        let (fits, legacy) = civ::to_legacy(u);
+        r.u32(fits as u32).u32(legacy).u32(civ::from_legacy(legacy));
     }
     // keys that are not upgrades
     for key in [&b""[..], b".", b"nokey", b"special_powers.", b".attack", b"x.attack", b"special_powers.x"] {
-        let (ok, back) = find_key(key);
+        let (ok, back) = find_key(&t, &rules, key);
         r.u32(ok as u32).u32(back);
     }
     // the levels: names, powers
     for level in 0..=0x50u32 {
-        r.i32(ee_tech_civ_level_name_id(level) as i64);
-        r.u32(ee_tech_civ_is_power_level(level) as u32);
-        r.u32(ee_tech_civ_power_level(level));
-        r.u32(ee_tech_civ_power_upgrade(level));
+        r.i32(civ::level_name_id(&rules, level) as i64);
+        r.u32(civ::is_power_level(&rules, level) as u32);
+        r.u32(civ::power_level(&rules, level));
+        r.u32(t.power_upgrade(level));
         r.u32(((level & 7) << 16).wrapping_add(level & 0xffff));
     }
     // the powers
-    r.u32(ee_tech_civ_power_count());
+    r.u32(t.powers.len() as u32);
     for id in 0x20..=0x42 {
-        let mut power = EeTechCivPower::default();
-        // SAFETY: a writable output
-        let ok = unsafe { ee_tech_civ_power(id, &mut power) };
+        let (ok, power) = match t.power(id) {
+            Some(p) => (true, *p),
+            None => (false, EeTechCivPower::default()),
+        };
         r.u32(ok as u32);
         r.0.extend_from_slice(bytes_of(&power));
     }
@@ -567,13 +514,6 @@ mod tests {
         let r = node_bytes(&n, None, None, 15);
         assert_eq!(words(&r.0)[0], -1);
         assert_eq!(words(&r.0)[11..], [-1, 0, -1, -1, -1, -1]);
-        let mut e = [0u8; EE_TECH_CAPTURE_EPOCH_SIZE as usize];
-        n.mRequiredSOL = 9;
-        n.mCurrentSOL = 4;
-        n.mIsCountingSOL = true;
-        // SAFETY: a live record and a buffer of the size
-        unsafe { ee_tech_capture_epoch(&n, e.as_mut_ptr()) };
-        assert_eq!(words(&e), [9, 4, 1]);
         let mut tr = [0u8; EE_TECH_CAPTURE_TREE_SIZE as usize];
         // SAFETY: as above
         unsafe { ee_tech_capture_tree(&t, 2, tr.as_mut_ptr()) };
@@ -584,12 +524,10 @@ mod tests {
     fn the_collections() {
         // no capture in a test: the steps are not collected
         ee_tech_capture_epoch_step(1, 3);
-        // SAFETY: null asks for the count
-        assert_eq!(unsafe { ee_tech_capture_research_to_epoch(5, 15, true, std::ptr::null_mut()) }, 16);
+        assert_eq!(research_to_epoch_bytes(5, 15, true).len(), 16);
         EPOCH_STEPS.lock().unwrap().extend([1, 3, 4, 3]);
-        let mut out = [0u8; 32];
-        // SAFETY: a buffer of the count
-        assert_eq!(unsafe { ee_tech_capture_research_to_epoch(5, 15, true, out.as_mut_ptr()) }, 32);
+        let out = research_to_epoch_bytes(5, 15, true);
+        assert_eq!(out.len(), 32);
         assert_eq!(words(&out), [5, 15, 1, 2, 1, 3, 4, 3]);
         assert!(EPOCH_STEPS.lock().unwrap().is_empty());
         WALKS.with(|w| w.borrow_mut().push(vec![1004, 2]));
@@ -612,18 +550,20 @@ mod tests {
         // bytes, its record and its era's)
         let _g = crate::tech::civ_tests::locked();
         let empty = || {
-            ee_tech_civ_category_count() == 0 && ee_tech_civ_civilization_count() == 0 && ee_tech_civ_era_count() == 0
+            civ::ee_tech_civ_category_count() == 0
+                && civ::ee_tech_civ_civilization_count() == 0
+                && civ::ee_tech_civ_era_count() == 0
         };
         assert!(empty());
         let r = civ_manager_bytes();
-        assert_eq!(words(&r.0[..4])[0] as u32, ee_tech_civ_category_count());
+        assert_eq!(words(&r.0[..4])[0] as u32, civ::ee_tech_civ_category_count());
         assert!(r.0.len() >= 4 + 0x51 * 20 + 4 + 0x23 * (4 + std::mem::size_of::<EeTechCivPower>()));
         assert_eq!(std::mem::size_of::<EeTechCivPower>(), 152);
         assert_eq!(std::mem::size_of::<EeTechCivEntry>(), 120);
         let mut b = Bytes::default();
         text(&mut b, b"ab\0cd");
         assert_eq!(b.0, [2, 0, 0, 0, b'a', b'b']);
-        assert_eq!(find_key(b"nokey"), (false, 0xdeadbeef));
+        assert_eq!(find_key(&civ::tables(), &civ::rules(), b"nokey"), (false, 0xdeadbeef));
         let mut size = 0;
         let p = ee_tech_capture_civ_manager(&mut size);
         assert!(empty());

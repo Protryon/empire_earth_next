@@ -15,9 +15,9 @@ use std::ffi::{c_long, c_ulong};
 
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmShore, EeAStarCmTable};
 use crate::astar::cm_io::{self, EeAStarCmIo};
-use crate::astar::continent_grid::EePoint;
-use crate::astar::ffi::{self, EeContinentGrid};
+use crate::astar::continent_grid::{ContinentGrid, EePoint};
 use crate::astar::hull::EeHullPoint;
+use crate::astar::tile_values;
 
 /// tile (`i0`, `i1`)'s `GetResourceWeight` (10 per wood unit)
 pub const EE_ASTAR_CM_RESOURCE_WEIGHT: i32 = 40;
@@ -35,60 +35,44 @@ fn table(r: &EeAStarCmRecord, t: EeAStarCmTable, index: usize) -> u64 {
     r.tables().tables[t as usize].get(index).copied().unwrap_or(0)
 }
 
-unsafe fn slice<'a, T>(p: *const T, n: usize) -> &'a [T] {
-    if n == 0 || p.is_null() {
-        &[]
-    } else {
-        std::slice::from_raw_parts(p, n)
-    }
-}
-
 fn hull_point(p: EePoint) -> EeHullPoint {
     EeHullPoint { x: p.x as c_long, y: p.y as c_long }
 }
 
 /// `CreateContinentGrid`'s store: the grid's continent ids and adjacency into the record's grids (made before, of
 /// the map's tiles and the continent count squared), each neighbour pair onto its continent, the shore and ice shore
-/// lists, each continent's shore tiles; the grid freed.
+/// lists, each continent's shore tiles.
 ///
 /// # Safety
-/// `grid` from `ee_astar_continent_grid_build`; the continents live.
-pub unsafe fn apply_continent_grid(r: &mut EeAStarCmRecord, grid: *mut EeContinentGrid) {
-    let mut n = 0usize;
-    let ids = slice(ffi::ee_astar_continent_grid_ids(grid, &mut n), n);
+/// The continents in `r` are live.
+pub unsafe fn apply_continent_grid(r: &mut EeAStarCmRecord, grid: ContinentGrid) {
     if let Some(g) = r.tables_mut().continent_ids.as_mut() {
-        for (k, &id) in ids.iter().enumerate() {
+        for (k, &id) in grid.ids.iter().enumerate() {
             if let Some(v) = g.get_mut(k) {
                 *v = id;
             }
         }
     }
-    let flags = slice(ffi::ee_astar_continent_grid_flags(grid, &mut n), n);
     if let Some(g) = r.tables_mut().tile_flags.as_mut() {
-        for (k, &f) in flags.iter().enumerate() {
+        for (k, &f) in grid.flags.iter().enumerate() {
             if let Some(v) = g.get_mut(k) {
                 *v = f != 0;
             }
         }
     }
-    let neighbors = slice(ffi::ee_astar_continent_grid_neighbors(grid, &mut n), n);
-    for pair in neighbors {
+    for pair in &grid.neighbors {
         let c = table(r, EeAStarCmTable::Continents, pair.id as usize);
         let other = table(r, EeAStarCmTable::Continents, pair.neighbor as usize);
         cm_io::continent(c).lists_mut().neighbors_mut().push(other);
     }
-    let shore: Vec<EeHullPoint> =
-        slice(ffi::ee_astar_continent_grid_shore(grid, &mut n), n).iter().map(|&p| hull_point(p)).collect();
-    let ice: Vec<EeHullPoint> =
-        slice(ffi::ee_astar_continent_grid_ice_shore(grid, &mut n), n).iter().map(|&p| hull_point(p)).collect();
+    let shore: Vec<EeHullPoint> = grid.shore.iter().map(|&p| hull_point(p)).collect();
+    let ice: Vec<EeHullPoint> = grid.ice_shore.iter().map(|&p| hull_point(p)).collect();
     r.tables_mut().shore[EeAStarCmShore::Shore as usize] = shore;
     r.tables_mut().shore[EeAStarCmShore::IceShore as usize] = ice;
-    let own = slice(ffi::ee_astar_continent_grid_continent_shore(grid, &mut n), n);
-    for s in own {
+    for s in &grid.continent_shore {
         let c = table(r, EeAStarCmTable::Continents, s.id as usize);
         cm_io::continent(c).lists_mut().add_shore_tile(hull_point(s.tile));
     }
-    ffi::ee_astar_continent_grid_free(grid);
 }
 
 /// `UpdateTileValues(water)`: every tile's terrain (and, for the land pass, its wood weight) to `tile_values`; the
@@ -114,21 +98,15 @@ pub fn update_tile_values(r: &mut EeAStarCmRecord, water: bool) {
     let ice = points(&r.tables().shore[EeAStarCmShore::IceShore as usize]);
     let mut values = vec![0i32; count];
     let mut bytes = vec![0i8; count];
-    // SAFETY: the buffers hold `count` entries each (the weights none for the water pass, which reads none)
-    unsafe {
-        ffi::ee_astar_update_tile_values(
-            size as i32,
-            terrain.as_ptr(),
-            water,
-            shore.as_ptr(),
-            shore.len(),
-            ice.as_ptr(),
-            ice.len(),
-            weights.as_ptr(),
-            values.as_mut_ptr(),
-            bytes.as_mut_ptr(),
-        )
+    let world = tile_values::TileWorld {
+        size: size as i32,
+        terrain: &terrain,
+        water,
+        shore: &shore,
+        ice_shore: &ice,
+        weights: &weights,
     };
+    tile_values::update_tile_values(&world, &mut values, &mut bytes);
     let width = r.width;
     for x in (0..size).rev() {
         for y in (0..size).rev() {
@@ -192,35 +170,6 @@ pub unsafe fn rect_update_continents(r: &EeAStarCmRecord, area: u64) -> u16 {
     }
     cm_io::rect(area).continent_id = best;
     best
-}
-
-// ---- the C interface
-
-/// `CreateContinentGrid`'s store (the grid freed).
-///
-/// # Safety
-/// As `apply_continent_grid`; `r` the manager's record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_apply_continent_grid(r: *mut EeAStarCmRecord, grid: *mut EeContinentGrid) {
-    apply_continent_grid(&mut *r, grid);
-}
-
-/// `UpdateTileValues`.
-///
-/// # Safety
-/// `r` the manager's record; the layout and host registered.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_update_tile_values(r: *mut EeAStarCmRecord, water: bool) {
-    update_tile_values(&mut *r, water);
-}
-
-/// `EEAIRectangleArea::UpdateContinents`.
-///
-/// # Safety
-/// As `rect_update_continents`; `r` the manager's record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_rect_update_continents(r: *const EeAStarCmRecord, area: u64) -> u16 {
-    rect_update_continents(&*r, area)
 }
 
 #[cfg(test)]

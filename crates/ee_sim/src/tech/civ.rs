@@ -632,22 +632,6 @@ pub extern "C" fn ee_tech_civ_category(category: u32) -> *mut EeTechCivCategory 
     tables().category(category).map_or(std::ptr::null_mut(), |c| c as *const _ as *mut _)
 }
 
-/// A category's id (dbcivilization's row id through civbuilder.yaml; empty without one or past the categories)
-/// through `out(ctx, bytes, length)`.
-///
-/// # Safety
-/// `out` is callable with `ctx`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_civ_category_id(
-    category: u32,
-    ctx: *mut std::ffi::c_void,
-    out: unsafe extern "C" fn(ctx: *mut std::ffi::c_void, bytes: *const u8, length: usize),
-) {
-    let id = tables().ids.get(category as usize).cloned().unwrap_or_default();
-    // SAFETY: the caller's contract
-    unsafe { out(ctx, id.as_ptr(), id.len()) };
-}
-
 /// `GetExtraCost`
 #[no_mangle]
 pub extern "C" fn ee_tech_civ_extra_cost(upgrade: EeTechCivUpgrade) -> i32 {
@@ -701,22 +685,6 @@ pub extern "C" fn ee_tech_civ_level_count(category: u32) -> u32 {
     tables().level_count(category)
 }
 
-/// `GetUpgrades`: every upgrade, through `push(ctx, upgrade)` in order.
-///
-/// # Safety
-/// `push` is callable with `ctx`; it must not call back into the civilization tables' loads.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_civ_upgrades(
-    ctx: *mut std::ffi::c_void,
-    push: unsafe extern "C" fn(ctx: *mut std::ffi::c_void, upgrade: EeTechCivUpgrade),
-) {
-    let upgrades = tables().upgrades();
-    for u in upgrades {
-        // SAFETY: the caller's contract
-        unsafe { push(ctx, u) }
-    }
-}
-
 /// `MakePowerUpgrade`
 #[no_mangle]
 pub extern "C" fn ee_tech_civ_power_upgrade(index: u32) -> EeTechCivUpgrade {
@@ -745,61 +713,6 @@ pub extern "C" fn ee_tech_civ_power_level(power_id: u32) -> u32 {
 #[no_mangle]
 pub extern "C" fn ee_tech_civ_from_legacy(legacy: u32) -> EeTechCivUpgrade {
     from_legacy(legacy)
-}
-
-/// `ToLegacy`
-///
-/// # Safety
-/// `legacy` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_civ_to_legacy(upgrade: EeTechCivUpgrade, legacy: *mut u32) -> bool {
-    let (fits, value) = to_legacy(upgrade);
-    // SAFETY: the caller's contract
-    unsafe { *legacy = value };
-    fits
-}
-
-/// `UpgradeKey`: the key's bytes through `out(ctx, bytes, length)`; false without one.
-///
-/// # Safety
-/// `out` is callable with `ctx`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_civ_upgrade_key(
-    upgrade: EeTechCivUpgrade,
-    ctx: *mut std::ffi::c_void,
-    out: unsafe extern "C" fn(ctx: *mut std::ffi::c_void, bytes: *const u8, length: usize),
-) -> bool {
-    let key = tables().upgrade_key(&rules(), upgrade);
-    match key {
-        Some(key) => {
-            // SAFETY: the caller's contract
-            unsafe { out(ctx, key.as_ptr(), key.len()) };
-            true
-        }
-        None => false,
-    }
-}
-
-/// `FindUpgradeKey`
-///
-/// # Safety
-/// `key` names `length` readable bytes or is null; `upgrade` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_civ_find_upgrade_key(
-    key: *const u8,
-    length: usize,
-    upgrade: *mut EeTechCivUpgrade,
-) -> bool {
-    // SAFETY: the caller's contract
-    let key = unsafe { slice(key, length) };
-    match tables().find_upgrade_key(&rules(), key) {
-        Some(u) => {
-            // SAFETY: the caller's contract
-            unsafe { *upgrade = u };
-            true
-        }
-        None => false,
-    }
 }
 
 /// The first bytes of a C string's first `characters` characters (`UWideString::operator[]` over `GetLength()`).
@@ -869,19 +782,6 @@ pub extern "C" fn ee_tech_civ_era(index: u32) -> i32 {
 #[no_mangle]
 pub extern "C" fn ee_tech_civ_power_count() -> u32 {
     tables().powers.len() as u32
-}
-
-/// `GetPower`: a copy of the record (zero when none) and whether it is the id's.
-///
-/// # Safety
-/// `out` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_civ_power(id: i32, out: *mut EeTechCivPower) -> bool {
-    let t = tables();
-    let found = t.power(id);
-    // SAFETY: the caller's contract
-    unsafe { *out = found.copied().unwrap_or_default() };
-    found.is_some()
 }
 
 /// `GetPowerRecord`: the record of a power id in place (the original indexed without a check; null past the

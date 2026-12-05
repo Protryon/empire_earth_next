@@ -280,8 +280,7 @@ mod game {
         let mut io = crate::astar::pm::EePathIo::default();
         io.h[0] = unit;
         io.i[..values.len()].copy_from_slice(values);
-        // SAFETY: the game's live manager
-        unsafe { crate::astar::pm::ee_path_manager_call(crate::astar::pm::global(), what, &mut io) }
+        crate::astar::pm::path_manager_call(crate::astar::pm::global(), what, &mut io)
     }
 
     /// `EEComplexUnit::RefreshPath`: the unit's pending group path completed (`CompleteAutoPath` of its active
@@ -773,20 +772,10 @@ mod game {
                 *path = thin_path(path, step);
             }
             3 => {
-                // EEAdjustNavalPath: the kept points of ee_units_uu_naval_path (its UUNT note)
-                let mut kept = vec![0u32; path.len() + 1];
-                // SAFETY: the path's points and room for every index
-                let n = unsafe {
-                    crate::units::uu_ffi::ee_units_uu_naval_path(
-                        unit,
-                        if path.is_empty() { std::ptr::null() } else { path.as_ptr() },
-                        path.len() as u32,
-                        smooth as u8,
-                        kept.as_mut_ptr(),
-                    )
-                };
+                // EEAdjustNavalPath (its UUNT note)
+                let kept = crate::units::uu_ffi::naval_path(unit, path, smooth);
                 if smooth {
-                    *path = kept[..n as usize].iter().map(|&i| path[i as usize]).collect();
+                    *path = kept.iter().map(|&i| path[i as usize]).collect();
                 }
             }
             4 => {
@@ -839,13 +828,9 @@ pub unsafe extern "C" fn ee_units_waypoints_free(list: *mut EeUnitsWaypoints) {
 }
 
 /// `*to = *from` (the deque's assignment).
-///
-/// # Safety
-/// Both are live lists.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_waypoints_assign(to: *mut EeUnitsWaypoints, from: *const EeUnitsWaypoints) {
+pub fn ee_units_waypoints_assign(to: *mut EeUnitsWaypoints, from: *const EeUnitsWaypoints) {
     if !std::ptr::eq(to, from) {
-        // SAFETY: the caller's contract
+        // SAFETY: live waypoint lists
         unsafe { (*to).list.clone_from(&(*from).list) };
     }
 }
@@ -871,22 +856,14 @@ pub unsafe extern "C" fn ee_units_waypoints_at(list: *const EeUnitsWaypoints, i:
 }
 
 /// Appends a waypoint as it is (a load's).
-///
-/// # Safety
-/// A live list and waypoint.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_waypoints_push(list: *mut EeUnitsWaypoints, w: *const EeUnitsWaypoint) {
-    // SAFETY: the caller's contract
+pub fn ee_units_waypoints_push(list: *mut EeUnitsWaypoints, w: &EeUnitsWaypoint) {
+    // SAFETY: live waypoint list
     unsafe { (*list).push_back(*w) }
 }
 
 /// Empties the list (the unit's reset; `DropPath` is [`ee_units_waypoints_drop`]).
-///
-/// # Safety
-/// A live list.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_waypoints_clear(list: *mut EeUnitsWaypoints) {
-    // SAFETY: the caller's contract
+pub fn ee_units_waypoints_clear(list: *mut EeUnitsWaypoints) {
+    // SAFETY: live waypoint list
     unsafe { (*list).clear() }
 }
 
@@ -918,22 +895,6 @@ pub unsafe extern "C" fn ee_units_waypoints_start(
     }
 }
 
-/// `GetSecondWaypoint(out)`: 0, or 7 with fewer than two (`out` untouched).
-///
-/// # Safety
-/// A live list; `out` three floats.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_waypoints_second(list: *const EeUnitsWaypoints, out: *mut f32) -> i32 {
-    // SAFETY: the caller's contract
-    match unsafe { (*list).second() } {
-        Some(p) => {
-            unsafe { std::ptr::copy_nonoverlapping(p.as_ptr(), out, 3) };
-            0
-        }
-        None => EE_UNITS_WAYPOINTS_NONE,
-    }
-}
-
 /// `NextWaypoint()` of the complex unit `unit`: 0, or 7 without one.
 ///
 /// # Safety
@@ -956,21 +917,11 @@ pub unsafe extern "C" fn ee_units_waypoints_drop(unit: u64) {
     unsafe { drop_path(unit) }
 }
 
-/// `SetGroupPathGoals(path)` of complex unit `unit` (`points` `count` x, y, z points).
-///
-/// # Safety
-/// `unit` is a live complex unit; `points` holds `count` points (or is null with none).
+/// `SetGroupPathGoals(path)` of complex unit `unit`.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_waypoints_group_path_goals(unit: u64, points: *const f32, count: usize) {
-    let path: Vec<[f32; 3]> = if count == 0 {
-        Vec::new()
-    } else {
-        // SAFETY: the caller's contract
-        unsafe { std::slice::from_raw_parts(points as *const [f32; 3], count) }.to_vec()
-    };
-    // SAFETY: the caller's contract
-    unsafe { group_path_goals(unit, &path) }
+pub fn ee_units_waypoints_group_path_goals(unit: u64, path: &[[f32; 3]]) {
+    // SAFETY: live complex unit handle
+    unsafe { group_path_goals(unit, path) }
 }
 
 /// `FindWaypointAtTile(x, y)` of complex unit `unit`: whether found, the waypoint in `out` (valid until the list

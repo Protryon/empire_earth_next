@@ -10,24 +10,6 @@ unsafe fn read<'a, T>(input: *const T) -> &'a T {
     unsafe { &*input }
 }
 
-/// The to-hit factor `ee_combat_damage` uses (the C++ reads the elevation only when it is positive).
-///
-/// # Safety
-/// `input` must point to a valid record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_hit_factor(input: *const EeCombatDamageIn) -> f32 {
-    hit_factor(unsafe { read(input) })
-}
-
-/// `EEUnitClass::ComputeDamage`.
-///
-/// # Safety
-/// `input` must point to a valid record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_damage(input: *const EeCombatDamageIn) -> EeCombatDamageOut {
-    damage(unsafe { read(input) })
-}
-
 /// `EEUnit::TakeHit`'s damage effect test.
 ///
 /// # Safety
@@ -100,15 +82,6 @@ pub unsafe extern "C" fn ee_combat_ballistic(input: *const EeCombatBallisticIn) 
     ballistic(unsafe { read(input) })
 }
 
-/// `EEPMProjectile::Step0`'s arc.
-///
-/// # Safety
-/// `input` must point to a valid record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_arc(input: *const EeCombatArcIn) -> EeCombatArcOut {
-    arc(unsafe { read(input) })
-}
-
 /// `EEIsInRangeToHit`'s distance test.
 ///
 /// # Safety
@@ -140,15 +113,4 @@ pub unsafe extern "C" fn ee_combat_gather_reach(input: *const EeCombatReachIn) -
 #[no_mangle]
 pub extern "C" fn ee_combat_within_range(distance_squared: f32, range: f32) -> i32 {
     within_range(distance_squared, range)
-}
-
-/// One damage table row.
-///
-/// # Safety
-/// `input` must point to a valid record and `output` to writable room for one.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_damage_row(input: *const EeCombatDamageRowIn, output: *mut EeCombatDamageRowOut) {
-    let row = damage_row(unsafe { read(input) });
-    // SAFETY: the caller's contract
-    unsafe { output.write(row) };
 }

@@ -93,13 +93,11 @@ pub struct EeAiUnitsFacts {
     pub garrisoned: c_long,
 }
 
-/// `EE_AI_UNITS_HOST_FACTS`'s record before the C++ fills it: no goal, no gathers (-1), no stance (-1).
-///
-/// # Safety
-/// `out` points to a record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_units_facts_reset(out: *mut EeAiUnitsFacts) {
-    *out = EeAiUnitsFacts { gathers: -1, stance: -1, ..Default::default() };
+impl EeAiUnitsFacts {
+    /// `EE_AI_UNITS_HOST_FACTS`'s record before it is filled: no goal, no gathers (-1), no stance (-1).
+    pub fn reset(&mut self) {
+        *self = EeAiUnitsFacts { gathers: -1, stance: -1, ..Default::default() };
+    }
 }
 
 extern "C" {
@@ -677,12 +675,9 @@ unsafe fn st<'a>(s: *mut c_void) -> &'a mut UnitsState {
 }
 
 /// `EECPUnitsHoldsID`.
-///
-/// # Safety
-/// `s` is a live state.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_units_holds(s: *mut c_void, id: c_long) -> bool {
-    st(s).held.contains(&id)
+pub fn holds_id(s: *mut c_void, id: c_long) -> bool {
+    // SAFETY: live state
+    unsafe { st(s) }.held.contains(&id)
 }
 
 /// The held ids into `out` (room for `cap`) -> their count.
@@ -699,13 +694,10 @@ pub unsafe extern "C" fn ee_ai_units_held(s: *mut c_void, out: *mut c_long, cap:
 }
 
 /// `EECPUnitsReflexOn` of a state: "held" (off by default), "naval_flee", "danger", "militia"; others true.
-///
-/// # Safety
-/// `s` is a live state; `name` NUL-terminated.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_units_reflex_on(s: *mut c_void, name: *const c_char) -> bool {
-    let s = st(s);
-    match CStr::from_ptr(name).to_bytes() {
+pub fn reflex_on(s: *mut c_void, name: &CStr) -> bool {
+    // SAFETY: live state
+    let s = unsafe { st(s) };
+    match name.to_bytes() {
         b"held" => s.reflex_held,
         b"naval_flee" => s.reflex_naval_flee,
         b"danger" => s.reflex_danger,
@@ -899,74 +891,16 @@ pub unsafe extern "C" fn ee_ai_units_on_taken(s: *mut c_void, me: *mut c_void, u
     s.held.remove(&id);
 }
 
-/// One swap of `EECPUnitsOnSwapped` (the C++ filters the swaps that are not the player's).
-///
-/// # Safety
-/// `s` is a live state.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_units_on_swap(
-    s: *mut c_void,
-    old: c_long,
-    new: c_long,
-    new_mine: bool,
-    new_type: c_long,
-    now: c_long,
-) {
-    st(s).on_swap(old, new, new_mine, new_type, now);
+/// One swap of `EECPUnitsOnSwapped`.
+pub fn on_swap(s: *mut c_void, old: c_long, new: c_long, new_mine: bool, new_type: c_long, now: c_long) {
+    // SAFETY: live state
+    unsafe { st(s) }.on_swap(old, new, new_mine, new_type, now);
 }
 
 /// The swaps' end: forwarding entries past their life go.
-///
-/// # Safety
-/// `s` is a live state.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_units_forward_expire(s: *mut c_void, now: c_long) {
-    st(s).forward_expire(now);
-}
-
-/// The "EENU" block of a state into `out` when `cap` holds it -> its length (call with `cap` 0 to size it).
-///
-/// # Safety
-/// `s` is a live state; `out` has `cap` writable bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_units_state_save(s: *mut c_void, out: *mut u8, cap: usize) -> usize {
-    let bytes = st(s).save();
-    if cap >= bytes.len() && !out.is_null() {
-        std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len());
-    }
-    bytes.len()
-}
-
-/// The state from a block (false: not one; the state is as it was).
-///
-/// # Safety
-/// `s` is a live state; `data` has `len` readable bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_units_state_load(s: *mut c_void, data: *const u8, len: usize) -> bool {
-    let bytes = if len == 0 { &[][..] } else { std::slice::from_raw_parts(data, len) };
-    st(s).load(bytes)
-}
-
-/// TEST ONLY (EE_AI_SAVE_CHECK): whether the block decodes into a fresh state that encodes to the same bytes;
-/// `counts` gets the state's held, events, memory and trades counts.
-///
-/// # Safety
-/// As [`ee_ai_units_state_load`]; `counts` has room for 4.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_units_state_save_check(
-    s: *mut c_void,
-    data: *const u8,
-    len: usize,
-    counts: *mut usize,
-) -> bool {
-    let s = st(s);
-    *counts = s.held.len();
-    *counts.add(1) = s.events.len();
-    *counts.add(2) = s.memory.len();
-    *counts.add(3) = s.trades.len();
-    let bytes = if len == 0 { &[][..] } else { std::slice::from_raw_parts(data, len) };
-    let mut copy = UnitsState::default();
-    copy.load(bytes) && copy.save() == bytes
+pub fn forward_expire(s: *mut c_void, now: c_long) {
+    // SAFETY: live state
+    unsafe { st(s) }.forward_expire(now);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -3438,16 +3372,15 @@ pub unsafe fn units_save(me: *mut c_void, units: *mut c_void, out: &mut Vec<u8>)
     if units.is_null() {
         return;
     }
-    let n = ee_ai_units_state_save(units, std::ptr::null_mut(), 0);
-    let mut bytes = vec![0u8; n];
-    ee_ai_units_state_save(units, bytes.as_mut_ptr(), n);
+    let s = st(units);
+    let bytes = s.save();
     out.extend_from_slice(&bytes);
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if !*ON.get_or_init(|| std::env::var("EE_AI_SAVE_CHECK").is_ok_and(|v| v.starts_with('1'))) {
         return;
     }
-    let mut counts = [0usize; 4];
-    let same = ee_ai_units_state_save_check(units, bytes.as_ptr(), bytes.len(), counts.as_mut_ptr());
+    let mut copy = UnitsState::default();
+    let same = copy.load(&bytes) && copy.save() == bytes;
     trace(
         me,
         c"next.savecheck",
@@ -3455,10 +3388,10 @@ pub unsafe fn units_save(me: *mut c_void, units: *mut c_void, out: &mut Vec<u8>)
             "units={} bytes={} held={} events={} memory={} trades={}",
             if same { "same" } else { "DIFFERENT" },
             bytes.len(),
-            counts[0],
-            counts[1],
-            counts[2],
-            counts[3]
+            s.held.len(),
+            s.events.len(),
+            s.memory.len(),
+            s.trades.len()
         ),
     );
 }
@@ -3473,7 +3406,8 @@ pub unsafe extern "C" fn ee_ai_units_load(me: *mut c_void, data: *const u8, len:
     if len == 0 {
         return true;
     }
-    ee_ai_units_state_load(state_of(me) as *mut c_void, data, len)
+    let bytes = std::slice::from_raw_parts(data, len);
+    (*state_of(me)).load(bytes)
 }
 
 // the rest of the bindings (lane A round 2)

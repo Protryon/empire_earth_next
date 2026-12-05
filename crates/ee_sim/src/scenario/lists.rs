@@ -963,139 +963,63 @@ pub fn prepare_media<L: Lists + ?Sized, H: Host>(l: &mut L, h: &mut H) {
 }
 
 /// `EEScenarioManager::Prepare`'s media ([`prepare_media`]).
-///
-/// # Safety
-/// `lists` must be a valid host table over the live manager, `host` a valid scenario host, for the call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_prepare_media(lists: *const EeScenarioListHost, host: *const EeScenarioHost) {
-    // SAFETY: the caller's contract
-    let mut h = unsafe { std::ptr::read(host) };
-    prepare_media(&mut HostLists(unsafe { &*lists }), &mut h);
+pub fn host_prepare_media(lists: &EeScenarioListHost, host: &mut EeScenarioHost) {
+    prepare_media(&mut HostLists(lists), host);
 }
 
 /// `EEScenarioManager::Reset`'s lists ([`reset`]).
-///
-/// # Safety
-/// `host` must be a valid host table over the live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_list_reset(host: *const EeScenarioListHost) {
-    // SAFETY: the caller's contract
-    reset(&mut HostLists(unsafe { &*host }));
+pub fn host_reset(host: &EeScenarioListHost) {
+    reset(&mut HostLists(host));
 }
 
 /// `Sort*` of `list` ([`sort`]).
-///
-/// # Safety
-/// `host` must be a valid host table over the live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_list_sort(host: *const EeScenarioListHost, list: u32) {
-    // SAFETY: the caller's contract
-    sort(&mut HostLists(unsafe { &*host }), list);
+pub fn host_sort(host: &EeScenarioListHost, list: u32) {
+    sort(&mut HostLists(host), list);
 }
 
 /// `New*` of `list` ([`new`]): the new element.
-///
-/// # Safety
-/// As [`ee_scenario_list_sort`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_list_new(host: *const EeScenarioListHost, list: u32) -> *mut c_void {
-    // SAFETY: the caller's contract
-    new(&mut HostLists(unsafe { &*host }), list)
+pub fn host_new(host: &EeScenarioListHost, list: u32) -> *mut c_void {
+    new(&mut HostLists(host), list)
 }
 
 /// `Move*Up` (`up`) or `Move*Down` ([`move_entry`]).
-///
-/// # Safety
-/// As [`ee_scenario_list_sort`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_list_move(host: *const EeScenarioListHost, list: u32, index: c_ulong, up: bool) {
-    // SAFETY: the caller's contract
-    move_entry(&mut HostLists(unsafe { &*host }), list, index, up);
+pub fn host_move(host: &EeScenarioListHost, list: u32, index: c_ulong, up: bool) {
+    move_entry(&mut HostLists(host), list, index, up);
 }
 
 /// `Delete*` ([`delete`]): whether it deleted.
-///
-/// # Safety
-/// As [`ee_scenario_list_sort`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_list_delete(host: *const EeScenarioListHost, list: u32, index: c_ulong) -> bool {
-    // SAFETY: the caller's contract
-    delete(&mut HostLists(unsafe { &*host }), list, index)
+pub fn host_delete(host: &EeScenarioListHost, list: u32, index: c_ulong) -> bool {
+    delete(&mut HostLists(host), list, index)
 }
 
 /// `Duplicate*` ([`duplicate`]): the copy.
-///
-/// # Safety
-/// As [`ee_scenario_list_sort`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_list_duplicate(
-    host: *const EeScenarioListHost,
-    list: u32,
-    index: c_ulong,
-) -> *mut c_void {
-    // SAFETY: the caller's contract
-    duplicate(&mut HostLists(unsafe { &*host }), list, index)
+pub fn host_duplicate(host: &EeScenarioListHost, list: u32, index: c_ulong) -> *mut c_void {
+    duplicate(&mut HostLists(host), list, index)
 }
 
 /// `Find*ByID` ([`find`]).
-///
-/// # Safety
-/// As [`ee_scenario_list_sort`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_list_find(host: *const EeScenarioListHost, list: u32, id: c_long) -> *mut c_void {
-    // SAFETY: the caller's contract
-    find(&mut HostLists(unsafe { &*host }), list, id)
+pub fn host_find(host: &EeScenarioListHost, list: u32, id: c_long) -> *mut c_void {
+    find(&mut HostLists(host), list, id)
 }
 
 /// `GetObjectIndex` ([`index_of`]).
-///
-/// # Safety
-/// As [`ee_scenario_list_sort`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_list_index_of(
-    host: *const EeScenarioListHost,
-    list: u32,
-    element: *mut c_void,
-) -> c_long {
-    // SAFETY: the caller's contract
-    index_of(&mut HostLists(unsafe { &*host }), list, element)
+pub fn host_index_of(host: &EeScenarioListHost, list: u32, element: *mut c_void) -> c_long {
+    index_of(&mut HostLists(host), list, element)
 }
 
 /// The `Get*Names` list `which` ([`names`]), each name through `EE_SCENARIO_LIST_OP_OUT_NAME`.
-///
-/// # Safety
-/// As [`ee_scenario_list_sort`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_list_names(host: *const EeScenarioListHost, which: u32) {
-    // SAFETY: the caller's contract
-    names(&mut HostLists(unsafe { &*host }), which);
+pub fn host_names(host: &EeScenarioListHost, which: u32) {
+    names(&mut HostLists(host), which);
 }
 
 /// `EESMObject::SetName`'s conditions ([`rename_object_conditions`]).
-///
-/// # Safety
-/// As [`ee_scenario_list_sort`]; `object` a live scenario object.
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_list_rename_object_conditions(
-    host: *const EeScenarioListHost,
-    object: *mut c_void,
-) {
-    // SAFETY: the caller's contract
-    rename_object_conditions(&mut HostLists(unsafe { &*host }), object);
+pub fn host_rename_object_conditions(host: &EeScenarioListHost, object: *mut c_void) {
+    rename_object_conditions(&mut HostLists(host), object);
 }
 
 /// `EESMObject::SetParent` ([`set_parent`]).
-///
-/// # Safety
-/// As [`ee_scenario_list_rename_object_conditions`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_scenario_list_set_parent(
-    host: *const EeScenarioListHost,
-    object: *mut c_void,
-    parent: c_long,
-) {
-    // SAFETY: the caller's contract
-    set_parent(&mut HostLists(unsafe { &*host }), object, parent);
+pub fn host_set_parent(host: &EeScenarioListHost, object: *mut c_void, parent: c_long) {
+    set_parent(&mut HostLists(host), object, parent);
 }
 
 #[cfg(test)]

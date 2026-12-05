@@ -736,18 +736,14 @@ pub const EE_COMBAT_WORLD_ATTACKED_BY: i32 = 11;
 
 /// One body of this module (`EE_COMBAT_WORLD_*`) of `unit` on `target` over `host`: the answer (0/1); the attack
 /// reach writes its tile into `tile` when it sets one.
-///
-/// # Safety
-/// `host` must point to a valid table whose callbacks may be called with its context, `tile` to two writable values.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_world(
+pub fn combat_world(
     function: i32,
     unit: u64,
     target: u64,
-    host: *const EeCombatWorldHost,
-    tile: *mut [i32; 2],
+    host: &EeCombatWorldHost,
+    tile: &mut [i32; 2],
 ) -> i32 {
-    let mut world = unsafe { *host };
+    let mut world = *host;
     let h = &mut Stored::new(&mut world);
     match function {
         EE_COMBAT_WORLD_IS_IGNORED => i32::from(is_target_ignored(h, unit, target, true)),
@@ -761,8 +757,7 @@ pub unsafe extern "C" fn ee_combat_world(
         EE_COMBAT_WORLD_ATTACK_REACHABLE => {
             let (result, out) = attack_reachable(h, unit, target);
             if let Some((x, y)) = out {
-                // SAFETY: the function's contract
-                unsafe { *tile = [x, y] };
+                *tile = [x, y];
             }
             i32::from(result)
         }
@@ -776,8 +771,7 @@ pub unsafe extern "C" fn ee_combat_world(
         }
         EE_COMBAT_WORLD_IN_RANGE_TO_HIT => i32::from(crate::combat::leaves::in_range_to_hit(h, unit, target)),
         EE_COMBAT_WORLD_CONTACT_RANGE => {
-            // SAFETY: the function's contract
-            let distance = f32::from_bits(unsafe { (*tile)[0] } as u32);
+            let distance = f32::from_bits(tile[0] as u32);
             i32::from(crate::combat::leaves::in_contact_range(h, unit, target, distance))
         }
         EE_COMBAT_WORLD_ATTACKED_BY => i32::from(crate::combat::leaves::is_attacked_by(h, unit, target)),
