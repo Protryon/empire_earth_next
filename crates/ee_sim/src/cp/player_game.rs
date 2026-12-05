@@ -353,13 +353,16 @@ fn land_building(unit: u64) -> bool {
 pub fn ee_cp_pl_init(player: u64) {
     let cp = Cp::of(player);
     let behaviors_guard = ee_data::tables::cp_behaviors();
-    let behaviors = behaviors_guard.as_ptr() as *const super::init::EeCpBehavior;
+    // SAFETY: the table's records are `EECPBehavior`s (EeCpBehavior is their layout), held locked across init
+    let behaviors = unsafe {
+        std::slice::from_raw_parts(
+            behaviors_guard.as_ptr() as *const super::init::EeCpBehavior,
+            super::init::EE_CP_BEHAVIORS,
+        )
+    };
     let level = cp.q(EE_CP_PLAYER_AI_LEVEL, 0, 0, &[]) as c_long;
     let cheat = cp.cheat_on(ops::CHEAT_COST);
-    // SAFETY: the player's record; the behaviour table (held locked across init)
-    unsafe {
-        super::init::init(cp.ctx.fields, behaviors, level, cp.ctx.player_id as c_ulong, cheat);
-    }
+    super::init::init(cp.fields(), behaviors, level, cp.ctx.player_id as c_ulong, cheat);
     cp.fields().mLists = Some(Box::default());
     drop(behaviors_guard);
     placement_new(player);
