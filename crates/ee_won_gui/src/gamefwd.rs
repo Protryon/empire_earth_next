@@ -8,7 +8,7 @@ use std::ffi::c_void;
 use std::sync::Mutex;
 
 use crate::guihost::EeWonGuiOp as Op;
-use crate::registry::{get, EeWonGuiKind as Kind};
+use crate::registry::{get, lookup, EeWonGuiKind as Kind};
 
 /// The areas' members leafpaint.rs's record lacks: where a `ListArea` keeps its sort function, a `TextArea` its fonts
 /// and colours and a `ScrollArea` its viewport (a SmartPtr) (GuiHost.cpp; the list's font and colour are
@@ -270,7 +270,7 @@ pub(crate) fn fwd_op(comp: isize, op: Op, a: isize, b: isize, c: isize) -> Optio
     }
     let ct = |w: isize| crate::registry::lookup::<EeWonContainer>(w);
     // SAFETY: the game's live widget holds its Rust button
-    let btn = |w: isize| unsafe { get::<EeWonButton>(w) };
+    let btn = |w: isize| lookup::<EeWonButton>(w);
     let pane = |w: isize| crate::registry::lookup::<EeWonScrollPane>(w);
     let scroller = |w: isize| crate::registry::lookup::<EeWonScroller>(w);
     let list = |w: isize| crate::registry::lookup::<EeWonList>(w);

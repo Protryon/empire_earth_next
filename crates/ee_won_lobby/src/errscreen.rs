@@ -201,16 +201,13 @@ fn game_build(out: &dyn Fn(EeWonErrScreenOp) -> isize) {
     let ok = crate::lobbytext::held(crate::lobbytext::narrow_new(c"Ok".as_ptr() as isize, 2));
     let button = ee_won_gui::shell::ee_won_shell_new_game(SK::MsButton, &ok as *const isize as isize, 0, 0) as isize;
     hold(button);
-    // SAFETY: the new button's Rust button
-    unsafe {
-        ee_won_gui::btnobj::ee_won_btn_call(
-            cm::ee_won_btn_made(v(button)),
-            ee_won_gui::btnobj::EeWonBtnCall::SetButtonFlags,
-            0x100,
-            1,
-            0,
-        )
-    };
+    ee_won_gui::btnobj::ee_won_btn_call(
+        cm::ee_won_btn_made(v(button)),
+        ee_won_gui::btnobj::EeWonBtnCall::SetButtonFlags,
+        0x100,
+        1,
+        0,
+    );
     crate::widgets::kcall(button, K::SetSizeAtLeast, 100, 0);
     crate::widgets::kcall(button, K::RequestFocus, 0, 0);
     // the layouts: the background over the dialog, the label across it, the button centred under the label, the two

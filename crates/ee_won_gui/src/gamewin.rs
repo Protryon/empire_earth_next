@@ -1844,7 +1844,7 @@ fn event_op(comp: isize, op: Op, a: isize) -> Option<isize> {
         }
         Op::DlgEventButtonFlags => {
             // SAFETY: a game button's Rust object lives as long as its C++ object, the event's component
-            let b = unsafe { crate::registry::get::<crate::btnobj::EeWonButton>(c) }?;
+            let b = crate::registry::lookup::<crate::btnobj::EeWonButton>(c)?;
             b.call(crate::btnobj::EeWonBtnCall::GetField, crate::btnobj::EeWonBtnField::Flags as isize, 0, 0) as u32
                 as isize
         }
@@ -2038,7 +2038,7 @@ fn skin_btn(
     use crate::guihost::EeWonSkinBtn as Sb;
     let bits = |x: isize| crate::compmem::get(x).bits;
     // SAFETY: a game button's Rust object lives as long as its C++ object, the asking one
-    let btn = |call: B, x: isize, y: isize| match unsafe { crate::registry::get::<crate::btnobj::EeWonButton>(comp) } {
+    let btn = |call: B, x: isize, y: isize| match crate::registry::lookup::<crate::btnobj::EeWonButton>(comp) {
         Some(o) => o.call(call, x, y, 0),
         None => 0,
     };

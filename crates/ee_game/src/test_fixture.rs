@@ -715,7 +715,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
         }
         Op::FxButtonActivate => {
             // SAFETY: c.h is a live Button Component*
-            unsafe { ee_won_btn_call(ee_won_btn_made(c.h as *const c_void), EeWonBtnCall::Click, 0, 0, 0) };
+            ee_won_btn_call(ee_won_btn_made(c.h as *const c_void), EeWonBtnCall::Click, 0, 0, 0);
             0
         }
         Op::FxListSelItem => {

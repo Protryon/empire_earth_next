@@ -730,7 +730,7 @@ impl Sh {
     /// Button's call `k` (the C++ `BCall`).
     pub fn btn(&self, k: EeWonBtnCall, a: isize, b: isize, c: isize) -> isize {
         // SAFETY: the kind's type; the widget is live for its own call
-        match unsafe { registry::get::<EeWonButton>(self.comp) } {
+        match registry::lookup::<EeWonButton>(self.comp) {
             Some(o) => o.call(k, a, b, c),
             None => self.host(EeWonShellHostOp::Btn, k as isize, a, b, c),
         }
@@ -772,7 +772,7 @@ impl Sh {
         self.host(EeWonShellHostOp::Call, p, k as isize, a, b)
     }
     pub fn btn_on(&self, p: isize, k: EeWonBtnCall, a: isize, b: isize) -> isize {
-        self.call_on::<EeWonButton>(p, k, a, b)
+        self.call_on_h::<EeWonButton>(p, k, a, b)
     }
     pub fn list_on(&self, p: isize, k: crate::listobj::EeWonListCall, a: isize, b: isize) -> isize {
         self.call_on_h::<crate::listobj::EeWonList>(p, k, a, b)
@@ -1421,7 +1421,7 @@ fn game_host_op(t: isize, op: EeWonShellHostOp, a: isize, b: isize, c: isize, d:
         // `((Button*)a)->CopyAttributes((Button*)b)`, `((Button*)a)->SetClickSound((Sound*)b)`
         EeWonShellHostOp::BtnCopy | EeWonShellHostOp::ClickSound => {
             // SAFETY: the game's live button holds its Rust button
-            let btn = unsafe { registry::get::<EeWonButton>(a) }?;
+            let btn = registry::lookup::<EeWonButton>(a)?;
             if op == EeWonShellHostOp::BtnCopy {
                 btn.call(EeWonBtnCall::CopyAttributes, registry::find(b, EeWonGuiKind::Button) as isize, 0, 0);
             } else {

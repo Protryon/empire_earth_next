@@ -541,9 +541,8 @@ pub fn ee_won_eecolor_make(kind: EeWonEeColorKind, host: EeWonEeColorHostFn) -> 
     use ee_won_gui::compmade::{ee_won_comp_made_new, EeWonMadeClass as M};
     let c = ee_won_comp_made_new(if kind == EeWonEeColorKind::Button { M::Button } else { M::Component }, 0);
     if kind == EeWonEeColorKind::Button {
-        let b = ee_won_gui::compmade::button_rust(c as isize) as *const ee_won_gui::btnobj::EeWonButton;
-        // SAFETY: the new button's Rust button
-        unsafe { ee_won_gui::btnobj::ee_won_btn_call(b, ee_won_gui::btnobj::EeWonBtnCall::SetButtonFlags, 0x40, 1, 0) };
+        let b = ee_won_gui::compmade::ee_won_btn_made(c);
+        ee_won_gui::btnobj::ee_won_btn_call(b, ee_won_gui::btnobj::EeWonBtnCall::SetButtonFlags, 0x40, 1, 0);
     }
     let p = ee_won_eecolor_new(c, kind, host);
     ee_won_gui::compmade::set_sub(c as isize, p as isize, color_sub_free);
@@ -682,9 +681,8 @@ fn game_op(op: Op, a: isize, b: isize, r: [isize; 4]) -> Option<isize> {
         // `((Button*)a)->IsPressed()`: the Rust button's flag 0x20
         Op::IsPressed => {
             use ee_won_gui::btnobj::{EeWonBtnCall, EeWonBtnField, EeWonButton};
-            use ee_won_gui::registry::get;
-            // SAFETY: the kind's type; the op's live button
-            let btn = unsafe { get::<EeWonButton>(a) }?;
+            use ee_won_gui::registry::lookup;
+            let btn = lookup::<EeWonButton>(a)?;
             ((btn.call(EeWonBtnCall::GetField, EeWonBtnField::Flags as isize, 0, 0) & 0x20) != 0) as isize
         }
         Op::BasePaint => base(K::Paint, b),

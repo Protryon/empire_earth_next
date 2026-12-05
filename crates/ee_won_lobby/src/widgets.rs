@@ -38,9 +38,8 @@ pub(crate) fn input_handle(a: isize) -> Option<*const EeWonInput> {
     let h = ee_won_gui::registry::find(a, Kind::Input) as *const EeWonInput;
     (!h.is_null()).then_some(h)
 }
-pub(crate) fn button<'a>(a: isize) -> Option<&'a EeWonButton> {
-    // SAFETY: as `input`
-    unsafe { get(a) }
+pub(crate) fn button(a: isize) -> Option<std::sync::Arc<EeWonButton>> {
+    lookup(a)
 }
 pub(crate) fn combo(a: isize) -> Option<std::sync::Arc<EeWonComboBox>> {
     lookup(a)

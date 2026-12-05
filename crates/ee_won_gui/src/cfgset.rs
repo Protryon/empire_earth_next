@@ -729,7 +729,13 @@ fn exec(component: isize, c: &EeWonCfgSetCall) {
         use std::mem::transmute as tr;
         match c.fun {
             Fu::Btn => {
-                crate::btnobj::ee_won_btn_call(obj.cast(), tr::<u32, EeWonBtnCall>(c.op), a[0], a[1], a[2]);
+                crate::btnobj::ee_won_btn_call(
+                    crate::handles::Handle::from_raw(obj as usize),
+                    tr::<u32, EeWonBtnCall>(c.op),
+                    a[0],
+                    a[1],
+                    a[2],
+                );
             }
             Fu::MsBtn => {
                 crate::msbtnobj::ee_won_msbtn_call(obj.cast(), tr::<u32, EeWonMsBtnCall>(c.op), a[0], a[1], a[2]);

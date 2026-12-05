@@ -156,7 +156,7 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
         // `a->SetEnabled(b != 0)`
         Op::ChildSetEnabled => z(kc(a, KC::SetEnabled, isize::from(b != 0), 0, 0)),
         // `static_cast<Button*>(a)->Fn2F3440()`: the click
-        Op::DlgClick => z(obj::<EeWonButton>(a)?.call(B::Click, 0, 0, 0)),
+        Op::DlgClick => z(hobj::<EeWonButton>(a)?.call(B::Click, 0, 0, 0)),
         // `t->Component::HandleComponentEvent(a)` from the control's override: below it
         // SAFETY: the game's live component
         Op::ComponentHandleEvent => {
@@ -189,11 +189,11 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
             z(crate::gamewin::wm3(crate::wmobj::EeWonWmCall::EndDialog, a, w, b)?)
         }
         Op::DlgIsModal => isize::from(crate::gamewin::wm_field(crate::wmobj::EeWonWmField::ModalComponent)? == comp),
-        Op::DlgIsDefault => obj::<EeWonButton>(a)?.call(B::IsDefaultButton, 0, 0, 0),
+        Op::DlgIsDefault => hobj::<EeWonButton>(a)?.call(B::IsDefaultButton, 0, 0, 0),
         // ---- the WON button's base (`Button::CopyAttributes((Button*)a)`)
         Op::WbBaseCopy => {
             let from = crate::registry::find(a, G::Button) as isize;
-            z(obj::<EeWonButton>(comp)?.call(B::CopyAttributes, from, 0, 0))
+            z(hobj::<EeWonButton>(comp)?.call(B::CopyAttributes, from, 0, 0))
         }
         // ---- the scroll family's parts, Rust-made (R6 WON GUI round 49: the scroll area's and list's hosts' cases)
         Op::NewScrollbarScroller => crate::compmade::new_scrollbar_scroller(),

@@ -202,12 +202,6 @@ fn hobj<T: crate::handles::Handled + crate::registry::Registered>(c: isize) -> O
     crate::registry::lookup::<T>(c)
 }
 
-/// `c`'s Rust object of `kind` as its type.
-fn obj<'a, T: crate::registry::Boxed>(c: isize) -> Option<&'a T> {
-    // SAFETY: the game's live widget `c`
-    unsafe { crate::registry::get::<T>(c) }
-}
-
 /// A pointer member of the game's object `c` at `at`.
 fn member(c: isize, at: usize) -> isize {
     // SAFETY: a live object with a pointer member there (the callers')
@@ -751,7 +745,7 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
         }
         // `static_cast<Button*>(c)->SetClickSound(snd.get())` (R6 WON round 52)
         _ if s == key(EE_WON_CFG_T_BUTTON, 3) => {
-            let Some(b) = obj::<crate::btnobj::EeWonButton>(c) else { return false };
+            let Some(b) = hobj::<crate::btnobj::EeWonButton>(c) else { return false };
             b.call(crate::btnobj::EeWonBtnCall::SetClickSound, arg(A::Sound, 0), 0, 0);
         }
         // `mComponent->SetDefaultCursor(cur)` (R6 WON round 52)
@@ -760,7 +754,7 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
         }
         // `static_cast<Button*>(c)->SetText(s[0], true)` (R6 WON round 52)
         _ if s == key(EE_WON_CFG_T_BUTTON, 1) => {
-            let Some(b) = obj::<crate::btnobj::EeWonButton>(c) else { return false };
+            let Some(b) = hobj::<crate::btnobj::EeWonButton>(c) else { return false };
             b.call(crate::btnobj::EeWonBtnCall::SetText, arg(A::StrPtr, 0), 1, 0);
         }
         // the container config's `mContainer->Relayout()`, `SetIsolateTabFocus(i[0] != 0)`,
@@ -1317,7 +1311,7 @@ pub(crate) fn tab_op(
         }
         // `((WONButton*)x)->SetButtonFlags(8, true)`
         T::RadioFlag => {
-            obj::<crate::btnobj::EeWonButton>(x)?.call(crate::btnobj::EeWonBtnCall::SetButtonFlags, 8, 1, 0);
+            hobj::<crate::btnobj::EeWonButton>(x)?.call(crate::btnobj::EeWonBtnCall::SetButtonFlags, 8, 1, 0);
             0
         }
         // the WON button's `GetRightTextPad()` and `SetHorzTextPad(x, y)` (R6 WON round 52: WONButton has no view)
@@ -1527,7 +1521,7 @@ pub(crate) fn body_op(op: crate::cfgbody::EeWonCfgBodyOp, k: isize, x: isize, y:
         }
         // `CFG_BTN->SetText(*(GUIString*)x, true)` (R6 WON round 52)
         B::BtnSetText => {
-            obj::<crate::btnobj::EeWonButton>(btn())?.call(crate::btnobj::EeWonBtnCall::SetText, x, 1, 0);
+            hobj::<crate::btnobj::EeWonButton>(btn())?.call(crate::btnobj::EeWonBtnCall::SetText, x, 1, 0);
             0
         }
         // `((Component*)x)->GetOwnColorScheme()`

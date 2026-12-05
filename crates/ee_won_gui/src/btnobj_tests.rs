@@ -129,10 +129,8 @@ fn btn_ptr(id: isize) -> usize {
     BTNS.with(|t| t.borrow()[id as usize])
 }
 
-fn btn_of(id: isize) -> Option<&'static EeWonButton> {
-    let p = btn_ptr(id);
-    // SAFETY: a replay button lives until its "free-btn" line
-    (p != 0).then(|| unsafe { &*(p as *const EeWonButton) })
+fn btn_of(id: isize) -> Option<std::sync::Arc<EeWonButton>> {
+    crate::handles::Handle::<EeWonButton>::from_raw(btn_ptr(id)).get()
 }
 
 fn btn_call_of(n: i64) -> EeWonBtnCall {
@@ -200,8 +198,8 @@ fn word(w: &str, n: &[i64]) -> bool {
     match w {
         "btn-new" => {
             let id = n[0] as usize;
-            let b = Box::into_raw(Box::new(EeWonButton::new(id as *mut c_void, Some(replay_host))));
-            BTNS.with(|t| t.borrow_mut()[id] = b as usize);
+            let b = crate::handles::insert_handle(EeWonButton::new(id as *mut c_void, Some(replay_host)));
+            BTNS.with(|t| t.borrow_mut()[id] = b.raw());
         }
         "sound" => SOUND.with(|s| s.borrow_mut()[n[0] as usize] = n[1] != 0),
         "btn" => {
@@ -216,8 +214,7 @@ fn word(w: &str, n: &[i64]) -> bool {
         }
         "free-btn" => {
             let p = BTNS.with(|t| std::mem::take(&mut t.borrow_mut()[n[0] as usize]));
-            // SAFETY: made by "btn-new"; taken out first
-            unsafe { ee_won_btn_free(p as *mut EeWonButton) };
+            ee_won_btn_free(crate::handles::Handle::from_raw(p));
         }
         _ => return false,
     }
@@ -227,8 +224,7 @@ fn word(w: &str, n: &[i64]) -> bool {
 fn cleanup() {
     let all = BTNS.with(|t| std::mem::take(&mut *t.borrow_mut()));
     for p in all {
-        // SAFETY: made by "btn-new" and not freed
-        unsafe { ee_won_btn_free(p as *mut EeWonButton) };
+        ee_won_btn_free(crate::handles::Handle::from_raw(p));
     }
     forget_defaults();
     FREED.with(|f| f.set(true));

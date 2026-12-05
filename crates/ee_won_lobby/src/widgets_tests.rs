@@ -114,17 +114,15 @@ fn button_and_list_ops_are_the_forwards() {
     for (b, c) in [(1, 0), (0, 1), (1, 1)] {
         let r1 = ctl_op(0, COp::ButtonSetCheck, w1 as isize, b, c).unwrap();
         let t1 = take();
-        unsafe { ee_won_btn_call(b2, EeWonBtnCall::SetCheck, b, c, 0) };
+        ee_won_btn_call(b2, EeWonBtnCall::SetCheck, b, c, 0);
         assert_eq!((r1, t1), (0, take()));
-        let checked =
-            unsafe { ee_won_btn_call(b2, EeWonBtnCall::GetField, EeWonBtnField::Flags as isize, 0, 0) } & 4 != 0;
+        let checked = ee_won_btn_call(b2, EeWonBtnCall::GetField, EeWonBtnField::Flags as isize, 0, 0) & 4 != 0;
         assert_eq!(dlg_op(0, DOp::ButtonIsChecked, w1 as isize, 0, 0), Some(checked as isize));
         assert_eq!(ctl_op(0, COp::ButtonIsChecked, w1 as isize, 0, 0), Some(checked as isize));
     }
-    unsafe {
-        ee_won_btn_free(b1);
-        ee_won_btn_free(b2);
-    }
+    ee_won_btn_free(b1);
+    ee_won_btn_free(b2);
+
     let l1 = ee_won_list_new(w1, Some(rec));
     let l2 = ee_won_list_new(w2, Some(rec));
     let calls: Vec<(COp, isize, isize, L, isize, isize)> = vec![

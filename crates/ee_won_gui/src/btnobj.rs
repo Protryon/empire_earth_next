@@ -12,9 +12,10 @@
 //! parent's Rust container.
 
 use crate::compmem as mem;
-use std::cell::Cell;
 use std::ffi::c_void;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+
+use crate::handles::{Handle, HandleTable, Handled, SyncCell as Cell};
 
 use crate::ctobj::{EeWonContainer, EeWonCtField};
 use crate::guifocus::{self, EeWonButtonKey, EeWonButtonUp};
@@ -213,7 +214,7 @@ pub fn static_call(host: EeWonGuiHostFn, call: EeWonBtnStatic, a: isize) -> isiz
 
 /// The Rust Button.
 pub struct EeWonButton {
-    comp: *mut c_void,
+    comp: usize,
     host: EeWonGuiHostFn,
     flags: Cell<u32>,
     key_down: Cell<bool>,
@@ -223,11 +224,19 @@ pub struct EeWonButton {
     click_sound: Cell<isize>,
 }
 
+static BUTTON_TABLE: HandleTable<EeWonButton> = HandleTable::new(40);
+
+impl Handled for EeWonButton {
+    fn handle_table() -> &'static HandleTable<Self> {
+        &BUTTON_TABLE
+    }
+}
+
 impl EeWonButton {
     /// The constructor's state: no flags, not held, the mouse up.
     pub fn new(comp: *mut c_void, host: EeWonGuiHostFn) -> Self {
         EeWonButton {
-            comp,
+            comp: comp as usize,
             host,
             flags: Cell::new(0),
             key_down: Cell::new(false),
@@ -242,7 +251,7 @@ impl EeWonButton {
             return r;
         }
         match self.host {
-            Some(h) => h(self.comp, op, a, b, c, d),
+            Some(h) => h(self.comp as *mut c_void, op, a, b, c, d),
             None => 0,
         }
     }
@@ -280,10 +289,8 @@ impl EeWonButton {
         self.op(Op::FireEvent, EeWonGuiEvent::ButtonPressed as isize, 0, 0, 0);
     }
     /// The Rust object of the button `comp` (`dynamic_cast<Button*>`), if it is one.
-    fn btn_of(&self, comp: isize) -> Option<&EeWonButton> {
-        let p = self.op1(Op::BtnOf, comp) as *const EeWonButton;
-        // SAFETY: a button's Rust object lives as long as its C++ object, which the walk reached as a sibling
-        (!p.is_null()).then(|| unsafe { &*p })
+    fn btn_of(&self, comp: isize) -> Option<Arc<EeWonButton>> {
+        Handle::<EeWonButton>::from_raw(self.op1(Op::BtnOf, comp) as usize).get()
     }
 
     pub fn is_mouse_over(&self) -> bool {
@@ -310,7 +317,7 @@ impl EeWonButton {
     }
 
     /// The next (or previous) sibling if it is a radio button: its component and Rust object.
-    pub fn next_radio(&self, forward: bool) -> Option<(isize, &EeWonButton)> {
+    pub fn next_radio(&self, forward: bool) -> Option<(isize, Arc<EeWonButton>)> {
         let sib = self.op(Op::CtNextSibling, self.me(), forward as isize, 0, 0);
         match self.btn_of(sib) {
             Some(b) if b.is_radio() => Some((sib, b)),
@@ -318,13 +325,22 @@ impl EeWonButton {
         }
     }
 
-    /// The last (or first) radio button of this button's group.
-    pub fn end_radio(&self, forward: bool) -> (isize, &EeWonButton) {
-        let mut last = (self.me(), self);
-        while let Some(next) = last.1.next_radio(forward) {
-            last = next;
+    /// The last (or first) radio button of this button's group: its component, and its Rust object unless it is
+    /// this button.
+    pub fn end_radio(&self, forward: bool) -> (isize, Option<Arc<EeWonButton>>) {
+        let mut last = (self.me(), None);
+        while let Some((c, b)) = self.radio_after(&last.1, forward) {
+            last = (c, Some(b));
         }
         last
+    }
+
+    /// The radio button after `at` (None: this button) in the direction `forward`.
+    fn radio_after(&self, at: &Option<Arc<EeWonButton>>, forward: bool) -> Option<(isize, Arc<EeWonButton>)> {
+        match at {
+            Some(b) => b.next_radio(forward),
+            None => self.next_radio(forward),
+        }
     }
 
     pub fn added_to_parent(&self) {
@@ -339,10 +355,11 @@ impl EeWonButton {
         }
         let mut radio = Some(self.end_radio(false));
         while let Some((_, r)) = radio {
-            if r.want_focus() {
+            let b = r.as_deref().unwrap_or(self);
+            if b.want_focus() {
                 return;
             }
-            radio = r.next_radio(true);
+            radio = self.radio_after(&r, true).map(|(c, b)| (c, Some(b)));
         }
         self.set_component_flags(self.me(), FLAG_WANT_FOCUS, true);
     }
@@ -368,14 +385,15 @@ impl EeWonButton {
             if checked {
                 let mut radio = Some(self.end_radio(false));
                 while let Some((c, r)) = radio {
+                    let b = r.as_deref().unwrap_or(self);
                     if c != self.me() {
                         self.set_component_flags(c, FLAG_WANT_FOCUS, false);
-                        if r.is_checked() {
-                            r.set_button_flags(BTN_CHECKED, false);
+                        if b.is_checked() {
+                            b.set_button_flags(BTN_CHECKED, false);
                             self.op1(Op::ChildInvalidate, c);
                         }
                     }
-                    radio = r.next_radio(true);
+                    radio = self.radio_after(&r, true).map(|(c, b)| (c, Some(b)));
                 }
                 self.op1(Op::RequestFocus, 0);
             }
@@ -602,8 +620,8 @@ impl EeWonButton {
             C::SetCheck => self.set_check(a != 0, b != 0),
             C::SetButtonFlags => self.set_button_flags(a as u32, b != 0),
             C::CopyAttributes => {
-                // SAFETY: the other button's live Rust object (the forwarder passes `from->mBtn`)
-                if let Some(from) = unsafe { (a as *const EeWonButton).as_ref() } {
+                // the other button's Rust object (the forwarder passes `from->mBtn`)
+                if let Some(from) = Handle::<EeWonButton>::from_raw(a as usize).get() {
                     self.flags.set(from.flags.get());
                     self.set_click_sound(from.click_sound.get());
                 }
@@ -635,31 +653,29 @@ impl EeWonButton {
 }
 
 /// A new Rust Button for the C++ `component`, its calls out through `host`.
-pub fn ee_won_btn_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonButton {
-    let made = Box::into_raw(Box::new(EeWonButton::new(component, host)));
-    crate::registry::register(component, crate::registry::EeWonGuiKind::Button, made as *const std::ffi::c_void);
+pub fn ee_won_btn_new(component: *mut c_void, host: EeWonGuiHostFn) -> Handle<EeWonButton> {
+    let made = crate::handles::insert_handle(EeWonButton::new(component, host));
+    crate::registry::register(component, crate::registry::EeWonGuiKind::Button, made.raw() as *const c_void);
     made
 }
 
 /// `Button::Button` whole (R6 WON GUI round 36): the Rust button and the component's want-tab-focus flag.
-pub fn ee_won_btn_make(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonButton {
+pub fn ee_won_btn_make(component: *mut c_void, host: EeWonGuiHostFn) -> Handle<EeWonButton> {
     let made = ee_won_btn_new(component, host);
     crate::compobj::comp().set_flags(component as isize, crate::compobj::EE_WON_COMP_FLAG_WANT_TAB_FOCUS, true);
     made
 }
 
 /// `ImageButton::ImageButton`'s flags (R6 WON GUI round 36): button flag 1, want focus, no tab focus.
-///
-/// # Safety
-/// `btn` is the live Rust button of the C++ `component` being constructed.
-pub(crate) unsafe fn btn_image_init(btn: *const EeWonButton, component: *mut c_void) {
-    // SAFETY: the contract
-    unsafe { (*btn).set_button_flags(1, true) };
+pub(crate) fn btn_image_init(btn: Handle<EeWonButton>, component: *mut c_void) {
+    if let Some(b) = btn.get() {
+        b.set_button_flags(1, true);
+    }
     let k = crate::compobj::comp();
     k.set_flags(component as isize, crate::compobj::EE_WON_COMP_FLAG_WANT_FOCUS, true);
     k.set_flags(component as isize, crate::compobj::EE_WON_COMP_FLAG_WANT_TAB_FOCUS, false);
     // its overrides, the size and the paint: its layer in the game (R6 WON GUI round 46: the C++ hook layer went)
-    crate::compkind::push_game(component, Some(imgbtn_layer), btn as *const c_void);
+    crate::compkind::push_game(component, Some(imgbtn_layer), btn.raw() as *const c_void);
 }
 
 /// `ImageButton::~ImageButton`: its layer popped (calls made while its bases are destroyed reach theirs).
@@ -688,26 +704,21 @@ fn imgbtn_layer(
     0
 }
 
-/// Frees a Rust Button (the original's destructor had no statement).
-///
-/// # Safety
-/// `btn` came from `ee_won_btn_new` (or is NULL) and is not used again.
-pub unsafe fn ee_won_btn_free(btn: *mut EeWonButton) {
-    if !btn.is_null() {
-        crate::registry::unregister(btn as *const std::ffi::c_void);
-        // SAFETY: the contract
-        let b = unsafe { Box::from_raw(btn) };
+/// Frees a Rust Button (the original's destructor had no statement): its click sound released.
+pub fn ee_won_btn_free(btn: Handle<EeWonButton>) {
+    if btn.is_none() {
+        return;
+    }
+    crate::registry::unregister(btn.raw() as *const c_void);
+    if let Some(b) = crate::handles::remove::<EeWonButton>(btn.raw()) {
         b.set_click_sound(0);
     }
 }
 
-/// One of Button's methods (`EeWonBtnCall`).
-///
-/// # Safety
-/// `btn` is live; the call's arguments as documented.
-pub unsafe fn ee_won_btn_call(btn: *const EeWonButton, call: EeWonBtnCall, a: isize, b: isize, c: isize) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*btn).call(call, a, b, c) }
+/// One of Button's methods (`EeWonBtnCall`); 0 for a button that is gone.
+pub fn ee_won_btn_call(btn: Handle<EeWonButton>, call: EeWonBtnCall, a: isize, b: isize, c: isize) -> isize {
+    // the calls out re-enter through this function: the table's lock is not held across the call
+    btn.get().map_or(0, |o| o.call(call, a, b, c))
 }
 
 #[cfg(test)]

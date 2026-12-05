@@ -200,7 +200,7 @@ comp_layer_safe!(input_layer, EeWonInput, |o, v, a, b, c| input_call(o, v, a, b,
 comp_layer_safe!(label_layer, EeWonLabel, |o, v, a, b, c| ee_won_label_call(o, v, a, b, c), {
     SizeChanged => Lab::SizeChanged, DesiredSize => Lab::DesiredSize, Paint => Lab::Paint,
 });
-comp_layer!(btn_layer, EeWonButton, |o, v, a, b, c| ee_won_btn_call(o, v, a, b, c), {
+comp_layer_safe!(btn_layer, EeWonButton, |o, v, a, b, c| ee_won_btn_call(crate::handles::Handle::from_raw(o as usize), v, a, b, c), {
     AddedToParent => Btn::AddedToParent, MouseEnter => Btn::MouseEnter, MouseExit => Btn::MouseExit,
     MouseDown => Btn::MouseDown, MouseUp => Btn::MouseUp, MouseDrag => Btn::MouseDrag, GotFocus => Btn::GotFocus,
     LostFocus => Btn::LostFocus, KeyUp => Btn::KeyUp, KeyDown => Btn::KeyDown, TimerEvent => Btn::TimerEvent,

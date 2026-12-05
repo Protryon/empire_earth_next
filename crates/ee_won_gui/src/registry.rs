@@ -152,7 +152,6 @@ registered! {
     crate::multiobj::EeWonMRow => MRow,
 }
 
-impl Boxed for crate::btnobj::EeWonButton {}
 impl Boxed for crate::textobj::EeWonText {}
 impl Boxed for crate::shell::EeWonShell {}
 
