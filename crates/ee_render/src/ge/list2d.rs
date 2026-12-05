@@ -78,7 +78,7 @@ static DIRECT: Mutex<BTreeMap<usize, usize>> = Mutex::new(BTreeMap::new());
 
 /// The game's executor and the primitives' vertex host (`GEVertexHost`), set once by the C++ (`GERasterizer`'s
 /// constructor).
-pub unsafe fn ee_ge_draw2d_init(exec: EeGeDraw2DExecFn, vertex_host: EeGeDraw2DVertexHost) {
+pub fn ee_ge_draw2d_init(exec: EeGeDraw2DExecFn, vertex_host: EeGeDraw2DVertexHost) {
     EXEC.store(exec.map_or(0, |f| f as usize), Ordering::Release);
     VERTEX_HOST.store(vertex_host.map_or(0, |f| f as usize), Ordering::Release);
 }

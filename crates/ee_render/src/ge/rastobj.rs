@@ -854,8 +854,7 @@ pub unsafe fn ee_ge_rast_new_drawing(
     // SAFETY: the caller's contract
     let p = unsafe { ee_ge_rast_new(host, owner, name) };
     if exec.is_some() || vertex_host.is_some() {
-        // SAFETY: the two are the game's functions
-        unsafe { crate::ge::list2d::ee_ge_draw2d_init(exec, vertex_host) };
+        crate::ge::list2d::ee_ge_draw2d_init(exec, vertex_host);
     }
     p
 }
