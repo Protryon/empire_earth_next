@@ -125,8 +125,13 @@ pub fn activate_mixer() -> i32 {
         return plugin::SPIM_OK;
     }
     let name = OUTPUT_DEVICE.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let sim = ee_base::plat_core::sim::gPlatSimMode.get() != 0;
-    let rate = crate::mixer::device::open(&name, sim, |buf| mixer().mix(buf));
+    // the headless simulation mixes on the game's clock, so its sounds end at the same game time in every run
+    let output = if ee_base::plat_core::sim::gPlatSimMode.get() != 0 {
+        crate::mixer::device::Output::GameClock
+    } else {
+        crate::mixer::device::Output::Device
+    };
+    let rate = crate::mixer::device::open(&name, output, |buf| mixer().mix(buf));
     mixer().activated(rate);
     plugin::SPIM_OK
 }
