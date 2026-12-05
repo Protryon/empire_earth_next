@@ -23,7 +23,7 @@ impl<T> StateCell<T> {
     }
 }
 
-pub(crate) struct HandleTable<T> {
+pub struct HandleTable<T> {
     tag: u8,
     slots: Mutex<Vec<Option<Arc<T>>>>,
 }
@@ -65,7 +65,8 @@ impl<T> HandleTable<T> {
     }
 }
 
-pub(crate) trait Handled: Sized + 'static {
+pub trait Handled: Sized + 'static {
+    #[doc(hidden)]
     fn handle_table() -> &'static HandleTable<Self>;
 }
 
@@ -73,7 +74,7 @@ pub(crate) fn insert<T: Handled>(value: T) -> *mut T {
     T::handle_table().insert(value) as *mut T
 }
 
-pub(crate) fn lookup<T: Handled>(handle: usize) -> Option<Arc<T>> {
+pub fn lookup<T: Handled>(handle: usize) -> Option<Arc<T>> {
     T::handle_table().get(handle)
 }
 

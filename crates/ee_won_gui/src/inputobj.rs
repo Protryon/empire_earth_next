@@ -206,8 +206,10 @@ impl Handled for EeWonInput {
 impl Drop for EeWonInput {
     fn drop(&mut self) {
         let p = self.real_gstr.swap(std::ptr::null_mut(), Ordering::AcqRel);
-        // SAFETY: the box's reference to its held text (the member's destructor)
-        unsafe { crate::guistrobj::gstr_release(p) };
+        if !p.is_null() {
+            // SAFETY: the box's reference to its held text (the member's destructor)
+            unsafe { crate::guistrobj::gstr_release(p) };
+        }
     }
 }
 
@@ -871,11 +873,8 @@ pub extern "C" fn ee_won_input_new(component: *mut c_void, host: EeWonGuiHostFn)
 pub(crate) fn input_free(input: *mut EeWonInput) {
     if !input.is_null() {
         crate::registry::unregister(input as *const std::ffi::c_void);
-        if let Some(i) = handles::remove::<EeWonInput>(input as usize) {
-            let p = i.real_gstr.swap(std::ptr::null_mut(), Ordering::AcqRel);
-            // SAFETY: the box's reference to its held text
-            unsafe { crate::guistrobj::gstr_release(p) };
-        }
+        // the held text's reference goes with the last `Arc` (`Drop`)
+        drop(handles::remove::<EeWonInput>(input as usize));
     }
 }
 

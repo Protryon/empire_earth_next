@@ -131,7 +131,7 @@ fn narrow_held(b: &[u8]) -> isize {
 /// The input box `input`'s text (`GetText()`: its real text's data).
 fn input_text(input: isize) -> Option<isize> {
     // SAFETY: a live box; its real text a GUIString (one text pointer), read for the call
-    Some(lt::of(unsafe { ee_won_gui::inputobj::ee_won_input_real_text(w::input(input)?) } as isize))
+    Some(lt::of(unsafe { ee_won_gui::inputobj::ee_won_input_real_text(w::input_handle(input)?) } as isize))
 }
 
 /// A text's units as a `std::wstring`'s bytes (`wchar_t` each).

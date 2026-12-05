@@ -22,7 +22,7 @@ use ee_won_gui::inputobj::EeWonInput;
 use ee_won_gui::listobj::{EeWonList, EeWonListCall as L};
 use ee_won_gui::multiobj::{EeWonMulti, EeWonMultiCall};
 use ee_won_gui::paneobj::{EeWonPaneCall, EeWonScrollPane};
-use ee_won_gui::registry::{get, EeWonGuiKind as Kind};
+use ee_won_gui::registry::{get, lookup, EeWonGuiKind as Kind};
 use ee_won_gui::treeobj::{EeWonTNode, EeWonTNodeCall, EeWonTree, EeWonTreeCall};
 
 use crate::lobbyctl::EeWonLobbyCtlOp as COp;
@@ -30,50 +30,46 @@ use crate::lobbydlg::EeWonLobbyDlgOp as DOp;
 use crate::lobbypopup::EeWonLobbyPopupOp as POp;
 use crate::scrolltext::EeWonScrollTextCall as ST;
 
-pub(crate) fn input<'a>(a: isize) -> Option<&'a EeWonInput> {
-    // SAFETY: the kind's type; the caller holds the control for the call
-    unsafe { get(a, Kind::Input) }
+pub(crate) fn input(a: isize) -> Option<std::sync::Arc<EeWonInput>> {
+    lookup(a, Kind::Input)
+}
+/// The input box's handle as the inputobj entry points take it (`None` for another component).
+pub(crate) fn input_handle(a: isize) -> Option<*const EeWonInput> {
+    let h = ee_won_gui::registry::find(a, Kind::Input) as *const EeWonInput;
+    (!h.is_null()).then_some(h)
 }
 pub(crate) fn button<'a>(a: isize) -> Option<&'a EeWonButton> {
     // SAFETY: as `input`
     unsafe { get(a, Kind::Button) }
 }
-pub(crate) fn combo<'a>(a: isize) -> Option<&'a EeWonComboBox> {
-    // SAFETY: as `input`
-    unsafe { get(a, Kind::Combo) }
+pub(crate) fn combo(a: isize) -> Option<std::sync::Arc<EeWonComboBox>> {
+    lookup(a, Kind::Combo)
 }
 /// `((ComboBox*)combo)->InsertItem(item, pos)` on the combo box's Rust object (None for another component).
 pub(crate) fn combo_insert(combo_box: isize, item: isize, pos: isize) -> Option<()> {
     combo(combo_box)?.call(EeWonComboCall::InsertItem, item, pos, 0);
     Some(())
 }
-pub(crate) fn list<'a>(a: isize) -> Option<&'a EeWonList> {
-    // SAFETY: as `input`
-    unsafe { get(a, Kind::List) }
+pub(crate) fn list(a: isize) -> Option<std::sync::Arc<EeWonList>> {
+    lookup(a, Kind::List)
 }
-pub(crate) fn multi<'a>(a: isize) -> Option<&'a EeWonMulti> {
-    // SAFETY: as `input`
-    unsafe { get(a, Kind::Multi) }
+pub(crate) fn multi(a: isize) -> Option<std::sync::Arc<EeWonMulti>> {
+    lookup(a, Kind::Multi)
 }
-fn pane<'a>(a: isize) -> Option<&'a EeWonScrollPane> {
-    // SAFETY: as `input`
-    unsafe { get(a, Kind::Pane) }
+fn pane(a: isize) -> Option<std::sync::Arc<EeWonScrollPane>> {
+    lookup(a, Kind::Pane)
 }
-fn tree<'a>(a: isize) -> Option<&'a EeWonTree> {
-    // SAFETY: as `input`
-    unsafe { get(a, Kind::Tree) }
+fn tree(a: isize) -> Option<std::sync::Arc<EeWonTree>> {
+    lookup(a, Kind::Tree)
 }
-fn node<'a>(a: isize) -> Option<&'a EeWonTNode> {
-    // SAFETY: as `input`
-    unsafe { get(a, Kind::TreeNode) }
+fn node(a: isize) -> Option<std::sync::Arc<EeWonTNode>> {
+    lookup(a, Kind::TreeNode)
 }
-pub(crate) fn dialog_obj<'a>(a: isize) -> Option<&'a EeWonDialog> {
-    // SAFETY: as `input`
-    unsafe { get(a, Kind::Dialog) }
+pub(crate) fn dialog_obj(a: isize) -> Option<std::sync::Arc<EeWonDialog>> {
+    lookup(a, Kind::Dialog)
 }
-pub(crate) fn container<'a>(a: isize) -> Option<&'a EeWonContainer> {
-    // SAFETY: as `input`
-    unsafe { get(a, Kind::Container) }
+pub(crate) fn container(a: isize) -> Option<std::sync::Arc<EeWonContainer>> {
+    lookup(a, Kind::Container)
 }
 
 /// `((Container*)c)->Relayout()` on the container's Rust object (`None` for another component).
@@ -254,9 +250,8 @@ pub(crate) fn button_set(button_: isize, data: isize) -> Option<isize> {
     Some(zero(button(button_)?.call(EeWonBtnCall::SetText, &data as *const isize as isize, 1, 0)))
 }
 
-pub(crate) fn labelobj<'a>(a: isize) -> Option<&'a ee_won_gui::labelobj::EeWonLabel> {
-    // SAFETY: as `input`
-    unsafe { get(a, Kind::Label) }
+pub(crate) fn labelobj(a: isize) -> Option<std::sync::Arc<ee_won_gui::labelobj::EeWonLabel>> {
+    lookup(a, Kind::Label)
 }
 
 /// A Graphics call on the game's Graphics `g` (its record first), as the C++ inline `GCall` made it.
@@ -352,8 +347,9 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
                 crate::modelobj::EeWonModelField::GamePassword
             };
             // SAFETY: a live box; its real text a GUIString (one text pointer), read for the call
-            let text =
-                unsafe { crate::lobbytext::of(ee_won_gui::inputobj::ee_won_input_real_text(input(b)?) as isize) };
+            let text = unsafe {
+                crate::lobbytext::of(ee_won_gui::inputobj::ee_won_input_real_text(input_handle(b)?) as isize)
+            };
             crate::modelobj::set(a, field, text);
             Some(0)
         }

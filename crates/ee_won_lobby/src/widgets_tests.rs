@@ -64,7 +64,12 @@ fn input_ops_are_the_forwards() {
                 ee_won_input_call(p, EeWonInputCall::SetText, five.as_ptr() as isize, five.len() as isize, 1)
             }),
         ),
-        (DOp::InputTextLength, 0, 0, Box::new(|p| unsafe { (*p).real_text().len() as isize })),
+        (
+            DOp::InputTextLength,
+            0,
+            0,
+            Box::new(|p| ee_won_gui::handles::lookup::<EeWonInput>(p as usize).unwrap().real_text().len() as isize),
+        ),
         (DOp::InputToInt, 0, 0, Box::new(|_| -512)),
         (
             DOp::InputSelectRange,
@@ -74,7 +79,12 @@ fn input_ops_are_the_forwards() {
         ),
         (DOp::InputClear, 1, 0, Box::new(|p| unsafe { ee_won_input_call(p, EeWonInputCall::SetText, 0, 0, 1) })),
         (DOp::InputSetEmpty, 0, 0, Box::new(|p| unsafe { ee_won_input_call(p, EeWonInputCall::SetText, 0, 0, 0) })),
-        (DOp::InputShownLength, 0, 0, Box::new(|p| unsafe { (*p).shown_len() as isize })),
+        (
+            DOp::InputShownLength,
+            0,
+            0,
+            Box::new(|p| ee_won_gui::handles::lookup::<EeWonInput>(p as usize).unwrap().shown_len() as isize),
+        ),
         (
             DOp::InputSetNumber,
             7,

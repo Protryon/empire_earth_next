@@ -109,7 +109,7 @@ pub fn find(widget: isize, kind: EeWonGuiKind) -> *const c_void {
 }
 
 /// `widget`'s object of `kind` as a safe handle-table `Arc`.
-pub(crate) fn lookup<T: crate::handles::Handled>(widget: isize, kind: EeWonGuiKind) -> Option<std::sync::Arc<T>> {
+pub fn lookup<T: crate::handles::Handled>(widget: isize, kind: EeWonGuiKind) -> Option<std::sync::Arc<T>> {
     crate::handles::lookup::<T>(find(widget, kind) as usize)
 }
 
