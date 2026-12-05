@@ -42,7 +42,6 @@ use crate::sight_capture::ee_app_sight_record;
 mod sys {
 
     pub(crate) use ee_sim::units::cu_more::game::ee_units_cu_more;
-    #[allow(clippy::too_many_arguments)]
     pub(crate) use ee_sim::units::dm_body::game::ee_units_dm_body;
 }
 

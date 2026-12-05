@@ -333,7 +333,6 @@ fn gate_part(what: i32, gate: P, unit: P) -> P {
 mod units_sys {
     pub(crate) use ee_sim::units::ucb_gate::game::ee_units_ucb_gate;
 
-    #[allow(clippy::too_many_arguments)]
     pub(crate) use ee_sim::units::uc_create::game::ee_units_uc_call;
     pub(crate) use ee_sim::units::uc_rest::game::ee_units_uc_rest;
     pub(crate) use ee_sim::units::uck_dispatch::game::ee_units_uck_dispatch;

@@ -292,6 +292,7 @@ pub mod game {
     ///
     /// # Safety
     /// As player.rs's `with`; `object` and `text` are live objects of the member (or 0).
+    #[allow(clippy::too_many_arguments)]
     pub unsafe fn ee_units_player_econ(
         refs: *const EeUnitsPlayerRefs,
         kind: u32,

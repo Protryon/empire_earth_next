@@ -748,6 +748,7 @@ pub mod game {
     }
 
     /// `EESearchTarget` (the area left, top, right, bottom; the scale's bits).
+    #[allow(clippy::too_many_arguments)]
     pub fn ee_units_sr_search_target(
         unit: u64,
         left: i32,
