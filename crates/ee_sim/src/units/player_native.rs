@@ -177,9 +177,7 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             EE_UNITS_PLAYER_BODY_LAST_UNIT => return Some((*o).mLastUnit as i64),
             EE_UNITS_PLAYER_BODY_ATC_SET => *atc(b) = ptr(a),
             EE_UNITS_PLAYER_BODY_ATC_DELETE => crate::units::atc::delete(*atc(b)),
-            EE_UNITS_PLAYER_BODY_ATC_REPAIR => {
-                return Some(crate::units::atc::host_repair_pointers(*atc(b)) as i64)
-            }
+            EE_UNITS_PLAYER_BODY_ATC_REPAIR => return Some(crate::units::atc::host_repair_pointers(*atc(b)) as i64),
             EE_UNITS_PLAYER_BODY_ATC_UPDATE => crate::units::atc::host_update(*atc(b)),
             EE_UNITS_PLAYER_BODY_STORE_TABLE => crate::units::us_fill::game::ee_units_store_player_table(p),
             EE_UNITS_PLAYER_BODY_HEALED_CLEAR => (*o).mHealedUnitSet = ptr(0),
@@ -753,7 +751,7 @@ unsafe fn body_calls(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 let area = a;
                 let data = if c == 0 { std::ptr::null() } else { b as usize as *const u8 };
                 let block = if c == 0 { &[][..] } else { std::slice::from_raw_parts(data, c as usize) };
-            return Some(i64::from(crate::astar::cm_io::read_area_bytes(area, block)));
+                return Some(i64::from(crate::astar::cm_io::read_area_bytes(area, block)));
             }
             _ => return None,
         }
@@ -875,9 +873,7 @@ unsafe fn player_calls(op: i32, p: u64, io: &mut crate::units::player::EeUnitsPl
                     as *const crate::world::unit_class_fields::EeUnitsUnitClassFields;
                 return Some((*class).mWeight as i64);
             }
-            EE_UNITS_PLAYER_X_PAY_IMPROVEMENT => {
-                crate::units::player_kind::pay_improvement(p, a0, a1 as c_long)
-            }
+            EE_UNITS_PLAYER_X_PAY_IMPROVEMENT => crate::units::player_kind::pay_improvement(p, a0, a1 as c_long),
             EE_UNITS_PLAYER_X_PULSE_SIGHT => {
                 let id = (*crate::units::rec::rts(a0)).mUnitID as c_long as i64 as u64;
                 game::ee_units_player_body(pv, EE_UNITS_PLAYER_DO_PULSE_SIGHT, id, 1, 0, io.f[0]);
@@ -1518,9 +1514,7 @@ pub unsafe fn tick(
                         io.i = (*f).mNextUpdateTime as i64;
                         io.b = u8::from((*f).mIsActive);
                     }
-                    EE_UNITS_PLAYER_TICK_HERD_UPDATE => {
-                        crate::cp::herd_game::update(h, io.i as c_ulong)
-                    }
+                    EE_UNITS_PLAYER_TICK_HERD_UPDATE => crate::cp::herd_game::update(h, io.i as c_ulong),
                     _ => return Some((*f).mState as i32),
                 }
             }
@@ -1643,9 +1637,7 @@ pub unsafe fn save(
             }
             EE_UNITS_PLAYER_SAVE_TECH_PRESENT => return Some(i32::from(!(*objects(p)).mTechnologies.is_null())),
             EE_UNITS_PLAYER_SAVE_X_PATROL_NEW => io.i = crate::units::patrol_group::ee_units_pg_new() as i64,
-            EE_UNITS_PLAYER_SAVE_X_PATROL_RELEASE => {
-                crate::units::patrol_group::game_dereference(io.i as u64)
-            }
+            EE_UNITS_PLAYER_SAVE_X_PATROL_RELEASE => crate::units::patrol_group::game_dereference(io.i as u64),
             EE_UNITS_PLAYER_SAVE_X_CLASS_COUNT | EE_UNITS_PLAYER_SAVE_X_CLASS_PRESENT => {
                 let t = WorldRead::begin();
                 return Some(if op == EE_UNITS_PLAYER_SAVE_X_CLASS_COUNT {

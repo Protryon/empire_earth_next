@@ -1227,7 +1227,11 @@ pub(crate) fn tab_op(
         // `WONSetStandardCursor((StandardCursor)i[0], ((SmartPtr<Cursor>*)x)->get())`
         T::SetStdCursor => {
             let cur = member(x, 0);
-            crate::cursorobj::ee_won_cursor_set_standard(Some(crate::cursorobj::ee_won_cursor_game_host), fr.int(0), cur);
+            crate::cursorobj::ee_won_cursor_set_standard(
+                Some(crate::cursorobj::ee_won_cursor_game_host),
+                fr.int(0),
+                cur,
+            );
             0
         }
         // the skin's `CopySimpleButtonType` / `CopyButtonType(s[0], comp)` and `SetButtonType(x, s[0], y)`

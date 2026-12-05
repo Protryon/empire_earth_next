@@ -789,11 +789,7 @@ unsafe fn comp_call(c: isize, k: crate::compobj::EeWonCompCall, a: isize, b: isi
 }
 
 /// A new Rust ComboBox for the C++ `component` over its container's Rust object `ct`, its calls out through `host`.
-pub fn ee_won_combo_new(
-    component: *mut c_void,
-    host: EeWonGuiHostFn,
-    ct: *const EeWonContainer,
-) -> *mut EeWonComboBox {
+pub fn ee_won_combo_new(component: *mut c_void, host: EeWonGuiHostFn, ct: *const EeWonContainer) -> *mut EeWonComboBox {
     let made = handles::insert(EeWonComboBox::new(component, host, ct));
     crate::registry::register(component, crate::registry::EeWonGuiKind::Combo, made as *const std::ffi::c_void);
     made

@@ -1648,9 +1648,7 @@ pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Opti
                 0
             }
             // units round 16 (fork C): the air traffic's tile distance (`theOther`: `a`, else the unit)
-            EE_UNITS_EU_TILE_DISTANCE_SQUARED => {
-                i64::from(atc::unit_tile_distance_squared(p(unit), p(o.0)).to_bits())
-            }
+            EE_UNITS_EU_TILE_DISTANCE_SQUARED => i64::from(atc::unit_tile_distance_squared(p(unit), p(o.0)).to_bits()),
             // units round 15 (fork D): the class's badly-hurt body
             EE_UNITS_EU_BADLY_HURT => {
                 crate::units::uck_dispatch::game::ee_units_uck_dispatch(
@@ -1728,7 +1726,9 @@ pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Opti
             EE_UNITS_EU_CLOAKED_ENEMY => {
                 i64::from(crate::units::uu_ffi::ee_units_uu_cloaked_enemy(unit, current_player()?))
             }
-            EE_UNITS_EU_REGIONS_SIZE => i64::from((*(a as usize as *const crate::combat::regions::EeCombatUnitRegions)).size()),
+            EE_UNITS_EU_REGIONS_SIZE => {
+                i64::from((*(a as usize as *const crate::combat::regions::EeCombatUnitRegions)).size())
+            }
             EE_UNITS_EU_PREVIOUS_PART => h((*u.complex().cx()).mPreviousPart),
             EE_UNITS_EU_NO_PREVIOUS_PART => i64::from((*u.complex().cx()).mPreviousPart.is_null()),
             EE_UNITS_EU_HIT_POINTS => long((*u.uf()).mHitPoints),

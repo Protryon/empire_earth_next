@@ -974,7 +974,8 @@ mod game {
         f: impl FnOnce(&mut EeScenarioStream) -> R,
     ) -> R {
         let mut ctx = EeScenarioStreamContext { file, strings: slots.as_ptr(), list, trigger, manager, major, minor };
-        let mut table = EeScenarioStream { ctx: &mut ctx as *mut EeScenarioStreamContext as *mut c_void, io: stream_io };
+        let mut table =
+            EeScenarioStream { ctx: &mut ctx as *mut EeScenarioStreamContext as *mut c_void, io: stream_io };
         f(&mut table)
     }
 

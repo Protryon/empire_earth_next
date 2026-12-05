@@ -736,13 +736,7 @@ pub const EE_COMBAT_WORLD_ATTACKED_BY: i32 = 11;
 
 /// One body of this module (`EE_COMBAT_WORLD_*`) of `unit` on `target` over `host`: the answer (0/1); the attack
 /// reach writes its tile into `tile` when it sets one.
-pub fn combat_world(
-    function: i32,
-    unit: u64,
-    target: u64,
-    host: &EeCombatWorldHost,
-    tile: &mut [i32; 2],
-) -> i32 {
+pub fn combat_world(function: i32, unit: u64, target: u64, host: &EeCombatWorldHost, tile: &mut [i32; 2]) -> i32 {
     let mut world = *host;
     let h = &mut Stored::new(&mut world);
     match function {

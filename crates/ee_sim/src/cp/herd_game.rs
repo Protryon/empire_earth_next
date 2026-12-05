@@ -304,13 +304,7 @@ pub(crate) unsafe fn ee_cp_herd_random_point(herd: *mut c_void, f: *mut EeHerdFi
 }
 
 /// `Load` over the saved game's file (`host` its primitives).
-pub(crate) fn load(
-    herd: u64,
-    major: u32,
-    minor: u32,
-    ctx: *mut c_void,
-    host: EeUnitsPlayerSaveFn,
-) -> i32 {
+pub(crate) fn load(herd: u64, major: u32, minor: u32, ctx: *mut c_void, host: EeUnitsPlayerSaveFn) -> i32 {
     let (o, f) = parts(herd);
     // SAFETY: live herd handle and save file host
     let mut file = unsafe { SaveFile::new(ctx, host) };
@@ -319,13 +313,7 @@ pub(crate) fn load(
 }
 
 /// `Save`.
-pub(crate) fn save(
-    herd: u64,
-    major: u32,
-    minor: u32,
-    ctx: *mut c_void,
-    host: EeUnitsPlayerSaveFn,
-) -> i32 {
+pub(crate) fn save(herd: u64, major: u32, minor: u32, ctx: *mut c_void, host: EeUnitsPlayerSaveFn) -> i32 {
     let (o, f) = parts(herd);
     // SAFETY: live herd handle and save file host
     let mut file = unsafe { SaveFile::new(ctx, host) };

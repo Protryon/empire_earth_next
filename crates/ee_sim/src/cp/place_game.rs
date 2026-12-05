@@ -401,8 +401,7 @@ impl PlaceHost for Game {
         self.q(EE_CP_CENTER_WORLD_COMPLEX, 0, &[id as i64]) as u64
     }
     fn scope_open(&mut self, method: u32) -> u64 {
-        pc::scope_begin(self.ctx().player, method, false)
-            .map_or(0, |s| Box::into_raw(Box::new(s)) as u64)
+        pc::scope_begin(self.ctx().player, method, false).map_or(0, |s| Box::into_raw(Box::new(s)) as u64)
     }
     fn scope_on(&mut self, scope: u64) -> bool {
         scope != 0

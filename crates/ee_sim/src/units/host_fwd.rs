@@ -1240,9 +1240,7 @@ unsafe fn item(list: *const crate::tech::area_effect::EeAreaEffectList, i: i64) 
 /// # Safety
 /// As the host's: `unit` a live `EEComplexUnit`, `a` the statement's object.
 pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
-    use crate::combat::cg_query::{
-        cgq_capture_ignored, cgq_world, EE_COMBAT_XR_IGNORE, EE_COMBAT_XR_IS_IGNORED,
-    };
+    use crate::combat::cg_query::{cgq_capture_ignored, cgq_world, EE_COMBAT_XR_IGNORE, EE_COMBAT_XR_IS_IGNORED};
     use crate::combat::world as cw;
     use crate::units::cu_more::*;
     // SAFETY: the host's contract: each statement on live objects, as its C++ did
@@ -1861,8 +1859,7 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
             }
             EE_UNITS_CU_TOWN_DISTANCE => {
                 let pt = crate::astar::hull::EeHullPoint { x: b as c_long, y: c as c_long };
-                let closest =
-                    crate::astar::area_ops::hull_closest_outline_point(crate::astar::cm_io::area(a), pt);
+                let closest = crate::astar::area_ops::hull_closest_outline_point(crate::astar::cm_io::area(a), pt);
                 let dx = pt.x.wrapping_sub(closest.x);
                 let dy = pt.y.wrapping_sub(closest.y);
                 i64::from(dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)))

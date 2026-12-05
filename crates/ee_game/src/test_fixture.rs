@@ -1451,7 +1451,13 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
         O::ShellOp => {
             // SAFETY: p is a live UIControl*
             unsafe {
-                crate::screens::shells_ffi::ee_screens_shell_op_at(p as *const c_void, a[0] as u32, a[1], a[2], null_mut())
+                crate::screens::shells_ffi::ee_screens_shell_op_at(
+                    p as *const c_void,
+                    a[0] as u32,
+                    a[1],
+                    a[2],
+                    null_mut(),
+                )
             }
         }
         #[cfg(not(test))]
@@ -1842,7 +1848,8 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 let act = crate::gamecpp::game_actions_cpp_host::ga_new(
                     crate::screens::game_actions::EE_SCREENS_GA_EDITOR_PAINT,
                 );
-                let paint = crate::screens::editor_actions_ffi::ee_screens_sea_paint_new(a[0] as u32, a[1] as i32, a[2] as i32);
+                let paint =
+                    crate::screens::editor_actions_ffi::ee_screens_sea_paint_new(a[0] as u32, a[1] as i32, a[2] as i32);
                 (*crate::screens::actions::ga_fields(act as usize)).mPaint = paint.cast();
                 act as usize as i64
             }

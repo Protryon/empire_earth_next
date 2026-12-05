@@ -14,8 +14,8 @@ use std::os::raw::{c_long, c_ulong};
 
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint};
 use ee_render::ge::map_raise::{
-    ee_ge_map_location_on_line, ee_ge_map_raise_bounds, ee_ge_map_raised_corners,
-    ee_ge_map_tile_flat, ee_ge_map_tile_on_line, EeGeMapHost,
+    ee_ge_map_location_on_line, ee_ge_map_raise_bounds, ee_ge_map_raised_corners, ee_ge_map_tile_flat,
+    ee_ge_map_tile_on_line, EeGeMapHost,
 };
 use ee_render::ge::tmobj::{ee_ge_tm_is_space_tile, ee_ge_tm_is_valid, ee_ge_tm_load, ee_ge_tm_save};
 use ee_sim::units::map_save::{

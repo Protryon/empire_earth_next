@@ -4,8 +4,8 @@
 //! tests of the corners.
 
 use super::*;
-use std::cell::RefCell;
 use crate::guihost::EeWonGuiOp;
+use std::cell::RefCell;
 
 #[derive(Debug, Default)]
 struct World {

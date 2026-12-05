@@ -378,11 +378,8 @@ unsafe fn area_pick(p: &mut EeAiUnitsAreaPick) {
             // SAFETY: the listed live area's record
             let inside = unsafe { crate::astar::area_ops::ee_astar_area_hull_contains(a, hull_point(x, y)) };
             if inside
-                || distance2(
-                    crate::astar::area_ops::closest_hull_point(unsafe { &*a }, hull_point(x, y)),
-                    x,
-                    y,
-                ) <= radius.wrapping_mul(radius)
+                || distance2(crate::astar::area_ops::closest_hull_point(unsafe { &*a }, hull_point(x, y)), x, y)
+                    <= radius.wrapping_mul(radius)
             {
                 found.push(area);
             }

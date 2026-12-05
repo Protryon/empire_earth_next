@@ -109,11 +109,8 @@ pub fn ee_screens_segr_call(g: *const EeScreensSeGroup, slot: i32, x: f32, y: f3
     match g.tab {
         TAB_MAP => ee_screens_semp_call(obj.cast(), EE_SCREENS_SEMP_ENTER, 0),
         TAB_ELEVATION => {
-            let what = if slot == EE_SCREENS_SEFM_GROUP_UPDATE {
-                EE_SCREENS_SEEL_UPDATE
-            } else {
-                EE_SCREENS_SEEL_MOUSE_MOVE
-            };
+            let what =
+                if slot == EE_SCREENS_SEFM_GROUP_UPDATE { EE_SCREENS_SEEL_UPDATE } else { EE_SCREENS_SEEL_MOUSE_MOVE };
             ee_screens_seel_call(obj.cast(), what, x, y);
         }
         TAB_TERRAIN => {
@@ -151,24 +148,24 @@ pub fn ee_screens_segr_call(g: *const EeScreensSeGroup, slot: i32, x: f32, y: f3
             };
             unsafe { ee_screens_sets_call(obj.cast(), what, 0, x, y, p) };
         }
-            TAB_PLAYERS => {
-                let what = match slot {
-                    EE_SCREENS_SEFM_GROUP_LEAVE => EE_SCREENS_SEPL_LEAVE,
-                    EE_SCREENS_SEFM_GROUP_LOAD => EE_SCREENS_SEPL_LOAD,
-                    EE_SCREENS_SEFM_GROUP_ENTER => EE_SCREENS_SEPL_ENTER,
-                    _ => EE_SCREENS_SEPL_STORE,
-                };
-                unsafe { ee_screens_sepl_call(obj.cast(), what, 0, 0) };
-            }
-            TAB_INSTRUCTIONS => {
-                let what = match slot {
-                    EE_SCREENS_SEFM_GROUP_LOAD => EE_SCREENS_SEIN_LOAD,
-                    EE_SCREENS_SEFM_GROUP_ENTER => EE_SCREENS_SEIN_ENTER,
-                    // (Leave is Store)
-                    _ => EE_SCREENS_SEIN_STORE,
-                };
-                unsafe { ee_screens_sein_call(obj.cast(), what) };
-            }
-            _ => {}
+        TAB_PLAYERS => {
+            let what = match slot {
+                EE_SCREENS_SEFM_GROUP_LEAVE => EE_SCREENS_SEPL_LEAVE,
+                EE_SCREENS_SEFM_GROUP_LOAD => EE_SCREENS_SEPL_LOAD,
+                EE_SCREENS_SEFM_GROUP_ENTER => EE_SCREENS_SEPL_ENTER,
+                _ => EE_SCREENS_SEPL_STORE,
+            };
+            unsafe { ee_screens_sepl_call(obj.cast(), what, 0, 0) };
         }
+        TAB_INSTRUCTIONS => {
+            let what = match slot {
+                EE_SCREENS_SEFM_GROUP_LOAD => EE_SCREENS_SEIN_LOAD,
+                EE_SCREENS_SEFM_GROUP_ENTER => EE_SCREENS_SEIN_ENTER,
+                // (Leave is Store)
+                _ => EE_SCREENS_SEIN_STORE,
+            };
+            unsafe { ee_screens_sein_call(obj.cast(), what) };
+        }
+        _ => {}
+    }
 }

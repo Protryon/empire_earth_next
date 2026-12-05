@@ -941,8 +941,7 @@ pub fn game_real_text(widget: isize) -> Option<isize> {
 /// `input` is live; the reference is used while the box lives and its text is not changed.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_input_real_text(input: *const EeWonInput) -> *const c_void {
-    handles::lookup::<EeWonInput>(input as usize)
-        .map_or(std::ptr::null(), |i| i.real_gstr.as_ptr() as *const c_void)
+    handles::lookup::<EeWonInput>(input as usize).map_or(std::ptr::null(), |i| i.real_gstr.as_ptr() as *const c_void)
 }
 
 /// Where the game's InputBox keeps the members its host reads and writes (offsets in an `InputBox`, and `Font::mRust`;

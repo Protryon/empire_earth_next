@@ -395,12 +395,7 @@ pub fn is_seen_by<H: WorldHost>(h: &mut H, unit: EeCombatHandle, player: EeComba
 }
 
 /// `EEIsSeenBy(unit, player, explored)` over `host`.
-pub fn host_is_seen_by(
-    unit: u64,
-    player: u64,
-    explored: bool,
-    host: &crate::combat::world::EeCombatWorldHost,
-) -> bool {
+pub fn host_is_seen_by(unit: u64, player: u64, explored: bool, host: &crate::combat::world::EeCombatWorldHost) -> bool {
     let mut world = *host;
     let h = &mut crate::combat::reads::Stored::new(&mut world);
     is_seen_by(h, unit, player, explored)

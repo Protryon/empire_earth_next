@@ -137,15 +137,7 @@ pub unsafe fn new_load(kind: u8, arg: bool, container: u64, handles: &[u64]) -> 
 }
 
 /// `goal->Call(operation, a, b, {{i0, i1, i2}})`.
-pub fn ee_units_goal_call3(
-    op: i32,
-    goal: *const EeUnitsGoalBase,
-    a: u64,
-    b: u64,
-    i0: i64,
-    i1: i64,
-    i2: i64,
-) -> i64 {
+pub fn ee_units_goal_call3(op: i32, goal: *const EeUnitsGoalBase, a: u64, b: u64, i0: i64, i1: i64, i2: i64) -> i64 {
     let mut io = io3(i0, i1, i2);
     // SAFETY: live goal
     unsafe { ee_units_goal_call(op, goal, a, b, &mut io) }

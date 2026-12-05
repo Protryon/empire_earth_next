@@ -83,11 +83,8 @@ pub unsafe extern "C" fn ee_astar_area_create_of(h: u64, points: *const EeHullPo
 /// # Safety
 /// `h` a live area.
 pub unsafe fn remove_tile(h: u64, x: c_long, y: c_long) -> bool {
-    let removed = crate::astar::area_ops::remove_tile_captured(
-        cm_io::area(h),
-        cm_io::area_tiles(h),
-        EeHullPoint::new(x, y),
-    );
+    let removed =
+        crate::astar::area_ops::remove_tile_captured(cm_io::area(h), cm_io::area_tiles(h), EeHullPoint::new(x, y));
     if removed && cm_io::area(h).area_type == AREA_FOREST {
         let t = token();
         let kind = crate::astar::world_view::ee_astar_tile_resource_kind(

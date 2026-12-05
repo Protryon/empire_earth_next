@@ -550,11 +550,7 @@ pub extern "C" fn ee_won_wm_default() -> *mut c_void {
 }
 
 pub(crate) fn game_image_host() -> crate::imgobj::EeWonImageHostFn {
-    GAME_IMAGE_HOST
-        .read()
-        .ok()
-        .and_then(|g| *g)
-        .expect("a window manager made before the game's image host")
+    GAME_IMAGE_HOST.read().ok().and_then(|g| *g).expect("a window manager made before the game's image host")
 }
 
 // the platform's cursor calls (cursorobj.rs's platform cursors; WindowManager.cpp's kCursorFns until R6 WON round 54)

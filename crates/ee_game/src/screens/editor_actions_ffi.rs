@@ -52,9 +52,7 @@ pub fn ee_screens_sea_paint_set_area(
     right: i32,
     bottom: i32,
 ) -> u8 {
-    PAINTS
-        .with(paint as usize, |record| u8::from(record.set_area(&mut Host, left, top, right, bottom)))
-        .unwrap_or(0)
+    PAINTS.with(paint as usize, |record| u8::from(record.set_area(&mut Host, left, top, right, bottom))).unwrap_or(0)
 }
 
 /// The action's `Virtual4`: every queued area painted (under the UI copy lock and the world's write lock).

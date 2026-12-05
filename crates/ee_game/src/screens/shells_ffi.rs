@@ -33,12 +33,12 @@ impl ShellHost for CppHost {
             EE_SCREENS_SH_MAP_KIND => {
                 crate::screens::editor_map_ffi::ee_screens_semp_kind(form(), a as u32);
                 0
-            },
+            }
             // SAFETY: the shell's form
             EE_SCREENS_SH_TERRAIN_CHECK => {
                 crate::screens::editor_terrain_ffi::ee_screens_setn_check(form(), a as u32);
                 0
-            },
+            }
             // a string list shell's members (the Rust list's: UIListBox's)
             op @ (crate::screens::shells::EE_SCREENS_SH_SCROLL_CAPTURED
             | crate::screens::shells_tech::EE_SCREENS_SH_LIST_VIEW

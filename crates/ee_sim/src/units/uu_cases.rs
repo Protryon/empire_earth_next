@@ -476,13 +476,7 @@ pub(crate) mod calls {
 
     /// `ee_units_uu_host_world_f`'s.
     pub(crate) fn world_f(which: i32, a: u64, b: u64, f: f32) -> Option<f32> {
-        (which == 1).then(|| {
-            if crate::combat::cg_query::cgq_in_gather_reach(f, a, b) {
-                1.0
-            } else {
-                0.0
-            }
-        })
+        (which == 1).then(|| if crate::combat::cg_query::cgq_in_gather_reach(f, a, b) { 1.0 } else { 0.0 })
     }
 }
 

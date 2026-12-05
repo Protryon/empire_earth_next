@@ -225,7 +225,9 @@ fn replay(lines: &[String]) -> Vec<String> {
                 1 => {
                     ee_won_layout_call(lay, EeWonLayoutCall::Execute, parent, 0);
                 }
-                _ => trace(format!("uses {}", ee_won_layout_call(lay, EeWonLayoutCall::UsesComponent, asked, 0) as i32)),
+                _ => {
+                    trace(format!("uses {}", ee_won_layout_call(lay, EeWonLayoutCall::UsesComponent, asked, 0) as i32))
+                }
             }
             release(shell);
         } else if line.starts_with("call center ") {

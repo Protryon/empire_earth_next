@@ -291,11 +291,7 @@ pub unsafe fn ee_screens_see_viewport(event: *mut EeScreensSeeEvent, rectangle: 
 ///
 /// # Safety
 /// `unchecked` and `checked` point at four floats.
-pub unsafe fn ee_screens_see_hide_ui_views(
-    event: *mut EeScreensSeeEvent,
-    unchecked: *const f32,
-    checked: *const f32,
-) {
+pub unsafe fn ee_screens_see_hide_ui_views(event: *mut EeScreensSeeEvent, unchecked: *const f32, checked: *const f32) {
     let (u, c) = unsafe { (core::slice::from_raw_parts(unchecked, 4), core::slice::from_raw_parts(checked, 4)) };
     let (u, c) = ([u[0], u[1], u[2], u[3]], [c[0], c[1], c[2], c[3]]);
     EVENTS.with(event as usize, |e| e.set_hide_ui_views(u, c));
@@ -369,12 +365,7 @@ pub fn ee_screens_see_new_object_area(
 }
 
 /// An effect editor's event of `kind` made with its objects (`EESEENewObjects`).
-pub fn ee_screens_see_new_objects(
-    kind: u32,
-    a: *mut c_void,
-    b: *mut c_void,
-    c: *mut c_void,
-) -> *mut EeScreensSeeEvent {
+pub fn ee_screens_see_new_objects(kind: u32, a: *mut c_void, b: *mut c_void, c: *mut c_void) -> *mut EeScreensSeeEvent {
     let event = ee_screens_see_new(kind, core::ptr::null_mut());
     ee_screens_see_objects(event, a, b, c);
     event

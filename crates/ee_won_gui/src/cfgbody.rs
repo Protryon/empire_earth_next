@@ -373,4 +373,3 @@ unsafe extern "C" fn no_host(
 pub(crate) fn game(k: *mut c_void, which: EeWonCfgBody, a: isize, b: isize, c: isize) -> Option<isize> {
     run(&Ops { f: no_host, frame: std::ptr::null_mut(), k }, which, a, b, c).ok()
 }
-

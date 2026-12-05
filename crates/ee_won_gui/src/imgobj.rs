@@ -582,10 +582,7 @@ impl EeWonImage {
             }
             Kind::Raw8 { px, bytes_per_row, palette, transparent } => {
                 let b: Vec<u8> = px.iter().map(Cell::get).collect();
-                let pal = palette
-                    .borrow()
-                    .as_ref()
-                    .map_or_else(Vec::new, |p| p.colors.iter().map(Cell::get).collect());
+                let pal = palette.borrow().as_ref().map_or_else(Vec::new, |p| p.colors.iter().map(Cell::get).collect());
                 (1, b, *bytes_per_row, pal, transparent.get())
             }
             Kind::Raw1 { px, bytes_per_row } => (0, px.iter().map(Cell::get).collect(), *bytes_per_row, Vec::new(), -1),
@@ -1239,7 +1236,15 @@ impl EeWonImgDecoder {
         o.set_native_mask(m.clone());
         let pm = m.as_ref().map(|m| m.plat());
         // SAFETY: two live distinct surfaces
-        platimg::pack_reduce_surfaces(unsafe { &mut *pi.native_surf() }, unsafe { &mut *o.native_surf() }, w, h, scale, b, pm);
+        platimg::pack_reduce_surfaces(
+            unsafe { &mut *pi.native_surf() },
+            unsafe { &mut *o.native_surf() },
+            w,
+            h,
+            scale,
+            b,
+            pm,
+        );
         EeWonImage::wrap(o)
     }
 }

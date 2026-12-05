@@ -165,9 +165,7 @@ pub fn s2aw_id(m: usize, out: &mut c_ulong) -> bool {
     match kind(m) {
         EE_NETMSG_KIND_ENGINE => super::netrecord::s2aw_id(&mut super::netrecord::Native, m, out),
         // SAFETY: a live game message, a writable out
-        EE_NETMSG_KIND_GAME => unsafe {
-            crate::gamecpp::mrecord::ee_gamecpp_mrecord_wait_id(m as *const c_void, out)
-        },
+        EE_NETMSG_KIND_GAME => unsafe { crate::gamecpp::mrecord::ee_gamecpp_mrecord_wait_id(m as *const c_void, out) },
         _ => false,
     }
 }
@@ -176,9 +174,7 @@ pub fn s2aw_id(m: usize, out: &mut c_ulong) -> bool {
 pub fn set_s2aw_id(m: usize, id: c_ulong) {
     match kind(m) {
         EE_NETMSG_KIND_ENGINE => super::netrecord::set_s2aw_id(&mut super::netrecord::Native, m, id),
-        EE_NETMSG_KIND_GAME => {
-            crate::gamecpp::mrecord::ee_gamecpp_mrecord_set_wait_id(m as *mut c_void, id)
-        }
+        EE_NETMSG_KIND_GAME => crate::gamecpp::mrecord::ee_gamecpp_mrecord_set_wait_id(m as *mut c_void, id),
         _ => {}
     }
 }

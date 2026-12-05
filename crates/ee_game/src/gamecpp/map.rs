@@ -21,8 +21,8 @@ use ee_render::ge::tmobj::{
     ee_ge_tm_register_color_set_out, ee_ge_tm_register_texture_set_out, ee_ge_tm_set_color_table,
     ee_ge_tm_set_global_water_state, ee_ge_tm_tile, ee_ge_tm_tile_edit, EeGeTerrainMesh, EeGeTmVal,
 };
-use ee_render::gfx::effect_obj::{ee_gfx_effect_regions_free, ee_gfx_effect_regions_new};
 use ee_render::ge::tmobj::{ee_ge_tm_is_space_tile, ee_ge_tm_point, ee_ge_tm_point_edit};
+use ee_render::gfx::effect_obj::{ee_gfx_effect_regions_free, ee_gfx_effect_regions_new};
 use ee_sim::app::map::{self as app_map, tile_count, EeAppMapDims, MapHost, Terrain};
 use ee_sim::combat::regions::{ee_combat_regions_free, ee_combat_regions_new};
 #[cfg(not(test))]
@@ -33,7 +33,6 @@ use ee_sim::units::uu_ffi::ee_units_uu_get_tiles_near_point;
 use ee_sim::world::map_fields::{EeMapObjects, EeMapTileRun, EeUnitsMapFields, EeUnitsRtsMapFields};
 use ee_sim::world::unit_arrays::RawArray;
 use ee_sim::world::view::{MapView, PlayerView, UnitView, WorldRead, WorldView};
-
 
 use crate::app::world_capture::{ee_app_capture_map_checksum, ee_app_capture_slope};
 use crate::sight_capture::ee_app_sight_record;

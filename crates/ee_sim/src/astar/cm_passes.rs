@@ -288,12 +288,10 @@ unsafe fn create_continent_grid(r: *mut EeAStarCmRecord, fill: &Fill, p: &Pass) 
         let h = at(rm(r), EeAStarCmTable::Continents, i);
         *c = if h != 0 { cm_io::continent(h).category } else { 0 };
     }
-    let fill_tiles: Vec<crate::astar::continent_grid::FillTile> = ids
-        .iter()
-        .zip(&kinds)
-        .map(|(&id, &kind)| crate::astar::continent_grid::FillTile { id, kind })
-        .collect();
-    let grid = crate::astar::continent_grid::create_continent_grid(p.size, &fill_tiles, &terrain, &categories, w as i32);
+    let fill_tiles: Vec<crate::astar::continent_grid::FillTile> =
+        ids.iter().zip(&kinds).map(|(&id, &kind)| crate::astar::continent_grid::FillTile { id, kind }).collect();
+    let grid =
+        crate::astar::continent_grid::create_continent_grid(p.size, &fill_tiles, &terrain, &categories, w as i32);
     crate::astar::cm_build::apply_continent_grid(rm(r), grid);
 }
 

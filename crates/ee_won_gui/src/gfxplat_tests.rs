@@ -185,7 +185,11 @@ fn run(seed: u64, scale: f32, scheme: Option<[u32; 17]>) -> usize {
         assert_eq!(*old.log.borrow(), *new.log.borrow(), "seed {seed} step {step} {call:?}: host calls");
         assert_eq!(old.s.borrow().bytes(), new.s.borrow().bytes(), "seed {seed} step {step} {call:?} {a:?}: pixels");
         for f in [F::ClipX1, F::ClipY1, F::ClipX2, F::ClipY2, F::Color] {
-            assert_eq!(old.s.borrow().field(f), new.s.borrow().field(f), "seed {seed} step {step} {call:?}: surface clip");
+            assert_eq!(
+                old.s.borrow().field(f),
+                new.s.borrow().field(f),
+                "seed {seed} step {step} {call:?}: surface clip"
+            );
         }
         steps += 1;
     }

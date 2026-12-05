@@ -431,12 +431,7 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
                 0
             }
             EE_UNITS_EU_DAMAGE_TAKEN => {
-                crate::units::player_kind::damage_taken(
-                    owner(unit),
-                    b as c_ulong as c_long,
-                    c as c_long,
-                    unit,
-                );
+                crate::units::player_kind::damage_taken(owner(unit), b as c_ulong as c_long, c as c_long, unit);
                 0
             }
             EE_UNITS_EU_SELECTED => i64::from(crate::units::group_host::ee_units_group_contains(

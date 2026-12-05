@@ -642,9 +642,7 @@ pub fn run<H: UcHost + UcRegions + ?Sized>(
 #[cfg(not(test))]
 mod game {
     use super::*;
-    use crate::combat::regions::{
-        EeCombatUnitRegions,
-    };
+    use crate::combat::regions::EeCombatUnitRegions;
     use crate::units::uc_body::game::Game;
 
     fn table_of(table: u64) -> *mut EeCombatUnitRegions {

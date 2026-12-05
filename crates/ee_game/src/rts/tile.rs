@@ -291,7 +291,6 @@ pub(crate) mod ffi {
     pub unsafe extern "C" fn ee_rts_tile_add_unit(unit: *mut c_void, next: *mut c_void) -> *mut c_void {
         rust::add_unit(unit as usize, next as usize) as *mut c_void
     }
-
 }
 
 /// `EETile::AddUnit` for Rust callers.

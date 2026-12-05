@@ -112,13 +112,7 @@ pub fn ee_won_fontmap_free_releasing(m: *mut EeWonFontMap, release: Option<exter
 ///
 /// # Safety
 /// `face` points at `n` bytes (or is NULL with `n` 0).
-pub unsafe fn ee_won_fontmap_lookup(
-    m: *mut EeWonFontMap,
-    face: *const u8,
-    n: usize,
-    style: i32,
-    size: i32,
-) -> usize {
+pub unsafe fn ee_won_fontmap_lookup(m: *mut EeWonFontMap, face: *const u8, n: usize, style: i32, size: i32) -> usize {
     // SAFETY: the caller's contract
     let face = unsafe { bytes(face, n) };
     handles::lookup::<Mutex<EeWonFontMap>>(m as usize)

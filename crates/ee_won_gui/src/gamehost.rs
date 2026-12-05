@@ -245,13 +245,7 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
         // `AddLayoutPoint((LayoutPoint*)a)`
         Op::TabAddLayoutPoint => {
             let ct = crate::compmem::get(comp).ct as *const crate::ctobj::EeWonContainer;
-            z(crate::ctobj::ee_won_ct_layout_call(
-                ct,
-                crate::layoutobj::EeWonLayoutMgrCall::AddLayoutPoint,
-                a,
-                0,
-                0,
-            ))
+            z(crate::ctobj::ee_won_ct_layout_call(ct, crate::layoutobj::EeWonLayoutMgrCall::AddLayoutPoint, a, 0, 0))
         }
         // `static_cast<Button*>(a)->GetText() == *(const GUIString*)b`
         Op::TabTextIs => isize::from(crate::guistring::compare(&text(kc(a, KC::ButtonText, 0, 0, 0)), &text(b)) == 0),

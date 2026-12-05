@@ -368,7 +368,6 @@ pub(crate) mod game {
         }
         u8::from(blocked)
     }
-
 }
 
 #[cfg(test)]

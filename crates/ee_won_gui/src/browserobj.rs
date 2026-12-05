@@ -316,15 +316,8 @@ impl EeWonBrowser {
             }
             // `Fn2F6140(s, CLI_SameSize, this, 0, 0, 0, 0, 0)`: a child layout of group 0
             B::SameSize => {
-                let init = crate::layoutobj::ee_won_layout_init_child(
-                    3,
-                    a as *mut c_void,
-                    self.me as *mut c_void,
-                    0,
-                    0,
-                    0,
-                    0,
-                );
+                let init =
+                    crate::layoutobj::ee_won_layout_init_child(3, a as *mut c_void, self.me as *mut c_void, 0, 0, 0, 0);
                 let l = crate::layoutobj::rc_layout(&init);
                 let ct = crate::compmem::get(self.me as isize).ct as *const crate::ctobj::EeWonContainer;
                 // SAFETY: the new layout instruction's own

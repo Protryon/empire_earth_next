@@ -392,9 +392,7 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
                 crate::units::eu_hit::game::ee_units_eu_take_hit(p(a), p(b), damage, 0, 1);
                 0
             }
-            rust_goal::EE_UNITS_GOAL_HOST_IN_WORK_REACH => {
-                i64::from(crate::combat::cg_query::cgq_in_work_reach(a, b))
-            }
+            rust_goal::EE_UNITS_GOAL_HOST_IN_WORK_REACH => i64::from(crate::combat::cg_query::cgq_in_work_reach(a, b)),
             crate::combat::goal_objects::EE_COMBAT_G_CAN_REACH_TILE => {
                 let w = crate::units::cu_world::EE_UNITS_CU_DO_CAN_REACH_TILE;
                 let (x, y) = (io.i[0] as c_long as i64, io.i[1] as c_long as i64);

@@ -197,10 +197,8 @@ fn formatted_text_adds_one_segment_a_line() {
         let ws = std::mem::size_of::<WChar>() as u32;
         let wide_u: Vec<u32> = u.iter().map(|&c| c as u32).collect();
         let parts = split_lines(&wide_u, lb);
-        let expect: Vec<String> = parts
-            .iter()
-            .map(|p| format!("TextAddPart 77 {} {} {}", p.start, p.len, p.line_break as i32))
-            .collect();
+        let expect: Vec<String> =
+            parts.iter().map(|p| format!("TextAddPart 77 {} {} {}", p.start, p.len, p.line_break as i32)).collect();
         take();
         // SAFETY: the units; the logging host
         unsafe {

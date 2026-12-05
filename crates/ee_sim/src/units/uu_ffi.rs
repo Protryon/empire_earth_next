@@ -968,13 +968,7 @@ pub fn doppler_pitch(
 
 /// `EEGetDopplerPitch`'s factor without its note: the air animal's and the landable's sound parameters (their own
 /// bodies in the original, never noted; round 8 made them call the shared Doppler pitch).
-pub fn doppler_pitch_unnoted(
-    volume: f32,
-    velocity: f32,
-    location: &[[f32; 4]; 4],
-    camera: [f32; 3],
-    pitch: &mut f32,
-) {
+pub fn doppler_pitch_unnoted(volume: f32, velocity: f32, location: &[[f32; 4]; 4], camera: [f32; 3], pitch: &mut f32) {
     if let Some(p) = uu_world::doppler_pitch(volume, velocity, &GeTransformation { m: *location }, camera) {
         *pitch = p;
     }

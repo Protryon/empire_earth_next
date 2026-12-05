@@ -1616,15 +1616,7 @@ pub unsafe extern "C" fn ee_cp_pl_load(player: u64, major: c_ulong, minor: c_ulo
     let mut loaded = EeCpLoaded::default();
     // SAFETY: as above
     let r = unsafe {
-        save::load(
-            &c as *const SaveCtx as *mut c_void,
-            save_op,
-            fields,
-            major as u32,
-            minor as u32,
-            r,
-            &mut loaded,
-        )
+        save::load(&c as *const SaveCtx as *mut c_void, save_op, fields, major as u32, minor as u32, r, &mut loaded)
     } as c_long;
     // the id the base Load read (the context was made before it)
     // SAFETY: the live computer player

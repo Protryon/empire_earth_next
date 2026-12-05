@@ -397,7 +397,8 @@ pub unsafe extern "C" fn uu_host_world(which: i32, a: u64, b: u64, _c: u64, _x: 
         35 => {
             #[cfg(not(test))]
             {
-                let ed = crate::gamecpp::server_direct::form_by_id(35) as *const crate::screens::editor_form_ffi::EeScreensSeForm;
+                let ed = crate::gamecpp::server_direct::form_by_id(35)
+                    as *const crate::screens::editor_form_ffi::EeScreensSeForm;
                 let group = crate::screens::editor_form_ffi::ee_screens_sefm_get(
                     ed,
                     crate::screens::editor_form::EE_SCREENS_SEFM_GROUP

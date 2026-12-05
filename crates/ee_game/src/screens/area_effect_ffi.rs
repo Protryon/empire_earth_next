@@ -9,9 +9,7 @@
 use core::ffi::{c_long, c_ulong};
 use std::sync::atomic::AtomicBool;
 
-use ee_sim::tech::area_effect::{
-    is_immunity, EeAreaEffectFields, EeAreaEffectList, EeCxxAreaEffect,
-};
+use ee_sim::tech::area_effect::{is_immunity, EeAreaEffectFields, EeAreaEffectList, EeCxxAreaEffect};
 
 use crate::screens::ae_direct;
 use crate::screens::area_effect_obj as obj;

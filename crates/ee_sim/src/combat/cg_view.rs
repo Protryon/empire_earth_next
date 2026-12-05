@@ -360,9 +360,7 @@ pub(crate) unsafe fn query_context_read(ctx: *mut c_void, code: i32, object: u64
             ),
             EE_COMBAT_Q_ATTACK_REACHABLE => u32::from(cgq_attack_reachable_from_zero(unit, object)),
             EE_COMBAT_Q_SEEN => u32::from(ee_units_cgq_is_seen_by(object, player_of(unit), true)),
-            EE_COMBAT_Q_HIT_DISTANCE_SQUARED => {
-                cgq_hit_distance_squared(unit, object, -10000.0, -10000.0).to_bits()
-            }
+            EE_COMBAT_Q_HIT_DISTANCE_SQUARED => cgq_hit_distance_squared(unit, object, -10000.0, -10000.0).to_bits(),
             EE_COMBAT_Q_IN_RANGE_TO_HIT => {
                 u32::from(cgq_world(EE_COMBAT_WORLD_IN_RANGE_TO_HIT, unit, object, 0, None, None) != 0)
             }

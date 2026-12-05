@@ -6,9 +6,7 @@
 
 use crate::units::cls_host::{ClsGame, EeUnitsClsIo};
 use crate::units::cls_status::{self as st, Clock, StatusHost};
-use crate::units::step::{
-    store_step_camouflage, store_step_power, EeUnitsCamoEvent, EeUnitsPowerIn, EeUnitsPowerOut,
-};
+use crate::units::step::{store_step_camouflage, store_step_power, EeUnitsCamoEvent, EeUnitsPowerIn, EeUnitsPowerOut};
 use crate::units::uu::{EeUnitsUuUnit, UuHost};
 use crate::units::uu_host::Game;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;

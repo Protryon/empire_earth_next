@@ -18,10 +18,10 @@ use ee_render::gfx::ffi::{ee_gfx_minimap_transforms, ee_gfx_minimap_view};
 use ee_sim::units::uu_ffi::ee_units_uu_cloaked_enemy;
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 
-use ee_render::ge::tmobj::{ee_ge_tm_is_valid, ee_ge_tm_point, ee_ge_tm_tile, ee_ge_tm_vertex_color, EeGeTerrainMesh};
 use crate::app::minimap::{EeAppMiniMap, EeAppMiniMapItem, MiniMapHost, TileSight};
 use crate::app::world_capture::ee_app_capture_minimap_pixels;
 use crate::rts::minimap::EeRtsMiniMapFields;
+use ee_render::ge::tmobj::{ee_ge_tm_is_valid, ee_ge_tm_point, ee_ge_tm_tile, ee_ge_tm_vertex_color, EeGeTerrainMesh};
 
 use super::{h, hp, pa, ptr, O, P};
 
@@ -184,7 +184,8 @@ impl MiniMapHost for MiniMapIoHost {
                 && (!crate::gamecpp::records::dop::is_complex(d) || crate::gamecpp::records::dop::tile(d) == tile)
             {
                 let unit = crate::gamecpp::records::dop::unit(d);
-                let airport = class_fields(crate::gamecpp::records::un(unit).mUnitClass as P).mUnitType == MM_TYPE_AIRPORT;
+                let airport =
+                    class_fields(crate::gamecpp::records::un(unit).mUnitClass as P).mUnitType == MM_TYPE_AIRPORT;
                 out.push(building_item(d, airport));
             }
         }
@@ -192,8 +193,9 @@ impl MiniMapHost for MiniMapIoHost {
         while node != 0 {
             let unit = super::map::node_unit(node);
             // SAFETY: the unit's records
-            let (hit_points, r) =
-                unsafe { ((*crate::gamecpp::records::un_fields(unit)).mHitPoints, *crate::gamecpp::records::un_rts(unit)) };
+            let (hit_points, r) = unsafe {
+                ((*crate::gamecpp::records::un_fields(unit)).mHitPoints, *crate::gamecpp::records::un_rts(unit))
+            };
             if hit_points != 0
                 && r.mTileX == x
                 && r.mTileY == y

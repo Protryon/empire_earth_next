@@ -469,9 +469,7 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             (_, EE_UNITS_UC_REGISTER_CLASS) => {
                 done(ee_units_uc_rest(EE_UNITS_UC_DO_R_REGISTER_CLASS, n, n, a, 0, 0, null_mut()))
             }
-            (_, EE_UNITS_UC_ATC_CARGO) => {
-                (*player_atc(x.u()?.player()?.handle(), b)).cargo(c as i32) as i64
-            }
+            (_, EE_UNITS_UC_ATC_CARGO) => (*player_atc(x.u()?.player()?.handle(), b)).cargo(c as i32) as i64,
             (_, EE_UNITS_UC_ATC_FREE_WEIGHT) => {
                 crate::units::atc::host_free_cargo_weight(player_atc(x.u()?.player()?.handle(), b), u) as i64
             }
@@ -532,9 +530,7 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             (_, EE_UNITS_UCA_FIND_NEAREST_AIRPORT) => {
                 crate::units::atc::host_find_nearest_airport(o as *mut _, u) as usize as i64
             }
-            (_, EE_UNITS_UCA_ATC_SLOT_COUNT) => {
-                (*(o as *const crate::units::atc::EeUnitsAtc)).slot_count() as i64
-            }
+            (_, EE_UNITS_UCA_ATC_SLOT_COUNT) => (*(o as *const crate::units::atc::EeUnitsAtc)).slot_count() as i64,
             (_, EE_UNITS_UCA_ATC_SLOT_AIRPORT) => {
                 (*(o as *const crate::units::atc::EeUnitsAtc)).slot_airport(b as c_ulong) as usize as i64
             }

@@ -347,9 +347,8 @@ fn show(w: W, on: bool) {
     } else if wm(w, EeWonPlatWmCall::Focus, 0, 0) == me {
         // the parent when it is visible (R6 WON GUI round 36: the parent's own platform window read here)
         let p = host(w, Op::ParentPlat, 0, 0, 0, 0) as usize;
-        let next = handles::lookup::<EeWonPlatWin>(p)
-            .filter(|pw| pw.st.borrow().visible)
-            .map_or(0, |pw| pw.me as isize);
+        let next =
+            handles::lookup::<EeWonPlatWin>(p).filter(|pw| pw.st.borrow().visible).map_or(0, |pw| pw.me as isize);
         wm(w, EeWonPlatWmCall::SetFocus, next, 0);
     }
 }
