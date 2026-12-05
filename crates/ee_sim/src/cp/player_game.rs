@@ -423,11 +423,6 @@ pub fn ee_cp_pl_fields(player: u64) -> *mut EeCpFields {
     crate::cp::fields::fields_of(player)
 }
 
-/// A computer player's `EeCpObjects` (the C++ reads its members in place).
-pub fn ee_cp_pl_objects(player: u64) -> *mut crate::cp::objects::EeCpObjects {
-    crate::cp::objects::objects_of(player)
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // The small members
 

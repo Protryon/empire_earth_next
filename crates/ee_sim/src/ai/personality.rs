@@ -131,12 +131,6 @@ pub fn rule(id: u64) -> AIPersonalityRule {
     }
 }
 
-/// `EECPPersonality`'s position in the rules' list (the C++'s `mPersonalities`); -1: none (no list).
-pub fn ee_ai_personality_index(id: u64) -> c_long {
-    init();
-    position(&crate::tech::civ::rules().ai_personalities, id).map_or(-1, |k| k as c_long)
-}
-
 /// `EECPExperiment`
 pub fn experiment(id: u64, name: &str) -> bool {
     init();
@@ -296,14 +290,6 @@ pub fn cheat_on(id: u64, cheat: c_long) -> bool {
 /// `EECPCheatNames`: the cheats that are on ("cost,reveal,..." or "none")
 pub fn cheat_names(id: u64) -> String {
     switches::cheat_names(cheats(id))
-}
-
-/// `EECPCheatNames` for the C++: the text, valid until the next call (the C++'s static buffer).
-pub fn ee_ai_cheat_names_text(id: u64) -> *const c_char {
-    static TEXT: std::sync::Mutex<Option<std::ffi::CString>> = std::sync::Mutex::new(None);
-    let text = std::ffi::CString::new(cheat_names(id)).unwrap_or_default();
-    let mut slot = TEXT.lock().unwrap_or_else(|e| e.into_inner());
-    slot.insert(text).as_ptr()
 }
 
 #[cfg(test)]

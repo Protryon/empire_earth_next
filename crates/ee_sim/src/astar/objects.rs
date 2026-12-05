@@ -179,16 +179,6 @@ pub unsafe fn delete_object(t: EeAStarCmTable, h: u64) {
     }
 }
 
-/// The objects' layout (the C++ checks its classes against it: EEAIRegisterContinentState).
-pub fn ee_astar_cm_layout() -> EeAStarCmLayout {
-    LAYOUT
-}
-
-/// A new object of table `t` (`EeAStarCmTable`); its address (the C++ classes' `New`).
-pub fn ee_astar_object_new(t: EeAStarCmTable) -> u64 {
-    new_object(t)
-}
-
 /// The size of table `t`'s object (the C++ headers check their classes against it at load: `sizeof` must match).
 pub fn ee_astar_object_size(t: EeAStarCmTable) -> usize {
     use EeAStarCmTable as T;

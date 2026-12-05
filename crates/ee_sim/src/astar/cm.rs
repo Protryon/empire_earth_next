@@ -102,7 +102,7 @@ pub struct EeAStarCmTables {
     pub free: [Vec<u16>; 2],
 }
 
-/// `EEAIContinentManager`'s members ([`EeAStarCmRecord::new`]; dropped with it). `#[repr(C)]`: the game's storage
+/// `EEAIContinentManager`'s members ([`EeAStarCmRecord::new`]; dropped with it). The C layout: the game's storage
 /// (`gContinentManager`) exports its scalars by their offsets (`gMapWidth`, `gContinentManagerClearing`, ...).
 #[repr(C)]
 #[derive(Debug, Default)]

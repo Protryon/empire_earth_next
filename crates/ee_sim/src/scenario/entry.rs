@@ -16,7 +16,6 @@
 use std::ffi::c_void;
 
 use crate::scenario::area_fields::EeScenarioAreaFields;
-use crate::scenario::fields::EeScenarioMessageFields;
 
 /// The host context's record (`EESMHostContext`, ee/EEScenarioHost.h: the same pointers, C++-typed there).
 #[repr(C)]
@@ -247,16 +246,6 @@ pub fn replace_ids(
             set(i, new);
         }
     }
-}
-
-/// `EESMDialogMessage::EESMDialogMessage`'s numbers.
-pub fn ee_scenario_message_defaults() -> EeScenarioMessageFields {
-    EeScenarioMessageFields::default()
-}
-
-/// `EESMArea::EESMArea`'s numbers.
-pub fn ee_scenario_area_defaults() -> EeScenarioAreaFields {
-    EeScenarioAreaFields::defaults()
 }
 
 /// `EESMArea::IsUnset`.

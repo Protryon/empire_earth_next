@@ -666,11 +666,6 @@ pub unsafe fn ee_tech_civ_category_level(category: u32, index: u32, value: *mut 
     true
 }
 
-/// `GetLevelCount`
-pub fn ee_tech_civ_level_count(category: u32) -> u32 {
-    tables().level_count(category)
-}
-
 /// `MakePowerUpgrade`
 pub fn ee_tech_civ_power_upgrade(index: u32) -> EeTechCivUpgrade {
     tables().power_upgrade(index)
@@ -689,11 +684,6 @@ pub fn ee_tech_civ_is_power_level(level: u32) -> bool {
 /// `PowerLevel`
 pub fn ee_tech_civ_power_level(power_id: u32) -> u32 {
     power_level(&rules(), power_id)
-}
-
-/// `FromLegacy`
-pub fn ee_tech_civ_from_legacy(legacy: u32) -> EeTechCivUpgrade {
-    from_legacy(legacy)
 }
 
 /// The first bytes of a C string's first `characters` characters (`UWideString::operator[]` over `GetLength()`).
@@ -747,11 +737,6 @@ pub fn ee_tech_civ_civilization(index: u32) -> *const EeTechCivEntry {
 /// The number of eras (`mEraNameIDs`).
 pub fn ee_tech_civ_era_count() -> u32 {
     tables().eras.len() as u32
-}
-
-/// An era's name id (0 past them).
-pub fn ee_tech_civ_era(index: u32) -> i32 {
-    tables().eras.get(index as usize).copied().unwrap_or(0)
 }
 
 /// The number of power records (`mPowers.size()`).
