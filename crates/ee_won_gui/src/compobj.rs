@@ -552,7 +552,7 @@ thread_local! {
 
 /// The game's component host (WindowManager.cpp's `ee_won_guicpp_comp_call` until R6 WON round 52): every op is the
 /// Rust parts' (gamewin.rs comp_op), so the host answers 0; its registration marks the game.
-pub extern "C" fn ee_won_comp_game_host(
+pub fn ee_won_comp_game_host(
     _: *mut c_void,
     _: crate::guihost::EeWonGuiOp,
     _: isize,
@@ -658,8 +658,7 @@ impl Comp {
             return r;
         }
         let f = self.host.expect("compobj: no host");
-        // SAFETY: the host's contract: `b` is the op's receiver, `c` and `d` its arguments
-        unsafe { f(b as *mut c_void, Op::Comp, k as isize, b, c, d) }
+        f(b as *mut c_void, Op::Comp, k as isize, b, c, d)
     }
 
     // ---- the members (the C++ object's block, compmem)
@@ -1464,28 +1463,20 @@ pub unsafe fn ee_won_comp_call(
     if let Some(r) = crate::compkind::dispatch(me as isize, call, a, b, c) {
         return r;
     }
-    // SAFETY: the caller's contract
-    unsafe { levels(me, host, call, a, b, c) }
+    levels(me, host, call, a, b, c)
 }
 
 /// A base call on `me` (C++ `Component::BaseCall`: the original's qualified `Component::X()` / `Container::X()`
 /// from an override): the layers below the one running on `me`, then the root, container and component levels.
-///
-/// # Safety
-/// As `ee_won_comp_call`.
-pub unsafe fn ee_won_comp_base(me: *mut c_void, call: EeWonCompCall, a: isize, b: isize, c: isize) -> isize {
+pub fn ee_won_comp_base(me: *mut c_void, call: EeWonCompCall, a: isize, b: isize, c: isize) -> isize {
     if let Some(r) = crate::compkind::below(me as isize, call, a, b, c) {
         return r;
     }
-    // SAFETY: the caller's contract
-    unsafe { levels(me, host(), call, a, b, c) }
+    levels(me, host(), call, a, b, c)
 }
 
 /// The levels under every layer: the root's, the container's, the component's.
-///
-/// # Safety
-/// As `ee_won_comp_call`.
-unsafe fn levels(me: *mut c_void, host: EeWonGuiHostFn, call: EeWonCompCall, a: isize, b: isize, c: isize) -> isize {
+fn levels(me: *mut c_void, host: EeWonGuiHostFn, call: EeWonCompCall, a: isize, b: isize, c: isize) -> isize {
     // (only the game's components carry the member: a driver's world may lay out fewer)
     let ct = if is_game() { mem::get(me as isize).ct } else { 0 };
     if ct != 0 {

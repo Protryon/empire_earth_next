@@ -294,16 +294,15 @@ pub enum EeWonCfgTabOp {
 }
 
 /// The host's op function: `ok` cleared by an op that threw (its exception kept in the frame).
-pub type EeWonCfgTabOpFn = Option<
-    unsafe extern "C" fn(frame: *mut c_void, op: EeWonCfgTabOp, x: isize, y: isize, z: isize, ok: *mut bool) -> isize,
->;
+pub type EeWonCfgTabOpFn =
+    Option<fn(frame: *mut c_void, op: EeWonCfgTabOp, x: isize, y: isize, z: isize, ok: &mut bool) -> isize>;
 
 /// An op threw (or the composition failed with the frame's `Fail`): the frame holds the exception.
 struct Thrown;
 type R<T> = Result<T, Thrown>;
 
 struct Ops {
-    f: unsafe extern "C" fn(*mut c_void, EeWonCfgTabOp, isize, isize, isize, *mut bool) -> isize,
+    f: fn(*mut c_void, EeWonCfgTabOp, isize, isize, isize, &mut bool) -> isize,
     frame: *mut c_void,
 }
 
@@ -314,8 +313,7 @@ impl Ops {
             return Ok(r);
         }
         let mut ok = true;
-        // SAFETY: the host's contract (the frame is its own)
-        let r = unsafe { (self.f)(self.frame, op, x, y, z, &mut ok) };
+        let r = (self.f)(self.frame, op, x, y, z, &mut ok);
         if ok {
             Ok(r)
         } else {
@@ -607,10 +605,7 @@ fn read_frame(o: &Ops, image: isize) -> R<()> {
 
 /// The composition `which` over the host's frame: true when it ran, false when an op threw or it failed (the
 /// frame holds the exception; the host rethrows it).
-///
-/// # Safety
-/// `ops` and `frame` are the C++ host's (`CfgTabOp` and its `CfgTabFrame`).
-pub unsafe fn ee_won_cfg_comp(ops: EeWonCfgTabOpFn, frame: *mut c_void, which: EeWonCfgComp) -> bool {
+pub fn ee_won_cfg_comp(ops: EeWonCfgTabOpFn, frame: *mut c_void, which: EeWonCfgComp) -> bool {
     let Some(f) = ops else { return false };
     run(&Ops { f, frame }, which).is_ok()
 }
@@ -755,13 +750,9 @@ fn run_small(o: &Ops, which: Small) -> R<()> {
 
 /// The table setter `setter` when it is a composition: 1 when it ran, 0 when an op threw (the host keeps the
 /// exception), -1 for another setter (the host's own case).
-///
-/// # Safety
-/// As `ee_won_cfg_comp`.
-pub unsafe fn ee_won_cfg_comp_setter(ops: EeWonCfgTabOpFn, frame: *mut c_void, setter: i32) -> i32 {
+pub fn ee_won_cfg_comp_setter(ops: EeWonCfgTabOpFn, frame: *mut c_void, setter: i32) -> i32 {
     if let Some(w) = of_setter(setter) {
-        // SAFETY: the contract
-        return i32::from(unsafe { ee_won_cfg_comp(ops, frame, w) });
+        return i32::from(ee_won_cfg_comp(ops, frame, w));
     }
     let (Some(f), Some(small)) = (ops, small_of(setter)) else { return -1 };
     i32::from(run_small(&Ops { f, frame }, small).is_ok())
@@ -780,16 +771,8 @@ pub enum EeWonCfgKeyOp {
 }
 
 /// The op function of `Virtual24`'s config: `ok` cleared by an op that threw (the host keeps the exception).
-pub type EeWonCfgKeyHost = Option<
-    unsafe extern "C" fn(
-        config: *mut c_void,
-        op: EeWonCfgKeyOp,
-        table: i32,
-        key: *const u8,
-        len: usize,
-        ok: *mut bool,
-    ) -> bool,
->;
+pub type EeWonCfgKeyHost =
+    Option<fn(config: *mut c_void, op: EeWonCfgKeyOp, table: i32, key: *const u8, len: usize, ok: &mut bool) -> bool>;
 
 /// The walk of `kind`'s steps for the key `k` over `op` (`Virtual24`'s three ops): whether a step held the key; the
 /// first failure ends it (the game's walk: cfgtabgame.rs `v24`).

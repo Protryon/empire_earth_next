@@ -14,9 +14,8 @@
 use std::ffi::c_void;
 
 /// The host: `(component, op, a, b, c, d) -> result`. `component` is the C++ object the Rust one belongs to.
-pub type EeWonGuiHostFn = Option<
-    unsafe extern "C" fn(component: *mut c_void, op: EeWonGuiOp, a: isize, b: isize, c: isize, d: isize) -> isize,
->;
+pub type EeWonGuiHostFn =
+    Option<fn(component: *mut c_void, op: EeWonGuiOp, a: isize, b: isize, c: isize, d: isize) -> isize>;
 
 /// A base class field the Rust object reads or writes (`Get` / `Set`).
 #[repr(u32)]

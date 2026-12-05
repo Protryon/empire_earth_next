@@ -1831,13 +1831,8 @@ fn game_find(config: isize, slot: isize) -> isize {
         T::Label => made(M::Label),
         T::Combo => made(M::ComboBox),
         T::Component => !c.is_null(),
-        T::Frame => {
-            let sh = ee_won_gui::registry::find(c as isize, ee_won_gui::registry::EeWonGuiKind::Shell);
-            // SAFETY: the component's live shell
-            !sh.is_null()
-                && unsafe { ee_won_gui::shell::ee_won_shell_kind(sh.cast()) }
-                    == ee_won_gui::shell::EeWonShellKind::WonFrameComponent
-        }
+        T::Frame => ee_won_gui::registry::lookup::<ee_won_gui::shell::EeWonShell>(c as isize)
+            .is_some_and(|s| s.kind() == ee_won_gui::shell::EeWonShellKind::WonFrameComponent),
         T::Browser => made(M::Browser),
         T::MultiList => made(M::MultiListArea),
         T::List => made(M::ListArea),
@@ -1867,14 +1862,14 @@ pub fn ee_won_lobbydlg_free(dlg: *mut EeWonLobbyDlg) {
 ///
 /// # Safety
 /// `a` as the call says.
-unsafe extern "C" fn dlg_layer(
+fn dlg_layer(
     _me: *mut c_void,
     obj: *mut c_void,
     k: ee_won_gui::compobj::EeWonCompCall,
     a: isize,
     _b: isize,
     _c: isize,
-    done: *mut bool,
+    done: &mut bool,
 ) -> isize {
     use ee_won_gui::compobj::EeWonCompCall as K;
     let dlg = obj as *const EeWonLobbyDlg;
@@ -1898,15 +1893,14 @@ unsafe extern "C" fn dlg_layer(
             0
         }
         _ => {
-            // SAFETY: the dispatch's flag
-            unsafe { *done = false };
+            *done = false;
             0
         }
     }
 }
 
 /// The lobby dialog's free at its component's end: its layer popped, then its Rust object.
-unsafe fn dlg_sub_free(c: isize, obj: isize) {
+fn dlg_sub_free(c: isize, obj: isize) {
     ee_won_gui::compkind::pop(c, Some(dlg_layer));
     ee_won_lobbydlg_free(obj as *mut EeWonLobbyDlg);
 }

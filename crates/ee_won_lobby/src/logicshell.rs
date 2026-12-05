@@ -314,7 +314,7 @@ pub fn dialogs(kind: EeWonLogicShellKind) -> &'static [DialogRow] {
 /// The C++ hook of a dialog lookup: `SafeGetDialog(config, logic->mDialog[slot], kind, name, file, line)` under
 /// WonGuard (`EE_WON_LOBBY_THROWN` when it threw).
 pub type EeWonLogicShellFindFn = Option<
-    unsafe extern "C" fn(
+    fn(
         logic: *mut c_void,
         config: *mut c_void,
         slot: i32,
@@ -365,8 +365,7 @@ pub unsafe fn ee_won_logicshell_virtual(
     if v == EeWonLogicShellV::InitComponent {
         if let Some(find) = find {
             for r in dialogs(kind) {
-                // SAFETY: the shell's hook on the shell; the texts are NUL-ended statics
-                if unsafe { find(logic, a as *mut c_void, r.slot, r.kind, r.name.as_ptr(), r.file.as_ptr(), r.line) }
+                if find(logic, a as *mut c_void, r.slot, r.kind, r.name.as_ptr(), r.file.as_ptr(), r.line)
                     == EE_WON_LOBBY_THROWN
                 {
                     return EE_WON_LOBBY_THROWN;
@@ -512,7 +511,7 @@ unsafe extern "C" fn made_untrack(logic: *mut c_void, op: *mut c_void) -> bool {
     unsafe { ee_won_net::opobj::ee_won_op_tracker_remove(made_of(logic).tracker, op) }
 }
 
-unsafe extern "C" fn made_find_dialog(
+fn made_find_dialog(
     logic: *mut c_void,
     config: *mut c_void,
     slot: i32,

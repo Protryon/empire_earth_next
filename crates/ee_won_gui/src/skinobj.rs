@@ -9,7 +9,7 @@
 //! freed (a template tab control and the header controls held it: it was never freed either). Its calls out are the
 //! shell host's ops with no shell (`Sh` over no widget).
 
-use std::cell::Cell;
+use crate::handles::SyncCell as Cell;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicPtr, Ordering};
 

@@ -100,7 +100,7 @@ pub fn ee_won_tip_register(at: usize) {
 }
 
 /// The host: `me` the C++ object, `op`, two arguments.
-pub type EeWonTipHostFn = Option<unsafe extern "C" fn(me: *mut c_void, op: EeWonTipOp, a: isize, b: isize) -> isize>;
+pub type EeWonTipHostFn = Option<fn(me: *mut c_void, op: EeWonTipOp, a: isize, b: isize) -> isize>;
 
 /// The Rust ListAreaToolTip over its C++ object (no state of its own: the list and the item are the C++ members).
 pub struct EeWonTip {
@@ -138,8 +138,7 @@ impl EeWonTip {
             return r;
         }
         match self.host {
-            // SAFETY: the host was given with this object
-            Some(h) => unsafe { h(self.me, o, a, b) },
+            Some(h) => h(self.me, o, a, b),
             None => 0,
         }
     }
@@ -227,11 +226,10 @@ impl EeWonTip {
                 ListVertOffset => crate::leafpaint::list_field(list, F::VertOffset)?,
                 // the list's ScrollPaint (its virtual: a multi-column list's, else ListArea's; R6 WON GUI round 41)
                 ScrollPaint => {
-                    use crate::registry::EeWonGuiKind as Kind;
-                    if let Some(m) = crate::registry::lookup::<crate::multiobj::EeWonMulti>(list, Kind::Multi) {
+                    if let Some(m) = crate::registry::lookup::<crate::multiobj::EeWonMulti>(list) {
                         m.call(crate::multiobj::EeWonMultiCall::ScrollPaint, a, 0, 0);
                     } else {
-                        crate::registry::lookup::<crate::listobj::EeWonList>(list, Kind::List)?.call(
+                        crate::registry::lookup::<crate::listobj::EeWonList>(list)?.call(
                             crate::listobj::EeWonListCall::ScrollPaint,
                             a,
                             0,

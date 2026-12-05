@@ -729,13 +729,24 @@ fn exec(component: isize, c: &EeWonCfgSetCall) {
         use std::mem::transmute as tr;
         match c.fun {
             Fu::Btn => {
-                crate::btnobj::ee_won_btn_call(obj.cast(), tr::<u32, EeWonBtnCall>(c.op), a[0], a[1], a[2]);
+                crate::btnobj::ee_won_btn_call(
+                    crate::handles::Handle::from_raw(obj as usize),
+                    tr::<u32, EeWonBtnCall>(c.op),
+                    a[0],
+                    a[1],
+                    a[2],
+                );
             }
             Fu::MsBtn => {
                 crate::msbtnobj::ee_won_msbtn_call(obj.cast(), tr::<u32, EeWonMsBtnCall>(c.op), a[0], a[1], a[2]);
             }
             Fu::Shell => {
-                crate::shell::ee_won_shell_op(obj.cast(), tr::<u32, EeWonShellOp>(c.op), a[0], a[1]);
+                crate::shell::ee_won_shell_op(
+                    crate::handles::Handle::from_raw(obj as usize),
+                    tr::<u32, EeWonShellOp>(c.op),
+                    a[0],
+                    a[1],
+                );
             }
             Fu::Multi => {
                 crate::multiobj::ee_won_multi_call(obj.cast(), tr::<u32, EeWonMultiCall>(c.op), a[0], a[1], a[2]);
@@ -765,7 +776,13 @@ fn exec(component: isize, c: &EeWonCfgSetCall) {
                 crate::inputobj::ee_won_input_call(obj.cast(), tr::<u32, EeWonInputCall>(c.op), a[0], a[1], a[2]);
             }
             Fu::Text => {
-                crate::textobj::ee_won_text_call(obj.cast(), tr::<u32, EeWonTextCall>(c.op), a[0], a[1], a[2]);
+                crate::textobj::ee_won_text_call(
+                    crate::handles::Handle::from_raw(obj as usize),
+                    tr::<u32, EeWonTextCall>(c.op),
+                    a[0],
+                    a[1],
+                    a[2],
+                );
             }
             Fu::Tree => {
                 crate::treeobj::ee_won_tree_call(obj.cast(), tr::<u32, EeWonTreeCall>(c.op), a[0], a[1], a[2]);

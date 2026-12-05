@@ -8,6 +8,8 @@
 
 use std::ffi::c_void;
 
+use crate::handles::Handle;
+
 use crate::compmem::EeWonCompMembers;
 use crate::compobj::{ee_won_comp_extra_free, EeWonCompCall as K, EeWonCompExtraData};
 
@@ -331,10 +333,9 @@ pub(crate) fn new_container() -> isize {
 /// `new Button` (the Rust button: its click sound its own, no host in the game).
 pub(crate) fn new_button() -> isize {
     let c = make(EeWonMadeClass::Button);
-    // SAFETY: the new component
-    let b = unsafe { crate::btnobj::ee_won_btn_make(c as *mut c_void, None) };
+    let b = crate::btnobj::ee_won_btn_make(c as *mut c_void, None);
     // SAFETY: the new component's tail
-    unsafe { (*(c as *mut Made)).tail[0] = b as isize };
+    unsafe { (*(c as *mut Made)).tail[0] = b.raw() as isize };
     c
 }
 
@@ -364,15 +365,14 @@ const DIALOG_SHELL: usize = 1;
 pub(crate) fn new_ms_button() -> isize {
     let c = make(EeWonMadeClass::MsButton);
     let comp = c as *mut c_void;
-    // SAFETY: the new component
-    let b = unsafe { crate::btnobj::ee_won_btn_make(comp, None) };
+    let b = crate::btnobj::ee_won_btn_make(comp, None);
     let w = crate::wrapobj::ee_won_wrapt_new() as isize;
     crate::gamewin::rf(w, true);
     let msb = crate::msbtnobj::ee_won_msbtn_new(comp, None);
     // SAFETY: the new component's tail
     unsafe {
         let m = &mut *(c as *mut Made);
-        m.tail[ms_at::BTN] = b as isize;
+        m.tail[ms_at::BTN] = b.raw() as isize;
         m.tail[ms_at::TEXT] = w;
         m.tail[ms_at::RUST] = msb as isize;
     }
@@ -392,17 +392,15 @@ pub(crate) fn new_ms_button() -> isize {
 fn new_won_button() -> isize {
     let c = make(EeWonMadeClass::WonButton);
     let comp = c as *mut c_void;
-    // SAFETY: the new component
-    let b = unsafe { crate::btnobj::ee_won_btn_make(comp, None) };
+    let b = crate::btnobj::ee_won_btn_make(comp, None);
     let wb = crate::wonbtnobj::ee_won_wonbtn_new(comp, None);
     // SAFETY: the new component's tail
     unsafe {
         let m = &mut *(c as *mut Made);
-        m.tail[0] = b as isize;
+        m.tail[0] = b.raw() as isize;
         m.tail[WON_BUTTON_RUST] = wb as isize;
     }
-    // SAFETY: its own Rust button
-    unsafe { crate::btnobj::ee_won_btn_call(b, crate::btnobj::EeWonBtnCall::SetButtonFlags, 1, 1, 0) };
+    crate::btnobj::ee_won_btn_call(b, crate::btnobj::EeWonBtnCall::SetButtonFlags, 1, 1, 0);
     crate::compobj::comp().set_flags(c, crate::compobj::EE_WON_COMP_FLAG_WANT_FOCUS, true);
     c
 }
@@ -412,8 +410,7 @@ pub(crate) fn new_dialog() -> isize {
     let c = make(EeWonMadeClass::Dialog);
     container(c);
     let ct = crate::compmem::get(c).ct as *const crate::ctobj::EeWonContainer;
-    // SAFETY: the new component and its container
-    let d = unsafe { crate::dialogobj::ee_won_dlg_make(c as *mut c_void, None, ct) };
+    let d = crate::dialogobj::ee_won_dlg_make(c as *mut c_void, None, ct);
     // SAFETY: the new component's tail
     unsafe { (*(c as *mut Made)).tail[0] = d as isize };
     c
@@ -461,12 +458,10 @@ pub fn ee_won_browser_made_view(c: *const c_void) -> *mut c_void {
 /// focus) and its layer (its size and paint, btnobj.rs imgbtn_layer). No reference yet.
 pub(crate) fn new_image_button() -> isize {
     let c = make(EeWonMadeClass::ImageButton);
-    // SAFETY: the new component
-    let b = unsafe { crate::btnobj::ee_won_btn_make(c as *mut c_void, None) };
+    let b = crate::btnobj::ee_won_btn_make(c as *mut c_void, None);
     // SAFETY: the new component's tail
-    unsafe { (*(c as *mut Made)).tail[0] = b as isize };
-    // SAFETY: its own new Rust button
-    unsafe { crate::btnobj::btn_image_init(b, c as *mut c_void) };
+    unsafe { (*(c as *mut Made)).tail[0] = b.raw() as isize };
+    crate::btnobj::btn_image_init(b, c as *mut c_void);
     c
 }
 /// The first of a Rust-made image button's images (`mImages`, five held words) and its stretch flag in its tail.
@@ -812,7 +807,9 @@ pub(crate) fn new_text_area() -> isize {
     let host: crate::guihost::EeWonGuiHostFn = Some(crate::guisplit::ee_won_gui_text_game);
     let t = crate::textobj::ee_won_text_new(c as *mut c_void, host);
     // SAFETY: the new component's `mRust` and its Rust text area
-    unsafe { made_construct_at(c, text_at::RUST, t as *mut c_void, host, crate::guictor::EeWonGuiCtor::TextArea) };
+    unsafe {
+        made_construct_at(c, text_at::RUST, t.raw() as *mut c_void, host, crate::guictor::EeWonGuiCtor::TextArea)
+    };
     c
 }
 
@@ -853,31 +850,25 @@ pub unsafe fn ee_won_text_area_op(c: *mut c_void, op: EeWonTextAreaOp, a: isize,
     }
     // SAFETY: a live Rust-made text area's tail words
     let word = |i: usize| unsafe { *(tail_at(c, i) as *const isize) };
-    let text = word(text_at::RUST) as *const crate::textobj::EeWonText;
+    let text = Handle::<crate::textobj::EeWonText>::from_raw(word(text_at::RUST) as usize);
     match op {
         O::Font => word(text_at::FONT),
         O::LinkFont => word(text_at::LINK_FONT),
         // SAFETY: its record's first int
         O::TextColor => unsafe { *(tail_at(c, text_at::REC) as *const i32) as isize },
         O::AddSegment => {
-            // SAFETY: its game host; the text the caller's
-            unsafe {
-                crate::guictor::ee_won_gui_add_segment(
-                    c as *mut c_void,
-                    Some(crate::guisplit::ee_won_gui_text_game),
-                    a as *const c_void,
-                    b,
-                    word(text_at::FONT) as *mut c_void,
-                    cc != 0,
-                )
-            };
+            crate::guictor::ee_won_gui_add_segment(
+                c as *mut c_void,
+                Some(crate::guisplit::ee_won_gui_text_game),
+                a as *const c_void,
+                b,
+                word(text_at::FONT) as *mut c_void,
+                cc != 0,
+            );
             0
         }
-        // SAFETY (both): its own Rust text area
-        O::LineBreak => unsafe {
-            crate::textobj::ee_won_text_call(text, crate::textobj::EeWonTextCall::LineBreak, a, 0, 0)
-        },
-        O::Reset => unsafe { crate::textobj::ee_won_text_call(text, crate::textobj::EeWonTextCall::Reset, a, 0, 0) },
+        O::LineBreak => crate::textobj::ee_won_text_call(text, crate::textobj::EeWonTextCall::LineBreak, a, 0, 0),
+        O::Reset => crate::textobj::ee_won_text_call(text, crate::textobj::EeWonTextCall::Reset, a, 0, 0),
         O::SetOffsets => crate::paneobj::ee_won_pane_call(
             word(text_at::PANE) as *const crate::paneobj::EeWonScrollPane,
             crate::paneobj::EeWonPaneCall::SetOffsets,
@@ -968,15 +959,7 @@ pub unsafe fn ee_won_label_made_set_text(c: *mut c_void, text: *const c_void, in
 }
 
 /// A Rust-made label's call `call` (its Rust label's), 0 for a component that is not a label.
-///
-/// # Safety
-/// `c` is NULL or a live component; the call's arguments as `ee_won_label_call` takes them.
-pub unsafe fn ee_won_label_made_call(
-    c: *mut c_void,
-    call: crate::labelobj::EeWonLabelCall,
-    a: isize,
-    b: isize,
-) -> isize {
+pub fn ee_won_label_made_call(c: *mut c_void, call: crate::labelobj::EeWonLabelCall, a: isize, b: isize) -> isize {
     let Some((_, label)) = label_parts(c as isize) else { return 0 };
     crate::labelobj::ee_won_label_call(label, call, a, b, 0)
 }
@@ -1077,10 +1060,8 @@ fn free_list(c: isize, class: EeWonMadeClass, m: &mut Made) {
         EeWonMadeClass::PopupMenu => crate::menuobj::ee_won_menu_free(sub as *mut _),
         _ => {}
     }
-    // SAFETY: the list's game host
-    unsafe {
-        crate::guisplit::ee_won_gui_list_game(c as *mut c_void, crate::guihost::EeWonGuiOp::TipEnd, 0, 0, 0, 0);
-    }
+    crate::guisplit::ee_won_gui_list_game(c as *mut c_void, crate::guihost::EeWonGuiOp::TipEnd, 0, 0, 0, 0);
+
     crate::listobj::list_free(m.tail[list_at::RUST] as *mut crate::listobj::EeWonList);
     for i in [list_at::FONT, list_at::TIP] {
         if m.tail[i] != 0 {
@@ -1415,8 +1396,8 @@ pub fn button_rust(c: isize) -> isize {
 
 /// A Rust-made button's Rust button by the component (`Button::mBtn`; R6 WON round 52: Button has no view, every
 /// button is Rust-made), NULL for any other component.
-pub fn ee_won_btn_made(c: *const c_void) -> *mut crate::btnobj::EeWonButton {
-    button_rust(c as isize) as *mut crate::btnobj::EeWonButton
+pub fn ee_won_btn_made(c: *const c_void) -> Handle<crate::btnobj::EeWonButton> {
+    Handle::from_raw(button_rust(c as isize) as usize)
 }
 
 /// The slot of a Rust-made image button's image `n` (`mImages[n]`, a held `SmartPtr<Image>`), None for any other
@@ -1494,20 +1475,17 @@ pub unsafe fn ee_won_shell_made_new(
         B::WonButton => {
             let c = new_won_button();
             // SAFETY: the new button's shell word
-            unsafe {
-                let s = crate::shell::ee_won_shell_new(kind, c as *mut c_void, std::ptr::null_mut(), host);
-                *(tail_at(c, WON_BUTTON_SHELL) as *mut isize) = s as isize;
-                crate::shell::ee_won_shell_init(s, 0, 0, 0);
-            }
+            let s = crate::shell::ee_won_shell_new(kind, c as *mut c_void, std::ptr::null_mut(), host);
+            unsafe { *(tail_at(c, WON_BUTTON_SHELL) as *mut isize) = s.raw() as isize };
+            crate::shell::ee_won_shell_init(s, 0, 0, 0);
             return c as *mut c_void;
         }
         _ => new_component(),
     };
     let s = crate::shell::ee_won_shell_new(kind, c as *mut c_void, std::ptr::null_mut(), host);
     // SAFETY: the new component's shell word (its class has one)
-    unsafe { *(tail_at(c, shell_at(class_of(c)).unwrap_or(0)) as *mut isize) = s as isize };
-    // SAFETY: the new shell
-    unsafe { crate::shell::ee_won_shell_init(s, a, b, cc) };
+    unsafe { *(tail_at(c, shell_at(class_of(c)).unwrap_or(0)) as *mut isize) = s.raw() as isize };
+    crate::shell::ee_won_shell_init(s, a, b, cc);
     c as *mut c_void
 }
 
@@ -1613,26 +1591,22 @@ pub(crate) unsafe fn free(p: *mut c_void) {
     }
     // a shell kind's Rust shell first (the C++ ~WONShell ran before its base's destructor)
     if let Some(at) = shell_at(class) {
-        // SAFETY: its own Rust shell (or NULL), freed once
-        unsafe { crate::shell::ee_won_shell_free(std::mem::take(&mut m.tail[at]) as *mut crate::shell::EeWonShell) };
+        crate::shell::ee_won_shell_free(Handle::from_raw(std::mem::take(&mut m.tail[at]) as usize));
     }
     match class {
-        // SAFETY: its Rust button
-        M::Button => unsafe { crate::btnobj::ee_won_btn_free(m.tail[0] as *mut crate::btnobj::EeWonButton) },
+        M::Button => crate::btnobj::ee_won_btn_free(Handle::from_raw(m.tail[0] as usize)),
         // ~MSButtonBase: its Rust MS button, the wrapped text given back; ~Button
         M::MsButton => {
             crate::msbtnobj::ee_won_msbtn_free(m.tail[ms_at::RUST] as *mut crate::msbtnobj::EeWonMsButton);
             if m.tail[ms_at::TEXT] != 0 {
                 crate::gamewin::rf(std::mem::take(&mut m.tail[ms_at::TEXT]), false);
             }
-            // SAFETY: its own Rust button, freed once
-            unsafe { crate::btnobj::ee_won_btn_free(m.tail[ms_at::BTN] as *mut crate::btnobj::EeWonButton) };
+            crate::btnobj::ee_won_btn_free(Handle::from_raw(std::mem::take(&mut m.tail[ms_at::BTN]) as usize));
         }
         // ~WONButton: its Rust WONButton; ~Button
         M::WonButton => {
             crate::wonbtnobj::ee_won_wonbtn_free(m.tail[WON_BUTTON_RUST] as *mut crate::wonbtnobj::EeWonWonButton);
-            // SAFETY: its own Rust button, freed once
-            unsafe { crate::btnobj::ee_won_btn_free(m.tail[0] as *mut crate::btnobj::EeWonButton) };
+            crate::btnobj::ee_won_btn_free(Handle::from_raw(std::mem::take(&mut m.tail[0]) as usize));
         }
         // ~ImageButton: its layer popped, its images given back (the last first); ~Button
         M::ImageButton => {
@@ -1642,8 +1616,7 @@ pub(crate) unsafe fn free(p: *mut c_void) {
                     crate::gamewin::rf(std::mem::take(&mut m.tail[i]), false);
                 }
             }
-            // SAFETY: its own Rust button, freed once
-            unsafe { crate::btnobj::ee_won_btn_free(m.tail[0] as *mut crate::btnobj::EeWonButton) };
+            crate::btnobj::ee_won_btn_free(Handle::from_raw(std::mem::take(&mut m.tail[0]) as usize));
         }
         // ~Dialog: its Rust dialog (the default button given back); ~Container below
         M::Dialog => crate::dialogobj::dlg_free(m.tail[0] as *mut crate::dialogobj::EeWonDialog),
@@ -1690,7 +1663,7 @@ pub(crate) unsafe fn free(p: *mut c_void) {
         // component and image and the viewport
         M::TextArea => {
             // SAFETY: its own Rust text area and Rust scroll area, freed once
-            unsafe { crate::textobj::ee_won_text_free(m.tail[text_at::RUST] as *mut crate::textobj::EeWonText) };
+            crate::textobj::ee_won_text_free(Handle::from_raw(std::mem::take(&mut m.tail[text_at::RUST]) as usize));
             for i in [text_at::LINK_FONT, text_at::FONT] {
                 if m.tail[i] != 0 {
                     crate::gamewin::rf(std::mem::take(&mut m.tail[i]), false);

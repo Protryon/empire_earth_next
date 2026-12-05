@@ -760,7 +760,7 @@ fn deliver_reports_the_whole_length() {
     let ops = stretch_paint(true, 1, 1, 1, 1, 10, 10);
     assert_eq!(ops.len(), 12);
     let mut buf = [EeWonDrawOp::default(); 4];
-    let n = unsafe { ee_won_gui_draw_stretch_paint(true, 1, 1, 1, 1, 10, 10, buf.as_mut_ptr(), 4) };
+    let n = ee_won_gui_draw_stretch_paint(true, 1, 1, 1, 1, 10, 10, buf.as_mut_ptr(), 4);
     assert_eq!(n, 12);
     assert_eq!(buf[0], ops[0]);
     assert_eq!(buf[3], ops[3]);

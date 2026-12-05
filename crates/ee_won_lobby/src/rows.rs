@@ -239,8 +239,7 @@ fn make<T>(table: &'static EeWonRowTable, state: T, text: bool) -> (isize, *cons
     let s = Box::into_raw(Box::new(state));
     let row: *mut EeWonRow = rowobj::new(table, s as *mut c_void);
     let item = h(Op::RowShellNew, row as isize, text as isize, 0);
-    // SAFETY: a new row
-    unsafe { rowobj::bind(row, item as *mut c_void) };
+    rowobj::bind(row, item as *mut c_void);
     (item, s)
 }
 
@@ -259,7 +258,7 @@ fn row_field(f: isize) -> Option<F> {
 /// The other row's state in a Compare (its `EeWonRow*`).
 fn other_of<T>(row: isize, table: &'static EeWonRowTable) -> Option<&'static T> {
     // SAFETY: the shell passes its own row
-    unsafe { rowobj::state(row as *const EeWonRow, table) }.map(|s| unsafe { &*(s as *const T) })
+    rowobj::state(row as *const EeWonRow, table).map(|s| unsafe { &*(s as *const T) })
 }
 
 // ---- RoomListItem

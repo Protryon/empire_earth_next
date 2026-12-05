@@ -22,20 +22,12 @@ use crate::compobj::EeWonCompCall;
 /// A layer's function: the call `k` on the component `me` whose layer holds `obj`; it sets `*done = false` for a
 /// call its class does not override (the dispatch then asks the layer below).
 pub type EeWonLayerFn = Option<
-    unsafe extern "C" fn(
-        me: *mut c_void,
-        obj: *mut c_void,
-        k: EeWonCompCall,
-        a: isize,
-        b: isize,
-        c: isize,
-        done: *mut bool,
-    ) -> isize,
+    fn(me: *mut c_void, obj: *mut c_void, k: EeWonCompCall, a: isize, b: isize, c: isize, done: &mut bool) -> isize,
 >;
 
 #[derive(Clone, Copy)]
 struct Layer {
-    f: unsafe extern "C" fn(*mut c_void, *mut c_void, EeWonCompCall, isize, isize, isize, *mut bool) -> isize,
+    f: fn(*mut c_void, *mut c_void, EeWonCompCall, isize, isize, isize, &mut bool) -> isize,
     obj: usize,
 }
 
@@ -118,52 +110,23 @@ pub fn push_game(me: *mut c_void, f: EeWonLayerFn, obj: *const c_void) {
     }
 }
 
-/// A Rust widget family's layer function `$name` over its object type: the component calls its class overrides, each
-/// mapped to the family's call (`$v`) and run by `$body` with the same arguments (the C++ forwards' order).
-macro_rules! comp_layer {
-    ($name:ident, $obj:ty, |$o:ident, $v:ident, $a:ident, $b:ident, $c:ident| $body:expr, { $($k:ident => $call:expr),* $(,)? }) => {
-        pub(crate) unsafe extern "C" fn $name(
-            _me: *mut ::std::ffi::c_void,
-            obj: *mut ::std::ffi::c_void,
-            k: $crate::compobj::EeWonCompCall,
-            $a: isize,
-            $b: isize,
-            $c: isize,
-            done: *mut bool,
-        ) -> isize {
-            use $crate::compobj::EeWonCompCall as K;
-            let $v = match k {
-                $(K::$k => $call,)*
-                _ => {
-                    // SAFETY: the dispatch's flag
-                    unsafe { *done = false };
-                    return 0;
-                }
-            };
-            let $o = obj as *const $obj;
-            let _ = ($a, $b, $c);
-            // SAFETY: the layer's object, live while its layer is pushed
-            unsafe { $body }
-        }
-    };
-}
-
+/// A Rust widget family's layer function `$name` over its object type (a handle): the component calls its class
+/// overrides, each mapped to the family's call (`$v`) and run by `$body` with the same arguments.
 macro_rules! comp_layer_safe {
     ($name:ident, $obj:ty, |$o:ident, $v:ident, $a:ident, $b:ident, $c:ident| $body:expr, { $($call:ident => $var:expr),+ $(,)? }) => {
-        pub(crate) extern "C" fn $name(
+        pub(crate) fn $name(
+            _me: *mut c_void,
             obj: *mut c_void,
-            _comp: *mut c_void,
             call: EeWonCompCall,
             $a: isize,
             $b: isize,
             $c: isize,
-            handled: *mut bool,
+            done: &mut bool,
         ) -> isize {
             let $v = match call {
                 $(EeWonCompCall::$call => $var,)+
                 _ => {
-                    // SAFETY: the dispatcher's own `handled` flag
-                    unsafe { *handled = false };
+                    *done = false;
                     return 0;
                 }
             };
@@ -210,7 +173,7 @@ comp_layer_safe!(input_layer, EeWonInput, |o, v, a, b, c| input_call(o, v, a, b,
 comp_layer_safe!(label_layer, EeWonLabel, |o, v, a, b, c| ee_won_label_call(o, v, a, b, c), {
     SizeChanged => Lab::SizeChanged, DesiredSize => Lab::DesiredSize, Paint => Lab::Paint,
 });
-comp_layer!(btn_layer, EeWonButton, |o, v, a, b, c| ee_won_btn_call(o, v, a, b, c), {
+comp_layer_safe!(btn_layer, EeWonButton, |o, v, a, b, c| ee_won_btn_call(crate::handles::Handle::from_raw(o as usize), v, a, b, c), {
     AddedToParent => Btn::AddedToParent, MouseEnter => Btn::MouseEnter, MouseExit => Btn::MouseExit,
     MouseDown => Btn::MouseDown, MouseUp => Btn::MouseUp, MouseDrag => Btn::MouseDrag, GotFocus => Btn::GotFocus,
     LostFocus => Btn::LostFocus, KeyUp => Btn::KeyUp, KeyDown => Btn::KeyDown, TimerEvent => Btn::TimerEvent,
@@ -248,7 +211,7 @@ comp_layer_safe!(dlg_layer, EeWonDialog, |o, v, a, b, c| dlg_call(o, v, a, b, c)
     MouseDrag => Dlg::MouseDrag, GotFocus => Dlg::GotFocus, LostFocus => Dlg::LostFocus, KeyDown => Dlg::KeyDown,
     CanClose => Dlg::CanClose, HandleEvent => Dlg::HandleComponentEvent,
 });
-comp_layer!(text_layer, EeWonText, |o, v, a, b, c| ee_won_text_call(o, v, a, b, c), {
+comp_layer_safe!(text_layer, EeWonText, |o, v, a, b, c| ee_won_text_call(crate::handles::Handle::from_raw(o as usize), v, a, b, c), {
     SizeChanged => Text::SizeChanged, MouseEnter => Text::MouseEnter, MouseExit => Text::MouseExit,
     MouseDown => Text::MouseDown, MouseUp => Text::MouseUp, MouseMove => Text::MouseMove, MouseDrag => Text::MouseDrag,
     TimerEvent => Text::TimerEvent, KeyChar => Text::KeyChar, KeyDown => Text::KeyDown,
@@ -358,8 +321,7 @@ fn run_from(me: isize, layers: &[Layer], top: usize, k: EeWonCompCall, a: isize,
         let l = layers[i];
         let mut done = true;
         FRAMES.with(|s| s.borrow_mut().push((me as usize, i)));
-        // SAFETY: a layer's function with its component and object (live while the layer is pushed)
-        let r = unsafe { (l.f)(me as *mut c_void, l.obj as *mut c_void, k, a, b, c, &mut done) };
+        let r = (l.f)(me as *mut c_void, l.obj as *mut c_void, k, a, b, c, &mut done);
         FRAMES.with(|s| s.borrow_mut().pop());
         if done {
             return Some(r);
@@ -397,34 +359,32 @@ pub fn has_layers(me: isize) -> bool {
 mod tests {
     use super::*;
 
-    unsafe extern "C" fn paints(
+    fn paints(
         _me: *mut c_void,
         obj: *mut c_void,
         k: EeWonCompCall,
         a: isize,
         _b: isize,
         _c: isize,
-        done: *mut bool,
+        done: &mut bool,
     ) -> isize {
         if k != EeWonCompCall::Paint {
-            // SAFETY: the dispatch's flag
-            unsafe { *done = false };
+            *done = false;
             return 0;
         }
         obj as isize * 10 + a
     }
-    unsafe extern "C" fn base_paints(
+    fn base_paints(
         me: *mut c_void,
         _obj: *mut c_void,
         k: EeWonCompCall,
         a: isize,
         _b: isize,
         _c: isize,
-        done: *mut bool,
+        done: &mut bool,
     ) -> isize {
         if k != EeWonCompCall::Paint {
-            // SAFETY: the dispatch's flag
-            unsafe { *done = false };
+            *done = false;
             return 0;
         }
         1000 + below(me as isize, k, a, 0, 0).unwrap_or(-1)

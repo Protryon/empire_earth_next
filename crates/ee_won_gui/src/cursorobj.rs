@@ -37,7 +37,7 @@ pub enum EeWonCursorOp {
 }
 
 /// The host of [`EeWonCursorOp`].
-pub type EeWonCursorHost = Option<unsafe extern "C" fn(op: EeWonCursorOp, a: isize, b: isize, c: isize) -> isize>;
+pub type EeWonCursorHost = Option<fn(op: EeWonCursorOp, a: isize, b: isize, c: isize) -> isize>;
 
 enum Kind {
     /// `Cursor` itself.
@@ -72,8 +72,7 @@ impl EeWonCursor {
             }
         }
         match self.host {
-            // SAFETY: the host's contract (the constructors')
-            Some(h) => unsafe { h(op, a, b, c) },
+            Some(h) => h(op, a, b, c),
             None => 0,
         }
     }
@@ -270,16 +269,14 @@ pub fn ee_won_cursor_set_standard(host: EeWonCursorHost, kind: i32, cursor: isiz
     let have = STANDARD.lock().unwrap_or_else(|e| e.into_inner())[i];
     if have == 0 {
         let r = ee_won_cursor_new_ref(host, cursor) as isize;
-        // SAFETY: the host's Wrap and Hold contract
-        let made = unsafe {
+        let made = {
             let made = h(EeWonCursorOp::Wrap, r, 0, 0);
             h(EeWonCursorOp::Hold, made, 0, 0);
             made
         };
         STANDARD.lock().unwrap_or_else(|e| e.into_inner())[i] = made;
     } else {
-        // SAFETY: the table's handle is live (held); its Rust cursor
-        let r = unsafe { h(EeWonCursorOp::RustOf, have, 0, 0) } as usize;
+        let r = h(EeWonCursorOp::RustOf, have, 0, 0) as usize;
         if let Some(cur) = handles::lookup::<EeWonCursor>(r) {
             cur.set_inner(cursor);
         }
@@ -295,13 +292,11 @@ pub fn ee_won_cursor_install_standard(host: EeWonCursorHost, fns: &EeWonPlatCurs
     // (StandardCursor, the cursor): Hand, Arrow, IBeam, EastWest, NorthSouth, NorthSouthEastWest
     let first = new_pixels_cursor(fns, &hand, 32, 32, 12, 4);
     let rest = [(0, 0u32), (2, 2), (3, 3), (4, 4), (5, 5)];
-    // SAFETY: the host's Wrap contract
-    let wrapped_first = unsafe { h(EeWonCursorOp::Wrap, first as isize, 0, 0) };
+    let wrapped_first = h(EeWonCursorOp::Wrap, first as isize, 0, 0);
     ee_won_cursor_set_standard(host, 1, wrapped_first);
     for (kind, system) in rest {
         let c = ee_won_cursor_new_system(fns, system);
-        // SAFETY: the host's Wrap contract
-        let w = unsafe { h(EeWonCursorOp::Wrap, c as isize, 0, 0) };
+        let w = h(EeWonCursorOp::Wrap, c as isize, 0, 0);
         ee_won_cursor_set_standard(host, kind, w);
     }
 }
@@ -330,7 +325,7 @@ fn rust_of(handle: isize) -> *const EeWonCursor {
 ///
 /// # Safety
 /// As [`EeWonCursorHost`]'s contract: `a` (`b`, `c`) as [`EeWonCursorOp`] says.
-pub unsafe extern "C" fn ee_won_cursor_game_host(op: EeWonCursorOp, a: isize, b: isize, c: isize) -> isize {
+pub fn ee_won_cursor_game_host(op: EeWonCursorOp, a: isize, b: isize, c: isize) -> isize {
     use EeWonCursorOp as O;
     match op {
         O::Hold | O::CompHold => crate::gamewin::rf(a, true).unwrap_or(0),

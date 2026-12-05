@@ -100,21 +100,21 @@ fn a_pass_runs_get_next_events_statements() {
     assert!(!ported(50, [7, 3], None, false, false).iter().any(|l| l.starts_with("sleep")));
 }
 
-unsafe extern "C" fn ui_host(_me: *mut c_void, op: EeWonPlatWmOp, _a: isize, _b: isize, _c: isize, _d: isize) -> isize {
+extern "C" fn ui_host(_me: *mut c_void, op: EeWonPlatWmOp, _a: isize, _b: isize, _c: isize, _d: isize) -> isize {
     isize::from(op == EeWonPlatWmOp::IsUiThread)
 }
 
 thread_local! {
     static LOOP: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
-unsafe extern "C" fn no_event(_out: *mut c_void, timeout: u32) -> i32 {
+extern "C" fn no_event(_out: *mut c_void, timeout: u32) -> i32 {
     LOOP.with(|l| l.borrow_mut().push(format!("wait {}", timeout.min(50))));
     0
 }
-unsafe extern "C" fn clock() -> u64 {
+extern "C" fn clock() -> u64 {
     (1u64 << 32) + 5
 }
-unsafe extern "C" fn nap(ms: u32) {
+extern "C" fn nap(ms: u32) {
     LOOP.with(|l| l.borrow_mut().push(format!("sleep {}", ms.min(50))));
 }
 

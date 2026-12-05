@@ -58,7 +58,7 @@ fn held(w: &World, k: usize) -> isize {
     }
 }
 
-unsafe extern "C" fn host(_me: *mut c_void, op: EeWonGuiOp, a: isize, b: isize, c: isize, d: isize) -> isize {
+fn host(_me: *mut c_void, op: EeWonGuiOp, a: isize, b: isize, c: isize, d: isize) -> isize {
     assert_eq!(op, EeWonGuiOp::SkinLay);
     WORLD.with(|cell| {
         let mut w = cell.borrow_mut();

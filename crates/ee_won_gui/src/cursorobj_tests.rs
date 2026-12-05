@@ -63,7 +63,7 @@ fn comp(i: usize) -> i32 {
     W.with(|w| w.borrow().comps[i])
 }
 
-unsafe extern "C" fn host(op: EeWonCursorOp, a: isize, b: isize, c: isize) -> isize {
+fn host(op: EeWonCursorOp, a: isize, b: isize, c: isize) -> isize {
     use EeWonCursorOp as O;
     match op {
         O::Hold => hold(a),
@@ -93,7 +93,7 @@ extern "C" fn set(c: *mut c_void) {
 extern "C" fn destroy(c: *mut c_void) {
     log(format!("destroy {}", c as usize));
 }
-unsafe extern "C" fn show(s: i32) {
+extern "C" fn show(s: i32) {
     log(format!("show {s}"));
 }
 const FNS: EeWonPlatCursorFns = EeWonPlatCursorFns { set_system, create, set, destroy };

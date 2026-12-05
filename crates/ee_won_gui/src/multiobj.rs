@@ -37,8 +37,7 @@ fn call_host(host: EeWonGuiHostFn, comp: *mut c_void, op: Op, a: isize, b: isize
         return r;
     }
     match host {
-        // SAFETY: the host was given with this object's component; no borrow of a state is live here
-        Some(h) => unsafe { h(comp, op, a, b, c, d) },
+        Some(h) => h(comp, op, a, b, c, d),
         None => 0,
     }
 }
@@ -1179,17 +1178,12 @@ pub(crate) fn multi_call(multi: *const EeWonMulti, call: EeWonMultiCall, a: isiz
     handles::lookup::<EeWonMulti>(multi as usize).map_or(0, |m| m.call(call, a, b, c))
 }
 
-/// # Safety
-/// `multi` came from `ee_won_multi_new` (or is NULL) and is not used again.
-pub unsafe fn ee_won_multi_free(multi: *mut EeWonMulti) {
+pub fn ee_won_multi_free(multi: *mut EeWonMulti) {
     multi_free(multi);
 }
 
 /// One of MultiListArea's methods (`EeWonMultiCall`).
-///
-/// # Safety
-/// `multi` is live; the call's arguments as documented.
-pub unsafe fn ee_won_multi_call(multi: *const EeWonMulti, call: EeWonMultiCall, a: isize, b: isize, c: isize) -> isize {
+pub fn ee_won_multi_call(multi: *const EeWonMulti, call: EeWonMultiCall, a: isize, b: isize, c: isize) -> isize {
     multi_call(multi, call, a, b, c)
 }
 
@@ -1245,17 +1239,12 @@ pub(crate) fn mhead_call(head: *const EeWonMHead, call: EeWonMHeadCall, a: isize
     handles::lookup::<EeWonMHead>(head as usize).map_or(0, |h| h.call(call, a, b, c))
 }
 
-/// # Safety
-/// `head` came from `ee_won_mhead_new` (or is NULL) and is not used again.
-pub unsafe fn ee_won_mhead_free(head: *mut EeWonMHead) {
+pub fn ee_won_mhead_free(head: *mut EeWonMHead) {
     mhead_free(head);
 }
 
 /// One of MultiListHeader's methods (`EeWonMHeadCall`).
-///
-/// # Safety
-/// `head` is live; the call's arguments as documented.
-pub unsafe fn ee_won_mhead_call(head: *const EeWonMHead, call: EeWonMHeadCall, a: isize, b: isize, c: isize) -> isize {
+pub fn ee_won_mhead_call(head: *const EeWonMHead, call: EeWonMHeadCall, a: isize, b: isize, c: isize) -> isize {
     mhead_call(head, call, a, b, c)
 }
 

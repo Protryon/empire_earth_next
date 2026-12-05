@@ -46,8 +46,7 @@ impl EeWonTabOut {
             return r;
         }
         match self.host {
-            // SAFETY: the host was given with this object's component; no borrow of a state is live here
-            Some(h) => unsafe { h(self.comp as *mut c_void, op, a, b, c, d) },
+            Some(h) => h(self.comp as *mut c_void, op, a, b, c, d),
             None => 0,
         }
     }
@@ -1127,10 +1126,7 @@ pub(crate) fn tab_call(tab: *const EeWonTabCtrl, call: EeWonTabCall, a: isize, b
 }
 
 /// One of TabCtrl's methods (`EeWonTabCall`).
-///
-/// # Safety
-/// `tab` is live; the call's arguments as documented.
-pub unsafe fn ee_won_tab_call(tab: *const EeWonTabCtrl, call: EeWonTabCall, a: isize, b: isize) -> isize {
+pub fn ee_won_tab_call(tab: *const EeWonTabCtrl, call: EeWonTabCall, a: isize, b: isize) -> isize {
     tab_call(tab, call, a, b)
 }
 

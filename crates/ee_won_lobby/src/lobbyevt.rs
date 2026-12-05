@@ -459,7 +459,7 @@ fn game_refs(op: EeWonLobbyEvtRef, obj: isize) {
 }
 
 /// A Rust-made event's end: its Rust event freed (and unbound).
-unsafe fn free_made(evt: isize) {
+fn free_made(evt: isize) {
     ee_won_lobbyevt_free(evt as usize);
 }
 

@@ -337,7 +337,6 @@ impl EeWonBrowser {
     /// The game's calls on the view (`mHTMLView`, read in place) and on the scroller `a` (R6 WON GUI round 41:
     /// GuiHost.cpp's cases went): each the method's own Rust object, found by the widget in the registry.
     fn view_op(&self, o: EeWonBrowserOp, a: isize, b: isize) -> Option<isize> {
-        use crate::registry::{get, EeWonGuiKind as K};
         use crate::scrollerobj::{EeWonScroller, EeWonScrollerCall as S};
         use crate::textobj::{EeWonText, EeWonTextCall as T};
         use EeWonBrowserOp as B;
@@ -348,8 +347,8 @@ impl EeWonBrowser {
         // SAFETY: the game's live browser, its view SmartPtr at the registered offset
         let view = unsafe { *((self.me + off) as *const isize) };
         // SAFETY (the look-ups): the game's live widgets hold their Rust objects
-        let text = || unsafe { get::<EeWonText>(view, K::Text) };
-        let scroller = || crate::registry::lookup::<EeWonScroller>(a, K::Scroller);
+        let text = || crate::registry::lookup::<EeWonText>(view);
+        let scroller = || crate::registry::lookup::<EeWonScroller>(a);
         Some(match o {
             B::ViewNoScrollOnBottom => z(text()?.call(T::SetTextFlags, 4, 0, 0)),
             B::ViewClear => z(text()?.call(T::Reset, 0, 0, 0)),
@@ -358,7 +357,7 @@ impl EeWonBrowser {
             // `ScrollbarCondition_Conditional` both ways
             B::ScrollbarsConditional => z(scroller()?.call(S::SetScrollbarConditions, 2, 2, 0)),
             B::AddChild => {
-                let ct = crate::registry::lookup::<crate::ctobj::EeWonContainer>(self.me as isize, K::Container)?;
+                let ct = crate::registry::lookup::<crate::ctobj::EeWonContainer>(self.me as isize)?;
                 z(ct.call(crate::ctobj::EeWonCtCall::AddChild, a, 0, 0))
             }
             B::ViewGrabBg => {
@@ -372,7 +371,7 @@ impl EeWonBrowser {
             }
             // `Container::AddedToParent()`: the browser's Rust container (R6 WON GUI round 43)
             B::BaseAddedToParent => {
-                let ct = crate::registry::lookup::<crate::ctobj::EeWonContainer>(self.me as isize, K::Container)?;
+                let ct = crate::registry::lookup::<crate::ctobj::EeWonContainer>(self.me as isize)?;
                 z(ct.call(crate::ctobj::EeWonCtCall::AddedToParent, 0, 0, 0))
             }
             // `mHTMLView->SetBackground(Background(-1, -1))`: the view's background member assigned in place
@@ -383,7 +382,7 @@ impl EeWonBrowser {
             // `ScrollArea::SetOffsets(0, 0)`: the view's scroll pane
             B::ViewTop => {
                 // SAFETY: as above
-                let p = crate::registry::lookup::<crate::paneobj::EeWonScrollPane>(view, K::Pane)?;
+                let p = crate::registry::lookup::<crate::paneobj::EeWonScrollPane>(view)?;
                 z(p.call(crate::paneobj::EeWonPaneCall::SetOffsets, 0, 0, 0))
             }
             // `AddFormatedText(GUIString(units), false)` (the original's local GUIString, Rust's)
@@ -573,10 +572,7 @@ pub(crate) fn browser_call(
 }
 
 /// One of the class's methods (`EeWonBrowserCall`).
-///
-/// # Safety
-/// `b` is from `ee_won_browser_new`; the arguments as the call says.
-pub unsafe fn ee_won_browser_call(
+pub fn ee_won_browser_call(
     b: *const EeWonBrowser,
     c: EeWonBrowserCall,
     a: isize,

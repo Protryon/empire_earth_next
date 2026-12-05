@@ -240,8 +240,7 @@ fn the_fonts_measure_is_the_old_cpp_measure() {
                     unsafe { wrap_calc_font(&mut b, font, p, n) };
                     assert_eq!(a, b, "{t:?} size {size} width {max_width}");
                     let oa = a.paint(n, height, 3, 5, &m);
-                    // SAFETY: live font and text units
-                    let ob = unsafe { wrap_paint_font(&b, font, p, n, 3, 5) };
+                    let ob = wrap_paint_font(&b, font, p, n, 3, 5);
                     assert_eq!(oa.len(), ob.len());
                     assert_eq!(ops_text(&oa), ops_text(&ob), "{t:?} size {size} width {max_width}");
                     // no font: nothing changes and nothing is measured

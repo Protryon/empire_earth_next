@@ -486,14 +486,14 @@ pub fn ee_won_eecolor_call(p: *const EeWonEeColor, call: EeWonEeColorCall, a: is
 ///
 /// # Safety
 /// `a`..`c` as the call says.
-unsafe extern "C" fn color_layer(
+fn color_layer(
     _me: *mut c_void,
     obj: *mut c_void,
     k: ee_won_gui::compobj::EeWonCompCall,
     a: isize,
     b: isize,
     c: isize,
-    done: *mut bool,
+    done: &mut bool,
 ) -> isize {
     use ee_won_gui::compobj::EeWonCompCall as K;
     use EeWonEeColorCall as C;
@@ -524,15 +524,14 @@ unsafe extern "C" fn color_layer(
         (false, K::MouseMove) => ee_won_eecolor_call(p, C::MouseMove, a, b, 0),
         (false, K::AddedToParent) => ee_won_eecolor_call(p, C::AddedToParent, 0, 0, 0),
         _ => {
-            // SAFETY: the dispatch's flag
-            unsafe { *done = false };
+            *done = false;
             0
         }
     }
 }
 
 /// The colour object's free at its component's end: its layer popped, then the object (the chooser given back).
-unsafe fn color_sub_free(c: isize, obj: isize) {
+fn color_sub_free(c: isize, obj: isize) {
     ee_won_gui::compkind::pop(c, Some(color_layer));
     ee_won_eecolor_free(obj as *mut EeWonEeColor);
 }
@@ -542,9 +541,8 @@ pub fn ee_won_eecolor_make(kind: EeWonEeColorKind, host: EeWonEeColorHostFn) -> 
     use ee_won_gui::compmade::{ee_won_comp_made_new, EeWonMadeClass as M};
     let c = ee_won_comp_made_new(if kind == EeWonEeColorKind::Button { M::Button } else { M::Component }, 0);
     if kind == EeWonEeColorKind::Button {
-        let b = ee_won_gui::compmade::button_rust(c as isize) as *const ee_won_gui::btnobj::EeWonButton;
-        // SAFETY: the new button's Rust button
-        unsafe { ee_won_gui::btnobj::ee_won_btn_call(b, ee_won_gui::btnobj::EeWonBtnCall::SetButtonFlags, 0x40, 1, 0) };
+        let b = ee_won_gui::compmade::ee_won_btn_made(c);
+        ee_won_gui::btnobj::ee_won_btn_call(b, ee_won_gui::btnobj::EeWonBtnCall::SetButtonFlags, 0x40, 1, 0);
     }
     let p = ee_won_eecolor_new(c, kind, host);
     ee_won_gui::compmade::set_sub(c as isize, p as isize, color_sub_free);
@@ -608,8 +606,7 @@ fn game_op(op: Op, a: isize, b: isize, r: [isize; 4]) -> Option<isize> {
     /// `StandardColor_MenuBack`
     const MENU_BACK: i32 = 11;
     let base = |k: K, x: isize| {
-        // SAFETY: the live component (the op's); `x` the call's argument
-        unsafe { ee_won_gui::compobj::ee_won_comp_base(a as *mut c_void, k, x, 0, 0) };
+        ee_won_gui::compobj::ee_won_comp_base(a as *mut c_void, k, x, 0, 0);
         0
     };
     let [c, d, e, f] = r;
@@ -683,9 +680,8 @@ fn game_op(op: Op, a: isize, b: isize, r: [isize; 4]) -> Option<isize> {
         // `((Button*)a)->IsPressed()`: the Rust button's flag 0x20
         Op::IsPressed => {
             use ee_won_gui::btnobj::{EeWonBtnCall, EeWonBtnField, EeWonButton};
-            use ee_won_gui::registry::{get, EeWonGuiKind};
-            // SAFETY: the kind's type; the op's live button
-            let btn = unsafe { get::<EeWonButton>(a, EeWonGuiKind::Button) }?;
+            use ee_won_gui::registry::lookup;
+            let btn = lookup::<EeWonButton>(a)?;
             ((btn.call(EeWonBtnCall::GetField, EeWonBtnField::Flags as isize, 0, 0) & 0x20) != 0) as isize
         }
         Op::BasePaint => base(K::Paint, b),

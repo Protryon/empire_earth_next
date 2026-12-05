@@ -315,7 +315,7 @@ unsafe fn word(p: isize, off: usize) -> isize {
     unsafe { *((p as usize + off) as *const isize) }
 }
 
-pub type EeWonLeafHostFn = Option<unsafe extern "C" fn(me: *mut c_void, op: EeWonLeafOp, a: isize, b: isize) -> isize>;
+pub type EeWonLeafHostFn = Option<fn(me: *mut c_void, op: EeWonLeafOp, a: isize, b: isize) -> isize>;
 
 /// One C++ object and its host.
 pub struct EeWonLeaf {
@@ -344,8 +344,7 @@ impl EeWonLeaf {
             return r;
         }
         match self.host {
-            // SAFETY: the host was given with this object
-            Some(h) => unsafe { h(self.me, o, a, b) },
+            Some(h) => h(self.me, o, a, b),
             None => 0,
         }
     }
@@ -409,8 +408,7 @@ impl EeWonLeaf {
         let me = self.me as isize;
         let item = item_rec(me);
         // SAFETY: the game's live button (the Btn ops' `t`, its Rust button registered by btnobj.rs)
-        let btn =
-            || unsafe { crate::registry::get::<crate::btnobj::EeWonButton>(me, crate::registry::EeWonGuiKind::Button) };
+        let btn = || crate::registry::lookup::<crate::btnobj::EeWonButton>(me);
         let flags = || btn().map_or(0, |b| b.field(crate::btnobj::EeWonBtnField::Flags as i32) as u32);
         Some(match o {
             BtnDisabled => isize::from(crate::compmem::bits(me) & EE_WON_COMP_FLAG_DISABLED != 0),
@@ -695,17 +693,14 @@ impl EeWonLeaf {
             BtnImageFit => {
                 let r = crate::compmem::bounds(me as isize);
                 if let Some(i) = img(a) {
-                    // SAFETY: a live image
-                    unsafe {
-                        crate::imgobj::ee_won_image_call(
-                            i,
-                            crate::imgobj::EeWonImageCall::SetSize,
-                            r.width as isize,
-                            r.height as isize,
-                            0,
-                            0,
-                        )
-                    };
+                    crate::imgobj::ee_won_image_call(
+                        i,
+                        crate::imgobj::EeWonImageCall::SetSize,
+                        r.width as isize,
+                        r.height as isize,
+                        0,
+                        0,
+                    );
                 }
                 0
             }
@@ -972,10 +967,7 @@ impl EeWonLeaf {
 }
 
 /// One of the classes' methods (`EeWonLeafCall`) on the C++ object `me` through its host.
-///
-/// # Safety
-/// `host` answers `me`'s ops; the arguments as the call says.
-pub unsafe fn ee_won_leaf_call(me: *mut c_void, host: EeWonLeafHostFn, c: EeWonLeafCall, a: isize, b: isize) {
+pub fn ee_won_leaf_call(me: *mut c_void, host: EeWonLeafHostFn, c: EeWonLeafCall, a: isize, b: isize) {
     EeWonLeaf::new(me, host).call(c, a, b)
 }
 

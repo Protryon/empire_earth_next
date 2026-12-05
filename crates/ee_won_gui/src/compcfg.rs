@@ -253,7 +253,7 @@ pub struct EeWonCcSelColor {
 
 /// The host: `frame` the C++ call's frame (NULL where no op can throw).
 pub type EeWonCcHost = Option<
-    unsafe extern "C" fn(
+    fn(
         frame: *mut c_void,
         op: EeWonCcOp,
         c: *mut c_void,
@@ -261,13 +261,12 @@ pub type EeWonCcHost = Option<
         b: isize,
         d: isize,
         e: isize,
-        ok: *mut bool,
+        ok: &mut bool,
     ) -> isize,
 >;
 
 /// The host's function.
-type CcHostFn =
-    unsafe extern "C" fn(*mut c_void, EeWonCcOp, *mut c_void, isize, isize, isize, isize, *mut bool) -> isize;
+type CcHostFn = fn(*mut c_void, EeWonCcOp, *mut c_void, isize, isize, isize, isize, &mut bool) -> isize;
 
 /// Why a call failed.
 #[derive(Debug, PartialEq, Eq)]
@@ -559,8 +558,7 @@ impl Cx {
         }
         let mut ok = true;
         let f = self.host.expect("compcfg: no host");
-        // SAFETY: the host's contract (its objects are the C++ ones handed to us)
-        let r = unsafe { f(self.frame, op, c, a, b, d, e, &mut ok) };
+        let r = f(self.frame, op, c, a, b, d, e, &mut ok);
         // (a game op's guard answers EE_WON_THROWN, its exception in the channel: exc.rs)
         if ok && r != ee_won_net::exc::EE_WON_THROWN {
             Ok(r)
@@ -2586,7 +2584,8 @@ pub fn ee_won_cc_new(this_: *mut c_void, host: EeWonCcHost) -> *mut EeWonCompCfg
 static GAME_CC_HOST: std::sync::RwLock<Option<CcHostFn>> = std::sync::RwLock::new(None);
 
 /// Rust `CcHost` for the game (replaces `WindowManager.cpp`'s `CcHost` in R6 WON round 56).
-unsafe extern "C" fn rust_cc_host(
+#[allow(clippy::too_many_arguments)]
+fn rust_cc_host(
     _: *mut c_void,
     op: EeWonCcOp,
     c: *mut c_void,
@@ -2594,7 +2593,7 @@ unsafe extern "C" fn rust_cc_host(
     b: isize,
     _: isize,
     _: isize,
-    _: *mut bool,
+    _: &mut bool,
 ) -> isize {
     use EeWonCcOp as O;
     match op {

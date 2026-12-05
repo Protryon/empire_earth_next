@@ -19,9 +19,10 @@
 //! One deliberate difference: when a trim removes a segment the hovered or pressed link is a piece of, the original
 //! kept the piece (its own segment then freed); here the link is dropped with its segment.
 
-use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::ffi::c_void;
+
+use crate::handles::{Handle, HandleTable, Handled, StateCell as RefCell};
 
 use crate::guidraw::{self, EeWonDrawOp, EeWonRowPlace, EeWonSegmentPaint, EeWonSelColor, EeWonTextMeasure};
 use crate::guihost::{EeWonGuiCursor as Cursor, EeWonGuiField as F, EeWonGuiHostFn, EeWonGuiOp as Op};
@@ -279,9 +280,17 @@ impl State {
 
 /// The Rust TextArea.
 pub struct EeWonText {
-    comp: *mut c_void,
+    comp: usize,
     host: EeWonGuiHostFn,
     st: RefCell<State>,
+}
+
+static TEXT_TABLE: HandleTable<EeWonText> = HandleTable::new(42);
+
+impl Handled for EeWonText {
+    fn handle_table() -> &'static HandleTable<Self> {
+        &TEXT_TABLE
+    }
 }
 
 impl EeWonText {
@@ -289,7 +298,7 @@ impl EeWonText {
     /// `Reset(false)`).
     pub fn new(comp: *mut c_void, host: EeWonGuiHostFn) -> Self {
         EeWonText {
-            comp,
+            comp: comp as usize,
             host,
             st: RefCell::new(State {
                 segs: VecDeque::new(),
@@ -327,8 +336,7 @@ impl EeWonText {
             return r;
         }
         match self.host {
-            // SAFETY: the host was given with this object's component; no borrow of the state is live here
-            Some(h) => unsafe { h(self.comp, op, a, b, c, d) },
+            Some(h) => h(self.comp as *mut c_void, op, a, b, c, d),
             None => 0,
         }
     }
@@ -1464,29 +1472,24 @@ unsafe extern "C" fn measure_char(ctx: *mut c_void, index: i32) -> i32 {
 // ---- the C ABI
 
 /// A new Rust TextArea for the C++ `component`, its calls out through `host`.
-pub fn ee_won_text_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonText {
-    let made = Box::into_raw(Box::new(EeWonText::new(component, host)));
-    crate::registry::register(component, crate::registry::EeWonGuiKind::Text, made as *const std::ffi::c_void);
+pub fn ee_won_text_new(component: *mut c_void, host: EeWonGuiHostFn) -> Handle<EeWonText> {
+    let made = crate::handles::insert_handle(EeWonText::new(component, host));
+    crate::registry::register(component, crate::registry::EeWonGuiKind::Text, made.raw() as *const c_void);
     made
 }
 
-/// # Safety
-/// `text` came from `ee_won_text_new` (or is NULL) and is not used again.
-pub unsafe fn ee_won_text_free(text: *mut EeWonText) {
-    if !text.is_null() {
-        crate::registry::unregister(text as *const std::ffi::c_void);
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(text) });
+/// Frees a Rust TextArea (its handle is not used again).
+pub fn ee_won_text_free(text: Handle<EeWonText>) {
+    if !text.is_none() {
+        crate::registry::unregister(text.raw() as *const c_void);
+        drop(crate::handles::remove::<EeWonText>(text.raw()));
     }
 }
 
-/// One of TextArea's methods (`EeWonTextCall`).
-///
-/// # Safety
-/// `text` is live; the call's arguments as documented.
-pub unsafe fn ee_won_text_call(text: *const EeWonText, call: EeWonTextCall, a: isize, b: isize, c: isize) -> isize {
-    // SAFETY: live (the contract); a shared reference: the calls out re-enter through this function
-    unsafe { (*text).call(call, a, b, c) }
+/// One of TextArea's methods (`EeWonTextCall`); 0 for a text area that is gone.
+pub fn ee_won_text_call(text: Handle<EeWonText>, call: EeWonTextCall, a: isize, b: isize, c: isize) -> isize {
+    // the calls out re-enter through this function: the table's lock is not held across the call
+    text.get().map_or(0, |t| t.call(call, a, b, c))
 }
 
 #[cfg(test)]

@@ -134,13 +134,11 @@ fn model(obj: isize, f: u32, v: isize) {
 fn call(item: isize, c: EeWonRowCall, list: isize, a: isize, b: isize) -> isize {
     let row = rowobj::ee_won_row_of(item as *mut c_void);
     assert!(!row.is_null());
-    // SAFETY: a live row of the world
-    unsafe { rowobj::ee_won_row_call(row, c, item as *mut c_void, list as *mut c_void, a, b, 0) }
+    rowobj::ee_won_row_call(row, c, item as *mut c_void, list as *mut c_void, a, b, 0)
 }
 
 fn free(item: isize) {
-    // SAFETY: a live row, not used again
-    unsafe { rowobj::ee_won_row_free(rowobj::ee_won_row_of(item as *mut c_void)) };
+    rowobj::ee_won_row_free(rowobj::ee_won_row_of(item as *mut c_void));
 }
 
 #[test]

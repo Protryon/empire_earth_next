@@ -82,7 +82,7 @@ fn extra_of(w: &mut World, b: isize) -> &mut Extra {
     w.comps[idx(b)].extra.as_mut().expect("compobj: extra data read before it was made")
 }
 
-unsafe extern "C" fn host(_me: *mut c_void, op: EeWonGuiOp, k: isize, b: isize, c: isize, d: isize) -> isize {
+fn host(_me: *mut c_void, op: EeWonGuiOp, k: isize, b: isize, c: isize, d: isize) -> isize {
     assert_eq!(op, EeWonGuiOp::Comp);
     // SAFETY: the op's discriminant from compobj
     let k: EeWonComp = unsafe { std::mem::transmute(k as u32) };

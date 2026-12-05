@@ -41,15 +41,14 @@ fn a_buttons_state_is_its_members_and_its_rust_button() {
     let mut comp = [0u64; 16];
     let c = comp.as_mut_ptr() as isize;
     let btn = ee_won_btn_new(c as *mut c_void, None);
-    assert_eq!(common_op(c, Op::BtnOf, c, 0, 0), Some(btn as isize));
+    assert_eq!(common_op(c, Op::BtnOf, c, 0, 0), Some(btn.raw() as isize));
     assert_eq!(common_op(c, Op::BtnOf, c + 8, 0, 0), Some(0));
     crate::compmem::edit(c, |m| {
         m.parent = 0x1234;
         m.bounds = crate::guilayout::EeWonRect { x: 1, y: 2, width: 30, height: 40 };
         m.bits = 0x80 | 0x10;
     });
-    // SAFETY: the live button
-    unsafe { (*btn).call(B::SetButtonFlags, 0x24, 1, 0) };
+    btn.get().expect("the live button").call(B::SetButtonFlags, 0x24, 1, 0);
     let sb = |w: Sb, b: isize, x: isize| common_op(c, Op::SkinBtn, w as isize, b, x).unwrap();
     assert_eq!(sb(Sb::IsDisabled, 0, 0), 1);
     assert_eq!(sb(Sb::HasFocus, 0, 0), 1);
@@ -70,7 +69,6 @@ fn a_buttons_state_is_its_members_and_its_rust_button() {
     assert_eq!(leaf.test_op(Lo::BtnMouseOver), 0);
     assert_eq!(leaf.test_op(Lo::BtnWidth), 30);
     assert_eq!(leaf.test_op(Lo::BtnHeight), 40);
-    // SAFETY: made above, not used again
-    unsafe { ee_won_btn_free(btn) };
+    ee_won_btn_free(btn);
     FORCE_GAME.with(|f| f.set(false));
 }

@@ -11,7 +11,7 @@ thread_local! {
     static ANSWERS: Cell<HashMap<(u32, isize), isize>> = Cell::new(HashMap::new());
 }
 
-unsafe extern "C" fn rec_host(win: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
+fn rec_host(win: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
     LOG.with(|l| l.borrow_mut().push((win as isize, op, a, b, c, d)));
     let key = (op as u32, if op == Op::WinRoot { a } else { 0 });
     ANSWERS.with(|m| m.borrow().get(&key).copied().unwrap_or(0))
@@ -149,7 +149,7 @@ fn nums(l: &str, skip: usize) -> Vec<i64> {
     l.split_whitespace().skip(skip).map(|x| x.parse::<i64>().unwrap()).collect()
 }
 
-unsafe extern "C" fn replay_host(win: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
+fn replay_host(win: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
     let id = win as isize;
     let (pa, pb) = (op == Op::WinScreenRect, op == Op::WinGetRect);
     let want = format!(

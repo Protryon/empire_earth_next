@@ -233,18 +233,17 @@ fn game_op(container: *mut c_void, g: &GameScreens, o: Op, x: isize, y: isize) -
 ///
 /// # Safety
 /// `me` the live container, `obj` its `GameScreens`; `a` the call's ComponentInit.
-unsafe extern "C" fn screens_layer(
+fn screens_layer(
     me: *mut c_void,
     obj: *mut c_void,
     k: ee_won_gui::compobj::EeWonCompCall,
     a: isize,
     _b: isize,
     _c: isize,
-    done: *mut bool,
+    done: &mut bool,
 ) -> isize {
     if k != ee_won_gui::compobj::EeWonCompCall::InitComponent {
-        // SAFETY: the dispatch's flag
-        unsafe { *done = false };
+        *done = false;
         return 0;
     }
     // SAFETY: the ComponentInit: its type, a config init's config after it

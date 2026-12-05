@@ -216,8 +216,7 @@ impl EeWonComboBox {
             return r;
         }
         match self.host {
-            // SAFETY: the host was given with this object's component; no borrow of the state is live here
-            Some(h) => unsafe { h(self.comp as *mut c_void, op, a, b, c, d) },
+            Some(h) => h(self.comp as *mut c_void, op, a, b, c, d),
             None => 0,
         }
     }
@@ -230,7 +229,6 @@ impl EeWonComboBox {
     fn game_list_op(&self, op: Op, a: isize, b: isize) -> Option<isize> {
         use crate::listobj::{EeWonList, EeWonListCall as L};
         use crate::paneobj::{EeWonPaneCall as P, EeWonScrollPane};
-        use crate::registry::EeWonGuiKind as Kind;
         let (call, x, y) = match op {
             Op::ComboInsertItem => (L::InsertItem, a, b as i32 as isize),
             Op::ComboDeleteItem => (L::DeleteItem, a as i32 as isize, 0),
@@ -256,7 +254,7 @@ impl EeWonComboBox {
         let area = self.part(PART_LIST_AREA);
         if matches!(op, Op::ComboListMetric | Op::ComboSetScroller) {
             use crate::guihost::EeWonGuiField as F;
-            let pane = crate::registry::lookup::<EeWonScrollPane>(area, Kind::Pane)?;
+            let pane = crate::registry::lookup::<EeWonScrollPane>(area)?;
             return Some(if op == Op::ComboSetScroller {
                 pane.call(P::SetScroller, self.part(PART_LIST_BOX), 0, 0);
                 0
@@ -265,7 +263,7 @@ impl EeWonComboBox {
                 pane.call(P::GetField, f as isize, 0, 0) as i32 as isize
             });
         }
-        let list = crate::registry::lookup::<EeWonList>(area, Kind::List)?;
+        let list = crate::registry::lookup::<EeWonList>(area)?;
         let r = list.call(call, x, y, 0);
         Some(match op {
             Op::ComboSelItem | Op::ComboItemAt => r,
@@ -340,7 +338,7 @@ impl EeWonComboBox {
             }
             Op::ComboBoxArea => {
                 use crate::scrollerobj::{EeWonScroller, EeWonScrollerCall as S};
-                let s = crate::registry::lookup::<EeWonScroller>(a, crate::registry::EeWonGuiKind::Scroller)?;
+                let s = crate::registry::lookup::<EeWonScroller>(a)?;
                 Some(s.call(S::GetScrollArea, 0, 0, 0))
             }
             Op::ComboRelayout => {
@@ -384,7 +382,7 @@ impl EeWonComboBox {
     /// `f` on the input box's Rust object (None without one).
     fn edit<R>(&self, f: impl FnOnce(&crate::inputobj::EeWonInput) -> R) -> Option<R> {
         let e = self.part(PART_EDIT);
-        let i = crate::registry::lookup::<crate::inputobj::EeWonInput>(e, crate::registry::EeWonGuiKind::Input)?;
+        let i = crate::registry::lookup::<crate::inputobj::EeWonInput>(e)?;
         Some(f(&i))
     }
     fn ct(&self) -> std::sync::Arc<EeWonContainer> {

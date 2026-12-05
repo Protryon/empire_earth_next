@@ -348,8 +348,7 @@ impl EeWonContainer {
             return r;
         }
         match self.host {
-            // SAFETY: the host was given with this object's component; no borrow of the state is live here
-            Some(h) => unsafe { h(self.comp as *mut c_void, op, a, b, c, d) },
+            Some(h) => h(self.comp as *mut c_void, op, a, b, c, d),
             None => 0,
         }
     }
@@ -1518,10 +1517,7 @@ pub(crate) fn ct_free(ct: *mut EeWonContainer) {
 
 /// The destructor's statements (children told, cursor, layout, timer children and children released), then the
 /// object freed.
-///
-/// # Safety
-/// `ct` came from `ee_won_ct_new` (or is NULL) and is not used again.
-pub unsafe fn ee_won_ct_free(ct: *mut EeWonContainer) {
+pub fn ee_won_ct_free(ct: *mut EeWonContainer) {
     ct_free(ct);
 }
 
