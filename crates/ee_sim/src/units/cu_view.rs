@@ -2264,6 +2264,9 @@ pub(crate) fn wp_view(op: i32, unit: u64) -> Option<i64> {
         }
         // units round 18: the bounded path tiles are a Rust-owned array of the unit's record
         EE_UNITS_WP_CLEAR_BOUNDED => {
+            if unit == 0 {
+                return Some(0);
+            }
             // SAFETY: the path bodies' live complex unit
             unsafe { (*U(unit, layout()).cx()).mBoundedPathTiles.clear() };
             0
