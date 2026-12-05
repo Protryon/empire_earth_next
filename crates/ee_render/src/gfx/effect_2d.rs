@@ -309,7 +309,7 @@ impl Effect2DHost for &EeGfxEffect2DHost {
         (self.terrain_z)(self.context, x, y)
     }
     fn command_texture(&mut self, index: u32) -> EeGfxModel {
-        crate::gfx::ro_units::ee_gfx_ro_units_command_texture(index)
+        crate::gfx::ro_units::command_texture(index)
     }
     fn spawn_point(&mut self, kind: u32) -> Ge3DPoint {
         self.ask().spawn_point(kind)

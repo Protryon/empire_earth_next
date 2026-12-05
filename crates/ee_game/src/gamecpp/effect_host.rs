@@ -34,9 +34,7 @@ use ee_render::gfx::effect_state::EeGfxDamagedTick;
 use ee_render::gfx::effect_weather::{EE_GFX_RAIN_FADE_SHARE, EE_GFX_RAIN_FADE_TIME};
 use ee_render::gfx::effects::{EeGfxColor, EeGfxEffectQuad};
 use ee_render::gfx::ffi_manager::EeGfxCaptureOp;
-use ee_render::gfx::ffi_mesh::{
-    ee_gfx_volcano_build, ee_gfx_volcano_image, ee_gfx_volcano_sizes, EeGfxFarmTerrain, EeGfxVolcanoTerrain,
-};
+use ee_render::gfx::ffi_mesh::{ee_gfx_volcano_build, ee_gfx_volcano_image, EeGfxFarmTerrain, EeGfxVolcanoTerrain};
 use ee_render::gfx::goal_markers::{EeGfxGoalPlayer, EeGfxGoalStep, EeGfxGoalUnit};
 use ee_render::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use ee_sim::app::capture::{
@@ -337,7 +335,7 @@ pub extern "C" fn ee_gamecpp_fx_volcano_build(
     let height_scale = ee_render::gfx::effect_reads::GraphicEffect(head(e).graphic_effect as P).fields().mSize;
     // SAFETY: the effect's record
     let area = unsafe { (*record).volcano.area };
-    let sizes = ee_gfx_volcano_sizes(area.right - area.left);
+    let sizes = ee_render::gfx::volcano::sizes(area.right - area.left);
     let mut colors = vec![EeGfxColor::default(); sizes.vertices as usize];
     let description = SurfaceDescription {
         mWidth: 19,

@@ -520,10 +520,10 @@ fn sequence(index: u32, verbose: bool) -> (u64, Vec<String>) {
             if k == 1 && rasts.len() > 1 {
                 trace(format!("do delete R{rs}"));
                 w(|w| w.rasts.retain(|&y| y != x));
-                ee_ge_rast_destroy(p);
+                crate::ge::rastobj::EeGeRasterizer::destroy(p);
             } else if k == 2 || k == 3 {
                 trace(format!("do activate R{rs}"));
-                let result = ee_ge_rast_activate(p);
+                let result = crate::ge::rastobj::EeGeRasterizer::activate(p);
                 trace(format!("activate {result}"));
             } else if k == 4 {
                 trace(format!("do addscreen R{rs}"));
@@ -532,7 +532,7 @@ fn sequence(index: u32, verbose: bool) -> (u64, Vec<String>) {
                 trace("add 0".into());
             } else if k == 5 && r() % 3 == 0 {
                 trace(format!("do deactivate R{rs}"));
-                ee_ge_rast_deactivate(p);
+                crate::ge::rastobj::EeGeRasterizer::deactivate(p);
                 trace("deactivate 0".into());
             } else if k == 6 && n > 0 {
                 let which = r() % 22;
@@ -687,10 +687,10 @@ fn sequence(index: u32, verbose: bool) -> (u64, Vec<String>) {
         unsafe {
             if r() % 2 != 0 {
                 trace(format!("end deactivate R{}", (*x).serial));
-                ee_ge_rast_deactivate((*x).rust);
+                crate::ge::rastobj::EeGeRasterizer::deactivate((*x).rust);
             }
             trace(format!("end delete R{}", (*x).serial));
-            ee_ge_rast_destroy((*x).rust);
+            crate::ge::rastobj::EeGeRasterizer::destroy((*x).rust);
         }
     }
     w(|w| w.rast_serial.clear());
@@ -765,7 +765,7 @@ fn the_whole_constructor_and_destructor_without_a_device_are_the_plain_ones() {
         assert_eq!(made.first(), Some(&EeGeRastOp::NameNew));
         assert_eq!(made.len(), 11);
         // ee_dx7r_destroy_all with no DX7 rasterizer is this call (the dx7 module is not in the tests)
-        ee_ge_rast_destroy(p);
+        crate::ge::rastobj::EeGeRasterizer::destroy(p);
         let gone: Vec<EeGeRastOp> = ops().into_iter().map(|o| o.0).collect();
         use EeGeRastOp::*;
         assert_eq!(gone, [FontDereference, TextDelete, LockDestroy, NameDelete]);
@@ -800,7 +800,7 @@ fn the_constructor_makes_the_debug_text_and_the_destructor_releases_it_in_order(
         assert_eq!(ee_ge_rast_get(p, EeGeRastVal::ScreenId), 1);
         assert_eq!(ee_ge_rast_get(p, EeGeRastVal::IsActivated), 0);
         assert_eq!(*ee_ge_rast_color(p, false), WHITE);
-        ee_ge_rast_destroy(p);
+        crate::ge::rastobj::EeGeRasterizer::destroy(p);
         let gone: Vec<EeGeRastOp> = ops().into_iter().map(|o| o.0).collect();
         assert_eq!(gone, [FontDereference, TextDelete, LockDestroy, NameDelete]);
     }
@@ -822,13 +822,13 @@ fn a_screen_record_starts_as_the_original_and_deactivate_releases_its_surfaces()
         s.primary_surface = 0x51 as *mut c_void;
         s.texture = 0x52 as *mut c_void;
         ops();
-        ee_ge_rast_deactivate(p);
+        crate::ge::rastobj::EeGeRasterizer::deactivate(p);
         let released: Vec<(EeGeRastOp, isize, isize)> = ops();
         assert_eq!(released.len(), 2);
         assert_eq!(released[0].0, EeGeRastOp::SurfaceDereference);
         assert_eq!(released[1].0, EeGeRastOp::TextureDereference);
         assert_eq!(ee_ge_rast_get(p, EeGeRastVal::ScreenCount), 0);
-        ee_ge_rast_destroy(p);
+        crate::ge::rastobj::EeGeRasterizer::destroy(p);
     }
 }
 
@@ -853,7 +853,7 @@ fn the_setters_record_each_state_and_the_fog_range_its_scale() {
         assert_eq!(*ee_ge_rast_color(p, true), EeGeRastColor { red: 2.0, green: 1.0, blue: 0.5 });
         ee_ge_rast_set_ambient_color(p, &EeGeRastColor { red: 0.5, green: 0.5, blue: 0.5 });
         assert_eq!(*ee_ge_rast_color(p, true), EeGeRastColor { red: 1.0, green: 1.0, blue: 1.0 });
-        ee_ge_rast_destroy(p);
+        crate::ge::rastobj::EeGeRasterizer::destroy(p);
     }
 }
 
@@ -871,16 +871,16 @@ fn a_failed_activation_clears_the_active_rasterizer() {
     unsafe {
         let p = ee_ge_rast_new(failing, 0x10 as *mut c_void, 0x20 as *const c_void);
         ee_ge_rast_set_active(0x99 as *mut c_void);
-        assert_eq!(ee_ge_rast_activate(p), 9);
+        assert_eq!(crate::ge::rastobj::EeGeRasterizer::activate(p), 9);
         assert!(ee_ge_rast_active().is_null());
         assert_eq!(ee_ge_rast_get(p, EeGeRastVal::IsActivated), 0);
         let q = ee_ge_rast_new(log_host, 0x11 as *mut c_void, 0x20 as *const c_void);
-        assert_eq!(ee_ge_rast_activate(q), 0);
+        assert_eq!(crate::ge::rastobj::EeGeRasterizer::activate(q), 0);
         assert_eq!(ee_ge_rast_active() as usize, 0x11);
-        ee_ge_rast_deactivate(q);
+        crate::ge::rastobj::EeGeRasterizer::deactivate(q);
         assert!(ee_ge_rast_active().is_null());
-        ee_ge_rast_destroy(p);
-        ee_ge_rast_destroy(q);
+        crate::ge::rastobj::EeGeRasterizer::destroy(p);
+        crate::ge::rastobj::EeGeRasterizer::destroy(q);
         ops();
     }
 }
@@ -936,7 +936,7 @@ fn a_sphere_inside_the_view_is_visible_and_one_across_the_front_clips_it() {
         assert!(visible && clipped);
         let front = ops().into_iter().find(|o| o.0 == EeGeRastOp::ModelSetClip).map(|o| (o.1, o.2));
         assert_eq!(front, Some((0, 1)));
-        ee_ge_rast_destroy(p);
+        crate::ge::rastobj::EeGeRasterizer::destroy(p);
         ops();
     }
 }
@@ -960,7 +960,7 @@ fn an_orthographic_box_below_the_rectangle_is_hidden_after_its_first_planes() {
             ops().into_iter().filter(|o| o.0 == EeGeRastOp::ModelSetClip).map(|o| (o.1, o.2)).collect();
         // front and rear pass; the box's x (49..51) is right of the rectangle: the left plane is set, then hidden
         assert_eq!(clips, [(0, 0), (1, 0), (4, 0)]);
-        ee_ge_rast_destroy(p);
+        crate::ge::rastobj::EeGeRasterizer::destroy(p);
         ops();
     }
 }

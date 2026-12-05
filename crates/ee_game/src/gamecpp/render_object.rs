@@ -30,7 +30,6 @@ use ee_render::gfx::scene::{self, EeGfxSceneClocks, EeGfxSceneFade};
 use ee_render::gfx::walk::EeGfxDrawnHost;
 use ee_sim::world::{UnitView, WorldRead};
 
-use ee_render::ge::tmobj::ee_ge_tm_update_visible_terrain;
 use ee_render::geval::values::ee_ge_viewport_copy;
 use ee_render::geval::viewport_ffi::{
     ee_ge_viewport_set_camera, ee_ge_viewport_set_depth_range, ee_ge_viewport_set_rear,
@@ -596,7 +595,13 @@ pub fn ee_gamecpp_ro_fn10e8d1(ro: *mut c_void) {
             };
         }
         // SAFETY: the world's map's mesh and the rasterizer's viewport
-        unsafe { ee_ge_tm_update_visible_terrain(world_mesh().cast_mut(), viewport, orthographic()) };
+        unsafe {
+            ee_render::ge::tmobj::EeGeTerrainMesh::update_visible_terrain(
+                world_mesh().cast_mut(),
+                viewport,
+                orthographic(),
+            )
+        };
         apply_lighting(EeGfxLighting::Terrain);
         rast().light_terrain(world_mesh());
     }

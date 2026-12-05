@@ -83,7 +83,9 @@ pub fn pass(kind: u8, which: u32) {
         (WATER, 0) => {
             // SAFETY: the world map's live mesh (the graphics thread's frame)
             unsafe {
-                ee_render::ge::tmobj::ee_ge_tm_update_water_animation(crate::gamecpp::rast::world_mesh() as *mut _)
+                ee_render::ge::tmobj::EeGeTerrainMesh::update_water_animation(
+                    crate::gamecpp::rast::world_mesh() as *mut _
+                )
             }
         }
         (WATER, 2) => ro_views::ee_gamecpp_wa_render_scene(),

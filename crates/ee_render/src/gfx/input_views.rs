@@ -81,11 +81,6 @@ pub fn set_mouse_position(position: Ge2DPoint) {
     }
 }
 
-/// `gMouse->mBounds`.
-pub fn mouse_bounds() -> Option<GeRectangle> {
-    mouse().map(|m| read(m.bounds))
-}
-
 /// `gMouse->mWheel`.
 pub fn mouse_wheel() -> Option<c_long> {
     mouse().map(|m| read(m.wheel))
@@ -112,11 +107,6 @@ pub fn mouse_overlay() -> Option<c_long> {
 /// `gMouse->mIsFrozen`.
 pub fn mouse_frozen() -> Option<bool> {
     mouse().map(|m| read(m.frozen))
-}
-
-/// `gMouse->mShiftMode`.
-pub fn mouse_shift_mode() -> Option<bool> {
-    mouse().map(|m| read(m.shift_mode))
 }
 
 /// `gMouse->mSensitivity`.

@@ -359,15 +359,7 @@ pub unsafe fn ee_ge_mat_size_of(
     };
     // SAFETY: the material's own string
     let name_size = unsafe { cppobj::str_size_of(name) };
-    crate::ge::texture_ffi::ee_ge_material_size_of(
-        object,
-        string,
-        name_size,
-        screens as c_ulong,
-        pointer,
-        lods as c_ulong,
-        ulong,
-    )
+    crate::ge::texture::material_size_of(object, string, name_size, screens as c_ulong, pointer, lods as c_ulong, ulong)
 }
 
 // ---- GEFont

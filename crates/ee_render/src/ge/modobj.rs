@@ -1547,7 +1547,7 @@ pub unsafe fn ee_ge_mod_triangle(
 /// `GEModel(manager)`.
 ///
 /// # Safety
-/// `host` serves `owner` until `ee_ge_mod_destroy`.
+/// `host` serves `owner` until `crate::ge::modobj::EeGeModel::destroy`.
 pub unsafe fn ee_ge_mod_new(host: EeGeModHostFn, owner: *mut c_void, manager: *mut c_void) -> *mut EeGeModel {
     // SAFETY: the caller's contract
     unsafe { EeGeModel::create(host, owner as usize, manager as usize) }
@@ -1571,15 +1571,6 @@ pub unsafe fn ee_ge_mod_new_with_counts(
         let counts = [c[0], c[1], c[2], c[3], c[4], c[5]];
         EeGeModel::create_with_counts(host, owner as usize, counts, name as usize, flags, manager as usize)
     }
-}
-
-/// `~GEModel`.
-///
-/// # Safety
-/// `p` is live (freed).
-pub unsafe fn ee_ge_mod_destroy(p: *mut EeGeModel) {
-    // SAFETY: the caller's contract
-    unsafe { EeGeModel::destroy(p) }
 }
 
 /// `StoreLoaded(model, shared frames)`.
@@ -1606,15 +1597,6 @@ pub unsafe fn ee_ge_mod_store_loaded(
 pub unsafe fn ee_ge_mod_compute_bounding_volumes(p: *mut EeGeModel) {
     // SAFETY: the caller's contract
     unsafe { EeGeModel::compute_bounding_volumes(p) }
-}
-
-/// `ComputeModelNormals`.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_mod_compute_normals(p: *mut EeGeModel) {
-    // SAFETY: the caller's contract
-    unsafe { EeGeModel::compute_normals(p) }
 }
 
 /// `Dereference` (GEModel's own).
@@ -1699,24 +1681,6 @@ pub unsafe fn ee_ge_pm_visible(p: *const c_void, viewport: *const GeViewport, or
     }
 }
 
-/// `GetPolygonCount(lod)`.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_mod_polygon_count(p: *mut EeGeModel, lod: c_ulong) -> c_ulong {
-    // SAFETY: the caller's contract
-    unsafe { EeGeModel::polygon_count_at(p, lod) }
-}
-
-/// `GetPolygonCountOfHierarchy(lod)`.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_mod_polygon_count_of_hierarchy(p: *mut EeGeModel, lod: c_ulong) -> c_ulong {
-    // SAFETY: the caller's contract
-    unsafe { EeGeModel::polygon_count_of_hierarchy(p, lod) }
-}
-
 /// `PrepareTransforms`.
 ///
 /// # Safety
@@ -1726,15 +1690,6 @@ pub unsafe fn ee_ge_mod_prepare_transforms(p: *mut EeGeModel) {
     unsafe { EeGeModel::prepare_transforms(p) }
 }
 
-/// `SetFractionalFramePosition`.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_mod_set_fractional(p: *mut EeGeModel, position: f32) {
-    // SAFETY: the caller's contract
-    unsafe { EeGeModel::set_fractional(p, position) }
-}
-
 /// `SetGraphicsCurrentFrame`.
 ///
 /// # Safety
@@ -1742,24 +1697,6 @@ pub unsafe fn ee_ge_mod_set_fractional(p: *mut EeGeModel, position: f32) {
 pub unsafe fn ee_ge_mod_set_current_frame(p: *mut EeGeModel, frame: c_ulong) {
     // SAFETY: the caller's contract
     unsafe { EeGeModel::set_current_frame(p, frame) }
-}
-
-/// `SetGraphicsNextFrame`.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_mod_set_next_frame(p: *mut EeGeModel, frame: c_ulong) {
-    // SAFETY: the caller's contract
-    unsafe { EeGeModel::set_next_frame(p, frame) }
-}
-
-/// `SetOpacity`.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_mod_set_opacity(p: *mut EeGeModel, opacity: f32) {
-    // SAFETY: the caller's contract
-    unsafe { EeGeModel::set_opacity(p, opacity) }
 }
 
 /// `SetSubModel(model, index)`.
@@ -1778,24 +1715,6 @@ pub unsafe fn ee_ge_mod_set_sub_model(p: *mut EeGeModel, model: *mut c_void, ind
 pub unsafe fn ee_ge_mod_set_texture(p: *mut EeGeModel, texture: *mut c_void, screen: c_ulong) {
     // SAFETY: the caller's contract
     unsafe { EeGeModel::set_texture(p, texture as usize, screen) }
-}
-
-/// `SizeOf`.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_mod_size_of(p: *mut EeGeModel) -> c_ulong {
-    // SAFETY: the caller's contract
-    unsafe { EeGeModel::size_of(p) }
-}
-
-/// `Verify`.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_mod_verify(p: *mut EeGeModel) -> bool {
-    // SAFETY: the caller's contract
-    unsafe { EeGeModel::verify(p) }
 }
 
 /// A field of the header's accessors.

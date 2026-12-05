@@ -421,7 +421,7 @@ unsafe fn direct_op(owner: usize, op: EeGeRastOp, obj: usize, a: isize, b: isize
                 {
                     let dx7 = *((owner as *const *mut crate::dx7::rastobj::EeDx7Rasterizer).add(1));
                     if !dx7.is_null() {
-                        crate::dx7::rastobj::ee_dx7r_activate_rasterizer(dx7) as isize
+                        crate::dx7::rastobj::EeDx7Rasterizer::activate_rasterizer(dx7) as isize
                     } else {
                         0
                     }
@@ -854,28 +854,9 @@ pub unsafe fn ee_ge_rast_new_drawing(
     // SAFETY: the caller's contract
     let p = unsafe { ee_ge_rast_new(host, owner, name) };
     if exec.is_some() || vertex_host.is_some() {
-        // SAFETY: the two are the game's functions
-        unsafe { crate::ge::list2d::ee_ge_draw2d_init(exec, vertex_host) };
+        crate::ge::list2d::ee_ge_draw2d_init(exec, vertex_host);
     }
     p
-}
-
-/// `~GERasterizer()`.
-///
-/// # Safety
-/// `p` is live; it is freed.
-pub unsafe fn ee_ge_rast_destroy(p: *mut EeGeRasterizer) {
-    // SAFETY: the caller's contract
-    unsafe { EeGeRasterizer::destroy(p) }
-}
-
-/// `Activate()`.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_rast_activate(p: *mut EeGeRasterizer) -> isize {
-    // SAFETY: the caller's contract
-    unsafe { EeGeRasterizer::activate(p) }
 }
 
 /// `AddValidScreen(inScreen)` (the base's): a record for another screen.
@@ -895,15 +876,6 @@ pub unsafe fn ee_ge_rast_add_screen(p: *mut EeGeRasterizer, screen: *mut c_void)
 pub unsafe fn ee_ge_rast_create_font_bitmap(p: *mut EeGeRasterizer, font: *mut c_void, screen: c_ulong) {
     // SAFETY: the caller's contract
     unsafe { EeGeRasterizer::op(p, EeGeRastOp::FontBitmapNew, 0, font as isize, screen as isize) };
-}
-
-/// `Deactivate()` (the base's).
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_rast_deactivate(p: *mut EeGeRasterizer) {
-    // SAFETY: the caller's contract
-    unsafe { EeGeRasterizer::deactivate(p) }
 }
 
 /// `GetScreenState(inScreen)`: the screen's record (`GERScreenState`'s layout), NULL past the screens.
@@ -1134,6 +1106,7 @@ pub unsafe fn ee_ge_rast_placed_pixel_size(
 ///
 /// # Safety
 /// `p` is live; `model` is a C++ model; the pointers are valid.
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn ee_ge_rast_model_visible(
     p: *mut EeGeRasterizer,
     model: *mut c_void,

@@ -429,7 +429,7 @@ pub mod owned {
 /// game's hosts are handed is unused by them, so it is the C++ object.
 pub mod made {
     use super::*;
-    use crate::ge::bmpobj::{ee_ge_bmp_destroy, EeGeBitmap};
+    use crate::ge::bmpobj::EeGeBitmap;
     use crate::ge::game_hosts::{ee_ge_game_bmp_new, ee_ge_game_text_new};
     use crate::ge::smallobj::{ee_ge_text_destroy, EeGeText};
     use ee_base::util::refcount::{ee_ref_kind, EeRefKind};
@@ -439,7 +439,7 @@ pub mod made {
         // SAFETY: a bitmap of [`ee_ge_bitmap_make`] whose last reference went
         unsafe {
             let b = Box::from_raw(object as *mut CppCounted);
-            ee_ge_bmp_destroy(b.rust as *mut EeGeBitmap);
+            crate::ge::bmpobj::EeGeBitmap::destroy(b.rust as *mut EeGeBitmap);
         }
     }
 
@@ -603,7 +603,7 @@ pub mod made {
         // SAFETY: from model_make_*
         unsafe {
             let b = Box::from_raw(object as *mut CppCounted);
-            crate::ge::modobj::ee_ge_mod_destroy(b.rust.cast());
+            crate::ge::modobj::EeGeModel::destroy(b.rust.cast());
         }
     }
 
@@ -657,7 +657,7 @@ pub mod made {
         // SAFETY: from texture_make*
         unsafe {
             let b = Box::from_raw(object as *mut CppCounted);
-            crate::ge::texobj_tex::ee_ge_tex_destroy(b.rust.cast());
+            crate::ge::texobj_tex::EeGeTexture::destroy(b.rust.cast());
         }
     }
 

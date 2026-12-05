@@ -681,7 +681,7 @@ fn run_sequence(seq: i32) {
     s.w = 1 + r(20) as c_long;
     s.h = 1 + r(20) as c_long;
     // SAFETY: the mesh is live
-    unsafe { ee_ge_tm_create_flat_mesh(m, s.w, s.h) };
+    unsafe { crate::ge::tmobj::EeGeTerrainMesh::create_flat_mesh(m, s.w, s.h) };
     trace(format!("flat {} {}", s.w, s.h));
     dump_state(&s);
     let space_map = r(4) == 0;
@@ -773,7 +773,7 @@ fn run_sequence(seq: i32) {
                 let period = 1 + r(100) as c_ulong;
                 let scale = f(0.5, 4.0);
                 // SAFETY: the set and the colours exist
-                unsafe { ee_ge_tm_set_global_water_state(m, set, col, period, scale) };
+                unsafe { crate::ge::tmobj::EeGeTerrainMesh::set_global_water_state(m, set, col, period, scale) };
                 // SAFETY: the mesh is live
                 let handle = unsafe { ee_ge_tm_texture_set(m, set) } as usize;
                 s.frames = W.with(|w| {
@@ -836,7 +836,7 @@ fn run_sequence(seq: i32) {
             15 | 16 => {
                 let (v, ortho) = make_viewport(&s);
                 // SAFETY: the mesh has rows
-                unsafe { ee_ge_tm_update_visible_terrain(m, &v, ortho) };
+                unsafe { crate::ge::tmobj::EeGeTerrainMesh::update_visible_terrain(m, &v, ortho) };
                 trace(format!("visible {}", ortho as i32));
                 dump_frame(&s);
                 dump_arrays(&s);
@@ -900,7 +900,7 @@ fn run_sequence(seq: i32) {
             let dt = r(400) as c_ulong;
             W.with(|w| w.borrow_mut().time += dt);
             // SAFETY: the mesh is live
-            unsafe { ee_ge_tm_update_water_animation(m) };
+            unsafe { crate::ge::tmobj::EeGeTerrainMesh::update_water_animation(m) };
             trace("wateranim".to_string());
             for k in 0..get(m, EeGeTmVal::WaterMaterialCount) {
                 trace(format!("watermat {k} {}", tex_id(material(m, true, k).texture as usize)));
@@ -909,7 +909,7 @@ fn run_sequence(seq: i32) {
     }
     dump_state(&s);
     // SAFETY: the mesh is freed once
-    unsafe { ee_ge_tm_destroy(m) };
+    unsafe { crate::ge::tmobj::EeGeTerrainMesh::destroy(m) };
     trace("end".to_string());
 }
 

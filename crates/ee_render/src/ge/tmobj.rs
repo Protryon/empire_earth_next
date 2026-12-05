@@ -1061,15 +1061,6 @@ pub unsafe fn ee_ge_tm_new(host: EeGeTmHostFn, owner: *mut c_void) -> *mut EeGeT
     unsafe { EeGeTerrainMesh::create(host, owner as usize) }
 }
 
-/// `~GETerrainMesh`.
-///
-/// # Safety
-/// `p` came from `ee_ge_tm_new` and is freed once.
-pub unsafe fn ee_ge_tm_destroy(p: *mut EeGeTerrainMesh) {
-    // SAFETY: the function's contract
-    unsafe { EeGeTerrainMesh::destroy(p) }
-}
-
 /// A scalar of the mesh (`unsigned long` values; 0 for the float ones).
 ///
 /// # Safety
@@ -1259,15 +1250,6 @@ pub unsafe fn ee_ge_tm_point_edit(p: *mut EeGeTerrainMesh, x: c_ulong, y: c_ulon
             _ => EeGeTerrainMesh::compute_vertex_normal(p, x, y),
         }
     }
-}
-
-/// `CreateFlatMesh(width, height)`.
-///
-/// # Safety
-/// `p` is live; the size makes at least one tile row.
-pub unsafe fn ee_ge_tm_create_flat_mesh(p: *mut EeGeTerrainMesh, width: c_long, height: c_long) {
-    // SAFETY: the function's contract
-    unsafe { EeGeTerrainMesh::create_flat_mesh(p, width, height) }
 }
 
 /// `GetMeshZ(x, y)`.
@@ -1467,21 +1449,6 @@ pub unsafe fn ee_ge_tm_set_color_table(p: *mut EeGeTerrainMesh, colors: *const [
     }
 }
 
-/// `SetGlobalWaterState(set, colors, period, scale)`.
-///
-/// # Safety
-/// `p` is live; the texture set and colour set exist.
-pub unsafe fn ee_ge_tm_set_global_water_state(
-    p: *mut EeGeTerrainMesh,
-    set: c_ulong,
-    colors: c_ulong,
-    period: c_ulong,
-    scale: f32,
-) {
-    // SAFETY: the function's contract
-    unsafe { EeGeTerrainMesh::set_global_water_state(p, set, colors, period, scale) }
-}
-
 /// `SetSpaceCliffTextures(textures)`.
 ///
 /// # Safety
@@ -1504,29 +1471,6 @@ pub unsafe fn ee_ge_tm_set_space_cliff_textures(p: *mut EeGeTerrainMesh, texture
 pub unsafe fn ee_ge_tm_update_fog_of_war(p: *mut EeGeTerrainMesh, all_visible: bool) {
     // SAFETY: the function's contract
     unsafe { (*p).update_fog_of_war(all_visible) }
-}
-
-/// `UpdateWaterAnimation()`.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_tm_update_water_animation(p: *mut EeGeTerrainMesh) {
-    // SAFETY: the function's contract
-    unsafe { EeGeTerrainMesh::update_water_animation(p) }
-}
-
-/// `UpdateVisibleTerrain(camera, viewport, width, height, screen, orthographic)` (the original read only the
-/// viewport and the projection).
-///
-/// # Safety
-/// `p` is live and has rows; `viewport` is valid.
-pub unsafe fn ee_ge_tm_update_visible_terrain(
-    p: *mut EeGeTerrainMesh,
-    viewport: *const GeViewport,
-    orthographic: bool,
-) {
-    // SAFETY: the function's contract
-    unsafe { EeGeTerrainMesh::update_visible_terrain(p, viewport, orthographic) }
 }
 
 /// `Load(major, minor, file)`.

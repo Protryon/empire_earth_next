@@ -239,7 +239,7 @@ impl ManagerHost for Objects {
 
 /// A load-time effect of a saved kind (the original's Load switch: `effect_kinds.rs`; null for a kind without one).
 fn new_loaded(kind: u32) -> EffectPtr {
-    if !crate::gfx::effect_kinds::ee_gfx_effect_loadable(kind as i32) {
+    if !crate::gfx::effect_kinds::loadable(kind as i32) {
         return std::ptr::null_mut();
     }
     let e = obj::ee_gfx_effect_new();
@@ -279,7 +279,11 @@ extern "C" fn damaged_destroy(_context: *mut c_void, handle: u32) {
 fn step(e: EffectPtr) -> i32 {
     // SAFETY: a live effect's record
     if unsafe { (*(*e).record).kind } != obj::kind::DAMAGED {
-        return obj::ee_gfx_effect_call(e, crate::gfx::effect_rising::EeGfxEffect3DOp::Step, std::ptr::null_mut());
+        return crate::gfx::effect_obj::ee_gfx_effect_call_arg(
+            e,
+            crate::gfx::effect_rising::EeGfxEffect3DOp::Step,
+            std::ptr::null_mut(),
+        );
     }
     let tick = (mworld().damaged_tick)(e);
     let host = crate::gfx::ffi_effect::EeGfxDamagedHost {
@@ -633,13 +637,7 @@ fn capture_states(m: *mut EeGfxEffectManager) {
     let bytes = memory_bytes(&file);
     (w.memory_file_free)(file.context);
     let hash = fnv(FNV_START, &bytes);
-    let words = [
-        crate::gfx::ffi_effect::ee_gfx_effect_random_seed(),
-        count,
-        bytes.len() as u32,
-        hash as u32,
-        (hash >> 32) as u32,
-    ];
+    let words = [crate::gfx::effect_state::random_seed(), count, bytes.len() as u32, hash as u32, (hash >> 32) as u32];
     commit(EFST, &words, &[]);
 }
 

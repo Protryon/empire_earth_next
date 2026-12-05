@@ -18,8 +18,8 @@ use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeTransformation, GeV
 use ee_base::math::um;
 use ee_render::ge::tmobj::{
     ee_ge_tm_closest_tile_line, ee_ge_tm_closest_tile_point, ee_ge_tm_get, ee_ge_tm_is_valid, ee_ge_tm_mesh_z,
-    ee_ge_tm_register_color_set_out, ee_ge_tm_register_texture_set_out, ee_ge_tm_set_color_table,
-    ee_ge_tm_set_global_water_state, ee_ge_tm_tile, ee_ge_tm_tile_edit, EeGeTerrainMesh, EeGeTmVal,
+    ee_ge_tm_register_color_set_out, ee_ge_tm_register_texture_set_out, ee_ge_tm_set_color_table, ee_ge_tm_tile,
+    ee_ge_tm_tile_edit, EeGeTerrainMesh, EeGeTmVal,
 };
 use ee_render::ge::tmobj::{ee_ge_tm_is_space_tile, ee_ge_tm_point, ee_ge_tm_point_edit};
 use ee_render::gfx::effect_obj::{ee_gfx_effect_regions_free, ee_gfx_effect_regions_new};
@@ -901,7 +901,13 @@ pub fn ee_gamecpp_map_register_terrain_sets(map: *mut c_void) {
     let level = -(rts(m).mF1955F4 * (crate::gamecpp::records::terrain(water).mWaterDepth as f64 as f32));
     // SAFETY: the map's mesh and the colours
     unsafe {
-        ee_ge_tm_set_global_water_state(mesh(m), water_set, color_set as c_ulong, period as c_ulong, level);
+        ee_render::ge::tmobj::EeGeTerrainMesh::set_global_water_state(
+            mesh(m),
+            water_set,
+            color_set as c_ulong,
+            period as c_ulong,
+            level,
+        );
         ee_ge_tm_set_color_table(mesh(m), colors.as_ptr(), colors.len());
     }
 }

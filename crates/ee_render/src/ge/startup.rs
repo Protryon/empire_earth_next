@@ -24,7 +24,7 @@ mod direct {
     use std::ffi::{c_long, c_ulong, c_void};
 
     use crate::dx7::rastobj::{ee_dx7r_deactivate, EeDx7Rasterizer};
-    use crate::ge::rastobj::{ee_ge_rast_activate, ee_ge_rast_get, EeGeRastVal, EeGeRasterizer};
+    use crate::ge::rastobj::{ee_ge_rast_get, EeGeRastVal, EeGeRasterizer};
 
     extern "C" {
         /// The fonts built into the program (src/Platform/Common/PlatFontData.c).
@@ -78,7 +78,7 @@ mod direct {
 
     pub fn activate(rasterizer: *mut c_void) -> c_long {
         // SAFETY: the rasterizer's Rust object
-        unsafe { ee_ge_rast_activate(of(rasterizer).rust) as c_long }
+        unsafe { crate::ge::rastobj::EeGeRasterizer::activate(of(rasterizer).rust) as c_long }
     }
 
     pub fn screen_count(rasterizer: *mut c_void) -> c_ulong {

@@ -5,37 +5,8 @@
 use std::ffi::c_ulong;
 
 use crate::ge::pixel;
-use crate::ge::texture;
 
 /// `GEPackColor(format, color, alpha)` with the colour's channels.
 pub fn ee_ge_pack_color_float(format: c_ulong, red: f32, green: f32, blue: f32, alpha: f32) -> c_ulong {
     pixel::pack_float(format, red, green, blue, alpha)
-}
-
-/// `GEUnpackRed`.
-pub fn ee_ge_unpack_red(format: c_ulong, color: c_ulong) -> u8 {
-    pixel::unpack_red(format, color)
-}
-
-/// `GEUnpackGreen`.
-pub fn ee_ge_unpack_green(format: c_ulong, color: c_ulong) -> u8 {
-    pixel::unpack_green(format, color)
-}
-
-/// `GEUnpackBlue`.
-pub fn ee_ge_unpack_blue(format: c_ulong, color: c_ulong) -> u8 {
-    pixel::unpack_blue(format, color)
-}
-
-/// `GEMaterial::SizeOf` from the C++'s sizes.
-pub fn ee_ge_material_size_of(
-    object_size: usize,
-    string_size: usize,
-    name_size: c_ulong,
-    screen_count: c_ulong,
-    pointer_size: usize,
-    lod_count: c_ulong,
-    ulong_size: usize,
-) -> c_ulong {
-    texture::material_size_of(object_size, string_size, name_size, screen_count, pointer_size, lod_count, ulong_size)
 }

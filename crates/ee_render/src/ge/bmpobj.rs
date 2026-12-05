@@ -458,19 +458,10 @@ pub type EeGeBmpQuad = [*mut c_void; 4];
 /// `GEBitmap()`.
 ///
 /// # Safety
-/// `host` serves `owner` until `ee_ge_bmp_destroy`.
+/// `host` serves `owner` until `crate::ge::bmpobj::EeGeBitmap::destroy`.
 pub unsafe fn ee_ge_bmp_new(host: EeGeBmpHostFn, owner: *mut c_void) -> *mut EeGeBitmap {
     // SAFETY: the caller's contract
     unsafe { EeGeBitmap::create(host, owner as usize) }
-}
-
-/// `~GEBitmap`.
-///
-/// # Safety
-/// `p` is live (freed).
-pub unsafe fn ee_ge_bmp_destroy(p: *mut EeGeBitmap) {
-    // SAFETY: the caller's contract
-    unsafe { EeGeBitmap::destroy(p) }
 }
 
 /// `ComputeStretchedCoordsAndScale(texture, source, destination, screen)`.

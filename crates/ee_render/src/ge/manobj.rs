@@ -202,9 +202,9 @@ pub(crate) unsafe fn direct_op(
             EeGeManOp::ModelSetSub => {
                 crate::ge::modobj::ee_ge_mod_set_sub_model(cppobj::counted(obj), a as *mut c_void, b as c_ulong)
             }
-            EeGeManOp::ModelSizeOf => return Some(crate::ge::modobj::ee_ge_mod_size_of(cppobj::counted(obj)) as isize),
+            EeGeManOp::ModelSizeOf => return Some(crate::ge::modobj::EeGeModel::size_of(cppobj::counted(obj)) as isize),
             EeGeManOp::ModelVerify => {
-                crate::ge::modobj::ee_ge_mod_verify(cppobj::counted(obj));
+                crate::ge::modobj::EeGeModel::verify(cppobj::counted(obj));
             }
             EeGeManOp::ModelStoreLoaded => {
                 return Some(crate::ge::modobj::ee_ge_mod_store_loaded(

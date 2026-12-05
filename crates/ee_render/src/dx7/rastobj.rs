@@ -13,10 +13,10 @@ use core::ffi::{c_char, c_ulong, c_void};
 use std::sync::Mutex;
 
 use crate::ge::rastobj::{
-    ee_ge_rast_add_screen, ee_ge_rast_color, ee_ge_rast_deactivate, ee_ge_rast_get, ee_ge_rast_screen,
-    ee_ge_rast_screen_set, ee_ge_rast_set, ee_ge_rast_set_active, ee_ge_rast_set_ambient_color,
-    ee_ge_rast_set_ambient_intensity, ee_ge_rast_set_blending, ee_ge_rast_set_fog_color, ee_ge_rast_set_fog_range,
-    ee_ge_rast_set_viewport, EeGeRastColor, EeGeRastScreen, EeGeRastState, EeGeRastVal, EeGeRasterizer,
+    ee_ge_rast_add_screen, ee_ge_rast_color, ee_ge_rast_get, ee_ge_rast_screen, ee_ge_rast_screen_set, ee_ge_rast_set,
+    ee_ge_rast_set_active, ee_ge_rast_set_ambient_color, ee_ge_rast_set_ambient_intensity, ee_ge_rast_set_blending,
+    ee_ge_rast_set_fog_color, ee_ge_rast_set_fog_range, ee_ge_rast_set_viewport, EeGeRastColor, EeGeRastScreen,
+    EeGeRastState, EeGeRastVal, EeGeRasterizer,
 };
 use crate::ge::viewport::GeViewport;
 
@@ -240,7 +240,7 @@ impl EeDx7Rasterizer {
         }
         if !cfg!(test) {
             use crate::ge::cppobj;
-            use crate::ge::texobj_tex::{ee_ge_tex_get, ee_ge_tex_promote, ee_ge_tex_set, ee_ge_tex_stage, EeGeTexVal};
+            use crate::ge::texobj_tex::{ee_ge_tex_get, ee_ge_tex_stage, EeGeTexVal};
             use ee_base::ts::{ee_ts_section_enter, ee_ts_section_leave, EeTsSection};
             // SAFETY (every use): a texture operation's object is a live GETexture
             let texture = || unsafe { cppobj::counted::<crate::ge::texobj_tex::EeGeTexture>(obj as usize) };
@@ -256,14 +256,14 @@ impl EeDx7Rasterizer {
                 }
                 EeDx7RastOp::TexturePromote => {
                     // SAFETY: as above
-                    unsafe { ee_ge_tex_promote(texture()) };
+                    unsafe { crate::ge::texobj_tex::EeGeTexture::promote(texture()) };
                     return 0;
                 }
                 // SAFETY: as above
                 EeDx7RastOp::TextureStage => return unsafe { ee_ge_tex_stage(texture()) } as isize,
                 EeDx7RastOp::TextureValidate => {
                     // SAFETY: as above
-                    unsafe { ee_ge_tex_set(texture(), EeGeTexVal::HasChanged, 0) };
+                    unsafe { crate::ge::texobj_tex::EeGeTexture::set(texture(), EeGeTexVal::HasChanged, 0) };
                     return 0;
                 }
                 EeDx7RastOp::LockEnter => {
@@ -570,7 +570,7 @@ impl EeDx7Rasterizer {
             for s in std::mem::take(&mut rs(p).screens) {
                 drop(Box::from_raw(s));
             }
-            ee_ge_rast_deactivate(rs(p).base);
+            crate::ge::rastobj::EeGeRasterizer::deactivate(rs(p).base);
         }
     }
 
@@ -602,24 +602,6 @@ impl EeDx7Rasterizer {
     pub unsafe fn end_scene(p: *mut Self, screen: c_ulong) -> i32 {
         // SAFETY: the caller's contract
         raster::end_scene(&mut RawGx, &mut RawHost, unsafe { Self::device(p, screen) })
-    }
-
-    /// `CanDoCurrentState`: the texture, then whether the device validates the state in one pass.
-    ///
-    /// # Safety
-    /// As `begin_scene`.
-    pub unsafe fn can_do_current_state(p: *mut Self, texture: H, screen: c_ulong) -> bool {
-        // SAFETY: the caller's contract
-        unsafe {
-            Self::set_texture(p, texture, screen);
-            let (error, _) = RawGx.device_validate(Self::device(p, screen));
-            if error == GX_OK {
-                true
-            } else {
-                RawHost.record_native_error(error);
-                false
-            }
-        }
     }
 
     /// `Clear`.
@@ -1378,16 +1360,6 @@ pub unsafe fn ee_dx7r_new_direct(
     }
 }
 
-pub unsafe fn ee_dx7r_destroy(p: *mut EeDx7Rasterizer) {
-    // SAFETY: the caller's contract
-    unsafe { EeDx7Rasterizer::destroy(p) }
-}
-
-pub unsafe fn ee_dx7r_activate_rasterizer(p: *mut EeDx7Rasterizer) -> i32 {
-    // SAFETY: the caller's contract
-    unsafe { EeDx7Rasterizer::activate_rasterizer(p) }
-}
-
 /// `ActivateScreen`: `width`, `height` are the window's.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn ee_dx7r_activate_screen(
@@ -1412,16 +1384,6 @@ pub unsafe fn ee_dx7r_deactivate(p: *mut EeDx7Rasterizer) -> i32 {
     // SAFETY: the caller's contract
     unsafe { EeDx7Rasterizer::deactivate(p) };
     K_OK
-}
-
-pub unsafe fn ee_dx7r_begin_scene(p: *mut EeDx7Rasterizer, target: *mut c_void, screen: c_ulong) -> i32 {
-    // SAFETY: the caller's contract
-    unsafe { EeDx7Rasterizer::begin_scene(p, target, screen) }
-}
-
-pub unsafe fn ee_dx7r_end_scene(p: *mut EeDx7Rasterizer, screen: c_ulong) -> i32 {
-    // SAFETY: the caller's contract
-    unsafe { EeDx7Rasterizer::end_scene(p, screen) }
 }
 
 /// `Clear` (`color` a `GEColor`) or, `color` NULL, `ClearZBuffer` to `z`; `rect` is left, top, right, bottom.
@@ -1480,16 +1442,6 @@ pub unsafe fn ee_dx7r_add_light(
         *out_index = index as c_ulong;
         result
     }
-}
-
-pub unsafe fn ee_dx7r_update_light(p: *mut EeDx7Rasterizer, index: u32, light: *mut c_void, screen: c_ulong) -> i32 {
-    // SAFETY: the caller's contract
-    unsafe { EeDx7Rasterizer::update_light(p, index, light, screen) }
-}
-
-pub unsafe fn ee_dx7r_remove_all_lights(p: *mut EeDx7Rasterizer, screen: c_ulong) -> i32 {
-    // SAFETY: the caller's contract
-    unsafe { EeDx7Rasterizer::remove_all_lights(p, screen) }
 }
 
 pub unsafe fn ee_dx7r_set(p: *mut EeDx7Rasterizer, which: EeDx7RastSet, value: c_ulong, screen: c_ulong) {

@@ -7,9 +7,7 @@
 use core::ffi::{c_char, c_long, c_ulong, c_void};
 
 use ee_render::dx7::api::SurfaceDescription;
-use ee_render::dx7::rastobj::{
-    ee_dx7r_begin_scene, ee_dx7r_clear, ee_dx7r_end_scene, ee_dx7r_set_float, ee_dx7r_show_scene, EeDx7Rasterizer,
-};
+use ee_render::dx7::rastobj::{ee_dx7r_clear, ee_dx7r_set_float, ee_dx7r_show_scene, EeDx7Rasterizer};
 use ee_render::dx7::scrobj::{
     ee_dx7sc_create_surface, ee_dx7sc_current_mode, ee_dx7sc_flag, ee_dx7sc_restore_all, EeDx7Screen,
 };
@@ -103,15 +101,18 @@ pub fn raster_clear_rect(rasterizer: usize, right: f32, bottom: f32, screen: c_u
     // SAFETY: the live DX7 rasterizer
     unsafe { ee_dx7r_clear(dx7r(rasterizer), &rect, &BLACK, 0.0, screen) };
 }
-/// `ee_dx7r_begin_scene(mDX7, inSurface, inScreen)`.
+/// `ee_render::dx7::rastobj::EeDx7Rasterizer::begin_scene(mDX7, inSurface, inScreen)`.
 pub fn raster_begin(rasterizer: usize, surface: usize, screen: c_ulong) -> c_long {
     // SAFETY: the live DX7 rasterizer and target
-    unsafe { ee_dx7r_begin_scene(dx7r(rasterizer), surface as *mut c_void, screen) as c_long }
+    unsafe {
+        ee_render::dx7::rastobj::EeDx7Rasterizer::begin_scene(dx7r(rasterizer), surface as *mut c_void, screen)
+            as c_long
+    }
 }
-/// `ee_dx7r_end_scene(mDX7, inScreen)`.
+/// `ee_render::dx7::rastobj::EeDx7Rasterizer::end_scene(mDX7, inScreen)`.
 pub fn raster_end(rasterizer: usize, screen: c_ulong) -> c_long {
     // SAFETY: the live DX7 rasterizer
-    unsafe { ee_dx7r_end_scene(dx7r(rasterizer), screen) as c_long }
+    unsafe { ee_render::dx7::rastobj::EeDx7Rasterizer::end_scene(dx7r(rasterizer), screen) as c_long }
 }
 /// `ShowScene(inScreen)`.
 pub fn raster_show(rasterizer: usize, screen: c_ulong) -> c_long {

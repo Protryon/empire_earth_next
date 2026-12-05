@@ -198,7 +198,7 @@ pub(crate) unsafe fn tex_direct(op: EeGeManOp, obj: usize, a: isize, b: isize) -
     // SAFETY (every use): the caller's contract
     let t = || unsafe { cppobj::counted::<EeGeTexture>(obj) };
     let get = |v: EeGeTexVal| unsafe { tex::ee_ge_tex_get(t(), v) };
-    let set = |v: EeGeTexVal, value: isize| unsafe { tex::ee_ge_tex_set(t(), v, value) };
+    let set = |v: EeGeTexVal, value: isize| unsafe { crate::ge::texobj_tex::EeGeTexture::set(t(), v, value) };
     Some(match op {
         // the host's TexGet: bools 0 or 1, long sign-extended, unsigned long zero-extended
         O::TexGet => match tex_field(a)? {
@@ -258,7 +258,7 @@ pub(crate) unsafe fn tex_direct(op: EeGeManOp, obj: usize, a: isize, b: isize) -
         }
         O::TexSetLogicalShift => {
             // SAFETY: a live texture
-            unsafe { tex::ee_ge_tex_set_logical_shift(t(), a as c_ulong) };
+            unsafe { crate::ge::texobj_tex::EeGeTexture::set_logical_shift(t(), a as c_ulong) };
             0
         }
         // SAFETY (the arms below): a live texture
@@ -283,7 +283,7 @@ pub(crate) unsafe fn tex_direct(op: EeGeManOp, obj: usize, a: isize, b: isize) -
             0
         }
         O::TexRecreate => unsafe { tex::ee_ge_tex_recreate(t(), a as *mut c_void) as isize },
-        O::TexAllocatedSize => unsafe { tex::ee_ge_tex_allocated_size(t()) as isize },
+        O::TexAllocatedSize => unsafe { crate::ge::texobj_tex::EeGeTexture::allocated_size(t()) as isize },
         O::TexLoad => {
             // SAFETY: a is the manager's own EeGeTexLoad
             let l = unsafe { *(a as *const EeGeTexLoad) };

@@ -33,7 +33,6 @@ use ee_render::ge::cppobj::{counted, plain, surface_logical_size};
 use ee_render::ge::texobj::{ee_ge_texman_load, ee_ge_texman_reload, EeGeTextureDescription, EeGeTextureManager};
 use ee_render::ge::texobj_tex::{ee_ge_tex_get, ee_ge_tex_set_frame, EeGeTexVal, EeGeTexture};
 use ee_render::ge::texset::{ee_ge_tset_set, EeGeTextureSet};
-use ee_render::ge::texture_ffi::{ee_ge_unpack_blue, ee_ge_unpack_green, ee_ge_unpack_red};
 use ee_render::ge::tmobj::{ee_ge_tm_texture_set, EeGeTerrainMesh};
 
 use super::db_text::{file_close, file_open_read, file_read};
@@ -1226,9 +1225,9 @@ pub fn ee_gamecpp_db_colors_load() -> c_long {
             let pixel = unsafe { *pixels.add(((i / 16) * row_length + (i % 16)) as usize) } as c_ulong;
             let color = Box::new(EeGameTerrainColor {
                 mColor: GeColor {
-                    red: ee_ge_unpack_red(0, pixel) as f32 * DC_COLOR_SCALE,
-                    green: ee_ge_unpack_green(DC_A8R8G8B8, pixel) as f32 * DC_COLOR_SCALE,
-                    blue: ee_ge_unpack_blue(0, pixel) as f32 * DC_COLOR_SCALE,
+                    red: ee_render::ge::pixel::unpack_red(0, pixel) as f32 * DC_COLOR_SCALE,
+                    green: ee_render::ge::pixel::unpack_green(DC_A8R8G8B8, pixel) as f32 * DC_COLOR_SCALE,
+                    blue: ee_render::ge::pixel::unpack_blue(0, pixel) as f32 * DC_COLOR_SCALE,
                 },
             });
             terrain_colors().set(i as usize, Box::into_raw(color) as *mut c_void);

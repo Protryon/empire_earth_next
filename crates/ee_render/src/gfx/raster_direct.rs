@@ -19,9 +19,8 @@ use crate::dx7::rastobj::{
 };
 use crate::ge::cppobj;
 use crate::ge::modobj::{
-    ee_ge_mod_compute_bounding_volumes, ee_ge_mod_compute_normals, ee_ge_mod_dereference, ee_ge_mod_get,
-    ee_ge_mod_prepare_transforms, ee_ge_mod_ptr, ee_ge_mod_set_current_frame, ee_ge_mod_set_fractional,
-    ee_ge_mod_set_graphics_scale, ee_ge_mod_set_next_frame, ee_ge_mod_set_opacity, ee_ge_mod_set_texture,
+    ee_ge_mod_compute_bounding_volumes, ee_ge_mod_dereference, ee_ge_mod_get, ee_ge_mod_prepare_transforms,
+    ee_ge_mod_ptr, ee_ge_mod_set_current_frame, ee_ge_mod_set_graphics_scale, ee_ge_mod_set_texture,
     ee_ge_mod_set_transform, EeGeModPtr, EeGeModVal, EeGeModXf, EeGeModel,
 };
 use crate::ge::rastobj::{
@@ -120,7 +119,7 @@ pub(crate) fn set_vertex_point(m: EeGfxModel, index: u32, p: &Ge3DPoint) {
 
 pub(crate) fn opacity(m: EeGfxModel, opacity: f32) {
     // SAFETY: a live model
-    unsafe { ee_ge_mod_set_opacity(model(m), opacity) }
+    unsafe { crate::ge::modobj::EeGeModel::set_opacity(model(m), opacity) }
 }
 
 pub(crate) fn transform(m: EeGfxModel, t: &GeTransformation) {
@@ -157,8 +156,8 @@ pub(crate) fn frame(m: EeGfxModel, frame: u32) {
 pub(crate) fn tween(m: EeGfxModel, next: u32, fraction: f32) {
     // SAFETY: a live model
     unsafe {
-        ee_ge_mod_set_next_frame(model(m), next as c_ulong);
-        ee_ge_mod_set_fractional(model(m), fraction);
+        crate::ge::modobj::EeGeModel::set_next_frame(model(m), next as c_ulong);
+        crate::ge::modobj::EeGeModel::set_fractional(model(m), fraction);
     }
 }
 
@@ -169,7 +168,7 @@ pub(crate) fn bounds(m: EeGfxModel) {
 
 pub(crate) fn normals(m: EeGfxModel) {
     // SAFETY: a live model
-    unsafe { ee_ge_mod_compute_normals(model(m)) }
+    unsafe { crate::ge::modobj::EeGeModel::compute_normals(model(m)) }
 }
 
 pub(crate) fn reference(m: EeGfxModel) {

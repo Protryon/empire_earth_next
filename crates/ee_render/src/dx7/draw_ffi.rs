@@ -845,6 +845,7 @@ pub unsafe fn ee_dx7r_text_bounds(text: Handle, clip: *const TextRect, out: *mut
 
 /// `DX7DrawTextPlat` (the `GXSurface::DrawText` callback) of a `GEText*`. `target` is the `PlatFontTarget*`. Returns false when the
 /// font has no OS font.
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn ee_dx7r_text_draw(
     text: Handle,
     clip: *const TextRect,

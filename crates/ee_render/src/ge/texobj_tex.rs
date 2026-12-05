@@ -159,7 +159,7 @@ pub enum EeGeTexOp {
 pub type EeGeTexHostFn =
     unsafe extern "C" fn(owner: *mut c_void, op: EeGeTexOp, obj: *mut c_void, a: isize, b: isize, c: isize) -> isize;
 
-/// A field the header's accessors read or write (`ee_ge_tex_get` / `ee_ge_tex_set`). The `Frame...` ones are the
+/// A field the header's accessors read or write (`ee_ge_tex_get` / `crate::ge::texobj_tex::EeGeTexture::set`). The `Frame...` ones are the
 /// current frame's texture's (`mFrameTexture->m...`), the others this texture's own.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -277,7 +277,7 @@ unsafe fn surface_op(op: EeGeTexOp, obj: usize, a: isize, b: isize) -> Option<is
     unsafe {
         Some(match op {
             EeGeTexOp::SurfParentScreen => ee_dx7sf_parent(s()) as isize,
-            EeGeTexOp::SurfAllocatedSize => ee_dx7sf_allocated_size(s()) as isize,
+            EeGeTexOp::SurfAllocatedSize => crate::dx7::surfobj::EeDx7Surface::allocated_size(s()) as isize,
             EeGeTexOp::SurfLock => ee_dx7sf_lock(s()) as isize,
             EeGeTexOp::SurfUnlock => ee_dx7sf_unlock(s()) as isize,
             EeGeTexOp::SurfMemory => ee_dx7sf_memory(s()) as isize,
@@ -1173,7 +1173,7 @@ impl EeGeTexture {
 /// `GETexture::GETexture(manager)`: the object of the C++ texture `owner`.
 ///
 /// # Safety
-/// `host` serves `owner` until `ee_ge_tex_destroy`.
+/// `host` serves `owner` until `crate::ge::texobj_tex::EeGeTexture::destroy`.
 pub unsafe fn ee_ge_tex_new(host: EeGeTexHostFn, owner: *mut c_void, manager: *mut c_void) -> *mut EeGeTexture {
     RASTERIZER.store(crate::ge::rastobj::ee_ge_rast_active() as usize, std::sync::atomic::Ordering::SeqCst);
     let p = EeGeTexture::create(host, owner as usize, manager as usize);
@@ -1201,15 +1201,6 @@ pub unsafe fn ee_ge_tex_new_on_surface(
     }
 }
 
-/// `~GETexture`: the releases, then the object freed.
-///
-/// # Safety
-/// `p` is live; it is freed.
-pub unsafe fn ee_ge_tex_destroy(p: *mut EeGeTexture) {
-    // SAFETY: the caller's contract
-    unsafe { EeGeTexture::destroy(p) }
-}
-
 /// `Dereference`.
 ///
 /// # Safety
@@ -1217,15 +1208,6 @@ pub unsafe fn ee_ge_tex_destroy(p: *mut EeGeTexture) {
 pub unsafe fn ee_ge_tex_dereference(p: *mut EeGeTexture) {
     // SAFETY: the caller's contract
     unsafe { EeGeTexture::dereference(p) }
-}
-
-/// `GetAllocatedSize`.
-///
-/// # Safety
-/// `p` is live with a surface.
-pub unsafe fn ee_ge_tex_allocated_size(p: *mut EeGeTexture) -> c_ulong {
-    // SAFETY: the caller's contract
-    unsafe { EeGeTexture::allocated_size(p) }
 }
 
 /// `Load(file, description, screen, create_mipmaps, drop, frame_format)`.
@@ -1264,15 +1246,6 @@ pub unsafe fn ee_ge_tex_recreate(p: *mut EeGeTexture, screen: *mut c_void) -> c_
     unsafe { EeGeTexture::recreate(p, screen as usize) }
 }
 
-/// `SetLogicalShift(shift)`.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_tex_set_logical_shift(p: *mut EeGeTexture, shift: c_ulong) {
-    // SAFETY: the caller's contract
-    unsafe { EeGeTexture::set_logical_shift(p, shift) }
-}
-
 /// `SetStageAlphaMode` .. `SetStageTextureAddressingMode`.
 ///
 /// # Safety
@@ -1309,15 +1282,6 @@ pub unsafe fn ee_ge_tex_set_frame(p: *mut EeGeTexture, frame: c_ulong) {
     unsafe { EeGeTexture::set_frame(p, frame) }
 }
 
-/// `Promote`.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_tex_promote(p: *mut EeGeTexture) -> c_long {
-    // SAFETY: the caller's contract
-    unsafe { EeGeTexture::promote(p) }
-}
-
 /// A field (the header's accessors).
 ///
 /// # Safety
@@ -1325,15 +1289,6 @@ pub unsafe fn ee_ge_tex_promote(p: *mut EeGeTexture) -> c_long {
 pub unsafe fn ee_ge_tex_get(p: *mut EeGeTexture, field: EeGeTexVal) -> isize {
     // SAFETY: the caller's contract
     unsafe { EeGeTexture::get(p, field) }
-}
-
-/// A field set (the header's setters).
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_tex_set(p: *mut EeGeTexture, field: EeGeTexVal, value: isize) {
-    // SAFETY: the caller's contract
-    unsafe { EeGeTexture::set(p, field, value) }
 }
 
 /// `GetStage()`: the stage inside the object.

@@ -11,7 +11,7 @@ use crate::gfx::effect_store::EffectStore;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::farm::FarmTerrain;
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, Mesh};
-use crate::gfx::volcano::{self, EeGfxVolcanoArea, EeGfxVolcanoBuilt, EeGfxVolcanoSizes, VolcanoTerrain};
+use crate::gfx::volcano::{self, EeGfxVolcanoArea, EeGfxVolcanoBuilt, VolcanoTerrain};
 
 /// A slice over `count` elements at `p` (empty for a null pointer or a zero count).
 ///
@@ -92,11 +92,6 @@ impl VolcanoTerrain for CppVolcanoTerrain {
     }
 }
 
-/// The volcano mesh's sizes for an area `width` wide.
-pub fn ee_gfx_volcano_sizes(width: f32) -> EeGfxVolcanoSizes {
-    volcano::sizes(width)
-}
-
 /// `EEE3DVolcano::BuildModel`'s image: `pixels` is the locked image, `row` pixels a row (19 rows of at least 19),
 /// into `colors` and `heights` (`mHeights`; `count` each) of a mesh `side` vertices a side; returns the writes
 /// dropped.
@@ -126,6 +121,7 @@ pub unsafe fn ee_gfx_volcano_image(
 ///
 /// # Safety
 /// `area` is valid; the arrays hold their counts (or are null).
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn ee_gfx_volcano_build(
     area: *const EeGfxVolcanoArea,
     colors: *const EeGfxColor,

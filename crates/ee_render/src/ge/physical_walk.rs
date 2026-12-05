@@ -12,7 +12,7 @@
 use std::ffi::{c_ulong, c_void};
 
 use crate::ge::cppobj;
-use crate::ge::modobj::{ee_ge_mod_get, ee_ge_mod_polygon_count, ee_ge_mod_ptr, EeGeModPtr, EeGeModVal, EeGeModel};
+use crate::ge::modobj::{ee_ge_mod_get, ee_ge_mod_ptr, EeGeModPtr, EeGeModVal, EeGeModel};
 use crate::ge::physical::{line_hits_triangle, triangle_box};
 use crate::ge::smallobj::{ee_ge_mat_get, EeGeMat, EeGeMatField};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeBoundingBox, GeTransformation};
@@ -451,7 +451,7 @@ impl Models for GameModels {
         unsafe { ee_ge_mod_get(model_obj(m), EeGeModVal::LodCount) as c_ulong }
     }
     fn polygon_count(&self, m: Self::M, lod: c_ulong) -> c_ulong {
-        unsafe { ee_ge_mod_polygon_count(model_obj(m), lod) }
+        unsafe { crate::ge::modobj::EeGeModel::polygon_count_at(model_obj(m), lod) }
     }
     fn retry_line(
         &self,
