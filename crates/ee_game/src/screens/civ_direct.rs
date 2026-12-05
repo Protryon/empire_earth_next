@@ -11,7 +11,7 @@
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' `u32` stay)
 #![allow(clippy::unnecessary_cast)]
 
-use core::ffi::{c_char, c_long, c_ulong, c_void};
+use core::ffi::{c_long, c_ulong, c_void};
 
 use ee_ui::direct::{self, Cpp as UiCpp, Kind};
 use ee_ui::editobj::EeUiEditCall;
@@ -20,9 +20,7 @@ use ee_ui::listobj::{EeUiList, EeUiListCall};
 use ee_ui::managerobj::EeUiManagerCall;
 use ee_ui::obj::EeUiOp;
 
-use ee_audio::sound::managerobj::{
-    ee_sound_manager_load, ee_sound_manager_play, ee_sound_manager_unload, EeSoundManager,
-};
+use ee_audio::sound::managerobj::{ee_sound_manager_load, ee_sound_manager_play, ee_sound_manager_unload};
 use ee_base::math::types::Ge2DPoint;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::app::unit_sets::{ee_unit_sets_contains, ee_unit_sets_for_each, ee_unit_sets_get};
@@ -930,36 +928,33 @@ pub(crate) fn civf_multiplayer() -> bool {
 }
 
 /// `gSoundManager` (the UI manager's).
-fn sound_manager() -> *const EeSoundManager {
-    direct::manager_call(manager(), EeUiManagerCall::SoundManager, 0, 0, 0) as *const EeSoundManager
+fn sound_manager() -> usize {
+    direct::manager_call(manager(), EeUiManagerCall::SoundManager, 0, 0, 0) as usize
 }
 
 /// `gSoundManager->Load(name, 0, 1)`.
 pub(crate) fn cbh_sound_load(name: EeScreensShimText) -> u32 {
     let m = sound_manager();
-    if m.is_null() {
+    if m == 0 {
         return 0;
     }
     let name = direct::c_text(text(name));
-    // SAFETY: the live sound manager; a NUL-terminated name
-    unsafe { ee_sound_manager_load(m, name.as_ptr() as *const c_char, 0, 1) }
+    ee_sound_manager_load(m, name.strip_suffix(b"\0").unwrap_or(&name), 0, 1)
 }
 
 /// `gSoundManager->Unload(sound)`.
 pub(crate) fn cbh_sound_unload(sound: u32) {
     let m = sound_manager();
-    if !m.is_null() {
-        // SAFETY: the live sound manager
-        unsafe { ee_sound_manager_unload(m, sound) };
+    if m != 0 {
+        ee_sound_manager_unload(m, sound);
     }
 }
 
 /// `gSoundManager->Play(sound, 1.0f, 0.0f, 1.0f, false, NULL)`.
 pub(crate) fn cbh_sound_play(sound: u32) {
     let m = sound_manager();
-    if !m.is_null() {
-        // SAFETY: the live sound manager
-        unsafe { ee_sound_manager_play(m, sound, 1.0, 0.0, 1.0, false) };
+    if m != 0 {
+        ee_sound_manager_play(m, sound, 1.0, 0.0, 1.0, false);
     }
 }
 

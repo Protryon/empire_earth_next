@@ -6,7 +6,6 @@
 //! [`music::step`], and the whole text must come out the same.
 
 use std::collections::BTreeMap;
-use std::ffi::c_void;
 use std::fmt::Write;
 
 use crate::sound::conductor::Score;
@@ -31,7 +30,7 @@ struct Fake<'g> {
 }
 
 fn song_label(s: Option<Song>) -> usize {
-    s.map_or(0, |s| s.0 as usize)
+    s.map_or(0, |s| s.0)
 }
 
 impl<'g> Fake<'g> {
@@ -119,7 +118,7 @@ impl Host for Fake<'_> {
     fn random_song(&mut self, epoch: i32) -> Option<Song> {
         let a = self.answer(&format!("random_song {epoch}"));
         let k: usize = a.strip_prefix('M').unwrap().parse().unwrap();
-        Some(Song(k as *mut c_void))
+        Some(Song(k))
     }
     fn song_load(&mut self, s: Song) {
         let k = song_label(Some(s));
@@ -148,7 +147,7 @@ impl Host for Fake<'_> {
     }
     fn score(&mut self, id: i32) -> Option<Score> {
         match self.answer(&format!("get_score {id}")).as_str() {
-            "S" => Some(Score((id as isize + 1) as *mut c_void)),
+            "S" => Some(Score((id as isize + 1) as usize)),
             "none" => None,
             a => panic!("get_score {a}"),
         }

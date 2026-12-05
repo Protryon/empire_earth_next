@@ -9,6 +9,12 @@ pub mod imp;
 
 use std::sync::atomic::{AtomicI32, Ordering};
 
+/// Safe wrapper for `PlatGetLastError`.
+pub fn last_error() -> u32 {
+    // SAFETY: `PlatGetLastError` reads thread-local OS error state.
+    unsafe { imp::PlatGetLastError() }
+}
+
 /// Atomic increment of a 32-bit value -> the new value (a full memory barrier).
 ///
 /// # Safety

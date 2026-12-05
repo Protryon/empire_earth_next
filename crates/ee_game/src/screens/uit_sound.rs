@@ -6,7 +6,7 @@ use core::ffi::c_ulong;
 
 use ee_audio::sound::managerobj::{
     ee_sound_manager_master_volume, ee_sound_manager_play, ee_sound_manager_set_master_volume,
-    ee_sound_manager_stop_all_one_shots, EeSoundManager,
+    ee_sound_manager_stop_all_one_shots,
 };
 use ee_sim::game_ids::EESoundID;
 use ee_ui::buttonobj::EeUiButtonCall;
@@ -16,8 +16,8 @@ use ee_ui::direct;
 use crate::gamecpp::gameops_direct::sound_object_get;
 use crate::gamecpp::globals::get;
 
-fn manager() -> *const EeSoundManager {
-    get!(gSoundManager) as *const EeSoundManager
+fn manager() -> usize {
+    get!(gSoundManager) as usize
 }
 
 /// `gSoundManager->Play(EESoundObject::Get(id)->GetSampleID(), 1.0f, 0.0f, 1.0f, false, NULL)`.
@@ -25,8 +25,7 @@ fn play_object(id: u32) {
     let object = sound_object_get(0, &[id as i64], &[]) as usize;
     // SAFETY: a live sound object's member (the world layout's offset)
     let sample = unsafe { *((object + ee_sim::world::layout::layout().sound_sample_id as usize) as *const c_ulong) };
-    // SAFETY: the live sound manager
-    unsafe { ee_sound_manager_play(manager(), sample as u32, 1.0, 0.0, 1.0, false) };
+    ee_sound_manager_play(manager(), sample as u32, 1.0, 0.0, 1.0, false);
 }
 
 pub(crate) fn mf_play_sound(sound: i64) {
@@ -40,16 +39,13 @@ pub(crate) fn pt_sound() {
     play_object(EESoundID::kSoundButton1 as u32)
 }
 pub(crate) fn ug_stop_one_shots() {
-    // SAFETY: the live sound manager
-    unsafe { ee_sound_manager_stop_all_one_shots(manager()) };
+    ee_sound_manager_stop_all_one_shots(manager());
 }
 pub(crate) fn master_volume() -> f32 {
-    // SAFETY: the live sound manager
-    unsafe { ee_sound_manager_master_volume(manager()) }
+    ee_sound_manager_master_volume(manager())
 }
 pub(crate) fn ui_set_master_volume(volume: f32) {
-    // SAFETY: the live sound manager
-    unsafe { ee_sound_manager_set_master_volume(manager(), volume) };
+    ee_sound_manager_set_master_volume(manager(), volume);
 }
 /// `gSoundManager->SetMasterVolume(gMasterVolume)` (the preferences' sound volume).
 pub(crate) fn mf_master_volume() {

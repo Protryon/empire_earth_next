@@ -15,7 +15,6 @@ use std::os::raw::{c_long, c_ulong};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ee_audio::sound::managerobj::ee_sound_manager_node_set_parameters;
-use ee_audio::sound::objects::EeSoundNode;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 use ee_render::dx7::api::SurfaceDescription;
@@ -185,16 +184,9 @@ fn rain_sound_level(e: EffectPtr, sound: u64, volume: f32) {
     if unsafe { (*head(e).record).storm.elapsed } < EE_GFX_RAIN_FADE_TIME {
         v = EE_GFX_RAIN_FADE_SHARE * v;
     }
-    // SAFETY: gSoundManager (the Rust manager itself) and the effect's live sound node
-    unsafe {
-        ee_sound_manager_node_set_parameters(
-            super::globals::gSoundManager.cast(),
-            sound as *mut EeSoundNode,
-            v,
-            pan,
-            pitch,
-        )
-    };
+    // SAFETY: gSoundManager handle global
+    let sm = unsafe { super::globals::gSoundManager as usize };
+    ee_sound_manager_node_set_parameters(sm, sound as usize, v, pan, pitch);
 }
 
 // ---- the weather storms' map (EeGfxStormHost)

@@ -1068,38 +1068,39 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 ee_render::ge::texobj::ee_ge_texman_refresh_all(tm) as i64
             }
             O::ConductorSetChannelGroups => {
-                let mixer = *addr_of!(g::gConductor) as *mut ee_audio::sound::mixerobj::EeSoundMixer;
+                let mixer = *addr_of!(g::gConductor) as usize;
                 let c = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer);
                 ee_audio::sound::conductorobj::ee_sound_conductor_set_channel_group_count(c, a[0] as c_ulong as u32)
                     as i64
             }
             O::ConductorSetState => {
-                let mixer = *addr_of!(g::gConductor) as *mut ee_audio::sound::mixerobj::EeSoundMixer;
+                let mixer = *addr_of!(g::gConductor) as usize;
                 let c = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer);
                 ee_audio::sound::conductorobj::ee_sound_conductor_set_state(c, a[0] as c_long as u32) as i64
             }
             O::ConductorSetReverb => {
-                let mixer = *addr_of!(g::gConductor) as *mut ee_audio::sound::mixerobj::EeSoundMixer;
+                let mixer = *addr_of!(g::gConductor) as usize;
                 let c = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer);
                 ee_audio::sound::conductorobj::ee_sound_conductor_set_reverb(c, a[0] as c_long as u32);
                 0
             }
             O::ConductorSetVolumePref => {
-                let mixer = *addr_of!(g::gConductor) as *mut ee_audio::sound::mixerobj::EeSoundMixer;
+                let mixer = *addr_of!(g::gConductor) as usize;
                 let c = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer);
                 ee_audio::sound::conductorobj::ee_sound_conductor_set_volume(c, gobj::pref().mMusicVolume);
                 0
             }
             O::ConductorSetIntensity0 => {
-                let mixer = *addr_of!(g::gConductor) as *mut ee_audio::sound::mixerobj::EeSoundMixer;
+                let mixer = *addr_of!(g::gConductor) as usize;
                 let c = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer);
                 ee_audio::sound::conductorobj::ee_sound_conductor_set_intensity(c, 0, false);
                 0
             }
             O::ConductorSetMusicFolder => {
-                let mixer = *addr_of!(g::gConductor) as *mut ee_audio::sound::mixerobj::EeSoundMixer;
+                let mixer = *addr_of!(g::gConductor) as usize;
                 let c = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer);
-                let text = ee_base::ustring::ee_uwstring_text(super::wstr::state(p));
+                let text =
+                    core::ffi::CStr::from_ptr(ee_base::ustring::ee_uwstring_text(super::wstr::state(p))).to_bytes();
                 ee_audio::sound::conductorobj::ee_sound_conductor_set_music_folder(c, text) as i64
             }
             O::RunFsInitialize => {
@@ -1114,7 +1115,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::DuPlaySound => {
                 let s = &*(p as *const crate::preload_media::EeGameSound);
-                let sm = *addr_of!(g::gSoundManager) as *const ee_audio::sound::managerobj::EeSoundManager;
+                let sm = *addr_of!(g::gSoundManager) as usize;
                 ee_audio::sound::managerobj::ee_sound_manager_play(
                     sm,
                     s.members.mSampleID as u32,
@@ -1141,65 +1142,64 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 go.mSounds2[a[0] as usize] as usize as i64
             }
             O::DuNodeSample => {
-                let sm = *addr_of!(g::gSoundManager) as *const ee_audio::sound::managerobj::EeSoundManager;
-                ee_audio::sound::managerobj::ee_sound_manager_node_sample_id(sm, p as *mut _) as i64
+                let sm = *addr_of!(g::gSoundManager) as usize;
+                ee_audio::sound::managerobj::ee_sound_manager_node_sample_id(sm, p) as i64
             }
             O::DuNodeLooping => {
-                let sm = *addr_of!(g::gSoundManager) as *const ee_audio::sound::managerobj::EeSoundManager;
-                ee_audio::sound::managerobj::ee_sound_manager_node_is_looping(sm, p as *mut _) as i64
+                let sm = *addr_of!(g::gSoundManager) as usize;
+                ee_audio::sound::managerobj::ee_sound_manager_node_is_looping(sm, p) as i64
             }
             O::DuNodeSetParameters => {
-                let sm = *addr_of!(g::gSoundManager) as *const ee_audio::sound::managerobj::EeSoundManager;
-                ee_audio::sound::managerobj::ee_sound_manager_node_set_parameters(sm, p as *mut _, f[0], f[1], f[2]);
+                let sm = *addr_of!(g::gSoundManager) as usize;
+                ee_audio::sound::managerobj::ee_sound_manager_node_set_parameters(sm, p, f[0], f[1], f[2]);
                 0
             }
             O::DuNodeStop => {
-                let sm = *addr_of!(g::gSoundManager) as *const ee_audio::sound::managerobj::EeSoundManager;
-                ee_audio::sound::managerobj::ee_sound_manager_stop_node(sm, p as *mut _, a[0] != 0);
+                let sm = *addr_of!(g::gSoundManager) as usize;
+                ee_audio::sound::managerobj::ee_sound_manager_stop_node(sm, p, a[0] != 0);
                 0
             }
             // ---- Empire Earth.cpp (sound, graphics, mouse, db, archives)
             O::SoundSetPath => {
                 ee_audio::sound::managerobj::ee_sound_manager_set_path(
-                    (*addr_of!(g::gSoundManager)).cast(),
-                    *addr_of!(g::gDataPath),
+                    *addr_of!(g::gSoundManager) as usize,
+                    *addr_of!(g::gDataPath) as usize,
                 );
                 0
             }
             O::SoundSetMuted => {
                 ee_audio::sound::managerobj::ee_sound_manager_set_muted(
-                    (*addr_of!(g::gSoundManager)).cast(),
+                    *addr_of!(g::gSoundManager) as usize,
                     a[0] != 0,
                 );
                 0
             }
             O::NewSoundManager => {
                 *core::ptr::addr_of_mut!(g::gSoundManager) = ee_audio::sound::managerobj::ee_sound_manager_new(
-                    *addr_of!(g::gDataPath),
-                    (*addr_of!(g::gConductor)).cast(),
+                    *addr_of!(g::gDataPath) as usize,
+                    *addr_of!(g::gConductor) as usize,
                     50,
                     0,
-                )
-                .cast();
+                ) as *mut c_void;
                 0
             }
             O::SoundSetMaxChannels => {
                 ee_audio::sound::managerobj::ee_sound_manager_set_max_channels(
-                    (*addr_of!(g::gSoundManager)).cast(),
+                    *addr_of!(g::gSoundManager) as usize,
                     a[0] as c_ulong as u32,
                 );
                 0
             }
             O::SoundSetMasterVolumePref => {
                 ee_audio::sound::managerobj::ee_sound_manager_set_master_volume(
-                    (*addr_of!(g::gSoundManager)).cast(),
+                    *addr_of!(g::gSoundManager) as usize,
                     gobj::pref().mSoundVolume,
                 );
                 0
             }
             O::SoundSetCategoryPriority => {
                 ee_audio::sound::managerobj::ee_sound_manager_set_category_priority(
-                    (*addr_of!(g::gSoundManager)).cast(),
+                    *addr_of!(g::gSoundManager) as usize,
                     a[0] as c_ulong as u32,
                     a[1] as c_long as u32,
                 );
@@ -1207,7 +1207,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::SoundSetCategoryPercentage => {
                 ee_audio::sound::managerobj::ee_sound_manager_set_category_percentage(
-                    (*addr_of!(g::gSoundManager)).cast(),
+                    *addr_of!(g::gSoundManager) as usize,
                     a[0] as c_ulong as u32,
                     f[0],
                 );
@@ -1215,25 +1215,25 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::SoundSetLatency => {
                 ee_audio::sound::managerobj::ee_sound_manager_set_latency(
-                    (*addr_of!(g::gSoundManager)).cast(),
+                    *addr_of!(g::gSoundManager) as usize,
                     a[0] as c_ulong as u32,
                 );
                 0
             }
             O::SoundStopOneShots => {
-                ee_audio::sound::managerobj::ee_sound_manager_stop_all_one_shots((*addr_of!(g::gSoundManager)).cast());
+                ee_audio::sound::managerobj::ee_sound_manager_stop_all_one_shots(*addr_of!(g::gSoundManager) as usize);
                 0
             }
             O::SoundManagerDestroy => {
                 let sm = core::mem::replace(&mut *core::ptr::addr_of_mut!(g::gSoundManager), core::ptr::null_mut());
-                ee_audio::sound::managerobj::ee_sound_manager_free(sm.cast());
+                ee_audio::sound::managerobj::ee_sound_manager_free(sm as usize);
                 0
             }
             O::SoundPoolDump => 0,
             O::SoundLoad => {
-                let text = ee_ustring_text(wstr::narrow::state(p));
+                let text = core::ffi::CStr::from_ptr(ee_ustring_text(wstr::narrow::state(p))).to_bytes();
                 let r = ee_audio::sound::managerobj::ee_sound_manager_load(
-                    (*addr_of!(g::gSoundManager)).cast(),
+                    *addr_of!(g::gSoundManager) as usize,
                     text,
                     a[0] as c_ulong as u32,
                     1,
@@ -1246,7 +1246,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::SoundPlaySample => {
                 let r = ee_audio::sound::managerobj::ee_sound_manager_play(
-                    (*addr_of!(g::gSoundManager)).cast(),
+                    *addr_of!(g::gSoundManager) as usize,
                     a[0] as c_ulong as u32,
                     1.0,
                     0.0,
@@ -1261,7 +1261,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::SoundRegisterOneShot => {
                 ee_audio::sound::managerobj::ee_sound_manager_register_one_shot(
-                    (*addr_of!(g::gSoundManager)).cast(),
+                    *addr_of!(g::gSoundManager) as usize,
                     a[0] as c_ulong as u32,
                     a[1] as c_ulong as u32,
                 );
@@ -1400,7 +1400,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::SoundMaxChannels => {
-                ee_audio::sound::managerobj::ee_sound_manager_mixer_value((*addr_of!(g::gSoundManager)).cast(), 0)
+                ee_audio::sound::managerobj::ee_sound_manager_mixer_value(*addr_of!(g::gSoundManager) as usize, 0)
                     as i64
             }
             O::LogAfterGone => {
@@ -1436,7 +1436,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::MusicSetIntensity => {
                 let m = *addr_of!(g::gMusicManager);
-                ee_audio::sound::music_ffi::ee_music_request_intensity(m.cast(), a[0] as u32);
+                super::music_io::request_intensity(m, a[0] as u32);
                 let mem = m as *const super::music_io::EeGamecppMusicMembers;
                 ee_base::ts::ee_ts_event_set((*mem).mEvents[4]);
                 0
@@ -1627,13 +1627,13 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::SeInitialize => {
-                ee_audio::sound::mixerobj::ee_sound_initialize(core::ptr::null(), *addr_of!(g::gGameWindow)) as i64
+                ee_audio::sound::mixerobj::ee_sound_initialize(0, *addr_of!(g::gGameWindow) as usize) as i64
             }
             O::SoundsPoolInit => 0,
             O::NewMusicManager => {
                 let mut m = Box::new(core::mem::zeroed::<super::music_io::EeGamecppMusicMembers>());
-                m.mConductor =
-                    ee_audio::sound::mixerobj::ee_sound_mixer_conductor((*addr_of!(g::gConductor)).cast()).cast();
+                m.mConductor = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(*addr_of!(g::gConductor) as usize)
+                    as *mut c_void;
                 let ptr = Box::into_raw(m) as *mut c_void;
                 super::music_io::ee_gamecpp_music_init(ptr, 0);
                 *core::ptr::addr_of_mut!(g::gMusicManager) = ptr;

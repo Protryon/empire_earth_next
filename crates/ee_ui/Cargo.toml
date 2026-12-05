@@ -16,6 +16,7 @@ crate-type = ["rlib"]
 no_cpp = []
 
 [dependencies]
+ee_audio = { path = "../ee_audio" }
 ee_base = { path = "../ee_base" }
 # the blinking button's fade: UMSin, the Graphics Engine's table cosine
 ee_render = { path = "../ee_render" }

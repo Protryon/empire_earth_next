@@ -26,9 +26,6 @@ pub mod objects;
 /// cbindgen:ignore
 pub mod sys;
 
-#[cfg(not(test))]
-pub mod music_ffi;
-
 #[cfg(test)]
 mod fake;
 #[cfg(test)]

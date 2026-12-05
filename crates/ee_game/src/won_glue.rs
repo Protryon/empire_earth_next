@@ -1582,23 +1582,25 @@ unsafe extern "C" fn sound_host(_: *mut c_void, op: ee_won_lobby::eesound::EeWon
     use crate::gamecpp::globals::{get, have};
     use ee_audio::sound::managerobj as sm;
     use ee_won_lobby::eesound::EeWonEeSoundOp as S;
-    let m = || get!(gSoundManager) as *const sm::EeSoundManager;
-    // SAFETY (each): the game's live sound manager (the callers test HasSoundManager first, as the C++ did)
+    let m = || get!(gSoundManager) as usize;
     match op {
         S::HasUiManager => have!(gUIManager) as isize,
         S::MusicVolumeOn => music_volume(crate::gamecpp::global_objects::pref().mMusicVolume),
         S::MusicVolumeOff => music_volume(0.0),
         S::HasSoundManager => have!(gSoundManager) as isize,
         S::Unload => {
-            unsafe { sm::ee_sound_manager_unload(m(), a as u32) };
+            sm::ee_sound_manager_unload(m(), a as u32);
             0
         }
-        S::Play => (unsafe { sm::ee_sound_manager_play(m(), a as u32, 1.0, 0.0, 1.0, false) }) as isize,
+        S::Play => sm::ee_sound_manager_play(m(), a as u32, 1.0, 0.0, 1.0, false) as isize,
         S::Stop => {
-            unsafe { sm::ee_sound_manager_stop(m(), a as u32, false) };
+            sm::ee_sound_manager_stop(m(), a as u32, false);
             0
         }
-        S::Load => (unsafe { sm::ee_sound_manager_load(m(), a as *const std::ffi::c_char, 0, 1) }) as isize,
+        S::Load => {
+            let name = unsafe { std::ffi::CStr::from_ptr(a as *const std::ffi::c_char) }.to_bytes();
+            sm::ee_sound_manager_load(m(), name, 0, 1) as isize
+        }
     }
 }
 #[cfg(test)]

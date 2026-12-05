@@ -9,18 +9,18 @@ use std::os::raw::{c_long, c_ulong};
 use ee_audio::sound::managerobj::{
     ee_sound_manager_node_instance_id, ee_sound_manager_node_is_looping, ee_sound_manager_node_sample_id,
     ee_sound_manager_node_set_parameters, ee_sound_manager_play, ee_sound_manager_play_node,
-    ee_sound_manager_stop_node, EeSoundManager,
+    ee_sound_manager_stop_node,
 };
-use ee_audio::sound::objects::{ee_sound_node_dereference, ee_sound_node_reference, EeSoundNode};
+use ee_audio::sound::objects::{ee_sound_node_dereference, ee_sound_node_reference};
 
 use crate::preload_media::{
     ee_media_load, ee_preload_effect_load, ee_preload_effect_unload, ee_preload_play_sound,
     ee_preload_sound_load_media, ee_preload_sound_unload_media, EeGameSound,
 };
 
-fn sound_manager() -> *mut EeSoundManager {
-    // SAFETY: global sound manager pointer (null before startup / after teardown)
-    unsafe { super::globals::gSoundManager.cast::<EeSoundManager>() }
+fn sound_manager() -> usize {
+    // SAFETY: global sound manager handle (0 before startup / after teardown)
+    unsafe { super::globals::gSoundManager as usize }
 }
 
 /// `EESoundObject::Get(index)`.
@@ -95,11 +95,11 @@ pub unsafe extern "C" fn ee_units_snd_play_sample(
 /// `sound` is a live `EESoundObject*`.
 #[no_mangle]
 pub unsafe extern "C" fn ee_units_snd_play_node(sound: *const c_void, vol: f32, pan: f32, pitch: f32) -> *mut c_void {
-    // SAFETY: live sound and sound manager
+    // SAFETY: live sound
     unsafe {
         let s = &*(sound as *const EeGameSound);
         ee_sound_manager_play_node(sound_manager(), s.members.mSampleID as u32, vol, pan, pitch, s.fields.mLooping)
-            .cast()
+            as *mut c_void
     }
 }
 
@@ -111,41 +111,38 @@ pub unsafe extern "C" fn ee_units_snd_play_node(sound: *const c_void, vol: f32, 
 /// `node` is a live `SESMInstanceNode*` (or null where the sound manager accepts null).
 #[no_mangle]
 pub unsafe extern "C" fn ee_units_snd_node_op(node: *mut c_void, op: i32, f0: f32, f1: f32, f2: f32) -> i64 {
-    let n = node.cast::<EeSoundNode>();
+    let n = node as usize;
     let m = sound_manager();
-    // SAFETY: the caller's contract
-    unsafe {
-        match op {
-            0 => {
-                ee_sound_node_reference(n);
-                0
-            }
-            1 => {
-                ee_sound_node_dereference(n);
-                0
-            }
-            2 => {
-                ee_sound_manager_stop_node(m, n, false);
-                0
-            }
-            3 => {
-                let looping = ee_sound_manager_node_is_looping(m, n);
-                ee_sound_manager_stop_node(m, n, !looping);
-                0
-            }
-            4 => i64::from(ee_sound_manager_node_is_looping(m, n)),
-            5 => i64::from(ee_sound_manager_node_instance_id(m, n) == u32::MAX),
-            6 => {
-                let id = ee_sound_manager_node_sample_id(m, n);
-                let wide = if id >= 0xffff_fffe { id as i32 as c_long as c_ulong } else { id as c_ulong };
-                wide as i64
-            }
-            7 => {
-                ee_sound_manager_node_set_parameters(m, n, f0, f1, f2);
-                0
-            }
-            _ => 0,
+    match op {
+        0 => {
+            ee_sound_node_reference(n);
+            0
         }
+        1 => {
+            ee_sound_node_dereference(n);
+            0
+        }
+        2 => {
+            ee_sound_manager_stop_node(m, n, false);
+            0
+        }
+        3 => {
+            let looping = ee_sound_manager_node_is_looping(m, n);
+            ee_sound_manager_stop_node(m, n, !looping);
+            0
+        }
+        4 => i64::from(ee_sound_manager_node_is_looping(m, n)),
+        5 => i64::from(ee_sound_manager_node_instance_id(m, n) == u32::MAX),
+        6 => {
+            let id = ee_sound_manager_node_sample_id(m, n);
+            let wide = if id >= 0xffff_fffe { id as i32 as c_long as c_ulong } else { id as c_ulong };
+            wide as i64
+        }
+        7 => {
+            ee_sound_manager_node_set_parameters(m, n, f0, f1, f2);
+            0
+        }
+        _ => 0,
     }
 }
 

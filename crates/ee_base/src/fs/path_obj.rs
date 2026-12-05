@@ -289,6 +289,42 @@ pub unsafe fn delete_found_file(file: *mut c_void) {
     unsafe { ((*calls).spec_delete)(file as *mut EeFsSpec) };
 }
 
+/// Safe handle wrapper for `path_reference` (`path == 0` is a no-op).
+pub fn path_reference_handle(path: usize) {
+    if path != 0 {
+        // SAFETY: `path` is a live `FSPath` handle.
+        unsafe { path_reference(path as *mut c_void) };
+    }
+}
+
+/// Safe handle wrapper for `path_dereference` (`path == 0` is a no-op).
+pub fn path_dereference_handle(path: usize) {
+    if path != 0 {
+        // SAFETY: `path` is a live `FSPath` handle.
+        unsafe { path_dereference(path as *mut c_void) };
+    }
+}
+
+/// Safe handle wrapper for `path_find_file`. Returns 0 when not found or `path == 0`.
+pub fn path_find_file_handle(path: usize, name: &str) -> usize {
+    if path == 0 {
+        return 0;
+    }
+    let Ok(c) = std::ffi::CString::new(name) else {
+        return 0;
+    };
+    // SAFETY: `path` is a live `FSPath` handle and `c` is NUL-terminated.
+    unsafe { path_find_file(path as *mut c_void, c.as_ptr()) as usize }
+}
+
+/// Safe handle wrapper for `delete_found_file` (`file == 0` is a no-op).
+pub fn delete_found_file_handle(file: usize) {
+    if file != 0 {
+        // SAFETY: `file` is a live `FSFileSpec` handle from `path_find_file_handle`.
+        unsafe { delete_found_file(file as *mut c_void) };
+    }
+}
+
 /// The search path.
 pub struct EeFsPath {
     calls: *const EeFsPathCalls,

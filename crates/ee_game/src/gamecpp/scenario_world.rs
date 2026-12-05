@@ -296,14 +296,12 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
             }
         }
         EE_SCENARIO_WY_SOUND_REGISTER => {
-            // SAFETY: live gSoundManager
-            unsafe {
-                ee_audio::sound::managerobj::ee_sound_manager_register_one_shot(
-                    (*core::ptr::addr_of!(super::globals::gSoundManager)).cast(),
-                    a[0] as c_ulong as u32,
-                    a[1] as c_ulong as u32,
-                );
-            }
+            let sm = unsafe { *core::ptr::addr_of!(super::globals::gSoundManager) as usize };
+            ee_audio::sound::managerobj::ee_sound_manager_register_one_shot(
+                sm,
+                a[0] as c_ulong as u32,
+                a[1] as c_ulong as u32,
+            );
         }
         EE_SCENARIO_WY_SCI_FORM => {
             #[cfg(not(test))]

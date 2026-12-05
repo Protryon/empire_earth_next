@@ -15,8 +15,13 @@ use std::sync::Mutex;
 /// A shutdown function (`void (*)(bool inForced)`).
 pub type EeUtilShutdownFn = unsafe extern "C" fn(forced: bool);
 
+enum ShutdownEntry {
+    Extern(EeUtilShutdownFn),
+    Safe(fn(bool)),
+}
+
 #[cfg(not(test))]
-static SHUTDOWN: Mutex<Vec<EeUtilShutdownFn>> = Mutex::new(Vec::new());
+static SHUTDOWN: Mutex<Vec<ShutdownEntry>> = Mutex::new(Vec::new());
 #[cfg(not(test))]
 static IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 
@@ -26,7 +31,7 @@ static IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 // (PORT_LEARNINGS "The ee_base heap corruption").
 #[cfg(test)]
 thread_local! {
-    static SHUTDOWN: std::cell::RefCell<Vec<EeUtilShutdownFn>> = const { std::cell::RefCell::new(Vec::new()) };
+    static SHUTDOWN: std::cell::RefCell<Vec<ShutdownEntry>> = const { std::cell::RefCell::new(Vec::new()) };
     static IN_PROGRESS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -37,14 +42,14 @@ extern "C" {
 }
 
 /// Runs `body` over the list (never while a registered function runs: one may register another).
-fn with_list<R>(body: impl FnOnce(&mut Vec<EeUtilShutdownFn>) -> R) -> R {
+fn with_list<R>(body: impl FnOnce(&mut Vec<ShutdownEntry>) -> R) -> R {
     #[cfg(not(test))]
     return body(&mut SHUTDOWN.lock().unwrap_or_else(|e| e.into_inner()));
     #[cfg(test)]
     SHUTDOWN.with_borrow_mut(body)
 }
 
-fn pop() -> Option<EeUtilShutdownFn> {
+fn pop() -> Option<ShutdownEntry> {
     with_list(Vec::pop)
 }
 
@@ -71,7 +76,13 @@ pub fn os_type(version: u32) -> u32 {
 /// `URegisterShutdown`: always 0 (`kErrorOK`).
 #[no_mangle]
 pub extern "C" fn ee_util_register_shutdown(function: EeUtilShutdownFn) -> c_long {
-    with_list(|list| list.push(function));
+    with_list(|list| list.push(ShutdownEntry::Extern(function)));
+    0
+}
+
+/// Safe Rust variant of `ee_util_register_shutdown`.
+pub fn register_shutdown_fn(function: fn(bool)) -> i32 {
+    with_list(|list| list.push(ShutdownEntry::Safe(function)));
     0
 }
 
@@ -83,9 +94,12 @@ pub extern "C" fn ee_util_shutdown(forced: bool, terminate: bool) {
     IN_PROGRESS.store(true, Ordering::SeqCst);
     #[cfg(test)]
     IN_PROGRESS.set(true);
-    while let Some(function) = pop() {
-        // SAFETY: a function the engine registered for this call
-        unsafe { function(forced) };
+    while let Some(entry) = pop() {
+        match entry {
+            // SAFETY: a function the engine registered for this call
+            ShutdownEntry::Extern(function) => unsafe { function(forced) },
+            ShutdownEntry::Safe(function) => function(forced),
+        }
     }
     if !terminate {
         return;

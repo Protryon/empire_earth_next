@@ -7,8 +7,8 @@
 
 use core::ffi::{c_ulong, c_void};
 
-use ee_audio::sound::conductorobj::{self, EeSoundConductor};
-use ee_audio::sound::managerobj::{self, EeSoundManager};
+use ee_audio::sound::conductorobj;
+use ee_audio::sound::managerobj;
 use ee_ui::direct;
 use ee_ui::obj::EeUiOp;
 use ee_ui::statusobj::EeUiStatusBarCall;
@@ -46,34 +46,24 @@ impl ViewHost for Form {
         crate::screens::game_view_calls::texts(&mut crate::screens::game_cpp::Ffi, group, arg)
     }
     fn conductor(&mut self, c: usize, op: Sound, value: u32) -> u32 {
-        let c = c as *const EeSoundConductor;
-        // SAFETY: `c` is the mixer's conductor (`SEConductor` is the Rust object), as its C++ forwarders cast it
-        unsafe {
-            match op {
-                Sound::SetVolume => conductorobj::ee_sound_conductor_set_volume(c, f32::from_bits(value)) as u32,
-                Sound::Volume => conductorobj::ee_sound_conductor_fields(c).volume.to_bits(),
-                Sound::SetReverb => conductorobj::ee_sound_conductor_set_reverb(c, value) as u32,
-                Sound::SetState => conductorobj::ee_sound_conductor_set_state(c, value) as u32,
-                Sound::State => conductorobj::ee_sound_conductor_fields(c).state,
-                _ => 0,
-            }
+        match op {
+            Sound::SetVolume => conductorobj::ee_sound_conductor_set_volume(c, f32::from_bits(value)) as u32,
+            Sound::Volume => conductorobj::ee_sound_conductor_fields(c).volume.to_bits(),
+            Sound::SetReverb => conductorobj::ee_sound_conductor_set_reverb(c, value) as u32,
+            Sound::SetState => conductorobj::ee_sound_conductor_set_state(c, value) as u32,
+            Sound::State => conductorobj::ee_sound_conductor_fields(c).state,
+            _ => 0,
         }
     }
     fn sound(&mut self, m: usize, op: Sound, value: u32) -> u32 {
-        let m = m as *const EeSoundManager;
-        // SAFETY: `m` is `gSoundManager` (`SESoundManager` is the Rust object), as its C++ forwarders cast it
-        unsafe {
-            match op {
-                Sound::SetMasterVolume => {
-                    managerobj::ee_sound_manager_set_master_volume(m, f32::from_bits(value)) as u32
-                }
-                Sound::MasterVolume => managerobj::ee_sound_manager_master_volume(m).to_bits(),
-                Sound::MaxChannels => managerobj::ee_sound_manager_mixer_value(m, 1),
-                Sound::SetMaxChannels => managerobj::ee_sound_manager_set_max_channels(m, value) as u32,
-                Sound::Stop => managerobj::ee_sound_manager_stop(m, value, false) as u32,
-                Sound::SetLatency => managerobj::ee_sound_manager_set_latency(m, value) as u32,
-                _ => 0,
-            }
+        match op {
+            Sound::SetMasterVolume => managerobj::ee_sound_manager_set_master_volume(m, f32::from_bits(value)) as u32,
+            Sound::MasterVolume => managerobj::ee_sound_manager_master_volume(m).to_bits(),
+            Sound::MaxChannels => managerobj::ee_sound_manager_mixer_value(m, 1),
+            Sound::SetMaxChannels => managerobj::ee_sound_manager_set_max_channels(m, value) as u32,
+            Sound::Stop => managerobj::ee_sound_manager_stop(m, value, false) as u32,
+            Sound::SetLatency => managerobj::ee_sound_manager_set_latency(m, value) as u32,
+            _ => 0,
         }
     }
     fn chat_log_count(&mut self) -> u32 {

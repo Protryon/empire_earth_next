@@ -4,7 +4,6 @@
 //! the same dmusic calls (the C++ trampolines' sequences), and the whole text must come out the same.
 
 use std::collections::BTreeSet;
-use std::ffi::c_void;
 use std::fmt::Write;
 
 use crate::sound::conductor::{Conductor, ConductorFields, Embellishment, Host, Score, Timing};
@@ -26,7 +25,7 @@ struct Fake {
 }
 
 fn label(s: Option<Score>) -> usize {
-    s.map_or(0, |s| s.0 as usize)
+    s.map_or(0, |s| s.0)
 }
 
 impl Fake {
@@ -95,7 +94,7 @@ impl Host for Fake {
         }
         self.segments += 1;
         writeln!(self.out, "dm get_segment {name} S{}", self.segments).unwrap();
-        Some(Score(self.segments as *mut c_void))
+        Some(Score(self.segments))
     }
     fn delete(&mut self, s: Score) {
         writeln!(self.out, "dm seg_release S{}", label(Some(s))).unwrap();

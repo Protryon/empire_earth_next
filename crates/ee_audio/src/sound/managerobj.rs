@@ -1,153 +1,147 @@
 //! `SESoundManager` whole in Rust: the manager's objects (the sound path, the mixer, the scavenger thread, its two
 //! events and the lock) around its bookkeeping and decisions (`manager.rs`), over the Rust nodes and samples
-//! (`objects.rs`). An `SESoundManager*` is an [`EeSoundManager`]; the C++ class is data-less, every member a
-//! forwarder (`SESoundManager::Create` / `Destroy` in place of `new` / `delete`).
+//! (`objects.rs`). Managers are addressed by safe 1-based `usize` handles (0 = none).
 //!
-//! Every lock is taken where the C++ took it, and the checks the C++ made before taking it (a NULL node, a none
-//! instance id) come first, before the manager is touched: the headless simulation calls `Stop(node)` on a NULL
-//! manager with a NULL node.
+//! Every lock is taken where the C++ took it, and the checks the C++ made before taking it (a 0 node, a none
+//! instance id) come first, before the manager is touched: the headless simulation calls `Stop(node)` on a 0
+//! manager with a 0 node.
 
-// the C ABI's `long`/`unsigned long` are 32-bit on Windows and 64-bit on LP64: the casts are not no-ops there
-#![allow(clippy::unnecessary_cast)]
-
-use std::cell::{Cell, UnsafeCell};
-use std::ffi::{c_char, c_ulong, c_void, CStr};
-use std::ptr::null_mut;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use crate::sound::manager::{FileSpec, Host, Node, NodeFields, Sample, SoundManager, NONE};
-use crate::sound::mixerobj::{self, spim, EeSoundMixer};
-use crate::sound::objects::{self, EeSoundNode, EeSoundSample};
+use crate::sound::mixerobj::{self, spim};
+use crate::sound::objects;
 use crate::sound::sys;
 
 /// The manager.
 pub struct EeSoundManager {
-    busy: Cell<bool>,
-    state: UnsafeCell<SoundManager>,
-    path: Cell<*mut c_void>,
-    mixer: *mut EeSoundMixer,
-    thread: *mut c_void,
-    finished: *mut c_void,
-    exit: *mut c_void,
-    lock: *mut c_void,
+    state: Mutex<SoundManager>,
+    path: AtomicUsize,
+    mixer: usize,
+    thread: AtomicUsize,
+    finished: AtomicUsize,
+    exit: AtomicUsize,
+    lock: usize,
     muted: AtomicBool,
+}
+
+static MANAGERS: Mutex<Vec<Option<Arc<EeSoundManager>>>> = Mutex::new(Vec::new());
+
+fn managers() -> std::sync::MutexGuard<'static, Vec<Option<Arc<EeSoundManager>>>> {
+    MANAGERS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn get_manager(m: usize) -> Option<Arc<EeSoundManager>> {
+    managers().get(m.wrapping_sub(1)).and_then(|o| o.clone())
 }
 
 /// The objects as the decisions see them: the nodes and samples (Rust's), the manager's mixer and sound path.
 struct Objects {
-    mixer: *mut EeSoundMixer,
-    path: *mut c_void,
-}
-
-fn sample_ptr(s: Sample) -> *mut EeSoundSample {
-    s.0.cast()
+    mixer: usize,
+    path: usize,
 }
 
 impl Objects {
-    fn spim(&self) -> &mixerobj::EeSoundSpim {
-        unsafe { spim(self.mixer) }
+    fn spim(&self) -> mixerobj::EeSoundSpim {
+        spim(self.mixer)
     }
 }
 
 impl Host for Objects {
     fn node_new(&mut self) -> Node {
-        Node(objects::node_new().cast())
+        Node(objects::node_new())
     }
     fn node_reference(&mut self, n: Node) {
-        unsafe { objects::ee_sound_node_reference(n.0.cast()) }
+        objects::ee_sound_node_reference(n.0)
     }
     fn node_dereference(&mut self, n: Node) {
-        unsafe { objects::ee_sound_node_dereference(n.0.cast()) }
+        objects::ee_sound_node_dereference(n.0)
     }
     fn node(&self, n: Node) -> NodeFields {
-        unsafe { *objects::fields(n.0) }
+        objects::node_fields(n.0)
     }
     fn set_node(&mut self, n: Node, f: &NodeFields) {
-        unsafe { *objects::fields(n.0) = *f }
+        objects::node_set_fields(n.0, *f)
     }
     fn sample_is_looping(&self, s: Sample) -> bool {
-        unsafe { objects::ee_sound_sample_is_looping(sample_ptr(s)) }
+        objects::ee_sound_sample_is_looping(s.0)
     }
     fn sample_set_looping(&mut self, s: Sample, looping: bool) {
-        unsafe { objects::ee_sound_sample_set_is_looping(sample_ptr(s), looping) }
+        objects::ee_sound_sample_set_is_looping(s.0, looping)
     }
     fn sample_volume(&self, s: Sample) -> f32 {
-        unsafe { objects::ee_sound_sample_volume(sample_ptr(s)) }
+        objects::ee_sound_sample_volume(s.0)
     }
     fn sample_pan(&self, s: Sample) -> f32 {
-        unsafe { objects::ee_sound_sample_pan(sample_ptr(s)) }
+        objects::ee_sound_sample_pan(s.0)
     }
     fn sample_pitch(&self, s: Sample) -> f32 {
-        unsafe { objects::ee_sound_sample_pitch(sample_ptr(s)) }
+        objects::ee_sound_sample_pitch(s.0)
     }
     fn sample_set_volume(&mut self, s: Sample, v: f32) -> i32 {
-        unsafe { objects::ee_sound_sample_set_volume(sample_ptr(s), v) }
+        objects::ee_sound_sample_set_volume(s.0, v)
     }
     fn sample_set_pan(&mut self, s: Sample, v: f32) -> i32 {
-        unsafe { objects::ee_sound_sample_set_pan(sample_ptr(s), v) }
+        objects::ee_sound_sample_set_pan(s.0, v)
     }
     fn sample_set_pitch(&mut self, s: Sample, v: f32) -> i32 {
-        unsafe { objects::ee_sound_sample_set_pitch(sample_ptr(s), v) }
+        objects::ee_sound_sample_set_pitch(s.0, v)
     }
     fn sample_mixer_channel(&self, s: Sample) -> u32 {
-        unsafe { objects::ee_sound_sample_mixer_channel(sample_ptr(s)) }
+        objects::ee_sound_sample_mixer_channel(s.0)
     }
     fn sample_set_mixer_channel(&mut self, s: Sample, channel: u32) {
-        unsafe { objects::ee_sound_sample_set_mixer_channel(sample_ptr(s), channel) }
+        objects::ee_sound_sample_set_mixer_channel(s.0, channel)
     }
     fn sample_length(&self, s: Sample) -> u32 {
-        unsafe { objects::ee_sound_sample_length_in_samples(sample_ptr(s)) }
+        objects::ee_sound_sample_length_in_samples(s.0)
     }
     fn sample_rate(&self, s: Sample) -> u32 {
-        unsafe { objects::ee_sound_sample_rate(sample_ptr(s)) }
+        objects::ee_sound_sample_rate(s.0)
     }
     fn sample_load(&mut self, file: FileSpec) -> Sample {
         let s = objects::sample_new();
-        unsafe { objects::ee_sound_sample_load_wave_data(s, file.0) };
-        Sample(s.cast())
+        objects::ee_sound_sample_load_wave_data(s, file.0);
+        Sample(s)
     }
     fn sample_duplicate(&mut self, s: Sample) -> Option<Sample> {
         let mut copy = 0usize;
-        self.spim().duplicate_sample.expect("SPIMDuplicateSample")(s.0 as usize, &mut copy);
-        (copy != 0).then_some(Sample(copy as *mut c_void))
+        self.spim().duplicate_sample.expect("SPIMDuplicateSample")(s.0, &mut copy);
+        (copy != 0).then_some(Sample(copy))
     }
     fn sample_delete(&mut self, s: Option<Sample>) {
         if let Some(s) = s {
-            unsafe { objects::sample_delete(sample_ptr(s)) }
+            objects::sample_delete(s.0)
         }
     }
     fn find_file(&mut self, name: &[u8]) -> Option<FileSpec> {
-        if self.path.is_null() {
+        if self.path == 0 {
             return None;
         }
-        let mut z = name.to_vec();
-        z.push(0);
-        let f = unsafe { sys::ee_soundcpp_find_file(self.path, z.as_ptr() as *const c_char) };
-        (!f.is_null()).then_some(FileSpec(f))
+        let name_str = std::str::from_utf8(name).ok()?;
+        let f = sys::ee_soundcpp_find_file(self.path, name_str);
+        (f != 0).then_some(FileSpec(f))
     }
     fn file_delete(&mut self, f: FileSpec) {
-        unsafe { sys::ee_soundcpp_file_delete(f.0) }
+        sys::ee_soundcpp_file_delete(f.0)
     }
     fn stop_channel(&mut self, channel: u32) {
         self.spim().stop_channel.expect("SPIMStopChannel")(channel);
     }
     fn set_sample_offset(&mut self, s: Sample, offset: u32) {
-        self.spim().set_sample_offset.expect("SPIMSetSampleOffset")(s.0 as usize, offset);
+        self.spim().set_sample_offset.expect("SPIMSetSampleOffset")(s.0, offset);
     }
     fn channel_state(&mut self, channel: u32) -> i32 {
         self.spim().is_channel_busy_playing.expect("SPIMIsChannelBusyPlaying")(channel)
     }
     fn playback_time(&mut self, s: Sample) -> (i32, i32) {
         let (mut total, mut remaining) = (0i32, 0i32);
-        self.spim().get_sample_playback_time.expect("SPIMGetSamplePlayBackTime")(
-            s.0 as usize,
-            &mut total,
-            &mut remaining,
-        );
+        self.spim().get_sample_playback_time.expect("SPIMGetSamplePlayBackTime")(s.0, &mut total, &mut remaining);
         (total, remaining)
     }
     fn set_channel_sample(&mut self, channel: u32, s: Sample) -> i32 {
-        self.spim().set_channel_sample.expect("SPIMSetChannelSample")(channel, s.0 as usize)
+        self.spim().set_channel_sample.expect("SPIMSetChannelSample")(channel, s.0)
     }
     fn play_channel(&mut self, channel: u32) {
         self.spim().play_channel.expect("SPIMPlayChannel")(channel);
@@ -159,19 +153,16 @@ impl Host for Objects {
         self.spim().destroy_channels.expect("SPIMDestroyChannels")();
     }
     fn create_channels(&mut self, count: u32) -> i32 {
-        let mut description = [0u32; 3];
-        self.spim().create_channels.expect("SPIMCreateChannels")(count, description.as_mut_ptr() as usize)
+        self.spim().create_channels.expect("SPIMCreateChannels")(count, 0)
     }
 }
 
 impl EeSoundManager {
     /// The decisions under the manager's lock (taken by the caller where the C++ took it).
     fn run<R>(&self, f: impl FnOnce(&mut SoundManager, &mut Objects) -> R) -> R {
-        assert!(!self.busy.replace(true), "ee_sound: the sound manager was re-entered");
-        let mut h = Objects { mixer: self.mixer, path: self.path.get() };
-        let r = f(unsafe { &mut *self.state.get() }, &mut h);
-        self.busy.set(false);
-        r
+        let mut guard = self.state.try_lock().expect("ee_sound: the sound manager was re-entered");
+        let mut h = Objects { mixer: self.mixer, path: self.path.load(Ordering::SeqCst) };
+        f(&mut guard, &mut h)
     }
 
     fn locked<R>(&self, f: impl FnOnce(&mut SoundManager, &mut Objects) -> R) -> R {
@@ -179,101 +170,105 @@ impl EeSoundManager {
     }
 }
 
-/// The node forms' objects (no manager state: only the node and its sample, through the sample's own mixer).
+/// The host for the node-only calls (they touch the node and its sample, not the manager's mixer or path).
 fn node_objects() -> Objects {
-    Objects { mixer: null_mut(), path: null_mut() }
+    Objects { mixer: 0, path: 0 }
 }
 
-/// `SESoundManager::Create` (the constructor): the pool's lock, the path (referenced), the state (every category
-/// at 100%; the mixer's channel count when `channel_count` is 0), the lock, the events, the scavenger thread.
-///
-/// # Safety
-/// `mixer` is a live mixer, `path` NULL or a live `FSPath*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_new(
-    path: *mut c_void,
-    mixer: *mut EeSoundMixer,
-    category_count: u32,
-    channel_count: u32,
-) -> *mut EeSoundManager {
-    sys::verify(!mixer.is_null(), b"inMixer != NULL\0", 204);
+fn node_handle(n: Option<Node>) -> usize {
+    n.map_or(0, |n| n.0)
+}
+
+/// `SESoundManager::Create(path, mixer, categoryCount, channelCount)`: the pool lock, the path reference, the
+/// channel count (from the mixer when 0), the manager's lock, its two events and the scavenger thread.
+pub fn ee_sound_manager_new(path: usize, mixer: usize, category_count: u32, channel_count: u32) -> usize {
+    sys::verify(mixer != 0, b"inMixer != NULL\0", 204);
     sys::verify(category_count > 0, b"inCategoryCount > 0\0", 205);
     objects::create_pool_lock();
-    if !path.is_null() {
-        unsafe { sys::ee_soundcpp_path_reference(path) };
+    if path != 0 {
+        sys::ee_soundcpp_path_reference(path);
     }
-    let channels = if channel_count != 0 {
-        channel_count
-    } else {
-        unsafe { spim(mixer).get_channel_count.expect("SPIMGetChannelCount")() as u32 }
-    };
+    let channels =
+        if channel_count != 0 { channel_count } else { spim(mixer).get_channel_count.expect("SPIMGetChannelCount")() };
     let state = SoundManager::new(category_count, channels);
     let lock = sys::ee_ts_section_new();
-    let m = Box::into_raw(Box::new(EeSoundManager {
-        busy: Cell::new(false),
-        state: UnsafeCell::new(state),
-        path: Cell::new(path),
+    let mgr = Arc::new(EeSoundManager {
+        state: Mutex::new(state),
+        path: AtomicUsize::new(path),
         mixer,
-        thread: null_mut(),
-        finished: null_mut(),
-        exit: null_mut(),
+        thread: AtomicUsize::new(0),
+        finished: AtomicUsize::new(0),
+        exit: AtomicUsize::new(0),
         lock,
         muted: AtomicBool::new(false),
-    }));
-    unsafe {
-        let r = sys::ee_ts_event_new(&mut (*m).finished, true);
-        sys::verify(r == 0, b"TSScheduler::CreateEvent(this->mScavengerThreadFinishedEvent) == keseOK\0", 248);
-        let r = sys::ee_ts_event_new(&mut (*m).exit, true);
-        sys::verify(r == 0, b"TSScheduler::CreateEvent(this->mScavengerThreadExitEvent) == keseOK\0", 249);
-        let r = sys::ee_ts_thread_new(&mut (*m).thread, Some(scavenger), m.cast(), 0, false);
-        sys::verify(
-            r == 0,
-            b"TSScheduler::CreateThread(this->mScavengerThread, SESoundManager::Scavenger, this) == keseOK\0",
-            255,
-        );
-        sys::ee_ts_thread_set_name((*m).thread, c"SoundScavngr".as_ptr());
+    });
+    let mut finished = 0usize;
+    let r = sys::ee_ts_event_new(&mut finished, true);
+    sys::verify(r == 0, b"TSScheduler::CreateEvent(this->mScavengerThreadFinishedEvent) == keseOK\0", 248);
+    mgr.finished.store(finished, Ordering::SeqCst);
+
+    let mut exit = 0usize;
+    let r = sys::ee_ts_event_new(&mut exit, true);
+    sys::verify(r == 0, b"TSScheduler::CreateEvent(this->mScavengerThreadExitEvent) == keseOK\0", 249);
+    mgr.exit.store(exit, Ordering::SeqCst);
+
+    let mgr_for_thread = Arc::clone(&mgr);
+    let mut thread = 0usize;
+    let r = sys::ee_ts_thread_spawn(&mut thread, Box::new(move || scavenger(&mgr_for_thread)), 0, false);
+    sys::verify(
+        r == 0,
+        b"TSScheduler::CreateThread(this->mScavengerThread, SESoundManager::Scavenger, this) == keseOK\0",
+        255,
+    );
+    mgr.thread.store(thread, Ordering::SeqCst);
+    sys::ee_ts_thread_set_name(thread, "SoundScavngr");
+
+    let mut tbl = managers();
+    if let Some(i) = tbl.iter().position(Option::is_none) {
+        tbl[i] = Some(mgr);
+        i + 1
+    } else {
+        tbl.push(Some(mgr));
+        tbl.len()
     }
-    m
 }
 
 /// `SESoundManager::Destroy` (the destructor): the scavenger stopped, the thread, events and lock gone, every paused
 /// instance dropped, every sample and category deleted, the mixer's channels stopped and destroyed; the path
 /// dereferenced.
-///
-/// # Safety
-/// `m` from `ee_sound_manager_new`, not used afterwards.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_free(m: *mut EeSoundManager) {
-    let me = unsafe { &*m };
-    unsafe {
-        sys::ee_ts_event_set(me.exit);
-        sys::ee_ts_event_wait(me.finished, sys::WAIT_INFINITE);
-        sys::ee_ts_thread_free(me.thread);
-        sys::ee_ts_event_free(me.finished);
-        sys::ee_ts_event_free(me.exit);
-        sys::ee_ts_section_free(me.lock);
-    }
+pub fn ee_sound_manager_free(m: usize) {
+    let Some(me) = managers().get_mut(m.wrapping_sub(1)).and_then(Option::take) else {
+        return;
+    };
+    let exit = me.exit.load(Ordering::SeqCst);
+    let finished = me.finished.load(Ordering::SeqCst);
+    let thread = me.thread.load(Ordering::SeqCst);
+    sys::ee_ts_event_set(exit);
+    sys::ee_ts_event_wait(finished, sys::WAIT_INFINITE);
+    sys::ee_ts_thread_free(thread);
+    sys::ee_ts_event_free(finished);
+    sys::ee_ts_event_free(exit);
+    sys::ee_ts_section_free(me.lock);
     me.run(|s, h| s.destroy(h));
-    let path = me.path.get();
-    drop(unsafe { Box::from_raw(m) });
-    if !path.is_null() {
-        unsafe { sys::ee_soundcpp_path_dereference(path) };
+    let path = me.path.load(Ordering::SeqCst);
+    drop(me);
+    if path != 0 {
+        sys::ee_soundcpp_path_dereference(path);
     }
 }
 
 /// The scavenger thread: every second retires finished or silent channels, detaches the samples of silent paused
 /// instances and restarts the loudest paused instances on free channels; the one-shot sounds are updated every turn.
-unsafe extern "C" fn scavenger(manager: *mut c_void) -> c_ulong {
-    sys::verify(!manager.is_null(), b"inThisObject != NULL\0", 2626);
-    let m = unsafe { &*(manager as *const EeSoundManager) };
-    let events = [m.exit as *const c_void];
+fn scavenger(m: &Arc<EeSoundManager>) {
+    let exit = m.exit.load(Ordering::SeqCst);
+    let events = [exit];
     sys::ee_soundcpp_fp_precision53();
     loop {
         sys::ee_soundcpp_fp_check();
         m.locked(|s, h| s.update_one_shots(h));
-        match unsafe { sys::ee_ts_event_wait_any(events.as_ptr(), 1, 1000) } {
+        match sys::ee_ts_event_wait_any(&events, 1000) {
             0 => {
-                unsafe { sys::ee_ts_event_clear(m.exit) };
+                sys::ee_ts_event_clear(exit);
                 break;
             }
             sys::WAIT_TIMEOUT => {
@@ -287,378 +282,225 @@ unsafe extern "C" fn scavenger(manager: *mut c_void) -> c_ulong {
             _ => {}
         }
     }
-    unsafe { sys::ee_ts_event_set(m.finished) };
-    0
-}
-
-/// # Safety
-/// `m` is a live manager.
-unsafe fn me<'a>(m: *const EeSoundManager) -> &'a EeSoundManager {
-    unsafe { &*m }
-}
-
-fn node_ptr(n: Option<Node>) -> *mut EeSoundNode {
-    n.map_or(null_mut(), |n| n.0.cast())
+    sys::ee_ts_event_set(m.finished.load(Ordering::SeqCst));
 }
 
 /// `GetAvailableChannels`.
-///
-/// # Safety
-/// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_available_channels(m: *const EeSoundManager) -> u32 {
-    unsafe { me(m) }.locked(|s, _| s.available_channels)
+pub fn ee_sound_manager_available_channels(m: usize) -> u32 {
+    get_manager(m).map_or(0, |me| me.locked(|s, _| s.available_channels))
 }
 
 /// `GetInstanceID(node)` (`NONE`: no node).
-///
-/// # Safety
-/// `node` is NULL or a live node; `m` is live when it is not.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_node_instance_id(m: *const EeSoundManager, node: *mut EeSoundNode) -> u32 {
-    if node.is_null() {
+pub fn ee_sound_manager_node_instance_id(m: usize, node: usize) -> u32 {
+    if node == 0 {
         return NONE;
     }
-    sys::locked(unsafe { me(m) }.lock, || unsafe { objects::fields(node.cast()).instance_id })
+    let Some(me) = get_manager(m) else {
+        return NONE;
+    };
+    sys::locked(me.lock, || objects::node_fields(node).instance_id)
 }
 
 /// `GetSampleID(node)` (`NONE`: no node).
-///
-/// # Safety
-/// As `ee_sound_manager_node_instance_id`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_node_sample_id(m: *const EeSoundManager, node: *mut EeSoundNode) -> u32 {
-    if node.is_null() {
+pub fn ee_sound_manager_node_sample_id(m: usize, node: usize) -> u32 {
+    if node == 0 {
         return NONE;
     }
-    sys::locked(unsafe { me(m) }.lock, || unsafe { objects::fields(node.cast()).sample_id })
+    let Some(me) = get_manager(m) else {
+        return NONE;
+    };
+    sys::locked(me.lock, || objects::node_fields(node).sample_id)
 }
 
 /// `GetIsLooping(id)`.
-///
-/// # Safety
-/// `m` is a live manager when `id` is not none.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_is_looping(m: *const EeSoundManager, id: u32) -> bool {
+pub fn ee_sound_manager_is_looping(m: usize, id: u32) -> bool {
     if id == NONE {
         return false;
     }
-    unsafe { me(m) }.locked(|s, h| s.is_looping(h, id))
+    get_manager(m).is_some_and(|me| me.locked(|s, h| s.is_looping(h, id)))
 }
 
 /// The node form (`false` without a node).
-///
-/// # Safety
-/// `node` is NULL or a live node; `m` is live when it is not.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_node_is_looping(m: *const EeSoundManager, node: *mut EeSoundNode) -> bool {
-    if node.is_null() {
+pub fn ee_sound_manager_node_is_looping(m: usize, node: usize) -> bool {
+    if node == 0 {
         return false;
     }
-    sys::locked(unsafe { me(m) }.lock, || SoundManager::node_is_looping(&node_objects(), Node(node.cast())))
+    let Some(me) = get_manager(m) else {
+        return false;
+    };
+    sys::locked(me.lock, || SoundManager::node_is_looping(&node_objects(), Node(node)))
 }
+
 /// The node form (`false` without a node).
-///
-/// # Safety
-/// `node` is NULL or a live node; `m` is live when it is not.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_node_is_playing(m: *const EeSoundManager, node: *mut EeSoundNode) -> bool {
-    if node.is_null() {
+pub fn ee_sound_manager_node_is_playing(m: usize, node: usize) -> bool {
+    if node == 0 {
         return false;
     }
-    sys::locked(unsafe { me(m) }.lock, || SoundManager::node_is_playing(&node_objects(), Node(node.cast())))
+    let Some(me) = get_manager(m) else {
+        return false;
+    };
+    sys::locked(me.lock, || SoundManager::node_is_playing(&node_objects(), Node(node)))
 }
+
 /// The node form (`0.0` without a node).
-///
-/// # Safety
-/// `node` is NULL or a live node; `m` is live when it is not.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_node_pan(m: *const EeSoundManager, node: *mut EeSoundNode) -> f32 {
-    if node.is_null() {
+pub fn ee_sound_manager_node_pan(m: usize, node: usize) -> f32 {
+    if node == 0 {
         return 0.0;
     }
-    sys::locked(unsafe { me(m) }.lock, || SoundManager::node_pan(&node_objects(), Node(node.cast())))
+    let Some(me) = get_manager(m) else {
+        return 0.0;
+    };
+    sys::locked(me.lock, || SoundManager::node_pan(&node_objects(), Node(node)))
 }
+
 /// The node form (`0.0` without a node).
-///
-/// # Safety
-/// `node` is NULL or a live node; `m` is live when it is not.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_node_pitch(m: *const EeSoundManager, node: *mut EeSoundNode) -> f32 {
-    if node.is_null() {
+pub fn ee_sound_manager_node_pitch(m: usize, node: usize) -> f32 {
+    if node == 0 {
         return 0.0;
     }
-    sys::locked(unsafe { me(m) }.lock, || SoundManager::node_pitch(&node_objects(), Node(node.cast())))
+    let Some(me) = get_manager(m) else {
+        return 0.0;
+    };
+    sys::locked(me.lock, || SoundManager::node_pitch(&node_objects(), Node(node)))
 }
 
 /// The instance-id form, under the lock.
-///
-/// # Safety
-/// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_is_playing(m: *const EeSoundManager, id: u32) -> bool {
-    unsafe { me(m) }.locked(|s, h| s.is_playing(h, id))
+pub fn ee_sound_manager_is_playing(m: usize, id: u32) -> bool {
+    get_manager(m).is_some_and(|me| me.locked(|s, h| s.is_playing(h, id)))
 }
-/// The instance-id form, under the lock.
-///
-/// # Safety
-/// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_pan(m: *const EeSoundManager, id: u32) -> f32 {
-    unsafe { me(m) }.locked(|s, h| s.pan(h, id))
+pub fn ee_sound_manager_pan(m: usize, id: u32) -> f32 {
+    get_manager(m).map_or(0.0, |me| me.locked(|s, h| s.pan(h, id)))
 }
-/// The instance-id form, under the lock.
-///
-/// # Safety
-/// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_pitch(m: *const EeSoundManager, id: u32) -> f32 {
-    unsafe { me(m) }.locked(|s, h| s.pitch(h, id))
+pub fn ee_sound_manager_pitch(m: usize, id: u32) -> f32 {
+    get_manager(m).map_or(0.0, |me| me.locked(|s, h| s.pitch(h, id)))
 }
-/// The instance-id form, under the lock.
-///
-/// # Safety
-/// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_sample_id(m: *const EeSoundManager, id: u32) -> u32 {
-    unsafe { me(m) }.locked(|s, h| s.sample_id(h, id))
+pub fn ee_sound_manager_sample_id(m: usize, id: u32) -> u32 {
+    get_manager(m).map_or(NONE, |me| me.locked(|s, h| s.sample_id(h, id)))
 }
-/// The instance-id form, under the lock.
-///
-/// # Safety
-/// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_sample_rate(m: *const EeSoundManager, id: u32) -> u32 {
-    unsafe { me(m) }.locked(|s, h| s.sample_rate(h, id))
+pub fn ee_sound_manager_sample_rate(m: usize, id: u32) -> u32 {
+    get_manager(m).map_or(0, |me| me.locked(|s, h| s.sample_rate(h, id)))
 }
-/// The instance-id form, under the lock.
-///
-/// # Safety
-/// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_time_left(m: *const EeSoundManager, id: u32) -> i32 {
-    unsafe { me(m) }.locked(|s, h| s.time_left_of(h, id))
+pub fn ee_sound_manager_time_left(m: usize, id: u32) -> i32 {
+    get_manager(m).map_or(-1, |me| me.locked(|s, h| s.time_left_of(h, id)))
 }
-/// The instance-id form, under the lock.
-///
-/// # Safety
-/// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_total_play_time(m: *const EeSoundManager, id: u32) -> i32 {
-    unsafe { me(m) }.locked(|s, h| s.total_play_time_of(h, id))
+pub fn ee_sound_manager_total_play_time(m: usize, id: u32) -> i32 {
+    get_manager(m).map_or(-1, |me| me.locked(|s, h| s.total_play_time_of(h, id)))
 }
-/// The instance-id form, under the lock.
-///
-/// # Safety
-/// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_volume(m: *const EeSoundManager, id: u32) -> f32 {
-    unsafe { me(m) }.locked(|s, h| s.volume(h, id))
+pub fn ee_sound_manager_volume(m: usize, id: u32) -> f32 {
+    get_manager(m).map_or(0.0, |me| me.locked(|s, h| s.volume(h, id)))
 }
-/// The instance-id form, under the lock.
-///
-/// # Safety
-/// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_unload(m: *const EeSoundManager, id: u32) -> i32 {
-    unsafe { me(m) }.locked(|s, h| s.unload(h, id))
+pub fn ee_sound_manager_unload(m: usize, id: u32) -> i32 {
+    get_manager(m).map_or(9, |me| me.locked(|s, h| s.unload(h, id)))
 }
 
-/// `GetAndReferenceSoundInstance` (NULL: none).
-///
-/// # Safety
-/// `m` is a live manager when `id` is not none.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_get_and_reference(m: *const EeSoundManager, id: u32) -> *mut EeSoundNode {
+/// `GetAndReferenceSoundInstance` (0: none).
+pub fn ee_sound_manager_get_and_reference(m: usize, id: u32) -> usize {
     if id == NONE {
-        return null_mut();
+        return 0;
     }
-    unsafe { me(m) }.locked(|s, h| {
-        let n = s.find_instance(h, id);
-        if let Some(n) = n {
-            h.node_reference(n);
-        }
-        node_ptr(n)
+    get_manager(m).map_or(0, |me| {
+        me.locked(|s, h| {
+            let n = s.find_instance(h, id);
+            if let Some(n) = n {
+                h.node_reference(n);
+            }
+            node_handle(n)
+        })
     })
 }
 
 /// `Load` -> the sample id (`NONE`: not loaded).
-///
-/// # Safety
-/// `m` is a live manager, `name` NUL-terminated.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_load(
-    m: *const EeSoundManager,
-    name: *const c_char,
-    category: u32,
-    max: u32,
-) -> u32 {
-    let name = unsafe { CStr::from_ptr(name) }.to_bytes();
-    unsafe { me(m) }.locked(|s, h| s.load(h, name, category, max))
+pub fn ee_sound_manager_load(m: usize, name: &[u8], category: u32, max: u32) -> u32 {
+    get_manager(m).map_or(NONE, |me| me.locked(|s, h| s.load(h, name, category, max)))
 }
 
-/// `PlayAndReturnReferencedNode` (NULL: not played).
-///
-/// # Safety
-/// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_play_node(
-    m: *const EeSoundManager,
-    sample_id: u32,
-    volume: f32,
-    pan: f32,
-    pitch: f32,
-    looping: bool,
-) -> *mut EeSoundNode {
-    unsafe { me(m) }.locked(|s, h| node_ptr(s.play(h, sample_id, volume, pan, pitch, looping)))
+/// `PlayAndReturnReferencedNode` (0: not played).
+pub fn ee_sound_manager_play_node(m: usize, sample_id: u32, volume: f32, pan: f32, pitch: f32, looping: bool) -> usize {
+    get_manager(m).map_or(0, |me| me.locked(|s, h| node_handle(s.play(h, sample_id, volume, pan, pitch, looping))))
 }
 
 /// `Play` -> the new instance id (`NONE`: not played).
-///
-/// # Safety
-/// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_play(
-    m: *const EeSoundManager,
-    sample_id: u32,
-    volume: f32,
-    pan: f32,
-    pitch: f32,
-    looping: bool,
-) -> u32 {
-    let n = unsafe { ee_sound_manager_play_node(m, sample_id, volume, pan, pitch, looping) };
-    if n.is_null() {
+pub fn ee_sound_manager_play(m: usize, sample_id: u32, volume: f32, pan: f32, pitch: f32, looping: bool) -> u32 {
+    let n = ee_sound_manager_play_node(m, sample_id, volume, pan, pitch, looping);
+    if n == 0 {
         return NONE;
     }
-    sys::locked(unsafe { me(m) }.lock, || {
-        let id = unsafe { objects::fields(n.cast()).instance_id };
-        unsafe { objects::ee_sound_node_dereference(n) };
+    let Some(me) = get_manager(m) else {
+        return NONE;
+    };
+    sys::locked(me.lock, || {
+        let id = objects::node_fields(n).instance_id;
+        objects::ee_sound_node_dereference(n);
         id
     })
 }
 
 /// `RegisterOneShotSound`.
-///
-/// # Safety
-/// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_register_one_shot(m: *const EeSoundManager, sample_id: u32, id: u32) -> i32 {
-    unsafe { me(m) }.locked(|s, h| s.register_one_shot(h, sample_id, id))
+pub fn ee_sound_manager_register_one_shot(m: usize, sample_id: u32, id: u32) -> i32 {
+    get_manager(m).map_or(9, |me| me.locked(|s, h| s.register_one_shot(h, sample_id, id)))
 }
 
 /// `SetCategoryPercentage` -> the category's instance limit.
-///
-/// # Safety
-/// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_set_category_percentage(
-    m: *const EeSoundManager,
-    category: u32,
-    percent: f32,
-) -> u32 {
+pub fn ee_sound_manager_set_category_percentage(m: usize, category: u32, percent: f32) -> u32 {
     let p = percent as f64;
     sys::verify((0.0..=1.0).contains(&p), b"inPercent >= 0.0 && inPercent <= 1.0\0", 2936);
-    unsafe { me(m) }.locked(|s, _| s.set_category_percentage(category, percent))
+    get_manager(m).map_or(0, |me| me.locked(|s, _| s.set_category_percentage(category, percent)))
 }
 
 /// `SetCategoryPriority`.
-///
-/// # Safety
-/// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_set_category_priority(
-    m: *const EeSoundManager,
-    category: u32,
-    priority: u32,
-) -> i32 {
-    unsafe { me(m) }.locked(|s, _| s.set_category_priority(category, priority))
+pub fn ee_sound_manager_set_category_priority(m: usize, category: u32, priority: u32) -> i32 {
+    get_manager(m).map_or(9, |me| me.locked(|s, _| s.set_category_priority(category, priority)))
 }
 
 /// `SetMaxChannels`.
-///
-/// # Safety
-/// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_set_max_channels(m: *const EeSoundManager, count: u32) -> i32 {
-    unsafe { me(m) }.locked(|s, h| s.set_max_channels(h, count))
+pub fn ee_sound_manager_set_max_channels(m: usize, count: u32) -> i32 {
+    get_manager(m).map_or(9, |me| me.locked(|s, h| s.set_max_channels(h, count)))
 }
 
 /// `SetPath`: the old path dereferenced, the new one referenced.
-///
-/// # Safety
-/// `m` is a live manager, `path` NULL or a live `FSPath*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_set_path(m: *const EeSoundManager, path: *mut c_void) {
-    let m = unsafe { me(m) };
-    let old = m.path.get();
-    if !old.is_null() {
-        unsafe { sys::ee_soundcpp_path_dereference(old) };
+pub fn ee_sound_manager_set_path(m: usize, path: usize) {
+    let Some(me) = get_manager(m) else {
+        return;
+    };
+    let old = me.path.swap(path, Ordering::SeqCst);
+    if old != 0 {
+        sys::ee_soundcpp_path_dereference(old);
     }
-    m.path.set(path);
-    if !path.is_null() {
-        unsafe { sys::ee_soundcpp_path_reference(path) };
+    if path != 0 {
+        sys::ee_soundcpp_path_reference(path);
     }
 }
 
 /// `GetPath`.
-///
-/// # Safety
-/// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_path(m: *const EeSoundManager) -> *mut c_void {
-    unsafe { me(m) }.path.get()
+pub fn ee_sound_manager_path(m: usize) -> usize {
+    get_manager(m).map_or(0, |me| me.path.load(Ordering::SeqCst))
 }
 
 /// `SetVolume(id)`, `SetPan(id)`, `SetPitch(id)`, `SetSoundParameters(id)`: under the lock.
-///
-/// # Safety
-/// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_set_volume(m: *const EeSoundManager, id: u32, v: f32) -> i32 {
-    unsafe { me(m) }.locked(|s, h| s.set_volume(h, id, v))
+pub fn ee_sound_manager_set_volume(m: usize, id: u32, v: f32) -> i32 {
+    get_manager(m).map_or(9, |me| me.locked(|s, h| s.set_volume(h, id, v)))
 }
-/// # Safety
-/// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_set_pan(m: *const EeSoundManager, id: u32, v: f32) -> i32 {
-    unsafe { me(m) }.locked(|s, h| s.set_pan(h, id, v))
+pub fn ee_sound_manager_set_pan(m: usize, id: u32, v: f32) -> i32 {
+    get_manager(m).map_or(9, |me| me.locked(|s, h| s.set_pan(h, id, v)))
 }
-/// # Safety
-/// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_set_pitch(m: *const EeSoundManager, id: u32, v: f32) -> i32 {
-    unsafe { me(m) }.locked(|s, h| s.set_pitch(h, id, v))
+pub fn ee_sound_manager_set_pitch(m: usize, id: u32, v: f32) -> i32 {
+    get_manager(m).map_or(9, |me| me.locked(|s, h| s.set_pitch(h, id, v)))
 }
-/// # Safety
-/// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_set_parameters(
-    m: *const EeSoundManager,
-    id: u32,
-    volume: f32,
-    pan: f32,
-    pitch: f32,
-) -> i32 {
-    unsafe { me(m) }.locked(|s, h| s.set_parameters(h, id, volume, pan, pitch))
+pub fn ee_sound_manager_set_parameters(m: usize, id: u32, volume: f32, pan: f32, pitch: f32) -> i32 {
+    get_manager(m).map_or(9, |me| me.locked(|s, h| s.set_parameters(h, id, volume, pan, pitch)))
 }
 
 /// The node forms of `SetVolume`, `SetPan`, `SetPitch`: the lock is taken even without a node (as the C++ took it).
-///
-/// # Safety
-/// `m` is a live manager, `node` NULL or a live node.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_node_set(
-    m: *const EeSoundManager,
-    node: *mut EeSoundNode,
-    which: u32,
-    v: f32,
-) -> i32 {
-    sys::locked(unsafe { me(m) }.lock, || {
-        if node.is_null() {
+pub fn ee_sound_manager_node_set(m: usize, node: usize, which: u32, v: f32) -> i32 {
+    let Some(me) = get_manager(m) else {
+        return 0;
+    };
+    sys::locked(me.lock, || {
+        if node == 0 {
             return 0;
         }
         let h = &mut node_objects();
-        let n = Node(node.cast());
+        let n = Node(node);
         match which {
             0 => SoundManager::node_set_volume(h, n, v),
             1 => SoundManager::node_set_pan(h, n, v),
@@ -668,129 +510,83 @@ pub unsafe extern "C" fn ee_sound_manager_node_set(
 }
 
 /// `SetSoundParameters(node)` (no lock without a node).
-///
-/// # Safety
-/// `node` is NULL or a live node; `m` is live when it is not.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_node_set_parameters(
-    m: *const EeSoundManager,
-    node: *mut EeSoundNode,
-    volume: f32,
-    pan: f32,
-    pitch: f32,
-) -> i32 {
-    if node.is_null() {
+pub fn ee_sound_manager_node_set_parameters(m: usize, node: usize, volume: f32, pan: f32, pitch: f32) -> i32 {
+    if node == 0 {
         return 0;
     }
-    sys::locked(unsafe { me(m) }.lock, || {
-        SoundManager::node_set_parameters(&mut node_objects(), Node(node.cast()), volume, pan, pitch)
-    })
+    let Some(me) = get_manager(m) else {
+        return 0;
+    };
+    sys::locked(me.lock, || SoundManager::node_set_parameters(&mut node_objects(), Node(node), volume, pan, pitch))
 }
 
 /// `Stop(id, letFinish)`.
-///
-/// # Safety
-/// `m` is a live manager when `id` is not none.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_stop(m: *const EeSoundManager, id: u32, let_finish: bool) -> i32 {
+pub fn ee_sound_manager_stop(m: usize, id: u32, let_finish: bool) -> i32 {
     if id == NONE {
         return 0;
     }
-    unsafe { me(m) }.locked(|s, h| s.stop(h, id, let_finish))
+    get_manager(m).map_or(0, |me| me.locked(|s, h| s.stop(h, id, let_finish)))
 }
 
 /// `Stop(node, flag)`: by the node's instance id, read under the lock.
-///
-/// # Safety
-/// `node` is NULL or a live node; `m` is live when it is not.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_stop_node(
-    m: *const EeSoundManager,
-    node: *mut EeSoundNode,
-    flag: bool,
-) -> i32 {
-    if node.is_null() {
+pub fn ee_sound_manager_stop_node(m: usize, node: usize, flag: bool) -> i32 {
+    if node == 0 {
         return 0;
     }
-    let id = sys::locked(unsafe { me(m) }.lock, || unsafe { objects::fields(node.cast()).instance_id });
+    let Some(me) = get_manager(m) else {
+        return 0;
+    };
+    let id = sys::locked(me.lock, || objects::node_fields(node).instance_id);
     if id != NONE {
-        unsafe { ee_sound_manager_stop(m, id, flag) };
+        ee_sound_manager_stop(m, id, flag);
     }
     0
 }
 
 /// `StopAllOneShotSounds`.
-///
-/// # Safety
-/// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_stop_all_one_shots(m: *const EeSoundManager) -> i32 {
-    unsafe { me(m) }.locked(|s, h| s.stop_all_one_shots(h))
+pub fn ee_sound_manager_stop_all_one_shots(m: usize) -> i32 {
+    get_manager(m).map_or(0, |me| me.locked(|s, h| s.stop_all_one_shots(h)))
 }
 
-/// `GetCriticalSection` (a `TSCriticalSection*`).
-///
-/// # Safety
-/// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_lock(m: *const EeSoundManager) -> *mut c_void {
-    unsafe { me(m) }.lock
+/// `GetCriticalSection` (a `TSCriticalSection` handle).
+pub fn ee_sound_manager_lock(m: usize) -> usize {
+    get_manager(m).map_or(0, |me| me.lock)
 }
 
 /// `GetIsMuted` / `SetIsMuted` (read by the scavenger's pass).
-///
-/// # Safety
-/// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_muted(m: *const EeSoundManager) -> bool {
-    unsafe { me(m) }.muted.load(Ordering::SeqCst)
+pub fn ee_sound_manager_muted(m: usize) -> bool {
+    get_manager(m).is_some_and(|me| me.muted.load(Ordering::SeqCst))
 }
-/// # Safety
-/// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_set_muted(m: *const EeSoundManager, muted: bool) {
-    unsafe { me(m) }.muted.store(muted, Ordering::SeqCst)
+pub fn ee_sound_manager_set_muted(m: usize, muted: bool) {
+    if let Some(me) = get_manager(m) {
+        me.muted.store(muted, Ordering::SeqCst);
+    }
 }
 
 /// `GetHighestTimerDelay`, `GetMaxChannels` (the mixer's).
-///
-/// # Safety
-/// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_mixer_value(m: *const EeSoundManager, which: u32) -> u32 {
-    let s = unsafe { spim(me(m).mixer) };
+pub fn ee_sound_manager_mixer_value(m: usize, which: u32) -> u32 {
+    let Some(me) = get_manager(m) else {
+        return 0;
+    };
+    let s = spim(me.mixer);
     match which {
-        0 => s.get_highest_timer_delay.expect("SPIMGetHighestTimerDelay")() as u32,
-        _ => s.get_maximum_channel_count.expect("SPIMGetMaximumChannelCount")() as u32,
+        0 => s.get_highest_timer_delay.expect("SPIMGetHighestTimerDelay")(),
+        _ => s.get_maximum_channel_count.expect("SPIMGetMaximumChannelCount")(),
     }
 }
 
 /// `GetMasterVolume`.
-///
-/// # Safety
-/// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_master_volume(m: *const EeSoundManager) -> f32 {
-    unsafe { spim(me(m).mixer).get_volume.expect("SPIMGetVolume")() }
+pub fn ee_sound_manager_master_volume(m: usize) -> f32 {
+    get_manager(m).map_or(0.0, |me| spim(me.mixer).get_volume.expect("SPIMGetVolume")())
 }
 
 /// `SetMasterVolume`, `SetLatency(ms)`, `MixAhead` (the mixer's results).
-///
-/// # Safety
-/// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_set_master_volume(m: *const EeSoundManager, v: f32) -> i32 {
-    unsafe { spim(me(m).mixer).set_volume.expect("SPIMSetVolume")(v) as i32 }
+pub fn ee_sound_manager_set_master_volume(m: usize, v: f32) -> i32 {
+    get_manager(m).map_or(9, |me| spim(me.mixer).set_volume.expect("SPIMSetVolume")(v))
 }
-/// # Safety
-/// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_set_latency(m: *const EeSoundManager, milliseconds: u32) -> i32 {
-    unsafe { spim(me(m).mixer).set_latency.expect("SPIMSetLatency")(milliseconds as c_ulong) as i32 }
+pub fn ee_sound_manager_set_latency(m: usize, milliseconds: u32) -> i32 {
+    get_manager(m).map_or(9, |me| spim(me.mixer).set_latency.expect("SPIMSetLatency")(milliseconds))
 }
-/// # Safety
-/// `m` is a live manager.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_manager_mix_ahead(m: *const EeSoundManager) -> i32 {
-    unsafe { spim(me(m).mixer).mix_ahead.expect("SPIMMixAhead")() as i32 }
+pub fn ee_sound_manager_mix_ahead(m: usize) -> i32 {
+    get_manager(m).map_or(9, |me| spim(me.mixer).mix_ahead.expect("SPIMMixAhead")())
 }

@@ -312,8 +312,8 @@ mod imp {
     }
 
     /// `gSoundManager` (the Rust manager itself).
-    fn sound_manager() -> *const ee_audio::sound::managerobj::EeSoundManager {
-        globals::get!(gSoundManager) as *const ee_audio::sound::managerobj::EeSoundManager
+    fn sound_manager() -> usize {
+        globals::get!(gSoundManager) as usize
     }
 
     /// `gTextureManager`.
@@ -603,11 +603,7 @@ mod imp {
                 }
                 O::FxSoundStop => {
                     let manager = sound_manager();
-                    ee_audio::sound::managerobj::ee_sound_manager_stop_node(
-                        manager,
-                        p as *mut ee_audio::sound::objects::EeSoundNode,
-                        false,
-                    );
+                    ee_audio::sound::managerobj::ee_sound_manager_stop_node(manager, p, false);
                     0
                 }
                 // an effect's graphic object (EEMedia first in it), `gAEManager.HasEffect(kind, x, y, player, false,

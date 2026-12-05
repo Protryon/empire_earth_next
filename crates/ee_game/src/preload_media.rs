@@ -386,17 +386,14 @@ pub fn graphic_unload_media(object: P) -> c_long {
 }
 
 #[cfg(not(test))]
-fn conductor() -> *const ee_audio::sound::conductorobj::EeSoundConductor {
+fn conductor() -> usize {
     // SAFETY: the game's live mixer (`gConductor`)
-    unsafe {
-        let mixer = *core::ptr::addr_of!(crate::gamecpp::globals::gConductor)
-            .cast::<*mut ee_audio::sound::mixerobj::EeSoundMixer>();
-        ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer)
-    }
+    let mixer = unsafe { *core::ptr::addr_of!(crate::gamecpp::globals::gConductor) as usize };
+    ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer)
 }
 
 #[cfg(test)]
-fn conductor() -> *const ee_audio::sound::conductorobj::EeSoundConductor {
+fn conductor() -> usize {
     panic!("no conductor in the tests")
 }
 
@@ -474,12 +471,12 @@ fn sound_new() -> P {
 
 /// `gSoundManager` (the game's; the tests run none).
 #[cfg(not(test))]
-fn sound_manager() -> *const managerobj::EeSoundManager {
-    crate::gamecpp::globals::get!(gSoundManager) as *const managerobj::EeSoundManager
+fn sound_manager() -> usize {
+    crate::gamecpp::globals::get!(gSoundManager) as usize
 }
 
 #[cfg(test)]
-fn sound_manager() -> *const managerobj::EeSoundManager {
+fn sound_manager() -> usize {
     panic!("no sound manager in the tests")
 }
 
@@ -501,15 +498,14 @@ fn sound_wide(value: u32) -> c_ulong {
 /// `mSampleID = gSoundManager->Load(mName, mCategory, mMaxInstances)`: the sample.
 fn sound_load_sample(sound: P) -> c_ulong {
     let s = sound_obj(sound);
-    // SAFETY: the game's live sound manager; the name's text
-    let id = unsafe {
-        managerobj::ee_sound_manager_load(
-            sound_manager(),
-            s.members.mName.string(),
-            s.fields.mCategory as u32,
-            s.fields.mMaxInstances as u32,
-        )
-    };
+    // SAFETY: the name's text is a NUL-terminated C string
+    let name = unsafe { std::ffi::CStr::from_ptr(s.members.mName.string()) }.to_bytes();
+    let id = managerobj::ee_sound_manager_load(
+        sound_manager(),
+        name,
+        s.fields.mCategory as u32,
+        s.fields.mMaxInstances as u32,
+    );
     s.members.mSampleID = sound_wide(id);
     s.members.mSampleID
 }
@@ -670,15 +666,12 @@ pub fn play_sound(sound: P, volume: f32, pan: f32, pitch: f32) -> c_long {
         return 9;
     }
     let sample = sample32(sound_obj(sound).members.mSampleID);
-    // SAFETY: the game's live sound manager
-    let handle = unsafe { managerobj::ee_sound_manager_play(sound_manager(), sample, volume, pan, pitch, false) };
+    let handle = managerobj::ee_sound_manager_play(sound_manager(), sample, volume, pan, pitch, false);
     if is_none32(i64::from(handle)) {
-        // SAFETY: as above
-        unsafe { managerobj::ee_sound_manager_unload(sound_manager(), sample) };
+        managerobj::ee_sound_manager_unload(sound_manager(), sample);
         return 9;
     }
-    // SAFETY: as above
-    unsafe { managerobj::ee_sound_manager_register_one_shot(sound_manager(), sample, handle) };
+    managerobj::ee_sound_manager_register_one_shot(sound_manager(), sample, handle);
     0
 }
 
@@ -1097,8 +1090,7 @@ extern "C" fn sound_load_step(sound: *mut c_void) -> c_long {
 
 extern "C" fn sound_unload_step(sound: *mut c_void) -> c_long {
     let s = sound_obj(sound as P);
-    // SAFETY: the game's live sound manager
-    unsafe { managerobj::ee_sound_manager_unload(sound_manager(), sample32(s.members.mSampleID)) };
+    managerobj::ee_sound_manager_unload(sound_manager(), sample32(s.members.mSampleID));
     s.members.mSampleID = 0;
     1
 }
@@ -1119,14 +1111,9 @@ pub fn sound_unload_media(sound: P) -> c_long {
 extern "C" fn music_load_step(song: *mut c_void) -> c_long {
     let m = music_obj(song as P);
     let mut id: i32 = 0;
-    // SAFETY: live conductor and song file name
-    let result = unsafe {
-        ee_audio::sound::conductorobj::ee_sound_conductor_load_score(
-            conductor(),
-            ee_base::ustring::ee_uwstring_text(m.mFileName.rec),
-            &mut id,
-        )
-    } as c_long;
+    // SAFETY: song file name is a live UWString
+    let name = unsafe { std::ffi::CStr::from_ptr(ee_base::ustring::ee_uwstring_text(m.mFileName.rec)) }.to_bytes();
+    let result = ee_audio::sound::conductorobj::ee_sound_conductor_load_score(conductor(), name, &mut id) as c_long;
     if result == 0 {
         m.mScoreID = id as c_long;
     }
@@ -1146,8 +1133,7 @@ extern "C" fn music_unload_step(context: *mut c_void) -> c_long {
     // SAFETY: live conductor
     #[allow(clippy::unnecessary_cast)]
     let score_id = m.mScoreID as i32;
-    unload.result =
-        unsafe { ee_audio::sound::conductorobj::ee_sound_conductor_unload_score(conductor(), score_id) } as c_long;
+    unload.result = ee_audio::sound::conductorobj::ee_sound_conductor_unload_score(conductor(), score_id) as c_long;
     if unload.result == 5 {
         return 0;
     }

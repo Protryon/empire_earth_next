@@ -3,7 +3,6 @@
 //! log of mixer calls and the state dumps can be compared with the real C++ manager's.
 
 use std::collections::BTreeMap;
-use std::ffi::c_void;
 
 use crate::sound::manager::{FileSpec, Host, Node, NodeFields, Sample, CHANNEL_IDLE, CHANNEL_PLAYING, NONE, OK};
 
@@ -62,12 +61,12 @@ impl Default for Fake {
     }
 }
 
-fn idx(p: *mut c_void) -> usize {
-    p as usize - 1
+fn idx(p: usize) -> usize {
+    p - 1
 }
 
-fn handle(i: usize) -> *mut c_void {
-    (i + 1) as *mut c_void
+fn handle(i: usize) -> usize {
+    i + 1
 }
 
 /// A u32 as the C++ dump prints it (`(long)`).
@@ -152,7 +151,7 @@ impl Host for Fake {
             instance_id: NONE,
             instance_index: NONE,
             channel: NONE,
-            sample: std::ptr::null_mut(),
+            sample: 0,
             volume: 0.0,
             pan: 0.0,
             pitch: 0.0,

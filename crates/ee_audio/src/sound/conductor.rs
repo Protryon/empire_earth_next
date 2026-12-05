@@ -7,8 +7,6 @@
 //! game reads inline (`GetVolume`, `GetConductorState`, ...) stay C++ members, handed to every call as
 //! [`ConductorFields`] and written back after it, under the lock the C++ held (every write the C++ made was under it).
 
-use std::ffi::c_void;
-
 /// `kErrorOK`, `kErrorFailed`, `kErrorBusy`, `kErrorNotFound` (`lle/LowLevelEngine.h`); `1` is the conductor's
 /// "dmusic said no".
 pub(crate) const OK: i32 = 0;
@@ -17,9 +15,9 @@ pub(crate) const BUSY: i32 = 5;
 pub(crate) const NOT_FOUND: i32 = 3;
 pub(crate) const FAILED: i32 = 9;
 
-/// An `SEScore*` (never null).
+/// An `SEScore` handle (1-based; 0 = none).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Score(pub *mut c_void);
+pub struct Score(pub usize);
 
 /// The conductor's scalar members (the C++ object's, read and written around each call).
 #[repr(C)]

@@ -913,16 +913,14 @@ pub fn gv_rasterizer_count() -> u32 {
 
 /// `gSoundManager->SetLatency(milliseconds)`.
 pub fn sound_set_latency(milliseconds: u32) {
-    let manager = get!(gSoundManager) as *const ee_audio::sound::managerobj::EeSoundManager;
-    // SAFETY: the live sound manager (the C++ object is its Rust object)
-    unsafe { ee_audio::sound::managerobj::ee_sound_manager_set_latency(manager, milliseconds) };
+    let manager = get!(gSoundManager) as usize;
+    ee_audio::sound::managerobj::ee_sound_manager_set_latency(manager, milliseconds);
 }
 
 /// `gSoundManager->RegisterOneShotSound(sample, id)`.
 pub fn sound_register_one_shot(sample: u32, id: u32) {
-    let manager = get!(gSoundManager) as *const ee_audio::sound::managerobj::EeSoundManager;
-    // SAFETY: as sound_set_latency
-    unsafe { ee_audio::sound::managerobj::ee_sound_manager_register_one_shot(manager, sample, id) };
+    let manager = get!(gSoundManager) as usize;
+    ee_audio::sound::managerobj::ee_sound_manager_register_one_shot(manager, sample, id);
 }
 
 // ---- the settings' and the world table's values, the world's game options and lists
@@ -1016,9 +1014,8 @@ pub fn sc_units_first() -> usize {
 
 /// `&gConductor->GetConductor()`.
 pub fn gv_conductor() -> usize {
-    let mixer = get!(gConductor) as *mut ee_audio::sound::mixerobj::EeSoundMixer;
-    // SAFETY: the live mixer (the C++ object is its Rust object)
-    unsafe { ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer) as usize }
+    let mixer = get!(gConductor) as usize;
+    ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer)
 }
 
 /// `GERasterizer::GetRasterizer(index) == gRasterizer`.

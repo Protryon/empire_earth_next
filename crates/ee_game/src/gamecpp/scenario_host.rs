@@ -5,7 +5,7 @@ use core::cell::RefCell;
 use core::ffi::{c_char, c_long, c_ulong, c_void, CStr};
 use core::ptr::{addr_of, null_mut};
 
-use ee_audio::sound::managerobj::{ee_sound_manager_set_latency, ee_sound_manager_stop_all_one_shots, EeSoundManager};
+use ee_audio::sound::managerobj::{ee_sound_manager_set_latency, ee_sound_manager_stop_all_one_shots};
 use ee_base::fs::path_obj::{self, EeFsPath};
 use ee_base::fs::spec::{EeFsSpec, EeFsString};
 use ee_base::math::types::Ge3DPoint;
@@ -184,7 +184,7 @@ unsafe extern "C" fn round_op(mgr: *mut c_void, op: u32, a: i64, _b: i64, _time:
         }
         EE_SCENARIO_ROUND_LETTERBOX => ee_scenario_f32_bits(*addr_of!(g::gF4BE374)),
         EE_SCENARIO_ROUND_LATENCY => {
-            let sm = *addr_of!(g::gSoundManager) as *const EeSoundManager;
+            let sm = *addr_of!(g::gSoundManager) as usize;
             ee_sound_manager_set_latency(sm, a as c_long as u32);
             0
         }
@@ -194,7 +194,7 @@ unsafe extern "C" fn round_op(mgr: *mut c_void, op: u32, a: i64, _b: i64, _time:
             0
         }
         EE_SCENARIO_ROUND_STOP_SOUNDS => {
-            let sm = *addr_of!(g::gSoundManager) as *const EeSoundManager;
+            let sm = *addr_of!(g::gSoundManager) as usize;
             ee_sound_manager_stop_all_one_shots(sm);
             0
         }

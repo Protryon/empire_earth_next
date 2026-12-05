@@ -1009,13 +1009,12 @@ pub extern "C" fn ee_gamecpp_startup_sounds() -> bool {
     if h(O::SeInitialize, 0, &[]) != KESE_OK {
         return false;
     }
-    let conductor =
-        core::ptr::addr_of_mut!(super::globals::gConductor).cast::<*mut ee_audio::sound::mixerobj::EeSoundMixer>();
-    // SAFETY: the conductor global's storage (the mixer's pointer is written there)
-    let r = i64::from(unsafe { ee_audio::sound::mixerobj::ee_sound_mixer_get(0, conductor) });
+    let mut conductor = 0usize;
+    let r = i64::from(ee_audio::sound::mixerobj::ee_sound_mixer_get(0, &mut conductor));
+    // SAFETY: store the 1-based mixer handle into gConductor
+    unsafe { *core::ptr::addr_of_mut!(super::globals::gConductor) = conductor as *mut c_void };
     verify(r == KESE_OK, 0x770);
-    // SAFETY: the mixer just stored
-    let r = i64::from(unsafe { ee_audio::sound::mixerobj::ee_sound_mixer_use(*conductor) });
+    let r = i64::from(ee_audio::sound::mixerobj::ee_sound_mixer_use(conductor));
     verify(r == KESE_OK, 0x772);
     let r = h(O::ConductorSetChannelGroups, 0, &[8]);
     verify(r == KESE_OK, 0x775);

@@ -1015,6 +1015,35 @@ pub mod safe {
     use super::*;
     use std::ffi::c_void;
 
+    /// Create a new recursive critical section.
+    pub fn section_new() -> usize {
+        ee_ts_section_new() as usize
+    }
+
+    /// Destroy a critical section created by `section_new`.
+    pub fn section_free(section: usize) {
+        if section != 0 {
+            // SAFETY: caller owns this section handle.
+            unsafe { ee_ts_section_free(section as *mut EeTsSection) };
+        }
+    }
+
+    /// Enter a critical section.
+    pub fn section_enter(section: usize) {
+        if section != 0 {
+            // SAFETY: `section` is a live section handle.
+            unsafe { ee_ts_section_enter(section as *const EeTsSection) };
+        }
+    }
+
+    /// Leave a critical section.
+    pub fn section_leave(section: usize) {
+        if section != 0 {
+            // SAFETY: `section` is a live section handle.
+            unsafe { ee_ts_section_leave(section as *const EeTsSection) };
+        }
+    }
+
     /// Create a new event (manual reset when `manual` is true). Returns 0 on failure.
     pub fn event_new(manual: bool) -> usize {
         let mut out: *mut EeTsEvent = std::ptr::null_mut();

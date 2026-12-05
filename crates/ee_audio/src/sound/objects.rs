@@ -1,31 +1,19 @@
 //! The Sound Engine's small objects whole in Rust: the instance node (`SESMInstanceNode`: pooled, reference counted,
 //! held by units, unit classes and effects), the sample (`SESample`: a mixer's wave data with its playing state) and
-//! the score (`SEScore`: a dmusic segment). The C++ classes are data-less: an `SESMInstanceNode*` is an
-//! [`EeSoundNode`], an `SESample*` an [`EeSoundSample`], an `SEScore*` an [`EeSoundScore`], and every member is a
-//! one-line forwarder to the functions here.
-//!
-//! The node pool keeps the original's lock (`sSoundNodePoolLock`, a Thread System section created by every sound
-//! manager and destroyed by `CleanupMemoryPoolAndDestroyCriticalSections`): a node is taken and returned under it,
-//! as the C++ did. Freed nodes stay allocated and are reused last-in first-out (the `UMemoryPool` reused its free
-//! slots the same way); the cleanup frees the free ones only (the original freed its chunks, live nodes with them).
+//! the score (`SEScore`: a dmusic segment). All objects are addressed by safe 1-based `usize` handles (0 = none).
 
-// the C ABI's `long`/`unsigned long` are 32-bit on Windows and 64-bit on LP64: the casts are not no-ops there
-#![allow(clippy::unnecessary_cast)]
-
-use std::ffi::{c_char, c_void, CStr};
-use std::ptr::null_mut;
-use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use crate::sound::manager::{NodeFields, NONE};
-use crate::sound::mixerobj::{self, EeSoundMixer};
+use crate::sound::mixerobj;
 use crate::sound::sys;
 
 /// An instance node: its reference count, free flag and fields.
-pub struct EeSoundNode {
-    refs: AtomicU32,
-    free: std::cell::Cell<bool>,
-    pub(crate) fields: std::cell::UnsafeCell<NodeFields>,
+struct NodeSlot {
+    refs: u32,
+    free: bool,
+    fields: NodeFields,
 }
 
 const CLEARED: NodeFields = NodeFields {
@@ -35,20 +23,23 @@ const CLEARED: NodeFields = NodeFields {
     instance_id: NONE,
     instance_index: NONE,
     channel: NONE,
-    sample: null_mut(),
+    sample: 0,
     volume: 0.0,
     pan: 0.0,
     pitch: 0.0,
 };
 
-/// The free nodes (the pool's free slots).
-struct Pool(Vec<*mut EeSoundNode>);
-unsafe impl Send for Pool {}
-static POOL: Mutex<Pool> = Mutex::new(Pool(Vec::new()));
+static NODES: Mutex<Vec<Option<NodeSlot>>> = Mutex::new(Vec::new());
+/// The free node handles (the pool's free slots, LIFO).
+static POOL: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 /// `sSoundNodePoolLock`.
-static POOL_LOCK: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
+static POOL_LOCK: AtomicUsize = AtomicUsize::new(0);
 
-fn pool() -> std::sync::MutexGuard<'static, Pool> {
+fn nodes() -> std::sync::MutexGuard<'static, Vec<Option<NodeSlot>>> {
+    NODES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn pool() -> std::sync::MutexGuard<'static, Vec<usize>> {
     POOL.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -58,82 +49,94 @@ pub(crate) fn create_pool_lock() {
 }
 
 /// `GetNewSoundInstance`: a cleared node with one reference, taken under the pool's lock.
-pub(crate) fn node_new() -> *mut EeSoundNode {
+pub(crate) fn node_new() -> usize {
     let lock = POOL_LOCK.load(Ordering::SeqCst);
     sys::locked(lock, || {
-        let n = pool().0.pop().unwrap_or_else(|| {
-            Box::into_raw(Box::new(EeSoundNode {
-                refs: AtomicU32::new(0),
-                free: std::cell::Cell::new(true),
-                fields: std::cell::UnsafeCell::new(CLEARED),
-            }))
-        });
-        // InitializeFromPool: Clear, then the first reference
-        let node = unsafe { &*n };
-        unsafe { *node.fields.get() = CLEARED };
-        node.free.set(false);
-        node.refs.fetch_add(1, Ordering::SeqCst);
-        n
+        if let Some(h) = pool().pop() {
+            let mut tbl = nodes();
+            if let Some(Some(slot)) = tbl.get_mut(h - 1) {
+                slot.fields = CLEARED;
+                slot.free = false;
+                slot.refs = 1;
+                return h;
+            }
+        }
+        let mut tbl = nodes();
+        let slot = NodeSlot { refs: 1, free: false, fields: CLEARED };
+        if let Some(i) = tbl.iter().position(Option::is_none) {
+            tbl[i] = Some(slot);
+            i + 1
+        } else {
+            tbl.push(Some(slot));
+            tbl.len()
+        }
     })
 }
 
-/// # Safety
-/// `n` is a live node.
-pub(crate) unsafe fn fields<'a>(n: *mut c_void) -> &'a mut NodeFields {
-    unsafe { &mut *(*(n as *mut EeSoundNode)).fields.get() }
+pub(crate) fn node_fields(n: usize) -> NodeFields {
+    nodes().get(n.wrapping_sub(1)).and_then(|s| s.as_ref()).map_or(CLEARED, |s| s.fields)
+}
+
+pub(crate) fn node_set_fields(n: usize, fields: NodeFields) {
+    if let Some(Some(slot)) = nodes().get_mut(n.wrapping_sub(1)) {
+        slot.fields = fields;
+    }
 }
 
 /// `SESMInstanceNode::Reference`.
-///
-/// # Safety
-/// `node` is a live node.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_node_reference(node: *mut EeSoundNode) {
-    unsafe { (*node).refs.fetch_add(1, Ordering::SeqCst) };
+pub fn ee_sound_node_reference(node: usize) {
+    if let Some(Some(slot)) = nodes().get_mut(node.wrapping_sub(1)) {
+        slot.refs = slot.refs.wrapping_add(1);
+    }
 }
 
 /// `SESMInstanceNode::Dereference`: the last reference returns the node to the pool (under the pool's lock).
-///
-/// # Safety
-/// `node` is a live node.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_node_dereference(node: *mut EeSoundNode) {
-    let n = unsafe { &*node };
-    let mut r = n.refs.load(Ordering::SeqCst);
-    while r > 1 {
-        match n.refs.compare_exchange(r, r - 1, Ordering::SeqCst, Ordering::SeqCst) {
-            Ok(_) => return,
-            Err(now) => r = now,
+pub fn ee_sound_node_dereference(node: usize) {
+    let returned = {
+        let mut tbl = nodes();
+        let Some(Some(slot)) = tbl.get_mut(node.wrapping_sub(1)) else {
+            return;
+        };
+        if slot.refs > 1 {
+            slot.refs -= 1;
+            false
+        } else {
+            slot.refs = 0;
+            slot.free = true;
+            true
         }
+    };
+    if returned {
+        sys::locked(POOL_LOCK.load(Ordering::SeqCst), || pool().push(node));
     }
-    // LastDereference
-    n.refs.store(0, Ordering::SeqCst);
-    n.free.set(true);
-    sys::locked(POOL_LOCK.load(Ordering::SeqCst), || pool().0.push(node));
 }
 
 /// `SESoundManager::CleanupMemoryPoolAndDestroyCriticalSections`: once; frees the free nodes and the pool's lock.
-#[no_mangle]
-pub extern "C" fn ee_sound_pool_cleanup() {
+pub fn ee_sound_pool_cleanup() {
     let lock = POOL_LOCK.load(Ordering::SeqCst);
-    if lock.is_null() {
+    if lock == 0 {
         return;
     }
     sys::locked(lock, || {
-        for n in std::mem::take(&mut pool().0) {
-            drop(unsafe { Box::from_raw(n) });
+        let freed = std::mem::take(&mut *pool());
+        let mut tbl = nodes();
+        for h in freed {
+            if let Some(slot) = tbl.get_mut(h.wrapping_sub(1)) {
+                *slot = None;
+            }
         }
     });
-    unsafe { sys::ee_ts_section_free(lock) };
-    POOL_LOCK.store(null_mut(), Ordering::SeqCst);
+    sys::ee_ts_section_free(lock);
+    POOL_LOCK.store(0, Ordering::SeqCst);
 }
 
 /// A sample: the mixer it was made for, its wave data (the mixer's) and its playing state.
+#[derive(Clone)]
 pub struct EeSoundSample {
     /// NUL-terminated.
     filename: Vec<u8>,
-    data: *mut c_void,
-    pub(crate) mixer: *mut EeSoundMixer,
+    data: usize,
+    pub(crate) mixer: usize,
     pan: f32,
     pitch: f32,
     volume: f32,
@@ -146,11 +149,36 @@ pub struct EeSoundSample {
     looping: bool,
 }
 
+static SAMPLES: Mutex<Vec<Option<EeSoundSample>>> = Mutex::new(Vec::new());
+
+fn samples() -> std::sync::MutexGuard<'static, Vec<Option<EeSoundSample>>> {
+    SAMPLES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn sample_alloc(s: EeSoundSample) -> usize {
+    let mut tbl = samples();
+    if let Some(i) = tbl.iter().position(Option::is_none) {
+        tbl[i] = Some(s);
+        i + 1
+    } else {
+        tbl.push(Some(s));
+        tbl.len()
+    }
+}
+
+fn with_sample<R>(s: usize, default: R, f: impl FnOnce(&EeSoundSample) -> R) -> R {
+    samples().get(s.wrapping_sub(1)).and_then(|o| o.as_ref()).map_or(default, f)
+}
+
+fn with_sample_mut<R>(s: usize, default: R, f: impl FnOnce(&mut EeSoundSample) -> R) -> R {
+    samples().get_mut(s.wrapping_sub(1)).and_then(|o| o.as_mut()).map_or(default, f)
+}
+
 /// `new SESample`: full volume, centred, normal pitch, no channel, for the active mixer.
-pub(crate) fn sample_new() -> *mut EeSoundSample {
-    Box::into_raw(Box::new(EeSoundSample {
+pub(crate) fn sample_new() -> usize {
+    sample_alloc(EeSoundSample {
         filename: vec![0],
-        data: null_mut(),
+        data: 0,
         mixer: mixerobj::active(),
         pan: 0.0,
         pitch: 1.0,
@@ -161,268 +189,140 @@ pub(crate) fn sample_new() -> *mut EeSoundSample {
         bits: 0,
         rate: 0,
         looping: false,
-    }))
+    })
 }
 
-/// `delete sample`: the mixer deletes its wave data first (NULL: nothing).
-///
-/// # Safety
-/// `s` is NULL or a live sample, not used afterwards.
-pub(crate) unsafe fn sample_delete(s: *mut EeSoundSample) {
-    if s.is_null() {
+/// `delete sample`: the mixer deletes its wave data first (0: nothing).
+pub(crate) fn sample_delete(s: usize) {
+    if s == 0 {
         return;
     }
-    unsafe { mixerobj::delete_wave_data((*s).mixer, s) };
-    drop(unsafe { Box::from_raw(s) });
-}
-
-/// # Safety
-/// `s` is a live sample.
-unsafe fn sample<'a>(s: *mut EeSoundSample) -> &'a mut EeSoundSample {
-    unsafe { &mut *s }
+    let mixer = with_sample(s, 0, |obj| obj.mixer);
+    mixerobj::delete_wave_data(mixer, s);
+    if let Some(slot) = samples().get_mut(s.wrapping_sub(1)) {
+        *slot = None;
+    }
 }
 
 /// The copy constructor (`SPIMDuplicateSample`'s `new SESample(*inSample)`): the state without the wave data and
 /// the channel.
-///
-/// # Safety
-/// `s` is a live sample.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_sample_duplicate(s: *const EeSoundSample) -> *mut EeSoundSample {
-    let s = unsafe { &*s };
-    Box::into_raw(Box::new(EeSoundSample {
-        filename: s.filename.clone(),
-        data: null_mut(),
-        mixer: s.mixer,
-        pan: s.pan,
-        pitch: s.pitch,
-        volume: s.volume,
-        mixer_channel: NONE,
-        length_bytes: s.length_bytes,
-        length_samples: s.length_samples,
-        bits: s.bits,
-        rate: s.rate,
-        looping: s.looping,
-    }))
+pub fn ee_sound_sample_duplicate(s: usize) -> usize {
+    let Some(copy) = with_sample(s, None, |obj| {
+        Some(EeSoundSample {
+            filename: obj.filename.clone(),
+            data: 0,
+            mixer: obj.mixer,
+            pan: obj.pan,
+            pitch: obj.pitch,
+            volume: obj.volume,
+            mixer_channel: NONE,
+            length_bytes: obj.length_bytes,
+            length_samples: obj.length_samples,
+            bits: obj.bits,
+            rate: obj.rate,
+            looping: obj.looping,
+        })
+    }) else {
+        return 0;
+    };
+    sample_alloc(copy)
 }
 
-/// `data`.
-///
-/// # Safety
-/// `s` is a live sample.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_sample_data(s: *mut EeSoundSample) -> *mut c_void {
-    unsafe { sample(s).data }
+pub fn ee_sound_sample_data(s: usize) -> usize {
+    with_sample(s, 0, |o| o.data)
 }
-/// `looping`.
-///
-/// # Safety
-/// `s` is a live sample.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_sample_is_looping(s: *mut EeSoundSample) -> bool {
-    unsafe { sample(s).looping }
+pub fn ee_sound_sample_is_looping(s: usize) -> bool {
+    with_sample(s, false, |o| o.looping)
 }
-/// `length_bytes`.
-///
-/// # Safety
-/// `s` is a live sample.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_sample_length_in_bytes(s: *mut EeSoundSample) -> u32 {
-    unsafe { sample(s).length_bytes }
+pub fn ee_sound_sample_length_in_bytes(s: usize) -> u32 {
+    with_sample(s, 0, |o| o.length_bytes)
 }
-/// `length_samples`.
-///
-/// # Safety
-/// `s` is a live sample.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_sample_length_in_samples(s: *mut EeSoundSample) -> u32 {
-    unsafe { sample(s).length_samples }
+pub fn ee_sound_sample_length_in_samples(s: usize) -> u32 {
+    with_sample(s, 0, |o| o.length_samples)
 }
-/// `mixer_channel`.
-///
-/// # Safety
-/// `s` is a live sample.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_sample_mixer_channel(s: *mut EeSoundSample) -> u32 {
-    unsafe { sample(s).mixer_channel }
+pub fn ee_sound_sample_mixer_channel(s: usize) -> u32 {
+    with_sample(s, NONE, |o| o.mixer_channel)
 }
-/// `pan`.
-///
-/// # Safety
-/// `s` is a live sample.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_sample_pan(s: *mut EeSoundSample) -> f32 {
-    unsafe { sample(s).pan }
+pub fn ee_sound_sample_pan(s: usize) -> f32 {
+    with_sample(s, 0.0, |o| o.pan)
 }
-/// `pitch`.
-///
-/// # Safety
-/// `s` is a live sample.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_sample_pitch(s: *mut EeSoundSample) -> f32 {
-    unsafe { sample(s).pitch }
+pub fn ee_sound_sample_pitch(s: usize) -> f32 {
+    with_sample(s, 0.0, |o| o.pitch)
 }
-/// `bits`.
-///
-/// # Safety
-/// `s` is a live sample.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_sample_bits(s: *mut EeSoundSample) -> u32 {
-    unsafe { sample(s).bits }
+pub fn ee_sound_sample_bits(s: usize) -> u32 {
+    with_sample(s, 0, |o| o.bits)
 }
-/// `rate`.
-///
-/// # Safety
-/// `s` is a live sample.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_sample_rate(s: *mut EeSoundSample) -> u32 {
-    unsafe { sample(s).rate }
+pub fn ee_sound_sample_rate(s: usize) -> u32 {
+    with_sample(s, 0, |o| o.rate)
 }
-/// `volume`.
-///
-/// # Safety
-/// `s` is a live sample.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_sample_volume(s: *mut EeSoundSample) -> f32 {
-    unsafe { sample(s).volume }
+pub fn ee_sound_sample_volume(s: usize) -> f32 {
+    with_sample(s, 0.0, |o| o.volume)
 }
-/// The plain store of `data` (the mixer is not told).
-///
-/// # Safety
-/// `s` is a live sample.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_sample_set_data(s: *mut EeSoundSample, v: *mut c_void) {
-    unsafe { sample(s).data = v };
+pub fn ee_sound_sample_set_data(s: usize, v: usize) {
+    with_sample_mut(s, (), |o| o.data = v);
 }
-/// The plain store of `length_bytes` (the mixer is not told).
-///
-/// # Safety
-/// `s` is a live sample.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_sample_set_length_in_bytes(s: *mut EeSoundSample, v: u32) {
-    unsafe { sample(s).length_bytes = v };
+pub fn ee_sound_sample_set_length_in_bytes(s: usize, v: u32) {
+    with_sample_mut(s, (), |o| o.length_bytes = v);
 }
-/// The plain store of `length_samples` (the mixer is not told).
-///
-/// # Safety
-/// `s` is a live sample.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_sample_set_length_in_samples(s: *mut EeSoundSample, v: u32) {
-    unsafe { sample(s).length_samples = v };
+pub fn ee_sound_sample_set_length_in_samples(s: usize, v: u32) {
+    with_sample_mut(s, (), |o| o.length_samples = v);
 }
-/// The plain store of `mixer_channel` (the mixer is not told).
-///
-/// # Safety
-/// `s` is a live sample.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_sample_set_mixer_channel(s: *mut EeSoundSample, v: u32) {
-    unsafe { sample(s).mixer_channel = v };
+pub fn ee_sound_sample_set_mixer_channel(s: usize, v: u32) {
+    with_sample_mut(s, (), |o| o.mixer_channel = v);
 }
-/// The plain store of `bits` (the mixer is not told).
-///
-/// # Safety
-/// `s` is a live sample.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_sample_set_bits(s: *mut EeSoundSample, v: u32) {
-    unsafe { sample(s).bits = v };
+pub fn ee_sound_sample_set_bits(s: usize, v: u32) {
+    with_sample_mut(s, (), |o| o.bits = v);
 }
-/// The plain store of `rate` (the mixer is not told).
-///
-/// # Safety
-/// `s` is a live sample.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_sample_set_rate(s: *mut EeSoundSample, v: u32) {
-    unsafe { sample(s).rate = v };
+pub fn ee_sound_sample_set_rate(s: usize, v: u32) {
+    with_sample_mut(s, (), |o| o.rate = v);
 }
-/// The plain store of `looping` (the mixer is not told).
-///
-/// # Safety
-/// `s` is a live sample.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_sample_set_the_is_looping(s: *mut EeSoundSample, v: bool) {
-    unsafe { sample(s).looping = v };
+pub fn ee_sound_sample_set_the_is_looping(s: usize, v: bool) {
+    with_sample_mut(s, (), |o| o.looping = v);
 }
-/// The plain store of `pan` (the mixer is not told).
-///
-/// # Safety
-/// `s` is a live sample.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_sample_set_the_pan(s: *mut EeSoundSample, v: f32) {
-    unsafe { sample(s).pan = v };
+pub fn ee_sound_sample_set_the_pan(s: usize, v: f32) {
+    with_sample_mut(s, (), |o| o.pan = v);
 }
-/// The plain store of `pitch` (the mixer is not told).
-///
-/// # Safety
-/// `s` is a live sample.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_sample_set_the_pitch(s: *mut EeSoundSample, v: f32) {
-    unsafe { sample(s).pitch = v };
+pub fn ee_sound_sample_set_the_pitch(s: usize, v: f32) {
+    with_sample_mut(s, (), |o| o.pitch = v);
 }
-/// The plain store of `volume` (the mixer is not told).
-///
-/// # Safety
-/// `s` is a live sample.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_sample_set_the_volume(s: *mut EeSoundSample, v: f32) {
-    unsafe { sample(s).volume = v };
+pub fn ee_sound_sample_set_the_volume(s: usize, v: f32) {
+    with_sample_mut(s, (), |o| o.volume = v);
 }
 
-/// `GetFilename`: NUL-terminated, valid until the next `SetFilename`.
-///
-/// # Safety
-/// `s` is a live sample.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_sample_filename(s: *mut EeSoundSample) -> *const c_char {
-    unsafe { sample(s).filename.as_ptr() as *const c_char }
+pub fn ee_sound_sample_filename(s: usize) -> Vec<u8> {
+    with_sample(s, vec![0], |o| o.filename.clone())
 }
 
-/// `SetFilename`.
-///
-/// # Safety
-/// `s` is a live sample, `name` NUL-terminated.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_sample_set_filename(s: *mut EeSoundSample, name: *const c_char) {
-    let mut v = unsafe { CStr::from_ptr(name) }.to_bytes().to_vec();
-    v.push(0);
-    unsafe { sample(s).filename = v };
+pub fn ee_sound_sample_set_filename(s: usize, name: &[u8]) {
+    let mut v = name.to_vec();
+    if v.last() != Some(&0) {
+        v.push(0);
+    }
+    with_sample_mut(s, (), |o| o.filename = v);
+}
+
+pub(crate) fn sample_mixer(s: usize) -> usize {
+    with_sample(s, 0, |o| o.mixer)
 }
 
 /// Through the sample's mixer: `SetIsLooping` (`SPIMSetSampleLooping`).
-///
-/// # Safety
-/// `s` is a live sample.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_sample_set_is_looping(s: *mut EeSoundSample, looping: bool) {
-    unsafe { mixerobj::spim(sample(s).mixer) }.set_sample_looping.expect("SPIMSetSampleLooping")(s as usize, looping)
+pub fn ee_sound_sample_set_is_looping(s: usize, looping: bool) {
+    mixerobj::spim(sample_mixer(s)).set_sample_looping.expect("SPIMSetSampleLooping")(s, looping)
 }
 
 /// `SetVolume`, `SetPan`, `SetPitch` through the sample's mixer: the mixer's result.
-///
-/// # Safety
-/// `s` is a live sample.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_sample_set_volume(s: *mut EeSoundSample, v: f32) -> i32 {
-    unsafe { mixerobj::spim(sample(s).mixer) }.set_sample_volume.expect("SPIMSetSampleVolume")(s as usize, v)
+pub fn ee_sound_sample_set_volume(s: usize, v: f32) -> i32 {
+    mixerobj::spim(sample_mixer(s)).set_sample_volume.expect("SPIMSetSampleVolume")(s, v)
 }
-/// # Safety
-/// `s` is a live sample.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_sample_set_pan(s: *mut EeSoundSample, v: f32) -> i32 {
-    unsafe { mixerobj::spim(sample(s).mixer) }.set_sample_pan.expect("SPIMSetSamplePan")(s as usize, v)
+pub fn ee_sound_sample_set_pan(s: usize, v: f32) -> i32 {
+    mixerobj::spim(sample_mixer(s)).set_sample_pan.expect("SPIMSetSamplePan")(s, v)
 }
-/// # Safety
-/// `s` is a live sample.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_sample_set_pitch(s: *mut EeSoundSample, v: f32) -> i32 {
-    unsafe { mixerobj::spim(sample(s).mixer) }.set_sample_pitch.expect("SPIMSetSamplePitch")(s as usize, v)
+pub fn ee_sound_sample_set_pitch(s: usize, v: f32) -> i32 {
+    mixerobj::spim(sample_mixer(s)).set_sample_pitch.expect("SPIMSetSamplePitch")(s, v)
 }
 /// `LoadWaveData(spec)` (`SPIMLoadWaveData`).
-///
-/// # Safety
-/// `s` is a live sample, `spec` a live `FSFileSpec*`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_sample_load_wave_data(s: *mut EeSoundSample, spec: *mut c_void) -> i32 {
-    unsafe { mixerobj::spim(sample(s).mixer) }.load_wave_data.expect("SPIMLoadWaveData")(spec as usize, s as usize)
+pub fn ee_sound_sample_load_wave_data(s: usize, spec: usize) -> i32 {
+    mixerobj::spim(sample_mixer(s)).load_wave_data.expect("SPIMLoadWaveData")(spec, s)
 }
 
 // The plug-in's safe view of a sample (`mixer::ffi`'s `PlatHost`).
@@ -431,43 +331,43 @@ pub(crate) mod mixer_host {
     use super::*;
 
     pub fn mixer_channel(s: usize) -> u32 {
-        unsafe { sample(s as *mut EeSoundSample).mixer_channel }
+        ee_sound_sample_mixer_channel(s)
     }
     pub fn set_mixer_channel(s: usize, channel: u32) {
-        unsafe { sample(s as *mut EeSoundSample).mixer_channel = channel };
+        ee_sound_sample_set_mixer_channel(s, channel);
     }
     pub fn data(s: usize) -> usize {
-        unsafe { sample(s as *mut EeSoundSample).data as usize }
+        ee_sound_sample_data(s)
     }
     pub fn set_data(s: usize, data: usize) {
-        unsafe { sample(s as *mut EeSoundSample).data = data as *mut c_void };
+        ee_sound_sample_set_data(s, data);
     }
     pub fn is_looping(s: usize) -> bool {
-        unsafe { sample(s as *mut EeSoundSample).looping }
+        ee_sound_sample_is_looping(s)
     }
     pub fn pan(s: usize) -> f32 {
-        unsafe { sample(s as *mut EeSoundSample).pan }
+        ee_sound_sample_pan(s)
     }
     pub fn pitch(s: usize) -> f32 {
-        unsafe { sample(s as *mut EeSoundSample).pitch }
+        ee_sound_sample_pitch(s)
     }
     pub fn volume(s: usize) -> f32 {
-        unsafe { sample(s as *mut EeSoundSample).volume }
+        ee_sound_sample_volume(s)
     }
     pub fn set_is_looping(s: usize, looping: bool) {
-        unsafe { sample(s as *mut EeSoundSample).looping = looping };
+        ee_sound_sample_set_the_is_looping(s, looping);
     }
     pub fn set_pan(s: usize, v: f32) {
-        unsafe { sample(s as *mut EeSoundSample).pan = v };
+        ee_sound_sample_set_the_pan(s, v);
     }
     pub fn set_pitch(s: usize, v: f32) {
-        unsafe { sample(s as *mut EeSoundSample).pitch = v };
+        ee_sound_sample_set_the_pitch(s, v);
     }
     pub fn set_volume(s: usize, v: f32) {
-        unsafe { sample(s as *mut EeSoundSample).volume = v };
+        ee_sound_sample_set_the_volume(s, v);
     }
     pub fn duplicate(s: usize) -> usize {
-        unsafe { ee_sound_sample_duplicate(s as *const EeSoundSample) as usize }
+        ee_sound_sample_duplicate(s)
     }
     pub fn set_wave_meta(
         s: usize,
@@ -478,66 +378,68 @@ pub(crate) mod mixer_host {
         length_in_samples: u32,
         rate: u32,
     ) {
-        let s = s as *mut EeSoundSample;
-        unsafe {
-            let obj = sample(s);
+        with_sample_mut(s, (), |obj| {
             obj.filename.clear();
             obj.filename.extend_from_slice(filename);
             obj.filename.push(0);
-            obj.data = data as *mut c_void;
+            obj.data = data;
             obj.length_bytes = length_in_bytes;
             obj.bits = bits;
             obj.length_samples = length_in_samples;
             obj.rate = rate;
-        }
+        });
     }
 }
 
-/// A score: one dmusic segment (one reference, released with the score). The original's secondary scores (one per
-/// motif of the segment's style) do not exist on dmusic: none is ever made.
+/// A score: one dmusic segment (one reference, released with the score).
 pub struct EeSoundScore {
     pub(crate) segment: usize,
     pub(crate) secondary: bool,
 }
 
-pub(crate) fn score_new(segment: usize, secondary: bool) -> *mut EeSoundScore {
-    Box::into_raw(Box::new(EeSoundScore { segment, secondary }))
+static SCORES: Mutex<Vec<Option<EeSoundScore>>> = Mutex::new(Vec::new());
+
+fn scores() -> std::sync::MutexGuard<'static, Vec<Option<EeSoundScore>>> {
+    SCORES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub(crate) fn score_new(segment: usize, secondary: bool) -> usize {
+    let mut tbl = scores();
+    let s = EeSoundScore { segment, secondary };
+    if let Some(i) = tbl.iter().position(Option::is_none) {
+        tbl[i] = Some(s);
+        i + 1
+    } else {
+        tbl.push(Some(s));
+        tbl.len()
+    }
 }
 
 /// `delete score`: releases its segment.
-///
-/// # Safety
-/// `s` is a live score, not used afterwards.
-pub(crate) unsafe fn score_delete(s: *mut EeSoundScore) {
-    let s = unsafe { Box::from_raw(s) };
-    sys::dm_segment_release(s.segment);
+pub(crate) fn score_delete(s: usize) {
+    let seg = scores().get_mut(s.wrapping_sub(1)).and_then(Option::take).map(|o| o.segment);
+    if let Some(seg) = seg {
+        sys::dm_segment_release(seg);
+    }
+}
+
+pub(crate) fn score_segment(s: usize) -> usize {
+    scores().get(s.wrapping_sub(1)).and_then(|o| o.as_ref()).map_or(0, |o| o.segment)
 }
 
 /// `SEScore::GetIsSecondaryScore`.
-///
-/// # Safety
-/// `s` is a live score.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_score_is_secondary(s: *const EeSoundScore) -> bool {
-    unsafe { (*s).secondary }
+pub fn ee_sound_score_is_secondary(s: usize) -> bool {
+    scores().get(s.wrapping_sub(1)).and_then(|o| o.as_ref()).is_some_and(|o| o.secondary)
 }
 
 /// `SEScore::GetRepeatCount`.
-///
-/// # Safety
-/// `s` is a live score.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_score_repeat_count(s: *const EeSoundScore) -> u32 {
-    sys::dm_segment_get_repeats(unsafe { (*s).segment })
+pub fn ee_sound_score_repeat_count(s: usize) -> u32 {
+    sys::dm_segment_get_repeats(score_segment(s))
 }
 
 /// `SEScore::SetRepeatCount` (the game loops a score with a large count).
-///
-/// # Safety
-/// `s` is a live score.
-#[no_mangle]
-pub unsafe extern "C" fn ee_sound_score_set_repeat_count(s: *const EeSoundScore, count: u32) {
-    sys::dm_segment_set_repeats(unsafe { (*s).segment }, count)
+pub fn ee_sound_score_set_repeat_count(s: usize, count: u32) {
+    sys::dm_segment_set_repeats(score_segment(s), count)
 }
 
 #[cfg(test)]
@@ -546,10 +448,10 @@ mod tests {
 
     #[test]
     fn a_duplicate_keeps_the_state_but_not_the_wave_or_channel() {
-        let s = Box::into_raw(Box::new(EeSoundSample {
+        let s = sample_alloc(EeSoundSample {
             filename: b"x.wav\0".to_vec(),
-            data: 8 as *mut c_void,
-            mixer: null_mut(),
+            data: 8,
+            mixer: 0,
             pan: 0.5,
             pitch: 2.0,
             volume: 0.25,
@@ -559,17 +461,24 @@ mod tests {
             bits: 8,
             rate: 22050,
             looping: true,
-        }));
-        unsafe {
-            let d = ee_sound_sample_duplicate(s);
-            assert!((*d).data.is_null());
-            assert_eq!((*d).mixer_channel, NONE);
-            assert_eq!((*d).filename, b"x.wav\0");
-            assert_eq!(((*d).pan, (*d).pitch, (*d).volume), (0.5, 2.0, 0.25));
-            assert_eq!(((*d).length_bytes, (*d).length_samples, (*d).bits, (*d).rate), (10, 5, 8, 22050));
-            assert!((*d).looping);
-            drop(Box::from_raw(d));
-            drop(Box::from_raw(s));
-        }
+        });
+        let d = ee_sound_sample_duplicate(s);
+        assert_eq!(ee_sound_sample_data(d), 0);
+        assert_eq!(ee_sound_sample_mixer_channel(d), NONE);
+        assert_eq!(ee_sound_sample_filename(d), b"x.wav\0");
+        assert_eq!((ee_sound_sample_pan(d), ee_sound_sample_pitch(d), ee_sound_sample_volume(d)), (0.5, 2.0, 0.25));
+        assert_eq!(
+            (
+                ee_sound_sample_length_in_bytes(d),
+                ee_sound_sample_length_in_samples(d),
+                ee_sound_sample_bits(d),
+                ee_sound_sample_rate(d),
+            ),
+            (10, 5, 8, 22050)
+        );
+        assert!(ee_sound_sample_is_looping(d));
+        let mut tbl = samples();
+        tbl[d - 1] = None;
+        tbl[s - 1] = None;
     }
 }

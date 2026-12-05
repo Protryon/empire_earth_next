@@ -17,10 +17,9 @@ use crate::app::ambient::{EeAppAmbientCounts, EeAppAmbientFields, EeAppAmbientRe
 use crate::app::ambient_ffi::*;
 
 use ee_audio::sound::managerobj::{
-    ee_sound_manager_node_set_parameters, ee_sound_manager_play, ee_sound_manager_play_node,
-    ee_sound_manager_stop_node, EeSoundManager,
+    ee_sound_manager_node_set_parameters, ee_sound_manager_play, ee_sound_manager_play_node, ee_sound_manager_stop_node,
 };
-use ee_audio::sound::objects::{ee_sound_node_dereference, EeSoundNode};
+use ee_audio::sound::objects::ee_sound_node_dereference;
 use ee_base::fs::cppfile::{ee_fs_file_close, ee_fs_file_open, ee_fs_file_read};
 use ee_base::random::EeURandom;
 
@@ -33,13 +32,13 @@ use super::{h, ptr, O, P};
 struct SoundM {
     fields: EeAppAmbientSoundFields,
     mSound: P,
-    mInstance: *mut EeSoundNode,
+    mInstance: usize,
 }
 
 impl SoundM {
     /// `EEAmbientSound()`: silent, no sound object, full probability, normal pitch.
     fn new() -> SoundM {
-        SoundM { fields: EeAppAmbientSoundFields::default(), mSound: 0, mInstance: std::ptr::null_mut() }
+        SoundM { fields: EeAppAmbientSoundFields::default(), mSound: 0, mInstance: 0 }
     }
 }
 
@@ -92,8 +91,8 @@ fn snd<'a>(s: P) -> &'a mut SoundM {
     unsafe { &mut *(s as *mut SoundM) }
 }
 
-fn sound_manager() -> *const EeSoundManager {
-    super::globals::get!(gSoundManager) as *const EeSoundManager
+fn sound_manager() -> usize {
+    super::globals::get!(gSoundManager) as usize
 }
 
 /// A sound object's `GetSampleID()` (`mSampleID` at the world layout's offset).
@@ -175,25 +174,25 @@ pub unsafe extern "C" fn ee_gamecpp_ambient_host(context: *mut c_void, op: i32, 
         EE_APP_AMBIENT_OP_SOUND => io.sound = s as *mut EeAppAmbientSoundFields,
         // SAFETY: the manager's generator
         EE_APP_AMBIENT_OP_RANDOM => io.volume = unsafe { ee_base::random::ee_urandom_generate(random(m)) },
-        EE_APP_AMBIENT_OP_PLAY => unsafe {
+        EE_APP_AMBIENT_OP_PLAY => {
             ee_sound_manager_play(sound_manager(), sample_id(snd(s).mSound), volume, pan, pitch, false);
-        },
-        EE_APP_AMBIENT_OP_HAS_INSTANCE => io.flag = !snd(s).mInstance.is_null(),
+        }
+        EE_APP_AMBIENT_OP_HAS_INSTANCE => io.flag = snd(s).mInstance != 0,
         EE_APP_AMBIENT_OP_START => {
             let id = sample_id(snd(s).mSound);
-            snd(s).mInstance = unsafe { ee_sound_manager_play_node(sound_manager(), id, volume, pan, pitch, io.flag) };
+            snd(s).mInstance = ee_sound_manager_play_node(sound_manager(), id, volume, pan, pitch, io.flag);
         }
-        EE_APP_AMBIENT_OP_SET_PARAMETERS => unsafe {
+        EE_APP_AMBIENT_OP_SET_PARAMETERS => {
             ee_sound_manager_node_set_parameters(sound_manager(), snd(s).mInstance, volume, pan, pitch);
-        },
-        EE_APP_AMBIENT_OP_STOP_INSTANCE => unsafe {
+        }
+        EE_APP_AMBIENT_OP_STOP_INSTANCE => {
             ee_sound_manager_stop_node(sound_manager(), snd(s).mInstance, true);
             // ReleaseInstance
-            if !snd(s).mInstance.is_null() {
+            if snd(s).mInstance != 0 {
                 ee_sound_node_dereference(snd(s).mInstance);
             }
-            snd(s).mInstance = std::ptr::null_mut();
-        },
+            snd(s).mInstance = 0;
+        }
         EE_APP_AMBIENT_OP_LOAD_SOUND => {
             io.flag = snd(s).mSound != 0;
             if !io.flag {

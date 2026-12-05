@@ -9,7 +9,7 @@
 use std::os::raw::c_ulong;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use ee_audio::sound::managerobj::{self as sound, EeSoundManager};
+use ee_audio::sound::managerobj as sound;
 use ee_ui::bgobj::EeUiBgCall;
 use ee_ui::direct;
 use ee_ui::formobj::EeUiFormCall;
@@ -23,9 +23,8 @@ use crate::screens::ui_objects;
 static UNIT_SELECTED: AtomicBool = AtomicBool::new(false);
 
 /// The UI manager's sound manager (`gSoundManager`, the one the manager was made with).
-fn sound_manager() -> *const EeSoundManager {
-    direct::manager_call(direct::manager_of(core::ptr::null_mut()), EeUiManagerCall::SoundManager, 0, 0, 0)
-        as *const EeSoundManager
+fn sound_manager() -> usize {
+    direct::manager_call(direct::manager_of(core::ptr::null_mut()), EeUiManagerCall::SoundManager, 0, 0, 0) as usize
 }
 
 /// The main game form's ops on the records, the main form's toolkit objects, the sound manager and the posts.
@@ -64,17 +63,14 @@ pub(crate) fn main_form(op: u32, a: i64, b: i64) -> Option<i64> {
             crate::screens::ui_objects_ffi::post_if_ui(0x416);
             0
         }
-        // SAFETY (the four): the live sound manager the UI manager holds
         EE_SCREENS_MF_OP_SET_MUTED => {
-            unsafe { sound::ee_sound_manager_set_muted(sound_manager(), a != 0) };
+            sound::ee_sound_manager_set_muted(sound_manager(), a != 0);
             0
         }
-        EE_SCREENS_MF_OP_MUTED => i64::from(unsafe { sound::ee_sound_manager_muted(sound_manager()) }),
-        EE_SCREENS_MF_OP_PLAY_TIME => {
-            i64::from(unsafe { sound::ee_sound_manager_total_play_time(sound_manager(), a as u32) })
-        }
+        EE_SCREENS_MF_OP_MUTED => i64::from(sound::ee_sound_manager_muted(sound_manager())),
+        EE_SCREENS_MF_OP_PLAY_TIME => i64::from(sound::ee_sound_manager_total_play_time(sound_manager(), a as u32)),
         EE_SCREENS_MF_OP_LATENCY => {
-            unsafe { sound::ee_sound_manager_set_latency(sound_manager(), a as c_ulong as u32) };
+            sound::ee_sound_manager_set_latency(sound_manager(), a as c_ulong as u32);
             0
         }
         _ => return None,

@@ -13,9 +13,9 @@ use ee_base::random::float_to_long;
 
 use crate::sound::conductor::Score;
 
-/// An `EEMusicObject*` (never null).
+/// An `EEMusicObject` handle (non-zero).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Song(pub *mut std::ffi::c_void);
+pub struct Song(pub usize);
 
 /// `mState`.
 pub(crate) const STOPPED: i32 = 0;

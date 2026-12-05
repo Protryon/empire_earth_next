@@ -501,44 +501,34 @@ fn verify(ok: bool, line: c_ulong, expression: &std::ffi::CStr) {
     }
 }
 
-/// `gSoundManager->GetMasterVolume()`, or (`music`) `gConductor->GetConductor().GetVolume()` (player/tech round 12:
-/// were EESaveLoad.cpp's cases).
+/// `gSoundManager->GetMasterVolume()`, or (`music`) `gConductor->GetConductor().GetVolume()`.
 pub(crate) fn volume(music: bool) -> f32 {
-    // SAFETY: the sound manager and the mixer the start-up made
-    unsafe {
-        if music {
-            ee_audio::sound::conductorobj::ee_sound_conductor_fields(conductor()).volume
-        } else {
-            ee_audio::sound::managerobj::ee_sound_manager_master_volume(sound_manager())
-        }
+    if music {
+        ee_audio::sound::conductorobj::ee_sound_conductor_fields(conductor()).volume
+    } else {
+        ee_audio::sound::managerobj::ee_sound_manager_master_volume(sound_manager())
     }
 }
 
 /// `gSoundManager->SetMasterVolume(v)`, or (`music`) `gConductor->GetConductor().SetVolume(v)`.
 pub(crate) fn set_volume(music: bool, v: f32) -> i64 {
-    // SAFETY: as `volume`
-    unsafe {
-        if music {
-            ee_audio::sound::conductorobj::ee_sound_conductor_set_volume(conductor(), v);
-        } else {
-            ee_audio::sound::managerobj::ee_sound_manager_set_master_volume(sound_manager(), v);
-        }
+    if music {
+        ee_audio::sound::conductorobj::ee_sound_conductor_set_volume(conductor(), v);
+    } else {
+        ee_audio::sound::managerobj::ee_sound_manager_set_master_volume(sound_manager(), v);
     }
     0
 }
 
-fn sound_manager() -> *const ee_audio::sound::managerobj::EeSoundManager {
-    super::globals::get!(gSoundManager) as *const _
+fn sound_manager() -> usize {
+    super::globals::get!(gSoundManager) as usize
 }
 
 /// `&gConductor->GetConductor()`.
-fn conductor() -> *mut ee_audio::sound::conductorobj::EeSoundConductor {
+fn conductor() -> usize {
     // SAFETY: the conductor global (the mixer start-up stored)
-    unsafe {
-        let mixer =
-            *core::ptr::addr_of!(super::globals::gConductor).cast::<*mut ee_audio::sound::mixerobj::EeSoundMixer>();
-        ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer)
-    }
+    let mixer = unsafe { *core::ptr::addr_of!(super::globals::gConductor) as usize };
+    ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer)
 }
 
 /// MuteForSaveLoad: the sound and music muted (their volumes kept) and 642 ms waited before a save or a load; before a

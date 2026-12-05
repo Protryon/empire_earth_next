@@ -323,12 +323,10 @@ pub(crate) fn sound_load_media(sound: usize) {
 
 /// `gSoundManager->Play(sound->GetSampleID(), 1.0f, 0.0f, 1.0f, false, NULL)`.
 pub(crate) fn sound_play(sound: usize) {
-    let sm = get!(gSoundManager) as *const ee_audio::sound::managerobj::EeSoundManager;
-    // SAFETY: live `EESoundObject` (`EeGameSound`) and live sound manager
-    unsafe {
-        let sample = (*(sound as *const EeGameSound)).members.mSampleID as u32;
-        ee_audio::sound::managerobj::ee_sound_manager_play(sm, sample, 1.0, 0.0, 1.0, false);
-    }
+    let sm = get!(gSoundManager) as usize;
+    // SAFETY: live `EESoundObject` (`EeGameSound`)
+    let sample = unsafe { (*(sound as *const EeGameSound)).members.mSampleID as u32 };
+    ee_audio::sound::managerobj::ee_sound_manager_play(sm, sample, 1.0, 0.0, 1.0, false);
 }
 
 /// `EESoundObject::Get(kSoundHotKeyAlarm)`.

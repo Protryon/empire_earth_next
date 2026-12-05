@@ -8,7 +8,6 @@
 //! facade holds the manager's lock around every call, as the C++ held it; nothing in [`Host`] reaches the manager.
 
 use std::collections::BTreeMap;
-use std::ffi::c_void;
 
 use ee_base::random::{float_to_long, URandom};
 
@@ -26,17 +25,17 @@ pub(crate) const CHANNEL_IDLE: i32 = 6;
 pub(crate) const OK: i32 = 0;
 pub(crate) const FAILED: i32 = 9;
 
-/// An `SESMInstanceNode*` (never null).
+/// An `SESMInstanceNode` handle (non-zero).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Node(pub *mut c_void);
-/// An `SESample*` (never null).
+pub struct Node(pub usize);
+/// An `SESample` handle (non-zero).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Sample(pub *mut c_void);
-/// An `FSFileSpec*` from the sound path (never null).
+pub struct Sample(pub usize);
+/// An `FSFileSpec` handle from the sound path (non-zero).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FileSpec(pub *mut c_void);
+pub struct FileSpec(pub usize);
 
-/// The data fields of an `SESMInstanceNode` (its reference count and free flag stay with the C++ object).
+/// The data fields of an `SESMInstanceNode`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NodeFields {
@@ -46,8 +45,8 @@ pub struct NodeFields {
     pub instance_id: u32,
     pub instance_index: u32,
     pub channel: u32,
-    /// `SESample*`, null for a paused instance without a sample.
-    pub sample: *mut c_void,
+    /// `SESample` handle, 0 for a paused instance without a sample.
+    pub sample: usize,
     pub volume: f32,
     pub pan: f32,
     pub pitch: f32,
@@ -55,7 +54,7 @@ pub struct NodeFields {
 
 impl NodeFields {
     pub fn sample(&self) -> Option<Sample> {
-        (!self.sample.is_null()).then_some(Sample(self.sample))
+        (self.sample != 0).then_some(Sample(self.sample))
     }
 }
 
@@ -211,7 +210,7 @@ impl SoundManager {
             let Some(insts) = self.sounds[i].instances.clone() else { continue };
             for n in insts {
                 h.sample_delete(h.node(n).sample());
-                update(h, n, |d| d.sample = std::ptr::null_mut());
+                update(h, n, |d| d.sample = 0);
                 h.node_dereference(n);
             }
         }
@@ -286,7 +285,7 @@ impl SoundManager {
         let mut count = insts.iter().filter(|&&n| h.node(n).channel != NONE).count() as u32;
         for &n in &self.paused {
             let d = h.node(n);
-            if d.sample_id == sample_id && d.sample.is_null() {
+            if d.sample_id == sample_id && d.sample == 0 {
                 count += 1;
             }
         }
@@ -479,7 +478,7 @@ impl SoundManager {
             update(h, fresh, |d| {
                 d.category = model.category;
                 d.instance_id = id;
-                d.sample = std::ptr::null_mut();
+                d.sample = 0;
                 d.pan = pan;
                 d.pitch = pitch;
                 d.sample_id = sample_id;
@@ -595,7 +594,7 @@ impl SoundManager {
                 d.instance_id = NONE;
                 d.sample_id = sample_id;
                 d.max_instances = max;
-                d.sample = sample.map_or(std::ptr::null_mut(), |s| s.0);
+                d.sample = sample.map_or(0, |s| s.0);
             });
             insts.push(n);
         }
@@ -862,7 +861,7 @@ impl SoundManager {
             }
             update(h, n, |d| {
                 d.instance_index = NONE;
-                d.sample = std::ptr::null_mut();
+                d.sample = 0;
             });
         }
         let mut free_count = free.len();
@@ -917,7 +916,7 @@ impl SoundManager {
                     }
                     let s = Sample(h.node(other).sample);
                     update(h, n, |d| d.sample = s.0);
-                    update(h, other, |d| d.sample = std::ptr::null_mut());
+                    update(h, other, |d| d.sample = 0);
                     h.sample_set_looping(s, true);
                     update(h, n, |d| {
                         d.instance_index = k as u32;
@@ -1073,7 +1072,7 @@ impl SoundManager {
         if let Some(insts) = self.sounds[sample_id as usize].instances.take() {
             for n in insts {
                 h.sample_delete(h.node(n).sample());
-                update(h, n, |d| d.sample = std::ptr::null_mut());
+                update(h, n, |d| d.sample = 0);
                 h.node_dereference(n);
             }
         }

@@ -722,33 +722,6 @@ mod imp {
         fn ee_astar_cmq_unit_region_id(r: *const c_void, unit: u64, kind: c_long) -> u16;
         fn ee_astar_cmq_region_id(r: *const c_void, x: c_long, y: c_long, kind: c_long) -> u16;
         fn ee_gfx_geffect_get(index: c_ulong) -> *mut c_void;
-        fn ee_sound_manager_play_node(
-            m: *const c_void,
-            sample: u32,
-            volume: f32,
-            pan: f32,
-            pitch: f32,
-            looping: bool,
-        ) -> *mut c_void;
-        fn ee_sound_manager_play(
-            m: *const c_void,
-            sample: u32,
-            volume: f32,
-            pan: f32,
-            pitch: f32,
-            looping: bool,
-        ) -> u32;
-        fn ee_sound_manager_unload(m: *const c_void, id: u32) -> i32;
-        fn ee_sound_manager_stop_node(m: *const c_void, node: *mut c_void, flag: bool) -> i32;
-        fn ee_sound_manager_node_set_parameters(
-            m: *const c_void,
-            node: *mut c_void,
-            volume: f32,
-            pan: f32,
-            pitch: f32,
-        ) -> i32;
-        fn ee_sound_node_reference(node: *mut c_void);
-        fn ee_sound_node_dereference(node: *mut c_void);
         fn ee_ge_tm_is_valid(mesh: *const c_void, x: c_ulong, y: c_ulong, tile: bool) -> bool;
         fn ee_fs_file_open(file: *mut c_void, access: c_ulong) -> c_long;
         fn ee_fs_file_close(file: *mut c_void) -> c_long;
@@ -862,8 +835,8 @@ mod imp {
         unsafe { *(rec::g_fields().mEffectManager as *const *mut EeGfxEffectManager) }
     }
 
-    fn sound_manager() -> *const c_void {
-        super::super::globals::get!(gSoundManager) as *const c_void
+    fn sound_manager() -> usize {
+        super::super::globals::get!(gSoundManager) as usize
     }
 
     /// An `EESoundObject`'s `GetSampleID()`.
@@ -2417,9 +2390,14 @@ mod imp {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
         unsafe {
-            {
-                ee_sound_manager_play_node(sound_manager(), sample_id(p), f[0], f[1], f[2], sound(p).mLooping) as i64
-            }
+            ee_audio::sound::managerobj::ee_sound_manager_play_node(
+                sound_manager(),
+                sample_id(p),
+                f[0],
+                f[1],
+                f[2],
+                sound(p).mLooping,
+            ) as i64
         }
     }
 
@@ -2429,9 +2407,14 @@ mod imp {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
         unsafe {
-            {
-                wide(ee_sound_manager_play(sound_manager(), sample_id(p), f[0], f[1], f[2], sound(p).mLooping)) as i64
-            }
+            wide(ee_audio::sound::managerobj::ee_sound_manager_play(
+                sound_manager(),
+                sample_id(p),
+                f[0],
+                f[1],
+                f[2],
+                sound(p).mLooping,
+            )) as i64
         }
     }
 
@@ -2441,9 +2424,14 @@ mod imp {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
         unsafe {
-            {
-                wide(ee_sound_manager_play(sound_manager(), sample_id(p), f[0], f[1], f[2], false)) as i64
-            }
+            wide(ee_audio::sound::managerobj::ee_sound_manager_play(
+                sound_manager(),
+                sample_id(p),
+                f[0],
+                f[1],
+                f[2],
+                false,
+            )) as i64
         }
     }
 
@@ -2453,10 +2441,8 @@ mod imp {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
         unsafe {
-            {
-                ee_sound_manager_unload(sound_manager(), sample_id(p));
-                0
-            }
+            ee_audio::sound::managerobj::ee_sound_manager_unload(sound_manager(), sample_id(p));
+            0
         }
     }
 
@@ -2464,52 +2450,32 @@ mod imp {
     #[allow(unused_variables, unused_unsafe)]
     pub(crate) fn sound_stop(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
-            {
-                ee_sound_manager_stop_node(sound_manager(), v(p), b(a[0]));
-                0
-            }
-        }
+        ee_audio::sound::managerobj::ee_sound_manager_stop_node(sound_manager(), p, b(a[0]));
+        0
     }
 
     /// `SoSetParams`.
     #[allow(unused_variables, unused_unsafe)]
     pub(crate) fn so_set_params(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
-            {
-                ee_sound_manager_node_set_parameters(sound_manager(), v(p), f[0], f[1], f[2]);
-                0
-            }
-        }
+        ee_audio::sound::managerobj::ee_sound_manager_node_set_parameters(sound_manager(), p, f[0], f[1], f[2]);
+        0
     }
 
     /// `NodeReference`.
     #[allow(unused_variables, unused_unsafe)]
     pub(crate) fn node_reference(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
-            {
-                ee_sound_node_reference(v(p));
-                0
-            }
-        }
+        ee_audio::sound::objects::ee_sound_node_reference(p);
+        0
     }
 
     /// `NodeDereference`.
     #[allow(unused_variables, unused_unsafe)]
     pub(crate) fn node_dereference(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
-            {
-                ee_sound_node_dereference(v(p));
-                0
-            }
-        }
+        ee_audio::sound::objects::ee_sound_node_dereference(p);
+        0
     }
 
     /// `SoCalamityParams`.

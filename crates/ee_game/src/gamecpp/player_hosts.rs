@@ -29,14 +29,14 @@ mod game {
     use ee_sim::units::player_events_split::*;
     use std::ffi::{c_long, c_void};
 
-    use ee_audio::sound::managerobj::{ee_sound_manager_node_is_playing, ee_sound_manager_play_node, EeSoundManager};
+    use ee_audio::sound::managerobj::{ee_sound_manager_node_is_playing, ee_sound_manager_play_node};
     use ee_audio::sound::objects::{ee_sound_node_dereference, ee_sound_node_reference};
 
     /// The alert sounds (the event's kind - 1): kSoundUnderAttack, kSoundGarrison, kSoundFlare, 0x7d0, 0x7d0.
     const EVENT_SOUNDS: [std::ffi::c_ulong; 5] = [397, 134, 8, 0x7d0, 0x7d0];
 
-    pub(super) fn sound_manager() -> *const EeSoundManager {
-        crate::gamecpp::globals::get!(gSoundManager) as *const EeSoundManager
+    pub(super) fn sound_manager() -> usize {
+        crate::gamecpp::globals::get!(gSoundManager) as usize
     }
 
     /// An `EESoundObject`'s `GetSampleID()`.
@@ -74,7 +74,7 @@ mod game {
         unsafe {
             match op {
                 EE_UNITS_EVENTS_PLAYING => {
-                    return (!l.mSound.is_null() && ee_sound_manager_node_is_playing(sound_manager(), l.mSound.cast()))
+                    return (!l.mSound.is_null() && ee_sound_manager_node_is_playing(sound_manager(), l.mSound as usize))
                         as i32
                 }
                 EE_UNITS_EVENTS_TEXT => {
@@ -95,10 +95,11 @@ mod game {
                 ),
                 EE_UNITS_EVENTS_X_PLAY => {
                     l.mPlayed =
-                        ee_sound_manager_play_node(sound_manager(), sample_id(sound_at(l)), 1.0, 0.0, 1.0, false).cast()
+                        ee_sound_manager_play_node(sound_manager(), sample_id(sound_at(l)), 1.0, 0.0, 1.0, false)
+                            as *mut _
                 }
-                EE_UNITS_EVENTS_X_CURRENT_RELEASE => ee_sound_node_dereference(l.mSound.cast()),
-                EE_UNITS_EVENTS_X_PLAYED_REFERENCE => ee_sound_node_reference(l.mPlayed.cast()),
+                EE_UNITS_EVENTS_X_CURRENT_RELEASE => ee_sound_node_dereference(l.mSound as usize),
+                EE_UNITS_EVENTS_X_PLAYED_REFERENCE => ee_sound_node_reference(l.mPlayed as usize),
                 EE_UNITS_EVENTS_X_PING_X => ping().mU1216C.x = e().source_x as f32,
                 EE_UNITS_EVENTS_X_PING_Y => ping().mU1216C.y = e().source_y as f32,
                 EE_UNITS_EVENTS_X_PING_ON => ping().mB12185 = true,
@@ -383,17 +384,14 @@ mod hosts {
             }
             EE_UNITS_PLAYER_SLAVERY_SOUND => {
                 let sound = crate::preload_media::sound_get(SOUND_SLAVERY);
-                // SAFETY: the game's live sound manager
-                unsafe {
-                    ee_audio::sound::managerobj::ee_sound_manager_play(
-                        super::game::sound_manager(),
-                        super::game::sample_id(sound),
-                        1.0,
-                        0.0,
-                        1.0,
-                        false,
-                    )
-                };
+                ee_audio::sound::managerobj::ee_sound_manager_play(
+                    super::game::sound_manager(),
+                    super::game::sample_id(sound),
+                    1.0,
+                    0.0,
+                    1.0,
+                    false,
+                );
             }
             EE_UNITS_PLAYER_X_SHARE_REMOVE => share_bonus(true),
             EE_UNITS_PLAYER_X_SHARE_APPLY => share_bonus(false),

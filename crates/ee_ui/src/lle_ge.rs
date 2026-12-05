@@ -430,34 +430,6 @@ mod ext {
     use core::ffi::{c_char, c_long, c_void};
 
     extern "C" {
-        pub(super) fn ee_sound_manager_load(m: *const c_void, name: *const c_char, cat: u32, max: u32) -> u32;
-        pub(super) fn ee_sound_manager_unload(m: *const c_void, id: u32) -> i32;
-        pub(super) fn ee_sound_manager_play(
-            m: *const c_void,
-            id: u32,
-            vol: f32,
-            pan: f32,
-            pitch: f32,
-            looping: bool,
-        ) -> u32;
-        pub(super) fn ee_sound_manager_play_node(
-            m: *const c_void,
-            id: u32,
-            vol: f32,
-            pan: f32,
-            pitch: f32,
-            looping: bool,
-        ) -> *mut c_void;
-        pub(super) fn ee_sound_manager_stop_node(m: *const c_void, node: *mut c_void, flag: bool) -> i32;
-        pub(super) fn ee_sound_manager_node_set_parameters(
-            m: *const c_void,
-            node: *mut c_void,
-            vol: f32,
-            pan: f32,
-            pitch: f32,
-        ) -> i32;
-        pub(super) fn ee_sound_node_reference(node: *mut c_void);
-        pub(super) fn ee_sound_node_dereference(node: *mut c_void);
         pub(super) fn ee_gamecpp_db_find_file(path: *mut c_void, name: *const c_char, out: *mut *mut c_void) -> c_long;
     }
 }
@@ -631,13 +603,11 @@ pub(crate) fn es_verify(line: u32, expression: EeUiShimText) {
 }
 
 pub(crate) fn instance_reference(instance: usize) {
-    // SAFETY: live SESMInstanceNode
-    unsafe { ext::ee_sound_node_reference(instance as *mut c_void) };
+    ee_audio::sound::objects::ee_sound_node_reference(instance);
 }
 
 pub(crate) fn instance_dereference(instance: usize) {
-    // SAFETY: live SESMInstanceNode
-    unsafe { ext::ee_sound_node_dereference(instance as *mut c_void) };
+    ee_audio::sound::objects::ee_sound_node_dereference(instance);
 }
 
 /// `ee_gamecpp_db_find_file(path, *directory + name, file)`.
@@ -768,16 +738,17 @@ ops! {
     };
     /// `s->GetSoundManager()->Load(*(const UString*)a, 0, 1)`.
     button_sound_load => |o, a, b, c, d, f| {
-        sound_wide(ext::ee_sound_manager_load(mgr_sound(ctl_mgr(o as usize)), str_text(a as usize), 0, 1)) as isize
+        let name = core::ffi::CStr::from_ptr(str_text(a as usize)).to_bytes();
+        sound_wide(ee_audio::sound::managerobj::ee_sound_manager_load(mgr_sound(ctl_mgr(o as usize)) as usize, name, 0, 1)) as isize
     };
     /// `s->GetSoundManager()->Unload(a)`.
     button_sound_unload => |o, a, b, c, d, f| {
-        ext::ee_sound_manager_unload(mgr_sound(ctl_mgr(o as usize)), a as c_ulong as u32);
+        ee_audio::sound::managerobj::ee_sound_manager_unload(mgr_sound(ctl_mgr(o as usize)) as usize, a as c_ulong as u32);
         0
     };
     /// `s->GetSoundManager()->Play(a, 1.0, 0.0, 1.0, false, NULL)`.
     button_sound_play => |o, a, b, c, d, f| {
-        ext::ee_sound_manager_play(mgr_sound(ctl_mgr(o as usize)), a as c_ulong as u32, 1.0, 0.0, 1.0, false);
+        ee_audio::sound::managerobj::ee_sound_manager_play(mgr_sound(ctl_mgr(o as usize)) as usize, a as c_ulong as u32, 1.0, 0.0, 1.0, false);
         0
     };
     /// `((GEBitmap*)a)->ComputeStretchedCoordsAndScale(dest, dest, src, s->GetScreenIndex())`.
@@ -1022,21 +993,22 @@ ops! {
     };
     /// `SOUNDS->Stop(INSTANCE, false)`.
     mgr_sound_stop => |o, a, b, c, d, f| {
-        ext::ee_sound_manager_stop_node(mgr_sound(o as usize), a as *mut c_void, false);
+        ee_audio::sound::managerobj::ee_sound_manager_stop_node(mgr_sound(o as usize) as usize, a as usize, false);
         0
     };
     /// `SOUNDS->Unload((long)a)`.
     mgr_sound_unload => |o, a, b, c, d, f| {
-        ext::ee_sound_manager_unload(mgr_sound(o as usize), a as c_long as u32);
+        ee_audio::sound::managerobj::ee_sound_manager_unload(mgr_sound(o as usize) as usize, a as c_long as u32);
         0
     };
     /// `SOUNDS->Load((const char*)a, 0, 1)`.
     mgr_sound_load => |o, a, b, c, d, f| {
-        sound_wide(ext::ee_sound_manager_load(mgr_sound(o as usize), a as *const core::ffi::c_char, 0, 1)) as isize
+        let name = core::ffi::CStr::from_ptr(a as *const core::ffi::c_char).to_bytes();
+        sound_wide(ee_audio::sound::managerobj::ee_sound_manager_load(mgr_sound(o as usize) as usize, name, 0, 1)) as isize
     };
     /// `SOUNDS->PlayAndReturnReferencedNode((long)a, f[0], 0.0, 1.0, true, NULL)`.
     mgr_sound_play => |o, a, b, c, d, f| {
-        ext::ee_sound_manager_play_node(mgr_sound(o as usize), a as c_long as u32, *f, 0.0, 1.0, true) as isize
+        ee_audio::sound::managerobj::ee_sound_manager_play_node(mgr_sound(o as usize) as usize, a as c_long as u32, *f, 0.0, 1.0, true) as isize
     };
     /// `new GEFontBitmap(TM->GetRasterizer(), (GEFont*)a, TM->GetScreen())`.
     tbl_font_bitmap_new => |o, a, b, c, d, f| {
@@ -1052,7 +1024,7 @@ ops! {
     };
     /// `SOUNDS->SetSoundParameters(INSTANCE, f[0], 0.0, 1.0)`.
     mgr_sound_parameters => |o, a, b, c, d, f| {
-        ext::ee_sound_manager_node_set_parameters(mgr_sound(o as usize), a as *mut c_void, *f, 0.0, 1.0);
+        ee_audio::sound::managerobj::ee_sound_manager_node_set_parameters(mgr_sound(o as usize) as usize, a as usize, *f, 0.0, 1.0);
         0
     };
 }

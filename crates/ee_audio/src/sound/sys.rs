@@ -1,19 +1,12 @@
-//! What the Sound Engine's objects reach outside the crate: the Thread System (ee_ts), the music engine
+//! What the Sound Engine's objects reach outside the crate: the Thread System (`ee_base::ts::safe`), the music engine
 //! (`crate::dmusic::seam`), the mixer plug-in (`crate::mixer::ffi`), the platform layer, and `ee_base` fs/error/util.
 //! Under `cfg(test)`, the Sound Engine objects' golden replay (`golden_objects.rs`) provides fakes.
 
-#[cfg(not(test))]
-use std::ffi::{c_char, c_long};
-use std::ffi::{c_int, c_ulong, c_void};
-
-/// `unsigned long (*)(void*)`: a thread's procedure.
-pub type EeSoundThreadFunction = Option<unsafe extern "C" fn(*mut c_void) -> c_ulong>;
-
 /// `DmResult_SUCCESS`, `DmLoader_DOWNLOAD`, `DmTiming_MEASURE`, `DmRender_FLOAT | DmRender_STEREO`.
-pub(crate) const DM_SUCCESS: c_int = 0;
-pub(crate) const DM_LOADER_DOWNLOAD: c_int = 1;
-pub(crate) const DM_TIMING_MEASURE: c_int = 4;
-pub(crate) const DM_RENDER_FLOAT_STEREO: c_int = 2 | 4;
+pub(crate) const DM_SUCCESS: i32 = 0;
+pub(crate) const DM_LOADER_DOWNLOAD: i32 = 1;
+pub(crate) const DM_TIMING_MEASURE: i32 = 4;
+pub(crate) const DM_RENDER_FLOAT_STEREO: i32 = 2 | 4;
 
 /// `kTSWaitInfinite`, `kTSWaitTimeout`, `kTSWaitFailed` (`PLAT_WAIT_*`).
 pub(crate) const WAIT_INFINITE: u32 = 0xffff_ffff;
@@ -22,8 +15,8 @@ pub(crate) const WAIT_FAILED: i32 = -2;
 
 #[cfg(not(test))]
 pub use ee_base::fs::path_obj::{
-    delete_found_file as ee_soundcpp_file_delete, path_dereference as ee_soundcpp_path_dereference,
-    path_find_file as ee_soundcpp_find_file, path_reference as ee_soundcpp_path_reference,
+    delete_found_file_handle as ee_soundcpp_file_delete, path_dereference_handle as ee_soundcpp_path_dereference,
+    path_find_file_handle as ee_soundcpp_find_file, path_reference_handle as ee_soundcpp_path_reference,
 };
 
 #[cfg(not(test))]
@@ -35,70 +28,83 @@ pub use ee_base::plat_core::time::PlatSleep;
 #[cfg(not(test))]
 #[allow(non_snake_case)]
 pub fn PlatGetLastError() -> u32 {
-    unsafe { ee_base::plat_sys::thread::imp::PlatGetLastError() }
+    ee_base::plat_sys::thread::last_error()
 }
 
 #[cfg(not(test))]
-pub(crate) fn ee_ts_section_new() -> *mut c_void {
-    ee_base::ts::ee_ts_section_new().cast()
+pub(crate) fn ee_ts_section_new() -> usize {
+    ee_base::ts::safe::section_new()
 }
 #[cfg(not(test))]
-pub(crate) unsafe fn ee_ts_section_free(section: *mut c_void) {
-    unsafe { ee_base::ts::ee_ts_section_free(section.cast()) }
+pub(crate) fn ee_ts_section_free(section: usize) {
+    ee_base::ts::safe::section_free(section);
 }
 #[cfg(not(test))]
-pub(crate) unsafe fn ee_ts_section_enter(section: *const c_void) {
-    unsafe { ee_base::ts::ee_ts_section_enter(section.cast()) }
+pub(crate) fn ee_ts_section_enter(section: usize) {
+    ee_base::ts::safe::section_enter(section);
 }
 #[cfg(not(test))]
-pub(crate) unsafe fn ee_ts_section_leave(section: *const c_void) {
-    unsafe { ee_base::ts::ee_ts_section_leave(section.cast()) }
+pub(crate) fn ee_ts_section_leave(section: usize) {
+    ee_base::ts::safe::section_leave(section);
 }
 #[cfg(not(test))]
-pub(crate) unsafe fn ee_ts_event_new(out: *mut *mut c_void, manual: bool) -> c_long {
-    unsafe { ee_base::ts::ee_ts_event_new(out.cast(), manual) }
+pub(crate) fn ee_ts_event_new(out: &mut usize, manual: bool) -> i32 {
+    let h = ee_base::ts::safe::event_new(manual);
+    *out = h;
+    if h != 0 {
+        0
+    } else {
+        1
+    }
 }
 #[cfg(not(test))]
-pub(crate) unsafe fn ee_ts_event_free(event: *mut c_void) {
-    unsafe { ee_base::ts::ee_ts_event_free(event.cast()) }
+pub(crate) fn ee_ts_event_free(event: usize) {
+    ee_base::ts::safe::event_free(event);
 }
 #[cfg(not(test))]
-pub(crate) unsafe fn ee_ts_event_set(event: *const c_void) -> c_long {
-    unsafe { ee_base::ts::ee_ts_event_set(event.cast()) }
+pub(crate) fn ee_ts_event_set(event: usize) -> i32 {
+    ee_base::ts::safe::event_set(event)
 }
 #[cfg(not(test))]
-pub(crate) unsafe fn ee_ts_event_clear(event: *const c_void) -> c_long {
-    unsafe { ee_base::ts::ee_ts_event_clear(event.cast()) }
+pub(crate) fn ee_ts_event_clear(event: usize) -> i32 {
+    ee_base::ts::safe::event_clear(event)
 }
 #[cfg(not(test))]
-pub(crate) unsafe fn ee_ts_event_wait(event: *const c_void, timeout: u32) -> c_long {
-    unsafe { ee_base::ts::ee_ts_event_wait(event.cast(), timeout) }
+pub(crate) fn ee_ts_event_wait(event: usize, timeout: u32) -> i32 {
+    ee_base::ts::safe::event_wait(event, timeout)
 }
 #[cfg(not(test))]
-pub(crate) unsafe fn ee_ts_event_wait_any(events: *const *const c_void, count: u32, timeout: u32) -> i32 {
-    unsafe { ee_base::ts::ee_ts_event_wait_any(events.cast(), count, timeout) }
+pub(crate) fn ee_ts_event_wait_any(events: &[usize], timeout: u32) -> i32 {
+    ee_base::ts::safe::event_wait_any(events, timeout)
 }
 #[cfg(not(test))]
-pub(crate) unsafe fn ee_ts_thread_new(
-    out: *mut *mut c_void,
-    function: EeSoundThreadFunction,
-    parameter: *mut c_void,
+pub(crate) fn ee_ts_thread_spawn(
+    out: &mut usize,
+    f: Box<dyn Fn() + Send + 'static>,
     stack: u32,
     suspended: bool,
-) -> c_long {
-    unsafe { ee_base::ts::ee_ts_thread_new(out.cast(), function, parameter, stack, suspended) }
+) -> i32 {
+    let h = ee_base::ts::safe::thread_spawn(Box::new(f), stack, suspended);
+    *out = h;
+    if h != 0 {
+        0
+    } else {
+        1
+    }
 }
 #[cfg(not(test))]
-pub(crate) unsafe fn ee_ts_thread_free(thread: *mut c_void) -> c_long {
-    unsafe { ee_base::ts::ee_ts_thread_free(thread.cast()) }
+pub(crate) fn ee_ts_thread_free(thread: usize) -> i32 {
+    ee_base::ts::safe::thread_free(thread)
 }
 #[cfg(not(test))]
-pub(crate) unsafe fn ee_ts_thread_set_name(thread: *const c_void, name: *const c_char) {
-    unsafe { ee_base::ts::ee_ts_thread_set_name(thread.cast(), name) }
+pub(crate) fn ee_ts_thread_set_name(thread: usize, name: &str) {
+    ee_base::ts::safe::thread_set_name(thread, name);
 }
 
 #[cfg(not(test))]
-pub use ee_base::util::ee_util_register_shutdown;
+pub(crate) fn ee_util_register_shutdown(function: fn(bool)) -> i32 {
+    ee_base::util::register_shutdown_fn(function)
+}
 
 #[cfg(not(test))]
 pub use crate::dmusic::seam::{
@@ -160,7 +166,7 @@ pub(crate) use crate::sound::golden_objects::fakes::{
     ee_soundcpp_fp_check, ee_soundcpp_fp_precision53, ee_soundcpp_path_dereference, ee_soundcpp_path_reference,
     ee_soundcpp_verify, ee_ts_event_clear, ee_ts_event_free, ee_ts_event_new, ee_ts_event_set, ee_ts_event_wait,
     ee_ts_event_wait_any, ee_ts_section_enter, ee_ts_section_free, ee_ts_section_leave, ee_ts_section_new,
-    ee_ts_thread_free, ee_ts_thread_new, ee_ts_thread_set_name, ee_util_register_shutdown, first_module,
+    ee_ts_thread_free, ee_ts_thread_set_name, ee_ts_thread_spawn, ee_util_register_shutdown, first_module,
     general_midi_set, load_spim, module_is_valid, module_unload, next_module, read_plat_file, PlatGetLastError,
     PlatSleep,
 };
@@ -174,9 +180,9 @@ pub(crate) fn verify(ok: bool, expression: &'static [u8], line: u32) {
 }
 
 /// The section's `Enter` ... `Leave` around `f` (a TSCriticalSection held as the C++ held it).
-pub(crate) fn locked<R>(section: *mut c_void, f: impl FnOnce() -> R) -> R {
-    unsafe { ee_ts_section_enter(section.cast()) };
+pub(crate) fn locked<R>(section: usize, f: impl FnOnce() -> R) -> R {
+    ee_ts_section_enter(section);
     let r = f();
-    unsafe { ee_ts_section_leave(section.cast()) };
+    ee_ts_section_leave(section);
     r
 }

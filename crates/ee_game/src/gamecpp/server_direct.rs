@@ -404,27 +404,18 @@ fn sound_name(out_of_synch: bool) -> &'static [u8] {
 
 /// `sSample = gSoundManager->Load(the sound, 0x31, 1)`.
 pub(crate) fn server_sound_load(out_of_synch: bool) -> u32 {
-    let sm = get!(gSoundManager) as *const ee_audio::sound::managerobj::EeSoundManager;
-    // SAFETY: the live sound manager and a C string
-    let s = unsafe {
-        ee_audio::sound::managerobj::ee_sound_manager_load(
-            sm,
-            sound_name(out_of_synch).as_ptr() as *const c_char,
-            0x31,
-            1,
-        )
-    };
+    let sm = get!(gSoundManager) as usize;
+    let raw = sound_name(out_of_synch);
+    let name = raw.strip_suffix(b"\0").unwrap_or(raw);
+    let s = ee_audio::sound::managerobj::ee_sound_manager_load(sm, name, 0x31, 1);
     SAMPLE.store(s, Ordering::Relaxed);
     s
 }
 
 /// `gSoundManager->Play(sSample, 1, 0, 1, false, NULL)`.
 pub(crate) fn server_sound_play() {
-    let sm = get!(gSoundManager) as *const ee_audio::sound::managerobj::EeSoundManager;
-    // SAFETY: the live sound manager
-    unsafe {
-        ee_audio::sound::managerobj::ee_sound_manager_play(sm, SAMPLE.load(Ordering::Relaxed), 1.0, 0.0, 1.0, false)
-    };
+    let sm = get!(gSoundManager) as usize;
+    ee_audio::sound::managerobj::ee_sound_manager_play(sm, SAMPLE.load(Ordering::Relaxed), 1.0, 0.0, 1.0, false);
 }
 
 /// `EELoadSound(UString(name), 0x31, sample, instance, 1)`.
