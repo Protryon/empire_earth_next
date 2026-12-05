@@ -9,12 +9,17 @@ Crates: ee_base, ee_won_net, ee_won_gui, ee_won_lobby, ee_net, ee_net_tcp.
 
 | crate | unsafe_total | no_mangle | extern_c_blocks | repr_c |
 |---|---|---|---|---|
-| ee_base | 1576 -> 1570 | 642 -> 118 | 22 -> 17 | 86 -> 86 |
-| ee_won_net | 2359 -> 2116 | 485 -> 0 | 9 -> 7 | 97 -> 94 |
-| ee_won_gui | 1481 -> 1229 | 259 -> 0 | 2 -> 2 | 146 -> 146 |
-| ee_won_lobby | 834 -> 756 | 201 -> 1 | 4 -> 4 | 60 -> 60 |
+| ee_base | 1576 -> 1570 | 642 -> 82 | 22 -> 15 | 86 -> 86 |
+| ee_won_net | 2359 -> 2117 | 485 -> 0 | 9 -> 5 | 97 -> 94 |
+| ee_won_gui | 1481 -> 1227 | 259 -> 0 | 2 -> 2 | 146 -> 146 |
+| ee_won_lobby | 834 -> 748 | 201 -> 1 | 4 -> 2 | 60 -> 60 |
 | ee_net, ee_net_tcp | 0 -> 0 | 0 -> 0 | 0 -> 0 | 7 -> 7 |
-| total | 6250 -> 5671 (-9%) | 1587 -> 119 (-92%) | 37 -> 30 | 389 -> 386 |
+| total | 6250 -> 5662 (-9%) | 1587 -> 83 (-95%) | 37 -> 24 | 389 -> 386 |
+
+No crust count went up (ratchet vs a4169bd61). The 83 exports left: what another lane's `extern "C"` block imports
+(ee_base's platform layer for ee_game, ee_render, ee_ui, ee_sim; one ee_won_lobby fn for ee_game) and eight the
+tools' C++ test drivers link (PlatFont*, PlatSocketLastError, gPlatSimPortOffset, PlatTimeMilliseconds,
+ee_ustring_startup_path, ee_error_record_native). The 24 import blocks left are the C runtime, SDL3 and the OS.
 
 What was done:
 - 1,466 `#[no_mangle]` exports no C side calls became plain Rust fns (the ones still handed out as C callbacks keep
@@ -36,6 +41,9 @@ What was done:
   `gamewin::Parts`), a transfer lookup hoisted out of its match (every op read its argument as a RefCount), twelve
   lobby object tables made `thread_local!` (the game thread saw none: now `ee_won_net::shared::SharedTable`), and
   the layer macro's swapped parameters.
+- Phase 2 in the lane: every import of ee_base's Plat* exports from ee_base itself, ee_won_net, ee_won_gui and
+  ee_won_lobby is a direct call (plat_sys::file::imp, plat_sys::thread::imp, plat_sdl::exports), with the typed
+  handles (PlatFile, PlatFind, PlatFileResult, PlatInputEvent) instead of c_void/int.
 - ee_base: plat_core <-> plat_sys/plat_sdl/input calls that went through link-time imports (two crates before the
   restructure) are direct calls; the POSIX build compiles again (`terminated` was test-only).
 
@@ -45,9 +53,8 @@ What is left:
   cppcore, opobj, qsock, servconn, udp*), FSFileSpec's C records (ee_base fs). They need typed objects
   (`Rc`/`Weak` widget refs, owned ops), not signature edits.
 - ee_base's exports other lanes import (`PlatFOpen`, `PlatFile*`, `PlatWindow*`, `ee_ge_*` math) keep their C
-  signatures until those callers move; ee_won_gui's gamehost.rs still imports the SDL window/cursor exports (their
-  types are `PlatWindow`, the import says `c_void`).
+  signatures until those lanes' import blocks become direct calls.
 - `handles::insert` still returns `*mut T` for ~30 widget types (each needs a whole conversion to `Handle<T>` or an
   `Rc` newtype, per the 2026-12-05 object-reference rule).
 - `tools/won_host_coverage.py` reads `include/rust/won_lobby/lobbyctl.h`, which no longer exists: it fails at the
-  round's base already.
+  round's base already (the review lane is repairing it).
