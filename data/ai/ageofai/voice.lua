@@ -78,7 +78,7 @@ function M.step(view, memory)
                     v.down_until = view.time + DOWN
                     print(string.format("voice: LLM unavailable (%s) - no requests for %d minutes", ans, DOWN // 60000))
                 end
-                say_predefined(memory, flavour.situation)
+                say_predefined(memory, flavour.situation, flavour.them)
             elseif ans ~= v.line then
                 v.line = ans
                 v.answered = (v.answered or 0) + 1
@@ -103,7 +103,7 @@ function M.step(view, memory)
         else
             if view.time - (flavour.t or 0) > 30000 then
                 PENDING[memory] = nil
-                say_predefined(memory, flavour.situation)
+                say_predefined(memory, flavour.situation, flavour.them)
             end
         end
         return
@@ -294,9 +294,36 @@ function M.clear(memory)
     end
 end
 
+-- the name a line's `{them}` stands for: the caller's target when it knows it (the enemy ahead, a player just beaten),
+-- else the human player the chat is said to (`ai.players`' `name`, the engine's player name)
+local function them_name(them)
+    if type(them) == "string" and them ~= "" then
+        return them
+    end
+    if ai ~= nil and ai.players ~= nil then
+        for _, p in ipairs(ai.players()) do
+            if p.human and type(p.name) == "string" and p.name ~= "" then
+                return p.name
+            end
+        end
+    end
+    return nil
+end
+
+-- a line with `{them}` filled; with no name to give, the hole and its space go, as the templates read before names
+local function fill_them(text, them)
+    local name = them_name(them)
+    if name ~= nil then
+        return (text:gsub("{%s*them%s*}", name))
+    end
+    local t = text:gsub("{%s*them%s*}", "")
+    t = t:gsub("^%s+", "")
+    return (t:gsub("^(%l)", string.upper))
+end
+
 -- a persona's line on a situation (war, peace, alliance, betrayal, capitulation, push, greeting, and more): the
 -- game's chat through ai.say, else the AI trace. Independent of the LLM (settings.ai_lines).
-say_predefined = function(memory, situation)
+say_predefined = function(memory, situation, them)
     if memory == nil or S.ai_lines == false or situation == nil then
         return false
     end
@@ -309,7 +336,7 @@ say_predefined = function(memory, situation)
     if ai ~= nil and ai.random ~= nil then
         k = ai.random(1, #list)
     end
-    local text = list[k]
+    local text = fill_them(list[k], them)
     memory.voice = memory.voice or {}
     memory.voice.said = (memory.voice.said or 0) + 1
     local said = false
@@ -360,7 +387,7 @@ local SITUATION_PROMPT = {
 
 -- flavour text: try the LLM first when it is enabled and idle, then fall back to the persona's line. The LLM request
 -- is asynchronous; voice.step says the answer (or the fallback after 30 s). It never changes game state.
-function M.say(memory, situation)
+function M.say(memory, situation, them)
     if memory == nil or S.ai_lines == false or situation == nil then
         return false
     end
@@ -382,7 +409,7 @@ function M.say(memory, situation)
             if S.llm_log then
                 print(string.format("voice: ask %s", prompt))
             end
-            PENDING[memory] = {seq = seq, situation = situation, t = now}
+            PENDING[memory] = {seq = seq, situation = situation, them = them, t = now}
             return true
         end
     end
@@ -390,7 +417,7 @@ function M.say(memory, situation)
             or S.llm_fallback == "pause" then
         return false
     end
-    return say_predefined(memory, situation)
+    return say_predefined(memory, situation, them)
 end
 
 return M

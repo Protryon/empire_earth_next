@@ -1291,9 +1291,14 @@ pub extern "C" fn ee_gamecpp_world_activate(cx: *mut c_void) {
 /// call order (was EEWorld.cpp's `sUnbornDeactivations`).
 static UNBORN: std::sync::Mutex<Vec<P>> = std::sync::Mutex::new(Vec::new());
 
-/// The active lists' reference changes (ee_sim app active.rs), applied to the unit of the id as each is made.
+/// The active lists' reference changes (ee_sim app active.rs), applied to the unit of the id as each is made. A queued
+/// entry holds a reference, so a unit it invalidated (out of every list) is still alive and resolved (the original's
+/// queues kept pointers); an id with no unit at all is skipped.
 fn active_refs(id: u32, delta: i32) {
-    let cx = crate::rts::units::ee_rts_unit_resolve(id) as P;
+    let cx = crate::rts::units::ee_rts_unit_resolve_referenced(id) as P;
+    if cx == 0 {
+        return;
+    }
     for _ in 0..delta.max(0) {
         crate::gamecpp::unit_reference(cx);
     }

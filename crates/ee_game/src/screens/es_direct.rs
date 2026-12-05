@@ -962,9 +962,14 @@ pub fn gv_speed_low() -> f32 {
     world_entry(ee_data::world_constants::EEWorldConstant::kWorldGameSpeedRange).mFloatValue
 }
 
-/// `gWorldTable.GetFloatValue2(kWorldGameSpeedRange)`.
+/// The in-game speed's highest: the rules' last speed (the lobby's list's last entry), else the world table's
+/// `GetFloatValue2(kWorldGameSpeedRange)`. The rules extend past the retail 2.5 once a faster speed is added.
 pub fn gv_speed_high() -> f32 {
-    world_entry(ee_data::world_constants::EEWorldConstant::kWorldGameSpeedRange).mFloatValue2
+    let speeds = &ee_data::ffi::game_rules().game_options.speeds;
+    speeds.last().map_or_else(
+        || world_entry(ee_data::world_constants::EEWorldConstant::kWorldGameSpeedRange).mFloatValue2,
+        |s| s.factor.as_float(),
+    )
 }
 
 /// `gWorld.mGameOptions`' plain members.

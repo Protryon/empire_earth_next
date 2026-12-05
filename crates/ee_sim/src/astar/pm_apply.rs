@@ -185,17 +185,17 @@ mod game {
         i64::from((!human || player_zero) && !detached && u.previous_part_handle() == 0)
     }
 
-    /// `EE_PATH_UNIT_PATH_DONE`: the path-done flag set, the bounded tiles dropped.
+    /// `EE_PATH_UNIT_PATH_DONE`: the path-done flag set, the bounded tiles dropped. A unit the world no longer has
+    /// (a request's search, 0): nothing to mark.
     ///
     /// # Safety
-    /// `unit` a live complex unit.
+    /// `unit` 0 or a live complex unit.
     pub unsafe fn path_done(unit: u64) {
         {
             let t = token();
-            if let Some(u) = unsafe { UnitView::of(&t, unit) } {
-                // SAFETY: the unit's own record
-                unsafe { (*complex_mut(&u)).mIsPathDone = true };
-            }
+            let Some(u) = (unsafe { UnitView::of(&t, unit) }) else { return };
+            // SAFETY: the unit's own record
+            unsafe { (*complex_mut(&u)).mIsPathDone = true };
         }
         wp::host(wp::EE_UNITS_WP_CLEAR_BOUNDED, unit, 0);
     }

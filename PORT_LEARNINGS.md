@@ -46306,6 +46306,38 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 - **Zero-C++ `/NODEFAULTLIB` link requires explicit `legacy_stdio_*.lib`**: once 0 C++ `.obj` files are linked, nothing pulls in `legacy_stdio_definitions.lib` / `legacy_stdio_wide_specifiers.lib`, leaving Rust `libc::snprintf`'s `__imp_snprintf` unresolved at `0x400000`. Adding both libs to `RUNTIME_LIBS` in `tools/ee.py` fixes it cleanly.
 - **Tooling decoupled from C++ headers**: moved `EEWorldTableEntry` and `EEAmbientSoundRecord` (`DbAmbientSound`) into `ee_data/src/tables.rs` (`37/37` Rust structs in `eedata/overlay.py`), relocated frozen `WONRouting.h` and `EEStringIDs.h` to `tests/won/drv/ee/` for `xbuild.py wontest`, and deleted all remaining `.cpp`/`.h`/`.inl` files under `src/`, `include/ee/`, and `include/lle/`.
 
+## 2026-12-05: a dead unit's id no longer resolved (path_done and the active lists crashed)
+
+- **Symptom** (owner's playtest): the game died with `0xc0000005` in long games, said to be "on the autosave". The WER
+  report's faulting instruction was `ee_sim::astar::pm_apply::game::path_done` (`movq 0x338(%rcx)`: the unit's
+  `mBoundedPathTiles`, a null unit); an earlier crash the same day was in `ee_game::gamecpp::world::active_refs`
+  (`movl (%rdi)`: the reference count, 17 s into a game, right after four citizens died).
+- **Cause**: the Rust holders of a unit (a path-manager node, an active-list queue entry) take a reference but keep
+  only the **id**. The invalidation's `RTSUnit::FreeNode` unregisters the id at once, before the last dereference, so
+  resolving the id at apply time returned 0 although the object was still alive (its reference kept it). The C++
+  holders kept the pointer and never saw 0. `active_refs` then applied the delta to 0, and a queued path's
+  `FinishPath` passed 0 to `FinishFailedPath`, which dereferenced it.
+- **Fix**: `ee_sim::units::ffi` keeps invalidated-but-referenced units (`DYING`) until the freeing `FreeNode` and
+  `ee_units_resolve_referenced` (registry first, then the newest dying unit) is what such holders resolve with: the
+  path manager's `EE_PATH_UNIT_RESOLVE` and the active lists' `active_refs`. `finish_path`, `finish_failed_path`,
+  `try_short_path` and `path_done` also treat 0 as "a request's search: nothing to apply" instead of dereferencing.
+- **Not the save**: the save path (`write_save`/`build_chunks`) never kills a unit; the crash was minutes after the
+  last autosave and one instance 17 s into a game. It is the id-resolve/pointer mismatch, which the save timing only
+  made look like its own bug.
+- **LP64 fix broke Windows**: upstream's `f21c970ae` cast `ee_ts_thread_post`'s message and the herd's animal id to
+  `u64`; `c_ulong` is 32-bit on Windows, so `cargo check -p ee_game` failed there. Cast both to `c_ulong` (right on
+  both ABIs). The pure-cargo build also wants `cmake` on PATH (`ee_base` builds `sdl3-src`).
+- **The handle tables: `ee_ui::direct::find` is a handle now, not a pointer.** Upstream's UI refactor (0d6f5d5e6)
+  stores every toolkit object in a 1-based handle table (`LISTS`, `FORMS`, `COMBOS`, ...) and `find` returns the
+  handle (1, 2, ...) as `*mut T`; only the `ee_ui_*_call` / `ee_ui_*_base` / `ee_ui_list_lines` entry points map it
+  back. Game-side code that kept casting the result to `*const EeUiList`/`EeUiCombo`/... and calling methods
+  directly then dereferenced a small integer: the scenario screen crashed in `EeUiList::line_count` (`scr_direct::
+  file_list_find`) on "Play Scenario". Fixed the sites that did it (`file_list_find`, the shell list's `text(0)`,
+  the editor list's `insert_text`, the civ builder's `copy_line_at`/`text`) by adding handle-taking entry points
+  (`ee_ui_list_line_text`, `ee_ui_list_text`, `ee_ui_list_insert_text`) and using `direct::list_text`/
+  `list_copy_line`. Any future `find` use must go through such an entry point; grep for `(*l).`/`(*list).`.
+
+
 ## Unsafe burndown round 1, game and render lane (us-game1, 2026-12-05)
 
 - **`cargo check --workspace --all-targets` never compiled ee_ui's game-side code**: ee_game's dev-dependency turned
