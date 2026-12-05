@@ -280,7 +280,7 @@ pub unsafe extern "C" fn ee_ui_control_draw_border(
 #[cfg(not(any(test, feature = "no_cpp")))]
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn ee_ui_control_construct(
-    rec: *mut crate::controlobj::EeUiControlFields,
+    rec: &mut crate::controlobj::EeUiControlFields,
     cpp: *mut c_void,
     control_type: core::ffi::c_ulong,
     id: core::ffi::c_ulong,
@@ -316,7 +316,7 @@ pub unsafe fn ee_ui_control_construct(
 /// # Safety
 /// `rec` a live record [`ee_ui_control_construct`] set up, its control being destroyed.
 #[cfg(not(any(test, feature = "no_cpp")))]
-pub unsafe fn ee_ui_control_destruct(rec: *mut crate::controlobj::EeUiControlFields) {
+pub fn ee_ui_control_destruct(rec: &mut crate::controlobj::EeUiControlFields) {
     // SAFETY: the contract
     unsafe {
         crate::ctlslots::drop_kinds(rec);
@@ -358,7 +358,7 @@ pub(crate) unsafe fn delete_control_rust(obj: *mut c_void) -> bool {
     if let Some(f) = free_fn {
         // SAFETY: `head` is live; destruct runs before freeing its allocation
         unsafe {
-            ee_ui_control_destruct(core::ptr::addr_of_mut!((*head).fields));
+            ee_ui_control_destruct(&mut *core::ptr::addr_of_mut!((*head).fields));
             f(obj);
         }
         true

@@ -131,12 +131,8 @@ pub unsafe fn ee_ui_event_process(rec: *mut EeUiEventFields, form: *mut c_void, 
 }
 
 /// `UIEvent`'s destructor part by the kind (the subclasses' members freed).
-///
-/// # Safety
-/// `rec` a live event's record, not processed again.
-pub unsafe fn ee_ui_event_drop(rec: *mut EeUiEventFields) {
-    // SAFETY: the contract
-    let (kind, args) = unsafe { ((*rec).mEventKind, (*rec).mEventArgs) };
+pub fn ee_ui_event_drop(rec: &mut EeUiEventFields) {
+    let (kind, args) = ((*rec).mEventKind, (*rec).mEventArgs);
     match kind {
         EeUiEventKind::SliderChange => crate::slider_change::ee_ui_slider_change_free(args[0] as *mut _),
         EeUiEventKind::ScenarioEditor => {

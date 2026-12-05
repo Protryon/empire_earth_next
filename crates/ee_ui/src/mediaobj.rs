@@ -133,10 +133,7 @@ pub unsafe fn bitmap_call(p: *mut EeUiBitmapFields, host: EeUiHostFn, call: EeUi
 // ---- the C ABI
 
 /// One of UIBitmap's methods ([`EeUiBitmapCall`]); `host` is read by `Init` only.
-///
-/// # Safety
-/// As [`bitmap_call`].
-pub unsafe fn ee_ui_bitmap_call(rec: *mut EeUiBitmapFields, host: EeUiHostFn, call: EeUiBitmapCall, a: isize) -> isize {
+pub fn ee_ui_bitmap_call(rec: &mut EeUiBitmapFields, host: EeUiHostFn, call: EeUiBitmapCall, a: isize) -> isize {
     // SAFETY: the contract
     unsafe { bitmap_call(rec, host, call, a) }
 }

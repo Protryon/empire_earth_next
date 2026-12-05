@@ -334,7 +334,7 @@ fn rect_floats(r: UiRect) -> [f32; 4] {
 #[allow(clippy::too_many_arguments)]
 unsafe fn init_rust_control<T>(
     ctl: *mut c_void,
-    head: *mut RustControlHead,
+    head: &mut RustControlHead,
     id: c_ulong,
     rect: UiRect,
     form: *mut c_void,
@@ -348,7 +348,7 @@ unsafe fn init_rust_control<T>(
     unsafe {
         (*head).entity_type = 1;
         ee_ui_control_construct(
-            addr_of_mut!((*head).fields),
+            &mut *addr_of_mut!((*head).fields),
             ctl,
             UIControlType::kControlTypeCustom as c_ulong,
             id,
@@ -385,7 +385,7 @@ unsafe fn init_upgrade_in_place<T>(
     unsafe {
         (*base).head.entity_type = 1;
         ee_ui_control_construct(
-            addr_of_mut!((*base).head.fields),
+            &mut *addr_of_mut!((*base).head.fields),
             ctl,
             UIControlType::kControlTypeButton as c_ulong,
             id,
@@ -581,7 +581,7 @@ pub(crate) fn ct_new_ping(table: usize, form: usize) -> usize {
         let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustPing>()));
         init_rust_control::<RustPing>(
             ctl.cast(),
-            addr_of_mut!((*ctl).head),
+            &mut *addr_of_mut!((*ctl).head),
             d.fields.id as c_ulong,
             rect,
             form as *mut c_void,
@@ -590,7 +590,7 @@ pub(crate) fn ct_new_ping(table: usize, form: usize) -> usize {
             EE_SCREENS_RC_PING,
             addr_of_mut!((*ctl).fields).cast(),
         );
-        ee_screens_ping_init(addr_of_mut!((*ctl).fields), ctl.cast(), tl.x, tl.y);
+        ee_screens_ping_init(&mut *addr_of_mut!((*ctl).fields), ctl.cast(), tl.x, tl.y);
         ctl as usize
     }
 }
@@ -602,7 +602,7 @@ pub(crate) fn make_portrait(form: usize, rect: UiRect, id: u32, index: u32, show
         let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustPortrait>()));
         init_rust_control::<RustPortrait>(
             ctl.cast(),
-            addr_of_mut!((*ctl).head),
+            &mut *addr_of_mut!((*ctl).head),
             id as c_ulong,
             rect,
             form as *mut c_void,
@@ -632,7 +632,7 @@ pub(crate) fn make_command_units(form: usize, id: u32, index: u32, listener: usi
         let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustCommandUnits>()));
         init_rust_control::<RustCommandUnits>(
             ctl.cast(),
-            addr_of_mut!((*ctl).head),
+            &mut *addr_of_mut!((*ctl).head),
             id as c_ulong,
             rect,
             form as *mut c_void,
@@ -681,7 +681,7 @@ pub(crate) fn make_mini_map(rect: UiRect, form: usize, index: u32, id: u32, bord
         let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustMiniMap>()));
         init_rust_control::<RustMiniMap>(
             ctl as *mut c_void,
-            addr_of_mut!((*ctl).head),
+            &mut *addr_of_mut!((*ctl).head),
             id as c_ulong,
             rect,
             form as *mut c_void,
@@ -713,7 +713,7 @@ pub(crate) fn make_select_units(form: usize, id: u32, index: u32, click: usize, 
         (*ctl).objects = EeScreensSelectUnitsObjects { mClick: click as *mut c_void, mLasso: lasso as *mut c_void };
         init_rust_control::<RustSelectUnits>(
             ctl as *mut c_void,
-            addr_of_mut!((*ctl).head),
+            &mut *addr_of_mut!((*ctl).head),
             id as c_ulong,
             rect,
             form as *mut c_void,
@@ -768,7 +768,7 @@ pub(crate) fn ct_new_status_button(manager: usize, table: usize) -> usize {
         let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustStatusButton>()));
         (*ctl).head.entity_type = 1;
         ee_ui_control_construct(
-            addr_of_mut!((*ctl).head.fields),
+            &mut *addr_of_mut!((*ctl).head.fields),
             ctl as *mut c_void,
             UIControlType::kControlTypeButton as c_ulong,
             d.fields.id as c_ulong,
@@ -1124,7 +1124,7 @@ pub(crate) unsafe fn make_shell(
                 let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustShellControl>()));
                 init_rust_control::<RustShellControl>(
                     ctl.cast(),
-                    addr_of_mut!((*ctl).head),
+                    &mut *addr_of_mut!((*ctl).head),
                     m.id,
                     rect,
                     form,
@@ -1463,7 +1463,7 @@ pub(crate) fn um_new_main_game(manager: usize, data: usize) -> usize {
             crate::screens::hud_direct::FormCallHead { o: objects, text: wide(), name: wide(), chat: wide() };
         crate::screens::main_form_ffi::ee_screens_main_form_new(
             addr_of_mut!(call).cast(),
-            addr_of_mut!((*form).fields),
+            &mut *addr_of_mut!((*form).fields),
         );
         call.text.free();
         call.name.free();
@@ -1538,7 +1538,7 @@ pub(crate) unsafe fn ui_manager_delete(mgr: *mut c_void) {
     unsafe {
         let m = mgr as *mut RustUiManager;
         drop_form((*m).fields.mScenarioEditorForm);
-        crate::screens::ui_objects::ee_screens_ui_manager_fields_drop(addr_of_mut!((*m).fields));
+        crate::screens::ui_objects::ee_screens_ui_manager_fields_drop(&mut *addr_of_mut!((*m).fields));
         ee_ui_manager_destroy((*m).rust);
         drop(Box::from_raw(m));
     }

@@ -258,14 +258,13 @@ pub unsafe fn ee_ui_combo_construct(
     text_box_type: c_ulong,
     data: *const core::ffi::c_void,
     font: *mut core::ffi::c_void,
-    rect: *const UiRect,
+    rect: &UiRect,
     max_list_height: c_ulong,
     form: *mut core::ffi::c_void,
     max_chars: c_ulong,
     border: c_ulong,
 ) {
-    // SAFETY: the contract (GERectangle is UiRect's layout)
-    let rect = unsafe { *rect };
+    let rect = *rect;
     let args = ComboArgs {
         text_box_type,
         data: data as usize,

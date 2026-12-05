@@ -126,7 +126,7 @@ pub extern "C" fn ee_screens_main_form_construct(call: *mut c_void) {
 /// `call` is the constructor's live call record.
 pub unsafe fn ee_screens_main_form_new(
     call: *mut c_void,
-    fields: *mut crate::screens::main_form_fields::EeScreensMainFormFields,
+    fields: &mut crate::screens::main_form_fields::EeScreensMainFormFields,
 ) {
     // SAFETY: the contract (the record's first word is the form)
     let form = unsafe { *(call as *const *mut c_void) };

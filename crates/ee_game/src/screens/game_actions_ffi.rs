@@ -531,19 +531,13 @@ unsafe fn with<R>(r: *mut EeScreensGaFields, code: impl FnOnce(&mut Ga<'_, Host>
 }
 
 /// The constructor's members (the record value-initialised): its kind set, then the kind's defaults.
-///
-/// # Safety
-/// `r` is the action's record.
-pub unsafe fn ee_screens_ga_init(r: *mut EeScreensGaFields, kind: u32) {
-    unsafe { (*r).mKind = kind };
+pub fn ee_screens_ga_init(r: &mut EeScreensGaFields, kind: u32) {
+    ((*r).mKind = kind);
     unsafe { with(r, |g| g.init()) }
 }
 
 /// The destructor's releases.
-///
-/// # Safety
-/// As `ee_screens_ga_init`.
-pub unsafe fn ee_screens_ga_free(r: *mut EeScreensGaFields) {
+pub fn ee_screens_ga_free(r: &mut EeScreensGaFields) {
     unsafe { with(r, |g| g.free()) }
 }
 
@@ -574,10 +568,7 @@ pub unsafe fn ee_screens_ga_click_execute(
 }
 
 /// The mouse click's `SelectAtMouse`.
-///
-/// # Safety
-/// As `ee_screens_ga_init`.
-pub unsafe fn ee_screens_ga_select_at_mouse(r: *mut EeScreensGaFields, modifiers: u32) {
+pub fn ee_screens_ga_select_at_mouse(r: &mut EeScreensGaFields, modifiers: u32) {
     unsafe { with(r, |g| g.select_at_mouse(modifiers)) }
 }
 
@@ -596,42 +587,27 @@ pub unsafe fn ee_screens_ga_select_units(
 }
 
 /// The build's `Build`.
-///
-/// # Safety
-/// As `ee_screens_ga_init`.
-pub unsafe fn ee_screens_ga_build(r: *mut EeScreensGaFields, x: f32, y: f32) {
+pub fn ee_screens_ga_build(r: &mut EeScreensGaFields, x: f32, y: f32) {
     unsafe { with(r, |g| g.build(x, y)) }
 }
 
 /// The build's `BuildGate`.
-///
-/// # Safety
-/// As `ee_screens_ga_init`.
-pub unsafe fn ee_screens_ga_build_gate(r: *mut EeScreensGaFields, x: f32, y: f32, side: i32) {
+pub fn ee_screens_ga_build_gate(r: &mut EeScreensGaFields, x: f32, y: f32, side: i32) {
     unsafe { with(r, |g| g.build_gate(x, y, side)) }
 }
 
 /// The build's `BuildWall`.
-///
-/// # Safety
-/// As `ee_screens_ga_init`.
-pub unsafe fn ee_screens_ga_build_wall(r: *mut EeScreensGaFields, x0: f32, y0: f32, x1: f32, y1: f32) {
+pub fn ee_screens_ga_build_wall(r: &mut EeScreensGaFields, x0: f32, y0: f32, x1: f32, y1: f32) {
     unsafe { with(r, |g| g.build_wall(x0, y0, x1, y1)) }
 }
 
 /// The calamity's `Cast`.
-///
-/// # Safety
-/// As `ee_screens_ga_init`.
-pub unsafe fn ee_screens_ga_cast(r: *mut EeScreensGaFields, x: f32, y: f32) {
+pub fn ee_screens_ga_cast(r: &mut EeScreensGaFields, x: f32, y: f32) {
     unsafe { with(r, |g| g.cast((x, y))) }
 }
 
 /// The calamity's `Check`.
-///
-/// # Safety
-/// As `ee_screens_ga_init`.
-pub unsafe fn ee_screens_ga_check(r: *mut EeScreensGaFields, x: f32, y: f32) -> i32 {
+pub fn ee_screens_ga_check(r: &mut EeScreensGaFields, x: f32, y: f32) -> i32 {
     unsafe { with(r, |g| g.check((x, y))) }
 }
 

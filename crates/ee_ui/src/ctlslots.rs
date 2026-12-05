@@ -414,12 +414,8 @@ pub fn register_drop(f: ControlDropFn) {
 }
 
 /// The destructor's parts of every class of the control (its record `r`) but `UIControl`'s, the most derived first.
-///
-/// # Safety
-/// `r` a live control's record whose C++ object is being destroyed (each part runs once).
-pub unsafe fn drop_kinds(r: *mut EeUiControlFields) {
-    // SAFETY: the contract
-    let (mut k, cpp) = unsafe { (Some((*r).mControlKind), (*r).mCpp) };
+pub fn drop_kinds(r: &mut EeUiControlFields) {
+    let (mut k, cpp) = (Some((*r).mControlKind), (*r).mCpp);
     while let Some(c) = k {
         if c.is_game() {
             if let Some(g) = GAME_DROP.get() {

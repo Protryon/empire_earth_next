@@ -224,7 +224,7 @@ pub unsafe fn init_head<T>(
     unsafe {
         (*head).entity_type = 1;
         ee_ui_control_construct(
-            addr_of_mut!((*head).fields),
+            &mut *addr_of_mut!((*head).fields),
             ctl,
             control_type as c_ulong,
             id,
@@ -529,7 +529,12 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                 );
                 (*ctl).head.fields.mControlKind = EeUiControlKind::Bitmap;
                 (*ctl).head.fields.mKindRecord = addr_of_mut!((*ctl).bitmap).cast();
-                ee_ui_bitmap_call(addr_of_mut!((*ctl).bitmap), Some(rust_bitmap_op), EeUiBitmapCall::Init, m.normal);
+                ee_ui_bitmap_call(
+                    &mut *addr_of_mut!((*ctl).bitmap),
+                    Some(rust_bitmap_op),
+                    EeUiBitmapCall::Init,
+                    m.normal,
+                );
                 ctl.cast()
             }
             K::Button | K::DualButton => {
