@@ -638,10 +638,15 @@ pub(crate) fn form_help_clear() {
 }
 
 pub(crate) fn control_help_string(control: usize) -> bool {
-    with_tl_wstr(&HELP_STRING, |s| {
-        direct::control_call(control as Cpp, crate::controlobj::EeUiControlCall::HelpString, s as *mut _ as isize, 0)
-            != 0
-    })
+    let rec = with_tl_wstr(&HELP_STRING, |s| s.rec);
+    let mut out = ee_base::ustring::EeUWideStringObj { rec };
+    crate::ctlslots::slot_of(
+        control as Cpp,
+        crate::controlobj::EeUiControlSlot::GetHelpString,
+        (&mut out as *mut ee_base::ustring::EeUWideStringObj) as isize,
+        0,
+        &crate::ctlslots::NO_F,
+    ) != 0
 }
 
 pub(crate) fn event_initialize(event: usize) {
