@@ -213,6 +213,7 @@ pub use game::*;
 #[cfg(not(test))]
 mod game {
     use super::*;
+    use crate::astar::pm::{self, PathCall};
     use crate::units::cls_dispatch::{EE_UNITS_BODY_ADJUST_PATH, EE_UNIT_CLASS_BODIES};
     use crate::units::goal_obj;
     use crate::units::rust_goal::{EeUnitsGoalIo, EE_UNITS_GOAL_LOCATION, EE_UNITS_GOAL_PATH_TAKEN};
@@ -283,15 +284,6 @@ mod game {
         unsafe { ee_units_wp_host(op, unit, arg, std::ptr::null_mut()) }
     }
 
-    /// The path manager's call `what` on unit `unit` (`gPathManager.Call`: its PMRQ scope).
-    fn manager_call(what: i32, unit: u64, values: &[i64]) -> i64 {
-        let mut io = crate::astar::pm::EePathIo::default();
-        io.h[0] = unit;
-        io.i[..values.len()].copy_from_slice(values);
-        // SAFETY: live objects (the caller's)
-        unsafe { crate::astar::pm::path_manager_call(crate::astar::pm::global(), what, &mut io) }
-    }
-
     /// `EEComplexUnit::RefreshPath`: the unit's pending group path completed (`CompleteAutoPath` of its active
     /// group's request for it, while not done) and, with at most two waypoints left, its own (`CompletePath`).
     ///
@@ -310,24 +302,24 @@ mod game {
                 unsafe { crate::units::group_host::ee_units_group_get(group as *mut _, 6, i64::from(id)) } as u64;
             // SAFETY: the group's live request
             if path != 0 && !unsafe { crate::astar::request::get(path) }.r.done {
-                manager_call(10, path, &[]);
+                pm::call(PathCall::CompleteAutoPath { request: path });
             }
         }
         // SAFETY: the caller's contract
         if unsafe { list(unit) }.len() <= 2 {
-            manager_call(9, unit, &[]);
+            pm::call(PathCall::CompletePath { unit });
         }
     }
 
     /// `gPathManager.IsPathDone(unit)`, `HasAutoPath(unit)`, `CancelPaths(unit, true)`
     pub fn is_path_done(unit: u64) -> bool {
-        manager_call(12, unit, &[]) != 0
+        pm::call(PathCall::IsPathDone { unit }).flag()
     }
     pub fn has_auto_path(unit: u64) -> bool {
-        manager_call(11, unit, &[]) != 0
+        pm::call(PathCall::HasAutoPath { unit }).flag()
     }
     pub fn cancel_paths(unit: u64) {
-        manager_call(7, unit, &[1]);
+        pm::call(PathCall::CancelPaths { unit, auto_paths: true });
     }
 
     /// The path sector at a tile (`GetPathSector`: 0 off the map) and its centre.

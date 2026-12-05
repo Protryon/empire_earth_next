@@ -175,12 +175,7 @@ pub fn await_op(io: &EePathIo) -> i64 {
 /// The resolve at the loaded game's first tick (`EEAfterLoadLast`'s fix-up): the game's manager's call 19.
 pub extern "C" fn ee_path_resolve_graph_searches() {
     waits(|w| w.queued = false);
-    let p = crate::astar::pm::global();
-    if !p.is_null() {
-        let mut io = EePathIo::default();
-        // SAFETY: live objects (the caller's)
-        unsafe { crate::astar::pm::path_manager_call(p, 19, &mut io) };
-    }
+    crate::astar::pm::call(crate::astar::pm::PathCall::ResolveGraphs);
 }
 
 #[cfg(not(test))]
@@ -230,7 +225,7 @@ pub unsafe fn ee_path_request_tiles(h: *const c_void, out: *mut c_long, cap: u32
     q.path.len() as u32
 }
 
-// ---- the game's manager's calls for a request (pm.rs ee_path_manager_call)
+// ---- the game's manager's calls for a request (pm.rs `call`)
 
 /// `gPathManager.RequestPath(player, from, to, flags, kind, revs, modifier, unlimited)` -> the request (one
 /// reference, the caller's).
@@ -245,21 +240,22 @@ pub fn request_path(
     modifier: u64,
     unlimited: bool,
 ) -> u64 {
-    let mut io = EePathIo::default();
-    io.h[0] = flags as *const EePathAsgFlags as u64;
-    io.h[1] = modifier;
-    let v = [player, from.0, from.1, to.0, to.1, kind, revs, i64::from(unlimited)];
-    io.i[..8].copy_from_slice(&v);
-    // SAFETY: live objects (the caller's)
-    (unsafe { crate::astar::pm::path_manager_call(crate::astar::pm::global(), 14, &mut io) }) as u64
+    crate::astar::pm::call(crate::astar::pm::PathCall::RequestPath {
+        player,
+        from: (from.0 as i32, from.1 as i32),
+        to: (to.0 as i32, to.1 as i32),
+        flags: flags as *const EePathAsgFlags as u64,
+        kind,
+        revs,
+        modifier,
+        unlimited,
+    })
+    .request()
 }
 
 /// `gPathManager.CancelAutoPathRequest(request)`.
 pub fn cancel(h: u64) {
-    let mut io = EePathIo::default();
-    io.h[0] = h;
-    // SAFETY: live objects (the caller's)
-    unsafe { crate::astar::pm::path_manager_call(crate::astar::pm::global(), 8, &mut io) };
+    crate::astar::pm::call(crate::astar::pm::PathCall::CancelAutoPathRequest { request: h });
 }
 
 /// `gPathManager.CancelAutoPathRequest(request)` then `request->Dereference()`.

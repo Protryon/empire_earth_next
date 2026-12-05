@@ -386,13 +386,16 @@ impl MoveHost for ClsGame {
             if avoids { ee_astar_modifier_new_enemy_avoidance(player_of(unit) as u32) } else { std::ptr::null_mut() };
         self.add_path_attempts(goal, 1);
         let from = tile_of(unit);
-        let mut io = crate::astar::pm::EePathIo::default();
-        io.h[0] = unit;
-        io.h[1] = modifier as u64;
-        let v = [from.0 as i64, from.1 as i64, to[0] as i64, to[1] as i64, 0, revs as i64, graph as i64, arg8 as i64];
-        io.i[..8].copy_from_slice(&v);
-        // SAFETY: live objects (the caller's)
-        unsafe { crate::astar::pm::path_manager_call(crate::astar::pm::global(), 15, &mut io) };
+        crate::astar::pm::call(crate::astar::pm::PathCall::RequestUnitPath {
+            unit,
+            from: (from.0 as i32, from.1 as i32),
+            to: (to[0], to[1]),
+            unlimited: false,
+            revs: i64::from(revs),
+            graph,
+            modifier: modifier as u64,
+            arg8,
+        });
         // SAFETY: the maker's reference (or null)
         unsafe { ee_astar_modifier_release(modifier) };
     }

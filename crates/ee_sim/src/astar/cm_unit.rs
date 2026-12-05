@@ -258,10 +258,7 @@ mod game {
         // SAFETY: the registered live record, not borrowed elsewhere during the call
         unsafe { (*crate::astar::world_view::cm_ptr()).add_sector_tiles(&points) };
         // gPathManager.SetRegionUpdates(true, now)
-        let mut io = crate::astar::pm::EePathIo::default();
-        io.i[0] = 1;
-        io.i[1] = i64::from(now);
-        crate::astar::pm::path_manager_call(crate::astar::pm::global(), 6, &mut io);
+        crate::astar::pm::call(crate::astar::pm::PathCall::SetRegionUpdates { on: true, now });
     }
 
     /// `AreConnectedForUnit(unit, first, second)` with its CNTQ record (the unit's passable flags; 0 without one).

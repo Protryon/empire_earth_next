@@ -1729,10 +1729,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::DsFindPath => {
-                let pm = *(core::ptr::addr_of!(gobj::gPathManager) as *const *mut ee_sim::astar::pm::EePathManager);
                 let map = rec::g_rts().mMap as usize as u64;
                 ee_sim::astar::pm_entry::ee_path_find_path_into(
-                    pm,
                     0,
                     map,
                     p as *const ee_sim::astar::hull::EeHullPoint,
@@ -1763,32 +1761,23 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::DsCancelRequest => {
-                let pm = *(core::ptr::addr_of!(gobj::gPathManager) as *const *mut ee_sim::astar::pm::EePathManager);
-                ee_sim::astar::pm::ee_path_manager_call_values(
-                    pm,
-                    8,
-                    p as u64,
-                    0,
-                    core::ptr::null(),
-                    0,
-                    core::ptr::null_mut(),
-                );
+                ee_sim::astar::pm::call(ee_sim::astar::pm::PathCall::CancelAutoPathRequest { request: p as u64 });
                 0
             }
             O::DsRequestPath => {
-                let pm = *(core::ptr::addr_of!(gobj::gPathManager) as *const *mut ee_sim::astar::pm::EePathManager);
                 let from = *(p as *const [c_long; 2]);
                 let to = *(a[2] as usize as *const [c_long; 2]);
-                let vals: [i64; 8] = [0, from[0] as i64, from[1] as i64, to[0] as i64, to[1] as i64, 1, 500, 0];
-                ee_sim::astar::pm::ee_path_manager_call_values(
-                    pm,
-                    14,
-                    a[1] as u64,
-                    a[0] as u64,
-                    vals.as_ptr(),
-                    vals.len(),
-                    core::ptr::null_mut(),
-                )
+                ee_sim::astar::pm::call(ee_sim::astar::pm::PathCall::RequestPath {
+                    player: 0,
+                    from: (from[0] as i32, from[1] as i32),
+                    to: (to[0] as i32, to[1] as i32),
+                    flags: a[1] as u64,
+                    kind: 1,
+                    revs: 500,
+                    modifier: a[0] as u64,
+                    unlimited: false,
+                })
+                .request() as i64
             }
             // ---- utilities / checksum ops (sim round 5, were Empire Earth.cpp EECore10OpD)
             O::DuNewChecksum => {
