@@ -82,8 +82,6 @@ pub struct EeWonRouteConn {
 
 // SAFETY: the state is touched under `lock` only (or by the owner); no borrow lives across a hook
 unsafe impl Send for EeWonRouteConn {}
-// SAFETY: as Send
-unsafe impl Sync for EeWonRouteConn {}
 
 /// A local `SmartPtr<RoutingOp>`: assignments take the new reference before dropping the old; released on drop.
 struct Local<'a> {

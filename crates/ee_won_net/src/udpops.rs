@@ -128,8 +128,6 @@ pub struct EeWonUdpRecvOp {
 
 // SAFETY: the state is touched by the thread running the op's calls (the C++ contract); no borrow lives across a hook
 unsafe impl Send for EeWonUdpRecvOp {}
-// SAFETY: as Send
-unsafe impl Sync for EeWonUdpRecvOp {}
 
 impl EeWonUdpRecvOp {
     /// `UDPManagerRecvOp()` / `UDPManagerRecvOp(addr)`: no socket, manager, message or check.
@@ -332,8 +330,6 @@ pub struct EeWonUdpSendRecvOp {
 
 // SAFETY: as EeWonUdpRecvOp
 unsafe impl Send for EeWonUdpSendRecvOp {}
-// SAFETY: as Send
-unsafe impl Sync for EeWonUdpSendRecvOp {}
 
 impl EeWonUdpSendRecvOp {
     /// `UDPManagerSendRecvOp()`: no retries, a 10-second reply wait (the attempts 0: the original left them unset).

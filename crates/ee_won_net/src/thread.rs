@@ -65,8 +65,6 @@ pub struct EeWonThread {
 // SAFETY: the fields are atomics or platform handles made for use across threads; `body` is the C++ object's
 // entry, called only on the thread this object starts
 unsafe impl Send for EeWonThread {}
-// SAFETY: as Send
-unsafe impl Sync for EeWonThread {}
 
 unsafe extern "C" fn thread_main(parameter: *mut c_void) -> u32 {
     // SAFETY: `start` passes the live object; the C++ owner outlives the thread unless it auto-deletes, which
@@ -240,8 +238,6 @@ pub struct EeWonTimerThread {
 
 // SAFETY: `state` is touched only under `lock`; the rest are platform handles and atomics
 unsafe impl Send for EeWonTimerThread {}
-// SAFETY: as Send
-unsafe impl Sync for EeWonTimerThread {}
 
 unsafe extern "C" fn timer_thread_run(context: *mut c_void) {
     // SAFETY: the timer thread passes itself
@@ -428,8 +424,6 @@ pub struct EeWonOpContainer {
 // SAFETY: `state` is touched under `lock` (the purge as the C++ did: by the owner's thread); handles are the
 // platform's
 unsafe impl Send for EeWonOpContainer {}
-// SAFETY: as Send
-unsafe impl Sync for EeWonOpContainer {}
 
 impl EeWonOpContainer {
     pub fn new(hooks: EeWonContainerHooks) -> EeWonOpContainer {

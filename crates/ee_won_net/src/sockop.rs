@@ -82,8 +82,6 @@ pub struct EeWonSocketOp {
 
 // SAFETY: the fields are atomics; the line is touched by the op's one runner at a time (the C++ contract)
 unsafe impl Send for EeWonSocketOp {}
-// SAFETY: as Send
-unsafe impl Sync for EeWonSocketOp {}
 
 impl EeWonSocketOp {
     /// `SocketOp(socket)`: no socket thread, no waits, the event indices -1; the socket is set by the caller.

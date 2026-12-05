@@ -83,8 +83,6 @@ pub struct EeWonSocketThread {
 
 // SAFETY: `ops` is touched under `lock`; no borrow lives across a hook
 unsafe impl Send for EeWonSocketThread {}
-// SAFETY: as Send
-unsafe impl Sync for EeWonSocketThread {}
 
 impl EeWonSocketThread {
     pub fn new(hooks: &'static EeWonSocketOpHooks) -> EeWonSocketThread {

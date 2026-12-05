@@ -55,8 +55,6 @@ pub struct EeWonApiCore {
 
 // SAFETY: the raw pointers are the core's own objects (thread-safe Rust objects) and a C++ object the C++ owns
 unsafe impl Send for EeWonApiCore {}
-// SAFETY: as Send
-unsafe impl Sync for EeWonApiCore {}
 
 impl EeWonApiCore {
     fn socket(&self) -> *mut c_void {

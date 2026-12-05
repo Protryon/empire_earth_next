@@ -144,8 +144,6 @@ pub struct EeWonAsyncOp {
 
 // SAFETY: the fields are atomics or set once; the hooks' contract makes the C++ calls thread-safe as the C++ was
 unsafe impl Send for EeWonAsyncOp {}
-// SAFETY: as Send
-unsafe impl Sync for EeWonAsyncOp {}
 
 impl EeWonAsyncOp {
     /// `AsyncOp::AsyncOp`: idle, an infinite timeout, async, no completion or container.
@@ -501,8 +499,6 @@ pub struct EeWonOpTracker {
 
 // SAFETY: `entries` is touched under `lock` only; no borrow lives across a hook
 unsafe impl Send for EeWonOpTracker {}
-// SAFETY: as Send
-unsafe impl Sync for EeWonOpTracker {}
 
 impl EeWonOpTracker {
     pub fn new(hooks: &'static EeWonAsyncOpHooks) -> EeWonOpTracker {

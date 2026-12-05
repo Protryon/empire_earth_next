@@ -94,8 +94,6 @@ pub struct EeWonServerConn {
 
 // SAFETY: the state is touched under `lock` only; no borrow lives across a hook
 unsafe impl Send for EeWonServerConn {}
-// SAFETY: as Send
-unsafe impl Sync for EeWonServerConn {}
 
 /// A reference held for a scope (a C++ local `SmartPtr`): released on drop.
 struct Ref<'a> {

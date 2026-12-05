@@ -65,8 +65,6 @@ pub struct EeWonAsyncSocket {
 // SAFETY: the core and the transforms are touched under `lock` (or, where the C++ read them unlocked, read so); the
 // hooks' contract makes the C++ calls thread-safe as the C++ was
 unsafe impl Send for EeWonAsyncSocket {}
-// SAFETY: as Send
-unsafe impl Sync for EeWonAsyncSocket {}
 
 impl EeWonAsyncSocket {
     /// `AsyncSocket::AsyncSocket(type)`: closed, a 4-byte length prefix, no transforms, no destination, a new

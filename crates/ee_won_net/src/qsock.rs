@@ -112,8 +112,6 @@ pub struct EeWonQueueSocket {
 
 // SAFETY: the state is touched under `lock` only; no borrow lives across a hook
 unsafe impl Send for EeWonQueueSocket {}
-// SAFETY: as Send
-unsafe impl Sync for EeWonQueueSocket {}
 
 /// A reference this code holds for a scope (a C++ local `SmartPtr`): released on drop.
 struct Ref<'a> {
@@ -617,8 +615,6 @@ pub struct EeWonLanSocket {
 
 // SAFETY: atomics; the hooks' contract makes the C++ calls thread-safe as the C++ was (the lobby's thread)
 unsafe impl Send for EeWonLanSocket {}
-// SAFETY: as Send
-unsafe impl Sync for EeWonLanSocket {}
 
 impl EeWonLanSocket {
     pub fn new(socket: *mut c_void, hooks: &'static EeWonLanSocketHooks) -> EeWonLanSocket {
