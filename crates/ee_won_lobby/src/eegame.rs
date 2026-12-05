@@ -531,6 +531,10 @@ impl EeWonEeGame {
     /// network round 41; the drivers' hosts still see these ops): `mName = EELobbyStr(b)`, `mName.mData.get()`,
     /// `SetPath(EELobbyFn2988E9() + mName)`.
     fn xfer_name_op(&self, op: Op, a: isize, b: isize) -> Option<isize> {
+        // `a` is a transfer only for the transfer ops: never read it as one otherwise
+        if !matches!(op, Op::TransferSetName | Op::TransferName | Op::TransferSetSavesPath) || a == 0 {
+            return None;
+        }
         let p = self.xfer_rust(a);
         match op {
             Op::TransferSetName => {
