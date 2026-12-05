@@ -57,7 +57,7 @@ unsafe fn waypoint_list(unit: u64) -> *const crate::units::waypoints::EeUnitsWay
 /// A live complex unit.
 unsafe fn waypoint_count(unit: u64) -> usize {
     // SAFETY: the caller's contract
-    unsafe { crate::units::waypoints::ee_units_waypoints_len(waypoint_list(unit)) }
+    unsafe { (*waypoint_list(unit)).len() }
 }
 
 /// The answer of the goals' host's statement `op` when its member's body is Rust (None: the C++ host's).
@@ -319,9 +319,7 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
             }
             // `mWaypoints.back().mLocation` into `f[0..3]`
             rust_goal::EE_UNITS_GOAL_HOST_LAST_WAYPOINT => {
-                let list = waypoint_list(a);
-                let n = crate::units::waypoints::ee_units_waypoints_len(list);
-                let w = &*crate::units::waypoints::ee_units_waypoints_at(list, n - 1);
+                let w = (*waypoint_list(a)).back().expect("the unit's path has a last waypoint");
                 io.f[..3].copy_from_slice(&w.location);
                 0
             }

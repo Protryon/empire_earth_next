@@ -559,15 +559,23 @@ unsafe fn body_calls(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             // complex unit `a`'s `mWaypoints.size()` and `GetNextWaypointPoint(b, c)` (its Rust list; player/tech round 12)
             pr::EE_UNITS_PLAYER_BODY_WAYPOINTS | pr::EE_UNITS_PLAYER_BODY_PATH_START => {
                 let list = crate::units::uc_view::word(a, layout().complex_waypoints);
-                let list = list as usize as *const crate::units::waypoints::EeUnitsWaypoints;
+                let list = &*(list as usize as *const crate::units::waypoints::EeUnitsWaypoints);
                 return Some(if op == pr::EE_UNITS_PLAYER_BODY_WAYPOINTS {
-                    crate::units::waypoints::ee_units_waypoints_len(list) as i64
+                    list.len() as i64
                 } else {
-                    crate::units::waypoints::ee_units_waypoints_start(
-                        list,
-                        b as usize as *mut f32,
-                        c as usize as *mut f32,
-                    ) as c_long as i64
+                    match list.path_start() {
+                        Some((point, length)) => {
+                            let (out, out_length) = (b as usize as *mut [f32; 3], c as usize as *mut f32);
+                            if !out.is_null() {
+                                *out = point;
+                            }
+                            if !out_length.is_null() {
+                                *out_length = length;
+                            }
+                            0
+                        }
+                        None => crate::units::waypoints::EE_UNITS_WAYPOINTS_NONE as c_long as i64,
+                    }
                 });
             }
             pr::EE_UNITS_PLAYER_BODY_STATS_MEDIA_COUNT => {

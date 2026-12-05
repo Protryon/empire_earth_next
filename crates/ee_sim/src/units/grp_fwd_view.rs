@@ -80,7 +80,7 @@ pub(crate) unsafe fn ag_fwd(op: i32, a: u64, c: i64, d: i64) -> Option<i64> {
             // `theUnit->mGoalQueues[1].AddTime(1)`
             EE_UNITS_AG_ADD_TIME => {
                 let q = *crate::units::goals::unit_queues(a).get(1)?;
-                crate::units::goals::ee_units_gq_timer(q, 1, 1);
+                (*q).add_time_now(1);
                 0
             }
             EE_UNITS_AG_CAN_GET_TO => {

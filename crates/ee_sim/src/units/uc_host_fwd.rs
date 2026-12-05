@@ -769,12 +769,10 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 0
             }
             EE_UNITS_UC_QUEUED_GOAL => crate::units::goals::ee_units_unit_queued_goal(unit, b as c_ulong as u32) as i64,
-            EE_UNITS_UC_QUEUE_LEN => crate::units::goals::ee_units_gq_len(queue(unit, b as c_ulong as i64)) as i64,
-            EE_UNITS_UC_QUEUE_GOAL => {
-                crate::units::goals::ee_units_gq_get(queue(unit, b as c_ulong as i64), c as usize) as i64
-            }
+            EE_UNITS_UC_QUEUE_LEN => (*queue(unit, b as c_ulong as i64)).len() as i64,
+            EE_UNITS_UC_QUEUE_GOAL => (*queue(unit, b as c_ulong as i64)).goal(c as usize).unwrap_or(0) as i64,
             EE_UNITS_UCB_CLEAR_QUEUE0 => {
-                crate::units::goals::ee_units_gq_clear(queue(other, 0));
+                crate::units::goals::EeUnitsGoalQueue::clear(queue(other, 0), &mut crate::units::goals::Goals);
                 0
             }
             EE_UNITS_UCB_GOAL_WORK | EE_UNITS_UCP_GOAL_WORK => {
@@ -1179,7 +1177,7 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
             EE_UNITS_UC_PLAYER_IS_HUMAN => is_human(a),
             EE_UNITS_UCB_HUMAN_OF | EE_UNITS_UCB_PLAYER_HUMAN_OF => is_human((*rts(other)).mPlayer as u64),
             EE_UNITS_UCB_QUEUE_SHIFT_MODE => {
-                let owner = crate::units::goals::ee_units_gq_unit(queue(unit, b as usize as i64));
+                let owner = (*queue(unit, b as usize as i64)).unit;
                 i64::from((*crate::world::player_fields::fields_of((*rts(owner)).mPlayer as u64)).mShiftMode)
             }
             EE_UNITS_UCB_REMOVE_KILLED => {
@@ -1310,9 +1308,7 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
             }
             // the empty UpdateDone, the queue's front, the target tests, the stats' scale
             EE_UNITS_UC_UPDATE_DONE => 0,
-            EE_UNITS_UCB_QUEUE_FRONT_OF => {
-                crate::units::goals::ee_units_gq_get(queue(other, b as usize as i64), 0) as i64
-            }
+            EE_UNITS_UCB_QUEUE_FRONT_OF => (*queue(other, b as usize as i64)).goal(0).unwrap_or(0) as i64,
             EE_UNITS_UCS_TARGET_BUILDING => {
                 let k = (*uf(a)).mUnitClass as u64;
                 let land = crate::units::cu_fwd_view::class_test(
@@ -1787,7 +1783,7 @@ pub(crate) unsafe fn cls(
                 0
             }
             EE_UNITS_CLS_GOAL_HAS_LOCATION => has_location(state()),
-            EE_UNITS_CLS_QUEUE_GOALS => crate::units::goals::ee_units_gq_len(queue(a, c as c_ulong as i64)) as i64,
+            EE_UNITS_CLS_QUEUE_GOALS => (*queue(a, c as c_ulong as i64)).len() as i64,
             EE_UNITS_CLS_MV_GOAL_LOCATION => {
                 ee_units_goal_point(EE_UNITS_GOAL_LOCATION, g(b), 0, &mut io.p, true);
                 0

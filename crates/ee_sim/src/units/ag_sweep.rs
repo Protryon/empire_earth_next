@@ -453,10 +453,9 @@ fn record_call(h: &mut dyn SweepHost, case: i64, player: u64, g: u64, units: &[u
 /// A goal queue's goals in order.
 #[cfg(not(test))]
 fn queue_goals(q: u64) -> Vec<u64> {
-    let q = q as usize as *const crate::units::goals::EeUnitsGoalQueue;
     // SAFETY: a live unit's queue
-    let n = unsafe { crate::units::goals::ee_units_gq_len(q) };
-    (0..n).map(|k| unsafe { crate::units::goals::ee_units_gq_get(q, k) }).collect()
+    let q = unsafe { &*(q as usize as *const crate::units::goals::EeUnitsGoalQueue) };
+    q.goals.clone()
 }
 #[cfg(test)]
 fn queue_goals(_q: u64) -> Vec<u64> {

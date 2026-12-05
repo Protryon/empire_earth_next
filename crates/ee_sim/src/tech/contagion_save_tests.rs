@@ -1,11 +1,11 @@
 use super::*;
 
-/// A file of 4-byte words and a C++ side of unit ids and helpers.
+/// A file of 4-byte words and a game side of unit ids and helpers.
 #[derive(Default)]
 struct MockIo {
     words: Vec<u32>,
     at: usize,
-    ops: Vec<u32>,
+    ops: usize,
     fail_at: Option<usize>,
     units: Vec<c_ulong>,
     pushed: Vec<c_ulong>,
@@ -14,53 +14,67 @@ struct MockIo {
     cleared: bool,
 }
 
-impl ContagionIo for MockIo {
-    fn io(&mut self, op: u32, value: *mut c_void) -> c_long {
-        self.ops.push(op);
-        if self.fail_at == Some(self.ops.len() - 1) {
+impl MockIo {
+    fn next_word(&mut self) -> u32 {
+        self.at += 1;
+        self.words[self.at - 1]
+    }
+}
+
+impl ContagionFile for MockIo {
+    fn number(&mut self, number: ContagionNumber<'_>) -> c_long {
+        self.ops += 1;
+        if self.fail_at == Some(self.ops - 1) {
             return 9;
         }
-        // SAFETY: the op's type, as the bodies pass it
-        unsafe {
-            match op {
-                EE_CONTAGION_IO_READ_ULONG => {
-                    *(value as *mut c_ulong) = self.words[self.at] as c_ulong;
-                    self.at += 1;
-                }
-                EE_CONTAGION_IO_READ_LONG => {
-                    *(value as *mut c_long) = self.words[self.at] as i32 as c_long;
-                    self.at += 1;
-                }
-                EE_CONTAGION_IO_READ_FLOAT => {
-                    *(value as *mut f32) = f32::from_bits(self.words[self.at]);
-                    self.at += 1;
-                }
-                EE_CONTAGION_IO_WRITE_ULONG => self.words.push(*(value as *mut c_ulong) as u32),
-                EE_CONTAGION_IO_WRITE_LONG => self.words.push(*(value as *mut c_long) as u32),
-                EE_CONTAGION_IO_WRITE_FLOAT => self.words.push((*(value as *mut f32)).to_bits()),
-                EE_CONTAGION_IO_PUSH_UNIT_ID => self.pushed.push(*(value as *mut c_ulong)),
-                EE_CONTAGION_IO_UNIT_COUNT => *(value as *mut c_ulong) = self.units.len() as c_ulong,
-                EE_CONTAGION_IO_UNIT_ID => {
-                    let i = *(value as *mut c_ulong) as usize;
-                    *(value as *mut c_ulong) = self.units[i];
-                }
-                EE_CONTAGION_IO_CLEAR => self.cleared = true,
-                EE_CONTAGION_IO_LOAD_HELPER => {
-                    self.loaded.push(*(value as *mut c_ulong));
-                    self.at += 1; // the helper's own words: one here
-                }
-                EE_CONTAGION_IO_HELPER_COUNT => *(value as *mut c_ulong) = self.helpers.len() as c_ulong,
-                EE_CONTAGION_IO_HELPER_CALAMITY => {
-                    let i = *(value as *mut c_ulong) as usize;
-                    match self.helpers[i] {
-                        Some(index) => *(value as *mut c_ulong) = index,
-                        None => return 1,
-                    }
-                }
-                EE_CONTAGION_IO_SAVE_HELPER => self.words.push(0xabcd),
-                _ => return 1,
-            }
+        match number {
+            ContagionNumber::ReadUlong(v) => *v = self.next_word() as c_ulong,
+            ContagionNumber::ReadLong(v) => *v = self.next_word() as i32 as c_long,
+            ContagionNumber::ReadFloat(v) => *v = f32::from_bits(self.next_word()),
+            ContagionNumber::WriteUlong(v) => self.words.push(v as u32),
+            ContagionNumber::WriteLong(v) => self.words.push(v as u32),
+            ContagionNumber::WriteFloat(v) => self.words.push(v.to_bits()),
         }
+        0
+    }
+}
+
+impl HelperIo for MockIo {
+    fn push_unit_id(&mut self, id: c_ulong) {
+        self.ops += 1;
+        self.pushed.push(id);
+    }
+    fn unit_count(&mut self) -> c_ulong {
+        self.ops += 1;
+        self.units.len() as c_ulong
+    }
+    fn unit_id(&mut self, index: c_ulong) -> c_ulong {
+        self.ops += 1;
+        self.units[index as usize]
+    }
+}
+
+impl ManagerIo for MockIo {
+    fn clear(&mut self) {
+        self.ops += 1;
+        self.cleared = true;
+    }
+    fn load_helper(&mut self, calamity_index: c_ulong) {
+        self.ops += 1;
+        self.loaded.push(calamity_index);
+        self.at += 1; // the helper's own words: one here
+    }
+    fn helper_count(&mut self) -> c_ulong {
+        self.ops += 1;
+        self.helpers.len() as c_ulong
+    }
+    fn helper_calamity(&mut self, index: c_ulong) -> Option<c_ulong> {
+        self.ops += 1;
+        self.helpers[index as usize]
+    }
+    fn save_helper(&mut self, _index: c_ulong) -> c_long {
+        self.ops += 1;
+        self.words.push(0xabcd);
         0
     }
 }

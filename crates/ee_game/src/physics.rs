@@ -1336,13 +1336,9 @@ fn dump_out_of_synch(p: P, flags: c_ulong) {
             crate::gamecpp::calamity_objects::calamity_manager() as *mut c_void,
             file as *mut c_void,
         );
-        // SAFETY: the world's live contagion manager, the open dump file
-        unsafe {
-            ee_sim::tech::contagion_store_ffi::ee_contagion_manager_dump(
-                crate::gamecpp::calamity_objects::contagion_rust(),
-                file as u64,
-            )
-        };
+        // the world's contagion manager, the open dump file
+        crate::gamecpp::calamity_objects::contagion_rust()
+            .dump(&mut ee_sim::tech::contagion_store_ffi::CppWorld, file as u64);
     }
     let mut unit = crate::gamecpp::records::world_units_first();
     while unit != 0 {
@@ -1975,14 +1971,11 @@ fn swap_unit(old: P, new: P) {
             crate::gamecpp::camera_io::clear_unit_b();
         }
     }
-    // SAFETY: the world's live contagion manager
-    unsafe {
-        ee_sim::tech::contagion_store_ffi::ee_contagion_manager_swap_unit(
-            crate::gamecpp::calamity_objects::contagion_rust(),
-            old as u64,
-            new as u64,
-        )
-    };
+    crate::gamecpp::calamity_objects::contagion_rust().swap_unit(
+        &mut ee_sim::tech::contagion_store_ffi::CppWorld,
+        old as u64,
+        new as u64,
+    );
     scenario_manager_round(
         ee_sim::scenario::entry::EE_SCENARIO_MN_REPLACE_UNIT,
         unit_id(old) as c_long,

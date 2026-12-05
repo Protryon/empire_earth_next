@@ -103,9 +103,16 @@ pub(crate) unsafe fn find_passenger(unit: u64, id: c_ulong) -> i64 {
 pub(crate) unsafe fn next_waypoint_point(unit: u64, point: *mut f32) -> i64 {
     // SAFETY: the unit's waypoint list handle (its member's first word, never null)
     let list = unsafe { crate::units::uc_view::word(unit, layout().complex_waypoints) };
-    let list = list as usize as *const crate::units::waypoints::EeUnitsWaypoints;
     // SAFETY: the live list
-    i64::from(unsafe { crate::units::waypoints::ee_units_waypoints_start(list, point, null_mut()) })
+    let list = unsafe { &*(list as usize as *const crate::units::waypoints::EeUnitsWaypoints) };
+    match list.path_start() {
+        Some((p, _)) => {
+            // SAFETY: the caller's contract: three writable floats
+            unsafe { std::ptr::copy_nonoverlapping(p.as_ptr(), point, 3) };
+            0
+        }
+        None => i64::from(crate::units::waypoints::EE_UNITS_WAYPOINTS_NONE),
+    }
 }
 
 /// `unit->DistanceSquared3D(point)`
