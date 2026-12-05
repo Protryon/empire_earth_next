@@ -5,7 +5,6 @@
 //! `EEUnitSet*` is this module's set, boxed (its address is stable until the table is cleared).
 
 use std::collections::BTreeSet;
-use std::ffi::c_char;
 use std::sync::RwLock;
 
 /// One record of dbunitset (`EEUnitSetRecord`, 184 bytes: tools/eedata reads its layout here, overlay.py).
@@ -237,33 +236,6 @@ pub extern "C" fn ee_unit_sets_contains(index: usize, unit_type: u32) -> bool {
     contains(&t.sets, index, unit_type, &family_of)
 }
 
-/// `IsEmpty`.
-///
-/// # Safety
-/// As [`ee_unit_set_contains`].
-pub unsafe fn ee_unit_set_is_empty(set: *const EeUnitSet) -> bool {
-    // SAFETY: the caller's contract
-    unsafe { (*set).is_empty() }
-}
-
-/// `mShowInEditor`.
-///
-/// # Safety
-/// As [`ee_unit_set_contains`].
-pub unsafe fn ee_unit_set_show_in_editor(set: *const EeUnitSet) -> bool {
-    // SAFETY: the caller's contract
-    unsafe { (*set).show_in_editor }
-}
-
-/// `GetName`: the name's bytes, NUL-terminated (valid until the table is cleared).
-///
-/// # Safety
-/// As [`ee_unit_set_contains`].
-pub unsafe fn ee_unit_set_name(set: *const EeUnitSet) -> *const c_char {
-    // SAFETY: the caller's contract
-    unsafe { (*set).name.as_ptr() as *const c_char }
-}
-
 /// `ForEach`'s walk over set `index`: the first unit type above `after` (1 .. `EEUnitClassCount()` - 1) the set
 /// holds, 0 when none.
 fn next_type(index: usize, after: u32) -> u32 {
@@ -361,7 +333,7 @@ mod tests {
             assert_eq!(ee_unit_set_next(s, 0), 12);
             assert_eq!(ee_unit_set_next(s, 12), 14);
             assert_eq!(ee_unit_set_next(s, 14), 0);
-            assert_eq!(std::ffi::CStr::from_ptr(ee_unit_set_name(s)).to_bytes(), b"set");
+            assert_eq!((*s).name, b"set\0");
         }
         // the walks: every type in order; an unused slot or no set has none
         assert_eq!(unit_types(0).collect::<Vec<_>>(), [12, 14]);
