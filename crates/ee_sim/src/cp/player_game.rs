@@ -1635,7 +1635,7 @@ pub unsafe fn ee_cp_pl_state_block(file: u64, what: u32, primitive: EeUnitsPlaye
                 super::timers::STATE.lock().unwrap_or_else(|e| e.into_inner()).loaded = Some(t);
             }
             if r == 0 {
-                world_after_load(Box::new(|| super::ffi::ee_cp_timers_apply(0)));
+                world_after_load(Box::new(|| super::timers::apply_loaded_timers()));
             }
             r as c_long
         }
@@ -1660,7 +1660,7 @@ pub unsafe fn ee_cp_pl_state_block(file: u64, what: u32, primitive: EeUnitsPlaye
                 let zones = std::mem::take(&mut c.zones);
                 // after the experiment timers' fixup, which zeroes the claim ranges
                 world_after_load(Box::new(move || {
-                    super::ffi::ee_cp_timers_apply(1);
+                    super::timers::apply_loaded_claims();
                     for (p, z) in zones.into_iter().enumerate() {
                         // SAFETY: the live computer player's record
                         if let Some(f) = unsafe { computer_fields(p as u32).as_mut() } {

@@ -643,7 +643,7 @@ pub unsafe extern "C" fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64
                 right: (area[2] / region_size) as i32,
                 bottom: (area[0] / region_size) as i32,
             };
-            ee_sim::cp::ffi::ee_cp_influence_sum(rust_tbl, 1, c as u32, rect) as i64
+            (*rust_tbl).sum_others_value(c as u32, rect) as i64
         }
         EE_UNITS_UB_SEARCH_TARGET => {
             #[cfg(not(test))]
