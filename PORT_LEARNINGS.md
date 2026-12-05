@@ -46288,3 +46288,22 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 - **Harness hooks & linker includes without C++ TUs**: exported `EEGraphics::Main` (with Win32 `Sleep(1)` for `timeshim.c`), `EEPlayer::SetGameResult` (for `no_human_defeat.py`), and `EEPointUnitOrTile` (for `human.py`) as `#[inline(never)]` Rust functions under their exact MSVC x64 mangled names; moved the 9 `/INCLUDE:EETestUI*` & `/INCLUDE:EETestComms*` pragmas into `tools/build.py` `LINK_FLAGS`.
 - **Zero-C++ `/NODEFAULTLIB` link requires explicit `legacy_stdio_*.lib`**: once 0 C++ `.obj` files are linked, nothing pulls in `legacy_stdio_definitions.lib` / `legacy_stdio_wide_specifiers.lib`, leaving Rust `libc::snprintf`'s `__imp_snprintf` unresolved at `0x400000`. Adding both libs to `RUNTIME_LIBS` in `tools/ee.py` fixes it cleanly.
 - **Tooling decoupled from C++ headers**: moved `EEWorldTableEntry` and `EEAmbientSoundRecord` (`DbAmbientSound`) into `ee_data/src/tables.rs` (`37/37` Rust structs in `eedata/overlay.py`), relocated frozen `WONRouting.h` and `EEStringIDs.h` to `tests/won/drv/ee/` for `xbuild.py wontest`, and deleted all remaining `.cpp`/`.h`/`.inl` files under `src/`, `include/ee/`, and `include/lle/`.
+
+## Unsafe burndown round 1: WON and base (2026-12-05)
+
+- **Stripping exports by script: read and write bytes.** `Path.read_text` turns CRLF into LF; writing that back
+  rewrote whole CRLF files (8,600 changed lines for a 1,450-line change). Decode the bytes, edit, encode.
+- **An export that is passed as a callback must keep `extern "C"`** even when its `#[no_mangle]` goes: the compiler
+  names each one (`expected "C" fn, found "Rust" fn`); restore it for those, or turn the fn-pointer type into a
+  Rust fn type when every implementer is Rust.
+- **"No caller" is not "dead" in WON**: most exports with no caller were the Internet code's C ABI (auth, peer auth,
+  GameSpy, routing), which the owner keeps. They became plain Rust fns; their logic stays reachable from tests.
+- **Unneeded `unsafe impl Sync`**: removing every Sync impl in ee_won_net and compiling showed only two were needed
+  (a hooks table in a static, an `Arc`'d auth context). A wrapper that lives only inside a type with its own Send
+  impl needs none.
+- **Cross-checking POSIX from Windows**: `cargo clippy --target x86_64-unknown-linux-gnu` with rust_build.py's
+  Linux env works once ee_base's build.rs skips the SDL3 cmake build (a local, uncommitted early return). It found a
+  `#[cfg(test)]` helper the POSIX code used and LP64 `c_ulong`/`wchar_t` mismatches in the lobby.
+- **Handle macros with swapped parameters fail silently**: a layer macro that named its parameters `(obj, _comp)`
+  while the dispatch passed `(me, obj)` made every handle-table widget's override look up the wrong key and return
+  None, so the overrides never ran. A typed `Handle<T>` would have made that a compile error.
