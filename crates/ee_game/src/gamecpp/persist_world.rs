@@ -18,7 +18,7 @@ use std::ptr::addr_of_mut;
 use ee_base::math::types::GeTransformation;
 use ee_sim::ai::next_game::schedule;
 use ee_sim::app::active_ffi::{ee_app_active_list, ee_app_active_set, ee_app_active_set_list};
-use ee_sim::astar::cm_file::{ee_astar_cm_load_regions, ee_astar_cm_save_regions};
+use ee_sim::astar::cm_file::ee_astar_cm_load_regions;
 use ee_sim::astar::cm_io;
 use ee_sim::astar::pm::ee_path_manager_file;
 use ee_sim::combat::regions::{ee_combat_regions_order, ee_combat_regions_restore, EeCombatUnitRegions};
@@ -445,7 +445,7 @@ fn rust_part(file: *mut c_void, load: bool, which: i64) -> Option<i64> {
         EE_UNITS_WORLD_PART_RESOURCE_STATE => state(2),
         EE_UNITS_WORLD_PART_CONTINENT_REGIONS if load => (unsafe { ee_astar_cm_load_regions(file) }) as i64,
         EE_UNITS_WORLD_PART_CONTINENT_REGIONS => {
-            unsafe { ee_astar_cm_save_regions(ee_sim::astar::world_view::cm_ptr(), file) };
+            unsafe { ee_sim::astar::world_view::registered().save_regions(file) };
             0
         }
         EE_UNITS_WORLD_PART_ACTIVE_GROUPS if load => {

@@ -46,10 +46,6 @@ fn host(op: i32, h: [u64; 2], i: [i64; 4]) -> i64 {
     cm_io::call_host(op, &mut io)
 }
 
-fn table(r: &EeAStarCmRecord, t: EeAStarCmTable, index: usize) -> u64 {
-    r.tables().tables[t as usize].get(index).copied().unwrap_or(0)
-}
-
 fn set_table(r: &mut EeAStarCmRecord, t: EeAStarCmTable, index: usize, h: u64) {
     if let Some(slot) = r.tables_mut().tables[t as usize].get_mut(index) {
         *slot = h;
@@ -122,13 +118,13 @@ fn drop_area(r: &mut EeAStarCmRecord, old: u64, new_id: u16, sector_ids: &[u16],
     // SAFETY: a live path area
     let (old_id, old_continent, serial) =
         unsafe { (cm_io::path_area(old).id, cm_io::path_area(old).continent_id, cm_io::area(old).serial) };
-    let c = table(r, EeAStarCmTable::Continents, old_continent as usize);
+    let c = r.table_at(EeAStarCmTable::Continents, old_continent as usize);
     if c != 0 {
         // SAFETY: a live continent
         unsafe { cm_io::continent(c).lists_mut().remove_id(EeAStarContinentList::PathAreas, old_id) };
     }
     for &s in sector_ids.iter().rev() {
-        let sector = table(r, EeAStarCmTable::PathSectors, s as usize);
+        let sector = r.table_at(EeAStarCmTable::PathSectors, s as usize);
         if sector != 0 {
             // SAFETY: a live sector
             let lists = unsafe { &mut *cm_io::sector(sector).lists };
@@ -156,7 +152,7 @@ fn drop_area(r: &mut EeAStarCmRecord, old: u64, new_id: u16, sector_ids: &[u16],
 pub fn repair_path_area(r: &mut EeAStarCmRecord, x: c_long, y: c_long) {
     let sub = match r.sub_sector_id_at(x, y) {
         0 => 0,
-        id => table(r, EeAStarCmTable::PathSubSectors, id as usize),
+        id => r.table_at(EeAStarCmTable::PathSubSectors, id as usize),
     };
     let area = cm_query::path_area_at(r, x, y);
     let terrain = host(EE_ASTAR_CM_TERRAIN, [0, 0], [x as i64, y as i64, 0, 0]);
@@ -292,7 +288,7 @@ pub fn repair_path_area(r: &mut EeAStarCmRecord, x: c_long, y: c_long) {
         drop_area(r, area, new_id, &ids, false);
     }
     // the new area joins the tile's sector and the merged areas' sectors
-    let new_area = table(r, EeAStarCmTable::PathAreas, new_id as usize);
+    let new_area = r.table_at(EeAStarCmTable::PathAreas, new_id as usize);
     if new_area == 0 {
         return;
     }
@@ -305,7 +301,7 @@ pub fn repair_path_area(r: &mut EeAStarCmRecord, x: c_long, y: c_long) {
         }
         let _ = r;
     };
-    if let Some(s) = r.sector_index(x, y).map(|i| table(r, EeAStarCmTable::PathSectors, i)) {
+    if let Some(s) = r.sector_index(x, y).map(|i| r.table_at(EeAStarCmTable::PathSectors, i)) {
         if s != 0 {
             join(r, s);
         }
@@ -313,7 +309,7 @@ pub fn repair_path_area(r: &mut EeAStarCmRecord, x: c_long, y: c_long) {
     sector_ids.sort();
     sector_ids.dedup();
     for &id in sector_ids.iter().rev() {
-        let s = table(r, EeAStarCmTable::PathSectors, id as usize);
+        let s = r.table_at(EeAStarCmTable::PathSectors, id as usize);
         if s != 0 {
             join(r, s);
         }

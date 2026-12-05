@@ -328,7 +328,7 @@ impl Cm {
                 &categories,
                 w as i32,
             );
-            crate::astar::cm_build::apply_continent_grid(self.rec_mut(), grid);
+            self.rec_mut().apply_continent_grid(grid);
         }
     }
 }

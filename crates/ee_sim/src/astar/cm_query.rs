@@ -41,14 +41,10 @@ fn host(op: i32, h: u64, i: [i64; 4]) -> i64 {
     cm_io::call_host(op, &mut io)
 }
 
-fn at(r: &EeAStarCmRecord, t: EeAStarCmTable, index: usize) -> u64 {
-    r.tables().tables[t as usize].get(index).copied().unwrap_or(0)
-}
-
 /// The first of `ids` (walked from the last) whose object in table `t` contains the tile.
 fn first_containing(r: &EeAStarCmRecord, t: EeAStarCmTable, ids: &[usize], x: c_long, y: c_long) -> u64 {
     for &id in ids.iter().rev() {
-        let h = at(r, t, id);
+        let h = r.table_at(t, id);
         if h != 0 && cm_io::contains(h, x, y) {
             return h;
         }
@@ -75,11 +71,11 @@ pub fn choke_point_at(r: &EeAStarCmRecord, x: c_long, y: c_long) -> u64 {
 
 /// `GetChokePoints(id)`: continent `id`'s choke points (from its last), or every one (from the last) for id 0.
 pub fn choke_points(r: &EeAStarCmRecord, id: u16) -> Vec<u64> {
-    let c = at(r, EeAStarCmTable::Continents, id as usize);
+    let c = r.table_at(EeAStarCmTable::Continents, id as usize);
     if c != 0 {
         // SAFETY: a live continent
         let ids: Vec<c_long> = unsafe { cm_io::continent(c).lists() }.map_or(Vec::new(), |l| l.choke_points().to_vec());
-        ids.iter().rev().map(|&i| at(r, EeAStarCmTable::ChokePoints, i as usize)).filter(|&h| h != 0).collect()
+        ids.iter().rev().map(|&i| r.table_at(EeAStarCmTable::ChokePoints, i as usize)).filter(|&h| h != 0).collect()
     } else if id == 0 {
         r.tables().tables[EeAStarCmTable::ChokePoints as usize].iter().rev().copied().filter(|&h| h != 0).collect()
     } else {
@@ -123,20 +119,20 @@ pub fn path_area_at(r: &EeAStarCmRecord, x: c_long, y: c_long) -> u64 {
     }
     let sub = match r.sub_sector_id_at(x, y) {
         0 => 0,
-        id => at(r, EeAStarCmTable::PathSubSectors, id as usize),
+        id => r.table_at(EeAStarCmTable::PathSubSectors, id as usize),
     };
     if sub != 0 {
         // SAFETY: a live sub sector
         let s = unsafe { cm_io::sub(sub) };
         if !s.is_stale {
-            let a = at(r, EeAStarCmTable::PathAreas, s.path_area_id as usize);
+            let a = r.table_at(EeAStarCmTable::PathAreas, s.path_area_id as usize);
             if a != 0 {
                 return a;
             }
         }
     }
     if r.state != 2 {
-        match r.sector_index(x, y).map(|i| at(r, EeAStarCmTable::PathSectors, i)) {
+        match r.sector_index(x, y).map(|i| r.table_at(EeAStarCmTable::PathSectors, i)) {
             Some(s) if s != 0 => sector_path_area_at(r, s, x, y),
             _ => 0,
         }
@@ -289,7 +285,7 @@ pub fn remove_forest_tile(r: &mut EeAStarCmRecord, x: c_long, y: c_long, empty: 
     let (tiles, continent_id, id, serial) = unsafe {
         (cm_io::area_tiles(f).set.size(), cm_io::forest(f).continent_id, cm_io::forest(f).id, cm_io::area(f).serial)
     };
-    let c = at(r, EeAStarCmTable::Continents, continent_id as usize);
+    let c = r.table_at(EeAStarCmTable::Continents, continent_id as usize);
     if tiles >= 1 || c == 0 {
         return;
     }

@@ -208,10 +208,6 @@ pub(crate) fn contains(h: u64, x: c_long, y: c_long) -> bool {
     host1(EE_ASTAR_CM_CONTAINS, h, [x as i64, y as i64, 0, 0]).0 != 0
 }
 
-fn table(r: &EeAStarCmRecord, t: EeAStarCmTable) -> &[u64] {
-    r.table(t)
-}
-
 // ---- the tile lookups
 
 impl EeAStarCmRecord {
@@ -401,7 +397,7 @@ fn continent_index(r: &EeAStarCmRecord, c: u64) -> i32 {
     if c == 0 {
         return -1;
     }
-    table(r, EeAStarCmTable::Continents).iter().position(|&x| x == c).map_or(-1, |i| i as i32)
+    r.table(EeAStarCmTable::Continents).iter().position(|&x| x == c).map_or(-1, |i| i as i32)
 }
 
 fn write_continents(o: &mut Out, r: &EeAStarCmRecord, cs: &[u64]) {
@@ -439,7 +435,7 @@ fn area_owner(r: &EeAStarCmRecord, h: u64) -> (i32, i32, i32) {
         (EeAStarCmTable::RectangleAreas, 6),
     ];
     for (t, owner) in order {
-        if let Some(i) = table(r, t).iter().position(|&x| x == h) {
+        if let Some(i) = r.table(t).iter().position(|&x| x == h) {
             return (owner, i as i32, -1);
         }
     }
@@ -501,7 +497,7 @@ pub fn write_regions(r: &EeAStarCmRecord) -> Vec<u8> {
         }
     }
     // the continents
-    let continents = table(r, EeAStarCmTable::Continents);
+    let continents = r.table(EeAStarCmTable::Continents);
     o.u32(continents.len() as u32);
     for &c in continents {
         o.flag(c != 0);
@@ -532,7 +528,7 @@ pub fn write_regions(r: &EeAStarCmRecord) -> Vec<u8> {
         (EeAStarCmTable::ChokePoints, 3),
         (EeAStarCmTable::RectangleAreas, 4),
     ] {
-        let objects = table(r, tbl);
+        let objects = r.table(tbl);
         o.u32(objects.len() as u32);
         for &h in objects {
             o.flag(h != 0);
@@ -547,13 +543,13 @@ pub fn write_regions(r: &EeAStarCmRecord) -> Vec<u8> {
     // the sub sectors: every one listed by id or held by a sector, numbered from 1 in that order
     let mut numbered: Vec<u64> = Vec::new();
     let mut seen = std::collections::BTreeMap::new();
-    for &s in table(r, EeAStarCmTable::PathSubSectors) {
+    for &s in r.table(EeAStarCmTable::PathSubSectors) {
         if s != 0 && !seen.contains_key(&s) {
             numbered.push(s);
             seen.insert(s, numbered.len() as u32);
         }
     }
-    let sectors = table(r, EeAStarCmTable::PathSectors);
+    let sectors = r.table(EeAStarCmTable::PathSectors);
     for &s in sectors {
         if s == 0 {
             continue;
@@ -622,7 +618,7 @@ pub fn write_regions(r: &EeAStarCmRecord) -> Vec<u8> {
         o.long(rec.player_id);
         o.flag(rec.is_stale);
     }
-    let subs = table(r, EeAStarCmTable::PathSubSectors);
+    let subs = r.table(EeAStarCmTable::PathSubSectors);
     o.u32(subs.len() as u32);
     for &s in subs {
         o.u32(number(s));
@@ -792,7 +788,7 @@ pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
     // SAFETY (the closures): the ids of live objects
     let continent_id = |h: u64| unsafe { continent(h).id };
     let sub_id = |h: u64| unsafe { sub(h).id };
-    let continents = table(r, EeAStarCmTable::Continents);
+    let continents = r.table(EeAStarCmTable::Continents);
     o.i32(continents.len() as i32);
     for &c in continents {
         o.i32((c != 0) as i32);
@@ -815,7 +811,7 @@ pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
             o.u32(v as u32);
         }
     }
-    let areas = table(r, EeAStarCmTable::PathAreas);
+    let areas = r.table(EeAStarCmTable::PathAreas);
     o.i32(areas.len() as i32);
     for &h in areas {
         o.i32((h != 0) as i32);
@@ -834,7 +830,7 @@ pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
         }
         o.shorts(p.sector_ids());
     }
-    let sectors = table(r, EeAStarCmTable::PathSectors);
+    let sectors = r.table(EeAStarCmTable::PathSectors);
     o.i32(sectors.len() as i32);
     for &s in sectors {
         o.i32((s != 0) as i32);
@@ -856,7 +852,7 @@ pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
             o.i32(if e.sub == 0 { -1 } else { sub_id(e.sub) as i32 });
         }
     }
-    let subs = table(r, EeAStarCmTable::PathSubSectors);
+    let subs = r.table(EeAStarCmTable::PathSubSectors);
     o.i32(subs.len() as i32);
     for &s in subs {
         o.i32((s != 0) as i32);
@@ -884,7 +880,7 @@ pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
             o.i32(if l.second == 0 { -1 } else { sub_id(l.second) as i32 });
         }
     }
-    let chokes = table(r, EeAStarCmTable::ChokePoints);
+    let chokes = r.table(EeAStarCmTable::ChokePoints);
     o.i32(chokes.len() as i32);
     for &h in chokes {
         o.i32((h != 0) as i32);
@@ -898,7 +894,7 @@ pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
         o.u32(c.continent_id as u32);
         o.ulongs(unsafe { &(*c.area_serials).0 });
     }
-    let hills = table(r, EeAStarCmTable::Hills);
+    let hills = r.table(EeAStarCmTable::Hills);
     o.i32(hills.len() as i32);
     for &h in hills {
         o.i32((h != 0) as i32);
@@ -911,7 +907,7 @@ pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
         o.u32(k.continent_id as u32);
         o.u32(k.id as u32);
     }
-    let forests = table(r, EeAStarCmTable::Forests);
+    let forests = r.table(EeAStarCmTable::Forests);
     o.i32(forests.len() as i32);
     for &h in forests {
         o.i32((h != 0) as i32);
@@ -928,7 +924,7 @@ pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
         o.u32(f.continent_id as u32);
         o.u32(f.id as u32);
     }
-    let rects = table(r, EeAStarCmTable::RectangleAreas);
+    let rects = r.table(EeAStarCmTable::RectangleAreas);
     o.i32(rects.len() as i32);
     for &h in rects {
         o.i32((h != 0) as i32);
@@ -956,7 +952,7 @@ pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
 
 /// `EEAIContinentDigest`: the FNV-1a 64 of the CNTR bytes; 0 before the regions exist (no sectors to divide by).
 pub fn capture_digest(r: &EeAStarCmRecord) -> u64 {
-    if table(r, EeAStarCmTable::PathSectors).is_empty() || r.sector_size == 0 {
+    if r.table(EeAStarCmTable::PathSectors).is_empty() || r.sector_size == 0 {
         return 0;
     }
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;

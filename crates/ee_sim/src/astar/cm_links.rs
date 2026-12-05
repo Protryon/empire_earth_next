@@ -17,10 +17,6 @@ use crate::astar::sector_rec::EeAStarSubSectorLink;
 use crate::astar::sparse::PointList;
 use crate::astar::sub_sector_links::EeSubSectorLink;
 
-fn table(r: &EeAStarCmRecord, t: EeAStarCmTable, index: usize) -> u64 {
-    r.tables().tables[t as usize].get(index).copied().unwrap_or(0)
-}
-
 /// `IsNeighbor`.
 unsafe fn is_neighbor(sub: u64, other: u64) -> bool {
     (*cm_io::sub(sub).lists).neighbors.contains(&other)
@@ -31,7 +27,7 @@ unsafe fn is_neighbor(sub: u64, other: u64) -> bool {
 /// # Safety
 /// `sub` a live sub sector; the table's sub sectors live.
 pub unsafe fn link_sub_sectors(r: &EeAStarCmRecord, sub: u64, other_id: u16, add: bool, first: u64, second: u64) {
-    let other = table(r, EeAStarCmTable::PathSubSectors, other_id as usize);
+    let other = r.table_at(EeAStarCmTable::PathSubSectors, other_id as usize);
     if other == 0 {
         return;
     }
@@ -63,9 +59,9 @@ pub unsafe fn link_sub_sectors(r: &EeAStarCmRecord, sub: u64, other_id: u16, add
 /// The table's sub sectors are live.
 pub unsafe fn apply_links(r: &EeAStarCmRecord, list: &[EeSubSectorLink]) {
     for l in list {
-        let first = if l.first != 0 { table(r, EeAStarCmTable::PathSubSectors, l.first as usize) } else { 0 };
-        let second = if l.second != 0 { table(r, EeAStarCmTable::PathSubSectors, l.second as usize) } else { 0 };
-        let sub = table(r, EeAStarCmTable::PathSubSectors, l.sub as usize);
+        let first = if l.first != 0 { r.table_at(EeAStarCmTable::PathSubSectors, l.first as usize) } else { 0 };
+        let second = if l.second != 0 { r.table_at(EeAStarCmTable::PathSubSectors, l.second as usize) } else { 0 };
+        let sub = r.table_at(EeAStarCmTable::PathSubSectors, l.sub as usize);
         link_sub_sectors(r, sub, l.other, l.add, first, second);
     }
 }
