@@ -94,8 +94,6 @@ mod sys {
         pub fn ee_error_verify(file: *const c_char, line: c_ulong, expr: *const c_char);
         pub fn ee_uwstring_load_file(s: *mut c_void, file: *mut c_void) -> i32;
         pub fn ee_uwstring_save_file(s: *const c_void, file: *mut c_void) -> i32;
-        pub fn ee_units_gq_len(q: *const c_void) -> usize;
-        pub fn ee_units_gq_get(q: *const c_void, i: usize) -> usize;
         pub fn ee_screens_ui_post(ui: *const c_void, msg: u32, p1: *mut c_void, p2: *mut c_void) -> i32;
     }
 }
@@ -554,7 +552,7 @@ pub(crate) unsafe extern "C" fn capture(op: u32, p: *const c_void, a: i64, b: i6
                 let q = ee_sim::world::view::UnitView::of(&t, p as usize as u64)
                     .and_then(|u| u.goal_queues().get(a as usize).copied())
                     .unwrap_or(0);
-                sys::ee_units_gq_len(q as usize as *const c_void) as i64
+                (*(q as usize as *const ee_sim::units::goals::EeUnitsGoalQueue)).len() as i64
             }
             #[cfg(test)]
             0
@@ -566,7 +564,7 @@ pub(crate) unsafe extern "C" fn capture(op: u32, p: *const c_void, a: i64, b: i6
                 let q = ee_sim::world::view::UnitView::of(&t, p as usize as u64)
                     .and_then(|u| u.goal_queues().get(a as usize).copied())
                     .unwrap_or(0);
-                sys::ee_units_gq_get(q as usize as *const c_void, b as usize) as i64
+                (*(q as usize as *const ee_sim::units::goals::EeUnitsGoalQueue)).goal(b as usize).unwrap_or(0) as i64
             }
             #[cfg(test)]
             0
@@ -970,7 +968,7 @@ pub(crate) unsafe extern "C" fn world_atom(run: *mut c_void, op: u32, a: *const 
             let cx = cx_of(a[0]);
             let begin = *((cx + layout().complex_goal_queues as usize) as *const *const usize);
             let q = *begin.add(a[1] as usize) as *mut ee_sim::units::goals::EeUnitsGoalQueue;
-            ee_sim::units::goals::ee_units_gq_timer(q, 1, a[2] as c_long);
+            (*q).add_time_now(a[2] as c_long);
             0
         }
         EE_SCENARIO_WX_CAL_CLEAR => {

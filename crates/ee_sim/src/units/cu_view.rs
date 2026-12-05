@@ -2246,7 +2246,7 @@ pub(crate) unsafe fn us_view(op: i32, a: u64, b: i64, c: u64, out: *mut std::ffi
 fn goal_at(unit: u64, queue: i64, index: usize) -> Option<u64> {
     let q = *goals::unit_queues(unit).get(queue as usize)?;
     // SAFETY: a live queue of the unit
-    Some(unsafe { crate::units::goals::ee_units_gq_get(q, index) })
+    Some(unsafe { (*q).goal(index) }.unwrap_or(0))
 }
 
 /// The answer of `ee_units_wp_host`'s statement `op` (EEComplexUnit.cpp; waypoints.rs's and the path manager's
@@ -2785,11 +2785,11 @@ pub(crate) unsafe fn dop_view(
                 i64::from(r)
             }
             EE_UNITS_DOP_GOAL_QUEUE_CLEAR => {
-                crate::units::goals::ee_units_gq_clear(goals::unit_queues(unit)[b as usize]);
+                goals::EeUnitsGoalQueue::clear(goals::unit_queues(unit)[b as usize], &mut goals::Goals);
                 0
             }
             EE_UNITS_DOP_FIRST_QUEUE_POP_BACK => {
-                crate::units::goals::ee_units_gq_goal_op(goals::unit_queues(unit)[0], 3, 0, 0);
+                goals::EeUnitsGoalQueue::pop_delete(goals::unit_queues(unit)[0], false, &mut goals::Goals);
                 0
             }
             EE_UNITS_DOP_SET_FRAME => {

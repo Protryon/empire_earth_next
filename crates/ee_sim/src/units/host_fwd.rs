@@ -829,7 +829,7 @@ unsafe fn state(unit: u64) -> u64 {
 /// A live complex unit with that queue and goal.
 unsafe fn queued(unit: u64, i: i64, j: i64) -> u64 {
     // SAFETY: the caller's contract
-    unsafe { crate::units::goals::ee_units_gq_get(queue(unit, i), j as usize) }
+    unsafe { (*queue(unit, i)).goal(j as usize) }.unwrap_or(0)
 }
 
 use crate::unit_ids::EEUnitGoalKind as K;
@@ -1235,21 +1235,25 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
             }
             // the goal queues (goals.rs)
             EE_UNITS_CU_GOAL_QUEUE_CLEAR => {
-                crate::units::goals::ee_units_gq_clear(queue(unit, b));
+                crate::units::goals::EeUnitsGoalQueue::clear(queue(unit, b), &mut crate::units::goals::Goals);
                 0
             }
             EE_UNITS_CU_QUEUE_PUSH_GOAL => {
-                crate::units::goals::ee_units_gq_edit(queue(unit, b), 0, 0, 0, a);
+                (&mut *queue(unit, b)).goals.push(a);
                 0
             }
             // GoalOp(4, 0, NULL): the front goal popped
             EE_UNITS_CU_QUEUE_POP_FRONT_GOAL => {
-                crate::units::goals::ee_units_gq_goal_op(queue(unit, b), 4, 0, 0);
+                crate::units::goals::EeUnitsGoalQueue::pop_delete(
+                    queue(unit, b),
+                    true,
+                    &mut crate::units::goals::Goals,
+                );
                 0
             }
             // mGoalQueues[0].Insert(1, goal a)
             crate::units::waypoints::EE_UNITS_WP_INSERT_GOAL => {
-                crate::units::goals::ee_units_gq_goal_op(queue(unit, 0), 2, 1, a);
+                (*queue(unit, 0)).add_goal(1, a);
                 0
             }
             EE_UNITS_CU_DUMP_QUEUE => crate::units::cu_fwd_view::put(
@@ -1258,7 +1262,7 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
                     "OUT OF SYNCH DUMP:  ************** GOAL Queue({:6}) Number Of Goals({:6}) *************
 ",
                     b as c_long,
-                    crate::units::goals::ee_units_gq_len(queue(unit, b))
+                    (*queue(unit, b)).len()
                 ),
             ),
             // the waypoints (waypoints.rs)
@@ -1334,7 +1338,7 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
                 goal_call(rg::EE_UNITS_GOAL_CLONE, a, 0, u64::from(b1c))
             }
             EE_UNITS_CU_GOAL_SET_QUEUE_OWNER => {
-                goal_call(rg::EE_UNITS_GOAL_SET_OWNER, a, crate::units::goals::ee_units_gq_unit(queue(unit, b)), 0);
+                goal_call(rg::EE_UNITS_GOAL_SET_OWNER, a, (*queue(unit, b)).unit, 0);
                 0
             }
             EE_UNITS_CU_GOAL_SUITS => i64::from(goal_call(rg::EE_UNITS_GOAL_SUITS, a, unit, 0) != 0),

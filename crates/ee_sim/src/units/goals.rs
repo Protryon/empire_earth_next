@@ -122,6 +122,41 @@ impl EeUnitsGoalQueue {
         unsafe { (*q).timer = (*other).timer };
     }
 
+    /// `mGoals.size()`.
+    pub fn len(&self) -> usize {
+        self.goals.len()
+    }
+
+    /// Whether the queue has no goal.
+    pub fn is_empty(&self) -> bool {
+        self.goals.is_empty()
+    }
+
+    /// `mGoals[index]` (None past the end; Some(0) for a null entry).
+    pub fn goal(&self, index: usize) -> Option<u64> {
+        self.goals.get(index).copied()
+    }
+
+    /// `GetTimeLeft()` at the game time.
+    pub fn time_left_now(&self) -> c_ulong {
+        self.time_left(game_time())
+    }
+
+    /// `AddTime(inTime)` at the game time.
+    pub fn add_time_now(&mut self, time: c_long) {
+        self.add_time(time, game_time());
+    }
+
+    /// `ResetTimer()`: the timer stopped.
+    pub fn reset_timer(&mut self) {
+        self.timer = GoalTimer::default();
+    }
+
+    /// `Add` (`index` past the end), `AddFront` (0) or `Insert(index)` of a game goal, owned by the unit.
+    pub fn add_goal(&mut self, index: usize, goal: u64) {
+        self.insert_owned(index, goal, &mut Goals);
+    }
+
     /// `GetTimeLeft()` (0x205807): the time left on the running timer, 0 when stopped.
     pub fn time_left(&self, now: c_ulong) -> c_ulong {
         if self.timer.started {
@@ -473,126 +508,6 @@ pub unsafe extern "C" fn ee_units_gq_free(q: *mut EeUnitsGoalQueue) {
     drop(unsafe { Box::from_raw(q) });
 }
 
-/// `Clear()`.
-///
-///
-/// # Safety
-/// The pointer arguments are live (the caller's contract).
-pub unsafe fn ee_units_gq_clear(q: *mut EeUnitsGoalQueue) {
-    // SAFETY: live queue
-    unsafe { EeUnitsGoalQueue::clear(q, &mut Goals) };
-}
-
-/// `mUnit`.
-///
-/// # Safety
-/// The pointer arguments are live (the caller's contract).
-pub unsafe fn ee_units_gq_unit(q: *const EeUnitsGoalQueue) -> u64 {
-    // SAFETY: live queue
-    unsafe { (*q).unit }
-}
-
-/// `mGoals.size()`.
-///
-/// # Safety
-/// `q` is a live queue.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_gq_len(q: *const EeUnitsGoalQueue) -> usize {
-    // SAFETY: the caller's contract
-    unsafe { (*q).goals.len() }
-}
-
-/// `mGoals[index]` (0 past the end).
-///
-/// # Safety
-/// `q` is a live queue.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_gq_get(q: *const EeUnitsGoalQueue, index: usize) -> u64 {
-    // SAFETY: the caller's contract
-    let goals = unsafe { &(*q).goals };
-    goals.get(index).copied().unwrap_or(0)
-}
-
-/// The deque's edits (no goal deleted or owned): 0 `push_back`, 1 `push_front`, 2 `pop_back`, 3 `pop_front`,
-/// 4 `insert(index)`, 5 `erase(index .. index + count)`, 6 `clear`, 7 `resize(index, goal)`, 8 `Set(index, goal)`.
-///
-/// # Safety
-/// The pointer arguments are live (the caller's contract).
-pub unsafe fn ee_units_gq_edit(q: *mut EeUnitsGoalQueue, edit: i32, index: usize, count: usize, goal: u64) {
-    // SAFETY: live queue
-    let goals = unsafe { &mut (*q).goals };
-    match edit {
-        0 => goals.push(goal),
-        1 => goals.insert(0, goal),
-        2 => {
-            goals.pop();
-        }
-        3 => {
-            if !goals.is_empty() {
-                goals.remove(0);
-            }
-        }
-        4 => goals.insert(index.min(goals.len()), goal),
-        5 => {
-            let end = index.saturating_add(count).min(goals.len());
-            goals.drain(index.min(end)..end);
-        }
-        6 => goals.clear(),
-        7 => goals.resize(index, goal),
-        8 => {
-            if let Some(g) = goals.get_mut(index) {
-                *g = goal;
-            }
-        }
-        _ => {}
-    }
-}
-
-/// The container's goal operations, the unit owning what it adds: 0 `Add` (push_back), 1 `AddFront`, 2
-/// `Insert(index)`, 3 `PopBack` (deleted), 4 `PopFront` (deleted).
-///
-/// # Safety
-/// The pointer arguments are live (the caller's contract).
-pub unsafe fn ee_units_gq_goal_op(q: *mut EeUnitsGoalQueue, op: i32, index: usize, goal: u64) {
-    let w = &mut Goals;
-    match op {
-        0..=2 => {
-            let at = match op {
-                0 => usize::MAX,
-                1 => 0,
-                _ => index,
-            };
-            // SAFETY: live queue and goal
-            unsafe { (*q).insert_owned(at, goal, w) };
-        }
-        // SAFETY: live queue
-        3 => unsafe { EeUnitsGoalQueue::pop_delete(q, false, w) },
-        // SAFETY: live queue
-        4 => unsafe { EeUnitsGoalQueue::pop_delete(q, true, w) },
-        _ => {}
-    }
-}
-
-/// The timer: 0 `GetTimeLeft()`, 1 `AddTime(time)` (0 returned), 2 `ResetTimer()`.
-///
-/// # Safety
-/// `q` is a live queue.
-pub unsafe fn ee_units_gq_timer(q: *mut EeUnitsGoalQueue, op: i32, time: c_long) -> c_ulong {
-    // SAFETY: the caller's contract
-    let q = unsafe { &mut *q };
-    match op {
-        0 => q.time_left(game_time()),
-        1 => {
-            q.add_time(time, game_time());
-            0
-        }
-        _ => {
-            q.timer = GoalTimer::default();
-            0
-        }
-    }
-}
-
 /// `EEGoalQueueContainer::Save(major, minor, file)` (`save` over the C++ file): the status.
 ///
 /// # Safety
@@ -774,11 +689,12 @@ pub extern "C" fn ee_units_unit_queue_goal(unit: u64, goal: u64, index: u32) {
     let q = unit_queues(unit)[index as usize];
     // SAFETY: the unit's live queue and the new goal
     unsafe {
-        ee_units_gq_edit(q, 0, 0, 0, goal);
+        (&mut *q).goals.push(goal);
+        let owner = (*q).unit;
         crate::units::goal_obj::ee_units_goal_call(
             crate::units::rust_goal::EE_UNITS_GOAL_SET_OWNER,
             goal as usize as *const crate::units::goal_obj::EeUnitsGoalBase,
-            ee_units_gq_unit(q),
+            owner,
             0,
             std::ptr::null_mut(),
         );
@@ -916,22 +832,17 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_deque_edits() {
-        let q = ee_units_gq_new(3);
-        // SAFETY: the queue just made (its goals are plain numbers: freed below without a clear)
-        unsafe {
-            ee_units_gq_edit(q, 0, 0, 0, 1);
-            ee_units_gq_edit(q, 1, 0, 0, 2);
-            ee_units_gq_edit(q, 4, 1, 0, 3);
-            assert_eq!((*q).goals, [2, 3, 1]);
-            ee_units_gq_edit(q, 5, 0, 2, 0);
-            ee_units_gq_edit(q, 7, 3, 0, 6);
-            ee_units_gq_edit(q, 8, 2, 0, 4);
-            assert_eq!((*q).goals, [1, 6, 4]);
-            assert_eq!((ee_units_gq_len(q), ee_units_gq_get(q, 1), ee_units_gq_get(q, 9)), (3, 6, 0));
-            ee_units_gq_edit(q, 6, 0, 0, 0);
-            drop(Box::from_raw(q));
-        }
+    fn the_reads_and_the_timer() {
+        let mut q = queue(3, &[2, 0, 1]);
+        assert_eq!((q.len(), q.is_empty(), q.goal(1), q.goal(2), q.goal(9)), (3, false, Some(0), Some(1), None));
+        NOW.with(|t| t.set(100));
+        q.add_time_now(5);
+        assert_eq!(q.timer, GoalTimer { start: 100, time: 5, started: true });
+        NOW.with(|t| t.set(102));
+        assert_eq!(q.time_left_now(), 3);
+        q.reset_timer();
+        assert_eq!(q.timer, GoalTimer::default());
+        assert!(queue(3, &[]).is_empty());
     }
 
     /// A file of words and the goals' records as their kinds.

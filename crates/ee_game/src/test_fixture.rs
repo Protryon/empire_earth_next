@@ -359,14 +359,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 0
             } else {
                 // SAFETY: live goal queue of c.h
-                unsafe {
-                    let n = ee_sim::units::goals::ee_units_gq_len(queues[0]);
-                    if n == 0 {
-                        0
-                    } else {
-                        ee_sim::units::goals::ee_units_gq_get(queues[0], n - 1) as i64
-                    }
-                }
+                unsafe { (*queues[0]).goals.last().map_or(0, |&goal| goal as i64) }
             }
         }
         Op::FxScreenCount => gc::rast::rast().screen_count() as i64,
@@ -995,12 +988,12 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
         O::DmCxQueueSize => {
             let q = ee_sim::units::goals::unit_queues(p as u64)[a[0] as usize];
             // SAFETY: live goal queue
-            unsafe { ee_sim::units::goals::ee_units_gq_len(q) as i64 }
+            unsafe { (*q).len() as i64 }
         }
         O::DmCxGoal => {
             let q = ee_sim::units::goals::unit_queues(p as u64)[a[0] as usize];
             // SAFETY: live goal queue and valid index
-            unsafe { ee_sim::units::goals::ee_units_gq_get(q, a[1] as usize) as i64 }
+            unsafe { (*q).goal(a[1] as usize).unwrap_or(0) as i64 }
         }
         O::DmGoalDump => {
             // SAFETY: p is a live EEUnitGoal*, a[0] is a live FILE*

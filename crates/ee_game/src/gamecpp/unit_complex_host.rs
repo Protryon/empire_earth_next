@@ -46,7 +46,6 @@ mod sys {
             write: unsafe extern "C" fn(*mut c_void, *const c_char, usize),
             file: *mut c_void,
         );
-        pub fn ee_units_gq_get(q: *const c_void, i: usize) -> usize;
         pub fn ee_screens_aem_collect(
             radius: f32,
             x: f32,
@@ -265,9 +264,11 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
         EE_UNITS_CU_DUMP_GOAL => {
             #[cfg(not(test))]
             {
-                let qvec = (u + layout().complex_goal_queues as usize) as *const *const *const c_void;
+                let qvec = (u + layout().complex_goal_queues as usize)
+                    as *const *const *const ee_sim::units::goals::EeUnitsGoalQueue;
                 let q = *(*qvec).add(b as usize);
-                let goal = sys::ee_units_gq_get(q, c as usize) as *const ee_sim::units::goal_obj::EeUnitsGoalBase;
+                let goal =
+                    (*q).goal(c as usize).unwrap_or(0) as usize as *const ee_sim::units::goal_obj::EeUnitsGoalBase;
                 crate::gamecpp::unit_ai_host::ee_gamecpp_goal_dump(goal, a as usize as *mut c_void);
             }
             0

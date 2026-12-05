@@ -941,10 +941,9 @@ pub mod game {
                 crate::units::goals::unit_queues(crate::units::goal_spec::resolve(unit)).get(queue as usize)
             {
                 // SAFETY: the unit's live queue
-                unsafe {
-                    crate::units::goals::ee_units_gq_timer(*q, 2, 0);
-                    crate::units::goals::ee_units_gq_timer(*q, 1, ms as i32 as std::os::raw::c_long);
-                }
+                let q = unsafe { &mut **q };
+                q.reset_timer();
+                q.add_time_now(ms as i32 as std::os::raw::c_long);
             }
         }
         fn unit_goal_clone(&mut self, unit: u32) -> Option<GoalHandle> {
@@ -989,7 +988,7 @@ pub mod game {
                 crate::units::goals::unit_queues(crate::units::goal_spec::resolve(unit)).get(queue as usize)
             {
                 // SAFETY: the unit's live queue
-                unsafe { crate::units::goals::ee_units_gq_clear(*q) };
+                unsafe { crate::units::goals::EeUnitsGoalQueue::clear(*q, &mut crate::units::goals::Goals) };
             }
         }
         fn unit_clear_air_traffic(&mut self, unit: u32) {
