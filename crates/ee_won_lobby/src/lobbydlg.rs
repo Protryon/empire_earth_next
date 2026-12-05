@@ -1768,10 +1768,7 @@ pub extern "C" fn ee_won_lobbydlg_slot(kind: EeWonLobbyDlgKind, index: u32) -> *
     slots(kind).get(index as usize).map_or(std::ptr::null(), |s| s as *const _)
 }
 
-thread_local! {
-    static DLGS: std::cell::RefCell<Vec<Option<std::rc::Rc<EeWonLobbyDlg>>>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
+static DLGS: ee_won_net::shared::SharedTable<EeWonLobbyDlg> = ee_won_net::shared::SharedTable::new();
 
 fn dlg_insert(d: EeWonLobbyDlg) -> *mut EeWonLobbyDlg {
     let x = std::rc::Rc::new(d);

@@ -357,10 +357,7 @@ fn by_comp() -> std::sync::MutexGuard<'static, std::collections::BTreeMap<usize,
     BY_COMP.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-thread_local! {
-    static SCROLLS: std::cell::RefCell<Vec<Option<std::rc::Rc<EeWonScrollText>>>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
+static SCROLLS: ee_won_net::shared::SharedTable<EeWonScrollText> = ee_won_net::shared::SharedTable::new();
 
 fn scroll_get(p: *const EeWonScrollText) -> Option<std::rc::Rc<EeWonScrollText>> {
     let id = p as usize;

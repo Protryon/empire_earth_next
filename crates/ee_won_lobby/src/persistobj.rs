@@ -1215,10 +1215,8 @@ fn no_data(call: EeWonPersistCall, out: &mut usize) -> isize {
 
 // ---- Safe 1-based handle table for EeWonPersist
 
-thread_local! {
-    static PERSISTS: std::cell::RefCell<Vec<Option<std::rc::Rc<std::cell::RefCell<EeWonPersist>>>>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
+static PERSISTS: ee_won_net::shared::SharedTable<std::cell::RefCell<EeWonPersist>> =
+    ee_won_net::shared::SharedTable::new();
 
 fn persist_insert(p: EeWonPersist) -> *mut EeWonPersist {
     let x = std::rc::Rc::new(std::cell::RefCell::new(p));

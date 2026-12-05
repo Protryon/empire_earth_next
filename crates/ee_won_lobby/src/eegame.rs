@@ -1773,10 +1773,7 @@ impl EeWonEeGame {
 
 use EeWonEeGameOp as Op;
 
-thread_local! {
-    static EEGAMES: std::cell::RefCell<Vec<Option<std::rc::Rc<EeWonEeGame>>>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
+static EEGAMES: ee_won_net::shared::SharedTable<EeWonEeGame> = ee_won_net::shared::SharedTable::new();
 
 fn eegame_insert(g: EeWonEeGame) -> *mut EeWonEeGame {
     let x = std::rc::Rc::new(g);
