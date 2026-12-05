@@ -161,61 +161,33 @@ impl Drop for EeWonSocketThread {
     }
 }
 
-/// A socket thread whose calls on its ops are answered in Rust over the library's `core` table (cppcore.rs).
-///
-/// # Safety
-/// `core` is the library's static table.
-pub unsafe fn ee_won_socket_thread_new(core: *const crate::cppcore::EeWonCoreHooks) -> *mut EeWonSocketThread {
+/// A socket thread whose calls on its ops are answered in Rust over the library's `core` table (cppcore.rs, bound).
+pub fn ee_won_socket_thread_new(core: *const crate::cppcore::EeWonCoreHooks) -> Box<EeWonSocketThread> {
     crate::cppcore::bind(core);
-    Box::into_raw(Box::new(EeWonSocketThread::new(&crate::cppcore::NATIVE_SOCKET_THREAD)))
+    Box::new(EeWonSocketThread::new(&crate::cppcore::NATIVE_SOCKET_THREAD))
 }
 
-/// # Safety
-/// `t` came from `ee_won_socket_thread_new` (or is null).
-pub unsafe fn ee_won_socket_thread_free(t: *mut EeWonSocketThread) {
-    if !t.is_null() {
-        // SAFETY: the caller's contract
-        drop(unsafe { Box::from_raw(t) });
-    }
+/// `op` is a live op.
+pub fn ee_won_socket_thread_add(t: &EeWonSocketThread, op: *mut c_void) {
+    t.add(op as OpHandle)
 }
 
-/// # Safety
-/// `t` is valid; `op` is a live op.
-pub unsafe fn ee_won_socket_thread_add(t: *const EeWonSocketThread, op: *mut c_void) {
-    // SAFETY: the caller's contract
-    unsafe { (*t).add(op as OpHandle) }
-}
-
-/// # Safety
-/// `t` is valid; `op` is a live op.
-pub unsafe fn ee_won_socket_thread_remove(t: *const EeWonSocketThread, op: *mut c_void) {
-    // SAFETY: the caller's contract
-    unsafe { (*t).remove(op as OpHandle) }
+/// `op` is a live op.
+pub fn ee_won_socket_thread_remove(t: &EeWonSocketThread, op: *mut c_void) {
+    t.remove(op as OpHandle)
 }
 
 /// `SocketThreadSimple::Pump` (R6 WON round 33): the pump's work, then a wait of the time it gives on the thread's
 /// signal (none for 0).
-///
-/// # Safety
-/// `t` and `thread` are valid.
-pub unsafe fn ee_won_socket_thread_pump_wait(
-    t: *const EeWonSocketThread,
-    thread: *const crate::thread::EeWonThread,
-    wait: u32,
-) {
-    // SAFETY: the caller's contract
-    let w = unsafe { (*t).pump(wait) };
+pub fn ee_won_socket_thread_pump_wait(t: &EeWonSocketThread, thread: &crate::thread::EeWonThread, wait: u32) {
+    let w = t.pump(wait);
     if w > 0 {
-        // SAFETY: as above
-        unsafe { (*thread).wait_signal(w) };
+        thread.wait_signal(w);
     }
 }
 
-/// # Safety
-/// `t` is valid.
-pub unsafe fn ee_won_socket_thread_purge(t: *const EeWonSocketThread) {
-    // SAFETY: the caller's contract
-    unsafe { (*t).purge() }
+pub fn ee_won_socket_thread_purge(t: &EeWonSocketThread) {
+    t.purge()
 }
 
 /// The library's socket thread: the ops ([`EeWonSocketThread`]), the thread that pumps them, and the single-threaded

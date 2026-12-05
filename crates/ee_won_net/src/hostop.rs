@@ -1042,13 +1042,9 @@ pub unsafe fn ee_won_hostop_addr(op: *const EeWonHostOp, which: i32) -> *mut cra
 }
 
 /// `RustServerOp::GetHttpSocket`: the socket a result names (`which`: a `RefCount*` as a number) when it is
-/// connected, else null.
-///
-/// # Safety
-/// `op` is a live op whose result `which` is null or a live socket.
-pub unsafe fn ee_won_hostop_connected_socket(op: *const EeWonHostOp, which: i32) -> *mut c_void {
-    // SAFETY: as above
-    let s = unsafe { (*op).op.num(which, 0) } as usize as *mut c_void;
+/// connected, else null (the result `which` is null or a live socket).
+pub fn ee_won_hostop_connected_socket(op: &EeWonHostOp, which: i32) -> *mut c_void {
+    let s = op.op.num(which, 0) as usize as *mut c_void;
     if crate::cppcore::socket(s).is_some_and(|x| x.is_connected()) {
         s
     } else {
@@ -1144,14 +1140,8 @@ pub unsafe fn ee_won_hostop_set_two(
 }
 
 /// The members, one line (the drivers' form).
-///
-/// # Safety
-/// `op` is a live op; `sink` takes `context`.
-pub unsafe fn ee_won_hostop_describe(op: *const EeWonHostOp, sink: EeWonByteSink, context: *mut c_void) {
-    // SAFETY: as above
-    let d = unsafe { (*op).op.describe() };
-    // SAFETY: the sink's contract
-    unsafe { ffi::give(sink, context, d.as_bytes()) }
+pub fn ee_won_hostop_describe(op: &EeWonHostOp) -> String {
+    op.op.describe()
 }
 
 /// Frees the op, releasing every object it holds through the bound function first.
