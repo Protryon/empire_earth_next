@@ -787,8 +787,7 @@ impl Cm {
         let mut view = GridView { r: self.rec(), fill };
         let mut links = Vec::new();
         crate::astar::sub_sector_links::link_walk(&mut view, x0, x1, y0, y1, &mut links);
-        // SAFETY: the links name the tables' live sub sectors
-        unsafe { crate::astar::cm_links::apply_links(self.rec(), &links) };
+        self.rec().apply_links(&links);
     }
 }
 
@@ -1259,7 +1258,7 @@ pub unsafe fn rebuild(map: u64, region: c_long) -> bool {
     } else {
         for &id in tiles.keys() {
             let s = cm.at(EeAStarCmTable::PathSectors, id as usize);
-            crate::astar::cm_links::remove_sub_sectors(cm.rec_mut(), s);
+            cm.rec_mut().remove_sub_sectors(s);
             cm_queries::remove_sector_tiles_of(cm.rec_mut(), s);
             let b = cm_io::sector(s).bounds;
             for (px, py) in [(b.left, b.top), (b.right, b.bottom)] {

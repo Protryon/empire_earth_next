@@ -62,7 +62,7 @@ pub(crate) fn mod_host_unit_reference(unit: u64, add: bool) {
         crate::units::group_host::GameGroups.dereference_unit(unit);
     }
 }
-use crate::astar::world_view::ee_astar_view_cm_hill_at;
+use crate::astar::world_view::view_hill_at;
 
 /// The world's influence table's region size (0 without one).
 pub(crate) fn influence_region_size() -> i32 {
@@ -631,10 +631,9 @@ pub(crate) unsafe fn graph_cost(m: *mut EeAStarModifier, from: u64, to: u64) -> 
             let straight = a.0 == b.0 || a.1 == b.1;
             let kind = sub(to).kind;
             let loc = sub(to).location;
-            // SAFETY: the manager's query (its CNTQ record)
             let hill = snow
                 && (kind == TILE_LAND || kind == TILE_WALL || kind == TILE_GATE)
-                && unsafe { ee_astar_view_cm_hill_at(loc.x as i32, loc.y as i32) } != 0;
+                && view_hill_at(loc.x as i32, loc.y as i32) != 0;
             let cost = if snow {
                 crate::app::storm::snow_cost(other, straight, kind, &mut || hill)
             } else {

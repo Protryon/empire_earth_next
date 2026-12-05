@@ -31,14 +31,16 @@ use crate::units::pm_host::{passable_by, physics_random};
 
 /// The manager's `GetPathAreaAt` and `GetHillAt` as the view asks them: the queries with their CNTQ records
 /// (cm_queries.rs; 0 before the manager is registered).
-pub(crate) unsafe fn ee_astar_view_cm_path_area_at(x: i32, y: i32) -> u64 {
-    cm().map_or(0, |r| {
-        r.area_at(crate::astar::cm_queries::CmArea::PathArea, x as std::ffi::c_long, y as std::ffi::c_long)
-    })
+pub(crate) fn view_path_area_at(x: i32, y: i32) -> u64 {
+    view_area_at(crate::astar::cm_queries::CmArea::PathArea, x, y)
 }
 
-pub(crate) unsafe fn ee_astar_view_cm_hill_at(x: i32, y: i32) -> u64 {
-    cm().map_or(0, |r| r.area_at(crate::astar::cm_queries::CmArea::Hill, x as std::ffi::c_long, y as std::ffi::c_long))
+pub(crate) fn view_hill_at(x: i32, y: i32) -> u64 {
+    view_area_at(crate::astar::cm_queries::CmArea::Hill, x, y)
+}
+
+fn view_area_at(kind: crate::astar::cm_queries::CmArea, x: i32, y: i32) -> u64 {
+    cm().map_or(0, |r| r.area_at(kind, x as std::ffi::c_long, y as std::ffi::c_long))
 }
 
 #[cfg(test)]
@@ -513,8 +515,7 @@ extern "C" fn tile_value(ctx: *mut c_void, x: i32, y: i32) -> i32 {
 
 extern "C" fn path_area_at(ctx: *mut c_void, x: i32, y: i32, out: *mut EeAStarPathAreaInfo) {
     let v = view(ctx);
-    // SAFETY: the manager's query (its CNTQ record)
-    let info = path_area_info(unsafe { ee_astar_view_cm_path_area_at(x, y) });
+    let info = path_area_info(view_path_area_at(x, y));
     note(v, Q_PATH_AREA_AT, x, y, i32::from(info.found), i32::from(info.id), i32::from(info.continent_id));
     note(v, Q_PATH_AREA_AT, x, y, info.kind, 0, 0);
     // SAFETY: the caller's out record
@@ -847,8 +848,7 @@ extern "C" fn is_sea_going(_ctx: *mut c_void, walker: Unit) -> bool {
 }
 
 extern "C" fn has_hill(_ctx: *mut c_void, x: i32, y: i32) -> bool {
-    // SAFETY: the manager's query (its CNTQ record)
-    unsafe { ee_astar_view_cm_hill_at(x, y) != 0 }
+    view_hill_at(x, y) != 0
 }
 
 extern "C" fn random_at_most(_ctx: *mut c_void, chance: f32) -> bool {
