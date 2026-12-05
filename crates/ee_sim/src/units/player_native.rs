@@ -448,14 +448,12 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     let (x, y) = crate::world::UnitView::of(&t, a)?.tile_xy();
                     let time = crate::world::WorldView::global(&t)?.game_time();
                     drop(t);
-                    crate::units::player_lists::ee_units_off_map(
-                        (*o).mLists,
-                        0,
-                        a,
-                        x as c_long,
-                        y as c_long,
-                        time as c_ulong,
-                    );
+                    (*(*o).mLists).off_map(crate::units::player_lists::OffMapOp::Add {
+                        unit: a,
+                        x: x as c_long,
+                        y: y as c_long,
+                        time: time as c_ulong,
+                    });
                 }
             }
             _ => return None,
