@@ -660,7 +660,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         if request != 0 {
             // `gPathManager.CancelAutoPathRequest(request)`, then `request->Dereference()` (request.rs)
             // SAFETY: the herd's reference to its live request
-            unsafe { crate::astar::request::cancel_and_release(request) };
+            crate::astar::request::cancel_and_release(request);
             self.f().mPathRequest = 0;
         }
         self.release_leader();

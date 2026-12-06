@@ -307,7 +307,7 @@ pub fn update_hidden_view(t: &WorldRead, unit: u64) -> bool {
 ///
 /// # Safety
 /// `unit` is a live unit; the caller holds the world (the simulation thread, or the renderer's read).
-pub unsafe fn ee_units_update_hidden(unit: u64) -> bool {
+pub fn ee_units_update_hidden(unit: u64) -> bool {
     crate::units::goal_obj::with_world_read(|t| update_hidden_view(t, unit))
 }
 

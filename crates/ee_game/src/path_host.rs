@@ -27,12 +27,10 @@ fn unit_stranded(unit: u64) {
     let player = unsafe { UnitView::of(&t, unit) }.and_then(|u| u.player()).map_or(0, |p| p.handle());
     drop(t);
     // SAFETY: a live player (or none) and its unit
-    unsafe {
-        ee_sim::units::player_kind::ee_units_player_unit_stranded(
-            core::ptr::with_exposed_provenance_mut::<c_void>(player as usize),
-            core::ptr::with_exposed_provenance_mut::<c_void>(unit as usize),
-        )
-    };
+    ee_sim::units::player_kind::ee_units_player_unit_stranded(
+        core::ptr::with_exposed_provenance_mut::<c_void>(player as usize),
+        core::ptr::with_exposed_provenance_mut::<c_void>(unit as usize),
+    );
 }
 
 /// The Rust manager's host (`EePathHostFn`): one operation of pm.rs's `EE_PATH_*`.
@@ -74,10 +72,10 @@ extern "C" fn run_fixup(fixup: usize) {
     f();
 }
 
-pub extern "C" fn ee_path_after_load(fixup: extern "C" fn()) {
+pub fn ee_path_after_load(fixup: extern "C" fn()) {
     crate::gamecpp::persistent::after_load(run_fixup, fixup as usize);
 }
 
-pub extern "C" fn ee_path_after_load_last(fixup: extern "C" fn()) {
+pub fn ee_path_after_load_last(fixup: extern "C" fn()) {
     crate::physics::ee_physics_after_load_call(true, run_fixup, fixup as usize);
 }

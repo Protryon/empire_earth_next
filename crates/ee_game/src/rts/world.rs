@@ -15,7 +15,7 @@ use ee_sim::records::EeRtsWorldFields;
 #[cfg(not(test))]
 fn player_clear(player: usize) {
     // SAFETY: the shim's contract: `player` is the world's live player
-    unsafe { ee_sim::units::player_kind::ee_units_player_clear(player as *mut core::ffi::c_void) }
+    ee_sim::units::player_kind::ee_units_player_clear(player as *mut core::ffi::c_void)
 }
 
 ee_base::cpp_shims! {
@@ -90,7 +90,7 @@ mod rust {
     pub fn player_checksum(player: usize, checksum: usize) {
         use ee_sim::units::player_rest::{game::ee_units_player_rest, EE_UNITS_PLAYER_REST_CHECKSUM};
         // SAFETY: the live player and checksum
-        unsafe { ee_units_player_rest(player as *mut c_void, EE_UNITS_PLAYER_REST_CHECKSUM, checksum as u64, 0, 0) };
+        ee_units_player_rest(player as *mut c_void, EE_UNITS_PLAYER_REST_CHECKSUM, checksum as u64, 0, 0);
     }
     /// `EEPlayer::GetUnit` (`RTSPlayer::GetUnit`)
     pub fn player_unit(player: usize, id: u32) -> usize {
@@ -407,7 +407,7 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// `world` is the live object.
-    pub unsafe extern "C" fn ee_rts_world_unit(world: *mut c_void, id: u32) -> *mut c_void {
+    pub unsafe fn ee_rts_world_unit(world: *mut c_void, id: u32) -> *mut c_void {
         unsafe { unit(&mut Ffi, world as usize, id) as *mut c_void }
     }
 
@@ -415,7 +415,7 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// `world` is the live object.
-    pub unsafe extern "C" fn ee_rts_world_flush_queued_placements(world: *mut c_void) {
+    pub unsafe fn ee_rts_world_flush_queued_placements(world: *mut c_void) {
         unsafe { flush_queued_placements(&mut Ffi, world as usize) }
     }
 
@@ -423,7 +423,7 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// `world` is the live object, `unit` a live unit.
-    pub unsafe extern "C" fn ee_rts_world_add_unit_entry(world: *mut c_void, unit: *mut c_void, after: *mut c_void) {
+    pub unsafe fn ee_rts_world_add_unit_entry(world: *mut c_void, unit: *mut c_void, after: *mut c_void) {
         add_unit_entry(&mut Ffi, world as usize, unit as usize, after as usize)
     }
 

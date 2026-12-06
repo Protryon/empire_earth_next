@@ -656,7 +656,7 @@ pub mod game {
         }
         fn wall_build(&mut self, group: HostRef, pieces: HostRef) {
             // SAFETY: the group's live list of pieces (uu_world.rs build_wall)
-            unsafe { crate::units::uu_ffi::ee_units_uu_build_wall(group.0 as u64, pieces.0) }
+            crate::units::uu_ffi::ee_units_uu_build_wall(group.0 as u64, pieces.0)
         }
         fn wall_release(&mut self, pieces: HostRef) {
             uh::UhHost::uh(&mut UhGame, uh::EE_UNITS_UH_DELETE_PIECES, 0, pieces.0 as u64, 0, 0, &mut [0.0; 4]);
@@ -758,16 +758,14 @@ pub mod game {
         fn work_farm(&mut self, farm: u32, unit: u32) {
             // `EEWorkFarm(ComplexOf(farm), ComplexOf(unit))` (uu_body.rs)
             // SAFETY: registered units are live
-            unsafe {
-                crate::units::uu_body::game::ee_units_ub_body(
-                    crate::units::uu_body::EE_UNITS_UB_DO_WORK_FARM,
-                    by_id(farm) as u64,
-                    by_id(unit) as u64,
-                    0,
-                    0,
-                    0,
-                )
-            };
+            crate::units::uu_body::game::ee_units_ub_body(
+                crate::units::uu_body::EE_UNITS_UB_DO_WORK_FARM,
+                by_id(farm) as u64,
+                by_id(unit) as u64,
+                0,
+                0,
+                0,
+            );
         }
         fn unit_set_goal(&mut self, unit: u32, goal: GoalHandle) {
             // the unit's SetGoal(goal, 0, 0) (goals.rs); the unit takes the goal
@@ -859,7 +857,7 @@ pub mod game {
         fn unit_seen_by(&mut self, unit: u32, player: HostRef) -> bool {
             // `EECombatIsSeenBy(UnitOf(unit), player, true)` (cg_query.rs)
             // SAFETY: a registered unit and a live player
-            unsafe { crate::combat::cg_query::ee_units_cgq_is_seen_by(by_id(unit) as u64, player.0 as u64, true) }
+            crate::combat::cg_query::ee_units_cgq_is_seen_by(by_id(unit) as u64, player.0 as u64, true)
         }
         fn unit_ghost_seen(&mut self, unit: u32) -> bool {
             uh::unit_ghost_seen(&mut UhGame, unit)
@@ -976,17 +974,15 @@ pub mod game {
             let class = crate::units::rec::with_unit(complex as u64, |u| u.unit.mUnitClass as *mut c_void)
                 .unwrap_or(std::ptr::null_mut());
             // SAFETY: a registered unit is live; its class's ActionChanged
-            unsafe {
-                crate::units::uck_kinds::game::ee_units_uck_call(
-                    crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
-                    class,
-                    complex,
-                    0,
-                    0,
-                    0,
-                    0.0,
-                )
-            };
+            crate::units::uck_kinds::game::ee_units_uck_call(
+                crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
+                class,
+                complex,
+                0,
+                0,
+                0,
+                0.0,
+            );
         }
         fn unit_halt(&mut self, unit: u32) {
             cu_body(crate::units::cu_misc::EE_UNITS_CU_DO_HALT, unit, 0, 0)

@@ -965,7 +965,7 @@ impl FillHost for GameFill {
     fn waypoint(&mut self, carrier: u64, x: i32, y: i32) -> EeGfxFillPoint {
         let mut point = EeGfxFillPoint::default();
         // SAFETY: a live complex unit
-        if let Some(waypoint) = unsafe { ee_sim::units::waypoints::waypoint_at_tile(carrier, x, y) } {
+        if let Some(waypoint) = ee_sim::units::waypoints::waypoint_at_tile(carrier, x, y) {
             point.found = true;
             point.point = waypoint.location;
         }

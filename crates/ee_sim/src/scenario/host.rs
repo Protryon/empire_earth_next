@@ -163,26 +163,16 @@ pub unsafe fn ee_scenario_tiles_push(list: *mut EeScenarioTiles, x: i32, y: i32)
 pub struct EeScenarioHost {
     pub ctx: *mut c_void,
     pub read: unsafe fn(ctx: *mut c_void, op: u32, a: i32, b: i32, c: i32, d: i32) -> i64,
-    /// TEST ONLY: [`Host::players`] (`players` null when `listed` is false).
-    pub players: unsafe extern "C" fn(
-        ctx: *mut c_void,
-        kind: i32,
-        single: bool,
-        result: i32,
-        listed: bool,
-        players: *const i32,
-        count: usize,
-        seed: u32,
-    ),
+    /// TEST ONLY: [`Host::players`].
+    pub players: fn(kind: i32, single: bool, result: i32, players: Option<&[i32]>, seed: u32),
     /// [`Host::write`].
     pub write: unsafe fn(ctx: *mut c_void, op: u32, player: i32, b: i64, c: i64, d: i64),
     /// [`Host::tiles`]: the host fills `list` with [`ee_scenario_tiles_push`].
-    pub tiles: unsafe extern "C" fn(ctx: *mut c_void, op: u32, a: i32, b: i32, c: i32, list: *mut EeScenarioTiles),
+    pub tiles: fn(op: u32, a: i32, b: i32, c: i32, list: &mut EeScenarioTiles),
     /// [`Host::world`] (`args` six values).
     pub world: unsafe fn(ctx: *mut c_void, op: u32, args: &[i64; 6]) -> i64,
     /// [`Host::object`]: the object's numbers, null for none.
-    pub object:
-        unsafe extern "C" fn(ctx: *mut c_void, index: i32) -> *const crate::scenario::fields::EeScenarioObjectFields,
+    pub object: fn(index: i32) -> *const crate::scenario::fields::EeScenarioObjectFields,
 }
 
 impl EeScenarioHost {
@@ -212,10 +202,9 @@ impl Host for EeScenarioHost {
         #[cfg(not(test))]
         {
             let object_fn = self.object;
-            let ctx = self.ctx;
             let mut unit = |id: i64| w(crate::scenario::read_compose::EE_SCENARIO_RX_UNIT, [id, 0, 0, 0, 0, 0]) as u64;
             // SAFETY: as `call_read`: the table's object callback over its context
-            let object = |i: i32| unsafe { object_fn(ctx, i).as_ref().copied() };
+            let object = |i: i32| unsafe { object_fn(i).as_ref().copied() };
             if let Some(value) = crate::scenario::world_views::read(op, a, b, &mut unit, &object) {
                 return value;
             }
@@ -229,12 +218,7 @@ impl Host for EeScenarioHost {
         self.call_read(op, a, b, c, d)
     }
     fn players(&mut self, kind: i32, single: bool, result: i32, players: Option<&[i32]>, seed: u32) {
-        let (listed, at, count) = match players {
-            Some(p) => (true, p.as_ptr(), p.len()),
-            None => (false, std::ptr::null(), 0),
-        };
-        // SAFETY: as `call_read`; `at` points to `count` players for the call
-        unsafe { (self.players)(self.ctx, kind, single, result, listed, at, count, seed) }
+        (self.players)(kind, single, result, players, seed)
     }
     fn write(&mut self, op: u32, player: i32, b: i64, c: i64, d: i64) {
         if op == crate::scenario::create::EE_SCENARIO_WRITE_CREATE_UNIT {
@@ -263,8 +247,7 @@ impl Host for EeScenarioHost {
             return list;
         }
         let mut list = EeScenarioTiles(Vec::new());
-        // SAFETY: as `call_read`; `list` lives through the call
-        unsafe { (self.tiles)(self.ctx, op, a, b, c, &mut list) };
+        (self.tiles)(op, a, b, c, &mut list);
         list.0
     }
     fn world(&mut self, op: u32, args: [i64; 6]) -> i64 {
@@ -286,6 +269,6 @@ impl Host for EeScenarioHost {
     }
     fn object(&mut self, index: i32) -> Option<crate::scenario::fields::EeScenarioObjectFields> {
         // SAFETY: as `read`; a non-null answer points to the live object's numbers, copied at once
-        unsafe { (self.object)(self.ctx, index).as_ref().copied() }
+        unsafe { (self.object)(index).as_ref().copied() }
     }
 }

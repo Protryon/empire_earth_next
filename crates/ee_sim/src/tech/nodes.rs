@@ -1608,7 +1608,7 @@ pub enum EeTechNodeOp {
 /// # Safety
 /// `f` is valid with `ctx`; `t` and `n`'s records are live.
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn ee_tech_walk_node(
+pub fn ee_tech_walk_node(
     ctx: *mut c_void,
     f: EeTechHostFn,
     op: EeTechNodeOp,
@@ -1662,7 +1662,7 @@ pub enum EeTechEpochOp {
 /// # Safety
 /// As [`ee_tech_walk_node`].
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn ee_tech_walk_epoch(
+pub fn ee_tech_walk_epoch(
     ctx: *mut c_void,
     f: EeTechHostFn,
     op: EeTechEpochOp,
@@ -1727,7 +1727,7 @@ pub enum EeTechTreeOp {
 ///
 /// # Safety
 /// As [`ee_tech_walk_node`].
-pub unsafe fn ee_tech_walk_tree(
+pub fn ee_tech_walk_tree(
     ctx: *mut c_void,
     f: EeTechHostFn,
     op: EeTechTreeOp,
@@ -1764,7 +1764,7 @@ pub unsafe fn ee_tech_walk_tree(
 ///
 /// # Safety
 /// As [`ee_tech_walk_node`].
-pub unsafe fn ee_tech_is_latest_effect(
+pub fn ee_tech_is_latest_effect(
     ctx: *mut c_void,
     f: EeTechHostFn,
     t: *mut EeTechTreeFields,

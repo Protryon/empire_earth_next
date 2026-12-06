@@ -766,7 +766,7 @@ pub fn unit_opacity(
         if (obstacle || unit.hidden_flags() & EE_GFX_FILL_HIDDEN_MOVED == EE_GFX_FILL_HIDDEN_MOVED)
             // the unit's `UpdateHidden()` (ee_sim units hidden.rs; it may write the hidden flags)
             // SAFETY: a viewed unit is live and the renderer holds the world for its read
-            && unsafe { ee_sim::units::hidden::ee_units_update_hidden(unit.handle()) }
+            && { ee_sim::units::hidden::ee_units_update_hidden(unit.handle()) }
         {
             result = true;
             *opacity = EE_GFX_FILL_SEE_THROUGH;

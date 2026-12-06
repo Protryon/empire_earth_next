@@ -167,7 +167,7 @@ pub(crate) mod game {
                 return v;
             }
             // SAFETY: the gathering's live units (goal_fwd_view.rs: the members' Rust bodies)
-            if let Some(v) = unsafe { crate::units::goal_fwd_view::gt_fwd(op, a, b, c, d, f) } {
+            if let Some(v) = crate::units::goal_fwd_view::gt_fwd(op, a, b, c, d, f) {
                 return v;
             }
             match op {

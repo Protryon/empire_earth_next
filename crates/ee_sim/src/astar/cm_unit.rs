@@ -146,12 +146,10 @@ mod game {
             continent_at(x, y)
         }
         fn space_map(&mut self) -> bool {
-            // SAFETY: the C++ host's read of the live map
-            unsafe { (crate::host::game().ee_astar_cm_unit_host)(0, 0) != 0 }
+            (crate::host::game().ee_astar_cm_unit_host)(0, 0) != 0
         }
         fn planet(&mut self) -> u16 {
-            // SAFETY: a live complex unit
-            unsafe { (crate::host::game().ee_astar_cm_unit_host)(1, self.complex) as u16 }
+            (crate::host::game().ee_astar_cm_unit_host)(1, self.complex) as u16
         }
         fn region_of_complex(&mut self, kind: i32) -> u16 {
             let (x, y) = self.complex_tile;
@@ -207,7 +205,7 @@ mod game {
     ///
     /// # Safety
     /// `unit` a live unit.
-    pub unsafe fn can_get_to_unit(unit: u64, x: i32, y: i32) -> bool {
+    pub fn can_get_to_unit(unit: u64, x: i32, y: i32) -> bool {
         can_get_to_unit_safe(unit, (x, y))
     }
 
@@ -218,7 +216,7 @@ mod game {
     ///
     /// # Safety
     /// `unit` a live complex unit.
-    pub unsafe fn update_wall_unit(unit: u64, now: bool) {
+    pub fn update_wall_unit(unit: u64, now: bool) {
         let q = Query::new(24);
         let (id, wall_info) = {
             let t = token();
@@ -286,7 +284,7 @@ mod game {
     ///
     /// # Safety
     /// `unit` 0 or a live unit; the continents live areas (or 0).
-    pub unsafe fn connected_for_unit(unit: u64, first: u64, second: u64) -> bool {
+    pub fn connected_for_unit(unit: u64, first: u64, second: u64) -> bool {
         connected_for_unit_safe(unit, (first, second))
     }
 }
@@ -299,7 +297,7 @@ pub use game::*;
 /// # Safety
 /// `unit` a live unit.
 #[cfg(not(test))]
-pub unsafe fn ee_astar_cm_can_get_to(unit: u64, x: i32, y: i32) -> bool {
+pub fn ee_astar_cm_can_get_to(unit: u64, x: i32, y: i32) -> bool {
     can_get_to_unit_safe(unit, (x, y))
 }
 

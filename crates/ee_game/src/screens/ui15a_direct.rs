@@ -637,7 +637,7 @@ pub(crate) fn selected_group_set_formation(formation: usize) {
     let g = crate::gamecpp::message::selected_group(es_direct::current_player() as _) as usize;
     let group = rec::<EeUnitsGroup>(g, Rec::SelectedGroup);
     // SAFETY: live selected group and formation
-    unsafe { ee_sim::units::group_host::ee_units_group_set_formation(group, ptr::<c_void>(formation as usize)) };
+    ee_sim::units::group_host::ee_units_group_set_formation(group, ptr::<c_void>(formation as usize));
 }
 
 /// `gTextureManager->LoadTexture(EEShimString(name), *description)`.
@@ -788,7 +788,7 @@ pub(crate) fn pgs_window_height(form: usize) -> u32 {
 /// `gWorld.GetCurrentPlayer()->mSavedGroups.Reset(0x14, true)`.
 pub(crate) fn sc_hk_reset_saved() {
     // SAFETY: live current player
-    unsafe { ee_sim::units::player_stats::player_record(es_direct::current_player() as u64, 1, 0x14, 1) };
+    ee_sim::units::player_stats::player_record(es_direct::current_player() as u64, 1, 0x14, 1);
 }
 
 /// `MGF(form)->SetUIState(state)`.
@@ -1843,12 +1843,12 @@ fn pt_unit(p: usize) -> usize {
 
 pub(crate) fn pt_unit_release(p: usize) {
     // SAFETY: live portrait unit
-    unsafe { ee_sim::units::cu_fwd_view::unit_dereference(pt_unit(p) as u64) };
+    ee_sim::units::cu_fwd_view::unit_dereference(pt_unit(p) as u64);
 }
 
 pub(crate) fn pt_unit_acquire(p: usize) {
     // SAFETY: live portrait unit
-    unsafe { ee_sim::units::cu_fwd_view::unit_reference(pt_unit(p) as u64) };
+    ee_sim::units::cu_fwd_view::unit_reference(pt_unit(p) as u64);
 }
 
 pub(crate) fn pt_face_texture(p: usize) {
@@ -2027,7 +2027,7 @@ pub(crate) fn cur_can_gather(ctx: usize, flags: u32) -> bool {
     let target = cr.target as usize;
     let rts = r::rts(target);
     // SAFETY: live selected group and target unit
-    unsafe {
+    {
         let u = ee_sim::units::group_host::ee_units_group_get(grp, 4, flags as u32 as i64) as usize;
         ee_sim::units::eu_body::game::ee_units_eu_can_gather(
             ptr::<c_void>(u as usize),
@@ -2054,7 +2054,7 @@ pub(crate) fn cur_convert(ctx: usize, index: u32) -> bool {
 pub(crate) fn cur_seen(ctx: usize) -> bool {
     let cr = cursor_read(ctx);
     // SAFETY: live target unit and player
-    unsafe {
+    {
         ee_sim::combat::cg_query::ee_units_cgq_is_seen_by(cr.target as usize as u64, cr.player as usize as u64, true)
     }
 }
@@ -2069,7 +2069,7 @@ pub(crate) fn cur_sel_can_attack(ctx: usize, index: u32) -> bool {
     let cr = cursor_read(ctx);
     let grp = rec::<EeUnitsGroup>(cr.group as usize, Rec::SelectedGroup);
     // SAFETY: live selected group and target unit
-    let u = unsafe { ee_sim::units::group_host::ee_units_group_unit(grp, index as i32) as usize };
+    let u = { ee_sim::units::group_host::ee_units_group_unit(grp, index as i32) as usize };
     let cx = r::un(u).mComplexUnit as usize;
     let tc = r::un(cr.target as usize).mUnitClass as usize;
     can_attack_class(cx, tc)
@@ -2123,7 +2123,7 @@ pub(crate) fn picked_seen_by_current(call: usize) -> bool {
     let picked = fc(call).o.mPicked as usize as u64;
     let player = es_direct::current_player() as u64;
     // SAFETY: live picked unit and current player
-    unsafe { ee_sim::combat::cg_query::ee_units_cgq_is_seen_by(picked, player, true) }
+    ee_sim::combat::cg_query::ee_units_cgq_is_seen_by(picked, player, true)
 }
 
 pub(crate) fn mf_first_selected(call: usize) -> bool {
@@ -2133,7 +2133,7 @@ pub(crate) fn mf_first_selected(call: usize) -> bool {
 pub(crate) fn first_distance_squared(call: usize, x: f32, y: f32, z: f32) -> f32 {
     let cx = r::un(fc(call).o.mFirst as usize).mComplexUnit;
     // SAFETY: live complex unit
-    unsafe {
+    {
         sys::ee_units_uc_rest_f(
             ee_sim::units::uc_rest::EE_UNITS_UC_DO_R_DISTANCE_3D,
             core::ptr::null_mut(),
@@ -2351,7 +2351,7 @@ pub(crate) fn mf_ghost_of_node(call: usize) {
     let unit_class = unsafe { (*crate::tech_tree::objects::node_data(node)).mUnitClass as i64 };
     let pl = es_direct::current_player() as *mut c_void;
     // SAFETY: live tech node and current player
-    unsafe { sys::ee_units_ghost_create(unit_class, pl, 0.0, 0) };
+    sys::ee_units_ghost_create(unit_class, pl, 0.0, 0);
 }
 
 pub(crate) fn mf_ghost_of_calamity(call: usize) {
@@ -2360,7 +2360,7 @@ pub(crate) fn mf_ghost_of_calamity(call: usize) {
     let unit_class = unsafe { (*r::kl_fields(kl)).mUnitClassIndex as i64 };
     let pl = es_direct::current_player() as *mut c_void;
     // SAFETY: live current player
-    unsafe { sys::ee_units_ghost_create(unit_class, pl, 0.0, 0) };
+    sys::ee_units_ghost_create(unit_class, pl, 0.0, 0);
 }
 
 pub(crate) fn mf_fps(call: usize) -> f32 {

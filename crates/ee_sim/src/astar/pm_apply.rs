@@ -90,7 +90,7 @@ mod game {
     ///
     /// # Safety
     /// `unit` 0 or a live complex unit; `request` 0 or a live request; `from` 0 or a live sub sector.
-    pub unsafe fn request_unit_paths(unit: u64, request: u64, path: &[i32], from: u64) {
+    pub fn request_unit_paths(unit: u64, request: u64, path: &[i32], from: u64) {
         if unit != 0 {
             let goal = goal_of(unit);
             let kind = if goal != 0 { goal_obj::goal_kind_at(goal as usize) } else { 0 };

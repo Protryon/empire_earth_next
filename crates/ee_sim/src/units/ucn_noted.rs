@@ -543,7 +543,7 @@ pub fn ee_units_ucn_faces_point(class: u64, unit: u64, x: f32, y: f32, tolerance
     use crate::combat::cg_query as q;
     let outer = q::ee_combat_host_read_enter(0);
     // SAFETY: the member's live class and unit
-    let faces = unsafe { q::ee_units_cgq_faces_point(class, unit, x, y, tolerance) };
+    let faces = { q::ee_units_cgq_faces_point(class, unit, x, y, tolerance) };
     if outer {
         let (e0, e1) = (x.to_bits(), y.to_bits());
         q::ee_combat_capture_read_of(

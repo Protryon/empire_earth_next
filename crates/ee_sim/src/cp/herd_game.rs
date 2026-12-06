@@ -214,7 +214,7 @@ pub fn ee_cp_herd_record(h: u64) -> *mut EeHerdFields {
 ///
 /// # Safety
 /// `unit` a live complex unit with a herd.
-pub unsafe fn unit_herd_act(unit: u64, attack_back: bool) {
+pub fn unit_herd_act(unit: u64, attack_back: bool) {
     let h = crate::cp::cp_world(|w| w.units().get_by_handle(unit).map_or(0, |u| u.complex.mHerd as usize as u64));
     if attack_back {
         with_herd(h, |x| x.attack_back(unit, true));
@@ -260,7 +260,7 @@ pub(crate) fn herd_random_point(herd: u64) -> EeHerdPoint {
 
 fn save_file(ctx: *mut c_void, host: EeUnitsPlayerSaveFn) -> SaveFile<'static> {
     // SAFETY: live save file host
-    unsafe { SaveFile::new(ctx, host) }
+    SaveFile::new(ctx, host)
 }
 
 /// `Load` over the saved game's file (`host` its primitives).

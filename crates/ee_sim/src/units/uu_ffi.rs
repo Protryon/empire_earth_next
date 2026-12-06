@@ -778,7 +778,7 @@ pub fn ee_units_uu_step_aside(unit: u64, class: u64, player: u64, x: i32, y: i32
 ///
 /// # Safety
 /// `group` is a live active group; `pieces` a live unit vector.
-pub unsafe fn ee_units_uu_build_wall(group: u64, pieces: *const c_void) {
+pub fn ee_units_uu_build_wall(group: u64, pieces: *const c_void) {
     let n = Note::begin(73);
     let pieces = units_of_handle(pieces as usize as u64);
     if n.on() {
@@ -873,9 +873,8 @@ pub fn path_length_to(unit: u64, tile: &mut [i32; 2], limit: u32, walls: bool) -
 
 /// `EEComputeSoundParameters` whole: returns `[volume, pan, pitch]`.
 pub(crate) fn compute_sound(volume: f32, at: [f32; 3]) -> [f32; 3] {
-    // SAFETY: the C++ host reads the world (the caller's thread holds it)
     let view =
-        uu_world::sound_view(|w, l, o| unsafe { (crate::host::game().ee_units_uu_host_sound_view)(w, l, o) }, at);
+        uu_world::sound_view(|w, l, o| (crate::host::game().ee_units_uu_host_sound_view)(w, Some(l), Some(o)), at);
     let _n = Note::begin(82);
     uu_world::sound_parameters(&view, volume, at)
 }

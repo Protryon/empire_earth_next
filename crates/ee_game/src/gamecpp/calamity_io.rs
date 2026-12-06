@@ -227,7 +227,7 @@ pub(crate) mod world {
     /// # Safety
     /// The objects named are live; `io` is what the op says.
     #[cfg_attr(test, allow(dead_code))]
-    pub unsafe extern "C" fn ee_contagion_world(op: u32, a: u64, b: u64, c: u64, x: f32, io: *mut c_void) -> i64 {
+    pub unsafe fn ee_contagion_world(op: u32, a: u64, b: u64, c: u64, x: f32, io: *mut c_void) -> i64 {
         use crate::gamecpp::calamity_objects as fo;
         let (pa, ia, ib) = (a as P, a as i64, b as i64);
         match op {

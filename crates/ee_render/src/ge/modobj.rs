@@ -1538,7 +1538,7 @@ pub unsafe fn ee_ge_mod_dereference(p: *mut EeGeModel) {
 ///
 /// # Safety
 /// `slot` is a placed model's model member; the models are NULL or live C++ `GEModel`s.
-pub unsafe extern "C" fn ee_ge_pm_set_model(slot: *mut *mut c_void, model: *mut c_void) {
+pub unsafe fn ee_ge_pm_set_model(slot: *mut *mut c_void, model: *mut c_void) {
     let old = *slot;
     if !old.is_null() {
         ee_ge_mod_dereference(crate::ge::cppobj::counted::<EeGeModel>(old as usize));

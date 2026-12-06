@@ -268,9 +268,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         // `gContinentManager.UpdateWallUnit(unit, flag)` (cm_unit.rs)
         #[cfg(not(test))]
         // SAFETY: the player's live unit
-        unsafe {
-            crate::astar::cm_unit::update_wall_unit(unit as u64, flag)
-        };
+        crate::astar::cm_unit::update_wall_unit(unit as u64, flag);
         // the tests' host notes it under the code the C++ case had
         #[cfg(test)]
         self.h.ask(UPDATE_WALL_NOTE, &[unit, i64::from(flag)]);

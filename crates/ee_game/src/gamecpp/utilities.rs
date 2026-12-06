@@ -49,7 +49,7 @@ fn c_string(bytes: &[u8]) -> CString {
 }
 
 /// `EEPlayForLocalPlayer`: the sound played when the player is the local one; the instance, or -1.
-pub extern "C" fn ee_gamecpp_play_for_local(player: *mut c_void, sound: *mut c_void) -> u32 {
+pub fn ee_gamecpp_play_for_local(player: *mut c_void, sound: *mut c_void) -> u32 {
     if player as P == super::records::world_current_player(super::records::g_world()) && !sound.is_null() {
         return h(O::DuPlaySound, sound as P, &[]) as u32;
     }

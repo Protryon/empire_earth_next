@@ -1218,7 +1218,7 @@ pub fn ee_gamecpp_calamity_class_play_sound(kl: *mut c_void, c: *mut c_void) {
 ///
 /// # Safety
 /// `at` is the location (three floats).
-pub unsafe extern "C" fn ee_gamecpp_calamity_class_can_cast(
+pub unsafe fn ee_gamecpp_calamity_class_can_cast(
     kl: *mut c_void,
     cx: *mut c_void,
     at: *const [f32; 3],
@@ -1287,11 +1287,7 @@ pub fn ee_gamecpp_calamity_class_valid_target(kl: *mut c_void, cx: *mut c_void, 
 ///
 /// # Safety
 /// `center` and `out` are three floats each.
-pub unsafe extern "C" fn ee_gamecpp_calamity_class_random_location(
-    kl: *mut c_void,
-    center: *const [f32; 3],
-    out: *mut [f32; 3],
-) {
+pub unsafe fn ee_gamecpp_calamity_class_random_location(kl: *mut c_void, center: *const [f32; 3], out: *mut [f32; 3]) {
     let kl = kl as P;
     // SAFETY: the caller's contract
     let (center, o) = unsafe { (*center, *out) };
@@ -1321,7 +1317,7 @@ pub unsafe extern "C" fn ee_gamecpp_calamity_class_random_location(
 }
 
 /// `Place`: the volcano makes units step aside from its site at the tile; nothing for the other classes.
-pub extern "C" fn ee_gamecpp_calamity_class_place(kl: *mut c_void, u: *mut c_void, x: u32, y: u32) {
+pub fn ee_gamecpp_calamity_class_place(kl: *mut c_void, u: *mut c_void, x: u32, y: u32) {
     let kl = kl as P;
     if klass(kl).mClassEnum != CAL_O_VOLCANO {
         return;

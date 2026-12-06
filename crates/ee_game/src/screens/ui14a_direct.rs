@@ -76,7 +76,7 @@ fn id_of(unit: usize) -> V {
 fn selected(ctx: usize, i: u32) -> usize {
     let group = rec::<EeUnitsGroup>(cur(ctx).group as usize, Rec::SelectedGroup);
     // SAFETY: the local player's live selected group
-    unsafe { ee_sim::units::group_host::ee_units_group_unit(group, i as i32) as usize }
+    ee_sim::units::group_host::ee_units_group_unit(group, i as i32) as usize
 }
 /// `ee_units_uc_is(EEUnitClass::H(unit->GetUnitClass()), which)`.
 fn unit_is(unit: usize, which: i32) -> bool {
@@ -577,7 +577,7 @@ fn player_register(player: u32, herds: i64) {
     use ee_sim::units::player_rest as pr;
     let p = r::g_player(player as usize) as *mut c_void;
     // SAFETY: the world's live player
-    unsafe { pr::game::ee_units_player_rest(p, pr::EE_UNITS_PLAYER_REST_REGISTER, 0, herds, 0) };
+    pr::game::ee_units_player_rest(p, pr::EE_UNITS_PLAYER_REST_REGISTER, 0, herds, 0);
 }
 /// `ee_units_player_areas(EEPlayerRefs(gWorld.mPlayers[player]), what, NULL)`.
 fn player_areas(player: u32, what: u32) {
@@ -945,7 +945,7 @@ pub(crate) fn upx_text_string(call: usize, a: i64, _b: i64) {
 fn can_produce(technology: i32, class: i32, count: i32, reason: *mut c_void) -> bool {
     let player = es_direct::current_player() as *mut c_void;
     // SAFETY: the world's live current player; the call's live text (or NULL)
-    unsafe {
+    {
         ee_sim::units::player_kind::ee_units_player_can_produce(player, technology, class, count, true, 3, reason)
     }
 }
@@ -1148,7 +1148,7 @@ fn cloak(what: i32, unit: usize) {
     // cbindgen:ignore
     use ee_sim::units::uu_cloak::game::ee_units_ck_body;
     // SAFETY: the live unit
-    unsafe { ee_units_ck_body(what, unit as u64, 0, 0, 0) };
+    ee_units_ck_body(what, unit as u64, 0, 0, 0);
 }
 pub(crate) fn mg_remove_cloak(unit: usize) {
     cloak(ee_sim::units::uu_cloak::EE_UNITS_CK_DO_REMOVE_CLOAK_EFFECT, unit)
@@ -1280,7 +1280,7 @@ fn gate_ghost(gate: &crate::screens::mouse_modes::EeScreensBuildGateFields) {
     // cbindgen:ignore
     use ee_sim::units::ghost_make::game::ee_units_ghost_create_gate;
     // SAFETY: the placement's live class; the world's live player
-    unsafe { ee_units_ghost_create_gate(0.0, gate.unit_class, r::g_player(gate.player as usize) as *mut c_void) }
+    ee_units_ghost_create_gate(0.0, gate.unit_class, r::g_player(gate.player as usize) as *mut c_void)
 }
 pub(crate) fn mf_gate_create_ghost(rec: usize) {
     // SAFETY: the call's live gate placement

@@ -17,7 +17,7 @@ pub fn set_velocity(cx: &mut EeUnitsComplexUnitFields, bc: f32, value: f32) {
 ///
 /// # Safety
 /// `unit` and its carriers are live complex units.
-pub unsafe fn ee_units_cu_outermost_carrier(unit: *mut EeCxxComplexUnit) -> *mut EeCxxComplexUnit {
+pub fn ee_units_cu_outermost_carrier(unit: *mut EeCxxComplexUnit) -> *mut EeCxxComplexUnit {
     if unit.is_null() {
         return unit;
     }

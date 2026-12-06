@@ -37,7 +37,7 @@ pub(crate) fn sr_fwd(op: i32, a: u64) -> Option<i64> {
 ///
 /// # Safety
 /// As the host's: `a` and `b` live units, classes or a transformation, as each statement names them.
-pub(crate) unsafe fn ub_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> Option<i64> {
+pub(crate) fn ub_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> Option<i64> {
     use crate::units::cu_body::game::ee_units_cu_body;
     use crate::units::eu_body::game::ee_units_eu_body;
     // SAFETY: the host's contract: each statement calls the member's Rust body on live objects, as its C++ did

@@ -30,7 +30,7 @@ impl<'t> Game<'t> {
     }
     fn host(&mut self, op: i32, a: i64, b: i64) -> i64 {
         // SAFETY: the C++ switch over the world's live objects
-        unsafe { (crate::host::game().ee_units_game_over_host)(op, a, b) }
+        (crate::host::game().ee_units_game_over_host)(op, a, b)
     }
 }
 

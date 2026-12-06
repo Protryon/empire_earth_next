@@ -385,15 +385,7 @@ pub mod game {
     ///
     /// # Safety
     /// `class` is a live `EEUnitClass`, `unit` a live `EEComplexUnit` (or NULL), on the simulation thread.
-    pub unsafe fn ee_units_uck_call(
-        what: i32,
-        class: *mut c_void,
-        unit: *mut c_void,
-        a: u64,
-        b: i64,
-        c: i64,
-        f: f32,
-    ) -> i64 {
+    pub fn ee_units_uck_call(what: i32, class: *mut c_void, unit: *mut c_void, a: u64, b: i64, c: i64, f: f32) -> i64 {
         call(what, [class as usize as u64, unit as usize as u64, a], [b, c], f)
     }
 }

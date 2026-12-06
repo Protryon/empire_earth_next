@@ -445,7 +445,7 @@ pub(crate) mod calls {
     pub(crate) fn world(which: i32, a: u64, b: u64) -> Option<u64> {
         use crate::units::dm_body::EE_UNITS_DM_DO_ADD_FOR_UNSEEN;
         // SAFETY: the objects are live ones the C++ gave
-        unsafe {
+        {
             match which {
                 21 => ee_units_cu_body(
                     crate::units::cu_cargo::EE_UNITS_CU_DO_ADD_BUILD_TARGET,

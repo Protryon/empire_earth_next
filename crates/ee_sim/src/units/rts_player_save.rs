@@ -171,7 +171,7 @@ impl PlayerSaveHost for FfiHost {
         // the player's parts and the file's primitives (player_save_members.rs); a unit's load through the C++'s
         let (major, minor) = (self.file.major, self.file.minor);
         // SAFETY: the live player's load or save over its open file, and the C++ callback with its own context
-        unsafe {
+        {
             #[cfg(not(test))]
             if let Some(r) = crate::units::player_save_members::rts_answer(op, self.player, io, self.file) {
                 return r;
@@ -199,7 +199,7 @@ fn player_of(rec: *mut EeUnitsRtsPlayerFields) -> u64 {
 ///
 /// # Safety
 /// `rec` points to the player's live record; `file` is its saved game's open `FSFile`; `f` is valid with `ctx`.
-pub unsafe fn ee_units_rts_player_load(
+pub fn ee_units_rts_player_load(
     ctx: *mut c_void,
     f: EeUnitsPlayerSaveFn,
     rec: *mut EeUnitsRtsPlayerFields,
@@ -215,7 +215,7 @@ pub unsafe fn ee_units_rts_player_load(
 ///
 /// # Safety
 /// As [`ee_units_rts_player_load`].
-pub unsafe fn ee_units_rts_player_save(
+pub fn ee_units_rts_player_save(
     ctx: *mut c_void,
     f: EeUnitsPlayerSaveFn,
     rec: *mut EeUnitsRtsPlayerFields,

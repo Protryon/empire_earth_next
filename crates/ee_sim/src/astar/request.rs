@@ -91,7 +91,7 @@ pub unsafe fn get<'a>(h: u64) -> &'a mut PathRequest {
 ///
 /// # Safety
 /// `h` a live request.
-pub unsafe fn record(h: u64) -> RequestRecord {
+pub fn record(h: u64) -> RequestRecord {
     record_of(h)
 }
 
@@ -99,7 +99,7 @@ pub unsafe fn record(h: u64) -> RequestRecord {
 ///
 /// # Safety
 /// `h` a live request.
-pub unsafe fn reference(h: u64) {
+pub fn reference(h: u64) {
     add_ref(h);
 }
 
@@ -107,7 +107,7 @@ pub unsafe fn reference(h: u64) {
 ///
 /// # Safety
 /// `h` a live request; not used after its last reference.
-pub unsafe fn dereference(h: u64) {
+pub fn dereference(h: u64) {
     release(h);
 }
 
@@ -213,7 +213,7 @@ fn after_load_last() {}
 ///
 /// # Safety
 /// `h` a live request.
-pub unsafe fn ee_path_request_dereference(h: *mut c_void) {
+pub fn ee_path_request_dereference(h: *mut c_void) {
     release(h as u64);
 }
 
@@ -221,7 +221,7 @@ pub unsafe fn ee_path_request_dereference(h: *mut c_void) {
 ///
 /// # Safety
 /// `h` a live request.
-pub unsafe fn ee_path_request_done(h: *const c_void) -> bool {
+pub fn ee_path_request_done(h: *const c_void) -> bool {
     with_request(h as u64, |q| q.r.done).unwrap_or(false)
 }
 
@@ -280,7 +280,7 @@ pub fn cancel(h: u64) {
 ///
 /// # Safety
 /// `h` a live request with the caller's reference.
-pub unsafe fn cancel_and_release(h: u64) {
+pub fn cancel_and_release(h: u64) {
     cancel(h);
     release(h);
 }
@@ -293,7 +293,7 @@ pub unsafe fn cancel_and_release(h: u64) {
 /// # Safety
 /// `unit` a live complex unit.
 #[cfg(not(test))]
-pub unsafe fn path_reachable(unit: u64, from: (i32, i32), to: (i32, i32)) -> bool {
+pub fn path_reachable(unit: u64, from: (i32, i32), to: (i32, i32)) -> bool {
     use crate::astar::pm_host::sub_sector_at;
     let (class, player) = {
         // SAFETY: the goal's calls run on the simulation thread, which holds the world

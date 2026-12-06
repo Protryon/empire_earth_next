@@ -1057,13 +1057,13 @@ fn args(a: &[i64], f: &[f32]) -> ([i64; 8], [f32; 8]) {
 /// `EEUnit::Reference()` on a unit (its head's counter; were EEContagionManager.cpp's `CgUnitReference`).
 pub(crate) fn unit_reference(u: P) {
     // SAFETY: the callers hand live units
-    unsafe { ee_sim::units::cu_fwd_view::unit_reference(u as u64) }
+    ee_sim::units::cu_fwd_view::unit_reference(u as u64)
 }
 
 /// `EEUnit::Dereference()` on a unit (the count down, or its `LastDereference`; were `CgUnitDereference`).
 pub(crate) fn unit_dereference(u: P) {
     // SAFETY: as `unit_reference`
-    unsafe { ee_sim::units::cu_fwd_view::unit_dereference(u as u64) }
+    ee_sim::units::cu_fwd_view::unit_dereference(u as u64)
 }
 
 /// `fputs(text, file)` on a C stream of the dumps (were `C11CgText`).

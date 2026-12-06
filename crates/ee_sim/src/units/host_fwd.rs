@@ -103,7 +103,7 @@ fn graphic_effect_fields_of(fx: u64) -> *const ee_data::tables::EeDataGraphicEff
 ///
 /// # Safety
 /// `player` is a live `EEPlayer*`.
-pub(crate) unsafe fn player_epoch(player: u64) -> i32 {
+pub(crate) fn player_epoch(player: u64) -> i32 {
     with_world_read(|t| player_view(t, player).and_then(|p| p.tech_tree()).map_or(0, |tt| tt.current_epoch() as i32))
 }
 
@@ -141,7 +141,7 @@ pub(crate) fn epoch_sound(epoch: i32, thunder: bool) -> u64 {
 ///
 /// # Safety
 /// `player` is a live `EEPlayer*`.
-pub unsafe fn player_class_media(player: u64, unit_type: i32, media_op: i32) {
+pub fn player_class_media(player: u64, unit_type: i32, media_op: i32) {
     let idx = unit_type as u32 as usize;
     let upg = crate::units::player_upgrades::at(player, idx);
     if upg != 0 {
@@ -154,7 +154,7 @@ pub unsafe fn player_class_media(player: u64, unit_type: i32, media_op: i32) {
 ///
 /// # Safety
 /// `upgrade` is a live `EEUnitClassUpgrade*`.
-pub(crate) unsafe fn upgrade_set_media(upgrade: u64, slot: usize, value: u64) {
+pub(crate) fn upgrade_set_media(upgrade: u64, slot: usize, value: u64) {
     // SAFETY: the caller's contract
     unsafe { (crate::host::game().ee_units_upgrade_call)(0, p(upgrade), slot as i32, p(value)) };
 }
@@ -327,7 +327,7 @@ pub(crate) unsafe fn set_unit_pm_model(unit: u64, model: *mut c_void) {
 ///
 /// # Safety
 /// `unit` is a live `EEComplexUnit*`.
-pub(crate) unsafe fn unit_pm_model(unit: u64) -> *mut c_void {
+pub(crate) fn unit_pm_model(unit: u64) -> *mut c_void {
     with_unit(unit, |u| u.physical_model.model as *mut c_void).unwrap_or(null_mut())
 }
 
@@ -351,7 +351,7 @@ pub(crate) fn set_unit_frame(unit: u64, frame: u32) {
 ///
 /// # Safety
 /// `unit` is a live `EEUnit*`.
-pub(crate) unsafe fn unit_model(unit: u64) -> u64 {
+pub(crate) fn unit_model(unit: u64) -> u64 {
     // SAFETY: the caller's contract
     unsafe {
         let complex = (*uf(unit)).mComplexUnit as u64;
@@ -510,7 +510,7 @@ pub(crate) fn graphic_effect(index: u32) -> u64 {
 ///
 /// # Safety
 /// `class` is a live gate `EEUnitClass*` and `unit` is a live `EEComplexUnit*`.
-pub(crate) unsafe fn last_linked(class: u64, unit: u64) -> u64 {
+pub(crate) fn last_linked(class: u64, unit: u64) -> u64 {
     // SAFETY: the caller's contract
     unsafe {
         crate::units::uc_rest::game::ee_units_uc_rest(
@@ -594,7 +594,7 @@ use crate::astar::cm_unit::PATH_NON_SPACE;
 ///
 /// # Safety
 /// `player` a live player, the preloading object live.
-pub(crate) unsafe fn preload_post(message: u32, player: u64, value: i32) {
+pub(crate) fn preload_post(message: u32, player: u64, value: i32) {
     let id = player_id_of(player) as i32;
     // SAFETY: the caller's contract
     unsafe {
@@ -692,7 +692,7 @@ pub(crate) fn map_size(b: i64) -> i64 {
 ///
 /// # Safety
 /// As the host's: `unit` a live `EEComplexUnit`, `a` the statement's object.
-pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
+pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     use crate::combat::cg_query::{cgq_capture_ignored, cgq_world, EE_COMBAT_XR_IGNORE, EE_COMBAT_XR_IS_IGNORED};
     use crate::combat::world as cw;
     use crate::units::cu_more::*;
@@ -1441,8 +1441,7 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
                 0
             }
             EE_UNITS_CUM_GROUND_POINT => {
-                let mut pt = [0.0f32; 3];
-                (crate::host::game().ee_units_map_ground_point)(0, f.as_ptr(), pt.as_mut_ptr());
+                let pt = (crate::host::game().ee_units_map_ground_point)(0, [f[0], f[1], f[2]]);
                 CUM_POINT.with(|cell| cell.set(pt));
                 0
             }
@@ -1538,7 +1537,7 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
 ///
 /// # Safety
 /// As the host's: `unit` a live `EEUnit`, `a` the statement's object.
-pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
+pub(crate) fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     // SAFETY: the host's contract: each statement on live objects, as its C++ did
     unsafe {
         let complex = (*uf(unit)).mComplexUnit as u64;
@@ -1791,7 +1790,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
 ///
 /// # Safety
 /// As the host's: live objects.
-pub(crate) unsafe fn sight(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 3]) -> Option<i64> {
+pub(crate) fn sight(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 3]) -> Option<i64> {
     use crate::units::dm_body::{game::ee_units_dm_body, EE_UNITS_DM_DO_TILE_HIDDEN, EE_UNITS_DM_DO_TILE_SHOWN};
     // SAFETY: the host's contract
     unsafe {
@@ -1862,7 +1861,7 @@ pub(crate) unsafe fn sight(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32
 ///
 /// # Safety
 /// As the hosts': live objects.
-pub(crate) unsafe fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
+pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     // SAFETY: the host's contract
     unsafe {
         Some(match op {
@@ -2030,7 +2029,7 @@ pub(crate) fn find_loaded_ghost(id: u32) -> u64 {
 ///
 /// # Safety
 /// As the host's: live objects.
-pub(crate) unsafe fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
+pub(crate) fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
     use crate::units::dm_body::*;
     // SAFETY: the host's contract
     unsafe {
@@ -2103,7 +2102,7 @@ thread_local! {
 ///
 /// # Safety
 /// As the host's: the ids name units of the world, the objects are live, on the simulation thread.
-pub(crate) unsafe fn uh_map(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> Option<i64> {
+pub(crate) fn uh_map(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> Option<i64> {
     use crate::units::goal_spec::resolve;
     use crate::units::uh_body::*;
     // SAFETY: the host's contract
@@ -2117,10 +2116,8 @@ pub(crate) unsafe fn uh_map(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f3
             EE_UNITS_UH_CLOSEST_TILE => {
                 let point = [f[0], f[1], 0.0];
                 UH_POINT.set(point);
-                let mut xy = [c as i32, d as i32];
-                let [x, y] = &mut xy;
-                let tile = (crate::host::game().ee_units_map_closest_tile)(0, point.as_ptr(), x, y);
-                UH_XY.set(xy);
+                let (tile, x, y) = (crate::host::game().ee_units_map_closest_tile)(0, point);
+                UH_XY.set([x, y]);
                 tile as i64
             }
             EE_UNITS_UH_X => UH_XY.get()[0] as i64,
@@ -2148,8 +2145,7 @@ pub(crate) unsafe fn uh_map(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f3
             }
             EE_UNITS_UH_GROUND_POINT => {
                 let input = [f[0], f[1], 0.0];
-                let mut pt = [0.0f32; 3];
-                (crate::host::game().ee_units_map_ground_point)(0, input.as_ptr(), pt.as_mut_ptr());
+                let pt = (crate::host::game().ee_units_map_ground_point)(0, input);
                 UH_GROUND.set(pt);
                 0
             }
@@ -2393,7 +2389,7 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
 ///
 /// # Safety
 /// As the host's: the handles live objects of the statement's kinds.
-pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32; 4]) -> Option<i64> {
+pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32; 4]) -> Option<i64> {
     use crate::units::uu_body::*;
     // SAFETY: the host's contract: each statement on live objects, as its C++ did
     unsafe {
@@ -2812,7 +2808,7 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
 ///
 /// # Safety
 /// As the host's: `unit` the searching complex unit, `a` the statement's object, `f` its floats.
-pub(crate) unsafe fn sr(op: i32, unit: u64, a: u64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
+pub(crate) fn sr(op: i32, unit: u64, a: u64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     use crate::units::uu_search::*;
     // SAFETY: the host's contract: each statement on live objects, as its C++ did
     unsafe {
@@ -2943,7 +2939,7 @@ pub(crate) unsafe fn sr(op: i32, unit: u64, a: u64, c: i64, f: &mut [f32; 4]) ->
 ///
 /// # Safety
 /// As the host's: the handles live objects of the question's kinds.
-pub(crate) unsafe fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f32) -> Option<u64> {
+pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f32) -> Option<u64> {
     // SAFETY: the host's contract: each statement on live objects, as its C++ did
     unsafe {
         let body = |what: i32, u: u64, p1: i64, p2: i64, p3: i64| {
@@ -3160,7 +3156,7 @@ pub(crate) unsafe fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32
 ///
 /// # Safety
 /// `unit` is a live `EEUnit*` and `out` has 6 floats.
-pub(crate) unsafe fn uu_spot(which: i32, unit: u64, out: &mut [f32; 6]) -> Option<i32> {
+pub(crate) fn uu_spot(which: i32, unit: u64, out: &mut [f32; 6]) -> Option<i32> {
     // SAFETY: the host's contract
     unsafe {
         Some(match which {
@@ -3244,7 +3240,7 @@ pub(crate) unsafe fn uu_spot(which: i32, unit: u64, out: &mut [f32; 6]) -> Optio
 ///
 /// # Safety
 /// As the host's: the handles live objects of the statement's kinds.
-pub(crate) unsafe fn lf(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> Option<i64> {
+pub(crate) fn lf(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> Option<i64> {
     use crate::units::uu_fill::*;
     use crate::units::uu_line::*;
     // SAFETY: the host's contract

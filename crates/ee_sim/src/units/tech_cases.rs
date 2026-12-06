@@ -111,7 +111,7 @@ fn class_table(i: i64) -> Option<usize> {
 /// `tree->Research(id, unit)`.
 fn research(t: usize, id: i64, unit: usize) {
     // SAFETY: a live tree
-    unsafe { to::walk_tree(t, EeTechTreeOp::Research, id as i32, 0, unit) };
+    to::walk_tree(t, EeTechTreeOp::Research, id as i32, 0, unit);
 }
 
 /// The complex unit host's statement `op` (EEComplexUnit.cpp `ee_units_cu_host`).

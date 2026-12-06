@@ -191,15 +191,13 @@ fn action(action: CheatAction, player: u32) {
         CheatAction::Heal => each_unit(pl, |u| {
             if uf(u).mHitPoints > 0 {
                 // SAFETY: a live unit
-                unsafe {
-                    ee_sim::units::eu_body::game::ee_units_eu_body(
-                        ee_sim::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS,
-                        u as *mut c_void,
-                        stats(u).mMaxHitPoints as i64,
-                        0,
-                        0,
-                    )
-                };
+                ee_sim::units::eu_body::game::ee_units_eu_body(
+                    ee_sim::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS,
+                    u as *mut c_void,
+                    stats(u).mMaxHitPoints as i64,
+                    0,
+                    0,
+                );
             }
         }),
         CheatAction::Refuel => each_unit(pl, |u| {
@@ -232,13 +230,11 @@ fn action(action: CheatAction, player: u32) {
         }
         CheatAction::AddResource(resource, amount) => {
             // SAFETY: a live player
-            unsafe {
-                ee_sim::units::player_kind::ee_units_player_add_resource(
-                    pl as *mut std::ffi::c_void,
-                    resource as i32,
-                    amount as i32,
-                )
-            };
+            ee_sim::units::player_kind::ee_units_player_add_resource(
+                pl as *mut std::ffi::c_void,
+                resource as i32,
+                amount as i32,
+            );
         }
         CheatAction::ClearResource(resource) => {
             // SAFETY: the player's record

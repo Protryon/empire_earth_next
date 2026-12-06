@@ -211,7 +211,7 @@ pub mod game {
     /// # Safety
     /// `unit` is a live `EEUnit` (or `EEComplexUnit`, its kind set); the arguments are what the call's C++ member
     /// takes.
-    pub unsafe fn ee_units_unit_call(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64 {
+    pub fn ee_units_unit_call(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64 {
         call(what, unit as usize as u64, [a, b, c, d])
     }
 }

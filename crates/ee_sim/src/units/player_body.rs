@@ -1192,7 +1192,7 @@ pub mod game {
     ///
     /// # Safety
     /// `player` a live player; `a` the member's object where it takes one; `swaps` `n` pairs.
-    pub unsafe fn ee_units_player_body(player: *mut c_void, what: u32, a: u64, b: i64, c: i64, f: f32) -> i64 {
+    pub fn ee_units_player_body(player: *mut c_void, what: u32, a: u64, b: i64, c: i64, f: f32) -> i64 {
         run_body(player as u64, what, (a, b, c), f)
     }
 

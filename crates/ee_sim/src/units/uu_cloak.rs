@@ -468,7 +468,7 @@ pub mod game {
         fn ck(&mut self, op: i32, a: u64, c: i64, d: i64, f: &mut [f32; 4]) -> i64 {
             // SAFETY: the body runs inside the C++ function that handed over its live objects (the plain record
             // reads and stores first: cu_view.rs; the world calls are the sight host's, EEComplexUnit.cpp)
-            unsafe {
+            {
                 match op {
                     EE_UNITS_CK_CREATE_CLOAK => {
                         // the handle the effect manager writes is the kept one (in f[0]'s bytes)
@@ -534,7 +534,7 @@ pub mod game {
     ///
     /// # Safety
     /// The objects are live game objects.
-    pub unsafe fn ee_units_ck_body(what: i32, a: u64, b: u64, c: i64, d: i64) -> i64 {
+    pub fn ee_units_ck_body(what: i32, a: u64, b: u64, c: i64, d: i64) -> i64 {
         run(&mut Game, what, a, b, c, d)
     }
 }

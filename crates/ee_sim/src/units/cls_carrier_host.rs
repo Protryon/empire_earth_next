@@ -122,18 +122,16 @@ impl CarrierHost for ClsGame {
         scratch.m[1][3] = p.y;
         scratch.m[2][3] = p.z;
         // SAFETY: the member's entry point on the live unit, with the transformation and its x and y
-        unsafe {
-            crate::units::u12a_small::game::ee_units_cu_tiny(
-                crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_TRANSFORMATION,
-                unit as usize as *mut std::os::raw::c_void,
-                (&scratch as *const GeTransformation).cast(),
-                1,
-                0,
-                scratch.m[0][3],
-                scratch.m[1][3],
-                0.0,
-            )
-        };
+        crate::units::u12a_small::game::ee_units_cu_tiny(
+            crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_TRANSFORMATION,
+            unit as usize as *mut std::os::raw::c_void,
+            (&scratch as *const GeTransformation).cast(),
+            1,
+            0,
+            scratch.m[0][3],
+            scratch.m[1][3],
+            0.0,
+        );
     }
     fn set_scale(&mut self, unit: u64, s: f32) {
         self.cr(EE_UNITS_CLS_CR_SET_SCALE, unit, 0, 0, 0, Ge3DPoint::default(), s);

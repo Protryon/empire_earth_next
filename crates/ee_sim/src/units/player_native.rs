@@ -59,7 +59,7 @@ fn town_parts(t: u64) -> (*mut c_void, *mut c_void, *mut crate::cp::town::EeTown
 ///
 /// # Safety
 /// `p` is a live player.
-pub unsafe fn restart_towns(p: u64) {
+pub fn restart_towns(p: u64) {
     use crate::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_TOWNS};
     let n = player_op(p, EE_UNITS_LISTS_TOWNS, ListOp::Len) as usize;
     for i in (0..n).rev() {
@@ -125,7 +125,7 @@ fn node(n: u64) -> *mut crate::tech::nodes::EeTechNodeFields {
 ///
 /// # Safety
 /// `p` is a live `EEPlayer` and `a`, `b`, `c` the operation's live objects and values, as the C++ host takes them.
-pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
+pub fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     if !crate::world::game_hooks::is_installed() {
         return None;
     }
@@ -1343,12 +1343,7 @@ pub unsafe fn player(
 ///
 /// # Safety
 /// As [`body`]; `io` the operation's operands (`io.i` a unit of the player, 0 for none).
-pub unsafe fn tick(
-    op: i32,
-    p: u64,
-    index: u32,
-    io: &mut crate::units::player_save::EeUnitsPlayerSaveIo,
-) -> Option<i32> {
+pub fn tick(op: i32, p: u64, index: u32, io: &mut crate::units::player_save::EeUnitsPlayerSaveIo) -> Option<i32> {
     use crate::units::player_rest::{game::ee_units_player_rest, EE_UNITS_PLAYER_REST_UPDATE_AIR_TRAFFIC};
     use crate::units::player_tick::*;
     use crate::world::{PlayerView, WorldRead};
@@ -1481,7 +1476,7 @@ pub unsafe fn tick(
 ///
 /// # Safety
 /// As [`body`]; `io` the operation's operands.
-pub unsafe fn save(
+pub fn save(
     op: i32,
     p: u64,
     index: u32,

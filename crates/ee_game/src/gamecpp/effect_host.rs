@@ -572,7 +572,7 @@ pub fn ee_gamecpp_fx_icons_selected(ask: *mut c_void) -> bool {
     let group = pobj(crate::gamecpp::gameops_direct::un_player(cx, &[], &[]) as usize).mActiveGroup as P;
     let has = |kind: i64| {
         // SAFETY: a live group
-        unsafe { ee_sim::units::group_host::ee_units_group_get(group as *mut _, 1, kind) != 0 }
+        ee_sim::units::group_host::ee_units_group_get(group as *mut _, 1, kind) != 0
     };
     let mut selected = if group != 0 { has(kind as i64) } else { false };
     if group != 0 && (kind == FX_TYPE_TOWN_CENTER || kind == FX_TYPE_CAPITOL) && (has(0x23) || has(0x29)) {
@@ -972,7 +972,7 @@ pub(crate) fn batch_draw(which: u32, count: u32, texture: *mut c_void) -> i32 {
 // ---- the battlefield decals' entry points
 
 /// Up to N shell-hole decals of the unit's class around a point (ambient effects on; ee_gfx effect_placement.rs).
-pub extern "C" fn ee_gamecpp_fx_place_impact_decal(cx: *mut c_void, at: *const Ge3DPoint) {
+pub fn ee_gamecpp_fx_place_impact_decal(cx: *mut c_void, at: *const Ge3DPoint) {
     if !super::global_objects::with_pref(|p| p.mDisplayBattlefieldAmbients) {
         return;
     }
@@ -985,7 +985,7 @@ pub extern "C" fn ee_gamecpp_fx_place_impact_decal(cx: *mut c_void, at: *const G
 
 /// The unit class's blood-stain decal under the unit if ambient effects and blood are on (moved forward along the
 /// heading for giraffes and horses).
-pub extern "C" fn ee_gamecpp_fx_place_track_decal(cx: *mut c_void) {
+pub fn ee_gamecpp_fx_place_track_decal(cx: *mut c_void) {
     let cx = cx as P;
     if !super::global_objects::with_pref(|p| p.mDisplayBattlefieldAmbients && p.mShowBlood) {
         return;

@@ -351,7 +351,7 @@ impl MoveHost for ClsGame {
         let from = tile_of(unit);
         let map = crate::units::host_fwd::world_map();
         // SAFETY: as above
-        let (_, path) = unsafe {
+        let (_, path) = {
             crate::astar::pm_entry::find_bounded_path(
                 unit,
                 map,

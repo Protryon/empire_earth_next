@@ -236,7 +236,7 @@ pub(crate) fn tile_doppelgangers<'a>(t: P) -> &'a [P] {
 ///
 /// # Safety
 /// `tile` is a live `Tile*` from `map_new_tiles`.
-pub unsafe extern "C" fn ee_gamecpp_tile_add_doppelganger(tile: *mut c_void, dop: *mut c_void) {
+pub unsafe fn ee_gamecpp_tile_add_doppelganger(tile: *mut c_void, dop: *mut c_void) {
     if !tile.is_null() {
         (*(tile as *mut ee_sim::world::Tile)).add_doppelganger(dop as P);
     }
@@ -341,7 +341,7 @@ fn make_regions(m: P) {
 }
 
 /// `ClearU1955DC` (0x1225ef): the continent outlines' runs emptied (EESelectedGroup::ShowSelectionAreas).
-pub extern "C" fn ee_gamecpp_map_clear_runs(map: *mut c_void) {
+pub fn ee_gamecpp_map_clear_runs(map: *mut c_void) {
     map_mut(map as P).tile_runs.clear();
 }
 
@@ -351,7 +351,7 @@ pub extern "C" fn ee_gamecpp_map_clear_runs(map: *mut c_void) {
 ///
 /// # Safety
 /// `areas` and `continents` hold `count` entries.
-pub unsafe extern "C" fn ee_gamecpp_map_area_outlines(
+pub unsafe fn ee_gamecpp_map_area_outlines(
     map: *mut c_void,
     areas: *const c_void,
     continents: *const u16,
@@ -434,7 +434,7 @@ pub fn ee_gamecpp_map_tile_count(map: *mut c_void) -> u32 {
 }
 
 /// EEMap::PlaceUnitOnGround: a placed unit dropped onto the ground at its position (camera objects excluded).
-pub extern "C" fn ee_gamecpp_map_place_on_ground(unit: *mut c_void) {
+pub fn ee_gamecpp_map_place_on_ground(unit: *mut c_void) {
     let cx = unit as P;
     if crate::gamecpp::gameops_direct::un_tile_node(cx, &[], &[]) as usize == 0 {
         return;
@@ -528,7 +528,7 @@ pub fn ee_gamecpp_map_tile_at(map: *mut c_void, at: *const Ge2DPoint, x: *mut i3
 }
 
 /// EEMap::GetTileLocation: the ground point at a tile's centre; false without the tile.
-pub extern "C" fn ee_gamecpp_map_tile_location(map: *mut c_void, x: i32, y: i32, out: *mut Ge3DPoint) -> bool {
+pub fn ee_gamecpp_map_tile_location(map: *mut c_void, x: i32, y: i32, out: *mut Ge3DPoint) -> bool {
     let m = map as P;
     if super::map::map_tile(m, x as i64, y as i64) == 0 {
         return false;
@@ -558,14 +558,14 @@ fn slope(m: P, t: &GeTransformation, offset: GeVector, back: GeVector, kind: u32
 }
 
 /// EEMap::GetTerrainPitch: from the ground heights 0.65 ahead of and behind the location.
-pub extern "C" fn ee_gamecpp_map_terrain_pitch(map: *mut c_void, t: *const GeTransformation) -> f32 {
+pub fn ee_gamecpp_map_terrain_pitch(map: *mut c_void, t: *const GeTransformation) -> f32 {
     // SAFETY: the caller's transformation
     let t = unsafe { &*t };
     slope(map as P, t, GeVector::new(0.0, 0.65, 0.0), GeVector::new(0.0, -0.65, 0.0), 0)
 }
 
 /// EEMap::GetTerrainRoll: from the ground heights 0.65 to either side of the location.
-pub extern "C" fn ee_gamecpp_map_terrain_roll(map: *mut c_void, t: *const GeTransformation) -> f32 {
+pub fn ee_gamecpp_map_terrain_roll(map: *mut c_void, t: *const GeTransformation) -> f32 {
     // SAFETY: the caller's transformation
     let t = unsafe { &*t };
     slope(map as P, t, GeVector::new(0.65, 0.0, 0.0), GeVector::new(-0.65, 0.0, 0.0), 1)
@@ -585,9 +585,7 @@ pub fn ee_gamecpp_map_sight_pass(map: *mut c_void, pass: u32, player: *mut c_voi
             let player = crate::gamecpp::records::g_player(i) as *mut c_void;
             // SAFETY: a live player of the world, on the simulation thread
             #[cfg(not(test))]
-            unsafe {
-                sys::ee_units_dm_body(ee_sim::units::dm_body::EE_UNITS_DM_DO_UNREGISTER_PLAYER, player, 0, 0, 0)
-            };
+            sys::ee_units_dm_body(ee_sim::units::dm_body::EE_UNITS_DM_DO_UNREGISTER_PLAYER, player, 0, 0, 0);
             #[cfg(test)]
             let _ = player;
         }

@@ -465,7 +465,7 @@ pub(crate) fn civh_recompute_area_effects(player: i32) {
     use ee_sim::units::uu_body::game::ee_units_ub_body;
     use ee_sim::units::uu_body::EE_UNITS_UB_DO_RECOMPUTE_AREA_EFFECTS;
     // SAFETY: the world's live player, on the simulation thread
-    unsafe { ee_units_ub_body(EE_UNITS_UB_DO_RECOMPUTE_AREA_EFFECTS, player_handle(player as i64) as u64, 0, 0, 0, 0) };
+    ee_units_ub_body(EE_UNITS_UB_DO_RECOMPUTE_AREA_EFFECTS, player_handle(player as i64) as u64, 0, 0, 0, 0);
 }
 
 /// `ee_units_lists_add(gWorld.mPlayers[player]->mLists, EE_UNITS_LISTS_MEDIA, sound)` (an `EESoundObject*` is its
@@ -1153,9 +1153,7 @@ fn player_tree(player: i32) -> usize {
 pub(crate) fn civh_research(player: i32, kind: i64) {
     use ee_sim::tech::nodes::EeTechTreeOp;
     // SAFETY: the player's live tree
-    unsafe {
-        ee_sim::tech::tree_objects::walk_tree(player_tree(player), EeTechTreeOp::Research, kind as i32 as i32, 0, 0)
-    };
+    ee_sim::tech::tree_objects::walk_tree(player_tree(player), EeTechTreeOp::Research, kind as i32 as i32, 0, 0);
 }
 
 /// `tree->Get(id)`.
@@ -1192,16 +1190,14 @@ pub(crate) fn aeh_tech_node(player: i32, t: usize) -> usize {
 /// `gWorld.mPlayers[player]->...` through the player body (ee_sim player_body.rs `EE_UNITS_PLAYER_DO_*`).
 fn player_do(player: i32, what: u32, a: u64, b: i64, f: f32) {
     // SAFETY: a live player of the world's table
-    unsafe {
-        ee_sim::units::player_body::game::ee_units_player_body(
-            player_handle(player as i64) as *mut c_void,
-            what,
-            a,
-            b,
-            0,
-            f,
-        )
-    };
+    ee_sim::units::player_body::game::ee_units_player_body(
+        player_handle(player as i64) as *mut c_void,
+        what,
+        a,
+        b,
+        0,
+        f,
+    );
 }
 
 /// `gWorld.mPlayers[player]->PulseSight(false, radius, kind)`.

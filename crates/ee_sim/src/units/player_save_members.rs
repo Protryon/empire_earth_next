@@ -33,7 +33,7 @@ mod game_calls {
 ///
 /// # Safety
 /// `file` is a live `FSFile`; `io` a live record.
-pub unsafe extern "C" fn file_primitive(file: *mut c_void, op: i32, _: u32, io: *mut EeUnitsPlayerSaveIo) -> i32 {
+pub unsafe fn file_primitive(file: *mut c_void, op: i32, _: u32, io: *mut EeUnitsPlayerSaveIo) -> i32 {
     // SAFETY: the caller's contract
     unsafe { crate::units::save_prim::game::ee_units_save_primitive(file, op, io) }
 }
@@ -171,7 +171,7 @@ pub unsafe fn answer(
 ///
 /// # Safety
 /// `p` is the live player being loaded or saved; `file` its saved game's open file.
-pub unsafe fn rts_answer(op: i32, p: u64, io: &mut EeUnitsPlayerSaveIo, file: SaveFile) -> Option<i32> {
+pub fn rts_answer(op: i32, p: u64, io: &mut EeUnitsPlayerSaveIo, file: SaveFile) -> Option<i32> {
     let (f, pv) = (file.file as *mut c_void, p as usize as *mut c_void);
     // SAFETY (every arm): the caller's contract; the members are the live player's
     unsafe {

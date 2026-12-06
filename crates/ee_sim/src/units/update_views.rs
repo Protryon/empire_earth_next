@@ -157,7 +157,7 @@ impl UpdateHost for ViewUpdateHost<'_> {
             // `EEUpdateClass(ctx)->mPhysicsModel->Step(unit)` (pm.rs), noted first as the C++ act host noted it
             crate::units::notes::host_op(code, EE_UNITS_ACT_RELEASE_HEAL_EFFECT, a, b);
             // SAFETY: the update's live class and unit
-            unsafe { crate::units::pm::step_of_class(self.host.class, self.unit) };
+            crate::units::pm::step_of_class(self.host.class, self.unit);
             return 0;
         }
         #[cfg(not(test))]
@@ -172,7 +172,7 @@ impl UpdateHost for ViewUpdateHost<'_> {
             EE_UNITS_ACT_HERD_ATTACK_BACK | EE_UNITS_ACT_HERD_UNIT_HIT => {
                 crate::units::notes::host_op(code, EE_UNITS_ACT_RELEASE_HEAL_EFFECT, a, b);
                 // SAFETY: the update's live complex unit, in a herd (actions.rs `base`)
-                unsafe { crate::cp::herd_game::unit_herd_act(self.unit, code == EE_UNITS_ACT_HERD_ATTACK_BACK) };
+                crate::cp::herd_game::unit_herd_act(self.unit, code == EE_UNITS_ACT_HERD_ATTACK_BACK);
                 return 0;
             }
             _ => {}

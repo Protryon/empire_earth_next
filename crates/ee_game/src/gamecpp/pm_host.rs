@@ -40,7 +40,7 @@ fn effects() -> *mut EeGfxEffectManager {
 }
 
 /// The collision period (`gCollisionPeriod`, flags 0) or the world's collision detection flags (the tick's).
-pub extern "C" fn ee_units_pm_host_collision(flags: u8) -> u32 {
+pub fn ee_units_pm_host_collision(flags: u8) -> u32 {
     if flags != 0 {
         rec::g_fields().mCollisionDetectionFlags as u32
     } else {
@@ -49,22 +49,21 @@ pub extern "C" fn ee_units_pm_host_collision(flags: u8) -> u32 {
 }
 
 /// `gWorld.mMap->IsEdgeTile(x, y)`.
-pub extern "C" fn ee_units_pm_host_is_edge_tile(x: i32, y: i32) -> u8 {
+pub fn ee_units_pm_host_is_edge_tile(x: i32, y: i32) -> u8 {
     let m = rec::world_map_rts();
     let (x, y) = (x as i32, y as i32);
     u8::from(x + y == m.mL195608 || y - x == m.mL195610 || x + y == m.mL19560C || x - y == m.mL195610)
 }
 
 /// `gWorld.mMap->GetGroundPoint(GE3DPoint(x, y, z), out)`.
-pub extern "C" fn ee_units_pm_host_ground_point(x: f32, y: f32, z: f32, out: *mut f32) {
+pub fn ee_units_pm_host_ground_point(x: f32, y: f32, z: f32) -> [f32; 3] {
     let p = map::world_ground_point(&Ge3DPoint { x, y, z });
-    // SAFETY: the caller's three floats
-    unsafe { std::ptr::copy_nonoverlapping([p.x, p.y, p.z].as_ptr(), out, 3) }
+    [p.x, p.y, p.z]
 }
 
 /// `gWorld.mMap->GetTerrainRoll(m)` (roll) or `GetTerrainPitch(m)`.
-pub extern "C" fn ee_units_pm_host_terrain_tilt(m: *const f32, roll: u8) -> f32 {
-    let t = m as *const GeTransformation;
+pub fn ee_units_pm_host_terrain_tilt(m: &[f32; 16], roll: u8) -> f32 {
+    let t = m.as_ptr() as *const GeTransformation;
     let world_map = map::world_map() as *mut c_void;
     if roll != 0 {
         map::ee_gamecpp_map_terrain_roll(world_map, t)
@@ -74,7 +73,7 @@ pub extern "C" fn ee_units_pm_host_terrain_tilt(m: *const f32, roll: u8) -> f32 
 }
 
 /// The terrain mesh's left, right, front and back planes (`which` 0..3; each its point and normal: six floats).
-pub extern "C" fn ee_units_pm_host_edge_plane(which: i32) -> *const f32 {
+pub fn ee_units_pm_host_edge_plane(which: i32) -> *const f32 {
     // GetLeftPlane, GetRightPlane, GetFrontPlane, GetBackPlane: the mesh's planes 2, 3, 0, 1
     let plane = match which {
         0 => 2,
@@ -87,7 +86,7 @@ pub extern "C" fn ee_units_pm_host_edge_plane(which: i32) -> *const f32 {
 }
 
 /// The terrain mesh: its tile at the point's floors is valid (`which` 0: 1.0 or 0.0), its height at the point.
-pub extern "C" fn ee_units_pm_host_mesh(which: i32, x: f32, y: f32) -> f32 {
+pub fn ee_units_pm_host_mesh(which: i32, x: f32, y: f32) -> f32 {
     let mesh = rast::world_mesh();
     // SAFETY: the world's live mesh
     unsafe {
@@ -106,8 +105,8 @@ pub extern "C" fn ee_units_pm_host_mesh(which: i32, x: f32, y: f32) -> f32 {
 
 /// The effects (`which`): 0 the class's splash placed at the point, 1 its death effect on the unit, 2 the impact
 /// decal, 3 the land ripple at the point.
-pub extern "C" fn ee_units_pm_host_effect(which: i32, obj: u64, point: *mut f32) {
-    let at = point as *const Ge3DPoint;
+pub fn ee_units_pm_host_effect(which: i32, obj: u64, point: &[f32; 3]) {
+    let at = point.as_ptr() as *const Ge3DPoint;
     let class_effect =
         |i: usize| with_unit(obj, |u| u.class().map_or(0, |c| c.effect_handle(i))) as usize as *mut c_void;
     match which {
@@ -148,25 +147,36 @@ fn carrier_tags(unit: u64) -> *const EeGfxTagList {
 /// The carrier's tag points (`which`): 0 the unit's tag point list (`of` the unit), 1 the list's count (`of` the
 /// list), 2 `EETagPointList::Scale(m, unit->mStats->GetScale())`, 3 the unit's tag point `index` at its frame through
 /// `m` into `out`.
-pub extern "C" fn ee_units_pm_host_carrier(which: i32, of: u64, index: i32, m: *mut f32, out: *mut f32) -> u64 {
+pub fn ee_units_pm_host_carrier(
+    which: i32,
+    of: u64,
+    index: i32,
+    m: Option<&mut [f32; 16]>,
+    out: Option<&mut [f32; 3]>,
+) -> u64 {
     match which {
         0 => carrier_tags(of) as u64,
         // SAFETY: a live tag list
         1 => unsafe { (*(core::ptr::with_exposed_provenance::<EeGfxTagList>(of as usize))).len as u64 },
         2 => {
             let scale = with_unit(of, |u| u.stats().map_or(0.0, |s| s.scale()));
-            // SAFETY: the caller's transformation
-            unsafe { ee_gfx_tags_scale(m as *mut GeTransformation, scale) };
+            if let Some(m) = m {
+                // SAFETY: `[f32; 16]` has the exact same layout as `GeTransformation`
+                let t = unsafe { &mut *(m.as_mut_ptr() as *mut GeTransformation) };
+                ee_gfx_tags_scale(t, scale);
+            }
             0
         }
         _ => {
             let tags = carrier_tags(of);
+            let m_ptr = m.map_or(std::ptr::null(), |m| m.as_ptr() as *const GeTransformation);
+            let out_ptr = out.map_or(std::ptr::null_mut(), |o| o.as_mut_ptr() as *mut Ge3DPoint);
             // SAFETY: the live unit's frame, its model's live tag list and point (the index is in range, as the C++
             // subscript), the caller's transformation and point
             unsafe {
                 let frame = (*(of as *const ee_sim::world::unit::Unit)).physical_model.frame;
                 let point: *const EeGfxTagPoint = *(*tags).points.add(index as usize);
-                ee_gfx_tag_point(point, frame, m as *const GeTransformation, std::ptr::null(), out as *mut Ge3DPoint);
+                ee_gfx_tag_point(point, frame, m_ptr, std::ptr::null(), out_ptr);
             }
             0
         }

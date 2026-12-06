@@ -77,7 +77,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// `text` is a live `UWideString`.
-    pub(crate) unsafe fn append(text: u64, s: &str) {
+    pub(crate) fn append(text: u64, s: &str) {
         let s = std::ffi::CString::new(s).unwrap_or_default();
         // SAFETY: the caller's contract
         unsafe {

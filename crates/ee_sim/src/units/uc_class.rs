@@ -327,7 +327,7 @@ pub mod game {
     ///
     /// # Safety
     /// `class` is the `EEUnitClass` under construction (or NULL), `record` its live record, on the main thread.
-    pub unsafe fn ee_units_uc_class(what: i32, class: *mut c_void, record: *mut c_void, b: i64, model: *mut c_void) {
+    pub fn ee_units_uc_class(what: i32, class: *mut c_void, record: *mut c_void, b: i64, model: *mut c_void) {
         let (class, record) = (class as usize as u64, record as usize as u64);
         match what {
             EE_UNITS_UC_DO_CONSTRUCT => construct(&mut GameK, class, record, b as i32, model as usize as u64),

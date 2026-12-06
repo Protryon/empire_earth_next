@@ -210,7 +210,7 @@ pub(crate) fn ag_plain(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
             let class = crate::units::rec::with_unit(a, |u| u.unit.mUnitClass as u64)?;
             let w = crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
             // SAFETY: the member's call on the live unit and its class
-            unsafe { crate::units::uck_kinds::game::ee_units_uck_call(w, p(class), p(a), 0, 0, 0, 0.0) };
+            crate::units::uck_kinds::game::ee_units_uck_call(w, p(class), p(a), 0, 0, 0, 0.0);
             0
         }
         EE_UNITS_AG_POWER => crate::units::rec::with_unit(a, |u| u.complex.mPower as i64)?,

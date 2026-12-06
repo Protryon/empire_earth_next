@@ -1040,7 +1040,7 @@ pub mod game {
     ///
     /// # Safety
     /// `player` a live player; `a` the member's object where it takes one.
-    pub unsafe fn ee_units_player_rest(player: *mut c_void, what: u32, a: u64, b: i64, c: i64) -> i64 {
+    pub fn ee_units_player_rest(player: *mut c_void, what: u32, a: u64, b: i64, c: i64) -> i64 {
         run_rest(player as u64, what, (a, b, c))
     }
 }

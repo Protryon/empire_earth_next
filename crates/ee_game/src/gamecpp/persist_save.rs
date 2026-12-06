@@ -1028,15 +1028,13 @@ fn restore_players(st: P, helper: P) -> i64 {
                     super::state::loaded_push(pl);
                     for j in 0..super::state::players_len() {
                         // SAFETY: two live players (EEPlayer::RemoveAlly)
-                        unsafe {
-                            ee_sim::units::player_rest::game::ee_units_player_rest(
-                                super::state::player(j) as *mut c_void,
-                                ee_sim::units::player_rest::EE_UNITS_PLAYER_REST_REMOVE_ALLY,
-                                pl as u64,
-                                0,
-                                0,
-                            )
-                        };
+                        ee_sim::units::player_rest::game::ee_units_player_rest(
+                            super::state::player(j) as *mut c_void,
+                            ee_sim::units::player_rest::EE_UNITS_PLAYER_REST_REMOVE_ALLY,
+                            pl as u64,
+                            0,
+                            0,
+                        );
                     }
                     let options = crate::gamecpp::records::state_options_ptr(st);
                     // SAFETY: the slot's plain members (the original copies the slot, sets the type, copies it back)

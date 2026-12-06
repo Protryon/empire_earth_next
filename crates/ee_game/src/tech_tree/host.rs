@@ -114,7 +114,7 @@ fn media(player: P, what: i32, id: i32, load: bool) {
         EE_TECH_MEDIA_EPOCH => {
             // the player's EpochMediaLoaded / EpochMediaUnloaded (a computer player's only)
             // SAFETY: a live player
-            unsafe { ee_sim::units::player_kind::ee_units_player_epoch_media(player as *mut c_void, id as i32, load) };
+            ee_sim::units::player_kind::ee_units_player_epoch_media(player as *mut c_void, id as i32, load);
             return;
         }
         EE_TECH_MEDIA_SLEEP => {
@@ -271,11 +271,9 @@ pub unsafe extern "C" fn ee_gamecpp_tech_host(tree: *mut c_void, op: i32, io: *m
             let player = tree_player(tree);
             if player != 0 {
                 // SAFETY: a live player
-                unsafe {
-                    ee_sim::units::player_kind::ee_units_player_epoch_reached(player as *mut c_void, v[0] as i32)
-                };
+                ee_sim::units::player_kind::ee_units_player_epoch_reached(player as *mut c_void, v[0] as i32);
                 // SAFETY: as above (`mSavedGroups.Reset(0x13, 1)`)
-                unsafe { ee_sim::units::player_stats::player_record(player as u64, 1, TK_STAT_EPOCHS, 1) };
+                ee_sim::units::player_stats::player_record(player as u64, 1, TK_STAT_EPOCHS, 1);
             }
         }
         EE_TECH_HOST_STATISTIC => {
@@ -283,7 +281,7 @@ pub unsafe extern "C" fn ee_gamecpp_tech_host(tree: *mut c_void, op: i32, io: *m
             let player = if v[0] == 1 { tree_player(tree) } else { load::player_pointer(tree) };
             let (what, value) = if v[0] == 2 { (0, v[2] as i64) } else { (1, 1) };
             // SAFETY: the tree's live player
-            unsafe { ee_sim::units::player_stats::player_record(player as u64, what, v[1] as i64, value) };
+            ee_sim::units::player_stats::player_record(player as u64, what, v[1] as i64, value);
         }
         EE_TECH_HOST_UNLOAD_UNIT_MEDIA => {
             let player = tree_player(tree);
@@ -602,7 +600,7 @@ pub fn ee_gamecpp_tech_cost_string(node: *mut c_void, unit_class: i32, scale: f3
 }
 
 /// EETechTree::GetPlayer: the tree's player, by its index when no player pointer is set.
-pub extern "C" fn ee_gamecpp_tech_tree_player(tree: *mut c_void) -> *mut c_void {
+pub fn ee_gamecpp_tech_tree_player(tree: *mut c_void) -> *mut c_void {
     tree_player(tree as P) as *mut c_void
 }
 

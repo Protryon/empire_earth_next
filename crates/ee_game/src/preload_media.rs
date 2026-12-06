@@ -1173,11 +1173,7 @@ pub fn ee_preload_delete_media_table() {
 /// # Safety
 /// `object` is a live `EEGraphicObject`; `index` is writable.
 #[allow(clippy::unnecessary_cast)]
-pub unsafe extern "C" fn ee_preload_find_turret_part(
-    object: *mut c_void,
-    model: *const c_void,
-    index: *mut u32,
-) -> i32 {
+pub unsafe fn ee_preload_find_turret_part(object: *mut c_void, model: *const c_void, index: *mut u32) -> i32 {
     let mut found = 0;
     let result = find_turret_part(object as P, model as P, &mut found);
     if result == 0 {
@@ -1282,7 +1278,7 @@ pub(crate) fn sound_sample_id(sound: usize) -> u32 {
 
 /// # Safety
 /// `media` is a live `EEMedia` of a registered kind.
-pub unsafe extern "C" fn ee_media_load(media: *mut c_void, load: bool) -> i32 {
+pub unsafe fn ee_media_load(media: *mut c_void, load: bool) -> i32 {
     use core::mem::offset_of;
     // SAFETY: the caller's live object: its kind first
     let kind = unsafe { *(media as *const usize) };

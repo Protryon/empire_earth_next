@@ -50,7 +50,7 @@ fn waypoint_count(unit: u64) -> usize {
 /// # Safety
 /// As the host's: `a` the goal's live complex unit, `b` its target, `io` the operation's values (`text` the four
 /// tiles of the unload tiles' statements).
-pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Option<i64> {
+pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Option<i64> {
     // SAFETY: the host's contract: each statement calls the member's Rust body on live objects, as its C++ did
     unsafe {
         Some(match op {
@@ -596,7 +596,7 @@ thread_local! {
 ///
 /// # Safety
 /// As the host's: `a` a live unit, `b` a resource.
-pub(crate) unsafe fn gt_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, f: &[f32; 4]) -> Option<i64> {
+pub(crate) fn gt_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, f: &[f32; 4]) -> Option<i64> {
     use crate::units::uu_gather_tree::*;
     Some(match op {
         // units round 21 (fork B): the free spot, the units in the radius and the tile line (EEUnitAI.cpp's

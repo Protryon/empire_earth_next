@@ -90,7 +90,7 @@ pub fn can_get_to_unit(unit: u64, target: u64) -> bool {
 /// # Safety
 /// As [`cm_passes::clear`](crate::astar::cm_passes::clear).
 #[cfg(not(test))]
-pub unsafe fn clear_world(map: u64) {
+pub fn clear_world(map: u64) {
     crate::astar::cm_passes::clear(map, crate::astar::modifier_obj::influence_region_size() as i32);
 }
 
@@ -101,7 +101,7 @@ pub unsafe fn clear_world(map: u64) {
 /// # Safety
 /// As [`cm_passes::build_regions`](crate::astar::cm_passes::build_regions); `map` is the live `EEMap*`.
 #[cfg(not(test))]
-pub unsafe fn build_regions_world(map: u64) {
+pub fn build_regions_world(map: u64) {
     let small = {
         // SAFETY: a read of the world and the caller's map
         let t = crate::astar::world_view::token();

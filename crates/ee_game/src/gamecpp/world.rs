@@ -199,13 +199,13 @@ fn tile_prev(u: P) -> P {
 /// EEPlayer's member `what` of player_rest.rs (the C++ member forwarded there).
 fn player_rest(pl: P, what: u32, a: u64, b: i64, c: i64) -> i64 {
     // SAFETY: a live player of the world, on the thread that owns it
-    unsafe { ee_sim::units::player_rest::game::ee_units_player_rest(pl as *mut c_void, what, a, b, c) }
+    ee_sim::units::player_rest::game::ee_units_player_rest(pl as *mut c_void, what, a, b, c)
 }
 
 /// EEPlayer's argument-less member `what` of player_body.rs.
 fn player_body(pl: P, what: u32) {
     // SAFETY: as player_rest
-    unsafe { ee_sim::units::player_body::game::ee_units_player_body(pl as *mut c_void, what, 0, 0, 0, 0.0) };
+    ee_sim::units::player_body::game::ee_units_player_body(pl as *mut c_void, what, 0, 0, 0, 0.0);
 }
 
 /// The RTS world's and player's members (rts world.rs, units.rs; the tests run no host).
@@ -576,9 +576,7 @@ pub fn ee_gamecpp_world_replace_player(w: *mut c_void, index: u32, major: u32, m
     }
     load_unit_media(new, true);
     // SAFETY: the new live player
-    unsafe {
-        ee_sim::units::player_kind::ee_units_player_repair_pointers(new as *mut c_void, major as u32, minor as u32)
-    };
+    ee_sim::units::player_kind::ee_units_player_repair_pointers(new as *mut c_void, major as u32, minor as u32);
     h(O::MemFileDelete, file, &[]);
 }
 
@@ -608,7 +606,7 @@ pub fn ee_gamecpp_world_remove_all_units(w: *mut c_void) {
 }
 
 /// EEWorld::ClearGhostUnits: every ghost unit deleted, under the ghost lock.
-pub extern "C" fn ee_gamecpp_world_clear_ghosts(w: *mut c_void) {
+pub fn ee_gamecpp_world_clear_ghosts(w: *mut c_void) {
     let w = w as P;
     crate::gamecpp::app_direct::ghost_lock(w, true);
     loop {
@@ -670,14 +668,12 @@ pub fn ee_gamecpp_world_dump_media(w: *mut c_void, file: *mut c_void, leaks: boo
     if leaks == true {
         // EEDumpLeakedUnits(file) (ee_sim cu_small.rs; units round 21: was EEComplexUnit.cpp's)
         // SAFETY: the dump's open file spec
-        unsafe {
-            ee_sim::units::cu_small::game::ee_units_cu_small(
-                ee_sim::units::cu_small::EE_UNITS_CU_S_DO_DUMP_LEAKED,
-                std::ptr::null_mut(),
-                file as *mut std::ffi::c_void,
-                0,
-            )
-        };
+        ee_sim::units::cu_small::game::ee_units_cu_small(
+            ee_sim::units::cu_small::EE_UNITS_CU_S_DO_DUMP_LEAKED,
+            std::ptr::null_mut(),
+            file as *mut std::ffi::c_void,
+            0,
+        );
         h(O::DumpLeakTitle, file, &[]);
     }
 }
@@ -991,10 +987,10 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
         let cp = pobj(pl).mComputerPlayer as P;
         if cp != 0 {
             // SAFETY: a live computer player
-            unsafe { ee_sim::cp::player_game::ee_cp_pl_refresh_resource_centers(cp as u64) };
+            ee_sim::cp::player_game::ee_cp_pl_refresh_resource_centers(cp as u64);
         } else {
             // SAFETY: a live player
-            unsafe { ee_sim::units::player_kind::ee_units_player_refresh_town_groups(pl as *mut c_void) };
+            ee_sim::units::player_kind::ee_units_player_refresh_town_groups(pl as *mut c_void);
         }
     }
     let physics = crate::gamecpp::records::g_physics_saved();
@@ -1035,7 +1031,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     for i in 0..num_players(w) {
         if player(w, i) != 0 {
             // SAFETY: a live player of the world
-            unsafe { ee_sim::units::player_native::restart_towns(player(w, i) as u64) };
+            ee_sim::units::player_native::restart_towns(player(w, i) as u64);
             player_body(player(w, i), pb::EE_UNITS_PLAYER_DO_RESTORE_PATROLS);
         }
     }
@@ -1135,13 +1131,7 @@ pub fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_void) {
         while (i as usize) < super::state::players_len() {
             let pl = super::state::player(i as usize);
             // SAFETY: a live player
-            unsafe {
-                ee_sim::units::player_kind::ee_units_player_repair_pointers(
-                    pl as *mut c_void,
-                    major as u32,
-                    minor as u32,
-                )
-            };
+            ee_sim::units::player_kind::ee_units_player_repair_pointers(pl as *mut c_void, major as u32, minor as u32);
             let cp = pobj(pl).mComputerPlayer as P;
             if cp != 0 && cpf(cp).mReplaceOnLoad {
                 ee_gamecpp_world_replace_player(
@@ -1156,7 +1146,7 @@ pub fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_void) {
         }
         crate::gamecpp::globals::set!(gDeferComputerPlayerRestore, false);
         // SAFETY: the C++'s restore of the computer players' deferred managers, on the loading thread
-        unsafe { ee_sim::cp::player_game::ee_cp_pl_restore_deferred(major as u32, minor as u32) };
+        ee_sim::cp::player_game::ee_cp_pl_restore_deferred(major as u32, minor as u32);
     }
     rts_flush_queued(w);
     if sf(st).mInScenarioEditor == true {
@@ -1166,9 +1156,7 @@ pub fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_void) {
     while (i as usize) < super::state::loaded_len() {
         let pl = super::state::loaded(i as usize);
         // SAFETY: a live player
-        unsafe {
-            ee_sim::units::player_kind::ee_units_player_repair_pointers(pl as *mut c_void, major as u32, minor as u32)
-        };
+        ee_sim::units::player_kind::ee_units_player_repair_pointers(pl as *mut c_void, major as u32, minor as u32);
         super::player_alloc::delete(super::state::loaded(i as usize));
         i += 1;
     }
@@ -1235,7 +1223,7 @@ pub fn ee_gamecpp_world_pause(pause: bool) -> i32 {
 }
 
 /// EEWorld::ActivateUnit: queued for activation unless NULL, without an id, a path point or already queued.
-pub extern "C" fn ee_gamecpp_world_activate(cx: *mut c_void) {
+pub fn ee_gamecpp_world_activate(cx: *mut c_void) {
     let cx = cx as P;
     if cx == 0 || rts(cx).mUnitID as u32 == u32::MAX || ucf(unit_class(cx)).mUnitType == UNIT_TYPE_PATH_POINT {
         return;
@@ -1278,7 +1266,7 @@ pub fn ee_gamecpp_world_update_active() {
 
 /// EEWorld::DeactivateUnit: queued for deactivation unless a path point or already queued; a unit without an id
 /// waits by pointer (as the original's queue held it).
-pub extern "C" fn ee_gamecpp_world_deactivate(cx: *mut c_void) {
+pub fn ee_gamecpp_world_deactivate(cx: *mut c_void) {
     let cx = cx as P;
     if ucf(unit_class(cx)).mUnitType == UNIT_TYPE_PATH_POINT {
         return;
@@ -1380,7 +1368,7 @@ pub fn ee_gamecpp_world_notify_loaded(w: *mut c_void, major: u32, minor: u32) {
 }
 
 /// EEWorld::ResortUnit: the unit moved to its place in the world's list, sorted by tile x.
-pub extern "C" fn ee_gamecpp_world_resort(u: *mut c_void) {
+pub fn ee_gamecpp_world_resort(u: *mut c_void) {
     let cx = complex(u as P);
     if cx == 0 {
         return;
@@ -1671,7 +1659,7 @@ static RESOURCE_USERS: std::sync::Mutex<std::collections::BTreeMap<u32, u32>> =
 
 /// EEWorld::ReleaseResourceUser (`delta` -1), AddResourceUser (1), GetResourceUsers (0): a resource unit's gatherer
 /// count (an untracked unit starts at 0 when read, 1 when added, and is left alone when released).
-pub extern "C" fn ee_gamecpp_world_resource_users(_w: *mut c_void, u: *mut c_void, delta: i32) -> u32 {
+pub fn ee_gamecpp_world_resource_users(_w: *mut c_void, u: *mut c_void, delta: i32) -> u32 {
     // EEUnitHandle's key: the RTSUnit's id
     let id = rts(u as P).mUnitID as u32;
     resource_users(&mut RESOURCE_USERS.lock().unwrap_or_else(|e| e.into_inner()), id, delta)
@@ -1778,9 +1766,7 @@ pub(crate) mod direct {
     pub fn cu_body(what: i32, unit: P) {
         #[cfg(not(test))]
         // SAFETY: a live complex unit, on the simulation thread (the caller's)
-        unsafe {
-            ee_units_cu_body(what, unit as *mut c_void, 0, 0, 0)
-        };
+        ee_units_cu_body(what, unit as *mut c_void, 0, 0, 0);
         #[cfg(test)]
         panic!("no C++ in the tests (the body {what} of {unit:#x})")
     }

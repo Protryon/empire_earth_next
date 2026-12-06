@@ -379,7 +379,7 @@ pub(crate) mod hosts {
     ///
     /// # Safety
     /// `player` is a live player; the objects are the bodies' live ones.
-    pub unsafe extern "C" fn ee_units_player_body_host(
+    pub unsafe fn ee_units_player_body_host(
         op: i32,
         player: *mut c_void,
         a: u64,
@@ -523,18 +523,8 @@ pub(crate) mod hosts {
     /// cbindgen:ignore
     /// The computer player's operations whose callee was C++ (ee_sim cp place_game.rs host_cpp): the civilization
     /// file, the base player's load and save, the space map, the deferred restore, the map's ExploreUnseen.
-    ///
-    /// # Safety
-    /// `ctx` is a live context; `io` a live record.
-    pub unsafe extern "C" fn ee_cp_player_host(
-        ctx: *const EeCpPlaceCtx,
-        op: i32,
-        a: u64,
-        _b: u64,
-        io: *mut EeCpPlaceIo,
-    ) -> i64 {
-        // SAFETY: the caller's context and record
-        let (p, v) = unsafe { ((*ctx).player as P, (*io).v) };
+    pub fn ee_cp_player_host(ctx: &EeCpPlaceCtx, op: i32, a: u64, _b: u64, io: &mut EeCpPlaceIo) -> i64 {
+        let (p, v) = (ctx.player as P, io.v);
         match op {
             EE_CP_PLAYER_CIV_APPLY => {
                 use ee_base::ustring::{ee_ustring_assign, ee_ustring_new_text, EeUStringObj};
@@ -568,7 +558,7 @@ pub(crate) mod hosts {
 
     /// cbindgen:ignore
     /// The animal table's reads the herds ask (ee_sim cp herd_world.rs EE_CP_ANIMAL_*).
-    pub extern "C" fn ee_cp_animal_host(op: i32, v: u64) -> u64 {
+    pub fn ee_cp_animal_host(op: i32, v: u64) -> u64 {
         use ee_sim::cp::herd_world::*;
         let a = v as P;
         match op {
@@ -613,7 +603,7 @@ pub(crate) mod hosts {
         let mut c = SaveCtx { player: p, file, major: major as u32, minor: minor as u32, unit: 0, dummy: 0 };
         let pl = player_mut(p);
         // SAFETY: a live player and an open file
-        unsafe {
+        {
             ee_sim::units::player_save::ee_units_player_load(
                 std::ptr::from_mut(&mut c).cast(),
                 save_op,
@@ -631,7 +621,7 @@ pub(crate) mod hosts {
         let mut c = SaveCtx { player: p, file, major: major as u32, minor: minor as u32, unit: 0, dummy: 0 };
         let pl = player_mut(p);
         // SAFETY: a live player and an open file
-        unsafe {
+        {
             ee_sim::units::player_save::ee_units_player_save(
                 std::ptr::from_mut(&mut c).cast(),
                 save_op,
@@ -645,7 +635,7 @@ pub(crate) mod hosts {
     }
 
     /// The load's and save's C++ parts: the file's primitives, the upgrades' load and save, the load's stand-in.
-    unsafe extern "C" fn save_op(ctx: *mut c_void, op: i32, index: u32, io: *mut EeUnitsPlayerSaveIo) -> i32 {
+    unsafe fn save_op(ctx: *mut c_void, op: i32, index: u32, io: *mut EeUnitsPlayerSaveIo) -> i32 {
         // SAFETY: the context made above; the caller's record
         let c = unsafe { &mut *(ctx as *mut SaveCtx) };
         if is_primitive(op) {
@@ -711,12 +701,7 @@ pub(crate) mod hosts {
     /// # Safety
     /// `ctx` is a load's or save's context; `io` a live record.
     #[allow(non_snake_case)]
-    pub unsafe extern "C" fn EEPlayerUnitOperation(
-        ctx: *mut c_void,
-        op: i32,
-        _index: u32,
-        io: *mut EeUnitsPlayerSaveIo,
-    ) -> i32 {
+    pub unsafe fn EEPlayerUnitOperation(ctx: *mut c_void, op: i32, _index: u32, io: *mut EeUnitsPlayerSaveIo) -> i32 {
         // SAFETY: the caller's context and record
         let (c, io) = unsafe { (&*(ctx as *const SaveCtx), &mut *io) };
         if is_primitive(op) {
@@ -781,7 +766,7 @@ pub(crate) mod hosts {
     pub fn save_unit(player: usize, unit: usize, major: u32, minor: u32, file: usize) -> i32 {
         let mut c = SaveCtx { player, file, major, minor, unit, dummy: 0 };
         // SAFETY: the live player, its unit and the open file
-        unsafe {
+        {
             ee_sim::units::player_save::ee_units_player_unit(
                 std::ptr::from_mut(&mut c).cast(),
                 EEPlayerUnitOperation,

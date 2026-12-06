@@ -164,7 +164,7 @@ impl GameGroups {
                 }
                 _ => {}
             }
-            (crate::host::game().ee_units_group_host)(op, a, b, c, d, io)
+            (crate::host::game().ee_units_group_host)(op, a, b, c, d, Some(io))
         }
     }
     fn op(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64) -> i64 {
@@ -373,11 +373,11 @@ impl GroupHost for GameGroups {
     }
     fn path_reference(&mut self, path: u64) {
         // SAFETY: the group's live request
-        unsafe { request::reference(path) };
+        request::reference(path);
     }
     fn path_dereference(&mut self, path: u64) {
         // SAFETY: the group's reference
-        unsafe { request::dereference(path) };
+        request::dereference(path);
     }
     fn path_done(&mut self, path: u64) -> bool {
         with_request(path, |r| r.r.done)
@@ -733,7 +733,7 @@ impl SavedPaths for SaveFile {
     fn save_path(&mut self, path: u64) {
         // `EESaveAutoPathRequest`: every field (save 0.277)
         // SAFETY: the group's live request
-        let rr = unsafe { request::record(path) };
+        let rr = { request::record(path) };
         rr.write(self);
     }
     fn load_path(&mut self) -> (i32, u64) {
@@ -756,7 +756,7 @@ pub fn ee_units_group_new(kind: u8, player: *mut c_void, index: i32) -> *mut EeU
 ///
 /// # Safety
 /// `g` is a live group (as for every entry point below).
-pub unsafe fn ee_units_group_len(g: *mut EeUnitsGroup) -> u32 {
+pub fn ee_units_group_len(g: *mut EeUnitsGroup) -> u32 {
     go::len(g) as u32
 }
 
@@ -764,7 +764,7 @@ pub unsafe fn ee_units_group_len(g: *mut EeUnitsGroup) -> u32 {
 ///
 /// # Safety
 /// As [`ee_units_group_reference`].
-pub unsafe fn ee_units_group_unit(g: *mut EeUnitsGroup, i: i32) -> *mut c_void {
+pub fn ee_units_group_unit(g: *mut EeUnitsGroup, i: i32) -> *mut c_void {
     go::unit_at(g, i as usize) as usize as *mut c_void
 }
 
@@ -772,7 +772,7 @@ pub unsafe fn ee_units_group_unit(g: *mut EeUnitsGroup, i: i32) -> *mut c_void {
 ///
 /// # Safety
 /// As [`ee_units_group_reference`].
-pub unsafe fn ee_units_group_contains(g: *mut EeUnitsGroup, unit: *mut c_void) -> bool {
+pub fn ee_units_group_contains(g: *mut EeUnitsGroup, unit: *mut c_void) -> bool {
     go::contains(g, unit as u64)
 }
 
@@ -785,7 +785,7 @@ pub unsafe fn ee_units_group_contains(g: *mut EeUnitsGroup, unit: *mut c_void) -
 ///
 /// # Safety
 /// As [`ee_units_group_reference`]; `unit` a live complex unit where one is named.
-pub unsafe fn ee_units_group_do(g: *mut EeUnitsGroup, op: i32, unit: *mut c_void) {
+pub fn ee_units_group_do(g: *mut EeUnitsGroup, op: i32, unit: *mut c_void) {
     let h = &mut GameGroups;
     let u = unit as u64;
     match op {
@@ -817,7 +817,7 @@ pub unsafe fn ee_units_group_do(g: *mut EeUnitsGroup, op: i32, unit: *mut c_void
 ///
 /// # Safety
 /// `g` and `other` are live groups.
-pub unsafe fn ee_units_group_with(g: *mut EeUnitsGroup, op: i32, other: *mut EeUnitsGroup) {
+pub fn ee_units_group_with(g: *mut EeUnitsGroup, op: i32, other: *mut EeUnitsGroup) {
     let h = &mut GameGroups;
     match op {
         0 => go::copy_units(h, g, other),
@@ -835,7 +835,7 @@ pub unsafe fn ee_units_group_with(g: *mut EeUnitsGroup, op: i32, other: *mut EeU
 ///
 /// # Safety
 /// As [`ee_units_group_reference`].
-pub unsafe fn ee_units_group_get(g: *mut EeUnitsGroup, op: i32, a: i64) -> i64 {
+pub fn ee_units_group_get(g: *mut EeUnitsGroup, op: i32, a: i64) -> i64 {
     let h = &mut GameGroups;
     match op {
         0 => go::count_units_of_kind(h, g, a) as i64,
@@ -855,7 +855,7 @@ pub unsafe fn ee_units_group_get(g: *mut EeUnitsGroup, op: i32, a: i64) -> i64 {
 ///
 /// # Safety
 /// As [`ee_units_group_reference`]; `formation` 0 or a live formation.
-pub unsafe fn ee_units_group_set_formation(g: *mut EeUnitsGroup, formation: *mut c_void) {
+pub fn ee_units_group_set_formation(g: *mut EeUnitsGroup, formation: *mut c_void) {
     go::set_formation(&mut GameGroups, g, formation as u64)
 }
 
@@ -907,7 +907,7 @@ pub unsafe fn ee_units_group_tell(g: *mut EeUnitsGroup, unit: *mut c_void, locat
 ///
 /// # Safety
 /// `player` a live player whose groups are live.
-pub unsafe fn ee_units_groups_player(player: *mut c_void, op: i32) {
+pub fn ee_units_groups_player(player: *mut c_void, op: i32) {
     let (h, p) = (&mut GameGroups, player as u64);
     match op {
         0 => go::release_running(h, p),
@@ -923,7 +923,7 @@ pub unsafe fn ee_units_groups_player(player: *mut c_void, op: i32) {
 ///
 /// # Safety
 /// `file` the primitive's open file.
-pub unsafe fn ee_units_groups_save_active(file: *mut c_void, f: EeUnitsPlayerSaveFn) {
+pub fn ee_units_groups_save_active(file: *mut c_void, f: EeUnitsPlayerSaveFn) {
     go::save_all(&mut GameGroups, &mut SaveFile { file, f })
 }
 
@@ -931,7 +931,7 @@ pub unsafe fn ee_units_groups_save_active(file: *mut c_void, f: EeUnitsPlayerSav
 ///
 /// # Safety
 /// As [`ee_units_groups_save_active`].
-pub unsafe fn ee_units_groups_load_active(file: *mut c_void, f: EeUnitsPlayerSaveFn) -> i32 {
+pub fn ee_units_groups_load_active(file: *mut c_void, f: EeUnitsPlayerSaveFn) -> i32 {
     match go::load_all(&mut GameGroups, &mut SaveFile { file, f }) {
         Err(e) => e as i32,
         Ok(lists) => {

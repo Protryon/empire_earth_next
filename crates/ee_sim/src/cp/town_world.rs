@@ -94,7 +94,7 @@ pub(crate) mod game {
         };
         let p = std::ptr::with_exposed_provenance_mut::<c_void>(unit as usize);
         // SAFETY: a live unit of the body's kind; x in the low word, y in the high one
-        let v = unsafe {
+        let v = {
             if complex {
                 crate::units::cu_body::game::ee_units_cu_body(what, p, 1, 1, 0)
             } else {

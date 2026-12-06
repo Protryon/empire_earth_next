@@ -311,7 +311,7 @@ impl AgHost for AgGame {
     fn passable_by(&mut self, obj: u64, by: u64) -> bool {
         // `obj->IsPassableBy(by)` (unit_calls.rs)
         // SAFETY: two live units
-        unsafe {
+        {
             crate::units::unit_calls::game::ee_units_unit_call(
                 crate::units::unit_calls::EE_UNITS_VC_IS_PASSABLE_BY,
                 obj as usize as *mut c_void,
@@ -325,12 +325,12 @@ impl AgHost for AgGame {
     fn seen_by(&mut self, target: u64, player: u64) -> bool {
         // `EECombatIsSeenBy(target, player, true)` (cg_query.rs)
         // SAFETY: a live unit and player
-        unsafe { crate::combat::cg_query::ee_units_cgq_is_seen_by(target, player, true) }
+        crate::combat::cg_query::ee_units_cgq_is_seen_by(target, player, true)
     }
     fn can_priest_convert(&mut self, u: u64, target: u64) -> bool {
         // `EECanPriestConvert(u, target)` (uu_body.rs)
         // SAFETY: two live complex units
-        unsafe {
+        {
             crate::units::uu_body::game::ee_units_ub_body(
                 crate::units::uu_body::EE_UNITS_UB_DO_CAN_PRIEST_CONVERT,
                 u,

@@ -241,7 +241,7 @@ pub(crate) fn gt_view(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
             EE_UNITS_GT_NEXT_NODE => crate::world::map::tile_cursor::next(a) as i64,
             EE_UNITS_GT_SET_GATHERED => {
                 // SAFETY: the member's call on the live unit
-                done(unsafe {
+                done({
                     ee_units_cu_body(EE_UNITS_CU_DO_SET_GATHERED_RESOURCE, a as usize as *mut c_void, b as i64, 0, 0)
                 })
             }

@@ -270,7 +270,7 @@ pub fn answer(op: i32, io: &mut EePathIo, raw: &mut dyn FnMut(i32, &mut EePathIo
             let map = WorldView::global(&t).and_then(|w| w.map()).map_or(0, |m| m.handle());
             let region = crate::astar::modifier_obj::influence_region_size() as i32;
             // SAFETY: the registered global record; the rebuild reads the world as the C++ member did
-            i64::from(unsafe { crate::astar::cm_passes::rebuild(map, region) })
+            i64::from(crate::astar::cm_passes::rebuild(map, region))
         }
         EE_PATH_GAME_TIME => WorldView::global(&t).map_or(0, |w| i64::from(w.game_time() as u32)),
         EE_PATH_SUB_SECTORS => cm_table(EeAStarCmTable::PathSubSectors).len() as i64,

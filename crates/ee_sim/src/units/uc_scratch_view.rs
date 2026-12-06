@@ -235,9 +235,8 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
             let (tx, ty) = unit_view(x.t, b as u64)?.tile_xy();
             // SAFETY: the member's call
             i64::from(
-                unsafe {
-                    crate::units::eu_body::game::ee_units_eu_can_gather(ptr_mut(x.a), ptr_mut(b as u64), tx, ty, 0, 1)
-                } != 0,
+                { crate::units::eu_body::game::ee_units_eu_can_gather(ptr_mut(x.a), ptr_mut(b as u64), tx, ty, 0, 1) }
+                    != 0,
             )
         }
         // effect a's `Covers(owner's player id, unit b, the owner's location's x and y)` (its owner `mUnit` from the
@@ -289,8 +288,7 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         // the world's map: the ground point of f, the mesh's height at f's x and y or at the vertex (b, c) (CreateUnit's
         // map, which may be one being made, stays the C++ host's)
         EE_UNITS_UCG_GROUND_POINT | EE_UNITS_UCS_GROUND_POINT => {
-            let mut out = [0.0f32; 3];
-            (crate::host::game().ee_units_pm_host_ground_point)(f[0], f[1], f[2], out.as_mut_ptr());
+            let out = (crate::host::game().ee_units_pm_host_ground_point)(f[0], f[1], f[2]);
             f[..3].copy_from_slice(&out);
             0
         }

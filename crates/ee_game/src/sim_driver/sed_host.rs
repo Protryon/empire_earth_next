@@ -510,7 +510,7 @@ mod screens_sys {
         let _ = gate;
         fwd!(unsafe { crate::screens::placement_ffi::ee_screens_gate_cancel(gate) })
     }
-    pub unsafe extern "C" fn ee_rts_world_flush_queued_placements(world: *mut c_void) {
+    pub unsafe fn ee_rts_world_flush_queued_placements(world: *mut c_void) {
         let _ = world;
         fwd!(unsafe { crate::rts::world::ffi::ee_rts_world_flush_queued_placements(world) })
     }

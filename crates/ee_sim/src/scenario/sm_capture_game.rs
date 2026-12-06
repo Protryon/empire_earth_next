@@ -46,15 +46,8 @@ impl CaptureWorld for Game {
         }
     }
     fn readf(&mut self, op: u32, p: u64) -> f32 {
-        // SAFETY: as above
-        unsafe {
-            crate::scenario::world_views::capture_f(op, p, &crate::scenario::entry::element_record).unwrap_or_else(
-                || {
-                    (crate::host::game().ee_scenariocpp_capture_f)(op, core::ptr::with_exposed_provenance(p as usize))
-                        as f32
-                },
-            )
-        }
+        crate::scenario::world_views::capture_f(op, p, &crate::scenario::entry::element_record)
+            .unwrap_or_else(|| (crate::host::game().ee_scenariocpp_capture_f)(op) as f32)
     }
 }
 

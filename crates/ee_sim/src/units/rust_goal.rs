@@ -805,7 +805,7 @@ impl PatrolHost for OpHost<'_> {
         pg::group_id(group)
     }
     fn group_nearest(&mut self, group: u64, x: i64, y: i64) -> u64 {
-        unsafe { pg::ee_units_pg_nearest(pg_of(group), x as i32, y as i32) as usize as u64 }
+        pg::ee_units_pg_nearest(pg_of(group), x as i32, y as i32) as usize as u64
     }
     fn player_group(&mut self, unit: u64, id: u32) -> u64 {
         self.op(EE_UNITS_GOAL_HOST_PLAYER_GROUP, unit, u64::from(id)) as u64
@@ -1005,7 +1005,7 @@ impl ExploreHost for OpHost<'_> {
         #[cfg(not(test))]
         {
             // SAFETY: the goal's live unit
-            unsafe { crate::astar::request::path_reachable(unit, from, to) }
+            crate::astar::request::path_reachable(unit, from, to)
         }
         #[cfg(test)]
         {

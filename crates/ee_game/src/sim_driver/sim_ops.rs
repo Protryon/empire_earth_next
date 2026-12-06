@@ -284,15 +284,11 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
                 0
             } else {
                 // SAFETY: a live complex unit
-                i64::from(
-                    unsafe { sys::ee_units_cu_body(CU_DO_GET_CHECKSUM, c as *mut c_void, a[0], 0, 0) } as i32 as u32
-                )
+                i64::from({ sys::ee_units_cu_body(CU_DO_GET_CHECKSUM, c as *mut c_void, a[0], 0, 0) } as i32 as u32)
             }
         }
         // SAFETY: a live complex unit (EEComplexUnit::GetChecksum's body)
-        O::DmComplexChecksum => {
-            i64::from(unsafe { sys::ee_units_cu_body(CU_DO_GET_CHECKSUM, cpp, a[0], 0, 0) } as i32 as u32)
-        }
+        O::DmComplexChecksum => i64::from({ sys::ee_units_cu_body(CU_DO_GET_CHECKSUM, cpp, a[0], 0, 0) } as i32 as u32),
         O::DmUnitPlayerId => {
             let pl = rec::rts(p).mPlayer as usize;
             if pl == 0 {
@@ -312,8 +308,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         O::DmGoalOos => {
             let goal = p as *const ee_sim::units::goal_obj::EeUnitsGoalBase;
             // SAFETY: a live goal (EEUnitGoal::GetOutOfSynchChecksum's call)
-            let r =
-                unsafe { ee_sim::units::goal_obj::ee_units_goal_call(GOAL_CHECKSUM, goal, 0, 0, std::ptr::null_mut()) };
+            let r = { ee_sim::units::goal_obj::ee_units_goal_call(GOAL_CHECKSUM, goal, 0, 0, std::ptr::null_mut()) };
             i64::from(r as i32 as u32)
         }
         O::DmCalOos => i64::from(gc::calamity_objects::ee_gamecpp_calamity_checksum(cpp) as u32),

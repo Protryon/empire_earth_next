@@ -332,7 +332,7 @@ fn start_action(c: &QueryContext) -> i32 {
     let what = crate::units::rust_goal::EE_UNITS_GOAL_START_ACTION;
     let goal = c.fields.mHelpGoal.cast::<crate::units::goal_obj::EeUnitsGoalBase>();
     // SAFETY: the caller's contract
-    unsafe { crate::units::goal_obj::ee_units_goal_call(what, goal, 0, 0, std::ptr::null_mut()) as i32 }
+    crate::units::goal_obj::ee_units_goal_call(what, goal, 0, 0, std::ptr::null_mut()) as i32
 }
 
 /// `body` over a new context and host of `unit`, `goal` and `class` (the call's).

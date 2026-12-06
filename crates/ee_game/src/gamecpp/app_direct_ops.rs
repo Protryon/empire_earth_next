@@ -2735,13 +2735,13 @@ impl<T> Drop for PtrVec<T> {
 
 /// cbindgen:ignore
 #[cfg(not(test))]
-pub extern "C" fn ee_units_uu_host_tiles_new() -> *mut c_void {
+pub fn ee_units_uu_host_tiles_new() -> *mut c_void {
     Box::into_raw(Box::new(PtrVec::<[i32; 2]>::new())).cast()
 }
 
 /// cbindgen:ignore
 #[cfg(not(test))]
-pub unsafe extern "C" fn ee_units_uu_host_tiles_delete(tiles: *mut c_void) {
+pub unsafe fn ee_units_uu_host_tiles_delete(tiles: *mut c_void) {
     if !tiles.is_null() {
         drop(Box::from_raw(tiles as *mut PtrVec<[i32; 2]>));
     }
@@ -2749,20 +2749,20 @@ pub unsafe extern "C" fn ee_units_uu_host_tiles_delete(tiles: *mut c_void) {
 
 /// cbindgen:ignore
 #[cfg(not(test))]
-pub unsafe extern "C" fn ee_units_uu_host_tiles_set(out: *mut c_void, tiles: *const [i32; 2], count: u32) {
+pub unsafe fn ee_units_uu_host_tiles_set(out: *mut c_void, tiles: *const [i32; 2], count: u32) {
     let slice = if count == 0 { &[] } else { core::slice::from_raw_parts(tiles, count as usize) };
     (*(out as *mut PtrVec<[i32; 2]>)).assign(slice);
 }
 
 /// cbindgen:ignore
 #[cfg(not(test))]
-pub extern "C" fn ee_units_uu_host_units_new() -> *mut c_void {
+pub fn ee_units_uu_host_units_new() -> *mut c_void {
     Box::into_raw(Box::new(PtrVec::<usize>::new())).cast()
 }
 
 /// cbindgen:ignore
 #[cfg(not(test))]
-pub unsafe extern "C" fn ee_units_uu_host_units_delete(units: *mut c_void) {
+pub unsafe fn ee_units_uu_host_units_delete(units: *mut c_void) {
     if !units.is_null() {
         drop(Box::from_raw(units as *mut PtrVec<usize>));
     }
@@ -2770,7 +2770,7 @@ pub unsafe extern "C" fn ee_units_uu_host_units_delete(units: *mut c_void) {
 
 /// cbindgen:ignore
 #[cfg(not(test))]
-pub unsafe extern "C" fn ee_units_uu_host_units_set(out: *mut c_void, units: *const u64, count: u32) {
+pub unsafe fn ee_units_uu_host_units_set(out: *mut c_void, units: *const u64, count: u32) {
     let v = &mut *(out as *mut PtrVec<usize>);
     v.with_vec(|buf| {
         buf.clear();
@@ -2784,7 +2784,7 @@ pub unsafe extern "C" fn ee_units_uu_host_units_set(out: *mut c_void, units: *co
 /// `EEComplexUnit::mPhysicalModel.Intersects(...)` for `ee_sim::combat::cg_context` (was `Empire Earth.cpp`).
 /// cbindgen:ignore
 #[cfg(not(test))]
-pub unsafe extern "C" fn ee_units_cgq_intersects(
+pub unsafe fn ee_units_cgq_intersects(
     context: *mut c_void,
     candidate: u64,
     line: *const [f32; 6],
@@ -2897,61 +2897,65 @@ fn db_load_list(file: P, list: ee_data::tables::EeDataList) -> i64 {
 /// `EEWorld::CheckGameOver`'s host (was `ee_units_game_over_host` in `Empire Earth.cpp`).
 /// cbindgen:ignore
 #[cfg(not(test))]
-pub unsafe extern "C" fn ee_units_game_over_host(op: i32, a: i64, b: i64) -> i64 {
+pub fn ee_units_game_over_host(op: i32, a: i64, b: i64) -> i64 {
     use ee_sim::units::game_over_host::*;
-    match op {
-        EE_UNITS_GAME_OVER_DEFEAT_RULE => i64::from(ee_data::ffi::game_rules().game_options.defeat_without_recovery),
-        EE_UNITS_GAME_OVER_TEAM_STATE => crate::civilization::ee_gamecpp_wonder_state(a as usize) as i64,
-        EE_UNITS_GAME_OVER_IS_HUMAN => {
-            let pl = rec::g_player(a as usize);
-            i64::from(
-                ee_sim::units::player_kind::kind_of(pl as u64)
-                    == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human,
-            )
-        }
-        EE_UNITS_GAME_OVER_REMOVE => {
-            crate::gamecpp::world::ee_gamecpp_world_remove_player(rec::g_world() as *mut c_void, b != 0, a as u32);
-            0
-        }
-        EE_UNITS_GAME_OVER_SET_RESULT => {
-            let pl = rec::g_player(a as usize);
-            sys::ee_units_player_rest(
-                pl as *mut c_void,
-                ee_sim::units::player_rest::EE_UNITS_PLAYER_REST_SET_GAME_RESULT,
-                0,
-                b as i32 as i64,
-                0,
-            );
-            0
-        }
-        EE_UNITS_GAME_OVER_CAN_TRAIN => {
-            let pl = rec::g_player(a as usize);
-            let tech = (*ee_sim::units::player_objects::objects_of(pl as u64)).mTechnologies;
-            let citizen = if tech.is_null() {
-                core::ptr::null_mut()
-            } else {
-                crate::tech_tree::objects::ee_gamecpp_tech_obj_get(
-                    tech.cast(),
-                    ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32,
-                )
-            };
-            if citizen.is_null() {
-                1
-            } else if let Some(refs) = ee_sim::units::player::refs_of(pl as u64) {
+    unsafe {
+        match op {
+            EE_UNITS_GAME_OVER_DEFEAT_RULE => {
+                i64::from(ee_data::ffi::game_rules().game_options.defeat_without_recovery)
+            }
+            EE_UNITS_GAME_OVER_TEAM_STATE => crate::civilization::ee_gamecpp_wonder_state(a as usize) as i64,
+            EE_UNITS_GAME_OVER_IS_HUMAN => {
+                let pl = rec::g_player(a as usize);
                 i64::from(
-                    sys::ee_units_player_virtual(
-                        core::ptr::from_ref(&refs).cast(),
-                        ee_sim::units::player::EE_UNITS_PLAYER_CAN_AFFORD,
-                        citizen,
-                        ee_sim::unit_ids::EEUnitTypeID::kUnitTypeCitizen as i64,
-                        1,
-                        true,
-                    ) != 0,
+                    ee_sim::units::player_kind::kind_of(pl as u64)
+                        == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human,
                 )
-            } else {
+            }
+            EE_UNITS_GAME_OVER_REMOVE => {
+                crate::gamecpp::world::ee_gamecpp_world_remove_player(rec::g_world() as *mut c_void, b != 0, a as u32);
                 0
             }
+            EE_UNITS_GAME_OVER_SET_RESULT => {
+                let pl = rec::g_player(a as usize);
+                sys::ee_units_player_rest(
+                    pl as *mut c_void,
+                    ee_sim::units::player_rest::EE_UNITS_PLAYER_REST_SET_GAME_RESULT,
+                    0,
+                    b as i32 as i64,
+                    0,
+                );
+                0
+            }
+            EE_UNITS_GAME_OVER_CAN_TRAIN => {
+                let pl = rec::g_player(a as usize);
+                let tech = (*ee_sim::units::player_objects::objects_of(pl as u64)).mTechnologies;
+                let citizen = if tech.is_null() {
+                    core::ptr::null_mut()
+                } else {
+                    crate::tech_tree::objects::ee_gamecpp_tech_obj_get(
+                        tech.cast(),
+                        ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32,
+                    )
+                };
+                if citizen.is_null() {
+                    1
+                } else if let Some(refs) = ee_sim::units::player::refs_of(pl as u64) {
+                    i64::from(
+                        sys::ee_units_player_virtual(
+                            core::ptr::from_ref(&refs).cast(),
+                            ee_sim::units::player::EE_UNITS_PLAYER_CAN_AFFORD,
+                            citizen,
+                            ee_sim::unit_ids::EEUnitTypeID::kUnitTypeCitizen as i64,
+                            1,
+                            true,
+                        ) != 0,
+                    )
+                } else {
+                    0
+                }
+            }
+            _ => 0,
         }
-        _ => 0,
     }
 }

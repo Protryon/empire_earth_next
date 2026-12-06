@@ -15,7 +15,7 @@ pub fn ee_screens_civm_apply_upgrade(upgrade: u32, player: i32) -> bool {
 }
 
 /// `EECivPowersManager::HasPower(player, id)` (`player` an `EEPlayer*`).
-pub extern "C" fn ee_screens_civm_has_power(player: usize, id: i32) -> bool {
+pub fn ee_screens_civm_has_power(player: usize, id: i32) -> bool {
     m::has_power(&mut Ffi, player, id)
 }
 

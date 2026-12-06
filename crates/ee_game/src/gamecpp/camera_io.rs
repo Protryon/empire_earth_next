@@ -275,12 +275,12 @@ pub fn ee_screenscpp_camera_follow(unit: usize, flag: bool) {
 }
 
 /// `ClearUnitA`.
-pub extern "C" fn ee_screenscpp_camera_clear_unit_a() {
+pub fn ee_screenscpp_camera_clear_unit_a() {
     clear_unit_a();
 }
 
 /// `ClearUnitB`.
-pub extern "C" fn ee_screenscpp_camera_clear_unit_b() {
+pub fn ee_screenscpp_camera_clear_unit_b() {
     clear_unit_b();
 }
 
@@ -396,7 +396,7 @@ impl CameraHost for CameraIoHost {
             && crate::gamecpp::gameops_direct::un_player(unit, &[], &[]) as usize
                 != crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize
             // SAFETY: EECombatIsSeenBy(unit, the current player, true) over the live unit
-            && !unsafe {
+            && !{
                 ee_sim::combat::cg_query::ee_units_cgq_is_seen_by(
                     unit as u64,
                     crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as u64,

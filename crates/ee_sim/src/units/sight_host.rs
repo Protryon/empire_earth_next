@@ -59,7 +59,7 @@ impl Game {
     #[allow(clippy::too_many_arguments)] // the switch's operands
     fn op(&mut self, op: i32, _on: bool, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 3]) -> i64 {
         // SAFETY: the Rust host answers all remaining sight ops
-        unsafe { crate::units::host_fwd::sight(op, a, b, c, d, f).unwrap_or(0) }
+        crate::units::host_fwd::sight(op, a, b, c, d, f).unwrap_or(0)
     }
     fn q(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64) -> i64 {
         self.op(op, false, a, b, c, d, &mut [0.0; 3])

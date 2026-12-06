@@ -172,7 +172,7 @@ pub fn own_units_swapped(p: u64, swaps: *const c_void, n: usize, vector: u64) {
 /// # Safety
 /// `player` is a live player.
 #[cfg(not(test))]
-pub unsafe fn ee_units_player_add_resource(player: *mut c_void, index: i32, amount: i32) {
+pub fn ee_units_player_add_resource(player: *mut c_void, index: i32, amount: i32) {
     let p = player as u64;
     match kind_of(p) {
         EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_add_resource(p, index, amount),
@@ -185,7 +185,7 @@ pub unsafe fn ee_units_player_add_resource(player: *mut c_void, index: i32, amou
 /// # Safety
 /// As [`ee_units_player_add_resource`].
 #[cfg(not(test))]
-pub unsafe fn ee_units_player_take_resource(player: *mut c_void, index: i32, amount: i32) {
+pub fn ee_units_player_take_resource(player: *mut c_void, index: i32, amount: i32) {
     let p = player as u64;
     match kind_of(p) {
         EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_take_resource(p, index, amount),
@@ -232,7 +232,7 @@ pub(crate) fn can_produce(
 /// # Safety
 /// As [`ee_units_player_add_resource`].
 #[cfg(not(test))]
-pub unsafe fn ee_units_player_can_produce(
+pub fn ee_units_player_can_produce(
     player: *mut c_void,
     tech: i32,
     class: i32,
@@ -291,7 +291,7 @@ pub fn damage_taken(p: u64, attacker: i32, amount: i32, unit: u64) {
 /// # Safety
 /// As [`ee_units_player_add_resource`].
 #[cfg(not(test))]
-pub unsafe fn ee_units_player_epoch_media(player: *mut c_void, epoch: i32, loaded: bool) {
+pub fn ee_units_player_epoch_media(player: *mut c_void, epoch: i32, loaded: bool) {
     let p = player as u64;
     if is_computer(p) {
         cp::ee_cp_pl_epoch_media(p, epoch, loaded);
@@ -303,7 +303,7 @@ pub unsafe fn ee_units_player_epoch_media(player: *mut c_void, epoch: i32, loade
 /// # Safety
 /// As [`ee_units_player_add_resource`].
 #[cfg(not(test))]
-pub unsafe fn ee_units_player_epoch_reached(player: *mut c_void, epoch: i32) {
+pub fn ee_units_player_epoch_reached(player: *mut c_void, epoch: i32) {
     let p = player as u64;
     if is_computer(p) {
         cp::ee_cp_pl_epoch_reached(p, epoch);
@@ -315,7 +315,7 @@ pub unsafe fn ee_units_player_epoch_reached(player: *mut c_void, epoch: i32) {
 /// # Safety
 /// As [`ee_units_player_add_resource`].
 #[cfg(not(test))]
-pub unsafe fn ee_units_player_flare_received(player: *mut c_void, from: *mut c_void, x: i32, y: i32) {
+pub fn ee_units_player_flare_received(player: *mut c_void, from: *mut c_void, x: i32, y: i32) {
     let p = player as u64;
     if is_computer(p) {
         cp::ee_cp_pl_flare(p, from as u64, x, y);
@@ -327,7 +327,7 @@ pub unsafe fn ee_units_player_flare_received(player: *mut c_void, from: *mut c_v
 /// # Safety
 /// As [`ee_units_player_add_resource`].
 #[cfg(not(test))]
-pub unsafe fn ee_units_player_unit_stranded(player: *mut c_void, unit: *mut c_void) {
+pub fn ee_units_player_unit_stranded(player: *mut c_void, unit: *mut c_void) {
     let p = player as u64;
     if is_computer(p) {
         cp::ee_cp_pl_unit_stranded(p, unit as u64);
@@ -369,7 +369,7 @@ pub fn pay_improvement(p: u64, class: u64, improvement: i32) {
 /// # Safety
 /// As [`ee_units_player_add_resource`].
 #[cfg(not(test))]
-pub unsafe fn ee_units_player_pay(player: *mut c_void, tech: *mut c_void, unit_type: i32, fraction: f32) {
+pub fn ee_units_player_pay(player: *mut c_void, tech: *mut c_void, unit_type: i32, fraction: f32) {
     let p = player as u64;
     match kind_of(p) {
         EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_pay(p, tech as u64, unit_type, fraction),
@@ -382,7 +382,7 @@ pub unsafe fn ee_units_player_pay(player: *mut c_void, tech: *mut c_void, unit_t
 /// # Safety
 /// As [`ee_units_player_add_resource`].
 #[cfg(not(test))]
-pub unsafe fn ee_units_player_refresh_town_groups(player: *mut c_void) {
+pub fn ee_units_player_refresh_town_groups(player: *mut c_void) {
     if !is_computer(player as u64) {
         crate::units::player_rest::game::run_rest(
             player as u64,
@@ -418,7 +418,7 @@ pub fn avoids_enemies(p: u64, unit: u64) -> bool {
 /// # Safety
 /// As [`ee_units_player_add_resource`].
 #[cfg(not(test))]
-pub unsafe fn ee_units_player_clear(player: *mut c_void) {
+pub fn ee_units_player_clear(player: *mut c_void) {
     let p = player as u64;
     match kind_of(p) {
         EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_clear(p),
@@ -431,7 +431,7 @@ pub unsafe fn ee_units_player_clear(player: *mut c_void) {
 /// # Safety
 /// As [`ee_units_player_add_resource`].
 #[cfg(not(test))]
-pub unsafe fn ee_units_player_repair_pointers(player: *mut c_void, major: u32, minor: u32) -> i32 {
+pub fn ee_units_player_repair_pointers(player: *mut c_void, major: u32, minor: u32) -> i32 {
     let p = player as u64;
     match kind_of(p) {
         EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_repair_pointers(p, major, minor),

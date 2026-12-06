@@ -69,23 +69,21 @@ pub unsafe extern "C" fn host(_context: *mut c_void, op: i32, io: *mut EeAStarCm
     let io = unsafe { &mut *io };
     match op {
         // SAFETY (both): the registered gContinentManager.mRecord and the world's map
-        EE_ASTAR_CM_CLEAR_MAP => unsafe { ee_sim::astar::cm_inline::clear_world(world_map()) },
-        EE_ASTAR_CM_BUILD_MAP => unsafe { ee_sim::astar::cm_inline::build_regions_world(world_map()) },
+        EE_ASTAR_CM_CLEAR_MAP => ee_sim::astar::cm_inline::clear_world(world_map()),
+        EE_ASTAR_CM_BUILD_MAP => ee_sim::astar::cm_inline::build_regions_world(world_map()),
         EE_ASTAR_CM_REGISTER => {
             // SAFETY: a read of the world's players
             let t = crate::gamecpp::records::world_read();
             let player = WorldView::global(&t).and_then(|w| w.player(io.i[0] as usize)).map_or(0, |p| p.handle());
             drop(t);
             // SAFETY: the live player (`gWorld.mPlayers[i0]`)
-            unsafe {
-                ee_sim::units::player_rest::game::ee_units_player_rest(
-                    core::ptr::with_exposed_provenance_mut::<c_void>(player as usize),
-                    ee_sim::units::player_rest::EE_UNITS_PLAYER_REST_REGISTER,
-                    0,
-                    i64::from(io.i[1] == 0),
-                    0,
-                )
-            };
+            ee_sim::units::player_rest::game::ee_units_player_rest(
+                core::ptr::with_exposed_provenance_mut::<c_void>(player as usize),
+                ee_sim::units::player_rest::EE_UNITS_PLAYER_REST_REGISTER,
+                0,
+                i64::from(io.i[1] == 0),
+                0,
+            );
         }
         EE_ASTAR_CM_DEBUG_OUT => {
             h(O::DuDebugOut, 0, &[io.h[0] as i64]);
@@ -131,10 +129,7 @@ pub unsafe extern "C" fn host(_context: *mut c_void, op: i32, io: *mut EeAStarCm
 
 /// cm_unit.rs's questions (CanGetTo): 0 the map is a space map; 1 complex unit `unit`'s planet id, given its land
 /// continent when it had none (the original's trace there compiled to nothing).
-///
-/// # Safety
-/// `unit` is a live complex unit for `what` 1.
-pub unsafe extern "C" fn ee_astar_cm_unit_host(what: i32, unit: u64) -> u32 {
+pub fn ee_astar_cm_unit_host(what: i32, unit: u64) -> u32 {
     if what == 0 {
         return crate::gamecpp::gameops_direct::mesh_is_space_map(0, &[], &[]) as u32;
     }
