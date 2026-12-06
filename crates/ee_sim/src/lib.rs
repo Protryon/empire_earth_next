@@ -9,6 +9,8 @@
 /// The crate ee_ai before the restructure.
 pub mod ai;
 pub mod app;
+/// Generational slot-map arena for simulation objects (Phase 3 object model).
+pub mod arena;
 /// The crate ee_astar before the restructure.
 pub mod astar;
 /// The crate ee_combat before the restructure.
