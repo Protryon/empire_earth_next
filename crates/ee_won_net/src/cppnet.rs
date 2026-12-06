@@ -366,18 +366,18 @@ pub fn hostop_addr(o: *mut c_void, which: i32) -> EeWonIpAddr {
 /// `HttpSessionAddOp(session, op)`: an HTTP get op on its host's connection.
 #[allow(clippy::not_unsafe_ptr_arg_deref)] // the op reaches only the session's list, as the case passed it
 pub fn http_session_add_op(session: *mut c_void, op: *mut c_void) {
-    let s = cppcore::object_of(session, EeWonCoreObject::HttpSession);
-    if !s.is_null() {
-        // SAFETY: the session's live Rust object; the caller's op
-        unsafe { crate::httpengine::ee_won_http_session_add_op(s.cast(), op) };
+    let s = cppcore::object_of(session, EeWonCoreObject::HttpSession).cast::<crate::httpengine::EeWonHttpSession>();
+    // SAFETY: the session's live Rust object; the caller's op
+    if let Some(s) = unsafe { s.as_ref() } {
+        s.add_op(crate::httpengine::HttpObj(op));
     }
 }
 /// `HttpSessionKillAll(session)`: every connection's requests killed.
 pub fn http_session_kill_all(session: *mut c_void) {
-    let s = cppcore::object_of(session, EeWonCoreObject::HttpSession);
-    if !s.is_null() {
-        // SAFETY: the session's live Rust object
-        unsafe { crate::httpengine::ee_won_http_session_kill_all(s.cast()) };
+    let s = cppcore::object_of(session, EeWonCoreObject::HttpSession).cast::<crate::httpengine::EeWonHttpSession>();
+    // SAFETY: the session's live Rust object
+    if let Some(s) = unsafe { s.as_ref() } {
+        s.kill_all();
     }
 }
 /// `((ServerContext*)context)->Clear()`: the list emptied, its one-time shuffle re-enabled.
