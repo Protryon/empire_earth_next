@@ -63,11 +63,8 @@ pub fn PlatDebugSetHandler(handler: PlatDebugHandler) {
 }
 
 pub fn PlatDebugGetHandler() -> PlatDebugHandler {
-    match DEBUG_HANDLER.load(Ordering::SeqCst) {
-        0 => None,
-        // SAFETY: only `PlatDebugSetHandler` stores here, and only such a function pointer.
-        f => Some(unsafe { std::mem::transmute::<usize, unsafe extern "C" fn(*const c_char)>(f) }),
-    }
+    // SAFETY: only `PlatDebugSetHandler` stores here, and only 0 or a valid `PlatDebugHandler` function pointer.
+    unsafe { std::mem::transmute::<usize, PlatDebugHandler>(DEBUG_HANDLER.load(Ordering::SeqCst)) }
 }
 
 #[cfg(test)]

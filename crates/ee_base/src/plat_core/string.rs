@@ -132,7 +132,7 @@ pub unsafe fn PlatMbsInc(current: *const u8) -> *mut u8 {
     current.add(char_bytes_at(current)).cast_mut()
 }
 
-pub unsafe extern "C" fn PlatMbsNInc(current: *const u8, characters: usize) -> *mut u8 {
+pub unsafe fn PlatMbsNInc(current: *const u8, characters: usize) -> *mut u8 {
     if current.is_null() {
         return null_mut();
     }
@@ -243,7 +243,7 @@ pub fn PlatIsMbbLead(byte: c_uint) -> c_int {
 // ---- code points
 
 /// The character at `text` (0 at the terminator or for NULL); `out_length` (may be NULL) gets its bytes (0 there).
-pub unsafe extern "C" fn PlatUtf8Decode(text: *const c_char, out_length: *mut u32) -> u32 {
+pub unsafe fn PlatUtf8Decode(text: *const c_char, out_length: *mut u32) -> u32 {
     let (cp, n) = if text.is_null() { (0, 0) } else { decode_at(text.cast()) };
     if !out_length.is_null() {
         *out_length = n as u32;
@@ -260,7 +260,7 @@ pub unsafe fn PlatUtf8Encode(character: u32, out: *mut c_char) -> u32 {
 }
 
 /// The Windows-1252 byte of a character, -1 when the code page has none.
-pub extern "C" fn PlatCp1252ByteOf(character: u32) -> c_int {
+pub fn PlatCp1252ByteOf(character: u32) -> c_int {
     utf8::codepoint_to_cp1252(character).map_or(-1, c_int::from)
 }
 
