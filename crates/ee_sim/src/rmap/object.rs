@@ -541,14 +541,8 @@ impl GameHost for PassHost<'_> {
         if complex != 0 {
             h(O::CxSetBuilt, complex, &[1, 0, 0]);
             if !views::unit(complex).paid_for {
-                // SAFETY: the new complex unit's record
-                unsafe {
-                    (*record::<crate::world::unit_fields::EeUnitsComplexUnitFields>(
-                        complex,
-                        crate::world::heads::COMPLEX_UNIT_FIELDS as u64,
-                    ))
-                    .mIsPaidFor = true
-                };
+                // SAFETY: the new complex unit is a live arena `Unit`
+                unsafe { (*(complex as *mut crate::world::unit::Unit)).complex.mIsPaidFor = true };
             }
             return -1;
         }

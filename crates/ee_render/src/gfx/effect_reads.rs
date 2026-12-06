@@ -375,24 +375,13 @@ pub(crate) fn physical_in(units: &ee_sim::world::unit::Units, handle: u64) -> Op
 
 /// The complex unit `c`'s physical model.
 pub fn physical(c: &UnitView<'_>) -> Physical {
-    if let Some(p) = with_units(|units| physical_in(units, c.handle())) {
-        return p;
-    }
-    let h = c.handle() as usize;
-    // SAFETY: synthetic test complex unit's members
-    unsafe {
-        Physical {
-            location: GeTransformation { m: c.transform() },
-            scale: rd(h, l().complex_scale),
-            frame: rd(h, l().complex_frame),
-        }
-    }
+    Physical { location: GeTransformation { m: c.transform() }, scale: c.model_scale(), frame: c.model_frame() as u32 }
 }
 
 /// `mTurretAngles[i]` of the complex unit `c`.
 pub fn turret_angle(c: &UnitView<'_>, i: usize) -> f32 {
     // SAFETY: a live complex unit's angles (`mNumTurretAngles` of them)
-    unsafe { *rd::<*const f32>(c.handle() as usize, l().complex_turret_angles).add(i) }
+    unsafe { *c.complex_fields().mTurretAngles.add(i) }
 }
 
 pub(crate) fn animation(c: &UnitView<'_>) -> usize {

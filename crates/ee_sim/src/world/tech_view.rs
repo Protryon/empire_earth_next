@@ -145,7 +145,7 @@ impl<'t> NodeView<'t> {
     fn reference(&self) -> EeTechNodeRef {
         EeTechNodeRef {
             obj: self.object as *mut c_void,
-            node: self.fields().ptr() as *mut EeTechNodeFields,
+            node: self.fields().ptr().cast_mut(),
             data: self.data_address() as *mut EeTechNodeDataFields,
         }
     }
