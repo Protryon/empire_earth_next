@@ -936,7 +936,7 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
         }
         // `SetDefaultButton(static_cast<Button*>(c[0]))`
         _ if s == key(EE_WON_CFG_T_DIALOG, 4) => {
-            let Some(d) = hobj::<crate::dialogobj::EeWonDialog>(c) else { return false };
+            let Some(d) = crate::registry::lookup_arc::<crate::dialogobj::EeWonDialog>(c) else { return false };
             d.call(crate::dialogobj::EeWonDlgCall::SetDefaultButton, arg(A::Comp, 0), 0, 0);
         }
         // the WON list control's list (its scroll area, a MultiListArea)

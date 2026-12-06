@@ -171,19 +171,19 @@ fn members_and_texts() {
 #[test]
 fn the_dialogs_and_popups_own_calls() {
     use ee_won_gui::ctobj::{ee_won_ct_call, ee_won_ct_free, ee_won_ct_new};
-    use ee_won_gui::dialogobj::{ee_won_dlg_call, ee_won_dlg_free, ee_won_dlg_new};
+    use ee_won_gui::dialogobj::DlgRef;
     let (c1, c2, child, child2) = (block(), block(), block(), block());
     let (w1, w2) = (c1.as_ptr() as *mut c_void, c2.as_ptr() as *mut c_void);
     let ch = child.as_ptr() as isize;
     let ch2 = child2.as_ptr() as isize;
     let ct1 = ee_won_ct_new(w1, Some(rec), false);
     let ct2 = ee_won_ct_new(w2, Some(rec), false);
-    let d1 = ee_won_dlg_new(w1, Some(rec), ct1);
-    let d2 = ee_won_dlg_new(w2, Some(rec), ct2);
+    let d1 = DlgRef::new(w1, Some(rec), ct1);
+    let d2 = DlgRef::new(w2, Some(rec), ct2);
     for v in [1, 0, 1] {
         assert_eq!(dlg_op(w1 as isize, DOp::SetDragging, 0, v, 0), Some(0));
         let t1 = take();
-        ee_won_dlg_call(d2, EeWonDlgCall::SetField, EeWonDlgField::Dragging as isize, v, 0);
+        d2.call(EeWonDlgCall::SetField, EeWonDlgField::Dragging as isize, v, 0);
         assert_eq!(t1, take());
         assert_eq!(dlg_op(w1 as isize, DOp::IsDragging, 0, 0, 0), Some(v));
     }
@@ -197,8 +197,8 @@ fn the_dialogs_and_popups_own_calls() {
     assert_eq!(popup_op(w1 as isize, POp::Width, ch, 0), Some(m::width(ch) as isize));
     // no dialog object: the C++ host answers
     assert!(dlg_op(ch, DOp::AddChild, w1 as isize, 0, 0).is_none());
-    ee_won_dlg_free(d1);
-    ee_won_dlg_free(d2);
+    drop(d1);
+    drop(d2);
     ee_won_ct_free(ct1);
     ee_won_ct_free(ct2);
 }

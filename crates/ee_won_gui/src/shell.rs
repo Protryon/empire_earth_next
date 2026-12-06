@@ -793,7 +793,7 @@ impl Sh {
         self.call_on_h::<EeWonMsButton>(p, k, a, b)
     }
     pub fn dlg_on(&self, p: isize, k: crate::dialogobj::EeWonDlgCall, a: isize, b: isize) -> isize {
-        self.call_on_h::<crate::dialogobj::EeWonDialog>(p, k, a, b)
+        self.call_on_arc::<crate::dialogobj::EeWonDialog>(p, k, a, b)
     }
     pub fn tab_on(&self, p: isize, k: crate::tabobj::EeWonTabCall, a: isize, b: isize) -> isize {
         self.call_on_h::<crate::tabobj::EeWonTabCtrl>(p, k, a, b)

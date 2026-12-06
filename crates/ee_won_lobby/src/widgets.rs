@@ -65,7 +65,7 @@ fn node(a: isize) -> Option<std::sync::Arc<EeWonTNode>> {
     lookup(a)
 }
 pub(crate) fn dialog_obj(a: isize) -> Option<std::sync::Arc<EeWonDialog>> {
-    lookup(a)
+    ee_won_gui::registry::lookup_arc(a)
 }
 pub(crate) fn container(a: isize) -> Option<std::sync::Arc<EeWonContainer>> {
     lookup(a)

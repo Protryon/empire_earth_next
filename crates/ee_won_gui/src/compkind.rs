@@ -213,7 +213,7 @@ macro_rules! comp_layer_safe {
 use crate::barobj::{EeWonBarCall as Bar, EeWonScrollbar};
 use crate::btnobj::{ee_won_btn_call, EeWonBtnCall as Btn, EeWonButton};
 use crate::comboobj::{ee_won_combo_call, EeWonComboBox, EeWonComboCall as Combo};
-use crate::dialogobj::{dlg_call, EeWonDialog, EeWonDlgCall as Dlg};
+use crate::dialogobj::{EeWonDialog, EeWonDlgCall as Dlg};
 use crate::inputobj::{input_call, EeWonInput, EeWonInputCall as In};
 use crate::labelobj::{EeWonLabel, EeWonLabelCall as Lab};
 use crate::listobj::{list_call, EeWonList, EeWonListCall as List};
@@ -291,7 +291,7 @@ comp_layer_arc!(menu_layer, EeWonMenu, |o: &EeWonMenu, v, a, b, c| o.call(v, a, 
     MouseDown => Menu::MouseDown, MouseUp => Menu::MouseUp, MouseMove => Menu::MouseMove,
     TimerEvent => Menu::TimerEvent, HandleEvent => Menu::HandleEvent,
 });
-comp_layer_safe!(dlg_layer, EeWonDialog, |o, v, a, b, c| dlg_call(o, v, a, b, c), {
+comp_layer_arc!(dlg_layer, EeWonDialog, |o: &EeWonDialog, v, a, b, c| o.call(v, a, b, c), {
     SizeChanged => Dlg::SizeChanged, MouseExit => Dlg::MouseExit, MouseDown => Dlg::MouseDown, MouseUp => Dlg::MouseUp,
     MouseDrag => Dlg::MouseDrag, GotFocus => Dlg::GotFocus, LostFocus => Dlg::LostFocus, KeyDown => Dlg::KeyDown,
     CanClose => Dlg::CanClose, HandleEvent => Dlg::HandleComponentEvent,
@@ -341,7 +341,6 @@ pub(crate) fn layer_of(kind: crate::registry::EeWonGuiKind) -> EeWonLayerFn {
         G::List => list_layer,
         G::Multi => multi_layer,
         G::Tree => tree_layer,
-        G::Dialog => dlg_layer,
         G::Text => text_layer,
         G::MHead => mhead_layer,
         G::Tab => tab_layer,

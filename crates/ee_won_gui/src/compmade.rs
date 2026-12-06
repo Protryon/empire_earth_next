@@ -413,9 +413,8 @@ pub(crate) fn new_dialog() -> isize {
     let c = make(EeWonMadeClass::Dialog);
     container(c);
     let ct = crate::compmem::get(c).ct as *const crate::ctobj::EeWonContainer;
-    let d = crate::dialogobj::ee_won_dlg_make(c as *mut c_void, None, ct);
-    // SAFETY: the new component's tail
-    unsafe { (*(c as *mut Made)).tail[0] = d as isize };
+    let d = crate::dialogobj::DlgRef::make(c as *mut c_void, None, ct);
+    attach_widget(c, d.into_arc());
     c
 }
 
@@ -1374,18 +1373,6 @@ fn sub_at(k: EeWonMadeClass) -> Option<usize> {
     }
 }
 
-/// A Rust-made dialog's Rust dialog (`Dialog::mDlg`; R6 WON round 52: Dialog has no view), NULL for any other
-/// component.
-pub fn ee_won_dlg_made(c: *const c_void) -> *mut crate::dialogobj::EeWonDialog {
-    let c = c as isize;
-    if class_of(c) == EeWonMadeClass::Dialog {
-        // SAFETY: a live Rust-made dialog: its Rust dialog in the tail's first word
-        unsafe { (*(c as *const Made)).tail[0] as *mut crate::dialogobj::EeWonDialog }
-    } else {
-        std::ptr::null_mut()
-    }
-}
-
 /// A Rust-made button's Rust button (`Button::mBtn`, the tail's first word of every made button class), 0 for any
 /// other component.
 pub fn button_rust(c: isize) -> isize {
@@ -1688,7 +1675,12 @@ pub(crate) unsafe fn free(p: *mut c_void) {
             crate::btnobj::ee_won_btn_free(Handle::from_raw(std::mem::take(&mut m.tail[0]) as usize));
         }
         // ~Dialog: its Rust dialog (the default button given back); ~Container below
-        M::Dialog => crate::dialogobj::dlg_free(m.tail[0] as *mut crate::dialogobj::EeWonDialog),
+        M::Dialog => {
+            if let Some(o) = detach_widget::<crate::dialogobj::EeWonDialog>(p as isize) {
+                crate::registry::unregister_widget(p as usize, &o);
+                o.destroy();
+            }
+        }
         // ~BrowserComponent: its Rust record, then the view given back; ~Container below
         M::Browser => {
             crate::browserobj::ee_won_browser_free(m.tail[1] as *mut crate::browserobj::EeWonBrowser);
