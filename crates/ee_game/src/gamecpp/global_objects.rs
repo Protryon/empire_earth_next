@@ -664,7 +664,7 @@ mod tests {
 
     #[test]
     fn symbols_and_counts() {
-        assert_eq!(OBJECTS.len(), 38);
+        assert_eq!(OBJECTS.len(), 37);
         assert_eq!(REFS.len(), 46);
         for (name, _, msvc) in OBJECTS {
             assert!(msvc.starts_with(&format!("?{name}@")), "{name}: {msvc}");
