@@ -9,8 +9,6 @@
 // an arm's constant that is not in scope would bind everything: refuse it
 #![deny(non_snake_case, unreachable_patterns)]
 
-use std::os::raw::c_long;
-
 use crate::world::layout::layout;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use crate::world::unit_class_fields::EeUnitsUnitClassFields;
@@ -192,11 +190,11 @@ pub(crate) fn ub(op: i32, a: u64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         }
         EE_UNITS_UB_SET_LONG => {
             // SAFETY: the body's own long (the C++ statement's pointer)
-            unsafe { *(a as *mut c_long) = c as c_long };
+            unsafe { *(a as *mut i32) = c as i32 };
             0
         }
         // SAFETY: as above
-        EE_UNITS_UB_READ_LONG => (unsafe { *(a as *const c_long) }) as i64,
+        EE_UNITS_UB_READ_LONG => (unsafe { *(a as *const i32) }) as i64,
         EE_UNITS_UB_SET_POINT => {
             // SAFETY: a live GE3DPoint (three floats)
             unsafe { *(a as *mut [f32; 3]) = [f[0], f[1], f[2]] };
@@ -216,7 +214,7 @@ pub(crate) fn ub(op: i32, a: u64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         }
         EE_UNITS_UB_GOAL_STATE => cf(a).mGoalState as usize as i64,
         EE_UNITS_UB_SET_UPGRADE_MAX_HIT_POINTS => {
-            sf(a).mMaxHitPoints = c as c_long;
+            sf(a).mMaxHitPoints = c as i32;
             0
         }
         EE_UNITS_UB_TILE_SIZE => kf(a).mTileSize as i64,
@@ -239,7 +237,7 @@ pub(crate) fn world(which: i32, a: u64, x: i32) -> Option<u64> {
             if a == 0 {
                 -2i64 as u64
             } else {
-                rf(a).mUnitID as c_long as i64 as u64
+                rf(a).mUnitID as i32 as i64 as u64
             }
         }
         28 => class(a).mUnitType as i64 as u64,
@@ -291,7 +289,7 @@ pub(crate) fn spot(which: i32, unit: u64) -> Option<i32> {
 /// cbindgen:ignore
 #[cfg(not(test))]
 pub(crate) mod calls {
-    use std::os::raw::{c_long, c_void};
+    use std::os::raw::c_void;
 
     use super::{cf, uf};
     use crate::units::cu_body::game::ee_units_cu_body;
@@ -328,7 +326,7 @@ pub(crate) mod calls {
                     i64::from(ee_units_lf_line_blocked(unit, a, &mut line.blocker, &mut line.x, &mut line.y) != 0)
                 }
                 EE_UNITS_SR_REACHABLE => {
-                    let tile = c as usize as *mut c_long;
+                    let tile = c as usize as *mut i32;
                     i64::from(crate::combat::cg_query::cgq_is_attack_reachable(unit, a, &mut *tile, &mut *tile.add(1)))
                 }
                 EE_UNITS_SR_IGNORE => {
@@ -336,7 +334,7 @@ pub(crate) mod calls {
                     0
                 }
                 EE_UNITS_SR_FOOTPRINT_TILE => {
-                    let tile = c as usize as *mut c_long;
+                    let tile = c as usize as *mut i32;
                     ee_units_eu_nearest_footprint_tile(p(unit), p(a), tile, tile.add(1));
                     0
                 }
@@ -373,7 +371,7 @@ pub(crate) mod calls {
                     0
                 }
                 EE_UNITS_UB_PLAY_EFFECT => {
-                    ee_units_cu_body(crate::units::cu_misc::EE_UNITS_CU_DO_PLAY_EFFECT, p(a), c as c_long as i64, 0, 0);
+                    ee_units_cu_body(crate::units::cu_misc::EE_UNITS_CU_DO_PLAY_EFFECT, p(a), c as i32 as i64, 0, 0);
                     0
                 }
                 EE_UNITS_UB_DROP_UNSUITED_GOALS => {
@@ -388,8 +386,8 @@ pub(crate) mod calls {
                     ee_units_cu_body(
                         crate::units::cu_cargo::EE_UNITS_CU_DO_REPLACE_RESEARCH,
                         p(a),
-                        c as c_long as i64,
-                        d as c_long as i64,
+                        c as i32 as i64,
+                        d as i32 as i64,
                         0,
                     );
                     0
@@ -426,14 +424,13 @@ pub(crate) mod calls {
                         a,
                         b,
                         c as usize as *mut u64,
-                        d as usize as *mut c_long,
-                        e as usize as *mut c_long,
+                        d as usize as *mut i32,
+                        e as usize as *mut i32,
                     ) != 0,
                 ),
                 EE_UNITS_UB_CAN_CONVERT => i64::from(ee_units_ucp_can_convert(p(a), p(b), c as usize as *mut bool)),
                 EE_UNITS_UB_SEARCH_ALONG_LIST => {
-                    ee_units_sr_search_along_list(a, c as c_long as i32, d as c_long as i32, f32::from_bits(e as u32))
-                        as i64
+                    ee_units_sr_search_along_list(a, c as i32 as i32, d as i32 as i32, f32::from_bits(e as u32)) as i64
                 }
                 EE_UNITS_UB_DROP_TILES => {
                     crate::units::uu_ffi::ee_units_uu_drop_tiles(c as i32, p(a));
@@ -476,7 +473,6 @@ pub(crate) mod calls {
 /// cbindgen:ignore
 #[cfg(not(test))]
 pub(crate) mod views {
-    use std::os::raw::{c_long, c_ulong};
 
     use super::{cf, player, rec};
     use crate::world::layout::layout;
@@ -507,7 +503,7 @@ pub(crate) mod views {
     pub(crate) fn ticks() -> u32 {
         let t = token();
         WorldView::global(&t).and_then(|w| w.physics()).map_or(0, |p| {
-            let v: c_ulong = crate::world_field!(p, mNumTicksDone);
+            let v: u32 = crate::world_field!(p, mNumTicksDone);
             v as u32
         })
     }
@@ -520,7 +516,7 @@ pub(crate) mod views {
             EE_UNITS_SR_TICK_RANDOM => {
                 let t = token();
                 let p = WorldView::global(&t)?.physics()?;
-                let v: c_long = crate::world_field!(p, mTickRandom);
+                let v: i32 = crate::world_field!(p, mTickRandom);
                 v as i32 as i64
             }
             _ => return None,

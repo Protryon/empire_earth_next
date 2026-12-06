@@ -7,7 +7,7 @@
 //! held across a call into C++.
 #![allow(clippy::missing_safety_doc, clippy::unnecessary_cast)]
 
-use core::ffi::{c_char, c_long, c_ulong, c_void};
+use core::ffi::{c_char, c_void};
 
 use crate::dx7::digest2d;
 use crate::dx7::draw::*;
@@ -61,7 +61,7 @@ use cpp::*;
 /// The game's host: one rasterizer, one screen.
 pub(crate) struct Host {
     pub rast: *mut EeDx7Rasterizer,
-    pub screen: c_ulong,
+    pub screen: u32,
     pub state: *mut ScreenState,
 }
 
@@ -70,7 +70,7 @@ impl Host {
     ///
     /// # Safety
     /// `rast` is live; `screen` is one of its screens.
-    unsafe fn new(rast: *mut EeDx7Rasterizer, screen: c_ulong) -> Host {
+    unsafe fn new(rast: *mut EeDx7Rasterizer, screen: u32) -> Host {
         // SAFETY: the caller's contract
         Host { rast, screen, state: unsafe { EeDx7Rasterizer::record(rast, screen) } }
     }
@@ -120,7 +120,7 @@ impl DrawHost for Host {
     }
     fn set_shading_color_source(&mut self, source: u32) {
         // SAFETY: as above
-        unsafe { EeDx7Rasterizer::set_shading_color_source(self.rast, source as c_ulong, self.screen) };
+        unsafe { EeDx7Rasterizer::set_shading_color_source(self.rast, source as u32, self.screen) };
     }
     fn lock_vb(&mut self, count: u32) -> *mut Dx7StdColorVertex {
         // SAFETY: the record is live for the draw call (`LockVB`)
@@ -134,7 +134,7 @@ impl DrawHost for Host {
         unsafe { (*self.state).mVertexBufferPosition as u32 }
     }
     fn advance_vb(&mut self, count: u32) {
-        unsafe { (*self.state).mVertexBufferPosition += count as c_ulong };
+        unsafe { (*self.state).mVertexBufferPosition += count as u32 };
     }
     fn draw_primitive(&mut self, primitive: u32, start: u32, count: u32) -> i32 {
         self.device().draw_primitive(primitive, self.vb(), start, count)
@@ -158,7 +158,7 @@ impl DrawHost for Host {
         // SAFETY: the rasterizer is live for the draw call (`m32C[1] += count`)
         unsafe {
             let g = &mut *EeDx7Rasterizer::ge_record(self.rast, self.screen);
-            g.counters[1] = g.counters[1].wrapping_add(count as c_ulong);
+            g.counters[1] = g.counters[1].wrapping_add(count as u32);
         }
     }
 }
@@ -263,7 +263,7 @@ impl ModelHost for Host {
         // SAFETY: a live model and one of its materials (`GetMaterial(index)` and its accessors)
         unsafe {
             let m: *mut EeGeMat = cppobj::counted(model_array(model_obj(model), EeGeModPtr::Materials, index));
-            let get = |f, l| ee_ge_mat_get(m, f, l as c_ulong) as u32;
+            let get = |f, l| ee_ge_mat_get(m, f, l as u32) as u32;
             let c = ee_ge_mat_color(m);
             MaterialInfo {
                 texture: ee_ge_mat_texture(m, self.screen),
@@ -293,20 +293,20 @@ impl ModelHost for Host {
 impl TerrainHost for Host {
     // the mesh is the Rust mesh (`TerrainMeshView::mesh`): `GetZ`, `GetVertexNormal`, `GetVertexColor`,
     // `GetWaterColor` (one colour for every point) and `GetIsValidTile`
-    fn mesh_z(&mut self, mesh: Handle, x: c_ulong, y: c_ulong) -> f32 {
+    fn mesh_z(&mut self, mesh: Handle, x: u32, y: u32) -> f32 {
         unsafe { (*ee_ge_tm_point(tm(mesh), x, y)).z }
     }
-    fn mesh_normal(&mut self, mesh: Handle, x: c_ulong, y: c_ulong) -> [f32; 3] {
+    fn mesh_normal(&mut self, mesh: Handle, x: u32, y: u32) -> [f32; 3] {
         let n = unsafe { *(*ee_ge_tm_point(tm(mesh), x, y)).normal };
         [n.x, n.y, n.z]
     }
-    fn mesh_vertex_color(&mut self, mesh: Handle, x: c_ulong, y: c_ulong) -> [f32; 3] {
+    fn mesh_vertex_color(&mut self, mesh: Handle, x: u32, y: u32) -> [f32; 3] {
         unsafe { *(ee_ge_tm_vertex_color(tm(mesh), x, y) as *const [f32; 3]) }
     }
-    fn mesh_water_color(&mut self, mesh: Handle, _x: c_ulong, _y: c_ulong) -> [f32; 3] {
+    fn mesh_water_color(&mut self, mesh: Handle, _x: u32, _y: u32) -> [f32; 3] {
         unsafe { *(ee_ge_tm_water_color(tm(mesh)) as *const [f32; 3]) }
     }
-    fn mesh_valid_tile(&mut self, mesh: Handle, x: c_ulong, y: c_ulong) -> bool {
+    fn mesh_valid_tile(&mut self, mesh: Handle, x: u32, y: u32) -> bool {
         unsafe { ee_ge_tm_is_valid(tm(mesh), x, y, true) }
     }
     fn mark_viewport_changed(&mut self) {
@@ -333,7 +333,7 @@ impl TerrainHost for Host {
     }
 }
 
-pub unsafe fn ee_dx7r_draw_bitmap(rast: *mut EeDx7Rasterizer, screen: c_ulong, bitmap: Handle) -> c_long {
+pub unsafe fn ee_dx7r_draw_bitmap(rast: *mut EeDx7Rasterizer, screen: u32, bitmap: Handle) -> i32 {
     let mut h = unsafe { Host::new(rast, screen) };
     let r = draw2d::draw_bitmap(&mut h, bitmap);
     if digest2d::enabled() {
@@ -360,7 +360,7 @@ fn digest_texture(h: &mut Host, texture: Handle) -> Option<(f32, [f32; 2], isize
     Some((size, corner, frame, count))
 }
 
-pub unsafe fn ee_dx7r_draw_lines(rast: *mut EeDx7Rasterizer, screen: c_ulong, lines: Handle, count: c_ulong) -> c_long {
+pub unsafe fn ee_dx7r_draw_lines(rast: *mut EeDx7Rasterizer, screen: u32, lines: Handle, count: u32) -> i32 {
     let mut h = unsafe { Host::new(rast, screen) };
     let r = draw2d::draw_lines(&mut h, lines, count as u32);
     if digest2d::enabled() {
@@ -375,7 +375,7 @@ pub unsafe fn ee_dx7r_draw_lines(rast: *mut EeDx7Rasterizer, screen: c_ulong, li
     r
 }
 
-pub unsafe fn ee_dx7r_draw_rhombus(rast: *mut EeDx7Rasterizer, screen: c_ulong, rhombus: Handle) -> c_long {
+pub unsafe fn ee_dx7r_draw_rhombus(rast: *mut EeDx7Rasterizer, screen: u32, rhombus: Handle) -> i32 {
     let mut h = unsafe { Host::new(rast, screen) };
     let r = draw2d::draw_rhombus(&mut h, rhombus);
     if digest2d::enabled() {
@@ -390,14 +390,14 @@ pub unsafe fn ee_dx7r_draw_rhombus(rast: *mut EeDx7Rasterizer, screen: c_ulong, 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn ee_dx7r_draw_polygon_array(
     rast: *mut EeDx7Rasterizer,
-    screen: c_ulong,
+    screen: u32,
     indices: *const u16,
-    count: c_ulong,
-    vertex_type: c_ulong,
+    count: u32,
+    vertex_type: u32,
     vertices: *const c_void,
-    vertex_count: c_ulong,
+    vertex_count: u32,
     texture: Handle,
-) -> c_long {
+) -> i32 {
     draw_model::draw_polygon_array(
         &mut unsafe { Host::new(rast, screen) },
         indices,
@@ -411,11 +411,11 @@ pub unsafe fn ee_dx7r_draw_polygon_array(
 
 pub unsafe fn ee_dx7r_draw_model(
     rast: *mut EeDx7Rasterizer,
-    screen: c_ulong,
+    screen: u32,
     model: Handle,
     detail: f32,
     orthographic: bool,
-) -> c_long {
+) -> i32 {
     draw_model::draw_model(&mut unsafe { Host::new(rast, screen) }, model, detail, orthographic)
 }
 
@@ -423,13 +423,13 @@ pub unsafe fn ee_dx7r_draw_model(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn ee_dx7r_draw_3d_line(
     rast: *mut EeDx7Rasterizer,
-    screen: c_ulong,
+    screen: u32,
     points: *const [f32; 4],
     count: usize,
     texture: Handle,
     v: f32,
     orthographic: bool,
-) -> c_long {
+) -> i32 {
     let points = if count == 0 { &[][..] } else { unsafe { core::slice::from_raw_parts(points, count) } };
     draw_model::draw_3d_line(
         &mut unsafe { Host::new(rast, screen) },
@@ -444,10 +444,10 @@ pub unsafe fn ee_dx7r_draw_3d_line(
 /// `Draw(GETerrainMesh&)`: `mesh` is the mesh's Rust object (`GETerrainMesh::GetRust`).
 pub unsafe fn ee_dx7r_draw_terrain(
     rast: *mut EeDx7Rasterizer,
-    screen: c_ulong,
+    screen: u32,
     mesh: *mut EeGeTerrainMesh,
     orthographic: bool,
-) -> c_long {
+) -> i32 {
     // SAFETY: the caller's contract (the views first, as the C++ built them before the draw)
     unsafe {
         let view = mesh_view(mesh);
@@ -460,10 +460,10 @@ pub unsafe fn ee_dx7r_draw_terrain(
 
 pub unsafe fn ee_dx7r_draw_water(
     rast: *mut EeDx7Rasterizer,
-    screen: c_ulong,
+    screen: u32,
     mesh: *mut EeGeTerrainMesh,
     orthographic: bool,
-) -> c_long {
+) -> i32 {
     // SAFETY: the caller's contract
     unsafe {
         let view = mesh_view(mesh);
@@ -477,14 +477,14 @@ pub unsafe fn ee_dx7r_draw_water(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn ee_dx7r_draw_grid_lines(
     rast: *mut EeDx7Rasterizer,
-    screen: c_ulong,
+    screen: u32,
     mesh: *mut EeGeTerrainMesh,
-    lines: *const [c_long; 4],
+    lines: *const [i32; 4],
     count: usize,
     texture: Handle,
     width: f32,
     orthographic: bool,
-) -> c_long {
+) -> i32 {
     let lines = if count == 0 { &[][..] } else { unsafe { core::slice::from_raw_parts(lines, count) } };
     // SAFETY: the caller's contract
     unsafe {
@@ -504,10 +504,10 @@ pub unsafe fn ee_dx7r_draw_grid_lines(
 
 pub unsafe fn ee_dx7r_draw_terrain_grid(
     rast: *mut EeDx7Rasterizer,
-    screen: c_ulong,
+    screen: u32,
     mesh: *mut EeGeTerrainMesh,
     orthographic: bool,
-) -> c_long {
+) -> i32 {
     // SAFETY: the caller's contract
     unsafe {
         let view = mesh_view(mesh);
@@ -520,13 +520,13 @@ pub unsafe fn ee_dx7r_draw_terrain_grid(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn ee_dx7r_draw_terrain_highlight(
     rast: *mut EeDx7Rasterizer,
-    screen: c_ulong,
+    screen: u32,
     mesh: *mut EeGeTerrainMesh,
-    rect: *const c_long,
+    rect: *const i32,
     color: *const f32,
     opacity: f32,
     orthographic: bool,
-) -> c_long {
+) -> i32 {
     // SAFETY: the caller's contract
     unsafe {
         let view = mesh_view(mesh);
@@ -540,7 +540,7 @@ pub unsafe fn ee_dx7r_draw_terrain_highlight(
 }
 
 /// `Light`: the base's computed ambient colour.
-pub unsafe fn ee_dx7r_light_terrain(rast: *mut EeDx7Rasterizer, screen: c_ulong, mesh: *mut EeGeTerrainMesh) {
+pub unsafe fn ee_dx7r_light_terrain(rast: *mut EeDx7Rasterizer, screen: u32, mesh: *mut EeGeTerrainMesh) {
     // SAFETY: the caller's contract
     unsafe {
         let view = mesh_view(mesh);
@@ -653,11 +653,11 @@ unsafe fn material_views(mesh: *mut EeGeTerrainMesh, water: bool) -> Vec<Materia
             MaterialView {
                 texture: m.texture,
                 polygons: m.polygons as *const *mut TerrainPolygon,
-                polygon_count: m.polygon_count as c_ulong,
+                polygon_count: m.polygon_count as u32,
                 indices: m.indices as *mut *mut TerrainPolygon,
-                indices_length: m.indices_length as c_ulong,
+                indices_length: m.indices_length as u32,
                 strips: m.strips as *mut *mut TerrainPolygon,
-                strips_length: m.strips_length as c_ulong,
+                strips_length: m.strips_length as u32,
             }
         })
         .collect()
@@ -671,7 +671,7 @@ unsafe fn material_map(mesh: *mut EeGeTerrainMesh) -> Vec<MaterialMapEntry> {
     // SAFETY: the caller's contract
     let capacity = unsafe { ee_ge_tm_get(mesh, EeGeTmVal::TerrainMaterialCount) } as usize;
     let mut textures = vec![core::ptr::null_mut(); capacity];
-    let mut indices: Vec<c_ulong> = vec![0; capacity];
+    let mut indices: Vec<u32> = vec![0; capacity];
     // SAFETY: as above; the buffers hold `capacity` entries
     let count = unsafe { ee_ge_tm_material_map(mesh, textures.as_mut_ptr(), indices.as_mut_ptr(), capacity) };
     (0..count.min(capacity)).map(|k| MaterialMapEntry { texture: textures[k], index: indices[k] }).collect()
@@ -715,7 +715,7 @@ fn viewport_info(v: &GeViewport) -> ViewportInfo {
 ///
 /// # Safety
 /// `rast` is live; `screen` is one of its screens.
-unsafe fn screen_viewport(rast: *mut EeDx7Rasterizer, screen: c_ulong) -> ViewportInfo {
+unsafe fn screen_viewport(rast: *mut EeDx7Rasterizer, screen: u32) -> ViewportInfo {
     // SAFETY: the caller's contract
     viewport_info(&unsafe { Host::new(rast, screen) }.viewport())
 }
@@ -841,8 +841,8 @@ pub unsafe fn ee_dx7r_text_bounds(text: Handle, clip: *const TextRect, out: *mut
 pub unsafe fn ee_dx7r_text_draw(
     text: Handle,
     clip: *const TextRect,
-    origin_x: c_long,
-    origin_y: c_long,
+    origin_x: i32,
+    origin_y: i32,
     target_width: i32,
     target_height: i32,
     target_scale: f32,
@@ -864,15 +864,15 @@ pub unsafe fn ee_dx7r_text_draw(
 struct TextJob {
     text: Handle,
     clip: *const TextRect,
-    result: c_long,
+    result: i32,
 }
 
 /// `DX7DrawTextPlat`: the `GXSurface::DrawText` callback; the target covers the surface from the origin. The font is
 /// referenced around the draw, as the original did (the text holds it: the count never reaches zero here).
 extern "C" fn text_job_draw(
     target: *const crate::gx::abi::PlatFontTarget,
-    origin_x: c_long,
-    origin_y: c_long,
+    origin_x: i32,
+    origin_y: i32,
     job: *mut c_void,
 ) -> bool {
     // SAFETY: the context is the TextJob of `draw_text`; the target is GX's for the call
@@ -904,7 +904,7 @@ extern "C" fn text_job_draw(
 ///
 /// # Safety
 /// `text` is a live `GEText*`, `clip` null or valid, `surface` a live GX surface.
-pub unsafe fn ee_dx7r_draw_text(text: Handle, clip: *const TextRect, surface: *mut c_void) -> c_long {
+pub unsafe fn ee_dx7r_draw_text(text: Handle, clip: *const TextRect, surface: *mut c_void) -> i32 {
     let mut job = TextJob { text, clip, result: 0 };
     let mut bounds = TextRect { left: 0, top: 0, right: 0, bottom: 0 };
     // SAFETY: the caller's contract
@@ -930,7 +930,7 @@ pub unsafe fn ee_dx7r_draw_text(text: Handle, clip: *const TextRect, surface: *m
 ///
 /// # Safety
 /// As [`ee_dx7r_draw_text`]; `ge_rect` points at four floats.
-pub(crate) unsafe fn ee_dx7r_draw_text_clipped(text: Handle, ge_rect: *const [f32; 4], surface: *mut c_void) -> c_long {
+pub(crate) unsafe fn ee_dx7r_draw_text_clipped(text: Handle, ge_rect: *const [f32; 4], surface: *mut c_void) -> i32 {
     use ee_base::math::um::floor;
     // SAFETY: the caller's contract
     let [bottom, left, right, top] = unsafe { *ge_rect };

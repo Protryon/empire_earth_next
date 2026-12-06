@@ -20,7 +20,7 @@
 //! make no call out (`formobj.rs`' rule): a re-entrant call (an event's `ProcessEvent` pushing a form) never meets a
 //! live borrow, and no borrow flag can be raced into a panic.
 
-use core::ffi::{c_char, c_long, c_ulong, c_void};
+use core::ffi::{c_char, c_void};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
@@ -254,12 +254,12 @@ struct State {
     bitmaps: [isize; BITMAPS],
     string_table: isize,
     candidate: isize,
-    music_id: c_long,
+    music_id: i32,
     music_instance: isize,
     music_volume: f32,
-    surfaces: c_ulong,
-    screen: c_ulong,
-    depth: c_ulong,
+    surfaces: u32,
+    screen: u32,
+    depth: u32,
     candidate_open: bool,
     draw_candidate: bool,
     stop_music: bool,
@@ -289,10 +289,10 @@ fn bits2(a: f32, b: f32) -> isize {
 pub(crate) struct Config {
     pub(crate) rasterizer: isize,
     pub sound: isize,
-    pub surfaces: c_ulong,
-    pub depth: c_ulong,
+    pub surfaces: u32,
+    pub depth: u32,
     pub string_table: isize,
-    pub screen: c_ulong,
+    pub screen: u32,
 }
 
 impl EeUiManager {
@@ -443,7 +443,7 @@ impl EeUiManager {
             });
             i += 1;
         }
-        manager_media::copy_candidate_window(&mut Media { m: self, args: 0 }, result as c_long) as isize
+        manager_media::copy_candidate_window(&mut Media { m: self, args: 0 }, result as i32) as isize
     }
 
     fn draw_polygons(&self) -> isize {
@@ -596,11 +596,8 @@ impl EeUiManager {
             C::AppendForm => self.with(|s| s.forms.push(a)),
             C::AddImeResult => return self.ime(ImeCall::AddResult, a),
             C::ChangeCandidateWindow => {
-                return manager_media::change_candidate_window(
-                    &mut Media { m: self, args: a },
-                    b as c_ulong,
-                    c as c_ulong,
-                ) as isize
+                return manager_media::change_candidate_window(&mut Media { m: self, args: a }, b as u32, c as u32)
+                    as isize
             }
             C::ChangeComposition => return self.ime(ImeCall::ChangeComposition, a),
             C::CloseCandidateWindow => {
@@ -623,7 +620,7 @@ impl EeUiManager {
             C::DrawCandidateWindow => return self.with(|s| s.draw_candidate) as isize,
             C::Font => return self.with(|s| at(&s.fonts, a as usize)),
             C::FormById => {
-                return manager::form_by_id(&Stack(self), a as c_ulong).unwrap_or(core::ptr::null_mut()) as isize
+                return manager::form_by_id(&Stack(self), a as u32).unwrap_or(core::ptr::null_mut()) as isize
             }
             C::FormCount => return self.with(|s| s.stack.len() as isize),
             C::UiLock => return self.with(|s| s.lock),
@@ -661,7 +658,7 @@ impl EeUiManager {
             C::RegisterFormCallback => self.with(|s| s.form_callbacks.push(a)),
             C::RelayoutAllForms => {
                 let size = self.op(Op::MgrWindowSize, 0, 0, 0, 0) as u64;
-                manager::relayout_all_forms(&mut Stack(self), (size & 0xffff_ffff) as c_ulong, (size >> 32) as c_ulong);
+                manager::relayout_all_forms(&mut Stack(self), (size & 0xffff_ffff) as u32, (size >> 32) as u32);
             }
             C::SetFont => self.with(|s| {
                 if let Some(slot) = s.fonts.get_mut(a as usize) {
@@ -754,8 +751,8 @@ impl StackHost for Stack<'_> {
     fn rect(&self, form: Form) -> UiRect {
         self.0.host.get_rect(Op::MgrFormRect, form as isize)
     }
-    fn form_id(&self, form: Form) -> c_ulong {
-        self.0.op(Op::MgrFormId, form as isize, 0, 0, 0) as c_ulong
+    fn form_id(&self, form: Form) -> u32 {
+        self.0.op(Op::MgrFormId, form as isize, 0, 0, 0) as u32
     }
     fn open(&mut self, form: Form) {
         self.0.op(Op::MgrFormCall, form as isize, F_OPEN, 0, 0);
@@ -838,10 +835,10 @@ impl MusicHost for Media<'_> {
         ee_base::plat_core::utf8::map_in_place(&mut v, ee_base::plat_core::utf8::fold);
         v
     }
-    fn music_id(&self) -> c_long {
+    fn music_id(&self) -> i32 {
         self.m.with(|s| s.music_id)
     }
-    fn set_music_id(&mut self, id: c_long) {
+    fn set_music_id(&mut self, id: i32) {
         self.m.with(|s| s.music_id = id)
     }
     fn start_flag(&self) -> bool {
@@ -871,15 +868,15 @@ impl MusicHost for Media<'_> {
     fn stop(&mut self, i: Instance) {
         self.m.op(Op::MgrSoundStop, i as isize, 0, 0, 0);
     }
-    fn unload(&mut self, id: c_long) {
+    fn unload(&mut self, id: i32) {
         self.m.op(Op::MgrSoundUnload, id as isize, 0, 0, 0);
     }
-    fn load(&mut self, name: &[u8]) -> c_long {
+    fn load(&mut self, name: &[u8]) -> i32 {
         let mut z = name.to_vec();
         z.push(0);
-        self.m.op(Op::MgrSoundLoad, z.as_ptr() as isize, 0, 0, 0) as c_long
+        self.m.op(Op::MgrSoundLoad, z.as_ptr() as isize, 0, 0, 0) as i32
     }
-    fn play(&mut self, id: c_long, volume: f32) -> Instance {
+    fn play(&mut self, id: i32, volume: f32) -> Instance {
         self.m.op_f(Op::MgrSoundPlay, id as isize, 0, 0, [volume, 0.0, 0.0, 0.0]) as Instance
     }
     fn set_parameters(&mut self, i: Instance, volume: f32) {
@@ -903,9 +900,9 @@ impl ImeHost for Media<'_> {
     fn has_form(&self) -> bool {
         self.m.top() != 0
     }
-    fn form_call(&mut self, call: ImeCall) -> c_long {
+    fn form_call(&mut self, call: ImeCall) -> i32 {
         let top = self.m.top();
-        self.m.op(Op::MgrFormIme, top, call as isize, self.args, 0) as c_long
+        self.m.op(Op::MgrFormIme, top, call as isize, self.args, 0) as i32
     }
     fn captured_ime(&mut self, _current: bool) -> bool {
         // GetCurrentForm() and the stack's back are the same form (the back of an empty stack: none)
@@ -920,13 +917,13 @@ impl ImeHost for Media<'_> {
         let control = self.m.op(Op::MgrFormKeyboard, self.m.top(), 0, 0, 0);
         self.m.host.get_rect(Op::PartRect, control)
     }
-    fn window(&mut self) -> Option<(f32, f32, c_ulong, c_ulong)> {
+    fn window(&mut self) -> Option<(f32, f32, u32, u32)> {
         let mut f = [0.0f32; 4];
         if self.m.host.op_f(Op::MgrWindow, 0, 0, 0, 0, &mut f) == 0 {
             return None;
         }
         let size = self.m.op(Op::MgrWindowSize, 0, 0, 0, 0) as u64;
-        Some((f[0], f[1], (size & 0xffff_ffff) as c_ulong, (size >> 32) as c_ulong))
+        Some((f[0], f[1], (size & 0xffff_ffff) as u32, (size >> 32) as u32))
     }
     fn candidate_open(&self) -> bool {
         self.m.with(|s| s.candidate_open)
@@ -955,9 +952,9 @@ impl ImeHost for Media<'_> {
         let w = self.m.with(|s| s.candidate);
         self.m.op(Op::MgrCandidateCall, w, C_CLOSE, 0, 0);
     }
-    fn candidate_copy(&mut self) -> c_long {
+    fn candidate_copy(&mut self) -> i32 {
         let w = self.m.with(|s| s.candidate);
-        self.m.op(Op::MgrCandidateCall, w, C_COPY, 0, 0) as c_long
+        self.m.op(Op::MgrCandidateCall, w, C_COPY, 0, 0) as i32
     }
 }
 
@@ -971,10 +968,10 @@ pub fn ee_ui_manager_new(
     host: EeUiHostFn,
     rasterizer: *mut c_void,
     sound: *mut c_void,
-    surfaces: c_ulong,
-    depth: c_ulong,
+    surfaces: u32,
+    depth: u32,
     string_table: *mut c_void,
-    screen: c_ulong,
+    screen: u32,
 ) -> ManagerRef {
     let c = Config {
         rasterizer: rasterizer as isize,
@@ -1003,20 +1000,17 @@ pub fn ee_ui_manager_free(manager: &EeUiManager) {
 pub struct EeUiImeComposition {
     pub string: *const c_void,
     pub attributes: *const c_void,
-    pub cursor: c_ulong,
+    pub cursor: u32,
 }
 
 /// `ChangeIMECompositionString(string, attributes, cursor)` -> the top form's result.
 ///
 /// # Safety
 /// `composition` and what it points at are live for the call.
-pub unsafe fn ee_ui_manager_change_composition(
-    manager: &EeUiManager,
-    composition: *const EeUiImeComposition,
-) -> c_long {
+pub unsafe fn ee_ui_manager_change_composition(manager: &EeUiManager, composition: *const EeUiImeComposition) -> i32 {
     // SAFETY: the contract
     unsafe {
-        manager.call(EeUiManagerCall::ChangeComposition, composition as isize, 0, 0, core::ptr::null_mut()) as c_long
+        manager.call(EeUiManagerCall::ChangeComposition, composition as isize, 0, 0, core::ptr::null_mut()) as i32
     }
 }
 
@@ -1037,7 +1031,7 @@ pub unsafe fn ee_ui_manager_call(
 }
 
 /// `UIManager::GetMouseWheelScrollAmount`'s step from the wheel's normalized value.
-pub extern "C" fn ee_ui_manager_wheel_scroll_amount(value: c_long) -> c_long {
+pub extern "C" fn ee_ui_manager_wheel_scroll_amount(value: i32) -> i32 {
     manager::wheel_scroll_amount(value)
 }
 

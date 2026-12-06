@@ -543,7 +543,6 @@ pub fn record(c: &SweepCase, player_index: u32, units: &[u32], log: &[u32], mism
 #[cfg(not(test))]
 pub mod game {
     use std::ffi::c_void;
-    use std::os::raw::c_long;
 
     use super::*;
     use crate::units::cls_dispatch::{EE_UNITS_BODY_IS_LAND_BUILDING, EE_UNIT_CLASS_BODIES};
@@ -592,7 +591,7 @@ pub mod game {
         let mut out = Vec::new();
         let Some(tree) = p.tech_tree() else { return out };
         for e in 0..tree.epochs() {
-            let mut ids: Vec<c_long> = Vec::new();
+            let mut ids: Vec<i32> = Vec::new();
             tree.epoch_node_ids(e, &mut ids);
             for id in ids {
                 if let Some(n) = tree.node(id as i64) {

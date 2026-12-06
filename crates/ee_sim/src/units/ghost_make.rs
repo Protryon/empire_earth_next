@@ -6,8 +6,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::os::raw::c_long;
-
 use crate::units::ghost_body::*;
 
 // ---- the statements (`op`, `ghost` the ghost acted on; the answer)
@@ -105,7 +103,7 @@ pub fn create<H: GhostHost + ?Sized>(h: &mut H, kind: i64, player: u64, rotation
     if (class_type == UNIT_TYPE_GRANARY_IMPROVED || class_type == UNIT_TYPE_GRANARY) && !is_move {
         let farm = h.ghost(EE_UNITS_GHOST_FARM_TYPE, 0, player, 0, 0);
         let piece = h.ghost(EE_UNITS_GHOST_CLASS_AT, 0, 0, farm, 0) as u64;
-        let size = h.ghost(EE_UNITS_GHOST_CLASS_TILE_SIZE, 0, class, 0, 0) as c_long;
+        let size = h.ghost(EE_UNITS_GHOST_CLASS_TILE_SIZE, 0, class, 0, 0) as i32;
         let side = size.max(3);
         let count = side * side - 1;
         for i in 0..count {
@@ -175,8 +173,8 @@ pub fn build_wall_ghosts<H: GhostHost + ?Sized>(
         } else {
             fill_square(h, g);
         }
-        let cx = x as c_long as f32 + 0.5;
-        let cy = y as c_long as f32 + 0.5;
+        let cx = x as i32 as f32 + 0.5;
+        let cy = y as i32 as f32 + 0.5;
         let mut height = 0.0f32;
         if on_map {
             height = f32::from_bits(h.ghost(EE_UNITS_GHOST_MESH_Z, 0, 0, bits(cx), bits(cy)) as u32);

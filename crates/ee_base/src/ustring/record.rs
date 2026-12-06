@@ -17,7 +17,7 @@
 //!   buffer is freed.
 
 use std::alloc::{alloc_zeroed, dealloc, handle_alloc_error, Layout};
-use std::ffi::{c_char, c_int, c_ulong, CStr};
+use std::ffi::{c_char, c_int, CStr};
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -31,9 +31,9 @@ pub struct EeUString {
     /// The buffer (`mString`): `capacity` bytes, at least 1.
     pub string: *mut c_char,
     /// The bytes before the terminator (`mLength`).
-    pub length: c_ulong,
+    pub length: u32,
     /// The bytes allocated, the terminator included (`mCapacity`).
-    pub capacity: c_ulong,
+    pub capacity: u32,
 }
 
 /// `UString::sDefaultAllocationLength` (256).
@@ -41,12 +41,12 @@ static DEFAULT_ALLOCATION: AtomicUsize = AtomicUsize::new(256);
 /// The legacy text load flag (`USetLegacyTextLoad`, decision D6).
 static LEGACY_TEXT_LOAD: AtomicBool = AtomicBool::new(false);
 
-fn layout(capacity: c_ulong) -> Layout {
+fn layout(capacity: u32) -> Layout {
     Layout::from_size_align((capacity as usize).max(1), 1).expect("a string buffer's size")
 }
 
 /// `new char[capacity]`, zero-filled.
-pub(crate) unsafe fn allocate(capacity: c_ulong) -> *mut c_char {
+pub(crate) unsafe fn allocate(capacity: u32) -> *mut c_char {
     let l = layout(capacity);
     let p = alloc_zeroed(l);
     if p.is_null() {
@@ -56,22 +56,22 @@ pub(crate) unsafe fn allocate(capacity: c_ulong) -> *mut c_char {
 }
 
 /// `delete[]` of a buffer of `capacity` bytes.
-pub(crate) unsafe fn release(p: *mut c_char, capacity: c_ulong) {
+pub(crate) unsafe fn release(p: *mut c_char, capacity: u32) {
     if !p.is_null() {
         dealloc(p.cast(), layout(capacity));
     }
 }
 
-pub(crate) unsafe fn strlen(p: *const c_char) -> c_ulong {
-    CStr::from_ptr(p).to_bytes().len() as c_ulong
+pub(crate) unsafe fn strlen(p: *const c_char) -> u32 {
+    CStr::from_ptr(p).to_bytes().len() as u32
 }
 
 /// `memcpy` (overlap allowed: a string copied into itself).
-pub(crate) unsafe fn copy(from: *const c_char, to: *mut c_char, n: c_ulong) {
+pub(crate) unsafe fn copy(from: *const c_char, to: *mut c_char, n: u32) {
     ptr::copy(from, to, n as usize);
 }
 
-unsafe fn at(s: *mut EeUString, i: c_ulong) -> *mut c_char {
+unsafe fn at(s: *mut EeUString, i: u32) -> *mut c_char {
     (*s).string.add(i as usize)
 }
 
@@ -111,14 +111,14 @@ pub fn compare_count(a: &[u8], b: &[u8], n: usize) -> c_int {
 /// # Safety
 /// `s` points at a record to initialise (its old contents are ignored).
 pub unsafe fn ee_ustring_init(s: *mut EeUString) {
-    ee_ustring_init_capacity(s, DEFAULT_ALLOCATION.load(Ordering::Relaxed) as c_ulong);
+    ee_ustring_init_capacity(s, DEFAULT_ALLOCATION.load(Ordering::Relaxed) as u32);
 }
 
 /// `UString(unsigned long)`: empty, `capacity` bytes.
 ///
 /// # Safety
 /// As [`ee_ustring_init`].
-pub unsafe fn ee_ustring_init_capacity(s: *mut EeUString, capacity: c_ulong) {
+pub unsafe fn ee_ustring_init_capacity(s: *mut EeUString, capacity: u32) {
     (*s).capacity = capacity;
     (*s).string = allocate(capacity);
     (*s).length = 0;
@@ -159,7 +159,7 @@ pub unsafe fn ee_ustring_free(s: *mut EeUString) {
 }
 
 /// `UString::SetDefaultAllocationLength`.
-pub fn ee_ustring_set_default_allocation(length: c_ulong) {
+pub fn ee_ustring_set_default_allocation(length: u32) {
     DEFAULT_ALLOCATION.store(length as usize, Ordering::Relaxed);
 }
 
@@ -227,15 +227,15 @@ pub unsafe fn ee_ustring_at(s: *const EeUString, index: c_int) -> c_char {
 ///
 /// # Safety
 /// `s` is a live record.
-pub unsafe fn ee_ustring_size_of(s: *const EeUString) -> c_ulong {
-    (*s).capacity.wrapping_add(3 * std::mem::size_of::<c_ulong>() as c_ulong)
+pub unsafe fn ee_ustring_size_of(s: *const EeUString) -> u32 {
+    (*s).capacity.wrapping_add(3 * std::mem::size_of::<u32>() as u32)
 }
 
 /// `GetBytesUsedToSave`: a 4-byte length, the text and its terminator.
 ///
 /// # Safety
 /// `s` is a live record.
-pub unsafe fn ee_ustring_bytes_to_save(s: *const EeUString) -> c_ulong {
+pub unsafe fn ee_ustring_bytes_to_save(s: *const EeUString) -> u32 {
     (*s).length.wrapping_add(5)
 }
 
@@ -251,7 +251,7 @@ pub unsafe fn ee_ustring_compare(a: *const c_char, b: *const c_char) -> c_int {
 ///
 /// # Safety
 /// Both are C strings.
-pub unsafe fn ee_ustring_compare_count(a: *const c_char, b: *const c_char, count: c_ulong) -> c_int {
+pub unsafe fn ee_ustring_compare_count(a: *const c_char, b: *const c_char, count: u32) -> c_int {
     compare_count(text(a), text(b), count as usize)
 }
 
@@ -270,7 +270,7 @@ pub unsafe fn ee_ustring_change_case(s: *mut EeUString, upper: bool) {
 // ------------------------------------------------------------------------------------------- edits
 
 /// The two `operator+=`s: appends `count` bytes of `source`, truncated to the space left (never grows).
-unsafe fn append(s: *mut EeUString, source: *const c_char, count: impl FnOnce() -> c_ulong) {
+unsafe fn append(s: *mut EeUString, source: *const c_char, count: impl FnOnce() -> u32) {
     let space = if (*s).capacity == 0 { 0 } else { (*s).capacity.wrapping_sub((*s).length).wrapping_sub(1) };
     if space != 0 {
         let n = count().min(space);
@@ -311,7 +311,7 @@ pub unsafe fn ee_ustring_compact(s: *mut EeUString) {
 }
 
 /// `Copy`'s resize: an empty buffer of `count + 1` bytes when `resize` and the capacity is not `count`.
-unsafe fn resize_for_copy(s: *mut EeUString, count: c_ulong, resize: bool) -> Option<(*mut c_char, c_ulong)> {
+unsafe fn resize_for_copy(s: *mut EeUString, count: u32, resize: bool) -> Option<(*mut c_char, u32)> {
     if resize && (*s).capacity != count {
         let old = ((*s).string, (*s).capacity);
         (*s).capacity = count.wrapping_add(1);
@@ -332,9 +332,9 @@ unsafe fn resize_for_copy(s: *mut EeUString, count: c_ulong, resize: bool) -> Op
 pub unsafe fn ee_ustring_copy(
     s: *mut EeUString,
     source: *const EeUString,
-    start: c_ulong,
-    mut count: c_ulong,
-    destination: c_ulong,
+    start: u32,
+    mut count: u32,
+    destination: u32,
     resize: bool,
 ) {
     if start < (*source).capacity {
@@ -362,9 +362,9 @@ pub unsafe fn ee_ustring_copy(
 pub unsafe fn ee_ustring_copy_text(
     s: *mut EeUString,
     source: *const c_char,
-    start: c_ulong,
-    mut count: c_ulong,
-    destination: c_ulong,
+    start: u32,
+    mut count: u32,
+    destination: u32,
     resize: bool,
 ) {
     let length = strlen(source);
@@ -400,7 +400,7 @@ pub unsafe fn ee_ustring_copy_text(
 ///
 /// # Safety
 /// `out` is a record to initialise, `s` a live record.
-pub unsafe fn ee_ustring_substring(out: *mut EeUString, s: *const EeUString, start: c_ulong, length: c_ulong) {
+pub unsafe fn ee_ustring_substring(out: *mut EeUString, s: *const EeUString, start: u32, length: u32) {
     ee_ustring_init_capacity(out, length.wrapping_add(1));
     ee_ustring_copy(out, s, start, length, 0, false);
 }
@@ -409,7 +409,7 @@ pub unsafe fn ee_ustring_substring(out: *mut EeUString, s: *const EeUString, sta
 ///
 /// # Safety
 /// As [`ee_ustring_substring`].
-pub unsafe fn ee_ustring_indexed_substring(out: *mut EeUString, s: *const EeUString, first: c_ulong, last: c_ulong) {
+pub unsafe fn ee_ustring_indexed_substring(out: *mut EeUString, s: *const EeUString, first: u32, last: u32) {
     let length = last.wrapping_sub(first);
     ee_ustring_init_capacity(out, length.wrapping_add(2));
     ee_ustring_copy(out, s, first, length.wrapping_add(1), 0, false);
@@ -451,7 +451,7 @@ pub fn ee_ustring_is_legacy_text_load() -> bool {
 ///
 /// # Safety
 /// `s` is a live record; the result holds `length + 1` bytes until the next call on `s`.
-pub unsafe fn ee_ustring_load_buffer(s: *mut EeUString, length: c_ulong) -> *mut c_char {
+pub unsafe fn ee_ustring_load_buffer(s: *mut EeUString, length: u32) -> *mut c_char {
     release((*s).string, (*s).capacity);
     (*s).capacity = length.wrapping_add(1);
     (*s).string = allocate((*s).capacity);
@@ -464,7 +464,7 @@ pub unsafe fn ee_ustring_load_buffer(s: *mut EeUString, length: c_ulong) -> *mut
 ///
 /// # Safety
 /// `s` is a live record (after [`ee_ustring_load_buffer`] with `length` when `read`).
-pub unsafe fn ee_ustring_load_end(s: *mut EeUString, read: bool, length: c_ulong) {
+pub unsafe fn ee_ustring_load_end(s: *mut EeUString, read: bool, length: u32) {
     if !read {
         if !(*s).string.is_null() {
             *(*s).string = 0;
@@ -479,15 +479,15 @@ pub unsafe fn ee_ustring_load_end(s: *mut EeUString, read: bool, length: c_ulong
 
 /// `UConvertLoadedText`: a loaded text (up to its terminator) that is not well-formed UTF-8, or any while a legacy
 /// load runs, is converted from Windows-1252 into a fresh buffer of exactly its size.
-pub(crate) unsafe fn convert_loaded(string: &mut *mut c_char, capacity: &mut c_ulong) {
+pub(crate) unsafe fn convert_loaded(string: &mut *mut c_char, capacity: &mut u32) {
     let bytes = text(*string);
     if ee_ustring_is_legacy_text_load() || !utf8::is_valid(bytes) {
         let converted = utf8::from_cp1252(bytes);
-        let fresh = allocate(converted.len() as c_ulong + 1);
-        copy(converted.as_ptr().cast(), fresh, converted.len() as c_ulong);
+        let fresh = allocate(converted.len() as u32 + 1);
+        copy(converted.as_ptr().cast(), fresh, converted.len() as u32);
         release(*string, *capacity);
         *string = fresh;
-        *capacity = converted.len() as c_ulong + 1;
+        *capacity = converted.len() as u32 + 1;
     }
 }
 
@@ -497,7 +497,7 @@ pub(crate) unsafe fn convert_loaded(string: &mut *mut c_char, capacity: &mut c_u
 ///
 /// # Safety
 /// `s` is a live record.
-pub unsafe fn ee_ustring_format_buffer(s: *mut EeUString, size: c_ulong) -> *mut c_char {
+pub unsafe fn ee_ustring_format_buffer(s: *mut EeUString, size: u32) -> *mut c_char {
     if size <= (*s).capacity {
         return (*s).string;
     }
@@ -510,7 +510,7 @@ pub unsafe fn ee_ustring_format_buffer(s: *mut EeUString, size: c_ulong) -> *mut
 ///
 /// # Safety
 /// `s` is a live record, `buffer` what [`ee_ustring_format_buffer`] gave for `size`, now terminated.
-pub unsafe fn ee_ustring_format_end(s: *mut EeUString, buffer: *mut c_char, size: c_ulong) {
+pub unsafe fn ee_ustring_format_end(s: *mut EeUString, buffer: *mut c_char, size: u32) {
     if buffer != (*s).string {
         release((*s).string, (*s).capacity);
         (*s).string = buffer;
@@ -539,7 +539,7 @@ mod tests {
 
     #[test]
     fn layout_is_the_originals() {
-        assert_eq!(std::mem::size_of::<EeUString>(), 8 + 2 * std::mem::size_of::<c_ulong>());
+        assert_eq!(std::mem::size_of::<EeUString>(), 8 + 2 * std::mem::size_of::<u32>());
         assert_eq!(std::mem::align_of::<EeUString>(), 8);
     }
 

@@ -9,7 +9,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 
 use crate::scenario::round::{camera_step, EeScenarioRoundHost, Round, EE_SCENARIO_ROUND_CAPTURE};
 use crate::scenario::stream::*;
@@ -61,7 +60,7 @@ pub const EE_SCENARIO_IO_MESSAGE_LOAD: u32 = 30;
 pub const EE_SCENARIO_IO_MESSAGE_SAVE: u32 = 31;
 
 /// One stream statement: `io(op, slot, index, value)`.
-pub type Io<'a> = dyn FnMut(u32, u32, c_ulong, *mut c_void) -> i32 + 'a;
+pub type Io<'a> = dyn FnMut(u32, u32, u32, *mut c_void) -> i32 + 'a;
 
 /// A new element of list `kind` read by its `Load` and kept as the original kept it: a condition naming object 0
 /// is dropped, a pending effect kept only while a saved game (not a scenario) loads; freed when not kept. The
@@ -85,8 +84,8 @@ pub fn element_load(io: &mut Io, kind: u32) -> i32 {
 /// The dialog messages' vector (`EESMLoadVector` / `EESMSaveVector`): the count, then each message's `Load` (the
 /// vector resized to the count read) or `Save` while the result is 0; the first error.
 pub fn messages(io: &mut Io, save: bool) -> i32 {
-    let mut count: c_ulong = 0;
-    let count_at = (&mut count as *mut c_ulong).cast::<c_void>();
+    let mut count: u32 = 0;
+    let count_at = (&mut count as *mut u32).cast::<c_void>();
     let mut r;
     if save {
         io(EE_SCENARIO_IO_MESSAGES_COUNT, 0, 0, count_at);
@@ -96,7 +95,7 @@ pub fn messages(io: &mut Io, save: bool) -> i32 {
         io(EE_SCENARIO_IO_MESSAGES_RESIZE, 0, 0, count_at);
     }
     let op = if save { EE_SCENARIO_IO_MESSAGE_SAVE } else { EE_SCENARIO_IO_MESSAGE_LOAD };
-    let mut i: c_ulong = 0;
+    let mut i: u32 = 0;
     while i < count && r == 0 {
         r = io(op, 0, i, std::ptr::null_mut());
         i += 1;
@@ -127,8 +126,8 @@ pub fn add_pending<H: Round>(h: &mut H, effect: i64) {
 
 /// `SetTimedEffectHasRun`: the effect's `mEffects` index (the first holding it), its timed entries' flag.
 pub fn set_timed_has_run<H: Round>(h: &mut H, effect: i64, flag: bool) {
-    let count = h.op(EE_SCENARIO_ROUND_EFFECTS, 0, 0, 0.0) as c_ulong;
-    let mut index: c_ulong = 0;
+    let count = h.op(EE_SCENARIO_ROUND_EFFECTS, 0, 0, 0.0) as u32;
+    let mut index: u32 = 0;
     while index < count && h.op(EE_SCENARIO_ROUND_EFFECT_AT, index as i64, 0, 0.0) != effect {
         index += 1;
     }
@@ -197,7 +196,7 @@ pub fn object_changed(
     host: &crate::scenario::lists::EeScenarioListHost,
     object: *mut c_void,
     parent: bool,
-    value: c_long,
+    value: i32,
 ) {
     if parent {
         crate::scenario::lists::host_set_parent(host, object, value);

@@ -7,7 +7,7 @@
 // the ops that only call (`... * 0`: the C++ case's statement, then 0)
 #![allow(clippy::erasing_op)]
 
-use core::ffi::{c_ulong, c_void};
+use core::ffi::c_void;
 
 use crate::bgobj::EeUiBackgroundFields;
 use crate::controlobj::{EeUiControlCall as C, EeUiControlFields};
@@ -34,7 +34,7 @@ fn p(x: isize) -> Cpp {
 }
 /// An `unsigned long` answer as the C++ case widened it.
 fn ul(x: isize) -> isize {
-    x as c_ulong as isize
+    x as u32 as isize
 }
 /// A `bool` answer.
 fn bl(x: isize) -> isize {
@@ -107,8 +107,8 @@ pub(crate) fn form_mouse_at(form: Cpp, i: usize) -> f32 {
     v[i]
 }
 /// `UMFloor(GetRectangle().GetWidth() + 1.0f)` of the control `c` (`GetWidth()`).
-fn ctl_width(c: Cpp) -> c_ulong {
-    ctl(c, |r| um_floor(r.mRectangle.width() + 1.0) as c_ulong)
+fn ctl_width(c: Cpp) -> u32 {
+    ctl(c, |r| um_floor(r.mRectangle.width() + 1.0) as u32)
 }
 /// The record of the background `bg` (a `UIBackground*`), read by `g`.
 fn bg<R: Default>(bg: Cpp, g: impl FnOnce(&EeUiBackgroundFields) -> R) -> R {
@@ -137,7 +137,7 @@ pub(crate) fn bg_tiled(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f
             ul(a),
             ul(b),
             w.as_mut_ptr(),
-        ) as core::ffi::c_long as isize
+        ) as i32 as isize
     }
 }
 /// The form of the background record `o` (the host's object).
@@ -175,9 +175,9 @@ ops! {
     bgt_entry_form_id => |o, a, b, f| (*(a as *const crate::bgtableobj::EeUiBgTableFields)).mFormID as isize;
     // ---- a slider part of a button (a the slider)
     /// `a->GetCurrentRangeValue()`.
-    button_slider_value => |o, a, b, f| direct::slider_call(p(a), crate::sliderobj::EeUiSliderCall::CurrentRangeValue, 0, 0).unwrap_or(0) as core::ffi::c_long as isize;
+    button_slider_value => |o, a, b, f| direct::slider_call(p(a), crate::sliderobj::EeUiSliderCall::CurrentRangeValue, 0, 0).unwrap_or(0) as i32 as isize;
     /// `a->SetCurrentRangeValue(b)`.
-    button_slider_set_value => |o, a, b, f| { direct::slider_call(p(a), crate::sliderobj::EeUiSliderCall::SetCurrentRangeValue, b as core::ffi::c_long as isize, 0); 0 };
+    button_slider_set_value => |o, a, b, f| { direct::slider_call(p(a), crate::sliderobj::EeUiSliderCall::SetCurrentRangeValue, b as i32 as isize, 0); 0 };
     // ---- UIControl's record's (o the control)
     /// `theForm->GetControl(a)`.
     ctl_form_control => |o, a, b, f| form_call(form_of(o), F::Control, ul(a), 0);
@@ -220,22 +220,22 @@ ops! {
         let (opacity, kind) = ctl(o, |r| (r.mCopiedBorderOpacity, r.mCopiedBorderType));
         let rect = UiRect { bottom: f[0], left: f[1], right: f[2], top: f[3] };
         let rasterizer = mgr_call(m, M::Rasterizer, 0, 0, 0) as *mut c_void;
-        let screen = mgr_call(m, M::Screen, 0, 0, 0) as c_ulong;
-        crate::lle_control::ee_ui_control_draw_border(rasterizer, screen, rect, ul(a) as c_ulong, opacity, kind) as isize
+        let screen = mgr_call(m, M::Screen, 0, 0, 0) as u32;
+        crate::lle_control::ee_ui_control_draw_border(rasterizer, screen, rect, ul(a) as u32, opacity, kind) as isize
     };
     /// `a->Open()`, `->Close()`, `->LoadBackground()`, `->UnloadBackground()`, `->DrawBackground(rect f)` (the form's
     /// background: the once-virtual members by its kind, bgobj.rs `Bg::virt`)
     form_bg_open => |o, a, b, f| bg_virtual(p(a), crate::bgobj::EeUiBgSlot::Open, f) * 0;
     form_bg_close => |o, a, b, f| direct::background_call(p(a), crate::bgobj::EeUiBgCall::Close, 0, 0) * 0;
     form_bg_load => |o, a, b, f| bg_virtual(p(a), crate::bgobj::EeUiBgSlot::Load, f) * 0;
-    form_bg_draw => |o, a, b, f| bg_virtual(p(a), crate::bgobj::EeUiBgSlot::Draw, f) as core::ffi::c_long as isize;
+    form_bg_draw => |o, a, b, f| bg_virtual(p(a), crate::bgobj::EeUiBgSlot::Draw, f) as i32 as isize;
     form_bg_unload => |o, a, b, f| bg_virtual(p(a), crate::bgobj::EeUiBgSlot::Unload, f) * 0;
     /// `a->RelayoutBackground()` (the form's background).
     form_bg_relayout => |o, a, b, f| direct::background_call(p(a), crate::bgobj::EeUiBgCall::Relayout, 0, 0) * 0;
     /// `a->FireEvents()` (the form's hot key).
     form_hot_key_fire => |o, a, b, f| bl(hot_key_call(p(a), crate::hotkeyobj::EeUiHotKeyCall::FireEvents, 0, 0));
     /// `this->DrawStrectchedBackground(rect f, rect f + 4)` (o the record).
-    bg_stretched => |o, a, b, f| crate::bgobj::ee_ui_bg_call(o as *mut EeUiBackgroundFields, crate::bgobj::EeUiBgCall::BitmapStretched, 0, 0, f.as_mut_ptr()) as core::ffi::c_long as isize;
+    bg_stretched => |o, a, b, f| crate::bgobj::ee_ui_bg_call(o as *mut EeUiBackgroundFields, crate::bgobj::EeUiBgCall::BitmapStretched, 0, 0, f.as_mut_ptr()) as i32 as isize;
     /// `l->CheckScrollBar()` (o the label).
     label_check_scroll_bar => |o, a, b, f| direct::label_call(o, crate::labelobj::EeUiLabelCall::CheckScrollBar, 0, 0).unwrap_or(0) * 0;
     /// `l->RecomputeDisplayRange()` (o the label).
@@ -252,9 +252,9 @@ ops! {
     combo_a_release_mouse => |o, a, b, f| ctl_call(o, C::ReleaseMouse, 0) * 0;
     // ---- every whole object's (o the control)
     /// `ctl->UIControl::CopyData()`.
-    obj_base_copy_data => |o, a, b, f| ctl_call(o, C::CopyData, 0) as core::ffi::c_long as isize;
+    obj_base_copy_data => |o, a, b, f| ctl_call(o, C::CopyData, 0) as i32 as isize;
     /// `ctl->UIControl::DrawPolygons()`.
-    obj_base_draw_polygons => |o, a, b, f| ctl_call(o, C::DrawPolygons, 0) as core::ffi::c_long as isize;
+    obj_base_draw_polygons => |o, a, b, f| ctl_call(o, C::DrawPolygons, 0) as i32 as isize;
     /// `ctl->UIControl::DrawTextA()`: the draw count one less -> kErrorOK.
     obj_base_draw_text => |o, a, b, f| { ctl(o, |r| r.mDrawCount = r.mDrawCount.wrapping_sub(1)); 0 };
     /// `ctl->UIControl::SetLocation(point f)`.
@@ -286,13 +286,13 @@ ops! {
     /// `ctl->GetRightMouseButtonDown()`.
     obj_right_button_down => |o, a, b, f| bl(ctl_call(o, C::RightButtonDown, 0));
     /// `ctl->GetForm()->GetManager()->GetBitmap(the manager bitmap a)`.
-    obj_manager_bitmap => |o, a, b, f| mgr_call(mgr(form_of(o)), M::Bitmap, crate::lle_control::ee_ui_obj_manager_bitmap(a) as c_ulong as isize, 0, 0);
+    obj_manager_bitmap => |o, a, b, f| mgr_call(mgr(form_of(o)), M::Bitmap, crate::lle_control::ee_ui_obj_manager_bitmap(a) as u32 as isize, 0, 0);
     /// `ctl->GetForm()->GetControlCount()`.
     obj_control_count => |o, a, b, f| ul(form_call(form_of(o), F::ControlCount, 0, 0));
     /// `f[0] = ctl->GetBgOpacity()`.
     obj_bg_opacity => |o, a, b, f| { let mut v = [0.0f32; 4]; direct::control_call_f(o, C::BgOpacity, 0, 0, &mut v); f[0] = v[0]; 0 };
     /// `ctl->GetForm()->DrawClippedText(rect f, a, ctl)`.
-    obj_draw_clipped_text => |o, a, b, f| form_f(form_of(o), F::DrawClippedText, a, o as isize, f) as core::ffi::c_long as isize;
+    obj_draw_clipped_text => |o, a, b, f| form_f(form_of(o), F::DrawClippedText, a, o as isize, f) as i32 as isize;
     /// `f = a->GetRectangle()` (a part).
     obj_part_rect => |o, a, b, f| { ctl(p(a), |r| put_rect(f, &r.mRectangle)); 0 };
     // ---- the controls table's (a the form, d the manager)
@@ -324,7 +324,7 @@ ops! {
     /// `f = a->GetCopiedDrawRectangle()`.
     form_part_copied_draw_rect => |o, a, b, f| { ctl(p(a), |r| put_rect(f, &r.mCopiedDrawRectangle)); 0 };
     /// `a->SetStringTableID(b)`.
-    form_ctl_set_string_id => |o, a, b, f| { ctl(p(a), |r| r.mStringTableID = b as c_ulong); 0 };
+    form_ctl_set_string_id => |o, a, b, f| { ctl(p(a), |r| r.mStringTableID = b as u32); 0 };
     /// `a->FireTriggerEvent(b)`.
     form_ctl_fire_trigger => |o, a, b, f| ctl_call(p(a), C::FireTrigger, ul(b)) * 0;
     /// `a->UpdateMouse(theForm->GetMouseLocation())` (ee_ui mouse.rs).
@@ -362,7 +362,7 @@ ops! {
     form_create_form_event => |o, a, b, f| mgr_call(mgr(o), M::CreateFormEvent, ul(a), 0, 0);
     // ---- the entity groups' (a the entity, a control)
     /// `ctl->GetDisplayMode() == kDisplayModeShown`.
-    group_shown => |o, a, b, f| (ctl(p(a), |r| r.mDisplayMode) == crate::ids::UIDisplayMode::kDisplayModeShown as c_ulong) as isize;
+    group_shown => |o, a, b, f| (ctl(p(a), |r| r.mDisplayMode) == crate::ids::UIDisplayMode::kDisplayModeShown as u32) as isize;
     /// `ctl->GetForm() == ctl->GetForm()->GetManager()->GetCurrentForm()`.
     group_on_current_form => |o, a, b, f| (mgr_call(mgr(form_of(p(a))), M::CurrentForm, 0, 0, 0) == form_of(p(a)) as isize) as isize;
     /// `ctl->GetForm()->GetManager()->AddDirtyRectangle(ctl->GetRectangle(), ctl->GetForm())`.
@@ -374,7 +374,7 @@ ops! {
     /// `ctl->GetForm()->GetTabbingOn()`.
     group_tabbing => |o, a, b, f| bl(form_call(form_of(p(a)), F::TabbingOn, 0, 0));
     /// `ctl->GetForm()->GetTabStop() == ctl->GetIndex()`.
-    group_is_tab_stop => |o, a, b, f| (form_call(form_of(p(a)), F::TabStop, 0, 0) as c_ulong == ctl(p(a), |r| r.mIndex)) as isize;
+    group_is_tab_stop => |o, a, b, f| (form_call(form_of(p(a)), F::TabStop, 0, 0) as u32 == ctl(p(a), |r| r.mIndex)) as isize;
     /// `ctl->GetForm()->Tab()`.
     group_tab => |o, a, b, f| form_call(form_of(p(a)), F::Tab, 0, 0) * 0;
     // ---- the manager's (o the manager, a the form or control)
@@ -400,7 +400,7 @@ ops! {
     /// `l->SetBgRectangle(rect f)`.
     set_bg_rectangle => |o, a, b, f| ctl_f(o, C::SetBgRectangle, f) * 0;
     /// `l->UIControl::MouseLButtonDoublePressed()`.
-    base_mouse_double_pressed => |o, a, b, f| ctl_call(o, C::MouseDoublePressed, 0) as core::ffi::c_long as isize;
+    base_mouse_double_pressed => |o, a, b, f| ctl_call(o, C::MouseDoublePressed, 0) as i32 as isize;
     /// `e->UIControl::ReleaseCapturedKeyboard()`.
     base_release_keyboard => |o, a, b, f| ctl_call(o, C::ReleaseKeyboard, 0) * 0;
     /// `e->GetForm()->GetManager()->UpdateTranslatedKey(a, 1)`.
@@ -459,7 +459,7 @@ pub(crate) fn mgr_ui_depth(m: usize) -> u32 {
 }
 /// `m->GetFormByID(id)`.
 pub(crate) fn mgr_form_by_id(m: usize, id: u32) -> usize {
-    mgr_call(m as Cpp, M::FormById, id as c_ulong as isize, 0, 0) as usize
+    mgr_call(m as Cpp, M::FormById, id as u32 as isize, 0, 0) as usize
 }
 /// `m->AddForm(form)`.
 pub(crate) fn mgr_add_form(m: usize, form: usize) {
@@ -467,7 +467,7 @@ pub(crate) fn mgr_add_form(m: usize, form: usize) {
 }
 /// `form->AddEvent(id, kind)`.
 pub(crate) fn form_add_event(form: usize, id: u32, kind: u32) {
-    form_call(form as Cpp, F::AddEvent, id as c_ulong as isize, kind as c_ulong as isize);
+    form_call(form as Cpp, F::AddEvent, id as u32 as isize, kind as u32 as isize);
 }
 /// `form->GetKeyboardCaptured()`.
 pub(crate) fn form_keyboard_captured(form: usize) -> usize {
@@ -479,7 +479,7 @@ pub(crate) fn form_enable_group0(form: usize) {
 }
 /// `form->AddDatabaseControl(index, NULL)`.
 pub(crate) fn form_add_database_control(form: usize, index: u32) {
-    form_call(form as Cpp, F::AddDatabaseControl, index as c_ulong as isize, 0);
+    form_call(form as Cpp, F::AddDatabaseControl, index as u32 as isize, 0);
 }
 /// `rect = control->GetRectangle()`.
 ///
@@ -513,7 +513,7 @@ pub(crate) fn form_scaled_manager_bitmap(
     bottom: f32,
 ) -> usize {
     let m = mgr(form as Cpp);
-    let bitmap = mgr_call(m, M::Bitmap, index as c_ulong as isize, 0, 0);
+    let bitmap = mgr_call(m, M::Bitmap, index as u32 as isize, 0, 0);
     direct::manager_call_f(m, M::ScaledBitmap, bitmap, 0, 0, &mut [bottom, left, right, top]) as usize
 }
 
@@ -614,15 +614,15 @@ fn virt_ime(c: Cpp, open: bool) -> isize {
     if !direct::is(Kind::Edit, c) {
         return 9;
     }
-    direct::edit_call(c, if open { E::ImeOpen } else { E::ImeClose }, 0, 0).unwrap_or(0) as core::ffi::c_long as isize
+    direct::edit_call(c, if open { E::ImeOpen } else { E::ImeClose }, 0, 0).unwrap_or(0) as i32 as isize
 }
 /// `c->OpenIMECompositionString()`.
-pub(crate) fn control_ime_open(c: usize) -> core::ffi::c_long {
-    virt_ime(c as Cpp, true) as core::ffi::c_long
+pub(crate) fn control_ime_open(c: usize) -> i32 {
+    virt_ime(c as Cpp, true) as i32
 }
 /// `c->CloseIMECompositionString()`.
-pub(crate) fn control_ime_close(c: usize) -> core::ffi::c_long {
-    virt_ime(c as Cpp, false) as core::ffi::c_long
+pub(crate) fn control_ime_close(c: usize) -> i32 {
+    virt_ime(c as Cpp, false) as i32
 }
 /// A C++ `UWideString`'s `operator const char*` (through its record's pointer), or 0.
 ///
@@ -661,7 +661,7 @@ pub(crate) unsafe fn control_ime_result(c: usize, text: usize) {
 ///
 /// # Safety
 /// `text` is a live `UWideString`, `attributes` a live `UString`.
-pub(crate) unsafe fn control_ime_change(c: usize, text: usize, attributes: usize, cursor: u32) -> core::ffi::c_long {
+pub(crate) unsafe fn control_ime_change(c: usize, text: usize, attributes: usize, cursor: u32) -> i32 {
     let Some(e) = direct::get_ref::<crate::editobj::EeUiEdit>(Kind::Edit, c as Cpp) else {
         return 9;
     };
@@ -673,11 +673,11 @@ pub(crate) unsafe fn control_ime_change(c: usize, text: usize, attributes: usize
             &e,
             crate::editobj::EeUiEditCall::ImeChange,
             t,
-            cursor as c_ulong as isize,
+            cursor as u32 as isize,
             a,
             0,
             f.as_mut_ptr(),
-        ) as core::ffi::c_long
+        ) as i32
     }
 }
 /// `c->SetBgOpacity(opacity)`.
@@ -702,7 +702,7 @@ fn virt_change_font(c: Cpp, font: isize) {
 }
 /// `c->MouseWheelTurned(delta)`: the combo box's, list box's or label's, else kErrorFailed.
 fn virt_wheel(c: Cpp, delta: isize) -> isize {
-    let d = delta as core::ffi::c_long as isize;
+    let d = delta as i32 as isize;
     let r = if direct::is(Kind::Combo, c) {
         direct::combo_call(c, crate::comboobj::EeUiComboCall::MouseWheelTurned, d, 0)
     } else if direct::is(Kind::List, c) {
@@ -763,7 +763,7 @@ fn slider(s: Cpp, call: S, a: isize, b: isize) -> isize {
 }
 /// `(long)` of a number answer.
 fn lg(x: isize) -> isize {
-    x as core::ffi::c_long as isize
+    x as i32 as isize
 }
 
 ops! {
@@ -870,20 +870,22 @@ pub(crate) fn tbl_text_fg(o: *mut c_void, a: isize, _b: isize, _c: isize, _d: is
     0
 }
 /// `t->GetStringTableBegin()`.
+#[allow(clippy::unnecessary_cast)]
 pub(crate) fn table_string_begin(t: usize) -> i32 {
-    table(t as Cpp, |t| t.fields.string_table_begin)
+    table(t as Cpp, |t| t.fields.string_table_begin) as i32
 }
 /// `t->GetStringTableEnd()`.
+#[allow(clippy::unnecessary_cast)]
 pub(crate) fn table_string_end(t: usize) -> i32 {
-    table(t as Cpp, |t| t.fields.string_table_end)
+    table(t as Cpp, |t| t.fields.string_table_end) as i32
 }
 /// `UIControlsTable::GetUIControlsTable(index)`.
 pub(crate) fn table_get(index: u32) -> usize {
-    table_at(index as c_ulong as isize) as usize
+    table_at(index as u32 as isize) as usize
 }
 /// `table->AddEvent(id, kind)`.
 pub(crate) fn table_add_event(t: usize, id: u32, kind: u32) {
-    table_call(t as Cpp, crate::tableobj::EeUiTableCall::AddEvent, id as c_ulong as isize, kind as c_ulong as isize);
+    table_call(t as Cpp, crate::tableobj::EeUiTableCall::AddEvent, id as u32 as isize, kind as u32 as isize);
 }
 
 // ---- the UI database's loaders and the shared tables' statics (each a static C++ member of one Rust call: the
@@ -896,7 +898,7 @@ use crate::tableobj::{ee_ui_controls_tables, EeUiTablesCall};
 ///
 /// # Safety
 /// `file` a live `FSFileSpec`, `m` the live manager.
-pub(crate) unsafe fn db_fonts(file: usize, m: usize) -> core::ffi::c_long {
+pub(crate) unsafe fn db_fonts(file: usize, m: usize) -> i32 {
     ee_ui_font_tables(
         EeUiFontsCall::Create,
         file as isize,
@@ -904,13 +906,13 @@ pub(crate) unsafe fn db_fonts(file: usize, m: usize) -> core::ffi::c_long {
         0,
         0,
         Some(crate::lle_hosts::ee_ui_font_table_host),
-    ) as core::ffi::c_long
+    ) as i32
 }
 /// `UIForm::Create(*file, m)`.
 ///
 /// # Safety
 /// As [`db_fonts`].
-pub(crate) unsafe fn db_forms(file: usize, m: usize) -> core::ffi::c_long {
+pub(crate) unsafe fn db_forms(file: usize, m: usize) -> i32 {
     // SAFETY: the contract
     unsafe { crate::lle_form::ee_ui_form_create(file as *mut c_void, m as *mut c_void) }
 }
@@ -918,7 +920,7 @@ pub(crate) unsafe fn db_forms(file: usize, m: usize) -> core::ffi::c_long {
 ///
 /// # Safety
 /// `file` a live `FSFileSpec`.
-pub(crate) unsafe fn db_backgrounds(file: usize) -> core::ffi::c_long {
+pub(crate) unsafe fn db_backgrounds(file: usize) -> i32 {
     // SAFETY: the contract
     unsafe { crate::bgtableobj::ee_ui_bgtable_create(file as *mut c_void, Some(crate::lle_hosts::ee_ui_bg_table_host)) }
 }
@@ -1031,7 +1033,7 @@ ops! {
     /// `CB->PartOf(3)->GetText(0)` (the edit box's first line).
     combo_q_edit_text => |o, a, b, f| direct::edit_call(part_of(o, 3), crate::editobj::EeUiEditCall::Line, 0, 0).unwrap_or(0);
     /// `CB->UIControl::CopyData()`.
-    combo_a_base_copy_data => |o, a, b, f| ctl_call(o, C::CopyData, 0) as core::ffi::c_long as isize;
+    combo_a_base_copy_data => |o, a, b, f| ctl_call(o, C::CopyData, 0) as i32 as isize;
     /// `CB->UIControl::SetRectangle(rect f)`.
     combo_a_base_set_rectangle => |o, a, b, f| ctl_f(o, C::SetRectangle, f) * 0;
     /// `CB->UIControl::SetLocation(point f)`.
@@ -1144,7 +1146,7 @@ setters! {
     /// `SetText((unsigned long)c)` (an edit box: its decimal).
     tbl_set_edit_number => |a, c, d, f| {
         if let Some(e) = direct::get_ref::<crate::editobj::EeUiEdit>(Kind::Edit, p(a)) {
-            crate::editobj::ee_ui_edit_set_number(&e, c as c_ulong);
+            crate::editobj::ee_ui_edit_set_number(&e, c as u32);
         }
     };
     /// `SetSelectedBgColor(GEColor(f))` (an edit box).
@@ -1186,7 +1188,7 @@ setters! {
     /// `SetText((long)c)` (a label: its decimal).
     tbl_set_label_number => |a, c, d, f| {
         if let Some(l) = direct::get_ref::<crate::labelobj::EeUiLabel>(Kind::Label, p(a)) {
-            crate::labelobj::ee_ui_label_set_number(&l, c as core::ffi::c_long);
+            crate::labelobj::ee_ui_label_set_number(&l, c as i32);
         }
     };
     /// `SetAlignment(c)`.
@@ -1223,7 +1225,7 @@ ops! {
     /// `FILE_LIST->GetCurrentSelection(*(unsigned long*)f)`.
     fl_list_selection => |o, a, b, f| {
         if let Some(l) = direct::list(o) {
-            let mut sel: c_ulong = 0;
+            let mut sel: u32 = 0;
             let r = crate::listobj::ee_ui_list_current_selection(&l, &mut sel) as isize;
             f[0] = f32::from_bits(sel as u32);
             r
@@ -1234,7 +1236,7 @@ ops! {
     /// `FILE_COMBO->GetCurrentSelection(*(unsigned long*)f)`.
     fl_combo_selection => |o, a, b, f| {
         if let Some(c) = direct::get_ref::<crate::comboobj::EeUiCombo>(Kind::Combo, o) {
-            let mut sel: c_ulong = 0;
+            let mut sel: u32 = 0;
             let r = crate::comboobj::ee_ui_combo_current_selection(&c, &mut sel) as isize;
             f[0] = f32::from_bits(sel as u32);
             r
@@ -1253,7 +1255,7 @@ fn on_list<R: Default>(l: Cpp, g: impl FnOnce(&crate::listobj::EeUiList) -> R) -
 }
 /// `snprintf(out, size, "%s", line i's text)` (`size` 0: nothing) -> the text's length (`strlen`).
 unsafe fn line_text_out(l: &crate::listobj::EeUiList, i: isize, out: *mut u8, size: usize) -> isize {
-    let t = l.line_text(i as c_ulong as usize);
+    let t = l.line_text(i as u32 as usize);
     if t.is_null() {
         return 0;
     }
@@ -1286,13 +1288,13 @@ list_ops! {
     /// `CB->GetList()->GetLineCount()`.
     combo_q_line_count => |o, a, b, c| on_list(part_of(o, 2), |l| l.line_count(0) as isize);
     /// `CB->GetList()->GetData(a)`'s text.
-    combo_q_line => |o, a, b, c| on_list(part_of(o, 2), |l| l.line_text(a as c_ulong as usize) as isize);
+    combo_q_line => |o, a, b, c| on_list(part_of(o, 2), |l| l.line_text(a as u32 as usize) as isize);
     /// `CB->GetList()->ChangeSelectionIndex(b, c & 1, c & 2)`.
-    combo_a_list_change_selection => |o, a, b, c| { on_list(part_of(o, 2), |l| l.change_selection_flags(b as c_ulong, c)); 0 };
+    combo_a_list_change_selection => |o, a, b, c| { on_list(part_of(o, 2), |l| l.change_selection_flags(b as u32, c)); 0 };
     /// `CB->GetList()->InsertLine(UWideString(b), c)`.
-    combo_a_list_insert_line => |o, a, b, c| { on_list(part_of(o, 2), |l| l.insert_text(b as *const _, c as c_ulong as usize, false)); 0 };
+    combo_a_list_insert_line => |o, a, b, c| { on_list(part_of(o, 2), |l| l.insert_text(b as *const _, c as u32 as usize, false)); 0 };
     /// `CB->GetList()->DeleteLine(b)`.
-    combo_a_list_delete_line => |o, a, b, c| { on_list(part_of(o, 2), |l| l.delete_line_virt(b as c_ulong)); 0 };
+    combo_a_list_delete_line => |o, a, b, c| { on_list(part_of(o, 2), |l| l.delete_line_virt(b as u32)); 0 };
     /// `CB->GetList()->DeleteAllEntries()`.
     combo_a_list_delete_all => |o, a, b, c| { on_list(part_of(o, 2), |l| l.delete_all()); 0 };
     /// `FILE_LIST->DeleteAllEntries()`.
@@ -1306,7 +1308,7 @@ list_ops! {
     /// `snprintf(b, c, "%s", FILE_LIST->GetData(a))`.
     fl_list_line_copy => |o, a, b, c| { on_list(o, |l| line_text_out(l, a, b as *mut u8, c as usize)); 0 };
     /// `FILE_LIST->DeleteLine(a)`.
-    fl_list_delete_line => |o, a, b, c| { on_list(o, |l| l.delete_line_virt(a as c_ulong)); 0 };
+    fl_list_delete_line => |o, a, b, c| { on_list(o, |l| l.delete_line_virt(a as u32)); 0 };
     /// `FILE_COMBO->DeleteAllEntries()`.
     fl_combo_delete_all => |o, a, b, c| { combo(o, Cb::DeleteAllEntries, 0, 0, [0.0; 4]); 0 };
     /// `FILE_COMBO->AppendLine(UWideString(a))` (the combo's: an open list reopened).
@@ -1372,7 +1374,7 @@ setters! {
         crate::draw2d::rhombus_set_color(rh, [f[0], f[1], f[2]], || 0);
     };
     /// `ChangeSelectionIndex(c, false, false)`.
-    tbl_set_list_selection => |a, c, d, f| on_list(p(a), |l| l.change_selection_flags(c as c_ulong, 0));
+    tbl_set_list_selection => |a, c, d, f| on_list(p(a), |l| l.change_selection_flags(c as u32, 0));
     /// `SetText(*(UWideString*)c, font d)` (a status bar).
     tbl_set_status_text => |a, c, d, f| status(p(a), St::SetText, c, d, [0.0; 4]);
 }
@@ -1400,7 +1402,7 @@ pub(crate) fn list_scroll_bar(l: usize) -> usize {
 ///
 /// # Safety
 /// `selection` is a live out number.
-pub(crate) unsafe fn list_selection(l: usize, selection: crate::lle_cpp::EeUiShimULongOut) -> core::ffi::c_long {
+pub(crate) unsafe fn list_selection(l: usize, selection: crate::lle_cpp::EeUiShimULongOut) -> i32 {
     let Some(o) = direct::list(l as Cpp) else {
         return 0;
     };
@@ -1514,7 +1516,7 @@ ops! {
     /// `CB->PartOf(b)->SetRectangle(rect f)`.
     combo_a_part_set_rectangle => |o, a, b, f| { virt_set_rect(part_of(o, b), f); 0 };
     /// `CB->AddString()`.
-    combo_a_add_string => |o, a, b, f| direct::combo_call(o, Cb::AddString, 0, 0).unwrap_or(0) as core::ffi::c_long as isize;
+    combo_a_add_string => |o, a, b, f| direct::combo_call(o, Cb::AddString, 0, 0).unwrap_or(0) as i32 as isize;
     /// `CB->ChangeSelection()`: the kind's, else the combo box's.
     combo_a_change_selection => |o, a, b, f| {
         if !kind_virt(o, Ks::ChangeSelection, 0) {
@@ -1532,7 +1534,7 @@ ops! {
     /// `s->ChangeRange(a)`: the kind's, else the slider's.
     slider_change_range => |o, a, b, f| {
         if !kind_virt(o, Ks::ChangeRange, a) {
-            direct::slider_call(o, crate::sliderobj::EeUiSliderCall::ChangeRange, a as c_ulong as isize, 0);
+            direct::slider_call(o, crate::sliderobj::EeUiSliderCall::ChangeRange, a as u32 as isize, 0);
         }
         0
     };
@@ -1546,7 +1548,7 @@ ops! {
     /// `((UIRadioButton*)s->GetForm()->GetControl(a))->UnCheck()`: the kind's, else the radio button's.
     button_radio_un_check_at => |o, a, b, f| {
         let form = direct::with_fields(o, |r| r.mForm).unwrap_or(core::ptr::null_mut());
-        let ctl = direct::control(form, a as c_ulong);
+        let ctl = direct::control(form, a as u32);
         if !kind_virt(ctl, Ks::UnCheck, 0) {
             direct::button_call(ctl, Bt::RadioUnCheck, 0, 0);
         }
@@ -1574,7 +1576,7 @@ fn vl(c: Cpp, s: Vs) -> isize {
 /// # Safety
 /// `f` four floats.
 fn vp(c: Cpp, s: Vs, f: &[f32]) -> isize {
-    slot_of(c, s, 0, 0, &f4(f)) as core::ffi::c_long as isize
+    slot_of(c, s, 0, 0, &f4(f)) as i32 as isize
 }
 
 ops! {
@@ -1644,7 +1646,7 @@ pub(crate) fn combo_a_part_translated_key(
     d: isize,
     _f: &mut [f32],
 ) -> isize {
-    slot_of(part_of(o, b), Vs::UpdateTranslatedKey, c, d as i16 as isize, &NO_F) as core::ffi::c_long as isize
+    slot_of(part_of(o, b), Vs::UpdateTranslatedKey, c, d as i16 as isize, &NO_F) as i32 as isize
 }
 
 // ---- the combo box constructor's list, label and edit box calls (lle_combo.rs; LLE/UI round 11: once
@@ -1686,7 +1688,7 @@ pub(crate) fn list_line_count(list_c: usize) -> u32 {
 }
 /// `list->ChangeSelectionIndex(index, fire, scroll_to)`.
 pub(crate) fn list_change_selection(list_c: usize, index: u32, fire: bool, scroll_to: bool) {
-    on_list(list_c as Cpp, |l| l.change_selection_flags(index as c_ulong, fire as isize | (scroll_to as isize) << 1));
+    on_list(list_c as Cpp, |l| l.change_selection_flags(index as u32, fire as isize | (scroll_to as isize) << 1));
 }
 
 // ---- the counted objects (LLE/UI round 12: UReferenceCounter's members are Rust's, ee_base util refcount.rs)

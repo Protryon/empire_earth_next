@@ -7,8 +7,6 @@
 //!
 //! RUST_PLAN 2.1: `long` is `c_long`, the C++'s; the orders are the C++'s.
 
-use std::ffi::{c_long, c_ulong};
-
 use crate::astar::area_geom::EeHullRect;
 
 /// A list of ids (opaque to C++).
@@ -17,7 +15,7 @@ pub struct EeAStarIdList(pub Vec<u16>);
 
 /// A list of area serials (opaque to C++).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct EeAStarSerialList(pub Vec<c_ulong>);
+pub struct EeAStarSerialList(pub Vec<u32>);
 
 /// `EEAIPathArea`'s members.
 #[repr(C)]
@@ -30,9 +28,9 @@ pub struct EeAStarPathAreaRecord {
     /// `mID`: the index in the manager's path areas
     pub id: u16,
     /// `mKind`: the tile kind (`EEAIGetTileKind`)
-    pub kind: c_long,
+    pub kind: i32,
     /// `mUnitID`: the wall or gate of an obstacle area, -1
-    pub unit_id: c_long,
+    pub unit_id: i32,
     /// the region ids by kind
     pub surface_region: u16,
     pub water_body: u16,
@@ -47,7 +45,7 @@ pub struct EeAStarChokeRecord {
     /// `mAreaSerials`: the areas it joins
     pub area_serials: *mut EeAStarSerialList,
     /// `mIndex`: its index in the manager's choke points
-    pub index: c_long,
+    pub index: i32,
     /// `mContinentID`
     pub continent_id: u16,
 }
@@ -57,15 +55,15 @@ pub struct EeAStarChokeRecord {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarForestRecord {
     /// `mResourceKind`: the highest kind (1..3) with trees
-    pub resource_kind: c_long,
+    pub resource_kind: i32,
     /// the trees by kind 1, 2, 3
-    pub num_resources1: c_long,
-    pub num_resources2: c_long,
-    pub num_resources3: c_long,
+    pub num_resources1: i32,
+    pub num_resources2: i32,
+    pub num_resources3: i32,
     /// `mL78` (only zeroed)
-    pub l78: c_long,
+    pub l78: i32,
     /// `mNextRenewal`: the game time of the next regrowth
-    pub next_renewal: c_ulong,
+    pub next_renewal: u32,
     /// `mContinentID`, `mID`
     pub continent_id: u16,
     pub id: u16,
@@ -86,11 +84,11 @@ pub struct EeAStarRectRecord {
     /// `mRect`: the scenario area's tiles
     pub rect: EeHullRect,
     /// `mScenarioAreaID`
-    pub scenario_area_id: c_long,
+    pub scenario_area_id: i32,
     /// the tiles by continent category (`UpdateContinents`)
-    pub num_land_tiles: c_long,
-    pub num_water_tiles: c_long,
-    pub num_space_tiles: c_long,
+    pub num_land_tiles: i32,
+    pub num_water_tiles: i32,
+    pub num_space_tiles: i32,
     /// `mContinentID`: the continent with most of its tiles
     pub continent_id: u16,
     /// `mID`
@@ -129,7 +127,7 @@ impl EeAStarForestRecord {
     }
 
     /// `RemoveTile`'s count: the removed tile's tree kind (1..3; else none) loses one.
-    pub fn remove_resource(&mut self, kind: c_long) {
+    pub fn remove_resource(&mut self, kind: i32) {
         match kind {
             1 => self.num_resources1 = self.num_resources1.wrapping_sub(1),
             2 => self.num_resources2 = self.num_resources2.wrapping_sub(1),
@@ -189,12 +187,12 @@ impl EeAStarChokeRecord {
         }
     }
 
-    pub fn area_serials(&self) -> &[c_ulong] {
+    pub fn area_serials(&self) -> &[u32] {
         // SAFETY: allocated by `new`
         &unsafe { &*self.area_serials }.0
     }
 
-    pub fn add_area_serials(&mut self, serials: &[c_ulong], clear: bool) {
+    pub fn add_area_serials(&mut self, serials: &[u32], clear: bool) {
         // SAFETY: allocated by `new`
         let list = &mut unsafe { &mut *self.area_serials }.0;
         if clear {
@@ -230,8 +228,8 @@ mod tests {
     #[test]
     fn choke_serials_append() {
         let mut r = EeAStarChokeRecord::new();
-        r.add_area_serials(&[4 as c_ulong, 3], false);
-        r.add_area_serials(&[4 as c_ulong], false);
+        r.add_area_serials(&[4 as u32, 3], false);
+        r.add_area_serials(&[4 as u32], false);
         assert_eq!(r.area_serials(), &[4, 3, 4]);
         r.add_area_serials(&[], true);
         assert!(r.area_serials().is_empty());

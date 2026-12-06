@@ -7,7 +7,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_ulong and c_long are u64 and i64 on LP64
 
-use std::ffi::{c_ulong, c_void};
+use std::ffi::c_void;
 use std::sync::Mutex;
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -83,7 +83,7 @@ fn internal0(m: EeGfxModel) -> GeTransformation {
     unsafe { *(ptr(m, EeGeModPtr::InternalTransforms) as *const GeTransformation) }
 }
 
-fn set_transform(m: EeGfxModel, which: EeGeModXf, frame: c_ulong, t: &GeTransformation) {
+fn set_transform(m: EeGfxModel, which: EeGeModXf, frame: u32, t: &GeTransformation) {
     // SAFETY: a live model
     unsafe { ee_ge_mod_set_transform(model(m), which, frame, t) }
 }
@@ -149,14 +149,14 @@ pub(crate) fn prepare(m: EeGfxModel) {
 
 pub(crate) fn frame(m: EeGfxModel, frame: u32) {
     // SAFETY: a live model
-    unsafe { ee_ge_mod_set_current_frame(model(m), frame as c_ulong) }
+    unsafe { ee_ge_mod_set_current_frame(model(m), frame as u32) }
 }
 
 /// `SetGraphicsNextFrame(next)`, then `SetFractionalFramePosition(fraction)`.
 pub(crate) fn tween(m: EeGfxModel, next: u32, fraction: f32) {
     // SAFETY: a live model
     unsafe {
-        crate::ge::modobj::EeGeModel::set_next_frame(model(m), next as c_ulong);
+        crate::ge::modobj::EeGeModel::set_next_frame(model(m), next as u32);
         crate::ge::modobj::EeGeModel::set_fractional(model(m), fraction);
     }
 }
@@ -190,13 +190,13 @@ pub(crate) fn bounding_radius(m: EeGfxModel) -> f32 {
 /// `GetMaterial(0)->SetTexture(texture, screen)`.
 pub(crate) fn material_texture(m: EeGfxModel, t: EeGfxModel, screen: u32) {
     // SAFETY: a live material
-    unsafe { ee_ge_mat_set_texture(material(m, 0), t, screen as c_ulong) }
+    unsafe { ee_ge_mat_set_texture(material(m, 0), t, screen as u32) }
 }
 
 /// `SetTexture(texture, screen)` (every material's).
 pub(crate) fn own_texture(m: EeGfxModel, t: EeGfxModel, screen: u32) {
     // SAFETY: a live model
-    unsafe { ee_ge_mod_set_texture(model(m), t, screen as c_ulong) }
+    unsafe { ee_ge_mod_set_texture(model(m), t, screen as u32) }
 }
 
 /// `GetMaterial(0)->SetColor(color)`.
@@ -217,9 +217,9 @@ pub(crate) fn material_ranges(m: EeGfxModel, polygons: u32, vertices: u32) {
     // SAFETY: a live material
     unsafe {
         ee_ge_mat_set(mat, EeGeMatField::PolygonStart, 0, 0);
-        ee_ge_mat_set(mat, EeGeMatField::PolygonLength, 0, polygons as c_ulong);
+        ee_ge_mat_set(mat, EeGeMatField::PolygonLength, 0, polygons as u32);
         ee_ge_mat_set(mat, EeGeMatField::VertexStart, 0, 0);
-        ee_ge_mat_set(mat, EeGeMatField::VertexLength, 0, vertices as c_ulong);
+        ee_ge_mat_set(mat, EeGeMatField::VertexLength, 0, vertices as u32);
     }
 }
 
@@ -365,17 +365,17 @@ pub(crate) fn sub_model_offset(m: EeGfxModel, scale: f32) -> GeTransformation {
     t
 }
 
-fn frame_count(t: EeGfxModel) -> c_ulong {
+fn frame_count(t: EeGfxModel) -> u32 {
     // SAFETY: a live texture
-    unsafe { ee_ge_tex_get(texture(t), EeGeTexVal::FrameCount) as c_ulong }
+    unsafe { ee_ge_tex_get(texture(t), EeGeTexVal::FrameCount) as u32 }
 }
 
-fn frame_texture(t: EeGfxModel, frame: c_ulong) -> EeGfxModel {
+fn frame_texture(t: EeGfxModel, frame: u32) -> EeGfxModel {
     // SAFETY: a live texture
     unsafe { ee_ge_tex_frame_texture(texture(t), frame) }
 }
 
-fn texture_index(mat: *mut EeGeMat) -> c_ulong {
+fn texture_index(mat: *mut EeGeMat) -> u32 {
     // SAFETY: a live material
     unsafe { ee_ge_mat_get(mat, EeGeMatField::TextureIndex, 0) }
 }
@@ -391,7 +391,7 @@ pub(crate) fn frame_textures(m: EeGfxModel, t: EeGfxModel, screen: u32) {
         let index = texture_index(first);
         let frame = if index < frame_count(t) { frame_texture(t, index) } else { frame_texture(t, 0) };
         // SAFETY: a live material
-        unsafe { ee_ge_mat_set_texture(first, frame, screen as c_ulong) };
+        unsafe { ee_ge_mat_set_texture(first, frame, screen as u32) };
         for s in 0..val(m, EeGeModVal::SubModelCount) as u32 {
             let sub = sub_model(m, s);
             for j in 0..val(sub, EeGeModVal::MaterialCount) {
@@ -399,7 +399,7 @@ pub(crate) fn frame_textures(m: EeGfxModel, t: EeGfxModel, screen: u32) {
                 let index = texture_index(other);
                 if index < frame_count(t) {
                     // SAFETY: a live material
-                    unsafe { ee_ge_mat_set_texture(other, frame_texture(t, index), screen as c_ulong) };
+                    unsafe { ee_ge_mat_set_texture(other, frame_texture(t, index), screen as u32) };
                 }
             }
         }
@@ -408,7 +408,7 @@ pub(crate) fn frame_textures(m: EeGfxModel, t: EeGfxModel, screen: u32) {
 
 pub(crate) fn texture_frame(t: EeGfxModel, frame: u32) {
     // SAFETY: a live texture
-    unsafe { ee_ge_tex_set_frame(texture(t), frame as c_ulong) }
+    unsafe { ee_ge_tex_set_frame(texture(t), frame as u32) }
 }
 
 pub(crate) fn texture_wrap(t: EeGfxModel) {
@@ -431,7 +431,7 @@ pub(crate) fn group_color(object: EeGfxModel, c: EeGfxColor, part: u32) {
         let tags = std::ptr::read_unaligned(
             (object as usize + crate::gfx::effect_reads::layout().gobj_tags as usize) as *const *const EeGfxGraphicTags,
         );
-        ee_gfx_tags_set_color(tags, part as c_ulong, [c.red, c.green, c.blue].as_ptr());
+        ee_gfx_tags_set_color(tags, part as u32, [c.red, c.green, c.blue].as_ptr());
     }
 }
 
@@ -443,7 +443,7 @@ pub(crate) fn group_color(object: EeGfxModel, c: EeGfxColor, part: u32) {
 pub(crate) struct Rast {
     pub(crate) dx7: *mut EeDx7Rasterizer,
     pub(crate) ge: *mut EeGeRasterizer,
-    pub(crate) screen: c_ulong,
+    pub(crate) screen: u32,
 }
 
 impl Rast {
@@ -453,7 +453,7 @@ impl Rast {
     }
     fn set(self, which: EeDx7RastSet, value: u32) {
         // SAFETY: the live rasterizer
-        unsafe { ee_dx7r_set(self.dx7, which, value as c_ulong, self.screen) }
+        unsafe { ee_dx7r_set(self.dx7, which, value as u32, self.screen) }
     }
     pub(crate) fn set_fog(self, state: u32) {
         self.set(EeDx7RastSet::Fog, state)
@@ -491,11 +491,11 @@ impl Rast {
     }
     pub(crate) fn set_blending(self, source: u32, destination: u32) {
         // SAFETY: as above
-        unsafe { ee_dx7r_set_blending(self.dx7, source as c_ulong, destination as c_ulong, self.screen) }
+        unsafe { ee_dx7r_set_blending(self.dx7, source as u32, destination as u32, self.screen) }
     }
     pub(crate) fn set_culling(self, mode: u32) {
         // SAFETY: as above
-        unsafe { ee_dx7r_set_culling(self.dx7, mode as c_ulong) }
+        unsafe { ee_dx7r_set_culling(self.dx7, mode as u32) }
     }
     pub(crate) fn set_fog_range(self, start: f32, end: f32) {
         // SAFETY: as above
@@ -570,30 +570,30 @@ mod no_dx7 {
         Ambient,
         Fog,
     }
-    pub(crate) unsafe fn ee_dx7r_set(_: *mut EeDx7Rasterizer, _: EeDx7RastSet, _: c_ulong, _: c_ulong) {
+    pub(crate) unsafe fn ee_dx7r_set(_: *mut EeDx7Rasterizer, _: EeDx7RastSet, _: u32, _: u32) {
         unreachable!()
     }
-    pub(crate) unsafe fn ee_dx7r_set_float(_: *mut EeDx7Rasterizer, _: bool, _: f32, _: c_ulong) {
+    pub(crate) unsafe fn ee_dx7r_set_float(_: *mut EeDx7Rasterizer, _: bool, _: f32, _: u32) {
         unreachable!()
     }
     pub(crate) unsafe fn ee_dx7r_set_color(
         _: *mut EeDx7Rasterizer,
         _: EeDx7RastColor,
         _: *const EeGeRastColor,
-        _: c_ulong,
+        _: u32,
     ) {
         unreachable!()
     }
-    pub(crate) unsafe fn ee_dx7r_set_blending(_: *mut EeDx7Rasterizer, _: c_ulong, _: c_ulong, _: c_ulong) {
+    pub(crate) unsafe fn ee_dx7r_set_blending(_: *mut EeDx7Rasterizer, _: u32, _: u32, _: u32) {
         unreachable!()
     }
-    pub(crate) unsafe fn ee_dx7r_set_culling(_: *mut EeDx7Rasterizer, _: c_ulong) {
+    pub(crate) unsafe fn ee_dx7r_set_culling(_: *mut EeDx7Rasterizer, _: u32) {
         unreachable!()
     }
-    pub(crate) unsafe fn ee_dx7r_set_fog_range(_: *mut EeDx7Rasterizer, _: f32, _: f32, _: c_ulong) {
+    pub(crate) unsafe fn ee_dx7r_set_fog_range(_: *mut EeDx7Rasterizer, _: f32, _: f32, _: u32) {
         unreachable!()
     }
-    pub(crate) unsafe fn ee_dx7r_card_flag(_: *mut EeDx7Rasterizer, _: c_ulong, _: bool) -> bool {
+    pub(crate) unsafe fn ee_dx7r_card_flag(_: *mut EeDx7Rasterizer, _: u32, _: bool) -> bool {
         unreachable!()
     }
 }

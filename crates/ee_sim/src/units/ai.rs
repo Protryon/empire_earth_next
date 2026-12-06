@@ -370,7 +370,7 @@ pub mod game {
 
     /// The unit stepped and `IsActive`'s action (the gather test's local; units round 14: was EEUnitAction.cpp's
     /// static)
-    struct Game(*mut c_void, std::os::raw::c_ulong);
+    struct Game(*mut c_void, u32);
 
     impl AIOps for Game {
         fn ai(&mut self, op: i32, a: u64, b: i64) -> i64 {
@@ -391,12 +391,11 @@ pub mod game {
                     }
                     // `(long)theUnit->mUnitClass->EvaluateCondition(theUnit, (unsigned long)trigger)`
                     EE_UNITS_AI_H_CONDITION => {
-                        use std::os::raw::{c_long, c_ulong};
                         let class = crate::units::uai_fwd_view::class_of(unit) as usize as *mut c_void;
                         let w = crate::units::uck_kinds::EE_UNITS_UCK_DO_EVALUATE_CONDITION;
-                        let e = b as c_long as c_ulong as i64;
+                        let e = b as i32 as u32 as i64;
                         let r = crate::units::uck_kinds::game::ee_units_uck_call(w, class, self.0, 0, e, 0, 0.0);
-                        return r as c_long as i64;
+                        return r as i32 as i64;
                     }
                     _ => {}
                 }

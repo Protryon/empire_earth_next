@@ -70,8 +70,8 @@ fn replay(golden: &str) -> (usize, usize) {
         "series" => {
             let c: Vec<f32> = w[2..5].iter().map(|x| f32::from_bits(u32::from_str_radix(x, 16).unwrap())).collect();
             let n: usize = w[5].parse().unwrap();
-            let v: Vec<c_long> = w[6..6 + 2 * n].iter().map(|x| x.parse().unwrap()).collect();
-            let points: Vec<(c_long, c_long)> = v.chunks(2).map(|p| (p[0], p[1])).collect();
+            let v: Vec<i32> = w[6..6 + 2 * n].iter().map(|x| x.parse().unwrap()).collect();
+            let points: Vec<(i32, i32)> = v.chunks(2).map(|p| (p[0], p[1])).collect();
             let g = unsafe { (*slot).as_ref() }.expect("live graph");
             assert!(g.graph_at(w[1].parse().unwrap(), |_| ()).is_some(), "the series' graph");
             g.add_graph_series(w[1].parse().unwrap(), &points, [c[0], c[1], c[2]]);
@@ -187,7 +187,7 @@ fn add_graph_series_keeps_the_points_sorted_in_the_colour() {
     g.graph_at(3, |x| {
         assert_eq!(x.data.len(), 1);
         let s = x.data.series(0);
-        let p: Vec<(c_long, c_long)> = s.points().iter().map(|p| (p.x, p.y)).collect();
+        let p: Vec<(i32, i32)> = s.points().iter().map(|p| (p.x, p.y)).collect();
         assert_eq!(p, vec![(10, 7), (10, 9), (20, 5)]);
         assert_eq!(s.color(), EeUtilColor { red: 0.5, green: 0.25, blue: 1.0 });
         assert_eq!(x.data.range().max_x, 20);

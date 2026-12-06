@@ -14,7 +14,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 use std::sync::Mutex;
 
 use crate::units::gather::GOAL_GATHER;
@@ -39,12 +38,12 @@ pub struct EeUnitsGoalBase {
     pub is_active: bool,
     pub kind: u8,
     /// `mAction` (the action the goal starts: `kActionIdle` when made)
-    pub action: c_ulong,
-    pub start_time: c_ulong,
-    pub creation_time: c_ulong,
+    pub action: u32,
+    pub start_time: u32,
+    pub creation_time: u32,
     /// `mID`: the goal's number (`sGoalCounter`'s value when made)
-    pub id: c_ulong,
-    pub path_attempts: c_long,
+    pub id: u32,
+    pub path_attempts: i32,
     pub b1c: bool,
     pub b1d: bool,
 }
@@ -57,28 +56,28 @@ pub fn goal_kind_at(goal: usize) -> u8 {
 }
 
 /// A goal object's `mID`.
-pub fn goal_id_at(goal: usize) -> c_ulong {
+pub fn goal_id_at(goal: usize) -> u32 {
     // SAFETY: live goal handle
     unsafe { (*(goal as *const EeUnitsGoalBase)).id }
 }
 
 /// `kActionIdle`
-const ACTION_IDLE: c_ulong = 5000;
+const ACTION_IDLE: u32 = 5000;
 
 /// `sGoalCounter`: the last goal id drawn.
-static GOAL_COUNTER: Mutex<c_ulong> = Mutex::new(0);
+static GOAL_COUNTER: Mutex<u32> = Mutex::new(0);
 
-fn counter<R>(f: impl FnOnce(&mut c_ulong) -> R) -> R {
+fn counter<R>(f: impl FnOnce(&mut u32) -> R) -> R {
     f(&mut GOAL_COUNTER.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
 /// The game time a new goal is stamped with (`gPhysics->mGameTime`; 0 without a world).
-fn game_time() -> c_ulong {
+fn game_time() -> u32 {
     #[cfg(not(test))]
     {
         // SAFETY: goals are made by the simulation (or the editor) holding the world
         let t = unsafe { crate::world::WorldRead::begin() };
-        crate::world::WorldView::global(&t).map_or(0, |w| w.game_time() as c_long as c_ulong)
+        crate::world::WorldView::global(&t).map_or(0, |w| w.game_time() as i32 as u32)
     }
     #[cfg(test)]
     {
@@ -88,7 +87,7 @@ fn game_time() -> c_ulong {
 
 #[cfg(test)]
 thread_local! {
-    static TEST_TIME: std::cell::Cell<c_ulong> = const { std::cell::Cell::new(0) };
+    static TEST_TIME: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 /// `EEUnitGoal(inKind, inArg)` (0x23c375): an active, idle goal of `kind` with the next id, stamped with the game
@@ -156,12 +155,12 @@ pub unsafe extern "C" fn base_host_op(context: *mut c_void, op: i32, a: u64, b: 
                     g.creation_time as i64,
                 ]);
             } else {
-                g.action = io.i[0] as c_ulong;
+                g.action = io.i[0] as u32;
                 g.b1c = io.i[1] != 0;
-                g.id = io.i[2] as c_ulong;
+                g.id = io.i[2] as u32;
                 g.b1d = io.i[3] != 0;
-                g.start_time = io.i[4] as c_ulong;
-                g.creation_time = io.i[5] as c_ulong;
+                g.start_time = io.i[4] as u32;
+                g.creation_time = io.i[5] as u32;
             }
             0
         }
@@ -182,7 +181,7 @@ pub unsafe extern "C" fn base_host_op(context: *mut c_void, op: i32, a: u64, b: 
         // storage `b`, a forced move to the point (`SetGoal(NewLocation(&f, false, true, false, 0, false, 0), 0, 0)`),
         // the active goal's `SetPathAttempts(0)`
         EE_UNITS_GOAL_HOST_SET_GOAL => {
-            let index = io.i[1] as c_long;
+            let index = io.i[1] as i32;
             if index >= 0 {
                 goals::set_goal(a, b, io.i[0] != 0, index as usize, &mut goals::Goals);
             }
@@ -371,7 +370,7 @@ pub fn ee_units_goal_new(kind: u8, arg: bool) -> *mut EeUnitsGoalBase {
 }
 
 /// `EEUnitGoal::CreateGoal`'s id hand-back: the counter one lower (a loaded goal's id is its record's).
-pub fn ee_units_goal_counter_back() -> c_ulong {
+pub fn ee_units_goal_counter_back() -> u32 {
     counter(|c| {
         *c = c.wrapping_sub(1);
         *c
@@ -379,12 +378,12 @@ pub fn ee_units_goal_counter_back() -> c_ulong {
 }
 
 /// `sGoalCounter` (the player's save).
-pub fn ee_units_goal_counter() -> c_ulong {
+pub fn ee_units_goal_counter() -> u32 {
     counter(|c| *c)
 }
 
 /// `sGoalCounter = value` (the player's load).
-pub fn ee_units_goal_counter_set(value: c_ulong) {
+pub fn ee_units_goal_counter_set(value: u32) {
     counter(|c| *c = value);
 }
 

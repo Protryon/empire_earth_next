@@ -15,7 +15,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::c_void;
 use std::ptr::NonNull;
 
 use crate::astar::area_ops;
@@ -36,12 +36,12 @@ use crate::astar::world_view::{ee_astar_world_view_callbacks, EeAStarWorldView};
 use crate::world::{MapView, TileView, UnitView, WorldRead};
 
 // the kinds (ee/EEAIKindIDs.h)
-const AREA_CONTINENT: c_long = 1;
-const AREA_CHOKE_POINT: c_long = 2;
-const AREA_FOREST: c_long = 3;
-const AREA_HILL: c_long = 7;
-const AREA_RECTANGLE: c_long = 8;
-const AREA_PATH_AREA: c_long = 10;
+const AREA_CONTINENT: i32 = 1;
+const AREA_CHOKE_POINT: i32 = 2;
+const AREA_FOREST: i32 = 3;
+const AREA_HILL: i32 = 7;
+const AREA_RECTANGLE: i32 = 8;
+const AREA_PATH_AREA: i32 = 10;
 const CATEGORY_LAND: u8 = 1;
 const CATEGORY_WATER: u8 = 2;
 const CATEGORY_CLIFF: u8 = 3;
@@ -75,7 +75,7 @@ struct Pass<'t> {
     map: MapView<'t>,
     handle: u64,
     size: i32,
-    region: c_long,
+    region: i32,
 }
 
 impl<'t> Pass<'t> {
@@ -175,7 +175,7 @@ impl Cm {
         self.rec().table_at(t, id)
     }
 
-    fn new_serial(&mut self) -> c_ulong {
+    fn new_serial(&mut self) -> u32 {
         let r = self.rec_mut();
         r.last_serial = r.last_serial.wrapping_add(1);
         r.last_serial
@@ -189,7 +189,7 @@ impl Cm {
 }
 
 /// `Create(tiles)` of an area of the manager's kinds, then `UpdateBounds(gWorld.mInfluenceTable)`.
-unsafe fn create_area(h: u64, tiles: &[EePoint], region: c_long) {
+unsafe fn create_area(h: u64, tiles: &[EePoint], region: i32) {
     let set = cm_io::area_tiles(h);
     ee_base::sparse::ee_sparse_insert_list(set, tiles.as_ptr(), tiles.len(), true);
     area_ops::update_hull_captured(cm_io::area(h), set, region);
@@ -212,7 +212,7 @@ fn tile_unit(u: &UnitView<'_>) -> EeTileUnit {
     let unit_type = c.map_or(0, |c| c.unit_type());
     EeTileUnit {
         wood: c.is_some_and(|c| {
-            let v: c_long = crate::world_field!(c.fields(), mResourceType);
+            let v: i32 = crate::world_field!(c.fields(), mResourceType);
             v as i64 == RESOURCE_WOOD
         }),
         has_amount: u.resource_amount() > 0,
@@ -268,7 +268,7 @@ impl Cm {
             self.rec_mut().delete_continents();
             self.resize(EeAStarCmTable::Continents, fill.state().next_id as usize);
             for (&id, &h) in &continents {
-                let n = ee_base::sparse::ee_sparse_size(cm_io::area_tiles(h)) as c_long;
+                let n = ee_base::sparse::ee_sparse_size(cm_io::area_tiles(h)) as i32;
                 let rec = self.rec_mut();
                 match cm_io::continent(h).category {
                     CATEGORY_WATER => rec.num_water_tiles += n,
@@ -292,10 +292,10 @@ impl Cm {
             let size = p.size as usize;
             {
                 let rec = self.rec_mut();
-                rec.width = p.size as c_ulong;
-                rec.height = p.size as c_ulong;
+                rec.width = p.size as u32;
+                rec.height = p.size as u32;
                 rec.set_grid(EeAStarCmGrid::ContinentIds, Some(size * size));
-                rec.flags_width = fill.state_ref().next_id as c_long;
+                rec.flags_width = fill.state_ref().next_id as i32;
                 let w = rec.flags_width as usize;
                 rec.set_grid(EeAStarCmGrid::TileFlags, Some(w * w));
             }
@@ -345,7 +345,7 @@ impl Cm {
             fill.corners(false);
             for x in (0..p.size).rev() {
                 for y in (0..p.size).rev() {
-                    let c = self.rec().continent_at(x as c_long, y as c_long);
+                    let c = self.rec().continent_at(x as i32, y as i32);
                     if c == 0 {
                         continue;
                     }
@@ -444,7 +444,7 @@ impl Cm {
 impl Cm {
     /// `CreateAreas`: a new path area (and a forest for forest tiles) of the filled tiles, or in a kind pass the next
     /// kind id; then the fill finished.
-    fn path_area_create(&mut self, pf: &mut PathAreaFill, region: c_long) {
+    fn path_area_create(&mut self, pf: &mut PathAreaFill, region: i32) {
         // SAFETY: the handles are the tables' and the new objects' live objects
         unsafe {
             let next_id = pf.fill.state_ref().next_id as u32;
@@ -457,7 +457,7 @@ impl Cm {
                 a.id = id;
                 a.continent_id = st.path_area.continent_id;
                 cm_io::area(h).area_type = AREA_PATH_AREA;
-                a.kind = st.path_area.kind as c_long;
+                a.kind = st.path_area.kind as i32;
                 create_area(h, &tiles, region);
                 pf.path_areas.insert(id, h);
                 st.next_id += 1;
@@ -469,14 +469,14 @@ impl Cm {
                     cm_io::area(f).area_type = AREA_FOREST;
                     create_area(f, &tiles, region);
                     let fr = cm_io::forest(f);
-                    fr.num_resources1 = st.path_area.resources[0] as c_long;
-                    fr.num_resources3 = st.path_area.resources[2] as c_long;
-                    fr.num_resources2 = st.path_area.resources[1] as c_long;
+                    fr.num_resources1 = st.path_area.resources[0] as i32;
+                    fr.num_resources3 = st.path_area.resources[2] as i32;
+                    fr.num_resources2 = st.path_area.resources[1] as i32;
                     fr.update_resource_kind();
                     pf.forests.insert(st.path_area.next_forest_id, f);
                     st.path_area.next_forest_id = st.path_area.next_forest_id.wrapping_add(1);
                 } else if st.path_area.kind == TILE_UNIT_OBSTACLE {
-                    cm_io::path_area(h).unit_id = st.path_area.owner_id as c_long;
+                    cm_io::path_area(h).unit_id = st.path_area.owner_id as i32;
                 }
             } else {
                 st.next_kind_id = st.next_kind_id.wrapping_add(1);
@@ -496,8 +496,8 @@ impl Cm {
             for y in (0..p.size).rev() {
                 let rec = self.rec_mut();
                 let i = x as usize * size + y as usize;
-                out[i] = if (x as c_ulong) < rec.width && (y as c_ulong) < rec.height && p.tile(x, y).is_some() {
-                    self.rec().area_at(crate::astar::cm_queries::CmArea::PathArea, x as c_long, y as c_long)
+                out[i] = if (x as u32) < rec.width && (y as u32) < rec.height && p.tile(x, y).is_some() {
+                    self.rec().area_at(crate::astar::cm_queries::CmArea::PathArea, x as i32, y as i32)
                 } else {
                     0
                 };
@@ -554,7 +554,7 @@ impl Cm {
                     self.path_area_create(&mut pf, p.region);
                 }
             }
-            let next = pf.fill.state().next_kind_id as c_long;
+            let next = pf.fill.state().next_kind_id as i32;
             let rec = self.rec_mut();
             match kind {
                 PATH_LAND_MASS => rec.next_land_mass = next,
@@ -583,7 +583,7 @@ impl Cm {
             pf.fill.corners(true);
             for x in (0..p.size).rev() {
                 for y in (0..p.size).rev() {
-                    if self.rec().continent_at(x as c_long, y as c_long) == 0 || pf.fill.id(x, y) != 0 {
+                    if self.rec().continent_at(x as i32, y as i32) == 0 || pf.fill.id(x, y) != 0 {
                         continue;
                     }
                     pf.fill.run(x, y, p.size, p.size);
@@ -634,18 +634,18 @@ impl Cm {
 unsafe fn center_point(s: u64) -> EeHullPoint {
     let mut points: Vec<EePoint> = Vec::new();
     cm_io::sub_tiles(s).set.points(crate::astar::sparse::PointList::All(1), &mut points);
-    let n = points.len() as c_long;
+    let n = points.len() as i32;
     let mut center = EeHullPoint::default();
     if points.is_empty() {
         return center;
     }
     let (mut fx, mut fy) = (0.0f32, 0.0f32);
     for p in points.iter().rev() {
-        fx += p.x as c_long as f32 / n as f32;
-        fy += p.y as c_long as f32 / n as f32;
+        fx += p.x as i32 as f32 / n as f32;
+        fy += p.y as i32 as f32 / n as f32;
     }
-    center = EeHullPoint::new(fx as c_long, fy as c_long);
-    let hp = |p: &EePoint| EeHullPoint::new(p.x as c_long, p.y as c_long);
+    center = EeHullPoint::new(fx as i32, fy as i32);
+    let hp = |p: &EePoint| EeHullPoint::new(p.x as i32, p.y as i32);
     let d2 = |a: EeHullPoint, b: EeHullPoint| {
         let (dx, dy) = (a.x.wrapping_sub(b.x), a.y.wrapping_sub(b.y));
         dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
@@ -680,9 +680,9 @@ impl Cm {
             sr.id = id;
             sr.continent_id = st.continent_id;
             sr.path_area_id = st.path_area_id;
-            sr.num_tiles = st.tile_count as c_long;
+            sr.num_tiles = st.tile_count as i32;
             ee_base::sparse::ee_sparse_insert_list(cm_io::sub_tiles(s), tiles.as_ptr(), tiles.len(), true);
-            cm_io::sub(s).kind = (if !st.classify_tiles { st.path_area_kind } else { st.kind }) as c_long;
+            cm_io::sub(s).kind = (if !st.classify_tiles { st.path_area_kind } else { st.kind }) as i32;
             cm_io::sector(sector).insert_sub(id, s);
             out.insert(id, s);
             fill.finish(None);
@@ -696,7 +696,7 @@ unsafe fn sector_rect(s: u64) -> AStarRect {
 }
 
 /// The region size global (`gEEAIRegionSize`, the C++'s).
-fn set_region_size(v: c_long) {
+fn set_region_size(v: i32) {
     let mut io = EeAStarCmIo { h: [0, 0], i: [v as i64, 0, 0, 0] };
     cm_io::call_host(cm_io::EE_ASTAR_CM_SET_REGION_SIZE, &mut io);
 }
@@ -711,9 +711,9 @@ impl Cm {
             let mut id: u16 = 1;
             self.rec_mut().delete_path_sectors();
             let sizes = crate::astar::sectors::sector_sizes(p.size_class());
-            set_region_size(sizes.region_size as c_long);
+            set_region_size(sizes.region_size as i32);
             fill.init(p.size, p.size);
-            self.rec_mut().init_sectors(p.size as c_long, sizes.sector_size as c_long);
+            self.rec_mut().init_sectors(p.size as i32, sizes.sector_size as i32);
             let (sx, sy) = (self.rec().sectors_x, self.rec().sectors_y);
             self.resize(EeAStarCmTable::PathSectors, (sx * sy + 1) as usize);
             for x in 0..sx {
@@ -724,11 +724,11 @@ impl Cm {
                     id = id.wrapping_add(1);
                     let rect =
                         crate::astar::sectors::sector_rect(x as i32, y as i32, self.rec().sector_size as i32, p.size);
-                    sr.center = EeHullPoint::new(rect.center_x as c_long, rect.center_y as c_long);
-                    sr.bounds.top = rect.top as c_long;
-                    sr.bounds.left = rect.left as c_long;
-                    sr.bounds.bottom = rect.bottom as c_long;
-                    sr.bounds.right = rect.right as c_long;
+                    sr.center = EeHullPoint::new(rect.center_x as i32, rect.center_y as i32);
+                    sr.bounds.top = rect.top as i32;
+                    sr.bounds.left = rect.left as i32;
+                    sr.bounds.bottom = rect.bottom as i32;
+                    sr.bounds.right = rect.right as i32;
                     self.set(EeAStarCmTable::PathSectors, sr.id as usize, s);
                 }
             }
@@ -739,7 +739,7 @@ impl Cm {
                     if fill.id(i, j) != 0 || p.tile(i, j).is_none() {
                         continue;
                     }
-                    let s = self.rec().sector_at(i as c_long, j as c_long);
+                    let s = self.rec().sector_at(i as i32, j as i32);
                     fill.state().sector.sector_bounds = sector_rect(s);
                     fill.run(i, j, p.size, p.size);
                     self.sub_sector_create(&mut fill, s, &mut subs);
@@ -777,10 +777,10 @@ impl crate::astar::sub_sector_links::Grid for GridView<'_> {
             return fill.id_at(x, y) as u16;
         }
         let r = self.r;
-        if (x as c_long as c_ulong) >= r.width || (y as c_long as c_ulong) >= r.height {
+        if (x as i32 as u32) >= r.width || (y as i32 as u32) >= r.height {
             return 0;
         }
-        r.sub_sector_id_at(x as c_long, y as c_long)
+        r.sub_sector_id_at(x as i32, y as i32)
     }
     fn present(&mut self, id: u16) -> bool {
         self.r.table_at(EeAStarCmTable::PathSubSectors, id as usize) != 0
@@ -817,7 +817,7 @@ impl Cm {
 
 impl Cm {
     /// `CreateScenarioAreas`: one rectangle area per scenario area with a rectangle (`ids` the scenario areas' ids).
-    fn create_scenario_areas(&mut self, inputs: &[EeScenarioArea], ids: &[c_long], region: c_long) {
+    fn create_scenario_areas(&mut self, inputs: &[EeScenarioArea], ids: &[i32], region: i32) {
         // SAFETY: the handles are the tables' and the new objects' live objects
         unsafe {
             let plan = manager::scenario_area_plan(inputs);
@@ -837,10 +837,10 @@ impl Cm {
                 cm_io::area(h).area_type = AREA_RECTANGLE;
                 let a = cm_io::rect(h);
                 a.scenario_area_id = ids.get(e.index as usize).copied().unwrap_or(0);
-                a.rect.top = e.top as c_long;
-                a.rect.bottom = e.bottom as c_long;
-                a.rect.left = e.left as c_long;
-                a.rect.right = e.right as c_long;
+                a.rect.top = e.top as i32;
+                a.rect.bottom = e.bottom as i32;
+                a.rect.left = e.left as i32;
+                a.rect.right = e.right as i32;
                 let mut tiles = Vec::new();
                 for x in e.left..=e.right {
                     for y in e.top..=e.bottom {
@@ -941,7 +941,7 @@ impl Cm {
             let mut info = crate::astar::choke::EeChokeTileInfo::default();
             let Some(tl) = tl else { return info };
             info.tile = true;
-            let c = self.at(EeAStarCmTable::Continents, self.rec().continent_id_at(x as c_long, y as c_long) as usize);
+            let c = self.at(EeAStarCmTable::Continents, self.rec().continent_id_at(x as i32, y as i32) as usize);
             info.category = cm_io::continent(c).category;
             info.continent_serial = cm_io::area(c).serial as u32;
             if info.category != CATEGORY_LAND && info.category != CATEGORY_CLIFF {
@@ -951,7 +951,7 @@ impl Cm {
             if !info.resource {
                 return info;
             }
-            let f = self.rec().area_at(crate::astar::cm_queries::CmArea::Forest, x as c_long, y as c_long);
+            let f = self.rec().area_at(crate::astar::cm_queries::CmArea::Forest, x as i32, y as i32);
             let id = if f != 0 { cm_io::forest(f).id } else { 0 };
             let f = self.at(EeAStarCmTable::Forests, id as usize);
             if f != 0 {
@@ -1005,13 +1005,13 @@ impl Cm {
                     let number = fill.state().next_id;
                     let tiles = fill.collect(number as u32);
                     let h = new_object(EeAStarCmTable::ChokePoints);
-                    cm_io::choke(h).index = number as c_long;
+                    cm_io::choke(h).index = number as i32;
                     cm_io::area(h).area_type = AREA_CHOKE_POINT;
                     create_area(h, &tiles, p.region);
-                    let serials: Vec<c_ulong> = fill.f.unique_serials().iter().map(|&v| v as c_ulong).collect();
+                    let serials: Vec<u32> = fill.f.unique_serials().iter().map(|&v| v as u32).collect();
                     cm_io::choke(h).add_area_serials(&serials, false);
                     if let Some(t) = tiles.first() {
-                        cm_io::choke(h).continent_id = self.rec().continent_id_at(t.x as c_long, t.y as c_long);
+                        cm_io::choke(h).continent_id = self.rec().continent_id_at(t.x as i32, t.y as i32);
                     }
                     fill.finish(Some(hull_bounds(h)));
                     chokes.insert(number, h);
@@ -1045,7 +1045,7 @@ impl Prune<'_> {
     fn choke(&self, i: usize) -> u64 {
         self.cm.at(EeAStarCmTable::ChokePoints, i)
     }
-    fn serial(&self, choke: usize, k: usize) -> c_ulong {
+    fn serial(&self, choke: usize, k: usize) -> u32 {
         // SAFETY: a live choke point
         unsafe { (&(*cm_io::choke(self.choke(choke)).area_serials).0)[k] }
     }
@@ -1166,7 +1166,7 @@ impl EeAStarCmRecord {
     }
 }
 
-fn pass<'t>(t: &'t WorldRead, map: u64, region: c_long) -> Option<Pass<'t>> {
+fn pass<'t>(t: &'t WorldRead, map: u64, region: i32) -> Option<Pass<'t>> {
     // SAFETY: the caller's live map
     let m = unsafe { MapView::of(t, map) }?;
     Some(Pass { map: m, handle: map, size: m.size() as i32, region })
@@ -1178,7 +1178,7 @@ fn pass<'t>(t: &'t WorldRead, map: u64, region: c_long) -> Option<Pass<'t>> {
 /// # Safety
 /// `map` a live `EEMap*`; the world readable; no reference to the registered record lives across the call (the
 /// fills' views read it).
-pub unsafe fn clear(map: u64, region: c_long) {
+pub unsafe fn clear(map: u64, region: i32) {
     let Some(mut cm) = Cm::registered() else { return };
     let r = cm.rec_mut();
     r.clearing = true;
@@ -1198,9 +1198,9 @@ pub unsafe fn clear(map: u64, region: c_long) {
 /// As [`clear`].
 pub unsafe fn build_regions(
     map: u64,
-    region: c_long,
+    region: i32,
     scenario: &[EeScenarioArea],
-    scenario_ids: &[c_long],
+    scenario_ids: &[i32],
     keep_continent_ids: bool,
 ) {
     let Some(mut cm) = Cm::registered() else { return };
@@ -1242,7 +1242,7 @@ pub unsafe fn build_regions(
 ///
 /// # Safety
 /// As [`clear`].
-pub unsafe fn rebuild(map: u64, region: c_long) -> bool {
+pub unsafe fn rebuild(map: u64, region: i32) -> bool {
     let Some(mut cm) = Cm::registered() else { return true };
     let t = token();
     let Some(p) = pass(&t, map, region) else { return cm.rec().tables().sector_tiles.is_empty() };
@@ -1256,10 +1256,10 @@ pub unsafe fn rebuild(map: u64, region: c_long) -> bool {
         tiles.entry(first.id).or_default().extend_from_slice(&first.tiles);
     }
     // the bounds (U2DRectangle's Extend from (0, 0, 0, 0))
-    let (mut top, mut left, mut bottom, mut right): (c_long, c_long, c_long, c_long) = (0, 0, 0, 0);
+    let (mut top, mut left, mut bottom, mut right): (i32, i32, i32, i32) = (0, 0, 0, 0);
     if tiles.is_empty() {
-        bottom = p.size as c_long;
-        right = p.size as c_long;
+        bottom = p.size as i32;
+        right = p.size as i32;
     } else {
         for &id in tiles.keys() {
             let s = cm.at(EeAStarCmTable::PathSectors, id as usize);
@@ -1310,7 +1310,7 @@ pub unsafe fn rebuild(map: u64, region: c_long) -> bool {
     cm.rec_mut().state = 2;
     let stale = fill.f.stale().to_vec();
     for t in stale.iter().rev() {
-        cm_queries::repair_path_area(cm.rec_mut(), t.x as c_long, t.y as c_long);
+        cm_queries::repair_path_area(cm.rec_mut(), t.x as i32, t.y as i32);
     }
     drop(fill);
     for &s in subs.iter().rev() {
@@ -1346,13 +1346,13 @@ impl Cm {
                 let (w, id) = (self.rec().width as usize, cm_io::sub(s).id);
                 let Some(ids) = self.rec_mut().sub_sector_ids.as_mut() else { continue };
                 for t in points.iter().rev() {
-                    ids[t.x as c_long as usize * w + t.y as c_long as usize] = id;
+                    ids[t.x as i32 as usize * w + t.y as i32 as usize] = id;
                 }
             }
             for &id in sectors.keys() {
                 let s = self.at(EeAStarCmTable::PathSectors, id as usize);
                 let b = cm_io::sector(s).bounds;
-                let size = p.size as c_long;
+                let size = p.size as i32;
                 let end_x = (b.right + 2).min(size);
                 let end_y = (b.bottom + 2).min(size);
                 let x = if b.left - 1 < 1 { 0 } else { b.left - 1 };

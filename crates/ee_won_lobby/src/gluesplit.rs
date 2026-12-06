@@ -141,7 +141,7 @@ fn text_held(kind: isize, value: isize, out: Out) -> isize {
         }
         // `sprintf("%ld", (long)value)`
         k if k == T::Number as isize => {
-            let s = (value as std::ffi::c_long).to_string();
+            let s = (value as i32).to_string();
             lt::held(lt::narrow_new(s.as_ptr() as isize, s.len()))
         }
         k if k == T::MapType as isize => out(Op::MapTypeTextHeld, value, 0, 0, 0, 0, 0),

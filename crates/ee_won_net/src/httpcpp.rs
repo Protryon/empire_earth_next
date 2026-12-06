@@ -7,7 +7,7 @@
 //! [`EeWonCompletion`](crate::opobj::EeWonCompletion) holding the connection (the original's `ParamCompletion` over
 //! `StaticOpCallback`), a connection's calls on its Rust object. The C++ is asked only for a new `HTTPConnection`.
 
-use std::ffi::{c_int, c_long, c_void};
+use std::ffi::{c_int, c_void};
 use std::ptr::null_mut;
 
 use ee_base::plat_sys::thread::imp as plat;
@@ -165,7 +165,7 @@ unsafe extern "C" fn n_conn_num_ops(c: *mut c_void) -> c_int {
         unsafe { ee_won_http_conn_num_ops(x) }
     }
 }
-unsafe extern "C" fn n_status(o: *mut c_void) -> c_long {
+unsafe extern "C" fn n_status(o: *mut c_void) -> i32 {
     // SAFETY: the op
     unsafe { n_op_status(o) }
 }

@@ -21,7 +21,7 @@
 //! Reached only by the internet login and peer authentication (the servers are gone): no game, tour or LAN game.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::c_void;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::authctx;
@@ -42,13 +42,13 @@ pub struct EeWonAuthFlowHooks {
     /// `AsyncOp::IsKilled`
     pub op_killed: unsafe extern "C" fn(*mut c_void) -> bool,
     /// `AsyncOp::GetStatus`
-    pub op_status: unsafe extern "C" fn(*mut c_void) -> c_long,
+    pub op_status: unsafe extern "C" fn(*mut c_void) -> i32,
     /// `AsyncOp::RunAsync`
-    pub op_run_async: unsafe extern "C" fn(*mut c_void, c_long),
+    pub op_run_async: unsafe extern "C" fn(*mut c_void, i32),
     /// `AsyncOp::Run(mode, timeout)`
-    pub op_run: unsafe extern "C" fn(*mut c_void, c_long, c_ulong) -> c_long,
+    pub op_run: unsafe extern "C" fn(*mut c_void, i32, u32) -> i32,
     /// `AsyncOp::Finish`
-    pub op_finish: unsafe extern "C" fn(*mut c_void, c_long),
+    pub op_finish: unsafe extern "C" fn(*mut c_void, i32),
     /// a new `AsyncOp` (one reference) whose completion is `StaticAutoRefreshCallback` on the context
     pub new_timer: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
     /// a new `GetCertOp` on the context (one reference), its completion `StaticGetCertCallback` when asked
@@ -101,7 +101,7 @@ struct State {
     /// `mAutoRefreshOp`
     auto_op: Option<Obj>,
     /// `mRefreshStatus`
-    refresh_status: c_long,
+    refresh_status: i32,
     /// `mDoAutoRefresh`
     do_auto: bool,
     /// `mSessionMap`: by the address's 6-byte wire form (`IPAddr::operator<`)
@@ -194,7 +194,7 @@ impl EeWonAuthFlow {
     }
 
     #[cfg(test)]
-    pub(crate) fn refresh_status(&self) -> c_long {
+    pub(crate) fn refresh_status(&self) -> i32 {
         self.lock().refresh_status
     }
 
@@ -347,7 +347,7 @@ impl EeWonAuthFlow {
         let op = unsafe { (self.hooks.new_timer)(self.ctx()) };
         let old = self.lock().auto_op.replace(op);
         self.release(old);
-        let ms = (wait as c_ulong).wrapping_mul(1000) as c_long;
+        let ms = (wait as u32).wrapping_mul(1000) as i32;
         // SAFETY: the timer just made, held
         unsafe { (self.hooks.op_run_async)(op, ms) };
     }
@@ -406,7 +406,7 @@ impl EeWonAuthFlow {
                 if new {
                     (self.hooks.add_ref)(light);
                 }
-                (self.hooks.op_run_async)(light, timeout as c_long);
+                (self.hooks.op_run_async)(light, timeout as i32);
             }
         }
         if self.lock().get_cert.is_some() {
@@ -423,11 +423,11 @@ impl EeWonAuthFlow {
 
     /// `RefreshBlock`: a request of its own run blocking; on success the timer restarts. Returns the refresh
     /// status, read again after the restart as the original did.
-    pub(crate) fn refresh_block(&self, timeout: u32, now: i64) -> c_long {
+    pub(crate) fn refresh_block(&self, timeout: u32, now: i64) -> i32 {
         // SAFETY: the context
         let op = unsafe { (self.hooks.new_cert_op)(self.ctx(), false) };
         // SAFETY: the request just made, held here
-        let status = unsafe { (self.hooks.op_run)(op, 2, c_ulong::from(timeout)) };
+        let status = unsafe { (self.hooks.op_run)(op, 2, u32::from(timeout)) };
         self.lock().refresh_status = status;
         if self.lock().refresh_status == 0 {
             self.start_auto_refresh(false, now);
@@ -522,7 +522,7 @@ pub fn ee_won_auth_flow_refresh_async(
     f.refresh_async(light, cert.cloned(), timeout)
 }
 
-pub fn ee_won_auth_flow_refresh_block(f: &EeWonAuthFlow, timeout: u32, now: i64) -> c_long {
+pub fn ee_won_auth_flow_refresh_block(f: &EeWonAuthFlow, timeout: u32, now: i64) -> i32 {
     f.refresh_block(timeout, now)
 }
 

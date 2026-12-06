@@ -18,7 +18,7 @@ struct Fake {
     only_recv: bool,
     running: bool,
     finished: bool,
-    status: c_long,
+    status: i32,
     completion: usize,
     socket: usize,
     // a user completion: add an op for host `add - 1`; a connection's: its connection
@@ -172,7 +172,7 @@ fn comp_complete(c: usize, op: usize) {
     }
 }
 
-fn op_complete(n: usize, status: c_long) {
+fn op_complete(n: usize, status: i32) {
     let fresh = with(|w| {
         let o = &mut w.objs[n];
         if o.finished {
@@ -214,7 +214,7 @@ unsafe extern "C" fn h_add_ref(p: *mut c_void) {
 unsafe extern "C" fn h_release(p: *mut c_void) {
     release(id(p))
 }
-unsafe extern "C" fn h_status(p: *mut c_void) -> c_long {
+unsafe extern "C" fn h_status(p: *mut c_void) -> i32 {
     with(|w| w.objs[id(p)].status)
 }
 unsafe extern "C" fn h_kill(p: *mut c_void) {
@@ -224,7 +224,7 @@ unsafe extern "C" fn h_kill(p: *mut c_void) {
         op_complete(n, WS_KILLED);
     }
 }
-unsafe extern "C" fn h_force(p: *mut c_void, s: c_long) {
+unsafe extern "C" fn h_force(p: *mut c_void, s: i32) {
     let n = id(p);
     log(format!("force:{}:{}", name(n), s));
     op_complete(n, s);
@@ -375,7 +375,7 @@ fn step(cmd: char, a: [i64; 3]) {
             let g = create('g');
             with(|w| {
                 w.objs[g].host = HOSTS[a[0] as usize].as_bytes().to_vec();
-                w.objs[g].status = a[1] as c_long;
+                w.objs[g].status = a[1] as i32;
             });
             add_ref(g);
             let u = create('u');
@@ -392,7 +392,7 @@ fn step(cmd: char, a: [i64; 3]) {
                     let sk = create('s');
                     assign(move |w| &mut w.objs[op].socket, sk);
                 }
-                op_complete(op, a[1] as c_long);
+                op_complete(op, a[1] as i32);
             }
         }
         'S' | 'Z' => {

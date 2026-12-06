@@ -53,8 +53,8 @@ fn flare_and_sound() {
         if op == EE_SCENARIO_WY_SOUND_LOAD {
             // SAFETY: the composer's own two out values
             unsafe {
-                *(v[0] as usize as *mut c_ulong) = 5;
-                *(v[1] as usize as *mut c_ulong) = 0xffff_ffff;
+                *(v[0] as usize as *mut u32) = 5;
+                *(v[1] as usize as *mut u32) = 0xffff_ffff;
             }
             Some(0)
         } else {
@@ -67,8 +67,8 @@ fn flare_and_sound() {
         if op == EE_SCENARIO_WY_SOUND_LOAD {
             // SAFETY: as above
             unsafe {
-                *(v[0] as usize as *mut c_ulong) = 5;
-                *(v[1] as usize as *mut c_ulong) = 9;
+                *(v[0] as usize as *mut u32) = 5;
+                *(v[1] as usize as *mut u32) = 9;
             }
             Some(0)
         } else {
@@ -159,7 +159,7 @@ fn chat_calamity_and_pending() {
     let typed = |op: u32, v: &[i64; 6]| {
         if op == EE_SCENARIO_WY_CAL_TYPE {
             // SAFETY: the composer's own out value
-            unsafe { *(v[1] as usize as *mut c_long) = 8 };
+            unsafe { *(v[1] as usize as *mut i32) = 8 };
             Some(1)
         } else {
             None

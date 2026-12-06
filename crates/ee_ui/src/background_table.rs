@@ -7,14 +7,12 @@
 //! `UString` texture file name and the static array; the file and the array are reached through
 //! [`BackgroundTablesHost`].
 
-use core::ffi::{c_long, c_ulong};
-
 use crate::button::UiColor;
 use crate::layout::Layout;
 use crate::rect::UiRect;
 
 /// `kErrorOK`.
-const ERROR_OK: c_long = 0;
+const ERROR_OK: i32 = 0;
 
 /// One record of the backgrounds database file (`UIDbDataBackgrounds`, 308 bytes on every target).
 #[repr(C)]
@@ -78,13 +76,13 @@ pub struct BackgroundTableFields {
     pub tile_width_percent: f32,
     pub tile_height_percent: f32,
     pub opacity: f32,
-    pub id: c_long,
-    pub background_id: c_ulong,
-    pub form_id: c_ulong,
-    pub background_type: c_ulong,
-    pub num_cols: c_long,
-    pub num_rows: c_long,
-    pub draw_priority: c_ulong,
+    pub id: i32,
+    pub background_id: u32,
+    pub form_id: u32,
+    pub background_type: u32,
+    pub num_cols: i32,
+    pub num_rows: i32,
+    pub draw_priority: u32,
     pub visible: bool,
     pub has_alpha: bool,
     pub attribute1: bool,
@@ -109,13 +107,13 @@ pub fn from_record(r: &DbBackground) -> BackgroundTable {
         tile_width_percent: r.tile_width_percent,
         tile_height_percent: r.tile_height_percent,
         opacity: r.opacity,
-        id: r.id as c_long,
-        background_id: r.background_id as c_ulong,
-        form_id: r.form_id as c_ulong,
-        background_type: r.background_type as c_ulong,
-        num_cols: r.num_cols as c_long,
-        num_rows: r.num_rows as c_long,
-        draw_priority: if r.draw_priority <= 1 { 1 } else { r.draw_priority as c_ulong },
+        id: r.id as i32,
+        background_id: r.background_id as u32,
+        form_id: r.form_id as u32,
+        background_type: r.background_type as u32,
+        num_cols: r.num_cols as i32,
+        num_rows: r.num_rows as i32,
+        draw_priority: if r.draw_priority <= 1 { 1 } else { r.draw_priority as u32 },
         visible: r.visible != 0,
         has_alpha: r.has_alpha != 0,
         attribute1: r.attribute1 != 0,
@@ -127,16 +125,16 @@ pub fn from_record(r: &DbBackground) -> BackgroundTable {
         right_offset: r.right_offset,
         top_offset: r.top_offset,
         bottom_offset: r.bottom_offset,
-        left_type: r.left_offset_type as c_ulong,
-        right_type: r.right_offset_type as c_ulong,
-        top_type: r.top_offset_type as c_ulong,
-        bottom_type: r.bottom_offset_type as c_ulong,
+        left_type: r.left_offset_type as u32,
+        right_type: r.right_offset_type as u32,
+        top_type: r.top_offset_type as u32,
+        bottom_type: r.bottom_offset_type as u32,
     };
     let texture_rect = UiRect::new(
-        r.texture_left as c_long as f32,
-        r.texture_top as c_long as f32,
-        r.texture_right as c_long as f32,
-        r.texture_bottom as c_long as f32,
+        r.texture_left as i32 as f32,
+        r.texture_top as i32 as f32,
+        r.texture_right as i32 as f32,
+        r.texture_bottom as i32 as f32,
     );
     let k = 1.0f32 / 255.0;
     let color = UiColor { red: r.red as f32 * k, green: r.green as f32 * k, blue: r.blue as f32 * k };
@@ -148,21 +146,21 @@ pub trait BackgroundTablesHost {
     /// `inFile.Open(kFileAccessRead)`.
     fn open(&mut self);
     /// `inFile.Read(theCount)`.
-    fn read_count(&mut self, count: &mut c_ulong) -> c_long;
+    fn read_count(&mut self, count: &mut u32) -> i32;
     /// `sUIBackgroundArray.resize(count)`.
-    fn resize(&mut self, count: c_ulong);
+    fn resize(&mut self, count: u32);
     /// `inFile.Read(&theData, sizeof theData, theRead)` (a failed read may leave `record` as it was).
-    fn read_record(&mut self, record: &mut DbBackground) -> c_long;
+    fn read_record(&mut self, record: &mut DbBackground) -> i32;
     /// `sUIBackgroundArray[index]` = a new table made from `record` ([`from_record`], its texture file name copied),
     /// or NULL.
-    fn set(&mut self, index: c_ulong, record: Option<&DbBackground>);
+    fn set(&mut self, index: u32, record: Option<&DbBackground>);
     /// `inFile.Close()`.
     fn close(&mut self);
 }
 
 /// `UIBackgroundTable::Create`.
-pub fn create(h: &mut impl BackgroundTablesHost) -> c_long {
-    let mut count: c_ulong = 0;
+pub fn create(h: &mut impl BackgroundTablesHost) -> i32 {
+    let mut count: u32 = 0;
     let mut record = DbBackground::zeroed();
     h.open();
     let mut result = h.read_count(&mut count);

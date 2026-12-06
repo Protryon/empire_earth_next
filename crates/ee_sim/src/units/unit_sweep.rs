@@ -414,7 +414,7 @@ pub fn sweep(h: &mut dyn SweepHost, call: i64) -> (i64, i64) {
             if !swept(info, class.category()) || (c + p + call as usize) & 1 != 0 {
                 continue;
             }
-            let traffic: std::os::raw::c_long = crate::world_field!(f, mAirTrafficType);
+            let traffic: i32 = crate::world_field!(f, mAirTrafficType);
             let domains: u8 = crate::world_field!(f, mDomains);
             let from = match producer_for(info & 4 != 0, i64::from(traffic), domains) {
                 None => anchors[p],

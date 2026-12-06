@@ -121,7 +121,7 @@ pub fn image(
     let side = side.max(0) as usize;
     for i in 0..EE_GFX_VOLCANO_IMAGE_SIDE {
         for j in 0..EE_GFX_VOLCANO_IMAGE_SIDE {
-            let value = pixels.get(i + j * row).copied().unwrap_or(0) as std::os::raw::c_ulong;
+            let value = pixels.get(i + j * row).copied().unwrap_or(0) as u32;
             let index = i + j * side;
             if index >= vertices {
                 dropped += 1;

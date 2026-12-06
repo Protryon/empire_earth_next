@@ -4,7 +4,6 @@
 //! operations through these exports instead of calling back into C++.
 
 use std::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 
 use ee_audio::sound::managerobj::{
     ee_sound_manager_node_instance_id, ee_sound_manager_node_is_looping, ee_sound_manager_node_sample_id,
@@ -24,7 +23,7 @@ fn sound_manager() -> usize {
 }
 
 /// `EESoundObject::Get(index)`.
-pub extern "C" fn ee_units_snd_get(index: c_ulong) -> *mut c_void {
+pub extern "C" fn ee_units_snd_get(index: u32) -> *mut c_void {
     ee_data::db_tables::sounds().at(index as usize)
 }
 
@@ -32,7 +31,7 @@ pub extern "C" fn ee_units_snd_get(index: c_ulong) -> *mut c_void {
 ///
 /// # Safety
 /// `sound` is a live `EESoundObject*`.
-pub unsafe extern "C" fn ee_units_snd_media(sound: *mut c_void, load: bool) -> c_long {
+pub unsafe extern "C" fn ee_units_snd_media(sound: *mut c_void, load: bool) -> i32 {
     // SAFETY: the caller's contract
     unsafe {
         if load {
@@ -47,7 +46,7 @@ pub unsafe extern "C" fn ee_units_snd_media(sound: *mut c_void, load: bool) -> c
 ///
 /// # Safety
 /// `sound` is a live `EESoundObject*`.
-pub unsafe extern "C" fn ee_units_snd_play(sound: *mut c_void, vol: f32, pan: f32, pitch: f32) -> c_long {
+pub unsafe extern "C" fn ee_units_snd_play(sound: *mut c_void, vol: f32, pan: f32, pitch: f32) -> i32 {
     // SAFETY: the caller's contract
     unsafe { ee_preload_play_sound(sound, vol, pan, pitch) }
 }
@@ -128,7 +127,7 @@ pub unsafe extern "C" fn ee_units_snd_node_op(node: *mut c_void, op: i32, f0: f3
         5 => i64::from(ee_sound_manager_node_instance_id(m, n) == u32::MAX),
         6 => {
             let id = ee_sound_manager_node_sample_id(m, n);
-            let wide = if id >= 0xffff_fffe { id as i32 as c_long as c_ulong } else { id as c_ulong };
+            let wide = if id >= 0xffff_fffe { id as i32 as i32 as u32 } else { id as u32 };
             wide as i64
         }
         7 => {
@@ -155,7 +154,7 @@ pub unsafe extern "C" fn ee_units_fx_media(effect: *mut c_void, load: bool) {
 }
 
 /// `EEMedia::Get(index)` (`ee_db_media`).
-pub extern "C" fn ee_units_media_get(index: c_ulong) -> *mut c_void {
+pub extern "C" fn ee_units_media_get(index: u32) -> *mut c_void {
     ee_data::db_tables::media().at(index as usize)
 }
 
@@ -163,13 +162,13 @@ pub extern "C" fn ee_units_media_get(index: c_ulong) -> *mut c_void {
 ///
 /// # Safety
 /// `media` is a live `EEModel*` / `EEMedia*`.
-pub unsafe extern "C" fn ee_units_media_load(media: *mut c_void, load: bool) -> c_long {
+pub unsafe extern "C" fn ee_units_media_load(media: *mut c_void, load: bool) -> i32 {
     // SAFETY: the caller's contract
     unsafe { ee_media_load(media, load) }
 }
 
 /// `EEButtonObject::Get(index)` (`ee_db_buttons`).
-pub extern "C" fn ee_units_btn_get(index: c_long) -> *mut c_void {
+pub extern "C" fn ee_units_btn_get(index: i32) -> *mut c_void {
     if index < 0 {
         return std::ptr::null_mut();
     }
@@ -177,7 +176,7 @@ pub extern "C" fn ee_units_btn_get(index: c_long) -> *mut c_void {
 }
 
 /// `ee_gamecpp_db_button_acquire(EEButtonObject::Get(index))` (`acquire`) / `release` (`!acquire`).
-pub extern "C" fn ee_units_btn_acquire(index: c_long, acquire: bool) {
+pub extern "C" fn ee_units_btn_acquire(index: i32, acquire: bool) {
     let btn = ee_units_btn_get(index);
     if acquire {
         super::db_media::ee_gamecpp_db_button_acquire(btn);

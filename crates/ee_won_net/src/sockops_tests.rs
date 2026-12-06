@@ -49,13 +49,13 @@ unsafe extern "C" fn bytes_adopt(b: *mut EeWonByteBuffer) -> *mut c_void {
     o as *mut Obj as *mut c_void
 }
 /// a transform on every socket: a 't' appended on send, checked and dropped on receive
-unsafe extern "C" fn transform(_socket: *mut c_void, message: *mut *mut c_void, send: bool) -> std::ffi::c_long {
+unsafe extern "C" fn transform(_socket: *mut c_void, message: *mut *mut c_void, send: bool) -> i32 {
     let old = unsafe { *message } as usize;
     let mut b = bytes(old);
     if send {
         b.push(b't');
     } else if b.pop() != Some(b't') {
-        return WS_RECV_MSG_INVALID_MESSAGE_LENGTH as std::ffi::c_long;
+        return WS_RECV_MSG_INVALID_MESSAGE_LENGTH as i32;
     }
     let new = obj(&b);
     new.refs.fetch_add(1, SeqCst);
@@ -91,7 +91,7 @@ unsafe extern "C" fn progress(op: *mut c_void, completion: *mut c_void) {
     let o = unsafe { *(op as *const *const EeWonSocketOp) };
     log(format!("chunk {} completion refs {}", unsafe { &*o }.bytes_read(), refs(completion as usize)));
 }
-unsafe extern "C" fn accept(socket: *mut c_void, out: *mut *mut c_void) -> std::ffi::c_long {
+unsafe extern "C" fn accept(socket: *mut c_void, out: *mut *mut c_void) -> i32 {
     let s = unsafe { &*(socket as *const Obj) }.socket.unwrap();
     match s.accept() {
         Ok((h, peer)) => {
@@ -101,7 +101,7 @@ unsafe extern "C" fn accept(socket: *mut c_void, out: *mut *mut c_void) -> std::
             unsafe { *out = n as *mut c_void };
             0
         }
-        Err(e) => e as std::ffi::c_long,
+        Err(e) => e as i32,
     }
 }
 unsafe extern "C" fn socket_object(s: *mut c_void) -> *mut EeWonAsyncSocket {

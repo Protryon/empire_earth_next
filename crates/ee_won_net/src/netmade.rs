@@ -10,7 +10,7 @@
 //! (the C++ destructors' order: the most derived object first). The drivers (tests/won) keep the C++ classes as
 //! they were (tests/won/drv/won_routing_frozen.h).
 
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
 use crate::cppcore::{EeWonCoreHooks, EeWonCoreObject as K, EeWonCoreSocketOp};
@@ -332,10 +332,10 @@ pub unsafe extern "C" fn ee_won_netmade_duplicate(s: *mut c_void) -> *mut c_void
 ///
 /// # Safety
 /// `s` is a live socket.
-pub unsafe extern "C" fn ee_won_netmade_bind_local(s: *mut c_void, port: u16, reuse: bool) -> c_long {
+pub unsafe extern "C" fn ee_won_netmade_bind_local(s: *mut c_void, port: u16, reuse: bool) -> i32 {
     let sock = crate::cppcore::object_of(s, K::Socket);
     if sock.is_null() {
-        return crate::status::WS_NONE as c_long;
+        return crate::status::WS_NONE as i32;
     }
     let a = crate::ipaddr::Addr::from_host(crate::ipobj::local_host() as u32, port);
     // SAFETY: the socket's live object

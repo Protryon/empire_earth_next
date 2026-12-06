@@ -640,7 +640,7 @@ impl EeWonEeGame {
         };
         let append = |bytes: &[u8]| {
             // SAFETY: a live writer; the bytes live for the call
-            unsafe { wb::ee_won_writer_append(w(), bytes.as_ptr(), bytes.len() as std::ffi::c_ulong) };
+            unsafe { wb::ee_won_writer_append(w(), bytes.as_ptr(), bytes.len() as u32) };
             0
         };
         // SAFETY (the glue's calls): the glue's own calls, as the C++ wrappers made them
@@ -675,7 +675,7 @@ impl EeWonEeGame {
             Op::SetByte => {
                 let v = c as u8;
                 // SAFETY: a live writer
-                unsafe { wb::ee_won_writer_set(w(), b as std::ffi::c_ulong, &v, 1) };
+                unsafe { wb::ee_won_writer_set(w(), b as u32, &v, 1) };
                 0
             }
             Op::PlayerSlot => mo::get(a, MF::PlayerSlot),

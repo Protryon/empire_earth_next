@@ -104,7 +104,7 @@ impl<C: TargetCallbacks + ?Sized> TargetHost for TargetWorld<'_, C> {
         // SAFETY: as above
         let class =
             unsafe { crate::world::UnitView::of(&t, unit) }.and_then(|u| u.class()).expect("a candidate's class");
-        let size: std::os::raw::c_long = crate::world_field!(class.fields(), mTileSize);
+        let size: i32 = crate::world_field!(class.fields(), mTileSize);
         size > 1
     }
     fn unit_id(&mut self, unit: EeCombatHandle) -> u32 {

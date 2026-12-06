@@ -164,7 +164,7 @@ impl MoveHost for ClsGame {
     }
     fn closest_tile_height(&mut self, p: Ge3DPoint) -> Option<f32> {
         // the closest tile's x and y (not read) into a local pair (io.list)
-        let mut xy: [std::os::raw::c_long; 2] = [0; 2];
+        let mut xy: [i32; 2] = [0; 2];
         let mut io = EeUnitsClsIo { p: [p.x, p.y, p.z], list: xy.as_mut_ptr().cast(), ..Default::default() };
         let tile = self.call(EE_UNITS_CLS_MV_CLOSEST_TILE, 0, 0, 0, 0, &mut io) as u64;
         (tile != 0).then(|| self.0.tile_height(tile))

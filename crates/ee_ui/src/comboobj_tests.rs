@@ -59,8 +59,8 @@ fn replay(golden: &str) -> usize {
             let (o, h) = r.host();
             let label: isize = w[1].parse().unwrap();
             let edit: isize = w[2].parse().unwrap();
-            let max: c_ulong = w[3].parse().unwrap();
-            let sel: c_ulong = w[4].parse().unwrap();
+            let max: u32 = w[3].parse().unwrap();
+            let sel: u32 = w[4].parse().unwrap();
             let host = Host::new(o, h);
             let kind = if label != 0 { 1 } else { 0 };
             unsafe {

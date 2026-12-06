@@ -258,8 +258,8 @@ fn old_saves_take_their_eras_reads() {
 }
 
 /// a fraction's bits as a load leaves them in a `long` (its first four bytes)
-fn held(fraction: f32) -> std::os::raw::c_long {
-    let mut v: std::os::raw::c_long = 0;
+fn held(fraction: f32) -> i32 {
+    let mut v: i32 = 0;
     // SAFETY: a long has at least four bytes (little-endian)
     unsafe { std::ptr::write_unaligned(std::ptr::addr_of_mut!(v).cast::<u32>(), fraction.to_bits()) };
     v

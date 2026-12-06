@@ -12,7 +12,6 @@
 
 use crate::units::stats::EeUnitsUnitClassUpgradeFields;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
-use std::os::raw::c_long;
 
 pub const EE_UNITS_IMPROVEMENT_REPAIR: i32 = 12;
 
@@ -384,20 +383,20 @@ pub fn change_level_records(
         2..=7 => u.mArmor = s.armor,
         8 => {
             if s.upgrade_has_flight_time {
-                u.mFlightTime = s.flight_time as c_long;
+                u.mFlightTime = s.flight_time as i32;
             } else {
-                u.mPower = s.power as c_long;
+                u.mPower = s.power as i32;
             }
         }
-        9 => u.mMaxHitPoints = s.max_hit_points as c_long,
+        9 => u.mMaxHitPoints = s.max_hit_points as i32,
         10 => u.mLeadership = s.leadership,
         11 => {
             set_range(u, own, projectile, s.range);
             u.mLineOfSight = s.line_of_sight;
         }
-        12 => u.mRepairRate = s.repair_rate as c_long,
+        12 => u.mRepairRate = s.repair_rate as i32,
         14 => crate::units::stats::set_max_velocity(u, own, s.max_velocity),
-        15 => u.mCarryAmount = s.carry_amount as c_long,
+        15 => u.mCarryAmount = s.carry_amount as i32,
         _ => {}
     }
 }
@@ -442,7 +441,7 @@ unsafe fn step_factors(table: *const ee_data::tables::EeDataUpgradeFields) -> Op
 /// `class` is a live class record; `assign` takes `name` and a NUL-terminated text.
 pub unsafe fn ee_units_improvement_name(
     class: *const EeUnitsUnitClassFields,
-    improvement: std::ffi::c_long,
+    improvement: i32,
     assign: unsafe extern "C" fn(*mut std::ffi::c_void, *const std::ffi::c_char),
     name: *mut std::ffi::c_void,
 ) {
@@ -499,7 +498,7 @@ pub unsafe extern "C" fn ee_units_improve_change_level_records(
     own: *const EeUnitsUnitClassFields,
     projectile: *const EeUnitsUnitClassFields,
     levels: *mut i32,
-    total_cost: *mut std::ffi::c_long,
+    total_cost: *mut i32,
     improvement: i32,
     delta: i32,
 ) {
@@ -518,7 +517,7 @@ pub unsafe extern "C" fn ee_units_improve_change_level_records(
             improvement,
             delta,
         );
-        *total_cost = total as std::ffi::c_long;
+        *total_cost = total as i32;
     }
 }
 

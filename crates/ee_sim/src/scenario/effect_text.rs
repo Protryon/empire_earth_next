@@ -9,8 +9,6 @@
 // the records keep the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
-use std::os::raw::{c_long, c_ulong};
-
 use crate::scenario::ca_compose::{
     EE_SCENARIO_WK_EFFECT_ADD, EE_SCENARIO_WK_EFFECT_FIELDS, EE_SCENARIO_WK_EFFECT_FREE, EE_SCENARIO_WK_EFFECT_NEW,
     EE_SCENARIO_WK_PLAYER,
@@ -117,8 +115,8 @@ pub fn compose(cpp: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: [i64; 6]) 
             0
         }
         EE_SCENARIO_WORLD_PLAY_SOUND => {
-            let (mut sample, mut instance): (c_ulong, c_ulong) = (0, 0);
-            let at = |v: &mut c_ulong| v as *mut c_ulong as usize as i64;
+            let (mut sample, mut instance): (u32, u32) = (0, 0);
+            let at = |v: &mut u32| v as *mut u32 as usize as i64;
             w(EE_SCENARIO_WY_SOUND_LOAD, &[at(&mut sample), at(&mut instance)]);
             // UIsNone32: the low 32 bits all set
             if instance as u32 != u32::MAX {
@@ -184,8 +182,8 @@ pub fn compose(cpp: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: [i64; 6]) 
         }
         EE_SCENARIO_WORLD_CAL_CLASS => w(EE_SCENARIO_WY_CAL_CLASS, &[a[0]]),
         EE_SCENARIO_WORLD_CAL_TYPE => {
-            let mut kind: c_long = 0;
-            let found = w(EE_SCENARIO_WY_CAL_TYPE, &[a[0], &mut kind as *mut c_long as usize as i64]);
+            let mut kind: i32 = 0;
+            let found = w(EE_SCENARIO_WY_CAL_TYPE, &[a[0], &mut kind as *mut i32 as usize as i64]);
             if found != 0 {
                 kind as i64
             } else {
@@ -204,14 +202,14 @@ pub fn compose(cpp: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: [i64; 6]) 
             w(EE_SCENARIO_RX_EFFECT_COPY, &[copy]);
             let f = w(EE_SCENARIO_WK_EFFECT_FIELDS, &[copy]) as usize as *mut EeScenarioEffectFields;
             // SAFETY: the copy's record, written before the next C++ call
-            unsafe { (*f).mPlayer = a[0] as c_ulong };
+            unsafe { (*f).mPlayer = a[0] as u32 };
             w(EE_SCENARIO_WK_EFFECT_ADD, &[copy]);
             w(EE_SCENARIO_WK_EFFECT_FREE, &[copy]);
             0
         }
         EE_SCENARIO_WORLD_CAMERA_KEY => {
             // the camera APIs take the original base-unit pointer, its optional complex-unit link included
-            let duration = a[1] as c_long;
+            let duration = a[1] as i32;
             let unit = w(EE_SCENARIO_RX_UNIT, &[a[0]]);
             let key = w(EE_SCENARIO_WY_KEY_NEW, &[]);
             w(EE_SCENARIO_WY_KEY_OFFSET, &[key]);

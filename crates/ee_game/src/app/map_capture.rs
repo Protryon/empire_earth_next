@@ -10,7 +10,6 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use std::cell::Cell;
-use std::os::raw::{c_long, c_ulong};
 
 use ee_render::ge::tmobj::{ee_ge_tm_is_valid, ee_ge_tm_point, ee_ge_tm_tile, EeGeTerrainMesh};
 use ee_sim::app::capture;
@@ -80,8 +79,8 @@ pub fn tag(name: &[u8; 4]) -> u32 {
 }
 
 /// The mesh's cell (the C++ passes a `long` where the mesh takes an `unsigned long`).
-fn cell(v: i64) -> c_ulong {
-    v as c_long as c_ulong
+fn cell(v: i64) -> u32 {
+    v as i32 as u32
 }
 
 /// `MapRectHash`: the map around the tile rectangle x in [left, right], y in [bottom, top] (one tile and point more
@@ -152,15 +151,15 @@ pub unsafe fn ee_app_capture_map_leave(
     map: u64,
     mesh: *const EeGeTerrainMesh,
     kind: u32,
-    args: *const c_long,
-    rect: *const c_long,
+    args: *const i32,
+    rect: *const i32,
 ) {
     DEPTH.with(|d| d.set(d.get() - 1));
     if !outer || !capture::ee_app_capture_active() {
         return;
     }
     // SAFETY: the caller's contract
-    let (args, rect) = unsafe { (*(args as *const [c_long; 6]), *(rect as *const [c_long; 4])) };
+    let (args, rect) = unsafe { (*(args as *const [i32; 6]), *(rect as *const [i32; 4])) };
     // SAFETY: the caller holds the map
     let token = unsafe { WorldRead::begin() };
     let view = unsafe { MapView::of(&token, map) };

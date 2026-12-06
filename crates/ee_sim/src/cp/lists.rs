@@ -10,8 +10,6 @@
 // `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
-use std::os::raw::{c_long, c_ulong};
-
 use super::file::{SaveFile, OK};
 use super::place_host::{PlaceHost, Tile};
 use super::resource_center as rc;
@@ -50,9 +48,9 @@ impl Default for CpCenter {
 /// A danger zone: a tile and the game time it was noted.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCpDangerZone {
-    pub x: c_long,
-    pub y: c_long,
-    pub time: c_ulong,
+    pub x: i32,
+    pub y: i32,
+    pub time: u32,
 }
 
 /// The computer player's lists.
@@ -61,7 +59,7 @@ pub struct EeCpLists {
     /// `mResourceCenters`
     pub centers: Vec<Box<CpCenter>>,
     /// `mFavoriteTypeHistory`: (unit type, epoch)
-    pub history: Vec<(c_ulong, c_long)>,
+    pub history: Vec<(u32, i32)>,
     /// `mUnitsToKill` (handles; referenced)
     pub kill: Vec<u32>,
     /// `mDangerZones`
@@ -251,7 +249,7 @@ pub fn release_unit<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
 }
 
 /// `SetActive`: activating a centre also works its centre out (the result unused).
-pub fn set_active<H: PlaceHost + ?Sized>(h: &mut H, c: u64, active: bool, arg: c_long) {
+pub fn set_active<H: PlaceHost + ?Sized>(h: &mut H, c: u64, active: bool, arg: i32) {
     let s = open(h, EE_CP_PLCE_CENTER_SET_ACTIVE);
     word(h, &s, i64::from(active));
     word(h, &s, i64::from(arg));
@@ -392,6 +390,6 @@ pub fn lists_digest(l: &EeCpLists) -> [u32; 6] {
 /// A favourite types' history entry: (unit type, epoch).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCpHistoryEntry {
-    pub unit_type: c_ulong,
-    pub epoch: c_long,
+    pub unit_type: u32,
+    pub epoch: i32,
 }

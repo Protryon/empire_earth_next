@@ -15,8 +15,6 @@
 
 #![allow(non_snake_case)]
 
-use std::os::raw::{c_long, c_ulong};
-
 use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, U2DPointFloat};
 
 use crate::units::obj_fields::EeCxxPlayer;
@@ -36,10 +34,10 @@ pub struct EeUnitsRtsUnitFields {
     /// +0x18 its owner
     pub mPlayer: *mut EeCxxPlayer,
     /// the unit's tile (-10000: off the map)
-    pub mTileX: c_long,
-    pub mTileY: c_long,
+    pub mTileX: i32,
+    pub mTileY: i32,
     /// the unit's id (0xffffffff: none; the owner in its top byte)
-    pub mUnitID: c_ulong,
+    pub mUnitID: u32,
     /// saved
     pub mIsQueuedForDelete: bool,
     /// saved as false; Load clears it
@@ -78,11 +76,11 @@ unsafe impl Sync for EeUnitsRtsUnitFields {}
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsUnitFields {
     /// saved
-    pub mResourceType: c_ulong,
+    pub mResourceType: u32,
     /// > 0: alive (a load holds the saved fraction's float bits here until `FinishLoad`)
-    pub mHitPoints: c_long,
+    pub mHitPoints: i32,
     /// what a resource has left (saved)
-    pub mResourceAmount: c_long,
+    pub mResourceAmount: i32,
     /// 0x10: `MoveTo` moved it; 0x20 and the low 2 bits: `UpdateHidden`
     pub mHiddenFlags: u8,
     /// +0x2c (the unit store reads it: EEUnitStore.h)
@@ -118,67 +116,67 @@ pub struct EeUnitsComplexUnitFields {
     pub mCollisionResolutionCount: f32,
     pub mF24C: f32,
     pub mSight: f32,
-    pub mCalamityFlags: c_ulong,
+    pub mCalamityFlags: u32,
     /// unsigned: AIStep compares it with the game time unsigned
-    pub mNextTriggerTime: c_ulong,
-    pub mCurrentResearch: c_long,
-    pub mAnimation: c_ulong,
-    pub mCurrentPhysicsAction: c_ulong,
-    pub mCurrentPhysicsOrder: c_ulong,
-    pub mFacing: c_ulong,
-    pub mGateDirection: c_ulong,
-    pub mNumBuilders: c_long,
-    pub mCrewHitPoints: c_long,
-    pub mProductionTime: c_long,
-    pub mTrailEffectTimer: c_long,
+    pub mNextTriggerTime: u32,
+    pub mCurrentResearch: i32,
+    pub mAnimation: u32,
+    pub mCurrentPhysicsAction: u32,
+    pub mCurrentPhysicsOrder: u32,
+    pub mFacing: u32,
+    pub mGateDirection: u32,
+    pub mNumBuilders: i32,
+    pub mCrewHitPoints: i32,
+    pub mProductionTime: i32,
+    pub mTrailEffectTimer: i32,
     /// a load holds the saved fraction's float bits here until `FinishLoad`
-    pub mGarrisonCount: c_long,
-    pub mGarrisonPopulation: c_long,
+    pub mGarrisonCount: i32,
+    pub mGarrisonPopulation: i32,
     /// a load holds the saved fraction's float bits here until `FinishLoad`
-    pub mFlightTime: c_long,
-    pub mRegenerationTimer: c_long,
-    pub mExitingUnitID: c_long,
-    pub mFormationSlot: c_ulong,
+    pub mFlightTime: i32,
+    pub mRegenerationTimer: i32,
+    pub mExitingUnitID: i32,
+    pub mFormationSlot: u32,
     /// a load holds the saved fraction's float bits here until `FinishLoad`
-    pub mLastHitPoints: c_long,
-    pub mReloadTimer: c_long,
-    pub mCargoRoom: c_long,
-    pub mRottingAwayTime: c_long,
-    pub mTargetSearchTimer: c_long,
-    pub mNumAreaEffects: c_ulong,
-    pub mWakeTimer: c_long,
-    pub mWorkTimer: c_long,
-    pub mPositiveMorale: c_long,
-    pub mNegativeMorale: c_long,
-    pub mPowerRegenTimer: c_long,
+    pub mLastHitPoints: i32,
+    pub mReloadTimer: i32,
+    pub mCargoRoom: i32,
+    pub mRottingAwayTime: i32,
+    pub mTargetSearchTimer: i32,
+    pub mNumAreaEffects: u32,
+    pub mWakeTimer: i32,
+    pub mWorkTimer: i32,
+    pub mPositiveMorale: i32,
+    pub mNegativeMorale: i32,
+    pub mPowerRegenTimer: i32,
     /// a load holds the saved fraction's float bits here until `FinishLoad`
-    pub mPower: c_long,
-    pub mNumPathRequests: c_long,
-    pub mIsCollidable: c_long,
-    pub mFormationRank: c_long,
-    pub mWaterState: c_long,
-    pub mAmmunition: c_ulong,
-    pub mWeaponTagPoint: c_ulong,
-    pub mNumOrbitals: c_ulong,
-    pub mNumWheels: c_ulong,
-    pub mNumTurretAngles: c_long,
-    pub mU2FC: c_ulong,
-    pub mAnimationTime: c_ulong,
-    pub mConversionStartTime: c_ulong,
-    pub mTimesUpdated: c_ulong,
-    pub mNextFrame: c_long,
-    pub mGrazeTime: c_ulong,
-    pub mGrowTime: c_ulong,
-    pub mNumAttackers: c_ulong,
+    pub mPower: i32,
+    pub mNumPathRequests: i32,
+    pub mIsCollidable: i32,
+    pub mFormationRank: i32,
+    pub mWaterState: i32,
+    pub mAmmunition: u32,
+    pub mWeaponTagPoint: u32,
+    pub mNumOrbitals: u32,
+    pub mNumWheels: u32,
+    pub mNumTurretAngles: i32,
+    pub mU2FC: u32,
+    pub mAnimationTime: u32,
+    pub mConversionStartTime: u32,
+    pub mTimesUpdated: u32,
+    pub mNextFrame: i32,
+    pub mGrazeTime: u32,
+    pub mGrowTime: u32,
+    pub mNumAttackers: u32,
     /// the cloak's timer (the cloaking calamity sets it)
-    pub mCloaked: c_ulong,
+    pub mCloaked: u32,
     /// a game time (compared unsigned)
-    pub mPushImmuneUntil: c_ulong,
-    pub mCamouflageTimer: c_ulong,
-    pub mU32C: c_ulong,
-    pub mAIState: c_long,
-    pub mL334: c_long,
-    pub mL338: c_long,
+    pub mPushImmuneUntil: u32,
+    pub mCamouflageTimer: u32,
+    pub mU32C: u32,
+    pub mAIState: i32,
+    pub mL334: i32,
+    pub mL338: i32,
     pub mCollisionState: u16,
     pub mExperience: u16,
     pub mIsDeletable: bool,
@@ -205,7 +203,7 @@ pub struct EeUnitsComplexUnitFields {
     pub mIsSpecialAttack: bool,
     /// untouched by the constructor and Load/Save
     pub mU356: u16,
-    pub mDisabledReason: c_ulong,
+    pub mDisabledReason: u32,
     pub mPlanetID: u16,
     pub mU35E: u16,
     pub mRoll: f32,
@@ -313,8 +311,8 @@ pub struct EeUnitsComplexUnitFields {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsTilePoint {
-    pub mX: c_long,
-    pub mY: c_long,
+    pub mX: i32,
+    pub mY: i32,
 }
 
 /// An effect's handle (units round 12: the C++ `EEEffectHandle`, rust/cbindgen.toml's rename; ee/EEEffect.h has its
@@ -332,8 +330,8 @@ pub struct EeUnitsEffectHandle {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsProductionEntry {
-    pub mTechnology: c_long,
-    pub mFlag: c_long,
+    pub mTechnology: i32,
+    pub mFlag: i32,
 }
 
 /// `EEComplexUnit::mIgnoredTargets`' element (units round 11: the C++ `EEComplexUnitAttacker`, rust/cbindgen.toml's
@@ -342,14 +340,14 @@ pub struct EeUnitsProductionEntry {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsIgnoredTarget {
     /// the attacked unit's tile
-    pub mTileX: c_long,
-    pub mTileY: c_long,
+    pub mTileX: i32,
+    pub mTileY: i32,
     /// the attacker's tile
-    pub mFromX: c_long,
-    pub mFromY: c_long,
-    pub mUnitID: c_ulong,
+    pub mFromX: i32,
+    pub mFromY: i32,
+    pub mUnitID: u32,
     /// the game time the entry runs out (the tick's time plus 30000)
-    pub mTime: c_ulong,
+    pub mTime: u32,
 }
 
 /// A Rust-owned array of `EEComplexUnit*` (units round 18: `mCargo`, `mHeldUnits`; were `std::vector`s): `mCount`
@@ -377,7 +375,7 @@ pub struct EeUnitsProductionArray {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeUnitsLongArray {
-    pub mData: *mut c_long,
+    pub mData: *mut i32,
     pub mCount: usize,
     pub mCapacity: usize,
 }
@@ -531,7 +529,7 @@ mod tests {
 
     #[test]
     fn the_records_have_the_c_layout_of_their_members() {
-        let long = std::mem::size_of::<c_long>();
+        let long = std::mem::size_of::<i32>();
         // RTSUnit: five pointers, two longs, an unsigned long, four bools, the kind byte and the store flag
         let ptr = std::mem::size_of::<usize>();
         assert_eq!(std::mem::size_of::<EeUnitsRtsUnitFields>(), (5 * ptr + 3 * long + 6).next_multiple_of(ptr));

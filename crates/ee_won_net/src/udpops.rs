@@ -15,7 +15,7 @@
 
 use std::cell::UnsafeCell;
 use std::cmp::Ordering;
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 
 use crate::buffer::EeWonReadBuffer;
 use crate::ipobj::EeWonIpAddr;
@@ -40,14 +40,14 @@ pub struct EeWonUdpOpHooks {
     pub ref_release: EeWonUdpOpFn,
     /// an op's `GetMode()`, `GetTimeout()`, `GetStatus()`, `Finish(s)`, `RunAsync(t)`, `Kill(true)`
     pub op_mode: Option<unsafe extern "C" fn(op: *mut c_void) -> i32>,
-    pub op_timeout: Option<unsafe extern "C" fn(op: *mut c_void) -> c_long>,
-    pub op_status: Option<unsafe extern "C" fn(op: *mut c_void) -> c_long>,
-    pub op_finish: Option<unsafe extern "C" fn(op: *mut c_void, status: c_long)>,
-    pub op_run_async: Option<unsafe extern "C" fn(op: *mut c_void, timeout: c_long)>,
+    pub op_timeout: Option<unsafe extern "C" fn(op: *mut c_void) -> i32>,
+    pub op_status: Option<unsafe extern "C" fn(op: *mut c_void) -> i32>,
+    pub op_finish: Option<unsafe extern "C" fn(op: *mut c_void, status: i32)>,
+    pub op_run_async: Option<unsafe extern "C" fn(op: *mut c_void, timeout: i32)>,
     pub op_kill: EeWonUdpOpFn,
     /// a receive op's virtual `CheckMessage` over the datagram (`*threw` for a `ReadBufferException`)
     pub recv_check:
-        Option<unsafe extern "C" fn(op: *mut c_void, data: *const u8, length: usize, threw: *mut bool) -> c_long>,
+        Option<unsafe extern "C" fn(op: *mut c_void, data: *const u8, length: usize, threw: *mut bool) -> i32>,
     /// `new QueueSocket(UDP)` bound to any port (`Fn2B0D90(0, false)`), a reference taken; a socket's `Kill()`
     pub socket_new_bound: Option<unsafe extern "C" fn() -> *mut c_void>,
     pub socket_kill: EeWonUdpOpFn,
@@ -96,7 +96,7 @@ impl Calls {
     fn finish(&self, op: usize, status: Status) {
         if let Some(h) = self.hooks.op_finish {
             // SAFETY: as above
-            unsafe { h(op as *mut c_void, status as c_long) };
+            unsafe { h(op as *mut c_void, status as i32) };
         }
     }
     fn socket_new_bound(&self) -> usize {
@@ -476,7 +476,7 @@ impl EeWonUdpSendRecvOp {
         if wait != 0 {
             if let Some(f) = h.op_run_async {
                 // SAFETY: the hooks' contract: a live op
-                unsafe { f(wait as *mut c_void, self.st().timeout as c_long) };
+                unsafe { f(wait as *mut c_void, self.st().timeout as i32) };
             }
         }
     }

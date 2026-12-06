@@ -6,7 +6,7 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::c_void;
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_render::ge::tmobj::{ee_ge_tm_is_valid, ee_ge_tm_mesh_z, ee_ge_tm_plane};
@@ -23,7 +23,7 @@ use super::{map, rast, records as rec, P};
 const CLASS_EFFECT_DEATH: usize = 1;
 const CLASS_EFFECT_SPLASH: usize = 8;
 /// `kGraphicEffectLandRipple`
-const GRAPHIC_EFFECT_LAND_RIPPLE: c_ulong = 13;
+const GRAPHIC_EFFECT_LAND_RIPPLE: u32 = 13;
 
 /// `f` over the view of the live unit `obj` (the physics model's caller holds the world).
 fn with_unit<R: Default>(obj: u64, f: impl FnOnce(&UnitView<'_>) -> R) -> R {
@@ -53,7 +53,7 @@ pub extern "C" fn ee_units_pm_host_collision(flags: u8) -> u32 {
 /// `gWorld.mMap->IsEdgeTile(x, y)`.
 pub extern "C" fn ee_units_pm_host_is_edge_tile(x: i32, y: i32) -> u8 {
     let m = rec::world_map_rts();
-    let (x, y) = (x as c_long, y as c_long);
+    let (x, y) = (x as i32, y as i32);
     u8::from(x + y == m.mL195608 || y - x == m.mL195610 || x + y == m.mL19560C || x - y == m.mL195610)
 }
 
@@ -95,7 +95,7 @@ pub extern "C" fn ee_units_pm_host_mesh(which: i32, x: f32, y: f32) -> f32 {
     unsafe {
         if which == 0 {
             let (tx, ty) = (ee_base::math::um::floor_unsigned(x), ee_base::math::um::floor_unsigned(y));
-            if ee_ge_tm_is_valid(mesh, tx as c_ulong, ty as c_ulong, true) {
+            if ee_ge_tm_is_valid(mesh, tx as u32, ty as u32, true) {
                 1.0
             } else {
                 0.0
@@ -161,7 +161,7 @@ pub extern "C" fn ee_units_pm_host_carrier(which: i32, of: u64, index: i32, m: *
             // SAFETY: the live unit's frame, its model's live tag list and point (the index is in range, as the C++
             // subscript), the caller's transformation and point
             unsafe {
-                let frame = *((of as usize + layout().complex_frame as usize) as *const c_ulong);
+                let frame = *((of as usize + layout().complex_frame as usize) as *const u32);
                 let point: *const EeGfxTagPoint = *(*tags).points.add(index as usize);
                 ee_gfx_tag_point(point, frame, m as *const GeTransformation, std::ptr::null(), out as *mut Ge3DPoint);
             }

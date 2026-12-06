@@ -8,7 +8,6 @@
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
-use std::ffi::c_long;
 #[cfg(not(test))]
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(not(test))]
@@ -76,7 +75,7 @@ pub fn os_type(version: u32) -> u32 {
 }
 
 /// `URegisterShutdown`: always 0 (`kErrorOK`).
-pub fn ee_util_register_shutdown(function: EeUtilShutdownFn) -> c_long {
+pub fn ee_util_register_shutdown(function: EeUtilShutdownFn) -> i32 {
     with_list(|list| list.push(ShutdownEntry::Extern(function)));
     0
 }

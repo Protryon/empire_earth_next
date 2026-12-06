@@ -13,7 +13,7 @@
 //! `set_connect_completion`). The behaviour is `golden_servconn.txt`, recorded over the C++ class.
 
 use std::cell::UnsafeCell;
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 use std::ptr::null_mut;
 
 use ee_base::plat_sys::thread::imp as plat;
@@ -31,11 +31,11 @@ pub struct EeWonServerConnHooks {
     pub add_ref: Option<unsafe extern "C" fn(object: *mut c_void)>,
     pub release: Option<unsafe extern "C" fn(object: *mut c_void)>,
     /// an op's `GetStatus()`, `IsKilled()`, `Kill(true)`, `SetCompletion(c)`, `RunAsync(t)`, `RunBlock(t)`
-    pub op_status: Option<unsafe extern "C" fn(op: *mut c_void) -> c_long>,
+    pub op_status: Option<unsafe extern "C" fn(op: *mut c_void) -> i32>,
     pub op_killed: Option<unsafe extern "C" fn(op: *mut c_void) -> bool>,
     pub op_kill: Option<unsafe extern "C" fn(op: *mut c_void)>,
     pub op_set_completion: Option<unsafe extern "C" fn(op: *mut c_void, completion: *mut c_void)>,
-    pub op_run_async: Option<unsafe extern "C" fn(op: *mut c_void, timeout: c_long)>,
+    pub op_run_async: Option<unsafe extern "C" fn(op: *mut c_void, timeout: i32)>,
     pub op_run_block: Option<unsafe extern "C" fn(op: *mut c_void, timeout: u32)>,
     /// `completion->Complete(AsyncOpPtr(op))`
     pub complete: Option<unsafe extern "C" fn(completion: *mut c_void, op: *mut c_void)>,
@@ -199,7 +199,7 @@ impl EeWonServerConn {
         }
     }
 
-    fn op_run_async(&self, op: usize, timeout: c_long) {
+    fn op_run_async(&self, op: usize, timeout: i32) {
         if let Some(h) = self.hooks.op_run_async {
             // SAFETY: the hooks' contract
             unsafe { h(op as *mut c_void, timeout) };
@@ -219,7 +219,7 @@ impl EeWonServerConn {
             // SAFETY: the hooks' contract
             let timer = self.hooks.new_keep_alive.map_or(null_mut(), |h| unsafe { h(self.conn) }) as usize;
             self.assign(Slot::KeepAliveOp, timer);
-            self.op_run_async(timer, ms as c_long);
+            self.op_run_async(timer, ms as i32);
         }
     }
 
@@ -337,7 +337,7 @@ impl EeWonServerConn {
 
     /// `ConnectAsync(address, timeout)`: the socket closed, a new peer authentication run asynchronously; returns it
     /// (borrowed: the connection's reference).
-    pub fn connect_async(&self, address: *const c_void, timeout: c_long) -> *mut c_void {
+    pub fn connect_async(&self, address: *const c_void, timeout: i32) -> *mut c_void {
         let _held = Held::new(self.lock);
         self.conn_call(self.hooks.close);
         let op = self.new_peer_op(address);
@@ -466,7 +466,7 @@ pub unsafe fn ee_won_servconn_kill_hook(c: *const EeWonServerConn) {
 pub unsafe fn ee_won_servconn_connect_async(
     c: *const EeWonServerConn,
     address: *const c_void,
-    timeout: c_long,
+    timeout: i32,
 ) -> *mut c_void {
     c!(c).connect_async(address, timeout)
 }

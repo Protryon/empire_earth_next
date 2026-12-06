@@ -125,17 +125,17 @@ unsafe fn dispatch(_target: *const c_void, call: u32, a: isize, b: isize, f: *mu
             12 => {
                 let v = read_buf(f);
                 let l = EeUiTableLike {
-                    template_id: (a & 0xffff) as c_long,
-                    id: ((a >> 16) & 0xffff) as c_long,
-                    form_index: ((a >> 32) & 0xffff) as c_long,
-                    group: ((a >> 48) & 0xffff) as c_ulong,
+                    template_id: (a & 0xffff) as i32,
+                    id: ((a >> 16) & 0xffff) as i32,
+                    form_index: ((a >> 32) & 0xffff) as i32,
+                    group: ((a >> 48) & 0xffff) as u32,
                     left: v[0],
                     right: v[1],
                     top: v[2],
                     bottom: v[3],
-                    string_table_begin: (b & 0xffff) as u16 as i16 as c_long,
-                    string_table_end: ((b >> 16) & 0xffff) as u16 as i16 as c_long,
-                    help_string_id: ((b >> 32) & 0xffff) as c_ulong,
+                    string_table_begin: (b & 0xffff) as u16 as i16 as i32,
+                    string_table_end: ((b >> 16) & 0xffff) as u16 as i16 as i32,
+                    help_string_id: ((b >> 32) & 0xffff) as u32,
                 };
                 ee_ui_controls_tables(
                     EeUiTablesCall::AddControlLike,

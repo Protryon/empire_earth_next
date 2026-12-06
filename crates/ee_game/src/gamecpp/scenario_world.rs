@@ -4,7 +4,7 @@
 //! is the C++ statement's, with its conversions.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use core::ffi::{c_long, c_ulong, c_void};
+use core::ffi::c_void;
 
 use ee_sim::scenario::effect::{
     EE_SCENARIO_WORLD_CAL_CAN_CAST, EE_SCENARIO_WORLD_CAL_GLOBAL, EE_SCENARIO_WORLD_CAL_LOCATION,
@@ -44,7 +44,7 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
     // SAFETY: an effect run's operation: its values follow the host context (ee_sim scenario run_state.rs)
     let run = || unsafe { &mut *((ctx as usize + size_of::<EeScenarioHostContext>()) as *mut EeScenarioRunState) };
     // `gWorld.GetUnit((unsigned long)id)`, its complex unit, and the unit or NULL for a negative id
-    let unit = |id: i64| ee_sim::world::game_hooks::world_unit(id as c_ulong as u32) as usize;
+    let unit = |id: i64| ee_sim::world::game_hooks::world_unit(id as u32 as u32) as usize;
     let complex = |id: i64| un(unit(id)).mComplexUnit as *mut c_void;
     let unit_or_null = |id: i64| if id < 0 { 0 } else { unit(id) } as *mut c_void;
     // `USingleton<EECalamityManager>::GetInstance()`: handed over by the classes' load at start-up (as
@@ -63,7 +63,7 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
             s.mRoll = super::map::ee_gamecpp_map_terrain_roll(g_rts().mMap as *mut c_void, &s.mGround);
             return Some(bits(s.mRoll));
         }
-        EE_SCENARIO_WX_REMOVE_PLAYER => super::world::ee_gamecpp_world_remove_player(world, a[0] != 0, a[1] as c_ulong),
+        EE_SCENARIO_WX_REMOVE_PLAYER => super::world::ee_gamecpp_world_remove_player(world, a[0] != 0, a[1] as u32),
         // the run's calamity class (units by id)
         EE_SCENARIO_WX_CAL_IS_VALID_TARGET => {
             let class = run().mCalamity as *mut c_void;
@@ -73,7 +73,7 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
         }
         EE_SCENARIO_WX_CAL_IS_VALID_LOCATION => {
             let class = run().mCalamity as *mut c_void;
-            let (x, y) = (a[1] as c_long as c_ulong, a[2] as c_long as c_ulong);
+            let (x, y) = (a[1] as i32 as u32, a[2] as i32 as u32);
             return Some(cal::ee_gamecpp_calamity_class_valid_location(class, complex(a[0]), x, y) as i64);
         }
         EE_SCENARIO_WX_NODE_REFUSED | EE_SCENARIO_WX_NODE_CREATE => {
@@ -83,18 +83,9 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
             // SAFETY: the unit's record; the calamity class's call as the C++ statement's
             unsafe {
                 if op == EE_SCENARIO_WX_NODE_CREATE {
-                    cal::ee_gamecpp_calamity_create(
-                        manager,
-                        2,
-                        a[0] as c_ulong,
-                        -1i32 as c_ulong,
-                        (*r).mUnitID,
-                        0,
-                        0,
-                        0,
-                    );
+                    cal::ee_gamecpp_calamity_create(manager, 2, a[0] as u32, -1i32 as u32, (*r).mUnitID, 0, 0, 0);
                 } else {
-                    let (x, y) = ((*r).mTileX as c_ulong, (*r).mTileY as c_ulong);
+                    let (x, y) = ((*r).mTileX as u32, (*r).mTileY as u32);
                     let class = s.mCalamity as *mut c_void;
                     let refused = cal::ee_gamecpp_calamity_class_can_cast(
                         class,
@@ -111,7 +102,7 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
         }
         EE_SCENARIO_WORLD_CAL_CAN_CAST => {
             let s = run();
-            let (x, y) = (a[0] as c_long as c_ulong, a[1] as c_long as c_ulong);
+            let (x, y) = (a[0] as i32 as u32, a[1] as i32 as u32);
             // SAFETY: the run's calamity class and point, the unit of the id (or none)
             let refused = unsafe {
                 cal::ee_gamecpp_calamity_class_can_cast(
@@ -127,33 +118,24 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
             return Some((refused == 0) as i64);
         }
         EE_SCENARIO_WORLD_CAL_GLOBAL => {
-            cal::ee_gamecpp_calamity_create(manager, 0, a[0] as c_ulong, 0, 0, 0, 0, 0);
+            cal::ee_gamecpp_calamity_create(manager, 0, a[0] as u32, 0, 0, 0, 0, 0);
         }
         EE_SCENARIO_WORLD_CAL_LOCATION => {
-            cal::ee_gamecpp_calamity_create(
-                manager,
-                1,
-                a[0] as c_ulong,
-                -1i32 as c_ulong,
-                0,
-                a[1] as c_long,
-                a[2] as c_long,
-                0,
-            );
+            cal::ee_gamecpp_calamity_create(manager, 1, a[0] as u32, -1i32 as u32, 0, a[1] as i32, a[2] as i32, 0);
         }
         EE_SCENARIO_WORLD_CAL_UNIT => {
-            cal::ee_gamecpp_calamity_create(manager, 2, a[0] as c_ulong, -1i32 as c_ulong, a[1] as c_ulong, 0, 0, 0);
+            cal::ee_gamecpp_calamity_create(manager, 2, a[0] as u32, -1i32 as u32, a[1] as u32, 0, 0, 0);
         }
         EE_SCENARIO_WY_CAL_CLASS => {
-            let class = cal::ee_gamecpp_calamity_class_of(manager, a[0] as i32 as c_ulong);
+            let class = cal::ee_gamecpp_calamity_class_of(manager, a[0] as i32 as u32);
             run().mCalamity = class as *mut _;
             return Some(!class.is_null() as i64);
         }
         // SAFETY: a1 the caller's `long` for the type
         EE_SCENARIO_WY_CAL_TYPE => {
-            return Some(unsafe {
-                cal::ee_gamecpp_calamity_type(manager, a[0] as i32 as c_ulong, a[1] as usize as *mut c_long)
-            } as i64)
+            return Some(
+                unsafe { cal::ee_gamecpp_calamity_type(manager, a[0] as i32 as u32, a[1] as usize as *mut i32) } as i64,
+            )
         }
         EE_SCENARIO_WORLD_CAMERA_START => super::camera_io::start_path(),
         // the cinematic's camera key (a0 the key, a Rust allocation: `new EECameraKey` .. `delete`)
@@ -215,12 +197,9 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
             super::weather::ee_gamecpp_env_set_enabled(g_fields().mEnvironmentManager as *mut c_void, a[0] != 0)
         }
         EE_SCENARIO_WORLD_UPDATE_ACTIVE => super::world::ee_gamecpp_world_update_active(),
-        EE_SCENARIO_WORLD_SET_STANCE => super::world::ee_gamecpp_world_set_stance(
-            world,
-            a[0] as c_long as c_ulong,
-            a[1] as c_long,
-            a[2] as c_ulong as c_long,
-        ),
+        EE_SCENARIO_WORLD_SET_STANCE => {
+            super::world::ee_gamecpp_world_set_stance(world, a[0] as i32 as u32, a[1] as i32, a[2] as u32 as i32)
+        }
         EE_SCENARIO_WORLD_SET_TIME_OF_DAY => super::world::ee_gamecpp_world_set_time_of_day(
             world,
             ee_sim::scenario::world_route::ee_scenario_bits_f32(a[0]),
@@ -234,7 +213,7 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
                     unit_or_null(a[0]) as usize,
                     s.mEnd,
                     (a[2] & 1) != 0,
-                    (a[3] as c_long) as f32,
+                    (a[3] as i32) as f32,
                     unit_or_null(a[1]) as usize,
                     s.mStart,
                     (a[2] & 2) != 0,
@@ -259,9 +238,9 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
             return Some(1);
         }
         EE_SCENARIO_WX_CIV_ADD => {
-            let pl = g_player(a[0] as c_ulong as usize);
+            let pl = g_player(a[0] as u32 as usize);
             let civ = ee_sim::units::player_objects::civilization_of(pl as u64);
-            crate::civilization::ee_gamecpp_civ_add_points(civ.cast(), a[1] as c_long);
+            crate::civilization::ee_gamecpp_civ_add_points(civ.cast(), a[1] as i32);
         }
         EE_SCENARIO_WX_TRUMPETS => {
             let s = crate::preload_media::sound_get(ee_sim::game_ids::EESoundID::kSoundTrumpets as u32);
@@ -285,11 +264,7 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
         }
         EE_SCENARIO_WY_SOUND_REGISTER => {
             let sm = unsafe { *core::ptr::addr_of!(super::globals::gSoundManager) as usize };
-            ee_audio::sound::managerobj::ee_sound_manager_register_one_shot(
-                sm,
-                a[0] as c_ulong as u32,
-                a[1] as c_ulong as u32,
-            );
+            ee_audio::sound::managerobj::ee_sound_manager_register_one_shot(sm, a[0] as u32 as u32, a[1] as u32 as u32);
         }
         EE_SCENARIO_WY_SCI_FORM => {
             #[cfg(not(test))]
@@ -301,14 +276,13 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
             // SAFETY: live scenario manager's media strings
             unsafe {
                 let m = g_fields().mScenarioManager as *mut super::scenario_host::EeScenarioManagerLayout;
-                let sec =
-                    ee_sim::scenario::elements::ee_scenario_media_section(&mut (*m).mMediaStrings, a[0] as c_ulong)
-                        as *mut ee_base::ustring::EeUWideStringObj;
+                let sec = ee_sim::scenario::elements::ee_scenario_media_section(&mut (*m).mMediaStrings, a[0] as u32)
+                    as *mut ee_base::ustring::EeUWideStringObj;
                 ee_base::ustring::ee_uwstring_assign_text((*sec).rec, c"".as_ptr());
             }
         }
         EE_SCENARIO_WY_SOUND_OBJECT => {
-            return Some(crate::preload_media::sound_get(a[0] as c_ulong as u32) as usize as i64);
+            return Some(crate::preload_media::sound_get(a[0] as u32) as usize as i64);
         }
         EE_SCENARIO_WY_SOUND_PLAY => {
             // SAFETY: live sound object

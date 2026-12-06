@@ -1,7 +1,6 @@
 //! The save's view answers over fake units laid out by a test layout, against a recording host.
 
 use std::mem::offset_of;
-use std::os::raw::{c_long, c_ulong};
 
 use super::*;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
@@ -26,10 +25,10 @@ struct Fake {
     next_part: usize,
     ptrs: [usize; 10],
     contacts_head: usize,
-    contacts_count: c_ulong,
-    collision: [c_long; 2],
+    contacts_count: u32,
+    collision: [i32; 2],
     scale: f32,
-    frame: c_ulong,
+    frame: u32,
     effects: [u32; 2],
 }
 
@@ -78,9 +77,9 @@ fn layout() -> EeWorldLayout {
         complex_herd: offset_of!(Fake, herd) as u64,
         complex_previous_part: offset_of!(Fake, previous_part) as u64,
         complex_next_part: offset_of!(Fake, next_part) as u64,
-        build_entry_stride: 2 * std::mem::size_of::<c_long>() as u64,
+        build_entry_stride: 2 * std::mem::size_of::<i32>() as u64,
         build_entry_technology: 0,
-        build_entry_flag: std::mem::size_of::<c_long>() as u64,
+        build_entry_flag: std::mem::size_of::<i32>() as u64,
         complex_launcher_class: p,
         complex_home_base: p + 2 * w,
         complex_gathered_resource: p + 3 * w,
@@ -103,7 +102,7 @@ fn layout() -> EeWorldLayout {
     }
 }
 
-fn fake(id: c_ulong, kind: u8) -> Box<Fake> {
+fn fake(id: u32, kind: u8) -> Box<Fake> {
     let mut f = Box::<Fake>::default();
     f.rts.mUnitID = id;
     f.rts.mObjectKind.mValue = kind;
@@ -138,7 +137,7 @@ fn ask(unit: &Fake, op: i32, index: u32) -> (i64, Vec<(i32, u32, i64)>) {
     (io.i, rec.ops)
 }
 
-const NONE_ID: i64 = c_ulong::MAX as i64;
+const NONE_ID: i64 = u32::MAX as i64;
 
 #[test]
 fn ids_from_pointer_members() {
@@ -166,10 +165,7 @@ fn ids_from_pointer_members() {
     assert_eq!(ask(&u, EE_UNITS_UNIT_SAVE_ID, EE_UNITS_UNIT_SAVE_ID_COMMAND).0, 0);
     assert_eq!(ask(&u, EE_UNITS_UNIT_SAVE_ID, EE_UNITS_UNIT_SAVE_ID_LAUNCHER_CLASS).0, 0);
     // `(long)` of the uint32_t value: -1 where long is 32 bits
-    assert_eq!(
-        ask(&u, EE_UNITS_UNIT_SAVE_ID, EE_UNITS_UNIT_SAVE_ID_CONVERSION_EFFECT).0,
-        0xffff_ffffu32 as c_long as i64
-    );
+    assert_eq!(ask(&u, EE_UNITS_UNIT_SAVE_ID, EE_UNITS_UNIT_SAVE_ID_CONVERSION_EFFECT).0, 0xffff_ffffu32 as i32 as i64);
     assert_eq!(ask(&u, EE_UNITS_UNIT_SAVE_ID, EE_UNITS_UNIT_SAVE_ID_HEAL_EFFECT).0, 3);
     // no behaviour table registered: no entry matches a set pointer
     u.ptrs[8] = 0x1234;
@@ -218,7 +214,7 @@ fn sections_write_with_the_original_overloads() {
     let held = Box::new([addr(&*a), addr(&*b)]);
     u.complex.mHeldUnits =
         crate::world::unit_fields::EeUnitsComplexUnitArray { mData: addr(&held[0]) as *mut _, mCount: 2, mCapacity: 0 };
-    let queue: Box<[c_long; 4]> = Box::new([7, 1, 8, 0]);
+    let queue: Box<[i32; 4]> = Box::new([7, 1, 8, 0]);
     u.complex.mBuildQueue =
         crate::world::unit_fields::EeUnitsProductionArray { mData: addr(&queue[0]) as *mut _, mCount: 2, mCapacity: 0 };
     let n2 = Box::new(Node { data: addr(&*b), prev: 0, next: 0 });
@@ -254,7 +250,7 @@ fn a_failed_write_stops_the_loop() {
     }
     let _l = with_test_layout(layout());
     let mut u = fake(5, 2);
-    let vars: Box<[c_long; 3]> = Box::new([1, 2, 3]);
+    let vars: Box<[i32; 3]> = Box::new([1, 2, 3]);
     u.complex.mUnitVariables =
         crate::world::unit_fields::EeUnitsLongArray { mData: addr(&vars[0]) as *mut _, mCount: 3, mCapacity: 0 };
     let mut f = Fail(Vec::new());
@@ -286,7 +282,7 @@ fn load_stores_in_place() {
     set(EE_UNITS_UNIT_LOAD_SET_SCALE, 0);
     set(EE_UNITS_UNIT_LOAD_SET_ACTION, 3);
     // reinterpret_cast of the unsigned long; USavedPointer sign-extends the low 32 bits
-    assert_eq!(u.ptrs[2], 0xffff_ffffu32 as c_ulong as usize);
+    assert_eq!(u.ptrs[2], 0xffff_ffffu32 as u32 as usize);
     assert_eq!(u.ptrs[5], usize::MAX);
     assert_eq!(u.ptrs[6], usize::MAX);
     assert_eq!((u.collision[1], u.frame, u.herd), (-7, 4, 12));

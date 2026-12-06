@@ -45,8 +45,8 @@ pub struct EeScenarioStreamContext {
     pub list: *mut c_void,
     pub trigger: *mut c_void,
     pub manager: *mut c_void,
-    pub major: std::os::raw::c_ulong,
-    pub minor: std::os::raw::c_ulong,
+    pub major: u32,
+    pub minor: u32,
 }
 
 /// A name list out (`Get*Names`, `EE_SCENARIO_LS_NAMES`): the names' bytes, Rust-owned (was a C++
@@ -274,7 +274,6 @@ pub use game::*;
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub mod game {
     use std::ffi::{c_char, c_void};
-    use std::os::raw::{c_long, c_ulong};
 
     use super::*;
     use crate::scenario::area;
@@ -306,7 +305,7 @@ pub mod game {
     thread_local! {
         /// GetUnits' list (`EE_SCENARIO_RX_OBJECT_GET_UNITS`, `_IDS_*`: the original's local, once the C++
         /// host's `sSMReadIDs`)
-        static READ_IDS: std::cell::RefCell<Vec<c_ulong>> = const { std::cell::RefCell::new(Vec::new()) };
+        static READ_IDS: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
     }
 
     /// One C++ statement or member.
@@ -414,7 +413,7 @@ pub mod game {
     fn save_version() -> EeScenarioCapVersion {
         en(EE_SCENARIO_EN_SAVE_VERSION, std::ptr::null_mut(), 0, 0)
     }
-    fn version(major: c_ulong, minor: c_ulong) -> EeScenarioCapVersion {
+    fn version(major: u32, minor: u32) -> EeScenarioCapVersion {
         ((major as u64 as i64) << 32) | (minor as u32 as i64)
     }
 
@@ -493,9 +492,8 @@ pub mod game {
             // the manager's elements by index and id (its lists are Rust's), their evaluations, and GetUnits' list
             // (the original's local: Rust's since scenario/RTS round 5)
             let m = || en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
-            let at = |list: u32| manager_lists(m()).list(list).get(a[0] as c_ulong as usize).map_or(0, |&e| e as i64);
-            let find =
-                |list: u32| ee_scenario_en_list(m(), EE_SCENARIO_LS_FIND, list, a[0] as c_long as i64, 0, null());
+            let at = |list: u32| manager_lists(m()).list(list).get(a[0] as u32 as usize).map_or(0, |&e| e as i64);
+            let find = |list: u32| ee_scenario_en_list(m(), EE_SCENARIO_LS_FIND, list, a[0] as i32 as i64, 0, null());
             match op {
                 EE_SCENARIO_RX_OBJECT => return at(lists::EE_SCENARIO_LIST_OBJECTS),
                 EE_SCENARIO_RX_TRIGGER => return at(lists::EE_SCENARIO_LIST_TRIGGERS),
@@ -509,8 +507,7 @@ pub mod game {
                     return ee_scenario_en_condition_evaluate(a[0] as usize as *mut c_void) as i64
                 }
                 EE_SCENARIO_RX_OBJECT_UNIT_ATTRIBUTE => {
-                    return ee_scenario_en_unit_attribute(a[1] as c_ulong, a[2] != 0, a[3] as usize as *mut c_void)
-                        as i64
+                    return ee_scenario_en_unit_attribute(a[1] as u32, a[2] != 0, a[3] as usize as *mut c_void) as i64
                 }
                 EE_SCENARIO_RX_OBJECT_GET_UNITS => {
                     let units = o().mUnits.as_slice().to_vec();
@@ -577,21 +574,19 @@ pub mod game {
         fn trigger(&self, index: i64) -> *const EeScenarioTriggerFields {
             // `gWorld.mScenarioManager->GetTrigger((unsigned long)index)` (the lists are Rust's)
             let m = en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
-            let t = manager_lists(m)
-                .list(lists::EE_SCENARIO_LIST_TRIGGERS)
-                .get(index as c_ulong as usize)
-                .map_or(0, |&e| e);
+            let t =
+                manager_lists(m).list(lists::EE_SCENARIO_LIST_TRIGGERS).get(index as u32 as usize).map_or(0, |&e| e);
             en_ptr(EE_SCENARIO_EN_TRIGGER_FIELDS, t as *mut c_void, 0) as *const EeScenarioTriggerFields
         }
         fn change_unit(
             &self,
-            attribute: c_ulong,
+            attribute: u32,
             percent: bool,
             unit: u64,
-            minimum: c_long,
-            maximum: c_ulong,
+            minimum: i32,
+            maximum: u32,
             random: bool,
-            mode: c_long,
+            mode: i32,
         ) {
             ee_scenario_en_change_unit(
                 attribute,
@@ -604,7 +599,7 @@ pub mod game {
             );
         }
         fn area_center(&self, index: i64) -> i64 {
-            let mut tile: [c_long; 2] = [0; 2];
+            let mut tile: [i32; 2] = [0; 2];
             // SAFETY: the manager's area `index` (the operation's), its centre into `tile`
             unsafe {
                 ee_scenario_en_area_center_tile(
@@ -684,7 +679,7 @@ pub mod game {
 
     /// A host write: a computer player's difficulty is stored in its record (`EeCpFields`), the player record's
     /// members written in place (player.rs `EE_SCENARIO_WRITE_*`), the rest the C++'s.
-    unsafe extern "C" fn write(ctx: *mut c_void, op: u32, player: c_long, b: i64, c: i64, d: i64) {
+    unsafe extern "C" fn write(ctx: *mut c_void, op: u32, player: i32, b: i64, c: i64, d: i64) {
         use crate::scenario::player::EE_SCENARIO_WRITE_DIFFICULTY;
         use crate::world::view::{WorldRead, WorldView};
         if op == EE_SCENARIO_WRITE_DIFFICULTY {
@@ -695,7 +690,7 @@ pub mod game {
                 let pl = pl.map_or(0, |pl| pl.handle() as usize);
                 let cp = (*crate::world::player_fields::objects_of(pl as u64)).mComputerPlayer as usize;
                 let f = crate::cp::fields::fields_of(cp as u64);
-                (*f).mDifficulty = b as c_long as c_ulong;
+                (*f).mDifficulty = b as i32 as u32;
             }
             return;
         }
@@ -729,7 +724,7 @@ pub mod game {
                 units.assign(&parent);
             }
             EE_SCENARIO_WRITE_OBJ_ERASE => units.remove(b as usize),
-            EE_SCENARIO_WRITE_OBJ_PUSH => units.push(b as u32 as c_ulong),
+            EE_SCENARIO_WRITE_OBJ_PUSH => units.push(b as u32 as u32),
             EE_SCENARIO_WRITE_OBJ_SHUFFLE => {
                 let mut h = table(ctx);
                 crate::scenario::condition::shuffle(&mut h, units.as_mut_slice());
@@ -778,7 +773,7 @@ pub mod game {
             // SAFETY: the world the scenario runs in, read in place
             let t = unsafe { crate::world::view::WorldRead::begin() };
             if let Some(w) = crate::world::view::WorldView::global(&t) {
-                let v: c_long = crate::world_field!(w.rts(), mPlayerPopulationLimit);
+                let v: i32 = crate::world_field!(w.rts(), mPlayerPopulationLimit);
                 return v as i64;
             }
         }
@@ -791,7 +786,7 @@ pub mod game {
         ctx: *mut c_void,
         op: u32,
         slot: u32,
-        value: c_long,
+        value: i32,
         element: *mut c_void,
         text: *const c_char,
         text2: *const c_char,
@@ -898,8 +893,8 @@ pub mod game {
         list: *mut c_void,
         trigger: *mut c_void,
         manager: *mut c_void,
-        major: c_ulong,
-        minor: c_ulong,
+        major: u32,
+        minor: u32,
         f: impl FnOnce(&mut EeScenarioStream) -> R,
     ) -> R {
         let mut ctx = EeScenarioStreamContext { file, strings: slots.as_ptr(), list, trigger, manager, major, minor };
@@ -916,9 +911,9 @@ pub mod game {
         list: *mut c_void,
         trigger: *mut c_void,
         manager: *mut c_void,
-        major: c_ulong,
-        minor: c_ulong,
-        io: unsafe extern "C" fn(*mut c_void, u32, u32, c_ulong, *mut c_void) -> i32,
+        major: u32,
+        minor: u32,
+        io: unsafe extern "C" fn(*mut c_void, u32, u32, u32, *mut c_void) -> i32,
         f: impl FnOnce(&mut EeScenarioStream) -> R,
     ) -> R {
         let mut ctx = EeScenarioStreamContext { file, strings: slots.as_ptr(), list, trigger, manager, major, minor };
@@ -928,23 +923,17 @@ pub mod game {
 
     /// A stream operation whose id list is an object's or effect's Rust array (`EeScenarioObjectUnits`), else
     /// [`stream_io`]'s.
-    unsafe extern "C" fn units_stream_io(
-        ctx: *mut c_void,
-        op: u32,
-        slot: u32,
-        index: c_ulong,
-        value: *mut c_void,
-    ) -> i32 {
+    unsafe extern "C" fn units_stream_io(ctx: *mut c_void, op: u32, slot: u32, index: u32, value: *mut c_void) -> i32 {
         use crate::scenario::stream::*;
         if (EE_SCENARIO_IO_LIST_CLEAR..=EE_SCENARIO_IO_LIST_AT).contains(&op) {
             // SAFETY: the stream's context record (with_stream_io) naming the object's units; `value` an id's word
             unsafe {
                 let units = &mut *((*(ctx as *mut EeScenarioStreamContext)).list as *mut EeScenarioObjectUnits);
-                let v = value as *mut c_ulong;
+                let v = value as *mut u32;
                 match op {
                     EE_SCENARIO_IO_LIST_CLEAR => units.clear(),
                     EE_SCENARIO_IO_LIST_PUSH => units.push(*v),
-                    EE_SCENARIO_IO_LIST_COUNT => *v = units.len() as c_ulong,
+                    EE_SCENARIO_IO_LIST_COUNT => *v = units.len() as u32,
                     _ => *v = units.as_slice()[index as usize],
                 }
             }
@@ -1008,15 +997,15 @@ pub mod game {
             // SAFETY: the list host's context record (with_lists)
             let m = unsafe { (*(ctx as *mut EeScenarioListContext)).manager };
             let media = crate::scenario::manager::EeScenarioUnitClassMedia {
-                mPlayer: list as i32 as c_long,
-                mUnitClass: index as c_long,
+                mPlayer: list as i32 as i32,
+                mUnitClass: index as i32,
             };
             data_of(m).mUnitClassMedia.push(media);
             return std::ptr::null_mut();
         }
         if op == EE_SCENARIO_LIST_OP_ANCHOR {
             // `SetAnchor(U2DPoint<long>(list, index))` on the area
-            ee_scenario_en_area_set_anchor(element, list as i32 as c_long, index as isize as c_long);
+            ee_scenario_en_area_set_anchor(element, list as i32 as i32, index as isize as i32);
             return std::ptr::null_mut();
         }
         if (EE_SCENARIO_LIST_OP_CREATE..=EE_SCENARIO_LIST_OP_SET_ID).contains(&op) && elements::is_record(list) {
@@ -1061,7 +1050,7 @@ pub mod game {
                 }
                 EE_SCENARIO_LIST_OP_SET_NAME => ee_uwstring_assign_text(elements::name(list, element).rec, text),
                 EE_SCENARIO_LIST_OP_ID => return *elements::id(list, element) as usize as *mut c_void,
-                _ => *elements::id(list, element) = index as c_ulong,
+                _ => *elements::id(list, element) = index as u32,
             }
         }
         std::ptr::null_mut()
@@ -1108,13 +1097,7 @@ pub mod game {
     ///
     /// # Safety
     /// `ctx` is the stream's context record (with_stream), `value` as the op names it.
-    unsafe fn record_stream_io(
-        ctx: *mut c_void,
-        op: u32,
-        slot: u32,
-        index: c_ulong,
-        value: *mut c_void,
-    ) -> Option<i32> {
+    unsafe fn record_stream_io(ctx: *mut c_void, op: u32, slot: u32, index: u32, value: *mut c_void) -> Option<i32> {
         use crate::scenario::ids::EE_SCENARIO_SM_CONDITION_OBJECT;
         use crate::scenario::manager_compose::*;
         use crate::scenario::stream::*;
@@ -1133,11 +1116,11 @@ pub mod game {
                     } as i32);
                 }
                 EE_SCENARIO_IO_MESSAGES_COUNT => {
-                    *(value as *mut c_ulong) = messages_of(c.manager).mCount as c_ulong;
+                    *(value as *mut u32) = messages_of(c.manager).mCount as u32;
                     return Some(0);
                 }
                 EE_SCENARIO_IO_MESSAGES_RESIZE => {
-                    messages_of(c.manager).resize(*(value as *const c_ulong) as usize);
+                    messages_of(c.manager).resize(*(value as *const u32) as usize);
                     return Some(0);
                 }
                 EE_SCENARIO_IO_MESSAGE_LOAD | EE_SCENARIO_IO_MESSAGE_SAVE => {
@@ -1151,7 +1134,7 @@ pub mod game {
                 }
                 EE_SCENARIO_IO_CONDITION_OBJECT_ZERO => {
                     let f = &elements::of::<EESMCondition>(value).mFields;
-                    return Some((f.mType == EE_SCENARIO_SM_CONDITION_OBJECT as c_ulong && f.mObjectIndex == 0) as i32);
+                    return Some((f.mType == EE_SCENARIO_SM_CONDITION_OBJECT as u32 && f.mObjectIndex == 0) as i32);
                 }
                 _ => {}
             }
@@ -1205,11 +1188,11 @@ pub mod game {
             // SAFETY: as above
             EE_SCENARIO_CAP_TRIGGER_EFFECTS => unsafe { elements::of::<EESMTrigger>(e).mEffects.len() as i64 },
             EE_SCENARIO_CAP_SAVE_EFFECT => {
-                let (major, minor) = ((b >> 32) as c_ulong, b as u32 as c_ulong);
+                let (major, minor) = ((b >> 32) as u32, b as u32 as u32);
                 ee_scenario_en_effect_io(e, a as usize as *mut c_void, major, minor, true) as i64
             }
             EE_SCENARIO_CAP_SAVE_OBJECT => {
-                let (major, minor) = ((b >> 32) as c_ulong, b as u32 as c_ulong);
+                let (major, minor) = ((b >> 32) as u32, b as u32 as u32);
                 ee_scenario_en_object_io(e, a as usize as *mut c_void, major, minor, true) as i64
             }
             EE_SCENARIO_CAP_OBJECT_UNITS => object_of(e).mUnits.len() as i64,
@@ -1294,11 +1277,7 @@ pub mod game {
             }
             EE_SCENARIO_ROUND_OBJECT_COUNT => len(EE_SCENARIO_LIST_OBJECTS),
             EE_SCENARIO_ROUND_OBJECT_REPLACE => {
-                ee_scenario_en_object_replace_unit(
-                    at(EE_SCENARIO_LIST_OBJECTS),
-                    (b >> 32) as c_long,
-                    b as i32 as c_long,
-                );
+                ee_scenario_en_object_replace_unit(at(EE_SCENARIO_LIST_OBJECTS), (b >> 32) as i32, b as i32 as i32);
                 0
             }
             _ => return None,
@@ -1306,7 +1285,7 @@ pub mod game {
     }
 
     /// A stream operation: the manager's lists are Rust's (an element kept, a list's count), the rest the C++'s.
-    unsafe extern "C" fn stream_io(ctx: *mut c_void, op: u32, slot: u32, index: c_ulong, value: *mut c_void) -> i32 {
+    unsafe extern "C" fn stream_io(ctx: *mut c_void, op: u32, slot: u32, index: u32, value: *mut c_void) -> i32 {
         use crate::scenario::manager_compose::EE_SCENARIO_IO_ELEMENT_KEEP;
         use crate::scenario::stream::EE_SCENARIO_IO_ELEMENT_COUNT;
         if op == EE_SCENARIO_IO_ELEMENT_KEEP || op == EE_SCENARIO_IO_ELEMENT_COUNT {
@@ -1316,7 +1295,7 @@ pub mod game {
                 l.push(value as usize);
             } else {
                 // SAFETY: the count's out word
-                unsafe { *(value as *mut c_ulong) = l.len() as c_ulong };
+                unsafe { *(value as *mut u32) = l.len() as u32 };
             }
             return 0;
         }
@@ -1427,27 +1406,27 @@ pub mod game {
     }
 
     /// `EESMObject::PickUnitType`.
-    pub fn ee_scenario_en_object_pick_unit_type(o: *mut c_void) -> c_long {
+    pub fn ee_scenario_en_object_pick_unit_type(o: *mut c_void) -> i32 {
         let mut ctx = EeScenarioHostContext::default();
         let mut h = host(&mut ctx);
         let filter = crate::scenario::object::EeScenarioObjectFilter::from(&object_of(o).mFields);
-        crate::scenario::object::pick_unit_type(&mut h, &filter) as c_long
+        crate::scenario::object::pick_unit_type(&mut h, &filter) as i32
     }
 
     /// `EESMObject::GetUnitAttribute` (0 for no unit).
-    pub fn ee_scenario_en_unit_attribute(attribute: c_ulong, percent: bool, unit: *mut c_void) -> c_long {
+    pub fn ee_scenario_en_unit_attribute(attribute: u32, percent: bool, unit: *mut c_void) -> i32 {
         if unit.is_null() {
             return 0;
         }
         let mut ctx = EeScenarioHostContext { unit, ..Default::default() };
         let mut h = host(&mut ctx);
-        crate::scenario::attribute::unit_attribute(&mut h, attribute as u32, percent) as c_long
+        crate::scenario::attribute::unit_attribute(&mut h, attribute as u32, percent) as i32
     }
 
     /// `EESMObject::FindPlacement` (with the SMFP record; a retry is the whole call again without the random try).
     pub fn ee_scenario_en_find_placement(
         o: *mut c_void,
-        unit_type: c_ulong,
+        unit_type: u32,
         x: *mut f32,
         y: *mut f32,
         try_random: bool,
@@ -1463,7 +1442,7 @@ pub mod game {
         r
     }
 
-    fn find_placement_uncaptured(o: *mut c_void, unit_type: c_ulong, x: *mut f32, y: *mut f32, random: bool) -> bool {
+    fn find_placement_uncaptured(o: *mut c_void, unit_type: u32, x: *mut f32, y: *mut f32, random: bool) -> bool {
         let obj_fields = object_of(o).mFields;
         let area = en_ptr(EE_SCENARIO_EN_AREA_AT, null(), obj_fields.mArea as i64);
         let record = (!area.is_null()).then(|| area_fields_of(area).record());
@@ -1485,13 +1464,7 @@ pub mod game {
     }
 
     /// `EESMObject::Load` / `Save` (the name, the unit ids).
-    pub fn ee_scenario_en_object_io(
-        o: *mut c_void,
-        file: *mut c_void,
-        major: c_ulong,
-        minor: c_ulong,
-        save: bool,
-    ) -> i32 {
+    pub fn ee_scenario_en_object_io(o: *mut c_void, file: *mut c_void, major: u32, minor: u32, save: bool) -> i32 {
         let units = &mut object_of(o).mUnits as *mut EeScenarioObjectUnits as *mut c_void;
         let mut f = object_of(o).mFields;
         let r = with_stream_io(file, object_of(o).strings(), units, null(), null(), 0, 0, units_stream_io, |t| {
@@ -1508,16 +1481,16 @@ pub mod game {
     }
 
     /// `EESMObject::ReplaceUnit`.
-    pub fn ee_scenario_en_object_replace_unit(o: *mut c_void, old: c_long, new: c_long) {
+    pub fn ee_scenario_en_object_replace_unit(o: *mut c_void, old: i32, new: i32) {
         let units = object_of(o).mUnits.as_mut_slice();
         let count = units.len();
         let units = std::cell::RefCell::new(units);
         replace_ids(
             count,
             &mut |i| units.borrow()[i] as u64,
-            &mut |i, v| units.borrow_mut()[i] = v as c_ulong,
-            old as c_ulong as u64,
-            new as c_ulong as u64,
+            &mut |i, v| units.borrow_mut()[i] = v as u32,
+            old as u32 as u64,
+            new as u32 as u64,
         );
     }
 
@@ -1544,9 +1517,9 @@ pub mod game {
     }
 
     /// `EESMObject::SetParent` (the manager breaks a cycle).
-    pub fn ee_scenario_en_object_set_parent(o: *mut c_void, parent: c_long) {
+    pub fn ee_scenario_en_object_set_parent(o: *mut c_void, parent: i32) {
         // SAFETY: the object's record is live
-        unsafe { (*object_fields(o)).mParent = parent as c_ulong };
+        unsafe { (*object_fields(o)).mParent = parent as u32 };
         let manager = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
         if !manager.is_null() {
             ee_scenario_en_list(manager, EE_SCENARIO_LS_OBJECT_CHANGED, 0, 1, parent as i64, o);
@@ -1555,25 +1528,24 @@ pub mod game {
 
     /// `EEChangeUnit` (with the SMCU record: the unit read again by id after, as a kill may free it).
     pub fn ee_scenario_en_change_unit(
-        attribute: c_ulong,
+        attribute: u32,
         percent: bool,
         unit: *mut c_void,
-        minimum: c_long,
-        maximum: c_ulong,
+        minimum: i32,
+        maximum: u32,
         random: bool,
-        mode: c_long,
+        mode: i32,
     ) {
         let s = if active() { seed() } else { 0 };
-        let id: c_long = if unit.is_null() { -1 } else { en(EE_SCENARIO_EN_UNIT_ID, unit, 0, 0) as c_long };
+        let id: i32 = if unit.is_null() { -1 } else { en(EE_SCENARIO_EN_UNIT_ID, unit, 0, 0) as i32 };
         {
             let mut ctx = EeScenarioHostContext { unit, ..Default::default() };
             let mut h = host(&mut ctx);
             crate::scenario::unit_change::change_unit(&mut h, attribute, percent, minimum, maximum, random, mode);
         }
         if active() {
-            let args: [c_long; 7] =
-                [attribute as c_long, percent as c_long, id, minimum, maximum as c_long, random as c_long, mode];
-            let after = if id >= 0 { en_ptr(EE_SCENARIO_EN_UNIT_BY_ID, null(), id as c_ulong as i64) } else { null() };
+            let args: [i32; 7] = [attribute as i32, percent as i32, id, minimum, maximum as i32, random as i32, mode];
+            let after = if id >= 0 { en_ptr(EE_SCENARIO_EN_UNIT_BY_ID, null(), id as u32 as i64) } else { null() };
             // SAFETY: `args` lives through the call
             unsafe { cap::ee_scenario_cap_unit_change(0, args.as_ptr(), after, null(), null(), s, save_version()) };
         }
@@ -1625,10 +1597,10 @@ pub mod game {
     /// `EESMEffect::SetPlayerAttribute` (with the SMPA record).
     pub fn ee_scenario_en_effect_set_player_attribute(
         e: *mut c_void,
-        player: c_long,
-        attribute: c_ulong,
-        mode: c_long,
-        amount: c_long,
+        player: i32,
+        attribute: u32,
+        mode: i32,
+        amount: i32,
     ) {
         let mut run = || {
             let mut ctx = EeScenarioHostContext { effect: e, ..Default::default() };
@@ -1696,13 +1668,7 @@ pub mod game {
     }
 
     /// `EESMEffect::Load` / `Save` (the eight strings, the object list: the record's).
-    pub fn ee_scenario_en_effect_io(
-        e: *mut c_void,
-        file: *mut c_void,
-        major: c_ulong,
-        minor: c_ulong,
-        save: bool,
-    ) -> i32 {
+    pub fn ee_scenario_en_effect_io(e: *mut c_void, file: *mut c_void, major: u32, minor: u32, save: bool) -> i32 {
         // SAFETY: the caller's live effect
         let effect = unsafe { elements::of::<EESMEffect>(e) };
         let objects = &mut effect.mObjects as *mut EeScenarioObjectUnits as *mut c_void;
@@ -1732,13 +1698,7 @@ pub mod game {
     }
 
     /// `EESMDialogMessage::Load` / `Save`.
-    pub fn ee_scenario_en_message_io(
-        m: *mut c_void,
-        file: *mut c_void,
-        major: c_ulong,
-        minor: c_ulong,
-        save: bool,
-    ) -> i32 {
+    pub fn ee_scenario_en_message_io(m: *mut c_void, file: *mut c_void, major: u32, minor: u32, save: bool) -> i32 {
         // SAFETY: the caller's live message
         let message = unsafe { elements::of::<EESMDialogMessage>(m) };
         let mut n = save::MessageNumbers {
@@ -1763,22 +1723,22 @@ pub mod game {
 
     // ----------------------------------------------------------------------------------------- the manager
     /// `EEScenarioManager::Load` (with the SMSV record): `Reset`, then the manager's save.
-    pub fn ee_scenario_en_manager_load(m: *mut c_void, file: *mut c_void, major: c_ulong, minor: c_ulong) -> c_long {
+    pub fn ee_scenario_en_manager_load(m: *mut c_void, file: *mut c_void, major: u32, minor: u32) -> i32 {
         // `Reset()`
         ee_scenario_en_manager(m, EE_SCENARIO_MN_RESET);
         let r = manager_io(m, file, major, minor, false);
         if active() {
-            cap::ee_scenario_cap_saved(m, 0, r as c_long, version(major, minor));
+            cap::ee_scenario_cap_saved(m, 0, r as i32, version(major, minor));
         }
-        r as c_long
+        r as i32
     }
 
     /// `EEScenarioManager::Save`.
-    pub fn ee_scenario_en_manager_save(m: *mut c_void, file: *mut c_void, major: c_ulong, minor: c_ulong) -> c_long {
-        manager_io(m, file, major, minor, true) as c_long
+    pub fn ee_scenario_en_manager_save(m: *mut c_void, file: *mut c_void, major: u32, minor: u32) -> i32 {
+        manager_io(m, file, major, minor, true) as i32
     }
 
-    fn manager_io(m: *mut c_void, file: *mut c_void, major: c_ulong, minor: c_ulong, save: bool) -> i32 {
+    fn manager_io(m: *mut c_void, file: *mut c_void, major: u32, minor: u32, save: bool) -> i32 {
         let fields = en_ptr(EE_SCENARIO_EN_MANAGER_FIELDS, m, 0) as *mut EeScenarioManagerFields;
         let timed = en_ptr(EE_SCENARIO_EN_MANAGER_TIMED, m, 0) as *mut EeScenarioTimedQueue;
         let d = data_of(m);
@@ -1817,8 +1777,8 @@ pub mod game {
     /// # Safety
     /// `args` must hold 7 longs; the objects as `ee_scenario_cap_unit_change` takes them.
     pub unsafe fn ee_scenario_en_cap_unit_change(
-        kind: c_long,
-        args: *const c_long,
+        kind: i32,
+        args: *const i32,
         unit: *const c_void,
         player: *const c_void,
         upgrade: *const c_void,
@@ -1830,7 +1790,7 @@ pub mod game {
 
     /// The manager's methods over its round host (`EE_SCENARIO_MN_DESTROY` ..): `effect` the effect of the pending and
     /// timed ones, `a`, `b` their numbers.
-    pub fn ee_scenario_en_round(m: *mut c_void, op: u32, effect: *const c_void, a: c_long, b: c_long) {
+    pub fn ee_scenario_en_round(m: *mut c_void, op: u32, effect: *const c_void, a: i32, b: i32) {
         use crate::scenario::manager_compose as mc;
         let h = round_host(m);
         match op {
@@ -1927,13 +1887,7 @@ pub mod game {
     }
 
     /// `EEScenarioManager::ExportText` (`export`) or `ImportTriggerText` (`kind`, `validate`) of the open `file`.
-    pub fn ee_scenario_en_text(
-        m: *mut c_void,
-        file: *mut c_void,
-        export: bool,
-        kind: c_ulong,
-        validate: bool,
-    ) -> c_long {
+    pub fn ee_scenario_en_text(m: *mut c_void, file: *mut c_void, export: bool, kind: u32, validate: bool) -> i32 {
         let mut ctx = EeScenarioTextContext { manager: m, file };
         with_lists(m, null(), |l| {
             let h = text::EeScenarioTextHost {
@@ -1968,19 +1922,19 @@ pub mod game {
             }
             EE_SCENARIO_LS_NEW => lists::host_new(l, list) as usize as i64,
             EE_SCENARIO_LS_MOVE => {
-                lists::host_move(l, list, a as c_ulong, b != 0);
+                lists::host_move(l, list, a as u32, b != 0);
                 0
             }
-            EE_SCENARIO_LS_DELETE => lists::host_delete(l, list, a as c_ulong) as i64,
-            EE_SCENARIO_LS_DUPLICATE => lists::host_duplicate(l, list, a as c_ulong) as usize as i64,
+            EE_SCENARIO_LS_DELETE => lists::host_delete(l, list, a as u32) as i64,
+            EE_SCENARIO_LS_DUPLICATE => lists::host_duplicate(l, list, a as u32) as usize as i64,
             EE_SCENARIO_LS_NAMES => {
                 lists::host_names(l, list);
                 0
             }
-            EE_SCENARIO_LS_FIND => lists::host_find(l, list, a as c_long) as usize as i64,
+            EE_SCENARIO_LS_FIND => lists::host_find(l, list, a as i32) as usize as i64,
             EE_SCENARIO_LS_INDEX_OF => lists::host_index_of(l, list, p) as i64,
             EE_SCENARIO_LS_OBJECT_CHANGED => {
-                crate::scenario::manager_compose::object_changed(l, p, a != 0, b as c_long);
+                crate::scenario::manager_compose::object_changed(l, p, a != 0, b as i32);
                 0
             }
             _ => 0,
@@ -1998,7 +1952,7 @@ pub mod game {
     }
 
     /// `EESMArea::SetAnchor`.
-    pub fn ee_scenario_en_area_set_anchor(a: *mut c_void, x: c_long, y: c_long) {
+    pub fn ee_scenario_en_area_set_anchor(a: *mut c_void, x: i32, y: i32) {
         area_fields_of(a).set_anchor(x, y);
         area_of(a).mTiles.clear();
     }
@@ -2030,14 +1984,14 @@ pub mod game {
             area::contains_unit(&mut h, &record)
         };
         if active() {
-            let id: c_long = if unit.is_null() { -1 } else { en(EE_SCENARIO_EN_UNIT_ID, unit, 0, 0) as c_long };
-            cap::ee_scenario_cap_area(a, 0, id, 0, result as c_long, 0, 0);
+            let id: i32 = if unit.is_null() { -1 } else { en(EE_SCENARIO_EN_UNIT_ID, unit, 0, 0) as i32 };
+            cap::ee_scenario_cap_area(a, 0, id, 0, result as i32, 0, 0);
         }
         result
     }
 
     /// `EESMArea::ContainsTile` (with the SMAR record kind 1).
-    pub fn ee_scenario_en_area_contains_tile(a: *mut c_void, x: c_long, y: c_long) -> bool {
+    pub fn ee_scenario_en_area_contains_tile(a: *mut c_void, x: i32, y: i32) -> bool {
         let result = {
             let mut ctx = EeScenarioHostContext::default();
             let mut h = host(&mut ctx);
@@ -2045,7 +1999,7 @@ pub mod game {
             area::contains_tile(&mut h, &record, x as i32, y as i32)
         };
         if active() {
-            cap::ee_scenario_cap_area(a, 1, x, y, result as c_long, 0, 0);
+            cap::ee_scenario_cap_area(a, 1, x, y, result as i32, 0, 0);
         }
         result
     }
@@ -2054,16 +2008,16 @@ pub mod game {
     ///
     /// # Safety
     /// `out` points to two longs.
-    pub unsafe fn ee_scenario_en_area_center_tile(a: *mut c_void, out: *mut c_long) {
+    pub unsafe fn ee_scenario_en_area_center_tile(a: *mut c_void, out: *mut i32) {
         let (x, y) = {
             let mut ctx = EeScenarioHostContext::default();
             let mut h = host(&mut ctx);
             let mut record = area_fields_of(a).record();
             let tile = area::center_tile(&mut h, &mut record);
             let f = area_fields_of(a);
-            f.mCenterTile.mX = record.center_x as c_long;
-            f.mCenterTile.mY = record.center_y as c_long;
-            (tile.0 as c_long, tile.1 as c_long)
+            f.mCenterTile.mX = record.center_x as i32;
+            f.mCenterTile.mY = record.center_y as i32;
+            (tile.0 as i32, tile.1 as i32)
         };
         // SAFETY: the caller's contract
         unsafe {
@@ -2079,7 +2033,7 @@ pub mod game {
     /// every read restarting the timer, copied out to `out` (a `std::vector<U2DPoint<long>>`).
     pub fn ee_scenario_en_area_tiles(a: *mut c_void, out: *mut c_void) {
         use crate::scenario::area_fields::EeScenarioAreaPoint;
-        let tick = en(EE_SCENARIO_EN_PHYSICS_TICK, null(), 0, 0) as c_ulong;
+        let tick = en(EE_SCENARIO_EN_PHYSICS_TICK, null(), 0, 0) as u32;
         let count = area_of(a).mTiles.len();
         if area_fields_of(a).tiles_stale(count, tick) {
             area_of(a).mTiles.clear();
@@ -2088,7 +2042,7 @@ pub mod game {
             let record = area_fields_of(a).record();
             let tiles: Vec<EeScenarioAreaPoint> = area::tiles(&mut h, &record)
                 .into_iter()
-                .map(|(x, y)| EeScenarioAreaPoint { mX: x as c_long, mY: y as c_long })
+                .map(|(x, y)| EeScenarioAreaPoint { mX: x as i32, mY: y as i32 })
                 .collect();
             area_of(a).mTiles.with(|v| v.extend_from_slice(&tiles));
         }
@@ -2097,9 +2051,9 @@ pub mod game {
         en(EE_SCENARIO_EN_TILES_ASSIGN, out, data as usize as i64, n as i64);
         if active() {
             // SAFETY: the cache's `n` tiles
-            let hash = unsafe { crate::scenario::object_reads::ee_scenario_tiles_hash(data as *const c_long, n) };
-            let time = area_fields_of(a).mTilesTime as c_long;
-            cap::ee_scenario_cap_area(a, 3, time, 0, n as c_long, 0, hash);
+            let hash = unsafe { crate::scenario::object_reads::ee_scenario_tiles_hash(data as *const i32, n) };
+            let time = area_fields_of(a).mTilesTime as i32;
+            cap::ee_scenario_cap_area(a, 3, time, 0, n as i32, 0, hash);
         }
     }
 
@@ -2119,7 +2073,7 @@ pub mod game {
 
     /// The scenario manager's areas as the continent manager's `BuildRegions` reads them (`EEAIContinentManager`:
     /// for each area, [`area_fields::region_input`]), with their ids; empty without a manager.
-    pub fn region_inputs() -> (Vec<crate::astar::manager::EeScenarioArea>, Vec<c_long>) {
+    pub fn region_inputs() -> (Vec<crate::astar::manager::EeScenarioArea>, Vec<i32>) {
         let manager = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
         if manager.is_null() {
             return (Vec::new(), Vec::new());

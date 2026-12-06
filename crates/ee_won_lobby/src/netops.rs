@@ -90,7 +90,7 @@ pub fn lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d: isize) -> O
             }
             0
         }
-        Op::LanSocketLastTime => net::lan_socket(a).map_or(0, |l| l.last_message_time() as std::ffi::c_long as isize),
+        Op::LanSocketLastTime => net::lan_socket(a).map_or(0, |l| l.last_message_time() as i32 as isize),
         Op::LanSocketStamp => {
             if let Some(l) = net::lan_socket(a) {
                 let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);

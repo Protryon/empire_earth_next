@@ -10,11 +10,11 @@ struct Rec {
 
 fn make(id: i32, prerequisites: [i32; 4]) -> *mut Rec {
     let mut r = Rec { f: node_fields_new(), ..Default::default() };
-    r.d.mID = id as c_long;
-    r.d.mPrerequisite1 = prerequisites[0] as c_long;
-    r.d.mPrerequisite2 = prerequisites[1] as c_long;
-    r.d.mPrerequisite3 = prerequisites[2] as c_long;
-    r.d.mPrerequisite4 = prerequisites[3] as c_long;
+    r.d.mID = id as i32;
+    r.d.mPrerequisite1 = prerequisites[0] as i32;
+    r.d.mPrerequisite2 = prerequisites[1] as i32;
+    r.d.mPrerequisite3 = prerequisites[2] as i32;
+    r.d.mPrerequisite4 = prerequisites[3] as i32;
     r.f.mPrerequisiteFlags = tree::initial_prerequisite_flags(&prerequisites);
     Box::into_raw(Box::new(r))
 }
@@ -71,9 +71,9 @@ impl World {
             let p = make(e, [0; 4]);
             // SAFETY: just made
             unsafe {
-                (*p).f.mEpoch = e as c_long;
+                (*p).f.mEpoch = e as i32;
                 (*p).f.mRequiredSOL = 1;
-                (*p).d.mResearchedEvent = 100 + e as c_long;
+                (*p).d.mResearchedEvent = 100 + e as i32;
             }
             w.epochs.push(p);
         }
@@ -81,9 +81,9 @@ impl World {
             let p = make(id, prerequisites);
             // SAFETY: just made
             unsafe {
-                (*p).f.mEpoch = epoch as c_long;
-                (*p).d.mResearchedEvent = id as c_long + 5;
-                (*p).d.mObsoleteEvent = id as c_long + 6;
+                (*p).f.mEpoch = epoch as i32;
+                (*p).d.mResearchedEvent = id as i32 + 5;
+                (*p).d.mObsoleteEvent = id as i32 + 6;
             }
             w.nodes[epoch as usize].insert(id, p);
         }

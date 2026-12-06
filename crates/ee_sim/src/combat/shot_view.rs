@@ -12,7 +12,7 @@ use crate::combat::shots::*;
 use crate::units::uc_view::{complex_mut, links, stats_links};
 use crate::world::view::{ClassView, TileView, UnitView, WorldRead, WorldView};
 use crate::world_field;
-use std::os::raw::{c_long, c_ulong, c_void};
+use std::os::raw::c_void;
 
 /// A read or an operation of `EEShotOp` on the shot `unit` of `class` (None for the C++ host's).
 pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
@@ -34,7 +34,7 @@ pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
         EE_COMBAT_SHOT_R_SPLASH_EFFECT => null(world_field!(links(&k()?), mSplashEffect).cast()),
         EE_COMBAT_SHOT_R_DEATH_EFFECT => null(world_field!(links(&k()?), mDeathEffect).cast()),
         EE_COMBAT_SHOT_R_DEATH_SOUND => null(world_field!(stats_links(&u()?.stats()?), mDeathSound).cast()),
-        EE_COMBAT_SHOT_R_CARGO => u()?.cargo_len() as c_ulong as i32,
+        EE_COMBAT_SHOT_R_CARGO => u()?.cargo_len() as u32 as i32,
         EE_COMBAT_SHOT_R_LINE_OF_SIGHT => {
             let u = u()?;
             let sight: f32 = world_field!(u.stats()?.fields(), mLineOfSight);
@@ -69,12 +69,12 @@ pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
         }
         EE_COMBAT_SHOT_SET_ROTTING => {
             // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mRottingAwayTime = arg as c_long };
+            unsafe { (*complex_mut(&u()?)).mRottingAwayTime = arg as i32 };
             0
         }
         EE_COMBAT_SHOT_PHYSICS_ACTION => {
             // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mCurrentPhysicsAction = arg as c_ulong };
+            unsafe { (*complex_mut(&u()?)).mCurrentPhysicsAction = arg as u32 };
             0
         }
         EE_COMBAT_SHOT_DROP_PATH => {
@@ -99,7 +99,7 @@ pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
         }
         EE_COMBAT_SHOT_START_ACTION => {
             // SAFETY: the member's call (`(unsigned long)inArg` into a long: the same 32 bits)
-            unsafe { ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, p(unit), arg as c_long as i64, 0, 0) };
+            unsafe { ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, p(unit), arg as i32 as i64, 0, 0) };
             0
         }
         EE_COMBAT_SHOT_ACTION_CHANGED => {
@@ -111,7 +111,7 @@ pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
         EE_COMBAT_SHOT_POPULATION => {
             let saved = u()?.player()?.saved().ptr() as *mut crate::world::player_fields::EeUnitsPlayerSaved;
             // SAFETY: the unit's player's member
-            unsafe { (*saved).mPopulationCount -= arg as c_long };
+            unsafe { (*saved).mPopulationCount -= arg as i32 };
             0
         }
         EE_COMBAT_SHOT_ORBITALS => {
@@ -137,12 +137,12 @@ pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
         }
         EE_COMBAT_SHOT_SET_FLIGHT_TIME => {
             // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mFlightTime = arg as c_long };
+            unsafe { (*complex_mut(&u()?)).mFlightTime = arg as i32 };
             0
         }
         EE_COMBAT_SHOT_SET_CLOAKED => {
             // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mCloaked = arg as c_long as c_ulong };
+            unsafe { (*complex_mut(&u()?)).mCloaked = arg as i32 as u32 };
             0
         }
         _ => return None,

@@ -70,7 +70,7 @@ unsafe fn dispatch(target: *const c_void, call: u32, a: isize, b: isize, f: *mut
         dd = buf[3].to_bits() as isize;
     }
     let mut a = a;
-    let mut index: c_long = 0;
+    let mut index: i32 = 0;
     let key: Vec<u8>;
     match c {
         EeUiEditCall::AddImeResult
@@ -86,7 +86,7 @@ unsafe fn dispatch(target: *const c_void, call: u32, a: isize, b: isize, f: *mut
                 a = TEXTS[(a - 0x9000) as usize].as_ptr() as isize;
             }
         }
-        EeUiEditCall::CaretFromMouse => a = &mut index as *mut c_long as isize,
+        EeUiEditCall::CaretFromMouse => a = &mut index as *mut i32 as isize,
         _ => {}
     }
     if c == EeUiEditCall::ImeChange {
@@ -130,9 +130,9 @@ fn replay(golden: &str) -> usize {
         "new" => {
             let (o, h) = r.host();
             let font: isize = w[1].parse().unwrap();
-            let max: c_ulong = w[2].parse().unwrap();
+            let max: u32 = w[2].parse().unwrap();
             let flags: u32 = w[3].parse().unwrap();
-            let border: c_ulong = w[4].parse().unwrap();
+            let border: u32 = w[4].parse().unwrap();
             unsafe { *slot = Some(std::sync::Arc::new(EeUiEdit::new(Host::new(o, h), font, max, flags, border))) };
             true
         }

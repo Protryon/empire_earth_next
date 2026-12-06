@@ -7,7 +7,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use std::ffi::{c_char, c_long, c_ulong, c_void, CStr, CString};
+use std::ffi::{c_char, c_void, CStr, CString};
 
 use ee_sim::ai::next_game::next_host::{
     EE_AI_NEXT_HOST_NEAREST_AREA, EE_AI_NEXT_HOST_SET_ATTACK, EE_AI_NEXT_HOST_SET_LOCATION,
@@ -24,7 +24,7 @@ use crate::gamecpp::{h, O};
 /// `kEECPEngineNext`: the computer player's engine kind of a seat with an AI (EeCpObjects::mEngine)
 const ENGINE_NEXT: u8 = 1;
 /// `kAIPathLandMass`
-const PATH_LAND_MASS: c_long = 2;
+const PATH_LAND_MASS: i32 = 2;
 /// `kGoalAttackUnit`
 const GOAL_ATTACK_UNIT: u8 = 2;
 
@@ -200,15 +200,15 @@ pub unsafe extern "C" fn ee_ai_next_host(op: i32, me: *mut c_void, a: i64, b: i6
                 a as usize as *mut c_void,
                 ee_sim::units::player_rest::EE_UNITS_PLAYER_REST_NEAREST_AREA,
                 1,
-                b as c_long as i64,
-                c as c_long as i64,
+                b as i32 as i64,
+                c as i32 as i64,
             ),
-            EE_AI_NEXT_HOST_UNIT => crate::rts::world::g_world_unit(a as c_ulong) as i64,
+            EE_AI_NEXT_HOST_UNIT => crate::rts::world::g_world_unit(a as u32) as i64,
             EE_AI_NEXT_HOST_NODE_COST => {
                 let cost = crate::tech_tree::objects::ee_gamecpp_tech_obj_cost(
                     a as usize as *mut c_void,
-                    b as c_long,
-                    c as c_long,
+                    b as i32,
+                    c as i32,
                     1.0,
                 );
                 // ScaleCost: the computer player's (EEComputerPlayer::ScaleCost)
@@ -224,7 +224,7 @@ pub unsafe extern "C" fn ee_ai_next_host(op: i32, me: *mut c_void, a: i64, b: i6
                 i64::from(!(*ee_sim::units::player_objects::objects_of(a as u64)).mHumanPlayer.is_null())
             }
             EE_AI_NEXT_HOST_GAME_LOG_TICK => {
-                crate::game_log::ee_game_log_tick(a as c_ulong);
+                crate::game_log::ee_game_log_tick(a as u32);
                 0
             }
             // the sim hash: the world's unit chain (`mUnits.mFirst`, a unit's `mTileNode->mNext`), a unit's
@@ -240,16 +240,16 @@ pub unsafe extern "C" fn ee_ai_next_host(op: i32, me: *mut c_void, a: i64, b: i6
                         3,
                         0,
                         0,
-                    ) as c_long as c_ulong as i64
+                    ) as i32 as u32 as i64
                 } else {
                     0
                 }
             }
             EE_AI_NEXT_HOST_SIM_SEED => {
                 let random = (physics() + l.physics_random as usize) as *const u32;
-                *random as c_ulong as i64
+                *random as u32 as i64
             }
-            EE_AI_NEXT_HOST_SIM_INPUTS => *((physics() + l.physics_inputs as usize) as *const c_long) as i64,
+            EE_AI_NEXT_HOST_SIM_INPUTS => *((physics() + l.physics_inputs as usize) as *const i32) as i64,
             _ => 0,
         }
     }
@@ -315,7 +315,7 @@ pub unsafe extern "C" fn ee_ai_units_host_cpp(
         match op {
             EE_AI_UNITS_HOST_UNIT => {
                 if a > 0 {
-                    crate::rts::world::g_world_unit(a as c_ulong) as i64
+                    crate::rts::world::g_world_unit(a as u32) as i64
                 } else {
                     0
                 }
@@ -332,8 +332,8 @@ pub unsafe extern "C" fn ee_ai_units_host_cpp(
             EE_AI_UNITS_HOST_NODE_COST => {
                 let cost = crate::tech_tree::objects::ee_gamecpp_tech_obj_cost(
                     a as usize as *mut c_void,
-                    b as c_long,
-                    c as c_long,
+                    b as i32,
+                    c as i32,
                     1.0,
                 );
                 (*ee_sim::cp::fields::fields_of(me as u64)).scale_cost(cost) as i64
@@ -343,8 +343,8 @@ pub unsafe extern "C" fn ee_ai_units_host_cpp(
                     me as usize,
                     ee_sim::units::player_econ::EE_UNITS_ECON_CAN_BUY,
                     0,
-                    a as c_long as i64,
-                    b as c_long as i64,
+                    a as i32 as i64,
+                    b as i32 as i64,
                     0,
                     0.0,
                     0,
@@ -352,7 +352,7 @@ pub unsafe extern "C" fn ee_ai_units_host_cpp(
             ),
             EE_AI_UNITS_HOST_STANCE => {
                 let id = (*ee_sim::world::player_fields::rts_of(me as u64)).mPlayerID;
-                crate::gamecpp::world::ee_gamecpp_world_set_stance(world, id, a as c_long, b as c_long);
+                crate::gamecpp::world::ee_gamecpp_world_set_stance(world, id, a as i32, b as i32);
                 0
             }
             // EEDoesWallGateFitOnUnit(a, b, c, units): the units into a fresh vector (the host's scratch vector, read by no one)
@@ -365,8 +365,8 @@ pub unsafe extern "C" fn ee_ai_units_host_cpp(
                 let fits = ee_sim::units::ucn_noted::ee_units_ucn_wall_gate_fit(
                     x as i32,
                     y as i32,
-                    b as c_long as i32,
-                    c as c_long as u32,
+                    b as i32 as i32,
+                    c as i32 as u32,
                     units as u64,
                 );
                 i64::from(fits)
@@ -374,26 +374,17 @@ pub unsafe extern "C" fn ee_ai_units_host_cpp(
             EE_AI_UNITS_HOST_TAKE_RESOURCE => {
                 ee_sim::units::player_kind::ee_units_player_take_resource(
                     a as usize as *mut c_void,
-                    b as c_long,
-                    c as c_long,
+                    b as i32,
+                    c as i32,
                 );
                 0
             }
             EE_AI_UNITS_HOST_ADD_RESOURCE => {
-                ee_sim::units::player_kind::ee_units_player_add_resource(
-                    a as usize as *mut c_void,
-                    b as c_long,
-                    c as c_long,
-                );
+                ee_sim::units::player_kind::ee_units_player_add_resource(a as usize as *mut c_void, b as i32, c as i32);
                 0
             }
             EE_AI_UNITS_HOST_ADD_TRIBUTE => {
-                crate::gamecpp::msg_direct::add_tribute(
-                    a as usize,
-                    (b >> 32) as c_long,
-                    b as i32 as c_long,
-                    c as c_long,
-                );
+                crate::gamecpp::msg_direct::add_tribute(a as usize, (b >> 32) as i32, b as i32 as i32, c as i32);
                 0
             }
             _ => 0,
@@ -402,7 +393,7 @@ pub unsafe extern "C" fn ee_ai_units_host_cpp(
 }
 
 /// `EECPUnitsOnAttackPlayer`: the order to attack (or defend) a player, as the computer player's per-unit event.
-pub fn units_on_attack_player(cp: *mut c_void, player: c_long, defend: bool) {
+pub fn units_on_attack_player(cp: *mut c_void, player: i32, defend: bool) {
     let units = cp_objects(cp);
     // SAFETY: the live computer player's per-unit state (or none)
     unsafe {

@@ -5,7 +5,7 @@
 //! the original statements they replace; no call between them reads or writes the record.
 
 use std::fmt::Write as _;
-use std::os::raw::{c_char, c_long, c_ulong, c_void};
+use std::os::raw::{c_char, c_void};
 
 use crate::units::stats::EeUnitsUnitClassUpgradeFields;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
@@ -14,9 +14,9 @@ use crate::units::unit_fields::{bool_byte, EeUnitsComplexUnitFields, EeUnitsRtsU
 /// `ResetEEComplexUnit`'s heading of no initial contact (0x446db4).
 pub const EE_UNITS_NO_HEADING: f32 = -10000.0;
 /// `ResetEEComplexUnit`'s `mAIState`.
-const RESET_AI_STATE: c_long = 300_000;
+const RESET_AI_STATE: i32 = 300_000;
 /// `kTechNone` (ee/EETechTreeTechID.h).
-const EE_TECH_NONE: c_long = 100_000;
+const EE_TECH_NONE: i32 = 100_000;
 
 /// The values `ResetEEComplexUnit` reads off the world and the unit's class and stats (each as the original
 /// computed it: the class's for a unit with a class, the stats' for one with a class and a player).
@@ -26,11 +26,11 @@ pub struct EeUnitsComplexResetIn {
     /// `mF220`: a random heading (`gPhysics->mRandom.Generate() * 6.2831855f`, drawn by the C++) or 6.2831855f
     pub heading: f32,
     /// `GetStats()->mReloadTime`, or 0
-    pub reload_time: c_long,
+    pub reload_time: i32,
     /// `GetStats()->mPowerRegeneration`, or 0
-    pub power_regeneration: c_long,
+    pub power_regeneration: i32,
     /// `GetUnitClass()->mInitialGarrisonCount`, or 0
-    pub garrison_count: c_long,
+    pub garrison_count: i32,
     /// `GetUnitClass()->mIsCloakable` (false without a class)
     pub cloakable: bool,
     /// `!GetUnitClass()->IsLandBuilding()` (false without a class)
@@ -68,7 +68,7 @@ pub fn reset(cx: &mut EeUnitsComplexUnitFields, input: &EeUnitsComplexResetIn) {
         mInitialContactHeading: EE_UNITS_NO_HEADING,
         mIsCollidable: 1,
         mF220: input.heading,
-        mNextTriggerTime: c_ulong::MAX,
+        mNextTriggerTime: u32::MAX,
         mExitingUnitID: -1,
         mReloadTimer: input.reload_time,
         mPowerRegenTimer: input.power_regeneration,
@@ -95,27 +95,27 @@ pub fn reset(cx: &mut EeUnitsComplexUnitFields, input: &EeUnitsComplexResetIn) {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsComplexCopyIn {
-    pub other_max_hit_points: c_long,
-    pub max_hit_points: c_long,
-    pub other_power: c_long,
-    pub power: c_long,
-    pub other_flight_time: c_long,
-    pub flight_time: c_long,
-    pub other_reload_time: c_long,
-    pub reload_time: c_long,
+    pub other_max_hit_points: i32,
+    pub max_hit_points: i32,
+    pub other_power: i32,
+    pub power: i32,
+    pub other_flight_time: i32,
+    pub flight_time: i32,
+    pub other_reload_time: i32,
+    pub reload_time: i32,
     pub copy_cloakable: bool,
 }
 
 /// `(float)value / maximum` as the original divided (a `long` over a `long` maximum converted to float).
 #[allow(clippy::cast_precision_loss)]
-fn fraction(value: c_long, maximum: c_long) -> f32 {
+fn fraction(value: i32, maximum: i32) -> f32 {
     value as f32 / maximum as f32
 }
 
 /// `UMFloatToLong(maximum * fraction)`.
 #[allow(clippy::cast_precision_loss)]
-fn scaled(maximum: c_long, fraction: f32) -> c_long {
-    c_long::from(ee_base::math::um::lrintf(maximum as f32 * fraction))
+fn scaled(maximum: i32, fraction: f32) -> i32 {
+    i32::from(ee_base::math::um::lrintf(maximum as f32 * fraction))
 }
 
 /// `CopyFrom`'s first block (0x5f713d, after the sound): the timers and plain state, the hit points, power, flight
@@ -209,15 +209,15 @@ pub fn copy_third(cx: &mut EeUnitsComplexUnitFields, other: &EeUnitsComplexUnitF
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct EeUnitsComplexDumpIn {
-    pub player_id: c_ulong,
-    pub tile_x: c_long,
-    pub tile_y: c_long,
+    pub player_id: u32,
+    pub tile_x: i32,
+    pub tile_y: i32,
     /// `mAngularVelocity`'s yaw, pitch and roll
     pub angular_velocity: [f32; 3],
     pub build_queue: usize,
     pub citizen_build_queue: usize,
-    pub collision_tile: [c_long; 2],
-    pub frame: c_long,
+    pub collision_tile: [i32; 2],
+    pub frame: i32,
     pub projectile_start: [f32; 3],
     /// `mPhysicalModel.GetLocation()`'s matrix, by row
     pub location: [[f32; 4]; 4],

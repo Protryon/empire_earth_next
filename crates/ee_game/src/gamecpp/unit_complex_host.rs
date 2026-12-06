@@ -4,7 +4,7 @@
 #![cfg_attr(test, allow(unused_imports, dead_code, unused_variables))]
 
 use core::cell::RefCell;
-use core::ffi::{c_char, c_long, c_ulong, c_void, CStr};
+use core::ffi::{c_char, c_void, CStr};
 
 use ee_base::fs::cppfile::ee_fs_file_write;
 use ee_base::fs::spec::EeFsSpec;
@@ -53,8 +53,8 @@ unsafe fn class_name_ptr(cls: usize) -> *const c_char {
 }
 
 unsafe fn write_fs_str(spec: *mut EeFsSpec, s: &[u8]) {
-    let mut written: c_ulong = 0;
-    ee_fs_file_write(spec, s.as_ptr().cast(), s.len() as c_ulong, &mut written);
+    let mut written: u32 = 0;
+    ee_fs_file_write(spec, s.as_ptr().cast(), s.len() as u32, &mut written);
 }
 
 thread_local! {
@@ -103,7 +103,7 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
         EE_UNITS_CU_T_LEAKED_ZERO_REFERENCES => {
             let leaked_u = CU_LEAKED.with(|v| v.borrow()[b as usize]);
             // RTSUnitReferenceCount: mReferenceCount at offset 0 (no vtable on EEUnit)
-            *(leaked_u as *mut c_long) = 0;
+            *(leaked_u as *mut i32) = 0;
             0
         }
         EE_UNITS_CU_S_LEAKED_CLEAR => {
@@ -249,7 +249,7 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
                 let wp = &(&*wp_ptr)[b as usize];
                 let line = format!(
                     "OUT OF SYNCH DUMP:  Waypoint[{}]: X:{:.6}, Y:{:.6}, Z:{:.6}\n",
-                    b as c_long, wp.location[0] as f64, wp.location[1] as f64, wp.location[2] as f64
+                    b as i32, wp.location[0] as f64, wp.location[1] as f64, wp.location[2] as f64
                 );
                 sys::fwrite(line.as_ptr().cast(), 1, line.len(), a as usize as *mut c_void);
             }
@@ -270,7 +270,7 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
                     (*io_f)[1] = y;
                 }
                 let list = core::ptr::addr_of_mut!(rec::cx(u).mAreaEffects).cast();
-                sys::ee_screens_aem_collect(f32::from_bits(b as u32), x, y, c as c_ulong, list, unit);
+                sys::ee_screens_aem_collect(f32::from_bits(b as u32), x, y, c as u32, list, unit);
             }
             0
         }
@@ -281,7 +281,7 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
                 (ae + core::mem::size_of::<usize>()) as *const ee_sim::tech::area_effect::EeAreaEffectFields;
             let tmpl = (*ae_fields).mTemplate as usize;
             let tmpl_fields =
-                (tmpl + core::mem::size_of::<c_long>()) as *const ee_sim::tech::area_effect::EeAreaEffectTemplateFields;
+                (tmpl + core::mem::size_of::<i32>()) as *const ee_sim::tech::area_effect::EeAreaEffectTemplateFields;
             (*tmpl_fields).mKind as i64
         }
         EE_UNITS_CU_SET_OUT_EFFECT => {
@@ -290,7 +290,7 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
             let ae_fields =
                 (ae + core::mem::size_of::<usize>()) as *const ee_sim::tech::area_effect::EeAreaEffectFields;
             let tmpl = (*ae_fields).mTemplate as usize;
-            let links_off = (core::mem::size_of::<c_long>()
+            let links_off = (core::mem::size_of::<i32>()
                 + core::mem::size_of::<ee_sim::tech::area_effect::EeAreaEffectTemplateFields>()
                 + core::mem::align_of::<usize>()
                 - 1)
@@ -353,9 +353,9 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
             0
         }
         EE_UNITS_CU_SCRATCH_TILES_SHUFFLE => {
-            let slice = core::slice::from_raw_parts_mut(a as usize as *mut [c_long; 2], b as usize);
+            let slice = core::slice::from_raw_parts_mut(a as usize as *mut [i32; 2], b as usize);
             ee_sim::units::uu_direct::ai_random_shuffle(slice, |lo, hi| {
-                crate::gamecpp::app_direct::random_long(lo as c_long, hi as c_long) as i32
+                crate::gamecpp::app_direct::random_long(lo as i32, hi as i32) as i32
             });
             0
         }

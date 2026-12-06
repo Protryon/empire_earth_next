@@ -1179,7 +1179,7 @@ fn damage(id: i64) {
         if let Some(b) = own_complex(&t, id) {
             let max = max_hit_points(&b);
             if b.hit_points() > max / 2 {
-                crate::gamecpp::records::un(b.handle() as usize).mHitPoints = (max / 2) as std::ffi::c_long;
+                crate::gamecpp::records::un(b.handle() as usize).mHitPoints = (max / 2) as i32;
             }
         }
     });

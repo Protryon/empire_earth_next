@@ -13,7 +13,6 @@ use crate::units::ghost_more::*;
 use crate::units::obj_fields::EeUnitsGhostFields;
 use crate::world::view::{ClassView, UnitView, WorldRead, WorldView};
 use crate::world_field;
-use std::os::raw::c_long;
 
 /// The ghost's record (its first base, at offset 0: no vtable since units round 19).
 fn fields(ghost: u64) -> Option<*mut EeUnitsGhostFields> {
@@ -51,7 +50,7 @@ pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<
     // SAFETY: (every read and store below) the live ghost's record
     let gc = || unsafe { ClassView::of(&t, (*g()?).mUnitClass as usize as u64) };
     Some(match op {
-        EE_UNITS_GHOST_UNIT_TYPE => gc()?.unit_type() as c_long as i64,
+        EE_UNITS_GHOST_UNIT_TYPE => gc()?.unit_type() as i32 as i64,
         // units round 15 (fork D): the dock and facing bodies over the ghost's tile
         EE_UNITS_GHOST_DOCK_FACING => {
             // SAFETY: as below
@@ -59,7 +58,7 @@ pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<
             i64::from(crate::units::ucn_noted::ee_units_ucn_facing(0, x as i32, y as i32))
         }
         EE_UNITS_GHOST_FACING_QUARTER => {
-            i64::from(crate::units::ucn_noted::ee_units_ucn_facing(2, b as c_long as i32, c as c_long as i32))
+            i64::from(crate::units::ucn_noted::ee_units_ucn_facing(2, b as i32 as i32, c as i32 as i32))
         }
         EE_UNITS_GHOST_SPACE_DOCK_YAW | EE_UNITS_GHOST_SPACE_DOCK_SITE_OPEN => {
             use crate::units::uu_cloak::*;
@@ -87,11 +86,11 @@ pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<
             }
         }
         // SAFETY: a live std::vector<EETileCoordinate> (two longs each), b within it
-        EE_UNITS_GHOST_TILES_SIZE => (unsafe { vector_len(a, 2 * std::mem::size_of::<c_long>()) }) as i64,
+        EE_UNITS_GHOST_TILES_SIZE => (unsafe { vector_len(a, 2 * std::mem::size_of::<i32>()) }) as i64,
         // SAFETY: as above
-        EE_UNITS_GHOST_TILES_AT => (unsafe { *vector_at::<[c_long; 2]>(a, b as usize) })[usize::from(c != 0)] as i64,
+        EE_UNITS_GHOST_TILES_AT => (unsafe { *vector_at::<[i32; 2]>(a, b as usize) })[usize::from(c != 0)] as i64,
         // SAFETY: a live std::vector<long>, b within it
-        EE_UNITS_GHOST_CORNER_AT => (unsafe { *vector_at::<c_long>(a, b as usize) }) as i64,
+        EE_UNITS_GHOST_CORNER_AT => (unsafe { *vector_at::<i32>(a, b as usize) }) as i64,
         EE_UNITS_GHOST_CATEGORY => gc()?.category() as i64,
         EE_UNITS_GHOST_TILE_SIZE => gc()?.tile_size(),
         EE_UNITS_GHOST_IS_COMPLEX => world_field!(gc()?.fields(), mIsComplex) as i64,
@@ -101,12 +100,12 @@ pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<
         EE_UNITS_GHOST_TILE_Y => unsafe { (*g()?).mTileY as i64 },
         EE_UNITS_GHOST_SET_TILE_X => {
             // SAFETY: as above
-            unsafe { (*g()?).mTileX = b as c_long };
+            unsafe { (*g()?).mTileX = b as i32 };
             0
         }
         EE_UNITS_GHOST_SET_TILE_Y => {
             // SAFETY: as above
-            unsafe { (*g()?).mTileY = b as c_long };
+            unsafe { (*g()?).mTileY = b as i32 };
             0
         }
         EE_UNITS_GHOST_SET_HEIGHT => {
@@ -155,12 +154,12 @@ pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<
         }
         EE_UNITS_GHOST_M_SET_FRAME => {
             // SAFETY: as above
-            unsafe { (*g()?).mFrame = b as c_long };
+            unsafe { (*g()?).mFrame = b as i32 };
             0
         }
         EE_UNITS_GHOST_M_SET_ANIMATION_INDEX => {
             // SAFETY: as above
-            unsafe { (*g()?).mAnimation = b as c_long };
+            unsafe { (*g()?).mAnimation = b as i32 };
             0
         }
         EE_UNITS_GHOST_M_CLEAR_FOOTPRINT => {
@@ -198,25 +197,25 @@ pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<
         EE_UNITS_GHOST_UNIT_GATE_DIRECTION => world_field!(o()?.complex_unit()?.complex(), mGateDirection) as i64,
         EE_UNITS_GHOST_CLASS_AT => ClassView::by_index(&t, b as usize).map_or(0, |k| k.handle() as i64),
         EE_UNITS_GHOST_CLASS_FIXED => i64::from(world_field!(oc()?.fields(), mMaxAngularVelocity) == 0.0),
-        EE_UNITS_GHOST_CLASS_TYPE => oc()?.unit_type() as c_long as i64,
+        EE_UNITS_GHOST_CLASS_TYPE => oc()?.unit_type() as i32 as i64,
         EE_UNITS_GHOST_CLASS_TILE_SIZE => oc()?.tile_size(),
         EE_UNITS_GHOST_CLASS_CATEGORY => oc()?.category() as i64,
         EE_UNITS_GHOST_TILE_EXISTS => {
             let map = WorldView::global(&t)?.map()?;
-            i64::from(map.tile(b as c_long as i64, c as c_long as i64).is_some())
+            i64::from(map.tile(b as i32 as i64, c as i32 as i64).is_some())
         }
         // units round 16: `EEIsTileUnblocked(mPlayer, mUnitClass->GetUnitType(), map->GetTile(b, c))`
         EE_UNITS_GHOST_TILE_UNBLOCKED => {
             let map = WorldView::global(&t)?.map()?;
-            let tile = map.tile(b as c_long as i64, c as c_long as i64).map_or(0, |k| k.handle());
+            let tile = map.tile(b as i32 as i64, c as i32 as i64).map_or(0, |k| k.handle());
             // SAFETY: as above
             let player = unsafe { (*g()?).mPlayer } as usize as u64;
-            let unit_type = gc()?.unit_type() as c_long as i32;
+            let unit_type = gc()?.unit_type() as i32 as i32;
             i64::from(crate::units::uu_ffi::ee_units_uu_is_tile_unblocked(player, unit_type, tile))
         }
         EE_UNITS_GHOST_TILE_FIRST_NODE => {
             let map = WorldView::global(&t)?.map()?;
-            map.tile(b as c_long as i64, c as c_long as i64)
+            map.tile(b as i32 as i64, c as i32 as i64)
                 .map_or(0, |k| crate::world::map::tile_cursor::first(k.as_tile()) as i64)
         }
         // units round 19: the world's ghost list and the shutdown flag are Rust's

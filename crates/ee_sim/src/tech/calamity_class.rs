@@ -30,7 +30,6 @@ use crate::tech::calamity_update::{
     EE_CALAMITY_SECONDARY_SOUND, EE_CALAMITY_SOUND,
 };
 use crate::world::unit_class_fields::{EeCxxGraphicEffect, EeCxxSoundObject};
-use std::os::raw::{c_long, c_ulong};
 
 /// One record of `db\dbcalamity.dat` as `EECalamityManager::LoadCalamityClasses` reads it (`EECalamityData`, the C++
 /// name of this record; 236 bytes on every target). Gap-free, from the file itself (36 records of 0xec bytes): the
@@ -133,15 +132,15 @@ impl Default for EeCalamityData {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeCalamityClassFields {
     pub mLifeTime: f32,
-    pub mClassEnum: c_long,
+    pub mClassEnum: i32,
     /// Each class's calamity flag bit (set on the units it holds).
-    pub mClassFlags: c_ulong,
-    pub mUnitSet: c_ulong,
-    pub mNameID: c_long,
+    pub mClassFlags: u32,
+    pub mUnitSet: u32,
+    pub mNameID: i32,
     /// The record's id (`EECalamityKind`).
-    pub mID: c_long,
-    pub mRange: c_long,
-    pub mCost: c_long,
+    pub mID: i32,
+    pub mRange: i32,
+    pub mCost: i32,
     pub mB24: bool,
     pub mIsBlockedByImmunity: bool,
     pub mIsCastByAllSelected: bool,
@@ -149,36 +148,36 @@ pub struct EeCalamityClassFields {
     pub mPositive: bool,
     pub mFunctorFlag: bool,
     /// The earthquake's, the hurricane's, the leprosy's, the plague's and the fire's damage.
-    pub mDamage: c_long,
+    pub mDamage: i32,
     /// The earthquake's and the hurricane's tick time.
-    pub mTickTime: c_long,
-    pub mShake: c_long,
-    pub mCrackCount: c_long,
-    pub mArea: c_long,
+    pub mTickTime: i32,
+    pub mShake: i32,
+    pub mCrackCount: i32,
+    pub mArea: i32,
     /// The hurricane's, the volcano's, the meteor storm's and the drop object's unit class.
-    pub mUnitClassIndex: c_long,
+    pub mUnitClassIndex: i32,
     /// The time warp's and the teleport's `EEFindPlacement` range.
-    pub mPlacementRange: c_long,
-    pub mDepartTime: c_long,
-    pub mAwayTime: c_long,
-    pub mHoldTime: c_long,
+    pub mPlacementRange: i32,
+    pub mDepartTime: i32,
+    pub mAwayTime: i32,
+    pub mHoldTime: i32,
     /// The morale's effect duration.
-    pub mEffectDuration: c_long,
+    pub mEffectDuration: i32,
     /// The area effects' and the leprosy's first effect's duration.
-    pub mEffect1Duration: c_ulong,
-    pub mEffect2Time: c_long,
-    pub mEffectTime2: c_ulong,
-    pub mEffectTime3: c_ulong,
+    pub mEffect1Duration: u32,
+    pub mEffect2Time: i32,
+    pub mEffectTime2: u32,
+    pub mEffectTime3: u32,
     /// The area effects' and the leprosy's radius in tiles (their `mRadius`).
-    pub mRadiusTiles: c_ulong,
+    pub mRadiusTiles: u32,
     /// The area effect's damage factor.
-    pub mDamageFactor: c_long,
-    pub mBurn: c_long,
+    pub mDamageFactor: i32,
+    pub mBurn: i32,
     /// The functors' spread, update or damage time (a local of the classes' `Initialize`).
-    pub mSpreadTime: c_long,
-    pub mL3C: c_long,
-    pub mL40: c_long,
-    pub mL48: c_long,
+    pub mSpreadTime: i32,
+    pub mL3C: i32,
+    pub mL40: i32,
+    pub mL48: i32,
     /// The teleport's share of the caster's hit points (its `mDamageFactor`).
     pub mDamageShare: f32,
     pub mDuration: f32,
@@ -305,7 +304,7 @@ pub fn fetches(mode: u32, id: i32) -> bool {
 }
 
 /// The calamity flag each class's constructor set (`mClassFlags`; the units its contagion holds carry it).
-pub fn class_flags(class_enum: i32) -> c_ulong {
+pub fn class_flags(class_enum: i32) -> u32 {
     match class_enum {
         kind::PLAGUE => 1,
         kind::LEPROSY => 2,
@@ -318,16 +317,16 @@ pub fn class_flags(class_enum: i32) -> c_ulong {
 
 /// `EECalamityClass::Initialize`'s common fields (the base's own `Initialize`), and the class's flag.
 pub fn initialize_base(out: &mut EeCalamityClassFields, data: &EeCalamityData) {
-    out.mClassEnum = data.mClassEnum as c_long;
+    out.mClassEnum = data.mClassEnum as i32;
     out.mLifeTime = data.mLifeTime as f32;
-    out.mUnitSet = data.mUnitSet as c_ulong;
-    out.mCost = data.mCost as c_long;
-    out.mRange = ee_base::math::um::lrintf(data.mRange) as c_long;
+    out.mUnitSet = data.mUnitSet as u32;
+    out.mCost = data.mCost as i32;
+    out.mRange = ee_base::math::um::lrintf(data.mRange) as i32;
     out.mIsBlockedByImmunity = data.mIsBlockedByImmunity;
     out.mIsCastByAllSelected = data.mIsCastByAllSelected;
     out.mB24 = data.mUnusedClassFlag;
-    out.mNameID = data.mNameID as c_long;
-    out.mID = data.mID as c_long;
+    out.mNameID = data.mNameID as i32;
+    out.mID = data.mID as i32;
     out.mClassFlags = class_flags(data.mClassEnum);
 }
 
@@ -337,110 +336,110 @@ pub fn fill(out: &mut EeCalamityClassFields, data: &EeCalamityData, media: &EeCa
     let duration = |i: usize| media.duration[i - 1];
     match data.mClassEnum {
         kind::AREA_EFFECT => {
-            out.mRadiusTiles = data.mIntParam1 as c_ulong;
-            out.mDamageFactor = data.mIntParam2 as c_long;
-            out.mSpreadTime = data.mIntParam3 as c_long;
-            out.mEffect1Duration = if media.has(1) { duration(1) as c_ulong } else { 600 };
+            out.mRadiusTiles = data.mIntParam1 as u32;
+            out.mDamageFactor = data.mIntParam2 as i32;
+            out.mSpreadTime = data.mIntParam3 as i32;
+            out.mEffect1Duration = if media.has(1) { duration(1) as u32 } else { 600 };
         }
         kind::AE_EXTRA_DAMAGE | kind::AE_MIND_CONTROL => {
-            out.mRadiusTiles = data.mIntParam1 as c_ulong;
-            out.mEffect1Duration = if media.has(1) { duration(1) as c_ulong } else { 0 };
+            out.mRadiusTiles = data.mIntParam1 as u32;
+            out.mEffect1Duration = if media.has(1) { duration(1) as u32 } else { 0 };
             if media.has(2) {
                 out.mEffect2Time = if data.mClassEnum == kind::AE_EXTRA_DAMAGE {
-                    (duration(2) as c_ulong).wrapping_add(out.mEffect1Duration) as c_long
+                    (duration(2) as u32).wrapping_add(out.mEffect1Duration) as i32
                 } else {
-                    out.mEffect1Duration as c_long
+                    out.mEffect1Duration as i32
                 };
             }
             out.mFunctorFlag = data.mBoolParam1;
         }
         kind::CLOAKING => {
             if media.has(1) {
-                out.mLifeTime = duration(1) as c_ulong as f32;
+                out.mLifeTime = duration(1) as u32 as f32;
             }
         }
-        kind::DROP_OBJECT => out.mUnitClassIndex = data.mUnitClassIndex as c_long,
+        kind::DROP_OBJECT => out.mUnitClassIndex = data.mUnitClassIndex as i32,
         kind::EARTHQUAKE => {
             out.mRadius = media.size[0];
             out.mMinimumFactor = data.mFloatParam1;
             out.mVolume = data.mFloatParam2;
             out.mQuakeMinimumFactor = data.mQuakeMinimumStrength;
             out.mQuakeVolume = data.mQuakeStrength;
-            out.mSourceSpeed = duration(2) as c_ulong as f32 * 0.01f32;
+            out.mSourceSpeed = duration(2) as u32 as f32 * 0.01f32;
             out.mFalloff = 1.0f32 / data.mIntParam1 as f32;
-            out.mDamage = data.mIntParam2 as c_long;
-            out.mShake = data.mIntParam3 as c_long;
+            out.mDamage = data.mIntParam2 as i32;
+            out.mShake = data.mIntParam3 as i32;
             out.mShakeInterval = 1.0f32 / data.mIntParam4 as f32;
-            out.mTickTime = data.mIntParam5 as c_long;
-            out.mCrackCount = data.mIntParam6 as c_long;
-            out.mDuration = duration(1) as c_ulong as f32 * 0.001f32;
+            out.mTickTime = data.mIntParam5 as i32;
+            out.mCrackCount = data.mIntParam6 as i32;
+            out.mDuration = duration(1) as u32 as f32 * 0.001f32;
             out.mSpeed = out.mRadius / out.mDuration;
         }
         kind::FIRE => {
-            out.mBurn = data.mIntParam2 as c_long;
-            out.mDamage = data.mIntParam3 as c_long;
-            out.mSpreadTime = data.mIntParam4 as c_long;
+            out.mBurn = data.mIntParam2 as i32;
+            out.mDamage = data.mIntParam3 as i32;
+            out.mSpreadTime = data.mIntParam4 as i32;
             out.mRadius = data.mFloatParam1;
             out.mChance = data.mFloatParam2;
         }
         kind::HURRICANE => {
-            out.mDamage = data.mIntParam1 as c_long;
-            out.mArea = data.mIntParam6 as c_long;
-            out.mTickTime = data.mIntParam2 as c_long;
+            out.mDamage = data.mIntParam1 as i32;
+            out.mArea = data.mIntParam6 as i32;
+            out.mTickTime = data.mIntParam2 as i32;
             out.mRadius = data.mFloatParam1;
-            out.mUnitClassIndex = data.mUnitClassIndex as c_long;
+            out.mUnitClassIndex = data.mUnitClassIndex as i32;
             out.mOverWater = data.mBoolParam1;
         }
         kind::LEPROSY => {
-            out.mRadiusTiles = data.mIntParam1 as c_ulong;
-            out.mDamage = data.mIntParam2 as c_long;
-            out.mSpreadTime = data.mIntParam3 as c_long;
-            out.mEffect1Duration = duration(1) as c_ulong;
+            out.mRadiusTiles = data.mIntParam1 as u32;
+            out.mDamage = data.mIntParam2 as i32;
+            out.mSpreadTime = data.mIntParam3 as i32;
+            out.mEffect1Duration = duration(1) as u32;
         }
         kind::LINE_OF_SIGHT => out.mSightBonus = data.mFloatParam1,
         kind::LOGIC_BOMB => {
-            out.mEffectTime2 = if media.has(1) { duration(1) as c_ulong } else { 600 };
+            out.mEffectTime2 = if media.has(1) { duration(1) as u32 } else { 600 };
             if media.has(2) {
-                out.mEffectTime3 = (duration(2) as c_ulong).wrapping_add(out.mEffectTime2);
+                out.mEffectTime3 = (duration(2) as u32).wrapping_add(out.mEffectTime2);
             }
         }
         kind::METEOR_STORM => {
             out.mLifeTime = data.mLifeTime as f32;
-            out.mUnitClassIndex = data.mUnitClassIndex as c_long;
+            out.mUnitClassIndex = data.mUnitClassIndex as i32;
             out.mRadius = data.mFloatParam1;
             out.mMinimumInterval = data.mIntParam2 as f32;
             out.mMaximumInterval = data.mIntParam3 as f32;
         }
         kind::MORALE => {
             if media.has(1) {
-                out.mEffectDuration = duration(1) as c_long;
+                out.mEffectDuration = duration(1) as i32;
             }
             out.mPositive = data.mBoolParam1;
         }
         kind::PLAGUE => {
-            out.mDamage = data.mIntParam1 as c_long;
+            out.mDamage = data.mIntParam1 as i32;
             out.mRadius = data.mFloatParam1;
-            out.mSpreadTime = data.mIntParam2 as c_long;
+            out.mSpreadTime = data.mIntParam2 as i32;
             out.mChance = data.mFloatParam2;
         }
         kind::TELEPORT => {
             out.mDamageShare = data.mFloatParam1;
-            out.mPlacementRange = data.mIntParam1 as c_long;
-            out.mHoldTime = if media.has(1) { duration(1) as c_long } else { 2000 };
+            out.mPlacementRange = data.mIntParam1 as i32;
+            out.mHoldTime = if media.has(1) { duration(1) as i32 } else { 2000 };
         }
         kind::TIME_WARP => {
-            out.mPlacementRange = data.mIntParam1 as c_long;
+            out.mPlacementRange = data.mIntParam1 as i32;
             if media.has(1) {
-                out.mDepartTime = duration(1) as c_long;
+                out.mDepartTime = duration(1) as i32;
             }
-            out.mAwayTime = if media.has(2) { duration(2) as c_long } else { 3000 };
+            out.mAwayTime = if media.has(2) { duration(2) as i32 } else { 3000 };
         }
         kind::VOLCANO => {
-            out.mLifeTime = (duration(1) as c_ulong).wrapping_add(media.time1[0] as c_ulong) as f32;
-            out.mL48 = data.mIntParam6 as c_long;
-            out.mUnitClassIndex = data.mUnitClassIndex as c_long;
-            out.mL3C = data.mIntParam2 as c_long;
-            out.mL40 = data.mIntParam3 as c_long;
+            out.mLifeTime = (duration(1) as u32).wrapping_add(media.time1[0] as u32) as f32;
+            out.mL48 = data.mIntParam6 as i32;
+            out.mUnitClassIndex = data.mUnitClassIndex as i32;
+            out.mL3C = data.mIntParam2 as i32;
+            out.mL40 = data.mIntParam3 as i32;
             out.mMinimumRadius = data.mIntParam4 as f32;
             out.mMaximumRadius = data.mIntParam5 as f32;
         }
@@ -745,17 +744,17 @@ pub fn run(fields: &EeCalamityClassFields, media: &EeCalamityClassMedia, which: 
 pub struct EeCalamityReset {
     /// In: the calamity has a target unit; its tile (x -10000 off the map) and hit points.
     pub has_target: bool,
-    pub target_tile_x: c_long,
-    pub target_tile_y: c_long,
-    pub target_hit_points: c_long,
+    pub target_tile_x: i32,
+    pub target_tile_y: i32,
+    pub target_hit_points: i32,
     /// In and out: the calamity's placeholders and remembered tile.
     pub bool1: bool,
     pub bool2: bool,
     pub float1: f32,
-    pub int1: c_long,
-    pub int2: c_long,
-    pub tile_x: c_long,
-    pub tile_y: c_long,
+    pub int1: i32,
+    pub int2: i32,
+    pub tile_x: i32,
+    pub tile_y: i32,
     /// Out: `int1` is to be a new contagion helper of the class's functor for the calamity and its target.
     pub create_helper: bool,
 }
@@ -802,7 +801,7 @@ pub fn cast_fields(
     fields: &EeCalamityClassFields,
     cast: &mut crate::tech::calamity_cast::EeCalamityCast,
     space_terrain: i32,
-) -> c_long {
+) -> i32 {
     match fields.mClassEnum as i32 {
         kind::AREA_EFFECT | kind::AE_EXTRA_DAMAGE | kind::AE_MIND_CONTROL | kind::LEPROSY => {
             cast.radius = fields.mRadiusTiles as u32;
@@ -923,7 +922,7 @@ pub unsafe fn ee_calamity_class_cast_fields(
     fields: *const EeCalamityClassFields,
     cast: *mut crate::tech::calamity_cast::EeCalamityCast,
     space_terrain: i32,
-) -> c_long {
+) -> i32 {
     // SAFETY: the caller's contract
     let (f, mut c) = unsafe { (*fields, *cast) };
     let unit_class = cast_fields(&f, &mut c, space_terrain);

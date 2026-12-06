@@ -122,7 +122,7 @@ impl Default for EeUnitsPlayerNames {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeRtsUnitBucket {
     pub first: usize,
-    pub count: std::ffi::c_ulong,
+    pub count: u32,
 }
 
 /// `EEPlayer::mUnitBuckets`: the units whose id & 0x7f is the bucket's index (a head's member type: one name).

@@ -11,7 +11,6 @@
 #![allow(clippy::unnecessary_cast)] // c_long is 32 bits on Windows, 64 elsewhere
 
 use std::ffi::c_void;
-use std::os::raw::c_long;
 
 use crate::app::capture;
 use crate::tech::capture_rec::{self, node_bytes, tag, tree_bytes, Bytes};
@@ -38,7 +37,7 @@ fn player_index<H: TechHost + ?Sized>(h: &mut H) -> i32 {
 fn node_state<H: TechHost + ?Sized>(h: &mut H, r: &mut Bytes, t: Tree, n: EeTechNodeRef) {
     let count = h.epoch_count();
     // SAFETY: live records (the walks' contract); copied out
-    let b = unsafe { node_bytes(&*n.node, n.data.as_ref(), t.0.as_ref(), count as c_long) };
+    let b = unsafe { node_bytes(&*n.node, n.data.as_ref(), t.0.as_ref(), count as i32) };
     r.0.extend_from_slice(&b.0);
 }
 
@@ -53,7 +52,7 @@ fn epoch_state<H: TechHost + ?Sized>(h: &mut H, r: &mut Bytes, t: Tree, e: EeTec
 /// `EETechCaptureTree`: the tree's state with its player index.
 fn tree_state(r: &mut Bytes, t: Tree, player: i32) {
     // SAFETY: a live record
-    let b = tree_bytes(unsafe { &*t.0 }, player as c_long);
+    let b = tree_bytes(unsafe { &*t.0 }, player as i32);
     r.0.extend_from_slice(&b.0);
 }
 
@@ -197,7 +196,7 @@ pub fn research_to_epoch_record<H: TechHost + ?Sized>(h: &mut H, t: Tree, epoch:
         return;
     }
     let epochs = h.epochs();
-    let mut r = Bytes(capture_rec::research_to_epoch_bytes(epoch as c_long, epochs as c_long, local));
+    let mut r = Bytes(capture_rec::research_to_epoch_bytes(epoch as i32, epochs as i32, local));
     tree_state(&mut r, t, player_index(h));
     for i in 0..epochs {
         let e = h.epoch(i);
@@ -222,19 +221,19 @@ pub fn walk_record(
         return;
     }
     let mut r = Bytes(capture_rec::capture_walk(
-        kind as c_long,
-        if tree.is_some() { player as c_long } else { -1 },
-        a as c_long,
-        b as c_long,
-        result as c_long,
+        kind as i32,
+        if tree.is_some() { player as i32 } else { -1 },
+        a as i32,
+        b as i32,
+        result as i32,
     ));
     if let Some((n, d, nt)) = node {
-        r.0.extend_from_slice(&node_bytes(n, d, nt, epoch_count as c_long).0);
+        r.0.extend_from_slice(&node_bytes(n, d, nt, epoch_count as i32).0);
     }
     if let Some(t) = tree {
-        r.0.extend_from_slice(&tree_bytes(t, player as c_long).0);
+        r.0.extend_from_slice(&tree_bytes(t, player as i32).0);
     }
-    capture::commit(capture_rec::ee_tech_capture_walk_tag(kind as c_long), &r.0);
+    capture::commit(capture_rec::ee_tech_capture_walk_tag(kind as i32), &r.0);
 }
 
 /// The host's TNWK walk record (`node` may be empty; the tree's state when `with_tree`).

@@ -15,17 +15,17 @@
 //! are gone): no LAN game, tour or EE-SIM run.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::ffi::{c_int, c_long, c_void};
+use std::ffi::{c_int, c_void};
 use std::sync::{Mutex, MutexGuard};
 
 use crate::ffi::EeWonByteSink;
 use crate::strcase;
 
 /// `WS_Success`, `WS_Pending`, `WS_Killed`, `WS_HTTP_SendSuccess`
-const WS_SUCCESS: c_long = 0;
-const WS_PENDING: c_long = 100000;
-const WS_KILLED: c_long = 100002;
-const WS_HTTP_SEND_SUCCESS: c_long = 100097;
+const WS_SUCCESS: i32 = 0;
+const WS_PENDING: i32 = 100000;
+const WS_KILLED: i32 = 100002;
+const WS_HTTP_SEND_SUCCESS: i32 = 100097;
 
 /// A `RefCount*` (an `HTTPGetOp`, a completion, a `BlockingSocket`, an `HTTPConnection`).
 type Obj = *mut c_void;
@@ -41,11 +41,11 @@ pub struct EeWonHttpConnHooks {
     pub add_ref: unsafe extern "C" fn(*mut c_void),
     pub release: unsafe extern "C" fn(*mut c_void),
     /// the op's `GetStatus`
-    pub op_status: unsafe extern "C" fn(*mut c_void) -> c_long,
+    pub op_status: unsafe extern "C" fn(*mut c_void) -> i32,
     /// `Kill(true)`
     pub op_kill: unsafe extern "C" fn(*mut c_void),
     /// `ForceFinish`
-    pub op_force_finish: unsafe extern "C" fn(*mut c_void, c_long),
+    pub op_force_finish: unsafe extern "C" fn(*mut c_void, i32),
     /// `GetCompletion`: a reference, or NULL
     pub op_completion: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
     /// `SetCompletion` (NULL clears it)

@@ -4,7 +4,7 @@
 #![cfg_attr(test, allow(dead_code))]
 
 use std::collections::BTreeMap;
-use std::ffi::{c_char, c_long, c_ulong, c_void};
+use std::ffi::{c_char, c_void};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
@@ -103,7 +103,7 @@ pub(crate) fn record_string(record: P, index: u32) -> P {
 /// {gGameVersion})` (the members' order the C++ case had: its a2 before its a1).
 pub(crate) fn new_connection_response(server: P, error: i64, first: i64, second: i64) -> P {
     let ct = super::net::net(server as *const c_void).current_ct();
-    let values = [error as c_long as u32, second as u8 as u32, first as u8 as u32, ct];
+    let values = [error as i32 as u32, second as u8 as u32, first as u8 as u32, ct];
     let m = crate::lle::nemsg::make_fixed(
         ee_net::msgid::NEMessageID::kNetMessageClientConnectionRequestResponse as u8,
         values.as_ptr(),
@@ -162,7 +162,7 @@ pub(crate) fn client_address(server: P, slot: u8, out: P) {
 /// `EEGetLocalAddress(protocol, the network adapter)`: the lobby game's host address, else the protocol's.
 pub(crate) fn local_address(protocol: P) -> P {
     // SAFETY: the network adapter preference's place in gGamePreferences
-    let adapter = unsafe { *(super::global_objects::gNetworkAdapter.0 as *const c_ulong) };
+    let adapter = unsafe { *(super::global_objects::gNetworkAdapter.0 as *const u32) };
     use ee_won_lobby::eeglue::{ee_won_eeglue_call, EeWonEeGlueCall};
     // SAFETY: the glue's call (a live protocol)
     unsafe { ee_won_eeglue_call(EeWonEeGlueCall::LocalAddress, protocol as isize, adapter as isize, 0) as P }
@@ -191,7 +191,7 @@ pub(crate) fn ui_lobby_form() {
 
 /// `gUserInterface->PostLobbyShowTransferProgress(x, y)` (0x439).
 pub(crate) fn ui_transfer(x: i64, y: i64) {
-    post(0x439, x as c_long as isize as usize, y as c_long as isize as usize);
+    post(0x439, x as i32 as isize as usize, y as i32 as isize as usize);
 }
 
 /// `gUserInterface->OpenForm(gUIManager->GetFormByID(id))` (0x40d).
@@ -394,7 +394,7 @@ pub(crate) fn server_sound_play() {
 pub(crate) fn load_sound(name: &[u8]) {
     let mut s = EeUStringObj::with_capacity(0);
     let text = z(name);
-    let (mut sample, mut instance): (c_ulong, c_ulong) = (0, 0);
+    let (mut sample, mut instance): (u32, u32) = (0, 0);
     // SAFETY: a live UString, a C string, the outputs
     unsafe {
         ee_ustring_assign_text(s.us(), text.as_ptr() as *const c_char);
@@ -427,12 +427,7 @@ pub(crate) fn last_characters(name: P, length: i64) -> Vec<u8> {
     let blank = ee_base::ustring::ee_uwstring_blank();
     // SAFETY: a fresh record, the live name
     unsafe {
-        ee_base::ustring::ee_uwstring_indexed_substring(
-            blank,
-            wstr::state(name),
-            (length - 4) as c_ulong,
-            length as c_ulong,
-        )
+        ee_base::ustring::ee_uwstring_indexed_substring(blank, wstr::state(name), (length - 4) as u32, length as u32)
     };
     let mut e = EeUWideStringObj { rec: blank };
     let bytes = e.bytes().to_vec();
@@ -495,7 +490,7 @@ pub(crate) fn file_set_file(file: P, name: &[u8]) {
 }
 
 /// `file->Open(access) == kErrorOK` (1 read, 2 write).
-pub(crate) fn file_open(file: P, access: c_ulong) -> bool {
+pub(crate) fn file_open(file: P, access: u32) -> bool {
     // SAFETY: a live spec
     unsafe { ee_base::fs::spec::ee_fs_spec_open(spec(file), access) == 0 }
 }

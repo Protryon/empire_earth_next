@@ -5,7 +5,7 @@
 //! batch's EEEffectHost.cpp's); the C++ that hands the table to ee_gfx asks [`ee_gamecpp_ro_raster`]. Only a game with
 //! a window draws (the tour).
 
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::c_void;
 
 use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation};
 use ee_render::ge::viewport::GeViewport;
@@ -165,21 +165,21 @@ extern "C" fn opacity_land_building(_: *mut c_void, class: u64) -> bool {
     crate::gamecpp::gameops_direct::uc_is_land_building(class as P, &[], &[]) != 0
 }
 /// `unit->GetModel()->mModels[index]`.
-fn unit_model_part(unit: u64, index: c_ulong) -> usize {
+fn unit_model_part(unit: u64, index: u32) -> usize {
     let object = crate::gamecpp::gameops_direct::un_get_model(unit as P, &[], &[]) as usize;
     ee_render::gfx::effect_reads::Gobj(object).model(index as usize)
 }
-extern "C" fn opacity_model_center(_: *mut c_void, unit: u64, index: c_ulong) -> Ge3DPoint {
+extern "C" fn opacity_model_center(_: *mut c_void, unit: u64, index: u32) -> Ge3DPoint {
     ee_render::gfx::effect_reads::model_center(unit_model_part(unit, index))
 }
-extern "C" fn opacity_model_radius(_: *mut c_void, unit: u64, index: c_ulong, frame: c_ulong) -> f32 {
+extern "C" fn opacity_model_radius(_: *mut c_void, unit: u64, index: u32, frame: u32) -> f32 {
     ee_render::gfx::effect_reads::model_radius(unit_model_part(unit, index), frame as usize)
 }
 extern "C" fn opacity_physical_scale(_: *mut c_void, complex: u64) -> f32 {
     hd(O::RrPhysicalScale, complex as P, &[], &[])
 }
-extern "C" fn opacity_physical_frame(_: *mut c_void, complex: u64) -> c_ulong {
-    h(O::RrPhysicalFrame, complex as P, &[]) as c_ulong
+extern "C" fn opacity_physical_frame(_: *mut c_void, complex: u64) -> u32 {
+    h(O::RrPhysicalFrame, complex as P, &[]) as u32
 }
 extern "C" fn opacity_mesh_z(_: *mut c_void, x: f32, y: f32) -> f32 {
     super::rast::mesh_z(super::rast::world_mesh(), x, y)
@@ -187,7 +187,7 @@ extern "C" fn opacity_mesh_z(_: *mut c_void, x: f32, y: f32) -> f32 {
 
 /// EERenderObject::GetUnitOpacity: a unit's opacity this frame (see-through modes, its own fade, buildings fading in
 /// front of the near clipping plane); whether it is drawn translucent.
-pub(super) fn unit_opacity(unit: P, show_hidden: c_long, opacity: *mut f32) -> bool {
+pub(super) fn unit_opacity(unit: P, show_hidden: i32, opacity: *mut f32) -> bool {
     let host = EeGfxOpacityHost {
         context: std::ptr::null_mut(),
         own: opacity_own,

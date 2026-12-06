@@ -53,8 +53,8 @@ unsafe extern "C" fn add_ref(p: *mut c_void) {
 unsafe extern "C" fn release(p: *mut c_void) {
     obj(p).refs -= 1;
 }
-unsafe extern "C" fn op_status(p: *mut c_void) -> c_long {
-    obj(p).status as c_long
+unsafe extern "C" fn op_status(p: *mut c_void) -> i32 {
+    obj(p).status as i32
 }
 unsafe extern "C" fn op_killed(p: *mut c_void) -> bool {
     obj(p).killed
@@ -82,7 +82,7 @@ unsafe extern "C" fn op_set_completion(op: *mut c_void, c: *mut c_void) {
     log(format!("{} completion {}", name(op as usize), name(c as usize)));
     obj(op).completion = c as usize;
 }
-unsafe extern "C" fn op_run_async(op: *mut c_void, timeout: c_long) {
+unsafe extern "C" fn op_run_async(op: *mut c_void, timeout: i32) {
     log(format!("run async {} {timeout}", name(op as usize)));
 }
 unsafe extern "C" fn op_run_block(op: *mut c_void, timeout: u32) {

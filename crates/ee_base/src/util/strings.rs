@@ -46,16 +46,16 @@ pub unsafe fn ee_util_resource_string_get(
     id: u16,
     assign: unsafe extern "C" fn(*mut core::ffi::c_void, *const core::ffi::c_char),
     target: *mut core::ffi::c_void,
-) -> core::ffi::c_long {
+) -> i32 {
     match resource_string_for_get(id) {
         Some(text) => {
             // SAFETY: the function's contract
             unsafe { assign(target, text.as_ptr().cast()) };
-            crate::lle_enums::ESError::kErrorOK as core::ffi::c_long
+            crate::lle_enums::ESError::kErrorOK as i32
         }
         None => {
             crate::error::ee_error_record_native(1814);
-            crate::lle_enums::ESError::kErrorNativeError as core::ffi::c_long
+            crate::lle_enums::ESError::kErrorNativeError as i32
         }
     }
 }

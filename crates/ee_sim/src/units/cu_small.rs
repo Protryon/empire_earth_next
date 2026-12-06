@@ -207,7 +207,7 @@ pub fn insurance_text(resource: i64, shown: i64) -> Vec<u8> {
         })
     };
     let mut text = get(IDS_YOU_HAVE_RECEIVED).unwrap_or_default();
-    text.extend_from_slice(format!("{} ", shown as std::os::raw::c_long).as_bytes());
+    text.extend_from_slice(format!("{} ", shown as i32).as_bytes());
     let mut part = get(resource.wrapping_add(IDS_RESOURCE_NAME_BASE)).unwrap_or_default();
     text.extend_from_slice(&part);
     if let Some(in_insurance) = get(IDS_IN_INSURANCE) {
