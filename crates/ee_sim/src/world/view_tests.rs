@@ -317,8 +317,8 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
     assert_eq!((st.range(), st.scale(), st.max_hit_points()), (5.5, 1.25, 150));
     assert_eq!(s.player().map(|p| p.id()), Some(1));
     assert_eq!(s.tile().map(|t| t.terrain_type()), Some(3));
-    // a record member through the macro
-    let flags: u32 = crate::world_field!(s.complex(), mFacing);
+    // a record member through the record accessor
+    let flags: u32 = s.complex().get().mFacing;
     assert_eq!(flags, 3);
     // an EEUnit: no class, its plain members
     // SAFETY: as above

@@ -586,7 +586,7 @@ fn tile_visible(e: EffectPtr, x: i64, y: i64) -> bool {
         let mut seen = false;
         let (unit, unit_id) = (head(e).unit, head(e).unit_id);
         let (alive, size, (tx, ty)) = with_unit(unit_id, unit, |u| {
-            let size: i32 = ee_sim::world_field!(u.class().expect("a unit's class").fields(), mTileSize);
+            let size = u.class().expect("a unit's class").unit_class().fields.mTileSize;
             (u.hit_points() > 0, size as u64, u.tile_xy())
         });
         if alive {
@@ -1618,7 +1618,7 @@ extern "C" fn a_emitter_place(context: *mut c_void) {
     let e = e_of(context);
     let flag1 = GraphicEffect(head(e).graphic_effect as usize).fields().mFlag1;
     let (location, size, (tx, ty)) = with_unit(head(e).unit_id, head(e).unit, |u| {
-        let size: i32 = ee_sim::world_field!(u.class().expect("a unit's class").fields(), mTileSize);
+        let size = u.class().expect("a unit's class").unit_class().fields.mTileSize;
         (u.complex_unit().map(|c| effect_reads::physical(&c).location), size, u.tile_xy())
     });
     let t = match location {

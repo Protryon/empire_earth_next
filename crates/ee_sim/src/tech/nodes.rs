@@ -163,8 +163,28 @@ pub struct EeTechNodeFields {
 
 impl Default for EeTechNodeFields {
     fn default() -> Self {
-        // SAFETY: plain integers, bools and null pointers
-        unsafe { std::mem::zeroed() }
+        Self {
+            mIsResearched: false,
+            mIsObsolete: false,
+            mIsAvailable: false,
+            mPrerequisiteFlags: 0,
+            mIsAllowed: false,
+            mScenEditorObsoleted: false,
+            mIsUnitMediaLoaded: false,
+            mIsCountingSOL: false,
+            mEpoch: 0,
+            mObsoleteEpoch: 0,
+            mResearchDelay: 0,
+            mRequiredSOL: 0,
+            mFirstNodeID: 0,
+            mCurrentSOL: 0,
+            mNextEpoch: 0,
+            mTitleID: 0,
+            mData: std::ptr::null_mut(),
+            mTree: std::ptr::null_mut(),
+            mButton: std::ptr::null_mut(),
+            mLists: 0,
+        }
     }
 }
 

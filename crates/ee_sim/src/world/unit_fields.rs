@@ -62,8 +62,22 @@ pub struct EeUnitsObjectKind {
 
 impl Default for EeUnitsRtsUnitFields {
     fn default() -> Self {
-        // SAFETY: every field is a number, a bool, a byte struct or a raw pointer: all zero is each one's default
-        unsafe { std::mem::zeroed() }
+        Self {
+            mTileNode: std::ptr::null_mut(),
+            mNext: std::ptr::null_mut(),
+            mPrevious: std::ptr::null_mut(),
+            mTile: std::ptr::null_mut(),
+            mPlayer: std::ptr::null_mut(),
+            mTileX: 0,
+            mTileY: 0,
+            mUnitID: 0,
+            mIsQueuedForDelete: false,
+            mIsEditorSelected: false,
+            mIsNodeFreed: false,
+            mIsValid: false,
+            mObjectKind: EeUnitsObjectKind { mValue: 0 },
+            mInUnitStore: false,
+        }
     }
 }
 
@@ -421,8 +435,15 @@ pub(crate) unsafe fn bool_byte(field: *const bool) -> u8 {
 
 impl Default for EeUnitsUnitFields {
     fn default() -> Self {
-        // SAFETY: every field is a number, a bool or a raw pointer: all zero is each one's default
-        unsafe { std::mem::zeroed() }
+        Self {
+            mResourceType: 0,
+            mHitPoints: 0,
+            mResourceAmount: 0,
+            mHiddenFlags: 0,
+            mUnitClass: std::ptr::null_mut(),
+            mComplexUnit: std::ptr::null_mut(),
+            mStats: std::ptr::null_mut(),
+        }
     }
 }
 
