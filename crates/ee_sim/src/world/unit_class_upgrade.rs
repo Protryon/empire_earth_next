@@ -37,8 +37,7 @@ const _: () = {
 impl UnitClassUpgrade {
     /// Allocates a fresh `UnitClassUpgrade` for `unit_class` with all improvement levels at 1.
     pub fn new(unit_class: *mut EeCxxUnitClass) -> Box<Self> {
-        let mut links = EeUnitsUnitClassUpgradeLinks::default();
-        links.mUnitClass = unit_class;
+        let links = EeUnitsUnitClassUpgradeLinks { mUnitClass: unit_class, ..Default::default() };
         Box::new(Self {
             links,
             fields: EeUnitsUnitClassUpgradeFields::default(),

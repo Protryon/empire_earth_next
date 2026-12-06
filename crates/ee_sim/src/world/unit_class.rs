@@ -263,7 +263,8 @@ impl Drop for UnitClass {
 #[derive(Default, Debug)]
 pub struct UnitClassTable {
     slots: Vec<Option<Box<UnitClass>>>,
-    /// Newly allocated classes awaiting `register` during `CreateUnitClasses`.
+    /// Newly allocated classes awaiting `register` during `CreateUnitClasses` (boxed for address stability).
+    #[allow(clippy::vec_box)]
     pending: Vec<Box<UnitClass>>,
     /// Registered class ids sorted by name (`EEUnitClass::sUnitTypes`).
     sorted_types: Vec<ClassId>,
