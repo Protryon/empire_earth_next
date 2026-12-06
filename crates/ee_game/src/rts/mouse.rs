@@ -273,7 +273,7 @@ unsafe fn load_pack_pointer_named<C: MouseCpp>(
     d.height = height;
     let mut full: *mut c_void = core::ptr::null_mut();
     if result == OK {
-        result = c.screen_create_surface(screen, &d as *const _ as *const c_void, &mut full);
+        result = c.screen_create_surface(screen, core::ptr::from_ref(&d).cast::<c_void>(), &mut full);
     }
     if result == OK {
         result = c.surf_load_png(full as usize, found);
@@ -285,7 +285,7 @@ unsafe fn load_pack_pointer_named<C: MouseCpp>(
         d.width = width >> drop;
         d.height = height >> drop;
         surface = core::ptr::null_mut();
-        result = c.screen_create_surface(screen, &d as *const _ as *const c_void, &mut surface);
+        result = c.screen_create_surface(screen, core::ptr::from_ref(&d).cast::<c_void>(), &mut surface);
         if result == OK {
             // GERectangle's storage order: bottom, left, right, top
             let mut source = [height as f32, 0.0, width as f32, 0.0];
@@ -361,7 +361,7 @@ pub unsafe fn load_pointer<C: MouseCpp>(
             *slot = core::ptr::null_mut();
         }
         if (*slot).is_null() {
-            c.screen_create_surface(screen, &d as *const _ as *const c_void, slot);
+            c.screen_create_surface(screen, core::ptr::from_ref(&d).cast::<c_void>(), slot);
         }
     }
     let mut found = 0usize;
@@ -406,7 +406,7 @@ pub unsafe fn load<C: MouseCpp>(
         for (index, line) in [(24, 349), (25, 356)] {
             let slot = c.slot(mouse, index);
             if unsafe { (*slot).is_null() } {
-                result = c.screen_create_surface(screen, &d as *const _ as *const c_void, slot);
+                result = c.screen_create_surface(screen, core::ptr::from_ref(&d).cast::<c_void>(), slot);
                 verify(result == OK, line, b"theResult == keseOK");
             }
         }

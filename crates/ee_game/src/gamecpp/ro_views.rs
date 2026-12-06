@@ -587,7 +587,6 @@ pub fn rc_fill(picked_unit: P, yaw: f32, fighting: f32, frame: u32, ambient: boo
 // ---- EEEffect's storm bounds (EEEffectHost.cpp)
 
 /// A `U2DRectangle<long>` as the C++ stores it: bottom, left, right, top.
-#[repr(C)]
 pub struct EeGameCppTileBounds {
     bottom: i32,
     left: i32,

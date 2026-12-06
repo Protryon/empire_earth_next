@@ -26,7 +26,6 @@ pub const FORM_EDITORS: u32 = 9;
 
 /// The screen events the driver clicks (EE_SCREENS_*, rust/game/screens.h), passed in by the C++ (the codes are
 /// ee_screens' own).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeSimDriverEvents {
     pub sp_load_game: u32,
@@ -426,7 +425,7 @@ impl Driver {
         let wall = lock(&self.times).game.map_or(0.0, |g| g.elapsed().as_secs_f64());
         let mut s = Sample { game_ms: p.game_ms, pt: p.pt, wall, players: Vec::new() };
         // SAFETY: the caller holds the world (the physics thread inside its after-tick, or the read lock)
-        let t = unsafe { ee_sim::world::WorldRead::begin() };
+        let t = crate::gamecpp::records::world_read();
         let Some(w) = ee_sim::world::WorldView::global(&t) else { return s };
         let count = w.num_players() as usize;
         let current = w.current_player_index();
@@ -564,7 +563,7 @@ impl Driver {
             self.game.dump_state(&path);
         }
         // SAFETY: the physics thread holds the world for write during its after-tick
-        let t = unsafe { ee_sim::world::WorldRead::begin() };
+        let t = crate::gamecpp::records::world_read();
         let world = ee_sim::world::WorldView::global(&t);
         let count = world.as_ref().map_or(0, |w| w.num_players() as usize);
         let current = world.as_ref().map_or(-1, |w| w.current_player_index());
@@ -1214,7 +1213,7 @@ impl Driver {
     /// The world's player count and map (the views; no lock: the driver polls).
     fn world_ready(&self, loaded: bool, expected: usize) -> bool {
         // SAFETY: a poll of two members between frames (the C++ driver read them unlocked as well)
-        let t = unsafe { ee_sim::world::WorldRead::begin() };
+        let t = crate::gamecpp::records::world_read();
         let Some(w) = ee_sim::world::WorldView::global(&t) else { return false };
         let n = w.num_players() as usize;
         (if loaded { n > 1 } else { n == expected }) && w.map().is_some()
@@ -1270,7 +1269,7 @@ impl Driver {
         self.game.lock(EE_SIM_DRIVER_WRITE_LOCK);
         let (count, current) = {
             // SAFETY: the driver holds the world's write lock
-            let t = unsafe { ee_sim::world::WorldRead::begin() };
+            let t = crate::gamecpp::records::world_read();
             let w = ee_sim::world::WorldView::global(&t);
             let count = w.as_ref().map_or(0, |w| w.num_players() as usize);
             let current = w.as_ref().map_or(-1, |w| w.current_player_index());

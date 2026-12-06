@@ -29,7 +29,7 @@ use ee_sim::units::cu_more::EE_UNITS_CUM_DO_PLACE_ON_GROUND;
 use ee_sim::units::player_save::EeUnitsPlayerSaveIo;
 use ee_sim::units::uu_ffi::ee_units_uu_get_tiles_near_point;
 use ee_sim::world::map_fields::{EeMapTileRun, EeUnitsMapFields, EeUnitsRtsMapFields};
-use ee_sim::world::view::{MapView, PlayerView, UnitView, WorldRead, WorldView};
+use ee_sim::world::view::{MapView, PlayerView, UnitView, WorldView};
 
 use crate::app::world_capture::{ee_app_capture_map_checksum, ee_app_capture_slope};
 use crate::sight_capture::ee_app_sight_record;
@@ -75,48 +75,48 @@ fn free_unit_regions(m: P) {
 /// `gWorld.mMap` (0 before the world has one), from the world views.
 pub(crate) fn world_map() -> P {
     // SAFETY: a read of the world's member (the C++'s read of it, from whichever thread read it)
-    let t = unsafe { WorldRead::begin() };
+    let t = crate::gamecpp::records::world_read();
     WorldView::global(&t).and_then(|w| w.map()).map_or(0, |m| m.handle() as P)
 }
 
 /// `gWorld.mNumPlayers`.
 pub(crate) fn num_players() -> i64 {
     // SAFETY: as above
-    let t = unsafe { WorldRead::begin() };
+    let t = crate::gamecpp::records::world_read();
     WorldView::global(&t).map_or(0, |w| w.num_players() as i64)
 }
 
 /// `gWorld.mPlayers[gWorld.mCurrentPlayer]` (0: none).
 pub(crate) fn local_player() -> P {
     // SAFETY: as above
-    let t = unsafe { WorldRead::begin() };
+    let t = crate::gamecpp::records::world_read();
     WorldView::global(&t).and_then(|w| w.current_player()).map_or(0, |p| p.handle() as P)
 }
 
 /// The player `player`'s `mSharedLOS`.
 pub(crate) fn shared_los(player: P) -> bool {
     // SAFETY: a live player
-    let t = unsafe { WorldRead::begin() };
+    let t = crate::gamecpp::records::world_read();
     unsafe { PlayerView::of(&t, player as u64) }.is_some_and(|p| p.shared_los())
 }
 
 /// The map `m`'s records (`static_cast<EeUnitsRtsMapFields*>`, `<EeUnitsMapFields*>`).
 pub(crate) fn map_rts(m: P) -> *mut EeUnitsRtsMapFields {
     // SAFETY: a live map
-    let t = unsafe { WorldRead::begin() };
+    let t = crate::gamecpp::records::world_read();
     unsafe { MapView::of(&t, m as u64) }.map_or(std::ptr::null_mut(), |v| v.rts().ptr() as *mut EeUnitsRtsMapFields)
 }
 
 pub(crate) fn map_fields(m: P) -> *mut EeUnitsMapFields {
     // SAFETY: as above
-    let t = unsafe { WorldRead::begin() };
+    let t = crate::gamecpp::records::world_read();
     unsafe { MapView::of(&t, m as u64) }.map_or(std::ptr::null_mut(), |v| v.fields().ptr() as *mut EeUnitsMapFields)
 }
 
 /// The map `m`'s `GetTile((unsigned long)x, (unsigned long)y)` (0: off the map).
 pub(crate) fn map_tile(m: P, x: i64, y: i64) -> P {
     // SAFETY: as above
-    let t = unsafe { WorldRead::begin() };
+    let t = crate::gamecpp::records::world_read();
     unsafe { MapView::of(&t, m as u64) }
         .and_then(|v| v.tile(x as u32 as i64, y as u32 as i64))
         .map_or(0, |k| k.handle() as P)
@@ -125,7 +125,7 @@ pub(crate) fn map_tile(m: P, x: i64, y: i64) -> P {
 /// The unit `unit`'s `GetUnitClass()` (0: none).
 pub(crate) fn unit_class(unit: P) -> P {
     // SAFETY: a live unit
-    let t = unsafe { WorldRead::begin() };
+    let t = crate::gamecpp::records::world_read();
     unsafe { UnitView::of(&t, unit as u64) }.and_then(|u| u.class()).map_or(0, |k| k.handle() as P)
 }
 
@@ -177,7 +177,7 @@ pub(crate) fn tile_set_terrain_type(t: P, kind: i32) {
 /// The tile `t`'s `GetVisibility(player)`.
 pub(crate) fn tile_visibility(t: P, player: usize) -> u32 {
     // SAFETY: a live tile
-    let r = unsafe { WorldRead::begin() };
+    let r = crate::gamecpp::records::world_read();
     unsafe { ee_sim::world::view::TileView::of(&r, t as u64) }.map_or(0, |k| k.visibility(player) as u32)
 }
 
@@ -413,7 +413,9 @@ pub fn ee_gamecpp_map_destroy(map: *mut c_void) {
 
 /// EEMap::CreateTile: the next reserved tile at the height.
 pub fn ee_gamecpp_map_create_tile(map: *mut c_void, height: f32) -> *mut c_void {
-    map_mut(map as P).take_next_tile(height).map_or(std::ptr::null_mut(), |(_, h)| h as usize as *mut c_void)
+    map_mut(map as P)
+        .take_next_tile(height)
+        .map_or(std::ptr::null_mut(), |(_, h)| core::ptr::with_exposed_provenance_mut::<c_void>(h as usize))
 }
 
 /// EEMap::ReserveTiles: the tiles and cleared per-tile visibility words, the old ones dropped.

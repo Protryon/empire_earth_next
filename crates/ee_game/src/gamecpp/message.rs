@@ -54,7 +54,7 @@ use ee_sim::units::player_econ::{
 };
 use ee_sim::units::player_rest::game::ee_units_player_rest;
 use ee_sim::units::player_rest::EE_UNITS_PLAYER_REST_SET_GAME_RESULT;
-use ee_sim::world::view::{PlayerView, WorldRead};
+use ee_sim::world::view::PlayerView;
 
 // ---- the constants the bodies pass (EEMessage.cpp static_asserts them)
 /// `kGraphicEffectCommandConfirmationMove`, `...Attack`, `...GatherOther`, `kGraphicEffectDisbandUnitEmitter`.
@@ -150,7 +150,7 @@ fn group_set_formation(g: P, formation: P) {
 /// A player's `mSelectedGroup` (an `EESelectedGroup*`), read through the world view.
 pub(crate) fn selected_group(pl: P) -> P {
     // SAFETY: the world's thread; `pl` a live player
-    let token = unsafe { WorldRead::begin() };
+    let token = crate::gamecpp::records::world_read();
     // SAFETY: as above
     unsafe { PlayerView::of(&token, pl as u64) }.map_or(0, |v| v.selected_group_handle() as P)
 }
@@ -158,7 +158,7 @@ pub(crate) fn selected_group(pl: P) -> P {
 /// A player's `mViewedUnit` (an `RTSUnit*`), read through the world view.
 fn viewed_unit(pl: P) -> u64 {
     // SAFETY: the world's thread; `pl` a live player
-    let token = unsafe { WorldRead::begin() };
+    let token = crate::gamecpp::records::world_read();
     // SAFETY: as above
     unsafe { PlayerView::of(&token, pl as u64) }.map_or(0, |v| v.viewed_unit_handle())
 }
@@ -185,7 +185,7 @@ pub(super) fn cu(what: i32, u: P, a: i64) -> i64 {
 /// A complex unit's cargo (`mCargo`: the world view's).
 fn cargo(u: P) -> Vec<u64> {
     // SAFETY: the world's thread; `u` a live complex unit
-    let token = unsafe { WorldRead::begin() };
+    let token = crate::gamecpp::records::world_read();
     let v = crate::gamecpp::records::arena_unit_view(&token, u as u64).expect("a unit");
     (0..v.cargo_len()).map(|i| v.cargo_handle(i)).collect()
 }
@@ -432,7 +432,7 @@ fn civ_upgrades(m: P) -> Vec<u32> {
     let mut v = vec![0u32; size / std::mem::size_of::<u32>()];
     if !v.is_empty() {
         // SAFETY: the record's list bytes, at least v's
-        unsafe { std::ptr::copy_nonoverlapping(bytes, v.as_mut_ptr() as *mut u8, v.len() * 4) };
+        unsafe { std::ptr::copy_nonoverlapping(bytes, v.as_mut_ptr().cast::<u8>(), v.len() * 4) };
     }
     v
 }
@@ -503,7 +503,7 @@ impl ee_sim::tech::civ_file::CivFileHost for CivRequest {
             EE_TECH_CIVF_OP_GRANT => {
                 use super::mrecord::{new_record, EeGamecppMrValue as V};
                 let list = V {
-                    list: self.upgrades.as_ptr() as *const u8,
+                    list: self.upgrades.as_ptr().cast::<u8>(),
                     list_count: self.upgrades.len(),
                     list_element: std::mem::size_of::<u32>(),
                     ..V::integer(0)
@@ -548,7 +548,7 @@ impl ee_sim::tech::civ_file::CivFileHost for CivRequest {
                 unsafe {
                     ee_base::ustring::ee_uwstring_assign_text(
                         scratch(S::kScratchCFText),
-                        text.as_ptr() as *const std::ffi::c_char,
+                        text.as_ptr().cast::<std::ffi::c_char>(),
                     )
                 };
                 Ffi.civf_chat_type();

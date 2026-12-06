@@ -18,7 +18,7 @@ use std::os::raw::c_char;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::Mutex;
 
-use ee_sim::world::{PlayerView, UnitView, WorldRead, WorldView};
+use ee_sim::world::{PlayerView, UnitView, WorldView};
 
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::P;
@@ -241,7 +241,7 @@ fn open(l: &mut Log) {
     }
     l.next_sample = 0;
     // SAFETY: the physics thread reads the world it steps
-    let t = unsafe { WorldRead::begin() };
+    let t = crate::gamecpp::records::world_read();
     let Some(world) = WorldView::global(&t) else { return };
     let lobby = crate::gamecpp::records::lobby_options_ptr();
     // SAFETY: the lobby options' plain members, copied
@@ -267,8 +267,10 @@ fn open(l: &mut Log) {
         };
         // what it plays (EECPEngineName: its AI's id, "none" for a seat without one)
         let engine = if ai != 0 {
-            String::from_utf8_lossy(&ee_sim::ai::next_game::engine_name(ai as usize as *mut std::ffi::c_void))
-                .into_owned()
+            String::from_utf8_lossy(&ee_sim::ai::next_game::engine_name(core::ptr::with_exposed_provenance_mut::<
+                std::ffi::c_void,
+            >(ai as usize)))
+            .into_owned()
         } else {
             "-".to_string()
         };
@@ -483,7 +485,7 @@ pub fn ee_game_log_tick(time: u32) {
         return;
     }
     // SAFETY: the physics thread reads the world it steps
-    let t = unsafe { WorldRead::begin() };
+    let t = crate::gamecpp::records::world_read();
     let Some(world) = WorldView::global(&t) else { return };
     for i in 1..(world.num_players() as usize).min(EE_GAME_LOG_MAX_PLAYERS) {
         let e = world.player(i).map_or(-1, |p| epoch_of(&p));
@@ -566,7 +568,7 @@ pub extern "C" fn ee_game_log_unit_lost(player: u64, unit: u64) {
         return;
     }
     // SAFETY: the caller's live player and unit (the physics thread)
-    let t = unsafe { WorldRead::begin() };
+    let t = crate::gamecpp::records::world_read();
     // SAFETY: as above
     let (Some(p), Some(u)) = (unsafe { PlayerView::of(&t, player) }, unsafe { UnitView::of(&t, unit) }) else {
         return;

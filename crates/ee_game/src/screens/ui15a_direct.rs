@@ -123,7 +123,7 @@ impl TempStr {
         z.push(0);
         let mut s = EeFsString::blank();
         // SAFETY: a blank string record and a NUL-terminated C string
-        unsafe { ee_ustring_init_text(s.us(), z.as_ptr() as *const c_char) };
+        unsafe { ee_ustring_init_text(s.us(), z.as_ptr().cast::<c_char>()) };
         TempStr(s)
     }
 }
@@ -181,7 +181,7 @@ pub(crate) fn cem_load(file: EeScreensShimText) -> u32 {
     let c = str_direct::shim_c_text(file);
     let err = str_direct::scratch_handle(S::kScratchCampaignEditorKept).cast();
     // SAFETY: live campaign, NUL-terminated path, live UWideString error handle
-    unsafe { crate::campaign::ee_campaign_load(cem_campaign(), c.as_ptr() as *const c_char, err, true) as u32 }
+    unsafe { crate::campaign::ee_campaign_load(cem_campaign(), c.as_ptr().cast::<c_char>(), err, true) as u32 }
 }
 
 /// `CEC.Save(kScratchCampaignEditorKept)`.
@@ -334,8 +334,8 @@ pub(crate) fn load_sound(file: EeScreensShimText, sample: EeScreensShimULongOut,
     let mut s = EeUStringObj::with_capacity(0);
     // SAFETY: temporary UString, C string, caller's out pointers
     unsafe {
-        ee_ustring_assign_text(s.us(), c.as_ptr() as *const c_char);
-        startup::ee_gamecpp_startup_load_sound(&s as *const EeUStringObj as *const c_void, 0x31, sample.0, id.0, 0);
+        ee_ustring_assign_text(s.us(), c.as_ptr().cast::<c_char>());
+        startup::ee_gamecpp_startup_load_sound(core::ptr::from_ref(&s).cast(), 0x31, sample.0, id.0, 0);
         s.free();
     }
 }
@@ -527,7 +527,7 @@ pub(crate) fn intro_media_from_header(header: usize) {
 pub(crate) fn parse_cheat(text: EeScreensShimText, code: EeScreensShimLongOut, parameter: EeScreensShimLongOut) {
     let c = str_direct::shim_c_text(text);
     // SAFETY: live cheats table, C string, caller's out longs
-    unsafe { cheats::ee_gamecpp_cheats_parse(cheats::game_cheats(), c.as_ptr() as *const c_char, code.0, parameter.0) };
+    unsafe { cheats::ee_gamecpp_cheats_parse(cheats::game_cheats(), c.as_ptr().cast::<c_char>(), code.0, parameter.0) };
 }
 
 /// `gUserInterface->PostLoadSavedGame(*spec)`.
@@ -549,7 +549,7 @@ pub(crate) fn campaign_load(file: EeScreensShimText) -> bool {
     let c = str_direct::shim_c_text(file);
     let err = str_direct::scratch_handle(S::kScratchCampaignError).cast();
     // SAFETY: live campaign manager, C string, live scratch error handle
-    unsafe { crate::campaign::ee_campaign_load((*m).mCampaign, c.as_ptr() as *const c_char, err, false) }
+    unsafe { crate::campaign::ee_campaign_load((*m).mCampaign, c.as_ptr().cast::<c_char>(), err, false) }
 }
 
 /// `gCommunications->ProcessLocalUserInput(EENewNEMRecord(kNetMessageClientConnectionRequest, {false, gBinaryChecksum}, {gGameVersion, EEShimText(name)}), kSlotNone)`.
@@ -635,7 +635,7 @@ pub(crate) fn texture_load(name: EeScreensShimText, description: usize) -> usize
     let tm_ptr = get!(gTextureManager) as *const *mut EeGeTextureManager;
     // SAFETY: live `gTextureManager` (its first member is `mRust`), C string, live description
     unsafe {
-        ee_ge_texman_load(*tm_ptr, c.as_ptr() as *const c_char, description as *const EeGeTextureDescription) as usize
+        ee_ge_texman_load(*tm_ptr, c.as_ptr().cast::<c_char>(), description as *const EeGeTextureDescription) as usize
     }
 }
 
@@ -792,10 +792,7 @@ pub(crate) fn sc_mg_entity_group(form: usize, group: u32) {
     let mut o: EeScreensFormCallObjects = unsafe { core::mem::zeroed() };
     o.mForm = form as *mut c_void;
     let mut call = FormCallHead { o, text: wide(), name: wide(), chat: wide() };
-    main_form_ffi::ee_screens_main_form_entity_group(
-        &mut call as *mut FormCallHead as *mut c_void,
-        group as i32 as i64,
-    );
+    main_form_ffi::ee_screens_main_form_entity_group(core::ptr::from_mut(&mut call).cast(), group as i32 as i64);
     // SAFETY: temporary strings made above
     unsafe {
         ee_uwstring_delete(call.text.rec);
@@ -919,7 +916,7 @@ pub(crate) fn tt_engine_ai_name(ai: usize, out: EeScreensShimOut) {
     };
     let mut z: Vec<u8> = bytes.iter().copied().take_while(|&b| b != 0).collect();
     z.push(0);
-    str_direct::out_wide_of_text(out, z.as_ptr() as *const c_char);
+    str_direct::out_wide_of_text(out, z.as_ptr().cast::<c_char>());
 }
 
 #[repr(C)]
@@ -935,9 +932,7 @@ pub(crate) fn rc_start_editor(manager: usize) {
         o: EeScreensManagerCallObjects { mManager: manager as *mut c_void, mMouse: core::ptr::null() },
         names: [wide(), wide()],
     };
-    crate::screens::ui_manager_ffi::ee_screens_ui_manager_start_editor(
-        &mut call as *mut ManagerCallHead as *mut c_void,
-    );
+    crate::screens::ui_manager_ffi::ee_screens_ui_manager_start_editor(core::ptr::from_mut(&mut call).cast());
     // SAFETY: temporary strings made above
     unsafe {
         ee_uwstring_delete(call.names[0].rec);
@@ -1069,7 +1064,7 @@ pub(crate) fn hud_op(ctl: Cpp, op: u32, a: i64, f: &[f32]) -> Option<i64> {
         EE_SCREENS_HC_UPDATE_MOUSE => {
             let p = Ge2DPoint { x: f[0], y: f[1] };
             // SAFETY: live control and point
-            unsafe { sys::ee_ui_control_update_mouse(ctl, (&p as *const Ge2DPoint).cast()) as i64 }
+            unsafe { sys::ee_ui_control_update_mouse(ctl, core::ptr::from_ref(&p).cast()) as i64 }
         }
         EE_SCREENS_CU_ROTATE => {
             let act =
@@ -1365,7 +1360,7 @@ pub(crate) fn ib_icon_face(p: usize, button: usize, left: f32, top: f32, right: 
         button as *mut c_void,
         true,
         bmp as *mut c_void,
-        (&rect as *const ee_base::math::types::GeRectangle).cast(),
+        core::ptr::from_ref(&rect).cast(),
         screen_index(),
     );
 }
@@ -1428,7 +1423,7 @@ pub(crate) fn button_set_face(button: usize, bitmap: usize, control: usize) {
         button as *mut c_void,
         true,
         bitmap as *mut c_void,
-        (&rect as *const ee_ui::rect::UiRect).cast(),
+        core::ptr::from_ref(&rect).cast(),
         screen_index(),
     );
 }
@@ -1625,7 +1620,7 @@ pub(crate) fn table_create_bitmap(
         let bmp = sys::ee_ui_table_create_bitmap(
             manager as *mut c_void,
             (rect as *const ee_base::math::types::GeRectangle).cast(),
-            (&s as *const EeUStringObj).cast(),
+            core::ptr::from_ref(&s).cast(),
             alpha,
             (tex_rect as *const ee_ui::rect::UiRect).cast(),
         ) as usize;
@@ -1810,7 +1805,7 @@ pub(crate) fn upx_upgrade(call: usize, a: i64, b: i64) {
         let fields = rec::<crate::screens::game_actions::EeScreensGaFields>(action, Rec::Action);
         crate::screens::game_actions_ffi::ee_screens_ga_upgrade_begin(
             fields,
-            a as usize as *mut c_void,
+            core::ptr::with_exposed_provenance_mut::<c_void>(a as usize),
             attr as i32,
             b != 0,
             !se,
@@ -1932,7 +1927,7 @@ pub(crate) fn su_point_at(ctl: usize) {
     let (x, y) = crate::screens::uit_direct::sh_form_mouse(crate::screens::uit_direct::sh_control_form(ctl));
     let p = Ge2DPoint { x, y };
     crate::gamecpp::utilities::ee_gamecpp_point_unit_or_tile(
-        (&p as *const Ge2DPoint).cast(),
+        core::ptr::from_ref(&p).cast(),
         plain::<*mut c_void>(S::kScratchShimTile),
         plain::<Ge3DPoint>(S::kScratchUHPoint).cast(),
         false,
@@ -1955,7 +1950,7 @@ pub(crate) fn uh_class_name(index: i32, name: EeScreensShimOut) {
 pub(crate) fn uh_point(x: f32, y: f32) -> bool {
     let p = Ge2DPoint { x, y };
     crate::gamecpp::utilities::ee_gamecpp_point_unit_or_tile(
-        (&p as *const Ge2DPoint).cast(),
+        core::ptr::from_ref(&p).cast(),
         plain::<*mut c_void>(S::kScratchShimTile),
         plain::<Ge3DPoint>(S::kScratchUHPoint).cast(),
         true,
@@ -2104,7 +2099,7 @@ fn with_form_call(form: *mut c_void, init: impl FnOnce(&mut EeScreensFormCallObj
             name: EeUWideStringObj { rec: ee_uwstring_new() },
             chat: EeUWideStringObj { rec: ee_uwstring_new() },
         };
-        f((&mut head as *mut FormCallHead).cast());
+        f(core::ptr::from_mut(&mut head).cast());
         ee_uwstring_delete(head.chat.rec);
         ee_uwstring_delete(head.name.rec);
         ee_uwstring_delete(head.text.rec);
@@ -2203,7 +2198,7 @@ pub(crate) fn gate_preview(x: f32, y: f32, direction: EeScreensShimLongOut) {
         sys::ee_units_ghost_body(
             ee_sim::units::ghost_body::EE_UNITS_GHOST_DO_PREVIEW_GATE,
             core::ptr::null_mut(),
-            (&p as *const Ge2DPoint).cast(),
+            core::ptr::from_ref(&p).cast(),
             direction.0,
         );
     }
@@ -2240,7 +2235,7 @@ pub(crate) fn mf_gate_update(call: usize) {
 pub(crate) fn mouse_tile(x: EeScreensShimLongOut, y: EeScreensShimLongOut) {
     let pos = r::g_mouse_rts().mPosition;
     crate::gamecpp::utilities::ee_gamecpp_point_tile_xy(
-        (&pos as *const Ge2DPoint).cast(),
+        core::ptr::from_ref(&pos).cast(),
         plain::<*mut c_void>(S::kScratchShimTile),
         x.0,
         y.0,
@@ -2255,7 +2250,7 @@ pub(crate) fn gate_preview_at_mouse(direction: EeScreensShimLongOut) {
         sys::ee_units_ghost_body(
             ee_sim::units::ghost_body::EE_UNITS_GHOST_DO_PREVIEW_GATE,
             core::ptr::null_mut(),
-            (&pos as *const Ge2DPoint).cast(),
+            core::ptr::from_ref(&pos).cast(),
             direction.0,
         );
     }
@@ -2273,7 +2268,7 @@ pub(crate) fn mf_info_set_face(call: usize, bitmap: usize, portrait: usize) {
         button.cast(),
         true,
         bitmap as *mut c_void,
-        (&rect as *const ee_ui::rect::UiRect).cast(),
+        core::ptr::from_ref(&rect).cast(),
         scr as u32,
     );
 }
@@ -2307,7 +2302,7 @@ pub(crate) fn mf_info_load_sound(call: usize, sample: EeScreensShimULongOut, len
     let name = TempStr::of(&joined);
     // SAFETY: temporary `UString` and caller's out pointers
     unsafe {
-        startup::ee_gamecpp_startup_load_sound((&name.0 as *const EeFsString).cast(), 0x31, sample.0, length.0, 1);
+        startup::ee_gamecpp_startup_load_sound(core::ptr::from_ref(&name.0).cast(), 0x31, sample.0, length.0, 1);
     }
 }
 
@@ -2424,7 +2419,7 @@ pub(crate) fn mf_preview_placement_mouse() {
         sys::ee_units_ghost_body(
             ee_sim::units::ghost_body::EE_UNITS_GHOST_DO_PREVIEW_PLACEMENT,
             core::ptr::null_mut(),
-            (&pos as *const Ge2DPoint).cast(),
+            core::ptr::from_ref(&pos).cast(),
             core::ptr::null_mut(),
         );
     }
@@ -2436,7 +2431,7 @@ pub(crate) fn mf_population_limit() -> i64 {
     // SAFETY: live current player
     unsafe {
         sys::ee_units_player_virtual(
-            (&refs as *const ee_sim::units::player::EeUnitsPlayerRefs).cast(),
+            core::ptr::from_ref(&refs).cast(),
             ee_sim::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT,
             core::ptr::null_mut(),
             0,
@@ -2515,7 +2510,7 @@ pub(crate) fn mf_text_time(call: usize) {
     let phys = get!(gPhysics) as *mut c_void;
     // SAFETY: live `gPhysics` and stack buffer
     unsafe {
-        crate::physics::ee_physics_time_string(phys, buf.as_mut_ptr() as *mut c_char, buf.len());
+        crate::physics::ee_physics_time_string(phys, buf.as_mut_ptr().cast::<c_char>(), buf.len());
         let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
         crate::screens::hud_direct::wide_assign(&mut fc(call).text, &buf[..len]);
     }
@@ -2583,7 +2578,7 @@ pub(crate) fn mf_bg_texture(call: usize, background: i64, texture: i64) {
 pub(crate) fn md_point(call: usize, x: f32, y: f32) -> bool {
     let p = Ge2DPoint { x, y };
     crate::gamecpp::utilities::ee_gamecpp_point_unit_or_tile(
-        (&p as *const Ge2DPoint).cast(),
+        core::ptr::from_ref(&p).cast(),
         &mut fc(call).o.mTile,
         plain::<Ge3DPoint>(S::kScratchMFPoint).cast(),
         true,
@@ -2599,7 +2594,7 @@ pub(crate) fn md_point_xy(
 ) -> bool {
     let p = Ge2DPoint { x, y };
     crate::gamecpp::utilities::ee_gamecpp_point_tile_xy(
-        (&p as *const Ge2DPoint).cast(),
+        core::ptr::from_ref(&p).cast(),
         &mut fc(call).o.mTile,
         tile_x.0,
         tile_y.0,
@@ -2634,18 +2629,18 @@ pub(crate) fn md_can_convert(call: usize, unit: i64) -> bool {
 
 pub(crate) fn md_order_at_picked(call: usize, x: f32, y: f32) {
     let p = Ge2DPoint { x, y };
-    crate::gamecpp::utilities::ee_gamecpp_order_at_cursor((&p as *const Ge2DPoint).cast(), fc(call).o.mPicked);
+    crate::gamecpp::utilities::ee_gamecpp_order_at_cursor(core::ptr::from_ref(&p).cast(), fc(call).o.mPicked);
 }
 
 pub(crate) fn md_order_at_complex(call: usize, x: f32, y: f32) {
     let p = Ge2DPoint { x, y };
     let cx = r::un(fc(call).o.mPicked as usize).mComplexUnit;
-    crate::gamecpp::utilities::ee_gamecpp_order_at_cursor((&p as *const Ge2DPoint).cast(), cx.cast());
+    crate::gamecpp::utilities::ee_gamecpp_order_at_cursor(core::ptr::from_ref(&p).cast(), cx.cast());
 }
 
 pub(crate) fn md_calamity_effect(call: usize, x: f32, y: f32, z: f32) {
     let p = Ge3DPoint { x, y, z };
-    crate::gamecpp::utilities::ee_gamecpp_make_click_effect((&p as *const Ge3DPoint).cast(), fc(call).o.mPicked);
+    crate::gamecpp::utilities::ee_gamecpp_make_click_effect(core::ptr::from_ref(&p).cast(), fc(call).o.mPicked);
 }
 
 pub(crate) fn md_preview(call: usize) {
@@ -2656,7 +2651,7 @@ pub(crate) fn md_preview(call: usize) {
         sys::ee_units_ghost_body(
             ee_sim::units::ghost_body::EE_UNITS_GHOST_DO_PREVIEW_PLACEMENT,
             core::ptr::null_mut(),
-            (&p as *const Ge2DPoint).cast(),
+            core::ptr::from_ref(&p).cast(),
             core::ptr::null_mut(),
         );
     }
@@ -2757,7 +2752,7 @@ fn with_box_call(box_: *mut c_void, unit: *mut c_void, complex: *mut c_void, f: 
         // SAFETY: zeroed texture description
         description: unsafe { core::mem::zeroed() },
     };
-    f((&mut call as *mut BoxCallFull).cast());
+    f(core::ptr::from_mut(&mut call).cast());
     // SAFETY: fresh string created above
     unsafe { ee_uwstring_delete(call.head.text.rec) };
 }
@@ -3141,7 +3136,7 @@ fn sbt_object_icon(call: usize, face: bool) {
         obj,
         face,
         icon,
-        (&rect as *const ee_ui::rect::UiRect).cast(),
+        core::ptr::from_ref(&rect).cast(),
         scr as u32,
     );
 }
@@ -3296,7 +3291,7 @@ pub(crate) fn um_load_database(manager: usize) {
     // SAFETY: live UIManager, gDataPath, and temporary UString
     unsafe {
         ee_ustring_init_text(empty.rec, c"".as_ptr());
-        sys::ee_ui_manager_load_database(manager as *mut c_void, path, (&empty as *const EeUStringObj).cast());
+        sys::ee_ui_manager_load_database(manager as *mut c_void, path, core::ptr::from_ref(&empty).cast());
         empty.free();
     }
 }
@@ -3627,10 +3622,10 @@ pub(crate) fn ug_save_scenario() -> i64 {
     unsafe {
         ee_ustring_init_text(dir.rec, c"data\\Scenarios\\".as_ptr());
         let r = crate::gamecpp::persist_save::ee_gamecpp_ps_save_game(
-            (&name as *const EeUStringObj).cast(),
+            core::ptr::from_ref(&name).cast(),
             ee_base::time::ee_time_get() as u32,
             true,
-            (&dir as *const EeUStringObj).cast(),
+            core::ptr::from_ref(&dir).cast(),
         ) as i64;
         dir.free();
         name.free();
@@ -3687,10 +3682,10 @@ pub(crate) fn ug_load_scendefault() -> i64 {
     unsafe {
         ee_ustring_init_text(dir.rec, c"data\\Scenarios\\".as_ptr());
         let r = crate::gamecpp::persist_save::ee_gamecpp_ps_load_from_directory(
-            (&name as *const EeUStringObj).cast(),
+            core::ptr::from_ref(&name).cast(),
             true,
             true,
-            (&dir as *const EeUStringObj).cast(),
+            core::ptr::from_ref(&dir).cast(),
             false,
         ) as i64;
         dir.free();
@@ -3710,7 +3705,7 @@ pub(crate) fn uim_post_load_game() {
 pub(crate) fn uim_capture_event(capture: usize) -> bool {
     let cap = crate::gamecpp::render_to::capture_of(capture);
     // SAFETY: live EEScreenCapture::mCaptureComplete out-slot
-    unsafe { ee_base::ts::ee_ts_event_new((&mut cap.done as *mut *mut c_void).cast(), true) == 0 }
+    unsafe { ee_base::ts::ee_ts_event_new(core::ptr::from_mut(&mut cap.done).cast(), true) == 0 }
 }
 
 /// `UIM_CAP(capture)->mCaptureComplete->Wait(kTSWaitInfinite)`.
@@ -3772,9 +3767,7 @@ pub(crate) fn uim_chat_show(main: usize, entry: usize) {
         if !e.text.is_null() {
             ee_base::ustring::ee_uwstring_assign_text(fc.chat.rec, e.text);
         }
-        crate::screens::main_form_ffi::ee_screens_main_form_chat_line(
-            (&mut fc as *mut crate::screens::hud_direct::FormCallHead).cast(),
-        );
+        crate::screens::main_form_ffi::ee_screens_main_form_chat_line(core::ptr::from_mut(&mut fc).cast());
         ee_uwstring_delete(fc.chat.rec);
         ee_uwstring_delete(fc.name.rec);
         ee_uwstring_delete(fc.text.rec);
@@ -4022,7 +4015,7 @@ pub unsafe extern "C" fn ee_screenscpp_cem_make(at: *mut c_void) {
         *strings.add(2) = ee_base::ustring::ee_uwstring_new_text(c"".as_ptr());
         *strings.add(3) = ee_uwstring_new();
         *strings.add(4) = ee_uwstring_new();
-        *strings.add(5) = ee_base::ustring::ee_uwstring_new_text(dir.as_ptr() as *const c_char);
+        *strings.add(5) = ee_base::ustring::ee_uwstring_new_text(dir.as_ptr().cast::<c_char>());
         *strings.add(6) = ee_uwstring_new();
         *strings.add(7) = ee_base::ustring::ee_uwstring_new_text(c"".as_ptr());
     }
@@ -4048,7 +4041,7 @@ pub unsafe fn ee_screenscpp_open_save_game_file(
         buf.extend_from_slice(name_b);
         buf.push(0);
         let path = ee_render::ge::cppobj::counted(data_path) as *mut EeFsPath;
-        let rec = ee_base::ustring::ee_ustring_new_text(buf.as_ptr() as *const c_char);
+        let rec = ee_base::ustring::ee_ustring_new_text(buf.as_ptr().cast::<c_char>());
         let fs_name = EeFsString { rec };
         let res = ee_fs_path_find_file(path, &fs_name, spec as *mut *mut EeFsSpec, core::ptr::null_mut()) as i32;
         ee_base::ustring::ee_ustring_delete(rec);
@@ -4109,7 +4102,7 @@ fn wide_vec_push_bytes(vec: usize, bytes: &[u8]) {
     c.extend_from_slice(bytes);
     c.push(0);
     // SAFETY: live std::vector<UWideString>* and NUL-terminated string
-    unsafe { sys::ee_campaign_vec_op(3, vec, c.as_ptr() as *const c_char) };
+    unsafe { sys::ee_campaign_vec_op(3, vec, c.as_ptr().cast::<c_char>()) };
 }
 
 fn wide_vec_copy_from(dst: usize, src: usize) {

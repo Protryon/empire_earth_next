@@ -105,7 +105,7 @@ mod win {
     pub fn install(prefix: &str) {
         let leaked: &'static str = Box::leak(prefix.to_string().into_boxed_str());
         PREFIX_LEN.store(leaked.len(), Ordering::SeqCst);
-        PREFIX.store(leaked.as_ptr() as *mut u8, Ordering::SeqCst);
+        PREFIX.store(leaked.as_ptr().cast::<u8>(), Ordering::SeqCst);
         // SAFETY: a handler that lives as long as the process
         unsafe { AddVectoredExceptionHandler(1, Some(handler)) };
     }

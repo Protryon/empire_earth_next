@@ -21,7 +21,7 @@ use crate::screens::game_cpp::{
 
 fn token() -> WorldRead {
     // SAFETY: these calls come from hosts that hold the world (the module's threads)
-    unsafe { WorldRead::begin() }
+    crate::gamecpp::records::world_read()
 }
 
 /// `gWorld.mPlayers[index]` (0: none).
@@ -544,7 +544,7 @@ fn raw_bytes<'a>(t: EeScreensShimText) -> &'a [u8] {
 pub(crate) fn civ_upgrades_message(kind: u8, player: u8, points: i32, upgrades: &[u32], name: usize) -> usize {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
     let list = V {
-        list: upgrades.as_ptr() as *const u8,
+        list: upgrades.as_ptr().cast::<u8>(),
         list_count: upgrades.len(),
         list_element: core::mem::size_of::<u32>(),
         ..V::integer(0)
@@ -892,7 +892,7 @@ pub(crate) fn cbl_text_set(text: usize, value: EeScreensShimText) {
     let mut w = crate::screens::hud_direct::CppWide::from_bytes(&b[..end]);
     // SAFETY: live `GEText` and temporary `UWideString`
     unsafe {
-        ee_render::ge::smallobj::ee_ge_text_set_text(ge_text(text), &w as *const _ as *const c_void);
+        ee_render::ge::smallobj::ee_ge_text_set_text(ge_text(text), core::ptr::from_ref(&w).cast::<c_void>());
         w.free();
     }
 }
@@ -1025,7 +1025,7 @@ pub(crate) fn civh_population_limit(player: i32) -> i64 {
     // SAFETY: live player
     unsafe {
         cb_sys::ee_units_player_virtual(
-            (&refs as *const ee_sim::units::player::EeUnitsPlayerRefs).cast(),
+            core::ptr::from_ref(&refs).cast(),
             ee_sim::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT,
             core::ptr::null_mut(),
             0,

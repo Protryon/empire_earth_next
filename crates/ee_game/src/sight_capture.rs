@@ -13,7 +13,7 @@ use std::ffi::c_void;
 
 use ee_render::ge::tmobj::{ee_ge_tm_is_valid, ee_ge_tm_tile, EeGeTerrainMesh};
 use ee_sim::app::capture;
-use ee_sim::world::{MapView, PlayerView, TileView, WorldRead};
+use ee_sim::world::{MapView, PlayerView, TileView};
 
 use crate::app::map_capture::{tag, Fnv, Payload};
 
@@ -149,7 +149,7 @@ pub unsafe fn ee_app_sight_record(
     // SAFETY: the caller's contract
     let args = unsafe { *(args as *const [f32; 5]) };
     // SAFETY: the caller holds the world
-    let token = unsafe { WorldRead::begin() };
+    let token = crate::gamecpp::records::world_read();
     let Some(map) = (unsafe { MapView::of(&token, map) }) else { return };
     let rect = rect(shape, kind, &args);
     let (hash, tiles, index) = if tile != 0 || kind <= SIGHT_PLAYER_REMOVE_OWN {

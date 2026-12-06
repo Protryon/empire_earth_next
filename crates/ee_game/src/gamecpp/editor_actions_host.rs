@@ -113,7 +113,7 @@ pub fn see_wrap(event: Option<crate::screens::editor_events::SeeEventRef>) -> *m
 /// `ee_screenscpp_sea_new`: allocates an `EESEARust` (`EE_SCREENS_GA_EDITOR_WHOLE`) and begins its `SewAction`.
 /// cbindgen:ignore
 #[allow(unused_variables)]
-pub unsafe extern "C" fn sea_new(kind: u32, obj: *mut c_void, args: *const i32) -> *mut c_void {
+pub unsafe fn sea_new(kind: u32, obj: *mut c_void, args: *const i32) -> *mut c_void {
     #[cfg(not(test))]
     {
         let act =
@@ -141,7 +141,7 @@ pub unsafe extern "C" fn sea_new(kind: u32, obj: *mut c_void, args: *const i32) 
 /// `ee_screenscpp_seax` (was `EESEARust.cpp`).
 /// cbindgen:ignore
 #[allow(unused_variables)]
-pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut i32, f: *mut f32) -> isize {
+pub unsafe fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut i32, f: *mut f32) -> isize {
     use crate::screens::editor_actions::*;
     use crate::screens::editor_place::*;
     use crate::screens::editor_seax::*;
@@ -507,7 +507,7 @@ pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f
                 let tr = SEAX.with(|s| s.borrow().t);
                 ee_sim::units::u12a_small::game::ee_units_cu_set_transformation(
                     cx.cast(),
-                    (&tr as *const GeTransformation).cast(),
+                    core::ptr::from_ref(&tr).cast(),
                     true,
                 );
             }

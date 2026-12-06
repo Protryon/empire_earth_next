@@ -33,7 +33,6 @@ const HEIGHT_EPSILON: f32 = 0.01;
 const SILENCE: f32 = 0.005;
 
 /// The world analyzer's counts (`EEAmbientWorldAnalyzer`, after its vtable), in the class's order.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeAppAmbientCounts {
     pub mNumAirRaiders: i32,
@@ -51,7 +50,6 @@ pub struct EeAppAmbientCounts {
 }
 
 /// `EEAmbientSoundManager`'s plain members (the analyzer, the generator and the sounds stay C++).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeAppAmbientFields {
     /// the day phase: 1 night .. 4 dawn (see [`phase`])
@@ -127,7 +125,6 @@ impl Default for EeAppAmbientSoundFields {
 }
 
 /// The database record's fields `Init` copies (EEAmbientSoundRecord).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeAppAmbientRecord {
     pub sound_id: i32,

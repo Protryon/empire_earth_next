@@ -311,7 +311,7 @@ fn host_settle_tile(map: *mut c_void, x: u32, y: u32, height: f32) {
         (*tile).units().to_vec()
     };
     for unit in units {
-        super::map::ee_gamecpp_map_place_on_ground(unit as usize as *mut c_void);
+        super::map::ee_gamecpp_map_place_on_ground(core::ptr::with_exposed_provenance_mut::<c_void>(unit as usize));
     }
 }
 

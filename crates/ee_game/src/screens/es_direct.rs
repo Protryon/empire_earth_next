@@ -605,7 +605,7 @@ fn chat_log_line(t: crate::screens::game_cpp::EeScreensShimText) {
     let entry = crate::screens::chat_log_ffi::ee_screens_chat_entry_new(
         head,
         c" > ".as_ptr(),
-        text.as_ptr() as *const core::ffi::c_char,
+        text.as_ptr().cast::<core::ffi::c_char>(),
     );
     ui_post(0x418, entry as usize, 0);
 }
@@ -1034,7 +1034,7 @@ pub fn tt_output_devices() -> u32 {
         // SAFETY: the slot holds 16 names of 128 bytes
         unsafe {
             let slot = &mut *out.add(n as usize);
-            core::ptr::copy_nonoverlapping(bytes.as_ptr() as *const core::ffi::c_char, slot.as_mut_ptr(), len);
+            core::ptr::copy_nonoverlapping(bytes.as_ptr().cast::<core::ffi::c_char>(), slot.as_mut_ptr(), len);
             slot[len] = 0;
         }
         n += 1;
@@ -1083,7 +1083,7 @@ fn assign_ustring_from_shim(s: *mut ee_base::ustring::EeUString, text: EeScreens
     let text = str_direct::shim_c_text(text);
     // SAFETY: a live record; the temporary is this call's own
     unsafe {
-        let temp = ee_base::ustring::ee_ustring_new_text(text.as_ptr() as *const core::ffi::c_char);
+        let temp = ee_base::ustring::ee_ustring_new_text(text.as_ptr().cast::<core::ffi::c_char>());
         ee_base::ustring::ee_ustring_assign(s, temp);
         ee_base::ustring::ee_ustring_delete(temp);
     }
@@ -1106,7 +1106,7 @@ pub fn tp_rasterizer_setting(text: EeScreensShimText) {
     unsafe {
         ee_base::ustring::ee_ustring_assign_text(
             settings_ustring(gobj::SET_RASTERIZER_NAME),
-            text.as_ptr() as *const core::ffi::c_char,
+            text.as_ptr().cast::<core::ffi::c_char>(),
         )
     }
 }
@@ -1194,7 +1194,7 @@ use crate::gamecpp::utilities::{display_list, DisplayMode};
 
 /// `EEShimOut(out, text)` of bytes.
 fn shim_out(o: EeScreensShimOut, text: &[u8]) {
-    str_direct::out_bytes(o, text.as_ptr() as *const core::ffi::c_char, text.len());
+    str_direct::out_bytes(o, text.as_ptr().cast::<core::ffi::c_char>(), text.len());
 }
 
 /// The display list's rasterizer count (`gDisplayRasterizers.size()`).
@@ -1724,7 +1724,7 @@ pub fn cl_write_string(file: usize, text: EeScreensShimText) -> i32 {
     let t = str_direct::shim_c_text(text);
     // SAFETY: a NUL-terminated text; the temporary is this call's own; the live file
     unsafe {
-        let w = ee_base::ustring::ee_uwstring_new_text(t.as_ptr() as *const core::ffi::c_char);
+        let w = ee_base::ustring::ee_uwstring_new_text(t.as_ptr().cast::<core::ffi::c_char>());
         let r = ee_base::ustring::ee_uwstring_save_file(w, file as *mut c_void);
         ee_base::ustring::ee_uwstring_delete(w);
         r as i32

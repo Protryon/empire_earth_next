@@ -132,7 +132,7 @@ pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
                     let mut line = wide(p[2], i[2]);
                     ee_ui::listobj::ee_ui_list_insert(
                         &l,
-                        &line as *const EeUWideStringObj as *const c_void,
+                        core::ptr::from_ref(&line).cast(),
                         i[3] as u32 as u32,
                         core::ptr::null_mut(),
                         None,
@@ -337,9 +337,9 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             // SAFETY: NUL-terminated format string and stack buffer
             let n = unsafe {
                 libc::snprintf(
-                    buf.as_mut_ptr() as *mut c_char,
+                    buf.as_mut_ptr().cast::<c_char>(),
                     buf.len(),
-                    fmt.bytes().as_ptr() as *const c_char,
+                    fmt.bytes().as_ptr().cast::<c_char>(),
                     i[1] as u32 as u32,
                 )
             };
@@ -352,7 +352,7 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             let mut buf = [0u8; 512];
             // SAFETY: p0 is a NUL-terminated C format string
             let n = unsafe {
-                libc::snprintf(buf.as_mut_ptr() as *mut c_char, buf.len(), p[0] as *const c_char, f[0] as f64)
+                libc::snprintf(buf.as_mut_ptr().cast::<c_char>(), buf.len(), p[0] as *const c_char, f[0] as f64)
             };
             let len = if n < 0 { 0 } else { (n as usize).min(buf.len() - 1) };
             *SEET_TEXT.lock().unwrap_or_else(|e| e.into_inner()) = buf[..len].to_vec();
@@ -371,7 +371,7 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             unsafe {
                 if let Some(sc) = ee_ui::slider_change::from_ui_event(p[1] as *mut c_void) {
                     let mut text = wide(p[0], i[0]);
-                    let bytes = core::ffi::CStr::from_ptr(text.bytes().as_ptr() as *const c_char).to_bytes();
+                    let bytes = core::ffi::CStr::from_ptr(text.bytes().as_ptr().cast::<c_char>()).to_bytes();
                     sc.add(f[0], bytes);
                     text.free();
                 }
@@ -820,7 +820,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
                 let pos = crate::gamecpp::msg_direct::mouse_position();
                 let mut pt = [0 as i32; 2];
                 crate::gamecpp::utilities::ee_gamecpp_point_unit_or_tile(
-                    (&pos as *const Ge2DPoint).cast(),
+                    core::ptr::from_ref(&pos).cast(),
                     p[0] as *mut *mut c_void,
                     pt.as_mut_ptr().cast(),
                     true,
@@ -891,17 +891,17 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
                 let mut call: crate::screens::hud_direct::FormCallHead = core::mem::zeroed();
                 call.o.mForm = main_game_form();
                 if op == EE_SCREENS_SEUNX_GATE_UPDATE {
-                    call.o.mGate = (&mut tab.mBuildGate as *mut EeScreensBuildGateFields).cast();
+                    call.o.mGate = core::ptr::from_mut(&mut tab.mBuildGate).cast();
                     crate::screens::main_form_ffi::ee_screens_gate_update(
-                        (&mut call as *mut crate::screens::hud_direct::FormCallHead).cast(),
+                        core::ptr::from_mut(&mut call).cast(),
                         &mut tab.mBuildGate,
                         f[0],
                         f[1],
                     );
                 } else {
-                    call.o.mWall = (&mut tab.mBuildWall as *mut EeScreensBuildWallFields).cast();
+                    call.o.mWall = core::ptr::from_mut(&mut tab.mBuildWall).cast();
                     crate::screens::main_form_ffi::ee_screens_wall_update(
-                        (&mut call as *mut crate::screens::hud_direct::FormCallHead).cast(),
+                        core::ptr::from_mut(&mut call).cast(),
                         &mut tab.mBuildWall,
                         f[0],
                         f[1],
@@ -945,7 +945,7 @@ pub(crate) fn seupx(op: u32, p: [usize; 3]) -> Option<i32> {
             text: EeUWideStringObj::from_bytes(b""),
             desc: core::mem::zeroed(),
         };
-        crate::screens::status_box_ffi::ee_screens_status_box_fill((&mut call as *mut StatusBoxCall).cast(), p[1] != 0);
+        crate::screens::status_box_ffi::ee_screens_status_box_fill(core::ptr::from_mut(&mut call).cast(), p[1] != 0);
         call.text.free();
     }
     Some(0)

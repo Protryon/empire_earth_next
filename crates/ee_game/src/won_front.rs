@@ -263,7 +263,7 @@ mod imp {
         }
         let mut out = Vec::new();
         // SAFETY: live dirlist and Vec<u16> context
-        unsafe { ee_won_dirlist_text(list, idx, which, collect, (&mut out as *mut Vec<u16>).cast()) };
+        unsafe { ee_won_dirlist_text(list, idx, which, collect, core::ptr::from_mut(&mut out).cast()) };
         out
     }
 
@@ -295,7 +295,7 @@ mod imp {
             let user = (*ee_won_wonnet_objects(w)).user as *const AuthCtxLayout;
             if !user.is_null() && !(*user).core.is_null() {
                 let login = ee_won_authctx_login((*user).core);
-                ee_won_auth_login_text(login, 1, collect, (&mut out as *mut Vec<u8>).cast());
+                ee_won_auth_login_text(login, 1, collect, core::ptr::from_mut(&mut out).cast());
             }
         }
         out
@@ -400,7 +400,7 @@ mod imp {
                     ee_screens_dialog_show(
                         manager(),
                         EE_SCREENS_DIALOG_MESSAGE,
-                        &w as *const _ as *const c_void,
+                        core::ptr::from_ref(&w).cast::<c_void>(),
                         1,
                         null_mut(),
                         null(),
@@ -419,7 +419,7 @@ mod imp {
                     ee_screens_dialog_show(
                         manager(),
                         EE_SCREENS_DIALOG_PASSWORD,
-                        &w as *const _ as *const c_void,
+                        core::ptr::from_ref(&w).cast::<c_void>(),
                         1,
                         null_mut(),
                         on_game_password as *const c_void,
@@ -546,7 +546,7 @@ mod imp {
                     let mut w = EeUWideStringObj::from_bytes(&c_bytes(b));
                     // SAFETY: live list and temporary string
                     unsafe {
-                        ee_ui_list_append(&l, &w as *const _ as *const c_void);
+                        ee_ui_list_append(&l, core::ptr::from_ref(&w).cast::<c_void>());
                         w.free();
                     }
                 }
@@ -760,7 +760,7 @@ mod imp {
                             Wc::SelectServer,
                             wide.as_ptr() as isize,
                             wide.len() as isize,
-                            (&addr as *const _) as isize,
+                            (core::ptr::from_ref(&addr)) as isize,
                         );
                         ee_won_ipaddr_free(addr);
                     }
@@ -893,7 +893,7 @@ mod imp {
                 if !t.is_null() {
                     let cs = direct::c_text(&bytes);
                     // SAFETY: live GEText and NUL-terminated string
-                    unsafe { text_set_c_string(t, cs.as_ptr() as *const c_char) };
+                    unsafe { text_set_c_string(t, cs.as_ptr().cast::<c_char>()) };
                 }
                 0
             }
@@ -1047,7 +1047,7 @@ mod imp {
                 let bytes = c_bytes(a);
                 let cs = direct::c_text(&bytes);
                 // SAFETY: static `StatLine` and NUL-terminated string
-                unsafe { ee_uwstring_assign_text((*front_stat()).text.rec, cs.as_ptr() as *const c_char) };
+                unsafe { ee_uwstring_assign_text((*front_stat()).text.rec, cs.as_ptr().cast::<c_char>()) };
                 0
             }
             Op::StatAppendLine => {

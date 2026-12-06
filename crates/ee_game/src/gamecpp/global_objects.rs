@@ -9,8 +9,8 @@
 //!   LP64 builds' `long`s and standard containers are larger. `EE_CONSTRUCT_GLOBAL` static_asserts that the type fits
 //!   (size and alignment), on every platform, so a class that outgrows its storage stops the build.
 //! - **References** (`long& gNumPlayers`-style globals, which C++ stores as a pointer): a pointer to the member, the
-//!   object's storage plus the member's offset. The offsets come from `#[repr(C)]` mirrors of the members' path
-//!   (the classes' plain members are already Rust's `#[repr(C)]` structs: EeAppSettingsFields, EeAppOptionsFields,
+//!   object's storage plus the member's offset. The offsets come from C-layout mirrors of the members' path
+//!   (the classes' plain members are already Rust's C-layout structs: EeAppSettingsFields, EeAppOptionsFields,
 //!   EeAppOptionsPlayerFields, EeUString, EeUWideString, EeAStarCmRecord), so they hold on LP64 too; the test
 //!   `offsets_match_the_build_layout` pins every one against the Windows build's record layouts
 //!   (build/clang/layout.json, written by tools/harness/layout_gen.py at each build). gWorld's and gGameState's
@@ -186,7 +186,7 @@ pub static kSaveGameMajorVersion: u32 = 0;
 /// See [`kSaveGameMajorVersion`].
 pub static kSaveGameMinorVersion: u32 = 283;
 
-// ---- the members' paths: #[repr(C)] mirrors of the C++ classes, for the offsets only (never instantiated)
+// ---- the members' paths: C-layout mirrors of the C++ classes, for the offsets only (never instantiated)
 
 /// `UString`: its Rust record's pointer.
 #[repr(C)]

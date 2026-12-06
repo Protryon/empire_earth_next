@@ -36,7 +36,7 @@ use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use crate::gamecpp as gc;
 use crate::gamecpp::message::{group_len, group_unit};
 use ee_net::net::ffi_comms::EeNetCommsField;
-use ee_sim::world::view::{PlayerView, UnitView, WorldRead, WorldView};
+use ee_sim::world::view::{PlayerView, UnitView, WorldView};
 
 /// `EEPhysics`' own members after its two records (game core round 27: the class is a Rust allocation,
 /// [`EePhysicsObject`]; EEPhysics.cpp is gone). `mRandom` follows them in the object.
@@ -412,7 +412,13 @@ mod answers {
                     -1
                 } else {
                     // SAFETY: the live keyboard; the caller's out slot
-                    unsafe { ee_base::input::ffi::ee_input_keyboard_entity(k, 225, a[0] as usize as *mut _) as i64 }
+                    unsafe {
+                        ee_base::input::ffi::ee_input_keyboard_entity(
+                            k,
+                            225,
+                            core::ptr::with_exposed_provenance_mut(a[0] as usize),
+                        ) as i64
+                    }
                 }
             }
             // entity->GetValue()
@@ -420,7 +426,7 @@ mod answers {
             // gGamePreferences.mSettings.mLastAutoSave = UWideString(text)
             O::SetLastAutoSave => {
                 // SAFETY: the caller's NUL-terminated text
-                let text = unsafe { CStr::from_ptr(a[0] as usize as *const c_char) };
+                let text = unsafe { CStr::from_ptr(core::ptr::with_exposed_provenance::<c_char>(a[0] as usize)) };
                 gc::wstr::assign(
                     gc::global_objects::settings() as usize + gc::global_objects::SET_LAST_AUTO_SAVE,
                     text.to_bytes(),
@@ -659,7 +665,7 @@ fn world() -> P {
 /// `f` over the world's view (the physics thread holds the world).
 fn view<R>(f: impl FnOnce(&WorldView<'_>) -> R) -> R {
     // SAFETY: the physics thread's reads of the world it runs, as the C++ cases made them
-    let token = unsafe { WorldRead::begin() };
+    let token = crate::gamecpp::records::world_read();
     f(&WorldView::global(&token).expect("the world's layout"))
 }
 
@@ -681,7 +687,7 @@ fn current_player() -> P {
 /// `f` over the live player `pl`'s view.
 fn player_view<R>(pl: P, f: impl FnOnce(PlayerView<'_>) -> R) -> R {
     // SAFETY: as view
-    let token = unsafe { WorldRead::begin() };
+    let token = crate::gamecpp::records::world_read();
     // SAFETY: a live player of the world
     f(unsafe { PlayerView::of(&token, pl as u64) }.expect("a player"))
 }
@@ -712,7 +718,7 @@ fn player_shift_mode(pl: P) -> bool {
 /// `f` over the live unit `u`'s view.
 fn unit_view<R>(u: P, f: impl FnOnce(UnitView<'_>) -> R) -> R {
     // SAFETY: as view
-    let token = unsafe { WorldRead::begin() };
+    let token = crate::gamecpp::records::world_read();
     // SAFETY: a live unit of the world
     f(unsafe { UnitView::of(&token, u as u64) }.expect("a unit"))
 }
@@ -1197,7 +1203,7 @@ fn end_game(p: P, victory: bool) {
 /// One line of the out-of-synch dump.
 fn put(file: P, line: &str) {
     let text = cstr(line);
-    gc::crt_fputs(file, text.as_ptr() as *const std::ffi::c_char);
+    gc::crt_fputs(file, text.as_ptr().cast::<std::ffi::c_char>());
 }
 
 /// `GetOutOfSynchChecksum`'s dump to "OOS <date>.log".
@@ -1709,7 +1715,7 @@ fn physics_log(message: P, time: i32, select: u8) {
                 player as u64,
                 group as u64,
                 kind as u8,
-                bytes as usize as *const u8,
+                core::ptr::with_exposed_provenance::<u8>(bytes as usize),
                 time as u32,
                 select,
             )

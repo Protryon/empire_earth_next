@@ -14,12 +14,11 @@ use std::ffi::c_void;
 use std::os::raw::c_char;
 
 use ee_sim::app::capture;
-use ee_sim::world::{PlayerView, WorldRead, WorldView};
+use ee_sim::world::{PlayerView, WorldView};
 
 use crate::app::map_capture::{tag, Fnv, Payload};
 
 /// The C++ calls of the sweep.
-#[repr(C)]
 pub struct EeAppCheatSweepHost {
     pub ctx: *mut c_void,
     /// `gCheatCodes->ParseCheatCode(line)` -> the code and the parameter
@@ -146,7 +145,7 @@ fn effect(h: &EeAppCheatSweepHost, text: &str) {
     r.u32(0);
     {
         // SAFETY: the sweep runs on the simulation's thread between its steps
-        let t = unsafe { WorldRead::begin() };
+        let t = crate::gamecpp::records::world_read();
         if let Some(w) = WorldView::global(&t) {
             for i in 0..w.num_players() as usize {
                 if let Some(p) = w.player(i) {
@@ -165,7 +164,7 @@ fn effect(h: &EeAppCheatSweepHost, text: &str) {
 /// The local player's id (`gWorld.GetCurrentPlayer()->mPlayerID`).
 fn local_player() -> i32 {
     // SAFETY: as effect
-    let t = unsafe { WorldRead::begin() };
+    let t = crate::gamecpp::records::world_read();
     WorldView::global(&t).and_then(|w| w.current_player()).map_or(0, |p| p.id() as i32)
 }
 

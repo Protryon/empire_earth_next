@@ -411,7 +411,7 @@ pub(crate) fn mb_path_find(path: usize, b: usize) -> i64 {
     let mut n = EeFsString::blank();
     // SAFETY: a live FSPath (the counted head, then its Rust path); a record to initialise, a C string; the slot
     unsafe {
-        ee_base::ustring::ee_ustring_init_text(n.us(), name.as_ptr() as *const core::ffi::c_char);
+        ee_base::ustring::ee_ustring_init_text(n.us(), name.as_ptr().cast::<core::ffi::c_char>());
         let r = ee_base::fs::path_obj::ee_fs_path_find_file(
             ee_render::ge::cppobj::counted::<ee_base::fs::path_obj::EeFsPath>(path),
             &n,
@@ -534,7 +534,7 @@ use sys::{setlocale, PlatWindowMinimize};
 fn locale(category: i32, name: Option<&[u8]>) {
     let z = name.map(direct::c_text);
     // SAFETY: a C string or NULL (the query)
-    unsafe { setlocale(category, z.as_ref().map_or(core::ptr::null(), |z| z.as_ptr() as *const core::ffi::c_char)) };
+    unsafe { setlocale(category, z.as_ref().map_or(core::ptr::null(), |z| z.as_ptr().cast::<core::ffi::c_char>())) };
 }
 pub(crate) fn set_locale_all(name: EeScreensShimText) {
     locale(LC.0, Some(text(name)));
@@ -632,10 +632,10 @@ pub(crate) fn ime_composition(t: EeScreensShimText, attributes: EeScreensShimTex
     let mut s = EeFsString::blank();
     // SAFETY: a record to initialise, a C string; the live manager; the two strings live for the call
     unsafe {
-        ee_base::ustring::ee_ustring_init_text(s.us(), a.as_ptr() as *const core::ffi::c_char);
+        ee_base::ustring::ee_ustring_init_text(s.us(), a.as_ptr().cast::<core::ffi::c_char>());
         let c = ee_ui::managerobj::EeUiImeComposition {
-            string: &w as *const CppWide as *const c_void,
-            attributes: &s as *const EeFsString as *const c_void,
+            string: core::ptr::from_ref(&w).cast(),
+            attributes: core::ptr::from_ref(&s).cast(),
             cursor: cursor as u32,
         };
         ee_ui::managerobj::ee_ui_manager_change_composition(&m, &c);

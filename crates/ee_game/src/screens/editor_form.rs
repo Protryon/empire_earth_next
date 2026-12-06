@@ -290,7 +290,6 @@ pub const EE_SCREENS_SEFM_KEY_COUNT: i32 = 23;
 /// button (`UIButton`, kind 1: the normal and pressed sources 32 x 32 stretched over `dest`, the control `rect`, its
 /// button-up event a screen event of code `event` or, with `object`, an `EESEERust` of kind `event` over it); help
 /// string `help`, control index `index`, added to group 0.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScreensSefmButton {
     pub kind: u32,

@@ -678,7 +678,7 @@ mod imp {
     /// A pointer argument as the C++ cast it.
     fn at<'a, T>(x: i64) -> &'a mut T {
         // SAFETY: the caller's live object of that type (the C++ case dereferenced the same pointer)
-        unsafe { &mut *(x as usize as *mut T) }
+        unsafe { &mut *(core::ptr::with_exposed_provenance_mut::<T>(x as usize)) }
     }
 
     fn b(x: i64) -> bool {
@@ -912,7 +912,7 @@ mod imp {
             {
                 ee_units_eu_take_hit(
                     v(p),
-                    a[0] as usize as *mut c_void,
+                    core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
                     l(a[1]) as i64,
                     a[2] as u32 as u32,
                     l(a[3]) as i64,
@@ -1036,7 +1036,7 @@ mod imp {
                 ee_units_cu_tiny(
                     EE_UNITS_CU_T_DO_SET_TRANSFORMATION,
                     v(p),
-                    a[0] as usize as *const c_void,
+                    core::ptr::with_exposed_provenance::<c_void>(a[0] as usize),
                     b(a[1]) as i64,
                     0,
                     t.x(),
@@ -1266,7 +1266,7 @@ mod imp {
                     Some((point, length)) => {
                         let out = at::<Ge3DPoint>(a[0]);
                         (out.x, out.y, out.z) = (point[0], point[1], point[2]);
-                        let out_length = a[1] as usize as *mut f32;
+                        let out_length = core::ptr::with_exposed_provenance_mut::<f32>(a[1] as usize);
                         if !out_length.is_null() {
                             *out_length = length;
                         }
@@ -1319,7 +1319,11 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         unsafe {
             {
-                ee_units_group_tell(v(p).cast(), a[0] as usize as *mut c_void, at::<[f32; 3]>(a[1]));
+                ee_units_group_tell(
+                    v(p).cast(),
+                    core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
+                    at::<[f32; 3]>(a[1]),
+                );
                 0
             }
         }
@@ -1332,7 +1336,7 @@ mod imp {
         let cx = || rec::cx(p);
         {
             {
-                cx().mLauncherClass = a[0] as usize as *mut _;
+                cx().mLauncherClass = core::ptr::with_exposed_provenance_mut(a[0] as usize);
                 0
             }
         }
@@ -1345,7 +1349,16 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         unsafe {
             {
-                ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_OWNER, v(p), a[0] as usize as *const c_void, 0, 0, 0.0, 0.0, 0.0);
+                ee_units_cu_tiny(
+                    EE_UNITS_CU_T_DO_SET_OWNER,
+                    v(p),
+                    core::ptr::with_exposed_provenance::<c_void>(a[0] as usize),
+                    0,
+                    0,
+                    0.0,
+                    0.0,
+                    0.0,
+                );
                 0
             }
         }
@@ -1549,7 +1562,10 @@ mod imp {
         let cx = || rec::cx(p);
         {
             {
-                ee_screens_ael_add(std::ptr::addr_of_mut!(cx().mAreaEffects).cast(), a[0] as usize as *mut _);
+                ee_screens_ael_add(
+                    std::ptr::addr_of_mut!(cx().mAreaEffects).cast(),
+                    core::ptr::with_exposed_provenance_mut(a[0] as usize),
+                );
                 0
             }
         }
@@ -1654,7 +1670,15 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         unsafe {
             {
-                ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, v(p), a[0] as usize as *mut c_void, 0, 0, 0, 0.0);
+                ee_units_uck_call(
+                    EE_UNITS_UCK_DO_ACTION_CHANGED,
+                    v(p),
+                    core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
+                    0,
+                    0,
+                    0,
+                    0.0,
+                );
                 0
             }
         }
@@ -1747,7 +1771,7 @@ mod imp {
                 if effect != 0 {
                     super::super::fx_world::ee_gamecpp_fw_unit_effect(
                         effects(),
-                        a[0] as usize as *mut c_void,
+                        core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
                         v(effect),
                         std::ptr::null_mut(),
                         false,
@@ -1810,7 +1834,7 @@ mod imp {
                 (ee_units_player_virtual(
                     std::ptr::from_ref(&r).cast(),
                     EE_UNITS_PLAYER_CAN_AFFORD,
-                    a[0] as usize as *mut c_void,
+                    core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
                     l(a[1]) as i64,
                     l(a[2]) as i64,
                     false,
@@ -1826,7 +1850,12 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         unsafe {
             {
-                ee_units_player_pay(v(p), a[0] as usize as *mut c_void, l(a[1]), f[0]);
+                ee_units_player_pay(
+                    v(p),
+                    core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
+                    l(a[1]),
+                    f[0],
+                );
                 0
             }
         }
@@ -1840,7 +1869,13 @@ mod imp {
         unsafe {
             {
                 let r = refs(p);
-                ee_units_player_units(std::ptr::from_ref(&r).cast(), 7, a[0] as usize as *mut c_void, b(a[1]), false);
+                ee_units_player_units(
+                    std::ptr::from_ref(&r).cast(),
+                    7,
+                    core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
+                    b(a[1]),
+                    false,
+                );
                 0
             }
         }
@@ -1853,7 +1888,16 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         unsafe {
             {
-                ee_units_selection(v(p), 7, a[0] as usize as *mut c_void, 0, std::ptr::null(), 0, false, false);
+                ee_units_selection(
+                    v(p),
+                    7,
+                    core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
+                    0,
+                    std::ptr::null(),
+                    0,
+                    false,
+                    false,
+                );
                 0
             }
         }
@@ -2134,8 +2178,8 @@ mod imp {
             super::super::fx_world::ee_gamecpp_fw_unit_effect(
                 effects(),
                 v(p),
-                a[0] as usize as *mut c_void,
-                a[1] as usize as *mut u32,
+                core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
+                core::ptr::with_exposed_provenance_mut::<u32>(a[1] as usize),
                 b(a[2]),
                 a[3] as i32,
                 a[4] as i32,
@@ -2151,9 +2195,9 @@ mod imp {
             super::super::fx_world::ee_gamecpp_fw_between_units(
                 effects(),
                 v(p),
-                a[0] as usize as *mut c_void,
-                a[1] as usize as *mut c_void,
-                a[2] as usize as *mut u32,
+                core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
+                core::ptr::with_exposed_provenance_mut::<c_void>(a[1] as usize),
+                core::ptr::with_exposed_provenance_mut::<u32>(a[2] as usize),
             ) as i64
         }
     }
@@ -2166,9 +2210,9 @@ mod imp {
             super::super::fx_world::ee_gamecpp_fw_unit_to_point(
                 effects(),
                 v(p),
-                a[0] as usize as *const Ge3DPoint,
-                a[1] as usize as *mut c_void,
-                a[2] as usize as *mut u32,
+                core::ptr::with_exposed_provenance::<Ge3DPoint>(a[0] as usize),
+                core::ptr::with_exposed_provenance_mut::<c_void>(a[1] as usize),
+                core::ptr::with_exposed_provenance_mut::<u32>(a[2] as usize),
                 a[3] as i32,
             ) as i64
         }
@@ -2181,9 +2225,9 @@ mod imp {
         {
             super::super::fx_world::ee_gamecpp_fw_placed(
                 effects(),
-                a[0] as usize as *const Ge3DPoint,
-                a[1] as usize as *mut c_void,
-                a[2] as usize as *mut u32,
+                core::ptr::with_exposed_provenance::<Ge3DPoint>(a[0] as usize),
+                core::ptr::with_exposed_provenance_mut::<c_void>(a[1] as usize),
+                core::ptr::with_exposed_provenance_mut::<u32>(a[2] as usize),
             ) as i64
         }
     }
@@ -2195,10 +2239,10 @@ mod imp {
         {
             super::super::fx_world::ee_gamecpp_fw_between(
                 effects(),
-                a[0] as usize as *const Ge3DPoint,
-                a[1] as usize as *const Ge3DPoint,
-                a[2] as usize as *mut c_void,
-                a[3] as usize as *mut u32,
+                core::ptr::with_exposed_provenance::<Ge3DPoint>(a[0] as usize),
+                core::ptr::with_exposed_provenance::<Ge3DPoint>(a[1] as usize),
+                core::ptr::with_exposed_provenance_mut::<c_void>(a[2] as usize),
+                core::ptr::with_exposed_provenance_mut::<u32>(a[3] as usize),
             ) as i64
         }
     }
@@ -2355,9 +2399,9 @@ mod imp {
                 ee_units_uu_compute_sound(
                     f[0],
                     at::<[f32; 3]>(a[0]),
-                    a[1] as usize as *mut f32,
-                    a[2] as usize as *mut f32,
-                    a[3] as usize as *mut f32,
+                    core::ptr::with_exposed_provenance_mut::<f32>(a[1] as usize),
+                    core::ptr::with_exposed_provenance_mut::<f32>(a[2] as usize),
+                    core::ptr::with_exposed_provenance_mut::<f32>(a[3] as usize),
                 );
                 0
             }
@@ -2423,7 +2467,7 @@ mod imp {
     pub(crate) fn file_read_u_long(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { ee_fs_read_ulong(v(p), a[0] as usize as *mut u32) as i64 }
+        unsafe { ee_fs_read_ulong(v(p), core::ptr::with_exposed_provenance_mut::<u32>(a[0] as usize)) as i64 }
     }
 
     /// `CxEffectHeight`.

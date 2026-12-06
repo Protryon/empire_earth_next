@@ -69,7 +69,7 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
     use ee_net::net::ffi_comms::EeNetCommsField;
     use ee_sim::units::uc_is::{EE_UNITS_UC_IS_AIR_BASE, EE_UNITS_UC_IS_DROP_SITE, EE_UNITS_UC_IS_TRANSPORT};
     use ee_sim::world::layout;
-    use ee_sim::world::view::{ClassView, TileView, WorldRead, WorldView};
+    use ee_sim::world::view::{ClassView, TileView, WorldView};
 
     // the globals' records (gMouse, gWorld.mLobbyOptions, gPhysics), answered before the world's views
     match key {
@@ -92,7 +92,7 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
     }
     let _ = layout::get()?;
     // SAFETY: the actions run on the UI thread over the world the C++ cases read in place, as they did
-    let token = unsafe { WorldRead::begin() };
+    let token = crate::gamecpp::records::world_read();
     let world = WorldView::global(&token)?;
     let unit = || crate::gamecpp::records::arena_unit_view(&token, p as u64);
     // AsComplex: the object itself (i1 set) or its unit's complex unit
@@ -460,7 +460,7 @@ fn tech(key: u32, i: &[i64; 8]) -> Option<i64> {
         return None;
     }
     // SAFETY: the actions run on the UI thread inside the game's call, which holds the world
-    let t = unsafe { ee_sim::world::WorldRead::begin() };
+    let t = crate::gamecpp::records::world_read();
     let player = ee_sim::world::WorldView::global(&t)?.current_player()?.handle() as usize;
     let data = node_data(get(player_tree(player), i[1] as i32));
     if key == EE_SCREENS_GAH_K_CLASS {
@@ -533,7 +533,7 @@ pub fn ee_screens_ga_free(r: &mut EeScreensGaFields) {
 ///
 /// # Safety
 /// As `ee_screens_ga_init`.
-pub unsafe extern "C" fn ee_screens_ga_run(r: *mut EeScreensGaFields) {
+pub unsafe fn ee_screens_ga_run(r: *mut EeScreensGaFields) {
     unsafe { with(r, |g| g.run()) }
 }
 
@@ -691,7 +691,7 @@ fn direct_case(key: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], 
                 0
             }
             EE_SCREENS_GAH_FS_CALL => {
-                let mut out: *mut c_void = i[1] as usize as *mut c_void;
+                let mut out: *mut c_void = core::ptr::with_exposed_provenance_mut::<c_void>(i[1] as usize);
                 let res = sys::ee_gamecpp_first_selected_unit(&mut out) as i64;
                 i[1] = out as usize as i64;
                 res
@@ -818,19 +818,22 @@ fn direct_case(key: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], 
                 }
                 (EE_SCREENS_GA_OP_CALAMITY, EE_SCREENS_GA_A_ORDER_AT_CURSOR) => {
                     let pt = [f[0], f[1]];
-                    sys::ee_gamecpp_order_at_cursor(pt.as_ptr().cast(), i[1] as usize as *mut c_void);
+                    sys::ee_gamecpp_order_at_cursor(
+                        pt.as_ptr().cast(),
+                        core::ptr::with_exposed_provenance_mut::<c_void>(i[1] as usize),
+                    );
                     0
                 }
                 (EE_SCREENS_GA_OP_CALAMITY, EE_SCREENS_GA_A_CAN_CAST) => {
                     let pt = [f[0], f[1], f[2]];
                     cal::ee_gamecpp_calamity_class_can_cast(
                         p as *mut c_void,
-                        i[1] as usize as *mut c_void,
+                        core::ptr::with_exposed_provenance_mut::<c_void>(i[1] as usize),
                         &pt,
                         i[2] as u32,
                         i[3] as u32,
                         i[4] != 0,
-                        i[5] as usize as *mut c_void,
+                        core::ptr::with_exposed_provenance_mut::<c_void>(i[5] as usize),
                     ) as i64
                 }
                 (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_LOBBY_CURRENT) => {

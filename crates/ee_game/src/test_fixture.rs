@@ -592,9 +592,9 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             let mut tile: *mut c_void = null_mut();
             let mut out = Ge3DPoint { x: c.f[2], y: c.f[3], z: c.f[4] };
             let ok = gc::utilities::ee_gamecpp_point_unit_or_tile(
-                &screen as *const Ge2DPoint as *const c_void,
+                core::ptr::from_ref(&screen).cast(),
                 &mut tile,
-                &mut out as *mut Ge3DPoint as *mut c_void,
+                core::ptr::from_mut(&mut out).cast(),
                 true,
             );
             c.h2 = tile as usize as u64;
@@ -1635,7 +1635,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             unsafe {
                 crate::screens::game_actions_ffi::ee_screens_ga_select_in_rectangle(
                     crate::screens::actions::ga_fields(p).cast(),
-                    &r as *const _ as *const c_void,
+                    core::ptr::from_ref(&r).cast::<c_void>(),
                 );
             }
             0
@@ -2126,7 +2126,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                     (*(p as *const SeEditorForm)).rust,
                     crate::screens::editor_form::EE_SCREENS_SEFM_SET_LOAD_TEXT,
                     non_empty,
-                    &mut w as *mut _ as *mut c_void,
+                    core::ptr::from_mut(&mut w).cast::<c_void>(),
                     core::ptr::null(),
                 );
                 w.free();
@@ -2457,7 +2457,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             // SAFETY: p is a live EEARust*; rect is live
             unsafe {
                 (*crate::screens::actions::ga_fields(p)).mMessage = gc::msg_objs::ee_gamecpp_msg_select_units(
-                    &rect as *const _ as *const c_void,
+                    core::ptr::from_ref(&rect).cast::<c_void>(),
                     a[0] as i32,
                     a[1] as u8,
                 );

@@ -195,7 +195,7 @@ pub extern "C" fn ee_screens_ael_keep_strongest(list: usize) {
 }
 
 /// TEST ONLY: the capture's record after a tick (`EEAECaptureTick`'s target).
-pub extern "C" fn ee_screens_ae_capture_tick(elapsed: f32) {
+pub fn ee_screens_ae_capture_tick(elapsed: f32) {
     static TEMPLATES: AtomicBool = AtomicBool::new(false);
     crate::screens::area_effect_capture::tick(&mut Ffi, elapsed, &TEMPLATES, &mut ee_sim::app::capture::commit)
 }

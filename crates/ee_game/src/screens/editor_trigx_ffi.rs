@@ -272,7 +272,7 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
             }
             EE_SCREENS_SEOBX_SET_NAME => {
                 let mut name = EeUWideStringObj::from_bytes(&text_in());
-                ee_scenario_en_object_set_name(e, &name as *const EeUWideStringObj as *const c_void);
+                ee_scenario_en_object_set_name(e, core::ptr::from_ref(&name).cast());
                 name.free();
                 0
             }
@@ -595,17 +595,17 @@ pub(crate) fn sein(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
 // ---- the C ABI (the C++ that still calls these by name forwards here)
 
 /// `FillPlaceComboBox(areas, label, combo)` ([`fill_place`]).
-pub extern "C" fn ee_screens_trgx_fill_place(areas: bool, label: *mut c_void, combo: *mut c_void) {
+pub fn ee_screens_trgx_fill_place(areas: bool, label: *mut c_void, combo: *mut c_void) {
     trgx::fill_place(&mut live(), areas, label as usize, combo as usize);
 }
 
 /// `FillScenarioComboBox(combo, label, areas)` ([`fill_scenario`]).
-pub extern "C" fn ee_screens_trgx_fill_scenario(combo: *mut c_void, label: *mut c_void, areas: bool) {
+pub fn ee_screens_trgx_fill_scenario(combo: *mut c_void, label: *mut c_void, areas: bool) {
     trgx::fill_scenario(&mut live(), combo as usize, label as usize, areas);
 }
 
 /// `FillAreaObjectComboBox(label, combo, areas)` ([`fill_area_object`]).
-pub extern "C" fn ee_screens_trgx_fill_area_object(label: *mut c_void, combo: *mut c_void, areas: bool) {
+pub fn ee_screens_trgx_fill_area_object(label: *mut c_void, combo: *mut c_void, areas: bool) {
     trgx::fill_area_object(&mut live(), label as usize, combo as usize, areas);
 }
 

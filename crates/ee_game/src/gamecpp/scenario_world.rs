@@ -133,9 +133,13 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
         }
         // SAFETY: a1 the caller's `long` for the type
         EE_SCENARIO_WY_CAL_TYPE => {
-            return Some(
-                unsafe { cal::ee_gamecpp_calamity_type(manager, a[0] as i32 as u32, a[1] as usize as *mut i32) } as i64,
-            )
+            return Some(unsafe {
+                cal::ee_gamecpp_calamity_type(
+                    manager,
+                    a[0] as i32 as u32,
+                    core::ptr::with_exposed_provenance_mut::<i32>(a[1] as usize),
+                )
+            } as i64)
         }
         EE_SCENARIO_WORLD_CAMERA_START => super::camera_io::start_path(),
         // the cinematic's camera key (a0 the key, a Rust allocation: `new EECameraKey` .. `delete`)
@@ -148,15 +152,15 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
         | EE_SCENARIO_WY_KEY_RATE
         | EE_SCENARIO_WY_KEY_ADD => {
             // SAFETY: the key EE_SCENARIO_WY_KEY_NEW made, live until its KEY_FREE
-            let key = unsafe { &mut *(a[0] as usize as *mut EeAppCameraKey) };
+            let key = unsafe { &mut *(core::ptr::with_exposed_provenance_mut::<EeAppCameraKey>(a[0] as usize)) };
             let f = ee_sim::scenario::world_route::ee_scenario_bits_f32;
             match op {
                 // `gWorld.mCameraControl.GetEndOffset()`
                 // SAFETY: the world's camera's record
                 EE_SCENARIO_WY_KEY_OFFSET => key.mOffset = unsafe { (*super::camera_io::fields()).mEndOffset },
                 EE_SCENARIO_WY_KEY_FOCUS => super::camera_host::ee_gamecpp_camera_unit_point(
-                    a[1] as usize as *mut c_void,
-                    &mut key.mFocus as *mut ee_base::math::types::Ge3DPoint as *mut c_void,
+                    core::ptr::with_exposed_provenance_mut::<c_void>(a[1] as usize),
+                    core::ptr::from_mut(&mut key.mFocus).cast(),
                 ),
                 EE_SCENARIO_WY_KEY_TURN => {
                     let id = if a[1] != 0 {
@@ -182,13 +186,17 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
             }
         }
         // SAFETY: the key EE_SCENARIO_WY_KEY_NEW made, freed once
-        EE_SCENARIO_WY_KEY_FREE => drop(unsafe { Box::from_raw(a[0] as usize as *mut EeAppCameraKey) }),
+        EE_SCENARIO_WY_KEY_FREE => {
+            drop(unsafe { Box::from_raw(core::ptr::with_exposed_provenance_mut::<EeAppCameraKey>(a[0] as usize)) })
+        }
         EE_SCENARIO_WC_FLUSH => {
             // SAFETY: the live world, on the simulation thread
             unsafe { crate::rts::world::ffi::ee_rts_world_flush_queued_placements(world) };
         }
         // `gWorld.mMap->PlaceUnitOnGround(unit)` (a0 the unit)
-        EE_SCENARIO_WC_PLACE_ON_GROUND => super::map::ee_gamecpp_map_place_on_ground(a[0] as usize as *mut c_void),
+        EE_SCENARIO_WC_PLACE_ON_GROUND => {
+            super::map::ee_gamecpp_map_place_on_ground(core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize))
+        }
         EE_SCENARIO_WX_MINIMAP_REDRAW => super::minimap::ee_gamecpp_minimap_redraw(super::globals::get!(gMiniMap)),
         EE_SCENARIO_WX_CIV_BLINK => {
             crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(true);
@@ -286,7 +294,14 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
         }
         EE_SCENARIO_WY_SOUND_PLAY => {
             // SAFETY: live sound object
-            unsafe { crate::preload_media::ee_preload_play_sound(a[0] as usize as *mut c_void, 1.0, 0.0, 1.0) };
+            unsafe {
+                crate::preload_media::ee_preload_play_sound(
+                    core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
+                    1.0,
+                    0.0,
+                    1.0,
+                )
+            };
         }
         EE_SCENARIO_WY_FORM_BLINK => {
             #[cfg(not(test))]

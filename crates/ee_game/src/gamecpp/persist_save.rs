@@ -205,13 +205,9 @@ pub fn trim_auto_saves_now() {
     let (mut p, mut d) = (EeUStringObj::with_capacity(0), EeUStringObj::with_capacity(0));
     // SAFETY: two live UStrings and their NUL-terminated texts, freed after the call
     unsafe {
-        ee_ustring_assign_text(p.us(), pattern.as_ptr() as *const std::ffi::c_char);
-        ee_ustring_assign_text(d.us(), directory.as_ptr() as *const std::ffi::c_char);
-        ee_gamecpp_ps_trim_auto_saves(
-            &p as *const EeUStringObj as *const c_void,
-            &d as *const EeUStringObj as *const c_void,
-            max,
-        );
+        ee_ustring_assign_text(p.us(), pattern.as_ptr().cast::<std::ffi::c_char>());
+        ee_ustring_assign_text(d.us(), directory.as_ptr().cast::<std::ffi::c_char>());
+        ee_gamecpp_ps_trim_auto_saves(core::ptr::from_ref(&p).cast(), core::ptr::from_ref(&d).cast(), max);
         p.free();
         d.free();
     }
@@ -651,7 +647,7 @@ pub(crate) fn lobby_missing_add(index: u32) {
     line.extend_from_slice(b"\n\0");
     let target = crate::screens::str_direct::scratch(crate::screens::scratch::EeScreensScratch::kScratchLobbyMissing);
     // SAFETY: the slot's live record, a NUL-terminated text
-    unsafe { ee_base::ustring::ee_uwstring_append(target, line.as_ptr() as *const core::ffi::c_char) };
+    unsafe { ee_base::ustring::ee_uwstring_append(target, line.as_ptr().cast::<core::ffi::c_char>()) };
 }
 
 /// A slot's `mName` (`EEGameOptionsPlayer : EeAppOptionsPlayerFields { UWideString mName; }`: the member after the

@@ -280,7 +280,7 @@ pub(crate) fn aes_templates_push(m: usize, t: usize) {
 
 fn token() -> WorldRead {
     // SAFETY: these calls come from the area effects' passes and hosts, on the thread that holds the world
-    unsafe { WorldRead::begin() }
+    crate::gamecpp::records::world_read()
 }
 
 fn with_unit<R>(handle: usize, default: R, f: impl FnOnce(&UnitView<'_>) -> R) -> R {

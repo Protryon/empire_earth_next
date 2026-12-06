@@ -142,7 +142,7 @@ pub unsafe fn construct<G: MiniMapGe>(g: &mut G, map: M, player: usize, screen: 
         // the terrain texture
         let mut d = description(SURFACE_TEXTURE, FORMAT_R5G6B5, 0x10, 1, 0x80);
         let mut surface: *mut c_void = core::ptr::null_mut();
-        let r = g.screen_create_surface(screen, &mut d as *mut _ as *mut c_void, &mut surface);
+        let r = g.screen_create_surface(screen, core::ptr::from_mut(&mut d).cast::<c_void>(), &mut surface);
         g.verify(r == OK, 61, b"theResult == keseOK");
         let t = g.make_texture(screen, surface as usize);
         m.mTerrainTexture = t as *mut EeCxxGeTexture;
@@ -151,7 +151,7 @@ pub unsafe fn construct<G: MiniMapGe>(g: &mut G, map: M, player: usize, screen: 
         g.surf_dereference(surface as usize);
         // the world texture (its depth: the previous description's)
         let mut d = description(SURFACE_TEXTURE, FORMAT_A4R4G4B4, 0x10, 0, 0x40);
-        let r = g.screen_create_surface(screen, &mut d as *mut _ as *mut c_void, &mut surface);
+        let r = g.screen_create_surface(screen, core::ptr::from_mut(&mut d).cast::<c_void>(), &mut surface);
         g.verify(r == OK, 91, b"theResult == keseOK");
         g.surf_clear_black(surface as usize);
         let t = g.make_texture(screen, surface as usize);
@@ -162,7 +162,7 @@ pub unsafe fn construct<G: MiniMapGe>(g: &mut G, map: M, player: usize, screen: 
         // the unit layer
         let mut d = description(SURFACE_SYSTEM_MEMORY, FORMAT_A4R4G4B4, 0x10, 0, 0x40);
         let slot = core::ptr::addr_of_mut!(m.mUnitSurface).cast::<*mut c_void>();
-        let r = g.screen_create_surface(screen, &mut d as *mut _ as *mut c_void, slot);
+        let r = g.screen_create_surface(screen, core::ptr::from_mut(&mut d).cast::<c_void>(), slot);
         g.verify(r == OK, 124, b"theResult == keseOK");
         g.surf_clear_black(m.mUnitSurface as usize);
         m.mTerrainCriticalSection = g.section_new().cast();

@@ -6,7 +6,7 @@ use std::ffi::c_void;
 
 use ee_sim::astar::pm::{EePathIo, EE_PATH_UNIT_STRANDED, EE_PATH_WORLD_UNIT};
 use ee_sim::astar::pm_apply::EE_PATH_CLOSEST_TILE;
-use ee_sim::world::{UnitView, WorldRead};
+use ee_sim::world::UnitView;
 
 use crate::gamecpp::{ptr, P};
 
@@ -14,7 +14,7 @@ use crate::gamecpp::{ptr, P};
 fn world_complex_unit(id: u32) -> u64 {
     let unit = crate::rts::world::g_world_unit(id) as u64;
     // SAFETY: a read of a listed unit of the one world
-    let t = unsafe { WorldRead::begin() };
+    let t = crate::gamecpp::records::world_read();
     // SAFETY: `GetUnit` answers a live unit or 0
     unsafe { UnitView::of(&t, unit) }.filter(|u| u.is_complex()).map_or(0, |u| u.handle())
 }
@@ -22,15 +22,15 @@ fn world_complex_unit(id: u32) -> u64 {
 /// `inUnit->mPlayer->UnitStranded(inUnit)`: a computer player's (EEComputerPlayer::UnitStranded); a human's does nothing.
 fn unit_stranded(unit: u64) {
     // SAFETY: a read of the live unit and its player
-    let t = unsafe { WorldRead::begin() };
+    let t = crate::gamecpp::records::world_read();
     // SAFETY: the manager hands a live complex unit
     let player = unsafe { UnitView::of(&t, unit) }.and_then(|u| u.player()).map_or(0, |p| p.handle());
     drop(t);
     // SAFETY: a live player (or none) and its unit
     unsafe {
         ee_sim::units::player_kind::ee_units_player_unit_stranded(
-            player as usize as *mut c_void,
-            unit as usize as *mut c_void,
+            core::ptr::with_exposed_provenance_mut::<c_void>(player as usize),
+            core::ptr::with_exposed_provenance_mut::<c_void>(unit as usize),
         )
     };
 }

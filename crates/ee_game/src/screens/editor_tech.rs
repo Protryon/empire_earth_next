@@ -95,7 +95,7 @@ pub(crate) fn seax(op: u32, p: usize) -> Option<isize> {
         // unit p's player's id
         EE_SCREENS_SEAX_RTS_UNIT_PLAYER_ID => {
             // SAFETY: the editor holds the world; p the live unit
-            let t = unsafe { ee_sim::world::WorldRead::begin() };
+            let t = crate::gamecpp::records::world_read();
             let player = crate::gamecpp::records::arena_unit_view(&t, p as u64).and_then(|u| u.player())?;
             player.id() as i32 as isize
         }

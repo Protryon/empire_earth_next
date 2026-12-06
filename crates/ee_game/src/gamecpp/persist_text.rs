@@ -40,7 +40,7 @@ pub unsafe fn ee_gamecpp_save_text_name(name: *const c_char, length: u32, keep: 
     out.push(0);
     TEXT.with(|t| {
         *t.borrow_mut() = out;
-        t.borrow().as_ptr() as *const c_char
+        t.borrow().as_ptr().cast::<c_char>()
     })
 }
 
@@ -81,7 +81,7 @@ pub fn ee_gamecpp_date_text() -> *const c_char {
     out.push(0);
     TEXT.with(|t| {
         *t.borrow_mut() = out;
-        t.borrow().as_ptr() as *const c_char
+        t.borrow().as_ptr().cast::<c_char>()
     })
 }
 

@@ -381,7 +381,7 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
     if error == 0 {
         if h(O::ValidateSaveGameFile, *file, &[pa(err)]) != 0 {
             // (EEGameStateLoader(&gGameState).Load(*file))
-            let game_state = super::global_objects::gGameState.as_mut_ptr() as *mut c_void;
+            let game_state = super::global_objects::gGameState.as_mut_ptr().cast::<c_void>();
             if super::persist_save::ee_gamecpp_loader_load(game_state, *file as *mut c_void) {
                 result = true;
             } else {
@@ -496,7 +496,10 @@ fn create_new(st: P, opt: P, l: &Locals) {
             let [engine, seed, slot, id] =
                 [slot_fields(l.slot.0).mEngine as i64, seed, i as i64, player_id as i64].map(|v| v as u32 as u64);
             let choice = crate::cp_engine::ee_cp_engine_resolve(engine, seed, slot, id) as u32 as i64;
-            crate::ai_host::engine_set(computer as usize as *mut std::ffi::c_void, choice as u64);
+            crate::ai_host::engine_set(
+                core::ptr::with_exposed_provenance_mut::<std::ffi::c_void>(computer as usize),
+                choice as u64,
+            );
             engines[i as usize] = choice as u32 as i32;
             pl = computer;
         } else {

@@ -151,5 +151,5 @@ pub fn ui_initialize() -> i64 {
 
 /// `ee_gamecpp_state_clear(&gGameState)`
 pub fn game_state_clear() {
-    super::state::ee_gamecpp_state_clear(super::global_objects::gGameState.as_mut_ptr() as *mut c_void);
+    super::state::ee_gamecpp_state_clear(super::global_objects::gGameState.as_mut_ptr().cast::<c_void>());
 }

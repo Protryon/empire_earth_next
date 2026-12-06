@@ -139,7 +139,7 @@ fn effect_generations(c: P, f: Pf, loading: bool) -> i32 {
 pub unsafe fn ee_gamecpp_calamity_io(calamity: *mut c_void, file: *mut c_void, loading: bool) -> i32 {
     let c = calamity as P;
     let mut io = CalamityIo { calamity: c, file: Pf(file as P), loading };
-    let ffi = EeCalamityIoFfi { ctx: &mut io as *mut CalamityIo as *mut c_void, call: Some(calamity_io_call) };
+    let ffi = EeCalamityIoFfi { ctx: core::ptr::from_mut(&mut io).cast(), call: Some(calamity_io_call) };
     let fields = crate::gamecpp::records::cal_fields(c);
     if loading {
         ee_calamity_record_load(fields, ffi)
@@ -170,7 +170,7 @@ pub fn class_run(which: u32, class: P, calamity: P, params: &EeCalamityParams, s
     // SAFETY: the live calamity; the host lives through the run
     unsafe {
         let mut state = ee_gamecpp_calamity_state(calamity as *mut c_void);
-        let ffi = EeCalamityHostFfi { ctx: &mut host as *mut CalHost as *mut c_void, call: ee_gamecpp_calamity_call };
+        let ffi = EeCalamityHostFfi { ctx: core::ptr::from_mut(&mut host).cast(), call: ee_gamecpp_calamity_call };
         let r = match which {
             ee_sim::tech::calamity_class::EE_CALAMITY_RUN_START => ee_calamity_start(params, &mut state, &ffi) as i32,
             ee_sim::tech::calamity_class::EE_CALAMITY_RUN_STOP => {
@@ -189,7 +189,7 @@ pub fn class_run(which: u32, class: P, calamity: P, params: &EeCalamityParams, s
 fn location_distance_squared(a: u64, b: u64) -> f32 {
     use ee_base::math::types::GeTransformation;
     // SAFETY: a read of two live complex units (the contagion's units)
-    let t = unsafe { ee_sim::world::WorldRead::begin() };
+    let t = crate::gamecpp::records::world_read();
     // SAFETY: as above
     let at = |u: u64| unsafe { ee_sim::world::view::UnitView::of(&t, u) }.map_or([[0.0; 4]; 4], |v| v.transform());
     GeTransformation { m: at(a) }.distance_squared_to(&GeTransformation { m: at(b) })
@@ -310,7 +310,7 @@ mod tests {
     #[test]
     fn an_unknown_calamity_io_op_fails_without_a_host_call() {
         let mut io = CalamityIo { calamity: 0, file: Pf(0), loading: true };
-        let r = unsafe { calamity_io_call(&mut io as *mut CalamityIo as *mut c_void, 0xffff, std::ptr::null_mut()) };
+        let r = unsafe { calamity_io_call(core::ptr::from_mut(&mut io).cast(), 0xffff, std::ptr::null_mut()) };
         assert_eq!(r, ERROR_FAILED);
         assert_eq!(unsafe { contagion_file(Pf(0), 0xffff, std::ptr::null_mut()) }, 9);
     }

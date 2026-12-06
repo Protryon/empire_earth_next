@@ -1135,7 +1135,7 @@ pub fn music_load_score(song: P) -> i32 {
 /// `EEMusicObject::UnloadScore`: the last use unloads the score unless the conductor is busy with it (5).
 pub fn music_unload_score(song: P) -> i32 {
     let mut unload = MusicUnload { song, result: 0 };
-    let context = &mut unload as *mut MusicUnload as *mut c_void;
+    let context = core::ptr::from_mut(&mut unload).cast();
     let step = step(context, music_unload_step);
     ee_data::media::release(&music_obj(song).usage, &rust_media_lock(), &step);
     unload.result

@@ -110,8 +110,15 @@ pub fn ee_gamecpp_tile_save(tile: *mut c_void, file: *mut c_void, players: u32) 
             while j < kept.len() && result == 0 {
                 // SAFETY: a live doppelganger and the open file
                 let dop = kept[j] as *mut c_void;
-                result =
-                    unsafe { ee_units_dop_call(EE_UNITS_DC_SAVE, dop, file_addr as usize as *mut c_void, 0, 0) } as i32;
+                result = unsafe {
+                    ee_units_dop_call(
+                        EE_UNITS_DC_SAVE,
+                        dop,
+                        core::ptr::with_exposed_provenance_mut::<c_void>(file_addr as usize),
+                        0,
+                        0,
+                    )
+                } as i32;
                 j += 1;
             }
         }

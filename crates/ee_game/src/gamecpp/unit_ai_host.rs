@@ -69,7 +69,7 @@ pub unsafe extern "C" fn cls_cond_host(op: i32, a: u64, b: u64, c: i64, d: i64, 
             let bytes = if a == 0 || b == 0 {
                 &[][..]
             } else {
-                core::slice::from_raw_parts(a as usize as *const u8, b as usize)
+                core::slice::from_raw_parts(core::ptr::with_exposed_provenance::<u8>(a as usize), b as usize)
             };
             SCRIPT_NAME.with(|s| {
                 let mut v = s.borrow_mut();
@@ -91,17 +91,27 @@ pub unsafe extern "C" fn cls_cond_host(op: i32, a: u64, b: u64, c: i64, d: i64, 
             fs_name.free();
             r
         }),
-        EE_UNITS_SCRIPT_H_OPEN => ee_fs_file_open(a as usize as *mut EeFsSpec, FILE_ACCESS_READ) as i64,
+        EE_UNITS_SCRIPT_H_OPEN => {
+            ee_fs_file_open(core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a as usize), FILE_ACCESS_READ) as i64
+        }
         EE_UNITS_SCRIPT_H_GET_LENGTH => {
-            ee_fs_file_get_length(a as usize as *const EeFsSpec, b as usize as *mut u32);
+            ee_fs_file_get_length(
+                core::ptr::with_exposed_provenance::<EeFsSpec>(a as usize),
+                core::ptr::with_exposed_provenance_mut::<u32>(b as usize),
+            );
             0
         }
         EE_UNITS_SCRIPT_H_READ => {
-            ee_fs_file_read(a as usize as *mut EeFsSpec, b as usize as *mut u8, c as u32, d as usize as *mut u32);
+            ee_fs_file_read(
+                core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a as usize),
+                core::ptr::with_exposed_provenance_mut::<u8>(b as usize),
+                c as u32,
+                core::ptr::with_exposed_provenance_mut::<u32>(d as usize),
+            );
             0
         }
         EE_UNITS_SCRIPT_H_CLOSE => {
-            ee_fs_file_close(a as usize as *mut EeFsSpec);
+            ee_fs_file_close(core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a as usize));
             0
         }
         EE_UNITS_SCRIPT_H_DELETE => {
@@ -230,7 +240,7 @@ pub(crate) fn register_goal_host() {
 /// `EEUGRust::DumpOutOfSynch(FILE*)` (was `EEUnitAI.cpp`).
 pub unsafe fn ee_gamecpp_goal_dump(goal: *const EeUnitsGoalBase, file: *mut c_void) {
     let mut ctx = EeUnitsGoalContext { file: null_mut(), text: null_mut(), dump: file };
-    let host = EeUnitsGoalHost { context: (&mut ctx as *mut EeUnitsGoalContext).cast(), op: goal_host_op };
+    let host = EeUnitsGoalHost { context: core::ptr::from_mut(&mut ctx).cast(), op: goal_host_op };
     let mut io = EeUnitsGoalIo::default();
     let k = ee_sim::units::goal_obj::goal_kind_at(goal as usize);
     ee_units_rust_goal(EE_UNITS_GOAL_DUMP, k, goal as usize as u64, 0, 0, &mut io, &host);
@@ -239,7 +249,7 @@ pub unsafe fn ee_gamecpp_goal_dump(goal: *const EeUnitsGoalBase, file: *mut c_vo
 /// `EEUGRust::GetDebugLine(UWideString&)` (was `EEUnitAI.cpp`).
 pub unsafe fn ee_gamecpp_goal_debug_line(goal: *const EeUnitsGoalBase, text: *mut c_void) {
     let mut ctx = EeUnitsGoalContext { file: null_mut(), text, dump: null_mut() };
-    let host = EeUnitsGoalHost { context: (&mut ctx as *mut EeUnitsGoalContext).cast(), op: goal_host_op };
+    let host = EeUnitsGoalHost { context: core::ptr::from_mut(&mut ctx).cast(), op: goal_host_op };
     let mut io = EeUnitsGoalIo::default();
     let k = ee_sim::units::goal_obj::goal_kind_at(goal as usize);
     ee_units_rust_goal(EE_UNITS_GOAL_DEBUG_LINE, k, goal as usize as u64, 0, 0, &mut io, &host);
@@ -332,7 +342,7 @@ pub unsafe extern "C" fn uu_host_sound_view(which: i32, location: *const [f32; 3
             let mut dist = 0.0f32;
             crate::gamecpp::utilities::ee_gamecpp_camera_point(
                 location.cast(),
-                (&mut pt as *mut ee_base::math::types::Ge3DPoint).cast(),
+                core::ptr::from_mut(&mut pt).cast(),
                 &mut dist,
             );
             out[0] = pt.x;
@@ -361,7 +371,7 @@ pub unsafe extern "C" fn uu_host_world(which: i32, a: u64, b: u64, _c: u64, _x: 
     match which {
         25 => {
             if a != 0 {
-                (*(a as usize as *mut ee_sim::world::Tile)).add_unit(b);
+                (*(core::ptr::with_exposed_provenance_mut::<ee_sim::world::Tile>(a as usize))).add_unit(b);
             }
             0
         }
@@ -390,7 +400,7 @@ pub unsafe extern "C" fn uu_host_world(which: i32, a: u64, b: u64, _c: u64, _x: 
 pub unsafe extern "C" fn uu_host_set_transformation(complex: u64, matrix: *const f32) {
     #[cfg(not(test))]
     ee_sim::units::u12a_small::game::ee_units_cu_set_transformation(
-        complex as usize as *mut c_void,
+        core::ptr::with_exposed_provenance_mut::<c_void>(complex as usize),
         matrix.cast(),
         true,
     );
@@ -699,7 +709,7 @@ pub unsafe extern "C" fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64
                 v
             });
             ee_base::ustring::ee_uwstring_assign_text(
-                (*(a as usize as *mut EeUWideStringObj)).rec,
+                (*(core::ptr::with_exposed_provenance_mut::<EeUWideStringObj>(a as usize))).rec,
                 text.as_ptr().cast(),
             );
             0
@@ -712,7 +722,7 @@ pub unsafe extern "C" fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64
                 v
             });
             ee_base::ustring::ee_uwstring_assign_text(
-                (*(a as usize as *mut EeUWideStringObj)).rec,
+                (*(core::ptr::with_exposed_provenance_mut::<EeUWideStringObj>(a as usize))).rec,
                 text.as_ptr().cast(),
             );
             0
@@ -863,10 +873,10 @@ pub unsafe extern "C" fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64
                 let corners_hdr: [*const i32; 3] =
                     [corners.as_ptr(), corners.as_ptr().add(corners.len()), corners.as_ptr().add(corners.capacity())];
                 let args = ee_sim::units::ghost_make::EeUnitsGhostWalls {
-                    tiles: a as usize as *const c_void,
+                    tiles: core::ptr::with_exposed_provenance::<c_void>(a as usize),
                     corners: corners_hdr.as_ptr().cast(),
                     technology: c,
-                    player: b as usize as *mut c_void,
+                    player: core::ptr::with_exposed_provenance_mut::<c_void>(b as usize),
                     rotation: 0.0,
                 };
                 sys::ee_units_ghost_build_walls(&args);
@@ -919,13 +929,13 @@ pub unsafe extern "C" fn ghost_host(op: i32, ghost: *mut c_void, a: u64, b: i64,
         }
         EE_UNITS_GHOST_VIEW_CONTAINS => {
             let r = (*crate::gamecpp::rast::game_viewport()).view_rectangle;
-            let pt = *(a as usize as *const ee_base::math::types::Ge2DPoint);
+            let pt = *(core::ptr::with_exposed_provenance::<ee_base::math::types::Ge2DPoint>(a as usize));
             i64::from(pt.x >= r.left && pt.x <= r.right && pt.y >= r.top && pt.y <= r.bottom)
         }
         EE_UNITS_GHOST_POINT_UNIT_OR_TILE => i64::from(crate::gamecpp::utilities::ee_gamecpp_point_unit_or_tile(
-            a as usize as *const c_void,
+            core::ptr::with_exposed_provenance::<c_void>(a as usize),
             b as usize as *mut *mut c_void,
-            c as usize as *mut c_void,
+            core::ptr::with_exposed_provenance_mut::<c_void>(c as usize),
             true,
         )),
         EE_UNITS_GHOST_GET_MODEL => {
@@ -937,7 +947,7 @@ pub unsafe extern "C" fn ghost_host(op: i32, ghost: *mut c_void, a: u64, b: i64,
             {
                 crate::gamecpp::picker::ee_gamecpp_picker_pick(
                     crate::gamecpp::picker::unit_picker() as *mut c_void,
-                    a as usize as *const f32,
+                    core::ptr::with_exposed_provenance::<f32>(a as usize),
                     0,
                     true,
                 ) as usize as i64
@@ -946,9 +956,9 @@ pub unsafe extern "C" fn ghost_host(op: i32, ghost: *mut c_void, a: u64, b: i64,
             0
         }
         EE_UNITS_GHOST_POINT_TILE_XY => {
-            let xy = c as usize as *mut i32;
+            let xy = core::ptr::with_exposed_provenance_mut::<i32>(c as usize);
             crate::gamecpp::utilities::ee_gamecpp_point_tile_xy(
-                a as usize as *const c_void,
+                core::ptr::with_exposed_provenance::<c_void>(a as usize),
                 b as usize as *mut *mut c_void,
                 xy,
                 xy.add(1),
@@ -967,7 +977,7 @@ pub unsafe extern "C" fn ghost_host(op: i32, ghost: *mut c_void, a: u64, b: i64,
                 ee_sim::units::ghost_more::ee_units_ghost_more(
                     ee_sim::units::ghost_more::EE_UNITS_GHOST_M_DO_CONSTRUCT,
                     obj.cast(),
-                    b as usize as *mut c_void,
+                    core::ptr::with_exposed_provenance_mut::<c_void>(b as usize),
                     unit_type as i64,
                     c,
                 );

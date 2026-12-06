@@ -424,7 +424,7 @@ fn message(f: P, v: &[i64; 8]) -> i64 {
             unsafe {
                 core::ptr::copy_nonoverlapping(
                     super::mrecord::record(m as P),
-                    v[2] as usize as *mut u8,
+                    core::ptr::with_exposed_provenance_mut::<u8>(v[2] as usize),
                     super::mrecord::MR_RECORD_BYTES,
                 )
             };

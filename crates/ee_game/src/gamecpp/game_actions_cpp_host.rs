@@ -190,7 +190,7 @@ unsafe fn ga_format_s(fmt: &[u8], arg: &[u8]) -> Vec<u8> {
     out
 }
 
-unsafe extern "C" fn ga_sink_ustring(ctx: *mut c_void, data: *const u8, len: usize) {
+unsafe fn ga_sink_ustring(ctx: *mut c_void, data: *const u8, len: usize) {
     let dst = (*(ctx as *mut EeUStringObj)).rec;
     let mut buf = Vec::with_capacity(len + 1);
     if !data.is_null() && len > 0 {
@@ -200,7 +200,7 @@ unsafe extern "C" fn ga_sink_ustring(ctx: *mut c_void, data: *const u8, len: usi
     ee_ustring_assign_text(dst, buf.as_ptr().cast());
 }
 
-unsafe extern "C" fn ga_sink_uwstring(ctx: *mut c_void, data: *const u8, len: usize) {
+unsafe fn ga_sink_uwstring(ctx: *mut c_void, data: *const u8, len: usize) {
     let dst = (*(ctx as *mut EeUWideStringObj)).rec;
     let mut buf = Vec::with_capacity(len + 1);
     if !data.is_null() && len > 0 {

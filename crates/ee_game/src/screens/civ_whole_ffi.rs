@@ -145,7 +145,7 @@ pub extern "C" fn ee_screens_ael_apply_modifiers(
 }
 
 /// `EEUnitAreaEffectList::Remove(kind)` on the list -> whether one was removed.
-pub extern "C" fn ee_screens_ael_remove(list: *mut c_void, kind: i32) -> bool {
+pub fn ee_screens_ael_remove(list: *mut c_void, kind: i32) -> bool {
     crate::screens::area_effect_lists::remove(&mut crate::screens::game_cpp::Ffi, list as usize, kind as i64)
 }
 
@@ -155,7 +155,7 @@ pub extern "C" fn ee_screens_ael_mark_dirty(list: *mut c_void) {
 }
 
 /// `EECivilizationManager::FillCivilizationList(list)` (`list` the `EECBUIListBox*`).
-pub extern "C" fn ee_screens_civ_fill_list(list: *mut c_void) {
+pub fn ee_screens_civ_fill_list(list: *mut c_void) {
     crate::screens::civ_manager_calls::fill_civilization_list(
         &mut crate::screens::game_cpp::Ffi,
         &mut Host,
@@ -263,26 +263,26 @@ pub unsafe fn ee_screens_cb_last_file(out: *mut u8, capacity: usize) -> usize {
 // ---- the list box's overrides (`list` the `EECBUIListBox*`)
 
 /// `AddLine`.
-pub unsafe extern "C" fn ee_screens_cbl_add_line(list: *mut c_void, text: *const u8, length: usize) {
+pub unsafe fn ee_screens_cbl_add_line(list: *mut c_void, text: *const u8, length: usize) {
     civ_list::add_line(&mut Host, list as usize, unsafe { bytes(text, length) })
 }
 
 /// `ChangeSelectionIndex`.
-pub extern "C" fn ee_screens_cbl_change_selection(list: *mut c_void, index: u32, fire: bool, scroll: bool) {
+pub fn ee_screens_cbl_change_selection(list: *mut c_void, index: u32, fire: bool, scroll: bool) {
     civ_list::change_selection(&mut Host, list as usize, index, fire, scroll)
 }
 
 /// `DeleteLine`.
-pub extern "C" fn ee_screens_cbl_delete_line(list: *mut c_void, index: u32) {
+pub fn ee_screens_cbl_delete_line(list: *mut c_void, index: u32) {
     civ_list::delete_line(&mut Host, list as usize, index)
 }
 
 /// `DrawTextA` -> its result.
-pub extern "C" fn ee_screens_cbl_draw_text(list: *mut c_void) -> i32 {
+pub fn ee_screens_cbl_draw_text(list: *mut c_void) -> i32 {
     civ_list::draw_text(&mut Host, list as usize) as i32
 }
 
 /// `TabbedTo`.
-pub extern "C" fn ee_screens_cbl_tabbed_to(list: *mut c_void) {
+pub fn ee_screens_cbl_tabbed_to(list: *mut c_void) {
     civ_list::tabbed_to(&mut Host, list as usize)
 }

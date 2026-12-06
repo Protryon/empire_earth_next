@@ -557,7 +557,7 @@ pub unsafe fn ee_lle_ne_queue_host(
             }
             O::FileWriteU32 => {
                 let v = b as u32;
-                f::file_write(file, (&v as *const u32).cast(), 4, core::ptr::null_mut()) as isize
+                f::file_write(file, core::ptr::from_ref(&v).cast(), 4, core::ptr::null_mut()) as isize
             }
             O::FileReadU32 => f::file_read(file, b as *mut u8, 4, core::ptr::null_mut()) as isize,
             O::FileRead => {

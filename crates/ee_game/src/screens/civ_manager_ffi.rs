@@ -10,7 +10,7 @@ pub fn ee_screens_civm_load(file: usize, which: u32) -> i32 {
     m::load(&mut Ffi, file, which)
 }
 
-pub extern "C" fn ee_screens_civm_apply_upgrade(upgrade: u32, player: i32) -> bool {
+pub fn ee_screens_civm_apply_upgrade(upgrade: u32, player: i32) -> bool {
     m::apply_upgrade(&mut Ffi, upgrade, player)
 }
 

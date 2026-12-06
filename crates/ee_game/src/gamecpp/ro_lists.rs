@@ -220,7 +220,7 @@ pub fn view(f: &mut EeGfxRfilFrame) {
         f.shadows = p.objects.as_ptr();
         f.shadows_used = p.object_count as usize;
         f.label_unit = p.label_unit as *const c_void;
-        f.label_name = p.label_name.as_ptr() as *const c_char;
+        f.label_name = p.label_name.as_ptr().cast::<c_char>();
         f.picked_ids = span(p.picked.as_ptr() as usize, p.picked.len());
         f.ghosts = span(p.ghosts.as_ptr() as usize, p.ghosts.len());
         f.lines = span(p.lines.as_ptr() as usize, p.lines.len());

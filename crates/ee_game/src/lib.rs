@@ -305,15 +305,26 @@ pub unsafe fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_char)) {
     ee_sim::world::game_hooks::register(ee_sim::world::game_hooks::GameHooks {
         world_unit: world_unit_hook,
         after_load: physics::after_load_rust,
-        rts_free_node: |unit| rts::units::ffi::ee_rts_unit_free_node(unit as usize as *mut core::ffi::c_void),
-        rts_reset: |unit| rts::units::ffi::ee_rts_unit_reset(unit as usize as *mut core::ffi::c_void),
+        rts_free_node: |unit| {
+            rts::units::ffi::ee_rts_unit_free_node(core::ptr::with_exposed_provenance_mut::<core::ffi::c_void>(
+                unit as usize,
+            ))
+        },
+        rts_reset: |unit| {
+            rts::units::ffi::ee_rts_unit_reset(core::ptr::with_exposed_provenance_mut::<core::ffi::c_void>(
+                unit as usize,
+            ))
+        },
         rts_initialize: |unit, linked| {
-            rts::units::ffi::ee_rts_unit_initialize(unit as usize as *mut core::ffi::c_void, linked as i32)
+            rts::units::ffi::ee_rts_unit_initialize(
+                core::ptr::with_exposed_provenance_mut::<core::ffi::c_void>(unit as usize),
+                linked as i32,
+            )
         },
         msg_group_command: |group, target, player_id, command, queue| {
             gamecpp::message::ee_gamecpp_msg_group_command(
-                group as usize as *mut core::ffi::c_void,
-                target as usize as *mut core::ffi::c_void,
+                core::ptr::with_exposed_provenance_mut::<core::ffi::c_void>(group as usize),
+                core::ptr::with_exposed_provenance_mut::<core::ffi::c_void>(target as usize),
                 player_id as u32,
                 command as i32,
                 queue as i32,
@@ -321,8 +332,8 @@ pub unsafe fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_char)) {
         },
         player_kill_unit: |player, unit| {
             rts::units::ffi::ee_rts_player_kill_unit(
-                player as usize as *mut core::ffi::c_void,
-                unit as usize as *mut core::ffi::c_void,
+                core::ptr::with_exposed_provenance_mut::<core::ffi::c_void>(player as usize),
+                core::ptr::with_exposed_provenance_mut::<core::ffi::c_void>(unit as usize),
                 false,
             )
         },
