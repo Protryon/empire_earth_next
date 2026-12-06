@@ -49,7 +49,6 @@ pub const EE_CP_SAVE_CENTER_SAVE: i32 = 413;
 
 /// What a load read past the fields: the running state of a 0.256-or-later save (the caller puts it back at the
 /// first tick) and whether the fields read without an error before it.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCpLoaded {
     /// the result was kErrorOK after the favourite space type (the original registered the favourites' restore

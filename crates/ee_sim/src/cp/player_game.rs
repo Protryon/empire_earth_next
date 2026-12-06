@@ -158,6 +158,9 @@ impl Cp {
     fn me(&self) -> u64 {
         self.ctx.player
     }
+    fn me_ptr(&self) -> *mut c_void {
+        self.ctx.player as usize as *mut c_void
+    }
     fn player(&self) -> &crate::world::player::Player {
         // SAFETY: `self.ctx.player` is a live `Player`
         unsafe { &*(self.ctx.player as usize as *const crate::world::player::Player) }
@@ -698,17 +701,17 @@ pub fn ee_cp_pl_unit_taken(player: u64, unit: u64, swapped: bool) {
     let units = cp.units_state();
     if !units.is_null() && unit != 0 && !swapped {
         // SAFETY: the player's live units state; a live unit
-        unsafe { crate::ai::units_bind::ee_ai_units_on_taken(units, player as usize as *mut c_void, unit) };
+        unsafe { crate::ai::units_bind::ee_ai_units_on_taken(units, cp.me_ptr(), unit) };
     }
     let trace = cp.trace_on();
     if trace && !swapped {
         // SAFETY: as above
-        unsafe { crate::ai::next_game::trace::ee_ai_trace_unit_lost(player as usize as *mut c_void, unit) };
+        unsafe { crate::ai::next_game::trace::ee_ai_trace_unit_lost(cp.me_ptr(), unit) };
     }
     let next = cp.next_state();
     if trace && !swapped && !next.is_null() {
         // SAFETY: as above
-        unsafe { crate::ai::next_game::ee_ai_next_trace_death(player as usize as *mut c_void, unit) };
+        unsafe { crate::ai::next_game::ee_ai_next_trace_death(cp.me_ptr(), unit) };
     }
     if !next.is_null() && !swapped {
         if let Some(unit_type) = class_of(unit, |c| c.unit_type()) {
@@ -847,13 +850,13 @@ pub fn ee_cp_pl_damage_taken(player: u64, attacker: c_long, amount: c_long, unit
     {
         let last = unit_view(complex, |u| u.last_attacker_handle()).unwrap_or(0);
         // SAFETY: the live units
-        unsafe { crate::ai::next_game::reflex::ee_ai_next_naval_flee(player as usize as *mut c_void, unit, last) };
+        unsafe { crate::ai::next_game::reflex::ee_ai_next_naval_flee(cp.me_ptr(), unit, last) };
     }
     if category == ops::CATEGORY_NAVAL_CITIZEN || category == ops::CATEGORY_LAND_CITIZEN {
         cp.fields().mCitizenDamaged = true;
         if !cp.next_state().is_null() && cp.trace_on() {
             // SAFETY: as above
-            unsafe { crate::ai::next_game::ee_ai_next_trace_hit(player as usize as *mut c_void, attacker, unit) };
+            unsafe { crate::ai::next_game::ee_ai_next_trace_hit(cp.me_ptr(), attacker, unit) };
         }
         if attacker > 0
             && category == ops::CATEGORY_LAND_CITIZEN
@@ -1198,7 +1201,7 @@ fn trace_start(cp: &Cp) {
     let (difficulty, cheating, cost100, aggression) =
         (f.mDifficulty, i32::from(f.mIsCheating), f.scale_cost(100), f.mComputerAggression as c_long);
     let extra = if crate::ai::personality::cheat_on(id, ops::CHEAT_EXTRA as c_long) { f.mExtraResources } else { 0 };
-    let me = cp.me() as usize as *mut c_void;
+    let me = cp.me_ptr();
     let engine = crate::ai::next_game::engine_name(me);
     let (sees_all, fills) =
         ((crate::host::game().ee_cp_engine_sees_all)(me), (crate::host::game().ee_cp_engine_fills_garrison)(me));
@@ -1217,13 +1220,13 @@ fn trace_start(cp: &Cp) {
     text.extend_from_slice(&engine);
     text.extend_from_slice(sees_all.as_bytes());
     text.extend_from_slice(fills.as_bytes());
-    crate::ai::trace_line::trace_out(cp.me() as usize as *mut c_void, b"start", &text);
+    crate::ai::trace_line::trace_out(cp.me_ptr(), b"start", &text);
 }
 
 /// `EECPNextUpdate`: the bookkeeping the classic tick did first (a pending regroup, the combat state's decay, the
 /// population cap), then the engine's tick.
 fn next_update(cp: &Cp, time: c_ulong) {
-    crate::ai::next_game::next_state_get(cp.me() as usize as *mut c_void);
+    crate::ai::next_game::next_state_get(cp.me_ptr());
     if cp.placement() == 0 || !cp.has_tree() {
         return;
     }
@@ -1242,7 +1245,7 @@ fn next_update(cp: &Cp, time: c_ulong) {
         cp.fields().mNextPopulationTime = time.wrapping_add(60000) as _;
     }
     // SAFETY: the live computer player
-    unsafe { crate::ai::next_game::ee_ai_next_update(cp.me() as usize as *mut c_void, time) };
+    unsafe { crate::ai::next_game::ee_ai_next_update(cp.me_ptr(), time) };
 }
 
 /// `Update`: the start at the first call (the script, the reveal cheat, the trace line, the island timer, the
@@ -1257,7 +1260,7 @@ pub fn ee_cp_pl_update(player: u64, time: c_ulong) {
     if !cp.fields().mIsStarted {
         if !cp.observer() {
             // SAFETY: the live computer player
-            unsafe { crate::ai::next_game::ee_ai_next_prepare(player as usize as *mut c_void) };
+            unsafe { crate::ai::next_game::ee_ai_next_prepare(cp.me_ptr()) };
         }
         if cp.cheat_on(ops::CHEAT_REVEAL) {
             cp.q(EE_CP_PLAYER_EXPLORE_UNSEEN, 0, 0, &[]);

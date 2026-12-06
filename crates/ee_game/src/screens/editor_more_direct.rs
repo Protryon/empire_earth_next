@@ -499,11 +499,8 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
                             as i32,
                     );
                 }
-                ee_sim::units::player_rest::ee_units_player_set_color(
-                    core::ptr::addr_of_mut!((*pl).mColor).cast(),
-                    core::ptr::addr_of_mut!((*pl).mShadeColor).cast(),
-                    &rgb,
-                );
+                let pl = &mut *pl;
+                ee_sim::units::player_rest::set_player_color(&mut pl.mColor, &mut pl.mShadeColor, rgb);
             }
             EE_SCREENS_SEPX_POST_406 | EE_SCREENS_SEPX_POST_407 => {
                 let pl = crate::gamecpp::records::g_player(i[0] as usize);

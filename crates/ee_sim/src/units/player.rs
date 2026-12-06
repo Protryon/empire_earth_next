@@ -80,7 +80,6 @@ pub fn reset_fields(r: &mut EeUnitsPlayerFields, starting_citizens: c_long, mini
 }
 
 /// One host call's values: the arguments in `i`/`f`, the answers back in them.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsPlayerIo {
     pub i: [i64; 8],
@@ -850,7 +849,6 @@ pub fn ee_units_player_refs(player: *const c_void) -> EeUnitsPlayerRefs {
 }
 
 /// What a call needs: the player (the host's context), the host, the records and the statistics.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeUnitsPlayerRefs {
     pub player: *mut c_void,

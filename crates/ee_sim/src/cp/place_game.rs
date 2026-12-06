@@ -20,7 +20,6 @@ use super::placement::{self as pl, EeCpPlaceResult, EeCpPlacement};
 use crate::units::player_save::EeUnitsPlayerSaveFn;
 
 /// What the C++ hands every call: the computer player and its placement.
-#[repr(C)]
 pub struct EeCpPlaceCtx {
     /// the `EEComputerPlayer*` (its `EEPlayer*`: the first base)
     pub player: u64,
@@ -50,7 +49,6 @@ impl EeCpPlaceCtx {
 }
 
 /// One host operation's values.
-#[repr(C)]
 pub struct EeCpPlaceIo {
     /// up to six integer arguments and results
     pub v: [i64; 6],

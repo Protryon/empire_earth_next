@@ -25,8 +25,7 @@ pub const EE_UNITS_PLAYER_HOT_KEY_GROUPS: usize = 20;
 /// The air traffic controls, one per airport kind (`mAirTraffic`, indexed by a class's `mAirTrafficType - 1`)
 pub const EE_UNITS_PLAYER_AIR_TRAFFIC: usize = 4;
 
-/// `EEPlayer`'s plain pointer members (their C++ names, types and order).
-#[repr(C)]
+/// `EEPlayer`'s plain pointer members.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsPlayerObjects {
     /// its units, linked through `RTSUnit::mNext` (`RTSPlayer::RemoveKilledUnits` fixes both ends)
@@ -119,9 +118,7 @@ impl Default for EeUnitsPlayerNames {
     }
 }
 
-/// `RTSUnitBucket`: the first unit of the bucket's chain and its count (ee_game rts units.rs; player/tech round 8:
-/// here, for [`EePlayerHead`]).
-#[repr(C)]
+/// `RTSUnitBucket`: the first unit of the bucket's chain and its count.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeRtsUnitBucket {
     pub first: usize,

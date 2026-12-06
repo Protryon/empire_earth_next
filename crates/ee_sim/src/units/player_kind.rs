@@ -28,12 +28,10 @@ pub enum EeUnitsPlayerKindTag {
     Computer = 2,
 }
 
-/// `EEPlayer`'s first record base (player/tech round 9): its kind, in the 8 bytes the vtable pointer had.
-#[repr(C)]
+/// A player's kind tag (`Plain`, `Human`, or `Computer`).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeUnitsPlayerKind {
     pub mKind: EeUnitsPlayerKindTag,
-    pub mKindPad: u32,
 }
 
 /// Player `p`'s kind (`Plain` for none).

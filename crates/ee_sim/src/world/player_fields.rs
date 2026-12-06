@@ -39,8 +39,7 @@ pub unsafe fn allied_with(p: u64, q: u64) -> bool {
     }
 }
 
-/// `RTSPlayer`'s plain members (ee/EEPlayer.h), in the class's order.
-#[repr(C)]
+/// `RTSPlayer`'s plain members, in the class's order.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsRtsPlayerFields {
     /// the next unit id's low 24 bits (saved)
@@ -59,8 +58,7 @@ pub struct EeUnitsRtsPlayerFields {
     pub mObserverMode: bool,
 }
 
-/// `EEPlayer`'s saved numbers (their C++ names and types).
-#[repr(C)]
+/// `EEPlayer`'s saved numbers.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsPlayerSaved {
     /// the scenario's player variables (zeroed together; saved)
@@ -109,8 +107,7 @@ impl EeUnitsQueued {
     }
 }
 
-/// `EEPlayer`'s other members (their C++ names and types).
-#[repr(C)]
+/// `EEPlayer`'s other members.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsPlayerFields {
     /// `kNoUnitClass` (0xffffffff): none; a unit class table index

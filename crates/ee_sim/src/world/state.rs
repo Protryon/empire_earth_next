@@ -99,7 +99,7 @@ impl World {
     /// Removes and returns the [`Player`] whose heap address matches `addr`, if stored in this `World`.
     pub fn take_player_by_addr(&mut self, addr: usize) -> Option<Box<Player>> {
         for slot in &mut self.players {
-            if slot.as_deref().is_some_and(|p| (p as *const Player as usize) == addr) {
+            if slot.as_deref().is_some_and(|p| (std::ptr::from_ref(p) as usize) == addr) {
                 return slot.take();
             }
         }
@@ -109,7 +109,7 @@ impl World {
     /// Returns the [`PlayerId`] of the stored player whose heap address matches `addr`, if any.
     pub fn player_id_of_addr(&self, addr: usize) -> Option<PlayerId> {
         for (i, slot) in self.players.iter().enumerate() {
-            if slot.as_deref().is_some_and(|p| (p as *const Player as usize) == addr) {
+            if slot.as_deref().is_some_and(|p| (std::ptr::from_ref(p) as usize) == addr) {
                 return PlayerId::from_index(i);
             }
         }

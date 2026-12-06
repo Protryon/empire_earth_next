@@ -1021,12 +1021,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::PlSetPlayerColor => {
                 let mut c = [0.0f32; 3];
                 ee_data::tables::ee_data_player_color(a[0] as c_ulong as usize, 0, &mut c);
-                let po = ee_sim::units::player_objects::objects_of(p as u64);
-                ee_sim::units::player_rest::ee_units_player_set_color(
-                    core::ptr::addr_of_mut!((*po).mColor).cast(),
-                    core::ptr::addr_of_mut!((*po).mShadeColor).cast(),
-                    &c,
-                );
+                let po = &mut *ee_sim::units::player_objects::objects_of(p as u64);
+                ee_sim::units::player_rest::set_player_color(&mut po.mColor, &mut po.mShadeColor, c);
                 0
             }
             O::WsStatsSet => {

@@ -440,10 +440,10 @@ fn only_own_units_repatrol() {
 
 #[test]
 fn a_color_and_its_shade() {
-    let (mut color, mut shade) = ([0f32; 3], [1f32; 3]);
-    unsafe { ee_units_player_set_color(&mut color, &mut shade, &[1.0, 0.5, 0.25]) };
-    assert_eq!(color, [1.0, 0.5, 0.25]);
-    assert_eq!(shade, [1.0f32 * 0.6, 0.5 * 0.6, 0.25 * 0.6]);
+    let (mut color, mut shade) = (ee_base::math::types::GeColor::default(), ee_base::math::types::GeColor::default());
+    set_player_color(&mut color, &mut shade, [1.0, 0.5, 0.25]);
+    assert_eq!([color.red, color.green, color.blue], [1.0, 0.5, 0.25]);
+    assert_eq!([shade.red, shade.green, shade.blue], [1.0f32 * 0.6, 0.5 * 0.6, 0.25 * 0.6]);
 }
 
 #[test]

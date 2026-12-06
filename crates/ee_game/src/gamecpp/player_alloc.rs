@@ -24,36 +24,42 @@ mod game {
     use ee_sim::world::player::Player;
     use std::ffi::c_void;
 
+    fn player_mut<'a>(p: P) -> &'a mut Player {
+        // SAFETY: `p` is a live `Player` made by `new`
+        unsafe { &mut *(p as *mut Player) }
+    }
+
     /// A new player: `name` (a `UWideString*`, 0 for the unnamed constructor) and `id`.
     pub fn new(kind: NewKind, name: P, id: u32) -> P {
-        let player = Box::new(Player::new());
-        let p = Box::into_raw(player) as P;
-        let pu = p as u64;
-        // SAFETY: the fresh `Player` box, initialized in declaration order
+        let mut player = Box::new(Player::new());
+        // SAFETY: initialize owned member handles and run the constructor body
         unsafe {
-            let pl = &mut *(p as *mut Player);
-            pl.names.mName.rec = ee_uwstring_new();
-            pl.names.mCivilizationFile.rec = ee_ustring_new();
-            pl.names.mHumanName.rec = ee_uwstring_new();
-            pl.civilization.mName.rec = ee_uwstring_new();
-            crate::civilization::ee_gamecpp_civ_init(&mut pl.civilization as *mut _ as *mut c_void);
-            pl.statistics.mStats = ee_sim::units::player_stats::ee_units_stats_new();
-            pl.statistics.mName.rec = ee_uwstring_new();
+            player.names.mName.rec = ee_uwstring_new();
+            player.names.mCivilizationFile.rec = ee_ustring_new();
+            player.names.mHumanName.rec = ee_uwstring_new();
+            player.civilization.mName.rec = ee_uwstring_new();
+            crate::civilization::ee_gamecpp_civ_init(std::ptr::from_mut(&mut player.civilization).cast());
+            player.statistics.mStats = ee_sim::units::player_stats::ee_units_stats_new();
+            player.statistics.mName.rec = ee_uwstring_new();
             ee_sim::units::player_events::ee_units_events_init(
-                &mut pl.events,
+                &mut player.events,
                 crate::gamecpp::player_hosts::ee_plcpp_events_host,
             );
+            let raw = Box::into_raw(player);
+            let p = raw as P;
+            let pu = p as u64;
+            let pv = raw.cast::<c_void>();
             // the constructor's body
             ee_sim::units::player::ee_units_player_set_host(crate::gamecpp::player_hosts::ee_plcpp_host);
-            crate::rts::units::ffi::ee_rts_player_reset(p as *mut c_void);
+            crate::rts::units::ffi::ee_rts_player_reset(pv);
             if name != 0 {
-                let pl = &mut *(p as *mut Player);
+                let pl = player_mut(p);
                 ee_uwstring_assign(pl.names.mName.rec, *(name as *const *const EeUWideString));
                 pl.rts.mPlayerID = id as _;
                 pl.rts.mSaveVisMap = id != 0;
             }
             ee_sim::units::player_body::game::ee_units_player_body(
-                p as *mut c_void,
+                pv,
                 ee_sim::units::player_body::EE_UNITS_PLAYER_DO_CONSTRUCT,
                 0,
                 (name != 0) as i64,
@@ -62,15 +68,15 @@ mod game {
             );
             match kind {
                 NewKind::Human => {
-                    let pl = &mut *(p as *mut Player);
+                    let pl = player_mut(p);
                     pl.kind.mKind = EeUnitsPlayerKindTag::Human;
                     ee_uwstring_assign_text(pl.names.mHumanName.rec, c"".as_ptr());
-                    pl.objects.mHumanPlayer = p as *mut _;
+                    pl.objects.mHumanPlayer = raw.cast();
                 }
                 NewKind::Computer => ee_sim::cp::player_game::ee_cp_pl_construct(pu),
             }
+            p
         }
-        p
     }
 
     /// `EEPlayer::Delete`: tears down computer-player state (if any), runs the destructor body, frees owned member
@@ -82,11 +88,10 @@ mod game {
         let pu = p as u64;
         // SAFETY: a live `Player` made by `new`, not used after
         unsafe {
-            let is_computer = (*(p as *const Player)).kind.mKind == EeUnitsPlayerKindTag::Computer;
-            if is_computer {
+            if player_mut(p).is_computer() {
                 ee_sim::cp::player_game::ee_cp_pl_destroy(pu);
             }
-            (*(p as *mut Player)).kind.mKind = EeUnitsPlayerKindTag::Plain;
+            player_mut(p).kind.mKind = EeUnitsPlayerKindTag::Plain;
             ee_sim::units::player_body::game::ee_units_player_body(
                 p as *mut c_void,
                 ee_sim::units::player_body::EE_UNITS_PLAYER_DO_DESTROY,
@@ -96,7 +101,7 @@ mod game {
                 0.0,
             );
             ee_sim::units::us_fill::game::ee_units_store_clear_player_object(pu);
-            let pl = &mut *(p as *mut Player);
+            let pl = player_mut(p);
             ee_sim::units::player_events::ee_units_events_destroy(
                 &mut pl.events,
                 crate::gamecpp::player_hosts::ee_plcpp_events_host,

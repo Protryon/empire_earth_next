@@ -31,7 +31,6 @@ pub use crate::world::player_fields::EeUnitsPlayerSaved;
 use crate::units::player::{load_list, save_list, EeUnitsQueued};
 
 /// One operation's values: a number (`long`/`unsigned long`/an id/a count), a float, a bool (0 or 1).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsPlayerSaveIo {
     pub i: i64,
