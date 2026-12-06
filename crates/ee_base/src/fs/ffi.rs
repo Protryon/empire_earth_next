@@ -1,6 +1,8 @@
 //! The C ABI of `FSMemoryFile`, `FSChunk` and `FSArchive` (`include/rust/ee_rust.h`, called by the facades in
 //! `src/Low-Level Engine/File System`). Plain forwards: no logic beyond turning pointers into references.
 
+#![deny(unsafe_op_in_unsafe_fn)]
+
 use std::ffi::{c_char, c_void, CStr};
 use std::slice;
 
@@ -47,55 +49,6 @@ pub unsafe fn ee_fs_mem_new_over(
     Box::into_raw(Box::new(EeFsMemFile::over(buffer, block_size, grow_by_doubling)))
 }
 
-/// Frees a memory file (the facade's `~FSMemoryFile`).
-///
-/// # Safety
-/// `file` is null or came from this crate and is not used again.
-pub unsafe fn ee_fs_mem_free(file: *mut EeFsMemFile) {
-    if !file.is_null() {
-        // SAFETY: the function's contract
-        drop(unsafe { Box::from_raw(file) });
-    }
-}
-
-/// `Delete`.
-///
-/// # Safety
-/// `file` is live.
-pub unsafe fn ee_fs_mem_delete(file: *mut EeFsMemFile) -> i32 {
-    // SAFETY: the function's contract
-    unsafe { (*file).delete() }
-}
-
-/// `GetLength(outLength)`: always `kErrorOK`.
-///
-/// # Safety
-/// `file` is live, `out` valid for a write.
-pub unsafe fn ee_fs_mem_get_length(file: *const EeFsMemFile, out: *mut u32) -> i32 {
-    // SAFETY: the function's contract
-    unsafe { *out = (*file).length() as u32 };
-    status::OK
-}
-
-/// `GetPosition(outPosition)`: always `kErrorOK` (-1 closed or empty).
-///
-/// # Safety
-/// `file` is live, `out` valid for a write.
-pub unsafe fn ee_fs_mem_get_position(file: *const EeFsMemFile, out: *mut i32) -> i32 {
-    // SAFETY: the function's contract
-    unsafe { *out = (*file).position() as i32 as i32 };
-    status::OK
-}
-
-/// `Open`.
-///
-/// # Safety
-/// `file` is live.
-pub unsafe fn ee_fs_mem_open(file: *mut EeFsMemFile) -> i32 {
-    // SAFETY: the function's contract
-    unsafe { (*file).open() }
-}
-
 /// `GetData`; null when the file has no buffer.
 ///
 /// # Safety
@@ -103,41 +56,6 @@ pub unsafe fn ee_fs_mem_open(file: *mut EeFsMemFile) -> i32 {
 pub unsafe fn ee_fs_mem_data(file: *const EeFsMemFile) -> *const u8 {
     // SAFETY: the function's contract
     unsafe { (*file).data() }.unwrap_or(std::ptr::null())
-}
-
-/// `Read`: `*out_read` is written unless the file has no buffer (`kErrorNotOpen`, the C++ left it untouched).
-///
-/// # Safety
-/// `file` is live, `out` valid for `length` bytes, `out_read` null (the scalar reads) or valid for a write.
-pub unsafe fn ee_fs_mem_read(file: *mut EeFsMemFile, out: *mut u8, length: usize, out_read: *mut u32) -> i32 {
-    let mut empty = [];
-    let slice = if length == 0 {
-        &mut empty[..]
-    } else {
-        // SAFETY: the function's contract
-        unsafe { slice::from_raw_parts_mut(out, length) }
-    };
-    // SAFETY: the function's contract
-    let (result, read) = unsafe { (*file).read(slice) };
-    if let (Some(read), false) = (read, out_read.is_null()) {
-        // SAFETY: the function's contract
-        unsafe { *out_read = read as u32 };
-    }
-    result
-}
-
-/// `Write`.
-///
-/// # Safety
-/// `file` is live, `data` valid for `length` bytes, `out_written` null (the scalar writes) or valid for a write.
-pub unsafe fn ee_fs_mem_write(file: *mut EeFsMemFile, data: *const u8, length: usize, out_written: *mut u32) -> i32 {
-    // SAFETY: the function's contract
-    let (result, written) = unsafe { (*file).write(bytes(data, length)) };
-    if !out_written.is_null() {
-        // SAFETY: the function's contract
-        unsafe { *out_written = written as u32 };
-    }
-    result
 }
 
 /// `SetPosition`.
@@ -288,22 +206,6 @@ fn give_text(sink: EeFsTextSink, context: *mut c_void, text: &[u8]) {
     unsafe { sink(context, owned.as_ptr().cast()) };
 }
 
-/// `ListFiles`' selection: each matching name goes to `sink` in order.
-///
-/// # Safety
-/// `archive` is valid; `pattern` NUL-terminated; `sink` callable.
-pub unsafe fn ee_fs_archive_list(
-    archive: *const Archive,
-    pattern: *const c_char,
-    sink: EeFsTextSink,
-    context: *mut c_void,
-) {
-    // SAFETY: the function's contract
-    for name in unsafe { (*archive).list_matching(c_bytes(pattern)) } {
-        give_text(sink, context, &name);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -314,24 +216,19 @@ mod tests {
     fn mem_round_trip_through_the_c_abi() {
         let file = ee_fs_mem_new(8, true, 1);
         unsafe {
-            let mut count = 0;
-            assert_eq!(ee_fs_mem_write(file, [1u8, 2, 3].as_ptr(), 3, &mut count), status::OK);
+            let (status, count) = (*file).write(&[1u8, 2, 3]);
+            assert_eq!(status, status::OK);
             assert_eq!(count, 3);
             assert_eq!((*file).length(), 3);
             assert_eq!(ee_fs_mem_set_position(file, 1, 0), status::OK);
             let mut out = [0u8; 2];
-            assert_eq!(ee_fs_mem_read(file, out.as_mut_ptr(), 2, &mut count), status::OK);
+            assert_eq!((*file).read(&mut out), (status::OK, Some(2)));
             assert_eq!(out, [2, 3]);
-            assert_eq!(ee_fs_mem_delete(file), status::OK);
+            assert_eq!((*file).delete(), status::OK);
             assert!(ee_fs_mem_data(file).is_null());
-            let mut untouched = 77;
-            assert_eq!(ee_fs_mem_read(file, out.as_mut_ptr(), 2, &mut untouched), status::NOT_OPEN);
-            assert_eq!(untouched, 77);
-            let (mut length, mut position): (u32, i32) = (9, 9);
-            assert_eq!(ee_fs_mem_get_length(file, &mut length), status::OK);
-            assert_eq!(ee_fs_mem_get_position(file, &mut position), status::OK);
-            assert_eq!((length as usize, position as i64), ((*file).length(), (*file).position()));
-            ee_fs_mem_free(file);
+            assert_eq!((*file).read(&mut out), (status::NOT_OPEN, None));
+            assert_eq!(((*file).length(), (*file).position()), (0, -1));
+            drop(Box::from_raw(file));
         }
     }
 
@@ -344,7 +241,9 @@ mod tests {
             let clone = archive.clone();
             let mut got = String::new();
             unsafe extern "C" fn take(ctx: *mut c_void, text: *const c_char) {
-                *(ctx as *mut String) = CStr::from_ptr(text).to_str().unwrap().to_string();
+                unsafe {
+                    *(ctx as *mut String) = CStr::from_ptr(text).to_str().unwrap().to_string();
+                }
             }
             assert_eq!(ee_fs_archive_get_tag(&clone, k.as_ptr(), take, (&mut got as *mut String).cast()), status::OK);
             assert_eq!(got, "v");
@@ -430,7 +329,9 @@ pub unsafe fn ee_fs_mem_finish(
         // SAFETY: the caller's contract
         unsafe {
             ee_fs_mem_close_disk(file, stream, temporary);
-            ee_fs_mem_free(file);
+            if !file.is_null() {
+                drop(Box::from_raw(file));
+            }
         }
     }
 }
@@ -526,8 +427,7 @@ mod disk_tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = std::ffi::CString::new(dir.join("copy.bin").to_str().unwrap()).unwrap();
         unsafe {
-            let mut count = 0;
-            ee_fs_mem_write(file, b"hello".as_ptr(), 5, &mut count);
+            let _ = (*file).write(b"hello");
             assert_eq!(ee_fs_mem_copy_disk(file, path.as_ptr(), false), status::OK);
             assert_eq!(std::fs::read(dir.join("copy.bin")).unwrap(), b"hello");
             assert_eq!(ee_fs_mem_copy_disk(file, path.as_ptr(), true), 2);
@@ -547,7 +447,7 @@ mod disk_tests {
             assert!(stream.is_null());
             assert!(!name.exists());
             temporary.free();
-            ee_fs_mem_free(file);
+            drop(Box::from_raw(file));
         }
         crate::plat_core::test_remove_dir(&dir);
     }
