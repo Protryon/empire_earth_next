@@ -82,6 +82,66 @@ pub(crate) fn with_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) 
     crate::units::goal_obj::with_world_read(f)
 }
 
+/// Resolves `unit` once by handle and runs `f` with `(&World, &Unit, Option<&UnitClass>)`.
+pub(crate) fn with_unit_and_class<R>(
+    unit: u64,
+    f: impl FnOnce(&crate::world::World, &crate::world::Unit, Option<&crate::world::UnitClass>) -> R,
+) -> Option<R> {
+    crate::world::game_hooks::with_world(|w| {
+        let id = w.units().id_of_handle(unit)?;
+        let u = w.units().get(id)?;
+        let cls = w.unit_classes().by_handle(u.unit.mUnitClass as u64);
+        Some(f(w, u, cls))
+    })
+}
+
+/// Runs `f` on `unit`'s complex unit (`unit` itself when `mComplexUnit == unit`, else `mComplexUnit`).
+pub(crate) fn with_complex_unit<R>(unit: u64, f: impl FnOnce(&crate::world::Unit) -> R) -> Option<R> {
+    crate::units::rec::with_units(|units| {
+        let u = units.get_by_handle(unit)?;
+        let cx = u.unit.mComplexUnit as u64;
+        if cx == unit {
+            Some(f(u))
+        } else {
+            units.get_by_handle(cx).map(f)
+        }
+    })
+}
+
+/// Runs `f` on the [`crate::world::UnitClass`] identified by `class`, if present.
+pub(crate) fn with_class<R>(class: u64, f: impl FnOnce(&crate::world::UnitClass) -> R) -> Option<R> {
+    crate::world::game_hooks::with_world(|w| w.unit_classes().by_handle(class).map(f))
+}
+
+/// Copies the [`crate::world::unit_class_fields::EeUnitsUnitClassFields`] of `class`, if present.
+pub(crate) fn class_fields_opt(class: u64) -> Option<crate::world::unit_class_fields::EeUnitsUnitClassFields> {
+    with_class(class, |c| c.fields)
+}
+
+/// Runs `f` on the [`crate::world::Player`] identified by `player`, if present.
+pub(crate) fn with_player<R>(player: u64, f: impl FnOnce(&crate::world::Player) -> R) -> Option<R> {
+    crate::world::game_hooks::with_world(|w| w.player_id_of_addr(player as usize).and_then(|id| w.player(id)).map(f))
+}
+
+/// Runs `f` on the active [`crate::world::map::Map`], if present.
+pub(crate) fn with_map<R>(f: impl FnOnce(&crate::world::map::Map) -> R) -> Option<R> {
+    crate::world::game_hooks::with_world(|w| w.map().map(f))
+}
+
+/// Runs `f` on the [`crate::world::map::Tile`] identified by `tile`, if present.
+pub(crate) fn with_tile<R>(tile: u64, f: impl FnOnce(&crate::world::map::Tile) -> R) -> Option<R> {
+    with_map(|m| m.array_index_of_handle(tile).and_then(|idx| m.tile_by_array_index(idx as usize)).map(f)).flatten()
+}
+
+/// Copies the [`crate::world::stats_fields::EeUnitsUnitClassUpgradeFields`] of `unit`'s stats.
+pub(crate) fn unit_stats_fields(unit: u64) -> crate::world::stats_fields::EeUnitsUnitClassUpgradeFields {
+    with_world_read(|t| {
+        crate::units::rec::unit_view(t, unit)
+            .and_then(|u| u.stats())
+            .map_or_else(Default::default, |s| s.upgrade().fields)
+    })
+}
+
 /// `gPhysics->GetTickSeconds()`.
 pub(crate) fn tick_seconds() -> f32 {
     with_world_read(|t| {
@@ -180,7 +240,7 @@ pub(crate) const NO_SOURCE: (i32, i32) = (-10000, -10000);
 
 /// `gWorld.mMap` (0: none)
 pub(crate) fn world_map() -> u64 {
-    crate::world::game_hooks::with_world(|w| w.map().map_or(0, |m| m.as_handle()))
+    with_map(|m| m.as_handle()).unwrap_or(0)
 }
 
 pub(crate) fn p(h: u64) -> *mut c_void {
@@ -248,9 +308,7 @@ pub(crate) fn class_of_kind(class: u64, kind: u64) -> u64 {
     if class == 0 {
         return 0;
     }
-    let Some(cat) = crate::world::game_hooks::with_world(|w| {
-        w.unit_classes().by_handle(class).map(|c| c.fields.mCategory as usize)
-    }) else {
+    let Some(cat) = with_class(class, |c| c.fields.mCategory as usize) else {
         return 0;
     };
     if cat < crate::units::kinds::EE_UNIT_CLASS_KINDS.len() && crate::units::kinds::EE_UNIT_CLASS_KINDS[cat] & kind != 0
@@ -386,13 +444,11 @@ pub(crate) fn unit_location(unit: u64) -> [f32; 3] {
 
 /// `EEUnit::GetPosition`: a complex unit's physical location, else tile center at tile height.
 pub(crate) fn unit_position(unit: u64) -> [f32; 3] {
-    crate::world::game_hooks::with_world(|w| {
-        let Some(u) = w.units().get_by_handle(unit) else {
-            return [0.0; 3];
-        };
+    with_unit_and_class(unit, |w, u, _| {
         let complex = u.unit.mComplexUnit as u64;
         if complex != 0 {
-            w.units().get_by_handle(complex).map_or([0.0; 3], |cu| {
+            let cu = if complex == unit { Some(u) } else { w.units().get_by_handle(complex) };
+            cu.map_or([0.0; 3], |cu| {
                 let m = &cu.physical_model.location.m;
                 [m[0][3], m[1][3], m[2][3]]
             })
@@ -405,6 +461,7 @@ pub(crate) fn unit_position(unit: u64) -> [f32; 3] {
             [u.rts.mTileX as f32 + 0.5, u.rts.mTileY as f32 + 0.5, h]
         }
     })
+    .unwrap_or([0.0; 3])
 }
 
 /// `RTSDummyHead(link) != NULL`: whether `link` is `&gWorld.mUnits`.
@@ -446,9 +503,7 @@ pub(crate) fn game_variant_fields() -> ee_data::tables::EeDataGameVariantFields 
 
 /// `player->GetPlayerID()`.
 pub(crate) fn player_id_of(player: u64) -> u32 {
-    crate::world::game_hooks::with_world(|w| {
-        w.player_id_of_addr(player as usize).and_then(|id| w.player(id)).map_or(0, |pl| pl.raw_id())
-    })
+    with_player(player, |pl| pl.raw_id()).unwrap_or(0)
 }
 
 /// `player->GetTechTree()->Get(id)` (0 for none).
@@ -2081,7 +2136,7 @@ pub(crate) fn mesh_z_bits(x: i64, y: i64) -> i64 {
 
 /// `EEMap::IsEdgeTile(x, y)` of the world's map (the record's edge sums)
 pub(crate) fn is_edge_tile(x: i32, y: i32) -> bool {
-    let Some(m) = crate::world::game_hooks::with_world(|w| w.map().map(|m| m.rts)) else {
+    let Some(m) = with_map(|m| m.rts) else {
         return false;
     };
     x.wrapping_add(y) == m.mL195608
@@ -2231,20 +2286,12 @@ pub(crate) fn uh_map(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) 
 
 /// The answer of `ee_units_ghost_host`'s statement `op` (None: the C++ host answers it).
 pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> {
-    let class_type_of = |cls: u64| {
-        crate::world::game_hooks::with_world(|w| w.unit_classes().by_handle(cls).map_or(0, |k| k.fields.mUnitType))
-    };
+    let class_type_of = |cls: u64| class_fields_opt(cls).map_or(0, |k| k.mUnitType);
     // SAFETY: the ghost host passes live ghost/file/node handles on the simulation thread.
     unsafe {
         match op {
             // gDataPreLoading->PostLoadUnitClass(player a's id, b), PostUnloadUnitClass(the ghost's player's, its class's)
             crate::units::ghost_body::EE_UNITS_GHOST_LOCK_ENTER => Some(ghost_lock(true)),
-            crate::units::ghost_body::EE_UNITS_GHOST_AIRPORT_TILE_SIZE => {
-                Some(crate::world::game_hooks::with_world(|w| {
-                    w.class(crate::ids::ClassId::new(crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as u16))
-                        .map_or(0, |c| c.fields.mTileSize as i64)
-                }))
-            }
             crate::units::ghost_body::EE_UNITS_GHOST_LOCATION_TO_TILE => {
                 let g = &mut *pm::<crate::units::obj_fields::EeUnitsGhostFields>(ghost);
                 crate::units::uck_dispatch::game::ee_units_uck_dispatch(
@@ -2314,10 +2361,6 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
                 Some(i64::from(r))
             }
             crate::units::ghost_body::EE_UNITS_GHOST_LOCK_LEAVE => Some(ghost_lock(false)),
-            // gWorld.GetMap()->GetTile(b, c)->mTerrainType
-            crate::units::ghost_body::EE_UNITS_GHOST_TILE_TERRAIN => Some(crate::world::game_hooks::with_world(|w| {
-                w.map().and_then(|m| m.tile(b, c)).map_or(0, |tile| tile.terrain_type() as i64)
-            })),
             // the unit a's Dereference()
             crate::units::ghost_body::EE_UNITS_GHOST_UNIT_DEREFERENCE => {
                 crate::units::cu_fwd_view::release_unit_ref(a);
@@ -2327,10 +2370,7 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
             crate::units::ghost_body::EE_UNITS_GHOST_NODE_IN_SET => {
                 let u = *pc::<u64>(a);
                 let set = (*pc::<crate::units::obj_fields::EeUnitsGhostFields>(ghost)).mUnitSet;
-                let unit_type = crate::world::game_hooks::with_world(|w| {
-                    let cls = w.units().get_by_handle(u)?.unit.mUnitClass as u64;
-                    Some(w.unit_classes().by_handle(cls)?.fields.mUnitType as u32)
-                });
+                let unit_type = with_unit_and_class(u, |_, _, cls| cls.map(|c| c.fields.mUnitType)).flatten();
                 Some(i64::from(
                     u != 0
                         && unit_type

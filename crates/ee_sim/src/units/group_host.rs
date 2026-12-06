@@ -249,15 +249,20 @@ fn with_request<R>(path: u64, f: impl FnOnce(&request::PathRequest) -> R) -> R {
     f(unsafe { request::get(path) })
 }
 
+/// Runs `f` on a live [`crate::world::Player`] mutably.
+fn with_player_mut<R: Default>(player: u64, f: impl FnOnce(&mut crate::world::Player) -> R) -> R {
+    crate::world::game_hooks::with_world_mut(|w| {
+        w.player_id_of_addr(player as usize).and_then(|id| w.player_mut(id)).map(f)
+    })
+    .unwrap_or_default()
+}
+
 /// Runs `f` on a live player's `EeUnitsPlayerFields`.
 fn with_player_fields<R: Default>(
     player: u64,
     f: impl FnOnce(&mut crate::world::player_fields::EeUnitsPlayerFields) -> R,
 ) -> R {
-    crate::world::game_hooks::with_world_mut(|w| {
-        w.player_id_of_addr(player as usize).and_then(|id| w.player_mut(id)).map(|p| f(&mut p.fields))
-    })
-    .unwrap_or_default()
+    with_player_mut(player, |p| f(&mut p.fields))
 }
 
 fn read_unit<R>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
@@ -531,10 +536,8 @@ impl crate::units::selection::SelectionHost for GameGroups {
         with_player(player, |p| p.viewed_unit_handle()).unwrap_or(0)
     }
     fn set_viewed_unit(&mut self, player: u64, unit: u64) {
-        crate::world::game_hooks::with_world_mut(|w| {
-            if let Some(p) = w.player_id_of_addr(player as usize).and_then(|id| w.player_mut(id)) {
-                p.objects.mViewedUnit = std::ptr::with_exposed_provenance_mut(unit as usize);
-            }
+        with_player_mut(player, |p| {
+            p.objects.mViewedUnit = std::ptr::with_exposed_provenance_mut(unit as usize);
         });
     }
     fn sees_all(&mut self, player: u64) -> bool {

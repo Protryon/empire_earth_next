@@ -43,6 +43,17 @@ fn at<T>(object: u64, offset: usize) -> *mut T {
     (object as usize + offset) as *mut T
 }
 
+/// Resolves `unit` to its [`crate::ids::UnitId`] once and runs `f` with mutable unit-table access.
+fn with_unit_id_mut<R>(
+    unit: u64,
+    f: impl FnOnce(&mut crate::world::unit::Units, crate::ids::UnitId) -> R,
+) -> Option<R> {
+    with_units_mut(|units| {
+        let id = units.id_of_handle(unit)?;
+        Some(f(units, id))
+    })
+}
+
 /// `mReferenceCount` of a unit (arena holder count).
 pub(crate) fn reference_count(unit: u64) -> u32 {
     with_units(|units| units.id_of_handle(unit).and_then(|id| units.holders(id))).unwrap_or(0)
@@ -50,11 +61,7 @@ pub(crate) fn reference_count(unit: u64) -> u32 {
 
 /// `UReferenceCounter::Reference()` on a unit (increments arena holder count).
 pub(crate) fn add_unit_ref(unit: u64) {
-    with_units_mut(|units| {
-        if let Some(id) = units.id_of_handle(unit) {
-            units.add_holder(id);
-        }
-    });
+    with_unit_id_mut(unit, |units, id| units.add_holder(id));
 }
 
 /// `UReferenceCounter::Reference()` on a unit (increments arena holder count).
@@ -68,11 +75,12 @@ pub fn unit_reference(unit: u64) {
 /// `RTSUnit::Dereference()` on a unit: decrements the arena holder count, or at the last holder invokes the virtual
 /// `LastDereference` of its class (H6: dying units remain readable until the last holder releases).
 pub(crate) fn release_unit_ref(unit: u64) {
-    let (remaining, complex) = with_units_mut(|units| {
-        let remaining = units.id_of_handle(unit).and_then(|id| units.release_holder(id));
-        let complex = units.get_by_handle(unit).is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT);
+    let (remaining, complex) = with_unit_id_mut(unit, |units, id| {
+        let remaining = units.release_holder(id);
+        let complex = units.get(id).is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT);
         (remaining, complex)
-    });
+    })
+    .unwrap_or((None, false));
     if remaining.is_none_or(|n| n > 0) {
         return;
     }
@@ -94,7 +102,7 @@ pub fn unit_dereference(unit: u64) {
 
 /// Sets the arena holder count of `unit` to `value`, returning `true` if `unit` is in the arena.
 fn set_arena_holders(unit: u64, value: u32) -> bool {
-    with_units_mut(|units| units.id_of_handle(unit).is_some_and(|id| units.set_holders(id, value)))
+    with_unit_id_mut(unit, |units, id| units.set_holders(id, value)).unwrap_or(false)
 }
 
 fn is_complex(unit: u64) -> bool {
@@ -118,22 +126,19 @@ fn links(unit: u64) -> *mut EeUnitsUnitClassLinks {
 
 /// `mUnitClass->FindAction(key)` (`ee_units_script_find` over the class's script)
 fn find_action(unit: u64, key: i32) -> u64 {
-    let script = crate::world::game_hooks::with_world(|w| {
-        let c = w.units().get_by_handle(unit)?.unit.mUnitClass as u64;
-        Some(w.unit_classes().by_handle(c)?.links.mAIScript as u64)
-    })
-    .unwrap_or(0);
+    let script = crate::units::host_fwd::with_unit_and_class(unit, |_, _, cls| cls.map(|c| c.links.mAIScript as u64))
+        .flatten()
+        .unwrap_or(0);
     crate::units::script::ee_units_script_find(script, key)
 }
 
 /// Marks `unit` dying in the arena and returns whether it is a complex unit.
 fn mark_dying_is_complex(unit: u64) -> bool {
-    with_units_mut(|units| {
-        if let Some(id) = units.id_of_handle(unit) {
-            units.mark_dying(id);
-        }
-        units.get_by_handle(unit).is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
+    with_unit_id_mut(unit, |units, id| {
+        units.mark_dying(id);
+        units.get(id).is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
     })
+    .unwrap_or(false)
 }
 
 /// The virtual `SightOn(x, y)` / `SightOff(x, y)` (an `EEUnit`'s are empty).
@@ -189,11 +194,9 @@ pub(crate) fn owner(unit: u64) -> u64 {
 
 /// `GetUnitClass()->GetUnitType()`
 fn unit_type(unit: u64) -> i32 {
-    crate::world::game_hooks::with_world(|w| {
-        let c = w.units().get_by_handle(unit)?.unit.mUnitClass as u64;
-        Some(w.unit_classes().by_handle(c)?.fields.mUnitType as i32)
-    })
-    .unwrap_or(0)
+    crate::units::host_fwd::with_unit_and_class(unit, |_, _, cls| cls.map(|c| c.fields.mUnitType as i32))
+        .flatten()
+        .unwrap_or(0)
 }
 
 /// `IsHuman()` (the player's kind tag; false for none)
@@ -213,29 +216,33 @@ pub(crate) fn class_test(row: usize, class: u64) -> i64 {
     i64::from(v != 0)
 }
 
+fn is_land_building_category(cat: u32) -> bool {
+    use crate::units::cls_dispatch::EE_UNIT_CLASS_BODIES;
+    let body =
+        if (cat as usize) < 256 { EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_IS_LAND_BUILDING][cat as usize] } else { 0 };
+    body == 1 || body == 3
+}
+
 /// `IsLandBuilding()` of the class `class` (pure table lookup via `EE_UNIT_CLASS_BODIES`).
 pub(crate) fn is_land_building_class(class: u64) -> bool {
-    use crate::units::cls_dispatch::EE_UNIT_CLASS_BODIES;
-    crate::world::game_hooks::with_world(|w| {
-        let cat = w.unit_classes().by_handle(class)?.fields.mCategory as usize;
-        let body = if cat < 256 { EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_IS_LAND_BUILDING][cat] } else { 0 };
-        Some(body == 1 || body == 3)
-    })
-    .unwrap_or(false)
+    crate::units::host_fwd::with_class(class, |c| is_land_building_category(c.fields.mCategory)).unwrap_or(false)
 }
 
 /// `IsAircraft()` of the class `class`
 pub(crate) fn is_aircraft(class: u64) -> i64 {
     use crate::unit_ids::EEUnitCategory::{kUnitCategoryNavalBuilding, kUnitCategorySpaceBuilding};
-    let Some((air_type, category)) = crate::world::game_hooks::with_world(|w| {
-        w.unit_classes().by_handle(class).map(|c| (c.fields.mAirTrafficType, c.fields.mCategory))
-    }) else {
-        return 0;
-    };
-    if air_type == 0 || category == kUnitCategoryNavalBuilding as u32 || category == kUnitCategorySpaceBuilding as u32 {
-        return 0;
-    }
-    i64::from(!is_land_building_class(class))
+    crate::units::host_fwd::with_class(class, |c| {
+        let (air_type, category) = (c.fields.mAirTrafficType, c.fields.mCategory);
+        if air_type == 0
+            || category == kUnitCategoryNavalBuilding as u32
+            || category == kUnitCategorySpaceBuilding as u32
+        {
+            0
+        } else {
+            i64::from(!is_land_building_category(category))
+        }
+    })
+    .unwrap_or(0)
 }
 
 /// The player's objects record (`mLists`, the groups, the viewed units)
@@ -276,19 +283,16 @@ fn graphic_effect(index: u32) -> u64 {
 
 /// `EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(GetUnitClass())`: the unit's class when it is a transport, else 0
 pub(crate) fn transport_class(unit: u64) -> u64 {
-    crate::world::game_hooks::with_world(|w| {
-        let c = w.units().get_by_handle(unit)?.unit.mUnitClass as u64;
+    crate::units::host_fwd::with_unit_and_class(unit, |_, u, cls| {
+        let c = u.unit.mUnitClass as u64;
         if c == 0 {
             return None;
         }
-        let category = w.unit_classes().by_handle(c)?.fields.mCategory;
+        let category = cls?.fields.mCategory;
         let kinds = if category < 256 { crate::units::kinds::EE_UNIT_CLASS_KINDS[category as usize] } else { 0 };
-        if kinds & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0 {
-            Some(c)
-        } else {
-            None
-        }
+        (kinds & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0).then_some(c)
     })
+    .flatten()
     .unwrap_or(0)
 }
 

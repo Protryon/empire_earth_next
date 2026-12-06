@@ -163,8 +163,9 @@ pub(crate) fn resolve(id: u32) -> u64 {
 #[cfg(not(test))]
 pub fn new_goal(spec: &EeGoalSpec) -> *mut c_void {
     let planned = crate::units::rec::with_units(|units| {
-        let complex_of = |u: u64| units.get_by_handle(u).map_or(0, |unit| unit.unit.mComplexUnit as u64);
-        let player_of = |u: u64| units.get_by_handle(u).map_or(0, |unit| unit.rts.mPlayer as u64);
+        let field_of = |u: u64, f: fn(&crate::world::Unit) -> u64| units.get_by_handle(u).map_or(0, f);
+        let complex_of = |u: u64| field_of(u, |unit| unit.unit.mComplexUnit as u64);
+        let player_of = |u: u64| field_of(u, |unit| unit.rts.mPlayer as u64);
         plan(spec, &resolve, &complex_of, &player_of)
     });
     match planned {

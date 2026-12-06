@@ -70,10 +70,7 @@ fn read_unit<R>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Op
 fn carrier_location(unit: u64, scaled: bool) -> GeTransformation {
     let mut m = read_unit(unit, |u| u.physical_model.location).expect("a live unit");
     if scaled {
-        let s = crate::units::goal_obj::with_world_read(|t| {
-            let u = crate::units::rec::unit_view(t, unit).expect("a live unit");
-            u.stats().expect("a unit's stats").scale()
-        });
+        let s = crate::units::host_fwd::unit_stats_fields(unit).mScale;
         for row in m.m.iter_mut().take(3) {
             for v in row.iter_mut().take(3) {
                 *v *= s;
@@ -89,11 +86,7 @@ fn point(p: [f32; 3]) -> Ge3DPoint {
 
 impl CarrierHost for ClsGame {
     fn stats(&mut self, unit: u64) -> EeUnitsUnitClassUpgradeFields {
-        crate::units::goal_obj::with_world_read(|t| {
-            crate::units::rec::unit_view(t, unit)
-                .and_then(|u| u.stats())
-                .map_or_else(Default::default, |s| s.upgrade().fields)
-        })
+        crate::units::host_fwd::unit_stats_fields(unit)
     }
     fn home_base(&mut self, unit: u64) -> u64 {
         self.cr0(EE_UNITS_CLS_HOME_BASE, unit, 0).0 as u64

@@ -5,7 +5,7 @@
 
 use crate::units::game_over::{check_game_over, GameOverHost, RecoverUnit};
 use crate::units::player_views::land_building;
-use crate::world::{PlayerView, WorldView};
+use crate::world::{PlayerView, WorldRead, WorldView};
 
 /// the rules' `mGameOptions.mDefeatWithoutRecovery`
 pub const EE_UNITS_GAME_OVER_DEFEAT_RULE: i32 = 2;
@@ -21,6 +21,7 @@ pub const EE_UNITS_GAME_OVER_SET_RESULT: i32 = 9;
 pub const EE_UNITS_GAME_OVER_CAN_TRAIN: i32 = 10;
 
 struct Game<'t> {
+    token: &'t WorldRead,
     world: WorldView<'t>,
 }
 
@@ -86,19 +87,17 @@ impl GameOverHost for Game<'_> {
             .map_or_else(Vec::new, |p| p.units().map(|u| u.complex_unit_handle()).filter(|&x| x != 0).collect())
     }
     fn unit(&mut self, unit: u64) -> RecoverUnit {
-        crate::units::goal_obj::with_world_read(|token| {
-            let Some(u) = crate::units::rec::unit_view(token, unit) else { return RecoverUnit::default() };
-            let class = u.class();
-            RecoverUnit {
-                hit_points: u.hit_points(),
-                first_part: u.previous_part_handle() == 0,
-                vital: class.is_some_and(|c| c.vital()),
-                naval_citizen: class.is_some_and(|c| c.category() == 0x16),
-                land_building: class.is_some_and(|c| land_building(&c)),
-                unit_type: class.map_or(0, |c| c.unit_type()),
-                built: u.is_built(),
-            }
-        })
+        let Some(u) = crate::units::rec::unit_view(self.token, unit) else { return RecoverUnit::default() };
+        let class = u.class();
+        RecoverUnit {
+            hit_points: u.hit_points(),
+            first_part: u.previous_part_handle() == 0,
+            vital: class.is_some_and(|c| c.vital()),
+            naval_citizen: class.is_some_and(|c| c.category() == 0x16),
+            land_building: class.is_some_and(|c| land_building(&c)),
+            unit_type: class.map_or(0, |c| c.unit_type()),
+            built: u.is_built(),
+        }
     }
 }
 
@@ -106,6 +105,6 @@ impl GameOverHost for Game<'_> {
 pub fn ee_units_check_game_over(_world: u64) -> i64 {
     crate::units::goal_obj::with_world_read(|token| {
         let Some(w) = WorldView::global(token) else { return 0 };
-        check_game_over(&mut Game { world: w })
+        check_game_over(&mut Game { token, world: w })
     })
 }

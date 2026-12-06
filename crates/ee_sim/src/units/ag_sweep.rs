@@ -398,10 +398,10 @@ fn group_state(_g: u64) -> (Vec<u64>, [f32; 17], bool) {
 fn record_call(h: &mut dyn SweepHost, case: i64, player: u64, g: u64, units: &[u64], answers: u32) {
     let mut r = capture_record::Record::new(TAG);
     r.i32(case as i32);
+    let pid = crate::world::game_hooks::with_world(|w| {
+        w.player_id_of_addr(player as usize).and_then(|id| w.player(id)).map_or(0, |pl| pl.raw_id())
+    });
     crate::units::goal_obj::with_world_read(|t| {
-        let pid = crate::world::game_hooks::with_world(|w| {
-            w.player_id_of_addr(player as usize).and_then(|id| w.player(id)).map_or(0, |pl| pl.raw_id())
-        });
         r.u32(pid);
         r.u32(answers);
         let (members, speeds, together) = group_state(g);

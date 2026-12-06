@@ -254,8 +254,7 @@ mod game {
 
     /// `EEUnitClass::GetTerrainFlags(unit, flags)` of class `class` (`unit` 0: the class's own).
     pub fn class_terrain_flags(class: u64, unit: u64) -> [bool; 17] {
-        let f = crate::world::game_hooks::with_world(|w| w.unit_classes().by_handle(class).map(|c| c.fields))
-            .expect("a live class");
+        let f = crate::units::host_fwd::class_fields_opt(class).expect("a live class");
         let tc = TerrainClass {
             domains: f.mDomains,
             water_kind: f.mWaterKind as i64,

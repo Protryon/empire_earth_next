@@ -232,11 +232,9 @@ pub(crate) fn gt_view(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
                 let map = WorldView::global(t)?.map()?;
                 map.tile(c as i32 as i64, d as i32 as i64).map_or(0, |k| k.handle() as i64)
             }
-            EE_UNITS_GT_FIRST_NODE => crate::world::game_hooks::with_world(|w| {
-                w.map()
-                    .and_then(|m| m.array_index_of_handle(a).and_then(|idx| m.tile_by_array_index(idx as usize)))
-                    .map_or(0, |tl| crate::world::map::tile_cursor::first(tl) as i64)
-            }),
+            EE_UNITS_GT_FIRST_NODE => {
+                crate::units::host_fwd::with_tile(a, |tl| crate::world::map::tile_cursor::first(tl) as i64).unwrap_or(0)
+            }
             EE_UNITS_GT_NODE_UNIT => crate::world::map::tile_cursor::unit(a) as i64,
             EE_UNITS_GT_NEXT_NODE => crate::world::map::tile_cursor::next(a) as i64,
             EE_UNITS_GT_SET_GATHERED => {

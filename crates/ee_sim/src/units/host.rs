@@ -847,11 +847,8 @@ pub mod game {
         }
         fn player_selection(&mut self, player: HostRef) -> HostRef {
             // `static_cast<EEGroup*>(mActiveGroup)` (the group base at offset 0: EEWorldLayout.cpp checks it)
-            let g = crate::world::game_hooks::with_world(|w| {
-                w.player_id_of_addr(player.0 as usize)
-                    .and_then(|id| w.player(id))
-                    .map_or(std::ptr::null_mut(), |p| p.objects.mActiveGroup.cast())
-            });
+            let g = crate::units::host_fwd::with_player(player.0 as u64, |p| p.objects.mActiveGroup.cast())
+                .unwrap_or(std::ptr::null_mut());
             HostRef(g)
         }
         fn unit_seen_by(&mut self, unit: u32, player: HostRef) -> bool {

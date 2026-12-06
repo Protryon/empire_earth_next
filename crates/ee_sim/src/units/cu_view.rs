@@ -254,19 +254,11 @@ impl P {
     }
     /// `mComputerPlayer != NULL`
     fn has_computer(self) -> bool {
-        crate::world::game_hooks::with_world(|w| {
-            w.player_id_of_addr(self.0 as usize)
-                .and_then(|id| w.player(id))
-                .is_some_and(|p| !p.objects.mComputerPlayer.is_null())
-        })
+        crate::units::host_fwd::with_player(self.0, |p| !p.objects.mComputerPlayer.is_null()).unwrap_or(false)
     }
     /// `mHumanPlayer != NULL`
     fn has_human(self) -> bool {
-        crate::world::game_hooks::with_world(|w| {
-            w.player_id_of_addr(self.0 as usize)
-                .and_then(|id| w.player(id))
-                .is_some_and(|p| !p.objects.mHumanPlayer.is_null())
-        })
+        crate::units::host_fwd::with_player(self.0, |p| !p.objects.mHumanPlayer.is_null()).unwrap_or(false)
     }
     /// `mEnemies[other's mPlayerID]`
     fn enemy_of(self, other: P) -> u32 {
@@ -309,14 +301,12 @@ fn disabled_unprotected(u: U) -> bool {
 pub(crate) fn map_tile(x: i64, y: i64) -> i64 {
     let ux = x as i32 as u32 as u64 as i64;
     let uy = y as i32 as u32 as u64 as i64;
-    crate::world::game_hooks::with_world(|w| {
-        w.map().and_then(|m| m.tile(ux, uy)).map_or(0, |tile| tile.as_handle() as i64)
-    })
+    crate::units::host_fwd::with_map(|m| m.tile(ux, uy).map_or(0, |tile| tile.as_handle() as i64)).unwrap_or(0)
 }
 
 /// `gWorld.mMap` (0: none)
 fn world_map() -> u64 {
-    crate::world::game_hooks::with_world(|w| w.map().map_or(0, |m| m.as_handle()))
+    crate::units::host_fwd::world_map()
 }
 
 /// `gPhysics->mGameTime` (the physics' `long`)
@@ -1928,11 +1918,11 @@ pub(crate) fn eum_view(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
             with_unit_mut(unit, |u| u.unit.mStats = std::ptr::null_mut());
             0
         }
-        EE_UNITS_EUM_CATEGORY_OF => crate::world::game_hooks::with_world(|w| {
-            let c = w.units().get_by_handle(a)?.unit.mUnitClass as u64;
-            Some(ulong(w.unit_classes().by_handle(c)?.fields.mCategory))
-        })
-        .unwrap_or(0),
+        EE_UNITS_EUM_CATEGORY_OF => {
+            crate::units::host_fwd::with_unit_and_class(a, |_, _, cls| cls.map(|c| ulong(c.fields.mCategory)))
+                .flatten()
+                .unwrap_or(0)
+        }
         EE_UNITS_EUM_LAST_ATTACKER => with_unit(unit, |u| h(u.complex.mLastAttacker)).unwrap_or(0),
         EE_UNITS_EUM_SET_LAST_ATTACKER => {
             with_unit_mut(unit, |u| u.complex.mLastAttacker = a as usize as _);
