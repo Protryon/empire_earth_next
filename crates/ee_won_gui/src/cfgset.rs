@@ -777,6 +777,13 @@ fn exec(component: isize, c: &EeWonCfgSetCall) {
         }
         return;
     }
+    if c.fun == Fu::Combo {
+        if let Some(o) = registry::lookup_arc::<crate::comboobj::EeWonComboBox>(component) {
+            // SAFETY: c.op is a valid EeWonComboCall discriminant from `describe`.
+            o.call(unsafe { std::mem::transmute::<u32, EeWonComboCall>(c.op) }, a[0], a[1], a[2]);
+        }
+        return;
+    }
     let obj = registry::find(component, c.fun.kind());
     if obj.is_null() {
         return;
@@ -814,9 +821,7 @@ fn exec(component: isize, c: &EeWonCfgSetCall) {
             Fu::Tab => {
                 crate::tabobj::ee_won_tab_call(obj.cast(), tr::<u32, EeWonTabCall>(c.op), a[0], a[1]);
             }
-            Fu::Combo => {
-                crate::comboobj::ee_won_combo_call(obj.cast(), tr::<u32, EeWonComboCall>(c.op), a[0], a[1], a[2]);
-            }
+            Fu::Combo => {}
             Fu::Dlg => {}
             Fu::Label => {}
             Fu::List => {

@@ -212,7 +212,7 @@ macro_rules! comp_layer_safe {
 // went); each is pushed when the family's object registers (registry.rs) and popped when it unregisters
 use crate::barobj::{EeWonBarCall as Bar, EeWonScrollbar};
 use crate::btnobj::{ee_won_btn_call, EeWonBtnCall as Btn, EeWonButton};
-use crate::comboobj::{ee_won_combo_call, EeWonComboBox, EeWonComboCall as Combo};
+use crate::comboobj::{EeWonComboBox, EeWonComboCall as Combo};
 use crate::dialogobj::{EeWonDialog, EeWonDlgCall as Dlg};
 use crate::inputobj::{input_call, EeWonInput, EeWonInputCall as In};
 use crate::labelobj::{EeWonLabel, EeWonLabelCall as Lab};
@@ -271,7 +271,7 @@ comp_layer_arc!(wonbtn_layer, EeWonWonButton, |o: &EeWonWonButton, v, a, b, c| o
     SizeChanged => Wb::SizeChanged, DesiredSize => Wb::DesiredSize, Paint => Wb::Paint, SetTextHook => Wb::SetTextHook,
     ButtonText => Wb::GetText,
 });
-comp_layer_safe!(combo_layer, EeWonComboBox, |o, v, a, b, c| ee_won_combo_call(o, v, a, b, c), {
+comp_layer_arc!(combo_layer, EeWonComboBox, |o: &EeWonComboBox, v, a, b, c| o.call(v, a, b, c), {
     SizeChanged => Combo::SizeChanged, MouseDown => Combo::MouseDown, MouseWheel => Combo::MouseWheel,
     GotFocus => Combo::GotFocus, LostFocus => Combo::LostFocus, KeyDown => Combo::KeyDown,
     AddedToParent => Combo::AddedToParent, HandleEvent => Combo::HandleComponentEvent, SetEnabled => Combo::SetEnabled,
@@ -334,7 +334,6 @@ pub(crate) fn layer_of(kind: crate::registry::EeWonGuiKind) -> EeWonLayerFn {
     Some(match kind {
         G::Input => input_layer,
         G::Button => btn_layer,
-        G::Combo => combo_layer,
         G::List => list_layer,
         G::Multi => multi_layer,
         G::Tree => tree_layer,

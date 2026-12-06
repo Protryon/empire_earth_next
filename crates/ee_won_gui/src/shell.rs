@@ -943,7 +943,7 @@ impl Sh {
     }
     /// ComboBox's call `k` on `p`.
     pub fn combo_on(&self, p: isize, k: crate::comboobj::EeWonComboCall, a: isize, b: isize) -> isize {
-        self.call_on_h::<crate::comboobj::EeWonComboBox>(p, k, a, b)
+        self.call_on_arc::<crate::comboobj::EeWonComboBox>(p, k, a, b)
     }
     /// The Windows skin's paint `p` (`WONMsPaint(g, p, text)`): its plan's operations, the text call the MS button
     /// base's `DrawButtonText` when `text`.

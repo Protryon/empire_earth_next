@@ -527,9 +527,8 @@ fn new_combo_box() -> isize {
     let c = make(EeWonMadeClass::ComboBox);
     container(c);
     let ct = crate::compmem::get(c).ct as *const crate::ctobj::EeWonContainer;
-    let b = crate::comboobj::ee_won_combo_make(c as *mut c_void, None, ct);
-    // SAFETY: the new component's tail
-    unsafe { (*(c as *mut Made)).tail[COMBO_RUST] = b as isize };
+    let b = crate::comboobj::ComboRef::make(c as *mut c_void, None, ct);
+    attach_widget(c, b.into_arc());
     c
 }
 /// A made ComboBox's Rust combo box (after its four parts) and a made TabCtrl's Rust control (after its layout point).
@@ -1697,7 +1696,10 @@ pub(crate) unsafe fn free(p: *mut c_void) {
         M::TabBar => crate::tabobj::ee_won_tabbar_free(m.tail[0] as *mut crate::tabobj::EeWonTabBar),
         // ~ComboBox: its Rust combo box, then its parts given back
         M::ComboBox => {
-            crate::comboobj::ee_won_combo_free(m.tail[COMBO_RUST] as *mut crate::comboobj::EeWonComboBox);
+            if let Some(o) = detach_widget::<crate::comboobj::EeWonComboBox>(p as isize) {
+                crate::registry::unregister_widget(p as usize, &o);
+                o.destroy();
+            }
             for i in (0..COMBO_RUST).rev() {
                 if m.tail[i] != 0 {
                     crate::gamewin::rf(std::mem::take(&mut m.tail[i]), false);

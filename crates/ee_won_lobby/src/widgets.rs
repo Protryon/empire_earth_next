@@ -42,7 +42,7 @@ pub(crate) fn button(a: isize) -> Option<std::sync::Arc<EeWonButton>> {
     lookup(a)
 }
 pub(crate) fn combo(a: isize) -> Option<std::sync::Arc<EeWonComboBox>> {
-    lookup(a)
+    ee_won_gui::registry::lookup_arc(a)
 }
 /// `((ComboBox*)combo)->InsertItem(item, pos)` on the combo box's Rust object (None for another component).
 pub(crate) fn combo_insert(combo_box: isize, item: isize, pos: isize) -> Option<()> {

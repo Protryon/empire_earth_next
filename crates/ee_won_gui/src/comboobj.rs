@@ -12,8 +12,10 @@
 //! through the C++ object.
 
 use crate::compmem as mem;
-use crate::handles::{self, HandleTable, Handled, StateCell as RefCell};
+use crate::handles::{self, StateCell as RefCell};
 use std::ffi::c_void;
+use std::ops::Deref;
+use std::sync::Arc;
 
 use crate::ctobj::{EeWonContainer, EeWonCtField};
 use crate::guictl;
@@ -173,11 +175,48 @@ pub struct EeWonComboBox {
     st: RefCell<State>,
 }
 
-static COMBO_TABLE: HandleTable<EeWonComboBox> = HandleTable::new(9);
+/// Typed `Arc` handle to a live `EeWonComboBox`.
+#[derive(Clone)]
+pub struct ComboRef(Arc<EeWonComboBox>);
 
-impl Handled for EeWonComboBox {
-    fn handle_table() -> &'static HandleTable<Self> {
-        &COMBO_TABLE
+impl Deref for ComboRef {
+    type Target = EeWonComboBox;
+    fn deref(&self) -> &EeWonComboBox {
+        &self.0
+    }
+}
+
+impl ComboRef {
+    /// A new Rust ComboBox for `component` over its container's Rust object `ct`, registered for `component`.
+    pub fn new(component: *mut c_void, host: EeWonGuiHostFn, ct: *const EeWonContainer) -> Self {
+        let arc = Arc::new(EeWonComboBox::new(component, host, ct));
+        crate::registry::register_widget(component as usize, &arc, Some(crate::compkind::combo_layer));
+        Self(arc)
+    }
+
+    /// `ComboBox::ComboBox` whole (R6 WON GUI round 36): the Rust combo box, the component's want-focus flag and the
+    /// container's only-child-input flag.
+    pub fn make(component: *mut c_void, host: EeWonGuiHostFn, ct: *const EeWonContainer) -> Self {
+        let made = Self::new(component, host, ct);
+        crate::compobj::comp().set_flags(component as isize, crate::compobj::EE_WON_COMP_FLAG_WANT_FOCUS, true);
+        crate::ctobj::ct_call(
+            ct,
+            crate::ctobj::EeWonCtCall::SetField,
+            crate::ctobj::EeWonCtField::OnlyChildInput as isize,
+            1,
+            0,
+        );
+        made
+    }
+
+    pub(crate) fn into_arc(self) -> Arc<EeWonComboBox> {
+        self.0
+    }
+}
+
+impl Drop for EeWonComboBox {
+    fn drop(&mut self) {
+        crate::registry::cleanup_dead::<EeWonComboBox>(self.comp);
     }
 }
 
@@ -783,47 +822,6 @@ impl EeWonComboBox {
 unsafe fn comp_call(c: isize, k: crate::compobj::EeWonCompCall, a: isize, b: isize) -> isize {
     // SAFETY: the contract
     unsafe { crate::compobj::ee_won_comp_call(c as *mut c_void, crate::compobj::host(), k, a, b, 0) }
-}
-
-/// A new Rust ComboBox for the C++ `component` over its container's Rust object `ct`, its calls out through `host`.
-pub fn ee_won_combo_new(component: *mut c_void, host: EeWonGuiHostFn, ct: *const EeWonContainer) -> *mut EeWonComboBox {
-    let made = handles::insert(EeWonComboBox::new(component, host, ct));
-    crate::registry::register(component, crate::registry::EeWonGuiKind::Combo, made as *const std::ffi::c_void);
-    made
-}
-
-/// `ComboBox::ComboBox` whole (R6 WON GUI round 36): the Rust combo box, the component's want-focus flag and the
-/// container's only-child-input flag.
-pub fn ee_won_combo_make(
-    component: *mut c_void,
-    host: EeWonGuiHostFn,
-    ct: *const EeWonContainer,
-) -> *mut EeWonComboBox {
-    let made = ee_won_combo_new(component, host, ct);
-    crate::compobj::comp().set_flags(component as isize, crate::compobj::EE_WON_COMP_FLAG_WANT_FOCUS, true);
-    crate::ctobj::ct_call(
-        ct,
-        crate::ctobj::EeWonCtCall::SetField,
-        crate::ctobj::EeWonCtField::OnlyChildInput as isize,
-        1,
-        0,
-    );
-    made
-}
-
-/// The destructor's statement (the list box's listener dropped), then the object freed.
-pub fn ee_won_combo_free(combo: *mut EeWonComboBox) {
-    if !combo.is_null() {
-        crate::registry::unregister(combo as *const std::ffi::c_void);
-        if let Some(c) = handles::remove::<EeWonComboBox>(combo as usize) {
-            c.destroy();
-        }
-    }
-}
-
-/// One of ComboBox's methods (`EeWonComboCall`).
-pub fn ee_won_combo_call(combo: *const EeWonComboBox, call: EeWonComboCall, a: isize, b: isize, c: isize) -> isize {
-    handles::lookup::<EeWonComboBox>(combo as usize).map_or(0, |cb| cb.call(call, a, b, c))
 }
 
 #[cfg(test)]
