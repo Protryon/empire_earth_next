@@ -18,6 +18,7 @@ pub mod heads;
 pub mod layout;
 pub mod map_fields;
 pub mod player_fields;
+pub mod state;
 pub mod stats_fields;
 pub mod tech_view;
 pub mod unit_arrays;
@@ -28,6 +29,7 @@ pub mod view;
 pub(crate) mod view_tests;
 
 pub use layout::EeWorldLayout;
+pub use state::World;
 pub use tech_view::{NodeView, TechTreeView};
 pub use view::{
     ClassView, GroupView, MapView, PlayerView, Record, StatsView, TileView, UnitView, WorldRead, WorldView,

@@ -59,3 +59,5 @@ pub mod unit_ids;
 pub mod units;
 /// The world's objects as Rust reads them in place: the records, the layout, the views (the world views' lane).
 pub mod world;
+
+pub use world::World;

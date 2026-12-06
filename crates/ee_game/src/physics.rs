@@ -1541,10 +1541,10 @@ fn idle(p: P) {
 struct UnitTick;
 
 impl ee_sim::units::tick::TickHost for UnitTick {
-    fn set_collision_period(&mut self, value: u32) {
+    fn set_collision_period(&mut self, _world: &mut ee_sim::World, value: u32) {
         crate::gamecpp::globals::set!(gCollisionPeriod, value as c_ulong);
     }
-    fn update_player(&mut self, index: u32) {
+    fn update_player(&mut self, _world: &mut ee_sim::World, index: u32) {
         let player = player_at(i64::from(index));
         if player != 0 {
             let physics = crate::gamecpp::globals::get!(gPhysics) as P;
@@ -1552,7 +1552,7 @@ impl ee_sim::units::tick::TickHost for UnitTick {
             crate::gamecpp::player_hosts::player_update(player, time);
         }
     }
-    fn step(&mut self, _index: u32, id: u32) {
+    fn step(&mut self, _world: &mut ee_sim::World, _index: u32, id: u32) {
         let unit = crate::rts::units::ee_rts_unit_resolve(id) as gc::P; // the stepped list's unit
         crate::gamecpp::globals::set!(gPhysicsSteppingUnit, unit as *mut c_void); // TEST ONLY: named by EE-SIM's random-draw trace
         unit_step(unit);
@@ -1565,7 +1565,9 @@ impl ee_sim::units::tick::TickHost for UnitTick {
 fn update_units() -> u32 {
     let players = num_players() as u32;
     let detection_unit = crate::gamecpp::globals::get!(gCollisionDetectionUnit) as u32;
-    let count = ee_sim::units::tick::update_ordered_units(&mut UnitTick, players, detection_unit);
+    let count = crate::sim_world::with_world_mut(|world| {
+        ee_sim::units::tick::update_ordered_units(world, &mut UnitTick, players, detection_unit)
+    });
     crate::gamecpp::globals::set!(gPhysicsSteppingUnit, std::ptr::null_mut());
     // TEST ONLY: the step leaves' records (USTM, USST; ee_sim units/notes.rs)
     let physics = crate::gamecpp::globals::get!(gPhysics) as P;

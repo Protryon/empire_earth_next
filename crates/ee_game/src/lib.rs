@@ -563,6 +563,8 @@ pub mod path_host;
 // the table of the game's functions the simulation calls (ee_sim host.rs), registered by ee_rust_init
 #[cfg(not(test))]
 mod sim_host;
+// game-side ownership of the simulation World (Phase 3 WP0)
+pub mod sim_world;
 // the continent manager's host (was EEAIContinentSave.cpp; player/tech round 8)
 pub mod continent_host;
 // the next engine's host and the seats' engine (was EECPNext.cpp; player/tech round 8)
