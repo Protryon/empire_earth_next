@@ -156,8 +156,7 @@ pub unsafe fn ee_units_random_point_ahead(unit: u64, out: *mut [f32; 2]) -> bool
     .expect("a live unit");
     let location = (goal != 0).then(|| {
         let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
-        // SAFETY: the unit's live goal; its location out in the floats
-        unsafe { crate::units::goal_obj::call(crate::units::rust_goal::EE_UNITS_GOAL_LOCATION, goal, 0, 0, &mut io) };
+        crate::units::goal_obj::invoke_io(goal, crate::units::rust_goal::EE_UNITS_GOAL_LOCATION, (0, 0), &mut io);
         [io.f[0], io.f[1], io.f[2]]
     });
     let (found, p) = point_ahead(&mut Ahead, location, if goal != 0 { position } else { [0.0; 3] }, tile);

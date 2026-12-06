@@ -808,7 +808,7 @@ pub fn filter_loadable<H: TrHost + ?Sized>(
         let tile = h.map_tile(t[0], t[1]);
         let cx = u.cx();
         // SAFETY: a field of the record
-        let commandable = unsafe { bool_byte(&cx.mIsCommandable) } != 0;
+        let commandable = cls.flag(&cx.mIsCommandable);
         let flags = cx.mCalamityFlags as u32;
         let keep = commandable
             && flags & 0x10 == 0

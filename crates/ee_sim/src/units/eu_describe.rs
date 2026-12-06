@@ -86,9 +86,13 @@ pub(crate) mod game {
         }
     }
 
-    /// The fields of the live `EEUnit` `unit` (its class name only for `long`'s simple unit).
-    unsafe fn fields(unit: u64, long: bool) -> DescribeFields {
-        // SAFETY: the caller's contract: a live unit with a class and stats
+    /// `EEUnit::Describe(text)` (`long` false) or `DescribeLong(text)` on `unit`.
+    ///
+    /// # Safety
+    /// `unit` is a live `EEUnit`, `text` a live `UWideString`.
+    pub unsafe fn ee_units_eu_describe(unit: *mut c_void, text: *mut c_void, long: bool) {
+        let (unit, t) = (unit as usize as u64, text as usize as u64);
+        // SAFETY: the caller's contract: a live unit with a class and stats, and a live `UWideString`
         unsafe {
             let (r, u) = (&*rec::rts(unit), &*rec::unit(unit));
             let complex = !u.mComplexUnit.is_null();
@@ -99,7 +103,7 @@ pub(crate) mod game {
             } else {
                 String::new()
             };
-            DescribeFields {
+            let f = DescribeFields {
                 id: r.mUnitID,
                 tile: (r.mTileX, r.mTileY),
                 resource_type: u.mResourceType,
@@ -110,19 +114,7 @@ pub(crate) mod game {
                 complex,
                 has_resource,
                 class_name,
-            }
-        }
-    }
-
-    /// `EEUnit::Describe(text)` (`long` false) or `DescribeLong(text)` on `unit`.
-    ///
-    /// # Safety
-    /// `unit` is a live `EEUnit`, `text` a live `UWideString`.
-    pub unsafe fn ee_units_eu_describe(unit: *mut c_void, text: *mut c_void, long: bool) {
-        let (u, t) = (unit as usize as u64, text as usize as u64);
-        // SAFETY: the caller's contract
-        unsafe {
-            let f = fields(u, long);
+            };
             append(t, &if long { describe_long_text(&f) } else { describe_text(&f) });
         }
     }

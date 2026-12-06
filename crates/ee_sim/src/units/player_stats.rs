@@ -35,7 +35,6 @@ pub const EE_UNITS_STATS_LOADING: u32 = 2;
 pub const EE_UNITS_STATS_EDITOR: u32 = 4;
 
 /// One point (`EEStatisticsPoint`: the value, the game time).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsStatPoint {
     pub value: u32,
@@ -323,10 +322,10 @@ pub unsafe fn ee_units_stats_set(s: *mut EeUnitsPlayerStats, op: u32, series: i3
 pub unsafe fn ee_units_stats_record(s: *mut EeUnitsPlayerStatistics, op: u32, series: i32, value: i32) {
     let in_editor = || (crate::host::game().ee_screens_ui_in_scenario_editor)();
     let (time, loading, active) = if crate::world::layout::get().is_some() {
-        // SAFETY: the statistics are recorded on the thread that holds the world
-        let t = unsafe { crate::world::WorldRead::begin() };
-        crate::world::WorldView::global(&t)
-            .map_or((0, false, false), |w| (w.game_time(), w.loading_saved_game(), w.game_screen_active()))
+        crate::units::host_fwd::with_world_read(|t| {
+            crate::world::WorldView::global(t)
+                .map_or((0, false, false), |w| (w.game_time(), w.loading_saved_game(), w.game_screen_active()))
+        })
     } else {
         (0, false, false)
     };
@@ -375,7 +374,6 @@ pub unsafe fn ee_units_stats_value(s: *const EeUnitsPlayerStats, series: u32, wh
 // ---- the end-of-game record's and the history's plain members (ee/EEStatisticsRecord.h, ee/EEStatisticsHistory.h)
 
 /// `EEStatisticsRecord`'s members from `mColor` (+0x318) to `mIsHuman` (+0x362): the C++ static_asserts the offsets.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsStatsRecordTail {
     pub color: [f32; 3],
@@ -412,7 +410,6 @@ pub const STATS_RECORD_CLEAR: EeUnitsStatsRecordTail = EeUnitsStatsRecordTail {
 };
 
 /// `EEStatisticsHistory`'s members from `mStartTime` (+0x24) to `mIsCampaign` (+0x37).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsStatsHistoryTail {
     pub start_time: i32,

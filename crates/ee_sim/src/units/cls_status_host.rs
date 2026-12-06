@@ -10,7 +10,6 @@ use crate::units::step::{store_step_camouflage, store_step_power, EeUnitsCamoEve
 use crate::units::uu::{EeUnitsUuUnit, UuHost};
 use crate::units::uu_host::Game;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
-use crate::world::WorldRead;
 
 /// `gWorld.mInCinematic`
 pub const EE_UNITS_CLS_ST_CINEMATIC_INTERVAL: i32 = 95;
@@ -48,19 +47,19 @@ impl StatusHost for ClsGame {
     fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
         self.0.unit(obj)
     }
-    fn stats(&mut self, unit: u64) -> *const EeUnitsUnitClassUpgradeFields {
-        let ptr = crate::units::rec::with_unit(unit, |u| u.unit.mStats).unwrap_or(std::ptr::null_mut());
-        if ptr.is_null() {
-            std::ptr::null()
-        } else {
-            ptr.cast::<u8>().wrapping_add(std::mem::offset_of!(crate::world::UnitClassUpgrade, fields)).cast()
-        }
+    fn stats(&mut self, unit: u64) -> EeUnitsUnitClassUpgradeFields {
+        crate::units::goal_obj::with_world_read(|t| {
+            crate::units::rec::unit_view(t, unit)
+                .and_then(|u| u.stats())
+                .map_or_else(Default::default, |s| s.upgrade().fields)
+        })
     }
     fn land_building(&mut self, class: u64) -> bool {
         self.0.class(class).land_building != 0
     }
-    fn class_fields(&mut self, class: u64) -> *const crate::units::unit_class_fields::EeUnitsUnitClassFields {
-        self.0.class(class).fields
+    fn class_fields(&mut self, class: u64) -> crate::units::unit_class_fields::EeUnitsUnitClassFields {
+        crate::world::game_hooks::with_world(|w| w.unit_classes().by_handle(class).map(|c| c.fields))
+            .unwrap_or_default()
     }
     fn area_cloak_radius(&mut self, unit: u64) -> Option<i64> {
         // the area effects' cloaking radius (modifier 3) when one covers the unit
@@ -103,12 +102,11 @@ impl StatusHost for ClsGame {
     }
     fn clock(&mut self) -> Clock {
         // gPhysics' mTickTimeMs, GetTickTime(), mGameTime
-        // SAFETY: the bodies' caller holds the world
-        let t = unsafe { WorldRead::begin() };
-        let w = crate::world::WorldView::global(&t).expect("the world");
-        // SAFETY: live physics saved record while `WorldRead` token lives
-        let tick_time: f32 = w.physics().map_or(0.0, |p| unsafe { (*p.ptr()).mTickTime });
-        Clock { tick_ms: w.tick_ms(), tick_time, game_time: w.game_time() }
+        crate::units::goal_obj::with_world_read(|t| {
+            let w = crate::world::WorldView::global(t).expect("the world");
+            let tick_time: f32 = w.physics().map_or(0.0, |p| p.get().mTickTime);
+            Clock { tick_ms: w.tick_ms(), tick_time, game_time: w.game_time() }
+        })
     }
     fn in_cinematic(&mut self) -> bool {
         self.st(EE_UNITS_CLS_ST_CINEMATIC_INTERVAL, 0, 0, 0, 0, 0.0).0 != 0

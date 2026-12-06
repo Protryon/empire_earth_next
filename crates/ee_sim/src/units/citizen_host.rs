@@ -19,9 +19,9 @@ struct Game;
 
 impl CzHost for Game {
     fn unit(&mut self, u: u64) -> EeUnitsCzUnit {
-        // SAFETY: the host's unit is live
-        let t = unsafe { crate::world::WorldRead::begin() };
-        crate::units::rec::unit_view(&t, u).map_or_else(EeUnitsCzUnit::default, |v| cz_unit_fields(&v))
+        crate::units::goal_obj::with_world_read(|t| {
+            crate::units::rec::unit_view(t, u).map_or_else(EeUnitsCzUnit::default, |v| cz_unit_fields(&v))
+        })
     }
     fn class_tile_size(&mut self, unit_type: i32) -> i32 {
         crate::world::game_hooks::with_world(|w| {

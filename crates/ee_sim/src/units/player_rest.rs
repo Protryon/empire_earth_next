@@ -271,15 +271,16 @@ pub fn nearest_area<H: RestHost + ?Sized>(h: &mut H, p: u64, x: i32, y: i32, sam
     area
 }
 
+fn with_saved<H: RestHost + ?Sized, R>(h: &mut H, p: u64, f: impl FnOnce(&mut EeUnitsPlayerSaved) -> R) -> R {
+    // SAFETY: the live player's record (reference does not escape `f`)
+    f(unsafe { &mut *h.saved(p) })
+}
+
 /// `GetChecksum(io)`: `RTSPlayer`'s, then the resources and population summed (unsigned), the tech tree's, and the
 /// sum as "EEPlayer".
 pub fn checksum<H: RestHost + ?Sized>(h: &mut H, p: u64, io: u64) {
     h.body(EE_UNITS_PLAYER_BODY_RTS_CHECKSUM, p, io, 0, 0);
-    // SAFETY: the live player's record (a copy of its values)
-    let (caps, population) = unsafe {
-        let s = h.saved(p);
-        ((*s).mResourceCaps, (*s).mPopulationCount)
-    };
+    let (caps, population) = with_saved(h, p, |s| (s.mResourceCaps, s.mPopulationCount));
     let mut sum: u32 = 0;
     for c in caps {
         sum = sum.wrapping_add(c as u32);
@@ -431,10 +432,7 @@ pub fn delay_wonder_timers<H: RestHost + ?Sized>(h: &mut H, p: u64, amount: i32)
 
 /// `SetAllResources(value)`: resources 2..6.
 pub fn set_all_resources<H: RestHost + ?Sized>(h: &mut H, p: u64, value: i32) {
-    let saved = h.saved(p);
-    // SAFETY: the live player's record (no reference kept)
-    let caps = unsafe { &mut (*saved).mResourceCaps };
-    caps[2..7].fill(value);
+    with_saved(h, p, |s| s.mResourceCaps[2..7].fill(value));
 }
 
 /// `RemovingUnit(unit)`: off its tile; when on one, out of its region and the influence table.
@@ -458,14 +456,12 @@ pub fn set_game_result<H: RestHost + ?Sized>(h: &mut H, p: u64, state: i32) {
         h.body(EE_UNITS_PLAYER_BODY_NO_DEFEAT_HIT, p, 0, 0, 0);
         return;
     }
-    // SAFETY: the live player's record
-    let old = unsafe { (*h.saved(p)).mGameResult };
+    let old = with_saved(h, p, |s| s.mGameResult);
     let announce = if state == 1 { old != 1 } else { state == 2 && old != 2 };
     if announce && !local {
         announce_result(h, p, state == 1);
     }
-    // SAFETY: as above
-    unsafe { (*h.saved(p)).mGameResult = state as u32 };
+    with_saved(h, p, |s| s.mGameResult = state as u32);
 }
 
 /// The chat log's line of a player's victory or defeat ("--GAME--", the reason with the player's name; a computer
@@ -843,13 +839,12 @@ pub mod game {
             crate::units::player_lists::player_op(p, list, op)
         }
         fn media_warning(&mut self, p: u64, text: Vec<u8>) {
-            // SAFETY: the live player's lists
-            let l = unsafe { &mut *crate::units::player_lists::player_lists(p) };
-            l.warnings.push(std::ffi::CString::from_vec_with_nul(text).unwrap_or_default());
+            crate::units::player_lists::with_lists_mut(p, |l| {
+                l.warnings.push(std::ffi::CString::from_vec_with_nul(text).unwrap_or_default());
+            });
         }
         fn media_warnings(&mut self, p: u64) -> Vec<std::ffi::CString> {
-            // SAFETY: as above
-            unsafe { &*crate::units::player_lists::player_lists(p) }.warnings.clone()
+            crate::units::player_lists::with_lists_mut(p, |l| l.warnings.clone())
         }
         fn saved(&mut self, p: u64) -> *mut EeUnitsPlayerSaved {
             crate::world::player_fields::saved_of(p)
@@ -975,30 +970,18 @@ pub mod game {
             unsafe { std::ffi::CStr::from_ptr(text as usize as *const std::ffi::c_char) }.to_bytes().to_vec()
         }
         fn refresh_upgrades(&mut self, p: u64) {
-            // SAFETY: the live player (selection.rs's refresh_upgrades)
-            unsafe {
-                crate::units::group_host::ee_units_selection(
-                    p as *mut c_void,
-                    10,
-                    std::ptr::null_mut(),
-                    0,
-                    std::ptr::null(),
-                    0,
-                    false,
-                    false,
-                )
-            };
+            crate::units::group_host::selection_call(p, 10, (0, 0), &[], (false, false));
         }
     }
 
     /// `EEAddDeadUnitStatistic(unit)` (an `EEComplexUnit*` as its `RTSUnit` address; see [`dead_unit_statistic`]).
     pub fn ee_units_dead_unit_statistic(unit: u64) -> i32 {
-        // SAFETY: the C++ passes a live unit and holds the world for the call
-        let t = unsafe { WorldRead::begin() };
-        let Some(u) = crate::units::rec::unit_view(&t, unit) else { return 0 };
-        let Some(c) = u.class() else { return 0 };
-        let velocity: f32 = u.stats().map_or(0.0, |s| s.upgrade().fields.mMaxVelocity);
-        dead_unit_statistic(c.category(), c.family(), c.unit_type(), velocity)
+        crate::units::goal_obj::with_world_read(|t| {
+            let Some(u) = crate::units::rec::unit_view(t, unit) else { return 0 };
+            let Some(c) = u.class() else { return 0 };
+            let velocity: f32 = u.stats().map_or(0.0, |s| s.upgrade().fields.mMaxVelocity);
+            dead_unit_statistic(c.category(), c.family(), c.unit_type(), velocity)
+        })
     }
 
     struct GameCloak;
@@ -1050,16 +1033,21 @@ pub mod game {
         set_game_result(&mut Game, player as u64, state);
     }
 
+    /// Safe internal entry for `EE_UNITS_PLAYER_REST_*` actions on `player`.
+    pub(crate) fn run_rest(player: u64, what: u32, args: (u64, i64, i64)) -> i64 {
+        if what == EE_UNITS_PLAYER_REST_SET_GAME_RESULT {
+            set_game_result(&mut Game, player, args.1 as i32);
+            return 0;
+        }
+        run(&mut Game, player, what, args.0, args.1, args.2)
+    }
+
     /// The player's member `what` (`EE_UNITS_PLAYER_REST_*`) on `player`.
     ///
     /// # Safety
     /// `player` a live player; `a` the member's object where it takes one.
     pub unsafe fn ee_units_player_rest(player: *mut c_void, what: u32, a: u64, b: i64, c: i64) -> i64 {
-        if what == EE_UNITS_PLAYER_REST_SET_GAME_RESULT {
-            ee_player_set_game_result(player, b as i32);
-            return 0;
-        }
-        run(&mut Game, player as u64, what, a, b, c)
+        run_rest(player as u64, what, (a, b, c))
     }
 }
 

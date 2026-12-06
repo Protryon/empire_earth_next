@@ -242,9 +242,9 @@ pub mod game {
             })
         }
         fn unit_max_hit_points(&mut self, unit: u64) -> u32 {
-            // SAFETY: a live unit
-            let t = unsafe { WorldRead::begin() };
-            crate::units::rec::unit_view(&t, unit).and_then(|u| u.stats()).map_or(0, |s| s.max_hit_points() as u32)
+            crate::units::goal_obj::with_world_read(|t| {
+                crate::units::rec::unit_view(t, unit).and_then(|u| u.stats()).map_or(0, |s| s.max_hit_points() as u32)
+            })
         }
         fn unit_technology(&mut self, unit: u64) -> i32 {
             crate::world::game_hooks::with_world(|w| {
@@ -336,12 +336,11 @@ pub mod game {
         use crate::units::player::{
             EE_UNITS_PLAYER_CAN_AFFORD, EE_UNITS_PLAYER_HERO_COUNT, EE_UNITS_PLAYER_POPULATION_LIMIT,
         };
-        // SAFETY (every block): the caller's contract: a live player and its records
-        let p = unsafe { (*refs).player } as u64;
-        let computer = !base && crate::units::player_kind::is_computer(p);
-        let econ =
-            |kind: u32| unsafe { ee_units_player_econ(refs, kind, object, a, b, 0, 0, 0, 0.0, std::ptr::null_mut()) };
+        // SAFETY: the caller's contract: a live player and its records
         unsafe {
+            let p = (*refs).player as u64;
+            let computer = !base && crate::units::player_kind::is_computer(p);
+            let econ = |kind: u32| ee_units_player_econ(refs, kind, object, a, b, 0, 0, 0, 0.0, std::ptr::null_mut());
             match op {
                 EE_UNITS_PLAYER_HERO_COUNT if computer => cp::ee_cp_pl_hero_count(p, a != 0, b != 0) as i64,
                 EE_UNITS_PLAYER_HERO_COUNT => econ(EE_UNITS_ECON_NUM_HEROES) as i32 as i64,

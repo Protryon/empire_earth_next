@@ -28,7 +28,7 @@ use crate::units::uck_kinds::game::ee_units_uck_call as uck_call;
 use crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
 use crate::units::unit_calls::game::ee_units_unit_call as unit_call;
 use crate::units::unit_calls::EE_UNITS_VC_IS_PASSABLE_BY;
-use crate::world::view::{UnitView, WorldRead};
+use crate::world::view::UnitView;
 
 /// The goal asks ([`goal_ask`]): the attack goal's cast and target, the heal goal's cast and target, the gather goal's
 /// resource, the build goal's target, the cast-calamity goal's cast and target location, the goal's location, whether
@@ -110,11 +110,16 @@ fn goal_ask(which: i32, goal: u64, out: &mut [f32; 3]) -> u64 {
     use crate::unit_ids::EEUnitGoalKind as K;
     let cast = |kind: K| if goal != 0 && goal_kind_of(goal) == kind as u8 { goal } else { 0 };
     let g = goal as usize as *const crate::units::goal_obj::EeUnitsGoalBase;
-    let fields = |op: i32| {
-        // SAFETY: a live goal; no answer block
-        unsafe { crate::units::goal_obj::ee_units_goal_call(op, g, 0, 0, std::ptr::null_mut()) as u64 }
+    let fields = |op: i32| crate::units::goal_obj::invoke(goal, op, (0, 0)) as u64;
+    let point = |op: i32, seed: bool, out: &mut [f32; 3]| {
+        let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
+        if seed {
+            io.f[..3].copy_from_slice(out);
+        }
+        crate::units::goal_obj::invoke_io(goal, op, (0, 0), &mut io);
+        out.copy_from_slice(&io.f[..3]);
+        0
     };
-    // SAFETY (the point asks): a live goal; `out` this side's point
     match which {
         ASK_ATTACK_CAST => cast(K::kGoalAttackUnit),
         ASK_ATTACK_TARGET => crate::combat::goal_attack::ee_combat_attack_of(goal).target,
@@ -123,16 +128,8 @@ fn goal_ask(which: i32, goal: u64, out: &mut [f32; 3]) -> u64 {
         ASK_GATHER_RESOURCE => fields(crate::units::rust_goal::EE_UNITS_GOAL_GATHER_FIELDS),
         ASK_BUILD_TARGET => fields(crate::units::rust_goal::EE_UNITS_GOAL_BUILD_FIELDS),
         ASK_CAST_CALAMITY => cast(K::kGoalCastCalamity),
-        ASK_CALAMITY_LOCATION => {
-            let op = crate::units::rust_goal::EE_UNITS_GOAL_CALAMITY_TARGET_LOCATION;
-            unsafe { crate::units::goal_calls::ee_units_goal_point(op, g, 0, out, false) };
-            0
-        }
-        ASK_LOCATION => {
-            let op = crate::units::rust_goal::EE_UNITS_GOAL_LOCATION;
-            unsafe { crate::units::goal_calls::ee_units_goal_point(op, g, 0, out, true) };
-            0
-        }
+        ASK_CALAMITY_LOCATION => point(crate::units::rust_goal::EE_UNITS_GOAL_CALAMITY_TARGET_LOCATION, false, out),
+        ASK_LOCATION => point(crate::units::rust_goal::EE_UNITS_GOAL_LOCATION, true, out),
         ASK_HAS_LOCATION => {
             let k = if goal != 0 { goal_kind_of(goal) } else { 0 };
             u64::from(goal != 0 && (k == K::kGoalLocation as u8 || k == K::kGoalHealUnit as u8))
@@ -170,14 +167,17 @@ fn model_of(obj: u64) -> u64 {
     cu_host(crate::units::cu_body::EE_UNITS_CU_MODEL, obj, 0) as u64
 }
 
-/// `SetTransformation(transformation, true)` (`m` a `GETransformation`'s sixteen floats: x, y its last column's).
-fn set_transformation_at(obj: u64, m: *const f32) {
-    // SAFETY: the live complex unit; `m` sixteen floats that live for the call
-    unsafe {
-        let (x, y) = (*m.add(3), *m.add(7));
-        let op = crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_TRANSFORMATION;
-        cu_tiny(op, vp(obj), m.cast(), 1, 0, x, y, 0.0)
-    };
+/// A tiny complex unit call (`EE_UNITS_CU_T_DO_*`).
+fn cu_tiny_call(action: i32, obj: u64, m: Option<&[f32; 16]>, v: [f32; 3]) {
+    let ptr = m.map_or(std::ptr::null(), |m| m.as_ptr().cast());
+    // SAFETY: the live complex unit; optional 16-float matrix lives for the call
+    unsafe { cu_tiny(action, vp(obj), ptr, 1, 0, v[0], v[1], v[2]) };
+}
+
+/// A class boolean dispatch (`EE_UNITS_BODY_*`).
+fn class_flag(row: usize, class: u64) -> bool {
+    // SAFETY: the live unit's class
+    unsafe { uck_dispatch(row, vp(class), null(), 0, 0, 0, null_f()) != 0 }
 }
 
 /// `HasSwimAnimation()`: the unit can move on terrain kind 1 and its model has more than one frame of animation 2.
@@ -218,13 +218,10 @@ const CLASS_EFFECT_SHELL_HOLE: usize = 26;
 
 /// `f` over the view of the live unit `obj` (the physics model's caller holds the world).
 fn with_unit<R: Default>(obj: u64, f: impl FnOnce(&UnitView<'_>) -> R) -> R {
-    // SAFETY: the physics' call runs on the simulation thread inside the C++ caller's hold of the world; `obj` is
-    // the live unit it hands in
-    let t = unsafe { WorldRead::begin() };
-    match crate::units::rec::unit_view(&t, obj) {
+    crate::units::host_fwd::with_world_read(|t| match crate::units::rec::unit_view(t, obj) {
         Some(u) => f(&u),
         None => R::default(),
-    }
+    })
 }
 
 /// The object as the C++ calls' pointer.
@@ -286,19 +283,16 @@ pub struct Game;
 // world lock) and pointers to this side's buffers of the sizes they write.
 impl PmHost for Game {
     fn tick(&mut self) -> EeUnitsPmTick {
-        // SAFETY: the physics' call runs inside the C++ caller's hold of the world
-        let t = unsafe { WorldRead::begin() };
         let mut out = EeUnitsPmTick::default();
-        if let Some(p) = crate::world::view::WorldView::global(&t).and_then(|w| w.physics()) {
-            let p = p.ptr();
-            // SAFETY: live physics saved record while `WorldRead` token lives
-            unsafe {
-                out.tick_seconds = (*p).mTickSeconds;
-                out.ticks_per_second = (*p).mTicksPerGameSecond;
-                out.tick_time = (*p).mTickTime;
-                out.game_time = (*p).mGameTime;
+        crate::units::host_fwd::with_world_read(|t| {
+            if let Some(p) = crate::world::view::WorldView::global(t).and_then(|w| w.physics()) {
+                let p = p.get();
+                out.tick_seconds = p.mTickSeconds;
+                out.ticks_per_second = p.mTicksPerGameSecond;
+                out.tick_time = p.mTickTime;
+                out.game_time = p.mGameTime;
             }
-        }
+        });
         out.collision_period = (crate::host::game().ee_units_pm_host_collision)(0);
         out.detection_flags = (crate::host::game().ee_units_pm_host_collision)(1);
         out.trample_min = pm_flight::trample_min();
@@ -370,7 +364,7 @@ impl PmHost for Game {
     }
     fn set_transformation(&mut self, obj: u64, t: &GeTransformation) {
         let m = flat(t);
-        set_transformation_at(obj, m.as_ptr())
+        cu_tiny_call(crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_TRANSFORMATION, obj, Some(&m), [m[3], m[7], 0.0])
     }
     fn refresh_transformation(&mut self, obj: u64) {
         // `SetTransformation(mPhysicalModel.GetLocation(), true)`: the member itself (the body reads it after moving)
@@ -384,13 +378,10 @@ impl PmHost for Game {
     }
     fn set_location_point(&mut self, obj: u64, p: Ge3DPoint) {
         // `SetLocation(GE3DPoint(x, y, z), true)`
-        let op = crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_LOCATION;
-        // SAFETY: the live complex unit
-        unsafe { cu_tiny(op, vp(obj), std::ptr::null(), 1, 0, p.x, p.y, p.z) };
+        cu_tiny_call(crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_LOCATION, obj, None, [p.x, p.y, p.z]);
     }
     fn set_location_xy(&mut self, obj: u64, x: f32, y: f32) {
-        // SAFETY: the live complex unit
-        unsafe { cu_tiny(EE_UNITS_CU_T_DO_SET_LOCATION_XY, vp(obj), std::ptr::null(), 1, 0, x, y, 0.0) };
+        cu_tiny_call(EE_UNITS_CU_T_DO_SET_LOCATION_XY, obj, None, [x, y, 0.0]);
     }
     fn update_tile(&mut self, obj: u64, t: &GeTransformation) {
         update_tile(obj, &flat(t))
@@ -549,9 +540,7 @@ impl PmHost for Game {
         with_unit(unit, |u| u.class().map_or(0, |c| c.category() as u32))
     }
     fn flies_over(&mut self, unit: u64) -> bool {
-        let class = class_of(unit);
-        // SAFETY: the live unit's class
-        unsafe { uck_dispatch(EE_UNITS_BODY_FLIES_OVER, vp(class), null(), 0, 0, 0, null_f()) != 0 }
+        class_flag(EE_UNITS_BODY_FLIES_OVER, class_of(unit))
     }
     fn has_arrived(&mut self, obj: u64, distance: f32) -> bool {
         crate::units::ucn_noted::ee_units_ucn_has_arrived(class_of(obj), obj, distance)
@@ -712,8 +701,7 @@ impl PmHost for Game {
     fn unbuilt_land_building(&mut self, unit: u64) -> bool {
         // `mUnitClass->IsLandBuilding() && !mComplexUnit->mIsBuilt`
         let class = class_of(unit);
-        // SAFETY: the live unit's class
-        if unsafe { uck_dispatch(EE_UNITS_BODY_IS_LAND_BUILDING, vp(class), null(), 0, 0, 0, null_f()) } == 0 {
+        if !class_flag(EE_UNITS_BODY_IS_LAND_BUILDING, class) {
             return false;
         }
         !with_unit(unit, |u| u.complex_unit().is_some_and(|c| c.is_built()))
@@ -877,11 +865,10 @@ impl FlightHost for Game {
             w.unit_classes().by_handle(class).map_or(0, |c| c.fields.mUnitType as usize)
         });
         let upgrade = crate::units::player_upgrades::at(player, unit_type);
-        // SAFETY: the physics' caller holds the world; the live stats
-        unsafe {
-            let t = WorldRead::begin();
-            crate::world::view::StatsView::of(&t, upgrade).map_or(0.0, |s| s.upgrade().fields.mLaunchSpeed)
-        }
+        crate::units::goal_obj::with_world_read(|t| {
+            // SAFETY: the live stats
+            unsafe { crate::world::view::StatsView::of(t, upgrade) }.map_or(0.0, |s| s.upgrade().fields.mLaunchSpeed)
+        })
     }
     fn projectile_start(&mut self, obj: u64) -> [f32; 3] {
         read_unit(obj, |u| {
@@ -986,12 +973,8 @@ pub fn note_step(kind: i32, obj: u64, action: u32) {
     }) else {
         return;
     };
-    let ticks = {
-        // SAFETY: on the physics thread inside the C++ caller's hold of the world
-        unsafe {
-            let t = WorldRead::begin();
-            crate::world::view::WorldView::global(&t).and_then(|w| w.physics()).map_or(0, |p| (*p.ptr()).mNumTicksDone)
-        }
-    };
+    let ticks = crate::units::goal_obj::with_world_read(|t| {
+        crate::world::view::WorldView::global(t).and_then(|w| w.physics()).map_or(0, |p| p.get().mNumTicksDone)
+    });
     pm_note::note(ticks, kind as u32, unit_id, action, &words);
 }

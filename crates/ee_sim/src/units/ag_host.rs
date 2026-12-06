@@ -187,11 +187,10 @@ impl AgHost for AgGame {
     fn unit(&mut self, u: u64) -> EeUnitsAgUnit {
         // the unit's fields over the world views (the units' round 1: once the C++ host's fill, EE_UNITS_AG_UNIT)
         // SAFETY: a group body runs inside the C++ call that holds the world; `u` is a live unit
-        let t = unsafe { crate::world::WorldRead::begin() };
-        match crate::units::rec::unit_view(&t, u) {
+        crate::units::host_fwd::with_world_read(|t| match crate::units::rec::unit_view(t, u) {
             Some(v) => ag_unit_fields(&v),
             None => EeUnitsAgUnit::default(),
-        }
+        })
     }
     fn queued_goal(&mut self, u: u64, q: u32) -> u64 {
         crate::units::goals::ee_units_unit_queued_goal(u, q)
@@ -210,8 +209,7 @@ impl AgHost for AgGame {
     }
     fn queue_add(&mut self, u: u64, goal: u64, q: u32) {
         // `mGoalQueues[q].Add(goal)` (goals.rs)
-        // SAFETY: live objects (the caller's)
-        unsafe { (*crate::units::goals::unit_queues(u)[q as usize]).add_goal(usize::MAX, goal) };
+        crate::units::goals::with_queue(u, q as usize, |queue| queue.add_goal(usize::MAX, goal));
         self.op(EE_UNITS_AG_REFRESH_GOALS, u, 0, 0, 0);
         self.op(EE_UNITS_AG_REFRESH_ACTIVE_GOAL, u, 0, 0, 0);
     }
@@ -292,8 +290,9 @@ impl AgHost for AgGame {
     }
     fn command_type(&mut self, u: u64) -> i32 {
         // SAFETY: as above; `u` is a live complex unit
-        let t = unsafe { WorldRead::begin() };
-        crate::units::rec::unit_view(&t, u).map_or(0, |v| v.command_type() as i32)
+        crate::units::host_fwd::with_world_read(|t| {
+            crate::units::rec::unit_view(t, u).map_or(0, |v| v.command_type() as i32)
+        })
     }
     fn num_cargo(&mut self, u: u64) -> u32 {
         use crate::world::unit_arrays::RawArray;
@@ -383,8 +382,7 @@ impl AgHost for AgGame {
         goal_call(EE_UNITS_GOAL_CLONE, goal, 0, b1c as u64, &mut EeUnitsGoalIo::default()) as u64
     }
     fn delete_goal(&mut self, goal: u64) {
-        // SAFETY: a goal the body owns, used by no one after
-        unsafe { crate::units::goal_obj::goal_delete(goal) }
+        crate::units::goal_obj::delete_goal(goal);
     }
     fn location_fields(&mut self, goal: u64) -> LocationFields {
         let l = crate::units::location::get(goal);
@@ -395,18 +393,9 @@ impl AgHost for AgGame {
     }
     fn goal_location(&mut self, goal: u64) -> [f32; 3] {
         // `goal->GetGoalLocation(point)` (ee/EEUnitGoal.h: the goal call seeded with the point)
-        let mut point = [0.0f32; 3];
-        // SAFETY: a live goal of the body's
-        unsafe {
-            crate::units::goal_calls::ee_units_goal_point(
-                crate::units::rust_goal::EE_UNITS_GOAL_LOCATION,
-                goal as usize as *const _,
-                0,
-                &mut point,
-                true,
-            )
-        };
-        point
+        let mut io = EeUnitsGoalIo::default();
+        crate::units::goal_obj::invoke_io(goal, crate::units::rust_goal::EE_UNITS_GOAL_LOCATION, (0, 0), &mut io);
+        [io.f[0], io.f[1], io.f[2]]
     }
     fn new_location(&mut self, l: NewLocation) -> u64 {
         // `EEUGRust::NewLocation(&point, b1c, forced, face, yaw, auto_waypoint, group_state)` (goal_calls.rs)
@@ -525,8 +514,7 @@ const GOAL_ATTACK_UNIT: u8 = 2;
 
 /// One body of a goal (`EEUnitGoal::Call`).
 fn goal_call(op: i32, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64 {
-    // SAFETY: a live goal; io lives for the call
-    unsafe { crate::units::goal_obj::call(op, goal, a, b, io) }
+    crate::units::goal_obj::invoke_io(goal, op, (a, b), io)
 }
 
 /// A goal's `mB1C`.
@@ -590,7 +578,6 @@ const CRUSADER_TYPES: [u64; 4] = [0x2e6, 0x2e7, 0x2e8, 0x2e9];
 // ---- the records in place (the units' state lane, round 1)
 use crate::units::ag_fields::EeUnitsActiveGroupFields;
 use crate::units::unit_fields::EeUnitsComplexUnitFields;
-use crate::world::WorldRead;
 
 /// An active group's record (`EeUnitsActiveGroupFields`), for one access.
 fn with_group_fields<R: Default>(g: u64, f: impl FnOnce(&mut EeUnitsActiveGroupFields) -> R) -> R {
@@ -681,20 +668,19 @@ pub(crate) fn ag_unit_fields(u: &crate::world::UnitView) -> EeUnitsAgUnit {
 /// EEMessage.cpp, through EEGroup.cpp's hosts).
 #[allow(clippy::unnecessary_cast)] // `c_long` is 32 bits on Windows and 64 elsewhere
 pub(crate) fn can_attack_class(unit: u64, class: u64) -> bool {
-    // SAFETY: called on the simulation thread inside the caller's hold of the world; `class` is a live UnitClass handle
-    unsafe {
-        let t = WorldRead::begin();
-        let Some(u) = crate::units::rec::unit_view(&t, unit) else { return false };
+    let Some(tf) = crate::world::game_hooks::with_world(|w| w.unit_classes().by_handle(class).map(|c| c.fields)) else {
+        return false;
+    };
+    crate::units::goal_obj::with_world_read(|t| {
+        let Some(u) = crate::units::rec::unit_view(t, unit) else { return false };
         let (Some(stats), Some(uclass)) = (u.stats(), u.class()) else { return false };
-        let Some(target) = crate::world::view::ClassView::of(&t, class) else { return false };
-        let tf = &target.unit_class().fields;
         stats.upgrade().fields.mAttack > 0.0
             && !tf.mIsFlare
             && crate::combat::damage_table::ee_combat_damage_factor(
                 tf.mFamily as i32,
                 uclass.unit_class().fields.mAmmoType,
             ) > 0.0
-    }
+    })
 }
 
 /// `EEComplexUnit::QueueGoal(goal, item)`: the goal appended to queue `item` (the unit its owner), then
@@ -703,7 +689,7 @@ pub(crate) fn can_attack_class(unit: u64, class: u64) -> bool {
 pub(crate) fn queue_goal(unit: u64, goal: u64, item: i32) {
     use crate::units::goals;
     // SAFETY: the unit's live queue (the C++ indexed it unchecked) and a goal the unit takes
-    unsafe { (*goals::unit_queues(unit)[item as usize]).add_goal(usize::MAX, goal) };
+    goals::with_queue(unit, item as usize, |q| q.add_goal(usize::MAX, goal));
     goals::ee_units_unit_refresh_goals(unit);
     goals::ee_units_unit_refresh_active_goal(unit);
 }

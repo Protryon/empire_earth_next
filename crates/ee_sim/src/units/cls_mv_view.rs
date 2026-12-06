@@ -89,49 +89,47 @@ pub(crate) fn cls_mv_view(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUn
     if let Some(v) = calls(op, a, b, c, d, io) {
         return Some(v);
     }
-    // SAFETY: the class bodies run inside the C++ caller's hold of the world; their handles are live
-    let t = unsafe { WorldRead::begin() };
-    // SAFETY: as above (`a` a complex unit)
-    let u = || crate::units::rec::unit_view(&t, a);
-    // SAFETY: as above (`b` a unit)
-    let o = || crate::units::rec::unit_view(&t, b);
-    Some(match op {
-        EE_UNITS_CLS_MV_GOAL | EE_UNITS_CLS_CR_GOAL => u()?.goal_handle() as i64,
-        EE_UNITS_CLS_MV_ACTIVE_GOAL => u()?.active_goal_handle() as i64,
-        EE_UNITS_CLS_MV_LAST_ATTACKER => u()?.last_attacker_handle() as i64,
-        EE_UNITS_CLS_MV_RESOURCE_IS_WOOD => i64::from(o()?.resource_type() == RESOURCE_WOOD),
-        EE_UNITS_CLS_CR_HAS_AIR_TRAFFIC => i64::from(air_traffic(&u()?)? != 0),
-        EE_UNITS_CLS_R_ATC => air_traffic(&u()?)? as i64,
-        EE_UNITS_CLS_CR_ATC_SLOTS => {
-            let atc = air_traffic(&u()?)?;
-            // SAFETY: the player's live air traffic state
-            unsafe { (*(atc as usize as *const crate::units::atc::EeUnitsAtc)).slot_count() as u64 as i64 }
-        }
-        EE_UNITS_CLS_ST_CINEMATIC_INTERVAL => i64::from(WorldView::global(&t)?.in_cinematic()),
-        EE_UNITS_CLS_ST_CLOAKED_ENEMY => {
-            let w = WorldView::global(&t)?;
-            let current = w.player(w.current_player_index() as usize).map_or(0, |p| p.handle());
-            i64::from(crate::units::uu_ffi::ee_units_uu_cloaked_enemy(a, current))
-        }
-        EE_UNITS_CLS_R_HIT_POINTS_OF => o()?.hit_points(),
-        EE_UNITS_CLS_R_COMPLEX_OF => o()?.complex_unit_handle() as i64,
-        EE_UNITS_CLS_R_LOCATION_OF => {
-            io.p = o()?.location();
-            0
-        }
-        EE_UNITS_CLS_R_TILE_CENTER_OF => {
-            let o = o()?;
-            let (x, y) = o.tile_xy();
-            io.p = [x as i32 as f32 + 0.5, y as i32 as f32 + 0.5, o.tile()?.height()];
-            0
-        }
-        EE_UNITS_CLS_LV_SET_TILE_HEIGHT => {
-            // SAFETY: the map tile `a` is a live `Tile`
-            let tile = unsafe { crate::world::map::tile_mut(a) }?;
-            tile.set_height(io.f);
-            0
-        }
-        _ => return None,
+    crate::units::goal_obj::with_world_read(|t| {
+        let u = || crate::units::rec::unit_view(t, a);
+        let o = || crate::units::rec::unit_view(t, b);
+        Some(match op {
+            EE_UNITS_CLS_MV_GOAL | EE_UNITS_CLS_CR_GOAL => u()?.goal_handle() as i64,
+            EE_UNITS_CLS_MV_ACTIVE_GOAL => u()?.active_goal_handle() as i64,
+            EE_UNITS_CLS_MV_LAST_ATTACKER => u()?.last_attacker_handle() as i64,
+            EE_UNITS_CLS_MV_RESOURCE_IS_WOOD => i64::from(o()?.resource_type() == RESOURCE_WOOD),
+            EE_UNITS_CLS_CR_HAS_AIR_TRAFFIC => i64::from(air_traffic(&u()?)? != 0),
+            EE_UNITS_CLS_R_ATC => air_traffic(&u()?)? as i64,
+            EE_UNITS_CLS_CR_ATC_SLOTS => {
+                let atc = air_traffic(&u()?)?;
+                // SAFETY: the player's live air traffic state
+                unsafe { (*(atc as usize as *const crate::units::atc::EeUnitsAtc)).slot_count() as u64 as i64 }
+            }
+            EE_UNITS_CLS_ST_CINEMATIC_INTERVAL => i64::from(WorldView::global(t)?.in_cinematic()),
+            EE_UNITS_CLS_ST_CLOAKED_ENEMY => {
+                let w = WorldView::global(t)?;
+                let current = w.player(w.current_player_index() as usize).map_or(0, |p| p.handle());
+                i64::from(crate::units::uu_ffi::ee_units_uu_cloaked_enemy(a, current))
+            }
+            EE_UNITS_CLS_R_HIT_POINTS_OF => o()?.hit_points(),
+            EE_UNITS_CLS_R_COMPLEX_OF => o()?.complex_unit_handle() as i64,
+            EE_UNITS_CLS_R_LOCATION_OF => {
+                io.p = o()?.location();
+                0
+            }
+            EE_UNITS_CLS_R_TILE_CENTER_OF => {
+                let o = o()?;
+                let (x, y) = o.tile_xy();
+                io.p = [x as i32 as f32 + 0.5, y as i32 as f32 + 0.5, o.tile()?.height()];
+                0
+            }
+            EE_UNITS_CLS_LV_SET_TILE_HEIGHT => {
+                // SAFETY: the map tile `a` is a live `Tile`
+                let tile = unsafe { crate::world::map::tile_mut(a) }?;
+                tile.set_height(io.f);
+                0
+            }
+            _ => return None,
+        })
     })
 }
 

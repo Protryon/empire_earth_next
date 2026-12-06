@@ -239,15 +239,19 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     fn state(&mut self, bit: i64) -> bool {
         self.h.ask(EE_UNITS_PLAYER_STATE, &[]) & bit != 0
     }
-    fn saved_mut<R>(&mut self, f: impl FnOnce(&mut EeUnitsPlayerSaved) -> R) -> R {
+    pub(crate) fn saved_ref<R>(&self, f: impl FnOnce(&EeUnitsPlayerSaved) -> R) -> R {
+        // SAFETY: the player's record for the call; the reference ends before any host call
+        f(unsafe { &*self.saved })
+    }
+    pub(crate) fn saved_mut<R>(&mut self, f: impl FnOnce(&mut EeUnitsPlayerSaved) -> R) -> R {
         // SAFETY: the player's record for the call; the reference ends before any host call
         f(unsafe { &mut *self.saved })
     }
-    fn fields_mut<R>(&mut self, f: impl FnOnce(&mut EeUnitsPlayerFields) -> R) -> R {
+    pub(crate) fn fields_mut<R>(&mut self, f: impl FnOnce(&mut EeUnitsPlayerFields) -> R) -> R {
         // SAFETY: as saved_mut
         f(unsafe { &mut *self.fields })
     }
-    fn wonders<R>(&mut self, f: impl FnOnce(&mut EeUnitsPlayerWonders) -> R) -> R {
+    pub(crate) fn wonders<R>(&mut self, f: impl FnOnce(&mut EeUnitsPlayerWonders) -> R) -> R {
         // SAFETY: the record's wonder state, live while the player is (made by its constructors); as saved_mut
         f(unsafe { &mut *(*self.fields).mWonderState })
     }
@@ -574,8 +578,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// `EEPlayer::GetTotalPopulation`: the population, with `pending` the pending units', with `garrisoned` the
     /// units in a fortress.
     pub fn total_population(&mut self, pending: bool, garrisoned: bool) -> i32 {
-        // SAFETY: the player's record (a field read)
-        let mut result = unsafe { (*self.saved).mPopulationCount };
+        let mut result = self.saved_ref(|s| s.mPopulationCount);
         if pending {
             let mut i = 0;
             while i < self.h.ask(EE_UNITS_PLAYER_PENDING_COUNT, &[]) {
@@ -599,8 +602,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 
     /// `EEPlayer::GetNumHeroes`: the living heroes and/or those in production.
     pub fn num_heroes(&mut self, living: bool, in_production: bool) -> i32 {
-        // SAFETY: the player's record (a copy)
-        let f = unsafe { *self.fields };
+        let f = self.fields_mut(|f| *f);
         let mut result = 0;
         if living {
             result = f.mNumHeroes;
@@ -682,8 +684,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         let me = self.h.ask(EE_UNITS_PLAYER_ID, &[]);
         let mut p: i64 = 1;
         while p < self.h.ask(EE_UNITS_PLAYER_NUM_PLAYERS, &[]) {
-            // SAFETY: the player's record (a field read)
-            let enemy = usize::try_from(p).ok().and_then(|q| unsafe { (*self.saved).mEnemies.get(q).copied() });
+            let enemy = usize::try_from(p).ok().and_then(|q| self.saved_ref(|s| s.mEnemies.get(q).copied()));
             if p != me {
                 let player = self.h.ask(EE_UNITS_PLAYER_AT, &[p]);
                 if player != 0 && enemy == Some(1) {

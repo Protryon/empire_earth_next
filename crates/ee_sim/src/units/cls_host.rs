@@ -134,7 +134,6 @@ pub const EE_UNITS_CLS_GOAL_HAS_LOCATION: i32 = 37;
 /// EEUnitClassTransports.cpp `ee_units_cls_host`'s cases): the unit `a`'s cargo, container, command, home base and
 /// stats' turn speeds, the class `b`'s projectile's category, the map's size; None for the C++ host's.
 fn cls_view(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsClsIo) -> Option<i64> {
-    use crate::world::view::WorldRead;
     if let Some(v) = waypoint_op(op, a, c, io) {
         return Some(v);
     }
@@ -174,19 +173,20 @@ fn cls_view(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsClsIo) -> O
         _ => return None,
     }
     // SAFETY: the class bodies run inside the C++ caller's hold of the world; their handles are live
-    let t = unsafe { WorldRead::begin() };
-    let u = crate::units::rec::unit_view(&t, a)?;
-    if !u.is_complex() {
-        return None;
-    }
-    Some(match op {
-        EE_UNITS_CLS_COMMAND_TYPE => i64::from(u.command_type()),
-        _ => {
-            let s = &u.stats()?.upgrade().fields;
-            io.p[0] = s.mMaxVelocity;
-            io.p[1] = s.mMaxAngularVelocity;
-            0
+    crate::units::host_fwd::with_world_read(|t| {
+        let u = crate::units::rec::unit_view(t, a)?;
+        if !u.is_complex() {
+            return None;
         }
+        Some(match op {
+            EE_UNITS_CLS_COMMAND_TYPE => i64::from(u.command_type()),
+            _ => {
+                let s = &u.stats()?.upgrade().fields;
+                io.p[0] = s.mMaxVelocity;
+                io.p[1] = s.mMaxAngularVelocity;
+                0
+            }
+        })
     })
 }
 
@@ -682,22 +682,6 @@ fn game(class: u64) -> (ClsGame, Cls) {
 
 /// A `U2DPoint<long>`.
 ///
-/// # Safety
-/// `p` points to two `long`s.
-unsafe fn tile(p: *const [i32; 2]) -> Tile {
-    // SAFETY: the caller's contract
-    unsafe { [(*p)[0] as i32, (*p)[1] as i32] }
-}
-
-/// Writes a `U2DPoint<long>`.
-///
-/// # Safety
-/// `p` points to two writable `long`s.
-unsafe fn set_tile(p: *mut [i32; 2], t: Tile) {
-    // SAFETY: the caller's contract
-    unsafe { *p = [t[0] as i32, t[1] as i32] }
-}
-
 /// `EEUnitClass::CanUnloadAt`.
 pub fn ee_units_tr_can_unload_at(class: u64, transport: u64, x: i32, y: i32) -> bool {
     let (mut h, cls) = game(class);
@@ -724,7 +708,7 @@ pub unsafe fn ee_units_tr_can_unload_near(
 ) -> bool {
     let (mut h, cls) = game(class);
     // SAFETY: the caller's contract
-    let (u, f, d) = unsafe { (tile(unload), tile(first), tile(destination)) };
+    let (u, f, d) = unsafe { (*unload, *first, *destination) };
     tr::can_unload_near(&mut h, cls, transport, cargo, u, f, d)
 }
 
@@ -742,10 +726,10 @@ pub unsafe fn ee_units_tr_rendezvous_tiles(
     let (mut h, cls) = game(class);
     // SAFETY: the caller's contract
     unsafe {
-        let (mut a, mut b) = (tile(out_transport), tile(out_unit));
+        let (mut a, mut b) = (*out_transport, *out_unit);
         tr::rendezvous_tiles(&mut h, cls, &units_of(units), transport, &mut a, &mut b);
-        set_tile(out_transport, a);
-        set_tile(out_unit, b);
+        *out_transport = a;
+        *out_unit = b;
     }
 }
 
@@ -764,11 +748,11 @@ pub unsafe fn ee_units_tr_unload_tiles(
     let (mut h, cls) = game(class);
     // SAFETY: the caller's contract
     unsafe {
-        let mut out = [tile(out_unload), tile(out_first), tile(out_tile)];
-        if tr::unload_tiles(&mut h, cls, transport, tile(destination), &mut out) {
-            set_tile(out_unload, out[0]);
-            set_tile(out_first, out[1]);
-            set_tile(out_tile, out[2]);
+        let mut out = [*out_unload, *out_first, *out_tile];
+        if tr::unload_tiles(&mut h, cls, transport, *destination, &mut out) {
+            *out_unload = out[0];
+            *out_first = out[1];
+            *out_tile = out[2];
         }
     }
 }
@@ -785,11 +769,15 @@ pub fn ee_units_tr_naval_has_arrived(unit: u64, value: f32) -> bool {
     tr::naval_has_arrived(&mut h, unit, value)
 }
 
+fn class_fields_of(class: u64) -> EeUnitsUnitClassFields {
+    crate::world::game_hooks::with_world(|w| w.unit_classes().by_handle(class).map(|c| c.fields)).unwrap_or_default()
+}
+
 /// `EEUnitClass::GetHeightAt` (`class` the unit's class object).
 pub fn ee_units_cls_height_at(class: u64, unit: u64, x: f32, y: f32, z: f32) -> f32 {
     let mut h = ClsGame(Game);
-    let fields = TrHost::class(&mut h, class);
-    air::height_at(&mut h, fields, unit, Ge3DPoint { x, y, z })
+    let fields = class_fields_of(class);
+    air::height_at(&mut h, &fields, unit, Ge3DPoint { x, y, z })
 }
 
 /// `EEUnitClass::GetNextFlightState`.
@@ -799,14 +787,16 @@ pub fn ee_units_cls_next_flight_state(unit: u64) -> u32 {
 
 /// `EEUnitClass::ApproachRunway` (`class` the plane's class object).
 pub fn ee_units_cls_approach_runway(class: u64, unit: u64, dx: i32, dy: i32) {
-    let (mut h, cls) = game(class);
-    air::approach_runway(&mut h, class, cls.0, unit, dx, dy);
+    let mut h = ClsGame(Game);
+    let fields = class_fields_of(class);
+    air::approach_runway(&mut h, class, &fields, unit, dx, dy);
 }
 
 /// `EEUnitClass::TakeOffFromRunway`.
 pub fn ee_units_cls_take_off_from_runway(class: u64, unit: u64, dx: i32, dy: i32) {
-    let (mut h, cls) = game(class);
-    air::take_off_from_runway(&mut h, class, cls.0, unit, dx, dy);
+    let mut h = ClsGame(Game);
+    let fields = class_fields_of(class);
+    air::take_off_from_runway(&mut h, class, &fields, unit, dx, dy);
 }
 
 /// `EEGetFacingQuarter`.
@@ -841,8 +831,9 @@ pub fn ee_units_cls_gate_near(unit: u64, passers: bool) -> bool {
 
 /// `EEUnitClass::HasArrived` of the landing kinds (`animal`: the air animal's).
 pub fn ee_units_cls_landing_has_arrived(class: u64, unit: u64, value: f32, animal: bool) -> bool {
-    let (mut h, cls) = game(class);
-    air::landing_has_arrived(&mut h, cls.0, unit, value, animal)
+    let mut h = ClsGame(Game);
+    let fields = class_fields_of(class);
+    air::landing_has_arrived(&mut h, &fields, unit, value, animal)
 }
 
 // ---- the trigger answers (cls_condition.rs) over `ee_units_cls_cond_host` (EEUnitAI.cpp)
@@ -946,27 +937,18 @@ fn cond_goal(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
         }
         EE_UNITS_COND_GOAL_CONDITION => {
             let event = c as u32 as u64;
-            // SAFETY: as above
-            i64::from(
-                unsafe {
-                    goal_obj::call(crate::units::rust_goal::EE_UNITS_GOAL_EVALUATE, b, a, event, std::ptr::null_mut())
-                } != 0,
-            )
+            i64::from(goal_obj::invoke(b, crate::units::rust_goal::EE_UNITS_GOAL_EVALUATE, (a, event)) != 0)
         }
         EE_UNITS_COND_GOAL_ELAPSED => {
             // (unsigned long)(gPhysics->mGameTime - GetStartTime()) >= (unsigned long)inMs
             let start = goal_obj::goal_start_time(b);
-            // SAFETY: the caller holds the world
-            let t = unsafe { crate::world::WorldRead::begin() };
-            let now = crate::world::WorldView::global(&t).map_or(0, |w| w.game_time()) as i32;
-            i64::from((now as u32).wrapping_sub(start) >= c as u32)
+            let now = goal_obj::game_time();
+            i64::from(now.wrapping_sub(start) >= c as u32)
         }
         EE_UNITS_COND_GOAL_TARGET => crate::combat::goal_attack::attack_of(b).target as i64,
         EE_UNITS_COND_LOCATION_QUEUED => {
             // EEIsLocationGoalQueued: a move goal on the first queue that is no forced move
-            let queues = crate::units::goals::unit_queues(a);
-            // SAFETY: the unit's live main queue (the C++ read it unchecked)
-            let goals = queues.first().map(|q| unsafe { (**q).goals.clone() }).unwrap_or_default();
+            let goals = crate::units::goals::with_queue(a, 0, |q| q.goals.clone()).unwrap_or_default();
             i64::from(
                 goals.iter().any(|g| *g != 0 && goal_obj::goal_kind_at(*g as usize) == GOAL_LOCATION && !forced(*g)),
             )
@@ -1049,8 +1031,8 @@ impl CondHost for ClsGame {
         if animal {
             air::air_animal_condition(self, unit, event)
         } else {
-            let fields = TrHost::class(self, class);
-            air::landable_condition(self, class, fields, unit, event)
+            let fields = class_fields_of(class);
+            air::landable_condition(self, class, &fields, unit, event)
         }
     }
 }

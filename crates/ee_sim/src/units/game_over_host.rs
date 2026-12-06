@@ -5,7 +5,7 @@
 
 use crate::units::game_over::{check_game_over, GameOverHost, RecoverUnit};
 use crate::units::player_views::land_building;
-use crate::world::{PlayerView, WorldRead, WorldView};
+use crate::world::{PlayerView, WorldView};
 
 /// the rules' `mGameOptions.mDefeatWithoutRecovery`
 pub const EE_UNITS_GAME_OVER_DEFEAT_RULE: i32 = 2;
@@ -86,28 +86,27 @@ impl GameOverHost for Game<'_> {
             .map_or_else(Vec::new, |p| p.units().map(|u| u.complex_unit_handle()).filter(|&x| x != 0).collect())
     }
     fn unit(&mut self, unit: u64) -> RecoverUnit {
-        // SAFETY: one of the player's live complex units (listed just above; nothing ran in between but reads)
-        let token = unsafe { WorldRead::begin() };
-        // SAFETY: as above
-        let Some(u) = crate::units::rec::unit_view(&token, unit) else { return RecoverUnit::default() };
-        let class = u.class();
-        RecoverUnit {
-            hit_points: u.hit_points(),
-            first_part: u.previous_part_handle() == 0,
-            vital: class.is_some_and(|c| c.vital()),
-            naval_citizen: class.is_some_and(|c| c.category() == 0x16),
-            land_building: class.is_some_and(|c| land_building(&c)),
-            unit_type: class.map_or(0, |c| c.unit_type()),
-            built: u.is_built(),
-        }
+        crate::units::goal_obj::with_world_read(|token| {
+            let Some(u) = crate::units::rec::unit_view(token, unit) else { return RecoverUnit::default() };
+            let class = u.class();
+            RecoverUnit {
+                hit_points: u.hit_points(),
+                first_part: u.previous_part_handle() == 0,
+                vital: class.is_some_and(|c| c.vital()),
+                naval_citizen: class.is_some_and(|c| c.category() == 0x16),
+                land_building: class.is_some_and(|c| land_building(&c)),
+                unit_type: class.map_or(0, |c| c.unit_type()),
+                built: u.is_built(),
+            }
+        })
     }
 }
 
 /// `EEWorld::CheckGameOver` of the world `world` (`&gWorld`)
 pub fn ee_units_check_game_over(world: u64) -> i64 {
-    // SAFETY: the physics thread's end-of-game check holds the world as the C++ body did
-    let token = unsafe { WorldRead::begin() };
-    // SAFETY: `&gWorld`
-    let Some(w) = (unsafe { WorldView::of(&token, world) }) else { return 0 };
-    check_game_over(&mut Game { world: w })
+    crate::units::goal_obj::with_world_read(|token| {
+        // SAFETY: `&gWorld`
+        let Some(w) = (unsafe { WorldView::of(token, world) }) else { return 0 };
+        check_game_over(&mut Game { world: w })
+    })
 }

@@ -29,13 +29,11 @@ fn complex_of(unit: u64) -> u64 {
 }
 
 /// `class->FindAction(key) != NULL`
-///
-/// # Safety
-/// A live class.
-unsafe fn has_action(class: u64, key: i64) -> bool {
-    // SAFETY: the caller's contract
-    let script = unsafe { (*(class as usize as *const crate::world::UnitClass)).links.mAIScript };
-    crate::units::script::ee_units_script_find(script as u64, key as i32 as i32) != 0
+fn has_action(class: u64, key: i64) -> bool {
+    let script = crate::world::game_hooks::with_world(|w| {
+        w.unit_classes().by_handle(class).map_or(0, |c| c.links.mAIScript as u64)
+    });
+    crate::units::script::ee_units_script_find(script, key as i32) != 0
 }
 
 /// The answer of the groups' host's statement `op` when its member's body is Rust (None: the C++ host's).
@@ -64,20 +62,19 @@ pub(crate) fn group_fwd(op: i32, a: u64) -> Option<i64> {
 /// # Safety
 /// As the host's: `a` the live unit (or class), `c` and `d` its values.
 pub(crate) unsafe fn ag_fwd(op: i32, a: u64, c: i64, d: i64) -> Option<i64> {
-    // SAFETY: the host's contract: each statement calls the member's Rust body on live objects, as its C++ did
-    unsafe {
-        Some(match op {
-            // `theUnit->mGoalQueues[1].AddTime(1)`
-            EE_UNITS_AG_ADD_TIME => {
-                let q = *crate::units::goals::unit_queues(a).get(1)?;
-                (*q).add_time_now(1);
-                0
-            }
-            EE_UNITS_AG_CAN_GET_TO => i64::from(crate::astar::cm_unit::ee_astar_cm_can_get_to(a, c as i32, d as i32)),
-            EE_UNITS_AG_HAS_ACTION => i64::from(has_action(a, c)),
-            _ => return None,
-        })
-    }
+    Some(match op {
+        // `theUnit->mGoalQueues[1].AddTime(1)`
+        EE_UNITS_AG_ADD_TIME => {
+            crate::units::goals::with_queue(a, 1, |q| q.add_time_now(1))?;
+            0
+        }
+        // SAFETY: the caller's contract (`a` is a live unit)
+        EE_UNITS_AG_CAN_GET_TO => {
+            i64::from(unsafe { crate::astar::cm_unit::ee_astar_cm_can_get_to(a, c as i32, d as i32) })
+        }
+        EE_UNITS_AG_HAS_ACTION => i64::from(has_action(a, c)),
+        _ => return None,
+    })
 }
 
 thread_local! {

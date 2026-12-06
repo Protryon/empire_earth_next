@@ -49,9 +49,9 @@ pub struct Clock {
 pub trait StatusHost {
     /// a unit's records; its stats record; a class's `IsLandBuilding()`
     fn unit(&mut self, obj: u64) -> EeUnitsUuUnit;
-    fn stats(&mut self, unit: u64) -> *const EeUnitsUnitClassUpgradeFields;
+    fn stats(&mut self, unit: u64) -> EeUnitsUnitClassUpgradeFields;
     fn land_building(&mut self, class: u64) -> bool;
-    fn class_fields(&mut self, class: u64) -> *const crate::units::unit_class_fields::EeUnitsUnitClassFields;
+    fn class_fields(&mut self, class: u64) -> crate::units::unit_class_fields::EeUnitsUnitClassFields;
     /// the unit's player's `mNumVitalBuildings < 1`
     fn no_vital_buildings(&mut self, unit: u64) -> bool;
     fn clock(&mut self) -> Clock;
@@ -124,9 +124,16 @@ impl U {
         // SAFETY: the unit's RTSUnit record
         unsafe { (*self.0.rts).mUnitID as u32 }
     }
-    fn unit_type(&self) -> u64 {
+    fn hit_points(&self) -> i32 {
+        // SAFETY: the unit's EEUnit record
+        unsafe { (*self.0.unit).mHitPoints }
+    }
+    fn class(&self) -> &crate::units::unit_class_fields::EeUnitsUnitClassFields {
         // SAFETY: the unit's class record
-        unsafe { (*self.0.class_fields).mUnitType as u64 }
+        unsafe { &*self.0.class_fields }
+    }
+    fn unit_type(&self) -> u64 {
+        self.class().mUnitType as u64
     }
 }
 
@@ -204,8 +211,7 @@ pub fn update_camouflage_timer<H: StatusHost + ?Sized>(h: &mut H, class: u64, un
     h.cloak_detection(class, unit);
     let before = u.cx().mOpacity;
     let cloaked = if u.cx().mIsCloakable { u.cx().mIsCloaked } else { false };
-    // SAFETY: the unit's live stats record
-    let power = unsafe { (*h.stats(unit)).mPower };
+    let power = h.stats(unit).mPower;
     let pulse = u.unit_type() == T_CAPITOL && power > 0 && !h.cloaked_enemy(unit) && u.cx().mCloaked != 0;
     let clock = h.clock();
     let opacity = crate::units::step::ee_units_step_cloak_fade(
@@ -233,8 +239,7 @@ pub fn update_camouflage_timer<H: StatusHost + ?Sized>(h: &mut H, class: u64, un
 /// through the C++'s setters' stores.
 pub fn regenerate_power<H: StatusHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let u = U(h.unit(unit));
-    // SAFETY: the unit's live stats record (copied)
-    let s = unsafe { *h.stats(unit) };
+    let s = h.stats(unit);
     let in_cinematic = h.in_cinematic();
     let land = h.land_building(class);
     let clock = h.clock();
@@ -288,29 +293,25 @@ pub fn update_cloak_detection<H: StatusHost + ?Sized>(h: &mut H, class: u64, uni
     let player = u.0.player;
     let old_concealed = if u.cx().mIsCloakable { u.cx().mIsCloaked } else { false };
     let mut concealed = true;
-    // SAFETY: the unit's EEUnit record
-    if !(unsafe { (*u.0.unit).mHitPoints } > 0) {
+    if !(u.hit_points() > 0) {
         return;
     }
     let position = h.position(unit);
     let old_visible = h.cloaked_enemy(unit);
     h.set_cloaked_chain(unit, true);
-    // SAFETY: a live class's record
-    let cloak_radius = unsafe { (*h.class_fields(class)).mCloakRadius } as i64;
+    let cloak_radius = h.class_fields(class).mCloakRadius as i64;
     let radius = if let Some(r) = h.area_cloak_radius(unit) {
         r.max(cloak_radius)
     } else if u.cx().mU32C != 0 {
         let timing = h.camouflage_timing();
-        // SAFETY: the unit's live stats record
-        i64::from(ee_base::math::um::lrintf(timing * unsafe { (*h.stats(unit)).mRange }))
+        i64::from(ee_base::math::um::lrintf(timing * h.stats(unit).mRange))
     } else {
         cloak_radius
     };
     if radius as f32 > 0.0 {
         for other in h.units_near(position, radius as f32 + 0.5) {
             let o = U(h.unit(other));
-            // SAFETY: the other unit's records (read at once)
-            let (hp, projectile) = unsafe { ((*o.0.unit).mHitPoints, (*o.0.class_fields).mIsProjectile) };
+            let (hp, projectile) = (o.hit_points(), o.class().mIsProjectile);
             if other == unit
                 || !(hp > 0)
                 || o.0.player_id == 0
@@ -341,14 +342,12 @@ pub fn update_cloak_detection<H: StatusHost + ?Sized>(h: &mut H, class: u64, uni
 pub fn unit_damaged<H: StatusHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     const MIN_ROLL: f32 = 0.05;
     const MAX_ROLL: f32 = 0.2;
-    // SAFETY: a live class's record
-    let domains = unsafe { (*h.class_fields(class)).mDomains };
+    let domains = h.class_fields(class).mDomains;
     if domains & 8 == 0 || unit == 0 || !(h.max_velocity(unit) > 0.0) {
         return;
     }
     let u = U(h.unit(unit));
-    // SAFETY: the unit's EEUnit record
-    if !(unsafe { (*u.0.unit).mHitPoints } > 0) {
+    if !(u.hit_points() > 0) {
         return;
     }
     let delta =
@@ -395,14 +394,14 @@ mod tests {
                 ..Default::default()
             }
         }
-        fn stats(&mut self, _unit: u64) -> *const EeUnitsUnitClassUpgradeFields {
-            &*self.stats
+        fn stats(&mut self, _unit: u64) -> EeUnitsUnitClassUpgradeFields {
+            *self.stats
         }
         fn land_building(&mut self, _class: u64) -> bool {
             true
         }
-        fn class_fields(&mut self, _class: u64) -> *const EeUnitsUnitClassFields {
-            &*self.class
+        fn class_fields(&mut self, _class: u64) -> EeUnitsUnitClassFields {
+            *self.class
         }
         fn area_cloak_radius(&mut self, _unit: u64) -> Option<i64> {
             None

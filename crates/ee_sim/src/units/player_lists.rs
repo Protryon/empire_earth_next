@@ -390,11 +390,17 @@ pub fn player_lists(p: u64) -> *mut EeUnitsPlayerLists {
     unsafe { (*crate::world::player_fields::objects_of(p)).mLists }
 }
 
+/// Runs `f` mutably on player `p`'s lists (`mLists`).
+#[cfg(not(test))]
+pub(crate) fn with_lists_mut<R>(p: u64, f: impl FnOnce(&mut EeUnitsPlayerLists) -> R) -> R {
+    // SAFETY: a live player's lists, made by its constructor
+    f(unsafe { &mut *player_lists(p) })
+}
+
 /// One [`ListOp`] on player `p`'s list `list` (the game's hosts').
 #[cfg(not(test))]
 pub fn player_op(p: u64, list: u32, op: ListOp) -> u64 {
-    // SAFETY: a live player's lists; the units' and patrol groups' counts never reach them
-    unsafe { &mut *player_lists(p) }.apply(&mut Ffi, list, op)
+    with_lists_mut(p, |l| l.apply(&mut Ffi, list, op))
 }
 
 /// The player host's container operations (player.rs `EE_UNITS_PLAYER_*`: were EEPlayer.cpp's `EEPlayerHost` cases)
@@ -454,8 +460,7 @@ pub fn apply_vec(v: &mut Vec<u64>, list: u32, op: ListOp) -> u64 {
 /// Player `p`'s list `list`, copied (the game's readers outside the player).
 #[cfg(not(test))]
 pub fn player_list(p: u64, list: u32) -> Vec<u64> {
-    // SAFETY: a live player's lists
-    unsafe { &*player_lists(p) }.lists.get(list as usize).cloned().unwrap_or_default()
+    with_lists_mut(p, |l| l.lists.get(list as usize).cloned().unwrap_or_default())
 }
 
 /// The test hosts' lists: per player, with the references' calls (op, value) in order.

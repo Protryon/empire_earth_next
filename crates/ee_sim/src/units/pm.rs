@@ -347,24 +347,26 @@ macro_rules! rb {
 }
 pub(crate) use {rb, rd, wr};
 
+fn rts(u: EeUnitsPmUnit) -> &'static crate::world::unit_fields::EeUnitsRtsUnitFields {
+    // SAFETY: as rd!
+    unsafe { &*u.rts }
+}
+
 pub(crate) fn hit_points(u: EeUnitsPmUnit) -> i64 {
     // SAFETY: as rd!
     unsafe { (*u.unit).mHitPoints as i64 }
 }
 
 pub(crate) fn tile_x(u: EeUnitsPmUnit) -> i32 {
-    // SAFETY: as rd!
-    unsafe { (*u.rts).mTileX as i32 }
+    rts(u).mTileX as i32
 }
 
 pub(crate) fn tile_y(u: EeUnitsPmUnit) -> i32 {
-    // SAFETY: as rd!
-    unsafe { (*u.rts).mTileY as i32 }
+    rts(u).mTileY as i32
 }
 
 pub(crate) fn unit_id(u: EeUnitsPmUnit) -> u32 {
-    // SAFETY: as rd!
-    unsafe { (*u.rts).mUnitID as u32 }
+    rts(u).mUnitID as u32
 }
 
 /// `SetVelocity` (written only when it differs: the same value either way)
@@ -1573,8 +1575,7 @@ pub unsafe fn ee_units_pm_step(kind: i32, obj: *mut std::ffi::c_void) {
     let Some(k) = Kind::from_index(kind) else { return };
     let action = with_game_host(|h| {
         let unit = h.view(obj);
-        // SAFETY: the live unit's record (the caller's contract)
-        let action = unsafe { (*unit.cx).mCurrentPhysicsAction };
+        let action = rd!(unit, mCurrentPhysicsAction);
         let t = h.tick();
         step(&mut Ctx { h, t }, k, unit);
         action

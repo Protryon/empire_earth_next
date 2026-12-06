@@ -37,7 +37,7 @@ use k::*;
 /// The world the flight plans ask (the game's: cls_carrier_host.rs).
 pub trait CarrierHost: MoveHost {
     /// the unit's `mStats` record
-    fn stats(&mut self, unit: u64) -> *const EeUnitsUnitClassUpgradeFields;
+    fn stats(&mut self, unit: u64) -> EeUnitsUnitClassUpgradeFields;
     /// `mHomeBase`
     fn home_base(&mut self, unit: u64) -> u64;
     /// the carrier's tag point `index` of its animation at the plane's frame in the carrier's location scaled by its
@@ -79,8 +79,7 @@ fn class<H: CarrierHost + ?Sized>(h: &mut H, class: u64) -> &'static EeUnitsUnit
 }
 
 fn stats<H: CarrierHost + ?Sized>(h: &mut H, unit: u64) -> EeUnitsUnitClassUpgradeFields {
-    // SAFETY: the unit's live stats record (copied at once)
-    unsafe { *h.stats(unit) }
+    h.stats(unit)
 }
 
 fn at(x: f32, y: f32, z: f32) -> Ge3DPoint {
@@ -231,15 +230,24 @@ pub fn is_away_from_goal<H: CarrierHost + ?Sized>(h: &mut H, unit: u64) -> bool 
     !(deck.distance_to_squared(goal) <= 1.0)
 }
 
-/// Sets the physics order (`SetCurrentPhysicsOrder`: stored when it differs).
-fn set_order<H: CarrierHost + ?Sized>(h: &mut H, unit: u64, order: u64) {
+/// Runs `f` mutably on `unit`'s `EeUnitsComplexUnitFields`.
+fn with_cx_mut<H: CarrierHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    f: impl FnOnce(&mut crate::units::unit_fields::EeUnitsComplexUnitFields),
+) {
     let cx = h.unit(unit).cx as *mut crate::units::unit_fields::EeUnitsComplexUnitFields;
     // SAFETY: the unit's live record, written at once as the C++'s inline setter writes it
-    unsafe {
-        if (*cx).mCurrentPhysicsOrder as u64 != order {
-            (*cx).mCurrentPhysicsOrder = order as _;
+    f(unsafe { &mut *cx });
+}
+
+/// Sets the physics order (`SetCurrentPhysicsOrder`: stored when it differs).
+fn set_order<H: CarrierHost + ?Sized>(h: &mut H, unit: u64, order: u64) {
+    with_cx_mut(h, unit, |cx| {
+        if cx.mCurrentPhysicsOrder as u64 != order {
+            cx.mCurrentPhysicsOrder = order as _;
         }
-    }
+    });
 }
 
 fn random_side<H: CarrierHost + ?Sized>(h: &mut H, unit: u64) {
@@ -302,21 +310,18 @@ pub fn holding_pattern<H: CarrierHost + ?Sized>(h: &mut H, cls: u64, unit: u64) 
     let target = at(tile[0] as f32 + 1.5, tile[1] as f32 + 1.5, class(h, cls).mCruiseAltitude);
     path_toward(h, unit, position, target, true);
     random_side(h, unit);
-    let cx = h.unit(unit).cx as *mut crate::units::unit_fields::EeUnitsComplexUnitFields;
-    // SAFETY: as set_order (`SetIsCommandable(false)`)
-    unsafe {
-        if (*cx).mIsCommandable {
-            (*cx).mIsCommandable = false;
+    with_cx_mut(h, unit, |cx| {
+        if cx.mIsCommandable {
+            cx.mIsCommandable = false;
         }
-    }
+    });
     if let Some(next) = h.next_waypoint_at(unit) {
         let height = h.height_at(cls, unit, next);
-        // SAFETY: as set_order (`SetHeight`)
-        unsafe {
-            if (*cx).mHeight != height {
-                (*cx).mHeight = height;
+        with_cx_mut(h, unit, |cx| {
+            if cx.mHeight != height {
+                cx.mHeight = height;
             }
-        }
+        });
     }
 }
 

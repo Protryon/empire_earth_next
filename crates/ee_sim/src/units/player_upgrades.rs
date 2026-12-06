@@ -142,19 +142,14 @@ pub fn save(op: i32, p: u64, index: u32, io: &mut EeUnitsPlayerSaveIo) -> Option
     })
 }
 
-/// The pointer member at `object + offset`.
-fn ptr_at(object: usize, offset: u64) -> usize {
-    // SAFETY: a live object's pointer member (the C++ statement dereferenced it)
-    unsafe { *((object + offset as usize) as *const usize) }
-}
-
 /// Unit `u`'s player's upgrade of its class (`u->GetPlayer()->mUnitClassUpgrades[u->GetUnitClass()->mUnitType]`).
-fn unit_upgrade(u: usize) -> Option<u64> {
-    let l = crate::world::layout::get()?;
-    let class = ptr_at(u, l.unit_class);
-    // SAFETY: the unit's live class
-    let ty = unsafe { (*(class as *const crate::world::UnitClass)).fields.mUnitType };
-    Some(at(ptr_at(u, l.unit_player()) as u64, ty as usize))
+fn unit_upgrade(u: u64) -> Option<u64> {
+    let (player, ty) = crate::world::game_hooks::with_world(|w| {
+        let unit = w.units().get_by_handle(u)?;
+        let cls = w.unit_classes().by_handle(unit.unit.mUnitClass as u64)?;
+        Some((unit.rts.mPlayer as u64, cls.fields.mUnitType as usize))
+    })?;
+    Some(at(player, ty))
 }
 
 /// The unit host's statement `op` on unit `unit` (`a` the other unit) (EEUnit.cpp `ee_units_eum_host`): the
@@ -163,15 +158,15 @@ pub fn eum(op: i32, unit: u64, a: u64) -> Option<i64> {
     use crate::units::eu_more::{EE_UNITS_EUM_SET_STATS, EE_UNITS_EUM_UPGRADE_MAX_HIT_POINTS};
     match op {
         EE_UNITS_EUM_UPGRADE_MAX_HIT_POINTS => {
-            let upgrade = unit_upgrade(a as usize)?;
+            let upgrade = unit_upgrade(a)?;
             // SAFETY: the player's live upgrade (the C++ statement dereferenced it)
             Some(unsafe { (*(upgrade as usize as *const crate::world::UnitClassUpgrade)).fields.mMaxHitPoints } as i64)
         }
         EE_UNITS_EUM_SET_STATS => {
-            let upgrade = unit_upgrade(unit as usize)?;
-            let at = unit as usize + crate::world::layout::get()?.unit_stats as usize;
-            // SAFETY: the live unit's mStats
-            unsafe { *(at as *mut usize) = upgrade as usize };
+            let upgrade = unit_upgrade(unit)?;
+            crate::units::rec::with_unit_mut(unit, |u| {
+                u.unit.mStats = upgrade as usize as *mut _;
+            });
             Some(0)
         }
         _ => None,
@@ -185,12 +180,12 @@ pub fn ucs(op: i32, unit: u64, f: &mut [f32; 4]) -> Option<i64> {
     if op != EE_UNITS_UCS_LAUNCH_SPEED && op != EE_UNITS_UCS_UPGRADE_LAUNCH_SPEED {
         return None;
     }
-    let l = crate::world::layout::get()?;
-    let u = unit as usize;
-    let class = ptr_at(u, l.complex_launcher_class);
-    // SAFETY: the unit's live launcher class (the C++ statement dereferenced it)
-    let ty = unsafe { (*(class as *const crate::world::UnitClass)).fields.mUnitType };
-    let upgrade = at(ptr_at(u, l.unit_player()) as u64, ty as usize) as usize;
+    let (player, ty) = crate::world::game_hooks::with_world(|w| {
+        let u = w.units().get_by_handle(unit)?;
+        let cls = w.unit_classes().by_handle(u.complex.mLauncherClass as u64)?;
+        Some((u.rts.mPlayer as u64, cls.fields.mUnitType as usize))
+    })?;
+    let upgrade = at(player, ty) as usize;
     // SAFETY: the player's live upgrade (as above)
     f[0] = unsafe { (*(upgrade as *const crate::world::UnitClassUpgrade)).fields.mLaunchSpeed };
     Some(0)

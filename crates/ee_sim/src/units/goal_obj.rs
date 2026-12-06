@@ -277,13 +277,19 @@ pub fn goal_base(goal: u64) -> Option<GoalBaseSnapshot> {
 /// `kActionIdle`
 #[cfg(test)]
 const ACTION_IDLE: u32 = 5000;
+/// Runs `f` with a scoped [`crate::world::WorldRead`] token on the simulation thread.
+#[inline]
+pub(crate) fn with_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
+    // SAFETY: simulation calls run on the simulation thread while the world is held.
+    let t = unsafe { crate::world::WorldRead::begin() };
+    f(&t)
+}
+
 /// The game time a new goal is stamped with (`gPhysics->mGameTime`; 0 without a world).
-fn game_time() -> u32 {
+pub(crate) fn game_time() -> u32 {
     #[cfg(not(test))]
     {
-        // SAFETY: goals are made by the simulation (or the editor) holding the world
-        let t = unsafe { crate::world::WorldRead::begin() };
-        crate::world::WorldView::global(&t).map_or(0, |w| w.game_time() as i32 as u32)
+        with_world_read(|t| crate::world::WorldView::global(t).map_or(0, |w| w.game_time() as i32 as u32))
     }
     #[cfg(test)]
     {
@@ -381,29 +387,22 @@ pub unsafe extern "C" fn base_host_op(context: *mut c_void, op: i32, a: u64, b: 
         }
         EE_UNITS_GOAL_HOST_NEW_GATHER => {
             let goal = goal_new(GOAL_GATHER, io.i[0] != 0);
-            // SAFETY: the goal just made
-            unsafe { call(EE_UNITS_GOAL_NEW_GATHER, goal, a, b, std::ptr::null_mut()) };
+            invoke(goal, EE_UNITS_GOAL_NEW_GATHER, (a, b));
             goal as i64
         }
         EE_UNITS_GOAL_HOST_LOCATION_GOAL => {
             let goal = goal_new(GOAL_LOCATION, false);
             let mut args = EeUnitsGoalIo { i: [1, 0, 0, 0, 0, 0, 0, 0], ..Default::default() };
             args.f[..3].copy_from_slice(&io.f[..3]);
-            // SAFETY: the goal just made
-            unsafe { call(EE_UNITS_GOAL_NEW_LOCATION, goal, 0, 0, &mut args) };
+            invoke_io(goal, EE_UNITS_GOAL_NEW_LOCATION, (0, 0), &mut args);
             goals::set_goal(a, goal, false, 0, &mut goals::Goals);
             0
         }
         EE_UNITS_GOAL_HOST_RESET_ACTIVE_PATH => {
-            // SAFETY: the caller holds the world; `a` is a live complex unit
-            let t = unsafe { crate::world::WorldRead::begin() };
-            let active = crate::units::rec::unit_view(&t, a).map_or(0, |u| u.active_goal_handle());
+            let active = crate::units::rec::with_unit(a, |u| u.complex.mActiveGoal as u64).unwrap_or(0);
             if active != 0 {
                 goal_set_path_attempts(active, 0);
-                // SAFETY: the unit's live active goal
-                unsafe {
-                    call(EE_UNITS_GOAL_SET_PATH_ATTEMPTS, active, 0, 0, std::ptr::null_mut());
-                }
+                invoke(active, EE_UNITS_GOAL_SET_PATH_ATTEMPTS, (0, 0));
             }
             0
         }
@@ -503,6 +502,41 @@ impl GoalFile for ee_base::fs::cppfile::CppFile {
     }
 }
 
+/// Runs one body of `goal` with the registered host and a default `EeUnitsGoalIo`.
+pub(crate) fn invoke(goal: u64, action: i32, targets: (u64, u64)) -> i64 {
+    let mut local = EeUnitsGoalIo::default();
+    invoke_io(goal, action, targets, &mut local)
+}
+
+/// Runs one body of `goal` with the registered host and a caller-owned `EeUnitsGoalIo` (clearing any raw list
+/// pointer so safe callers cannot supply an invalid pointer).
+pub(crate) fn invoke_io(goal: u64, action: i32, targets: (u64, u64), io: &mut EeUnitsGoalIo) -> i64 {
+    let Some(f) = registered() else { return 0 };
+    let host = EeUnitsGoalHost { context: std::ptr::null_mut(), op: f };
+    io.list = std::ptr::null();
+    io.list_len = 0;
+    // SAFETY: `goal` is a generational `GoalId` key, `io` and `&host` are valid references for the call.
+    unsafe { ee_units_rust_goal(action, goal_kind_at(goal as usize), goal, targets.0, targets.1, io, &host) }
+}
+
+/// Runs one body of `goal` with the registered host and a slice-backed `EeUnitsGoalIo::list`.
+pub(crate) fn invoke_list(goal: u64, action: i32, targets: (u64, u64), list: &[u64]) -> i64 {
+    let Some(f) = registered() else { return 0 };
+    let host = EeUnitsGoalHost { context: std::ptr::null_mut(), op: f };
+    let mut io = EeUnitsGoalIo { list: list.as_ptr(), list_len: list.len(), ..Default::default() };
+    // SAFETY: `goal` is a generational `GoalId` key, `list` lives across the call, `io` and `&host` are valid.
+    unsafe { ee_units_rust_goal(action, goal_kind_at(goal as usize), goal, targets.0, targets.1, &mut io, &host) }
+}
+
+/// Deletes `goal` safely: runs its kind's destroy, then removes it from the `Goals` arena.
+pub(crate) fn delete_goal(goal: u64) {
+    if goal == 0 {
+        return;
+    }
+    invoke(goal, EE_UNITS_GOAL_DESTROY, (0, 0));
+    dealloc(goal);
+}
+
 /// One body of the goal `goal` with the registered host and no file or text context (0 when no host is
 /// registered).
 ///
@@ -535,14 +569,7 @@ pub(crate) unsafe fn call_in(op: i32, goal: u64, a: u64, b: u64, context: *mut c
 /// # Safety
 /// `goal` is a live goal's handle, used by no one afterwards.
 pub unsafe fn goal_delete(goal: u64) {
-    if goal == 0 {
-        return;
-    }
-    // SAFETY: the caller's contract
-    unsafe {
-        call(EE_UNITS_GOAL_DESTROY, goal, 0, 0, std::ptr::null_mut());
-    }
-    dealloc(goal);
+    delete_goal(goal);
 }
 
 /// Frees the goal object `goal` in `w` without its destroy.

@@ -219,8 +219,7 @@ pub struct Player<'a, H: PlayerHost + ?Sized> {
 
 impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     fn cap(&self, resource: i32) -> i32 {
-        // SAFETY: `saved` is the player's record for the call (a field read, no reference kept)
-        usize::try_from(resource).ok().and_then(|r| unsafe { (*self.saved).mResourceCaps.get(r).copied() }).unwrap_or(0)
+        usize::try_from(resource).ok().and_then(|r| self.saved_ref(|s| s.mResourceCaps.get(r).copied())).unwrap_or(0)
     }
     fn fields(&self) -> EeUnitsPlayerFields {
         // SAFETY: as cap (a copy)
@@ -406,20 +405,16 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         let mut allowed = true;
         if n.makes_unit {
             if let Some(class) = self.class(n.unit_class) {
-                let saved = self.saved;
-                let population = || {
-                    // SAFETY: as cap
-                    unsafe { (*saved).mPopulationCount }
-                };
                 let fits = class.weight == 0
                     || {
-                        let need = class.population.wrapping_add(population());
+                        let need = class.population.wrapping_add(self.saved_ref(|s| s.mPopulationCount));
                         let extra = self.h.ask(EE_UNITS_PLAYER_EXTRA_POPULATION, &[n.unit_class]) as i32;
                         need <= extra.wrapping_add(self.h.ask(EE_UNITS_PLAYER_POPULATION_LIMIT, &[]) as i32)
                     }
-                    || (population() == (self.h.ask(EE_UNITS_PLAYER_POPULATION_LIMIT, &[]) as i32).wrapping_sub(1)
+                    || (self.saved_ref(|s| s.mPopulationCount)
+                        == (self.h.ask(EE_UNITS_PLAYER_POPULATION_LIMIT, &[]) as i32).wrapping_sub(1)
                         && {
-                            let need = class.population.wrapping_add(population());
+                            let need = class.population.wrapping_add(self.saved_ref(|s| s.mPopulationCount));
                             let extra = self.h.ask(EE_UNITS_PLAYER_EXTRA_POPULATION, &[n.unit_class]) as i32;
                             need <= extra.wrapping_add(self.h.ask(EE_UNITS_PLAYER_POPULATION_LIMIT, &[]) as i32)
                         });
@@ -810,22 +805,17 @@ pub fn save_list<F: FnMut(i32, &mut EeUnitsPlayerSaveIo) -> i32>(list: &[u32], m
 pub type EeUnitsPlayerFn = unsafe extern "C" fn(*mut c_void, i32, *mut EeUnitsPlayerIo) -> i64;
 
 /// The C++ player host (`EEPlayerHost`, EEPlayer.cpp), registered by the players' constructors: [`refs_of`]'s.
-static PLAYER_HOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static PLAYER_HOST: std::sync::Mutex<Option<EeUnitsPlayerFn>> = std::sync::Mutex::new(None);
 
 /// Registers the C++ player host (EEPlayer's constructors).
 pub fn ee_units_player_set_host(host: EeUnitsPlayerFn) {
-    PLAYER_HOST.store(host as usize, std::sync::atomic::Ordering::Relaxed);
+    *PLAYER_HOST.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
 }
 
 /// `EEPlayerRefs(player)`: the player, the registered host, its records and its statistics' series (None before a
 /// player was made).
 pub fn refs_of(player: u64) -> Option<EeUnitsPlayerRefs> {
-    let host = PLAYER_HOST.load(std::sync::atomic::Ordering::Relaxed);
-    if host == 0 {
-        return None;
-    }
-    // SAFETY: a registered `EeUnitsPlayerFn`
-    let host = unsafe { std::mem::transmute::<usize, EeUnitsPlayerFn>(host) };
+    let host = (*PLAYER_HOST.lock().unwrap_or_else(|e| e.into_inner()))?;
     // SAFETY: a live player's statistics record
     let stats = unsafe { (*crate::units::player_objects::statistics_of(player)).mStats };
     Some(EeUnitsPlayerRefs {
@@ -862,37 +852,30 @@ pub(crate) struct FnHost {
 
 impl PlayerHost for FnHost {
     fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {
-        // the plain reads through the world views (player_views.rs); SAFETY: the C++ passes a live player and the
-        // operations' live objects, and holds the world while the player's Rust runs
-        if let Some(v) = unsafe { crate::units::player_views::answer(self.player as u64, op, io) } {
-            return v;
-        }
-        // the player's own Rust bodies and the plain reads (player_native.rs); SAFETY: as above
-        if let Some(v) = crate::units::player_upgrades::player(op, self.player as u64, io) {
-            return v;
-        }
-        #[cfg(not(test))]
-        if let Some(v) =
-            unsafe { crate::units::player_native::player(op, self.player as u64, io, (self.f, self.stats)) }
-        {
-            return v;
-        }
         #[cfg_attr(test, allow(unused_variables))]
         let (player, f, stats) = (self.player, self.f, self.stats);
-        // the compound operations' statements: the views' answers first, then the C++ (SAFETY: as above, and the
-        // C++ callback's contract)
-        let mut call = |op: i32, io: &mut EeUnitsPlayerIo| match unsafe {
-            crate::units::player_views::answer(player as u64, op, io)
-        } {
-            Some(v) => v,
-            None if let Some(v) = crate::units::player_upgrades::player(op, player as u64, io) => v,
-            #[cfg(not(test))]
-            None if let Some(v) = unsafe { crate::units::player_native::player(op, player as u64, io, (f, stats)) } => {
-                v
+        let direct = |op: i32, io: &mut EeUnitsPlayerIo| -> Option<i64> {
+            // SAFETY: the C++ passes a live player and the operations' live objects, holding the world
+            if let Some(v) = unsafe { crate::units::player_views::answer(player as u64, op, io) } {
+                return Some(v);
             }
-            // the containers' operations on the players' lists (player_lists.rs)
-            None => crate::units::player_lists::answer_player(player as u64, op, &io.i)
-                .unwrap_or_else(|| unsafe { f(player, op, io) }),
+            if let Some(v) = crate::units::player_upgrades::player(op, player as u64, io) {
+                return Some(v);
+            }
+            #[cfg(not(test))]
+            if let Some(v) = unsafe { crate::units::player_native::player(op, player as u64, io, (f, stats)) } {
+                return Some(v);
+            }
+            None
+        };
+        if let Some(v) = direct(op, io) {
+            return v;
+        }
+        let mut call = |op: i32, io: &mut EeUnitsPlayerIo| {
+            direct(op, io)
+                .or_else(|| crate::units::player_lists::answer_player(player as u64, op, &io.i))
+                // SAFETY: the C++ callback's contract
+                .unwrap_or_else(|| unsafe { f(player, op, io) })
         };
         // the compound operations as the C++'s one-statement ones (player_split.rs, player_split_more.rs)
         if let Some(v) = crate::units::player_split::split(op, io, &mut call) {

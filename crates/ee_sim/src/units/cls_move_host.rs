@@ -121,9 +121,11 @@ fn tile_of(unit: u64) -> (i32, i32) {
 
 /// A unit's player's id (`mPlayer->GetPlayerID()`).
 fn player_of(unit: u64) -> i64 {
-    // SAFETY: as above
-    let t = unsafe { crate::world::WorldRead::begin() };
-    crate::units::rec::unit_view(&t, unit).and_then(|u| u.player()).map_or(0, |p| i64::from(p.id()))
+    crate::world::game_hooks::with_world(|w| {
+        let p = w.units().get_by_handle(unit)?.rts.mPlayer as usize;
+        w.player_id_of_addr(p).and_then(|id| w.player(id)).map(|pl| i64::from(pl.raw_id()))
+    })
+    .unwrap_or(0)
 }
 
 fn point(p: [f32; 3]) -> Ge3DPoint {
@@ -326,11 +328,7 @@ impl MoveHost for ClsGame {
     fn find_bounded_path(&mut self, unit: u64, kind: i32, to: Tile) -> Vec<Ge3DPoint> {
         // FindBoundedPath(unit, the map, kind, its tile, to, path, 50) (pm_entry.rs, its PMRQ record)
         let from = tile_of(unit);
-        let map = {
-            // SAFETY: the simulation thread holds the world
-            let t = unsafe { crate::world::WorldRead::begin() };
-            crate::world::WorldView::global(&t).and_then(|w| w.map()).map_or(0, |m| m.handle())
-        };
+        let map = crate::units::host_fwd::world_map();
         // SAFETY: as above
         let (_, path) = unsafe {
             crate::astar::pm_entry::find_bounded_path(

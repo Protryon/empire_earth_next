@@ -22,7 +22,6 @@ const ARMOR_INDEX: [usize; 6] = [1, 3, 4, 5, 2, 0];
 const ROUND_UP: f32 = 0.5001;
 
 /// A unit class's fields the improvements read.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsImproveClass {
     pub area_effect: f32,
@@ -48,7 +47,6 @@ pub struct EeUnitsImproveClass {
 }
 
 /// An upgrade's stats a level change moves.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsImproveStats {
     pub area_effect: f32,
@@ -424,15 +422,6 @@ pub unsafe fn ee_units_upgrade_set_range(
     unsafe { set_range(&mut *upgrade, &*own, projectile.as_ref(), value) }
 }
 
-/// The 16 step factors of a class's improvement table (`mEntries[i].mStepFactor`: each factor's offset).
-///
-/// # Safety
-/// `table` is null or a live table.
-unsafe fn step_factors(table: *const ee_data::tables::EeDataUpgradeFields) -> Option<[f32; 16]> {
-    // SAFETY: the caller's contract
-    unsafe { table.as_ref() }.map(|t| t.mFactors.map(|f| f.mOffset))
-}
-
 /// `EEUnitClassImprovement::GetName(class, improvement, name)` (units round 22: was EEUnitClass.cpp's): the
 /// improvement's language string handed to `assign` (`UResourceFile::Assign` on the C++ `UWideString` `name`, as
 /// `gResource->GetString` did); flight time or power by the class's flight time; an empty name for unknown kinds.
@@ -464,18 +453,17 @@ pub unsafe fn ee_units_improvement_name(
         IDS_IMPROVEMENT_SPEED,
         IDS_TRANSPORT,
     ];
-    let id = if improvement == 8 {
-        // SAFETY: the caller's contract
-        if unsafe { (*class).mFlightTime } > 0 {
-            IDS_IMPROVEMENT_FLIGHT_TIME
-        } else {
-            IDS_IMPROVEMENT_POWER
-        }
-    } else {
-        NAMES.get(improvement as u32 as usize).copied().unwrap_or(0)
-    };
     // SAFETY: the caller's contract
     unsafe {
+        let id = if improvement == 8 {
+            if (*class).mFlightTime > 0 {
+                IDS_IMPROVEMENT_FLIGHT_TIME
+            } else {
+                IDS_IMPROVEMENT_POWER
+            }
+        } else {
+            NAMES.get(improvement as u32 as usize).copied().unwrap_or(0)
+        };
         if id == 0 {
             assign(name, c"".as_ptr());
         } else {
@@ -506,9 +494,10 @@ pub unsafe extern "C" fn ee_units_improve_change_level_records(
     unsafe {
         // the points spent are a C++ `long` (`mTotalCost`): 32 bits of it, as the C++ passed them
         let mut total = *total_cost as i32;
+        let factors = table.as_ref().map(|t| t.mFactors.map(|f| f.mOffset));
         change_level_records(
             &*class,
-            step_factors(table).as_ref(),
+            factors.as_ref(),
             &mut *upgrade,
             &*own,
             projectile.as_ref(),
@@ -536,7 +525,8 @@ pub unsafe fn ee_units_improve_gain_records(
     // SAFETY: the caller's contract
     unsafe {
         let class = &*class;
-        let c = improve_class(class, step_factors(table).as_ref());
+        let factors = table.as_ref().map(|t| t.mFactors.map(|f| f.mOffset));
+        let c = improve_class(class, factors.as_ref());
         let s = improve_stats(&*upgrade, class);
         gain(&c, &s, &*levels.cast::<[i32; 16]>(), level, improvement)
     }

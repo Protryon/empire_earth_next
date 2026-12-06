@@ -75,22 +75,24 @@ fn econ(p: u64, kind: u32, object: u64, a: i64, b: i64, c: i64, d: i64, e: i64, 
 
 /// `EEPlayer::AddResource`: the resource raised, the game log's income.
 pub fn own_add_resource(p: u64, index: i32, amount: i32) {
-    // SAFETY: a live player's record
-    unsafe {
-        let caps = &mut (*crate::world::player_fields::saved_of(p)).mResourceCaps;
-        caps[index as usize] = caps[index as usize].wrapping_add(amount);
-    }
+    crate::world::game_hooks::with_world_mut(|w| {
+        if let Some(pl) = w.player_id_of_addr(p as usize).and_then(|id| w.player_mut(id)) {
+            let caps = &mut pl.saved.mResourceCaps;
+            caps[index as usize] = caps[index as usize].wrapping_add(amount);
+        }
+    });
     #[cfg(not(test))]
     (crate::host::game().ee_game_log_income)(p, index, amount);
 }
 
 /// `EEPlayer::TakeResource`.
 pub fn own_take_resource(p: u64, index: i32, amount: i32) {
-    // SAFETY: a live player's record
-    unsafe {
-        let caps = &mut (*crate::world::player_fields::saved_of(p)).mResourceCaps;
-        caps[index as usize] = caps[index as usize].wrapping_sub(amount);
-    }
+    crate::world::game_hooks::with_world_mut(|w| {
+        if let Some(pl) = w.player_id_of_addr(p as usize).and_then(|id| w.player_mut(id)) {
+            let caps = &mut pl.saved.mResourceCaps;
+            caps[index as usize] = caps[index as usize].wrapping_sub(amount);
+        }
+    });
 }
 
 /// `EEPlayer::CanProduce`.
@@ -138,49 +140,29 @@ pub fn own_unit(p: u64, what: u32, unit: u64, flag: bool) {
 /// `EEPlayer::DamageTaken`.
 pub fn own_damage_taken(p: u64, attacker: i32, amount: i32) {
     #[cfg(not(test))]
-    // SAFETY: a live player
-    unsafe {
-        crate::units::player_body::game::ee_units_player_body(
-            p as usize as *mut c_void,
-            crate::units::player_body::EE_UNITS_PLAYER_DO_DAMAGE,
-            0,
-            attacker as i64,
-            amount as i64,
-            0.0,
-        )
-    };
+    crate::units::player_body::game::run_body(
+        p,
+        crate::units::player_body::EE_UNITS_PLAYER_DO_DAMAGE,
+        (0, attacker as i64, amount as i64),
+        0.0,
+    );
 }
 
 /// `EEPlayer::Clear`.
 pub fn own_clear(p: u64) {
     #[cfg(not(test))]
-    // SAFETY: a live player
-    unsafe {
-        crate::units::player_body::game::ee_units_player_body(
-            p as usize as *mut c_void,
-            crate::units::player_body::EE_UNITS_PLAYER_DO_CLEAR,
-            0,
-            0,
-            0,
-            0.0,
-        )
-    };
+    crate::units::player_body::game::run_body(p, crate::units::player_body::EE_UNITS_PLAYER_DO_CLEAR, (0, 0, 0), 0.0);
 }
 
 /// `EEPlayer::RepairPointers`.
 pub fn own_repair_pointers(p: u64, major: u32, minor: u32) -> i32 {
     #[cfg(not(test))]
-    // SAFETY: a live player
-    return unsafe {
-        crate::units::player_body::game::ee_units_player_body(
-            p as usize as *mut c_void,
-            crate::units::player_body::EE_UNITS_PLAYER_DO_REPAIR_POINTERS,
-            major as u64,
-            minor as i64,
-            0,
-            0.0,
-        )
-    } as i32;
+    return crate::units::player_body::game::run_body(
+        p,
+        crate::units::player_body::EE_UNITS_PLAYER_DO_REPAIR_POINTERS,
+        (major as u64, minor as i64, 0),
+        0.0,
+    ) as i32;
     #[cfg(test)]
     0
 }

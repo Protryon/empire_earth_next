@@ -68,14 +68,7 @@ const CEILING: f32 = 12.0;
 const AHEAD: f32 = 2.0;
 
 /// `GetHeightAt`'s dispatch over the class's kinds (deepest first): the point's height for the kinds that do not fly.
-pub fn height_at<H: AirHost + ?Sized>(
-    h: &mut H,
-    cls: *const EeUnitsUnitClassFields,
-    unit: u64,
-    location: Ge3DPoint,
-) -> f32 {
-    // SAFETY: a live class's record
-    let c = unsafe { &*cls };
+pub fn height_at<H: AirHost + ?Sized>(h: &mut H, c: &EeUnitsUnitClassFields, unit: u64, location: Ge3DPoint) -> f32 {
     let category = c.mCategory as usize;
     let kinds = if category < 256 { EE_UNIT_CLASS_KINDS[category] } else { 0 };
     let cruise = c.mCruiseAltitude;
@@ -255,13 +248,12 @@ pub fn next_flight_state<H: FlightHost + ?Sized>(h: &mut H, unit: u64) -> u32 {
 pub fn approach_runway<H: FlightHost + ?Sized>(
     h: &mut H,
     class: u64,
-    cls: *const EeUnitsUnitClassFields,
+    cls: &EeUnitsUnitClassFields,
     unit: u64,
     dx: i32,
     dy: i32,
 ) {
-    // SAFETY: a live class's record
-    let cruise = unsafe { (*cls).mCruiseAltitude };
+    let cruise = cls.mCruiseAltitude;
     let base = h.home_base(unit);
     let at = h.location(unit);
     let mut position = Ge3DPoint { x: at.m[0][3], y: at.m[1][3], z: at.m[2][3] };
@@ -313,13 +305,12 @@ pub fn approach_runway<H: FlightHost + ?Sized>(
 pub fn take_off_from_runway<H: FlightHost + ?Sized>(
     h: &mut H,
     class: u64,
-    cls: *const EeUnitsUnitClassFields,
+    cls: &EeUnitsUnitClassFields,
     unit: u64,
     dx: i32,
     dy: i32,
 ) {
-    // SAFETY: a live class's record
-    let cruise = unsafe { (*cls).mCruiseAltitude };
+    let cruise = cls.mCruiseAltitude;
     let at = h.location(unit);
     let (x, y) = (at.m[0][3], at.m[1][3]);
     h.drop_path(unit);
@@ -419,13 +410,12 @@ fn plain<H: AirHost + ?Sized>(h: &mut H, unit: u64) -> Plain {
 /// its last one (not a carrier plane's), whether it has (nearly) stopped.
 pub fn landing_has_arrived<H: ConditionHost + ?Sized>(
     h: &mut H,
-    cls: *const EeUnitsUnitClassFields,
+    cls: &EeUnitsUnitClassFields,
     unit: u64,
     value: f32,
     animal: bool,
 ) -> bool {
-    // SAFETY: a live class's record
-    let traffic = unsafe { (*cls).mAirTrafficType } as i32;
+    let traffic = cls.mAirTrafficType as i32;
     let count = h.waypoints(unit);
     let at = h.location(unit);
     let position = Ge3DPoint { x: at.m[0][3], y: at.m[1][3], z: 0.0 };
@@ -445,12 +435,11 @@ pub fn landing_has_arrived<H: ConditionHost + ?Sized>(
 pub fn landable_condition<H: ConditionHost + ?Sized>(
     h: &mut H,
     class: u64,
-    cls: *const EeUnitsUnitClassFields,
+    cls: &EeUnitsUnitClassFields,
     unit: u64,
     event: u32,
 ) -> Option<i32> {
-    // SAFETY: a live class's record
-    let ammunition = unsafe { (*cls).mAmmunition } as u32;
+    let ammunition = cls.mAmmunition as u32;
     let flag = match event {
         TRIGGER_DYING_ANIMATION_FINISHED => {
             let p = plain(h, unit);
@@ -729,20 +718,20 @@ mod tests {
         let mut m = mock(5);
         // the helicopter (7): the line from x 2 to 6, the last corner x 7: 3.5 + 1.5
         let c = class(7, 1.5);
-        assert_eq!(height_at(&mut m, &*c, 1, Ge3DPoint { x: 6.5, y: 3.5, z: 0.0 }), 5.0);
+        assert_eq!(height_at(&mut m, &c, 1, Ge3DPoint { x: 6.5, y: 3.5, z: 0.0 }), 5.0);
         // at most 12, at least the cruise altitude
-        assert_eq!(height_at(&mut m, &*c, 1, Ge3DPoint { x: 6.5, y: 3.5, z: 20.0 }), 12.0);
+        assert_eq!(height_at(&mut m, &c, 1, Ge3DPoint { x: 6.5, y: 3.5, z: 20.0 }), 12.0);
         let high = class(7, 14.0);
-        assert_eq!(height_at(&mut m, &*high, 1, Ge3DPoint { x: 2.5, y: 3.5, z: 0.0 }), 14.0);
+        assert_eq!(height_at(&mut m, &high, 1, Ge3DPoint { x: 2.5, y: 3.5, z: 0.0 }), 14.0);
     }
 
     #[test]
     fn the_priest_and_the_transport_helicopters_only_cap_it() {
         let mut m = mock(5);
         let c = class(0x11, 14.0);
-        assert_eq!(height_at(&mut m, &*c, 1, Ge3DPoint { x: 2.5, y: 3.5, z: 0.0 }), 12.0);
+        assert_eq!(height_at(&mut m, &c, 1, Ge3DPoint { x: 2.5, y: 3.5, z: 0.0 }), 12.0);
         let low = class(0x11, 0.0);
-        assert_eq!(height_at(&mut m, &*low, 1, Ge3DPoint { x: 2.5, y: 3.5, z: 0.0 }), 1.5);
+        assert_eq!(height_at(&mut m, &low, 1, Ge3DPoint { x: 2.5, y: 3.5, z: 0.0 }), 1.5);
     }
 
     #[test]
@@ -750,22 +739,22 @@ mod tests {
         let mut m = mock(1);
         // the airplane (3, a landable), the point 2 above its tile (height 1)
         let c = class(3, 3.0);
-        let h = height_at(&mut m, &*c, 1, Ge3DPoint { x: 2.5, y: 3.5, z: 3.0 });
+        let h = height_at(&mut m, &c, 1, Ge3DPoint { x: 2.5, y: 3.5, z: 3.0 });
         // the turning radius 4, to the right while circling left (order 1: -4): x -1.5, the tile -2 is off the map
         assert_eq!(m.near, vec![(Ge3DPoint { x: -1.5, y: 3.5, z: 4.0 }, 6.0)]);
         assert_eq!(h, 3.0);
         // in a straight line: the corners up to x 7 plus 2
         let mut m = mock(5);
-        assert_eq!(height_at(&mut m, &*c, 1, Ge3DPoint { x: 6.5, y: 3.5, z: 3.0 }), 5.5);
+        assert_eq!(height_at(&mut m, &c, 1, Ge3DPoint { x: 6.5, y: 3.5, z: 3.0 }), 5.5);
     }
 
     #[test]
     fn the_spaceships_take_the_min_and_max_and_others_the_point() {
         let mut m = mock(5);
         let c = class(0x21, 13.0);
-        assert_eq!(height_at(&mut m, &*c, 1, Ge3DPoint { x: 2.5, y: 3.5, z: 0.0 }), 13.0);
+        assert_eq!(height_at(&mut m, &c, 1, Ge3DPoint { x: 2.5, y: 3.5, z: 0.0 }), 13.0);
         let ground = class(8, 1.0);
-        assert_eq!(height_at(&mut m, &*ground, 1, Ge3DPoint { x: 2.5, y: 3.5, z: 0.25 }), 0.25);
+        assert_eq!(height_at(&mut m, &ground, 1, Ge3DPoint { x: 2.5, y: 3.5, z: 0.25 }), 0.25);
     }
 
     #[test]
@@ -790,7 +779,7 @@ mod tests {
     fn a_runway_approach_lines_up_descends_and_lands_at_the_airport() {
         let mut m = mock(5);
         let c = class(3, 4.0);
-        approach_runway(&mut m, 9, &*c, 1, 0, 1);
+        approach_runway(&mut m, 9, &c, 1, 0, 1);
         // the turning radius ceil(4) = 4: run 6, the turn 6 / tan(30) + 6
         let turn = 6.0 / ee_base::math::um::um_tan(APPROACH_ANGLE) + 6.0;
         assert_eq!(m.log[0], "drop");
@@ -814,7 +803,7 @@ mod tests {
         m.base_class = class(0x15, 0.0);
         m.base_class.mUnitType = TYPE_NAVY_YARD as _;
         let c = class(3, 4.0);
-        approach_runway(&mut m, 9, &*c, 1, 1, 0);
+        approach_runway(&mut m, 9, &c, 1, 1, 0);
         assert!(m.log.contains(&"add 21 10.5 1.2 true".to_string()), "{:?}", m.log);
         assert_eq!(m.log.last().unwrap(), "goal 12 10.5 1");
     }
@@ -823,7 +812,7 @@ mod tests {
     fn a_runway_take_off_rolls_low_then_climbs() {
         let mut m = mock(5);
         let c = class(3, 4.0);
-        take_off_from_runway(&mut m, 9, &*c, 1, -1, 0);
+        take_off_from_runway(&mut m, 9, &c, 1, -1, 0);
         assert_eq!(m.log, vec!["drop", "add -0.5 3.5 0.1 false", "add -4.5 3.5 3 false", "fly -4.5 3.5 3"]);
         assert_eq!(runway_direction(0), (0, 1));
         assert_eq!(runway_direction(7), (-1, 0));
@@ -834,13 +823,13 @@ mod tests {
         let mut m = mock(5);
         let c = class(3, 4.0);
         m.waypoints = vec![Ge3DPoint { x: 2.9, y: 3.5, z: 9.0 }];
-        assert!(landing_has_arrived(&mut m, &*c, 1, 1.0, false));
+        assert!(landing_has_arrived(&mut m, &c, 1, 1.0, false));
         m.waypoints = vec![Ge3DPoint { x: 3.1, y: 3.5, z: 0.0 }];
-        assert!(!landing_has_arrived(&mut m, &*c, 1, 1.0, false));
+        assert!(!landing_has_arrived(&mut m, &c, 1, 1.0, false));
         m.command = ACTION_BRAKE;
-        assert!(landing_has_arrived(&mut m, &*c, 1, 0.05, false));
-        assert!(!landing_has_arrived(&mut m, &*c, 1, 0.05, true), "an animal stops at 0");
-        assert!(landing_has_arrived(&mut m, &*c, 1, 0.0, true));
+        assert!(landing_has_arrived(&mut m, &c, 1, 0.05, false));
+        assert!(!landing_has_arrived(&mut m, &c, 1, 0.05, true), "an animal stops at 0");
+        assert!(landing_has_arrived(&mut m, &c, 1, 0.0, true));
     }
 
     #[test]
@@ -850,19 +839,19 @@ mod tests {
         // the unit at height 4, its next waypoint at 6 over ground 1: higher, in the air
         m.waypoints = vec![Ge3DPoint { x: 2.5, y: 3.5, z: 6.0 }];
         m.cx.mHasArrived = true;
-        assert_eq!(landable_condition(&mut m, 9, &*c, 1, TRIGGER_WAYPOINT_IS_HIGHER_ELEVATION), Some(1));
-        assert_eq!(landable_condition(&mut m, 9, &*c, 1, TRIGGER_WAYPOINT_IN_AIR), Some(1));
-        assert_eq!(landable_condition(&mut m, 9, &*c, 1, TRIGGER_WAYPOINT_ON_GROUND), Some(0));
-        assert_eq!(landable_condition(&mut m, 9, &*c, 1, TRIGGER_WAYPOINT_IS_LOWER_ELEVATION), Some(0));
+        assert_eq!(landable_condition(&mut m, 9, &c, 1, TRIGGER_WAYPOINT_IS_HIGHER_ELEVATION), Some(1));
+        assert_eq!(landable_condition(&mut m, 9, &c, 1, TRIGGER_WAYPOINT_IN_AIR), Some(1));
+        assert_eq!(landable_condition(&mut m, 9, &c, 1, TRIGGER_WAYPOINT_ON_GROUND), Some(0));
+        assert_eq!(landable_condition(&mut m, 9, &c, 1, TRIGGER_WAYPOINT_IS_LOWER_ELEVATION), Some(0));
         assert_eq!(air_animal_condition(&mut m, 1, TRIGGER_WAYPOINT_IS_HIGHER_ELEVATION), Some(1));
         // the bomb: ammunition spent, else the drop test
-        assert_eq!(landable_condition(&mut m, 9, &*c, 1, TRIGGER_UNIT_IN_WEAPON_RANGE), Some(0));
+        assert_eq!(landable_condition(&mut m, 9, &c, 1, TRIGGER_UNIT_IN_WEAPON_RANGE), Some(0));
         assert_eq!(m.log, vec!["bomb"]);
         // the unit's own class (the mock's view class) answers the space domain test of a dying plane
         m.cx.mVelocity = 1.0;
-        assert_eq!(landable_condition(&mut m, 9, &*c, 1, TRIGGER_DYING_ANIMATION_FINISHED), Some(0));
-        assert_eq!(landable_condition(&mut m, 9, &*c, 1, TRIGGER_HOLDING_PATTERN_COMPUTED), Some(1));
-        assert_eq!(landable_condition(&mut m, 9, &*c, 1, 4242), None);
+        assert_eq!(landable_condition(&mut m, 9, &c, 1, TRIGGER_DYING_ANIMATION_FINISHED), Some(0));
+        assert_eq!(landable_condition(&mut m, 9, &c, 1, TRIGGER_HOLDING_PATTERN_COMPUTED), Some(1));
+        assert_eq!(landable_condition(&mut m, 9, &c, 1, 4242), None);
         assert_eq!(air_animal_condition(&mut m, 1, TRIGGER_FLIGHT_TIME_ALARM), None);
     }
 }
