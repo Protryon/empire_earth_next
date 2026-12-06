@@ -14,50 +14,8 @@ use crate::scenario::sm_capture::{
 
 struct Game;
 
-/// The player reads (`p` a live `EEPlayer`, `a` an index the C++ did not bound) answered from its records in place;
-/// None for another read.
-fn player_read(op: u32, p: u64, a: i64) -> Option<i64> {
-    use crate::world::player_fields::{fields_of, rts_of, saved_of};
-    let (rts, saved, fields) = (rts_of(p), saved_of(p), fields_of(p));
-    // SAFETY: the hook's live player (an earlier read answered it), on the simulation thread
-    unsafe {
-        Some(match op {
-            sm_capture::EE_SCENARIO_CAP_PLAYER_RESULT => (*saved).mGameResult as i64,
-            sm_capture::EE_SCENARIO_CAP_PLAYER_SEES_ALL => i64::from((*rts).mSeesAll),
-            sm_capture::EE_SCENARIO_CAP_PLAYER_OBSERVER => i64::from((*rts).mObserverMode),
-            sm_capture::EE_SCENARIO_CAP_PLAYER_ENEMY => (*saved).mEnemies[a as usize] as i64,
-            sm_capture::EE_SCENARIO_CAP_PLAYER_RESOURCE => (*saved).mResourceCaps[a as usize] as i64,
-            sm_capture::EE_SCENARIO_CAP_PLAYER_SHARE_BONUS => (*fields).mShareBonus as i64,
-            sm_capture::EE_SCENARIO_CAP_PLAYER_VARIABLE => (*saved).mScenarioVariables[a as usize] as i64,
-            sm_capture::EE_SCENARIO_CAP_PLAYER_TRIBUTE => (*saved).mTributes[a as usize] as i64,
-            sm_capture::EE_SCENARIO_CAP_PLAYER_MINING_LIMIT => (*fields).mMiningLimit as i64,
-            sm_capture::EE_SCENARIO_CAP_PLAYER_ID => (*rts).mPlayerID as i64,
-            _ => return None,
-        })
-    }
-}
-
-/// The computer player reads (`p` a live `EEComputerPlayer`) answered from its record in place; None for another
-/// read.
-fn computer_read(op: u32, p: u64) -> Option<i64> {
-    let c = crate::cp::fields::fields_of(p);
-    // SAFETY: the hook's live computer player (an earlier read answered it), on the simulation thread
-    unsafe {
-        Some(match op {
-            sm_capture::EE_SCENARIO_CAP_COMPUTER_LAND => (*c).mFavoriteLandType as i64,
-            sm_capture::EE_SCENARIO_CAP_COMPUTER_SEA => (*c).mFavoriteSeaType as i64,
-            sm_capture::EE_SCENARIO_CAP_COMPUTER_AIR => (*c).mFavoriteAirType as i64,
-            sm_capture::EE_SCENARIO_CAP_COMPUTER_DIFFICULTY => (*c).mDifficulty as i64,
-            _ => return None,
-        })
-    }
-}
-
 impl CaptureWorld for Game {
     fn read(&mut self, op: u32, p: u64, a: i64, b: i64) -> i64 {
-        if let Some(v) = player_read(op, p, a).or_else(|| computer_read(op, p)) {
-            return v;
-        }
         use crate::scenario::{entry, world_views};
         // SAFETY: the reads take the addresses the earlier reads answered (live objects for the hook's call); the
         // world's and the records' members are the views' (world_views.rs capture)
