@@ -1,4 +1,4 @@
-//! Typed identifiers for simulation objects (Phase 3 object model, docs/progress/unsafe-phase3-plan.md).
+//! Typed identifiers for simulation objects (Phase 3 object model).
 //!
 //! Every simulation family has its own strongly typed id newtype:
 //! - [`ClassId`]: fixed unit-class table index (`u16`), no generation.

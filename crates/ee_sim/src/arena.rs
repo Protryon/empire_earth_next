@@ -1,5 +1,4 @@
-//! Generational slot-map arena (`Arena<K, T>`) for simulation object storage (Phase 3 object model,
-//! docs/progress/unsafe-phase3-plan.md).
+//! Generational slot-map arena (`Arena<K, T>`) for simulation object storage (Phase 3 object model).
 //!
 //! Design properties:
 //! - Contiguous slot `Vec` with per-slot `u32` generation counters (starting at 1, skipping 0 on wrap).
@@ -10,7 +9,7 @@
 //!   order.
 //! - Slot-order iteration (`iter`, `iter_mut`, `keys`, `values`, `values_mut`) walks slots `0..slots.len()` in
 //!   ascending index order.
-//! - `get2_mut` borrows two disjoint live entries simultaneously using safe `slice::split_at_mut` (zero `unsafe`).
+//! - `get2_mut` borrows two disjoint live entries simultaneously using safe `slice::split_at_mut`.
 
 use core::marker::PhantomData;
 

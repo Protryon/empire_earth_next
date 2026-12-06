@@ -12,7 +12,7 @@ use std::sync::OnceLock;
 /// `EEUnitClass*`, `EEUnitClassUpgrade*`, `RTSPlayer*` (= `EEPlayer*`), `RTSWorld*` (= `EEWorld*`), `EEMap*`,
 /// `RTSTile*` (= `EETile*`), `RTSTUnitList*`, `EEUnitGoal*` or `EEUnitAction*` address).
 ///
-/// Phase 3 family ownership of offsets (keep `#[repr(C)]` field order unchanged while `EEWorldLayout.cpp` exists):
+/// Phase 3 family ownership of offsets (keep C-ABI field order unchanged while `EEWorldLayout.cpp` exists):
 /// - **WP-A (Classes & Stats):** `unit_class_fields`, `stats_fields`, `unit_class_table`, `stats_unit_class`,
 ///   `stats_button`, `stats_links`, `class_projectile_class`, `class_effects`, `class_links`, `upgrade_levels`.
 /// - **WP-B (Players & CP):** `town_fields`, `herd_fields`, `tech_host` (player/CP heads live in `player_objects.rs`).

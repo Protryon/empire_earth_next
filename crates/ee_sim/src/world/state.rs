@@ -1,4 +1,4 @@
-//! The simulation's owned world state (`ee_sim::World`; Phase 3 object model, docs/progress/unsafe-phase3-plan.md).
+//! The simulation's owned world state (`ee_sim::World`; Phase 3 object model).
 //!
 //! `World` is owned by `ee_game` (`ee_game::sim_world`) and passed `&mut World` into the simulation tick and command
 //! entry points (and `&World` to read-only observers such as render, HUD and editor).

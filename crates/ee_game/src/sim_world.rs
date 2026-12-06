@@ -1,13 +1,11 @@
-//! Game-side ownership of the simulation [`ee_sim::World`] (Phase 3 object model,
-//! docs/progress/unsafe-phase3-plan.md).
+//! Game-side ownership of the simulation [`ee_sim::World`] (Phase 3 object model).
 //!
 //! `ee_game` owns the single [`World`] instance and passes `&mut World` into simulation ticks and command entry points
 //! (and `&World` to read-only observers such as render, HUD and editor).
 //!
 //! While Phase 3 packages WP-A..E are migrating host callbacks out of `GameHost`, a simulation tick can still re-enter
 //! `ee_game` (for example, `UnitTick::update_player` -> `player_hosts` -> `nemsg::execute` -> `mrecord::execute`).
-//! Tracking `HOLDING_WRITE` per thread prevents self-deadlock during that transition without using `unsafe` or
-//! `static mut`.
+//! Tracking `HOLDING_WRITE` per thread prevents self-deadlock during that transition in 100% safe Rust.
 
 use std::cell::Cell;
 use std::sync::{LazyLock, RwLock};
