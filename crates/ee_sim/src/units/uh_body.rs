@@ -714,18 +714,13 @@ pub(crate) mod game {
             unsafe { crate::units::uu_ffi::ee_units_uu_farm_drop_sites(farm, sites as usize as *mut c_void) != 0 }
         }
         fn farm_key(&mut self, unit: u64) -> FarmKey {
-            use crate::units::rec;
-            use crate::world::unit_fields::bool_byte;
-            // SAFETY: a live complex unit's records
-            unsafe {
-                let (cx, rts) = (&*rec::complex(unit), &*rec::rts(unit));
-                FarmKey {
-                    built: bool_byte(&cx.mIsBuilt) != 0,
-                    paid: bool_byte(&cx.mIsPaidFor) != 0,
-                    tile_x: rts.mTileX,
-                    tile_y: rts.mTileY,
-                }
-            }
+            crate::units::rec::with_unit(unit, |u| FarmKey {
+                built: u.complex.mIsBuilt,
+                paid: u.complex.mIsPaidFor,
+                tile_x: u.rts.mTileX,
+                tile_y: u.rts.mTileY,
+            })
+            .unwrap_or_default()
         }
         fn new_load(&mut self, kind: u8, container: u64, units: &mut Vec<u64>, arg: bool) -> u64 {
             // SAFETY: live units (goal_calls.rs)

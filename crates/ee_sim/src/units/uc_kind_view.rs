@@ -11,12 +11,9 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::uc_view::{
-    air_traffic, complex_mut, effect_detailed, long, obj, physics_generate, stats_links, ulong, word, Ctx, Kind,
-};
+use crate::units::rec::{unit_view, with_unit, with_unit_mut};
+use crate::units::uc_view::{air_traffic, effect_detailed, long, obj, physics_generate, stats_links, ulong, Ctx, Kind};
 use crate::units::waypoints::EeUnitsWaypoints;
-use crate::world::layout::layout;
-use crate::world::unit_fields::EeUnitsUnitFields;
 use crate::world::view::{StatsView, UnitView};
 use crate::world_field;
 
@@ -75,13 +72,9 @@ pub(crate) fn orientation(f: &[f32; 4]) -> ee_base::math::types::GeOrientation {
 
 /// `unit->mInitialContactLocation = (f[0], f[1], f[2])`.
 fn set_contact(u: &UnitView<'_>, f: &[f32; 4]) {
-    let at = u.handle() as usize
-        + crate::world::heads::complex_member(std::mem::offset_of!(
-            crate::world::unit_fields::EeUnitsComplexUnitFields,
-            mInitialContactLocation
-        )) as usize;
-    // SAFETY: a live complex unit's GE3DPoint member (three floats)
-    unsafe { std::ptr::write(at as *mut [f32; 3], [f[0], f[1], f[2]]) }
+    with_unit_mut(u.handle(), |unit| {
+        unit.complex.mInitialContactLocation = point(f);
+    });
 }
 
 /// `unit->mPlayer->mComputerPlayer`./// `kUnitTypeCatalina`, `kUnitTypeDock`, `kUnitTypeNavyYard` (rust/sim/unit_ids.h)
@@ -142,38 +135,33 @@ fn air(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
             0
         }
         EE_UNITS_UCA_SET_HEIGHT_FIELD => {
-            // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mHeight = f[0] };
+            with_unit_mut(x.unit, |u| u.complex.mHeight = f[0])?;
             0
         }
         // units round 17 (fork A): the math members are the record's
         EE_UNITS_UCA_SET_CONTACT => {
-            let r = complex_mut(&u()?);
             let p = point(f);
-            // SAFETY: the unit's member (`if (m != p) m = p`)
-            unsafe {
-                if (*r).mInitialContactLocation != p {
-                    (*r).mInitialContactLocation = p;
+            with_unit_mut(x.unit, |u| {
+                if u.complex.mInitialContactLocation != p {
+                    u.complex.mInitialContactLocation = p;
                 }
-            }
+            })?;
             0
         }
-        // SAFETY: the unit's member
-        EE_UNITS_UCA_CONTACT_DIFFERS => i64::from(unsafe { (*complex_mut(&u()?)).mInitialContactLocation } != point(f)),
+        EE_UNITS_UCA_CONTACT_DIFFERS => {
+            i64::from(with_unit(x.unit, |u| u.complex.mInitialContactLocation)? != point(f))
+        }
         EE_UNITS_UCA_ANGULAR_VELOCITY => {
-            // SAFETY: the unit's member
-            let v = unsafe { (*complex_mut(&u()?)).mAngularVelocity };
+            let v = with_unit(x.unit, |u| u.complex.mAngularVelocity)?;
             f[..3].copy_from_slice(&[v.yaw, v.pitch, v.roll]);
             0
         }
         EE_UNITS_UCA_SET_ANGULAR_VELOCITY => {
-            // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mAngularVelocity = orientation(f) };
+            with_unit_mut(x.unit, |u| u.complex.mAngularVelocity = orientation(f))?;
             0
         }
         EE_UNITS_UCA_SET_ORIENTATION => {
-            // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mOrientation = orientation(f) };
+            with_unit_mut(x.unit, |u| u.complex.mOrientation = orientation(f))?;
             0
         }
         EE_UNITS_UCA_SET_CONTACT_FIELD => {
@@ -185,8 +173,7 @@ fn air(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
             0
         }
         EE_UNITS_UCA_SET_CONTACT_HEADING => {
-            // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mInitialContactHeading = f[0] };
+            with_unit_mut(x.unit, |u| u.complex.mInitialContactHeading = f[0])?;
             0
         }
         EE_UNITS_UCA_GOAL_KIND => goal_kind(x.a)?,
@@ -213,15 +200,12 @@ fn air(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
             0
         }
         EE_UNITS_UCA_SET_OPACITY_OF => {
-            // SAFETY: the unit's member
-            unsafe { (*complex_mut(&o()?)).mOpacity = f[0] };
+            with_unit_mut(x.a, |u| u.complex.mOpacity = f[0])?;
             0
         }
         EE_UNITS_UCA_NEXT_PART_OF => o()?.next_part_handle() as i64,
-        // SAFETY: the unit's home base
-        EE_UNITS_UCA_HOME_TILE_X => unsafe { UnitView::of(x.t, u()?.home_base_handle()) }?.tile_xy().0,
-        // SAFETY: as above
-        EE_UNITS_UCA_HOME_TILE_Y => unsafe { UnitView::of(x.t, u()?.home_base_handle()) }?.tile_xy().1,
+        EE_UNITS_UCA_HOME_TILE_X => unit_view(x.t, u()?.home_base_handle())?.tile_xy().0,
+        EE_UNITS_UCA_HOME_TILE_Y => unit_view(x.t, u()?.home_base_handle())?.tile_xy().1,
         _ => return None,
     })
 }
@@ -303,8 +287,7 @@ fn buildings(x: &Ctx<'_>, op: i32, b: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UCB_REGENERATION => long(world_field!(u()?.stats()?.fields(), mRegeneration)),
         EE_UNITS_UCB_CONVERSION_START => ulong(world_field!(u()?.complex(), mConversionStartTime)),
         EE_UNITS_UCB_CLEAR_CONVERSION_START => {
-            // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mConversionStartTime = 0 };
+            with_unit_mut(x.unit, |u| u.complex.mConversionStartTime = 0)?;
             0
         }
         EE_UNITS_UCB_CRUISE_ALTITUDE => {
@@ -346,27 +329,23 @@ fn ground(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64>
         // `theSimple->SetResourceType(theClass->mResourceType)`, `SetResourceAmount(theClass->mResourceAmount)`
         EE_UNITS_UCG_SET_RESOURCE_TYPE => {
             let v: i32 = world_field!(x.cls()?.fields(), mResourceType);
-            // SAFETY: the simple unit's own record, written on the simulation thread
-            unsafe { (*(o()?.fields().ptr() as *mut EeUnitsUnitFields)).mResourceType = v as u32 };
+            with_unit_mut(x.a, |u| u.unit.mResourceType = v as u32)?;
             0
         }
         EE_UNITS_UCG_SET_RESOURCE_AMOUNT => {
             let v: i32 = world_field!(x.cls()?.fields(), mResourceAmount);
-            // SAFETY: as above
-            unsafe { (*(o()?.fields().ptr() as *mut EeUnitsUnitFields)).mResourceAmount = v };
+            with_unit_mut(x.a, |u| u.unit.mResourceAmount = v)?;
             0
         }
         // `theUnit->SetPower(theUnit->mUnitClass->mPower)`
         EE_UNITS_UCG_SET_CLASS_POWER => {
             let v: i32 = world_field!(u()?.class()?.fields(), mPower);
-            // SAFETY: the unit's own record
-            unsafe { (*complex_mut(&u()?)).mPower = v };
+            with_unit_mut(x.unit, |u| u.complex.mPower = v)?;
             0
         }
         // `theOther->SetFlightTime((unsigned long)inB)` (a long member)
         EE_UNITS_UCG_SET_FLIGHT_TIME_OF => {
-            // SAFETY: the other unit's own record
-            unsafe { (*complex_mut(&o()?)).mFlightTime = b as u32 as i32 };
+            with_unit_mut(x.a, |u| u.complex.mFlightTime = b as u32 as i32)?;
             0
         }
         // `gWorld.GetMap()->GetTile(inB, inC)`
@@ -375,14 +354,12 @@ fn ground(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64>
         }
         // `theUnit->mWaypoints.size()`, `GetNextWaypointPoint(f)` (the Rust list behind the member)
         EE_UNITS_UCG_WAYPOINT_COUNT => {
-            // SAFETY: the unit's waypoint list handle (its member's first word, never null)
-            let list = unsafe { word(u()?.handle(), layout().complex_waypoints) } as usize as *const EeUnitsWaypoints;
+            let list = with_unit(x.unit, |u| u.waypoints)? as *const EeUnitsWaypoints;
             // SAFETY: the live list
             unsafe { (*list).len() as i64 }
         }
         EE_UNITS_UCG_NEXT_WAYPOINT => {
-            // SAFETY: as above
-            let list = unsafe { word(u()?.handle(), layout().complex_waypoints) } as usize as *const EeUnitsWaypoints;
+            let list = with_unit(x.unit, |u| u.waypoints)? as *const EeUnitsWaypoints;
             // SAFETY: the live list
             if let Some((point, _)) = unsafe { (*list).path_start() } {
                 f[..3].copy_from_slice(&point);
@@ -461,8 +438,7 @@ fn people(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UCP_STATS_OF => o()?.stats().map_or(0, |s| s.handle() as i64),
         EE_UNITS_UCP_CONVERSION_START => ulong(world_field!(u()?.complex(), mConversionStartTime)),
         EE_UNITS_UCP_CLEAR_CONVERSION_START => {
-            // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mConversionStartTime = 0 };
+            with_unit_mut(x.unit, |u| u.complex.mConversionStartTime = 0)?;
             0
         }
         EE_UNITS_UCP_STATS_CREATION_SOUND => {
@@ -473,8 +449,7 @@ fn people(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UCP_CLASS_CATEGORY => x.cls()?.category() as i64,
         EE_UNITS_UCP_CLOAKED => ulong(world_field!(u()?.complex(), mCloaked)),
         EE_UNITS_UCP_CLEAR_CLOAKED => {
-            // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mCloaked = 0 };
+            with_unit_mut(x.unit, |u| u.complex.mCloaked = 0)?;
             0
         }
         EE_UNITS_UCP_TICK_TIME => {
@@ -499,8 +474,7 @@ fn shots(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> 
         EE_UNITS_UCS_IMPACT_TILE_Y | EE_UNITS_UCS_TILE_Y_OF => o()?.tile_xy().1,
         EE_UNITS_UCS_IMPACT_TILE_SIZE | EE_UNITS_UCS_TILE_SIZE_OF => o()?.class()?.tile_size(),
         EE_UNITS_UCS_START_Z => {
-            // SAFETY: the unit's member (units round 17: the record's)
-            f[0] = unsafe { (*complex_mut(&u()?)).mProjectileStart.z };
+            f[0] = with_unit(x.unit, |u| u.complex.mProjectileStart.z)?;
             0
         }
         EE_UNITS_UCS_SET_CONTACT_LOCATION => {
@@ -520,8 +494,7 @@ fn shots(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> 
         EE_UNITS_UCS_PREVIOUS_PART => o()?.previous_part_handle() as i64,
         EE_UNITS_UCS_NEXT_PART => o()?.next_part_handle() as i64,
         EE_UNITS_UCS_SET_LIFETIME => {
-            // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mCloaked = 300000 };
+            with_unit_mut(x.unit, |u| u.complex.mCloaked = 300000)?;
             0
         }
         // units round 14: the shots' host's other plain statements
@@ -548,13 +521,11 @@ fn shots(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> 
             // SAFETY: as above
             let l = unsafe { crate::world::view::ClassView::of(x.t, u()?.launcher_class_handle()) }?;
             let delay: i32 = world_field!(l.fields(), mMissileDelayTime);
-            // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mFlightTime = delay };
+            with_unit_mut(x.unit, |u| u.complex.mFlightTime = delay)?;
             0
         }
         EE_UNITS_UCS_SET_FLIGHT_TIME => {
-            // SAFETY: the unit's member (`SetFlightTime((unsigned long)inB)`, a long)
-            unsafe { (*complex_mut(&u()?)).mFlightTime = b as u32 as i32 };
+            with_unit_mut(x.unit, |u| u.complex.mFlightTime = b as u32 as i32)?;
             0
         }
         EE_UNITS_UCS_TILE_HEIGHT => {
@@ -577,10 +548,7 @@ fn shots(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> 
             i64::from(!world_field!(crate::units::uc_view::links(&x.cls()?), mRippleEffect).is_null())
         }
         // `EEUnitCast<EEComplexUnit>(a)`
-        EE_UNITS_UCS_COMPLEX_CAST => {
-            // SAFETY: the unit (or 0) the body handed over
-            unsafe { UnitView::of(x.t, x.a) }.filter(|v| v.is_complex()).map_or(0, |v| v.handle() as i64)
-        }
+        EE_UNITS_UCS_COMPLEX_CAST => unit_view(x.t, x.a).filter(|v| v.is_complex()).map_or(0, |v| v.handle() as i64),
         _ => return None,
     })
 }

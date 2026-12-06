@@ -23,7 +23,7 @@ use crate::units::rust_goal::{
 };
 use crate::units::unit_sweep::*;
 use crate::world::layout::layout;
-use crate::world::{UnitView, WorldRead};
+use crate::world::WorldRead;
 
 /// `PLAYER_GROUPS_PENDING` (rust/sim/units.h `EE_UNITS_PLAYER_GROUPS_PENDING`)
 use crate::units::group_obj::EE_UNITS_PLAYER_GROUPS_PENDING as PENDING;
@@ -68,11 +68,10 @@ unsafe fn body(class: u64, row: usize) -> u8 {
 ///
 /// # Safety
 /// A live unit.
-unsafe fn position(unit: u64) -> [f32; 3] {
+fn position(unit: u64) -> [f32; 3] {
     // SAFETY: the sweep's live unit
     let t = unsafe { WorldRead::begin() };
-    // SAFETY: as above
-    let Some(u) = (unsafe { UnitView::of(&t, unit) }) else { return [0.0; 3] };
+    let Some(u) = crate::units::rec::unit_view(&t, unit) else { return [0.0; 3] };
     if u.is_complex() {
         return u.location();
     }

@@ -16,6 +16,7 @@ use crate::combat::captured::{ee_combat_heal_captured, ee_combat_regenerate_capt
 use crate::combat::{
     EeCombatHealIn, EeCombatHealOut, EeCombatRegenerateIn, EeCombatRegenerateOut, EeCombatTimerIn, EeCombatTimerOut,
 };
+use crate::units::rec::{unit_view, with_unit};
 use crate::units::uc_anim::*;
 use crate::units::uc_body::game::ee_units_uc_host;
 use crate::units::uc_body::*;
@@ -43,7 +44,6 @@ use crate::units::ucp_people::{EE_UNITS_UCP_GET_BUNDESWEHR, EE_UNITS_UCP_POWER_I
 use crate::units::ucs_impact::EE_UNITS_UCS_GROUND_POINT;
 use crate::units::ucx_transports::EE_UNITS_UCX_UNLOAD_COST;
 use crate::world::unit_fields::EeUnitsEffectHandle;
-use crate::world::view::UnitView;
 use crate::world_field;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
@@ -74,22 +74,14 @@ type Tile = [i32; 2];
 // the map's C++ reads (EEPhysics.cpp, EEFOFindNewTargetNearOldTarget.cpp)
 use crate::units::uu_host::ee_units_uu_host_mesh_z;
 
-/// A gate body's unit list by its handle ([`gate_units`]).
-///
-/// # Safety
-/// `handle` is one of this thread's [`gate_units`] lists, not otherwise borrowed.
-pub(crate) unsafe fn unit_list<'a>(handle: u64) -> &'a mut Vec<u64> {
-    // SAFETY: the caller's contract
-    unsafe { &mut *(handle as usize as *mut Vec<u64>) }
+/// Runs `f` on the gate body's unit list for 1-based slot handle `handle`.
+pub(crate) fn with_unit_list<R>(handle: u64, f: impl FnOnce(&mut Vec<u64>) -> R) -> R {
+    UNIT_LISTS.with(|l| f(&mut l[(handle - 1) as usize].borrow_mut()))
 }
 
-/// A gate body's tile list by its handle.
-///
-/// # Safety
-/// As [`unit_list`], of the tile lists.
-unsafe fn tile_list<'a>(handle: u64) -> &'a mut Vec<Tile> {
-    // SAFETY: the caller's contract
-    unsafe { &mut *(handle as usize as *mut Vec<Tile>) }
+/// Runs `f` on the gate body's tile list for 1-based slot handle `handle`.
+fn with_tile_list<R>(handle: u64, f: impl FnOnce(&mut Vec<Tile>) -> R) -> R {
+    TILE_LISTS.with(|l| f(&mut l[(handle - 1) as usize].borrow_mut()))
 }
 
 /// `theUnit->GetModel()`: a complex foundation's is its player's foundation graphic (uu_body.rs), else its upgrade's
@@ -98,10 +90,9 @@ fn unit_model(x: &Ctx<'_>) -> Option<u64> {
     let u = x.u()?;
     if u.is_complex() && world_field!(u.complex(), mIsFoundation) {
         let w = crate::units::uu_body::EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC;
+        let (player, class) = with_unit(x.unit, |u| (u.rts.mPlayer, u.unit.mUnitClass))?;
         // SAFETY: the live unit's player and class; EEGetPlayerClassGraphic's body
         return Some(unsafe {
-            let (player, class) =
-                ((*crate::units::rec::rts(x.unit)).mPlayer, (*crate::units::rec::unit(x.unit)).mUnitClass);
             crate::units::uu_body::game::ee_units_ub_body(w, player as u64, class as u64, 0, 0, 0) as u64
         });
     }
@@ -126,9 +117,9 @@ fn bundeswehr() -> Option<crate::tech::civ::EeTechCivPower> {
     crate::tech::civ::tables().power(id).copied()
 }
 
-/// The gate bodies' unit list `which` (its handle).
+/// The gate bodies' unit list `which` (its 1-based slot handle).
 pub(crate) fn gate_units(which: usize) -> u64 {
-    UNIT_LISTS.with(|l| l[which].as_ptr() as usize as u64)
+    (which + 1) as u64
 }
 
 fn host(x: &Ctx<'_>, op: i32, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
@@ -245,8 +236,7 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         }
         // `theOther->CanGather(b, b->GetTileX(), b->GetTileY(), false, true)` (its body is Rust: eu_body.rs)
         EE_UNITS_UC_CAN_GATHER => {
-            // SAFETY: the resource the body handed over
-            let (tx, ty) = unsafe { UnitView::of(x.t, b as u64) }?.tile_xy();
+            let (tx, ty) = unit_view(x.t, b as u64)?.tile_xy();
             let p = |h: u64| h as usize as *mut c_void;
             // SAFETY: the member's call
             i64::from(
@@ -257,8 +247,7 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         // C++ host; `EEAreaEffect::Covers` is ee_game's, out of ee_sim's reach)
         EE_UNITS_UC_EFFECT_COVERS => {
             let owner = host(x, EE_UNITS_UC_EFFECT_OWNER, x.a, 0, 0, &mut [0.0; 4]) as u64;
-            // SAFETY: the effect's live owner
-            let o = unsafe { UnitView::of(x.t, owner) }?;
+            let o = unit_view(x.t, owner)?;
             let (player, at) = (u64::from(o.player()?.id()), o.location());
             // the C++ statement with the owner's player id in c and its x and y in f
             f[0] = at[0];
@@ -391,8 +380,7 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
             let first = unsafe {
                 crate::units::uc_rest::game::ee_units_uc_rest(w, null, null, x.unit, 0, 0, std::ptr::null_mut())
             };
-            // SAFETY: the live first part
-            i64::from(unsafe { UnitView::of(x.t, first as u64) }?.command_type())
+            i64::from(unit_view(x.t, first as u64)?.command_type())
         }
         // `EECanHeal(theUnit, theOther)` (uu_fill.rs)
         crate::units::uc_rest::EE_UNITS_UC_R_CAN_HEAL => {
@@ -506,11 +494,8 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
             // SAFETY: the bodies' entry point on the live units the member handed over
             unsafe { game::ee_units_ub_body(what, a, bb, cc, dd, ee) }
         }
-        // `theUnit->GetCargo(b)` (its Rust array, unchecked as the C++)
-        EE_UNITS_UC_CARGO_AT => {
-            // SAFETY: the live complex unit's cargo array
-            unsafe { *(*crate::units::rec::complex(x.unit)).mCargo.mData.offset(b as isize) as usize as i64 }
-        }
+        // `theUnit->GetCargo(b)` (its Rust array)
+        EE_UNITS_UC_CARGO_AT => x.u()?.cargo_handle(b as usize) as i64,
         // the unit's epoch's removal media (the rules): the effects' count, the pitch offset, the thunder interval
         crate::units::ucp_people::EE_UNITS_UCP_REMOVAL_EFFECT_COUNT => {
             unit_epoch_media(x)?.removal_effects.len() as i64
@@ -536,48 +521,48 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         EE_UNITS_UC_LINE_LEN => LINE.with(|l| l.borrow().len() as i64),
         EE_UNITS_UC_LINE_X => LINE.with(|l| l.borrow().get(b as usize).map_or(0, |t| i64::from(t[0]))),
         EE_UNITS_UC_LINE_Y => LINE.with(|l| l.borrow().get(b as usize).map_or(0, |t| i64::from(t[1]))),
-        // the gate bodies' lists (ucb_gate.rs): Rust's, a handle the list's address
+        // the gate bodies' lists (ucb_gate.rs): Rust's, a handle is the 1-based slot index
         EE_UNITS_UCB_UNITS_VEC => gate_units(b as usize) as i64,
-        EE_UNITS_UCB_TILES_VEC => TILE_LISTS.with(|l| l[b as usize].as_ptr() as usize as i64),
-        // SAFETY (the list statements): the handles are the gate bodies' lists, used one at a time
-        EE_UNITS_UCB_UNITS_SIZE => unsafe { unit_list(x.a) }.len() as i64,
-        EE_UNITS_UCB_UNITS_AT => (unsafe { unit_list(x.a) })[b as usize] as i64,
+        EE_UNITS_UCB_TILES_VEC => (b as usize + 1) as i64,
+        EE_UNITS_UCB_UNITS_SIZE => with_unit_list(x.a, |v| v.len() as i64),
+        EE_UNITS_UCB_UNITS_AT => with_unit_list(x.a, |v| v[b as usize] as i64),
         EE_UNITS_UCB_UNITS_CLEAR => {
-            unsafe { unit_list(x.a) }.clear();
+            with_unit_list(x.a, |v| v.clear());
             0
         }
         EE_UNITS_UCB_GATE_TILES_CLEAR => {
-            unsafe { tile_list(x.a) }.clear();
+            with_tile_list(x.a, |v| v.clear());
             0
         }
-        EE_UNITS_UCB_TILES_SIZE => unsafe { tile_list(x.a) }.len() as i64,
-        EE_UNITS_UCB_TILE_X => i64::from(unsafe { tile_list(x.a) }[b as usize][0]),
-        EE_UNITS_UCB_TILE_Y => i64::from(unsafe { tile_list(x.a) }[b as usize][1]),
+        EE_UNITS_UCB_TILES_SIZE => with_tile_list(x.a, |v| v.len() as i64),
+        EE_UNITS_UCB_TILE_X => i64::from(with_tile_list(x.a, |v| v[b as usize][0])),
+        EE_UNITS_UCB_TILE_Y => i64::from(with_tile_list(x.a, |v| v[b as usize][1])),
         EE_UNITS_UCB_WALL_GATE_TILES => {
-            crate::units::ucn_noted::wall_gate_tiles_into(b as i32, (b >> 32) as i32, c as i32, unsafe {
-                tile_list(x.a)
+            with_tile_list(x.a, |v| {
+                crate::units::ucn_noted::wall_gate_tiles_into(b as i32, (b >> 32) as i32, c as i32, v);
             });
             0
         }
         EE_UNITS_UCB_UNITS_ON => {
-            let tiles = unsafe { tile_list(x.a) }.clone();
-            crate::units::uu_ffi::units_on(&tiles, unsafe { unit_list(b as u64) });
+            let tiles = with_tile_list(x.a, |v| v.clone());
+            with_unit_list(b as u64, |out| crate::units::uu_ffi::units_on(&tiles, out));
             0
         }
         EE_UNITS_UCB_UNITS_OF_TYPE_ON_TILES => {
-            let tiles = unsafe { tile_list(x.a) }.clone();
-            crate::units::uu_ffi::units_of_type_on_tiles(&tiles, b as i32, unsafe { unit_list(c as u64) });
+            let tiles = with_tile_list(x.a, |v| v.clone());
+            with_unit_list(c as u64, |out| crate::units::uu_ffi::units_of_type_on_tiles(&tiles, b as i32, out));
             0
         }
         EE_UNITS_UCB_PLAYER_UNITS_OF_TYPE => {
-            crate::units::uu_ffi::player_units_of_type(b as i32, c as i32, unsafe { unit_list(x.a) });
+            with_unit_list(x.a, |out| crate::units::uu_ffi::player_units_of_type(b as i32, c as i32, out));
             0
         }
         EE_UNITS_UCB_RING => {
-            *unsafe { tile_list(x.a) } = crate::units::uu_ffi::square_ring_tiles(b as i32, (b >> 32) as i32, c as i32);
+            let ring = crate::units::uu_ffi::square_ring_tiles(b as i32, (b >> 32) as i32, c as i32);
+            with_tile_list(x.a, |v| *v = ring);
             0
         }
-        EE_UNITS_UCB_TILES_LEVEL => i64::from(crate::units::ucn_noted::tiles_level(unsafe { tile_list(x.a) })),
+        EE_UNITS_UCB_TILES_LEVEL => i64::from(with_tile_list(x.a, |v| crate::units::ucn_noted::tiles_level(v))),
         // a C++ tile vector's (a building's surrounding tiles): `clear()`, `size()`, and EESortUnique's sort (MSVC's
         // `std::sort` with U2DPoint's `<`: the lower y, then the larger x) and `unique`
         EE_UNITS_UCB_TILES_CLEAR | EE_UNITS_UC_R_VEC_TILES_CLEAR => {

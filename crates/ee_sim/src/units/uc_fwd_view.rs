@@ -70,8 +70,7 @@ fn long(v: i64) -> i64 {
 
 /// `SetVelocity(v)` of the complex unit `unit` (`ee_units_cu_set_velocity(this, this, v)`: its two records).
 fn set_velocity(x: &Ctx<'_>, unit: u64, v: f32) -> Option<i64> {
-    // SAFETY: the live unit the body handed over
-    let u = unsafe { crate::world::view::UnitView::of(x.t, unit) }?;
+    let u = crate::units::rec::unit_view(x.t, unit)?;
     let (f, c) = (u.fields().ptr(), u.complex().ptr() as *mut _);
     // SAFETY: the unit's two records, as the member passed them
     unsafe { crate::units::cu_inline::ee_units_cu_set_velocity(f, c, v) };
@@ -152,13 +151,7 @@ pub(crate) unsafe fn create_unit_at(class: u64, creator: u64, m: u64, player: i6
 /// # Safety
 /// `unit` 0 or a live unit.
 pub(crate) unsafe fn complex_of(unit: i64) -> i64 {
-    if unit == 0 {
-        return 0;
-    }
-    let fields =
-        (unit as usize + crate::world::heads::UNIT_FIELDS) as *const crate::world::unit_fields::EeUnitsUnitFields;
-    // SAFETY: the caller's contract
-    unsafe { (*fields).mComplexUnit as usize as i64 }
+    crate::units::rec::with_unit(unit as u64, |u| u.unit.mComplexUnit as usize as i64).unwrap_or(0)
 }
 
 /// The class's `mCategory` (as `FindResourceOfKind` passes it: 32 bits).
@@ -173,8 +166,7 @@ fn physics_model(x: &Ctx<'_>) -> Option<*mut crate::world::unit_class_fields::Ee
 
 /// The live unit `h` the body handed over.
 fn unit_of<'t>(x: &Ctx<'t>, h: u64) -> Option<crate::world::view::UnitView<'t>> {
-    // SAFETY: the live unit the body handed over
-    unsafe { crate::world::view::UnitView::of(x.t, h) }
+    crate::units::rec::unit_view(x.t, h)
 }
 
 /// The statement `op` of the host `kind` when it is such a call.
@@ -412,7 +404,7 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             }
             (Kind::Buildings, EE_UNITS_UCB_CAN_GATHER) => {
                 // SAFETY: the resource the body handed over
-                let (tx, ty) = crate::world::view::UnitView::of(x.t, b as u64)?.tile_xy();
+                let (tx, ty) = crate::units::rec::unit_view(x.t, b as u64)?.tile_xy();
                 i64::from(ee_units_eu_can_gather(o, p(b as u64), tx, ty, 0, 0) != 0)
             }
             // the ground classes'
@@ -578,10 +570,7 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
                 done(ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, p(complex), long(b), 0, 0))
             }
             (_, EE_UNITS_UCB_NEXT_WAYPOINT) | (_, EE_UNITS_UCA_NEXT_WAYPOINT) => {
-                // SAFETY: the unit's waypoint list handle (its member's first word, never null)
-                let list = crate::units::uc_view::word(unit, crate::world::layout::layout().complex_waypoints);
-                let list = &*(list as usize as *const crate::units::waypoints::EeUnitsWaypoints);
-                match list.path_start() {
+                match crate::units::waypoints::with_list(unit, |l| l.path_start()).flatten() {
                     Some((point, _)) => {
                         f[..3].copy_from_slice(&point);
                         0
@@ -610,10 +599,11 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
                 // EEPhysicsModel's one member, its kind (a long)
                 let kind = *(model as *const i32) as i32;
                 let roll = crate::units::pm::ee_units_pm_compute_roll(kind, u, f[0]);
-                let me = crate::units::uc_view::complex_mut(&x.u()?);
-                if (*me).mF220 != roll {
-                    (*me).mF220 = roll;
-                }
+                crate::units::rec::with_unit_mut(unit, |me| {
+                    if me.complex.mF220 != roll {
+                        me.complex.mF220 = roll;
+                    }
+                })?;
                 0
             }
             _ => return None,

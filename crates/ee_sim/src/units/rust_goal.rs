@@ -471,21 +471,15 @@ pub struct EeUnitsBuildUnit {
 fn read_unit<R>(unit: u64, f: impl FnOnce(&crate::world::UnitView) -> R) -> R {
     // SAFETY: a goal body runs inside the C++ call that handed out the host, which holds the world
     let token = unsafe { crate::world::WorldRead::begin() };
-    // SAFETY: the host's unit handles are live units (the C++ dereferenced them as such)
-    let view = unsafe { crate::world::UnitView::of(&token, unit) }.expect("a unit handle");
+    let view = crate::units::rec::unit_view(&token, unit).expect("a unit handle");
     f(&view)
 }
 
 /// A store on the complex unit `unit`'s record, where the adapter called the C++ host's setter before (the units
 /// behaviour lane, round 1: `SET_PHYSICS_ACTION`, `SPEND_POWER`, `BUILDERS_ADD`, `SET_PRODUCTION_TIME`,
-/// `SET_WORK_TIMER`, `SET_TARGET_SEARCH_TIMER`, `SET_PAID` gone from `GoalOp`). The record is the C++ object's: the
-/// store is the member store the setter made (the setters' "when it differs" test changes nothing observable).
+/// `SET_WORK_TIMER`, `SET_TARGET_SEARCH_TIMER`, `SET_PAID` gone from `GoalOp`).
 fn write_complex(unit: u64, f: impl FnOnce(&mut crate::world::unit_fields::EeUnitsComplexUnitFields)) {
-    read_unit(unit, |u| {
-        let cx = u.complex().ptr() as *mut crate::world::unit_fields::EeUnitsComplexUnitFields;
-        // SAFETY: a live complex unit's record; no other reference to it is held across the store
-        f(unsafe { &mut *cx })
-    })
+    crate::units::rec::with_unit_mut(unit, |u| f(&mut u.complex));
 }
 
 /// The unit's class's kinds: 1 a transport, 2 an airplane (`EEUnitClassOfKind`, by its category)
@@ -921,7 +915,7 @@ impl CalamityHost for OpHost<'_> {
         read_unit(unit, |u| {
             // SAFETY: the host's handles are live units
             let t = unsafe { crate::world::WorldRead::begin() };
-            let Some(v) = (unsafe { crate::world::UnitView::of(&t, target) }) else { return false };
+            let Some(v) = crate::units::rec::unit_view(&t, target) else { return false };
             let Some(c) = v.complex_unit() else { return false };
             let (Some(mine), Some(theirs)) = (u.player(), v.player()) else { return false };
             c.cloakable()

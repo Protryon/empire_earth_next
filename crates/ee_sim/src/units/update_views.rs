@@ -5,6 +5,7 @@
 //! cover. [`ViewUpdateHost`] wraps the C++ table for both entry points (update.rs, actions.rs).
 
 use crate::units::actions::*;
+use crate::units::rec::{unit_view, with_unit_mut};
 use crate::units::update::*;
 use crate::world::view::{UnitView, WorldRead, WorldView};
 use crate::world_field;
@@ -26,8 +27,7 @@ fn bits(v: f32) -> i64 {
 /// `EEUnitClass*`, the one the C++ host read as `theClass`) runs the sequence; None for a read the C++ host answers
 /// (or one whose object the unit lacks: the C++ expression's own outcome).
 pub fn view_read(t: &WorldRead, unit: u64, class_handle: u64, code: i32) -> Option<i64> {
-    // SAFETY: the caller's handle is the live unit the host is for
-    let u = unsafe { UnitView::of(t, unit) }?;
+    let u = unit_view(t, unit)?;
     if !u.is_complex() {
         return None;
     }
@@ -141,8 +141,7 @@ impl UpdateHost for ViewUpdateHost<'_> {
         }
         #[cfg(not(test))]
         if code == EE_UNITS_ACT_R_WAYPOINTS {
-            // SAFETY: the update's live complex unit (waypoints.rs)
-            return unsafe { crate::units::waypoints::list(self.unit) }.len() as i64;
+            return crate::units::waypoints::with_list(self.unit, |l| l.len()).unwrap_or(0) as i64;
         }
         // SAFETY: the host's call runs on the simulation thread, which holds the world (the C++ caller's)
         let t = unsafe { WorldRead::begin() };
@@ -232,24 +231,18 @@ fn path_act(unit: u64, code: i32) {
 /// update host's `STOP`, the goal host's `HALT`).
 pub fn halt(u: &UnitView<'_>, action: Option<u32>) {
     let bc = u.stats().map_or(0.0, |s| world_field!(s.fields(), mBC));
-    let cx = u.complex().ptr() as *mut crate::world::unit_fields::EeUnitsComplexUnitFields;
-    let at = (u.handle() as usize
-        + crate::world::heads::complex_member(std::mem::offset_of!(
-            crate::world::unit_fields::EeUnitsComplexUnitFields,
-            mAngularVelocity
-        )) as usize) as *mut [f32; 3];
-    // SAFETY: the live unit's record and member; no other reference to them is held across the stores
-    unsafe {
+    with_unit_mut(u.handle(), |unit| {
+        let cx = &mut unit.complex;
         if let Some(a) = action {
-            (*cx).mCurrentPhysicsAction = a;
+            cx.mCurrentPhysicsAction = a;
         }
         // (the setter's "when it differs" test keeps a -0.0)
-        if (*cx).mVelocity != 0.0 {
-            (*cx).mVelocity = 0.0;
+        if cx.mVelocity != 0.0 {
+            cx.mVelocity = 0.0;
         }
-        (*cx).mF21C = if 0.0 > bc { 0.0 } else { bc };
-        std::ptr::write_unaligned(at, [0.0; 3]);
-    }
+        cx.mF21C = if 0.0 > bc { 0.0 } else { bc };
+        cx.mAngularVelocity = ee_base::math::types::GeOrientation { yaw: 0.0, pitch: 0.0, roll: 0.0 };
+    });
 }
 
 /// The operations of the update and `ActionChanged` hosts that are a store of the unit's records or one effect (the
@@ -292,8 +285,7 @@ pub fn view_act(t: &WorldRead, unit: u64, class_handle: u64, code: i32, a: i64, 
     ) {
         return false;
     }
-    // SAFETY: the caller's handle is the live unit the host is for
-    let Some(u) = (unsafe { UnitView::of(t, unit) }) else { return false };
+    let Some(u) = unit_view(t, unit) else { return false };
     if !u.is_complex() {
         return false;
     }
@@ -317,63 +309,21 @@ pub fn view_act(t: &WorldRead, unit: u64, class_handle: u64, code: i32, a: i64, 
         let mut next = u.next_part_handle();
         while next != 0 {
             parts.push(next);
-            // SAFETY: a live unit's next part
-            next = unsafe { UnitView::of(t, next) }.map_or(0, |p| p.next_part_handle());
+            next = unit_view(t, next).map_or(0, |p| p.next_part_handle());
         }
     }
     let death_effect = class.map_or(0, |c| c.effect_handle(1));
-    let fields = u.fields().ptr() as *mut crate::world::unit_fields::EeUnitsUnitFields;
-    let cx = u.complex().ptr() as *mut crate::world::unit_fields::EeUnitsComplexUnitFields;
     crate::units::notes::host_op(code, EE_UNITS_ACT_RELEASE_HEAL_EFFECT, a, b);
-    // SAFETY: the live unit's records; no other reference to them is held across the store
-    let c = unsafe { &mut *cx };
     match code {
-        EE_UNITS_UPD_LAST_HIT_POINTS => c.mLastHitPoints = hit_points as i32,
-        EE_UNITS_UPD_CLEAR_CONVERSION_START => c.mConversionStartTime = 0,
-        EE_UNITS_UPD_SET_FLIGHT_TIME => c.mFlightTime = a as i32,
-        EE_UNITS_UPD_SET_PHYSICS_ORDER | EE_UNITS_ACT_SET_PHYSICS_ORDER => c.mCurrentPhysicsOrder = a as u32,
-        EE_UNITS_UPD_SET_GRAZE_TIME => c.mGrazeTime = a as u32 as u32,
-        EE_UNITS_UPD_SET_WORK_TIMER | EE_UNITS_ACT_SET_WORK_TIMER => c.mWorkTimer = a as i32,
         EE_UNITS_UPD_SET_PARTS_ROTTING => {
-            for p in parts {
-                // SAFETY: a live part's record
-                let part = unsafe { UnitView::of(t, p) };
-                if let Some(part) = part {
-                    let pc = part.complex().ptr() as *mut crate::world::unit_fields::EeUnitsComplexUnitFields;
-                    // SAFETY: as above
-                    unsafe { (*pc).mRottingAwayTime = a as i32 };
+            crate::world::unit::with_units(|units| {
+                for p in parts {
+                    if let Some(part) = units.get_by_handle_mut(p) {
+                        part.complex.mRottingAwayTime = a as i32;
+                    }
                 }
-            }
+            });
         }
-        EE_UNITS_ACT_SET_PHYSICS_ACTION => c.mCurrentPhysicsAction = a as u32,
-        EE_UNITS_ACT_SET_TARGET_SEARCH_TIMER => c.mTargetSearchTimer = a as i32,
-        EE_UNITS_ACT_SET_NEXT_TRIGGER_TIME => c.mNextTriggerTime = a as i32 as u32,
-        EE_UNITS_ACT_PAUSE_ANIMATION => c.mIsAnimationPaused = true,
-        EE_UNITS_ACT_CLEAR_HEADING => c.mInitialContactHeading = NO_HEADING,
-        EE_UNITS_ACT_SET_ROTTING => c.mRottingAwayTime = a as i32,
-        EE_UNITS_ACT_CLEAR_ARRIVED => c.mHasArrived = false,
-        EE_UNITS_ACT_RESET_HEAL_SEARCH => {
-            // (a float setter's "when it differs" test: a -0.0 and 0.0 are equal)
-            let v = heal_delay.unwrap_or(0.0);
-            if c.mHealSearchTimer != v {
-                c.mHealSearchTimer = v;
-            }
-        }
-        EE_UNITS_ACT_SET_CONVERSION_START => c.mConversionStartTime = game_time as u32,
-        // SAFETY: the unit's own record (EEUnit's), as above
-        EE_UNITS_ACT_SET_RESOURCE_AMOUNT => unsafe { (*fields).mResourceAmount = a as i32 },
-        EE_UNITS_ACT_SET_PRODUCTION_TIME => c.mProductionTime = a as i32,
-        EE_UNITS_ACT_CLEAR_SHIFT_QUEUED => c.mHasShiftQueuedBuild = false,
-        EE_UNITS_ACT_SET_EXITING_UNIT => c.mExitingUnitID = a as i32,
-        EE_UNITS_ACT_CLEAR_F220 => {
-            if c.mF220 != 0.0 {
-                c.mF220 = 0.0;
-            }
-        }
-        EE_UNITS_ACT_SET_FLIGHT_TIME_STATS => c.mFlightTime = stats_flight.unwrap_or(0),
-        EE_UNITS_ACT_SET_AMMUNITION => c.mAmmunition = ammunition.unwrap_or(0) as u32,
-        EE_UNITS_ACT_SET_COMMANDABLE => c.mIsCommandable = a != 0,
-        EE_UNITS_ACT_MAKE_COMMANDABLE => c.mIsCommandable = true,
         EE_UNITS_ACT_STOP => halt(&u, None),
         EE_UNITS_ACT_DEATH_EFFECT => {
             // `gEffectManager->CreateUnitEffect(theUnit, theClass->mDeathEffect, NULL, 0, 0, 0)`
@@ -383,7 +333,50 @@ pub fn view_act(t: &WorldRead, unit: u64, class_handle: u64, code: i32, a: i64, 
                 place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
             });
         }
-        _ => {}
+        _ => {
+            with_unit_mut(unit, |entry| {
+                let c = &mut entry.complex;
+                match code {
+                    EE_UNITS_UPD_LAST_HIT_POINTS => c.mLastHitPoints = hit_points as i32,
+                    EE_UNITS_UPD_CLEAR_CONVERSION_START => c.mConversionStartTime = 0,
+                    EE_UNITS_UPD_SET_FLIGHT_TIME => c.mFlightTime = a as i32,
+                    EE_UNITS_UPD_SET_PHYSICS_ORDER | EE_UNITS_ACT_SET_PHYSICS_ORDER => {
+                        c.mCurrentPhysicsOrder = a as u32
+                    }
+                    EE_UNITS_UPD_SET_GRAZE_TIME => c.mGrazeTime = a as u32,
+                    EE_UNITS_UPD_SET_WORK_TIMER | EE_UNITS_ACT_SET_WORK_TIMER => c.mWorkTimer = a as i32,
+                    EE_UNITS_ACT_SET_PHYSICS_ACTION => c.mCurrentPhysicsAction = a as u32,
+                    EE_UNITS_ACT_SET_TARGET_SEARCH_TIMER => c.mTargetSearchTimer = a as i32,
+                    EE_UNITS_ACT_SET_NEXT_TRIGGER_TIME => c.mNextTriggerTime = a as i32 as u32,
+                    EE_UNITS_ACT_PAUSE_ANIMATION => c.mIsAnimationPaused = true,
+                    EE_UNITS_ACT_CLEAR_HEADING => c.mInitialContactHeading = NO_HEADING,
+                    EE_UNITS_ACT_SET_ROTTING => c.mRottingAwayTime = a as i32,
+                    EE_UNITS_ACT_CLEAR_ARRIVED => c.mHasArrived = false,
+                    EE_UNITS_ACT_RESET_HEAL_SEARCH => {
+                        // (a float setter's "when it differs" test: a -0.0 and 0.0 are equal)
+                        let v = heal_delay.unwrap_or(0.0);
+                        if c.mHealSearchTimer != v {
+                            c.mHealSearchTimer = v;
+                        }
+                    }
+                    EE_UNITS_ACT_SET_CONVERSION_START => c.mConversionStartTime = game_time as u32,
+                    EE_UNITS_ACT_SET_RESOURCE_AMOUNT => entry.unit.mResourceAmount = a as i32,
+                    EE_UNITS_ACT_SET_PRODUCTION_TIME => c.mProductionTime = a as i32,
+                    EE_UNITS_ACT_CLEAR_SHIFT_QUEUED => c.mHasShiftQueuedBuild = false,
+                    EE_UNITS_ACT_SET_EXITING_UNIT => c.mExitingUnitID = a as i32,
+                    EE_UNITS_ACT_CLEAR_F220 => {
+                        if c.mF220 != 0.0 {
+                            c.mF220 = 0.0;
+                        }
+                    }
+                    EE_UNITS_ACT_SET_FLIGHT_TIME_STATS => c.mFlightTime = stats_flight.unwrap_or(0),
+                    EE_UNITS_ACT_SET_AMMUNITION => c.mAmmunition = ammunition.unwrap_or(0) as u32,
+                    EE_UNITS_ACT_SET_COMMANDABLE => c.mIsCommandable = a != 0,
+                    EE_UNITS_ACT_MAKE_COMMANDABLE => c.mIsCommandable = true,
+                    _ => {}
+                }
+            });
+        }
     }
     true
 }

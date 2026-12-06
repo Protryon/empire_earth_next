@@ -36,7 +36,6 @@ use crate::units::update::{
     EE_UNITS_UPD_TURRETS,
 };
 use crate::world::heads::{COMPLEX_UNIT_FIELDS, UNIT_FIELDS};
-use crate::world::layout::layout;
 use crate::world::unit_fields::{bool_byte, EeUnitsComplexUnitFields, EeUnitsUnitFields};
 
 fn p(h: u64) -> *mut c_void {
@@ -93,11 +92,7 @@ pub(crate) unsafe fn find_passenger(unit: u64, id: u32) -> i64 {
 /// # Safety
 /// A live complex unit; `point` three writable floats.
 pub(crate) unsafe fn next_waypoint_point(unit: u64, point: *mut f32) -> i64 {
-    // SAFETY: the unit's waypoint list handle (its member's first word, never null)
-    let list = unsafe { crate::units::uc_view::word(unit, layout().complex_waypoints) };
-    // SAFETY: the live list
-    let list = unsafe { &*(list as usize as *const crate::units::waypoints::EeUnitsWaypoints) };
-    match list.path_start() {
+    match crate::units::waypoints::with_list(unit, |l| l.path_start()).flatten() {
         Some((p, _)) => {
             // SAFETY: the caller's contract: three writable floats
             unsafe { std::ptr::copy_nonoverlapping(p.as_ptr(), point, 3) };
@@ -469,12 +464,13 @@ pub(crate) unsafe fn upd_act_fwd(ctx: *mut c_void, code: i32, a: i64, b: i64) ->
                 0
             }
             crate::units::update::EE_UNITS_UPD_SAVED_GROUPS_RESET => {
-                crate::units::player_stats::player_record((*crate::units::rec::rts(unit)).mPlayer as u64, 1, 7, 1);
+                let player = crate::units::rec::with_unit(unit, |u| u.rts.mPlayer as u64).unwrap_or(0);
+                crate::units::player_stats::player_record(player, 1, 7, 1);
                 0
             }
             EE_UNITS_UPD_X_QUEUE_TAKEOFF => {
                 let airport = a as u64;
-                let player = (*crate::units::rec::rts(airport)).mPlayer as u64;
+                let player = crate::units::rec::with_unit(airport, |u| u.rts.mPlayer as u64).unwrap_or(0);
                 let idx = (*crate::units::rec::class(airport)).mAirTrafficType as usize - 1;
                 let atc = (*crate::units::player_objects::objects_of(player)).mAirTraffic[idx];
                 crate::units::atc::host_queue_request(atc, p(unit), p(airport), 0);
@@ -502,7 +498,7 @@ pub(crate) unsafe fn upd_act_fwd(ctx: *mut c_void, code: i32, a: i64, b: i64) ->
             }
             // units round 21 (fork E): `ee_rts_player_kill_unit(unit->mPlayer, a, false)`
             EE_UNITS_UPD_X_KILL_UNIT => {
-                let player = (*crate::units::rec::rts(unit)).mPlayer;
+                let player = crate::units::rec::with_unit(unit, |u| u.rts.mPlayer).unwrap_or(std::ptr::null_mut());
                 (crate::host::game().ee_rts_player_kill_unit)(player.cast(), p(a as u64), false);
                 0
             }

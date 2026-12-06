@@ -711,7 +711,6 @@ unsafe fn load_with<H: SaveHost>(
 
 /// The maxima `EEComplexUnit::FinishLoad` turns the saved fractions back into amounts with (the unit's stats' and
 /// class's).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsFinishLoadIn {
     /// `mStats->mMaxHitPoints` (the last hit points' fraction)

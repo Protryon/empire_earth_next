@@ -258,20 +258,17 @@ fn create(h: &mut dyn SweepHost, t: &WorldRead, class: u64, player: u64, x: i64,
     }
     h.op(EE_UNITS_SWEEP_OP_ADD_PENDING, player, 0, 0, 0);
     h.op(EE_UNITS_SWEEP_OP_FLUSH_PLACEMENTS, 0, 0, 0, 0);
-    // SAFETY: the new live unit
-    if unsafe { UnitView::of(t, unit) }.is_some_and(|u| u.has_tile_node()) {
+    if crate::units::rec::unit_view(t, unit).is_some_and(|u| u.has_tile_node()) {
         h.op(EE_UNITS_SWEEP_OP_SET_BUILT, unit, 0, 0, 0);
     }
     h.op(EE_UNITS_SWEEP_OP_PLACE_ON_GROUND, unit, 0, 0, 0);
-    // SAFETY: as above
-    unsafe { UnitView::of(t, unit) }.map_or(0, |u| i64::from(u.id()))
+    crate::units::rec::unit_view(t, unit).map_or(0, |u| i64::from(u.id()))
 }
 
 /// Producer `from` produces class `class`, its player's pending units added, the queued placements flushed -> done.
 fn produce(h: &mut dyn SweepHost, t: &WorldRead, from: u64, class: u64) -> bool {
     let done = h.op(EE_UNITS_SWEEP_OP_PRODUCE_UNIT, from, class, 0, 0) != 0;
-    // SAFETY: the live producer
-    let player = unsafe { UnitView::of(t, from) }.and_then(|u| u.player()).map_or(0, |p| p.handle());
+    let player = crate::units::rec::unit_view(t, from).and_then(|u| u.player()).map_or(0, |p| p.handle());
     h.op(EE_UNITS_SWEEP_OP_ADD_PENDING, player, 0, 0, 0);
     h.op(EE_UNITS_SWEEP_OP_FLUSH_PLACEMENTS, 0, 0, 0, 0);
     done
@@ -339,8 +336,7 @@ fn can_place(player: u64, ty: i64, x: i64, y: i64) -> bool {
 }
 
 fn find_spot(t: &WorldRead, player: u64, ty: i64, anchor: u64) -> Option<(i64, i64)> {
-    // SAFETY: a live anchor
-    let (cx, cy) = unsafe { UnitView::of(t, anchor) }?.tile_xy();
+    let (cx, cy) = crate::units::rec::unit_view(t, anchor)?.tile_xy();
     let map = WorldView::global(t)?.map()?;
     ring_tiles(cx, cy, 40)
         .into_iter()
@@ -442,8 +438,7 @@ pub fn sweep(h: &mut dyn SweepHost, call: i64) -> (i64, i64) {
             }
             made += 1;
             let target = target_of(domains, c, space, carrier, dock, town);
-            // SAFETY: the new live unit
-            let attack = unsafe { UnitView::of(&t, new) }
+            let attack = crate::units::rec::unit_view(&t, new)
                 .and_then(|u| u.stats())
                 .is_some_and(|s| crate::world_field!(s.fields(), mAttack) > 0.0f32);
             order(h, new, target, attack);

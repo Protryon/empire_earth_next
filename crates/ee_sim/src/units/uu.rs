@@ -52,7 +52,6 @@ use k::*;
 /// A unit as the utilities read it: its object (`EEUnit*`, its records' addresses) and the pointer members and
 /// virtuals' answers the host reads once (`ee_units_uu_host_unit`). The records are null for a missing part (no
 /// complex unit, no class); `obj` 0 is no unit.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeUnitsUuUnit {
     pub obj: u64,
@@ -113,7 +112,6 @@ impl Default for EeUnitsUuUnit {
 }
 
 /// A unit class as the utilities read it: its record and its two virtuals' answers (`ee_units_uu_host_class`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeUnitsUuClass {
     pub obj: u64,
