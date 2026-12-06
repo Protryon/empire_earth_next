@@ -7,7 +7,6 @@
 use std::ffi::c_void;
 
 use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_PENDING, EE_UNITS_LISTS_TOWNS};
-use ee_sim::world::layout::layout;
 
 use super::{records as rec, P};
 
@@ -42,7 +41,7 @@ unsafe fn ee_units_ub_body(_: i32, _: u64, _: u64, _: i64, _: i64, _: i64) -> i6
 
 /// `&w->mUnits`: the world's unit chain's head (an RTSDummyUnit: its one member is `mFirst`).
 pub(crate) fn world_units_head(w: P) -> P {
-    w + layout().world_units_first as usize
+    w + core::mem::offset_of!(super::global_objects::WorldM, mUnits)
 }
 
 /// `w->mUnits.mFirst`.
@@ -112,7 +111,7 @@ pub(crate) fn clear_effects(manager: P) {
 
 /// `&gContinentManager.mRecord` (its only member).
 fn continents() -> *mut ee_sim::astar::cm::EeAStarCmRecord {
-    std::ptr::addr_of_mut!(super::global_objects::gContinentManager).cast()
+    super::global_objects::gContinentManager.as_mut_ptr().cast()
 }
 
 /// `gContinentManager.mRecord.restore_loaded()`.
@@ -271,7 +270,7 @@ pub(crate) fn managers_set_path() {
 /// An `EESoundObject`'s `GetSampleID()`.
 pub(crate) fn sound_sample(sound: P) -> i64 {
     // SAFETY: a live sound object's member at the world layout's offset
-    unsafe { *((sound + layout().sound_sample_id as usize) as *const u32) as i64 }
+    crate::preload_media::sound_sample_id(sound) as i64
 }
 
 /// A new `EEARust` of a kind (`EE_SCREENS_GA_*`) as its `EEAction*`, its record's fields set by `set`: the original

@@ -16,7 +16,6 @@ use ee_base::ustring::{
     ee_ustring_assign, ee_ustring_assign_text, ee_ustring_text, ee_uwstring_assign, ee_uwstring_assign_text,
     ee_uwstring_length, ee_uwstring_text, EeUStringObj, EeUWideStringObj,
 };
-use ee_sim::world::layout::layout;
 
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::records::{self as rec};
@@ -170,7 +169,7 @@ thread_local! {
 }
 
 unsafe fn ga_comms() -> *const NeCommsObj {
-    *addr_of!(crate::gamecpp::globals::gCommunications) as *const NeCommsObj
+    crate::gamecpp::globals::get!(gCommunications) as *const NeCommsObj
 }
 
 unsafe fn ga_format_s(fmt: &[u8], arg: &[u8]) -> Vec<u8> {
@@ -415,7 +414,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             #[cfg(not(test))]
             {
                 let pt = (*ga_obj(r)).point;
-                let m = (*addr_of!(crate::gamecpp::global_objects::gMiniMapTransformation)).m;
+                let m = crate::gamecpp::global_objects::minimap_transformation().m;
                 let out = f as *mut Ge2DPoint;
                 (*out).x = pt.y * m[0][1] + pt.x * m[0][0] + m[0][3];
                 (*out).y = pt.x * m[1][0] + pt.y * m[1][1] + m[1][3];
@@ -461,7 +460,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             0
         }
         EE_SCREENS_GAH_N_OPT_COPY => {
-            let dst = (rec::g_world() + layout().world_lobby_options as usize) as *mut c_void;
+            let dst = (rec::g_world() + core::mem::offset_of!(gobj::WorldM, mLobbyOptions)) as *mut c_void;
             let src = (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_OPTIONS) as *const c_void;
             crate::gamecpp::options::ee_gamecpp_options_assign(dst, src);
             0
@@ -755,7 +754,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
         EE_SCREENS_GAH_N_CHAT_LOG => {
             #[cfg(not(test))]
             {
-                let ui = *addr_of!(crate::gamecpp::globals::gUserInterface)
+                let ui = crate::gamecpp::globals::get!(gUserInterface)
                     as *const crate::screens::ui_objects::EeScreensUserInterfaceFields;
                 let time = ee_data::tables::ee_data_world_entry(
                     ee_data::world_constants::EEWorldConstant::kWorldChatLogDisplayTime as u32,
@@ -813,7 +812,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             #[cfg(not(test))]
             {
                 let a = ga_obj(r);
-                let vals = [i64::from(iv(1) != 0), *addr_of!(crate::gamecpp::globals::gBinaryChecksum) as i64];
+                let vals = [i64::from(iv(1) != 0), crate::gamecpp::globals::get!(gBinaryChecksum) as i64];
                 let strs = [
                     ee_uwstring_text(
                         *addr_of!(crate::gamecpp::global_objects::gGameVersion)
@@ -1037,9 +1036,11 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
         }
         EE_SCREENS_GAH_N_NEW_SERVER => {
             let name = ee_uwstring_text((*ga_obj(r)).game_name.rec);
-            let adapter = gobj::pref().mNetworkAdapter as u32;
-            *addr_of_mut!(crate::gamecpp::globals::gCommunications) =
-                crate::gamecpp::session_objs::server_new(name, adapter, 0, 0, false, iv(1) != 0);
+            let adapter = gobj::with_pref(|p| p.mNetworkAdapter as u32);
+            crate::gamecpp::globals::set!(
+                gCommunications,
+                crate::gamecpp::session_objs::server_new(name, adapter, 0, 0, false, iv(1) != 0)
+            );
             0
         }
         EE_SCREENS_GAH_N_EVENT => {
@@ -1051,14 +1052,17 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             }
         }
         EE_SCREENS_GAH_N_NEW_MIGRATED => {
-            let adapter = gobj::pref().mNetworkAdapter as u32;
-            *addr_of_mut!(crate::gamecpp::globals::gCommunications) = crate::gamecpp::session_objs::server_new(
-                c"Migrated Server".as_ptr(),
-                adapter,
-                iv(1) as u32,
-                iv(2) as u32,
-                false,
-                false,
+            let adapter = gobj::with_pref(|p| p.mNetworkAdapter as u32);
+            crate::gamecpp::globals::set!(
+                gCommunications,
+                crate::gamecpp::session_objs::server_new(
+                    c"Migrated Server".as_ptr(),
+                    adapter,
+                    iv(1) as u32,
+                    iv(2) as u32,
+                    false,
+                    false,
+                )
             );
             0
         }

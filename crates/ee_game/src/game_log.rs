@@ -30,7 +30,7 @@ fn wide_text(member: P) -> String {
 
 /// The physics' game time and game over (0, false without the physics).
 fn physics() -> (u64, bool) {
-    let ph = (crate::gamecpp::globals::get!(gPhysics) as P);
+    let ph = crate::gamecpp::globals::get!(gPhysics) as P;
     if ph == 0 {
         return (0, false);
     }
@@ -375,14 +375,14 @@ fn sample(l: &mut Log, world: &WorldView, time: u64) {
                 continue;
             }
             let Some(kind) = Kind::of(&u) else { continue };
-            let tower = u.class().is_some_and(|k| ee_sim::world_field!(k.fields(), mIsTower));
+            let tower = u.class().is_some_and(|k| k.unit_class().fields.mIsTower);
             let goal = x.active_goal_handle();
             let goal_kind = x.active_goal().map(|g| g.0);
             let goal_kind = if goal == 0 { None } else { goal_kind.or(Some(0xff)) };
             count(&mut c, kind, x.is_built(), tower, goal_kind, || gather_type(goal as P));
         }
-        let s: [i32; 7] = ee_sim::world_field!(p.saved(), mResourceCaps);
-        let population: i32 = ee_sim::world_field!(p.saved(), mPopulationCount);
+        let s: [i32; 7] = p.player().saved.mResourceCaps;
+        let population: i32 = p.player().saved.mPopulationCount;
         let take = |a: &AtomicI64| a.swap(0, Ordering::SeqCst);
         let got: Vec<i64> = INCOME[i].iter().map(take).collect();
         let lost: Vec<i64> = LOST[i].iter().map(take).collect();

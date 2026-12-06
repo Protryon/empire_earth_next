@@ -387,17 +387,17 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 0
             }
             SEA_TIME => ee_base::time::ee_time_get() as i32 as isize,
-            DEFAULT_TERRAIN => *core::ptr::addr_of!(crate::gamecpp::globals::gDefaultTerrain) as i32 as isize,
+            DEFAULT_TERRAIN => crate::gamecpp::globals::get!(gDefaultTerrain) as isize,
             EE_SCREENS_SEAX_FOLLOW_529066 => {
-                *core::ptr::addr_of_mut!(crate::gamecpp::globals::gB529066) = false;
+                crate::gamecpp::globals::set!(gB529066, false);
                 0
             }
             EE_SCREENS_SEAX_CAMERA_FOLLOWING => {
-                *core::ptr::addr_of_mut!(crate::gamecpp::globals::gCameraFollowing) = false;
+                crate::gamecpp::globals::set!(gCameraFollowing, false);
                 0
             }
             EE_SCREENS_SEAX_FOLLOW_529068 => {
-                *core::ptr::addr_of_mut!(crate::gamecpp::globals::gB529068) = false;
+                crate::gamecpp::globals::set!(gB529068, false);
                 0
             }
             // `SetResourceAmount(0)` (it writes only a changed value: the same)
@@ -493,7 +493,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 0
             }
             EE_SCREENS_SEAX_GRAPHICS_RESUME => {
-                sys::ee_rts_graphics_post_resume(*core::ptr::addr_of!(crate::gamecpp::globals::gGraphics));
+                sys::ee_rts_graphics_post_resume(crate::gamecpp::globals::get!(gGraphics));
                 0
             }
             EE_SCREENS_SEAX_GHOST_ENTER => {
@@ -526,11 +526,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 sys::ee_units_ucn_facing(2, r.mTileX as i32, r.mTileY as i32) as isize
             }
             EE_SCREENS_SEAX_EVENT_POST => {
-                sys::ee_screens_ui_post_event(
-                    (*core::ptr::addr_of!(crate::gamecpp::globals::gUserInterface)).cast(),
-                    pv,
-                    n,
-                );
+                sys::ee_screens_ui_post_event(crate::gamecpp::globals::get!(gUserInterface).cast(), pv, n);
                 0
             }
             EE_SCREENS_SEAX_MAP_VERIFY => {

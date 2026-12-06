@@ -248,7 +248,7 @@ pub(crate) fn preload_post_class(load: bool, player: u32, class: u32) {
 
 /// `gWorld.mVoting.Propose(edict, 15)` (ee_sim app voting.rs).
 pub(crate) fn voting_propose(edict: u16) {
-    let voting = records::g_world() + ee_sim::world::layout::layout().world_voting as usize;
+    let voting = records::g_world() + core::mem::offset_of!(super::global_objects::WorldM, mVoting);
     // SAFETY: the world's live vote (its record at the member's address)
     unsafe { ee_sim::app::voting::ee_app_voting_propose(voting as *mut ee_sim::app::voting::EeAppVoting, edict, 15) };
 }
@@ -335,7 +335,7 @@ pub(crate) fn refund_technology(pl: P, technology: P, unit_type: i32, fraction: 
 
 /// `gWorld.mGameOptions` allows buying civilizations.
 pub(crate) fn can_buy_civilization() -> bool {
-    let options = records::g_world() + ee_sim::world::layout::layout().world_game_options as usize;
+    let options = records::g_world() + core::mem::offset_of!(super::global_objects::WorldM, mGameOptions);
     super::options::ee_gamecpp_options_can_buy_civilization(options as *mut c_void)
 }
 

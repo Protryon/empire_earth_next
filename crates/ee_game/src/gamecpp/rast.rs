@@ -444,7 +444,7 @@ impl Rast {
 
 /// `&gViewport`: the game's viewport (its storage is Rust's: global_objects.rs).
 pub(crate) fn game_viewport() -> *mut GeViewport {
-    std::ptr::addr_of_mut!(super::global_objects::gViewport).cast()
+    super::global_objects::gViewport.as_mut_ptr().cast()
 }
 
 /// `&gU4E8F08`: the frame's copy of the game's viewport (the units', the picker's and the command units').

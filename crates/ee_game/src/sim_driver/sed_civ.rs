@@ -491,11 +491,11 @@ pub fn step(w: &[String], out: &mut Vec<String>) -> bool {
                     0
                 }
                 "custom" => {
-                    super::sed_digest::world_options().mAllowCustomCivs = on != 0;
+                    super::sed_digest::with_world_options(|o| o.mAllowCustomCivs = on != 0);
                     0
                 }
                 _ => {
-                    super::sed_digest::world_options().mIsScenarioGame = on != 0;
+                    super::sed_digest::with_world_options(|o| o.mIsScenarioGame = on != 0);
                     0
                 }
             };

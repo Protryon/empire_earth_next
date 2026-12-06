@@ -1363,7 +1363,7 @@ pub(crate) fn uh_post_screen_shot(size: i32, plain: bool) {
         post_game: false,
     })) as usize;
     // SAFETY: `gUserInterface` is the live UI thread
-    let ui = unsafe { crate::gamecpp::globals::gUserInterface as usize };
+    let ui = crate::gamecpp::globals::get!(gUserInterface) as usize;
     crate::screens::editor_selt_direct::post(ui, 0x41b, cap, usize::from(plain));
 }
 
@@ -1540,9 +1540,9 @@ pub(crate) unsafe fn ui_manager_new(rast: *mut c_void, surfaces: u32, screen: u3
     let mgr = Box::into_raw(Box::new(unsafe { RustUiManager { fields: core::mem::zeroed(), rust: None } }));
     // SAFETY: globals (`gSoundManager`, `gTexturePixelDepth`, `gResource`) and `rast` are live
     unsafe {
-        let sound = *ptr::addr_of!(crate::gamecpp::globals::gSoundManager);
+        let sound = crate::gamecpp::globals::get!(gSoundManager);
         let depth = *(crate::gamecpp::global_objects::gTexturePixelDepth.0 as *const u32);
-        let res = *ptr::addr_of!(crate::gamecpp::globals::gResource);
+        let res = crate::gamecpp::globals::get!(gResource);
         let rust = ee_ui_manager_new(mgr.cast(), Some(ee_ui_manager_host), rast, sound, surfaces, depth, res, screen);
         (*mgr).rust = Some(rust.clone());
         ee_ui_manager_start(&rust);

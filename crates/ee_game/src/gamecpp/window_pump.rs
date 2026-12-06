@@ -71,8 +71,7 @@ pub unsafe extern "C" fn pump() -> bool {
     }
     static LOG: OnceLock<bool> = OnceLock::new();
     if *LOG.get_or_init(|| std::env::var_os("EE_WINDOW_EVENT_LOG").is_some()) {
-        // SAFETY: the user interface's pointer (gamecpp globals.rs)
-        let ui = unsafe { !(*std::ptr::addr_of!(super::globals::gUserInterface)).is_null() };
+        let ui = super::globals::have!(gUserInterface);
         let width = h(O::C12GameWindowSize, 0, &[0]) as u64;
         let height = h(O::C12GameWindowSize, 0, &[1]) as u64;
         let line = std::ffi::CString::new(log_line(&event, ui, width, height).replace('\0', "")).unwrap_or_default();

@@ -334,7 +334,7 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 0
             }
             O::SelectForm => ee_ui::direct::form_by_id(
-                (*addr_of!(g::gUIManager)).cast(),
+                g::get!(gUIManager).cast(),
                 crate::screens::ui_ids::EEFormID::kFormCampaignScenarioSelect as u32,
             ) as usize as i64,
             O::PathAddDirectory => {
@@ -451,7 +451,7 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
             }
             O::DataPathFindFile => {
                 let name = TempUStr::from_cstr(a[0] as usize as *const c_char);
-                let path = path_of(*addr_of!(g::gDataPath) as usize);
+                let path = path_of(g::get!(gDataPath) as usize);
                 path_obj::ee_fs_path_find_file(
                     path,
                     &name.0,
@@ -460,7 +460,7 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 ) as i64
             }
             O::DataPathExists => {
-                let path = path_of(*addr_of!(g::gDataPath) as usize);
+                let path = path_of(g::get!(gDataPath) as usize);
                 (path_obj::ee_fs_path_has_file(path, a[0] as usize as *const c_char) == 0) as i64
             }
             O::ArchiveGetTagInto => {
@@ -601,7 +601,7 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 sys::ee_ustring_save_file(line.0.usc().cast(), p as *mut c_void) as i64
             }
             O::ArchiveStatus => {
-                let path = path_of(*addr_of!(g::gDataPath) as usize);
+                let path = path_of(g::get!(gDataPath) as usize);
                 path_obj::ee_fs_path_archive_status(path, a[0] as usize as *const c_char, a[1] as usize as *mut bool);
                 0
             }
@@ -655,11 +655,11 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
             }
             O::BuiltInChecksum => {
                 let vals: [i32; 5] = [
-                    *addr_of!(g::gAOCRomanChecksum),
-                    *addr_of!(g::gAOCPacificChecksum),
-                    *addr_of!(g::gAOCAsianChecksum),
-                    *addr_of!(g::gEEDemoChecksum),
-                    *addr_of!(g::gEELearningChecksum),
+                    g::get!(gAOCRomanChecksum),
+                    g::get!(gAOCPacificChecksum),
+                    g::get!(gAOCAsianChecksum),
+                    g::get!(gEEDemoChecksum),
+                    g::get!(gEELearningChecksum),
                 ];
                 vals[a[0] as usize] as i64
             }

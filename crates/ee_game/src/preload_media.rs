@@ -20,7 +20,6 @@ use ee_data::media::{EeDataMediaLock, EeDataMediaStep, EeDataMediaUse};
 use ee_data::tables::{EeDataGraphicEffectFields, EeDataGraphicEffectLinks};
 use ee_render::gfx::effect_reads::{layout as gfx, Gobj, GraphicEffect};
 use ee_render::gfx::geffect_table as table;
-use ee_sim::world::layout;
 
 type P = usize;
 
@@ -387,8 +386,7 @@ pub fn graphic_unload_media(object: P) -> i32 {
 
 #[cfg(not(test))]
 fn conductor() -> usize {
-    // SAFETY: the game's live mixer (`gConductor`)
-    let mixer = unsafe { *core::ptr::addr_of!(crate::gamecpp::globals::gConductor) as usize };
+    let mixer = crate::gamecpp::globals::get!(gConductor) as usize;
     ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer)
 }
 
@@ -1276,8 +1274,16 @@ pub const EE_MEDIA_KIND_EFFECT: usize = 3;
 /// member); all four kinds are Rust.
 ///
 /// # Safety
+/// `((EESoundObject*)sound)->mSampleID`.
+pub(crate) fn sound_sample_id(sound: usize) -> u32 {
+    // SAFETY: caller passes a live `EESoundObject*`
+    unsafe { (*(sound as *const EeGameSound)).members.mSampleID }
+}
+
+/// # Safety
 /// `media` is a live `EEMedia` of a registered kind.
 pub unsafe extern "C" fn ee_media_load(media: *mut c_void, load: bool) -> i32 {
+    use core::mem::offset_of;
     // SAFETY: the caller's live object: its kind first
     let kind = unsafe { *(media as *const usize) };
     match kind {
@@ -1285,14 +1291,16 @@ pub unsafe extern "C" fn ee_media_load(media: *mut c_void, load: bool) -> i32 {
         EE_MEDIA_KIND_SOUND => sound_unload_media(media as P),
         EE_MEDIA_KIND_GRAPHIC if load => graphic_load_media(media as P),
         EE_MEDIA_KIND_GRAPHIC => graphic_unload_media(media as P),
-        EE_MEDIA_KIND_MUSIC if load => music_load_score(record_owner(media, layout::layout().music_fields)),
-        EE_MEDIA_KIND_MUSIC => music_unload_score(record_owner(media, layout::layout().music_fields)),
+        EE_MEDIA_KIND_MUSIC if load => {
+            music_load_score(record_owner(media, offset_of!(EeGameMusicObject, fields) as u64))
+        }
+        EE_MEDIA_KIND_MUSIC => music_unload_score(record_owner(media, offset_of!(EeGameMusicObject, fields) as u64)),
         EE_MEDIA_KIND_EFFECT if load => {
-            effect_load(record_owner(media, layout::layout().graphic_effect_fields), false);
+            effect_load(record_owner(media, offset_of!(EeGameGraphicEffect, fields) as u64), false);
             0
         }
         EE_MEDIA_KIND_EFFECT => {
-            effect_unload(record_owner(media, layout::layout().graphic_effect_fields));
+            effect_unload(record_owner(media, offset_of!(EeGameGraphicEffect, fields) as u64));
             0
         }
         _ => 0,

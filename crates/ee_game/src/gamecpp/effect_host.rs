@@ -182,8 +182,7 @@ fn rain_sound_level(e: EffectPtr, sound: u64, volume: f32) {
     if unsafe { (*head(e).record).storm.elapsed } < EE_GFX_RAIN_FADE_TIME {
         v = EE_GFX_RAIN_FADE_SHARE * v;
     }
-    // SAFETY: gSoundManager handle global
-    let sm = unsafe { super::globals::gSoundManager as usize };
+    let sm = super::globals::get!(gSoundManager) as usize;
     ee_sound_manager_node_set_parameters(sm, sound as usize, v, pan, pitch);
 }
 
@@ -896,9 +895,9 @@ pub extern "C" fn ee_gamecpp_fx_weapon_point(unit: u64, site: i32, test_list: bo
 /// `gEffectDetail` (`set` >= 0: set it first).
 pub extern "C" fn ee_gamecpp_fx_effect_detail(set: i64) -> u32 {
     if set >= 0 {
-        super::global_objects::pref().mEffectDetail = set as u32 as i32;
+        super::global_objects::with_pref(|p| p.mEffectDetail = set as u32 as i32);
     }
-    super::global_objects::pref().mEffectDetail as u32
+    super::global_objects::with_pref(|p| p.mEffectDetail as u32)
 }
 
 /// An `FSMemoryFile`'s bytes and length.
@@ -995,7 +994,7 @@ pub(crate) fn batch_draw(which: u32, count: u32, texture: *mut c_void) -> i32 {
 
 /// Up to N shell-hole decals of the unit's class around a point (ambient effects on; ee_gfx effect_placement.rs).
 pub extern "C" fn ee_gamecpp_fx_place_impact_decal(cx: *mut c_void, at: *const Ge3DPoint) {
-    if !super::global_objects::pref().mDisplayBattlefieldAmbients {
+    if !super::global_objects::with_pref(|p| p.mDisplayBattlefieldAmbients) {
         return;
     }
     let geff = crate::gamecpp::records::uc_links(unit_class(cx as P)).mShellHoleEffect as usize;
@@ -1009,7 +1008,7 @@ pub extern "C" fn ee_gamecpp_fx_place_impact_decal(cx: *mut c_void, at: *const G
 /// heading for giraffes and horses).
 pub extern "C" fn ee_gamecpp_fx_place_track_decal(cx: *mut c_void) {
     let cx = cx as P;
-    if !super::global_objects::pref().mDisplayBattlefieldAmbients || !super::global_objects::pref().mShowBlood {
+    if !super::global_objects::with_pref(|p| p.mDisplayBattlefieldAmbients && p.mShowBlood) {
         return;
     }
     let cls = unit_class(cx);

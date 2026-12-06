@@ -577,7 +577,7 @@ impl Driver {
             }
             for i in 1..count {
                 let p = player(i);
-                let result: u32 = p.as_ref().map_or(0, |p| ee_sim::world_field!(p.saved(), mGameResult));
+                let result: u32 = p.as_ref().map_or(0, |p| p.player().saved.mGameResult);
                 let epoch = p.as_ref().and_then(|p| p.tech_tree()).map_or(-1, |t| t.current_epoch());
                 if epoch >= 0 {
                     if run.epoch_ms.len() < count {
@@ -751,8 +751,8 @@ impl Driver {
                 if i as i64 == current {
                     continue;
                 }
-                let end_count: i32 = ee_sim::world_field!(p.saved(), mEndOfGameCount);
-                let result: u32 = ee_sim::world_field!(p.saved(), mGameResult);
+                let end_count: i32 = p.player().saved.mEndOfGameCount;
+                let result: u32 = p.player().saved.mGameResult;
                 if end_count > 0 {
                     alive += 1;
                 } else if result == 0 {
@@ -776,7 +776,7 @@ impl Driver {
             let mut all = count > 1;
             for i in 1..count {
                 if let Some(p) = player(i) {
-                    let result: u32 = ee_sim::world_field!(p.saved(), mGameResult);
+                    let result: u32 = p.player().saved.mGameResult;
                     if result == 0 {
                         all = false;
                     }
@@ -1279,7 +1279,7 @@ impl Driver {
                 let mut results = vec![0; count];
                 for (i, r) in results.iter_mut().enumerate().skip(1) {
                     if let Some(p) = w.as_ref().and_then(|w| w.player(i)) {
-                        *r = ee_sim::world_field!(p.saved(), mGameResult);
+                        *r = p.player().saved.mGameResult;
                     }
                 }
                 lock(&self.run).results = results;
@@ -1598,16 +1598,16 @@ pub fn count_unit(p: &mut PlayerSample, u: &SampleUnit, value: i32) -> bool {
 }
 
 fn sample_player(game: &dyn Game, player: &ee_sim::world::PlayerView, i: usize, current: i64) -> PlayerSample {
-    let saved = player.saved();
+    let saved = &player.player().saved;
     let tree = player.tech_tree();
-    let caps: [i32; 7] = ee_sim::world_field!(saved, mResourceCaps);
+    let caps: [i32; 7] = saved.mResourceCaps;
     let mut p = PlayerSample {
         index: i as u32,
         human: i as i64 == current,
         epoch: tree.as_ref().map_or(-1, |t| t.current_epoch() as i32),
-        population: ee_sim::world_field!(player.saved(), mPopulationCount),
-        victory_units: ee_sim::world_field!(player.saved(), mEndOfGameCount),
-        result: ee_sim::world_field!(player.saved(), mGameResult),
+        population: saved.mPopulationCount,
+        victory_units: saved.mEndOfGameCount,
+        result: saved.mGameResult,
         wonders: game.wonders(player.handle()),
         resources: [caps[2], caps[3], caps[4], caps[5], caps[6]],
         ..PlayerSample::default()
@@ -1617,14 +1617,14 @@ fn sample_player(game: &dyn Game, player: &ee_sim::world::PlayerView, i: usize, 
             continue;
         }
         let Some(class) = unit.class() else { continue };
-        let fields = class.fields();
+        let fields = &class.unit_class().fields;
         let u = SampleUnit {
             category: class.category(),
             family: class.family(),
-            wall: ee_sim::world_field!(fields, mIsWall),
-            tower: ee_sim::world_field!(class.fields(), mIsTower),
+            wall: fields.mIsWall,
+            tower: fields.mIsTower,
             hit_points: unit.hit_points() as i32,
-            attack: unit.stats().map(|s| ee_sim::world_field!(s.fields(), mAttack)),
+            attack: unit.stats().map(|s| s.upgrade().fields.mAttack),
         };
         let value = if tree.is_some() {
             game.unit_value(player.handle(), class.technology() as i32, class.unit_type() as u32)

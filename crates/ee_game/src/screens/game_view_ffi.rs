@@ -116,7 +116,7 @@ fn world_view(w: &WorldView<'_>, group: u32, arg: u32, v: &mut EeScreensGameView
     } else if let Some(p) = view_player(w, arg) {
         v.present = true;
         v.observer = p.observer();
-        v.chat_type = ee_sim::world_field!(p.saved(), mChatType) as u32;
+        v.chat_type = p.player().saved.mChatType;
         v.colour = p.color();
     }
 }

@@ -243,8 +243,7 @@ pub(crate) const DB_AMBIENT_SOUNDS_FILE: &CStr = c"db\\dbambientsounds.dat";
 
 /// `EEDbFindFile(gDataPath, name, file)`: the table served into `file`; the error.
 pub(crate) fn find_in_data_path(name: &CStr, file: &mut P) -> i64 {
-    // SAFETY: the game's data path, set before the tables load (a read of the pointer's storage)
-    let path = unsafe { *std::ptr::addr_of!(super::globals::gDataPath) };
+    let path = super::globals::get!(gDataPath);
     ee_gamecpp_db_find_file(path, name.as_ptr(), file as *mut P as *mut *mut c_void) as i64
 }
 

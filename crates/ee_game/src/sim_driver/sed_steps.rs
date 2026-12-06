@@ -224,9 +224,7 @@ fn ghost_text() -> String {
 fn clear_ghosts() {
     gc::h(gc::O::RoGhostLock, 0, &[]);
     #[cfg(not(test))]
-    crate::gamecpp::world::ee_gamecpp_world_clear_ghosts(
-        core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gWorld).cast(),
-    );
+    crate::gamecpp::world::ee_gamecpp_world_clear_ghosts(crate::gamecpp::global_objects::gWorld.as_mut_ptr().cast());
     gc::h(gc::O::RoGhostUnlock, 0, &[]);
 }
 

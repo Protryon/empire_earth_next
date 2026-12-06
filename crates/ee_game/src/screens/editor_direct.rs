@@ -803,8 +803,8 @@ pub unsafe fn seob(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
                 let class = unsafe { *types.add(k) } as usize;
                 // SAFETY: the editor's reads hold the world (editor_world.rs's note)
                 let t = unsafe { ee_sim::world::WorldRead::begin() };
-                let name = ee_sim::world::ClassView::by_index(&t, class)
-                    .map_or(0, |c| ee_sim::world_field!(c.fields(), mNameStringID));
+                let name =
+                    ee_sim::world::ClassView::by_index(&t, class).map_or(0, |c| c.unit_class().fields.mNameStringID);
                 drop(t);
                 combo_append(combo, &string(name as i32));
             }

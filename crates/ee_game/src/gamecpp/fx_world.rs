@@ -186,7 +186,7 @@ extern "C" fn set_scaled_model(ask: *mut c_void, model: EeGfxModel) {
     crate::gamecpp::sim_calls::cu_set_scaled_model(ask_complex(ask), model as usize);
 }
 extern "C" fn draw_blood(_: *mut c_void) -> bool {
-    super::global_objects::pref().mShowBlood
+    super::global_objects::with_pref(|p| p.mShowBlood)
 }
 extern "C" fn tile_blocked(_: *mut c_void, x: i32, y: i32) -> bool {
     h(O::FwTileBlocked, 0, &[x as i64, y as i64]) != 0

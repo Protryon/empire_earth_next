@@ -215,7 +215,7 @@ fn load_game(p: P, skip_game_media: bool, clear_world: bool) {
     if saved {
         crate::gamecpp::records::g_fields().mLoadingSavedGame = true;
     }
-    let state = core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gGameState).cast();
+    let state = crate::gamecpp::global_objects::gGameState.as_mut_ptr().cast();
     let created =
         crate::gamecpp::state::ee_gamecpp_state_create(state, options as P as *mut c_void, error as P as *mut c_void);
     if created {
@@ -224,21 +224,19 @@ fn load_game(p: P, skip_game_media: bool, clear_world: bool) {
             #[cfg(not(test))]
             // SAFETY: gGraphics, set for the game's whole run
             unsafe {
-                crate::rts::graphics::post(globals::gGraphics, 0x504, 0, 0);
+                crate::rts::graphics::post(globals::get!(gGraphics), 0x504, 0, 0);
             }
-            // SAFETY: gGraphics, set for the game's whole run
-            crate::gamecpp::render_to::ee_gamecpp_gfx_post_50a_and_wait(unsafe { globals::gGraphics });
+            crate::gamecpp::render_to::ee_gamecpp_gfx_post_50a_and_wait(globals::get!(gGraphics));
             crate::sim_driver::sim_host::world_lock(crate::sim_driver::host::EE_SIM_DRIVER_WRITE_LOCK);
             crate::gamecpp::world::clear_g_world();
-            // SAFETY: gPhysics, set for the game's whole run
-            crate::physics::ee_physics_clear_server_messages(unsafe { globals::gPhysics });
+            crate::physics::ee_physics_clear_server_messages(globals::get!(gPhysics));
             crate::sim_driver::sim_host::world_lock(crate::sim_driver::host::EE_SIM_DRIVER_WRITE_UNLOCK);
         }
         crate::screens::ui_objects::ui_set_load_progress(0.6);
         crate::screens::ui_objects::ui_set_loading_text(IDS_POPULATING_WORLD);
         crate::gamecpp::world::ee_gamecpp_world_start_game(
-            core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gWorld).cast(),
-            core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gGameState).cast(),
+            crate::gamecpp::global_objects::gWorld.as_mut_ptr().cast(),
+            crate::gamecpp::global_objects::gGameState.as_mut_ptr().cast(),
             false,
         );
         crate::screens::ui_objects::ui_resume_graphics();
@@ -270,8 +268,10 @@ fn load_game(p: P, skip_game_media: bool, clear_world: bool) {
         );
         net.local_input(response as *mut c_void, SLOT_NONE);
         if net.is_client() {
-            crate::gamecpp::session_objs::client_tail(crate::gamecpp::globals::get!(gCommunications) as usize)
-                .mHasLoaded = true;
+            crate::gamecpp::session_objs::with_client_tail(
+                crate::gamecpp::globals::get!(gCommunications) as usize,
+                |t| t.mHasLoaded = true,
+            );
         }
     } else {
         crate::gamecpp::utilities::ee_gamecpp_exit_game();

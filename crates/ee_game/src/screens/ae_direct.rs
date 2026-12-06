@@ -18,7 +18,6 @@ use ee_sim::tech::area_effect::{
 use ee_sim::world::heads::{AreaEffectHead, AreaEffectTemplateHead};
 use ee_sim::world::unit_class_fields::EeCxxGraphicEffect;
 use ee_sim::world::{UnitView, WorldRead, WorldView};
-use ee_sim::world_field;
 
 use crate::gamecpp::{h, O};
 use crate::screens::area_effect_obj;
@@ -236,7 +235,7 @@ pub(crate) fn aem_list_at(l: usize, index: usize) -> usize {
 
 /// `&gAEManager` (its storage is Rust's: gamecpp global_objects.rs).
 pub(crate) fn aem_manager() -> usize {
-    core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gAEManager) as usize
+    crate::gamecpp::global_objects::gAEManager.as_mut_ptr() as usize
 }
 
 fn manager<'a>(m: usize) -> &'a mut EeAreaEffectManagerFields {
@@ -323,15 +322,14 @@ pub(crate) fn aeh_cloak(t: usize) {
 
 /// `t->SetCloakableChain(t->mUnitClass->mIsCloakable)`.
 pub(crate) fn aeh_set_cloakable_own(t: usize) {
-    let cloakable = with_unit(t, false, |u| u.class().is_some_and(|c| world_field!(c.fields(), mIsCloakable)));
+    let cloakable = with_unit(t, false, |u| u.class().is_some_and(|c| c.unit_class().fields.mIsCloakable));
     ee_sim::units::player_rest::game::ee_units_cloak_chain(t as u64, 0, cloakable);
 }
 
 /// The minimap's dot of `t` off the map (`MoveUnit(t, -10000, -10000, its tile)`).
 pub(crate) fn aeh_minimap_hide(t: usize) {
     let (x, y) = with_unit(t, (0, 0), |u| u.tile_xy());
-    // SAFETY: the global's value (the minimap the game made)
-    let mm = unsafe { crate::gamecpp::globals::gMiniMap };
+    let mm = crate::gamecpp::globals::get!(gMiniMap);
     crate::gamecpp::minimap::ee_gamecpp_minimap_move_unit(mm, t as *mut c_void, -10000, -10000, x as i32, y as i32);
 }
 
