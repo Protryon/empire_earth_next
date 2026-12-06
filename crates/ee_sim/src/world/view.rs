@@ -197,7 +197,10 @@ fn read_bool_ref(field: &bool) -> bool {
 /// Reads `RTSUnit::mObjectKind` from a live unit object at `object`.
 #[inline]
 fn unit_kind_at(object: usize) -> u8 {
-    Record::<EeUnitsRtsUnitFields>::at(object, crate::world::heads::RTS_UNIT_FIELDS as u64).get().mObjectKind.mValue
+    Record::<EeUnitsRtsUnitFields>::at(object, std::mem::offset_of!(crate::world::unit::Unit, rts) as u64)
+        .get()
+        .mObjectKind
+        .mValue
 }
 
 /// The value of type `T` at `object + offset`.
@@ -300,9 +303,8 @@ impl<'t> UnitView<'t> {
             return Some(view);
         }
         let object = crate::units::store::with_store(|s| s.object_of(id))?;
-        // SAFETY: a store record's object is live while it is listed (RTSPlayer::RemoveKilledUnits drops the
-        // record before the object goes)
-        unsafe { Self::of(token, object) }
+        let _ = token;
+        Self::from_live_handle(object as usize)
     }
 
     /// A view this view's pointer member names (a live object of the same world).
@@ -340,9 +342,12 @@ impl<'t> UnitView<'t> {
         crate::world::game_hooks::with_world(|w| w.units().life(id))
     }
 
-    fn with_unit<R>(&self, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
-        let id = self.unit_id?;
-        crate::world::game_hooks::with_world(|w| w.units().get(id).map(f))
+    #[inline]
+    fn arena_unit(&self) -> Option<&'t crate::world::unit::Unit> {
+        let _ = self.unit_id?;
+        // SAFETY: `self.unit_id.is_some()` means `self.object` is a live `Box<Unit>` in `Units`,
+        // valid for `'t` under `WorldRead`'s contract.
+        Some(unsafe { &*(self.object as *const crate::world::unit::Unit) })
     }
 
     fn l(&self) -> &'static EeWorldLayout {
@@ -381,7 +386,10 @@ impl<'t> UnitView<'t> {
     // -- the records
     /// `RTSUnit`'s record (`EeUnitsRtsUnitFields`).
     pub fn rts(&self) -> Record<'t, EeUnitsRtsUnitFields> {
-        Record::at(self.object, crate::world::heads::RTS_UNIT_FIELDS as u64)
+        if let Some(u) = self.arena_unit() {
+            return Record::from_ref(&u.rts);
+        }
+        Record::at(self.object, std::mem::offset_of!(crate::world::unit::Unit, rts) as u64)
     }
     /// Direct shared reference to `RTSUnit`'s record (`EeUnitsRtsUnitFields`).
     pub fn rts_fields(&self) -> &'t EeUnitsRtsUnitFields {
@@ -390,7 +398,10 @@ impl<'t> UnitView<'t> {
     /// `EEUnit`'s record (`EeUnitsUnitFields`): an `EEUnit`'s only.
     pub fn fields(&self) -> Record<'t, EeUnitsUnitFields> {
         self.need_unit();
-        Record::at(self.object, crate::world::heads::UNIT_FIELDS as u64)
+        if let Some(u) = self.arena_unit() {
+            return Record::from_ref(&u.unit);
+        }
+        Record::at(self.object, std::mem::offset_of!(crate::world::unit::Unit, unit) as u64)
     }
     /// Direct shared reference to `EEUnit`'s record (`EeUnitsUnitFields`).
     pub fn unit_fields(&self) -> &'t EeUnitsUnitFields {
@@ -399,7 +410,10 @@ impl<'t> UnitView<'t> {
     /// `EEComplexUnit`'s record (`EeUnitsComplexUnitFields`): an `EEComplexUnit`'s only.
     pub fn complex(&self) -> Record<'t, EeUnitsComplexUnitFields> {
         self.need_complex();
-        Record::at(self.object, crate::world::heads::COMPLEX_UNIT_FIELDS as u64)
+        if let Some(u) = self.arena_unit() {
+            return Record::from_ref(&u.complex);
+        }
+        Record::at(self.object, std::mem::offset_of!(crate::world::unit::Unit, complex) as u64)
     }
 
     // -- RTSUnit
@@ -535,8 +549,8 @@ impl<'t> UnitView<'t> {
     /// `mPhysicalModel.GetLocation()`: the transformation's rows
     pub fn transform(&self) -> [[f32; 4]; 4] {
         self.need_complex();
-        if let Some(m) = self.with_unit(|u| u.physical_model.location.m) {
-            return m;
+        if let Some(u) = self.arena_unit() {
+            return u.physical_model.location.m;
         }
         self.complex_member(self.l().complex_location)
     }
@@ -552,6 +566,10 @@ impl<'t> UnitView<'t> {
     }
     /// `mCommand`'s handle (an `EEUnitAction*`, 0: none)
     pub fn command_handle(&self) -> u64 {
+        self.need_complex();
+        if let Some(u) = self.arena_unit() {
+            return u.complex.mCommand as u64;
+        }
         self.complex_pointer(self.l().complex_command) as u64
     }
     /// `mCommand ? mCommand->mType : 0`
@@ -564,6 +582,10 @@ impl<'t> UnitView<'t> {
     }
     /// `mGoalState`'s handle (an `EEUnitGoal*`, 0: none)
     pub fn goal_handle(&self) -> u64 {
+        self.need_complex();
+        if let Some(u) = self.arena_unit() {
+            return u.complex.mGoalState as u64;
+        }
         self.complex_pointer(self.l().complex_goal_state) as u64
     }
     /// `mGoalState`'s `mKind` and `mID` (None: no goal)
@@ -589,8 +611,8 @@ impl<'t> UnitView<'t> {
         if !self.is_complex() {
             return Vec::new();
         }
-        if let Some(qs) = self.with_unit(|u| u.goal_queues().iter().map(|&q| q as u64).collect()) {
-            return qs;
+        if let Some(u) = self.arena_unit() {
+            return u.goal_queues().iter().map(|&q| q as u64).collect();
         }
         self.goal_queues_fallback()
     }
@@ -604,6 +626,10 @@ impl<'t> UnitView<'t> {
         }
     }
     pub fn active_goal_handle(&self) -> u64 {
+        self.need_complex();
+        if let Some(u) = self.arena_unit() {
+            return u.complex.mActiveGoal as u64;
+        }
         self.complex_pointer(self.l().complex_active_goal) as u64
     }
     /// `mActiveGoal`'s `mKind` and `mID` (None: none)
@@ -612,14 +638,26 @@ impl<'t> UnitView<'t> {
     }
     /// `mActiveGroup`'s handle (an `EEActiveGroup*`, 0: none)
     pub fn active_group_handle(&self) -> u64 {
+        self.need_complex();
+        if let Some(u) = self.arena_unit() {
+            return u.complex.mActiveGroup as u64;
+        }
         self.complex_pointer(self.l().complex_active_group) as u64
     }
     /// `mHerd`'s handle (an `EEHerd*`, 0: none)
     pub fn herd_handle(&self) -> u64 {
+        self.need_complex();
+        if let Some(u) = self.arena_unit() {
+            return u.complex.mHerd as u64;
+        }
         self.complex_pointer(self.l().complex_herd) as u64
     }
     /// `mContainer`'s handle (0: none)
     pub fn container_handle(&self) -> u64 {
+        self.need_complex();
+        if let Some(u) = self.arena_unit() {
+            return u.complex.mContainer as u64;
+        }
         self.complex_pointer(self.l().complex_container) as u64
     }
     /// `mContainer` (an airport holding an aircraft, a transport its cargo)
@@ -628,6 +666,10 @@ impl<'t> UnitView<'t> {
     }
     /// `mPreviousPart`'s handle (0: none, the first part of a linked group or a single unit)
     pub fn previous_part_handle(&self) -> u64 {
+        self.need_complex();
+        if let Some(u) = self.arena_unit() {
+            return u.complex.mPreviousPart as u64;
+        }
         self.complex_pointer(self.l().complex_previous_part) as u64
     }
     /// `mNextPart`'s handle (0: none)
@@ -636,6 +678,10 @@ impl<'t> UnitView<'t> {
         self.other(self.previous_part_handle() as usize)
     }
     pub fn next_part_handle(&self) -> u64 {
+        self.need_complex();
+        if let Some(u) = self.arena_unit() {
+            return u.complex.mNextPart as u64;
+        }
         self.complex_pointer(self.l().complex_next_part) as u64
     }
     /// `mCurrentResearch`
@@ -679,33 +725,69 @@ impl<'t> UnitView<'t> {
     /// `mLauncherClass`, `mPatrolGroup`, `mHomeBase`, `mGatheredResource`, `mLastAttacker`, `mOwner`, `mMine`,
     /// `mHolder`, `mBehavior`, `mLastResource` (0: none)
     pub fn launcher_class_handle(&self) -> u64 {
+        self.need_complex();
+        if let Some(u) = self.arena_unit() {
+            return u.complex.mLauncherClass as u64;
+        }
         self.complex_pointer(self.l().complex_launcher_class) as u64
     }
     pub fn patrol_group_handle(&self) -> u64 {
         self.complex_fields().mPatrolGroup as u64
     }
     pub fn home_base_handle(&self) -> u64 {
+        self.need_complex();
+        if let Some(u) = self.arena_unit() {
+            return u.complex.mHomeBase as u64;
+        }
         self.complex_pointer(self.l().complex_home_base) as u64
     }
     pub fn gathered_resource_handle(&self) -> u64 {
+        self.need_complex();
+        if let Some(u) = self.arena_unit() {
+            return u.complex.mGatheredResource as u64;
+        }
         self.complex_pointer(self.l().complex_gathered_resource) as u64
     }
     pub fn last_attacker_handle(&self) -> u64 {
+        self.need_complex();
+        if let Some(u) = self.arena_unit() {
+            return u.complex.mLastAttacker as u64;
+        }
         self.complex_pointer(self.l().complex_last_attacker) as u64
     }
     pub fn owner_handle(&self) -> u64 {
+        self.need_complex();
+        if let Some(u) = self.arena_unit() {
+            return u.complex.mOwner as u64;
+        }
         self.complex_pointer(self.l().complex_owner) as u64
     }
     pub fn mine_handle(&self) -> u64 {
+        self.need_complex();
+        if let Some(u) = self.arena_unit() {
+            return u.complex.mMine as u64;
+        }
         self.complex_pointer(self.l().complex_mine) as u64
     }
     pub fn holder_handle(&self) -> u64 {
+        self.need_complex();
+        if let Some(u) = self.arena_unit() {
+            return u.complex.mHolder as u64;
+        }
         self.complex_pointer(self.l().complex_holder) as u64
     }
     pub fn behavior_handle(&self) -> u64 {
+        self.need_complex();
+        if let Some(u) = self.arena_unit() {
+            return u.complex.mBehavior as u64;
+        }
         self.complex_pointer(self.l().complex_behavior) as u64
     }
     pub fn last_resource_handle(&self) -> u64 {
+        self.need_complex();
+        if let Some(u) = self.arena_unit() {
+            return u.complex.mLastResource as u64;
+        }
         self.complex_pointer(self.l().complex_last_resource) as u64
     }
     /// A unit pointer member as a view (`home_base_handle` etc.; the C++ dereferenced it as a live unit).
@@ -738,13 +820,19 @@ impl<'t> UnitView<'t> {
     /// `mContacts.mCount` and the contact unit handles in H5 prepend order (from `Unit::contacts`).
     pub fn contacts(&self) -> (u64, Vec<u64>) {
         self.need_complex();
-        if let Some(list) = self.with_unit(|u| u.contacts().to_vec()) {
+        if let Some(u) = self.arena_unit() {
+            let list = u.contacts().to_vec();
             return (list.len() as u64, list);
         }
         (0, Vec::new())
     }
     /// `mCollisionTile`'s x and y
     pub fn collision_tile(&self) -> (i64, i64) {
+        self.need_complex();
+        if let Some(u) = self.arena_unit() {
+            let t = u.complex.mCollisionTile;
+            return (t.mX as i64, t.mY as i64);
+        }
         let [x, y]: [i32; 2] = self.complex_member(self.l().complex_collision_tile);
         (x as i64, y as i64)
     }
@@ -766,8 +854,8 @@ impl<'t> UnitView<'t> {
     /// `mPhysicalModel.GetScale()`
     pub fn model_scale(&self) -> f32 {
         self.need_complex();
-        if let Some(s) = self.with_unit(|u| u.physical_model.scale) {
-            return s;
+        if let Some(u) = self.arena_unit() {
+            return u.physical_model.scale;
         }
         self.complex_member(self.l().complex_scale)
     }
@@ -785,18 +873,26 @@ impl<'t> UnitView<'t> {
     /// `mPhysicalModel.GetFrame()`
     pub fn model_frame(&self) -> u64 {
         self.need_complex();
-        if let Some(f) = self.with_unit(|u| u.physical_model.frame) {
-            return f as u64;
+        if let Some(u) = self.arena_unit() {
+            return u.physical_model.frame as u64;
         }
         let v: u32 = self.complex_member(self.l().complex_frame);
         v as u64
     }
     /// `mConversionEffect.mValue`
     pub fn conversion_effect(&self) -> u32 {
+        self.need_complex();
+        if let Some(u) = self.arena_unit() {
+            return u.complex.mConversionEffect.mValue;
+        }
         self.complex_member(self.l().complex_conversion_effect)
     }
     /// `mHealEffect.mValue`
     pub fn heal_effect(&self) -> u32 {
+        self.need_complex();
+        if let Some(u) = self.arena_unit() {
+            return u.complex.mHealEffect.mValue;
+        }
         self.complex_member(self.l().complex_heal_effect)
     }
     /// `mBuildQueue[i]`'s `mTechnology` and `mFlag`, in order
@@ -1352,8 +1448,9 @@ impl<'t> WorldView<'t> {
     }
     /// The world (`&gWorld`, registered with the layout).
     pub fn global(token: &'t WorldRead) -> Option<Self> {
-        // SAFETY: the registered address is the one live world
-        unsafe { Self::of(token, layout().world_address) }
+        let _ = token;
+        let handle = layout().world_address;
+        (handle != 0).then_some(WorldView { object: handle as usize, _t: PhantomData })
     }
     /// `mMap`
     pub fn map(&self) -> Option<MapView<'t>> {

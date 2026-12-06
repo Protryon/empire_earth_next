@@ -46,7 +46,7 @@ impl Tile {
     /// Stable address of this tile inside `Map`'s fixed tile buffer (for transitional handle callers).
     #[inline]
     pub fn as_handle(&self) -> u64 {
-        (self as *const Self) as usize as u64
+        std::ptr::from_ref(self) as usize as u64
     }
 
     /// Terrain kind (`mTerrainType`).
@@ -291,7 +291,7 @@ impl Map {
     /// Stable address of this `Box<Map>` for transitional handle callers.
     #[inline]
     pub fn as_handle(&self) -> u64 {
-        (self as *const Self) as usize as u64
+        std::ptr::from_ref(self) as usize as u64
     }
 
     /// Map side length in tiles (`mSize`).
