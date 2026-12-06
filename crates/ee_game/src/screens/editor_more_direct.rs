@@ -15,10 +15,10 @@ use ee_render::ge::prim::{ee_ge_prim_destroy, ee_ge_prim_vertices4, EeGePrim, Ee
 use ee_render::ge::texobj::EeGeTextureDescription;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
-use ee_ui::eventobj::{ee_ui_event_process, event_new, fields_of, EeUiEventKind};
-use ee_ui::listobj::{EeUiList, EeUiListCall, EeUiListSlot};
+use ee_ui::eventobj::{ee_ui_event_process, fields_of};
+use ee_ui::listobj::{EeUiListCall, EeUiListSlot};
 use ee_ui::rect::UiRect;
-use ee_ui::slider_change::ee_ui_slider_change_new;
+use ee_ui::slider_change::slider_change_event_new;
 
 use crate::gamecpp::db_media::EeGameButton;
 use crate::screens::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields};
@@ -69,8 +69,8 @@ unsafe fn wide(bytes: usize, length: i32) -> EeUWideStringObj {
     EeUWideStringObj::from_bytes(unsafe { core::slice::from_raw_parts(bytes as *const u8, length.max(0) as usize) })
 }
 
-fn list(control: Cpp) -> *const EeUiList {
-    direct::find(direct::Kind::List, control) as *const EeUiList
+fn list(control: Cpp) -> Option<ee_ui::listobj::ListRef> {
+    direct::list(control)
 }
 
 /// A list's `GetSelectedBackground()->SetColor(GEColor(rgb))`.
@@ -95,14 +95,8 @@ fn list_selected_bg(l: Cpp, rgb: [f32; 3]) {
 /// `UIComboBox::SetListBoxSelectedBgColor(GEColor(rgb))`: the list's selection rhombus, then the combo box's own.
 pub(crate) fn combo_selected_bg(combo: usize, rgb: [f32; 3]) {
     list_selected_bg(direct::combo_list(combo as Cpp), rgb);
-    let o = direct::find(direct::Kind::Combo, combo as Cpp) as *const ee_ui::comboobj::EeUiCombo;
     let mut f = [rgb[0], rgb[1], rgb[2], 0.0];
-    if !o.is_null() {
-        // SAFETY: the live combo box
-        unsafe {
-            ee_ui::comboobj::ee_ui_combo_call(o, ee_ui::comboobj::EeUiComboCall::SetSelectedColor, 0, 0, f.as_mut_ptr())
-        };
-    }
+    direct::combo_call_f(combo as Cpp, ee_ui::comboobj::EeUiComboCall::SetSelectedColor, 0, 0, &mut f);
 }
 
 /// The effect and condition screens' shared ops (were `SeetOp` cases: p0 the controls, p1 the entry or a handle, p2 a
@@ -132,39 +126,42 @@ pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
             };
         }
         EE_SCREENS_SEET_OP_LIST_INSERT => {
-            // SAFETY: p2 the line's i2 bytes; the live list
-            unsafe {
-                let mut line = wide(p[2], i[2]);
-                ee_ui::listobj::ee_ui_list_insert(
-                    list(at(EE_SCREENS_SEET_A_LIST, k)),
-                    &line as *const EeUWideStringObj as *const c_void,
-                    i[3] as u32 as c_ulong,
-                    core::ptr::null_mut(),
-                    None,
-                );
-                line.free();
+            if let Some(l) = list(at(EE_SCREENS_SEET_A_LIST, k)) {
+                // SAFETY: p2 the line's i2 bytes; the live list
+                unsafe {
+                    let mut line = wide(p[2], i[2]);
+                    ee_ui::listobj::ee_ui_list_insert(
+                        &l,
+                        &line as *const EeUWideStringObj as *const c_void,
+                        i[3] as u32 as c_ulong,
+                        core::ptr::null_mut(),
+                        None,
+                    );
+                    line.free();
+                }
             }
         }
         EE_SCREENS_SEET_OP_LIST_DELETE => {
-            // SAFETY: the live list
-            unsafe {
-                ee_ui::listobj::ee_ui_list_virtual(
-                    list(at(EE_SCREENS_SEET_A_LIST, k)),
-                    EeUiListSlot::DeleteLine,
-                    i[2] as u32 as c_ulong as isize,
-                    0,
-                    0,
-                    core::ptr::null_mut(),
-                )
-            };
+            if let Some(l) = list(at(EE_SCREENS_SEET_A_LIST, k)) {
+                // SAFETY: the live list
+                unsafe {
+                    ee_ui::listobj::ee_ui_list_virtual(
+                        &l,
+                        EeUiListSlot::DeleteLine,
+                        i[2] as u32 as c_ulong as isize,
+                        0,
+                        0,
+                        core::ptr::null_mut(),
+                    )
+                };
+            }
         }
         EE_SCREENS_SEET_OP_SLIDER_MODIFIER => {
             // the slider's range event's change (`GetTriggerEvent(kControlTriggerRangeChanged)->SliderChange()`)
             let e = direct::control_call(at(EE_SCREENS_SEET_A_SLIDER, k), EeUiControlCall::TriggerEvent, 0x3e8, 0);
-            // SAFETY: the live event (a slider change: its first argument)
-            unsafe {
-                let change = (*ee_ui::eventobj::fields_of(e as *mut c_void)).mEventArgs[0];
-                ee_ui::slider_change::ee_ui_slider_change_set(change as *const _, 0, f[0], 0);
+            // SAFETY: the live event
+            if let Some(sc) = unsafe { ee_ui::slider_change::from_ui_event(e as *mut c_void) } {
+                sc.set_modifier(f[0]);
             }
         }
         EE_SCREENS_SEET_OP_GRAPHIC_COUNT => {
@@ -331,8 +328,7 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
         EE_SCREENS_SEETX_LIST_GETEXT => out(direct::list_text(p[0] as Cpp, 0)),
         EE_SCREENS_SEETX_COMBO_LIST_FONT_530 => font(direct::list_text(direct::combo_list(p[0] as Cpp), 0)),
         EE_SCREENS_SEETX_EV_SLIDER => {
-            let change = ee_ui_slider_change_new(p[0] as *mut c_void, f[0], i[0] as c_long);
-            out(event_new(EeUiEventKind::SliderChange, change as usize, 0, 0) as usize);
+            out(slider_change_event_new(p[0] as *mut c_void, f[0], i[0] as c_long) as usize);
         }
         EE_SCREENS_SEETX_FORMAT_NUMBER => {
             // SAFETY: p1 holds i0 bytes of format string
@@ -369,22 +365,16 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
         EE_SCREENS_SEETX_EDIT_FONT_530 => {
             font(direct::edit_call(p[0] as Cpp, ee_ui::editobj::EeUiEditCall::Text, 0, 0).unwrap_or(0) as usize)
         }
-        EE_SCREENS_SEETX_COMBO_FONT_530 => {
-            let o = direct::find(direct::Kind::Combo, p[0] as Cpp) as *const ee_ui::comboobj::EeUiCombo;
-            // SAFETY: the live combo box
-            font(unsafe { ee_ui::comboobj::ee_ui_combo_ge_text(o) } as usize)
-        }
+        EE_SCREENS_SEETX_COMBO_FONT_530 => font(direct::combo_ge_text(p[0] as Cpp) as usize),
         EE_SCREENS_SEETX_EVENT_ADD_STRING => {
             // SAFETY: p1 the live slider change event; p0 the text's i0 bytes
             unsafe {
-                let change = (*ee_ui::eventobj::fields_of(p[1] as *mut c_void)).mEventArgs[0];
-                let mut text = wide(p[0], i[0]);
-                ee_ui::slider_change::ee_ui_slider_change_add(
-                    change as *const _,
-                    f[0],
-                    text.bytes().as_ptr() as *const c_char,
-                );
-                text.free();
+                if let Some(sc) = ee_ui::slider_change::from_ui_event(p[1] as *mut c_void) {
+                    let mut text = wide(p[0], i[0]);
+                    let bytes = core::ffi::CStr::from_ptr(text.bytes().as_ptr() as *const c_char).to_bytes();
+                    sc.add(f[0], bytes);
+                    text.free();
+                }
             }
         }
         EE_SCREENS_SEETX_GRAPHIC => {
@@ -479,8 +469,7 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
     unsafe {
         match op {
             EE_SCREENS_SEPX_EVENT_SLIDER => {
-                let change = ee_ui_slider_change_new(p[1] as *mut c_void, 1.0, 0);
-                return Some(out_i(i, event_new(EeUiEventKind::SliderChange, change as usize, 0, 0) as usize));
+                return Some(out_i(i, slider_change_event_new(p[1] as *mut c_void, 1.0, 0) as usize));
             }
             EE_SCREENS_SEPX_EVENT_UNIT_LIMIT => {
                 let ev = crate::screens::editor_whole_ffi::ee_screens_see_new_slider(
@@ -490,7 +479,7 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
                     1.0,
                     0.0,
                 );
-                return Some(out_i(i, event_new(EeUiEventKind::ScenarioEditor, ev as usize, 0, 0) as usize));
+                return Some(out_i(i, crate::gamecpp::editor_actions_host::see_wrap(ev) as usize));
             }
             EE_SCREENS_SEPX_COLOR_DIFFERS | EE_SCREENS_SEPX_SET_PLAYER_COLOR => {
                 let idx = crate::screens::shells_ffi::ee_screens_shell_op_at(
@@ -678,8 +667,7 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> O
                 );
             }
             x if x == EE_SCREENS_SEFMX_SEELX + EE_SCREENS_SEELX_NEW_SLIDER_CHANGE => {
-                let change = ee_ui_slider_change_new(p[2] as *mut c_void, -4.0, 0x28);
-                return Some(out_i(i, event_new(EeUiEventKind::SliderChange, change as usize, 0, 0) as usize));
+                return Some(out_i(i, slider_change_event_new(p[2] as *mut c_void, -4.0, 0x28) as usize));
             }
             EE_SCREENS_SEFMX_OPEN_CIV_BUILDER => {
                 let civ = (p[1] + core::mem::size_of::<usize>()) as *mut c_void;
@@ -856,16 +844,17 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
             }
             EE_SCREENS_SEUNX_DRAW_PANEL => {
                 let tab = &*(p[1] as *const EeScreensSeUnitParts);
-                let form_rust = direct::find(direct::Kind::Form, tab.mForm) as *const ee_ui::formobj::EeUiForm;
-                let clip = *(p[0] as *const GeRectangle);
-                let to_ui = |r: GeRectangle| UiRect { bottom: r.bottom, left: r.left, right: r.right, top: r.top };
-                ee_ui::formobj::ee_ui_form_draw_tiles(
-                    form_rust,
-                    p[2] as *mut c_void,
-                    to_ui(clip),
-                    UiRect { bottom: 255.0, left: 0.0, right: 255.0, top: 0.0 },
-                    to_ui(tab.mPanelRectangle),
-                );
+                if let Some(form_rust) = direct::form(tab.mForm) {
+                    let clip = *(p[0] as *const GeRectangle);
+                    let to_ui = |r: GeRectangle| UiRect { bottom: r.bottom, left: r.left, right: r.right, top: r.top };
+                    ee_ui::formobj::ee_ui_form_draw_tiles(
+                        &form_rust,
+                        p[2] as *mut c_void,
+                        to_ui(clip),
+                        UiRect { bottom: 255.0, left: 0.0, right: 255.0, top: 0.0 },
+                        to_ui(tab.mPanelRectangle),
+                    );
+                }
             }
             EE_SCREENS_SEUNX_PANEL_LEFT => (*(p[1] as *mut EeScreensSeUnitParts)).mPanelRectangle.left = f[0],
             EE_SCREENS_SEUNX_PANEL_TOP => (*(p[1] as *mut EeScreensSeUnitParts)).mPanelRectangle.top = f[0],
@@ -1030,7 +1019,7 @@ pub(crate) fn setnx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
                     (crate::screens::editor_actions::EE_SCREENS_SEA_PAINT_BULLDOZER, 0, 0)
                 };
                 (*crate::screens::actions::ga_fields(a)).mPaint =
-                    crate::screens::editor_actions_ffi::ee_screens_sea_paint_new(kind, a0, a1);
+                    Some(crate::screens::editor_actions_ffi::ee_screens_sea_paint_new(kind, a0, a1));
                 *(p[0] as *mut usize) = a;
                 0
             }

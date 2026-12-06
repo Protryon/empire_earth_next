@@ -29,7 +29,7 @@ use ee_ui::direct::{self, Cpp};
 use ee_ui::editobj::{ee_ui_edit_flags, ee_ui_edit_new, EeUiEdit};
 use ee_ui::formobj::{
     ee_ui_form_free, ee_ui_form_kind, ee_ui_form_new, ee_ui_form_new_db, ee_ui_form_set_kind, ee_ui_form_virtual,
-    EeUiForm, EeUiFormCall, EeUiFormKind, EeUiFormSlot,
+    EeUiFormCall, EeUiFormKind, EeUiFormSlot, FormRef,
 };
 use ee_ui::ids::UIControlType;
 use ee_ui::layout::Layout;
@@ -38,10 +38,10 @@ use ee_ui::lle_control::{free_box, RustControlHead};
 use ee_ui::lle_make::{
     ee_ui_make_list_box_raw, init_head, init_lbstring_in_place, make_tristate, manager_bitmap, CppWideVec, RustLBString,
 };
-use ee_ui::managerobj::{ee_ui_manager_new, EeUiManager, EeUiManagerCall};
+use ee_ui::managerobj::{ee_ui_manager_new, EeUiManagerCall, ManagerRef};
 use ee_ui::rect::UiRect;
 use ee_ui::sliderobj::{ee_ui_slider_new, EeUiSlider};
-use ee_ui::tableobj::{ee_ui_controls_table_data, EeUiControlsTable, EeUiTableKind, EeUiTableMake};
+use ee_ui::tableobj::{ee_ui_controls_table_data, EeUiTableKind, EeUiTableMake};
 
 /// cbindgen:ignore
 #[allow(improper_ctypes)]
@@ -145,7 +145,7 @@ pub(crate) struct RustCommandUnits {
 #[repr(C)]
 pub(crate) struct RustUpgradeHead {
     pub head: RustControlHead,
-    pub rust: *mut EeUiButton,
+    pub rust: Option<ee_ui::buttonobj::ButtonRef>,
     pub upgrade: EeScreensUpgradeFields,
 }
 
@@ -170,11 +170,11 @@ pub(crate) struct RustShellData {
     pub over: u64,
 }
 
-/// `EEUIShellButton` / `Radio` / `Check` / `Combo` / `Edit` / `Slider`.
+/// `EEUIShellSlider` (and other shell controls holding a typed `Arc<T>`).
 #[repr(C)]
-pub(crate) struct RustShellPtr<T> {
+pub(crate) struct RustShellObj<T> {
     pub head: RustControlHead,
-    pub rust: *mut T,
+    pub rust: Option<std::sync::Arc<T>>,
     pub shell: RustShellData,
 }
 
@@ -212,28 +212,28 @@ pub(crate) struct RustSelectUnits {
 #[repr(C)]
 pub(crate) struct RustStatusButton {
     pub head: RustControlHead,
-    pub rust: *mut EeUiButton,
+    pub rust: Option<ee_ui::buttonobj::ButtonRef>,
     pub fields: EeScreensStatusButtonFields,
     pub objects: EeScreensStatusButtonObjects,
 }
 
-/// Plain `UIForm`: `mRust: *mut EeUiForm`.
+/// Plain `UIForm`: `mRust: Option<FormRef>`.
 #[repr(C)]
 pub(crate) struct RustPlainForm {
-    pub rust: *mut EeUiForm,
+    pub rust: Option<FormRef>,
 }
 
 /// `EEUIShellForm`: `UIForm` + `EEUIShell`.
 #[repr(C)]
 pub(crate) struct RustShellForm {
-    pub rust: *mut EeUiForm,
+    pub rust: Option<FormRef>,
     pub shell: RustShellData,
 }
 
 /// `EEUIFMainGame`: `UIForm` + `EeScreensMainFormFields` + `EeScreensMainFormObjects` + `UWideString mStrings[0x24]`.
 #[repr(C)]
 pub(crate) struct RustMainGameForm {
-    pub rust: *mut EeUiForm,
+    pub rust: Option<FormRef>,
     pub fields: crate::screens::main_form_fields::EeScreensMainFormFields,
     pub objects: crate::screens::main_form_fields::EeScreensMainFormObjects,
     pub strings: [EeUWideStringObj; 0x24],
@@ -242,16 +242,16 @@ pub(crate) struct RustMainGameForm {
 /// `EEUIFScenarioEditor`: `UIForm` + `EECivilization mC1A0` + `EeScreensSeForm* mRust`.
 #[repr(C)]
 pub(crate) struct RustScenarioEditorForm {
-    pub rust: *mut EeUiForm,
+    pub rust: Option<FormRef>,
     pub civ: ee_sim::units::player_civ::EeGameCivFields,
     pub se_rust: *mut crate::screens::editor_form_ffi::EeScreensSeForm,
 }
 
-/// `UIManager` / `EEUIManager`: `EeScreensUiManagerFields` + `mRust: *mut EeUiManager`.
+/// `UIManager` / `EEUIManager`: `EeScreensUiManagerFields` + `mRust: Option<ManagerRef>`.
 #[repr(C)]
 pub(crate) struct RustUiManager {
     pub fields: crate::screens::ui_objects::EeScreensUiManagerFields,
-    pub rust: *mut EeUiManager,
+    pub rust: Option<ManagerRef>,
 }
 
 /// `EEAction` followed by `EeScreensGaFields` (`EEARust` in `ee/EEARust.h`).
@@ -317,7 +317,7 @@ pub unsafe fn ee_screens_shell_of_control(ctl: *mut c_void) -> *mut c_void {
         | EeUiControlKind::ShellCheck
         | EeUiControlKind::ShellCombo
         | EeUiControlKind::ShellEdit
-        | EeUiControlKind::ShellSlider => offset_of!(RustShellPtr<c_void>, shell),
+        | EeUiControlKind::ShellSlider => offset_of!(RustShellObj<EeUiSlider>, shell),
         EeUiControlKind::ShellList => offset_of!(RustShellList, shell),
         EeUiControlKind::ShellControl => offset_of!(RustShellControl, shell),
         _ => return ptr::null_mut(),
@@ -396,8 +396,10 @@ unsafe fn init_upgrade_in_place<T>(
             1,
         );
         (*base).head.fields.mRustFree = Some(free_box::<T>);
-        (*base).rust =
-            ee_ui_button_new(ctl, Some(ee_ui_button_host), ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+        ptr::write(
+            addr_of_mut!((*base).rust),
+            Some(ee_ui_button_new(ctl, Some(ee_ui_button_host), ptr::null_mut(), ptr::null_mut(), ptr::null_mut())),
+        );
         (*base).upgrade = EeScreensUpgradeFields {
             mAttribute: 0,
             mCostLabel: ptr::null_mut(),
@@ -412,12 +414,9 @@ unsafe fn init_upgrade_in_place<T>(
     }
 }
 
-unsafe fn table_data(table: usize) -> &'static ee_ui::tableobj::EeUiControlsTableData {
-    // SAFETY: `table` is a live `UIControlsTable*`
-    unsafe {
-        let rust = *(table as *const *const EeUiControlsTable);
-        &*ee_ui_controls_table_data(rust)
-    }
+fn table_data(table: usize) -> ee_ui::tableobj::EeUiControlsTableData {
+    let rust = direct::table(table as Cpp).expect("live UIControlsTable");
+    ee_ui_controls_table_data(&rust)
 }
 
 fn scratch_plain<T>(slot: S) -> *mut T {
@@ -619,7 +618,7 @@ pub(crate) fn make_portrait(form: usize, rect: UiRect, id: u32, index: u32, show
 /// `new EEUICPortrait(form, kScratchUMRect, table.id, table.index, false)`.
 pub(crate) fn ct_new_portrait(table: usize, form: usize) -> usize {
     // SAFETY: live `UIControlsTable`
-    let d = unsafe { table_data(table) };
+    let d = table_data(table);
     make_portrait(form, scratch_um_rect(), d.fields.id as u32, d.fields.form_index as u32, false)
 }
 
@@ -698,7 +697,7 @@ pub(crate) fn make_mini_map(rect: UiRect, form: usize, index: u32, id: u32, bord
 /// `new EEUIMiniMap(kScratchUMRect, form, table.index, table.id, 0)`.
 pub(crate) fn ct_new_mini_map(table: usize, form: usize) -> usize {
     // SAFETY: live `UIControlsTable`
-    let d = unsafe { table_data(table) };
+    let d = table_data(table);
     make_mini_map(scratch_um_rect(), form, d.fields.form_index as u32, d.fields.id as u32, 0)
 }
 
@@ -779,12 +778,15 @@ pub(crate) fn ct_new_status_button(manager: usize, table: usize) -> usize {
             1,
         );
         (*ctl).head.fields.mRustFree = Some(free_box::<RustStatusButton>);
-        (*ctl).rust = ee_ui_button_new(
-            ctl as *mut c_void,
-            Some(ee_ui_button_host),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
+        ptr::write(
+            addr_of_mut!((*ctl).rust),
+            Some(ee_ui_button_new(
+                ctl as *mut c_void,
+                Some(ee_ui_button_host),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+            )),
         );
         (*ctl).head.fields.mControlKind = EeUiControlKind::StatusButton;
         ee_screens_status_button_fields(ctl as *mut c_void, addr_of_mut!((*ctl).fields));
@@ -829,7 +831,7 @@ pub(crate) fn make_attribute(
 /// `new EEUIFMGAttribute(table.font, form, kScratchUMRect, table.index, table.id, table.text_fg, false, table.border)`.
 pub(crate) fn ct_new_attribute(table: usize, form: usize) -> usize {
     // SAFETY: live `UIControlsTable`
-    let d = unsafe { table_data(table) };
+    let d = table_data(table);
     make_attribute(
         d.font as usize,
         form,
@@ -877,7 +879,7 @@ pub(crate) fn make_status_bar(
 /// `new EEUIFMGStatusBar(table.form_id, table.index, ..., kScratchUMRect, form, false, true, table.loop_movie)`.
 pub(crate) fn ct_new_status_bar(table: usize, form: usize) -> usize {
     // SAFETY: live `UIControlsTable`
-    let d = unsafe { table_data(table) };
+    let d = table_data(table);
     make_status_bar(
         d.fields.form_id as u32,
         d.fields.form_index as u32,
@@ -940,8 +942,12 @@ pub(crate) unsafe fn make_shell(
     unsafe {
         match base {
             SH_BUTTON => {
-                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustShellPtr<EeUiButton>>()));
-                init_head::<RustShellPtr<EeUiButton>>(
+                let ctl = Box::into_raw(Box::new(RustShellObj::<EeUiButton> {
+                    head: core::mem::zeroed(),
+                    rust: None,
+                    shell: core::mem::zeroed(),
+                }));
+                init_head::<RustShellObj<EeUiButton>>(
                     ctl.cast(),
                     addr_of_mut!((*ctl).head),
                     UIControlType::kControlTypeButton,
@@ -952,23 +958,27 @@ pub(crate) unsafe fn make_shell(
                     m.border,
                     1,
                 );
-                (*ctl).rust = ee_ui_button_new(
+                (*ctl).rust = Some(ee_ui_button_new(
                     ctl.cast(),
                     Some(ee_ui_button_host),
                     m.normal as *mut c_void,
                     m.focused as *mut c_void,
                     m.pressed as *mut c_void,
-                );
+                ));
                 (*ctl).head.fields.mControlKind = EeUiControlKind::Button;
                 finish_shell(addr_of_mut!((*ctl).head), addr_of_mut!((*ctl).shell), base, kind, args);
                 ctl.cast()
             }
             SH_RADIO => {
-                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustShellPtr<EeUiButton>>()));
+                let ctl = Box::into_raw(Box::new(RustShellObj::<EeUiButton> {
+                    head: core::mem::zeroed(),
+                    rust: None,
+                    shell: core::mem::zeroed(),
+                }));
                 let rad_off = manager_bitmap(form, 17);
                 let rad_down = manager_bitmap(form, 18);
                 let box_rect = ee_ui_button_box_rect(rect, m.flag_c);
-                init_head::<RustShellPtr<EeUiButton>>(
+                init_head::<RustShellObj<EeUiButton>>(
                     ctl.cast(),
                     addr_of_mut!((*ctl).head),
                     UIControlType::kControlTypeButton,
@@ -979,7 +989,7 @@ pub(crate) unsafe fn make_shell(
                     m.border,
                     1,
                 );
-                (*ctl).rust = ee_ui_button_new(ctl.cast(), Some(ee_ui_button_host), rad_off, ptr::null_mut(), rad_down);
+                let btn = ee_ui_button_new(ctl.cast(), Some(ee_ui_button_host), rad_off, ptr::null_mut(), rad_down);
                 (*ctl).head.fields.mControlKind = EeUiControlKind::RadioButton;
                 let text = CppUWideString { rec: ee_uwstring_new_text(text_cstr) };
                 let mut f = [
@@ -989,22 +999,27 @@ pub(crate) unsafe fn make_shell(
                     if m.flag_c { 1.0 } else { 0.0 },
                 ];
                 ee_ui_button_call(
-                    (*ctl).rust,
+                    &btn,
                     EeUiButtonCall::RadioInit,
                     &text as *const CppUWideString as isize,
                     m.font,
                     f.as_mut_ptr(),
                 );
+                (*ctl).rust = Some(btn);
                 ee_uwstring_delete(text.rec);
                 finish_shell(addr_of_mut!((*ctl).head), addr_of_mut!((*ctl).shell), base, kind, args);
                 ctl.cast()
             }
             SH_CHECK => {
-                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustShellPtr<EeUiButton>>()));
+                let ctl = Box::into_raw(Box::new(RustShellObj::<EeUiButton> {
+                    head: core::mem::zeroed(),
+                    rust: None,
+                    shell: core::mem::zeroed(),
+                }));
                 let chk_off = manager_bitmap(form, 11);
                 let chk_down = manager_bitmap(form, 12);
                 let box_rect = ee_ui_button_box_rect(rect, m.flag_a);
-                init_head::<RustShellPtr<EeUiButton>>(
+                init_head::<RustShellObj<EeUiButton>>(
                     ctl.cast(),
                     addr_of_mut!((*ctl).head),
                     UIControlType::kControlTypeButton,
@@ -1015,24 +1030,29 @@ pub(crate) unsafe fn make_shell(
                     m.border,
                     1,
                 );
-                (*ctl).rust = ee_ui_button_new(ctl.cast(), Some(ee_ui_button_host), chk_off, ptr::null_mut(), chk_down);
+                let btn = ee_ui_button_new(ctl.cast(), Some(ee_ui_button_host), chk_off, ptr::null_mut(), chk_down);
                 (*ctl).head.fields.mControlKind = EeUiControlKind::CheckBox;
                 let text = CppUWideString { rec: ee_uwstring_new_text(text_cstr) };
                 let mut f = [rect.height(), if m.flag_a { 1.0 } else { 0.0 }, 0.0, 0.0];
                 ee_ui_button_call(
-                    (*ctl).rust,
+                    &btn,
                     EeUiButtonCall::CheckInit,
                     &text as *const CppUWideString as isize,
                     m.font,
                     f.as_mut_ptr(),
                 );
+                (*ctl).rust = Some(btn);
                 ee_uwstring_delete(text.rec);
                 finish_shell(addr_of_mut!((*ctl).head), addr_of_mut!((*ctl).shell), base, kind, args);
                 ctl.cast()
             }
             SH_COMBO => {
-                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustShellPtr<EeUiCombo>>()));
-                init_head::<RustShellPtr<EeUiCombo>>(
+                let ctl = Box::into_raw(Box::new(RustShellObj::<EeUiCombo> {
+                    head: core::mem::zeroed(),
+                    rust: None,
+                    shell: core::mem::zeroed(),
+                }));
+                init_head::<RustShellObj<EeUiCombo>>(
                     ctl.cast(),
                     addr_of_mut!((*ctl).head),
                     UIControlType::kControlTypeComboBox,
@@ -1045,7 +1065,7 @@ pub(crate) unsafe fn make_shell(
                 );
                 (*ctl).head.fields.mControlKind = EeUiControlKind::ComboBox;
                 let vec = CppWideVec::from_raw(lines, line_count as usize);
-                ee_ui_combo_construct(
+                (*ctl).rust = ee_ui_combo_construct(
                     ctl.cast(),
                     m.style as c_ulong,
                     (&vec as *const CppWideVec).cast(),
@@ -1078,8 +1098,12 @@ pub(crate) unsafe fn make_shell(
                 ctl.cast()
             }
             SH_EDIT => {
-                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustShellPtr<EeUiEdit>>()));
-                init_head::<RustShellPtr<EeUiEdit>>(
+                let ctl = Box::into_raw(Box::new(RustShellObj::<EeUiEdit> {
+                    head: core::mem::zeroed(),
+                    rust: None,
+                    shell: core::mem::zeroed(),
+                }));
+                init_head::<RustShellObj<EeUiEdit>>(
                     ctl.cast(),
                     addr_of_mut!((*ctl).head),
                     UIControlType::kControlTypeEditBox,
@@ -1090,21 +1114,25 @@ pub(crate) unsafe fn make_shell(
                     m.border,
                     0,
                 );
-                (*ctl).rust = ee_ui_edit_new(
+                (*ctl).rust = Some(ee_ui_edit_new(
                     ctl.cast(),
                     Some(ee_ui_edit_host),
                     font,
                     m.max_chars as c_ulong,
                     ee_ui_edit_flags(m.flag_a, m.flag_b, m.flag_c),
                     m.border,
-                );
+                ));
                 (*ctl).head.fields.mControlKind = EeUiControlKind::EditBox;
                 finish_shell(addr_of_mut!((*ctl).head), addr_of_mut!((*ctl).shell), base, kind, args);
                 ctl.cast()
             }
             SH_SLIDER => {
-                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustShellPtr<EeUiSlider>>()));
-                init_head::<RustShellPtr<EeUiSlider>>(
+                let ctl = Box::into_raw(Box::new(RustShellObj::<EeUiSlider> {
+                    head: core::mem::zeroed(),
+                    rust: None,
+                    shell: core::mem::zeroed(),
+                }));
+                init_head::<RustShellObj<EeUiSlider>>(
                     ctl.cast(),
                     addr_of_mut!((*ctl).head),
                     UIControlType::kControlTypeSlider,
@@ -1116,7 +1144,7 @@ pub(crate) unsafe fn make_shell(
                     0,
                 );
                 (*ctl).head.fields.mControlKind = EeUiControlKind::Slider;
-                (*ctl).rust = ee_ui_slider_new(ctl.cast(), Some(ee_ui_slider_host), m.style as c_ulong);
+                (*ctl).rust = Some(ee_ui_slider_new(ctl.cast(), Some(ee_ui_slider_host), m.style as c_ulong));
                 finish_shell(addr_of_mut!((*ctl).head), addr_of_mut!((*ctl).shell), base, kind, args);
                 ctl.cast()
             }
@@ -1198,7 +1226,7 @@ pub(crate) fn dlg_new_button(dialog: usize, kind: u32, index: u32) -> usize {
 /// `new EEUIShellList(EE_SCREENS_SK_ERROR_LOG, {}, table.id, {}, table.font, false, kScratchUMRect, form, table.index, 0)`.
 pub(crate) fn ct_new_error_log(table: usize, form: usize) -> usize {
     // SAFETY: live `UIControlsTable`
-    let d = unsafe { table_data(table) };
+    let d = table_data(table);
     let mut m = EeUiTableMake::of(
         EeUiTableKind::ListBox,
         d.fields.id as c_ulong,
@@ -1215,7 +1243,7 @@ pub(crate) fn ct_new_error_log(table: usize, form: usize) -> usize {
 /// `new EEUIShellButton(EE_SCREENS_SK_SAVED_GROUP, {}, table.id, NULL, NULL, NULL, kScratchUMRect, form, table.index, 0)`.
 pub(crate) fn ct_new_saved_group(table: usize, form: usize) -> usize {
     // SAFETY: live `UIControlsTable`
-    let d = unsafe { table_data(table) };
+    let d = table_data(table);
     let m = EeUiTableMake::of(
         EeUiTableKind::Button,
         d.fields.id as c_ulong,
@@ -1231,7 +1259,7 @@ pub(crate) fn ct_new_saved_group(table: usize, form: usize) -> usize {
 /// `new EEUIShellControl(EE_SCREENS_SK_ICON_BAR, {}, table.id, kScratchUMRect, form, table.index, 0)`.
 pub(crate) fn sf_icon_bar_new(table: usize, form: usize) -> usize {
     // SAFETY: live `UIControlsTable`
-    let d = unsafe { table_data(table) };
+    let d = table_data(table);
     let m = EeUiTableMake::of(
         EeUiTableKind::Button,
         d.fields.id as c_ulong,
@@ -1247,7 +1275,7 @@ pub(crate) fn sf_icon_bar_new(table: usize, form: usize) -> usize {
 /// `new EEUIShellControl(EE_SCREENS_SK_CHAT_LINE, {opacity_bits}, table.id, kScratchUMRect, form, table.index, table.border)`.
 pub(crate) fn sf_chat_line_new(table: usize, form: usize, opacity_bits: i64) -> usize {
     // SAFETY: live `UIControlsTable`
-    let d = unsafe { table_data(table) };
+    let d = table_data(table);
     let m = EeUiTableMake::of(
         EeUiTableKind::Button,
         d.fields.id as c_ulong,
@@ -1275,8 +1303,7 @@ pub fn ee_screenscpp_event_new(code: u32) -> *mut c_void {
 
 pub(crate) fn slider_event_new(form: usize, label: u32) -> usize {
     let ctl = direct::form_call(form as Cpp, EeUiFormCall::Control, label as isize, 0) as *mut c_void;
-    let sc = ee_ui::slider_change::ee_ui_slider_change_new(ctl, 1.0, 0) as usize;
-    ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::SliderChange, sc, 0, 0) as usize
+    ee_ui::slider_change::slider_change_event_new(ctl, 1.0, 0) as usize
 }
 
 pub(crate) fn um_new_cancel(form: usize) -> usize {
@@ -1371,12 +1398,14 @@ pub(crate) unsafe fn drop_form(form: *mut c_void) {
     if form.is_null() {
         return;
     }
-    // SAFETY: every Rust-allocated form begins with `rust: *mut EeUiForm`
+    // SAFETY: every Rust-allocated form begins with `rust: Option<FormRef>`
     unsafe {
-        let rust = *(form as *const *mut EeUiForm);
-        let kind = ee_ui_form_kind(rust);
+        let rust = direct::form(form);
+        let kind = rust.as_ref().map_or(EeUiFormKind::Plain, |r| ee_ui_form_kind(r));
         ee_ui_form_virtual(form, EeUiFormSlot::Destroy, 0, 0, ptr::null_mut());
-        ee_ui_form_free(rust);
+        if let Some(r) = rust {
+            ee_ui_form_free(&r);
+        }
         match kind {
             EeUiFormKind::Plain => drop(Box::from_raw(form as *mut RustPlainForm)),
             EeUiFormKind::Shell => drop(Box::from_raw(form as *mut RustShellForm)),
@@ -1397,11 +1426,16 @@ pub(crate) unsafe fn drop_form(form: *mut c_void) {
 
 /// Allocates a `UIForm` (`new UIForm(manager, *data, true)`).
 pub(crate) fn um_base_create_form(manager: usize, data: usize) -> usize {
-    let form = Box::into_raw(Box::new(RustPlainForm { rust: ptr::null_mut() }));
+    let form = Box::into_raw(Box::new(RustPlainForm { rust: None }));
     // SAFETY: `manager` and `data` are live pointers from `UIManager::CreateForm`
     unsafe {
-        (*form).rust =
-            ee_ui_form_new_db(form.cast(), Some(ee_ui_form_host), manager as *mut c_void, data as *const c_void, true);
+        (*form).rust = Some(ee_ui_form_new_db(
+            form.cast(),
+            Some(ee_ui_form_host),
+            manager as *mut c_void,
+            data as *const c_void,
+            true,
+        ));
     }
     form as usize
 }
@@ -1419,13 +1453,11 @@ pub(crate) unsafe fn make_shell_form(
     id: c_ulong,
     gdi: bool,
 ) -> *mut c_void {
-    let form = Box::into_raw(Box::new(RustShellForm {
-        rust: ptr::null_mut(),
-        shell: RustShellData { state: ptr::null_mut(), over: 0 },
-    }));
+    let form =
+        Box::into_raw(Box::new(RustShellForm { rust: None, shell: RustShellData { state: ptr::null_mut(), over: 0 } }));
     // SAFETY: `form` is freshly allocated and `manager` is live
     unsafe {
-        (*form).rust = ee_ui_form_new(form.cast(), Some(ee_ui_form_host), controls, groups, manager, id, gdi);
+        let rust = ee_ui_form_new(form.cast(), Some(ee_ui_form_host), controls, groups, manager, id, gdi);
         ee_screens_shell_make(
             addr_of_mut!((*form).shell.state),
             addr_of_mut!((*form).shell.over),
@@ -1434,7 +1466,8 @@ pub(crate) unsafe fn make_shell_form(
             args.as_ptr(),
             args.len() as u32,
         );
-        ee_ui_form_set_kind((*form).rust, EeUiFormKind::Shell);
+        ee_ui_form_set_kind(&rust, EeUiFormKind::Shell);
+        (*form).rust = Some(rust);
     }
     form.cast()
 }
@@ -1444,7 +1477,7 @@ pub(crate) fn um_new_main_game(manager: usize, data: usize) -> usize {
     // SAFETY: zeroed fields/objects match C++ value-initialization; strings initialized via `ee_uwstring_new`
     let form = Box::into_raw(Box::new(unsafe {
         RustMainGameForm {
-            rust: ptr::null_mut(),
+            rust: None,
             fields: core::mem::zeroed(),
             objects: core::mem::zeroed(),
             strings: core::array::from_fn(|_| EeUWideStringObj { rec: ee_uwstring_new() }),
@@ -1452,8 +1485,9 @@ pub(crate) fn um_new_main_game(manager: usize, data: usize) -> usize {
     }));
     // SAFETY: `form`, `manager`, and `data` are live
     unsafe {
-        (*form).rust =
+        let rust =
             ee_ui_form_new_db(form.cast(), Some(ee_ui_form_host), manager as *mut c_void, data as *const c_void, true);
+        (*form).rust = Some(rust.clone());
         (*form).objects.mBuildWall = crate::screens::placement_ffi::ee_screens_wall_new(false);
         (*form).objects.mBuildGate = crate::screens::placement_ffi::ee_screens_gate_new(false);
         let wide = || EeUWideStringObj { rec: ee_uwstring_new() };
@@ -1468,7 +1502,7 @@ pub(crate) fn um_new_main_game(manager: usize, data: usize) -> usize {
         call.text.free();
         call.name.free();
         call.chat.free();
-        ee_ui_form_set_kind((*form).rust, EeUiFormKind::MainGame);
+        ee_ui_form_set_kind(&rust, EeUiFormKind::MainGame);
     }
     form as usize
 }
@@ -1477,12 +1511,12 @@ pub(crate) fn um_new_main_game(manager: usize, data: usize) -> usize {
 pub(crate) fn um_new_editor(manager: usize) {
     // SAFETY: zeroed civ fields are initialized by `ee_gamecpp_civ_init`
     let form = Box::into_raw(Box::new(unsafe {
-        RustScenarioEditorForm { rust: ptr::null_mut(), civ: core::mem::zeroed(), se_rust: ptr::null_mut() }
+        RustScenarioEditorForm { rust: None, civ: core::mem::zeroed(), se_rust: ptr::null_mut() }
     }));
     // SAFETY: `form` and `manager` are live
     unsafe {
         (*form).civ.mName = EeUWideStringObj { rec: ee_uwstring_new() };
-        (*form).rust = ee_ui_form_new(
+        let rust = ee_ui_form_new(
             form.cast(),
             Some(ee_ui_form_host),
             1000,
@@ -1491,9 +1525,10 @@ pub(crate) fn um_new_editor(manager: usize) {
             u32::MAX as c_ulong,
             true,
         );
+        (*form).rust = Some(rust.clone());
         crate::civilization::ee_gamecpp_civ_init(addr_of_mut!((*form).civ).cast());
         crate::screens::editor_form_ffi::ee_screens_sefm_construct(form.cast(), addr_of_mut!((*form).se_rust));
-        ee_ui_form_set_kind((*form).rust, EeUiFormKind::ScenarioEditor);
+        ee_ui_form_set_kind(&rust, EeUiFormKind::ScenarioEditor);
         (*(manager as *mut RustUiManager)).fields.mScenarioEditorForm = form.cast();
     }
 }
@@ -1512,15 +1547,15 @@ pub(crate) fn um_delete_editor(manager: usize) {
 /// `rast` is the live `GERasterizer*`.
 pub(crate) unsafe fn ui_manager_new(rast: *mut c_void, surfaces: c_ulong, screen: c_ulong) -> *mut c_void {
     // SAFETY: zeroed fields are initialized by `ee_screens_ui_manager_new`
-    let mgr = Box::into_raw(Box::new(unsafe { RustUiManager { fields: core::mem::zeroed(), rust: ptr::null_mut() } }));
+    let mgr = Box::into_raw(Box::new(unsafe { RustUiManager { fields: core::mem::zeroed(), rust: None } }));
     // SAFETY: globals (`gSoundManager`, `gTexturePixelDepth`, `gResource`) and `rast` are live
     unsafe {
         let sound = *ptr::addr_of!(crate::gamecpp::globals::gSoundManager);
         let depth = *(crate::gamecpp::global_objects::gTexturePixelDepth.0 as *const c_ulong);
         let res = *ptr::addr_of!(crate::gamecpp::globals::gResource);
-        (*mgr).rust =
-            ee_ui_manager_new(mgr.cast(), Some(ee_ui_manager_host), rast, sound, surfaces, depth, res, screen);
-        ee_ui_manager_start((*mgr).rust);
+        let rust = ee_ui_manager_new(mgr.cast(), Some(ee_ui_manager_host), rast, sound, surfaces, depth, res, screen);
+        (*mgr).rust = Some(rust.clone());
+        ee_ui_manager_start(&rust);
         crate::screens::ui_manager_ffi::ee_screens_ui_manager_new(addr_of_mut!((*mgr).fields));
     }
     mgr.cast()
@@ -1539,7 +1574,9 @@ pub(crate) unsafe fn ui_manager_delete(mgr: *mut c_void) {
         let m = mgr as *mut RustUiManager;
         drop_form((*m).fields.mScenarioEditorForm);
         crate::screens::ui_objects::ee_screens_ui_manager_fields_drop(&mut *addr_of_mut!((*m).fields));
-        ee_ui_manager_destroy((*m).rust);
+        if let Some(rust) = (*m).rust.take() {
+            ee_ui_manager_destroy(&rust);
+        }
         drop(Box::from_raw(m));
     }
 }
@@ -1547,7 +1584,7 @@ pub(crate) unsafe fn ui_manager_delete(mgr: *mut c_void) {
 /// Allocates an `EECBUIListBox` directly in Rust (`UILBString` with `EeUiListKind::CivBuilder` + `ee_screens_cbb_construct`).
 pub(crate) fn ct_new_cb_list_box(table: usize, form: usize) -> usize {
     // SAFETY: live `UIControlsTable` and scratch strings vector
-    let d = unsafe { table_data(table) };
+    let d = table_data(table);
     let strings = crate::screens::ui15a_direct::um_strings_slot() as *const CppWideVec;
     let rect = scratch_um_rect();
     let lb = Box::into_raw(Box::new(unsafe { core::mem::zeroed::<RustLBString>() }));

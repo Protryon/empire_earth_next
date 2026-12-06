@@ -308,10 +308,9 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
             // a: the map tab's group
             #[cfg(not(test))]
             // SAFETY: the editor's live group (its tab is the map tab)
-            {
-                let tab = crate::screens::editor_groups_ffi::ee_screens_segr_tab(a as usize as *const _);
+            if let Some(tab) = crate::screens::editor_groups_ffi::map_tab(a as usize) {
                 crate::screens::editor_map_ffi::ee_screens_semp_call(
-                    tab as *const _,
+                    &tab,
                     crate::screens::editor_map::EE_SCREENS_SEMP_CREATE_MAP,
                     0,
                 );

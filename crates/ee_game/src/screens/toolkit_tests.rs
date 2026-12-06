@@ -85,8 +85,7 @@ fn a_registered_form_answers_its_music_and_keyboard() {
     assert_eq!(text(cpp, EE_SCREENS_TEXT_MUSIC_FILE, 0), Some(b"menu.mp3".to_vec()));
     assert_eq!(op(cpp, null_mut(), EE_SCREENS_OP_CH_KEYBOARD_CAPTURED, 0, 0, 0), Some(0));
     assert_eq!(op(cpp, null_mut(), EE_SCREENS_OP_CONTROL_ID, 1, 0, 0), Some(0));
-    // SAFETY: made above, not used again
-    unsafe { ee_ui_form_free(form) };
+    ee_ui_form_free(&form);
     assert_eq!(text(cpp, EE_SCREENS_TEXT_MUSIC_FILE, 0), Some(Vec::new()));
 }
 
@@ -205,7 +204,6 @@ fn the_list_ops_reach_the_list_s_lines() {
     // not a list: nothing
     assert_eq!(direct::list_line(p(0x6800), 0), None);
     assert_eq!(list_selection(p(0x6800)), None);
-    // SAFETY: made above
-    unsafe { ee_ui::listobj::ee_ui_list_free(list) };
+    ee_ui::listobj::ee_ui_list_free(&list);
     assert_eq!(list_selection(cpp), None);
 }

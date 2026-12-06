@@ -1082,9 +1082,10 @@ pub(crate) fn hud_op(ctl: Cpp, op: u32, a: i64, f: &[f32]) -> Option<i64> {
                 with_rec!(ctl as usize, CommandUnits, crate::screens::hud_fields::EeScreensCommandUnitsObjects, |r| r
                     .mRotateAction
                     as usize);
-            let sew = with_rec!(act, Action, crate::screens::game_actions::EeScreensGaFields, |r| r.mAction);
-            // SAFETY: live editor rotation action
-            crate::screens::editor_whole_ffi::ee_screens_sew_rotate(sew, f[0]);
+            let sew = with_rec!(act, Action, crate::screens::game_actions::EeScreensGaFields, |r| r.mAction.clone());
+            if let Some(sew) = sew {
+                crate::screens::editor_whole_ffi::ee_screens_sew_rotate(&sew, f[0]);
+            }
             0
         }
         EE_SCREENS_CU_DELETE => {
@@ -1256,7 +1257,7 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
                 );
                 let fields = rec::<crate::screens::game_actions::EeScreensGaFields>(p as usize, Rec::Action);
                 (*fields).mPaint =
-                    crate::screens::editor_actions_ffi::ee_screens_sea_paint_new(a as u32, b as i8 as i32, 0);
+                    Some(crate::screens::editor_actions_ffi::ee_screens_sea_paint_new(a as u32, b as i8 as i32, 0));
                 p as i64
             }
         }
@@ -1393,15 +1394,7 @@ fn shell_text(control: usize, which: u32) -> *mut ee_render::ge::smallobj::EeGeT
                 direct::button_call(c, B::Text, 0, 0).unwrap_or(0) as usize
             }
         }
-        K::ShellCombo => {
-            let combo = direct::find(direct::Kind::Combo, c) as *const ee_ui::comboobj::EeUiCombo;
-            if combo.is_null() {
-                0
-            } else {
-                // SAFETY: live combo box
-                unsafe { ee_ui::comboobj::ee_ui_combo_ge_text(combo) as usize }
-            }
-        }
+        K::ShellCombo => direct::combo_ge_text(c) as usize,
         K::ShellList => direct::list(c).map_or(0, |list| list.text(0)),
         K::ShellEdit => direct::edit_call(c, ee_ui::editobj::EeUiEditCall::Text, 0, 0).unwrap_or(0) as usize,
         _ => 0,
@@ -1478,9 +1471,8 @@ pub(crate) fn sh_editor_player(selection: EeScreensShimULongOut) {
             se_rust(),
             crate::screens::editor_form::EE_SCREENS_SEFM_PLAYER_COMBO,
         ) as Cpp;
-        let combo = direct::find(direct::Kind::Combo, combo_cpp) as *const ee_ui::comboobj::EeUiCombo;
-        if !combo.is_null() {
-            ee_ui::comboobj::ee_ui_combo_current_selection(combo, selection.0);
+        if direct::is(direct::Kind::Combo, combo_cpp) {
+            direct::combo_current_selection(combo_cpp, selection.0);
         }
     }
 }
@@ -1626,10 +1618,12 @@ pub(crate) fn table_create_bitmap(
     rect: &ee_base::math::types::GeRectangle,
     pressed: bool,
 ) -> usize {
-    // SAFETY: live `UIControlsTable` (its sole member is `URust<EeUiControlsTable>`)
+    let Some(rust) = direct::table(table as Cpp) else {
+        return 0;
+    };
+    let d = ee_ui::tableobj::ee_ui_controls_table_data(&rust);
+    // SAFETY: `rust` is a live `TableRef`, so `d.names` pointers remain valid for this call
     unsafe {
-        let rust = *(table as *const *const ee_ui::tableobj::EeUiControlsTable);
-        let d = &*ee_ui::tableobj::ee_ui_controls_table_data(rust);
         let (name_cstr, alpha, tex_rect) = if pressed {
             (d.names[1], d.fields.pressed_has_alpha, &d.pressed_rect)
         } else {
@@ -2406,12 +2400,11 @@ pub(crate) fn mff_error_set(form: usize, index: u32, text: usize) {
 pub(crate) fn mf_log_line(call: usize, index: i64) {
     let form = fc(call).o.mForm;
     let ctl = direct::control(form, crate::screens::main_form::EE_SCREENS_MF_CTL_ERROR_LOG as c_ulong);
-    let list = direct::find(direct::Kind::List, ctl) as *const ee_ui::listobj::EeUiList;
-    if !list.is_null() {
+    if let Some(list) = direct::list(ctl) {
         let strings = rec::<EeUWideStringObj>(form as usize, Rec::MainFormStrings);
         // SAFETY: live error log list box and form error strings
         unsafe {
-            let dst = ee_ui::listobj::ee_ui_list_line(list, 0, index as c_ulong as usize) as *mut EeUWideStringObj;
+            let dst = ee_ui::listobj::ee_ui_list_line(&list, 0, index as c_ulong as usize) as *mut EeUWideStringObj;
             if !dst.is_null() {
                 ee_uwstring_assign((*dst).rec, (*strings.add(index as usize)).rec);
             }
@@ -3456,12 +3449,10 @@ pub(crate) fn uh_in_game_form() -> bool {
     if form.is_null() {
         return false;
     }
-    let rust = direct::find(direct::Kind::Form, form) as *const ee_ui::formobj::EeUiForm;
-    if rust.is_null() {
+    let Some(rust) = direct::form(form) else {
         return false;
-    }
-    // SAFETY: live form's Rust state
-    let kind = unsafe { ee_ui::formobj::ee_ui_form_kind(rust) };
+    };
+    let kind = ee_ui::formobj::ee_ui_form_kind(&rust);
     matches!(kind, ee_ui::formobj::EeUiFormKind::MainGame | ee_ui::formobj::EeUiFormKind::ScenarioEditor)
 }
 
@@ -3470,28 +3461,30 @@ pub(crate) fn ct_layout_rectangle(table: usize, form: usize) {
     let exclusive = direct::form_call(form as Cpp, ee_ui::formobj::EeUiFormCall::UseExclusiveCoords, 0, 0) != 0;
     let parent = plain::<ee_ui::rect::UiRect>(S::kScratchUMParent);
     let out = plain::<ee_ui::rect::UiRect>(S::kScratchUMRect);
-    // SAFETY: live UIControlsTable and scratch rectangles
-    unsafe {
-        let rust = *(table as *const *const ee_ui::tableobj::EeUiControlsTable);
-        let d = ee_ui::tableobj::ee_ui_controls_table_data(rust);
-        let rect = (*d).layout.calculate(&parent.read(), exclusive);
-        out.write(rect);
+    if let Some(rust) = direct::table(table as Cpp) {
+        let d = ee_ui::tableobj::ee_ui_controls_table_data(&rust);
+        // SAFETY: scratch rectangles
+        unsafe {
+            let rect = d.layout.calculate(&parent.read(), exclusive);
+            out.write(rect);
+        }
     }
 }
 
 /// `UMCT(table).SetupFont(manager, kScratchUMRect, true)`.
 pub(crate) fn ct_setup_font(manager: usize, table: usize) {
     let rect = plain::<f32>(S::kScratchUMRect);
-    // SAFETY: live UIControlsTable and scratch rectangle (`mBottom` is at offset 0)
-    unsafe {
-        let rust = *(table as *const *mut ee_ui::tableobj::EeUiControlsTable);
-        ee_ui::tableobj::ee_ui_controls_table_call(
-            rust,
-            ee_ui::tableobj::EeUiTableCall::SetupFont,
-            manager as isize,
-            1,
-            rect,
-        );
+    if let Some(rust) = direct::table(table as Cpp) {
+        // SAFETY: live UIControlsTable and scratch rectangle (`mBottom` is at offset 0)
+        unsafe {
+            ee_ui::tableobj::ee_ui_controls_table_call(
+                &rust,
+                ee_ui::tableobj::EeUiTableCall::SetupFont,
+                manager as isize,
+                1,
+                rect,
+            );
+        }
     }
 }
 
@@ -3513,38 +3506,44 @@ pub(crate) fn ct_pressed_bitmap(table: usize, form: usize) -> usize {
 
 /// `reinterpret_cast<UIGraph*>(graph)->SetFont(UMCT(table).GetFont())`.
 pub(crate) fn ct_graph_font(graph: usize, table: usize) {
-    // SAFETY: live UIControlsTable and UIGraph
-    unsafe {
-        let t_rust = *(table as *const *const ee_ui::tableobj::EeUiControlsTable);
-        let font = (*ee_ui::tableobj::ee_ui_controls_table_data(t_rust)).font;
-        let g_rust = direct::find(direct::Kind::Graph, graph as Cpp) as *mut ee_ui::graphobj::EeUiGraph;
-        ee_ui::graphobj::ee_ui_graph_call(
-            g_rust,
-            ee_ui::graphobj::EeUiGraphCall::SetFont,
-            font as isize,
-            0,
-            0,
-            core::ptr::null_mut(),
-        );
+    let Some(t_rust) = direct::table(table as Cpp) else {
+        return;
+    };
+    let font = ee_ui::tableobj::ee_ui_controls_table_data(&t_rust).font;
+    if let Some(g_rust) = direct::get_ref::<ee_ui::graphobj::EeUiGraph>(direct::Kind::Graph, graph as Cpp) {
+        // SAFETY: live UIGraph
+        unsafe {
+            ee_ui::graphobj::ee_ui_graph_call(
+                &g_rust,
+                ee_ui::graphobj::EeUiGraphCall::SetFont,
+                font as isize,
+                0,
+                0,
+                core::ptr::null_mut(),
+            );
+        }
     }
 }
 
 /// `reinterpret_cast<UIGraph*>(graph)->SetFontColor(UMCT(table).GetTextForeground())`.
 pub(crate) fn ct_graph_font_color(graph: usize, table: usize) {
-    // SAFETY: live UIControlsTable and UIGraph
-    unsafe {
-        let t_rust = *(table as *const *const ee_ui::tableobj::EeUiControlsTable);
-        let c = (*ee_ui::tableobj::ee_ui_controls_table_data(t_rust)).text_foreground;
-        let mut f = [c.red, c.green, c.blue, 0.0];
-        let g_rust = direct::find(direct::Kind::Graph, graph as Cpp) as *mut ee_ui::graphobj::EeUiGraph;
-        ee_ui::graphobj::ee_ui_graph_call(
-            g_rust,
-            ee_ui::graphobj::EeUiGraphCall::SetFontColor,
-            0,
-            0,
-            0,
-            f.as_mut_ptr(),
-        );
+    let Some(t_rust) = direct::table(table as Cpp) else {
+        return;
+    };
+    let c = ee_ui::tableobj::ee_ui_controls_table_data(&t_rust).text_foreground;
+    let mut f = [c.red, c.green, c.blue, 0.0];
+    if let Some(g_rust) = direct::get_ref::<ee_ui::graphobj::EeUiGraph>(direct::Kind::Graph, graph as Cpp) {
+        // SAFETY: live UIGraph
+        unsafe {
+            ee_ui::graphobj::ee_ui_graph_call(
+                &g_rust,
+                ee_ui::graphobj::EeUiGraphCall::SetFontColor,
+                0,
+                0,
+                0,
+                f.as_mut_ptr(),
+            );
+        }
     }
 }
 
@@ -3970,10 +3969,12 @@ pub(crate) fn mg_hot_key_copy(group: usize, key: usize) -> usize {
 
 /// `new UIGraph(table.id, kScratchUMRect, form, table.index, table.border, PostGame, ee_screens_pgs_format)`.
 pub(crate) fn ct_new_pgs_graph(table: usize, form: usize) -> usize {
-    // SAFETY: live UIControlsTable and kScratchUMRect
+    let Some(rust) = direct::table(table as Cpp) else {
+        return 0;
+    };
+    let d = ee_ui::tableobj::ee_ui_controls_table_data(&rust);
+    // SAFETY: live kScratchUMRect
     unsafe {
-        let rust = *(table as *const *const ee_ui::tableobj::EeUiControlsTable);
-        let d = &*ee_ui::tableobj::ee_ui_controls_table_data(rust);
         let rect = *plain::<ee_ui::rect::UiRect>(S::kScratchUMRect);
         ee_ui::lle_make::make_graph(
             d.fields.id as core::ffi::c_ulong,

@@ -11,9 +11,8 @@
 //! The arithmetic is round 1's (`slider.rs`, pinned by its golden); this object is its [`SliderHost`].
 
 use core::ffi::{c_long, c_ulong, c_void};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
-use crate::handles::HandleTable;
 use crate::obj::{read_buf, rect_buf, write_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::{UiPoint, UiRect};
 use crate::slider::{self, SliderFields, SliderHost};
@@ -80,7 +79,8 @@ pub struct EeUiSlider {
     f: Mutex<SliderFields>,
 }
 
-static SLIDERS: HandleTable<EeUiSlider> = HandleTable::new();
+/// Typed shared reference to a [`EeUiSlider`].
+pub type SliderRef = Arc<EeUiSlider>;
 
 /// The slider as round 1's arithmetic sees it: the record copied in and out around every op.
 struct H<'a>(&'a EeUiSlider);
@@ -259,46 +259,32 @@ impl EeUiSlider {
 // ---- the C ABI
 
 /// A new Rust slider for the C++ `slider` (its `UIControl` part constructed), its calls out through `host`.
-pub extern "C" fn ee_ui_slider_new(slider: *mut c_void, host: EeUiHostFn, style: c_ulong) -> *mut EeUiSlider {
-    crate::direct::made(
+pub fn ee_ui_slider_new(slider: *mut c_void, host: EeUiHostFn, style: c_ulong) -> SliderRef {
+    crate::direct::made_ref(
         crate::direct::Kind::Slider,
         slider,
-        SLIDERS.insert(EeUiSlider::new(Host::new(slider, host), style)),
+        Arc::new(EeUiSlider::new(Host::new(slider, host), style)),
     )
 }
 
-/// The destructor: releases the thumb bitmap and frees the object.
-pub fn ee_ui_slider_free(slider: *mut EeUiSlider) {
-    crate::direct::forget(crate::direct::Kind::Slider, slider as *const core::ffi::c_void);
-    if let Some(s) = SLIDERS.remove(slider) {
-        s.release();
-    }
+/// The destructor: releases the thumb bitmap and unregisters the object.
+pub fn ee_ui_slider_free(slider: &EeUiSlider) {
+    crate::direct::forget_cpp(crate::direct::Kind::Slider, slider.host.obj_ptr());
+    slider.release();
 }
 
 /// One of UISlider's methods ([`EeUiSliderCall`]).
-pub fn ee_ui_slider_call_f(
-    slider: *const EeUiSlider,
-    call: EeUiSliderCall,
-    a: isize,
-    b: isize,
-    f: &mut [f32; 4],
-) -> isize {
-    SLIDERS.get(slider).map_or(0, |s| s.call_f(call, a, b, f))
+pub fn ee_ui_slider_call_f(slider: &EeUiSlider, call: EeUiSliderCall, a: isize, b: isize, f: &mut [f32; 4]) -> isize {
+    slider.call_f(call, a, b, f)
 }
 
 /// One of UISlider's methods ([`EeUiSliderCall`]).
 ///
 /// # Safety
 /// `f` is NULL or four live floats.
-pub unsafe fn ee_ui_slider_call(
-    slider: *const EeUiSlider,
-    call: EeUiSliderCall,
-    a: isize,
-    b: isize,
-    f: *mut f32,
-) -> isize {
+pub unsafe fn ee_ui_slider_call(slider: &EeUiSlider, call: EeUiSliderCall, a: isize, b: isize, f: *mut f32) -> isize {
     // SAFETY: the contract
-    SLIDERS.get(slider).map_or(0, |s| unsafe { s.call(call, a, b, f) })
+    unsafe { slider.call(call, a, b, f) }
 }
 
 #[cfg(test)]

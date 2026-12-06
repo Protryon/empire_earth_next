@@ -624,10 +624,9 @@ pub(crate) fn ui_translated_key(t: usize) {
 /// `gUIManager->ChangeIMECompositionString(UWideString(text), UString(attributes), cursor)`.
 pub(crate) fn ime_composition(t: EeScreensShimText, attributes: EeScreensShimText, cursor: u32) {
     use ee_base::fs::spec::EeFsString;
-    let m = direct::find(direct::Kind::Manager, ui_manager()) as *const ee_ui::managerobj::EeUiManager;
-    if m.is_null() {
+    let Some(m) = direct::manager(ui_manager()) else {
         return;
-    }
+    };
     let mut w = CppWide::from_bytes(text(t));
     let a = direct::c_text(text(attributes));
     let mut s = EeFsString::blank();
@@ -639,7 +638,7 @@ pub(crate) fn ime_composition(t: EeScreensShimText, attributes: EeScreensShimTex
             attributes: &s as *const EeFsString as *const c_void,
             cursor: cursor as c_ulong,
         };
-        ee_ui::managerobj::ee_ui_manager_change_composition(m, &c);
+        ee_ui::managerobj::ee_ui_manager_change_composition(&m, &c);
         s.free();
         w.free();
     }
@@ -865,16 +864,15 @@ pub(crate) fn mf_add_hot_key(
     group: u32,
     always: bool,
 ) {
-    let f = direct::find(direct::Kind::Form, rec_form(rec)) as *const ee_ui::formobj::EeUiForm;
-    if f.is_null() {
+    let Some(f) = direct::form(rec_form(rec)) else {
         return;
-    }
+    };
     let e = |e: usize| e as *mut c_void;
     let u = |v: u32| v as c_ulong;
     // SAFETY: the live form
     unsafe {
         ee_ui::formobj::ee_ui_form_add_hot_key(
-            f,
+            &f,
             u(key),
             u(m1),
             u(m2),
@@ -987,14 +985,9 @@ pub(crate) fn mg_cancel_hidden(group: usize) -> bool {
 
 // ---- a controls table's type, the UI manager's window, a shell's mouse, a sound object's sample
 
-/// `table.GetControlType()` (a `UIControlsTable`: its Rust table's pointer alone).
+/// `table.GetControlType()` (a `UIControlsTable`).
 pub(crate) fn ct_type(table: usize) -> u32 {
-    // SAFETY: a live controls table and its Rust data
-    unsafe {
-        (*ee_ui::tableobj::ee_ui_controls_table_data(*(table as *const *const ee_ui::tableobj::EeUiControlsTable)))
-            .fields
-            .control_type as u32
-    }
+    direct::table(table as Cpp).map_or(0, |t| ee_ui::tableobj::ee_ui_controls_table_data(&t).fields.control_type as u32)
 }
 /// The manager's `GetRasterizer()->GetWindow(GetScreen())`'s width (`height` false) or height.
 fn um_window_size(manager: usize, height: bool) -> u32 {
@@ -1038,11 +1031,10 @@ fn dlg_color(first: u32) -> [f32; 4] {
     [f(first), f(first + 1), f(first + 2), 0.0]
 }
 fn edit_color(edit: usize, call: ee_ui::editobj::EeUiEditCall, first: u32) {
-    let o = direct::find(direct::Kind::Edit, ui(edit)) as *const ee_ui::editobj::EeUiEdit;
-    if !o.is_null() {
+    if let Some(o) = direct::get_ref::<ee_ui::editobj::EeUiEdit>(direct::Kind::Edit, ui(edit)) {
         let mut f = dlg_color(first);
         // SAFETY: a live edit box; four floats
-        unsafe { ee_ui::editobj::ee_ui_edit_call(o, call, 0, 0, 0, 0, f.as_mut_ptr()) };
+        unsafe { ee_ui::editobj::ee_ui_edit_call(&o, call, 0, 0, 0, 0, f.as_mut_ptr()) };
     }
 }
 pub(crate) fn dlg_edit_selected_color(edit: usize) {

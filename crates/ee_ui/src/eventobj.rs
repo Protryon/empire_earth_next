@@ -7,7 +7,9 @@
 //! Every call out is an [`EeUiOp`] on the host `UIEvent::HostOp` (`UIManager.cpp`): on the record (630, 631) or on the
 //! file (the UI database file's ops shared with the background table, 597..600, and the owners' 632, 633).
 
+use core::any::Any;
 use core::ffi::{c_int, c_long, c_ulong, c_void};
+use std::sync::Arc;
 
 use crate::event::{self, DbEvent, EventCountHost, EventsHost};
 use crate::obj::{EeUiHostFn, EeUiOp as Op, Host};
@@ -23,6 +25,15 @@ pub struct EeUiEventFields {
     pub mEventKind: EeUiEventKind,
     /// The class's members (its code and arguments, its Rust object, its count: by the kind).
     pub mEventArgs: [usize; 3],
+    /// Optional typed shared payload owned by the event (e.g. `SliderChangeRef`, `SeeEventRef`).
+    pub payload: Option<Arc<dyn Any + Send + Sync>>,
+}
+
+impl EeUiEventFields {
+    /// Clones the typed payload `T` stored on this event, if present and matching `T`.
+    pub fn payload<T: Any + Send + Sync + 'static>(&self) -> Option<Arc<T>> {
+        self.payload.as_ref()?.clone().downcast::<T>().ok()
+    }
 }
 
 /// A `UIEvent`'s class (LLE/UI round 11: the seven subclasses that only overrode `ProcessEvent` are this kind).
@@ -99,6 +110,17 @@ unsafe extern "C" fn drop_rust_event(object: *mut c_void) {
 
 /// Allocates a `UIEvent` in Rust (`new UIEvent(kind, a, b, c)`). Freed via `UReferenceCounter::Dereference`.
 pub fn event_new(kind: EeUiEventKind, a: usize, b: usize, c: usize) -> *mut c_void {
+    event_new_payload(kind, a, b, c, None)
+}
+
+/// Allocates a `UIEvent` in Rust with an optional typed shared payload.
+pub fn event_new_payload(
+    kind: EeUiEventKind,
+    a: usize,
+    b: usize,
+    c: usize,
+    payload: Option<Arc<dyn Any + Send + Sync>>,
+) -> *mut c_void {
     const _: () = assert!(core::mem::offset_of!(RustEvent, fields) == 16);
     // SAFETY: `drop_rust_event` deletes a `RustEvent`
     let ref_kind = unsafe {
@@ -107,7 +129,7 @@ pub fn event_new(kind: EeUiEventKind, a: usize, b: usize, c: usize) -> *mut c_vo
     Box::into_raw(Box::new(RustEvent {
         kind: ref_kind,
         count: 1,
-        fields: EeUiEventFields { mInitializeCount: 0, mEventKind: kind, mEventArgs: [a, b, c] },
+        fields: EeUiEventFields { mInitializeCount: 0, mEventKind: kind, mEventArgs: [a, b, c], payload },
     })) as *mut c_void
 }
 
@@ -117,7 +139,7 @@ pub fn event_new(kind: EeUiEventKind, a: usize, b: usize, c: usize) -> *mut c_vo
 /// `rec` a live event's record; `form` and `entity` the event's form and control (or NULL).
 pub unsafe fn ee_ui_event_process(rec: *mut EeUiEventFields, form: *mut c_void, entity: *mut c_void) -> c_long {
     // SAFETY: the contract
-    let (kind, args) = unsafe { ((*rec).mEventKind, (*rec).mEventArgs) };
+    let kind = unsafe { (*rec).mEventKind };
     match kind {
         EeUiEventKind::Plain => 0,
         #[cfg(not(test))]
@@ -125,22 +147,20 @@ pub unsafe fn ee_ui_event_process(rec: *mut EeUiEventFields, form: *mut c_void, 
             crate::direct::form_call(form as crate::direct::Cpp, crate::formobj::EeUiFormCall::WheelScroll, 0, 0)
                 as c_long
         }
-        EeUiEventKind::SliderChange => crate::slider_change::ee_ui_slider_change_process(args[0] as *const _, entity),
+        EeUiEventKind::SliderChange => {
+            // SAFETY: the contract
+            unsafe { (*rec).payload::<crate::slider_change::EeUiSliderChange>() }.map_or(0, |sc| sc.process(entity))
+        }
         _ => EVENT_KINDS.get().map_or(0, |f| f(rec, form, entity, false)),
     }
 }
 
 /// `UIEvent`'s destructor part by the kind (the subclasses' members freed).
 pub fn ee_ui_event_drop(rec: &mut EeUiEventFields) {
-    let (kind, args) = (rec.mEventKind, rec.mEventArgs);
-    match kind {
-        EeUiEventKind::SliderChange => crate::slider_change::ee_ui_slider_change_free(args[0] as *mut _),
-        EeUiEventKind::ScenarioEditor => {
-            if let Some(f) = EVENT_KINDS.get() {
-                f(rec, core::ptr::null_mut(), core::ptr::null_mut(), true);
-            }
+    if rec.mEventKind == EeUiEventKind::ScenarioEditor {
+        if let Some(f) = EVENT_KINDS.get() {
+            f(rec, core::ptr::null_mut(), core::ptr::null_mut(), true);
         }
-        _ => {}
     }
 }
 

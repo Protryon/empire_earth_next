@@ -1142,12 +1142,11 @@ pub(crate) fn dlg_button_text_transparent(button: usize) {
 
 /// `list->GetCurrentSelection(*selection)` of the combo box `combo`'s list.
 fn combo_selection(combo: Cpp, selection: crate::screens::game_cpp::EeScreensShimULongOut) -> i32 {
-    let l = direct::find(ee_ui::direct::Kind::List, direct::combo_list(combo)) as *const ee_ui::listobj::EeUiList;
-    if l.is_null() {
+    let Some(l) = direct::list(direct::combo_list(combo)) else {
         return 0;
-    }
+    };
     // SAFETY: a live list box; the out number of the call
-    unsafe { ee_ui::listobj::ee_ui_list_current_selection(l, selection.0) as i32 }
+    unsafe { ee_ui::listobj::ee_ui_list_current_selection(&l, selection.0) as i32 }
 }
 /// The main game form's control `index` (`static_cast<EEUIFMainGame*>(form)->GetControl(index)`).
 fn main_control(form: usize, index: c_ulong) -> Cpp {
@@ -1184,12 +1183,11 @@ fn list_current(list: Cpp, selection: crate::screens::game_cpp::EeScreensShimULo
     if list.is_null() {
         return 0;
     }
-    let l = direct::find(ee_ui::direct::Kind::List, list) as *const ee_ui::listobj::EeUiList;
-    if l.is_null() {
+    let Some(l) = direct::list(list) else {
         return 0;
-    }
+    };
     // SAFETY: a live list box; the out number of the call
-    unsafe { ee_ui::listobj::ee_ui_list_current_selection(l, selection.0) as c_long }
+    unsafe { ee_ui::listobj::ee_ui_list_current_selection(&l, selection.0) as c_long }
 }
 
 /// `GetForm()->GetManager()->AddDirtyRectangle(label->GetRectangle(), GetForm())`.
@@ -1699,9 +1697,9 @@ mod round13 {
         ) as usize
     }
     /// A `UIControlsTable*`'s data (its Rust table's).
-    fn table_data<'a>(table: usize) -> &'a ee_ui::tableobj::EeUiControlsTableData {
-        // SAFETY: a live UIControlsTable (its only member is its Rust table)
-        unsafe { &*ee_ui::tableobj::ee_ui_controls_table_data(cppobj::plain(table)) }
+    fn table_data(table: usize) -> ee_ui::tableobj::EeUiControlsTableData {
+        let rust = ee_ui::direct::table(table as *mut c_void).expect("live UIControlsTable");
+        ee_ui::tableobj::ee_ui_controls_table_data(&rust)
     }
     /// `table->GetFont()`.
     pub(crate) fn sf_table_font(table: usize) -> usize {

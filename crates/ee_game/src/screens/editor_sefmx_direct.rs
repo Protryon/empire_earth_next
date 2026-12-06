@@ -69,9 +69,11 @@ pub(crate) fn radio_check(c: Cpp) {
 /// The base class's once-virtual member `slot` of the form (`UIForm::FormBase`), as the `int32_t` the statement
 /// answers.
 fn form_base(form: Cpp, slot: ee_ui::formobj::EeUiFormSlot) -> i32 {
-    let o = direct::find(direct::Kind::Form, form) as *const ee_ui::formobj::EeUiForm;
+    let Some(o) = direct::form(form) else {
+        return 0;
+    };
     // SAFETY: the live form's Rust object
-    (unsafe { ee_ui::formobj::ee_ui_form_base(o, slot, 0, 0, core::ptr::null_mut()) }) as c_long as i32
+    (unsafe { ee_ui::formobj::ee_ui_form_base(&o, slot, 0, 0, core::ptr::null_mut()) }) as c_long as i32
 }
 
 /// The hot key's event `which` set (`SetDoublePressedEvent` 0, `SetJustPressedEvent` 1, `SetPressedEvent` 2,
@@ -119,9 +121,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             direct::control_set_bg(part, false, [f[0], 0.0, 0.0, 0.0]);
         }
         EE_SCREENS_SEFMX_COMBO_GETEXT => {
-            let o = direct::find(direct::Kind::Combo, c) as *const ee_ui::comboobj::EeUiCombo;
-            // SAFETY: the live combo box
-            return Some(out(i, unsafe { ee_ui::comboobj::ee_ui_combo_ge_text(o) } as usize));
+            return Some(out(i, direct::combo_ge_text(c) as usize));
         }
         EE_SCREENS_SEFMX_LABEL_GETEXT => {
             return Some(out(i, direct::label_call(c, L::Text, 0, 0).unwrap_or(0) as usize));
@@ -489,24 +489,25 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
         }
         EE_SCREENS_SEFMX_HOT_KEY_DELETE => Ffi.hot_key_delete(p[0]),
         EE_SCREENS_SEFMX_FORM_ADD_HOT_KEY_KEYS => {
-            let o = direct::find(direct::Kind::Form, p[1] as Cpp) as *const ee_ui::formobj::EeUiForm;
-            let e = p[0] as *const *mut c_void;
-            // SAFETY: the live form's Rust object; the four events at p0
-            unsafe {
-                ee_ui::formobj::ee_ui_form_add_hot_key(
-                    o,
-                    sefm_key(i[0]),
-                    sefm_key(i[1]),
-                    sefm_key(i[2]),
-                    ee_base::lle_enums::ISKeyCode::kKeyNone as c_ulong,
-                    *e,
-                    *e.add(1),
-                    *e.add(2),
-                    *e.add(3),
-                    i[3] as c_ulong,
-                    false,
-                )
-            };
+            if let Some(o) = direct::form(p[1] as Cpp) {
+                let e = p[0] as *const *mut c_void;
+                // SAFETY: the live form's Rust object; the four events at p0
+                unsafe {
+                    ee_ui::formobj::ee_ui_form_add_hot_key(
+                        &o,
+                        sefm_key(i[0]),
+                        sefm_key(i[1]),
+                        sefm_key(i[2]),
+                        ee_base::lle_enums::ISKeyCode::kKeyNone as c_ulong,
+                        *e,
+                        *e.add(1),
+                        *e.add(2),
+                        *e.add(3),
+                        i[3] as c_ulong,
+                        false,
+                    )
+                };
+            }
         }
         // ---- the keyboard's keys
         EE_SCREENS_SEFMX_KEY_FETCH => {
@@ -614,25 +615,26 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
         }
         EE_SCREENS_SEFMX_DRAW_PANEL => {
             // `UIForm::DrawBackground(p0, GERectangle(f0..f3), GERectangle(0, 0, 256, 256), the rectangle at p2)`
-            let o = direct::find(direct::Kind::Form, p[1] as Cpp) as *const ee_ui::formobj::EeUiForm;
-            let ui = |r: ee_base::math::types::GeRectangle| ee_ui::rect::UiRect {
-                left: r.left,
-                top: r.top,
-                right: r.right,
-                bottom: r.bottom,
-            };
-            // SAFETY: the four floats at p2
-            let tile = ge_rect(unsafe { &*(p[2] as *const [f32; 4]) });
-            // SAFETY: the live form's Rust object; the bitmap
-            unsafe {
-                ee_ui::formobj::ee_ui_form_draw_tiles(
-                    o,
-                    p[0] as *mut c_void,
-                    ui(ge_rect(f)),
-                    ui(ge_rect(&[0.0, 0.0, 256.0, 256.0])),
-                    ui(tile),
-                )
-            };
+            if let Some(o) = direct::form(p[1] as Cpp) {
+                let ui = |r: ee_base::math::types::GeRectangle| ee_ui::rect::UiRect {
+                    left: r.left,
+                    top: r.top,
+                    right: r.right,
+                    bottom: r.bottom,
+                };
+                // SAFETY: the four floats at p2
+                let tile = ge_rect(unsafe { &*(p[2] as *const [f32; 4]) });
+                // SAFETY: the live form's Rust object; the bitmap
+                unsafe {
+                    ee_ui::formobj::ee_ui_form_draw_tiles(
+                        &o,
+                        p[0] as *mut c_void,
+                        ui(ge_rect(f)),
+                        ui(ge_rect(&[0.0, 0.0, 256.0, 256.0])),
+                        ui(tile),
+                    )
+                };
+            }
         }
         EE_SCREENS_SEFMX_SET_RECTANGLE => {
             // the form's `SetRectangle(GERectangle(f0, f1, f2, f3))` (by its kind: a once-virtual member)
@@ -756,8 +758,7 @@ mod sys {
 /// `new EESEERust(kind)`: a Rust event of `kind` with no object, wrapped.
 fn see_new(kind: u32) -> usize {
     let e = crate::screens::editor_whole_ffi::ee_screens_see_new(kind, core::ptr::null_mut());
-    // SAFETY: a new Rust event, owned by the wrapper made
-    unsafe { sys::ee_screenscpp_see_wrap(e as *mut c_void) as usize }
+    sys::ee_screenscpp_see_wrap(e) as usize
 }
 
 /// `EEUIShell::Op(control, op, a)`.
@@ -932,8 +933,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
 /// `new EESEERust(kind, object)`: a Rust event of `kind` on `object`, wrapped.
 pub(crate) fn see_on(kind: u32, object: usize) -> usize {
     let e = crate::screens::editor_whole_ffi::ee_screens_see_new(kind, object as *mut c_void);
-    // SAFETY: a new Rust event, owned by the wrapper made
-    unsafe { sys::ee_screenscpp_see_wrap(e as *mut c_void) as usize }
+    sys::ee_screenscpp_see_wrap(e) as usize
 }
 
 /// The radio button's label (`GetTextLabel()`).

@@ -784,24 +784,19 @@ pub(crate) fn cbh_reset_players_new() -> usize {
     unsafe { crate::gamecpp::game_actions_cpp_host::reset_players_new(&players) }
 }
 
-fn ui_list(list: usize) -> *const ee_ui::listobj::EeUiList {
-    ee_ui::direct::find(ee_ui::direct::Kind::List, list as *const c_void) as *const ee_ui::listobj::EeUiList
-}
-
 fn ge_text(text: usize) -> *mut ee_render::ge::smallobj::EeGeText {
     // SAFETY: live `GEText` (sole member `*mut EeGeText`)
     unsafe { *(text as *const *mut ee_render::ge::smallobj::EeGeText) }
 }
 
 pub(crate) fn cbl_set_line(list: usize, line: u32, text: EeScreensShimText) {
-    let l = ui_list(list);
-    if l.is_null() {
+    let Some(l) = ee_ui::direct::list(list as *mut c_void) else {
         return;
-    }
+    };
     let c = shim_cstr(text);
     // SAFETY: live list and `UWideString` line at `line`
     unsafe {
-        let slot = ee_ui::listobj::ee_ui_list_line(l, 0, line as usize);
+        let slot = ee_ui::listobj::ee_ui_list_line(&l, 0, line as usize);
         if !slot.is_null() {
             ee_base::ustring::ee_uwstring_assign_text(crate::gamecpp::wstr::state(slot as usize), c.as_ptr());
         }

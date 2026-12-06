@@ -44,7 +44,6 @@ pub mod formobj;
 pub mod graph;
 pub mod graphobj;
 pub mod groupobj;
-pub(crate) mod handles;
 pub mod hotkey;
 pub mod hotkeyobj;
 pub mod ids;

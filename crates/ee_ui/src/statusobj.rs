@@ -11,10 +11,9 @@
 //! The arithmetic is round 7's (`status.rs`, pinned by its golden).
 
 use core::ffi::{c_long, c_ulong, c_void};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use crate::draw2d;
-use crate::handles::HandleTable;
 use crate::obj::{read_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::UiRect;
 use crate::status;
@@ -106,7 +105,8 @@ pub struct EeUiStatusBar {
     rh: Rhombi,
 }
 
-static STATUS_BARS: HandleTable<EeUiStatusBar> = HandleTable::new();
+/// Typed shared reference to a [`EeUiStatusBar`].
+pub type StatusBarRef = Arc<EeUiStatusBar>;
 
 const BAR: isize = 0;
 const COPY: isize = 1;
@@ -309,31 +309,29 @@ impl EeUiStatusBar {
 // ---- the C ABI
 
 /// A new Rust status bar for the C++ `bar` (its `UIControl` part constructed with `border`).
-pub extern "C" fn ee_ui_status_bar_new(bar: *mut c_void, host: EeUiHostFn, border: c_ulong) -> *mut EeUiStatusBar {
-    let obj = STATUS_BARS.insert(EeUiStatusBar::new(Host::new(bar, host), border));
-    crate::direct::made(crate::direct::Kind::StatusBar, bar, obj)
+pub fn ee_ui_status_bar_new(bar: *mut c_void, host: EeUiHostFn, border: c_ulong) -> StatusBarRef {
+    crate::direct::made_ref(
+        crate::direct::Kind::StatusBar,
+        bar,
+        Arc::new(EeUiStatusBar::new(Host::new(bar, host), border)),
+    )
 }
 
-/// The destructor: deletes the texts and frees the object.
-pub fn ee_ui_status_bar_free(bar: *mut EeUiStatusBar) {
-    if bar.is_null() {
-        return;
-    }
-    crate::direct::forget(crate::direct::Kind::StatusBar, bar as *const c_void);
-    if let Some(b) = STATUS_BARS.remove(bar) {
-        b.release();
-    }
+/// The destructor: deletes the texts and unregisters the object.
+pub fn ee_ui_status_bar_free(bar: &EeUiStatusBar) {
+    crate::direct::forget_cpp(crate::direct::Kind::StatusBar, bar.host.obj_ptr());
+    bar.release();
 }
 
 /// One of UIStatusBar's methods ([`EeUiStatusBarCall`]).
 pub fn ee_ui_status_bar_call_f(
-    bar: *const EeUiStatusBar,
+    bar: &EeUiStatusBar,
     call: EeUiStatusBarCall,
     a: isize,
     b: isize,
     f: &[f32; 4],
 ) -> isize {
-    STATUS_BARS.get(bar).map_or(0, |o| o.call_f(call, a, b, f))
+    bar.call_f(call, a, b, f)
 }
 
 /// One of UIStatusBar's methods ([`EeUiStatusBarCall`]).
@@ -341,14 +339,14 @@ pub fn ee_ui_status_bar_call_f(
 /// # Safety
 /// `f` is NULL or four live floats.
 pub unsafe fn ee_ui_status_bar_call(
-    bar: *const EeUiStatusBar,
+    bar: &EeUiStatusBar,
     call: EeUiStatusBarCall,
     a: isize,
     b: isize,
     f: *mut f32,
 ) -> isize {
     // SAFETY: the contract
-    STATUS_BARS.get(bar).map_or(0, |o| unsafe { o.call(call, a, b, f) })
+    unsafe { bar.call(call, a, b, f) }
 }
 
 #[cfg(test)]

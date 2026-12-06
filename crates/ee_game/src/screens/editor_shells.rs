@@ -192,11 +192,7 @@ fn set(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
         EE_SCREENS_SEPX_COLOR_EDIT => {
             sepl_color(direct::edit_call(h, ee_ui::editobj::EeUiEditCall::Text, 0, 0).unwrap_or(0), i[0])
         }
-        EE_SCREENS_SEPX_COLOR_COMBO => {
-            let o = direct::find(direct::Kind::Combo, h) as *const ee_ui::comboobj::EeUiCombo;
-            // SAFETY: the live combo box
-            sepl_color(unsafe { ee_ui::comboobj::ee_ui_combo_ge_text(o) } as isize, i[0])
-        }
+        EE_SCREENS_SEPX_COLOR_COMBO => sepl_color(direct::combo_ge_text(h) as isize, i[0]),
         EE_SCREENS_SEPX_COLOR_BUTTON => sepl_color(direct::button_call(h, B::Text, 0, 0).unwrap_or(0), i[0]),
         EE_SCREENS_SEPX_COLOR_CHECK | EE_SCREENS_SEPX_COLOR_RADIO | EE_SCREENS_SEPX_COLOR_TRISTATE => {
             sepl_color(label_text(label()), i[0])
@@ -218,11 +214,12 @@ fn set(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
             direct::slider_call(h, S::SetCurrentRangeValue, i[0] as c_long as isize, 0);
         }
         EE_SCREENS_SEPX_LIST_SCROLL_BG => {
-            let l = direct::find(direct::Kind::List, h) as *const ee_ui::listobj::EeUiList;
-            let mut v = [f[0], 0.0, 0.0, 0.0];
-            let call = ee_ui::listobj::EeUiListCall::SetScrollBarBgOpacity;
-            // SAFETY: the live list box
-            unsafe { ee_ui::listobj::ee_ui_list_call(l, call, 0, 0, v.as_mut_ptr()) };
+            if let Some(l) = direct::list(h) {
+                let mut v = [f[0], 0.0, 0.0, 0.0];
+                let call = ee_ui::listobj::EeUiListCall::SetScrollBarBgOpacity;
+                // SAFETY: the live list box
+                unsafe { ee_ui::listobj::ee_ui_list_call(&l, call, 0, 0, v.as_mut_ptr()) };
+            }
         }
         EE_SCREENS_SEPX_HIDE => {
             let hidden = ee_ui::ids::UIDisplayMode::kDisplayModeHidden as isize;
@@ -609,23 +606,24 @@ fn setsx_set(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> 
         EE_SCREENS_SETSX_DRAW_PANEL => {
             use crate::screens::editor_form::EE_SCREENS_SEFM_PANEL_BACKGROUND;
             let form = crate::screens::ui_objects::editor_form();
-            let o = direct::find(direct::Kind::Form, form) as *const ee_ui::formobj::EeUiForm;
-            let bg = crate::screens::editor_calls::sefm_get(
-                crate::screens::editor_form_ffi::editor_rust() as usize,
-                EE_SCREENS_SEFM_PANEL_BACKGROUND,
-            );
-            let ui = |r: GeRectangle| UiRect::new(r.left, r.top, r.right, r.bottom);
-            let (clip, panel) = (ui(SETS_CLIP.get()), ui(sets_panel()));
-            // SAFETY: the live editor form and its panel bitmap
-            unsafe {
-                ee_ui::formobj::ee_ui_form_draw_tiles(
-                    o,
-                    bg as *mut c_void,
-                    clip,
-                    UiRect::new(0.0, 0.0, 256.0, 256.0),
-                    panel,
-                )
-            };
+            if let Some(o) = direct::form(form) {
+                let bg = crate::screens::editor_calls::sefm_get(
+                    crate::screens::editor_form_ffi::editor_rust() as usize,
+                    EE_SCREENS_SEFM_PANEL_BACKGROUND,
+                );
+                let ui = |r: GeRectangle| UiRect::new(r.left, r.top, r.right, r.bottom);
+                let (clip, panel) = (ui(SETS_CLIP.get()), ui(sets_panel()));
+                // SAFETY: the live editor form and its panel bitmap
+                unsafe {
+                    ee_ui::formobj::ee_ui_form_draw_tiles(
+                        &o,
+                        bg as *mut c_void,
+                        clip,
+                        UiRect::new(0.0, 0.0, 256.0, 256.0),
+                        panel,
+                    )
+                };
+            }
         }
         _ => return None,
     }

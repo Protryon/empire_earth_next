@@ -10,9 +10,8 @@
 //! path's lookup and the file's delete, the path's references.
 
 use core::ffi::{c_long, c_ulong, c_void};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
-use crate::handles::HandleTable;
 use crate::obj::{EeUiHostFn, EeUiOp as Op, Host};
 
 const ERROR_OK: c_long = 0;
@@ -47,7 +46,8 @@ pub struct EeUiFileList {
     state: Mutex<FileListState>,
 }
 
-static FILE_LISTS: HandleTable<EeUiFileList> = HandleTable::new();
+/// Typed shared reference to a [`EeUiFileList`].
+pub type FileListRef = Arc<EeUiFileList>;
 
 /// Bytes with their NUL, for an op that takes NUL-terminated bytes.
 fn cstr(b: &[u8]) -> Vec<u8> {
@@ -192,33 +192,21 @@ impl EeUiFileList {
     }
 }
 
-/// Returns whether the file list handle is a combo box file list.
-pub(crate) fn is_combo(list: *const EeUiFileList) -> bool {
-    FILE_LISTS.get(list).is_some_and(|l| l.is_combo())
-}
-
-// ---- the C ABI
-
 /// A new Rust file list for the C++ list box or combo box `obj` (`full_names`: the combo box's).
-pub extern "C" fn ee_ui_file_list_new(obj: *mut c_void, host: EeUiHostFn, full_names: bool) -> *mut EeUiFileList {
-    crate::direct::made(
+pub fn ee_ui_file_list_new(obj: *mut c_void, host: EeUiHostFn, full_names: bool) -> FileListRef {
+    crate::direct::made_ref(
         crate::direct::Kind::FileList,
         obj,
-        FILE_LISTS.insert(EeUiFileList::new(Host::new(obj, host), full_names)),
+        Arc::new(EeUiFileList::new(Host::new(obj, host), full_names)),
     )
 }
 
-/// The destructor: the path released, the object freed.
-pub fn ee_ui_file_list_free(list: *mut EeUiFileList) {
-    if list.is_null() {
-        return;
-    }
-    crate::direct::forget(crate::direct::Kind::FileList, list as *const c_void);
-    if let Some(l) = FILE_LISTS.remove(list) {
-        let p = l.state.lock().unwrap_or_else(|e| e.into_inner()).path;
-        if p != 0 {
-            l.op(Op::FlPathRelease, p, 0, 0);
-        }
+/// The destructor: the path released, the object unregistered.
+pub fn ee_ui_file_list_free(list: &EeUiFileList) {
+    crate::direct::forget_cpp(crate::direct::Kind::FileList, list.host.obj_ptr());
+    let p = core::mem::take(&mut list.state.lock().unwrap_or_else(|e| e.into_inner()).path);
+    if p != 0 {
+        list.op(Op::FlPathRelease, p, 0, 0);
     }
 }
 
@@ -226,9 +214,9 @@ pub fn ee_ui_file_list_free(list: *mut EeUiFileList) {
 ///
 /// # Safety
 /// `a` as [`EeUiFileList::call`].
-pub unsafe fn ee_ui_file_list_call(list: *const EeUiFileList, call: EeUiFileListCall, a: isize) -> isize {
+pub unsafe fn ee_ui_file_list_call(list: &EeUiFileList, call: EeUiFileListCall, a: isize) -> isize {
     // SAFETY: the contract
-    FILE_LISTS.get(list).map_or(0, |l| unsafe { l.call(call, a) })
+    unsafe { list.call(call, a) }
 }
 
 #[cfg(test)]

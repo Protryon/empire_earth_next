@@ -309,7 +309,7 @@ fn control_ops(form: Cpp, op: u32, a: u32, b: u32, c: u32, d: u32) -> Option<u32
             let call = if a != 0 { EeUiFormCall::DesignedWidth } else { EeUiFormCall::DesignedHeight };
             direct::form_call(form, call, 0, 0) as u32
         }
-        EE_SCREENS_OP_PGS_IS_BAR => !direct::find(Kind::StatusBar, ctl(form, a)).is_null() as u32,
+        EE_SCREENS_OP_PGS_IS_BAR => direct::is(Kind::StatusBar, ctl(form, a)) as u32,
         EE_SCREENS_OP_PGS_EXISTS => !ctl(form, a).is_null() as u32,
         EE_SCREENS_OP_PGS_INDEX => direct::with_fields(ctl(form, a), |r| r.mIndex as u32).unwrap_or(0),
         EE_SCREENS_OP_PGS_BAR_OPACITY => {
@@ -682,7 +682,7 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
         EE_SCREENS_OP_LE_HAS_TRIGGER => {
             (direct::control_call(ctl(form, a), EeUiControlCall::TriggerEvent, b as isize, 0) != 0) as u32
         }
-        EE_SCREENS_OP_DSU_SLIDER => !direct::find(Kind::Slider, entity).is_null() as u32,
+        EE_SCREENS_OP_DSU_SLIDER => direct::is(Kind::Slider, entity) as u32,
         // ---- the check boxes', radio buttons' and blinking buttons'
         EE_SCREENS_OP_CHECKBOX => button(ctl(form, a), EeUiButtonCall::CheckIsChecked, 0).min(1),
         EE_SCREENS_OP_SET_CHECKBOX => {

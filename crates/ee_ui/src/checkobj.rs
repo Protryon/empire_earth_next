@@ -207,9 +207,9 @@ impl EeUiButton {
     }
 
     /// The Rust button of the form's control `i`, if it is a radio button.
-    fn radio_of(&self, i: c_long) -> Option<std::sync::Arc<EeUiButton>> {
-        let p = self.op(Op::RadioOf, i as isize, 0) as *const EeUiButton;
-        crate::buttonobj::get_button(p)
+    fn radio_of(&self, i: c_long) -> Option<crate::buttonobj::ButtonRef> {
+        let cpp = self.op(Op::RadioOf, i as isize, 0) as crate::direct::Cpp;
+        crate::direct::radio(cpp)
     }
 
     /// A `Btn` carrying a `SetText`'s text and font.

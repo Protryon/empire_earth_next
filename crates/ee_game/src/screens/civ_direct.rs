@@ -16,7 +16,7 @@ use core::ffi::{c_long, c_ulong, c_void};
 use ee_ui::direct::{self, Cpp as UiCpp, Kind};
 use ee_ui::editobj::EeUiEditCall;
 use ee_ui::formobj::EeUiFormCall;
-use ee_ui::listobj::{EeUiList, EeUiListCall};
+use ee_ui::listobj::EeUiListCall;
 use ee_ui::managerobj::EeUiManagerCall;
 use ee_ui::obj::EeUiOp;
 
@@ -69,7 +69,7 @@ fn out(o: EeScreensShimOut, bytes: &[u8]) {
 /// `dynamic_cast<K*>(control)`: the control itself when it is a toolkit object of `kind` (the toolkit's classes
 /// have one base chain, so the cast moves no pointer), else 0.
 fn cast(kind: Kind, control: usize) -> usize {
-    if direct::find(kind, control as *const c_void).is_null() {
+    if !direct::is(kind, control as *const c_void) {
         0
     } else {
         control
@@ -156,10 +156,8 @@ pub(crate) fn cbh_current_form() -> usize {
 /// `gUIManager->GetCurrentForm() != NULL && gUIManager->GetCurrentForm()->GetKind() == EeUiFormKind::MainGame` (the
 /// physics' options blink).
 pub(crate) fn current_form_is_main_game() -> bool {
-    let form = direct::find(direct::Kind::Form, cbh_current_form() as *const core::ffi::c_void)
-        as *const ee_ui::formobj::EeUiForm;
-    // SAFETY: the current form's live Rust object
-    !form.is_null() && unsafe { ee_ui::formobj::ee_ui_form_kind(form) } == ee_ui::formobj::EeUiFormKind::MainGame
+    direct::form(ui(cbh_current_form()))
+        .is_some_and(|form| ee_ui::formobj::ee_ui_form_kind(&form) == ee_ui::formobj::EeUiFormKind::MainGame)
 }
 
 /// `form->SetFormOpenEvent(event)`.
@@ -184,11 +182,6 @@ pub(crate) fn cbh_main_game_form_id() -> u32 {
 
 // ---- the builder's list box (EECBUIListBox: a UILBString, its lines and selection the Rust list's; civ_host.rs's
 // list ops)
-
-/// The list's Rust object (NULL for another control).
-fn list(control: usize) -> *const EeUiList {
-    direct::find(Kind::List, control as *const c_void) as *const EeUiList
-}
 
 /// An op of the list's direct path (0 for another control).
 fn list_op(control: usize, op: EeUiOp, a: isize) -> isize {
@@ -218,10 +211,8 @@ pub(crate) fn cbl_append(list: usize, t: EeScreensShimText) {
 
 /// `list->UIListBox<UWideString>::DeleteLine(line)` (the base's, not the builder's override).
 pub(crate) fn cbl_delete(control: usize, line: u32) {
-    let l = list(control);
-    if !l.is_null() {
-        // SAFETY: a live list box
-        unsafe { ee_ui::listobj::ee_ui_list_delete_line(l, line as c_ulong) };
+    if let Some(l) = direct::list(ui(control)) {
+        ee_ui::listobj::ee_ui_list_delete_line(&l, line as c_ulong);
     }
 }
 
@@ -242,12 +233,11 @@ pub(crate) fn cbl_select(list: usize, line: u32, fire: bool, scroll: bool) {
 
 /// `list->GetCurrentSelection(*index)`.
 pub(crate) fn cbl_current(control: usize, index: EeScreensShimULongOut) -> i32 {
-    let l = list(control);
-    if l.is_null() {
+    let Some(l) = direct::list(ui(control)) else {
         return 0;
-    }
+    };
     // SAFETY: a live list box; the out number of the call
-    unsafe { ee_ui::listobj::ee_ui_list_current_selection(l, index.0) as i32 }
+    unsafe { ee_ui::listobj::ee_ui_list_current_selection(&l, index.0) as i32 }
 }
 
 /// `list->GetAutoSelect()`.
@@ -289,11 +279,10 @@ pub(crate) fn cbl_draw_end(list: usize) -> i32 {
 
 /// A list call with three floats (0 for another control).
 fn list_call_f(control: usize, call: EeUiListCall, f0: f32, f1: f32, f2: f32) {
-    let l = list(control);
-    if !l.is_null() {
+    if let Some(l) = direct::list(ui(control)) {
         let mut f = [f0, f1, f2, 0.0];
         // SAFETY: a live list box
-        unsafe { ee_ui::listobj::ee_ui_list_call(l, call, 0, 0, f.as_mut_ptr()) };
+        unsafe { ee_ui::listobj::ee_ui_list_call(&l, call, 0, 0, f.as_mut_ptr()) };
     }
 }
 

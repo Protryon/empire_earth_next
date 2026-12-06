@@ -628,38 +628,32 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
         EE_SCREENS_GAH_N_CHAT_MAX => {
             let sb = ee_ui::direct::label_call(p, ee_ui::labelobj::EeUiLabelCall::ScrollBar, 0, 0).unwrap_or(0)
                 as *mut c_void;
-            let sb_obj =
-                ee_ui::direct::find(ee_ui::direct::Kind::ScrollBar, sb) as *mut ee_ui::scrollbarobj::EeUiScrollBar;
-            let sl = if sb_obj.is_null() {
-                null_mut()
-            } else {
-                ee_ui::scrollbarobj::ee_ui_scroll_bar_call(
-                    sb_obj,
-                    ee_ui::scrollbarobj::EeUiScrollBarCall::Slider,
-                    0,
-                    0,
-                    null_mut(),
-                ) as *mut c_void
-            };
+            let sl = ee_ui::direct::get_ref::<ee_ui::scrollbarobj::EeUiScrollBar>(ee_ui::direct::Kind::ScrollBar, sb)
+                .map_or(null_mut(), |sb_obj| {
+                    ee_ui::scrollbarobj::ee_ui_scroll_bar_call(
+                        &sb_obj,
+                        ee_ui::scrollbarobj::EeUiScrollBarCall::Slider,
+                        0,
+                        0,
+                        null_mut(),
+                    ) as *mut c_void
+                });
             ee_ui::direct::slider_call(sl, ee_ui::sliderobj::EeUiSliderCall::MaxRange, 0, 0).unwrap_or(0) as c_long
                 as i64
         }
         EE_SCREENS_GAH_N_CHAT_CURRENT => {
             let sb = ee_ui::direct::label_call(p, ee_ui::labelobj::EeUiLabelCall::ScrollBar, 0, 0).unwrap_or(0)
                 as *mut c_void;
-            let sb_obj =
-                ee_ui::direct::find(ee_ui::direct::Kind::ScrollBar, sb) as *mut ee_ui::scrollbarobj::EeUiScrollBar;
-            let sl = if sb_obj.is_null() {
-                null_mut()
-            } else {
-                ee_ui::scrollbarobj::ee_ui_scroll_bar_call(
-                    sb_obj,
-                    ee_ui::scrollbarobj::EeUiScrollBarCall::Slider,
-                    0,
-                    0,
-                    null_mut(),
-                ) as *mut c_void
-            };
+            let sl = ee_ui::direct::get_ref::<ee_ui::scrollbarobj::EeUiScrollBar>(ee_ui::direct::Kind::ScrollBar, sb)
+                .map_or(null_mut(), |sb_obj| {
+                    ee_ui::scrollbarobj::ee_ui_scroll_bar_call(
+                        &sb_obj,
+                        ee_ui::scrollbarobj::EeUiScrollBarCall::Slider,
+                        0,
+                        0,
+                        null_mut(),
+                    ) as *mut c_void
+                });
             ee_ui::direct::slider_call(sl, ee_ui::sliderobj::EeUiSliderCall::CurrentRangeValue, 0, 0).unwrap_or(0)
                 as c_long as i64
         }

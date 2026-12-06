@@ -55,13 +55,12 @@ unsafe extern "C" fn quiet(_: *mut c_void, _: EeUiOp, _: isize, _: isize, _: isi
 fn a_form_is_reached_by_its_cpp_pointer() {
     let cpp = p(0x7800);
     let form = ee_ui_form_new(cpp, Some(quiet), 4, 1, p(0x7900), 37, false);
-    assert_eq!(find(Kind::Form, cpp), form as *mut c_void);
+    assert!(super::form(cpp).is_some_and(|f| std::sync::Arc::ptr_eq(&f, &form)));
     assert_eq!(form_call(cpp, EeUiFormCall::FormId, 0, 0), 37);
     assert_eq!(manager_of(cpp), p(0x7900));
     assert!(control(cpp, 2).is_null());
-    // SAFETY: made above, not used again
-    unsafe { ee_ui_form_free(form) };
-    assert!(find(Kind::Form, cpp).is_null());
+    ee_ui_form_free(&form);
+    assert!(super::form(cpp).is_none());
     assert_eq!(form_call(cpp, EeUiFormCall::FormId, 0, 0), 0);
 }
 

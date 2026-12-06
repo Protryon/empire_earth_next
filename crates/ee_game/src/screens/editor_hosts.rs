@@ -56,10 +56,9 @@ pub(crate) fn seet_alignment_get(obj: usize) -> u32 {
     guard.as_ref().and_then(|m| m.get(&obj).copied()).unwrap_or(0)
 }
 
-/// An `EESEERust`'s Rust event (`EESEEOf`: the `UIEvent`'s args[0], LLE/UI round 11's EESEERust kind).
-fn see_of(event: *mut c_void) -> *mut c_void {
-    // SAFETY: a live EESEERust event's record (its maker set args[0])
-    unsafe { (*ee_ui::eventobj::fields_of(event)).mEventArgs[0] as *mut c_void }
+/// An `EESEERust`'s typed event payload extracted from a `UIEvent*`.
+fn see_of(event: *mut c_void) -> Option<crate::screens::editor_whole_ffi::SeeEventRef> {
+    crate::screens::editor_whole_ffi::see_from_ui_event(event)
 }
 
 thread_local! {
@@ -179,9 +178,8 @@ fn button_text(c: Cpp, kind: EeUiButtonCall, text: &[u8], font: *mut c_void) {
 }
 
 /// `new EESEERust(event)` of a Rust event.
-fn see_wrap(event: *mut c_void) -> usize {
-    // SAFETY: a new Rust event, owned by the wrapper made
-    unsafe { sys::ee_screenscpp_see_wrap(event) as usize }
+fn see_wrap(event: Option<crate::screens::editor_whole_ffi::SeeEventRef>) -> usize {
+    sys::ee_screenscpp_see_wrap(event) as usize
 }
 
 // ---------------------------------------------------------------------------------------- the trigger screen
@@ -238,10 +236,9 @@ pub(crate) fn searx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 return (calls::sefm_get(editor(), EE_SCREENS_SEFM_UI_HIDDEN) != 0) as i32;
             }
             EE_SCREENS_SEARX_GET_SELECTION => {
-                let combo = direct::find(direct::Kind::Combo, p[1] as Cpp) as *const ee_ui::comboobj::EeUiCombo;
                 let area = ee_sim::scenario::elements::of::<ee_sim::scenario::elements::EESMArea>(p[0] as *mut c_void);
                 let mut s: c_ulong = area.mFields.mSelectMode as c_ulong;
-                ee_ui::comboobj::ee_ui_combo_current_selection(combo, &mut s);
+                direct::combo_current_selection(p[1] as Cpp, &mut s);
                 area.mFields.mSelectMode = s as _;
             }
             EE_SCREENS_SEAR_OP_IN_VIEW => {
@@ -320,13 +317,15 @@ pub(crate) fn searx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SEARX_WINDOW_WIDTH => f[0] = window_size(false),
             EE_SCREENS_SEARX_WINDOW_HEIGHT => f[0] = window_size(true),
             EE_SCREENS_SEAR_OP_PAINT_CORNER => {
-                let a = (*crate::screens::actions::ga_fields(p[0])).mAction;
-                crate::screens::editor_whole_ffi::ee_screens_sew_area_corner(a, i[0], i[1]);
+                if let Some(a) = (*crate::screens::actions::ga_fields(p[0])).mAction.clone() {
+                    crate::screens::editor_whole_ffi::ee_screens_sew_area_corner(&a, i[0], i[1]);
+                }
             }
             EE_SCREENS_SEARX_PAINT_AREA => {
                 // (left, top, right, bottom)
-                let a = (*crate::screens::actions::ga_fields(p[0])).mAction;
-                crate::screens::editor_whole_ffi::ee_screens_sew_area(a, i.as_mut_ptr());
+                if let Some(a) = (*crate::screens::actions::ga_fields(p[0])).mAction.clone() {
+                    crate::screens::editor_whole_ffi::ee_screens_sew_area(&a, i.as_mut_ptr());
+                }
             }
             EE_SCREENS_SEAR_OP_PAINT_RELEASE | EE_SCREENS_SEARX_PAINT_RELEASE => Ffi.action_dereference(p[0]),
             EE_SCREENS_SEARX_SET_EDGES => {
@@ -506,7 +505,7 @@ pub(crate) fn setsx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SETSX_CHECKED_EVENT => {
                 // (kControlTriggerChecked)
                 let e = direct::control_call(c, EeUiControlCall::TriggerEvent, 1001, 0);
-                found(p[2], see_of(e as *mut c_void) as usize);
+                found(p[2], e as usize);
             }
             EE_SCREENS_SETSX_SET_CHECKED => {
                 direct::button_call(c, EeUiButtonCall::CheckSetChecked, 1, 0);
@@ -582,7 +581,7 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             }
             EE_SCREENS_SEETX_EV_SEE => {
                 let e = crate::screens::editor_whole_ffi::ee_screens_see_new(i[0] as u32, core::ptr::null_mut());
-                found(p[2], see_wrap(e as *mut c_void));
+                found(p[2], see_wrap(e));
             }
             EE_SCREENS_SEETX_EV_SLIDER_FORMAT => {
                 use crate::screens::editor_events::EE_SCREENS_SEE_SLIDER_CHANGE;
@@ -593,7 +592,7 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                     f[0],
                     f[1],
                 );
-                found(p[2], see_wrap(e as *mut c_void));
+                found(p[2], see_wrap(e));
             }
             EE_SCREENS_SEETX_EV_USE_OBJECT_AREA => {
                 let area = (i[0] as u32 as u64 | (i[1] as u32 as u64) << 32) as usize;
@@ -602,7 +601,7 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                     p[1] as *mut c_void,
                     area as *mut c_void,
                 );
-                found(p[2], see_wrap(e as *mut c_void));
+                found(p[2], see_wrap(e));
             }
             EE_SCREENS_SEETX_EV_OBJECTS => {
                 let e = crate::screens::editor_whole_ffi::ee_screens_see_new_objects(
@@ -611,7 +610,7 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                     p[0] as *mut c_void,
                     core::ptr::null_mut(),
                 );
-                found(p[2], see_wrap(e as *mut c_void));
+                found(p[2], see_wrap(e));
             }
             EE_SCREENS_SEETX_TRIGGER_CALL => {
                 calls::sets_call(trigger_tab(), i[0] as u32, 0);
@@ -685,10 +684,11 @@ fn seetx_set(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Opti
             EE_SCREENS_SEETX_TRANSPARENT => ee_render::ge::smallobj::ee_ge_text_set_transparent(ge_text(p[0]), true),
             EE_SCREENS_SEETX_LIST_BG_OPACITY => direct::control_set_bg(c, false, [f[0], 0.0, 0.0, 0.0]),
             EE_SCREENS_SEETX_LIST_SCROLL_OPACITY => {
-                let l = direct::find(direct::Kind::List, c) as *const ee_ui::listobj::EeUiList;
-                let mut v = [f[0], 0.0, 0.0, 0.0];
-                let call = ee_ui::listobj::EeUiListCall::SetScrollBarBgOpacity;
-                ee_ui::listobj::ee_ui_list_call(l, call, 0, 0, v.as_mut_ptr());
+                if let Some(l) = direct::list(c) {
+                    let mut v = [f[0], 0.0, 0.0, 0.0];
+                    let call = ee_ui::listobj::EeUiListCall::SetScrollBarBgOpacity;
+                    ee_ui::listobj::ee_ui_list_call(&l, call, 0, 0, v.as_mut_ptr());
+                }
             }
             _ => {
                 return crate::screens::editor_sorted::seetx(op, i)
@@ -769,8 +769,9 @@ fn seet_op(condition: bool, op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32>
     let k = i[1];
     match op {
         EE_SCREENS_SEET_OP_EVENT_PUSH => {
-            let e = see_of(p[1] as *mut c_void);
-            crate::screens::editor_whole_ffi::ee_screens_see_push_control(e as *mut _, at(i[0] as u32, k));
+            if let Some(e) = see_of(p[1] as *mut c_void) {
+                crate::screens::editor_whole_ffi::ee_screens_see_push_control(&e, at(i[0] as u32, k));
+            }
         }
         EE_SCREENS_SEET_OP_CHECK => crate::screens::editor_sefmx_direct::radio_check(at(EE_SCREENS_SEET_A_RADIO, k)),
         EE_SCREENS_SEET_OP_PLAYER => {

@@ -21,7 +21,7 @@ use core::ffi::{c_char, c_long, c_short, c_ulong, c_void, CStr};
 use crate::edit::{Edit, EditFields, EditHost, EditState, SCROLL_BAR_WIDTH};
 use crate::edit_draw::{self, EditIme, EditSelection, ImeHost};
 use crate::edit_keys::{EditKey, EditKeysHost, EditPoll, PollOp};
-use crate::handles::{HandleTable, SyncCell};
+use crate::obj::SyncCell;
 use crate::obj::{read_buf, write_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::{um_floor, UiPoint, UiRect};
 use crate::text::{char_len, empty, from_bytes, has_line_end, prefix, tail, Platform};
@@ -165,7 +165,8 @@ pub struct EeUiEdit {
     out: SyncCell<Vec<u8>>,
 }
 
-static EDITS: HandleTable<EeUiEdit> = HandleTable::new();
+/// Typed shared reference to a [`EeUiEdit`].
+pub type EditRef = std::sync::Arc<EeUiEdit>;
 
 /// An index or count as the C runtime's `size_t` takes it (a negative one is huge: the stepping stops at the end).
 fn idx(v: c_long) -> usize {
@@ -998,42 +999,33 @@ impl EeUiEdit {
 
 /// A new Rust edit box for the C++ `edit` (its `UIControl` part constructed): `flags` bit 0 numbers only, bit 1
 /// multi-line, bit 2 a password box.
-///
-/// # Safety
-/// `host` answers the ops for `edit`.
-pub extern "C" fn ee_ui_edit_new(
+pub fn ee_ui_edit_new(
     edit: *mut c_void,
     host: EeUiHostFn,
     font: *mut c_void,
     max_chars: c_ulong,
     flags: u32,
     border: c_ulong,
-) -> *mut EeUiEdit {
-    crate::direct::made(
+) -> EditRef {
+    crate::direct::made_ref(
         crate::direct::Kind::Edit,
         edit,
-        EDITS.insert(EeUiEdit::new(Host::new(edit, host), font as isize, max_chars, flags, border)),
+        std::sync::Arc::new(EeUiEdit::new(Host::new(edit, host), font as isize, max_chars, flags, border)),
     )
 }
 
-/// The destructor: deletes the polls, lines, texts and scroll bar and frees the object.
-pub fn ee_ui_edit_free(edit: *mut EeUiEdit) {
-    if edit.is_null() {
-        return;
-    }
-    if let Some(e) = EDITS.get(edit) {
-        e.release();
-    }
-    crate::direct::forget(crate::direct::Kind::Edit, edit as *const core::ffi::c_void);
-    EDITS.remove(edit);
+/// The destructor: deletes the polls, lines, texts and scroll bar and unregisters the object.
+pub fn ee_ui_edit_free(edit: &EeUiEdit) {
+    edit.release();
+    crate::direct::forget_cpp(crate::direct::Kind::Edit, edit.host.obj_ptr());
 }
 
 /// One of UIEditBox's methods ([`EeUiEditCall`]).
 ///
 /// # Safety
 /// See [`EeUiEdit::call`].
-pub unsafe extern "C" fn ee_ui_edit_call(
-    edit: *const EeUiEdit,
+pub unsafe fn ee_ui_edit_call(
+    edit: &EeUiEdit,
     call: EeUiEditCall,
     a: isize,
     b: isize,
@@ -1042,7 +1034,7 @@ pub unsafe extern "C" fn ee_ui_edit_call(
     f: *mut f32,
 ) -> isize {
     // SAFETY: the contract
-    EDITS.get(edit).map_or(0, |e| unsafe { e.call(call, a, b, c, d, f) })
+    unsafe { edit.call(call, a, b, c, d, f) }
 }
 
 /// The constructor's flags: numbers only (1), multi-line (2), password box (4).
@@ -1051,16 +1043,11 @@ pub extern "C" fn ee_ui_edit_flags(numbers_only: bool, multi_line: bool, passwor
 }
 
 /// `SetText(value)`: `_itoa(value, 10)`'s decimal (of the value as an `int`).
-///
-/// # Safety
-/// `edit` is a handle from `ee_ui_edit_new` (or NULL).
-pub unsafe extern "C" fn ee_ui_edit_set_number(edit: *const EeUiEdit, value: core::ffi::c_ulong) {
+pub fn ee_ui_edit_set_number(edit: &EeUiEdit, value: core::ffi::c_ulong) {
     let mut t = format!("{}", value as i32).into_bytes();
     t.push(0);
-    if let Some(e) = EDITS.get(edit) {
-        // SAFETY: NUL-terminated bytes
-        unsafe { e.call(EeUiEditCall::SetText, t.as_ptr() as isize, 0, 0, 0, core::ptr::null_mut()) };
-    }
+    // SAFETY: NUL-terminated bytes
+    unsafe { edit.call(EeUiEditCall::SetText, t.as_ptr() as isize, 0, 0, 0, core::ptr::null_mut()) };
 }
 
 #[cfg(test)]

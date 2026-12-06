@@ -18,7 +18,7 @@ use crate::direct::{self, Cpp, Kind};
 use crate::editobj::{ee_ui_edit_call, EeUiEdit, EeUiEditCall as E};
 use crate::graphobj::{ee_ui_graph_call, EeUiGraph, EeUiGraphCall as G};
 use crate::labelobj::{ee_ui_label_call, EeUiLabel, EeUiLabelCall as L};
-use crate::listobj::{ee_ui_list_call, ee_ui_list_virtual, EeUiList, EeUiListCall as Li, EeUiListSlot as Lv};
+use crate::listobj::{ee_ui_list_call, ee_ui_list_virtual, EeUiListCall as Li, EeUiListSlot as Lv};
 use crate::mediaobj::{bitmap_call, EeUiBitmapCall as Bm, EeUiBitmapFields};
 use crate::scrollbarobj::{ee_ui_scroll_bar_call, EeUiScrollBar, EeUiScrollBarCall as Sb};
 use crate::sliderobj::{ee_ui_slider_call, EeUiSlider, EeUiSliderCall as Sl};
@@ -140,10 +140,7 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                 _ => 0,
             }),
             K::Button | K::BlinkingButton | K::CheckBox | K::RadioButton | K::TriStateCheckBox => {
-                let o = direct::find(Kind::Button, cpp) as *const EeUiButton;
-                if o.is_null() {
-                    return None;
-                }
+                let o = direct::get_ref::<EeUiButton>(Kind::Button, cpp)?;
                 let call = match (k, slot) {
                     (K::Button, S::CopyData) => B::VirtCopyData,
                     (K::Button, S::DrawPolygons) => B::VirtDrawPolygons,
@@ -186,13 +183,10 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                     (K::TriStateCheckBox, S::ButtonUp) => B::TriButtonUp,
                     _ => return None,
                 };
-                Some(ee_ui_button_call(o, call, 0, 0, f))
+                Some(ee_ui_button_call(&o, call, 0, 0, f))
             }
             K::ComboBox => {
-                let o = direct::find(Kind::Combo, cpp) as *const EeUiCombo;
-                if o.is_null() {
-                    return None;
-                }
+                let o = direct::get_ref::<EeUiCombo>(Kind::Combo, cpp)?;
                 let (call, a, b) = match slot {
                     S::CopyData => (Cb::CopyData, 0, 0),
                     S::DrawPolygons => (Cb::DrawPolygons, 0, 0),
@@ -208,13 +202,10 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                     S::MouseRButtonDown | S::MouseRButtonUp => return zero(),
                     _ => return None,
                 };
-                Some(ee_ui_combo_call(o, call, a, b, f))
+                Some(ee_ui_combo_call(&o, call, a, b, f))
             }
             K::EditBox => {
-                let o = direct::find(Kind::Edit, cpp) as *const EeUiEdit;
-                if o.is_null() {
-                    return None;
-                }
+                let o = direct::get_ref::<EeUiEdit>(Kind::Edit, cpp)?;
                 let (call, a, b) = match slot {
                     S::CopyData => (E::CopyData, 0, 0),
                     S::DrawPolygons => (E::DrawPolygons, 0, 0),
@@ -238,13 +229,10 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                     }
                     _ => return None,
                 };
-                Some(ee_ui_edit_call(o, call, a, b, 0, 0, f))
+                Some(ee_ui_edit_call(&o, call, a, b, 0, 0, f))
             }
             K::TextLabel => {
-                let o = direct::find(Kind::Label, cpp) as *const EeUiLabel;
-                if o.is_null() {
-                    return None;
-                }
+                let o = direct::get_ref::<EeUiLabel>(Kind::Label, cpp)?;
                 let call = match slot {
                     S::CopyData => L::CopyData,
                     S::DrawPolygons => L::DrawPolygons,
@@ -259,13 +247,10 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                     }
                     _ => return None,
                 };
-                Some(ee_ui_label_call(o, call, 0, 0, f))
+                Some(ee_ui_label_call(&o, call, 0, 0, f))
             }
             K::Slider => {
-                let o = direct::find(Kind::Slider, cpp) as *const EeUiSlider;
-                if o.is_null() {
-                    return None;
-                }
+                let o = direct::get_ref::<EeUiSlider>(Kind::Slider, cpp)?;
                 let call = match slot {
                     S::CopyData => Sl::CopyData,
                     S::DrawPolygons => Sl::DrawPolygons,
@@ -283,13 +268,10 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                     | S::TabbedFrom => return zero(),
                     _ => return None,
                 };
-                Some(ee_ui_slider_call(o, call, 0, 0, f))
+                Some(ee_ui_slider_call(&o, call, 0, 0, f))
             }
             K::Graph => {
-                let o = direct::find(Kind::Graph, cpp) as *const EeUiGraph;
-                if o.is_null() {
-                    return None;
-                }
+                let o = direct::get_ref::<EeUiGraph>(Kind::Graph, cpp)?;
                 let call = match slot {
                     S::CopyData => G::CopyData,
                     S::DrawPolygons => G::DrawPolygons,
@@ -304,13 +286,10 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                     | S::MouseRButtonUp => return zero(),
                     _ => return None,
                 };
-                Some(ee_ui_graph_call(o, call, 0, 0, 0, f))
+                Some(ee_ui_graph_call(&o, call, 0, 0, 0, f))
             }
             K::StatusBar => {
-                let o = direct::find(Kind::StatusBar, cpp) as *const EeUiStatusBar;
-                if o.is_null() {
-                    return None;
-                }
+                let o = direct::get_ref::<EeUiStatusBar>(Kind::StatusBar, cpp)?;
                 let call = match slot {
                     S::CopyData => St::CopyData,
                     S::DrawPolygons => St::DrawPolygons,
@@ -327,13 +306,10 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                     | S::TabbedFrom => return zero(),
                     _ => return None,
                 };
-                Some(ee_ui_status_bar_call(o, call, 0, 0, f))
+                Some(ee_ui_status_bar_call(&o, call, 0, 0, f))
             }
             K::ScrollBar => {
-                let o = direct::find(Kind::ScrollBar, cpp) as *const EeUiScrollBar;
-                if o.is_null() {
-                    return None;
-                }
+                let o = direct::get_ref::<EeUiScrollBar>(Kind::ScrollBar, cpp)?;
                 let call = match slot {
                     S::CopyData => Sb::CopyData,
                     S::DrawPolygons => Sb::DrawPolygons,
@@ -350,7 +326,7 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                     | S::TabbedFrom => return zero(),
                     _ => return None,
                 };
-                Some(ee_ui_scroll_bar_call(o, call, 0, 0, f))
+                Some(ee_ui_scroll_bar_call(&o, call, 0, 0, f))
             }
             K::Bitmap => {
                 let o = (*r).mKindRecord as *mut EeUiBitmapFields;
@@ -374,11 +350,8 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                 Some(bitmap_call(o, (*o).mBitmapHost, call, 0))
             }
             K::ListBox => {
-                let o = direct::find(Kind::List, cpp) as *const EeUiList;
-                if o.is_null() {
-                    return None;
-                }
-                let virt = |s: Lv, a: isize, b: isize| Some(ee_ui_list_virtual(o, s, a, b, 0, f));
+                let o = direct::list(cpp)?;
+                let virt = |s: Lv, a: isize, b: isize| Some(ee_ui_list_virtual(&o, s, a, b, 0, f));
                 let call = match slot {
                     S::CopyData => return virt(Lv::CopyData, 0, 0),
                     S::DrawPolygons => return virt(Lv::DrawPolygons, 0, 0),
@@ -398,7 +371,7 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                     S::MouseRButtonDown | S::MouseRButtonUp => return zero(),
                     _ => return None,
                 };
-                Some(ee_ui_list_call(o, call, 0, 0, f))
+                Some(ee_ui_list_call(&o, call, 0, 0, f))
             }
             // FileComboBox, TLScrolling, LBString, FileListBox: their bases'
             _ => None,
@@ -443,19 +416,57 @@ pub fn drop_kinds(r: &mut EeUiControlFields) {
 fn toolkit_drop(k: K, r: *mut EeUiControlFields, cpp: Cpp) {
     use crate::{buttonobj as bo, comboobj as co, editobj as eo, filelistobj as fo, graphobj as go, labelobj as lo};
     use crate::{listobj as li, scrollbarobj as so, sliderobj as sl, statusobj as st};
-    let o = |kind: Kind| direct::find(kind, cpp);
     match k {
-        K::Button => bo::ee_ui_button_free(o(Kind::Button).cast()),
-        K::ComboBox => co::ee_ui_combo_free(o(Kind::Combo).cast()),
-        K::FileComboBox | K::FileListBox => fo::ee_ui_file_list_free(o(Kind::FileList).cast()),
-        K::EditBox => eo::ee_ui_edit_free(o(Kind::Edit).cast()),
-        K::TextLabel => lo::ee_ui_label_free(o(Kind::Label).cast()),
-        K::Slider => sl::ee_ui_slider_free(o(Kind::Slider).cast()),
-        K::Graph => go::ee_ui_graph_free(o(Kind::Graph).cast()),
-        K::StatusBar => st::ee_ui_status_bar_free(o(Kind::StatusBar).cast()),
-        K::ScrollBar => so::ee_ui_scroll_bar_free(o(Kind::ScrollBar).cast()),
-        // SAFETY: live list handle freed once
-        K::ListBox => unsafe { li::ee_ui_list_free(o(Kind::List).cast()) },
+        K::Button => {
+            if let Some(b) = direct::get_ref::<bo::EeUiButton>(Kind::Button, cpp) {
+                bo::ee_ui_button_free(&b);
+            }
+        }
+        K::ComboBox => {
+            if let Some(c) = direct::get_ref::<co::EeUiCombo>(Kind::Combo, cpp) {
+                co::ee_ui_combo_free(&c);
+            }
+        }
+        K::FileComboBox | K::FileListBox => {
+            if let Some(fl) = direct::get_ref::<fo::EeUiFileList>(Kind::FileList, cpp) {
+                fo::ee_ui_file_list_free(&fl);
+            }
+        }
+        K::EditBox => {
+            if let Some(e) = direct::get_ref::<eo::EeUiEdit>(Kind::Edit, cpp) {
+                eo::ee_ui_edit_free(&e);
+            }
+        }
+        K::TextLabel => {
+            if let Some(l) = direct::get_ref::<lo::EeUiLabel>(Kind::Label, cpp) {
+                lo::ee_ui_label_free(&l);
+            }
+        }
+        K::Slider => {
+            if let Some(s) = direct::get_ref::<sl::EeUiSlider>(Kind::Slider, cpp) {
+                sl::ee_ui_slider_free(&s);
+            }
+        }
+        K::Graph => {
+            if let Some(g) = direct::get_ref::<go::EeUiGraph>(Kind::Graph, cpp) {
+                go::ee_ui_graph_free(&g);
+            }
+        }
+        K::StatusBar => {
+            if let Some(s) = direct::get_ref::<st::EeUiStatusBar>(Kind::StatusBar, cpp) {
+                st::ee_ui_status_bar_free(&s);
+            }
+        }
+        K::ScrollBar => {
+            if let Some(s) = direct::get_ref::<so::EeUiScrollBar>(Kind::ScrollBar, cpp) {
+                so::ee_ui_scroll_bar_free(&s);
+            }
+        }
+        K::ListBox => {
+            if let Some(l) = direct::list(cpp) {
+                li::ee_ui_list_free(&l);
+            }
+        }
         K::Bitmap => {
             // SAFETY: live control record
             unsafe {

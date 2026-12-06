@@ -22,7 +22,6 @@ use std::sync::{Arc, Mutex};
 
 use crate::button::UiColor;
 use crate::controls_table::{self as ct, DbControl, TableFields, TableKey, TablesHost};
-use crate::handles::HandleTable;
 use crate::layout::Layout;
 use crate::obj::{read_buf, rect_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::UiRect;
@@ -317,17 +316,18 @@ struct State {
 // handle, and is synchronized via `Mutex<State>`.
 unsafe impl Send for EeUiControlsTableData {}
 
+/// Typed reference to a live Rust `UIControlsTable`.
+pub type TableRef = Arc<EeUiControlsTable>;
+
 /// The Rust UIControlsTable.
 pub struct EeUiControlsTable {
     s: Mutex<State>,
 }
 
-static TABLE_HANDLES: HandleTable<EeUiControlsTable> = HandleTable::new();
+/// The static array (`sUIControlsArray`): the Rust tables, `None` for a record that is no control.
+static TABLES: Mutex<Vec<Option<TableRef>>> = Mutex::new(Vec::new());
 
-/// The static array (`sUIControlsArray`): the Rust table handles, 0 for a record that is no control.
-static TABLES: Mutex<Vec<usize>> = Mutex::new(Vec::new());
-
-fn tables() -> std::sync::MutexGuard<'static, Vec<usize>> {
+fn tables() -> std::sync::MutexGuard<'static, Vec<Option<TableRef>>> {
     TABLES.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -345,7 +345,7 @@ fn color_buf(c: UiColor) -> [f32; 4] {
 
 impl EeUiControlsTable {
     /// A table from its parts (the names NUL-terminated).
-    fn make(host: Host, t: ct::Table, names: [Vec<u8>; 5], events: Vec<(c_ulong, c_ulong)>) -> Box<Self> {
+    fn make(host: Host, t: ct::Table, names: [Vec<u8>; 5], events: Vec<(c_ulong, c_ulong)>) -> TableRef {
         let data = EeUiControlsTableData {
             fields: t.fields,
             layout: t.layout,
@@ -359,7 +359,7 @@ impl EeUiControlsTable {
             font: core::ptr::null_mut(),
             names: [core::ptr::null(); 5],
         };
-        let b = Box::new(EeUiControlsTable { s: Mutex::new(State { host, data, names, events }) });
+        let b = Arc::new(EeUiControlsTable { s: Mutex::new(State { host, data, names, events }) });
         b.with(|s| {
             for i in 0..5 {
                 s.data.names[i] = s.names[i].as_ptr() as *const c_char;
@@ -370,7 +370,7 @@ impl EeUiControlsTable {
 
     /// The default constructor: an empty bitmap description (no font, files or layout).
     #[cfg(test)]
-    pub(crate) fn blank(host: Host) -> Box<Self> {
+    pub(crate) fn blank(host: Host) -> TableRef {
         let zero = UiRect::new(0.0, 0.0, 0.0, 0.0);
         let black = UiColor { red: 0.0, green: 0.0, blue: 0.0 };
         let t = ct::Table {
@@ -388,7 +388,7 @@ impl EeUiControlsTable {
     }
 
     /// The record constructor.
-    fn from_record(host: Host, r: &DbControl) -> Box<Self> {
+    fn from_record(host: Host, r: &DbControl) -> TableRef {
         let names = [
             name(&r.normal_file_name),
             name(&r.pressed_file_name),
@@ -992,14 +992,11 @@ impl EeUiControlsTable {
     }
 
     /// Makes the C++ table of a Rust table made here and gives it to the array's caller.
-    fn wrap(t: Box<Self>) -> usize {
-        let p = TABLE_HANDLES.insert(*t);
-        if let Some(tbl) = TABLE_HANDLES.get(p) {
-            let cpp = tbl.op(Op::TblWrap, p as isize, 0, 0, 0);
-            tbl.with(|s| s.host.obj = cpp as usize);
-            crate::direct::put(crate::direct::Kind::Table, cpp as *const c_void, p as *const c_void);
-        }
-        p as usize
+    fn wrap(tbl: TableRef) -> TableRef {
+        let cpp = tbl.op(Op::TblWrap, 0, 0, 0, 0);
+        tbl.with(|s| s.host.obj = cpp as usize);
+        crate::direct::put_ref(crate::direct::Kind::Table, cpp as *const c_void, tbl.clone());
+        tbl
     }
 
     fn cpp(&self) -> isize {
@@ -1008,28 +1005,23 @@ impl EeUiControlsTable {
 }
 
 /// The static array's view for round 4's searches.
-struct Array<'a>(&'a [usize]);
-
-fn at(p: usize) -> Arc<EeUiControlsTable> {
-    TABLE_HANDLES.get(p as *const EeUiControlsTable).expect("live table handle")
-}
+struct Array<'a>(&'a [Option<TableRef>]);
 
 impl TablesHost for Array<'_> {
     fn len(&self) -> usize {
         self.0.len()
     }
     fn key(&self, i: usize) -> Option<TableKey> {
-        let p = self.0[i];
-        (p != 0).then(|| {
-            let f = at(p).fields();
+        self.0[i].as_ref().map(|t| {
+            let f = t.fields();
             TableKey { id: f.id, form_id: f.form_id, form_index: f.form_index }
         })
     }
     fn layout(&self, i: usize) -> Layout {
-        at(self.0[i]).with(|s| s.data.layout)
+        self.0[i].as_ref().expect("live table").with(|s| s.data.layout)
     }
     fn set_layout(&mut self, i: usize, layout: &Layout) {
-        at(self.0[i]).with(|s| s.data.layout = *layout);
+        self.0[i].as_ref().expect("live table").with(|s| s.data.layout = *layout);
     }
 }
 
@@ -1044,7 +1036,7 @@ fn create(file: isize, m: isize, host: EeUiHostFn) -> c_long {
         let count = (packed >> 32) as usize;
         {
             let mut t = tables();
-            t.resize(count, 0);
+            t.resize(count, None);
         }
         // the record is read into the same buffer each time (a failed read leaves the last one)
         let mut record = [0u8; RECORD_SIZE];
@@ -1052,15 +1044,15 @@ fn create(file: isize, m: isize, host: EeUiHostFn) -> c_long {
             result = h.op(Op::TblFileRead, file, record.as_mut_ptr() as isize, RECORD_SIZE as isize, 0) as c_long;
             // SAFETY: DbControl is plain data of RECORD_SIZE bytes (any bytes are a record)
             let r: DbControl = unsafe { core::ptr::read_unaligned(record.as_ptr() as *const DbControl) };
-            let mut p = 0;
+            let mut entry = None;
             if ct::record_is_control(r.id) {
-                p = EeUiControlsTable::wrap(EeUiControlsTable::from_record(h, &r));
+                entry = Some(EeUiControlsTable::wrap(EeUiControlsTable::from_record(h, &r)));
                 let form = h.op(Op::TblFormById, r.form_id as isize, 0, 0, m);
                 h.op(Op::TblAddDatabaseControl, form, i as isize, 0, 0);
             }
             let mut t = tables();
             if i < t.len() {
-                t[i] = p;
+                t[i] = entry;
             }
         }
     }
@@ -1071,14 +1063,13 @@ fn create(file: isize, m: isize, host: EeUiHostFn) -> c_long {
 /// `AddControlLike`: a copy of the template's table (not its events or font) with the new control's own fields,
 /// registered with the template's form.
 fn add_control_like(m: isize, l: &EeUiTableLike) -> c_long {
-    let template = {
+    let src = {
         let t = tables();
         let Some(i) = ct::find_template(&Array(&t), l.template_id, l.id, l.form_index) else {
             return ERROR_NOT_FOUND;
         };
-        t[i]
+        t[i].clone().expect("template table")
     };
-    let src = at(template);
     let (host, mut data, names) = src.with(|s| (s.host, s.data, s.names.clone()));
     ct::like(
         &mut data.fields,
@@ -1105,27 +1096,25 @@ fn add_control_like(m: isize, l: &EeUiTableLike) -> c_long {
         pressed_rect: data.pressed_rect,
         focused_rect: data.focused_rect,
     };
-    let p = EeUiControlsTable::wrap(EeUiControlsTable::make(host, t, names, Vec::new()));
+    let tbl = EeUiControlsTable::wrap(EeUiControlsTable::make(host, t, names, Vec::new()));
     let index = {
         let mut t = tables();
-        t.push(p);
+        t.push(Some(tbl.clone()));
         t.len() - 1
     };
-    let form = at(p).form(m);
-    at(p).op(Op::TblReserveIndex, form, l.form_index as isize, 0, 0);
-    at(p).op(Op::TblAddDatabaseControl, form, index as isize, 0, 0);
+    let form = tbl.form(m);
+    tbl.op(Op::TblReserveIndex, form, l.form_index as isize, 0, 0);
+    tbl.op(Op::TblAddDatabaseControl, form, index as isize, 0, 0);
     ERROR_OK
 }
 
 /// `DeleteAll`: every table deleted (in order), the array emptied.
 fn delete_all() {
     let all = core::mem::take(&mut *tables());
-    for p in all {
-        if p != 0 {
-            // the host copied out first: the C++ destructor frees the table during the op
-            let h = at(p).with(|s| s.host);
-            h.op(Op::TblDelete, h.obj as isize, 0, 0, 0);
-        }
+    for tbl in all.into_iter().flatten() {
+        // the host copied out first: the C++ destructor frees the table during the op
+        let h = tbl.with(|s| s.host);
+        h.op(Op::TblDelete, h.obj as isize, 0, 0, 0);
     }
 }
 
@@ -1166,50 +1155,35 @@ pub unsafe fn ee_ui_controls_tables(call: EeUiTablesCall, a: isize, b: isize, ho
             delete_all();
             0
         }
-        EeUiTablesCall::At => {
-            let p = tables().get(a as usize).copied().unwrap_or(0);
-            if p == 0 {
-                0
-            } else {
-                at(p).cpp()
-            }
-        }
+        EeUiTablesCall::At => tables().get(a as usize).and_then(|e| e.as_ref()).map_or(0, |t| t.cpp()),
     }
 }
 
 /// Frees a table (the C++ destructor): the font it holds released first.
-pub fn ee_ui_controls_table_free(table: *mut EeUiControlsTable) {
-    if table.is_null() {
-        return;
-    }
-    if let Some(t) = TABLE_HANDLES.get(table) {
-        t.release();
-    }
-    crate::direct::forget(crate::direct::Kind::Table, table as *const c_void);
-    TABLE_HANDLES.remove(table);
+pub fn ee_ui_controls_table_free(table: &EeUiControlsTable) {
+    let cpp = table.cpp() as *const c_void;
+    table.release();
+    crate::direct::forget_cpp(crate::direct::Kind::Table, cpp);
 }
 
-/// The table's data, read in place by the C++ getters.
-///
-/// # Safety
-/// `table` is a handle returned by this module.
-pub unsafe extern "C" fn ee_ui_controls_table_data(table: *const EeUiControlsTable) -> *const EeUiControlsTableData {
-    TABLE_HANDLES.get(table).map_or(core::ptr::null(), |t| t.with(|s| &s.data as *const EeUiControlsTableData))
+/// The table's data snapshot.
+pub fn ee_ui_controls_table_data(table: &EeUiControlsTable) -> EeUiControlsTableData {
+    table.data()
 }
 
 /// One of the table's methods ([`EeUiTableCall`]).
 ///
 /// # Safety
 /// `f` is NULL or four live floats.
-pub unsafe extern "C" fn ee_ui_controls_table_call(
-    table: *const EeUiControlsTable,
+pub unsafe fn ee_ui_controls_table_call(
+    table: &EeUiControlsTable,
     call: EeUiTableCall,
     a: isize,
     b: isize,
     f: *mut f32,
 ) -> isize {
     // SAFETY: the contract
-    TABLE_HANDLES.get(table).map_or(0, |t| unsafe { t.call(call, a, b, f) })
+    unsafe { table.call(call, a, b, f) }
 }
 
 /// The drivers' digest of a constructor's record (FNV-1a over its fields as 32-bit words, in declaration order).

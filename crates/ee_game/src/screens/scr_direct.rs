@@ -17,7 +17,7 @@ use core::ffi::{c_ulong, c_void};
 use ee_render::ge::smallobj::{ee_ge_text_color, ee_ge_text_font, ee_ge_text_string, EeGeText};
 use ee_ui::bgobj::{ee_ui_bg_call, EeUiBackgroundFields, EeUiBgCall};
 use ee_ui::buttonobj::EeUiButtonCall;
-use ee_ui::comboobj::{EeUiCombo, EeUiComboCall};
+use ee_ui::comboobj::EeUiComboCall;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp as UiCpp, Kind};
 use ee_ui::filelistobj::{ee_ui_file_list_call, EeUiFileList, EeUiFileListCall};
@@ -25,7 +25,7 @@ use ee_ui::formobj::EeUiFormCall;
 use ee_ui::groupobj::EeUiEntityGroupCall;
 use ee_ui::hotkeyobj::{ee_ui_hotkey_call, EeUiHotKeyCall, EeUiHotKeyFields};
 use ee_ui::labelobj::EeUiLabelCall;
-use ee_ui::listobj::{EeUiList, EeUiListCall};
+use ee_ui::listobj::EeUiListCall;
 use ee_ui::managerobj::EeUiManagerCall;
 use ee_ui::statusobj::EeUiStatusBarCall;
 
@@ -71,7 +71,7 @@ fn out(o: EeScreensShimOut, bytes: &[u8]) {
 
 /// `dynamic_cast<K*>(control) != NULL` for a toolkit class `kind` (one base chain: the cast moves no pointer).
 fn is(kind: Kind, control: UiCpp) -> bool {
-    !direct::find(kind, control as *const c_void).is_null()
+    direct::is(kind, control as *const c_void)
 }
 
 /// `gUIManager->GetMainGameForm()` (the game manager's Rust record; NULL before the manager is made).
@@ -106,22 +106,20 @@ fn text_set_fg(text: isize, red: f32, green: f32, blue: f32) {
 
 /// `list->GetCurrentSelection(*selection)` of a `UIListBox` (0 for another control).
 fn list_selection(list: UiCpp, selection: EeScreensShimULongOut) -> i32 {
-    let l = direct::find(Kind::List, list as *const c_void) as *const EeUiList;
-    if l.is_null() {
+    let Some(l) = direct::list(list) else {
         return 0;
-    }
+    };
     // SAFETY: a live list box; the out number of the call
-    unsafe { ee_ui::listobj::ee_ui_list_current_selection(l, selection.0) as i32 }
+    unsafe { ee_ui::listobj::ee_ui_list_current_selection(&l, selection.0) as i32 }
 }
 
 /// One of the file lists' methods on a `UIFileListBox` or `UIFileComboBox` (0 for another control).
 fn file_list(control: UiCpp, call: EeUiFileListCall, a: isize) -> isize {
-    let l = direct::find(Kind::FileList, control as *const c_void) as *const EeUiFileList;
-    if l.is_null() {
+    let Some(l) = direct::get_ref::<EeUiFileList>(Kind::FileList, control as *const c_void) else {
         return 0;
-    }
+    };
     // SAFETY: a live file list
-    unsafe { ee_ui_file_list_call(l, call, a) }
+    unsafe { ee_ui_file_list_call(&l, call, a) }
 }
 
 /// One of `UIHotKey`'s methods.
@@ -475,12 +473,11 @@ pub(crate) fn sel_list(control: usize, selection: EeScreensShimULongOut) -> i32 
 
 /// `static_cast<UIComboBox*>(control)->GetCurrentSelection(*selection)`.
 pub(crate) fn sel_combo(control: usize, selection: EeScreensShimULongOut) -> i32 {
-    let c = direct::find(Kind::Combo, control as *const c_void) as *const EeUiCombo;
-    if c.is_null() {
+    if !direct::is(Kind::Combo, control as *const c_void) {
         return 0;
     }
     // SAFETY: a live combo box; the out number of the call
-    unsafe { ee_ui::comboobj::ee_ui_combo_current_selection(c, selection.0) as i32 }
+    unsafe { direct::combo_current_selection(control as *mut c_void, selection.0) as i32 }
 }
 
 /// `EEScreensPdcsControl(3)->GetCurrentSelection(*selection)`.
@@ -652,11 +649,6 @@ pub(crate) fn sc_pdcs_hide_label() {
 // ---- the screens' control calls (LLE/UI round 11: once EEScreens.cpp's one-statement shims; each the same inward
 // call the C++ forwarder made, on the control's Rust object)
 
-/// The list box `control`'s Rust list (NULL for another control).
-fn list_of(control: UiCpp) -> *const EeUiList {
-    direct::find(Kind::List, control as *const c_void) as *const EeUiList
-}
-
 /// `GEColor` of player `player` (`gWorld.GetPlayer(player)->GetColor()`; white for a missing player).
 fn player_colour(player: u32) -> [f32; 3] {
     let p = crate::gamecpp::state::player(player as usize);
@@ -705,11 +697,10 @@ pub(crate) fn file_list_find(list: usize, name: EeScreensShimText, index: EeScre
 
 /// `static_cast<UIFileListBox*>(list)->ChangeSelectionIndex(index, true, false)`.
 pub(crate) fn list_select(list: usize, index: u32) {
-    let l = list_of(ui(list));
-    if !l.is_null() {
+    if let Some(l) = direct::list(ui(list)) {
         let slot = ee_ui::listobj::EeUiListSlot::ChangeSelectionIndex;
         // SAFETY: a live list box
-        unsafe { ee_ui::listobj::ee_ui_list_virtual(l, slot, index as c_ulong as isize, 1, 0, core::ptr::null_mut()) };
+        unsafe { ee_ui::listobj::ee_ui_list_virtual(&l, slot, index as c_ulong as isize, 1, 0, core::ptr::null_mut()) };
     }
 }
 
@@ -835,10 +826,11 @@ pub(crate) fn event_process(event: usize, entity: usize) {
 pub(crate) fn slider_event_add_string(event: usize, text: crate::screens::game_cpp::EeScreensShimText) {
     // SAFETY: a live slider change event (the caller's); the text's bytes
     unsafe {
-        let rec = ee_ui::eventobj::fields_of(event as *mut c_void);
-        let bytes = if text.ptr.is_null() { &[][..] } else { core::slice::from_raw_parts(text.ptr, text.len) };
-        let z: Vec<u8> = bytes.iter().copied().take_while(|&b| b != 0).chain([0]).collect();
-        ee_ui::slider_change::ee_ui_slider_change_add((*rec).mEventArgs[0] as *const _, 0.0, z.as_ptr() as *const _);
+        if let Some(sc) = ee_ui::slider_change::from_ui_event(event as *mut c_void) {
+            let bytes = if text.ptr.is_null() { &[][..] } else { core::slice::from_raw_parts(text.ptr, text.len) };
+            let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+            sc.add(0.0, &bytes[..end]);
+        }
     }
 }
 

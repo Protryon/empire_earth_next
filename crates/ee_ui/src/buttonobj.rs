@@ -19,7 +19,7 @@ use core::ffi::{c_long, c_ulong, c_void};
 use crate::button::{
     self, ButtonFields, ButtonHost, ButtonState, Key, UiColor, STATE_FOCUSED, STATE_NORMAL, STATE_PRESSED,
 };
-use crate::handles::{HandleTable, SyncCell};
+use crate::obj::SyncCell;
 use crate::obj::{read_buf, write_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::{UiPoint, UiRect};
 
@@ -281,14 +281,14 @@ unsafe impl Send for EeUiButton {}
 // SAFETY: all mutable state inside `EeUiButton` is behind `SyncCell` (`Mutex`).
 unsafe impl Sync for EeUiButton {}
 
-static BUTTONS: HandleTable<EeUiButton> = HandleTable::new();
+/// Typed shared reference to a [`EeUiButton`].
+pub type ButtonRef = std::sync::Arc<EeUiButton>;
 
-pub(crate) fn get_button(button: *const EeUiButton) -> Option<std::sync::Arc<EeUiButton>> {
-    BUTTONS.get(button)
-}
-
-pub(crate) fn is_radio(button: *const EeUiButton) -> bool {
-    BUTTONS.get(button).is_some_and(|b| matches!(*b.sub.borrow(), Sub::Radio(_)))
+impl EeUiButton {
+    /// Whether this button is a `UIRadioButton`.
+    pub(crate) fn is_radio(&self) -> bool {
+        matches!(*self.sub.borrow(), Sub::Radio(_))
+    }
 }
 
 /// The button as round 3's state machine sees it: the record copied in and out around every op, and a `SetText`'s
@@ -690,45 +690,33 @@ impl EeUiButton {
 // ---- the C ABI
 
 /// A new Rust button for the C++ `button` (its `UIControl` part constructed), its calls out through `host`.
-pub extern "C" fn ee_ui_button_new(
+pub fn ee_ui_button_new(
     button: *mut c_void,
     host: EeUiHostFn,
     normal: *mut c_void,
     focused: *mut c_void,
     pressed: *mut c_void,
-) -> *mut EeUiButton {
-    crate::direct::made(
+) -> ButtonRef {
+    crate::direct::made_ref(
         crate::direct::Kind::Button,
         button,
-        BUTTONS.insert(EeUiButton::new(Host::new(button, host), normal, focused, pressed)),
+        std::sync::Arc::new(EeUiButton::new(Host::new(button, host), normal, focused, pressed)),
     )
 }
 
-/// The destructor: releases the texts, bitmaps and sounds and frees the object.
-pub fn ee_ui_button_free(button: *mut EeUiButton) {
-    if button.is_null() {
-        return;
-    }
-    if let Some(b) = BUTTONS.get(button) {
-        b.release();
-    }
-    crate::direct::forget(crate::direct::Kind::Button, button as *const core::ffi::c_void);
-    BUTTONS.remove(button);
+/// The destructor: releases the texts, bitmaps and sounds and unregisters the object.
+pub fn ee_ui_button_free(button: &EeUiButton) {
+    button.release();
+    crate::direct::forget_cpp(crate::direct::Kind::Button, button.host.obj_ptr());
 }
 
 /// One of UIButton's methods ([`EeUiButtonCall`]).
 ///
 /// # Safety
 /// `f` is NULL or four live floats.
-pub unsafe extern "C" fn ee_ui_button_call(
-    button: *const EeUiButton,
-    call: EeUiButtonCall,
-    a: isize,
-    b: isize,
-    f: *mut f32,
-) -> isize {
+pub unsafe fn ee_ui_button_call(button: &EeUiButton, call: EeUiButtonCall, a: isize, b: isize, f: *mut f32) -> isize {
     // SAFETY: the contract
-    BUTTONS.get(button).map_or(0, |o| unsafe { o.call(call, a, b, f) })
+    unsafe { button.call(call, a, b, f) }
 }
 
 #[cfg(test)]

@@ -18,8 +18,8 @@
 use core::ffi::{c_char, c_long, c_ulong, c_void, CStr};
 
 use crate::draw;
-use crate::handles::{HandleTable, SyncCell};
 use crate::list::{List, ListFields, ListHost, ListState};
+use crate::obj::SyncCell;
 use crate::obj::{read_buf, write_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::{um_floor, UiPoint, UiRect};
 use crate::text::{less_no_case, Platform};
@@ -282,39 +282,8 @@ pub struct EeUiList {
     texts: SyncCell<Vec<usize>>,
 }
 
-static LISTS: HandleTable<EeUiList> = HandleTable::new();
-
-pub(crate) fn list_text_at(list: *const EeUiList, index: usize) -> usize {
-    LISTS.get(list).map_or(0, |o| o.text_at(index))
-}
-
-pub(crate) fn list_copy_line_at(list: *const EeUiList, index: usize) -> usize {
-    LISTS.get(list).map_or(0, |o| o.copy_line_at(index))
-}
-
-pub(crate) fn list_direct_op(
-    list: *const EeUiList,
-    op: Op,
-    a: isize,
-    b: isize,
-    c: isize,
-    f: &mut [f32; 4],
-) -> Option<isize> {
-    LISTS.get(list).map(|o| o.direct_op(op, a, b, c, f))
-}
-
-pub(crate) fn list_kind_of(list: *const EeUiList) -> Option<EeUiListKind> {
-    LISTS.get(list).map(|o| o.kind())
-}
-
-/// The list of the handle `list` (`None` for NULL or a dropped one).
-pub(crate) fn get_list(list: *const EeUiList) -> Option<std::sync::Arc<EeUiList>> {
-    LISTS.get(list)
-}
-
-pub(crate) fn list_is_wide(list: *const EeUiList) -> bool {
-    LISTS.get(list).is_some_and(|o| o.is_wide())
-}
+/// Typed shared reference to a [`EeUiList`].
+pub type ListRef = std::sync::Arc<EeUiList>;
 
 /// The object as the type-to-find's host: the virtual line count, a line's first byte.
 struct Find<'a>(&'a EeUiList);
@@ -1248,7 +1217,8 @@ impl EeUiList {
 ///
 /// # Safety
 /// `host` answers the ops for `list`; `ops` is live; `data` holds `count` live lines.
-pub unsafe extern "C" fn ee_ui_list_new(
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn ee_ui_list_new(
     list: *mut c_void,
     host: EeUiHostFn,
     ops: *const EeUiLineOps,
@@ -1258,143 +1228,107 @@ pub unsafe extern "C" fn ee_ui_list_new(
     line_height: c_ulong,
     auto_select: bool,
     border: c_ulong,
-) -> *mut EeUiList {
+) -> ListRef {
     let mut o = EeUiList::new(Host::new(list, host), line_height, auto_select, border);
     // SAFETY: the contract
     unsafe { o.set_lines(*ops, data, count, stride) };
-    crate::direct::made(crate::direct::Kind::List, list, LISTS.insert(o))
+    crate::direct::made_ref(crate::direct::Kind::List, list, std::sync::Arc::new(o))
 }
 
 /// The lines of `mData` (`which` 0) or `mCopyLineArray` (1).
-///
-/// # Safety
-/// `list` is a handle from `ee_ui_list_new` (or NULL).
-pub unsafe extern "C" fn ee_ui_list_lines(list: *const EeUiList, which: u32) -> usize {
-    LISTS.get(list).map_or(0, |o| o.line_count(which))
+pub fn ee_ui_list_lines(list: &EeUiList, which: u32) -> usize {
+    list.line_count(which)
 }
 
 /// Line `i` of `mData` (`which` 0) or `mCopyLineArray` (1): the `T` (NULL past the end).
-///
-/// # Safety
-/// `list` is a handle from `ee_ui_list_new` (or NULL).
-pub unsafe extern "C" fn ee_ui_list_line(list: *const EeUiList, which: u32, i: usize) -> *mut c_void {
-    LISTS.get(list).map_or(core::ptr::null_mut(), |o| o.line(which, i))
+pub fn ee_ui_list_line(list: &EeUiList, which: u32, i: usize) -> *mut c_void {
+    list.line(which, i)
 }
 
 /// `AppendLine(*line)` (the base class's).
 ///
 /// # Safety
 /// `line` is a live line.
-pub unsafe extern "C" fn ee_ui_list_append(list: *const EeUiList, line: *const c_void) {
-    if let Some(o) = LISTS.get(list) {
-        // SAFETY: the contract
-        unsafe { o.append(line) };
-    }
+pub unsafe fn ee_ui_list_append(list: &EeUiList, line: *const c_void) {
+    // SAFETY: the contract
+    unsafe { list.append(line) };
 }
 
 /// `AppendStringArray`: the `count` lines at `data`, `stride` bytes apart.
 ///
 /// # Safety
 /// `data` holds `count` live lines.
-pub unsafe extern "C" fn ee_ui_list_append_n(list: *const EeUiList, data: *const c_void, count: usize, stride: usize) {
-    if let Some(o) = LISTS.get(list) {
-        // SAFETY: the contract
-        unsafe { o.append_n(data, count, stride) };
-    }
+pub unsafe fn ee_ui_list_append_n(list: &EeUiList, data: *const c_void, count: usize, stride: usize) {
+    // SAFETY: the contract
+    unsafe { list.append_n(data, count, stride) };
 }
 
 /// `InsertLine(*line, index, sort)`: `less(sort, a, b)` the predicate (NULL: the line goes in at `index`).
 ///
 /// # Safety
 /// `line` is a live line; `less` is NULL or takes `sort` and two live lines.
-pub unsafe extern "C" fn ee_ui_list_insert(
-    list: *const EeUiList,
+pub unsafe fn ee_ui_list_insert(
+    list: &EeUiList,
     line: *const c_void,
     index: c_ulong,
     sort: *mut c_void,
     less: EeUiLineLess,
 ) {
-    if let Some(o) = LISTS.get(list) {
-        // SAFETY: the contract
-        unsafe { o.insert(line, index as usize, sort, less) };
-    }
+    // SAFETY: the contract
+    unsafe { list.insert(line, index as usize, sort, less) };
 }
 
 /// `DeleteLine(i)` (the base class's).
-///
-/// # Safety
-/// `list` is a handle from `ee_ui_list_new` (or NULL).
-pub unsafe extern "C" fn ee_ui_list_delete_line(list: *const EeUiList, i: c_ulong) {
-    if let Some(o) = LISTS.get(list) {
-        o.delete_line(i as usize);
-    }
+pub fn ee_ui_list_delete_line(list: &EeUiList, i: c_ulong) {
+    list.delete_line(i as usize);
 }
 
 /// `DeleteAllEntries()` (the base class's).
-///
-/// # Safety
-/// `list` is a handle from `ee_ui_list_new` (or NULL).
-pub unsafe extern "C" fn ee_ui_list_delete_all(list: *const EeUiList) {
-    if let Some(o) = LISTS.get(list) {
-        o.delete_all();
-    }
+pub fn ee_ui_list_delete_all(list: &EeUiList) {
+    list.delete_all();
 }
 
 /// `GetCurrentSelection(*out)`: the selection in `out`; OK when there are lines and a selection, else 0xd.
 ///
 /// # Safety
 /// `out` is writable.
-pub unsafe extern "C" fn ee_ui_list_current_selection(list: *const EeUiList, out: *mut c_ulong) -> c_long {
-    let (r, s) = LISTS.get(list).map_or((0xd, 0), |o| o.current_selection());
+pub unsafe fn ee_ui_list_current_selection(list: &EeUiList, out: *mut c_ulong) -> c_long {
+    let (r, s) = list.current_selection();
     // SAFETY: the contract
     unsafe { *out = s };
     r as c_long
 }
 
 /// The class of the list box (its constructor's).
-pub fn ee_ui_list_set_kind(list: *const EeUiList, kind: EeUiListKind) {
-    if let Some(o) = LISTS.get(list) {
-        o.kind.set(kind);
-    }
+pub fn ee_ui_list_set_kind(list: &EeUiList, kind: EeUiListKind) {
+    list.kind.set(kind);
 }
 
 /// The once-virtual member `slot` ([`EeUiListSlot`]): the kind's override, else the base's.
 ///
 /// # Safety
 /// `a`, `b`, `c` as the slot says; `f` is NULL or four live floats.
-pub unsafe extern "C" fn ee_ui_list_virtual(
-    list: *const EeUiList,
+pub unsafe fn ee_ui_list_virtual(
+    list: &EeUiList,
     slot: EeUiListSlot,
     a: isize,
     b: isize,
     c: isize,
     f: *mut f32,
 ) -> isize {
-    let Some(o) = LISTS.get(list) else {
-        return 0;
-    };
     // SAFETY: the contract
     let mut buf = unsafe { read_buf(f) };
-    let r = o.virt(slot, a, b, c, &mut buf);
+    let r = list.virt(slot, a, b, c, &mut buf);
     // SAFETY: the contract
     unsafe { write_buf(f, buf) };
     r
 }
 
-/// The destructor (after `mData.clear()`): the rest of `DeleteAllEntries`, then the parts deleted; frees the object.
-///
-/// # Safety
-/// `list` came from `ee_ui_list_new` (or is NULL) and is not used again.
-pub unsafe extern "C" fn ee_ui_list_free(list: *mut EeUiList) {
-    if list.is_null() {
-        return;
-    }
-    if let Some(o) = LISTS.get(list) {
-        o.kind.set(EeUiListKind::Plain);
-        o.release();
-    }
-    crate::direct::forget(crate::direct::Kind::List, list as *const c_void);
-    LISTS.remove(list);
+/// The destructor (after `mData.clear()`): the rest of `DeleteAllEntries`, then the parts deleted; unregisters the object.
+pub fn ee_ui_list_free(list: &EeUiList) {
+    list.kind.set(EeUiListKind::Plain);
+    list.release();
+    crate::direct::forget_cpp(crate::direct::Kind::List, list.host.obj_ptr());
 }
 
 /// A `GEText` of `font` the list owns (a string list's `mText` and `mCopiedText`, freed with the list).
@@ -1402,12 +1336,10 @@ pub unsafe extern "C" fn ee_ui_list_free(list: *mut EeUiList) {
 /// # Safety
 /// `font` is a live font (or NULL).
 #[cfg(not(test))]
-pub unsafe fn ee_ui_list_new_text(list: *const EeUiList, font: *mut c_void) -> *mut c_void {
+pub unsafe fn ee_ui_list_new_text(list: &EeUiList, font: *mut c_void) -> *mut c_void {
     // SAFETY: the contract
     let t = unsafe { crate::lle_hosts::ge::text_new(font) };
-    if let Some(o) = LISTS.get(list) {
-        o.texts.borrow_mut().push(t);
-    }
+    list.texts.borrow_mut().push(t);
     t as *mut c_void
 }
 
@@ -1415,15 +1347,9 @@ pub unsafe fn ee_ui_list_new_text(list: *const EeUiList, font: *mut c_void) -> *
 ///
 /// # Safety
 /// `f` is NULL or four live floats.
-pub unsafe extern "C" fn ee_ui_list_call(
-    list: *const EeUiList,
-    call: EeUiListCall,
-    a: isize,
-    b: isize,
-    f: *mut f32,
-) -> isize {
+pub unsafe fn ee_ui_list_call(list: &EeUiList, call: EeUiListCall, a: isize, b: isize, f: *mut f32) -> isize {
     // SAFETY: the contract
-    LISTS.get(list).map_or(0, |o| unsafe { o.call(call, a, b, f) })
+    unsafe { list.call(call, a, b, f) }
 }
 
 /// `UWSNoCaseAlphaSort::operator()`: `left` sorts before `right` with the case folded.

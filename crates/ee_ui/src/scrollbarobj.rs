@@ -10,9 +10,8 @@
 //! The routing and layout are round 3's (`scrollbar.rs`, pinned by its golden); this object is its [`ScrollBarHost`].
 
 use core::ffi::{c_long, c_ulong, c_void};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
-use crate::handles::HandleTable;
 use crate::obj::{read_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::{UiPoint, UiRect};
 use crate::scrollbar::{self, ScrollBarFields, ScrollBarHost, ScrollPart};
@@ -65,7 +64,8 @@ pub struct EeUiScrollBar {
     f: Mutex<ScrollBarFields>,
 }
 
-static SCROLL_BARS: HandleTable<EeUiScrollBar> = HandleTable::new();
+/// Typed shared reference to a [`EeUiScrollBar`].
+pub type ScrollBarRef = Arc<EeUiScrollBar>;
 
 /// The bar as round 3's routing sees it.
 struct H<'a>(&'a EeUiScrollBar);
@@ -278,55 +278,53 @@ pub extern "C" fn ee_ui_scroll_bar_layout(at: UiPoint, length: f32, style: c_ulo
 ///
 /// # Safety
 /// `f` points at four live floats.
-pub unsafe extern "C" fn ee_ui_scroll_bar_new(
+pub unsafe fn ee_ui_scroll_bar_new(
     bar: *mut c_void,
     host: EeUiHostFn,
     f: *const f32,
     style: c_ulong,
     border: c_ulong,
-) -> *mut EeUiScrollBar {
+) -> ScrollBarRef {
     // SAFETY: the contract
     let b = unsafe { read_buf(f) };
     let at = UiPoint { x: b[0], y: b[1] };
-    let o = SCROLL_BARS.insert(EeUiScrollBar::new(Host::new(bar, host), at, b[2], style, border));
-    crate::direct::made(crate::direct::Kind::ScrollBar, bar, o)
+    crate::direct::made_ref(
+        crate::direct::Kind::ScrollBar,
+        bar,
+        Arc::new(EeUiScrollBar::new(Host::new(bar, host), at, b[2], style, border)),
+    )
 }
 
-/// The destructor: deletes the parts and frees the object.
-pub fn ee_ui_scroll_bar_free(bar: *mut EeUiScrollBar) {
-    if bar.is_null() {
-        return;
-    }
-    crate::direct::forget(crate::direct::Kind::ScrollBar, bar as *const c_void);
-    if let Some(b) = SCROLL_BARS.remove(bar) {
-        b.release();
-    }
+/// The destructor: deletes the parts and unregisters the object.
+pub fn ee_ui_scroll_bar_free(bar: &EeUiScrollBar) {
+    crate::direct::forget_cpp(crate::direct::Kind::ScrollBar, bar.host.obj_ptr());
+    bar.release();
 }
 
 /// One of UIScrollBar's methods ([`EeUiScrollBarCall`]).
 pub fn ee_ui_scroll_bar_call_f(
-    bar: *const EeUiScrollBar,
+    bar: &EeUiScrollBar,
     call: EeUiScrollBarCall,
     a: isize,
     b: isize,
     f: &[f32; 4],
 ) -> isize {
-    SCROLL_BARS.get(bar).map_or(0, |o| o.call_f(call, a, b, f))
+    bar.call_f(call, a, b, f)
 }
 
 /// One of UIScrollBar's methods ([`EeUiScrollBarCall`]).
 ///
 /// # Safety
 /// `f` is NULL or four live floats.
-pub unsafe extern "C" fn ee_ui_scroll_bar_call(
-    bar: *const EeUiScrollBar,
+pub unsafe fn ee_ui_scroll_bar_call(
+    bar: &EeUiScrollBar,
     call: EeUiScrollBarCall,
     a: isize,
     b: isize,
     f: *mut f32,
 ) -> isize {
     // SAFETY: the contract
-    SCROLL_BARS.get(bar).map_or(0, |o| unsafe { o.call(call, a, b, f) })
+    unsafe { bar.call(call, a, b, f) }
 }
 
 #[cfg(test)]

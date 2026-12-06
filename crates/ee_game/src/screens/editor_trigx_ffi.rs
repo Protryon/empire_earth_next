@@ -484,11 +484,9 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
                 let mut event = 0usize;
                 let q = [p[0], p[1], &mut event as *mut usize as usize];
                 crate::screens::editor_hosts::setsx(EE_SCREENS_SETSX_CHECKED_EVENT, q, i, f);
-                crate::screens::editor_whole_ffi::ee_screens_see_hide_ui_views(
-                    event as *mut crate::screens::editor_whole_ffi::EeScreensSeeEvent,
-                    f.as_ptr(),
-                    p[1] as *const f32,
-                );
+                if let Some(ev) = crate::screens::editor_whole_ffi::see_from_ui_event(event as *mut c_void) {
+                    crate::screens::editor_whole_ffi::ee_screens_see_hide_ui_views(&ev, f.as_ptr(), p[1] as *const f32);
+                }
                 0
             }
             // the counted objects' releases (a path, an event, a paint action, a lasso: UReferenceCounter's, Rust's)

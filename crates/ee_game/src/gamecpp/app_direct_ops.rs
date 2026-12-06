@@ -2420,7 +2420,6 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::PlHotKeyAdd => {
                 let form = rec::ui_manager().mMainGameForm;
-                let form_obj = ee_ui::direct::find(ee_ui::direct::Kind::Form, form) as *const ee_ui::formobj::EeUiForm;
                 let ev_id =
                     crate::screens::hot_keys::ee_screens_hot_key_unit_selection(a[0] as i32, false, false, false);
                 let ev = if ev_id == 0 {
@@ -2428,9 +2427,9 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 } else {
                     ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::Screen, ev_id as usize, 0, 0)
                 };
-                if !form_obj.is_null() {
+                if let Some(form_obj) = ee_ui::direct::form(form) {
                     ee_ui::formobj::ee_ui_form_add_hot_key(
-                        form_obj,
+                        &form_obj,
                         ee_base::lle_enums::ISKeyCode::kKeyD as c_ulong,
                         ee_base::lle_enums::ISKeyCode::kKeyControl as c_ulong,
                         ee_base::lle_enums::ISKeyCode::kKeyNone as c_ulong,

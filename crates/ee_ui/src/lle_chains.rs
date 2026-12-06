@@ -89,16 +89,14 @@ fn ctl_f(c: Cpp, call: C, f: &[f32]) -> isize {
 }
 /// `f[0..4] = form->GetRectangle()`.
 fn form_rect(form: Cpp, f: &mut [f32]) {
-    let o = direct::find(Kind::Form, form) as *const crate::formobj::EeUiForm;
-    if !o.is_null() {
-        put_rect(f, &crate::formobj::form_rect_of(o));
+    if let Some(o) = direct::form(form) {
+        put_rect(f, &crate::formobj::form_rect_of(&o));
     }
 }
 /// `*(GE2DPoint*)f = form->GetMouseLocation()`.
 fn form_mouse(form: Cpp, f: &mut [f32]) {
-    let o = direct::find(Kind::Form, form) as *const crate::formobj::EeUiForm;
-    if !o.is_null() {
-        let p = crate::formobj::form_mouse_of(o);
+    if let Some(o) = direct::form(form) {
+        let p = crate::formobj::form_mouse_of(&o);
         put(f, &[p.x, p.y]);
     }
 }
@@ -523,21 +521,19 @@ pub(crate) fn form_scaled_manager_bitmap(
 
 /// The data of the table `t` (a `UIControlsTable*`), read by `g`.
 fn table<R: Default>(t: Cpp, g: impl FnOnce(&crate::tableobj::EeUiControlsTableData) -> R) -> R {
-    let o = direct::find(Kind::Table, t) as *const crate::tableobj::EeUiControlsTable;
-    if o.is_null() {
+    let Some(o) = direct::table(t) else {
         return R::default();
-    }
-    // SAFETY: a live table (registered between its wrap and its free)
-    g(unsafe { &*crate::tableobj::ee_ui_controls_table_data(o) })
+    };
+    let d = crate::tableobj::ee_ui_controls_table_data(&o);
+    g(&d)
 }
 /// One of the table `t`'s methods.
 fn table_call(t: Cpp, call: crate::tableobj::EeUiTableCall, a: isize, b: isize) -> isize {
-    let o = direct::find(Kind::Table, t) as *const crate::tableobj::EeUiControlsTable;
-    if o.is_null() {
+    let Some(o) = direct::table(t) else {
         return 0;
-    }
+    };
     // SAFETY: a live table
-    unsafe { crate::tableobj::ee_ui_controls_table_call(o, call, a, b, core::ptr::null_mut()) }
+    unsafe { crate::tableobj::ee_ui_controls_table_call(&o, call, a, b, core::ptr::null_mut()) }
 }
 /// `UIControlsTable::GetUIControlsTable(index)`.
 fn table_at(index: isize) -> isize {
@@ -581,10 +577,11 @@ pub(crate) fn virt_bg(c: Cpp, color: bool, mut v: [f32; 4]) {
         return;
     }
     if direct::is(Kind::ScrollBar, c) {
-        let o = direct::find(Kind::ScrollBar, c) as *const crate::scrollbarobj::EeUiScrollBar;
-        let call = if color { B::SetBgColor } else { B::SetBgOpacity };
-        // SAFETY: a live scroll bar
-        unsafe { crate::scrollbarobj::ee_ui_scroll_bar_call(o, call, 0, 0, v.as_mut_ptr()) };
+        if let Some(o) = direct::get_ref::<crate::scrollbarobj::EeUiScrollBar>(Kind::ScrollBar, c) {
+            let call = if color { B::SetBgColor } else { B::SetBgOpacity };
+            // SAFETY: a live scroll bar
+            unsafe { crate::scrollbarobj::ee_ui_scroll_bar_call(&o, call, 0, 0, v.as_mut_ptr()) };
+        }
         return;
     }
     direct::control_call_f(c, if color { C::SetBgColor } else { C::SetBgOpacity }, 0, 0, &mut v);
@@ -665,16 +662,15 @@ pub(crate) unsafe fn control_ime_result(c: usize, text: usize) {
 /// # Safety
 /// `text` is a live `UWideString`, `attributes` a live `UString`.
 pub(crate) unsafe fn control_ime_change(c: usize, text: usize, attributes: usize, cursor: u32) -> core::ffi::c_long {
-    let e = direct::find(Kind::Edit, c as Cpp) as *const crate::editobj::EeUiEdit;
-    if e.is_null() {
+    let Some(e) = direct::get_ref::<crate::editobj::EeUiEdit>(Kind::Edit, c as Cpp) else {
         return 9;
-    }
+    };
     // SAFETY: the contract; a live edit box
     unsafe {
         let (t, a) = (cpp_string_text(text), cpp_ustring_text(attributes));
         let mut f = [0.0f32; 4];
         crate::editobj::ee_ui_edit_call(
-            e,
+            &e,
             crate::editobj::EeUiEditCall::ImeChange,
             t,
             cursor as c_ulong as isize,
@@ -755,13 +751,12 @@ use crate::scrollbarobj::EeUiScrollBarCall as B;
 use crate::sliderobj::EeUiSliderCall as S;
 
 fn bar_call(bar: Cpp, call: B, a: isize, b: isize) -> isize {
-    let o = direct::find(Kind::ScrollBar, bar) as *const crate::scrollbarobj::EeUiScrollBar;
-    if o.is_null() {
+    let Some(o) = direct::get_ref::<crate::scrollbarobj::EeUiScrollBar>(Kind::ScrollBar, bar) else {
         return 0;
-    }
+    };
     let mut v = [0.0f32; 4];
     // SAFETY: a live scroll bar
-    unsafe { crate::scrollbarobj::ee_ui_scroll_bar_call(o, call, a, b, v.as_mut_ptr()) }
+    unsafe { crate::scrollbarobj::ee_ui_scroll_bar_call(&o, call, a, b, v.as_mut_ptr()) }
 }
 fn slider(s: Cpp, call: S, a: isize, b: isize) -> isize {
     direct::slider_call(s, call, a, b).unwrap_or(0)
@@ -1058,10 +1053,6 @@ pub(crate) fn combo_base_set_rect(combo: usize, text_box: usize, drop: usize) {
 // ---- the controls' own non-virtual members (the controls table's setters, the combo box's list, the radio
 // button's bitmaps): each the inward call of its C++ forwarder, on the Rust object direct.rs finds
 
-/// The Rust object of `kind` the control `c` has.
-fn obj<T>(kind: Kind, c: Cpp) -> *const T {
-    direct::find(kind, c) as *const T
-}
 /// The forwarder's three-float colour (`CallF(r, g, b)` / `UIF4(GEColor)`: the fourth float 0).
 fn rgb(f: &[f32]) -> [f32; 4] {
     [f[0], f[1], f[2], 0.0]
@@ -1071,47 +1062,53 @@ fn one(f: &[f32]) -> [f32; 4] {
     [f[0], 0.0, 0.0, 0.0]
 }
 
-macro_rules! sub {
-    ($(#[$m:meta])* $name:ident, $kind:expr, $ty:ty, $call_ty:ty, $call:path) => {
-        $(#[$m])*
-        fn $name(c: Cpp, call: $call_ty, a: isize, b: isize, mut v: [f32; 4]) -> isize {
-            let o = obj::<$ty>($kind, c);
-            if o.is_null() {
-                return 0;
-            }
-            // SAFETY: a live object of the kind (registered between its construction and destruction)
-            unsafe { $call(o, call, a, b, v.as_mut_ptr()) }
-        }
+/// One of `UIButton`'s (or a subclass's) methods with the floats `v`.
+fn button(c: Cpp, call: crate::buttonobj::EeUiButtonCall, a: isize, b: isize, mut v: [f32; 4]) -> isize {
+    let Some(o) = direct::get_ref::<crate::buttonobj::EeUiButton>(Kind::Button, c) else {
+        return 0;
     };
+    // SAFETY: a live button
+    unsafe { crate::buttonobj::ee_ui_button_call(&o, call, a, b, v.as_mut_ptr()) }
 }
-sub!(
-    /// One of `UIButton`'s (or a subclass's) methods with the floats `v`.
-    button, Kind::Button, crate::buttonobj::EeUiButton, crate::buttonobj::EeUiButtonCall, crate::buttonobj::ee_ui_button_call
-);
-sub!(
-    /// One of `UIListBox`'s methods with the floats `v`.
-    list, Kind::List, crate::listobj::EeUiList, crate::listobj::EeUiListCall, crate::listobj::ee_ui_list_call
-);
-sub!(
-    /// One of `UIStatusBar`'s methods with the floats `v`.
-    status, Kind::StatusBar, crate::statusobj::EeUiStatusBar, crate::statusobj::EeUiStatusBarCall, crate::statusobj::ee_ui_status_bar_call
-);
-sub!(
-    /// One of `UITextLabel`'s methods with the floats `v`.
-    label, Kind::Label, crate::labelobj::EeUiLabel, crate::labelobj::EeUiLabelCall, crate::labelobj::ee_ui_label_call
-);
-sub!(
-    /// One of `UIComboBox`'s methods with the floats `v`.
-    combo, Kind::Combo, crate::comboobj::EeUiCombo, crate::comboobj::EeUiComboCall, crate::comboobj::ee_ui_combo_call
-);
+/// One of `UIListBox`'s methods with the floats `v`.
+fn list(c: Cpp, call: crate::listobj::EeUiListCall, a: isize, b: isize, mut v: [f32; 4]) -> isize {
+    let Some(o) = direct::list(c) else {
+        return 0;
+    };
+    // SAFETY: a live list box
+    unsafe { crate::listobj::ee_ui_list_call(&o, call, a, b, v.as_mut_ptr()) }
+}
+/// One of `UIStatusBar`'s methods with the floats `v`.
+fn status(c: Cpp, call: crate::statusobj::EeUiStatusBarCall, a: isize, b: isize, mut v: [f32; 4]) -> isize {
+    let Some(o) = direct::get_ref::<crate::statusobj::EeUiStatusBar>(Kind::StatusBar, c) else {
+        return 0;
+    };
+    // SAFETY: a live status bar
+    unsafe { crate::statusobj::ee_ui_status_bar_call(&o, call, a, b, v.as_mut_ptr()) }
+}
+/// One of `UITextLabel`'s methods with the floats `v`.
+fn label(c: Cpp, call: crate::labelobj::EeUiLabelCall, a: isize, b: isize, mut v: [f32; 4]) -> isize {
+    let Some(o) = direct::get_ref::<crate::labelobj::EeUiLabel>(Kind::Label, c) else {
+        return 0;
+    };
+    // SAFETY: a live label
+    unsafe { crate::labelobj::ee_ui_label_call(&o, call, a, b, v.as_mut_ptr()) }
+}
+/// One of `UIComboBox`'s methods with the floats `v`.
+fn combo(c: Cpp, call: crate::comboobj::EeUiComboCall, a: isize, b: isize, mut v: [f32; 4]) -> isize {
+    let Some(o) = direct::get_ref::<crate::comboobj::EeUiCombo>(Kind::Combo, c) else {
+        return 0;
+    };
+    // SAFETY: a live combo box
+    unsafe { crate::comboobj::ee_ui_combo_call(&o, call, a, b, v.as_mut_ptr()) }
+}
 /// One of `UIGraph`'s methods (`a`, `b`, `c` and the floats `v`).
 fn graph(g: Cpp, call: crate::graphobj::EeUiGraphCall, a: isize, mut v: [f32; 4]) -> isize {
-    let o = obj::<crate::graphobj::EeUiGraph>(Kind::Graph, g);
-    if o.is_null() {
+    let Some(o) = direct::get_ref::<crate::graphobj::EeUiGraph>(Kind::Graph, g) else {
         return 0;
-    }
+    };
     // SAFETY: a live graph
-    unsafe { crate::graphobj::ee_ui_graph_call(o, call, a, 0, 0, v.as_mut_ptr()) }
+    unsafe { crate::graphobj::ee_ui_graph_call(&o, call, a, 0, 0, v.as_mut_ptr()) }
 }
 
 use crate::buttonobj::EeUiButtonCall as Bt;
@@ -1146,16 +1143,14 @@ setters! {
     tbl_set_combo_list_always_dirty => |a, c, d, f| combo(p(a), Cb::SetListBoxAlwaysDirty, (c != 0) as isize, 0, [0.0; 4]);
     /// `SetText((unsigned long)c)` (an edit box: its decimal).
     tbl_set_edit_number => |a, c, d, f| {
-        let e = obj::<crate::editobj::EeUiEdit>(Kind::Edit, p(a));
-        if !e.is_null() {
-            crate::editobj::ee_ui_edit_set_number(e, c as c_ulong);
+        if let Some(e) = direct::get_ref::<crate::editobj::EeUiEdit>(Kind::Edit, p(a)) {
+            crate::editobj::ee_ui_edit_set_number(&e, c as c_ulong);
         }
     };
     /// `SetSelectedBgColor(GEColor(f))` (an edit box).
     tbl_set_edit_selected_bg => |a, c, d, f| {
-        let e = obj::<crate::editobj::EeUiEdit>(Kind::Edit, p(a));
-        if !e.is_null() {
-            crate::editobj::ee_ui_edit_call(e, crate::editobj::EeUiEditCall::SetSelectedBgColor, 0, 0, 0, 0, rgb(f).as_mut_ptr());
+        if let Some(e) = direct::get_ref::<crate::editobj::EeUiEdit>(Kind::Edit, p(a)) {
+            crate::editobj::ee_ui_edit_call(&e, crate::editobj::EeUiEditCall::SetSelectedBgColor, 0, 0, 0, 0, rgb(f).as_mut_ptr());
         }
     };
     /// `SetFocusedRectColor(GEColor(f))` (a list box).
@@ -1190,9 +1185,8 @@ setters! {
     tbl_set_status_focused_color => |a, c, d, f| status(p(a), St::SetFocusedTextColor, 0, 0, rgb(f));
     /// `SetText((long)c)` (a label: its decimal).
     tbl_set_label_number => |a, c, d, f| {
-        let l = obj::<crate::labelobj::EeUiLabel>(Kind::Label, p(a));
-        if !l.is_null() {
-            crate::labelobj::ee_ui_label_set_number(l, c as core::ffi::c_long);
+        if let Some(l) = direct::get_ref::<crate::labelobj::EeUiLabel>(Kind::Label, p(a)) {
+            crate::labelobj::ee_ui_label_set_number(&l, c as core::ffi::c_long);
         }
     };
     /// `SetAlignment(c)`.
@@ -1228,26 +1222,24 @@ ops! {
     combo_a_list_change_width => |o, a, b, f| list(part_of(o, 2), Ls::ChangeWidth, ul(b), 0, [0.0; 4]) * 0;
     /// `FILE_LIST->GetCurrentSelection(*(unsigned long*)f)`.
     fl_list_selection => |o, a, b, f| {
-        let l = obj::<crate::listobj::EeUiList>(Kind::List, o);
-        if l.is_null() {
-            0
-        } else {
+        if let Some(l) = direct::list(o) {
             let mut sel: c_ulong = 0;
-            let r = crate::listobj::ee_ui_list_current_selection(l, &mut sel) as isize;
+            let r = crate::listobj::ee_ui_list_current_selection(&l, &mut sel) as isize;
             f[0] = f32::from_bits(sel as u32);
             r
+        } else {
+            0
         }
     };
     /// `FILE_COMBO->GetCurrentSelection(*(unsigned long*)f)`.
     fl_combo_selection => |o, a, b, f| {
-        let c = obj::<crate::comboobj::EeUiCombo>(Kind::Combo, o);
-        if c.is_null() {
-            0
-        } else {
+        if let Some(c) = direct::get_ref::<crate::comboobj::EeUiCombo>(Kind::Combo, o) {
             let mut sel: c_ulong = 0;
-            let r = crate::comboobj::ee_ui_combo_current_selection(c, &mut sel) as isize;
+            let r = crate::comboobj::ee_ui_combo_current_selection(&c, &mut sel) as isize;
             f[0] = f32::from_bits(sel as u32);
             r
+        } else {
+            0
         }
     };
 }
@@ -1257,8 +1249,7 @@ ops! {
 
 /// `l`'s Rust list, `g` run on it (`R::default()` for a control that is not a list box).
 fn on_list<R: Default>(l: Cpp, g: impl FnOnce(&crate::listobj::EeUiList) -> R) -> R {
-    let o = obj::<crate::listobj::EeUiList>(Kind::List, l);
-    crate::listobj::get_list(o).map_or_else(R::default, |list| g(&list))
+    direct::list(l).map_or_else(R::default, |list| g(&list))
 }
 /// `snprintf(out, size, "%s", line i's text)` (`size` 0: nothing) -> the text's length (`strlen`).
 unsafe fn line_text_out(l: &crate::listobj::EeUiList, i: isize, out: *mut u8, size: usize) -> isize {
@@ -1320,10 +1311,11 @@ list_ops! {
     fl_combo_delete_all => |o, a, b, c| { combo(o, Cb::DeleteAllEntries, 0, 0, [0.0; 4]); 0 };
     /// `FILE_COMBO->AppendLine(UWideString(a))` (the combo's: an open list reopened).
     fl_combo_append => |o, a, b, c| {
-        let cb = obj::<crate::comboobj::EeUiCombo>(Kind::Combo, o);
-        let list = obj::<crate::listobj::EeUiList>(Kind::List, part_of(o, 2));
-        if !cb.is_null() && !list.is_null() {
-            (*list).with_text_line(a as *const _, |x| crate::comboobj::ee_ui_combo_append_line(cb, list, x));
+        if let (Some(cb), Some(list)) = (
+            direct::get_ref::<crate::comboobj::EeUiCombo>(Kind::Combo, o),
+            direct::list(part_of(o, 2)),
+        ) {
+            list.with_text_line(a as *const _, |x| crate::comboobj::ee_ui_combo_append_line(&cb, &list, x));
         }
         0
     };
@@ -1409,12 +1401,11 @@ pub(crate) fn list_scroll_bar(l: usize) -> usize {
 /// # Safety
 /// `selection` is a live out number.
 pub(crate) unsafe fn list_selection(l: usize, selection: crate::lle_cpp::EeUiShimULongOut) -> core::ffi::c_long {
-    let o = obj::<crate::listobj::EeUiList>(Kind::List, l as Cpp);
-    if o.is_null() {
+    let Some(o) = direct::list(l as Cpp) else {
         return 0;
-    }
+    };
     // SAFETY: a live list; the contract
-    unsafe { crate::listobj::ee_ui_list_current_selection(o, selection.0) }
+    unsafe { crate::listobj::ee_ui_list_current_selection(&o, selection.0) }
 }
 /// `list->SetScrollBarBgOpacity(opacity)`.
 pub(crate) fn list_set_scroll_bg_opacity(l: usize, opacity: f32) {
@@ -1455,10 +1446,7 @@ ops! {
     /// `static_cast<UICheckBox*>(a)->GetTextLabel()->GetGEText()` (a radio button's alike).
     tbl_text_check => |o, a, b, f| label_text_of(button(p(a), Bt::TextLabel, 0, 0, [0.0; 4]) as Cpp);
     /// `static_cast<UIComboBox*>(a)->GetGEText()` (the label's or edit box's).
-    tbl_text_combo => |o, a, b, f| {
-        let c = obj::<crate::comboobj::EeUiCombo>(Kind::Combo, p(a));
-        if c.is_null() { 0 } else { crate::comboobj::ee_ui_combo_ge_text(c) as isize }
-    };
+    tbl_text_combo => |o, a, b, f| direct::combo_ge_text(p(a)) as isize;
     /// `static_cast<UIEditBox*>(a)->GetGEText()`.
     tbl_text_edit => |o, a, b, f| edit_text_of(p(a));
     /// `static_cast<UITextLabel*>(a)->GetGEText()`.
@@ -1749,13 +1737,8 @@ ops! {
     };
 }
 
-/// `combo->mRust = rust`: the combo box's pointer right after its control record (lle/UIComboBox.h; User
-/// Interface.cpp's static_assert pins it), the record found by the registry.
-pub(crate) fn combo_set_rust(combo: usize, rust: usize) {
-    let record = direct::find(Kind::Control, combo as Cpp) as *mut u8;
-    // SAFETY: the live combo box being constructed: its control record and then its mRust
-    unsafe { *(record.add(core::mem::size_of::<EeUiControlFields>()) as *mut usize) = rust };
-}
+/// No-op: `ee_ui_combo_construct` now returns `Option<ComboRef>` directly to its caller.
+pub(crate) fn combo_set_rust(_combo: usize, _rust: usize) {}
 
 /// `list->GetSelectedBackground()->GetColorPerVertex(rgb, rgb, rgb, rgb)` (the rhombus is its Rust primitive alone).
 pub(crate) fn list_selected_color(list: usize, rgb: crate::lle_cpp::EeUiShimF32Out) {

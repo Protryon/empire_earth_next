@@ -37,7 +37,7 @@ mod imp {
     use ee_ui::labelobj::EeUiLabelCall as L;
     use ee_ui::listobj::{
         ee_ui_list_append, ee_ui_list_call, ee_ui_list_current_selection, ee_ui_list_delete_all, ee_ui_list_line,
-        ee_ui_list_lines, ee_ui_list_virtual, EeUiList, EeUiListCall as Ls, EeUiListSlot,
+        ee_ui_list_lines, ee_ui_list_virtual, EeUiListCall as Ls, EeUiListSlot, ListRef,
     };
     use ee_ui::managerobj::EeUiManagerCall as M;
     use ee_ui::obj::EeUiOp;
@@ -125,8 +125,8 @@ mod imp {
         crate::gamecpp::globals::get!(gWonNet) as *const EeWonNet
     }
 
-    fn list_of(a: isize) -> *const EeUiList {
-        direct::find(direct::Kind::List, a as Cpp) as *const EeUiList
+    fn list_of(a: isize) -> Option<ListRef> {
+        direct::list(a as Cpp)
     }
 
     fn ge_text(a: isize) -> *mut EeGeText {
@@ -208,11 +208,10 @@ mod imp {
     }
 
     fn list_focus_black(control: isize) {
-        let l = list_of(control);
-        if !l.is_null() {
+        if let Some(l) = list_of(control) {
             let mut black = [0.0f32; 4];
             // SAFETY: live list
-            unsafe { ee_ui_list_call(l, Ls::SetFocusedRectColor, 0, 0, black.as_mut_ptr()) };
+            unsafe { ee_ui_list_call(&l, Ls::SetFocusedRectColor, 0, 0, black.as_mut_ptr()) };
         }
     }
 
@@ -519,53 +518,46 @@ mod imp {
                 0
             }
             Op::ListSelection | Op::GamesSelection | Op::RoomsSelection => {
-                let l = list_of(a);
-                if l.is_null() {
-                    0
-                } else {
+                if let Some(l) = list_of(a) {
                     // SAFETY: live list and caller's out pointer
-                    unsafe { ee_ui_list_current_selection(l, b as *mut c_ulong) as isize }
+                    unsafe { ee_ui_list_current_selection(&l, b as *mut c_ulong) as isize }
+                } else {
+                    0
                 }
             }
             Op::ListData => {
-                let l = list_of(a);
-                let line = if l.is_null() {
-                    null()
+                let line = if let Some(l) = list_of(a) {
+                    ee_ui_list_line(&l, 0, b as c_ulong as usize) as *const EeUWideStringObj
                 } else {
-                    // SAFETY: live list
-                    unsafe { ee_ui_list_line(l, 0, b as c_ulong as usize) as *const EeUWideStringObj }
+                    null()
                 };
                 // SAFETY: live UWideString or NULL
                 sink_bytes(unsafe { &hud_direct::wide_bytes(line) }, c)
             }
             Op::ListHasSelection => direct::list_call(a as Cpp, Ls::HasSelection, 0, 0).unwrap_or(0),
             Op::ListClear | Op::StatClear => {
-                let l = list_of(a);
-                if !l.is_null() {
-                    // SAFETY: live list
-                    unsafe { ee_ui_list_delete_all(l) };
+                if let Some(l) = list_of(a) {
+                    ee_ui_list_delete_all(&l);
                 }
                 0
             }
             Op::ListAppend => {
-                let l = list_of(a);
-                if !l.is_null() {
+                if let Some(l) = list_of(a) {
                     let mut w = EeUWideStringObj::from_bytes(&c_bytes(b));
                     // SAFETY: live list and temporary string
                     unsafe {
-                        ee_ui_list_append(l, &w as *const _ as *const c_void);
+                        ee_ui_list_append(&l, &w as *const _ as *const c_void);
                         w.free();
                     }
                 }
                 0
             }
             Op::ListSelectIndex => {
-                let l = list_of(a);
-                if !l.is_null() {
+                if let Some(l) = list_of(a) {
                     // SAFETY: live list; flags = 1 (force = true, silent = false)
                     unsafe {
                         ee_ui_list_virtual(
-                            l,
+                            &l,
                             EeUiListSlot::ChangeSelectionIndex,
                             b as c_ulong as isize,
                             1,
@@ -577,36 +569,45 @@ mod imp {
                 0
             }
             Op::GamesInProgress => {
-                let l = list_of(a);
                 let idx = b as c_ulong as usize;
                 // SAFETY: live list
                 unsafe {
-                    if !l.is_null() && idx < ee_ui_list_lines(l, 0) {
-                        (*(ee_ui_list_line(l, 0, idx) as *const GamesLine)).fields.mIsInProgress as isize
+                    if let Some(l) = list_of(a) {
+                        if idx < ee_ui_list_lines(&l, 0) {
+                            (*(ee_ui_list_line(&l, 0, idx) as *const GamesLine)).fields.mIsInProgress as isize
+                        } else {
+                            0
+                        }
                     } else {
                         0
                     }
                 }
             }
             Op::GamesHasPassword => {
-                let l = list_of(a);
                 let idx = b as c_ulong as usize;
                 // SAFETY: live list
                 unsafe {
-                    if !l.is_null() && idx < ee_ui_list_lines(l, 0) {
-                        (*(ee_ui_list_line(l, 0, idx) as *const GamesLine)).fields.mHasPassword as isize
+                    if let Some(l) = list_of(a) {
+                        if idx < ee_ui_list_lines(&l, 0) {
+                            (*(ee_ui_list_line(&l, 0, idx) as *const GamesLine)).fields.mHasPassword as isize
+                        } else {
+                            0
+                        }
                     } else {
                         0
                     }
                 }
             }
             Op::GamesName => {
-                let l = list_of(a);
                 let idx = b as c_ulong as usize;
                 // SAFETY: live list
                 let bytes = unsafe {
-                    if !l.is_null() && idx < ee_ui_list_lines(l, 0) {
-                        hud_direct::wide_bytes(&(*(ee_ui_list_line(l, 0, idx) as *const GamesLine)).name)
+                    if let Some(l) = list_of(a) {
+                        if idx < ee_ui_list_lines(&l, 0) {
+                            hud_direct::wide_bytes(&(*(ee_ui_list_line(&l, 0, idx) as *const GamesLine)).name)
+                        } else {
+                            Vec::new()
+                        }
                     } else {
                         Vec::new()
                     }
@@ -614,12 +615,15 @@ mod imp {
                 sink_bytes(&bytes, c)
             }
             Op::RoomsName => {
-                let l = list_of(a);
                 let idx = b as c_ulong as usize;
                 // SAFETY: live list
                 let bytes = unsafe {
-                    if !l.is_null() && idx < ee_ui_list_lines(l, 0) {
-                        hud_direct::wide_bytes(&(*(ee_ui_list_line(l, 0, idx) as *const RoomsLine)).name)
+                    if let Some(l) = list_of(a) {
+                        if idx < ee_ui_list_lines(&l, 0) {
+                            hud_direct::wide_bytes(&(*(ee_ui_list_line(&l, 0, idx) as *const RoomsLine)).name)
+                        } else {
+                            Vec::new()
+                        }
                     } else {
                         Vec::new()
                     }
@@ -955,24 +959,24 @@ mod imp {
             }
             Op::GamesCopyRect | Op::RoomsCopyRect | Op::StatCopyRect => list_copy_rect(a, b),
             Op::GamesLineGet | Op::RoomsLineGet | Op::StatLineGet => {
-                let l = list_of(a);
-                if l.is_null() {
-                    0
+                if let Some(l) = list_of(a) {
+                    // `EeWonFront*Fields` is at offset 0 of each line struct
+                    ee_ui_list_line(&l, 1, b as c_ulong as usize) as isize
                 } else {
-                    // SAFETY: live list; `EeWonFront*Fields` is at offset 0 of each line struct
-                    unsafe { ee_ui_list_line(l, 1, b as c_ulong as usize) as isize }
+                    0
                 }
             }
             Op::GamesTextSetLineName => {
-                let l = list_of(a);
                 let copied = with_box(a, |s| s.copied_text);
                 let t = ge_text(copied as isize);
-                if !l.is_null() && !t.is_null() {
-                    // SAFETY: live list and GEText
-                    unsafe {
-                        let line = ee_ui_list_line(l, 1, b as c_ulong as usize) as *const GamesLine;
-                        if !line.is_null() {
-                            ee_ge_text_set_text(t, &(*line).name as *const _ as *const c_void);
+                if !t.is_null() {
+                    if let Some(l) = list_of(a) {
+                        // SAFETY: live list and GEText
+                        unsafe {
+                            let line = ee_ui_list_line(&l, 1, b as c_ulong as usize) as *const GamesLine;
+                            if !line.is_null() {
+                                ee_ge_text_set_text(t, &(*line).name as *const _ as *const c_void);
+                            }
                         }
                     }
                 }
@@ -983,16 +987,17 @@ mod imp {
                 draw_clipped(a, b, copied)
             }
             Op::RoomsTextSetLine => {
-                let l = list_of(a);
                 let copied = with_box(a, |s| s.copied_text);
                 let t = ge_text(copied as isize);
-                if !l.is_null() && !t.is_null() {
-                    // SAFETY: live list and GEText
-                    unsafe {
-                        let line = ee_ui_list_line(l, 1, b as c_ulong as usize) as *const RoomsLine;
-                        if !line.is_null() {
-                            let s = if c == 0 { &(*line).name } else { &(*line).description };
-                            ee_ge_text_set_text(t, s as *const _ as *const c_void);
+                if !t.is_null() {
+                    if let Some(l) = list_of(a) {
+                        // SAFETY: live list and GEText
+                        unsafe {
+                            let line = ee_ui_list_line(&l, 1, b as c_ulong as usize) as *const RoomsLine;
+                            if !line.is_null() {
+                                let s = if c == 0 { &(*line).name } else { &(*line).description };
+                                ee_ge_text_set_text(t, s as *const _ as *const c_void);
+                            }
                         }
                     }
                 }
@@ -1020,24 +1025,23 @@ mod imp {
                 0
             }
             Op::StatCopyCount => {
-                let l = list_of(a);
-                if l.is_null() {
-                    0
+                if let Some(l) = list_of(a) {
+                    ee_ui_list_lines(&l, 1) as c_ulong as isize
                 } else {
-                    // SAFETY: live list
-                    unsafe { ee_ui_list_lines(l, 1) as c_ulong as isize }
+                    0
                 }
             }
             Op::StatTextSetLineText => {
-                let l = list_of(a);
                 let text_cpp = with_box(a, |s| s.text);
                 let t = ge_text(text_cpp as isize);
-                if !l.is_null() && !t.is_null() {
-                    // SAFETY: live list and GEText
-                    unsafe {
-                        let line = ee_ui_list_line(l, 1, b as c_ulong as usize) as *const StatLine;
-                        if !line.is_null() {
-                            ee_ge_text_set_text(t, &(*line).text as *const _ as *const c_void);
+                if !t.is_null() {
+                    if let Some(l) = list_of(a) {
+                        // SAFETY: live list and GEText
+                        unsafe {
+                            let line = ee_ui_list_line(&l, 1, b as c_ulong as usize) as *const StatLine;
+                            if !line.is_null() {
+                                ee_ge_text_set_text(t, &(*line).text as *const _ as *const c_void);
+                            }
                         }
                     }
                 }
@@ -1056,10 +1060,9 @@ mod imp {
                 0
             }
             Op::StatAppendLine => {
-                let l = list_of(a);
-                if !l.is_null() {
+                if let Some(l) = list_of(a) {
                     // SAFETY: live list and static `StatLine`
-                    unsafe { ee_ui_list_append(l, front_stat().cast()) };
+                    unsafe { ee_ui_list_append(&l, front_stat().cast()) };
                 }
                 0
             }

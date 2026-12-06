@@ -105,10 +105,10 @@ unsafe fn unit_deref(u: usize) {
     }
 }
 
-/// `ee_screenscpp_see_wrap`: wraps an `EeScreensSeeEvent*` in a Rust-allocated `UIEvent`.
-/// cbindgen:ignore
-pub unsafe extern "C" fn see_wrap(event: *mut c_void) -> *mut c_void {
-    ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::ScenarioEditor, event as usize, 0, 0)
+/// Wraps an optional [`SeeEventRef`] in a Rust-allocated `UIEvent`.
+pub fn see_wrap(event: Option<crate::screens::editor_events::SeeEventRef>) -> *mut c_void {
+    let payload = event.map(|e| e as std::sync::Arc<dyn core::any::Any + Send + Sync>);
+    ee_ui::eventobj::event_new_payload(ee_ui::eventobj::EeUiEventKind::ScenarioEditor, 0, 0, 0, payload)
 }
 
 /// `ee_screenscpp_sea_new`: allocates an `EESEARust` (`EE_SCREENS_GA_EDITOR_WHOLE`) and begins its `SewAction`.
@@ -129,8 +129,10 @@ pub unsafe extern "C" fn sea_new(kind: u32, obj: *mut c_void, args: *const i32) 
             *args.add(2),
             *args.add(3),
         );
-        (*act).fields.mAction = sew.cast();
-        crate::screens::editor_whole_ffi::ee_screens_sew_begin(sew);
+        (*act).fields.mAction = sew.clone();
+        if let Some(ref s) = sew {
+            crate::screens::editor_whole_ffi::ee_screens_sew_begin(s);
+        }
         act.cast()
     }
     #[cfg(test)]
@@ -578,10 +580,9 @@ pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f
                 crate::screens::editor_ids::EE_SCREENS_SE_MAP_ELEVATION_FILE as c_ulong as isize,
                 0,
             ) as ee_ui::direct::Cpp;
-            let combo = ee_ui::direct::find(ee_ui::direct::Kind::Combo, ctl) as *mut ee_ui::comboobj::EeUiCombo;
             let mut sel: c_ulong = 0;
-            if !combo.is_null() {
-                ee_ui::comboobj::ee_ui_combo_current_selection(combo, &mut sel);
+            if ee_ui::direct::is(ee_ui::direct::Kind::Combo, ctl) {
+                ee_ui::direct::combo_current_selection(ctl, &mut sel);
             }
             SEAX.with(|s| s.borrow_mut().sel = sel);
             0
@@ -632,12 +633,11 @@ pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f
                 let terrain =
                     ee_data::db_tables::terrains().at(iv(0) as usize) as *const ee_data::tables::EeDataTerrainFields;
                 let color_type = if terrain.is_null() { 0 } else { (*terrain).mColorType as i32 };
-                (*act).fields.mPaint = crate::screens::editor_actions_ffi::ee_screens_sea_paint_new(
+                (*act).fields.mPaint = Some(crate::screens::editor_actions_ffi::ee_screens_sea_paint_new(
                     EE_SCREENS_SEA_PAINT_TERRAIN,
                     iv(0),
                     color_type,
-                )
-                .cast();
+                ));
                 act as isize
             }
             #[cfg(test)]
