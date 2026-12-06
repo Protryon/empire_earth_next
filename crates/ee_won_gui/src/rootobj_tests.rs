@@ -38,7 +38,7 @@ fn grab(order: i32, image: isize) {
 
 #[test]
 fn the_constructor_state_and_the_background_references() {
-    let r = EeWonRoot::new(std::ptr::dangling_mut::<c_void>(), Some(counting_host), std::ptr::null());
+    let r = EeWonRoot::new(std::ptr::dangling_mut::<c_void>(), Some(counting_host), 0);
     type F = EeWonRootField;
     let f = |k: F| r.field(k as i32);
     assert_eq!([F::InvalidX, F::InvalidWidth, F::CursorComponent, F::Dragging, F::BgCount].map(f), [0; 5]);
@@ -74,7 +74,7 @@ fn the_constructor_state_and_the_background_references() {
 
 #[test]
 fn the_invalid_rectangle_is_a_union() {
-    let r = EeWonRoot::new(std::ptr::dangling_mut::<c_void>(), None, std::ptr::null());
+    let r = EeWonRoot::new(std::ptr::dangling_mut::<c_void>(), None, 0);
     let q = EeWonRect4 { x: 5, y: 6, w: 10, h: 10 };
     r.call(EeWonRootCall::InvalidateRect, &q as *const EeWonRect4 as isize, 0, 0);
     let q = EeWonRect4 { x: 0, y: 20, w: 3, h: 4 };
@@ -165,7 +165,7 @@ fn read(_me: isize, op: Op, a: isize, b: isize, c: isize, _d: isize) -> Option<i
         }
         Op::RootMouseChildOf => {
             let p = if (1..=4).contains(&a) { ct_ptr(a as usize) } else { 0 };
-            Some(handles::lookup::<EeWonContainer>(p).map_or(0, |ct| ct.field(EeWonCtField::MouseChild as i32)))
+            Some(crate::ctobj::by_id(p).map_or(0, |ct| ct.field(EeWonCtField::MouseChild as i32)))
         }
         Op::RootScheme => Some(0xA100),
         Op::RootImageSize => {
@@ -222,7 +222,7 @@ fn word(w: &str, n: &[i64]) -> bool {
     match w {
         "grab" => {} // the driver's change of a grabber: its reads are traced
         "root-new" => {
-            let ct = ct_ptr(1) as *const EeWonContainer;
+            let ct = ct_ptr(1);
             let r = RootRef::new(std::ptr::dangling_mut::<c_void>(), Some(replay_host), ct);
             ROOT.with(|t| *t.borrow_mut() = Some(r));
         }

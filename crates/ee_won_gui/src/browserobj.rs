@@ -359,11 +359,11 @@ impl EeWonBrowser {
                 let init =
                     crate::layoutobj::ee_won_layout_init_child(3, a as *mut c_void, self.me as *mut c_void, 0, 0, 0, 0);
                 let l = crate::layoutobj::rc_layout(&init);
-                let ct = crate::compmem::get(self.me as isize).ct as *const crate::ctobj::EeWonContainer;
+                let ct = crate::compmem::get(self.me as isize).ct;
                 // SAFETY: the new layout instruction's own
                 let lay = unsafe { crate::layoutobj::rc_lay_id(l as isize) };
                 let call = crate::layoutobj::EeWonLayoutMgrCall::AddChildLayout;
-                crate::ctobj::ee_won_ct_layout_call(ct, call, l as isize, lay, 0);
+                crate::ctobj::ct_layout_call(ct, call, l as isize, lay, 0);
                 0
             }
             B::NewScrollContainer => {
@@ -398,7 +398,7 @@ impl EeWonBrowser {
             // `ScrollbarCondition_Conditional` both ways
             B::ScrollbarsConditional => z(scroller()?.call(S::SetScrollbarConditions, 2, 2, 0)),
             B::AddChild => {
-                let ct = crate::registry::lookup::<crate::ctobj::EeWonContainer>(self.me as isize)?;
+                let ct = crate::registry::lookup_arc::<crate::ctobj::EeWonContainer>(self.me as isize)?;
                 z(ct.call(crate::ctobj::EeWonCtCall::AddChild, a, 0, 0))
             }
             B::ViewGrabBg => {
@@ -412,7 +412,7 @@ impl EeWonBrowser {
             }
             // `Container::AddedToParent()`: the browser's Rust container (R6 WON GUI round 43)
             B::BaseAddedToParent => {
-                let ct = crate::registry::lookup::<crate::ctobj::EeWonContainer>(self.me as isize)?;
+                let ct = crate::registry::lookup_arc::<crate::ctobj::EeWonContainer>(self.me as isize)?;
                 z(ct.call(crate::ctobj::EeWonCtCall::AddedToParent, 0, 0, 0))
             }
             // `mHTMLView->SetBackground(Background(-1, -1))`: the view's background member assigned in place

@@ -15,7 +15,7 @@
 //! the container's (FindChildAt, ChildInvalidated, MouseEnter) are gone: the container's own run.
 
 use crate::compmem as mem;
-use crate::handles::{self, StateCell as RefCell};
+use crate::handles::StateCell as RefCell;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::ops::Deref;
@@ -139,13 +139,13 @@ impl Deref for RootRef {
 }
 
 impl RootRef {
-    /// A new Rust RootContainer for `component` over its container's Rust object `ct`.
-    pub fn new(component: *mut c_void, host: EeWonGuiHostFn, ct: *const EeWonContainer) -> Self {
+    /// A new Rust RootContainer for `component` over its container `ct`.
+    pub fn new(component: *mut c_void, host: EeWonGuiHostFn, ct: isize) -> Self {
         let arc = Arc::new(EeWonRoot::new(component, host, ct));
         crate::registry::register_arc(component as usize, &arc);
         // the game's root: Component's and the container's entries run this object's overrides (compobj.rs
-        // ee_won_comp_call, ctobj.rs ee_won_ct_call) until it is freed; a driver's world calls it itself
-        if crate::compobj::is_game() && !ct.is_null() {
+        // ee_won_comp_call, ctobj.rs ct_call) until it is freed; a driver's world calls it itself
+        if crate::compobj::is_game() && ct != 0 {
             crate::ctobj::ct_set_root(ct, &arc);
         }
         Self(arc)
@@ -163,7 +163,7 @@ impl RootRef {
 impl EeWonRoot {
     pub(crate) fn unlink_and_destroy(&self) {
         if self.ct != 0 {
-            crate::ctobj::ct_clear_root(self.ct as *const EeWonContainer);
+            crate::ctobj::ct_clear_root(self.ct as isize);
         }
         self.destroy();
     }
@@ -181,7 +181,7 @@ fn rect_of(r: EeWonRect4) -> EeWonRect {
 
 impl EeWonRoot {
     /// The constructor's state: no invalid rectangle, no cursor component, no drag (allowed), no background.
-    pub fn new(comp: *mut c_void, host: EeWonGuiHostFn, ct: *const EeWonContainer) -> Self {
+    pub fn new(comp: *mut c_void, host: EeWonGuiHostFn, ct: isize) -> Self {
         EeWonRoot {
             comp: comp as usize,
             host,
@@ -211,7 +211,7 @@ impl EeWonRoot {
         }
     }
     fn ct(&self) -> std::sync::Arc<EeWonContainer> {
-        handles::lookup::<EeWonContainer>(self.ct).expect("container outlives root")
+        crate::ctobj::by_id(self.ct as isize).expect("container outlives root")
     }
     fn me(&self) -> isize {
         self.comp as isize

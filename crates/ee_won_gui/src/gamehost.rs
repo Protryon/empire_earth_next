@@ -24,7 +24,7 @@ pub(crate) fn root_obj(c: isize) -> Option<std::sync::Arc<crate::rootobj::EeWonR
     if c == 0 {
         return None;
     }
-    let ct = crate::compmem::get(c).ct as *const crate::ctobj::EeWonContainer;
+    let ct = crate::compmem::get(c).ct;
     crate::ctobj::ct_root(ct)
 }
 
@@ -156,7 +156,7 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
             let p = crate::compmem::get(comp).parent;
             let ct = if p == 0 { 0 } else { crate::compmem::get(p).ct };
             if ct != 0 {
-                crate::ctobj::ct_call(ct as *const _, crate::ctobj::EeWonCtCall::BringToTop, comp, 0, 0);
+                crate::ctobj::ct_call(ct, crate::ctobj::EeWonCtCall::BringToTop, comp, 0, 0);
             }
             0
         }
@@ -222,8 +222,8 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
         }
         // `AddLayoutPoint((LayoutPoint*)a)`
         Op::TabAddLayoutPoint => {
-            let ct = crate::compmem::get(comp).ct as *const crate::ctobj::EeWonContainer;
-            z(crate::ctobj::ee_won_ct_layout_call(ct, crate::layoutobj::EeWonLayoutMgrCall::AddLayoutPoint, a, 0, 0))
+            let ct = crate::compmem::get(comp).ct;
+            z(crate::ctobj::ct_layout_call(ct, crate::layoutobj::EeWonLayoutMgrCall::AddLayoutPoint, a, 0, 0))
         }
         // `static_cast<Button*>(a)->GetText() == *(const GUIString*)b`
         Op::TabTextIs => isize::from(crate::guistring::compare(&text(kc(a, KC::ButtonText, 0, 0, 0)), &text(b)) == 0),
@@ -291,13 +291,14 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
         // Rust-made instruction the container keeps, group 0)
         Op::ChildLayoutDrag => {
             let init = crate::layoutobj::ee_won_layout_init_child(3, b as _, a as _, 0, 0, 0, 0);
-            // SAFETY: a live record; the container's live Rust container and the new instruction's own
-            unsafe {
+            // SAFETY: a live record; the new instruction's own
+            let (l, lay) = unsafe {
                 let l = crate::layoutobj::ee_won_layout_rc(&init) as isize;
-                let ct = crate::compmem::get(a).ct as *const crate::ctobj::EeWonContainer;
-                let call = crate::layoutobj::EeWonLayoutMgrCall::AddChildLayout;
-                crate::ctobj::ee_won_ct_layout_call(ct, call, l, crate::layoutobj::rc_lay_id(l), 0)
+                (l, crate::layoutobj::rc_lay_id(l))
             };
+            let ct = crate::compmem::get(a).ct;
+            let call = crate::layoutobj::EeWonLayoutMgrCall::AddChildLayout;
+            crate::ctobj::ct_layout_call(ct, call, l, lay, 0);
             0
         }
         _ => return None,
@@ -659,10 +660,8 @@ small_layer!(tip_layer, |me, k, a| {
 // ScrollAreaViewport's SetCursor (its scroll area's), ChildStateChanged (ignored) and ChildInvalidated (the repaint
 // through the nested views: its Rust container's viewport part)
 small_layer!(viewport_layer, |me, k, a| {
-    let ct = crate::compmem::get(me as isize).ct as *const crate::ctobj::EeWonContainer;
-    // SAFETY: the viewport's live container
-    let call =
-        |c: crate::ctobj::EeWonCtCall, x: isize, y: isize| unsafe { crate::ctobj::ee_won_ct_call(ct, c, x, y, 0) };
+    let ct = crate::compmem::get(me as isize).ct;
+    let call = |c: crate::ctobj::EeWonCtCall, x: isize, y: isize| crate::ctobj::ct_call(ct, c, x, y, 0);
     match k {
         KC::SetCursor => {
             let area = call(crate::ctobj::EeWonCtCall::GetField, crate::ctobj::EeWonCtField::ViewportArea as isize, 0);

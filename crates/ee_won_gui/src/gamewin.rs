@@ -1109,7 +1109,7 @@ pub(crate) fn plat_win_op(window: isize, op: EeWonPlatWinOp, a: isize, b: isize,
 /// The manager's call on the window `window` (wmobj.rs's `WmWin`) when the game binds it.
 pub(crate) fn wm_win_op(call: EeWonWmWin, window: isize, c: isize, d: isize) -> Option<isize> {
     use crate::compobj::EeWonCompCall as K;
-    use crate::ctobj::{ee_won_ct_call, EeWonContainer, EeWonCtCall as T};
+    use crate::ctobj::{ct_call, EeWonCtCall as T};
     use crate::rootobj::EeWonRootCall as R;
     use EeWonWmWin as W;
     match call {
@@ -1141,10 +1141,7 @@ pub(crate) fn wm_win_op(call: EeWonWmWin, window: isize, c: isize, d: isize) -> 
         W::Root => me.root,
         W::RootLostFocus => z(comp(&me, K::LostFocus, 0, 0)),
         W::RootGotFocus => z(comp(&me, K::GotFocus, 0, 0)),
-        // SAFETY: the root's live container
-        W::RootRemoveAll => z(unsafe {
-            ee_won_ct_call(crate::compmem::get(me.root).ct as *const EeWonContainer, T::RemoveAllChildren, 0, 0, 0)
-        }),
+        W::RootRemoveAll => z(ct_call(crate::compmem::get(me.root).ct, T::RemoveAllChildren, 0, 0, 0)),
         W::RootRemoveChild => z(me.root_obj.call(R::RemoveChild, c, 0, 0)),
         W::State => field(&me, F::State),
         W::IsVisible => on(plat(&me, P::IsVisible, 0, 0, 0, 0)),
@@ -1172,7 +1169,7 @@ pub(crate) unsafe fn grab_debug_op(
     d: isize,
 ) -> Option<isize> {
     use crate::compobj::EeWonCompCall as K;
-    use crate::ctobj::{ee_won_ct_call, EeWonContainer, EeWonCtCall as T};
+    use crate::ctobj::{ct_call, EeWonCtCall as T};
     use crate::grabobj::EeWonGrab as G;
     // `comp->GetRoot()`: its window
     let root = || {
@@ -1205,9 +1202,7 @@ pub(crate) unsafe fn grab_debug_op(
         G::DebugRemoveAll => {
             let me = parts(dw)?;
             // SAFETY: the root's live container
-            z(unsafe {
-                ee_won_ct_call(crate::compmem::get(me.root).ct as *const EeWonContainer, T::RemoveAllChildren, 0, 0, 0)
-            })
+            z(ct_call(crate::compmem::get(me.root).ct, T::RemoveAllChildren, 0, 0, 0))
         }
         // `mDebugWindow->AddComponent(new ImageComponent(mBGImage))`
         G::DebugAddImage => {
@@ -1390,7 +1385,7 @@ pub(crate) fn ct_virt_call(v: isize) -> Option<crate::compobj::EeWonCompCall> {
 
 pub(crate) fn comp_op(k: crate::compobj::EeWonComp, b: isize, c: isize, d: isize) -> Option<isize> {
     use crate::compobj::EeWonComp as K;
-    use crate::ctobj::{ee_won_ct_call, EeWonContainer, EeWonCtCall as T, EeWonCtField};
+    use crate::ctobj::{ct_call, EeWonCtCall as T, EeWonCtField};
     // a component's virtual: its dispatch (R6 WON GUI round 45, the component handle)
     if crate::compobj::is_real_game() {
         if let Some(r) = comp_virt(k, b, c) {
@@ -1436,12 +1431,11 @@ pub(crate) fn comp_op(k: crate::compobj::EeWonComp, b: isize, c: isize, d: isize
             if !crate::compobj::is_game() {
                 return None;
             }
-            let ct = crate::compmem::get(b).ct as *const EeWonContainer;
-            if ct.is_null() {
+            let ct = crate::compmem::get(b).ct;
+            if ct == 0 {
                 return None;
             }
-            // SAFETY: the parent's live container (`b` a game container)
-            let call = |t: T, x: isize, y: isize, w: isize| unsafe { ee_won_ct_call(ct, t, x, y, w) };
+            let call = |t: T, x: isize, y: isize, w: isize| ct_call(ct, t, x, y, w);
             Some(match k {
                 K::PNextChild => call(T::NextChild, c, d & 1, (d >> 1) & 1),
                 K::PIsModal => isize::from(call(T::GetField, EeWonCtField::ModalCount as isize, 0, 0) > 0),
@@ -2064,17 +2058,14 @@ fn skin_btn(
         x if x == Sb::HasFocus as isize => on((bits(comp) & crate::compobj::EE_WON_COMP_FLAG_HAS_FOCUS) as isize),
         x if x == Sb::Parent as isize => crate::compmem::parent(comp),
         x if x == Sb::UsedDialogKeys as isize => {
-            let ct = crate::compmem::get(b).ct as *const crate::ctobj::EeWonContainer;
-            // SAFETY: the container's live Rust container (`b` a game container)
-            on(unsafe {
-                crate::ctobj::ee_won_ct_call(
-                    ct,
-                    crate::ctobj::EeWonCtCall::GetField,
-                    crate::ctobj::EeWonCtField::HasUsedDialogKeys as isize,
-                    0,
-                    0,
-                )
-            })
+            let ct = crate::compmem::get(b).ct;
+            on(crate::ctobj::ct_call(
+                ct,
+                crate::ctobj::EeWonCtCall::GetField,
+                crate::ctobj::EeWonCtField::HasUsedDialogKeys as isize,
+                0,
+                0,
+            ))
         }
         x if x == Sb::IsPressed as isize => on((flags() & 0x20) as isize),
         x if x == Sb::IsChecked as isize => on((flags() & 0x04) as isize),

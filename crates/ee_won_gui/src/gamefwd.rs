@@ -266,7 +266,7 @@ pub(crate) fn fwd_op(comp: isize, op: Op, a: isize, b: isize, c: isize) -> Optio
     if !crate::compobj::is_game() {
         return None;
     }
-    let ct = |w: isize| crate::registry::lookup::<EeWonContainer>(w);
+    let ct = |w: isize| crate::registry::lookup_arc::<EeWonContainer>(w);
     // SAFETY: the game's live widget holds its Rust button
     let btn = |w: isize| lookup::<EeWonButton>(w);
     let pane = |w: isize| crate::registry::lookup_arc::<EeWonScrollPane>(w);

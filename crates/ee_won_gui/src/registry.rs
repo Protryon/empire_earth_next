@@ -319,7 +319,7 @@ pub fn base_op(
     if op == O::BaseHandleEvent {
         return Some(z(k(K::HandleEvent, a)));
     }
-    let ct = lookup::<EeWonContainer>(comp)?;
+    let ct = lookup_arc::<EeWonContainer>(comp)?;
     let r = match op {
         O::BaseSizeChanged => z(ct.call(C::SizeChanged, 0, 0, 0)),
         O::BaseMouseDown => z(ct.call(C::MouseDown, ai, bi, ci)),
@@ -376,7 +376,7 @@ mod tests {
     #[test]
     fn base_ops_are_the_base_classes_calls() {
         use crate::compobj::{ee_won_comp_host_world, EeWonCompCall as K, FORCE_GAME};
-        use crate::ctobj::ee_won_ct_new;
+        use crate::ctobj::ContainerRef;
         use crate::guihost::EeWonGuiOp as O;
         use crate::paneobj::PaneRef;
         use std::cell::RefCell;
@@ -437,9 +437,9 @@ mod tests {
         // a component op Component's base never had
         assert!(base_op(w, EeWonGuiBase::Component, O::BaseMouseDown, 1, 2, 3).is_none());
         // Container::X() and ScrollArea's: the container's and the pane's calls
-        let ct = ee_won_ct_new(w as *mut c_void, Some(rec), false);
+        let ct = ContainerRef::new(w as *mut c_void, Some(rec), false);
         let pane = PaneRef::new(w as *mut c_void, Some(rec));
-        let ct2 = ee_won_ct_new((w + 2048) as *mut c_void, Some(rec), false);
+        let ct2 = ContainerRef::new((w + 2048) as *mut c_void, Some(rec), false);
         let pane2 = PaneRef::new((w + 2048) as *mut c_void, Some(rec));
         use crate::ctobj::EeWonCtCall as C;
         use crate::paneobj::EeWonPaneCall as P;
@@ -465,7 +465,7 @@ mod tests {
                 }
                 let r = base_op(w, base, op, x, y, z).expect("answered");
                 let got = take();
-                let r2 = crate::ctobj::ct_call(ct2, call, x, y, z);
+                let r2 = crate::ctobj::ct_call(ct2.id(), call, x, y, z);
                 let want: Vec<_> = take();
                 assert_eq!(got, want, "{op:?}");
                 let bool_op = matches!(op, O::BaseMouseWheel | O::BaseKeyDown | O::BaseKeyChar);
@@ -485,8 +485,10 @@ mod tests {
         assert_eq!(got, take());
         drop(pane);
         drop(pane2);
-        crate::ctobj::ct_free(ct);
-        crate::ctobj::ct_free(ct2);
+        ct.destroy();
+        ct2.destroy();
+        drop(ct);
+        drop(ct2);
         ee_won_comp_host_world(None);
         FORCE_GAME.with(|f| f.set(false));
     }

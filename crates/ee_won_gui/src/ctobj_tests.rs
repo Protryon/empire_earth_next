@@ -285,7 +285,7 @@ struct Replay {
     /// event's type, button flags and control id (the dialog golden), 13 the event's component (the tab golden)
     env: [i64; 20],
     scheme: isize,
-    cts: [usize; CTS + 1],
+    cts: [Option<ContainerRef>; CTS + 1],
     dlg: usize,
     failure: Option<String>,
 }
@@ -317,9 +317,9 @@ pub(crate) fn env_of(k: usize) -> i64 {
     with(|r| r.env[k])
 }
 
-/// The replay's container `id`'s Rust object (0 when there is none).
-pub(crate) fn ct_ptr(id: usize) -> usize {
-    with(|r| r.cts[id])
+/// The replay's container `id`'s Rust object id (0 when there is none).
+pub(crate) fn ct_ptr(id: usize) -> isize {
+    with(|r| r.cts[id].as_ref().map_or(0, |c| c.id()))
 }
 
 fn with<R>(f: impl FnOnce(&mut Replay) -> R) -> R {
@@ -346,9 +346,8 @@ pub(crate) fn nums(l: &str) -> Vec<i64> {
     l.split_whitespace().skip(1).filter_map(|w| w.trim_start_matches('@').parse().ok()).collect()
 }
 
-fn ct_of(id: isize) -> Option<std::sync::Arc<EeWonContainer>> {
-    let p = with(|r| if (1..=CTS as isize).contains(&id) { r.cts[id as usize] } else { 0 });
-    handles::lookup::<EeWonContainer>(p)
+fn ct_of(id: isize) -> Option<ContainerRef> {
+    with(|r| if (1..=CTS as isize).contains(&id) { r.cts[id as usize].clone() } else { None })
 }
 
 fn apply_set(n: &[i64]) {
@@ -490,7 +489,13 @@ pub(crate) fn replay_host(comp: *mut c_void, op: Op, a: isize, b: isize, c: isiz
             return ct_of(p).map_or(0, |t| t.next_child(a, b != 0, c != 0));
         }
         Op::CtContainerOf => {
-            return with(|r| if (1..=CTS as isize).contains(&a) { r.cts[a as usize] as isize } else { 0 })
+            return with(|r| {
+                if (1..=CTS as isize).contains(&a) {
+                    r.cts[a as usize].as_ref().map_or(0, |c| c.id())
+                } else {
+                    0
+                }
+            })
         }
         Op::GetMousePos => {
             let (x, y) = with(|r| (r.env[3], r.env[4]));
@@ -594,17 +599,17 @@ pub(crate) fn replay_with(seq: &[&'static str], ext: Option<Ext>) -> Option<Stri
             "env" => apply_env(&n),
             "set" => apply_set(&n),
             "new" => {
-                let t = handles::insert(EeWonContainer::new(n[0] as *mut c_void, Some(replay_host), false));
-                with(|r| r.cts[n[0] as usize] = t as usize);
+                let t = ContainerRef::new(n[0] as *mut c_void, Some(replay_host), false);
+                with(|r| r.cts[n[0] as usize] = Some(t));
             }
             "free" => {
-                let p = with(|r| std::mem::take(&mut r.cts[n[0] as usize]));
-                if let Some(c) = handles::remove::<EeWonContainer>(p) {
+                let c = with(|r| r.cts[n[0] as usize].take());
+                if let Some(c) = c {
                     c.destroy();
                 }
             }
             "dialog" => {
-                let ct = with(|r| r.cts[1]) as *const EeWonContainer;
+                let ct = ct_ptr(1);
                 let d = Box::into_raw(Box::new(EeWonDialog::new(
                     std::ptr::dangling_mut::<c_void>(),
                     Some(replay_host),
@@ -678,10 +683,7 @@ pub(crate) fn replay_with(seq: &[&'static str], ext: Option<Ext>) -> Option<Stri
             r.dlg = 0;
         }
         for p in r.cts.iter_mut() {
-            if *p != 0 {
-                handles::remove::<EeWonContainer>(*p);
-                *p = 0;
-            }
+            let _ = p.take();
         }
     });
     REPLAY.with(|r| r.borrow_mut().take().and_then(|r| r.failure))

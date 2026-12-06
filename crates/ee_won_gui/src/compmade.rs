@@ -321,9 +321,11 @@ pub(crate) fn new_layout_point() -> isize {
 
 /// Container's constructor on the new component `c` (the Rust container: no host in the game, every op its own).
 fn container(c: isize) {
-    let ct = crate::ctobj::ee_won_ct_make(c as *mut c_void, None, None, false);
+    let ct = crate::ctobj::ContainerRef::make(c as *mut c_void, None, None, false);
+    let id = ct.id();
+    attach_widget(c, ct.into_arc());
     // SAFETY: the new component
-    unsafe { (*(c as *mut Made)).m.ct = ct as isize };
+    unsafe { (*(c as *mut Made)).m.ct = id };
 }
 
 /// `new Container`.
@@ -408,7 +410,7 @@ fn new_won_button() -> isize {
 pub(crate) fn new_dialog() -> isize {
     let c = make(EeWonMadeClass::Dialog);
     container(c);
-    let ct = crate::compmem::get(c).ct as *const crate::ctobj::EeWonContainer;
+    let ct = crate::compmem::get(c).ct;
     let d = crate::dialogobj::DlgRef::make(c as *mut c_void, None, ct);
     attach_widget(c, d.into_arc());
     c
@@ -465,7 +467,7 @@ const _: () = assert!(
 pub(crate) fn new_root(window: isize) -> isize {
     let c = make(EeWonMadeClass::Root);
     container(c);
-    let ct = crate::compmem::get(c).ct as *const crate::ctobj::EeWonContainer;
+    let ct = crate::compmem::get(c).ct;
     let r = crate::rootobj::RootRef::new(c as *mut c_void, None, ct);
     attach_widget(c, r.into_arc());
     // SAFETY: the new component's tail
@@ -484,7 +486,7 @@ pub(crate) fn new_root(window: isize) -> isize {
 pub(crate) fn new_tab_bar(ctrl: isize) -> isize {
     let c = make(EeWonMadeClass::TabBar);
     container(c);
-    let ct = crate::compmem::get(c).ct as *const crate::ctobj::EeWonContainer;
+    let ct = crate::compmem::get(c).ct;
     let bar = crate::tabobj::TabBarRef::new(c as *mut c_void, None, ct, ctrl);
     attach_widget(c, bar.into_arc());
     c
@@ -495,7 +497,7 @@ pub(crate) fn new_tab_bar(ctrl: isize) -> isize {
 pub(crate) fn new_viewport(area: isize) -> isize {
     let c = make(EeWonMadeClass::Viewport);
     container(c);
-    let ct = crate::compmem::get(c).ct as *const crate::ctobj::EeWonContainer;
+    let ct = crate::compmem::get(c).ct;
     crate::ctobj::ct_call(ct, crate::ctobj::EeWonCtCall::SetViewportArea, area, 0, 0);
     crate::compkind::ee_won_paint_layer_push(c as *mut c_void, crate::compkind::EeWonPaintLayer::Viewport);
     c
@@ -525,7 +527,7 @@ fn new_scrollbar(vertical: bool) -> isize {
 fn new_combo_box() -> isize {
     let c = make(EeWonMadeClass::ComboBox);
     container(c);
-    let ct = crate::compmem::get(c).ct as *const crate::ctobj::EeWonContainer;
+    let ct = crate::compmem::get(c).ct;
     let b = crate::comboobj::ComboRef::make(c as *mut c_void, None, ct);
     attach_widget(c, b.into_arc());
     c
@@ -538,7 +540,7 @@ const TAB_RUST: usize = 1;
 fn new_tab_ctrl() -> isize {
     let c = make(EeWonMadeClass::TabCtrl);
     container(c);
-    let ct = crate::compmem::get(c).ct as *const crate::ctobj::EeWonContainer;
+    let ct = crate::compmem::get(c).ct;
     let tab = crate::tabobj::TabCtrlRef::new(c as *mut c_void, None, ct);
     let arc = tab.into_arc();
     attach_widget(c, arc.clone());
@@ -1751,8 +1753,9 @@ pub(crate) unsafe fn free(p: *mut c_void) {
         _ => {}
     }
     if is_container(class) {
-        // SAFETY: its Rust container
-        crate::ctobj::ct_free(m.m.ct as *mut crate::ctobj::EeWonContainer);
+        if let Some(ct) = detach_widget::<crate::ctobj::EeWonContainer>(p as isize) {
+            ct.destroy();
+        }
         m.m.ct = 0;
     }
     // SAFETY: its extra data (made on demand, owned)

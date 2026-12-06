@@ -63,7 +63,7 @@ pub(crate) fn dialog_obj(a: isize) -> Option<std::sync::Arc<EeWonDialog>> {
     ee_won_gui::registry::lookup_arc(a)
 }
 pub(crate) fn container(a: isize) -> Option<std::sync::Arc<EeWonContainer>> {
-    lookup(a)
+    ee_won_gui::registry::lookup_arc(a)
 }
 
 /// `((Container*)c)->Relayout()` on the container's Rust object (`None` for another component).

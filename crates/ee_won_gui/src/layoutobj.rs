@@ -706,21 +706,21 @@ pub(crate) unsafe fn rc_lay_id(p: isize) -> isize {
 /// size (a Rust-made instruction of group 0 the container keeps; the lobby window's screen, R6 WON round 52).
 pub fn add_same_size(container: isize, child: isize) {
     let init = ee_won_layout_init_child(3, child as *mut c_void, container as *mut c_void, 0, 0, 0, 0);
-    // SAFETY: a live record; the container's live Rust container and the new instruction's own
-    unsafe {
+    // SAFETY: a live record; the new instruction's own
+    let (l, lay) = unsafe {
         let l = ee_won_layout_rc(&init) as isize;
-        let ct = mem::get(container).ct as *const crate::ctobj::EeWonContainer;
-        crate::ctobj::ee_won_ct_layout_call(ct, EeWonLayoutMgrCall::AddChildLayout, l, rc_lay_id(l), 0)
+        (l, rc_lay_id(l))
     };
+    let ct = mem::get(container).ct;
+    crate::ctobj::ct_layout_call(ct, EeWonLayoutMgrCall::AddChildLayout, l, lay, 0);
 }
 
 /// `((Container*)container)->AddChildLayout(l, 0)` of a Rust-made instruction `l` (its reference the manager's).
 pub fn add_layout(container: isize, l: isize) {
-    // SAFETY: the container's live Rust container and the instruction's own
-    unsafe {
-        let ct = mem::get(container).ct as *const crate::ctobj::EeWonContainer;
-        crate::ctobj::ee_won_ct_layout_call(ct, EeWonLayoutMgrCall::AddChildLayout, l, rc_lay_id(l), 0)
-    };
+    // SAFETY: the instruction's own
+    let lay = unsafe { rc_lay_id(l) };
+    let ct = mem::get(container).ct;
+    crate::ctobj::ct_layout_call(ct, EeWonLayoutMgrCall::AddChildLayout, l, lay, 0);
 }
 
 /// `((Container*)container)->Fn2F6140(child, flags, reference, x, y, width, height, 0)`: the SDK's one-child

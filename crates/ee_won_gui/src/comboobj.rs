@@ -12,7 +12,7 @@
 //! through the C++ object.
 
 use crate::compmem as mem;
-use crate::handles::{self, StateCell as RefCell};
+use crate::handles::StateCell as RefCell;
 use std::ffi::c_void;
 use std::ops::Deref;
 use std::sync::Arc;
@@ -187,8 +187,8 @@ impl Deref for ComboRef {
 }
 
 impl ComboRef {
-    /// A new Rust ComboBox for `component` over its container's Rust object `ct`, registered for `component`.
-    pub fn new(component: *mut c_void, host: EeWonGuiHostFn, ct: *const EeWonContainer) -> Self {
+    /// A new Rust ComboBox for `component` over its container `ct`, registered for `component`.
+    pub fn new(component: *mut c_void, host: EeWonGuiHostFn, ct: isize) -> Self {
         let arc = Arc::new(EeWonComboBox::new(component, host, ct));
         crate::registry::register_widget(component as usize, &arc, Some(crate::compkind::combo_layer));
         Self(arc)
@@ -196,7 +196,7 @@ impl ComboRef {
 
     /// `ComboBox::ComboBox` whole (R6 WON GUI round 36): the Rust combo box, the component's want-focus flag and the
     /// container's only-child-input flag.
-    pub fn make(component: *mut c_void, host: EeWonGuiHostFn, ct: *const EeWonContainer) -> Self {
+    pub fn make(component: *mut c_void, host: EeWonGuiHostFn, ct: isize) -> Self {
         let made = Self::new(component, host, ct);
         crate::compobj::comp().set_flags(component as isize, crate::compobj::EE_WON_COMP_FLAG_WANT_FOCUS, true);
         crate::ctobj::ct_call(
@@ -223,7 +223,7 @@ impl Drop for EeWonComboBox {
 impl EeWonComboBox {
     /// The constructor's state: the list closed, typing allowed, the button shown while disabled, a 200 x 150 list
     /// box.
-    pub fn new(comp: *mut c_void, host: EeWonGuiHostFn, ct: *const EeWonContainer) -> Self {
+    pub fn new(comp: *mut c_void, host: EeWonGuiHostFn, ct: isize) -> Self {
         EeWonComboBox {
             comp: comp as usize,
             host,
@@ -425,7 +425,7 @@ impl EeWonComboBox {
         Some(f(&i))
     }
     fn ct(&self) -> std::sync::Arc<EeWonContainer> {
-        handles::lookup::<EeWonContainer>(self.ct).expect("container outlives combo box")
+        crate::ctobj::by_id(self.ct as isize).expect("container outlives combo box")
     }
     fn me(&self) -> isize {
         self.comp as isize

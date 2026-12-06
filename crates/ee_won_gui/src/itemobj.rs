@@ -86,14 +86,14 @@ fn component(item: isize) -> isize {
 /// A virtual of the component item's component, through the list's container host.
 fn comp_virt(item: isize, list: isize, v: V, x: isize, y: isize) {
     let c = component(item);
-    if let (true, Some(ct)) = (c != 0, crate::registry::lookup::<crate::ctobj::EeWonContainer>(list)) {
+    if let (true, Some(ct)) = (c != 0, crate::registry::lookup_arc::<crate::ctobj::EeWonContainer>(list)) {
         ct.child_virt(c, v, x, y);
     }
 }
 
 fn comp_button(item: isize, list: isize, down: bool, x: isize, y: isize, b: isize) {
     let c = component(item);
-    if let (true, Some(ct)) = (c != 0, crate::registry::lookup::<crate::ctobj::EeWonContainer>(list)) {
+    if let (true, Some(ct)) = (c != 0, crate::registry::lookup_arc::<crate::ctobj::EeWonContainer>(list)) {
         ct.child_button(c, down, x, y, b);
     }
 }

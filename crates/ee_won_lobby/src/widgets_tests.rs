@@ -156,16 +156,16 @@ fn members_and_texts() {
 
 #[test]
 fn the_dialogs_and_popups_own_calls() {
-    use ee_won_gui::ctobj::{ee_won_ct_call, ee_won_ct_free, ee_won_ct_new};
+    use ee_won_gui::ctobj::ContainerRef;
     use ee_won_gui::dialogobj::DlgRef;
     let (c1, c2, child, child2) = (block(), block(), block(), block());
     let (w1, w2) = (c1.as_ptr() as *mut c_void, c2.as_ptr() as *mut c_void);
     let ch = child.as_ptr() as isize;
     let ch2 = child2.as_ptr() as isize;
-    let ct1 = ee_won_ct_new(w1, Some(rec), false);
-    let ct2 = ee_won_ct_new(w2, Some(rec), false);
-    let d1 = DlgRef::new(w1, Some(rec), ct1);
-    let d2 = DlgRef::new(w2, Some(rec), ct2);
+    let ct1 = ContainerRef::new(w1, Some(rec), false);
+    let ct2 = ContainerRef::new(w2, Some(rec), false);
+    let d1 = DlgRef::new(w1, Some(rec), ct1.id());
+    let d2 = DlgRef::new(w2, Some(rec), ct2.id());
     for v in [1, 0, 1] {
         assert_eq!(dlg_op(w1 as isize, DOp::SetDragging, 0, v, 0), Some(0));
         let t1 = take();
@@ -176,7 +176,7 @@ fn the_dialogs_and_popups_own_calls() {
     // the dialog's AddChild and the popup's: its container's
     assert_eq!(dlg_op(w1 as isize, DOp::AddChild, ch, 0, 0), Some(0));
     let t1 = take();
-    unsafe { ee_won_ct_call(ct2, EeWonCtCall::AddChild, ch2, 0, 0) };
+    ct2.call(EeWonCtCall::AddChild, ch2, 0, 0);
     let t2 = take();
     assert_eq!(t1.len(), t2.len());
     assert_eq!(m::parent(ch), w1 as isize);
@@ -185,6 +185,8 @@ fn the_dialogs_and_popups_own_calls() {
     assert!(dlg_op(ch, DOp::AddChild, w1 as isize, 0, 0).is_none());
     drop(d1);
     drop(d2);
-    ee_won_ct_free(ct1);
-    ee_won_ct_free(ct2);
+    ct1.destroy();
+    ct2.destroy();
+    drop(ct1);
+    drop(ct2);
 }

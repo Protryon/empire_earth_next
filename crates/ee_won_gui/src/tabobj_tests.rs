@@ -43,10 +43,10 @@ fn parts_host(c: *mut c_void, op: Op, a: isize, b: isize, _cc: isize, _d: isize)
 #[test]
 fn the_control_makes_and_holds_its_parts() {
     let _w = crate::compmem::zeroed_world(16);
-    let bar = TabBarRef::new(dangling(), Some(parts_host), std::ptr::null(), 0);
+    let bar = TabBarRef::new(dangling(), Some(parts_host), 0, 0);
     PARTS.with(|p| *p.borrow_mut() = (Vec::new(), 0, bar.id()));
-    let ct = crate::ctobj::ee_won_ct_new(3 as *mut c_void, Some(parts_host), false);
-    let t = TabCtrlRef::new(2 as *mut c_void, Some(parts_host), ct);
+    let ct = crate::ctobj::ContainerRef::new(3 as *mut c_void, Some(parts_host), false);
+    let t = TabCtrlRef::new(2 as *mut c_void, Some(parts_host), ct.id());
     t.make_parts();
     let log = PARTS.with(|p| std::mem::take(&mut p.borrow_mut().0));
     // made and held: the bottom bar's container (5), the top bar's container (6), the bottom bar (9, given the
@@ -79,12 +79,13 @@ fn the_control_makes_and_holds_its_parts() {
     assert_eq!(log, ["ChildRelease 6 0", "ChildRelease 5 0", "ChildRelease 7 0", "ChildRelease 9 0"]);
     assert!(bar.ctrl.borrow().is_none());
     // a control given its parts (`init`: the drivers) releases none
-    let u = EeWonTabCtrl::new(2 as *mut c_void, Some(parts_host), ct);
+    let u = EeWonTabCtrl::new(2 as *mut c_void, Some(parts_host), ct.id());
     u.destroy();
     assert!(PARTS.with(|p| p.borrow().0.is_empty()));
     drop(t);
     drop(bar);
-    crate::ctobj::ct_free(ct);
+    ct.destroy();
+    drop(ct);
 }
 
 thread_local! {
@@ -106,11 +107,11 @@ fn dangling() -> *mut c_void {
 #[test]
 fn the_constructor_state_the_fields_and_copied_attributes() {
     let _w = crate::compmem::zeroed_world(16);
-    let bar = TabBarRef::new(dangling(), Some(counting_host), std::ptr::null(), 0);
-    let other_bar = TabBarRef::new(dangling(), Some(counting_host), std::ptr::null(), 0);
-    let ct = crate::ctobj::ee_won_ct_new(3 as *mut c_void, Some(counting_host), false);
-    let t = EeWonTabCtrl::new(2 as *mut c_void, Some(counting_host), ct);
-    let u = TabCtrlRef::new(dangling(), Some(counting_host), std::ptr::null());
+    let bar = TabBarRef::new(dangling(), Some(counting_host), 0, 0);
+    let other_bar = TabBarRef::new(dangling(), Some(counting_host), 0, 0);
+    let ct = crate::ctobj::ContainerRef::new(3 as *mut c_void, Some(counting_host), false);
+    let t = EeWonTabCtrl::new(2 as *mut c_void, Some(counting_host), ct.id());
+    let u = TabCtrlRef::new(dangling(), Some(counting_host), 0);
     t.st.borrow_mut().bar = Some(Arc::downgrade(&bar.0));
     u.st.borrow_mut().bar = Some(Arc::downgrade(&other_bar.0));
     type F = EeWonTabField;
@@ -162,7 +163,8 @@ fn the_constructor_state_the_fields_and_copied_attributes() {
     drop(u);
     drop(bar);
     drop(other_bar);
-    crate::ctobj::ct_free(ct);
+    ct.destroy();
+    drop(ct);
 }
 
 // ---- the golden's replay: component 1 the control over container 1, 2 its bottom bar over container 2
@@ -180,8 +182,8 @@ fn bar_of() -> Option<TabBarRef> {
     BAR.with(|t| t.borrow().clone())
 }
 
-fn ct_of(id: usize) -> *const crate::ctobj::EeWonContainer {
-    crate::ctobj::tests::ct_ptr(id) as *const crate::ctobj::EeWonContainer
+fn ct_of(id: usize) -> isize {
+    crate::ctobj::tests::ct_ptr(id)
 }
 
 /// The control's overrides of the container's calls (the C++ test's `TabOverride`).

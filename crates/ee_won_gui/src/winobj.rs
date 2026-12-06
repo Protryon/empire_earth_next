@@ -952,13 +952,13 @@ pub(crate) unsafe fn game_root(
     d: isize,
 ) -> isize {
     use crate::compobj::{ee_won_comp_call, host, EeWonCompCall as K};
-    use crate::ctobj::{ct_call, EeWonContainer, EeWonCtCall as T, EeWonCtField};
+    use crate::ctobj::{ct_call, EeWonCtCall as T, EeWonCtField};
     use crate::rootobj::EeWonRootCall as R;
     use EeWonWinRoot as W;
     let rc = |k: R, a: isize, b: isize, c: isize| obj.call(k, a, b, c);
     // SAFETY: the contract; each call re-enters through its object's own entry
     let kc = |k: K, a: isize, b: isize| unsafe { ee_won_comp_call(comp as *mut c_void, host(), k, a, b, 0) };
-    let ct = |k: T, a: isize| ct_call(crate::compmem::get(comp).ct as *const EeWonContainer, k, a, 0, 0);
+    let ct = |k: T, a: isize| ct_call(crate::compmem::get(comp).ct, k, a, 0, 0);
     let m = crate::compmem::get(comp);
     match call {
         W::SetSize => kc(K::SetSize, b, c),

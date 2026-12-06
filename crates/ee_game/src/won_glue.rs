@@ -864,9 +864,8 @@ fn lobby_window(op: Op, a: isize) -> isize {
         }
         Op::RootLayoutScreen => ee_won_gui::layoutobj::add_same_size(w.root, a),
         _ => {
-            let ct = ee_won_gui::compmem::get(w.root).ct as *const ee_won_gui::ctobj::EeWonContainer;
-            // SAFETY: the root's live Rust container
-            unsafe { ee_won_gui::ctobj::ee_won_ct_call(ct, ee_won_gui::ctobj::EeWonCtCall::AddChild, a, 0, 0) };
+            let ct = ee_won_gui::compmem::get(w.root).ct;
+            ee_won_gui::ctobj::ct_call(ct, ee_won_gui::ctobj::EeWonCtCall::AddChild, a, 0, 0);
         }
     }
     0

@@ -13,7 +13,7 @@ use ee_won_gui::btnobj::{ee_won_btn_call, EeWonBtnCall};
 use ee_won_gui::compmade::{ee_won_btn_made, ee_won_comp_made_is, ee_won_label_made_text, EeWonMadeClass};
 use ee_won_gui::compmem::{EeWonCompMembers, EE_WON_COMP_MEMBERS_AT};
 use ee_won_gui::compobj::{ee_won_comp_call, ee_won_comp_game_host, EeWonCompCall};
-use ee_won_gui::ctobj::{ee_won_ct_call, EeWonContainer, EeWonCtCall, EeWonCtField};
+use ee_won_gui::ctobj::{ct_call, EeWonCtCall, EeWonCtField};
 use ee_won_gui::gamewin::{ee_won_win_queue_input, ee_won_wm_default, parts as win_parts};
 use ee_won_gui::guihost::EeWonWbText;
 use ee_won_gui::guistrobj::{data_units, gstring_units};
@@ -593,10 +593,8 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
         }
         Op::FxContainerFront => {
             // SAFETY: c.h is a live WONAPI::Container*
-            unsafe {
-                let ct = comp_members(c.h).ct as *const EeWonContainer;
-                ee_won_ct_call(ct, EeWonCtCall::GetField, EeWonCtField::FrontChild as isize, 0, 0) as usize as i64
-            }
+            let ct = unsafe { comp_members(c.h).ct };
+            ct_call(ct, EeWonCtCall::GetField, EeWonCtField::FrontChild as isize, 0, 0) as usize as i64
         }
         // SAFETY: c.h is a live Label Component*
         Op::FxLabelHasText => i64::from(!ee_won_label_made_text(c.h as *mut c_void).is_null()),

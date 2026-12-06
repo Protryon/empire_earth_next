@@ -14,7 +14,7 @@ const GOLDEN: &str = include_str!("golden_comboobj.txt");
 #[test]
 fn the_constructor_state_and_the_fields() {
     let _w = crate::compmem::zeroed_world(16);
-    let c = EeWonComboBox::new(std::ptr::dangling_mut::<c_void>(), None, std::ptr::null());
+    let c = EeWonComboBox::new(std::ptr::dangling_mut::<c_void>(), None, 0);
     type F = EeWonComboField;
     let f = |k: F| c.field(k as i32);
     assert_eq!([F::ListBoxVisible, F::NoType, F::ShowButtonWhenDisabled].map(f), [0, 0, 1]);
@@ -84,7 +84,7 @@ fn combo_call_of(n: i64) -> EeWonComboCall {
 fn word(w: &str, n: &[i64]) -> bool {
     match w {
         "combo-new" => {
-            let ct = crate::ctobj::tests::ct_ptr(1) as *const crate::ctobj::EeWonContainer;
+            let ct = crate::ctobj::tests::ct_ptr(1);
             let c = ComboRef::new(std::ptr::dangling_mut::<c_void>(), Some(replay_host), ct);
             COMBO.with(|t| *t.borrow_mut() = Some(c));
         }

@@ -96,12 +96,12 @@ const COMPONENT_EVENT_END_POPUP: isize = 30;
 /// the container's, the references and (round 40) the two virtuals through the component host.
 fn game_comp(call: EeWonWmComp, comp: isize, c: isize, d: isize) -> Option<isize> {
     use crate::compobj::{ee_won_comp_call, host, EeWonCompCall as K};
-    use crate::ctobj::{ct_call, EeWonContainer, EeWonCtCall as T};
+    use crate::ctobj::{ct_call, EeWonCtCall as T};
     use EeWonWmComp as W;
     // SAFETY: the game's live component (the manager's call's contract); the calls re-enter through their entries
     let kc = |k: K, a: isize, b: isize| unsafe { ee_won_comp_call(comp as *mut c_void, host(), k, a, b, 0) };
     let m = crate::compmem::get(comp);
-    let ct = |k: T| ct_call(m.ct as *const EeWonContainer, k, 0, 0, 0);
+    let ct = |k: T| ct_call(m.ct, k, 0, 0, 0);
     Some(match call {
         W::SetFlags => kc(K::SetFlags, c, (d != 0) as isize),
         W::Parent => m.parent,
@@ -131,7 +131,7 @@ fn game_comp(call: EeWonWmComp, comp: isize, c: isize, d: isize) -> Option<isize
         // `FireEvent(ComponentEvent_EndPopup)` and the container's own FindChildAt (no class overrides
         // FindClickChildAt or FindChildAt): R6 WON GUI round 40
         W::FireEndPopup => kc(K::FireEvent, COMPONENT_EVENT_END_POPUP, 0),
-        W::ClickChildAt => ct_call(m.ct as *const EeWonContainer, T::FindChildAt, c, d, 0),
+        W::ClickChildAt => ct_call(m.ct, T::FindChildAt, c, d, 0),
         // the two virtuals through the component host (R6 WON GUI round 40)
         W::MouseWheel => {
             crate::compobj::comp().v_mouse_wheel(comp, c);

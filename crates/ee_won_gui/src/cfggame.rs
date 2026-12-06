@@ -552,7 +552,7 @@ fn config_set(host: &EeWonCfgTabHost, s: i32, i: &dyn Fn(i32) -> i32, arg: &dyn 
 /// The setters over the frame's slots on the config's container, stretch image and image filter (WindowManager.cpp's
 /// CfgTabSet cases until R6 WON round 52); false for another setter.
 fn frame_set(host: &EeWonCfgTabHost, s: i32, arg: &dyn Fn(A, i32) -> isize) -> bool {
-    use crate::ctobj::{ee_won_ct_call, ee_won_ct_layout_call, EeWonContainer, EeWonCtCall as Ct};
+    use crate::ctobj::{ct_call, ct_layout_call, EeWonCtCall as Ct};
     use crate::imgobj::EeWonImageCall as IC;
     use crate::layoutobj::{EeWonLayoutKind as L, EeWonLayoutMgrCall as M};
     let key = |t: i32, n: i32| t << 8 | n;
@@ -564,13 +564,13 @@ fn frame_set(host: &EeWonCfgTabHost, s: i32, arg: &dyn Fn(A, i32) -> isize) -> b
     }
     let (t, n) = (s >> 8, s & 0xff);
     if t == EE_WON_CFG_T_CONTAINER && matches!(n, 0 | 1 | 9..=14 | 20..=22) {
-        let ct = crate::compmem::get(member(k, at.container)).ct as *const EeWonContainer;
+        let ct = crate::compmem::get(member(k, at.container)).ct;
         let laid = || fr.get(A::LayAt);
-        // SAFETY: the config's container's live Rust container, the frame's live layout and components
+        // SAFETY: the frame's live layout and components
         unsafe {
             match n {
-                0 => unit(ee_won_ct_call(ct, Ct::AddChild, fr.pop_comp(), 0, 0)),
-                1 => unit(ee_won_ct_layout_call(ct, M::AddLayoutPoint, fr.pop_comp(), 0, 0)),
+                0 => unit(ct_call(ct, Ct::AddChild, fr.pop_comp(), 0, 0)),
+                1 => unit(ct_layout_call(ct, M::AddLayoutPoint, fr.pop_comp(), 0, 0)),
                 9..=11 => fr.hold(A::LayAt, new_layout(L::SameSize, 0, 0, [0; 3], n != 11, n != 10)),
                 12..=14 => fr.hold(A::LayAt, new_layout(L::Center, fr.pop_comp(), 0, [0; 3], n != 14, n != 13)),
                 20 => unit(
@@ -580,7 +580,7 @@ fn frame_set(host: &EeWonCfgTabHost, s: i32, arg: &dyn Fn(A, i32) -> isize) -> b
                 _ => {
                     let id = if n == 21 { i32_at(k, at.cur_layout_id) as isize } else { 0 };
                     let l = laid();
-                    unit(ee_won_ct_layout_call(ct, M::AddChildLayout, l, crate::layoutobj::rc_lay_id(l), id))
+                    unit(ct_layout_call(ct, M::AddChildLayout, l, crate::layoutobj::rc_lay_id(l), id))
                 }
             }
         }
@@ -591,9 +591,8 @@ fn frame_set(host: &EeWonCfgTabHost, s: i32, arg: &dyn Fn(A, i32) -> isize) -> b
         let (sc, c0) = (member(k, at.component), fr.comp(0));
         kc(c0, K::SetVisible, 0, 0, 0);
         add_rule(sc, c0, 3, sc, [0; 4], 0);
-        let ct = crate::compmem::get(sc).ct as *const EeWonContainer;
-        // SAFETY: the screen container's live Rust container
-        unit(unsafe { ee_won_ct_call(ct, Ct::AddChild, c0, 0, 0) });
+        let ct = crate::compmem::get(sc).ct;
+        unit(ct_call(ct, Ct::AddChild, c0, 0, 0));
         return true;
     }
     let set_raw = |r: isize| filter_set_raw(k, &at, r);
@@ -759,19 +758,15 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
         {
             use crate::ctobj::{EeWonCtCall as Ct, EeWonCtField as F};
             let Some(at) = at() else { return false };
-            let ct = crate::compmem::get(member(member((host.ctx) as isize, 0), at.container)).ct
-                as *const crate::ctobj::EeWonContainer;
-            if ct.is_null() {
+            let ct = crate::compmem::get(member(member((host.ctx) as isize, 0), at.container)).ct;
+            if ct == 0 {
                 return false;
             }
-            // SAFETY: the config's container's live Rust container
-            unsafe {
-                match s & 0xff {
-                    6 => crate::ctobj::ee_won_ct_relayout(ct),
-                    n => {
-                        let f = if n == 23 { F::IsolateTabFocus } else { F::OnlyChildInput };
-                        crate::ctobj::ee_won_ct_call(ct, Ct::SetField, f as isize, on(0), 0);
-                    }
+            match s & 0xff {
+                6 => crate::ctobj::ct_relayout(ct),
+                n => {
+                    let f = if n == 23 { F::IsolateTabFocus } else { F::OnlyChildInput };
+                    crate::ctobj::ct_call(ct, Ct::SetField, f as isize, on(0), 0);
                 }
             }
         }
@@ -1034,7 +1029,7 @@ fn new_layout(k: crate::layoutobj::EeWonLayoutKind, r0: isize, r1: isize, i: [i3
 /// `Container::Fn2F6140(child, flags, reference, x, y, width, height, id)` on the container component `ct_comp`: a
 /// child layout of the child against the reference, held by the container in group `id`.
 fn add_rule(ct_comp: isize, child: isize, flags: i32, reference: isize, r: [i32; 4], id: i32) {
-    let ct = crate::compmem::get(ct_comp).ct as *const crate::ctobj::EeWonContainer;
+    let ct = crate::compmem::get(ct_comp).ct;
     let init = crate::layoutobj::ee_won_layout_init_child(
         flags,
         child as *mut c_void,
@@ -1045,16 +1040,11 @@ fn add_rule(ct_comp: isize, child: isize, flags: i32, reference: isize, r: [i32;
         r[3],
     );
     // SAFETY: a new instruction (no reference yet) the live container holds
-    unsafe {
+    let (l, lay) = unsafe {
         let l = crate::layoutobj::ee_won_layout_rc(&init) as isize;
-        crate::ctobj::ee_won_ct_layout_call(
-            ct,
-            crate::layoutobj::EeWonLayoutMgrCall::AddChildLayout,
-            l,
-            crate::layoutobj::rc_lay_id(l),
-            id as isize,
-        );
-    }
+        (l, crate::layoutobj::rc_lay_id(l))
+    };
+    crate::ctobj::ct_layout_call(ct, crate::layoutobj::EeWonLayoutMgrCall::AddChildLayout, l, lay, id as isize);
 }
 
 /// A live image handle's width (`GetWidth()`, an unsigned short), 0 without one.
@@ -1130,14 +1120,8 @@ pub(crate) fn tab_op(
         // the container config's `mContainer->AddLayoutPoint(x->get())` and
         // `mContainer->Fn2F6140(c[0], x[0], c[1], x[1], x[2], x[3], x[4], mCurLayoutId)`
         T::PointAdd => {
-            let ct = crate::compmem::get(member(cfg(), at()?.container)).ct as *const crate::ctobj::EeWonContainer;
-            crate::ctobj::ee_won_ct_layout_call(
-                ct,
-                crate::layoutobj::EeWonLayoutMgrCall::AddLayoutPoint,
-                member(x, 0),
-                0,
-                0,
-            );
+            let ct = crate::compmem::get(member(cfg(), at()?.container)).ct;
+            crate::ctobj::ct_layout_call(ct, crate::layoutobj::EeWonLayoutMgrCall::AddLayoutPoint, member(x, 0), 0, 0);
             0
         }
         T::AddLayoutRule => {
@@ -1276,8 +1260,8 @@ pub(crate) fn tab_op(
         T::LayoutRef => member(cfg(), at()?.layout_ref),
         // `mContainer->EnableLayoutInstructions(x, y != 0)`
         T::EnableLayout => {
-            let ct = crate::compmem::get(member(cfg(), at()?.container)).ct as *const crate::ctobj::EeWonContainer;
-            zz(crate::ctobj::ee_won_ct_layout_call(
+            let ct = crate::compmem::get(member(cfg(), at()?.container)).ct;
+            zz(crate::ctobj::ct_layout_call(
                 ct,
                 crate::layoutobj::EeWonLayoutMgrCall::EnableInstructions,
                 x,
@@ -1616,24 +1600,25 @@ pub(crate) fn body_op(op: crate::cfgbody::EeWonCfgBodyOp, k: isize, x: isize, y:
         B::PercentAdd => {
             let a = at()?;
             let pct = member(x, 0) as usize;
-            let ct = crate::compmem::get(member(k, a.container)).ct as *const crate::ctobj::EeWonContainer;
+            let ct = crate::compmem::get(member(k, a.container)).ct;
             // SAFETY: the percent config's target (before its four references), references and eight parameters;
             // a new instruction (no reference yet) the live container holds
-            unsafe {
+            let (l, lay) = unsafe {
                 let init = crate::layoutobj::ee_won_layout_init_percent(
                     *((pct + a.refs - PTR) as *const *mut c_void),
                     (pct + a.refs) as *const *mut c_void,
                     (pct + a.params) as *const i32,
                 );
                 let l = crate::layoutobj::ee_won_layout_rc(&init) as isize;
-                crate::ctobj::ee_won_ct_layout_call(
-                    ct,
-                    crate::layoutobj::EeWonLayoutMgrCall::AddChildLayout,
-                    l,
-                    crate::layoutobj::rc_lay_id(l),
-                    i32_at(k, a.cur_layout_id) as isize,
-                );
-            }
+                (l, crate::layoutobj::rc_lay_id(l))
+            };
+            crate::ctobj::ct_layout_call(
+                ct,
+                crate::layoutobj::EeWonLayoutMgrCall::AddChildLayout,
+                l,
+                lay,
+                i32_at(k, a.cur_layout_id) as isize,
+            );
             0
         }
         B::PercentFind => {

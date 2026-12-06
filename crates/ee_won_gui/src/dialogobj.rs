@@ -10,7 +10,7 @@
 //! default button and the event goes through the C++ object.
 
 use crate::compmem as mem;
-use crate::handles::{self, StateCell as RefCell};
+use crate::handles::StateCell as RefCell;
 use std::ffi::c_void;
 use std::ops::Deref;
 use std::sync::Arc;
@@ -106,8 +106,8 @@ impl Deref for DlgRef {
 }
 
 impl DlgRef {
-    /// A new Rust Dialog for `component` over its container's Rust object `ct`, registered for `component`.
-    pub fn new(component: *mut c_void, host: EeWonGuiHostFn, ct: *const EeWonContainer) -> Self {
+    /// A new Rust Dialog for `component` over its container `ct`, registered for `component`.
+    pub fn new(component: *mut c_void, host: EeWonGuiHostFn, ct: isize) -> Self {
         let arc = Arc::new(EeWonDialog::new(component, host, ct));
         crate::registry::register_widget(component as usize, &arc, Some(crate::compkind::dlg_layer));
         Self(arc)
@@ -115,7 +115,7 @@ impl DlgRef {
 
     /// `Dialog::Dialog` whole (R6 WON GUI round 36): the Rust dialog and the component's flags 0x118 (grab the
     /// background, has focus, want focus).
-    pub fn make(component: *mut c_void, host: EeWonGuiHostFn, ct: *const EeWonContainer) -> Self {
+    pub fn make(component: *mut c_void, host: EeWonGuiHostFn, ct: isize) -> Self {
         let made = Self::new(component, host, ct);
         crate::compobj::comp().set_flags(component as isize, 0x118, true);
         made
@@ -135,7 +135,7 @@ impl Drop for EeWonDialog {
 impl EeWonDialog {
     /// The constructor's state: no drag (the original left the flag unset: false here), the drag allowed and kept in
     /// the root, Escape not ending the dialog (its result -1), no default button.
-    pub fn new(comp: *mut c_void, host: EeWonGuiHostFn, ct: *const EeWonContainer) -> Self {
+    pub fn new(comp: *mut c_void, host: EeWonGuiHostFn, ct: isize) -> Self {
         EeWonDialog {
             comp: comp as usize,
             host,
@@ -154,7 +154,7 @@ impl EeWonDialog {
         }
     }
     fn ct(&self) -> std::sync::Arc<EeWonContainer> {
-        handles::lookup::<EeWonContainer>(self.ct).expect("container outlives dialog")
+        crate::ctobj::by_id(self.ct as isize).expect("container outlives dialog")
     }
     fn me(&self) -> isize {
         self.comp as isize

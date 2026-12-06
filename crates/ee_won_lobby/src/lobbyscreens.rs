@@ -209,9 +209,8 @@ fn game_op(container: *mut c_void, g: &GameScreens, o: Op, x: isize, y: isize) -
         Op::AddScreen => {
             crate::widgets::kcall(x, K::SetVisible, 0, 0);
             ee_won_gui::layoutobj::add_same_size(container as isize, x);
-            let ct = ee_won_gui::compmem::get(container as isize).ct as *const ee_won_gui::ctobj::EeWonContainer;
-            // SAFETY: the container's live Rust container
-            unsafe { ee_won_gui::ctobj::ee_won_ct_call(ct, ee_won_gui::ctobj::EeWonCtCall::AddChild, x, 0, 0) };
+            let ct = ee_won_gui::compmem::get(container as isize).ct;
+            ee_won_gui::ctobj::ct_call(ct, ee_won_gui::ctobj::EeWonCtCall::AddChild, x, 0, 0);
         }
         // SAFETY: the live container and screen; the container's current-screen member
         Op::ShowScreen => unsafe {

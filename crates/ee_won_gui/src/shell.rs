@@ -775,7 +775,7 @@ impl Sh {
         self.call_on_arc::<crate::listobj::EeWonList>(p, k, a, b)
     }
     pub fn ct_on(&self, p: isize, k: crate::ctobj::EeWonCtCall, a: isize, b: isize) -> isize {
-        self.call_on_h::<crate::ctobj::EeWonContainer>(p, k, a, b)
+        self.call_on_arc::<crate::ctobj::EeWonContainer>(p, k, a, b)
     }
     pub fn label_on(&self, p: isize, k: crate::labelobj::EeWonLabelCall, a: isize, b: isize) -> isize {
         self.call_on_arc::<crate::labelobj::EeWonLabel>(p, k, a, b)
@@ -1325,13 +1325,11 @@ fn game_host_op(t: isize, op: EeWonShellHostOp, a: isize, b: isize, c: isize, d:
     };
     // `t->AddChildLayout(l, group)` (the container keeps the Rust-made instruction)
     let add_layout = |l: *mut c_void, group: isize| {
-        let ct = crate::compmem::get(t).ct as *const crate::ctobj::EeWonContainer;
+        let ct = crate::compmem::get(t).ct;
         let call = crate::layoutobj::EeWonLayoutMgrCall::AddChildLayout;
-        // SAFETY: the widget's live container and the new instruction's own
-        unsafe {
-            let lay = crate::layoutobj::rc_lay_id(l as isize);
-            crate::ctobj::ee_won_ct_layout_call(ct, call, l as isize, lay, group)
-        };
+        // SAFETY: the new instruction's own
+        let lay = unsafe { crate::layoutobj::rc_lay_id(l as isize) };
+        crate::ctobj::ct_layout_call(ct, call, l as isize, lay, group);
     };
     Some(match op {
         // `ImageComponent* i = new ImageComponent; i->mStretch = true; i->SetImage((Image*)a)` (R6 WON GUI round 49:
