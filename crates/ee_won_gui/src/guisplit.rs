@@ -387,10 +387,7 @@ fn wm_op(op: Op, a: isize, b: isize, c: isize, out: Out) -> Option<isize> {
         let p = if r.is_null() { None } else { crate::gamewin::parts(window) }?;
         // SAFETY: the live record, copied
         let ev = unsafe { (*r).ev };
-        // the window's Rust window: a handle-table object, looked up
-        if let Some(w) = p.win.get() {
-            w.call(handler, &ev as *const crate::winobj::EeWonWinEvent as isize, 0);
-        }
+        p.win.call(handler, &ev as *const crate::winobj::EeWonWinEvent as isize, 0);
         Some(0)
     };
     const MOUSE: isize = EeWonWmEvent::Mouse as isize;

@@ -354,15 +354,15 @@ fn the_font_cache_asks_the_platform_once() {
 #[test]
 fn create_sets_the_default_icon_only_without_one() {
     take();
-    let w = ee_won_win_new(std::ptr::dangling_mut::<c_void>(), Some(rec_host));
-    ee_won_win_create(w, 100, 80);
-    ee_won_win_free(w);
+    let w = WinRef::new(std::ptr::dangling_mut::<c_void>(), Some(rec_host));
+    w.create(100, 80);
+    drop(w);
     let ops: Vec<Op> = take().iter().map(|e| e.1).collect();
     assert_eq!(&ops[..2], [Op::WinHasIcon, Op::WinIconDefault]);
-    let w = ee_won_win_new(std::ptr::dangling_mut::<c_void>(), Some(rec_host));
+    let w = WinRef::new(std::ptr::dangling_mut::<c_void>(), Some(rec_host));
     answer(Op::WinHasIcon, 0, 1);
-    ee_won_win_create(w, 100, 80);
-    ee_won_win_free(w);
+    w.create(100, 80);
+    drop(w);
     let ops: Vec<Op> = take().iter().map(|e| e.1).collect();
     assert_eq!(ops[0], Op::WinHasIcon);
     assert!(!ops.contains(&Op::WinIconDefault));

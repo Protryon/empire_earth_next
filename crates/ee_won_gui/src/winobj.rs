@@ -14,11 +14,12 @@
 
 use std::collections::BTreeSet;
 use std::ffi::c_void;
+use std::sync::Arc;
 
 use crate::guictl::EeWonRect4;
 use crate::guievent;
 use crate::guihost::{EeWonGuiHostFn, EeWonGuiOp as Op};
-use crate::handles::{self, HandleTable, Handled, StateCell};
+use crate::handles::StateCell;
 
 /// `Window::WindowState`.
 pub const EE_WON_WIN_OPEN: i32 = 0;
@@ -256,10 +257,39 @@ pub struct EeWonWindow {
     st: StateCell<State>,
 }
 
-static WINDOWS: HandleTable<EeWonWindow> = HandleTable::new(27);
-impl Handled for EeWonWindow {
-    fn handle_table() -> &'static HandleTable<Self> {
-        &WINDOWS
+/// Shared reference to a Rust Window (`Arc<EeWonWindow>`).
+#[derive(Clone)]
+pub struct WinRef(Arc<EeWonWindow>);
+
+impl WinRef {
+    /// A new Rust Window for the shell `window`, its calls out through `host`.
+    pub fn new(window: *mut c_void, host: EeWonGuiHostFn) -> Self {
+        Self(Arc::new(EeWonWindow::new(window, host)))
+    }
+
+    /// One of Window's methods (`EeWonWinCall`).
+    pub fn call(&self, call: EeWonWinCall, a: isize, b: isize) -> isize {
+        self.0.call(call, a, b)
+    }
+
+    /// `Window::GetFont`.
+    pub(crate) fn get_font(
+        &self,
+        map: &crate::fontmap::FontMapRef,
+        desc: isize,
+        face: &[u8],
+        style: i32,
+        size: i32,
+    ) -> isize {
+        self.0.get_font(map, desc, face, style, size)
+    }
+
+    /// `Window::Create`: the manager's default icon when the window has none, then the create.
+    pub fn create(&self, width: i32, height: i32) {
+        if self.0.op(Op::WinHasIcon, 0, 0, 0, 0) == 0 {
+            self.0.op(Op::WinIconDefault, 0, 0, 0, 0);
+        }
+        self.0.create(width, height);
     }
 }
 
@@ -880,35 +910,6 @@ impl EeWonWindow {
     }
 }
 
-/// A new Rust Window for the C++ `window`, its calls out through `host`.
-pub fn ee_won_win_new(window: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonWindow {
-    handles::insert(EeWonWindow::new(window, host))
-}
-
-/// The window's object freed (the child set with it).
-pub fn ee_won_win_free(win: *mut EeWonWindow) {
-    if let Some(w) = handles::remove::<EeWonWindow>(win as usize) {
-        crate::gamewin::unbind(w.comp as isize);
-    }
-}
-
-/// Safe internal window font lookup.
-pub(crate) fn win_get_font(
-    win: *const EeWonWindow,
-    map: &crate::fontmap::FontMapRef,
-    desc: isize,
-    face: &[u8],
-    style: i32,
-    size: i32,
-) -> isize {
-    handles::lookup::<EeWonWindow>(win as usize).map_or(0, |w| w.get_font(map, desc, face, style, size))
-}
-
-/// One of Window's methods (`EeWonWinCall`) on the window `win` (0 when it is gone).
-pub fn ee_won_win_call(win: crate::handles::Handle<EeWonWindow>, call: EeWonWinCall, a: isize, b: isize) -> isize {
-    win.get().map_or(0, |w| w.call(call, a, b))
-}
-
 impl EeWonWindow {
     /// `Window::GetFont`: the map's font, else the platform's (held by the map; a NULL one is asked again next
     /// time).
@@ -989,15 +990,6 @@ pub(crate) unsafe fn game_root(
         W::Height => m.bounds.height as isize,
         W::TimerFlags => m.timer as isize,
     }
-}
-
-/// `Window::Create`: the manager's default icon when the window has none, then the create.
-pub fn ee_won_win_create(win: *const EeWonWindow, width: i32, height: i32) {
-    let Some(w) = handles::lookup::<EeWonWindow>(win as usize) else { return };
-    if w.op(Op::WinHasIcon, 0, 0, 0, 0) == 0 {
-        w.op(Op::WinIconDefault, 0, 0, 0, 0);
-    }
-    w.create(width, height);
 }
 
 #[cfg(test)]

@@ -615,11 +615,7 @@ pub fn game_account_host(_obj: *mut c_void, op: EeWonLogicOp, a: isize, b: isize
         }
         O::RootWindow => ee_won_lobby_root_window() as isize,
         O::KeyMod => {
-            if let Some(p) = gamewin::parts(a) {
-                p.win.get().map_or(0, |w| w.call(EeWonWinCall::GetField, EeWonWinField::KeyMod as isize, 0))
-            } else {
-                0
-            }
+            gamewin::parts(a).map_or(0, |p| p.win.call(EeWonWinCall::GetField, EeWonWinField::KeyMod as isize, 0))
         }
         O::UserTOUNewer => {
             let u = a as *const crate::persistobj::EeWonPersistUser;

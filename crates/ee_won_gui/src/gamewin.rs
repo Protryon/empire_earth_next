@@ -18,14 +18,14 @@ use crate::guihost::EeWonGuiOp as Op;
 use crate::platwin::{EeWonPlatWinCall as P, EeWonPlatWinOp, PlatWinRef};
 use crate::platwm::{EeWonPlatWmOp, PlatWmRef};
 use crate::rootobj::EeWonRoot;
-use crate::winobj::{EeWonWinCall, EeWonWinCall as C, EeWonWinField as F, EeWonWinPlat, EeWonWindow};
+use crate::winobj::{EeWonWinCall, EeWonWinCall as C, EeWonWinField as F, EeWonWinPlat, WinRef};
 use crate::wmobj::{EeWonWm, EeWonWmCall, EeWonWmField, EeWonWmWin};
 
 /// A game window's Rust parts.
 #[derive(Clone)]
 pub struct Parts {
-    /// the Rust window: a handle-table object, never dereferenced
-    pub win: crate::handles::Handle<EeWonWindow>,
+    /// the Rust window
+    pub win: WinRef,
     /// None once the destructor freed it
     pub plat: Option<PlatWinRef>,
     /// the root container (its `Component*`)
@@ -35,7 +35,7 @@ pub struct Parts {
 
 #[derive(Clone)]
 struct WinEntry {
-    win: crate::handles::Handle<EeWonWindow>,
+    win: WinRef,
     plat: Option<PlatWinRef>,
     root: isize,
     root_obj: usize,
@@ -53,23 +53,14 @@ pub fn parts(window: isize) -> Option<Parts> {
 /// The game window `window`'s parts (`plat` None: freed).
 pub fn ee_won_win_bind(
     window: *mut c_void,
-    win: *const EeWonWindow,
+    win: WinRef,
     plat: Option<PlatWinRef>,
     root: *mut c_void,
     root_obj: *const EeWonRoot,
 ) {
     if let Ok(mut m) = WINDOWS.lock() {
         let offscreen = m.get(&(window as isize)).map_or(0, |w| w.offscreen);
-        m.insert(
-            window as isize,
-            WinEntry {
-                win: crate::handles::Handle::from_raw(win as usize),
-                plat,
-                root: root as isize,
-                root_obj: root_obj as usize,
-                offscreen,
-            },
-        );
+        m.insert(window as isize, WinEntry { win, plat, root: root as isize, root_obj: root_obj as usize, offscreen });
     }
 }
 
@@ -292,7 +283,7 @@ fn wm_game_op(this: isize, op: Op, a: isize, b: isize, c: isize) -> Option<isize
     use crate::platwm::EeWonPlatWmCall as PM;
     let plat = || manager().and_then(|m| m.1);
     // the game window `a`'s Rust window (a handle-table object)
-    let win = |c: C, x: isize, y: isize| Some(parts(a)?.win.get().map_or(0, |w| w.call(c, x, y)));
+    let win = |c: C, x: isize, y: isize| Some(parts(a)?.win.call(c, x, y));
     let z = |_: isize| 0;
     Some(match op {
         // `WONTickCount()`
@@ -418,7 +409,7 @@ pub(crate) fn window_font(window: isize, face: &[u8], style: i32, size: i32) -> 
     let p = parts(window)?;
     // SAFETY: the game's live window: its font map member
     let map = &unsafe { &*(window as *const MadeWindow) }.fonts;
-    Some(crate::winobj::win_get_font(p.win.raw() as *const EeWonWindow, map, 0, face, style, size))
+    Some(p.win.get_font(map, 0, face, style, size))
 }
 
 /// `GetDefaultFontMod(style, size)` of the game's manager: the default window's font of the default font's face in
@@ -443,7 +434,7 @@ struct MadeWindow {
     refs: i32,
     kind: u32,
     plat: Option<PlatWinRef>,
-    win: *mut EeWonWindow,
+    win: Option<WinRef>,
     context: isize,
     manager: isize,
     root: isize,
@@ -462,7 +453,7 @@ pub(crate) fn new_window() -> isize {
         refs: 0,
         kind: EE_WON_RC_WINDOW,
         plat: None,
-        win: std::ptr::null_mut(),
+        win: None,
         context: 0,
         manager: 0,
         root: 0,
@@ -470,12 +461,13 @@ pub(crate) fn new_window() -> isize {
     }));
     // SAFETY: the new window, owned here until its last reference
     let m = unsafe { &mut *w };
-    m.win = crate::winobj::ee_won_win_new(w as *mut c_void, None);
+    let win = WinRef::new(w as *mut c_void, None);
+    m.win = Some(win.clone());
     m.manager = MANAGER.lock().map_or(0, |g| g.me);
     m.root = crate::compmade::new_root(w as isize);
     rf(m.root, true);
     m.plat = Some(PlatWinRef::new(w as *mut c_void, crate::platwin::ee_won_plat_win_game_host));
-    ee_won_win_bind(w as *mut c_void, m.win, m.plat.clone(), m.root as *mut c_void, root_obj_made(m.root));
+    ee_won_win_bind(w as *mut c_void, win, m.plat.clone(), m.root as *mut c_void, root_obj_made(m.root));
     w as isize
 }
 /// A Rust-made root container's Rust root (its `mRootObj`).
@@ -500,14 +492,16 @@ pub(crate) unsafe fn free_window(p: *mut c_void) {
     if let Some(plat) = m.plat.take() {
         plat.call(P::Destroy, 0, 0, 0, 0);
     }
-    ee_won_win_bind(p, m.win, None, m.root as *mut c_void, root_obj_made(m.root));
+    if let Some(win) = m.win.clone() {
+        ee_won_win_bind(p, win, None, m.root as *mut c_void, root_obj_made(m.root));
+    }
     m.fonts.release_all(None);
     for o in [m.root, m.context] {
         if o != 0 {
             rf(o, false);
         }
     }
-    crate::winobj::ee_won_win_free(m.win);
+    unbind(p as isize);
 }
 
 /// Whether `m` is a Rust-made manager (its RefCount's kind).
@@ -886,7 +880,7 @@ pub fn window_set_pos_size(window: isize, r: crate::guictl::EeWonRect4) {
 
 fn win(p: &Parts, c: C, a: isize, b: isize) -> isize {
     // the window's Rust window is a handle-table object: looked up, never dereferenced
-    p.win.get().map_or(0, |w| w.call(c, a, b))
+    p.win.call(c, a, b)
 }
 pub(crate) fn field(p: &Parts, f: F) -> isize {
     win(p, C::GetField, f as isize, 0)
@@ -992,7 +986,7 @@ pub(crate) fn plat_win_op(window: isize, op: EeWonPlatWinOp, a: isize, b: isize,
             // WindowManager.cpp's PlatWinHost until R6 WON GUI round 48: the Rust window's creation (the root's
             // size `c`, `d`), a cursor's application, the platform's cursor and minimize
             O::WindowCreate => {
-                crate::winobj::ee_won_win_create(me.win.raw() as *const EeWonWindow, c as i32, d as i32);
+                me.win.create(c as i32, d as i32);
                 return Some(0);
             }
             // `mDisplayContext = new DisplayContext(NULL)` (held by the member; R6 WON GUI round 49: Rust-made, the

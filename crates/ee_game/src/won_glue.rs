@@ -842,14 +842,14 @@ static LOBBY_WINDOW: AtomicUsize = AtomicUsize::new(0);
 #[cfg(not(test))]
 fn lobby_window(op: Op, a: isize) -> isize {
     use ee_won_gui::platwin::EeWonPlatWinCall as P;
-    use ee_won_gui::winobj::{ee_won_win_call, EeWonWinCall as W, EeWonWinField};
+    use ee_won_gui::winobj::{EeWonWinCall as W, EeWonWinField};
     let Some(w) = ee_won_gui::gamewin::parts(LOBBY_WINDOW.load(Ordering::Acquire) as isize) else { return 0 };
     let plat = |c: P, x: isize| {
         if let Some(pw) = &w.plat {
             pw.call(c, x, 0, 0, 0);
         }
     };
-    let win = |c: W, x: isize, y: isize| ee_won_win_call(w.win, c, x, y);
+    let win = |c: W, x: isize, y: isize| w.win.call(c, x, y);
     match op {
         Op::WindowForwardKeys => plat(P::SetForwardKeys, 1),
         Op::WindowCreate => plat(P::Create, [0i32, 0, 100, 100].as_ptr() as isize),
