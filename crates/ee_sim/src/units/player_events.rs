@@ -711,7 +711,7 @@ pub fn player_call(p: u64, player: u64, what: u32, elapsed: f32) -> Option<()> {
 ///
 /// # Safety
 /// `p` is a live `EEPlayer`; `player` 0 or a live player.
-pub unsafe fn player_add(p: u64, tile: (i32, i32), kind: i32, player: u64, text: i32, force: bool) -> Option<()> {
+pub fn player_add(p: u64, tile: (i32, i32), kind: i32, player: u64, text: i32, force: bool) -> Option<()> {
     let f = events_host()?;
     let list = crate::units::player::with_player_mut(p, |pl| &mut pl.events as *mut EeUnitsPlayerEventList)?;
     let player = player as usize as *mut c_void;

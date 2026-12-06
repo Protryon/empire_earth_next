@@ -253,7 +253,7 @@ pub unsafe fn map_delete(map: *mut c_void) {
 // ---- the sights (TSGT's EESightScope around the call, MAPS after it)
 
 /// EEMap::AddSight (`add`) / RemoveSight: a player's own or shared sight of the tiles within a radius.
-pub extern "C" fn ee_gamecpp_mx_sight(
+pub fn ee_gamecpp_mx_sight(
     map: *mut c_void,
     player: *mut c_void,
     x: f32,
@@ -337,13 +337,13 @@ fn raise_host(map: *mut c_void) -> EeGeMapHost {
 }
 
 /// RTSMap::GetNumRaisedCorners: the tile's corners at least 0.4 above its lowest one (0 off the map).
-pub extern "C" fn ee_gamecpp_map_raised_corners(map: *mut c_void, x: u32, y: u32) -> i32 {
+pub fn ee_gamecpp_map_raised_corners(map: *mut c_void, x: u32, y: u32) -> i32 {
     // SAFETY: the live map's host
     unsafe { ee_ge_map_raised_corners(&raise_host(map), x, y) }
 }
 
 /// RTSMap::IsTileFlat: the tile's corner heights differ by at most 0.7 times the map's scale (false off the map).
-pub extern "C" fn ee_gamecpp_map_tile_flat(map: *mut c_void, x: u32, y: u32) -> bool {
+pub fn ee_gamecpp_map_tile_flat(map: *mut c_void, x: u32, y: u32) -> bool {
     // SAFETY: as above
     unsafe { ee_ge_map_tile_flat(&raise_host(map), rts(map as P).mF1955F4, x, y) }
 }
@@ -459,7 +459,7 @@ pub fn ee_gamecpp_mx_load(map: *mut c_void, file: *mut c_void, major: u32, minor
     let m = map as P;
     let mut c = context(m, file as P, major, minor);
     // SAFETY: the context and the map's records for the call
-    unsafe {
+    {
         ee_units_map_load(
             ptr(&mut c) as usize as *mut c_void,
             ee_gamecpp_mx_save_op,
@@ -476,7 +476,7 @@ pub fn ee_gamecpp_mx_save(map: *mut c_void, file: *mut c_void, major: u32, minor
     let m = map as P;
     let mut c = context(m, file as P, major, minor);
     // SAFETY: as ee_gamecpp_mx_load
-    unsafe { ee_units_map_save(ptr(&mut c) as usize as *mut c_void, ee_gamecpp_mx_save_op, rts(m), fields(m)) as i32 }
+    ee_units_map_save(ptr(&mut c) as usize as *mut c_void, ee_gamecpp_mx_save_op, rts(m), fields(m)) as i32
 }
 
 /// `EEMapSaveOperation`: the C++ parts of the maps' Load and Save (the file's primitives, the tiles, the mesh and the
@@ -484,12 +484,7 @@ pub fn ee_gamecpp_mx_save(map: *mut c_void, file: *mut c_void, major: u32, minor
 ///
 /// # Safety
 /// `ctx` is a live `EEMapSaveContext`, `io` the call's.
-pub unsafe extern "C" fn ee_gamecpp_mx_save_op(
-    ctx: *mut c_void,
-    op: i32,
-    index: u32,
-    io: *mut EeUnitsPlayerSaveIo,
-) -> i32 {
+pub unsafe fn ee_gamecpp_mx_save_op(ctx: *mut c_void, op: i32, index: u32, io: *mut EeUnitsPlayerSaveIo) -> i32 {
     // SAFETY: the function's contract
     let (c, io) = unsafe { (&mut *(ctx as *mut EeGamecppMxSaveContext), &mut *io) };
     let map = c.map;

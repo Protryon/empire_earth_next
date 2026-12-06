@@ -543,7 +543,7 @@ pub(crate) fn delete_goal(goal: u64) {
 ///
 /// # Safety
 /// `goal` is a live goal's handle, `io` null or a valid block.
-pub unsafe fn call(op: i32, goal: u64, a: u64, b: u64, io: *mut EeUnitsGoalIo) -> i64 {
+pub fn call(op: i32, goal: u64, a: u64, b: u64, io: *mut EeUnitsGoalIo) -> i64 {
     let mut local = EeUnitsGoalIo::default();
     let io = if io.is_null() { &mut local as *mut EeUnitsGoalIo } else { io };
     dispatch_goal(op, goal, (a, b), io, std::ptr::null_mut())
@@ -554,7 +554,7 @@ pub unsafe fn call(op: i32, goal: u64, a: u64, b: u64, io: *mut EeUnitsGoalIo) -
 ///
 /// # Safety
 /// `goal` is a live goal object; `context` is what the registered host's cases for `op` read.
-pub(crate) unsafe fn call_in(op: i32, goal: u64, a: u64, b: u64, context: *mut c_void) -> i64 {
+pub(crate) fn call_in(op: i32, goal: u64, a: u64, b: u64, context: *mut c_void) -> i64 {
     let mut io = EeUnitsGoalIo::default();
     dispatch_goal(op, goal, (a, b), &mut io, context)
 }
@@ -563,7 +563,7 @@ pub(crate) unsafe fn call_in(op: i32, goal: u64, a: u64, b: u64, context: *mut c
 ///
 /// # Safety
 /// `goal` is a live goal's handle, used by no one afterwards.
-pub unsafe fn goal_delete(goal: u64) {
+pub fn goal_delete(goal: u64) {
     delete_goal(goal);
 }
 
@@ -616,9 +616,9 @@ pub fn ee_units_goal_register_host(op: EeUnitsGoalHostOp) {
 ///
 /// # Safety
 /// `goal` is a live goal object, `io` null or a valid block.
-pub unsafe fn ee_units_goal_call(op: i32, goal: *const EeUnitsGoalBase, a: u64, b: u64, io: *mut EeUnitsGoalIo) -> i64 {
+pub fn ee_units_goal_call(op: i32, goal: *const EeUnitsGoalBase, a: u64, b: u64, io: *mut EeUnitsGoalIo) -> i64 {
     // SAFETY: the caller's contract
-    unsafe { call(op, goal as usize as u64, a, b, io) }
+    call(op, goal as usize as u64, a, b, io)
 }
 
 #[cfg(test)]

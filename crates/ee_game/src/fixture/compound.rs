@@ -456,7 +456,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                     (crate::gamecpp::records::rts(c.h as usize).mTileY as i64),
                 );
                 // SAFETY: a live patrol group (the world's lock is the caller's)
-                let p = unsafe {
+                let p = {
                     ee_sim::units::patrol_group::ee_units_pg_nearest(
                         core::ptr::with_exposed_provenance_mut(route as usize),
                         x as i32,

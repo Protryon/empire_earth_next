@@ -280,7 +280,7 @@ impl UuHost for Game {
     }
     fn are_connected_for_unit(&mut self, unit: u64, a: u64, b: u64) -> bool {
         // SAFETY: as are_connected; a live unit
-        unsafe { crate::astar::cm_unit::connected_for_unit(unit, a, b) }
+        crate::astar::cm_unit::connected_for_unit(unit, a, b)
     }
     fn continent_tile_flag(&mut self, x: i32, y: i32) -> i32 {
         crate::astar::world_view::ee_astar_tile_flag(x as i32, y as i32) as i32
@@ -309,10 +309,7 @@ impl UuHost for Game {
         crate::units::ag_host::ee_units_ag_reserved(group, &point, 0) != 0
     }
     fn ground_point(&mut self, point: [f32; 3]) -> [f32; 3] {
-        let mut out = [0.0; 3];
-        // SAFETY: three floats each way
-        unsafe { (crate::host::game().ee_units_map_ground_point)(0, point.as_ptr(), out.as_mut_ptr()) };
-        out
+        (crate::host::game().ee_units_map_ground_point)(0, point)
     }
     fn terrain_tilt(&mut self, m: &GeTransformation, roll: bool) -> f32 {
         {
@@ -387,7 +384,7 @@ impl UuHost for Game {
     }
     fn group_continent(&mut self, player: u64) -> u16 {
         // SAFETY: a live player
-        unsafe { crate::units::group_host::ee_units_group_get(active_group(player), 5, 0) as u16 }
+        crate::units::group_host::ee_units_group_get(active_group(player), 5, 0) as u16
     }
     fn citizen_passability(&mut self, player: u64) -> i32 {
         crate::units::player_body::game::run_body(
@@ -484,7 +481,7 @@ impl UuHost for Game {
 /// `gContinentManager.CanGetTo(unit, x, y)` (the AI lane's C++: landing.rs).
 pub(crate) fn can_get_to(unit: u64, x: i32, y: i32) -> bool {
     // SAFETY: a live unit
-    unsafe { crate::astar::cm_unit::can_get_to_unit(unit, x as i32, y as i32) }
+    crate::astar::cm_unit::can_get_to_unit(unit, x as i32, y as i32)
 }
 
 /// The continent manager's inline lookups (ee/EEAIContinentManager.h) over its record.
@@ -535,7 +532,7 @@ impl uu_world_ops::UuOps for Ops {
                     return v;
                 }
                 // SAFETY: the objects are live ones the C++ gave; six floats
-                unsafe { crate::units::host_fwd::uu_spot(which, unit, out).unwrap_or(0) }
+                crate::units::host_fwd::uu_spot(which, unit, out).unwrap_or(0)
             }
         }
     }
@@ -593,7 +590,7 @@ fn world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f32) -> u64 {
                 return v;
             }
             // SAFETY: the objects are live ones the C++ gave (each question's own contract in the C++ switch)
-            unsafe {
+            {
                 if let Some(v) = crate::units::host_fwd::uu_world(which, a, b, c, x, y, f) {
                     return v;
                 }
@@ -697,7 +694,7 @@ impl UuWorld for Game {
             right: bounds[2],
         };
         // SAFETY: a live unit, the live map, the modifier made here
-        let path = unsafe {
+        let path = {
             crate::astar::pm_entry::find_path(
                 unit,
                 map,

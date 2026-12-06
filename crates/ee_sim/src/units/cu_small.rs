@@ -296,7 +296,7 @@ pub mod game {
     ///
     /// # Safety
     /// `unit` is a live `EEComplexUnit` (`LastDereference` returns it to its pool), `a` live as the body needs it.
-    pub unsafe fn ee_units_cu_small(what: i32, unit: *mut c_void, a: *mut c_void, b: i64) -> i64 {
+    pub fn ee_units_cu_small(what: i32, unit: *mut c_void, a: *mut c_void, b: i64) -> i64 {
         run(&mut Game, what, unit as usize as u64, a as usize as u64, b)
     }
 }

@@ -560,7 +560,7 @@ fn center_count(cp: &Cp) -> usize {
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`].
-pub unsafe fn ee_cp_pl_refresh_resource_centers(player: u64) {
+pub fn ee_cp_pl_refresh_resource_centers(player: u64) {
     let cp = Cp::of(player);
     if center_count(&cp) == 0 {
         regroup(&cp);
@@ -1005,15 +1005,13 @@ fn transport_idle(cp: &Cp, unit: u64, uid: Option<crate::ids::UnitId>) {
                 // SAFETY: a plain record the call fills
                 let mut gio = crate::units::rust_goal::EeUnitsGoalIo::default();
                 // SAFETY: the unit's live unload goal
-                unsafe {
-                    crate::units::goal_obj::ee_units_goal_call(
-                        crate::units::rust_goal::EE_UNITS_GOAL_UNLOAD_FIELDS,
-                        ptr_const::<crate::units::goal_obj::EeUnitsGoalBase>(g),
-                        0,
-                        0,
-                        &mut gio,
-                    )
-                };
+                crate::units::goal_obj::ee_units_goal_call(
+                    crate::units::rust_goal::EE_UNITS_GOAL_UNLOAD_FIELDS,
+                    ptr_const::<crate::units::goal_obj::EeUnitsGoalBase>(g),
+                    0,
+                    0,
+                    &mut gio,
+                );
                 let (x, y) = (gio.i[0] as i32 as i64, gio.i[1] as i32 as i64);
                 let new = cp.q(EE_CP_PLAYER_NEW_UNLOAD, unit, 0, &[x, y]) as u64;
                 if cp.q(EE_CP_PLAYER_CAN_UNLOAD, 0, new, &[]) != 0 {
@@ -1357,7 +1355,7 @@ pub fn ee_cp_pl_repair_pointers(player: u64, major: u32, minor: u32) -> i32 {
 ///
 /// # Safety
 /// The deferred players are live.
-pub unsafe fn ee_cp_pl_restore_deferred(major: u32, minor: u32) {
+pub fn ee_cp_pl_restore_deferred(major: u32, minor: u32) {
     let list = std::mem::take(&mut *DEFERRED.lock().unwrap_or_else(|e| e.into_inner()));
     for (player, r) in list {
         restore_managers(&Cp::of(player), major, minor, r);
@@ -1609,7 +1607,7 @@ pub fn apply_loaded_zones(zones: Vec<Vec<EeCpDangerZone>>) {
 ///
 /// # Safety
 /// `file` is a live `FSFile`.
-pub unsafe fn cp_state_block(
+pub fn cp_state_block(
     world: &mut crate::World,
     file: u64,
     what: u32,

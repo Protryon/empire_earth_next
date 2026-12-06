@@ -530,7 +530,7 @@ pub fn new_herd(area_type: i32) -> u64 {
 ///
 /// # Safety
 /// `h` is 0 or a live handle from [`new_herd`] whose herd lists have already been freed, not used after.
-pub unsafe fn delete_herd_storage(h: u64) {
+pub fn delete_herd_storage(h: u64) {
     if h == 0 {
         return;
     }
@@ -549,7 +549,7 @@ pub fn new_town_storage(player: u64) -> u64 {
 ///
 /// # Safety
 /// `h` is 0 or a live handle from [`new_town_storage`] whose town state has already been reset, not used after.
-pub unsafe fn delete_town_storage(h: u64) {
+pub fn delete_town_storage(h: u64) {
     if h == 0 {
         return;
     }

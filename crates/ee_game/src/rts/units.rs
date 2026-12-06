@@ -801,12 +801,12 @@ pub(crate) mod ffi {
 
         pub fn removing_unit(player: usize, unit: usize) {
             // SAFETY: the live player and its unit
-            unsafe { ee_units_player_rest(pv(player), EE_UNITS_PLAYER_REST_REMOVING_UNIT, unit as u64, 0, 0) };
+            ee_units_player_rest(pv(player), EE_UNITS_PLAYER_REST_REMOVING_UNIT, unit as u64, 0, 0);
         }
 
         pub fn unit_removed(player: usize, unit: usize) {
             // SAFETY: as above
-            unsafe { ee_units_player_rest(pv(player), EE_UNITS_PLAYER_REST_UNIT_REMOVED, unit as u64, 0, 0) };
+            ee_units_player_rest(pv(player), EE_UNITS_PLAYER_REST_UNIT_REMOVED, unit as u64, 0, 0);
         }
 
         /// `ee_units_store_insert_object(unit, owner, player)`.
@@ -817,7 +817,7 @@ pub(crate) mod ffi {
         /// `ee_units_groups_player(player, 3)`.
         pub fn removals_done(player: usize) {
             // SAFETY: the live player
-            unsafe { ee_sim::units::group_host::ee_units_groups_player(pv(player), 3) }
+            ee_sim::units::group_host::ee_units_groups_player(pv(player), 3)
         }
     }
 
@@ -847,7 +847,7 @@ pub(crate) mod ffi {
     }
 
     /// `RTSUnit::Invalidate`.
-    pub extern "C" fn ee_rts_unit_invalidate(unit: *mut c_void) {
+    pub fn ee_rts_unit_invalidate(unit: *mut c_void) {
         invalidate(&mut Ffi, unit as usize)
     }
 
@@ -876,7 +876,7 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// `groups` is the player's live group lists.
-    pub unsafe extern "C" fn ee_rts_eeplayer_add_pending_units(
+    pub unsafe fn ee_rts_eeplayer_add_pending_units(
         player: *mut c_void,
         groups: *mut c_void,
         keep_id: bool,
@@ -898,42 +898,42 @@ pub(crate) mod ffi {
     }
 
     /// `RTSPlayer::AddUnit`.
-    pub extern "C" fn ee_rts_player_add_unit(player: *mut c_void, unit: *mut c_void, keep_id: bool) {
+    pub fn ee_rts_player_add_unit(player: *mut c_void, unit: *mut c_void, keep_id: bool) {
         add_unit(&mut Ffi, player as usize, unit as usize, keep_id)
     }
 
     /// `RTSPlayer::RemoveKilledUnits`.
-    pub extern "C" fn ee_rts_player_remove_killed_units(player: *mut c_void) {
+    pub fn ee_rts_player_remove_killed_units(player: *mut c_void) {
         remove_killed_units(&mut Ffi, player as usize)
     }
 
     /// `RTSPlayer::GetChecksum`.
-    pub extern "C" fn ee_rts_player_checksum(player: *mut c_void, checksum: *mut c_void) {
+    pub fn ee_rts_player_checksum(player: *mut c_void, checksum: *mut c_void) {
         player_checksum(&mut Ffi, player as usize, checksum as usize)
     }
 
     /// `RTSPlayer::GetPendingUnit`.
-    pub extern "C" fn ee_rts_player_pending_unit(player: *mut c_void, index: u32) -> *mut c_void {
+    pub fn ee_rts_player_pending_unit(player: *mut c_void, index: u32) -> *mut c_void {
         pending_unit(&mut Ffi, player as usize, index) as *mut c_void
     }
 
     /// `RTSPlayer::GetUnit`.
-    pub extern "C" fn ee_rts_player_unit(player: *mut c_void, id: u32) -> *mut c_void {
+    pub fn ee_rts_player_unit(player: *mut c_void, id: u32) -> *mut c_void {
         player_unit(&mut Ffi, player as usize, id) as *mut c_void
     }
 
     /// `RTSPlayer::KillUnit`.
-    pub extern "C" fn ee_rts_player_kill_unit(player: *mut c_void, unit: *mut c_void, force: bool) {
+    pub fn ee_rts_player_kill_unit(player: *mut c_void, unit: *mut c_void, force: bool) {
         kill_unit(&mut Ffi, player as usize, unit as usize, force)
     }
 
     /// `RTSPlayer::RepairPointers`.
-    pub extern "C" fn ee_rts_player_repair_pointers(player: *mut c_void, first: u32, second: u32) -> i32 {
+    pub fn ee_rts_player_repair_pointers(player: *mut c_void, first: u32, second: u32) -> i32 {
         repair_pointers(&mut Ffi, player as usize, first, second)
     }
 
     /// `RTSPlayer::SaveUnits`.
-    pub extern "C" fn ee_rts_player_save_units(player: *mut c_void, major: u32, minor: u32, file: *mut c_void) -> i32 {
+    pub fn ee_rts_player_save_units(player: *mut c_void, major: u32, minor: u32, file: *mut c_void) -> i32 {
         save_units(&mut Ffi, player as usize, major, minor, file as usize)
     }
 }

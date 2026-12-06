@@ -278,7 +278,7 @@ pub mod game {
                 EE_UNITS_TOWN_X_AREA_CLEAR => self.area.clear(),
                 EE_UNITS_TOWN_X_AREA_WRITE => {
                     // SAFETY: town `prim.i` (an `EETown*`, its `EEAIArea` base first) is live
-                    self.area = unsafe { crate::astar::cm_io::area_bytes(io.prim.i as u64) };
+                    self.area = crate::astar::cm_io::area_bytes(io.prim.i as u64);
                 }
                 EE_UNITS_TOWN_X_AREA_DATA => io.prim.i = self.area.as_ptr() as i64,
                 EE_UNITS_TOWN_X_AREA_SIZE => io.prim.i = self.area.len() as i64,

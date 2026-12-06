@@ -29,7 +29,7 @@ struct Game<'t> {
 impl<'t> Game<'t> {
     fn host(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64) {
         // SAFETY: all sight ops are answered in Rust
-        unsafe {
+        {
             let _ = crate::units::host_fwd::sight(op, a, b, c, d, &mut [0.0; 3]);
         }
     }

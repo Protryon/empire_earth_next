@@ -214,7 +214,7 @@ pub fn ee_gamecpp_pwh_load(helper: *mut c_void, major: u32, minor: u32, file: *m
     if EESaveHasLiveState(major, minor) {
         let mut ctx = PwCtx { file: file.0, major, minor };
         // SAFETY: the context lives for the call; the host answers its operations
-        unsafe { ee_units_world_load_live(core::ptr::from_mut(&mut ctx).cast(), ee_gamecpp_pworld_host) };
+        ee_units_world_load_live(core::ptr::from_mut(&mut ctx).cast(), ee_gamecpp_pworld_host);
     }
     // SAFETY: the live file (the chat log's; the tests have no screens)
     #[cfg(not(test))]
@@ -269,7 +269,7 @@ pub fn ee_gamecpp_pwh_save(helper: *mut c_void, major: u32, minor: u32, file: *m
     if EESaveHasLiveState(major, minor) {
         let mut ctx = PwCtx { file: file.0, major, minor };
         // SAFETY: as Load's
-        unsafe { ee_units_world_save_live(core::ptr::from_mut(&mut ctx).cast(), ee_gamecpp_pworld_host) };
+        ee_units_world_save_live(core::ptr::from_mut(&mut ctx).cast(), ee_gamecpp_pworld_host);
     }
     // SAFETY: the live file (the chat log's; the tests have no screens)
     #[cfg(not(test))]
@@ -376,7 +376,7 @@ fn area_effects_part(file: *mut c_void, load: bool, which: i64) -> Option<i64> {
 ///
 /// # Safety
 /// `file` a live `FSFile`; `io` a live record.
-unsafe extern "C" fn file_primitive(file: *mut c_void, op: i32, _index: u32, io: *mut EeUnitsPlayerSaveIo) -> i32 {
+unsafe fn file_primitive(file: *mut c_void, op: i32, _index: u32, io: *mut EeUnitsPlayerSaveIo) -> i32 {
     // SAFETY: the caller's contract
     unsafe { ee_units_save_primitive(file, op, io) }
 }
@@ -396,7 +396,7 @@ fn rust_part(file: *mut c_void, load: bool, which: i64) -> Option<i64> {
     };
     let state = |what: u32| {
         // SAFETY: the saved game's file and its primitives
-        let (r, loaded) = crate::sim_world::with_world_mut(|world| unsafe {
+        let (r, loaded) = crate::sim_world::with_world_mut(|world| {
             cp_state_block(world, file as u64, what + load as u32, file_primitive)
         });
         if let Some(block) = loaded {
@@ -429,16 +429,14 @@ fn rust_part(file: *mut c_void, load: bool, which: i64) -> Option<i64> {
         EE_UNITS_WORLD_PART_GRAPH_SEARCHES => path(SavedPart::GraphSearches),
         EE_UNITS_WORLD_PART_EXPERIMENT_TIMERS => state(0),
         EE_UNITS_WORLD_PART_RESOURCE_STATE => state(2),
-        EE_UNITS_WORLD_PART_CONTINENT_REGIONS if load => (unsafe { ee_astar_cm_load_regions(file) }) as i64,
+        EE_UNITS_WORLD_PART_CONTINENT_REGIONS if load => ({ ee_astar_cm_load_regions(file) }) as i64,
         EE_UNITS_WORLD_PART_CONTINENT_REGIONS => {
-            unsafe { ee_sim::astar::world_view::registered().save_regions(file) };
+            ee_sim::astar::world_view::registered().save_regions(file);
             0
         }
-        EE_UNITS_WORLD_PART_ACTIVE_GROUPS if load => {
-            (unsafe { ee_units_groups_load_active(file, file_primitive) }) as i64
-        }
+        EE_UNITS_WORLD_PART_ACTIVE_GROUPS if load => ({ ee_units_groups_load_active(file, file_primitive) }) as i64,
         EE_UNITS_WORLD_PART_ACTIVE_GROUPS => {
-            unsafe { ee_units_groups_save_active(file, file_primitive) };
+            ee_units_groups_save_active(file, file_primitive);
             0
         }
         _ => return None,
@@ -837,7 +835,7 @@ extern "C" fn ghost_unit_id(unit: *mut c_void) -> u32 {
 
 /// `EEFindLoadedGhostUnit` (save 0.262 on): the unit made for the ghost of id `id` (made at the first ask, held by
 /// world_save.rs until the first tick), or null.
-pub extern "C" fn ee_gamecpp_find_loaded_ghost_unit(id: u32) -> *mut c_void {
+pub fn ee_gamecpp_find_loaded_ghost_unit(id: u32) -> *mut c_void {
     // SAFETY: world_save.rs's made units, asked by their id
     let made = unsafe { ee_units_world_ghost_made_find(id, ghost_unit_id) };
     if !made.is_null() {

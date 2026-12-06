@@ -21,7 +21,7 @@ fn long(v: i64) -> i64 {
 ///
 /// # Safety
 /// As the host's: `a` the unit (or the area id), `b` the goal, class or other object, `io` the operation's values.
-pub(crate) unsafe fn cls_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsClsIo) -> Option<i64> {
+pub(crate) fn cls_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsClsIo) -> Option<i64> {
     // SAFETY: the host's contract: each statement calls the member's Rust body on live objects, as its C++ did
     unsafe {
         Some(match op {

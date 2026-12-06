@@ -48,7 +48,7 @@ pub unsafe fn ee_units_goal_new_io(
 ) -> *mut EeUnitsGoalBase {
     let goal = ee_units_goal_new(kind, arg);
     // SAFETY: the new goal; the caller's contract
-    unsafe { ee_units_goal_call(op, goal, a, b, io) };
+    ee_units_goal_call(op, goal, a, b, io);
     goal
 }
 
@@ -57,7 +57,7 @@ pub unsafe fn ee_units_goal_new_io(
 /// # Safety
 /// As [`ee_units_goal_new_io`].
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn ee_units_goal_new_call(
+pub fn ee_units_goal_new_call(
     kind: u8,
     arg: bool,
     op: i32,
@@ -116,7 +116,7 @@ pub fn sort_load_units(handles: &mut Vec<u64>) {
 ///
 /// # Safety
 /// The handles are live.
-pub unsafe fn new_load(kind: u8, arg: bool, container: u64, handles: &[u64]) -> *mut EeUnitsGoalBase {
+pub fn new_load(kind: u8, arg: bool, container: u64, handles: &[u64]) -> *mut EeUnitsGoalBase {
     let goal = ee_units_goal_new(kind, arg);
     crate::units::goal_obj::invoke_list(
         goal as usize as u64,
@@ -137,7 +137,7 @@ pub fn ee_units_goal_call3(op: i32, goal: u64, targets: (u64, u64), vals: [i64; 
 ///
 /// # Safety
 /// `goal` a live goal.
-pub unsafe fn ee_units_goal_field(op: i32, goal: *const EeUnitsGoalBase, index: i32) -> i64 {
+pub fn ee_units_goal_field(op: i32, goal: *const EeUnitsGoalBase, index: i32) -> i64 {
     let mut io = EeUnitsGoalIo::default();
     crate::units::goal_obj::invoke_io(goal as usize as u64, op, (0, 0), &mut io);
     io.i[index as usize]

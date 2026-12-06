@@ -582,7 +582,7 @@ impl EeUnitsPlayerLists {
     ///
     /// # Safety
     /// `f` is valid with `ctx` for the call; the primitives never reach the lists.
-    pub unsafe fn off_map_file(
+    pub fn off_map_file(
         &mut self,
         op: OffMapFile,
         ctx: *mut c_void,

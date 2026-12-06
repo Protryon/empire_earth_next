@@ -148,7 +148,7 @@ mod game {
     /// # Safety
     /// As [`find_path_visited`].
     #[allow(clippy::too_many_arguments)]
-    pub unsafe fn find_path(
+    pub fn find_path(
         unit: u64,
         map: u64,
         from: (i32, i32),
@@ -166,7 +166,7 @@ mod game {
     ///
     /// # Safety
     /// `unit` 0 or a live complex unit, `map` the live map.
-    pub unsafe fn find_bounded_path(
+    pub fn find_bounded_path(
         unit: u64,
         map: u64,
         kind: i32,

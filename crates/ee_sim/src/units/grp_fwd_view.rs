@@ -66,9 +66,7 @@ pub(crate) fn ag_fwd(op: i32, a: u64, c: i64, d: i64) -> Option<i64> {
             0
         }
         // SAFETY: the caller's contract (`a` is a live unit)
-        EE_UNITS_AG_CAN_GET_TO => {
-            i64::from(unsafe { crate::astar::cm_unit::ee_astar_cm_can_get_to(a, c as i32, d as i32) })
-        }
+        EE_UNITS_AG_CAN_GET_TO => i64::from(crate::astar::cm_unit::ee_astar_cm_can_get_to(a, c as i32, d as i32)),
         EE_UNITS_AG_HAS_ACTION => i64::from(has_action(a, c)),
         _ => return None,
     })
@@ -84,7 +82,7 @@ thread_local! {
 ///
 /// # Safety
 /// As the host's: `a` a unit id (or a class index), `b` a unit, `c` and `d` values.
-pub(crate) unsafe fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
+pub(crate) fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
     use crate::units::cu_body::game::ee_units_cu_body;
     let p = |h: u64| h as usize as *mut c_void;
     // `UnitOf(a)` / `ComplexOf(a)` (the registry's unit of the id a; None for none)

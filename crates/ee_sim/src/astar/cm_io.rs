@@ -1529,7 +1529,7 @@ impl EeAStarCmRecord {
 ///
 /// # Safety
 /// `h` a live area.
-pub unsafe fn area_bytes(h: u64) -> Vec<u8> {
+pub fn area_bytes(h: u64) -> Vec<u8> {
     let mut o = Out { bytes: Vec::new(), capture: false };
     write_area(&mut o, h);
     o.bytes
@@ -1539,7 +1539,7 @@ pub unsafe fn area_bytes(h: u64) -> Vec<u8> {
 ///
 /// # Safety
 /// `h` a live area.
-pub unsafe fn read_area_bytes(h: u64, block: &[u8]) -> bool {
+pub fn read_area_bytes(h: u64, block: &[u8]) -> bool {
     let mut i = In { bytes: block, at: 0 };
     read_area(&mut i, h).is_some() && i.at == block.len()
 }

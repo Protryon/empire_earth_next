@@ -371,7 +371,7 @@ pub mod game {
     ///
     /// # Safety
     /// `unit` is a live `EEUnit`, `attacker` a live one or null, on the simulation thread.
-    pub unsafe fn ee_units_eu_take_hit(unit: *mut c_void, attacker: *mut c_void, damage: i64, player: u32, mode: i64) {
+    pub fn ee_units_eu_take_hit(unit: *mut c_void, attacker: *mut c_void, damage: i64, player: u32, mode: i64) {
         take_hit(&mut Game, unit as usize as u64, attacker as usize as u64, damage, i64::from(player), mode);
     }
 }

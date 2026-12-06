@@ -45,7 +45,7 @@ fn view_area_at(kind: crate::astar::cm_queries::CmArea, x: i32, y: i32) -> u64 {
 
 #[cfg(test)]
 pub(crate) mod cpp {
-    pub(super) unsafe fn passable_by(_u: u64, _w: u64) -> bool {
+    pub(super) fn passable_by(_u: u64, _w: u64) -> bool {
         true
     }
     pub(super) fn physics_random() -> f32 {
@@ -75,7 +75,7 @@ static CM_RECORD: AtomicPtr<EeAStarCmRecord> = AtomicPtr::new(std::ptr::null_mut
 ///
 /// # Safety
 /// `r` the global manager's record, live for the program.
-pub unsafe fn ee_astar_world_view_set_manager(r: *mut EeAStarCmRecord) {
+pub fn ee_astar_world_view_set_manager(r: *mut EeAStarCmRecord) {
     CM_RECORD.store(r, Ordering::Release);
 }
 
@@ -399,7 +399,7 @@ pub(crate) fn tile_resource_kind(tl: Option<TileView<'_>>) -> i32 {
 ///
 /// # Safety
 /// `tile` 0 or a live `EETile*`.
-pub unsafe fn ee_astar_tile_resource_kind(tile: u64) -> i32 {
+pub fn ee_astar_tile_resource_kind(tile: u64) -> i32 {
     let t = token();
     // SAFETY: the caller's contract
     tile_resource_kind(unsafe { TileView::of(&t, tile) })
@@ -666,7 +666,7 @@ fn passable(t: &WorldRead, v: &EeAStarWorldView, walker: Unit, x: i32, y: i32, s
             continue;
         }
         // SAFETY: the unit's virtual over two live units
-        if !unsafe { passable_by(u.handle(), walker as u64) } {
+        if !{ passable_by(u.handle(), walker as u64) } {
             return false;
         }
     }

@@ -63,22 +63,19 @@ fn update_tile(obj: u64, m: &[f32; 16]) {
     let mut tile: [i32; 2] = [0; 2];
     let [x, y] = &mut tile;
     // SAFETY: the live unit, this side's matrix and tile
-    unsafe {
-        crate::units::uu_body::game::ee_units_ub_body(
-            crate::units::uu_body::EE_UNITS_UB_DO_UPDATE_UNIT_TILE,
-            m.as_mut_ptr() as usize as u64,
-            obj,
-            x as *mut i32 as usize as i64,
-            y as *mut i32 as usize as i64,
-            0,
-        )
-    };
+    crate::units::uu_body::game::ee_units_ub_body(
+        crate::units::uu_body::EE_UNITS_UB_DO_UPDATE_UNIT_TILE,
+        m.as_mut_ptr() as usize as u64,
+        obj,
+        x as *mut i32 as usize as i64,
+        y as *mut i32 as usize as i64,
+        0,
+    );
 }
 
 /// An effect at the point (`EFFECT_*`).
 fn effect(which: i32, obj: u64, p: Ge3DPoint) {
-    let mut p = [p.x, p.y, p.z];
-    (crate::host::game().ee_units_pm_host_effect)(which, obj, p.as_mut_ptr())
+    (crate::host::game().ee_units_pm_host_effect)(which, obj, &[p.x, p.y, p.z])
 }
 
 /// `ee_units_pm_host_carrier`'s: the carrier's tag point list (0: none), the list's count, its location scaled by its
@@ -89,8 +86,6 @@ const CARRIER_SCALE: i32 = 2;
 const CARRIER_POINT: i32 = 3;
 
 fn carrier_op(which: i32, of: u64, index: i32, m: Option<&mut [f32; 16]>, out: Option<&mut [f32; 3]>) -> u64 {
-    let m = m.map_or(std::ptr::null_mut(), |m| m.as_mut_ptr());
-    let out = out.map_or(std::ptr::null_mut(), |o| o.as_mut_ptr());
     (crate::host::game().ee_units_pm_host_carrier)(which, of, index, m, out)
 }
 
@@ -168,7 +163,7 @@ fn model_of(obj: u64) -> u64 {
 fn cu_tiny_call(action: i32, obj: u64, m: Option<&[f32; 16]>, v: [f32; 3]) {
     let ptr = m.map_or(std::ptr::null(), |m| m.as_ptr().cast());
     // SAFETY: the live complex unit; optional 16-float matrix lives for the call
-    unsafe { cu_tiny(action, vp(obj), ptr, 1, 0, v[0], v[1], v[2]) };
+    cu_tiny(action, vp(obj), ptr, 1, 0, v[0], v[1], v[2]);
 }
 
 /// A class boolean dispatch (`EE_UNITS_BODY_FLIES_OVER` or `EE_UNITS_BODY_IS_LAND_BUILDING`).
@@ -263,9 +258,9 @@ pub(crate) fn physics_random() -> f32 {
 }
 
 /// `unit->IsPassableBy(obj)` (a unit's virtual).
-pub(crate) unsafe fn passable_by(unit: u64, obj: u64) -> bool {
+pub(crate) fn passable_by(unit: u64, obj: u64) -> bool {
     // SAFETY: the caller's contract: live units
-    unsafe { unit_call(EE_UNITS_VC_IS_PASSABLE_BY, vp(unit), obj as i64, 0, 0, 0) != 0 }
+    unit_call(EE_UNITS_VC_IS_PASSABLE_BY, vp(unit), obj as i64, 0, 0, 0) != 0
 }
 
 fn flat(t: &GeTransformation) -> [f32; 16] {
@@ -578,7 +573,7 @@ impl PmHost for Game {
     fn action_changed(&mut self, obj: u64) {
         let class = class_of(obj);
         // SAFETY: the live unit and its class
-        unsafe { uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, vp(class), vp(obj), 0, 0, 0, 0.0) };
+        uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, vp(class), vp(obj), 0, 0, 0, 0.0);
     }
     fn can_stand_on(&mut self, obj: u64, x: i32, y: i32) -> bool {
         crate::units::uu_ffi::ee_units_uu_can_stand_on(x, y, obj) != 0
@@ -703,7 +698,7 @@ impl PmHost for Game {
     }
     fn passable_by(&mut self, unit: u64, obj: u64) -> bool {
         // SAFETY: the live units
-        unsafe { passable_by(unit, obj) }
+        passable_by(unit, obj)
     }
     fn unbuilt_land_building(&mut self, unit: u64) -> bool {
         // `mUnitClass->IsLandBuilding() && !mComplexUnit->mIsBuilt`
@@ -714,17 +709,15 @@ impl PmHost for Game {
         !with_unit(unit, |u| u.complex_unit().is_some_and(|c| c.is_built()))
     }
     fn ground_point(&mut self, p: Ge3DPoint) -> Ge3DPoint {
-        let mut out = [0.0f32; 3];
-        (crate::host::game().ee_units_pm_host_ground_point)(p.x, p.y, p.z, out.as_mut_ptr());
-        point(out)
+        point((crate::host::game().ee_units_pm_host_ground_point)(p.x, p.y, p.z))
     }
     fn terrain_pitch(&mut self, t: &GeTransformation) -> f32 {
         let m = flat(t);
-        (crate::host::game().ee_units_pm_host_terrain_tilt)(m.as_ptr(), 0)
+        (crate::host::game().ee_units_pm_host_terrain_tilt)(&m, 0)
     }
     fn terrain_roll(&mut self, t: &GeTransformation) -> f32 {
         let m = flat(t);
-        (crate::host::game().ee_units_pm_host_terrain_tilt)(m.as_ptr(), 1)
+        (crate::host::game().ee_units_pm_host_terrain_tilt)(&m, 1)
     }
     fn edge_planes(&mut self) -> [Ge3DPlane; 4] {
         // the terrain mesh's left, right, front and back planes (`GE3DPlane`: its point, its normal)

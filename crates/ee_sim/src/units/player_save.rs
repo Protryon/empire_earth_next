@@ -38,7 +38,7 @@ pub struct EeUnitsPlayerSaveIo {
 }
 
 /// The host: `(ctx, op, index, io) -> the operation's result` (kErrorOK 0; a query's answer for the queries).
-pub type EeUnitsPlayerSaveFn = unsafe extern "C" fn(*mut c_void, i32, u32, *mut EeUnitsPlayerSaveIo) -> i32;
+pub type EeUnitsPlayerSaveFn = unsafe fn(*mut c_void, i32, u32, *mut EeUnitsPlayerSaveIo) -> i32;
 
 // ---- the operations (the callback's `op`)
 // the file's primitives: io holds the old value in, the read value out
@@ -226,7 +226,7 @@ pub struct Rec(*mut EeUnitsPlayerSaved);
 impl Rec {
     /// # Safety
     /// `p` points to a live record for the body's whole run, written meanwhile only by the C++ it calls.
-    pub unsafe fn new(p: *mut EeUnitsPlayerSaved) -> Self {
+    pub fn new(p: *mut EeUnitsPlayerSaved) -> Self {
         Rec(p)
     }
     fn get(self) -> EeUnitsPlayerSaved {
@@ -875,7 +875,7 @@ pub struct SaveFile {
 /// # Safety
 /// `file` the open `FSFile`; `io` a live value.
 #[cfg(not(test))]
-unsafe extern "C" fn herd_file_primitive(file: *mut c_void, op: i32, _index: u32, io: *mut EeUnitsPlayerSaveIo) -> i32 {
+unsafe fn herd_file_primitive(file: *mut c_void, op: i32, _index: u32, io: *mut EeUnitsPlayerSaveIo) -> i32 {
     // SAFETY: the caller's contract
     unsafe { crate::units::save_prim::game::ee_units_save_primitive(file, op, io) }
 }
@@ -903,7 +903,7 @@ fn lists_answer(
         EE_UNITS_PLAYER_SAVE_X_WONDERS_ITEMS_CLEAR,
     };
     // the player's own Rust calls and plain reads (player_native.rs); SAFETY: a live player's save (p 0: a unit's)
-    if let Some(r) = unsafe { crate::units::player_native::save(op, p, index, io, tree_file) } {
+    if let Some(r) = crate::units::player_native::save(op, p, index, io, tree_file) {
         return Some(r);
     }
     if let Some(r) = crate::units::player_upgrades::save(op, p, index, io) {
@@ -1084,7 +1084,7 @@ fn player_of(rec: *mut EeUnitsPlayerSaved) -> u64 {
 /// # Safety
 /// `rec` points to the player's live record, `queued` to its queue (or is null: `f` answers it); `f` is valid with
 /// `ctx` for the call.
-pub unsafe fn ee_units_player_load(
+pub fn ee_units_player_load(
     ctx: *mut c_void,
     f: EeUnitsPlayerSaveFn,
     rec: *mut EeUnitsPlayerSaved,
@@ -1101,7 +1101,7 @@ pub unsafe fn ee_units_player_load(
 ///
 /// # Safety
 /// As [`ee_units_player_load`].
-pub unsafe fn ee_units_player_save(
+pub fn ee_units_player_save(
     ctx: *mut c_void,
     f: EeUnitsPlayerSaveFn,
     rec: *mut EeUnitsPlayerSaved,
@@ -1119,7 +1119,7 @@ pub unsafe fn ee_units_player_save(
 ///
 /// # Safety
 /// `f` is valid with `ctx` for the call; `player` is the live `EEPlayer`.
-pub unsafe fn ee_units_player_unit(
+pub fn ee_units_player_unit(
     ctx: *mut c_void,
     f: EeUnitsPlayerSaveFn,
     player: *mut c_void,

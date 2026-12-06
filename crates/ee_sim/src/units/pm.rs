@@ -1570,7 +1570,7 @@ fn with_game_host<R>(f: impl FnOnce(&mut dyn PmHost) -> R) -> R {
 /// # Safety
 /// `obj` is a live complex unit; the call runs on the physics thread under the world lock.
 #[cfg(not(test))]
-pub unsafe fn ee_units_pm_step(kind: i32, obj: *mut std::ffi::c_void) {
+pub fn ee_units_pm_step(kind: i32, obj: *mut std::ffi::c_void) {
     let obj = obj as u64;
     let Some(k) = Kind::from_index(kind) else { return };
     let action = with_game_host(|h| {
@@ -1590,7 +1590,7 @@ pub unsafe fn ee_units_pm_step(kind: i32, obj: *mut std::ffi::c_void) {
 /// # Safety
 /// As [`ee_units_pm_step`].
 #[cfg(not(test))]
-pub unsafe fn ee_units_pm_step0(kind: i32, obj: *mut std::ffi::c_void) {
+pub fn ee_units_pm_step0(kind: i32, obj: *mut std::ffi::c_void) {
     let Some(k) = Kind::from_index(kind) else { return };
     with_game_host(|h| {
         let unit = h.view(obj as u64);
@@ -1625,7 +1625,7 @@ pub fn ee_units_pm_model(kind: i32) -> *mut std::ffi::c_void {
 /// # Safety
 /// `class` is a live unit class with a model, `unit` a live complex unit; as [`ee_units_pm_step`].
 #[cfg(not(test))]
-pub unsafe fn step_of_class(class: u64, unit: u64) {
+pub fn step_of_class(class: u64, unit: u64) {
     // SAFETY: the caller's contract: the class's record and its model's kind
     unsafe {
         let kind = *((*((class as usize) as *const crate::world::UnitClass)).links.mPhysicsModel as *const i32);

@@ -336,7 +336,7 @@ std::thread_local! {
 /// # Safety
 /// As the host's: `unit` is the live complex unit of the body (0 for the pool's statements), `a` the statement's
 /// object, on the simulation thread inside the C++ member that handed over the unit.
-pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
+pub(crate) fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     let u = U(unit);
     let o = U(a);
     // the host's `theClass`: the class `a`, else the unit's
@@ -1631,7 +1631,7 @@ fn world_player(index: u64) -> u64 {
 ///
 /// # Safety
 /// As the host's: `unit` a live `EEUnit`, `a` the statement's object (the other unit: the unit itself for 0).
-pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
+pub(crate) fn eu_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     use crate::units::eu_body::*;
     use crate::units::eu_hit::*;
     let u = U(unit);
@@ -1960,7 +1960,7 @@ pub(crate) fn eum_view(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
 ///
 /// # Safety
 /// As the host's: the ids name units of the world, the objects are live, on the simulation thread.
-pub(crate) unsafe fn uh_view(op: i32, a: u64, b: u64, _c: i64, _d: i64, f: &mut [f32; 4]) -> Option<i64> {
+pub(crate) fn uh_view(op: i32, a: u64, b: u64, _c: i64, _d: i64, f: &mut [f32; 4]) -> Option<i64> {
     use crate::units::goal_spec::resolve;
     use crate::units::uh_body::*;
     // `ComplexOf(a)` / `UnitOf(a)` (the registry's unit of the id a), the object b
@@ -2047,7 +2047,7 @@ fn current_player() -> Option<u64> {
 ///
 /// # Safety
 /// As the host's: `unit` the live complex unit stepped, `a` the statement's object.
-pub(crate) unsafe fn ai_view(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
+pub(crate) fn ai_view(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
     use crate::units::ai::*;
     let u = U(unit);
     // SAFETY: the host's contract: each statement reads or writes a member of live objects, as its C++ did
@@ -2087,7 +2087,7 @@ pub(crate) unsafe fn ai_view(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> 
 ///
 /// # Safety
 /// As the host's: `a` the statement's live object.
-pub(crate) unsafe fn ck_view(op: i32, a: u64, c: i64, d: i64, f: &mut [f32; 4]) -> Option<i64> {
+pub(crate) fn ck_view(op: i32, a: u64, c: i64, d: i64, f: &mut [f32; 4]) -> Option<i64> {
     use crate::units::uu_cloak::*;
     let o = U(a);
     // SAFETY: the host's contract: each statement reads or writes a member of live objects, as its C++ did
@@ -2429,7 +2429,7 @@ pub(crate) unsafe fn upd_act_view(ctx: *mut std::ffi::c_void, code: i32, a: i64,
 ///
 /// # Safety
 /// As the host's: `a` the trigger's live complex unit, `b` the statement's object.
-pub(crate) unsafe fn cond_host_view(
+pub(crate) fn cond_host_view(
     op: i32,
     a: u64,
     b: u64,
@@ -2612,7 +2612,7 @@ fn saved_id<T>(p: *mut T) -> i64 {
 /// # Safety
 /// As the host's: `unit` the body's live complex unit or doppelganger, `a` the statement's object.
 #[allow(clippy::unnecessary_cast)] // c_long/c_ulong are 32-bit on Windows, 64-bit on LP64
-pub(crate) unsafe fn dop_view(
+pub(crate) fn dop_view(
     op: i32,
     unit: u64,
     a: u64,
@@ -3254,7 +3254,7 @@ pub(crate) unsafe fn dop_view(
 ///
 /// # Safety
 /// `unit` is the live complex unit the save or load is for, on the simulation thread.
-pub(crate) unsafe fn save_view(
+pub(crate) fn save_view(
     unit: u64,
     op: i32,
     index: u32,

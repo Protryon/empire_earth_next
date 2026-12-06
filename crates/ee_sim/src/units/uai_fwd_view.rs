@@ -68,7 +68,7 @@ pub(crate) fn action_changed(class: u64, unit: u64) -> i64 {
 
 pub(crate) fn cu_body(stmt: i32, unit: u64, args: [i64; 2]) -> i64 {
     // SAFETY: live complex unit handle
-    unsafe { crate::units::cu_body::game::ee_units_cu_body(stmt, p(unit), args[0], args[1], 0) }
+    crate::units::cu_body::game::ee_units_cu_body(stmt, p(unit), args[0], args[1], 0)
 }
 
 /// `unit->StartAction(action)`
@@ -183,8 +183,7 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
             }
             crate::units::uai_cond::EE_UNITS_UAI_GROUND_POINT => {
                 let input = io.as_ref()?.p;
-                let mut pt = [0.0f32; 3];
-                (crate::host::game().ee_units_map_ground_point)(0, input.as_ptr(), pt.as_mut_ptr());
+                let pt = (crate::host::game().ee_units_map_ground_point)(0, input);
                 COND_POINT.set(pt);
                 0
             }

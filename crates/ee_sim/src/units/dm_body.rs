@@ -677,7 +677,7 @@ pub mod game {
                 }
             }
             // SAFETY: the manager's objects, live for the body (the C++ member's caller holds them)
-            unsafe {
+            {
                 crate::units::host_fwd::dm(op, a, b, c)
                     .unwrap_or_else(|| (crate::host::game().ee_units_dm_host)(op, a, b, c))
             }
@@ -693,7 +693,7 @@ pub mod game {
     ///
     /// # Safety
     /// The objects named are live, on the simulation thread.
-    pub unsafe fn ee_units_dm_body(what: i32, a: *mut c_void, b: i64, c: i64, d: i64) -> i64 {
+    pub fn ee_units_dm_body(what: i32, a: *mut c_void, b: i64, c: i64, d: i64) -> i64 {
         run(&mut Game, what, a as usize as u64, b, c, d)
     }
 }

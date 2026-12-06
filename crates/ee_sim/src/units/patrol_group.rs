@@ -650,16 +650,14 @@ impl PatrolGroupHost for Ffi {
     fn kill_unit(&mut self, unit: u64, kill: bool) {
         if kill {
             // SAFETY: a live unit's `Kill(true)`
-            unsafe {
-                crate::units::unit_calls::game::ee_units_unit_call(
-                    crate::units::unit_calls::EE_UNITS_VC_KILL,
-                    vp(unit),
-                    1,
-                    0,
-                    0,
-                    0,
-                )
-            };
+            crate::units::unit_calls::game::ee_units_unit_call(
+                crate::units::unit_calls::EE_UNITS_VC_KILL,
+                vp(unit),
+                1,
+                0,
+                0,
+                0,
+            );
         }
         let player = with_unit_or(unit, |u| u.rts.mPlayer as u64);
         (crate::host::game().ee_rts_player_kill_unit)(vp(player), vp(unit), false);
@@ -802,7 +800,7 @@ pub fn ee_units_pg_new() -> *mut EeUnitsPatrolGroup {
 /// # Safety
 /// See above.
 #[cfg(not(test))]
-pub unsafe fn ee_units_pg_nearest(group: *mut EeUnitsPatrolGroup, x: i32, y: i32) -> *mut std::ffi::c_void {
+pub fn ee_units_pg_nearest(group: *mut EeUnitsPatrolGroup, x: i32, y: i32) -> *mut std::ffi::c_void {
     ptr(nearest(g(group), i64::from(x), i64::from(y), &mut Ffi { file: 0 }))
 }
 /// `Select(player, flag)` (stops at the first point the player cannot select)
@@ -810,7 +808,7 @@ pub unsafe fn ee_units_pg_nearest(group: *mut EeUnitsPatrolGroup, x: i32, y: i32
 /// # Safety
 /// See above; `player` is a live `EEPlayer*`.
 #[cfg(not(test))]
-pub unsafe fn ee_units_pg_select(group: *mut EeUnitsPatrolGroup, player: *mut std::ffi::c_void, flag: bool) {
+pub fn ee_units_pg_select(group: *mut EeUnitsPatrolGroup, player: *mut std::ffi::c_void, flag: bool) {
     select(g(group), h(player), flag, &mut Ffi { file: 0 });
 }
 

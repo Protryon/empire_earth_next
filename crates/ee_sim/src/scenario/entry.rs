@@ -532,17 +532,16 @@ pub mod game {
             if let Some(value) = crate::scenario::host_native::world(ctx, op, a, &unit, &manager) {
                 return value;
             }
-            let f = match route(op) {
-                R::ChangeUnit => crate::host::game().ee_scenariocpp_world_cu,
-                R::Class => crate::host::game().ee_scenariocpp_world_class,
-                R::Read => crate::host::game().ee_scenariocpp_world_read,
-                R::Text => crate::host::game().ee_scenariocpp_world_y,
-                R::Object => crate::host::game().ee_scenariocpp_world_object,
-                R::Create => crate::host::game().ee_scenariocpp_world_create,
-                R::Atom => crate::host::game().ee_scenariocpp_world_atom,
-                R::Run => crate::host::game().ee_scenariocpp_host_world,
-            };
-            f(ctx, op, args.as_ptr())
+            match route(op) {
+                R::ChangeUnit => (crate::host::game().ee_scenariocpp_world_cu)(ctx, op, args.as_ptr()),
+                R::Class => (crate::host::game().ee_scenariocpp_world_class)(op, args),
+                R::Read => (crate::host::game().ee_scenariocpp_world_read)(op, args),
+                R::Text => (crate::host::game().ee_scenariocpp_world_y)(ctx, op, args.as_ptr()),
+                R::Object => (crate::host::game().ee_scenariocpp_world_object)(ctx, op, args.as_ptr()),
+                R::Create => (crate::host::game().ee_scenariocpp_world_create)(ctx, op, args.as_ptr()),
+                R::Atom => (crate::host::game().ee_scenariocpp_world_atom)(ctx, op, args.as_ptr()),
+                R::Run => (crate::host::game().ee_scenariocpp_host_world)(ctx, op, args.as_ptr()),
+            }
         }
     }
 
@@ -562,8 +561,7 @@ pub mod game {
             en_ptr(EE_SCENARIO_EN_AREA_FIELDS, en_ptr(EE_SCENARIO_EN_AREA_AT, std::ptr::null_mut(), index), 0).cast()
         }
         fn object(&self, index: i64) -> *const EeScenarioObjectFields {
-            // SAFETY: the host's object lookup (it reads the manager's list)
-            unsafe { (crate::host::game().ee_scenariocpp_host_object)(std::ptr::null_mut(), index as i32) }
+            (crate::host::game().ee_scenariocpp_host_object)(index as i32)
         }
         fn trigger(&self, index: i64) -> *const EeScenarioTriggerFields {
             // `gWorld.mScenarioManager->GetTrigger((unsigned long)index)` (the lists are Rust's)
@@ -695,7 +693,7 @@ pub mod game {
                 object_write(ctx, (*ctx.cast::<EeScenarioHostContext>()).object, op, b);
                 return;
             }
-            (crate::host::game().ee_scenariocpp_host_write)(ctx, op, player, b, c, d)
+            (crate::host::game().ee_scenariocpp_host_write)(op, player, b, c, d)
         }
     }
 
@@ -770,7 +768,7 @@ pub mod game {
         // SAFETY: the host table's contract
         unsafe {
             crate::scenario::host_native::read(ctx, op, a, b, c, d, &unit_by_id, &manager)
-                .unwrap_or_else(|| (crate::host::game().ee_scenariocpp_host_read)(ctx, op, a, b, c, d))
+                .unwrap_or_else(|| (crate::host::game().ee_scenariocpp_host_read)(op, a, b, c, d))
         }
     }
 

@@ -1023,14 +1023,14 @@ pub fn ee_units_atc_remove_airport(p: *mut EeUnitsAtc, airport: Unit) {
 ///
 /// # Safety
 /// `p` is a live state.
-pub unsafe fn ee_units_atc_checksum(p: *mut EeUnitsAtc) -> i32 {
+pub fn ee_units_atc_checksum(p: *mut EeUnitsAtc) -> i32 {
     checksum(AtcRef(p), &mut host()) as i32
 }
 /// `Dump(file)`: the lines go to the host's `DUMP_LINE` with `file` as its context
 ///
 /// # Safety
 /// `p` is a live state; `file` is the host's `FILE*`.
-pub unsafe fn ee_units_atc_dump(p: *mut EeUnitsAtc, file: *mut c_void) {
+pub fn ee_units_atc_dump(p: *mut EeUnitsAtc, file: *mut c_void) {
     let mut h = host();
     h.ctx = file;
     dump(AtcRef(p), &mut h);

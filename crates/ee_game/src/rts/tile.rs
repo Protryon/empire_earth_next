@@ -143,7 +143,7 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// `tile` is a live `Tile`.
-    pub unsafe extern "C" fn ee_rts_tile_remove_unit(tile: *mut c_void, unit: *mut c_void) {
+    pub unsafe fn ee_rts_tile_remove_unit(tile: *mut c_void, unit: *mut c_void) {
         if !tile.is_null() {
             (*(tile as *mut Tile)).remove_unit(unit as usize as u64);
         }

@@ -1111,7 +1111,7 @@ pub mod game {
     /// `class` is a live `EEUnitClass`, `player` a live `EEPlayer`, `map` NULL or the live map, on the simulation
     /// thread.
     #[allow(clippy::too_many_arguments)]
-    pub unsafe fn ee_units_uc_create_at(
+    pub fn ee_units_uc_create_at(
         class: *mut c_void,
         player: *mut c_void,
         x: f32,

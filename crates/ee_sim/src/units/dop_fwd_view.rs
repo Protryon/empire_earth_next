@@ -19,7 +19,7 @@ pub(crate) fn dop_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64>
         crate::units::dop_more::EE_UNITS_DOPX_BASE_FINISH_LOAD => {
             use crate::units::unit_calls::{EE_UNITS_VC_AS_UNIT, EE_UNITS_VC_FINISH_LOAD};
             // SAFETY: the host's live complex unit
-            unsafe {
+            {
                 crate::units::unit_calls::game::ee_units_unit_call(
                     EE_UNITS_VC_FINISH_LOAD | EE_UNITS_VC_AS_UNIT,
                     unit as usize as *mut std::os::raw::c_void,

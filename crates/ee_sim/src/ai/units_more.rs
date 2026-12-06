@@ -1875,7 +1875,7 @@ fn wall_path_tiles(s: &mut UnitsState, unit: u64, ends: [[i32; 2]; 2]) -> i64 {
     };
     let pather = new_wall_pather();
     // SAFETY: live unit, map and wall pather on simulation thread
-    let path = unsafe { crate::astar::pm_entry::find_path(unit, map, from, to, window, 1, 0x32, handle(&pather)) };
+    let path = { crate::astar::pm_entry::find_path(unit, map, from, to, window, 1, 0x32, handle(&pather)) };
     drop(pather);
     let v = &mut s.tiles;
     v.clear();
@@ -1893,7 +1893,7 @@ fn wall_path_tiles(s: &mut UnitsState, _unit: u64, _ends: [[i32; 2]; 2]) -> i64 
 pub(crate) fn routes_clear(s: &mut UnitsState) {
     for (_, r) in std::mem::take(&mut s.routes) {
         // SAFETY: the state's reference
-        unsafe { crate::astar::request::dereference(r) };
+        crate::astar::request::dereference(r);
     }
 }
 

@@ -246,7 +246,7 @@ fn cancel_request(s: P) {
     if r != 0 {
         h(O::DsCancelRequest, r, &[]);
         // SAFETY: the storm's own reference to its request (the Rust request, ee_sim astar request.rs)
-        unsafe { ee_path_request_dereference(r as *mut c_void) };
+        ee_path_request_dereference(r as *mut c_void);
         *request(s) = 0;
     }
 }
@@ -275,7 +275,7 @@ fn take_path(s: P) {
         path.push([tiles[2 * k], tiles[2 * k + 1]]);
     }
     // SAFETY: as cancel_request
-    unsafe { ee_path_request_dereference(r as *mut c_void) };
+    ee_path_request_dereference(r as *mut c_void);
     *request(s) = 0;
 }
 
@@ -400,7 +400,7 @@ impl StormHost for Host {
         if r == 0 {
             None
         } else {
-            Some(unsafe { ee_path_request_done(r as *const c_void) })
+            Some(ee_path_request_done(r as *const c_void))
         }
     }
     fn take_path(&mut self) {

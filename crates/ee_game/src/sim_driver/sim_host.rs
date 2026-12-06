@@ -383,14 +383,12 @@ pub fn flare(player: u32) -> EeSimDriverSpot {
             .collect();
     for &a in &allies {
         // SAFETY: two live players
-        unsafe {
-            ee_sim::units::player_kind::ee_units_player_flare_received(
-                a as *mut std::ffi::c_void,
-                human as *mut std::ffi::c_void,
-                x as i32,
-                y as i32,
-            )
-        };
+        ee_sim::units::player_kind::ee_units_player_flare_received(
+            a as *mut std::ffi::c_void,
+            human as *mut std::ffi::c_void,
+            x as i32,
+            y as i32,
+        );
     }
     EeSimDriverSpot { found: true, x, y, count: allies.len() as u32 }
 }

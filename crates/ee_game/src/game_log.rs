@@ -436,7 +436,7 @@ fn player_id(pl: P) -> u32 {
 /// A gather goal's resource's type (0: none).
 fn gather_type(goal: P) -> u64 {
     // SAFETY: a live gather goal (`GetGatherResource()`: its fields' call)
-    let r = unsafe {
+    let r = {
         ee_sim::units::goal_obj::call(
             ee_sim::units::rust_goal::EE_UNITS_GOAL_GATHER_FIELDS,
             goal as u64,
@@ -529,17 +529,16 @@ pub unsafe fn ee_game_log_line(text: *const c_char) {
 /// The game log's human orders and selections' host (TEST ONLY; ee_sim units order_log.rs; was EEPhysics.cpp's): a
 /// class's (`op` 0) or a technology's (1) name copied into `text` -> its length (ee_sim names_db.rs), or the line
 /// written (2).
-///
-/// # Safety
-/// `text` holds `capacity` bytes (op 0, 1) or a NUL-ended line (op 2).
-pub unsafe extern "C" fn ee_units_order_log_host(op: u8, key: i64, text: *mut u8, capacity: usize) -> usize {
+pub fn ee_units_order_log_host(op: u8, key: i64, text: &mut [u8]) -> usize {
     if op == 2 {
-        // SAFETY: the contract
-        unsafe { ee_game_log_line(text as *const c_char) };
+        if text.contains(&0) {
+            // SAFETY: verified NUL-terminated within `text`
+            unsafe { ee_game_log_line(text.as_ptr() as *const c_char) };
+        }
         return 0;
     }
-    // SAFETY: the contract
-    unsafe { ee_sim::ai::names_db::ee_ai_name_copy(op, key, text, capacity) }
+    // SAFETY: `text` has `text.len()` writable bytes
+    unsafe { ee_sim::ai::names_db::ee_ai_name_copy(op, key, text.as_mut_ptr(), text.len()) }
 }
 
 /// `void EEGameLogIncome(EEPlayer*, long, long)` itself, under its C++ symbol (ee/EEPlayer.h's inline AddResource
@@ -552,7 +551,7 @@ pub extern "C" fn ee_game_log_income_cpp(player: *mut std::ffi::c_void, resource
 }
 
 /// `EEGameLogIncome`: EEPlayer::AddResource's amount for `player` (NULL: none).
-pub extern "C" fn ee_game_log_income(player: u64, resource: i32, amount: i32) {
+pub fn ee_game_log_income(player: u64, resource: i32, amount: i32) {
     if !OPEN.load(Ordering::SeqCst) || player == 0 || amount <= 0 || !(0..=6).contains(&resource) {
         return;
     }
@@ -563,7 +562,7 @@ pub extern "C" fn ee_game_log_income(player: u64, resource: i32, amount: i32) {
 }
 
 /// `EEGameLogUnitLost`: player `player`'s unit `unit` taken (EEPlayer::UnitTaken, not swapped).
-pub extern "C" fn ee_game_log_unit_lost(player: u64, unit: u64) {
+pub fn ee_game_log_unit_lost(player: u64, unit: u64) {
     if !OPEN.load(Ordering::SeqCst) || player == 0 || unit == 0 {
         return;
     }

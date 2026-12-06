@@ -347,7 +347,7 @@ pub unsafe fn ee_units_stats_record(s: *mut EeUnitsPlayerStatistics, op: u32, se
 /// # Safety
 /// `player` is a live `EEPlayer`.
 #[cfg(not(test))]
-pub unsafe fn player_record(player: u64, op: u32, series: i64, value: i64) {
+pub fn player_record(player: u64, op: u32, series: i64, value: i64) {
     let stats = crate::units::player_objects::statistics_of(player);
     // SAFETY: the caller's contract
     unsafe { ee_units_stats_record(stats, op, series as i32, value as i32) };

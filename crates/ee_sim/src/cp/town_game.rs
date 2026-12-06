@@ -241,7 +241,7 @@ pub fn new_town(player: u64, id: i32) -> u64 {
 ///
 /// # Safety
 /// `h` 0 or a live town from [`new_town`], not used after.
-pub unsafe fn delete_town(h: u64) {
+pub fn delete_town(h: u64) {
     if h == 0 {
         return;
     }

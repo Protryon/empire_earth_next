@@ -1130,7 +1130,7 @@ fn pass<'t>(t: &'t WorldRead, map: u64, region: i32) -> Option<Pass<'t>> {
 /// # Safety
 /// `map` a live `EEMap*`; the world readable; no reference to the registered record lives across the call (the
 /// fills' views read it).
-pub unsafe fn clear(map: u64, region: i32) {
+pub fn clear(map: u64, region: i32) {
     let Some(mut cm) = Cm::registered() else { return };
     let r = cm.rec_mut();
     r.clearing = true;
@@ -1148,7 +1148,7 @@ pub unsafe fn clear(map: u64, region: i32) {
 ///
 /// # Safety
 /// As [`clear`].
-pub unsafe fn build_regions(
+pub fn build_regions(
     map: u64,
     region: i32,
     scenario: &[EeScenarioArea],
@@ -1194,7 +1194,7 @@ pub unsafe fn build_regions(
 ///
 /// # Safety
 /// As [`clear`].
-pub unsafe fn rebuild(map: u64, region: i32) -> bool {
+pub fn rebuild(map: u64, region: i32) -> bool {
     let Some(mut cm) = Cm::registered() else { return true };
     let t = token();
     let Some(p) = pass(&t, map, region) else { return cm.rec().tables().sector_tiles.is_empty() };

@@ -1514,16 +1514,13 @@ pub mod game {
                         }
                         // the world map's closest tile to the point f, into the longs at c and d
                         if op == EE_UNITS_UB_CLOSEST_TILE {
-                            (crate::host::game().ee_units_map_closest_tile)(
-                                0,
-                                f.as_ptr(),
-                                c as usize as *mut i32,
-                                d as usize as *mut i32,
-                            );
+                            let (_, x, y) = (crate::host::game().ee_units_map_closest_tile)(0, [f[0], f[1], f[2]]);
+                            *(c as usize as *mut i32) = x;
+                            *(d as usize as *mut i32) = y;
                             return 0;
                         }
                         crate::units::fo_fwd_view::ub_fwd(op, a, b, c, d, e)
-                            .unwrap_or_else(|| (crate::host::game().ee_units_ub_host)(op, a, b, c, d, e, f))
+                            .unwrap_or_else(|| (crate::host::game().ee_units_ub_host)(op, a, b, c, d, e, Some(f)))
                     }
                 }
             }
@@ -1539,7 +1536,7 @@ pub mod game {
     ///
     /// # Safety
     /// The objects are live game objects, on the simulation thread.
-    pub unsafe fn ee_units_ub_body(what: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> i64 {
+    pub fn ee_units_ub_body(what: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> i64 {
         call(what, [a, b], [c, d, e])
     }
 }

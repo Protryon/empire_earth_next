@@ -140,7 +140,7 @@ pub(crate) struct LuaCtx<'a>(*mut lua_State, std::marker::PhantomData<&'a ()>);
 impl<'a> LuaCtx<'a> {
     /// Wraps a live `lua_State` pointer passed by Lua into a callback.
     #[inline(always)]
-    pub(crate) unsafe fn from_raw(l: *mut lua_State) -> Self {
+    pub(crate) fn from_raw(l: *mut lua_State) -> Self {
         Self(l, std::marker::PhantomData)
     }
 

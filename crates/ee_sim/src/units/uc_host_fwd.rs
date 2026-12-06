@@ -290,7 +290,8 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         Some(match op {
             // the maps' geometry (ee_game gamecpp unit_map.rs, map.rs; sim round 1): a the map, or the world's
             EE_UNITS_UC_GROUND_POINT => {
-                (crate::host::game().ee_units_map_ground_point)(a, f.as_ptr(), f.as_mut_ptr());
+                let out = (crate::host::game().ee_units_map_ground_point)(a, [f[0], f[1], f[2]]);
+                f[..3].copy_from_slice(&out);
                 0
             }
             EE_UNITS_UC_FIND_ANIMAL => {
@@ -614,12 +615,17 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             }
             EE_UNITS_UC_CLOSEST_TILE => {
                 let xy = ptr_mut::<i32>(a);
-                (crate::host::game().ee_units_map_closest_tile)(0, f.as_ptr(), xy, xy.add(1));
+                let (_, x, y) = (crate::host::game().ee_units_map_closest_tile)(0, [f[0], f[1], f[2]]);
+                *xy = x;
+                *xy.add(1) = y;
                 0
             }
             crate::units::uca_air::EE_UNITS_UCA_CLOSEST_TILE => {
                 let xy = ptr_mut::<i32>(a);
-                (crate::host::game().ee_units_map_closest_tile)(0, f.as_ptr(), xy, xy.add(1)) as i64
+                let (tile, x, y) = (crate::host::game().ee_units_map_closest_tile)(0, [f[0], f[1], f[2]]);
+                *xy = x;
+                *xy.add(1) = y;
+                tile as i64
             }
             // the players' events (player_events.rs): the converted unit a's player's, from the priest's tile; the
             // transport's player's at (b, c)
@@ -1397,7 +1403,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 }
                 let orb = *(*cx(unit)).mOrbitals.cast::<*mut EeOrbital>().add(b as usize);
                 (crate::host::game().ee_gfx_orbital_update)(
-                    std::ptr::addr_of_mut!((*orb).angle),
+                    &mut (*orb).angle,
                     (*orb).speed,
                     crate::units::host_fwd::tick_seconds(),
                 );
@@ -1440,8 +1446,8 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 let mut cam_out = [0.0f32; 4];
                 (crate::host::game().ee_units_uu_host_sound_view)(
                     crate::units::uu_world::EE_UNITS_UU_SOUND_CAMERA,
-                    &[0.0; 3],
-                    &mut cam_out,
+                    Some(&[0.0; 3]),
+                    Some(&mut cam_out),
                 );
                 let cam = [cam_out[0], cam_out[1], cam_out[2]];
                 let cxu = (*uf(a)).mComplexUnit as u64;
@@ -1516,7 +1522,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             }
             EE_UNITS_UC_TAGS_SCALE => {
                 (crate::host::game().ee_gfx_tags_scale)(
-                    ptr_mut::<[[f32; 4]; 4]>(b as u64).cast(),
+                    &mut *ptr_mut::<ee_base::math::types::GeTransformation>(b as u64),
                     crate::units::host_fwd::unit_scale(unit),
                 );
                 0
@@ -1540,7 +1546,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             EE_UNITS_UCB_TAGS_EMPTY => i64::from((*ptr_ref::<crate::units::host_fwd::TagList>(a)).size == 0),
             EE_UNITS_UCB_TAGS_SCALE_STATS => {
                 (crate::host::game().ee_gfx_tags_scale)(
-                    ptr_mut::<[[f32; 4]; 4]>(b as u64).cast(),
+                    &mut *ptr_mut::<ee_base::math::types::GeTransformation>(b as u64),
                     (*crate::units::rec::stats(unit)).mScale,
                 );
                 0
@@ -1602,7 +1608,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
 ///
 /// # Safety
 /// As the host's: live objects.
-pub(crate) unsafe fn cls(
+pub(crate) fn cls(
     op: i32,
     a: u64,
     b: u64,
@@ -1636,7 +1642,10 @@ pub(crate) unsafe fn cls(
             }
             EE_UNITS_CLS_MV_CLOSEST_TILE => {
                 let xy = io.list.cast::<i32>();
-                (crate::host::game().ee_units_map_closest_tile)(0, io.p.as_ptr(), xy, xy.add(1)) as i64
+                let (tile, x, y) = (crate::host::game().ee_units_map_closest_tile)(0, io.p);
+                *xy = x;
+                *xy.add(1) = y;
+                tile as i64
             }
             crate::units::cls_level_host::EE_UNITS_CLS_LV_MESH_Z => {
                 io.f = (crate::host::game().ee_units_mesh_handle_z)(a, c as u32, d as u32, false, 0.0);

@@ -161,7 +161,7 @@ pub(crate) unsafe extern "C" fn tech_host(tree: *mut c_void, op: i32, io: *mut E
 pub(crate) fn walk(node: P, op: EeTechNodeOp, a: i32, b: bool, unit: P) -> i32 {
     let tree = tree_of(node);
     // SAFETY: the node's live records and its tree's
-    unsafe {
+    {
         ee_tech_walk_node(
             tree as *mut c_void,
             tech_host,
@@ -178,7 +178,7 @@ pub(crate) fn walk(node: P, op: EeTechNodeOp, a: i32, b: bool, unit: P) -> i32 {
 /// `EETechTree::Walk`.
 pub(crate) fn tree_walk(tree: P, op: EeTechTreeOp, a: i32, b: i32) -> i32 {
     // SAFETY: the tree's live record
-    unsafe { ee_tech_walk_tree(tree as *mut c_void, tech_host, op, tree_fields(tree), a, b, std::ptr::null_mut()) }
+    ee_tech_walk_tree(tree as *mut c_void, tech_host, op, tree_fields(tree), a, b, std::ptr::null_mut())
 }
 
 /// The virtual `GetIsAvailable` (an epoch's answer is the walk's too).
@@ -187,7 +187,7 @@ pub(crate) fn is_available(node: P) -> bool {
 }
 
 /// The virtual `GetIsObsolete`: an epoch's flag, a node's walk.
-pub extern "C" fn ee_gamecpp_tech_obj_obsolete(node: *mut c_void) -> bool {
+pub fn ee_gamecpp_tech_obj_obsolete(node: *mut c_void) -> bool {
     let n = node as P;
     if is_epoch(n) {
         // SAFETY: a live epoch's record
@@ -197,7 +197,7 @@ pub extern "C" fn ee_gamecpp_tech_obj_obsolete(node: *mut c_void) -> bool {
 }
 
 /// The virtual `GetCost`: an epoch's or a node's.
-pub extern "C" fn ee_gamecpp_tech_obj_cost(node: *mut c_void, resource: i32, unit_class: i32, scale: f32) -> i32 {
+pub fn ee_gamecpp_tech_obj_cost(node: *mut c_void, resource: i32, unit_class: i32, scale: f32) -> i32 {
     if is_epoch(node as P) {
         super::host::ee_gamecpp_tech_epoch_get_cost(node, resource, unit_class, scale)
     } else {
@@ -206,7 +206,7 @@ pub extern "C" fn ee_gamecpp_tech_obj_cost(node: *mut c_void, resource: i32, uni
 }
 
 /// The virtual `GetBuildTime`: an epoch's (half for a computer player), a node's data's.
-pub extern "C" fn ee_gamecpp_tech_obj_build_time(node: *mut c_void) -> i32 {
+pub fn ee_gamecpp_tech_obj_build_time(node: *mut c_void) -> i32 {
     if is_epoch(node as P) {
         return super::load::ee_gamecpp_tech_epoch_build_time(node);
     }
@@ -216,7 +216,7 @@ pub extern "C" fn ee_gamecpp_tech_obj_build_time(node: *mut c_void) -> i32 {
 
 /// The virtual `LoadMedia` (`load`) and `UnloadMedia`: an epoch's (its buildings' unit classes, then its own), a
 /// node's walk.
-pub extern "C" fn ee_gamecpp_tech_obj_media(node: *mut c_void, player: *mut c_void, load: bool) {
+pub fn ee_gamecpp_tech_obj_media(node: *mut c_void, player: *mut c_void, load: bool) {
     let n = node as P;
     match (is_epoch(n), load) {
         (true, true) => super::host::ee_gamecpp_tech_epoch_load_media(node, player),
@@ -234,12 +234,12 @@ pub(crate) fn unit_class(node: P, i: usize) -> i32 {
 }
 
 /// `GetUnitClass(i)` for the C++.
-pub extern "C" fn ee_gamecpp_tech_obj_unit_class(node: *mut c_void, i: u32) -> i32 {
+pub fn ee_gamecpp_tech_obj_unit_class(node: *mut c_void, i: u32) -> i32 {
     unit_class(node as P, i as usize)
 }
 
 /// `EETechTree::Get` for the C++ (an `EETechTreeNode*`, or NULL).
-pub extern "C" fn ee_gamecpp_tech_obj_get(tree: *mut c_void, id: i32) -> *mut c_void {
+pub fn ee_gamecpp_tech_obj_get(tree: *mut c_void, id: i32) -> *mut c_void {
     get(tree as P, id) as *mut c_void
 }
 

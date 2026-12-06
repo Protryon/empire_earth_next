@@ -62,7 +62,7 @@ fn waypoint_op(op: i32, a: u64, c: i64, io: &mut EeUnitsClsIo) -> Option<i64> {
             0
         }
         EE_UNITS_CLS_MV_ADD_WAYPOINT => {
-            unsafe { waypoints::add(a, io.p, c != 0) };
+            waypoints::add(a, io.p, c != 0);
             0
         }
         EE_UNITS_CLS_MV_WAYPOINT => {
@@ -267,7 +267,7 @@ pub(crate) fn has_sunk(unit: u64) -> bool {
 impl ClsGame {
     pub(crate) fn call(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsClsIo) -> i64 {
         // SAFETY: the class bodies hand over live objects (cls_fwd_view.rs: the members' Rust bodies)
-        if let Some(v) = unsafe { crate::units::cls_fwd_view::cls_fwd(op, a, b, c, d, io) } {
+        if let Some(v) = crate::units::cls_fwd_view::cls_fwd(op, a, b, c, d, io) {
             return v;
         }
         if let Some(v) = cls_view(op, a, b, c, d, io) {
@@ -275,7 +275,7 @@ impl ClsGame {
         }
         #[cfg(not(test))]
         // SAFETY: the statements whose callee is Rust (uc_host_fwd.rs), on the live objects the bodies hand over
-        if let Some(v) = unsafe { crate::units::uc_host_fwd::cls(op, a, b, c, d, io) } {
+        if let Some(v) = crate::units::uc_host_fwd::cls(op, a, b, c, d, io) {
             return v;
         }
         0
@@ -894,7 +894,7 @@ pub(crate) unsafe fn cond_host(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut
     // SAFETY: the caller's contract
     unsafe {
         crate::units::uai_fwd_view::cond_fwd(op, a, b, c, d, io)
-            .unwrap_or_else(|| (crate::host::game().ee_units_cls_cond_host)(op, a, b, c, d, io.cast()))
+            .unwrap_or_else(|| (crate::host::game().ee_units_cls_cond_host)(op, a, b, c, d))
     }
 }
 
@@ -1058,8 +1058,8 @@ impl CondHost for ClsGame {
         // the unit's path (the paths lane's round 1: waypoints.rs)
         // SAFETY (each): the trigger's live complex unit `a`
         match op {
-            cond::EE_UNITS_COND_AUTO_WAYPOINT => return i64::from(unsafe { crate::units::waypoints::next_auto(a) }),
-            cond::EE_UNITS_COND_WAYPOINT_STEP => return unsafe { crate::units::waypoints::waypoint_step(a, c) },
+            cond::EE_UNITS_COND_AUTO_WAYPOINT => return i64::from(crate::units::waypoints::next_auto(a)),
+            cond::EE_UNITS_COND_WAYPOINT_STEP => return crate::units::waypoints::waypoint_step(a, c),
             cond::EE_UNITS_COND_WAYPOINTS => {
                 return crate::units::waypoints::with_list(a, |l| l.len()).unwrap_or(0) as i64;
             }

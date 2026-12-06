@@ -659,9 +659,7 @@ fn world(v: &[i64; 8]) -> i64 {
             use ee_sim::units::player_body::{game::ee_units_player_body, EE_UNITS_PLAYER_DO_EXECUTE_SELECTION};
             let pl = super::records::world_current_player(super::records::g_world());
             // SAFETY: the current player; the selection message
-            unsafe {
-                ee_units_player_body(pl as *mut c_void, EE_UNITS_PLAYER_DO_EXECUTE_SELECTION, v[1] as u64, 0, 0, 0.0)
-            };
+            ee_units_player_body(pl as *mut c_void, EE_UNITS_PLAYER_DO_EXECUTE_SELECTION, v[1] as u64, 0, 0, 0.0);
             0
         }
     }

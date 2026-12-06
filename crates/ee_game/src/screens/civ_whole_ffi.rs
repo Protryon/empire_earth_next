@@ -66,18 +66,18 @@ pub fn ee_screens_aem_collect(radius: f32, x: f32, y: f32, player: u32, list: *m
 
 /// `gAEManager.HasAreaEffect(kind, x, y, player)`: an effect of the kind covers the tile and affects the player (the
 /// computer player's centres, ee_sim cp player_world.rs).
-pub extern "C" fn ee_screens_aem_has_area_effect(kind: i32, x: i32, y: i32, player: i32) -> bool {
+pub fn ee_screens_aem_has_area_effect(kind: i32, x: i32, y: i32, player: i32) -> bool {
     let m = crate::screens::ae_direct::aem_manager() as *mut c_void;
     !ee_screens_aem_find(m, kind, x as f32, y as f32, player as u32, false, core::ptr::null_mut()).is_null()
 }
 
 /// `gAEManager.mTemplates.mItems[index]->mRadius` (ee_sim cp player_world.rs).
-pub extern "C" fn ee_screens_aem_template_radius(index: u32) -> f32 {
+pub fn ee_screens_aem_template_radius(index: u32) -> f32 {
     crate::screens::civ_direct::aem_template_radius(index as usize)
 }
 
 /// `EEAEManager::FindEffect(kind, x, y, player, mode, exclude)` on the manager -> the `EEAreaEffect*` or NULL.
-pub extern "C" fn ee_screens_aem_find(
+pub fn ee_screens_aem_find(
     manager: *mut c_void,
     kind: i32,
     x: f32,
@@ -132,7 +132,7 @@ pub fn ee_screens_aes_load(file: *mut c_void) -> i32 {
 }
 
 /// `EEUnitAreaEffectList::ApplyModifiers(kind, value, out, unit)` on the list (`value` and `out` the caller's longs).
-pub extern "C" fn ee_screens_ael_apply_modifiers(
+pub fn ee_screens_ael_apply_modifiers(
     list: *mut c_void,
     kind: i32,
     value: *const i32,
@@ -150,7 +150,7 @@ pub fn ee_screens_ael_remove(list: *mut c_void, kind: i32) -> bool {
 }
 
 /// `EEUnitAreaEffectList::MarkDirty` on the list.
-pub extern "C" fn ee_screens_ael_mark_dirty(list: *mut c_void) {
+pub fn ee_screens_ael_mark_dirty(list: *mut c_void) {
     crate::screens::area_effect_lists::mark_dirty(&mut crate::screens::game_cpp::Ffi, list as usize)
 }
 
@@ -189,7 +189,7 @@ pub fn ee_screens_cb_timer_expired() -> i32 {
 }
 
 /// `EESetCivBuilderButtonBlinking`.
-pub extern "C" fn ee_screens_cb_set_blinking(blinking: bool) -> i32 {
+pub fn ee_screens_cb_set_blinking(blinking: bool) -> i32 {
     civ_whole::set_blinking(&mut Host, blinking)
 }
 

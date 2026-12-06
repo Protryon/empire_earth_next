@@ -106,45 +106,45 @@ fn group(g: P) -> *mut EeUnitsGroup {
 /// `GetNumUnits()`.
 pub(crate) fn group_len(g: P) -> u32 {
     // SAFETY: a live group of the world
-    unsafe { gh::ee_units_group_len(group(g)) }
+    gh::ee_units_group_len(group(g))
 }
 
 /// `GetUnit(i)` (an `EEComplexUnit*`; 0 past the end).
 pub(crate) fn group_unit(g: P, i: i32) -> P {
     // SAFETY: as group_len
-    unsafe { gh::ee_units_group_unit(group(g), i) as P }
+    gh::ee_units_group_unit(group(g), i) as P
 }
 
 /// `Contains(unit)`.
 pub(crate) fn group_contains(g: P, unit: P) -> bool {
     // SAFETY: as group_len
-    unsafe { gh::ee_units_group_contains(group(g), unit as *mut c_void) }
+    gh::ee_units_group_contains(group(g), unit as *mut c_void)
 }
 
 /// The members of a unit or none (`ee_units_group_do`'s `op`: 0 `Add`, 2 `Clear`, 7 `ShowSelectionAreas`).
 pub(crate) fn group_do(g: P, op: i32, unit: P) {
     // SAFETY: as group_len; `unit` a live complex unit where `op` names one
-    unsafe { gh::ee_units_group_do(group(g), op, unit as *mut c_void) }
+    gh::ee_units_group_do(group(g), op, unit as *mut c_void)
 }
 
 /// The members between two groups (`ee_units_group_with`'s `op`: 2 `CopySelection`, 3 `Assign`, 4
 /// `SelectSavedGroup(other, true)`).
 pub(crate) fn group_with(g: P, op: i32, other: P) {
     // SAFETY: two live groups
-    unsafe { gh::ee_units_group_with(group(g), op, group(other)) }
+    gh::ee_units_group_with(group(g), op, group(other))
 }
 
 /// The members that answer a value (`ee_units_group_get`'s `op`; the game actions' host's, absent from a test build).
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn group_get(g: P, op: i32, a: i64) -> i64 {
     // SAFETY: as group_len
-    unsafe { gh::ee_units_group_get(group(g), op, a) }
+    gh::ee_units_group_get(group(g), op, a)
 }
 
 /// `SetFormation(formation)`.
 fn group_set_formation(g: P, formation: P) {
     // SAFETY: a live group and formation
-    unsafe { gh::ee_units_group_set_formation(group(g), formation as *mut c_void) }
+    gh::ee_units_group_set_formation(group(g), formation as *mut c_void)
 }
 
 /// A player's `mSelectedGroup` (an `EESelectedGroup*`), read through the world view.
@@ -179,7 +179,7 @@ pub(crate) fn unit_id(u: P) -> u32 {
 /// `EEComplexUnit`'s body `what` (`EE_UNITS_CU_DO_*`) on the live unit `u`.
 pub(super) fn cu(what: i32, u: P, a: i64) -> i64 {
     // SAFETY: a live complex unit, on the thread that runs the world
-    unsafe { ee_sim::units::cu_body::game::ee_units_cu_body(what, u as *mut c_void, a, 0, 0) }
+    ee_sim::units::cu_body::game::ee_units_cu_body(what, u as *mut c_void, a, 0, 0)
 }
 
 /// A complex unit's cargo (`mCargo`: the world view's).
@@ -279,7 +279,7 @@ fn complex(u: P) -> P {
 /// `EEReplaceUnit(unit, player, class)`: the unit replaced by one of `class` for the player.
 fn replace_unit(unit: P, player: i64, class: P) -> P {
     // SAFETY: the live unit and class, on the simulation thread
-    unsafe {
+    {
         units_sys::ee_units_ub_body(
             ee_sim::units::uu_body::EE_UNITS_UB_DO_REPLACE_UNIT,
             unit as u64,
@@ -736,7 +736,7 @@ fn queue_add_time(cx: P, i: i64, ms: i32) {
 fn goal_clone(goal: u64) -> u64 {
     let b1c = ee_sim::units::goal_obj::goal_b1c(goal);
     // SAFETY: a live goal
-    unsafe {
+    {
         ee_sim::units::goal_obj::call(
             ee_sim::units::rust_goal::EE_UNITS_GOAL_CLONE,
             goal,
@@ -771,9 +771,7 @@ fn with_save_names(m: P, f: impl FnOnce(*const c_void, *const c_void) -> i32) ->
 /// `pl->mEvents.AddEvent(U2DPoint<long>(x, y), kind, from, text, force)`.
 fn add_event(pl: P, x: i64, y: i64, kind: i32, from: P, text: i64, force: bool) {
     // SAFETY: live players, on the simulation thread
-    unsafe {
-        ee_sim::units::player_events::player_add(pl as u64, (x as i32, y as i32), kind, from as u64, text as i32, force)
-    };
+    ee_sim::units::player_events::player_add(pl as u64, (x as i32, y as i32), kind, from as u64, text as i32, force);
 }
 
 /// The sender's saved group selected; for the local player the command panel reset, the camera centred on it when
@@ -829,14 +827,12 @@ fn send_flare(m: P) {
         let ally = ally as P;
         add_event(ally, x, y, 3, ally, -1, true);
         // SAFETY: two live players
-        unsafe {
-            ee_sim::units::player_kind::ee_units_player_flare_received(
-                ally as *mut c_void,
-                pl as *mut c_void,
-                x as i32,
-                y as i32,
-            )
-        };
+        ee_sim::units::player_kind::ee_units_player_flare_received(
+            ally as *mut c_void,
+            pl as *mut c_void,
+            x as i32,
+            y as i32,
+        );
     }
 }
 
@@ -1270,7 +1266,7 @@ fn select(pl: P, op: i32, id: i64, flag: bool, flag2: bool) {
 /// EEPlayer::SetGameResult.
 fn set_game_result(pl: P, state: i64) {
     // SAFETY: the live player
-    unsafe { ee_units_player_rest(pl as *mut c_void, EE_UNITS_PLAYER_REST_SET_GAME_RESULT, 0, state as i32 as i64, 0) };
+    ee_units_player_rest(pl as *mut c_void, EE_UNITS_PLAYER_REST_SET_GAME_RESULT, 0, state as i32 as i64, 0);
 }
 
 /// The player's member `what` with one argument (EEPlayer's one-call members over ee_sim player_body.rs).
@@ -1278,7 +1274,7 @@ fn set_game_result(pl: P, state: i64) {
 /// # Safety
 /// `pl` is a live player.
 unsafe fn player_body(pl: P, what: u32, a: u64) {
-    unsafe { ee_units_player_body(pl as *mut c_void, what, a, 0, 0, 0.0) };
+    ee_units_player_body(pl as *mut c_void, what, a, 0, 0, 0.0);
 }
 
 /// EEPlayer::UnselectAllUnits.
@@ -1293,15 +1289,11 @@ pub fn ee_gamecpp_msg_resource(pl: *mut c_void, how: i64, r: i64, amount: i64, f
     match how {
         0 => {
             // SAFETY: a live player
-            unsafe {
-                ee_sim::units::player_kind::ee_units_player_add_resource(pl as *mut c_void, r as i32, amount as i32)
-            };
+            ee_sim::units::player_kind::ee_units_player_add_resource(pl as *mut c_void, r as i32, amount as i32);
         }
         1 => {
             // SAFETY: a live player
-            unsafe {
-                ee_sim::units::player_kind::ee_units_player_take_resource(pl as *mut c_void, r as i32, amount as i32)
-            };
+            ee_sim::units::player_kind::ee_units_player_take_resource(pl as *mut c_void, r as i32, amount as i32);
         }
         2 => {
             let trade = &mut psaved(pl).mResourceTrade[(r - 2) as usize];
@@ -1431,14 +1423,12 @@ pub unsafe fn ee_gamecpp_msg_unit_act(i: *const i64, a: *mut c_void, u: *mut c_v
                 0,
             ) as P;
             // SAFETY: the live unit (EEComplexUnit::ClearAllGoalQueues)
-            unsafe {
-                ee_sim::units::cu_small::game::ee_units_cu_small(
-                    EE_UNITS_CU_S_DO_CLEAR_ALL_GOAL_QUEUES,
-                    u as *mut c_void,
-                    std::ptr::null_mut(),
-                    0,
-                )
-            };
+            ee_sim::units::cu_small::game::ee_units_cu_small(
+                EE_UNITS_CU_S_DO_CLEAR_ALL_GOAL_QUEUES,
+                u as *mut c_void,
+                std::ptr::null_mut(),
+                0,
+            );
             ee_sim::units::goals::ee_units_unit_queue_goal(u as u64, goal as u64, 0);
             ee_sim::units::goals::ee_units_unit_queue_goal(u as u64, goal_clone(goal as u64), 1);
             queue_add_time(u, 1, 1000);
@@ -1530,7 +1520,7 @@ pub unsafe fn ee_gamecpp_msg_player_act(i: *const i64, pl: *mut c_void) {
         EE_NETMSG_PACT_SEND_CHAT => psaved(pl).mSendChatMessage[i[1] as usize] = i[2] != 0,
         EE_NETMSG_PACT_REPORT => {
             // SAFETY: the live player (`mSavedGroups.Set(0x14, ..)`, `Set(0x15, ..)`)
-            unsafe {
+            {
                 ee_sim::units::player_stats::player_record(pl as u64, 0, 0x14, i[1]);
                 ee_sim::units::player_stats::player_record(pl as u64, 0, 0x15, i[2]);
             }
@@ -1583,13 +1573,7 @@ pub unsafe fn ee_gamecpp_msg_player_act(i: *const i64, pl: *mut c_void) {
             ) as usize;
             if unit != 0 {
                 // SAFETY: the live unit's patrol group and the player (EEPPatrolGroup's select)
-                unsafe {
-                    ee_sim::units::patrol_group::ee_units_pg_select(
-                        patrol_group(unit) as *mut _,
-                        pl as *mut c_void,
-                        true,
-                    )
-                };
+                ee_sim::units::patrol_group::ee_units_pg_select(patrol_group(unit) as *mut _, pl as *mut c_void, true);
             }
         }
         _ => {}

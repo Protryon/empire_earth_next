@@ -570,12 +570,8 @@ pub unsafe fn ee_gfx_tag_point(
 }
 
 /// `EETagPointList::Scale(transformation, scale)`.
-///
-/// # Safety
-/// `t` is valid.
-pub unsafe extern "C" fn ee_gfx_tags_scale(t: *mut GeTransformation, s: f32) {
-    // SAFETY: the caller's contract
-    scale(unsafe { &mut *t }, s)
+pub fn ee_gfx_tags_scale(t: &mut GeTransformation, s: f32) {
+    scale(t, s)
 }
 
 #[cfg(test)]

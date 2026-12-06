@@ -291,9 +291,7 @@ pub fn ee_gamecpp_tech_node_free(node: *mut c_void, destroy: bool) {
 fn swap_button(player: P, class: u32, old: u64, new: i64) {
     use ee_sim::units::player_body::{game::ee_units_player_body, EE_UNITS_PLAYER_DO_SWAP_BUTTONS};
     // SAFETY: the node's tree's live player and its class's buttons
-    unsafe {
-        ee_units_player_body(player as *mut c_void, EE_UNITS_PLAYER_DO_SWAP_BUTTONS, old, class as i64, new, 0.0)
-    };
+    ee_units_player_body(player as *mut c_void, EE_UNITS_PLAYER_DO_SWAP_BUTTONS, old, class as i64, new, 0.0);
 }
 
 /// EETechTreeNode::Unload: the node's data deleted; 0.
@@ -305,7 +303,7 @@ pub fn ee_gamecpp_tech_node_unload(node: *mut c_void) -> i32 {
 }
 
 /// EETechTreeNode::SetButton: a new button, swapped into the node's unit classes.
-pub extern "C" fn ee_gamecpp_tech_node_set_button(node: *mut c_void, button: u32) {
+pub fn ee_gamecpp_tech_node_set_button(node: *mut c_void, button: u32) {
     let n = node as P;
     for class in unit_classes(n) {
         let player = tree_player(ob::tree_of(n));
@@ -432,7 +430,7 @@ pub(crate) fn ee_gamecpp_tech_tree_save(
     let mut context = TbSave { tree: tree as P, file: file as P };
     let op = if load { EeTechTreeOp::Load } else { EeTechTreeOp::Save };
     // SAFETY: the context outlives the walk; the tree's record is live
-    unsafe {
+    {
         ee_tech_walk_tree(
             core::ptr::from_mut(&mut context).cast(),
             tb_save_host,

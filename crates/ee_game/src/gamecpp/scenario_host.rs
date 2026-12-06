@@ -142,7 +142,7 @@ fn round_start_ptr() -> *mut Ge3DPoint {
 }
 
 /// cbindgen:ignore
-pub(crate) unsafe extern "C" fn round_op(mgr: *mut c_void, op: u32, a: i64, _b: i64, _time: f32) -> i64 {
+pub(crate) unsafe fn round_op(mgr: *mut c_void, op: u32, a: i64, _b: i64, _time: f32) -> i64 {
     let m = mgr as *mut EeScenarioManagerLayout;
     match op {
         EE_SCENARIO_ROUND_TICK_SECONDS => ee_scenario_f32_bits(g_physics_saved().mTickSeconds),
@@ -280,7 +280,7 @@ thread_local! {
 }
 
 /// cbindgen:ignore
-pub(crate) unsafe extern "C" fn text_op(
+pub(crate) unsafe fn text_op(
     ctx: *mut EeScenarioTextContext,
     op: u32,
     slot: u32,
@@ -379,18 +379,10 @@ pub(crate) unsafe extern "C" fn text_op(
 }
 
 /// cbindgen:ignore
-pub(crate) unsafe extern "C" fn host_tiles(
-    _: *mut c_void,
-    _: u32,
-    _: i32,
-    _: i32,
-    _: i32,
-    _: *mut ee_sim::scenario::host::EeScenarioTiles,
-) {
-}
+pub(crate) fn host_tiles(_: u32, _: i32, _: i32, _: i32, _: &mut ee_sim::scenario::host::EeScenarioTiles) {}
 
 /// cbindgen:ignore
-pub(crate) unsafe extern "C" fn stream_io(
+pub(crate) unsafe fn stream_io(
     stream: *mut EeScenarioStreamContext,
     op: u32,
     slot: u32,
@@ -433,14 +425,14 @@ pub(crate) unsafe extern "C" fn stream_io(
 }
 
 /// cbindgen:ignore
-pub(crate) unsafe extern "C" fn host_object(_: *mut c_void, index: i32) -> *const EeScenarioObjectFields {
+pub(crate) fn host_object(index: i32) -> *const EeScenarioObjectFields {
     let mgr = g_fields().mScenarioManager as *mut c_void;
     manager_lists(mgr).list(EE_SCENARIO_LIST_OBJECTS).get(index as u32 as usize).copied().unwrap_or(0)
         as *const EeScenarioObjectFields
 }
 
 /// cbindgen:ignore
-pub(crate) unsafe extern "C" fn entry(op: u32, p: *mut c_void, a: i64, b: i64) -> i64 {
+pub(crate) unsafe fn entry(op: u32, p: *mut c_void, a: i64, b: i64) -> i64 {
     match op {
         EE_SCENARIO_EN_MANAGER_DATA => {
             &mut (*(ptr::<EeScenarioManagerLayout>(p as usize))).mData as *mut _ as usize as i64
@@ -506,7 +498,7 @@ pub(crate) unsafe extern "C" fn entry(op: u32, p: *mut c_void, a: i64, b: i64) -
 }
 
 /// cbindgen:ignore
-pub(crate) unsafe extern "C" fn capture(op: u32, p: *const c_void, a: i64, b: i64) -> i64 {
+pub(crate) unsafe fn capture(op: u32, p: *const c_void, a: i64, b: i64) -> i64 {
     match op {
         EE_SCENARIO_CAP_SEED => {
             let ph = g::get!(gPhysics) as *const EePhysicsObject;
@@ -638,7 +630,7 @@ pub(crate) unsafe extern "C" fn capture(op: u32, p: *const c_void, a: i64, b: i6
 }
 
 /// cbindgen:ignore
-pub(crate) unsafe extern "C" fn capture_f(op: u32, _p: *const c_void) -> f64 {
+pub(crate) fn capture_f(op: u32) -> f64 {
     match op {
         EE_SCENARIO_CAP_TIME_OF_DAY => g_fields().mTimeOfDay as f64,
         _ => 0.0,
@@ -650,7 +642,7 @@ thread_local! {
 }
 
 /// cbindgen:ignore
-pub(crate) unsafe extern "C" fn list_op(
+pub(crate) unsafe fn list_op(
     _ctx: *mut c_void,
     op: u32,
     list: u32,
@@ -692,7 +684,7 @@ pub(crate) unsafe extern "C" fn list_op(
 }
 
 /// cbindgen:ignore
-pub(crate) unsafe extern "C" fn world_cu(ctx: *mut c_void, op: u32, a: *const i64) -> i64 {
+pub(crate) unsafe fn world_cu(ctx: *mut c_void, op: u32, a: *const i64) -> i64 {
     let ctx = ctx.cast::<ee_sim::scenario::entry::EeScenarioHostContext>();
     use ee_sim::scenario::unit_change::{
         EE_SCENARIO_CU_HIT_POINTS, EE_SCENARIO_CU_PAUSED, EE_SCENARIO_CU_SCALE, EE_SCENARIO_WORLD_CU_RANDOM,
@@ -737,21 +729,22 @@ pub(crate) unsafe extern "C" fn world_cu(ctx: *mut c_void, op: u32, a: *const i6
 }
 
 /// cbindgen:ignore
-pub(crate) unsafe extern "C" fn world_read(_ctx: *mut c_void, op: u32, a: *const i64) -> i64 {
+pub(crate) fn world_read(op: u32, a: &[i64; 6]) -> i64 {
     use ee_sim::scenario::read_compose::{EE_SCENARIO_RX_SET_CONTAINS, EE_SCENARIO_RX_UNIT_SET};
-    let a = core::slice::from_raw_parts(a, 2);
     match op {
         EE_SCENARIO_RX_UNIT_SET => ee_sim::app::unit_sets::ee_unit_sets_get(a[0] as u32 as usize) as usize as i64,
-        EE_SCENARIO_RX_SET_CONTAINS => ee_sim::app::unit_sets::ee_unit_set_contains(
-            core::ptr::with_exposed_provenance(a[0] as usize),
-            a[1] as u32 as u32,
-        ) as i64,
+        EE_SCENARIO_RX_SET_CONTAINS => unsafe {
+            ee_sim::app::unit_sets::ee_unit_set_contains(
+                core::ptr::with_exposed_provenance(a[0] as usize),
+                a[1] as u32 as u32,
+            ) as i64
+        },
         _ => 0,
     }
 }
 
 /// cbindgen:ignore
-pub(crate) unsafe extern "C" fn host_read(_ctx: *mut c_void, op: u32, a: i32, b: i32, c: i32, d: i32) -> i64 {
+pub(crate) fn host_read(op: u32, a: i32, b: i32, c: i32, d: i32) -> i64 {
     use ee_sim::scenario::host::*;
     let player_or_null = |idx: i32| -> usize {
         if (0..17).contains(&idx) {
@@ -760,80 +753,82 @@ pub(crate) unsafe extern "C" fn host_read(_ctx: *mut c_void, op: u32, a: i32, b:
             0
         }
     };
-    match op {
-        EE_SCENARIO_READ_RANDOM => {
-            crate::rts::physics::ee_rts_physics_random_range(g::get!(gPhysics), a as i32, b as i32) as i64
-        }
-        EE_SCENARIO_READ_POPULATION => {
-            let pl = player_or_null(a);
-            crate::gamecpp::msg_direct::player_econ(
-                pl,
-                ee_sim::units::player_econ::EE_UNITS_ECON_TOTAL_POPULATION,
-                0,
-                0,
-                0,
-                0,
-                0.0,
-                0,
-            ) as i32 as i64
-        }
-        EE_SCENARIO_READ_POPULATION_LIMIT => {
-            #[cfg(not(test))]
-            {
+    unsafe {
+        match op {
+            EE_SCENARIO_READ_RANDOM => {
+                crate::rts::physics::ee_rts_physics_random_range(g::get!(gPhysics), a as i32, b as i32) as i64
+            }
+            EE_SCENARIO_READ_POPULATION => {
                 let pl = player_or_null(a);
-                let Some(refs) = ee_sim::units::player::refs_of(pl as u64) else { return 0 };
-                ee_sim::units::player_econ::ee_units_player_virtual(
-                    &refs,
-                    ee_sim::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT,
-                    null_mut(),
+                crate::gamecpp::msg_direct::player_econ(
+                    pl,
+                    ee_sim::units::player_econ::EE_UNITS_ECON_TOTAL_POPULATION,
                     0,
                     0,
-                    false,
+                    0,
+                    0,
+                    0.0,
+                    0,
                 ) as i32 as i64
             }
-            #[cfg(test)]
-            0
+            EE_SCENARIO_READ_POPULATION_LIMIT => {
+                #[cfg(not(test))]
+                {
+                    let pl = player_or_null(a);
+                    let Some(refs) = ee_sim::units::player::refs_of(pl as u64) else { return 0 };
+                    ee_sim::units::player_econ::ee_units_player_virtual(
+                        &refs,
+                        ee_sim::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT,
+                        null_mut(),
+                        0,
+                        0,
+                        false,
+                    ) as i32 as i64
+                }
+                #[cfg(test)]
+                0
+            }
+            EE_SCENARIO_READ_STATISTIC => {
+                let pl = player_or_null(a);
+                let stats = (*ee_sim::units::player_objects::statistics_of(pl as u64)).mStats;
+                ee_sim::units::player_stats::ee_units_stats_value(stats, b as u32, 1) as i64
+            }
+            EE_SCENARIO_READ_TIME_OF_DAY => ee_scenario_f32_bits(g_fields().mTimeOfDay),
+            EE_SCENARIO_READ_DIFFICULTY => gobj::with_pref(|p| p.mComputerPlayerDifficultyLevel) as i64,
+            EE_SCENARIO_READ_CONTINENT => {
+                let cm = addr_of!(gobj::gContinentManager).cast::<ee_sim::astar::cm::EeAStarCmRecord>();
+                (*cm).continent_id_at(a as i32, b as i32) as i64
+            }
+            EE_SCENARIO_READ_TOWN_CONTAINS => {
+                let pl = g_player(a as usize);
+                let lists = (*ee_sim::units::player_objects::objects_of(pl as u64)).mLists;
+                let area = ee_sim::units::player_lists::ee_units_lists_at(
+                    lists,
+                    ee_sim::units::player_lists::EE_UNITS_LISTS_TOWNS,
+                    b as u32 as usize,
+                ) as usize;
+                let pt = ee_sim::astar::hull::EeHullPoint { x: c as i32, y: d as i32 };
+                ee_sim::astar::area_ops::ee_astar_area_hull_contains(
+                    area as *const ee_sim::astar::area::EeAStarAreaRecord,
+                    pt,
+                ) as i64
+            }
+            EE_SCENARIO_READ_CATEGORY_IN_SET => {
+                ee_sim::app::unit_sets::ee_unit_sets_contains(b as u32 as usize, a as i32 as u32) as i64
+            }
+            EE_SCENARIO_READ_UNIT_SET_COUNT => ee_sim::app::unit_sets::ee_unit_sets_count() as i64,
+            ee_sim::scenario::objeval::EE_SCENARIO_READ_UNIT_SEEN_BY => {
+                let u = ee_sim::world::game_hooks::world_unit(a as u32) as usize;
+                let pl = g_player(b as usize);
+                ee_sim::combat::cg_query::ee_units_cgq_is_seen_by(u as u64, pl as u64, false) as i64
+            }
+            _ => 0,
         }
-        EE_SCENARIO_READ_STATISTIC => {
-            let pl = player_or_null(a);
-            let stats = (*ee_sim::units::player_objects::statistics_of(pl as u64)).mStats;
-            ee_sim::units::player_stats::ee_units_stats_value(stats, b as u32, 1) as i64
-        }
-        EE_SCENARIO_READ_TIME_OF_DAY => ee_scenario_f32_bits(g_fields().mTimeOfDay),
-        EE_SCENARIO_READ_DIFFICULTY => gobj::with_pref(|p| p.mComputerPlayerDifficultyLevel) as i64,
-        EE_SCENARIO_READ_CONTINENT => {
-            let cm = addr_of!(gobj::gContinentManager).cast::<ee_sim::astar::cm::EeAStarCmRecord>();
-            (*cm).continent_id_at(a as i32, b as i32) as i64
-        }
-        EE_SCENARIO_READ_TOWN_CONTAINS => {
-            let pl = g_player(a as usize);
-            let lists = (*ee_sim::units::player_objects::objects_of(pl as u64)).mLists;
-            let area = ee_sim::units::player_lists::ee_units_lists_at(
-                lists,
-                ee_sim::units::player_lists::EE_UNITS_LISTS_TOWNS,
-                b as u32 as usize,
-            ) as usize;
-            let pt = ee_sim::astar::hull::EeHullPoint { x: c as i32, y: d as i32 };
-            ee_sim::astar::area_ops::ee_astar_area_hull_contains(
-                area as *const ee_sim::astar::area::EeAStarAreaRecord,
-                pt,
-            ) as i64
-        }
-        EE_SCENARIO_READ_CATEGORY_IN_SET => {
-            ee_sim::app::unit_sets::ee_unit_sets_contains(b as u32 as usize, a as i32 as u32) as i64
-        }
-        EE_SCENARIO_READ_UNIT_SET_COUNT => ee_sim::app::unit_sets::ee_unit_sets_count() as i64,
-        ee_sim::scenario::objeval::EE_SCENARIO_READ_UNIT_SEEN_BY => {
-            let u = ee_sim::world::game_hooks::world_unit(a as u32) as usize;
-            let pl = g_player(b as usize);
-            ee_sim::combat::cg_query::ee_units_cgq_is_seen_by(u as u64, pl as u64, false) as i64
-        }
-        _ => 0,
     }
 }
 
 /// cbindgen:ignore
-pub(crate) unsafe extern "C" fn host_write(_ctx: *mut c_void, op: u32, player: i32, b: i64, c: i64, d: i64) {
+pub(crate) fn host_write(op: u32, player: i32, b: i64, c: i64, d: i64) {
     use ee_sim::scenario::player::{
         EE_SCENARIO_WRITE_ADD_TRIBUTE, EE_SCENARIO_WRITE_STATISTIC_ADD, EE_SCENARIO_WRITE_STATISTIC_SET,
     };
@@ -888,7 +883,7 @@ unsafe fn sme_sound_path() -> Vec<u8> {
 
 /// `ee_scenariocpp_world_atom` (was `EEScenarioManager.cpp`).
 /// cbindgen:ignore
-pub(crate) unsafe extern "C" fn world_atom(run: *mut c_void, op: u32, a: *const i64) -> i64 {
+pub(crate) unsafe fn world_atom(run: *mut c_void, op: u32, a: *const i64) -> i64 {
     use ee_sim::scenario::world_compose::*;
     let a = core::slice::from_raw_parts(a, 6);
     let head = &mut *(run as *mut EeScenarioRunHead);
@@ -1176,7 +1171,7 @@ pub(crate) unsafe extern "C" fn world_atom(run: *mut c_void, op: u32, a: *const 
 
 /// `ee_scenariocpp_host_world` (was `EEScenarioManager.cpp`).
 /// cbindgen:ignore
-pub(crate) unsafe extern "C" fn host_world(run: *mut c_void, op: u32, a: *const i64) -> i64 {
+pub(crate) unsafe fn host_world(run: *mut c_void, op: u32, a: *const i64) -> i64 {
     use ee_sim::scenario::effect::*;
     use ee_sim::scenario::world_route::{EE_SCENARIO_WORLD_RUN_FREE, EE_SCENARIO_WORLD_RUN_NEW};
     let args = core::slice::from_raw_parts(a, 6);
@@ -1297,49 +1292,50 @@ thread_local! {
 
 /// `ee_scenariocpp_world_class` (was `EEScenarioManager.cpp`).
 /// cbindgen:ignore
-pub(crate) unsafe extern "C" fn world_class(_: *mut c_void, op: u32, a: *const i64) -> i64 {
+pub(crate) fn world_class(op: u32, a: &[i64; 6]) -> i64 {
     use ee_sim::scenario::ca_compose::*;
-    let a = core::slice::from_raw_parts(a, 2);
-    match op {
-        EE_SCENARIO_WK_HERDS_CLEAR => {
-            WK_HERDS.with(|h| h.borrow_mut().clear());
-            0
-        }
-        EE_SCENARIO_WK_HERDS => {
-            let pl = a[0] as usize;
-            let found = ee_data::ffi::ee_data_animal_find(a[1] as i32);
-            if !found.is_null() {
-                let animal = (*(found as *const ee_data::tables::EeDataAnimalFields)).mAnimalID;
-                let lists = (*ee_sim::units::player_objects::objects_of(pl as u64)).mLists;
-                let n = ee_sim::units::player_lists::ee_units_lists_len(
-                    lists,
-                    ee_sim::units::player_lists::EE_UNITS_LISTS_HERDS,
-                );
-                WK_HERDS.with(|h| {
-                    let mut herds = h.borrow_mut();
-                    for i in (0..n).rev() {
-                        let herd = ee_sim::units::player_lists::ee_units_lists_at(
-                            lists,
-                            ee_sim::units::player_lists::EE_UNITS_LISTS_HERDS,
-                            i,
-                        ) as usize;
-                        if (*(herd as *const ee_sim::cp::herd::EeHerdFields)).mAnimalID == animal as u32 {
-                            herds.push(herd);
-                        }
-                    }
-                });
+    unsafe {
+        match op {
+            EE_SCENARIO_WK_HERDS_CLEAR => {
+                WK_HERDS.with(|h| h.borrow_mut().clear());
+                0
             }
-            0
+            EE_SCENARIO_WK_HERDS => {
+                let pl = a[0] as usize;
+                let found = ee_data::ffi::ee_data_animal_find(a[1] as i32);
+                if !found.is_null() {
+                    let animal = (*(found as *const ee_data::tables::EeDataAnimalFields)).mAnimalID;
+                    let lists = (*ee_sim::units::player_objects::objects_of(pl as u64)).mLists;
+                    let n = ee_sim::units::player_lists::ee_units_lists_len(
+                        lists,
+                        ee_sim::units::player_lists::EE_UNITS_LISTS_HERDS,
+                    );
+                    WK_HERDS.with(|h| {
+                        let mut herds = h.borrow_mut();
+                        for i in (0..n).rev() {
+                            let herd = ee_sim::units::player_lists::ee_units_lists_at(
+                                lists,
+                                ee_sim::units::player_lists::EE_UNITS_LISTS_HERDS,
+                                i,
+                            ) as usize;
+                            if (*(herd as *const ee_sim::cp::herd::EeHerdFields)).mAnimalID == animal as u32 {
+                                herds.push(herd);
+                            }
+                        }
+                    });
+                }
+                0
+            }
+            EE_SCENARIO_WK_HERD_COUNT => WK_HERDS.with(|h| h.borrow().len() as i64),
+            EE_SCENARIO_WK_HERD_AT => WK_HERDS.with(|h| h.borrow()[a[0] as usize] as i64),
+            _ => 0,
         }
-        EE_SCENARIO_WK_HERD_COUNT => WK_HERDS.with(|h| h.borrow().len() as i64),
-        EE_SCENARIO_WK_HERD_AT => WK_HERDS.with(|h| h.borrow()[a[0] as usize] as i64),
-        _ => 0,
     }
 }
 
 /// `ee_scenariocpp_world_create` (was `EEScenarioManager.cpp`).
 /// cbindgen:ignore
-pub(crate) unsafe extern "C" fn world_create(run: *mut c_void, op: u32, a: *const i64) -> i64 {
+pub(crate) unsafe fn world_create(run: *mut c_void, op: u32, a: *const i64) -> i64 {
     use ee_sim::scenario::world_compose::*;
     let a = core::slice::from_raw_parts(a, 2);
     let head = &mut *(run as *mut EeScenarioRunHead);
@@ -1391,7 +1387,7 @@ pub(crate) unsafe extern "C" fn world_create(run: *mut c_void, op: u32, a: *cons
 
 /// `ee_scenariocpp_world_y` (was `EEScenarioManager.cpp`).
 /// cbindgen:ignore
-pub(crate) unsafe extern "C" fn world_y(ctx: *mut c_void, op: u32, a: *const i64) -> i64 {
+pub(crate) unsafe fn world_y(ctx: *mut c_void, op: u32, a: *const i64) -> i64 {
     use ee_sim::scenario::effect_text::*;
     let args = |n| core::slice::from_raw_parts(a, n);
     let head = || &mut *(ctx as *mut EeScenarioRunHead);
@@ -1514,7 +1510,7 @@ extern "C" fn wz_tiles_push(ctx: *mut c_void, x: i32, y: i32) {
 
 /// `ee_scenariocpp_world_object` (was `EEScenarioManager.cpp`).
 /// cbindgen:ignore
-pub(crate) unsafe extern "C" fn world_object(ctx: *mut c_void, op: u32, a: *const i64) -> i64 {
+pub(crate) unsafe fn world_object(ctx: *mut c_void, op: u32, a: *const i64) -> i64 {
     use ee_sim::scenario::object_reads::*;
     let a = core::slice::from_raw_parts(a, 5);
     let hctx = &*(ctx as *const ee_sim::scenario::entry::EeScenarioHostContext);
@@ -1676,32 +1672,22 @@ pub(crate) unsafe extern "C" fn world_object(ctx: *mut c_void, op: u32, a: *cons
 
 /// `ee_scenariocpp_host_players` (TEST ONLY, was `EEScenarioManager.cpp`).
 /// cbindgen:ignore
-pub(crate) unsafe extern "C" fn host_players(
-    _: *mut c_void,
-    kind: i32,
-    single: bool,
-    result: i32,
-    listed: bool,
-    players: *const i32,
-    count: usize,
-    seed: u32,
-) {
+pub(crate) fn host_players(kind: i32, single: bool, result: i32, players: Option<&[i32]>, seed: u32) {
     #[cfg(not(test))]
     {
-        let v: Vec<i32> = if count == 0 || players.is_null() {
-            Vec::new()
-        } else {
-            core::slice::from_raw_parts(players, count).iter().map(|&x| x as i32).collect()
-        };
-        let hdr: [*const i32; 3] = [v.as_ptr(), v.as_ptr().add(v.len()), v.as_ptr().add(v.capacity())];
-        sys::ee_scenario_cap_players(
-            kind as i32,
-            single,
-            result as i32,
-            if listed { hdr.as_ptr().cast() } else { core::ptr::null() },
-            seed,
-        );
+        let listed = players.is_some();
+        let v: Vec<i32> = players.map(|s| s.to_vec()).unwrap_or_default();
+        unsafe {
+            let hdr: [*const i32; 3] = [v.as_ptr(), v.as_ptr().add(v.len()), v.as_ptr().add(v.capacity())];
+            sys::ee_scenario_cap_players(
+                kind,
+                single,
+                result,
+                if listed { hdr.as_ptr().cast() } else { core::ptr::null() },
+                seed,
+            );
+        }
     }
     #[cfg(test)]
-    let _ = (kind, single, result, listed, players, count, seed);
+    let _ = (kind, single, result, players, seed);
 }

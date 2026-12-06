@@ -666,7 +666,7 @@ pub(crate) mod game {
             }
             // SAFETY: one statement over the world's live objects (the decision runs on the simulation thread; the
             // plain record reads and stores first: cu_view.rs)
-            unsafe {
+            {
                 if let Some(v) = crate::units::cu_view::uh_view(op, a, b, c, d, f) {
                     return v;
                 }
@@ -676,12 +676,12 @@ pub(crate) mod game {
                 if let Some(v) = crate::units::host_fwd::uh_map(op, a, b, c, d, f) {
                     return v;
                 }
-                (crate::host::game().ee_units_uh_host)(op, a, b, c, d, f.as_mut_ptr())
+                (crate::host::game().ee_units_uh_host)(op, a, b, c, d)
             }
         }
         fn pg_nearest(&mut self, group: u64, x: i32, y: i32) -> u64 {
             // SAFETY: a town's live patrol group
-            unsafe { crate::units::patrol_group::ee_units_pg_nearest(group as usize as *mut _, x, y) as usize as u64 }
+            crate::units::patrol_group::ee_units_pg_nearest(group as usize as *mut _, x, y) as usize as u64
         }
         fn pg_new(&mut self) -> u64 {
             crate::units::patrol_group::ee_units_pg_new() as usize as u64

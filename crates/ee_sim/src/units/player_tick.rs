@@ -429,7 +429,7 @@ impl PlayerTickHost for FnHost {
         let mut call = |op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo| {
             #[cfg(not(test))]
             // SAFETY: the C++ hands the live player, and holds the world while the tick runs
-            if let Some(r) = unsafe { crate::units::player_native::tick(op, player, index, io) } {
+            if let Some(r) = crate::units::player_native::tick(op, player, index, io) {
                 return r;
             }
             0
@@ -446,7 +446,7 @@ impl PlayerTickHost for FnHost {
 ///
 /// # Safety
 /// `rec` is the player's record (as [`update_player`]), `fields` the same player's.
-pub unsafe fn ee_units_player_update(_rec: *mut EeUnitsPlayerSaved, fields: *mut EeUnitsPlayerFields) {
+pub fn ee_units_player_update(_rec: *mut EeUnitsPlayerSaved, fields: *mut EeUnitsPlayerFields) {
     let at = std::mem::offset_of!(crate::world::player_fields::EePlayerHead, fields);
     let player = (fields as usize).wrapping_sub(at) as u64;
     update_player(&mut FnHost { player });

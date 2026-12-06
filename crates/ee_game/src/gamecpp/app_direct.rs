@@ -22,7 +22,7 @@ mod sys {
 #[cfg(not(test))]
 use sys::{ee_scenario_en_manager, ee_units_dm_dop, ee_units_ub_body};
 #[cfg(test)]
-unsafe fn ee_units_dm_dop(_: i32, _: *mut c_void, _: *mut c_void, _: *mut c_void, _: *mut c_void) -> i64 {
+fn ee_units_dm_dop(_: i32, _: *mut c_void, _: *mut c_void, _: *mut c_void, _: *mut c_void) -> i64 {
     unreachable!("ee_units_dm_dop: no game in the tests")
 }
 #[cfg(test)]
@@ -30,7 +30,7 @@ fn ee_scenario_en_manager(_: *mut c_void, _: u32) {
     unreachable!("ee_scenario_en_manager: no game in the tests")
 }
 #[cfg(test)]
-unsafe fn ee_units_ub_body(_: i32, _: u64, _: u64, _: i64, _: i64, _: i64) -> i64 {
+fn ee_units_ub_body(_: i32, _: u64, _: u64, _: i64, _: i64, _: i64) -> i64 {
     unreachable!("ee_units_ub_body: no game in the tests")
 }
 
@@ -103,7 +103,7 @@ pub(crate) fn continents_restore() {
 /// `gContinentManager.Clear(map)`.
 pub(crate) fn continents_clear(map: P) {
     // SAFETY: as above; the world's map
-    unsafe { ee_sim::astar::cm_inline::clear_world(map as u64) };
+    ee_sim::astar::cm_inline::clear_world(map as u64);
 }
 
 /// `gWorld.mMap->mTerrainMesh->ReferenceTile(x, y)` (`dereference`: `DereferenceTile`).
@@ -140,16 +140,14 @@ pub(crate) fn upgrade_unit_type(upgrade: P) -> i64 {
 /// `EEUpgradeHitPoints(upgrade, unit type, factor, player)`.
 pub(crate) fn upgrade_hit_points(upgrade: P, unit_type: i64, factor: f32, player: P) {
     // SAFETY: the live upgrade and player
-    unsafe {
-        ee_units_ub_body(
-            ee_sim::units::uu_body::EE_UNITS_UB_DO_UPGRADE_HIT_POINTS,
-            upgrade as u64,
-            player as u64,
-            unit_type as i32 as i64,
-            i64::from(factor.to_bits()),
-            0,
-        )
-    };
+    ee_units_ub_body(
+        ee_sim::units::uu_body::EE_UNITS_UB_DO_UPGRADE_HIT_POINTS,
+        upgrade as u64,
+        player as u64,
+        unit_type as i32 as i64,
+        i64::from(factor.to_bits()),
+        0,
+    );
 }
 
 /// `EEStartingResources::sTable[level]->mAmounts[index]`.
@@ -208,7 +206,7 @@ pub(crate) fn path_manager_call(what: i32) {
 /// `gContinentManager.BuildRegions(map)`.
 pub(crate) fn continents_build_regions(map: P) {
     // SAFETY: the game's continent manager; the world's map
-    unsafe { ee_sim::astar::cm_inline::build_regions_world(map as u64) };
+    ee_sim::astar::cm_inline::build_regions_world(map as u64);
 }
 
 /// `EEAIContinentManager::Shutdown()`.
@@ -221,7 +219,7 @@ pub(crate) fn continents_shutdown() {
 pub(crate) fn doppelgangers_release() {
     let null = std::ptr::null_mut();
     // SAFETY: the manager's own walk (no object)
-    unsafe { ee_units_dm_dop(ee_sim::units::dm_dop::EE_UNITS_DM_DG_DO_MANAGER_RELEASE, null, null, null, null) };
+    ee_units_dm_dop(ee_sim::units::dm_dop::EE_UNITS_DM_DG_DO_MANAGER_RELEASE, null, null, null, null);
 }
 
 /// `gWorld.mScenarioManager->Prepare()`.

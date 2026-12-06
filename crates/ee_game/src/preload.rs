@@ -89,7 +89,7 @@ pub fn set_unit_class_media(player: P, unit_type: i64) {
 #[cfg(not(test))]
 fn player_media(player: P, unit_type: i64, media_op: i32) {
     // SAFETY: `player` is a live `EEPlayer*`
-    unsafe {
+    {
         ee_sim::units::host_fwd::player_class_media(player as u64, unit_type as i32, media_op);
     }
 }

@@ -794,14 +794,8 @@ pub struct EeCombatQueryHost {
     /// the location's `mMatrix` row by row
     pub location: fn(ctx: *mut c_void, object: u64) -> [f32; 16],
     /// `line`: start x, y, z, direction x, y, z
-    pub intersects: unsafe extern "C" fn(
-        ctx: *mut c_void,
-        candidate: u64,
-        line: *const [f32; 6],
-        segment: i32,
-        lod: u32,
-        scale: f32,
-    ) -> i32,
+    pub intersects:
+        unsafe fn(ctx: *mut c_void, candidate: u64, line: *const [f32; 6], segment: i32, lod: u32, scale: f32) -> i32,
     pub footprint_tile: unsafe fn(ctx: *mut c_void, object: u64) -> [i32; 2],
 }
 

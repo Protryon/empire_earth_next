@@ -881,12 +881,12 @@ fn button_release(b: P) -> i32 {
 }
 
 /// EEButtonObject::Acquire: a reference; the first loads the texture (a failed load leaves the count at 0).
-pub extern "C" fn ee_gamecpp_db_button_acquire(button: *mut c_void) -> i32 {
+pub fn ee_gamecpp_db_button_acquire(button: *mut c_void) -> i32 {
     button_acquire(button as P)
 }
 
 /// EEButtonObject::Release: a reference dropped once any load is done, the texture released with the last; 0.
-pub extern "C" fn ee_gamecpp_db_button_release(button: *mut c_void) -> i32 {
+pub fn ee_gamecpp_db_button_release(button: *mut c_void) -> i32 {
     button_release(button as P)
 }
 

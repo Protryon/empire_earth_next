@@ -26,7 +26,7 @@ fn host(op: i32, h: u64, i: [i64; 4]) -> i64 {
 ///
 /// # Safety
 /// `forest` is a live forest.
-pub unsafe fn ee_astar_forest_regrow(forest: u64, x: i32, y: i32, radius: i32, count: i32) -> bool {
+pub fn ee_astar_forest_regrow(forest: u64, x: i32, y: i32, radius: i32, count: i32) -> bool {
     if !cm_io::contains(forest, x, y) {
         return false;
     }

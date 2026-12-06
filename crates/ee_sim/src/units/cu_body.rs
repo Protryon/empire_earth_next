@@ -1024,7 +1024,7 @@ pub mod game {
     ///
     /// # Safety
     /// `unit` is a live complex unit handle (or 0).
-    pub unsafe fn citizen_queue_len(unit: u64) -> i64 {
+    pub fn citizen_queue_len(unit: u64) -> i64 {
         use crate::world::unit_arrays::RawArray;
         crate::units::rec::with_unit(unit, |u| u.complex.mCitizenBuildQueue.len() as i64).unwrap_or(0)
     }
@@ -1133,7 +1133,7 @@ pub mod game {
     ///
     /// # Safety
     /// `unit` is a live `EEComplexUnit`, on the simulation thread.
-    pub unsafe fn ee_units_cu_body(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64) -> i64 {
+    pub fn ee_units_cu_body(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64) -> i64 {
         run(&mut Game, what, unit as usize as u64, a, b, c)
     }
 }

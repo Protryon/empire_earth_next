@@ -211,7 +211,7 @@ pub mod game {
     ///
     /// # Safety
     /// `player` is a live player, on the thread that owns the ghosts.
-    pub unsafe fn ee_units_ghost_create(kind: i64, player: *mut c_void, rotation: f32, is_move: u8) {
+    pub fn ee_units_ghost_create(kind: i64, player: *mut c_void, rotation: f32, is_move: u8) {
         create(&mut Game, kind, player as usize as u64, rotation, is_move != 0);
     }
 
@@ -219,7 +219,7 @@ pub mod game {
     ///
     /// # Safety
     /// `class` and `player` are live, on the thread that owns the ghosts.
-    pub unsafe fn ee_units_ghost_create_gate(rotation: f32, class: *mut c_void, player: *mut c_void) {
+    pub fn ee_units_ghost_create_gate(rotation: f32, class: *mut c_void, player: *mut c_void) {
         create_gate(&mut Game, rotation, class as usize as u64, player as usize as u64);
     }
 

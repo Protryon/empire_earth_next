@@ -61,7 +61,7 @@ pub(crate) fn add_unit_ref(unit: u64) {
 ///
 /// # Safety
 /// A live unit.
-pub unsafe fn unit_reference(unit: u64) {
+pub fn unit_reference(unit: u64) {
     add_unit_ref(unit);
 }
 
@@ -88,7 +88,7 @@ pub(crate) fn release_unit_ref(unit: u64) {
 ///
 /// # Safety
 /// A live unit.
-pub unsafe fn unit_dereference(unit: u64) {
+pub fn unit_dereference(unit: u64) {
     release_unit_ref(unit);
 }
 
@@ -173,7 +173,7 @@ fn location(unit: u64) -> [f32; 3] {
 ///
 /// # Safety
 /// `file` a live `FILE*` open for writing.
-pub(crate) unsafe fn put(file: u64, text: &str) -> i64 {
+pub(crate) fn put(file: u64, text: &str) -> i64 {
     // SAFETY: the caller's contract
     unsafe { libc::fwrite(text.as_ptr().cast(), 1, text.len(), file as usize as *mut libc::FILE) };
     0
@@ -205,7 +205,7 @@ pub(crate) fn human(player: u64) -> i64 {
 ///
 /// # Safety
 /// A live unit class.
-pub(crate) unsafe fn class_test(row: usize, class: u64) -> i64 {
+pub(crate) fn class_test(row: usize, class: u64) -> i64 {
     // SAFETY: the caller's contract
     let v = unsafe {
         crate::units::uck_dispatch::game::ee_units_uck_dispatch(row, p(class), null_mut(), 0, 0, 0, null_mut())
@@ -315,7 +315,7 @@ fn f6(v: f32) -> Option<String> {
 /// # Safety
 /// As the host's: `unit` a live `EEUnit` (or the unit being made: none of these runs on one), `a` the statement's
 /// object.
-pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
+pub(crate) fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     // SAFETY: the host's contract: each statement calls the member's Rust body on live objects, as its C++ did
     unsafe {
         Some(match op {
@@ -554,7 +554,7 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
 ///
 /// # Safety
 /// As the host's: `unit` a live `EEComplexUnit`, `a` the statement's object (another unit, a file), `f` its floats.
-pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut [f32; 4]) -> Option<i64> {
+pub(crate) fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut [f32; 4]) -> Option<i64> {
     // SAFETY: the host's contract: each statement calls the member's Rust body on live objects, as its C++ did
     unsafe {
         use crate::units::player::{EE_UNITS_PLAYER_CAN_AFFORD, EE_UNITS_PLAYER_HERO_COUNT};

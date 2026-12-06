@@ -194,7 +194,7 @@ pub unsafe fn walk_epoch(e: usize, op: crate::tech::nodes::EeTechEpochOp, a: i32
 ///
 /// # Safety
 /// `t` is a live tree.
-pub unsafe fn walk_tree(t: usize, op: crate::tech::nodes::EeTechTreeOp, a: i32, b: i32, unit: usize) -> i32 {
+pub fn walk_tree(t: usize, op: crate::tech::nodes::EeTechTreeOp, a: i32, b: i32, unit: usize) -> i32 {
     let Some(f) = host() else { return 0 };
     crate::tech::nodes::ee_tech_walk_tree(
         core::ptr::with_exposed_provenance_mut(t),

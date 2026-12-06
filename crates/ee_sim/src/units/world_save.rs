@@ -1004,7 +1004,7 @@ impl WorldHost for FfiHost {
 ///
 /// # Safety
 /// `f` is valid with `ctx` for the call.
-pub unsafe fn ee_units_world_load_live(ctx: *mut c_void, f: EeUnitsWorldFn) {
+pub fn ee_units_world_load_live(ctx: *mut c_void, f: EeUnitsWorldFn) {
     load_live(&mut FfiHost { ctx, f });
 }
 
@@ -1012,7 +1012,7 @@ pub unsafe fn ee_units_world_load_live(ctx: *mut c_void, f: EeUnitsWorldFn) {
 ///
 /// # Safety
 /// As [`ee_units_world_load_live`].
-pub unsafe fn ee_units_world_save_live(ctx: *mut c_void, f: EeUnitsWorldFn) {
+pub fn ee_units_world_save_live(ctx: *mut c_void, f: EeUnitsWorldFn) {
     save_live(&mut FfiHost { ctx, f });
 }
 

@@ -34,7 +34,7 @@ pub struct SaveFile<'a> {
 impl<'a> SaveFile<'a> {
     /// # Safety
     /// `host` must accept `ctx` with the primitives' operations for as long as the value lives.
-    pub unsafe fn new(ctx: *mut c_void, host: EeUnitsPlayerSaveFn) -> SaveFile<'static> {
+    pub fn new(ctx: *mut c_void, host: EeUnitsPlayerSaveFn) -> SaveFile<'static> {
         SaveFile { host: Host::Raw(ctx, host) }
     }
 

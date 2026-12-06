@@ -902,15 +902,7 @@ pub mod game {
     ///
     /// # Safety
     /// As [`ee_units_uc_rest`].
-    pub unsafe fn ee_units_uc_rest_f(
-        what: i32,
-        class: *mut c_void,
-        unit: *mut c_void,
-        a: u64,
-        x: f32,
-        y: f32,
-        z: f32,
-    ) -> f32 {
+    pub fn ee_units_uc_rest_f(what: i32, class: *mut c_void, unit: *mut c_void, a: u64, x: f32, y: f32, z: f32) -> f32 {
         call_f(what, [class as usize as u64, unit as usize as u64, a], [x, y, z])
     }
 

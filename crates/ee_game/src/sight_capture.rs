@@ -208,21 +208,14 @@ fn open(shape: u32, kind: u32, player: *const c_void, tile: *const c_void, at: (
 
 /// `EESightScope`'s tile constructor: a tile's call (`x`, `y` the coordinates it takes, -1 when none; `value`
 /// SetVisibility's).
-pub extern "C" fn ee_app_sight_open_tile(
-    kind: u32,
-    player: *const c_void,
-    tile: *const c_void,
-    x: i32,
-    y: i32,
-    value: u32,
-) {
+pub fn ee_app_sight_open_tile(kind: u32, player: *const c_void, tile: *const c_void, x: i32, y: i32, value: u32) {
     open(EE_APP_SIGHT_TILE, kind, player, tile, (x, y), value, [0.0; 5]);
 }
 
 /// `EESightScope`'s circle constructor: a circle around (`x0`, `y0`), or a step from it to (`x1`, `y1`); `value` the
 /// map sight's shared flag.
 #[allow(clippy::too_many_arguments)]
-pub extern "C" fn ee_app_sight_open_circle(
+pub fn ee_app_sight_open_circle(
     kind: u32,
     player: *const c_void,
     x0: f32,
@@ -241,7 +234,7 @@ pub fn ee_app_sight_open_whole(kind: u32, player: *const c_void) {
 }
 
 /// `EESightScope`'s destructor: the last scope closed; the outermost one's TSGT record when the capture runs.
-pub extern "C" fn ee_app_sight_close() {
+pub fn ee_app_sight_close() {
     let Some(s) = SCOPES.with(|v| v.borrow_mut().pop()) else { return };
     if ee_app_sight_leave(s.outer) {
         crate::gamecpp::map::ee_gamecpp_map_sight_record(

@@ -94,7 +94,7 @@ pub fn melee_screen(hit_points: i32, range: f32, distance: impl FnOnce() -> f32)
 /// # Safety
 /// `unit` and `candidate` are live complex units.
 #[cfg(not(test))]
-pub unsafe fn ee_units_melee_screen(unit: u64, candidate: u64, hit_points: i32, range: f32) -> bool {
+pub fn ee_units_melee_screen(unit: u64, candidate: u64, hit_points: i32, range: f32) -> bool {
     let (record, accepted) = melee_screen(hit_points, range, || {
         crate::combat::cg_query::cgq_hit_distance_squared(unit, candidate, -10000.0, -10000.0)
     });

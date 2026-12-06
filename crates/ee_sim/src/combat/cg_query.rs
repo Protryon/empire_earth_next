@@ -539,7 +539,7 @@ pub unsafe fn ee_units_cgq_footprint_tile(context: *mut std::ffi::c_void, object
 /// # Safety
 /// Inside the game's call; the class and unit live.
 #[cfg(not(test))]
-pub unsafe fn ee_units_cgq_faces_point(class: u64, unit: u64, x: f32, y: f32, use_tolerance: bool) -> bool {
+pub fn ee_units_cgq_faces_point(class: u64, unit: u64, x: f32, y: f32, use_tolerance: bool) -> bool {
     faces_point(&mut facing::Game, class, unit, x, y, use_tolerance)
 }
 
@@ -751,7 +751,7 @@ pub fn cgq_hit_distance_squared(unit: u64, target: u64, x: f32, y: f32) -> f32 {
 /// # Safety
 /// Every handle a live object of its kind or 0.
 #[cfg(not(test))]
-pub unsafe fn ee_units_cgq_is_seen_by(unit: u64, player: u64, explored: bool) -> bool {
+pub fn ee_units_cgq_is_seen_by(unit: u64, player: u64, explored: bool) -> bool {
     let q = &mut game::Game;
     q.is_seen_by(unit, player, explored)
 }

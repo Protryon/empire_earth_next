@@ -725,7 +725,7 @@ mod imp {
         if cx != 0 && rec::cx(cx).mIsFoundation {
             let un = rec::un(u);
             // SAFETY: EEGetPlayerClassGraphic's body (uu_body.rs)
-            return unsafe {
+            return {
                 ee_units_ub_body(
                     EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC,
                     rec::rts(u).mPlayer as u64,
@@ -891,7 +891,7 @@ mod imp {
     pub(crate) fn un_kill(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             ee_units_unit_call(
                 EE_UNITS_VC_KILL,
                 v(p),
@@ -908,7 +908,7 @@ mod imp {
     pub(crate) fn un_take_hit(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 ee_units_eu_take_hit(
                     v(p),
@@ -959,7 +959,7 @@ mod imp {
     /// `ee_units_cu_tiny(EE_UNITS_CU_T_DO_CREATE, ...)`: a new complex unit (one reference).
     pub(crate) fn pw_complex_create() -> P {
         // SAFETY: the units' own constructor (no unit, no arguments)
-        unsafe {
+        {
             ee_units_cu_tiny(
                 ee_sim::units::u12a_small::EE_UNITS_CU_T_DO_CREATE,
                 std::ptr::null_mut(),
@@ -976,7 +976,7 @@ mod imp {
     /// `cx->EEUnit::Init(class, player)`.
     pub(crate) fn pw_cx_init_unit(cx: P, class: P, player: P) {
         // SAFETY: the new complex unit, a live class and player
-        unsafe {
+        {
             ee_units_eu_more(ee_sim::units::eu_more::EE_UNITS_EUM_DO_INIT_COMPLEX, v(cx), v(class), 0, player as i64)
         }
     }
@@ -1017,7 +1017,7 @@ mod imp {
         let base = goal as *const ee_sim::units::goal_obj::EeUnitsGoalBase;
         let op = ee_sim::units::rust_goal::EE_UNITS_GOAL_GATHER_FIELDS;
         // SAFETY: a live gather goal's base
-        unsafe {
+        {
             (
                 ee_sim::units::goal_obj::ee_units_goal_call(op, base, 0, 0, std::ptr::null_mut()) as P,
                 ee_sim::units::goal_calls::ee_units_goal_field(op, base, 0) as P,
@@ -1030,7 +1030,7 @@ mod imp {
     pub(crate) fn cx_set_transformation(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 let t = *at::<GeTransformation>(a[0]);
                 ee_units_cu_tiny(
@@ -1053,7 +1053,7 @@ mod imp {
     pub(crate) fn cx_clear_build_targets(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_BUILD_TARGETS, v(p), 0, 0, 0);
                 0
@@ -1079,7 +1079,7 @@ mod imp {
     pub(crate) fn cx_clear_goal_queue(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE, v(p), a[0] as u32 as i64, 0, 0);
                 0
@@ -1092,7 +1092,7 @@ mod imp {
     pub(crate) fn cx_clear_goals(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_GOALS, v(p), l(a[0]) as i64, 0, 0);
                 0
@@ -1105,7 +1105,7 @@ mod imp {
     pub(crate) fn cx_set_disabled(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 ee_units_cu_body(EE_UNITS_CU_DO_SET_DISABLED, v(p), b(a[0]) as i64, l(a[1]) as i64, 0);
                 0
@@ -1118,7 +1118,7 @@ mod imp {
     pub(crate) fn cx_start_action(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, v(p), l(a[0]) as i64, 0, 0);
                 0
@@ -1131,7 +1131,7 @@ mod imp {
     pub(crate) fn cx_halt(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 ee_units_cu_body(EE_UNITS_CU_DO_HALT, v(p), 0, 0, 0);
                 0
@@ -1144,7 +1144,7 @@ mod imp {
     pub(crate) fn cx_set_built(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, v(p), l(a[0]) as i64, l(a[1]) as i64, l(a[2]) as i64);
                 0
@@ -1170,7 +1170,7 @@ mod imp {
     pub(crate) fn cx_take_off_map(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 ee_units_cu_body(EE_UNITS_CU_DO_TAKE_OFF_MAP, v(p), 0, 0, 0);
                 0
@@ -1183,7 +1183,7 @@ mod imp {
     pub(crate) fn cx_set_hit_points(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 ee_units_eu_body(EE_UNITS_EU_DO_SET_HIT_POINTS, v(p), l(a[0]) as i64, 0, 0);
                 0
@@ -1209,7 +1209,7 @@ mod imp {
     pub(crate) fn cx_get_effect(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 (ee_units_cu_body(EE_UNITS_CU_DO_GET_EFFECT, v(p), l(a[0]) as i64, a[1], 0) != 0) as i64
             }
@@ -1229,7 +1229,7 @@ mod imp {
     pub(crate) fn cx_outermost_carrier(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { ee_units_cu_outermost_carrier(v(p).cast()) as i64 }
+        ee_units_cu_outermost_carrier(v(p).cast()) as i64
     }
 
     /// `CxWaypointCount`.
@@ -1250,7 +1250,7 @@ mod imp {
     pub(crate) fn cx_next_waypoint(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { ee_units_waypoints_next(p as u64) as i64 }
+        ee_units_waypoints_next(p as u64) as i64
     }
 
     /// `CxGetPathStart`.
@@ -1283,7 +1283,7 @@ mod imp {
     pub(crate) fn cx_drop_path(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 ee_units_waypoints_drop(p as u64);
                 0
@@ -1347,7 +1347,7 @@ mod imp {
     pub(crate) fn cx_set_owner(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 ee_units_cu_tiny(
                     EE_UNITS_CU_T_DO_SET_OWNER,
@@ -1407,7 +1407,7 @@ mod imp {
     pub(crate) fn cx_set_location(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 let at = *at::<Ge3DPoint>(a[0]);
                 ee_units_cu_tiny(
@@ -1469,7 +1469,7 @@ mod imp {
     pub(crate) fn cx_play_effect(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 ee_units_cu_body(EE_UNITS_CU_DO_PLAY_EFFECT, v(p), l(a[0]) as i64, 0, 0);
                 0
@@ -1482,7 +1482,7 @@ mod imp {
     pub(crate) fn play_unit_effect(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 ee_units_ucp_call(EE_UNITS_UCP_DO_PLAY_UNIT_EFFECT, std::ptr::null_mut(), v(p), 0, l(a[0]) as i64);
                 0
@@ -1495,7 +1495,7 @@ mod imp {
     pub(crate) fn cx_sight_off_here(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 ee_units_unit_call(EE_UNITS_VC_SIGHT_OFF_HERE, v(p), 0, 0, 0, 0);
                 0
@@ -1508,7 +1508,7 @@ mod imp {
     pub(crate) fn cx_sight_on_here(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 ee_units_unit_call(EE_UNITS_VC_SIGHT_ON_HERE, v(p), 0, 0, 0, 0);
                 0
@@ -1589,7 +1589,7 @@ mod imp {
     pub(crate) fn update_unit_tile(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 ee_units_ub_body(EE_UNITS_UB_DO_UPDATE_UNIT_TILE, a[0] as u64, p as u64, a[1], a[2], 0);
                 0
@@ -1626,7 +1626,7 @@ mod imp {
     pub(crate) fn new_attack_unit(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             ee_units_goal_new_call(2, b(a[1]), EE_COMBAT_GOAL_NEW_ATTACK, p as u64, a[0] as u64, b(a[2]) as i64, 0, 0)
                 as i64
         }
@@ -1637,7 +1637,7 @@ mod imp {
     pub(crate) fn new_cast_calamity(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             ee_units_goal_new_call(
                 11,
                 b(a[4]),
@@ -1668,7 +1668,7 @@ mod imp {
     pub(crate) fn uc_action_changed(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 ee_units_uck_call(
                     EE_UNITS_UCK_DO_ACTION_CHANGED,
@@ -1848,7 +1848,7 @@ mod imp {
     pub(crate) fn pl_pay(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 ee_units_player_pay(
                     v(p),
@@ -1928,7 +1928,7 @@ mod imp {
     pub(crate) fn pl_load_class_media(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
+        {
             {
                 ee_units_player_rest(v(p), EE_UNITS_PLAYER_REST_MEDIA_CHECK, l(a[0]) as u64, 0, 0);
                 0

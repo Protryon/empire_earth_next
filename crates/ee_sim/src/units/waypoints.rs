@@ -325,7 +325,7 @@ mod game {
     ///
     /// # Safety
     /// `unit` a live complex unit.
-    pub unsafe fn next_auto(unit: u64) -> bool {
+    pub fn next_auto(unit: u64) -> bool {
         let (goal, location) = read(|t| {
             let Some(u) = unit_view(t, unit) else { return (0, false) };
             (u.goal_handle(), u.goal().is_some_and(|(k, _)| k == crate::units::location::GOAL_LOCATION))
@@ -370,7 +370,7 @@ mod game {
     ///
     /// # Safety
     /// `unit` a live complex unit.
-    pub unsafe fn waypoint_step(unit: u64, c: i64) -> i64 {
+    pub fn waypoint_step(unit: u64, c: i64) -> i64 {
         let len = || with_list(unit, |l| l.len()).unwrap_or(0);
         let flag = match c {
             0 => {
@@ -411,10 +411,7 @@ mod game {
             let (mut wx, mut wy) = (i64::from(um::floor(p[0])), i64::from(um::floor(p[1])));
             let on = read(|t| WorldView::global(t).and_then(|w| w.map()).is_some_and(|m| m.tile(wx, wy).is_some()));
             if !on {
-                let pt = [p[0], p[1], p[2], 0.0];
-                let (mut qx, mut qy) = (0i32, 0i32);
-                // SAFETY: the point's floats and tile outputs
-                unsafe { (crate::host::game().ee_units_map_closest_tile)(0, pt.as_ptr(), &mut qx, &mut qy) };
+                let (_, qx, qy) = (crate::host::game().ee_units_map_closest_tile)(0, [p[0], p[1], p[2]]);
                 wx = i64::from(qx);
                 wy = i64::from(qy);
             }
@@ -590,7 +587,7 @@ mod game {
     ///
     /// # Safety
     /// `unit` is a live complex unit; the list is not used across a call that could delete the unit.
-    pub unsafe fn list<'a>(unit: u64) -> &'a mut EeUnitsWaypoints {
+    pub fn list<'a>(unit: u64) -> &'a mut EeUnitsWaypoints {
         let ptr = with_unit_mut(unit, |u| u.waypoints_mut_ptr()).expect("live complex unit waypoints");
         // SAFETY: the caller's contract; `Unit::waypoints` is non-null for every complex unit
         unsafe { &mut *ptr }
@@ -626,7 +623,7 @@ mod game {
     ///
     /// # Safety
     /// `unit` is a live complex unit.
-    pub unsafe fn add(unit: u64, at: [f32; 3], snap: bool) {
+    pub fn add(unit: u64, at: [f32; 3], snap: bool) {
         add_safe(unit, at, snap);
     }
 
@@ -644,7 +641,7 @@ mod game {
     ///
     /// # Safety
     /// `unit` is a live complex unit.
-    pub unsafe fn next(unit: u64) -> i32 {
+    pub fn next(unit: u64) -> i32 {
         next_safe(unit)
     }
 
@@ -661,7 +658,7 @@ mod game {
     ///
     /// # Safety
     /// `unit` is a live complex unit.
-    pub unsafe fn drop_path(unit: u64) {
+    pub fn drop_path(unit: u64) {
         drop_path_safe(unit);
     }
 
@@ -695,7 +692,7 @@ mod game {
     ///
     /// # Safety
     /// `unit` is a live complex unit.
-    pub unsafe fn snap_and_take(unit: u64, taken: bool) {
+    pub fn snap_and_take(unit: u64, taken: bool) {
         snap_last(unit);
         if taken {
             let goal = read(|t| unit_view(t, unit).map_or(0, |u| u.goal_handle()));
@@ -762,7 +759,7 @@ mod game {
 /// # Safety
 /// `unit` is a live complex unit.
 #[cfg(not(test))]
-pub unsafe fn ee_units_waypoints_next(unit: u64) -> i32 {
+pub fn ee_units_waypoints_next(unit: u64) -> i32 {
     next_safe(unit)
 }
 
@@ -771,7 +768,7 @@ pub unsafe fn ee_units_waypoints_next(unit: u64) -> i32 {
 /// # Safety
 /// `unit` is a live complex unit.
 #[cfg(not(test))]
-pub unsafe fn ee_units_waypoints_drop(unit: u64) {
+pub fn ee_units_waypoints_drop(unit: u64) {
     drop_path_safe(unit)
 }
 
@@ -786,7 +783,7 @@ pub fn ee_units_waypoints_group_path_goals(unit: u64, path: &[[f32; 3]]) {
 /// # Safety
 /// `unit` is a live complex unit.
 #[cfg(not(test))]
-pub unsafe fn waypoint_at_tile(unit: u64, x: i32, y: i32) -> Option<EeUnitsWaypoint> {
+pub fn waypoint_at_tile(unit: u64, x: i32, y: i32) -> Option<EeUnitsWaypoint> {
     let i = at_tile(unit, x as i64, y as i64)?;
     with_list(unit, |l| l.get(i).copied()).flatten()
 }

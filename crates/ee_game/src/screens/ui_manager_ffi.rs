@@ -125,5 +125,5 @@ pub fn ee_screens_change_game_screen(width: u32, height: u32, flag: bool) {
 pub fn ee_screens_update_land_continents() {
     use ee_sim::units::uu_cloak::game::ee_units_ck_body;
     // SAFETY: the units' cloak body's op with no arguments
-    unsafe { ee_units_ck_body(ee_sim::units::uu_cloak::EE_UNITS_CK_DO_UPDATE_LAND_CONTINENTS, 0, 0, 0, 0) };
+    ee_units_ck_body(ee_sim::units::uu_cloak::EE_UNITS_CK_DO_UPDATE_LAND_CONTINENTS, 0, 0, 0, 0);
 }

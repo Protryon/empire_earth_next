@@ -33,7 +33,7 @@ mod sys {
 #[cfg(not(test))]
 use sys::{ee_units_cu_body, ee_units_uc_create_at};
 #[cfg(test)]
-unsafe fn ee_units_uc_create_at(
+fn ee_units_uc_create_at(
     _: *mut c_void,
     _: *mut c_void,
     _: f32,
@@ -46,7 +46,7 @@ unsafe fn ee_units_uc_create_at(
     unreachable!("ee_units_uc_create_at: no game in the tests")
 }
 #[cfg(test)]
-unsafe fn ee_units_cu_body(_: i32, _: *mut c_void, _: i64, _: i64, _: i64) -> i64 {
+fn ee_units_cu_body(_: i32, _: *mut c_void, _: i64, _: i64, _: i64) -> i64 {
     unreachable!("ee_units_cu_body: no game in the tests")
 }
 
@@ -197,19 +197,17 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
             let kinds = ee_sim::units::kinds::class_kinds_of(rec::uc(p).mCategory as u32);
             ((kinds & ee_sim::records::EE_CLASS_KIND_LAND_CITIZEN) != 0) as i64
         }
-        O::ClassCreateAtPoint => unsafe {
-            ee_units_uc_create_at(
-                p as *mut c_void,
-                a[0] as *mut c_void,
-                f[0],
-                f[1],
-                floor_unsigned(f[0]),
-                floor_unsigned(f[1]),
-                a[1] as *mut c_void,
-                f[2],
-            ) as i64
-        },
-        O::ClassCreateAtTile => unsafe {
+        O::ClassCreateAtPoint => ee_units_uc_create_at(
+            p as *mut c_void,
+            a[0] as *mut c_void,
+            f[0],
+            f[1],
+            floor_unsigned(f[0]),
+            floor_unsigned(f[1]),
+            a[1] as *mut c_void,
+            f[2],
+        ) as i64,
+        O::ClassCreateAtTile => {
             let (tx, ty) = (a[1] as i32 as u32, a[2] as i32 as u32);
             ee_units_uc_create_at(
                 p as *mut c_void,
@@ -221,7 +219,7 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
                 a[3] as *mut c_void,
                 f[0],
             ) as i64
-        },
+        }
         O::TerrainCount => db_media::terrains_len() as i64,
         O::Terrain => db_media::terrain_get(a[0] as u32 as i32) as i64,
         O::TerrainName => {
@@ -239,15 +237,13 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
             0
         }
         O::CxSetBuilt => {
-            unsafe {
-                ee_units_cu_body(
-                    EE_UNITS_CU_DO_SET_BUILT,
-                    p as *mut c_void,
-                    a[0] as i32 as i64,
-                    a[1] as i32 as i64,
-                    a[2] as i32 as i64,
-                )
-            };
+            ee_units_cu_body(
+                EE_UNITS_CU_DO_SET_BUILT,
+                p as *mut c_void,
+                a[0] as i32 as i64,
+                a[1] as i32 as i64,
+                a[2] as i32 as i64,
+            );
             0
         }
         O::CxAnimation => rec::cx(p).mAnimation as u32 as i64,

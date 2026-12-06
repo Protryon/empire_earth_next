@@ -176,7 +176,7 @@ pub(crate) fn host_cpp(ctx: &EeCpPlaceCtx, op: i32, a: u64, b: u64, io: &mut EeC
         return r;
     }
     // SAFETY: `ctx` and `io` are live for the host call.
-    unsafe { (crate::host::game().ee_cp_player_host)(ctx, op, a, b, io) }
+    (crate::host::game().ee_cp_player_host)(ctx, op, a, b, io)
 }
 
 /// An operation's empty values.

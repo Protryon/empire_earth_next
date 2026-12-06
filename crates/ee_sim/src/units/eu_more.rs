@@ -403,7 +403,7 @@ pub mod game {
     ///
     /// # Safety
     /// `unit` is a live `EEUnit` (or the unit being made), on the simulation thread.
-    pub unsafe fn ee_units_eu_more(what: i32, unit: *mut c_void, a: *mut c_void, b: i64, c: i64) {
+    pub fn ee_units_eu_more(what: i32, unit: *mut c_void, a: *mut c_void, b: i64, c: i64) {
         if what == EE_UNITS_EUM_DO_CONSTRUCT_COMPLEX {
             // the containers' parts are not yet initialized (units round 18: Rust-owned arrays)
             crate::units::rec::with_unit_mut(unit as usize as u64, |u| {

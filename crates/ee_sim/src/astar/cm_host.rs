@@ -56,7 +56,7 @@ pub fn area_create_safe(h: u64, points: &[EePoint]) {
 ///
 /// # Safety
 /// `h` a live area.
-pub unsafe fn area_create(h: u64, points: &[EePoint]) {
+pub fn area_create(h: u64, points: &[EePoint]) {
     area_create_safe(h, points);
 }
 

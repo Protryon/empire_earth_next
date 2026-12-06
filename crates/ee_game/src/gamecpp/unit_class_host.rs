@@ -85,7 +85,7 @@ unsafe fn change_level(upg: *mut UnitClassUpgrade, imp: i32, delta: i32) {
     let _ = (upg, imp, delta);
 }
 
-unsafe extern "C" fn improvement_host(
+unsafe fn improvement_host(
     ctx: *mut c_void,
     op: i32,
     index: u32,
@@ -161,7 +161,7 @@ thread_local! {
 /// `ee_units_uc_host` (was `EEUnitClass.cpp`).
 /// cbindgen:ignore
 #[allow(unused_variables)]
-pub unsafe extern "C" fn uc_host(
+pub unsafe fn uc_host(
     op: i32,
     cls: *mut c_void,
     unit: *mut c_void,
@@ -526,7 +526,7 @@ pub unsafe extern "C" fn uc_host(
 
 /// `ee_units_upgrade_call` (was `EEUnitClass.cpp`).
 /// cbindgen:ignore
-pub unsafe extern "C" fn upgrade_call(op: i32, upgrade: *mut c_void, arg: i32, value: *mut c_void) -> u64 {
+pub unsafe fn upgrade_call(op: i32, upgrade: *mut c_void, arg: i32, value: *mut c_void) -> u64 {
     use ee_sim::units::improvement::*;
     use ee_sim::units::upgrade_media::*;
     let upg = upgrade as *mut UnitClassUpgrade;

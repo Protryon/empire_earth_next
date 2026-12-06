@@ -125,7 +125,7 @@ impl SaveHost for CallbackHost<'_> {
         #[cfg(not(test))]
         if self.unit != 0 {
             // SAFETY: the live unit for this save or load
-            unsafe {
+            {
                 if let Some(r) = crate::units::cu_view::save_view(self.unit, op, index, io) {
                     return r;
                 }

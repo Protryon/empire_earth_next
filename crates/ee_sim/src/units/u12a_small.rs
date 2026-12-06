@@ -287,7 +287,7 @@ pub mod game {
     /// # Safety
     /// `unit` is a live `EEComplexUnit` or NULL as the body needs it, `a` live likewise; the simulation thread.
     #[allow(clippy::too_many_arguments)]
-    pub unsafe fn ee_units_cu_tiny(
+    pub fn ee_units_cu_tiny(
         what: i32,
         unit: *mut c_void,
         a: *const c_void,

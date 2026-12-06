@@ -1291,7 +1291,7 @@ impl LuaHost {
     #[inline(always)]
     fn ctx(&self) -> LuaCtx<'_> {
         // SAFETY: `self.host().l` is open and owned by `self`.
-        unsafe { LuaCtx::from_raw(self.host().l) }
+        LuaCtx::from_raw(self.host().l)
     }
 
     /// `GetMemory`: the memory table converted.

@@ -323,8 +323,7 @@ struct Game<'t> {
 
 fn name(tech: u8, key: i64) -> String {
     let mut b = [0u8; 256];
-    // SAFETY: a live buffer of its capacity
-    let n = unsafe { (crate::host::game().ee_units_order_log_host)(tech, key, b.as_mut_ptr(), b.len()) }.min(b.len());
+    let n = (crate::host::game().ee_units_order_log_host)(tech, key, &mut b).min(b.len());
     String::from_utf8_lossy(&b[..n]).into_owned()
 }
 
@@ -402,8 +401,7 @@ pub unsafe fn ee_units_order_log(player: u64, group: u64, ty: u8, record: *const
     if let Some(line) = line {
         let mut text = line.into_bytes();
         text.push(0);
-        // SAFETY: a NUL-ended line
-        unsafe { (crate::host::game().ee_units_order_log_host)(2, 0, text.as_mut_ptr(), text.len()) };
+        (crate::host::game().ee_units_order_log_host)(2, 0, &mut text);
     }
 }
 
