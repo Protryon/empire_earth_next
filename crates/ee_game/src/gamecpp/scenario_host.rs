@@ -1375,11 +1375,12 @@ pub(crate) unsafe extern "C" fn world_create(run: *mut c_void, op: u32, a: *cons
 /// cbindgen:ignore
 pub(crate) unsafe extern "C" fn world_y(ctx: *mut c_void, op: u32, a: *const i64) -> i64 {
     use ee_sim::scenario::effect_text::*;
-    let a = core::slice::from_raw_parts(a, 3);
-    let head = &mut *(ctx as *mut EeScenarioRunHead);
-    let eff = &*(head.ctx.effect as *const ee_sim::scenario::elements::EESMEffect);
+    let args = |n| core::slice::from_raw_parts(a, n);
+    let head = || &mut *(ctx as *mut EeScenarioRunHead);
+    let eff = |h: &EeScenarioRunHead| &*(h.ctx.effect as *const ee_sim::scenario::elements::EESMEffect);
     match op {
         EE_SCENARIO_WY_FLARE => {
+            let a = args(3);
             let pl = a[0] as usize;
             let ev = (pl + core::mem::offset_of!(ee_sim::world::heads::PlayerHead, events)) as *mut c_void;
             crate::gamecpp::player_hosts::ee_gamecpp_player_add_event(
@@ -1396,6 +1397,8 @@ pub(crate) unsafe extern "C" fn world_y(ctx: *mut c_void, op: u32, a: *const i64
             0
         }
         EE_SCENARIO_WY_SOUND_LOAD => {
+            let a = args(2);
+            let eff = eff(head());
             let mut path = b"Sounds\\".to_vec();
             path.extend_from_slice(&sme_sound_path());
             path.extend_from_slice(&wstr::bytes(&eff.mFileName as *const _ as P));
@@ -1411,6 +1414,8 @@ pub(crate) unsafe extern "C" fn world_y(ctx: *mut c_void, op: u32, a: *const i64
             0
         }
         EE_SCENARIO_WY_SECTION_APPEND => {
+            let a = args(1);
+            let eff = eff(head());
             let mgr = g_fields().mScenarioManager as *mut EeScenarioManagerLayout;
             let sec = ee_scenario_media_section(&mut (*mgr).mMediaStrings, a[0] as c_ulong) as *mut EeUWideStringObj;
             let mut text = wstr::bytes(sec as P);
@@ -1420,6 +1425,8 @@ pub(crate) unsafe extern "C" fn world_y(ctx: *mut c_void, op: u32, a: *const i64
             0
         }
         EE_SCENARIO_WY_MSG_TEXT => {
+            let a = args(1);
+            let head = head();
             let msg = &mut *(a[0] as usize as *mut ee_sim::scenario::elements::EESMDialogMessage);
             let mut text = wstr::bytes(&msg.mText as *const _ as P);
             text.extend_from_slice(&wstr::bytes(&head.text as *const _ as P));
@@ -1427,6 +1434,8 @@ pub(crate) unsafe extern "C" fn world_y(ctx: *mut c_void, op: u32, a: *const i64
             0
         }
         EE_SCENARIO_WY_MSG_SOUND => {
+            let a = args(1);
+            let eff = eff(head());
             let msg = &mut *(a[0] as usize as *mut ee_sim::scenario::elements::EESMDialogMessage);
             let mut text = sme_sound_path();
             text.extend_from_slice(&wstr::bytes(&eff.mFileName as *const _ as P));
@@ -1434,11 +1443,14 @@ pub(crate) unsafe extern "C" fn world_y(ctx: *mut c_void, op: u32, a: *const i64
             0
         }
         EE_SCENARIO_WY_CHAT_LOG => {
+            let a = args(1);
+            let head = head();
             let text = wstr::bytes(&head.text as *const _ as P);
             wstr::add_chat_line([0.0, 0.0, 0.0], b"", &text, a[0] as u32, 1);
             0
         }
         EE_SCENARIO_WY_CHAT_TEXT => {
+            let head = head();
             let text = wstr::bytes(&head.text as *const _ as P);
             SME_CHAT.with(|c| *c.borrow_mut() = text);
             0
@@ -1456,6 +1468,7 @@ pub(crate) unsafe extern "C" fn world_y(ctx: *mut c_void, op: u32, a: *const i64
         EE_SCENARIO_WY_CU_QUEUE_GARRISON => {
             #[cfg(not(test))]
             {
+                let head = head();
                 let cx = crate::gamecpp::records::un(head.ctx.unit as usize).mComplexUnit as usize as u64;
                 let empty: [*const c_void; 3] = [core::ptr::null(); 3];
                 let goal = sys::ee_units_goal_new_load(
