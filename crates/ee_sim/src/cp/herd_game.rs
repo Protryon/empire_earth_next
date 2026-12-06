@@ -61,15 +61,27 @@ unsafe fn world_op(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> Opt
         EE_CP_HERD_GAME_TIME => crate::world::WorldView::global(&t)
             .and_then(|w| w.physics().map(|_| w.game_time()))
             .map_or(-1, |g| g as i32 as i64),
-        EE_CP_HERD_CONTINENT_OF => {
-            let Some(r) = cm else { return Some(0) };
-            let (ux, uy) = crate::world::game_hooks::with_world(|w| {
-                w.units().get_by_handle(a).map_or((0i64, 0i64), |u| (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)))
+        EE_CP_HERD_CONTINENT_OF | EE_CP_HERD_PHYSICAL => {
+            if op == EE_CP_HERD_CONTINENT_OF && cm.is_none() {
+                return Some(0);
+            }
+            let (ux, uy, px, py) = crate::world::game_hooks::with_world(|w| {
+                w.units().get_by_handle(a).map_or((0i64, 0i64, 0.0f32, 0.0f32), |u| {
+                    let m = u.physical_model.location.m;
+                    (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY), m[0][3], m[1][3])
+                })
             });
-            if (ux as u32) < r.width && (uy as u32) < r.height {
-                i64::from(r.continent_id_at(ux as i32, uy as i32))
-            } else {
+            if op == EE_CP_HERD_PHYSICAL {
+                io.f[0] = px;
+                io.f[1] = py;
                 0
+            } else {
+                let r = cm.expect("checked above");
+                if (ux as u32) < r.width && (uy as u32) < r.height {
+                    i64::from(r.continent_id_at(ux as i32, uy as i32))
+                } else {
+                    0
+                }
             }
         }
         EE_CP_HERD_CONTINENT_AT => cm.map_or(0, |r| i64::from(r.continent_id_at(x as i32, y as i32))),
@@ -127,17 +139,6 @@ unsafe fn world_op(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> Opt
                     herd::ee_cp_herd_push(io.list, p.herd_handle(i) as i64, 0, 0, 0);
                 }
             }
-            0
-        }
-        EE_CP_HERD_PHYSICAL => {
-            let p = crate::world::game_hooks::with_world(|w| {
-                w.units().get_by_handle(a).map_or([0.0; 3], |u| {
-                    let m = u.physical_model.location.m;
-                    [m[0][3], m[1][3], m[2][3]]
-                })
-            });
-            io.f[0] = p[0];
-            io.f[1] = p[1];
             0
         }
         EE_CP_HERD_MAP_TILE => {

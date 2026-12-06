@@ -118,28 +118,28 @@ fn call(ctx: &EeCpPlaceCtx, op: i32, a: u64, b: u64, io: &mut EeCpPlaceIo) -> i6
     unsafe { pg::host_call(ctx, op, a, b, io) }
 }
 
-fn with_world_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
+fn world_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
     // SAFETY: simulation thread world read
     let t = unsafe { WorldRead::begin() };
     f(&t)
 }
 
 fn with_player_view<R>(player: u64, f: impl FnOnce(PlayerView<'_>) -> R) -> Option<R> {
-    with_world_read(|t| {
+    world_read(|t| {
         // SAFETY: `player` is 0 or a live player for this read
         unsafe { PlayerView::of(t, player) }.map(f)
     })
 }
 
 fn with_class_view<R>(class: u64, f: impl FnOnce(ClassView<'_>) -> R) -> Option<R> {
-    with_world_read(|t| {
+    world_read(|t| {
         // SAFETY: `class` is 0 or a live class for this read
         unsafe { ClassView::of(t, class) }.map(f)
     })
 }
 
 fn with_node_view<R>(node: u64, f: impl FnOnce(NodeView<'_>) -> R) -> Option<R> {
-    with_world_read(|t| {
+    world_read(|t| {
         // SAFETY: `node` is 0 or a live tech node for this read
         unsafe { NodeView::of(t, node) }.map(f)
     })
@@ -223,8 +223,8 @@ impl Cp {
     fn with_view<R>(&self, f: impl FnOnce(PlayerView<'_>) -> R) -> Option<R> {
         with_player_view(self.me(), f)
     }
-    fn with_world<R>(&self, f: impl FnOnce(WorldView<'_>) -> R) -> Option<R> {
-        with_world_read(|t| WorldView::global(t).map(f))
+    fn world_view<R>(&self, f: impl FnOnce(WorldView<'_>) -> R) -> Option<R> {
+        world_read(|t| WorldView::global(t).map(f))
     }
     fn first_unit(&self) -> u64 {
         self.with_view(|p| p.first_unit().map_or(0, |u| u.handle())).unwrap_or(0)
@@ -240,10 +240,10 @@ impl Cp {
     }
     fn now(&self) -> u32 {
         // gPhysics->mGameTime
-        self.with_world(|w| w.game_time()).unwrap_or(0) as u32
+        self.world_view(|w| w.game_time()).unwrap_or(0) as u32
     }
     fn loading(&self) -> bool {
-        self.with_world(|w| w.loading_saved_game()).unwrap_or(false)
+        self.world_view(|w| w.loading_saved_game()).unwrap_or(false)
     }
     fn is_epoch(&self, id: i64) -> bool {
         self.q(pg::EE_CP_PLAYER_IS_EPOCH, 0, 0, &[id]) != 0
@@ -361,7 +361,7 @@ impl Drop for Scope {
 
 fn unit_view<R>(unit: u64, f: impl FnOnce(UnitView<'_>) -> R) -> Option<R> {
     let id = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(unit))?;
-    with_world_read(|t| UnitView::of_id(t, id).map(f))
+    world_read(|t| UnitView::of_id(t, id).map(f))
 }
 
 fn class_of<R>(unit: u64, f: impl FnOnce(ClassView<'_>) -> R) -> Option<R> {
@@ -770,17 +770,16 @@ pub unsafe fn ee_cp_pl_units_swapped(player: u64, swaps: *const EeCpUnitSwap, co
     let units = cp.units_state();
     if !units.is_null() {
         let now = cp.now() as i32;
+        let resolved: Vec<(crate::ids::UnitId, crate::ids::UnitId)> = crate::world::game_hooks::with_world(|world| {
+            let units = world.units();
+            swaps
+                .iter()
+                .filter(|w| w.old != 0 && w.new != 0)
+                .filter_map(|w| Some((units.id_of_handle(w.old)?, units.id_of_handle(w.new)?)))
+                .collect()
+        });
         let t = unsafe { WorldRead::begin() };
-        for w in swaps {
-            if w.old == 0 || w.new == 0 {
-                continue;
-            }
-            let (Some(old_id), Some(new_id)) = crate::world::game_hooks::with_world(|world| {
-                let units = world.units();
-                (units.id_of_handle(w.old), units.id_of_handle(w.new))
-            }) else {
-                continue;
-            };
+        for (old_id, new_id) in resolved {
             let (Some(old), Some(new)) = (UnitView::of_id(&t, old_id), UnitView::of_id(&t, new_id)) else {
                 continue;
             };
@@ -864,7 +863,7 @@ pub fn ee_cp_pl_damage_taken(player: u64, attacker: i32, amount: i32, unit: u64)
     }
     // the attacker's player when it is another, not allied one
     let enemy = || {
-        cp.with_world(|w| {
+        cp.world_view(|w| {
             if attacker <= 0 || attacker as u64 >= w.num_players() {
                 return None;
             }
@@ -966,7 +965,7 @@ pub fn ee_cp_pl_pay(player: u64, tech: u64, unit_type: i32, fraction: f32) {
     let after = caps();
     let cost: [i32; 5] = std::array::from_fn(|r| before[r].wrapping_sub(after[r]));
     let made = with_node_view(tech, node_data_unit_class).unwrap_or(0);
-    let facts = with_world_read(|t| {
+    let facts = world_read(|t| {
         let class = if made > 0 { ClassView::by_index(t, made as usize) } else { None };
         class.map(|c| {
             let f = &c.unit_class().fields;
@@ -1666,7 +1665,7 @@ pub unsafe fn cp_state_block(
         }
         2 => {
             let mut c = StateCtx { file, primitive, zones: Vec::new(), x: 0, y: 0 };
-            let n = with_world_read(|t| WorldView::global(t).map_or(0, |w| w.num_players()) as u32);
+            let n = world_read(|t| WorldView::global(t).map_or(0, |w| w.num_players()) as u32);
             // SAFETY: the context lives for the call
             let mut sf = unsafe { super::file::SaveFile::new(std::ptr::from_mut(&mut c).cast(), state_op) };
             let running = world.cp_timers.running;
@@ -1688,7 +1687,7 @@ pub unsafe fn cp_state_block(
 
 /// `gWorld.mPlayers[id]`'s `mComputerPlayer` (0: none or past the players; was EEComputerPlayer.cpp's)
 fn computer_player_at(id: u32) -> u64 {
-    with_world_read(|t| {
+    world_read(|t| {
         crate::world::WorldView::global(t)
             .filter(|w| u64::from(id) < w.num_players())
             .and_then(|w| w.player(id as usize))
@@ -1829,9 +1828,9 @@ pub(crate) fn favorite_screen(ctx: &EeCpPlaceCtx, class: u64, domain_kind: i32, 
         Some((!obsolete && !scen, first))
     };
     let Some((true, first)) = node_live(technology) else { return false };
-    let Some(builder_tech) = with_world_read(|t| {
-        (first >= 0).then(|| ClassView::by_index(t, first as usize)).flatten().map(|b| b.technology())
-    }) else {
+    let Some(builder_tech) =
+        world_read(|t| (first >= 0).then(|| ClassView::by_index(t, first as usize)).flatten().map(|b| b.technology()))
+    else {
         return false;
     };
     let Some((builder_live, _)) = node_live(builder_tech) else { return false };
@@ -1873,7 +1872,7 @@ pub fn ee_cp_pl_hero_count(player: u64, by_class: bool, requests: bool) -> i32 {
     let own = cp.own_units();
     let unit_ids: Vec<crate::ids::UnitId> =
         crate::world::game_hooks::with_world(|w| own.into_iter().filter_map(|u| w.units().id_of_handle(u)).collect());
-    with_world_read(|t| {
+    world_read(|t| {
         let hero = |class: i64| {
             class > 0 && ClassView::by_index(t, class as usize).is_some_and(|c| c.ai_kind() as u32 == ops::AI_KIND_HERO)
         };

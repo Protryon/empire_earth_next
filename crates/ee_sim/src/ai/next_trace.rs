@@ -689,12 +689,18 @@ pub unsafe fn out_of_synch_dump() -> Vec<u8> {
                     line.push_str(&format!(" town={x},{y}"));
                 }
                 line.push_str(&format!(" danger={} rc=", host(EE_AI_NEXT_HOST_DANGER_COUNT, cp, 0, 0, 0)));
-                for k in 0..rc_count(cp) {
-                    let (unit, active, units) = rc(cp, k);
-                    let id = crate::world::game_hooks::with_world(|w| {
-                        w.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID)
-                    });
-                    line.push_str(&format!("{}{id}:{}:{}", if k > 0 { "," } else { "" }, active as i32, units.len()));
+                let rcs: Vec<(u64, bool, usize)> = (0..rc_count(cp))
+                    .map(|k| {
+                        let (unit, active, units) = rc(cp, k);
+                        (unit, active, units.len())
+                    })
+                    .collect();
+                let ids: Vec<u32> = crate::world::game_hooks::with_world(|w| {
+                    let units = w.units();
+                    rcs.iter().map(|&(unit, _, _)| units.get_by_handle(unit).map_or(0, |u| u.rts.mUnitID)).collect()
+                });
+                for (k, (&(_, active, len), id)) in rcs.iter().zip(ids).enumerate() {
+                    line.push_str(&format!("{}{id}:{}:{}", if k > 0 { "," } else { "" }, active as i32, len));
                 }
                 // SAFETY: the live computer player's record
                 let started = unsafe { (*crate::cp::fields::fields_of(cp as u64)).mIsStarted };

@@ -64,14 +64,37 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
             }
             // IsHuman: an EEHumanPlayer's mHumanPlayer is itself
             EE_AI_UNITS_HOST_IS_HUMAN => i64::from(!(*objects_of(a as u64)).mHumanPlayer.is_null()),
-            EE_AI_UNITS_HOST_GATHER_GOAL => {
-                let goal = crate::world::game_hooks::with_world(|w| {
-                    w.units().get_by_handle(a as u64).map_or(0usize, |u| u.complex.mGoalState as usize)
+            EE_AI_UNITS_HOST_GATHER_GOAL | EE_AI_UNITS_HOST_MOVES | EE_AI_UNITS_HOST_GATE_WALL => {
+                let (uid, goal) = crate::world::game_hooks::with_world(|w| {
+                    let units = w.units();
+                    let uid = units.id_of_handle(a as u64);
+                    let goal = units.get_by_handle(a as u64).map_or(0usize, |u| u.complex.mGoalState as usize);
+                    (uid, goal)
                 });
-                if goal != 0 && crate::units::goal_obj::goal_kind_at(goal) == GOAL_GATHER {
-                    goal as i64
-                } else {
-                    0
+                match op {
+                    EE_AI_UNITS_HOST_GATHER_GOAL => {
+                        if goal != 0 && crate::units::goal_obj::goal_kind_at(goal) == GOAL_GATHER {
+                            goal as i64
+                        } else {
+                            0
+                        }
+                    }
+                    EE_AI_UNITS_HOST_MOVES => {
+                        let Some(uid) = uid else { return Some(0) };
+                        let t = WorldRead::begin();
+                        let class = UnitView::of_id(&t, uid).and_then(|u| u.class());
+                        i64::from(class.is_some_and(|k| !is_building(&k) && k.unit_class().fields.mMaxVelocity > 0.0))
+                    }
+                    EE_AI_UNITS_HOST_GATE_WALL => {
+                        let Some(uid) = uid else { return Some(0) };
+                        let t = WorldRead::begin();
+                        let Some(u) = UnitView::of_id(&t, uid) else { return Some(0) };
+                        let wall = u.class().is_some_and(|k| k.wall());
+                        let mine = u.player().is_some_and(|p| p.handle() == me as u64);
+                        let built = u.complex_unit().is_some_and(|x| x.is_built());
+                        i64::from(wall && u.hit_points() > 0 && mine && built)
+                    }
+                    _ => unreachable!(),
                 }
             }
             EE_AI_UNITS_HOST_GATHER_RESOURCE => crate::units::goal_obj::ee_units_goal_call(
@@ -216,27 +239,6 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
                     true,
                 );
                 0
-            }
-            // the unit's class is no building and moves (EEUnitClass::GetMaxVelocity() > 0)
-            EE_AI_UNITS_HOST_MOVES => {
-                let Some(uid) = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(a as u64)) else {
-                    return Some(0);
-                };
-                let t = WorldRead::begin();
-                let class = UnitView::of_id(&t, uid).and_then(|u| u.class());
-                i64::from(class.is_some_and(|k| !is_building(&k) && k.unit_class().fields.mMaxVelocity > 0.0))
-            }
-            // a living piece of the player's finished wall
-            EE_AI_UNITS_HOST_GATE_WALL => {
-                let Some(uid) = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(a as u64)) else {
-                    return Some(0);
-                };
-                let t = WorldRead::begin();
-                let Some(u) = UnitView::of_id(&t, uid) else { return Some(0) };
-                let wall = u.class().is_some_and(|k| k.wall());
-                let mine = u.player().is_some_and(|p| p.handle() == me as u64);
-                let built = u.complex_unit().is_some_and(|x| x.is_built());
-                i64::from(wall && u.hit_points() > 0 && mine && built)
             }
             // gWorld.mMap != NULL && its terrain mesh's GetIsSpaceMap() (the computer player's host)
             EE_AI_UNITS_HOST_T_SPACE => {

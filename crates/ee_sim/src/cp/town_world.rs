@@ -47,10 +47,21 @@ pub(crate) mod game {
     use crate::world::{UnitView, WorldRead, WorldView};
 
     /// The town `town`'s record via `AreaTable`.
-    fn with_world<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
+    fn world_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
         // SAFETY: simulation thread read
         let t = unsafe { WorldRead::begin() };
         f(&t)
+    }
+
+    fn unit_info(unit: u64) -> Option<(crate::ids::UnitId, bool)> {
+        crate::world::game_hooks::with_world(|w| {
+            let units = w.units();
+            let id = units.id_of_handle(unit)?;
+            let complex = units
+                .get_by_handle(unit)
+                .is_some_and(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT);
+            Some((id, complex))
+        })
     }
 
     fn fields(town: u64) -> *mut EeTownFields {
@@ -74,11 +85,10 @@ pub(crate) mod game {
         unsafe { (*fields(town)).mPatrolGroup = group };
     }
 
-    /// Unit `unit`'s `GetTechTreeNode()`'s `mData->mKind` (its owner's tree's node of its class's technology; -1: no
+    /// Unit `id`'s `GetTechTreeNode()`'s `mData->mKind` (its owner's tree's node of its class's technology; -1: no
     /// node).
-    fn node_kind(unit: u64) -> i64 {
-        let Some(id) = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(unit)) else { return -1 };
-        let Some((player, technology)) = with_world(|t| {
+    fn node_kind(id: crate::ids::UnitId) -> i64 {
+        let Some((player, technology)) = world_read(|t| {
             let u = UnitView::of_id(t, id)?;
             Some((u.player().map_or(0, |p| p.handle()), u.class().map_or(0, |c| c.technology())))
         }) else {
@@ -98,12 +108,7 @@ pub(crate) mod game {
     }
 
     /// Unit `unit`'s `FindAreaTile(true, 1)` (the virtual: EEComplexUnit's for a complex unit, else EEUnit's).
-    fn area_tile(unit: u64) -> (i32, i32) {
-        let complex = crate::world::game_hooks::with_world(|w| {
-            w.units()
-                .get_by_handle(unit)
-                .is_some_and(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
-        });
+    fn area_tile(unit: u64, complex: bool) -> (i32, i32) {
         let what = if complex {
             crate::units::cu_world::EE_UNITS_CU_DO_FIND_AREA_TILE
         } else {
@@ -121,10 +126,9 @@ pub(crate) mod game {
         (v as i32 as i32, (v >> 32) as i32 as i32)
     }
 
-    /// Unit `unit`'s owner has a human player (`mPlayer->mHumanPlayer != NULL`).
-    fn human_owner(unit: u64) -> bool {
-        let Some(id) = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(unit)) else { return false };
-        with_world(|t| {
+    /// Unit `id`'s owner has a human player (`mPlayer->mHumanPlayer != NULL`).
+    fn human_owner(id: crate::ids::UnitId) -> bool {
+        world_read(|t| {
             UnitView::of_id(t, id).and_then(|u| u.player()).is_some_and(|p| !p.player().objects.mHumanPlayer.is_null())
         })
     }
@@ -136,10 +140,10 @@ pub(crate) mod game {
     pub(crate) unsafe fn town_op(town: u64, op: i32, a: u64, io: &mut TownIo) -> Option<i64> {
         Some(match op {
             town::EE_CP_TOWN_UNIT => {
-                let kind = node_kind(a);
-                let (x, y) = area_tile(a);
-                let id = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(a))?;
-                let (influence, is_wall, unit_type, player) = with_world(|t| {
+                let (id, complex) = unit_info(a)?;
+                let kind = node_kind(id);
+                let (x, y) = area_tile(a, complex);
+                let (influence, is_wall, unit_type, player) = world_read(|t| {
                     let u = UnitView::of_id(t, id)?;
                     let c = u.class()?;
                     Some((
@@ -181,7 +185,7 @@ pub(crate) mod game {
             town::EE_CP_TOWN_SET_PATROL => {
                 // the patrol group's points (`io.v[0]`, `io.v[1]`: `U2DPoint<long>`s) for the owner
                 let player = town_player(town);
-                let id = with_world(|t| {
+                let id = world_read(|t| {
                     // SAFETY: the town's live owner
                     unsafe { crate::world::PlayerView::of(t, player) }.map_or(0, |p| p.id())
                 });
@@ -198,7 +202,7 @@ pub(crate) mod game {
                 game_set_points(patrol(town) as usize as u64, &pairs, id);
                 0
             }
-            town::EE_CP_TOWN_FLAGS => with_world(|t| {
+            town::EE_CP_TOWN_FLAGS => world_read(|t| {
                 WorldView::global(t).map_or(0, |w| i64::from(w.loading_saved_game()) | i64::from(w.clearing()) << 1)
             }),
             town::EE_CP_TOWN_DROP_PATROL => {
@@ -215,8 +219,8 @@ pub(crate) mod game {
 
     /// `IsTownUnit`: a town's building (`town_unit_kind`) whose area tile is on the map and on a land continent.
     fn is_town_unit(unit: u64) -> bool {
-        let Some(id) = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(unit)) else { return false };
-        let facts = with_world(|t| {
+        let Some((id, complex)) = unit_info(unit) else { return false };
+        let facts = world_read(|t| {
             UnitView::of_id(t, id).and_then(|u| {
                 let c = u.class()?;
                 let f = &c.unit_class().fields;
@@ -231,10 +235,10 @@ pub(crate) mod game {
             })
         });
         let Some(facts) = facts else { return false };
-        if !town_unit_kind(&facts, || human_owner(unit)) {
+        if !town_unit_kind(&facts, || human_owner(id)) {
             return false;
         }
-        let (x, y) = area_tile(unit);
+        let (x, y) = area_tile(unit, complex);
         let Some(r) = crate::astar::world_view::cm() else { return false };
         // gMapWidth, gMapHeight: the continent manager's record's
         if !((x as u32) < r.width && (y as u32) < r.height) {
@@ -270,7 +274,7 @@ pub(crate) mod game {
             if !patrol(town).is_null() {
                 break;
             }
-            let Some(found): Option<Vec<u64>> = with_world(|t| {
+            let Some(found): Option<Vec<u64>> = world_read(|t| {
                 let tile = WorldView::global(t).and_then(|w| w.map()).and_then(|m| m.tile(x, y))?;
                 Some(
                     tile.units()
