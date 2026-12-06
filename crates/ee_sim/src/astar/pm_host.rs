@@ -39,8 +39,8 @@ fn token() -> WorldRead {
 }
 
 fn unit<'t>(t: &'t WorldRead, h: u64) -> Option<UnitView<'t>> {
-    // SAFETY: the host's unit handles are live `EEComplexUnit*`s
-    unsafe { UnitView::of(t, h) }
+    let id = crate::world::unit::with_units(|units| units.id_of_handle(h))?;
+    UnitView::of_id(t, id)
 }
 
 fn cm_table(t: EeAStarCmTable) -> &'static [u64] {
@@ -492,7 +492,7 @@ fn unit_path_op(op: i32, io: &mut EePathIo, raw: &mut dyn FnMut(i32, &mut EePath
             // FinishGraphPath's unit part: an auto-waypoint location goal's tile, the path dropped
             let (from, goal, on_tile) = {
                 let t = token();
-                let u = unsafe { UnitView::of(&t, h) }?;
+                let u = unit(&t, h)?;
                 (u.tile_xy(), auto_waypoint(&u), u.tile().is_some())
             };
             let Some(at) = goal.filter(|_| on_tile) else { return Some(0) };
@@ -505,7 +505,7 @@ fn unit_path_op(op: i32, io: &mut EePathIo, raw: &mut dyn FnMut(i32, &mut EePath
         }
         EE_PATH_UNIT_GOAL_TILE => {
             let t = token();
-            let Some(at) = auto_waypoint(&unsafe { UnitView::of(&t, h) }?) else { return Some(0) };
+            let Some(at) = auto_waypoint(&unit(&t, h)?) else { return Some(0) };
             // (long) of the floats: truncated
             io.i[0] = i64::from(at[0] as i32);
             io.i[1] = i64::from(at[1] as i32);
@@ -515,7 +515,7 @@ fn unit_path_op(op: i32, io: &mut EePathIo, raw: &mut dyn FnMut(i32, &mut EePath
             // RequestPendingPath's unit part: the path dropped; a graph search unless an auto-waypoint location goal
             unsafe { waypoints::drop_path(h) };
             let t = token();
-            let u = unsafe { UnitView::of(&t, h) }?;
+            let u = unit(&t, h)?;
             let graph = u.goal_handle() != 0 && auto_waypoint(&u).is_none();
             let (x, y) = u.tile_xy();
             io.i[0] = x;
@@ -530,12 +530,12 @@ fn unit_path_op(op: i32, io: &mut EePathIo, raw: &mut dyn FnMut(i32, &mut EePath
             unsafe { crate::astar::pm_apply::request_unit_paths(io.h[1], io.h[2], ids, io.h[3]) };
             Some(0)
         }
-        EE_PATH_UNIT_COUNT_REQUEST => Some(unsafe { crate::astar::pm_apply::count_request(h) }),
+        EE_PATH_UNIT_COUNT_REQUEST => Some(crate::astar::pm_apply::count_request(h)),
         crate::astar::pm_bounded::EE_PATH_UNIT_PATH_DONE => {
-            unsafe { crate::astar::pm_apply::path_done(h) };
+            crate::astar::pm_apply::path_done(h);
             Some(0)
         }
-        crate::astar::pm_capture::EE_PATH_UNIT_CAPTURE => Some(unsafe { crate::astar::pm_apply::capture_facts(h, io) }),
+        crate::astar::pm_capture::EE_PATH_UNIT_CAPTURE => Some(crate::astar::pm_apply::capture_facts(h, io)),
         EE_PATH_CLAMP => {
             // (on the map h1 when i2, else the world's)
             let (x, y) = clamp_tile(raw, if io.i[2] != 0 { io.h[1] } else { 0 }, io.i[0], io.i[1]);
@@ -545,10 +545,10 @@ fn unit_path_op(op: i32, io: &mut EePathIo, raw: &mut dyn FnMut(i32, &mut EePath
         }
         crate::astar::graph_search::EE_PATH_GRAPH_TERRAIN_FLAGS => {
             // SetFlags: the unit class's GetTerrainFlags into the goal's flags (its player kept)
-            let class = {
-                let t = token();
-                unsafe { UnitView::of(&t, h) }?.class()?.handle()
-            };
+            let class = crate::world::unit::with_units(|units| {
+                let cls = units.get_by_handle(h)?.unit.mUnitClass as usize as u64;
+                (cls != 0).then_some(cls)
+            })?;
             let goal = unsafe { &mut *(io.h[1] as *mut crate::astar::graph_search::EeAStarGraphGoalRec) };
             goal.path_flags = crate::units::gather_spot::class_terrain_flags(class, h);
             Some(0)

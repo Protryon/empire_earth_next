@@ -90,7 +90,13 @@ mod game {
     use crate::astar::cm_capture::Query;
     use crate::astar::cm_queries::are_connected;
     use crate::astar::world_view::cm;
+    use crate::world::unit::with_units;
     use crate::world::{UnitView, WorldRead};
+
+    fn unit_view<'t>(t: &'t WorldRead, unit: u64) -> Option<UnitView<'t>> {
+        let id = with_units(|units| units.id_of_handle(unit))?;
+        UnitView::of_id(t, id)
+    }
 
     fn token() -> WorldRead {
         // SAFETY: the simulation thread's reads of the live world
@@ -153,10 +159,9 @@ mod game {
             unsafe { (crate::host::game().ee_astar_cm_unit_host)(1, self.complex) as u16 }
         }
         fn region_of_complex(&mut self, kind: i32) -> u16 {
-            let t = token();
-            // SAFETY: a live complex unit
-            let (x, y) = unsafe { UnitView::of(&t, self.complex) }.map_or((0, 0), |u| u.tile_xy());
-            region(x as i32, y as i32, kind)
+            let (x, y) =
+                with_units(|units| units.get_by_handle(self.complex).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY)));
+            region(x, y, kind)
         }
         fn region_at(&mut self, x: i32, y: i32, kind: i32) -> u16 {
             region(x, y, kind)
@@ -173,8 +178,7 @@ mod game {
     /// `unit` a live unit.
     pub unsafe fn can_get_to_unit(unit: u64, x: i32, y: i32) -> bool {
         let t = token();
-        // SAFETY: the caller's contract
-        let u = unsafe { UnitView::of(&t, unit) }.expect("a live unit");
+        let u = unit_view(&t, unit).expect("a live unit");
         let q = Query::new(6);
         q.i(u.id() as i64);
         q.i(x as i64);
@@ -216,28 +220,22 @@ mod game {
     /// `unit` a live complex unit.
     pub unsafe fn update_wall_unit(unit: u64, now: bool) {
         let q = Query::new(24);
-        let id = {
-            let t = token();
-            // SAFETY: the caller's contract
-            unsafe { UnitView::of(&t, unit) }.map_or(-1, |u| u.id() as i64)
-        };
+        let id = with_units(|units| units.get_by_handle(unit).map_or(-1, |u| i64::from(u.rts.mUnitID)));
         q.i(id);
         q.i(now as i64);
-        // SAFETY: the caller's contract
-        unsafe { update_wall(unit, now) };
+        update_wall(unit, now);
         if q.on() {
             // SAFETY: the registered live record
             crate::astar::cm_queries::cntq_state(unsafe { &*crate::astar::world_view::cm_ptr() });
         }
     }
 
-    unsafe fn update_wall(unit: u64, now: bool) {
+    fn update_wall(unit: u64, now: bool) {
         let Some(r) = cm() else { return };
         let (has_map, foundation, blocks, category) = {
             let t = token();
             let map = crate::world::WorldView::global(&t).and_then(|w| w.map()).is_some();
-            // SAFETY: the caller's contract
-            let u = unsafe { UnitView::of(&t, unit) }.expect("a live unit");
+            let u = unit_view(&t, unit).expect("a live unit");
             let foundation = u.is_complex() && crate::world_field!(u.complex(), mIsFoundation);
             let c = u.class();
             (map, foundation, c.is_some_and(|c| c.blocks_tile()), c.map_or(0, |c| c.category()))
@@ -264,8 +262,7 @@ mod game {
     /// `unit` 0 or a live unit; the continents live areas (or 0).
     pub unsafe fn connected_for_unit(unit: u64, first: u64, second: u64) -> bool {
         let t = token();
-        // SAFETY: the caller's contract
-        let u = unsafe { UnitView::of(&t, unit) };
+        let u = unit_view(&t, unit);
         let q = Query::new(13);
         q.i(u.map_or(-1, |u| u.id() as i64));
         q.area(first);

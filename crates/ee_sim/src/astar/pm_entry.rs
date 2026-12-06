@@ -76,16 +76,11 @@ mod game {
     use super::*;
     use crate::astar::pm::with_manager;
     use crate::astar::pm_capture::{capture_close, capture_open, capture_word};
-    use crate::world::{UnitView, WorldRead};
+    use crate::world::unit::with_units;
 
     /// `EEPathCaptureUnitID`: the unit's id, 0xffffffff for none.
-    ///
-    /// # Safety
-    /// `unit` 0 or a live unit.
-    unsafe fn unit_id(unit: u64) -> u32 {
-        // SAFETY: the simulation thread holds the world; the caller's contract
-        let t = unsafe { WorldRead::begin() };
-        unsafe { UnitView::of(&t, unit) }.map_or(0xffff_ffff, |u| u.id())
+    fn unit_id(unit: u64) -> u32 {
+        with_units(|units| units.get_by_handle(unit).map_or(0xffff_ffff, |u| u.rts.mUnitID))
     }
 
     fn put(words: &[u32]) {
@@ -114,7 +109,7 @@ mod game {
         let capture = capture_open(3);
         if capture {
             // SAFETY: the caller's contract
-            put(&find_path_inputs(unsafe { unit_id(unit) }, from, to, b, kind, revs, modifier != 0, visited));
+            put(&find_path_inputs(unit_id(unit), from, to, b, kind, revs, modifier != 0, visited));
         }
         let mut path: Vec<EePoint> = Vec::new();
         let mut seen: Vec<EePoint> = Vec::new();
@@ -183,7 +178,7 @@ mod game {
         let capture = capture_open(4);
         if capture {
             // SAFETY: the caller's contract
-            put(&bounded_inputs(unsafe { unit_id(unit) }, kind, from, to, margin));
+            put(&bounded_inputs(unit_id(unit), kind, from, to, margin));
         }
         let (reached, path) = with_manager(|_, host| {
             crate::astar::pm_bounded::find_bounded_path(host, unit, map, i64::from(kind), from, to, margin)
