@@ -65,9 +65,7 @@ pub(crate) fn comp_op(k: K, b: isize, c: isize, d: isize) -> Option<isize> {
         // a background grabber `b`'s methods: its Rust grabber's (`BackgroundGrabber::mRust`, after its image and
         // debug window)
         K::GSizeChanged | K::GPrePaint | K::GPaint | K::GClear | K::GInvalidate | K::GNeedDrawBG | K::GTranslucent => {
-            use crate::grabobj::{ee_won_grab_call, EeWonGrabCall as Gc};
-            // SAFETY: `b` a live grabber (the ops' contract): its third pointer member
-            let g = unsafe { member(b, 2 * std::mem::size_of::<usize>()) } as *const crate::grabobj::EeWonGrabber;
+            use crate::grabobj::{game_grab_call, EeWonGrabCall as Gc};
             let (call, x, y) = match k {
                 K::GSizeChanged => (Gc::SizeChanged, c, 0),
                 K::GPrePaint => (Gc::PrePaint, c, d),
@@ -77,8 +75,7 @@ pub(crate) fn comp_op(k: K, b: isize, c: isize, d: isize) -> Option<isize> {
                 K::GNeedDrawBG => (Gc::NeedDrawBG, 0, 0),
                 _ => (Gc::SetTranslucentColor, c, d),
             };
-            // SAFETY: the grabber's live Rust grabber
-            let r = ee_won_grab_call(g, call, x, y);
+            let r = game_grab_call(b, call, x, y);
             if k == K::GNeedDrawBG {
                 isize::from(r != 0)
             } else {
