@@ -27,7 +27,7 @@ use crate::ipobj::{ee_won_ipaddr_free, EeWonIpAddr};
 use crate::opobj::{EeWonAsyncOp, EeWonCompletion, HeldRef};
 use crate::qsock::{EeWonQueueSocket, QueueSocketHost};
 use crate::servconn::{
-    ee_won_servconn_connect_callback, ee_won_servconn_keep_alive_callback, EeWonServerConn, EeWonServerConnHooks,
+    ee_won_servconn_connect_callback, ee_won_servconn_keep_alive_callback, EeWonServerConn, ServerConnHost,
 };
 use crate::sockobj::{EeWonAsyncSocket, EeWonAsyncSocketHooks};
 use crate::sockop::{EeWonSocketOp, EeWonSocketOpBaseHooks};
@@ -448,12 +448,6 @@ pub(crate) unsafe extern "C" fn n_op_force_finish(o: *mut c_void, s: c_long) {
         x.force_finish(s as Status);
     }
 }
-unsafe extern "C" fn n_socket_close(s: *mut c_void) {
-    if let Some(x) = socket(s) {
-        x.close();
-    }
-}
-
 // ---- the queue socket's completions and objects
 
 /// `QueueOpFastCompletion`s alive: (the C++ completion, its original completion)
@@ -1429,101 +1423,131 @@ pub unsafe fn ee_won_servconn_connect_op_new(conn: *mut c_void, address: *const 
     let addr = Box::new(unsafe { (*address).clone() });
     new_host_op(crate::hostop::EeWonHostOp::boxed(ServConnConnect { conn: crate::hostop::HostObj::of(conn), addr }))
 }
-unsafe extern "C" fn n_route_connect(conn: *mut c_void, o: *mut c_void) {
-    // SAFETY: a live op; it takes the completion's reference
-    unsafe { n_op_set_completion(o, conn_completion(conn, false)) };
-}
-unsafe extern "C" fn n_new_keep_alive(conn: *mut c_void) -> *mut c_void {
-    // SAFETY: the table's contract
-    let t = core().and_then(|c| c.new_op).map_or(null_mut(), |h| unsafe { h() });
-    // SAFETY: the new op takes the completion's reference
-    unsafe { n_op_set_completion(t, conn_completion(conn, true)) };
-    t
-}
-unsafe extern "C" fn n_start_messages(conn: *mut c_void) {
-    let Some(q) = queue(conn) else { return };
-    let held = hold(conn);
-    // `StaticMsgCallback`: a received message to the virtual MsgCallback
-    q.set_repeat_completion(completion(move |o| {
-        let _param = hold(held.get());
-        let _op = hold(o);
-        if op(o).map_or(WS_NONE, EeWonAsyncOp::status) != WS_SUCCESS {
-            return;
+pub struct NativeServerConnHost;
+
+impl ServerConnHost for NativeServerConnHost {
+    fn add_ref(&self, o: usize) {
+        ref_add(o as *mut c_void);
+    }
+    fn release(&self, o: usize) {
+        ref_release(o as *mut c_void);
+    }
+    fn op_status(&self, o: usize) -> Status {
+        op(o as *mut c_void).map_or(WS_NONE, EeWonAsyncOp::status)
+    }
+    fn op_killed(&self, o: usize) -> bool {
+        op(o as *mut c_void).is_some_and(EeWonAsyncOp::killed)
+    }
+    fn op_kill(&self, o: usize) {
+        if let Some(x) = op(o as *mut c_void) {
+            x.kill(true);
         }
-        let so = socket_op(o);
-        // SAFETY: the op's live Rust object; the message is held for the call (`GetMsg()`'s temporary)
-        let message =
-            hold(if so.is_null() { null_mut() } else { unsafe { crate::sockops::ee_won_socketop_message(so) } });
-        if let Some(h) = servconn_cpp().and_then(|c| c.msg_callback) {
-            // SAFETY: the table's contract
-            unsafe { h(held.get(), message.get()) };
-        } else if let Some(r) = crate::routecpp::route_conn_of(held.get()) {
-            // the virtual MsgCallback: RoutingConnection's, the game's one override (the base's is empty)
-            // SAFETY: the held message's buffer
-            let b = unsafe { n_bytes_of(message.get()) };
-            if !b.is_null() {
-                // SAFETY: the buffer's bytes, alive while the message is held
-                let (data, len) = unsafe { (ee_won_bytes_data(b), ee_won_bytes_length(b) as usize) };
-                // SAFETY: as above
-                r.msg_callback(if data.is_null() || len == 0 {
-                    &[]
-                } else {
-                    unsafe { std::slice::from_raw_parts(data, len) }
-                });
+    }
+    fn op_set_completion(&self, o: usize, c: usize) {
+        if let Some(x) = op(o as *mut c_void) {
+            // SAFETY: a live completion or null; the op takes its own reference
+            unsafe { x.set_completion(c as *mut c_void) };
+        }
+    }
+    fn op_run_async(&self, o: usize, t: c_long) {
+        if let Some(x) = op(o as *mut c_void) {
+            x.run(1, t as u32);
+        }
+    }
+    fn op_run_block(&self, o: usize, timeout: u32) {
+        // SAFETY: the op
+        unsafe { n_op_run_block(o as *mut c_void, timeout) };
+    }
+    fn complete(&self, c: usize, o: usize) {
+        // SAFETY: the completion and op
+        unsafe { n_completion_call(c as *mut c_void, o as *mut c_void) };
+    }
+    fn new_peer_auth(&self, conn: usize, address: usize, context: usize, auth: i32) -> usize {
+        // SAFETY: the connection and address
+        unsafe { n_new_peer_auth(conn as *mut c_void, address as *const c_void, context as *mut c_void, auth) as usize }
+    }
+    fn route_connect(&self, conn: usize, o: usize) {
+        // SAFETY: a live op; it takes the completion's reference
+        unsafe { n_op_set_completion(o as *mut c_void, conn_completion(conn as *mut c_void, false)) };
+    }
+    fn new_keep_alive(&self, conn: usize) -> usize {
+        // SAFETY: the table's contract
+        let t = core().and_then(|c| c.new_op).map_or(null_mut(), |h| unsafe { h() });
+        // SAFETY: the new op takes the completion's reference
+        unsafe { n_op_set_completion(t, conn_completion(conn as *mut c_void, true)) };
+        t as usize
+    }
+    fn start_messages(&self, conn: usize) {
+        let conn = conn as *mut c_void;
+        let Some(q) = queue(conn) else { return };
+        let held = hold(conn);
+        // `StaticMsgCallback`: a received message to the virtual MsgCallback
+        q.set_repeat_completion(completion(move |o| {
+            let _param = hold(held.get());
+            let _op = hold(o);
+            if op(o).map_or(WS_NONE, EeWonAsyncOp::status) != WS_SUCCESS {
+                return;
             }
+            let so = socket_op(o);
+            // SAFETY: the op's live Rust object; the message is held for the call (`GetMsg()`'s temporary)
+            let message =
+                hold(if so.is_null() { null_mut() } else { unsafe { crate::sockops::ee_won_socketop_message(so) } });
+            if let Some(h) = servconn_cpp().and_then(|c| c.msg_callback) {
+                // SAFETY: the table's contract
+                unsafe { h(held.get(), message.get()) };
+            } else if let Some(r) = crate::routecpp::route_conn_of(held.get()) {
+                // the virtual MsgCallback: RoutingConnection's, the game's one override (the base's is empty)
+                // SAFETY: the held message's buffer
+                let b = unsafe { n_bytes_of(message.get()) };
+                if !b.is_null() {
+                    // SAFETY: the buffer's bytes, alive while the message is held
+                    let (data, len) = unsafe { (ee_won_bytes_data(b), ee_won_bytes_length(b) as usize) };
+                    // SAFETY: as above
+                    r.msg_callback(if data.is_null() || len == 0 {
+                        &[]
+                    } else {
+                        unsafe { std::slice::from_raw_parts(data, len) }
+                    });
+                }
+            }
+        }));
+        q.set_repeat_op(new_socket_op(EeWonCoreSocketOp::RecvMsg, null_mut(), null_mut(), std::ptr::null(), 0));
+    }
+    fn stop_messages(&self, conn: usize) {
+        if let Some(q) = queue(conn as *mut c_void) {
+            q.set_repeat_completion(null_mut());
         }
-    }));
-    q.set_repeat_op(new_socket_op(EeWonCoreSocketOp::RecvMsg, null_mut(), null_mut(), std::ptr::null(), 0));
-}
-unsafe extern "C" fn n_stop_messages(conn: *mut c_void) {
-    if let Some(q) = queue(conn) {
-        q.set_repeat_completion(null_mut());
     }
-}
-unsafe extern "C" fn n_queue_message(conn: *mut c_void, bytes: *const u8, length: usize) {
-    // SAFETY: the caller's bytes; a new buffer with one reference (`ByteBufferPtr aMsg`)
-    let b = unsafe { n_bytes_adopt(ee_won_bytes_copy(bytes, length as _)) };
-    if let Some(q) = queue(conn) {
-        q.queue_op(new_socket_op(EeWonCoreSocketOp::SendMsg, null_mut(), b, std::ptr::null(), 0), -1);
+    fn queue_message(&self, conn: usize, bytes: &[u8]) {
+        // SAFETY: the caller's bytes; a new buffer with one reference (`ByteBufferPtr aMsg`)
+        let b = unsafe { n_bytes_adopt(ee_won_bytes_copy(bytes.as_ptr(), bytes.len() as _)) };
+        if let Some(q) = queue(conn as *mut c_void) {
+            q.queue_op(new_socket_op(EeWonCoreSocketOp::SendMsg, null_mut(), b, std::ptr::null(), 0), -1);
+        }
+        ref_release(b);
     }
-    ref_release(b);
-}
-unsafe extern "C" fn n_length_field_size(conn: *mut c_void) -> u8 {
-    socket(conn).map_or(0, EeWonAsyncSocket::length_field_size)
-}
-unsafe extern "C" fn n_queue_close_hook(conn: *mut c_void) {
-    if let Some(q) = queue(conn) {
-        q.close_hook();
+    fn close(&self, conn: usize) {
+        if let Some(x) = socket(conn as *mut c_void) {
+            x.close();
+        }
     }
-}
-unsafe extern "C" fn n_queue_kill_hook(conn: *mut c_void) {
-    if let Some(q) = queue(conn) {
-        q.kill_hook();
+    fn length_field_size(&self, conn: usize) -> u8 {
+        socket(conn as *mut c_void).map_or(0, EeWonAsyncSocket::length_field_size)
+    }
+    fn queue_close_hook(&self, conn: usize) {
+        if let Some(q) = queue(conn as *mut c_void) {
+            q.close_hook();
+        }
+    }
+    fn queue_kill_hook(&self, conn: usize) {
+        if let Some(q) = queue(conn as *mut c_void) {
+            q.kill_hook();
+        }
     }
 }
 
 /// The server connection's calls: in Rust but the peer authentication op's maker and `MsgCallback`.
-pub static NATIVE_SERVCONN: EeWonServerConnHooks = EeWonServerConnHooks {
-    add_ref: Some(n_ref_add),
-    release: Some(n_ref_release),
-    op_status: Some(n_op_status),
-    op_killed: Some(n_op_killed),
-    op_kill: Some(n_op_kill),
-    op_set_completion: Some(n_op_set_completion),
-    op_run_async: Some(n_op_run_async),
-    op_run_block: Some(n_op_run_block),
-    complete: Some(n_completion_call),
-    new_peer_auth: Some(n_new_peer_auth),
-    route_connect: Some(n_route_connect),
-    new_keep_alive: Some(n_new_keep_alive),
-    start_messages: Some(n_start_messages),
-    stop_messages: Some(n_stop_messages),
-    queue_message: Some(n_queue_message),
-    close: Some(n_socket_close),
-    length_field_size: Some(n_length_field_size),
-    queue_close_hook: Some(n_queue_close_hook),
-    queue_kill_hook: Some(n_queue_kill_hook),
-};
+pub static NATIVE_SERVCONN: NativeServerConnHost = NativeServerConnHost;
 
 #[cfg(test)]
 #[path = "cppcore_tests.rs"]

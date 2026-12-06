@@ -3,6 +3,7 @@
 //! holds (every one released at the end).
 
 use super::*;
+use std::ptr::null_mut;
 use std::sync::Mutex;
 
 /// a scripted op, completion or auth context
@@ -47,118 +48,94 @@ fn conn() -> &'static EeWonServerConn {
     unsafe { &*(*CONN.lock().unwrap() as *const EeWonServerConn) }
 }
 
-unsafe extern "C" fn add_ref(p: *mut c_void) {
-    obj(p).refs += 1;
-}
-unsafe extern "C" fn release(p: *mut c_void) {
-    obj(p).refs -= 1;
-}
-unsafe extern "C" fn op_status(p: *mut c_void) -> c_long {
-    obj(p).status as c_long
-}
-unsafe extern "C" fn op_killed(p: *mut c_void) -> bool {
-    obj(p).killed
-}
-/// a kill finishes a pending op killed and calls its completion: a timer's or a peer op's reaches the connection
-unsafe extern "C" fn op_kill(p: *mut c_void) {
-    log(format!("kill {}", name(p as usize)));
-    let o = obj(p);
-    if o.status != WS_PENDING {
-        return;
+struct FakeServerConnHost;
+
+impl ServerConnHost for FakeServerConnHost {
+    fn add_ref(&self, p: usize) {
+        obj(p as *mut c_void).refs += 1;
     }
-    o.status = WS_KILLED;
-    o.killed = true;
-    let c = o.completion;
-    if c == 0 {
-        return;
+    fn release(&self, p: usize) {
+        obj(p as *mut c_void).refs -= 1;
     }
-    match name(c).as_str() {
-        "keepalive cb" => conn().keep_alive_callback(p as usize),
-        "connect cb" => conn().connect_callback(p as usize),
-        other => log(format!("{other} completes {}", name(p as usize))),
+    fn op_status(&self, p: usize) -> Status {
+        obj(p as *mut c_void).status
     }
-}
-unsafe extern "C" fn op_set_completion(op: *mut c_void, c: *mut c_void) {
-    log(format!("{} completion {}", name(op as usize), name(c as usize)));
-    obj(op).completion = c as usize;
-}
-unsafe extern "C" fn op_run_async(op: *mut c_void, timeout: c_long) {
-    log(format!("run async {} {timeout}", name(op as usize)));
-}
-unsafe extern "C" fn op_run_block(op: *mut c_void, timeout: u32) {
-    log(format!("run block {} {timeout}", name(op as usize)));
-    obj(op).status = *RUN_STATUS.lock().unwrap();
-}
-unsafe extern "C" fn complete(c: *mut c_void, op: *mut c_void) {
-    log(format!("{} completes {} {}", name(c as usize), name(op as usize), obj(op).status));
-}
-unsafe extern "C" fn new_peer_auth(
-    _conn: *mut c_void,
-    address: *const c_void,
-    context: *mut c_void,
-    auth: i32,
-) -> *mut c_void {
-    // SAFETY: the test passes a &str's bytes as the address
-    let a = unsafe { *(address as *const &str) };
-    log(format!("new peer {a} context {} auth {auth}", name(context as usize)));
-    new_obj(&format!("peer {a}"))
-}
-unsafe extern "C" fn route_connect(_conn: *mut c_void, op: *mut c_void) {
-    let cb = new_obj("connect cb");
-    unsafe { op_set_completion(op, cb) };
-}
-unsafe extern "C" fn new_keep_alive(_conn: *mut c_void) -> *mut c_void {
-    let t = new_obj("timer");
-    obj(t).completion = new_obj("keepalive cb") as usize;
-    t
-}
-unsafe extern "C" fn start_messages(_conn: *mut c_void) {
-    log("start messages".into());
-}
-unsafe extern "C" fn stop_messages(_conn: *mut c_void) {
-    log("stop messages".into());
-}
-unsafe extern "C" fn queue_message(_conn: *mut c_void, bytes: *const u8, length: usize) {
-    // SAFETY: the object's bytes for the call
-    let b = unsafe { std::slice::from_raw_parts(bytes, length) };
-    log(format!("queue {b:?}"));
-}
-unsafe extern "C" fn close(_conn: *mut c_void) {
-    log("close".into());
-    // the socket's close runs the close hook, as AsyncSocket::Close does
-    conn().close_hook();
-}
-unsafe extern "C" fn length_field_size(_conn: *mut c_void) -> u8 {
-    2
-}
-unsafe extern "C" fn queue_close_hook(_conn: *mut c_void) {
-    log("queue close hook".into());
-}
-unsafe extern "C" fn queue_kill_hook(_conn: *mut c_void) {
-    log("queue kill hook".into());
+    fn op_killed(&self, p: usize) -> bool {
+        obj(p as *mut c_void).killed
+    }
+    fn op_kill(&self, p: usize) {
+        log(format!("kill {}", name(p)));
+        let o = obj(p as *mut c_void);
+        if o.status != WS_PENDING {
+            return;
+        }
+        o.status = WS_KILLED;
+        o.killed = true;
+        let c = o.completion;
+        if c == 0 {
+            return;
+        }
+        match name(c).as_str() {
+            "keepalive cb" => conn().keep_alive_callback(p),
+            "connect cb" => conn().connect_callback(p),
+            other => log(format!("{other} completes {}", name(p))),
+        }
+    }
+    fn op_set_completion(&self, op: usize, c: usize) {
+        log(format!("{} completion {}", name(op), name(c)));
+        obj(op as *mut c_void).completion = c;
+    }
+    fn op_run_async(&self, op: usize, timeout: c_long) {
+        log(format!("run async {} {timeout}", name(op)));
+    }
+    fn op_run_block(&self, op: usize, timeout: u32) {
+        log(format!("run block {} {timeout}", name(op)));
+        obj(op as *mut c_void).status = *RUN_STATUS.lock().unwrap();
+    }
+    fn complete(&self, c: usize, op: usize) {
+        log(format!("{} completes {} {}", name(c), name(op), obj(op as *mut c_void).status));
+    }
+    fn new_peer_auth(&self, _conn: usize, address: usize, context: usize, auth: i32) -> usize {
+        // SAFETY: the test passes a &str's bytes as the address
+        let a = unsafe { *(address as *const &str) };
+        log(format!("new peer {a} context {} auth {auth}", name(context)));
+        new_obj(&format!("peer {a}")) as usize
+    }
+    fn route_connect(&self, _conn: usize, op: usize) {
+        let cb = new_obj("connect cb") as usize;
+        self.op_set_completion(op, cb);
+    }
+    fn new_keep_alive(&self, _conn: usize) -> usize {
+        let t = new_obj("timer");
+        obj(t).completion = new_obj("keepalive cb") as usize;
+        t as usize
+    }
+    fn start_messages(&self, _conn: usize) {
+        log("start messages".into());
+    }
+    fn stop_messages(&self, _conn: usize) {
+        log("stop messages".into());
+    }
+    fn queue_message(&self, _conn: usize, b: &[u8]) {
+        log(format!("queue {b:?}"));
+    }
+    fn close(&self, _conn: usize) {
+        log("close".into());
+        // the socket's close runs the close hook, as AsyncSocket::Close does
+        conn().close_hook();
+    }
+    fn length_field_size(&self, _conn: usize) -> u8 {
+        2
+    }
+    fn queue_close_hook(&self, _conn: usize) {
+        log("queue close hook".into());
+    }
+    fn queue_kill_hook(&self, _conn: usize) {
+        log("queue kill hook".into());
+    }
 }
 
-static HOOKS: EeWonServerConnHooks = EeWonServerConnHooks {
-    add_ref: Some(add_ref),
-    release: Some(release),
-    op_status: Some(op_status),
-    op_killed: Some(op_killed),
-    op_kill: Some(op_kill),
-    op_set_completion: Some(op_set_completion),
-    op_run_async: Some(op_run_async),
-    op_run_block: Some(op_run_block),
-    complete: Some(complete),
-    new_peer_auth: Some(new_peer_auth),
-    route_connect: Some(route_connect),
-    new_keep_alive: Some(new_keep_alive),
-    start_messages: Some(start_messages),
-    stop_messages: Some(stop_messages),
-    queue_message: Some(queue_message),
-    close: Some(close),
-    length_field_size: Some(length_field_size),
-    queue_close_hook: Some(queue_close_hook),
-    queue_kill_hook: Some(queue_kill_hook),
-};
+static HOOKS: FakeServerConnHost = FakeServerConnHost;
 
 fn with_conn(f: impl FnOnce(&EeWonServerConn)) {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
