@@ -321,7 +321,7 @@ pub unsafe fn ee_units_stats_set(s: *mut EeUnitsPlayerStats, op: u32, series: i3
 #[cfg(not(test))]
 pub unsafe fn ee_units_stats_record(s: *mut EeUnitsPlayerStatistics, op: u32, series: i32, value: i32) {
     let in_editor = || (crate::host::game().ee_screens_ui_in_scenario_editor)();
-    let (time, loading, active) = if crate::world::layout::get().is_some() {
+    let (time, loading, active) = if crate::world::game_hooks::is_installed() {
         crate::units::host_fwd::with_world_read(|t| {
             crate::world::WorldView::global(t)
                 .map_or((0, false, false), |w| (w.game_time(), w.loading_saved_game(), w.game_screen_active()))

@@ -2135,9 +2135,7 @@ pub(crate) unsafe fn ck_view(op: i32, a: u64, c: i64, d: i64, f: &mut [f32; 4]) 
                 )
             }
             EE_UNITS_CK_IS_LAND => i64::from(crate::astar::continent_grid::is_land(c as i32)),
-            EE_UNITS_CK_FIRST_UNIT => {
-                crate::world::layout::get().map_or(0, |l| *at::<usize>(l.world_address, l.world_units_first) as i64)
-            }
+            EE_UNITS_CK_FIRST_UNIT => crate::world::game_hooks::world_units_first() as i64,
             EE_UNITS_CK_NEXT_UNIT => *at::<usize>(o.tile_node(), 0) as i64,
             EE_UNITS_CK_TILE_X => long((*o.rts()).mTileX),
             EE_UNITS_CK_TILE_Y => long((*o.rts()).mTileY),
@@ -2170,9 +2168,7 @@ pub(crate) unsafe fn us_view(op: i32, a: u64, b: i64, c: u64, out: *mut std::ffi
                 crate::units::us_fill::game::ee_units_store_fill(out.cast(), a, b as u32, c);
                 0
             }
-            EE_UNITS_US_CHAIN_FIRST => {
-                crate::world::layout::get().map_or(0, |l| *at::<usize>(l.world_address, l.world_units_first) as i64)
-            }
+            EE_UNITS_US_CHAIN_FIRST => crate::world::game_hooks::world_units_first() as i64,
             // `mTileNode->mNext` (an `RTSUnitLink`: `mNext`, then `mPrev`)
             EE_UNITS_US_CHAIN_NEXT => *at::<usize>(o.tile_node(), 0) as i64,
             EE_UNITS_US_CHECKSUM => {

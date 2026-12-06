@@ -6,7 +6,7 @@
 //! the domain of `RTSPlayer::GetUnit` / `gWorld.GetUnit`. Between, every read refreshes the record from its object
 //! ([`refresh`]): the plain members from the Rust records the unit classes derive from (round 26), the pointer
 //! members' derived values from the members at their places in the object (round 27; the world's layout,
-//! [`crate::world::layout`], since the world views' lane); only
+//! [`crate::world::game_hooks`], since the world views' lane); only
 //! the location and the on-map flag are still reported (`set`); the stats object (`mStats`) is read in place too
 //! (round 28).
 //!
@@ -283,8 +283,8 @@ pub fn refresh(r: &mut EeUnitRecord) {
         r.cloakable = flag!(p, mIsCloakable);
         r.cloaked = flag!(p, mIsCloaked);
     }
-    if let Some(layout) = crate::world::layout::get() {
-        refresh_pointers(r, Some(layout.action_type));
+    if crate::world::game_hooks::is_installed() {
+        refresh_pointers(r, Some(std::mem::offset_of!(crate::units::script::Action, kind) as u64));
     } else {
         refresh_pointers(r, None);
     }

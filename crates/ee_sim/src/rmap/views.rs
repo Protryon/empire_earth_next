@@ -134,13 +134,13 @@ pub fn player_max_starting_citizens(player: usize) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::layout::with_test_layout;
-    use crate::world::view_tests::{addr, fake_layout, fixture};
+    use crate::world::view::with_test_world_offsets;
+    use crate::world::view_tests::{addr, fake_world_offsets, fixture};
 
     #[test]
     fn the_map_tiles_classes_units_and_players_from_the_views() {
         let f = fixture();
-        let _guard = with_test_layout(fake_layout());
+        let _guard = with_test_world_offsets(fake_world_offsets(0));
         let map = addr(&*f.map);
         assert_eq!(dimensions(map), (7, 8, 2));
         assert_eq!(tile(map, 1, 0), 0);

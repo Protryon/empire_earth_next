@@ -23,7 +23,9 @@ use crate::tech::tree_objects as to;
 /// # Safety
 /// As the host's: the operation's objects are live.
 pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64) -> Option<i64> {
-    crate::world::layout::get()?;
+    if !crate::world::game_hooks::is_installed() {
+        return None;
+    }
     let n = a as usize;
     Some(match op {
         EE_AI_UNITS_HOST_HAS_NODE => i64::from(
@@ -52,7 +54,9 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64) -> Option<i64>
 /// # Safety
 /// As [`op`].
 pub(crate) unsafe fn next(op: i32, a: i64, b: i64) -> Option<i64> {
-    crate::world::layout::get()?;
+    if !crate::world::game_hooks::is_installed() {
+        return None;
+    }
     Some(match op {
         EE_AI_NEXT_HOST_NODE_TEST => i64::from(if b != 0 {
             to::is_obsolete(a as usize)

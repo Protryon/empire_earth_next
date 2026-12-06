@@ -68,7 +68,6 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
     use crate::screens::game_actions_host::*;
     use ee_net::net::ffi_comms::EeNetCommsField;
     use ee_sim::units::uc_is::{EE_UNITS_UC_IS_AIR_BASE, EE_UNITS_UC_IS_DROP_SITE, EE_UNITS_UC_IS_TRANSPORT};
-    use ee_sim::world::layout;
     use ee_sim::world::view::{ClassView, TileView, WorldView};
 
     // the globals' records (gMouse, gWorld.mLobbyOptions, gPhysics), answered before the world's views
@@ -90,7 +89,9 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
         }
         _ => {}
     }
-    let _ = layout::get()?;
+    if !ee_sim::world::game_hooks::is_installed() {
+        return None;
+    }
     // SAFETY: the actions run on the UI thread over the world the C++ cases read in place, as they did
     let token = crate::gamecpp::records::world_read();
     let world = WorldView::global(&token)?;

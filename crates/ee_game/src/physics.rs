@@ -522,6 +522,12 @@ fn random(p: P) -> f32 {
     unsafe { ee_base::random::ee_urandom_generate(random_of(p)) }
 }
 
+/// `gPhysics->mRandom.Generate()`
+#[cfg(not(test))]
+pub(crate) fn random_generate() -> f32 {
+    random(crate::gamecpp::globals::get!(gPhysics) as P)
+}
+
 /// `mRandom.GetSeed()`
 fn random_seed(p: P) -> u32 {
     // SAFETY: as `random`

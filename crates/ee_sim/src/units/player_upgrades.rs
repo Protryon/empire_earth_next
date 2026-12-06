@@ -70,7 +70,9 @@ fn class_count() -> usize {
 
 /// The body host's statement `op` of player `p` (EEPlayer.cpp `ee_units_player_body_host`).
 pub fn body(op: i32, p: u64, b: i64) -> Option<i64> {
-    crate::world::layout::get()?;
+    if !crate::world::game_hooks::is_installed() {
+        return None;
+    }
     use crate::units::player_body::{
         EE_UNITS_PLAYER_BODY_CLASS_STATS, EE_UNITS_PLAYER_BODY_UPGRADES_CLEAR, EE_UNITS_PLAYER_BODY_UPGRADES_RESIZE,
     };
@@ -101,7 +103,9 @@ pub fn body(op: i32, p: u64, b: i64) -> Option<i64> {
 
 /// The player host's statement `op` (EEPlayer.cpp `EEPlayerHost`).
 pub fn player(op: i32, p: u64, io: &EeUnitsPlayerIo) -> Option<i64> {
-    crate::world::layout::get()?;
+    if !crate::world::game_hooks::is_installed() {
+        return None;
+    }
     use crate::units::player_split::{EE_UNITS_PLAYER_X_UPGRADE_AT, EE_UNITS_PLAYER_X_UPGRADE_SLOTS};
     Some(match op {
         EE_UNITS_PLAYER_X_UPGRADE_SLOTS => slots(p) as i64,
@@ -112,7 +116,9 @@ pub fn player(op: i32, p: u64, io: &EeUnitsPlayerIo) -> Option<i64> {
 
 /// The save host's statement `op` (EEPlayer.cpp `EEPlayerSaveOperation`; `index` its index).
 pub fn save(op: i32, p: u64, index: u32, io: &mut EeUnitsPlayerSaveIo) -> Option<i32> {
-    crate::world::layout::get()?;
+    if !crate::world::game_hooks::is_installed() {
+        return None;
+    }
     use crate::units::player_save::{EE_UNITS_PLAYER_SAVE_UPGRADE_PRESENT, EE_UNITS_PLAYER_SAVE_UPGRADE_SLOTS};
     use crate::units::player_save_split::EE_UNITS_PLAYER_SAVE_X_UPGRADE_PRESENT;
     if p == 0 {

@@ -432,14 +432,14 @@ impl UnitClassTable {
     }
 }
 
-#[cfg(any(test, feature = "test_layout"))]
+#[cfg(test)]
 thread_local! {
     static TEST_CLASS_HANDLES: std::cell::RefCell<Option<Vec<usize>>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Transitional reader: number of slots in the active unit-class table (`EEUnitClassCount()`).
 pub fn class_table_len() -> usize {
-    #[cfg(any(test, feature = "test_layout"))]
+    #[cfg(test)]
     if let Some(len) = TEST_CLASS_HANDLES.with(|t| t.borrow().as_ref().map(Vec::len)) {
         return len;
     }
@@ -448,7 +448,7 @@ pub fn class_table_len() -> usize {
 
 /// Transitional reader: handle at `index` in the active unit-class table (`None` if empty or out of bounds).
 pub fn class_handle_at(index: usize) -> Option<u64> {
-    #[cfg(any(test, feature = "test_layout"))]
+    #[cfg(test)]
     if let Some(val) = TEST_CLASS_HANDLES
         .with(|t| t.borrow().as_ref().map(|v| v.get(index).copied().filter(|&p| p != 0).map(|p| p as u64)))
     {
@@ -479,16 +479,16 @@ pub(crate) fn sorted_types_sort_raw(name: impl Fn(u32) -> Vec<u8>) {
 }
 
 /// TEST ONLY: installs `handles` as this thread's class table until the guard drops.
-#[cfg(any(test, feature = "test_layout"))]
+#[cfg(test)]
 pub fn with_test_class_handles(handles: &[usize]) -> TestClassHandles {
     TEST_CLASS_HANDLES.with(|t| *t.borrow_mut() = Some(handles.to_vec()));
     TestClassHandles(())
 }
 
-#[cfg(any(test, feature = "test_layout"))]
+#[cfg(test)]
 pub struct TestClassHandles(());
 
-#[cfg(any(test, feature = "test_layout"))]
+#[cfg(test)]
 impl Drop for TestClassHandles {
     fn drop(&mut self) {
         TEST_CLASS_HANDLES.with(|t| *t.borrow_mut() = None);

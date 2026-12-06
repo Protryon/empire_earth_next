@@ -3,8 +3,8 @@
 use std::ffi::c_void;
 
 use super::*;
-use crate::world::layout::with_test_layout;
-use crate::world::view_tests::{addr, fake_layout, fixture, Fixture};
+use crate::world::view::{with_test_world_offsets, TestWorldOffsetsGuard};
+use crate::world::view_tests::{addr, fake_world_offsets, fixture, Fixture};
 
 /// The fixture's units by id; one effect record.
 struct Look<'f> {
@@ -41,11 +41,9 @@ impl Lookups for Look<'_> {
     fn change_unit(&self, _: u32, _: bool, _: u64, _: i32, _: u32, _: bool, _: i32) {}
 }
 
-/// Registers the fixture's world in the test layout for the duration of the guard.
-fn with_fixture_world(f: &Fixture) -> crate::world::layout::TestLayout {
-    let mut layout = fake_layout();
-    layout.world_address = addr(&*f.world) as u64;
-    with_test_layout(layout)
+/// Registers the fixture's world offsets for the duration of the guard.
+fn with_fixture_world(f: &Fixture) -> TestWorldOffsetsGuard {
+    with_test_world_offsets(fake_world_offsets(addr(&*f.world) as u64))
 }
 
 /// `answer(op, a)` over the fixture (the world registered), on a context whose unit is `unit`.
@@ -165,7 +163,7 @@ fn a_player_s_index_is_the_last_slot_holding_it() {
     let mut f = fixture();
     let p = addr(&*f.player) as u64;
     f.world.rts.mPlayers[0] = p as *mut _;
-    let _guard = with_test_layout(fake_layout());
+    let _guard = with_test_world_offsets(fake_world_offsets(0));
     // SAFETY: the fixture lives
     let t = unsafe { WorldRead::begin() };
     // SAFETY: as above

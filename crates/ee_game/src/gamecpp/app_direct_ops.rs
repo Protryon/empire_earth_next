@@ -2552,37 +2552,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 super::map_more::map_new(a[0] as i32, a[1] as i32, a[2] as u32, terrain) as usize as i64
             }
             O::StNewEmptyMap => super::map_more::map_new_empty() as usize as i64,
-            // ---- Sim Round 10: last 17 EeGameCpp ops from Empire Earth.cpp
-            O::WorldLayoutRegister => {
-                use crate::physics::EePhysicsObject;
-                use crate::preload_media::{EeGameGraphicEffect, EeGameGraphicObject, EeGameSound, EeGameSoundMembers};
-                use core::mem::{offset_of, size_of};
-                super::unit_objs::world_record_bases_check();
-                let layout = ee_sim::world::EeWorldLayout {
-                    size: size_of::<ee_sim::world::EeWorldLayout>() as u64,
-                    rts_world_fields: offset_of!(gobj::WorldM, rts) as u64,
-                    world_fields: offset_of!(gobj::WorldM, fields) as u64,
-                    world_game_options: offset_of!(gobj::WorldM, mGameOptions) as u64,
-                    world_lobby_options: offset_of!(gobj::WorldM, mLobbyOptions) as u64,
-                    world_units_first: offset_of!(gobj::WorldM, mUnits) as u64,
-                    world_address: addr_of!(gobj::gWorld) as u64,
-                    tech_host: crate::tech_tree::host::ee_gamecpp_tech_host as *const () as usize as u64,
-                    physics_pointer: addr_of!(g::gPhysics) as u64,
-                    physics_saved: offset_of!(EePhysicsObject, saved) as u64,
-                    physics_random: offset_of!(EePhysicsObject, random) as u64,
-                    effect_detail: gobj::gEffectDetail.0 as usize as u64,
-                    graphic_effect_fields: offset_of!(EeGameGraphicEffect, fields) as u64,
-                    graphic_object_fields: offset_of!(EeGameGraphicObject, fields) as u64,
-                    sound_sample_id: (offset_of!(EeGameSound, members) + offset_of!(EeGameSoundMembers, mSampleID))
-                        as u64,
-                    ..Default::default()
-                };
-                assert!(
-                    ee_sim::world::layout::set(layout),
-                    "EE-WORLD-LAYOUT: Rust refused the layout (stale rust/sim/world.h or second different layout)"
-                );
-                0
-            }
+            // ---- Sim Round 10: last EeGameCpp ops from Empire Earth.cpp
             O::PlHerdsPush => {
                 (*(ptr::<Vec<usize>>(p as usize))).push(a[0] as usize);
                 0

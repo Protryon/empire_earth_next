@@ -20,7 +20,6 @@ use crate::tech::nodes::{
     EE_TECH_HOST_EPOCH, EE_TECH_HOST_EPOCHS, EE_TECH_HOST_EPOCH_NODES, EE_TECH_HOST_NODE,
 };
 use crate::world::heads::{TechNodeHead, TechTreeHead};
-use crate::world::layout::layout;
 use crate::world::view::{PlayerView, Record, WorldRead};
 
 /// A player's tech tree (an `EETechTree*`).
@@ -85,11 +84,10 @@ impl<'t> TechTreeView<'t> {
                 Some(Some(f)) => f,
                 Some(None) => return 0,
                 None => {
-                    let at = layout().tech_host as usize;
-                    if at == 0 {
+                    let Some(f) = crate::world::game_hooks::tech_host() else {
                         return 0;
-                    }
-                    std::mem::transmute::<usize, EeTechHostFn>(at)
+                    };
+                    f
                 }
             };
             f(std::ptr::with_exposed_provenance_mut::<c_void>(self.object), op, io)

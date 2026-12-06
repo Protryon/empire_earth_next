@@ -51,10 +51,10 @@ pub fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             }
             EE_SCENARIO_EV_IS_LATEST => {
                 let t = to::player_tree(p);
-                let host = crate::world::layout::get()?.tech_host as usize;
+                let host = crate::world::game_hooks::tech_host()?;
                 i64::from(crate::tech::nodes::ee_tech_is_latest_effect(
                     core::ptr::with_exposed_provenance_mut(t),
-                    std::mem::transmute::<usize, crate::tech::nodes::EeTechHostFn>(host),
+                    host,
                     core::ptr::with_exposed_provenance_mut(t),
                     a[1] as i32,
                     a[2] as i32,

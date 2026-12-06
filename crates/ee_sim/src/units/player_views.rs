@@ -77,8 +77,10 @@ fn unit_info(u: &UnitView<'_>) -> EeUnitsPlayerUnit {
 /// `player` is a live `EEPlayer` and the operation's handles are the live objects the C++ host would have read; the
 /// caller holds the world (a call from the simulation into the player's Rust).
 pub unsafe fn answer(player: u64, op: i32, io: &mut EeUnitsPlayerIo) -> Option<i64> {
-    // no layout yet (a unit test's host never gets here: its hosts answer every operation)
-    crate::world::layout::get()?;
+    // no game hooks yet (a unit test's host never gets here: its hosts answer every operation)
+    if !crate::world::game_hooks::is_installed() {
+        return None;
+    }
     crate::units::goal_obj::with_world_read(|t| {
         // `&gWorld` (registered with the layout)
         let w = WorldView::global(t)?;

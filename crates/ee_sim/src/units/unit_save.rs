@@ -566,12 +566,12 @@ fn save_to_final<H: SaveHost>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields) {
 /// in the `Units` arena over the host callback.
 pub fn ee_units_unit_save(f: EeUnitsUnitSaveFn<'_>, unit_handle: u64, depth: i32, inp: &EeUnitsUnitSaveIn) -> i32 {
     let complex_h =
-        if crate::world::layout::get().is_some() && unit_handle != 0 && depth >= 2 { unit_handle } else { 0 };
+        if crate::world::game_hooks::is_installed() && unit_handle != 0 && depth >= 2 { unit_handle } else { 0 };
     let mut c_host = CallbackHost { f, unit: complex_h };
     // the C++ loops' parts in Rust over the callback's statements (dop_save.rs)
     let mut callback = crate::units::dop_save::DopSaveHost { inner: &mut c_host };
     // the views answer the plain reads once the layout is registered (unit_save_views.rs)
-    let view_unit = if crate::world::layout::get().is_some() { unit_handle } else { 0 };
+    let view_unit = if crate::world::game_hooks::is_installed() { unit_handle } else { 0 };
     let (rts_val, unit_val, complex_val) = crate::units::rec::with_unit(unit_handle, |u| {
         (u.rts, (depth >= 1).then_some(u.unit), (depth >= 2).then_some(u.complex))
     })

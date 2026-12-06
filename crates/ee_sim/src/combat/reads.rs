@@ -868,7 +868,9 @@ impl QueryHost for EeCombatQueryHost {
     }
     /// the world's table (Rust's, regions.rs) and the unit's tile (its view)
     fn region_units(&mut self, unit: EeCombatHandle) -> Option<Vec<EeCombatHandle>> {
-        crate::world::layout::get()?;
+        if !crate::world::game_hooks::is_installed() {
+            return None;
+        }
         crate::combat::world_views::with_read(|t| {
             let map = crate::world::view::WorldView::global(t)?.map()?;
             // SAFETY: the map's live table (the map owns it)

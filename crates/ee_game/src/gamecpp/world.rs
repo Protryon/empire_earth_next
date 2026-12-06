@@ -367,7 +367,8 @@ fn load_unit_media(pl: P, button_player_of_unit: bool) {
 pub fn ee_gamecpp_world_init(w: *mut c_void) {
     super::unit_ai_host::register_goal_host();
     let w = w as P;
-    h(O::WorldLayoutRegister, 0, &[]);
+    #[cfg(not(test))]
+    super::unit_objs::world_record_bases_check();
     super::fx_world::register_gfx_layout();
     wf(w).mWindYaw = 0.0;
     wf(w).mEffectManager = core::ptr::null_mut();
