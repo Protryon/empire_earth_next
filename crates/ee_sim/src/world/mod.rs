@@ -24,6 +24,7 @@ pub mod tech_view;
 pub mod unit_arrays;
 pub mod unit_class;
 pub mod unit_class_fields;
+pub mod unit_class_upgrade;
 pub mod unit_fields;
 pub mod view;
 #[cfg(test)]
@@ -33,6 +34,7 @@ pub use layout::EeWorldLayout;
 pub use state::World;
 pub use tech_view::{NodeView, TechTreeView};
 pub use unit_class::{UnitClass, UnitClassTable};
+pub use unit_class_upgrade::UnitClassUpgrade;
 pub use view::{
     ClassView, GroupView, MapView, PlayerView, Record, StatsView, TileView, UnitView, WorldRead, WorldView,
 };

@@ -444,10 +444,8 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 0
             }
             EE_UNITS_UC_RECORD_EFFECT => {
-                let id = crate::world::unit_class_fields::ee_units_uc_record_effect(
-                    unit as usize as *const ee_data::tables::DbUnitClass,
-                    b as i32,
-                );
+                let rec = &*(unit as usize as *const ee_data::tables::DbUnitClass);
+                let id = crate::world::unit_class_fields::record_effect(rec, b as usize);
                 graphic_effect(id as u32) as i64
             }
             EE_UNITS_UC_R_RTS_TILE_REMOVE | EE_UNITS_UCG_TILE_REMOVE => {

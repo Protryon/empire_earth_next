@@ -2072,8 +2072,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::PlUpgradeLoadMedia => {
-                let upg = ee_sim::units::player_upgrades::at(p as u64, a[0] as usize)
-                    as *mut super::unit_class_host::EeUnitClassUpgradeObj;
+                let upg =
+                    ee_sim::units::player_upgrades::at(p as u64, a[0] as usize) as *mut ee_sim::world::UnitClassUpgrade;
                 if !upg.is_null() {
                     super::unit_class_host::upgrade_media(
                         upg,
@@ -2086,8 +2086,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::PlUpgradeUnloadMedia => {
-                let upg = ee_sim::units::player_upgrades::at(p as u64, a[0] as usize)
-                    as *mut super::unit_class_host::EeUnitClassUpgradeObj;
+                let upg =
+                    ee_sim::units::player_upgrades::at(p as u64, a[0] as usize) as *mut ee_sim::world::UnitClassUpgrade;
                 if !upg.is_null() {
                     super::unit_class_host::upgrade_media(
                         upg,
@@ -2100,7 +2100,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::PlDumpCount => {
-                let upg = p as *const super::unit_class_host::EeUnitClassUpgradeObj;
+                let upg = p as *const ee_sim::world::UnitClassUpgrade;
                 let count = (*upg).fields.mMediaCount;
                 if count > 0 {
                     let cls = (*upg).links.mUnitClass as *const ee_sim::world::UnitClass;
@@ -2506,7 +2506,6 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             // ---- Sim Round 10: last 17 EeGameCpp ops from Empire Earth.cpp
             O::WorldLayoutRegister => {
                 use crate::gamecpp::scenario_host::EeScenarioManagerLayout;
-                use crate::gamecpp::unit_class_host::EeUnitClassUpgradeObj;
                 use crate::physics::{EePhysicsMembers, EePhysicsObject};
                 use crate::preload_media::{
                     EeGameGraphicEffect, EeGameGraphicObject, EeGameMusicObject, EeGameSound, EeGameSoundMembers,
@@ -2515,7 +2514,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 use ee_sim::scenario::elements::EeScenarioManagerData;
                 use ee_sim::world::heads::MapHead;
                 use ee_sim::world::map_fields::EeMapObjects;
-                use ee_sim::world::UnitClass;
+                use ee_sim::world::{UnitClass, UnitClassUpgrade};
                 #[repr(C)]
                 struct EeTileObj {
                     terrain_type: c_long,
@@ -2562,9 +2561,9 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                     + offset_of!(EePhysicsMembers, mInputMessagesProcessed))
                     as u64;
                 layout.effect_detail = gobj::gEffectDetail.0 as usize as u64;
-                layout.stats_links = offset_of!(EeUnitClassUpgradeObj, links) as u64;
-                layout.stats_fields = offset_of!(EeUnitClassUpgradeObj, fields) as u64;
-                layout.upgrade_levels = offset_of!(EeUnitClassUpgradeObj, mLevels) as u64;
+                layout.stats_links = offset_of!(UnitClassUpgrade, links) as u64;
+                layout.stats_fields = offset_of!(UnitClassUpgrade, fields) as u64;
+                layout.upgrade_levels = offset_of!(UnitClassUpgrade, levels) as u64;
                 layout.scenario_last_chat = (offset_of!(EeScenarioManagerLayout, mData)
                     + offset_of!(EeScenarioManagerData, mLastChatText))
                     as u64;

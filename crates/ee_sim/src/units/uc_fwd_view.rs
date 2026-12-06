@@ -483,9 +483,9 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
                 let s = crate::world::view::StatsView::of(x.t, a)?;
                 let (sf, cf) = (s.fields().ptr() as *mut _, s.class()?.fields().ptr());
                 if op == EE_UNITS_UC_R_UPGRADE_INIT {
-                    crate::units::stats::ee_units_upgrade_init(sf, cf);
+                    crate::units::stats::init(&mut *sf, &*cf);
                 } else {
-                    crate::units::stats::ee_units_upgrade_init_finish(sf, cf);
+                    crate::units::stats::init_finish(&mut *sf, &*cf);
                 }
                 0
             }

@@ -10,12 +10,12 @@ use core::ptr::{addr_of, null_mut};
 use ee_base::fs::cppfile::{ee_fs_file_close, ee_fs_file_open, ee_fs_file_read};
 use ee_base::fs::spec::EeFsSpec;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
-use ee_base::ustring::{ee_uwstring_assign, ee_uwstring_delete, ee_uwstring_new, EeUWideStringObj};
+use ee_base::ustring::ee_uwstring_assign;
 use ee_render::ge::cppobj;
 use ee_render::ge::modobj::{ee_ge_mod_get, ee_ge_mod_ptr, ee_ge_pm_visible, EeGeModPtr, EeGeModVal, EeGeModel};
 use ee_sim::ids::ClassId;
 use ee_sim::world::layout::layout;
-use ee_sim::world::UnitClass;
+use ee_sim::world::{UnitClass, UnitClassUpgrade};
 
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::globals as g;
@@ -25,23 +25,9 @@ use crate::gamecpp::{wstr, P};
 /// `kFileAccessRead` (lle/FSFile.h).
 const FILE_ACCESS_READ: c_ulong = 1;
 
-/// `EEUnitClassUpgrade` layout (no vtable, pure `#[repr(C)]`, ee/EEUnit.h).
-/// cbindgen:ignore
-#[repr(C)]
-#[allow(non_snake_case)]
-pub(crate) struct EeUnitClassUpgradeObj {
-    pub links: ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks,
-    pub fields: ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeFields,
-    pub mLevels: [i32; 16],
-    pub mTotalCost: c_long,
-    pub mName: EeUWideStringObj,
-    pub mIsLoadingMedia: bool,
-    pub mIsLoadingButtons: bool,
-}
-
 #[repr(C)]
 struct ImpCtx {
-    upgrade: *mut EeUnitClassUpgradeObj,
+    upgrade: *mut UnitClassUpgrade,
     file: *mut c_void,
 }
 
@@ -74,7 +60,7 @@ unsafe fn uc_mut<'a>(cls: *mut c_void) -> &'a mut UnitClass {
     &mut *(cls as *mut UnitClass)
 }
 
-unsafe fn change_level(upg: *mut EeUnitClassUpgradeObj, imp: c_long, delta: c_long) {
+unsafe fn change_level(upg: *mut UnitClassUpgrade, imp: c_long, delta: c_long) {
     #[cfg(not(test))]
     {
         let cls = (*upg).links.mUnitClass as usize;
@@ -89,8 +75,8 @@ unsafe fn change_level(upg: *mut EeUnitClassUpgradeObj, imp: c_long, delta: c_lo
             core::ptr::addr_of_mut!((*upg).fields).cast(),
             cls_fields,
             proj_fields,
-            (*upg).mLevels.as_mut_ptr(),
-            &mut (*upg).mTotalCost,
+            (*upg).levels.as_mut_ptr(),
+            &mut (*upg).total_cost,
             imp as i32,
             delta as i32,
         );
@@ -117,7 +103,7 @@ unsafe extern "C" fn improvement_host(
         EE_UNITS_IMPROVEMENT_NAME_LOAD => {
             #[cfg(not(test))]
             {
-                sys::ee_uwstring_load_file((*c.upgrade).mName.rec.cast(), c.file)
+                sys::ee_uwstring_load_file((*c.upgrade).name.rec.cast(), c.file)
             }
             #[cfg(test)]
             0
@@ -125,7 +111,7 @@ unsafe extern "C" fn improvement_host(
         EE_UNITS_IMPROVEMENT_NAME_SAVE => {
             #[cfg(not(test))]
             {
-                sys::ee_uwstring_save_file((*c.upgrade).mName.rec.cast(), c.file)
+                sys::ee_uwstring_save_file((*c.upgrade).name.rec.cast(), c.file)
             }
             #[cfg(test)]
             0
@@ -142,7 +128,7 @@ unsafe extern "C" fn improvement_host(
 }
 
 pub(crate) unsafe fn upgrade_media(
-    upg: *mut EeUnitClassUpgradeObj,
+    upg: *mut UnitClassUpgrade,
     op: i32,
     arg: c_long,
     player: *mut c_void,
@@ -152,7 +138,7 @@ pub(crate) unsafe fn upgrade_media(
     {
         let media = ee_sim::units::upgrade_media::EeUnitsUpgradeMedia {
             slots: core::ptr::addr_of_mut!((*upg).links.mButton).cast(),
-            busy: core::ptr::addr_of_mut!((*upg).mIsLoadingMedia),
+            busy: core::ptr::addr_of_mut!((*upg).is_loading_media),
             fields: core::ptr::addr_of_mut!((*upg).fields),
             upgrade: upg.cast(),
             player,
@@ -352,12 +338,12 @@ pub unsafe extern "C" fn uc_host(
         EE_UNITS_UC_R_UPGRADE_REAPPLY => {
             #[cfg(not(test))]
             {
-                let upg = a as usize as *mut EeUnitClassUpgradeObj;
+                let upg = a as usize as *mut UnitClassUpgrade;
                 let mut ctx = ImpCtx { upgrade: upg, file: null_mut() };
                 sys::ee_units_improvement(
                     ee_sim::units::improvement::EE_UNITS_IMPROVEMENT_DO_REAPPLY,
-                    (*upg).mLevels.as_mut_ptr(),
-                    &mut (*upg).mTotalCost,
+                    (*upg).levels.as_mut_ptr(),
+                    &mut (*upg).total_cost,
                     (&mut ctx as *mut ImpCtx).cast(),
                     improvement_host,
                     0,
@@ -528,18 +514,18 @@ pub unsafe extern "C" fn uc_host(
 pub unsafe extern "C" fn upgrade_call(op: i32, upgrade: *mut c_void, arg: c_long, value: *mut c_void) -> u64 {
     use ee_sim::units::improvement::*;
     use ee_sim::units::upgrade_media::*;
-    let upg = upgrade as *mut EeUnitClassUpgradeObj;
+    let upg = upgrade as *mut UnitClassUpgrade;
     match op {
         0 => upgrade_media(upg, EE_UNITS_UPGRADE_MEDIA_SET, arg, null_mut(), value),
         1 => {
             #[cfg(not(test))]
             {
-                let dst = value as *mut EeUnitClassUpgradeObj;
+                let dst = value as *mut UnitClassUpgrade;
                 let mut ctx = ImpCtx { upgrade: dst, file: null_mut() };
                 sys::ee_units_improvement(
                     EE_UNITS_IMPROVEMENT_DO_COPY_LEVELS,
-                    (*upg).mLevels.as_mut_ptr(),
-                    &mut (*upg).mTotalCost,
+                    (*upg).levels.as_mut_ptr(),
+                    &mut (*upg).total_cost,
                     (&mut ctx as *mut ImpCtx).cast(),
                     improvement_host,
                     0,
@@ -549,7 +535,7 @@ pub unsafe extern "C" fn upgrade_call(op: i32, upgrade: *mut c_void, arg: c_long
             0
         }
         2 => {
-            ee_uwstring_assign((*upg).mName.rec, wstr::state(value as P));
+            ee_uwstring_assign((*upg).name.rec, wstr::state(value as P));
             0
         }
         3 => {
@@ -559,8 +545,8 @@ pub unsafe extern "C" fn upgrade_call(op: i32, upgrade: *mut c_void, arg: c_long
                 let mut ctx = ImpCtx { upgrade: upg, file: args[0] as usize as *mut c_void };
                 sys::ee_units_improvement(
                     EE_UNITS_IMPROVEMENT_DO_UPGRADE_LOAD,
-                    (*upg).mLevels.as_mut_ptr(),
-                    &mut (*upg).mTotalCost,
+                    (*upg).levels.as_mut_ptr(),
+                    &mut (*upg).total_cost,
                     (&mut ctx as *mut ImpCtx).cast(),
                     improvement_host,
                     args[1] as u32,
@@ -577,8 +563,8 @@ pub unsafe extern "C" fn upgrade_call(op: i32, upgrade: *mut c_void, arg: c_long
                 let mut ctx = ImpCtx { upgrade: upg, file: args[0] as usize as *mut c_void };
                 sys::ee_units_improvement(
                     EE_UNITS_IMPROVEMENT_DO_UPGRADE_SAVE,
-                    (*upg).mLevels.as_mut_ptr(),
-                    &mut (*upg).mTotalCost,
+                    (*upg).levels.as_mut_ptr(),
+                    &mut (*upg).total_cost,
                     (&mut ctx as *mut ImpCtx).cast(),
                     improvement_host,
                     0,
@@ -589,17 +575,7 @@ pub unsafe extern "C" fn upgrade_call(op: i32, upgrade: *mut c_void, arg: c_long
             0
         }
         5 => {
-            let mut obj = Box::new(EeUnitClassUpgradeObj {
-                links: ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks::default(),
-                fields: ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeFields::default(),
-                mLevels: [1; 16],
-                mTotalCost: 0,
-                mName: EeUWideStringObj { rec: ee_uwstring_new() },
-                mIsLoadingMedia: false,
-                mIsLoadingButtons: false,
-            });
-            obj.links.mUnitClass = value.cast();
-            let raw = Box::into_raw(obj);
+            let raw = Box::into_raw(UnitClassUpgrade::new(value.cast()));
             #[cfg(not(test))]
             sys::ee_units_uc_rest(
                 ee_sim::units::uc_rest::EE_UNITS_UC_DO_R_UPGRADE_INIT,
@@ -615,8 +591,7 @@ pub unsafe extern "C" fn upgrade_call(op: i32, upgrade: *mut c_void, arg: c_long
         6 => {
             if !upg.is_null() {
                 upgrade_media(upg, EE_UNITS_UPGRADE_MEDIA_DESTROY, 0, null_mut(), null_mut());
-                let obj = Box::from_raw(upg);
-                ee_uwstring_delete(obj.mName.rec);
+                drop(Box::from_raw(upg));
             }
             0
         }
