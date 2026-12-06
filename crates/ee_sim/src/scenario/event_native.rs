@@ -51,9 +51,7 @@ fn ptr(v: i64) -> *mut c_void {
 
 /// Reads a field from arena unit `u` (returning default if absent).
 fn read_unit<R: Default>(u: i64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> R {
-    crate::scenario::world_views::read_world(|w| {
-        w.units().id_of_handle(u as u64).and_then(|id| w.units().get(id)).map_or_else(R::default, f)
-    })
+    crate::scenario::world_views::read_unit(u as u64, f).unwrap_or_default()
 }
 
 /// Unit `u`'s `mComplexUnit` (0: none).
@@ -131,16 +129,9 @@ pub fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             }
             EE_SCENARIO_EV_SET_FLIGHT => {
                 // mComplexUnit->SetFlightTime(a1) (inline: the member set when it differs)
-                crate::scenario::world_views::write_world(|w| {
-                    let complex_id = w
-                        .units()
-                        .id_of_handle(a[0] as u64)
-                        .and_then(|id| w.units().get(id))
-                        .and_then(|u| w.units().id_of_handle(u.unit.mComplexUnit as usize as u64));
-                    if let Some(u) = complex_id.and_then(|id| w.units_mut().get_mut(id)) {
-                        if u.complex.mFlightTime != a[1] as i32 {
-                            u.complex.mFlightTime = a[1] as i32;
-                        }
+                crate::scenario::world_views::mutate_complex(a[0] as u64, |u| {
+                    if u.complex.mFlightTime != a[1] as i32 {
+                        u.complex.mFlightTime = a[1] as i32;
                     }
                 });
                 0

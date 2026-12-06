@@ -32,7 +32,7 @@ pub fn unit_id_in(world: &crate::World, id: crate::ids::UnitId) -> ContagionUnit
 
 /// Reads [`ContagionUnit`] fields for `unit` from `world`'s `Units` arena.
 pub fn unit_in(world: &crate::World, unit: u64) -> ContagionUnit {
-    match world.units().id_of_handle(unit) {
+    match crate::scenario::world_views::unit_id_in(world, unit) {
         Some(id) => unit_id_in(world, id),
         None => ContagionUnit::default(),
     }

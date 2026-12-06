@@ -59,7 +59,7 @@ mod game {
     use super::*;
     use crate::astar::cm::EeAStarCmTable;
     use crate::astar::pm::EePathIo;
-    use crate::astar::world_view::{read_unit, unit_view, write_world};
+    use crate::astar::world_view::{read_unit, unit_id_in, unit_view, write_world};
     use crate::units::goal_obj;
     use crate::units::waypoints as wp;
     use crate::world::{MapView, UnitView, WorldRead, WorldView};
@@ -148,8 +148,7 @@ mod game {
         }
     }
 
-    fn count_request_in(w: &mut crate::World, unit: u64) -> Option<(crate::ids::UnitId, bool, bool)> {
-        let id = w.units().id_of_handle(unit)?;
+    fn count_request_id_in(w: &mut crate::World, id: crate::ids::UnitId) -> Option<(crate::ids::UnitId, bool, bool)> {
         let u = w.units_mut().get_mut(id)?;
         u.complex.mNumPathRequests = u.complex.mNumPathRequests.wrapping_add(1);
         Some((id, u.complex.mIsDetachedFromAI, !u.complex.mPreviousPart.is_null()))
@@ -158,7 +157,9 @@ mod game {
     /// `EE_PATH_UNIT_COUNT_REQUEST`: the unit's request counted; whether it goes into the history (a computer
     /// player's or player 0's, not detached from the AI, not a part).
     pub fn count_request(unit: u64) -> i64 {
-        let Some((id, detached, has_prev_part)) = write_world(|w| count_request_in(w, unit)) else {
+        let Some((id, detached, has_prev_part)) =
+            write_world(|w| unit_id_in(w, unit).and_then(|id| count_request_id_in(w, id)))
+        else {
             return 0;
         };
         let human = wp::host(wp::EE_UNITS_WP_IS_HUMAN, unit, 0) != 0;
@@ -180,7 +181,7 @@ mod game {
     /// `EE_PATH_UNIT_PATH_DONE`: the path-done flag set, the bounded tiles dropped.
     pub fn path_done(unit: u64) {
         write_world(|w| {
-            if let Some(id) = w.units().id_of_handle(unit) {
+            if let Some(id) = unit_id_in(w, unit) {
                 path_done_in(w, id);
             }
         });

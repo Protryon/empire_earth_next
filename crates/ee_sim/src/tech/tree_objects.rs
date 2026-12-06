@@ -141,8 +141,7 @@ pub unsafe fn player_tree(player: usize) -> usize {
 
 /// `gWorld.mPlayers[i]` (0 off the slots or for an empty one).
 pub fn world_player(i: i64) -> usize {
-    // SAFETY: a read of the world's player slots
-    let t = unsafe { crate::world::WorldRead::begin() };
+    let t = crate::scenario::world_views::token();
     let w = crate::world::WorldView::global(&t);
     usize::try_from(i).ok().and_then(|i| w?.player(i)).map_or(0, |p| p.handle() as usize)
 }

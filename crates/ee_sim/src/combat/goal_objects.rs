@@ -303,8 +303,11 @@ fn capture_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
         EE_COMBAT_G_PROJECTILE_CLASS => Some(i64::from(view(unit)?.class()?.projectile_class_handle() != 0)),
         EE_COMBAT_G_CAPTURE => {
             let (unit_id, other_id) = read_world(|w| {
-                let id_in =
-                    |h: u64| w.units().id_of_handle(h).and_then(|id| w.units().get(id)).map_or(0, |u| u.rts.mUnitID);
+                let id_in = |h: u64| {
+                    crate::combat::world_views::unit_id_in(w, h)
+                        .and_then(|id| w.units().get(id))
+                        .map_or(0, |u| u.rts.mUnitID)
+                };
                 (id_in(unit), id_in(a[2] as u64))
             });
             let words = [
@@ -323,15 +326,16 @@ fn capture_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
             Some(0)
         }
         _ => {
-            let target = view(a[0] as u64);
-            let unit_id = crate::combat::world_views::read_unit(unit, |u| u.rts.mUnitID).unwrap_or(0);
-            let words = [
-                SO_HEAL_WORK,
-                unit_id,
-                target.map_or(0, |t| t.id()),
-                target.map_or(0, |t| t.hit_points() as u32),
-                a[1] as u32,
-            ];
+            let (unit_id, target_id, target_hp) = read_world(|w| {
+                let unit_id = crate::combat::world_views::unit_id_in(w, unit)
+                    .and_then(|id| w.units().get(id))
+                    .map_or(0, |u| u.rts.mUnitID);
+                let (tid, thp) = crate::combat::world_views::unit_id_in(w, a[0] as u64)
+                    .and_then(|id| w.units().get(id))
+                    .map_or((0, 0), |u| (u.rts.mUnitID, u.unit.mHitPoints as u32));
+                (unit_id, tid, thp)
+            });
+            let words = [SO_HEAL_WORK, unit_id, target_id, target_hp, a[1] as u32];
             fold(EE_COMBAT_FOLD_SHOTS, &words);
             Some(0)
         }

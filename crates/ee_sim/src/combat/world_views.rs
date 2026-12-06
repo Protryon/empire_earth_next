@@ -24,18 +24,22 @@ use ee_base::math::types::Ge3DPoint;
 
 /// Shared read access to the simulation [`crate::World`] at a `combat` boundary.
 pub(crate) fn read_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
-    crate::world::game_hooks::with_world(f)
+    crate::scenario::world_views::read_world(f)
 }
 
 /// Exclusive write access to the simulation [`crate::World`] at a `combat` boundary.
 pub(crate) fn write_world<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(f)
+    crate::scenario::world_views::write_world(f)
+}
+
+/// Resolves a unit handle to its typed [`crate::ids::UnitId`] against `w`.
+pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::UnitId> {
+    crate::scenario::world_views::unit_id_in(w, handle)
 }
 
 /// Begins a read token for the simulation thread's world views.
 pub(crate) fn token() -> WorldRead {
-    // SAFETY: simulation-thread read of the live world
-    unsafe { WorldRead::begin() }
+    crate::scenario::world_views::token()
 }
 
 /// Runs `f` with a read token for the simulation thread's world views.
@@ -47,18 +51,18 @@ pub(crate) fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
 /// Resolves a unit handle through [`crate::World`] and returns its [`UnitView`] (releasing the world lock before
 /// constructing the view).
 pub(crate) fn unit_view<'t>(t: &'t WorldRead, handle: u64) -> Option<UnitView<'t>> {
-    let id = read_world(|w| w.units().id_of_handle(handle))?;
+    let id = read_world(|w| unit_id_in(w, handle))?;
     UnitView::of_id(t, id)
 }
 
 /// Reads plain fields of the unit at `handle` under a single [`crate::World`] read lock.
 pub(crate) fn read_unit<R>(handle: u64, f: impl FnOnce(&crate::world::Unit) -> R) -> Option<R> {
-    read_world(|w| w.units().id_of_handle(handle).and_then(|id| w.units().get(id)).map(f))
+    crate::scenario::world_views::read_unit(handle, f)
 }
 
 /// Mutates plain fields of the unit at `handle` under a single [`crate::World`] write lock.
 pub(crate) fn write_unit<R>(handle: u64, f: impl FnOnce(&mut crate::world::Unit) -> R) -> Option<R> {
-    write_world(|w| w.units().id_of_handle(handle).and_then(|id| w.units_mut().get_mut(id)).map(f))
+    write_world(|w| unit_id_in(w, handle).and_then(|id| w.units_mut().get_mut(id)).map(f))
 }
 
 /// The class's effects (`GetEffects()` indexes)
@@ -193,12 +197,17 @@ fn area_capture(t: &WorldRead, object: u64, other: u64, a: &EeCombatWorldArgs) {
         return;
     }
     // SAFETY: the caller's contract
-    let victims: Vec<UnitView<'_>> =
-        unsafe { std::slice::from_raw_parts(core::ptr::with_exposed_provenance::<u64>(a[0] as usize), a[1] as usize) }
+    let victim_handles =
+        unsafe { std::slice::from_raw_parts(core::ptr::with_exposed_provenance::<u64>(a[0] as usize), a[1] as usize) };
+    let (victims, unit, target) = read_world(|w| {
+        let victims: Vec<UnitView<'_>> = victim_handles
             .iter()
-            .map(|&h| unit_view(t, h).expect("a live victim"))
+            .map(|&h| unit_id_in(w, h).and_then(|id| UnitView::of_id_in(t, w, id)).expect("a live victim"))
             .collect();
-    let (unit, target) = (unit_view(t, object).expect("a live attacker"), unit_view(t, other));
+        let unit = unit_id_in(w, object).and_then(|id| UnitView::of_id_in(t, w, id)).expect("a live attacker");
+        let target = unit_id_in(w, other).and_then(|id| UnitView::of_id_in(t, w, id));
+        (victims, unit, target)
+    });
     let mut r = crate::app::capture_record::Record::new(u32::from_le_bytes(*b"CBAD"));
     r.i32(unit.id() as i32);
     r.i32(a[2] as i32);
