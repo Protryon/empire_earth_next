@@ -51,7 +51,7 @@ fn copy_find_data(data: &WIN32_FIND_DATAA, out: &mut PlatFindData) {
     for (dst, &src) in out.mName[..len].iter_mut().zip(&data.cFileName[..len]) {
         *dst = src as u8;
     }
-    out.mName[len] = 0;
+    out.mName[len..].fill(0);
     out.mAttributes = data.dwFileAttributes;
 }
 

@@ -6,6 +6,8 @@
 //! the C++ vector allowed). With `terminate`, the process ends through the C runtime's `exit(0)` (forced, running
 //! the `atexit` handlers) or `abort()`, as the original: not Rust's `process::exit`/`abort`.
 
+#![deny(unsafe_op_in_unsafe_fn)]
+
 use std::ffi::c_long;
 #[cfg(not(test))]
 use std::sync::atomic::{AtomicBool, Ordering};

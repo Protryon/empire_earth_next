@@ -2,6 +2,8 @@
 //! the tag table, the compressed files. The directory walk, `FSFileSpec` handling and the file mapping stay in
 //! `FSArchive.cpp`.
 
+#![deny(unsafe_op_in_unsafe_fn)]
+
 use std::collections::BTreeMap;
 
 use crate::codec::compression;

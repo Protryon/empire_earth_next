@@ -3,6 +3,8 @@
 //! The sequence must equal the C++ bit for bit (RUST_PLAN 2.1): `Generate` divides in `f64`, and the integer form
 //! rounds with `lrintf` (round half to even).
 
+#![deny(unsafe_op_in_unsafe_fn)]
+
 /// The LCG constants of the C++ `URandom`.
 const MULTIPLIER: u32 = 0x343fd;
 const MODULUS: u32 = 0x8000_0000;

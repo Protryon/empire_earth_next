@@ -1,6 +1,8 @@
 //! `UString::Load`/`Save` and `UWideString::Load`/`Save` (the inline bodies of `include/lle/FSFile.h`): a 32-bit
 //! length and the text, through the C++ `FSFile`'s calls ([`CppFile`]; any [`FsFile`] in the tests).
 
+#![deny(unsafe_op_in_unsafe_fn)]
+
 use std::ffi::{c_long, c_ulong, c_void};
 use std::slice;
 

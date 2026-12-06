@@ -22,6 +22,7 @@ pub mod imp;
 pub mod imp;
 
 /// Safe Rust wrappers over `PlatSocket*` so upper crates (`ee_net`, `ee_won_net`) can use slices and references.
+#[deny(unsafe_op_in_unsafe_fn)]
 pub mod safe {
     use super::imp::*;
     use crate::plat_sys::constants::{PlatNetAdapter, PlatSockAddrIn, PlatSocket};

@@ -1,6 +1,8 @@
 //! The `FSFile` seam: `FSMemoryFile`, `FSChunk`, and `FSArchive` read and write files through these traits
 //! ([`crate::fs::CppFile`] at runtime, or a test double in unit tests).
 
+#![deny(unsafe_op_in_unsafe_fn)]
+
 /// What `FSMemoryFile`/`FSChunk`/`FSArchive` do with a file. The values are little-endian dwords and raw bytes; a
 /// `read_*` that fails leaves the output as `FSFile` left it (a short read may have overwritten part of the value).
 pub trait FsFile {

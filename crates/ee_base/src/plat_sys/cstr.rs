@@ -3,7 +3,7 @@
 use std::alloc::{alloc, Layout};
 use std::ffi::c_char;
 
-#[cfg(any(windows, test))]
+#[cfg(test)]
 /// `strncpy` of a string without its terminator: at most `dst.len()` bytes copied, the rest of `dst` zero-filled. The
 /// result is terminated only when `src` is shorter than `dst`, as `strncpy`.
 pub fn strncpy(dst: &mut [u8], src: &[u8]) {

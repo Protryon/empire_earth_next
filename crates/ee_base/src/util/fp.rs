@@ -7,6 +7,8 @@
 //! precision control: SSE and NEON compute doubles at 53 bits, the precision the game asks for, so the precision
 //! reads as `_PC_53` and setting it does nothing (the CRT treats `_MCW_PC` on x64 as an invalid parameter).
 
+#![deny(unsafe_op_in_unsafe_fn)]
+
 use std::ffi::c_ulong;
 
 /// float.h `_PC_53` (`kFPPrecision53`).

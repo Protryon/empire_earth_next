@@ -1,6 +1,8 @@
 //! The headless simulation's switches (`platform/PlatSim.h`): plain C variables the game reads and writes, and
 //! `PlatDebugOutput`'s handler. TEST ONLY; all off in EE-AOC.exe.
 
+#![deny(unsafe_op_in_unsafe_fn)]
+
 use std::cell::UnsafeCell;
 use std::ffi::{c_char, c_int, c_long};
 use std::sync::atomic::{AtomicUsize, Ordering};

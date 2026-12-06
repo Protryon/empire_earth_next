@@ -4,6 +4,8 @@
 //! deletion is the C++ `delete` of its class, registered by the class's constructors (`URefKind<T>`), as the network
 //! messages' deletions are (ee_game lle nemsg.rs). The layout is unchanged: the kind at 0, the count after it.
 
+#![deny(unsafe_op_in_unsafe_fn)]
+
 use core::ffi::{c_ulong, c_void};
 use core::sync::atomic::{AtomicPtr, Ordering};
 
