@@ -449,7 +449,7 @@ pub(crate) fn cc_op(
             crate::cfgbody::game(c, which, b, d, e).unwrap_or(ee_won_net::exc::EE_WON_THROWN)
         }
         // `ee_won_skin_ensure(ee_won_guicpp_shell_call)`: the game's skin made when there is none
-        O::SkinEnsure => z(crate::skinobj::ee_won_skin_ensure(crate::shell::game_host()) as isize),
+        O::SkinEnsure => z(crate::skinobj::ensure(crate::shell::game_host()).id() as isize),
         // `WONShellNew((EeWonShellKind)a, b, d, e)`
         O::NewShell => {
             let k = crate::shell::EeWonShellKind::from_u32(a as u32)?;
@@ -1223,26 +1223,17 @@ pub(crate) fn tab_op(
         }
         // the skin's `CopySimpleButtonType` / `CopyButtonType(s[0], comp)` and `SetButtonType(x, s[0], y)`
         T::SkinCopySimple | T::SkinCopyButton => {
-            // SAFETY: the game's skin, the frame's GUIString, the configured component
+            let Some(sk) = crate::skinobj::global() else { return Some(0) };
+            // SAFETY: the frame's GUIString, the configured component
             isize::from(unsafe {
-                crate::skinobj::ee_won_skin_copy_type(
-                    crate::skinobj::ee_won_skin_global(),
-                    op == T::SkinCopySimple,
-                    fa(A::StrPtr, 0) as *const c_void,
-                    comp()? as *mut c_void,
-                )
+                sk.copy_gui_type(op == T::SkinCopySimple, fa(A::StrPtr, 0) as *const c_void, comp()? as *mut c_void)
             })
         }
         T::SkinSetType => {
-            // SAFETY: as above, the component `y`
-            unsafe {
-                crate::skinobj::ee_won_skin_set_type(
-                    crate::skinobj::ee_won_skin_global(),
-                    x != 0,
-                    fa(A::StrPtr, 0) as *const c_void,
-                    y as *mut c_void,
-                )
-            };
+            if let Some(sk) = crate::skinobj::global() {
+                // SAFETY: as above, the component `y`
+                unsafe { sk.set_gui_type(x != 0, fa(A::StrPtr, 0) as *const c_void, y as *mut c_void) };
+            }
             0
         }
         // a new layout point config's parent = this config; a held raw image's pointer; a stretch image config's
@@ -1302,7 +1293,9 @@ pub(crate) fn tab_op(
         // `WONSkinSet((EeWonSkinSlot)x, (int)y, (Component*)z)`
         T::SkinSet => {
             let slot = crate::skinobj::EeWonSkinSlot::from_u32(u32::try_from(x).ok()?)?;
-            crate::skinobj::ee_won_skin_set(crate::skinobj::ee_won_skin_global(), slot, y as i32, z as *mut c_void);
+            if let Some(sk) = crate::skinobj::global() {
+                sk.set_slot(slot, y as i32, z as *mut c_void);
+            }
             0
         }
         // `((WONButton*)x)->SetButtonFlags(8, true)`

@@ -27,7 +27,7 @@ use crate::shell::{
     EeWonShellKind as K, EeWonShellOp as O, EeWonShellVirt as V, Sh, ShellKind,
 };
 use crate::skinlay::{EeWonSkinField as Sf, EeWonSkinLay as Sl, EeWonSkinLayKind as Lk, EeWonSkinPart as Sp};
-use crate::skinobj::EeWonSkin;
+use crate::skinobj::SkinRef;
 use crate::tabobj::{EeWonTabCall as Tb, EeWonTabCtrl};
 use crate::wonbtnobj::{EeWonWbCall as Wb, EeWonWbField as Wf};
 
@@ -199,8 +199,8 @@ fn new_kind(sh: &Sh, k: K, a: isize, b: isize) -> isize {
 
 /// The skin a kind holds (`SmartPtr<WONSkin>`: the skin is the game's one, never freed, so no reference is taken):
 /// a handle-table value (`ee_won_skin_new`), looked up, never dereferenced.
-fn skin(p: isize) -> Option<std::sync::Arc<EeWonSkin>> {
-    crate::handles::lookup::<EeWonSkin>(p as usize)
+fn skin(p: isize) -> Option<SkinRef> {
+    crate::skinobj::from_id(p as usize)
 }
 
 /// The WON skin's kinds: their C++ shell classes.

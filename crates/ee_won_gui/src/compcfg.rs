@@ -1508,9 +1508,10 @@ fn allocate(cx: &Cx, ty: &[u8]) -> R<Option<[*mut c_void; 2]>> {
             made(f(x))
         }
         Make::SkinTab => {
-            shell(crate::shell::EeWonShellKind::WonTabCtrl, [crate::skinobj::ee_won_skin_global() as isize, 0, 0])
+            let id = crate::skinobj::global().map_or(0, |s| s.id() as isize);
+            shell(crate::shell::EeWonShellKind::WonTabCtrl, [id, 0, 0])
         }
-        Make::Skin(g) => made(crate::skinobj::ee_won_skin_get(crate::skinobj::ee_won_skin_global(), g, 0) as isize),
+        Make::Skin(g) => made(crate::skinobj::global().map_or(0, |s| s.get_widget(g, 0) as isize)),
     };
     match component {
         Ok(component) => Ok(Some([config, component as *mut c_void])),
