@@ -58,10 +58,7 @@ pub(crate) fn group_fwd(op: i32, a: u64) -> Option<i64> {
 
 /// The answer of the active group bodies' host's statement `op` when its member's body is Rust (None: the C++
 /// host's).
-///
-/// # Safety
-/// As the host's: `a` the live unit (or class), `c` and `d` its values.
-pub(crate) unsafe fn ag_fwd(op: i32, a: u64, c: i64, d: i64) -> Option<i64> {
+pub(crate) fn ag_fwd(op: i32, a: u64, c: i64, d: i64) -> Option<i64> {
     Some(match op {
         // `theUnit->mGoalQueues[1].AddTime(1)`
         EE_UNITS_AG_ADD_TIME => {

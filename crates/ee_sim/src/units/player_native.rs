@@ -601,7 +601,7 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     }
                     EE_UNITS_PLAYER_BODY_REQUEUE => {
                         let refs = crate::units::player::refs_of(p)?;
-                        crate::units::player::ee_units_player_improvement(&refs, 10, 0, 0, false, false, 0.0, null());
+                        crate::units::player::requeue(&refs);
                     }
                     EE_UNITS_PLAYER_BODY_RECOUNT_HEROES => {
                         let refs = crate::units::player::refs_of(p)?;
@@ -709,8 +709,11 @@ fn null() -> *mut c_void {
 /// `gPhysics`.
 fn physics() -> *mut c_void {
     let Some(l) = crate::world::layout::get() else { return std::ptr::null_mut() };
-    // SAFETY: the registered address of the `gPhysics` pointer variable
-    unsafe { ptr(crate::units::uc_view::word(l.physics_pointer, 0)) }
+    crate::units::host_fwd::with_world_read(|t| {
+        crate::world::WorldView::global(t)
+            .and_then(|w| w.physics())
+            .map_or(std::ptr::null_mut(), |p| ptr((p.ptr() as u64).wrapping_sub(l.physics_saved)))
+    })
 }
 
 /// Unit `u`'s owner (`mPlayer`).

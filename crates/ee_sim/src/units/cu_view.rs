@@ -280,10 +280,7 @@ impl P {
 }
 
 /// `a->mPlayer->mEnemies[b->mPlayer->GetPlayerID()]` of two units (the players' records in place)
-///
-/// # Safety
-/// Both live units with live players.
-pub(crate) unsafe fn units_enemy_state(a: u64, b: u64) -> u32 {
+pub(crate) fn units_enemy_state(a: u64, b: u64) -> u32 {
     P(U(a).player()).enemy_of(P(U(b).player()))
 }
 
@@ -293,12 +290,8 @@ const CU_VIEW_CATEGORY_SEA_ANIMAL: u32 = 27;
 const CU_VIEW_ACTION_UNDER_ATTACK: i64 = 2018;
 
 /// `ee_units_cu_body(what, unit, a, b, c)` (an `EEComplexUnit` member's Rust body); the host's 0
-///
-/// # Safety
-/// `unit` a live complex unit.
-unsafe fn body(what: i32, unit: u64, a: i64, b: i64, c: i64) -> i64 {
-    // SAFETY: the caller's contract
-    unsafe { crate::units::cu_body::game::ee_units_cu_body(what, unit as usize as _, a, b, c) };
+fn body(what: i32, unit: u64, a: i64, b: i64, c: i64) -> i64 {
+    crate::units::cu_body::game::run_body(what, unit, (a, b, c));
     0
 }
 
@@ -1862,99 +1855,102 @@ pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Opti
 /// The answer of the unit host's eu_more.rs statement `op` (EEUnit.cpp; eu_more.rs's and eu_describe.rs's statements)
 /// when it is a plain record read or store (None: the game's host answers it).
 ///
-/// # Safety
-/// As the host's: `unit` a live `EEUnit` (or the unit being made), `a` the statement's object.
-pub(crate) unsafe fn eum_view(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
+pub(crate) fn eum_view(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
     use crate::units::eu_describe::*;
     use crate::units::eu_more::*;
     let u = U(unit);
     let o = U(a);
-    // SAFETY: the host's contract: each statement reads or writes a member of live objects, as its C++ did
-    let v = unsafe {
-        match op {
-            EE_UNITS_EUM_GAME_TIME => game_time(),
-            EE_UNITS_EUM_AS_UNIT => {
-                if a != 0 && o.object_kind() >= crate::units::kinds::EE_OBJECT_UNIT {
-                    a as i64
-                } else {
-                    0
-                }
-            }
-            EE_UNITS_EUM_ZERO_HIT_POINTS => {
-                (*u.uf()).mHitPoints = 0;
+    let v = match op {
+        EE_UNITS_EUM_GAME_TIME => game_time(),
+        EE_UNITS_EUM_AS_UNIT => {
+            if a != 0 && o.object_kind() >= crate::units::kinds::EE_OBJECT_UNIT {
+                a as i64
+            } else {
                 0
             }
-            EE_UNITS_EUM_SET_HIT_POINTS_FIELD => {
-                (*u.uf()).mHitPoints = b as i32;
-                0
-            }
-            EE_UNITS_EUM_HIT_POINTS_OF => long((*o.uf()).mHitPoints),
-            EE_UNITS_EUM_HAS_COMPLEX => i64::from(!(*u.uf()).mComplexUnit.is_null()),
-            EE_UNITS_EUM_COPY_RESOURCE_TYPE => {
-                (*u.uf()).mResourceType = (*o.uf()).mResourceType;
-                0
-            }
-            EE_UNITS_EUM_COPY_RESOURCE_AMOUNT => {
-                (*u.uf()).mResourceAmount = (*o.uf()).mResourceAmount;
-                0
-            }
-            EE_UNITS_EUM_ZERO_RESOURCE_AMOUNT => {
-                (*u.uf()).mResourceAmount = 0;
-                0
-            }
-            EE_UNITS_EUM_RESOURCE_TYPE_NONE => {
-                (*u.uf()).mResourceType = CU_VIEW_RESOURCE_NONE;
-                0
-            }
-            EE_UNITS_EUM_HAS_RESOURCE => i64::from((*u.uf()).mResourceType != CU_VIEW_RESOURCE_NONE),
-            EE_UNITS_EUM_SET_PLAYER => {
-                u.set_player(a);
-                0
-            }
-            EE_UNITS_EUM_SET_CLASS => {
-                (*u.uf()).mUnitClass = a as usize as _;
-                0
-            }
-            EE_UNITS_EUM_SET_COMPLEX_SELF => {
-                (*u.uf()).mComplexUnit = unit as usize as _;
-                0
-            }
-            EE_UNITS_EUM_CLEAR_CLASS => {
-                (*u.uf()).mUnitClass = std::ptr::null_mut();
-                0
-            }
-            EE_UNITS_EUM_CLEAR_COMPLEX => {
-                (*u.uf()).mComplexUnit = std::ptr::null_mut();
-                0
-            }
-            EE_UNITS_EUM_CLEAR_HIDDEN => {
-                (*u.uf()).mHiddenFlags = 0;
-                0
-            }
-            EE_UNITS_EUM_CLEAR_STATS => {
-                (*u.uf()).mStats = std::ptr::null_mut();
-                0
-            }
-            EE_UNITS_EUM_CATEGORY_OF => ulong((*o.class()).mCategory),
-            EE_UNITS_EUM_LAST_ATTACKER => h((*u.cx()).mLastAttacker),
-            EE_UNITS_EUM_SET_LAST_ATTACKER => {
-                (*u.cx()).mLastAttacker = a as usize as _;
-                0
-            }
-            EE_UNITS_EUM_CX_ZERO_DISABLED_REASON => {
-                (*u.cx()).mDisabledReason = 0;
-                0
-            }
-            EE_UNITS_EUM_SET_OBJECT_KIND => {
-                u.set_object_kind(b as u8);
-                0
-            }
-            EE_UNITS_EUM_SET_INVALID => {
-                *(addr_of!((*u.rts()).mIsValid) as *mut u8) = 0;
-                0
-            }
-            _ => return None,
         }
+        EE_UNITS_EUM_ZERO_HIT_POINTS => {
+            with_unit_mut(unit, |u| u.unit.mHitPoints = 0);
+            0
+        }
+        EE_UNITS_EUM_SET_HIT_POINTS_FIELD => {
+            with_unit_mut(unit, |u| u.unit.mHitPoints = b as i32);
+            0
+        }
+        EE_UNITS_EUM_HIT_POINTS_OF => with_unit(a, |u| long(u.unit.mHitPoints)).unwrap_or(0),
+        EE_UNITS_EUM_HAS_COMPLEX => i64::from(with_unit(unit, |u| !u.unit.mComplexUnit.is_null()).unwrap_or(false)),
+        EE_UNITS_EUM_COPY_RESOURCE_TYPE => {
+            let rt = with_unit(a, |u| u.unit.mResourceType).unwrap_or(0);
+            with_unit_mut(unit, |u| u.unit.mResourceType = rt);
+            0
+        }
+        EE_UNITS_EUM_COPY_RESOURCE_AMOUNT => {
+            let ra = with_unit(a, |u| u.unit.mResourceAmount).unwrap_or(0);
+            with_unit_mut(unit, |u| u.unit.mResourceAmount = ra);
+            0
+        }
+        EE_UNITS_EUM_ZERO_RESOURCE_AMOUNT => {
+            with_unit_mut(unit, |u| u.unit.mResourceAmount = 0);
+            0
+        }
+        EE_UNITS_EUM_RESOURCE_TYPE_NONE => {
+            with_unit_mut(unit, |u| u.unit.mResourceType = CU_VIEW_RESOURCE_NONE);
+            0
+        }
+        EE_UNITS_EUM_HAS_RESOURCE => {
+            i64::from(with_unit(unit, |u| u.unit.mResourceType != CU_VIEW_RESOURCE_NONE).unwrap_or(false))
+        }
+        EE_UNITS_EUM_SET_PLAYER => {
+            u.set_player(a);
+            0
+        }
+        EE_UNITS_EUM_SET_CLASS => {
+            with_unit_mut(unit, |u| u.unit.mUnitClass = a as usize as _);
+            0
+        }
+        EE_UNITS_EUM_SET_COMPLEX_SELF => {
+            with_unit_mut(unit, |u| u.unit.mComplexUnit = unit as usize as _);
+            0
+        }
+        EE_UNITS_EUM_CLEAR_CLASS => {
+            with_unit_mut(unit, |u| u.unit.mUnitClass = std::ptr::null_mut());
+            0
+        }
+        EE_UNITS_EUM_CLEAR_COMPLEX => {
+            with_unit_mut(unit, |u| u.unit.mComplexUnit = std::ptr::null_mut());
+            0
+        }
+        EE_UNITS_EUM_CLEAR_HIDDEN => {
+            with_unit_mut(unit, |u| u.unit.mHiddenFlags = 0);
+            0
+        }
+        EE_UNITS_EUM_CLEAR_STATS => {
+            with_unit_mut(unit, |u| u.unit.mStats = std::ptr::null_mut());
+            0
+        }
+        EE_UNITS_EUM_CATEGORY_OF => crate::world::game_hooks::with_world(|w| {
+            let c = w.units().get_by_handle(a)?.unit.mUnitClass as u64;
+            Some(ulong(w.unit_classes().by_handle(c)?.fields.mCategory))
+        })
+        .unwrap_or(0),
+        EE_UNITS_EUM_LAST_ATTACKER => with_unit(unit, |u| h(u.complex.mLastAttacker)).unwrap_or(0),
+        EE_UNITS_EUM_SET_LAST_ATTACKER => {
+            with_unit_mut(unit, |u| u.complex.mLastAttacker = a as usize as _);
+            0
+        }
+        EE_UNITS_EUM_CX_ZERO_DISABLED_REASON => {
+            with_unit_mut(unit, |u| u.complex.mDisabledReason = 0);
+            0
+        }
+        EE_UNITS_EUM_SET_OBJECT_KIND => {
+            u.set_object_kind(b as u8);
+            0
+        }
+        EE_UNITS_EUM_SET_INVALID => {
+            with_unit_mut(unit, |u| u.rts.mIsValid = false);
+            0
+        }
+        _ => return None,
     };
     Some(v)
 }
@@ -2670,11 +2666,11 @@ pub(crate) unsafe fn dop_view(
                 0
             }
             // units round 18: the repair's statements that were one Rust call
-            EE_UNITS_DOP_HAS_LOADED_ID => i64::from(crate::units::player_lists::ee_units_lists_has(
-                crate::units::player_lists::player_lists(u.player()),
+            EE_UNITS_DOP_HAS_LOADED_ID => crate::units::player_lists::player_op(
+                u.player(),
                 crate::units::player_lists::EE_UNITS_LISTS_LOADED_IDS,
-                b as u32 as u64,
-            )),
+                crate::units::player_lists::ListOp::Has(b as u32 as u64),
+            ) as i64,
             EE_UNITS_DOP_ADD_STRANDED => {
                 crate::units::player_lists::ee_units_lists_add(
                     crate::units::player_lists::player_lists(u.player()),

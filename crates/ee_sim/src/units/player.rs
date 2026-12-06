@@ -812,12 +812,29 @@ pub fn ee_units_player_set_host(host: EeUnitsPlayerFn) {
     *PLAYER_HOST.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
 }
 
+/// Runs `f` on a live `Player` handle (registered in `World` or under construction/destruction).
+pub(crate) fn with_player<R>(player: u64, f: impl FnOnce(&crate::world::player::Player) -> R) -> Option<R> {
+    if player == 0 {
+        return None;
+    }
+    // SAFETY: live `Player` allocation on the simulation thread
+    Some(f(unsafe { &*(player as usize as *const crate::world::player::Player) }))
+}
+
+/// Runs `f` mutably on a live `Player` handle (registered in `World` or under construction/destruction).
+pub(crate) fn with_player_mut<R>(player: u64, f: impl FnOnce(&mut crate::world::player::Player) -> R) -> Option<R> {
+    if player == 0 {
+        return None;
+    }
+    // SAFETY: live `Player` allocation on the simulation thread
+    Some(f(unsafe { &mut *(player as usize as *mut crate::world::player::Player) }))
+}
+
 /// `EEPlayerRefs(player)`: the player, the registered host, its records and its statistics' series (None before a
 /// player was made).
 pub fn refs_of(player: u64) -> Option<EeUnitsPlayerRefs> {
     let host = (*PLAYER_HOST.lock().unwrap_or_else(|e| e.into_inner()))?;
-    // SAFETY: a live player's statistics record
-    let stats = unsafe { (*crate::units::player_objects::statistics_of(player)).mStats };
+    let stats = with_player(player, |pl| pl.statistics.mStats).unwrap_or(std::ptr::null_mut());
     Some(EeUnitsPlayerRefs {
         player: player as usize as *mut c_void,
         host,
@@ -888,66 +905,16 @@ impl PlayerHost for FnHost {
     }
 }
 
-/// Runs `body` over the player of `refs`.
-///
-/// # Safety
-/// `refs` and its pointers are live for the call; the host handles every operation.
-pub(crate) unsafe fn with<R>(refs: *const EeUnitsPlayerRefs, body: impl FnOnce(&mut Player<FnHost>) -> R) -> R {
-    // SAFETY: the caller's contract
-    let r = unsafe { *refs };
+/// Runs `body` over the player of `r`.
+pub(crate) fn with_ref<R>(r: &EeUnitsPlayerRefs, body: impl FnOnce(&mut Player<FnHost>) -> R) -> R {
     let mut h = FnHost { player: r.player, f: r.host, stats: r.stats };
     body(&mut Player { h: &mut h, saved: r.saved, fields: r.fields, stats: r.stats })
 }
 
-/// The improvement decisions on unit type `unit_type` and improvement `improvement`: `what` 0
-/// `GetImprovementLevel`, 1 `CountQueuedImprovements`, 2 `CanImprove`, 3 `CanBuy(reason)`, 4 `IsImprovementMaxed`,
-/// 5 `QueueImprovement(flag front, flag2 paid)`, 6 `RemoveQueuedImprovement(flag)`, 7 `AdvanceImprovement`, 8
-/// `PayImprovement`, 9 `RefundImprovement(f)`, 10 `RepairPointers`' requeue (the arguments unread).
-///
-/// # Safety
-/// As [`with`].
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn ee_units_player_improvement(
-    refs: *const EeUnitsPlayerRefs,
-    what: u32,
-    unit_type: u32,
-    improvement: i32,
-    flag: bool,
-    flag2: bool,
-    f: f32,
-    reason: *mut c_void,
-) -> i32 {
-    // SAFETY: the caller's contract
-    unsafe {
-        with(refs, |p| match what {
-            0 => p.level(unit_type, improvement),
-            1 => p.count_queued(unit_type, improvement),
-            2 => i32::from(p.can_improve(unit_type, improvement)),
-            3 => i32::from(p.can_buy(unit_type, improvement, reason as i64)),
-            4 => i32::from(p.is_improvement_maxed(unit_type, improvement)),
-            5 => {
-                p.queue_improvement(unit_type, improvement as u32, flag, flag2);
-                0
-            }
-            6 => {
-                p.remove_queued(unit_type, improvement, flag);
-                0
-            }
-            7 => i32::from(p.advance(unit_type)),
-            8 => {
-                p.pay_improvement(unit_type, improvement);
-                0
-            }
-            9 => {
-                p.refund_improvement(unit_type, improvement, f);
-                0
-            }
-            _ => {
-                p.requeue();
-                0
-            }
-        })
-    }
+/// `RepairPointers`' improvement requeue on `r`.
+#[cfg(not(test))]
+pub(crate) fn requeue(r: &EeUnitsPlayerRefs) {
+    with_ref(r, |p| p.requeue());
 }
 
 /// A new, empty queue (the constructors').
@@ -993,15 +960,6 @@ pub unsafe fn ee_units_queued_op(queued: *mut EeUnitsQueued, what: u32, a: u32, 
 pub unsafe fn ee_units_queued_timer(queued: *const EeUnitsQueued, a: u32) -> f32 {
     // SAFETY: the caller's contract
     unsafe { (*queued).map.get(&a).map_or(0.0, |e| e.0) }
-}
-
-/// `Reset`'s stores into the record (see [`reset_fields`]).
-///
-/// # Safety
-/// `r` points to the record.
-pub unsafe fn ee_units_player_fields_reset(r: *mut EeUnitsPlayerFields, starting_citizens: i32, mining_limit: i32) {
-    // SAFETY: the caller's contract
-    unsafe { reset_fields(&mut *r, starting_citizens, mining_limit) };
 }
 
 /// TEST ONLY: the capture's digest of a queue (PLST): FNV-1a 64 of the count, then per entry its key, timer, count and

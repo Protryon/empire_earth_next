@@ -66,8 +66,9 @@ impl LevelHost for ClsGame {
     fn map_mesh(&mut self) -> u64 {
         self.lv(EE_UNITS_CLS_LV_MAP_MESH, 0, 0, 0, 0, 0.0).0 as u64
     }
-    fn class(&mut self, class: u64) -> *const EeUnitsUnitClassFields {
-        self.0.class(class).fields
+    fn class(&mut self, class: u64) -> EeUnitsUnitClassFields {
+        crate::world::game_hooks::with_world(|w| w.unit_classes().by_handle(class).map(|c| c.fields))
+            .unwrap_or_default()
     }
     fn land_building(&mut self, class: u64) -> bool {
         self.0.class(class).land_building != 0

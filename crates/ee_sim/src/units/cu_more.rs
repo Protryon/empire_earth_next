@@ -287,6 +287,11 @@ pub mod game {
     }
 
     /// `EEComplexUnit`'s body `what` (`EE_UNITS_CUM_DO_*`) on `unit`: `x`, `y`, `z` the floats in; the first float
+    /// Safe internal entry for `EE_UNITS_CUM_DO_*` bodies on `unit`.
+    pub(crate) fn run_more(action: i32, unit: u64, args: (i64, i64, i64), f: &mut [f32; 4]) {
+        run(&mut Game, action, unit, args.0, args.1, args.2, f);
+    }
+
     /// out returned and written to `out_x` (the second to `out_y`) when given.
     ///
     /// # Safety

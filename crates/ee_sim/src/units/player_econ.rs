@@ -208,12 +208,12 @@ pub fn run<H: PlayerHost + ?Sized, E: EconHost + ?Sized>(p: &mut Player<H>, e: &
 pub mod game {
     use super::*;
     use crate::app::capture_record;
-    use crate::units::player::{with, EeUnitsPlayerRefs};
+    use crate::units::player::{with_ref, EeUnitsPlayerRefs};
     use crate::world::WorldRead;
     use std::ffi::c_void;
 
     struct GameEcon {
-        refs: *const EeUnitsPlayerRefs,
+        refs: EeUnitsPlayerRefs,
     }
 
     impl EconHost for GameEcon {
@@ -268,29 +268,29 @@ pub mod game {
             }
         }
         fn player_record(&mut self) -> (i32, [i32; 5], i32) {
-            // SAFETY: the decision's live player and its record
-            unsafe {
-                let r = &*self.refs;
-                let s = &*r.saved;
-                let t = WorldRead::begin();
-                let id = crate::world::PlayerView::of(&t, r.player as u64).map_or(0, |p| p.id() as i32);
+            let p = self.refs.player as usize;
+            crate::world::game_hooks::with_world(|w| {
+                let pl = w.player_id_of_addr(p).and_then(|id| w.player(id))?;
                 let mut caps = [0i32; 5];
                 for (i, c) in caps.iter_mut().enumerate() {
-                    *c = s.mResourceCaps[i + 2] as i32;
+                    *c = pl.saved.mResourceCaps[i + 2] as i32;
                 }
-                (id, caps, s.mPopulationCount as i32)
-            }
+                Some((pl.raw_id() as i32, caps, pl.saved.mPopulationCount as i32))
+            })
+            .unwrap_or((0, [0; 5], 0))
         }
         fn units(&mut self, what: u32, a: bool, b: bool) -> i32 {
-            // SAFETY: the decision's live refs
-            unsafe { crate::units::player_units::ee_units_player_units(self.refs, what, std::ptr::null_mut(), a, b) }
+            crate::units::player_units::run_units(&self.refs, what, 0, (a, b))
         }
         fn apply_improvement(&mut self, unit_type: i32, improvement: i32, lower: bool) {
-            // SAFETY: as above
-            unsafe {
-                crate::units::player_units::ee_units_player_apply_improvement(self.refs, unit_type, improvement, lower)
-            }
+            crate::units::player_units::apply_improvement(&self.refs, unit_type, improvement, lower);
         }
+    }
+
+    /// Safe internal entry for `ee_units_player_econ`.
+    pub(crate) fn run_econ(r: &EeUnitsPlayerRefs, action: u32, x: &EconArgs) -> i64 {
+        let mut host = GameEcon { refs: *r };
+        with_ref(r, |p| run(p, &mut host, action, x))
     }
 
     /// The member `kind` (`EE_UNITS_ECON_*`) of the player of `refs` with its arguments (see [`decide`]).
@@ -311,9 +311,9 @@ pub mod game {
         text: *mut c_void,
     ) -> i64 {
         let x = EconArgs { object: object as u64, a, b, c, d, e, f, text: text as u64 };
-        let mut host = GameEcon { refs };
         // SAFETY: the caller's contract
-        unsafe { with(refs, |p| run(p, &mut host, kind, &x)) }
+        let r = unsafe { *refs };
+        run_econ(&r, kind, &x)
     }
 
     /// EEPlayer's virtuals GetHeroCount, GetPopulationLimit, CanAfford and ScaleCost (`op` the player host's

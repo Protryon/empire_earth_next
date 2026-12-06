@@ -7,22 +7,12 @@
 use crate::units::player::EeUnitsPlayerIo;
 use crate::units::player_save::EeUnitsPlayerSaveIo;
 
-use crate::world::player::Player;
 use crate::world::unit_fields::EeCxxUnitClassUpgrade;
-
-fn player_mut<'a>(player: u64) -> Option<&'a mut Player> {
-    if player == 0 {
-        None
-    } else {
-        // SAFETY: `player` is a live `Player`
-        Some(unsafe { &mut *(player as usize as *mut Player) })
-    }
-}
 
 /// The array's start and length (empty without a player).
 fn bounds(player: u64) -> (*mut *mut EeCxxUnitClassUpgrade, usize) {
-    player_mut(player)
-        .map_or((std::ptr::null_mut(), 0), |p| (p.objects.mUnitClassUpgrades, p.objects.mUnitClassUpgradeCount))
+    crate::units::player::with_player(player, |p| (p.objects.mUnitClassUpgrades, p.objects.mUnitClassUpgradeCount))
+        .unwrap_or((std::ptr::null_mut(), 0))
 }
 
 /// The number of slots (the vector's `size()`).
@@ -46,11 +36,11 @@ pub fn resize(player: u64, n: usize) {
         *slot = unsafe { *begin.add(i) };
     }
     clear(player);
-    if let Some(p) = player_mut(player) {
+    crate::units::player::with_player_mut(player, |p| {
         let array = Box::into_raw(v.into_boxed_slice());
         p.objects.mUnitClassUpgrades = array.cast();
         p.objects.mUnitClassUpgradeCount = n;
-    }
+    });
 }
 
 /// `mUnitClassUpgrades.clear()` (the upgrades themselves deleted before): the array freed.
@@ -61,10 +51,10 @@ pub fn clear(player: u64) {
     }
     // SAFETY: the array `resize` made (a boxed slice of `len`), not used after
     drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(begin, len)) });
-    if let Some(p) = player_mut(player) {
+    crate::units::player::with_player_mut(player, |p| {
         p.objects.mUnitClassUpgrades = std::ptr::null_mut();
         p.objects.mUnitClassUpgradeCount = 0;
-    }
+    });
 }
 
 /// The player's upgrade of unit class `class` (`GetUpgrade`; 0 past the vector or for none): EETechTree.cpp's

@@ -502,6 +502,13 @@ impl GoalFile for ee_base::fs::cppfile::CppFile {
     }
 }
 
+fn dispatch_goal(action: i32, goal: u64, targets: (u64, u64), io: *mut EeUnitsGoalIo, context: *mut c_void) -> i64 {
+    let Some(f) = registered() else { return 0 };
+    let host = EeUnitsGoalHost { context, op: f };
+    // SAFETY: `goal` is a generational `GoalId` key; callers guarantee `io` and `context` are valid for the call.
+    unsafe { ee_units_rust_goal(action, goal_kind_at(goal as usize), goal, targets.0, targets.1, io, &host) }
+}
+
 /// Runs one body of `goal` with the registered host and a default `EeUnitsGoalIo`.
 pub(crate) fn invoke(goal: u64, action: i32, targets: (u64, u64)) -> i64 {
     let mut local = EeUnitsGoalIo::default();
@@ -511,21 +518,15 @@ pub(crate) fn invoke(goal: u64, action: i32, targets: (u64, u64)) -> i64 {
 /// Runs one body of `goal` with the registered host and a caller-owned `EeUnitsGoalIo` (clearing any raw list
 /// pointer so safe callers cannot supply an invalid pointer).
 pub(crate) fn invoke_io(goal: u64, action: i32, targets: (u64, u64), io: &mut EeUnitsGoalIo) -> i64 {
-    let Some(f) = registered() else { return 0 };
-    let host = EeUnitsGoalHost { context: std::ptr::null_mut(), op: f };
     io.list = std::ptr::null();
     io.list_len = 0;
-    // SAFETY: `goal` is a generational `GoalId` key, `io` and `&host` are valid references for the call.
-    unsafe { ee_units_rust_goal(action, goal_kind_at(goal as usize), goal, targets.0, targets.1, io, &host) }
+    dispatch_goal(action, goal, targets, io, std::ptr::null_mut())
 }
 
 /// Runs one body of `goal` with the registered host and a slice-backed `EeUnitsGoalIo::list`.
 pub(crate) fn invoke_list(goal: u64, action: i32, targets: (u64, u64), list: &[u64]) -> i64 {
-    let Some(f) = registered() else { return 0 };
-    let host = EeUnitsGoalHost { context: std::ptr::null_mut(), op: f };
     let mut io = EeUnitsGoalIo { list: list.as_ptr(), list_len: list.len(), ..Default::default() };
-    // SAFETY: `goal` is a generational `GoalId` key, `list` lives across the call, `io` and `&host` are valid.
-    unsafe { ee_units_rust_goal(action, goal_kind_at(goal as usize), goal, targets.0, targets.1, &mut io, &host) }
+    dispatch_goal(action, goal, targets, &mut io, std::ptr::null_mut())
 }
 
 /// Deletes `goal` safely: runs its kind's destroy, then removes it from the `Goals` arena.
@@ -543,12 +544,9 @@ pub(crate) fn delete_goal(goal: u64) {
 /// # Safety
 /// `goal` is a live goal's handle, `io` null or a valid block.
 pub unsafe fn call(op: i32, goal: u64, a: u64, b: u64, io: *mut EeUnitsGoalIo) -> i64 {
-    let Some(f) = registered() else { return 0 };
-    let host = EeUnitsGoalHost { context: std::ptr::null_mut(), op: f };
     let mut local = EeUnitsGoalIo::default();
     let io = if io.is_null() { &mut local as *mut EeUnitsGoalIo } else { io };
-    // SAFETY: the caller's contract; the kind read from the live goal
-    unsafe { ee_units_rust_goal(op, goal_kind_at(goal as usize), goal, a, b, io, &host) }
+    dispatch_goal(op, goal, (a, b), io, std::ptr::null_mut())
 }
 
 /// One body (`EE_UNITS_GOAL_*`) of `goal` with the registered host over `context` (a file body's context: the
@@ -557,11 +555,8 @@ pub unsafe fn call(op: i32, goal: u64, a: u64, b: u64, io: *mut EeUnitsGoalIo) -
 /// # Safety
 /// `goal` is a live goal object; `context` is what the registered host's cases for `op` read.
 pub(crate) unsafe fn call_in(op: i32, goal: u64, a: u64, b: u64, context: *mut c_void) -> i64 {
-    let Some(f) = registered() else { return 0 };
-    let host = EeUnitsGoalHost { context, op: f };
     let mut io = EeUnitsGoalIo::default();
-    // SAFETY: the caller's contract; the kind read from the live goal
-    unsafe { ee_units_rust_goal(op, goal_kind_at(goal as usize), goal, a, b, &mut io, &host) }
+    dispatch_goal(op, goal, (a, b), &mut io, context)
 }
 
 /// Deletes the goal `goal`: its kind's destroy (the references it holds dropped), then the object.

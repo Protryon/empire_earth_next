@@ -598,54 +598,52 @@ thread_local! {
 /// As the host's: `a` a live unit, `b` a resource.
 pub(crate) unsafe fn gt_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, f: &[f32; 4]) -> Option<i64> {
     use crate::units::uu_gather_tree::*;
-    // SAFETY: the host's contract
-    unsafe {
-        Some(match op {
-            // units round 21 (fork B): the free spot, the units in the radius and the tile line (EEUnitAI.cpp's
-            // sGtSpot, sGtUnits, sGtTiles and sGtTarget)
-            EE_UNITS_GT_FREE_SPOT => {
-                let mut spot = GT_SPOT.get();
-                let r = crate::units::uu_ffi::spot(1, a, b, &mut spot);
-                GT_SPOT.set(spot);
-                i64::from(r)
-            }
-            EE_UNITS_GT_UNITS_IN_RADIUS => {
-                let units = crate::units::uu_ffi::units_in_radius(f[0], f[1], f[2]);
-                let n = units.len() as i32 as i64;
-                GT_UNITS.set(units);
-                n
-            }
-            EE_UNITS_GT_LIST_UNIT => GT_UNITS.with_borrow(|u| u[c as usize]) as i64,
-            EE_UNITS_GT_LINE_CLEAR => {
-                GT_TILES.with_borrow_mut(Vec::clear);
-                0
-            }
-            EE_UNITS_GT_LINE_TARGET => {
-                GT_TARGET.set([c as i32, d as i32]);
-                0
-            }
-            EE_UNITS_GT_LINE_TILES => {
-                let tiles = ee_base::math::u2d::line_tiles([c as i32, d as i32], GT_TARGET.get(), 1.0);
-                let n = tiles.len() as i64;
-                GT_TILES.set(tiles);
-                n
-            }
-            EE_UNITS_GT_LINE_TILE => {
-                let [x, y] = GT_TILES.with_borrow(|t| t[c as usize]);
-                ((u64::from(y as u32) << 32) | u64::from(x as u32)) as i64
-            }
-            EE_UNITS_GT_CAN_GATHER => {
-                let w = crate::units::eu_body::game::ee_units_eu_can_gather;
-                i64::from(w(p(a), p(b), c as i32 as i64, d as i32 as i64, 0, 0) != 0)
-            }
-            EE_UNITS_GT_IS_DROP_SITE => {
-                let w = crate::units::uc_is::EE_UNITS_UC_IS_DROP_SITE;
-                i64::from(crate::units::uc_is::ee_units_uc_is(class_of(a), w))
-            }
-            EE_UNITS_GT_HAS_GATHER_POINT => {
-                i64::from(crate::units::ucn_noted::ee_units_ucn_has_gather_point(class_of(a), a, b))
-            }
-            _ => return None,
-        })
-    }
+    Some(match op {
+        // units round 21 (fork B): the free spot, the units in the radius and the tile line (EEUnitAI.cpp's
+        // sGtSpot, sGtUnits, sGtTiles and sGtTarget)
+        EE_UNITS_GT_FREE_SPOT => {
+            let mut spot = GT_SPOT.get();
+            let r = crate::units::uu_ffi::spot(1, a, b, &mut spot);
+            GT_SPOT.set(spot);
+            i64::from(r)
+        }
+        EE_UNITS_GT_UNITS_IN_RADIUS => {
+            let units = crate::units::uu_ffi::units_in_radius(f[0], f[1], f[2]);
+            let n = units.len() as i32 as i64;
+            GT_UNITS.set(units);
+            n
+        }
+        EE_UNITS_GT_LIST_UNIT => GT_UNITS.with_borrow(|u| u[c as usize]) as i64,
+        EE_UNITS_GT_LINE_CLEAR => {
+            GT_TILES.with_borrow_mut(Vec::clear);
+            0
+        }
+        EE_UNITS_GT_LINE_TARGET => {
+            GT_TARGET.set([c as i32, d as i32]);
+            0
+        }
+        EE_UNITS_GT_LINE_TILES => {
+            let tiles = ee_base::math::u2d::line_tiles([c as i32, d as i32], GT_TARGET.get(), 1.0);
+            let n = tiles.len() as i64;
+            GT_TILES.set(tiles);
+            n
+        }
+        EE_UNITS_GT_LINE_TILE => {
+            let [x, y] = GT_TILES.with_borrow(|t| t[c as usize]);
+            ((u64::from(y as u32) << 32) | u64::from(x as u32)) as i64
+        }
+        EE_UNITS_GT_CAN_GATHER => i64::from(crate::units::eu_body::game::run_can_gather(
+            (a, b),
+            (c as i32 as i64, d as i32 as i64),
+            (false, false),
+        )),
+        EE_UNITS_GT_IS_DROP_SITE => {
+            let w = crate::units::uc_is::EE_UNITS_UC_IS_DROP_SITE;
+            i64::from(crate::units::uc_is::ee_units_uc_is(class_of(a), w))
+        }
+        EE_UNITS_GT_HAS_GATHER_POINT => {
+            i64::from(crate::units::ucn_noted::ee_units_ucn_has_gather_point(class_of(a), a, b))
+        }
+        _ => return None,
+    })
 }

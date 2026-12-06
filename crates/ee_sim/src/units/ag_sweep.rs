@@ -323,22 +323,23 @@ fn group_fields(g: u64, f: impl FnOnce(&mut EeUnitsActiveGroupFields)) {
 
 /// Player `player`'s first town patrol group with a last point (0: none).
 fn find_patrol(h: &mut dyn SweepHost, player: u64) -> u64 {
-    // SAFETY: as [`view`]
-    crate::units::goal_obj::with_world_read(|t| {
-        // SAFETY: the live player the sweep handed out
-        let Some(p) = (unsafe { crate::world::PlayerView::of(t, player) }) else { return 0 };
-        for i in 0..p.towns_len() {
-            let town = p.town_handle(i);
-            if town == 0 {
-                continue;
-            }
-            let patrol = h.op(op::EE_UNITS_SWEEP_OP_TOWN_PATROL, town, 0, 0, 0) as u64;
-            if patrol != 0 && last_point(patrol) != 0 {
-                return patrol;
-            }
+    #[cfg(not(test))]
+    let towns = crate::units::player_lists::player_list(player, crate::units::player_lists::EE_UNITS_LISTS_TOWNS);
+    #[cfg(test)]
+    let towns: Vec<u64> = {
+        let _ = player;
+        Vec::new()
+    };
+    for town in towns {
+        if town == 0 {
+            continue;
         }
-        0
-    })
+        let patrol = h.op(op::EE_UNITS_SWEEP_OP_TOWN_PATROL, town, 0, 0, 0) as u64;
+        if patrol != 0 && last_point(patrol) != 0 {
+            return patrol;
+        }
+    }
+    0
 }
 
 #[cfg(not(test))]
@@ -398,8 +399,10 @@ fn record_call(h: &mut dyn SweepHost, case: i64, player: u64, g: u64, units: &[u
     let mut r = capture_record::Record::new(TAG);
     r.i32(case as i32);
     crate::units::goal_obj::with_world_read(|t| {
-        // SAFETY: the live player
-        r.u32(unsafe { crate::world::PlayerView::of(t, player) }.map_or(0, |p| p.id()));
+        let pid = crate::world::game_hooks::with_world(|w| {
+            w.player_id_of_addr(player as usize).and_then(|id| w.player(id)).map_or(0, |pl| pl.raw_id())
+        });
+        r.u32(pid);
         r.u32(answers);
         let (members, speeds, together) = group_state(g);
         r.u32(members.len() as u32);

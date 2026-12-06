@@ -272,10 +272,10 @@ pub fn ee_units_improve_cost(improvement: i32) -> i32 {
 const CATEGORY_BOMB: u64 = 0xb;
 const UNIT_TYPE_X04_ROMAN_LEGIONNAIRE: u64 = 0x2dc;
 
-/// A `bool` member's value read as its byte.
+/// A `bool` member's value.
 fn flag(b: &bool) -> bool {
-    // SAFETY: a member of a live record
-    unsafe { crate::units::unit_fields::bool_byte(b) != 0 }
+    let _ = crate::units::unit_fields::bool_byte;
+    *b
 }
 
 /// The class's fields the improvements read ([`EeUnitsImproveClass`], the C++'s old `ClassRecord`): its record and

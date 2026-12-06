@@ -73,9 +73,8 @@ pub trait CarrierHost: MoveHost {
     fn can_get_to(&mut self, unit: u64, x: i32, y: i32) -> bool;
 }
 
-fn class<H: CarrierHost + ?Sized>(h: &mut H, class: u64) -> &'static EeUnitsUnitClassFields {
-    // SAFETY: a live class's record (classes live for the game)
-    unsafe { &*h.class(class) }
+fn class<H: CarrierHost + ?Sized>(h: &mut H, class: u64) -> EeUnitsUnitClassFields {
+    h.class(class)
 }
 
 fn stats<H: CarrierHost + ?Sized>(h: &mut H, unit: u64) -> EeUnitsUnitClassUpgradeFields {
@@ -212,8 +211,7 @@ pub fn take_off_from_carrier<H: CarrierHost + ?Sized>(h: &mut H, cls: u64, unit:
     } else {
         let mut t = h.location(carrier);
         set_position(&mut t, end);
-        // SAFETY: the unit's live class record
-        let unit_type = unsafe { (*h.unit(unit).class_fields).mUnitType as u64 };
+        let unit_type = h.unit_class_fields(unit).mUnitType as u64;
         let ahead = if unit_type == TYPE_SP15_SPACE_FIGHTER { 3.0 } else { 10.0 };
         let target = t.apply_point(at(0.0, ahead, 0.0));
         add_waypoint_at(h, unit, target.x, target.y, cruise * 0.7, true);
@@ -234,11 +232,9 @@ pub fn is_away_from_goal<H: CarrierHost + ?Sized>(h: &mut H, unit: u64) -> bool 
 fn with_cx_mut<H: CarrierHost + ?Sized>(
     h: &mut H,
     unit: u64,
-    f: impl FnOnce(&mut crate::units::unit_fields::EeUnitsComplexUnitFields),
+    mut f: impl FnMut(&mut crate::units::unit_fields::EeUnitsComplexUnitFields),
 ) {
-    let cx = h.unit(unit).cx as *mut crate::units::unit_fields::EeUnitsComplexUnitFields;
-    // SAFETY: the unit's live record, written at once as the C++'s inline setter writes it
-    f(unsafe { &mut *cx });
+    h.edit_cx(unit, &mut f);
 }
 
 /// Sets the physics order (`SetCurrentPhysicsOrder`: stored when it differs).
@@ -302,11 +298,7 @@ pub fn holding_pattern<H: CarrierHost + ?Sized>(h: &mut H, cls: u64, unit: u64) 
     }
     h.drop_path(unit);
     let home = h.home_base(unit);
-    let tile = {
-        let r = h.unit(home);
-        // SAFETY: the home base's live record
-        unsafe { [(*r.rts).mTileX as i32, (*r.rts).mTileY as i32] }
-    };
+    let tile = h.unit_tile(home);
     let target = at(tile[0] as f32 + 1.5, tile[1] as f32 + 1.5, class(h, cls).mCruiseAltitude);
     path_toward(h, unit, position, target, true);
     random_side(h, unit);

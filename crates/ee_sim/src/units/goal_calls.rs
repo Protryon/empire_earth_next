@@ -128,20 +128,9 @@ pub unsafe fn new_load(kind: u8, arg: bool, container: u64, handles: &[u64]) -> 
 }
 
 /// `goal->Call(operation, a, b, {{i0, i1, i2}})`.
-///
-/// # Safety
-/// The pointer arguments are live (the caller's contract).
-pub unsafe fn ee_units_goal_call3(
-    op: i32,
-    goal: *const EeUnitsGoalBase,
-    a: u64,
-    b: u64,
-    i0: i64,
-    i1: i64,
-    i2: i64,
-) -> i64 {
-    let mut io = io3(i0, i1, i2);
-    crate::units::goal_obj::invoke_io(goal as usize as u64, op, (a, b), &mut io)
+pub fn ee_units_goal_call3(op: i32, goal: u64, targets: (u64, u64), vals: [i64; 3]) -> i64 {
+    let mut io = io3(vals[0], vals[1], vals[2]);
+    crate::units::goal_obj::invoke_io(goal, op, targets, &mut io)
 }
 
 /// `EEUnitGoal::Field(operation, index)`: the operation over an empty block, then its `i[index]`.
@@ -155,39 +144,30 @@ pub unsafe fn ee_units_goal_field(op: i32, goal: *const EeUnitsGoalBase, index: 
 }
 
 /// `SetPathAttempts(value)`: the base's `mPathAttempts`, then the kind's operation.
-///
-/// # Safety
-/// The pointer arguments are live (the caller's contract).
-pub unsafe fn ee_units_goal_set_path_attempts(op: i32, goal: *mut EeUnitsGoalBase, value: i32) {
+pub fn ee_units_goal_set_path_attempts(op: i32, goal: *mut EeUnitsGoalBase, value: i32) {
     crate::units::goal_obj::goal_set_path_attempts(goal as usize as u64, value);
     crate::units::goal_obj::invoke(goal as usize as u64, op, (value as i64 as u64, 0));
 }
 
 /// `GetCalamityType(outTileX, outTileY, outTarget)`: the operation's answer (the target its result, the type and
 /// tile in the block), each out pointer written when set.
-///
-/// # Safety
-/// The pointer arguments are live (the caller's contract).
-pub unsafe fn ee_units_goal_calamity_type(
+pub fn ee_units_goal_calamity_type(
     op: i32,
-    goal: *const EeUnitsGoalBase,
-    out_x: *mut i32,
-    out_y: *mut i32,
-    out_target: *mut u64,
+    goal: u64,
+    out_x: Option<&mut i32>,
+    out_y: Option<&mut i32>,
+    out_target: Option<&mut u64>,
 ) -> i32 {
     let mut io = EeUnitsGoalIo::default();
-    // SAFETY: live goal and out pointers
-    unsafe {
-        let target = ee_units_goal_call(op, goal, 0, 0, &mut io) as u64;
-        if let Some(x) = out_x.as_mut() {
-            *x = io.i[1] as i32;
-        }
-        if let Some(y) = out_y.as_mut() {
-            *y = io.i[2] as i32;
-        }
-        if let Some(t) = out_target.as_mut() {
-            *t = target;
-        }
+    let target = crate::units::goal_obj::invoke_io(goal, op, (0, 0), &mut io) as u64;
+    if let Some(x) = out_x {
+        *x = io.i[1] as i32;
+    }
+    if let Some(y) = out_y {
+        *y = io.i[2] as i32;
+    }
+    if let Some(t) = out_target {
+        *t = target;
     }
     io.i[0] as i32
 }
@@ -290,11 +270,7 @@ pub unsafe fn ee_units_goal_point(op: i32, goal: *const EeUnitsGoalBase, a: u64,
 }
 
 /// `GetExploreTileCenter(outLocation)`: the explored tile's centre into x and y (z kept).
-///
-///
-/// # Safety
-/// The pointer arguments are live (the caller's contract).
-pub unsafe fn ee_units_goal_explore_center(op: i32, goal: *const EeUnitsGoalBase, point: &mut [f32; 3]) {
+pub fn ee_units_goal_explore_center(op: i32, goal: *const EeUnitsGoalBase, point: &mut [f32; 3]) {
     let mut io = EeUnitsGoalIo::default();
     crate::units::goal_obj::invoke_io(goal as usize as u64, op, (0, 0), &mut io);
     point[0] = io.i[0] as i32 as f32 + 0.5;

@@ -525,16 +525,13 @@ fn list_op(l: &mut EeUnitsPlayerEventList, op: i32, e: &EeUnitsPlayerEvent) -> O
 }
 
 /// One operation: the list's own, else the C++ host's.
-///
-/// # Safety
-/// `list` is a live list and `f` its host.
-unsafe fn list_call(
+fn list_call_inner(
     list: *mut EeUnitsPlayerEventList,
     player: *mut c_void,
     f: EeUnitsEventsFn,
     op: i32,
     e: &EeUnitsPlayerEvent,
-) -> i32 {
+) -> Option<i32> {
     // the player's shared sight at the event's tile (were EEPlayer's AddSharedSightAt, RemoveSharedSightAt)
     #[cfg(not(test))]
     if op == crate::units::player_events_split::EE_UNITS_EVENTS_X_SIGHT_ON
@@ -544,7 +541,7 @@ unsafe fn list_call(
         let on = op == crate::units::player_events_split::EE_UNITS_EVENTS_X_SIGHT_ON;
         let scope = if on { ts::EE_UNITS_SIGHT_PLAYER_ADD_SHARED } else { ts::EE_UNITS_SIGHT_PLAYER_REMOVE_SHARED };
         ts::player_sight_at(scope, player as u64, e.x as i64, e.y as i64);
-        return 0;
+        return Some(0);
     }
     // whether the list's player is the local one
     #[cfg(not(test))]
@@ -552,10 +549,10 @@ unsafe fn list_call(
         let local = crate::units::goal_obj::with_world_read(|t| {
             crate::world::WorldView::global(t).and_then(|w| w.current_player()).map_or(0, |c| c.handle())
         });
-        return i32::from(local == player as u64);
+        return Some(i32::from(local == player as u64));
     }
-    // SAFETY: the caller's contract
-    unsafe { list_op(&mut *list, op, e).unwrap_or_else(|| f(list, player, op, e)) }
+    let _ = (list, player, f, op, e);
+    None
 }
 
 struct FnHost {
@@ -570,8 +567,12 @@ impl EventHost for FnHost {
     }
     fn op(&mut self, op: i32, event: &EeUnitsPlayerEvent) -> i32 {
         let (list, player, f) = (self.list, self.player, self.f);
-        // SAFETY: the C++ callback's contract
-        let mut call = |op: i32, e: &EeUnitsPlayerEvent| unsafe { list_call(list, player, f, op, e) };
+        let mut call = |op: i32, e: &EeUnitsPlayerEvent| {
+            list_call_inner(list, player, f, op, e).unwrap_or_else(|| {
+                // SAFETY: the C++ callback's contract
+                unsafe { list_op(&mut *list, op, e).unwrap_or_else(|| f(list, player, op, e)) }
+            })
+        };
         // the compound operations as their one-statement ones (player_events_split.rs)
         let mut shared = || shared_sight(player as u64);
         if let Some(r) = crate::units::player_events_split::split(op, event, &mut call, &mut shared) {
@@ -620,7 +621,10 @@ pub unsafe fn ee_units_events_init(list: *mut EeUnitsPlayerEventList, f: EeUnits
             mPlayed: std::ptr::null_mut(),
             mSounds: [std::ptr::null_mut(); EE_UNITS_EVENTS_SOUNDS as usize],
         });
-        let mut call = |op: i32, e: &EeUnitsPlayerEvent| list_call(list, std::ptr::null_mut(), f, op, e);
+        let mut call = |op: i32, e: &EeUnitsPlayerEvent| {
+            list_call_inner(list, std::ptr::null_mut(), f, op, e)
+                .unwrap_or_else(|| list_op(&mut *list, op, e).unwrap_or_else(|| f(list, std::ptr::null_mut(), op, e)))
+        };
         crate::units::player_events_split::load_sounds(&mut call);
     }
 }
@@ -636,7 +640,10 @@ pub unsafe fn ee_units_events_destroy(list: *mut EeUnitsPlayerEventList, f: EeUn
         if !events.is_null() {
             drop(Box::from_raw(events));
         }
-        let mut call = |op: i32, e: &EeUnitsPlayerEvent| list_call(list, std::ptr::null_mut(), f, op, e);
+        let mut call = |op: i32, e: &EeUnitsPlayerEvent| {
+            list_call_inner(list, std::ptr::null_mut(), f, op, e)
+                .unwrap_or_else(|| list_op(&mut *list, op, e).unwrap_or_else(|| f(list, std::ptr::null_mut(), op, e)))
+        };
         crate::units::player_events_split::unload_sounds(&mut call);
     }
 }
@@ -681,16 +688,14 @@ fn events_host() -> Option<EeUnitsEventsFn> {
 
 /// `mEvents.Clear(player)` .. `mEvents.TickEvents(elapsed)` of player `p`'s
 /// list (the player's `mEvents`) with `player` the host's player (0: NULL); None before a list was made.
-///
-/// # Safety
-/// `p` is a live `EEPlayer`; `player` 0 or a live player.
-pub unsafe fn player_call(p: u64, player: u64, what: u32, elapsed: f32) -> Option<()> {
+pub fn player_call(p: u64, player: u64, what: u32, elapsed: f32) -> Option<()> {
     let f = events_host()?;
-    let list = (p as usize).wrapping_add(std::mem::offset_of!(crate::world::heads::PlayerHead, events))
-        as *mut EeUnitsPlayerEventList;
+    let (list, events_ptr) = crate::units::player::with_player_mut(p, |pl| {
+        (&mut pl.events as *mut EeUnitsPlayerEventList, pl.events.mList)
+    })?;
     let mut h = FnHost { list, player: player as usize as *mut c_void, f };
-    // SAFETY: the caller's contract: the player's list
-    let events = unsafe { &mut *(*list).mList };
+    // SAFETY: the live player's event list
+    let events = unsafe { &mut *events_ptr };
     match what {
         EE_UNITS_EVENTS_CLEAR => events.clear(&mut h),
         EE_UNITS_EVENTS_SHOW_ALL => events.show(&mut h, true),
@@ -705,38 +710,24 @@ pub unsafe fn player_call(p: u64, player: u64, what: u32, elapsed: f32) -> Optio
 /// None before a list was made (game core round 26: was Empire Earth.cpp's PlAddEvent).
 ///
 /// # Safety
-/// As [`player_call`].
+/// `p` is a live `EEPlayer`; `player` 0 or a live player.
 pub unsafe fn player_add(p: u64, tile: (i32, i32), kind: i32, player: u64, text: i32, force: bool) -> Option<()> {
     let f = events_host()?;
-    let list = (p as usize).wrapping_add(std::mem::offset_of!(crate::world::heads::PlayerHead, events));
+    let list = crate::units::player::with_player_mut(p, |pl| &mut pl.events as *mut EeUnitsPlayerEventList)?;
     let player = player as usize as *mut c_void;
-    // SAFETY: the caller's contract: the player's list
-    unsafe { ee_units_events_add(list as *mut _, player, f, tile.0, tile.1, -10000, -10000, kind, text, force) };
+    // SAFETY: the live player's list
+    unsafe { ee_units_events_add(list, player, f, tile.0, tile.1, -10000, -10000, kind, text, force) };
     Some(())
 }
 
 /// `ee_gamecpp_player_add_event(&p->mEvents, p, tile, from, kind, text, false)` on player `p`'s own list (the unit
 /// hosts' events: sim round 1); None before a list was made.
-///
-/// # Safety
-/// As [`player_call`].
-pub unsafe fn player_add_from(p: u64, tile: (i32, i32), from: (i32, i32), kind: i32, text: i32) -> Option<()> {
+pub fn player_add_from(p: u64, tile: (i32, i32), from: (i32, i32), kind: i32, text: i32) -> Option<()> {
     let f = events_host()?;
-    let list = (p as usize).wrapping_add(std::mem::offset_of!(crate::world::heads::PlayerHead, events));
-    // SAFETY: the caller's contract: the player's list
+    let list = crate::units::player::with_player_mut(p, |pl| &mut pl.events as *mut EeUnitsPlayerEventList)?;
+    // SAFETY: the live player's list
     unsafe {
-        ee_units_events_add(
-            list as *mut _,
-            p as usize as *mut c_void,
-            f,
-            tile.0,
-            tile.1,
-            from.0,
-            from.1,
-            kind,
-            text,
-            false,
-        )
+        ee_units_events_add(list, p as usize as *mut c_void, f, tile.0, tile.1, from.0, from.1, kind, text, false)
     };
     Some(())
 }

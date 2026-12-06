@@ -213,6 +213,42 @@ pub(crate) fn with_queue<R>(unit: u64, index: usize, f: impl FnOnce(&mut EeUnits
     unit_queues(unit).get(index).map(|q| f(unsafe { &mut **q }))
 }
 
+fn clear_unit_queue(unit: u64, index: usize, w: &mut dyn GoalWorld) {
+    let Some(n) = with_queue(unit, index, |q| q.goals.len()) else { return };
+    for i in 0..n {
+        let goal = with_queue(unit, index, |q| q.goals.get(i).copied().unwrap_or(0)).unwrap_or(0);
+        if goal != 0 {
+            w.delete(goal);
+        }
+    }
+    with_queue(unit, index, |q| {
+        q.goals.clear();
+        q.timer = GoalTimer::default();
+    });
+}
+
+/// Clears goal queue `index` on `unit` (`Clear()`).
+#[cfg(not(test))]
+pub(crate) fn clear_queue(unit: u64, index: usize) {
+    clear_unit_queue(unit, index, &mut Goals);
+}
+
+fn pop_delete_unit_queue(unit: u64, index: usize, front: bool, w: &mut dyn GoalWorld) {
+    let goal =
+        with_queue(unit, index, |q| if front { q.goals.first().copied() } else { q.goals.last().copied() }).flatten();
+    let Some(goal) = goal else { return };
+    if goal != 0 {
+        w.delete(goal);
+    }
+    with_queue(unit, index, |q| {
+        if front {
+            q.goals.remove(0);
+        } else {
+            q.goals.pop();
+        }
+    });
+}
+
 /// `GetQueueGoals(index).size()` of a unit, when it has the queue.
 pub fn queue_len(unit: u64, index: usize) -> Option<usize> {
     #[cfg(test)]
@@ -328,19 +364,14 @@ pub unsafe fn load(q: *mut EeUnitsGoalQueue, host: &mut dyn GoalQueueHost, w: &m
 /// queues are read again for each index (the refresh may change them).
 pub fn update_unit(unit: u64, now: u32, host: &mut dyn GoalQueueHost, w: &mut dyn GoalWorld) {
     let mut index = 0usize;
-    loop {
-        let queues = unit_queues(unit);
-        let Some(q) = queues.get(index).copied() else { break };
+    while let Some((timer, len)) = with_queue(unit, index, |q| (q.timer, q.goals.len())) {
+        let current = index;
         index += 1;
-        // SAFETY: a live queue of the unit
-        unsafe {
-            let (timer, len) = ((*q).timer, (*q).goals.len());
-            if !timer.started || len == 0 {
-                continue;
-            }
-            if now >= timer.start.wrapping_add(timer.time) {
-                EeUnitsGoalQueue::clear(q, w);
-            }
+        if !timer.started || len == 0 {
+            continue;
+        }
+        if now >= timer.start.wrapping_add(timer.time) {
+            clear_unit_queue(unit, current, w);
         }
         host.refresh();
     }
@@ -574,30 +605,34 @@ pub fn refresh_active_goal(unit: u64) {
 /// (restarted at the unit's action) or else dropped with its leading automatic waypoints; on the main queue it is
 /// the current goal and, unless an automatic waypoint, the active one.
 pub fn set_goal(unit: u64, goal: u64, keep: bool, index: usize, w: &mut dyn GoalWorld) {
-    let Some(q) = unit_queues(unit).get(index).copied() else { return };
-    // SAFETY: the unit's live queue and goals; no reference held across `w.*` or `goal_obj::call`
-    unsafe {
-        if !(*q).goals.is_empty() {
-            if keep {
-                let front = (&(*q).goals)[0];
-                let t = crate::world::WorldRead::begin();
-                let action = crate::units::rec::unit_view(&t, unit).map_or(0, |u| u.command_type());
+    let Some(non_empty) = with_queue(unit, index, |q| !q.goals.is_empty()) else { return };
+    if non_empty {
+        if keep {
+            if let Some(front) = with_queue(unit, index, |q| q.goals.first().copied()).flatten() {
+                let action = goal_obj::with_world_read(|t| {
+                    crate::units::rec::unit_view(t, unit).map_or(0, |u| u.command_type())
+                });
                 goal_obj::goal_set_action(front, action);
                 goal_obj::goal_set_path_attempts(front, 0);
                 goal_obj::invoke(front, crate::units::rust_goal::EE_UNITS_GOAL_SET_PATH_ATTEMPTS, (0, 0));
-            } else {
-                if index < 1 {
-                    set_active_goal(unit, 0);
-                }
-                while is_auto_waypoint(queued_goal(unit, index)) {
-                    EeUnitsGoalQueue::pop_delete(q, true, w);
-                }
-                if !(*q).goals.is_empty() {
-                    EeUnitsGoalQueue::pop_delete(q, true, w);
-                }
+            }
+        } else {
+            if index < 1 {
+                set_active_goal(unit, 0);
+            }
+            while is_auto_waypoint(queued_goal(unit, index)) {
+                pop_delete_unit_queue(unit, index, true, w);
+            }
+            if with_queue(unit, index, |q| !q.goals.is_empty()).unwrap_or(false) {
+                pop_delete_unit_queue(unit, index, true, w);
             }
         }
-        (*q).insert_owned(0, goal, w);
+    }
+    if let Some(owner) = with_queue(unit, index, |q| {
+        q.goals.insert(0, goal);
+        q.unit
+    }) {
+        w.set_owner(goal, owner);
     }
     // SetIsFiringHigh(false)
     crate::units::rec::with_unit_mut(unit, |u| u.complex.mIsFiringHigh = false);
@@ -613,17 +648,16 @@ pub fn set_goal(unit: u64, goal: u64, keep: bool, index: usize, w: &mut dyn Goal
 /// `DropUnsuitedGoals(inIndex)` (0x1fbf66): the queue's front goals that no longer suit the unit deleted, then the
 /// current goal and (when any went) the active one refreshed.
 pub fn drop_unsuited_goals(unit: u64, index: usize, w: &mut dyn GoalWorld) {
-    let Some(q) = unit_queues(unit).get(index).copied() else { return };
+    if with_queue(unit, index, |_| ()).is_none() {
+        return;
+    }
     let mut popped = false;
-    // SAFETY: the unit's live queue and goals
-    unsafe {
-        while let Some(front) = (*q).goals.first().copied() {
-            if goal_obj::invoke(front, crate::units::rust_goal::EE_UNITS_GOAL_SUITS, (unit, 0)) != 0 {
-                break;
-            }
-            EeUnitsGoalQueue::pop_delete(q, true, w);
-            popped = true;
+    while let Some(front) = with_queue(unit, index, |q| q.goals.first().copied()).flatten() {
+        if goal_obj::invoke(front, crate::units::rust_goal::EE_UNITS_GOAL_SUITS, (unit, 0)) != 0 {
+            break;
         }
+        pop_delete_unit_queue(unit, index, true, w);
+        popped = true;
     }
     refresh_goals(unit);
     if popped {
@@ -650,11 +684,11 @@ pub fn ee_units_unit_refresh_active_goal(unit: u64) {
 /// the goal appended to queue `index`, its owner the queue's unit, the goals refreshed, then the active goal.
 #[cfg(not(test))]
 pub fn ee_units_unit_queue_goal(unit: u64, goal: u64, index: u32) {
-    let q = unit_queues(unit)[index as usize];
-    // SAFETY: the unit's live queue
-    let owner = unsafe {
-        (&mut *q).goals.push(goal);
-        (*q).unit
+    let Some(owner) = with_queue(unit, index as usize, |q| {
+        q.goals.push(goal);
+        q.unit
+    }) else {
+        return;
     };
     goal_obj::invoke(goal, crate::units::rust_goal::EE_UNITS_GOAL_SET_OWNER, (owner, 0));
     refresh_goals(unit);
@@ -678,28 +712,22 @@ pub fn ee_units_unit_drop_unsuited_goals(unit: u64, index: u32) {
 /// that is no automatic waypoint); then the current and active goals refreshed.
 pub fn drop_finished_goals(unit: u64, start_all: bool, w: &mut dyn GoalWorld) {
     let current = crate::units::rec::with_unit(unit, |u| u.complex.mGoalState as u64).unwrap_or(0);
-    if is_auto_waypoint(current) {
-        let queues = unit_queues(unit);
-        if let Some(q) = queues.first().copied() {
-            loop {
-                // SAFETY: the unit's live queue and live goal
-                unsafe {
-                    EeUnitsGoalQueue::pop_delete(q, true, w);
-                    let next = refresh_goals(unit);
-                    if next == 0 {
-                        break;
-                    }
-                    let auto = is_auto_waypoint(next);
-                    if start_all || !auto {
-                        let suits = goal_obj::invoke(next, EE_UNITS_GOAL_SUITS, (unit, 0));
-                        if suits != 0 {
-                            goal_obj::invoke(next, EE_UNITS_GOAL_START, (unit, 0));
-                        }
-                    }
-                    if !auto {
-                        break;
-                    }
+    if is_auto_waypoint(current) && with_queue(unit, 0, |_| ()).is_some() {
+        loop {
+            pop_delete_unit_queue(unit, 0, true, w);
+            let next = refresh_goals(unit);
+            if next == 0 {
+                break;
+            }
+            let auto = is_auto_waypoint(next);
+            if start_all || !auto {
+                let suits = goal_obj::invoke(next, EE_UNITS_GOAL_SUITS, (unit, 0));
+                if suits != 0 {
+                    goal_obj::invoke(next, EE_UNITS_GOAL_START, (unit, 0));
                 }
+            }
+            if !auto {
+                break;
             }
         }
     }

@@ -348,20 +348,17 @@ impl ListsHost for Ffi {
 #[cfg(not(test))]
 fn ffi_call(op: i32, value: u64) -> u64 {
     use crate::units::patrol_group::{game_dereference, reference};
-    // SAFETY: a live patrol group of the player's list; live units (the callers' contract)
-    unsafe {
-        match op {
-            EE_UNITS_LISTS_HOST_PG_REFERENCE => reference(value),
-            EE_UNITS_LISTS_HOST_PG_DEREFERENCE => game_dereference(value),
-            // the unit's `GetUnitID()` (its record's `mUnitID`)
-            EE_UNITS_LISTS_HOST_UNIT_ID => {
-                return crate::units::rec::with_unit(value, |u| u.rts.mUnitID as u64).unwrap_or(0);
-            }
-            EE_UNITS_LISTS_HOST_REFERENCE => crate::units::cu_fwd_view::unit_reference(value),
-            EE_UNITS_LISTS_HOST_DEREFERENCE => crate::units::cu_fwd_view::unit_dereference(value),
-            EE_UNITS_LISTS_HOST_UNIT_BY_ID => return crate::world::game_hooks::world_unit(value as u32),
-            _ => {}
+    match op {
+        EE_UNITS_LISTS_HOST_PG_REFERENCE => reference(value),
+        EE_UNITS_LISTS_HOST_PG_DEREFERENCE => game_dereference(value),
+        // the unit's `GetUnitID()` (its record's `mUnitID`)
+        EE_UNITS_LISTS_HOST_UNIT_ID => {
+            return crate::units::rec::with_unit(value, |u| u.rts.mUnitID as u64).unwrap_or(0);
         }
+        EE_UNITS_LISTS_HOST_REFERENCE => crate::units::cu_fwd_view::add_unit_ref(value),
+        EE_UNITS_LISTS_HOST_DEREFERENCE => crate::units::cu_fwd_view::release_unit_ref(value),
+        EE_UNITS_LISTS_HOST_UNIT_BY_ID => return crate::world::game_hooks::world_unit(value as u32),
+        _ => {}
     }
     0
 }
@@ -386,8 +383,7 @@ impl PlayerSaveHost for FileHost {
 /// Player `p`'s lists (its `mLists`).
 #[cfg(not(test))]
 pub fn player_lists(p: u64) -> *mut EeUnitsPlayerLists {
-    // SAFETY: a live player's member, made by its constructor (the callers' contract)
-    unsafe { (*crate::world::player_fields::objects_of(p)).mLists }
+    crate::units::player::with_player(p, |pl| pl.objects.mLists).unwrap_or(std::ptr::null_mut())
 }
 
 /// Runs `f` mutably on player `p`'s lists (`mLists`).
@@ -515,15 +511,6 @@ pub unsafe fn ee_units_lists_free(l: *mut EeUnitsPlayerLists) {
 pub unsafe fn ee_units_lists_add(l: *mut EeUnitsPlayerLists, list: u32, value: u64) -> bool {
     // SAFETY: the caller's contract; the host only touches the unit's count
     unsafe { &mut *l }.add(&mut Ffi, list, value)
-}
-
-/// [`EeUnitsPlayerLists::has`]
-///
-/// # Safety
-/// `l` is live.
-pub unsafe fn ee_units_lists_has(l: *const EeUnitsPlayerLists, list: u32, value: u64) -> bool {
-    // SAFETY: the caller's contract
-    unsafe { &*l }.has(list, value)
 }
 
 /// The list's length.

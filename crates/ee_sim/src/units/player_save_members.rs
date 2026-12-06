@@ -39,7 +39,7 @@ pub unsafe extern "C" fn file_primitive(file: *mut c_void, op: i32, _: u32, io: 
 }
 
 /// A unit's id (`GetUnitID()`: the air traffic's save).
-unsafe extern "C" fn unit_id(unit: *mut c_void) -> u32 {
+fn unit_id(unit: *mut c_void) -> u32 {
     crate::units::player_lists::unit_id(unit as u64) as u32
 }
 
@@ -107,11 +107,13 @@ pub unsafe fn answer(
                 ee_units_statistics_file(&mut pl.statistics, f, save);
                 0
             }
-            EE_UNITS_PLAYER_SAVE_AIR_LOAD => {
-                crate::units::atc_save::ee_units_atc_load(pl.objects.mAirTraffic[index as usize], f, file_primitive)
-            }
+            EE_UNITS_PLAYER_SAVE_AIR_LOAD => crate::units::atc_save::ee_units_atc_load(
+                &mut *pl.objects.mAirTraffic[index as usize],
+                f,
+                file_primitive,
+            ),
             EE_UNITS_PLAYER_SAVE_AIR_SAVE => crate::units::atc_save::ee_units_atc_save(
-                pl.objects.mAirTraffic[index as usize],
+                &*pl.objects.mAirTraffic[index as usize],
                 f,
                 file_primitive,
                 unit_id,

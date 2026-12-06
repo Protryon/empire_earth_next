@@ -1134,16 +1134,7 @@ pub mod game {
             if op == EE_UNITS_PLAYER_BODY_REPLACE_UNITS {
                 // unit a's ReplaceUnits(swaps) (cu_body.rs; player/tech round 12: no C++ case)
                 use crate::units::cu_world::EE_UNITS_CU_DO_REPLACE_UNITS;
-                // SAFETY: the player's live complex unit, the caller's vector
-                unsafe {
-                    crate::units::cu_body::game::ee_units_cu_body(
-                        EE_UNITS_CU_DO_REPLACE_UNITS,
-                        a as *mut c_void,
-                        swaps as i64,
-                        0,
-                        0,
-                    )
-                };
+                crate::units::cu_body::game::run_body(EE_UNITS_CU_DO_REPLACE_UNITS, a, (swaps as i64, 0, 0));
                 return;
             }
             // SAFETY: as above; `swaps` the caller's vector
@@ -1160,14 +1151,14 @@ pub mod game {
         }
         fn reset_record(&mut self, player: u64, part: u32) {
             let id = self.player_id(player) as u32;
-            let rec = crate::world::player_fields::saved_of(player);
-            // SAFETY: the live player's record
-            unsafe { crate::units::player_tick::ee_units_player_reset(rec, id, part) }
+            crate::units::player::with_player_mut(player, |pl| {
+                crate::units::player_tick::reset(&mut pl.saved, id, part);
+            });
         }
         fn reset_fields(&mut self, player: u64, starting_citizens: i32, mining_limit: i32) {
-            let rec = crate::world::player_fields::fields_of(player);
-            // SAFETY: the live player's record
-            unsafe { crate::units::player::ee_units_player_fields_reset(rec, starting_citizens, mining_limit) }
+            crate::units::player::with_player_mut(player, |pl| {
+                crate::units::player::reset_fields(&mut pl.fields, starting_citizens, mining_limit);
+            });
         }
         fn list_op(&mut self, player: u64, list: u32, op: ListOp) -> u64 {
             crate::units::player_lists::player_op(player, list, op)

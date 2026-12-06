@@ -214,10 +214,7 @@ pub(crate) mod game {
     use std::os::raw::c_void;
 
     /// `EEComplexUnit::OutOfSynchDump(file, flags)` on `unit`.
-    ///
-    /// # Safety
-    /// `unit` is a live `EEComplexUnit`, `file` an open `FILE*`.
-    pub unsafe fn ee_units_cu_out_of_synch_dump(unit: *mut c_void, file: *mut c_void) {
+    pub fn ee_units_cu_out_of_synch_dump(unit: *mut c_void, file: *mut c_void) {
         out_of_synch_dump(&mut Game, unit as usize as u64, file as usize as u64);
     }
 

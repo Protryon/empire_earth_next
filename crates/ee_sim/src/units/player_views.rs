@@ -22,7 +22,7 @@ use crate::units::player_units::{
     EE_UNITS_PLAYER_PENDING_COUNT, EE_UNITS_PLAYER_PENDING_POPULATION, EE_UNITS_PLAYER_UNIT_INFO,
 };
 use crate::world::tech_view::NodeView;
-use crate::world::{ClassView, PlayerView, UnitView, WorldView};
+use crate::world::{ClassView, UnitView, WorldView};
 
 /// `kCivPowerExploration`
 const POWER_EXPLORATION: i32 = 0x2c;
@@ -82,8 +82,7 @@ pub unsafe fn answer(player: u64, op: i32, io: &mut EeUnitsPlayerIo) -> Option<i
     crate::units::goal_obj::with_world_read(|t| {
         // `&gWorld` (registered with the layout)
         let w = WorldView::global(t)?;
-        // SAFETY: the caller's contract
-        let me = unsafe { PlayerView::of(t, player) }?;
+        let me = (0..w.num_players() as usize).find_map(|i| w.player(i).filter(|p| p.handle() == player))?;
         let (a0, a1) = (io.i[0], io.i[1]);
         // the diplomacy's operand: 0 this player
         let other = if a0 != 0 { a0 as u64 } else { player };
@@ -127,8 +126,7 @@ pub unsafe fn answer(player: u64, op: i32, io: &mut EeUnitsPlayerIo) -> Option<i
                 }
             }
             EE_UNITS_PLAYER_VIEW => {
-                // SAFETY: a live player (the diplomacy's operand)
-                let p = unsafe { PlayerView::of(t, other) }?;
+                let p = (0..w.num_players() as usize).find_map(|i| w.player(i).filter(|p| p.handle() == other))?;
                 a[2] = p.enemy(a1 as usize) as i64;
                 a[0] = i64::from(p.id());
                 a[1] = i64::from(p.save_vis_map());
