@@ -1129,6 +1129,189 @@ mod tests {
         assert!(!gx.backend.wait_timed_out);
     }
 
+    fn near_rgb(a: u32, b: u32, tol: i32) -> bool {
+        (0..24).step_by(8).all(|shift| (((a >> shift) & 0xff) as i32 - ((b >> shift) & 0xff) as i32).abs() <= tol)
+    }
+
+    fn pixel_projection(w: f32, h: f32) -> GxMatrix {
+        let mut p = GxMatrix::identity();
+        p.m[0] = 2.0 / w;
+        p.m[12] = -1.0;
+        p.m[5] = -2.0 / h;
+        p.m[13] = 1.0;
+        p
+    }
+
+    fn write_std_vertex(
+        vb: &mut device::VertexBuffer,
+        idx: usize,
+        pos: [f32; 3],
+        norm: [f32; 3],
+        color: u32,
+        uv: [f32; 2],
+    ) {
+        let v = &mut vb.vertices[idx * 36..][..36];
+        v[0..4].copy_from_slice(&pos[0].to_le_bytes());
+        v[4..8].copy_from_slice(&pos[1].to_le_bytes());
+        v[8..12].copy_from_slice(&pos[2].to_le_bytes());
+        v[12..16].copy_from_slice(&norm[0].to_le_bytes());
+        v[16..20].copy_from_slice(&norm[1].to_le_bytes());
+        v[20..24].copy_from_slice(&norm[2].to_le_bytes());
+        v[24..28].copy_from_slice(&color.to_le_bytes());
+        v[28..32].copy_from_slice(&uv[0].to_le_bytes());
+        v[32..36].copy_from_slice(&uv[1].to_le_bytes());
+    }
+
+    /// Textured, vertex-coloured 2D quad with pixel-centre projection (ported from `tools/gx_test`).
+    #[test]
+    fn device_textured_vertex_colored_quad_and_pixel_centres() {
+        let _device = device_lock();
+        let Some(mut gx) = try_start() else { return };
+        let dd = DirectDraw::new(&DisplayInfo::default());
+        let id = target(&mut gx, &dd, 64, 64);
+        let fill = [0x33 as f32 / 255.0, 0x66 as f32 / 255.0, 0x99 as f32 / 255.0, 1.0];
+        gx.blit(id, &Rect::new(0, 0, 64, 64), None, None, BlitMode::Fill, Some(fill), 0.0, false);
+
+        let tex_desc = GxSurfaceDesc {
+            dwFlags: (GXSD_WIDTH | GXSD_HEIGHT) as _,
+            dwWidth: 16,
+            dwHeight: 16,
+            ddsCaps: GxSCaps { dwCaps: GXSCAPS_TEXTURE as _, dwCaps2: 0 },
+            ..Default::default()
+        };
+        let tex = directdraw::create_surface(&mut gx, &dd, &tex_desc).unwrap();
+        gx.for_cpu_write(tex);
+        for y in 0..16 {
+            for x in 0..16 {
+                gx.m(tex).write_pixel(x, y, 0xff00_ff00);
+            }
+        }
+
+        let mut dev = directdraw::create_device(&mut gx, id);
+        dev.set_transform(GXTS_WORLD, &GxMatrix::identity());
+        dev.set_transform(GXTS_VIEW, &GxMatrix::identity());
+        dev.set_transform(GXTS_PROJECTION, &pixel_projection(64.0, 64.0));
+        dev.set_render_state(GXRS_LIGHTING as u32, 0);
+        dev.set_render_state(GXRS_ZENABLE as u32, 0);
+        dev.set_render_state(GXRS_CULLMODE as u32, 1); // GXCULL_NONE
+        device::set_texture(&mut gx, &mut dev, 0, Some(tex));
+        dev.set_stage_state(0, GXTSS_COLOROP as u32, u64::from(GXTOP_MODULATE));
+        dev.set_stage_state(0, GXTSS_COLORARG1 as u32, u64::from(GXTA_TEXTURE));
+        dev.set_stage_state(0, GXTSS_COLORARG2 as u32, 0); // GXTA_DIFFUSE
+
+        let mut vb = device::VertexBuffer::new(GXFVF_XYZ | GXFVF_NORMAL | GXFVF_DIFFUSE | GXFVF_TEX1, 4);
+        let q = [[40.0f32, 40.0], [60.0, 40.0], [40.0, 60.0], [60.0, 60.0]];
+        for (i, xy) in q.iter().enumerate() {
+            write_std_vertex(
+                &mut vb,
+                i,
+                [xy[0], xy[1], 0.5],
+                [0.0, 0.0, -1.0],
+                0xff80_80ff,
+                [(i & 1) as f32, (i >> 1) as f32],
+            );
+        }
+        let indices = [0u16, 1, 2, 2, 1, 3];
+        assert_eq!(device::draw(&mut gx, &mut dev, GXPT_TRIANGLELIST, Some(&vb), 0, 4, Some(&indices)), GX_OK);
+        gx.submit();
+
+        let pixels = lock_read(&mut gx, id);
+        let at = |x: usize, y: usize| pixels[y * 64 + x] & 0x00ff_ffff;
+        assert!(near_rgb(at(50, 50), 0x008000, 2), "quad got {:06x}", at(50, 50));
+        assert_eq!(at(39, 50), 0x336699, "left of quad edge");
+        assert_ne!(at(40, 50), 0x336699, "on quad left edge");
+        device::destroy_device(&mut gx, &mut dev);
+    }
+
+    /// Directional light from the camera on a material-lit quad (ported from `tools/gx_test`).
+    #[test]
+    fn device_directional_lit_quad_uses_material_diffuse() {
+        let _device = device_lock();
+        let Some(mut gx) = try_start() else { return };
+        let dd = DirectDraw::new(&DisplayInfo::default());
+        let id = target(&mut gx, &dd, 64, 64);
+
+        let mut dev = directdraw::create_device(&mut gx, id);
+        dev.set_transform(GXTS_WORLD, &GxMatrix::identity());
+        dev.set_transform(GXTS_VIEW, &GxMatrix::identity());
+        dev.set_transform(GXTS_PROJECTION, &pixel_projection(64.0, 64.0));
+        dev.set_render_state(GXRS_LIGHTING as u32, 1);
+        dev.set_render_state(GXRS_COLORVERTEX as u32, 0);
+        dev.set_render_state(GXRS_DIFFUSEMATERIALSOURCE as u32, u64::from(GXMCS_MATERIAL));
+        dev.set_render_state(GXRS_ZENABLE as u32, 0);
+        dev.set_render_state(GXRS_CULLMODE as u32, 1); // GXCULL_NONE
+        dev.set_stage_state(0, GXTSS_COLOROP as u32, u64::from(GXTOP_DISABLE));
+        dev.material.diffuse = GxColorValue { r: 1.0, g: 0.5, b: 0.0, a: 1.0 };
+        dev.lights[0] = GxLight {
+            dltType: 3, // GXLIGHT_DIRECTIONAL
+            dcvDiffuse: GxColorValue { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
+            dvDirection: GxVector { x: 0.0, y: 0.0, z: 1.0 },
+            ..Default::default()
+        };
+        dev.light_on[0] = true;
+
+        let mut vb = device::VertexBuffer::new(GXFVF_XYZ | GXFVF_NORMAL | GXFVF_DIFFUSE | GXFVF_TEX1, 4);
+        let q = [[10.0f32, 10.0], [30.0, 10.0], [10.0, 30.0], [30.0, 30.0]];
+        for (i, xy) in q.iter().enumerate() {
+            write_std_vertex(&mut vb, i, [xy[0], xy[1], 0.5], [0.0, 0.0, -1.0], 0xffff_ffff, [0.0, 0.0]);
+        }
+        let indices = [0u16, 1, 2, 2, 1, 3];
+        assert_eq!(device::draw(&mut gx, &mut dev, GXPT_TRIANGLELIST, Some(&vb), 0, 4, Some(&indices)), GX_OK);
+        gx.submit();
+
+        let pixels = lock_read(&mut gx, id);
+        let lit = pixels[20 * 64 + 20] & 0x00ff_ffff;
+        assert!(near_rgb(lit, 0xff8000, 2), "lit quad got {:06x}", lit);
+        device::destroy_device(&mut gx, &mut dev);
+    }
+
+    /// Depth buffer keeps the near quad when a far quad is drawn after it (ported from `tools/gx_test`).
+    #[test]
+    fn device_depth_test_keeps_near_quad() {
+        let _device = device_lock();
+        let Some(mut gx) = try_start() else { return };
+        let dd = DirectDraw::new(&DisplayInfo::default());
+        let id = target(&mut gx, &dd, 64, 64);
+        let z_desc = GxSurfaceDesc {
+            dwFlags: (GXSD_WIDTH | GXSD_HEIGHT | GXSD_PIXELFORMAT) as _,
+            dwWidth: 64,
+            dwHeight: 64,
+            ddsCaps: GxSCaps { dwCaps: GXSCAPS_ZBUFFER as _, dwCaps2: 0 },
+            ddpfPixelFormat: GxPixelFormat { dwFlags: GXPF_ZBUFFER as _, dwRGBBitCount: 32, ..Default::default() },
+            ..Default::default()
+        };
+        let z = directdraw::create_surface(&mut gx, &dd, &z_desc).unwrap();
+        assert_eq!(gx.add_attached(id, z), GX_OK);
+
+        let mut dev = directdraw::create_device(&mut gx, id);
+        dev.set_transform(GXTS_WORLD, &GxMatrix::identity());
+        dev.set_transform(GXTS_VIEW, &GxMatrix::identity());
+        dev.set_transform(GXTS_PROJECTION, &pixel_projection(64.0, 64.0));
+        dev.set_render_state(GXRS_LIGHTING as u32, 0);
+        dev.set_render_state(GXRS_CULLMODE as u32, 1); // GXCULL_NONE
+        dev.set_render_state(GXRS_ZENABLE as u32, 1);
+        dev.set_render_state(GXRS_ZWRITEENABLE as u32, 1);
+        dev.set_render_state(GXRS_ZFUNC as u32, u64::from(GXCMP_LESSEQUAL));
+        dev.set_stage_state(0, GXTSS_COLOROP as u32, u64::from(GXTOP_DISABLE));
+        assert_eq!(device::clear(&mut gx, &mut dev, None, GXCLEAR_ZBUFFER, 0, 1.0), GX_OK);
+
+        let mut vb = device::VertexBuffer::new(GXFVF_XYZ | GXFVF_NORMAL | GXFVF_DIFFUSE | GXFVF_TEX1, 8);
+        let q = [[2.0f32, 40.0], [22.0, 40.0], [2.0, 60.0], [22.0, 60.0]];
+        for (k, (depth, color)) in [(0.2f32, 0xffff_0000u32), (0.8, 0xff00_00ff)].into_iter().enumerate() {
+            for (i, xy) in q.iter().enumerate() {
+                write_std_vertex(&mut vb, k * 4 + i, [xy[0], xy[1], depth], [0.0, 0.0, -1.0], color, [0.0, 0.0]);
+            }
+        }
+        let indices = [0u16, 1, 2, 2, 1, 3];
+        assert_eq!(device::draw(&mut gx, &mut dev, GXPT_TRIANGLELIST, Some(&vb), 0, 4, Some(&indices)), GX_OK);
+        assert_eq!(device::draw(&mut gx, &mut dev, GXPT_TRIANGLELIST, Some(&vb), 4, 4, Some(&indices)), GX_OK);
+        gx.submit();
+
+        let pixels = lock_read(&mut gx, id);
+        assert_eq!(pixels[50 * 64 + 10] & 0x00ff_ffff, 0x00ff_0000);
+        device::destroy_device(&mut gx, &mut dev);
+    }
+
     #[test]
     fn fake_platform_is_exercised_elsewhere() {
         // documents why `FakePlatform` is imported: the device tests use `PlatformBase`, the logic tests the fake
