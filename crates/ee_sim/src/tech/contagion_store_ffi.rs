@@ -8,7 +8,7 @@ use std::ffi::c_void;
 
 use crate::tech::contagion_save::ContagionNumber;
 use crate::tech::contagion_store::*;
-use crate::world::unit::with_units;
+use crate::world::game_hooks::with_world;
 use crate::world::{PlayerView, WorldRead};
 
 /// The game's world: the C++'s `ee_contagion_world`, the world views.
@@ -24,7 +24,7 @@ impl ContagionWorld for CppWorld {
         if unit == 0 {
             return ContagionUnit::default();
         }
-        with_units(|units| match units.get_by_handle(unit) {
+        with_world(|w| match w.units().get_by_handle(unit) {
             Some(u) => ContagionUnit {
                 alive: u.unit.mHitPoints > 0,
                 complex: u.unit.mComplexUnit as usize as u64,

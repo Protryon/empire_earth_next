@@ -72,14 +72,15 @@ pub struct Facts {
 /// the host answers.
 #[cfg(not(test))]
 pub fn answer(handle: &mut dyn FnMut(EeCalamityOp) -> u64, call: &EeCalamityCall) -> Option<EeCalamityReply> {
-    use crate::world::unit::with_units;
+    use crate::world::game_hooks::with_world;
     use crate::world::{WorldRead, WorldView};
     let (target, caster, tile) = needs(call.op)?;
     let read_unit = |h: u64| -> Option<UnitFacts> {
         if h == 0 {
             return None;
         }
-        with_units(|units| {
+        with_world(|w| {
+            let units = w.units();
             let u = units.get_by_handle(h)?;
             let complex_h = u.unit.mComplexUnit as usize as u64;
             let complex = if complex_h == 0 {

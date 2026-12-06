@@ -544,8 +544,8 @@ pub mod contact_cursor {
 
     /// Snapshots the contact list of arena unit `unit_handle`; returns `0` when empty or unknown.
     pub fn first_of(unit_handle: u64) -> u64 {
-        let contacts = super::with_units(|units| {
-            units.get_by_handle(unit_handle).map(|u| u.contacts().to_vec()).unwrap_or_default()
+        let contacts = crate::world::game_hooks::with_world(|w| {
+            w.units().get_by_handle(unit_handle).map(|u| u.contacts().to_vec()).unwrap_or_default()
         });
         first_from_slice(&contacts)
     }

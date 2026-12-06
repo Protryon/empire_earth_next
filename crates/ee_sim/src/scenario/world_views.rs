@@ -886,7 +886,8 @@ pub unsafe fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64)
     let w = WorldView::global(&t)?;
     // SAFETY (each view): the operation's live object
     let pl = || unsafe { PlayerView::of(&t, p) };
-    let u = || crate::world::unit::with_units(|units| units.id_of_handle(p)).and_then(|id| UnitView::of_id(&t, id));
+    let u =
+        || crate::world::game_hooks::with_world(|w| w.units().id_of_handle(p)).and_then(|id| UnitView::of_id(&t, id));
     let c = || u().filter(|u| u.is_complex());
     // SAFETY: an area's record lives with it
     let area = || unsafe {
@@ -918,11 +919,11 @@ pub unsafe fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64)
         }
         EE_SCENARIO_CAP_TIME_OF_DAY_RUNS => w.physics().is_some_and(|r| rec(r, |f| f.mTimeOfDayRuns)) as i64,
         // the unit's `mTileNode`, the complex unit's location's matrix (from the Units arena)
-        EE_SCENARIO_CAP_UNIT_TILE_NODE => crate::world::unit::with_units(|units| {
-            units.get_by_handle(p).map_or(0, |u| u.rts.mTileNode as usize as i64)
+        EE_SCENARIO_CAP_UNIT_TILE_NODE => crate::world::game_hooks::with_world(|w| {
+            w.units().get_by_handle(p).map_or(0, |u| u.rts.mTileNode as usize as i64)
         }),
-        EE_SCENARIO_CAP_LOCATION => crate::world::unit::with_units(|units| {
-            units.get_by_handle(p).map_or(0, |u| core::ptr::from_ref(&u.physical_model.location) as usize as i64)
+        EE_SCENARIO_CAP_LOCATION => crate::world::game_hooks::with_world(|w| {
+            w.units().get_by_handle(p).map_or(0, |u| core::ptr::from_ref(&u.physical_model.location) as usize as i64)
         }),
         EE_SCENARIO_CAP_UNIT_PLAYER => u().and_then(|u| u.player()).map_or(0, |p| p.handle() as i64),
         EE_SCENARIO_CAP_UNIT_HIT_POINTS => u().map_or(0, |u| u.hit_points()),
@@ -1002,7 +1003,7 @@ pub unsafe fn capture_f(op: u32, p: u64, record: &dyn Fn(u32, u64) -> u64) -> Op
         EE_SCENARIO_CAP_AREA_BOTTOM => area()?.mRect.mBottom,
         EE_SCENARIO_CAP_GAME_SPEED => WorldView::global(&t)?.game_speed(),
         EE_SCENARIO_CAP_SCALE => {
-            crate::world::unit::with_units(|units| units.get_by_handle(p).map(|u| u.physical_model.scale))?
+            crate::world::game_hooks::with_world(|w| w.units().get_by_handle(p).map(|u| u.physical_model.scale))?
         }
         _ => return None,
     })
