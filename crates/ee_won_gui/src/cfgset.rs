@@ -751,6 +751,13 @@ fn exec(component: isize, c: &EeWonCfgSetCall) {
         }
         return;
     }
+    if c.fun == Fu::MsBtn {
+        if let Some(o) = registry::lookup_arc::<crate::msbtnobj::EeWonMsButton>(component) {
+            // SAFETY: c.op is a valid EeWonMsBtnCall discriminant from `describe`.
+            o.call(unsafe { std::mem::transmute::<u32, EeWonMsBtnCall>(c.op) }, a[0], a[1], a[2]);
+        }
+        return;
+    }
     let obj = registry::find(component, c.fun.kind());
     if obj.is_null() {
         return;
@@ -769,9 +776,7 @@ fn exec(component: isize, c: &EeWonCfgSetCall) {
                     a[2],
                 );
             }
-            Fu::MsBtn => {
-                crate::msbtnobj::ee_won_msbtn_call(obj.cast(), tr::<u32, EeWonMsBtnCall>(c.op), a[0], a[1], a[2]);
-            }
+            Fu::MsBtn => {}
             Fu::Shell => {
                 crate::shell::ee_won_shell_op(
                     crate::handles::Handle::from_raw(obj as usize),

@@ -730,7 +730,7 @@ impl Sh {
     }
     /// MSButtonBase's call `k` (the C++ `MCall`).
     pub fn msb(&self, k: EeWonMsBtnCall, a: isize, b: isize, c: isize) -> isize {
-        match registry::lookup::<EeWonMsButton>(self.comp) {
+        match registry::lookup_arc::<EeWonMsButton>(self.comp) {
             Some(o) => o.call(k, a, b, c),
             None => self.host(EeWonShellHostOp::MsBtn, k as isize, a, b, c),
         }
@@ -790,7 +790,7 @@ impl Sh {
         self.call_on_h::<crate::multiobj::EeWonMHead>(p, k, a, b)
     }
     pub fn msb_on(&self, p: isize, k: EeWonMsBtnCall, a: isize, b: isize) -> isize {
-        self.call_on_h::<EeWonMsButton>(p, k, a, b)
+        self.call_on_arc::<EeWonMsButton>(p, k, a, b)
     }
     pub fn dlg_on(&self, p: isize, k: crate::dialogobj::EeWonDlgCall, a: isize, b: isize) -> isize {
         self.call_on_arc::<crate::dialogobj::EeWonDialog>(p, k, a, b)

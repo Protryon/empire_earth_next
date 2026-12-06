@@ -348,8 +348,6 @@ mod ms_at {
     pub const BTN: usize = 0;
     /// `mText` (held)
     pub const TEXT: usize = 1;
-    /// `mMsb` (the Rust MS button)
-    pub const RUST: usize = 2;
     /// the shell kind's Rust shell
     pub const SHELL: usize = 3;
 }
@@ -371,13 +369,13 @@ pub(crate) fn new_ms_button() -> isize {
     let b = crate::btnobj::ee_won_btn_make(comp, None);
     let w = crate::wrapobj::ee_won_wrapt_new() as isize;
     crate::gamewin::rf(w, true);
-    let msb = crate::msbtnobj::ee_won_msbtn_new(comp, None);
+    let msb = crate::msbtnobj::MsBtnRef::new(comp, None);
+    attach_widget(c, msb.into_arc());
     // SAFETY: the new component's tail
     unsafe {
         let m = &mut *(c as *mut Made);
         m.tail[ms_at::BTN] = b.raw() as isize;
         m.tail[ms_at::TEXT] = w;
-        m.tail[ms_at::RUST] = msb as isize;
     }
     use crate::guihost::EeWonWbText as T;
     // SAFETY: the button's own wrapped text
@@ -1643,7 +1641,9 @@ pub(crate) unsafe fn free(p: *mut c_void) {
         M::Button => crate::btnobj::ee_won_btn_free(Handle::from_raw(m.tail[0] as usize)),
         // ~MSButtonBase: its Rust MS button, the wrapped text given back; ~Button
         M::MsButton => {
-            crate::msbtnobj::ee_won_msbtn_free(m.tail[ms_at::RUST] as *mut crate::msbtnobj::EeWonMsButton);
+            if let Some(o) = detach_widget::<crate::msbtnobj::EeWonMsButton>(p as isize) {
+                crate::registry::unregister_widget(p as usize, &o);
+            }
             if m.tail[ms_at::TEXT] != 0 {
                 crate::gamewin::rf(std::mem::take(&mut m.tail[ms_at::TEXT]), false);
             }

@@ -218,7 +218,7 @@ use crate::inputobj::{input_call, EeWonInput, EeWonInputCall as In};
 use crate::labelobj::{EeWonLabel, EeWonLabelCall as Lab};
 use crate::listobj::{list_call, EeWonList, EeWonListCall as List};
 use crate::menuobj::{EeWonMenu, EeWonMenuCall as Menu};
-use crate::msbtnobj::{ee_won_msbtn_call, EeWonMsBtnCall as Msb, EeWonMsButton};
+use crate::msbtnobj::{EeWonMsBtnCall as Msb, EeWonMsButton};
 use crate::multiobj::{
     mhead_call, multi_call, EeWonMHead, EeWonMHeadCall as Head, EeWonMulti, EeWonMultiCall as Multi,
 };
@@ -264,7 +264,7 @@ comp_layer_safe!(btn_layer, EeWonButton, |o, v, a, b, c| ee_won_btn_call(crate::
     LostFocus => Btn::LostFocus, KeyUp => Btn::KeyUp, KeyDown => Btn::KeyDown, TimerEvent => Btn::TimerEvent,
     MouseHover => Btn::MouseHover,
 });
-comp_layer_safe!(msbtn_layer, EeWonMsButton, |o, v, a, b, c| ee_won_msbtn_call(o, v, a, b, c), {
+comp_layer_arc!(msbtn_layer, EeWonMsButton, |o: &EeWonMsButton, v, a, b, c| o.call(v, a, b, c), {
     SizeChanged => Msb::SizeChanged, DesiredSize => Msb::DesiredSize,
 });
 comp_layer_safe!(wonbtn_layer, EeWonWonButton, |o, v, a, b, c| ee_won_wonbtn_call(o, v, a, b, c, 0), {
@@ -335,7 +335,6 @@ pub(crate) fn layer_of(kind: crate::registry::EeWonGuiKind) -> EeWonLayerFn {
         G::Pane => pane_layer,
         G::Input => input_layer,
         G::Button => btn_layer,
-        G::MsButton => msbtn_layer,
         G::WonButton => wonbtn_layer,
         G::Combo => combo_layer,
         G::List => list_layer,

@@ -694,9 +694,8 @@ small_layer!(ms_text_layer, |me, k, a| {
     match k {
         KC::SetTextHook => {
             crate::wrapobj::game_wrap_op(w, crate::guihost::EeWonWbText::SetText, a)?;
-            let o = find(me as isize, G::MsButton);
-            if !o.is_null() {
-                crate::msbtnobj::ee_won_msbtn_call(o as _, crate::msbtnobj::EeWonMsBtnCall::TextSet, 0, 0, 0);
+            if let Some(o) = crate::registry::lookup_arc::<crate::msbtnobj::EeWonMsButton>(me as isize) {
+                o.call(crate::msbtnobj::EeWonMsBtnCall::TextSet, 0, 0, 0);
             }
             Some(0)
         }
