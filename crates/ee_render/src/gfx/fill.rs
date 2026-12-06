@@ -128,7 +128,6 @@ pub struct EeGfxFillUnitResult {
 }
 
 /// A point the host answers (`found` false: none).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeGfxFillPoint {
     pub found: bool,
@@ -182,7 +181,6 @@ pub trait FillHost {
 }
 
 /// A morale area effect's strength.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeGfxFillMorale {
     pub found: bool,
@@ -192,31 +190,31 @@ pub struct EeGfxFillMorale {
 /// The C++'s [`FillHost`]: its context and the calls.
 pub struct EeGfxFillHost {
     pub context: *mut c_void,
-    pub mesh_z: extern "C" fn(*mut c_void, f32, f32) -> f32,
-    pub model_frames: extern "C" fn(*mut c_void, u64, u64) -> u64,
-    pub water_tile: extern "C" fn(*mut c_void, i32, i32) -> bool,
-    pub valid_tile: extern "C" fn(*mut c_void, i32, i32) -> bool,
-    pub ground_z: extern "C" fn(*mut c_void, f32, f32, f32) -> f32,
-    pub physical_scale: extern "C" fn(*mut c_void, u64) -> f32,
-    pub physical_frame: extern "C" fn(*mut c_void, u64) -> u32,
-    pub tint: extern "C" fn(*mut c_void, u64) -> EeGfxColor,
-    pub side_part: extern "C" fn(*mut c_void, u64) -> bool,
-    pub land_building: extern "C" fn(*mut c_void, u64) -> bool,
-    pub ground_location: extern "C" fn(*mut c_void, u64, *mut f32),
-    pub group_contains: extern "C" fn(*mut c_void, u64, u64) -> bool,
-    pub parts: extern "C" fn(*mut c_void, *mut EeGfxFillUnit, u64),
-    pub bars_resize: extern "C" fn(*mut c_void, *mut EeGfxFillUnit, usize),
-    pub bars_set: extern "C" fn(*mut c_void, *mut EeGfxFillUnit, usize, f32),
-    pub bars_clear: extern "C" fn(*mut c_void, *mut EeGfxFillUnit),
-    pub name_clear: extern "C" fn(*mut c_void, *mut EeGfxFillUnit),
-    pub name_from_stats: extern "C" fn(*mut c_void, *mut EeGfxFillUnit, u64),
-    pub select: extern "C" fn(*mut c_void, *mut EeGfxFillUnit),
-    pub point_at: extern "C" fn(*mut c_void, *mut EeGfxFillUnit),
-    pub label: extern "C" fn(*mut c_void, *mut EeGfxFillUnit, u64),
-    pub morale: extern "C" fn(*mut c_void, u64) -> EeGfxFillMorale,
-    pub scaffolding: extern "C" fn(*mut c_void, i32, u64) -> u64,
-    pub unit: extern "C" fn(*mut c_void, i32) -> u64,
-    pub waypoint: extern "C" fn(*mut c_void, u64, i32, i32) -> EeGfxFillPoint,
+    pub mesh_z: fn(*mut c_void, f32, f32) -> f32,
+    pub model_frames: fn(*mut c_void, u64, u64) -> u64,
+    pub water_tile: fn(*mut c_void, i32, i32) -> bool,
+    pub valid_tile: fn(*mut c_void, i32, i32) -> bool,
+    pub ground_z: fn(*mut c_void, f32, f32, f32) -> f32,
+    pub physical_scale: fn(*mut c_void, u64) -> f32,
+    pub physical_frame: fn(*mut c_void, u64) -> u32,
+    pub tint: fn(*mut c_void, u64) -> EeGfxColor,
+    pub side_part: fn(*mut c_void, u64) -> bool,
+    pub land_building: fn(*mut c_void, u64) -> bool,
+    pub ground_location: fn(*mut c_void, u64, *mut f32),
+    pub group_contains: fn(*mut c_void, u64, u64) -> bool,
+    pub parts: fn(*mut c_void, *mut EeGfxFillUnit, u64),
+    pub bars_resize: fn(*mut c_void, *mut EeGfxFillUnit, usize),
+    pub bars_set: fn(*mut c_void, *mut EeGfxFillUnit, usize, f32),
+    pub bars_clear: fn(*mut c_void, *mut EeGfxFillUnit),
+    pub name_clear: fn(*mut c_void, *mut EeGfxFillUnit),
+    pub name_from_stats: fn(*mut c_void, *mut EeGfxFillUnit, u64),
+    pub select: fn(*mut c_void, *mut EeGfxFillUnit),
+    pub point_at: fn(*mut c_void, *mut EeGfxFillUnit),
+    pub label: fn(*mut c_void, *mut EeGfxFillUnit, u64),
+    pub morale: fn(*mut c_void, u64) -> EeGfxFillMorale,
+    pub scaffolding: fn(*mut c_void, i32, u64) -> u64,
+    pub unit: fn(*mut c_void, i32) -> u64,
+    pub waypoint: fn(*mut c_void, u64, i32, i32) -> EeGfxFillPoint,
 }
 
 impl FillHost for &EeGfxFillHost {
@@ -722,16 +720,16 @@ pub unsafe fn ee_gfx_fill_unit_drawn(
 pub struct EeGfxOpacityHost {
     pub context: *mut c_void,
     /// `Fn23CEE2(complex, translucent, opacity)`: the complex unit's own translucency (`opacity` in and out)
-    pub own: extern "C" fn(*mut c_void, u64, bool, *mut f32) -> bool,
+    pub own: fn(*mut c_void, u64, bool, *mut f32) -> bool,
     /// the class's `IsLandBuilding()`
-    pub land_building: extern "C" fn(*mut c_void, u64) -> bool,
+    pub land_building: fn(*mut c_void, u64) -> bool,
     /// the unit's `GetModel()->mModels[index]`: its centre point and its bounding radius at `frame`
-    pub model_center: extern "C" fn(*mut c_void, u64, u32) -> ee_base::math::types::Ge3DPoint,
-    pub model_radius: extern "C" fn(*mut c_void, u64, u32, u32) -> f32,
+    pub model_center: fn(*mut c_void, u64, u32) -> ee_base::math::types::Ge3DPoint,
+    pub model_radius: fn(*mut c_void, u64, u32, u32) -> f32,
     /// the complex unit's `mPhysicalModel.GetScale()`, `GetFrame()`; the mesh's height
-    pub physical_scale: extern "C" fn(*mut c_void, u64) -> f32,
-    pub physical_frame: extern "C" fn(*mut c_void, u64) -> u32,
-    pub mesh_z: extern "C" fn(*mut c_void, f32, f32) -> f32,
+    pub physical_scale: fn(*mut c_void, u64) -> f32,
+    pub physical_frame: fn(*mut c_void, u64) -> u32,
+    pub mesh_z: fn(*mut c_void, f32, f32) -> f32,
 }
 
 /// `GETransformation::Apply(point)` (the C++ inline's sums in its order)

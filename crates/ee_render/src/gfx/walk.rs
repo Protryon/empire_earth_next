@@ -65,9 +65,9 @@ pub struct EeGfxUnitFacts {
 /// first model at (`x`, `y`) on the ground, facing the camera, and tests it.
 pub struct EeGfxDrawnHost {
     pub context: *mut c_void,
-    pub first_drawn: extern "C" fn(context: *mut c_void) -> bool,
-    pub complex_in_view: extern "C" fn(context: *mut c_void) -> bool,
-    pub model_in_view: extern "C" fn(context: *mut c_void, x: f32, y: f32) -> bool,
+    pub first_drawn: fn(context: *mut c_void) -> bool,
+    pub complex_in_view: fn(context: *mut c_void) -> bool,
+    pub model_in_view: fn(context: *mut c_void, x: f32, y: f32) -> bool,
 }
 
 /// The view questions, as Rust asks them.

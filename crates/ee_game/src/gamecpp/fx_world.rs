@@ -276,10 +276,10 @@ fn world() -> EeGfxEffectWorld {
 pub(crate) extern "C" fn current() -> *mut EeGfxEffectManager {
     hp(O::FwManagerRust, 0, &[]) as *mut EeGfxEffectManager
 }
-extern "C" fn goal_current_player(_: *mut c_void) -> u32 {
+fn goal_current_player(_: *mut c_void) -> u32 {
     super::records::g_fields().mCurrentPlayer as u32
 }
-extern "C" fn goal_player_count(_: *mut c_void) -> u32 {
+fn goal_player_count(_: *mut c_void) -> u32 {
     super::records::g_rts().mNumPlayers as u32
 }
 extern "C" fn memory_file() -> EeGfxEffectFile {
@@ -293,12 +293,12 @@ extern "C" fn memory_file_free(context: *mut c_void) {
 }
 
 // the markers' effect calls: the manager answers them itself (ffi_manager.rs replaces these; the C++ passed NULL)
-extern "C" fn goal_create(_: *mut c_void, _: u32, _: u32) -> u32 {
+fn goal_create(_: *mut c_void, _: u32, _: u32) -> u32 {
     0
 }
-extern "C" fn goal_destroy(_: *mut c_void, _: u32) {}
-extern "C" fn goal_move_line(_: *mut c_void, _: u32, _: *const Ge3DPoint, _: *const Ge3DPoint) {}
-extern "C" fn goal_move_icon(_: *mut c_void, _: u32, _: *const Ge3DPoint) {}
+fn goal_destroy(_: *mut c_void, _: u32) {}
+fn goal_move_line(_: *mut c_void, _: u32, _: *const Ge3DPoint, _: *const Ge3DPoint) {}
+fn goal_move_icon(_: *mut c_void, _: u32, _: *const Ge3DPoint) {}
 
 fn manager_world() -> EeGfxManagerWorld {
     EeGfxManagerWorld {

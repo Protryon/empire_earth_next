@@ -76,10 +76,10 @@ pub struct EeGfxShadowScene {
     /// `gRenderSnapshot.mIsSpaceMap`
     pub space_map: bool,
     /// the terrain mesh's water info of a tile, -1 off the mesh (`GetIsValidTile`, `GetWaterInfo`)
-    pub tile_water: extern "C" fn(context: *mut c_void, x: u32, y: u32) -> i32,
+    pub tile_water: fn(context: *mut c_void, x: u32, y: u32) -> i32,
     /// the effects of render queue 0, batched per texture (`BeginEffectBatches`, `DrawPass2`, `FlushEffectBatches`,
     /// `EndEffectBatches`)
-    pub draw_effects: extern "C" fn(context: *mut c_void),
+    pub draw_effects: fn(context: *mut c_void),
 }
 
 /// The shared quad (0x529098), referenced while it lives.

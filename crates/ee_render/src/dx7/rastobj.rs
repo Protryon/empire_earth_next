@@ -393,10 +393,7 @@ impl EeDx7Rasterizer {
     /// # Safety
     /// `p` is live.
     pub unsafe fn add_valid_screen(p: *mut Self, screen: H) {
-        // SAFETY: zero is a valid ScreenState (the original's new left the rest unset; ActivateTheScreen seeds it)
-        let mut state: ScreenState = unsafe { core::mem::zeroed() };
-        state.mScreen = screen;
-        state.mViewportChanged = true;
+        let state = ScreenState { mScreen: screen, mViewportChanged: true, ..Default::default() };
         // SAFETY: p is live
         unsafe {
             rs(p).screens.push(Box::into_raw(Box::new(state)));

@@ -15,11 +15,11 @@ fn media_are_filed_by_kind_in_table_order() {
 
 static CALLS: StdMutex<Vec<(bool, usize)>> = StdMutex::new(Vec::new());
 
-extern "C" fn fake_load(media: *mut c_void) {
+fn fake_load(media: *mut c_void) {
     CALLS.lock().unwrap().push((true, media as usize));
 }
 
-extern "C" fn fake_unload(media: *mut c_void) {
+fn fake_unload(media: *mut c_void) {
     CALLS.lock().unwrap().push((false, media as usize));
 }
 

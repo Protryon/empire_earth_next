@@ -169,7 +169,6 @@ pub fn choose(
 
 /// What `GetUnitPickPriority` reads of a unit (its class's virtual `IsLandBuilding` and the current player's
 /// `IsAlly` are asked, in the C++'s order, through the questions).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxPickUnit {
     /// `GetComplexUnit() != NULL`

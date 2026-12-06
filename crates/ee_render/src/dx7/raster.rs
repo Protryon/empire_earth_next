@@ -806,9 +806,7 @@ mod tests {
     use std::rc::Rc;
 
     fn fresh_state(dd: H) -> ScreenState {
-        let mut s: ScreenState = unsafe { core::mem::zeroed() };
-        s.mScreen = dd;
-        s
+        ScreenState { mScreen: dd, ..Default::default() }
     }
 
     const DD: H = 100 as H;

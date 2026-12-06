@@ -23,8 +23,8 @@ pub const EE_GFX_GEFFECT_KINDS: usize = 0x48;
 /// The C++ calls of the loads: an `EEMedia*`'s virtual `LoadMedia` and `UnloadMedia`.
 #[derive(Clone, Copy)]
 pub struct EeGfxGeffectHost {
-    pub media_load: extern "C" fn(media: *mut c_void),
-    pub media_unload: extern "C" fn(media: *mut c_void),
+    pub media_load: fn(media: *mut c_void),
+    pub media_unload: fn(media: *mut c_void),
 }
 
 static EFFECTS: RwLock<Vec<usize>> = RwLock::new(Vec::new());

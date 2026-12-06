@@ -684,7 +684,7 @@ fn goal_unit(unit: u32) -> P {
     hp(O::FxGroupUnit, GOAL_GROUP.load(Ordering::Relaxed), &[unit as i64])
 }
 
-pub extern "C" fn ee_gamecpp_fx_goal_player(_: *mut c_void, player: u32) -> EeGfxGoalPlayer {
+pub fn ee_gamecpp_fx_goal_player(_: *mut c_void, player: u32) -> EeGfxGoalPlayer {
     let pl = crate::gamecpp::records::g_player(player as usize);
     let group = pobj(pl).mSelectedGroup as P;
     GOAL_GROUP.store(group, Ordering::Relaxed);
@@ -698,7 +698,7 @@ pub extern "C" fn ee_gamecpp_fx_goal_player(_: *mut c_void, player: u32) -> EeGf
     }
 }
 
-pub extern "C" fn ee_gamecpp_fx_goal_facts(_: *mut c_void, unit: u32) -> EeGfxGoalUnit {
+pub fn ee_gamecpp_fx_goal_facts(_: *mut c_void, unit: u32) -> EeGfxGoalUnit {
     let cx = goal_unit(unit);
     let class = class_fields(crate::gamecpp::records::un(cx).mUnitClass as P);
     EeGfxGoalUnit {
@@ -711,12 +711,12 @@ pub extern "C" fn ee_gamecpp_fx_goal_facts(_: *mut c_void, unit: u32) -> EeGfxGo
     }
 }
 
-pub extern "C" fn ee_gamecpp_fx_goal_count(_: *mut c_void, unit: u32, queue: u32) -> u32 {
+pub fn ee_gamecpp_fx_goal_count(_: *mut c_void, unit: u32, queue: u32) -> u32 {
     h(O::FxQueueGoalCount, goal_unit(unit), &[queue as i64]) as u32
 }
 
 /// A goal's kind, automatic waypoint, garrison container or attack target, and location.
-pub extern "C" fn ee_gamecpp_fx_goal_step(_: *mut c_void, unit: u32, queue: u32, goal: u32) -> EeGfxGoalStep {
+pub fn ee_gamecpp_fx_goal_step(_: *mut c_void, unit: u32, queue: u32, goal: u32) -> EeGfxGoalStep {
     let g = hp(O::FxQueueGoalAt, goal_unit(unit), &[queue as i64, goal as i64]);
     let mut step = EeGfxGoalStep::default();
     let kind = crate::gamecpp::records::goal(g).kind as i64;
@@ -748,13 +748,7 @@ pub extern "C" fn ee_gamecpp_fx_goal_step(_: *mut c_void, unit: u32, queue: u32,
     step
 }
 
-pub extern "C" fn ee_gamecpp_fx_goal_location(
-    _: *mut c_void,
-    unit: u32,
-    queue: u32,
-    goal: u32,
-    out: *mut Ge3DPoint,
-) -> bool {
+pub fn ee_gamecpp_fx_goal_location(_: *mut c_void, unit: u32, queue: u32, goal: u32, out: *mut Ge3DPoint) -> bool {
     let previous = hp(O::FxQueueGoalGetAt, goal_unit(unit), &[queue as i64, goal as i64]);
     if previous == 0 {
         return false;
@@ -766,14 +760,14 @@ pub extern "C" fn ee_gamecpp_fx_goal_location(
     true
 }
 
-pub extern "C" fn ee_gamecpp_fx_goal_unit_location(_: *mut c_void, unit: u32, on_tile: bool) -> Ge3DPoint {
+pub fn ee_gamecpp_fx_goal_unit_location(_: *mut c_void, unit: u32, on_tile: bool) -> Ge3DPoint {
     let cx = goal_unit(unit);
     let at = if on_tile { cx } else { crate::gamecpp::records::cx(cx).mContainer as usize };
     position(&cx_location(at))
 }
 
 /// A placed target's outer part; a land building's: the goal's point on its centre's tile corner.
-pub extern "C" fn ee_gamecpp_fx_goal_target(_: *mut c_void, target: *mut c_void, to: *mut Ge3DPoint) -> *mut c_void {
+pub fn ee_gamecpp_fx_goal_target(_: *mut c_void, target: *mut c_void, to: *mut Ge3DPoint) -> *mut c_void {
     let mut t = target as P;
     if crate::gamecpp::gameops_direct::un_tile_node(t, &[], &[]) as usize != 0 {
         let mut outer = crate::gamecpp::records::un(t).mComplexUnit as P;
@@ -806,7 +800,7 @@ pub extern "C" fn ee_gamecpp_fx_goal_target(_: *mut c_void, target: *mut c_void,
     t as *mut c_void
 }
 
-pub extern "C" fn ee_gamecpp_fx_goal_ground(_: *mut c_void, point: *const Ge3DPoint, out: *mut Ge3DPoint) -> bool {
+pub fn ee_gamecpp_fx_goal_ground(_: *mut c_void, point: *const Ge3DPoint, out: *mut Ge3DPoint) -> bool {
     // SAFETY: the caller's points
     let at = unsafe { *point };
     if tile_under(at.x, at.y) == 0 {

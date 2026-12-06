@@ -306,7 +306,7 @@ const GOAL_EFFECTS: [u32; 7] = [0x60, 0x62, 0xd2, 0xd4, 0xd5, 0xd6, 0xf5];
 
 /// `EEGraphicalGoal`'s constructor: type 0 a marching line, 1 a waypoint icon, 2..6 the rally flags, at the origin,
 /// shown only to `player` and not saved; its handle (0: none).
-extern "C" fn goal_create(_: *mut c_void, kind: u32, player: u32) -> u32 {
+fn goal_create(_: *mut c_void, kind: u32, player: u32) -> u32 {
     let mut handle = 0u32;
     if kind < 7 {
         let g = (obj::world().graphic_effect_by_id)(GOAL_EFFECTS[kind as usize]);
@@ -325,12 +325,12 @@ extern "C" fn goal_create(_: *mut c_void, kind: u32, player: u32) -> u32 {
     handle
 }
 
-extern "C" fn goal_destroy(_: *mut c_void, handle: u32) {
+fn goal_destroy(_: *mut c_void, handle: u32) {
     destroy(current(), handle);
 }
 
 /// A line's effect to its ends (`SetFrom`, `SetTo`), its transformation at `from` (`MoveToTransformation`).
-extern "C" fn goal_move_line(_: *mut c_void, handle: u32, from: *const Ge3DPoint, to: *const Ge3DPoint) {
+fn goal_move_line(_: *mut c_void, handle: u32, from: *const Ge3DPoint, to: *const Ge3DPoint) {
     let e = find(current(), handle);
     if e.is_null() {
         return;
@@ -346,7 +346,7 @@ extern "C" fn goal_move_line(_: *mut c_void, handle: u32, from: *const Ge3DPoint
     obj::ee_gfx_effect_set_transformation(e, t);
 }
 
-extern "C" fn goal_move_icon(_: *mut c_void, handle: u32, to: *const Ge3DPoint) {
+fn goal_move_icon(_: *mut c_void, handle: u32, to: *const Ge3DPoint) {
     let e = find(current(), handle);
     if !e.is_null() {
         // SAFETY: the marker's point

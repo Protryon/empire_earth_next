@@ -765,7 +765,7 @@ pub unsafe fn ee_gamecpp_ro_fog_factor(location: *const f32, fog: u32) -> f32 {
 }
 
 /// The raster table's depth_range: the main viewport's depth range, then the viewport set on the rasterizer.
-pub extern "C" fn ee_gamecpp_ro_depth_range(near_z: f32, far_z: f32) {
+pub fn ee_gamecpp_ro_depth_range(near_z: f32, far_z: f32) {
     let viewport = frame_viewport();
     // SAFETY: the frame's viewport (graphics thread)
     unsafe { ee_ge_viewport_set_depth_range(viewport, near_z, far_z) };
@@ -814,7 +814,7 @@ pub unsafe fn ee_gamecpp_ro_draw_text(x: f32, y: f32, text: *const u8, red: f32,
 
 /// The raster table's screen_line (EEE3DMarchingLine::DrawPass4, 0xf3c68): a GELine between two screen points, its
 /// opacity per vertex.
-pub extern "C" fn ee_gamecpp_ro_screen_line(x0: f32, y0: f32, x1: f32, y1: f32, opacity0: f32, opacity1: f32) -> i32 {
+pub fn ee_gamecpp_ro_screen_line(x0: f32, y0: f32, x1: f32, y1: f32, opacity0: f32, opacity1: f32) -> i32 {
     let line = super::Owned::new(O::RoGeLineNew, O::RoGeLineDelete);
     hf(O::RoGeLineStart, line.0, &[], &[x0, y0]);
     hf(O::RoGeLineEnd, line.0, &[], &[x1, y1]);
@@ -823,7 +823,7 @@ pub extern "C" fn ee_gamecpp_ro_screen_line(x0: f32, y0: f32, x1: f32, y1: f32, 
 }
 
 /// The raster table's rear_clipping: the main viewport's rear clipping distance set, the old one answered.
-pub extern "C" fn ee_gamecpp_ro_rear_clipping(distance: f32) -> f32 {
+pub fn ee_gamecpp_ro_rear_clipping(distance: f32) -> f32 {
     let viewport = frame_viewport();
     let old = rear_clipping(viewport);
     // SAFETY: the frame's viewport (graphics thread)
@@ -1352,13 +1352,13 @@ struct DrawnAsk<'a> {
     drawn: &'a mut BTreeSet<P>,
 }
 
-extern "C" fn drawn_first(ask: *mut c_void) -> bool {
+fn drawn_first(ask: *mut c_void) -> bool {
     // SAFETY: the DrawnAsk of is_unit_drawn's call
     let ask = unsafe { &mut *(ask as *mut DrawnAsk) };
     ask.drawn.insert(ask.unit)
 }
 
-extern "C" fn drawn_complex(ask: *mut c_void) -> bool {
+fn drawn_complex(ask: *mut c_void) -> bool {
     // SAFETY: as drawn_first
     let unit = unsafe { (*(ask as *mut DrawnAsk)).unit };
     let placed =
@@ -1369,7 +1369,7 @@ extern "C" fn drawn_complex(ask: *mut c_void) -> bool {
     }
 }
 
-extern "C" fn drawn_model(ask: *mut c_void, x: f32, y: f32) -> bool {
+fn drawn_model(ask: *mut c_void, x: f32, y: f32) -> bool {
     // SAFETY: as drawn_first
     let unit = unsafe { (*(ask as *mut DrawnAsk)).unit };
     let z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[x, y]) as f32;

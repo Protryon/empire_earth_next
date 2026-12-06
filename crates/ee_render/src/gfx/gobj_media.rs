@@ -38,18 +38,18 @@ const PARTS: usize = EE_DATA_GRAPHIC_STATES;
 #[derive(Clone, Copy)]
 pub struct EeGfxGobjHost {
     /// `sound->LoadMedia()` (an `EESoundObject*`, the `EEMedia` virtual)
-    pub sound_load: extern "C" fn(sound: *mut c_void),
+    pub sound_load: fn(sound: *mut c_void),
     /// `sound->UnloadMedia()`
-    pub sound_unload: extern "C" fn(sound: *mut c_void),
+    pub sound_unload: fn(sound: *mut c_void),
     /// `mTurretParts.push_back(new EETurretPart(position, transformation, model))`
     pub add_turret:
-        extern "C" fn(object: *mut c_void, position: *const Ge3DPoint, at: *const GeTransformation, model: *mut c_void),
+        fn(object: *mut c_void, position: *const Ge3DPoint, at: *const GeTransformation, model: *mut c_void),
     /// `mOrbitals.push_back(new EEOrbital(model))`
-    pub add_orbital: extern "C" fn(object: *mut c_void, model: *mut c_void),
+    pub add_orbital: fn(object: *mut c_void, model: *mut c_void),
     /// `EEIsWheelModel(model)`, then `mWheels.push_back(new EEWheel(model))` when it is; whether it was
-    pub add_wheel: extern "C" fn(object: *mut c_void, model: *mut c_void) -> bool,
+    pub add_wheel: fn(object: *mut c_void, model: *mut c_void) -> bool,
     /// The orbitals, turret parts and wheels deleted and their lists emptied (in that order)
-    pub clear_parts: extern "C" fn(object: *mut c_void),
+    pub clear_parts: fn(object: *mut c_void),
 }
 
 /// One load's world: the managers (`gModelManager`, `gTextureManager`: the C++ shells, their Rust object their
