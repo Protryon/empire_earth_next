@@ -948,7 +948,7 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
             let Some(sc) = crate::registry::lookup_arc::<EeWonScroller>(c) else { return false };
             let area = sc.call(Sc::GetScrollArea, 0, 0, 0);
             if s & 0xff == 3 {
-                let Some(l) = hobj::<crate::listobj::EeWonList>(area) else { return false };
+                let Some(l) = crate::registry::lookup_arc::<crate::listobj::EeWonList>(area) else { return false };
                 l.call(crate::listobj::EeWonListCall::SetListFlags, i(1) as isize, on(0), 0);
             } else {
                 use crate::multiobj::EeWonMultiCall as M;

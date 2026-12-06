@@ -26,7 +26,7 @@ use crate::compobj::comp;
 use crate::guidraw::{self, EeWonDrawOp, EeWonMultiRowPaint, EE_WON_DRAW_CALL};
 use crate::guihost::{EeWonGuiCursor as Cursor, EeWonGuiField as F, EeWonGuiHostFn, EeWonGuiOp as Op};
 use crate::guimulti::{self, EeWonHeaderButton};
-use crate::listobj::{EeWonList, EeWonListCall as L};
+use crate::listobj::EeWonListCall as L;
 
 /// `ListSortType_None`.
 const SORT_NONE: i32 = 2;
@@ -142,7 +142,7 @@ pub struct EeWonMulti {
     id: isize,
     comp: usize,
     host: EeWonGuiHostFn,
-    list: usize,
+    list: crate::listobj::ListRef,
     st: RefCell<MultiState>,
 }
 
@@ -169,7 +169,7 @@ fn multi_by_id(id: isize) -> Option<Arc<EeWonMulti>> {
 
 impl MultiRef {
     /// A new Rust MultiListArea for `component`, its base the Rust list `list`, registered for `component`.
-    pub fn new(component: *mut c_void, host: EeWonGuiHostFn, list: *const EeWonList) -> Self {
+    pub fn new(component: *mut c_void, host: EeWonGuiHostFn, list: crate::listobj::ListRef) -> Self {
         let arc = Arc::new(EeWonMulti::new(component, host, list));
         {
             let mut g = MULTI_BY_ID.lock().unwrap_or_else(|e| e.into_inner());
@@ -187,12 +187,12 @@ impl MultiRef {
 impl EeWonMulti {
     /// The constructor's state (the C++ constructor then sets the columns with `SetNumColumns`). `list` is the
     /// list's own Rust ListArea (its base).
-    pub fn new(comp: *mut c_void, host: EeWonGuiHostFn, list: *const EeWonList) -> Self {
+    pub fn new(comp: *mut c_void, host: EeWonGuiHostFn, list: crate::listobj::ListRef) -> Self {
         EeWonMulti {
             id: NEXT_MULTI_ID.fetch_add(1, Ordering::Relaxed),
             comp: comp as usize,
             host,
-            list: list as usize,
+            list,
             st: RefCell::new(MultiState {
                 cols: Vec::new(),
                 sort_col_func: 0,
@@ -227,7 +227,7 @@ impl EeWonMulti {
     }
     /// The ListArea base (the Rust list).
     fn base(&self, c: L, a: isize, b: isize, cc: isize) -> isize {
-        crate::listobj::list_call(self.list as *const EeWonList, c, a, b, cc)
+        self.list.call(c, a, b, cc)
     }
     fn ncols(&self) -> usize {
         self.st.borrow().cols.len()

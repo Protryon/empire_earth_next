@@ -966,9 +966,8 @@ pub fn ee_won_image_comp_set(c: *mut c_void, image: *mut c_void) {
 /// (as `text_at`'s), then ListArea's, then the subclass's Rust object, as the classes laid them out (records.rs's
 /// offsets, asserted below).
 mod list_at {
-    /// ListArea's record (`mTextColor`, then `mRust`: the Rust list)
+    /// ListArea's record (`mTextColor`)
     pub const REC: usize = 6;
-    pub const RUST: usize = 7;
     /// `mItemToolTip` (held; a Rust-made tip, made on the first item tip)
     pub const TIP: usize = 8;
     /// `mFont` (held)
@@ -1001,9 +1000,8 @@ pub(crate) fn new_list_area(class: EeWonMadeClass, arg: isize) -> isize {
     scroll_area(c);
     let host: crate::guihost::EeWonGuiHostFn = Some(crate::guisplit::ee_won_gui_list_game);
     let comp = c as *mut c_void;
-    let list = crate::listobj::ee_won_list_new(comp, host);
-    // SAFETY: the new component's `mRust` and its Rust list
-    unsafe { made_construct_at(c, list_at::RUST, list as *mut c_void, host, Ctor::ListArea) };
+    let list = crate::listobj::ListRef::new(comp, host);
+    made_construct_arc(c, list.clone().into_arc(), host, Ctor::ListArea);
     let (sub, ctor): (*mut c_void, Ctor) = match class {
         EeWonMadeClass::MultiListArea => {
             let m = crate::multiobj::MultiRef::new(comp, host, list);
@@ -1069,7 +1067,10 @@ fn free_list(c: isize, class: EeWonMadeClass, m: &mut Made) {
     }
     crate::guisplit::ee_won_gui_list_game(c as *mut c_void, crate::guihost::EeWonGuiOp::TipEnd, 0, 0, 0, 0);
 
-    crate::listobj::list_free(m.tail[list_at::RUST] as *mut crate::listobj::EeWonList);
+    if let Some(l) = detach_widget::<crate::listobj::EeWonList>(c) {
+        crate::registry::unregister_widget(c as usize, &l);
+        l.release_all();
+    }
     for i in [list_at::FONT, list_at::TIP] {
         if m.tail[i] != 0 {
             crate::gamewin::rf(std::mem::take(&mut m.tail[i]), false);
@@ -1119,15 +1120,6 @@ pub fn ee_won_comp_made_new(class: EeWonMadeClass, arg: isize) -> *mut c_void {
     new_list_area(class, arg) as *mut c_void
 }
 
-/// A Rust-made list's Rust list (`ListArea::mRust`), NULL for any other component.
-pub fn ee_won_list_made_list(c: *const c_void) -> *mut crate::listobj::EeWonList {
-    if !is_list(class_of(c as isize)) {
-        return std::ptr::null_mut();
-    }
-    // SAFETY: a live Rust-made list's tail
-    unsafe { *(tail_at(c as isize, list_at::RUST) as *const *mut crate::listobj::EeWonList) }
-}
-
 /// What the C++ and the configs set on a Rust-made list or scroll area.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1169,13 +1161,9 @@ pub unsafe fn ee_won_list_made_set(c: *mut c_void, what: EeWonListSet, v: isize)
         S::Background => unsafe { set_background(word(text_at::BACKGROUND), v) },
         S::InsertString => {
             let item = new_text_item(v);
-            crate::listobj::list_call(
-                ee_won_list_made_list(c as *const c_void),
-                crate::listobj::EeWonListCall::InsertItem,
-                item,
-                -1,
-                0,
-            );
+            if let Some(l) = crate::registry::lookup_arc::<crate::listobj::EeWonList>(c) {
+                l.call(crate::listobj::EeWonListCall::InsertItem, item, -1, 0);
+            }
         }
         S::NumberSort if k == EeWonMadeClass::MultiListArea => {
             if let Some(m) = crate::registry::lookup_arc::<crate::multiobj::EeWonMulti>(c) {
@@ -2043,8 +2031,9 @@ fn menu_fit(menu: *const c_void, w: isize) {
 
 /// The menu's list's `InsertItem(item)`.
 fn menu_insert(menu: *const c_void, item: *mut c_void) {
-    use crate::listobj::{list_call, EeWonListCall};
-    list_call(ee_won_list_made_list(menu), EeWonListCall::InsertItem, item as isize, 0, 0);
+    if let Some(l) = crate::registry::lookup_arc::<crate::listobj::EeWonList>(menu as isize) {
+        l.call(crate::listobj::EeWonListCall::InsertItem, item as isize, 0, 0);
+    }
 }
 
 /// `WONNewPopupMenu` (0x2fd150): the Rust-made menu over its popup background (the MS popup shell).

@@ -10,7 +10,7 @@ use super::*;
 use ee_won_gui::btnobj::{ee_won_btn_call, ee_won_btn_free, ee_won_btn_new};
 use ee_won_gui::guihost::EeWonGuiOp;
 use ee_won_gui::inputobj::{EeWonInputCall, InputRef};
-use ee_won_gui::listobj::{ee_won_list_call, ee_won_list_free, ee_won_list_new};
+use ee_won_gui::listobj::ListRef;
 
 /// One call out: the op and its four arguments.
 type Out = (i32, isize, isize, isize, isize);
@@ -109,8 +109,8 @@ fn button_and_list_ops_are_the_forwards() {
     ee_won_btn_free(b1);
     ee_won_btn_free(b2);
 
-    let l1 = ee_won_list_new(w1, Some(rec));
-    let l2 = ee_won_list_new(w2, Some(rec));
+    let l1 = ListRef::new(w1, Some(rec));
+    let l2 = ListRef::new(w2, Some(rec));
     let calls: Vec<(COp, isize, isize, L, isize, isize)> = vec![
         (COp::ListBeginUpdate, 0, 0, L::BeginUpdate, 0, 0),
         (COp::ListEndUpdate, 0, 0, L::EndUpdate, 0, 0),
@@ -124,14 +124,14 @@ fn button_and_list_ops_are_the_forwards() {
     for (op, b, c, call, x, y) in calls {
         let r1 = ctl_op(0, op, w1 as isize, b, c).unwrap();
         let t1 = take();
-        let r2 = unsafe { ee_won_list_call(l2, call, x, y, 0) };
+        let r2 = l2.call(call, x, y, 0);
         assert_eq!(t1, take(), "{op:?}");
         if !matches!(op, COp::ListSetSel | COp::ListClear | COp::ListBeginUpdate | COp::ListEndUpdate) {
             assert_eq!(r1, r2 as i32 as isize, "{op:?}");
         }
     }
-    ee_won_list_free(l1);
-    ee_won_list_free(l2);
+    drop(l1);
+    drop(l2);
 }
 
 #[test]

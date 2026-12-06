@@ -231,12 +231,11 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
         // `mListArea->InsertString(*(const GUIString*)a, b)`: `InsertItem(new TextListItem(text), b)`
         Op::ComboInsertString => {
             let area = crate::comboobj::game_part(comp, crate::comboobj::PART_LIST_AREA)?;
-            let list = find(area, G::List);
-            if list.is_null() {
+            let Some(list) = crate::registry::lookup_arc::<crate::listobj::EeWonList>(area) else {
                 return Some(0);
-            }
+            };
             let item = crate::compmade::new_text_item(a);
-            crate::listobj::list_call(list as _, crate::listobj::EeWonListCall::InsertItem, item, b, 0)
+            list.call(crate::listobj::EeWonListCall::InsertItem, item, b, 0)
         }
         // ---- the component services every widget's host gave (GuiHost.cpp's ComponentOp)
         // `mParent->SetCursor(CursorOf(a))`
@@ -329,7 +328,7 @@ fn scroll_virt(c: isize, v: ScrollVirt, a: isize) -> isize {
         return 0;
     }
     let multi = crate::registry::lookup_arc::<EeWonMulti>(c);
-    let list = hobj::<EeWonList>(c);
+    let list = crate::registry::lookup_arc::<EeWonList>(c);
     match v {
         V::AdjustPosition | V::ScrollPaint => {
             let adjust = v == V::AdjustPosition;
@@ -450,7 +449,6 @@ pub(crate) fn skin_op(me: isize, w: isize, b: isize, c: isize, _d: isize) -> Opt
     if !crate::compobj::is_real_game() {
         return None;
     }
-    let call = |o: *const c_void, f: &dyn Fn(*const c_void) -> isize| if o.is_null() { 0 } else { f(o) };
     let area_of = |s: isize| {
         crate::registry::lookup_arc::<crate::scrollerobj::EeWonScroller>(s)
             .map_or(0, |o| o.call(crate::scrollerobj::EeWonScrollerCall::GetScrollArea, 0, 0, 0))
@@ -492,9 +490,8 @@ pub(crate) fn skin_op(me: isize, w: isize, b: isize, c: isize, _d: isize) -> Opt
             }
             0
         }
-        x if x == L::ListCount as isize => call(find(b, G::List), &|o| {
-            crate::listobj::list_call(o as _, crate::listobj::EeWonListCall::NumItems, 0, 0, 0)
-        }),
+        x if x == L::ListCount as isize => crate::registry::lookup_arc::<crate::listobj::EeWonList>(b)
+            .map_or(0, |o| o.call(crate::listobj::EeWonListCall::NumItems, 0, 0, 0)),
         x if x == L::ListTotalWidth as isize => crate::registry::lookup_arc::<crate::paneobj::EeWonScrollPane>(b)
             .map_or(0, |o| {
                 o.call(

@@ -216,7 +216,7 @@ use crate::comboobj::{EeWonComboBox, EeWonComboCall as Combo};
 use crate::dialogobj::{EeWonDialog, EeWonDlgCall as Dlg};
 use crate::inputobj::{EeWonInput, EeWonInputCall as In};
 use crate::labelobj::{EeWonLabel, EeWonLabelCall as Lab};
-use crate::listobj::{list_call, EeWonList, EeWonListCall as List};
+use crate::listobj::{EeWonList, EeWonListCall as List};
 use crate::menuobj::{EeWonMenu, EeWonMenuCall as Menu};
 use crate::msbtnobj::{EeWonMsBtnCall as Msb, EeWonMsButton};
 use crate::multiobj::{EeWonMHead, EeWonMHeadCall as Head, EeWonMulti, EeWonMultiCall as Multi};
@@ -272,7 +272,7 @@ comp_layer_arc!(combo_layer, EeWonComboBox, |o: &EeWonComboBox, v, a, b, c| o.ca
     GotFocus => Combo::GotFocus, LostFocus => Combo::LostFocus, KeyDown => Combo::KeyDown,
     AddedToParent => Combo::AddedToParent, HandleEvent => Combo::HandleComponentEvent, SetEnabled => Combo::SetEnabled,
 });
-comp_layer_safe!(list_layer, EeWonList, |o, v, a, b, c| list_call(o, v, a, b, c), {
+comp_layer_arc!(list_layer, EeWonList, |o: &EeWonList, v, a, b, c| o.call(v, a, b, c), {
     SizeChanged => List::SizeChanged, MouseEnter => List::MouseEnter, MouseExit => List::MouseExit,
     MouseDown => List::MouseDown, MouseUp => List::MouseUp, MouseMove => List::MouseMove, MouseDrag => List::MouseDrag,
     KeyDown => List::KeyDown,
@@ -329,7 +329,6 @@ pub(crate) fn layer_of(kind: crate::registry::EeWonGuiKind) -> EeWonLayerFn {
     use crate::registry::EeWonGuiKind as G;
     Some(match kind {
         G::Button => btn_layer,
-        G::List => list_layer,
         G::Text => text_layer,
         _ => return None,
     })

@@ -302,7 +302,7 @@ impl EeWonComboBox {
                 pane.call(P::GetField, f as isize, 0, 0) as i32 as isize
             });
         }
-        let list = crate::registry::lookup::<EeWonList>(area)?;
+        let list = crate::registry::lookup_arc::<EeWonList>(area)?;
         let r = list.call(call, x, y, 0);
         Some(match op {
             Op::ComboSelItem | Op::ComboItemAt => r,

@@ -452,15 +452,8 @@ impl EeWonLeaf {
         let font = || crate::platfont::made_plat_font(unsafe { word(me, at.font) });
         // SAFETY: as above
         let image = || unsafe { crate::imgobj::image_of(word(me, at.image)) };
-        // SAFETY: as above
-        let list = |c: crate::listobj::EeWonListCall| unsafe {
-            crate::listobj::ee_won_list_call(
-                (*crate::records::list_area(a)).mRust as *const crate::listobj::EeWonList,
-                c,
-                0,
-                0,
-                0,
-            )
+        let list = |c: crate::listobj::EeWonListCall| {
+            crate::registry::lookup_arc::<crate::listobj::EeWonList>(a).map_or(0, |l| l.call(c, 0, 0, 0))
         };
         let sel = || {
             // SAFETY: as above; `b` the record the op fills
@@ -599,16 +592,8 @@ impl EeWonLeaf {
             // SAFETY: as above: the item's record
             CompItemSizable => isize::from(unsafe { (*crate::records::comp_list_item(me)).mIsSizable }),
             CompItemListPaintWidth => {
-                // SAFETY: the game's live list `a` and its Rust list at the registered offset
-                let w = unsafe {
-                    crate::listobj::ee_won_list_call(
-                        (*crate::records::list_area(a)).mRust as *const crate::listobj::EeWonList,
-                        crate::listobj::EeWonListCall::PaintWidth,
-                        0,
-                        0,
-                        0,
-                    )
-                };
+                let w = crate::registry::lookup_arc::<crate::listobj::EeWonList>(a)
+                    .map_or(0, |l| l.call(crate::listobj::EeWonListCall::PaintWidth, 0, 0, 0));
                 w as i32 as isize
             }
             CompItemSetSize => {

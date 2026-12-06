@@ -26,7 +26,7 @@ use crate::guidraw::{
 use crate::guihost::{EeWonGuiCursor as Cursor, EeWonGuiField as F, EeWonGuiHostFn, EeWonGuiOp as Op};
 use crate::guimulti;
 use crate::guitree::{self, TreeNodes};
-use crate::listobj::{EeWonList, EeWonListCall as L};
+use crate::listobj::EeWonListCall as L;
 
 /// `ListSortType_None`.
 const SORT_NONE: i32 = 2;
@@ -96,7 +96,7 @@ pub enum EeWonTreeCall {
 pub struct EeWonTree {
     comp: usize,
     host: EeWonGuiHostFn,
-    list: usize,
+    list: crate::listobj::ListRef,
     st: RefCell<TreeState>,
 }
 
@@ -113,7 +113,7 @@ impl Deref for TreeRef {
 
 impl TreeRef {
     /// A new Rust TreeArea for `component`, its base the Rust list `list`, registered for `component`.
-    pub fn new(component: *mut c_void, host: EeWonGuiHostFn, list: *const EeWonList) -> Self {
+    pub fn new(component: *mut c_void, host: EeWonGuiHostFn, list: crate::listobj::ListRef) -> Self {
         let arc = Arc::new(EeWonTree::new(component, host, list));
         crate::registry::register_widget(component as usize, &arc, Some(crate::compkind::tree_layer));
         Self(arc)
@@ -127,11 +127,11 @@ impl TreeRef {
 impl EeWonTree {
     /// The state before the constructor's steps (`Init`). `list` is the tree's own Rust ListArea (its base). The
     /// original left the tree's sort type unset; here it is none until the config or the room control sets it.
-    pub fn new(comp: *mut c_void, host: EeWonGuiHostFn, list: *const EeWonList) -> Self {
+    pub fn new(comp: *mut c_void, host: EeWonGuiHostFn, list: crate::listobj::ListRef) -> Self {
         EeWonTree {
             comp: comp as usize,
             host,
-            list: list as usize,
+            list,
             st: RefCell::new(TreeState { root: 0, flags: 0, mouse_col_item: 0, sort_type: SORT_NONE }),
         }
     }
@@ -151,7 +151,7 @@ impl EeWonTree {
         self.op(Op::Get, f as isize, 0, 0, 0) as i32
     }
     fn base(&self, c: L, a: isize, b: isize, cc: isize) -> isize {
-        crate::listobj::list_call(self.list as *const EeWonList, c, a, b, cc)
+        self.list.call(c, a, b, cc)
     }
     fn flag(&self, f: i32) -> bool {
         self.st.borrow().flags & f != 0

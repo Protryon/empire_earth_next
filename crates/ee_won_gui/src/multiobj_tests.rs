@@ -33,7 +33,7 @@ struct Replay {
     head_w: i32,
     head_h: i32,
     failure: Option<String>,
-    list: *const EeWonList,
+    list: Option<crate::listobj::ListRef>,
     multi: Option<super::MultiRef>,
     head: Option<super::MHeadRef>,
     rows: BTreeMap<isize, super::MRowRef>,
@@ -86,8 +86,8 @@ fn parse_fields(line: &str) -> ([i32; 16], i32, i32) {
     (f, w.get(12).copied().unwrap_or(0), w.get(13).copied().unwrap_or(0))
 }
 
-fn list() -> std::sync::Arc<EeWonList> {
-    crate::handles::lookup::<EeWonList>(with(|r| r.list) as usize).expect("live list")
+fn list() -> crate::listobj::ListRef {
+    with(|r| r.list.clone()).expect("live list")
 }
 fn multi() -> super::MultiRef {
     with(|r| r.multi.clone()).expect("live multi")
@@ -510,7 +510,7 @@ fn replay(lines: &[String]) -> Option<String> {
             head_w: w,
             head_h: h,
             failure: None,
-            list: std::ptr::null(),
+            list: None,
             multi: None,
             head: None,
             rows: BTreeMap::new(),
@@ -518,11 +518,11 @@ fn replay(lines: &[String]) -> Option<String> {
     });
     let _world = compmem::map_world();
     let _host = host_world(Some(replay_host));
-    let lp = crate::listobj::ee_won_list_new(LIST as *mut c_void, Some(replay_host));
-    let mp = super::MultiRef::new(LIST as *mut c_void, Some(replay_host), lp);
+    let lp = crate::listobj::ListRef::new(LIST as *mut c_void, Some(replay_host));
+    let mp = super::MultiRef::new(LIST as *mut c_void, Some(replay_host), lp.clone());
     let hp = super::MHeadRef::new(HEAD as *mut c_void, Some(replay_host));
     with(|r| {
-        r.list = lp;
+        r.list = Some(lp);
         r.multi = Some(mp);
         r.head = Some(hp);
     });
@@ -575,8 +575,9 @@ fn replay(lines: &[String]) -> Option<String> {
     m.destroy();
     drop(m);
     drop(with(|r| r.multi.take()));
+    l.release_all();
     drop(l);
-    crate::listobj::list_free(lp);
+    drop(with(|r| r.list.take()));
     let f = with(|r| {
         if r.failure.is_none() && r.lines.get(r.at).map(String::as_str) != Some("refs back") {
             let l = r.lines.get(r.at).cloned().unwrap_or_default();

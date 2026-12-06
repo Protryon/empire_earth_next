@@ -772,7 +772,7 @@ impl Sh {
         self.call_on_h::<EeWonButton>(p, k, a, b)
     }
     pub fn list_on(&self, p: isize, k: crate::listobj::EeWonListCall, a: isize, b: isize) -> isize {
-        self.call_on_h::<crate::listobj::EeWonList>(p, k, a, b)
+        self.call_on_arc::<crate::listobj::EeWonList>(p, k, a, b)
     }
     pub fn ct_on(&self, p: isize, k: crate::ctobj::EeWonCtCall, a: isize, b: isize) -> isize {
         self.call_on_h::<crate::ctobj::EeWonContainer>(p, k, a, b)

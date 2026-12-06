@@ -229,7 +229,7 @@ impl EeWonTip {
                     if let Some(m) = crate::registry::lookup_arc::<crate::multiobj::EeWonMulti>(list) {
                         m.call(crate::multiobj::EeWonMultiCall::ScrollPaint, a, 0, 0);
                     } else {
-                        crate::registry::lookup::<crate::listobj::EeWonList>(list)?.call(
+                        crate::registry::lookup_arc::<crate::listobj::EeWonList>(list)?.call(
                             crate::listobj::EeWonListCall::ScrollPaint,
                             a,
                             0,

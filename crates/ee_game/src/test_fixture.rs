@@ -10,16 +10,14 @@ use std::ptr::null_mut;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 use ee_sim::units::goal_obj::EeUnitsGoalBase;
 use ee_won_gui::btnobj::{ee_won_btn_call, EeWonBtnCall};
-use ee_won_gui::compmade::{
-    ee_won_btn_made, ee_won_comp_made_is, ee_won_label_made_text, ee_won_list_made_list, EeWonMadeClass,
-};
+use ee_won_gui::compmade::{ee_won_btn_made, ee_won_comp_made_is, ee_won_label_made_text, EeWonMadeClass};
 use ee_won_gui::compmem::{EeWonCompMembers, EE_WON_COMP_MEMBERS_AT};
 use ee_won_gui::compobj::{ee_won_comp_call, ee_won_comp_game_host, EeWonCompCall};
 use ee_won_gui::ctobj::{ee_won_ct_call, EeWonContainer, EeWonCtCall, EeWonCtField};
 use ee_won_gui::gamewin::{ee_won_win_queue_input, ee_won_wm_default, parts as win_parts};
 use ee_won_gui::guihost::EeWonWbText;
 use ee_won_gui::guistrobj::{data_units, gstring_units};
-use ee_won_gui::listobj::{ee_won_list_call, EeWonListCall};
+use ee_won_gui::listobj::{EeWonList, EeWonListCall};
 use ee_won_gui::winobj::{EeWonWinCall, EeWonWinEvent};
 use ee_won_gui::wmobj::{ee_won_wm_user_event, EeWonWmCall, EeWonWmField};
 use ee_won_gui::wrapobj::ee_won_wrapt_call;
@@ -654,41 +652,15 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             ee_won_btn_call(ee_won_btn_made(c.h as *const c_void), EeWonBtnCall::Click, 0, 0, 0);
             0
         }
-        Op::FxListSelItem => {
-            // SAFETY: c.h is a live ListArea Component*
-            unsafe {
-                ee_won_list_call(ee_won_list_made_list(c.h as *const c_void), EeWonListCall::SelItem, 0, 0, 0) as usize
-                    as i64
-            }
-        }
-        Op::FxListItemCount => {
-            // SAFETY: c.h is a live ListArea Component*
-            unsafe {
-                ee_won_list_call(ee_won_list_made_list(c.h as *const c_void), EeWonListCall::NumItems, 0, 0, 0) as i64
-            }
-        }
-        Op::FxListItemPos => {
-            // SAFETY: c.h is a live ListArea Component*
-            unsafe {
-                ee_won_list_call(
-                    ee_won_list_made_list(c.h as *const c_void),
-                    EeWonListCall::GetItemPos,
-                    c.h2 as usize as isize,
-                    0,
-                    0,
-                ) as i64
-            }
-        }
+        Op::FxListSelItem => ee_won_gui::registry::lookup_arc::<EeWonList>(c.h as usize as isize)
+            .map_or(0, |l| l.call(EeWonListCall::SelItem, 0, 0, 0) as usize as i64),
+        Op::FxListItemCount => ee_won_gui::registry::lookup_arc::<EeWonList>(c.h as usize as isize)
+            .map_or(0, |l| l.call(EeWonListCall::NumItems, 0, 0, 0) as i64),
+        Op::FxListItemPos => ee_won_gui::registry::lookup_arc::<EeWonList>(c.h as usize as isize)
+            .map_or(0, |l| l.call(EeWonListCall::GetItemPos, c.h2 as usize as isize, 0, 0) as i64),
         Op::FxListSetSel => {
-            // SAFETY: c.h is a live ListArea Component*
-            unsafe {
-                ee_won_list_call(
-                    ee_won_list_made_list(c.h as *const c_void),
-                    EeWonListCall::SetSelItemAt,
-                    i[0] as i32 as isize,
-                    1,
-                    0,
-                );
+            if let Some(l) = ee_won_gui::registry::lookup_arc::<EeWonList>(c.h as usize as isize) {
+                l.call(EeWonListCall::SetSelItemAt, i[0] as i32 as isize, 1, 0);
             }
             0
         }

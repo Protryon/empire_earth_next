@@ -19,7 +19,7 @@ use crate::guictl::EeWonRect4;
 use crate::guihost::{EeWonGuiField as F, EeWonGuiHostFn, EeWonGuiOp as Op};
 use crate::guimenu;
 use crate::guiwin;
-use crate::listobj::{EeWonList, EeWonListCall as L};
+use crate::listobj::EeWonListCall as L;
 
 #[derive(Debug, Default)]
 struct MenuState {
@@ -68,7 +68,7 @@ pub enum EeWonMenuCall {
 pub struct EeWonMenu {
     comp: usize,
     host: EeWonGuiHostFn,
-    list: usize,
+    list: crate::listobj::ListRef,
     st: RefCell<MenuState>,
 }
 
@@ -85,7 +85,7 @@ impl std::ops::Deref for MenuRef {
 
 impl MenuRef {
     /// Creates a new Rust PopupMenu, registers it in the widget registry, and pushes its game layer.
-    pub fn new(component: *mut c_void, host: EeWonGuiHostFn, list: *const EeWonList) -> Self {
+    pub fn new(component: *mut c_void, host: EeWonGuiHostFn, list: crate::listobj::ListRef) -> Self {
         let arc = Arc::new(EeWonMenu::new(component, host, list));
         crate::registry::register_widget(component as usize, &arc, Some(crate::compkind::menu_layer));
         Self(arc)
@@ -99,8 +99,8 @@ impl MenuRef {
 impl EeWonMenu {
     /// The constructor's state (no submenu, no release seen, the timer at 0, mouse mode). The original left the
     /// last mouse place unset (only keyboard mode reads it, after a move set it): 0 here.
-    pub fn new(comp: *mut c_void, host: EeWonGuiHostFn, list: *const EeWonList) -> Self {
-        EeWonMenu { comp: comp as usize, host, list: list as usize, st: RefCell::new(MenuState::default()) }
+    pub fn new(comp: *mut c_void, host: EeWonGuiHostFn, list: crate::listobj::ListRef) -> Self {
+        EeWonMenu { comp: comp as usize, host, list, st: RefCell::new(MenuState::default()) }
     }
 
     fn op(&self, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
@@ -121,7 +121,7 @@ impl EeWonMenu {
         self.op(op, a, 0, 0, 0)
     }
     fn base(&self, c: L, a: isize, b: isize, cc: isize) -> isize {
-        crate::listobj::list_call(self.list as *const EeWonList, c, a, b, cc)
+        self.list.call(c, a, b, cc)
     }
     fn keyboard(&self) -> bool {
         self.st.borrow().keyboard

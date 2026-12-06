@@ -24,7 +24,7 @@ struct Replay {
     at: usize,
     fields: [i32; 16],
     failure: Option<String>,
-    list: *const EeWonList,
+    list: Option<crate::listobj::ListRef>,
     tree: *const EeWonTree,
     nodes: BTreeMap<isize, super::TNodeRef>,
 }
@@ -77,8 +77,8 @@ fn parse_fields(line: &str) -> [i32; 16] {
     f
 }
 
-fn list() -> std::sync::Arc<EeWonList> {
-    crate::handles::lookup::<EeWonList>(with(|r| r.list) as usize).expect("live list")
+fn list() -> crate::listobj::ListRef {
+    with(|r| r.list.clone()).expect("live list")
 }
 fn tree() -> &'static EeWonTree {
     // SAFETY: live while the replay runs
@@ -367,15 +367,15 @@ fn replay(lines: &[String]) -> Option<String> {
             at: 1,
             fields,
             failure: None,
-            list: std::ptr::null(),
+            list: None,
             tree: std::ptr::null(),
             nodes: BTreeMap::new(),
         })
     });
-    let lp = crate::listobj::ee_won_list_new(TREE as *mut c_void, Some(replay_host));
-    let tree_box = Box::new(EeWonTree::new(TREE as *mut c_void, Some(replay_host), lp));
+    let lp = crate::listobj::ListRef::new(TREE as *mut c_void, Some(replay_host));
+    let tree_box = Box::new(EeWonTree::new(TREE as *mut c_void, Some(replay_host), lp.clone()));
     with(|r| {
-        r.list = lp;
+        r.list = Some(lp);
         r.tree = &*tree_box;
     });
     let (l, t) = (list(), tree());
@@ -413,8 +413,9 @@ fn replay(lines: &[String]) -> Option<String> {
     }
     // the tree goes (its root and so every row's references), then the base (its rows)
     drop(tree_box);
+    l.release_all();
     drop(l);
-    crate::listobj::list_free(lp);
+    drop(with(|r| r.list.take()));
     let f = with(|r| {
         if r.failure.is_none() && r.lines.get(r.at).map(String::as_str) != Some("refs back") {
             let l = r.lines.get(r.at).cloned().unwrap_or_default();

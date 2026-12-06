@@ -45,7 +45,7 @@ pub(crate) fn combo_insert(combo_box: isize, item: isize, pos: isize) -> Option<
     Some(())
 }
 pub(crate) fn list(a: isize) -> Option<std::sync::Arc<EeWonList>> {
-    lookup(a)
+    ee_won_gui::registry::lookup_arc(a)
 }
 pub(crate) fn multi(a: isize) -> Option<std::sync::Arc<EeWonMulti>> {
     ee_won_gui::registry::lookup_arc(a)
