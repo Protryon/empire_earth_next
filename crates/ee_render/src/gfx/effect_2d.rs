@@ -288,12 +288,10 @@ impl Effect2DHost for &EeGfxEffect2DHost {
         self.ask().plane_model()
     }
     fn selection_size(&mut self) -> f32 {
-        // SAFETY: the effect steps with the world held; its unit is live while the effect references it
-        unsafe { effect_views::selection_size(self.unit) }
+        self.ask().with_views(|u, _| effect_views::selection_size(u))
     }
     fn confirm_enemy(&mut self) -> bool {
-        // SAFETY: the effect steps with the world held; its unit is live while the effect references it
-        unsafe { effect_views::confirm_enemy(self.unit, self.player) }
+        self.ask().with_views(effect_views::confirm_enemy)
     }
     fn confirm_goal(&mut self, goal_index: u32, tile_x: i32, tile_y: i32) -> EeGfxConfirmGoal {
         (self.confirm_goal)(self.context, goal_index, tile_x, tile_y)
@@ -302,8 +300,7 @@ impl Effect2DHost for &EeGfxEffect2DHost {
         self.ask().confirm_unit()
     }
     fn unit_location(&mut self) -> GeTransformation {
-        // SAFETY: the effect steps with the world held; its unit is live while the effect references it
-        unsafe { effect_views::unit_location(self.unit) }
+        self.ask().with_views(|u, _| effect_views::unit_location(u))
     }
     fn terrain_z(&mut self, x: f32, y: f32) -> f32 {
         (self.terrain_z)(self.context, x, y)
@@ -336,15 +333,13 @@ impl Effect2DHost for &EeGfxEffect2DHost {
         (self.draw_blood)(self.context)
     }
     fn has_complex(&mut self) -> bool {
-        // SAFETY: the effect steps with the world held; its unit is live while the effect references it
-        unsafe { effect_views::has_complex(self.unit) }
+        self.ask().with_views(|u, _| effect_views::has_complex(u))
     }
     fn default_point(&mut self) -> Ge3DPoint {
         self.ask().default_point()
     }
     fn stats_scale(&mut self) -> f32 {
-        // SAFETY: the effect steps with the world held; its unit is live while the effect references it
-        unsafe { effect_views::unit_scale(self.unit) }
+        self.ask().with_views(|u, _| effect_views::unit_scale(u))
     }
     fn tile_blocked(&mut self, x: i32, y: i32) -> bool {
         (self.tile_blocked)(self.context, x, y)
@@ -377,8 +372,7 @@ impl Effect2DHost for &EeGfxEffect2DHost {
         (self.part_follow)(self.context, index)
     }
     fn max_hit_points(&mut self) -> i32 {
-        // SAFETY: the effect steps with the world held; its unit is live while the effect references it
-        unsafe { effect_views::max_hit_points(self.unit) }
+        self.ask().with_views(|u, _| effect_views::max_hit_points(u))
     }
     fn unit_point(&mut self) -> Ge3DPoint {
         self.ask().unit_point()
@@ -408,8 +402,7 @@ impl Effect2DHost for &EeGfxEffect2DHost {
         (self.icons_selected)(self.context)
     }
     fn icons_owner(&mut self) -> bool {
-        // SAFETY: the effect steps with the world held; its unit is live while the effect references it
-        unsafe { effect_views::icons_owner(self.unit, self.player) }
+        self.ask().with_views(effect_views::icons_owner)
     }
     fn ghost_units(&mut self) -> u32 {
         self.ask().ghost_units()

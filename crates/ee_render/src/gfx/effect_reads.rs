@@ -18,7 +18,7 @@ use std::sync::OnceLock;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation, GeVector};
 use ee_data::tables::{EeDataGraphicEffectFields, EeDataGraphicObjectFields};
-use ee_sim::world::{UnitView, WorldRead};
+use ee_sim::world::{PlayerView, UnitView, WorldRead};
 use ee_sim::world_field;
 
 use crate::ge::cppobj;
@@ -352,8 +352,17 @@ pub struct Physical {
 
 /// The complex unit `c`'s physical model.
 pub fn physical(c: &UnitView<'_>) -> Physical {
+    if let Some(p) = ee_sim::world::unit::with_units(|units| {
+        units.get_by_handle(c.handle()).map(|u| Physical {
+            location: u.physical_model.location,
+            scale: u.physical_model.scale,
+            frame: u.physical_model.frame,
+        })
+    }) {
+        return p;
+    }
     let h = c.handle() as usize;
-    // SAFETY: a live complex unit's members
+    // SAFETY: synthetic test complex unit's members
     unsafe {
         Physical {
             location: GeTransformation { m: c.transform() },
@@ -464,20 +473,35 @@ impl Ask<'_> {
     fn graphic_of(&self, unit: u64) -> Gobj {
         Gobj((self.refs.unit_graphic)(self.context, unit) as usize)
     }
-    /// The unit's complex unit's handle (`mUnit->mComplexUnit`).
-    fn complex_handle(&self) -> u64 {
-        // SAFETY: the effect steps with the world held; its unit is live while the effect references it
+    /// Opens a read of the effect's unit (resolved via `Units` arena when registered) and current player.
+    pub(crate) fn with_views<R>(&self, f: impl FnOnce(Option<UnitView<'_>>, Option<PlayerView<'_>>) -> R) -> R {
+        let unit_id =
+            (self.unit != 0).then(|| ee_sim::world::unit::with_units(|u| u.id_of_handle(self.unit))).flatten();
+        // SAFETY: the effect steps with the world held; its unit and current player are live while referenced
         unsafe {
             let t = WorldRead::begin();
-            UnitView::of(&t, self.unit).expect("the effect's unit").complex_unit_handle()
+            let u = match unit_id {
+                Some(id) => UnitView::of_id(&t, id),
+                None => UnitView::of(&t, self.unit),
+            };
+            f(u, PlayerView::of(&t, self.player))
         }
     }
-    /// `f` over the view of the unit `handle`.
+    /// The unit's complex unit's handle (`mUnit->mComplexUnit`).
+    fn complex_handle(&self) -> u64 {
+        self.view(self.unit, |u| u.complex_unit_handle())
+    }
+    /// `f` over the view of the unit `handle` (resolved via `Units` arena when registered).
     fn view<R>(&self, handle: u64, f: impl FnOnce(UnitView<'_>) -> R) -> R {
-        // SAFETY: as `complex_handle`
+        let unit_id = (handle != 0).then(|| ee_sim::world::unit::with_units(|u| u.id_of_handle(handle))).flatten();
+        // SAFETY: the effect steps with the world held; the unit is live while referenced
         unsafe {
             let t = WorldRead::begin();
-            f(UnitView::of(&t, handle).expect("a live unit"))
+            let u = match unit_id {
+                Some(id) => UnitView::of_id(&t, id),
+                None => UnitView::of(&t, handle),
+            };
+            f(u.expect("a live unit"))
         }
     }
 

@@ -287,8 +287,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         }
         // ---- the units
         EE_SCREENS_SEFMX_UNIT_PLACED => {
-            // SAFETY: the live unit p0's record
-            return Some(unsafe { !(*crate::gamecpp::records::un_rts(p[0] as _)).mTileNode.is_null() } as i32);
+            return Some(crate::gamecpp::records::with_unit(p[0] as _, |u| !u.rts.mTileNode.is_null()) as i32);
         }
         _ => return objects(op, p, i, f),
     }
@@ -534,16 +533,17 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
             if p[0] == 0 {
                 return Some(-1);
             }
-            // SAFETY: the live unit p0's record
-            return Some(
-                unsafe { crate::rts::units::ee_rts_unit_handle_id(crate::gamecpp::records::un_rts(p[0] as _)) } as i32,
-            );
+            return Some(crate::gamecpp::records::with_unit(p[0] as _, |u| u.rts.mUnitID as i32));
         }
         EE_SCREENS_SEFMX_UNIT_CARGO_ROOM | EE_SCREENS_SEFMX_UNIT_CARGO_COUNT => {
-            use crate::gamecpp::records::{cx, un};
-            // `GetComplexUnit()->mCargoRoom > 0`, `->GetNumCargoUnits() > 0` of the live unit p0
-            let c = cx(un(p[0] as _).mComplexUnit as _);
-            let n = if op == EE_SCREENS_SEFMX_UNIT_CARGO_ROOM { c.mCargoRoom as i64 } else { c.mCargo.mCount as i64 };
+            let cx = crate::gamecpp::records::with_unit(p[0] as _, |u| u.unit.mComplexUnit as usize);
+            let n = crate::gamecpp::records::with_unit(cx, |c| {
+                if op == EE_SCREENS_SEFMX_UNIT_CARGO_ROOM {
+                    c.complex.mCargoRoom as i64
+                } else {
+                    c.complex.mCargo.mCount as i64
+                }
+            });
             return Some((n > 0) as i32);
         }
         EE_SCREENS_SEFMX_UNIT_REFERENCE => crate::gamecpp::unit_reference(p[0] as _),

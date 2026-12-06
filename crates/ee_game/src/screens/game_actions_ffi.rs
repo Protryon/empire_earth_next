@@ -69,7 +69,7 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
     use ee_net::net::ffi_comms::EeNetCommsField;
     use ee_sim::units::uc_is::{EE_UNITS_UC_IS_AIR_BASE, EE_UNITS_UC_IS_DROP_SITE, EE_UNITS_UC_IS_TRANSPORT};
     use ee_sim::world::layout;
-    use ee_sim::world::view::{ClassView, TileView, UnitView, WorldRead, WorldView};
+    use ee_sim::world::view::{ClassView, TileView, WorldRead, WorldView};
     use ee_sim::world_field;
 
     // the globals' records (gMouse, gWorld.mLobbyOptions, gPhysics), answered before the world's views
@@ -95,8 +95,7 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
     // SAFETY: the actions run on the UI thread over the world the C++ cases read in place, as they did
     let token = unsafe { WorldRead::begin() };
     let world = WorldView::global(&token)?;
-    // SAFETY: a unit case's object is a live unit (its RTSUnit at its address)
-    let unit = || unsafe { UnitView::of(&token, p as u64) };
+    let unit = || crate::gamecpp::records::arena_unit_view(&token, p as u64);
     // AsComplex: the object itself (i1 set) or its unit's complex unit
     let complex = || if i[1] != 0 { unit() } else { unit().and_then(|u| u.complex_unit()) };
     let class = || unit().and_then(|u| u.class());

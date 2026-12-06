@@ -994,38 +994,40 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
             let stats = &g.stats[k.stats];
             // SAFETY: the fake world lives through the test
             unsafe {
-                assert_eq!(effect_views::unit_scale(h).to_bits(), stats.scale.to_bits());
-                assert_eq!(effect_views::selection_size(h).to_bits(), class.selection.to_bits());
-                assert_eq!(effect_views::max_hit_points(h), stats.max as i32);
-                assert_eq!(effect_views::unit_class_scale(h).to_bits(), class.scale.to_bits());
-                assert_eq!(effect_views::has_complex(h), k.complex.is_some());
-                let tile = effect_views::unit_tile(h);
+                let t = WorldRead::begin();
+                let u = UnitView::of(&t, h);
+                let p = PlayerView::of(&t, current);
+                assert_eq!(effect_views::unit_scale(u).to_bits(), stats.scale.to_bits());
+                assert_eq!(effect_views::selection_size(u).to_bits(), class.selection.to_bits());
+                assert_eq!(effect_views::max_hit_points(u), stats.max as i32);
+                assert_eq!(effect_views::unit_class_scale(u).to_bits(), class.scale.to_bits());
+                assert_eq!(effect_views::has_complex(u), k.complex.is_some());
+                let tile = effect_views::unit_tile(u);
                 assert_eq!((tile.size, tile.x, tile.y), (class.tile as f32, k.tile.0 as f32, k.tile.1 as f32));
                 let owner = &g.players[k.player];
                 let enemy = k.player != f.current && g.players[f.current].enemies[k.player] != 0 && k.player != 0;
-                assert_eq!(effect_views::confirm_enemy(h, current), enemy);
+                assert_eq!(effect_views::confirm_enemy(u, p), enemy);
                 if let Some(c) = &k.complex {
-                    assert_eq!(effect_views::unit_location(h).m, c.transform);
-                    let color = effect_views::player_color(h);
+                    assert_eq!(effect_views::unit_location(u).m, c.transform);
+                    let color = effect_views::player_color(u);
                     assert_eq!([color.red, color.green, color.blue], owner.color);
-                    assert_eq!(effect_views::icons_owner(h, current), k.player == f.current && c.built);
-                    let vent = effect_views::vent_unit(h);
+                    assert_eq!(effect_views::icons_owner(u, p), k.player == f.current && c.built);
+                    let vent = effect_views::vent_unit(u);
                     assert_eq!((vent.dead, vent.max_hit_points), (c.command == 6003, stats.max as f32));
-                    let farm = effect_views::farm_unit(h);
+                    let farm = effect_views::farm_unit(u);
                     assert_eq!(
                         (farm.tile_x, farm.tile_y, farm.tile_size, farm.built),
                         (k.tile.0 as i32, k.tile.1 as i32, class.tile as i32, c.built)
                     );
-                    assert_eq!(effect_views::market_unbuilt(h), class.kind == 0x321 && !c.built && !c.foundation);
+                    assert_eq!(effect_views::market_unbuilt(u), class.kind == 0x321 && !c.built && !c.foundation);
                 }
                 // the drawn facts of a unit on its tile
-                let t = WorldRead::begin();
                 let Some(tile_handle) = (!w.units[i].rts.mTile.is_null()).then_some(w.units[i].rts.mTile as u64) else {
                     continue;
                 };
-                let unit = UnitView::of(&t, h).unwrap();
+                let unit = u.unwrap();
                 let tile = TileView::of(&t, tile_handle).unwrap();
-                let player = PlayerView::of(&t, current).unwrap();
+                let player = p.unwrap();
                 let facts = unit_drawn_facts(unit, tile, player, f.free, 7, 9);
                 let words = w.map.tile(k.tile.0 as i64, k.tile.1 as i64).unwrap().visibility_word(0).unwrap_or(0);
                 assert_eq!(facts.seen, (words >> ((f.current & 1) << 4) & 0xff) > 1);

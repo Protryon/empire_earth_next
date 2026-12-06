@@ -398,12 +398,17 @@ pub(crate) fn create(m: *mut EeGfxEffectManager, args: &EeGfxEffectArgs, out_han
     let g = GraphicEffect(args.graphic_effect as usize).fields();
     let detail_ok = u64::from(g.mDetailLevel as u32) <= detail();
     let alive = |unit: u64| {
-        // SAFETY: an entry point's unit is live
         unit != 0
-            && unsafe {
-                let t = WorldRead::begin();
-                UnitView::of(&t, unit).expect("an entry's unit").complex_unit_handle() != 0
-            }
+            && ee_sim::world::unit::with_units(|units| {
+                units.get_by_handle(unit).map(|u| !u.unit.mComplexUnit.is_null())
+            })
+            .unwrap_or_else(|| {
+                // SAFETY: synthetic non-arena test handle
+                unsafe {
+                    let t = WorldRead::begin();
+                    UnitView::of(&t, unit).expect("an entry's unit").complex_unit_handle() != 0
+                }
+            })
     };
     let plan = effect_manager::plan(args.entry, g.mKind as i32, detail_ok, alive(args.unit), alive(args.to_unit));
     if !plan.create {

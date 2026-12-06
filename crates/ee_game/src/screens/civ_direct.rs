@@ -326,8 +326,7 @@ fn current_player_handle() -> usize {
 /// The unit `handle`'s view handed to `f` (`default` for 0).
 fn with_unit<R>(handle: usize, default: R, f: impl FnOnce(&UnitView<'_>) -> R) -> R {
     let t = token();
-    // SAFETY: the hosts hand live units
-    match unsafe { UnitView::of(&t, handle as u64) } {
+    match crate::gamecpp::records::arena_unit_view(&t, handle as u64) {
         Some(u) => f(&u),
         None => default,
     }

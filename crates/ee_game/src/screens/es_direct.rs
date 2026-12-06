@@ -1369,10 +1369,12 @@ fn hot_key_unit(index: u32) -> [f32; 3] {
     let Some(unit) = hk_units(|u| u.get(index as usize).copied()) else {
         return [0.0; 3];
     };
-    // SAFETY: the hot keys run on the interface's thread inside the C++ host that holds the world
-    let t = unsafe { ee_sim::world::WorldRead::begin() };
-    // SAFETY: the snapshot's live complex unit
-    unsafe { ee_sim::world::UnitView::of(&t, unit) }.map_or([0.0; 3], |u| u.location())
+    ee_sim::world::unit::with_units(|units| {
+        units.get_by_handle(unit).map_or([0.0; 3], |u| {
+            let m = u.physical_model.location.m;
+            [m[0][3], m[1][3], m[2][3]]
+        })
+    })
 }
 
 pub fn hot_key_unit_x(index: u32) -> f32 {

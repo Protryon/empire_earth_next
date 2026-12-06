@@ -30,7 +30,7 @@ use ee_render::gfx::ffi_manager::{
 };
 use ee_render::gfx::goal_markers::EeGfxGoalHost;
 use ee_render::gfx::raster::EeGfxModel;
-use ee_sim::world::unit_fields::EeUnitsComplexUnitFields;
+use ee_sim::world::unit::with_units;
 
 use super::effect_host::{
     ee_gamecpp_fx_animation_sound, ee_gamecpp_fx_capture, ee_gamecpp_fx_confirm_goal, ee_gamecpp_fx_damaged_tick,
@@ -96,8 +96,11 @@ extern "C" fn media_unload(o: u64) {
     h(O::FwMediaUnload, o as P, &[]);
 }
 extern "C" fn unit_damaged(u: u64) {
-    let r = crate::gamecpp::records::un(u as P);
-    ee_sim::units::cls_status_host::ee_units_st_unit_damaged(r.mUnitClass as u64, r.mComplexUnit as u64);
+    let (cls, cx) = with_units(|units| {
+        let unit = units.get_by_handle(u).expect("live damaged unit");
+        (unit.unit.mUnitClass as u64, unit.unit.mComplexUnit as u64)
+    });
+    ee_sim::units::cls_status_host::ee_units_st_unit_damaged(cls, cx);
 }
 extern "C" fn loading_saved_game() -> bool {
     super::records::g_fields().mLoadingSavedGame
@@ -165,15 +168,14 @@ extern "C" fn storm_ground_z(_: *mut c_void, x: i32, y: i32) -> f32 {
 fn ask_complex(ask: *mut c_void) -> P {
     // SAFETY: the context of every answer is the live ask of the effect's call, its effect live
     let unit = unsafe { (*(*(ask as *const EeGfxEffectAsk)).effect).unit };
-    crate::gamecpp::records::un(unit as P).mComplexUnit as P
-}
-fn complex_fields<'a>(cx: P) -> &'a mut EeUnitsComplexUnitFields {
-    // SAFETY: a live complex unit's record
-    unsafe { &mut *crate::gamecpp::records::cx_fields(cx) }
+    with_units(|units| units.get_by_handle(unit).expect("live effect unit").unit.mComplexUnit as P)
 }
 
 extern "C" fn farm_set_variant(ask: *mut c_void, variant: i32) {
-    complex_fields(ask_complex(ask)).mCloaked = variant as i32 as u32;
+    let cx = ask_complex(ask) as u64;
+    with_units(|units| {
+        units.get_by_handle_mut(cx).expect("live complex unit").complex.mCloaked = variant as u32;
+    });
 }
 extern "C" fn farm_doppelganger_any(ask: *mut c_void) -> bool {
     // SAFETY: as ask_complex
@@ -193,7 +195,8 @@ extern "C" fn area_effect(ask: *mut c_void, kind: i32, x: f32, y: f32, player: u
     hf(O::FwAreaEffect, ask_complex(ask), &[kind as i64, player as i64], &[x, y]) != 0
 }
 extern "C" fn area_effects(ask: *mut c_void) -> i32 {
-    complex_fields(ask_complex(ask)).mNumAreaEffects as i32
+    let cx = ask_complex(ask) as u64;
+    with_units(|units| units.get_by_handle(cx).expect("live complex unit").complex.mNumAreaEffects as i32)
 }
 extern "C" fn glow_rows(_: *mut c_void) -> u32 {
     h(O::FwGlowRows, 0, &[]) as u32

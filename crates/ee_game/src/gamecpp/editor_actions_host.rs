@@ -228,23 +228,22 @@ pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f
             #[cfg(not(test))]
             {
                 let u = sep_unit(iv(0));
-                let cls = rec::un(u).mUnitClass as usize;
+                let (cls, pl) = rec::with_unit(u, |unit| (unit.unit.mUnitClass as usize, unit.rts.mPlayer));
                 let ut = (*rec::uc_fields(cls)).mUnitType;
-                let pl = rec::rts(u).mPlayer;
                 sys::ee_units_ghost_create(ut as i64, pl.cast(), fv(0), 1);
             }
             0
         }
         x if x == EE_SCREENS_SEAX_SEP + EE_SCREENS_SEP_SET_LOCATION => {
             let u = sep_unit(iv(0));
-            let cx = rec::un(u).mComplexUnit as usize;
-            let dst = (cx + layout().complex_location as usize) as *mut GeTransformation;
             let val = *(t as *const GeTransformation);
-            *dst = val;
+            let cx = rec::with_unit(u, |unit| unit.unit.mComplexUnit as usize);
+            let (in_store, unit_id) = rec::with_unit_mut(cx, |unit| {
+                unit.physical_model.location = val;
+                (unit.rts.mInUnitStore, unit.rts.mUnitID as u32)
+            });
             #[cfg(not(test))]
-            if rec::rts(cx).mInUnitStore {
-                #[allow(clippy::unnecessary_cast)]
-                let unit_id = rec::rts(cx).mUnitID as u32;
+            if in_store {
                 sys::ee_units_store_set_location(
                     unit_id,
                     cx as u64,
@@ -325,7 +324,7 @@ pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f
             0
         }
         x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_NEW_TOGGLE => {
-            let uid = rec::rts(p as usize).mUnitID;
+            let uid = rec::with_unit(p as usize, |unit| unit.rts.mUnitID);
             crate::gamecpp::mrecord::new_record(
                 ee_sim::message_ids::EEMessageID::kMessageAddUnitToSelectedGroup as u8,
                 &[crate::gamecpp::mrecord::EeGamecppMrValue {
@@ -396,7 +395,7 @@ pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f
         EE_SCREENS_SEAX_PLAYER_LOAD_BUTTONS => {
             #[cfg(not(test))]
             {
-                let cls = rec::un(q as usize).mUnitClass as usize;
+                let cls = rec::with_unit(q as usize, |unit| unit.unit.mUnitClass as usize);
                 let ut = (*rec::uc_fields(cls)).mUnitType;
                 ee_sim::units::host_fwd::player_class_media(
                     p as usize as u64,
@@ -470,10 +469,10 @@ pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f
             0
         }
         EE_SCREENS_SEAX_UNIT_SET_POWER => {
-            let u = p as usize;
-            let cx = rec::un(u).mComplexUnit as usize;
-            let stats_pow = rec::stats(rec::un(u).mStats as usize).mPower;
-            rec::cx(cx).mPower = stats_pow;
+            let (cx, stats) =
+                rec::with_unit(p as usize, |unit| (unit.unit.mComplexUnit as usize, unit.unit.mStats as usize));
+            let stats_pow = rec::stats(stats).mPower;
+            rec::with_unit_mut(cx, |unit| unit.complex.mPower = stats_pow);
             0
         }
         EE_SCREENS_SEAX_PLAYER_ADD_PENDING => {
@@ -481,8 +480,7 @@ pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f
             0
         }
         EE_SCREENS_SEAX_COMPLEX_LOCATION => {
-            let loc = (p as usize + layout().complex_location as usize) as *const GeTransformation;
-            *(t as *mut GeTransformation) = *loc;
+            *(t as *mut GeTransformation) = rec::with_unit(p as usize, |unit| unit.physical_model.location);
             0
         }
         EE_SCREENS_SEAX_COMPLEX_MOVE_TO | EE_SCREENS_SEAX_UNIT_MOVE_TO => {
@@ -491,8 +489,8 @@ pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f
             0
         }
         EE_SCREENS_SEAX_T_FROM_LOCATION => {
-            let cx = rec::un(p as usize).mComplexUnit as usize;
-            let loc = *((cx + layout().complex_location as usize) as *const GeTransformation);
+            let cx = rec::with_unit(p as usize, |unit| unit.unit.mComplexUnit as usize);
+            let loc = rec::with_unit(cx, |unit| unit.physical_model.location);
             SEAX.with(|s| s.borrow_mut().t = loc);
             0
         }
@@ -506,7 +504,7 @@ pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f
         EE_SCREENS_SEAX_T_APPLY => {
             #[cfg(not(test))]
             {
-                let cx = rec::un(p as usize).mComplexUnit;
+                let cx = rec::with_unit(p as usize, |unit| unit.unit.mComplexUnit);
                 let tr = SEAX.with(|s| s.borrow().t);
                 ee_sim::units::u12a_small::game::ee_units_cu_set_transformation(
                     cx.cast(),

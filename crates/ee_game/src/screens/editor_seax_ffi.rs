@@ -3,7 +3,7 @@
 
 use core::ffi::c_void;
 
-use ee_sim::world::view::{UnitView, WorldRead};
+use ee_sim::world::view::WorldRead;
 
 use crate::app::game_options::EeAppOptionsFields;
 use crate::gamecpp::records::{cx_fields, g_fields, ghost_fields, pl_rts, uc_fields, un_fields, un_rts};
@@ -110,7 +110,9 @@ unsafe fn record(op: u32, p: usize, i0: impl FnOnce() -> i32) -> Option<isize> {
             EE_SCREENS_SEAX_PLAYER_OBSERVER => (*pl_rts(p)).mObserverMode as isize,
             EE_SCREENS_SEAX_RTS_UNIT_PLAYER_ID => {
                 let t = WorldRead::begin();
-                UnitView::of(&t, p as u64).and_then(|u| u.player()).map_or(0, |pl| pl.id() as i32 as isize)
+                crate::gamecpp::records::arena_unit_view(&t, p as u64)
+                    .and_then(|u| u.player())
+                    .map_or(0, |pl| pl.id() as i32 as isize)
             }
             EE_SCREENS_SEAX_GHOST_TYPE => (*uc_fields(ghost().mUnitClass as usize)).mUnitType as isize,
             EE_SCREENS_SEAX_GHOST_TILE_X => ghost().mTileX as i32 as isize,
@@ -120,8 +122,10 @@ unsafe fn record(op: u32, p: usize, i0: impl FnOnce() -> i32) -> Option<isize> {
             }
             EE_SCREENS_SEAX_GHOST_ANIMATION => ghost().mAnimation as i32 as isize,
             EE_SCREENS_SEAX_GHOST_CAN_PLACE => ghost().mCanPlace as isize,
-            EE_SCREENS_SEAX_UNIT_COMPLEX => (*un_fields(p)).mComplexUnit as isize,
-            EE_SCREENS_SEAX_COMPLEX_ID | EE_SCREENS_SEAX_UNIT_ID => (*un_rts(p)).mUnitID as i32 as isize,
+            EE_SCREENS_SEAX_UNIT_COMPLEX => crate::gamecpp::records::with_unit(p, |u| u.unit.mComplexUnit as isize),
+            EE_SCREENS_SEAX_COMPLEX_ID | EE_SCREENS_SEAX_UNIT_ID => {
+                crate::gamecpp::records::with_unit(p, |u| u.rts.mUnitID as i32 as isize)
+            }
             EE_SCREENS_SEAX_CLASS_TYPE => (*uc_fields(p)).mUnitType as isize,
             EE_SCREENS_SEAX_CLASS_PITCHES => (*uc_fields(p)).mPitchesWithTerrain as isize,
             EE_SCREENS_SEAX_FACING => (*cx_fields(p)).mFacing as isize,

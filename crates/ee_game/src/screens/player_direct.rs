@@ -103,6 +103,5 @@ pub(crate) fn picked_owner_hostile(rec: usize) -> bool {
     let t = unsafe { ee_sim::world::WorldRead::begin() };
     // SAFETY: the world's live current player
     let me = unsafe { ee_sim::world::PlayerView::of(&t, current) }.map_or(0, |p| p.id() as usize);
-    // SAFETY: the call's live picked unit (the C++ shim dereferenced it)
-    unsafe { ee_sim::world::UnitView::of(&t, picked) }.and_then(|u| u.player()).is_some_and(|p| p.enemy(me) != 0)
+    crate::gamecpp::records::arena_unit_view(&t, picked).and_then(|u| u.player()).is_some_and(|p| p.enemy(me) != 0)
 }

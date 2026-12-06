@@ -19,7 +19,7 @@ struct Host;
 unsafe fn record(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4]) -> Option<i32> {
     use crate::gamecpp::records::{pl_rts, uc_fields, un_rts};
     use crate::screens::editor_seunx::*;
-    use ee_sim::world::view::{ClassView, UnitView, WorldRead};
+    use ee_sim::world::view::{ClassView, WorldRead};
     // SAFETY: (every read) the live object's record, as the C++ statements read it
     unsafe {
         let node = || {
@@ -33,7 +33,7 @@ unsafe fn record(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4]) -> Opti
             ClassView::by_index(&t, k as usize).map(|c| c.handle())
         };
         // the unit u's `mUnitClass`
-        let class_of = |u: usize| crate::gamecpp::records::un(u).mUnitClass as usize;
+        let class_of = |u: usize| crate::gamecpp::records::with_unit(u, |unit| unit.unit.mUnitClass as usize);
         // the tab p1's placement records (its Rust-owned `EeScreensSeUnitParts`)
         let gate = || crate::screens::editor_more_direct::unit_gate(p[1]);
         let wall = || crate::screens::editor_more_direct::unit_wall(p[1]);
@@ -63,7 +63,9 @@ unsafe fn record(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4]) -> Opti
             }
             EE_SCREENS_SEUNX_GATE_INITIALIZE_OF_UNIT => {
                 let t = WorldRead::begin();
-                let id = UnitView::of(&t, p[2] as u64).and_then(|u| u.player()).map_or(0, |pl| pl.id() as i32);
+                let id = crate::gamecpp::records::arena_unit_view(&t, p[2] as u64)
+                    .and_then(|u| u.player())
+                    .map_or(0, |pl| pl.id() as i32);
                 crate::screens::placement_ffi::ee_screens_gate_initialize(gate(), id);
                 0
             }

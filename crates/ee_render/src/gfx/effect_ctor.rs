@@ -80,10 +80,15 @@ struct ComplexReads {
 }
 
 fn read(unit: u64) -> Reads {
+    let unit_id = (unit != 0).then(|| ee_sim::world::unit::with_units(|u| u.id_of_handle(unit))).flatten();
     // SAFETY: an entry's unit is live; the world is held by the effects' callers
     unsafe {
         let t = WorldRead::begin();
-        let u = UnitView::of(&t, unit).expect("an entry's unit");
+        let u = match unit_id {
+            Some(id) => UnitView::of_id(&t, id),
+            None => UnitView::of(&t, unit),
+        }
+        .expect("an entry's unit");
         let class = u.class().expect("a unit's class").fields();
         let over_walls: bool = u.stats().is_some_and(|s| world_field!(s.fields(), mCanFireOverWalls));
         let complex = u.complex_unit().map(|c| {
@@ -274,7 +279,10 @@ fn between_units(e: EffectPtr, from: u64, to: u64, g: u64, kind: i32) {
     if kind == TRACER_BEAM {
         attach(e, from, g, kind, false);
         // SAFETY: a live effect
-        unsafe { (*e).target = to };
+        unsafe {
+            (*e).target = to;
+            (*e).target_id = (to != 0).then(|| ee_sim::world::unit::with_units(|u| u.id_of_handle(to))).flatten();
+        }
         if to != 0 {
             (world().unit_reference)(to);
             rec(e).tracer.target_point = pick_point(to);

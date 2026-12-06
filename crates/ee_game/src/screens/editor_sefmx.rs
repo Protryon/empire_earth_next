@@ -976,7 +976,7 @@ fn record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
     unsafe {
         match op {
             EE_SCREENS_SEFMX_UNIT_EDITOR_SELECTED => {
-                (*crate::gamecpp::records::un_rts(p[0])).mIsEditorSelected = i[0] != 0
+                crate::gamecpp::records::with_unit_mut(p[0], |u| u.rts.mIsEditorSelected = i[0] != 0)
             }
             // a counted object's reference (UReferenceCounter's: Rust's)
             EE_SCREENS_SEFMX_REFERENCE => crate::screens::obj_direct::ref_reference(p[2]),

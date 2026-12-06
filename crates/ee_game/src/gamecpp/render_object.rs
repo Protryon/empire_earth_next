@@ -28,7 +28,7 @@ use ee_render::gfx::raster::EeGfxTextureLoad;
 use ee_render::gfx::rfil::{EeGfxListGhost, EeGfxListLine, EeGfxListUnit};
 use ee_render::gfx::scene::{self, EeGfxSceneClocks, EeGfxSceneFade};
 use ee_render::gfx::walk::EeGfxDrawnHost;
-use ee_sim::world::{UnitView, WorldRead};
+use ee_sim::world::WorldRead;
 
 use ee_render::geval::values::ee_ge_viewport_copy;
 use ee_render::geval::viewport_ffi::{
@@ -1054,18 +1054,14 @@ fn fill_unit(unit: P, out: P, map: i64, info: &mut FrameInfo) {
     // SAFETY: the graphics thread under the world's read lock; `unit` is live, `head` the render unit's head
     let result = unsafe {
         let t = WorldRead::begin();
-        let view = UnitView::of(&t, unit as u64).expect("a unit");
+        let view = crate::gamecpp::records::arena_unit_view(&t, unit as u64).expect("a unit");
         fill_unit_fields(&t, view, head, &frame, &mut GameFill)
     };
     info.fighting += result.fighting;
     if result.circle {
-        // SAFETY: the complex unit's physical model's location
-        let location = unsafe { *(hp(O::RoComplexLocation, complex, &[]) as *const GeTransformation) };
-        draw_ground_circle(
-            &location,
-            crate::gamecpp::records::stats(crate::gamecpp::records::un(unit).mStats as usize).mRange,
-            2,
-        );
+        let location = crate::gamecpp::records::with_unit(complex, |u| u.physical_model.location);
+        let stats = crate::gamecpp::records::with_unit(unit, |u| u.unit.mStats as usize);
+        draw_ground_circle(&location, crate::gamecpp::records::stats(stats).mRange, 2);
     }
     // SAFETY: the render unit's head (the fill is done)
     let (source2, opacity, animation) = unsafe { ((*head).source2 as P, (*head).opacity, (*head).animation) };
@@ -1096,7 +1092,7 @@ fn fill_object(unit: P, out: P, map: i64, info: &mut FrameInfo) {
     // SAFETY: as fill_unit
     let selected = unsafe {
         let t = WorldRead::begin();
-        let view = UnitView::of(&t, unit as u64).expect("a unit");
+        let view = crate::gamecpp::records::arena_unit_view(&t, unit as u64).expect("a unit");
         fill_object_fields(&t, view, &mut *head, &frame, &mut transformation, &mut GameFill)
     };
     if selected {
@@ -1377,7 +1373,8 @@ fn drawn_model(ask: *mut c_void, x: f32, y: f32) -> bool {
     let yaw = unsafe { (*env()).camera_yaw };
     let t = placed(yaw, x, y, z);
     let model = hp(O::RoGobjModel, crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize, &[0]);
-    model_in_view(model, &t, super::records::stats(super::records::un(unit).mStats as P).mScale)
+    let stats = super::records::with_unit(unit, |u| u.unit.mStats as P);
+    model_in_view(model, &t, super::records::stats(stats).mScale)
 }
 
 /// EERenderObject::IsUnitDrawn: the unit is seen by the current player (or the free camera) and in the view; a unit
