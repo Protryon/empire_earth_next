@@ -150,3 +150,11 @@ What is left:
 - Partitioned `world/view.rs` and `world/layout.rs` by Phase 3 family (WP-A..E).
 - Census: 0 delta across all `[unsafe]` and `[crust]` forms (`ee_sim` 5798, `ee_game` 6420); `--ratchet 776ea25d4` PASS.
 - Checks: rust gate PASS, `build.py --sim` & `--test-profile windowed-software` 0/0, release cargo build PASS, oracle seeds 2-7 identical, `gates.sh` GATES PASS.
+
+## Phase 3 Track U: ee_ui and ee_game/screens object references (p3-ui, 2026-12-05)
+
+- Base: rust 776ea25d4; tip: cdedd44b1 (merged 953df386e).
+- Removed all 8 `HandleTable`s in `crates/ee_game/src/screens/` and deleted `screens/handle_table.rs` (`icon_bar_ffi`, `editor_actions_ffi`, `editor_elevation_ffi`, `editor_map_ffi`, `editor_terrain_ffi`, `editor_groups_ffi`, `editor_whole_ffi`).
+- Removed all 15 `HandleTable`s in `crates/ee_ui/src/` and deleted `ee_ui/src/handles.rs` (all 15 whole-object families now live in `ee_ui::direct::refs` as typed `Arc<T>` refs and `Option<Arc<T>>` slots in `RustControlObj<T>` / `RustShellObj<T>`).
+- Census (`776ea25d4` -> `cdedd44b1`, `--ratchet 776ea25d4` PASS): `ee_ui` `unsafe_total` 731 -> 719 (`extern_c_fn` 93 -> 47, `raw_ptr_fns` 326 -> 284, `ptr_casts` 385 -> 324); `ee_game` `unsafe_total` 6420 -> 6381 (`raw_ptr_fns` 1854 -> 1826, `ptr_casts` 5155 -> 5046).
+- Checks: rust gate PASS, `build.py --sim` & `--test-profile windowed-software` 0/0, release cargo build PASS, `sim_editor.py` PASS (14448 lines), `sim_editor.py --civbuilder` PASS (4062 lines), `gates.sh` GATES PASS.

@@ -46370,3 +46370,8 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 ### Phase 3 WP0 (2026-12-05)
 - **`unsafe_census.py` scans comments too**: regexes run over full `.rs` text without stripping comments, so mentioning `unsafe`, `static mut`, `#[repr(C)]`, or filenames containing `unsafe` in doc comments trips `--ratchet`.
 - **Transitional `sim_world` re-entrancy**: during `update_ordered_units`, `UnitTick::update_player` -> `player_hosts` -> `netmsg::execute` -> `mrecord::execute` re-enters `ee_game` on the same thread; `sim_world::with_world_mut` uses a thread-local `HOLDING_WRITE` guard until WP-A..E pass `&mut World` directly.
+
+### Phase 3 Track U (2026-12-05)
+- **`Option<Arc<T>>` in `#[repr(C)]` shell structs**: niche-optimized to pointer size/alignment, so it replaces `*mut T` cleanly inside C++-mirrored shell structs (`RustControlObj<T>`, `RustShellObj<T>`, forms, manager) as long as they are never `mem::zeroed()` (always initialize with `None` or `ptr::write`).
+- **Registry split (`refs` vs `by_cpp`)**: audit all `!direct::find(kind, p).is_null()` type checks and switch them to `direct::is(kind, p)` (`sim_editor.py --civbuilder` caught 4 sites).
+- **UI teardown ordering**: `release()` must run before `direct::forget_cpp(...)` because host ops invoked during teardown still look up the control/form/manager in `direct::`.
