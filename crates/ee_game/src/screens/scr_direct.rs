@@ -835,10 +835,11 @@ pub(crate) fn event_process(event: usize, entity: usize) {
 pub(crate) fn slider_event_add_string(event: usize, text: crate::screens::game_cpp::EeScreensShimText) {
     // SAFETY: a live slider change event (the caller's); the text's bytes
     unsafe {
-        let rec = ee_ui::eventobj::fields_of(event as *mut c_void);
-        let bytes = if text.ptr.is_null() { &[][..] } else { core::slice::from_raw_parts(text.ptr, text.len) };
-        let z: Vec<u8> = bytes.iter().copied().take_while(|&b| b != 0).chain([0]).collect();
-        ee_ui::slider_change::ee_ui_slider_change_add((*rec).mEventArgs[0] as *const _, 0.0, z.as_ptr() as *const _);
+        if let Some(sc) = ee_ui::slider_change::from_ui_event(event as *mut c_void) {
+            let bytes = if text.ptr.is_null() { &[][..] } else { core::slice::from_raw_parts(text.ptr, text.len) };
+            let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+            sc.add(0.0, &bytes[..end]);
+        }
     }
 }
 

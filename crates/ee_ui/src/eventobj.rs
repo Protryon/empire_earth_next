@@ -139,7 +139,7 @@ pub fn event_new_payload(
 /// `rec` a live event's record; `form` and `entity` the event's form and control (or NULL).
 pub unsafe fn ee_ui_event_process(rec: *mut EeUiEventFields, form: *mut c_void, entity: *mut c_void) -> c_long {
     // SAFETY: the contract
-    let (kind, args) = unsafe { ((*rec).mEventKind, (*rec).mEventArgs) };
+    let kind = unsafe { (*rec).mEventKind };
     match kind {
         EeUiEventKind::Plain => 0,
         #[cfg(not(test))]
@@ -147,22 +147,20 @@ pub unsafe fn ee_ui_event_process(rec: *mut EeUiEventFields, form: *mut c_void, 
             crate::direct::form_call(form as crate::direct::Cpp, crate::formobj::EeUiFormCall::WheelScroll, 0, 0)
                 as c_long
         }
-        EeUiEventKind::SliderChange => crate::slider_change::ee_ui_slider_change_process(args[0] as *const _, entity),
+        EeUiEventKind::SliderChange => {
+            // SAFETY: the contract
+            unsafe { (*rec).payload::<crate::slider_change::EeUiSliderChange>() }.map_or(0, |sc| sc.process(entity))
+        }
         _ => EVENT_KINDS.get().map_or(0, |f| f(rec, form, entity, false)),
     }
 }
 
 /// `UIEvent`'s destructor part by the kind (the subclasses' members freed).
 pub fn ee_ui_event_drop(rec: &mut EeUiEventFields) {
-    let (kind, args) = (rec.mEventKind, rec.mEventArgs);
-    match kind {
-        EeUiEventKind::SliderChange => crate::slider_change::ee_ui_slider_change_free(args[0] as *mut _),
-        EeUiEventKind::ScenarioEditor => {
-            if let Some(f) = EVENT_KINDS.get() {
-                f(rec, core::ptr::null_mut(), core::ptr::null_mut(), true);
-            }
+    if rec.mEventKind == EeUiEventKind::ScenarioEditor {
+        if let Some(f) = EVENT_KINDS.get() {
+            f(rec, core::ptr::null_mut(), core::ptr::null_mut(), true);
         }
-        _ => {}
     }
 }
 

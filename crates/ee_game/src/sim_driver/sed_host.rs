@@ -403,6 +403,7 @@ mod screens_sys {
         fwd!(crate::screens::editor_groups_ffi::terrain_tab(tab)
             .map_or(0, |t| crate::screens::editor_terrain_ffi::ee_screens_setn_get(&t, what, k)))
     }
+    #[cfg(not(test))]
     fn sew_ref(action: usize) -> Option<crate::screens::editor_whole::SewActionRef> {
         if action == 0 {
             return None;

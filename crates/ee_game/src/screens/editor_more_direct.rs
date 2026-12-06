@@ -18,7 +18,7 @@ use ee_ui::direct::{self, Cpp};
 use ee_ui::eventobj::{ee_ui_event_process, event_new, fields_of, EeUiEventKind};
 use ee_ui::listobj::{EeUiList, EeUiListCall, EeUiListSlot};
 use ee_ui::rect::UiRect;
-use ee_ui::slider_change::ee_ui_slider_change_new;
+use ee_ui::slider_change::slider_change_event_new;
 
 use crate::gamecpp::db_media::EeGameButton;
 use crate::screens::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields};
@@ -161,10 +161,9 @@ pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
         EE_SCREENS_SEET_OP_SLIDER_MODIFIER => {
             // the slider's range event's change (`GetTriggerEvent(kControlTriggerRangeChanged)->SliderChange()`)
             let e = direct::control_call(at(EE_SCREENS_SEET_A_SLIDER, k), EeUiControlCall::TriggerEvent, 0x3e8, 0);
-            // SAFETY: the live event (a slider change: its first argument)
-            unsafe {
-                let change = (*ee_ui::eventobj::fields_of(e as *mut c_void)).mEventArgs[0];
-                ee_ui::slider_change::ee_ui_slider_change_set(change as *const _, 0, f[0], 0);
+            // SAFETY: the live event
+            if let Some(sc) = unsafe { ee_ui::slider_change::from_ui_event(e as *mut c_void) } {
+                sc.set_modifier(f[0]);
             }
         }
         EE_SCREENS_SEET_OP_GRAPHIC_COUNT => {
@@ -331,8 +330,7 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
         EE_SCREENS_SEETX_LIST_GETEXT => out(direct::list_text(p[0] as Cpp, 0)),
         EE_SCREENS_SEETX_COMBO_LIST_FONT_530 => font(direct::list_text(direct::combo_list(p[0] as Cpp), 0)),
         EE_SCREENS_SEETX_EV_SLIDER => {
-            let change = ee_ui_slider_change_new(p[0] as *mut c_void, f[0], i[0] as c_long);
-            out(event_new(EeUiEventKind::SliderChange, change as usize, 0, 0) as usize);
+            out(slider_change_event_new(p[0] as *mut c_void, f[0], i[0] as c_long) as usize);
         }
         EE_SCREENS_SEETX_FORMAT_NUMBER => {
             // SAFETY: p1 holds i0 bytes of format string
@@ -377,14 +375,12 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
         EE_SCREENS_SEETX_EVENT_ADD_STRING => {
             // SAFETY: p1 the live slider change event; p0 the text's i0 bytes
             unsafe {
-                let change = (*ee_ui::eventobj::fields_of(p[1] as *mut c_void)).mEventArgs[0];
-                let mut text = wide(p[0], i[0]);
-                ee_ui::slider_change::ee_ui_slider_change_add(
-                    change as *const _,
-                    f[0],
-                    text.bytes().as_ptr() as *const c_char,
-                );
-                text.free();
+                if let Some(sc) = ee_ui::slider_change::from_ui_event(p[1] as *mut c_void) {
+                    let mut text = wide(p[0], i[0]);
+                    let bytes = core::ffi::CStr::from_ptr(text.bytes().as_ptr() as *const c_char).to_bytes();
+                    sc.add(f[0], bytes);
+                    text.free();
+                }
             }
         }
         EE_SCREENS_SEETX_GRAPHIC => {
@@ -479,8 +475,7 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
     unsafe {
         match op {
             EE_SCREENS_SEPX_EVENT_SLIDER => {
-                let change = ee_ui_slider_change_new(p[1] as *mut c_void, 1.0, 0);
-                return Some(out_i(i, event_new(EeUiEventKind::SliderChange, change as usize, 0, 0) as usize));
+                return Some(out_i(i, slider_change_event_new(p[1] as *mut c_void, 1.0, 0) as usize));
             }
             EE_SCREENS_SEPX_EVENT_UNIT_LIMIT => {
                 let ev = crate::screens::editor_whole_ffi::ee_screens_see_new_slider(
@@ -678,8 +673,7 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> O
                 );
             }
             x if x == EE_SCREENS_SEFMX_SEELX + EE_SCREENS_SEELX_NEW_SLIDER_CHANGE => {
-                let change = ee_ui_slider_change_new(p[2] as *mut c_void, -4.0, 0x28);
-                return Some(out_i(i, event_new(EeUiEventKind::SliderChange, change as usize, 0, 0) as usize));
+                return Some(out_i(i, slider_change_event_new(p[2] as *mut c_void, -4.0, 0x28) as usize));
             }
             EE_SCREENS_SEFMX_OPEN_CIV_BUILDER => {
                 let civ = (p[1] + core::mem::size_of::<usize>()) as *mut c_void;
