@@ -25,17 +25,12 @@ struct FakeTree {
     nodes: [usize; 3],
 }
 
-#[repr(C)]
-struct FakePlayer {
-    head: crate::world::player_fields::EePlayerHead,
-    cp: EeCpFields,
-}
-
-/// A fake player whose `mTechnologies` is `tree`.
-fn fake_player(tree: usize, cp: EeCpFields) -> Box<FakePlayer> {
-    let mut head = crate::world::player_fields::EePlayerHead::default();
-    head.objects.mTechnologies = tree as *mut _;
-    Box::new(FakePlayer { head, cp })
+/// A fake player whose `mTechnologies` is `tree` and whose computer-player fields are `cp`.
+fn fake_player(tree: usize, cp: EeCpFields) -> Box<crate::world::player::Player> {
+    let mut player = Box::new(crate::world::player::Player::new_computer());
+    player.objects.mTechnologies = tree as *mut _;
+    player.computer_mut().unwrap().fields = cp;
+    player
 }
 
 fn layout_for(host: usize) -> EeWorldLayout {
@@ -110,7 +105,7 @@ fn tree_and_nodes() {
     let player = fake_player(&*tree as *const FakeTree as usize, cp);
     let _l = with_test_layout(layout_for(fake_host as *const () as usize));
     let t = unsafe { WorldRead::begin() };
-    let p = unsafe { PlayerView::of(&t, &*player as *const FakePlayer as u64) }.unwrap();
+    let p = unsafe { PlayerView::of(&t, &*player as *const crate::world::player::Player as u64) }.unwrap();
     let cpf = unsafe { p.computer_fields() };
     assert_eq!(crate::world_field!(cpf, mDifficulty), 2);
     let tv = p.tech_tree().unwrap();
@@ -138,7 +133,7 @@ fn no_tree_no_data() {
     let player = fake_player(0, EeCpFields::default());
     let _l = with_test_layout(layout_for(0));
     let t = unsafe { WorldRead::begin() };
-    let p = unsafe { PlayerView::of(&t, &*player as *const FakePlayer as u64) }.unwrap();
+    let p = unsafe { PlayerView::of(&t, &*player as *const crate::world::player::Player as u64) }.unwrap();
     assert!(p.tech_tree().is_none());
     let bare = Box::new(FakeNode { fields: EeTechNodeFields::default() });
     let n = unsafe { NodeView::of(&t, &*bare as *const FakeNode as u64) }.unwrap();

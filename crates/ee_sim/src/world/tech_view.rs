@@ -44,13 +44,13 @@ impl<'t> PlayerView<'t> {
         let tree = tree as usize;
         (tree != 0).then_some(TechTreeView { object: tree, _t: PhantomData })
     }
-    /// The computer player's record (`EeCpFields`), when this player object is an `EEComputerPlayer` (the caller
-    /// knows it: a computer player's own handle).
+    /// The computer player's record (`EeCpFields`), when this player object is a computer player.
     ///
     /// # Safety
-    /// The player object is an `EEComputerPlayer`.
+    /// The player object is a computer player (`computer.is_some()`).
     pub unsafe fn computer_fields(&self) -> Record<'t, EeCpFields> {
-        Record::at_offset(self.handle() as usize, crate::world::heads::CP_FIELDS as u64)
+        let ptr = crate::cp::fields::fields_of(self.handle());
+        Record::at_offset(ptr as usize, 0)
     }
 }
 

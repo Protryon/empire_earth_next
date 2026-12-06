@@ -173,13 +173,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_head_holds_the_bases_in_order_after_the_kind() {
-        let w = size_of::<usize>();
-        assert_eq!(std::mem::offset_of!(EePlayerHead, rts), w);
-        assert!(std::mem::offset_of!(EePlayerHead, saved) >= w + size_of::<EeUnitsRtsPlayerFields>());
-        assert_eq!(std::mem::offset_of!(EeUnitsPlayerObjects, mColor), 36 * w);
+    fn default_player_objects_have_white_colors() {
+        let o = EeUnitsPlayerObjects::default();
+        assert_eq!(o.mColor, WHITE);
+        assert_eq!(o.mShadeColor, WHITE);
+        assert!(o.mFirstUnit.is_null());
+        assert!(o.mComputerPlayer.is_null());
     }
-
-    use crate::world::player_fields::EeUnitsRtsPlayerFields;
-    use std::mem::size_of;
 }

@@ -2132,7 +2132,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 let out = a[2] as usize as *mut ee_sim::app::statistics_ffi::EeAppStatsPlayer;
                 *out = ee_sim::app::statistics_ffi::EeAppStatsPlayer {
                     id: (*rec::pl_rts(pl)).mPlayerID,
-                    human: *(pl as *const ee_sim::units::player_kind::EeUnitsPlayerKindTag)
+                    human: ee_sim::units::player_kind::kind_of(pl as u64)
                         == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human,
                     default_name: same_name,
                     observer: (*rec::pl_rts(pl)).mObserverMode,
@@ -2940,7 +2940,7 @@ pub unsafe extern "C" fn ee_units_game_over_host(op: i32, a: i64, b: i64) -> i64
         EE_UNITS_GAME_OVER_IS_HUMAN => {
             let pl = rec::g_player(a as usize);
             i64::from(
-                *(pl as *const ee_sim::units::player_kind::EeUnitsPlayerKindTag)
+                ee_sim::units::player_kind::kind_of(pl as u64)
                     == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human,
             )
         }

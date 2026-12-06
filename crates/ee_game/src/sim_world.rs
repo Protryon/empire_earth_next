@@ -8,11 +8,11 @@
 //! Tracking `HOLDING_WRITE` per thread prevents self-deadlock during that transition in 100% safe Rust.
 
 use std::cell::Cell;
-use std::sync::{LazyLock, RwLock};
+use std::sync::{LazyLock, Mutex};
 
 use ee_sim::World;
 
-static WORLD: LazyLock<RwLock<World>> = LazyLock::new(|| RwLock::new(World::new()));
+static WORLD: LazyLock<Mutex<World>> = LazyLock::new(|| Mutex::new(World::new()));
 
 thread_local! {
     static HOLDING_WRITE: Cell<bool> = const { Cell::new(false) };
@@ -40,7 +40,7 @@ pub fn with_world<R>(f: impl FnOnce(&World) -> R) -> R {
         let world = World::new();
         return f(&world);
     }
-    let guard = WORLD.read().unwrap_or_else(|e| e.into_inner());
+    let guard = WORLD.lock().unwrap_or_else(|e| e.into_inner());
     f(&guard)
 }
 
@@ -52,7 +52,7 @@ pub fn with_world_mut<R>(f: impl FnOnce(&mut World) -> R) -> R {
         let mut world = World::new();
         return f(&mut world);
     }
-    let mut guard = WORLD.write().unwrap_or_else(|e| e.into_inner());
+    let mut guard = WORLD.lock().unwrap_or_else(|e| e.into_inner());
     let _entered = WriteGuard::enter();
     f(&mut guard)
 }

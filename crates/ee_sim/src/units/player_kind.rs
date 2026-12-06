@@ -41,8 +41,8 @@ pub fn kind_of(p: u64) -> EeUnitsPlayerKindTag {
     if p == 0 {
         return EeUnitsPlayerKindTag::Plain;
     }
-    // SAFETY: a live player's first record (offset 0: PlayerHead's `kind`)
-    unsafe { (*(p as usize as *const EeUnitsPlayerKind)).mKind }
+    // SAFETY: a live `Player`
+    unsafe { (*(p as usize as *const crate::world::player::Player)).kind.mKind }
 }
 
 /// Whether player `p` is a computer player.

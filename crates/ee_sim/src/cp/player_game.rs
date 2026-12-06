@@ -390,33 +390,23 @@ pub unsafe fn ee_cp_pl_destroy(player: u64) {
             std::mem::replace(&mut (*o).mNextState, std::ptr::null_mut()).cast(),
         );
         crate::ai::units_bind::ee_ai_units_state_free(std::mem::replace(&mut (*o).mUnitsState, std::ptr::null_mut()));
+        // Drop the owned ComputerPlayer state on this Player
+        let p = &mut *(player as usize as *mut crate::world::player::Player);
+        p.computer = None;
     }
 }
 
-/// A computer player's memory (player/tech round 11: the class `EEComputerPlayer` is gone; a computer player is an
-/// `EEPlayer` with the records `EeCpFields` and `EeCpObjects` after it, heads.rs `ComputerPlayerHead`), zeroed. The
-/// C++ constructs the `EEPlayer` in it, then calls [`ee_cp_pl_construct`]; [`ee_cp_pl_free`] releases it.
-pub fn ee_cp_pl_alloc() -> *mut c_void {
-    let layout = std::alloc::Layout::new::<crate::world::heads::ComputerPlayerHead>();
-    // SAFETY: a non-zero size
-    let p = unsafe { std::alloc::alloc_zeroed(layout) };
-    if p.is_null() {
-        std::alloc::handle_alloc_error(layout);
-    }
-    p.cast()
-}
-
-/// The computer player's own part of its construction (was `EEComputerPlayer()`'s): the kind says computer, the
-/// objects as the constructors made them (no placement, the next engine), then `Init`.
+/// The computer player's own part of its construction: attaches `ComputerPlayer` state, sets the kind to Computer,
+/// then runs `Init`.
 ///
 /// # Safety
-/// `player` is from [`ee_cp_pl_alloc`], its `EEPlayer` constructed.
+/// `player` is a live `Player` whose base fields are constructed.
 pub unsafe fn ee_cp_pl_construct(player: u64) {
     // SAFETY: the caller's contract
     unsafe {
-        (*(player as usize as *mut crate::units::player_kind::EeUnitsPlayerKind)).mKind =
-            crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
-        *crate::cp::objects::objects_of(player) = crate::cp::objects::EeCpObjects::default();
+        let p = &mut *(player as usize as *mut crate::world::player::Player);
+        p.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
+        p.computer = Some(Box::new(crate::world::player::ComputerPlayer::new()));
         ee_cp_pl_init(player);
     }
 }
@@ -1593,7 +1583,7 @@ pub unsafe fn ee_cp_pl_load(player: u64, major: c_ulong, minor: c_ulong, file: u
                 return;
             }
             // SAFETY: the live player's record
-            let f = unsafe { &mut *fields };
+            let f = unsafe { &mut *crate::cp::fields::fields_of(player) };
             (f.mFavoriteLandType, f.mFavoriteSeaType, f.mFavoriteAirType, f.mFavoriteSpaceType) = favorites;
             f.lists_mut().history = history;
         }));
@@ -1604,7 +1594,7 @@ pub unsafe fn ee_cp_pl_load(player: u64, major: c_ulong, minor: c_ulong, file: u
                 return;
             }
             // SAFETY: as above
-            let f = unsafe { &mut *fields };
+            let f = unsafe { &mut *crate::cp::fields::fields_of(player) };
             f.mPopulationCap = loaded.population_cap as _;
             f.mIsEnableTimeSet = loaded.enable_time_set;
             f.mRegroupPending = loaded.regroup_pending;
@@ -1690,20 +1680,9 @@ unsafe fn ee_cp_computer_at(id: u32) -> u64 {
         .map_or(0, |p| p.computer_player_handle())
 }
 
-/// A fixup the game's after-load queue runs on the simulation thread (it only crosses to that queue).
-struct Fixup(Box<dyn FnOnce()>);
-// SAFETY: queued and run on the simulation thread only (EEAfterLoad's list, run at the loaded game's first tick)
-unsafe impl Send for Fixup {}
-impl Fixup {
-    fn run(self) {
-        (self.0)()
-    }
-}
-
-/// `EEAfterLoad(f)`: the game's first after-load list (ee_game physics.rs, the C++ fixups' list too)
-fn world_after_load(f: Box<dyn FnOnce()>) {
-    let f = Fixup(f);
-    crate::world::game_hooks::after_load(Box::new(move || f.run()));
+/// `EEAfterLoad(f)`: the game's first after-load list (ee_game physics.rs)
+fn world_after_load(f: Box<dyn FnOnce() + Send>) {
+    crate::world::game_hooks::after_load(f);
 }
 
 /// The world's computer player `id` (its `EEPlayer*`; 0: none or past the players).
