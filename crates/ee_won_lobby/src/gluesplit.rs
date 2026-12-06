@@ -47,7 +47,7 @@ fn is_game() -> bool {
 fn game_one(op: Op, a: isize, b: isize) -> Option<isize> {
     use ee_won_gui::gfxobj::EeWonGfxCall as G;
     Some(match op {
-        Op::GameRust => crate::modelobj::shell_ee(a) as isize,
+        Op::GameRust => crate::modelobj::shell_ee(a),
         Op::GameIsHost => crate::modelobj::game_is_host(a) as isize,
         Op::ItemGame => crate::rows::ctl_op(crate::lobbyctl::EeWonLobbyCtlOp::RowGame, a, 0, 0).unwrap_or(isize::MIN),
         Op::SetColor => {

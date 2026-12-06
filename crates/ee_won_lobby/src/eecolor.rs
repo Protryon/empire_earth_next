@@ -716,7 +716,7 @@ fn game_op(op: Op, a: isize, b: isize, r: [isize; 4]) -> Option<isize> {
             return ee_won_gui::gamewin::open_popup(a, unsafe { *(b as *const ee_won_gui::wmobj::EeWonWmPopup) })
         }
         Op::ClosePopup => return ee_won_gui::gamewin::end_popup(b),
-        Op::GameRust => crate::modelobj::shell_ee(a) as isize,
+        Op::GameRust => crate::modelobj::shell_ee(a),
         // `GetMyLobbyGame()`
         Op::MyGame => crate::lobbyprv::ee_won_lobbyprv_staging_slot(0) as isize,
         _ => return None,

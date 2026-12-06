@@ -127,8 +127,6 @@ pub(crate) fn label_set(label: isize, data: isize, invalidate: bool) -> Option<i
     Some(0)
 }
 
-/// Where a C++ `Font` keeps its platform font (`mRust`; LobbyNetCtrlHost.cpp asserts it).
-
 /// Where a C++ `ListArea` keeps its font (`mFont`, a `SmartPtr<Font>`) and its selection colour (`mSelColor`, an
 /// `EeWonSelColor`); a MultiListArea's are the same (LobbyNetCtrlHost.cpp asserts them).
 pub(crate) const LIST_FONT_AT: usize = 144;
