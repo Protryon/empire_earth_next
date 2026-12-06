@@ -220,17 +220,22 @@ mod game {
     use crate::units::rust_goal::{EeUnitsGoalIo, EE_UNITS_GOAL_LOCATION, EE_UNITS_GOAL_PATH_TAKEN};
     use crate::world::{UnitView, WorldRead, WorldView};
 
+    #[inline]
+    fn ptr_mut<T>(h: u64) -> *mut T {
+        std::ptr::with_exposed_provenance_mut(h as usize)
+    }
+
     /// the path bodies' C++ calls (`EE_UNITS_WP_*`: statements of the unit host, EEComplexUnit.cpp)
     fn ee_units_wp_host(op: i32, unit: u64, arg: u64, point: *mut f32) -> i64 {
         let mut f = [0.0f32; 4];
-        let f = if point.is_null() { &mut f as *mut [f32; 4] } else { point.cast::<[f32; 4]>() };
+        let f = if point.is_null() { std::ptr::from_mut(&mut f) } else { point.cast::<[f32; 4]>() };
         // SAFETY: a live unit; `point` null or the statement's buffer (units round 21: the
         // statements whose callee is Rust first, host_fwd.rs)
         unsafe {
             if let Some(v) = crate::units::host_fwd::cu(op, unit, arg, 0, 0, &mut *f) {
                 return v;
             }
-            (crate::host::game().ee_units_cu_host)(op, unit as usize as *mut std::ffi::c_void, arg, 0, 0, f)
+            (crate::host::game().ee_units_cu_host)(op, ptr_mut(unit), arg, 0, 0, f)
         }
     }
 
@@ -251,7 +256,7 @@ mod game {
                 EE_UNITS_WP_START_ACTION => {
                     crate::units::cu_body::game::ee_units_cu_body(
                         crate::units::cu_body::EE_UNITS_CU_DO_START_ACTION,
-                        unit as usize as *mut std::ffi::c_void,
+                        ptr_mut(unit),
                         arg as u32 as i32 as i64,
                         0,
                         0,
@@ -259,11 +264,11 @@ mod game {
                     return 0;
                 }
                 EE_UNITS_WP_ACTION_CHANGED => {
-                    let class = with_unit(unit, |u| u.unit.mUnitClass as usize).unwrap_or(0);
+                    let class = with_unit(unit, |u| u.unit.mUnitClass as u64).unwrap_or(0);
                     crate::units::uck_kinds::game::ee_units_uck_call(
                         crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
-                        class as *mut std::ffi::c_void,
-                        unit as usize as *mut std::ffi::c_void,
+                        ptr_mut(class),
+                        ptr_mut(unit),
                         0,
                         0,
                         0,
@@ -291,8 +296,7 @@ mod game {
         if group != 0 {
             // the group's GetUnitPath (group_obj.rs)
             // SAFETY: the unit's live active group
-            let path =
-                unsafe { crate::units::group_host::ee_units_group_get(group as *mut _, 6, i64::from(id)) } as u64;
+            let path = unsafe { crate::units::group_host::ee_units_group_get(ptr_mut(group), 6, i64::from(id)) } as u64;
             // SAFETY: the group's live request
             if path != 0 && !unsafe { crate::astar::request::get(path) }.r.done {
                 pm::call(PathCall::CompleteAutoPath { request: path });
@@ -601,7 +605,7 @@ mod game {
             return None;
         }
         // SAFETY: `Unit::waypoints` owns a live `Box<EeUnitsWaypoints>` for every complex unit
-        Some(f(unsafe { &mut *(ptr as *mut EeUnitsWaypoints) }))
+        Some(f(unsafe { &mut *ptr_mut::<EeUnitsWaypoints>(ptr as u64) }))
     }
 
     /// The unit's list (`unit` a live `EEComplexUnit*`).
@@ -611,7 +615,7 @@ mod game {
     pub unsafe fn list<'a>(unit: u64) -> &'a mut EeUnitsWaypoints {
         let ptr = with_unit(unit, |u| u.waypoints).expect("live complex unit waypoints");
         // SAFETY: the caller's contract; `Unit::waypoints` is non-null for every complex unit
-        unsafe { &mut *(ptr as *mut EeUnitsWaypoints) }
+        unsafe { &mut *ptr_mut::<EeUnitsWaypoints>(ptr as u64) }
     }
 
     fn reset_collision_count(u: &UnitView<'_>) {

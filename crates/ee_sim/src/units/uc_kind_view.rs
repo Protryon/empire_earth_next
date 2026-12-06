@@ -563,7 +563,7 @@ fn transports(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
 /// `unit->mPlayer->mPopulationCount -=` (or `+=`) `a->mUnitClass->GetPopulationCost()`.
 fn population(x: &Ctx<'_>, add: bool) -> Option<()> {
     let cost: i32 = x.o()?.class()?.unit_class().fields.mWeight;
-    let p = x.u()?.player()?.saved().ptr() as *mut crate::world::player_fields::EeUnitsPlayerSaved;
+    let p = x.u()?.player()?.saved().ptr().cast_mut();
     // SAFETY: the unit's player's member
     unsafe {
         if add {
@@ -596,16 +596,16 @@ fn kinds_call(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<
     use crate::units::ucs_shots::game::ee_units_ucs_call;
     use crate::units::ucx_transports::game::ee_units_ucx_call;
     use std::os::raw::c_void;
-    use std::ptr::{null, null_mut};
+    use std::ptr::{null, null_mut, with_exposed_provenance, with_exposed_provenance_mut};
     let (class, unit, a) = (x.class, x.unit, x.a);
-    let (k, u, n) = (class as usize as *mut c_void, unit as usize as *mut c_void, null_mut::<c_void>());
+    let p = |h: u64| with_exposed_provenance_mut::<c_void>(h as usize);
+    let (k, u, n) = (p(class), p(unit), null_mut::<c_void>());
     // `(long)inB`, `(long)inC`, `inC != 0`, `(long)(inC >> 1)` and `inC & 1`, as the members took them
     let (lb, lc, bc) = (b as i32 as i64, c as i32 as i64, i64::from(c != 0));
     let (player, found) = ((c >> 1) as i32 as i64, c & 1);
-    let m = b as usize as *const [[f32; 4]; 4];
+    let m = with_exposed_provenance::<[[f32; 4]; 4]>(b as usize);
     let mut value = [f[0], 0.0, 0.0, 0.0];
     let flag = |v: i64| i64::from(v != 0);
-    let p = |h: u64| h as usize as *mut c_void;
     // SAFETY: the Rust entry points the C++ members called, with the live class, unit and objects the body handed
     // over, as the members passed them on
     unsafe {
@@ -687,7 +687,10 @@ fn kinds_call(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<
                 population(x, op == EE_UNITS_UCK_D_POPULATION_ADD)?
             }
             EE_UNITS_UCK_BOARDING_LOCATION => {
-                let (at, out) = (b as usize as *const [f32; 3], c as usize as *mut [f32; 3]);
+                let (at, out) = (
+                    with_exposed_provenance::<[f32; 3]>(b as usize),
+                    with_exposed_provenance_mut::<[f32; 3]>(c as usize),
+                );
                 return Some(i64::from(crate::units::ucx_transports::game::ee_units_ucx_boarding(k, u, p(a), at, out)));
             }
             EE_UNITS_UCK_D_BASE_SIMPLE_CREATED => {
@@ -759,7 +762,7 @@ fn kinds_call(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<
             }
             EE_UNITS_UCK_D_NAVAL_PRIEST_CREATE_UNIT_AT => {
                 let w = EE_UNITS_UCG_DO_NAVAL_PRIEST_CREATE_UNIT_AT;
-                return Some(ee_units_ucg_sea(w, k, n, a, player * 2 + found, 0, m as *mut f32));
+                return Some(ee_units_ucg_sea(w, k, n, a, player * 2 + found, 0, m.cast::<f32>().cast_mut()));
             }
             EE_UNITS_UCK_D_SPACE_BUILDING_CREATE_UNIT_AT => {
                 return Some(ee_units_ucb_call(EE_UNITS_UCB_DO_SPACE_CREATE_UNIT_AT, k, n, a, player, found, m))
@@ -769,13 +772,13 @@ fn kinds_call(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<
             }
             EE_UNITS_UCK_D_SUBMERGED_CREATE_UNIT_AT => {
                 let w = EE_UNITS_UCG_DO_SUBMERGED_CREATE_UNIT_AT;
-                return Some(ee_units_ucg_sea(w, k, n, a, player * 2 + found, 0, m as *mut f32));
+                return Some(ee_units_ucg_sea(w, k, n, a, player * 2 + found, 0, m.cast::<f32>().cast_mut()));
             }
             EE_UNITS_UCK_D_BASE_CREATE_UNIT_AT => {
                 return Some(ee_units_uc_call(EE_UNITS_UC_DO_BASE_CREATE_UNIT_AT, k, n, a, player, found, null(), m))
             }
             EE_UNITS_UCK_D_GATE_GATE_REPLACED => {
-                ee_units_ucb_gate(EE_UNITS_UCB_DO_GATE_REPLACED, k, a as usize as *mut c_void, b as u64, 0, 0, 0.0);
+                ee_units_ucb_gate(EE_UNITS_UCB_DO_GATE_REPLACED, k, p(a), b as u64, 0, 0, 0.0);
             }
             EE_UNITS_UCK_D_BUILDING_GROUND_LOCATION => {
                 ee_units_ucg_sea(EE_UNITS_UCG_DO_BUILDING_GROUND_LOCATION, k, n, 0, 0, 0, f.as_mut_ptr());
@@ -790,25 +793,25 @@ fn kinds_call(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<
                 return Some(flag(ee_units_ucs_call(EE_UNITS_UCS_DO_MISSILE_LAUNCH, k, u, 0, null())))
             }
             EE_UNITS_UCK_D_PROJECTILE_LAUNCH => {
-                let at = a as usize as *const [f32; 3];
+                let at = with_exposed_provenance::<[f32; 3]>(a as usize);
                 return Some(flag(ee_units_ucs_call(EE_UNITS_UCS_DO_PROJECTILE_LAUNCH, k, u, 0, at)));
             }
             // a the location, b and c the tile's x and y outputs
             EE_UNITS_UCK_D_NAVAL_CITIZEN_TO_TILE => {
                 let w = EE_UNITS_UCG_DO_NAVAL_CITIZEN_LOCATION_TO_TILE;
-                ee_units_ucg_sea(w, k, n, b as u64, c, 0, a as usize as *mut f32);
+                ee_units_ucg_sea(w, k, n, b as u64, c, 0, with_exposed_provenance_mut(a as usize));
             }
             EE_UNITS_UCK_D_SPACE_BUILDING_TO_TILE => {
                 let w = EE_UNITS_UCG_DO_SPACE_BUILDING_LOCATION_TO_TILE;
-                ee_units_ucg_sea(w, k, n, b as u64, c, 0, a as usize as *mut f32);
+                ee_units_ucg_sea(w, k, n, b as u64, c, 0, with_exposed_provenance_mut(a as usize));
             }
             EE_UNITS_UCK_D_AMBIENT_TO_TILE => {
                 let w = EE_UNITS_UCG_DO_AMBIENT_LOCATION_TO_TILE;
-                ee_units_ucg_sea(w, k, n, b as u64, c, 0, a as usize as *mut f32);
+                ee_units_ucg_sea(w, k, n, b as u64, c, 0, with_exposed_provenance_mut(a as usize));
             }
             EE_UNITS_UCK_D_SUBMERGED_TO_TILE => {
                 let w = EE_UNITS_UCG_DO_SUBMERGED_LOCATION_TO_TILE;
-                ee_units_ucg_sea(w, k, n, b as u64, c, 0, a as usize as *mut f32);
+                ee_units_ucg_sea(w, k, n, b as u64, c, 0, with_exposed_provenance_mut(a as usize));
             }
             EE_UNITS_UCK_D_BASE_REMOVE_FROM_REGION => {
                 ee_units_uc_call(EE_UNITS_UC_DO_REMOVE_FROM_REGION, k, n, a, 0, 0, null(), null());

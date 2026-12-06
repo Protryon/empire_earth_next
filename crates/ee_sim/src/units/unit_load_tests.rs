@@ -149,11 +149,8 @@ const NOW: EeUnitsUnitSaveIn = EeUnitsUnitSaveIn { major: 0, minor: 0x118, live_
 fn saved(inp: &EeUnitsUnitSaveIn) -> File {
     let (rts, unit, cx) = records();
     let mut f = File::default();
-    // SAFETY: live records
-    unsafe {
-        assert_eq!(unit_save(&mut f, &rts, &unit, inp), 0);
-        assert_eq!(complex_save_rest(&mut f, &cx, inp), 0);
-    }
+    assert_eq!(unit_save(&mut f, &rts, &unit, inp), 0);
+    assert_eq!(complex_save_rest(&mut f, &cx, inp), 0);
     f.log.clear();
     f
 }

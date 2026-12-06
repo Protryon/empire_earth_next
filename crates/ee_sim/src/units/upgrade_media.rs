@@ -286,9 +286,14 @@ pub mod game {
     use super::*;
     use std::ffi::c_void;
 
+    #[inline]
+    fn ptr_mut(h: u64) -> *mut c_void {
+        std::ptr::with_exposed_provenance_mut(h as usize)
+    }
+
     /// `ee_gamecpp_db_button_acquire(button)` or its release (the host's answer: 0)
     fn button(object: u64, acquire: bool) -> i32 {
-        let b = object as usize as *mut c_void;
+        let b = ptr_mut(object);
         {
             if acquire {
                 (crate::host::game().ee_gamecpp_db_button_acquire)(b);
@@ -303,30 +308,24 @@ pub mod game {
 
     impl Game<'_> {
         fn op(&mut self, op: i32, object: u64) -> i32 {
+            let p = ptr_mut(object);
             // SAFETY: the C++ switch over the live object the entry point was handed
             unsafe {
                 match op {
-                    EE_UNITS_UPGRADE_OP_SOUND_LOAD => {
-                        (crate::host::game().ee_units_snd_media)(object as usize as *mut c_void, true)
-                    }
+                    EE_UNITS_UPGRADE_OP_SOUND_LOAD => (crate::host::game().ee_units_snd_media)(p, true),
                     EE_UNITS_UPGRADE_OP_SOUND_UNLOAD => {
-                        (crate::host::game().ee_units_snd_media)(object as usize as *mut c_void, false);
+                        (crate::host::game().ee_units_snd_media)(p, false);
                         0
                     }
                     EE_UNITS_UPGRADE_OP_MODEL_LOAD => {
-                        (crate::host::game().ee_units_media_load)(object as usize as *mut c_void, true);
+                        (crate::host::game().ee_units_media_load)(p, true);
                         0
                     }
                     EE_UNITS_UPGRADE_OP_MODEL_UNLOAD => {
-                        (crate::host::game().ee_units_media_load)(object as usize as *mut c_void, false);
+                        (crate::host::game().ee_units_media_load)(p, false);
                         0
                     }
-                    _ => (crate::host::game().ee_units_upgrade_host)(
-                        op,
-                        self.0.upgrade,
-                        object as usize as *mut c_void,
-                        self.0.player,
-                    ),
+                    _ => (crate::host::game().ee_units_upgrade_host)(op, self.0.upgrade, p, self.0.player),
                 }
             }
         }
@@ -343,7 +342,7 @@ pub mod game {
         }
         fn set_slot(&mut self, slot: usize, value: u64) {
             // SAFETY: as above
-            unsafe { *self.0.slots.add(slot) = value as usize as *mut c_void }
+            unsafe { *self.0.slots.add(slot) = ptr_mut(value) }
         }
         fn counts(&mut self) -> (i32, i32) {
             let f = self.fields();
@@ -394,7 +393,7 @@ pub mod game {
                 let t = crate::world::view::WorldRead::begin();
                 crate::world::view::StatsView::of(&t, self.0.upgrade as usize as u64).map_or(0, |v| v.class_handle())
             };
-            let (class, player) = (class as usize as *mut c_void, self.0.player as usize as u64);
+            let (class, player) = (ptr_mut(class), self.0.player as usize as u64);
             let none = std::ptr::null_mut();
             // SAFETY: the live class and player the entry point was handed
             unsafe {
