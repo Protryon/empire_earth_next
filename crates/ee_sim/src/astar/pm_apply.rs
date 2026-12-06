@@ -60,9 +60,14 @@ mod game {
     use crate::astar::cm::EeAStarCmTable;
     use crate::astar::pm::EePathIo;
     use crate::units::goal_obj;
-    use crate::units::unit_fields::EeUnitsComplexUnitFields;
     use crate::units::waypoints as wp;
+    use crate::world::unit::with_units;
     use crate::world::{MapView, UnitView, WorldRead, WorldView};
+
+    fn unit_view<'t>(t: &'t WorldRead, unit: u64) -> Option<UnitView<'t>> {
+        let id = with_units(|units| units.id_of_handle(unit))?;
+        UnitView::of_id(t, id)
+    }
 
     type Raw<'a> = &'a mut dyn FnMut(i32, &mut EePathIo) -> i64;
 
@@ -82,8 +87,7 @@ mod game {
 
     fn goal_of(unit: u64) -> u64 {
         let t = token();
-        // SAFETY: a live complex unit
-        unsafe { UnitView::of(&t, unit) }.map_or(0, |u| u.goal_handle())
+        unit_view(&t, unit).map_or(0, |u| u.goal_handle())
     }
 
     /// `EEPathManager::RequestUnitPaths(unit, request, path, from)`: the found graph path's sub sector ids `path` (the
@@ -118,10 +122,7 @@ mod game {
                     return;
                 }
             }
-            let on_tile = {
-                let t = token();
-                unsafe { UnitView::of(&t, unit) }.is_some_and(|u| u.tile().is_some())
-            };
+            let on_tile = with_units(|units| units.get_by_handle(unit).is_some_and(|u| !u.rts.mTile.is_null()));
             if path.len() > 1 && on_tile {
                 let mut set = false;
                 for &id in &path[..unit_goal_count(path.len())] {
@@ -158,52 +159,38 @@ mod game {
         }
     }
 
-    fn complex_mut(u: &UnitView<'_>) -> *mut EeUnitsComplexUnitFields {
-        u.complex().ptr() as *mut EeUnitsComplexUnitFields
-    }
-
     /// `EE_PATH_UNIT_COUNT_REQUEST`: the unit's request counted; whether it goes into the history (a computer
     /// player's or player 0's, not detached from the AI, not a part).
-    ///
-    /// # Safety
-    /// `unit` a live complex unit.
-    pub unsafe fn count_request(unit: u64) -> i64 {
-        {
-            let t = token();
-            let Some(u) = (unsafe { UnitView::of(&t, unit) }) else { return 0 };
-            let c = complex_mut(&u);
-            // SAFETY: the unit's own record
-            unsafe { (*c).mNumPathRequests = (*c).mNumPathRequests.wrapping_add(1) };
+    pub fn count_request(unit: u64) -> i64 {
+        let found = with_units(|units| {
+            let u = units.get_by_handle_mut(unit)?;
+            u.complex.mNumPathRequests = u.complex.mNumPathRequests.wrapping_add(1);
+            Some(())
+        });
+        if found.is_none() {
+            return 0;
         }
         let human = wp::host(wp::EE_UNITS_WP_IS_HUMAN, unit, 0) != 0;
         let t = token();
-        let Some(u) = (unsafe { UnitView::of(&t, unit) }) else { return 0 };
+        let Some(u) = unit_view(&t, unit) else { return 0 };
         let player_zero = u.player().is_some_and(|p| p.id() == 0);
         let detached = crate::world_field!(u.complex(), mIsDetachedFromAI);
         i64::from((!human || player_zero) && !detached && u.previous_part_handle() == 0)
     }
 
     /// `EE_PATH_UNIT_PATH_DONE`: the path-done flag set, the bounded tiles dropped.
-    ///
-    /// # Safety
-    /// `unit` a live complex unit.
-    pub unsafe fn path_done(unit: u64) {
-        {
-            let t = token();
-            if let Some(u) = unsafe { UnitView::of(&t, unit) } {
-                // SAFETY: the unit's own record
-                unsafe { (*complex_mut(&u)).mIsPathDone = true };
+    pub fn path_done(unit: u64) {
+        with_units(|units| {
+            if let Some(u) = units.get_by_handle_mut(unit) {
+                u.complex.mIsPathDone = true;
             }
-        }
+        });
         wp::host(wp::EE_UNITS_WP_CLEAR_BOUNDED, unit, 0);
     }
 
     /// `EE_PATH_UNIT_CAPTURE` (TEST ONLY): whether the goal is a location goal and its place's float bits in
     /// `io.i[1..3]`; the first goal queue's length.
-    ///
-    /// # Safety
-    /// `unit` a live complex unit.
-    pub unsafe fn capture_facts(unit: u64, io: &mut EePathIo) -> i64 {
+    pub fn capture_facts(unit: u64, io: &mut EePathIo) -> i64 {
         let goal = goal_of(unit);
         let location = goal != 0 && goal_obj::goal_kind_at(goal as usize) == GOAL_LOCATION;
         io.i[0] = i64::from(location);

@@ -52,8 +52,9 @@ fn gate_of(token: &WorldRead, world: &WorldView<'_>, gate: &UnitView<'_>, player
     let next = gate.next_part_handle();
     let previous = gate.previous_part_handle();
     let middle = next != 0
-        // SAFETY: a live gate's next part is live
-        && unsafe { UnitView::of(token, next) }.is_some_and(|n| n.next_part_handle() == 0)
+        && crate::world::unit::with_units(|units| units.id_of_handle(next))
+            .and_then(|id| UnitView::of_id(token, id))
+            .is_some_and(|n| n.next_part_handle() == 0)
         && previous != 0;
     let closed = gate.command_type() == ACTION_CLOSED;
     let mut friendly = false;

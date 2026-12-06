@@ -99,11 +99,10 @@ impl<C: TargetCallbacks + ?Sized> TargetHost for TargetWorld<'_, C> {
     }
     fn multiple(&mut self, unit: EeCombatHandle) -> bool {
         // its class's `mTileSize > 1` (a region's complex unit, read in place)
+        let id = crate::world::unit::with_units(|units| units.id_of_handle(unit)).expect("a candidate unit");
         // SAFETY: a walk runs inside the C++ call that holds the world; the handle is a live unit
         let t = unsafe { crate::world::WorldRead::begin() };
-        // SAFETY: as above
-        let class =
-            unsafe { crate::world::UnitView::of(&t, unit) }.and_then(|u| u.class()).expect("a candidate's class");
+        let class = crate::world::UnitView::of_id(&t, id).and_then(|u| u.class()).expect("a candidate's class");
         let size: i32 = crate::world_field!(class.fields(), mTileSize);
         size > 1
     }
@@ -113,10 +112,10 @@ impl<C: TargetCallbacks + ?Sized> TargetHost for TargetWorld<'_, C> {
     fn test(&mut self, test: u32, unit: EeCombatHandle) -> bool {
         if test == TARGET_TEST_NATURE {
             // the owner is nature (read in place)
+            let id = crate::world::unit::with_units(|units| units.id_of_handle(unit)).expect("a candidate unit");
             // SAFETY: a walk runs inside the C++ call that holds the world; the handle is a live unit
             let t = unsafe { crate::world::WorldRead::begin() };
-            // SAFETY: as above
-            let owner = unsafe { crate::world::UnitView::of(&t, unit) }.and_then(|u| u.player()).expect("an owner");
+            let owner = crate::world::UnitView::of_id(&t, id).and_then(|u| u.player()).expect("an owner");
             return owner.id() == 0;
         }
         self.calls.test(test, unit)

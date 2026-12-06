@@ -630,12 +630,9 @@ mod game {
             crate::units::goal_obj::goal_path_attempts(goal) as u32
         }
         fn search_timer(&mut self, unit: u64) -> u32 {
-            // SAFETY: the C++ caller holds the world; its complex unit is live
-            let t = unsafe { crate::world::WorldRead::begin() };
-            // SAFETY: as above
-            let u = unsafe { crate::world::UnitView::of(&t, unit) }.expect("a live unit");
-            let c = u.complex();
-            crate::world_field!(c, mTargetSearchTimer) as u32
+            crate::world::unit::with_units(|units| {
+                units.get_by_handle(unit).expect("a live unit").complex.mTargetSearchTimer as u32
+            })
         }
         fn hit_points(&mut self, unit: u64) -> i32 {
             crate::units::unit_geom::with_unit(unit, |u| u.hit_points() as i32).expect("a live unit")

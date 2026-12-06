@@ -288,8 +288,8 @@ fn tile<'t>(t: &'t WorldRead, v: &EeAStarWorldView, x: i32, y: i32) -> Option<Ti
 }
 
 fn unit<'t>(t: &'t WorldRead, h: Unit) -> Option<UnitView<'t>> {
-    // SAFETY: a walker or a tile's unit is a live unit object
-    unsafe { UnitView::of(t, h as u64) }
+    let id = crate::world::unit::with_units(|units| units.id_of_handle(h as u64))?;
+    UnitView::of_id(t, id)
 }
 
 /// `IsFoundation()` (the complex unit's member; a plain unit is none).

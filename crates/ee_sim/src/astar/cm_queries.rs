@@ -12,7 +12,8 @@ use crate::astar::cm_query;
 use crate::astar::continent_grid::EePoint;
 use crate::astar::hull::EeHullPoint;
 use crate::astar::manager;
-use crate::world::{UnitView, WorldRead};
+use crate::world::unit::with_units;
+use crate::world::WorldRead;
 
 fn token() -> WorldRead {
     // SAFETY: the simulation thread's reads of the live world
@@ -21,15 +22,9 @@ fn token() -> WorldRead {
 
 /// A unit's id (-1 for none) and tile (`mTileX`, `mTileY`).
 fn unit_facts(unit: u64) -> (i64, i32, i32) {
-    let t = token();
-    // SAFETY: 0 or a live unit
-    match unsafe { UnitView::of(&t, unit) } {
-        Some(u) => {
-            let (x, y) = u.tile_xy();
-            (u.id() as i64, x as i32, y as i32)
-        }
-        None => (-1, 0, 0),
-    }
+    with_units(|units| {
+        units.get_by_handle(unit).map_or((-1, 0, 0), |u| (i64::from(u.rts.mUnitID), u.rts.mTileX, u.rts.mTileY))
+    })
 }
 
 /// A unit's tile (`mTileX`, `mTileY`), for the manager's lookups by a unit.
