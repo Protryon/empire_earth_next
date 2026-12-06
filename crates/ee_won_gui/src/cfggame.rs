@@ -1301,7 +1301,7 @@ pub(crate) fn tab_op(
         // the WON button's `GetRightTextPad()` and `SetHorzTextPad(x, y)` (R6 WON round 52: WONButton has no view)
         T::RightTextPad | T::SetHorzTextPad => {
             use crate::wonbtnobj::{EeWonWbCall as Wb, EeWonWbField as F};
-            let wb = hobj::<crate::wonbtnobj::EeWonWonButton>(comp()?)?;
+            let wb = crate::registry::lookup_arc::<crate::wonbtnobj::EeWonWonButton>(comp()?)?;
             if op == T::RightTextPad {
                 wb.call(Wb::Get, F::RightTextPad as isize, 0, 0, 0)
             } else {

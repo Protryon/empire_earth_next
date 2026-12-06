@@ -683,7 +683,7 @@ impl Sh {
 /// button `a`'s Rust button. None without one.
 fn game_wonbtn(op: EeWonShellHostOp, a: isize, b: isize, c: isize) -> Option<isize> {
     use crate::wonbtnobj::{EeWonWbCall, EeWonWonButton};
-    let w = registry::lookup::<EeWonWonButton>(a)?;
+    let w = registry::lookup_arc::<EeWonWonButton>(a)?;
     Some(match op {
         EeWonShellHostOp::WonBtn => {
             // SAFETY: `b` an EeWonWbCall, `c` four words (the op's contract)
@@ -697,7 +697,7 @@ fn game_wonbtn(op: EeWonShellHostOp, a: isize, b: isize, c: isize) -> Option<isi
             0
         }
         _ => {
-            let f = registry::lookup::<EeWonWonButton>(b)?;
+            let f = registry::lookup_arc::<EeWonWonButton>(b)?;
             w.copy_attributes(&f, b);
             0
         }
@@ -903,7 +903,7 @@ impl Sh {
     /// WONButton's call `k` on `p` (its Rust object in the game, else the host's `WonBtn` op).
     pub fn wb(&self, p: isize, k: crate::wonbtnobj::EeWonWbCall, a: [isize; 4]) -> isize {
         use crate::wonbtnobj::EeWonWonButton;
-        match registry::lookup::<EeWonWonButton>(p) {
+        match registry::lookup_arc::<EeWonWonButton>(p) {
             Some(o) => o.call(k, a[0], a[1], a[2], a[3]),
             None => self.host(EeWonShellHostOp::WonBtn, p, k as isize, a.as_ptr() as isize, 0),
         }
@@ -915,7 +915,7 @@ impl Sh {
     /// `((WONButton*)p)->SetButtonState(s, image, color, font, checked)`.
     pub fn wb_state(&self, p: isize, s: i32, image: isize, color: i32, font: isize, checked: bool) {
         use crate::wonbtnobj::EeWonWonButton;
-        match registry::lookup::<EeWonWonButton>(p) {
+        match registry::lookup_arc::<EeWonWonButton>(p) {
             Some(o) => o.set_button_state(s, image, color, font, checked),
             None => {
                 let a = [s as isize, image, color as isize, font, checked as isize];
@@ -926,8 +926,8 @@ impl Sh {
     /// `((WONButton*)to)->CopyAttributes((WONButton*)from)`.
     pub fn wb_copy(&self, to: isize, from: isize) {
         use crate::wonbtnobj::EeWonWonButton;
-        let t = registry::lookup::<EeWonWonButton>(to);
-        let f = registry::lookup::<EeWonWonButton>(from);
+        let t = registry::lookup_arc::<EeWonWonButton>(to);
+        let f = registry::lookup_arc::<EeWonWonButton>(from);
         match (t, f) {
             (Some(t), Some(f)) => t.copy_attributes(&f, from),
             _ => {

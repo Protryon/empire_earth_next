@@ -758,6 +758,17 @@ fn exec(component: isize, c: &EeWonCfgSetCall) {
         }
         return;
     }
+    if matches!(c.fun, Fu::WonBtn | Fu::WonBtnState) {
+        if let Some(o) = registry::lookup_arc::<crate::wonbtnobj::EeWonWonButton>(component) {
+            if c.fun == Fu::WonBtn {
+                // SAFETY: c.op is a valid EeWonWbCall discriminant from `describe`.
+                o.call(unsafe { std::mem::transmute::<u32, EeWonWbCall>(c.op) }, a[0], a[1], a[2], a[3]);
+            } else {
+                o.set_button_state(a[0] as i32, a[1], a[2] as i32, a[3], a[4] != 0);
+            }
+        }
+        return;
+    }
     let obj = registry::find(component, c.fun.kind());
     if obj.is_null() {
         return;
@@ -818,17 +829,7 @@ fn exec(component: isize, c: &EeWonCfgSetCall) {
             Fu::Tree => {
                 crate::treeobj::ee_won_tree_call(obj.cast(), tr::<u32, EeWonTreeCall>(c.op), a[0], a[1], a[2]);
             }
-            Fu::WonBtn => {
-                crate::wonbtnobj::ee_won_wonbtn_call(obj.cast(), tr::<u32, EeWonWbCall>(c.op), a[0], a[1], a[2], a[3]);
-            }
-            Fu::WonBtnState => crate::wonbtnobj::ee_won_wonbtn_set_state(
-                obj.cast(),
-                a[0] as i32,
-                a[1] as *mut c_void,
-                a[2] as i32,
-                a[3] as *mut c_void,
-                a[4] != 0,
-            ),
+            Fu::WonBtn | Fu::WonBtnState => {}
             Fu::Split => {}
             Fu::Pane => {
                 let p = [a[0] as i32, a[1] as i32, a[2] as i32, a[3] as i32];

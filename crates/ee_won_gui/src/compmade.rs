@@ -355,9 +355,7 @@ const _: () = assert!(
     crate::records::EE_WON_COMPONENT_SIZE + 8 * ms_at::TEXT == crate::records::EE_WON_MS_BUTTON_TEXT_AT
         && ms_at::SHELL < TAIL
 );
-/// A Rust-made WONButton's Rust WONButton and its kind's Rust shell (after `mBtn`); a Rust-made Dialog's shell (after
-/// its Rust dialog).
-const WON_BUTTON_RUST: usize = 1;
+/// A Rust-made WONButton's kind's Rust shell (after `mBtn`); a Rust-made Dialog's shell (after its Rust dialog).
 const WON_BUTTON_SHELL: usize = 2;
 const DIALOG_SHELL: usize = 1;
 
@@ -394,12 +392,12 @@ fn new_won_button() -> isize {
     let c = make(EeWonMadeClass::WonButton);
     let comp = c as *mut c_void;
     let b = crate::btnobj::ee_won_btn_make(comp, None);
-    let wb = crate::wonbtnobj::ee_won_wonbtn_new(comp, None);
+    let wb = crate::wonbtnobj::WonBtnRef::new(comp, None);
+    attach_widget(c, wb.into_arc());
     // SAFETY: the new component's tail
     unsafe {
         let m = &mut *(c as *mut Made);
         m.tail[0] = b.raw() as isize;
-        m.tail[WON_BUTTON_RUST] = wb as isize;
     }
     crate::btnobj::ee_won_btn_call(b, crate::btnobj::EeWonBtnCall::SetButtonFlags, 1, 1, 0);
     crate::compobj::comp().set_flags(c, crate::compobj::EE_WON_COMP_FLAG_WANT_FOCUS, true);
@@ -1651,7 +1649,9 @@ pub(crate) unsafe fn free(p: *mut c_void) {
         }
         // ~WONButton: its Rust WONButton; ~Button
         M::WonButton => {
-            crate::wonbtnobj::ee_won_wonbtn_free(m.tail[WON_BUTTON_RUST] as *mut crate::wonbtnobj::EeWonWonButton);
+            if let Some(o) = detach_widget::<crate::wonbtnobj::EeWonWonButton>(p as isize) {
+                crate::registry::unregister_widget(p as usize, &o);
+            }
             crate::btnobj::ee_won_btn_free(Handle::from_raw(std::mem::take(&mut m.tail[0]) as usize));
         }
         // ~ImageButton: its layer popped, its images given back (the last first); ~Button

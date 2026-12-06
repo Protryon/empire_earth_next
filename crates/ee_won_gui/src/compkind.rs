@@ -230,7 +230,7 @@ use crate::tabobj::{
 };
 use crate::textobj::{ee_won_text_call, EeWonText, EeWonTextCall as Text};
 use crate::treeobj::{ee_won_tree_call, EeWonTree, EeWonTreeCall as Tree};
-use crate::wonbtnobj::{ee_won_wonbtn_call, EeWonWbCall as Wb, EeWonWonButton};
+use crate::wonbtnobj::{EeWonWbCall as Wb, EeWonWonButton};
 
 macro_rules! comp_layer_arc {
     ($name:ident, $ty:ty, $call:expr, { $($k:ident => $v:expr),* $(,)? }) => {
@@ -267,7 +267,7 @@ comp_layer_safe!(btn_layer, EeWonButton, |o, v, a, b, c| ee_won_btn_call(crate::
 comp_layer_arc!(msbtn_layer, EeWonMsButton, |o: &EeWonMsButton, v, a, b, c| o.call(v, a, b, c), {
     SizeChanged => Msb::SizeChanged, DesiredSize => Msb::DesiredSize,
 });
-comp_layer_safe!(wonbtn_layer, EeWonWonButton, |o, v, a, b, c| ee_won_wonbtn_call(o, v, a, b, c, 0), {
+comp_layer_arc!(wonbtn_layer, EeWonWonButton, |o: &EeWonWonButton, v, a, b, c| o.call(v, a, b, c, 0), {
     SizeChanged => Wb::SizeChanged, DesiredSize => Wb::DesiredSize, Paint => Wb::Paint, SetTextHook => Wb::SetTextHook,
     ButtonText => Wb::GetText,
 });
@@ -335,7 +335,6 @@ pub(crate) fn layer_of(kind: crate::registry::EeWonGuiKind) -> EeWonLayerFn {
         G::Pane => pane_layer,
         G::Input => input_layer,
         G::Button => btn_layer,
-        G::WonButton => wonbtn_layer,
         G::Combo => combo_layer,
         G::List => list_layer,
         G::Multi => multi_layer,
