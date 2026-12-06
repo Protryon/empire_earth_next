@@ -234,7 +234,6 @@ impl<H: WorldHost + ?Sized> PlayerSaveHost for File<'_, H> {
 }
 
 /// A dead unit the living still hold, as saved (`EESavedGhost`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsWorldGhost {
     pub id: u32,

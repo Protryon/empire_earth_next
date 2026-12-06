@@ -101,7 +101,6 @@ pub const EE_UNITS_UNIT_SAVE_PART_LAST_MAP_POSITION: u32 = 8;
 pub const EE_UNITS_UNIT_SAVE_PART_HERD_HAS_UNIT: u32 = 9;
 
 /// The save's inputs: the version, whether it carries the port's live state (0.254) and running state (0.256).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsUnitSaveIn {
     pub major: u32,

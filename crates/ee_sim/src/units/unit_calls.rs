@@ -129,9 +129,8 @@ pub mod game {
     /// takes.
     pub unsafe fn ee_units_unit_call(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64 {
         let u = unit as usize as u64;
-        // SAFETY: the caller's contract (every unit's RTSUnit record)
-        let complex =
-            what & EE_UNITS_VC_AS_UNIT == 0 && unsafe { (*rec::rts(u)).mObjectKind.mValue } == EE_OBJECT_COMPLEX_UNIT;
+        let complex = what & EE_UNITS_VC_AS_UNIT == 0
+            && rec::with_unit(u, |unit| unit.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT).unwrap_or(false);
         let call = what & !EE_UNITS_VC_AS_UNIT;
         let p = |v: i64| v as usize as *mut c_void;
         // SAFETY: the caller's contract; each body's own
@@ -143,7 +142,10 @@ pub mod game {
                 (EE_UNITS_VC_INVALIDATE, false) => ee_units_eu_more(EE_UNITS_EUM_DO_REMOVE, unit, null_mut(), 0, 0),
                 (EE_UNITS_VC_COPY_FROM, true) => {
                     // EEUnitCast<EEComplexUnit>(a), a
-                    let other = if a != 0 && (*rec::rts(a as u64)).mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT {
+                    let other = if a != 0
+                        && rec::with_unit(a as u64, |unit| unit.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
+                            .unwrap_or(false)
+                    {
                         a
                     } else {
                         0
@@ -152,8 +154,9 @@ pub mod game {
                 }
                 (EE_UNITS_VC_COPY_FROM, false) => ee_units_eu_more(EE_UNITS_EUM_DO_COPY_FROM, unit, p(a), 0, 0),
                 (EE_UNITS_VC_SIGHT_ON_HERE | EE_UNITS_VC_SIGHT_OFF_HERE, true) => {
-                    let r = &*rec::rts(u);
-                    ee_units_sight(u, r.mTileX as u32, r.mTileY as u32, u8::from(call == EE_UNITS_VC_SIGHT_ON_HERE));
+                    let (tx, ty) =
+                        rec::with_unit(u, |unit| (unit.rts.mTileX as u32, unit.rts.mTileY as u32)).unwrap_or((0, 0));
+                    ee_units_sight(u, tx, ty, u8::from(call == EE_UNITS_VC_SIGHT_ON_HERE));
                 }
                 (EE_UNITS_VC_DESCRIBE, true) => ee_units_cu_describe(unit, p(a)),
                 (EE_UNITS_VC_DESCRIBE, false) => ee_units_eu_describe(unit, p(a), false),

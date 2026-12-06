@@ -140,13 +140,11 @@ impl<'t> Ctx<'t> {
         unsafe { ClassView::of(self.t, self.class) }
     }
     pub(crate) fn u(&self) -> Option<UnitView<'t>> {
-        // SAFETY: its live unit
-        unsafe { UnitView::of(self.t, self.unit) }
+        crate::units::rec::unit_view(self.t, self.unit)
     }
     /// `a` as a unit
     pub(crate) fn o(&self) -> Option<UnitView<'t>> {
-        // SAFETY: the live unit the body handed over
-        unsafe { UnitView::of(self.t, self.a) }
+        crate::units::rec::unit_view(self.t, self.a)
     }
     /// `a` as a class
     pub(crate) fn oc(&self) -> Option<ClassView<'t>> {
@@ -263,13 +261,13 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         // the constructor's (the unit is the class's db row)
         // units round 17 (fork A): the math members are the record's
         EE_UNITS_UC_YAW_VELOCITY => {
-            // SAFETY: the unit's member
-            f[0] = unsafe { (*complex_mut(&u()?)).mAngularVelocity.yaw };
+            f[0] = crate::units::rec::with_unit(unit, |u| u.complex.mAngularVelocity.yaw)?;
             0
         }
         EE_UNITS_UC_SET_ORIENTATION => {
-            // SAFETY: the other unit's member
-            unsafe { (*complex_mut(&o()?)).mOrientation = crate::units::uc_kind_view::orientation(f) };
+            crate::units::rec::with_unit_mut(a, |u| {
+                u.complex.mOrientation = crate::units::uc_kind_view::orientation(f)
+            })?;
             0
         }
         EE_UNITS_UC_SET_PHYSICS_MODEL => {
@@ -324,8 +322,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_HEAL_EFFECT => obj(world_field!(links(&u()?.class()?), mHealEffect)),
         EE_UNITS_UC_HEAL_HANDLE => i64::from(u()?.heal_effect()),
         EE_UNITS_UC_SET_HEAL_HANDLE => {
-            // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mHealEffect.mValue = b as u32 };
+            crate::units::rec::with_unit_mut(unit, |u| u.complex.mHealEffect.mValue = b as u32)?;
             0
         }
         // ProduceUnit's (a a class or a unit)
@@ -409,8 +406,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         }
         EE_UNITS_UC_R_CAMOUFLAGE_TIMER => ulong(world_field!(u()?.complex(), mCamouflageTimer)),
         EE_UNITS_UC_R_SET_CAMOUFLAGE_TIMER => {
-            // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mCamouflageTimer = b as u32 };
+            crate::units::rec::with_unit_mut(unit, |u| u.complex.mCamouflageTimer = b as u32)?;
             0
         }
         EE_UNITS_UC_R_NEXT_PART => o()?.next_part_handle() as i64,
@@ -480,8 +476,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             0
         }
         EE_UNITS_UC_CLEAR_SPECIAL => {
-            // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mIsSpecialAttack = false };
+            crate::units::rec::with_unit_mut(unit, |u| u.complex.mIsSpecialAttack = false)?;
             0
         }
         EE_UNITS_UC_CLASS_OF => o()?.class().map_or(0, |k| k.handle() as i64),
@@ -523,8 +518,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             0
         }
         EE_UNITS_UC_SET_FRACTION => {
-            // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mAnimationFraction = f[0] };
+            crate::units::rec::with_unit_mut(unit, |u| u.complex.mAnimationFraction = f[0])?;
             0
         }
         EE_UNITS_UC_TURRET_RATE => {
@@ -538,8 +532,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_TRAIL_TIMER => long(world_field!(u()?.complex(), mTrailEffectTimer)),
         EE_UNITS_UC_WAKE_TIMER => long(world_field!(u()?.complex(), mWakeTimer)),
         EE_UNITS_UC_SET_WAKE_TIMER => {
-            // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mWakeTimer = b as i32 };
+            crate::units::rec::with_unit_mut(unit, |u| u.complex.mWakeTimer = b as i32)?;
             0
         }
         EE_UNITS_UC_HEALING_POINTS => long(world_field!(u()?.stats()?.fields(), mHealingPoints)),
@@ -549,8 +542,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             let current = x.current_player()?;
             i64::from(u()?.player().map_or(0, |p| p.handle()) == current)
         }
-        // SAFETY: the unit's pointer member
-        EE_UNITS_UC_TILE_NODE => unsafe { word(o()?.handle(), layout().unit_tile_node()) as i64 },
+        EE_UNITS_UC_TILE_NODE => crate::units::rec::with_unit(a, |u| u.rts.mTileNode as usize as i64)?,
         // `IsPathMarker()`: a waypoint or a path point (was EECPEngineHelpers.cpp's)
         EE_UNITS_UC_IS_PATH_MARKER => {
             let kind = o()?.class()?.unit_type();

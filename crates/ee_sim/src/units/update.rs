@@ -204,7 +204,6 @@ const GATE_STEP: f32 = 0.2;
 const OFF_MAP: i64 = -10000;
 
 /// The C++ side of a unit's `Update` (`ctx`: the host's: the class and the unit).
-#[repr(C)]
 pub struct EeUnitsUpdateHost {
     pub ctx: *mut c_void,
     pub read: extern "C" fn(ctx: *mut c_void, code: i32) -> i64,

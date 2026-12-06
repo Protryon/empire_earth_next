@@ -55,7 +55,6 @@ pub const EE_UNITS_TOWN_REORDER: i32 = 314;
 pub const EE_UNITS_TOWN_DEBUG: i32 = 315;
 
 /// One town as the host reads, writes or makes it.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeUnitsTownIo {
     /// the file's primitives (player_save.rs's operations)

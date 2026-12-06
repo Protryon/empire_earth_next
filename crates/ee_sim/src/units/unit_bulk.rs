@@ -20,7 +20,6 @@ const EE_TECH_NONE: i32 = 100_000;
 
 /// The values `ResetEEComplexUnit` reads off the world and the unit's class and stats (each as the original
 /// computed it: the class's for a unit with a class, the stats' for one with a class and a player).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsComplexResetIn {
     /// `mF220`: a random heading (`gPhysics->mRandom.Generate() * 6.2831855f`, drawn by the C++) or 6.2831855f
@@ -92,7 +91,6 @@ pub fn reset(cx: &mut EeUnitsComplexUnitFields, input: &EeUnitsComplexResetIn) {
 
 /// The maxima `CopyFrom` scales by: the replaced unit's (`other_*`) and this unit's (`GetUpgrade(type)->m*`), and
 /// whether the camouflage power lets the cloakable flag come over (both classes in its unit set).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsComplexCopyIn {
     pub other_max_hit_points: i32,
@@ -206,7 +204,6 @@ pub fn copy_third(cx: &mut EeUnitsComplexUnitFields, other: &EeUnitsComplexUnitF
 }
 
 /// The values of `OutOfSynchDump` that are not in the records.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct EeUnitsComplexDumpIn {
     pub player_id: u32,

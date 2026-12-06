@@ -38,7 +38,6 @@ pub fn collision_period(count: u32, unit: u32) -> u32 {
 }
 
 /// The C++ calls of the unit loop (EEPhysics.cpp). `ctx` is the host's.
-#[repr(C)]
 pub struct EeUnitsTickHost {
     pub ctx: *mut c_void,
     /// `gWorld.mNumPlayers`

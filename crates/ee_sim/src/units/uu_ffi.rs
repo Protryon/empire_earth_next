@@ -25,8 +25,7 @@ use crate::world::{UnitView, WorldRead};
 fn with_unit<R: Default>(unit: u64, f: impl FnOnce(UnitView<'_>) -> R) -> R {
     // SAFETY: the utility's caller holds the world and passes a live unit (or 0)
     let t = unsafe { WorldRead::begin() };
-    // SAFETY: as above
-    unsafe { UnitView::of(&t, unit) }.map(f).unwrap_or_default()
+    crate::units::rec::unit_view(&t, unit).map(f).unwrap_or_default()
 }
 
 /// A unit's tile and its class's size (`GetTileX()`, `GetTileY()`, `mUnitClass->mTileSize`).

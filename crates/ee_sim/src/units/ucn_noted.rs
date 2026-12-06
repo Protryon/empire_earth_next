@@ -5,8 +5,9 @@
 
 use std::ffi::c_void;
 
+use crate::units::rec::unit_view;
 use crate::units::ucbd_note::{Note, NoteWorld, UcbdGame};
-use crate::world::{ClassView, UnitView, WorldRead};
+use crate::world::{ClassView, WorldRead};
 
 /// The views a note reads.
 struct W;
@@ -19,33 +20,30 @@ fn read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
 
 impl NoteWorld for W {
     fn unit_id(&mut self, unit: u64) -> u32 {
-        // SAFETY: a live unit the body was given
-        read(|t| unsafe { UnitView::of(t, unit) }.map_or(0, |u| u.id()))
+        read(|t| unit_view(t, unit).map_or(0, |u| u.id()))
     }
     fn class_type(&mut self, class: u64) -> u32 {
         // SAFETY: a live class
         read(|t| unsafe { ClassView::of(t, class) }.map_or(0, |c| c.unit_type() as u32))
     }
     fn path(&mut self, unit: u64) -> Vec<[f32; 5]> {
-        // SAFETY: a live complex unit; the list is read here only
-        let list = unsafe { crate::units::waypoints::list(unit) };
-        (0..list.len())
-            .filter_map(|i| list.get(i))
-            .map(|w| [w.location[0], w.location[1], w.location[2], w.distance, w.start_distance])
-            .collect()
+        crate::units::waypoints::with_list(unit, |list| {
+            (0..list.len())
+                .filter_map(|i| list.get(i))
+                .map(|w| [w.location[0], w.location[1], w.location[2], w.distance, w.start_distance])
+                .collect()
+        })
+        .unwrap_or_default()
     }
     fn location(&mut self, unit: u64) -> [f32; 3] {
-        // SAFETY: a live complex unit
-        read(|t| unsafe { UnitView::of(t, unit) }.map_or([0.0; 3], |u| u.location()))
+        read(|t| unit_view(t, unit).map_or([0.0; 3], |u| u.location()))
     }
     fn goal(&mut self, unit: u64) -> Option<(u8, Option<[f32; 3]>)> {
-        // SAFETY: a live complex unit
-        let goal = read(|t| unsafe { UnitView::of(t, unit) }.map_or(0, |u| u.goal_handle()));
+        let goal = read(|t| unit_view(t, unit).map_or(0, |u| u.goal_handle()));
         if goal == 0 {
             return None;
         }
-        // SAFETY: the unit's live goal
-        let kind = read(|t| unsafe { UnitView::of(t, unit) }.and_then(|u| u.goal()).map_or(0, |g| g.0));
+        let kind = read(|t| unit_view(t, unit).and_then(|u| u.goal()).map_or(0, |g| g.0));
         // EEGoalHasLocation: a location goal or a heal goal
         let point = (kind == crate::units::location::GOAL_LOCATION || kind == crate::combat::goal_heal::GOAL_HEAL_UNIT)
             .then(|| {
@@ -65,14 +63,10 @@ impl NoteWorld for W {
         unsafe { crate::units::uu_host::units_of(v as usize as *const c_void) }
     }
     fn home_base(&mut self, unit: u64) -> u64 {
-        // SAFETY: a live complex unit
-        read(|t| unsafe { UnitView::of(t, unit) }.map_or(0, |u| u.home_base_handle()))
+        read(|t| unit_view(t, unit).map_or(0, |u| u.home_base_handle()))
     }
     fn resource(&mut self, unit: u64) -> (i32, u32) {
-        // SAFETY: a live unit
-        read(|t| {
-            unsafe { UnitView::of(t, unit) }.map_or((0, 0), |u| (u.resource_amount() as i32, u.resource_type() as u32))
-        })
+        read(|t| unit_view(t, unit).map_or((0, 0), |u| (u.resource_amount() as i32, u.resource_type() as u32)))
     }
 }
 
@@ -298,7 +292,7 @@ pub fn ee_units_ucn_take_off_from_carrier(class: u64, unit: u64) {
     n.c(&mut W, class).s(&mut W, unit).home(&mut W, unit);
     crate::units::cls_carrier_host::ee_units_cr_take_off_from_carrier(class, unit);
     // SAFETY: the live complex unit
-    let scale = read(|t| unsafe { UnitView::of(t, unit) }.map_or(0.0, |u| u.model_scale()));
+    let scale = read(|t| unit_view(t, unit).map_or(0.0, |u| u.model_scale()));
     n.s(&mut W, unit).f(scale);
     done(n);
 }
@@ -593,17 +587,15 @@ pub fn ee_units_ucn_faces_point(class: u64, unit: u64, x: f32, y: f32, tolerance
 /// `FindImpactUnit` within its host-read scope (slot 0); its CBQR record (the attack goal's target, the unit found's
 /// id, the owner's firing-high flag or all ones without an owner) when outermost (units round 11).
 #[no_mangle]
-#[allow(unused_unsafe)] // world_field! brings its own block inside the view's
 pub extern "C" fn ee_units_ucn_impact_unit(unit: u64) -> u64 {
     use crate::combat::cg_query as q;
     let outer = q::ee_combat_host_read_enter(0);
     let found = q::cgq_impact_unit(unit);
     if outer {
-        // SAFETY: the live unit and its owner
-        let (goal, firing) = read(|t| unsafe {
-            UnitView::of(t, unit).map_or((0, u32::MAX), |u| {
+        let (goal, firing) = read(|t| {
+            unit_view(t, unit).map_or((0, u32::MAX), |u| {
                 let attack = u.goal().is_some_and(|g| g.0 == crate::combat::goal_dispatch::GOAL_ATTACK_UNIT);
-                let firing = UnitView::of(t, u.owner_handle())
+                let firing = unit_view(t, u.owner_handle())
                     .map_or(u32::MAX, |o| u32::from(crate::world_field!(o.complex(), mIsFiringHigh)));
                 (if attack { u.goal_handle() } else { 0 }, firing)
             })
@@ -670,8 +662,7 @@ pub fn ee_units_ucn_gate_part(class: u64, gate: u64, index: i32) -> u64 {
         // GetLastLinkedCarrier: the last linked part's previous part
         0 => {
             let last = rest(r::EE_UNITS_UC_DO_R_LAST_LINKED, class, gate);
-            // SAFETY: the gate's live last part
-            read(|t| unsafe { UnitView::of(t, last) }.map_or(0, |u| u.previous_part_handle()))
+            read(|t| unit_view(t, last).map_or(0, |u| u.previous_part_handle()))
         }
         _ => 0,
     };
@@ -695,8 +686,7 @@ pub fn ee_units_ucn_fire_shot(class: u64, unit: u64) {
 /// from before it (0: none).
 pub fn ee_units_ucn_attacked(class: u64, unit: u64) {
     use crate::combat::cg_query as q;
-    // SAFETY: the member's live unit and its last attacker
-    let attacker = read(|t| unsafe { UnitView::of(t, unit) }.map_or(0, |u| u.last_attacker_handle()));
+    let attacker = read(|t| unit_view(t, unit).map_or(0, |u| u.last_attacker_handle()));
     let before = if attacker != 0 { W.unit_id(attacker) } else { 0 };
     q::cgq_world(crate::combat::world::EE_COMBAT_WORLD_ATTACKED, unit, 0, class, None, None);
     crate::combat::capture_units::ee_combat_capture_x_action(q::EE_COMBAT_XA_ATTACKED, unit, 0, before);

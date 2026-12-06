@@ -143,7 +143,6 @@ pub const EE_UNITS_SR_OWN_TECHNOLOGY: i32 = 53;
 pub const EE_UNITS_SR_TECHNOLOGY_KIND: i32 = 54;
 
 /// `EEIsLineToUnitBlocked`'s outputs for a search (the blocker and two tiles, from -10000).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsSrLine {
     pub blocker: u64,

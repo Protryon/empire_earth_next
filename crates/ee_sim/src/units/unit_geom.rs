@@ -58,8 +58,7 @@ pub fn distance_squared_to(complex: &UnitView, other: &UnitView) -> f32 {
 pub fn with_unit<R>(unit: u64, f: impl FnOnce(&UnitView) -> R) -> Option<R> {
     // SAFETY: the hosts' bodies run inside the C++ call that holds the world; its handles are live units
     let token = unsafe { crate::world::WorldRead::begin() };
-    // SAFETY: as above
-    unsafe { UnitView::of(&token, unit) }.map(|u| f(&u))
+    crate::units::rec::unit_view(&token, unit).map(|u| f(&u))
 }
 
 /// `GetLineOfSight()`: the stats' sight and the unit's own.

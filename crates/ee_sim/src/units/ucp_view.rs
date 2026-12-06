@@ -12,10 +12,11 @@
 use std::cell::{Cell, RefCell};
 use std::os::raw::c_void;
 
+use crate::units::rec::with_unit_mut;
 use crate::units::uc_body::game::ee_units_uc_host;
-use crate::units::uc_view::{complex_mut, Ctx};
+use crate::units::uc_view::Ctx;
 use crate::units::ucp_people::*;
-use crate::world::unit_fields::{EeUnitsEffectHandle, EeUnitsUnitFields};
+use crate::world::unit_fields::EeUnitsEffectHandle;
 use crate::world::view::{ClassView, UnitView};
 use crate::world_field;
 
@@ -48,10 +49,6 @@ fn player_of(u: &UnitView<'_>) -> u64 {
     u.player().map_or(0, |p| p.handle())
 }
 
-fn unit_mut(u: &UnitView<'_>) -> *mut EeUnitsUnitFields {
-    u.fields().ptr() as *mut EeUnitsUnitFields
-}
-
 fn class_of<'t>(u: &UnitView<'t>) -> Option<ClassView<'t>> {
     u.class()
 }
@@ -79,13 +76,11 @@ pub(crate) fn people_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]
             }
         }
         EE_UNITS_UCP_CLEAR_RESOURCE_AMOUNT => {
-            // SAFETY: the unit's member
-            unsafe { (*unit_mut(&u()?)).mResourceAmount = 0 };
+            with_unit_mut(x.unit, |u| u.unit.mResourceAmount = 0)?;
             0
         }
         EE_UNITS_UCP_SET_WORK_TIMER => {
-            // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mWorkTimer = b as i32 };
+            with_unit_mut(x.unit, |u| u.complex.mWorkTimer = b as i32)?;
             0
         }
         EE_UNITS_UCP_WORK_TIMER_INT => i64::from(world_field!(u()?.complex(), mWorkTimer) as i32),
@@ -109,18 +104,15 @@ pub(crate) fn people_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]
         }
         EE_UNITS_UCP_HANDLE_DIFFERS => i64::from(u()?.conversion_effect() != HANDLE.get().mValue),
         EE_UNITS_UCP_KEEP_HANDLE => {
-            // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mConversionEffect = HANDLE.get() };
+            with_unit_mut(x.unit, |u| u.complex.mConversionEffect = HANDLE.get())?;
             0
         }
         EE_UNITS_UCP_CLOAKED_HANDLE => {
-            // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mCloaked = HANDLE.get().mValue as u32 };
+            with_unit_mut(x.unit, |u| u.complex.mCloaked = HANDLE.get().mValue as u32)?;
             0
         }
         EE_UNITS_UCP_GROW_HANDLE => {
-            // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mGrowTime = HANDLE.get().mValue as u32 };
+            with_unit_mut(x.unit, |u| u.complex.mGrowTime = HANDLE.get().mValue as u32)?;
             0
         }
         EE_UNITS_UCP_NO_CONVERSION_EFFECT => i64::from(u()?.conversion_effect() == 0xffff_ffff),
@@ -155,8 +147,7 @@ pub(crate) fn people_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]
         EE_UNITS_UCP_HAS_CLOAKED_EFFECT => i64::from(world_field!(u()?.complex(), mCloaked) as i32 > 0),
         EE_UNITS_UCP_HAS_GROW_EFFECT => i64::from(world_field!(u()?.complex(), mGrowTime) > 0),
         EE_UNITS_UCP_CLEAR_GROW_TIME => {
-            // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mGrowTime = 0 };
+            with_unit_mut(x.unit, |u| u.complex.mGrowTime = 0)?;
             0
         }
         EE_UNITS_UCP_CAPTURE_ACTIVE => i64::from(crate::app::capture::ee_app_capture_active()),
@@ -188,18 +179,14 @@ fn timer(u: &UnitView<'_>, which: i64, f: &mut [f32; 4]) -> Option<i64> {
 }
 
 fn set_timer(u: &UnitView<'_>, which: i64, value: i64, f: &[f32; 4]) {
-    let c = complex_mut(u);
-    // SAFETY: the unit's members
-    unsafe {
-        match which {
-            0 => (*c).mReloadTimer = value as i32,
-            1 => (*c).mTargetSearchTimer = value as i32,
-            2 => (*c).mRottingAwayTime = value as i32,
-            3 => (*unit_mut(u)).mResourceAmount = value as i32,
-            4 => (*c).mHealSearchTimer = f[0],
-            _ => {}
-        }
-    }
+    with_unit_mut(u.handle(), |unit| match which {
+        0 => unit.complex.mReloadTimer = value as i32,
+        1 => unit.complex.mTargetSearchTimer = value as i32,
+        2 => unit.complex.mRottingAwayTime = value as i32,
+        3 => unit.unit.mResourceAmount = value as i32,
+        4 => unit.complex.mHealSearchTimer = f[0],
+        _ => {}
+    });
 }
 
 /// `EECanConvert`'s reads of the priest (the unit) and the target `a` (floats in `f[0]`).

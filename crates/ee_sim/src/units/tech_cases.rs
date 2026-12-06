@@ -13,7 +13,7 @@ use std::os::raw::c_void;
 use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeOp, EeTechTreeOp};
 use crate::tech::tree_objects as to;
 use crate::tech_tree_ids::EETechTreeTechID as T;
-use crate::world::layout::{self, EeWorldLayout};
+use crate::units::rec::with_unit;
 
 /// `node->GetBuildTime()`.
 fn build_time(n: usize) -> i64 {
@@ -37,24 +37,14 @@ fn contains(n: usize, unit_type: i64) -> bool {
     data(n).contains_class(unit_type as i32)
 }
 
-fn l() -> Option<&'static EeWorldLayout> {
-    layout::get()
-}
-
-/// The pointer member at `object + offset`.
-fn ptr_at(object: usize, offset: u64) -> usize {
-    // SAFETY: a live object's pointer member (the C++ statement dereferenced it)
-    unsafe { *((object + offset as usize) as *const usize) }
-}
-
 /// A unit's `mPlayer`.
 fn unit_player(u: u64) -> Option<usize> {
-    Some(ptr_at(u as usize, l()?.unit_player()))
+    with_unit(u, |unit| unit.rts.mPlayer as usize)
 }
 
 /// A unit's `mUnitClass`.
 fn unit_class(u: u64) -> Option<usize> {
-    Some(ptr_at(u as usize, l()?.unit_class))
+    with_unit(u, |unit| unit.unit.mUnitClass as usize)
 }
 
 /// A class's `mTechnology`.
@@ -77,10 +67,7 @@ fn class_ai_kind(c: usize) -> Option<u64> {
 
 /// A complex unit's `mCurrentResearch`.
 fn current_research(u: u64) -> Option<i64> {
-    l()?;
-    let at = u as usize + crate::world::heads::COMPLEX_UNIT_FIELDS;
-    // SAFETY: a live complex unit's record
-    Some(unsafe { (*(at as *const crate::world::unit_fields::EeUnitsComplexUnitFields)).mCurrentResearch } as i64)
+    with_unit(u, |unit| unit.complex.mCurrentResearch as i64)
 }
 
 /// `player->mTechnologies`.

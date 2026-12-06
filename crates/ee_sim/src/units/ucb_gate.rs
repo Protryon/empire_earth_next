@@ -643,8 +643,7 @@ pub mod game {
     /// Empire Earth.cpp's VecUnitsNew until game core round 26), emptied.
     pub fn ai_gate_units() -> u64 {
         let v = crate::units::uc_scratch_view::gate_units(U_AI_GATE as usize);
-        // SAFETY: the list, not borrowed elsewhere
-        unsafe { crate::units::uc_scratch_view::unit_list(v) }.clear();
+        crate::units::uc_scratch_view::with_unit_list(v, |list| list.clear());
         v
     }
 }
