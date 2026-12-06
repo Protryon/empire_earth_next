@@ -177,7 +177,7 @@ pub fn digest(label: &str, out: &mut Vec<String>) {
     let e = x::editor();
     let ids: String = (0..x::selected_count(e)).map(|i| format!(" {}", h(O::SelectedUnitId, e, &[i]) as u32)).collect();
     out.push(format!("  selection{ids}"));
-    out.push(format!("  paint area {}", rect_text(x::rect(h(O::BrushRect, x::brush_group(), &[]) as usize))));
+    out.push(format!("  paint area {}", rect_text(x::brush_rect(x::brush_group()))));
     save_digest(out);
 }
 
@@ -633,7 +633,7 @@ pub fn area_digest(out: &mut Vec<String>) {
         g(p[0]),
         g(p[1]),
         h(O::BrushHighlight, b, &[]),
-        rect_text(x::rect(h(O::BrushRect, b, &[]) as usize))
+        rect_text(x::brush_rect(b))
     ));
     for (i, &a) in sm_list(L_AREAS).iter().enumerate() {
         out.push(format!(
@@ -1050,7 +1050,7 @@ pub fn terrain_digest(out: &mut Vec<String>) {
         h(O::BrushSize, b, &[]) as u32,
         h(O::BrushHighlight, b, &[]),
         h(O::BrushCentered, b, &[]),
-        rect_text(x::rect(h(O::BrushRect, b, &[]) as usize))
+        rect_text(x::brush_rect(b))
     ));
 }
 

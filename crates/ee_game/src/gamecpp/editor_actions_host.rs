@@ -24,7 +24,6 @@ mod sys {
     pub(crate) use ee_sim::units::eu_body::game::ee_units_eu_body;
     pub(crate) use ee_sim::units::ffi::ee_units_store_set_location;
     pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_create;
-    pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
 }
 
 #[repr(C)]
@@ -90,18 +89,6 @@ thread_local! {
 
 unsafe fn sep_unit(id: i32) -> usize {
     crate::rts::units::ee_rts_unit_resolve(id as u32) as usize
-}
-
-unsafe fn unit_deref(u: usize) {
-    if u == 0 {
-        return;
-    }
-    let rc = u as *mut i32;
-    *rc -= 1;
-    if *rc == 0 {
-        #[cfg(not(test))]
-        sys::ee_units_unit_call(ee_sim::units::unit_calls::EE_UNITS_VC_LAST_DEREFERENCE, u as *mut c_void, 0, 0, 0, 0);
-    }
 }
 
 /// Wraps an optional [`SeeEventRef`] in a Rust-allocated `UIEvent`.
@@ -319,7 +306,7 @@ pub unsafe fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut
             0
         }
         x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_UNIT_RELEASE => {
-            unit_deref(p as usize);
+            crate::gamecpp::unit_dereference(p as usize);
             0
         }
         x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_NEW_TOGGLE => {
@@ -374,11 +361,11 @@ pub unsafe fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut
             0
         }
         EE_SCREENS_SEAX_UNIT_REFERENCE | EE_SCREENS_SEAX_COMPLEX_REFERENCE => {
-            *(p as *mut i32) += 1;
+            crate::gamecpp::unit_reference(p as usize);
             0
         }
         EE_SCREENS_SEAX_UNIT_DEREFERENCE | EE_SCREENS_SEAX_COMPLEX_DEREFERENCE => {
-            unit_deref(p as usize);
+            crate::gamecpp::unit_dereference(p as usize);
             0
         }
         EE_SCREENS_SEAX_OPTIONS_DIMENSIONS => {

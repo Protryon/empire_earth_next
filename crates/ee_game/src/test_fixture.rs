@@ -2299,7 +2299,15 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                     v.first as usize as i64
                 }
             }
-            O::BrushRect => p as i64,
+            O::BrushRect => {
+                if p != 0 && a[0] != 0 {
+                    // SAFETY: p is a live EEUIFSEBrushGroup*, a[0] is caller's [f32; 4] out buffer
+                    let g = &*(cptr::<crate::screens::editor_seplx::EeScreensSeBrushGroup>(p));
+                    *(core::ptr::with_exposed_provenance_mut::<[f32; 4]>(a[0] as usize)) =
+                        [g.left, g.top, g.right, g.bottom];
+                }
+                0
+            }
             O::BrushHighlight => {
                 if p == 0 {
                     0

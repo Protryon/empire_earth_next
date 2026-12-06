@@ -84,7 +84,7 @@ pub fn answer(player: u64, op: i32, io: &mut EeUnitsPlayerIo) -> Option<i64> {
     crate::units::goal_obj::with_world_read(|t| {
         // `&gWorld` (registered with the layout)
         let w = WorldView::global(t)?;
-        let me = (0..w.num_players() as usize).find_map(|i| w.player(i).filter(|p| p.handle() == player))?;
+        let me = crate::units::rec::player_view(t, player)?;
         let (a0, a1) = (io.i[0], io.i[1]);
         // the diplomacy's operand: 0 this player
         let other = if a0 != 0 { a0 as u64 } else { player };
@@ -128,7 +128,7 @@ pub fn answer(player: u64, op: i32, io: &mut EeUnitsPlayerIo) -> Option<i64> {
                 }
             }
             EE_UNITS_PLAYER_VIEW => {
-                let p = (0..w.num_players() as usize).find_map(|i| w.player(i).filter(|p| p.handle() == other))?;
+                let p = crate::units::rec::player_view(t, other)?;
                 a[2] = p.enemy(a1 as usize) as i64;
                 a[0] = i64::from(p.id());
                 a[1] = i64::from(p.save_vis_map());

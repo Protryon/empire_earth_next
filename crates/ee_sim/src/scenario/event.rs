@@ -988,14 +988,74 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
 /// `EETechCaptureUpgrade`'s block: its size, then the record's bytes before `mIsInitialized` with `mMediaCount` and
 /// `mButtonLoadCount` written as 0.
 pub fn upgrade_bytes(f: &EeUnitsUnitClassUpgradeFields) -> Vec<u8> {
-    let mut copy = *f;
-    copy.mMediaCount = 0;
-    copy.mButtonLoadCount = 0;
-    let size = std::mem::offset_of!(EeUnitsUnitClassUpgradeFields, mIsInitialized);
-    let mut out = Vec::with_capacity(size + 4);
-    out.extend_from_slice(&(size as u32).to_le_bytes());
-    // SAFETY: the record is plain data with no padding before mIsInitialized (4-byte fields, then four bools)
-    out.extend_from_slice(unsafe { std::slice::from_raw_parts(core::ptr::from_ref(&copy).cast::<u8>(), size) });
+    // Serialize EeUnitsUnitClassUpgradeFields up to mIsInitialized in the exact C ABI
+    // (32-bit long, little-endian, 0xE4 = 228 bytes) layout expected by golden_cpp.txt.
+    // mMediaCount and mButtonLoadCount are written as 0 (presentation-only counters).
+    let mut out = Vec::with_capacity(4 + 228);
+    out.extend_from_slice(&228u32.to_le_bytes());
+    for v in [
+        f.mAreaEffectScale,
+        f.mConversionResistance,
+        f.mConversionRate,
+        f.mCostScale,
+        f.mBuildTimeScale,
+        f.mScale,
+        f.mRange,
+        f.mAreaEffect,
+        f.mLineOfSight,
+        f.mAcceleration,
+        f.mMaxVelocity,
+        f.mAngularAcceleration,
+        f.mMaxAngularVelocity,
+        f.mTurretMaxAngularVelocity,
+        f.mBC,
+        f.mLaunchSpeed,
+        f.mInverseAcceleration,
+        f.mInverseAngularAcceleration,
+        f.mInverseMaxAngularVelocity,
+        f.mInverseMaxVelocity,
+        f.mInverseTurretMaxAngularVelocity,
+        f.mAttack,
+        f.mLeadership,
+    ] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    for v in f.mArmor {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out.extend_from_slice(&f.mCameraFocus.to_le_bytes());
+    for v in f.mAreaEffectTemplates {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out.extend_from_slice(&f.mWonderUnitSet.to_le_bytes());
+    for v in f.mGatherTimes {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    for v in [
+        f.mPowerRegeneration,
+        f.mFlightTime,
+        f.mWorkRate,
+        f.mReloadTime,
+        f.mMaxObjectCarry,
+        f.mRepairRate,
+        f.mMaxHitPoints,
+        f.mPower,
+        f.mCarryAmount,
+        f.mHealingPoints,
+        0, // mMediaCount
+        0, // mButtonLoadCount
+        f.mRegeneration,
+    ] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out.extend_from_slice(&f.mTerrainMask.to_le_bytes());
+    out.extend_from_slice(&[
+        u8::from(f.mCanFireOverWalls),
+        u8::from(f.mBuildsOnElevation),
+        u8::from(f.mConvertsBuildings),
+        u8::from(f.mConvertsPriests),
+    ]);
+    debug_assert_eq!(out.len(), 4 + 228);
     out
 }
 
