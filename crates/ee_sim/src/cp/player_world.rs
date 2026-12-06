@@ -242,7 +242,7 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
             | EE_CP_CENTER_EFFECT_AT
             | EE_CP_PLAYER_UNIT_OBSOLETE => {
                 // Single World read for all unit-handle ops; released before any follow-up call.
-                let snap = crate::world::game_hooks::with_world(|w| {
+                let snap = crate::cp::cp_world(|w| {
                     let u = w.units().get_by_handle(a);
                     let id = w.units().id_of_handle(a);
                     match op {

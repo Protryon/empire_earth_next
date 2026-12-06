@@ -492,9 +492,12 @@ impl<'t> G<'t> {
         let me = unsafe { PlayerView::of(t, me_ptr as u64) }?;
         Some(G { t, world, me, me_ptr })
     }
-    fn unit(&self, handle: u64) -> Option<UnitView<'t>> {
-        let id = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(handle))?;
+    fn unit_by_id(&self, id: crate::ids::UnitId) -> Option<UnitView<'t>> {
         UnitView::of_id(self.t, id)
+    }
+    fn unit(&self, handle: u64) -> Option<UnitView<'t>> {
+        let id = crate::ai::unit_id_of(handle)?;
+        self.unit_by_id(id)
     }
     fn by_id(&self, id: i32) -> Option<UnitView<'t>> {
         self.unit(host(EE_AI_NEXT_HOST_UNIT, std::ptr::null_mut(), id as i64, 0, 0) as u64)

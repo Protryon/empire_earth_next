@@ -205,7 +205,7 @@ pub(crate) fn place_io() -> EeCpPlaceIo {
 /// `list` is the `EeCpPlaceIo::list` of a running operation.
 pub unsafe fn ee_cp_place_push(list: *mut c_void, a: i64, b: i64) {
     // SAFETY: the caller's contract
-    unsafe { (*(list as *mut Vec<[i64; 2]>)).push([a, b]) }
+    unsafe { (*list.cast::<Vec<[i64; 2]>>()).push([a, b]) }
 }
 
 struct Game {
@@ -771,7 +771,7 @@ fn world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
 }
 
 fn unit_view<R>(unit: u64, f: impl FnOnce(crate::world::UnitView<'_>) -> R) -> Option<R> {
-    let id = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(unit))?;
+    let id = crate::cp::unit_id_of(unit)?;
     world_read(|t| crate::world::UnitView::of_id(t, id).map(f))
 }
 

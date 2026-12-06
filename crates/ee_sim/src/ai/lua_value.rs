@@ -266,14 +266,12 @@ impl<'a> Tree<'a> for CppTree<'a> {
         self.node.count
     }
     fn item(&self, i: usize) -> Self {
-        unsafe {
-            CppTree::new(self.ops, (self.node.items as *const u8).add(i * self.node.item_stride) as *const c_void)
-        }
+        unsafe { CppTree::new(self.ops, self.node.items.cast::<u8>().add(i * self.node.item_stride).cast()) }
     }
     fn key(&self, i: usize) -> Key<'a> {
         let mut k = EeAiLuaKey { is_int: 1, integer: 0, text: std::ptr::null(), text_len: 0 };
         unsafe {
-            (self.ops.key)((self.node.keys as *const u8).add(i * self.node.key_stride) as *const c_void, &mut k);
+            (self.ops.key)(self.node.keys.cast::<u8>().add(i * self.node.key_stride).cast(), &mut k);
             k.get()
         }
     }

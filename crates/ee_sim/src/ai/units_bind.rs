@@ -140,7 +140,7 @@ unsafe fn world_op(op: i32, a: i64, b: i64, c: i64, out: *mut c_void) -> Option<
             let Some(r) = cm else { return Some(0) };
             i64::from(r.region_id(a as i32, b as i32, if c != 0 { 1 } else { 2 }))
         }
-        EE_AI_UNITS_HOST_LAST_ATTACKER => crate::world::game_hooks::with_world(|w| {
+        EE_AI_UNITS_HOST_LAST_ATTACKER => crate::ai::ai_world(|w| {
             w.units().get_by_handle(a as u64).map_or(0, |u| u.complex.mLastAttacker as usize as i64)
         }),
         EE_AI_UNITS_HOST_IS_TRANSPORT => {
@@ -164,7 +164,7 @@ unsafe fn world_op(op: i32, a: i64, b: i64, c: i64, out: *mut c_void) -> Option<
         }
         more::EE_AI_UNITS_HOST_AREA_INFO => {
             let h = a as u64;
-            let r = &mut *(out as *mut more::EeAiUnitsArea);
+            let r = &mut *out.cast::<more::EeAiUnitsArea>();
             r.id = cm_io::continent(h).id as i32;
             r.category = cm_io::continent(h).category as i32;
             r.tiles = ee_base::sparse::ee_sparse_size(cm_io::area_tiles(h)) as i32;
@@ -222,7 +222,7 @@ fn trace(me: *mut c_void, event: &CStr, text: &str) {
 
 /// The player's state (`EECPUnitsGet`).
 fn state_of(me: *mut c_void) -> *mut UnitsState {
-    host(EE_AI_UNITS_HOST_STATE, me, 0, 0, 0) as usize as *mut UnitsState
+    std::ptr::with_exposed_provenance_mut(host(EE_AI_UNITS_HOST_STATE, me, 0, 0, 0) as usize)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -251,9 +251,13 @@ impl<'t> Game<'t> {
         Some(Game { t, world, me, me_ptr })
     }
 
-    fn unit(&self, handle: u64) -> Option<UnitView<'t>> {
-        let id = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(handle))?;
+    fn unit_by_id(&self, id: crate::ids::UnitId) -> Option<UnitView<'t>> {
         UnitView::of_id(self.t, id)
+    }
+
+    fn unit(&self, handle: u64) -> Option<UnitView<'t>> {
+        let id = crate::ai::unit_id_of(handle)?;
+        self.unit_by_id(id)
     }
 
     fn gaia(&self) -> u64 {
@@ -652,13 +656,13 @@ pub fn ee_ai_units_state_new() -> *mut c_void {
 /// `s` is NULL or a live state, not used after.
 pub unsafe fn ee_ai_units_state_free(s: *mut c_void) {
     if !s.is_null() {
-        more::routes_clear(s as *mut UnitsState);
-        drop(Box::from_raw(s as *mut UnitsState));
+        more::routes_clear(&mut *s.cast::<UnitsState>());
+        drop(Box::from_raw(s.cast::<UnitsState>()));
     }
 }
 
 unsafe fn st<'a>(s: *mut c_void) -> &'a mut UnitsState {
-    &mut *(s as *mut UnitsState)
+    &mut *s.cast::<UnitsState>()
 }
 
 /// `EECPUnitsHoldsID`.
@@ -801,7 +805,7 @@ pub unsafe fn ee_ai_units_on_dealt(s: *mut c_void, me: *mut c_void, amount: i32,
 /// # Safety
 /// `s` is a live state, `unit` a live complex unit.
 pub unsafe fn ee_ai_units_on_unit(s: *mut c_void, kind: i32, unit: u64) {
-    let Some(uid) = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(unit)) else { return };
+    let Some(uid) = crate::ai::unit_id_of(unit) else { return };
     let t = WorldRead::begin();
     let Some(u) = UnitView::of_id(&t, uid) else { return };
     let s = st(s);

@@ -637,7 +637,7 @@ pub fn ee_ai_trace_profile(player: u32, time: u32, microseconds: i64) {
 
 /// The computer player of a player (`mComputerPlayer`; 0: none)
 fn computer_of(p: &PlayerView<'_>) -> *mut c_void {
-    p.computer_player_handle() as usize as *mut c_void
+    std::ptr::with_exposed_provenance_mut(p.computer_player_handle() as usize)
 }
 
 /// `EECPOutOfSynchChecksum`: the computer players' share of the out-of-synch checksum (every player's resources;
@@ -695,7 +695,7 @@ pub unsafe fn out_of_synch_dump() -> Vec<u8> {
                         (unit, active, units.len())
                     })
                     .collect();
-                let ids: Vec<u32> = crate::world::game_hooks::with_world(|w| {
+                let ids: Vec<u32> = crate::ai::ai_world(|w| {
                     let units = w.units();
                     rcs.iter().map(|&(unit, _, _)| units.get_by_handle(unit).map_or(0, |u| u.rts.mUnitID)).collect()
                 });

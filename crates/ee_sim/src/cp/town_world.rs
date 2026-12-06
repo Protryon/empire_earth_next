@@ -54,7 +54,7 @@ pub(crate) mod game {
     }
 
     fn unit_info(unit: u64) -> Option<(crate::ids::UnitId, bool)> {
-        crate::world::game_hooks::with_world(|w| {
+        crate::cp::cp_world(|w| {
             let units = w.units();
             let id = units.id_of_handle(unit)?;
             let complex = units
@@ -95,16 +95,18 @@ pub(crate) mod game {
             return -1;
         };
         use crate::tech::tree_objects as to;
-        // SAFETY: the unit's live player and its tree
-        let node = unsafe {
-            to::tree_get(std::ptr::with_exposed_provenance_mut(to::player_tree(player as usize)), technology as i32)
-        };
-        // SAFETY: a live node of the tree, its data loaded
-        if node.is_null() || unsafe { (*node).mData }.is_null() {
-            return -1;
+        // SAFETY: the unit's live player, its tree, and its loaded node data
+        unsafe {
+            let node = to::tree_get(
+                std::ptr::with_exposed_provenance_mut(to::player_tree(player as usize)),
+                technology as i32,
+            );
+            if node.is_null() || (*node).mData.is_null() {
+                -1
+            } else {
+                (*(*node).mData).mKind as i64
+            }
         }
-        // SAFETY: as above
-        unsafe { (*(*node).mData).mKind as i64 }
     }
 
     /// Unit `unit`'s `FindAreaTile(true, 1)` (the virtual: EEComplexUnit's for a complex unit, else EEUnit's).
@@ -137,7 +139,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// `town` the live `EETown*` (its `EEAIArea*`); `a` a live unit as the operation takes it.
-    pub(crate) unsafe fn town_op(town: u64, op: i32, a: u64, io: &mut TownIo) -> Option<i64> {
+    pub(crate) fn town_op(town: u64, op: i32, a: u64, io: &mut TownIo) -> Option<i64> {
         Some(match op {
             town::EE_CP_TOWN_UNIT => {
                 let (id, complex) = unit_info(a)?;

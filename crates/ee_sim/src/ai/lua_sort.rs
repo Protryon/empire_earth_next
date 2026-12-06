@@ -198,7 +198,7 @@ mod tests {
         lua_pushcfunction(l, lua_table_sort);
         lua_setfield(l, 1, c"sort".as_ptr());
         lua_settop(l, 0);
-        let st = luaL_loadbufferx(l, chunk.as_ptr() as *const c_char, chunk.len(), c"=t".as_ptr(), c"t".as_ptr());
+        let st = luaL_loadbufferx(l, chunk.as_ptr().cast::<c_char>(), chunk.len(), c"=t".as_ptr(), c"t".as_ptr());
         assert_eq!(st, LUA_OK, "{}", CStr::from_ptr(lua_tostring(l, -1)).to_string_lossy());
         lua_pcall(l, 0, 1, 0);
         let text = CStr::from_ptr(luaL_tolstring(l, -1, std::ptr::null_mut())).to_string_lossy().into_owned();

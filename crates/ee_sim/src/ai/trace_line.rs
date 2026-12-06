@@ -15,16 +15,16 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 use crate::world::view::{PlayerView, WorldRead, WorldView};
 
 /// The manager running now (`gCPTraceManager`; "-" outside every scope).
-static MANAGER: AtomicPtr<c_char> = AtomicPtr::new(c"-".as_ptr() as *mut c_char);
+static MANAGER: AtomicPtr<c_char> = AtomicPtr::new(c"-".as_ptr().cast_mut());
 
 /// Sets the manager running now -> the previous one (for [`scope_end`]).
 pub fn scope(name: *const c_char) -> *const c_char {
-    MANAGER.swap(name as *mut c_char, Ordering::AcqRel)
+    MANAGER.swap(name.cast_mut(), Ordering::AcqRel)
 }
 
 /// Puts back the manager [`scope`] returned.
 pub fn scope_end(saved: *const c_char) {
-    MANAGER.store(saved as *mut c_char, Ordering::Release);
+    MANAGER.store(saved.cast_mut(), Ordering::Release);
 }
 
 fn manager() -> Vec<u8> {

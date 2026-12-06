@@ -65,7 +65,7 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
             // IsHuman: an EEHumanPlayer's mHumanPlayer is itself
             EE_AI_UNITS_HOST_IS_HUMAN => i64::from(!(*objects_of(a as u64)).mHumanPlayer.is_null()),
             EE_AI_UNITS_HOST_GATHER_GOAL | EE_AI_UNITS_HOST_MOVES | EE_AI_UNITS_HOST_GATE_WALL => {
-                let (uid, goal) = crate::world::game_hooks::with_world(|w| {
+                let (uid, goal) = crate::ai::ai_world(|w| {
                     let units = w.units();
                     let uid = units.id_of_handle(a as u64);
                     let goal = units.get_by_handle(a as u64).map_or(0usize, |u| u.complex.mGoalState as usize);

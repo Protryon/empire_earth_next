@@ -71,8 +71,9 @@ mod game {
 
     /// The area effect `e`'s record (at its head's offset).
     fn effect_fields(e: u64) -> *const crate::tech::area_effect::EeAreaEffectFields {
-        (e as usize + std::mem::offset_of!(crate::world::heads::AreaEffectHead, fields))
-            as *const crate::tech::area_effect::EeAreaEffectFields
+        std::ptr::with_exposed_provenance(
+            e as usize + std::mem::offset_of!(crate::world::heads::AreaEffectHead, fields),
+        )
     }
 
     fn cpp(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b: u64, io: &mut EeCpPlaceIo) -> i64 {
@@ -158,7 +159,7 @@ mod game {
                 0
             }
             pg::EE_CP_PLACE_UNIT_INFO => {
-                let (unit_id, class_h) = crate::world::game_hooks::with_world(|w| {
+                let (unit_id, class_h) = crate::cp::cp_world(|w| {
                     let units = w.units();
                     let Some(id) = units.id_of_handle(a) else { return (None, 0u64) };
                     let c = units.get(id).map_or(0, |u| u.unit.mUnitClass as usize as u64);
@@ -223,13 +224,13 @@ mod game {
             pg::EE_CP_PLACE_SHORE_NEXT_TO => {
                 extern "C" fn add(list: *mut std::ffi::c_void, x: i32, y: i32) {
                     // SAFETY: the vector below
-                    unsafe { (*(list as *mut Vec<(i64, i64)>)).push((x as i64, y as i64)) }
+                    unsafe { (*list.cast::<Vec<(i64, i64)>>()).push((x as i64, y as i64)) }
                 }
                 let mut tiles = input_pairs(io);
                 crate::astar::area_shore::ee_astar_continent_shore_next_to(
                     a,
                     v0 as u16,
-                    &mut tiles as *mut Vec<(i64, i64)> as *mut std::ffi::c_void,
+                    std::ptr::from_mut(&mut tiles).cast(),
                     add,
                 );
                 for (x, y) in tiles {
@@ -313,7 +314,11 @@ mod game {
                     0
                 } else {
                     // SAFETY: a live path area object of the manager
-                    i64::from(unsafe { (*(area as *const crate::astar::objects::EeAStarPathAreaObj)).rec.id })
+                    i64::from(unsafe {
+                        (*std::ptr::with_exposed_provenance::<crate::astar::objects::EeAStarPathAreaObj>(area as usize))
+                            .rec
+                            .id
+                    })
                 }
             }
             pg::EE_CP_CENTER_DISTANCE_TO_UNIT => {
@@ -342,7 +347,8 @@ mod game {
                 io.v[1] = unsafe {
                     let t = (*effect_fields(e)).mTemplate as usize;
                     let tf = t + std::mem::offset_of!(crate::world::heads::AreaEffectTemplateHead, fields);
-                    (*(tf as *const crate::tech::area_effect::EeAreaEffectTemplateFields)).mMaxLevel as i64
+                    (*std::ptr::with_exposed_provenance::<crate::tech::area_effect::EeAreaEffectTemplateFields>(tf))
+                        .mMaxLevel as i64
                 };
                 let mut q = pg::place_io();
                 cpp(ctx, EE_CP_CENTER_EFFECT_RADIUS, 0, e, &mut q);
@@ -372,7 +378,7 @@ mod game {
         let live = io.v[4] == 1;
         let mut units: Vec<u64> = input_pairs(io).into_iter().map(|p| p.0 as u64).collect();
         let keep = |u: u64| {
-            let Some(id) = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(u)) else { return false };
+            let Some(id) = crate::cp::unit_id_of(u) else { return false };
             // SAFETY: simulation thread read
             let t = unsafe { WorldRead::begin() };
             UnitView::of_id(&t, id).is_some_and(|v| {
@@ -396,7 +402,7 @@ mod game {
 
     /// `EEComplexUnit::DistanceSquaredToUnit(other)` of the complex unit `unit`.
     pub(crate) fn distance_squared_to_unit(unit: u64, other: u64) -> f32 {
-        let (from, to) = crate::world::game_hooks::with_world(|w| {
+        let (from, to) = crate::cp::cp_world(|w| {
             let units = w.units();
             let from = units.get_by_handle(unit).map_or([0.0; 3], |u| {
                 let m = u.physical_model.location.m;
