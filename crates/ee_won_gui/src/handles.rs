@@ -94,10 +94,6 @@ pub trait Handled: Sized + 'static {
     fn handle_table() -> &'static HandleTable<Self>;
 }
 
-pub(crate) fn insert<T: Handled>(value: T) -> *mut T {
-    T::handle_table().insert(value) as *mut T
-}
-
 pub fn lookup<T: Handled>(handle: usize) -> Option<Arc<T>> {
     T::handle_table().get(handle)
 }
