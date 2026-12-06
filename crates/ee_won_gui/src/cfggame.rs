@@ -219,7 +219,7 @@ fn shell_op(c: isize, op: crate::shell::EeWonShellOp, a: isize) -> isize {
 fn part(c: isize, p: P) -> isize {
     use crate::barobj::{EeWonBarCall as B, EeWonScrollbar};
     use crate::scrollerobj::{EeWonScroller, EeWonScrollerCall as S};
-    let bar = |i: isize| hobj::<EeWonScrollbar>(c).map_or(0, |b| b.call(B::GetPart, i, 0, 0));
+    let bar = |i: isize| crate::registry::lookup_arc::<EeWonScrollbar>(c).map_or(0, |b| b.call(B::GetPart, i, 0, 0));
     let scroller = |s: S, a: isize| hobj::<EeWonScroller>(c).map_or(0, |x| x.call(s, a, 0, 0));
     match p {
         P::ComboList => crate::comboobj::game_part(c, crate::comboobj::PART_LIST_AREA).unwrap_or(0),
@@ -1343,7 +1343,7 @@ pub(crate) fn tab_op(
         T::IsScrollArea => isize::from(x != 0 && !find(x, G::Pane).is_null()),
         // `((Scrollbar*)comp)->SetScrollRect(new Button)` (R6 WON GUI round 51: Scrollbar has no view)
         T::NewScrollRect => {
-            let bar = hobj::<crate::barobj::EeWonScrollbar>(comp()?)?;
+            let bar = crate::registry::lookup_arc::<crate::barobj::EeWonScrollbar>(comp()?)?;
             bar.call(crate::barobj::EeWonBarCall::SetPart, 2, crate::compmade::new_button(), 0);
             0
         }

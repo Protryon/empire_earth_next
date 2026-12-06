@@ -735,6 +735,19 @@ impl Sh {
             None => self.host(EeWonShellHostOp::MsBtn, k as isize, a, b, c),
         }
     }
+    /// An `Arc`-registered Rust widget object's call on another component `p` (the registry's `kind`).
+    fn call_on_arc<T: CallObject + registry::Registered + Send + Sync>(
+        &self,
+        p: isize,
+        k: T::Call,
+        a: isize,
+        b: isize,
+    ) -> isize {
+        match registry::lookup_arc::<T>(p) {
+            Some(o) => o.call_obj(k, a, b),
+            None => self.host(EeWonShellHostOp::Call, p, ((T::KIND as isize) << 16) | T::code(k), a, b),
+        }
+    }
     /// A handle-table Rust widget object's call on another component `p` (the registry's `kind`).
     fn call_on_h<T: CallObject + crate::handles::Handled + registry::Registered>(
         &self,
@@ -771,7 +784,7 @@ impl Sh {
         self.call_on_h::<crate::scrollerobj::EeWonScroller>(p, k, a, b)
     }
     pub fn bar_on(&self, p: isize, k: crate::barobj::EeWonBarCall, a: isize, b: isize) -> isize {
-        self.call_on_h::<crate::barobj::EeWonScrollbar>(p, k, a, b)
+        self.call_on_arc::<crate::barobj::EeWonScrollbar>(p, k, a, b)
     }
     pub fn mhead_on(&self, p: isize, k: crate::multiobj::EeWonMHeadCall, a: isize, b: isize) -> isize {
         self.call_on_h::<crate::multiobj::EeWonMHead>(p, k, a, b)

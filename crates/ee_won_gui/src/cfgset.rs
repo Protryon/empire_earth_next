@@ -718,11 +718,18 @@ fn splitter(n: i32, f: &Frame<'_>) -> Option<Desc> {
 
 /// Makes one forward call on `component`'s object (none when the registry holds no object of its kind).
 fn exec(component: isize, c: &EeWonCfgSetCall) {
+    let a = c.args;
+    // SAFETY: `c.op` is a valid value of the call's enum (made from one in `describe`).
+    if c.fun == Fu::Bar {
+        if let Some(bar) = registry::lookup_arc::<crate::barobj::EeWonScrollbar>(component) {
+            bar.call(unsafe { std::mem::transmute::<u32, EeWonBarCall>(c.op) }, a[0], a[1], a[2]);
+        }
+        return;
+    }
     let obj = registry::find(component, c.fun.kind());
     if obj.is_null() {
         return;
     }
-    let a = c.args;
     // SAFETY: the object is the live one of the component's kind (the registry's); the op is the forward's, a
     // valid value of the call's enum (made from one in `describe`)
     unsafe {
@@ -754,9 +761,7 @@ fn exec(component: isize, c: &EeWonCfgSetCall) {
             Fu::MHead => {
                 crate::multiobj::ee_won_mhead_call(obj.cast(), tr::<u32, EeWonMHeadCall>(c.op), a[0], a[1], a[2]);
             }
-            Fu::Bar => {
-                crate::barobj::ee_won_bar_call(obj.cast(), tr::<u32, EeWonBarCall>(c.op), a[0], a[1], a[2]);
-            }
+            Fu::Bar => {}
             Fu::Tab => {
                 crate::tabobj::ee_won_tab_call(obj.cast(), tr::<u32, EeWonTabCall>(c.op), a[0], a[1]);
             }

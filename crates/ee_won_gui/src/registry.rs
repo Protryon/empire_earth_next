@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, Weak};
 
 /// A Rust widget object's kind (the module that made it).
 #[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum EeWonGuiKind {
     /// inputobj.rs `EeWonInput`
     Input = 1,
@@ -180,6 +180,43 @@ pub fn unregister_arc<T: Send + Sync + Registered>(widget: usize, obj: &Arc<T>) 
 pub fn lookup_arc<T: Send + Sync + Registered>(widget: isize) -> Option<Arc<T>> {
     let weak = maps().by_widget_arc.get(&(widget as usize, T::KIND))?.clone();
     weak.upgrade()?.downcast::<T>().ok()
+}
+
+/// Registers a typed `Arc`-backed widget object and pushes its game layer in `compkind`.
+pub(crate) fn register_widget<T: Send + Sync + Registered>(
+    widget: usize,
+    obj: &Arc<T>,
+    layer: Option<fn(isize, &T, crate::compobj::EeWonCompCall, [isize; 3], &mut bool) -> isize>,
+) {
+    if widget == 0 {
+        return;
+    }
+    register_arc(widget, obj);
+    if let Some(f) = layer {
+        crate::compkind::push_arc_game(widget as isize, obj, f);
+    }
+}
+
+/// Unregisters a typed `Arc`-backed widget object and pops its layer in `compkind`.
+pub(crate) fn unregister_widget<T: Send + Sync + Registered>(widget: usize, obj: &Arc<T>) {
+    if widget == 0 {
+        return;
+    }
+    unregister_arc(widget, obj);
+    crate::compkind::pop_arc_obj(widget as isize, obj);
+}
+
+/// Removes a dead (`strong_count == 0`) `by_widget_arc` entry for `(widget, T::KIND)` (safe to call from `Drop`).
+pub(crate) fn cleanup_dead<T: Registered>(widget: usize) {
+    if widget == 0 {
+        return;
+    }
+    let mut m = maps();
+    if let Some(cur) = m.by_widget_arc.get(&(widget, T::KIND)) {
+        if cur.strong_count() == 0 {
+            m.by_widget_arc.remove(&(widget, T::KIND));
+        }
+    }
 }
 
 /// `widget`'s object of `T`'s kind as a safe handle-table `Arc`.

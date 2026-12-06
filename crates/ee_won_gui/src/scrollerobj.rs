@@ -140,7 +140,7 @@ impl EeWonScroller {
             return None;
         }
         let p = self.op(Op::BarOf, c, 0, 0) as usize;
-        handles::lookup::<EeWonScrollbar>(p)
+        crate::barobj::from_id(p)
     }
     /// The `SmartPtr` assignment: the old object given back, then the new one held.
     fn assign(&self, slot: Slot, p: isize) {

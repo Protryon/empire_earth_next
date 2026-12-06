@@ -532,9 +532,8 @@ pub(crate) fn new_scrollbar_scroller() -> isize {
 fn new_scrollbar(vertical: bool) -> isize {
     let c = make(EeWonMadeClass::Scrollbar);
     container(c);
-    let b = crate::barobj::ee_won_bar_new(c as *mut c_void, None, vertical);
-    // SAFETY: the new component's tail
-    unsafe { (*(c as *mut Made)).tail[0] = b as isize };
+    let b = crate::barobj::BarRef::new(c as *mut c_void, None, vertical);
+    attach_widget(c, b.into_arc());
     c
 }
 
@@ -1452,6 +1451,29 @@ pub fn sub_of_arc<T: Send + Sync + 'static>(c: isize) -> Option<Arc<T>> {
     Arc::clone(&entry.obj).downcast::<T>().ok()
 }
 
+static WIDGET_ARCS: Mutex<Option<HashMap<(usize, crate::registry::EeWonGuiKind), Arc<dyn Any + Send + Sync>>>> =
+    Mutex::new(None);
+
+/// Attaches a typed `Arc`-backed widget object to component `c` (owned until [`detach_widget`]).
+pub(crate) fn attach_widget<T: Send + Sync + crate::registry::Registered>(c: isize, obj: Arc<T>) {
+    if c == 0 {
+        return;
+    }
+    let any_obj: Arc<dyn Any + Send + Sync> = obj;
+    let mut g = WIDGET_ARCS.lock().unwrap_or_else(|e| e.into_inner());
+    g.get_or_insert_with(HashMap::new).insert((c as usize, T::KIND), any_obj);
+}
+
+/// Detaches and returns the typed `Arc`-backed widget object of kind `T` from component `c`.
+pub(crate) fn detach_widget<T: Send + Sync + crate::registry::Registered>(c: isize) -> Option<Arc<T>> {
+    if c == 0 {
+        return None;
+    }
+    let mut g = WIDGET_ARCS.lock().unwrap_or_else(|e| e.into_inner());
+    let obj = g.as_mut()?.remove(&(c as usize, T::KIND))?;
+    obj.downcast::<T>().ok()
+}
+
 /// Gives the Rust-made container or dialog `c` its subclass object `obj`, which `free` frees when the component goes
 /// (before the component's own class: the C++ subclass's destructor ran before its base's). False for another
 /// component.
@@ -1693,7 +1715,11 @@ pub(crate) unsafe fn free(p: *mut c_void) {
                 crate::gamewin::rf(std::mem::take(&mut m.tail[0]), false);
             }
         }
-        M::Scrollbar => crate::barobj::ee_won_bar_free(m.tail[0] as *mut crate::barobj::EeWonScrollbar),
+        M::Scrollbar => {
+            if let Some(b) = detach_widget::<crate::barobj::EeWonScrollbar>(p as isize) {
+                crate::registry::unregister_widget(p as usize, &b);
+            }
+        }
         M::Scroller => crate::scrollerobj::ee_won_scroller_free(m.tail[0] as *mut crate::scrollerobj::EeWonScroller),
         // its item given back
         M::Tip if m.tail[1] != 0 => {

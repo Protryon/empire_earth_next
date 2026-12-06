@@ -312,7 +312,7 @@ pub(crate) fn fwd_op(comp: isize, op: Op, a: isize, b: isize, c: isize) -> Optio
         Op::ButtonSetCheck => z(btn(a)?.call(B::SetCheck, on(b), 0, 0)),
         Op::ButtonIsChecked => on(btn(a)?.call(B::GetField, BF::Flags as isize, 0, 0) & 4),
         // the scroll areas and scrollers
-        Op::BarOf => crate::registry::find(a, Kind::Bar) as isize,
+        Op::BarOf => crate::registry::lookup_arc::<crate::barobj::EeWonScrollbar>(a).map_or(0, |b| b.id() as isize),
         Op::AreaGet => pane(a)?.call(P::GetField, b, 0, 0) as i32 as isize,
         Op::AreaSet => z(pane(a)?.call(P::SetField, b, c as i32 as isize, 0)),
         Op::AreaSetScroller => z(pane(a)?.call(P::SetScroller, comp, 0, 0)),

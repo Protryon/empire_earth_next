@@ -210,7 +210,7 @@ macro_rules! comp_layer_safe {
 
 // ---- the widget families' layers (R6 WON GUI round 45: their C++ forwards of Component's and Container's calls
 // went); each is pushed when the family's object registers (registry.rs) and popped when it unregisters
-use crate::barobj::{ee_won_bar_call, EeWonBarCall as Bar, EeWonScrollbar};
+use crate::barobj::{EeWonBarCall as Bar, EeWonScrollbar};
 use crate::btnobj::{ee_won_btn_call, EeWonBtnCall as Btn, EeWonButton};
 use crate::comboobj::{ee_won_combo_call, EeWonComboBox, EeWonComboCall as Combo};
 use crate::dialogobj::{dlg_call, EeWonDialog, EeWonDlgCall as Dlg};
@@ -288,7 +288,21 @@ comp_layer_safe!(text_layer, EeWonText, |o, v, a, b, c| ee_won_text_call(crate::
     TimerEvent => Text::TimerEvent, KeyChar => Text::KeyChar, KeyDown => Text::KeyDown,
     NotifyRootVisibility => Text::NotifyRootVisibility,
 });
-comp_layer_safe!(bar_layer, EeWonScrollbar, |o, v, a, b, c| ee_won_bar_call(o, v, a, b, c), {
+macro_rules! comp_layer_arc {
+    ($name:ident, $ty:ty, $call:expr, { $($k:ident => $v:expr),* $(,)? }) => {
+        pub(crate) fn $name(_me: isize, o: &$ty, k: EeWonCompCall, args: [isize; 3], done: &mut bool) -> isize {
+            match k {
+                $(EeWonCompCall::$k => ($call)(o, $v, args[0], args[1], args[2]),)*
+                _ => {
+                    *done = false;
+                    0
+                }
+            }
+        }
+    };
+}
+
+comp_layer_arc!(bar_layer, EeWonScrollbar, |o: &EeWonScrollbar, v, a, b, c| o.call(v, a, b, c), {
     SizeChanged => Bar::SizeChanged, MouseDown => Bar::MouseDown, MouseDrag => Bar::MouseDrag,
     AddedToParent => Bar::AddedToParent, HandleEvent => Bar::HandleEvent, SetEnabled => Bar::SetEnabled,
 });
@@ -331,7 +345,6 @@ pub(crate) fn layer_of(kind: crate::registry::EeWonGuiKind) -> EeWonLayerFn {
         G::Menu => menu_layer,
         G::Dialog => dlg_layer,
         G::Text => text_layer,
-        G::Bar => bar_layer,
         G::Scroller => scroller_layer,
         G::Splitter => split_layer,
         G::MHead => mhead_layer,

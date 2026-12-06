@@ -22,7 +22,6 @@ use crate::compobj::EeWonCompCall as Cc;
 use crate::guistring::compare_no_case;
 use crate::handles::StateCell;
 use crate::multiobj::EeWonMHeadCall as Mh;
-use crate::registry::EeWonGuiKind;
 use crate::scrollerobj::EeWonScrollerCall as Sc;
 use crate::shell::{
     EeWonShellBaseNew as N, EeWonShellComboPart as Cp, EeWonShellHostFn, EeWonShellHostOp as H, EeWonShellKind as K,
@@ -366,7 +365,8 @@ impl EeWonSkin {
         let sh = &self.sh;
         let bar = sh.host(H::New, K::WonScrollbar as isize, vertical as isize, 0, 0);
         let from = self.slot_at(EeWonSkinSlot::Scrollbar0, vertical as isize);
-        sh.bar_on(bar, Bar::CopyAttributes, sh.obj_of::<EeWonScrollbar>(from, EeWonGuiKind::Bar), 0);
+        let from_id = crate::registry::lookup_arc::<EeWonScrollbar>(from).map_or(0, |b| b.id() as isize);
+        sh.bar_on(bar, Bar::CopyAttributes, from_id, 0);
         sh.bar_on(bar, Bar::SetPart, 3, self.get_scroll_thumb(vertical));
         sh.bar_on(bar, Bar::SetPart, 2, self.get_scroll_gutter(vertical));
         if vertical {
