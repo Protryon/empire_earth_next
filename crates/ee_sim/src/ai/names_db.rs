@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, OnceLock};
 
 use super::names::Names;
-use crate::world::view::{ClassView, WorldRead};
+use crate::world::view::ClassView;
 
 /// The two tables: 0 dbobjects (the classes), 1 dbtechtree (the techs).
 const TABLES: [(&[u8], &[u8]); 2] = [(b"dbobjects", b"dbobjects_"), (b"dbtechtree", b"dbtechtree_")];
@@ -57,13 +57,13 @@ pub fn class_by_name(name: &[u8]) -> i64 {
     if class < 0 {
         return -1;
     }
-    // SAFETY: the unit classes are the database's, live while the computer players run
-    let t = unsafe { WorldRead::begin() };
-    if (class as u64) < ClassView::count(&t) as u64 && ClassView::by_index(&t, class as usize).is_some() {
-        class
-    } else {
-        -1
-    }
+    crate::ai::ai_world_read(|t| {
+        if (class as u64) < ClassView::count(t) as u64 && ClassView::by_index(t, class as usize).is_some() {
+            class
+        } else {
+            -1
+        }
+    })
 }
 
 /// `EECPNextTechByName`: the tech of a data id, -1 for none.

@@ -144,12 +144,16 @@ impl EeCpPlaceScope {
     }
 }
 
+fn current_thread_id() -> u32 {
+    // SAFETY: the platform's thread id
+    unsafe { PlatCurrentThreadId() }
+}
+
 /// Opens a scope of `method` for the computer player `player` (0: none), CPEV when `events`.
 /// `None` when it does not record; close it with [`scope_end`] and the same `events` either way.
 pub fn scope_begin(player: u64, method: u32, events: bool) -> Option<EeCpPlaceScope> {
     let active = capture_record::active();
-    // SAFETY: the platform's thread id
-    let thread = if events && active { unsafe { PlatCurrentThreadId() } } else { 0 };
+    let thread = if events && active { current_thread_id() } else { 0 };
     if !enter(events, active, thread) {
         return None;
     }
@@ -193,8 +197,7 @@ impl EeCpPlaceScope {
 /// capture is on.
 pub fn ee_cp_capture_thread() {
     if EVENT_THREAD.load(Ordering::Relaxed) == 0 && capture_record::active() {
-        // SAFETY: the platform's thread id
-        EVENT_THREAD.store(unsafe { PlatCurrentThreadId() }, Ordering::Relaxed);
+        EVENT_THREAD.store(current_thread_id(), Ordering::Relaxed);
     }
 }
 

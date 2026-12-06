@@ -58,9 +58,7 @@ fn cpp(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_void) -> i6
 
 /// The computer player's id (`me` its `EEPlayer*`; 0: none).
 fn me_id(me: *mut c_void) -> u64 {
-    let t = unsafe { WorldRead::begin() };
-    // SAFETY: the host's live computer player
-    unsafe { crate::world::PlayerView::of(&t, me as u64) }.map_or(0, |p| p.id() as u64)
+    crate::ai::ai_world_read(|t| crate::ai::player_view(t, me).map_or(0, |p| p.id() as u64))
 }
 
 fn record() -> Option<&'static EeAStarCmRecord> {
@@ -221,7 +219,7 @@ unsafe fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
 }
 
 /// ai.tuning's values beyond the computer player's record.
-unsafe fn tuning(me: *mut c_void, t: &mut EeAiUnitsTuning) {
+fn tuning(me: *mut c_void, t: &mut EeAiUnitsTuning) {
     let q = |op: i32, a: i64| cpp(op, me, a, 0, 0, std::ptr::null_mut());
     t.deathmatch = crate::cp::player_game::is_deathmatch();
     let options = crate::world::view::world_options(false);
@@ -294,24 +292,24 @@ unsafe fn tuning(me: *mut c_void, t: &mut EeAiUnitsTuning) {
 }
 
 /// An area's random point (`GetTileSet().GetRandomPoint(URandom(seed))`); false for an empty area.
-///
-/// # Safety
-/// `area` a live area.
-unsafe fn random_point(area: u64, seed: i64) -> Option<(i32, i32)> {
-    let tiles = crate::astar::cm_io::area_tiles(area);
-    if ee_base::sparse::ee_sparse_size(tiles) == 0 {
-        return None;
-    }
+fn random_point(area: u64, seed: i64) -> Option<(i32, i32)> {
     extern "C" fn generate(r: *mut c_void) -> f32 {
         // SAFETY: the generator below
         unsafe { (*r.cast::<ee_base::random::URandom>()).generate() }
     }
     let mut random = ee_base::random::URandom::new(seed as u32);
-    let p = ee_base::sparse::ee_sparse_random_point(tiles, generate, std::ptr::from_mut(&mut random).cast());
+    // SAFETY: `area` is a live area on the simulation thread.
+    let p = unsafe {
+        let tiles = crate::astar::cm_io::area_tiles(area);
+        if ee_base::sparse::ee_sparse_size(tiles) == 0 {
+            return None;
+        }
+        ee_base::sparse::ee_sparse_random_point(tiles, generate, std::ptr::from_mut(&mut random).cast())
+    };
     Some((p.x as i32, p.y as i32))
 }
 
-unsafe fn area_point(area: u64, seed: i64, out: &mut EeAiUnitsArea) -> i64 {
+fn area_point(area: u64, seed: i64, out: &mut EeAiUnitsArea) -> i64 {
     match random_point(area, seed) {
         Some((x, y)) => {
             out.x = x;
@@ -332,7 +330,7 @@ fn distance2(a: crate::astar::hull::EeHullPoint, x: i32, y: i32) -> i32 {
 }
 
 /// `EECPUnitsPickOf`: the pick of the found areas, its random point.
-unsafe fn pick_of(found: &[u64], p: &mut EeAiUnitsAreaPick) {
+fn pick_of(found: &[u64], p: &mut EeAiUnitsAreaPick) {
     p.found = found.len() as i32;
     if found.is_empty() {
         return;
@@ -482,10 +480,9 @@ fn gate_side(me: *mut c_void, x: i32, y: i32) -> i64 {
         units.iter().copied().find(|&u| cpp(EE_AI_UNITS_HOST_GATE_WALL, me, u as i64, 0, 0, std::ptr::null_mut()) != 0);
     let Some(wall) = wall else { return 0 };
     let Some(uid) = crate::ai::unit_id_of(wall) else { return 0 };
-    // SAFETY: simulation thread world read
-    let w = unsafe { WorldRead::begin() };
-    let wall_type = UnitView::of_id(&w, uid).and_then(|v| v.class()).map_or(0, |c| c.unit_type()) as i64;
-    drop(w);
+    let wall_type = crate::ai::ai_world_read(|w| {
+        UnitView::of_id(w, uid).and_then(|v| v.class()).map_or(0, |c| c.unit_type()) as i64
+    });
     for side in 1..=4 {
         if cpp(EE_AI_UNITS_HOST_GATE_FITS, me, wall as i64, side, wall_type, std::ptr::null_mut()) != 0 {
             return side;

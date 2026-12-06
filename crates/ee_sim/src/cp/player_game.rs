@@ -174,8 +174,7 @@ struct Cp {
 
 impl Cp {
     fn of(player: u64) -> Cp {
-        // SAFETY: the C++ callers hand a live computer player
-        Cp { ctx: unsafe { ctx_of(player) } }
+        Cp { ctx: ctx_of(player) }
     }
     fn q(&self, op: i32, a: u64, b: u64, v: &[i64]) -> i64 {
         let mut io = io();
@@ -198,8 +197,7 @@ impl Cp {
         ptr_mut(self.ctx.player)
     }
     fn player(&self) -> &crate::world::player::Player {
-        // SAFETY: `self.ctx.player` is a live `Player`
-        unsafe { &*ptr_const::<crate::world::player::Player>(self.ctx.player) }
+        self.player_mut()
     }
     #[allow(clippy::mut_from_ref)]
     fn player_mut(&self) -> &mut crate::world::player::Player {
@@ -266,23 +264,13 @@ impl Cp {
     }
     /// `EECPUnitsReflexOn(player, name)`
     fn reflex_on(&self, name: &CStr) -> bool {
-        let s = self.units_state();
-        if s.is_null() {
-            return name != c"held";
-        }
-        // SAFETY: live objects (the caller's)
-        unsafe { crate::ai::units_bind::reflex_on(s, name) }
+        crate::ai::units_bind::reflex_on(self.me_ptr(), name)
     }
     /// `EECPUnitsHolds(player, unit)` (`uid` the resolved unit id).
     fn holds_id(&self, uid: Option<crate::ids::UnitId>) -> bool {
-        let s = self.units_state();
         let Some(uid) = uid else { return false };
-        if s.is_null() {
-            return false;
-        }
         let id = unit_view_id(uid, |u| u.id()).unwrap_or(0);
-        // SAFETY: live objects (the caller's)
-        unsafe { crate::ai::units_bind::holds_id(s, id as i32) }
+        crate::ai::units_bind::holds_id(self.me_ptr(), id as i32)
     }
     /// `EECPUnitsHolds(player, unit)` (`unit` the complex unit; 0: none)
     fn holds(&self, unit: u64) -> bool {
@@ -303,28 +291,26 @@ impl Cp {
 }
 
 /// The context `EECPPlaceContext` builds, from the player's layout.
-///
-/// # Safety
-/// `player` is a live `EEComputerPlayer`'s `EEPlayer*`.
-pub unsafe fn ctx_of(player: u64) -> EeCpPlaceCtx {
-    // SAFETY: the caller's contract (its `EECPPlacement` is the record `EeCpPlacementObj`: EEWorldLayout.cpp checks
-    // it); the layout's offsets are the build's
-    let p = &mut *ptr_mut::<crate::world::player::Player>(player);
-    let player_id = p.raw_id();
-    let cp_state = p.computer_mut().expect("ee_sim::cp: player is not a computer player");
-    let placement = cp_state.objects.mPlacement.cast::<super::placement::EeCpPlacementObj>();
-    let (town, rust) = if placement.is_null() {
-        (std::ptr::null_mut(), std::ptr::null_mut())
-    } else {
-        (std::ptr::addr_of_mut!((*placement).town).cast::<i32>(), (*placement).rust)
-    };
-    EeCpPlaceCtx {
-        player,
-        player_id,
-        fields: std::ptr::from_mut(&mut cp_state.fields),
-        town,
-        placement: rust,
-        capture: u8::from(capture_record::active()),
+pub fn ctx_of(player: u64) -> EeCpPlaceCtx {
+    // SAFETY: `player` is a live computer `Player` on the simulation thread; `mPlacement` is `EeCpPlacementObj`.
+    unsafe {
+        let p = &mut *ptr_mut::<crate::world::player::Player>(player);
+        let player_id = p.raw_id();
+        let cp_state = p.computer_mut().expect("ee_sim::cp: player is not a computer player");
+        let placement = cp_state.objects.mPlacement.cast::<super::placement::EeCpPlacementObj>();
+        let (town, rust) = if placement.is_null() {
+            (std::ptr::null_mut(), std::ptr::null_mut())
+        } else {
+            (std::ptr::addr_of_mut!((*placement).town).cast::<i32>(), (*placement).rust)
+        };
+        EeCpPlaceCtx {
+            player,
+            player_id,
+            fields: std::ptr::from_mut(&mut cp_state.fields),
+            town,
+            placement: rust,
+            capture: u8::from(capture_record::active()),
+        }
     }
 }
 
@@ -441,18 +427,15 @@ pub fn ee_cp_pl_init(player: u64) {
 pub unsafe fn ee_cp_pl_destroy(player: u64) {
     let cp = Cp::of(player);
     pg::lists_free(&cp.ctx);
-    placement_delete(player);
-    // the next engine's state and the per-unit state (EECPNextDeleteState, EECPUnitsDelete)
-    let p = &mut *ptr_mut::<crate::world::player::Player>(player);
-    if let Some(c) = p.computer_mut() {
-        crate::ai::next_game::ee_ai_next_state_free(
-            std::mem::replace(&mut c.objects.mNextState, std::ptr::null_mut()).cast(),
-        );
-        crate::ai::units_bind::ee_ai_units_state_free(std::mem::replace(
-            &mut c.objects.mUnitsState,
-            std::ptr::null_mut(),
-        ));
+    let at = cp.cp_objects().mPlacement;
+    if !at.is_null() {
+        let object = Box::from_raw(at.cast::<super::placement::EeCpPlacementObj>());
+        pg::placement_free(object.rust);
     }
+    // the next engine's state and the per-unit state (EECPNextDeleteState, EECPUnitsDelete)
+    crate::ai::units_bind::free_state(cp.me_ptr());
+    crate::ai::next_game::free_next_state(cp.me_ptr());
+    let p = &mut *ptr_mut::<crate::world::player::Player>(player);
     // Drop the owned ComputerPlayer state on this Player
     p.computer = None;
 }
@@ -540,10 +523,7 @@ pub fn ee_cp_pl_add_resource(player: u64, index: i32, amount: i32) {
     if cp.trace_on() {
         crate::ai::next_game::trace::ee_ai_trace_income(cp.ctx.player_id as u32, index, amount);
     }
-    let s = cp.next_state();
-    if !s.is_null() {
-        crate::ai::next_game::next_income(s, index - ops::RESOURCE_FOOD, amount);
-    }
+    crate::ai::next_game::next_income(cp.me_ptr(), index - ops::RESOURCE_FOOD, amount);
 }
 
 /// `TakeResource`: positive amounts only.
@@ -690,11 +670,9 @@ pub fn ee_cp_pl_can_produce(
 // ---------------------------------------------------------------------------------------------------------------
 // The units' events
 
-fn on_unit(cp: &Cp, kind: i32, unit: u64) {
-    let s = cp.units_state();
-    if !s.is_null() && unit != 0 {
-        // SAFETY: the player's live units state; a live unit
-        unsafe { crate::ai::units_bind::ee_ai_units_on_unit(s, kind, unit) };
+fn on_unit(cp: &Cp, ev_kind: i32, unit: u64) {
+    if unit != 0 {
+        crate::ai::units_bind::on_unit(cp.me_ptr(), ev_kind, unit);
     }
 }
 
@@ -746,25 +724,21 @@ pub fn ee_cp_pl_unit_taken(player: u64, unit: u64, swapped: bool) {
     let s = cp.scope(cpev::UNIT_TAKEN);
     s.u(unit).i(swapped as i64);
     pk::own_unit(player, 2, unit, swapped);
-    let units = cp.units_state();
-    if !units.is_null() && unit != 0 && !swapped {
-        // SAFETY: the player's live units state; a live unit
-        unsafe { crate::ai::units_bind::ee_ai_units_on_taken(units, cp.me_ptr(), unit) };
+    if unit != 0 && !swapped {
+        crate::ai::units_bind::on_taken(cp.me_ptr(), unit);
     }
     let trace = cp.trace_on();
     if trace && !swapped {
-        // SAFETY: as above
-        unsafe { crate::ai::next_game::trace::ee_ai_trace_unit_lost(cp.me_ptr(), unit) };
+        crate::ai::next_game::trace::ee_ai_trace_unit_lost(cp.me_ptr(), unit);
     }
     let next = cp.next_state();
     if trace && !swapped && !next.is_null() {
-        // SAFETY: as above
-        unsafe { crate::ai::next_game::ee_ai_next_trace_death(cp.me_ptr(), unit) };
+        crate::ai::next_game::ee_ai_next_trace_death(cp.me_ptr(), unit);
     }
     let uid = crate::cp::unit_id_of(unit);
-    if !next.is_null() && !swapped {
+    if !swapped {
         if let Some(unit_type) = uid.and_then(|id| class_of_id(id, |c| c.unit_type())) {
-            crate::ai::next_game::next_event_add(next, ops::NEXT_EVENT_UNIT_LOST, unit_type as i32, 1);
+            crate::ai::next_game::next_event_add(cp.me_ptr(), ops::NEXT_EVENT_UNIT_LOST, unit_type as i32, 1);
         }
     }
     if uid.is_some_and(land_building_id) {
@@ -806,7 +780,7 @@ pub unsafe fn ee_cp_pl_units_swapped(player: u64, swaps: *const EeCpUnitSwap, co
                 }
                 let unit_type = new.class().map_or(0, |c| c.unit_type());
                 crate::ai::units_bind::on_swap(
-                    units,
+                    cp.me_ptr(),
                     old.id() as i32,
                     new.id() as i32,
                     new_owner == player,
@@ -815,7 +789,7 @@ pub unsafe fn ee_cp_pl_units_swapped(player: u64, swaps: *const EeCpUnitSwap, co
                 );
             }
         });
-        crate::ai::units_bind::forward_expire(units, now);
+        crate::ai::units_bind::forward_expire(cp.me_ptr(), now);
     }
     for w in swaps {
         let class = class_of(w.new, |c| c.handle()).unwrap_or(0);
@@ -849,11 +823,9 @@ pub fn ee_cp_pl_flare(player: u64, from: u64, x: i32, y: i32) {
     if cp.observer() {
         return;
     }
-    let s = cp.units_state();
-    if !s.is_null() {
+    if !cp.units_state().is_null() {
         let id = with_player_view(from, |p| p.id()).unwrap_or(0) as i32;
-        // SAFETY: the player's live units state
-        unsafe { crate::ai::units_bind::ee_ai_units_on_player(s, 10, id, x, y) };
+        crate::ai::units_bind::on_flare(cp.me_ptr(), id, (x, y));
     }
 }
 
@@ -870,10 +842,8 @@ pub fn ee_cp_pl_damage_taken(player: u64, attacker: i32, amount: i32, unit: u64)
     let category = uid.and_then(|id| class_of_id(id, |c| c.category())).unwrap_or(0) as u32;
     pk::own_damage_taken(player, attacker, amount);
     cp.fields().mLastDamagedTime = cp.now() as _;
-    let units = cp.units_state();
-    if !units.is_null() && unit != 0 {
-        // SAFETY: the player's live units state; a live unit
-        unsafe { crate::ai::units_bind::ee_ai_units_on_damage(units, ptr_mut(player), attacker, amount, unit) };
+    if unit != 0 {
+        crate::ai::units_bind::on_damage(cp.me_ptr(), attacker, amount, unit);
     }
     let building = uid.is_some_and(land_building_id);
     if building {
@@ -899,14 +869,12 @@ pub fn ee_cp_pl_damage_taken(player: u64, attacker: i32, amount: i32, unit: u64)
         && enemy().is_some()
     {
         let last = unit_view(complex, |u| u.last_attacker_handle()).unwrap_or(0);
-        // SAFETY: the live units
-        unsafe { crate::ai::next_game::reflex::ee_ai_next_naval_flee(cp.me_ptr(), unit, last) };
+        crate::ai::next_game::reflex::ee_ai_next_naval_flee(cp.me_ptr(), unit, last);
     }
     if category == ops::CATEGORY_NAVAL_CITIZEN || category == ops::CATEGORY_LAND_CITIZEN {
         cp.fields().mCitizenDamaged = true;
         if !cp.next_state().is_null() && cp.trace_on() {
-            // SAFETY: as above
-            unsafe { crate::ai::next_game::ee_ai_next_trace_hit(cp.me_ptr(), attacker, unit) };
+            crate::ai::next_game::ee_ai_next_trace_hit(cp.me_ptr(), attacker, unit);
         }
         if attacker > 0
             && category == ops::CATEGORY_LAND_CITIZEN
@@ -917,17 +885,13 @@ pub fn ee_cp_pl_damage_taken(player: u64, attacker: i32, amount: i32, unit: u64)
             && cp.reflex_on(c"danger")
             && (!cp.holds(complex) || cp.reflex_on(c"held"))
         {
-            // SAFETY: as above
-            unsafe { crate::ai::next_game::reflex::ee_ai_next_note_danger(ptr_mut(player), unit, attacker as u32) };
+            crate::ai::next_game::reflex::ee_ai_next_note_danger(ptr_mut(player), unit, attacker as u32);
         }
     }
 }
 
 /// `SetActive`: turning on hands the player's units to the placement.
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`].
-pub unsafe fn ee_cp_pl_set_active(player: u64, active: bool) {
+pub fn ee_cp_pl_set_active(player: u64, active: bool) {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::SET_ACTIVE);
     s.i(active as i64);
@@ -988,8 +952,7 @@ pub fn ee_cp_pl_pay(player: u64, tech: u64, unit_type: i32, fraction: f32) {
     let kind = ops::pay_kind(epoch, facts);
     let id = cp.ctx.player_id as u32;
     if id < 64 && (0..=7).contains(&kind) && cp.experiment("spending") {
-        // SAFETY: five costs
-        unsafe { crate::ai::next_game::trace::ee_ai_trace_spend(id, kind, cost.as_ptr()) };
+        crate::ai::next_game::trace::trace_spend(id, kind, &cost);
     }
 }
 
@@ -1259,7 +1222,7 @@ fn trace_start(cp: &Cp) {
     let sees_all = if sees_all { " sees_all=1" } else { "" };
     let fills = if fills { " fills_garrison=1" } else { "" };
     // SAFETY: Rust's static experiment text
-    let exp = unsafe { std::ffi::CStr::from_ptr(crate::ai::personality::ee_ai_experiment_names(id)) };
+    let exp = crate::ai::personality::experiment_names(id);
     let mut text = format!(
         "difficulty={difficulty} personality={} cheats={} cheating={cheating} cost100={cost100} extra={extra} aggression={aggression} demand={} exp={} engine=",
         String::from_utf8_lossy(&crate::ai::personality::rule(id).id),
@@ -1295,8 +1258,7 @@ fn next_update(cp: &Cp, time: u32) {
         work_out_population(cp);
         cp.fields().mNextPopulationTime = time.wrapping_add(60000) as _;
     }
-    // SAFETY: the live computer player
-    unsafe { crate::ai::next_game::ee_ai_next_update(cp.me_ptr(), time) };
+    crate::ai::next_game::ee_ai_next_update(cp.me_ptr(), time);
 }
 
 /// `Update`: the start at the first call (the script, the reveal cheat, the trace line, the island timer, the
@@ -1310,8 +1272,7 @@ pub fn ee_cp_pl_update(player: u64, time: u32) {
     pc::ee_cp_capture_thread();
     if !cp.fields().mIsStarted {
         if !cp.observer() {
-            // SAFETY: the live computer player
-            unsafe { crate::ai::next_game::ee_ai_next_prepare(cp.me_ptr()) };
+            crate::ai::next_game::ee_ai_next_prepare(cp.me_ptr());
         }
         if cp.cheat_on(ops::CHEAT_REVEAL) {
             cp.q(EE_CP_PLAYER_EXPLORE_UNSEEN, 0, 0, &[]);
@@ -1475,18 +1436,6 @@ fn placement_new(player: u64) {
         .expect("ee_sim::cp: player is not a computer player")
         .objects
         .mPlacement = Box::into_raw(object).cast();
-}
-
-/// `delete mPlacement` (the slot keeps the pointer, as the C++ did).
-///
-/// # Safety
-/// `player`'s placement was made by [`placement_new`] and is not used again.
-unsafe fn placement_delete(player: u64) {
-    let at = Cp::of(player).cp_objects().mPlacement;
-    if !at.is_null() {
-        let object = Box::from_raw(at.cast::<super::placement::EeCpPlacementObj>());
-        pg::placement_free(object.rust);
-    }
 }
 
 /// `EECPPlacement::Load` and `Save`: the town centre tile (U2DPoint's own: x, then y while the result is 0; 4 when

@@ -26,16 +26,15 @@ fn schedule() -> std::sync::MutexGuard<'static, Schedule> {
 
 /// `CollectComputerPlayers` (after a game is set up): the players' computer players in slot order.
 pub fn ee_ai_collect_computer_players() {
-    let players: Vec<u64> = {
-        let t = unsafe { WorldRead::begin() };
-        WorldView::global(&t).map_or(Vec::new(), |w| {
+    let players: Vec<u64> = crate::ai::ai_world_read(|t| {
+        WorldView::global(t).map_or(Vec::new(), |w| {
             (0..w.num_players())
                 .filter_map(|i| w.player(i as usize))
                 .map(|p| computer(&p))
                 .filter(|&c| c != 0)
                 .collect()
         })
-    };
+    });
     let mut s = schedule();
     if !players.is_empty() {
         s.interval = 1000 / players.len() as u32;
@@ -61,8 +60,7 @@ pub unsafe fn ee_ai_update() {
     if crate::ai::personality::trace_hash_on() && count > 0 {
         trace::ee_ai_trace_hash(time);
     }
-    // SAFETY: the caller's contract
-    unsafe { ee_ai_next_micro_tick(time) };
+    ee_ai_next_micro_tick(time);
     let (player, ready) = {
         let s = schedule();
         let ready = time >= s.next_time && !s.players.is_empty();
@@ -71,8 +69,7 @@ pub unsafe fn ee_ai_update() {
     if !ready {
         return;
     }
-    // SAFETY: a collected computer player (an `EEPlayer*` too)
-    let active = player != 0 && unsafe { (*crate::cp::player_game::ctx_of(player).fields).mActive };
+    let active = player != 0 && (*crate::cp::player_game::ctx_of(player).fields).mActive;
     if active {
         let me = std::ptr::with_exposed_provenance_mut::<c_void>(player as usize);
         if trace_on() {
@@ -99,11 +96,8 @@ pub unsafe fn ee_ai_update() {
 /// `next_player` and `next_time` are writable.
 pub unsafe fn ee_ai_schedule_get(next_player: *mut i64, next_time: *mut i64) -> i64 {
     let s = schedule();
-    // SAFETY: the caller's contract
-    unsafe {
-        *next_player = s.next_player as i64;
-        *next_time = s.next_time as i64;
-    }
+    *next_player = s.next_player as i64;
+    *next_time = s.next_time as i64;
     s.players.len() as i64
 }
 

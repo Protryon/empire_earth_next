@@ -202,14 +202,26 @@ pub unsafe fn ee_cp_place_push(list: *mut c_void, a: i64, b: i64) {
     (*list.cast::<Vec<[i64; 2]>>()).push([a, b])
 }
 
-struct Game {
-    ctx: *const EeCpPlaceCtx,
+struct Game<'a> {
+    ctx: &'a EeCpPlaceCtx,
 }
 
-impl Game {
+impl<'a> Game<'a> {
     fn ctx(&self) -> &EeCpPlaceCtx {
-        // SAFETY: the C++ caller's context lives for the call
-        unsafe { &*self.ctx }
+        self.ctx
+    }
+    fn town_slot(&self, set: Option<Tile>) -> Tile {
+        let p = self.ctx().town;
+        // SAFETY: the placement's U2DPoint<long> (every caller of a town read/write has a placement)
+        unsafe {
+            if let Some(t) = set {
+                *p = t[0] as i32;
+                *p.add(1) = t[1] as i32;
+                t
+            } else {
+                [*p as i32, *p.add(1) as i32]
+            }
+        }
     }
     fn io() -> EeCpPlaceIo {
         EeCpPlaceIo {
@@ -266,7 +278,7 @@ fn xy(t: Tile) -> [i64; 2] {
     [t[0] as i64, t[1] as i64]
 }
 
-impl PlaceHost for Game {
+impl PlaceHost for Game<'_> {
     fn player_id(&mut self) -> u32 {
         self.ctx().player_id
     }
@@ -283,17 +295,10 @@ impl PlaceHost for Game {
         self.ctx().record().mTowerSpacing
     }
     fn town(&mut self) -> Tile {
-        let p = self.ctx().town;
-        // SAFETY: the placement's U2DPoint<long> (every caller of a town read has a placement)
-        unsafe { [*p as i32, *p.add(1) as i32] }
+        self.town_slot(None)
     }
     fn set_town(&mut self, t: Tile) {
-        let p = self.ctx().town;
-        // SAFETY: as above
-        unsafe {
-            *p = t[0] as i32;
-            *p.add(1) = t[1] as i32;
-        }
+        self.town_slot(Some(t));
     }
     fn passability(&mut self) -> i32 {
         self.q(EE_CP_PLACE_PASSABILITY, 0, &[]) as i32
@@ -620,7 +625,7 @@ impl PlaceHost for Game {
     }
 }
 
-impl PlayerHost for Game {
+impl PlayerHost for Game<'_> {
     fn fields(&mut self) -> *mut EeCpFields {
         self.ctx().fields
     }
@@ -759,9 +764,7 @@ impl PlayerHost for Game {
 }
 
 fn world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
-    // SAFETY: simulation thread world read
-    let t = unsafe { crate::world::WorldRead::begin() };
-    f(&t)
+    crate::cp::cp_world_read(f)
 }
 
 fn unit_view<R>(unit: u64, f: impl FnOnce(crate::world::UnitView<'_>) -> R) -> Option<R> {
@@ -782,12 +785,12 @@ fn with_scope(scope: u64, f: impl FnOnce(&mut pc::EeCpPlaceScope)) {
 }
 
 /// The host over a call's context, and the placement's own data (None: no placement).
-fn game(ctx: &EeCpPlaceCtx) -> Game {
+fn game(ctx: &EeCpPlaceCtx) -> Game<'_> {
     Game { ctx }
 }
 
 /// Runs `f` with the host over `ctx` and its placement state (None when null).
-fn with_state<R>(ctx: &EeCpPlaceCtx, f: impl FnOnce(&mut Game, Option<&mut EeCpPlacement>) -> R) -> R {
+fn with_state<R>(ctx: &EeCpPlaceCtx, f: impl FnOnce(&mut Game<'_>, Option<&mut EeCpPlacement>) -> R) -> R {
     let mut h = game(ctx);
     // SAFETY: ctx's placement is live (or null) and not otherwise borrowed during the call.
     let s = unsafe { ctx.placement.as_mut() };

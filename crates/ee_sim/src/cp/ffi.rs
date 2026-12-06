@@ -21,8 +21,7 @@ pub fn ee_cp_influence_new(map_size: u32, region_size: i32, players: u32) -> *mu
 /// `t` is null or a table of [`ee_cp_influence_new`], not used after.
 pub unsafe fn ee_cp_influence_free(t: *mut EeCpInfluence) {
     if !t.is_null() {
-        // SAFETY: the caller's contract
-        drop(unsafe { Box::from_raw(t) });
+        drop(Box::from_raw(t));
     }
 }
 
@@ -31,8 +30,7 @@ pub unsafe fn ee_cp_influence_free(t: *mut EeCpInfluence) {
 /// # Safety
 /// `t` is a live table; `unit` a live unit's handle (its `EEUnit*`) while the caller holds the world.
 pub unsafe fn ee_cp_influence_unit(t: *mut EeCpInfluence, add: bool, unit: u64, x: i32, y: i32) {
-    // SAFETY: the caller's contract
-    let (t, read) = unsafe { (&mut *t, influence::unit_influence(unit)) };
+    let (t, read) = (&mut *t, influence::unit_influence(unit));
     if let Some((player, value)) = read {
         if add {
             t.add(player, value, x, y);
@@ -56,8 +54,7 @@ pub unsafe fn influence_enemies(
     with_first: bool,
     sum: bool,
 ) -> i32 {
-    // SAFETY: the caller's contract
-    let Some(enemies) = (unsafe { influence::world_enemies(world, player, t.players(), with_first) }) else {
+    let Some(enemies) = influence::world_enemies(world, player, t.players(), with_first) else {
         return 0;
     };
     (if sum { t.sum_enemy_value(&enemies, r) } else { t.enemy_value(&enemies, r.left, r.top) }) as i32

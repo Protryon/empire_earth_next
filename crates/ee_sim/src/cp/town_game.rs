@@ -190,10 +190,7 @@ pub(crate) fn update_near_water(town: *mut c_void, area: *mut c_void, f: *mut Ee
 }
 
 /// `EETown::RefreshPatrolGroup`.
-///
-/// # Safety
-/// `town`, `area`, and `f` are live town objects.
-pub unsafe fn ee_cp_town_refresh_patrol_group(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields) {
+pub fn ee_cp_town_refresh_patrol_group(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields) {
     with_town(town, area, f, |t| t.refresh_patrol_group())
 }
 
@@ -241,10 +238,7 @@ pub fn new_town(player: u64, id: i32) -> u64 {
     let h = crate::astar::objects::new_town_storage(player);
     let o = std::ptr::with_exposed_provenance_mut(h as usize);
     let f = crate::astar::objects::town_fields_ptr(h);
-    // SAFETY: the new town, its area and record
-    unsafe {
-        super::town_world::ee_cp_town_construct(o, o, f, id);
-    }
+    super::town_world::ee_cp_town_construct(o, o, f, id);
     h
 }
 

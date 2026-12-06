@@ -50,8 +50,6 @@ pub mod units_state;
 mod golden;
 #[cfg(test)]
 mod golden_lua;
-#[cfg(test)]
-mod test_ops;
 
 /// Single shared-read boundary into the simulation's owned [`crate::World`] for `ai`.
 #[cfg_attr(test, allow(dead_code))]
@@ -65,6 +63,24 @@ pub(crate) fn ai_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
 #[track_caller]
 pub(crate) fn ai_world_mut<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
     crate::world::game_hooks::with_world_mut(f)
+}
+
+/// Single shared-read boundary into [`crate::world::WorldRead`] for `ai`.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn ai_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
+    // SAFETY: simulation-thread read token; never nested with conflicting borrows.
+    let t = unsafe { crate::world::WorldRead::begin() };
+    f(&t)
+}
+
+/// Shared-read helper for a live player pointer inside `ai`.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn player_view<'t>(
+    t: &'t crate::world::WorldRead,
+    player: *mut std::ffi::c_void,
+) -> Option<crate::world::PlayerView<'t>> {
+    // SAFETY: `player` is null or a live player on the simulation thread.
+    unsafe { crate::world::PlayerView::of(t, player as u64) }
 }
 
 /// Resolves a transitional unit handle to a typed [`crate::ids::UnitId`] through the `ai` boundary.

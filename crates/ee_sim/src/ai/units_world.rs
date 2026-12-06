@@ -11,7 +11,7 @@ use std::ffi::c_void;
 use super::more;
 use super::*;
 use crate::astar::modifier_obj::mod_host_influence;
-use crate::world::{PlayerView, UnitView, WorldRead, WorldView};
+use crate::world::{UnitView, WorldRead, WorldView};
 
 // ---- the C++ host's cases these bodies ask (EECPNextUnits.cpp ee_ai_units_host_cpp)
 /// the tech node `a`'s researched event; the event `a`'s effect count (-1: no event), its effect `b`; the effect
@@ -95,11 +95,9 @@ impl Drop for Plce {
 /// `EECPWallClass`, `EECPGateClass`: the class of the player's epoch.
 fn epoch_class(me: *mut c_void, method: u32, class: fn(i32) -> i32) -> i64 {
     let scope = Plce::open(me, method);
-    let epoch = {
-        let t = unsafe { WorldRead::begin() };
-        // SAFETY: the live computer player
-        unsafe { PlayerView::of(&t, me as u64) }.and_then(|p| p.tech_tree()).map_or(0, |tree| tree.current_epoch())
-    };
+    let epoch = crate::ai::ai_world_read(|t| {
+        crate::ai::player_view(t, me).and_then(|p| p.tech_tree()).map_or(0, |tree| tree.current_epoch())
+    });
     let r = class(epoch as i32) as i64;
     scope.i(r);
     r
@@ -154,46 +152,46 @@ fn enemy_near_all(me: *mut c_void, x: i32, y: i32) -> i32 {
         return 0;
     }
     let size = size as i32;
-    let t = unsafe { WorldRead::begin() };
-    let Some(w) = WorldView::global(&t) else { return 0 };
-    let Some(map) = w.map() else { return 0 };
-    let flags: u32 = map.as_map().fields.mMapCharacteristics;
-    let height: i32 = map.as_map().rts.mL195610;
-    let small = (flags & 1 == 1 || flags & 4 == 4) && height <= 0x2a;
-    let r = if small { 1 } else { size };
-    let (left, right, top, bottom) = (x - r, x + r, y - r, y + r);
-    let regions = crate::cp::influence::EeCpRect {
-        left: (left / size) as i32,
-        top: (top / size) as i32,
-        right: (right / size) as i32,
-        bottom: (bottom / size) as i32,
-    };
-    // SAFETY: the player's live record
-    let Some(p) = (unsafe { PlayerView::of(&t, me as u64) }) else { return 0 };
-    // SAFETY: the live table and world
-    let count = unsafe { crate::cp::ffi::influence_enemies(&*table, w.handle(), p.id(), regions, true, true) };
-    if count <= 0 {
-        return count;
-    }
-    let units_table = map.unit_regions();
-    if units_table.is_null() {
-        return 0;
-    }
-    // SAFETY: the map's live regions
-    let units = unsafe { &*units_table }.collect(left as i32, top as i32, right as i32, bottom as i32);
-    let unit_ids: Vec<crate::ids::UnitId> =
-        crate::ai::ai_world(|world| units.iter().filter_map(|&u| world.units().id_of_handle(u as u64)).collect());
-    let mut n: i32 = 0;
-    for uid in unit_ids {
-        let Some(v) = UnitView::of_id(&t, uid) else { continue };
-        let theirs = v.player().is_none_or(|q| q.handle() != me as u64);
-        let attack: f32 = v.stats().map_or(0.0, |s| s.upgrade().fields.mAttack);
-        let timer: i32 = v.complex_fields().mTargetSearchTimer;
-        if theirs && attack != 0.0 && timer <= 60000 {
-            n += 1;
+    crate::ai::ai_world_read(|t| {
+        let Some(w) = WorldView::global(t) else { return 0 };
+        let Some(map) = w.map() else { return 0 };
+        let flags: u32 = map.as_map().fields.mMapCharacteristics;
+        let height: i32 = map.as_map().rts.mL195610;
+        let small = (flags & 1 == 1 || flags & 4 == 4) && height <= 0x2a;
+        let r = if small { 1 } else { size };
+        let (left, right, top, bottom) = (x - r, x + r, y - r, y + r);
+        let regions = crate::cp::influence::EeCpRect {
+            left: (left / size) as i32,
+            top: (top / size) as i32,
+            right: (right / size) as i32,
+            bottom: (bottom / size) as i32,
+        };
+        let Some(pid) = crate::ai::player_view(t, me).map(|p| p.id()) else { return 0 };
+        // SAFETY: the live table and world
+        let count = unsafe { crate::cp::ffi::influence_enemies(&*table, w.handle(), pid, regions, true, true) };
+        if count <= 0 {
+            return count;
         }
-    }
-    n
+        let units_table = map.unit_regions();
+        if units_table.is_null() {
+            return 0;
+        }
+        // SAFETY: the map's live regions
+        let units = unsafe { &*units_table }.collect(left as i32, top as i32, right as i32, bottom as i32);
+        let unit_ids: Vec<crate::ids::UnitId> =
+            crate::ai::ai_world(|world| units.iter().filter_map(|&u| world.units().id_of_handle(u as u64)).collect());
+        let mut n: i32 = 0;
+        for uid in unit_ids {
+            let Some(v) = UnitView::of_id(t, uid) else { continue };
+            let theirs = v.player().is_none_or(|q| q.handle() != me as u64);
+            let attack: f32 = v.stats().map_or(0.0, |s| s.upgrade().fields.mAttack);
+            let timer: i32 = v.complex_fields().mTargetSearchTimer;
+            if theirs && attack != 0.0 && timer <= 60000 {
+                n += 1;
+            }
+        }
+        n
+    })
 }
 
 /// The classic research manager's citizen test (EECPResearchManager::ChooseResearch): a tech whose researched event

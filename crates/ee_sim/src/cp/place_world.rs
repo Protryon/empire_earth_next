@@ -424,10 +424,7 @@ mod game {
     }
 
     /// `EEComplexUnit::DistanceSquaredToUnit`.
-    ///
-    /// # Safety
-    /// `unit` a live complex unit, `other` a live unit.
-    pub unsafe fn ee_cp_distance_squared_to_unit(unit: u64, other: u64) -> f32 {
+    pub fn ee_cp_distance_squared_to_unit(unit: u64, other: u64) -> f32 {
         distance_squared_to_unit(unit, other)
     }
 }

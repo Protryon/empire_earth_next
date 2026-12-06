@@ -421,6 +421,19 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         // SAFETY: as `f`; the lists live as long as the record
         unsafe { &mut *self.f().mLists }
     }
+    /// Initializes leader and target handles to `EE_CP_HERD_NONE` on a freshly allocated herd.
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) fn reset_handles(&mut self) {
+        self.f().mLeader = EE_CP_HERD_NONE;
+        self.f().mTarget = EE_CP_HERD_NONE;
+    }
+
+    fn with_other_fields<R>(&mut self, herd: u64, f: impl FnOnce(&EeHerdFields) -> R) -> R {
+        let p = std::ptr::with_exposed_provenance::<EeHerdFields>(self.op0(EE_CP_HERD_FIELDS_OF, herd, 0) as usize);
+        // SAFETY: `herd` is a live herd; its record is borrowed only for `f` and never across a host call.
+        f(unsafe { &*p })
+    }
+
     fn unit_count(&self) -> usize {
         self.lists().units.len()
     }
@@ -773,11 +786,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let u = self.unit(unit);
         let attacker = u.last_attacker;
         let herd = u.herd;
-        let herd_animal = {
-            let p = std::ptr::with_exposed_provenance::<EeHerdFields>(self.op0(EE_CP_HERD_FIELDS_OF, herd, 0) as usize);
-            // SAFETY: the unit's herd is a live herd (the original read it the same way)
-            unsafe { (*p).mAnimal }
-        };
+        let herd_animal = self.with_other_fields(herd, |p| p.mAnimal);
         let predator = self.animal_of(herd_animal).mIsPredator;
         if predator && !(self.float_op(EE_CP_HERD_GENERATE, 0, 0) < 0.75) {
             if attacker != 0 && u.attack > 0 {
@@ -1206,9 +1215,8 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let mut herds = Vec::new();
         for row in all {
             let herd = row[0] as u64;
-            let p = std::ptr::with_exposed_provenance::<EeHerdFields>(self.op0(EE_CP_HERD_FIELDS_OF, herd, 0) as usize);
-            // SAFETY: the player's herds are live; their records are read here and not kept
-            let (animal_id, animal, continent) = unsafe { ((*p).mAnimalID, (*p).mAnimal, (*p).mContinent) };
+            let (animal_id, animal, continent) =
+                self.with_other_fields(herd, |p| (p.mAnimalID, p.mAnimal, p.mContinent));
             if herd != this
                 && animal_id != own_animal
                 && animal != 0

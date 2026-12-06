@@ -50,8 +50,7 @@ fn player_op(me: *mut c_void, op: i32, a: u64, v: &[i64]) -> i64 {
             capture: 0,
         }
     } else {
-        // SAFETY: the live computer player
-        unsafe { ctx_of(me as u64) }
+        ctx_of(me as u64)
     };
     let mut io = EeCpPlaceIo {
         v: [0; 6],
@@ -273,9 +272,7 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
         EE_AI_NEXT_HOST_UNITS_OF_TYPE => {
             let mut units = Vec::new();
             crate::units::uu_ffi::player_units_of_type(a as i32, b as i32, &mut units);
-            for u in units {
-                ee_ai_next_push_handle(out, u);
-            }
+            (*out.cast::<Vec<u64>>()).extend(units);
             0
         }
         EE_AI_NEXT_HOST_DISTANCE2 => {
@@ -354,23 +351,20 @@ mod sys {
 /// # Safety
 /// `path` is a C string.
 unsafe fn read_file(path: *const std::ffi::c_char) -> Option<Vec<u8>> {
-    // SAFETY: the caller's path; the mode
-    let f: *mut c_void = unsafe { sys::PlatFOpen(path, c"rb".as_ptr()) }.cast();
+    let f: *mut c_void = sys::PlatFOpen(path, c"rb".as_ptr()).cast();
     if f.is_null() {
         return None;
     }
     let mut out = Vec::new();
     let mut buffer = [0u8; 4096];
     loop {
-        // SAFETY: the open stream, the buffer's room
-        let n = unsafe { sys::fread(buffer.as_mut_ptr().cast(), 1, buffer.len(), f) };
+        let n = sys::fread(buffer.as_mut_ptr().cast(), 1, buffer.len(), f);
         if n == 0 {
             break;
         }
         out.extend_from_slice(&buffer[..n]);
     }
-    // SAFETY: the open stream, closed once
-    let ok = unsafe { sys::ferror(f) } == 0;
-    unsafe { sys::fclose(f) };
+    let ok = sys::ferror(f) == 0;
+    sys::fclose(f);
     ok.then_some(out)
 }
