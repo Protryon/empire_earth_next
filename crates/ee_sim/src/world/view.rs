@@ -235,7 +235,11 @@ unsafe fn pointer(object: usize, offset: u64) -> usize {
     unsafe { member::<usize>(object, offset) }
 }
 
-// ---- the views
+// ---- the views (partitioned by Phase 3 family ownership: WP-A..E)
+
+// ============================================================================
+// WP-E: Units (`UnitView`)
+// ============================================================================
 
 /// A unit object (`RTSUnit`, `EEUnit` or `EEComplexUnit`; its handle is the `RTSUnit*`'s address).
 #[derive(Clone, Copy)]
@@ -746,6 +750,10 @@ fn goal_kind_id(goal: usize) -> Option<(u8, u32)> {
     Some((goal_kind_at(goal), goal_id_at(goal) as u32))
 }
 
+// ============================================================================
+// WP-A: Unit classes and stats (`ClassView`, `StatsView`)
+// ============================================================================
+
 /// A unit class (`EEUnitClass`).
 #[derive(Clone, Copy)]
 pub struct ClassView<'t> {
@@ -904,6 +912,10 @@ impl<'t> StatsView<'t> {
     }
 }
 
+// ============================================================================
+// WP-D: Goals and groups (`GroupView`)
+// ============================================================================
+
 /// A unit group (`EEGroup`: a Rust object, ee_sim units group_obj.rs; its handle is the group's address, a player's
 /// `mSelectedGroup`, a unit's `mActiveGroup`).
 #[derive(Clone, Copy)]
@@ -953,6 +965,10 @@ impl<'t> GroupView<'t> {
         (0..self.len()).any(|i| self.unit_handle(i) == unit)
     }
 }
+
+// ============================================================================
+// WP-B: Players and computer players (`PlayerView`)
+// ============================================================================
 
 /// A player (`EEPlayer`; its handle is the `RTSPlayer*`'s address, which is the `EEPlayer*`'s).
 #[derive(Clone, Copy)]
@@ -1125,6 +1141,10 @@ impl<'t> PlayerView<'t> {
         self.list_at(EE_UNITS_LISTS_HERDS, i)
     }
 }
+
+// ============================================================================
+// Shared / World (`WorldView`)
+// ============================================================================
 
 /// The world (`EEWorld`, the game's one world object).
 #[derive(Clone, Copy)]
@@ -1314,6 +1334,10 @@ thread_local! {
 pub fn set_test_options(options: Option<EeAppOptionsFields>) {
     TEST_OPTIONS.with(|t| t.set(options));
 }
+
+// ============================================================================
+// WP-C: Map, tiles and areas (`MapView`, `TileView`)
+// ============================================================================
 
 /// The map (`EEMap`; its handle is the `RTSMap*`'s address, which is the `EEMap*`'s).
 #[derive(Clone, Copy)]
