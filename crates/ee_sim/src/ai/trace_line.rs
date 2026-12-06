@@ -12,7 +12,7 @@
 use std::ffi::{c_char, c_void, CStr};
 use std::sync::atomic::{AtomicPtr, Ordering};
 
-use crate::world::view::{PlayerView, WorldRead, WorldView};
+use crate::world::view::WorldView;
 
 /// The manager running now (`gCPTraceManager`; "-" outside every scope).
 static MANAGER: AtomicPtr<c_char> = AtomicPtr::new(c"-".as_ptr().cast_mut());
@@ -48,14 +48,16 @@ pub fn line(time: u32, player: u32, manager: &[u8], event: &[u8], text: &[u8], c
 
 /// `EECPTraceOut(player, event, "%s", text)`: the line of the computer player `player` (its `EEPlayer*`).
 pub fn trace_out(player: *mut c_void, event: &[u8], text: &[u8]) {
-    let t = unsafe { WorldRead::begin() };
-    let time = WorldView::global(&t).map_or(0, |w| w.game_time()) as u32;
-    // SAFETY: the caller's live computer player
-    let Some(p) = (unsafe { PlayerView::of(&t, player as u64) }) else { return };
-    let all: [i32; 7] = p.player().saved.mResourceCaps;
-    let caps = [all[2] as i32, all[3] as i32, all[4] as i32, all[5] as i32, all[6] as i32];
-    let id = p.id();
-    drop(t);
+    let Some((time, id, caps)) = crate::ai::ai_world_read(|t| {
+        let time = WorldView::global(t).map_or(0, |w| w.game_time()) as u32;
+        crate::ai::player_view(t, player).map(|p| {
+            let all: [i32; 7] = p.player().saved.mResourceCaps;
+            let caps = [all[2] as i32, all[3] as i32, all[4] as i32, all[5] as i32, all[6] as i32];
+            (time, p.id(), caps)
+        })
+    }) else {
+        return;
+    };
     let mut l = line(time, id, &manager(), event, text, caps);
     // the C++'s "%s" of the line stops at a NUL (the callers' texts have none)
     if let Some(end) = l.iter().position(|&c| c == 0) {
@@ -73,8 +75,7 @@ pub fn trace_out(player: *mut c_void, event: &[u8], text: &[u8]) {
 /// # Safety
 /// `player` is a live computer player's `EEPlayer*`; `event` and `text` NUL-terminated strings.
 pub unsafe fn ee_ai_trace_out(player: *mut c_void, event: *const c_char, text: *const c_char) {
-    // SAFETY: the caller's contract
-    let (e, x) = unsafe { (CStr::from_ptr(event), CStr::from_ptr(text)) };
+    let (e, x) = (CStr::from_ptr(event), CStr::from_ptr(text));
     trace_out(player, e.to_bytes(), x.to_bytes());
 }
 

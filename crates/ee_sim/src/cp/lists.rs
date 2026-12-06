@@ -72,8 +72,7 @@ pub struct EeCpLists {
 /// `c` is a live centre's handle; no other borrow of it is live.
 #[allow(clippy::mut_from_ref)]
 pub unsafe fn center<'a>(c: u64) -> &'a mut CpCenter {
-    // SAFETY: the caller's contract
-    unsafe { &mut *std::ptr::with_exposed_provenance_mut::<CpCenter>(c as usize) }
+    &mut *std::ptr::with_exposed_provenance_mut::<CpCenter>(c as usize)
 }
 
 fn with_center<R>(c: u64, f: impl FnOnce(&mut CpCenter) -> R) -> R {
@@ -96,8 +95,7 @@ impl EeCpLists {
     /// # Safety
     /// `c` came from [`new_center`] and is not listed yet.
     pub unsafe fn list_center(&mut self, c: u64, front: bool) {
-        // SAFETY: the caller's contract: the box new_center leaked
-        let b = unsafe { Box::from_raw(std::ptr::with_exposed_provenance_mut::<CpCenter>(c as usize)) };
+        let b = Box::from_raw(std::ptr::with_exposed_provenance_mut::<CpCenter>(c as usize));
         if front {
             self.centers.insert(0, b);
         } else {

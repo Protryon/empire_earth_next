@@ -84,8 +84,7 @@ extern "C" {
         ctx: isize,
         k: Option<lua_KFunction>,
     ) -> c_int;
-    #[link_name = "lua_error"]
-    fn lua_error_(L: *mut lua_State) -> c_int;
+    pub fn lua_error(L: *mut lua_State) -> c_int;
     pub fn lua_next(L: *mut lua_State, idx: c_int) -> c_int;
     pub fn lua_gettable(L: *mut lua_State, idx: c_int) -> c_int;
     pub fn lua_settable(L: *mut lua_State, idx: c_int);
@@ -126,83 +125,12 @@ extern "C-unwind" {
     pub fn luaopen_utf8(L: *mut lua_State) -> c_int;
 }
 
-// ---- lua.h's and lauxlib.h's macros
+// ---- lua.h's and lauxlib.h's constants
 
 /// `lua_compare`'s less-than.
 pub const LUA_OPLT: c_int = 1;
 
-#[inline(always)]
-pub unsafe fn lua_error(L: *mut lua_State) -> ! {
-    lua_error_(L);
-    unreachable!("lua_error returned")
-}
-#[inline(always)]
-pub unsafe fn lua_call(L: *mut lua_State, n: c_int, r: c_int) {
-    lua_callk(L, n, r, 0, None)
-}
-#[inline(always)]
-pub unsafe fn lua_pcall(L: *mut lua_State, n: c_int, r: c_int, f: c_int) -> c_int {
-    lua_pcallk(L, n, r, f, 0, None)
-}
-#[inline(always)]
-pub unsafe fn lua_tonumber(L: *mut lua_State, i: c_int) -> lua_Number {
-    lua_tonumberx(L, i, std::ptr::null_mut())
-}
-#[inline(always)]
-pub unsafe fn lua_tointeger(L: *mut lua_State, i: c_int) -> lua_Integer {
-    lua_tointegerx(L, i, std::ptr::null_mut())
-}
-#[inline(always)]
-pub unsafe fn lua_pop(L: *mut lua_State, n: c_int) {
-    lua_settop(L, -n - 1)
-}
-#[inline(always)]
-pub unsafe fn lua_newtable(L: *mut lua_State) {
-    lua_createtable(L, 0, 0)
-}
-#[inline(always)]
-pub unsafe fn lua_pushcfunction(L: *mut lua_State, f: lua_CFunction) {
-    lua_pushcclosure(L, f, 0)
-}
-#[inline(always)]
-pub unsafe fn lua_istable(L: *mut lua_State, n: c_int) -> bool {
-    lua_type(L, n) == LUA_TTABLE
-}
-#[inline(always)]
-pub unsafe fn lua_isnil(L: *mut lua_State, n: c_int) -> bool {
-    lua_type(L, n) == LUA_TNIL
-}
-#[inline(always)]
-pub unsafe fn lua_pushglobaltable(L: *mut lua_State) {
-    lua_rawgeti(L, LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS);
-}
-#[inline(always)]
-pub unsafe fn lua_tostring(L: *mut lua_State, i: c_int) -> *const c_char {
-    lua_tolstring(L, i, std::ptr::null_mut())
-}
-#[inline(always)]
-pub unsafe fn lua_insert(L: *mut lua_State, idx: c_int) {
-    lua_rotate(L, idx, 1)
-}
-#[inline(always)]
-pub unsafe fn lua_replace(L: *mut lua_State, idx: c_int) {
-    lua_copy(L, -1, idx);
-    lua_pop(L, 1)
-}
-#[inline(always)]
-pub unsafe fn luaL_typename(L: *mut lua_State, i: c_int) -> *const c_char {
-    lua_typename(L, lua_type(L, i))
-}
-#[inline(always)]
-pub unsafe fn luaL_addchar(B: *mut luaL_Buffer, c: c_char) {
-    if (*B).n >= (*B).size {
-        luaL_prepbuffsize(B, 1);
-    }
-    *(*B).b.add((*B).n) = c;
-    (*B).n += 1;
-}
-
-/// Borrowed handle to a live `lua_State` inside a Lua callback.
+/// Borrowed handle to a live `lua_State` inside a Lua callback or host method.
 ///
 /// Zero-cost, `Copy`, and has no `Drop` impl so it is safe across Lua `longjmp` errors.
 #[derive(Clone, Copy)]
@@ -217,13 +145,28 @@ impl<'a> LuaCtx<'a> {
     }
 
     #[inline(always)]
+    pub(crate) fn raw(self) -> *mut lua_State {
+        self.0
+    }
+
+    #[inline(always)]
+    pub(crate) fn abs_index(self, idx: i32) -> i32 {
+        unsafe { lua_absindex(self.0, idx as c_int) as i32 }
+    }
+
+    #[inline(always)]
     pub(crate) fn get_top(self) -> i32 {
         unsafe { lua_gettop(self.0) as i32 }
     }
 
     #[inline(always)]
+    pub(crate) fn set_top(self, idx: i32) {
+        unsafe { lua_settop(self.0, idx as c_int) }
+    }
+
+    #[inline(always)]
     pub(crate) fn pop(self, n: i32) {
-        unsafe { lua_pop(self.0, n as c_int) }
+        self.set_top(-n - 1)
     }
 
     #[inline(always)]
@@ -233,7 +176,25 @@ impl<'a> LuaCtx<'a> {
 
     #[inline(always)]
     pub(crate) fn insert(self, idx: i32) {
-        unsafe { lua_insert(self.0, idx as c_int) }
+        unsafe { lua_rotate(self.0, idx as c_int, 1) }
+    }
+
+    #[inline(always)]
+    pub(crate) fn replace(self, idx: i32) {
+        unsafe {
+            lua_copy(self.0, -1, idx as c_int);
+            lua_settop(self.0, -2);
+        }
+    }
+
+    #[inline(always)]
+    pub(crate) fn check_stack(self, extra: i32) -> bool {
+        unsafe { lua_checkstack(self.0, extra as c_int) != 0 }
+    }
+
+    #[inline(always)]
+    pub(crate) fn check_stack_msg(self, sz: i32, msg: &std::ffi::CStr) {
+        unsafe { luaL_checkstack(self.0, sz as c_int, msg.as_ptr()) }
     }
 
     #[inline(always)]
@@ -242,8 +203,18 @@ impl<'a> LuaCtx<'a> {
     }
 
     #[inline(always)]
+    pub(crate) fn type_name(self, tp: i32) -> &'a std::ffi::CStr {
+        unsafe { std::ffi::CStr::from_ptr(lua_typename(self.0, tp as c_int)) }
+    }
+
+    #[inline(always)]
     pub(crate) fn is_nil(self, idx: i32) -> bool {
         self.type_of(idx) == LUA_TNIL as i32
+    }
+
+    #[inline(always)]
+    pub(crate) fn is_table(self, idx: i32) -> bool {
+        self.type_of(idx) == LUA_TTABLE as i32
     }
 
     #[inline(always)]
@@ -258,21 +229,38 @@ impl<'a> LuaCtx<'a> {
 
     #[inline(always)]
     pub(crate) fn to_integer(self, idx: i32) -> i64 {
-        unsafe { lua_tointeger(self.0, idx as c_int) as i64 }
+        unsafe { lua_tointegerx(self.0, idx as c_int, std::ptr::null_mut()) as i64 }
     }
 
     #[inline(always)]
-    pub(crate) fn to_string_ptr(self, idx: i32) -> *const c_char {
-        unsafe { lua_tostring(self.0, idx as c_int) }
+    pub(crate) fn to_number(self, idx: i32) -> f64 {
+        unsafe { lua_tonumberx(self.0, idx as c_int, std::ptr::null_mut()) }
+    }
+
+    #[inline(always)]
+    pub(crate) fn to_bytes(self, idx: i32) -> Option<&'a [u8]> {
+        let mut len = 0usize;
+        unsafe {
+            let p = lua_tolstring(self.0, idx as c_int, &mut len);
+            if p.is_null() {
+                None
+            } else if len == 0 {
+                Some(&[])
+            } else {
+                Some(std::slice::from_raw_parts(p.cast::<u8>(), len))
+            }
+        }
     }
 
     #[inline(always)]
     pub(crate) fn to_cstr(self, idx: i32) -> Option<&'a std::ffi::CStr> {
-        let p = self.to_string_ptr(idx);
-        if p.is_null() {
-            None
-        } else {
-            Some(unsafe { std::ffi::CStr::from_ptr(p) })
+        unsafe {
+            let p = lua_tolstring(self.0, idx as c_int, std::ptr::null_mut());
+            if p.is_null() {
+                None
+            } else {
+                Some(std::ffi::CStr::from_ptr(p))
+            }
         }
     }
 
@@ -284,6 +272,11 @@ impl<'a> LuaCtx<'a> {
     #[inline(always)]
     pub(crate) fn raw_len(self, idx: i32) -> u64 {
         unsafe { lua_rawlen(self.0, idx as c_int) }
+    }
+
+    #[inline(always)]
+    pub(crate) fn to_pointer(self, idx: i32) -> *const c_void {
+        unsafe { lua_topointer(self.0, idx as c_int) }
     }
 
     #[inline(always)]
@@ -307,8 +300,28 @@ impl<'a> LuaCtx<'a> {
     }
 
     #[inline(always)]
+    pub(crate) fn push_bytes(self, s: &[u8]) {
+        unsafe { lua_pushlstring(self.0, s.as_ptr().cast(), s.len()) };
+    }
+
+    #[inline(always)]
     pub(crate) fn push_cstr(self, s: &std::ffi::CStr) {
         unsafe { lua_pushstring(self.0, s.as_ptr()) };
+    }
+
+    #[inline(always)]
+    pub(crate) fn push_cclosure(self, f: lua_CFunction, n: i32) {
+        unsafe { lua_pushcclosure(self.0, f, n as c_int) }
+    }
+
+    #[inline(always)]
+    pub(crate) fn push_cfunction(self, f: lua_CFunction) {
+        self.push_cclosure(f, 0)
+    }
+
+    #[inline(always)]
+    pub(crate) fn push_global_table(self) {
+        self.raw_geti(LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS as i64);
     }
 
     #[inline(always)]
@@ -319,6 +332,11 @@ impl<'a> LuaCtx<'a> {
     #[inline(always)]
     pub(crate) fn new_table(self) {
         self.create_table(0, 0)
+    }
+
+    #[inline(always)]
+    pub(crate) fn get_metatable(self, idx: i32) -> bool {
+        unsafe { lua_getmetatable(self.0, idx as c_int) != 0 }
     }
 
     #[inline(always)]
@@ -342,6 +360,16 @@ impl<'a> LuaCtx<'a> {
     }
 
     #[inline(always)]
+    pub(crate) fn raw_get(self, idx: i32) -> i32 {
+        unsafe { lua_rawget(self.0, idx as c_int) as i32 }
+    }
+
+    #[inline(always)]
+    pub(crate) fn raw_set(self, idx: i32) {
+        unsafe { lua_rawset(self.0, idx as c_int) }
+    }
+
+    #[inline(always)]
     pub(crate) fn raw_geti(self, idx: i32, n: i64) -> i32 {
         unsafe { lua_rawgeti(self.0, idx as c_int, n as lua_Integer) as i32 }
     }
@@ -352,12 +380,52 @@ impl<'a> LuaCtx<'a> {
     }
 
     #[inline(always)]
+    pub(crate) fn geti(self, idx: i32, n: i64) -> i32 {
+        unsafe { lua_geti(self.0, idx as c_int, n as lua_Integer) as i32 }
+    }
+
+    #[inline(always)]
+    pub(crate) fn seti(self, idx: i32, n: i64) {
+        unsafe { lua_seti(self.0, idx as c_int, n as lua_Integer) }
+    }
+
+    #[inline(always)]
+    pub(crate) fn compare_lt(self, idx1: i32, idx2: i32) -> bool {
+        unsafe { lua_compare(self.0, idx1 as c_int, idx2 as c_int, LUA_OPLT) != 0 }
+    }
+
+    #[inline(always)]
+    pub(crate) fn next(self, idx: i32) -> bool {
+        unsafe { lua_next(self.0, idx as c_int) != 0 }
+    }
+
+    #[inline(always)]
+    pub(crate) fn call(self, nargs: i32, nresults: i32) {
+        unsafe { lua_callk(self.0, nargs as c_int, nresults as c_int, 0, None) }
+    }
+
+    #[inline(always)]
+    pub(crate) fn pcall(self, nargs: i32, nresults: i32, errfunc: i32) -> c_int {
+        unsafe { lua_pcallk(self.0, nargs as c_int, nresults as c_int, errfunc as c_int, 0, None) }
+    }
+
+    #[inline(always)]
+    pub(crate) fn check_type(self, arg: i32, t: i32) {
+        unsafe { luaL_checktype(self.0, arg as c_int, t as c_int) }
+    }
+
+    #[inline(always)]
+    pub(crate) fn error_msg(self, msg: &std::ffi::CStr) {
+        unsafe { luaL_error(self.0, c"%s".as_ptr(), msg.as_ptr()) };
+    }
+
+    #[inline(always)]
     pub(crate) fn charge(self, amount: i64) {
-        unsafe { crate::ai::lua_host::charge(self.0, amount) }
+        crate::ai::lua_host::charge(self, amount)
     }
 
     #[inline(always)]
     pub(crate) fn used_binding(self) -> i32 {
-        unsafe { crate::ai::lua_host::used_binding(self.0.cast()) as i32 }
+        crate::ai::lua_host::used_binding(self) as i32
     }
 }

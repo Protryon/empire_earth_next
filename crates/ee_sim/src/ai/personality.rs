@@ -78,22 +78,15 @@ fn trace_init() {
         // the sim hash only with EE_AI_TRACE (the game log turns the trace on alone)
         TRACE_HASH_ON.store(trace_on, Ordering::Relaxed);
     }
-    extern "C" fn find_c(name: *const c_char) -> i32 {
-        // SAFETY: switches' NUL-terminated name
-        let name = unsafe { CStr::from_ptr(name) }.to_str().unwrap_or("");
-        find(&crate::tech::civ::rules().ai_personalities, name)
-    }
-    extern "C" fn out_c(line: *const c_char) {
-        // SAFETY: a NUL-terminated line
-        #[cfg(not(test))]
-        unsafe {
-            super::next_game::debug_out(line)
-        }
-        #[cfg(test)]
-        let _ = line;
-    }
-    // SAFETY: both callbacks take NUL-terminated strings
-    unsafe { switches::ee_ai_switches_init(find_c, out_c) };
+    switches::init(
+        |name| find(&crate::tech::civ::rules().ai_personalities, name),
+        |line| {
+            #[cfg(not(test))]
+            super::next_game::debug_out(line);
+            #[cfg(test)]
+            let _ = line;
+        },
+    );
 }
 
 /// `EEAIPersonalityRules::ForPlayer`: the assignment's personality for player `id` (n takes `assign[(n - 1) %
@@ -142,14 +135,13 @@ pub fn experiment(id: u64, name: &str) -> bool {
 /// # Safety
 /// `name` is a NUL-terminated string.
 pub unsafe fn ee_ai_experiment(id: u64, name: *const c_char) -> bool {
-    // SAFETY: the caller's contract
-    experiment(id, unsafe { CStr::from_ptr(name) }.to_str().unwrap_or(""))
+    experiment(id, CStr::from_ptr(name).to_str().unwrap_or(""))
 }
 
 /// `EECPExperimentNames`: ",a,b," or "-".
-pub fn ee_ai_experiment_names(id: u64) -> *const c_char {
+pub fn experiment_names(id: u64) -> &'static CStr {
     init();
-    switches::ee_ai_switch_experiment_names(id)
+    switches::experiment_names(id)
 }
 
 /// on when `on` names an experiment, else the rule unless `off` does

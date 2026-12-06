@@ -21,11 +21,10 @@ impl HerdHost for Game {
     }
     fn call(&mut self, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> i64 {
         // SAFETY: the herd is live for the call; io is a live value
-        if let Some(r) = unsafe { world_op(self.herd as u64, op, a, b, io) } {
-            return r;
+        unsafe {
+            world_op(self.herd as u64, op, a, b, io)
+                .unwrap_or_else(|| super::herd_world::cpp(self.herd as u64, op, a, b, io))
         }
-        // SAFETY: as above
-        unsafe { super::herd_world::cpp(self.herd as u64, op, a, b, io) }
     }
 }
 
@@ -174,13 +173,10 @@ fn parts(h: u64) -> (*mut c_void, *mut EeHerdFields) {
 /// `new EEHerd()`: no units, leader, target or path request, then `Clear`. Its handle (the `EEAIArea*`).
 pub fn new_default() -> u64 {
     let h = crate::astar::objects::new_herd(AREA_KIND_HERD);
-    let (_, f) = parts(h);
-    // SAFETY: the new herd's record
-    unsafe {
-        (*f).mLeader = herd::EE_CP_HERD_NONE;
-        (*f).mTarget = herd::EE_CP_HERD_NONE;
-    }
-    with_herd(h, |x| x.clear());
+    with_herd(h, |x| {
+        x.reset_handles();
+        x.clear();
+    });
     h
 }
 
@@ -260,17 +256,20 @@ pub(crate) fn herd_random_point(herd: u64) -> EeHerdPoint {
     with_herd(herd, |h| h.random_point())
 }
 
+fn save_file(ctx: *mut c_void, host: EeUnitsPlayerSaveFn) -> SaveFile {
+    // SAFETY: live save file host
+    unsafe { SaveFile::new(ctx, host) }
+}
+
 /// `Load` over the saved game's file (`host` its primitives).
 pub(crate) fn load(herd: u64, major: u32, minor: u32, ctx: *mut c_void, host: EeUnitsPlayerSaveFn) -> i32 {
-    // SAFETY: live save file host
-    let mut file = unsafe { SaveFile::new(ctx, host) };
+    let mut file = save_file(ctx, host);
     with_herd(herd, |h| h.load(major, minor, &mut file))
 }
 
 /// `Save`.
 pub(crate) fn save(herd: u64, major: u32, minor: u32, ctx: *mut c_void, host: EeUnitsPlayerSaveFn) -> i32 {
-    // SAFETY: live save file host
-    let mut file = unsafe { SaveFile::new(ctx, host) };
+    let mut file = save_file(ctx, host);
     with_herd(herd, |h| h.save(major, minor, &mut file))
 }
 

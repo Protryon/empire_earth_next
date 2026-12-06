@@ -199,14 +199,14 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
 /// no class, no tech tree, no available node now or no such improvement.
 fn improve_cost(me: *mut c_void, ty: i32, imp: i32, out: &mut more::EeAiUnitsImproveCost) -> bool {
     let null = std::ptr::null_mut();
-    let technology = {
-        // SAFETY: the unit classes are the database's, live on the simulation thread
-        let t = unsafe { WorldRead::begin() };
-        let class = if ty < 0 { None } else { crate::world::ClassView::by_index(&t, ty as usize) };
-        match class {
-            Some(c) => c.technology(),
-            None => return false,
+    let Some(technology) = crate::ai::ai_world_read(|t| {
+        if ty < 0 {
+            None
+        } else {
+            crate::world::ClassView::by_index(t, ty as usize).map(|c| c.technology())
         }
+    }) else {
+        return false;
     };
     if cpp(EE_AI_UNITS_HOST_HAS_TREE, me, 0, 0, 0, null) == 0 {
         return false;

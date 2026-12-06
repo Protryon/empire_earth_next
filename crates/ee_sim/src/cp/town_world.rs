@@ -48,9 +48,12 @@ pub(crate) mod game {
 
     /// The town `town`'s record via `AreaTable`.
     fn world_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-        // SAFETY: simulation thread read
-        let t = unsafe { WorldRead::begin() };
-        f(&t)
+        crate::cp::cp_world_read(f)
+    }
+
+    fn with_fields<R>(town: u64, f: impl FnOnce(&mut EeTownFields) -> R) -> R {
+        // SAFETY: the bodies' live town
+        f(unsafe { &mut *crate::astar::objects::town_fields_ptr(town) })
     }
 
     fn unit_info(unit: u64) -> Option<(crate::ids::UnitId, bool)> {
@@ -64,25 +67,18 @@ pub(crate) mod game {
         })
     }
 
-    fn fields(town: u64) -> *mut EeTownFields {
-        crate::astar::objects::town_fields_ptr(town)
-    }
-
     fn town_player(town: u64) -> u64 {
-        // SAFETY: the bodies' live town
-        unsafe { (*fields(town)).mPlayer as usize as u64 }
+        with_fields(town, |f| f.mPlayer as usize as u64)
     }
 
     /// The town's patrol group (`mPatrolGroup`).
     fn patrol(town: u64) -> *mut EeUnitsPatrolGroup {
-        // SAFETY: the bodies' live town
-        unsafe { (*fields(town)).mPatrolGroup }
+        with_fields(town, |f| f.mPatrolGroup)
     }
 
     /// `mPatrolGroup = group`.
     fn set_patrol(town: u64, group: *mut EeUnitsPatrolGroup) {
-        // SAFETY: the bodies' live town
-        unsafe { (*fields(town)).mPatrolGroup = group };
+        with_fields(town, |f| f.mPatrolGroup = group);
     }
 
     /// Unit `id`'s `GetTechTreeNode()`'s `mData->mKind` (its owner's tree's node of its class's technology; -1: no
@@ -305,20 +301,15 @@ pub(crate) mod game {
     }
 
     /// `EETown(player, id)`'s body after its members (`mPlayer`, `mPatrolGroup` NULL): the id, the area's kind, `Reset`.
-    ///
-    /// # Safety
-    /// `town` the `EETown*` being made, `area` its `EEAIArea*`, `f` its record.
-    pub unsafe fn ee_cp_town_construct(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields, id: i32) {
-        (*f).mTownID = id;
-        crate::astar::cm_io::area(area as u64).area_type = 5; // kAIAreaTown
+    pub fn ee_cp_town_construct(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields, id: i32) {
+        with_fields(town as u64, |fields| fields.mTownID = id);
+        // SAFETY: `area` is the freshly allocated town area.
+        unsafe { crate::astar::cm_io::area(area as u64).area_type = 5 }; // kAIAreaTown
         super::super::town_game::reset(town, area, f);
     }
 
     /// `EETown::IsTownUnit`.
-    ///
-    /// # Safety
-    /// `unit` a live `EEUnit*`.
-    pub unsafe fn ee_cp_town_is_town_unit(unit: u64) -> bool {
+    pub fn ee_cp_town_is_town_unit(unit: u64) -> bool {
         is_town_unit(unit)
     }
 }
