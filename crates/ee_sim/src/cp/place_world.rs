@@ -161,15 +161,22 @@ mod game {
                 0
             }
             pg::EE_CP_PLACE_UNIT_INFO => {
-                let drop_site = {
-                    let t = WorldRead::begin();
-                    UnitView::of(&t, a).and_then(|u| u.class()).map(|c| c.handle())
-                };
-                let drop_site = drop_site.is_some_and(|c| {
-                    cpp(ctx, super::super::player_game::EE_CP_PLAYER_CLASS_IS_DROP_SITE, c, 0, &mut pg::place_io()) != 0
+                let (unit_id, class_h) = crate::world::unit::with_units(|units| {
+                    let Some(id) = units.id_of_handle(a) else { return (None, 0u64) };
+                    let c = units.get(id).map_or(0, |u| u.unit.mUnitClass as usize as u64);
+                    (Some(id), c)
                 });
+                let drop_site = class_h != 0
+                    && cpp(
+                        ctx,
+                        super::super::player_game::EE_CP_PLAYER_CLASS_IS_DROP_SITE,
+                        class_h,
+                        0,
+                        &mut pg::place_io(),
+                    ) != 0;
+                let Some(id) = unit_id else { return Some(0) };
                 let t = WorldRead::begin();
-                let Some(u) = UnitView::of(&t, a) else { return Some(0) };
+                let Some(u) = UnitView::of_id(&t, id) else { return Some(0) };
                 let i = &mut io.unit;
                 let (x, y) = u.tile_xy();
                 i.tile = [x as i32, y as i32];
@@ -368,9 +375,10 @@ mod game {
         let live = io.v[4] == 1;
         let mut units: Vec<u64> = input_pairs(io).into_iter().map(|p| p.0 as u64).collect();
         let keep = |u: u64| {
+            let Some(id) = crate::world::unit::with_units(|units| units.id_of_handle(u)) else { return false };
+            // SAFETY: simulation thread read
             let t = unsafe { WorldRead::begin() };
-            // SAFETY: a region's live unit
-            unsafe { UnitView::of(&t, u) }.is_some_and(|v| {
+            UnitView::of_id(&t, id).is_some_and(|v| {
                 let (x, y) = v.tile_xy();
                 v.player().map_or(0, |p| p.handle()) == player
                     && v.class().is_some_and(|c| c.unit_type() == 0x25)
@@ -391,16 +399,21 @@ mod game {
 
     /// `EEComplexUnit::DistanceSquaredToUnit(other)` of the complex unit `unit`.
     pub(crate) fn distance_squared_to_unit(unit: u64, other: u64) -> f32 {
-        let t = unsafe { WorldRead::begin() };
-        // SAFETY: the callers hand live units
-        let from = unsafe { UnitView::of(&t, unit) }.map_or([0.0; 3], |u| u.location());
-        // SAFETY: as above
-        let to = unsafe { UnitView::of(&t, other) }.map_or(Err((0, 0)), |o| match o.complex_unit() {
-            Some(c) => Ok(c.location()),
-            None => {
-                let (x, y) = o.tile_xy();
-                Err((x as i32, y as i32))
-            }
+        let (from, to) = crate::world::unit::with_units(|units| {
+            let from = units.get_by_handle(unit).map_or([0.0; 3], |u| {
+                let m = u.physical_model.location.m;
+                [m[0][3], m[1][3], m[2][3]]
+            });
+            let to = units.get_by_handle(other).map_or(Err((0, 0)), |o| {
+                let complex_h = o.unit.mComplexUnit as usize as u64;
+                if let Some(c) = (complex_h != 0).then(|| units.get_by_handle(complex_h)).flatten() {
+                    let m = c.physical_model.location.m;
+                    Ok([m[0][3], m[1][3], m[2][3]])
+                } else {
+                    Err((o.rts.mTileX, o.rts.mTileY))
+                }
+            });
+            (from, to)
         });
         distance_squared_to(from, to)
     }

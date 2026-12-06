@@ -14,7 +14,6 @@ use super::herd::{random_area_point, EeHerdIo, EeHerdPoint};
 /// `EETown`'s counters, continent, reach and flags (+0x70 .. +0x99 in the original), then its owner and patrol group
 /// (+0x68, +0x6c in the original; player/tech lane round 6: the class's last plain members). The constructor
 /// value-initializes the record (null pointers) and sets the owner; the patrol group's holders write it in place.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeTownFields {
     /// +0x70 the town's continent (the first tile's)
@@ -75,7 +74,6 @@ pub struct EeCpTownObj {
 pub const TOWN_FIELDS: usize = std::mem::offset_of!(EeCpTownObj, town);
 
 /// A building as the town reads it (`EEUnit` and its class; one host call).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeTownUnit {
     /// the class's `GetInfluence()`
@@ -152,7 +150,6 @@ pub trait TownHost {
 }
 
 /// One host operation's values.
-#[repr(C)]
 pub struct TownIo {
     pub v: [i64; 8],
     /// the points an operation reads (x, y pairs)

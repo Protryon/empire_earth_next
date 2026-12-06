@@ -22,7 +22,6 @@ use super::lists::{centers_digest, lists_digest};
 use super::placement::{placement_digest, EeCpPlacement};
 use crate::app::capture_record::{self, FNV_BASIS};
 use crate::world::player::Player;
-use crate::world::view::{UnitView, WorldRead};
 
 thread_local! {
     static PLACE_DEPTH: Cell<i32> = const { Cell::new(0) };
@@ -178,9 +177,8 @@ pub fn scope_end(scope: Option<EeCpPlaceScope>, events: bool) {
 impl EeCpPlaceScope {
     /// A unit's id (`unit` its `RTSUnit*`; 0: none, recorded as 0xfffffffe).
     pub fn record_unit(&mut self, unit: u64) {
-        // SAFETY: the simulation thread holds the world; `unit` is 0 or a live unit
-        let t = unsafe { WorldRead::begin() };
-        let id = unsafe { UnitView::of(&t, unit) }.map_or(0xffff_fffe, |u| u.id());
+        let id =
+            crate::world::unit::with_units(|units| units.get_by_handle(unit).map_or(0xffff_fffe, |u| u.rts.mUnitID));
         self.word(id);
     }
 

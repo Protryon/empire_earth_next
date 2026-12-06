@@ -28,7 +28,6 @@ use super::file::SaveFile;
 pub const EE_CP_HERD_NONE: u32 = 0xffff_ffff;
 
 /// `U2DRectangle<long>` (its layout: bottom, left, right, top).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeHerdRect {
     pub mBottom: i32,
@@ -48,7 +47,6 @@ impl EeHerdRect {
 }
 
 /// `U2DPoint<long>`.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeHerdPoint {
     pub mX: i32,
@@ -71,7 +69,6 @@ pub struct EeHerdLists {
 }
 
 /// `EEHerd`'s members (+0x68 .. +0xf9 in the original; the media map is in [`EeHerdLists`]).
-#[repr(C)]
 #[derive(Debug)]
 pub struct EeHerdFields {
     /// +0x84 the territory
@@ -169,7 +166,6 @@ pub struct EeCpHerdObj {
 pub const HERD_FIELDS: usize = std::mem::offset_of!(EeCpHerdObj, herd);
 
 /// A unit as the herd reads it (`EEComplexUnit` and its class; one host call).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeHerdUnit {
     /// `mUnitID`
@@ -214,7 +210,6 @@ pub struct EeHerdUnit {
 }
 
 /// One host operation's values.
-#[repr(C)]
 pub struct EeHerdIo {
     pub v: [i64; 6],
     pub f: [f32; 4],

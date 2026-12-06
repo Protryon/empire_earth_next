@@ -67,10 +67,11 @@ pub(crate) mod game {
     /// Unit `unit`'s `GetTechTreeNode()`'s `mData->mKind` (its owner's tree's node of its class's technology; -1: no
     /// node).
     fn node_kind(unit: u64) -> i64 {
+        let Some(id) = crate::world::unit::with_units(|units| units.id_of_handle(unit)) else { return -1 };
         let (player, technology) = {
+            // SAFETY: simulation thread read
             let t = unsafe { WorldRead::begin() };
-            // SAFETY: the bodies' live unit
-            let Some(u) = (unsafe { UnitView::of(&t, unit) }) else { return -1 };
+            let Some(u) = UnitView::of_id(&t, id) else { return -1 };
             (u.player().map_or(0, |p| p.handle()), u.class().map_or(0, |c| c.technology()))
         };
         use crate::tech::tree_objects as to;
@@ -86,11 +87,11 @@ pub(crate) mod game {
 
     /// Unit `unit`'s `FindAreaTile(true, 1)` (the virtual: EEComplexUnit's for a complex unit, else EEUnit's).
     fn area_tile(unit: u64) -> (i32, i32) {
-        let complex = {
-            let t = unsafe { WorldRead::begin() };
-            // SAFETY: the bodies' live unit
-            unsafe { UnitView::of(&t, unit) }.is_some_and(|u| u.is_complex())
-        };
+        let complex = crate::world::unit::with_units(|units| {
+            units
+                .get_by_handle(unit)
+                .is_some_and(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+        });
         let what = if complex {
             crate::units::cu_world::EE_UNITS_CU_DO_FIND_AREA_TILE
         } else {
@@ -110,9 +111,10 @@ pub(crate) mod game {
 
     /// Unit `unit`'s owner has a human player (`mPlayer->mHumanPlayer != NULL`).
     fn human_owner(unit: u64) -> bool {
+        let Some(id) = crate::world::unit::with_units(|units| units.id_of_handle(unit)) else { return false };
+        // SAFETY: simulation thread read
         let t = unsafe { WorldRead::begin() };
-        // SAFETY: the bodies' live unit
-        unsafe { UnitView::of(&t, unit) }
+        UnitView::of_id(&t, id)
             .and_then(|u| u.player())
             .is_some_and(|p| !world_field!(p.objects(), mHumanPlayer).is_null())
     }
@@ -126,9 +128,10 @@ pub(crate) mod game {
             town::EE_CP_TOWN_UNIT => {
                 let kind = node_kind(a);
                 let (x, y) = area_tile(a);
+                let id = crate::world::unit::with_units(|units| units.id_of_handle(a))?;
+                // SAFETY: simulation thread read
                 let t = unsafe { WorldRead::begin() };
-                // SAFETY: the caller's contract
-                let u = unsafe { UnitView::of(&t, a) }?;
+                let u = UnitView::of_id(&t, id)?;
                 let c = u.class()?;
                 let influence: i32 = world_field!(c.fields(), mInfluence);
                 io.v[0] = influence as i64;
@@ -199,10 +202,11 @@ pub(crate) mod game {
 
     /// `IsTownUnit`: a town's building (`town_unit_kind`) whose area tile is on the map and on a land continent.
     fn is_town_unit(unit: u64) -> bool {
+        let Some(id) = crate::world::unit::with_units(|units| units.id_of_handle(unit)) else { return false };
         let facts = {
+            // SAFETY: simulation thread read
             let t = unsafe { WorldRead::begin() };
-            // SAFETY: the callers hand live units
-            unsafe { UnitView::of(&t, unit) }.and_then(|u| {
+            UnitView::of_id(&t, id).and_then(|u| {
                 let c = u.class()?;
                 let f = c.fields();
                 Some(TownUnit {

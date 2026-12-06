@@ -751,9 +751,9 @@ impl PlayerHost for Game {
         self.q(EE_CP_PLAYER_UNIT_IS_BUILDING, unit, &[]) != 0
     }
     fn unit_research(&mut self, unit: u64) -> Vec<i32> {
+        let Some(id) = crate::world::unit::with_units(|units| units.id_of_handle(unit)) else { return Vec::new() };
         let t = unsafe { crate::world::WorldRead::begin() };
-        // SAFETY: the caller's live complex unit
-        let Some(u) = (unsafe { crate::world::UnitView::of(&t, unit) }) else { return Vec::new() };
+        let Some(u) = crate::world::UnitView::of_id(&t, id) else { return Vec::new() };
         let mut out = vec![u.current_research() as i32];
         out.extend((0..u.build_queue_len()).map(|q| u.build_queue_technology(q).unwrap_or(0) as i32));
         out
@@ -771,9 +771,9 @@ impl PlayerHost for Game {
         self.q(EE_CP_PLAYER_IS_TRANSPORT, unit, &[]) != 0
     }
     fn cargo(&mut self, unit: u64) -> Vec<u64> {
+        let Some(id) = crate::world::unit::with_units(|units| units.id_of_handle(unit)) else { return Vec::new() };
         let t = unsafe { crate::world::WorldRead::begin() };
-        // SAFETY: the caller's live complex unit
-        unsafe { crate::world::UnitView::of(&t, unit) }
+        crate::world::UnitView::of_id(&t, id)
             .map_or(Vec::new(), |u| (0..u.cargo_len()).map(|i| u.cargo_handle(i)).collect())
     }
 }
