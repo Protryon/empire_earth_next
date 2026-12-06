@@ -695,8 +695,7 @@ impl ShotHost for ShotHostImpl {
         if let Some(answer) = crate::combat::shot_view::shot_op(self.unit, self.class, op, arg) {
             return answer;
         }
-        // SAFETY: live unit and class handles during the shot step
-        unsafe { crate::units::uc_host_fwd::shot(op, self.unit, self.class, arg, arg1).unwrap_or(0) }
+        crate::units::uc_host_fwd::shot(op, self.unit, self.class, arg, arg1).unwrap_or(0)
     }
 }
 
