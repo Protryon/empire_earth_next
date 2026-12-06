@@ -684,10 +684,11 @@ fn seetx_set(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Opti
             EE_SCREENS_SEETX_TRANSPARENT => ee_render::ge::smallobj::ee_ge_text_set_transparent(ge_text(p[0]), true),
             EE_SCREENS_SEETX_LIST_BG_OPACITY => direct::control_set_bg(c, false, [f[0], 0.0, 0.0, 0.0]),
             EE_SCREENS_SEETX_LIST_SCROLL_OPACITY => {
-                let l = direct::find(direct::Kind::List, c) as *const ee_ui::listobj::EeUiList;
-                let mut v = [f[0], 0.0, 0.0, 0.0];
-                let call = ee_ui::listobj::EeUiListCall::SetScrollBarBgOpacity;
-                ee_ui::listobj::ee_ui_list_call(l, call, 0, 0, v.as_mut_ptr());
+                if let Some(l) = direct::list(c) {
+                    let mut v = [f[0], 0.0, 0.0, 0.0];
+                    let call = ee_ui::listobj::EeUiListCall::SetScrollBarBgOpacity;
+                    ee_ui::listobj::ee_ui_list_call(&l, call, 0, 0, v.as_mut_ptr());
+                }
             }
             _ => {
                 return crate::screens::editor_sorted::seetx(op, i)

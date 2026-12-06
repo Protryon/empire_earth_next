@@ -205,7 +205,6 @@ fn the_list_ops_reach_the_list_s_lines() {
     // not a list: nothing
     assert_eq!(direct::list_line(p(0x6800), 0), None);
     assert_eq!(list_selection(p(0x6800)), None);
-    // SAFETY: made above
-    unsafe { ee_ui::listobj::ee_ui_list_free(list) };
+    ee_ui::listobj::ee_ui_list_free(&list);
     assert_eq!(list_selection(cpp), None);
 }

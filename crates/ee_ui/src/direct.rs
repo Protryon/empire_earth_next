@@ -115,22 +115,19 @@ pub fn made<T>(kind: Kind, cpp: *mut c_void, obj: *mut T) -> *mut T {
     obj
 }
 
-/// The list box `control`'s Rust list (`None` for another control). The registry holds a list's handle (a
-/// `HandleTable` index, not an address): never dereference [`find`]`(Kind::List, ..)`, resolve it here.
-pub fn list(control: Cpp) -> Option<std::sync::Arc<crate::listobj::EeUiList>> {
-    crate::listobj::get_list(find(Kind::List, control) as *const crate::listobj::EeUiList)
+/// The list box `control`'s Rust list (`None` for another control).
+pub fn list(control: Cpp) -> Option<crate::listobj::ListRef> {
+    get_ref::<EeUiList>(Kind::List, control)
 }
 
 /// A string list's owned `GEText*` (`0`: `mText`, `1`: `mCopiedText`).
 pub fn list_text(control: Cpp, index: usize) -> usize {
-    let o = find(Kind::List, control) as *const crate::listobj::EeUiList;
-    crate::listobj::list_text_at(o, index)
+    list(control).map_or(0, |o| o.text_at(index))
 }
 
 /// A string list's `mCopyLineArray[index]` (`UWideString*`).
 pub fn list_copy_line(control: Cpp, index: usize) -> usize {
-    let o = find(Kind::List, control) as *const crate::listobj::EeUiList;
-    crate::listobj::list_copy_line_at(o, index)
+    list(control).map_or(0, |o| o.copy_line_at(index))
 }
 
 /// Drops the Rust object `obj` of `kind` from the registry (its destructor's step; nothing when unknown).
@@ -489,29 +486,25 @@ pub fn background_call(background: Cpp, call: EeUiBgCall, a: isize, b: isize) ->
 
 /// One of `UIListBox`'s methods on the list `control`; `None` when `control` is not a list box.
 pub fn list_call(control: Cpp, call: EeUiListCall, a: isize, b: isize) -> Option<isize> {
-    let o = find(Kind::List, control) as *const EeUiList;
-    if o.is_null() {
-        return None;
-    }
+    let o = list(control)?;
     let mut f = buf();
     // SAFETY: a live list box
-    Some(unsafe { ee_ui_list_call(o, call, a, b, f.as_mut_ptr()) })
+    Some(unsafe { ee_ui_list_call(&o, call, a, b, f.as_mut_ptr()) })
 }
 
 /// An op on the list `control`: the lines' count, text and selection answered by the Rust list, the virtuals
 /// through its per-type host (`UIListBoxRust<T>::Op`); the result and the float buffer; `None` when `control` is
 /// not a list box.
 pub fn list_op(control: Cpp, op: EeUiOp, a: isize, b: isize, c: isize) -> Option<(isize, [f32; 4])> {
-    let o = find(Kind::List, control) as *const EeUiList;
+    let o = list(control)?;
     let mut f = buf();
-    let r = crate::listobj::list_direct_op(o, op, a, b, c, &mut f)?;
+    let r = o.direct_op(op, a, b, c, &mut f);
     Some((r, f))
 }
 
 /// The class of the list box `control` (`None` for another control).
 pub fn list_kind(control: Cpp) -> Option<crate::listobj::EeUiListKind> {
-    let o = find(Kind::List, control) as *const EeUiList;
-    crate::listobj::list_kind_of(o)
+    list(control).map(|o| o.kind())
 }
 
 /// The list `control`'s line `index` (`GetData(index)` of a `UIListBox<UWideString>`), `None` past the end or for
@@ -602,8 +595,7 @@ pub fn is_bitmap(control: Cpp) -> bool {
 
 /// `dynamic_cast<UIListBox<UWideString>*>(control) != NULL`: a list box whose lines are `UWideString`s.
 pub fn is_string_list(control: Cpp) -> bool {
-    let o = peek(Kind::List, control) as *const EeUiList;
-    crate::listobj::list_is_wide(o)
+    peek_ref::<EeUiList>(Kind::List, control).is_some_and(|o| o.is_wide())
 }
 
 /// `dynamic_cast<UIFileComboBox*>(control) != NULL`: the file list record of a combo box.

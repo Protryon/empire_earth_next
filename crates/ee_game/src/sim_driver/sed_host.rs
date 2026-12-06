@@ -599,9 +599,12 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
         }
         O::ListLineCount => ui::list_op(cpp, ee_ui::obj::EeUiOp::ListLineCount, 0, 0, 0).map_or(0, |r| r.0) as i64,
         O::ListSelection => {
-            let l = ui::find(ui::Kind::List, cpp) as *const ee_ui::listobj::EeUiList;
-            // SAFETY: a live list box; the caller's out number
-            unsafe { ee_ui::listobj::ee_ui_list_current_selection(l, a[0] as *mut c_ulong) as i64 }
+            if let Some(l) = ui::list(cpp) {
+                // SAFETY: a live list box; the caller's out number
+                unsafe { ee_ui::listobj::ee_ui_list_current_selection(&l, a[0] as *mut c_ulong) as i64 }
+            } else {
+                0xd
+            }
         }
         O::ListChangeSelection => {
             let (i, fire, scroll) = (a[0] as c_ulong as isize, (a[1] != 0) as isize, (a[2] != 0) as isize);

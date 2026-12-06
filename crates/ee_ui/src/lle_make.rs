@@ -34,7 +34,7 @@ use crate::ids::UIControlType;
 use crate::labelobj::{ee_ui_label_call, ee_ui_label_new, EeUiLabel, EeUiLabelCall};
 use crate::listobj::{
     ee_ui_list_call, ee_ui_list_control_kind, ee_ui_list_new, ee_ui_list_new_text, ee_ui_list_set_kind, EeUiLineOps,
-    EeUiList, EeUiListCall, EeUiListKind,
+    EeUiListCall, EeUiListKind, ListRef,
 };
 use crate::lle_bg_edit::ee_ui_edit_host;
 use crate::lle_combo::ee_ui_combo_construct;
@@ -53,15 +53,8 @@ use crate::sliderobj::{ee_ui_slider_new, EeUiSlider};
 use crate::statusobj::{ee_ui_status_bar_new, EeUiStatusBar};
 use crate::tableobj::{EeUiTableKind as K, EeUiTableMake};
 
-/// `UIControl` + single `mRust` pointer (`UIButton`, `UITextLabel`, `UIEditBox`, `UIComboBox`,
-/// and their zero-member subclasses).
-#[repr(C)]
-struct RustControlPtr<T> {
-    head: RustControlHead,
-    rust: *mut T,
-}
-
-/// `UIControl` + typed shared `Arc<T>` (`UISlider`, `UIScrollBar`, `UIStatusBar`, `UIGraph`, ...).
+/// `UIControl` + typed shared `Arc<T>` (`UIButton`, `UISlider`, `UIScrollBar`, `UITextLabel`,
+/// `UIStatusBar`, `UIEditBox`, `UIGraph`, `UIComboBox`, and their zero-member subclasses).
 #[repr(C)]
 struct RustControlObj<T> {
     head: RustControlHead,
@@ -86,7 +79,7 @@ struct RustFileComboBox {
 /// `UILines<UWideString>` view embedded in `UIListBox<UWideString>`.
 #[repr(C)]
 pub struct RustLinesView {
-    pub list: *mut EeUiList,
+    pub list: Option<ListRef>,
     pub which: u32,
 }
 
@@ -94,7 +87,7 @@ pub struct RustLinesView {
 #[repr(C)]
 pub struct RustListBox {
     pub head: RustControlHead,
-    pub rust: *mut EeUiList,
+    pub rust: Option<ListRef>,
     pub data: RustLinesView,
     pub copy: RustLinesView,
 }
@@ -103,7 +96,7 @@ pub struct RustListBox {
 #[repr(C)]
 pub struct RustLBString {
     pub head: RustControlHead,
-    pub rust: *mut EeUiList,
+    pub rust: Option<ListRef>,
     pub data: RustLinesView,
     pub copy: RustLinesView,
     pub text: *mut c_void,
@@ -379,14 +372,14 @@ pub unsafe fn init_lbstring_in_place<T>(
             auto_select,
             border,
         );
-        (*ctl).rust = rust;
-        (*ctl).data = RustLinesView { list: rust, which: 0 };
-        (*ctl).copy = RustLinesView { list: rust, which: 1 };
+        ptr::write(addr_of_mut!((*ctl).rust), Some(rust.clone()));
+        ptr::write(addr_of_mut!((*ctl).data), RustLinesView { list: Some(rust.clone()), which: 0 });
+        ptr::write(addr_of_mut!((*ctl).copy), RustLinesView { list: Some(rust.clone()), which: 1 });
         (*ctl).head.fields.mControlKind = ee_ui_list_control_kind(kind);
-        ee_ui_list_call(rust, EeUiListCall::CheckScrollBar, 0, 0, ptr::null_mut());
-        ee_ui_list_set_kind(rust, kind);
-        (*ctl).text = ee_ui_list_new_text(rust, font);
-        (*ctl).copied_text = ee_ui_list_new_text(rust, font);
+        ee_ui_list_call(&rust, EeUiListCall::CheckScrollBar, 0, 0, ptr::null_mut());
+        ee_ui_list_set_kind(&rust, kind);
+        (*ctl).text = ee_ui_list_new_text(&rust, font);
+        (*ctl).copied_text = ee_ui_list_new_text(&rust, font);
     }
 }
 
@@ -415,7 +408,12 @@ pub unsafe fn ee_ui_make_list_box_raw(
 ) -> *mut c_void {
     // SAFETY: zero-init before in-place construction; `form` is live
     unsafe {
-        let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustListBox>()));
+        let ctl = Box::into_raw(Box::new(RustListBox {
+            head: core::mem::zeroed(),
+            rust: None,
+            data: RustLinesView { list: None, which: 0 },
+            copy: RustLinesView { list: None, which: 1 },
+        }));
         init_head::<RustListBox>(
             ctl.cast(),
             addr_of_mut!((*ctl).head),
@@ -438,12 +436,12 @@ pub unsafe fn ee_ui_make_list_box_raw(
             auto_select,
             border,
         );
-        (*ctl).rust = rust;
-        (*ctl).data = RustLinesView { list: rust, which: 0 };
-        (*ctl).copy = RustLinesView { list: rust, which: 1 };
+        (*ctl).rust = Some(rust.clone());
+        (*ctl).data = RustLinesView { list: Some(rust.clone()), which: 0 };
+        (*ctl).copy = RustLinesView { list: Some(rust.clone()), which: 1 };
         (*ctl).head.fields.mControlKind = ee_ui_list_control_kind(kind);
-        ee_ui_list_call(rust, EeUiListCall::CheckScrollBar, 0, 0, ptr::null_mut());
-        ee_ui_list_set_kind(rust, kind);
+        ee_ui_list_call(&rust, EeUiListCall::CheckScrollBar, 0, 0, ptr::null_mut());
+        ee_ui_list_set_kind(&rust, kind);
         ctl.cast()
     }
 }

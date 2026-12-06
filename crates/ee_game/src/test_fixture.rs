@@ -1602,10 +1602,11 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             unsafe { (*(p as *const ee_ui::lle_make::RustLBString)).text as usize as i64 }
         }
         O::ListDataEquals => {
-            let list =
-                ee_ui::direct::find(ee_ui::direct::Kind::List, p as *mut c_void) as *const ee_ui::listobj::EeUiList;
+            let Some(list) = ee_ui::direct::list(p as *mut c_void) else {
+                return Some(0);
+            };
             // SAFETY: list is a live UILBString's EeUiList; line is a live UWideString*
-            let line = unsafe { ee_ui::listobj::ee_ui_list_line(list, 0, a[0] as c_ulong as usize) }
+            let line = ee_ui::listobj::ee_ui_list_line(&list, 0, a[0] as c_ulong as usize)
                 as *const ee_base::ustring::EeUWideStringObj;
             let bytes = unsafe { (*line).bytes() };
             i64::from(bytes == s.unwrap_or(&[]))
@@ -1633,16 +1634,17 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
         })
         .unwrap_or(0),
         O::TerrainTypeCount | O::TerrainColorCount => {
-            let list =
-                ee_ui::direct::find(ee_ui::direct::Kind::List, p as *mut c_void) as *const ee_ui::listobj::EeUiList;
-            // SAFETY: live list
-            unsafe { ee_ui::listobj::ee_ui_list_lines(list, 0) as c_ulong as i64 }
+            let Some(list) = ee_ui::direct::list(p as *mut c_void) else {
+                return Some(0);
+            };
+            ee_ui::listobj::ee_ui_list_lines(&list, 0) as c_ulong as i64
         }
         O::TerrainTypeSelection | O::TerrainColorSelection => {
-            let list =
-                ee_ui::direct::find(ee_ui::direct::Kind::List, p as *mut c_void) as *const ee_ui::listobj::EeUiList;
+            let Some(list) = ee_ui::direct::list(p as *mut c_void) else {
+                return Some(0);
+            };
             // SAFETY: live list and writable out c_ulong*
-            unsafe { ee_ui::listobj::ee_ui_list_current_selection(list, a[0] as *mut c_ulong) as i64 }
+            unsafe { ee_ui::listobj::ee_ui_list_current_selection(&list, a[0] as *mut c_ulong) as i64 }
         }
         O::TerrainTypeTexture | O::TerrainTypeColorSet => {
             #[repr(C)]
@@ -1651,11 +1653,13 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 texture: usize,
                 color_set: c_long,
             }
-            let list =
-                ee_ui::direct::find(ee_ui::direct::Kind::List, p as *mut c_void) as *const ee_ui::listobj::EeUiList;
+            let Some(list) = ee_ui::direct::list(p as *mut c_void) else {
+                return Some(0);
+            };
             // SAFETY: live EESEUITerrainTypeLB line (EESEUITTData)
-            let line =
-                unsafe { &*(ee_ui::listobj::ee_ui_list_line(list, 0, a[0] as c_ulong as usize) as *const TerrainLine) };
+            let line = unsafe {
+                &*(ee_ui::listobj::ee_ui_list_line(&list, 0, a[0] as c_ulong as usize) as *const TerrainLine)
+            };
             if op == O::TerrainTypeTexture {
                 line.texture as i64
             } else {
@@ -1663,12 +1667,13 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             }
         }
         O::TerrainTypePick | O::TerrainColorPick => {
-            let list =
-                ee_ui::direct::find(ee_ui::direct::Kind::List, p as *mut c_void) as *const ee_ui::listobj::EeUiList;
+            let Some(list) = ee_ui::direct::list(p as *mut c_void) else {
+                return Some(0);
+            };
             // SAFETY: live list; ChangeSelectionIndex(a[0], true, false) -> flags = 1
             unsafe {
                 ee_ui::listobj::ee_ui_list_virtual(
-                    list,
+                    &list,
                     ee_ui::listobj::EeUiListSlot::ChangeSelectionIndex,
                     a[0] as c_ulong as isize,
                     1,
@@ -1685,11 +1690,12 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 last: *const [f32; 3],
                 _end: *const [f32; 3],
             }
-            let list =
-                ee_ui::direct::find(ee_ui::direct::Kind::List, p as *mut c_void) as *const ee_ui::listobj::EeUiList;
+            let Some(list) = ee_ui::direct::list(p as *mut c_void) else {
+                return Some(0);
+            };
             // SAFETY: live EESEUITerrainColorLB line (std::vector<GEColor>)
             let v =
-                unsafe { &*(ee_ui::listobj::ee_ui_list_line(list, 0, a[0] as c_ulong as usize) as *const ColorVec) };
+                unsafe { &*(ee_ui::listobj::ee_ui_list_line(&list, 0, a[0] as c_ulong as usize) as *const ColorVec) };
             if op == O::TerrainColorSetSize {
                 // SAFETY: first..last is a valid contiguous slice of GEColor
                 unsafe { v.last.offset_from(v.first) as i64 }
@@ -2005,10 +2011,11 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) ->
 
     Some(match op {
         O::ListData => {
-            let list =
-                ee_ui::direct::find(ee_ui::direct::Kind::List, p as *mut c_void) as *const ee_ui::listobj::EeUiList;
+            let Some(list) = ee_ui::direct::list(p as *mut c_void) else {
+                return Some(Vec::new());
+            };
             // SAFETY: list is a live UILBString's EeUiList; line is a live UWideString*
-            let line = unsafe { ee_ui::listobj::ee_ui_list_line(list, 0, a as c_ulong as usize) }
+            let line = ee_ui::listobj::ee_ui_list_line(&list, 0, a as c_ulong as usize)
                 as *const ee_base::ustring::EeUWideStringObj;
             unsafe { (*line).bytes().to_vec() }
         }
@@ -2019,11 +2026,12 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) ->
                 _texture: usize,
                 _color_set: c_long,
             }
-            let list =
-                ee_ui::direct::find(ee_ui::direct::Kind::List, p as *mut c_void) as *const ee_ui::listobj::EeUiList;
+            let Some(list) = ee_ui::direct::list(p as *mut c_void) else {
+                return Some(Vec::new());
+            };
             // SAFETY: list is a live EESEUITerrainTypeLB's EeUiList
             let line =
-                unsafe { &*(ee_ui::listobj::ee_ui_list_line(list, 0, a as c_ulong as usize) as *const TerrainLine) };
+                unsafe { &*(ee_ui::listobj::ee_ui_list_line(&list, 0, a as c_ulong as usize) as *const TerrainLine) };
             line.name.bytes().to_vec()
         }
         O::SaveTextName => {

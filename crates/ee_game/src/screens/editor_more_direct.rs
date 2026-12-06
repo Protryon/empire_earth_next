@@ -16,7 +16,7 @@ use ee_render::ge::texobj::EeGeTextureDescription;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
 use ee_ui::eventobj::{ee_ui_event_process, fields_of};
-use ee_ui::listobj::{EeUiList, EeUiListCall, EeUiListSlot};
+use ee_ui::listobj::{EeUiListCall, EeUiListSlot};
 use ee_ui::rect::UiRect;
 use ee_ui::slider_change::slider_change_event_new;
 
@@ -69,8 +69,8 @@ unsafe fn wide(bytes: usize, length: i32) -> EeUWideStringObj {
     EeUWideStringObj::from_bytes(unsafe { core::slice::from_raw_parts(bytes as *const u8, length.max(0) as usize) })
 }
 
-fn list(control: Cpp) -> *const EeUiList {
-    direct::find(direct::Kind::List, control) as *const EeUiList
+fn list(control: Cpp) -> Option<ee_ui::listobj::ListRef> {
+    direct::list(control)
 }
 
 /// A list's `GetSelectedBackground()->SetColor(GEColor(rgb))`.
@@ -126,31 +126,35 @@ pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
             };
         }
         EE_SCREENS_SEET_OP_LIST_INSERT => {
-            // SAFETY: p2 the line's i2 bytes; the live list
-            unsafe {
-                let mut line = wide(p[2], i[2]);
-                ee_ui::listobj::ee_ui_list_insert(
-                    list(at(EE_SCREENS_SEET_A_LIST, k)),
-                    &line as *const EeUWideStringObj as *const c_void,
-                    i[3] as u32 as c_ulong,
-                    core::ptr::null_mut(),
-                    None,
-                );
-                line.free();
+            if let Some(l) = list(at(EE_SCREENS_SEET_A_LIST, k)) {
+                // SAFETY: p2 the line's i2 bytes; the live list
+                unsafe {
+                    let mut line = wide(p[2], i[2]);
+                    ee_ui::listobj::ee_ui_list_insert(
+                        &l,
+                        &line as *const EeUWideStringObj as *const c_void,
+                        i[3] as u32 as c_ulong,
+                        core::ptr::null_mut(),
+                        None,
+                    );
+                    line.free();
+                }
             }
         }
         EE_SCREENS_SEET_OP_LIST_DELETE => {
-            // SAFETY: the live list
-            unsafe {
-                ee_ui::listobj::ee_ui_list_virtual(
-                    list(at(EE_SCREENS_SEET_A_LIST, k)),
-                    EeUiListSlot::DeleteLine,
-                    i[2] as u32 as c_ulong as isize,
-                    0,
-                    0,
-                    core::ptr::null_mut(),
-                )
-            };
+            if let Some(l) = list(at(EE_SCREENS_SEET_A_LIST, k)) {
+                // SAFETY: the live list
+                unsafe {
+                    ee_ui::listobj::ee_ui_list_virtual(
+                        &l,
+                        EeUiListSlot::DeleteLine,
+                        i[2] as u32 as c_ulong as isize,
+                        0,
+                        0,
+                        core::ptr::null_mut(),
+                    )
+                };
+            }
         }
         EE_SCREENS_SEET_OP_SLIDER_MODIFIER => {
             // the slider's range event's change (`GetTriggerEvent(kControlTriggerRangeChanged)->SliderChange()`)

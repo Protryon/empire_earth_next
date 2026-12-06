@@ -13,7 +13,7 @@ use ee_base::ustring::EeUWideStringObj;
 use ee_render::ge::cppobj;
 use ee_render::ge::prim::{EeGePrim, EeGePrimKind};
 use ee_ui::direct::{self, Cpp};
-use ee_ui::listobj::{EeUiList, EeUiListCall as L, EeUiListSlot};
+use ee_ui::listobj::{EeUiListCall as L, EeUiListSlot};
 
 use crate::gamecpp::globals::get;
 use crate::screens::editor_setnx::*;
@@ -74,28 +74,26 @@ pub(crate) fn type_list_made(list: usize) {
     TYPE_PARTS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(list, p);
 }
 
-fn list(control: usize) -> *const EeUiList {
-    direct::find(direct::Kind::List, control as Cpp) as *const EeUiList
+fn list(control: usize) -> Option<ee_ui::listobj::ListRef> {
+    direct::list(control as Cpp)
 }
 
 fn call(control: usize, call: L, a: isize, f: &mut [f32; 4]) -> isize {
-    let o = list(control);
-    if o.is_null() {
+    let Some(o) = list(control) else {
         return 0;
-    }
+    };
     // SAFETY: a live list box
-    unsafe { ee_ui::listobj::ee_ui_list_call(o, call, a, 0, f.as_mut_ptr()) }
+    unsafe { ee_ui::listobj::ee_ui_list_call(&o, call, a, 0, f.as_mut_ptr()) }
 }
 
 /// Line `index` of the list's data (`which` 0) or copy (1).
 fn line<T>(control: usize, which: u32, index: i32) -> *mut T {
-    // SAFETY: a live list box
-    unsafe { ee_ui::listobj::ee_ui_list_line(list(control), which, index as u32 as usize) as *mut T }
+    list(control)
+        .map_or(core::ptr::null_mut(), |l| ee_ui::listobj::ee_ui_list_line(&l, which, index as u32 as usize) as *mut T)
 }
 
 fn lines(control: usize, which: u32) -> i32 {
-    // SAFETY: a live list box
-    unsafe { ee_ui::listobj::ee_ui_list_lines(list(control), which) as i32 }
+    list(control).map_or(0, |l| ee_ui::listobj::ee_ui_list_lines(&l, which) as i32)
 }
 
 fn colors<'a>(control: usize, which: u32, index: i32) -> &'a [[f32; 3]] {
@@ -112,23 +110,30 @@ fn colors<'a>(control: usize, which: u32, index: i32) -> &'a [[f32; 3]] {
 
 /// `ChangeSelectionIndex(index, false, true)`: the kind's override, else the base's.
 fn select(control: usize, index: i32) {
-    // SAFETY: a live list box
-    unsafe {
-        ee_ui::listobj::ee_ui_list_virtual(
-            list(control),
-            EeUiListSlot::ChangeSelectionIndex,
-            index as u32 as c_ulong as isize,
-            2,
-            0,
-            core::ptr::null_mut(),
-        )
-    };
+    if let Some(l) = list(control) {
+        // SAFETY: a live list box
+        unsafe {
+            ee_ui::listobj::ee_ui_list_virtual(
+                &l,
+                EeUiListSlot::ChangeSelectionIndex,
+                index as u32 as c_ulong as isize,
+                2,
+                0,
+                core::ptr::null_mut(),
+            );
+        }
+    }
 }
 
 /// `GetCurrentSelection(*out)`.
 fn selection(control: usize, out: usize) -> i32 {
+    let Some(l) = list(control) else {
+        // SAFETY: `out` the statement's `unsigned long`
+        unsafe { *(out as *mut c_ulong) = 0 };
+        return 0xd;
+    };
     // SAFETY: a live list box; `out` the statement's `unsigned long`
-    unsafe { ee_ui::listobj::ee_ui_list_current_selection(list(control), out as *mut c_ulong) as i32 }
+    unsafe { ee_ui::listobj::ee_ui_list_current_selection(&l, out as *mut c_ulong) as i32 }
 }
 
 /// A `GERhombus*`'s or `GELine*`'s primitive (its one word).

@@ -711,11 +711,9 @@ pub(crate) fn tp_ce_lines_add(t: EeScreensShimText) {
 }
 /// `static_cast<UIListBox<UWideString>*>(F(form)->GetControl(control))->AppendStringArray(lines)`.
 pub(crate) fn tp_ce_lines_append(form: usize, control: u32) {
-    let list = direct::find(direct::Kind::List, direct::control(form as direct::Cpp, control as core::ffi::c_ulong))
-        as *const ee_ui::listobj::EeUiList;
-    if list.is_null() {
+    let Some(list) = direct::list(direct::control(form as direct::Cpp, control as core::ffi::c_ulong)) else {
         return;
-    }
+    };
     let lines = ce_lines();
     // the lines as UWideStrings (handles), copied in by the list, then freed
     let strings: Vec<*mut EeUWideString> = lines
@@ -730,7 +728,7 @@ pub(crate) fn tp_ce_lines_append(form: usize, control: u32) {
     // SAFETY: a live list of UWideStrings; the handles are live UWideStrings
     unsafe {
         ee_ui::listobj::ee_ui_list_append_n(
-            list,
+            &list,
             strings.as_ptr() as *const c_void,
             strings.len(),
             core::mem::size_of::<*mut EeUWideString>(),

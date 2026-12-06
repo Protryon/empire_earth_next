@@ -2398,12 +2398,11 @@ pub(crate) fn mff_error_set(form: usize, index: u32, text: usize) {
 pub(crate) fn mf_log_line(call: usize, index: i64) {
     let form = fc(call).o.mForm;
     let ctl = direct::control(form, crate::screens::main_form::EE_SCREENS_MF_CTL_ERROR_LOG as c_ulong);
-    let list = direct::find(direct::Kind::List, ctl) as *const ee_ui::listobj::EeUiList;
-    if !list.is_null() {
+    if let Some(list) = direct::list(ctl) {
         let strings = rec::<EeUWideStringObj>(form as usize, Rec::MainFormStrings);
         // SAFETY: live error log list box and form error strings
         unsafe {
-            let dst = ee_ui::listobj::ee_ui_list_line(list, 0, index as c_ulong as usize) as *mut EeUWideStringObj;
+            let dst = ee_ui::listobj::ee_ui_list_line(&list, 0, index as c_ulong as usize) as *mut EeUWideStringObj;
             if !dst.is_null() {
                 ee_uwstring_assign((*dst).rec, (*strings.add(index as usize)).rec);
             }

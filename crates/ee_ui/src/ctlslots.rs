@@ -18,7 +18,7 @@ use crate::direct::{self, Cpp, Kind};
 use crate::editobj::{ee_ui_edit_call, EeUiEdit, EeUiEditCall as E};
 use crate::graphobj::{ee_ui_graph_call, EeUiGraph, EeUiGraphCall as G};
 use crate::labelobj::{ee_ui_label_call, EeUiLabel, EeUiLabelCall as L};
-use crate::listobj::{ee_ui_list_call, ee_ui_list_virtual, EeUiList, EeUiListCall as Li, EeUiListSlot as Lv};
+use crate::listobj::{ee_ui_list_call, ee_ui_list_virtual, EeUiListCall as Li, EeUiListSlot as Lv};
 use crate::mediaobj::{bitmap_call, EeUiBitmapCall as Bm, EeUiBitmapFields};
 use crate::scrollbarobj::{ee_ui_scroll_bar_call, EeUiScrollBar, EeUiScrollBarCall as Sb};
 use crate::sliderobj::{ee_ui_slider_call, EeUiSlider, EeUiSliderCall as Sl};
@@ -350,11 +350,8 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                 Some(bitmap_call(o, (*o).mBitmapHost, call, 0))
             }
             K::ListBox => {
-                let o = direct::find(Kind::List, cpp) as *const EeUiList;
-                if o.is_null() {
-                    return None;
-                }
-                let virt = |s: Lv, a: isize, b: isize| Some(ee_ui_list_virtual(o, s, a, b, 0, f));
+                let o = direct::list(cpp)?;
+                let virt = |s: Lv, a: isize, b: isize| Some(ee_ui_list_virtual(&o, s, a, b, 0, f));
                 let call = match slot {
                     S::CopyData => return virt(Lv::CopyData, 0, 0),
                     S::DrawPolygons => return virt(Lv::DrawPolygons, 0, 0),
@@ -374,7 +371,7 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                     S::MouseRButtonDown | S::MouseRButtonUp => return zero(),
                     _ => return None,
                 };
-                Some(ee_ui_list_call(o, call, 0, 0, f))
+                Some(ee_ui_list_call(&o, call, 0, 0, f))
             }
             // FileComboBox, TLScrolling, LBString, FileListBox: their bases'
             _ => None,
@@ -419,7 +416,6 @@ pub fn drop_kinds(r: &mut EeUiControlFields) {
 fn toolkit_drop(k: K, r: *mut EeUiControlFields, cpp: Cpp) {
     use crate::{buttonobj as bo, comboobj as co, editobj as eo, filelistobj as fo, graphobj as go, labelobj as lo};
     use crate::{listobj as li, scrollbarobj as so, sliderobj as sl, statusobj as st};
-    let o = |kind: Kind| direct::find(kind, cpp);
     match k {
         K::Button => {
             if let Some(b) = direct::get_ref::<bo::EeUiButton>(Kind::Button, cpp) {
@@ -466,8 +462,11 @@ fn toolkit_drop(k: K, r: *mut EeUiControlFields, cpp: Cpp) {
                 so::ee_ui_scroll_bar_free(&s);
             }
         }
-        // SAFETY: live list handle freed once
-        K::ListBox => unsafe { li::ee_ui_list_free(o(Kind::List).cast()) },
+        K::ListBox => {
+            if let Some(l) = direct::list(cpp) {
+                li::ee_ui_list_free(&l);
+            }
+        }
         K::Bitmap => {
             // SAFETY: live control record
             unsafe {

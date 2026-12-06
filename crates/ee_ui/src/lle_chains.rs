@@ -1057,10 +1057,6 @@ pub(crate) fn combo_base_set_rect(combo: usize, text_box: usize, drop: usize) {
 // ---- the controls' own non-virtual members (the controls table's setters, the combo box's list, the radio
 // button's bitmaps): each the inward call of its C++ forwarder, on the Rust object direct.rs finds
 
-/// The Rust object of `kind` the control `c` has.
-fn obj<T>(kind: Kind, c: Cpp) -> *const T {
-    direct::find(kind, c) as *const T
-}
 /// The forwarder's three-float colour (`CallF(r, g, b)` / `UIF4(GEColor)`: the fourth float 0).
 fn rgb(f: &[f32]) -> [f32; 4] {
     [f[0], f[1], f[2], 0.0]
@@ -1070,19 +1066,6 @@ fn one(f: &[f32]) -> [f32; 4] {
     [f[0], 0.0, 0.0, 0.0]
 }
 
-macro_rules! sub {
-    ($(#[$m:meta])* $name:ident, $kind:expr, $ty:ty, $call_ty:ty, $call:path) => {
-        $(#[$m])*
-        fn $name(c: Cpp, call: $call_ty, a: isize, b: isize, mut v: [f32; 4]) -> isize {
-            let o = obj::<$ty>($kind, c);
-            if o.is_null() {
-                return 0;
-            }
-            // SAFETY: a live object of the kind (registered between its construction and destruction)
-            unsafe { $call(o, call, a, b, v.as_mut_ptr()) }
-        }
-    };
-}
 /// One of `UIButton`'s (or a subclass's) methods with the floats `v`.
 fn button(c: Cpp, call: crate::buttonobj::EeUiButtonCall, a: isize, b: isize, mut v: [f32; 4]) -> isize {
     let Some(o) = direct::get_ref::<crate::buttonobj::EeUiButton>(Kind::Button, c) else {
@@ -1091,10 +1074,14 @@ fn button(c: Cpp, call: crate::buttonobj::EeUiButtonCall, a: isize, b: isize, mu
     // SAFETY: a live button
     unsafe { crate::buttonobj::ee_ui_button_call(&o, call, a, b, v.as_mut_ptr()) }
 }
-sub!(
-    /// One of `UIListBox`'s methods with the floats `v`.
-    list, Kind::List, crate::listobj::EeUiList, crate::listobj::EeUiListCall, crate::listobj::ee_ui_list_call
-);
+/// One of `UIListBox`'s methods with the floats `v`.
+fn list(c: Cpp, call: crate::listobj::EeUiListCall, a: isize, b: isize, mut v: [f32; 4]) -> isize {
+    let Some(o) = direct::list(c) else {
+        return 0;
+    };
+    // SAFETY: a live list box
+    unsafe { crate::listobj::ee_ui_list_call(&o, call, a, b, v.as_mut_ptr()) }
+}
 /// One of `UIStatusBar`'s methods with the floats `v`.
 fn status(c: Cpp, call: crate::statusobj::EeUiStatusBarCall, a: isize, b: isize, mut v: [f32; 4]) -> isize {
     let Some(o) = direct::get_ref::<crate::statusobj::EeUiStatusBar>(Kind::StatusBar, c) else {
@@ -1239,14 +1226,13 @@ ops! {
     combo_a_list_change_width => |o, a, b, f| list(part_of(o, 2), Ls::ChangeWidth, ul(b), 0, [0.0; 4]) * 0;
     /// `FILE_LIST->GetCurrentSelection(*(unsigned long*)f)`.
     fl_list_selection => |o, a, b, f| {
-        let l = obj::<crate::listobj::EeUiList>(Kind::List, o);
-        if l.is_null() {
-            0
-        } else {
+        if let Some(l) = direct::list(o) {
             let mut sel: c_ulong = 0;
-            let r = crate::listobj::ee_ui_list_current_selection(l, &mut sel) as isize;
+            let r = crate::listobj::ee_ui_list_current_selection(&l, &mut sel) as isize;
             f[0] = f32::from_bits(sel as u32);
             r
+        } else {
+            0
         }
     };
     /// `FILE_COMBO->GetCurrentSelection(*(unsigned long*)f)`.
@@ -1267,8 +1253,7 @@ ops! {
 
 /// `l`'s Rust list, `g` run on it (`R::default()` for a control that is not a list box).
 fn on_list<R: Default>(l: Cpp, g: impl FnOnce(&crate::listobj::EeUiList) -> R) -> R {
-    let o = obj::<crate::listobj::EeUiList>(Kind::List, l);
-    crate::listobj::get_list(o).map_or_else(R::default, |list| g(&list))
+    direct::list(l).map_or_else(R::default, |list| g(&list))
 }
 /// `snprintf(out, size, "%s", line i's text)` (`size` 0: nothing) -> the text's length (`strlen`).
 unsafe fn line_text_out(l: &crate::listobj::EeUiList, i: isize, out: *mut u8, size: usize) -> isize {
@@ -1334,8 +1319,7 @@ list_ops! {
             direct::get_ref::<crate::comboobj::EeUiCombo>(Kind::Combo, o),
             direct::list(part_of(o, 2)),
         ) {
-            let list_raw = obj::<crate::listobj::EeUiList>(Kind::List, part_of(o, 2));
-            list.with_text_line(a as *const _, |x| crate::comboobj::ee_ui_combo_append_line(&cb, list_raw, x));
+            list.with_text_line(a as *const _, |x| crate::comboobj::ee_ui_combo_append_line(&cb, &list, x));
         }
         0
     };
@@ -1421,12 +1405,11 @@ pub(crate) fn list_scroll_bar(l: usize) -> usize {
 /// # Safety
 /// `selection` is a live out number.
 pub(crate) unsafe fn list_selection(l: usize, selection: crate::lle_cpp::EeUiShimULongOut) -> core::ffi::c_long {
-    let o = obj::<crate::listobj::EeUiList>(Kind::List, l as Cpp);
-    if o.is_null() {
+    let Some(o) = direct::list(l as Cpp) else {
         return 0;
-    }
+    };
     // SAFETY: a live list; the contract
-    unsafe { crate::listobj::ee_ui_list_current_selection(o, selection.0) }
+    unsafe { crate::listobj::ee_ui_list_current_selection(&o, selection.0) }
 }
 /// `list->SetScrollBarBgOpacity(opacity)`.
 pub(crate) fn list_set_scroll_bg_opacity(l: usize, opacity: f32) {

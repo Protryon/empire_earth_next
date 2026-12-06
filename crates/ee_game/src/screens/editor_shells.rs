@@ -214,11 +214,12 @@ fn set(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
             direct::slider_call(h, S::SetCurrentRangeValue, i[0] as c_long as isize, 0);
         }
         EE_SCREENS_SEPX_LIST_SCROLL_BG => {
-            let l = direct::find(direct::Kind::List, h) as *const ee_ui::listobj::EeUiList;
-            let mut v = [f[0], 0.0, 0.0, 0.0];
-            let call = ee_ui::listobj::EeUiListCall::SetScrollBarBgOpacity;
-            // SAFETY: the live list box
-            unsafe { ee_ui::listobj::ee_ui_list_call(l, call, 0, 0, v.as_mut_ptr()) };
+            if let Some(l) = direct::list(h) {
+                let mut v = [f[0], 0.0, 0.0, 0.0];
+                let call = ee_ui::listobj::EeUiListCall::SetScrollBarBgOpacity;
+                // SAFETY: the live list box
+                unsafe { ee_ui::listobj::ee_ui_list_call(&l, call, 0, 0, v.as_mut_ptr()) };
+            }
         }
         EE_SCREENS_SEPX_HIDE => {
             let hidden = ee_ui::ids::UIDisplayMode::kDisplayModeHidden as isize;

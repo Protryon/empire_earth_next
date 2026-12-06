@@ -689,7 +689,7 @@ pub unsafe fn ee_ui_combo_call(combo: &EeUiCombo, call: EeUiComboCall, a: isize,
 ///
 /// # Safety
 /// `line` is a live `UWideString`.
-pub unsafe fn ee_ui_combo_append_line(combo: &EeUiCombo, list: *const crate::listobj::EeUiList, line: *const c_void) {
+pub unsafe fn ee_ui_combo_append_line(combo: &EeUiCombo, list: &crate::listobj::EeUiList, line: *const c_void) {
     Bridge(combo).act(EeUiComboAct::SetDirty, 0, 0);
     // SAFETY: the contract
     unsafe { crate::listobj::ee_ui_list_append(list, line) };

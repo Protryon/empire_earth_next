@@ -206,17 +206,16 @@ pub(crate) fn combo_append(c: Cpp, text: &[u8]) {
 /// list reopened.
 pub(crate) fn combo_append_lines(c: Cpp, lines: &[Vec<u8>]) {
     use ee_base::ustring::EeUWideStringObj;
-    let list = direct::find(direct::Kind::List, direct::combo_list(c)) as *const ee_ui::listobj::EeUiList;
-    if list.is_null() {
+    let Some(list) = direct::list(direct::combo_list(c)) else {
         return;
-    }
+    };
     direct::control_virtual(c, EeUiOp::SetDirty, 1, 0, &mut [0.0; 4]);
     // (a `std::vector<UWideString>`'s data: one record handle per line)
     let mut v: Vec<EeUWideStringObj> = lines.iter().map(|l| EeUWideStringObj::from_bytes(l)).collect();
     // SAFETY: the live list; `v` holds live strings one handle apart (the list copies them)
     unsafe {
         ee_ui::listobj::ee_ui_list_append_n(
-            list,
+            &list,
             v.as_ptr() as *const c_void,
             v.len(),
             core::mem::size_of::<EeUWideStringObj>(),
