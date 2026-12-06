@@ -143,7 +143,6 @@ pub trait CivHost {
 }
 
 /// The C++ host: a callback.
-#[repr(C)]
 pub struct EeTechCivHost {
     pub ctx: *mut c_void,
     pub call: unsafe extern "C" fn(ctx: *mut c_void, call: *const EeTechCivCall, reply: *mut EeTechCivReply),

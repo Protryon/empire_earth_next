@@ -730,7 +730,6 @@ pub fn names<L: Lists + ?Sized>(l: &mut L, which: u32) {
 
 /// The C++ host of the lists (`EESMListOp` in EEScenarioManager.cpp): the manager's numbers and timed effects, and
 /// one operation callback (`EE_SCENARIO_LIST_OP_*`; `text` a NUL-terminated name for `SET_NAME` and `OUT_NAME`).
-#[repr(C)]
 pub struct EeScenarioListHost {
     pub ctx: *mut c_void,
     pub manager: *mut EeScenarioManagerFields,
@@ -757,14 +756,14 @@ impl HostLists<'_> {
         let mut z = text.to_vec();
         z.push(0);
         // SAFETY: the host's contract; `z` is NUL-terminated and outlives the call
-        unsafe { (self.0.op)(self.0.ctx, op, list, 0, element, z.as_ptr() as *const c_char) };
+        unsafe { (self.0.op)(self.0.ctx, op, list, 0, element, z.as_ptr().cast()) };
     }
     fn c_text(p: *mut c_void) -> Vec<u8> {
         if p.is_null() {
             return Vec::new();
         }
         // SAFETY: the host answers a NUL-terminated string valid until its next operation
-        unsafe { CStr::from_ptr(p as *const c_char) }.to_bytes().to_vec()
+        unsafe { CStr::from_ptr(p.cast()) }.to_bytes().to_vec()
     }
 }
 
@@ -812,17 +811,17 @@ impl Lists for HostLists<'_> {
     fn condition(&mut self, element: Element) -> &mut EeScenarioConditionFields {
         let p = self.call(EE_SCENARIO_LIST_OP_FIELDS, EE_SCENARIO_LIST_CONDITIONS, 0, element);
         // SAFETY: the condition's fields record, borrowed until the next operation (`&mut self`)
-        unsafe { &mut *(p as *mut EeScenarioConditionFields) }
+        unsafe { &mut *p.cast::<EeScenarioConditionFields>() }
     }
     fn effect(&mut self, element: Element) -> &mut EeScenarioEffectFields {
         let p = self.call(EE_SCENARIO_LIST_OP_FIELDS, EE_SCENARIO_LIST_EFFECTS, 0, element);
         // SAFETY: as `condition`
-        unsafe { &mut *(p as *mut EeScenarioEffectFields) }
+        unsafe { &mut *p.cast::<EeScenarioEffectFields>() }
     }
     fn object(&mut self, element: Element) -> &mut EeScenarioObjectFields {
         let p = self.call(EE_SCENARIO_LIST_OP_FIELDS, EE_SCENARIO_LIST_OBJECTS, 0, element);
         // SAFETY: as `condition`
-        unsafe { &mut *(p as *mut EeScenarioObjectFields) }
+        unsafe { &mut *p.cast::<EeScenarioObjectFields>() }
     }
     fn effect_objects(&mut self, element: Element) -> &mut [u32] {
         use crate::world::unit_arrays::RawArray;

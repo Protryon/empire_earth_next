@@ -251,7 +251,8 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         self.x(EE_SCENARIO_EV_LOADING, 0) != 0
     }
     fn effect(&mut self, k: u64) -> EeScenarioEvEffect {
-        let data = self.x(EE_SCENARIO_EV_EFFECTS_DATA, 0) as usize as *const EeScenarioEvEffect;
+        let data =
+            core::ptr::with_exposed_provenance::<EeScenarioEvEffect>(self.x(EE_SCENARIO_EV_EFFECTS_DATA, 0) as usize);
         // SAFETY: k is a known effect (the callers test it against the table's size); the table is live
         unsafe { *data.add(k as usize) }
     }
@@ -266,18 +267,20 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         self.x(EE_SCENARIO_EV_PLAYER_ID, player) as u32
     }
     fn player_fields(&mut self, player: i64) -> *mut EeUnitsPlayerFields {
-        self.x(EE_SCENARIO_EV_PLAYER_FIELDS, player) as usize as *mut EeUnitsPlayerFields
+        core::ptr::with_exposed_provenance_mut(self.x(EE_SCENARIO_EV_PLAYER_FIELDS, player) as usize)
     }
     fn class(&mut self, index: i64) -> i64 {
         self.x(EE_SCENARIO_EV_CLASS, index)
     }
     fn class_fields(&mut self, class: i64) -> EeUnitsUnitClassFields {
-        let p = self.x(EE_SCENARIO_EV_CLASS_FIELDS, class) as usize as *const EeUnitsUnitClassFields;
+        let p = core::ptr::with_exposed_provenance::<EeUnitsUnitClassFields>(
+            self.x(EE_SCENARIO_EV_CLASS_FIELDS, class) as usize,
+        );
         // SAFETY: a live class's record (the C++ dereferenced it the same way)
         unsafe { *p }
     }
     fn upgrade_fields(&mut self, upgrade: i64) -> *mut EeUnitsUnitClassUpgradeFields {
-        self.x(EE_SCENARIO_EV_UPGRADE_FIELDS, upgrade) as usize as *mut EeUnitsUnitClassUpgradeFields
+        core::ptr::with_exposed_provenance_mut(self.x(EE_SCENARIO_EV_UPGRADE_FIELDS, upgrade) as usize)
     }
     /// `EETechUnitViewOf`.
     fn view(&mut self, unit: i64) -> EeTechUnitView {
@@ -326,7 +329,8 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         if event >= 0 && (event as u32 as u64) < self.x(EE_SCENARIO_EV_EVENT_COUNT, 0) as u64 {
             let e = self.x(EE_SCENARIO_EV_EVENT_AT, event as i64);
             if e != 0 {
-                let effects = self.x(EE_SCENARIO_EV_EVENT_EFFECTS, e) as usize as *const i32;
+                let effects =
+                    core::ptr::with_exposed_provenance::<i32>(self.x(EE_SCENARIO_EV_EVENT_EFFECTS, e) as usize);
                 if !effects.is_null() {
                     let n = self.x(EE_SCENARIO_EV_EVENT_NUM, e) as u32;
                     for i in 0..n {
@@ -988,7 +992,7 @@ pub fn upgrade_bytes(f: &EeUnitsUnitClassUpgradeFields) -> Vec<u8> {
     let mut out = Vec::with_capacity(size + 4);
     out.extend_from_slice(&(size as u32).to_le_bytes());
     // SAFETY: the record is plain data with no padding before mIsInitialized (4-byte fields, then four bools)
-    out.extend_from_slice(unsafe { std::slice::from_raw_parts(&copy as *const _ as *const u8, size) });
+    out.extend_from_slice(unsafe { std::slice::from_raw_parts(core::ptr::from_ref(&copy).cast::<u8>(), size) });
     out
 }
 
@@ -1034,7 +1038,7 @@ impl EvTable {
     /// The table's statements (`EE_SCENARIO_EV_*` on the effects and events; None for another operation). `read`
     /// reads the C++ file `a0`'s unsigned long into the place (`FSFile::Read(unsigned long&)`).
     pub fn op(&mut self, op: u32, a: &[i64; 4], read: &mut dyn FnMut(i64, &mut u32) -> i64) -> Option<i64> {
-        let ev = |e: i64| e as usize as *mut EeScenarioEvent;
+        let ev = |e: i64| core::ptr::with_exposed_provenance_mut::<EeScenarioEvent>(e as usize);
         Some(match op {
             EE_SCENARIO_EV_EFFECTS_DATA => self.effects.as_mut_ptr() as usize as i64,
             EE_SCENARIO_EV_EFFECTS_COUNT => self.effects.len() as i64,
@@ -1043,7 +1047,9 @@ impl EvTable {
                 0
             }
             EE_SCENARIO_EV_EVENT_COUNT => self.events.len() as i64,
-            EE_SCENARIO_EV_EVENT_AT => self.events.get(a[0] as usize).map_or(0, |e| &**e as *const _ as usize as i64),
+            EE_SCENARIO_EV_EVENT_AT => {
+                self.events.get(a[0] as usize).map_or(0, |e| core::ptr::from_ref(&**e) as usize as i64)
+            }
             EE_SCENARIO_EV_EVENTS_CLEAR => {
                 self.events.clear();
                 self.lists.clear();
@@ -1051,7 +1057,7 @@ impl EvTable {
             }
             EE_SCENARIO_EV_EVENT_NEW => {
                 let e = Box::new(EeScenarioEvent { mEffects: std::ptr::null_mut(), mNumEffects: 0, mID: 0 });
-                let at = &*e as *const EeScenarioEvent as usize as i64;
+                let at = core::ptr::from_ref(&*e) as usize as i64;
                 self.events.push(e);
                 at
             }
@@ -1077,7 +1083,7 @@ impl EvTable {
 
     /// `EEEvent::GetEventEffect(index)` (null past the table).
     pub fn effect_at(&mut self, index: u32) -> *mut EeScenarioEvEffect {
-        self.effects.get_mut(index as usize).map_or(std::ptr::null_mut(), |e| e as *mut _)
+        self.effects.get_mut(index as usize).map_or(std::ptr::null_mut(), core::ptr::from_mut)
     }
 
     /// `EEEvent::Get(id)` (null for an id off the table).
@@ -1085,7 +1091,7 @@ impl EvTable {
         if id < 0 {
             return std::ptr::null_mut();
         }
-        self.events.get_mut(id as usize).map_or(std::ptr::null_mut(), |e| &mut **e as *mut _)
+        self.events.get_mut(id as usize).map_or(std::ptr::null_mut(), |e| core::ptr::from_mut(&mut **e))
     }
 }
 
@@ -1134,7 +1140,7 @@ pub(crate) fn ev_compose(op: u32, a: [i64; 4], call: &mut impl FnMut(u32, [i64; 
     match op {
         EE_SCENARIO_EV_FILE_LENGTH => {
             let mut length = a[1] as u32;
-            call(EE_SCENARIO_EV_FILE_LENGTH_INTO, [a[0], &mut length as *mut u32 as usize as i64, 0, 0]);
+            call(EE_SCENARIO_EV_FILE_LENGTH_INTO, [a[0], core::ptr::from_mut(&mut length) as usize as i64, 0, 0]);
             length as i64
         }
         EE_SCENARIO_EV_SET_NAME => {
@@ -1157,7 +1163,8 @@ impl EvHost for EeScenarioEvGame {
                     return v;
                 }
                 let mut read = |file: i64, value: &mut u32| {
-                    ee_base::fs::cppfile::ee_fs_read_ulong(file as usize as *mut std::ffi::c_void, value) as i64
+                    ee_base::fs::cppfile::ee_fs_read_ulong(core::ptr::with_exposed_provenance_mut(file as usize), value)
+                        as i64
                 };
                 if let Some(v) = table().op(op, &a, &mut read) {
                     return v;

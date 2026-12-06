@@ -176,7 +176,9 @@ pub fn compose_write(w: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, b: i64, c
     let mut x = |op: u32, a0: i64| w(op, [a0, 0, 0, 0, 0, 0]);
     let effect = x(EE_SCENARIO_WK_EFFECT_NEW, 0);
     x(EE_SCENARIO_RX_EFFECT_COPY, effect);
-    let e = x(EE_SCENARIO_WK_EFFECT_FIELDS, effect) as usize as *mut EeScenarioEffectFields;
+    let e = core::ptr::with_exposed_provenance_mut::<EeScenarioEffectFields>(
+        x(EE_SCENARIO_WK_EFFECT_FIELDS, effect) as usize
+    );
     // SAFETY: the new effect's record, written before the next C++ call
     unsafe {
         (*e).mPlayer = b as u32;
@@ -311,7 +313,7 @@ mod tests {
     #[test]
     fn pending_population_copies_the_effect() {
         let mut e = EeScenarioEffectFields { mPlayerAttributeMode: 3, ..Default::default() };
-        let ep = &mut e as *mut EeScenarioEffectFields as usize as i64;
+        let ep = core::ptr::from_mut(&mut e) as usize as i64;
         let mut ops = Vec::new();
         let done = {
             let mut w = |op: u32, v: [i64; 6]| -> i64 {

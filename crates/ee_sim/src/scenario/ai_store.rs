@@ -251,8 +251,11 @@ pub fn compose(cpp: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: [i64; 6]) 
         return None;
     }
     // SAFETY: a1 is the caller's live write (effect.rs)
-    let write = unsafe { *(a[1] as usize as *const EeScenarioAiWrite) };
-    let fields = cpp(EE_SCENARIO_WK_AI_FIELDS, [a[0], 0, 0, 0, 0, 0]) as usize as *mut EeCpFields;
+    let write = unsafe { *core::ptr::with_exposed_provenance::<EeScenarioAiWrite>(a[1] as usize) };
+    let fields = core::ptr::with_exposed_provenance_mut::<EeCpFields>(cpp(
+        EE_SCENARIO_WK_AI_FIELDS,
+        [a[0], 0, 0, 0, 0, 0],
+    ) as usize);
     if write.kind == EE_SCENARIO_AI_KIND_CALL && write.field == EE_SCENARIO_AI_CALL_NEXT_ATTACK_TIME_NOW {
         cpp(EE_SCENARIO_WK_AI_NEXT_ATTACK_NOW, [a[0], 0, 0, 0, 0, 0]);
         return Some(0);
@@ -320,7 +323,7 @@ mod tests {
     #[test]
     fn the_world_op_reads_the_record_then_stores() {
         let mut f = EeCpFields::default();
-        let fp = &mut f as *mut EeCpFields as usize as i64;
+        let fp = core::ptr::from_mut(&mut f) as usize as i64;
         let w = write(EE_SCENARIO_AI_KIND_LONG, long::MAX_FLAME_THROWERS, 12, 0.0);
         let now = write(EE_SCENARIO_AI_KIND_CALL, EE_SCENARIO_AI_CALL_NEXT_ATTACK_TIME_NOW, 0, 0.0);
         let mut ops = Vec::new();
@@ -333,7 +336,7 @@ mod tests {
                     0
                 }
             };
-            let at = |w: &EeScenarioAiWrite| w as *const EeScenarioAiWrite as usize as i64;
+            let at = |w: &EeScenarioAiWrite| core::ptr::from_ref(w) as usize as i64;
             assert_eq!(compose(&mut cpp, EE_SCENARIO_WORLD_AI_STORE, [4, at(&w), 0, 0, 0, 0]), Some(0));
             assert_eq!(compose(&mut cpp, EE_SCENARIO_WORLD_AI_STORE + 1, [0; 6]), None);
             compose(&mut cpp, EE_SCENARIO_WORLD_AI_STORE, [4, at(&now), 0, 0, 0, 0]);

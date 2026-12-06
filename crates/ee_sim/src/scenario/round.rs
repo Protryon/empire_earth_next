@@ -186,7 +186,6 @@ pub fn camera_step(m: &mut EeScenarioManagerFields, at: &mut [f32; 2], step: f32
 }
 
 /// The C ABI's round host: the manager's numbers and queue, and the operation callback.
-#[repr(C)]
 pub struct EeScenarioRoundHost {
     pub ctx: *mut c_void,
     pub fields: *mut EeScenarioManagerFields,

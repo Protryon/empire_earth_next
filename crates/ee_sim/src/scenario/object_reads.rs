@@ -145,14 +145,14 @@ pub fn compose(w: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: i32, b: i32,
         EE_SCENARIO_READ_FOOTPRINT_DISTANCE => {
             let (mut tx, mut ty): (i32, i32) = (0, 0);
             let unit = x(EE_SCENARIO_WZ_UNIT, &[a]);
-            let (px, py) = (&mut tx as *mut i32 as usize as i64, &mut ty as *mut i32 as usize as i64);
+            let (px, py) = (core::ptr::from_mut(&mut tx) as usize as i64, core::ptr::from_mut(&mut ty) as usize as i64);
             x(EE_SCENARIO_WZ_FOOTPRINT_DISTANCE, &[unit, b, c, px, py])
         }
         EE_SCENARIO_READ_UNIT_NEAREST_TILE => {
             let (mut tx, mut ty): (i32, i32) = (0, 0);
             let unit = x(EE_SCENARIO_WZ_UNIT, &[a]);
             let other = x(EE_SCENARIO_WZ_UNIT, &[b]);
-            let (px, py) = (&mut tx as *mut i32 as usize as i64, &mut ty as *mut i32 as usize as i64);
+            let (px, py) = (core::ptr::from_mut(&mut tx) as usize as i64, core::ptr::from_mut(&mut ty) as usize as i64);
             x(EE_SCENARIO_WZ_NEAREST_TILE, &[unit, other, px, py]);
             pack(tx, ty)
         }
@@ -272,7 +272,7 @@ mod tests {
                     EE_SCENARIO_WZ_TILE_Y => -v[0],
                     EE_SCENARIO_WZ_TILES_NEAR_POINT => {
                         // SAFETY: the composer's point, alive through the call
-                        let p = unsafe { *(v[0] as usize as *const [f32; 3]) };
+                        let p = unsafe { *core::ptr::with_exposed_provenance::<[f32; 3]>(v[0] as usize) };
                         assert_eq!((p, f32::from_bits(v[1] as u32)), ([3.0, 4.0, 0.0], 2.5));
                         0
                     }
@@ -407,8 +407,8 @@ mod tests {
             EE_SCENARIO_WZ_NEAREST_TILE => {
                 // SAFETY: the composer's two longs, alive through the call
                 unsafe {
-                    *(v[2] as usize as *mut i32) = 6;
-                    *(v[3] as usize as *mut i32) = 7;
+                    *core::ptr::with_exposed_provenance_mut::<i32>(v[2] as usize) = 6;
+                    *core::ptr::with_exposed_provenance_mut::<i32>(v[3] as usize) = 7;
                 }
                 Some(0)
             }

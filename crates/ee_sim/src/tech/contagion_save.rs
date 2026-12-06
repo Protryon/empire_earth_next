@@ -9,7 +9,6 @@
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
 /// A contagion helper's numbers (`EEContagionHelper` derives from it).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeContagionHelperFields {
     pub mHelperID: i32,

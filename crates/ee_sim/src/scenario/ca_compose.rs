@@ -149,10 +149,13 @@ pub fn compose(cpp: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: [i64; 6]) 
         return Some((upgrade != 0) as i64);
     }
     let upgrade_fields = |w: &mut dyn FnMut(u32, &[i64]) -> i64| {
-        w(EE_SCENARIO_WK_UPGRADE_FIELDS, &[upgrade]) as usize as *mut EeUnitsUnitClassUpgradeFields
+        core::ptr::with_exposed_provenance_mut::<EeUnitsUnitClassUpgradeFields>(w(
+            EE_SCENARIO_WK_UPGRADE_FIELDS,
+            &[upgrade],
+        ) as usize)
     };
     let class_fields = |w: &mut dyn FnMut(u32, &[i64]) -> i64, class: i64| {
-        w(EE_SCENARIO_WK_CLASS_FIELDS, &[class]) as usize as *const EeUnitsUnitClassFields
+        core::ptr::with_exposed_provenance::<EeUnitsUnitClassFields>(w(EE_SCENARIO_WK_CLASS_FIELDS, &[class]) as usize)
     };
     if op == EE_SCENARIO_WORLD_CA_CAPTURE {
         // TEST ONLY: SMCU (ee/EEScenarioCapture.h)
@@ -174,7 +177,10 @@ pub fn compose(cpp: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: [i64; 6]) 
         let unit_type = unsafe { (*class_fields(&mut w, class)).mUnitType };
         let id = w(EE_SCENARIO_WK_PLAYER_ID, &[player]) as i32;
         let effect = w(EE_SCENARIO_WK_EFFECT_NEW, &[]);
-        let e = w(EE_SCENARIO_WK_EFFECT_FIELDS, &[effect]) as usize as *mut EeScenarioEffectFields;
+        let e = core::ptr::with_exposed_provenance_mut::<EeScenarioEffectFields>(w(
+            EE_SCENARIO_WK_EFFECT_FIELDS,
+            &[effect],
+        ) as usize);
         // SAFETY: the new effect's record, written before the next C++ call
         unsafe {
             (*e).mAttributeUnit = u32::MAX;

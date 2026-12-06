@@ -60,7 +60,7 @@ macro_rules! put {
 
 /// A view's record as the C++ object's member it is, for [`put!`].
 fn record_mut<T>(record: Record<T>) -> *mut T {
-    record.ptr() as *mut T
+    record.ptr().cast_mut()
 }
 
 /// What the C++ host still looks up for the views: a unit by id, an effect's record.
@@ -250,18 +250,19 @@ pub unsafe fn answer(ctx: *mut c_void, op: u32, a: &[i64; 6], look: &dyn Lookups
     let h = |v: Option<u64>| v.unwrap_or(0) as i64;
     let effect = || {
         // SAFETY: the effect run's context, whose effect and its record are live
-        unsafe { look.effect((*(ctx as *const EeScenarioHostContext)).effect).as_ref() }
+        unsafe { look.effect((*ctx.cast::<EeScenarioHostContext>()).effect).as_ref() }
     };
+    // the context's unit (an `EESMHostContext`'s `mUnit`) and its complex unit
+    // SAFETY: the operation's context
+    let context = || unsafe { &mut *ctx.cast::<EeScenarioHostContext>() };
     let b = |v: bool| Some(v as i64);
     if op == EE_SCENARIO_WORLD_CU_VALUE {
         // EEChangeUnit's reads of the context's unit (always answered here: the C++ host has only the writes)
-        // SAFETY: the host context the operation names
-        return Some(change_unit_value(by(unsafe { (*(ctx as *const EeScenarioHostContext)).unit } as u64), a[0]));
+        return Some(change_unit_value(by(context().unit as u64), a[0]));
     }
     if op == EE_SCENARIO_WORLD_CU_SET {
         // EEChangeUnit's plain writes of the context's complex unit (the others are the C++ host's)
-        // SAFETY: the host context the operation names
-        let c = by(unsafe { (*(ctx as *const EeScenarioHostContext)).unit } as u64).and_then(|u| u.complex_unit());
+        let c = by(context().unit as u64).and_then(|u| u.complex_unit());
         let r = || c.map(|c| c.complex());
         match a[0] {
             EE_SCENARIO_CU_AMMUNITION => {
@@ -290,8 +291,10 @@ pub unsafe fn answer(ctx: *mut c_void, op: u32, a: &[i64; 6], look: &dyn Lookups
         // asserts it)
         // SAFETY: the operation is an effect run's: `ctx` is the run
         let state = unsafe {
-            &mut *((ctx as usize + std::mem::size_of::<EeScenarioHostContext>())
-                as *mut crate::scenario::run_state::EeScenarioRunState)
+            &mut *ctx
+                .cast::<u8>()
+                .add(std::mem::size_of::<EeScenarioHostContext>())
+                .cast::<crate::scenario::run_state::EeScenarioRunState>()
         };
         let mut location = |o: u32, id: i64| {
             let u = if o == EE_SCENARIO_WC_T_FROM { by(id as u64) } else { unit(id) };
@@ -306,7 +309,8 @@ pub unsafe fn answer(ctx: *mut c_void, op: u32, a: &[i64; 6], look: &dyn Lookups
         // the graphic effect's `mKind` (a[0] its record, which GFX_GET answered)
         // SAFETY: the run's live graphic effect's record
         EE_SCENARIO_WX_GFX_KIND => {
-            return Some(unsafe { (*(a[0] as usize as *const ee_data::tables::EeDataGraphicEffectFields)).mKind } as i64)
+            let p = core::ptr::with_exposed_provenance::<ee_data::tables::EeDataGraphicEffectFields>(a[0] as usize);
+            return Some(unsafe { (*p).mKind } as i64);
         }
         _ => {}
     }
@@ -314,27 +318,26 @@ pub unsafe fn answer(ctx: *mut c_void, op: u32, a: &[i64; 6], look: &dyn Lookups
     let node_of = |handle: i64| unsafe { NodeView::of(&t, handle as u64) };
     let tile_of = |handle: i64| unsafe { TileView::of(&t, handle as u64) };
     // an element's record by its entry operation (None for none)
-    let record = |op: u32, element: i64| -> *const c_void { look.fields(op, element as usize as *mut c_void) };
+    let record = |op: u32, element: i64| -> *const c_void {
+        look.fields(op, core::ptr::with_exposed_provenance_mut(element as usize))
+    };
     // SAFETY: the records are the live elements' (the handles' contract)
     let trigger =
-        |e: i64| unsafe { (record(EE_SCENARIO_EN_TRIGGER_FIELDS, e) as *const EeScenarioTriggerFields).as_ref() };
+        |e: i64| unsafe { record(EE_SCENARIO_EN_TRIGGER_FIELDS, e).cast::<EeScenarioTriggerFields>().as_ref() };
     let condition =
-        |e: i64| unsafe { (record(EE_SCENARIO_EN_CONDITION_FIELDS, e) as *const EeScenarioConditionFields).as_ref() };
-    let object =
-        |e: i64| unsafe { (record(EE_SCENARIO_EN_OBJECT_FIELDS, e) as *const EeScenarioObjectFields).as_ref() };
-    // the context's unit (an `EESMHostContext`'s `mUnit`) and its complex unit
-    // SAFETY: the operation's context
-    let context = || unsafe { &mut *(ctx as *mut EeScenarioHostContext) };
+        |e: i64| unsafe { record(EE_SCENARIO_EN_CONDITION_FIELDS, e).cast::<EeScenarioConditionFields>().as_ref() };
+    let object = |e: i64| unsafe { record(EE_SCENARIO_EN_OBJECT_FIELDS, e).cast::<EeScenarioObjectFields>().as_ref() };
     let context_complex = || by(context().unit as u64).and_then(|u| u.complex_unit());
     let player = |i: i64| if i < 0 { None } else { w.player(i as usize) };
     let tile = |x: i64, y: i64| w.map().and_then(|m| m.tile(x as i32 as i64, y as i32 as i64));
     // the effect's scenario object's record, an area's
     // SAFETY (each record): the manager's live element
-    let effect_object = || unsafe { (look.object(effect()?.mObject as i64) as *mut EeScenarioObjectFields).as_mut() };
+    let effect_object = || unsafe { look.object(effect()?.mObject as i64).cast_mut().as_mut() };
     let area = |i: i64| unsafe { look.area(i).as_ref() };
-    let message =
-        |m: i64| unsafe { (record(EE_SCENARIO_EN_MESSAGE_FIELDS, m) as *mut EeScenarioMessageFields).as_mut() };
-    let trigger_at = |i: i64| unsafe { (look.trigger(i) as *mut EeScenarioTriggerFields).as_mut() };
+    let message = |m: i64| unsafe {
+        record(EE_SCENARIO_EN_MESSAGE_FIELDS, m).cast::<EeScenarioMessageFields>().cast_mut().as_mut()
+    };
+    let trigger_at = |i: i64| unsafe { look.trigger(i).cast_mut().as_mut() };
     // the effect's technology's node in player slot `i`'s tree
     let effect_node = |i: i64| player(i)?.tech_tree()?.node(effect()?.mTechnology as i64);
     match op {
@@ -374,25 +377,14 @@ pub unsafe fn answer(ctx: *mut c_void, op: u32, a: &[i64; 6], look: &dyn Lookups
                 .and_then(|p| p.tech_tree()?.node(class_of(a[1])?.technology())?.data())
                 .map_or(0, |d| get!(d, mKind) as i64),
         ),
-        EE_SCENARIO_WC_ATTRIBUTE_CHECK => {
-            // SAFETY: the run's object, live
-            let o = unsafe {
-                (record(EE_SCENARIO_EN_OBJECT_FIELDS, context().object as i64) as *const EeScenarioObjectFields)
-                    .as_ref()
-            };
-            Some(o?.mHasAttributeCheck as i64)
-        }
+        EE_SCENARIO_WC_ATTRIBUTE_CHECK => Some(object(context().object as i64)?.mHasAttributeCheck as i64),
         EE_SCENARIO_WORLD_CHANGE_UNIT => {
             let u = if a[0] < 0 { 0 } else { look.unit(a[0]) };
             look.change_unit(a[1] as u32, a[2] != 0, u, a[3] as i32, 0, false, a[4] as i32);
             Some(0)
         }
         EE_SCENARIO_WC_CHANGE_UNIT => {
-            // SAFETY: the run's object, live
-            let o = unsafe {
-                (record(EE_SCENARIO_EN_OBJECT_FIELDS, context().object as i64) as *const EeScenarioObjectFields)
-                    .as_ref()
-            }?;
+            let o = object(context().object as i64)?;
             let random = o.mHasAttributeCheck == 2;
             let exactly = crate::scenario::ids::EE_SCENARIO_SM_ATTRIBUTE_MODE_EXACTLY as i32;
             look.change_unit(
@@ -406,7 +398,7 @@ pub unsafe fn answer(ctx: *mut c_void, op: u32, a: &[i64; 6], look: &dyn Lookups
             );
             Some(0)
         }
-        EE_SCENARIO_WK_EFFECT_FIELDS => Some(look.effect(a[0] as usize as *mut c_void) as i64),
+        EE_SCENARIO_WK_EFFECT_FIELDS => Some(look.effect(core::ptr::with_exposed_provenance_mut(a[0] as usize)) as i64),
         EE_SCENARIO_WY_EFFECT_FIELDS => Some(look.effect(context().effect) as i64),
         EE_SCENARIO_WY_MSG_DURATION => {
             let m = message(a[0])?;
@@ -636,7 +628,7 @@ pub unsafe fn answer(ctx: *mut c_void, op: u32, a: &[i64; 6], look: &dyn Lookups
         EE_SCENARIO_WZ_NEXT_UNIT => Some(h(by(a[0] as u64).and_then(|u| u.next()).map(|u| u.handle()))),
         EE_SCENARIO_WZ_CURSOR => Some(context().cursor as i64),
         EE_SCENARIO_WZ_SET_CURSOR => {
-            context().cursor = a[0] as usize as *mut c_void;
+            context().cursor = core::ptr::with_exposed_provenance_mut(a[0] as usize);
             Some(0)
         }
         EE_SCENARIO_WZ_CHAIN_UNIT => Some(
@@ -750,8 +742,8 @@ pub unsafe fn write(op: u32, player: i64, b: i64, c: i64) -> bool {
     let Some(w) = WorldView::global(&t) else { return false };
     let Some(p) = (if player < 0 { None } else { w.player(player as usize) }) else { return false };
     // SAFETY: the player's records are live (the views' contract), written on the simulation thread
-    let saved = || unsafe { &mut *(p.saved().ptr() as *mut crate::world::player_fields::EeUnitsPlayerSaved) };
-    let fields = || unsafe { &mut *(p.fields().ptr() as *mut crate::world::player_fields::EeUnitsPlayerFields) };
+    let saved = || unsafe { &mut *p.saved().ptr().cast_mut() };
+    let fields = || unsafe { &mut *p.fields().ptr().cast_mut() };
     match op {
         EE_SCENARIO_WRITE_RESOURCE => saved().mResourceCaps[b as usize] = c as i32,
         EE_SCENARIO_WRITE_SHARE_BONUS => fields().mShareBonus = b as i32,
@@ -850,10 +842,15 @@ pub unsafe fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64)
     let w = WorldView::global(&t)?;
     // SAFETY (each view): the operation's live object
     let pl = || unsafe { PlayerView::of(&t, p) };
-    let u = || unsafe { UnitView::of(&t, p) };
+    let u = || crate::world::unit::with_units(|units| units.id_of_handle(p)).and_then(|id| UnitView::of_id(&t, id));
     let c = || u().filter(|u| u.is_complex());
     // SAFETY: an area's record lives with it
-    let area = || unsafe { (record(EE_SCENARIO_EN_AREA_FIELDS, p) as *const EeScenarioAreaFields).as_ref() };
+    let area = || unsafe {
+        core::ptr::with_exposed_provenance::<EeScenarioAreaFields>(record(EE_SCENARIO_EN_AREA_FIELDS, p) as usize)
+            .as_ref()
+    };
+    // SAFETY: the operation's object is an EEComputerPlayer
+    let cp_fields = || pl().map(|c| unsafe { c.computer_fields() });
     let at = |v: &[u32]| v.get(a as usize).map_or(0, |&x| x as i64);
     Some(match op {
         EE_SCENARIO_CAP_MANAGER => get!(w.fields(), mScenarioManager) as i64,
@@ -876,10 +873,13 @@ pub unsafe fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64)
             pl().map_or(0, |p| p.list(crate::units::player_lists::EE_UNITS_LISTS_PATROLS).len() as i64)
         }
         EE_SCENARIO_CAP_TIME_OF_DAY_RUNS => w.physics().is_some_and(|r| get!(r, mTimeOfDayRuns)) as i64,
-        // the unit's `mTileNode`, the complex unit's location's matrix (by the layout's offsets)
-        // SAFETY: the operation's live unit
-        EE_SCENARIO_CAP_UNIT_TILE_NODE => unsafe { member_at(p, crate::world::layout::layout().unit_tile_node()) },
-        EE_SCENARIO_CAP_LOCATION => (p + crate::world::layout::layout().complex_location) as i64,
+        // the unit's `mTileNode`, the complex unit's location's matrix (from the Units arena)
+        EE_SCENARIO_CAP_UNIT_TILE_NODE => crate::world::unit::with_units(|units| {
+            units.get_by_handle(p).map_or(0, |u| u.rts.mTileNode as usize as i64)
+        }),
+        EE_SCENARIO_CAP_LOCATION => crate::world::unit::with_units(|units| {
+            units.get_by_handle(p).map_or(0, |u| core::ptr::from_ref(&u.physical_model.location) as usize as i64)
+        }),
         EE_SCENARIO_CAP_UNIT_PLAYER => u().and_then(|u| u.player()).map_or(0, |p| p.handle() as i64),
         EE_SCENARIO_CAP_UNIT_HIT_POINTS => u().map_or(0, |u| u.hit_points()),
         EE_SCENARIO_CAP_UNIT_TILE_X => u().map_or(0, |u| u.tile_xy().0),
@@ -916,19 +916,10 @@ pub unsafe fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64)
         EE_SCENARIO_CAP_TRIGGER_FIELDS => record(EE_SCENARIO_EN_TRIGGER_FIELDS, p) as i64,
         EE_SCENARIO_CAP_OBJECT_FIELDS => record(EE_SCENARIO_EN_OBJECT_FIELDS, p) as i64,
         EE_SCENARIO_CAP_EFFECT_FIELDS => record(EE_SCENARIO_EN_EFFECT_FIELDS, p) as i64,
-        // SAFETY (the computer player's reads): the operation's object is an EEComputerPlayer
-        EE_SCENARIO_CAP_COMPUTER_LAND => {
-            pl().map_or(0, |c| get!(unsafe { c.computer_fields() }, mFavoriteLandType) as i64)
-        }
-        EE_SCENARIO_CAP_COMPUTER_SEA => {
-            pl().map_or(0, |c| get!(unsafe { c.computer_fields() }, mFavoriteSeaType) as i64)
-        }
-        EE_SCENARIO_CAP_COMPUTER_AIR => {
-            pl().map_or(0, |c| get!(unsafe { c.computer_fields() }, mFavoriteAirType) as i64)
-        }
-        EE_SCENARIO_CAP_COMPUTER_DIFFICULTY => {
-            pl().map_or(0, |c| get!(unsafe { c.computer_fields() }, mDifficulty) as i64)
-        }
+        EE_SCENARIO_CAP_COMPUTER_LAND => cp_fields().map_or(0, |c| get!(c, mFavoriteLandType) as i64),
+        EE_SCENARIO_CAP_COMPUTER_SEA => cp_fields().map_or(0, |c| get!(c, mFavoriteSeaType) as i64),
+        EE_SCENARIO_CAP_COMPUTER_AIR => cp_fields().map_or(0, |c| get!(c, mFavoriteAirType) as i64),
+        EE_SCENARIO_CAP_COMPUTER_DIFFICULTY => cp_fields().map_or(0, |c| get!(c, mDifficulty) as i64),
         EE_SCENARIO_CAP_GOAL_KIND => i64::from(crate::units::goal_obj::goal_kind_at(p as usize)),
         EE_SCENARIO_CAP_WEATHER => {
             let m = get!(w.fields(), mEnvironmentManager) as u64;
@@ -945,15 +936,6 @@ pub unsafe fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64)
     })
 }
 
-/// The pointer member of the object `object` at `offset`.
-///
-/// # Safety
-/// `object` is live and has a pointer member there.
-unsafe fn member_at(object: u64, offset: u64) -> i64 {
-    // SAFETY: the caller's contract
-    unsafe { *((object + offset) as usize as *const usize) as i64 }
-}
-
 /// The scenario capture's float read `op` (`ee_scenariocpp_capture_f`'s) the views and records answer, or None.
 ///
 /// # Safety
@@ -965,15 +947,19 @@ pub unsafe fn capture_f(op: u32, p: u64, record: &dyn Fn(u32, u64) -> u64) -> Op
     // SAFETY: the caller's contract
     let t = unsafe { WorldRead::begin() };
     // SAFETY: an area's record lives with it
-    let area = || unsafe { (record(EE_SCENARIO_EN_AREA_FIELDS, p) as *const EeScenarioAreaFields).as_ref() };
+    let area = || unsafe {
+        core::ptr::with_exposed_provenance::<EeScenarioAreaFields>(record(EE_SCENARIO_EN_AREA_FIELDS, p) as usize)
+            .as_ref()
+    };
     Some(match op {
         EE_SCENARIO_CAP_AREA_LEFT => area()?.mRect.mLeft,
         EE_SCENARIO_CAP_AREA_TOP => area()?.mRect.mTop,
         EE_SCENARIO_CAP_AREA_RIGHT => area()?.mRect.mRight,
         EE_SCENARIO_CAP_AREA_BOTTOM => area()?.mRect.mBottom,
         EE_SCENARIO_CAP_GAME_SPEED => WorldView::global(&t)?.game_speed(),
-        // SAFETY: the operation's live complex unit
-        EE_SCENARIO_CAP_SCALE => unsafe { UnitView::of(&t, p) }?.model_scale(),
+        EE_SCENARIO_CAP_SCALE => {
+            crate::world::unit::with_units(|units| units.get_by_handle(p).map(|u| u.physical_model.scale))?
+        }
         _ => return None,
     })
 }
@@ -1090,7 +1076,7 @@ pub unsafe fn round(op: u32, a: i64) -> Option<i64> {
         EE_SCENARIO_ROUND_PLAYER_EXISTS => player().is_some() as i64,
         EE_SCENARIO_ROUND_PLAYER_OBSERVER => player().is_some_and(|p| p.observer()) as i64,
         EE_SCENARIO_ROUND_SET_IN_CINEMATIC => {
-            let at = w.fields().ptr() as *mut crate::records::EeWorldFields;
+            let at = w.fields().ptr().cast_mut();
             // SAFETY: the world's record's bool member, written on the simulation thread as the C++ did
             unsafe { (*at).mInCinematic = a != 0 };
             (a != 0) as i64

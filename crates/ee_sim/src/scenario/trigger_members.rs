@@ -72,7 +72,7 @@ pub fn list(k: i64) -> u32 {
 }
 
 fn fields(x: &mut TrX, t: i64) -> *mut EeScenarioTriggerFields {
-    x(EE_SCENARIO_TR_FIELDS, t, 0, 0) as usize as *mut EeScenarioTriggerFields
+    core::ptr::with_exposed_provenance_mut(x(EE_SCENARIO_TR_FIELDS, t, 0, 0) as usize)
 }
 
 /// `EESMTrigger::EESMTrigger`: empty texts, on, no condition duration, one entry of each kind (all 0), id 0.
@@ -263,7 +263,7 @@ fn entry_field(op: u32, v: i64, at: &mut dyn FnMut(u32) -> i64) -> Option<i64> {
     // SAFETY: the trigger's live entry `i` (the list's record)
     Some(unsafe {
         if base == EE_SCENARIO_TR_CONDITIONS {
-            let c = &mut *(w as *mut C);
+            let c = &mut *core::ptr::with_exposed_provenance_mut::<C>(w);
             match member {
                 EE_SCENARIO_TR_SET_FIRST => {
                     c.mIsNot = v != 0;
@@ -282,7 +282,7 @@ fn entry_field(op: u32, v: i64, at: &mut dyn FnMut(u32) -> i64) -> Option<i64> {
                 _ => c.mOperator as i64,
             }
         } else {
-            let e = &mut *(w as *mut E);
+            let e = &mut *core::ptr::with_exposed_provenance_mut::<E>(w);
             match member {
                 EE_SCENARIO_TR_SET_FIRST => {
                     e.mDelay = v as u32;
@@ -312,7 +312,7 @@ fn record(op: u32, t: i64, i: i64, v: i64) -> Option<i64> {
     use crate::world::unit_arrays::RawArray;
     use ee_base::ustring::{ee_uwstring_assign, ee_uwstring_assign_text};
     // SAFETY: the statements' contract: `t` a live trigger record (and `i` another for the copies)
-    let tr = unsafe { &mut *(t as usize as *mut EESMTrigger) };
+    let tr = unsafe { &mut *core::ptr::with_exposed_provenance_mut::<EESMTrigger>(t as usize) };
     if let Some(r) = entry_field(op, v, &mut |at| {
         if at == EE_SCENARIO_TR_CONDITIONS + EE_SCENARIO_TR_AT {
             tr.mConditions.as_slice()[i as usize] as usize as i64
@@ -338,11 +338,11 @@ fn record(op: u32, t: i64, i: i64, v: i64) -> Option<i64> {
         }
         0
     }
-    let other = || i as usize as *const EESMTrigger;
+    let other = || core::ptr::with_exposed_provenance::<EESMTrigger>(i as usize);
     // SAFETY: as above; the strings are live
     Some(unsafe {
         match op {
-            EE_SCENARIO_TR_FIELDS => &mut tr.mFields as *mut EeScenarioTriggerFields as usize as i64,
+            EE_SCENARIO_TR_FIELDS => core::ptr::from_mut(&mut tr.mFields) as usize as i64,
             EE_SCENARIO_TR_NAME_EMPTY => {
                 ee_uwstring_assign_text(tr.mName.rec, c"".as_ptr());
                 0
@@ -381,10 +381,12 @@ pub fn game(op: u32, t: i64, i: i64, v: i64) -> i64 {
             // `gWorld.mScenarioManager->AddTimedEffect(i, v, mIsInCinematic)`
             EE_SCENARIO_TR_ADD_TIMED => {
                 let m = element_record(EE_SCENARIO_EN_MANAGER, 0);
-                let queue = element_record(EE_SCENARIO_EN_MANAGER_TIMED, m) as usize as *mut _;
+                let queue =
+                    core::ptr::with_exposed_provenance_mut(element_record(EE_SCENARIO_EN_MANAGER_TIMED, m) as usize);
                 // SAFETY: the live trigger record and the manager's queue
                 unsafe {
-                    let cinematic = (*(t as usize as *const EESMTrigger)).mFields.mIsInCinematic;
+                    let cinematic =
+                        (*core::ptr::with_exposed_provenance::<EESMTrigger>(t as usize)).mFields.mIsInCinematic;
                     crate::scenario::ffi::ee_scenario_timed_add(queue, i as i32, v as u32, cinematic);
                 }
                 0
@@ -438,7 +440,7 @@ mod entry_field_tests {
     fn an_entry_s_members_on_its_record() {
         let mut c = EeScenarioTConditionWrapper::default();
         let mut e = EeScenarioTEffectWrapper::default();
-        let (ca, ea) = (&mut c as *mut _ as i64, &mut e as *mut _ as i64);
+        let (ca, ea) = (core::ptr::from_mut(&mut c) as usize as i64, core::ptr::from_mut(&mut e) as usize as i64);
         let mut at = |op: u32| if op == EE_SCENARIO_TR_CONDITIONS + EE_SCENARIO_TR_AT { ca } else { ea };
         assert_eq!(entry_field(EE_SCENARIO_TR_CONDITIONS + EE_SCENARIO_TR_SET_FIRST, 5, &mut at), Some(1));
         assert_eq!(entry_field(EE_SCENARIO_TR_CONDITIONS + EE_SCENARIO_TR_SET_SECOND, 9, &mut at), Some(9));

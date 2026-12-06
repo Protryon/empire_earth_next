@@ -40,13 +40,13 @@ pub unsafe fn node_drop(n: *mut EeTechNodeFields) {
     let n = unsafe { Box::from_raw(n) };
     if n.mLists != 0 {
         // SAFETY: the lists node_new made
-        drop(unsafe { Box::from_raw(n.mLists as *mut EeTechEpochLists) });
+        drop(unsafe { Box::from_raw(core::ptr::with_exposed_provenance_mut::<EeTechEpochLists>(n.mLists)) });
     }
 }
 
 /// The node an `EETechTreeNode*` is (its record is the object).
 pub fn node(n: usize) -> *mut EeTechNodeFields {
-    n as *mut EeTechNodeFields
+    core::ptr::with_exposed_provenance_mut(n)
 }
 
 /// Whether the object is an epoch (`EETechTreeEpoch`).
@@ -64,7 +64,7 @@ pub unsafe fn is_epoch(n: usize) -> bool {
 /// `n` is a live node.
 pub unsafe fn node_ref(n: usize) -> EeTechNodeRef {
     // SAFETY: the contract
-    EeTechNodeRef { obj: n as *mut _, node: node(n), data: unsafe { (*node(n)).mData } }
+    EeTechNodeRef { obj: core::ptr::with_exposed_provenance_mut(n), node: node(n), data: unsafe { (*node(n)).mData } }
 }
 
 /// An epoch's lists (no other borrow of them lives while this one is used).
@@ -73,7 +73,7 @@ pub unsafe fn node_ref(n: usize) -> EeTechNodeRef {
 /// `e` is a live epoch.
 pub unsafe fn lists<'a>(e: usize) -> &'a mut EeTechEpochLists {
     // SAFETY: the contract: an epoch's lists node_new made
-    unsafe { &mut *((*node(e)).mLists as *mut EeTechEpochLists) }
+    unsafe { &mut *core::ptr::with_exposed_provenance_mut::<EeTechEpochLists>((*node(e)).mLists) }
 }
 
 /// A new node data record (`new RTSTechTreeNodeData()`: zeroed, no class table).
@@ -178,8 +178,17 @@ pub unsafe fn walk_node(n: usize, op: crate::tech::nodes::EeTechNodeOp, a: i32, 
     let Some(f) = host() else { return 0 };
     // SAFETY: the contract
     unsafe {
-        let t = (*node(n)).mTree as *mut EeTechTreeFields;
-        crate::tech::nodes::ee_tech_walk_node(t as *mut _, f, op, t, node_ref(n), a, b, unit as *mut _)
+        let t = (*node(n)).mTree.cast::<EeTechTreeFields>();
+        crate::tech::nodes::ee_tech_walk_node(
+            t.cast(),
+            f,
+            op,
+            t,
+            node_ref(n),
+            a,
+            b,
+            core::ptr::with_exposed_provenance_mut(unit),
+        )
     }
 }
 
@@ -191,8 +200,17 @@ pub unsafe fn walk_epoch(e: usize, op: crate::tech::nodes::EeTechEpochOp, a: i32
     let Some(f) = host() else { return 0 };
     // SAFETY: the contract
     unsafe {
-        let t = (*node(e)).mTree as *mut EeTechTreeFields;
-        crate::tech::nodes::ee_tech_walk_epoch(t as *mut _, f, op, t, node_ref(e), a, b, unit as *mut _)
+        let t = (*node(e)).mTree.cast::<EeTechTreeFields>();
+        crate::tech::nodes::ee_tech_walk_epoch(
+            t.cast(),
+            f,
+            op,
+            t,
+            node_ref(e),
+            a,
+            b,
+            core::ptr::with_exposed_provenance_mut(unit),
+        )
     }
 }
 
@@ -204,7 +222,15 @@ pub unsafe fn walk_tree(t: usize, op: crate::tech::nodes::EeTechTreeOp, a: i32, 
     let Some(f) = host() else { return 0 };
     // SAFETY: the contract
     unsafe {
-        crate::tech::nodes::ee_tech_walk_tree(t as *mut _, f, op, t as *mut EeTechTreeFields, a, b, unit as *mut _)
+        crate::tech::nodes::ee_tech_walk_tree(
+            core::ptr::with_exposed_provenance_mut(t),
+            f,
+            op,
+            core::ptr::with_exposed_provenance_mut(t),
+            a,
+            b,
+            core::ptr::with_exposed_provenance_mut(unit),
+        )
     }
 }
 

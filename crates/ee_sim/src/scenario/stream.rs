@@ -74,7 +74,6 @@ pub const EE_SCENARIO_ENTRIES_CONDITIONS: u32 = 0;
 pub const EE_SCENARIO_ENTRIES_EFFECTS: u32 = 1;
 
 /// One trigger entry: the NOT flag (0/1) or the delay, the operator, the condition or effect index.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeScenarioEntry {
     pub first: u32,
@@ -123,7 +122,6 @@ pub trait Stream {
 }
 
 /// The C ABI's stream: a context and the I/O callback (`value` the field or local the operation reads or writes).
-#[repr(C)]
 pub struct EeScenarioStream {
     pub ctx: *mut c_void,
     pub io: unsafe extern "C" fn(ctx: *mut c_void, op: u32, slot: u32, index: u32, value: *mut c_void) -> i32,
@@ -141,40 +139,40 @@ impl EeScenarioStream {
     /// The stream's trigger (`EE_SCENARIO_IO_TRIGGER`).
     fn trigger(&mut self) -> i64 {
         let mut t: *mut c_void = std::ptr::null_mut();
-        self.call(EE_SCENARIO_IO_TRIGGER, 0, 0, (&mut t as *mut *mut c_void).cast());
+        self.call(EE_SCENARIO_IO_TRIGGER, 0, 0, core::ptr::from_mut(&mut t).cast());
         t as usize as i64
     }
 }
 
 impl Stream for EeScenarioStream {
     fn read_ulong(&mut self, value: &mut u32) -> i32 {
-        self.call(EE_SCENARIO_IO_READ_ULONG, 0, 0, (value as *mut u32).cast())
+        self.call(EE_SCENARIO_IO_READ_ULONG, 0, 0, core::ptr::from_mut(value).cast())
     }
     fn read_long(&mut self, value: &mut i32) -> i32 {
-        self.call(EE_SCENARIO_IO_READ_LONG, 0, 0, (value as *mut i32).cast())
+        self.call(EE_SCENARIO_IO_READ_LONG, 0, 0, core::ptr::from_mut(value).cast())
     }
     fn read_float(&mut self, value: &mut f32) -> i32 {
-        self.call(EE_SCENARIO_IO_READ_FLOAT, 0, 0, (value as *mut f32).cast())
+        self.call(EE_SCENARIO_IO_READ_FLOAT, 0, 0, core::ptr::from_mut(value).cast())
     }
     fn read_bool(&mut self, value: &mut bool) -> i32 {
         // the file's byte into a byte (the C++ reads it as a bool): any byte other than 0 is true, the value kept
         // when nothing is read
         let mut byte = *value as u8;
-        let r = self.call(EE_SCENARIO_IO_READ_BOOL, 0, 0, (&mut byte as *mut u8).cast());
+        let r = self.call(EE_SCENARIO_IO_READ_BOOL, 0, 0, core::ptr::from_mut(&mut byte).cast());
         *value = byte != 0;
         r
     }
     fn write_ulong(&mut self, mut value: u32) -> i32 {
-        self.call(EE_SCENARIO_IO_WRITE_ULONG, 0, 0, (&mut value as *mut u32).cast())
+        self.call(EE_SCENARIO_IO_WRITE_ULONG, 0, 0, core::ptr::from_mut(&mut value).cast())
     }
     fn write_long(&mut self, mut value: i32) -> i32 {
-        self.call(EE_SCENARIO_IO_WRITE_LONG, 0, 0, (&mut value as *mut i32).cast())
+        self.call(EE_SCENARIO_IO_WRITE_LONG, 0, 0, core::ptr::from_mut(&mut value).cast())
     }
     fn write_float(&mut self, mut value: f32) -> i32 {
-        self.call(EE_SCENARIO_IO_WRITE_FLOAT, 0, 0, (&mut value as *mut f32).cast())
+        self.call(EE_SCENARIO_IO_WRITE_FLOAT, 0, 0, core::ptr::from_mut(&mut value).cast())
     }
     fn write_bool(&mut self, mut value: bool) -> i32 {
-        self.call(EE_SCENARIO_IO_WRITE_BOOL, 0, 0, (&mut value as *mut bool).cast())
+        self.call(EE_SCENARIO_IO_WRITE_BOOL, 0, 0, core::ptr::from_mut(&mut value).cast())
     }
     fn load_string(&mut self, slot: u32) -> i32 {
         self.call(EE_SCENARIO_IO_LOAD_STRING, slot, 0, std::ptr::null_mut())
@@ -186,16 +184,16 @@ impl Stream for EeScenarioStream {
         self.call(EE_SCENARIO_IO_LIST_CLEAR, slot, 0, std::ptr::null_mut());
     }
     fn list_push(&mut self, slot: u32, mut value: u32) {
-        self.call(EE_SCENARIO_IO_LIST_PUSH, slot, 0, (&mut value as *mut u32).cast());
+        self.call(EE_SCENARIO_IO_LIST_PUSH, slot, 0, core::ptr::from_mut(&mut value).cast());
     }
     fn list_count(&mut self, slot: u32) -> u32 {
         let mut value: u32 = 0;
-        self.call(EE_SCENARIO_IO_LIST_COUNT, slot, 0, (&mut value as *mut u32).cast());
+        self.call(EE_SCENARIO_IO_LIST_COUNT, slot, 0, core::ptr::from_mut(&mut value).cast());
         value
     }
     fn list_at(&mut self, slot: u32, index: u32) -> u32 {
         let mut value: u32 = 0;
-        self.call(EE_SCENARIO_IO_LIST_AT, slot, index, (&mut value as *mut u32).cast());
+        self.call(EE_SCENARIO_IO_LIST_AT, slot, index, core::ptr::from_mut(&mut value).cast());
         value
     }
     fn entry_count(&mut self, slot: u32) -> u32 {
@@ -233,7 +231,7 @@ impl Stream for EeScenarioStream {
     }
     fn element_count(&mut self, kind: u32) -> u32 {
         let mut value: u32 = 0;
-        self.call(EE_SCENARIO_IO_ELEMENT_COUNT, kind, 0, (&mut value as *mut u32).cast());
+        self.call(EE_SCENARIO_IO_ELEMENT_COUNT, kind, 0, core::ptr::from_mut(&mut value).cast());
         value
     }
     fn media(&mut self, save: bool) -> i32 {
@@ -566,11 +564,11 @@ mod tests {
     fn the_media_strings_load_and_save_are_two_operations() {
         unsafe extern "C" fn io(ctx: *mut c_void, op: u32, slot: u32, _index: u32, _value: *mut c_void) -> i32 {
             // SAFETY: the test's log
-            unsafe { (*(ctx as *mut Vec<(u32, u32)>)).push((op, slot)) };
+            unsafe { (*ctx.cast::<Vec<(u32, u32)>>()).push((op, slot)) };
             0
         }
         let mut log: Vec<(u32, u32)> = Vec::new();
-        let mut s = EeScenarioStream { ctx: &mut log as *mut Vec<(u32, u32)> as *mut c_void, io };
+        let mut s = EeScenarioStream { ctx: core::ptr::from_mut(&mut log).cast(), io };
         s.media(false);
         s.media(true);
         assert_eq!(log, vec![(EE_SCENARIO_IO_MEDIA, 0), (EE_SCENARIO_IO_MEDIA_SAVE, 0)]);

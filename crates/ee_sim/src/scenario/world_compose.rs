@@ -861,7 +861,7 @@ pub fn compose(cpp: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: [i64; 6]) 
         }
         EE_SCENARIO_WORLD_GFX_WEATHER => {
             w(EE_SCENARIO_WX_TILES_CLEAR, &[]);
-            let xy = a[0] as usize as *const i32;
+            let xy = core::ptr::with_exposed_provenance::<i32>(a[0] as usize);
             for i in 0..a[1].max(0) as usize {
                 // SAFETY: the caller's contract (effect.rs): `a[0]` points to `a[1]` x, y pairs for the call
                 let (x, y) = unsafe { (*xy.add(2 * i), *xy.add(2 * i + 1)) };

@@ -249,7 +249,8 @@ impl<'a> Reader<'a> {
         *out = T::default();
         // SAFETY: T is one of this module's repr(C) records of integers, floats and byte arrays (every bit pattern
         // is a value); the slice covers exactly its bytes
-        let b = unsafe { std::slice::from_raw_parts_mut(out as *mut T as *mut u8, std::mem::size_of::<T>()) };
+        let b =
+            unsafe { std::slice::from_raw_parts_mut(core::ptr::from_mut(out).cast::<u8>(), std::mem::size_of::<T>()) };
         self.bytes(b)
     }
 }
@@ -624,7 +625,7 @@ pub fn ee_tech_civ_category_count() -> u32 {
 
 /// `GetCategory`: the record in place, null past the categories (written only by the loads).
 pub fn ee_tech_civ_category(category: u32) -> *mut EeTechCivCategory {
-    tables().category(category).map_or(std::ptr::null_mut(), |c| c as *const _ as *mut _)
+    tables().category(category).map_or(std::ptr::null_mut(), |c| core::ptr::from_ref(c).cast_mut())
 }
 
 /// `GetExtraCost`
@@ -696,7 +697,7 @@ pub unsafe fn character_bytes(text: *const c_char, characters: u32) -> Vec<c_cha
     }
     (0..characters)
         // SAFETY: the caller's contract; PlatMbsNInc stops at the terminator
-        .map(|i| unsafe { *ee_base::plat_core::string::PlatMbsNInc(text as *const u8, i as usize) } as c_char)
+        .map(|i| unsafe { *ee_base::plat_core::string::PlatMbsNInc(text.cast::<u8>(), i as usize) } as c_char)
         .collect()
 }
 
@@ -731,7 +732,7 @@ pub fn ee_tech_civ_civilization_count() -> u32 {
 
 /// A premade civilization in place (sorted by index); null past them.
 pub fn ee_tech_civ_civilization(index: u32) -> *const EeTechCivEntry {
-    tables().civilizations.get(index as usize).map_or(std::ptr::null(), |c| c as *const _)
+    tables().civilizations.get(index as usize).map_or(std::ptr::null(), core::ptr::from_ref)
 }
 
 /// The number of eras (`mEraNameIDs`).
@@ -749,7 +750,7 @@ pub fn ee_tech_civ_power_count() -> u32 {
 pub fn ee_tech_civ_power_record(id: i32) -> *mut EeTechCivPower {
     let t = tables();
     let index = (id as u32).wrapping_sub(POWER_FIRST as u32) as usize;
-    t.powers.get(index).map_or(std::ptr::null_mut(), |p| p as *const _ as *mut _)
+    t.powers.get(index).map_or(std::ptr::null_mut(), |p| core::ptr::from_ref(p).cast_mut())
 }
 
 /// `HasPower` over the player's purchased upgrades.

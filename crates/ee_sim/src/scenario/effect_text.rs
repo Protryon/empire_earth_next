@@ -104,7 +104,8 @@ pub fn compose(cpp: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: [i64; 6]) 
     };
     // the context effect's numbers, read at once
     let effect = |w: &mut dyn FnMut(u32, &[i64]) -> i64| -> EeScenarioEffectFields {
-        let e = w(EE_SCENARIO_WY_EFFECT_FIELDS, &[]) as usize as *const EeScenarioEffectFields;
+        let e =
+            core::ptr::with_exposed_provenance::<EeScenarioEffectFields>(w(EE_SCENARIO_WY_EFFECT_FIELDS, &[]) as usize);
         // SAFETY: the run's live effect record, copied before the next C++ call
         unsafe { *e }
     };
@@ -116,7 +117,7 @@ pub fn compose(cpp: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: [i64; 6]) 
         }
         EE_SCENARIO_WORLD_PLAY_SOUND => {
             let (mut sample, mut instance): (u32, u32) = (0, 0);
-            let at = |v: &mut u32| v as *mut u32 as usize as i64;
+            let at = |v: &mut u32| core::ptr::from_mut(v) as usize as i64;
             w(EE_SCENARIO_WY_SOUND_LOAD, &[at(&mut sample), at(&mut instance)]);
             // UIsNone32: the low 32 bits all set
             if instance as u32 != u32::MAX {
@@ -183,7 +184,7 @@ pub fn compose(cpp: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: [i64; 6]) 
         EE_SCENARIO_WORLD_CAL_CLASS => w(EE_SCENARIO_WY_CAL_CLASS, &[a[0]]),
         EE_SCENARIO_WORLD_CAL_TYPE => {
             let mut kind: i32 = 0;
-            let found = w(EE_SCENARIO_WY_CAL_TYPE, &[a[0], &mut kind as *mut i32 as usize as i64]);
+            let found = w(EE_SCENARIO_WY_CAL_TYPE, &[a[0], core::ptr::from_mut(&mut kind) as usize as i64]);
             if found != 0 {
                 kind as i64
             } else {
@@ -200,7 +201,10 @@ pub fn compose(cpp: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: [i64; 6]) 
         EE_SCENARIO_WORLD_ADD_PENDING_PLAYER => {
             let copy = w(EE_SCENARIO_WK_EFFECT_NEW, &[]);
             w(EE_SCENARIO_RX_EFFECT_COPY, &[copy]);
-            let f = w(EE_SCENARIO_WK_EFFECT_FIELDS, &[copy]) as usize as *mut EeScenarioEffectFields;
+            let f = core::ptr::with_exposed_provenance_mut::<EeScenarioEffectFields>(w(
+                EE_SCENARIO_WK_EFFECT_FIELDS,
+                &[copy],
+            ) as usize);
             // SAFETY: the copy's record, written before the next C++ call
             unsafe { (*f).mPlayer = a[0] as u32 };
             w(EE_SCENARIO_WK_EFFECT_ADD, &[copy]);
