@@ -451,7 +451,7 @@ pub(crate) fn ctl_op(ctl: isize, op: Op, a: isize, b: isize, c: isize) -> Option
         }
         Op::ItemTextWidth => {
             let text = w::member(a, ee_won_gui::records::EE_WON_TEXT_ITEM_TEXT_AT);
-            w::font_string_width(w::member(b, w::FONT_RUST_AT) as *const _, gs(&text)) as i32 as isize
+            w::font_string_width(ee_won_gui::platfont::made_plat_font(b).as_ref(), gs(&text)) as i32 as isize
         }
         Op::ItemTextDraw => w::gfx_draw_text(b, w::member(a, ee_won_gui::records::EE_WON_TEXT_ITEM_TEXT_AT), c),
         // `aCombo->InsertItem(new TextListItem(LOBBY_STRING(ServerListCtrl_NoFilter_String), (Font*)b), -1)`

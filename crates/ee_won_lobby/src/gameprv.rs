@@ -1708,13 +1708,9 @@ pub(crate) fn dlg_op(dialog: isize, op: crate::lobbydlg::EeWonLobbyDlgOp, a: isi
             if font == 0 || a == 0 {
                 0
             } else {
-                // `Font::mRust` is the last pointer of `EeWonMadeFont` — read via `widgets::font_of` / `font_string_width`
                 // SAFETY: `a` is `const GUIString*` (its first word is `GUIStringData*`)
                 let data = unsafe { *(a as *const isize) };
-                crate::widgets::font_string_width(
-                    ee_won_gui::platfont::ee_won_font_made_rust(font as *const c_void),
-                    data,
-                )
+                crate::widgets::font_string_width(ee_won_gui::platfont::made_plat_font(font).as_ref(), data)
             }
         }
         O::DoDialog => ee_won_lobby_do_dialog(dialog as *mut c_void) as isize,

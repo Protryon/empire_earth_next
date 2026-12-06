@@ -1564,11 +1564,7 @@ pub(crate) fn body_op(op: crate::cfgbody::EeWonCfgBodyOp, k: isize, x: isize, y:
         // the font config's font's height (its platform font, `Font::mRust`)
         B::FontHeight => {
             let f = member(k, at()?.font);
-            let rust = member_at(f, crate::records::EE_WON_FONT_RUST_AT) as *const crate::platfont::EeWonPlatFont;
-            if rust.is_null() {
-                return Some(0);
-            }
-            crate::platfont::font_metric(rust, 0) as isize
+            crate::platfont::made_plat_font(f).map_or(0, |r| r.metric(0) as isize)
         }
         // the font config's font's descriptor against its own (the face without case), its font fetched from the
         // default window by its descriptor, its descriptor taken from font `x`; the filter's image = its raw

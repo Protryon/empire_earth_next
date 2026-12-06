@@ -457,7 +457,8 @@ impl EeWonLeaf {
         let m = |off: usize| (me as usize + off) as *mut u8;
         // SAFETY (the reads below): the game's live item `me` and list `a` (the ops' contracts), each member at its
         // registered offset; the item's font and image are live (its SmartPtrs hold them)
-        let font = || unsafe { word(word(me, at.font), at.font_rust) } as *const crate::platfont::EeWonPlatFont;
+        // SAFETY: as above
+        let font = || crate::platfont::made_plat_font(unsafe { word(me, at.font) });
         // SAFETY: as above
         let image = || unsafe { crate::imgobj::image_of(word(me, at.image)) };
         // SAFETY: as above
@@ -514,11 +515,11 @@ impl EeWonLeaf {
                     if buf.length == 0 {
                         0
                     } else {
-                        crate::platfont::ee_won_plat_font_width(font(), buf.text, buf.length) as isize
+                        font().map_or(0, |f| f.width_raw(buf.text, buf.length) as isize)
                     }
                 }
             }
-            ItemFontHeight => crate::platfont::font_metric(font(), 0) as isize,
+            ItemFontHeight => font().map_or(0, |f| f.metric(0) as isize),
             ItemListFlag => isize::from(list(crate::listobj::EeWonListCall::ListFlags) & b != 0),
             ItemListPaintWidth => list(crate::listobj::EeWonListCall::PaintWidth) as i32 as isize,
             ItemListSel | MenuListSel => sel(),

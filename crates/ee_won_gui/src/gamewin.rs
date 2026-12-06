@@ -2300,32 +2300,29 @@ impl Seg {
         self.buf().map_or(0, |b| b.unit(i, crate::guistrobj::EE_WON_GSTR_WCHAR))
     }
     /// The held font's platform font.
-    fn font(&self) -> *const crate::platfont::EeWonPlatFont {
-        // SAFETY: the segment's font slot holds a live Font, its platform font at the registered offset
-        unsafe {
-            let f = *(self.m(self.at.font) as *const *const u8);
-            *(f.add(self.at.font_rust) as *const *const crate::platfont::EeWonPlatFont)
-        }
+    fn font(&self) -> Option<crate::platfont::PlatFontRef> {
+        // SAFETY: the segment's font slot holds a live Font
+        let f = unsafe { *(self.m(self.at.font) as *const isize) };
+        crate::platfont::made_plat_font(f)
     }
     /// `mFont->GetHeight()` (0) or `GetAscent()` (1).
     fn metric(&self, which: i32) -> isize {
-        crate::platfont::font_metric(self.font(), which) as isize
+        self.font().map_or(0, |f| f.metric(which) as isize)
     }
     /// `mFont->GetCharacterWidth(ch)`.
     fn char_width(&self, ch: i32) -> isize {
-        crate::platfont::font_char_width(self.font(), ch) as isize
+        self.font().map_or(0, |f| f.char_width(ch) as isize)
     }
     /// `mFont->GetStringWidth(mText, from, n)`.
     fn width(&self, from: usize, n: usize) -> isize {
         if n == 0 {
             return 0;
         }
+        let Some(f) = self.font() else { return 0 };
         let t = self.buf().map_or(std::ptr::null_mut(), |b| b.text) as *const u8;
         let ws = crate::guistrobj::EE_WON_GSTR_WCHAR;
         // SAFETY: the segment's font and its text from `from` (the original's `mText + offset`, `n` units)
-        let w =
-            unsafe { crate::platfont::ee_won_plat_font_width(self.font(), t.wrapping_add(from * ws).cast(), n as u16) };
-        w as isize
+        unsafe { f.width_raw(t.wrapping_add(from * ws).cast(), n as u16) as isize }
     }
 }
 

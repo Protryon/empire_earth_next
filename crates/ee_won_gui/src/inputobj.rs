@@ -972,7 +972,6 @@ pub(crate) fn game_set_font(me: isize, font: isize) -> Option<isize> {
 /// for the other ops.
 pub(crate) fn game_host_op(me: isize, op: Op, a: isize, b: isize) -> Option<isize> {
     use crate::guistrobj::{EeWonGstr, EeWonGuiStrBuf, EE_WON_GSTR_DATA_AT, EE_WON_GSTR_WCHAR};
-    use crate::platfont::{ee_won_plat_font_width, font_char_width, font_metric};
     if !crate::compobj::is_game() || me == 0 {
         return None;
     }
@@ -981,8 +980,7 @@ pub(crate) fn game_host_op(me: isize, op: Op, a: isize, b: isize) -> Option<isiz
     // SAFETY (the reads and writes below): the game's live input box `me` (the host's), each member at its
     // registered offset; its font and icon are live (its SmartPtrs hold them)
     let word = |off: usize| unsafe { *(m(off) as *const isize) };
-    // SAFETY: as above
-    let font = || unsafe { *((word(at.font) as usize + at.font_rust) as *const *const crate::platfont::EeWonPlatFont) };
+    let font = || crate::platfont::made_plat_font(word(at.font));
     // SAFETY: as above: the shown text's block
     let shown = || unsafe { &*((word(at.text) as usize + EE_WON_GSTR_DATA_AT) as *const EeWonGuiStrBuf) };
     // SAFETY: as above: the icon a live image handle or NULL
@@ -991,8 +989,8 @@ pub(crate) fn game_host_op(me: isize, op: Op, a: isize, b: isize) -> Option<isiz
     let rec = || unsafe { &mut *crate::records::input_box(me) };
     let rust = || crate::registry::lookup::<EeWonInput>(me);
     Some(match op {
-        Op::FontHeight => font_metric(font(), 0) as isize,
-        Op::FontCharWidth => font_char_width(font(), a as i32) as isize,
+        Op::FontHeight => font().map_or(0, |f| f.metric(0) as isize),
+        Op::FontCharWidth => font().map_or(0, |f| f.char_width(a as i32) as isize),
         Op::TextWidth | Op::TextWidthAll => {
             let t = shown();
             let (o, n) = if op == Op::TextWidth { (a as u16 as usize, b as u16) } else { (0, t.length) };
@@ -1000,12 +998,15 @@ pub(crate) fn game_host_op(me: isize, op: Op, a: isize, b: isize) -> Option<isiz
                 0
             } else {
                 // SAFETY: as above: units `o .. o + n` of the shown text (the caller's range)
-                (unsafe { ee_won_plat_font_width(font(), (t.text as *const u8).add(o * EE_WON_GSTR_WCHAR).cast(), n) })
-                    as isize
+                font().map_or(0, |f| unsafe {
+                    f.width_raw((t.text as *const u8).add(o * EE_WON_GSTR_WCHAR).cast(), n) as isize
+                })
             }
         }
-        Op::TextCharWidth => font_char_width(font(), shown().unit(a as usize, EE_WON_GSTR_WCHAR) as i32) as isize,
-        Op::FontStringM => font_char_width(font(), i32::from(b'M')) as isize,
+        Op::TextCharWidth => {
+            font().map_or(0, |f| f.char_width(shown().unit(a as usize, EE_WON_GSTR_WCHAR) as i32) as isize)
+        }
+        Op::FontStringM => font().map_or(0, |f| f.char_width(i32::from(b'M')) as isize),
         Op::TextStoreText => {
             // `(a == 0 ? mText : mRealText) = *(const GUIString*)b`: the new text held, the old given back (the real
             // text the Rust box's)

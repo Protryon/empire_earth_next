@@ -133,7 +133,6 @@ pub(crate) fn label_set(label: isize, data: isize, invalidate: bool) -> Option<i
 }
 
 /// Where a C++ `Font` keeps its platform font (`mRust`; LobbyNetCtrlHost.cpp asserts it).
-pub(crate) const FONT_RUST_AT: usize = ee_won_gui::records::EE_WON_FONT_RUST_AT;
 
 /// Where a C++ `ListArea` keeps its font (`mFont`, a `SmartPtr<Font>`) and its selection colour (`mSelColor`, an
 /// `EeWonSelColor`); a MultiListArea's are the same (LobbyNetCtrlHost.cpp asserts them).
@@ -153,7 +152,7 @@ pub(crate) fn member(obj: isize, at: usize) -> isize {
 
 /// `((Font*)font)->GetHeight()` (its platform font's height).
 fn font_height(font: isize) -> isize {
-    (ee_won_gui::platfont::ee_won_plat_font_metric(member(font, FONT_RUST_AT) as *const _, 0)) as isize
+    ee_won_gui::platfont::made_plat_font(font).map_or(0, |f| f.metric(0) as isize)
 }
 
 /// `((ListArea*)list)->mFont->GetHeight()` (the glue's details height; the list's font set).
@@ -195,7 +194,7 @@ fn gfx_text_width(g: isize, data: isize) -> isize {
 pub(crate) fn graphics_string_width(g: isize, s: isize) -> isize {
     // SAFETY: the game's Graphics (its record first) and its live font (the original dereferenced it too)
     let font = unsafe { (*(g as *const ee_won_gui::gfxrun::EeWonGraphics)).font };
-    font_string_width(member(font, FONT_RUST_AT) as *const _, s)
+    font_string_width(ee_won_gui::platfont::made_plat_font(font).as_ref(), s)
 }
 
 /// `((Label*)label)->mWrappedText` and its call `which` (`c` its argument).
@@ -208,14 +207,14 @@ fn label_wrap(label: isize, which: ee_won_gui::guihost::EeWonWbText, c: isize) -
 }
 
 /// The label's wrapped text's font's platform font (`aLabel->mWrappedText->GetFont()->mRust`).
-fn label_font(label: isize) -> *const ee_won_gui::platfont::EeWonPlatFont {
+fn label_font(label: isize) -> Option<ee_won_gui::platfont::PlatFontRef> {
     let font = label_wrap(label, ee_won_gui::guihost::EeWonWbText::GetFont, 0);
-    // SAFETY: the label's live font (the original dereferenced it too)
-    unsafe { *((font as usize + FONT_RUST_AT) as *const *const ee_won_gui::platfont::EeWonPlatFont) }
+    ee_won_gui::platfont::made_plat_font(font)
 }
 
 /// `font->GetStringWidth(*(const GUIString*)s)` (`s` a GUIString, one text pointer).
-pub(crate) fn font_string_width(font: *const ee_won_gui::platfont::EeWonPlatFont, s: isize) -> isize {
+pub(crate) fn font_string_width(font: Option<&ee_won_gui::platfont::PlatFontRef>, s: isize) -> isize {
+    let Some(font) = font else { return 0 };
     let data = crate::lobbytext::of(s);
     let n = crate::lobbytext::len(data) as u16;
     if n == 0 {
@@ -224,18 +223,15 @@ pub(crate) fn font_string_width(font: *const ee_won_gui::platfont::EeWonPlatFont
     // SAFETY: a live font; the text's `n` units
     (unsafe {
         let text = (*(data as *const ee_won_gui::guistrobj::EeWonGstr)).buf.text;
-        ee_won_gui::platfont::ee_won_plat_font_width(font, text, n)
+        font.width_raw(text, n)
     }) as isize
 }
 
 /// `((Graphics*)g)->GetFont()->GetHeight()` on the game's Graphics (its record's font).
 pub(crate) fn graphics_font_height(g: isize) -> isize {
     // SAFETY: the game's Graphics (its record first) and its live font (the original dereferenced it too)
-    (unsafe {
-        let font = (*(g as *const ee_won_gui::gfxrun::EeWonGraphics)).font;
-        let plat = *((font as usize + FONT_RUST_AT) as *const *const ee_won_gui::platfont::EeWonPlatFont);
-        ee_won_gui::platfont::ee_won_plat_font_metric(plat, 0)
-    }) as isize
+    let font = unsafe { (*(g as *const ee_won_gui::gfxrun::EeWonGraphics)).font };
+    ee_won_gui::platfont::made_plat_font(font).map_or(0, |f| f.metric(0) as isize)
 }
 
 /// `((ComboBox*)combo)->Clear(true)` on the combo box's Rust object (None for another component).
@@ -361,10 +357,9 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
         DOp::LabelSetText => label_set(a, crate::lobbytext::of(b), true),
         DOp::ButtonSetText => button_set(a, crate::lobbytext::of(b)),
         // the label's wrapped text's font and text
-        DOp::FontStringWidth | DOp::FontStringWidthRange => Some(font_string_width(label_font(a), b)),
-        // SAFETY (the metrics): the label's live font
-        DOp::FontCharWidth => Some(ee_won_gui::platfont::ee_won_plat_font_char_width(label_font(a), b as i32) as isize),
-        DOp::FontHeight => Some(ee_won_gui::platfont::ee_won_plat_font_metric(label_font(a), 0) as isize),
+        DOp::FontStringWidth | DOp::FontStringWidthRange => Some(font_string_width(label_font(a).as_ref(), b)),
+        DOp::FontCharWidth => Some(label_font(a).map_or(0, |f| f.char_width(b as i32) as isize)),
+        DOp::FontHeight => Some(label_font(a).map_or(0, |f| f.metric(0) as isize)),
         DOp::TitleText => Some(label_wrap(a, ee_won_gui::guihost::EeWonWbText::Text, 0)),
         DOp::SetVertPad => Some(zero(labelobj(a)?.call(
             ee_won_gui::labelobj::EeWonLabelCall::SetVertPad,
