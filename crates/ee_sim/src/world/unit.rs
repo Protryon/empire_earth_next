@@ -502,12 +502,6 @@ impl Units {
     }
 }
 
-/// Transitional wrapper routing `with_units` into [`crate::World::units_mut`] while Step A2 lanes
-/// migrate the remaining 90 caller files to `&World` / `&mut World`. Deleted when the last caller moves.
-pub fn with_units<R>(f: impl FnOnce(&mut Units) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(|w| f(w.units_mut()))
-}
-
 /// Snapshot cursor for transitional `EE_UNITS_CU_CONTACTS_HEAD` / `CONTACT_NEXT` / `CONTACT_DATA` walks
 /// over `Unit::contacts: Vec<u64>` (replaces `EeUtilListNode` linked-list pointers and `NODE_POOL`).
 pub mod contact_cursor {
