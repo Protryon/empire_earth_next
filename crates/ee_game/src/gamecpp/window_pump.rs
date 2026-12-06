@@ -103,8 +103,8 @@ pub unsafe extern "C" fn pump() -> bool {
 /// FnCFFF2; nonzero drops the message.
 #[cfg(all(windows, not(test)))]
 unsafe extern "C" fn native_hook(window: *mut c_void, message: u32, _: u64, _: i64) -> c_int {
-    // SAFETY: the WON front end's pointer (gamecpp globals.rs)
-    let won = unsafe { *std::ptr::addr_of!(super::globals::gWonNet) } as P;
+    // the WON front end's pointer (gamecpp globals.rs)
+    let won = super::globals::get!(gWonNet) as P;
     match message {
         0x433 => {
             // SAFETY: the game window's handle

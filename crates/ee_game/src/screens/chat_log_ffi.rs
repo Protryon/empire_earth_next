@@ -49,29 +49,29 @@ impl ChatLogFile for HostFile {
     fn read_u32(&mut self) -> (i32, u32) {
         let mut value: u32 = 0;
         let result = Ffi.cl_read_ulong(self.0 as usize, ULongOut::of(&mut value));
-        (result as i32, value as u32)
+        (result, value)
     }
     fn read_string(&mut self) -> (i32, Vec<u8>) {
         let result = Ffi.cl_read_string(self.0 as usize);
         let mut text = Vec::new();
         Ffi.cl_string(Out::of(&mut text));
-        (result as i32, text)
+        (result, text)
     }
     fn read_colour(&mut self) -> (i32, [f32; 3]) {
         let result = Ffi.cl_read_colour(self.0 as usize);
-        (result as i32, [Ffi.cl_red(), Ffi.cl_green(), Ffi.cl_blue()])
+        (result, [Ffi.cl_red(), Ffi.cl_green(), Ffi.cl_blue()])
     }
     fn write_u32(&mut self, value: u32) -> i32 {
-        Ffi.cl_write_ulong(self.0 as usize, value) as i32
+        Ffi.cl_write_ulong(self.0 as usize, value)
     }
     fn write_string(&mut self, text: &[u8]) -> i32 {
-        Ffi.cl_write_string(self.0 as usize, Text::of(text)) as i32
+        Ffi.cl_write_string(self.0 as usize, Text::of(text))
     }
     fn write_colour(&mut self, colour: [f32; 3]) -> i32 {
         Ffi.cl_set_red(colour[0]);
         Ffi.cl_set_green(colour[1]);
         Ffi.cl_set_blue(colour[2]);
-        Ffi.cl_write_colour(self.0 as usize) as i32
+        Ffi.cl_write_colour(self.0 as usize)
     }
 }
 

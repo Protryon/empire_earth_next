@@ -188,7 +188,11 @@ pub unsafe fn ee_ustring_find(
 ) -> u32 {
     let (text, needle) = (record_text(s), counted(needle, needle_length));
     let start = start as u32;
-    u32::from(if backwards { find_backwards(text, needle, start) } else { find(text, needle, start) })
+    if backwards {
+        find_backwards(text, needle, start)
+    } else {
+        find(text, needle, start)
+    }
 }
 
 #[cfg(test)]

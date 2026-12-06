@@ -120,11 +120,10 @@ pub unsafe fn answer(
             ),
             EE_UNITS_PLAYER_SAVE_ACTIVE_LOAD | EE_UNITS_PLAYER_SAVE_ACTIVE_SAVE => {
                 crate::units::group_host::ee_units_group_file(pl.objects.mActiveGroup.cast(), save, f, file_primitive)
-                    as i32
             }
             EE_UNITS_PLAYER_SAVE_GROUP_LOAD | EE_UNITS_PLAYER_SAVE_GROUP_SAVE => {
                 let g = pl.objects.mGroups[index as usize].cast();
-                crate::units::group_host::ee_units_group_file(g, save, f, file_primitive) as i32
+                crate::units::group_host::ee_units_group_file(g, save, f, file_primitive)
             }
             #[allow(clippy::unnecessary_cast)]
             EE_UNITS_PLAYER_SAVE_CIV_LOAD => (crate::host::game().ee_gamecpp_civ_load)(

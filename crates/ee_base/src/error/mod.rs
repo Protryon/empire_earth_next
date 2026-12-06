@@ -258,7 +258,7 @@ pub fn verify(file: &str, line: u32, expression: &str) {
     let f = std::ffi::CString::new(file).unwrap_or_default();
     let e = std::ffi::CString::new(expression).unwrap_or_default();
     // SAFETY: `f` and `e` are valid NUL-terminated CStrings.
-    unsafe { ee_error_verify(f.as_ptr(), line as u32, e.as_ptr()) }
+    unsafe { ee_error_verify(f.as_ptr(), line, e.as_ptr()) }
 }
 
 /// The original's `__debugbreak` (`int3`): a debugger stops here; without one the process ends.

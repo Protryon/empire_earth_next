@@ -260,7 +260,7 @@ mod game {
             domains: f.mDomains,
             water_kind: f.mWaterKind as i64,
             can_cross_forest: f.mCanCrossForest,
-            unit_type: f.mUnitType as u32,
+            unit_type: f.mUnitType,
         };
         crate::units::goal_obj::with_world_read(|t| {
             let stats = crate::units::rec::unit_view(t, unit).and_then(|u| u.stats());

@@ -487,9 +487,9 @@ fn sample32(id: u32) -> u32 {
 /// `EeSoundWide`: a none (-1) or paused (-2) id keeps all bits set on LP64.
 fn sound_wide(value: u32) -> u32 {
     if value >= 0xffff_fffe {
-        value as i32 as i32 as u32
+        value as i32 as u32
     } else {
-        u32::from(value)
+        value
     }
 }
 
@@ -567,7 +567,7 @@ pub fn find_turret_part(object: P, model: P, index: &mut u32) -> i32 {
             *index = i as u32;
             0
         }
-        (result, None) => result as i32,
+        (result, None) => result,
     }
 }
 
@@ -778,7 +778,7 @@ pub fn read_records<F: FsFile>(
 ) -> i32 {
     let mut record = vec![0u8; size];
     let mut count = 0u32;
-    let mut result = file.read_u32(&mut count) as i32;
+    let mut result = file.read_u32(&mut count);
     if result == 0 && begin(count) {
         for i in 0..count {
             lead(i);
@@ -1100,7 +1100,7 @@ extern "C" fn music_load_step(song: *mut c_void) -> i32 {
     let name = unsafe { std::ffi::CStr::from_ptr(ee_base::ustring::ee_uwstring_text(m.mFileName.rec)) }.to_bytes();
     let result = ee_audio::sound::conductorobj::ee_sound_conductor_load_score(conductor(), name, &mut id) as i32;
     if result == 0 {
-        m.mScoreID = id as i32;
+        m.mScoreID = id;
     }
     result
 }
@@ -1161,7 +1161,7 @@ extern "C" fn music_draw(_: *mut c_void, minimum: i32, maximum: i32) -> i32 {
 /// `EEMusicObject::GetRandom(epoch)`: the next song of the epoch's shuffled order (reshuffled when it runs out),
 /// NULL when the epoch has none (the music manager's, ee_audio music_ffi.rs).
 pub fn ee_musiccpp_random_song(epoch: i32) -> *mut c_void {
-    ee_data::tables::ee_data_songs_random(i32::from(epoch), music_draw, std::ptr::null_mut())
+    ee_data::tables::ee_data_songs_random(epoch, music_draw, std::ptr::null_mut())
 }
 
 // ---- the C++ forwards

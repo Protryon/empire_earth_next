@@ -88,7 +88,7 @@ impl BackgroundTablesHost for Tables {
     fn read_count(&mut self, count: &mut u32) -> i32 {
         let mut f = [0.0f32; 4];
         let r = self.0.op_f(Op::BgtFileCount, 0, 0, 0, 0, &mut f);
-        *count = f[0].to_bits() as u32;
+        *count = f[0].to_bits();
         r as i32
     }
     fn resize(&mut self, count: u32) {

@@ -116,7 +116,7 @@ pub unsafe fn ee_fs_chunk_size(chunk: *const EeFsChunk, out_size: *mut u32) -> b
     match unsafe { (*chunk).size() } {
         Some(size) => {
             // SAFETY: as above
-            unsafe { *out_size = size as u32 };
+            unsafe { *out_size = size };
             true
         }
         None => false,
@@ -410,7 +410,7 @@ pub unsafe fn ee_fs_mem_fopen_disk(
         }
         if !opened {
             result = 1; // kErrorNativeError
-            crate::error::ee_error_record_native(disk::PlatGetLastError() as u32);
+            crate::error::ee_error_record_native(disk::PlatGetLastError());
         }
     }
     result

@@ -730,8 +730,8 @@ impl EeGeTexture {
                     Self::set_frame_entry(p, i, frame);
                 }
                 let mut desc = *description;
-                desc.width = width as u32;
-                desc.height = height as u32;
+                desc.width = width;
+                desc.height = height;
                 desc.m14 = 0;
                 let plan = texture::frame_plan(width, height, create_mipmaps, drop_levels);
                 drop_levels = plan.drop;
@@ -747,7 +747,7 @@ impl EeGeTexture {
                     *description = drop_desc;
                     tx(p).mip_level_count = drop_desc.mip_level_count;
                 }
-                tx(p).frame_count = count as u32;
+                tx(p).frame_count = count;
                 for frame in 0..count {
                     let mut surface = 0usize;
                     if Self::create_surface(p, screen, &mut desc, &mut surface) == OK {
@@ -791,7 +791,7 @@ impl EeGeTexture {
                             surface = drop_surface;
                         }
                     }
-                    let texture = Self::frame_at(p, frame as u32);
+                    let texture = Self::frame_at(p, frame);
                     result = Self::set_surface(Self::obj(p, texture), surface);
                     if result == OK {
                         Self::surf(p, EeGeTexOp::SurfDereference, surface);
@@ -803,10 +803,10 @@ impl EeGeTexture {
                 tx(p).frame_uv_size = grid.uv_size;
                 tx(p).frame_texture = tx(p).owner;
                 tx(p).frame_format = 1;
-                tx(p).frame_count = count as u32;
+                tx(p).frame_count = count;
                 tx(p).corner = EeGeTexCoord { u: 0.0, v: 0.0 };
-                description.width = width as u32;
-                description.height = height as u32;
+                description.width = width;
+                description.height = height;
                 description.m14 = 0;
                 // the file has one MIP level
                 description.kind = SURFACE_TEXTURE;
@@ -815,8 +815,8 @@ impl EeGeTexture {
                 result = Self::create_surface(p, screen, description, &mut surface);
                 if result == OK {
                     let per_row = tx(p).frames_per_row;
-                    description.width = per_row.wrapping_mul(width as u32);
-                    description.height = per_row.wrapping_mul(height as u32);
+                    description.width = per_row.wrapping_mul(width);
+                    description.height = per_row.wrapping_mul(height);
                     let mut grid_surface = 0usize;
                     result = Self::create_surface(p, screen, description, &mut grid_surface);
                     if result == OK {
@@ -831,7 +831,7 @@ impl EeGeTexture {
                                 source = [0.0, 0.0, w, h];
                                 let mw = Self::surf(p, EeGeTexOp::SurfWidth, mip) as u32;
                                 let mh = Self::surf(p, EeGeTexOp::SurfHeight, mip) as u32;
-                                destination = texture::grid_cell(i as u32, tx(p).frames_per_row, mw, mh);
+                                destination = texture::grid_cell(i, tx(p).frames_per_row, mw, mh);
                                 result = Self::copy(p, EeGeTexOp::SurfCopyTo, mip, target, source, destination);
                                 if result == OK {
                                     if Self::surf(p, EeGeTexOp::SurfAttachedCount, mip) as u32 > 0 {

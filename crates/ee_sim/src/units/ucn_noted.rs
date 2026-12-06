@@ -610,7 +610,7 @@ pub fn turn_gate_part(t: &mut ee_base::math::types::GeTransformation, direction:
     }
     n.i(i64::from(action)).f(t.yaw());
     done(n);
-    i32::from(action)
+    action
 }
 
 /// `EEUnitClass::GetPart(gate, index)` (note 29): piece 0..4 of a gate along its linked chain (2 the gate itself, 4

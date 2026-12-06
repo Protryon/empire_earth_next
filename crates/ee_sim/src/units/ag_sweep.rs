@@ -372,7 +372,7 @@ fn record_goal(h: &mut dyn SweepHost, r: &mut capture_record::Record, goal: u64)
 fn goal_kind_id(goal: u64) -> (u8, u32) {
     use crate::units::goal_obj::{goal_id_at, goal_kind_at};
     // SAFETY: a live unit's goal
-    (goal_kind_at(goal as usize), goal_id_at(goal as usize) as u32)
+    (goal_kind_at(goal as usize), goal_id_at(goal as usize))
 }
 #[cfg(test)]
 fn goal_kind_id(goal: u64) -> (u8, u32) {

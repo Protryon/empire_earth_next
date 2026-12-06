@@ -775,7 +775,7 @@ pub(crate) fn cbh_players_clear() {
 }
 
 pub(crate) fn cbh_players_push(player: u32) {
-    CB_PLAYERS.lock().unwrap_or_else(|e| e.into_inner()).push(player as u32);
+    CB_PLAYERS.lock().unwrap_or_else(|e| e.into_inner()).push(player);
 }
 
 pub(crate) fn cbh_reset_players_new() -> usize {

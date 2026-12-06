@@ -89,12 +89,12 @@ impl Host for PlatHost {
         unsafe { sys::PlatGetLastError() }
     }
     fn record_native(&self, error: u32) {
-        crate::error::ee_error_record_native(error as u32);
+        crate::error::ee_error_record_native(error);
     }
     fn verify(&self, line: u32, expression: &str) {
         let file = CString::new("crates/ee_base/src/ts/mod.rs").unwrap_or_default();
         let expression = CString::new(expression).unwrap_or_default();
-        unsafe { crate::error::ee_error_verify(file.as_ptr(), line as u32, expression.as_ptr()) }
+        unsafe { crate::error::ee_error_verify(file.as_ptr(), line, expression.as_ptr()) }
     }
     fn mutex_create(&self) -> *mut c_void {
         unsafe { sys::PlatMutexCreate() as *mut c_void }

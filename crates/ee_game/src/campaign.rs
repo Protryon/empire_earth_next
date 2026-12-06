@@ -240,7 +240,11 @@ pub fn atoi(text: &[u8]) -> i32 {
         value = value.wrapping_mul(10).wrapping_add((c - b'0') as i32);
         i += 1;
     }
-    (if negative { value.wrapping_neg() } else { value }) as i32
+    if negative {
+        value.wrapping_neg()
+    } else {
+        value
+    }
 }
 
 /// `MakeKey`: a saved civilization's key "<campaign>.<scenario>.<checksum>".

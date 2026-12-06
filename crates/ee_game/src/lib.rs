@@ -325,9 +325,9 @@ pub unsafe fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_char)) {
             gamecpp::message::ee_gamecpp_msg_group_command(
                 core::ptr::with_exposed_provenance_mut::<core::ffi::c_void>(group as usize),
                 core::ptr::with_exposed_provenance_mut::<core::ffi::c_void>(target as usize),
-                player_id as u32,
-                command as i32,
-                queue as i32,
+                player_id,
+                command,
+                queue,
             )
         },
         player_kill_unit: |player, unit| {
@@ -419,7 +419,7 @@ pub unsafe fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_char)) {
 /// `gWorld.GetUnit(id)` for ee_sim (rts/world.rs).
 #[cfg(not(test))]
 fn world_unit_hook(id: u32) -> usize {
-    rts::world::g_world_unit(id as u32)
+    rts::world::g_world_unit(id)
 }
 
 /// A game message's unit order (ee_netmsg bodies.rs) by the units lane's body for it (ee_units ffi.rs): the sender (or

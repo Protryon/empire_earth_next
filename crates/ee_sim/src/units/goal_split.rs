@@ -276,7 +276,7 @@ fn op_ints<H: GoalSplitHost + ?Sized>(h: &mut H, op: i32, a: u64, b: u64, ints: 
 
 /// A call over tiles handed in place: `io.i[2k], io.i[2k + 1]` in and out through a `U2DPoint<long>` buffer.
 fn with_tiles<H: GoalSplitHost + ?Sized>(h: &mut H, op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo, n: usize) -> i64 {
-    let mut tiles = [[0 as i32; 2]; 4];
+    let mut tiles = [[0_i32; 2]; 4];
     for (k, t) in tiles.iter_mut().enumerate().take(n) {
         *t = [io.i[2 * k] as i32, io.i[2 * k + 1] as i32];
     }

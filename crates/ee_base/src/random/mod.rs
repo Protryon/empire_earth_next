@@ -220,7 +220,7 @@ mod tests {
         }
         for _ in 0..100 {
             // SAFETY: as above
-            assert_eq!(unsafe { ee_urandom_generate_int(&mut r, -5, 17) } as i32, u.generate_int(-5, 17));
+            assert_eq!(unsafe { ee_urandom_generate_int(&mut r, -5, 17) }, u.generate_int(-5, 17));
         }
         assert_eq!(r.next_in_series(), u.next_in_series());
     }

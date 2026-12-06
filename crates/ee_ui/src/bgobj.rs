@@ -678,7 +678,7 @@ impl Bg {
             }
             C::BFullSetBitmapTexture => {
                 // SAFETY: four floats
-                let row = unsafe { *f }.to_bits() as u32;
+                let row = unsafe { *f }.to_bits();
                 self.lock(true);
                 let i = self.grid().0.wrapping_mul(row).wrapping_add(b as u32);
                 self.op(Op::BgBitmapSetTexture, self.tile(i), a);

@@ -397,7 +397,7 @@ impl EeWonQueueSocket {
         self.route_to_socket(next);
         self.op_set_socket(next);
         let t = self.host.op_timeout(next);
-        self.op_run_async(next, t as i32 as i32);
+        self.op_run_async(next, t as i32);
     }
 
     /// `QueueClose`: a close after the queued ops; the repeat op is killed; a forced-close timer when asked.
@@ -420,7 +420,7 @@ impl EeWonQueueSocket {
     pub fn queue_op_fast(&self, op: *mut c_void, timeout: u32) {
         let _held = Held::new(self.lock);
         if !self.slot(Slot::QueueOp).is_null() {
-            self.queue_op(op, timeout as i32 as i32);
+            self.queue_op(op, timeout as i32);
             return;
         }
         let o = WonObj::of(op);
@@ -431,7 +431,7 @@ impl EeWonQueueSocket {
         }
         let fast = self.hold(self.host.new_fast_completion(self.socket, original.ptr), false);
         self.op_set_completion(o, fast.ptr);
-        self.op_run_async(o, timeout as i32 as i32);
+        self.op_run_async(o, timeout as i32);
         if self.op_status(o) == WS_PENDING {
             self.assign(Slot::QueueOp, o);
             self.assign(Slot::Cur, original.ptr);

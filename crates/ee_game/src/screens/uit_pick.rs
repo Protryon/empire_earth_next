@@ -75,8 +75,8 @@ pub(crate) fn pick_tile_xy(x: f32, y: f32, tile_x: EeScreensShimLongOut, tile_y:
     crate::gamecpp::utilities::ee_gamecpp_point_tile_xy(
         core::ptr::from_ref(&at).cast::<c_void>(),
         tile(),
-        tile_x.0 as *mut i32,
-        tile_y.0 as *mut i32,
+        tile_x.0,
+        tile_y.0,
         false,
     )
 }

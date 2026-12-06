@@ -117,7 +117,7 @@ pub fn ee_screens_reset_graphics_values() {
 
 /// `EEChangeGameScreen(width, height, flag)` (Empire Earth.cpp).
 pub fn ee_screens_change_game_screen(width: u32, height: u32, flag: bool) {
-    crate::gamecpp::startup::ee_gamecpp_startup_change_screen(width as u32, height as u32, flag);
+    crate::gamecpp::startup::ee_gamecpp_startup_change_screen(width, height, flag);
 }
 
 /// `EEUpdateLandContinents()` (EECloakingUtilities.cpp: the units' cloak body).

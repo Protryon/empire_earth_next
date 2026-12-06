@@ -162,7 +162,7 @@ fn ask<H: CivHost>(h: &mut H, op: u32, player: i32, a: i64, b: i64, real: f32) -
 /// minimum) for NaN or out of range.
 pub fn to_long(value: f32) -> i32 {
     if std::mem::size_of::<i32>() == 4 {
-        crate::tech::ftol(value) as i32
+        crate::tech::ftol(value)
     } else if (-9.223_372e18..9.223_372e18).contains(&value) {
         value as i64 as i32
     } else {

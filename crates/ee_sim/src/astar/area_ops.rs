@@ -54,7 +54,7 @@ fn points(p: &[EeHullPoint], whole: bool) {
 fn tile_points(set: &SparseArray, list: PointList) -> Vec<EeHullPoint> {
     let mut out = Vec::new();
     set.points(list, &mut out);
-    out.iter().map(|p| EeHullPoint::new(i32::from(p.x), i32::from(p.y))).collect()
+    out.iter().map(|p| EeHullPoint::new(p.x, p.y)).collect()
 }
 
 /// HULL 1: `U2DConvexHull<long>::SetPoints`' record (unsorted input), the input and the whole hull after it.

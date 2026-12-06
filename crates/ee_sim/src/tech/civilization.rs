@@ -26,7 +26,7 @@ pub fn upgrade_cost(base: i32, step: i32, list: &[EeTechCivUpgrade], upgrade: Ee
 fn cost_now(list: &[EeTechCivUpgrade], upgrade: EeTechCivUpgrade) -> u32 {
     let t = tables();
     let base = base_cost(t.category_level(upgrade >> LEVEL_BITS, upgrade & LEVEL_MASK));
-    upgrade_cost(base, t.extra_cost(upgrade) as i32, list, upgrade)
+    upgrade_cost(base, t.extra_cost(upgrade), list, upgrade)
 }
 
 /// `CanAffordAll`: each of `upgrades` affordable in turn (each one bought adds to the list the next is counted
@@ -133,7 +133,7 @@ mod tests {
         let list = [up(2, 1), up(3, 4), up(2, 7)];
         assert_eq!(upgrade_cost(10, 5, &list, up(2, 9)), 20);
         assert_eq!(upgrade_cost(10, 5, &list, up(4, 1)), 10);
-        assert_eq!(upgrade_cost(-30, 5, &[], up(4, 1)), (-30 as i32) as u32);
+        assert_eq!(upgrade_cost(-30, 5, &[], up(4, 1)), -30_i32 as u32);
     }
 
     #[test]

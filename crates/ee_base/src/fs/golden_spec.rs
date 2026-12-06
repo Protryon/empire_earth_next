@@ -342,15 +342,15 @@ impl Replay {
             "lenc" => {
                 // GetLengthFromClosedFile (C++: the virtuals Open, GetLength, Close)
                 let l: u32;
-                let r = if ee_fs_spec_open(x, FS_ACCESS_READ) != status::OK as i32 {
+                let r = if ee_fs_spec_open(x, FS_ACCESS_READ) != status::OK {
                     l = 0;
-                    status::OK as i32
+                    status::OK
                 } else {
                     let mut length: u32 = 0;
                     ee_fs_spec_get_length(x, &mut length);
                     ee_fs_spec_close(x);
                     l = length;
-                    status::OK as i32
+                    status::OK
                 };
                 format!("lenc {k} = {} {l} {}", ok(r), self.state(k))
             }
@@ -358,10 +358,10 @@ impl Replay {
                 // operator< on one spec (C++: the virtuals Open and Close)
                 let mut opened_this = false;
                 let mut opened_other = false;
-                if (*x).handle.is_null() && ee_fs_spec_open(x, 1) == status::OK as i32 {
+                if (*x).handle.is_null() && ee_fs_spec_open(x, 1) == status::OK {
                     opened_this = true;
                 }
-                if (*x).handle.is_null() && ee_fs_spec_open(x, 1) == status::OK as i32 {
+                if (*x).handle.is_null() && ee_fs_spec_open(x, 1) == status::OK {
                     opened_other = true;
                 }
                 let result = (*x).handle.is_null(); // both handles set: the same time, not less

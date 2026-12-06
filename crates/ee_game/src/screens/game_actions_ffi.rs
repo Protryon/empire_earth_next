@@ -311,7 +311,7 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
         (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_CTS_PROCESSED) => {
             (comms().get(EeNetCommsField::CtsProcessed) > 0) as i64
         }
-        _ if key == EE_SCREENS_GAH_N_CTS => comms().get(EeNetCommsField::CtsProcessed) as u32 as i64,
+        _ if key == EE_SCREENS_GAH_N_CTS => comms().get(EeNetCommsField::CtsProcessed) as i64,
         (EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_PAUSED) => (comms().get(EeNetCommsField::IsGamePaused) != 0) as i64,
         _ if key == EE_SCREENS_GAH_N_LAST_TICK => {
             comms().set(EeNetCommsField::LastTickReceived, -2i32 as u32);

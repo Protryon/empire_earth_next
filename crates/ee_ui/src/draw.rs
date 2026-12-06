@@ -267,7 +267,7 @@ pub fn string_list_row(ctr: &UiRect, i: u32, line_height: u32) -> UiRect {
 pub fn box_bitmap_scale(x_scale: f32, y_scale: f32, height: f32, border: Option<u32>) -> (f32, f32) {
     match border {
         Some(b) => {
-            let border = (2 as u32).wrapping_mul(b) as f32;
+            let border = 2_u32.wrapping_mul(b) as f32;
             (x_scale * ((height - border) * 0.05), y_scale * ((height - border) * 0.05))
         }
         None => (x_scale * (height * 0.05), y_scale * (height * 0.05)),

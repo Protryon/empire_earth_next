@@ -80,8 +80,7 @@ impl EeAStarAreaRecord {
     pub fn rebuild_hull(&mut self, tiles: &SparseArray) {
         let mut extremes = Vec::new();
         tiles.points(PointList::Extremes, &mut extremes);
-        let points: Vec<EeHullPoint> =
-            extremes.iter().map(|p| EeHullPoint::new(i32::from(p.x), i32::from(p.y))).collect();
+        let points: Vec<EeHullPoint> = extremes.iter().map(|p| EeHullPoint::new(p.x, p.y)).collect();
         self.set_hull(&points);
     }
 
@@ -216,7 +215,7 @@ mod tests {
         r.update_hull(&set, 2);
         let mut extremes = Vec::new();
         set.points(PointList::Extremes, &mut extremes);
-        let expected: Vec<EeHullPoint> = extremes.iter().map(|q| p(i32::from(q.x), i32::from(q.y))).collect();
+        let expected: Vec<EeHullPoint> = extremes.iter().map(|q| p(q.x, q.y)).collect();
         let mut by_hand = EeAStarAreaRecord::default();
         by_hand.set_hull(&expected);
         by_hand.update_bounds(2);

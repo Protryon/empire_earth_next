@@ -20,7 +20,7 @@ fn thread(rec: &EeScreensUserInterfaceFields) -> *const EeTsThread {
 /// `mThread->Post(message, p1, p2, true)`.
 fn post(rec: &EeScreensUserInterfaceFields, message: u32, p1: *mut c_void, p2: *mut c_void) -> i32 {
     // SAFETY: the UI object's live thread (made by the scheduler before the object)
-    unsafe { ee_base::ts::ee_ts_thread_post(thread(rec), message as u32, p1, p2, true) }
+    unsafe { ee_base::ts::ee_ts_thread_post(thread(rec), message, p1, p2, true) }
 }
 
 /// `EEUserInterface::EEUserInterface` (0x276631): the current thread, the flags, `TMGetTime()` as the seed and the
@@ -348,7 +348,7 @@ pub(crate) fn screens(op: u32, a: u32, b: u32) -> Option<u32> {
     use crate::screens::{settings_form::*, splash::*};
     let null = core::ptr::null_mut();
     let m = direct::manager_of(null);
-    let by_id = |id: u32| direct::form_by_id(m, id as u32);
+    let by_id = |id: u32| direct::form_by_id(m, id);
     Some(match op {
         EE_SCREENS_OP_SWITCH => {
             ui_post(0x414, by_id(a), null);

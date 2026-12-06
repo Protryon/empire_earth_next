@@ -268,12 +268,12 @@ pub fn handle_event(
     match kind {
         event::KEY_DOWN | event::KEY_UP => {
             if let Some(k) = keyboard {
-                k.key(scan_code as u32, kind == event::KEY_DOWN);
+                k.key(scan_code, kind == event::KEY_DOWN);
             }
         }
         event::MOUSE_MOVE => {
             if let Some(m) = mouse {
-                m.mouse_move(dx as i32, dy as i32);
+                m.mouse_move(dx, dy);
             }
         }
         event::MOUSE_DOWN | event::MOUSE_UP => {

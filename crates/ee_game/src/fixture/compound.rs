@@ -72,7 +72,7 @@ fn lines(list: u64, sink: &mut EeFixtureSink) {
 fn selection(op: S, h: u64) -> i64 {
     let mut line: u32 = 0xffff_ffff;
     sim_go(op, h, &[&mut line as *mut u32 as i64]);
-    line as u32 as i32 as i64
+    line as i32 as i64
 }
 
 /// EE-SIM's operation `op` on handle `h` (sim_driver sim_ops.rs: the same call; its C++ host, EETestFixture.cpp, is in both exes).

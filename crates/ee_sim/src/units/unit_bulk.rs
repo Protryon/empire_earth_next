@@ -113,7 +113,7 @@ fn fraction(value: i32, maximum: i32) -> f32 {
 /// `UMFloatToLong(maximum * fraction)`.
 #[allow(clippy::cast_precision_loss)]
 fn scaled(maximum: i32, fraction: f32) -> i32 {
-    i32::from(ee_base::math::um::lrintf(maximum as f32 * fraction))
+    ee_base::math::um::lrintf(maximum as f32 * fraction)
 }
 
 /// `CopyFrom`'s first block (0x5f713d, after the sound): the timers and plain state, the hit points, power, flight

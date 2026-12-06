@@ -137,7 +137,7 @@ impl Replay {
                 let count = ee_uwstring_tokenize(k, j, pairs.as_mut_ptr());
                 let mut out = format!("tok {} {} =", f[1], f[2]);
                 for t in 0..count as usize {
-                    let (first, last) = (u32::from(pairs[2 * t]), u32::from(pairs[2 * t + 1]));
+                    let (first, last) = (pairs[2 * t], pairs[2 * t + 1]);
                     // push_back copies the substring (the copy holds the text up to its terminator)
                     let mut s = fresh(|p| ee_uwstring_indexed_substring(p, k, first, last));
                     let mut c = fresh(|p| ee_uwstring_init_copy(p, &s));

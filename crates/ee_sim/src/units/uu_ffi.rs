@@ -141,7 +141,7 @@ pub fn orient_wall_piece(t: &mut GeTransformation, corner: i32) -> i32 {
     if piece.turns != 0 {
         t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, piece.yaw, 0.0, 0.0);
     }
-    piece.frame_set as i32
+    piece.frame_set
 }
 
 /// `EEIsCornerBlocked` (23).
@@ -331,7 +331,7 @@ pub unsafe fn ee_units_uu_pick_wall_pieces(map: u64, tiles: *const c_void, out: 
     // SAFETY: the caller's contract
     unsafe {
         for (k, p) in pieces.iter().enumerate() {
-            *out.add(k) = *p as i32;
+            *out.add(k) = *p;
         }
     }
 }
@@ -1062,7 +1062,7 @@ pub fn ee_units_uu_targetable(attacker: u64, class: u64, can_target: u8) -> u8 {
             with_unit(attacker, |a| {
                 let ac = a.class().expect("an attacker has a class");
                 let ammo: i32 = ac.unit_class().fields.mAmmoType;
-                i.ammo_type = ammo as i32;
+                i.ammo_type = ammo;
                 i.land_building = i32::from(land_building(ac.category()));
                 i.computer = i32::from(a.player().is_some_and(|p| p.has_computer_player()));
             });

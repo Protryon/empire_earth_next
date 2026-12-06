@@ -375,7 +375,7 @@ pub fn to_value(view: &View, results: &[OrderResult], class_name: &mut dyn FnMut
         e.set("verb", Value::Str(r.verb.clone()))
             .text("code", names::code_name(r.code as i64).to_bytes())
             .text("reason", reason.to_bytes())
-            .int("count", r.count as i32);
+            .int("count", r.count);
         out.push(e.done());
     }
     v.set("results", Value::Array(out));

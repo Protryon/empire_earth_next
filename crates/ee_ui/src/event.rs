@@ -61,11 +61,11 @@ pub fn create_events(h: &mut impl EventsHost) -> i32 {
             if record.event_id < 0 {
                 continue;
             }
-            let owner = h.owner(record.owner_id as u32);
+            let owner = h.owner(record.owner_id);
             if owner.is_null() {
                 continue;
             }
-            h.add(owner, record.event_id as u32, record.event_type as u32);
+            h.add(owner, record.event_id as u32, record.event_type);
         }
     }
     h.close();

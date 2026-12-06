@@ -146,7 +146,7 @@ impl Cmd {
             Cmd::TextClipped { text, clip, surface } => (EeGeDraw2DKind::TextClipped, text, 0, clip, surface),
             Cmd::Text { text, surface } => (EeGeDraw2DKind::Text, text, 0, zero, surface),
         };
-        EeGeDraw2D { kind, object: object as *mut c_void, count: count as u32, clip, surface: surface as *mut c_void }
+        EeGeDraw2D { kind, object: object as *mut c_void, count, clip, surface: surface as *mut c_void }
     }
 }
 
@@ -164,7 +164,7 @@ fn draw_direct(dx7: usize, screen: u32, cmd: &Cmd) -> Option<i32> {
                 Some(ee_dx7r_draw_bitmap(r, screen, rust.cast()))
             }
             Cmd::Rhombus(o) => Some(ee_dx7r_draw_rhombus(r, screen, o as *mut c_void)),
-            Cmd::Lines(o, n) => Some(ee_dx7r_draw_lines(r, screen, o as *mut c_void, n as u32)),
+            Cmd::Lines(o, n) => Some(ee_dx7r_draw_lines(r, screen, o as *mut c_void, n)),
             Cmd::TextClipped { .. } | Cmd::Text { .. } => None,
         }
     }
@@ -262,9 +262,7 @@ impl Shape {
     pub fn set_color(&mut self, color: Color) -> &mut Self {
         for i in 0..self.vertices {
             // SAFETY: a live primitive; the colour lives for the call
-            unsafe {
-                ee_ge_prim_vertex(*self.cell, EeGeBmpOp::VertexSetColor, i as u32, color.as_ptr() as *mut c_void)
-            };
+            unsafe { ee_ge_prim_vertex(*self.cell, EeGeBmpOp::VertexSetColor, i, color.as_ptr() as *mut c_void) };
         }
         self
     }
@@ -273,7 +271,7 @@ impl Shape {
     pub fn set_opacity(&mut self, opacity: f32) -> &mut Self {
         for i in 0..self.vertices {
             // SAFETY: a live primitive
-            unsafe { ee_ge_prim_set_opacity(*self.cell, i as u32, opacity) };
+            unsafe { ee_ge_prim_set_opacity(*self.cell, i, opacity) };
         }
         self
     }
@@ -294,7 +292,7 @@ impl Shape {
     /// `SetStartPoint` / `SetEndPoint` (a line's vertex 0 / 1).
     pub fn set_point(&mut self, index: u32, point: Ge2DPoint) -> &mut Self {
         // SAFETY: a live line
-        unsafe { crate::ge::prim::ee_ge_prim_set_xy(*self.cell, index as u32, &point) };
+        unsafe { crate::ge::prim::ee_ge_prim_set_xy(*self.cell, index, &point) };
         self
     }
 }
@@ -326,9 +324,7 @@ fn bitmap_of(handle: usize) -> *mut EeGeBitmap {
 pub unsafe fn prim_set_color(handle: usize, vertices: u32, color: Color) {
     for i in 0..vertices {
         // SAFETY: the caller's contract; the colour lives for the call
-        unsafe {
-            ee_ge_prim_vertex(prim_of(handle), EeGeBmpOp::VertexSetColor, i as u32, color.as_ptr() as *mut c_void)
-        };
+        unsafe { ee_ge_prim_vertex(prim_of(handle), EeGeBmpOp::VertexSetColor, i, color.as_ptr() as *mut c_void) };
     }
 }
 
@@ -339,7 +335,7 @@ pub unsafe fn prim_set_color(handle: usize, vertices: u32, color: Color) {
 pub unsafe fn prim_set_opacity(handle: usize, vertices: u32, opacity: f32) {
     for i in 0..vertices {
         // SAFETY: the caller's contract
-        unsafe { ee_ge_prim_set_opacity(prim_of(handle), i as u32, opacity) };
+        unsafe { ee_ge_prim_set_opacity(prim_of(handle), i, opacity) };
     }
 }
 
@@ -376,7 +372,7 @@ pub unsafe fn rhombus_assign(target: usize, source: usize) {
 /// `handle` is a live `GELine`.
 pub unsafe fn line_set_point(handle: usize, index: u32, point: Ge2DPoint) {
     // SAFETY: the caller's contract
-    unsafe { crate::ge::prim::ee_ge_prim_set_xy(prim_of(handle), index as u32, &point) };
+    unsafe { crate::ge::prim::ee_ge_prim_set_xy(prim_of(handle), index, &point) };
 }
 
 /// `GEBitmap::SetLocation`.

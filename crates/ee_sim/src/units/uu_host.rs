@@ -173,7 +173,7 @@ impl UuHost for Game {
         *out = tile_read(tile, |t| t.units().map(|u| u.map_or(0, |u| u.handle())).collect());
     }
     fn is_edge_tile(&mut self, x: i32, y: i32) -> bool {
-        crate::units::host_fwd::is_edge_tile(x as i32, y as i32)
+        crate::units::host_fwd::is_edge_tile(x, y)
     }
     #[allow(clippy::unnecessary_cast)]
     fn raised_corners(&mut self, map: u64, x: i32, y: i32) -> i32 {
@@ -276,14 +276,14 @@ impl UuHost for Game {
         crate::astar::objects::with_continent(continent, |c| c.id).unwrap_or(0)
     }
     fn are_connected(&mut self, a: u64, b: u64, flags: i32) -> bool {
-        crate::astar::cm_queries::are_connected(a, b, flags as i32)
+        crate::astar::cm_queries::are_connected(a, b, flags)
     }
     fn are_connected_for_unit(&mut self, unit: u64, a: u64, b: u64) -> bool {
         // SAFETY: as are_connected; a live unit
         crate::astar::cm_unit::connected_for_unit(unit, a, b)
     }
     fn continent_tile_flag(&mut self, x: i32, y: i32) -> i32 {
-        crate::astar::world_view::ee_astar_tile_flag(x as i32, y as i32) as i32
+        crate::astar::world_view::ee_astar_tile_flag(x, y)
     }
     fn continent_link(&mut self, row: u16, column: u16) -> bool {
         cm_lookup::adjacent(row, column)
@@ -353,7 +353,7 @@ impl UuHost for Game {
     }
     fn random_long(&mut self, min: i32, max: i32) -> i32 {
         // SAFETY: the physics' generator
-        crate::units::uc_view::physics_random_range(min as i32, max as i32) as i32
+        crate::units::uc_view::physics_random_range(min, max)
     }
     fn random_float(&mut self, min: f32, max: f32) -> f32 {
         // SAFETY: the physics' generator
@@ -366,7 +366,7 @@ impl UuHost for Game {
         crate::units::uai_fwd_view::cu_body(
             crate::units::cu_body::EE_UNITS_CU_DO_SET_ANIMATION,
             complex,
-            [animation as i32 as i64, -1],
+            [animation as i64, -1],
         );
     }
     fn set_transformation(&mut self, complex: u64, m: &GeTransformation) {
@@ -402,7 +402,7 @@ impl UuHost for Game {
     }
     fn are_connected_by_id(&mut self, a: u16, b: u16, flags: i32) -> bool {
         let (second, first) = (cm_lookup::continent_by_id(b), cm_lookup::continent_by_id(a));
-        crate::astar::cm_queries::are_connected(first, second, flags as i32)
+        crate::astar::cm_queries::are_connected(first, second, flags)
     }
     fn regions_size(&mut self) -> i32 {
         with_regions(|r| r.size()).unwrap_or(0)
@@ -437,27 +437,26 @@ impl UuHost for Game {
         (io[0], io[1])
     }
     fn mesh_tile_is(&mut self, which: i32, x: u32, y: u32) -> bool {
-        (crate::host::game().ee_units_map_mesh_q)(0, fwd_q(which), x as u32, y as u32) != 0
+        (crate::host::game().ee_units_map_mesh_q)(0, fwd_q(which), x, y) != 0
     }
     fn shore_tile(&mut self, x: i32, y: i32) -> bool {
-        crate::astar::world_view::cm()
-            .is_some_and(|r| r.tables().is_shore(crate::astar::hull::EeHullPoint { x: x as i32, y: y as i32 }))
+        crate::astar::world_view::cm().is_some_and(|r| r.tables().is_shore(crate::astar::hull::EeHullPoint { x, y }))
     }
     fn continent_of(&mut self, x: i32, y: i32, kind: i32) -> u16 {
-        crate::astar::world_view::cm().map_or(0, |r| r.region_id(x as i32, y as i32, kind as i32))
+        crate::astar::world_view::cm().map_or(0, |r| r.region_id(x, y, kind))
     }
     fn footprint_continent(&mut self, complex: u64, kind: i32) -> u16 {
-        crate::astar::cm_unit::footprint_region(complex, kind as i32)
+        crate::astar::cm_unit::footprint_region(complex, kind)
     }
     fn in_same_area(&mut self, tiles: &[Tile], kind: i32) -> bool {
         let pts: Vec<crate::astar::hull::EeHullPoint> =
-            tiles.iter().map(|t| crate::astar::hull::EeHullPoint { x: t[0] as i32, y: t[1] as i32 }).collect();
+            tiles.iter().map(|t| crate::astar::hull::EeHullPoint { x: t[0], y: t[1] }).collect();
         let Some(r) = crate::astar::world_view::cm() else { return false };
-        crate::astar::cm_queries::in_same_area(r, &pts, kind as i32)
+        crate::astar::cm_queries::in_same_area(r, &pts, kind)
     }
     fn has_shore_tile(&mut self, tiles: &[Tile]) -> bool {
         let pts: Vec<crate::astar::hull::EeHullPoint> =
-            tiles.iter().map(|t| crate::astar::hull::EeHullPoint { x: t[0] as i32, y: t[1] as i32 }).collect();
+            tiles.iter().map(|t| crate::astar::hull::EeHullPoint { x: t[0], y: t[1] }).collect();
         let Some(r) = crate::astar::world_view::cm() else { return false };
         crate::astar::cm_queries::has_shore_tile(r, &pts)
     }
@@ -481,7 +480,7 @@ impl UuHost for Game {
 /// `gContinentManager.CanGetTo(unit, x, y)` (the AI lane's C++: landing.rs).
 pub(crate) fn can_get_to(unit: u64, x: i32, y: i32) -> bool {
     // SAFETY: a live unit
-    crate::astar::cm_unit::can_get_to_unit(unit, x as i32, y as i32)
+    crate::astar::cm_unit::can_get_to_unit(unit, x, y)
 }
 
 /// The continent manager's inline lookups (ee/EEAIContinentManager.h) over its record.
@@ -491,7 +490,7 @@ mod cm_lookup {
 
     /// `GetContinentID(x, y)`: 0 off the map
     pub fn continent_id(x: i32, y: i32) -> u16 {
-        cm().map_or(0, |r| r.continent_id_at(x as i32, y as i32))
+        cm().map_or(0, |r| r.continent_id_at(x, y))
     }
     /// `GetContinentByID(id)` (0: none)
     pub fn continent_by_id(id: u16) -> u64 {

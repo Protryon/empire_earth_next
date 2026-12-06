@@ -442,7 +442,7 @@ pub fn socket_dest_addr(socket: *mut c_void) -> EeWonIpAddr {
 }
 /// `socket->Fn2B0D90(port, false)`: bound to the local host; the status.
 pub fn socket_bind_local(socket: *mut c_void, port: u16) -> i32 {
-    cppcore::bind_local(socket, port) as i32
+    cppcore::bind_local(socket, port)
 }
 /// `((RoutingConnection*)conn)->SetOpCompletion(type, completion)`.
 pub fn routeconn_set_completion(conn: *mut c_void, ty: i32, completion: *mut c_void) {

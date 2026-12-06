@@ -467,14 +467,14 @@ fn load_jpg2(io: &Io) -> i32 {
         let alpha_position = unsafe {
             fseek(stream, position, SEEK_SET);
             let alpha = get_word(stream);
-            end = i32::from(get_word(stream));
+            end = get_word(stream);
             alpha
         };
         if io.lock() == K_ERROR_OK {
             ok = read_jpeg(io, format, stream, false);
             if ok {
                 // SAFETY: as above
-                unsafe { fseek(stream, i32::from(alpha_position), SEEK_SET) };
+                unsafe { fseek(stream, alpha_position, SEEK_SET) };
                 ok = read_jpeg(io, format, stream, true);
             }
             io.unlock();

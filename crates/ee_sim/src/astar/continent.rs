@@ -229,7 +229,7 @@ mod tests {
         let lists: [Vec<u16>; 7] = [vec![1], vec![2, 3], vec![], vec![4], vec![], vec![5, 6], vec![7]];
         let refs: [&[u16]; 7] = std::array::from_fn(|i| lists[i].as_slice());
         let shore = [EeHullPoint::new(9, 9)];
-        r.lists_mut().set(&shore, &[8 as i32], refs);
+        r.lists_mut().set(&shore, &[8_i32], refs);
         assert_eq!(r.lists().unwrap().shore(), &shore);
         assert_eq!(r.lists().unwrap().choke_points(), &[8]);
         for (i, list) in

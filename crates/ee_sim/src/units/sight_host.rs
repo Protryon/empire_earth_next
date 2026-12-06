@@ -80,7 +80,7 @@ impl SightHost for Game {
                 line_of_sight: stats + view.sight(),
                 player: player.map_or(0, |p| p.handle()),
                 save_vis_map: u8::from(player.is_some_and(|p| p.save_vis_map())),
-                hit_points: hit_points as i32,
+                hit_points,
                 is_built: u8::from(view.is_built()),
                 land_building: u8::from({
                     let cat = class.category();
@@ -93,7 +93,7 @@ impl SightHost for Game {
                         )
                 }),
                 tile_size: class.tile_size() as i32,
-                wonder_bonus: wonder_bonus as i32,
+                wonder_bonus,
                 node_kind: 0,
             }
         });

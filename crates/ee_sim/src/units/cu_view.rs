@@ -2115,7 +2115,7 @@ pub(crate) fn ck_view(op: i32, a: u64, c: i64, d: i64, f: &mut [f32; 4]) -> Opti
                 0
             }
             EE_UNITS_CK_KEEP_CLOAK => {
-                (*o.cx()).mCloaked = c as u32 as u32;
+                (*o.cx()).mCloaked = c as u32;
                 0
             }
             EE_UNITS_CK_TERRAIN => match map_tile(c, d) {

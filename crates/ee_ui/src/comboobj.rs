@@ -300,7 +300,7 @@ impl ComboHost for Bridge<'_> {
     }
     fn list_selection(&self, out: &mut u32) -> i32 {
         let (r, f) = self.qf(EeUiComboQuery::ListSelection, 0);
-        *out = f[0].to_bits() as u32;
+        *out = f[0].to_bits();
         r as i32
     }
     fn list_change_selection(&mut self, i: u32, fire: bool, scroll: bool) {

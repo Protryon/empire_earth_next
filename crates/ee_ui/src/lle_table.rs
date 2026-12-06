@@ -98,7 +98,7 @@ pub(crate) fn setup_strings<C: Cpp + ?Sized>(c: &mut C, t: usize, m: usize, stri
     c.strings_clear(strings);
     let begin = c.table_string_begin(t);
     let end = c.table_string_end(t);
-    let count = ct::string_count(begin as _, end as _) as u32;
+    let count = ct::string_count(begin as _, end as _);
     if count == 0 {
         return;
     }
