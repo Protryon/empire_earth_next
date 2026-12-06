@@ -686,7 +686,7 @@ impl PathWaits for GameGroups {
             request_id as c_long as i64,
             Box::new(move |r| {
                 // SAFETY: the waiting group, referenced until now
-                unsafe { go::path_resolved(&mut GameGroups, g as G, key, r) }
+                go::path_resolved(&mut GameGroups, g as G, key, r)
             }),
         );
     }
@@ -792,8 +792,7 @@ pub fn ee_units_group_new(kind: u8, player: *mut c_void, index: c_long) -> *mut 
 /// # Safety
 /// `g` is a live group (as for every entry point below).
 pub unsafe fn ee_units_group_len(g: *mut EeUnitsGroup) -> c_ulong {
-    // SAFETY: the caller's contract
-    unsafe { go::len(g) as c_ulong }
+    go::len(g) as c_ulong
 }
 
 /// `GetUnit(i)`.
@@ -801,8 +800,7 @@ pub unsafe fn ee_units_group_len(g: *mut EeUnitsGroup) -> c_ulong {
 /// # Safety
 /// As [`ee_units_group_reference`].
 pub unsafe fn ee_units_group_unit(g: *mut EeUnitsGroup, i: c_long) -> *mut c_void {
-    // SAFETY: the caller's contract
-    unsafe { go::unit_at(g, i as usize) as usize as *mut c_void }
+    go::unit_at(g, i as usize) as usize as *mut c_void
 }
 
 /// `Contains(unit)`.
@@ -810,8 +808,7 @@ pub unsafe fn ee_units_group_unit(g: *mut EeUnitsGroup, i: c_long) -> *mut c_voi
 /// # Safety
 /// As [`ee_units_group_reference`].
 pub unsafe fn ee_units_group_contains(g: *mut EeUnitsGroup, unit: *mut c_void) -> bool {
-    // SAFETY: the caller's contract
-    unsafe { go::contains(g, unit as u64) }
+    go::contains(g, unit as u64)
 }
 
 /// The group members whose arguments are a unit or nothing (`op`): 0 `Add`, 1 `RemoveUnit`, 2 `Clear`, 3
@@ -826,29 +823,26 @@ pub unsafe fn ee_units_group_contains(g: *mut EeUnitsGroup, unit: *mut c_void) -
 pub unsafe fn ee_units_group_do(g: *mut EeUnitsGroup, op: i32, unit: *mut c_void) {
     let h = &mut GameGroups;
     let u = unit as u64;
-    // SAFETY: the caller's contract
-    unsafe {
-        match op {
-            0 => go::add(h, g, u),
-            1 => go::remove_unit(h, g, u),
-            2 => go::clear(h, g),
-            3 => go::validate(h, g),
-            4 => go::update_kind_flags(h, g),
-            5 => go::move_along_found_paths(h, g),
-            6 => go::sort_units(h, g),
-            7 => go::show_selection_areas(h, g),
-            8 => go::refresh_selection_areas(h, g, u),
-            9 | 10 => go::add_if_absent(h, g, u, op == 9),
-            11 | 12 => go::add_unit(h, g, u, op == 11),
-            13 | 14 => go::add_member(h, g, u, op == 13),
-            15 => go::finish(h, g),
-            16 => go::clear_goal(h, g),
-            17..=19 => go::keep(h, g, (op - 17) as u32),
-            20 => go::reset_units_paths(h, g),
-            21 => go::request_all_paths(h, g),
-            22 => go::unit_set_active_group(h, u, g),
-            _ => {}
-        }
+    match op {
+        0 => go::add(h, g, u),
+        1 => go::remove_unit(h, g, u),
+        2 => go::clear(h, g),
+        3 => go::validate(h, g),
+        4 => go::update_kind_flags(h, g),
+        5 => go::move_along_found_paths(h, g),
+        6 => go::sort_units(h, g),
+        7 => go::show_selection_areas(h, g),
+        8 => go::refresh_selection_areas(h, g, u),
+        9 | 10 => go::add_if_absent(h, g, u, op == 9),
+        11 | 12 => go::add_unit(h, g, u, op == 11),
+        13 | 14 => go::add_member(h, g, u, op == 13),
+        15 => go::finish(h, g),
+        16 => go::clear_goal(h, g),
+        17..=19 => go::keep(h, g, (op - 17) as u32),
+        20 => go::reset_units_paths(h, g),
+        21 => go::request_all_paths(h, g),
+        22 => go::unit_set_active_group(h, u, g),
+        _ => {}
     }
 }
 
@@ -860,16 +854,13 @@ pub unsafe fn ee_units_group_do(g: *mut EeUnitsGroup, op: i32, unit: *mut c_void
 /// `g` and `other` are live groups.
 pub unsafe fn ee_units_group_with(g: *mut EeUnitsGroup, op: i32, other: *mut EeUnitsGroup) {
     let h = &mut GameGroups;
-    // SAFETY: the caller's contract
-    unsafe {
-        match op {
-            0 => go::copy_units(h, g, other),
-            1 => go::copy_group(h, g, other),
-            2 => go::copy_selection(h, g, other),
-            3 => go::assign(h, g, other),
-            4 | 5 => go::select_saved_group(h, g, other, op == 4),
-            _ => {}
-        }
+    match op {
+        0 => go::copy_units(h, g, other),
+        1 => go::copy_group(h, g, other),
+        2 => go::copy_selection(h, g, other),
+        3 => go::assign(h, g, other),
+        4 | 5 => go::select_saved_group(h, g, other, op == 4),
+        _ => {}
     }
 }
 
@@ -881,20 +872,17 @@ pub unsafe fn ee_units_group_with(g: *mut EeUnitsGroup, op: i32, other: *mut EeU
 /// As [`ee_units_group_reference`].
 pub unsafe fn ee_units_group_get(g: *mut EeUnitsGroup, op: i32, a: i64) -> i64 {
     let h = &mut GameGroups;
-    // SAFETY: the caller's contract
-    unsafe {
-        match op {
-            0 => go::count_units_of_kind(h, g, a) as i64,
-            1 => go::has_unit_type(g, a) as i64,
-            2 => go::unit_type_count(g, a),
-            3 => go::find_unit_of_category(h, g, a) as i64,
-            4 => go::find_unit_with_flags(h, g, a as c_ulong) as i64,
-            5 => go::continent(h, g) as i64,
-            6 => go::path_of_unit(g, a as u32) as i64,
-            7 => go::repair_pointers(h, g) as i64,
-            8 => (*g).mGroupKind as i64,
-            _ => 0,
-        }
+    match op {
+        0 => go::count_units_of_kind(h, g, a) as i64,
+        1 => go::has_unit_type(g, a) as i64,
+        2 => go::unit_type_count(g, a),
+        3 => go::find_unit_of_category(h, g, a) as i64,
+        4 => go::find_unit_with_flags(h, g, a as c_ulong) as i64,
+        5 => go::continent(h, g) as i64,
+        6 => go::path_of_unit(g, a as u32) as i64,
+        7 => go::repair_pointers(h, g) as i64,
+        8 => go::kind_of(g as usize as u64) as i64,
+        _ => 0,
     }
 }
 
@@ -903,8 +891,7 @@ pub unsafe fn ee_units_group_get(g: *mut EeUnitsGroup, op: i32, a: i64) -> i64 {
 /// # Safety
 /// As [`ee_units_group_reference`]; `formation` 0 or a live formation.
 pub unsafe fn ee_units_group_set_formation(g: *mut EeUnitsGroup, formation: *mut c_void) {
-    // SAFETY: the caller's contract
-    unsafe { go::set_formation(&mut GameGroups, g, formation as u64) }
+    go::set_formation(&mut GameGroups, g, formation as u64)
 }
 
 /// `GetBounds(out)`: `out` the rectangle's bottom, left, right, top.
@@ -936,13 +923,10 @@ pub unsafe fn ee_units_group_file(
     f: EeUnitsPlayerSaveFn,
 ) -> c_long {
     let mut s = SaveFile { file, f };
-    // SAFETY: the caller's contract
-    unsafe {
-        if save {
-            go::save(&mut GameGroups, g, &mut s) as c_long
-        } else {
-            go::load(&mut GameGroups, g, &mut s) as c_long
-        }
+    if save {
+        go::save(&mut GameGroups, g, &mut s) as c_long
+    } else {
+        go::load(&mut GameGroups, g, &mut s) as c_long
     }
 }
 
@@ -951,8 +935,7 @@ pub unsafe fn ee_units_group_file(
 /// # Safety
 /// `g` a live active group, `goal` a live goal.
 pub unsafe fn ee_units_group_set_goal(g: *mut EeUnitsGroup, goal: *mut c_void, queued: bool) {
-    // SAFETY: the caller's contract
-    unsafe { go::set_goal(&mut GameGroups, g, goal as u64, queued) }
+    go::set_goal(&mut GameGroups, g, goal as u64, queued)
 }
 
 /// `TellGroup(unit, location)`.

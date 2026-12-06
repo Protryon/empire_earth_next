@@ -342,7 +342,7 @@ pub(crate) fn can_buy_civilization() -> bool {
 /// `group->GetFormation()->mType` (the group's formation: its record EeFormationFields).
 pub(crate) fn group_formation_type(group: P) -> c_long {
     // SAFETY: a live group's record (at its address)
-    let formation = unsafe { (*(group as *const ee_sim::units::group_obj::EeUnitsGroup)).mFormation } as u64;
+    let formation = ee_sim::units::group_obj::formation_of(group as u64);
     // SAFETY: the group's live formation
     unsafe { ee_sim::formations::units::formation_fields(formation).mType }
 }

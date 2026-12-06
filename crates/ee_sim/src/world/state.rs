@@ -12,8 +12,9 @@
 //! - **WP-D (Goals & groups):** `Arena<GoalId, Goal>`, `Arena<GroupId, Group>`.
 //! - **WP-E (Units & effects):** `Arena<UnitId, Unit>`, `BTreeMap<SavedUnitId, UnitId>`, `Arena<EffectId, Effect>`.
 
-use crate::ids::{ClassId, GoalId, PlayerId};
+use crate::ids::{ClassId, GoalId, GroupId, PlayerId};
 use crate::world::goal::{with_goals, Goals};
+use crate::world::group::{with_groups, Groups};
 use crate::world::player::{ComputerPlayer, Player};
 use crate::world::unit_class::{UnitClass, UnitClassTable};
 /// The simulation world owned by `ee_game` and passed `&mut World` into simulation entry points.
@@ -197,6 +198,16 @@ impl World {
     /// Returns the monotonic `sGoalCounter` value.
     pub fn goal_counter(&self) -> u32 {
         with_goals(|g| g.counter())
+    }
+
+    /// Runs `f` with exclusive access to the simulation's [`Groups`] arena.
+    pub fn with_groups<R>(&self, f: impl FnOnce(&mut Groups) -> R) -> R {
+        with_groups(f)
+    }
+
+    /// Returns the number of units in a live group, if present.
+    pub fn group_len(&self, id: GroupId) -> Option<usize> {
+        with_groups(|g| g.get(id).map(|gr| gr.units.len()))
     }
 }
 

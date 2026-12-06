@@ -2449,17 +2449,12 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn cx_max_velocity_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
-            {
-                let group = rec::cx(p).mActiveGroup as *const ee_sim::units::group_obj::EeUnitsGroup;
-                f64::from(if !group.is_null() && (*group).mFields.mMovesTogether {
-                    (*group).mFields.mSpeed
-                } else {
-                    rec::stats(rec::un(p).mStats as P).mMaxVelocity
-                })
-            }
-        }
+        let group = rec::cx(p).mActiveGroup as usize as u64;
+        let gf = (group != 0).then(|| ee_sim::units::group_obj::fields_of(group));
+        f64::from(match gf {
+            Some(gf) if gf.mMovesTogether => gf.mSpeed,
+            _ => rec::stats(rec::un(p).mStats as P).mMaxVelocity,
+        })
     }
 
     /// `UcHeightAt`.

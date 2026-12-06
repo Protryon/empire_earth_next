@@ -177,7 +177,7 @@ pub unsafe fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, point: *mut f32) ->
                 0
             }
             EE_UNITS_SWEEP_OP_ADD_PENDING_GROUP => {
-                let player = (*(a as usize as *mut EeUnitsGroup)).mPlayer as usize as u64;
+                let player = crate::units::group_obj::player_of(a);
                 let groups = (*crate::world::player_fields::objects_of(player)).mGroupLists;
                 ee_units_player_groups_push(groups, PENDING, a as usize as *mut EeUnitsGroup);
                 0

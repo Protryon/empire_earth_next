@@ -327,6 +327,6 @@ fn hud_reads_over_the_views() {
     assert_eq!(upgrade(EE_SCREENS_UP_OP_HAS_GROUP), Some(0));
     assert!(hot_key_units(false, [0.0; 2], &mut keep).is_empty());
     // SAFETY: the test's group
-    unsafe { ee_sim::units::group_obj::free_detached(group) };
+    ee_sim::units::group_obj::free_detached(group);
     drop((selection, cargo_list, queue));
 }

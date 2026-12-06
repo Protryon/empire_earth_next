@@ -602,9 +602,6 @@ fn group_and_stats_links() {
     assert_eq!(stats.button_handle(), 0x7700);
     p.head.objects.mSelectedGroup = fake(0);
     assert!(player.selected_group().is_none());
-    // SAFETY: the test's groups
-    unsafe {
-        crate::units::group_obj::free_detached(g);
-        crate::units::group_obj::free_detached(empty);
-    }
+    crate::units::group_obj::free_detached(g);
+    crate::units::group_obj::free_detached(empty);
 }

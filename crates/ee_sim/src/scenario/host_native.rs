@@ -428,8 +428,10 @@ pub unsafe fn world(
                 0
             }
             EE_SCENARIO_WX_GROUP_ACTION => {
-                (*run_state().mGroup).mFields.mAction = a[0] as c_long;
-                (*run_state().mGroup).mFields.mAction as i64
+                crate::units::group_obj::with_fields_mut(run_state().mGroup as usize as u64, |f| {
+                    f.mAction = a[0] as c_long;
+                    f.mAction as i64
+                })
             }
             EE_SCENARIO_WX_GROUP_PLAN => {
                 ag::ee_units_ag_plan(run_state().mGroup as u64);

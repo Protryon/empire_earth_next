@@ -400,11 +400,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_R_GROUP_INVERSE_VELOCITY => {
             // `EEActiveGroup::GetInverseMaxVelocity(unit)`: the group's when it moves together, else the unit's
             // stats' (units round 20: was EEGroup.cpp's)
-            // SAFETY: a live active group's record (the layout's offset)
-            let g = unsafe {
-                &*((a as usize + layout().active_group_fields as usize)
-                    as *const crate::units::ag_fields::EeUnitsActiveGroupFields)
-            };
+            let g = crate::units::group_obj::fields_of(a);
             f[0] = if g.mMovesTogether {
                 g.mInverseSpeed
             } else {

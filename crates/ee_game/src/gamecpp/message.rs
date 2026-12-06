@@ -389,7 +389,7 @@ fn change_formation(m: P) {
     md::formation_set_b5c(formation, get_bool(m, 2));
     group_set_formation(group, formation);
     // SAFETY: the live selection's head (EESelectedGroup::GetSavedGroup)
-    let saved = unsafe { (*self::group(group)).mSavedGroup } as P;
+    let saved = ee_sim::units::group_obj::saved_group_of(group as u64) as P;
     if saved != 0 {
         group_set_formation(saved, formation);
     }

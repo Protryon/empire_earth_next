@@ -875,7 +875,6 @@ pub(crate) fn ui_mute_in_background() -> bool {
 
 use ee_data::tables::EeDataButtonFields as ButtonF;
 use ee_sim::scenario::fields::EeScenarioMessageFields as MsgF;
-use ee_sim::units::group_obj::EeUnitsGroup as GroupF;
 use ee_sim::units::obj_fields::EeUnitsGhostFields as GhostF;
 
 pub(crate) fn mg_object_position(object: usize) -> i64 {
@@ -903,8 +902,8 @@ use crate::screens::hud_direct::EeScreensCursorRead as CursorRead;
 /// `(int32_t)CR(ctx)->mGroup->mKindFlags` (the selected group's).
 pub(crate) fn cur_flags(ctx: usize) -> i32 {
     // SAFETY: the shim's contract: a live cursor read state
-    let group = unsafe { (*(ctx as *const CursorRead)).group as usize };
-    with_rec!(group, SelectedGroup, GroupF, |r| r.mKindFlags as i32)
+    let group = unsafe { (*(ctx as *const CursorRead)).group as u64 };
+    ee_sim::units::group_obj::kind_flags_of(group)
 }
 /// `CR(ctx)->mTarget->mComplexUnit->mIsDisabled`.
 pub(crate) fn cur_t_disabled(ctx: usize) -> bool {

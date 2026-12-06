@@ -917,8 +917,7 @@ impl<'t> GroupView<'t> {
     }
     /// `GetNumUnits()`
     pub fn len(&self) -> usize {
-        // SAFETY: a live group while the token lives
-        unsafe { crate::units::group_obj::len(self.group()) }
+        crate::units::group_obj::len(self.group())
     }
     /// `GetNumUnits() == 0`
     pub fn is_empty(&self) -> bool {
@@ -926,8 +925,7 @@ impl<'t> GroupView<'t> {
     }
     /// `GetUnit(i)`'s handle (an `EEComplexUnit*`; 0 past the end, where the C++ read past it)
     pub fn unit_handle(&self, i: usize) -> u64 {
-        // SAFETY: as above
-        unsafe { crate::units::group_obj::unit_at(self.group(), i) }
+        crate::units::group_obj::unit_at(self.group(), i)
     }
     /// `GetFirstUnit()`'s handle (0 when empty)
     pub fn first_unit_handle(&self) -> u64 {
