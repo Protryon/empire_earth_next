@@ -95,10 +95,8 @@ extern "C" fn media_unload(o: u64) {
     h(O::FwMediaUnload, o as P, &[]);
 }
 extern "C" fn unit_damaged(u: u64) {
-    let (cls, cx) = crate::sim_world::with_world(|w| {
-        let unit = w.units().get_by_handle(u).expect("live damaged unit");
-        (unit.unit.mUnitClass as u64, unit.unit.mComplexUnit as u64)
-    });
+    let (cls, cx) =
+        super::records::with_unit(u as P, |unit| (unit.unit.mUnitClass as u64, unit.unit.mComplexUnit as u64));
     ee_sim::units::cls_status_host::ee_units_st_unit_damaged(cls, cx);
 }
 extern "C" fn loading_saved_game() -> bool {
@@ -163,22 +161,32 @@ extern "C" fn storm_ground_z(_: *mut c_void, x: i32, y: i32) -> f32 {
     hd(O::FwMeshGetZ, super::map::world_map(), &[x as i64, y as i64], &[])
 }
 
+/// The unit handle of an answer's effect.
+fn ask_effect_unit(ask: P) -> u64 {
+    // SAFETY: the context of every answer is the live ask of the effect's call, its effect live
+    unsafe { (*(*(ask as *const EeGfxEffectAsk)).effect).unit }
+}
+
+/// The complex unit of an effect's unit handle within an already-held `Units` borrow.
+fn unit_complex_in(units: &ee_sim::world::unit::Units, unit: u64) -> u64 {
+    units.get_by_handle(unit).expect("live effect unit").unit.mComplexUnit as u64
+}
+
 /// The complex unit of an answer's effect's unit.
 fn ask_complex(ask: *mut c_void) -> P {
-    // SAFETY: the context of every answer is the live ask of the effect's call, its effect live
-    let unit = unsafe { (*(*(ask as *const EeGfxEffectAsk)).effect).unit };
-    crate::sim_world::with_world(|w| w.units().get_by_handle(unit).expect("live effect unit").unit.mComplexUnit as P)
+    let unit = ask_effect_unit(ask as P);
+    super::records::with_units(|units| unit_complex_in(units, unit) as P)
 }
 
 extern "C" fn farm_set_variant(ask: *mut c_void, variant: i32) {
-    let cx = ask_complex(ask) as u64;
+    let unit = ask_effect_unit(ask as P);
     crate::sim_world::with_world_mut(|w| {
+        let cx = unit_complex_in(w.units(), unit);
         w.units_mut().get_by_handle_mut(cx).expect("live complex unit").complex.mCloaked = variant as u32;
     });
 }
 extern "C" fn farm_doppelganger_any(ask: *mut c_void) -> bool {
-    // SAFETY: as ask_complex
-    let unit = unsafe { (*(*(ask as *const EeGfxEffectAsk)).effect).unit };
+    let unit = ask_effect_unit(ask as P);
     h(O::FwDoppelgangerAny, unit as P, &[]) != 0
 }
 extern "C" fn set_scaled_model(ask: *mut c_void, model: EeGfxModel) {
@@ -194,9 +202,10 @@ extern "C" fn area_effect(ask: *mut c_void, kind: i32, x: f32, y: f32, player: u
     hf(O::FwAreaEffect, ask_complex(ask), &[kind as i64, player as i64], &[x, y]) != 0
 }
 extern "C" fn area_effects(ask: *mut c_void) -> i32 {
-    let cx = ask_complex(ask) as u64;
-    crate::sim_world::with_world(|w| {
-        w.units().get_by_handle(cx).expect("live complex unit").complex.mNumAreaEffects as i32
+    let unit = ask_effect_unit(ask as P);
+    super::records::with_units(|units| {
+        let cx = unit_complex_in(units, unit);
+        units.get_by_handle(cx).expect("live complex unit").complex.mNumAreaEffects as i32
     })
 }
 extern "C" fn glow_rows(_: *mut c_void) -> u32 {

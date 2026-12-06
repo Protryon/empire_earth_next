@@ -397,20 +397,22 @@ pub unsafe fn ee_gfx_manager_free(m: *mut EeGfxEffectManager) {
 pub(crate) fn create(m: *mut EeGfxEffectManager, args: &EeGfxEffectArgs, out_handle: *mut u32) -> i32 {
     let g = GraphicEffect(args.graphic_effect as usize).fields();
     let detail_ok = u64::from(g.mDetailLevel as u32) <= detail();
-    let alive = |unit: u64| {
-        unit != 0
-            && ee_sim::world::game_hooks::with_world(|w| {
-                w.units().get_by_handle(unit).map(|u| !u.unit.mComplexUnit.is_null())
-            })
-            .unwrap_or_else(|| {
-                // SAFETY: synthetic non-arena test handle
-                unsafe {
-                    let t = WorldRead::begin();
-                    UnitView::of(&t, unit).expect("an entry's unit").complex_unit_handle() != 0
-                }
-            })
+    let (unit_in_arena, to_in_arena) = crate::gfx::effect_reads::with_units(|units| {
+        let check = |u: u64| (u != 0).then(|| units.get_by_handle(u).map(|e| !e.unit.mComplexUnit.is_null())).flatten();
+        (check(args.unit), check(args.to_unit))
+    });
+    let fallback_alive = |unit: u64| {
+        unit != 0 && {
+            // SAFETY: synthetic non-arena test handle
+            unsafe {
+                let t = WorldRead::begin();
+                UnitView::of(&t, unit).expect("an entry's unit").complex_unit_handle() != 0
+            }
+        }
     };
-    let plan = effect_manager::plan(args.entry, g.mKind as i32, detail_ok, alive(args.unit), alive(args.to_unit));
+    let unit_alive = unit_in_arena.unwrap_or_else(|| fallback_alive(args.unit));
+    let to_alive = to_in_arena.unwrap_or_else(|| fallback_alive(args.to_unit));
+    let plan = effect_manager::plan(args.entry, g.mKind as i32, detail_ok, unit_alive, to_alive);
     if !plan.create {
         return plan.result;
     }

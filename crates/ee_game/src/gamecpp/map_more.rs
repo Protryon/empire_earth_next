@@ -204,13 +204,16 @@ unsafe fn terrain_mesh_delete(mesh: *mut c_void) {
     }
 }
 
+fn install_new_map() -> P {
+    crate::sim_world::with_world_mut(|w| w.install_map(Box::new(ee_sim::world::Map::new(0.40824828f32)))) as usize
+}
+
 /// Allocates and constructs an empty `Map` owned by `ee_sim::World`.
 ///
 /// # Safety
 /// Must be called after layout registration.
 pub unsafe fn map_new_empty() -> *mut c_void {
-    let map = crate::sim_world::with_world_mut(|w| w.install_map(Box::new(ee_sim::world::Map::new(0.40824828f32))))
-        as usize as *mut c_void;
+    let map = install_new_map() as *mut c_void;
     #[cfg(not(test))]
     crate::rts::map::ee_rts_map_construct(map, 0.40824828f32);
     crate::rts::map::map_mut(map as usize).set_terrain_mesh_handle(terrain_mesh_new() as usize);
@@ -223,8 +226,7 @@ pub unsafe fn map_new_empty() -> *mut c_void {
 /// # Safety
 /// Must be called after layout registration.
 pub unsafe fn map_new(width: i32, height: i32, players: u32, terrain: i32) -> *mut c_void {
-    let map = crate::sim_world::with_world_mut(|w| w.install_map(Box::new(ee_sim::world::Map::new(0.40824828f32))))
-        as usize as *mut c_void;
+    let map = install_new_map() as *mut c_void;
     #[cfg(not(test))]
     crate::rts::map::ee_rts_map_construct(map, 0.40824828f32);
     crate::rts::map::map_mut(map as usize).set_terrain_mesh_handle(terrain_mesh_new() as usize);

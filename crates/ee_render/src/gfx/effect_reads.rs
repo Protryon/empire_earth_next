@@ -349,20 +349,33 @@ pub struct Physical {
     pub frame: u32,
 }
 
+/// Runs `f` with read access to the `Units` arena (never hold across host callbacks or `UnitView::of_id`).
+pub(crate) fn with_units<R>(f: impl FnOnce(&ee_sim::world::unit::Units) -> R) -> R {
+    ee_sim::world::game_hooks::with_world(|w| f(w.units()))
+}
+
+/// Resolves a transitional unit handle to its arena [`ee_sim::ids::UnitId`] within an already-held `Units` borrow.
+pub(crate) fn resolve_unit_id_in(units: &ee_sim::world::unit::Units, unit: u64) -> Option<ee_sim::ids::UnitId> {
+    (unit != 0).then(|| units.id_of_handle(unit)).flatten()
+}
+
 /// Resolves a transitional unit handle to its arena [`ee_sim::ids::UnitId`], if registered.
 pub(crate) fn resolve_unit_id(unit: u64) -> Option<ee_sim::ids::UnitId> {
-    (unit != 0).then(|| ee_sim::world::game_hooks::with_world(|w| w.units().id_of_handle(unit))).flatten()
+    (unit != 0).then(|| with_units(|units| units.id_of_handle(unit))).flatten()
+}
+
+/// Reads a complex unit's physical model within an already-held `Units` borrow, if registered.
+pub(crate) fn physical_in(units: &ee_sim::world::unit::Units, handle: u64) -> Option<Physical> {
+    units.get_by_handle(handle).map(|u| Physical {
+        location: u.physical_model.location,
+        scale: u.physical_model.scale,
+        frame: u.physical_model.frame,
+    })
 }
 
 /// The complex unit `c`'s physical model.
 pub fn physical(c: &UnitView<'_>) -> Physical {
-    if let Some(p) = ee_sim::world::game_hooks::with_world(|w| {
-        w.units().get_by_handle(c.handle()).map(|u| Physical {
-            location: u.physical_model.location,
-            scale: u.physical_model.scale,
-            frame: u.physical_model.frame,
-        })
-    }) {
+    if let Some(p) = with_units(|units| physical_in(units, c.handle())) {
         return p;
     }
     let h = c.handle() as usize;

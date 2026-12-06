@@ -79,7 +79,14 @@ struct ComplexReads {
 }
 
 fn read(unit: u64) -> Reads {
-    let unit_id = effect_reads::resolve_unit_id(unit);
+    let (unit_id, complex_physical) = effect_reads::with_units(|units| {
+        let id = effect_reads::resolve_unit_id_in(units, unit);
+        let cx_phys = units.get_by_handle(unit).and_then(|u| {
+            let cx = u.unit.mComplexUnit as u64;
+            (cx != 0).then(|| effect_reads::physical_in(units, cx)).flatten()
+        });
+        (id, cx_phys)
+    });
     // SAFETY: an entry's unit is live; the world is held by the effects' callers
     unsafe {
         let t = WorldRead::begin();
@@ -93,7 +100,7 @@ fn read(unit: u64) -> Reads {
         let complex = u.complex_unit().map(|c| {
             let cf = c.complex_fields();
             ComplexReads {
-                physical: effect_reads::physical(&c),
+                physical: complex_physical.unwrap_or_else(|| effect_reads::physical(&c)),
                 animation: effect_reads::animation(&c),
                 weapon_tag_point: cf.mWeaponTagPoint,
                 moving: cf.mVelocity != 0.0,
