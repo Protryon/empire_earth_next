@@ -7,9 +7,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
 /// Shared read hook into the game's single owned [`crate::World`].
-pub type WorldReadHook = fn(&mut dyn FnMut(&crate::World));
+pub type WorldReadHook = fn(&'static std::panic::Location<'static>, &mut dyn FnMut(&crate::World));
 /// Exclusive write hook into the game's single owned [`crate::World`].
-pub type WorldWriteHook = fn(&mut dyn FnMut(&mut crate::World));
+pub type WorldWriteHook = fn(&'static std::panic::Location<'static>, &mut dyn FnMut(&mut crate::World));
 
 /// The bodies ee_game registers.
 pub struct GameHooks {
@@ -46,11 +46,13 @@ thread_local! {
 }
 
 /// Runs `f` with shared read access to the simulation's single owned [`crate::World`].
+#[track_caller]
 pub fn with_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
+    let caller = std::panic::Location::caller();
     if let Some(h) = HOOKS.get() {
         let mut f = Some(f);
         let mut out = None;
-        (h.world_read)(&mut |w| {
+        (h.world_read)(caller, &mut |w| {
             if let Some(cb) = f.take() {
                 out = Some(cb(w));
             }
@@ -62,11 +64,13 @@ pub fn with_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
 }
 
 /// Runs `f` with exclusive mutable access to the simulation's single owned [`crate::World`].
+#[track_caller]
 pub fn with_world_mut<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
+    let caller = std::panic::Location::caller();
     if let Some(h) = HOOKS.get() {
         let mut f = Some(f);
         let mut out = None;
-        (h.world_write)(&mut |w| {
+        (h.world_write)(caller, &mut |w| {
             if let Some(cb) = f.take() {
                 out = Some(cb(w));
             }

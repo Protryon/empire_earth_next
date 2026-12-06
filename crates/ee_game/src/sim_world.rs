@@ -8,6 +8,8 @@
 //! is held across opaque host callbacks, so same-thread re-entry cannot deadlock and never synthesizes a temporary
 //! `World::new()`.
 
+use std::cell::Cell;
+use std::panic::Location;
 use std::sync::{Mutex, OnceLock};
 
 use ee_sim::World;
@@ -18,20 +20,56 @@ struct SimWorldOwner {
 
 static WORLD: OnceLock<SimWorldOwner> = OnceLock::new();
 
+thread_local! {
+    static HELD: Cell<Option<&'static Location<'static>>> = const { Cell::new(None) };
+}
+
+struct HeldGuard;
+
+impl HeldGuard {
+    fn enter(caller: &'static Location<'static>) -> Self {
+        if let Some(prev) = HELD.with(Cell::get) {
+            panic!("nested World access on same thread: inner at {caller}, outer already held at {prev}");
+        }
+        HELD.with(|c| c.set(Some(caller)));
+        Self
+    }
+}
+
+impl Drop for HeldGuard {
+    fn drop(&mut self) {
+        HELD.with(|c| c.set(None));
+    }
+}
+
 fn owner() -> &'static SimWorldOwner {
     WORLD.get_or_init(|| SimWorldOwner { world: Mutex::new(World::new()) })
 }
 
-/// Runs `f` with shared read access to the game's [`World`].
-pub fn with_world<R>(f: impl FnOnce(&World) -> R) -> R {
+/// Runs `f` with shared read access to the game's [`World`], tracking `caller` for nesting checks.
+pub fn with_world_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&World) -> R) -> R {
+    let _held = HeldGuard::enter(caller);
     let guard = owner().world.lock().unwrap_or_else(|e| e.into_inner());
     f(&guard)
 }
 
-/// Runs `f` with exclusive mutable access to the game's [`World`].
-pub fn with_world_mut<R>(f: impl FnOnce(&mut World) -> R) -> R {
+/// Runs `f` with exclusive mutable access to the game's [`World`], tracking `caller` for nesting checks.
+pub fn with_world_mut_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&mut World) -> R) -> R {
+    let _held = HeldGuard::enter(caller);
     let mut guard = owner().world.lock().unwrap_or_else(|e| e.into_inner());
     f(&mut guard)
+}
+
+/// Runs `f` with shared read access to the game's [`World`].
+#[track_caller]
+pub fn with_world<R>(f: impl FnOnce(&World) -> R) -> R {
+    with_world_at(Location::caller(), f)
+}
+
+/// Runs `f` with exclusive mutable access to the game's [`World`].
+#[track_caller]
+pub fn with_world_mut<R>(f: impl FnOnce(&mut World) -> R) -> R {
+    with_world_mut_at(Location::caller(), f)
 }
 
 /// Resets the game's [`World`] state between games.
