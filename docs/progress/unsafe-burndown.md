@@ -188,3 +188,10 @@ What is left:
 - Retired `MapHead`, `EeMapObjects`, `EeTileObj`, `TileUnitNode`/`NODE_POOL`, `#[repr(C)]` on `map_fields.rs`, and 11 map/tile `EeWorldLayout` offsets; re-implemented `MapView`/`TileView` directly over `&Map`/`&Tile`.
 - Census (`c479fa542` -> `bd69d21e6`, `--ratchet c479fa542` PASS): `ee_sim` `unsafe_total` 5777 -> 5757 (`repr_c` 602 -> 594); `ee_game` `unsafe_total` 6372 -> 6334 (`ptr_casts` 5039 -> 5024); `ee_render` `repr_c` 322 -> 319.
 - Checks: rust gate PASS, `build.py --sim` & `--test-profile windowed-software` 0/0, release cargo build PASS, oracle seeds 2-7 identical, `scenario_check` 28/28 PASS, `sim_editor.py` + `--civbuilder` PASS, `gates.sh` GATES PASS.
+
+## Phase 4 Track P: ee_base platform FFI containment (p3-plat, 2026-12-05)
+
+- Base: rust dd677eb7b; tip: 98c05a954 (merged e589310f7).
+- Eliminated the last `static mut` in `ee_base` (`random::gURandomTraceHook` -> `AtomicUsize` + safe `set_trace_hook`), removed 48 dead `#[no_mangle]` and 47 dead `extern "C"` exports, made `fs/archive.rs`, `fs/file.rs`, and `plat_ui/font.rs` rasterization safe Rust, documented OS FFI containment invariants in `plat_sys`/`plat_sdl`, and enabled `deny(unsafe_op_in_unsafe_fn)` on 20 audited modules.
+- Census (`dd677eb7b` -> `98c05a954`, `--ratchet dd677eb7b` PASS): `ee_base` `unsafe_total` 1570 -> 1550 (`static_mut` 1 -> 0, `no_mangle` 82 -> 34, `extern_c_fn` 132 -> 85, `repr_c` 86 -> 72, `ptr_casts` 198 -> 188); `ee_game` `unsafe_total` 6356 -> 6355.
+- Checks: rust gate PASS, `build.py --sim` & `--test-profile windowed-software` 0/0, release cargo build PASS, `gates.sh` GATES PASS.

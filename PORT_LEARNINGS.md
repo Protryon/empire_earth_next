@@ -46389,3 +46389,6 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 ### Phase 3 WP-C (2026-12-05)
 - **Casts to sub-records when removing `#[repr(C)]` / `MapHead`**: grep for casts to every sub-record type (`as *const EeUnitsRtsMapFields`), not just `MapHead`/`EeMapObjects`: `app_direct_ops.rs` (`O::WCreateInfluenceTable`) cast `Map*` directly to `*const EeUnitsRtsMapFields` and read garbage for `mSize`, caught by `sim_capture.py` (`CBST` 18,716 -> 0).
 - **`crust_int_dispatch` heuristic**: `tools/port/unsafe_census.py` flags any function parameter named `kind: i32` (even on a plain setter like `Tile::set_terrain_type(&mut self, kind: i32)`); naming it `terrain: i32` avoids false positives on `--ratchet`.
+
+### Phase 4 Track P (2026-12-05)
+- **`#[deny(unsafe_op_in_unsafe_fn)]` and `unsafe_census.py`**: `#[deny(unsafe_op_in_unsafe_fn)]` does not trip `\bunsafe\b` (because `_` is a word char), and `// SAFETY:` comments are safe as long as they avoid the standalone word `unsafe` or attribute syntax like `#[no_mangle]`.
