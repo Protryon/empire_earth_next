@@ -242,17 +242,9 @@ pub fn tiles_hash(tiles: impl IntoIterator<Item = (i32, i32)>) -> u64 {
     h
 }
 
-/// [`tiles_hash`] of `count` tiles (`U2DPoint<long>`s: x, y) at `xy`.
-///
-/// # Safety
-/// `xy` must point to `2 * count` longs (or be anything when `count` is 0).
-pub unsafe fn ee_scenario_tiles_hash(xy: *const i32, count: usize) -> u64 {
-    if count == 0 {
-        return tiles_hash(std::iter::empty());
-    }
-    // SAFETY: the caller's contract
-    let s = unsafe { std::slice::from_raw_parts(xy, 2 * count) };
-    tiles_hash(s.chunks(2).map(|p| (p[0] as i32, p[1] as i32)))
+/// [`tiles_hash`] of `tiles`.
+pub fn ee_scenario_tiles_hash(tiles: &[(i32, i32)]) -> u64 {
+    tiles_hash(tiles.iter().copied())
 }
 
 #[cfg(test)]
@@ -292,9 +284,8 @@ mod tests {
     #[test]
     fn the_tiles_hash_is_fnv_over_the_ints() {
         assert_eq!(tiles_hash(std::iter::empty()), 0xcbf2_9ce4_8422_2325);
-        let xy: [i32; 4] = [1, -2, 300, 4];
-        // SAFETY: two tiles
-        let h = unsafe { ee_scenario_tiles_hash(xy.as_ptr(), 2) };
+        let xy = [(1, -2), (300, 4)];
+        let h = ee_scenario_tiles_hash(&xy);
         let mut want: u64 = 0xcbf2_9ce4_8422_2325;
         for v in [1i32, -2, 300, 4] {
             for byte in v.to_le_bytes() {

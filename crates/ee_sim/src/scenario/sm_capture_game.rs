@@ -6,7 +6,7 @@
 // c_long is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::{c_char, c_void};
+use std::ffi::c_void;
 
 use crate::scenario::sm_capture::{
     self, CaptureWorld, EeScenarioCapObjectBefore, EeScenarioCapTriggerBefore, EeScenarioCapVersion,
@@ -76,18 +76,8 @@ pub fn ee_scenario_cap_trigger_before(trigger: *const c_void) -> EeScenarioCapTr
 }
 
 /// SMTE.
-///
-/// # Safety
-/// `before` points to the state [`ee_scenario_cap_trigger_before`] answered.
-pub unsafe fn ee_scenario_cap_trigger(
-    trigger: *const c_void,
-    before: *const EeScenarioCapTriggerBefore,
-    time: f32,
-    seed: u32,
-) {
-    // SAFETY: the caller's contract
-    let before = unsafe { *before };
-    sm_capture::trigger(&mut Game, h(trigger), &before, time, seed);
+pub fn ee_scenario_cap_trigger(trigger: *const c_void, before: &EeScenarioCapTriggerBefore, time: f32, seed: u32) {
+    sm_capture::trigger(&mut Game, h(trigger), before, time, seed);
 }
 
 /// SMOB's state before (`object` an `EESMObject*`).
@@ -96,18 +86,13 @@ pub fn ee_scenario_cap_object_begin(object: *const c_void) -> EeScenarioCapObjec
 }
 
 /// SMOB.
-///
-/// # Safety
-/// `before` points to the state [`ee_scenario_cap_object_begin`] answered.
-pub unsafe fn ee_scenario_cap_object_end(
+pub fn ee_scenario_cap_object_end(
     object: *const c_void,
     include_dead: bool,
     result: bool,
-    before: *const EeScenarioCapObjectBefore,
+    before: &EeScenarioCapObjectBefore,
 ) {
-    // SAFETY: the caller's contract
-    let before = unsafe { *before };
-    sm_capture::object_end(&mut Game, h(object), include_dead, result, &before);
+    sm_capture::object_end(&mut Game, h(object), include_dead, result, before);
 }
 
 /// SMCP (`players` null or a `std::vector<long>*`).
@@ -147,13 +132,9 @@ pub fn ee_scenario_cap_player_attribute(
     sm_capture::player_attribute(&mut Game, player, attribute, mode, amount, seed, version);
 }
 
-/// SMTK (the texts as C strings).
-///
-/// # Safety
-/// `text` and `result` are null or C strings.
-pub unsafe fn ee_scenario_cap_tokens(text: *const c_char, result: *const c_char, seed: u32) {
-    // SAFETY: the caller's contract
-    unsafe { sm_capture::tokens(&mut Game, text, result, seed) };
+/// SMTK (the texts as byte slices).
+pub fn ee_scenario_cap_tokens(text: &[u8], result: &[u8], seed: u32) {
+    sm_capture::tokens(&mut Game, text, result, seed);
 }
 
 /// SMFP (`object` an `EESMObject*`).
@@ -171,20 +152,15 @@ pub fn ee_scenario_cap_placement(
 
 /// SMCU (`args` seven `long`s; `unit` an `EEUnit*`, `player` an `EEPlayer*`, `upgrade` an `EEUnitClassUpgrade*`,
 /// each null for none).
-///
-/// # Safety
-/// `args` points to seven `long`s.
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn ee_scenario_cap_unit_change(
+pub fn ee_scenario_cap_unit_change(
     kind: i32,
-    args: *const i32,
+    args: &[i32; 7],
     unit: *const c_void,
     player: *const c_void,
     upgrade: *const c_void,
     seed: u32,
     version: EeScenarioCapVersion,
 ) {
-    // SAFETY: the caller's contract
-    let args = unsafe { *args.cast::<[i32; 7]>() };
-    sm_capture::unit_change(&mut Game, kind, &args, h(unit), h(player), h(upgrade), seed, version);
+    sm_capture::unit_change(&mut Game, kind, args, h(unit), h(player), h(upgrade), seed, version);
 }

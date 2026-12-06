@@ -247,8 +247,7 @@ impl Host for EeScenarioHost {
         }
         // the player's plain members the records take (world_views.rs write)
         #[cfg(not(test))]
-        // SAFETY: as `read`
-        if unsafe { crate::scenario::world_views::write(op, player as i64, b, c) } {
+        if crate::scenario::world_views::write(op, player as i64, b, c) {
             return;
         }
         // SAFETY: as `read`

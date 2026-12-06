@@ -920,17 +920,11 @@ pub fn player_attribute<W: CaptureWorld>(
     r.commit();
 }
 
-/// SMTK: a message's tokens expanded (the texts as C strings).
-///
-/// # Safety
-/// `text` and `result` are null or C strings.
-pub unsafe fn tokens<W: CaptureWorld>(w: &mut W, text: *const c_char, result: *const c_char, seed: u32) {
+/// SMTK: a message's tokens expanded.
+pub fn tokens<W: CaptureWorld>(w: &mut W, text: &[u8], result: &[u8], seed: u32) {
     let mut r = R::new(w, b"SMTK");
-    // SAFETY: the caller's contract
-    unsafe {
-        r.u64(text_hash_of(text));
-        r.u64(text_hash_of(result));
-    }
+    r.u64(fnv(FNV_BASIS, text));
+    r.u64(fnv(FNV_BASIS, result));
     r.u32(seed);
     let now = r.seed();
     r.u32(now);

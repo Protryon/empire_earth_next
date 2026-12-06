@@ -116,6 +116,13 @@ impl EeAStarPathAreaRecord {
     }
 }
 
+impl EeAStarChokeRecord {
+    pub fn area_serials_mut(&mut self) -> Option<&mut Vec<u32>> {
+        // SAFETY: made by init, freed by free
+        unsafe { self.area_serials.as_mut().map(|l| &mut l.0) }
+    }
+}
+
 impl EeAStarForestRecord {
     /// `UpdateResourceKind`: the highest kind with a positive count; unchanged when none has any.
     pub fn update_resource_kind(&mut self) {
