@@ -1277,7 +1277,7 @@ impl<'t> WorldView<'t> {
     /// `mMap`
     pub fn map(&self) -> Option<MapView<'t>> {
         let map = crate::world_field!(self.rts(), mMap) as usize;
-        (map != 0).then_some(MapView { object: map, _t: PhantomData })
+        MapView::at(map)
     }
 }
 
@@ -1315,67 +1315,63 @@ pub fn set_test_options(options: Option<EeAppOptionsFields>) {
 // WP-C: Map, tiles and areas (`MapView`, `TileView`)
 // ============================================================================
 
-/// The map (`EEMap`; its handle is the `RTSMap*`'s address, which is the `EEMap*`'s).
+/// The map (`Map`; its handle is the `Map`'s stable heap address inside `World`).
 #[derive(Clone, Copy)]
 pub struct MapView<'t> {
-    object: usize,
-    _t: PhantomData<&'t WorldRead>,
+    map: &'t crate::world::map::Map,
 }
 
 impl<'t> MapView<'t> {
+    fn at(object: usize) -> Option<Self> {
+        // SAFETY: `object` is 0 or a live `Map` owned by `World` while the read token lives.
+        (object != 0).then(|| MapView { map: unsafe { &*(object as *const crate::world::map::Map) } })
+    }
+    /// The view of a borrowed [`Map`](crate::world::map::Map).
+    pub fn from_map(map: &'t crate::world::map::Map) -> Self {
+        MapView { map }
+    }
     /// The view of the map `handle` (None for 0).
     ///
     /// # Safety
-    /// `handle` is 0 or a live `EEMap` while `token` lives.
+    /// `handle` is 0 or a live `Map` while `token` lives.
     pub unsafe fn of(token: &'t WorldRead, handle: u64) -> Option<Self> {
         let _ = token;
-        (handle != 0).then_some(MapView { object: handle as usize, _t: PhantomData })
+        Self::at(handle as usize)
+    }
+    /// Underlying [`Map`](crate::world::map::Map) reference.
+    pub fn as_map(&self) -> &'t crate::world::map::Map {
+        self.map
     }
     pub fn handle(&self) -> u64 {
-        self.object as u64
+        self.map.as_handle()
     }
     /// The engine half's record (`EeUnitsRtsMapFields`, the original's RTSMap)
     pub fn rts(&self) -> Record<'t, EeUnitsRtsMapFields> {
-        Record::at(self.object, std::mem::offset_of!(crate::world::heads::MapHead, rts) as u64)
+        Record { p: std::ptr::from_ref(&self.map.rts), _t: PhantomData }
     }
     /// `EEMap`'s record (`EeUnitsMapFields`)
     pub fn fields(&self) -> Record<'t, EeUnitsMapFields> {
-        Record::at(self.object, std::mem::offset_of!(crate::world::heads::MapHead, fields) as u64)
+        Record { p: std::ptr::from_ref(&self.map.fields), _t: PhantomData }
     }
     /// `mSize` (tiles per side)
     pub fn size(&self) -> i64 {
-        let v: c_long = crate::world_field!(self.rts(), mSize);
-        v as i64
+        self.map.size()
     }
     /// `mU19561C`: the player count the tiles' visibility words are for
     pub fn player_count(&self) -> u64 {
-        let v: c_ulong = crate::world_field!(self.rts(), mU19561C);
-        v as u64
+        self.map.player_count()
     }
     /// `mUnitRegions` (the map's unit regions; null before the map has them)
     pub fn unit_regions(&self) -> *const crate::combat::regions::EeCombatUnitRegions {
-        // SAFETY: a live map's pointer member
-        unsafe { pointer(self.object, layout().map_unit_regions) as *const _ }
+        self.map.unit_regions_handle() as *const crate::combat::regions::EeCombatUnitRegions
     }
     /// The visibility words per tile (two players a word)
     pub fn visibility_words(&self) -> usize {
-        let n = self.player_count() as usize;
-        (n >> 1) + (n & 1)
+        self.map.words_per_tile()
     }
     /// `GetTile(x, y)`: None off the map (the unsigned compare) or where the map has no tile
     pub fn tile(&self, x: i64, y: i64) -> Option<TileView<'t>> {
-        let size = self.size() as u64;
-        if x as u64 >= size || y as u64 >= size {
-            return None;
-        }
-        // SAFETY: the map's tile array, `mSize` x `mSize` pointers
-        let tiles = unsafe { pointer(self.object, layout().map_tiles) };
-        if tiles == 0 {
-            return None;
-        }
-        let at = ((y as u64 * size + x as u64) as usize * std::mem::size_of::<usize>()) as u64;
-        // SAFETY: an element of the array
-        TileView::at(unsafe { pointer(tiles, at) })
+        self.map.tile(x, y).map(TileView::from_tile)
     }
 }
 

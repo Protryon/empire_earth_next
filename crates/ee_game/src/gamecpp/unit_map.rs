@@ -88,7 +88,7 @@ pub unsafe extern "C" fn ee_units_map_closest_tile(map: u64, point: *const f32, 
 pub extern "C" fn ee_units_map_mesh_handle(map: u64) -> u64 {
     let m = if map == 0 { super::map::world_map() } else { map as usize };
     // SAFETY: a live map's record
-    unsafe { (*crate::rts::map::objects_of(m)).mTerrainMesh as u64 }
+    unsafe { crate::rts::map::map_ref(m).terrain_mesh_handle() as u64 }
 }
 
 /// `GETerrainMesh::GetZ(x, y)` of the mesh handle, or `SetZ(x, y, z)` (`set`; the answer is then `z`).

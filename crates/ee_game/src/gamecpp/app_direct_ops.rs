@@ -2504,8 +2504,6 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 };
                 use core::mem::{offset_of, size_of};
                 use ee_sim::scenario::elements::EeScenarioManagerData;
-                use ee_sim::world::heads::MapHead;
-                use ee_sim::world::map_fields::EeMapObjects;
                 use ee_sim::world::{Tile, UnitClass, UnitClassUpgrade};
                 let mut layout = ee_sim::world::EeWorldLayout::default();
                 super::unit_objs::world_layout_fill(&mut layout);
@@ -2520,12 +2518,6 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 layout.world_voting = offset_of!(gobj::WorldM, mVoting) as u64;
                 layout.world_units_first = offset_of!(gobj::WorldM, mUnits) as u64;
                 layout.world_address = addr_of!(gobj::gWorld) as u64;
-                layout.map_tiles = (offset_of!(MapHead, objects) + offset_of!(EeMapObjects, mTiles)) as u64;
-                layout.map_tile_array = (offset_of!(MapHead, objects) + offset_of!(EeMapObjects, mTileArray)) as u64;
-                layout.map_visibility_words =
-                    (offset_of!(MapHead, objects) + offset_of!(EeMapObjects, mVisibilityWords)) as u64;
-                layout.map_unit_regions =
-                    (offset_of!(MapHead, objects) + offset_of!(EeMapObjects, mUnitRegions)) as u64;
                 layout.tech_host = crate::tech_tree::host::ee_gamecpp_tech_host as *const () as usize as u64;
                 layout.physics_pointer = addr_of!(g::gPhysics) as u64;
                 layout.physics_saved = offset_of!(EePhysicsObject, saved) as u64;

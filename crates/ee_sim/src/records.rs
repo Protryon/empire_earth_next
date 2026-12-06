@@ -46,7 +46,7 @@ pub use crate::units::physics_save::EeUnitsPhysicsSaved;
 pub use crate::units::player_civ::{EeCivUpgradeList, EeGameCivFields};
 pub use crate::units::player_kind::EeUnitsPlayerKind;
 pub use crate::units::player_objects::{EeRtsUnitBucket, EeUnitsPlayerNames, EeUnitsPlayerObjects};
-pub use crate::world::map_fields::{EeMapObjects, EeUnitsMapFields, EeUnitsRtsMapFields};
+pub use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 pub use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 pub use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
 pub use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};

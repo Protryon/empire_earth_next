@@ -910,7 +910,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             let m = rec::g_rts().mMap as usize;
             if m != 0 {
                 // SAFETY: m is the live EEMap*
-                unsafe { (*crate::rts::map::objects_of(m)).mUnitRegions as usize as i64 }
+                unsafe { crate::rts::map::map_ref(m).unit_regions_handle() as i64 }
             } else {
                 0
             }

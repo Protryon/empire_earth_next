@@ -211,33 +211,35 @@ unsafe fn terrain_mesh_delete(mesh: *mut c_void) {
     }
 }
 
-/// Allocates and constructs an empty `EEMap` (`new EEMap`).
+/// Allocates and constructs an empty `Map` owned by `ee_sim::World`.
 ///
 /// # Safety
 /// Must be called after layout registration.
 pub unsafe fn map_new_empty() -> *mut c_void {
-    let map = Box::into_raw(Box::<ee_sim::world::heads::MapHead>::new_zeroed()).cast::<c_void>();
+    let map = crate::sim_world::with_world_mut(|w| w.install_map(Box::new(ee_sim::world::Map::new(0.40824828f32))))
+        as usize as *mut c_void;
     #[cfg(not(test))]
     crate::rts::map::ee_rts_map_construct(map, 0.40824828f32);
-    (*crate::rts::map::objects_of(map as usize)).mTerrainMesh = terrain_mesh_new().cast();
+    crate::rts::map::map_mut(map as usize).set_terrain_mesh_handle(terrain_mesh_new() as usize);
     ee_gamecpp_mx_construct_empty(map);
     map
 }
 
-/// Allocates and constructs an `EEMap(width, height, players, terrain)`.
+/// Allocates and constructs a `Map(width, height, players, terrain)` owned by `ee_sim::World`.
 ///
 /// # Safety
 /// Must be called after layout registration.
 pub unsafe fn map_new(width: c_long, height: c_long, players: c_ulong, terrain: c_long) -> *mut c_void {
-    let map = Box::into_raw(Box::<ee_sim::world::heads::MapHead>::new_zeroed()).cast::<c_void>();
+    let map = crate::sim_world::with_world_mut(|w| w.install_map(Box::new(ee_sim::world::Map::new(0.40824828f32))))
+        as usize as *mut c_void;
     #[cfg(not(test))]
     crate::rts::map::ee_rts_map_construct(map, 0.40824828f32);
-    (*crate::rts::map::objects_of(map as usize)).mTerrainMesh = terrain_mesh_new().cast();
+    crate::rts::map::map_mut(map as usize).set_terrain_mesh_handle(terrain_mesh_new() as usize);
     ee_gamecpp_mx_construct(map, width, height, players, terrain);
     map
 }
 
-/// Destroys and frees an `EEMap` (`delete (EEMap*)p`).
+/// Destroys and frees the `Map` owned by `ee_sim::World`.
 ///
 /// # Safety
 /// `map` is NULL or came from `map_new`/`map_new_empty` and is not used after.
@@ -248,9 +250,9 @@ pub unsafe fn map_delete(map: *mut c_void) {
     super::map::ee_gamecpp_map_destroy(map);
     #[cfg(not(test))]
     crate::rts::map::ee_rts_map_destruct(map);
-    let mesh = (*crate::rts::map::objects_of(map as usize)).mTerrainMesh.cast::<c_void>();
+    let mesh = crate::rts::map::map_ref(map as usize).terrain_mesh_handle() as *mut c_void;
     terrain_mesh_delete(mesh);
-    drop(Box::from_raw(map as *mut ee_sim::world::heads::MapHead));
+    let _ = crate::sim_world::with_world_mut(|w| w.take_map());
 }
 
 // ---- the sights (TSGT's EESightScope around the call, MAPS after it)
@@ -520,12 +522,15 @@ pub unsafe extern "C" fn ee_gamecpp_mx_save_op(
             0
         }
         EE_UNITS_MAP_SAVE_LOAD_TILE => {
-            let tile =
-                if io.b != 0 { super::map::ee_gamecpp_map_load_tile(e, c.major, c.minor, file, x, y) as P } else { 0 };
-            let at = (rts(ee).mSize as i64).wrapping_mul(y as i64).wrapping_add(x as i64);
-            let o = crate::rts::map::objects_of(map);
-            // SAFETY: the map's tile table (`mTiles[at]`, at below mSize * mSize)
-            unsafe { *(*o).mTiles.add(at as usize) = tile as *mut ee_sim::world::unit_fields::EeCxxRtsTile };
+            let idx = if io.b != 0 {
+                let tile = super::map::ee_gamecpp_map_load_tile(e, c.major, c.minor, file, x, y) as usize as u64;
+                // SAFETY: live `Map`
+                unsafe { crate::rts::map::map_ref(map).array_index_of_handle(tile) }
+            } else {
+                None
+            };
+            // SAFETY: live `Map`
+            unsafe { crate::rts::map::map_mut(map).set_grid_slot(x as usize, y as usize, idx) };
             0
         }
         // SAFETY (both): the map's mesh and the open file
@@ -546,9 +551,9 @@ pub unsafe extern "C" fn ee_gamecpp_mx_save_op(
         }
         EE_UNITS_MAP_SAVE_SET_TYPE => ee_gamecpp_map_set_terrain_type(e, x, y, (io.i >> 32) as c_long),
         EE_UNITS_MAP_SAVE_TERRAIN_LOAD => {
-            // SAFETY: the live map's record
-            let mesh = unsafe { (*crate::rts::map::objects_of(ee)).mTerrainMesh };
-            super::db_media::ee_gamecpp_db_terrain_mesh(c.terrain as *mut c_void, mesh.cast(), true);
+            // SAFETY: the live `Map`
+            let mesh = unsafe { crate::rts::map::map_ref(ee).terrain_mesh_handle() as *mut c_void };
+            super::db_media::ee_gamecpp_db_terrain_mesh(c.terrain as *mut c_void, mesh, true);
             0
         }
         EE_UNITS_MAP_SAVE_SET_DEFAULT => ee_gamecpp_map_save_set_default(e, c.default, x, y),

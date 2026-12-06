@@ -1119,13 +1119,10 @@ impl RandomMap {
         progress(0.46);
         self.pass(world, |g, host| g.place_features(host));
         self.pass(world, |g, host| g.place_objects(host));
-        // SAFETY: the world's live map's record (`(unsigned long)` of the 32-bit value)
+        // SAFETY: the world's live `Map` (`(unsigned long)` of the 32-bit value)
         unsafe {
-            (*record::<crate::world::map_fields::EeUnitsMapFields>(
-                world.map,
-                std::mem::offset_of!(crate::world::heads::MapHead, fields) as u64,
-            ))
-            .mMapCharacteristics = self.sc.map_characteristics as u32 as i64 as c_ulong
+            (*(world.map as *mut crate::world::Map)).fields.mMapCharacteristics =
+                self.sc.map_characteristics as u32 as i64 as c_ulong
         };
         true
     }

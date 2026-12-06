@@ -109,7 +109,7 @@ extern "C" fn regions() -> *mut EeGfxEffectRegions {
         return std::ptr::null_mut();
     }
     // SAFETY: the live map's record
-    unsafe { (*crate::rts::map::objects_of(map)).mEffectRegions as *mut EeGfxEffectRegions }
+    unsafe { crate::rts::map::map_ref(map).effect_regions_handle() as *mut EeGfxEffectRegions }
 }
 extern "C" fn in_view(point: *const Ge3DPoint, radius: f32) -> bool {
     let viewport = hp(O::FwViewport, 0, &[]) as *const GeViewport;

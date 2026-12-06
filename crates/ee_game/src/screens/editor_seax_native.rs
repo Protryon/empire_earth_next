@@ -308,7 +308,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
             }
             EE_SCREENS_SEAX_UNIT_CLASS | EE_SCREENS_SEAX_COMPLEX_CLASS => un(p).mUnitClass as isize,
             EE_SCREENS_SEAX_LEVEL_GROUND => {
-                let mesh = (*crate::rts::map::objects_of(map() as usize)).mTerrainMesh as u64;
+                let mesh = crate::rts::map::map_ref(map() as usize).terrain_mesh_handle() as u64;
                 let (x, y) = (rts(p).mTileX as i64 as u64, rts(p).mTileY as i64 as u64);
                 sys::ee_units_lv_level_ground(un(p).mUnitClass as u64, mesh, x, y, f);
                 0
@@ -472,7 +472,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
             SEP_LEVEL => {
                 let u = crate::rts::units::ee_rts_unit_resolve(i(0) as u32) as usize;
                 let cls = un(un(u).mComplexUnit as usize).mUnitClass as u64;
-                let m = (*crate::rts::map::objects_of(map() as usize)).mTerrainMesh as u64;
+                let m = crate::rts::map::map_ref(map() as usize).terrain_mesh_handle() as u64;
                 sys::ee_units_lv_level_ground(cls, m, i(1) as u64, i(2) as u64, f);
                 0
             }

@@ -129,7 +129,11 @@ fn map_size(map: P) -> i64 {
 
 /// The map's `mTiles[i]`.
 fn map_tile_at(map: P, i: i64) -> P {
-    at(at::<P>(map, lay().map_tiles), i as u64 * std::mem::size_of::<P>() as u64)
+    if map == 0 {
+        return 0;
+    }
+    // SAFETY: live `Map`
+    unsafe { crate::rts::map::map_ref(map).tile_by_grid_index(i as usize).map_or(0, |t| t.as_handle() as P) }
 }
 
 fn player(i: u64) -> P {
@@ -622,7 +626,12 @@ pub unsafe extern "C" fn ee_gamecpp_pworld_host(ctx: *mut c_void, op: i32, io: *
         }
         EE_UNITS_WORLD_REGION_ORDER | EE_UNITS_WORLD_REGION_RESTORE => {
             let map = map();
-            let table = if map != 0 { at::<P>(map, lay().map_unit_regions) } else { 0 } as *mut EeCombatUnitRegions;
+            let table = if map != 0 {
+                // SAFETY: live `Map`
+                unsafe { crate::rts::map::map_ref(map).unit_regions_handle() }
+            } else {
+                0
+            } as *mut EeCombatUnitRegions;
             if op == EE_UNITS_WORLD_REGION_RESTORE {
                 // SAFETY: the list holds `cap` ids
                 let ids: Vec<u32> = (0..io.cap).map(|i| unsafe { *io.list.add(i) } as u32).collect();

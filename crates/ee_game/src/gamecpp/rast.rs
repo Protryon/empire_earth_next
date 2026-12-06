@@ -496,7 +496,7 @@ pub(crate) fn tex_reference(texture: usize) {
 /// A map's terrain mesh (`map->mTerrainMesh`'s Rust object).
 pub(crate) fn mesh_of(map: usize) -> *const EeGeTerrainMesh {
     // SAFETY: a live map's record; its GETerrainMesh (no vtable) is the one pointer to its Rust object
-    unsafe { *((*crate::rts::map::objects_of(map)).mTerrainMesh as *const *const EeGeTerrainMesh) }
+    unsafe { *(crate::rts::map::map_ref(map).terrain_mesh_handle() as *const *const EeGeTerrainMesh) }
 }
 
 /// The world's terrain mesh (`gWorld.mMap->mTerrainMesh`).

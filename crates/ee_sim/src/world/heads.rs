@@ -21,7 +21,6 @@ use crate::units::player_events::EeUnitsPlayerEventList;
 use crate::units::player_kind::EeUnitsPlayerKind;
 use crate::units::player_objects::{EePlayerUnitBuckets, EeUnitsPlayerNames, EeUnitsPlayerObjects};
 use crate::units::player_stats::EeUnitsPlayerStatistics;
-use crate::world::map_fields::{EeMapObjects, EeUnitsMapFields, EeUnitsRtsMapFields};
 use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
 use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
@@ -129,14 +128,6 @@ ee_base::record_head! {
 pub const CP_FIELDS: usize = std::mem::offset_of!(ComputerPlayerHead, fields);
 /// `EeCpObjects` in an `EEComputerPlayer` (cp objects.rs `objects_of`).
 pub const CP_OBJECTS: usize = std::mem::offset_of!(ComputerPlayerHead, objects);
-
-ee_base::record_head! {
-    /// `EEMap : EeUnitsRtsMapFields, EeUnitsMapFields, EeMapObjects` (the original's RTSMap folded in; no vtable since
-    /// FSPersistent left it). The views read a map's records at these offsets (`MapView`).
-    pub struct MapHead for "EEMap" {
-        records { rts: EeUnitsRtsMapFields, fields: EeUnitsMapFields, objects: EeMapObjects }
-    }
-}
 
 ee_base::record_head! {
     /// `EETechTreeNode : EeTechNodeFields` (no vtable).
