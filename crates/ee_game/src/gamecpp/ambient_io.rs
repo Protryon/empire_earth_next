@@ -306,7 +306,7 @@ fn ee_gamecpp_ambient_count_unit(counts: *mut EeAppAmbientCounts, unit: *mut c_v
     let c = unsafe { &mut *counts };
     count_class(c, &k);
     let goal = crate::gamecpp::records::cx(u).mGoalState as usize;
-    let goal_kind = (goal != 0).then(|| crate::gamecpp::records::goal(goal).kind as i64);
+    let goal_kind = (goal != 0).then(|| ee_sim::units::goal_obj::goal_kind_at(goal) as i64);
     if is_attacker(goal_kind, &k) {
         c.mNumAttackers += 1;
     }

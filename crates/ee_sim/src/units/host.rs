@@ -434,12 +434,9 @@ pub mod game {
         unsafe { crate::world::view::PlayerView::of(&t, player.0 as u64) }.map_or(0, |p| p.id())
     }
 
-    /// A store on the active group's record (`EeUnitsActiveGroupFields`; the group's handle is its `EEGroup*`, at
-    /// the `EEActiveGroup`'s address: its first base)
+    /// A store on the active group's record (`EeUnitsActiveGroupFields`).
     fn group_fields(group: HostRef, f: impl FnOnce(&mut crate::units::ag_fields::EeUnitsActiveGroupFields)) {
-        let at = group.0 as usize + layout().active_group_fields as usize;
-        // SAFETY: a live active group's record; the borrow ends inside `f`
-        f(unsafe { &mut *(at as *mut crate::units::ag_fields::EeUnitsActiveGroupFields) })
+        crate::units::group_obj::with_fields_mut(group.0 as usize as u64, f);
     }
 
     use crate::units::ag_host::AgGame;
@@ -490,7 +487,7 @@ pub mod game {
         fn group_ids(&mut self, group: HostRef, out: &mut Vec<u32>) {
             // the group object's units as ids (0xffffffff for none)
             // SAFETY: a live group the host handed out
-            let units = unsafe { go::units(grp(group)) };
+            let units = go::units(grp(group));
             *out = units.into_iter().map(|u| if u == 0 { u32::MAX } else { GameGroups.unit(u).id }).collect();
         }
         fn goal_new(&mut self, spec: &EeGoalSpec) -> Option<GoalHandle> {
@@ -511,10 +508,10 @@ pub mod game {
             HostRef(go::new(&mut GameGroups, go::EE_UNITS_GROUP_KIND_ACTIVE, player.0 as u64, 0).cast())
         }
         fn group_fill(&mut self, group: HostRef, selection: HostRef, sort: i32, slot: i32) {
-            unsafe { go::fill(&mut GameGroups, grp(group), grp(selection), sort as i64, slot as i64) }
+            go::fill(&mut GameGroups, grp(group), grp(selection), sort as i64, slot as i64)
         }
         fn group_release(&mut self, group: HostRef) {
-            unsafe { go::dereference(&mut GameGroups, grp(group)) }
+            go::dereference(&mut GameGroups, grp(group))
         }
         fn pending_push(&mut self, player: HostRef, group: HostRef) {
             GameGroups.player_groups_push(player.0 as u64, 1, group.0 as u64)
@@ -523,10 +520,10 @@ pub mod game {
             crate::units::ag::keep_mobile(&mut AgGame, group.0 as u64)
         }
         fn group_clear_goal(&mut self, group: HostRef) {
-            unsafe { go::clear_goal(&mut GameGroups, grp(group)) }
+            go::clear_goal(&mut GameGroups, grp(group))
         }
         fn group_set_goal(&mut self, group: HostRef, goal: GoalHandle, queued: bool) {
-            unsafe { go::set_goal(&mut GameGroups, grp(group), goal.as_ptr() as usize as u64, queued) }
+            go::set_goal(&mut GameGroups, grp(group), goal.as_ptr() as usize as u64, queued)
         }
         fn group_set_action(&mut self, group: HostRef, action: i32) {
             group_fields(group, |f| f.mAction = action as _)
@@ -540,7 +537,7 @@ pub mod game {
         }
         fn play_acknowledgement(&mut self, player: HostRef, group: HostRef, index: i32) {
             // SAFETY: a live group the host handed out
-            let unit = unsafe { go::unit_at(grp(group), index as usize) };
+            let unit = go::unit_at(grp(group), index as usize);
             crate::units::selection::play_acknowledgement(&mut GameGroups, player.0 as u64, unit)
         }
         // SAFETY (each call below): plain values, and objects the host handed out as above; a unit id the host
@@ -549,7 +546,7 @@ pub mod game {
             uh::map_height(&mut UhGame, x, y)
         }
         fn group_keep_ground_attackers(&mut self, group: HostRef) {
-            unsafe { go::keep(&mut GameGroups, grp(group), 1) }
+            go::keep(&mut GameGroups, grp(group), 1)
         }
         fn send_group_command(&mut self, group: HostRef, target: u32, player: HostRef, command: i32, queue: i32) {
             crate::world::game_hooks::msg_group_command(
@@ -596,10 +593,10 @@ pub mod game {
         fn group_add_member(&mut self, group: HostRef, unit: u32) {
             // `UnitOf(unit)->mComplexUnit->mComplexUnit`
             let complex = view_of(unit, |u| u.complex_unit_handle()).unwrap_or(0);
-            unsafe { go::add_member(&mut GameGroups, grp(group), complex, true) }
+            go::add_member(&mut GameGroups, grp(group), complex, true)
         }
         fn group_keep_non_citizens(&mut self, group: HostRef) {
-            unsafe { go::keep(&mut GameGroups, grp(group), 0) }
+            go::keep(&mut GameGroups, grp(group), 0)
         }
         fn patrol_new_lone(&mut self, player: HostRef, x: f32, y: f32) {
             uh::patrol_new_lone(&mut UhGame, player.0 as usize as u64, x, y)
@@ -631,10 +628,10 @@ pub mod game {
             uh::path_to_point(&mut UhGame, first, x, y)
         }
         fn group_reset_paths(&mut self, group: HostRef) {
-            unsafe { go::reset_units_paths(&mut GameGroups, grp(group)) }
+            go::reset_units_paths(&mut GameGroups, grp(group))
         }
         fn group_keep_citizens(&mut self, group: HostRef) {
-            unsafe { go::keep(&mut GameGroups, grp(group), 2) }
+            go::keep(&mut GameGroups, grp(group), 2)
         }
         fn wall_plan(
             &mut self,
@@ -789,7 +786,7 @@ pub mod game {
             );
         }
         fn group_finish(&mut self, group: HostRef) {
-            unsafe { go::finish(&mut GameGroups, grp(group)) }
+            go::finish(&mut GameGroups, grp(group))
         }
         fn calamity_of(&mut self, player: HostRef, technology: i32) -> Option<(HostRef, i32, bool)> {
             let (class, class_enum, all) = uh::calamity_of(&mut UhGame, player.0 as usize as u64, technology);
@@ -847,7 +844,7 @@ pub mod game {
         fn group_remove_unit(&mut self, group: HostRef, unit: u32) {
             // `UnitOf(unit)->GetComplexUnit()`
             let complex = view_of(unit, |u| u.complex_unit_handle()).unwrap_or(0);
-            unsafe { go::remove_unit(&mut GameGroups, grp(group), complex) }
+            go::remove_unit(&mut GameGroups, grp(group), complex)
         }
         fn unit_clear_goals(&mut self, unit: u32) {
             cu_body(crate::units::cu_life::EE_UNITS_CU_DO_CLEAR_GOALS, unit, 0, 0)
@@ -1051,7 +1048,7 @@ pub mod game {
         }
         fn group_add_unit(&mut self, group: HostRef, unit: u32) {
             let complex = crate::units::ffi::ee_units_resolve(unit) as u64;
-            unsafe { go::add_member(&mut GameGroups, grp(group), complex, true) }
+            go::add_member(&mut GameGroups, grp(group), complex, true)
         }
         fn transport_filter(&mut self, transport: u32, units: &mut Vec<u32>, rejected: &mut Vec<u32>) {
             // the kept ids in place, the rejected as the first `gone` of a zeroed buffer as long as the units

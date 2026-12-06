@@ -829,7 +829,7 @@ pub fn run<H: RestHost + ?Sized>(h: &mut H, p: u64, what: u32, a: u64, b: i64, c
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::patrol_group::{game_dereference, group_ref, reference};
+    use crate::units::patrol_group::{game_dereference, group_is_town_patrol, group_points, reference};
     use crate::world::layout::layout;
     use crate::world::{PlayerView, UnitView, WorldRead};
     use std::ffi::c_void;
@@ -881,11 +881,11 @@ pub mod game {
         }
         fn pg_is_town_patrol(&mut self, group: u64) -> bool {
             // SAFETY: the player's live patrol group
-            unsafe { group_ref(group) }.is_town_patrol()
+            group_is_town_patrol(group)
         }
         fn pg_points(&mut self, group: u64) -> Vec<u64> {
             // SAFETY: as above
-            unsafe { group_ref(group) }.points().to_vec()
+            group_points(group)
         }
         fn class_size_type(&mut self, u: u64) -> (i32, i32) {
             unit(u, |v| v.class().map_or((0, 0), |c| (c.tile_size() as i32, c.unit_type() as i32)), (0, 0))

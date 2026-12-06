@@ -50,8 +50,7 @@ fn active<H: SelectionHost>(h: &mut H, player: u64) -> G {
 pub fn update_selection<H: SelectionHost>(h: &mut H, player: u64, unit: u64, flag: bool) {
     if unit != 0 && flag {
         let g = active(h, player);
-        // SAFETY: the player's live selection
-        unsafe { go::clear(h, g) };
+        go::clear(h, g);
     }
     let old = h.viewed_unit(player);
     if old != 0 {
@@ -68,17 +67,16 @@ pub fn update_selection<H: SelectionHost>(h: &mut H, player: u64, unit: u64, fla
 pub fn try_select_unit<H: SelectionHost>(h: &mut H, player: u64, unit: u64, flag: bool) -> bool {
     let u = h.unit(unit);
     let mut result = true;
-    // SAFETY (below): the player's live selection
     if flag {
         if u.player == player {
             if u.has_tile_node {
                 update_selection(h, player, 0, true);
                 let g = active(h, player);
-                if !unsafe { go::contains(g, u.complex) } {
-                    unsafe { go::add(h, g, u.complex) };
+                if !go::contains(g, u.complex) {
+                    go::add(h, g, u.complex);
                 }
             }
-        } else if unsafe { go::first_unit(active(h, player)) } != 0 {
+        } else if go::first_unit(active(h, player)) != 0 {
             result = false;
         } else {
             update_selection(h, player, unit, true);
@@ -86,10 +84,10 @@ pub fn try_select_unit<H: SelectionHost>(h: &mut H, player: u64, unit: u64, flag
     } else if u.has_tile_node {
         update_selection(h, player, 0, true);
         let g = active(h, player);
-        if !unsafe { go::contains(g, u.complex) } {
-            unsafe { go::add(h, g, u.complex) };
+        if !go::contains(g, u.complex) {
+            go::add(h, g, u.complex);
         }
-    } else if unsafe { go::len(active(h, player)) } == 0 {
+    } else if go::len(active(h, player)) == 0 {
         update_selection(h, player, unit, true);
     }
     result
@@ -102,8 +100,7 @@ pub fn select_unit<H: SelectionHost>(h: &mut H, player: u64, id: i64, flag: bool
     update_selection(h, player, 0, true);
     if new_group {
         let g = active(h, player);
-        // SAFETY: the player's live selection
-        unsafe { go::clear(h, g) };
+        go::clear(h, g);
     }
     if unit == 0 || !h.selectable(unit) {
         return;
@@ -140,8 +137,7 @@ pub fn add_unit_to_selected<H: SelectionHost>(h: &mut H, player: u64, id: i64, f
     let owner = h.unit(unit).player;
     let owner_id = h.player_id(owner);
     let new_group = flag && {
-        // SAFETY: the player's live selection
-        let first = unsafe { go::first_unit(active(h, player)) };
+        let first = go::first_unit(active(h, player));
         owner_id != h.player_id(player) || first == 0 || {
             let first_owner = h.unit(first).player;
             h.player_id(first_owner) != owner_id
@@ -164,14 +160,11 @@ pub fn add_units<H: SelectionHost>(h: &mut H, player: u64, ids: &[i32], toggle: 
         }
         let complex = h.unit(unit).complex;
         let c = h.unit(complex);
-        // SAFETY: the player's live selection
-        unsafe {
-            if !go::contains(g, complex) && c.built && c.unit_type != TYPE_PATH_POINT {
-                go::add(h, g, complex);
-                last = complex;
-            } else if toggle {
-                go::remove_unit(h, g, complex);
-            }
+        if !go::contains(g, complex) && c.built && c.unit_type != TYPE_PATH_POINT {
+            go::add(h, g, complex);
+            last = complex;
+        } else if toggle {
+            go::remove_unit(h, g, complex);
         }
     }
     if last != 0 && h.executing_local_selection() {
@@ -185,14 +178,12 @@ pub fn select_units<H: SelectionHost>(h: &mut H, player: u64, ids: &[i32]) {
     let mut last = 0;
     let g = active(h, player);
     update_selection(h, player, 0, true);
-    // SAFETY: the player's live selection
-    unsafe { go::clear(h, g) };
+    go::clear(h, g);
     let ids32: Vec<u32> = ids.iter().map(|&i| i as u32).collect();
     for id in h.select_pick(player, &ids32) {
         let unit = h.player_unit(player, id as i64);
         let complex = h.unit(unit).complex;
-        // SAFETY: as above
-        unsafe { go::add(h, g, complex) };
+        go::add(h, g, complex);
         last = complex;
     }
     if last != 0 && h.executing_local_selection() {
@@ -206,11 +197,8 @@ pub fn deselect_unit<H: SelectionHost>(h: &mut H, player: u64, unit: u64) {
     let complex = h.unit(unit).complex;
     if unit != viewed && complex != 0 {
         let (a, s) = (h.player_selection(player, 0), h.player_selection(player, 1));
-        // SAFETY: the player's live selections
-        unsafe {
-            go::remove_unit(h, a as G, complex);
-            go::remove_unit(h, s as G, complex);
-        }
+        go::remove_unit(h, a as G, complex);
+        go::remove_unit(h, s as G, complex);
     } else if viewed != 0 {
         h.dereference_unit(viewed);
         h.set_viewed_unit(player, 0);
@@ -228,8 +216,7 @@ pub fn remove_unit_from_selected<H: SelectionHost>(h: &mut H, player: u64, id: i
 /// `PlayAcknowledgement(unit)`: the unit's acknowledgement, at most once per delay for the same selection.
 pub fn play_acknowledgement<H: SelectionHost>(h: &mut H, player: u64, unit: u64) {
     let (last_group, last_time) = h.acknowledged(player);
-    // SAFETY: the player's live selection
-    let change = unsafe { (*active(h, player)).mChangeTime };
+    let change = go::change_time_of(active(h, player) as usize as u64);
     let mut group = last_group;
     if last_group == change {
         let delay = h.acknowledgement_delay();

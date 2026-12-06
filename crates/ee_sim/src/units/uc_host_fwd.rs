@@ -58,22 +58,13 @@ fn h<T>(ptr: *mut T) -> u64 {
 ///
 /// # Safety
 /// `goal` a live goal or 0.
-unsafe fn kind(goal: u64) -> u8 {
-    // SAFETY: the caller's contract
-    if goal == 0 {
-        0
-    } else {
-        unsafe { (*g(goal)).kind }
-    }
+fn kind(goal: u64) -> u8 {
+    crate::units::goal_obj::goal_kind_at(goal as usize)
 }
 
 /// `EERustGoalCast(goal, kind)`: the goal when it is of `kind`, else 0
-///
-/// # Safety
-/// `goal` a live goal or 0.
-unsafe fn cast(goal: u64, k: K) -> u64 {
-    // SAFETY: the caller's contract
-    if unsafe { kind(goal) } == k as u8 {
+fn cast(goal: u64, k: K) -> u64 {
+    if kind(goal) == k as u8 {
         goal
     } else {
         0
@@ -81,12 +72,8 @@ unsafe fn cast(goal: u64, k: K) -> u64 {
 }
 
 /// `EEGoalHasLocation(goal)`: a location or heal goal
-///
-/// # Safety
-/// `goal` a live goal or 0.
-unsafe fn has_location(goal: u64) -> i64 {
-    // SAFETY: the caller's contract
-    let k = unsafe { kind(goal) };
+fn has_location(goal: u64) -> i64 {
+    let k = kind(goal);
     i64::from(goal != 0 && (k == K::kGoalLocation as u8 || k == K::kGoalHealUnit as u8))
 }
 
@@ -739,7 +726,7 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
             EE_UNITS_UCA_ATTACK_TARGET => attack_of(a).target as i64,
             EE_UNITS_UCP_CONVERSION_TARGET => attack_of(cast(state(), K::kGoalAttackUnit)).target as i64,
             EE_UNITS_UC_GOAL_SUITS => i64::from(call(EE_UNITS_GOAL_SUITS, a, b as u64, 0) != 0),
-            EE_UNITS_UC_GOAL_CLONE => call(EE_UNITS_GOAL_CLONE, a, 0, u64::from((*g(a)).b1c)),
+            EE_UNITS_UC_GOAL_CLONE => call(EE_UNITS_GOAL_CLONE, a, 0, u64::from(crate::units::goal_obj::goal_b1c(a))),
             EE_UNITS_UC_GOAL_IS_LOAD => i64::from(kind(a) == 7 || kind(a) == 12),
             EE_UNITS_UC_GOAL_ADD_CREATED => {
                 call(EE_UNITS_GOAL_ADD_CREATED_UNIT, a, b as u64, 0);
@@ -783,7 +770,7 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 call(EE_COMBAT_GOAL_SET_TARGET, a, b as u64, 0);
                 0
             }
-            EE_UNITS_UCA_GOAL_B1C => i64::from((*g(a)).b1c),
+            EE_UNITS_UCA_GOAL_B1C => i64::from(crate::units::goal_obj::goal_b1c(a)),
             EE_UNITS_UCB_EXPLORE_CAST => cast(a, K::kGoalExplore) as i64,
             EE_UNITS_UCB_ATTACK_CAST => cast(a, K::kGoalAttackUnit) as i64,
             EE_UNITS_UCB_HAS_LOCATION | EE_UNITS_UCA_HAS_LOCATION => has_location(a),
@@ -827,7 +814,7 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
             )) as i64,
             EE_UNITS_UCG_NEW_UNLOAD_TRANSPORT | EE_UNITS_UCB_NEW_UNLOAD_TRANSPORT => new_unload(other, b, c),
             EE_UNITS_UCS_ATTACK_GROUND | EE_UNITS_UCB_R_ATTACK_GROUND => set_goal(unit, new_ground(f, false)),
-            EE_UNITS_UCA_ATTACK_GROUND_GOAL => set_goal(unit, new_ground(f, (*g(a)).b1c)),
+            EE_UNITS_UCA_ATTACK_GROUND_GOAL => set_goal(unit, new_ground(f, crate::units::goal_obj::goal_b1c(a))),
             EE_UNITS_UCA_SET_GOAL => set_goal(unit, g(a) as *mut EeUnitsGoalBase),
             // the unit's Rust bodies on a goal's answer
             EE_UNITS_UC_ADD_BUILD_TARGET => {
@@ -2064,7 +2051,7 @@ pub(crate) unsafe fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: *
                 ee_units_goal_point(EE_UNITS_GOAL_LOCATION, g(a), 0, f as *mut [f32; 3], true);
                 0
             }
-            EE_COMBAT_SHOT_X_GOAL_B1C => i64::from((*g(a)).b1c),
+            EE_COMBAT_SHOT_X_GOAL_B1C => i64::from(crate::units::goal_obj::goal_b1c(a)),
             EE_COMBAT_SHOT_X_POSITION => {
                 let at = crate::units::unit_geom::position_of(unit);
                 std::ptr::copy_nonoverlapping(at.as_ptr(), f, 3);

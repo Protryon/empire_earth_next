@@ -342,7 +342,7 @@ pub(crate) fn can_buy_civilization() -> bool {
 /// `group->GetFormation()->mType` (the group's formation: its record EeFormationFields).
 pub(crate) fn group_formation_type(group: P) -> i32 {
     // SAFETY: a live group's record (at its address)
-    let formation = unsafe { (*(group as *const ee_sim::units::group_obj::EeUnitsGroup)).mFormation } as u64;
+    let formation = ee_sim::units::group_obj::formation_of(group as u64);
     // SAFETY: the group's live formation
     unsafe { ee_sim::formations::units::formation_fields(formation).mType }
 }
@@ -353,20 +353,15 @@ pub(crate) fn formation_set_b5c(formation: P, flag: bool) {
     unsafe { ee_sim::formations::units::formation_fields(formation as u64).mB5C = flag };
 }
 
-// ---- the goals (their head: the record EeUnitsGoalBase at the goal's address)
+// ---- the goals (stored in ee_sim::world::goal::Goals)
 
 fn goal_kind(goal: P) -> u8 {
-    if goal == 0 {
-        return 0;
-    }
-    // SAFETY: a live goal's head
-    unsafe { (*(goal as *const ee_sim::units::goal_obj::EeUnitsGoalBase)).kind }
+    ee_sim::units::goal_obj::goal_kind_at(goal)
 }
 
 /// `goal->GetCreationTime()`.
 pub(crate) fn goal_creation_time(goal: P) -> u32 {
-    // SAFETY: a live goal's head
-    unsafe { (*(goal as *const ee_sim::units::goal_obj::EeUnitsGoalBase)).creation_time }
+    ee_sim::units::goal_obj::goal_creation_time(goal as u64)
 }
 
 /// `goal != NULL && goal->mKind == kind` (ee/EEUGRust.h's casts).

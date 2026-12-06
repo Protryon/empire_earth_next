@@ -627,8 +627,7 @@ mod game {
             crate::combat::goal_attack::attack_of(goal).target
         }
         fn path_attempts(&mut self, goal: u64) -> u32 {
-            // SAFETY: the caller's live goal (headed by its base record)
-            unsafe { (*(goal as usize as *const crate::units::goal_obj::EeUnitsGoalBase)).path_attempts as u32 }
+            crate::units::goal_obj::goal_path_attempts(goal) as u32
         }
         fn search_timer(&mut self, unit: u64) -> u32 {
             // SAFETY: the C++ caller holds the world; its complex unit is live

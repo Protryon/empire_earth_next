@@ -389,7 +389,7 @@ fn change_formation(m: P) {
     md::formation_set_b5c(formation, get_bool(m, 2));
     group_set_formation(group, formation);
     // SAFETY: the live selection's head (EESelectedGroup::GetSavedGroup)
-    let saved = unsafe { (*self::group(group)).mSavedGroup } as P;
+    let saved = ee_sim::units::group_obj::saved_group_of(group as u64) as P;
     if saved != 0 {
         group_set_formation(saved, formation);
     }
@@ -745,9 +745,9 @@ fn queue_add_time(cx: P, i: i64, ms: i32) {
 
 /// `goal->Clone()`: the kind's clone with the goal's `mB1C`.
 fn goal_clone(goal: u64) -> u64 {
+    let b1c = ee_sim::units::goal_obj::goal_b1c(goal);
     // SAFETY: a live goal
     unsafe {
-        let b1c = ee_sim::units::goal_obj::base(goal).b1c;
         ee_sim::units::goal_obj::call(
             ee_sim::units::rust_goal::EE_UNITS_GOAL_CLONE,
             goal,
@@ -1826,7 +1826,7 @@ pub fn ee_gamecpp_msg_group_command(
         }
         if command == 0xbb {
             h(O::FxGoalLocation, goal, &[ptr(&mut ground)]);
-            if (crate::gamecpp::records::goal(goal).kind as i64) == MSG_GOAL_UNLOAD_TRANSPORT {
+            if (ee_sim::units::goal_obj::goal_kind_at(goal) as i64) == MSG_GOAL_UNLOAD_TRANSPORT {
                 let unload = if md::goal_is(goal, GK::kGoalUnloadTransport) { goal } else { 0 };
                 if unload != 0 {
                     let transport = unload_transport(unload);

@@ -111,8 +111,7 @@ fn carrier_op(which: i32, of: u64, index: i32, m: Option<&mut [f32; 16]>, out: O
 
 /// A goal's kind (`mKind`; the goal is live).
 fn goal_kind_of(goal: u64) -> u8 {
-    // SAFETY: a live goal's head record
-    unsafe { crate::units::goal_obj::base(goal) }.kind
+    crate::units::goal_obj::goal_kind_at(goal as usize)
 }
 
 /// The goal ask `which` (`ASK_*`) of `goal` (the unit's `mGoalState`, or a cast an ask answered); a point ask's

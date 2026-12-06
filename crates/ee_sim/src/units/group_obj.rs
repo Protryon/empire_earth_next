@@ -14,41 +14,26 @@
 //! group_host.rs. Units, formations, paths and players are handles (their addresses).
 
 #![allow(non_snake_case)]
+// `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
+#![allow(clippy::unnecessary_cast)]
 
 use crate::units::ag_fields::EeUnitsActiveGroupFields;
 use crate::units::msvc_sort;
 use crate::units::player_save::PlayerSaveHost;
+use crate::world::group::{with_groups, Group, GroupKind};
 use std::collections::BTreeMap;
-use std::ffi::c_void;
 
 /// A group's kind (`mGroupKind`): the class the original made.
 pub const EE_UNITS_GROUP_KIND_SAVED: u8 = 0;
 pub const EE_UNITS_GROUP_KIND_SELECTED: u8 = 1;
 pub const EE_UNITS_GROUP_KIND_ACTIVE: u8 = 2;
 
-/// The members of a group the C++ reads in place (the head of the Rust allocation; `EEGroup` derives from it).
-#[repr(C)]
+/// Opaque handle marker for unit groups stored in [`crate::world::group::Groups`].
+///
+/// Group handles carry packed generational [`crate::ids::GroupId`] keys (`GroupId::to_raw()`);
+/// they are never dereferenced as memory addresses.
 pub struct EeUnitsGroup {
-    /// the player (`EEPlayer*`, the constructor's)
-    pub mPlayer: *mut c_void,
-    /// the formation (`EEFormation*`, referenced; `EEFormation::Create(0)` when made)
-    pub mFormation: *mut c_void,
-    /// the units' classes' kind flags or'ed
-    pub mKindFlags: i32,
-    /// a selection's saved group (`EESelectedGroup::mSavedGroup`; its index while loading)
-    pub mSavedGroup: *mut EeUnitsGroup,
-    /// a selection's last change (`TMGetTime()`)
-    pub mChangeTime: i32,
-    /// a selection asks to be sorted (`EESelectedGroup::mNeedsSort`)
-    pub mNeedsSort: bool,
-    /// the kind (`EE_UNITS_GROUP_KIND_*`)
-    pub mGroupKind: u8,
-    /// a hot-key group's index (`EESavedGroup::mIndex`: 1..20, posted to the user interface)
-    pub mIndex: i32,
-    /// an active group's goal (`EEUnitGoal*`, owned)
-    pub mGoal: *mut c_void,
-    /// an active group's plain record (`EEActiveGroup`'s action, speeds and flags)
-    pub mFields: EeUnitsActiveGroupFields,
+    _private: (),
 }
 
 /// A group path request (`EEGroupPathRequest`): the path manager's request (referenced), the ids of the units that
@@ -77,43 +62,83 @@ pub struct Cluster {
     pub kind: i32,
 }
 
-/// The rest of a group: Rust's only.
-#[derive(Default)]
-struct GroupData {
-    references: u32,
-    units: Vec<u64>,
-    type_counts: BTreeMap<i64, i64>,
-    requests: BTreeMap<i64, PathRequest>,
-    destinations: BTreeMap<u32, [f32; 3]>,
-    u48: Vec<[f32; 3]>,
-    u58: Vec<[f32; 3]>,
-}
-
-#[repr(C)]
-struct Alloc {
-    head: EeUnitsGroup,
-    data: GroupData,
-}
-
-/// A group (its head's address).
+/// A group handle (packed generational [`crate::ids::GroupId`]).
 pub type G = *mut EeUnitsGroup;
 
-/// The group's head.
-///
-/// # Safety
-/// `g` is a live group; the borrow ends before any host call.
-unsafe fn head<'a>(g: G) -> &'a mut EeUnitsGroup {
-    // SAFETY: the caller's contract
-    unsafe { &mut *g }
+fn raw_of(g: G) -> u64 {
+    g as usize as u64
 }
 
-/// The group's Rust part.
-///
-/// # Safety
-/// As [`head`].
-unsafe fn data<'a>(g: G) -> &'a mut GroupData {
-    // SAFETY: the caller's contract: the head is the first field of its allocation
-    unsafe { &mut (*(g as *mut Alloc)).data }
+fn with_group<R>(g: G, f: impl FnOnce(&mut Group) -> R) -> R {
+    with_groups(|gs| f(gs.get_raw_mut(raw_of(g)).expect("live group handle")))
+}
+
+fn try_group<R>(g: u64, f: impl FnOnce(&Group) -> R) -> Option<R> {
+    with_groups(|gs| gs.get_raw(g).map(f))
+}
+
+fn try_group_mut<R>(g: u64, f: impl FnOnce(&mut Group) -> R) -> Option<R> {
+    with_groups(|gs| gs.get_raw_mut(g).map(f))
+}
+
+/// Returns the owning player handle of group `g` (0 if none/stale).
+pub fn player_of(g: u64) -> u64 {
+    try_group(g, |gr| gr.player).unwrap_or(0)
+}
+
+/// Returns the formation handle of group `g` (0 if none/stale).
+pub fn formation_of(g: u64) -> u64 {
+    try_group(g, |gr| gr.formation).unwrap_or(0)
+}
+
+/// Returns `mKindFlags` of group `g` (0 if none/stale).
+pub fn kind_flags_of(g: u64) -> i32 {
+    try_group(g, |gr| gr.kind_flags).unwrap_or(0)
+}
+
+/// Returns the legacy kind tag (`EE_UNITS_GROUP_KIND_*`) of group `g` (0 if none/stale).
+pub fn kind_of(g: u64) -> u8 {
+    try_group(g, |gr| gr.kind.to_raw()).unwrap_or(0)
+}
+
+/// Returns the active group's owned goal handle (0 if none/stale).
+pub fn goal_of(g: u64) -> u64 {
+    try_group(g, |gr| gr.goal).unwrap_or(0)
+}
+
+#[cfg(test)]
+pub(crate) fn set_goal_raw(g: u64, goal: u64) {
+    try_group_mut(g, |gr| gr.goal = goal);
+}
+
+/// Returns a selection's saved-group handle (0 if none/stale).
+pub fn saved_group_of(g: u64) -> u64 {
+    try_group(g, |gr| gr.saved_group).unwrap_or(0)
+}
+
+/// Sets a selection's saved-group handle.
+pub fn set_saved_group(g: u64, saved: u64) {
+    try_group_mut(g, |gr| gr.saved_group = saved);
+}
+
+/// Returns a selection's last change timestamp (0 if none/stale).
+pub fn change_time_of(g: u64) -> i32 {
+    try_group(g, |gr| gr.change_time).unwrap_or(0)
+}
+
+/// Returns whether a selection needs sorting (`mNeedsSort`).
+pub fn needs_sort_of(g: u64) -> bool {
+    try_group(g, |gr| gr.needs_sort).unwrap_or(false)
+}
+
+/// Returns a copy of an active group's plain fields (`EeUnitsActiveGroupFields`).
+pub fn fields_of(g: u64) -> EeUnitsActiveGroupFields {
+    try_group(g, |gr| gr.fields).unwrap_or_default()
+}
+
+/// Mutates an active group's plain fields (`EeUnitsActiveGroupFields`).
+pub fn with_fields_mut<R: Default>(g: u64, f: impl FnOnce(&mut EeUnitsActiveGroupFields) -> R) -> R {
+    try_group_mut(g, |gr| f(&mut gr.fields)).unwrap_or_default()
 }
 
 /// What the bodies read of a unit (an `EEComplexUnit`, its class and its stats; zeros for 0).
@@ -273,97 +298,69 @@ const WOUNDED: f32 = 0.1;
 /// A new group of `kind` for `player` (`new EESavedGroup(player, index)`, `new EESelectedGroup(player)`, `new
 /// EEActiveGroup(player)`): one reference.
 pub fn new<H: GroupHost>(h: &mut H, kind: u8, player: u64, index: i32) -> G {
-    let alloc = Box::new(Alloc {
-        head: EeUnitsGroup {
-            mPlayer: player as usize as *mut c_void,
-            mFormation: std::ptr::null_mut(),
-            mKindFlags: 0,
-            mSavedGroup: std::ptr::null_mut(),
-            mChangeTime: 0,
-            mNeedsSort: false,
-            mGroupKind: kind,
-            mIndex: index,
-            mGoal: std::ptr::null_mut(),
-            mFields: EeUnitsActiveGroupFields::default(),
-        },
-        data: GroupData { references: 1, ..Default::default() },
-    });
-    let g = Box::into_raw(alloc) as G;
-    let formation = h.formation_new(0);
-    // SAFETY: the new group
-    unsafe { head(g) }.mFormation = formation as usize as *mut c_void;
+    let mut group = Group { player, kind: GroupKind::from_raw(kind), index, references: 1, ..Group::default() };
     if kind == EE_UNITS_GROUP_KIND_ACTIVE {
-        // SAFETY: as above
-        let f = &mut unsafe { head(g) }.mFields;
-        f.mAction = ACTION_IDLE;
-        f.mIsFinished = false;
-        f.mIsQueued = false;
-        f.mMovesTogether = false;
-        f.mIsSpecialAttack = false;
+        group.fields.mAction = ACTION_IDLE;
+        group.fields.mIsFinished = false;
+        group.fields.mIsQueued = false;
+        group.fields.mMovesTogether = false;
+        group.fields.mIsSpecialAttack = false;
+    }
+    let g = with_groups(|gs| gs.alloc(group).to_raw()) as usize as G;
+    let formation = h.formation_new(0);
+    with_group(g, |gr| gr.formation = formation);
+    if kind == EE_UNITS_GROUP_KIND_ACTIVE {
         h.compute_values(g as u64);
     }
     g
 }
 
 /// `Reference()`.
-///
-/// # Safety
-/// `g` is a live group.
-pub unsafe fn reference(g: G) {
-    // SAFETY: the caller's contract
-    let d = unsafe { data(g) };
-    d.references = d.references.wrapping_add(1);
+pub fn reference(g: G) {
+    with_group(g, |gr| gr.references = gr.references.wrapping_add(1));
 }
 
 /// `Dereference()`: the last one destroys the group.
-///
-/// # Safety
-/// `g` is a live group; after the last reference no one uses it.
-pub unsafe fn dereference<H: GroupHost>(h: &mut H, g: G) {
-    // SAFETY: the caller's contract
-    let d = unsafe { data(g) };
-    d.references = d.references.wrapping_sub(1);
-    if d.references == 0 {
-        // SAFETY: the last reference
-        unsafe { destroy(h, g) }
+pub fn dereference<H: GroupHost>(h: &mut H, g: G) {
+    let left = with_group(g, |gr| {
+        gr.references = gr.references.wrapping_sub(1);
+        gr.references
+    });
+    if left == 0 {
+        destroy(h, g);
     }
 }
 
 /// The reference count (tests, `GetReferenceCount`).
-///
-/// # Safety
-/// `g` is a live group.
-pub unsafe fn references(g: G) -> u32 {
-    // SAFETY: the caller's contract
-    unsafe { data(g) }.references
+pub fn references(g: G) -> u32 {
+    with_group(g, |gr| gr.references)
 }
 
 /// The kind's destructor, then `~EEGroup` (its path requests cancelled and deleted, its formation released), then
-/// the memory.
-unsafe fn destroy<H: GroupHost>(h: &mut H, g: G) {
-    // SAFETY: a live group being destroyed
-    unsafe {
-        match head(g).mGroupKind {
-            EE_UNITS_GROUP_KIND_SELECTED => clear(h, g),
-            EE_UNITS_GROUP_KIND_ACTIVE => {
-                clear(h, g);
-                clear_goal(h, g);
-                data(g).u48.clear();
-                data(g).u58.clear();
-            }
-            _ => clear(h, g),
+/// the arena slot freed.
+fn destroy<H: GroupHost>(h: &mut H, g: G) {
+    let kind = with_group(g, |gr| gr.kind);
+    match kind {
+        GroupKind::Selected => clear(h, g),
+        GroupKind::Active => {
+            clear(h, g);
+            clear_goal(h, g);
+            with_group(g, |gr| {
+                gr.u48.clear();
+                gr.u58.clear();
+            });
         }
-        let requests = std::mem::take(&mut data(g).requests);
-        for (_, r) in requests {
-            h.path_cancel(r.path);
-            release_request(h, r);
-        }
-        let formation = head(g).mFormation as u64;
-        if formation != 0 {
-            h.formation_dereference(formation);
-        }
-        drop(Box::from_raw(g as *mut Alloc));
+        GroupKind::Saved => clear(h, g),
     }
+    let (requests, formation) = with_group(g, |gr| (std::mem::take(&mut gr.requests), gr.formation));
+    for (_, r) in requests {
+        h.path_cancel(r.path);
+        release_request(h, r);
+    }
+    if formation != 0 {
+        h.formation_dereference(formation);
+    }
+    with_groups(|gs| gs.remove_raw(raw_of(g)));
 }
 
 /// `delete` a path request: its path released.
@@ -386,189 +383,138 @@ fn cancel_request<H: GroupHost>(h: &mut H, r: &mut PathRequest) {
 // ---- the plain group (EEGroup)
 
 /// `GetNumUnits()`.
-///
-/// # Safety
-/// `g` is a live group.
-pub unsafe fn len(g: G) -> usize {
-    // SAFETY: the caller's contract
-    unsafe { data(g) }.units.len()
+pub fn len(g: G) -> usize {
+    try_group(raw_of(g), |gr| gr.units.len()).unwrap_or(0)
 }
 
 /// `GetUnit(i)` (0 past the end, where the original read past it).
-///
-/// # Safety
-/// As [`len`].
-pub unsafe fn unit_at(g: G, i: usize) -> u64 {
-    // SAFETY: the caller's contract
-    unsafe { data(g) }.units.get(i).copied().unwrap_or(0)
+pub fn unit_at(g: G, i: usize) -> u64 {
+    try_group(raw_of(g), |gr| gr.units.get(i).copied().unwrap_or(0)).unwrap_or(0)
 }
 
 /// The units (a copy).
-///
-/// # Safety
-/// As [`len`].
-pub unsafe fn units(g: G) -> Vec<u64> {
-    // SAFETY: the caller's contract
-    unsafe { data(g) }.units.clone()
+pub fn units(g: G) -> Vec<u64> {
+    try_group(raw_of(g), |gr| gr.units.clone()).unwrap_or_default()
 }
 
 /// `GetFirstUnit()`: 0 when empty.
-///
-/// # Safety
-/// As [`len`].
-pub unsafe fn first_unit(g: G) -> u64 {
-    // SAFETY: the caller's contract
-    unsafe { unit_at(g, 0) }
+pub fn first_unit(g: G) -> u64 {
+    unit_at(g, 0)
 }
 
 /// `Contains(unit)`.
-///
-/// # Safety
-/// As [`len`].
-pub unsafe fn contains(g: G, unit: u64) -> bool {
-    // SAFETY: the caller's contract
-    unsafe { data(g) }.units.contains(&unit)
+pub fn contains(g: G, unit: u64) -> bool {
+    try_group(raw_of(g), |gr| gr.units.contains(&unit)).unwrap_or(false)
 }
 
 /// `HasUnitType(type)`.
-///
-/// # Safety
-/// As [`len`].
-pub unsafe fn has_unit_type(g: G, unit_type: i64) -> bool {
-    // SAFETY: the caller's contract
-    unsafe { data(g) }.type_counts.contains_key(&unit_type)
+pub fn has_unit_type(g: G, unit_type: i64) -> bool {
+    try_group(raw_of(g), |gr| gr.type_counts.contains_key(&unit_type)).unwrap_or(false)
 }
 
 /// `GetUnitTypeCount(type)`: 0 when absent.
-///
-/// # Safety
-/// As [`len`].
-pub unsafe fn unit_type_count(g: G, unit_type: i64) -> i64 {
-    // SAFETY: the caller's contract
-    unsafe { data(g) }.type_counts.get(&unit_type).copied().unwrap_or(0)
+pub fn unit_type_count(g: G, unit_type: i64) -> i64 {
+    try_group(raw_of(g), |gr| gr.type_counts.get(&unit_type).copied().unwrap_or(0)).unwrap_or(0)
 }
 
 /// The type counts in their order (the active groups' save, tests).
-///
-/// # Safety
-/// As [`len`].
-pub unsafe fn type_counts(g: G) -> Vec<(i64, i64)> {
-    // SAFETY: the caller's contract
-    unsafe { data(g) }.type_counts.iter().map(|(&k, &v)| (k, v)).collect()
+pub fn type_counts(g: G) -> Vec<(i64, i64)> {
+    try_group(raw_of(g), |gr| gr.type_counts.iter().map(|(&k, &v)| (k, v)).collect()).unwrap_or_default()
 }
 
 /// `EEGroup::Add`: the unit (referenced) counted by type and kind flags.
-///
-/// # Safety
-/// `g` is a live group, `unit` a live complex unit.
-pub(crate) unsafe fn base_add<H: GroupHost>(h: &mut H, g: G, unit: u64) {
+pub(crate) fn base_add<H: GroupHost>(h: &mut H, g: G, unit: u64) {
     let u = h.unit(unit);
-    // SAFETY: a live group
-    unsafe { data(g) }.units.push(unit);
+    with_group(g, |gr| gr.units.push(unit));
     h.reference_unit(unit);
-    // SAFETY: as above
-    unsafe {
-        head(g).mKindFlags |= u.kind_flags as i32;
-        *data(g).type_counts.entry(u.unit_type).or_insert(0) += 1;
-    }
+    with_group(g, |gr| {
+        gr.kind_flags |= u.kind_flags as i32;
+        *gr.type_counts.entry(u.unit_type).or_insert(0) += 1;
+    });
 }
 
 /// `Add(unit)` (virtual): a hot-key group takes a living unit and refreshes its button when it became the first; a
 /// selection adds a valid unit not in it yet (`AddIfAbsent(unit, true)`); an active group takes it as a member
 /// without moving it out of its old group (`AddMember(unit, false)`).
-///
-/// # Safety
-/// `g` is a live group, `unit` a live complex unit.
-pub unsafe fn add<H: GroupHost>(h: &mut H, g: G, unit: u64) {
-    // SAFETY: the caller's contract
-    unsafe {
-        match head(g).mGroupKind {
-            EE_UNITS_GROUP_KIND_SAVED => {
-                if h.unit(unit).hit_points <= 0 {
-                    return;
-                }
-                base_add(h, g, unit);
-                if unit == first_unit(g) {
-                    let index = head(g).mIndex;
-                    h.post_saved_group(index);
-                }
+pub fn add<H: GroupHost>(h: &mut H, g: G, unit: u64) {
+    match with_group(g, |gr| gr.kind) {
+        GroupKind::Saved => {
+            if h.unit(unit).hit_points <= 0 {
+                return;
             }
-            EE_UNITS_GROUP_KIND_SELECTED => add_if_absent(h, g, unit, true),
-            _ => add_member(h, g, unit, false),
+            base_add(h, g, unit);
+            if unit == first_unit(g) {
+                let index = with_group(g, |gr| gr.index);
+                h.post_saved_group(index);
+            }
         }
+        GroupKind::Selected => add_if_absent(h, g, unit, true),
+        GroupKind::Active => add_member(h, g, unit, false),
     }
 }
 
 /// `EEGroup::Clear`: every unit released (from the first), the type counts and kind flags reset.
-unsafe fn base_clear<H: GroupHost>(h: &mut H, g: G) {
-    // SAFETY: a live group
-    unsafe {
-        while let Some(&u) = data(g).units.first() {
-            h.dereference_unit(u);
-            data(g).units.remove(0);
-        }
-        head(g).mKindFlags = 0;
-        data(g).type_counts.clear();
+fn base_clear<H: GroupHost>(h: &mut H, g: G) {
+    while let Some(u) = with_group(g, |gr| gr.units.first().copied()) {
+        h.dereference_unit(u);
+        with_group(g, |gr| {
+            if !gr.units.is_empty() {
+                gr.units.remove(0);
+            }
+        });
     }
+    with_group(g, |gr| {
+        gr.kind_flags = 0;
+        gr.type_counts.clear();
+    });
 }
 
 /// `Clear()` (virtual): a selection also drops its sort flag, refreshes the area outlines and stamps the time; an
 /// active group first unlinks its units (their `mActiveGroup` released) and recomputes its speeds after.
-///
-/// # Safety
-/// `g` is a live group.
-pub unsafe fn clear<H: GroupHost>(h: &mut H, g: G) {
-    // SAFETY: the caller's contract
-    unsafe {
-        match head(g).mGroupKind {
-            EE_UNITS_GROUP_KIND_SELECTED => {
-                base_clear(h, g);
-                head(g).mNeedsSort = false;
-                show_selection_areas(h, g);
-                head(g).mChangeTime = h.time();
-            }
-            EE_UNITS_GROUP_KIND_ACTIVE => {
-                let count = len(g);
-                for i in 0..count {
-                    let unit = unit_at(g, i);
-                    let old = h.unit(unit).active_group;
-                    if old != 0 {
-                        dereference(h, old as G);
-                    }
-                    h.set_active_group_member(unit, 0);
-                }
-                base_clear(h, g);
-                h.compute_values(g as u64);
-            }
-            _ => base_clear(h, g),
+pub fn clear<H: GroupHost>(h: &mut H, g: G) {
+    match with_group(g, |gr| gr.kind) {
+        GroupKind::Selected => {
+            base_clear(h, g);
+            with_group(g, |gr| gr.needs_sort = false);
+            show_selection_areas(h, g);
+            let now = h.time() as i32;
+            with_group(g, |gr| gr.change_time = now);
         }
+        GroupKind::Active => {
+            let count = len(g);
+            for i in 0..count {
+                let unit = unit_at(g, i);
+                let old = h.unit(unit).active_group;
+                if old != 0 {
+                    dereference(h, old as G);
+                }
+                h.set_active_group_member(unit, 0);
+            }
+            base_clear(h, g);
+            h.compute_values(g as u64);
+        }
+        GroupKind::Saved => base_clear(h, g),
     }
 }
 
 /// `UpdateKindFlags()`.
-///
-/// # Safety
-/// `g` is a live group.
-pub unsafe fn update_kind_flags<H: GroupHost>(h: &mut H, g: G) {
-    // SAFETY: the caller's contract
-    unsafe {
-        head(g).mKindFlags = 0;
-        for i in 0..len(g) {
-            let u = unit_at(g, i);
-            head(g).mKindFlags |= h.unit(u).kind_flags as i32;
-        }
+pub fn update_kind_flags<H: GroupHost>(h: &mut H, g: G) {
+    with_group(g, |gr| gr.kind_flags = 0);
+    for i in 0..len(g) {
+        let u = unit_at(g, i);
+        let flags = h.unit(u).kind_flags as i32;
+        with_group(g, |gr| gr.kind_flags |= flags);
     }
 }
 
 /// `RemoveAt(i)`: the unit released; its type's last unit leaving recomputes the kind flags.
-unsafe fn remove_at<H: GroupHost>(h: &mut H, g: G, i: usize) {
-    // SAFETY: a live group
-    unsafe {
-        let unit = data(g).units[i];
-        let unit_type = h.unit(unit).unit_type;
-        h.dereference_unit(unit);
-        data(g).units.remove(i);
-        let last = match data(g).type_counts.get_mut(&unit_type) {
+fn remove_at<H: GroupHost>(h: &mut H, g: G, i: usize) {
+    let unit = with_group(g, |gr| gr.units[i]);
+    let unit_type = h.unit(unit).unit_type;
+    h.dereference_unit(unit);
+    let last = with_group(g, |gr| {
+        gr.units.remove(i);
+        let last = match gr.type_counts.get_mut(&unit_type) {
             Some(n) => {
                 *n -= 1;
                 *n == 0
@@ -576,19 +522,19 @@ unsafe fn remove_at<H: GroupHost>(h: &mut H, g: G, i: usize) {
             None => false,
         };
         if last {
-            data(g).type_counts.remove(&unit_type);
-            update_kind_flags(h, g);
+            gr.type_counts.remove(&unit_type);
         }
+        last
+    });
+    if last {
+        update_kind_flags(h, g);
     }
 }
 
 /// `EEGroup::RemoveUnit`.
-unsafe fn base_remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
-    // SAFETY: a live group
-    unsafe {
-        if let Some(i) = data(g).units.iter().position(|&u| u == unit) {
-            remove_at(h, g, i);
-        }
+fn base_remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
+    if let Some(i) = with_group(g, |gr| gr.units.iter().position(|&u| u == unit)) {
+        remove_at(h, g, i);
     }
 }
 
@@ -596,112 +542,96 @@ unsafe fn base_remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
 /// refreshes the outlines and the user interface after and forgets its saved group; an active group also unlinks
 /// the unit, forgets its destination, recomputes its speeds and takes it out of its path request (cancelling one
 /// left empty). The unit is held across (the original's use after free of a dead unit's last reference).
-///
-/// # Safety
-/// `g` is a live group, `unit` a live complex unit.
-pub unsafe fn remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
-    // SAFETY: the caller's contract
-    unsafe {
-        match head(g).mGroupKind {
-            EE_UNITS_GROUP_KIND_SAVED => {
-                if unit == first_unit(g) {
-                    let index = head(g).mIndex;
-                    h.post_saved_group(index);
-                }
-                base_remove_unit(h, g, unit);
+pub fn remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
+    match with_group(g, |gr| gr.kind) {
+        GroupKind::Saved => {
+            if unit == first_unit(g) {
+                let index = with_group(g, |gr| gr.index);
+                h.post_saved_group(index);
             }
-            EE_UNITS_GROUP_KIND_SELECTED => {
-                base_remove_unit(h, g, unit);
-                refresh_selection_areas(h, g, unit);
-                if head(g).mPlayer as u64 == h.current_player() {
-                    h.post_selection();
-                }
-                head(g).mSavedGroup = std::ptr::null_mut();
-                head(g).mChangeTime = h.time();
+            base_remove_unit(h, g, unit);
+        }
+        GroupKind::Selected => {
+            base_remove_unit(h, g, unit);
+            refresh_selection_areas(h, g, unit);
+            if with_group(g, |gr| gr.player) == h.current_player() {
+                h.post_selection();
             }
-            _ => {
-                h.reference_unit(unit);
-                base_remove_unit(h, g, unit);
-                let old = h.unit(unit).active_group;
-                if old != 0 {
-                    dereference(h, old as G);
-                }
-                h.set_active_group_member(unit, 0);
-                let id = h.unit(unit).id;
-                data(g).destinations.remove(&id);
-                h.compute_values(g as u64);
-                if !data(g).requests.is_empty() {
-                    if let Some(key) = find_path_request(g, id) {
-                        let r = data(g).requests.get_mut(&key).expect("the request found");
-                        if let Some(at) = r.unit_ids.iter().position(|&x| x == id as i32) {
-                            r.unit_ids.remove(at);
-                        }
-                        if r.unit_ids.is_empty() {
-                            let path = r.path;
-                            let path_id = h.path_id(path);
-                            cancel_path_request(h, g, path_id);
-                        }
-                    }
-                }
-                h.dereference_unit(unit);
+            let now = h.time() as i32;
+            with_group(g, |gr| {
+                gr.saved_group = 0;
+                gr.change_time = now;
+            });
+        }
+        GroupKind::Active => {
+            h.reference_unit(unit);
+            base_remove_unit(h, g, unit);
+            let old = h.unit(unit).active_group;
+            if old != 0 {
+                dereference(h, old as G);
             }
+            h.set_active_group_member(unit, 0);
+            let id = h.unit(unit).id;
+            with_group(g, |gr| {
+                gr.destinations.remove(&id);
+            });
+            h.compute_values(g as u64);
+            let empty_path = with_group(g, |gr| {
+                if gr.requests.is_empty() {
+                    return None;
+                }
+                let key = gr.requests.iter().find(|(_, r)| r.unit_ids.contains(&(id as i32))).map(|(&k, _)| k)?;
+                let r = gr.requests.get_mut(&key).expect("the request found");
+                if let Some(at) = r.unit_ids.iter().position(|&x| x == id as i32) {
+                    r.unit_ids.remove(at);
+                }
+                if r.unit_ids.is_empty() {
+                    Some(r.path)
+                } else {
+                    None
+                }
+            });
+            if let Some(path) = empty_path {
+                let path_id = h.path_id(path);
+                cancel_path_request(h, g, path_id);
+            }
+            h.dereference_unit(unit);
         }
     }
 }
 
 /// `Remove(id)` and `CancelPathRequest(id)`: the request of that path id cancelled and deleted.
-///
-/// # Safety
-/// `g` is a live group.
-pub unsafe fn cancel_path_request<H: GroupHost>(h: &mut H, g: G, id: i64) {
-    // SAFETY: the caller's contract
-    let Some(mut r) = (unsafe { data(g) }).requests.remove(&id) else { return };
+pub fn cancel_path_request<H: GroupHost>(h: &mut H, g: G, id: i64) {
+    let Some(mut r) = with_group(g, |gr| gr.requests.remove(&id)) else { return };
     cancel_request(h, &mut r);
     release_request(h, r);
 }
 
 /// `FindPathRequest(unit)`: the key of the first request (in key order) that carries the unit id.
-///
-/// # Safety
-/// `g` is a live group.
-pub unsafe fn find_path_request(g: G, id: u32) -> Option<i64> {
-    // SAFETY: the caller's contract
-    unsafe { data(g) }.requests.iter().find(|(_, r)| r.unit_ids.contains(&(id as i32))).map(|(&k, _)| k)
+pub fn find_path_request(g: G, id: u32) -> Option<i64> {
+    with_group(g, |gr| gr.requests.iter().find(|(_, r)| r.unit_ids.contains(&(id as i32))).map(|(&k, _)| k))
 }
 
 /// The path of the request carrying `id` (`FindPathRequest(unit)->mPath`, 0 for none).
-///
-/// # Safety
-/// `g` is a live group.
-pub unsafe fn path_of_unit(g: G, id: u32) -> u64 {
-    // SAFETY: the caller's contract
-    unsafe { find_path_request(g, id).map_or(0, |k| data(g).requests[&k].path) }
+pub fn path_of_unit(g: G, id: u32) -> u64 {
+    with_group(g, |gr| gr.requests.iter().find(|(_, r)| r.unit_ids.contains(&(id as i32))).map_or(0, |(_, r)| r.path))
 }
 
 /// The path requests (tests, the save).
-///
-/// # Safety
-/// `g` is a live group.
-pub unsafe fn requests(g: G) -> Vec<(i64, PathRequest)> {
-    // SAFETY: the caller's contract
-    unsafe { data(g) }.requests.iter().map(|(&k, r)| (k, r.clone())).collect()
+pub fn requests(g: G) -> Vec<(i64, PathRequest)> {
+    with_group(g, |gr| gr.requests.iter().map(|(&k, r)| (k, r.clone())).collect())
 }
 
 /// `SetFormation(formation)`: the reference moves.
-///
-/// # Safety
-/// `g` is a live group.
-pub unsafe fn set_formation<H: GroupHost>(h: &mut H, g: G, formation: u64) {
-    // SAFETY: the caller's contract
-    let old = unsafe { head(g) }.mFormation as u64;
+pub fn set_formation<H: GroupHost>(h: &mut H, g: G, formation: u64) {
+    let old = with_group(g, |gr| gr.formation);
     if formation == old {
         return;
     }
     if old != 0 {
         h.formation_dereference(old);
     }
-    // SAFETY: as above
-    unsafe { head(g) }.mFormation = formation as usize as *mut c_void;
+    with_group(g, |gr| gr.formation = formation);
     if formation != 0 {
         h.formation_reference(formation);
     }
@@ -709,15 +639,10 @@ pub unsafe fn set_formation<H: GroupHost>(h: &mut H, g: G, formation: u64) {
 
 /// `GetBounds(out)`: `out` (bottom, left, right, top) set to the first unit on the map's point and extended by the
 /// others'; untouched when none is on the map.
-///
-/// # Safety
-/// `g` is a live group.
-pub unsafe fn bounds<H: GroupHost>(h: &mut H, g: G, out: &mut [f32; 4]) {
+pub fn bounds<H: GroupHost>(h: &mut H, g: G, out: &mut [f32; 4]) {
     let mut first = false;
-    // SAFETY: the caller's contract
-    for i in 0..unsafe { len(g) } {
-        // SAFETY: as above
-        let u = h.unit(unsafe { unit_at(g, i) });
+    for i in 0..len(g) {
+        let u = h.unit(unit_at(g, i));
         let (x, y) = (u.location[0], u.location[1]);
         if !u.has_tile || u.tile_x == UNIT_GONE {
             continue;
@@ -738,15 +663,10 @@ pub unsafe fn bounds<H: GroupHost>(h: &mut H, g: G, out: &mut [f32; 4]) {
 }
 
 /// `GetFlags()`: the terrain flags every unit shares (from the last unit).
-///
-/// # Safety
-/// `g` is a live group.
-pub unsafe fn flags<H: GroupHost>(h: &mut H, g: G) -> [u8; 17] {
+pub fn flags<H: GroupHost>(h: &mut H, g: G) -> [u8; 17] {
     let mut result = [1u8; 17];
-    // SAFETY: the caller's contract
-    for i in (0..unsafe { len(g) }).rev() {
-        // SAFETY: as above
-        let f = h.terrain_flags(unsafe { unit_at(g, i) });
+    for i in (0..len(g)).rev() {
+        let f = h.terrain_flags(unit_at(g, i));
         for k in (0..17).rev() {
             result[k] = u8::from(result[k] != 0 && f[k] != 0);
         }
@@ -755,74 +675,53 @@ pub unsafe fn flags<H: GroupHost>(h: &mut H, g: G) -> [u8; 17] {
 }
 
 /// `FindUnitOfCategory(category)`: the first such unit, or 0.
-///
-/// # Safety
-/// `g` is a live group.
-pub unsafe fn find_unit_of_category<H: GroupHost>(h: &mut H, g: G, category: i64) -> u64 {
-    // SAFETY: the caller's contract
-    unsafe { units(g) }.into_iter().find(|&u| h.unit(u).category == category).unwrap_or(0)
+pub fn find_unit_of_category<H: GroupHost>(h: &mut H, g: G, category: i64) -> u64 {
+    units(g).into_iter().find(|&u| h.unit(u).category == category).unwrap_or(0)
 }
 
 /// `FindUnitWithFlags(flags)`: the first unit whose class has one of the kind flags (none unless the group has one).
-///
-/// # Safety
-/// `g` is a live group.
-pub unsafe fn find_unit_with_flags<H: GroupHost>(h: &mut H, g: G, flags: u32) -> u64 {
-    // SAFETY: the caller's contract
-    if (unsafe { head(g) }.mKindFlags as u32 & flags) == 0 {
+pub fn find_unit_with_flags<H: GroupHost>(h: &mut H, g: G, flags: u32) -> u64 {
+    if (with_group(g, |gr| gr.kind_flags as u32) & flags) == 0 {
         return 0;
     }
-    // SAFETY: as above
-    unsafe { units(g) }.into_iter().find(|&u| (h.unit(u).kind_flags as i32 as u32 & flags) != 0).unwrap_or(0)
+    units(g).into_iter().find(|&u| (h.unit(u).kind_flags as i32 as u32 & flags) != 0).unwrap_or(0)
 }
 
 /// `CountUnitsOfKind(category)`.
-///
-/// # Safety
-/// `g` is a live group.
-pub unsafe fn count_units_of_kind<H: GroupHost>(h: &mut H, g: G, category: i64) -> i32 {
-    // SAFETY: the caller's contract
-    unsafe { units(g) }.into_iter().filter(|&u| h.unit(u).category == category).count() as i32
+pub fn count_units_of_kind<H: GroupHost>(h: &mut H, g: G, category: i64) -> i32 {
+    units(g).into_iter().filter(|&u| h.unit(u).category == category).count() as i32
 }
 
 /// `CopyGroup(other)`: the other group's units (references moved), type counts and kind flags.
-///
-/// # Safety
-/// `g` and `other` are live groups.
-pub unsafe fn copy_group<H: GroupHost>(h: &mut H, g: G, other: G) {
-    // SAFETY: the caller's contract
-    unsafe {
-        for u in units(g) {
-            h.dereference_unit(u);
-        }
-        data(g).type_counts = data(other).type_counts.clone();
-        data(g).units = data(other).units.clone();
-        head(g).mKindFlags = head(other).mKindFlags;
-        for u in units(g) {
-            h.reference_unit(u);
-        }
+pub fn copy_group<H: GroupHost>(h: &mut H, g: G, other: G) {
+    for u in units(g) {
+        h.dereference_unit(u);
+    }
+    let (other_counts, other_units, other_flags) =
+        with_group(other, |gr| (gr.type_counts.clone(), gr.units.clone(), gr.kind_flags));
+    with_group(g, |gr| {
+        gr.type_counts = other_counts;
+        gr.units = other_units;
+        gr.kind_flags = other_flags;
+    });
+    for u in units(g) {
+        h.reference_unit(u);
     }
 }
 
 /// `CopyUnits(other)`: emptied (its kind's Clear), the other's formation, then each of the other's valid units on
 /// the map added (its kind's Add).
-///
-/// # Safety
-/// `g` and `other` are live groups.
-pub unsafe fn copy_units<H: GroupHost>(h: &mut H, g: G, other: G) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let count = len(other);
-        clear(h, g);
-        let formation = head(other).mFormation as u64;
-        set_formation(h, g, formation);
-        data(g).units.reserve(count);
-        for i in 0..count {
-            let unit = unit_at(other, i);
-            let u = h.unit(unit);
-            if u.valid && u.tile_x != UNIT_GONE && u.tile_y != UNIT_GONE {
-                add(h, g, unit);
-            }
+pub fn copy_units<H: GroupHost>(h: &mut H, g: G, other: G) {
+    let count = len(other);
+    clear(h, g);
+    let formation = with_group(other, |gr| gr.formation);
+    set_formation(h, g, formation);
+    with_group(g, |gr| gr.units.reserve(count));
+    for i in 0..count {
+        let unit = unit_at(other, i);
+        let u = h.unit(unit);
+        if u.valid && u.tile_x != UNIT_GONE && u.tile_y != UNIT_GONE {
+            add(h, g, unit);
         }
     }
 }
@@ -830,7 +729,7 @@ pub unsafe fn copy_units<H: GroupHost>(h: &mut H, g: G, other: G) {
 /// `MoveAlong(request)`: each living, enabled unit on the map of the request still in the group follows its
 /// formation slot at each step of the found path (the step's centre when the slot lies in another path area); an
 /// empty path when none was found. The formation's centre is put back after.
-unsafe fn move_along<H: GroupHost>(h: &mut H, g: G, r: &PathRequest) {
+fn move_along<H: GroupHost>(h: &mut H, g: G, r: &PathRequest) {
     let mut units = Vec::new();
     let mut paths: Vec<Vec<[f32; 3]>> = Vec::new();
     for &id in r.unit_ids.iter().rev() {
@@ -839,15 +738,13 @@ unsafe fn move_along<H: GroupHost>(h: &mut H, g: G, r: &PathRequest) {
             continue;
         }
         let u = h.unit(unit);
-        // SAFETY: a live group
-        if u.hit_points <= 0 || u.disabled || !u.has_tile || !unsafe { contains(g, unit) } {
+        if u.hit_points <= 0 || u.disabled || !u.has_tile || !contains(g, unit) {
             continue;
         }
         units.push(unit);
         paths.push(Vec::new());
     }
-    // SAFETY: as above
-    let formation = unsafe { head(g) }.mFormation as u64;
+    let formation = with_group(g, |gr| gr.formation);
     let original = if formation != 0 { h.formation_center(formation) } else { [0.0; 3] };
     let tiles = if r.path != 0 { h.path_tiles(r.path) } else { Vec::new() };
     if r.path != 0 && tiles.len() > 1 {
@@ -896,43 +793,35 @@ unsafe fn move_along<H: GroupHost>(h: &mut H, g: G, r: &PathRequest) {
 use crate::units::load::um_floor;
 
 /// `MoveAlongFoundPaths()`: the units of every request whose path is found follow it, and the request goes.
-///
-/// # Safety
-/// `g` is a live group.
-pub unsafe fn move_along_found_paths<H: GroupHost>(h: &mut H, g: G) {
+pub fn move_along_found_paths<H: GroupHost>(h: &mut H, g: G) {
     let mut from: Option<i64> = None;
     loop {
-        // SAFETY: the caller's contract
-        let next = {
-            let d = unsafe { data(g) };
+        let next = with_group(g, |gr| {
             match from {
-                None => d.requests.iter().next(),
-                Some(k) => d.requests.range(k + 1..).next(),
+                None => gr.requests.iter().next(),
+                Some(k) => gr.requests.range(k + 1..).next(),
             }
             .map(|(&k, r)| (k, r.path))
-        };
+        });
         let Some((key, path)) = next else { break };
         from = Some(key);
         if path == 0 || !h.path_done(path) {
             continue;
         }
-        // SAFETY: as above
-        let r = unsafe { data(g) }.requests.remove(&key).expect("the request");
-        // SAFETY: as above
-        unsafe { move_along(h, g, &r) };
+        let r = with_group(g, |gr| gr.requests.remove(&key).expect("the request"));
+        move_along(h, g, &r);
         release_request(h, r);
     }
 }
 
 /// `RequestPath(from, to, cluster)`: one path for the cluster's units; followed at once when already found, else
 /// kept by its id.
-unsafe fn request_path<H: GroupHost>(h: &mut H, g: G, from: (i64, i64), to: (i64, i64), cluster: &Cluster) {
+fn request_path<H: GroupHost>(h: &mut H, g: G, from: (i64, i64), to: (i64, i64), cluster: &Cluster) {
     if cluster.units.is_empty() {
         return;
     }
     let ids: Vec<i32> = cluster.units.iter().rev().map(|&u| h.unit(u).id as i32).collect();
-    // SAFETY: a live group
-    let player = unsafe { head(g) }.mPlayer as u64;
+    let player = with_group(g, |gr| gr.player);
     let player_id = h.player_id(player);
     let path = h.path_request(player_id, from, to, &cluster.flags);
     if path != 0 {
@@ -941,15 +830,16 @@ unsafe fn request_path<H: GroupHost>(h: &mut H, g: G, from: (i64, i64), to: (i64
     let r = PathRequest { path, unit_ids: ids, ..Default::default() };
     h.path_dereference(path);
     if path != 0 && h.path_done(path) {
-        // SAFETY: as above
-        unsafe { move_along(h, g, &r) };
+        move_along(h, g, &r);
         release_request(h, r);
     } else {
         let key = h.path_id(path);
-        // SAFETY: as above (std::map::insert keeps an existing key: the new request is never freed, its path kept)
-        if let std::collections::btree_map::Entry::Vacant(e) = unsafe { data(g) }.requests.entry(key) {
-            e.insert(r);
-        }
+        // (std::map::insert keeps an existing key: the new request is never freed, its path kept)
+        with_group(g, |gr| {
+            if let std::collections::btree_map::Entry::Vacant(e) = gr.requests.entry(key) {
+                e.insert(r);
+            }
+        });
     }
 }
 
@@ -1052,22 +942,17 @@ fn closest_corner(c: &Cluster, p: (i64, i64)) -> (i64, i64) {
 
 /// `Load(major, minor, file)` (virtual): the formation kind (8 keeps it) and the unit ids (`RepairPointers` makes
 /// them units); a selection then its saved group's index. The first read error.
-///
-/// # Safety
-/// `g` is a live group; `file`'s primitives are the saved game's.
-pub unsafe fn load<H: GroupHost, F: PlayerSaveHost + ?Sized>(h: &mut H, g: G, file: &mut F) -> i32 {
+pub fn load<H: GroupHost, F: PlayerSaveHost + ?Sized>(h: &mut H, g: G, file: &mut F) -> i32 {
     let mut kind: u32 = KEEP_FORMATION;
     file.read_ulong(&mut kind);
     if kind != KEEP_FORMATION {
         let formation = h.formation_new(kind as i32 as i64);
         if formation != 0 {
-            // SAFETY: the caller's contract
-            let old = unsafe { head(g) }.mFormation as u64;
+            let old = with_group(g, |gr| gr.formation);
             if old != 0 {
                 h.formation_dereference(old);
             }
-            // SAFETY: as above
-            unsafe { head(g) }.mFormation = formation as usize as *mut c_void;
+            with_group(g, |gr| gr.formation = formation);
         }
     }
     let mut count: u32 = 0;
@@ -1077,33 +962,25 @@ pub unsafe fn load<H: GroupHost, F: PlayerSaveHost + ?Sized>(h: &mut H, g: G, fi
         while i < count && result == OK {
             let mut id: u32 = 0;
             result = file.read_ulong(&mut id);
-            // SAFETY: as above (the id in the pointer's place until RepairPointers)
-            unsafe { data(g) }.units.push(id as u64);
+            with_group(g, |gr| gr.units.push(id as u64));
             i += 1;
         }
     }
-    // SAFETY: as above
-    if unsafe { head(g) }.mGroupKind != EE_UNITS_GROUP_KIND_SELECTED || result != OK {
+    if with_group(g, |gr| gr.kind) != GroupKind::Selected || result != OK {
         return result;
     }
     let mut index: u32 = 0;
     result = file.read_ulong(&mut index);
-    // SAFETY: as above (`USavedPointer`: the low 32 bits sign-extended)
-    unsafe { head(g) }.mSavedGroup = (index as u32 as i32 as isize) as G;
+    with_group(g, |gr| gr.saved_group = index as u32 as i32 as isize as usize as u64);
     result
 }
 
 /// `Save(major, minor, file)` (virtual): the formation kind (8 for none), the unit count and ids; a selection then
 /// its saved group's index (the last hot-key slot holding it, -1 for none). The first write error.
-///
-/// # Safety
-/// `g` is a live group.
-pub unsafe fn save<H: GroupHost, F: PlayerSaveHost + ?Sized>(h: &mut H, g: G, file: &mut F) -> i32 {
-    // SAFETY: the caller's contract
-    let formation = unsafe { head(g) }.mFormation as u64;
+pub fn save<H: GroupHost, F: PlayerSaveHost + ?Sized>(h: &mut H, g: G, file: &mut F) -> i32 {
+    let formation = with_group(g, |gr| gr.formation);
     let kind = if formation != 0 { h.formation_kind(formation) as u32 } else { KEEP_FORMATION };
-    // SAFETY: as above
-    let units = unsafe { units(g) };
+    let units = units(g);
     let mut result = file.write_ulong(kind);
     if result != OK {
         return result;
@@ -1118,12 +995,10 @@ pub unsafe fn save<H: GroupHost, F: PlayerSaveHost + ?Sized>(h: &mut H, g: G, fi
         }
         result = file.write_ulong(h.unit(u).id as u32);
     }
-    // SAFETY: as above
-    if unsafe { head(g) }.mGroupKind != EE_UNITS_GROUP_KIND_SELECTED || result != OK {
+    if with_group(g, |gr| gr.kind) != GroupKind::Selected || result != OK {
         return result;
     }
-    // SAFETY: as above
-    let (player, saved) = unsafe { (head(g).mPlayer as u64, head(g).mSavedGroup as u64) };
+    let (player, saved) = with_group(g, |gr| (gr.player, gr.saved_group));
     let mut index = u32::MAX;
     for i in 0..20 {
         if h.player_group(player, i) == saved {
@@ -1135,34 +1010,27 @@ pub unsafe fn save<H: GroupHost, F: PlayerSaveHost + ?Sized>(h: &mut H, g: G, fi
 
 /// `RepairPointers(major, minor)` (virtual): the loaded ids back to units (its kind's Add; the ids no unit has
 /// dropped); a selection then its saved group from its index (-1: none) and its outlines. 0.
-///
-/// # Safety
-/// `g` is a live group after a [`load`].
-pub unsafe fn repair_pointers<H: GroupHost>(h: &mut H, g: G) -> i32 {
-    // SAFETY: the caller's contract
-    unsafe {
-        let ids: Vec<i32> = data(g).units.iter().map(|&p| p as u32 as i32).collect();
-        data(g).units.clear();
-        for id in ids {
-            let unit = h.world_unit(id as i64);
-            if unit == 0 {
-                continue;
-            }
-            let complex = h.unit(unit).complex;
-            if complex != 0 {
-                add(h, g, complex);
-            }
+pub fn repair_pointers<H: GroupHost>(h: &mut H, g: G) -> i32 {
+    let ids: Vec<i32> = with_group(g, |gr| {
+        let ids = gr.units.iter().map(|&p| p as u32 as i32).collect();
+        gr.units.clear();
+        ids
+    });
+    for id in ids {
+        let unit = h.world_unit(id as i64);
+        if unit == 0 {
+            continue;
         }
-        if head(g).mGroupKind == EE_UNITS_GROUP_KIND_SELECTED {
-            let saved = head(g).mSavedGroup as usize;
-            head(g).mSavedGroup = if saved == usize::MAX {
-                std::ptr::null_mut()
-            } else {
-                let player = head(g).mPlayer as u64;
-                h.player_group(player, saved as u32 as i32 as i64) as G
-            };
-            show_selection_areas(h, g);
+        let complex = h.unit(unit).complex;
+        if complex != 0 {
+            add(h, g, complex);
         }
+    }
+    if with_group(g, |gr| gr.kind) == GroupKind::Selected {
+        let (saved, player) = with_group(g, |gr| (gr.saved_group as usize, gr.player));
+        let resolved = if saved == usize::MAX { 0 } else { h.player_group(player, saved as u32 as i32 as i64) };
+        with_group(g, |gr| gr.saved_group = resolved);
+        show_selection_areas(h, g);
     }
     OK
 }
@@ -1171,69 +1039,63 @@ pub unsafe fn repair_pointers<H: GroupHost>(h: &mut H, g: G) -> i32 {
 /// first went); a selection drops units that are neither valid nor on a tile (but for aircraft and spaceships in a
 /// carrier), follows its found paths and refreshes its outlines; an active group drops invalid and dead units, then
 /// follows its found paths or finishes when left empty.
-///
-/// # Safety
-/// `g` is a live group.
-pub unsafe fn validate<H: GroupHost>(h: &mut H, g: G) {
-    // SAFETY: the caller's contract
-    unsafe {
-        match head(g).mGroupKind {
-            EE_UNITS_GROUP_KIND_SAVED => {
-                let mut first_removed = false;
-                let mut i = 0;
-                while i < len(g) {
-                    let unit = unit_at(g, i);
-                    let u = h.unit(unit);
-                    if u.valid && u.hit_points > 0 && u.player == head(g).mPlayer as u64 {
-                        i += 1;
-                    } else {
-                        remove_unit(h, g, unit);
-                        if i == 0 {
-                            first_removed = true;
-                        }
+pub fn validate<H: GroupHost>(h: &mut H, g: G) {
+    match with_group(g, |gr| gr.kind) {
+        GroupKind::Saved => {
+            let mut first_removed = false;
+            let mut i = 0;
+            while i < len(g) {
+                let unit = unit_at(g, i);
+                let u = h.unit(unit);
+                if u.valid && u.hit_points > 0 && u.player == with_group(g, |gr| gr.player) {
+                    i += 1;
+                } else {
+                    remove_unit(h, g, unit);
+                    if i == 0 {
+                        first_removed = true;
                     }
-                }
-                if first_removed {
-                    let index = head(g).mIndex;
-                    h.post_saved_group(index);
                 }
             }
-            EE_UNITS_GROUP_KIND_SELECTED => {
-                let mut i = 0;
-                while i < len(g) {
-                    let unit = unit_at(g, i);
-                    let u = h.unit(unit);
-                    let carried = (u.category == CATEGORY_AIRPLANE || u.category == CATEGORY_PLANET_SPACESHIP)
-                        && u.container != 0;
-                    if u.valid || u.has_tile || carried {
-                        i += 1;
-                    } else {
-                        remove_unit(h, g, unit);
-                    }
-                }
-                if !data(g).requests.is_empty() {
-                    move_along_found_paths(h, g);
-                }
-                if len(g) > 0 {
-                    show_selection_areas(h, g);
+            if first_removed {
+                let index = with_group(g, |gr| gr.index);
+                h.post_saved_group(index);
+            }
+        }
+        GroupKind::Selected => {
+            let mut i = 0;
+            while i < len(g) {
+                let unit = unit_at(g, i);
+                let u = h.unit(unit);
+                let carried =
+                    (u.category == CATEGORY_AIRPLANE || u.category == CATEGORY_PLANET_SPACESHIP) && u.container != 0;
+                if u.valid || u.has_tile || carried {
+                    i += 1;
+                } else {
+                    remove_unit(h, g, unit);
                 }
             }
-            _ => {
-                let mut i = 0;
-                while i < len(g) {
-                    let unit = unit_at(g, i);
-                    let u = h.unit(unit);
-                    if u.valid && u.hit_points > 0 {
-                        i += 1;
-                    } else {
-                        remove_unit(h, g, unit);
-                    }
+            if !with_group(g, |gr| gr.requests.is_empty()) {
+                move_along_found_paths(h, g);
+            }
+            if len(g) > 0 {
+                show_selection_areas(h, g);
+            }
+        }
+        GroupKind::Active => {
+            let mut i = 0;
+            while i < len(g) {
+                let unit = unit_at(g, i);
+                let u = h.unit(unit);
+                if u.valid && u.hit_points > 0 {
+                    i += 1;
+                } else {
+                    remove_unit(h, g, unit);
                 }
-                if !data(g).requests.is_empty() {
-                    move_along_found_paths(h, g);
-                } else if len(g) == 0 {
-                    finish(h, g);
-                }
+            }
+            if !with_group(g, |gr| gr.requests.is_empty()) {
+                move_along_found_paths(h, g);
+            } else if len(g) == 0 {
+                finish(h, g);
             }
         }
     }
@@ -1243,100 +1105,72 @@ pub unsafe fn validate<H: GroupHost>(h: &mut H, g: G) {
 
 /// `EESavedGroup::Assign(selection)` (`EEGroup::Assign`): the sorted selection's units, the button refreshed, and the
 /// selection's saved group this one.
-///
-/// # Safety
-/// `g` is a live hot-key group, `selection` a live selection.
-pub unsafe fn assign<H: GroupHost>(h: &mut H, g: G, selection: G) {
-    // SAFETY: the caller's contract
-    unsafe {
-        sort_units(h, selection);
-        copy_units(h, g, selection);
-        let index = head(g).mIndex;
-        h.post_saved_group(index);
-        head(selection).mSavedGroup = g;
-    }
+pub fn assign<H: GroupHost>(h: &mut H, g: G, selection: G) {
+    sort_units(h, selection);
+    copy_units(h, g, selection);
+    let index = with_group(g, |gr| gr.index);
+    h.post_saved_group(index);
+    with_group(selection, |gr| gr.saved_group = raw_of(g));
 }
 
 // ---- the selection (EESelectedGroup)
 
 /// `CopySelection(other)`: its units, sort flag and saved group; the time stamped.
-///
-/// # Safety
-/// `g` and `other` are live selections.
-pub unsafe fn copy_selection<H: GroupHost>(h: &mut H, g: G, other: G) {
-    // SAFETY: the caller's contract
-    unsafe {
-        copy_group(h, g, other);
-        head(g).mNeedsSort = head(other).mNeedsSort;
-        head(g).mSavedGroup = head(other).mSavedGroup;
-        head(g).mChangeTime = h.time();
-    }
+pub fn copy_selection<H: GroupHost>(h: &mut H, g: G, other: G) {
+    copy_group(h, g, other);
+    let (needs_sort, saved_group) = with_group(other, |gr| (gr.needs_sort, gr.saved_group));
+    let now = h.time() as i32;
+    with_group(g, |gr| {
+        gr.needs_sort = needs_sort;
+        gr.saved_group = saved_group;
+        gr.change_time = now;
+    });
 }
 
 /// `AddUnit(unit, sort)`: added (marked for sorting when asked); for the current player the user interface told
 /// and the outlines refreshed; the time stamped.
-///
-/// # Safety
-/// `g` is a live selection, `unit` a live complex unit.
-pub unsafe fn add_unit<H: GroupHost>(h: &mut H, g: G, unit: u64, sort: bool) {
-    // SAFETY: the caller's contract
-    unsafe {
-        base_add(h, g, unit);
-        if sort {
-            head(g).mNeedsSort = true;
-        }
-        if head(g).mPlayer as u64 == h.current_player() {
-            h.post_selection();
-            refresh_selection_areas(h, g, unit);
-        }
-        head(g).mChangeTime = h.time();
+pub fn add_unit<H: GroupHost>(h: &mut H, g: G, unit: u64, sort: bool) {
+    base_add(h, g, unit);
+    if sort {
+        with_group(g, |gr| gr.needs_sort = true);
     }
+    if with_group(g, |gr| gr.player) == h.current_player() {
+        h.post_selection();
+        refresh_selection_areas(h, g, unit);
+    }
+    let now = h.time() as i32;
+    with_group(g, |gr| gr.change_time = now);
 }
 
 /// `AddIfAbsent(unit, sort)`: a valid unit not selected yet added; the saved group forgotten.
-///
-/// # Safety
-/// As [`add_unit`].
-pub unsafe fn add_if_absent<H: GroupHost>(h: &mut H, g: G, unit: u64, sort: bool) {
-    // SAFETY: the caller's contract
-    unsafe {
-        if h.unit(unit).valid && !contains(g, unit) {
-            add_unit(h, g, unit, sort);
-            head(g).mSavedGroup = std::ptr::null_mut();
-        }
+pub fn add_if_absent<H: GroupHost>(h: &mut H, g: G, unit: u64, sort: bool) {
+    if h.unit(unit).valid && !contains(g, unit) {
+        add_unit(h, g, unit, sort);
+        with_group(g, |gr| gr.saved_group = 0);
     }
 }
 
 /// `SelectSavedGroup(group, remember)`: the saved group's units; the group remembered when asked; the time stamped.
-///
-/// # Safety
-/// `g` is a live selection, `group` a live group.
-pub unsafe fn select_saved_group<H: GroupHost>(h: &mut H, g: G, group: G, remember: bool) {
-    // SAFETY: the caller's contract
-    unsafe {
-        copy_units(h, g, group);
-        head(g).mSavedGroup = if remember { group } else { std::ptr::null_mut() };
-        head(g).mChangeTime = h.time();
-    }
+pub fn select_saved_group<H: GroupHost>(h: &mut H, g: G, group: G, remember: bool) {
+    copy_units(h, g, group);
+    let now = h.time() as i32;
+    with_group(g, |gr| {
+        gr.saved_group = if remember { raw_of(group) } else { 0 };
+        gr.change_time = now;
+    });
 }
 
 /// `SortUnits()`: sorted by `EESGUnitSorter` (MSVC's `std::sort`) when a change asked for it.
-///
-/// # Safety
-/// `g` is a live selection.
-pub unsafe fn sort_units<H: GroupHost>(h: &mut H, g: G) {
-    // SAFETY: the caller's contract
-    if !unsafe { head(g) }.mNeedsSort {
+pub fn sort_units<H: GroupHost>(h: &mut H, g: G) {
+    if !with_group(g, |gr| gr.needs_sort) {
         return;
     }
-    // SAFETY: as above
-    let mut keyed: Vec<(u64, GroupUnit)> = unsafe { units(g) }.into_iter().map(|u| (u, h.unit(u))).collect();
+    let mut keyed: Vec<(u64, GroupUnit)> = units(g).into_iter().map(|u| (u, h.unit(u))).collect();
     msvc_sort::sort_by(&mut keyed, |a, b| selection_less(&a.1, &b.1));
-    // SAFETY: as above
-    unsafe {
-        data(g).units = keyed.into_iter().map(|(u, _)| u).collect();
-        head(g).mNeedsSort = false;
-    }
+    with_group(g, |gr| {
+        gr.units = keyed.into_iter().map(|(u, _)| u).collect();
+        gr.needs_sort = false;
+    });
 }
 
 /// `EESGUnitSorter::Compare`: same class healthy before wounded (10% or less of the hit points), then by id; else
@@ -1390,18 +1224,14 @@ static AREAS_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBoo
 /// `ShowSelectionAreas()`: for the current player's selection, the area-effect range and continent of every built
 /// building of the type of the selection's first built building (not an airport) with an area effect; else the
 /// outlines cleared (once).
-///
-/// # Safety
-/// `g` is a live group.
-pub unsafe fn show_selection_areas<H: GroupHost>(h: &mut H, g: G) {
+pub fn show_selection_areas<H: GroupHost>(h: &mut H, g: G) {
     use std::sync::atomic::Ordering;
     let player = h.current_player();
     if player == 0 || g as u64 != h.selected_group_of(player) {
         return;
     }
     let mut found = None;
-    // SAFETY: the caller's contract
-    for unit in unsafe { units(g) } {
+    for unit in units(g) {
         let u = h.unit(unit);
         if u.category != CATEGORY_BUILDING || !u.built || u.unit_type == TYPE_AIRPORT {
             continue;
@@ -1447,24 +1277,16 @@ pub unsafe fn show_selection_areas<H: GroupHost>(h: &mut H, g: G) {
 }
 
 /// `RefreshSelectionAreas(unit)`: the outlines refreshed when the unit is a building.
-///
-/// # Safety
-/// `g` is a live group.
-pub unsafe fn refresh_selection_areas<H: GroupHost>(h: &mut H, g: G, unit: u64) {
+pub fn refresh_selection_areas<H: GroupHost>(h: &mut H, g: G, unit: u64) {
     if h.unit(unit).category == CATEGORY_BUILDING {
-        // SAFETY: the caller's contract
-        unsafe { show_selection_areas(h, g) };
+        show_selection_areas(h, g);
     }
 }
 
 /// `GetContinent()`: the continent most units are on (the lowest id on a tie).
-///
-/// # Safety
-/// `g` is a live group.
-pub unsafe fn continent<H: GroupHost>(h: &mut H, g: G) -> u16 {
+pub fn continent<H: GroupHost>(h: &mut H, g: G) -> u16 {
     let mut counts: BTreeMap<u16, u32> = BTreeMap::new();
-    // SAFETY: the caller's contract
-    for unit in unsafe { units(g) } {
+    for unit in units(g) {
         *counts.entry(h.continent_of(unit)).or_insert(0) += 1;
     }
     let mut best: Option<(u16, u32)> = None;
@@ -1479,29 +1301,23 @@ pub unsafe fn continent<H: GroupHost>(h: &mut H, g: G) -> u16 {
 // ---- the active group (EEActiveGroup)
 
 /// `EEComplexUnit::SetActiveGroup(group)`: the unit's group reference moves to `group`.
-///
-/// # Safety
-/// `unit` is a live complex unit, `group` a live group.
-pub unsafe fn unit_set_active_group<H: GroupHost>(h: &mut H, unit: u64, group: G) {
+pub fn unit_set_active_group<H: GroupHost>(h: &mut H, unit: u64, group: G) {
     let old = h.unit(unit).active_group;
     if old == group as u64 {
         return;
     }
     if old != 0 {
-        // SAFETY: the unit's live group
-        unsafe { dereference(h, old as G) };
+        dereference(h, old as G);
     }
     h.set_active_group_member(unit, group as u64);
-    // SAFETY: the caller's contract
-    unsafe { reference(group) };
+    reference(group);
 }
 
 /// `EEPlayer::GetActiveGroupOf(unit)`: the running group holding the unit (from the last), else the pending one.
 pub fn active_group_of<H: GroupHost>(h: &mut H, player: u64, unit: u64) -> u64 {
     for list in 0..2 {
         for g in h.player_groups(player, list).into_iter().rev() {
-            // SAFETY: the player's live groups
-            if g != 0 && unsafe { contains(g as G, unit) } {
+            if g != 0 && contains(g as G, unit) {
                 return g;
             }
         }
@@ -1511,121 +1327,95 @@ pub fn active_group_of<H: GroupHost>(h: &mut H, player: u64, unit: u64) -> u64 {
 
 /// `AddMember(unit, remove_old)`: a living unit (not a naval mine) joins, first leaving its old active group when
 /// asked; the speeds recomputed.
-///
-/// # Safety
-/// `g` is a live active group, `unit` a live complex unit.
-pub unsafe fn add_member<H: GroupHost>(h: &mut H, g: G, unit: u64, remove_old: bool) {
+pub fn add_member<H: GroupHost>(h: &mut H, g: G, unit: u64, remove_old: bool) {
     let u = h.unit(unit);
     if u.hit_points <= 0 || u.class == 0 || u.unit_type == TYPE_NAVAL_MINE {
         return;
     }
-    // SAFETY: the caller's contract
-    unsafe {
-        if remove_old {
-            let old = active_group_of(h, u.player, unit);
-            if old != 0 {
-                remove_unit(h, old as G, unit);
-            }
+    if remove_old {
+        let old = active_group_of(h, u.player, unit);
+        if old != 0 {
+            remove_unit(h, old as G, unit);
         }
-        unit_set_active_group(h, unit, g);
-        base_add(h, g, unit);
     }
+    unit_set_active_group(h, unit, g);
+    base_add(h, g, unit);
     h.compute_values(g as u64);
 }
 
 /// `ClearGoal()`.
-///
-/// # Safety
-/// `g` is a live active group.
-pub unsafe fn clear_goal<H: GroupHost>(h: &mut H, g: G) {
-    // SAFETY: the caller's contract
-    let goal = unsafe { head(g) }.mGoal as u64;
+pub fn clear_goal<H: GroupHost>(h: &mut H, g: G) {
+    let goal = with_group(g, |gr| gr.goal);
     if goal != 0 {
         h.delete_goal(goal);
     }
-    // SAFETY: as above
-    unsafe { head(g) }.mGoal = std::ptr::null_mut();
+    with_group(g, |gr| gr.goal = 0);
 }
 
 /// `SetGoal(goal, queued)`: the group moves together for a location goal asking for it.
-///
-/// # Safety
-/// `g` is a live active group, `goal` a live goal.
-pub unsafe fn set_goal<H: GroupHost>(h: &mut H, g: G, goal: u64, queued: bool) {
+pub fn set_goal<H: GroupHost>(h: &mut H, g: G, goal: u64, queued: bool) {
     let together = h.goal_moves_together(goal);
-    // SAFETY: the caller's contract
-    let hd = unsafe { head(g) };
-    hd.mGoal = goal as usize as *mut c_void;
-    hd.mFields.mIsQueued = queued;
-    hd.mFields.mMovesTogether = together;
+    with_group(g, |gr| {
+        gr.goal = goal;
+        gr.fields.mIsQueued = queued;
+        gr.fields.mMovesTogether = together;
+    });
 }
 
 /// `Finish()`: the goal dropped, the group (referenced) into the player's finished groups.
-///
-/// # Safety
-/// `g` is a live active group.
-pub unsafe fn finish<H: GroupHost>(h: &mut H, g: G) {
-    // SAFETY: the caller's contract
-    unsafe {
-        clear_goal(h, g);
-        let player = head(g).mPlayer as u64;
-        h.player_groups_push(player, 2, g as u64);
-        reference(g);
-        head(g).mFields.mIsFinished = true;
-    }
+pub fn finish<H: GroupHost>(h: &mut H, g: G) {
+    clear_goal(h, g);
+    let player = with_group(g, |gr| gr.player);
+    h.player_groups_push(player, 2, g as u64);
+    reference(g);
+    with_group(g, |gr| gr.fields.mIsFinished = true);
 }
 
 /// `Fill(selection, sort, slot)`: emptied, idle, the selection's formation; the selection's valid living units of the
 /// formation slot taken in its order (sorted first for sort 0), each out of its old active group; the speeds; for
 /// sort 1 sorted slowest first.
-///
-/// # Safety
-/// `g` is a live active group, `selection` a live selection.
-pub unsafe fn fill<H: GroupHost>(h: &mut H, g: G, selection: G, sort: i64, slot: i64) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let count = len(selection);
-        clear_goal(h, g);
-        data(g).u48.clear();
-        data(g).u58.clear();
-        clear(h, g);
-        head(g).mFields.mAction = ACTION_IDLE;
-        head(g).mGoal = std::ptr::null_mut();
-        let formation = head(selection).mFormation as u64;
-        set_formation(h, g, formation);
-        if sort == 0 {
-            sort_units(h, selection);
+pub fn fill<H: GroupHost>(h: &mut H, g: G, selection: G, sort: i64, slot: i64) {
+    let count = len(selection);
+    clear_goal(h, g);
+    with_group(g, |gr| {
+        gr.u48.clear();
+        gr.u58.clear();
+    });
+    clear(h, g);
+    with_group(g, |gr| {
+        gr.fields.mAction = ACTION_IDLE;
+        gr.goal = 0;
+    });
+    let formation = with_group(selection, |gr| gr.formation);
+    set_formation(h, g, formation);
+    if sort == 0 {
+        sort_units(h, selection);
+    }
+    let from = units(selection);
+    let ids: Vec<u32> = from[..count.min(from.len())].iter().map(|&u| h.unit(u).id).collect();
+    let player = with_group(selection, |gr| gr.player);
+    let taken = h.fill_members(player, &ids, slot);
+    for k in taken {
+        let unit = unit_at(selection, k as usize);
+        let old = h.unit(unit).active_group;
+        if old != 0 {
+            remove_unit(h, old as G, unit);
         }
-        let from = units(selection);
-        let ids: Vec<u32> = from[..count.min(from.len())].iter().map(|&u| h.unit(u).id).collect();
-        let player = head(selection).mPlayer as u64;
-        let taken = h.fill_members(player, &ids, slot);
-        for k in taken {
-            let unit = unit_at(selection, k as usize);
-            let old = h.unit(unit).active_group;
-            if old != 0 {
-                remove_unit(h, old as G, unit);
-            }
-            unit_set_active_group(h, unit, g);
-            add(h, g, unit);
-        }
-        h.compute_values(g as u64);
-        if sort == 1 {
-            let mut keyed: Vec<(u64, GroupUnit)> = units(g).into_iter().map(|u| (u, h.unit(u))).collect();
-            msvc_sort::sort_by(&mut keyed, |a, b| velocity_less(&a.1, &b.1));
-            data(g).units = keyed.into_iter().map(|(u, _)| u).collect();
-        }
+        unit_set_active_group(h, unit, g);
+        add(h, g, unit);
+    }
+    h.compute_values(g as u64);
+    if sort == 1 {
+        let mut keyed: Vec<(u64, GroupUnit)> = units(g).into_iter().map(|u| (u, h.unit(u))).collect();
+        msvc_sort::sort_by(&mut keyed, |a, b| velocity_less(&a.1, &b.1));
+        with_group(g, |gr| gr.units = keyed.into_iter().map(|(u, _)| u).collect());
     }
 }
 
 /// `RequestPaths(units)`: a path to the goal's tile for each cluster of the units (from its first unit's tile, the
 /// last cluster first); whether there was a cluster.
-///
-/// # Safety
-/// `g` is a live active group with a goal.
-pub unsafe fn request_paths<H: GroupHost>(h: &mut H, g: G, units: &[u64]) -> bool {
-    // SAFETY: the caller's contract
-    let goal = unsafe { head(g) }.mGoal as u64;
+pub fn request_paths<H: GroupHost>(h: &mut H, g: G, units: &[u64]) -> bool {
+    let goal = with_group(g, |gr| gr.goal);
     let location = h.goal_location(goal);
     let to = (um_floor(location[0]) as i64, um_floor(location[1]) as i64);
     if units.is_empty() {
@@ -1634,52 +1424,35 @@ pub unsafe fn request_paths<H: GroupHost>(h: &mut H, g: G, units: &[u64]) -> boo
     let clusters = make_clusters(h, units, 10, true);
     for c in clusters.iter().rev() {
         let first = h.unit(c.units[0]);
-        // SAFETY: as above
-        unsafe { request_path(h, g, (first.tile_x, first.tile_y), to, c) };
+        request_path(h, g, (first.tile_x, first.tile_y), to, c);
     }
     !clusters.is_empty()
 }
 
 /// `RequestAllPaths()`.
-///
-/// # Safety
-/// As [`request_paths`].
-pub unsafe fn request_all_paths<H: GroupHost>(h: &mut H, g: G) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let units = units(g);
-        request_paths(h, g, &units);
-    }
+pub fn request_all_paths<H: GroupHost>(h: &mut H, g: G) {
+    let units = units(g);
+    request_paths(h, g, &units);
 }
 
 /// `KeepNonCitizens()` (0), `KeepGroundAttackers()` (1), `KeepCitizens()` (2): the units failing the store's test
 /// removed.
-///
-/// # Safety
-/// `g` is a live active group.
-pub unsafe fn keep<H: GroupHost>(h: &mut H, g: G, test: u32) {
+pub fn keep<H: GroupHost>(h: &mut H, g: G, test: u32) {
     let mut i = 0;
-    // SAFETY: the caller's contract
-    unsafe {
-        while i < len(g) {
-            let unit = unit_at(g, i);
-            let id = h.unit(unit).id;
-            if h.keeps(test, id) {
-                i += 1;
-            } else {
-                remove_unit(h, g, unit);
-            }
+    while i < len(g) {
+        let unit = unit_at(g, i);
+        let id = h.unit(unit).id;
+        if h.keeps(test, id) {
+            i += 1;
+        } else {
+            remove_unit(h, g, unit);
         }
     }
 }
 
 /// `ResetUnitsPaths()`: every unit's build targets cleared.
-///
-/// # Safety
-/// `g` is a live group.
-pub unsafe fn reset_units_paths<H: GroupHost>(h: &mut H, g: G) {
-    // SAFETY: the caller's contract
-    for unit in unsafe { units(g) } {
+pub fn reset_units_paths<H: GroupHost>(h: &mut H, g: G) {
+    for unit in units(g) {
         if unit != 0 {
             h.clear_build_targets(unit);
         }
@@ -1687,50 +1460,37 @@ pub unsafe fn reset_units_paths<H: GroupHost>(h: &mut H, g: G) {
 }
 
 /// `TellGroup(unit, location)`: the unit's reserved destination.
-///
-/// # Safety
-/// `g` is a live active group.
-pub unsafe fn tell_group<H: GroupHost>(h: &mut H, g: G, unit: u64, location: [f32; 3]) {
+pub fn tell_group<H: GroupHost>(h: &mut H, g: G, unit: u64, location: [f32; 3]) {
     let id = h.unit(unit).id;
-    // SAFETY: the caller's contract
-    unsafe { data(g) }.destinations.insert(id, location);
+    with_group(g, |gr| {
+        gr.destinations.insert(id, location);
+    });
 }
 
 /// The reserved destinations in id order (`mDestinations`).
-///
-/// # Safety
-/// `g` is a live active group.
-pub unsafe fn destinations(g: G) -> Vec<(u32, [f32; 3])> {
-    // SAFETY: the caller's contract
-    unsafe { data(g) }.destinations.iter().map(|(&k, &p)| (k, p)).collect()
+pub fn destinations(g: G) -> Vec<(u32, [f32; 3])> {
+    with_group(g, |gr| gr.destinations.iter().map(|(&k, &p)| (k, p)).collect())
 }
 
 /// A path request's resolution after a load (`EEAwaitAutoPathRequest`'s attach): the rebuilt request takes the
 /// loaded copy's place, else the group request is dropped; the group's reference released.
-///
-/// # Safety
-/// `g` is a live group (referenced for the wait); `request` 0 or a request with one reference, the caller's.
-pub unsafe fn path_resolved<H: GroupHost>(h: &mut H, g: G, key: i64, request: u64) {
+pub fn path_resolved<H: GroupHost>(h: &mut H, g: G, key: i64, request: u64) {
     let mut request = request;
-    // SAFETY: the caller's contract
-    let old = unsafe { data(g) }.requests.get(&key).map(|r| r.path);
+    let old = with_group(g, |gr| gr.requests.get(&key).map(|r| r.path));
     if let Some(path) = old {
         if request != 0 {
             h.path_dereference(path);
-            // SAFETY: as above
-            unsafe { data(g) }.requests.get_mut(&key).expect("the request").path = request;
+            with_group(g, |gr| gr.requests.get_mut(&key).expect("the request").path = request);
             request = 0;
         } else {
-            // SAFETY: as above
-            let r = unsafe { data(g) }.requests.remove(&key).expect("the request");
+            let r = with_group(g, |gr| gr.requests.remove(&key).expect("the request"));
             release_request(h, r);
         }
     }
     if request != 0 {
         h.path_dereference(request);
     }
-    // SAFETY: as above
-    unsafe { dereference(h, g) };
+    dereference(h, g);
 }
 
 // ---- the active groups in a saved game (save 0.279, EESaveHasActiveGroups)
@@ -1792,29 +1552,6 @@ pub trait SavedPaths {
     fn load_path(&mut self) -> (i32, u64);
 }
 
-/// The group's values in their order (`mSpeed` .. `mCapFactor`).
-fn values_of(f: &EeUnitsActiveGroupFields) -> [f32; 17] {
-    [
-        f.mSpeed,
-        f.mMaxSpeed,
-        f.mMinSpeed,
-        f.mAcceleration,
-        f.mMaxAcceleration,
-        f.mMinAcceleration,
-        f.mTurnSpeed,
-        f.mMaxTurnSpeed,
-        f.mMinTurnSpeed,
-        f.mTurnAcceleration,
-        f.mMaxTurnAcceleration,
-        f.mMinTurnAcceleration,
-        f.mInverseSpeed,
-        f.mInverseAcceleration,
-        f.mInverseTurnSpeed,
-        f.mInverseTurnAcceleration,
-        f.mCapFactor,
-    ]
-}
-
 fn write_point<F: PlayerSaveHost + ?Sized>(file: &mut F, p: &[f32; 3]) {
     for &v in p {
         file.write_float(v);
@@ -1833,73 +1570,67 @@ fn read_point<F: PlayerSaveHost + ?Sized>(file: &mut F, p: &mut [f32; 3]) -> i32
 }
 
 /// One active group into the saved game (`EESaveActiveGroup`; every write's error ignored, as the original).
-///
-/// # Safety
-/// `g` is a live active group.
-pub unsafe fn save_active<H: GroupHost, F: PlayerSaveHost + SavedPaths + ?Sized>(h: &mut H, g: G, file: &mut F) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let units = units(g);
-        file.write_ulong(units.len() as u32);
-        for &u in &units {
-            let info = h.unit(u);
-            file.write_long(info.id as i32);
-            file.write_bool(info.active_group == g as u64);
-        }
-        let formation = head(g).mFormation as u64;
-        file.write_ulong(if formation != 0 { h.formation_kind(formation) as u32 } else { KEEP_FORMATION });
-        if formation != 0 {
-            let s = h.formation_state(formation);
-            for &v in &s.orientation {
-                file.write_float(v);
-            }
-            write_point(file, &s.center);
-            file.write_float(s.heading);
-            file.write_bool(s.b5c);
-        }
-        let counts = type_counts(g);
-        file.write_ulong(counts.len() as u32);
-        for (k, v) in counts {
-            file.write_long(k as i32);
-            file.write_long(v as i32);
-        }
-        file.write_long(head(g).mKindFlags);
-        file.write_long(head(g).mFields.mAction);
-        let destinations = destinations(g);
-        file.write_ulong(destinations.len() as u32);
-        for (id, p) in &destinations {
-            file.write_ulong(*id as u32);
-            write_point(file, p);
-        }
-        for list in [data(g).u48.clone(), data(g).u58.clone()] {
-            file.write_ulong(list.len() as u32);
-            for p in &list {
-                write_point(file, p);
-            }
-        }
-        let f = head(g).mFields;
-        for v in values_of(&f) {
+pub fn save_active<H: GroupHost, F: PlayerSaveHost + SavedPaths + ?Sized>(h: &mut H, g: G, file: &mut F) {
+    let units = units(g);
+    file.write_ulong(units.len() as u32);
+    for &u in &units {
+        let info = h.unit(u);
+        file.write_long(info.id as i32);
+        file.write_bool(info.active_group == g as u64);
+    }
+    let formation = with_group(g, |gr| gr.formation);
+    file.write_ulong(if formation != 0 { h.formation_kind(formation) as u32 } else { KEEP_FORMATION });
+    if formation != 0 {
+        let s = h.formation_state(formation);
+        for &v in &s.orientation {
             file.write_float(v);
         }
-        file.write_bool(f.mIsFinished);
-        file.write_bool(f.mIsQueued);
-        file.write_bool(f.mMovesTogether);
-        file.write_bool(f.mIsSpecialAttack);
-        let requests: Vec<(i64, PathRequest)> = requests(g).into_iter().filter(|(_, r)| r.path != 0).collect();
-        file.write_ulong(requests.len() as u32);
-        for (key, r) in &requests {
-            file.write_long(*key as i32);
-            file.write_ulong(r.unit_ids.len() as u32);
-            for &id in &r.unit_ids {
-                file.write_long(id);
-            }
-            file.write_long(r.flags_player);
-            for &b in &r.flags {
-                file.write_bool(b != 0);
-            }
-            file.write_long(r.l30);
-            file.save_path(r.path);
+        write_point(file, &s.center);
+        file.write_float(s.heading);
+        file.write_bool(s.b5c);
+    }
+    let counts = type_counts(g);
+    file.write_ulong(counts.len() as u32);
+    for (k, v) in counts {
+        file.write_long(k as i32);
+        file.write_long(v as i32);
+    }
+    let (kind_flags, f, u48, u58) = with_group(g, |gr| (gr.kind_flags, gr.fields, gr.u48.clone(), gr.u58.clone()));
+    file.write_long(kind_flags);
+    file.write_long(f.mAction);
+    let destinations = destinations(g);
+    file.write_ulong(destinations.len() as u32);
+    for (id, p) in &destinations {
+        file.write_ulong(*id);
+        write_point(file, p);
+    }
+    for list in [u48, u58] {
+        file.write_ulong(list.len() as u32);
+        for p in &list {
+            write_point(file, p);
         }
+    }
+    for v in f.values() {
+        file.write_float(v);
+    }
+    file.write_bool(f.mIsFinished);
+    file.write_bool(f.mIsQueued);
+    file.write_bool(f.mMovesTogether);
+    file.write_bool(f.mIsSpecialAttack);
+    let requests: Vec<(i64, PathRequest)> = requests(g).into_iter().filter(|(_, r)| r.path != 0).collect();
+    file.write_ulong(requests.len() as u32);
+    for (key, r) in &requests {
+        file.write_long(*key as i32);
+        file.write_ulong(r.unit_ids.len() as u32);
+        for &id in &r.unit_ids {
+            file.write_long(id);
+        }
+        file.write_long(r.flags_player);
+        for &b in &r.flags {
+            file.write_bool(b != 0);
+        }
+        file.write_long(r.l30);
+        file.save_path(r.path);
     }
 }
 
@@ -2057,62 +1788,62 @@ pub trait PathWaits {
 /// graph search.
 pub fn restore_active<H: GroupHost + PathWaits>(h: &mut H, player: u64, s: &mut SavedGroup) -> G {
     let g = new(h, EE_UNITS_GROUP_KIND_ACTIVE, player, 0);
-    // SAFETY: the new group
-    unsafe {
-        for &(id, member) in &s.units {
-            let unit = h.world_unit(id as i64);
-            if unit == 0 || !h.is_complex(unit) {
-                continue;
-            }
-            base_add(h, g, unit);
-            if member {
-                unit_set_active_group(h, unit, g);
-            }
+    for &(id, member) in &s.units {
+        let unit = h.world_unit(id as i64);
+        if unit == 0 || !h.is_complex(unit) {
+            continue;
         }
-        let formation = if s.formation_kind != KEEP_FORMATION { h.formation_new(s.formation_kind as i64) } else { 0 };
-        if formation != 0 {
-            h.set_formation_state(formation, &s.formation);
+        base_add(h, g, unit);
+        if member {
+            unit_set_active_group(h, unit, g);
         }
-        let old = head(g).mFormation as u64;
-        if old != 0 {
-            h.formation_dereference(old);
-        }
-        head(g).mFormation = formation as usize as *mut c_void;
-        data(g).type_counts = s.type_counts.iter().map(|&(k, v)| (k as i64, v as i64)).collect();
-        head(g).mKindFlags = s.kind_flags;
-        head(g).mFields.mAction = s.action;
+    }
+    let formation = if s.formation_kind != KEEP_FORMATION { h.formation_new(s.formation_kind as i64) } else { 0 };
+    if formation != 0 {
+        h.set_formation_state(formation, &s.formation);
+    }
+    let old = with_group(g, |gr| gr.formation);
+    if old != 0 {
+        h.formation_dereference(old);
+    }
+    with_group(g, |gr| {
+        gr.formation = formation;
+        gr.type_counts = s.type_counts.iter().map(|&(k, v)| (k as i64, v as i64)).collect();
+        gr.kind_flags = s.kind_flags as i32;
+        gr.fields.mAction = s.action;
         for &(id, p) in &s.destinations {
-            data(g).destinations.insert(id, p);
+            gr.destinations.insert(id, p);
         }
-        data(g).u48 = s.u48.clone();
-        data(g).u58 = s.u58.clone();
-        let f = &mut head(g).mFields;
-        f.set_values(&s.values);
-        f.mIsFinished = s.flags[0];
-        f.mIsQueued = s.flags[1];
-        f.mMovesTogether = s.flags[2];
-        f.mIsSpecialAttack = s.flags[3];
-        for r in &mut s.requests {
-            let path = std::mem::take(&mut r.request);
-            if path != 0 {
-                h.path_reference(path);
-            }
-            let mut flags = [0u8; 17];
-            for (k, &b) in r.flags.iter().enumerate() {
-                flags[k] = u8::from(b);
-            }
-            let request =
-                PathRequest { path, unit_ids: r.unit_ids.clone(), flags_player: r.flags_player, flags, l30: r.l30 };
-            h.path_dereference(path);
-            let key = r.key as i64;
-            data(g).requests.insert(key, request);
-            if h.path_done(path) {
-                continue;
-            }
-            reference(g);
-            let id = h.path_id(path);
-            h.await_path(id, g, key);
+        gr.u48 = s.u48.clone();
+        gr.u58 = s.u58.clone();
+        gr.fields.set_values(&s.values);
+        gr.fields.mIsFinished = s.flags[0];
+        gr.fields.mIsQueued = s.flags[1];
+        gr.fields.mMovesTogether = s.flags[2];
+        gr.fields.mIsSpecialAttack = s.flags[3];
+    });
+    for r in &mut s.requests {
+        let path = std::mem::take(&mut r.request);
+        if path != 0 {
+            h.path_reference(path);
         }
+        let mut flags = [0u8; 17];
+        for (k, &b) in r.flags.iter().enumerate() {
+            flags[k] = u8::from(b);
+        }
+        let request =
+            PathRequest { path, unit_ids: r.unit_ids.clone(), flags_player: r.flags_player, flags, l30: r.l30 };
+        h.path_dereference(path);
+        let key = r.key as i64;
+        with_group(g, |gr| {
+            gr.requests.insert(key, request);
+        });
+        if h.path_done(path) {
+            continue;
+        }
+        reference(g);
+        let id = h.path_id(path);
+        h.await_path(id, g, key);
     }
     g
 }
@@ -2126,16 +1857,14 @@ pub fn save_all<H: GroupHost, F: PlayerSaveHost + SavedPaths + ?Sized>(h: &mut H
             let groups: Vec<u64> = if player != 0 {
                 h.player_groups(player, list)
                     .into_iter()
-                    // SAFETY: the player's live groups
-                    .filter(|&g| g != 0 && unsafe { head(g as G) }.mGroupKind == EE_UNITS_GROUP_KIND_ACTIVE)
+                    .filter(|&g| g != 0 && kind_of(g) == EE_UNITS_GROUP_KIND_ACTIVE)
                     .collect()
             } else {
                 Vec::new()
             };
             file.write_ulong(groups.len() as u32);
             for g in groups {
-                // SAFETY: as above
-                unsafe { save_active(h, g as G, file) };
+                save_active(h, g as G, file);
             }
         }
     }
@@ -2194,11 +1923,8 @@ pub fn restore_all<H: GroupHost + PathWaits>(h: &mut H, lists: &mut [Vec<SavedGr
 /// The player's running groups emptied and released, the list cleared (`~EEPlayer`, `Reset`, `Clear`).
 pub fn release_running<H: GroupHost>(h: &mut H, player: u64) {
     for g in h.player_groups(player, 0) {
-        // SAFETY: the player's live groups
-        unsafe {
-            clear(h, g as G);
-            dereference(h, g as G);
-        }
+        clear(h, g as G);
+        dereference(h, g as G);
     }
     h.player_groups_clear(player, 0);
 }
@@ -2210,23 +1936,18 @@ pub fn release_others<H: GroupHost>(h: &mut H, player: u64) {
     groups.push(h.player_selection(player, 1));
     groups.extend((0..20).map(|i| h.player_group(player, i)));
     for g in groups {
-        // SAFETY: the player's live groups
-        unsafe {
-            clear(h, g as G);
-            dereference(h, g as G);
-        }
+        clear(h, g as G);
+        dereference(h, g as G);
     }
 }
 
 /// `Reset`'s and `Clear`'s: the active selection and the 20 hot-key groups emptied.
 pub fn clear_selections<H: GroupHost>(h: &mut H, player: u64) {
     let active = h.player_selection(player, 0);
-    // SAFETY: the player's live groups
-    unsafe { clear(h, active as G) };
+    clear(h, active as G);
     for i in 0..20 {
         let g = h.player_group(player, i);
-        // SAFETY: as above
-        unsafe { clear(h, g as G) };
+        clear(h, g as G);
     }
 }
 
@@ -2234,21 +1955,15 @@ pub fn clear_selections<H: GroupHost>(h: &mut H, player: u64) {
 /// emptied, released, and released again out of the running groups it is in; the finished list cleared.
 pub fn removals_done<H: GroupHost>(h: &mut H, player: u64) {
     for g in h.player_groups(player, 0) {
-        // SAFETY: the player's live groups
-        if unsafe { len(g as G) } == 0 && !h.player_groups(player, 2).contains(&g) {
-            // SAFETY: as above (the running groups are active groups)
-            unsafe { finish(h, g as G) };
+        if len(g as G) == 0 && !h.player_groups(player, 2).contains(&g) {
+            finish(h, g as G);
         }
     }
     for g in h.player_groups(player, 2) {
-        // SAFETY: as above
-        unsafe {
-            clear(h, g as G);
-            dereference(h, g as G);
-        }
+        clear(h, g as G);
+        dereference(h, g as G);
         if h.player_groups(player, 0).contains(&g) {
-            // SAFETY: as above (the running list's reference)
-            unsafe { dereference(h, g as G) };
+            dereference(h, g as G);
             h.player_groups_erase(player, 0, g);
         }
     }
@@ -2262,8 +1977,7 @@ pub fn validate_player<H: GroupHost>(h: &mut H, player: u64) {
     groups.extend((0..20).map(|i| h.player_group(player, i)));
     groups.extend(h.player_groups(player, 0));
     for g in groups {
-        // SAFETY: the player's live groups
-        unsafe { validate(h, g as G) };
+        validate(h, g as G);
     }
 }
 
@@ -2375,29 +2089,12 @@ pub unsafe fn ee_units_player_groups_do(p: *mut EeUnitsPlayerGroups, op: u32) {
 
 /// The test groups the other crates' tests read (`GroupView`): a plain group of `units`, owning no references.
 pub fn detached(units: &[u64]) -> G {
-    let alloc = Box::new(Alloc {
-        head: EeUnitsGroup {
-            mPlayer: std::ptr::null_mut(),
-            mFormation: std::ptr::null_mut(),
-            mKindFlags: 0,
-            mSavedGroup: std::ptr::null_mut(),
-            mChangeTime: 0,
-            mNeedsSort: false,
-            mGroupKind: EE_UNITS_GROUP_KIND_SAVED,
-            mIndex: 0,
-            mGoal: std::ptr::null_mut(),
-            mFields: EeUnitsActiveGroupFields::default(),
-        },
-        data: GroupData { references: 1, units: units.to_vec(), ..Default::default() },
-    });
-    Box::into_raw(alloc) as G
+    with_groups(|gs| {
+        gs.alloc(Group { kind: GroupKind::Saved, references: 1, units: units.to_vec(), ..Group::default() }).to_raw()
+    }) as usize as G
 }
 
 /// Frees a [`detached`] group.
-///
-/// # Safety
-/// `g` came from [`detached`] and is not used afterwards.
-pub unsafe fn free_detached(g: G) {
-    // SAFETY: the caller's contract
-    drop(unsafe { Box::from_raw(g as *mut Alloc) });
+pub fn free_detached(g: G) {
+    with_groups(|gs| gs.remove_raw(raw_of(g)));
 }

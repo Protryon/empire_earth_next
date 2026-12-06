@@ -1311,7 +1311,7 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
                 0
             }
             EE_UNITS_CU_GOAL_CLONE => {
-                let b1c = (*(a as usize as *const crate::units::goal_obj::EeUnitsGoalBase)).b1c;
+                let b1c = crate::units::goal_obj::goal_b1c(a);
                 goal_call(rg::EE_UNITS_GOAL_CLONE, a, 0, u64::from(b1c))
             }
             EE_UNITS_CU_GOAL_SET_QUEUE_OWNER => {
@@ -1423,8 +1423,7 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
                 0
             }
             EE_UNITS_CU_DUMP_GROUP => {
-                let group = (*cx(unit)).mActiveGroup as usize as *const crate::units::group_obj::EeUnitsGroup;
-                let action = (*group).mFields.mAction;
+                let action = crate::units::group_obj::fields_of((*cx(unit)).mActiveGroup as usize as u64).mAction;
                 let text = format!("OUT OF SYNCH DUMP:  This unit has an active group with an action of {action}\n");
                 crate::units::cu_fwd_view::put(a, &text)
             }

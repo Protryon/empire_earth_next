@@ -405,7 +405,6 @@ impl OpHost<'_> {
 
 /// A unit's fields the build/repair goal reads (`EE_UNITS_GOAL_HOST_BUILD_UNIT`; the complex unit's own only for
 /// a complex unit).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsBuildUnit {
     /// `mComplexUnit`, `mUnitClass`, `mPlayer`; the first of the complex unit's linked parts (`mPreviousPart`
@@ -788,10 +787,10 @@ impl PatrolHost for OpHost<'_> {
         pg::game_previous(group, unit)
     }
     fn group_count(&mut self, group: u64) -> u32 {
-        unsafe { pg::group_ref(group) }.points().len() as u32
+        pg::group_points_len(group) as u32
     }
     fn group_id(&mut self, group: u64) -> u32 {
-        unsafe { pg::group_ref(group) }.id()
+        pg::group_id(group)
     }
     fn group_nearest(&mut self, group: u64, x: i64, y: i64) -> u64 {
         unsafe { pg::ee_units_pg_nearest(pg_of(group), x as i32, y as i32) as usize as u64 }
@@ -800,10 +799,10 @@ impl PatrolHost for OpHost<'_> {
         self.op(EE_UNITS_GOAL_HOST_PLAYER_GROUP, unit, u64::from(id)) as u64
     }
     fn group_points(&mut self, group: u64) -> u32 {
-        unsafe { pg::group_ref(group) }.points().len() as u32
+        pg::group_points_len(group) as u32
     }
     fn group_point(&mut self, group: u64, index: u32) -> u64 {
-        unsafe { pg::group_ref(group) }.points().get(index as usize).copied().unwrap_or(0)
+        pg::group_point_at(group, index as usize)
     }
 }
 

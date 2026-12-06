@@ -1004,8 +1004,7 @@ mod imp {
 
     /// `EEGatherGoalCast(goal)`: the goal when it is a gather goal (`kGoalGather`), else 0.
     pub(crate) fn pw_gather_goal(goal: P) -> P {
-        // SAFETY: a live goal's base record (EEUnitGoal's first base)
-        if goal != 0 && unsafe { (*(goal as *const ee_sim::units::goal_obj::EeUnitsGoalBase)).kind } == 6 {
+        if goal != 0 && ee_sim::units::goal_obj::goal_kind_at(goal) == 6 {
             goal
         } else {
             0
@@ -2452,17 +2451,12 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn cx_max_velocity_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
-            {
-                let group = rec::cx(p).mActiveGroup as *const ee_sim::units::group_obj::EeUnitsGroup;
-                f64::from(if !group.is_null() && (*group).mFields.mMovesTogether {
-                    (*group).mFields.mSpeed
-                } else {
-                    rec::stats(rec::un(p).mStats as P).mMaxVelocity
-                })
-            }
-        }
+        let group = rec::cx(p).mActiveGroup as usize as u64;
+        let gf = (group != 0).then(|| ee_sim::units::group_obj::fields_of(group));
+        f64::from(match gf {
+            Some(gf) if gf.mMovesTogether => gf.mSpeed,
+            _ => rec::stats(rec::un(p).mStats as P).mMaxVelocity,
+        })
     }
 
     /// `UcHeightAt`.

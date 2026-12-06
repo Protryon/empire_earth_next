@@ -8,10 +8,8 @@
 //! The group and the point are reference-counted C++ objects held by handle (their addresses); between `Load` and
 //! `RepairPointers` they are the saved ids, as the original kept them in its pointer fields.
 
-use std::collections::BTreeMap;
-use std::sync::Mutex;
-
 use crate::units::rust_goal::{hex8, EeUnitsGoalIo, GoalHost, Held};
+use crate::world::goal::{with_goals, GoalKind};
 
 /// `kActionGetNextPatrolPoint`, `kActionPrepareToMove`
 const ACTION_GET_NEXT_PATROL_POINT: i64 = 8020;
@@ -19,37 +17,21 @@ const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 
 /// One patrol goal's state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Patrol {
+pub struct Patrol {
     group: Held,
     target: Held,
     forward: bool,
 }
 
-/// The patrol goals by object.
-#[derive(Default)]
-pub struct Patrols {
-    goals: BTreeMap<u64, Patrol>,
-}
-
-pub static PATROLS: Mutex<Patrols> = Mutex::new(Patrols { goals: BTreeMap::new() });
-
-fn with_patrols<R>(f: impl FnOnce(&mut Patrols) -> R) -> R {
-    let mut guard = PATROLS.lock().unwrap_or_else(|e| e.into_inner());
-    f(&mut guard)
-}
-
 fn get(goal: u64) -> Patrol {
-    with_patrols(|p| p.goals.get(&goal).copied()).unwrap_or(Patrol {
-        group: Held::None,
-        target: Held::None,
-        forward: true,
+    with_goals(|goals| match goals.kind_state(goal) {
+        Some(GoalKind::Patrol(p)) => *p,
+        _ => Patrol { group: Held::None, target: Held::None, forward: true },
     })
 }
 
 fn put(goal: u64, state: Patrol) {
-    with_patrols(|p| {
-        p.goals.insert(goal, state);
-    });
+    with_goals(|goals| goals.set_kind_state(goal, GoalKind::Patrol(state)));
 }
 
 /// The patrol group's calls (the FFI adapter; the tests' mock).
@@ -88,7 +70,7 @@ pub fn create(goal: u64, group: u64, target: u64, host: &mut dyn PatrolHost) {
 
 /// The destructor: the group and the point released.
 pub fn destroy(goal: u64, host: &mut dyn PatrolHost) {
-    let Some(p) = with_patrols(|t| t.goals.remove(&goal)) else { return };
+    let Some(GoalKind::Patrol(p)) = with_goals(|goals| goals.take_kind_state(goal)) else { return };
     if let Held::Object(g) = p.group {
         host.dereference(g, true);
     }
@@ -378,6 +360,7 @@ pub fn body(op: i32, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &m
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeMap;
 
     /// A host with one group of points (unit handles in order) and a log.
     #[derive(Default)]

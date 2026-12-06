@@ -929,12 +929,7 @@ pub unsafe fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64)
         EE_SCENARIO_CAP_COMPUTER_DIFFICULTY => {
             pl().map_or(0, |c| get!(unsafe { c.computer_fields() }, mDifficulty) as i64)
         }
-        // the operation's live goal (headed by its record)
-        EE_SCENARIO_CAP_GOAL_KIND => {
-            let goal = p as usize as *const crate::units::goal_obj::EeUnitsGoalBase;
-            // SAFETY: as above
-            unsafe { (*goal).kind as i64 }
-        }
+        EE_SCENARIO_CAP_GOAL_KIND => i64::from(crate::units::goal_obj::goal_kind_at(p as usize)),
         EE_SCENARIO_CAP_WEATHER => {
             let m = get!(w.fields(), mEnvironmentManager) as u64;
             // SAFETY: the world's live manager's record

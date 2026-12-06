@@ -169,6 +169,21 @@ macro_rules! define_generational_id {
                 pub const fn gen(self) -> u32 {
                     self.gen
                 }
+
+                /// Packs this key into a non-zero `u64` handle (`gen << 32 | index`) for transitional callers.
+                pub const fn to_raw(self) -> u64 {
+                    ((self.gen as u64) << 32) | (self.index as u64)
+                }
+
+                /// Unpacks a `u64` handle into a key, returning `None` when `gen == 0` (including `0`).
+                pub const fn from_raw(raw: u64) -> Option<Self> {
+                    let gen = (raw >> 32) as u32;
+                    if gen == 0 {
+                        None
+                    } else {
+                        Some(Self { index: raw as u32, gen })
+                    }
+                }
             }
 
             impl ArenaKey for $name {
@@ -195,6 +210,8 @@ define_generational_id! {
     GoalId;
     /// Generational key for an active/selected group in the world's group arena.
     GroupId;
+    /// Generational key for a patrol group in the world's patrol-group arena.
+    PatrolGroupId;
     /// Generational key for a pathfinding/continent area in the world's area arena.
     AreaId;
     /// Generational key for an area/visual effect in the world's effect arena.
@@ -273,7 +290,18 @@ mod tests {
         check::<UnitId>();
         check::<GoalId>();
         check::<GroupId>();
+        check::<PatrolGroupId>();
         check::<AreaId>();
         check::<EffectId>();
+    }
+
+    #[test]
+    fn generational_ids_pack_and_unpack_raw_u64() {
+        assert_eq!(GoalId::from_raw(0), None);
+        assert_eq!(GoalId::from_raw(42), None); // gen == 0 is invalid
+        let id = GoalId::from_parts(0x1234_5678, 7);
+        let raw = id.to_raw();
+        assert_ne!(raw, 0);
+        assert_eq!(GoalId::from_raw(raw), Some(id));
     }
 }

@@ -376,23 +376,22 @@ pub fn units_swapped<H: PlayerBodyHost>(h: &mut H, p: u64, swaps: &[(u64, u64)],
             continue;
         }
         let same_player = h.unit(old).player == h.unit(new).player;
-        // SAFETY (below): the player's live groups
-        if unsafe { go::contains(group, old) } {
-            unsafe { go::remove_unit(h, group, old) };
+        if go::contains(group, old) {
+            go::remove_unit(h, group, old);
             if same_player {
-                unsafe { go::add(h, group, new) };
+                go::add(h, group, new);
             }
             let (selected, active) = (h.player_selection(p, 1) as G, h.player_selection(p, 0) as G);
-            unsafe { go::copy_selection(h, selected, active) };
+            go::copy_selection(h, selected, active);
         }
         for i in 0..20 {
             let g = h.player_group(p, i) as G;
-            if !unsafe { go::contains(g, old) } {
+            if !go::contains(g, old) {
                 continue;
             }
-            unsafe { go::remove_unit(h, g, old) };
+            go::remove_unit(h, g, old);
             if same_player {
-                unsafe { go::add(h, g, new) };
+                go::add(h, g, new);
             }
         }
         if p == h.current_player() {
@@ -416,15 +415,13 @@ pub fn add_construction_site<H: PlayerBodyHost>(h: &mut H, p: u64, unit: u64) {
 pub fn unselect_all_units<H: PlayerBodyHost>(h: &mut H, p: u64) {
     sel::update_selection(h, p, 0, true);
     let g = h.player_selection(p, 0) as G;
-    // SAFETY: the player's live selection
-    unsafe { go::clear(h, g) };
+    go::clear(h, g);
 }
 
 /// `ClearSavedGroup(index)`: the hot-key group emptied, the interface told (index + 1).
 pub fn clear_saved_group<H: PlayerBodyHost>(h: &mut H, p: u64, index: i32) {
     let g = h.player_group(p, index as i64) as G;
-    // SAFETY: the player's live group
-    unsafe { go::clear(h, g) };
+    go::clear(h, g);
     h.post_saved_group(index + 1);
 }
 
@@ -506,15 +503,13 @@ pub fn restore_patrols<H: PlayerBodyHost>(h: &mut H, p: u64) {
         }
         let g = go::new(h, crate::units::group_obj::EE_UNITS_GROUP_KIND_ACTIVE, p, 0);
         // SAFETY (below): the new live group
-        unsafe { go::add(h, g, unit) };
+        go::add(h, g, unit);
         h.player_groups_push(p, crate::units::group_obj::EE_UNITS_PLAYER_GROUPS_PENDING, g as u64);
         op(h, EE_UNITS_PLAYER_BODY_KEEP_MOBILE, p, g as u64, 0, 0);
         let goal = op(h, EE_UNITS_PLAYER_BODY_NEW_PATROL_GOAL, p, point, point_patrol as i64, 0) as u64;
-        unsafe {
-            go::clear_goal(h, g);
-            go::set_goal(h, g, goal, false);
-            (*g).mFields.mAction = ACTION_MOVE_TO_NEXT_PATROL_POINT;
-        }
+        go::clear_goal(h, g);
+        go::set_goal(h, g, goal, false);
+        go::with_fields_mut(g as usize as u64, |f| f.mAction = ACTION_MOVE_TO_NEXT_PATROL_POINT);
         op(h, EE_UNITS_PLAYER_BODY_PLAN, p, g as u64, 0, 0);
     }
     h.list_clear(p, EE_UNITS_LISTS_REPATROL, true);
@@ -699,13 +694,11 @@ pub fn repair_pointers<H: PlayerBodyHost>(h: &mut H, p: u64, first: i32, second:
     op(h, EE_UNITS_PLAYER_BODY_RECOUNT_POPULATION, p, 0, 0, 0);
     if result == OK {
         let g = h.player_selection(p, 0) as G;
-        // SAFETY: the player's live selection
-        unsafe { go::repair_pointers(h, g) };
+        go::repair_pointers(h, g);
     }
     for i in 0..20 {
         let g = h.player_group(p, i) as G;
-        // SAFETY: the player's live hot-key group
-        unsafe { go::repair_pointers(h, g) };
+        go::repair_pointers(h, g);
     }
     let mut i = 0;
     while i < h.list_len(p, EE_UNITS_LISTS_HERDS) {
@@ -717,8 +710,7 @@ pub fn repair_pointers<H: PlayerBodyHost>(h: &mut H, p: u64, first: i32, second:
     result = op(h, EE_UNITS_PLAYER_BODY_EVENTS_REPAIR, p, 0, b, c) as i32;
     op(h, EE_UNITS_PLAYER_BODY_REQUEUE, p, 0, 0, 0);
     let (selected, active) = (h.player_selection(p, 1) as G, h.player_selection(p, 0) as G);
-    // SAFETY: the player's live selections
-    unsafe { go::copy_selection(h, selected, active) };
+    go::copy_selection(h, selected, active);
     let capitols = op(h, EE_UNITS_PLAYER_BODY_CAPITOLS, p, 0, 0, 0);
     op(h, EE_UNITS_PLAYER_BODY_TECH_ALLOW, p, 0, TECH_CAPITOL, i64::from(capitols == 0));
     if op(h, EE_UNITS_PLAYER_BODY_TECH_OBSOLETE, p, 0, TECH_SETTLEMENT, 0) != 0 {
@@ -1182,7 +1174,7 @@ pub mod game {
         }
         fn patrol_id(&mut self, group: u64) -> u64 {
             // SAFETY: the player's live patrol group
-            u64::from(unsafe { crate::units::patrol_group::group_ref(group) }.id())
+            u64::from(crate::units::patrol_group::group_id(group))
         }
         fn off_map(&mut self, player: u64, what: u32) {
             use crate::units::player_lists::OffMapOp;

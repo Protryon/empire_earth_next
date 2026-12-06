@@ -181,9 +181,7 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
         // the current player's selected group (the group's Rust calls, as EEGroup's inline members make them)
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_COUNT) => group_len(selection()) as i64,
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_KIND_FLAGS) => {
-            let g = selection() as *const ee_sim::units::group_obj::EeUnitsGroup;
-            // SAFETY: the current player's live selection
-            unsafe { (*g).mKindFlags as u32 as i64 }
+            ee_sim::units::group_obj::kind_flags_of(selection() as u64) as u32 as i64
         }
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_COUNT_KIND) => {
             group_get(selection(), 0, i[1] as i32 as i64) as i32 as i64

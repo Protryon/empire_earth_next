@@ -10,6 +10,10 @@
 //! pointer's place, as the original kept it (`USavedID` reads it back as its low 32 bits).
 
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{LazyLock, Mutex};
+
+use crate::arena::Arena;
+use crate::ids::PatrolGroupId;
 
 /// The patrol group's fields that the bodies read and write (`mID`, `mIsLoop`, `mIsTownPatrol`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -370,11 +374,10 @@ pub fn save(group: u64, major: u32, minor: u32, host: &mut dyn PatrolGroupHost) 
     result
 }
 
-// ---- the group's state (the units' state lane, round 1: the C++ class is gone; a group is this object)
+// ---- the group's state (stored in an Arena<PatrolGroupId, EeUnitsPatrolGroup>)
 
 /// A patrol group: its reference count (`UReferenceCounter`'s, 1 when made), its points (unit handles; between a
-/// load and `RepairPointers` the saved ids in their place) and its fields. Its handle is the box's address; the C++
-/// holders keep `EEPPatrolGroup*` (ee/EEPPatrolGroup.h: a name for this type).
+/// load and `RepairPointers` the saved ids in their place) and its fields.
 #[derive(Debug)]
 pub struct EeUnitsPatrolGroup {
     refs: u64,
@@ -382,20 +385,79 @@ pub struct EeUnitsPatrolGroup {
     fields: GroupFields,
 }
 
-/// The group behind a handle, for one access (no borrow outlives the closure, so a host call may come back).
+/// Arena of live patrol groups addressed by generational [`PatrolGroupId`].
+#[derive(Debug, Default)]
+pub struct PatrolGroups {
+    arena: Arena<PatrolGroupId, EeUnitsPatrolGroup>,
+}
+
+impl PatrolGroups {
+    /// Creates an empty patrol-group arena.
+    pub fn new() -> Self {
+        Self { arena: Arena::new() }
+    }
+
+    /// Inserts a patrol group into the arena and returns its [`PatrolGroupId`].
+    pub fn alloc(&mut self, group: EeUnitsPatrolGroup) -> PatrolGroupId {
+        self.arena.insert(group)
+    }
+
+    /// Looks up a live patrol group by [`PatrolGroupId`].
+    pub fn get(&self, id: PatrolGroupId) -> Option<&EeUnitsPatrolGroup> {
+        self.arena.get(id)
+    }
+
+    /// Looks up a live patrol group by its transitional `u64` handle.
+    pub fn get_raw(&self, raw: u64) -> Option<&EeUnitsPatrolGroup> {
+        self.arena.get(PatrolGroupId::from_raw(raw)?)
+    }
+
+    /// Mutably looks up a live patrol group by its transitional `u64` handle.
+    pub fn get_raw_mut(&mut self, raw: u64) -> Option<&mut EeUnitsPatrolGroup> {
+        self.arena.get_mut(PatrolGroupId::from_raw(raw)?)
+    }
+
+    /// Removes a patrol group by its transitional `u64` handle.
+    pub fn remove_raw(&mut self, raw: u64) -> Option<EeUnitsPatrolGroup> {
+        self.arena.remove(PatrolGroupId::from_raw(raw)?)
+    }
+
+    /// Number of live patrol groups.
+    pub fn len(&self) -> usize {
+        self.arena.len()
+    }
+
+    /// Returns `true` if no patrol groups are live.
+    pub fn is_empty(&self) -> bool {
+        self.arena.is_empty()
+    }
+}
+
+static PATROL_GROUPS: LazyLock<Mutex<PatrolGroups>> = LazyLock::new(|| Mutex::new(PatrolGroups::new()));
+
+/// Runs `f` with exclusive access to the live [`PatrolGroups`] arena (never held across a host call).
+pub fn with_patrol_groups<R>(f: impl FnOnce(&mut PatrolGroups) -> R) -> R {
+    let mut guard = PATROL_GROUPS.lock().unwrap_or_else(|e| e.into_inner());
+    f(&mut guard)
+}
+
+/// The group behind a handle, for one access (no lock outlives the closure, so a host call may come back).
 fn with_group<R>(group: u64, f: impl FnOnce(&mut EeUnitsPatrolGroup) -> R) -> R {
-    // SAFETY: a live group's handle (the C++ holders' contract); the borrow ends inside `f`
-    f(unsafe { &mut *(group as usize as *mut EeUnitsPatrolGroup) })
+    with_patrol_groups(|pg| f(pg.get_raw_mut(group).expect("live patrol group handle")))
+}
+
+fn try_group<R>(group: u64, f: impl FnOnce(&EeUnitsPatrolGroup) -> R) -> Option<R> {
+    with_patrol_groups(|pg| pg.get_raw(group).map(f))
 }
 
 /// `new EEPPatrolGroup`: an empty, open group with the counter's next id and one reference.
 pub fn new_group() -> u64 {
-    let g = Box::new(EeUnitsPatrolGroup {
+    let g = EeUnitsPatrolGroup {
         refs: 1,
         points: Vec::new(),
         fields: GroupFields { id: next_id(), is_loop: false, is_town_patrol: false },
-    });
-    Box::into_raw(g) as usize as u64
+    };
+    with_patrol_groups(|pg| pg.alloc(g).to_raw())
 }
 
 /// `Reference()`
@@ -415,8 +477,7 @@ pub fn dereference(group: u64, host: &mut dyn PatrolGroupHost) -> bool {
         return false;
     }
     destroy(group, host);
-    // SAFETY: the box made by new_group, no longer held by anyone
-    drop(unsafe { Box::from_raw(group as usize as *mut EeUnitsPatrolGroup) });
+    with_patrol_groups(|pg| pg.remove_raw(group));
     true
 }
 
@@ -439,24 +500,35 @@ impl EeUnitsPatrolGroup {
     }
 }
 
-/// The group a holder keeps (`EEPPatrolGroup*`, a record's pointer) for a read.
-///
-/// # Safety
-/// `group` a live group's handle, not changed while the reference is held.
-pub unsafe fn group_ref<'a>(group: u64) -> &'a EeUnitsPatrolGroup {
-    // SAFETY: the caller's contract
-    unsafe { &*(group as usize as *const EeUnitsPatrolGroup) }
+/// Returns `mID` of patrol group `group` (0 if none/stale).
+pub fn group_id(group: u64) -> u32 {
+    try_group(group, EeUnitsPatrolGroup::id).unwrap_or(0)
+}
+
+/// Returns `mIsTownPatrol` of patrol group `group` (false if none/stale).
+pub fn group_is_town_patrol(group: u64) -> bool {
+    try_group(group, EeUnitsPatrolGroup::is_town_patrol).unwrap_or(false)
+}
+
+/// Returns `mPatrolPoints.len()` of patrol group `group` (0 if none/stale).
+pub fn group_points_len(group: u64) -> usize {
+    try_group(group, |g| g.points.len()).unwrap_or(0)
+}
+
+/// Returns `mPatrolPoints[index]` of patrol group `group` (0 if out of range or stale).
+pub fn group_point_at(group: u64, index: usize) -> u64 {
+    try_group(group, |g| g.points.get(index).copied().unwrap_or(0)).unwrap_or(0)
 }
 
 /// The state's side of a host: a group's points and fields are the object's own.
 pub fn group_points(group: u64) -> Vec<u64> {
-    with_group(group, |g| g.points.clone())
+    try_group(group, |g| g.points.clone()).unwrap_or_default()
 }
 pub fn set_group_points(group: u64, points: &[u64]) {
     with_group(group, |g| g.points = points.to_vec());
 }
 pub fn group_fields(group: u64) -> GroupFields {
-    with_group(group, |g| g.fields)
+    try_group(group, |g| g.fields).unwrap_or_default()
 }
 pub fn set_group_fields(group: u64, fields: GroupFields) {
     with_group(group, |g| g.fields = fields);

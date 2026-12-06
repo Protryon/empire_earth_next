@@ -17,7 +17,7 @@ use std::sync::OnceLock;
 ///   `stats_button`, `stats_links`, `class_projectile_class`, `class_effects`, `class_links`, `upgrade_levels`.
 /// - **WP-B (Players & CP):** `town_fields`, `herd_fields`, `tech_host` (player/CP heads live in `player_objects.rs`).
 /// - **WP-C (Map, Tiles & Areas):** retired (all map/tile/area state lives in `World`).
-/// - **WP-D (Goals & Groups):** `action_type`, `active_group_fields`, `active_group_goal`.
+/// - **WP-D (Goals & Groups):** `action_type`.
 /// - **WP-E (Units):** `unit_class`, `unit_complex_unit`, `unit_stats`, `complex_*`, `build_entry_*`,
 ///   `contact_node_*`, `world_units_first`, plus `rts_members!` below.
 /// - **Shared / World / Media:** `size`, `rts_world_fields`, `world_fields`, `world_game_options`,
@@ -135,10 +135,6 @@ pub struct EeWorldLayout {
     pub class_effects: u64,
     /// `EeUnitsUnitClassLinks` in `EEUnitClass` (units round 11: the two above are derived from it)
     pub class_links: u64,
-    /// `EeUnitsActiveGroupFields` in `EEActiveGroup` (its second base) and `EEActiveGroup::mGoal` (an
-    /// `EEUnitGoal*`)
-    pub active_group_fields: u64,
-    pub active_group_goal: u64,
     /// `EeTownFields` in a town (cp town.rs `TOWN_FIELDS`, filled here; player_native.rs: the towns' save's counters)
     pub town_fields: u64,
     // ---- units round 14: the world's unit chain and the store flag (cu_view.rs us_view, ck_view)
@@ -264,10 +260,6 @@ pub fn derive_record_members(l: &mut EeWorldLayout) {
     fill(&mut l.build_entry_stride, 0, std::mem::size_of::<EeUnitsProductionEntry>());
     fill(&mut l.build_entry_technology, 0, offset_of!(EeUnitsProductionEntry, mTechnology));
     fill(&mut l.build_entry_flag, 0, offset_of!(EeUnitsProductionEntry, mFlag));
-    // an active group is a Rust object headed by EeUnitsGroup (sim round 11)
-    use crate::units::group_obj::EeUnitsGroup;
-    fill(&mut l.active_group_fields, 0, offset_of!(EeUnitsGroup, mFields));
-    fill(&mut l.active_group_goal, 0, offset_of!(EeUnitsGroup, mGoal));
 }
 
 /// The registered layout (None before the C++ registered it, as in the unit tests).

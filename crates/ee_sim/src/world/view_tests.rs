@@ -55,9 +55,6 @@ pub(crate) struct FakeStats {
     pub(crate) fields: EeUnitsUnitClassUpgradeFields,
 }
 
-/// a goal: its `EeUnitsGoalBase` (units round 15: the layout has no goal offsets)
-pub(crate) type FakeGoal = crate::units::goal_obj::EeUnitsGoalBase;
-
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct FakePlayer {
@@ -123,13 +120,21 @@ pub(crate) struct Fixture {
     pub(crate) cargo_list: Box<[usize; 2]>,
     pub(crate) class: Box<FakeClass>,
     pub(crate) stats: Box<FakeStats>,
-    pub(crate) goal: Box<FakeGoal>,
+    pub(crate) goal: u64,
     pub(crate) action: Box<u32>,
     pub(crate) map: Box<crate::world::Map>,
     pub(crate) tile_array: Box<[usize; 4]>,
 }
 
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        crate::units::goal_obj::dealloc(self.goal);
+    }
+}
+
 pub(crate) fn fixture() -> Fixture {
+    let goal = crate::units::goal_obj::goal_new(11, false);
+    crate::units::goal_obj::goal_set_id(goal, 0x1234);
     let mut f = Fixture {
         world: Box::default(),
         player: Box::default(),
@@ -139,7 +144,7 @@ pub(crate) fn fixture() -> Fixture {
         cargo_list: Box::new([0; 2]),
         class: Box::default(),
         stats: Box::default(),
-        goal: Box::default(),
+        goal,
         action: Box::new(5000),
         map: Box::new(crate::world::Map::new(1.0)),
         tile_array: Box::new([0; 4]),
@@ -153,8 +158,6 @@ pub(crate) fn fixture() -> Fixture {
     f.stats.fields.mRange = 5.5;
     f.stats.fields.mScale = 1.25;
     f.stats.fields.mMaxHitPoints = 150;
-    f.goal.kind = 11;
-    f.goal.id = 0x1234;
     // the map: 2 x 2, tile (1, 0) missing
     f.map.rts.mSize = 2;
     f.map.rts.mU19561C = 3;
@@ -204,7 +207,7 @@ pub(crate) fn fixture() -> Fixture {
     f.soldier.location[1][3] = 20.0;
     f.soldier.location[2][3] = 30.0;
     f.soldier.command = addr(&*f.action);
-    f.soldier.goal = addr(&*f.goal);
+    f.soldier.goal = f.goal as usize;
     f.soldier.container = addr(&*f.tree);
     f.cargo.rts.mObjectKind.mValue = 2;
     f.cargo.rts.mUnitID = 0x0100_0003;
@@ -556,9 +559,6 @@ fn group_and_stats_links() {
     assert_eq!(stats.button_handle(), 0x7700);
     p.head.objects.mSelectedGroup = fake(0);
     assert!(player.selected_group().is_none());
-    // SAFETY: the test's groups
-    unsafe {
-        crate::units::group_obj::free_detached(g);
-        crate::units::group_obj::free_detached(empty);
-    }
+    crate::units::group_obj::free_detached(g);
+    crate::units::group_obj::free_detached(empty);
 }

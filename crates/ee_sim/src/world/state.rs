@@ -13,7 +13,9 @@
 //! - **WP-E (Units & effects):** `Arena<UnitId, Unit>`, `BTreeMap<SavedUnitId, UnitId>`, `Arena<EffectId, Effect>`.
 
 use crate::astar::objects::{Area, AreaTable};
-use crate::ids::{AreaId, ClassId, PlayerId};
+use crate::ids::{AreaId, ClassId, GoalId, GroupId, PlayerId};
+use crate::world::goal::{with_goals, Goals};
+use crate::world::group::{with_groups, Groups};
 use crate::world::map::Map;
 use crate::world::player::{ComputerPlayer, Player};
 use crate::world::unit_class::{UnitClass, UnitClassTable};
@@ -223,6 +225,38 @@ impl World {
     /// Looks up an area by [`AreaId`].
     pub fn area(&self, id: AreaId) -> Option<&Area> {
         self.areas.get(id)
+    }
+
+    // ---- WP-D: Goals and groups ----
+
+    /// Runs `f` with exclusive access to the simulation's [`Goals`] arena.
+    pub fn with_goals<R>(&self, f: impl FnOnce(&mut Goals) -> R) -> R {
+        with_goals(f)
+    }
+
+    /// Returns the kind tag of a live goal, if present.
+    pub fn goal_kind(&self, id: GoalId) -> Option<u8> {
+        with_goals(|g| g.get(id).map(|goal| goal.kind))
+    }
+
+    /// Returns the monotonic `sGoalCounter` value.
+    pub fn goal_counter(&self) -> u32 {
+        with_goals(|g| g.counter())
+    }
+
+    /// Runs `f` with exclusive access to the simulation's [`Groups`] arena.
+    pub fn with_groups<R>(&self, f: impl FnOnce(&mut Groups) -> R) -> R {
+        with_groups(f)
+    }
+
+    /// Returns the number of units in a live group, if present.
+    pub fn group_len(&self, id: GroupId) -> Option<usize> {
+        with_groups(|g| g.get(id).map(|gr| gr.units.len()))
+    }
+
+    /// Runs `f` with exclusive access to the simulation's [`PatrolGroups`](crate::units::patrol_group::PatrolGroups) arena.
+    pub fn with_patrol_groups<R>(&self, f: impl FnOnce(&mut crate::units::patrol_group::PatrolGroups) -> R) -> R {
+        crate::units::patrol_group::with_patrol_groups(f)
     }
 }
 

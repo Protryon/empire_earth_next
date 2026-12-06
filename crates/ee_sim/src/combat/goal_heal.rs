@@ -15,9 +15,8 @@
 //! `RepairPointers` the target holds the saved id. Determinism: plain copies; the work's arithmetic is shots.rs's
 //! `heal_work` (the original's `Work` already called it).
 
-use crate::combat::goal_objects::{
-    with_goals, EeCombatGoalArgs, GoalHost, EE_COMBAT_G_TELL_GROUP, EE_COMBAT_G_UNIT_LOCATION,
-};
+use crate::combat::goal_objects::{EeCombatGoalArgs, GoalHost, EE_COMBAT_G_TELL_GROUP, EE_COMBAT_G_UNIT_LOCATION};
+use crate::world::goal::{with_goals, GoalKind};
 
 // ---- the host's operations (goal_dispatch.rs's numbering goes on)
 
@@ -40,7 +39,6 @@ pub const ACTION_TURN_TO_FACE_HEALEE: i64 = 16002;
 const NO_ID: u32 = 0xffff_ffff;
 
 /// A heal goal's own state (the original's members and the location goal's location).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCombatHealGoal {
     /// `EEUGLocation::mLocation` (float bits): where the healee was when the goal was made
@@ -52,11 +50,14 @@ pub struct EeCombatHealGoal {
 }
 
 pub fn heal_of(goal: u64) -> EeCombatHealGoal {
-    with_goals(|g| g.heal.get(&goal).copied()).unwrap_or_default()
+    with_goals(|g| match g.kind_state(goal) {
+        Some(GoalKind::Heal(x)) => *x,
+        _ => EeCombatHealGoal::default(),
+    })
 }
 
 fn put(goal: u64, x: EeCombatHealGoal) {
-    with_goals(|g| g.heal.insert(goal, x));
+    with_goals(|g| g.set_kind_state(goal, GoalKind::Heal(x)));
 }
 
 fn op<H: GoalHost>(h: &mut H, code: i32, unit: u64, a0: i64, a1: i64) -> i64 {

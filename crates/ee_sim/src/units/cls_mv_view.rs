@@ -60,24 +60,10 @@ pub(crate) fn cls_mv_view(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUn
             unsafe { (*p).mLastAttacker = std::ptr::null_mut() };
             0
         }
-        // a goal is its Rust record at offset 0 (goal_obj.rs)
-        EE_UNITS_CLS_MV_GOAL_FLAG | EE_UNITS_CLS_MV_GOAL_B1D => {
-            let g = b as usize as *const crate::units::goal_obj::EeUnitsGoalBase;
-            // SAFETY: the live goal's flag byte
-            let at = unsafe {
-                if op == EE_UNITS_CLS_MV_GOAL_FLAG {
-                    std::ptr::addr_of!((*g).b1c)
-                } else {
-                    std::ptr::addr_of!((*g).b1d)
-                }
-            };
-            // SAFETY: as above
-            i64::from(unsafe { crate::world::unit_fields::bool_byte(at) })
-        }
+        EE_UNITS_CLS_MV_GOAL_FLAG => i64::from(crate::units::goal_obj::goal_b1c(b)),
+        EE_UNITS_CLS_MV_GOAL_B1D => i64::from(crate::units::goal_obj::goal_b1d(b)),
         EE_UNITS_CLS_MV_PATH_ATTEMPTS => {
-            let g = b as usize as *mut crate::units::goal_obj::EeUnitsGoalBase;
-            // SAFETY: the live goal's member
-            unsafe { (*g).path_attempts = (*g).path_attempts.wrapping_add(c as i32) };
+            crate::units::goal_obj::goal_add_path_attempts(b, c as i32);
             0
         }
         EE_UNITS_CLS_MV_GOAL_KIND => {

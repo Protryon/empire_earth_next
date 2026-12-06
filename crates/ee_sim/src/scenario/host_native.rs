@@ -427,8 +427,10 @@ pub unsafe fn world(
                 0
             }
             EE_SCENARIO_WX_GROUP_ACTION => {
-                (*run_state().mGroup).mFields.mAction = a[0] as i32;
-                (*run_state().mGroup).mFields.mAction as i64
+                crate::units::group_obj::with_fields_mut(run_state().mGroup as usize as u64, |f| {
+                    f.mAction = a[0] as i32;
+                    f.mAction as i64
+                })
             }
             EE_SCENARIO_WX_GROUP_PLAN => {
                 ag::ee_units_ag_plan(run_state().mGroup as u64);
@@ -764,7 +766,11 @@ pub unsafe fn world(
                 } as u8;
                 let goal =
                     complex_rec(complex_of(unit(a[0]))).mGoalState as *mut crate::units::goal_obj::EeUnitsGoalBase;
-                run_state().mGoal = if !goal.is_null() && (*goal).kind == kind { goal } else { std::ptr::null_mut() };
+                run_state().mGoal = if !goal.is_null() && crate::units::goal_obj::goal_kind_at(goal as usize) == kind {
+                    goal
+                } else {
+                    std::ptr::null_mut()
+                };
                 run_state().mGoal as i64
             }
             EE_SCENARIO_WX_SET_RUN_GOAL => {
@@ -777,7 +783,7 @@ pub unsafe fn world(
                     crate::units::rust_goal::EE_UNITS_GOAL_CLONE,
                     goal,
                     0,
-                    (*goal).b1c as u64,
+                    u64::from(crate::units::goal_obj::goal_b1c(goal as usize as u64)),
                     std::ptr::null_mut(),
                 );
                 crate::units::goals::ee_units_unit_set_goal(complex_of(unit(a[0])), clone as u64, false, 0);

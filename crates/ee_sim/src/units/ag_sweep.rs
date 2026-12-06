@@ -313,14 +313,10 @@ fn view<'t>(t: &'t WorldRead, u: u64) -> Option<UnitView<'t>> {
     unsafe { UnitView::of(t, u) }
 }
 
-/// A store on group `g`'s record (`EeUnitsActiveGroupFields`; the group's handle is its `EEActiveGroup*`).
+/// A store on group `g`'s record (`EeUnitsActiveGroupFields`).
 fn group_fields(g: u64, f: impl FnOnce(&mut EeUnitsActiveGroupFields)) {
     #[cfg(not(test))]
-    {
-        let at = g as usize + crate::world::layout::layout().active_group_fields as usize;
-        // SAFETY: a live active group's record; the borrow ends inside `f`
-        f(unsafe { &mut *(at as *mut EeUnitsActiveGroupFields) })
-    }
+    crate::units::group_obj::with_fields_mut(g, f);
     #[cfg(test)]
     let _ = (g, f);
 }
@@ -385,17 +381,9 @@ fn goal_kind_id(goal: u64) -> (u8, u32) {
 /// it moves together.
 #[cfg(not(test))]
 fn group_state(g: u64) -> (Vec<u64>, [f32; 17], bool) {
-    let group = g as usize as *mut crate::units::group_obj::EeUnitsGroup;
-    // SAFETY: a live group
-    let n = unsafe { crate::units::group_host::ee_units_group_len(group) };
-    let units =
-        (0..n).map(|i| unsafe { crate::units::group_host::ee_units_group_unit(group, i as i32) } as u64).collect();
-    let at = g as usize + crate::world::layout::layout().active_group_fields as usize;
-    // SAFETY: the live group's record: 17 floats from mSpeed on, as the C++ record wrote them
-    unsafe {
-        let f = &*(at as *const EeUnitsActiveGroupFields);
-        (units, std::ptr::read_unaligned(std::ptr::addr_of!(f.mSpeed) as *const [f32; 17]), f.mMovesTogether)
-    }
+    let units = crate::units::group_obj::units(g as usize as crate::units::group_obj::G);
+    let f = crate::units::group_obj::fields_of(g);
+    (units, f.values(), f.mMovesTogether)
 }
 #[cfg(test)]
 fn group_state(_g: u64) -> (Vec<u64>, [f32; 17], bool) {

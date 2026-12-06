@@ -379,9 +379,8 @@ fn refresh_pointers(r: &mut EeUnitRecord, layout: &EeWorldLayout) {
                 r.goal_kind = -1;
                 r.goal_id = 0;
             } else {
-                let base = goal as *const crate::units::goal_obj::EeUnitsGoalBase;
-                r.goal_kind = i32::from(std::ptr::read_volatile(std::ptr::addr_of!((*base).kind)));
-                r.goal_id = std::ptr::read_volatile(std::ptr::addr_of!((*base).id)) as u32;
+                r.goal_kind = i32::from(crate::units::goal_obj::goal_kind_at(goal));
+                r.goal_id = crate::units::goal_obj::goal_id_at(goal) as u32;
             }
             let command = pointer_at(object, layout.complex_command);
             r.command = if command == 0 {
@@ -1286,7 +1285,8 @@ mod tests {
             mIsMelee: true,
             ..Default::default()
         };
-        let goal = crate::units::goal_obj::EeUnitsGoalBase { kind: 11, id: 0x1234, ..Default::default() };
+        let goal = crate::units::goal_obj::goal_new(11, false);
+        crate::units::goal_obj::goal_set_id(goal, 0x1234);
         let action: u32 = 5000;
         let mut object = [0usize; 8];
         let base = object.as_ptr() as usize;
@@ -1295,7 +1295,7 @@ mod tests {
         object[2] = 0x40; // a group
         object[3] = 0; // no container
         object[4] = std::ptr::addr_of!(action) as usize;
-        object[5] = std::ptr::addr_of!(goal) as usize;
+        object[5] = goal as usize;
         object[6] = 0x80; // a herd
         object[7] = 0x5000; // the stats object
         let w = std::mem::size_of::<usize>() as u64;
@@ -1331,5 +1331,6 @@ mod tests {
         refresh_pointers(&mut r, &slots);
         assert_eq!((r.category, r.unit_type, r.domains, r.class_flags, r.heal_threshold), (-1, -1, 0, 0, 0));
         assert_eq!((r.complex, r.goal_kind, r.goal_id, r.command), (EE_UNIT_COMPLEX_OTHER, -1, 0, 0));
+        crate::units::goal_obj::dealloc(goal);
     }
 }

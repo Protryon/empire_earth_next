@@ -2348,7 +2348,7 @@ pub(crate) unsafe fn upd_act_view(ctx: *mut std::ffi::c_void, code: i32, a: i64,
         Some(match code {
             // units round 16: the goal's start time (its head record)
             EE_UNITS_ACT_GOAL_START_TIME => {
-                (*rec::goal((*u.cx()).mGoalState as u64)).start_time = game_time() as u32;
+                crate::units::goal_obj::goal_set_start_time((*u.cx()).mGoalState as u64, game_time() as u32);
                 0
             }
             EE_UNITS_UPD_RELEASE_CONVERSION_EFFECT | EE_UNITS_ACT_RELEASE_CONVERSION_EFFECT => {
@@ -2529,9 +2529,7 @@ pub(crate) unsafe fn cond_host_view(
                 i64::from(r != 0)
             }
             EE_UNITS_UAI_GOAL_KIND => i64::from(crate::units::goal_obj::goal_kind_at(b as usize)),
-            EE_UNITS_UAI_GOAL_B1C => i64::from(
-                *(addr_of!((*(b as usize as *const crate::units::goal_obj::EeUnitsGoalBase)).b1c) as *const u8) != 0,
-            ),
+            EE_UNITS_UAI_GOAL_B1C => i64::from(crate::units::goal_obj::goal_b1c(b)),
             EE_UNITS_UAI_SEARCH_TIMER => long((*u.cx()).mTargetSearchTimer),
             EE_UNITS_UAI_CONTACT_HEADING => {
                 io.f = (*u.cx()).mInitialContactHeading;
