@@ -169,7 +169,6 @@ pub struct EeGeTmPolygon {
 }
 
 /// `GETerrainMesh::GETMMaterialView`: a material of the frame as the renderer reads it.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeGeTmMaterialView {
     pub texture: *mut c_void,

@@ -23,7 +23,6 @@ const LOD_FRACTION: f32 = 0.2;
 
 /// A material's ranges at one LOD: `GetVertexStartingIndex()`, `GetPolygonStartingIndex(lod)`,
 /// `GetPolygonRangeLength(lod)`.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GePhysicalMaterial {
     pub vertex_start: u32,
@@ -361,7 +360,6 @@ pub fn model_walk<A: Models>(
 // ---- the game's models: read in place over `GEModel*` handles ----
 
 /// Opaque marker passed by callers that still hold `*const EeGePhysicalModels` from [`ee_ge_physical_table`].
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeGePhysicalModels {
     _private: u8,

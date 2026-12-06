@@ -326,7 +326,6 @@ const GXLIGHT_POINT: u32 = 1;
 const GXLIGHT_DIRECTIONAL: u32 = 3;
 
 /// `GELight`'s fields as `UpdateLight` reads them.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LightParams {
     pub location: [f32; 3],
@@ -486,7 +485,6 @@ pub fn set_viewport<G: Gx>(gx: &mut G, state: &mut ScreenState, rect: [f32; 4], 
 }
 
 /// The statistics `ShowScene` keeps (`GERScreenState`): frames, polys, texture changes and the rates.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FrameStats {
     pub frame_counter: u32,    // m32C[0]

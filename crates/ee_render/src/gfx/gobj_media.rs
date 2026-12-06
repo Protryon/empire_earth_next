@@ -35,7 +35,6 @@ use crate::gfx::tags::{
 const PARTS: usize = EE_DATA_GRAPHIC_STATES;
 
 /// The C++ calls of the load and unload (EEGraphicObject.cpp).
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeGfxGobjHost {
     /// `sound->LoadMedia()` (an `EESoundObject*`, the `EEMedia` virtual)
@@ -56,7 +55,6 @@ pub struct EeGfxGobjHost {
 /// One load's world: the managers (`gModelManager`, `gTextureManager`: the C++ shells, their Rust object their
 /// only member), the texture settings (`gTexturePixelDepth`, `gTextureMipLevelsToDrop`, `gTrilinearFilter`) and the
 /// host.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeGfxGobjLoad {
     pub model_manager: *mut c_void,

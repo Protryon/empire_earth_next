@@ -88,7 +88,6 @@ pub fn flip<G: Gx>(gx: &mut G, host: &mut impl Host, s: H, wait: bool) -> i32 {
 }
 
 /// The result of `DX7Surface::Lock` (the C++ stores the rest in its fields when `locked`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct LockOutcome {
     pub result: i32,

@@ -18,7 +18,6 @@ use crate::gfx::units::{self};
 use crate::gfx::view;
 
 /// The terrain mesh under the camera, as C++ callbacks over `context` (the `GETerrainMesh`).
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeGfxGround {
     pub context: *mut c_void,

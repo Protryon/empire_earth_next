@@ -93,7 +93,6 @@ pub struct EeGfxFillUnit {
 }
 
 /// The frame's values the fill reads (`EERenderFrameInfo` and the render globals).
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeGfxFillFrame {
     /// `EERenderFrameInfo::mYaw`
@@ -122,7 +121,6 @@ pub struct EeGfxFillFrame {
 
 /// `FillUnitFields`' answers from the frame: the fighting count it adds to and whether the priest tower's circle is
 /// drawn.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeGfxFillUnitResult {
     pub fighting: f32,
@@ -192,7 +190,6 @@ pub struct EeGfxFillMorale {
 }
 
 /// The C++'s [`FillHost`]: its context and the calls.
-#[repr(C)]
 pub struct EeGfxFillHost {
     pub context: *mut c_void,
     pub mesh_z: extern "C" fn(*mut c_void, f32, f32) -> f32,
@@ -722,7 +719,6 @@ pub unsafe fn ee_gfx_fill_unit_drawn(
 }
 
 /// `GetUnitOpacity`'s calls that are not views.
-#[repr(C)]
 pub struct EeGfxOpacityHost {
     pub context: *mut c_void,
     /// `Fn23CEE2(complex, translucent, opacity)`: the complex unit's own translucency (`opacity` in and out)

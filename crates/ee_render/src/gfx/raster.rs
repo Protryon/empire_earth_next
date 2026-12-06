@@ -188,7 +188,6 @@ impl EeGfxRaster {
 }
 
 /// The rasterizer's fog (`GERFogAttributes`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxFogAttributes {
     pub kind: u32,

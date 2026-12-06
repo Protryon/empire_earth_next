@@ -99,7 +99,6 @@ fn set(i: usize, m: EeGfxModel) {
 }
 
 /// The settings the media's loads read (`gTextureMipLevelsToDrop`, `gTrilinearFilter`, `gDrawClouds`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxTerrainMedia {
     pub mip_levels_to_drop: u32,
@@ -108,7 +107,6 @@ pub struct EeGfxTerrainMedia {
 }
 
 /// The area-effect textures `CreateSkyModel` loads (`gAreaEffectTexture`, `gCircleAreaEffectTexture`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeGfxTerrainTextures {
     pub area_effect: EeGfxModel,
@@ -261,7 +259,6 @@ pub fn release_sky_models<R: Raster>(x: &mut R) {
 }
 
 /// The frame's facts for the sky and clouds.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxTerrainFrame {
     /// `gRenderEnvironment.mTimeOfDay`
@@ -277,7 +274,6 @@ pub struct EeGfxTerrainFrame {
 }
 
 /// What the frame changes: the fog colour (`gU4E9220`) and the cloud offset.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxTerrainFrameOut {
     pub fog: EeGfxColor,
@@ -331,7 +327,6 @@ pub fn frame<R: Raster>(x: &mut R, f: &EeGfxTerrainFrame) -> EeGfxTerrainFrameOu
 }
 
 /// The scene's facts and the terrain mesh's draws (the C++'s, over the frame's snapshot).
-#[repr(C)]
 pub struct EeGfxTerrainScene {
     pub context: *mut c_void,
     /// `gRenderSnapshot.mIsSpaceMap`, `gDrawClouds`, `gOrthographicView`

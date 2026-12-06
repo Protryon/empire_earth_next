@@ -30,7 +30,6 @@ const PARTS: usize = 14;
 
 /// One tag point: the model it is tagged on (a `GEModel*`, referenced while the point lives) and the index of the
 /// tag point in that model's per-frame arrays (`EETagPoint`, 8 bytes in the original).
-#[repr(C)]
 #[derive(Debug)]
 #[allow(non_snake_case)]
 pub struct EeGfxTagPoint {

@@ -29,7 +29,6 @@ const CATEGORY_SUBMERGED_NAVAL: i32 = 0xa;
 const CULL_NONE: u32 = 0;
 
 /// One placed object's shadow (`EERenderLists::mShadows2`: its texture key and `EERenderShadow`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeGfxShadow {
     pub texture: EeGfxModel,
@@ -43,7 +42,6 @@ pub struct EeGfxShadow {
 
 /// One unit's shadow (`EERenderLists::mUnits2`'s `EERenderUnit`, its source's shadow model and texture, its class's
 /// scale).
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeGfxUnitShadow {
     /// `mTransformation`
@@ -67,7 +65,6 @@ pub struct EeGfxUnitShadow {
 }
 
 /// The frame's lists and the C++'s answers for one `RenderScene`.
-#[repr(C)]
 pub struct EeGfxShadowScene {
     pub context: *mut c_void,
     pub shadows: *const EeGfxShadow,

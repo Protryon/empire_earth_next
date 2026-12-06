@@ -56,7 +56,6 @@ pub struct EeGeTStage {
 }
 
 /// `GETextureCoordinate`: u, v.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGeTexCoord {
     pub u: f32,

@@ -81,7 +81,6 @@ pub trait Device {
 }
 
 /// `DX7RTextureStage`. `#[repr(C)]`, pinned by the C++ (`unsigned long` is `c_ulong`, as the C++ fields were).
-#[repr(C)]
 #[derive(Clone, Copy)]
 #[allow(non_snake_case)]
 pub struct TextureStageCache {
@@ -100,7 +99,6 @@ pub struct TextureStageCache {
 }
 
 /// `GXVIEWPORT`.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[allow(non_snake_case)]
 pub struct Viewport {
@@ -114,7 +112,6 @@ pub struct Viewport {
 
 /// `DX7RScreenState`. A pinned record shared with the C++ draw code (`DX7Trampolines.cpp` asserts the size and each
 /// offset).
-#[repr(C)]
 #[derive(Clone, Copy)]
 #[allow(non_snake_case)]
 pub struct ScreenState {
@@ -399,7 +396,6 @@ pub fn debug_color(color: [f32; 3]) -> u32 {
 }
 
 /// The texture stage plain data `SetTexture` reads through `inTexture->GetStage()` and `GetFrameSurface()`.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 #[allow(non_snake_case)]
 pub struct StageView {

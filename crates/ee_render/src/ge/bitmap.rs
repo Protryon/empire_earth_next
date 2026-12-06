@@ -55,7 +55,6 @@ pub fn rhombus_corners(rectangle: &GeRectangle, rotation: f32) -> Corners {
 
 /// `ComputeStretchedCoordsAndScale`'s result: the texture coordinates per corner (top left, top right, bottom left,
 /// bottom right) and the x and y scale.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Stretch {
     pub uv: [[f32; 2]; 4],

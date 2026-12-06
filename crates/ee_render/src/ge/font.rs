@@ -60,7 +60,6 @@ pub fn text_extent(
 
 /// The glyph atlas layout of `GEFontBitmap`'s constructor: the pen in the current texture and the row's height so far.
 /// Starts zeroed (no texture yet).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GeFontPacker {
     pub x: f32,
@@ -135,7 +134,6 @@ pub const GE_GLYPH_SKIPPED: u32 = 2;
 /// One glyph of `GEFontBitmap::Draw`: the cell (an index into `mCharacters`), where the bitmap goes (`location`, the
 /// destination's top left), and for a clipped glyph the destination and source rectangles of
 /// `ComputeStretchedCoordsAndScale(destination, destination, source)`.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GeGlyphDraw {
     pub kind: u32,

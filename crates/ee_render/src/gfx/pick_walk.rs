@@ -64,7 +64,6 @@ pub struct EeGfxPickBoxUnit {
 }
 
 /// The C++'s answers (`context`: the picker).
-#[repr(C)]
 pub struct EeGfxPickHost {
     pub context: *mut c_void,
     /// entry `index`'s unit (`gWorld.GetUnit` of its id), null once it has left the world
@@ -257,7 +256,6 @@ pub fn entry_in_view<M: PickModels>(a: &M, entry: &EeGfxPickEntry, planes: &[Ge3
 }
 
 /// The view's facts `FindUnit` reads (`mViewport`, `mOrthographic`, `mShowHiddenUnits`, `gFreeCamera`, the window).
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeGfxPickView {
     pub viewport: GeViewport,

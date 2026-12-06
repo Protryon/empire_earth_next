@@ -23,7 +23,6 @@ use ee_base::math::types::{Ge3DLine, Ge3DPlane, Ge3DPoint, GeVector};
 
 /// A registered texture set as the plan reads it: its textures as handles (`GETexture*` values, 0 for none) in
 /// column-major order (`mTextures[x][y]` at `x * height + y`), its grid and its tile coverage.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct GeTextureSetView {
     pub textures: *const usize,
@@ -33,7 +32,6 @@ pub struct GeTextureSetView {
 }
 
 /// What `UpdateVisibleTerrain` reads of a `GETerrainMesh`.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct GeVisibleInput {
     pub view: GeTerrainView,
@@ -55,7 +53,6 @@ pub struct GeVisibleInput {
 
 /// A polygon corner: a render vertex of the terrain array (`kind` 0, `[a][b]`), of the water array (1), a skirt
 /// vertex (2, index `a`) or a cliff vertex (3, index `a`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GeVisibleVertex {
     pub kind: u32,
@@ -65,7 +62,6 @@ pub struct GeVisibleVertex {
 
 /// A planned polygon: its corners, alphas, texture coordinates (left as the polygon slot had them when `uv_set` is
 /// false: the skirts) and material index.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GeVisiblePolygon {
     pub vertices: [GeVisibleVertex; 3],

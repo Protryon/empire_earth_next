@@ -96,7 +96,6 @@ impl Default for EeGfxGoalStep {
 }
 
 /// The C++'s answers (`context`: none; the selection is the player's last asked).
-#[repr(C)]
 pub struct EeGfxGoalHost {
     pub context: *mut c_void,
     /// `gWorld.mCurrentPlayer`

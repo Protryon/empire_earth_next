@@ -48,7 +48,6 @@ pub struct EeGeRastFog {
 }
 
 /// `GERScreenState`: one screen's render state, in the C++'s member order.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeGeRastScreen {
     pub viewport: GeViewport,

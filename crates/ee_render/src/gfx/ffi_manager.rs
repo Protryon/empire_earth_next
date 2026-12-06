@@ -89,7 +89,6 @@ pub(crate) fn mworld() -> &'static EeGfxManagerWorld {
 
 /// An entry point's arguments (the manager's `Create*` methods): the graphic effect, the units, the points, the
 /// transformation, the line, the tiles (x, y pairs) and the unit effect's flags.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeGfxEffectArgs {
     pub entry: EeGfxEffectEntry,

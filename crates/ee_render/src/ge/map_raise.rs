@@ -423,7 +423,6 @@ pub fn tile_flat<T: Terrain>(t: &T, tile_size: f32, x: u32, y: u32) -> bool {
 }
 
 /// A `U2DRectangle<long>` in the C++'s member order.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeGeAreaRect {
     pub bottom: i32,
@@ -529,7 +528,6 @@ pub fn area_outlines(
 // ---- the C interface (RTSMap.cpp)
 
 /// The map's tiles and water for the edits: the map (`EEMap*`) and its mesh's Rust object, then the C++'s calls.
-#[repr(C)]
 pub struct EeGeMapHost {
     pub map: *mut c_void,
     pub mesh: *mut EeGeTerrainMesh,
