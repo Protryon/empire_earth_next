@@ -279,7 +279,22 @@ pub unsafe fn ee_units_uu_line_blocked_at(
     out_x: *mut i32,
     out_y: *mut i32,
 ) -> bool {
-    line_blocked(&mut game::Game, [x1, y1], [x2, y2], unsafe { &mut *wall }, unsafe { (&mut *out_x, &mut *out_y) })
+    // SAFETY: caller's contract for out pointers
+    let (wall, out) = unsafe { (&mut *wall, (&mut *out_x, &mut *out_y)) };
+    line_blocked(&mut game::Game, [x1, y1], [x2, y2], wall, out)
+}
+
+/// Safe `EECanPlace` entry point for Rust callers.
+#[cfg(not(test))]
+pub(crate) fn can_place_at(
+    free_camera: bool,
+    target: (u64, i32),
+    at: [f32; 3],
+    tile: [i32; 2],
+    skip_player_checks: bool,
+    ignore_owner: i32,
+) -> bool {
+    can_place(&mut game::Game, free_camera, target.0, target.1, at, tile, skip_player_checks, ignore_owner)
 }
 
 /// `EECanPlace` (`free_camera` the C++'s `gFreeCamera`)

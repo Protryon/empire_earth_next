@@ -13,7 +13,7 @@ use std::cell::{Cell, RefCell};
 use std::os::raw::c_void;
 
 use crate::units::rec::with_unit_mut;
-use crate::units::uc_body::game::ee_units_uc_host;
+use crate::units::uc_body::game::uc_host;
 use crate::units::uc_view::Ctx;
 use crate::units::ucp_people::*;
 use crate::world::unit_fields::EeUnitsEffectHandle;
@@ -34,9 +34,7 @@ const DISABLED_PROTECTED: [u32; 2] = [0x1a, 0x1c];
 const EFFECT_SHIELD: i64 = 4;
 
 fn host(x: &Ctx<'_>, op: i32, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-    let p = |h: u64| h as usize as *mut c_void;
-    // SAFETY: the C++ host's statement with the live class, unit and objects the body handed over
-    unsafe { ee_units_uc_host(op, p(x.class), p(x.unit), a, b, c, f) }
+    uc_host(op, [x.class, x.unit, a], [b, c], f)
 }
 
 fn handle_cell() -> i64 {
@@ -226,20 +224,14 @@ fn can_convert_read(x: &Ctx<'_>, which: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UCP_CC_CONVERTS_BUILDINGS => i64::from(priest.stats()?.upgrade().fields.mConvertsBuildings),
         // `IsLandBuilding()`: the kinds' dispatcher's row (uck_dispatch.rs)
         EE_UNITS_UCP_CC_TARGET_LAND_BUILDING => {
-            let class = class_of(&target)?.handle() as usize as *mut c_void;
-            // SAFETY: the target's live class, as `EEUnitClass::IsLandBuilding` passes it
+            let cat = class_of(&target)?.category();
             i64::from(
-                unsafe {
-                    crate::units::uck_dispatch::game::ee_units_uck_dispatch(
-                        crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING,
-                        class,
-                        std::ptr::null_mut(),
-                        0,
-                        0,
-                        0,
-                        std::ptr::null_mut(),
-                    )
-                } != 0,
+                cat < 256
+                    && matches!(
+                        crate::units::cls_dispatch::EE_UNIT_CLASS_BODIES
+                            [crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING][cat as usize],
+                        1 | 3
+                    ),
             )
         }
         EE_UNITS_UCP_CC_EPOCH => priest.player()?.tech_tree()?.current_epoch(),

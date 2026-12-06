@@ -48,25 +48,20 @@ pub unsafe extern "C" fn ee_units_unit_file(
     file: *mut c_void,
 ) -> i32 {
     let u = unit as usize as u64;
-    let rts = crate::units::rec::rts(u);
-    let fields = if depth >= 1 { crate::units::rec::unit(u) } else { std::ptr::null_mut() };
-    let complex = if depth >= 2 { crate::units::rec::complex(u) } else { std::ptr::null_mut() };
-    let spare = if load && !complex.is_null() { crate::units::goals::ee_units_gq_new(u) } else { std::ptr::null_mut() };
+    let is_complex = depth >= 2;
+    let spare = if load && is_complex { crate::units::goals::ee_units_gq_new(u) } else { std::ptr::null_mut() };
     let mut ctx = Context { unit: u, file, major, minor, spare };
     let input = EeUnitsUnitSaveIn {
         major: major as u32,
         minor: minor as u32,
-        live_state: u8::from(!complex.is_null() && crate::save_versions::EESaveHasLiveState(major, minor)),
-        running_state: u8::from(!complex.is_null() && crate::save_versions::EESaveHasRunningState(major, minor)),
+        live_state: u8::from(is_complex && crate::save_versions::EESaveHasLiveState(major, minor)),
+        running_state: u8::from(is_complex && crate::save_versions::EESaveHasRunningState(major, minor)),
     };
     let c = std::ptr::from_mut(&mut ctx).cast::<c_void>();
-    // SAFETY: the caller's contract; the context lives across the call
-    let r = unsafe {
-        if load {
-            ee_units_unit_load(c, operation, u, rts, fields, complex, &input)
-        } else {
-            ee_units_unit_save(c, operation, u, rts, fields, complex, &input)
-        }
+    let r = if load {
+        ee_units_unit_load(c, operation, u, depth, &input)
+    } else {
+        ee_units_unit_save(c, operation, u, depth, &input)
     };
     if !spare.is_null() {
         // SAFETY: the queue made above
@@ -91,11 +86,8 @@ unsafe extern "C" fn operation(ctx: *mut c_void, op: i32, index: u32, io: *mut E
 }
 
 /// One statement of [`operation`] (its switch).
-///
-/// # Safety
-/// As [`operation`].
 #[allow(clippy::unnecessary_cast)] // c_long/c_ulong are 32-bit on Windows, 64-bit on LP64
-unsafe fn statement(ctx: &Context, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> i32 {
+fn statement(ctx: &Context, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> i32 {
     let file = ctx.file;
     let mut f = CppFile(file);
     let unit = ctx.unit;

@@ -44,44 +44,35 @@ fn p(h: u64) -> *mut c_void {
 /// The class `class`'s plain fields.
 ///
 /// `EEClassBody(class, row)` (ee/EEUnitKind.h)
-///
-/// # Safety
-/// A live unit class.
-unsafe fn body(class: u64, row: usize) -> u8 {
-    // SAFETY: the caller's contract
-    let category = unsafe { &(*(class as usize as *const crate::world::UnitClass)).fields }.mCategory as u32;
-    if category < 256 {
-        crate::units::cls_dispatch::EE_UNIT_CLASS_BODIES[row][category as usize]
-    } else {
-        0
-    }
+fn body(class: u64, row: usize) -> u8 {
+    crate::units::uu_host::class_read(class, |c| {
+        let category = c.category() as u32;
+        if category < 256 {
+            crate::units::cls_dispatch::EE_UNIT_CLASS_BODIES[row][category as usize]
+        } else {
+            0
+        }
+    })
 }
 
 /// `EEUnit::GetPosition(out)`: a complex unit's location, else its tile's centre at the tile's height.
-///
-/// # Safety
-/// A live unit.
 fn position(unit: u64) -> [f32; 3] {
-    // SAFETY: the sweep's live unit
-    let t = unsafe { WorldRead::begin() };
-    let Some(u) = crate::units::rec::unit_view(&t, unit) else { return [0.0; 3] };
-    if u.is_complex() {
-        return u.location();
-    }
-    let (x, y) = u.tile_xy();
-    [x as f32 + 0.5, y as f32 + 0.5, u.tile().map_or(0.0, |tile| tile.height())]
+    crate::units::uu_host::read(|t| {
+        let Some(u) = crate::units::rec::unit_view(t, unit) else { return [0.0; 3] };
+        if u.is_complex() {
+            return u.location();
+        }
+        let (x, y) = u.tile_xy();
+        [x as f32 + 0.5, y as f32 + 0.5, u.tile().map_or(0.0, |tile| tile.height())]
+    })
 }
 
-/// The sweeps' host: operation `op` on the objects `a`, `b` and the values `c`, `d`; `point` the four floats a call
+/// The sweeps' host: operation `op` on the objects `a`, `b` and the values `c`, `d`; `pt` the four floats a call
 /// reads or writes (unit_sweep.rs).
-///
-/// # Safety
-/// `a` and `b` are the live objects the operation names; `point` four floats.
-pub unsafe fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, point: *mut f32) -> i64 {
+pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 {
     let goal = |g: *mut crate::units::goal_obj::EeUnitsGoalBase| g as usize as i64;
-    // SAFETY: the operations' live objects and `point` (four floats) (the caller's contract)
+    // SAFETY: the operations' live objects on the simulation thread
     unsafe {
-        let pt = &mut *(point as *mut [f32; 4]);
         match op {
             EE_UNITS_SWEEP_OP_IS_BUILDING => i64::from(body(a, EE_UNITS_BODY_IS_BUILDING) == 1),
             EE_UNITS_SWEEP_OP_IS_LAND_BUILDING => {
@@ -121,7 +112,7 @@ pub unsafe fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, point: *mut f32) ->
                 0
             }
             EE_UNITS_SWEEP_OP_SET_BUILT => {
-                let cx = crate::units::rec::complex_unit(a);
+                let cx = crate::units::rec::with_unit(a, |u| u.unit.mComplexUnit as u64).unwrap_or(0);
                 crate::units::cu_body::game::ee_units_cu_body(
                     crate::units::cu_body::EE_UNITS_CU_DO_SET_BUILT,
                     p(cx),

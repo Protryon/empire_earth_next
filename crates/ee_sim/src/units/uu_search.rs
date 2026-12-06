@@ -728,9 +728,8 @@ pub mod game {
             ee_data::tables::ee_data_ai_targeting_table(&mut t);
             t
         }
-        fn regions_size(&mut self, regions: u64) -> i32 {
-            // SAFETY: the map's live unit regions
-            unsafe { &*(regions as usize as *const crate::combat::regions::EeCombatUnitRegions) }.size()
+        fn regions_size(&mut self, _regions: u64) -> i32 {
+            crate::units::uu_host::with_regions(|r| r.size()).unwrap_or(0)
         }
         fn capture(&mut self) -> bool {
             crate::app::capture_record::active()

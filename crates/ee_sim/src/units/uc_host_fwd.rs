@@ -87,20 +87,15 @@ fn has_location(goal: u64) -> i64 {
 
 /// `goal->Call(op, a, b)` (no answer block)
 ///
-/// # Safety
-/// `goal` a live goal (as the C++ member's `this`).
-unsafe fn call(op: i32, goal: u64, a: u64, b: u64) -> i64 {
-    // SAFETY: the caller's contract
+fn call(op: i32, goal: u64, a: u64, b: u64) -> i64 {
+    // SAFETY: live goal handle
     unsafe { ee_units_goal_call(op, g(goal), a, b, null_mut()) }
 }
 
 /// `goal->GetGoalLocation(f)` / `GetDestination(unit, f)`: the point operation seeded with `f[0..3]`
-///
-/// # Safety
-/// `goal` a live goal.
-unsafe fn point(op: i32, goal: u64, unit: u64, f: &mut [f32; 4]) -> i64 {
+fn point(op: i32, goal: u64, unit: u64, f: &mut [f32; 4]) -> i64 {
     let mut at = [f[0], f[1], f[2]];
-    // SAFETY: the caller's contract; a local point
+    // SAFETY: live goal handle; a local point
     unsafe { ee_units_goal_point(op, g(goal), unit, &mut at, true) };
     f[..3].copy_from_slice(&at);
     0
@@ -118,11 +113,8 @@ fn new_ground(f: &[f32; 4], arg: bool) -> *mut EeUnitsGoalBase {
 }
 
 /// `EEUGRust::NewUnloadTransport(transport, x, y, false)`
-///
-/// # Safety
-/// `transport` a live unit.
-unsafe fn new_unload(transport: u64, x: i64, y: i64) -> i64 {
-    // SAFETY: the caller's contract
+fn new_unload(transport: u64, x: i64, y: i64) -> i64 {
+    // SAFETY: live transport handle
     let goal = unsafe {
         ee_units_goal_new_call(
             K::kGoalUnloadTransport as u8,
@@ -301,7 +293,7 @@ pub(crate) fn conversion_cost(unit: u64) -> i64 {
 /// # Safety
 /// As the host's: `class` a live class (or 0), `unit` its live unit, `a` the statement's object.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
+pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     // SAFETY: the host's contract: each statement on live objects, as its C++ did
     unsafe {
         let state = || (*cx(unit)).mGoalState as u64;
@@ -420,7 +412,10 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                     (crate::host::game().ee_units_snd_get)(crate::game_ids::EESoundID::kSoundPriestTowerConvert as u32);
                 let vol = (crate::host::game().ee_units_snd_volume)(snd);
                 let loc = [f[0], f[1], f[2]];
-                crate::units::uu_ffi::ee_units_uu_compute_sound(vol, &loc, &mut f[0], &mut f[1], &mut f[2]);
+                let out = crate::units::uu_ffi::compute_sound(vol, loc);
+                f[0] = out[0];
+                f[1] = out[1];
+                f[2] = out[2];
                 0
             }
             EE_UNITS_UCP_PLAY_TOWER_SOUND => {
@@ -1452,14 +1447,11 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
             crate::units::uck_dispatch::EE_UNITS_UCK_D_AIR_SOUND => {
                 let out = ptr_ref::<*mut f32>(c as u64);
                 let (v, pan, pitch) = (*out, *out.add(1), *out.add(2));
+                let mut outs = crate::units::uc_rest::SoundOuts { volume: &mut *v, pan: &mut *pan, pitch: &mut *pitch };
                 crate::units::uc_rest::game::ee_units_uc_rest_sound(
                     crate::units::uc_rest::EE_UNITS_UC_SOUND_BASE,
-                    p(class),
-                    p(a),
-                    p(b as u64),
-                    v,
-                    pan,
-                    pitch,
+                    [class, a, b as u64],
+                    &mut outs,
                 );
                 let mut cam_out = [0.0f32; 4];
                 (crate::host::game().ee_units_uu_host_sound_view)(
@@ -1784,32 +1776,19 @@ pub(crate) unsafe fn cls(
                 (hc.x as u32 as i64) | ((hc.y as u32 as i64) << 32)
             }
             crate::units::cls_host::EE_UNITS_CLS_SHORE_IN_REGION => {
-                extern "C" fn push(ctx: *mut c_void, x: i32, y: i32) {
-                    // SAFETY: valid EeUnitsClsListHandle from io.list
-                    unsafe {
-                        crate::units::cls_host::ee_units_cls_push(
-                            ctx.cast::<crate::units::cls_host::EeUnitsClsListHandle>(),
-                            x as i32,
-                            y as i32,
-                        );
-                    }
-                }
                 let id = b as u16;
-                crate::astar::area_shore::ee_astar_continent_shore_in_regions(a, &id, 1, c as i32, io.list, push);
+                crate::astar::area_shore::ee_astar_continent_shore_in_regions(
+                    a,
+                    &id,
+                    1,
+                    c as i32,
+                    io.list,
+                    push_cls_tile,
+                );
                 0
             }
             crate::units::cls_host::EE_UNITS_CLS_SHORE_NEXT_TO => {
-                extern "C" fn push(ctx: *mut c_void, x: i32, y: i32) {
-                    // SAFETY: valid EeUnitsClsListHandle from io.list
-                    unsafe {
-                        crate::units::cls_host::ee_units_cls_push(
-                            ctx.cast::<crate::units::cls_host::EeUnitsClsListHandle>(),
-                            x as i32,
-                            y as i32,
-                        );
-                    }
-                }
-                crate::astar::area_shore::ee_astar_continent_shore_next_to(a, b as u16, io.list, push);
+                crate::astar::area_shore::ee_astar_continent_shore_next_to(a, b as u16, io.list, push_cls_tile);
                 0
             }
             crate::units::cls_host::EE_UNITS_CLS_ADJACENT_IDS => {
@@ -1834,7 +1813,18 @@ pub(crate) unsafe fn cls(
 ///
 /// # Safety
 /// As the host's: the live shot and class.
-pub(crate) unsafe fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Option<i32> {
+extern "C" fn push_cls_tile(ctx: *mut c_void, x: i32, y: i32) {
+    // SAFETY: valid EeUnitsClsListHandle from io.list
+    unsafe {
+        crate::units::cls_host::ee_units_cls_push(
+            ctx.cast::<crate::units::cls_host::EeUnitsClsListHandle>(),
+            x as i32,
+            y as i32,
+        );
+    }
+}
+
+pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Option<i32> {
     use crate::combat::shots::*;
     // SAFETY: the host's contract
     unsafe {

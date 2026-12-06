@@ -183,10 +183,15 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
     })
 }
 
+/// An upgrade's object (`UnitClassUpgrade`).
+fn upgrade_obj<'a>(upgrade: usize) -> &'a crate::world::UnitClassUpgrade {
+    // SAFETY: a player's live upgrade (the C++ statement dereferenced it)
+    unsafe { &*std::ptr::with_exposed_provenance::<crate::world::UnitClassUpgrade>(upgrade) }
+}
+
 /// An upgrade's record (`EeUnitsUnitClassUpgradeFields`).
 fn upgrade_fields<'a>(upgrade: usize) -> Option<&'a crate::world::stats_fields::EeUnitsUnitClassUpgradeFields> {
-    // SAFETY: a player's live upgrade (the C++ statement dereferenced it)
-    Some(unsafe { &(*std::ptr::with_exposed_provenance::<crate::world::UnitClassUpgrade>(upgrade)).fields })
+    Some(&upgrade_obj(upgrade).fields)
 }
 
 /// The class host's statement `op` (EEUnitClass.cpp `ee_units_uc_host`; every class kind's host passes these on to
@@ -222,11 +227,9 @@ pub(crate) fn ucp(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
     };
     Some(match op {
         // the unit's player's mAreaConversion (its record read in place)
-        EE_UNITS_UCP_AREA_CONVERSION => {
-            let p = crate::world::player_fields::fields_of(unit_player(unit)? as u64);
-            // SAFETY: the live unit's live player, inside the C++ member that handed the unit over
-            i64::from(unsafe { (*p).mAreaConversion })
-        }
+        EE_UNITS_UCP_AREA_CONVERSION => crate::units::rec::with_read(|t| {
+            crate::units::rec::unit_view(t, unit)?.player().map(|p| i64::from(p.player().fields.mAreaConversion))
+        })?,
         EE_UNITS_UCP_RESEARCH => {
             research(tree(unit_player(unit)?), b, unit as usize);
             0
@@ -371,10 +374,7 @@ pub(crate) fn ub(op: i32, a: u64, c: i64) -> Option<i64> {
         // player a's mUnitClassUpgrades[c]->mModel (player_upgrades.rs; the upgrade's links record)
         crate::units::uu_body::EE_UNITS_UB_UPGRADE_MODEL => {
             let upgrade = crate::units::player_upgrades::at(a, c as usize) as usize;
-            // SAFETY: the player's live upgrade (the C++ statement dereferenced it)
-            unsafe {
-                (*std::ptr::with_exposed_provenance::<crate::world::UnitClassUpgrade>(upgrade)).model_handle() as i64
-            }
+            upgrade_obj(upgrade).model_handle() as i64
         }
         _ => return None,
     })

@@ -333,16 +333,18 @@ pub mod game {
             // SAFETY: the live object's record; the borrow ends before any host call
             unsafe { &mut *self.0.fields }
         }
+        fn slots_mut(&mut self) -> &mut [*mut c_void; 8] {
+            // SAFETY: the live object's eight media slots
+            unsafe { &mut *self.0.slots.cast::<[*mut c_void; 8]>() }
+        }
     }
 
     impl MediaHost for Game<'_> {
         fn slot(&mut self, slot: usize) -> u64 {
-            // SAFETY: one of the eight members
-            unsafe { *self.0.slots.add(slot) as u64 }
+            self.slots_mut()[slot] as u64
         }
         fn set_slot(&mut self, slot: usize, value: u64) {
-            // SAFETY: as above
-            unsafe { *self.0.slots.add(slot) = ptr_mut(value) }
+            self.slots_mut()[slot] = ptr_mut(value);
         }
         fn counts(&mut self) -> (i32, i32) {
             let f = self.fields();

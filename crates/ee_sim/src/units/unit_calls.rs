@@ -64,26 +64,24 @@ pub const EE_UNITS_VC_AS_UNIT: i32 = 0x100;
 /// `EEUnit::IsPassableBy(other)`: a unit that doesn't block its tile, a dead one that is no resource, or wood for a
 /// unit whose terrain mask has bit 14 (it crosses forests).
 fn unit_is_passable_by(unit: u64, other: u64) -> bool {
-    // SAFETY: simulation thread holds the world
-    let t = unsafe { crate::world::WorldRead::begin() };
-    let Some(u) = rec::unit_view(&t, unit) else { return false };
-    let Some(c) = u.class() else { return false };
-    let class = &c.unit_class().fields;
-    !class.mBlocksTile
-        || (u.hit_points() == 0 && class.mCategory != EEUnitCategory::kUnitCategoryResource as _)
-        || (class.mResourceType == EEResourceType::kResourceWood as i32
-            && rec::unit_view(&t, other)
-                .and_then(|o| o.stats())
-                .is_some_and(|s| (s.upgrade().fields.mTerrainMask >> 14) & 1 != 0))
+    crate::units::uu_host::read(|t| {
+        let Some(u) = rec::unit_view(t, unit) else { return false };
+        let Some(c) = u.class() else { return false };
+        let class = &c.unit_class().fields;
+        !class.mBlocksTile
+            || (u.hit_points() == 0 && class.mCategory != EEUnitCategory::kUnitCategoryResource as _)
+            || (class.mResourceType == EEResourceType::kResourceWood as i32
+                && rec::unit_view(t, other)
+                    .and_then(|o| o.stats())
+                    .is_some_and(|s| (s.upgrade().fields.mTerrainMask >> 14) & 1 != 0))
+    })
 }
 
 /// `EEUnit::FinishLoad`: the loaded health fraction back to hit points (a unit with a class); 0.
 fn unit_finish_load(unit: u64) -> i64 {
-    let max_hp = {
-        // SAFETY: simulation thread holds the world
-        let t = unsafe { crate::world::WorldRead::begin() };
-        rec::unit_view(&t, unit).filter(|u| u.class().is_some()).and_then(|u| u.stats()).map(|s| s.max_hit_points())
-    };
+    let max_hp = crate::units::uu_host::read(|t| {
+        rec::unit_view(t, unit).filter(|u| u.class().is_some()).and_then(|u| u.stats()).map(|s| s.max_hit_points())
+    });
     if let Some(max_hp) = max_hp {
         rec::with_unit_mut(unit, |u| {
             crate::units::unit_load::finish_hit_points(&mut u.unit, max_hp as i32);
@@ -118,19 +116,16 @@ pub mod game {
     };
     use crate::units::sight_host::ee_units_sight;
 
-    /// The call `what` (`EE_UNITS_VC_*`, with `EE_UNITS_VC_AS_UNIT`: `EEUnit`'s body) on `unit` with the arguments
-    /// `a`..`d`, by the unit's object kind; its answer (0 for a call without one).
-    ///
-    /// # Safety
-    /// `unit` is a live `EEUnit` (or `EEComplexUnit`, its kind set); the arguments are what the call's C++ member
-    /// takes.
-    pub unsafe fn ee_units_unit_call(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64 {
-        let u = unit as usize as u64;
-        let complex = what & EE_UNITS_VC_AS_UNIT == 0
+    /// Safe handle-based entry point for Rust callers.
+    pub(crate) fn call(stmt: i32, unit: u64, args: [i64; 4]) -> i64 {
+        let [a, b, c, d] = args;
+        let u = unit;
+        let unit = std::ptr::with_exposed_provenance_mut(u as usize);
+        let complex = stmt & EE_UNITS_VC_AS_UNIT == 0
             && rec::with_unit(u, |unit| unit.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT).unwrap_or(false);
-        let call = what & !EE_UNITS_VC_AS_UNIT;
+        let call = stmt & !EE_UNITS_VC_AS_UNIT;
         let p = |v: i64| v as usize as *mut c_void;
-        // SAFETY: the caller's contract; each body's own
+        // SAFETY: live unit handle; each body's own contract
         unsafe {
             match (call, complex) {
                 (EE_UNITS_VC_INVALIDATE, true) => {
@@ -210,6 +205,15 @@ pub mod game {
         }
         0
     }
+    /// The call `what` (`EE_UNITS_VC_*`, with `EE_UNITS_VC_AS_UNIT`: `EEUnit`'s body) on `unit` with the arguments
+    /// `a`..`d`, by the unit's object kind; its answer (0 for a call without one).
+    ///
+    /// # Safety
+    /// `unit` is a live `EEUnit` (or `EEComplexUnit`, its kind set); the arguments are what the call's C++ member
+    /// takes.
+    pub unsafe fn ee_units_unit_call(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64 {
+        call(what, unit as usize as u64, [a, b, c, d])
+    }
 }
 
 /// The calls ee_game's RTS bodies make on a unit (rts units.rs and world.rs `cpp_shims!`: were C++ shims), by
@@ -218,8 +222,7 @@ pub mod shims {
     use super::*;
 
     fn call(what: i32, unit: usize, a: i64, b: i64) {
-        // SAFETY: the RTS bodies hand a live unit
-        unsafe { game::ee_units_unit_call(what, unit as *mut c_void, a, b, 0, 0) };
+        game::call(what, unit as u64, [a, b, 0, 0]);
     }
 
     /// `unit->SightOnHere()`
@@ -242,16 +245,25 @@ pub mod shims {
         call(EE_UNITS_VC_REPAIR_POINTERS, unit, first as i64, second as i64)
     }
 
+    fn ref_op(unit: usize, add: bool) {
+        // SAFETY: the RTS bodies hand a live unit
+        unsafe {
+            if add {
+                crate::units::cu_fwd_view::unit_reference(unit as u64);
+            } else {
+                crate::units::cu_fwd_view::unit_dereference(unit as u64);
+            }
+        }
+    }
+
     /// `unit->Reference()`
     pub fn reference(unit: usize) {
-        // SAFETY: the RTS bodies hand a live unit
-        unsafe { crate::units::cu_fwd_view::unit_reference(unit as u64) }
+        ref_op(unit, true)
     }
 
     /// `unit->Dereference()`
     pub fn dereference(unit: usize) {
-        // SAFETY: the RTS bodies hand a live unit
-        unsafe { crate::units::cu_fwd_view::unit_dereference(unit as u64) }
+        ref_op(unit, false)
     }
 
     /// `EEUnitStoreLinked(unit)` (units round 21: was EEComplexUnit.cpp's `ee_rtsucpp_store_linked`)

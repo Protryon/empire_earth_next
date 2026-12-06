@@ -610,7 +610,7 @@ fn kinds_call(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<
                 ee_units_ucs_call(EE_UNITS_UCS_DO_BOMB_UPDATE, k, u, 0, null());
             }
             EE_UNITS_UCK_PRIEST_UPDATE => {
-                ee_units_ucb_call(EE_UNITS_UCB_DO_PRIEST_UPDATE, k, u, 0, 0, 0, null());
+                ee_units_ucb_call(EE_UNITS_UCB_DO_PRIEST_UPDATE, [class, unit, 0], [0, 0], None);
             }
             EE_UNITS_UCK_CITIZEN_UPDATE => {
                 ee_units_ucp_call(EE_UNITS_UCP_DO_UPDATE_CITIZEN, k, u, 0, 0);
@@ -644,16 +644,21 @@ fn kinds_call(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<
                 return Some(flag(ee_units_ucx_call(EE_UNITS_UCX_DO_FORTRESS_HAS_ROOM, k, u, a, 0, 0)))
             }
             EE_UNITS_UCK_NAVAL_SELECT => {
-                return Some(flag(ee_units_ucb_call(EE_UNITS_UCB_DO_NAVAL_SELECT_TO_RELEASE, k, u, 0, 0, 0, null())))
+                return Some(flag(ee_units_ucb_call(
+                    EE_UNITS_UCB_DO_NAVAL_SELECT_TO_RELEASE,
+                    [class, unit, 0],
+                    [0, 0],
+                    None,
+                )))
             }
             EE_UNITS_UCK_BUILDING_SELECT => {
-                return Some(flag(ee_units_ucb_call(EE_UNITS_UCB_DO_SELECT_TO_RELEASE, k, u, 0, 0, 0, null())))
+                return Some(flag(ee_units_ucb_call(EE_UNITS_UCB_DO_SELECT_TO_RELEASE, [class, unit, 0], [0, 0], None)))
             }
             EE_UNITS_UCK_GATE_SURROUNDING => {
                 ee_units_ucb_gate(EE_UNITS_UCB_DO_GATE_SURROUNDING, k, u, a, lb, bc, 0.0);
             }
             EE_UNITS_UCK_BUILDING_SURROUNDING => {
-                ee_units_ucb_call(EE_UNITS_UCB_DO_SURROUNDING_TILES, k, u, a, lb, bc, null());
+                ee_units_ucb_call(EE_UNITS_UCB_DO_SURROUNDING_TILES, [class, unit, a], [lb, bc], None);
             }
             EE_UNITS_UCK_BASE_SURROUNDING => {
                 ee_units_uc_rest(EE_UNITS_UC_DO_R_BASE_SURROUNDING, k, u, a, lb, bc, null_mut());
@@ -683,11 +688,12 @@ fn kinds_call(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<
                 population(x, op == EE_UNITS_UCK_D_POPULATION_ADD)?
             }
             EE_UNITS_UCK_BOARDING_LOCATION => {
-                let (at, out) = (
-                    with_exposed_provenance::<[f32; 3]>(b as usize),
-                    with_exposed_provenance_mut::<[f32; 3]>(c as usize),
-                );
-                return Some(i64::from(crate::units::ucx_transports::game::ee_units_ucx_boarding(k, u, p(a), at, out)));
+                let at = *with_exposed_provenance::<[f32; 3]>(b as usize);
+                return Some(i64::from(crate::units::ucx_transports::game::ee_units_ucx_boarding(
+                    [class, unit, a],
+                    at,
+                    c as u64,
+                )));
             }
             EE_UNITS_UCK_D_BASE_SIMPLE_CREATED => {
                 let max = x.o()?.stats()?.max_hit_points();
@@ -718,12 +724,9 @@ fn kinds_call(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<
             EE_UNITS_UCK_D_MINING_CREATE_UNIT => {
                 return Some(ee_units_ucb_call(
                     EE_UNITS_UCB_DO_MINING_CREATE_UNIT,
-                    k,
-                    n,
-                    a,
-                    b,
-                    player * 2 + found,
-                    null(),
+                    [class, 0, a],
+                    [b, player * 2 + found],
+                    None,
                 ))
             }
             EE_UNITS_UCK_D_NAVAL_CITIZEN_CREATE_UNIT => {
@@ -733,16 +736,18 @@ fn kinds_call(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<
             EE_UNITS_UCK_D_SPACE_BUILDING_CREATE_UNIT => {
                 return Some(ee_units_ucb_call(
                     EE_UNITS_UCB_DO_SPACE_CREATE_UNIT,
-                    k,
-                    n,
-                    a,
-                    b,
-                    player * 2 + found,
-                    null(),
+                    [class, 0, a],
+                    [b, player * 2 + found],
+                    None,
                 ))
             }
             EE_UNITS_UCK_D_BUILDING_CREATE_UNIT => {
-                return Some(ee_units_ucb_call(EE_UNITS_UCB_DO_CREATE_UNIT, k, n, a, b, player * 2 + found, null()))
+                return Some(ee_units_ucb_call(
+                    EE_UNITS_UCB_DO_CREATE_UNIT,
+                    [class, 0, a],
+                    [b, player * 2 + found],
+                    None,
+                ))
             }
             EE_UNITS_UCK_D_SUBMERGED_CREATE_UNIT => {
                 let w = EE_UNITS_UCG_DO_SUBMERGED_CREATE_UNIT;
@@ -754,17 +759,30 @@ fn kinds_call(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<
             }
             // b the transformation
             EE_UNITS_UCK_D_MINING_CREATE_UNIT_AT => {
-                return Some(ee_units_ucb_call(EE_UNITS_UCB_DO_MINING_CREATE_UNIT_AT, k, n, a, player, found, m))
+                let mat = (!m.is_null()).then(|| *m);
+                return Some(ee_units_ucb_call(
+                    EE_UNITS_UCB_DO_MINING_CREATE_UNIT_AT,
+                    [class, 0, a],
+                    [player, found],
+                    mat,
+                ));
             }
             EE_UNITS_UCK_D_NAVAL_PRIEST_CREATE_UNIT_AT => {
                 let w = EE_UNITS_UCG_DO_NAVAL_PRIEST_CREATE_UNIT_AT;
                 return Some(ee_units_ucg_sea(w, k, n, a, player * 2 + found, 0, m.cast::<f32>().cast_mut()));
             }
             EE_UNITS_UCK_D_SPACE_BUILDING_CREATE_UNIT_AT => {
-                return Some(ee_units_ucb_call(EE_UNITS_UCB_DO_SPACE_CREATE_UNIT_AT, k, n, a, player, found, m))
+                let mat = (!m.is_null()).then(|| *m);
+                return Some(ee_units_ucb_call(
+                    EE_UNITS_UCB_DO_SPACE_CREATE_UNIT_AT,
+                    [class, 0, a],
+                    [player, found],
+                    mat,
+                ));
             }
             EE_UNITS_UCK_D_BUILDING_CREATE_UNIT_AT => {
-                return Some(ee_units_ucb_call(EE_UNITS_UCB_DO_CREATE_UNIT_AT, k, n, a, player, found, m))
+                let mat = (!m.is_null()).then(|| *m);
+                return Some(ee_units_ucb_call(EE_UNITS_UCB_DO_CREATE_UNIT_AT, [class, 0, a], [player, found], mat));
             }
             EE_UNITS_UCK_D_SUBMERGED_CREATE_UNIT_AT => {
                 let w = EE_UNITS_UCG_DO_SUBMERGED_CREATE_UNIT_AT;
@@ -840,7 +858,7 @@ fn kinds_call(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<
                 ee_units_ucx_call(EE_UNITS_UCX_DO_SPACE_CREATED, k, u, 0, 0, 0);
             }
             EE_UNITS_UCK_D_BUILDING_CREATED => {
-                ee_units_ucb_call(EE_UNITS_UCB_DO_UNIT_CREATED, k, u, 0, 0, 0, null());
+                ee_units_ucb_call(EE_UNITS_UCB_DO_UNIT_CREATED, [class, unit, 0], [0, 0], None);
             }
             EE_UNITS_UCK_D_LAND_CREATED => {
                 ee_units_ucg_call(EE_UNITS_UCG_DO_LAND_CREATED, k, u, 0, 0.0);

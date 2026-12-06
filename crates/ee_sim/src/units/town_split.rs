@@ -250,9 +250,7 @@ pub mod game {
     }
 
     fn with_world_view<R: Default>(f: impl FnOnce(&crate::world::WorldView<'_>) -> R) -> R {
-        // SAFETY: town split runs on the simulation thread, which holds the world
-        let t = unsafe { crate::world::WorldRead::begin() };
-        crate::world::WorldView::global(&t).map_or_else(R::default, |w| f(&w))
+        crate::units::uu_host::read(|t| crate::world::WorldView::global(t).map_or_else(R::default, |w| f(&w)))
     }
 
     impl TownSplitHost for GameTowns {
@@ -287,12 +285,11 @@ pub mod game {
                 EE_UNITS_TOWN_X_FILE => io.prim.i = self.file as i64,
                 EE_UNITS_TOWN_DEBUG => {
                     // `ESDebugOut("%.*s", len, bytes)` (its 1023-byte cut)
-                    // SAFETY: the walk's `len` bytes at `bytes`
-                    let mut text = unsafe { std::slice::from_raw_parts(io.bytes, io.len) }.to_vec();
-                    text.truncate(1023);
-                    text.push(0);
-                    // SAFETY: a NUL-terminated text; the startup paths' live strings
+                    // SAFETY: the walk's `len` bytes at `bytes`; NUL-terminated text and startup paths' live strings
                     unsafe {
+                        let mut text = std::slice::from_raw_parts(io.bytes, io.len).to_vec();
+                        text.truncate(1023);
+                        text.push(0);
                         ee_base::error::ee_error_debug_out(
                             text.as_ptr().cast(),
                             ee_base::ustring::ee_ustring_startup_path(false).cast(),

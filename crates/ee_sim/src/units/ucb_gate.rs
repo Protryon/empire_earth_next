@@ -591,7 +591,7 @@ pub fn run<H: UcHost + ?Sized>(h: &mut H, what: i32, class: u64, unit: u64, a: u
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::uc_body::game::ee_units_uc_host;
+    use crate::units::uc_body::game::uc_host;
     use std::os::raw::c_void;
 
     struct GameG;
@@ -608,8 +608,14 @@ pub mod game {
                 return v;
             }
             // SAFETY: the body runs inside the C++ function that handed over its live objects
-            unsafe { ee_units_uc_host(op, class as usize as *mut c_void, unit as usize as *mut c_void, a, b, c, f) }
+            uc_host(op, [class, unit, a], [b, c], f)
         }
+    }
+
+    /// Safe handle-based entry point for Rust callers (excluding `EE_UNITS_UCB_DO_FIND_GATE_WALL`).
+    pub(crate) fn call(stmt: i32, objs: [u64; 3], args: [i64; 2], f: f32) -> i64 {
+        debug_assert_ne!(stmt, EE_UNITS_UCB_DO_FIND_GATE_WALL);
+        run(&mut GameG, stmt, objs[0], objs[1], objs[2], args[0], args[1], f)
     }
 
     /// The gates' and buildings' body `what` (`EE_UNITS_UCB_DO_*`): `class` and `unit` the member's, `a` an object

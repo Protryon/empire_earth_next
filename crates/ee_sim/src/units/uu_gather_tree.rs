@@ -200,7 +200,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// Both are live units, on the simulation thread.
-    pub unsafe fn ee_units_gather_next_tree(unit: u64, resource: u64) -> u64 {
+    pub fn ee_units_gather_next_tree(unit: u64, resource: u64) -> u64 {
         gather_next_tree(&mut Game, unit, resource)
     }
 }

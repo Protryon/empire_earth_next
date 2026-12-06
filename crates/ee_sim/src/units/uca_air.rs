@@ -875,7 +875,7 @@ pub(crate) mod game {
     use super::*;
     use std::os::raw::c_void;
 
-    use crate::units::uc_body::game::ee_units_uc_host;
+    use crate::units::uc_body::game::uc_host;
 
     /// The air classes' host (`ee_units_uc_host`, EEUnitClass.cpp's since units round 14; the plain statements are the views').
     struct GameA;
@@ -892,7 +892,7 @@ pub(crate) mod game {
                 return v;
             }
             // SAFETY: the body runs inside the C++ member that handed over its live class and unit
-            unsafe { ee_units_uc_host(op, class as usize as *mut c_void, unit as usize as *mut c_void, a, b, c, f) }
+            uc_host(op, [class, unit, a], [b, c], f)
         }
     }
 
@@ -925,6 +925,12 @@ pub(crate) mod game {
     /// # Safety
     /// `class` is a live `EEUnitClass` (or NULL where the body takes none), `unit` a live `EEComplexUnit` (or NULL),
     /// `p` three floats (one for the opacity chain) or NULL, on the simulation thread.
+    /// Safe handle-based entry point for Rust callers passing no float buffer.
+    pub(crate) fn call(stmt: i32, objs: [u64; 2], b: i64) -> i64 {
+        let mut f = [0.0f32; 3];
+        run(&mut GameA, stmt, objs[0], objs[1], b, &mut f)
+    }
+
     pub unsafe fn ee_units_uca_call(
         what: i32,
         class: *mut c_void,

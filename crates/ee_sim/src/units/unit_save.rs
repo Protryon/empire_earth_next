@@ -141,14 +141,6 @@ impl SaveHost for CallbackHost {
     }
 }
 
-/// The complex unit's handle for a save or load (0 without the layout or for a unit that is not complex).
-pub(crate) fn complex_handle(unit_handle: u64, complex: *const EeUnitsComplexUnitFields) -> u64 {
-    match crate::world::layout::get() {
-        Some(_) if unit_handle != 0 && !complex.is_null() => unit_handle,
-        _ => 0,
-    }
-}
-
 /// The writer: the host and the primitives.
 struct W<'a, H: SaveHost> {
     host: &'a mut H,
@@ -573,32 +565,31 @@ fn save_to_final<H: SaveHost>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields) {
     }
 }
 
-/// The C ABI: `RTSUnit::Save` (`unit`, `complex` null), `EEUnit::Save` (`complex` null) or `EEComplexUnit::Save`
-/// (all three) of one unit over the host callback.
-///
-/// # Safety
-/// The record pointers name the live records of the unit the callback saves (null where noted); `inp` is valid.
-pub unsafe fn ee_units_unit_save(
+/// `RTSUnit::Save` (`depth == 0`), `EEUnit::Save` (`depth == 1`) or `EEComplexUnit::Save` (`depth >= 2`) of one unit
+/// in the `Units` arena over the host callback.
+pub fn ee_units_unit_save(
     ctx: *mut c_void,
     f: EeUnitsUnitSaveFn,
     unit_handle: u64,
-    rts: *const EeUnitsRtsUnitFields,
-    unit: *const EeUnitsUnitFields,
-    complex: *const EeUnitsComplexUnitFields,
-    inp: *const EeUnitsUnitSaveIn,
+    depth: i32,
+    inp: &EeUnitsUnitSaveIn,
 ) -> i32 {
-    let mut c_host = CallbackHost { ctx, f, unit: complex_handle(unit_handle, complex) };
+    let complex_h =
+        if crate::world::layout::get().is_some() && unit_handle != 0 && depth >= 2 { unit_handle } else { 0 };
+    let mut c_host = CallbackHost { ctx, f, unit: complex_h };
     // the C++ loops' parts in Rust over the callback's statements (dop_save.rs)
     let mut callback = crate::units::dop_save::DopSaveHost { inner: &mut c_host };
     // the views answer the plain reads once the layout is registered (unit_save_views.rs)
-    let view_unit = if crate::world::layout::get().is_some() && !rts.is_null() { unit_handle } else { 0 };
-    // SAFETY: the caller's contract
-    let (inp, rts_ref, unit_ref, complex_ref) = unsafe { (&*inp, &*rts, unit.as_ref(), complex.as_ref()) };
+    let view_unit = if crate::world::layout::get().is_some() { unit_handle } else { 0 };
+    let (rts_val, unit_val, complex_val) = crate::units::rec::with_unit(unit_handle, |u| {
+        (u.rts, (depth >= 1).then_some(u.unit), (depth >= 2).then_some(u.complex))
+    })
+    .expect("live unit");
     if view_unit == 0 {
-        return save_with(&mut callback, rts_ref, unit_ref, complex_ref, inp);
+        return save_with(&mut callback, &rts_val, unit_val.as_ref(), complex_val.as_ref(), inp);
     }
     let mut host = crate::units::unit_save_views::ViewSaveHost { inner: &mut callback, unit: view_unit };
-    save_with(&mut host, rts_ref, unit_ref, complex_ref, inp)
+    save_with(&mut host, &rts_val, unit_val.as_ref(), complex_val.as_ref(), inp)
 }
 
 /// [`ee_units_unit_save`] over a host.

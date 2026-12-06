@@ -28,9 +28,7 @@ fn class_view<'t>(t: &'t WorldRead, class_handle: u64) -> Option<crate::world::v
 }
 
 fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-    // SAFETY: the host's call runs on the simulation thread, which holds the world (the C++ caller's)
-    let t = unsafe { WorldRead::begin() };
-    f(&t)
+    crate::units::rec::with_read(f)
 }
 
 /// The plain read `code` of the complex unit `unit` (an `EEComplexUnit*`) whose class `class` (the host's
@@ -409,9 +407,9 @@ mod tests {
 
     #[test]
     fn no_unit_reads_nothing() {
-        // SAFETY: no object is read for handle 0
-        let t = unsafe { WorldRead::begin() };
-        assert_eq!(view_read(&t, 0, 0, EE_UNITS_UPD_R_HIT_POINTS), None);
+        with_read(|t| {
+            assert_eq!(view_read(t, 0, 0, EE_UNITS_UPD_R_HIT_POINTS), None);
+        });
     }
 
     #[test]

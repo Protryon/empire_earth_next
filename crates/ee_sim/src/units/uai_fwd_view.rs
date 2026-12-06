@@ -56,35 +56,30 @@ pub(crate) fn class_of(unit: u64) -> u64 {
 }
 
 /// `class->ActionChanged(unit)` (its inline body's one call)
-///
-/// # Safety
-/// A live class and complex unit.
-pub(crate) unsafe fn action_changed(class: u64, unit: u64) -> i64 {
-    let w = crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
-    // SAFETY: the caller's contract
-    unsafe { crate::units::uck_kinds::game::ee_units_uck_call(w, p(class), p(unit), 0, 0, 0, 0.0) };
+pub(crate) fn action_changed(class: u64, unit: u64) -> i64 {
+    crate::units::uck_kinds::game::call(
+        crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
+        [class, unit, 0],
+        [0, 0],
+        0.0,
+    );
     0
 }
 
+pub(crate) fn cu_body(stmt: i32, unit: u64, args: [i64; 2]) -> i64 {
+    // SAFETY: live complex unit handle
+    unsafe { crate::units::cu_body::game::ee_units_cu_body(stmt, p(unit), args[0], args[1], 0) }
+}
+
 /// `unit->StartAction(action)`
-///
-/// # Safety
-/// A live complex unit.
-pub(crate) unsafe fn start_action(unit: u64, action: i64) -> i64 {
-    // SAFETY: the caller's contract
-    unsafe {
-        crate::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, p(unit), action as i32 as i64, 0, 0)
-    };
+pub(crate) fn start_action(unit: u64, action: i64) -> i64 {
+    cu_body(EE_UNITS_CU_DO_START_ACTION, unit, [action as i32 as i64, 0]);
     0
 }
 
 /// `unit->FindPassenger(id)`
-///
-/// # Safety
-/// A live complex unit.
-pub(crate) unsafe fn find_passenger(unit: u64, id: u32) -> i64 {
-    // SAFETY: the caller's contract
-    unsafe { crate::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_FIND_PASSENGER, p(unit), id as i64, 0, 0) }
+pub(crate) fn find_passenger(unit: u64, id: u32) -> i64 {
+    cu_body(EE_UNITS_CU_DO_FIND_PASSENGER, unit, [id as i64, 0])
 }
 
 /// `unit->GetNextWaypointPoint(*point)`
@@ -99,14 +94,8 @@ pub(crate) fn next_waypoint_point(unit: u64, point: &mut [f32; 3]) -> i64 {
 }
 
 /// `unit->DistanceSquared3D(point)`
-///
-/// # Safety
-/// A live complex unit.
-unsafe fn distance_3d(unit: u64, point: [f32; 3]) -> f32 {
-    let w = crate::units::uc_rest::EE_UNITS_UC_DO_R_DISTANCE_3D;
-    let [x, y, z] = point;
-    // SAFETY: the caller's contract
-    unsafe { crate::units::uc_rest::game::ee_units_uc_rest_f(w, null_mut(), p(unit), 0, x, y, z) }
+fn distance_3d(unit: u64, point: [f32; 3]) -> f32 {
+    crate::units::uc_rest::game::call_f(crate::units::uc_rest::EE_UNITS_UC_DO_R_DISTANCE_3D, [0, unit, 0], point)
 }
 
 thread_local! {
@@ -118,12 +107,9 @@ thread_local! {
 static CONVERT_FLAG: AtomicBool = AtomicBool::new(false);
 
 /// `player->NoticeForeignUnit(unit)`: a player meets another when it first sees a unit of a non-gaia player.
-///
-/// # Safety
-/// A live player and unit.
-pub(crate) unsafe fn notice_foreign(player: u64, unit: u64) {
+pub(crate) fn notice_foreign(player: u64, unit: u64) {
     use crate::world::player_fields::{rts_of, saved_of};
-    // SAFETY: the caller's contract: the players' records in place
+    // SAFETY: live player and unit handles: the players' records in place
     unsafe {
         let saved = saved_of(player);
         if (*saved).mCombatState == 0 && (*rts_of(crate::units::cu_fwd_view::owner(unit))).mPlayerID != 0 {
@@ -147,12 +133,9 @@ pub(crate) fn goal_of_kind(goal: usize, kind: u8) -> usize {
 }
 
 /// `EEUGRust::NewAttackUnit(attacker, target, arg, false)`
-///
-/// # Safety
-/// Live units (the target may be 0).
-pub(crate) unsafe fn new_attack(attacker: u64, target: u64, arg: bool) -> usize {
+pub(crate) fn new_attack(attacker: u64, target: u64, arg: bool) -> usize {
     let op = crate::combat::goal_dispatch::EE_COMBAT_GOAL_NEW_ATTACK;
-    // SAFETY: the caller's contract
+    // SAFETY: live unit handles (the target may be 0)
     unsafe { crate::units::goal_calls::ee_units_goal_new_call(2, arg, op, attacker, target, 0, 0, 0) as usize }
 }
 
@@ -402,13 +385,10 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
 }
 
 /// `unit->mGoalState->Call(op, unit)` (`Work`, `Step`, the face-yaw call)
-///
-/// # Safety
-/// A live complex unit with a goal.
-unsafe fn goal_state_call(unit: u64, op: i32) -> i64 {
+fn goal_state_call(unit: u64, op: i32) -> i64 {
     let goal = with_unit(unit, |u| ptr_const::<crate::units::goal_obj::EeUnitsGoalBase>(u.complex.mGoalState as u64))
         .unwrap_or(std::ptr::null());
-    // SAFETY: the caller's contract
+    // SAFETY: live complex unit with a goal
     unsafe { crate::units::goal_obj::ee_units_goal_call(op, goal, unit, 0, null_mut()) }
 }
 
@@ -437,7 +417,7 @@ pub(crate) fn upd_read_fwd(ctx: &EeUnitsUpdateContext, code: i32) -> Option<i64>
 ///
 /// # Safety
 /// `ctx` is a sequence's live `EEUpdateContext`; `a` the case's object or value.
-pub(crate) unsafe fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: i64) -> Option<i64> {
+pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: i64) -> Option<i64> {
     let x = std::ptr::from_mut(ctx);
     // SAFETY: the caller's contract; each call is the C++ case's, on the same live objects
     unsafe {

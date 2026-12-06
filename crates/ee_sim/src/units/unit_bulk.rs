@@ -9,7 +9,7 @@ use std::os::raw::{c_char, c_void};
 
 use crate::units::stats::EeUnitsUnitClassUpgradeFields;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
-use crate::units::unit_fields::{bool_byte, EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
+use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 /// `ResetEEComplexUnit`'s heading of no initial contact (0x446db4).
 pub const EE_UNITS_NO_HEADING: f32 = -10000.0;
@@ -240,7 +240,7 @@ pub fn dump(
     const P: &str = "OUT OF SYNCH DUMP:  ";
     let mut s = String::new();
     // SAFETY (the bools): the records are live; a member read as a byte
-    let b = |field: &bool| unsafe { bool_byte(field) };
+    let b = |field: &bool| u8::from(*field);
     if part == 0 {
         s.push('\n');
         let _ = writeln!(s, "{P}**************  Unit ID: {:08x}  *************", rts.mUnitID);

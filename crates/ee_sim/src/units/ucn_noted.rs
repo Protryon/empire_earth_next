@@ -52,12 +52,10 @@ impl NoteWorld for W {
         Some((kind, point))
     }
     fn tiles(&mut self, v: u64) -> Vec<[i32; 2]> {
-        // SAFETY: a live std::vector<U2DPoint<long> >
-        unsafe { crate::units::uu_host::tiles_of(v as usize as *const c_void) }
+        crate::units::uu_host::tiles_of_handle(v)
     }
     fn units(&mut self, v: u64) -> Vec<u64> {
-        // SAFETY: a live std::vector of unit pointers
-        unsafe { crate::units::uu_host::units_of(v as usize as *const c_void) }
+        crate::units::uu_host::units_of_handle(v)
     }
     fn home_base(&mut self, unit: u64) -> u64 {
         read(|t| unit_view(t, unit).map_or(0, |u| u.home_base_handle()))
@@ -80,8 +78,7 @@ fn ptr(v: u64) -> *mut c_void {
 }
 
 fn uck(what: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: f32) -> i64 {
-    // SAFETY: the noted member's live class and unit
-    unsafe { crate::units::uck_kinds::game::ee_units_uck_call(what, ptr(class), ptr(unit), a, b, c, f) }
+    crate::units::uck_kinds::game::call(what, [class, unit, a], [b, c], f)
 }
 
 #[allow(clippy::unnecessary_cast)] // c_long is 64 bits off Windows
@@ -259,18 +256,8 @@ pub fn ee_units_ucn_route_dock_waypoint(class: u64, unit: u64) {
 pub fn ee_units_ucn_bomb_on_target(class: u64, unit: u64) -> bool {
     let mut n = note(17);
     n.c(&mut W, class).s(&mut W, unit);
-    // SAFETY: the live class and unit
-    let r = unsafe {
-        crate::units::uca_air::game::ee_units_uca_call(
-            crate::units::uca_air::EE_UNITS_UCA_DO_BOMB_ON_TARGET,
-            ptr(class),
-            ptr(unit),
-            0,
-            0,
-            0,
-            std::ptr::null_mut(),
-        )
-    } != 0;
+    let r =
+        crate::units::uca_air::game::call(crate::units::uca_air::EE_UNITS_UCA_DO_BOMB_ON_TARGET, [class, unit], 0) != 0;
     n.i(i64::from(r));
     done(n);
     r
@@ -450,8 +437,7 @@ pub fn ee_units_ucn_facing(which: i32, x: i32, y: i32) -> i32 {
 }
 
 fn gate(what: i32, class: u64, a: u64, b: i64, c: i64) -> i64 {
-    // SAFETY: the noted helper's live objects
-    unsafe { crate::units::ucb_gate::game::ee_units_ucb_gate(what, ptr(class), std::ptr::null_mut(), a, b, c, 0.0) }
+    crate::units::ucb_gate::game::call(what, [class, 0, a], [b, c], 0.0)
 }
 
 /// `FindNearestTargetBuilding` (note 35).
@@ -530,18 +516,11 @@ pub(crate) fn tiles_level(tiles: &[[i32; 2]]) -> bool {
 /// `FacesTarget` within its host-read scope (slot 0); its CBQR record (`EECombatCaptureHostRead`) when outermost.
 pub fn ee_units_ucn_faces_target(class: u64, unit: u64, target: u64, tolerance: bool) -> bool {
     let outer = crate::combat::cg_query::ee_combat_host_read_enter(0);
-    // SAFETY: the member's live class, unit and target
-    let faces = unsafe {
-        crate::units::uc_rest::game::ee_units_uc_rest(
-            crate::units::uc_rest::EE_UNITS_UC_DO_R_FACES_TARGET,
-            ptr(class),
-            ptr(unit),
-            target,
-            i64::from(tolerance),
-            0,
-            std::ptr::null_mut(),
-        )
-    } != 0;
+    let faces = crate::units::uc_rest::game::call(
+        crate::units::uc_rest::EE_UNITS_UC_DO_R_FACES_TARGET,
+        [class, unit, target],
+        [i64::from(tolerance), 0],
+    ) != 0;
     if outer {
         crate::combat::cg_query::ee_combat_capture_read_of(
             0,
@@ -618,18 +597,7 @@ pub extern "C" fn ee_units_ucn_impact_unit(unit: u64) -> u64 {
 // ---- EEUnitClassBuildings.cpp: the gate pieces (units round 11; the C++ EEUCNote's last two users)
 
 fn rest(what: i32, class: u64, a: u64) -> u64 {
-    // SAFETY: the noted member's live class and unit
-    unsafe {
-        crate::units::uc_rest::game::ee_units_uc_rest(
-            what,
-            ptr(class),
-            std::ptr::null_mut(),
-            a,
-            0,
-            0,
-            std::ptr::null_mut(),
-        ) as u64
-    }
+    crate::units::uc_rest::game::call(what, [class, 0, a], [0, 0]) as u64
 }
 
 /// `EETurnGatePart(transformation, direction, index)` (note 24): the piece's animation; a turning piece faces its

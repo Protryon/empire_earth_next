@@ -10,7 +10,7 @@ use crate::World;
 /// EEUnitUpdate.cpp's `EEUpdateContext` (units round 12: this record, rust/cbindgen.toml's rename): the class, the
 /// unit, an ActionChanged's healee found (`EE_UNITS_ACT_FIND_HEALEE`) and the nearest airport found
 /// (`EE_UNITS_ACT_FIND_NEAREST_AIRPORT`).
-#[repr(C)]
+/// Update callback context (pure Rust).
 #[allow(non_snake_case)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeUnitsUpdateContext {
@@ -99,13 +99,10 @@ mod game {
     }
     extern "C" fn act(ctx: *mut core::ffi::c_void, code: i32, a: i64, b: i64) -> i64 {
         // SAFETY: as above (the one-call operations first: upd_calls.rs)
-        unsafe {
-            crate::units::upd_calls::upd_call(ctx, code, a, b)
-                .or_else(|| {
-                    crate::units::uai_fwd_view::upd_act_fwd(&mut *ctx.cast::<EeUnitsUpdateContext>(), code, a, b)
-                })
-                .unwrap_or(0)
-        }
+        let ctx = unsafe { &mut *ctx.cast::<EeUnitsUpdateContext>() };
+        crate::units::upd_calls::upd_call(ctx, code, a, b)
+            .or_else(|| crate::units::uai_fwd_view::upd_act_fwd(ctx, code, a, b))
+            .unwrap_or(0)
     }
 
     pub fn host(context: &mut EeUnitsUpdateContext) -> EeUnitsUpdateHost {
@@ -119,8 +116,7 @@ mod game {
             crate::units::unit_geom::with_unit(unit, |u| u.id()).expect("a live unit")
         }
         fn update(&mut self, _world: &mut World, kind: i32, id: u32, unit: u64, host: &EeUnitsUpdateHost) {
-            // SAFETY: a table live for the call
-            unsafe { crate::units::update::ee_units_update(kind, id, unit, host) };
+            crate::units::update::ee_units_update(kind, id, unit, host);
         }
         fn action_changed(&mut self, _world: &mut World, kind: i32, id: u32, unit: u64, host: &EeUnitsUpdateHost) {
             // SAFETY: as above

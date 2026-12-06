@@ -1,30 +1,10 @@
 //! The save's view answers over real [`Unit`]s in a local [`crate::World`], against a recording host.
 
-use std::mem::offset_of;
-
 use super::*;
 use crate::ids::UnitId;
-use crate::world::layout::{derive_record_members, with_test_layout, EeWorldLayout};
 use crate::world::unit::Unit;
 use crate::world::unit_class::UnitClass;
 use crate::world::unit_class_upgrade::UnitClassUpgrade;
-
-/// A herd's record (at the layout's `herd_fields`, 0 here)
-#[repr(C)]
-struct Herd {
-    fields: crate::cp::herd::EeHerdFields,
-}
-
-fn test_layout() -> EeWorldLayout {
-    let mut l = EeWorldLayout {
-        size: std::mem::size_of::<EeWorldLayout>() as u64,
-        unit_class_fields: offset_of!(UnitClass, fields) as u64,
-        ..Default::default()
-    };
-    derive_record_members(&mut l);
-    l.herd_fields = 0;
-    l
-}
 
 fn insert_unit(world: &mut crate::World, id: u32, kind: u8) -> (UnitId, u64) {
     let mut u = Box::new(Unit::new(kind == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT));
@@ -66,7 +46,6 @@ const NONE_ID: i64 = u32::MAX as i64;
 
 #[test]
 fn ids_from_pointer_members() {
-    let _l = with_test_layout(test_layout());
     let mut world = crate::World::new();
     let (u_id, _) = insert_unit(&mut world, 5, 2);
     let (_, base_h) = insert_unit(&mut world, 9, 2);
@@ -75,8 +54,14 @@ fn ids_from_pointer_members() {
     tclass.fields.mTransportCapacity = 4;
     world.units_mut().get_mut(transport_id).unwrap().unit.mUnitClass =
         std::ptr::with_exposed_provenance_mut(addr(&*tclass));
-    let mut herd = Box::new(Herd { fields: crate::cp::herd::EeHerdFields::default() });
-    herd.fields.mID = 321;
+    let mut herd = Box::new(crate::cp::herd::EeCpHerdObj {
+        area: crate::astar::objects::EeAStarAreaObj {
+            area: crate::astar::area::EeAStarAreaRecord::default(),
+            tiles: std::ptr::null_mut(),
+        },
+        herd: crate::cp::herd::EeHerdFields::default(),
+    });
+    herd.herd.mID = 321;
     {
         let u = world.units_mut().get_mut(u_id).unwrap();
         u.complex.mHomeBase = std::ptr::with_exposed_provenance_mut(base_h as usize);
@@ -88,8 +73,7 @@ fn ids_from_pointer_members() {
     }
     // Verify safe UnitView::of_id_in resolves the arena unit directly.
     {
-        // SAFETY: local world owned by this test
-        let t = unsafe { WorldRead::begin() };
+        let t = crate::units::rec::read_token();
         let v = UnitView::of_id_in(&t, &world, u_id).expect("unit view");
         assert_eq!(v.id(), 5);
     }
@@ -115,7 +99,6 @@ fn ids_from_pointer_members() {
 
 #[test]
 fn queries_and_fallbacks() {
-    let _l = with_test_layout(test_layout());
     let mut world = crate::World::new();
     let (u_id, u_handle) = insert_unit(&mut world, 5, 2);
     let mut stats = UnitClassUpgrade::new(std::ptr::null_mut());
@@ -154,7 +137,6 @@ fn queries_and_fallbacks() {
 
 #[test]
 fn sections_write_with_the_original_overloads() {
-    let _l = with_test_layout(test_layout());
     let mut world = crate::World::new();
     let (u_id, _) = insert_unit(&mut world, 5, 2);
     let (_, a_h) = insert_unit(&mut world, 21, 2);
@@ -206,7 +188,6 @@ fn a_failed_write_stops_the_loop() {
             }
         }
     }
-    let _l = with_test_layout(test_layout());
     let mut world = crate::World::new();
     let (u_id, u_handle) = insert_unit(&mut world, 5, 2);
     let vars: Box<[i32; 3]> = Box::new([1, 2, 3]);
@@ -227,7 +208,6 @@ fn a_failed_write_stops_the_loop() {
 
 #[test]
 fn load_stores_in_place() {
-    let _l = with_test_layout(test_layout());
     let mut world = crate::World::new();
     let (u_id, _) = insert_unit(&mut world, 5, 2);
     let mut rec = Rec::default();
