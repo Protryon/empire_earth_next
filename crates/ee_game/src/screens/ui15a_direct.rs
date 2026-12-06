@@ -1394,15 +1394,7 @@ fn shell_text(control: usize, which: u32) -> *mut ee_render::ge::smallobj::EeGeT
                 direct::button_call(c, B::Text, 0, 0).unwrap_or(0) as usize
             }
         }
-        K::ShellCombo => {
-            let combo = direct::find(direct::Kind::Combo, c) as *const ee_ui::comboobj::EeUiCombo;
-            if combo.is_null() {
-                0
-            } else {
-                // SAFETY: live combo box
-                unsafe { ee_ui::comboobj::ee_ui_combo_ge_text(combo) as usize }
-            }
-        }
+        K::ShellCombo => direct::combo_ge_text(c) as usize,
         K::ShellList => direct::list(c).map_or(0, |list| list.text(0)),
         K::ShellEdit => direct::edit_call(c, ee_ui::editobj::EeUiEditCall::Text, 0, 0).unwrap_or(0) as usize,
         _ => 0,
@@ -1479,9 +1471,8 @@ pub(crate) fn sh_editor_player(selection: EeScreensShimULongOut) {
             se_rust(),
             crate::screens::editor_form::EE_SCREENS_SEFM_PLAYER_COMBO,
         ) as Cpp;
-        let combo = direct::find(direct::Kind::Combo, combo_cpp) as *const ee_ui::comboobj::EeUiCombo;
-        if !combo.is_null() {
-            ee_ui::comboobj::ee_ui_combo_current_selection(combo, selection.0);
+        if direct::is(direct::Kind::Combo, combo_cpp) {
+            direct::combo_current_selection(combo_cpp, selection.0);
         }
     }
 }

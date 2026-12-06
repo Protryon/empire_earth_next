@@ -264,7 +264,7 @@ pub unsafe fn ee_ui_combo_construct(
     form: *mut core::ffi::c_void,
     max_chars: c_ulong,
     border: c_ulong,
-) {
+) -> Option<crate::comboobj::ComboRef> {
     let rect = *rect;
     let args = ComboArgs {
         text_box_type,
@@ -276,9 +276,10 @@ pub unsafe fn ee_ui_combo_construct(
         max_chars,
         border,
     };
+    let mut created: Option<crate::comboobj::ComboRef> = None;
     let mut new = |label: usize, drop: usize, list: usize, edit: usize, rgb: [f32; 3], selection: c_ulong| {
         // SAFETY: the parts just made, the colour's three floats
-        unsafe {
+        let c = unsafe {
             crate::comboobj::ee_ui_combo_new(
                 combo,
                 Some(ee_ui_combo_host),
@@ -290,10 +291,13 @@ pub unsafe fn ee_ui_combo_construct(
                 max_list_height,
                 selection,
                 rgb.as_ptr(),
-            ) as usize
-        }
+            )
+        };
+        created = Some(c);
+        0
     };
     construct(&mut crate::lle_cpp::Ffi, combo as usize, &args, &mut new);
+    created
 }
 
 #[cfg(test)]

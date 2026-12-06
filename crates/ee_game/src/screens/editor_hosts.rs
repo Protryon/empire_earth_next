@@ -236,10 +236,9 @@ pub(crate) fn searx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 return (calls::sefm_get(editor(), EE_SCREENS_SEFM_UI_HIDDEN) != 0) as i32;
             }
             EE_SCREENS_SEARX_GET_SELECTION => {
-                let combo = direct::find(direct::Kind::Combo, p[1] as Cpp) as *const ee_ui::comboobj::EeUiCombo;
                 let area = ee_sim::scenario::elements::of::<ee_sim::scenario::elements::EESMArea>(p[0] as *mut c_void);
                 let mut s: c_ulong = area.mFields.mSelectMode as c_ulong;
-                ee_ui::comboobj::ee_ui_combo_current_selection(combo, &mut s);
+                direct::combo_current_selection(p[1] as Cpp, &mut s);
                 area.mFields.mSelectMode = s as _;
             }
             EE_SCREENS_SEAR_OP_IN_VIEW => {

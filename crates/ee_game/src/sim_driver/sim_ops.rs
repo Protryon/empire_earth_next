@@ -171,9 +171,8 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         O::ComboOf => (if ui::is(ui::Kind::Combo, cpp) { p } else { 0 }) as i64,
         O::ComboList => ui::combo_list(cpp) as i64,
         O::ComboSelection => {
-            let c = ui::find(ui::Kind::Combo, cpp) as *const ee_ui::comboobj::EeUiCombo;
             // SAFETY: a live combo box; the caller's out number
-            unsafe { ee_ui::comboobj::ee_ui_combo_current_selection(c, a[0] as *mut c_ulong) as i64 }
+            unsafe { ui::combo_current_selection(cpp, a[0] as *mut c_ulong) as i64 }
         }
         O::ComboSetSelection => {
             ui::combo_call(cpp, ee_ui::comboobj::EeUiComboCall::SetCurrentSelection, a[0] as c_ulong as isize, 0);

@@ -1060,8 +1060,12 @@ pub(crate) unsafe fn make_shell(
                 ctl.cast()
             }
             SH_COMBO => {
-                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustShellPtr<EeUiCombo>>()));
-                init_head::<RustShellPtr<EeUiCombo>>(
+                let ctl = Box::into_raw(Box::new(RustShellObj::<EeUiCombo> {
+                    head: core::mem::zeroed(),
+                    rust: None,
+                    shell: core::mem::zeroed(),
+                }));
+                init_head::<RustShellObj<EeUiCombo>>(
                     ctl.cast(),
                     addr_of_mut!((*ctl).head),
                     UIControlType::kControlTypeComboBox,
@@ -1074,7 +1078,7 @@ pub(crate) unsafe fn make_shell(
                 );
                 (*ctl).head.fields.mControlKind = EeUiControlKind::ComboBox;
                 let vec = CppWideVec::from_raw(lines, line_count as usize);
-                ee_ui_combo_construct(
+                (*ctl).rust = ee_ui_combo_construct(
                     ctl.cast(),
                     m.style as c_ulong,
                     (&vec as *const CppWideVec).cast(),

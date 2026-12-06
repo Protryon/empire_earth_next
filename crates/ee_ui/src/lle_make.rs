@@ -79,7 +79,7 @@ struct RustControlBitmap {
 #[repr(C)]
 struct RustFileComboBox {
     head: RustControlHead,
-    combo: *mut EeUiCombo,
+    combo: Option<crate::comboobj::ComboRef>,
     file_list: Option<FileListRef>,
 }
 
@@ -645,8 +645,9 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                 ctl.cast()
             }
             K::ComboBox => {
-                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustControlPtr<EeUiCombo>>()));
-                init_head::<RustControlPtr<EeUiCombo>>(
+                let ctl =
+                    Box::into_raw(Box::new(RustControlObj::<EeUiCombo> { head: core::mem::zeroed(), rust: None }));
+                init_head::<RustControlObj<EeUiCombo>>(
                     ctl.cast(),
                     addr_of_mut!((*ctl).head),
                     UIControlType::kControlTypeComboBox,
@@ -658,7 +659,7 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                     0,
                 );
                 (*ctl).head.fields.mControlKind = EeUiControlKind::ComboBox;
-                ee_ui_combo_construct(
+                (*ctl).rust = ee_ui_combo_construct(
                     ctl.cast(),
                     m.style as c_ulong,
                     m.strings as *const c_void,
@@ -674,7 +675,7 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
             K::FileComboBox => {
                 let ctl = Box::into_raw(Box::new(RustFileComboBox {
                     head: core::mem::zeroed(),
-                    combo: ptr::null_mut(),
+                    combo: None,
                     file_list: None,
                 }));
                 let tl = rect.top_left();
@@ -692,7 +693,7 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                 );
                 (*ctl).head.fields.mControlKind = EeUiControlKind::ComboBox;
                 let empty = CppWideVec::EMPTY;
-                ee_ui_combo_construct(
+                (*ctl).combo = ee_ui_combo_construct(
                     ctl.cast(),
                     1,
                     (&empty as *const CppWideVec).cast(),

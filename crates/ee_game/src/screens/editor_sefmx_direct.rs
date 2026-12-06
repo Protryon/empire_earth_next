@@ -119,9 +119,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             direct::control_set_bg(part, false, [f[0], 0.0, 0.0, 0.0]);
         }
         EE_SCREENS_SEFMX_COMBO_GETEXT => {
-            let o = direct::find(direct::Kind::Combo, c) as *const ee_ui::comboobj::EeUiCombo;
-            // SAFETY: the live combo box
-            return Some(out(i, unsafe { ee_ui::comboobj::ee_ui_combo_ge_text(o) } as usize));
+            return Some(out(i, direct::combo_ge_text(c) as usize));
         }
         EE_SCREENS_SEFMX_LABEL_GETEXT => {
             return Some(out(i, direct::label_call(c, L::Text, 0, 0).unwrap_or(0) as usize));

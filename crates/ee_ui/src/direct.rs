@@ -367,21 +367,6 @@ pub fn with_fields<R>(control: Cpp, read: impl FnOnce(&mut EeUiControlFields) ->
     Some(read(unsafe { &mut *r }))
 }
 
-macro_rules! sub_call {
-    ($(#[$m:meta])* $name:ident, $kind:expr, $ty:ty, $call:ty, $f:ident) => {
-        $(#[$m])*
-        pub fn $name(control: Cpp, call: $call, a: isize, b: isize) -> Option<isize> {
-            let o = find($kind, control) as *const $ty;
-            if o.is_null() {
-                return None;
-            }
-            let mut f = buf();
-            // SAFETY: a live object of the kind
-            Some(unsafe { $f(o, call, a, b, f.as_mut_ptr()) })
-        }
-    };
-}
-
 /// One of `UIButton`'s (or a subclass's) methods; `None` when `control` is not a button.
 pub fn button_call(control: Cpp, call: EeUiButtonCall, a: isize, b: isize) -> Option<isize> {
     let o = get_ref::<EeUiButton>(Kind::Button, control)?;
@@ -389,10 +374,42 @@ pub fn button_call(control: Cpp, call: EeUiButtonCall, a: isize, b: isize) -> Op
     // SAFETY: a live button
     Some(unsafe { ee_ui_button_call(&o, call, a, b, f.as_mut_ptr()) })
 }
-sub_call!(
-    /// One of `UIComboBox`'s methods; `None` when `control` is not a combo box.
-    combo_call, Kind::Combo, EeUiCombo, EeUiComboCall, ee_ui_combo_call
-);
+/// One of `UIComboBox`'s methods; `None` when `control` is not a combo box.
+pub fn combo_call(control: Cpp, call: EeUiComboCall, a: isize, b: isize) -> Option<isize> {
+    let o = get_ref::<EeUiCombo>(Kind::Combo, control)?;
+    let mut f = buf();
+    // SAFETY: a live combo box
+    Some(unsafe { ee_ui_combo_call(&o, call, a, b, f.as_mut_ptr()) })
+}
+
+/// One of `UIComboBox`'s methods with the float buffer `f`; `None` when `control` is not a combo box.
+pub fn combo_call_f(control: Cpp, call: EeUiComboCall, a: isize, b: isize, f: &mut [f32; 4]) -> Option<isize> {
+    let o = get_ref::<EeUiCombo>(Kind::Combo, control)?;
+    // SAFETY: a live combo box
+    Some(unsafe { ee_ui_combo_call(&o, call, a, b, f.as_mut_ptr()) })
+}
+
+/// `combo->GetCurrentSelection(out)` (0 on success, 9 when -1 or not a combo box).
+///
+/// # Safety
+/// `out` is writable.
+pub unsafe fn combo_current_selection(control: Cpp, out: *mut c_ulong) -> core::ffi::c_long {
+    match get_ref::<EeUiCombo>(Kind::Combo, control) {
+        // SAFETY: the contract
+        Some(c) => unsafe { crate::comboobj::ee_ui_combo_current_selection(&c, out) },
+        None => {
+            // SAFETY: the contract
+            unsafe { *out = c_ulong::MAX };
+            9
+        }
+    }
+}
+
+/// `combo->GetGEText()` (NULL when `control` is not a combo box).
+pub fn combo_ge_text(control: Cpp) -> *mut c_void {
+    get_ref::<EeUiCombo>(Kind::Combo, control)
+        .map_or(core::ptr::null_mut(), |c| crate::comboobj::ee_ui_combo_ge_text(&c))
+}
 /// One of `UITextLabel`'s methods; `None` when `control` is not a label.
 pub fn label_call(control: Cpp, call: EeUiLabelCall, a: isize, b: isize) -> Option<isize> {
     let o = get_ref::<EeUiLabel>(Kind::Label, control)?;
@@ -507,8 +524,7 @@ pub fn list_line(control: Cpp, index: isize) -> Option<Vec<u8>> {
 
 /// The combo box `control`'s drop-down list (its `UILBString*`), NULL when `control` is not a combo box.
 pub fn combo_list(control: Cpp) -> Cpp {
-    let o = find(Kind::Combo, control) as *const EeUiCombo;
-    crate::comboobj::list_cpp_of(o) as Cpp
+    get_ref::<EeUiCombo>(Kind::Combo, control).map_or(core::ptr::null_mut(), |c| c.list_cpp() as Cpp)
 }
 
 /// The graph `control` (a `UIGraph`) handed to `f`; `None` when `control` is not a graph.

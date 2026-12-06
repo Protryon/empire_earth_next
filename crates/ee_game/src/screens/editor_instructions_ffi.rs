@@ -271,8 +271,7 @@ pub(crate) fn sein_directories(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i
                 0
             }),
             EE_SCREENS_SEINX_COMBO_GETEXT => {
-                let o = direct::find(direct::Kind::Combo, p[0] as Cpp) as *const ee_ui::comboobj::EeUiCombo;
-                out(ee_ui::comboobj::ee_ui_combo_ge_text(o) as usize);
+                out(direct::combo_ge_text(p[0] as Cpp) as usize);
                 0
             }
             EE_SCREENS_SEINX_YELLOW => {

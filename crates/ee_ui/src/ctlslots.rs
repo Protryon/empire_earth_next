@@ -186,10 +186,7 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                 Some(ee_ui_button_call(&o, call, 0, 0, f))
             }
             K::ComboBox => {
-                let o = direct::find(Kind::Combo, cpp) as *const EeUiCombo;
-                if o.is_null() {
-                    return None;
-                }
+                let o = direct::get_ref::<EeUiCombo>(Kind::Combo, cpp)?;
                 let (call, a, b) = match slot {
                     S::CopyData => (Cb::CopyData, 0, 0),
                     S::DrawPolygons => (Cb::DrawPolygons, 0, 0),
@@ -205,7 +202,7 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                     S::MouseRButtonDown | S::MouseRButtonUp => return zero(),
                     _ => return None,
                 };
-                Some(ee_ui_combo_call(o, call, a, b, f))
+                Some(ee_ui_combo_call(&o, call, a, b, f))
             }
             K::EditBox => {
                 let o = direct::get_ref::<EeUiEdit>(Kind::Edit, cpp)?;
@@ -429,7 +426,11 @@ fn toolkit_drop(k: K, r: *mut EeUiControlFields, cpp: Cpp) {
                 bo::ee_ui_button_free(&b);
             }
         }
-        K::ComboBox => co::ee_ui_combo_free(o(Kind::Combo).cast()),
+        K::ComboBox => {
+            if let Some(c) = direct::get_ref::<co::EeUiCombo>(Kind::Combo, cpp) {
+                co::ee_ui_combo_free(&c);
+            }
+        }
         K::FileComboBox | K::FileListBox => {
             if let Some(fl) = direct::get_ref::<fo::EeUiFileList>(Kind::FileList, cpp) {
                 fo::ee_ui_file_list_free(&fl);

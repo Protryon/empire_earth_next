@@ -1111,10 +1111,14 @@ fn label(c: Cpp, call: crate::labelobj::EeUiLabelCall, a: isize, b: isize, mut v
     // SAFETY: a live label
     unsafe { crate::labelobj::ee_ui_label_call(&o, call, a, b, v.as_mut_ptr()) }
 }
-sub!(
-    /// One of `UIComboBox`'s methods with the floats `v`.
-    combo, Kind::Combo, crate::comboobj::EeUiCombo, crate::comboobj::EeUiComboCall, crate::comboobj::ee_ui_combo_call
-);
+/// One of `UIComboBox`'s methods with the floats `v`.
+fn combo(c: Cpp, call: crate::comboobj::EeUiComboCall, a: isize, b: isize, mut v: [f32; 4]) -> isize {
+    let Some(o) = direct::get_ref::<crate::comboobj::EeUiCombo>(Kind::Combo, c) else {
+        return 0;
+    };
+    // SAFETY: a live combo box
+    unsafe { crate::comboobj::ee_ui_combo_call(&o, call, a, b, v.as_mut_ptr()) }
+}
 /// One of `UIGraph`'s methods (`a`, `b`, `c` and the floats `v`).
 fn graph(g: Cpp, call: crate::graphobj::EeUiGraphCall, a: isize, mut v: [f32; 4]) -> isize {
     let Some(o) = direct::get_ref::<crate::graphobj::EeUiGraph>(Kind::Graph, g) else {
@@ -1247,14 +1251,13 @@ ops! {
     };
     /// `FILE_COMBO->GetCurrentSelection(*(unsigned long*)f)`.
     fl_combo_selection => |o, a, b, f| {
-        let c = obj::<crate::comboobj::EeUiCombo>(Kind::Combo, o);
-        if c.is_null() {
-            0
-        } else {
+        if let Some(c) = direct::get_ref::<crate::comboobj::EeUiCombo>(Kind::Combo, o) {
             let mut sel: c_ulong = 0;
-            let r = crate::comboobj::ee_ui_combo_current_selection(c, &mut sel) as isize;
+            let r = crate::comboobj::ee_ui_combo_current_selection(&c, &mut sel) as isize;
             f[0] = f32::from_bits(sel as u32);
             r
+        } else {
+            0
         }
     };
 }
@@ -1327,10 +1330,12 @@ list_ops! {
     fl_combo_delete_all => |o, a, b, c| { combo(o, Cb::DeleteAllEntries, 0, 0, [0.0; 4]); 0 };
     /// `FILE_COMBO->AppendLine(UWideString(a))` (the combo's: an open list reopened).
     fl_combo_append => |o, a, b, c| {
-        let cb = obj::<crate::comboobj::EeUiCombo>(Kind::Combo, o);
-        let list = obj::<crate::listobj::EeUiList>(Kind::List, part_of(o, 2));
-        if !cb.is_null() && !list.is_null() {
-            (*list).with_text_line(a as *const _, |x| crate::comboobj::ee_ui_combo_append_line(cb, list, x));
+        if let (Some(cb), Some(list)) = (
+            direct::get_ref::<crate::comboobj::EeUiCombo>(Kind::Combo, o),
+            direct::list(part_of(o, 2)),
+        ) {
+            let list_raw = obj::<crate::listobj::EeUiList>(Kind::List, part_of(o, 2));
+            list.with_text_line(a as *const _, |x| crate::comboobj::ee_ui_combo_append_line(&cb, list_raw, x));
         }
         0
     };
@@ -1462,10 +1467,7 @@ ops! {
     /// `static_cast<UICheckBox*>(a)->GetTextLabel()->GetGEText()` (a radio button's alike).
     tbl_text_check => |o, a, b, f| label_text_of(button(p(a), Bt::TextLabel, 0, 0, [0.0; 4]) as Cpp);
     /// `static_cast<UIComboBox*>(a)->GetGEText()` (the label's or edit box's).
-    tbl_text_combo => |o, a, b, f| {
-        let c = obj::<crate::comboobj::EeUiCombo>(Kind::Combo, p(a));
-        if c.is_null() { 0 } else { crate::comboobj::ee_ui_combo_ge_text(c) as isize }
-    };
+    tbl_text_combo => |o, a, b, f| direct::combo_ge_text(p(a)) as isize;
     /// `static_cast<UIEditBox*>(a)->GetGEText()`.
     tbl_text_edit => |o, a, b, f| edit_text_of(p(a));
     /// `static_cast<UITextLabel*>(a)->GetGEText()`.
@@ -1756,13 +1758,8 @@ ops! {
     };
 }
 
-/// `combo->mRust = rust`: the combo box's pointer right after its control record (lle/UIComboBox.h; User
-/// Interface.cpp's static_assert pins it), the record found by the registry.
-pub(crate) fn combo_set_rust(combo: usize, rust: usize) {
-    let record = direct::find(Kind::Control, combo as Cpp) as *mut u8;
-    // SAFETY: the live combo box being constructed: its control record and then its mRust
-    unsafe { *(record.add(core::mem::size_of::<EeUiControlFields>()) as *mut usize) = rust };
-}
+/// No-op: `ee_ui_combo_construct` now returns `Option<ComboRef>` directly to its caller.
+pub(crate) fn combo_set_rust(_combo: usize, _rust: usize) {}
 
 /// `list->GetSelectedBackground()->GetColorPerVertex(rgb, rgb, rgb, rgb)` (the rhombus is its Rust primitive alone).
 pub(crate) fn list_selected_color(list: usize, rgb: crate::lle_cpp::EeUiShimF32Out) {

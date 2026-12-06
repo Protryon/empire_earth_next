@@ -95,14 +95,8 @@ fn list_selected_bg(l: Cpp, rgb: [f32; 3]) {
 /// `UIComboBox::SetListBoxSelectedBgColor(GEColor(rgb))`: the list's selection rhombus, then the combo box's own.
 pub(crate) fn combo_selected_bg(combo: usize, rgb: [f32; 3]) {
     list_selected_bg(direct::combo_list(combo as Cpp), rgb);
-    let o = direct::find(direct::Kind::Combo, combo as Cpp) as *const ee_ui::comboobj::EeUiCombo;
     let mut f = [rgb[0], rgb[1], rgb[2], 0.0];
-    if !o.is_null() {
-        // SAFETY: the live combo box
-        unsafe {
-            ee_ui::comboobj::ee_ui_combo_call(o, ee_ui::comboobj::EeUiComboCall::SetSelectedColor, 0, 0, f.as_mut_ptr())
-        };
-    }
+    direct::combo_call_f(combo as Cpp, ee_ui::comboobj::EeUiComboCall::SetSelectedColor, 0, 0, &mut f);
 }
 
 /// The effect and condition screens' shared ops (were `SeetOp` cases: p0 the controls, p1 the entry or a handle, p2 a
@@ -367,11 +361,7 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
         EE_SCREENS_SEETX_EDIT_FONT_530 => {
             font(direct::edit_call(p[0] as Cpp, ee_ui::editobj::EeUiEditCall::Text, 0, 0).unwrap_or(0) as usize)
         }
-        EE_SCREENS_SEETX_COMBO_FONT_530 => {
-            let o = direct::find(direct::Kind::Combo, p[0] as Cpp) as *const ee_ui::comboobj::EeUiCombo;
-            // SAFETY: the live combo box
-            font(unsafe { ee_ui::comboobj::ee_ui_combo_ge_text(o) } as usize)
-        }
+        EE_SCREENS_SEETX_COMBO_FONT_530 => font(direct::combo_ge_text(p[0] as Cpp) as usize),
         EE_SCREENS_SEETX_EVENT_ADD_STRING => {
             // SAFETY: p1 the live slider change event; p0 the text's i0 bytes
             unsafe {

@@ -192,11 +192,7 @@ fn set(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
         EE_SCREENS_SEPX_COLOR_EDIT => {
             sepl_color(direct::edit_call(h, ee_ui::editobj::EeUiEditCall::Text, 0, 0).unwrap_or(0), i[0])
         }
-        EE_SCREENS_SEPX_COLOR_COMBO => {
-            let o = direct::find(direct::Kind::Combo, h) as *const ee_ui::comboobj::EeUiCombo;
-            // SAFETY: the live combo box
-            sepl_color(unsafe { ee_ui::comboobj::ee_ui_combo_ge_text(o) } as isize, i[0])
-        }
+        EE_SCREENS_SEPX_COLOR_COMBO => sepl_color(direct::combo_ge_text(h) as isize, i[0]),
         EE_SCREENS_SEPX_COLOR_BUTTON => sepl_color(direct::button_call(h, B::Text, 0, 0).unwrap_or(0), i[0]),
         EE_SCREENS_SEPX_COLOR_CHECK | EE_SCREENS_SEPX_COLOR_RADIO | EE_SCREENS_SEPX_COLOR_TRISTATE => {
             sepl_color(label_text(label()), i[0])

@@ -580,10 +580,9 @@ pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f
                 crate::screens::editor_ids::EE_SCREENS_SE_MAP_ELEVATION_FILE as c_ulong as isize,
                 0,
             ) as ee_ui::direct::Cpp;
-            let combo = ee_ui::direct::find(ee_ui::direct::Kind::Combo, ctl) as *mut ee_ui::comboobj::EeUiCombo;
             let mut sel: c_ulong = 0;
-            if !combo.is_null() {
-                ee_ui::comboobj::ee_ui_combo_current_selection(combo, &mut sel);
+            if ee_ui::direct::is(ee_ui::direct::Kind::Combo, ctl) {
+                ee_ui::direct::combo_current_selection(ctl, &mut sel);
             }
             SEAX.with(|s| s.borrow_mut().sel = sel);
             0

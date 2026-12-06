@@ -474,12 +474,11 @@ pub(crate) fn sel_list(control: usize, selection: EeScreensShimULongOut) -> i32 
 
 /// `static_cast<UIComboBox*>(control)->GetCurrentSelection(*selection)`.
 pub(crate) fn sel_combo(control: usize, selection: EeScreensShimULongOut) -> i32 {
-    let c = direct::find(Kind::Combo, control as *const c_void) as *const EeUiCombo;
-    if c.is_null() {
+    if !direct::is(Kind::Combo, control as *const c_void) {
         return 0;
     }
     // SAFETY: a live combo box; the out number of the call
-    unsafe { ee_ui::comboobj::ee_ui_combo_current_selection(c, selection.0) as i32 }
+    unsafe { direct::combo_current_selection(control as *mut c_void, selection.0) as i32 }
 }
 
 /// `EEScreensPdcsControl(3)->GetCurrentSelection(*selection)`.
