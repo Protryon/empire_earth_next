@@ -10,7 +10,8 @@
 
 use std::ffi::c_void;
 
-use crate::world::goal::{with_goals, GoalKind};
+use crate::world::game_hooks::{with_world, with_world_mut};
+use crate::world::goal::GoalKind;
 
 // ---- the host's operations (the goal host's, from 1000): `unit` the call's unit, `args` the arguments and answers
 
@@ -504,7 +505,7 @@ pub fn ground_target_bits(goal: u64) -> [u32; 3] {
 }
 
 fn ground_of(goal: u64) -> GroundGoal {
-    with_goals(|g| match g.kind_state(goal) {
+    with_world(|w| match w.goals().kind_state(goal) {
         Some(GoalKind::AttackGround(x)) => *x,
         _ => GroundGoal::default(),
     })
@@ -571,7 +572,7 @@ pub fn ground_load<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
             break;
         }
     }
-    with_goals(|g| g.set_kind_state(goal, GoalKind::AttackGround(GroundGoal { target: t })));
+    with_world_mut(|w| w.goals_mut().set_kind_state(goal, GoalKind::AttackGround(GroundGoal { target: t })));
     result
 }
 
@@ -595,12 +596,12 @@ pub fn ee_combat_ground_target_point(goal: u64) -> ee_base::math::types::Ge3DPoi
 
 /// A new attack-ground goal's record (its target point).
 pub fn ground_create(goal: u64, point: [f32; 3]) {
-    with_goals(|g| g.set_kind_state(goal, GoalKind::AttackGround(GroundGoal { target: bits(point) })));
+    with_world_mut(|w| w.goals_mut().set_kind_state(goal, GoalKind::AttackGround(GroundGoal { target: bits(point) })));
 }
 
 /// The goal object goes: its record with it (any kind).
 pub fn goal_drop(goal: u64) {
-    with_goals(|g| g.clear_kind_state(goal));
+    with_world_mut(|w| w.goals_mut().clear_kind_state(goal));
 }
 
 #[cfg(test)]
