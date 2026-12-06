@@ -27,7 +27,7 @@ use crate::modelobj::{self, EeWonModelField, EeWonModelKind};
 use crate::persistobj::{self, EeWonPersistCall};
 use crate::resource::{self, EeWonLobbyRes};
 use crate::rootscreen::{ee_won_rootscreen_made_call, EeWonRootScreenCall};
-use crate::routelogic::{ee_won_routelogic_new_model, EeWonRouteLogicCall};
+use crate::routelogic::{EeWonRouteLogicCall, RouteLogicRef};
 use crate::stagingobj::{ee_won_staging_call, ee_won_staging_new_model, EeWonStaging, EeWonStagingCall};
 use ee_won_gui::cfgkind::EeWonCfgKind;
 use ee_won_gui::compcfg::{ee_won_cc_table_made, ee_won_cfg_made_new, game_config_error, set_resource_folder};
@@ -252,9 +252,7 @@ fn make_routing(self_logic: *mut c_void) -> logicshell::LogicObj {
     let gl = modelobj::made_new_game_list(2);
     logicshell::ee_won_logicshell_made_set_slot(self_logic, 0, sl);
     logicshell::ee_won_logicshell_made_set_slot(self_logic, 1, gl);
-    logicshell::LogicObj::Raw(
-        ee_won_routelogic_new_model(self_logic, crate::gamelogic::game_routing_host, sl, gl).cast(),
-    )
+    logicshell::LogicObj::Routing(RouteLogicRef::new_model(self_logic, crate::gamelogic::game_routing_host, sl, gl))
 }
 
 fn make_staging(self_logic: *mut c_void) -> logicshell::LogicObj {
@@ -692,7 +690,10 @@ fn game_prv_host(prv_ptr: *mut c_void, op: EeWonLobbyPrvOp, a: isize) -> isize {
             let old = rc_assign(&mut p.logics[idx], l);
             rc_drop_val(old);
             match kind {
-                EeWonLogicShellKind::Account | EeWonLogicShellKind::Init | EeWonLogicShellKind::Ping => l as isize,
+                EeWonLogicShellKind::Account
+                | EeWonLogicShellKind::Init
+                | EeWonLogicShellKind::Ping
+                | EeWonLogicShellKind::Routing => l as isize,
                 _ => logicshell::ee_won_logicshell_made_rust(l as *const c_void) as isize,
             }
         }
