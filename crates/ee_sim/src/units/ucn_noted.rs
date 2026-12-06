@@ -477,10 +477,9 @@ pub fn ee_units_ucn_wall_gate_fit(x: i32, y: i32, direction: i32, unit_type: u32
         i64::from(direction as u32) | (i64::from(unit_type) << 32),
     ) != 0;
     n.i(i64::from(r));
-    // SAFETY: a gate body's unit list (its address), not borrowed here
-    let list = unsafe { &*(units as usize as *const Vec<u64>) };
+    let list = crate::units::uc_scratch_view::with_unit_list(units, |list| list.clone());
     n.i(list.len() as i64);
-    for &u in list {
+    for u in list {
         n.u(&mut W, u);
     }
     done(n);
