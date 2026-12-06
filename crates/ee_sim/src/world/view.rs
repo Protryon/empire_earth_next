@@ -783,27 +783,22 @@ impl<'t> ClassView<'t> {
         unsafe { pointer(self.object, at) as u64 }
     }
     pub fn category(&self) -> u64 {
-        let v: c_ulong = crate::world_field!(self.fields(), mCategory);
-        v as u64
+        crate::world_field!(self.fields(), mCategory) as u64
     }
     pub fn unit_type(&self) -> u64 {
-        let v: c_ulong = crate::world_field!(self.fields(), mUnitType);
-        v as u64
+        crate::world_field!(self.fields(), mUnitType) as u64
     }
     pub fn family(&self) -> u64 {
-        let v: c_ulong = crate::world_field!(self.fields(), mFamily);
-        v as u64
+        crate::world_field!(self.fields(), mFamily) as u64
     }
     pub fn range(&self) -> f32 {
         crate::world_field!(self.fields(), mRange)
     }
     pub fn technology(&self) -> i64 {
-        let v: c_long = crate::world_field!(self.fields(), mTechnology);
-        v as i64
+        crate::world_field!(self.fields(), mTechnology) as i64
     }
     pub fn ai_kind(&self) -> u64 {
-        let v: c_ulong = crate::world_field!(self.fields(), mAIKind);
-        v as u64
+        crate::world_field!(self.fields(), mAIKind) as u64
     }
     /// `IsLandBuilding()` (`mIsLandBuildingClass`)
     pub fn land_building(&self) -> bool {
@@ -826,11 +821,16 @@ impl<'t> ClassView<'t> {
     }
     /// `mTileSize` (tiles per side)
     pub fn tile_size(&self) -> i64 {
-        let v: c_long = crate::world_field!(self.fields(), mTileSize);
-        v as i64
+        crate::world_field!(self.fields(), mTileSize) as i64
     }
     pub fn unload_range(&self) -> f32 {
         crate::world_field!(self.fields(), mUnloadRange)
+    }
+    pub fn inner_collision_sphere(&self) -> f32 {
+        crate::world_field!(self.fields(), mInnerCollisionSphere)
+    }
+    pub fn domains(&self) -> u8 {
+        crate::world_field!(self.fields(), mDomains)
     }
 }
 
@@ -867,8 +867,10 @@ impl<'t> StatsView<'t> {
         crate::world_field!(self.fields(), mScale)
     }
     pub fn max_hit_points(&self) -> i64 {
-        let v: c_long = crate::world_field!(self.fields(), mMaxHitPoints);
-        v as i64
+        crate::world_field!(self.fields(), mMaxHitPoints) as i64
+    }
+    pub fn power(&self) -> i64 {
+        crate::world_field!(self.fields(), mPower) as i64
     }
     /// `mUnitClass`'s handle (the stats' own class: an upgraded unit's stats keep their class)
     pub fn class_handle(&self) -> u64 {

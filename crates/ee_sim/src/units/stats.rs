@@ -14,7 +14,6 @@
 
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 pub use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
-use std::os::raw::c_ulong;
 
 /// The stats the Rust readers take from a stats object (floats as their bits), read in place ([`stats_of`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -136,7 +135,7 @@ pub fn init_finish(u: &mut EeUnitsUnitClassUpgradeFields, c: &EeUnitsUnitClassFi
         if !c.mTerrainTypes[j as usize] {
             continue;
         }
-        let bit: c_ulong = 1 << j;
+        let bit = 1 << j;
         if bit & u.mTerrainMask == 0 {
             u.mTerrainMask |= bit;
         }

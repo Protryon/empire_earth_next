@@ -517,23 +517,6 @@ fn kind_flags(f: &EeUnitsUnitClassFields) -> c_long {
     k
 }
 
-/// `EEUnitClass::EEUnitClass`'s plain stores: `out` (the class's record base) set from the db row `row`
-/// (an `EEUnitClassRecord`, ee_data tables.rs `DbUnitClass`, the layout ee_data's generated record asserts).
-///
-/// # Safety
-/// `out` is a writable `EeUnitsUnitClassFields`; `row` a readable `EEUnitClassRecord`; `input` readable.
-pub unsafe fn ee_units_unit_class_fill(
-    out: *mut EeUnitsUnitClassFields,
-    row: *const std::ffi::c_void,
-    input: *const EeUnitsUnitClassFillIn,
-) {
-    // SAFETY: the caller's contract; the row's bytes are any values of its fields' types (ints, floats, bytes)
-    let (row, input) = unsafe { (&*row.cast::<EEUnitClassRecord>(), &*input) };
-    let value = fill(row, input);
-    // SAFETY: the caller's contract (a write, never a read of the old, possibly unset, bytes)
-    unsafe { out.write(value) };
-}
-
 #[cfg(test)]
 #[path = "unit_class_fields_tests.rs"]
 mod tests;

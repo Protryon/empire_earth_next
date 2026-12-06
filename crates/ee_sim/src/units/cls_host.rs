@@ -22,7 +22,6 @@ use crate::units::uu_host::{units_of, Game};
 use crate::units::uu_tiles::Tile;
 
 /// One host operation's values.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeUnitsClsIo {
     /// a tile or two values in and out

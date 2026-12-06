@@ -194,14 +194,9 @@ fn behaviour_and_patrol_from_the_first_eight_commands() {
 }
 
 #[test]
-fn the_ffi_writes_the_whole_record() {
+fn fill_populates_hit_points_and_fields() {
     let mut r = row();
     r.hit_points = 250;
-    let mut out = std::mem::MaybeUninit::<EeUnitsUnitClassFields>::uninit();
-    // SAFETY: a writable record, a readable row and input
-    unsafe { ee_units_unit_class_fill(out.as_mut_ptr(), std::ptr::addr_of!(r).cast(), &input()) };
-    // SAFETY: written whole by the call
-    let out = unsafe { out.assume_init() };
-    assert_eq!(out, fill(&r, &input()));
+    let out = fill(&r, &input());
     assert_eq!(out.mHitPoints, 250);
 }

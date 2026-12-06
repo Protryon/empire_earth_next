@@ -6,7 +6,7 @@
 //! `Vec<Option<Box<UnitClass>>>` indexed by [`ClassId`], and live until shutdown
 //! (`ReleaseUnitClasses`).
 
-use std::ffi::{c_char, c_long};
+use std::ffi::c_long;
 use std::mem::{offset_of, size_of};
 use std::sync::RwLock;
 
@@ -24,6 +24,23 @@ static CLASS_HANDLES: RwLock<Vec<usize>> = RwLock::new(Vec::new());
 
 /// Read-only mirror of registered unit types sorted by name (`EEUnitClass::sUnitTypes`).
 static SORTED_TYPES: RwLock<Vec<ClassId>> = RwLock::new(Vec::new());
+
+/// Per-unit-type tech media info built by `EETechTree::BuildUnitClassInfo` (moved from `tech::nodes::UNIT_CLASS_INFO`).
+static TECH_CLASS_INFO: std::sync::Mutex<std::collections::BTreeMap<i32, crate::tech::nodes::UnitClassInfo>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// Mutably accesses the per-unit-type tech media info table (`EETechTree::BuildUnitClassInfo`).
+pub fn with_tech_class_info_mut<R>(
+    f: impl FnOnce(&mut std::collections::BTreeMap<i32, crate::tech::nodes::UnitClassInfo>) -> R,
+) -> R {
+    let mut guard = TECH_CLASS_INFO.lock().unwrap_or_else(|e| e.into_inner());
+    f(&mut guard)
+}
+
+/// Clones the tech media info entry for `unit_type`, if present (`EETechTree::IsLatestEffect`).
+pub fn tech_class_info_get(unit_type: i32) -> Option<crate::tech::nodes::UnitClassInfo> {
+    TECH_CLASS_INFO.lock().unwrap_or_else(|e| e.into_inner()).get(&unit_type).cloned()
+}
 
 /// Owned simulation unit class, stored in [`World`](crate::world::World)'s [`UnitClassTable`].
 ///
@@ -142,7 +159,7 @@ impl UnitClass {
         nul.extend_from_slice(&raw[..len]);
         nul.push(0);
         // SAFETY: `name_rec` is owned by `self` and `nul` is NUL-terminated.
-        unsafe { ee_ustring_assign_text(self.name_ustring(), nul.as_ptr().cast::<c_char>()) };
+        unsafe { ee_ustring_assign_text(self.name_ustring(), nul.as_ptr().cast()) };
         self.name_text = String::from_utf8_lossy(&raw[..len]).into_owned();
     }
 
@@ -153,7 +170,7 @@ impl UnitClass {
         nul.extend_from_slice(&raw[..len]);
         nul.push(0);
         // SAFETY: `ai_script_name_rec` is owned by `self` and `nul` is NUL-terminated.
-        unsafe { ee_ustring_assign_text(self.ai_script_name_ustring(), nul.as_ptr().cast::<c_char>()) };
+        unsafe { ee_ustring_assign_text(self.ai_script_name_ustring(), nul.as_ptr().cast()) };
         self.ai_script_name_text = String::from_utf8_lossy(&raw[..len]).into_owned();
     }
 

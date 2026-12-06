@@ -164,7 +164,6 @@ pub const EE_UNITS_COND_MINE_DEPLETED: i32 = 46;
 pub const EE_UNITS_COND_SECONDARY_TARGET: i32 = 47;
 
 /// One host operation's values in and out.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeUnitsCondIo {
     pub f: f32,

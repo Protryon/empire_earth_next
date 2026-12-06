@@ -298,12 +298,10 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_CLASS_FILL => {
             // SAFETY: the class's record base, its db row and the fill's inputs (the constructor's)
             unsafe {
-                crate::units::unit_class_fields::ee_units_unit_class_fill(
-                    class_mut(&cls()?),
-                    unit as usize as *const std::ffi::c_void,
-                    a as usize as *const _,
-                )
-            };
+                let row = &*(unit as usize as *const ee_data::generated::specs_gen::records::EEUnitClassRecord);
+                let input = &*(a as usize as *const crate::units::unit_class_fields::EeUnitsUnitClassFillIn);
+                *class_mut(&cls()?) = crate::units::unit_class_fields::fill(row, input);
+            }
             0
         }
         // CreateUnitClasses' (a the row or the class)
