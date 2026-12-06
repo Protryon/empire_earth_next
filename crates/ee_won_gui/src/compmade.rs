@@ -521,9 +521,8 @@ pub(crate) fn new_viewport(area: isize) -> isize {
 pub(crate) fn new_scrollbar_scroller() -> isize {
     let c = make(EeWonMadeClass::Scroller);
     container(c);
-    let s = crate::scrollerobj::ee_won_scroller_new(c as *mut c_void, None);
-    // SAFETY: the new component's tail
-    unsafe { (*(c as *mut Made)).tail[0] = s as isize };
+    let s = crate::scrollerobj::ScrollerRef::new(c as *mut c_void, None);
+    attach_widget(c, s.into_arc());
     c
 }
 
@@ -1720,7 +1719,11 @@ pub(crate) unsafe fn free(p: *mut c_void) {
                 crate::registry::unregister_widget(p as usize, &b);
             }
         }
-        M::Scroller => crate::scrollerobj::ee_won_scroller_free(m.tail[0] as *mut crate::scrollerobj::EeWonScroller),
+        M::Scroller => {
+            if let Some(s) = detach_widget::<crate::scrollerobj::EeWonScroller>(p as isize) {
+                crate::registry::unregister_widget(p as usize, &s);
+            }
+        }
         // its item given back
         M::Tip if m.tail[1] != 0 => {
             crate::gamewin::rf(std::mem::take(&mut m.tail[1]), false);

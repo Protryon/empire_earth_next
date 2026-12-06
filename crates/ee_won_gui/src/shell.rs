@@ -781,7 +781,7 @@ impl Sh {
         self.call_on_h::<crate::labelobj::EeWonLabel>(p, k, a, b)
     }
     pub fn scroller_on(&self, p: isize, k: crate::scrollerobj::EeWonScrollerCall, a: isize, b: isize) -> isize {
-        self.call_on_h::<crate::scrollerobj::EeWonScroller>(p, k, a, b)
+        self.call_on_arc::<crate::scrollerobj::EeWonScroller>(p, k, a, b)
     }
     pub fn bar_on(&self, p: isize, k: crate::barobj::EeWonBarCall, a: isize, b: isize) -> isize {
         self.call_on_arc::<crate::barobj::EeWonScrollbar>(p, k, a, b)

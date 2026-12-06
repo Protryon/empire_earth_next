@@ -270,7 +270,7 @@ pub(crate) fn fwd_op(comp: isize, op: Op, a: isize, b: isize, c: isize) -> Optio
     // SAFETY: the game's live widget holds its Rust button
     let btn = |w: isize| lookup::<EeWonButton>(w);
     let pane = |w: isize| crate::registry::lookup::<EeWonScrollPane>(w);
-    let scroller = |w: isize| crate::registry::lookup::<EeWonScroller>(w);
+    let scroller = |w: isize| crate::registry::lookup_arc::<EeWonScroller>(w);
     let list = |w: isize| crate::registry::lookup::<EeWonList>(w);
     let menu = |w: isize| crate::registry::lookup::<EeWonMenu>(w);
     let head = |w: isize| crate::registry::lookup::<EeWonMHead>(w);

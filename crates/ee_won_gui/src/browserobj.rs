@@ -348,7 +348,7 @@ impl EeWonBrowser {
         let view = unsafe { *((self.me + off) as *const isize) };
         // SAFETY (the look-ups): the game's live widgets hold their Rust objects
         let text = || crate::registry::lookup::<EeWonText>(view);
-        let scroller = || crate::registry::lookup::<EeWonScroller>(a);
+        let scroller = || crate::registry::lookup_arc::<EeWonScroller>(a);
         Some(match o {
             B::ViewNoScrollOnBottom => z(text()?.call(T::SetTextFlags, 4, 0, 0)),
             B::ViewClear => z(text()?.call(T::Reset, 0, 0, 0)),

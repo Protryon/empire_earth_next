@@ -223,7 +223,7 @@ use crate::multiobj::{
     mhead_call, multi_call, EeWonMHead, EeWonMHeadCall as Head, EeWonMulti, EeWonMultiCall as Multi,
 };
 use crate::paneobj::{ee_won_pane_call, EeWonPaneCall as Pane, EeWonScrollPane};
-use crate::scrollerobj::{ee_won_scroller_call, EeWonScroller, EeWonScrollerCall as Scr};
+use crate::scrollerobj::{EeWonScroller, EeWonScrollerCall as Scr};
 use crate::splitobj::{ee_won_split_call, EeWonSplitCall as Split, EeWonSplitter};
 use crate::tabobj::{
     ee_won_tabbar_call, tab_call, EeWonTabBar, EeWonTabBarCall as TabBar, EeWonTabCall as Tab, EeWonTabCtrl,
@@ -307,7 +307,7 @@ comp_layer_arc!(bar_layer, EeWonScrollbar, |o: &EeWonScrollbar, v, a, b, c| o.ca
     AddedToParent => Bar::AddedToParent, HandleEvent => Bar::HandleEvent, SetEnabled => Bar::SetEnabled,
 });
 // (every scroller is a ScrollbarScroller: its AddedToParent and HandleComponentEvent with Scroller's two)
-comp_layer_safe!(scroller_layer, EeWonScroller, |o, v, a, b, c| ee_won_scroller_call(o, v, a, b, c), {
+comp_layer_arc!(scroller_layer, EeWonScroller, |o: &EeWonScroller, v, a, b, c| o.call(v, a, b, c), {
     MouseDown => Scr::MouseDown, MouseWheel => Scr::MouseWheel, AddedToParent => Scr::AddedToParent,
     HandleEvent => Scr::HandleEvent,
 });
@@ -345,7 +345,6 @@ pub(crate) fn layer_of(kind: crate::registry::EeWonGuiKind) -> EeWonLayerFn {
         G::Menu => menu_layer,
         G::Dialog => dlg_layer,
         G::Text => text_layer,
-        G::Scroller => scroller_layer,
         G::Splitter => split_layer,
         G::MHead => mhead_layer,
         G::Tab => tab_layer,

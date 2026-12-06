@@ -220,7 +220,7 @@ fn part(c: isize, p: P) -> isize {
     use crate::barobj::{EeWonBarCall as B, EeWonScrollbar};
     use crate::scrollerobj::{EeWonScroller, EeWonScrollerCall as S};
     let bar = |i: isize| crate::registry::lookup_arc::<EeWonScrollbar>(c).map_or(0, |b| b.call(B::GetPart, i, 0, 0));
-    let scroller = |s: S, a: isize| hobj::<EeWonScroller>(c).map_or(0, |x| x.call(s, a, 0, 0));
+    let scroller = |s: S, a: isize| crate::registry::lookup_arc::<EeWonScroller>(c).map_or(0, |x| x.call(s, a, 0, 0));
     match p {
         P::ComboList => crate::comboobj::game_part(c, crate::comboobj::PART_LIST_AREA).unwrap_or(0),
         P::ComboEdit => crate::comboobj::game_part(c, 0).unwrap_or(0),
@@ -945,7 +945,7 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
             || s == key(EE_WON_CFG_T_WLISTCTRL, 3) =>
         {
             use crate::scrollerobj::{EeWonScroller, EeWonScrollerCall as Sc};
-            let Some(sc) = hobj::<EeWonScroller>(c) else { return false };
+            let Some(sc) = crate::registry::lookup_arc::<EeWonScroller>(c) else { return false };
             let area = sc.call(Sc::GetScrollArea, 0, 0, 0);
             if s & 0xff == 3 {
                 let Some(l) = hobj::<crate::listobj::EeWonList>(area) else { return false };

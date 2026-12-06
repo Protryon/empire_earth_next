@@ -338,7 +338,7 @@ impl EeWonComboBox {
             }
             Op::ComboBoxArea => {
                 use crate::scrollerobj::{EeWonScroller, EeWonScrollerCall as S};
-                let s = crate::registry::lookup::<EeWonScroller>(a)?;
+                let s = crate::registry::lookup_arc::<EeWonScroller>(a)?;
                 Some(s.call(S::GetScrollArea, 0, 0, 0))
             }
             Op::ComboRelayout => {

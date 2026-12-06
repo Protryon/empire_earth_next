@@ -366,7 +366,7 @@ fn scroll_virt(c: isize, v: ScrollVirt, a: isize) -> isize {
             }
             list.map_or(0, |l| l.call(L::Sort, 0, 0, 0))
         }
-        V::NotifyScrollChange => hobj::<crate::scrollerobj::EeWonScroller>(c)
+        V::NotifyScrollChange => crate::registry::lookup_arc::<crate::scrollerobj::EeWonScroller>(c)
             .map_or(0, |s| s.call(crate::scrollerobj::EeWonScrollerCall::NotifyScrollChange, a, 0, 0)),
     }
 }
@@ -453,26 +453,12 @@ pub(crate) fn skin_op(me: isize, w: isize, b: isize, c: isize, _d: isize) -> Opt
     }
     let call = |o: *const c_void, f: &dyn Fn(*const c_void) -> isize| if o.is_null() { 0 } else { f(o) };
     let area_of = |s: isize| {
-        call(find(s, G::Scroller), &|o| {
-            crate::scrollerobj::ee_won_scroller_call(
-                o as _,
-                crate::scrollerobj::EeWonScrollerCall::GetScrollArea,
-                0,
-                0,
-                0,
-            )
-        })
+        crate::registry::lookup_arc::<crate::scrollerobj::EeWonScroller>(s)
+            .map_or(0, |o| o.call(crate::scrollerobj::EeWonScrollerCall::GetScrollArea, 0, 0, 0))
     };
     let bar_of = |s: isize, v: bool| {
-        call(find(s, G::Scroller), &|o| {
-            crate::scrollerobj::ee_won_scroller_call(
-                o as _,
-                crate::scrollerobj::EeWonScrollerCall::GetScrollbar,
-                isize::from(v),
-                0,
-                0,
-            )
-        })
+        crate::registry::lookup_arc::<crate::scrollerobj::EeWonScroller>(s)
+            .map_or(0, |o| o.call(crate::scrollerobj::EeWonScrollerCall::GetScrollbar, isize::from(v), 0, 0))
     };
     Some(match w {
         x if x == L::Part as isize => {
