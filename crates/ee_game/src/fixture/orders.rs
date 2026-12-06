@@ -188,12 +188,12 @@ fn is_transport_in_container(u: &UnitView) -> bool {
 }
 
 fn is_mobile(u: &UnitView) -> bool {
-    let velocity: f32 = u.stats().map_or(0.0, |s| ee_sim::world_field!(s.fields(), mMaxVelocity));
+    let velocity: f32 = u.stats().map_or(0.0, |s| s.upgrade().fields.mMaxVelocity);
     velocity != 0.0 || unit_type(u) == EE_FIXTURE_TYPE_AIRPORT
 }
 
 fn can_attack_ground(u: &UnitView) -> bool {
-    u.class().is_some_and(|c| ee_sim::world_field!(c.fields(), mCanAttackGround))
+    u.class().is_some_and(|c| c.unit_class().fields.mCanAttackGround)
 }
 
 fn max_hit_points(u: &UnitView) -> i64 {
@@ -203,7 +203,7 @@ fn max_hit_points(u: &UnitView) -> i64 {
 /// EEActiveGroup::IsInFormationSlot for some slot 1..5
 fn in_some_slot(u: &UnitView) -> bool {
     u.class().is_some_and(|c| {
-        let domains: u8 = ee_sim::world_field!(c.fields(), mDomains);
+        let domains: u8 = c.unit_class().fields.mDomains;
         domains & 0xf != 0 || c.land_building()
     })
 }
@@ -379,8 +379,8 @@ fn judge_patrol(t: &WorldRead, s: &mut OrderState) {
             continue;
         }
         let g = goal(u.goal_handle());
-        let can_patrol = u.class().is_some_and(|c| ee_sim::world_field!(c.fields(), mCanPatrol));
-        let detached = ee_sim::world_field!(u.complex(), mIsDetachedFromAI);
+        let can_patrol = u.class().is_some_and(|c| c.unit_class().fields.mCanPatrol);
+        let detached = u.complex_fields().mIsDetachedFromAI;
         if !can_patrol && (!detached || Call::new(Op::PatrolAction).h(u.handle()).go() == 0) {
             let [x, y, _] = p.location();
             let ok = g.is_some_and(|g| g.class == 1 && g.x == x && g.y == y);
@@ -839,7 +839,7 @@ fn choose(kind: i32, plan: &mut OrderPlan) {
     } else {
         // attack ground, move: a point in view with no unit under it, on a tile the player sees
         let Some(first) = own_complex(&t, plan.units[0]) else { return };
-        let min: f32 = first.class().map_or(0.0, |c| ee_sim::world_field!(c.fields(), mMinRange));
+        let min: f32 = first.class().map_or(0.0, |c| c.unit_class().fields.mMinRange);
         for i in 0..empty.len() {
             let k = i.wrapping_mul(7919) % empty.len(); // spread over the view, not its first row
             let at = empty[k];

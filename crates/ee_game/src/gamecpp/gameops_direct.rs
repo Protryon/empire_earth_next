@@ -588,7 +588,6 @@ mod imp {
     use ee_render::gfx::effect_reads::{model_radius, Gobj, GraphicEffect};
     use ee_render::gfx::effect_state::EeGfxEffectRecord;
     use ee_render::gfx::ffi_manager::{ee_gfx_manager_destroy, ee_gfx_manager_find, EeGfxEffectManager};
-    use ee_sim::world::layout::layout;
     use ee_sim::world::view::{UnitView, WorldRead};
 
     use crate::screens::area_effect_ffi::{
@@ -705,7 +704,7 @@ mod imp {
 
     /// `cx->mPhysicalModel.GetLocation()`.
     fn location<'a>(cx: P) -> &'a mut GeTransformation {
-        at((cx + layout().complex_location as usize) as i64)
+        at((cx + core::mem::offset_of!(ee_sim::world::unit::Unit, physical_model)) as i64)
     }
 
     /// `EEUnit::GetPosition`: a complex unit's model's location, else the centre of its tile at ground height.
@@ -751,7 +750,7 @@ mod imp {
     /// An `EESoundObject`'s `GetSampleID()`.
     fn sample_id(sound: P) -> u32 {
         // SAFETY: a live sound object's member at the world layout's offset
-        unsafe { *((sound + layout().sound_sample_id as usize) as *const u32) as u32 }
+        crate::preload_media::sound_sample_id(sound)
     }
 
     fn sound<'a>(s: P) -> &'a ee_data::tables::EeDataSoundFields {
@@ -1238,8 +1237,8 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         unsafe {
             {
-                let list = *((p + layout().complex_waypoints as usize)
-                    as *const *const ee_sim::units::waypoints::EeUnitsWaypoints);
+                let list = (*(p as *const ee_sim::world::unit::Unit)).waypoints
+                    as *const ee_sim::units::waypoints::EeUnitsWaypoints;
                 (*list).len() as i64
             }
         }
@@ -1260,8 +1259,8 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         unsafe {
             {
-                let list = *((p + layout().complex_waypoints as usize)
-                    as *const *const ee_sim::units::waypoints::EeUnitsWaypoints);
+                let list = (*(p as *const ee_sim::world::unit::Unit)).waypoints
+                    as *const ee_sim::units::waypoints::EeUnitsWaypoints;
                 match (*list).path_start() {
                     Some((point, length)) => {
                         let out = at::<Ge3DPoint>(a[0]);

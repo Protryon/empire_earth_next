@@ -397,10 +397,10 @@ fn load_game(name: &[u8]) {
         super::records::g_state_options().mIsMultiplayer = false;
         h(O::EntryNewServer, 0, &[]);
         h(O::EntryServerStartThreads, 0, &[]);
-        super::session_objs::server_tail(super::globals::get!(gCommunications) as P).mNumLoadResponses = 0;
+        super::session_objs::with_server_tail(super::globals::get!(gCommunications) as P, |t| t.mNumLoadResponses = 0);
         super::records::g_state_options().mLoadType = 2;
         h(O::EntryServerStopPing, 0, &[]);
-        super::session_objs::server_tail(super::globals::get!(gCommunications) as P).mLoadState = 1;
+        super::session_objs::with_server_tail(super::globals::get!(gCommunications) as P, |t| t.mLoadState = 1);
         super::records::ui_manager().mInScenarioEditor = false;
         // kMessageStartLoading {1, TMGetTime()} to the local input
         let values = [1, i64::from(ee_base::time::ee_time_get())].map(super::mrecord::EeGamecppMrValue::integer);
@@ -546,9 +546,7 @@ pub unsafe fn ee_gamecpp_entry_run(instance: *mut std::ffi::c_void, command_line
     {
         // Replaces Empire Earth.cpp's static `gViewportConstructed`, EEGraphics.cpp's `sWonFrontHostSet` /
         // `sWonLobbyGameInit`, and EETestFixture.cpp's `sEETestFixtureRegistered`.
-        unsafe {
-            ee_render::geval::viewport_ffi::ee_ge_viewport_default(core::ptr::addr_of_mut!(gobj::gViewport).cast())
-        };
+        unsafe { ee_render::geval::viewport_ffi::ee_ge_viewport_default(gobj::gViewport.as_mut_ptr().cast()) };
         crate::won_glue::init_won_glue();
         unsafe extern "C" fn noop_fixture_cb(_: *mut crate::fixture::host::EeFixtureCall) -> i64 {
             0

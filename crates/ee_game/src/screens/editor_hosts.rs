@@ -203,7 +203,7 @@ pub(crate) fn setrx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4])
             }
             EE_SCREENS_SETRX_BUTTON_KEPT_TEXT => {
                 let t = SETR_TEXT.with(|s| s.borrow().clone());
-                button_text(c, EeUiButtonCall::SetText, &t, crate::gamecpp::globals::gU531934);
+                button_text(c, EeUiButtonCall::SetText, &t, crate::gamecpp::globals::get!(gU531934));
             }
             EE_SCREENS_SETRX_TRIGGER_TAB => {
                 found(p[2], trigger_tab());
@@ -510,11 +510,9 @@ pub(crate) fn setsx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SETSX_SET_CHECKED => {
                 direct::button_call(c, EeUiButtonCall::CheckSetChecked, 1, 0);
             }
-            EE_SCREENS_SETSX_CLEAR_529066 => *core::ptr::addr_of_mut!(crate::gamecpp::globals::gB529066) = false,
-            EE_SCREENS_SETSX_CLEAR_FOLLOWING => {
-                *core::ptr::addr_of_mut!(crate::gamecpp::globals::gCameraFollowing) = false
-            }
-            EE_SCREENS_SETSX_CLEAR_529068 => *core::ptr::addr_of_mut!(crate::gamecpp::globals::gB529068) = false,
+            EE_SCREENS_SETSX_CLEAR_529066 => crate::gamecpp::globals::set!(gB529066, false),
+            EE_SCREENS_SETSX_CLEAR_FOLLOWING => crate::gamecpp::globals::set!(gCameraFollowing, false),
+            EE_SCREENS_SETSX_CLEAR_529068 => crate::gamecpp::globals::set!(gB529068, false),
             EE_SCREENS_SETSX_MINIMAP => return !minimap().is_null() as i32,
             EE_SCREENS_SETSX_MINIMAP_REFRESH => crate::gamecpp::minimap::refresh_view(minimap()),
             EE_SCREENS_SETSX_REDRAW_ALL => redraw_all(),

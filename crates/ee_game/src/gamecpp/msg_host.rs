@@ -53,8 +53,9 @@ fn net_fact(which: i64) -> Option<i64> {
     let playing = 3; // kRecordModePlaying
     Some(match which {
         EE_NETMSG_WORLD_EXECUTING_SELECTION => {
-            ((comms.is_client() && super::session_objs::client_tail(object).mIsExecutingSelection)
-                || (server && super::session_objs::server_tail(object).mIsExecutingSelection)) as i64
+            ((comms.is_client() && super::session_objs::with_client_tail(object, |t| t.mIsExecutingSelection))
+                || (server && super::session_objs::with_server_tail(object, |t| t.mIsExecutingSelection)))
+                as i64
         }
         EE_NETMSG_WORLD_IS_SERVER => server as i64,
         EE_NETMSG_WORLD_HAS_COMMUNICATIONS => super::net::present() as i64,
@@ -70,9 +71,9 @@ fn net_fact(which: i64) -> Option<i64> {
                 || (server && sv::ee_net_sv_record_playback_mode(comms.server) == playing)) as i64
         }
         EE_NETMSG_WORLD_LOADED_HUMANS => {
-            humans(comms) - super::session_objs::server_tail(object).mNumDroppedLoaders as i64
+            humans(comms) - super::session_objs::with_server_tail(object, |t| t.mNumDroppedLoaders) as i64
         }
-        EE_NETMSG_WORLD_LOAD_RESPONSES => super::session_objs::server_tail(object).mNumLoadResponses as i64,
+        EE_NETMSG_WORLD_LOAD_RESPONSES => super::session_objs::with_server_tail(object, |t| t.mNumLoadResponses) as i64,
         EE_NETMSG_WORLD_HUMANS => humans(comms),
         _ => return None,
     })

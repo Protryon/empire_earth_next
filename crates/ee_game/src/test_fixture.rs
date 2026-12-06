@@ -1313,11 +1313,10 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             if p == 0 {
                 return Some(0);
             }
-            let l = ee_sim::world::layout::layout();
             // SAFETY: p is a live EEComplexUnit*
             unsafe {
-                let wp =
-                    *((p + l.complex_waypoints as usize) as *const *const ee_sim::units::waypoints::EeUnitsWaypoints);
+                let wp = (*(p as *const ee_sim::world::unit::Unit)).waypoints
+                    as *const ee_sim::units::waypoints::EeUnitsWaypoints;
                 if wp.is_null() {
                     0
                 } else {
@@ -1329,9 +1328,8 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             if p == 0 {
                 return Some(0);
             }
-            let l = ee_sim::world::layout::layout();
             // SAFETY: p is a live EEComplexUnit*
-            unsafe { *((p + l.complex_frame as usize) as *const u32) as i64 }
+            unsafe { (*(p as *const ee_sim::world::unit::Unit)).physical_model.frame as i64 }
         }
         O::DmCxQueues => {
             if p == 0 {
@@ -1396,8 +1394,8 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
         O::FormShellOf => form_shell_of(p),
         O::DmUnitSize => core::mem::size_of::<ee_sim::world::heads::UnitHead>() as i64,
         O::DmCxSize => {
-            let l = ee_sim::world::layout::layout();
-            (l.complex_location as usize + core::mem::size_of::<ee_sim::world::unit::UnitPhysicalModel>()) as i64
+            (core::mem::offset_of!(ee_sim::world::unit::Unit, physical_model)
+                + core::mem::size_of::<ee_sim::world::unit::UnitPhysicalModel>()) as i64
         }
         _ => return None,
     };
@@ -1448,11 +1446,10 @@ pub fn sim_direct_float(op: EeSimDriverSim, p: usize, a: &[i64; 6]) -> Option<f6
             if p == 0 || a[0] < 0 {
                 return Some(0.0);
             }
-            let l = ee_sim::world::layout::layout();
             // SAFETY: p is a live EEComplexUnit*; list is checked non-null and indexed with `.get`
             let Some(wp) = (unsafe {
-                let list =
-                    *((p + l.complex_waypoints as usize) as *const *const ee_sim::units::waypoints::EeUnitsWaypoints);
+                let list = (*(p as *const ee_sim::world::unit::Unit)).waypoints
+                    as *const ee_sim::units::waypoints::EeUnitsWaypoints;
                 if list.is_null() {
                     None
                 } else {

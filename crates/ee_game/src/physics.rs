@@ -363,9 +363,9 @@ mod answers {
             }
             // EE_CHECK_UNIT_LIST(&gWorld.mUnits, "EEPhysics::FlushWorld (start)")
             O::CheckUnitList => {
-                let l = ee_sim::world::layout::layout();
                 crate::rts::units::ffi::ee_rts_unit_check_list(
-                    (l.world_address + l.world_units_first) as usize as *const c_void,
+                    (gc::records::g_world() + core::mem::offset_of!(gc::global_objects::WorldM, mUnits))
+                        as *const c_void,
                     c"EEPhysics::FlushWorld (start)".as_ptr(),
                 );
                 0
@@ -507,7 +507,7 @@ mod sys {
 
 /// The physics' `URandom` member (`mRandom`: the layout's offset).
 fn random_of(p: P) -> *mut ee_base::random::EeURandom {
-    (p + ee_sim::world::layout::layout().physics_random as usize) as *mut ee_base::random::EeURandom
+    (p + core::mem::offset_of!(EePhysicsObject, random)) as *mut ee_base::random::EeURandom
 }
 
 /// `mRandom.Generate()`
@@ -698,15 +698,15 @@ fn player_observer(pl: P) -> bool {
 }
 fn player_game_result(pl: P) -> i64 {
     player_view(pl, |v| {
-        let r: u32 = ee_sim::world_field!(v.saved(), mGameResult);
+        let r: u32 = v.player().saved.mGameResult;
         r as i64
     })
 }
 fn player_civ_chosen(pl: P) -> bool {
-    player_view(pl, |v| ee_sim::world_field!(v.saved(), mCivilizationChosen))
+    player_view(pl, |v| v.player().saved.mCivilizationChosen)
 }
 fn player_shift_mode(pl: P) -> bool {
-    player_view(pl, |v| ee_sim::world_field!(v.fields(), mShiftMode))
+    player_view(pl, |v| v.player().fields.mShiftMode)
 }
 
 /// `f` over the live unit `u`'s view.
@@ -722,7 +722,7 @@ fn unit_player(u: P) -> P {
     unit_view(u, |v| v.player().map_or(0, |pl| pl.handle() as P))
 }
 fn unit_is_citizen(u: P) -> bool {
-    unit_view(u, |v| ee_sim::world_field!(v.complex(), mIsCitizen))
+    unit_view(u, |v| v.complex_fields().mIsCitizen)
 }
 fn unit_id(u: P) -> i64 {
     unit_view(u, |v| v.id() as u32 as i64)
@@ -736,7 +736,7 @@ fn options<'a>() -> &'a crate::app::game_options::EeAppOptionsFields {
 
 /// The client's `mHasLeftGame` (gCommunications an `EEClient`).
 fn client_has_left() -> bool {
-    gc::session_objs::client_tail(gc::globals::get!(gCommunications) as P).mHasLeftGame
+    gc::session_objs::with_client_tail(gc::globals::get!(gCommunications) as P, |t| t.mHasLeftGame)
 }
 
 /// The host's auto-save request to every client and itself (`SendToAllAndWait(new EEMRecord(kMessageLoadOrSaveGame,

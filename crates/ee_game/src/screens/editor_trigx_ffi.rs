@@ -528,7 +528,7 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
                         } else {
                             c"*.mp3"
                         };
-                        let font = crate::gamecpp::globals::gSeplScreenFont as usize;
+                        let font = crate::gamecpp::globals::get!(gSeplScreenFont) as usize;
                         let c = crate::screens::ui_make::make_file_combo(
                             p[0],
                             pat,

@@ -690,12 +690,12 @@ pub(crate) fn ev_load_unit(form: usize) {
 /// `static_cast<EEServer*>(gCommunications)->mNumLoadResponses = 0`.
 pub(crate) fn server_clear_load_responses() {
     let comms = crate::gamecpp::globals::get!(gCommunications) as usize;
-    crate::gamecpp::session_objs::server_tail(comms).mNumLoadResponses = 0
+    crate::gamecpp::session_objs::with_server_tail(comms, |t| t.mNumLoadResponses = 0);
 }
 /// `static_cast<EEClient*>(gCommunications)->mServerLostAfterLoading`.
 pub(crate) fn ug_server_lost_after_loading() -> bool {
     let comms = crate::gamecpp::globals::get!(gCommunications) as usize;
-    crate::gamecpp::session_objs::client_tail(comms).mServerLostAfterLoading
+    crate::gamecpp::session_objs::with_client_tail(comms, |t| t.mServerLostAfterLoading)
 }
 /// `gWorld.GetCurrentPlayer()->mGroups[group]`.
 pub(crate) fn player_group(group: u32) -> usize {

@@ -69,7 +69,7 @@ pub(crate) fn campaign_new() -> usize {
         mCampaignName: text(),
         mScenarioName: text(),
         mFirstScenario: text(),
-        mDifficultyLevel: crate::gamecpp::global_objects::pref().mComputerPlayerDifficultyLevel,
+        mDifficultyLevel: crate::gamecpp::global_objects::with_pref(|p| p.mComputerPlayerDifficultyLevel),
         mChecksum: 0,
         mAllScenariosOpen: false,
     };

@@ -122,8 +122,7 @@ fn engine_log_bytes(bytes: &[u8]) {
 
 /// `gPhysics` (0 without one).
 fn physics() -> usize {
-    // SAFETY: the registered address of the `gPhysics` pointer variable
-    unsafe { *(layout().physics_pointer as usize as *const usize) }
+    crate::gamecpp::globals::get!(gPhysics) as usize
 }
 
 /// The host of the next engine: one operation of next_game.rs's `EE_AI_NEXT_HOST_*` (0 for an unknown one).
@@ -311,7 +310,7 @@ pub unsafe extern "C" fn ee_ai_units_host_cpp(
         if let Some(r) = ee_sim::ai::units_bind::native::op(op, me, a, b, c, out) {
             return r;
         }
-        let world = layout().world_address as usize as *mut c_void;
+        let world = crate::gamecpp::records::g_world() as *mut c_void;
         match op {
             EE_AI_UNITS_HOST_UNIT => {
                 if a > 0 {

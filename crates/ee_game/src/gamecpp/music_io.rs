@@ -12,8 +12,6 @@ use ee_audio::sound::music::{self, Host, Song};
 use ee_base::random::EeURandom;
 use ee_base::ts::{self, EeTsEvent, EeTsThread, EE_TS_OK, EE_TS_WAIT_INFINITE};
 
-use super::P;
-
 /// `EEMusicManager`'s members (ee/EEMusicManager.h, no vtable), in order: the manager's address is the record's.
 #[repr(C)]
 #[allow(non_snake_case)]
@@ -165,10 +163,7 @@ impl Host for MusicHost {
         unsafe { crate::preload_media::ee_preload_music_unload_score(s.0 as *mut c_void) as i32 }
     }
     fn song_reverb(&self, s: Song) -> [f32; 4] {
-        let f = unsafe {
-            &*((s.0 as P + ee_sim::world::layout::layout().music_fields as usize)
-                as *const ee_data::tables::EeDataMusicFields)
-        };
+        let f = unsafe { &(*(s.0 as *const crate::preload_media::EeGameMusicObject)).fields };
         [f.mReverbGain, f.mReverbHighFreqRTRatio, f.mReverbMix, f.mReverbTime]
     }
     fn volume(&self) -> f32 {
@@ -200,7 +195,7 @@ impl Host for MusicHost {
         conductorobj::ee_sound_conductor_transition_to(self.cond(), id, command);
     }
     fn global_set_intensity(&mut self, intensity: u32, immediate: bool) {
-        let mixer = unsafe { *core::ptr::addr_of!(super::globals::gConductor) as usize };
+        let mixer = super::globals::get!(gConductor) as usize;
         let c = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer);
         conductorobj::ee_sound_conductor_set_intensity(c, intensity, immediate);
     }

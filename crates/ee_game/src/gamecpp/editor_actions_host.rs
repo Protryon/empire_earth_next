@@ -9,7 +9,6 @@ use core::ptr::{addr_of, null_mut};
 use ee_base::fs::cppfile::ee_fs_file_read;
 use ee_base::fs::spec::EeFsSpec;
 use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation};
-use ee_sim::world::layout::layout;
 
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::globals as g;
@@ -307,7 +306,7 @@ pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f
         x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_PICK_AT_MOUSE => {
             #[cfg(not(test))]
             {
-                let mouse = *addr_of!(g::gMouse) as *const EeRtsMouseFields;
+                let mouse = g::get!(gMouse) as *const EeRtsMouseFields;
                 let pt = [(*mouse).mPosition.x, (*mouse).mPosition.y];
                 crate::gamecpp::picker::ee_gamecpp_picker_pick(
                     crate::gamecpp::picker::unit_picker() as *mut c_void,
@@ -517,7 +516,7 @@ pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f
         EE_SCREENS_SEAX_COMPLEX_UNLOAD => {
             #[cfg(not(test))]
             {
-                let loc = *((p as usize + layout().complex_location as usize) as *const GeTransformation);
+                let loc = (*(p as *const ee_sim::world::unit::Unit)).physical_model.location;
                 sys::ee_units_cu_body(
                     ee_sim::units::cu_cargo::EE_UNITS_CU_DO_UNLOAD_CARGO_AT,
                     p,
@@ -540,7 +539,7 @@ pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f
         }
         EE_SCREENS_SEAX_MINIMAP_UPDATE => {
             #[cfg(not(test))]
-            crate::screens::mini_map_calls::ffi::ee_screens_mm_update(*addr_of!(g::gMiniMap) as usize);
+            crate::screens::mini_map_calls::ffi::ee_screens_mm_update(g::get!(gMiniMap) as usize);
             0
         }
         EE_SCREENS_SEAX_OPTIONS_NEW => {

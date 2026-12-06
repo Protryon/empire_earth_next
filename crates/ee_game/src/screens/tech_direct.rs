@@ -49,8 +49,7 @@ pub(crate) fn sh_tech_class_name_id(technology: i64) -> i64 {
     let class = class_at(data(global_tree(), technology).mUnitClass as i64);
     // SAFETY: the interface's thread holds the world (as above); a live class (the C++ statement dereferenced it)
     let t = unsafe { ee_sim::world::WorldRead::begin() };
-    unsafe { ee_sim::world::ClassView::of(&t, class as u64) }
-        .map_or(0, |c| ee_sim::world_field!(c.fields(), mNameStringID) as i64)
+    unsafe { ee_sim::world::ClassView::of(&t, class as u64) }.map_or(0, |c| c.unit_class().fields.mNameStringID as i64)
 }
 
 /// `gWorld.mPlayers[selection + 1]->GetTechTree()`.

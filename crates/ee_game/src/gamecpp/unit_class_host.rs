@@ -14,7 +14,6 @@ use ee_base::ustring::ee_uwstring_assign;
 use ee_render::ge::cppobj;
 use ee_render::ge::modobj::{ee_ge_mod_get, ee_ge_mod_ptr, ee_ge_pm_visible, EeGeModPtr, EeGeModVal, EeGeModel};
 use ee_sim::ids::ClassId;
-use ee_sim::world::layout::layout;
 use ee_sim::world::{UnitClass, UnitClassUpgrade};
 
 use crate::gamecpp::global_objects as gobj;
@@ -236,7 +235,7 @@ pub unsafe extern "C" fn uc_host(
             let out_slot = a as usize as *mut *mut c_void;
             *out_slot = null_mut();
             crate::gamecpp::db_text::ee_gamecpp_db_find_file(
-                *addr_of!(g::gDataPath),
+                g::get!(gDataPath),
                 c"db\\dbobjects.dat".as_ptr(),
                 out_slot,
             ) as i64
@@ -370,7 +369,7 @@ pub unsafe extern "C" fn uc_host(
             0
         }
         EE_UNITS_UC_IN_VIEW => {
-            let pm = (unit_p + layout().complex_location as usize) as *const c_void;
+            let pm = core::ptr::addr_of!((*(unit_p as *const ee_sim::world::unit::Unit)).physical_model).cast();
             let ortho = crate::gamecpp::render_object::orthographic();
             i64::from(ee_ge_pm_visible(pm, crate::gamecpp::rast::game_viewport(), ortho))
         }
@@ -387,16 +386,12 @@ pub unsafe extern "C" fn uc_host(
             0
         }
         EE_UNITS_UC_TAG_CHAIN => {
-            let model = crate::gamecpp::gameops_direct::un_get_model(unit_p, &[], &[]) as usize;
+            let model = crate::gamecpp::gameops_direct::un_get_model(unit_p, &[], &[]) as usize
+                as *const crate::preload_media::EeGameGraphicObject;
             let anim = rec::cx(unit_p).mAnimation as usize;
-            let list = *((model + ee_render::gfx::effect_reads::layout().gobj_tag_points as usize + anim * 8)
-                as *const *const ee_render::gfx::tags::EeGfxTagList);
+            let list = (*model).mTagPoints[anim] as *const ee_render::gfx::tags::EeGfxTagList;
             let tp = *(*list).points.add(c as usize);
-            let frame = *((unit_p
-                + layout().complex_location as usize
-                + core::mem::size_of::<GeTransformation>()
-                + core::mem::size_of::<usize>()
-                + 4) as *const u32);
+            let frame = (*(unit_p as *const ee_sim::world::unit::Unit)).physical_model.frame;
             let launch_in = &mut *(b as usize as *mut ee_sim::combat::launch::EeCombatLaunchIn);
             let mut local = [0.0f32; 3];
             crate::gamecpp::unit_gfx::ee_units_gemod_tag_point((*tp).mModel.cast(), (*tp).mIndex, frame, &mut local);

@@ -565,7 +565,7 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> O
                     crate::screens::game_actions::EE_SCREENS_GA_EDITOR_QUICK,
                 );
                 let ext = crate::screens::str_direct::g_ustring(
-                    core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gScenarioExtension).cast(),
+                    crate::gamecpp::global_objects::gScenarioExtension.as_mut_ptr().cast(),
                 );
                 ee_base::ustring::ee_ustring_assign((*(act as *mut ActionWithText)).name.rec, ext);
                 return Some(out_i(i, act));

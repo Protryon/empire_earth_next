@@ -70,7 +70,6 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
     use ee_sim::units::uc_is::{EE_UNITS_UC_IS_AIR_BASE, EE_UNITS_UC_IS_DROP_SITE, EE_UNITS_UC_IS_TRANSPORT};
     use ee_sim::world::layout;
     use ee_sim::world::view::{ClassView, TileView, WorldRead, WorldView};
-    use ee_sim::world_field;
 
     // the globals' records (gMouse, gWorld.mLobbyOptions, gPhysics), answered before the world's views
     match key {
@@ -103,8 +102,7 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
     let selection = || current().map_or(0, |pl| pl.selected_group_handle() as usize);
     let active = |pl: usize| crate::gamecpp::pobj(pl).mActiveGroup as usize;
     let comms = crate::gamecpp::net::global;
-    let client = || crate::gamecpp::session_objs::client_tail(get!(gCommunications) as usize);
-    let server = || crate::gamecpp::session_objs::server_tail(get!(gCommunications) as usize);
+    let comms_ptr = || get!(gCommunications) as usize;
     let (op, field) = (key >> 8, (key & 0xff) as i64);
     Some(match (op, field) {
         // the units (GetUnitID, GetPlayer()->GetPlayerID(), GetPlayer(), GetComplexUnit(), GetTileNode() != NULL, ...)
@@ -120,7 +118,7 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
         (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_RESOURCE_TYPE) => unit()?.resource_type() as u32 as i64,
         (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_RESOURCE_AMOUNT) => unit()?.resource_amount(),
         (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_DISABLED) => {
-            let disabled: bool = world_field!(complex()?.complex(), mIsDisabled);
+            let disabled: bool = complex()?.complex_fields().mIsDisabled;
             disabled as i64
         }
         (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_BUILT) => complex()?.is_built() as i64,
@@ -149,24 +147,24 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
         (EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_CATEGORY) => class()?.category() as u32 as i64,
         (EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_FAMILY) => class()?.family() as u32 as i64,
         (EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_ANIMAL_ID) => {
-            let id: i32 = world_field!(class()?.fields(), mAnimalID);
+            let id: i32 = class()?.unit_class().fields.mAnimalID;
             id as i64
         }
         (EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_AIR_TRAFFIC) => {
-            let kind: i32 = world_field!(class()?.fields(), mAirTrafficType);
+            let kind: i32 = class()?.unit_class().fields.mAirTrafficType;
             kind as i64
         }
         (EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_CAN_RALLY) => {
-            let b: bool = world_field!(class()?.fields(), mCanSetRallyPoint);
+            let b: bool = class()?.unit_class().fields.mCanSetRallyPoint;
             b as i64
         }
         (EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_TOWER) => {
-            let b: bool = world_field!(class()?.fields(), mIsTower);
+            let b: bool = class()?.unit_class().fields.mIsTower;
             b as i64
         }
         (EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_TREE) => class()?.tree() as i64,
         (EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_MEDIC) => {
-            let b: bool = world_field!(class()?.fields(), mIsMedic);
+            let b: bool = class()?.unit_class().fields.mIsMedic;
             b as i64
         }
         // IsDropSite, IsTransport, IsAirBase (ee_sim units uc_is.rs, as the inline members call it)
@@ -217,7 +215,7 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
         (EE_SCREENS_GA_OP_PLAYER, EE_SCREENS_GA_P_ID | EE_SCREENS_GA_P_CURRENT_ID) => current()?.id() as i64,
         (EE_SCREENS_GA_OP_PLAYER, EE_SCREENS_GA_P_ENEMY) => {
             // GetEnemy: mEnemies[i1] as a long
-            let enemies: [u32; 17] = world_field!(current()?.saved(), mEnemies);
+            let enemies: [u32; 17] = current()?.player().saved.mEnemies;
             *enemies.get(i[1] as u32 as usize)? as i32 as i64
         }
         // the tile p: IsVisibleTo(the current player); its unit list's first node, a node's next and unit
@@ -250,7 +248,7 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
         (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_USER_PAUSED) => world.user_paused() as i64,
         _ if key == EE_SCREENS_GAH_N_PLAYER_SLOT => world.player(i[1] as usize)?.slot() as i64,
         _ if key == EE_SCREENS_GAH_N_PLAYER_FIREWALL => {
-            let behind: bool = world_field!(world.player(i[1] as usize)?.fields(), mBehindFirewall);
+            let behind: bool = world.player(i[1] as usize)?.player().fields.mBehindFirewall;
             behind as i64
         }
         _ if key == EE_SCREENS_GAH_N_PLAYER_CURRENT => {
@@ -267,7 +265,8 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
             0
         }
         _ if key == EE_SCREENS_GAH_N_CURRENT_TICK => {
-            let tick: u32 = world_field!(world.physics()?, mCurrentTick);
+            // SAFETY: live physics saved fields under WorldRead
+            let tick: u32 = unsafe { (*world.physics()?.ptr()).mCurrentTick };
             tick as i64
         }
         // mUserPaused = i1; a player's mSlot = i2, the current player's 0xfe (their records written in place)
@@ -321,18 +320,22 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
             comms().set(EeNetCommsField::IsMultiplayerSession, 1);
             0
         }
-        (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_HAS_LEFT) => client().mHasLeftGame as i64,
-        _ if key == EE_SCREENS_GAH_N_FAST_ID => client().mFastSelectionID as i64,
+        (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_HAS_LEFT) => {
+            crate::gamecpp::session_objs::with_client_tail(comms_ptr(), |c| c.mHasLeftGame) as i64
+        }
+        _ if key == EE_SCREENS_GAH_N_FAST_ID => {
+            crate::gamecpp::session_objs::with_client_tail(comms_ptr(), |c| c.mFastSelectionID) as i64
+        }
         _ if key == EE_SCREENS_GAH_N_CLIENT_MIGRATING => {
-            client().mIsMigrating = true;
+            crate::gamecpp::session_objs::with_client_tail(comms_ptr(), |c| c.mIsMigrating = true);
             0
         }
         _ if key == EE_SCREENS_GAH_N_SERVER_FAST_ID => {
-            server().mFastSelectionID = i[1] as u8;
+            crate::gamecpp::session_objs::with_server_tail(comms_ptr(), |s| s.mFastSelectionID = i[1] as u8);
             0
         }
         _ if key == EE_SCREENS_GAH_N_SERVER_MIGRATING => {
-            server().mIsMigrating = true;
+            crate::gamecpp::session_objs::with_server_tail(comms_ptr(), |s| s.mIsMigrating = true);
             0
         }
         // the edge scroll's speed (the preferences' settings record: GetSideScrollSpeed)
@@ -666,10 +669,10 @@ pub unsafe fn ee_screens_ga_upgrade_begin(
 #[cfg(not(test))]
 #[allow(clippy::unnecessary_cast)]
 fn direct_case(key: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> Option<i64> {
-    use core::ptr::{addr_of, null_mut};
+    use core::ptr::null_mut;
 
     use crate::gamecpp::calamity_objects as cal;
-    use crate::gamecpp::globals as g;
+    use crate::gamecpp::globals::get;
     use crate::gamecpp::pobj;
     use crate::gamecpp::records::{g_player, g_rts, g_world, rts, un, world_current_player};
     use crate::screens::game_actions::*;
@@ -682,7 +685,7 @@ fn direct_case(key: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], 
     unsafe {
         Some(match key {
             EE_SCREENS_GA_OP_MOUSE => {
-                let mouse = *addr_of!(g::gMouse) as *const crate::rts::mouse::EeRtsMouseFields;
+                let mouse = get!(gMouse) as *const crate::rts::mouse::EeRtsMouseFields;
                 f[0] = (*mouse).mPosition.x;
                 f[1] = (*mouse).mPosition.y;
                 0
@@ -722,13 +725,13 @@ fn direct_case(key: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], 
                 0
             }
             EE_SCREENS_GAH_N_CHAT => {
-                let mgr = (*addr_of!(g::gUIManager)).cast();
+                let mgr = get!(gUIManager).cast();
                 let form = ee_ui::direct::form_by_id(mgr, crate::screens::ui_ids::EEFormID::kFormLobby as u32);
                 ee_ui::direct::control(form, 8) as usize as i64 // kLobbyChatPreviousMessages
             }
             EE_SCREENS_GAH_N_POST_PAUSE => {
                 sys::ee_screens_ui_post(
-                    (*addr_of!(g::gUserInterface)).cast(),
+                    get!(gUserInterface).cast(),
                     0x427,
                     (i[1] != 0) as usize as *mut c_void,
                     null_mut(),
@@ -740,21 +743,21 @@ fn direct_case(key: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], 
                 0
             }
             EE_SCREENS_GAH_N_RUN_OWED => {
-                crate::physics::ee_physics_run_owed_ticks(*addr_of!(g::gPhysics));
+                crate::physics::ee_physics_run_owed_ticks(get!(gPhysics));
                 0
             }
             EE_SCREENS_GAH_N_PLAYER_HUMAN => (!pobj(g_player(i[1] as usize)).mHumanPlayer.is_null()) as i64,
             EE_SCREENS_GAH_N_RESET_FAST => {
-                sys::ee_gamecpp_client_reset_fast(*addr_of!(g::gCommunications));
+                sys::ee_gamecpp_client_reset_fast(get!(gCommunications));
                 0
             }
             EE_SCREENS_GAH_N_CLEAR_SERVER_MESSAGES => {
-                crate::physics::ee_physics_clear_server_messages(*addr_of!(g::gPhysics));
+                crate::physics::ee_physics_clear_server_messages(get!(gPhysics));
                 0
             }
             EE_SCREENS_GAH_N_WAIT_TIMED_OUT => {
                 sys::ee_gamecpp_session(
-                    *addr_of!(g::gCommunications),
+                    get!(gCommunications),
                     true,
                     ee_sim::netmsg::session::EE_NETMSG_SESS_DO_RECONNECT_TIMED_OUT,
                     0,
@@ -831,7 +834,7 @@ fn direct_case(key: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], 
                     ) as i64
                 }
                 (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_LOBBY_CURRENT) => {
-                    let mgr = (*addr_of!(g::gUIManager)).cast();
+                    let mgr = get!(gUIManager).cast();
                     let cur =
                         ee_ui::direct::manager_call(mgr, ee_ui::managerobj::EeUiManagerCall::CurrentForm, 0, 0, 0);
                     let lobby =
@@ -839,13 +842,13 @@ fn direct_case(key: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], 
                     (cur as usize == lobby) as i64
                 }
                 (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_POP) => {
-                    let mgr = (*addr_of!(g::gUIManager)).cast();
+                    let mgr = get!(gUIManager).cast();
                     ee_ui::direct::manager_call(mgr, ee_ui::managerobj::EeUiManagerCall::Pop, 0, 0, 0);
                     0
                 }
                 (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_BOOT_PLAYER) => {
                     sys::ee_gamecpp_session(
-                        *addr_of!(g::gCommunications),
+                        get!(gCommunications),
                         true,
                         ee_sim::netmsg::session::EE_NETMSG_SESS_DO_BOOT,
                         (*r).mPlayer as i64,
@@ -858,7 +861,7 @@ fn direct_case(key: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], 
                     0
                 }
                 (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_FIREWALL) => {
-                    let w = *addr_of!(g::gWonNet);
+                    let w = get!(gWonNet);
                     if w.is_null() {
                         0
                     } else {
@@ -878,9 +881,9 @@ fn direct_case(key: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], 
                         ee_sim::game_ids::EESoundID::kSoundButton2 as u32
                     };
                     let snd = crate::preload_media::sound_get(sid);
-                    let sample = *((snd + ee_sim::world::layout::layout().sound_sample_id as usize) as *const u32);
+                    let sample = crate::preload_media::sound_sample_id(snd);
                     ee_audio::sound::managerobj::ee_sound_manager_play(
-                        (*addr_of!(g::gSoundManager)) as usize,
+                        get!(gSoundManager) as usize,
                         sample as u32,
                         1.0,
                         0.0,

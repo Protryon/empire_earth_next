@@ -115,15 +115,15 @@ impl EditorWorld for Views<'_> {
     }
     fn class(&self, i: usize) -> Option<ClassFacts> {
         let c = ClassView::by_index(self.0, i)?;
-        let r = c.fields();
+        let r = &c.unit_class().fields;
         Some(ClassFacts {
             unit_type: c.unit_type(),
-            scenario_selectable: ee_sim::world_field!(r, mIsScenarioSelectable),
-            gaia_placeable: ee_sim::world_field!(r, mIsGaiaPlaceable),
-            player_placeable: ee_sim::world_field!(r, mIsPlayerPlaceable),
+            scenario_selectable: r.mIsScenarioSelectable,
+            gaia_placeable: r.mIsGaiaPlaceable,
+            player_placeable: r.mIsPlayerPlaceable,
             ai_kind: c.ai_kind(),
             category: c.category(),
-            domains: ee_sim::world_field!(r, mDomains),
+            domains: r.mDomains,
             land_building: c.land_building(),
         })
     }

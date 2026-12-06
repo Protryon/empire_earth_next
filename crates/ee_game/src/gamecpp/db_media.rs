@@ -369,14 +369,12 @@ pub(super) fn terrains_len() -> u32 {
 
 /// `gDefaultTerrain`, as the host's 64-bit answer.
 pub(super) fn default_terrain() -> i64 {
-    // SAFETY: a read of the global (the database's load writes it)
-    unsafe { super::globals::gDefaultTerrain as i64 }
+    super::globals::get!(gDefaultTerrain) as i64
 }
 
 /// `gFirstCliffTerrain`.
 pub(super) fn first_cliff_terrain() -> i32 {
-    // SAFETY: as default_terrain
-    unsafe { super::globals::gFirstCliffTerrain }
+    super::globals::get!(gFirstCliffTerrain)
 }
 
 /// The cliff terrains' count (`EETerrainTable::GetNumCliffTerrains`).
@@ -453,9 +451,7 @@ fn grid_count(t: P) -> usize {
 /// over the table, the first named one the default terrain.
 pub extern "C" fn ee_gamecpp_db_terrain_load(file: *mut c_void) -> i32 {
     let file = file as P;
-    let default = std::ptr::addr_of_mut!(super::globals::gDefaultTerrain);
-    // SAFETY: gDefaultTerrain's address
-    unsafe { *default = -1 };
+    super::globals::set!(gDefaultTerrain, -1);
     let base = Cell::new(0 as i32);
     let terrain = Cell::new(0 as P);
     read_records(
@@ -497,10 +493,8 @@ pub extern "C" fn ee_gamecpp_db_terrain_load(file: *mut c_void) -> i32 {
             }
             m.mColor = GeColor { red: extra.color[0], green: extra.color[1], blue: extra.color[2] };
             let fields = *terrain_fields(t);
-            // SAFETY: gDefaultTerrain's address
-            if unsafe { *default } == -1 && m.mName.length() > 0 && fields.mID != -1 {
-                // SAFETY: as above
-                unsafe { *default = fields.mID };
+            if super::globals::get!(gDefaultTerrain) == -1 && m.mName.length() > 0 && fields.mID != -1 {
+                super::globals::set!(gDefaultTerrain, fields.mID);
             }
             terrains().set(i as usize, t as *mut c_void);
             base.set(base.get().wrapping_add(fields.mNumTextures));
@@ -659,7 +653,7 @@ pub fn ee_gamecpp_db_terrain_texture(terrain: *mut c_void, name: *const c_char) 
     tex_stage(texture, TexStage::MagFilterMode, 1);
     tex_mip_bias(texture, -1.0);
     tex_stage(texture, TexStage::TextureAddressingMode, DB_ADDRESSING_CLAMP);
-    let mip = if super::global_objects::pref().mTrilinearFilter { DB_MIP_LINEAR } else { DB_MIP_POINT };
+    let mip = if super::global_objects::with_pref(|p| p.mTrilinearFilter) { DB_MIP_LINEAR } else { DB_MIP_POINT };
     tex_stage(texture, TexStage::MipFilterMode, mip);
     texture as *mut c_void
 }
@@ -727,7 +721,6 @@ pub fn ee_gamecpp_db_terrain_previews(load: bool) {
 
 /// EECliffTerrainTable::Load: the cliff terrains (NULL for a row with a negative index); the first one noted.
 pub extern "C" fn ee_gamecpp_db_cliff_load(file: *mut c_void) -> i32 {
-    let first = std::ptr::addr_of_mut!(super::globals::gFirstCliffTerrain);
     let mut found = false;
     read_records(
         file as P,
@@ -746,8 +739,7 @@ pub extern "C" fn ee_gamecpp_db_cliff_load(file: *mut c_void) -> i32 {
             let p = if ee_data_cliff_terrain_from_record(record, &mut cliff.fields, &mut name) {
                 copy_name(&mut cliff.members.mName, &name);
                 if !found {
-                    // SAFETY: gFirstCliffTerrain's address
-                    unsafe { *first = i as i32 };
+                    super::globals::set!(gFirstCliffTerrain, i as i32);
                     found = true;
                 }
                 Box::into_raw(cliff) as *mut c_void

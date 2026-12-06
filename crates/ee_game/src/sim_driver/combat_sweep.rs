@@ -16,7 +16,6 @@ use ee_sim::app::capture;
 use ee_sim::combat::ffi::*;
 use ee_sim::combat::*;
 use ee_sim::world::{UnitView, WorldRead, WorldView};
-use ee_sim::world_field;
 
 /// `EECanHeal(a, b)` (the C++ records CBCH)
 pub const EE_SIM_DRIVER_COMBAT_CAN_HEAL: u32 = 1;
@@ -100,16 +99,16 @@ fn pair(h: &Host, a: UnitView, b: UnitView, other: Option<u64>) {
     if let Some(o) = other {
         h.can_heal(a.handle(), o);
     }
-    let sf = s.fields();
-    let tf = t.fields();
-    let af = ac.fields();
-    let bf = bc.fields();
+    let sf = &s.upgrade().fields;
+    let tf = &t.upgrade().fields;
+    let af = &ac.unit_class().fields;
+    let bf = &bc.unit_class().fields;
     let hit_points = a.hit_points() as i32;
     let max = s.max_hit_points() as i32;
-    let complex = a.complex();
-    let regeneration_timer: i32 = world_field!(complex, mRegenerationTimer);
-    let work_timer: i32 = world_field!(complex, mWorkTimer);
-    let regeneration: i32 = world_field!(sf, mRegeneration);
+    let complex = a.complex_fields();
+    let regeneration_timer: i32 = complex.mRegenerationTimer;
+    let work_timer: i32 = complex.mWorkTimer;
+    let regeneration: i32 = sf.mRegeneration;
     let timers = [regeneration_timer as i32, 0, i.tick_ms, 1000];
     let hits = [hit_points, 0, max, max / 3 + 1];
     for timer in timers {
@@ -130,7 +129,7 @@ fn pair(h: &Host, a: UnitView, b: UnitView, other: Option<u64>) {
             record(b"CBRG", &r, &unsafe { ee_combat_regenerate(&r) });
         }
     }
-    let healing: i32 = world_field!(tf, mHealingPoints);
+    let healing: i32 = tf.mHealingPoints;
     let t_max = t.max_hit_points() as i32;
     for hp in hits {
         let mut heal = EeCombatHealIn { hit_points: hp, healing: healing as i32, max_hit_points: max };
@@ -151,12 +150,12 @@ fn pair(h: &Host, a: UnitView, b: UnitView, other: Option<u64>) {
         step.tick_ms = 0;
         record(b"CBHS", &step, &unsafe { ee_combat_heal_step(&step) });
     }
-    let power: i32 = world_field!(sf, mPower);
-    let cost = EeCombatConversionCostIn { cost: i.conversion_faith_cost, power: power as i32 };
+    let power: i32 = sf.mPower;
+    let cost = EeCombatConversionCostIn { cost: i.conversion_faith_cost, power };
     record(b"CBCC", &cost, &unsafe { ee_combat_conversion_cost(&cost) });
-    let resistance: f32 = world_field!(tf, mConversionResistance);
-    let rate: f32 = world_field!(sf, mConversionRate);
-    let factor: f32 = b.player().map(|p| world_field!(p.fields(), mConversionFactor)).unwrap_or(0.0);
+    let resistance: f32 = tf.mConversionResistance;
+    let rate: f32 = sf.mConversionRate;
+    let factor: f32 = b.player().map(|p| p.player().fields.mConversionFactor).unwrap_or(0.0);
     for work in [work_timer as i32, 950, 999, -5] {
         for adaptation in 0..2 {
             let mut v = EeCombatConversionIn {
@@ -174,12 +173,12 @@ fn pair(h: &Host, a: UnitView, b: UnitView, other: Option<u64>) {
         }
     }
     let distance = distance_squared(a.location(), b.location());
-    let heal_range: f32 = world_field!(af, mHealRange);
-    let range: f32 = world_field!(sf, mRange);
+    let heal_range: f32 = af.mHealRange;
+    let range: f32 = sf.mRange;
     for r in [heal_range, range] {
         record(b"CBHR", &[distance, r], &ee_combat_within_range(distance, r));
     }
-    let b_inner: f32 = world_field!(bf, mInnerCollisionSphere);
+    let b_inner: f32 = bf.mInnerCollisionSphere;
     for crusader in 0..2 {
         let g = EeCombatRangeIn {
             range,
@@ -191,7 +190,7 @@ fn pair(h: &Host, a: UnitView, b: UnitView, other: Option<u64>) {
         };
         record(b"CBRH", &g, &unsafe { ee_combat_range(&g) });
     }
-    let a_inner: f32 = world_field!(af, mInnerCollisionSphere);
+    let a_inner: f32 = af.mInnerCollisionSphere;
     for flags in 0..4 {
         let q = EeCombatReachIn {
             distance_squared: distance,
@@ -207,7 +206,7 @@ fn pair(h: &Host, a: UnitView, b: UnitView, other: Option<u64>) {
     if let Some(acceleration) = h.projectile(s.handle()) {
         let from = h.position(a.handle());
         let to = h.position(b.handle());
-        let speed: f32 = world_field!(sf, mLaunchSpeed);
+        let speed: f32 = sf.mLaunchSpeed;
         for high in 0..2 {
             let p = EeCombatBallisticIn {
                 from_x: from[0],

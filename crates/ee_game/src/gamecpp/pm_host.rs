@@ -10,11 +10,9 @@ use std::ffi::c_void;
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_render::ge::tmobj::{ee_ge_tm_is_valid, ee_ge_tm_mesh_z, ee_ge_tm_plane};
-use ee_render::gfx::effect_reads::layout as gfx_layout;
 use ee_render::gfx::ffi_manager::EeGfxEffectManager;
 use ee_render::gfx::geffect_table::ee_gfx_geffect_get;
 use ee_render::gfx::tags::{ee_gfx_tag_point, ee_gfx_tags_scale, EeGfxTagList, EeGfxTagPoint};
-use ee_sim::world::layout::layout;
 use ee_sim::world::view::{UnitView, WorldRead};
 
 use super::{map, rast, records as rec, P};
@@ -139,7 +137,9 @@ fn carrier_tags(unit: u64) -> *const EeGfxTagList {
     let model = super::gameops_direct::un_get_model(unit as P, &[], &[]) as usize;
     let animation = rec::cx(unit as P).mAnimation as usize;
     // SAFETY: the live model's tag list pointer for the animation (as the C++ subscript)
-    unsafe { *((model + gfx_layout().gobj_tag_points as usize + animation * 8) as *const *const EeGfxTagList) }
+    unsafe {
+        (*(model as *const crate::preload_media::EeGameGraphicObject)).mTagPoints[animation] as *const EeGfxTagList
+    }
 }
 
 /// The carrier's tag points (`which`): 0 the unit's tag point list (`of` the unit), 1 the list's count (`of` the
@@ -161,7 +161,7 @@ pub extern "C" fn ee_units_pm_host_carrier(which: i32, of: u64, index: i32, m: *
             // SAFETY: the live unit's frame, its model's live tag list and point (the index is in range, as the C++
             // subscript), the caller's transformation and point
             unsafe {
-                let frame = *((of as usize + layout().complex_frame as usize) as *const u32);
+                let frame = (*(of as *const ee_sim::world::unit::Unit)).physical_model.frame;
                 let point: *const EeGfxTagPoint = *(*tags).points.add(index as usize);
                 ee_gfx_tag_point(point, frame, m as *const GeTransformation, std::ptr::null(), out as *mut Ge3DPoint);
             }

@@ -1051,7 +1051,7 @@ pub(crate) fn civh_effect(kind: i64) -> usize {
 }
 
 fn effect_to_media(effect: usize) -> usize {
-    effect + ee_sim::world::layout::layout().graphic_effect_fields as usize - core::mem::size_of::<usize>()
+    effect + core::mem::offset_of!(crate::preload_media::EeGameGraphicEffect, media_kind)
 }
 
 pub(crate) fn civh_effect_load(effect: usize) {

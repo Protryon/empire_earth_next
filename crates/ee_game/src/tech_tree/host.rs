@@ -199,11 +199,11 @@ fn class_has_rally_point(class: i64) -> bool {
     let t = unsafe { ee_sim::world::WorldRead::begin() };
     // SAFETY: a live class
     let Some(v) = (unsafe { ee_sim::world::ClassView::of(&t, c as u64) }) else { return false };
-    let f = v.fields();
+    let f = &v.unit_class().fields;
     let land = crate::gamecpp::gameops_direct::uc_is_land_building(c, &[], &[]) != 0;
-    let can_set: bool = ee_sim::world_field!(f, mCanSetRallyPoint);
-    let category: u32 = ee_sim::world_field!(f, mCategory);
-    let air: i32 = ee_sim::world_field!(f, mAirTrafficType);
+    let can_set: bool = f.mCanSetRallyPoint;
+    let category: u32 = f.mCategory;
+    let air: i32 = f.mAirTrafficType;
     (land && can_set)
         || ((category == EEUnitCategory::kUnitCategoryNavalBuilding as u32
             || category == EEUnitCategory::kUnitCategorySpaceBuilding as u32)
@@ -520,7 +520,7 @@ pub fn ee_gamecpp_tech_node_cost(node: *mut c_void, resource: i32, unit_class: i
             let t = unsafe { ee_sim::world::WorldRead::begin() };
             // SAFETY: a live upgrade
             input.cost_scale = unsafe { ee_sim::world::StatsView::of(&t, stats as u64) }
-                .map_or(0.0, |s| ee_sim::world_field!(s.fields(), mCostScale)) as _;
+                .map_or(0.0, |s| s.upgrade().fields.mCostScale) as _;
         }
         input.jit = player_jit(player) && class_has_rally_point(unit_class as i64);
         if input.jit {

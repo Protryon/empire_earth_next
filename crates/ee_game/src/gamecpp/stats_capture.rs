@@ -102,12 +102,9 @@ pub fn ee_gamecpp_capture_statistics_sweep() {
 /// `gPhysics->mRandom.GetSeed()` (the physics' generator at the world layout's offset; game core 24: was the hosts'
 /// `EwPhysicsSeed` case).
 pub(crate) fn physics_seed() -> u32 {
-    let l = ee_sim::world::layout::layout();
-    // SAFETY: the registered address of the gPhysics pointer, and the live physics' generator
-    unsafe {
-        let physics = *(l.physics_pointer as usize as *const usize);
-        (*((physics + l.physics_random as usize) as *const ee_base::random::EeURandom)).seed
-    }
+    let physics = super::globals::get!(gPhysics) as *const crate::physics::EePhysicsObject;
+    // SAFETY: the live physics' generator
+    unsafe { (*(core::ptr::addr_of!((*physics).random) as *const ee_base::random::EeURandom)).seed }
 }
 
 #[cfg(test)]
