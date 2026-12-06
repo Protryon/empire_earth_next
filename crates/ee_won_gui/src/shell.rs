@@ -1316,8 +1316,8 @@ fn game_host_op(t: isize, op: EeWonShellHostOp, a: isize, b: isize, c: isize, d:
         let call = crate::layoutobj::EeWonLayoutMgrCall::AddChildLayout;
         // SAFETY: the widget's live container and the new instruction's own
         unsafe {
-            let lay = crate::layoutobj::rc_lay(l as isize);
-            crate::ctobj::ee_won_ct_layout_call(ct, call, l as isize, lay as isize, group)
+            let lay = crate::layoutobj::rc_lay_id(l as isize);
+            crate::ctobj::ee_won_ct_layout_call(ct, call, l as isize, lay, group)
         };
     };
     Some(match op {
@@ -1344,9 +1344,8 @@ fn game_host_op(t: isize, op: EeWonShellHostOp, a: isize, b: isize, c: isize, d:
         EeWonShellHostOp::CenterLayout => {
             let null = std::ptr::null_mut();
             let l = crate::layoutobj::ee_won_layout_rc_basic(LK::Center, t as _, null, 0, 0, 0, true, false);
-            // SAFETY: the new instruction's own; its layout is a handle-table value, looked up, never dereferenced
-            let lay = unsafe { crate::layoutobj::rc_lay(l as isize) };
-            let Some(lay) = crate::handles::lookup::<crate::layoutobj::EeWonLayout>(lay as usize) else {
+            // SAFETY: the new instruction's own
+            let Some(lay) = (unsafe { crate::layoutobj::rc_lay(l as isize) }) else {
                 return Some(0);
             };
             lay.call(L::Add, a, 0);

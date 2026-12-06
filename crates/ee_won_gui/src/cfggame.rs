@@ -573,16 +573,14 @@ fn frame_set(host: &EeWonCfgTabHost, s: i32, arg: &dyn Fn(A, i32) -> isize) -> b
                 1 => unit(ee_won_ct_layout_call(ct, M::AddLayoutPoint, fr.pop_comp(), 0, 0)),
                 9..=11 => fr.hold(A::LayAt, new_layout(L::SameSize, 0, 0, [0; 3], n != 11, n != 10)),
                 12..=14 => fr.hold(A::LayAt, new_layout(L::Center, fr.pop_comp(), 0, [0; 3], n != 14, n != 13)),
-                20 => unit(crate::layoutobj::ee_won_layout_call(
-                    crate::layoutobj::rc_lay(laid()),
-                    crate::layoutobj::EeWonLayoutCall::Add,
-                    fr.pop_comp(),
-                    0,
-                )),
+                20 => unit(
+                    crate::layoutobj::rc_lay(laid())
+                        .map_or(0, |l| l.call(crate::layoutobj::EeWonLayoutCall::Add, fr.pop_comp(), 0)),
+                ),
                 _ => {
                     let id = if n == 21 { i32_at(k, at.cur_layout_id) as isize } else { 0 };
                     let l = laid();
-                    unit(ee_won_ct_layout_call(ct, M::AddChildLayout, l, crate::layoutobj::rc_lay(l) as isize, id))
+                    unit(ee_won_ct_layout_call(ct, M::AddChildLayout, l, crate::layoutobj::rc_lay_id(l), id))
                 }
             }
         }
@@ -1053,7 +1051,7 @@ fn add_rule(ct_comp: isize, child: isize, flags: i32, reference: isize, r: [i32;
             ct,
             crate::layoutobj::EeWonLayoutMgrCall::AddChildLayout,
             l,
-            crate::layoutobj::rc_lay(l) as isize,
+            crate::layoutobj::rc_lay_id(l),
             id as isize,
         );
     }
@@ -1632,7 +1630,7 @@ pub(crate) fn body_op(op: crate::cfgbody::EeWonCfgBodyOp, k: isize, x: isize, y:
                     ct,
                     crate::layoutobj::EeWonLayoutMgrCall::AddChildLayout,
                     l,
-                    crate::layoutobj::rc_lay(l) as isize,
+                    crate::layoutobj::rc_lay_id(l),
                     i32_at(k, a.cur_layout_id) as isize,
                 );
             }

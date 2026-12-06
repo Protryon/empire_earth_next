@@ -298,7 +298,7 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
                 let l = crate::layoutobj::ee_won_layout_rc(&init) as isize;
                 let ct = crate::compmem::get(a).ct as *const crate::ctobj::EeWonContainer;
                 let call = crate::layoutobj::EeWonLayoutMgrCall::AddChildLayout;
-                crate::ctobj::ee_won_ct_layout_call(ct, call, l, crate::layoutobj::rc_lay(l) as isize, 0)
+                crate::ctobj::ee_won_ct_layout_call(ct, call, l, crate::layoutobj::rc_lay_id(l), 0)
             };
             0
         }

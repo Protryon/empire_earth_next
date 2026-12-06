@@ -320,9 +320,9 @@ impl EeWonBrowser {
                 let l = crate::layoutobj::rc_layout(&init);
                 let ct = crate::compmem::get(self.me as isize).ct as *const crate::ctobj::EeWonContainer;
                 // SAFETY: the new layout instruction's own
-                let lay = unsafe { crate::layoutobj::rc_lay(l as isize) };
+                let lay = unsafe { crate::layoutobj::rc_lay_id(l as isize) };
                 let call = crate::layoutobj::EeWonLayoutMgrCall::AddChildLayout;
-                crate::ctobj::ee_won_ct_layout_call(ct, call, l as isize, lay as isize, 0);
+                crate::ctobj::ee_won_ct_layout_call(ct, call, l as isize, lay, 0);
                 0
             }
             B::NewScrollContainer => {

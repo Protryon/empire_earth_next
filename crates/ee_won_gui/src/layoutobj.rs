@@ -11,9 +11,11 @@
 //! component is never read), so a layout object needs no live C++ object of its own except for its references.
 
 use crate::compmem as mem;
-use crate::handles::{self, HandleTable, Handled, StateCell};
+use crate::handles::StateCell;
+use std::collections::BTreeMap;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use crate::guictl::EeWonRect4;
 use crate::guihost::{EeWonGuiHostFn, EeWonGuiOp as Op};
@@ -73,6 +75,7 @@ pub enum EeWonLayoutCall {
 
 /// A child layout instruction.
 pub struct EeWonLayout {
+    id: usize,
     host: EeWonGuiHostFn,
     comp: usize,
     kind: EeWonLayoutKind,
@@ -86,16 +89,65 @@ pub struct EeWonLayout {
     list: StateCell<Vec<isize>>,
 }
 
-static LAYOUTS: HandleTable<EeWonLayout> = HandleTable::new(24);
-impl Handled for EeWonLayout {
-    fn handle_table() -> &'static HandleTable<Self> {
-        &LAYOUTS
+impl Drop for EeWonLayout {
+    fn drop(&mut self) {
+        if self.id != 0 {
+            if let Ok(mut g) = by_id().lock() {
+                g.remove(&self.id);
+            }
+        }
     }
+}
+
+/// Shared reference to a layout instruction (`Arc<EeWonLayout>`).
+#[derive(Clone)]
+pub struct LayoutRef(Arc<EeWonLayout>);
+
+impl std::ops::Deref for LayoutRef {
+    type Target = EeWonLayout;
+    fn deref(&self) -> &EeWonLayout {
+        &self.0
+    }
+}
+
+impl LayoutRef {
+    /// Stable non-zero identifier for this layout instruction.
+    pub fn id(&self) -> usize {
+        self.0.id
+    }
+
+    pub(crate) fn new(comp: *mut c_void, host: EeWonGuiHostFn, init: &EeWonLayoutInit) -> Self {
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let mut inner = EeWonLayout::new(comp, host, init);
+        inner.id = id;
+        let arc = Arc::new(inner);
+        if let Ok(mut g) = by_id().lock() {
+            g.insert(id, Arc::downgrade(&arc));
+        }
+        Self(arc)
+    }
+
+    fn downgrade(&self) -> Weak<EeWonLayout> {
+        Arc::downgrade(&self.0)
+    }
+}
+
+static NEXT_ID: AtomicUsize = AtomicUsize::new(1);
+
+fn by_id() -> &'static Mutex<BTreeMap<usize, Weak<EeWonLayout>>> {
+    static MAP: OnceLock<Mutex<BTreeMap<usize, Weak<EeWonLayout>>>> = OnceLock::new();
+    MAP.get_or_init(|| Mutex::new(BTreeMap::new()))
+}
+
+/// Looks up a live layout instruction by its id (`LayoutRef::id`).
+pub(crate) fn from_id(id: usize) -> Option<LayoutRef> {
+    by_id().lock().ok()?.get(&id)?.upgrade().map(LayoutRef)
 }
 
 impl EeWonLayout {
     pub fn new(comp: *mut c_void, host: EeWonGuiHostFn, init: &EeWonLayoutInit) -> Self {
         EeWonLayout {
+            id: 0,
             host,
             comp: comp as usize,
             kind: init.kind,
@@ -107,10 +159,6 @@ impl EeWonLayout {
             enabled: AtomicBool::new(true),
             list: StateCell::new(Vec::new()),
         }
-    }
-
-    pub(crate) fn new_handle(comp: *mut c_void, host: EeWonGuiHostFn, init: &EeWonLayoutInit) -> *mut Self {
-        handles::insert(Self::new(comp, host, init))
     }
 
     fn op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {
@@ -356,7 +404,7 @@ pub enum EeWonLayoutMgrCall {
 pub struct EeWonLayoutMgr {
     host: EeWonGuiHostFn,
     comp: usize,
-    instructions: StateCell<Vec<(isize, usize)>>,
+    instructions: StateCell<Vec<(isize, Weak<EeWonLayout>)>>,
     points: StateCell<Vec<isize>>,
 }
 
@@ -380,8 +428,8 @@ impl EeWonLayoutMgr {
         }
     }
 
-    fn at(&self, i: usize) -> Option<(isize, *const EeWonLayout)> {
-        self.instructions.borrow().get(i).map(|&(instr, lay)| (instr, lay as *const EeWonLayout))
+    fn at(&self, i: usize) -> Option<(isize, Option<Arc<EeWonLayout>>)> {
+        self.instructions.borrow().get(i).map(|(instr, lay)| (*instr, lay.upgrade()))
     }
 
     /// `ExecuteInstructions`: every enabled instruction in order. The list is read again after each call (an
@@ -389,7 +437,7 @@ impl EeWonLayoutMgr {
     pub fn execute(&self, container: isize) {
         let mut i = 0;
         while let Some((_, lay)) = self.at(i) {
-            if let Some(l) = handles::lookup::<EeWonLayout>(lay as usize) {
+            if let Some(l) = lay {
                 if l.enabled() {
                     l.execute(container);
                 }
@@ -398,9 +446,9 @@ impl EeWonLayoutMgr {
         }
     }
 
-    pub fn add_instruction(&self, instr: isize, lay: *const EeWonLayout) {
+    pub fn add_instruction(&self, instr: isize, lay: &LayoutRef) {
         self.op(Op::LayHold, instr);
-        self.instructions.borrow_mut().push((instr, lay as usize));
+        self.instructions.borrow_mut().push((instr, lay.downgrade()));
     }
 
     pub fn add_layout_point(&self, point: isize) {
@@ -412,7 +460,7 @@ impl EeWonLayoutMgr {
     pub fn remove_component(&self, c: isize) {
         let mut i = 0;
         while let Some((instr, lay)) = self.at(i) {
-            if handles::lookup::<EeWonLayout>(lay as usize).is_some_and(|l| l.uses_component(c)) {
+            if lay.is_some_and(|l| l.uses_component(c)) {
                 self.instructions.borrow_mut().remove(i);
                 self.op(Op::LayRelease, instr);
             } else {
@@ -445,7 +493,7 @@ impl EeWonLayoutMgr {
     pub fn enable_instructions(&self, group: i32, enabled: bool) {
         let all = self.instructions.borrow().clone();
         for (_, lay) in all {
-            if let Some(l) = handles::lookup::<EeWonLayout>(lay) {
+            if let Some(l) = lay.upgrade() {
                 if i32::from(l.group()) == group {
                     l.set_enabled(enabled);
                 }
@@ -455,14 +503,13 @@ impl EeWonLayoutMgr {
 
     /// `Container::AddChildLayout(instr, id)`: the group stored as a byte; group 0 enabled and run at once (before
     /// the manager holds it), any other disabled.
-    pub fn add_child_layout(&self, instr: isize, lay: *const EeWonLayout, id: i32, container: isize) {
-        let Some(l) = handles::lookup::<EeWonLayout>(lay as usize) else { return };
-        l.set_group(id as u8);
+    pub fn add_child_layout(&self, instr: isize, lay: &LayoutRef, id: i32, container: isize) {
+        lay.set_group(id as u8);
         if id == 0 {
-            l.set_enabled(true);
-            l.execute(container);
+            lay.set_enabled(true);
+            lay.execute(container);
         } else {
-            l.set_enabled(false);
+            lay.set_enabled(false);
         }
         self.add_instruction(instr, lay);
     }
@@ -477,12 +524,20 @@ impl EeWonLayoutMgr {
         type C = EeWonLayoutMgrCall;
         match call {
             C::Execute => self.execute(a),
-            C::AddInstruction => self.add_instruction(a, b as *const EeWonLayout),
+            C::AddInstruction => {
+                if let Some(l) = from_id(b as usize) {
+                    self.add_instruction(a, &l);
+                }
+            }
             C::AddLayoutPoint => self.add_layout_point(a),
             C::RemoveComponent => self.remove_component(a),
             C::Clear => self.clear(),
             C::EnableInstructions => self.enable_instructions(a as i32, b != 0),
-            C::AddChildLayout => self.add_child_layout(a, b as *const EeWonLayout, c as i32, d),
+            C::AddChildLayout => {
+                if let Some(l) = from_id(b as usize) {
+                    self.add_child_layout(a, &l, c as i32, d);
+                }
+            }
             C::Count => return self.instructions.borrow().len() as isize,
         }
         0
@@ -578,39 +633,26 @@ pub fn ee_won_layout_init_child(
     child_init(flags, child as isize, reference as isize, x, y, width, height)
 }
 
-/// Frees a Rust instruction (its list held no references).
-pub fn ee_won_layout_free(lay: *mut EeWonLayout) {
-    handles::remove::<EeWonLayout>(lay as usize);
-}
-
 /// The game's layout instruction (R6 WON GUI round 48: the C++ `ChildLayoutInstructionBase` and `CenterLayout`,
 /// whose only virtuals were the destructor and two no subclass overrode): a Rust RefCount laid out as the class
-/// (RefCount's head with no vtable, its kind in the padding, then `mLay`, the instruction), made here, freed by
+/// (RefCount's head with no vtable, its kind in the padding, then `lay`, the instruction), made here, freed by
 /// `RefCount::Release` through guistrobj.rs's free.
 #[repr(C)]
 struct RcLayout {
     vtable: *const c_void,
     refs: i32,
     kind: u32,
-    lay: *mut EeWonLayout,
+    lay: Option<LayoutRef>,
 }
 
 /// The kind of a Rust-made layout instruction (guistrobj.rs's free).
 pub const EE_WON_RC_LAYOUT: u32 = ee_won_net::rckind::EeWonRcKind::Layout.raw();
-/// Where the C++ `ChildLayoutInstructionBase` keeps its instruction (`mLay`).
-pub const EE_WON_LAYOUT_RC_LAY_AT: usize = 16;
-const _: () = assert!(std::mem::offset_of!(RcLayout, lay) == EE_WON_LAYOUT_RC_LAY_AT);
 
 pub(crate) fn rc_layout(init: &EeWonLayoutInit) -> *mut c_void {
-    let rc = Box::into_raw(Box::new(RcLayout {
-        vtable: std::ptr::null(),
-        refs: 0,
-        kind: EE_WON_RC_LAYOUT,
-        lay: std::ptr::null_mut(),
-    }));
-    let lay = EeWonLayout::new_handle(rc as *mut c_void, None, init);
+    let rc = Box::into_raw(Box::new(RcLayout { vtable: std::ptr::null(), refs: 0, kind: EE_WON_RC_LAYOUT, lay: None }));
+    let lay = LayoutRef::new(rc as *mut c_void, None, init);
     // SAFETY: the new object
-    unsafe { (*rc).lay = lay };
+    unsafe { (*rc).lay = Some(lay) };
     rc as *mut c_void
 }
 
@@ -639,13 +681,25 @@ pub fn ee_won_layout_rc_basic(
     rc_layout(&basic_init(kind, r0 as isize, r1 as isize, i0, i1, i2, horz, vert))
 }
 
-/// The game's instruction of a Rust-made layout `p` (its `mLay`).
+/// The game's instruction of a Rust-made layout `p`.
 ///
 /// # Safety
-/// `p` a live layout instruction.
-pub(crate) unsafe fn rc_lay(p: isize) -> *const EeWonLayout {
+/// `p` is 0 or a live layout instruction.
+pub(crate) unsafe fn rc_lay(p: isize) -> Option<LayoutRef> {
+    if p == 0 {
+        return None;
+    }
     // SAFETY: the contract
-    unsafe { (*(p as *const RcLayout)).lay }
+    unsafe { &*(p as *const RcLayout) }.lay.clone()
+}
+
+/// The id of a Rust-made layout `p`'s instruction (0 if none).
+///
+/// # Safety
+/// `p` is 0 or a live layout instruction.
+pub(crate) unsafe fn rc_lay_id(p: isize) -> isize {
+    // SAFETY: the contract
+    unsafe { rc_lay(p) }.map_or(0, |l| l.id() as isize)
 }
 
 /// `container->Fn2F6140(child, 3, container, 0, 0, 0, 0, 0)` on a game container: the child kept the container's
@@ -656,7 +710,7 @@ pub fn add_same_size(container: isize, child: isize) {
     unsafe {
         let l = ee_won_layout_rc(&init) as isize;
         let ct = mem::get(container).ct as *const crate::ctobj::EeWonContainer;
-        crate::ctobj::ee_won_ct_layout_call(ct, EeWonLayoutMgrCall::AddChildLayout, l, rc_lay(l) as isize, 0)
+        crate::ctobj::ee_won_ct_layout_call(ct, EeWonLayoutMgrCall::AddChildLayout, l, rc_lay_id(l), 0)
     };
 }
 
@@ -665,7 +719,7 @@ pub fn add_layout(container: isize, l: isize) {
     // SAFETY: the container's live Rust container and the instruction's own
     unsafe {
         let ct = mem::get(container).ct as *const crate::ctobj::EeWonContainer;
-        crate::ctobj::ee_won_ct_layout_call(ct, EeWonLayoutMgrCall::AddChildLayout, l, rc_lay(l) as isize, 0)
+        crate::ctobj::ee_won_ct_layout_call(ct, EeWonLayoutMgrCall::AddChildLayout, l, rc_lay_id(l), 0)
     };
 }
 
@@ -701,9 +755,10 @@ pub fn add_center(container: isize, components: &[isize], horz: bool, vert: bool
         vert,
     ) as isize;
     // SAFETY: the new instruction
-    let lay = unsafe { rc_lay(l) };
-    for &c in components {
-        ee_won_layout_call(lay, EeWonLayoutCall::Add, c, 0);
+    if let Some(lay) = unsafe { rc_lay(l) } {
+        for &c in components {
+            lay.call(EeWonLayoutCall::Add, c, 0);
+        }
     }
     add_layout(container, l);
 }
@@ -714,13 +769,7 @@ pub fn add_center(container: isize, components: &[isize], horz: bool, vert: bool
 /// `p` came from `rc_layout` and is not used again.
 pub(crate) unsafe fn free_layout_rc(p: *mut c_void) {
     // SAFETY: the contract
-    let b = unsafe { Box::from_raw(p as *mut RcLayout) };
-    ee_won_layout_free(b.lay);
-}
-
-/// One of an instruction's methods (`EeWonLayoutCall`).
-pub fn ee_won_layout_call(lay: *const EeWonLayout, call: EeWonLayoutCall, a: isize, b: isize) -> isize {
-    handles::lookup::<EeWonLayout>(lay as usize).map_or(0, |l| l.call(call, a, b))
+    let _b = unsafe { Box::from_raw(p as *mut RcLayout) };
 }
 
 /// `CenterLayout::Center(parent, child, horz, vert)`: a temporary centre layout (centre box the parent, the child

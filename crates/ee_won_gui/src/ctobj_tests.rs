@@ -160,7 +160,7 @@ fn layout_host(_: *mut c_void, op: Op, a: isize, b: isize, c: isize, _: isize) -
 /// original deleted the member (after the cursor, before the timer children and the children).
 #[test]
 fn the_container_owns_its_child_layout() {
-    use crate::layoutobj::{basic_init, EeWonLayout, EeWonLayoutKind, EeWonLayoutMgrCall as M};
+    use crate::layoutobj::{basic_init, EeWonLayoutKind, EeWonLayoutMgrCall as M, LayoutRef};
     world(4);
     LAYOUT_LOG.with(|l| l.borrow_mut().clear());
     let t = ct();
@@ -168,10 +168,9 @@ fn the_container_owns_its_child_layout() {
     t.add_child(2);
     // a size-at-least instruction on child 2 (10 x 10, pads 30 and 40), group 0: run at once on the container, then held
     let init = basic_init(EeWonLayoutKind::SizeAtLeast, 2, 0, 30, 40, 0, false, false);
-    let lay_h = EeWonLayout::new_handle(std::ptr::null_mut(), Some(layout_host), &init);
-    let lay = handles::lookup::<EeWonLayout>(lay_h as usize).unwrap();
+    let lay = LayoutRef::new(std::ptr::null_mut(), Some(layout_host), &init);
     lay.add(2);
-    t.layout_call(M::AddChildLayout, 0x700, lay_h as isize, 0);
+    t.layout_call(M::AddChildLayout, 0x700, lay.id() as isize, 0);
     assert!(lay.enabled() && lay.group() == 0);
     // a layout point: its parent is the container, and the manager holds it
     t.layout_call(M::AddLayoutPoint, 3, 0, 0);
@@ -181,9 +180,8 @@ fn the_container_owns_its_child_layout() {
         ["LaySetSizeAtLeast 2 40 50", "LayHold 1792 0 0", "ChildHold 3 0 0"]
     );
     // another group starts disabled; EnableLayoutInstructions turns it on
-    let other_h = EeWonLayout::new_handle(std::ptr::null_mut(), Some(layout_host), &init);
-    let other = handles::lookup::<EeWonLayout>(other_h as usize).unwrap();
-    t.layout_call(M::AddChildLayout, 0x701, other_h as isize, 5);
+    let other = LayoutRef::new(std::ptr::null_mut(), Some(layout_host), &init);
+    t.layout_call(M::AddChildLayout, 0x701, other.id() as isize, 5);
     assert!(!other.enabled() && other.group() == 5);
     t.layout_call(M::EnableInstructions, 5, 1, 0);
     assert!(other.enabled());
@@ -210,8 +208,8 @@ fn the_container_owns_its_child_layout() {
     LAYOUT_LOG.with(|l| l.borrow_mut().clear());
     MOCK.with(|m| m.borrow_mut().log.clear());
     t.destroy();
-    crate::layoutobj::ee_won_layout_free(lay_h);
-    crate::layoutobj::ee_won_layout_free(other_h);
+    drop(lay);
+    drop(other);
     assert_eq!(
         LAYOUT_LOG.with(|l| l.borrow().clone()),
         ["ChildRelease 3 0 0", "LayRelease 1792 0 0", "LayRelease 1793 0 0"]
