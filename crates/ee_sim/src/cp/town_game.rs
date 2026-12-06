@@ -20,14 +20,12 @@ impl TownHost for Game {
             return r;
         }
         let _ = b;
-        // SAFETY: as above
-        unsafe { super::town_world::town_op(self.town as u64, op, a, io) }.unwrap_or(0)
+        super::town_world::town_op(self.town as u64, op, a, io).unwrap_or(0)
     }
     fn area(&mut self, op: i32, v: &[i64]) -> (i64, EeHerdIo) {
         let mut io = EeHerdIo::default();
         io.v[..v.len()].copy_from_slice(v);
-        // SAFETY: as above
-        if let Some(r) = unsafe { super::herd_world::area_op(self.area as u64, op, &mut io) } {
+        if let Some(r) = super::herd_world::area_op(self.area as u64, op, &mut io) {
             return (r, io);
         }
         let r = super::herd_world::area_draw(op, &io);
@@ -54,7 +52,7 @@ unsafe fn area_op(area: u64, op: i32, a: u64, io: &mut TownIo) -> Option<i64> {
             .collect()
     };
     let rec = cm_io::area(area);
-    let tiles = cm_io::area_tiles(area) as *mut ee_base::sparse::EeSparseArray;
+    let tiles = std::ptr::from_mut(cm_io::area_tiles(area));
     let cm = crate::astar::world_view::cm();
     Some(match op {
         EE_CP_TOWN_NUM_TILES => i64::from(ee_base::sparse::ee_sparse_size(tiles)),
@@ -78,7 +76,7 @@ unsafe fn area_op(area: u64, op: i32, a: u64, io: &mut TownIo) -> Option<i64> {
             0
         }
         EE_CP_TOWN_TILES => {
-            let set = if a != 0 { cm_io::area_tiles(a) as *mut ee_base::sparse::EeSparseArray } else { tiles };
+            let set = if a != 0 { std::ptr::from_mut(cm_io::area_tiles(a)) } else { tiles };
             let mut n = 0;
             let points = ee_base::sparse::ee_sparse_points(set, false, 1, &mut n);
             let points: Vec<EePoint> = (0..n).map(|k| *points.add(k)).collect();

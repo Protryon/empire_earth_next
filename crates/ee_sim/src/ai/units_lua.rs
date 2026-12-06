@@ -642,7 +642,7 @@ mod tests {
             luaL_requiref(l, c"math".as_ptr(), luaopen_math, 1);
             lua_settop(l, 0);
             let st =
-                luaL_loadbufferx(l, cases.as_ptr() as *const c_char, cases.len(), c"=cases".as_ptr(), c"t".as_ptr());
+                luaL_loadbufferx(l, cases.as_ptr().cast::<c_char>(), cases.len(), c"=cases".as_ptr(), c"t".as_ptr());
             assert_eq!(st, LUA_OK);
             assert_eq!(lua_pcall(l, 0, 1, 0), LUA_OK);
             let all = lua_gettop(l);

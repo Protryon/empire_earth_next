@@ -43,7 +43,7 @@ unsafe fn world_op(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> Opt
     let t = crate::world::WorldRead::begin();
     let cm = crate::astar::world_view::cm();
     let (x, y) = (io.v[0], io.v[1]);
-    let tiles = cm_io::area_tiles(herd) as *mut ee_base::sparse::EeSparseArray;
+    let tiles = std::ptr::from_mut(cm_io::area_tiles(herd));
     Some(match op {
         EE_CP_HERD_RESOLVE => {
             let id = io.v[0] as u32;
@@ -55,7 +55,7 @@ unsafe fn world_op(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> Opt
         }
         EE_CP_HERD_AREA_POINT => {
             // area `a`'s `GetRandomPoint()`, x high, y low
-            let p = super::town_game::ee_cp_area_random_point(a as usize as *mut c_void);
+            let p = super::town_game::ee_cp_area_random_point(std::ptr::with_exposed_provenance_mut(a as usize));
             (i64::from(p.mX as u32) << 32) | i64::from(p.mY as u32)
         }
         EE_CP_HERD_GAME_TIME => crate::world::WorldView::global(&t)
@@ -65,7 +65,7 @@ unsafe fn world_op(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> Opt
             if op == EE_CP_HERD_CONTINENT_OF && cm.is_none() {
                 return Some(0);
             }
-            let (ux, uy, px, py) = crate::world::game_hooks::with_world(|w| {
+            let (ux, uy, px, py) = crate::cp::cp_world(|w| {
                 w.units().get_by_handle(a).map_or((0i64, 0i64, 0.0f32, 0.0f32), |u| {
                     let m = u.physical_model.location.m;
                     (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY), m[0][3], m[1][3])
@@ -106,7 +106,7 @@ unsafe fn world_op(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> Opt
         }
         EE_CP_HERD_AREA => cm.map_or(0, |r| r.tables().area(io.v[0] as u32) as i64),
         EE_CP_HERD_AREA_CREATE => {
-            let input = io.input as *const i64;
+            let input = io.input.cast::<i64>();
             let points: Vec<EePoint> = (0..io.input_len)
                 .map(|i| EePoint { x: *input.add(2 * i) as i32, y: *input.add(2 * i + 1) as i32 })
                 .collect();
@@ -220,9 +220,7 @@ pub fn ee_cp_herd_record(h: u64) -> *mut EeHerdFields {
 /// # Safety
 /// `unit` a live complex unit with a herd.
 pub unsafe fn unit_herd_act(unit: u64, attack_back: bool) {
-    let h = crate::world::game_hooks::with_world(|w| {
-        w.units().get_by_handle(unit).map_or(0, |u| u.complex.mHerd as usize as u64)
-    });
+    let h = crate::cp::cp_world(|w| w.units().get_by_handle(unit).map_or(0, |u| u.complex.mHerd as usize as u64));
     if attack_back {
         with_herd(h, |x| x.attack_back(unit, true));
     } else {

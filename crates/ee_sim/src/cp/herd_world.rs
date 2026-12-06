@@ -123,7 +123,7 @@ pub mod game {
     /// Whether unit `unit` (an `EEUnit*`) is a placed animal or fish of a known animal type (was
     /// `EEHerd::IsAnimalOnMap`, EEPlayer.cpp; player/tech round 11).
     pub fn ee_cp_is_animal_on_map(unit: u64) -> bool {
-        let Some((tile_x, tile_y, class_h)) = crate::world::game_hooks::with_world(|w| {
+        let Some((tile_x, tile_y, class_h)) = crate::cp::cp_world(|w| {
             w.units().get_by_handle(unit).map(|u| (u.rts.mTileX, u.rts.mTileY, u.unit.mUnitClass as usize as u64))
         }) else {
             return false;
@@ -181,8 +181,8 @@ pub mod game {
     /// # Safety
     /// `herd` the live `EEHerd*`; the operation's objects live.
     pub(crate) unsafe fn cpp(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> i64 {
+        use crate::cp::{cp_world as with_sim_world, cp_world_mut as with_sim_world_mut};
         use crate::units::group_obj::GroupHost;
-        use crate::world::game_hooks::{with_world as with_sim_world, with_world_mut as with_sim_world_mut};
         use herd::*;
         let _ = herd;
         let p = |h: u64| std::ptr::with_exposed_provenance_mut::<c_void>(h as usize);
@@ -335,7 +335,7 @@ pub mod game {
                 }
                 EE_CP_HERD_ACTION_CHANGED => {
                     let class = with_sim_world(|w| {
-                        w.units().get_by_handle(a).map_or(std::ptr::null_mut(), |u| u.unit.mUnitClass as *mut c_void)
+                        w.units().get_by_handle(a).map_or(std::ptr::null_mut(), |u| u.unit.mUnitClass.cast())
                     });
                     crate::units::uck_kinds::game::ee_units_uck_call(
                         crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
@@ -352,8 +352,13 @@ pub mod game {
                     return (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_CLASS, a) as i64
                 }
                 EE_CP_HERD_NEWBORN_GROWTH => {
-                    let f = (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_FIELDS, a) as usize
-                        as *const ee_data::tables::EeDataAnimalFields;
+                    let f =
+                        std::ptr::with_exposed_provenance::<ee_data::tables::EeDataAnimalFields>((crate::host::game()
+                            .ee_cp_animal_host)(
+                            EE_CP_ANIMAL_FIELDS,
+                            a,
+                        )
+                            as usize);
                     io.f[0] = (*f).mNewbornGrowth;
                 }
                 EE_CP_HERD_CREATE_UNIT => {
@@ -516,13 +521,17 @@ pub mod game {
         f(&t)
     }
 
-    fn unit<R>(handle: u64, f: impl FnOnce(UnitView<'_>) -> R) -> Option<R> {
-        let id = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(handle))?;
+    fn unit_by_id<R>(id: crate::ids::UnitId, f: impl FnOnce(UnitView<'_>) -> R) -> Option<R> {
         world_read(|t| UnitView::of_id(t, id).map(f))
     }
 
+    fn unit<R>(handle: u64, f: impl FnOnce(UnitView<'_>) -> R) -> Option<R> {
+        let id = crate::cp::unit_id_of(handle)?;
+        unit_by_id(id, f)
+    }
+
     fn take_complex_ptr(handle: u64, last_attacker: bool) -> u64 {
-        crate::world::game_hooks::with_world_mut(|w| {
+        crate::cp::cp_world_mut(|w| {
             let Some(u) = w.units_mut().get_by_handle_mut(handle) else { return 0 };
             if last_attacker {
                 std::mem::replace(&mut u.complex.mLastAttacker, std::ptr::null_mut()) as usize as u64
@@ -601,7 +610,7 @@ pub mod game {
     ///
     /// # Safety
     /// `area` a live `EEAIArea*`.
-    pub(crate) unsafe fn area_op(area: u64, op: i32, io: &mut EeHerdIo) -> Option<i64> {
+    pub(crate) fn area_op(area: u64, op: i32, io: &mut EeHerdIo) -> Option<i64> {
         use crate::astar::cm_io;
         use crate::astar::hull::EeHullPoint;
         use herd::*;
@@ -636,11 +645,12 @@ pub mod game {
     }
 
     /// `EE_CP_HERD_UNIT`: the unit's record, from the world views (its waypoints and model from the C++).
-    unsafe fn unit_record(herd: u64, handle: u64, io: &mut EeHerdIo) {
+    fn unit_record(herd: u64, handle: u64, io: &mut EeHerdIo) {
         let waypoints = cpp0(herd, EE_CP_HERD_UNIT_WAYPOINTS, handle, 0);
         let model = cpp0(herd, EE_CP_HERD_UNIT_MODEL, handle, 0) as u64;
+        let Some(id) = crate::cp::unit_id_of(handle) else { return };
         let r = &mut io.unit;
-        unit(handle, |u| {
+        unit_by_id(id, |u| {
             let (tx, ty) = u.tile_xy();
             let c = u.complex_fields();
             r.unit_id = u.id();
@@ -761,7 +771,7 @@ pub mod game {
         // SAFETY: the operation's input units
         let members: &[u64] =
             if io.input_len == 0 { &[] } else { unsafe { std::slice::from_raw_parts(io.input, io.input_len) } };
-        let (handle_holder, node_info) = crate::world::game_hooks::with_world(|w| {
+        let (handle_holder, node_info) = crate::cp::cp_world(|w| {
             let units = w.units();
             let handle_holder = units.get_by_handle(handle).map_or(0, |u| u.complex.mHolder as usize as u64);
             let info: Vec<(u64, u64, u64)> = nodes
@@ -793,7 +803,7 @@ pub mod game {
     /// `GiveGoal` (0xa31b4): a live, enabled, placed animal takes the goal and starts the action; else the goal is
     /// deleted.
     unsafe fn give_goal(herd: u64, handle: u64, goal: u64, keep: bool, action: i64) -> bool {
-        let ok = crate::world::game_hooks::with_world(|w| {
+        let ok = crate::cp::cp_world(|w| {
             w.units()
                 .get_by_handle(handle)
                 .is_some_and(|u| u.unit.mHitPoints > 0 && !u.complex.mIsDisabled && u.rts.mTileX != -10000)
@@ -862,7 +872,7 @@ pub mod game {
         }) else {
             return;
         };
-        let resolved: Vec<(u64, crate::ids::UnitId)> = crate::world::game_hooks::with_world(|w| {
+        let resolved: Vec<(u64, crate::ids::UnitId)> = crate::cp::cp_world(|w| {
             let units = w.units();
             candidates.into_iter().filter_map(|u| Some((u, units.id_of_handle(u)?))).collect()
         });

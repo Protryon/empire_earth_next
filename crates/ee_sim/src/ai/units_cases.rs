@@ -6,7 +6,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use std::ffi::{c_char, c_void, CStr};
+use std::ffi::{c_void, CStr};
 
 use super::more;
 use super::*;
@@ -84,9 +84,11 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
             pack(w, h)
         }
         EE_AI_UNITS_HOST_CLASS_BY_NAME => {
-            names_db::class_by_name(CStr::from_ptr(a as usize as *const c_char).to_bytes())
+            names_db::class_by_name(CStr::from_ptr(std::ptr::with_exposed_provenance(a as usize)).to_bytes())
         }
-        EE_AI_UNITS_HOST_TECH_BY_NAME => names_db::tech_by_name(CStr::from_ptr(a as usize as *const c_char).to_bytes()),
+        EE_AI_UNITS_HOST_TECH_BY_NAME => {
+            names_db::tech_by_name(CStr::from_ptr(std::ptr::with_exposed_provenance(a as usize)).to_bytes())
+        }
         EE_AI_UNITS_HOST_CLASS_NAME => name_into(out, &names_db::class_name(i64::from(a as i32))),
         more::EE_AI_UNITS_HOST_TECH_NAME => name_into(out, &names_db::tech_name(i64::from(a as i32))),
         // the gather safety (ee_ai next_game.rs)
@@ -105,11 +107,11 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
             i64::from(crate::ai::next_game::next_site_threat(me, a as i32, b as i32, false).0)
         }
         more::EE_AI_UNITS_HOST_IMPROVE_COST => {
-            i64::from(improve_cost(me, a as i32, b as i32, &mut *(out as *mut more::EeAiUnitsImproveCost)))
+            i64::from(improve_cost(me, a as i32, b as i32, &mut *out.cast::<more::EeAiUnitsImproveCost>()))
         }
         EE_AI_UNITS_HOST_ATTACH => {
             // `mIsDetachedFromAI` cleared when set
-            crate::world::game_hooks::with_world_mut(|w| {
+            crate::ai::ai_world_mut(|w| {
                 if let Some(u) = w.units_mut().get_by_handle_mut(a as u64) {
                     if u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
                         && u.complex.mIsDetachedFromAI
@@ -134,7 +136,7 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
             if resource == 0 {
                 return Some(0);
             }
-            crate::world::game_hooks::with_world(|w| {
+            crate::ai::ai_world(|w| {
                 w.units()
                     .get_by_handle(resource as u64)
                     .filter(|u| u.rts.mIsValid)
@@ -157,7 +159,7 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
         }
         EE_AI_UNITS_HOST_BLOCK_TAKES => {
             // a building of type `a` and size `*out` with its margin at (b, c)
-            let size = *(out as *const i32) as i32;
+            let size = *out.cast::<i32>();
             let me64 = me as usize as u64;
             let x = (b as i32 as i32).wrapping_sub(1);
             let y = (c as i32 as i32).wrapping_sub(1);
@@ -174,7 +176,7 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
         }
         more::EE_AI_UNITS_HOST_GARRISON_FILL => {
             // `AddGarrison(mGarrisonCount + b, mGarrisonPopulation)`
-            let Some((cur, pop)) = crate::world::game_hooks::with_world(|w| {
+            let Some((cur, pop)) = crate::ai::ai_world(|w| {
                 w.units()
                     .get_by_handle(a as u64)
                     .filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
@@ -220,7 +222,9 @@ fn improve_cost(me: *mut c_void, ty: i32, imp: i32, out: &mut more::EeAiUnitsImp
     let upgrade = cpp(EE_AI_UNITS_HOST_UPGRADE_AT, me, me as usize as i64, ty as i64, 0, null);
     out.level = cpp(EE_AI_UNITS_HOST_IMPROVE_LEVEL, me, ty as i64, imp as i64, 0, null) as i32;
     // SAFETY: the class's live improvement table (an EeDataUpgradeFields)
-    out.max = unsafe { (*(table as usize as *const ee_data::tables::EeDataUpgradeFields)).mMaxLevel } as i32;
+    out.max = unsafe {
+        (*std::ptr::with_exposed_provenance::<ee_data::tables::EeDataUpgradeFields>(table as usize)).mMaxLevel
+    } as i32;
     let mut cost_factor = 0.0f32;
     cpp(EE_AI_UNITS_HOST_IMPROVE_FACTOR, me, table, imp as i64, 0, std::ptr::from_mut(&mut cost_factor).cast());
     let factor = cost_factor * out.level as f32;
@@ -240,8 +244,8 @@ fn improve_cost(me: *mut c_void, ty: i32, imp: i32, out: &mut more::EeAiUnitsImp
 /// `out` is the operation's 1024-byte record.
 unsafe fn name_into(out: *mut c_void, name: &[u8]) -> i64 {
     let n = name.len().min(1023);
-    std::ptr::copy_nonoverlapping(name.as_ptr(), out as *mut u8, n);
-    *(out as *mut u8).add(n) = 0;
+    std::ptr::copy_nonoverlapping(name.as_ptr(), out.cast::<u8>(), n);
+    *out.cast::<u8>().add(n) = 0;
     n as i64
 }
 
@@ -253,7 +257,7 @@ fn pack(w: i32, h: i32) -> i64 {
 /// player's own slot put back after; on the selection the selection is cleared after).
 fn exec(me: *mut c_void, out: *mut c_void) {
     // SAFETY: the caller's record
-    let m = unsafe { &*(out as *const EeAiUnitsMessage) };
+    let m = unsafe { &*out.cast::<EeAiUnitsMessage>() };
     let kind = i64::from(MESSAGE_TYPES.get(m.message as usize).copied().unwrap_or(0));
     if m.mode == MODE_AS_IS {
         cpp(EE_AI_UNITS_HOST_EXEC_RUN, me, kind, 0, 0, out);

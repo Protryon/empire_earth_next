@@ -138,7 +138,7 @@ pub mod test_file {
     /// `ctx` is a live [`Bytes`], `io` a live value.
     pub unsafe extern "C" fn host(ctx: *mut c_void, op: i32, _index: u32, io: *mut EeUnitsPlayerSaveIo) -> i32 {
         // SAFETY: the tests pass a live Bytes and io
-        let (f, io) = unsafe { (&mut *(ctx as *mut Bytes), &mut *io) };
+        let (f, io) = unsafe { (&mut *ctx.cast::<Bytes>(), &mut *io) };
         match op {
             EE_UNITS_PLAYER_SAVE_READ_ULONG | EE_UNITS_PLAYER_SAVE_READ_LONG => match f.take(4) {
                 Some(s) => {
@@ -191,6 +191,6 @@ pub mod test_file {
 
     pub fn file(b: &mut Bytes) -> SaveFile {
         // SAFETY: b outlives the returned file in every test
-        unsafe { SaveFile::new(b as *mut Bytes as *mut c_void, host) }
+        unsafe { SaveFile::new(std::ptr::from_mut(b).cast(), host) }
     }
 }

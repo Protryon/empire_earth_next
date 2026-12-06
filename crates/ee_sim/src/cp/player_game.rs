@@ -275,15 +275,23 @@ impl Cp {
         // SAFETY: live objects (the caller's)
         unsafe { crate::ai::units_bind::reflex_on(s, name) }
     }
-    /// `EECPUnitsHolds(player, unit)` (`unit` the complex unit; 0: none)
-    fn holds(&self, unit: u64) -> bool {
+    /// `EECPUnitsHolds(player, unit)` (`uid` the resolved unit id).
+    fn holds_id(&self, uid: Option<crate::ids::UnitId>) -> bool {
         let s = self.units_state();
-        if unit == 0 || s.is_null() {
+        let Some(uid) = uid else { return false };
+        if s.is_null() {
             return false;
         }
-        let id = unit_view(unit, |u| u.id()).unwrap_or(0);
+        let id = unit_view_id(uid, |u| u.id()).unwrap_or(0);
         // SAFETY: live objects (the caller's)
         unsafe { crate::ai::units_bind::holds_id(s, id as i32) }
+    }
+    /// `EECPUnitsHolds(player, unit)` (`unit` the complex unit; 0: none)
+    fn holds(&self, unit: u64) -> bool {
+        if unit == 0 || self.units_state().is_null() {
+            return false;
+        }
+        self.holds_id(crate::cp::unit_id_of(unit))
     }
     fn scope(&self, method: u32) -> Scope {
         Scope::open(self.me(), method, true)
@@ -304,11 +312,11 @@ pub unsafe fn ctx_of(player: u64) -> EeCpPlaceCtx {
     // SAFETY: the caller's contract (its `EECPPlacement` is the record `EeCpPlacementObj`: EEWorldLayout.cpp checks
     // it); the layout's offsets are the build's
     unsafe {
-        let placement = (*super::objects::objects_of(player)).mPlacement as *mut super::placement::EeCpPlacementObj;
+        let placement = (*super::objects::objects_of(player)).mPlacement.cast::<super::placement::EeCpPlacementObj>();
         let (town, rust) = if placement.is_null() {
             (std::ptr::null_mut(), std::ptr::null_mut())
         } else {
-            (std::ptr::addr_of_mut!((*placement).town) as *mut i32, (*placement).rust)
+            (std::ptr::addr_of_mut!((*placement).town).cast::<i32>(), (*placement).rust)
         };
         let t = WorldRead::begin();
         let player_id = PlayerView::of(&t, player).map_or(0, |p| p.id());
@@ -359,18 +367,27 @@ impl Drop for Scope {
     }
 }
 
-fn unit_view<R>(unit: u64, f: impl FnOnce(UnitView<'_>) -> R) -> Option<R> {
-    let id = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(unit))?;
+fn unit_view_id<R>(id: crate::ids::UnitId, f: impl FnOnce(UnitView<'_>) -> R) -> Option<R> {
     world_read(|t| UnitView::of_id(t, id).map(f))
 }
 
-fn class_of<R>(unit: u64, f: impl FnOnce(ClassView<'_>) -> R) -> Option<R> {
-    unit_view(unit, |u| u.class().map(f)).flatten()
+fn unit_view<R>(unit: u64, f: impl FnOnce(UnitView<'_>) -> R) -> Option<R> {
+    let id = crate::cp::unit_id_of(unit)?;
+    unit_view_id(id, f)
 }
 
-fn with_complex_mut(unit: u64, f: impl FnOnce(&mut EeUnitsComplexUnitFields)) {
-    crate::world::game_hooks::with_world_mut(|w| {
-        if let Some(u) = w.units_mut().get_by_handle_mut(unit) {
+fn class_of_id<R>(id: crate::ids::UnitId, f: impl FnOnce(ClassView<'_>) -> R) -> Option<R> {
+    unit_view_id(id, |u| u.class().map(f)).flatten()
+}
+
+fn class_of<R>(unit: u64, f: impl FnOnce(ClassView<'_>) -> R) -> Option<R> {
+    let id = crate::cp::unit_id_of(unit)?;
+    class_of_id(id, f)
+}
+
+fn with_complex_mut_id(id: crate::ids::UnitId, f: impl FnOnce(&mut EeUnitsComplexUnitFields)) {
+    crate::cp::cp_world_mut(|w| {
+        if let Some(u) = w.units_mut().get_mut(id) {
             if u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
                 f(&mut u.complex);
             }
@@ -378,8 +395,18 @@ fn with_complex_mut(unit: u64, f: impl FnOnce(&mut EeUnitsComplexUnitFields)) {
     });
 }
 
+fn with_complex_mut(unit: u64, f: impl FnOnce(&mut EeUnitsComplexUnitFields)) {
+    if let Some(id) = crate::cp::unit_id_of(unit) {
+        with_complex_mut_id(id, f);
+    }
+}
+
+fn land_building_id(id: crate::ids::UnitId) -> bool {
+    class_of_id(id, |c| c.land_building()).unwrap_or(false)
+}
+
 fn land_building(unit: u64) -> bool {
-    class_of(unit, |c| c.land_building()).unwrap_or(false)
+    crate::cp::unit_id_of(unit).is_some_and(land_building_id)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -395,7 +422,7 @@ pub fn ee_cp_pl_init(player: u64) {
     // SAFETY: the table's records are `EECPBehavior`s (EeCpBehavior is their layout), held locked across init
     let behaviors = unsafe {
         std::slice::from_raw_parts(
-            behaviors_guard.as_ptr() as *const super::init::EeCpBehavior,
+            behaviors_guard.as_ptr().cast::<super::init::EeCpBehavior>(),
             super::init::EE_CP_BEHAVIORS,
         )
     };
@@ -407,7 +434,7 @@ pub fn ee_cp_pl_init(player: u64) {
     placement_new(player);
     // `mComputerPlayer = this` (the `EEPlayer` base is at offset 0: EEWorldLayout.cpp checks it)
     // SAFETY: the player being constructed, its `EEPlayer` base made
-    unsafe { (*crate::world::player_fields::objects_of(player)).mComputerPlayer = player as usize as *mut _ };
+    unsafe { (*crate::world::player_fields::objects_of(player)).mComputerPlayer = ptr_mut(player) };
 }
 
 /// The destructor: the units to kill dereferenced, the centres deleted, the lists dropped; the placement and the
@@ -430,7 +457,7 @@ pub unsafe fn ee_cp_pl_destroy(player: u64) {
         );
         crate::ai::units_bind::ee_ai_units_state_free(std::mem::replace(&mut (*o).mUnitsState, std::ptr::null_mut()));
         // Drop the owned ComputerPlayer state on this Player
-        let p = &mut *(player as usize as *mut crate::world::player::Player);
+        let p = &mut *ptr_mut::<crate::world::player::Player>(player);
         p.computer = None;
     }
 }
@@ -443,7 +470,7 @@ pub unsafe fn ee_cp_pl_destroy(player: u64) {
 pub unsafe fn ee_cp_pl_construct(player: u64) {
     // SAFETY: the caller's contract
     unsafe {
-        let p = &mut *(player as usize as *mut crate::world::player::Player);
+        let p = &mut *ptr_mut::<crate::world::player::Player>(player);
         p.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
         p.computer = Some(Box::new(crate::world::player::ComputerPlayer::new()));
         ee_cp_pl_init(player);
@@ -745,12 +772,13 @@ pub fn ee_cp_pl_unit_taken(player: u64, unit: u64, swapped: bool) {
         // SAFETY: as above
         unsafe { crate::ai::next_game::ee_ai_next_trace_death(cp.me_ptr(), unit) };
     }
+    let uid = crate::cp::unit_id_of(unit);
     if !next.is_null() && !swapped {
-        if let Some(unit_type) = class_of(unit, |c| c.unit_type()) {
+        if let Some(unit_type) = uid.and_then(|id| class_of_id(id, |c| c.unit_type())) {
             crate::ai::next_game::next_event_add(next, ops::NEXT_EVENT_UNIT_LOST, unit_type as i32, 1);
         }
     }
-    if land_building(unit) {
+    if uid.is_some_and(land_building_id) {
         // SAFETY: the player's context
         pg::centers_release(&cp.ctx, unit);
     }
@@ -770,7 +798,7 @@ pub unsafe fn ee_cp_pl_units_swapped(player: u64, swaps: *const EeCpUnitSwap, co
     let units = cp.units_state();
     if !units.is_null() {
         let now = cp.now() as i32;
-        let resolved: Vec<(crate::ids::UnitId, crate::ids::UnitId)> = crate::world::game_hooks::with_world(|world| {
+        let resolved: Vec<(crate::ids::UnitId, crate::ids::UnitId)> = crate::cp::cp_world(|world| {
             let units = world.units();
             swaps
                 .iter()
@@ -807,7 +835,7 @@ pub unsafe fn ee_cp_pl_units_swapped(player: u64, swaps: *const EeCpUnitSwap, co
             pg::centers_adopt(&cp.ctx, w.new);
         }
     }
-    pk::own_units_swapped(player, swaps.as_ptr() as *const c_void, swaps.len(), vector);
+    pk::own_units_swapped(player, swaps.as_ptr().cast(), swaps.len(), vector);
 }
 
 /// `UnitStranded`: the unit referenced and queued to be killed at the next update.
@@ -849,7 +877,8 @@ pub fn ee_cp_pl_damage_taken(player: u64, attacker: i32, amount: i32, unit: u64)
     let cp = Cp::of(player);
     let s = cp.scope(cpev::DAMAGE_TAKEN);
     s.i(attacker as i64).i(amount as i64).u(unit);
-    let category = class_of(unit, |c| c.category()).unwrap_or(0) as u32;
+    let uid = crate::cp::unit_id_of(unit);
+    let category = uid.and_then(|id| class_of_id(id, |c| c.category())).unwrap_or(0) as u32;
     pk::own_damage_taken(player, attacker, amount);
     cp.fields().mLastDamagedTime = cp.now() as _;
     let units = cp.units_state();
@@ -857,7 +886,7 @@ pub fn ee_cp_pl_damage_taken(player: u64, attacker: i32, amount: i32, unit: u64)
         // SAFETY: the player's live units state; a live unit
         unsafe { crate::ai::units_bind::ee_ai_units_on_damage(units, ptr_mut(player), attacker, amount, unit) };
     }
-    let building = land_building(unit);
+    let building = uid.is_some_and(land_building_id);
     if building {
         cp.fields().mBuildingDamaged = true;
     }
@@ -872,7 +901,7 @@ pub fn ee_cp_pl_damage_taken(player: u64, attacker: i32, amount: i32, unit: u64)
         })
         .flatten()
     };
-    let complex = unit_view(unit, |u| u.complex_unit_handle()).unwrap_or(0);
+    let complex = uid.and_then(|id| unit_view_id(id, |u| u.complex_unit_handle())).unwrap_or(0);
     if attacker > 0
         && crate::ai::personality::naval_flee_on(cp.id())
         && !building
@@ -900,13 +929,7 @@ pub fn ee_cp_pl_damage_taken(player: u64, attacker: i32, amount: i32, unit: u64)
             && (!cp.holds(complex) || cp.reflex_on(c"held"))
         {
             // SAFETY: as above
-            unsafe {
-                crate::ai::next_game::reflex::ee_ai_next_note_danger(
-                    player as usize as *mut c_void,
-                    unit,
-                    attacker as u32,
-                )
-            };
+            unsafe { crate::ai::next_game::reflex::ee_ai_next_note_danger(ptr_mut(player), unit, attacker as u32) };
         }
     }
 }
@@ -986,18 +1009,23 @@ pub fn ee_cp_pl_pay(player: u64, tech: u64, unit_type: i32, fraction: f32) {
 
 /// An idle transport not a script's (the resource manager's TransportIdle): the citizens it was loading stop, and it
 /// unloads at its rendezvous; an unloading one that was detached tries its destination again.
-fn transport_idle(cp: &Cp, unit: u64) {
-    let goal = unit_view(unit, |u| (u.active_goal_handle(), u.active_goal().map(|g| g.0))).unwrap_or((0, None));
-    let cargo = || unit_view(unit, |u| u.cargo_len()).unwrap_or(0);
+fn transport_idle(cp: &Cp, unit: u64, uid: Option<crate::ids::UnitId>) {
+    let goal = uid
+        .and_then(|id| unit_view_id(id, |u| (u.active_goal_handle(), u.active_goal().map(|g| g.0))))
+        .unwrap_or((0, None));
+    let cargo = || uid.and_then(|id| unit_view_id(id, |u| u.cargo_len())).unwrap_or(0);
     match goal {
         (g, Some(ops::GOAL_LOAD_TRANSPORT)) => {
             if cp.q(EE_CP_PLAYER_LOAD_UNITS, 0, g, &[]) <= 0 {
                 return;
             }
+            let own = cp.own_units();
+            let own_ids: Vec<crate::ids::UnitId> =
+                crate::cp::cp_world(|w| own.into_iter().filter_map(|u| w.units().id_of_handle(u)).collect());
             let mut changed = false;
-            for citizen in cp.own_units() {
+            for cid in own_ids {
                 let Some((complex, unit_type)) =
-                    unit_view(citizen, |u| (u.complex_unit_handle(), u.class().map_or(0, |c| c.unit_type())))
+                    unit_view_id(cid, |u| (u.complex_unit_handle(), u.class().map_or(0, |c| c.unit_type())))
                 else {
                     continue;
                 };
@@ -1022,7 +1050,8 @@ fn transport_idle(cp: &Cp, unit: u64) {
             }
         }
         (g, Some(ops::GOAL_UNLOAD_TRANSPORT)) => {
-            let detached = unit_view(unit, |u| u.complex_fields().mIsDetachedFromAI).unwrap_or(false);
+            let detached =
+                uid.and_then(|id| unit_view_id(id, |u| u.complex_fields().mIsDetachedFromAI)).unwrap_or(false);
             if cargo() > 0 && detached {
                 // GetUnloadTransport(&x, &y): the goal's own fields
                 // SAFETY: a plain record the call fills
@@ -1031,7 +1060,7 @@ fn transport_idle(cp: &Cp, unit: u64) {
                 unsafe {
                     crate::units::goal_obj::ee_units_goal_call(
                         crate::units::rust_goal::EE_UNITS_GOAL_UNLOAD_FIELDS,
-                        g as usize as *const crate::units::goal_obj::EeUnitsGoalBase,
+                        ptr_const::<crate::units::goal_obj::EeUnitsGoalBase>(g),
                         0,
                         0,
                         &mut gio,
@@ -1050,12 +1079,19 @@ fn transport_idle(cp: &Cp, unit: u64) {
 
 /// `SendToNearestBase`: an empty naval, helicopter or space transport to the berth of its nearest dock, airport or
 /// space dock, detached from the AI.
-fn send_to_nearest_base(cp: &Cp, unit: u64) {
-    let (category, class, tile) = unit_view(unit, |u| {
-        let (x, y) = u.tile_xy();
-        (u.class().map_or(0, |c| c.category()) as u32, u.class().map_or(0, |c| c.handle()), (x as i32, y as i32))
-    })
-    .unwrap_or((0, 0, (0, 0)));
+fn send_to_nearest_base(cp: &Cp, unit: u64, uid: Option<crate::ids::UnitId>) {
+    let (category, class, tile) = uid
+        .and_then(|id| {
+            unit_view_id(id, |u| {
+                let (x, y) = u.tile_xy();
+                (
+                    u.class().map_or(0, |c| c.category()) as u32,
+                    u.class().map_or(0, |c| c.handle()),
+                    (x as i32, y as i32),
+                )
+            })
+        })
+        .unwrap_or((0, 0, (0, 0)));
     let base = match category {
         ops::CATEGORY_NAVAL_TRANSPORT => ops::TYPE_DOCK,
         ops::CATEGORY_HELICOPTER_TRANSPORT => ops::TYPE_AIRPORT,
@@ -1067,10 +1103,12 @@ fn send_to_nearest_base(cp: &Cp, unit: u64) {
     if units.is_empty() {
         return;
     }
-    let tiles: Vec<(u64, (i32, i32))> = units
-        .iter()
-        .map(|&u| (u, unit_view(u, |v| v.tile_xy()).map_or((0, 0), |(x, y)| (x as i32, y as i32))))
-        .collect();
+    let tiles: Vec<(u64, (i32, i32))> = crate::cp::cp_world(|w| {
+        units
+            .iter()
+            .map(|&u| (u, w.units().get_by_handle(u).map_or((0, 0), |v| (v.rts.mTileX, v.rts.mTileY))))
+            .collect()
+    });
     let mut sorted = tiles;
     crate::units::msvc_sort::sort_by(&mut sorted, |a, b| ops::tile_distance(tile, a.1) < ops::tile_distance(tile, b.1));
     let point = [0.0f32; 3];
@@ -1094,14 +1132,15 @@ pub fn ee_cp_pl_unit_goal_done(player: u64, unit: u64) {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::UNIT_GOAL_DONE);
     s.u(unit);
+    let uid = crate::cp::unit_id_of(unit);
     let goals = || cp.q(EE_CP_PLAYER_GOAL_COUNT, unit, 0, &[]);
-    let cargo = || unit_view(unit, |u| u.cargo_len()).unwrap_or(0);
+    let cargo = || uid.and_then(|id| unit_view_id(id, |u| u.cargo_len())).unwrap_or(0);
     let mut count = goals();
-    let class = class_of(unit, |c| c.handle()).unwrap_or(0);
-    if cp.q(EE_CP_PLAYER_CLASS_IS_TRANSPORT, class, 0, &[]) != 0 && !cp.holds(unit) {
-        transport_idle(&cp, unit);
+    let class = uid.and_then(|id| class_of_id(id, |c| c.handle())).unwrap_or(0);
+    if cp.q(EE_CP_PLAYER_CLASS_IS_TRANSPORT, class, 0, &[]) != 0 && !cp.holds_id(uid) {
+        transport_idle(&cp, unit, uid);
         if count == 1 && cp.q(EE_CP_PLAYER_REPAIRABLE, unit, 0, &[]) != 0 && cargo() == 0 {
-            send_to_nearest_base(&cp, unit);
+            send_to_nearest_base(&cp, unit, uid);
         }
         if cp.q(EE_CP_PLAYER_GOAL_STATE_KIND, unit, 0, &[]) == ops::GOAL_LOAD_TRANSPORT as i64 && cargo() == 0 {
             cp.q(EE_CP_PLAYER_CLEAR_GOALS, unit, 0, &[]);
@@ -1111,19 +1150,21 @@ pub fn ee_cp_pl_unit_goal_done(player: u64, unit: u64) {
     if count <= 1 {
         on_unit(&cp, 5, unit); // idle
     }
-    let in_group = || unit_view(unit, |u| u.active_group_handle()).unwrap_or(0) != 0;
-    if cp.holds(unit) {
+    let in_group = || uid.and_then(|id| unit_view_id(id, |u| u.active_group_handle())).unwrap_or(0) != 0;
+    if cp.holds_id(uid) {
         if count <= 1 && in_group() {
             cp.q(EE_CP_PLAYER_GROUP_REMOVE, unit, 0, &[]);
         }
         return;
     }
     if count <= 1 {
-        with_complex_mut(unit, |c| {
-            if c.mIsDetachedFromAI {
-                c.mIsDetachedFromAI = false;
-            }
-        });
+        if let Some(id) = uid {
+            with_complex_mut_id(id, |c| {
+                if c.mIsDetachedFromAI {
+                    c.mIsDetachedFromAI = false;
+                }
+            });
+        }
     }
     if count <= 1 && in_group() {
         cp.q(EE_CP_PLAYER_GROUP_REMOVE, unit, 0, &[]);
@@ -1183,7 +1224,7 @@ pub fn ee_cp_pl_epoch_media(player: u64, epoch: i32, loaded: bool) {
 }
 
 fn civ_name(cp: &Cp) -> Vec<u8> {
-    let p = cp.player().names.mCivilizationFile.string() as *const c_char;
+    let p = cp.player().names.mCivilizationFile.string().cast::<c_char>();
     if p.is_null() {
         return Vec::new();
     }
@@ -1704,7 +1745,7 @@ fn world_after_load(f: Box<dyn FnOnce() + Send>) {
 ///
 /// # Safety
 /// On the simulation thread.
-pub unsafe fn computer_at(id: u32) -> u64 {
+pub fn computer_at(id: u32) -> u64 {
     computer_player_at(id)
 }
 
@@ -1729,7 +1770,7 @@ struct StateCtx {
 
 unsafe extern "C" fn state_op(ctx: *mut c_void, op: i32, index: u32, io: *mut EeUnitsPlayerSaveIo) -> i32 {
     // SAFETY: the context the blocks hand
-    let c = unsafe { &mut *(ctx as *mut StateCtx) };
+    let c = unsafe { &mut *ctx.cast::<StateCtx>() };
     // SAFETY: the operation's values
     let io = unsafe { &mut *io };
     match op {
@@ -1767,7 +1808,7 @@ unsafe extern "C" fn state_op(ctx: *mut c_void, op: i32, index: u32, io: *mut Ee
             0
         }
         // SAFETY: the file's primitive
-        _ => unsafe { (c.primitive)(c.file as usize as *mut c_void, op, index, io) },
+        _ => unsafe { (c.primitive)(ptr_mut(c.file), op, index, io) },
     }
 }
 
@@ -1871,7 +1912,7 @@ pub fn ee_cp_pl_hero_count(player: u64, by_class: bool, requests: bool) -> i32 {
     let cp = Cp::of(player);
     let own = cp.own_units();
     let unit_ids: Vec<crate::ids::UnitId> =
-        crate::world::game_hooks::with_world(|w| own.into_iter().filter_map(|u| w.units().id_of_handle(u)).collect());
+        crate::cp::cp_world(|w| own.into_iter().filter_map(|u| w.units().id_of_handle(u)).collect());
     world_read(|t| {
         let hero = |class: i64| {
             class > 0 && ClassView::by_index(t, class as usize).is_some_and(|c| c.ai_kind() as u32 == ops::AI_KIND_HERO)

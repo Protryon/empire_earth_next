@@ -1182,7 +1182,7 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_site_blocked(l: *mut c_void) -> 
     let s = state_of(me_ptr);
     charge(l, s, COST_CALL + 400);
     let handle = if is_int(l, 1) { unit_handle(lua_tointeger(l, 1) as i32) } else { 0 };
-    let usable = crate::world::game_hooks::with_world(|w| {
+    let usable = crate::ai::ai_world(|w| {
         w.units().get_by_handle(handle).is_some_and(|u| u.rts.mIsValid && !u.rts.mTile.is_null())
     });
     if !usable {
@@ -1389,10 +1389,10 @@ unsafe fn read_tiles(op: i32, me: *mut c_void, tiles: &mut [(i32, i32)], a: i64)
 }
 
 /// `{{x, y}, ...}` of `s.tiles` into the table on top
-unsafe fn push_tiles(l: *mut lua_State, s: *mut UnitsState) {
-    let n = (*s).tiles.len();
+unsafe fn push_tiles(l: *mut lua_State, s: &UnitsState) {
+    let n = s.tiles.len();
     for k in 0..n {
-        let (x, y) = (&(*s).tiles)[k];
+        let (x, y) = s.tiles[k];
         lua_createtable(l, 2, 0);
         lua_pushinteger(l, x as lua_Integer);
         lua_rawseti(l, -2, 1);
@@ -1692,7 +1692,7 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_wall_line(l: *mut c_void) -> c_i
     let ends = [[int_at(l, 1), int_at(l, 2)], [int_at(l, 3), int_at(l, 4)]];
     let n = fill_tiles(EE_AI_UNITS_HOST_WALL_LINE, me_ptr, s, 0, ends);
     charge(l, s, COST_CALL + n * COST_FIELD * 2);
-    push_tiles(l, s);
+    push_tiles(l, &*s);
     1
 }
 
@@ -1792,10 +1792,10 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_wall_path(l: *mut c_void) -> c_i
         return 1;
     }
     let ends = [[int_at(l, 2), int_at(l, 3)], [int_at(l, 4), int_at(l, 5)]];
-    let n = wall_path_tiles(s, unit, ends);
+    let n = wall_path_tiles(&mut *s, unit, ends);
     let area = ((ends[1][0] - ends[0][0]).abs() + 1) * ((ends[1][1] - ends[0][1]).abs() + 1);
     charge(l, s, COST_CALL + area as i64 * COST_SCAN + n * COST_FIELD * 2);
-    push_tiles(l, s);
+    push_tiles(l, &*s);
     1
 }
 
@@ -1831,7 +1831,7 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_wall_route(l: *mut c_void) -> c_
         from: [int_at(l, 2), int_at(l, 3)],
         to: [int_at(l, 4), int_at(l, 5)],
     };
-    let handle = route_request(s, enemy as i64, t.from, t.to);
+    let handle = route_request(&mut *s, enemy as i64, t.from, t.to);
     if handle == 0 {
         lua_pushnil(l);
         return 1;
@@ -1847,7 +1847,7 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_wall_route_result(l: *mut c_void
     let me_ptr = me_of(l);
     let s = state_of(me_ptr);
     charge(l, s, COST_CALL);
-    let state = if is_int(l, 1) { route_state(s, int_at(l, 1) as i64) } else { -2 };
+    let state = if is_int(l, 1) { route_state(&*s, int_at(l, 1) as i64) } else { -2 };
     if state == -2 {
         lua_pushboolean(l, 0);
         return 1;
@@ -1859,15 +1859,15 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_wall_route_result(l: *mut c_void
     charge(l, s, state * COST_FIELD * 2);
     lua_createtable(l, state as c_int, 0);
     (*s).tiles.reserve(state as usize);
-    route_take(s, int_at(l, 1) as i64);
-    push_tiles(l, s);
+    route_take(&mut *s, int_at(l, 1) as i64);
+    push_tiles(l, &*s);
     1
 }
 
 /// `ai.wall_path`'s search: the own unit's FindPath inside the box of the two tiles (kind 1, 0x32 revs, the wall
 /// pather; its PMRQ record) into `s.tiles` -> its length.
 #[cfg(not(test))]
-unsafe fn wall_path_tiles(s: *mut UnitsState, unit: u64, ends: [[i32; 2]; 2]) -> i64 {
+unsafe fn wall_path_tiles(s: &mut UnitsState, unit: u64, ends: [[i32; 2]; 2]) -> i64 {
     use crate::astar::modifier_obj::{handle, new_wall_pather};
     let map = {
         let t = WorldRead::begin();
@@ -1884,21 +1884,21 @@ unsafe fn wall_path_tiles(s: *mut UnitsState, unit: u64, ends: [[i32; 2]; 2]) ->
     let pather = new_wall_pather();
     let path = crate::astar::pm_entry::find_path(unit, map, from, to, window, 1, 0x32, handle(&pather));
     drop(pather);
-    let v = &mut (*s).tiles;
+    let v = &mut s.tiles;
     v.clear();
     v.extend(path.iter().map(|p| (p.x as i32, p.y as i32)));
     v.len() as i64
 }
 
 #[cfg(test)]
-unsafe fn wall_path_tiles(s: *mut UnitsState, _unit: u64, _ends: [[i32; 2]; 2]) -> i64 {
-    (*s).tiles.clear();
+unsafe fn wall_path_tiles(s: &mut UnitsState, _unit: u64, _ends: [[i32; 2]; 2]) -> i64 {
+    s.tiles.clear();
     0
 }
 
 /// The wall routes' requests dropped (a new request, the state's end).
-pub(crate) unsafe fn routes_clear(s: *mut UnitsState) {
-    for (_, r) in std::mem::take(&mut (*s).routes) {
+pub(crate) unsafe fn routes_clear(s: &mut UnitsState) {
+    for (_, r) in std::mem::take(&mut s.routes) {
         // SAFETY: the state's reference
         crate::astar::request::dereference(r);
     }
@@ -1908,7 +1908,7 @@ pub(crate) unsafe fn routes_clear(s: *mut UnitsState) {
 /// from `from` to `to` on the citizen class's terrain (`RequestPath(enemy, from, to, flags, 2, -1, the wall
 /// planner, 1)`) -> its handle (0: none).
 #[cfg(not(test))]
-unsafe fn route_request(s: *mut UnitsState, enemy: i64, from: [i32; 2], to: [i32; 2]) -> i64 {
+unsafe fn route_request(s: &mut UnitsState, enemy: i64, from: [i32; 2], to: [i32; 2]) -> i64 {
     use crate::astar::modifier_obj::{handle, new_wall_planner};
     use crate::astar::request;
     routes_clear(s);
@@ -1933,20 +1933,20 @@ unsafe fn route_request(s: *mut UnitsState, enemy: i64, from: [i32; 2], to: [i32
     if r == 0 {
         return 0;
     }
-    (*s).next_route += 1;
-    let handle = i64::from((*s).next_route);
-    (*s).routes.insert(handle, r);
+    s.next_route += 1;
+    let handle = i64::from(s.next_route);
+    s.routes.insert(handle, r);
     handle
 }
 
 #[cfg(test)]
-unsafe fn route_request(_s: *mut UnitsState, _enemy: i64, _from: [i32; 2], _to: [i32; 2]) -> i64 {
+unsafe fn route_request(_s: &mut UnitsState, _enemy: i64, _from: [i32; 2], _to: [i32; 2]) -> i64 {
     0
 }
 
 /// The route `handle`: -2 not held, -1 running, else its path's length.
-unsafe fn route_state(s: *mut UnitsState, handle: i64) -> i64 {
-    match (*s).routes.get(&handle) {
+unsafe fn route_state(s: &UnitsState, handle: i64) -> i64 {
+    match s.routes.get(&handle) {
         None => -2,
         Some(&r) => {
             // SAFETY: the state's live request
@@ -1961,13 +1961,13 @@ unsafe fn route_state(s: *mut UnitsState, handle: i64) -> i64 {
 }
 
 /// The route `handle`'s path into `s.tiles`; then the route is dropped.
-unsafe fn route_take(s: *mut UnitsState, handle: i64) {
-    (*s).tiles.clear();
-    if let Some(r) = (*s).routes.remove(&handle) {
+unsafe fn route_take(s: &mut UnitsState, handle: i64) {
+    s.tiles.clear();
+    if let Some(r) = s.routes.remove(&handle) {
         // SAFETY: the state's live request, then its reference
         let tiles: Vec<(i32, i32)> =
             crate::astar::request::get(r).path.iter().map(|t| (t[0] as i32, t[1] as i32)).collect();
-        (*s).tiles.extend(tiles);
+        s.tiles.extend(tiles);
         crate::astar::request::dereference(r);
     }
 }

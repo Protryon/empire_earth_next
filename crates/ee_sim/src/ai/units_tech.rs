@@ -24,7 +24,7 @@ use crate::tech::tree_objects as to;
 /// `me` is a live player with its tree.
 unsafe fn node_of(me: *mut c_void, id: i64) -> usize {
     // SAFETY: the contract
-    unsafe { to::tree_get(to::player_tree(me as usize) as *mut _, id as i32) as usize }
+    unsafe { to::tree_get(std::ptr::with_exposed_provenance_mut(to::player_tree(me as usize)), id as i32) as usize }
 }
 
 /// The node's walk answer (`GetIsAvailable`, `GetIsObsolete`).

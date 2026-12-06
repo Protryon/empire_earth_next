@@ -137,7 +137,7 @@ pub(super) fn tiles_out(t: &mut EeAiUnitsTiles, tiles: Vec<(i32, i32)>) -> i64 {
 /// base, the terrain it crosses, the garrison, the stance.
 unsafe fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
     f.reset();
-    let Some(uid) = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(unit)) else { return };
+    let Some(uid) = crate::ai::unit_id_of(unit) else { return };
     let t = unsafe { WorldRead::begin() };
     let Some(u) = UnitView::of_id(&t, uid) else { return };
     let g = u.goal_handle();
@@ -147,7 +147,7 @@ unsafe fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
         let r = unsafe {
             crate::units::goal_obj::ee_units_goal_call(
                 op,
-                g as usize as *const crate::units::goal_obj::EeUnitsGoalBase,
+                std::ptr::with_exposed_provenance::<crate::units::goal_obj::EeUnitsGoalBase>(g as usize),
                 0,
                 0,
                 &mut io,
@@ -184,7 +184,7 @@ unsafe fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
         };
     }
     let home_base = u.home_base_handle();
-    let (unbuilt, target_id, home_base_id) = crate::world::game_hooks::with_world(|w| {
+    let (unbuilt, target_id, home_base_id) = crate::ai::ai_world(|w| {
         let units = w.units();
         let unbuilt = check_stalled && {
             let c = units.get_by_handle(target).map_or(0, |v| v.unit.mComplexUnit as usize as u64);
@@ -450,9 +450,8 @@ unsafe fn wall_blocked(me: *mut c_void, t: &EeAiUnitsTiles) -> bool {
     all.dedup();
     let mut units = Vec::new();
     crate::units::uu_ffi::units_on(&all, &mut units);
-    let unit_ids: Vec<crate::ids::UnitId> = crate::world::game_hooks::with_world(|world| {
-        units.iter().filter_map(|&u| world.units().id_of_handle(u)).collect()
-    });
+    let unit_ids: Vec<crate::ids::UnitId> =
+        crate::ai::ai_world(|world| units.iter().filter_map(|&u| world.units().id_of_handle(u)).collect());
     let w = unsafe { WorldRead::begin() };
     for uid in unit_ids {
         let Some(v) = UnitView::of_id(&w, uid) else { continue };
@@ -485,7 +484,7 @@ fn gate_side(me: *mut c_void, x: i32, y: i32) -> i64 {
     let wall =
         units.iter().copied().find(|&u| cpp(EE_AI_UNITS_HOST_GATE_WALL, me, u as i64, 0, 0, std::ptr::null_mut()) != 0);
     let Some(wall) = wall else { return 0 };
-    let Some(uid) = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(wall)) else { return 0 };
+    let Some(uid) = crate::ai::unit_id_of(wall) else { return 0 };
     let w = unsafe { WorldRead::begin() };
     let wall_type = UnitView::of_id(&w, uid).and_then(|v| v.class()).map_or(0, |c| c.unit_type()) as i64;
     drop(w);

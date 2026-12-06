@@ -193,7 +193,7 @@ impl<'h, H: TownHost + ?Sized> Town<'h, H> {
     }
     fn points(&mut self, op: i32, a: u64, v: &[i64]) -> Vec<Point> {
         let mut rows: Vec<[i64; 4]> = Vec::new();
-        let mut io = TownIo { list: &mut rows as *mut Vec<[i64; 4]> as *mut std::ffi::c_void, ..Default::default() };
+        let mut io = TownIo { list: std::ptr::from_mut(&mut rows).cast(), ..Default::default() };
         io.v[..v.len()].copy_from_slice(v);
         self.h.call(op, a, 0, &mut io);
         rows.iter().map(|r| (r[0] as i32, r[1] as i32)).collect()
