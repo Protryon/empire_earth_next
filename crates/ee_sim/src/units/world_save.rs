@@ -1029,17 +1029,21 @@ pub unsafe fn ee_units_world_restore(pending: *mut c_void, ctx: *mut c_void, f: 
     restore(&mut FfiHost { ctx, f }, &pending);
 }
 
+/// The loaded ghost of id `id`, if any.
+pub(crate) fn ghost_find(id: u32) -> Option<EeUnitsWorldGhost> {
+    ghosts().records.iter().find(|r| r.id == id).copied()
+}
+
 /// The loaded ghost of id `id` into `out`: false when no record has the id.
 ///
 /// # Safety
 /// `out` is writable.
 pub unsafe fn ee_units_world_ghost_find(id: u32, out: *mut EeUnitsWorldGhost) -> bool {
-    let g = ghosts();
-    let Some(record) = g.records.iter().find(|r| r.id == id) else {
+    let Some(record) = ghost_find(id) else {
         return false;
     };
     // SAFETY: the contract
-    unsafe { *out = *record };
+    unsafe { *out = record };
     true
 }
 

@@ -475,28 +475,24 @@ pub(crate) mod views {
 
     use super::player;
     use crate::units::rec::unit_view;
-    use crate::world::{PlayerView, WorldRead, WorldView};
-
-    fn token() -> WorldRead {
-        // SAFETY: the hosts' reads of the live world, inside the C++ calls that handed over its objects
-        unsafe { WorldRead::begin() }
-    }
+    use crate::units::uu_host::{player_read, read};
+    use crate::world::{PlayerView, WorldView};
 
     /// `pl->mEnemies[of->GetPlayerID()]` for the players `pl` and `of` (handles).
     fn enemy(pl: usize, of: usize) -> u64 {
-        let t = token();
-        // SAFETY: live players (the C++ statement dereferenced them)
-        let (pl, of) = unsafe { (PlayerView::of(&t, pl as u64), PlayerView::of(&t, of as u64)) };
-        match (pl, of) {
-            (Some(pl), Some(of)) => pl.enemy(of.id() as usize),
-            _ => 0,
-        }
+        read(|t| {
+            // SAFETY: live players (the C++ statement dereferenced them)
+            let (pl, of) = unsafe { (PlayerView::of(t, pl as u64), PlayerView::of(t, of as u64)) };
+            match (pl, of) {
+                (Some(pl), Some(of)) => pl.enemy(of.id() as usize),
+                _ => 0,
+            }
+        })
     }
 
     /// `gPhysics->mNumTicksDone` (0 before the physics exists): the UUTL record's tick.
     pub(crate) fn ticks() -> u32 {
-        let t = token();
-        WorldView::global(&t).and_then(|w| crate::units::rec::physics_saved(&w)).map_or(0, |p| p.mNumTicksDone)
+        read(|t| WorldView::global(t).and_then(|w| crate::units::rec::physics_saved(&w)).map_or(0, |p| p.mNumTicksDone))
     }
 
     /// `ee_units_sr_host`'s.
@@ -505,8 +501,7 @@ pub(crate) mod views {
         Some(match op {
             EE_UNITS_SR_ENEMY => i64::from(enemy(player(unit), player(a)) != 0),
             EE_UNITS_SR_TICK_RANDOM => {
-                let t = token();
-                let p = crate::units::rec::physics_saved(&WorldView::global(&t)?)?;
+                let p = read(|t| crate::units::rec::physics_saved(&WorldView::global(t)?))?;
                 i64::from(p.mTickRandom)
             }
             _ => return None,
@@ -526,27 +521,25 @@ pub(crate) mod views {
             EE_UNITS_UB_PLAYER_ID, EE_UNITS_UB_TILE_NODE,
         };
         let a = a as usize;
-        let t = token();
-        Some(match op {
-            EE_UNITS_UB_PLAYER_AT => WorldView::global(&t)?.player(c as usize).map_or(0, |p| p.handle() as i64),
-            EE_UNITS_UB_CURRENT_PLAYER => WorldView::global(&t)?.current_player().map_or(0, |p| p.handle() as i64),
-            EE_UNITS_UB_NUM_PLAYERS => WorldView::global(&t)?.num_players() as i64,
-            EE_UNITS_UB_LOADING_SAVED_GAME => i64::from(WorldView::global(&t)?.loading_saved_game()),
-            // SAFETY: a live player (the C++ statement dereferenced it)
-            EE_UNITS_UB_PLAYER_ID => i64::from(unsafe { PlayerView::of(&t, a as u64) }?.id()),
-            // SAFETY: a live player
-            EE_UNITS_UB_FIRST_UNIT => unsafe { PlayerView::of(&t, a as u64) }?.player().objects.mFirstUnit as i64,
-            EE_UNITS_UB_NEXT_UNIT => crate::units::rec::with_unit(a as u64, |u| u.rts.mNext as usize as i64)?,
-            EE_UNITS_UB_TILE_NODE => crate::units::rec::with_unit(a as u64, |u| u.rts.mTileNode as usize as i64)?,
-            EE_UNITS_UB_GOAL_KIND => i64::from(crate::units::goal_obj::goal_kind_at(a as usize)),
-            EE_UNITS_UB_COMMAND => i64::from(unit_view(&t, a as u64)?.command_type()),
-            _ => return None,
+        read(|t| {
+            Some(match op {
+                EE_UNITS_UB_PLAYER_AT => WorldView::global(t)?.player(c as usize).map_or(0, |p| p.handle() as i64),
+                EE_UNITS_UB_CURRENT_PLAYER => WorldView::global(t)?.current_player().map_or(0, |p| p.handle() as i64),
+                EE_UNITS_UB_NUM_PLAYERS => WorldView::global(t)?.num_players() as i64,
+                EE_UNITS_UB_LOADING_SAVED_GAME => i64::from(WorldView::global(t)?.loading_saved_game()),
+                EE_UNITS_UB_PLAYER_ID => player_read(a as u64, |p| Some(i64::from(p.id())))?,
+                EE_UNITS_UB_FIRST_UNIT => player_read(a as u64, |p| Some(p.player().objects.mFirstUnit as i64))?,
+                EE_UNITS_UB_NEXT_UNIT => crate::units::rec::with_unit(a as u64, |u| u.rts.mNext as usize as i64)?,
+                EE_UNITS_UB_TILE_NODE => crate::units::rec::with_unit(a as u64, |u| u.rts.mTileNode as usize as i64)?,
+                EE_UNITS_UB_GOAL_KIND => i64::from(crate::units::goal_obj::goal_kind_at(a as usize)),
+                EE_UNITS_UB_COMMAND => i64::from(unit_view(t, a as u64)?.command_type()),
+                _ => return None,
+            })
         })
     }
 
     /// `ee_units_uu_host_world`'s.
     pub(crate) fn world(which: i32) -> Option<u64> {
-        let t = token();
-        (which == 9).then(|| u64::from(WorldView::global(&t).is_some_and(|w| w.loading_saved_game())))
+        (which == 9).then(|| read(|t| u64::from(WorldView::global(t).is_some_and(|w| w.loading_saved_game()))))
     }
 }

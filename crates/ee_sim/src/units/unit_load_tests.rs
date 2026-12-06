@@ -272,8 +272,7 @@ fn finish_load_turns_the_fractions_into_amounts() {
         ..Default::default()
     };
     let input = EeUnitsFinishLoadIn { max_hit_points: 125, flight_time: 1000, garrison_capacity: 10, power: 300 };
-    // SAFETY: a live record and input
-    unsafe { ee_units_unit_finish_fractions(&mut cx, &input) };
+    finish_fractions(&mut cx, &input);
     // 62.5 truncated; 0.1 truncated to 0, then 1 (not a zero fraction); 0 stays 0; 100.000_01 truncated
     assert_eq!((cx.mLastHitPoints, cx.mFlightTime, cx.mGarrisonCount, cx.mPower), (62, 1, 0, 100));
 }
@@ -281,12 +280,10 @@ fn finish_load_turns_the_fractions_into_amounts() {
 #[test]
 fn finish_load_rounds_the_units_hit_points() {
     let mut u = crate::units::unit_fields::EeUnitsUnitFields { mHitPoints: held(0.5), ..Default::default() };
-    // SAFETY: a live record
-    unsafe { ee_units_unit_finish_hit_points(&mut u, 125) };
+    finish_hit_points(&mut u, 125);
     // 62.500_01 rounds to 63 (the truncating four give 62)
     assert_eq!(u.mHitPoints, 63);
     let mut u = crate::units::unit_fields::EeUnitsUnitFields { mHitPoints: held(0.001), ..Default::default() };
-    // SAFETY: a live record
-    unsafe { ee_units_unit_finish_hit_points(&mut u, 100) };
+    finish_hit_points(&mut u, 100);
     assert_eq!(u.mHitPoints, 1);
 }

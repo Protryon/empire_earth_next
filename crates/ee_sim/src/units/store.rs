@@ -16,7 +16,6 @@
 
 use std::collections::BTreeMap;
 
-use crate::world::layout::EeWorldLayout;
 use std::sync::Mutex;
 
 /// The record's fields that a holder reports (`EEUnitStoreFieldID` in ee/EEUnitStore.h: the same values).
@@ -286,21 +285,14 @@ pub fn refresh(r: &mut EeUnitRecord) {
         r.cloaked = flag!(p, mIsCloaked);
     }
     if let Some(layout) = crate::world::layout::get() {
-        refresh_pointers(r, layout);
+        refresh_pointers(r, Some(layout.action_type));
+    } else {
+        refresh_pointers(r, None);
     }
 }
 
-/// A pointer member's value at `base + offset`.
-///
-/// # Safety
-/// `base + offset` is a live pointer member.
-unsafe fn pointer_at(base: usize, offset: u64) -> usize {
-    // SAFETY: the caller's contract
-    unsafe { std::ptr::read_volatile((base + offset as usize) as *const usize) }
-}
-
 /// The class-derived values of a unit whose class is `class` (0: none), as the holders reported them.
-fn refresh_class(r: &mut EeUnitRecord, class: usize, _layout: &EeWorldLayout) {
+fn refresh_class(r: &mut EeUnitRecord, class: usize) {
     use crate::units::unit_class_fields::EeUnitsUnitClassFields;
     if class == 0 {
         r.category = -1;
@@ -349,18 +341,16 @@ const CRUSADER_FIRST: u64 = 0x2e6;
 const CRUSADER_LAST: u64 = 0x2e9;
 
 /// The values derived from the unit's pointer members (the class's, the complex unit, the goal, the command, the
-/// group, the container, the herd), read at their places in the object. Nothing until the C++ has registered the layout
-/// (the unit tests never do: their objects are not units).
-fn refresh_pointers(r: &mut EeUnitRecord, layout: &EeWorldLayout) {
+/// group, the container, the herd), read from its `unit_fields` and `complex_fields` records.
+fn refresh_pointers(r: &mut EeUnitRecord, action_type_offset: Option<u64>) {
+    use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
     let object = r.object as usize;
     if r.unit_fields != 0 {
-        // SAFETY: the object is a live EEUnit (its record is in the store): its pointer members are readable
-        let class = unsafe { pointer_at(object, layout.unit_class) };
-        refresh_class(r, class, layout);
-        // SAFETY: as above
-        r.stats = unsafe { pointer_at(object, layout.unit_stats) } as u64;
-        // SAFETY: as above
-        let complex = unsafe { pointer_at(object, layout.unit_complex_unit) };
+        let p = r.unit_fields as usize as *const EeUnitsUnitFields;
+        let class = member!(p, mUnitClass) as usize;
+        refresh_class(r, class);
+        r.stats = member!(p, mStats) as usize as u64;
+        let complex = member!(p, mComplexUnit) as usize;
         r.complex = if complex == 0 {
             EE_UNIT_COMPLEX_NONE
         } else if complex == object {
@@ -370,27 +360,26 @@ fn refresh_pointers(r: &mut EeUnitRecord, layout: &EeWorldLayout) {
         };
     }
     if r.complex_fields != 0 {
-        // SAFETY: the object is a live EEComplexUnit: its pointer members are readable, and a goal or an action it
-        // points to is live while it does
-        unsafe {
-            let goal = pointer_at(object, layout.complex_goal_state);
-            if goal == 0 {
-                r.goal_kind = -1;
-                r.goal_id = 0;
-            } else {
-                r.goal_kind = i32::from(crate::units::goal_obj::goal_kind_at(goal));
-                r.goal_id = crate::units::goal_obj::goal_id_at(goal) as u32;
-            }
-            let command = pointer_at(object, layout.complex_command);
-            r.command = if command == 0 {
-                0
-            } else {
-                i64::from(std::ptr::read_volatile((command + layout.action_type as usize) as *const u32))
-            };
-            r.active_group = u8::from(pointer_at(object, layout.complex_active_group) != 0);
-            r.herd = u8::from(pointer_at(object, layout.complex_herd) != 0);
-            r.container = u8::from(pointer_at(object, layout.complex_container) != 0);
+        let p = r.complex_fields as usize as *const EeUnitsComplexUnitFields;
+        let goal = member!(p, mGoalState) as usize;
+        if goal == 0 {
+            r.goal_kind = -1;
+            r.goal_id = 0;
+        } else {
+            r.goal_kind = i32::from(crate::units::goal_obj::goal_kind_at(goal));
+            r.goal_id = crate::units::goal_obj::goal_id_at(goal) as u32;
         }
+        let command = member!(p, mCommand) as usize;
+        r.command = match (command, action_type_offset) {
+            (0, _) | (_, None) => 0,
+            (cmd, Some(off)) => {
+                // SAFETY: a live unit's action is live while it points to it
+                i64::from(unsafe { std::ptr::read_volatile((cmd + off as usize) as *const u32) })
+            }
+        };
+        r.active_group = u8::from(!member!(p, mActiveGroup).is_null());
+        r.herd = u8::from(!member!(p, mHerd).is_null());
+        r.container = u8::from(!member!(p, mContainer).is_null());
     }
 }
 
@@ -1367,10 +1356,11 @@ mod tests {
         assert_eq!(s.get(0x0300_0002).unwrap().hit_points, 100);
     }
 
-    /// a fake unit object: pointer members at known offsets, a class record, a goal and an action behind them
+    /// a unit's pointer members, a class record, a goal and an action behind them
     #[test]
     fn the_pointer_members_are_read_where_the_layout_says() {
         use crate::units::unit_class_fields::EeUnitsUnitClassFields;
+        use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
         let mut class = crate::world::UnitClass::new();
         class.fields = EeUnitsUnitClassFields {
             mCategory: 6,
@@ -1389,31 +1379,28 @@ mod tests {
         let goal = crate::units::goal_obj::goal_new(11, false);
         crate::units::goal_obj::goal_set_id(goal, 0x1234);
         let action: u32 = 5000;
-        let mut object = [0usize; 8];
-        let base = object.as_ptr() as usize;
-        object[0] = class.as_handle() as usize;
-        object[1] = base; // the complex unit is the unit itself
-        object[2] = 0x40; // a group
-        object[3] = 0; // no container
-        object[4] = std::ptr::addr_of!(action) as usize;
-        object[5] = goal as usize;
-        object[6] = 0x80; // a herd
-        object[7] = 0x5000; // the stats object
-        let w = std::mem::size_of::<usize>() as u64;
-        let slots = EeWorldLayout {
-            unit_class: 0,
-            unit_complex_unit: w,
-            complex_active_group: 2 * w,
-            complex_container: 3 * w,
-            complex_command: 4 * w,
-            complex_goal_state: 5 * w,
-            complex_herd: 6 * w,
-            action_type: 0,
-            unit_stats: 7 * w,
+        let base = 0x1000usize;
+        let mut unit = Box::new(EeUnitsUnitFields {
+            mUnitClass: std::ptr::with_exposed_provenance_mut(class.as_handle() as usize),
+            mComplexUnit: std::ptr::with_exposed_provenance_mut(base),
+            mStats: std::ptr::with_exposed_provenance_mut(0x5000),
+            ..Default::default()
+        });
+        let mut cx = Box::new(EeUnitsComplexUnitFields {
+            mActiveGroup: std::ptr::with_exposed_provenance_mut(0x40),
+            mContainer: std::ptr::null_mut(),
+            mCommand: std::ptr::with_exposed_provenance_mut(std::ptr::addr_of!(action) as usize),
+            mGoalState: std::ptr::with_exposed_provenance_mut(goal as usize),
+            mHerd: std::ptr::with_exposed_provenance_mut(0x80),
+            ..Default::default()
+        });
+        let mut r = EeUnitRecord {
+            object: base as u64,
+            unit_fields: std::ptr::addr_of!(*unit) as usize as u64,
+            complex_fields: std::ptr::addr_of!(*cx) as usize as u64,
             ..Default::default()
         };
-        let mut r = EeUnitRecord { object: base as u64, unit_fields: 1, complex_fields: 1, ..Default::default() };
-        refresh_pointers(&mut r, &slots);
+        refresh_pointers(&mut r, Some(0));
         assert_eq!((r.category, r.unit_type, r.domains, r.land_building, r.can_attack_ground), (6, 0x2e7, 2, 1, 1));
         assert_eq!((r.family, r.cloak_radius, r.crusader, r.paratrooper_bomber), (9, -3, 1, 1));
         assert_eq!(r.heal_threshold, 0.5f32.to_bits());
@@ -1423,12 +1410,11 @@ mod tests {
         assert_eq!((r.active_group, r.container, r.herd), (1, 0, 1));
         assert_eq!(r.stats, 0x5000);
         // no class, no goal, no command, another complex unit
-        object[0] = 0;
-        object[1] = 0x99;
-        object[4] = 0;
-        object[5] = 0;
-        std::hint::black_box(&mut object);
-        refresh_pointers(&mut r, &slots);
+        unit.mUnitClass = std::ptr::null_mut();
+        unit.mComplexUnit = std::ptr::with_exposed_provenance_mut(0x99);
+        cx.mCommand = std::ptr::null_mut();
+        cx.mGoalState = std::ptr::null_mut();
+        refresh_pointers(&mut r, Some(0));
         assert_eq!((r.category, r.unit_type, r.domains, r.class_flags, r.heal_threshold), (-1, -1, 0, 0, 0));
         assert_eq!((r.complex, r.goal_kind, r.goal_id, r.command), (EE_UNIT_COMPLEX_OTHER, -1, 0, 0));
         crate::units::goal_obj::dealloc(goal);

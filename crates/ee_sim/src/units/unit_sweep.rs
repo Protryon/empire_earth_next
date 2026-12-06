@@ -315,19 +315,15 @@ fn producer(t: &WorldRead, producers: &[[u32; 5]], p: usize, i: usize) -> u64 {
 /// `EECanPlaceOnTile(player, NULL, type, x, y, false, 1, NULL)` (uu_ffi.rs; never in a unit test).
 fn can_place(player: u64, ty: i64, x: i64, y: i64) -> bool {
     #[cfg(not(test))]
-    // SAFETY: a live player, no flag wanted
-    return unsafe {
-        crate::units::uu_ffi::ee_units_uu_can_place_unit_on_tile(
-            player,
-            0,
-            ty as i32,
-            x as i32,
-            y as i32,
-            0,
-            1,
-            std::ptr::null_mut(),
-        )
-    } != 0;
+    return crate::units::uu_ffi::can_place_unit_on_tile(crate::units::uu_ffi::PlaceTileCheck {
+        player,
+        unit: 0,
+        unit_type: ty as i32,
+        tile: [x as i32, y as i32],
+        skip_player_checks: false,
+        ignore_owner: true,
+    })
+    .0;
     #[cfg(test)]
     {
         let _ = (player, ty, x, y);

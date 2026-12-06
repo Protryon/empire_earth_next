@@ -63,34 +63,31 @@ pub const EE_UNITS_VC_AS_UNIT: i32 = 0x100;
 
 /// `EEUnit::IsPassableBy(other)`: a unit that doesn't block its tile, a dead one that is no resource, or wood for a
 /// unit whose terrain mask has bit 14 (it crosses forests).
-///
-/// # Safety
-/// `unit` a live `EEUnit` with a class; `other` 0 or a live complex unit with stats.
-unsafe fn unit_is_passable_by(unit: u64, other: u64) -> bool {
-    // SAFETY: the caller's contract
-    unsafe {
-        let class = &*rec::class(unit);
-        !class.mBlocksTile
-            || ((*rec::unit(unit)).mHitPoints == 0 && class.mCategory != EEUnitCategory::kUnitCategoryResource as _)
-            || (class.mResourceType == EEResourceType::kResourceWood as i32
-                && other != 0
-                && ((*rec::stats(other)).mTerrainMask >> 14) & 1 != 0)
-    }
+fn unit_is_passable_by(unit: u64, other: u64) -> bool {
+    // SAFETY: simulation thread holds the world
+    let t = unsafe { crate::world::WorldRead::begin() };
+    let Some(u) = rec::unit_view(&t, unit) else { return false };
+    let Some(c) = u.class() else { return false };
+    let class = &c.unit_class().fields;
+    !class.mBlocksTile
+        || (u.hit_points() == 0 && class.mCategory != EEUnitCategory::kUnitCategoryResource as _)
+        || (class.mResourceType == EEResourceType::kResourceWood as i32
+            && rec::unit_view(&t, other)
+                .and_then(|o| o.stats())
+                .is_some_and(|s| (s.upgrade().fields.mTerrainMask >> 14) & 1 != 0))
 }
 
 /// `EEUnit::FinishLoad`: the loaded health fraction back to hit points (a unit with a class); 0.
-///
-/// # Safety
-/// `unit` a live `EEUnit`.
-unsafe fn unit_finish_load(unit: u64) -> i64 {
-    // SAFETY: the caller's contract
-    unsafe {
-        if (*rec::unit(unit)).mUnitClass as usize != 0 {
-            crate::units::unit_load::ee_units_unit_finish_hit_points(
-                rec::unit(unit),
-                (*rec::stats(unit)).mMaxHitPoints,
-            );
-        }
+fn unit_finish_load(unit: u64) -> i64 {
+    let max_hp = {
+        // SAFETY: simulation thread holds the world
+        let t = unsafe { crate::world::WorldRead::begin() };
+        rec::unit_view(&t, unit).filter(|u| u.class().is_some()).and_then(|u| u.stats()).map(|s| s.max_hit_points())
+    };
+    if let Some(max_hp) = max_hp {
+        rec::with_unit_mut(unit, |u| {
+            crate::units::unit_load::finish_hit_points(&mut u.unit, max_hp as i32);
+        });
     }
     0
 }

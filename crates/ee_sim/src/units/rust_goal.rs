@@ -2000,10 +2000,11 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
         if tile == 0 {
             return None;
         }
-        // SAFETY: as above; a live tile
-        let t = unsafe { crate::world::WorldRead::begin() };
-        let v = unsafe { crate::world::TileView::of(&t, tile) }?;
-        Some(v.units().map(|u| u.map_or(0, |u| u.handle())).collect())
+        with_read(|t| {
+            // SAFETY: a live tile
+            let v = unsafe { crate::world::TileView::of(t, tile) }?;
+            Some(v.units().map(|u| u.map_or(0, |u| u.handle())).collect())
+        })
     }
     fn passable_by(&mut self, unit: u64, by: u64) -> bool {
         crate::units::uu_direct::with_game(|g| g.passable_by(unit, by))

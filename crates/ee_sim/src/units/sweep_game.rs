@@ -43,20 +43,13 @@ fn p(h: u64) -> *mut c_void {
 
 /// The class `class`'s plain fields.
 ///
-/// # Safety
-/// A live unit class.
-unsafe fn class_fields<'a>(class: u64) -> &'a crate::world::unit_class_fields::EeUnitsUnitClassFields {
-    // SAFETY: the caller's contract
-    unsafe { &(*(class as usize as *const crate::world::UnitClass)).fields }
-}
-
 /// `EEClassBody(class, row)` (ee/EEUnitKind.h)
 ///
 /// # Safety
 /// A live unit class.
 unsafe fn body(class: u64, row: usize) -> u8 {
     // SAFETY: the caller's contract
-    let category = unsafe { class_fields(class) }.mCategory as u32;
+    let category = unsafe { &(*(class as usize as *const crate::world::UnitClass)).fields }.mCategory as u32;
     if category < 256 {
         crate::units::cls_dispatch::EE_UNIT_CLASS_BODIES[row][category as usize]
     } else {
@@ -85,11 +78,10 @@ fn position(unit: u64) -> [f32; 3] {
 /// # Safety
 /// `a` and `b` are the live objects the operation names; `point` four floats.
 pub unsafe fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, point: *mut f32) -> i64 {
-    // SAFETY: the caller's contract
-    let pt = unsafe { &mut *(point as *mut [f32; 4]) };
     let goal = |g: *mut crate::units::goal_obj::EeUnitsGoalBase| g as usize as i64;
-    // SAFETY: the operations' live objects (the caller's contract)
+    // SAFETY: the operations' live objects and `point` (four floats) (the caller's contract)
     unsafe {
+        let pt = &mut *(point as *mut [f32; 4]);
         match op {
             EE_UNITS_SWEEP_OP_IS_BUILDING => i64::from(body(a, EE_UNITS_BODY_IS_BUILDING) == 1),
             EE_UNITS_SWEEP_OP_IS_LAND_BUILDING => {

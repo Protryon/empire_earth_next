@@ -16,6 +16,11 @@ use crate::units::unit_load::*;
 use crate::units::unit_save::*;
 use crate::world::view::{herd_id, UnitView, WorldRead};
 
+fn read_token() -> WorldRead {
+    // SAFETY: unit save/load runs on the thread that holds the world
+    unsafe { WorldRead::begin() }
+}
+
 /// `(unsigned long)-1`, the original's "no unit" id
 const NONE: u32 = u32::MAX;
 
@@ -257,9 +262,7 @@ impl<H: SaveHost> ViewSaveHost<'_, H> {
         }
     }
     pub(crate) fn run_section(&mut self, world: Option<&crate::World>, index: u32) -> Option<i32> {
-        // SAFETY: the save runs on the thread that holds the world (the saved game's writer);
-        // the token ends before the writes
-        let s = section(&unsafe { WorldRead::begin() }, world, self.unit, index)?;
+        let s = section(&read_token(), world, self.unit, index)?;
         Some(self.write_section(s))
     }
     pub(crate) fn run_op(
@@ -274,8 +277,7 @@ impl<H: SaveHost> ViewSaveHost<'_, H> {
             | EE_UNITS_UNIT_SAVE_FLOAT
             | EE_UNITS_UNIT_SAVE_COLLISION_TILE
             | EE_UNITS_UNIT_SAVE_ID => {
-                // SAFETY: the save runs on the thread that holds the world (the saved game's writer)
-                let answer = query(&unsafe { WorldRead::begin() }, world, self.unit, action, index);
+                let answer = query(&read_token(), world, self.unit, action, index);
                 if let Some(a) = answer {
                     *io = a;
                     return 0;
@@ -315,8 +317,7 @@ fn resolve_launcher_class(v: u32) -> usize {
     if v == 0 || v == u32::MAX {
         0
     } else {
-        // SAFETY: the load runs on the thread that holds the world
-        let t = unsafe { WorldRead::begin() };
+        let t = read_token();
         crate::world::view::ClassView::by_index(&t, v as usize).map_or(0, |c| c.handle() as usize)
     }
 }

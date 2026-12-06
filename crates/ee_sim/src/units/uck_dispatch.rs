@@ -383,13 +383,12 @@ fn not_flare_or_volcano<H: UcHost + ?Sized>(s: &mut S<'_, H>) -> bool {
 /// `GetSoundParameters(unit, sound, outs)`: the class's body (the air animal's and the landable's are the C++
 /// `AirGetSoundParameters`; the priests' and the spaceships' and the base body are uc_rest.rs's).
 ///
-/// # Safety
-/// `outs` are live floats
-pub unsafe fn sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sound: u64, outs: SoundOuts) {
+pub fn sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sound: u64, outs: &mut SoundOuts<'_>) {
     let chosen = body(&mut S { h: &mut *h, class, unit: 0 }, EE_UNITS_BODY_GET_SOUND_PARAMETERS);
     let what = match chosen {
         1 | 6 => {
-            let mut pointers = [outs.volume, outs.pan, outs.pitch];
+            let mut pointers =
+                [std::ptr::from_mut(outs.volume), std::ptr::from_mut(outs.pan), std::ptr::from_mut(outs.pitch)];
             S { h, class, unit: 0 }.abc(EE_UNITS_UCK_D_AIR_SOUND, unit, sound as i64, pointers.as_mut_ptr() as i64);
             return;
         }
@@ -398,8 +397,7 @@ pub unsafe fn sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sound:
         4 => uc_rest::EE_UNITS_UC_SOUND_LAND_PRIEST,
         _ => uc_rest::EE_UNITS_UC_SOUND_BASE,
     };
-    // SAFETY: the caller's contract
-    unsafe { uc_rest::sound(h, what, class, unit, sound, outs) };
+    uc_rest::sound(h, what, class, unit, sound, outs);
 }
 
 #[cfg(not(test))]
@@ -456,9 +454,9 @@ pub mod game {
         pan: *mut f32,
         pitch: *mut f32,
     ) {
-        let outs = SoundOuts { volume, pan, pitch };
         // SAFETY: the caller's contract
-        unsafe { super::sound(&mut GameD, class as usize as u64, unit as usize as u64, sound as usize as u64, outs) }
+        let mut outs = unsafe { SoundOuts { volume: &mut *volume, pan: &mut *pan, pitch: &mut *pitch } };
+        super::sound(&mut GameD, class as usize as u64, unit as usize as u64, sound as usize as u64, &mut outs);
     }
 }
 

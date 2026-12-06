@@ -44,22 +44,24 @@ fn unit_class(u: u64) -> Option<usize> {
     with_unit(u, |unit| unit.unit.mUnitClass as usize)
 }
 
+fn class_fields<'a>(c: usize) -> &'a crate::world::unit_class_fields::EeUnitsUnitClassFields {
+    // SAFETY: a live class
+    unsafe { &(*std::ptr::with_exposed_provenance::<crate::world::UnitClass>(c)).fields }
+}
+
 /// A class's `mTechnology`.
 fn class_technology(c: usize) -> Option<i64> {
-    // SAFETY: a live class
-    Some(unsafe { (*std::ptr::with_exposed_provenance::<crate::world::UnitClass>(c)).fields.mTechnology } as i64)
+    Some(class_fields(c).mTechnology as i64)
 }
 
 /// A class's `GetUnitType()`.
 fn class_unit_type(c: usize) -> Option<i64> {
-    // SAFETY: as above
-    Some(unsafe { (*std::ptr::with_exposed_provenance::<crate::world::UnitClass>(c)).fields.mUnitType } as i64)
+    Some(class_fields(c).mUnitType as i64)
 }
 
 /// A class's `mAIKind`.
 fn class_ai_kind(c: usize) -> Option<u64> {
-    // SAFETY: as above
-    Some(unsafe { (*std::ptr::with_exposed_provenance::<crate::world::UnitClass>(c)).fields.mAIKind } as u64)
+    Some(class_fields(c).mAIKind as u64)
 }
 
 /// A complex unit's `mCurrentResearch`.
@@ -259,8 +261,7 @@ pub(crate) fn uca(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     Some(match op {
         EE_UNITS_UCA_FIGHTER_USABLE => {
             let n = node_of(to::world_player(b), *UCA_FIGHTERS.get(c as usize)?);
-            // SAFETY: a live node
-            i64::from(available(n) && unsafe { (*to::node(n)).mIsAllowed })
+            i64::from(available(n) && node(n).mIsAllowed)
         }
         EE_UNITS_UCA_FIGHTER_CLASS => node_class(node_of(to::world_player(b), *UCA_FIGHTERS.get(c as usize)?)),
         _ => return uc(op, unit, a),

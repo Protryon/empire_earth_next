@@ -125,19 +125,19 @@ pub(crate) struct CallbackHost {
 
 impl SaveHost for CallbackHost {
     fn op(&mut self, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> i32 {
-        #[cfg(not(test))]
-        if self.unit != 0 {
-            // SAFETY: the live unit the save or load is for
-            if let Some(r) = unsafe { crate::units::cu_view::save_view(self.unit, op, index, io) } {
-                return r;
+        // SAFETY: the live unit and C++ callback/context for this save or load
+        unsafe {
+            #[cfg(not(test))]
+            if self.unit != 0 {
+                if let Some(r) = crate::units::cu_view::save_view(self.unit, op, index, io) {
+                    return r;
+                }
+                if let Some(r) = crate::units::dop_fwd_view::save_fwd(self.unit, op, io) {
+                    return r;
+                }
             }
-            // SAFETY: as above
-            if let Some(r) = unsafe { crate::units::dop_fwd_view::save_fwd(self.unit, op, io) } {
-                return r;
-            }
+            (self.f)(self.ctx, op, index, io)
         }
-        // SAFETY: the C++ caller's callback and context
-        unsafe { (self.f)(self.ctx, op, index, io) }
     }
 }
 
@@ -592,41 +592,34 @@ pub unsafe fn ee_units_unit_save(
     let mut callback = crate::units::dop_save::DopSaveHost { inner: &mut c_host };
     // the views answer the plain reads once the layout is registered (unit_save_views.rs)
     let view_unit = if crate::world::layout::get().is_some() && !rts.is_null() { unit_handle } else { 0 };
+    // SAFETY: the caller's contract
+    let (inp, rts_ref, unit_ref, complex_ref) = unsafe { (&*inp, &*rts, unit.as_ref(), complex.as_ref()) };
     if view_unit == 0 {
-        // SAFETY: the caller's contract
-        return unsafe { save_with(&mut callback, rts, unit, complex, inp) };
+        return save_with(&mut callback, rts_ref, unit_ref, complex_ref, inp);
     }
     let mut host = crate::units::unit_save_views::ViewSaveHost { inner: &mut callback, unit: view_unit };
-    // SAFETY: the caller's contract
-    unsafe { save_with(&mut host, rts, unit, complex, inp) }
+    save_with(&mut host, rts_ref, unit_ref, complex_ref, inp)
 }
 
 /// [`ee_units_unit_save`] over a host.
-///
-/// # Safety
-/// As `ee_units_unit_save`.
-unsafe fn save_with<H: SaveHost>(
+fn save_with<H: SaveHost>(
     host: &mut H,
-    rts: *const EeUnitsRtsUnitFields,
-    unit: *const EeUnitsUnitFields,
-    complex: *const EeUnitsComplexUnitFields,
-    inp: *const EeUnitsUnitSaveIn,
+    rts_ref: &EeUnitsRtsUnitFields,
+    unit_ref: Option<&EeUnitsUnitFields>,
+    complex_ref: Option<&EeUnitsComplexUnitFields>,
+    inp: &EeUnitsUnitSaveIn,
 ) -> i32 {
-    let host = &mut *host;
-    // SAFETY: the caller's contract
-    let (inp, rts_ref) = unsafe { (*inp, &*rts) };
-    if unit.is_null() {
-        return rts_save(host, rts_ref, &inp);
-    }
-    // SAFETY: the caller's contract
-    let unit_ref = unsafe { &*unit };
-    let r = unit_save(host, rts_ref, unit_ref, &inp);
-    if r != 0 || complex.is_null() {
+    let Some(unit_ref) = unit_ref else {
+        return rts_save(host, rts_ref, inp);
+    };
+    let r = unit_save(host, rts_ref, unit_ref, inp);
+    if r != 0 {
         return r;
     }
-    // SAFETY: the caller's contract
-    let complex_ref = unsafe { &*complex };
-    complex_save_rest(host, complex_ref, &inp)
+    let Some(complex_ref) = complex_ref else {
+        return r;
+    };
+    complex_save_rest(host, complex_ref, inp)
 }
 
 #[cfg(test)]
