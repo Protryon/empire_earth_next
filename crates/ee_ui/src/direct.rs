@@ -76,43 +76,47 @@ pub enum Kind {
 /// The C++ pointer of a toolkit object (`UIForm*`, `UIControl*`, ...).
 pub type Cpp = *mut c_void;
 
+/// Typed registry entry for a live `EeUiControlFields` record.
+struct ControlRecord(usize);
+
+/// Typed registry entry for a live `EeUiBackgroundFields` record.
+struct BackgroundRecord(usize);
+
 struct Registry {
-    /// (C++ object, kind) -> the Rust object (legacy raw records: Background, Control, HotKey, and unconverted families).
-    by_cpp: BTreeMap<(usize, Kind), usize>,
-    /// (Rust object, kind) -> the C++ object (only for Background and HotKey).
-    by_obj: BTreeMap<(usize, Kind), usize>,
     /// (C++ object, kind) -> typed shared Rust object (`Arc<T>`).
     refs: BTreeMap<(usize, Kind), Arc<dyn Any + Send + Sync>>,
     /// The last manager made (the game makes one: `gUIManager`), for a call with no form.
     manager: usize,
 }
 
-static REGISTRY: Mutex<Registry> =
-    Mutex::new(Registry { by_cpp: BTreeMap::new(), by_obj: BTreeMap::new(), refs: BTreeMap::new(), manager: 0 });
+static REGISTRY: Mutex<Registry> = Mutex::new(Registry { refs: BTreeMap::new(), manager: 0 });
 
 fn registry() -> std::sync::MutexGuard<'static, Registry> {
     REGISTRY.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Records that the C++ object `cpp` has the Rust object `obj` of `kind` (its constructor's step).
-pub fn put(kind: Kind, cpp: *const c_void, obj: *const c_void) {
-    if cpp.is_null() || obj.is_null() {
-        return;
-    }
-    let mut r = registry();
-    if let Some(old) = r.by_cpp.insert((cpp as usize, kind), obj as usize) {
-        r.by_obj.remove(&(old, kind));
-    }
-    r.by_obj.insert((obj as usize, kind), cpp as usize);
-    if kind == Kind::Manager {
-        r.manager = cpp as usize;
+/// Registers a control's base record in [`direct`](self).
+pub fn put_control(cpp: *const c_void, rec: *mut EeUiControlFields) {
+    if !cpp.is_null() && !rec.is_null() {
+        put_ref(Kind::Control, cpp, Arc::new(ControlRecord(rec as usize)));
     }
 }
 
-/// A constructor's new object `obj`, recorded for its C++ object `cpp` ([`put`]) and handed back.
-pub fn made<T>(kind: Kind, cpp: *mut c_void, obj: *mut T) -> *mut T {
-    put(kind, cpp, obj as *const c_void);
-    obj
+/// Removes a control's base record from [`direct`](self).
+pub fn forget_control(cpp: *const c_void) {
+    forget_cpp(Kind::Control, cpp);
+}
+
+/// Registers a background's base record in [`direct`](self).
+pub fn put_background(cpp: *const c_void, rec: *mut EeUiBackgroundFields) {
+    if !cpp.is_null() && !rec.is_null() {
+        put_ref(Kind::Background, cpp, Arc::new(BackgroundRecord(rec as usize)));
+    }
+}
+
+/// Removes a background's base record from [`direct`](self).
+pub fn forget_background(cpp: *const c_void) {
+    forget_cpp(Kind::Background, cpp);
 }
 
 /// The list box `control`'s Rust list (`None` for another control).
@@ -128,20 +132,6 @@ pub fn list_text(control: Cpp, index: usize) -> usize {
 /// A string list's `mCopyLineArray[index]` (`UWideString*`).
 pub fn list_copy_line(control: Cpp, index: usize) -> usize {
     list(control).map_or(0, |o| o.copy_line_at(index))
-}
-
-/// Drops the Rust object `obj` of `kind` from the registry (its destructor's step; nothing when unknown).
-pub fn forget(kind: Kind, obj: *const c_void) {
-    let mut r = registry();
-    let Some(cpp) = r.by_obj.remove(&(obj as usize, kind)) else {
-        return;
-    };
-    if r.by_cpp.get(&(cpp, kind)) == Some(&(obj as usize)) {
-        r.by_cpp.remove(&(cpp, kind));
-    }
-    if kind == Kind::Manager && r.manager == cpp {
-        r.manager = 0;
-    }
 }
 
 /// Records that the C++ object `cpp` has the typed Rust object `obj` of `kind`.
@@ -198,18 +188,7 @@ pub fn is(kind: Kind, cpp: *const c_void) -> bool {
     if cpp.is_null() {
         return false;
     }
-    let r = registry();
-    r.refs.contains_key(&(cpp as usize, kind)) || r.by_cpp.contains_key(&(cpp as usize, kind))
-}
-
-/// The Rust object of `kind` the C++ object `cpp` has, or NULL.
-pub fn find(kind: Kind, cpp: *const c_void) -> *mut c_void {
-    if cpp.is_null() {
-        return core::ptr::null_mut();
-    }
-    let o = registry().by_cpp.get(&(cpp as usize, kind)).map_or(core::ptr::null_mut(), |&o| o as *mut c_void);
-    check(kind, cpp, !o.is_null());
-    o
+    registry().refs.contains_key(&(cpp as usize, kind))
 }
 
 // ---- the lookup check (round 3): `EE_DIRECT_CHECK=<file>` logs every lookup of a C++ object, found or missing,
@@ -244,15 +223,6 @@ pub fn check_op(what: &str, op: u32) {
     }
 }
 
-/// `UIBackground`'s constructor's step: the background `cpp` (the `UIBackground*` the forms hold; its record's own
-/// host object is the record) has the record `rec`.
-///
-/// # Safety
-/// `rec` is the live record of `cpp`.
-pub unsafe fn ee_ui_direct_background(rec: *mut EeUiBackgroundFields, cpp: *mut c_void) {
-    put(Kind::Background, cpp, rec as *const c_void);
-}
-
 /// The manager a call on `form` uses: the form's (`GetManager()`), the game's for no form.
 pub fn manager_of(form: Cpp) -> Cpp {
     if form.is_null() {
@@ -284,11 +254,6 @@ pub fn manager_call_f(manager: Cpp, call: EeUiManagerCall, a: isize, b: isize, c
     };
     // SAFETY: a live manager (registered between its construction and destruction)
     unsafe { ee_ui_manager_call(&m, call, a, b, c, f.as_mut_ptr()) }
-}
-
-/// The C++ object of the Rust object `obj` of `kind` (a background's `UIBackground*` from its record), or NULL.
-pub fn cpp_of(kind: Kind, obj: *const c_void) -> Cpp {
-    registry().by_obj.get(&(obj as usize, kind)).map_or(core::ptr::null_mut(), |&c| c as Cpp)
 }
 
 /// The manager's `GetFormByID(id)`.
@@ -337,7 +302,7 @@ pub fn table(table: Cpp) -> Option<crate::tableobj::TableRef> {
 
 /// The control's record, or NULL.
 pub fn fields(control: Cpp) -> *mut EeUiControlFields {
-    find(Kind::Control, control) as *mut EeUiControlFields
+    get_ref::<ControlRecord>(Kind::Control, control).map_or(core::ptr::null_mut(), |r| r.0 as *mut EeUiControlFields)
 }
 
 /// One of `UIControl`'s base methods on `control`.
@@ -488,15 +453,35 @@ pub fn group_call(group: Cpp, call: EeUiEntityGroupCall, a: isize) -> isize {
     get_ref::<EeUiEntityGroup>(Kind::Group, group).map_or(0, |g| g.call(call, a))
 }
 
-/// One of `UIBackground`'s methods on the background `background`.
-pub fn background_call(background: Cpp, call: EeUiBgCall, a: isize, b: isize) -> isize {
-    let r = find(Kind::Background, background) as *mut EeUiBackgroundFields;
+/// The background's record, or NULL.
+pub fn background_fields(background: Cpp) -> *mut EeUiBackgroundFields {
+    get_ref::<BackgroundRecord>(Kind::Background, background)
+        .map_or(core::ptr::null_mut(), |r| r.0 as *mut EeUiBackgroundFields)
+}
+
+/// Reads fields of the background `background`'s record, or `None` if unregistered.
+pub fn with_background<R>(background: Cpp, read: impl FnOnce(&EeUiBackgroundFields) -> R) -> Option<R> {
+    let r = background_fields(background);
+    if r.is_null() {
+        return None;
+    }
+    // SAFETY: a live background record; no call out while the reference lives
+    Some(read(unsafe { &*r }))
+}
+
+/// One of `UIBackground`'s methods on `background` with the float buffer `f`.
+pub fn background_call_f(background: Cpp, call: EeUiBgCall, a: isize, b: isize, f: &mut [f32; 4]) -> isize {
+    let r = background_fields(background);
     if r.is_null() {
         return 0;
     }
-    let mut f = buf();
     // SAFETY: a live background record
     unsafe { ee_ui_bg_call(r, call, a, b, f.as_mut_ptr()) }
+}
+
+/// One of `UIBackground`'s methods on the background `background`.
+pub fn background_call(background: Cpp, call: EeUiBgCall, a: isize, b: isize) -> isize {
+    background_call_f(background, call, a, b, &mut buf())
 }
 
 /// One of `UIListBox`'s methods on the list `control`; `None` when `control` is not a list box.
@@ -583,14 +568,6 @@ pub fn hot_key_new() -> Cpp {
 // ---- the kind tests (the C++ `dynamic_cast`s of a control the toolkit made; LLE/UI round 5): each answered by the
 // control's Rust record, without a lookup check line (a test asks it of controls of every kind)
 
-/// The Rust object of `kind` the C++ object `cpp` has, or NULL (no check line).
-fn peek(kind: Kind, cpp: *const c_void) -> *mut c_void {
-    if cpp.is_null() {
-        return core::ptr::null_mut();
-    }
-    registry().by_cpp.get(&(cpp as usize, kind)).map_or(core::ptr::null_mut(), |&o| o as *mut c_void)
-}
-
 /// The Rust button of `control` when it is a `UIRadioButton` (its record a radio button's), else `None`.
 pub fn radio(control: Cpp) -> Option<crate::buttonobj::ButtonRef> {
     peek_ref::<EeUiButton>(Kind::Button, control).filter(|b| b.is_radio())
@@ -603,9 +580,11 @@ pub fn is_radio(control: Cpp) -> bool {
 
 /// `dynamic_cast<UIBitmap*>(control) != NULL`: the control type only `UIBitmap`'s constructor gives.
 pub fn is_bitmap(control: Cpp) -> bool {
-    let r = peek(Kind::Control, control) as *const EeUiControlFields;
-    // SAFETY: a live control record
-    !r.is_null() && unsafe { (*r).mControlType } == crate::ids::UIControlType::kControlTypeBitmap as u32
+    peek_ref::<ControlRecord>(Kind::Control, control).is_some_and(|r| {
+        // SAFETY: a live control record
+        let ty = unsafe { (*(r.0 as *const EeUiControlFields)).mControlType };
+        ty == crate::ids::UIControlType::kControlTypeBitmap as u32
+    })
 }
 
 /// `dynamic_cast<UIListBox<UWideString>*>(control) != NULL`: a list box whose lines are `UWideString`s.

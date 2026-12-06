@@ -881,7 +881,7 @@ pub unsafe extern "C" fn ee_ui_control_init(
     let r = crate::obj::buf_rect(&unsafe { read_buf(rect) });
     // SAFETY: the contract
     unsafe { Ctl::new(rec) }.init(cpp, host, control_type, id, r, form, index, border_thickness);
-    crate::direct::put(crate::direct::Kind::Control, cpp, rec as *const c_void);
+    crate::direct::put_control(cpp, rec);
 }
 
 /// The destructor's part: the trigger events released and the map freed (the C++ deletes the rhombi).
@@ -889,7 +889,9 @@ pub unsafe extern "C" fn ee_ui_control_init(
 /// # Safety
 /// `rec` is a live record [`ee_ui_control_init`] set up.
 pub unsafe extern "C" fn ee_ui_control_release(rec: *mut EeUiControlFields) {
-    crate::direct::forget(crate::direct::Kind::Control, rec as *const c_void);
+    // SAFETY: the contract
+    let cpp = unsafe { (*rec).mCpp };
+    crate::direct::forget_control(cpp);
     // SAFETY: the contract
     unsafe { Ctl::new(rec) }.release();
 }

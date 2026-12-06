@@ -112,13 +112,11 @@ fn ctl_width(c: Cpp) -> u32 {
 }
 /// The record of the background `bg` (a `UIBackground*`), read by `g`.
 fn bg<R: Default>(bg: Cpp, g: impl FnOnce(&EeUiBackgroundFields) -> R) -> R {
-    let r = direct::find(Kind::Background, bg) as *const EeUiBackgroundFields;
-    // SAFETY: a live background record
-    unsafe { r.as_ref() }.map_or_else(R::default, g)
+    direct::with_background(bg, g).unwrap_or_default()
 }
 /// A background's once-virtual member `slot` (bgobj.rs `EeUiBgSlot`; `f` the rectangle for a draw).
 fn bg_virtual(bg: Cpp, slot: crate::bgobj::EeUiBgSlot, f: &[f32]) -> isize {
-    let r = direct::find(Kind::Background, bg) as *mut EeUiBackgroundFields;
+    let r = direct::background_fields(bg);
     if r.is_null() {
         return 0;
     }
@@ -149,7 +147,7 @@ unsafe fn bg_form(o: *mut c_void) -> Cpp {
 ops! {
     // ---- the backgrounds' (o the record)
     /// `theForm->AddBackground(static_cast<UIBackground*>(r))`.
-    bg_add => |o, a, b, f| form_call(bg_form(o), F::AddBackground, direct::cpp_of(Kind::Background, o) as isize, 0) * 0;
+    bg_add => |o, a, b, f| form_call(bg_form(o), F::AddBackground, (*(o as *const EeUiBackgroundFields)).mCpp as isize, 0) * 0;
     /// `theForm->GetUseExclusiveCoords()`.
     bg_exclusive => |o, a, b, f| bl(form_call(bg_form(o), F::UseExclusiveCoords, 0, 0));
     /// `theForm == m->GetCurrentForm()`.
