@@ -154,9 +154,8 @@ mod game {
                 }
                 pg::EE_CP_PLACE_UNIT_INFO => {
                     let (unit_id, class_h) = crate::cp::cp_world(|w| {
-                        let units = w.units();
-                        let Some(id) = units.id_of_handle(a) else { return (None, 0u64) };
-                        let c = units.get(id).map_or(0, |u| u.unit.mUnitClass as usize as u64);
+                        let Some(id) = crate::cp::unit_id_in(w, a) else { return (None, 0u64) };
+                        let c = w.units().get(id).map_or(0, |u| u.unit.mUnitClass as usize as u64);
                         (Some(id), c)
                     });
                     let drop_site = class_h != 0
@@ -391,13 +390,16 @@ mod game {
     pub(crate) fn distance_squared_to_unit(unit: u64, other: u64) -> f32 {
         let (from, to) = crate::cp::cp_world(|w| {
             let units = w.units();
-            let from = units.get_by_handle(unit).map_or([0.0; 3], |u| {
+            let from = crate::cp::unit_id_in(w, unit).and_then(|id| units.get(id)).map_or([0.0; 3], |u| {
                 let m = u.physical_model.location.m;
                 [m[0][3], m[1][3], m[2][3]]
             });
-            let to = units.get_by_handle(other).map_or(Err((0, 0)), |o| {
+            let to = crate::cp::unit_id_in(w, other).and_then(|id| units.get(id)).map_or(Err((0, 0)), |o| {
                 let complex_h = o.unit.mComplexUnit as usize as u64;
-                if let Some(c) = (complex_h != 0).then(|| units.get_by_handle(complex_h)).flatten() {
+                if let Some(c) = (complex_h != 0)
+                    .then(|| crate::cp::unit_id_in(w, complex_h).and_then(|cid| units.get(cid)))
+                    .flatten()
+                {
                     let m = c.physical_model.location.m;
                     Ok([m[0][3], m[1][3], m[2][3]])
                 } else {

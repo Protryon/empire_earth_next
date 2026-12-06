@@ -89,10 +89,17 @@ pub(crate) fn cp_world_mut<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
     crate::world::game_hooks::with_world_mut(f)
 }
 
+/// Resolves a transitional unit handle to a typed [`crate::ids::UnitId`] inside an existing [`crate::World`] borrow.
+#[cfg_attr(test, allow(dead_code))]
+#[inline]
+pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::UnitId> {
+    w.units().id_of_handle(handle)
+}
+
 /// Resolves a transitional unit handle to a typed [`crate::ids::UnitId`] through the `cp` boundary.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn unit_id_of(handle: u64) -> Option<crate::ids::UnitId> {
-    cp_world(|w| w.units().id_of_handle(handle))
+    cp_world(|w| unit_id_in(w, handle))
 }
 
 /// Shared-read helper for a live player handle inside `cp`.

@@ -52,10 +52,10 @@ pub(crate) mod game {
 
     fn unit_info(unit: u64) -> Option<(crate::ids::UnitId, bool)> {
         crate::cp::cp_world(|w| {
-            let units = w.units();
-            let id = units.id_of_handle(unit)?;
-            let complex = units
-                .get_by_handle(unit)
+            let id = crate::cp::unit_id_in(w, unit)?;
+            let complex = w
+                .units()
+                .get(id)
                 .is_some_and(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT);
             Some((id, complex))
         })

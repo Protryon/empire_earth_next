@@ -166,7 +166,7 @@ fn enemy_near_all(me: *mut c_void, x: i32, y: i32) -> i32 {
         // SAFETY: the map's live regions
         let units = unsafe { &*units_table }.collect(left as i32, top as i32, right as i32, bottom as i32);
         let unit_ids: Vec<crate::ids::UnitId> =
-            crate::ai::ai_world(|world| units.iter().filter_map(|&u| world.units().id_of_handle(u as u64)).collect());
+            crate::ai::ai_world(|world| units.iter().filter_map(|&u| crate::ai::unit_id_in(world, u as u64)).collect());
         let mut n: i32 = 0;
         for uid in unit_ids {
             let Some(v) = UnitView::of_id(t, uid) else { continue };

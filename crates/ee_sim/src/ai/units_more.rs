@@ -1216,7 +1216,9 @@ pub(super) fn lua_site_blocked(l: LuaCtx<'_>) -> i32 {
     charge(l, s, COST_CALL + 400);
     let handle = if is_int(l, 1) { unit_handle(l.to_integer(1) as i32) } else { 0 };
     let usable = crate::ai::ai_world(|w| {
-        w.units().get_by_handle(handle).is_some_and(|u| u.rts.mIsValid && !u.rts.mTile.is_null())
+        crate::ai::unit_id_in(w, handle)
+            .and_then(|id| w.units().get(id))
+            .is_some_and(|u| u.rts.mIsValid && !u.rts.mTile.is_null())
     });
     if !usable {
         l.push_cstr(c"unexplored");

@@ -156,14 +156,19 @@ unsafe fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
     let home_base = u.home_base_handle();
     let (unbuilt, target_id, home_base_id) = crate::ai::ai_world(|w| {
         let units = w.units();
+        let target_u = (target != 0).then(|| crate::ai::unit_id_in(w, target).and_then(|id| units.get(id))).flatten();
         let unbuilt = check_stalled && {
-            let c = units.get_by_handle(target).map_or(0, |v| v.unit.mComplexUnit as usize as u64);
-            (c != 0).then(|| units.get_by_handle(c)).flatten().is_some_and(|cu| !cu.complex.mIsBuilt)
+            let c = target_u.map_or(0, |v| v.unit.mComplexUnit as usize as u64);
+            (c != 0)
+                .then(|| crate::ai::unit_id_in(w, c).and_then(|id| units.get(id)))
+                .flatten()
+                .is_some_and(|cu| !cu.complex.mIsBuilt)
         };
-        let target_id = (target != 0)
-            .then(|| units.get_by_handle(target).filter(|v| v.rts.mIsValid).map(|v| v.rts.mUnitID as i32))
-            .flatten();
-        let home_base_id = units.get_by_handle(home_base).filter(|v| v.rts.mIsValid).map(|v| v.rts.mUnitID as i32);
+        let target_id = target_u.filter(|v| v.rts.mIsValid).map(|v| v.rts.mUnitID as i32);
+        let home_base_id = crate::ai::unit_id_in(w, home_base)
+            .and_then(|id| units.get(id))
+            .filter(|v| v.rts.mIsValid)
+            .map(|v| v.rts.mUnitID as i32);
         (unbuilt, target_id, home_base_id)
     });
     if unbuilt {
@@ -421,7 +426,7 @@ fn wall_blocked(me: *mut c_void, t: &EeAiUnitsTiles) -> bool {
     let mut units = Vec::new();
     crate::units::uu_ffi::units_on(&all, &mut units);
     let unit_ids: Vec<crate::ids::UnitId> =
-        crate::ai::ai_world(|world| units.iter().filter_map(|&u| world.units().id_of_handle(u)).collect());
+        crate::ai::ai_world(|world| units.iter().filter_map(|&u| crate::ai::unit_id_in(world, u)).collect());
     crate::ai::ai_world_read(|w| {
         for uid in unit_ids {
             let Some(v) = UnitView::of_id(w, uid) else { continue };
