@@ -732,6 +732,12 @@ fn exec(component: isize, c: &EeWonCfgSetCall) {
         }
         return;
     }
+    if c.fun == Fu::Split {
+        if let Some(sp) = registry::lookup_arc::<crate::splitobj::EeWonSplitter>(component) {
+            sp.call(unsafe { std::mem::transmute::<u32, EeWonSplitCall>(c.op) }, a[0], a[1], a[2]);
+        }
+        return;
+    }
     let obj = registry::find(component, c.fun.kind());
     if obj.is_null() {
         return;
@@ -809,9 +815,7 @@ fn exec(component: isize, c: &EeWonCfgSetCall) {
                 a[3] as *mut c_void,
                 a[4] != 0,
             ),
-            Fu::Split => {
-                crate::splitobj::ee_won_split_call(obj.cast(), tr::<u32, EeWonSplitCall>(c.op), a[0], a[1], a[2]);
-            }
+            Fu::Split => {}
             Fu::Pane => {
                 let p = [a[0] as i32, a[1] as i32, a[2] as i32, a[3] as i32];
                 crate::paneobj::ee_won_pane_call(obj.cast(), tr::<u32, EeWonPaneCall>(c.op), p.as_ptr() as isize, 0, 0);

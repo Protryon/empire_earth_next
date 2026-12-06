@@ -680,9 +680,20 @@ pub(crate) fn new_splitter() -> isize {
     let c = make(EeWonMadeClass::Splitter);
     container(c);
     let host: crate::guihost::EeWonGuiHostFn = Some(crate::guisplit::ee_won_gui_split_game);
-    let s = crate::splitobj::ee_won_split_new(c as *mut c_void, host);
-    // SAFETY: the new component's `mRust` slot, its Rust splitter and its game host
-    unsafe { made_construct(c, s as *mut c_void, host, crate::guictor::EeWonGuiCtor::Splitter) };
+    let s = crate::splitobj::SplitRef::new(c as *mut c_void, host);
+    attach_widget(c, s.into_arc());
+    let mut slot = std::ptr::null_mut();
+    // SAFETY: dummy slot and live component
+    unsafe {
+        crate::guictor::ee_won_gui_construct(
+            &mut slot,
+            std::ptr::null_mut(),
+            c as *mut c_void,
+            host,
+            crate::guictor::EeWonGuiCtor::Splitter,
+            0,
+        );
+    }
     c
 }
 
@@ -710,21 +721,7 @@ fn new_multi_header_over(area: isize) -> isize {
     c
 }
 
-/// The made component `c`'s Rust object `made` into its tail's first word, then the class's statements.
-///
-/// # Safety
-/// `c` a new Rust-made component of the class `kind` constructs.
-unsafe fn made_construct(
-    c: isize,
-    made: *mut c_void,
-    host: crate::guihost::EeWonGuiHostFn,
-    kind: crate::guictor::EeWonGuiCtor,
-) {
-    // SAFETY: the contract
-    unsafe { made_construct_at(c, 0, made, host, kind) };
-}
-
-/// As `made_construct`, the Rust object into the tail's word `at`.
+/// Runs the class constructor statements for `c`, storing `made` into `m.tail[at]`.
 ///
 /// # Safety
 /// As `made_construct`; `at` the class's member for its Rust object.
@@ -1733,7 +1730,11 @@ pub(crate) unsafe fn free(p: *mut c_void) {
             crate::gamewin::rf(std::mem::take(&mut m.tail[0]), false);
         }
         // ~Label: its Rust label, then the background's component and image, then the wrapped text
-        M::Splitter => crate::splitobj::ee_won_split_free(m.tail[0] as *mut crate::splitobj::EeWonSplitter),
+        M::Splitter => {
+            if let Some(s) = detach_widget::<crate::splitobj::EeWonSplitter>(p as isize) {
+                crate::registry::unregister_widget(p as usize, &s);
+            }
+        }
         M::MultiListHeader => crate::multiobj::mhead_free(m.tail[0] as *mut crate::multiobj::EeWonMHead),
         // ~TextArea: its Rust text area, then the fonts; ~ScrollArea: its Rust scroll area, then the background's
         // component and image and the viewport
