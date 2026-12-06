@@ -121,8 +121,10 @@ impl SightHost for Game {
         with_player(player, |p| p.shared_los())
     }
     fn allied(&mut self, a: u64, b: u64) -> bool {
-        // SAFETY: the sight bodies hand live players
-        unsafe { crate::world::player_fields::allied_with(a, b) }
+        a == b
+            || with_player(a, |pa| {
+                with_player(b, |pb| pa.enemy(pb.id() as usize) == 0 && pb.enemy(pa.id() as usize) == 0)
+            })
     }
     fn sharers(&mut self, player: u64) -> Vec<u64> {
         with_player(player, |p| (0..p.sight_sharers_len()).map(|i| p.sight_sharer_handle(i)).collect())

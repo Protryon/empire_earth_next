@@ -20,8 +20,6 @@
 #![allow(non_snake_case)]
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::c_void;
-
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use crate::units::unit_save::{EeUnitsUnitSaveFn, EeUnitsUnitSaveIn, EeUnitsUnitSaveIo, SaveHost};
 
@@ -700,16 +698,10 @@ fn load_to_late<H: SaveHost, C: RecordAccess<EeUnitsComplexUnitFields>>(rd: &mut
 
 /// `RTSUnit::Load` (`depth == 0`), `EEUnit::Load` (`depth == 1`) or `EEComplexUnit::Load` (`depth >= 2`) of one unit
 /// in the `Units` arena over the host callback.
-pub fn ee_units_unit_load(
-    ctx: *mut c_void,
-    f: EeUnitsUnitSaveFn,
-    unit_handle: u64,
-    depth: i32,
-    inp: &EeUnitsUnitSaveIn,
-) -> i32 {
+pub fn ee_units_unit_load(f: EeUnitsUnitSaveFn<'_>, unit_handle: u64, depth: i32, inp: &EeUnitsUnitSaveIn) -> i32 {
     let complex_h =
         if crate::world::layout::get().is_some() && unit_handle != 0 && depth >= 2 { unit_handle } else { 0 };
-    let mut c_host = crate::units::unit_save::CallbackHost { ctx, f, unit: complex_h };
+    let mut c_host = crate::units::unit_save::CallbackHost { f, unit: complex_h };
     // the C++ loops' parts in Rust over the callback's statements (dop_save.rs)
     let mut callback = crate::units::dop_save::DopSaveHost { inner: &mut c_host };
     // the plain stores in place once the layout is registered (unit_save_views.rs)

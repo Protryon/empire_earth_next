@@ -37,9 +37,8 @@ thread_local! {
 /// `unit` a live unit of at least the depth's class; `file` a live C++ `FSFile*`. (Declared by hand in ee/RTSUnit.h,
 /// which includes no function header.)
 /// cbindgen:ignore
-#[no_mangle]
 #[allow(clippy::unnecessary_cast)] // c_ulong is u32 on Windows, u64 on LP64
-pub unsafe extern "C" fn ee_units_unit_file(
+pub unsafe fn ee_units_unit_file(
     load: bool,
     unit: *mut c_void,
     depth: c_int,
@@ -50,39 +49,30 @@ pub unsafe extern "C" fn ee_units_unit_file(
     let u = unit as usize as u64;
     let is_complex = depth >= 2;
     let spare = if load && is_complex { crate::units::goals::ee_units_gq_new(u) } else { std::ptr::null_mut() };
-    let mut ctx = Context { unit: u, file, major, minor, spare };
+    let ctx = Context { unit: u, file, major, minor, spare };
     let input = EeUnitsUnitSaveIn {
         major: major as u32,
         minor: minor as u32,
         live_state: u8::from(is_complex && crate::save_versions::EESaveHasLiveState(major, minor)),
         running_state: u8::from(is_complex && crate::save_versions::EESaveHasRunningState(major, minor)),
     };
-    let c = std::ptr::from_mut(&mut ctx).cast::<c_void>();
+    let mut op_fn = |op: i32, index: u32, io: &mut EeUnitsUnitSaveIo| -> i32 {
+        if crate::units::save_prim::is_primitive(op) {
+            // SAFETY: live file and io for this save/load
+            return unsafe { crate::units::save_prim::game::ee_units_save_primitive(ctx.file, op, io) };
+        }
+        statement(&ctx, op, index, io)
+    };
     let r = if load {
-        ee_units_unit_load(c, operation, u, depth, &input)
+        ee_units_unit_load(&mut op_fn, u, depth, &input)
     } else {
-        ee_units_unit_save(c, operation, u, depth, &input)
+        ee_units_unit_save(&mut op_fn, u, depth, &input)
     };
     if !spare.is_null() {
         // SAFETY: the queue made above
         unsafe { crate::units::goals::ee_units_gq_free(spare) };
     }
     r as i32
-}
-
-/// The host of [`ee_units_unit_file`]'s bodies (the original's `EEUnitSaveOperation`): 0 for a statement it has not.
-///
-/// # Safety
-/// `ctx` the live [`Context`]; `io` a live record.
-unsafe extern "C" fn operation(ctx: *mut c_void, op: i32, index: u32, io: *mut EeUnitsUnitSaveIo) -> i32 {
-    // SAFETY: the caller's contract; `ctx`, `io`, the unit and the file live through the save or load
-    unsafe {
-        let (ctx, io) = (&*ctx.cast::<Context>(), &mut *io);
-        if crate::units::save_prim::is_primitive(op) {
-            return crate::units::save_prim::game::ee_units_save_primitive(ctx.file, op, io);
-        }
-        statement(ctx, op, index, io)
-    }
 }
 
 /// One statement of [`operation`] (its switch).

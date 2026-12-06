@@ -741,8 +741,7 @@ pub mod game {
             crate::units::step::store_step_resources_rotting(id, object, time, amount, tick_ms)
         }
         fn note_step(&mut self, kind: u32, id: u32, words: &[u32]) {
-            // SAFETY: the words are live for the call
-            unsafe { crate::units::notes::ee_units_note_step(kind, id, words.as_ptr(), words.len() as u32) }
+            crate::units::notes::step(kind, id, words);
         }
     }
 

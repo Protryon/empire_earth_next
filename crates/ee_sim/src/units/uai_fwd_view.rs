@@ -108,13 +108,14 @@ static CONVERT_FLAG: AtomicBool = AtomicBool::new(false);
 
 /// `player->NoticeForeignUnit(unit)`: a player meets another when it first sees a unit of a non-gaia player.
 pub(crate) fn notice_foreign(player: u64, unit: u64) {
-    use crate::world::player_fields::{rts_of, saved_of};
-    // SAFETY: live player and unit handles: the players' records in place
-    unsafe {
-        let saved = saved_of(player);
-        if (*saved).mCombatState == 0 && (*rts_of(crate::units::cu_fwd_view::owner(unit))).mPlayerID != 0 {
-            (*saved).mCombatState = 1;
-        }
+    let owner = crate::units::cu_fwd_view::owner(unit);
+    let non_gaia = crate::units::rec::with_player(owner, |p| p.id() != 0).unwrap_or(false);
+    if non_gaia {
+        crate::units::rec::with_player_mut(player, |p| {
+            if p.saved.mCombatState == 0 {
+                p.saved.mCombatState = 1;
+            }
+        });
     }
 }
 
@@ -134,9 +135,16 @@ pub(crate) fn goal_of_kind(goal: usize, kind: u8) -> usize {
 
 /// `EEUGRust::NewAttackUnit(attacker, target, arg, false)`
 pub(crate) fn new_attack(attacker: u64, target: u64, arg: bool) -> usize {
-    let op = crate::combat::goal_dispatch::EE_COMBAT_GOAL_NEW_ATTACK;
-    // SAFETY: live unit handles (the target may be 0)
-    unsafe { crate::units::goal_calls::ee_units_goal_new_call(2, arg, op, attacker, target, 0, 0, 0) as usize }
+    crate::units::goal_spec::make(&crate::units::goal_spec::GoalPlan {
+        kind: 2,
+        arg,
+        op: crate::combat::goal_dispatch::EE_COMBAT_GOAL_NEW_ATTACK,
+        a: attacker,
+        b: target,
+        i: [0; 4],
+        f: [0.0; 4],
+        group_movement: None,
+    }) as usize
 }
 
 thread_local! {
@@ -386,10 +394,8 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
 
 /// `unit->mGoalState->Call(op, unit)` (`Work`, `Step`, the face-yaw call)
 fn goal_state_call(unit: u64, op: i32) -> i64 {
-    let goal = with_unit(unit, |u| ptr_const::<crate::units::goal_obj::EeUnitsGoalBase>(u.complex.mGoalState as u64))
-        .unwrap_or(std::ptr::null());
-    // SAFETY: live complex unit with a goal
-    unsafe { crate::units::goal_obj::ee_units_goal_call(op, goal, unit, 0, null_mut()) }
+    let goal = with_unit(unit, |u| u.complex.mGoalState as u64).unwrap_or(0);
+    crate::units::goal_obj::invoke(goal, op, (unit, 0))
 }
 
 /// The update host's read `code` of the context's class and unit when it is one Rust call (None: the C++ host's).

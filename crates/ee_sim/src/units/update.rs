@@ -206,8 +206,8 @@ const OFF_MAP: i64 = -10000;
 /// The C++ side of a unit's `Update` (`ctx`: the host's: the class and the unit).
 pub struct EeUnitsUpdateHost {
     pub ctx: *mut c_void,
-    pub read: extern "C" fn(ctx: *mut c_void, code: i32) -> i64,
-    pub act: extern "C" fn(ctx: *mut c_void, code: i32, a: i64, b: i64) -> i64,
+    pub read: fn(ctx: *mut c_void, code: i32) -> i64,
+    pub act: fn(ctx: *mut c_void, code: i32, a: i64, b: i64) -> i64,
     /// the class whose sequence runs (an `EEUnitClass*`: the host's `theClass`, for update_views.rs's reads)
     pub class: u64,
 }

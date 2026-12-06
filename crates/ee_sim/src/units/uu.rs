@@ -381,6 +381,8 @@ pub trait UuHost {
     fn path_area_id(&mut self, x: i32, y: i32) -> u16;
     /// a gate's two ends: the positions of its outermost carrier's last linked carrier and last linked piece
     fn gate_ends(&mut self, gate: u64) -> [[f32; 3]; 2];
+    /// sets `mLaunchYaw` on a complex unit
+    fn set_launch_yaw(&mut self, _unit: u64, _yaw: f32) {}
 }
 
 /// `RTSMap::GetTile` of the world's map.

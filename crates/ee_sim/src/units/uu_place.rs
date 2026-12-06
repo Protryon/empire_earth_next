@@ -402,8 +402,7 @@ pub fn dock_ship_placement<H: UuHost + ?Sized>(
         0.0174 + step + yaw
     };
     if next != me.launch_yaw() {
-        // SAFETY: the complex unit's record, live for the call; a plain write of the member, no reference kept
-        unsafe { (*me.0.cx.cast_mut()).mLaunchYaw = next };
+        h.set_launch_yaw(unit, next);
     }
     found
 }

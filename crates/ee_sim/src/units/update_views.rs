@@ -23,8 +23,7 @@ fn bits(v: f32) -> i64 {
 }
 
 fn class_view<'t>(t: &'t WorldRead, class_handle: u64) -> Option<crate::world::view::ClassView<'t>> {
-    // SAFETY: the host's class is live for the call
-    unsafe { crate::world::view::ClassView::of(t, class_handle) }
+    crate::units::rec::class_view(t, class_handle)
 }
 
 fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
@@ -58,16 +57,8 @@ pub fn view_read(t: &WorldRead, unit: u64, class_handle: u64, code: i32) -> Opti
         EE_UNITS_ACT_R_PATH_ATTEMPTS_EXCEEDED => {
             let goal = u.goal_handle();
             let attempts = crate::units::goal_obj::goal_path_attempts(goal);
-            // SAFETY: the unit's live goal
-            let max = unsafe {
-                crate::units::goal_obj::call(
-                    crate::units::rust_goal::EE_UNITS_GOAL_MAX_PATH_ATTEMPTS,
-                    goal,
-                    0,
-                    0,
-                    core::ptr::null_mut(),
-                )
-            };
+            let max =
+                crate::units::goal_obj::invoke(goal, crate::units::rust_goal::EE_UNITS_GOAL_MAX_PATH_ATTEMPTS, (0, 0));
             b(attempts as u32 > max as i32 as u32)
         }
         EE_UNITS_UPD_R_REGENERATES => match stats() {

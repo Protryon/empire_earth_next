@@ -146,8 +146,7 @@ pub(crate) struct Ctx<'t> {
 
 impl<'t> Ctx<'t> {
     pub(crate) fn class_of(&self, h: u64) -> Option<ClassView<'t>> {
-        // SAFETY: a live class the body handed over (the world held)
-        unsafe { ClassView::of(self.t, h) }
+        crate::units::rec::class_view(self.t, h)
     }
     pub(crate) fn cls(&self) -> Option<ClassView<'t>> {
         self.class_of(self.class)
@@ -165,13 +164,11 @@ impl<'t> Ctx<'t> {
     }
     /// `a` as a player
     pub(crate) fn op(&self) -> Option<PlayerView<'t>> {
-        // SAFETY: the live player the body handed over
-        unsafe { PlayerView::of(self.t, self.a) }
+        crate::units::rec::player_view(self.t, self.a)
     }
     /// `a` as a tile
     pub(crate) fn ot(&self) -> Option<TileView<'t>> {
-        // SAFETY: the live tile the body handed over
-        unsafe { TileView::of(self.t, self.a) }
+        crate::units::rec::tile_view(self.t, self.a)
     }
     pub(crate) fn world(&self) -> Option<WorldView<'t>> {
         WorldView::global(self.t)
@@ -302,9 +299,9 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         }
         // `inPlayer->mPendingUnits.push_back(inUnit)`: the player's Rust list (player_lists.rs)
         EE_UNITS_UC_PENDING_PUSH => {
-            let o = crate::world::player_fields::objects_of(a);
-            // SAFETY: the live player the body was handed; its lists made by its constructors
-            unsafe { (*(*o).mLists).lists[crate::units::player_lists::EE_UNITS_LISTS_PENDING as usize].push(b as u64) };
+            crate::units::player_lists::with_lists_mut(a, |l| {
+                l.lists[crate::units::player_lists::EE_UNITS_LISTS_PENDING as usize].push(b as u64);
+            });
             0
         }
         EE_UNITS_UC_RECORD_ATTRIBUTES => i64::from(row(unit).mNumAttributes),

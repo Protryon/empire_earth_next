@@ -563,8 +563,7 @@ pub fn ee_units_ucn_faces_point(class: u64, unit: u64, x: f32, y: f32, tolerance
 
 /// `FindImpactUnit` within its host-read scope (slot 0); its CBQR record (the attack goal's target, the unit found's
 /// id, the owner's firing-high flag or all ones without an owner) when outermost (units round 11).
-#[no_mangle]
-pub extern "C" fn ee_units_ucn_impact_unit(unit: u64) -> u64 {
+pub fn ee_units_ucn_impact_unit(unit: u64) -> u64 {
     use crate::combat::cg_query as q;
     let outer = q::ee_combat_host_read_enter(0);
     let found = q::cgq_impact_unit(unit);

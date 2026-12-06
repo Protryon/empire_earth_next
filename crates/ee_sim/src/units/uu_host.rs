@@ -13,7 +13,7 @@ use crate::units::rec::{unit_view, with_unit, with_unit_mut};
 use crate::units::uu::{EeUnitsUuClass, EeUnitsUuUnit, UuHost};
 use crate::units::uu_tiles::Tile;
 use crate::units::uu_world::UuWorld;
-use crate::world::{ClassView, GroupView, MapView, PlayerView, TileView, UnitView, WorldRead, WorldView};
+use crate::world::{ClassView, GroupView, PlayerView, TileView, UnitView, WorldRead, WorldView};
 
 /// `ee_units_uu_host_world`'s questions and writes (one C++ switch).
 const WORLD_CAN_PRODUCE: i32 = 4;
@@ -161,8 +161,7 @@ impl UuHost for Game {
         read(|t| WorldView::global(t).and_then(|w| w.map()).map_or(0, |m| m.handle()))
     }
     fn map_tile(&mut self, map: u64, x: i32, y: i32) -> u64 {
-        // SAFETY: a live map (or 0)
-        read(|t| unsafe { MapView::of(t, map) }.and_then(|m| m.tile(x.into(), y.into())).map_or(0, |t| t.handle()))
+        crate::units::rec::with_map(map, |m| m.tile(x.into(), y.into()).map_or(0, |t| t.as_handle())).unwrap_or(0)
     }
     fn tile_terrain(&mut self, tile: u64) -> i32 {
         tile_read(tile, |t| t.terrain_type() as i32)
@@ -241,19 +240,13 @@ impl UuHost for Game {
         if virtual_call {
             return surrounding_tiles_of(class, target, 1);
         }
+        let _ = crate::combat::cg_query::rust_calls::ee_units_uc_rest;
         with_tile_vec(|list| {
-            // SAFETY: a live unit and its class; `list` is a live C++ tile vector
-            unsafe {
-                crate::combat::cg_query::rust_calls::ee_units_uc_rest(
-                    crate::units::uc_rest::EE_UNITS_UC_DO_R_BASE_SURROUNDING,
-                    ptr_mut(class),
-                    ptr_mut(target),
-                    list,
-                    1,
-                    0,
-                    std::ptr::null_mut(),
-                );
-            }
+            crate::units::uc_rest::game::call(
+                crate::units::uc_rest::EE_UNITS_UC_DO_R_BASE_SURROUNDING,
+                [class, target, list],
+                [1, 0],
+            );
         })
     }
     fn container_continent(&mut self, container: u64, unit: u64) -> u64 {
@@ -280,7 +273,7 @@ impl UuHost for Game {
         }
     }
     fn continent_number(&mut self, continent: u64) -> u16 {
-        continent_rec(continent).id
+        crate::astar::objects::with_continent(continent, |c| c.id).unwrap_or(0)
     }
     fn are_connected(&mut self, a: u64, b: u64, flags: i32) -> bool {
         crate::astar::cm_queries::are_connected(a, b, flags as i32)
@@ -380,8 +373,7 @@ impl UuHost for Game {
         );
     }
     fn set_transformation(&mut self, complex: u64, m: &GeTransformation) {
-        // SAFETY: a live complex unit; sixteen floats
-        unsafe { (crate::host::game().ee_units_uu_host_set_transformation)(complex, m.m.as_ptr().cast()) }
+        crate::units::u12a_small::game::set_transformation_of(complex, &m.m, true);
     }
     fn is_tile_flat(&mut self, x: i32, y: i32) -> bool {
         (crate::host::game().ee_gamecpp_map_tile_flat)(ptr_mut(crate::units::host_fwd::world_map()), x as u32, y as u32)
@@ -398,23 +390,18 @@ impl UuHost for Game {
         unsafe { crate::units::group_host::ee_units_group_get(active_group(player), 5, 0) as u16 }
     }
     fn citizen_passability(&mut self, player: u64) -> i32 {
-        // SAFETY: a live player
-        unsafe {
-            crate::units::player_body::game::ee_units_player_body(
-                ptr_mut(player),
-                crate::units::player_body::EE_UNITS_PLAYER_DO_CITIZEN_PASSABILITY,
-                0,
-                0,
-                0,
-                0.0,
-            ) as i32
-        }
+        crate::units::player_body::game::run_body(
+            player,
+            crate::units::player_body::EE_UNITS_PLAYER_DO_CITIZEN_PASSABILITY,
+            (0, 0, 0),
+            0.0,
+        ) as i32
     }
     fn saves_visibility(&mut self, player: u64) -> bool {
         player_read(player, |p| p.save_vis_map())
     }
     fn continent_category(&mut self, continent: u64) -> u8 {
-        continent_rec(continent).category
+        crate::astar::objects::with_continent(continent, |c| c.category).unwrap_or(0)
     }
     fn are_connected_by_id(&mut self, a: u16, b: u16, flags: i32) -> bool {
         let (second, first) = (cm_lookup::continent_by_id(b), cm_lookup::continent_by_id(a));
@@ -488,6 +475,9 @@ impl UuHost for Game {
     }
     fn gate_ends(&mut self, gate: u64) -> [[f32; 3]; 2] {
         uu_world_ops::gate_ends(&mut Ops, gate)
+    }
+    fn set_launch_yaw(&mut self, unit: u64, yaw: f32) {
+        with_unit_mut(unit, |u| u.complex.mLaunchYaw = yaw);
     }
 }
 
@@ -749,11 +739,13 @@ impl UuWorld for Game {
     fn region_units(&mut self, x: i32, y: i32) -> Vec<u64> {
         with_regions(|r| r.region(x as u32, y as u32).cloned().unwrap_or_default()).unwrap_or_default()
     }
-}
-
-fn continent_rec<'a>(continent: u64) -> &'a crate::astar::continent::EeAStarContinentRecord {
-    // SAFETY: a continent the manager gave
-    unsafe { crate::astar::cm_io::continent(continent) }
+    fn clear_resource_amount(&mut self, unit: u64) {
+        with_unit_mut(unit, |u| {
+            if u.unit.mResourceAmount != 0 {
+                u.unit.mResourceAmount = 0;
+            }
+        });
+    }
 }
 
 /// Allocates a temporary C++ tile vector, passes its address to `f`, reads the tiles out, and deletes it.
@@ -813,16 +805,18 @@ pub(crate) fn units_of_handle(h: u64) -> Vec<u64> {
     unsafe { units_of(ptr_mut(h)) }
 }
 
+/// Replaces a `std::vector<EEUnit*>`'s handles by vector handle.
+pub(crate) fn set_units_handle(h: u64, units: &[u64]) {
+    // SAFETY: live unit vector handle
+    unsafe { set_units(ptr_mut(h), units) }
+}
+
 /// Reads a `std::vector<EEUnit*>` by handle, runs `f`, and writes the updated handles back.
 pub(crate) fn with_cpp_units<R>(h: u64, f: impl FnOnce(&mut Vec<u64>) -> R) -> R {
-    let p = ptr_mut::<c_void>(h);
-    // SAFETY: live unit vector handle
-    unsafe {
-        let mut units = units_of(p);
-        let r = f(&mut units);
-        set_units(p, &units);
-        r
-    }
+    let mut units = units_of_handle(h);
+    let r = f(&mut units);
+    set_units_handle(h, &units);
+    r
 }
 
 /// A `std::vector<EEUnit*>`'s units.
@@ -847,24 +841,18 @@ pub fn units_vector_new() -> u64 {
 }
 
 /// Deletes a vector of [`units_vector_new`].
-///
-/// # Safety
-/// `v` a vector of [`units_vector_new`], not used after.
-pub unsafe fn units_vector_delete(v: u64) {
-    // SAFETY: the caller's contract
+pub fn units_vector_delete(v: u64) {
+    // SAFETY: `v` was allocated by `units_vector_new`
     unsafe { (crate::host::game().ee_units_uu_host_units_delete)(ptr_mut(v)) }
 }
 
 /// `f` on a fresh `std::vector<EEUnit*>` holding `units` (a body's local list; deleted after).
 pub fn with_units_vector<R>(units: &[u64], f: impl FnOnce(u64) -> R) -> R {
-    // SAFETY: a fresh vector, live until its delete below
-    unsafe {
-        let v = units_vector_new();
-        set_units(ptr_mut(v), units);
-        let r = f(v);
-        units_vector_delete(v);
-        r
-    }
+    let v = units_vector_new();
+    set_units_handle(v, units);
+    let r = f(v);
+    units_vector_delete(v);
+    r
 }
 
 /// Replaces a `std::vector<EEUnit*>`'s units.
