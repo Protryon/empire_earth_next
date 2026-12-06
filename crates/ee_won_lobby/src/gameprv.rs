@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use crate::chatobj;
 use crate::dlglogic::{ee_won_dlglogic_new, EeWonDlgLogicCall};
 use crate::hostops::rc;
-use crate::lanobj::{ee_won_lan_call, ee_won_lan_new_model, EeWonLan, EeWonLanCall};
+use crate::lanobj::{EeWonLanCall, LanRef};
 use crate::lobbyconf::{self, EeWonLobbyConfNum};
 use crate::lobbyctl::{ee_won_lobbyctl_call, ee_won_lobbyctl_of, EeWonLobbyCtlCall};
 use crate::lobbyevt::{self, EeWonLobbyEvtKind};
@@ -224,15 +224,17 @@ pub(crate) fn reset_room_dir() {
 
 // ---- Makers for the 7 logics
 
-fn make_account(self_logic: *mut c_void) -> *mut c_void {
-    ee_won_logic_new(EeWonLogicKind::Account, self_logic, Some(crate::gamelogic::game_account_host)).cast()
+fn make_account(self_logic: *mut c_void) -> logicshell::LogicObj {
+    logicshell::LogicObj::Raw(
+        ee_won_logic_new(EeWonLogicKind::Account, self_logic, Some(crate::gamelogic::game_account_host)).cast(),
+    )
 }
 
-fn make_dialog(self_logic: *mut c_void) -> *mut c_void {
-    ee_won_dlglogic_new(self_logic, None).cast()
+fn make_dialog(self_logic: *mut c_void) -> logicshell::LogicObj {
+    logicshell::LogicObj::Raw(ee_won_dlglogic_new(self_logic, None).cast())
 }
 
-fn make_init(self_logic: *mut c_void) -> *mut c_void {
+fn make_init(self_logic: *mut c_void) -> logicshell::LogicObj {
     let sess = unsafe {
         ee_won_net::rustref::ee_won_rustref_make(
             ee_won_net::cppcore::EeWonCoreObject::HttpSession,
@@ -240,30 +242,36 @@ fn make_init(self_logic: *mut c_void) -> *mut c_void {
         )
     };
     logicshell::ee_won_logicshell_made_set_slot(self_logic, 0, sess);
-    ee_won_logic_new(EeWonLogicKind::Init, self_logic, Some(crate::gamelogic::game_init_host)).cast()
+    logicshell::LogicObj::Raw(
+        ee_won_logic_new(EeWonLogicKind::Init, self_logic, Some(crate::gamelogic::game_init_host)).cast(),
+    )
 }
 
-fn make_routing(self_logic: *mut c_void) -> *mut c_void {
+fn make_routing(self_logic: *mut c_void) -> logicshell::LogicObj {
     let sl = modelobj::made_new(EeWonModelKind::ServerList);
     let gl = modelobj::made_new_game_list(2);
     logicshell::ee_won_logicshell_made_set_slot(self_logic, 0, sl);
     logicshell::ee_won_logicshell_made_set_slot(self_logic, 1, gl);
-    ee_won_routelogic_new_model(self_logic, crate::gamelogic::game_routing_host, sl, gl).cast()
+    logicshell::LogicObj::Raw(
+        ee_won_routelogic_new_model(self_logic, crate::gamelogic::game_routing_host, sl, gl).cast(),
+    )
 }
 
-fn make_staging(self_logic: *mut c_void) -> *mut c_void {
-    ee_won_staging_new_model(self_logic, Some(crate::gamelogic::game_lobbycpp_host)).cast()
+fn make_staging(self_logic: *mut c_void) -> logicshell::LogicObj {
+    logicshell::LogicObj::Raw(ee_won_staging_new_model(self_logic, Some(crate::gamelogic::game_lobbycpp_host)).cast())
 }
 
-fn make_lan(self_logic: *mut c_void) -> *mut c_void {
+fn make_lan(self_logic: *mut c_void) -> logicshell::LogicObj {
     let cl = modelobj::made_new(EeWonModelKind::ClientList);
     let g1 = modelobj::made_new_game_list(1);
     let g3 = modelobj::made_new_game_list(3);
-    ee_won_lan_new_model(self_logic, Some(crate::gamelogic::game_lobbycpp_host), cl, g1, g3).cast()
+    logicshell::LogicObj::Lan(LanRef::new_model(self_logic, Some(crate::gamelogic::game_lobbycpp_host), cl, g1, g3))
 }
 
-fn make_ping(self_logic: *mut c_void) -> *mut c_void {
-    ee_won_logic_new(EeWonLogicKind::Ping, self_logic, Some(crate::gamelogic::game_ping_host)).cast()
+fn make_ping(self_logic: *mut c_void) -> logicshell::LogicObj {
+    logicshell::LogicObj::Raw(
+        ee_won_logic_new(EeWonLogicKind::Ping, self_logic, Some(crate::gamelogic::game_ping_host)).cast(),
+    )
 }
 
 // ---- PrvHost in Rust (replaces WONLobbyPrv.cpp's PrvHost completely)
@@ -1108,10 +1116,8 @@ pub fn ee_won_lobby_room_chat_parser(flags: i32) -> *mut c_void {
         lobbyprv::route_call(EeWonRouteLogicCall::ClientList, 0, 0).unwrap_or(0)
     } else if ee_won_lobby_on_lan_screen() {
         let lan = logic_shell(5);
-        if lan != 0 {
-            let r = logicshell::ee_won_logicshell_made_rust(lan as *const c_void);
-            // SAFETY: live `EeWonLan`
-            ee_won_lan_call(r as *mut EeWonLan, EeWonLanCall::ClientList, null_mut(), null_mut(), 0, 0)
+        if let Some(r) = logicshell::made_lan(lan as *const c_void) {
+            r.call(EeWonLanCall::ClientList, null_mut(), null_mut(), 0, 0)
         } else {
             0
         }
