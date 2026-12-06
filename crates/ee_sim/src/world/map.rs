@@ -526,7 +526,7 @@ pub mod tile_cursor {
 
     use super::Tile;
 
-    const SLOTS: usize = 128;
+    const SLOTS: usize = 4096;
 
     struct Ring {
         slots: Vec<Vec<u64>>,

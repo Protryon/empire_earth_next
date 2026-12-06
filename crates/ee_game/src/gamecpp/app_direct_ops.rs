@@ -1839,7 +1839,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                     let b = Box::from_raw(old);
                     ee_sim::cp::ffi::ee_cp_influence_free(b.table);
                 }
-                let map_size = (*(a[0] as usize as *const ee_sim::world::map_fields::EeUnitsRtsMapFields)).mSize;
+                let map_size = crate::rts::map::map_ref(a[0] as usize).rts.mSize;
                 let num_players = rec::world_rts(p).mNumPlayers;
                 let new_tbl = Box::into_raw(Box::new(InfluenceTableObj {
                     table: ee_sim::cp::ffi::ee_cp_influence_new(map_size as u32, 9, num_players as u32),
