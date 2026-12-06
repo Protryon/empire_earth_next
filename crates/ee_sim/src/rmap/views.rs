@@ -14,20 +14,22 @@ fn read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
     f(&t)
 }
 
+/// `f` on the map `map` (default when `map` is 0).
+fn with_map<R: Default>(map: usize, f: impl FnOnce(MapView<'_>) -> R) -> R {
+    // SAFETY: the map the random map makes, live through the call
+    read(|t| unsafe { MapView::of(t, map as u64) }.map_or_else(R::default, f))
+}
+
 /// The map `map`'s `GetTile((unsigned long)x, (unsigned long)y)` (0: off the map).
 pub fn tile(map: usize, x: i64, y: i64) -> usize {
-    // SAFETY: the map the random map makes, live through the call
-    read(|t| unsafe { MapView::of(t, map as u64) }.and_then(|m| m.tile(x, y)).map_or(0, |k| k.handle() as usize))
+    with_map(map, |m| m.tile(x, y).map_or(0, |k| k.handle() as usize))
 }
 
 /// The map's `mL195610`, `mL195614` (its rows and columns of tiles) and `mSize`.
 pub fn dimensions(map: usize) -> (i64, i64, i64) {
-    // SAFETY: as [`tile`]
-    read(|t| {
-        unsafe { MapView::of(t, map as u64) }.map_or((0, 0, 0), |m| {
-            let r = m.rts().get();
-            (r.mL195610 as i64, r.mL195614 as i64, m.size())
-        })
+    with_map(map, |m| {
+        let r = m.rts().get();
+        (r.mL195610 as i64, r.mL195614 as i64, m.size())
     })
 }
 
@@ -109,21 +111,24 @@ pub fn unit(unit: usize) -> RmapUnitReads {
     })
 }
 
+/// `f` on the player `player` (default when `player` is 0).
+fn with_player<R: Default>(player: usize, f: impl FnOnce(PlayerView<'_>) -> R) -> R {
+    // SAFETY: a player of the game
+    read(|t| unsafe { PlayerView::of(t, player as u64) }.map_or_else(R::default, f))
+}
+
 /// The player `player`'s `mPlayerID` and `mEnemies[id]`.
 pub fn player_id(player: usize) -> i64 {
-    // SAFETY: a player of the game
-    read(|t| unsafe { PlayerView::of(t, player as u64) }.map_or(0, |p| p.id() as i64))
+    with_player(player, |p| p.id() as i64)
 }
 
 pub fn player_enemy(player: usize, id: i64) -> i64 {
-    // SAFETY: as above
-    read(|t| unsafe { PlayerView::of(t, player as u64) }.map_or(0, |p| p.enemy(id as usize) as i64))
+    with_player(player, |p| p.enemy(id as usize) as i64)
 }
 
 /// The player `player`'s `mMaxStartingCitizens`.
 pub fn player_max_starting_citizens(player: usize) -> i32 {
-    // SAFETY: a player of the game
-    read(|t| unsafe { PlayerView::of(t, player as u64) }.map_or(0, |p| p.player().fields.mMaxStartingCitizens))
+    with_player(player, |p| p.player().fields.mMaxStartingCitizens)
 }
 
 #[cfg(test)]

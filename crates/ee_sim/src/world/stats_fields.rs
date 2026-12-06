@@ -102,7 +102,6 @@ impl Default for EeUnitsUnitClassUpgradeLinks {
 
 // SAFETY: the pointers are the C++ object's members, read and written only on the simulation thread
 unsafe impl Send for EeUnitsUnitClassUpgradeLinks {}
-unsafe impl Sync for EeUnitsUnitClassUpgradeLinks {}
 
 #[cfg(test)]
 mod links_tests {

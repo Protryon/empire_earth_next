@@ -8,7 +8,6 @@ use std::ffi::c_void;
 
 use crate::tech::contagion_save::ContagionNumber;
 use crate::tech::contagion_store::*;
-use crate::world::{PlayerView, WorldRead};
 
 /// The game's world: the C++'s `ee_contagion_world`, the world views.
 pub struct CppWorld;
@@ -47,14 +46,20 @@ impl ContagionWorld for CppWorld {
         crate::scenario::world_views::read_world(|w| unit_in(w, unit))
     }
     fn enemies(&mut self, player: u64, other_player: u64) -> bool {
-        // SAFETY: as `unit`; units' players are live
-        unsafe {
-            let t = WorldRead::begin();
-            let (Some(p), Some(o)) = (PlayerView::of(&t, player), PlayerView::of(&t, other_player)) else {
+        if player == 0 || other_player == 0 {
+            return false;
+        }
+        crate::scenario::world_views::read_world(|w| {
+            let (Some(pid), Some(oid)) =
+                (w.player_id_of_addr(player as usize), w.player_id_of_addr(other_player as usize))
+            else {
                 return false;
             };
-            p.enemy(o.id() as usize) != 0
-        }
+            let (Some(p), Some(o)) = (w.player(pid), w.player(oid)) else {
+                return false;
+            };
+            p.saved.mEnemies.get(o.rts.mPlayerID as usize).copied().unwrap_or(0) != 0
+        })
     }
     fn reference(&mut self, unit: u64, on: bool) {
         call(EE_CONTAGION_WORLD_REFERENCE, unit, on as u64, 0, 0.0, std::ptr::null_mut());

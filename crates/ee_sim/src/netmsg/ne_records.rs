@@ -213,11 +213,7 @@ static BUILDERS: [AtomicUsize; 256] = [const { AtomicUsize::new(0) }; 256];
 
 /// Registers `builder` (NULL: none) for the types `first..=last` (`NEMessage::RegisterKnownMessages` 0x20..0x3c,
 /// `EEMessage::RegisterKnownMessages` 0x41..0xfd).
-pub fn ee_netmsg_register_builder(
-    first: u8,
-    last: u8,
-    builder: Option<unsafe extern "C" fn(data: *mut u8) -> *mut c_void>,
-) {
+pub fn ee_netmsg_register_builder(first: u8, last: u8, builder: Option<EeNetMsgBuilder>) {
     let value = builder.map_or(0, |b| b as usize);
     for t in first..=last {
         BUILDERS[t as usize].store(value, Ordering::Release);
@@ -267,10 +263,9 @@ mod tests {
     }
 
     use super::*;
-    use std::ffi::CStr;
 
-    fn label(t: u8) -> String {
-        unsafe { CStr::from_ptr(type_info(t).label) }.to_str().unwrap().to_string()
+    fn label(t: u8) -> &'static str {
+        find(t).map_or("", |(_, _, info)| info.label.trim_end_matches('\0'))
     }
 
     #[test]

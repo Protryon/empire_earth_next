@@ -109,19 +109,15 @@ impl EeTechTreeFields {
         };
         // SAFETY: the tree's epochs are live epochs node_new made, with their data (the tree owns them until its
         // destructor takes them)
-        node(unsafe { epoch_get(e, id) })
+        let found = unsafe {
+            if (*(*node(e)).mData).mID == id {
+                e
+            } else {
+                lists(e).nodes.get(&id).copied().unwrap_or(0)
+            }
+        };
+        node(found)
     }
-}
-
-/// `EETechTreeEpoch::Get`: the epoch for its own id, else one of its nodes, else 0.
-///
-/// # Safety
-/// `e` is a live epoch with its data.
-pub unsafe fn epoch_get(e: usize, id: i32) -> usize {
-    if (*(*node(e)).mData).mID == id {
-        return e;
-    }
-    lists(e).nodes.get(&id).copied().unwrap_or(0)
 }
 
 /// [`EeTechTreeFields::get`] of a tree by its address (an `EETechTree*`).
@@ -280,10 +276,12 @@ mod tests {
             let d = data_new();
             (*d).mID = 3;
             (*e).mData = d;
-            lists(e as usize).nodes.insert(3001, n as usize);
-            assert_eq!(epoch_get(e as usize, 3), e as usize);
-            assert_eq!(epoch_get(e as usize, 3001), n as usize);
-            assert_eq!(epoch_get(e as usize, 3002), 0);
+            lists(e as usize).nodes.insert(2, n as usize);
+            let mut t = EeTechTreeFields::default();
+            t.epochs_mut().extend([0, e as usize, e as usize, e as usize]);
+            assert_eq!(t.get(3), e);
+            assert_eq!(t.get(2), n);
+            assert!(t.get(1).is_null());
             data_drop(d);
             node_drop(n);
             node_drop(e);

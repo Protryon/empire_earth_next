@@ -286,7 +286,6 @@ macro_rules! pointer_array {
 
         // SAFETY: the C++ objects' lists, used on the thread that owns them (as the C++ vectors were)
         unsafe impl Send for $t {}
-        unsafe impl Sync for $t {}
     };
 }
 pointer_array!(EeAreaEffectList, EeCxxAreaEffect);

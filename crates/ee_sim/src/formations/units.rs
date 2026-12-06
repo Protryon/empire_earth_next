@@ -14,7 +14,6 @@ use crate::formations::{EeFormationFrame, EeFormationSlot, Vec3};
 use crate::world::view::{GroupView, UnitView, WorldRead, WorldView};
 
 /// `EEFormationSlot` (ee/EEFormation.h): the position, the unit (an `EEComplexUnit*`) and the heading.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeFormationUnitSlot {
     pub position: Vec3,
@@ -103,7 +102,7 @@ fn place_into(kind: i32, min_radius: f32, frame: &EeFormationFrame, units: &[u64
     for (dst, slot) in out.iter_mut().zip(slots.iter()) {
         *dst = EeFormationUnitSlot {
             position: slot.position,
-            unit: units[slot.unit as usize] as *mut c_void,
+            unit: std::ptr::with_exposed_provenance_mut(units[slot.unit as usize] as usize),
             heading: slot.heading,
         };
     }
@@ -111,7 +110,6 @@ fn place_into(kind: i32, min_radius: f32, frame: &EeFormationFrame, units: &[u64
 
 /// `EEFormation`'s members (the original's from `mOrientation` on; ee/EEFormation.h until units round 21: the groups'
 /// and the herds' formation statements read and write them here).
-#[repr(C)]
 #[allow(non_snake_case)]
 pub struct EeFormationFields {
     /// `mOrientation` (a `GETransformation`: its `mMatrix`)
@@ -156,8 +154,7 @@ pub fn formation_new(kind: i32) -> u64 {
 /// # Safety
 /// `formation` is a live formation.
 pub unsafe fn formation_reference(formation: u64) {
-    // SAFETY: the caller's contract
-    unsafe { (*(formation as usize as *mut Formation)).references += 1 };
+    (*std::ptr::with_exposed_provenance_mut::<Formation>(formation as usize)).references += 1;
 }
 
 /// `formation->Dereference()`: the formation deleted with its last reference.
@@ -165,13 +162,10 @@ pub unsafe fn formation_reference(formation: u64) {
 /// # Safety
 /// `formation` is a live formation; it is gone after its last reference.
 pub unsafe fn formation_dereference(formation: u64) {
-    let f = formation as usize as *mut Formation;
-    // SAFETY: the caller's contract; the last reference owns the box `formation_new` made
-    unsafe {
-        (*f).references -= 1;
-        if (*f).references == 0 {
-            drop(Box::from_raw(f));
-        }
+    let f = std::ptr::with_exposed_provenance_mut::<Formation>(formation as usize);
+    (*f).references -= 1;
+    if (*f).references == 0 {
+        drop(Box::from_raw(f));
     }
 }
 
@@ -180,8 +174,7 @@ pub unsafe fn formation_dereference(formation: u64) {
 /// # Safety
 /// `formation` is a live formation, and nothing else holds its fields for the reference's life.
 pub unsafe fn formation_fields<'a>(formation: u64) -> &'a mut EeFormationFields {
-    // SAFETY: the caller's contract
-    unsafe { &mut (*(formation as usize as *mut Formation)).fields }
+    &mut (*std::ptr::with_exposed_provenance_mut::<Formation>(formation as usize)).fields
 }
 
 /// `EEFormation::Place(units, slots)` into a fresh slot list (one slot per unit; a circle's appending is the
@@ -246,8 +239,7 @@ fn sweep_formation(kind: i32, size: usize, first: Vec3, yaw: f32) -> (EeFormatio
 /// # Safety
 /// The caller holds the world (the simulation thread).
 pub unsafe fn capture_sweep() {
-    // SAFETY: the caller's contract
-    let token = unsafe { WorldRead::begin() };
+    let token = WorldRead::begin();
     let Some(world) = WorldView::global(&token) else { return };
     for p in 1..world.num_players() as usize {
         let Some(player) = world.player(p) else { continue };

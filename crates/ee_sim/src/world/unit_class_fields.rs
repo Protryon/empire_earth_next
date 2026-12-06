@@ -314,7 +314,6 @@ impl Default for EeUnitsUnitClassLinks {
 
 // SAFETY: the pointers are the C++ class's members, read and written only on the simulation thread
 unsafe impl Send for EeUnitsUnitClassLinks {}
-unsafe impl Sync for EeUnitsUnitClassLinks {}
 
 /// The C++ classes the links point to (opaque; written `class X` / `struct X` in the generated header).
 pub struct EeCxxGraphicEffect {
