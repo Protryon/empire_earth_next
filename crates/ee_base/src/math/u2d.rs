@@ -4,6 +4,8 @@
 //! `GetClosestPointOnSegment` and `ProjectOnSegment`), in the C++'s float operations and order. The C++ templates
 //! forward their one instantiation each here.
 
+#![deny(unsafe_op_in_unsafe_fn)]
+
 use std::ffi::c_void;
 
 use crate::fs::cppfile::{ee_fs_read_long, CppFile};

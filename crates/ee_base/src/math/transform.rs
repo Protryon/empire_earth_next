@@ -2,6 +2,8 @@
 //! and `GEQuaternion` (`GEQuaternion.cpp`). The header inlines `Apply(point)` and `Apply(vector)` stay C++; they are
 //! re-stated here, in the C++'s summation order, for the Rust algorithms.
 
+#![deny(unsafe_op_in_unsafe_fn)]
+
 use crate::math::types::{Ge3DLine, Ge3DPlane, Ge3DPoint, GeOrientation, GeQuaternion, GeTransformation, GeVector};
 use crate::math::um::{sqrt, um_arccos, um_arctan2, um_cos, um_sin, HALF_PI, PI, TWO_PI};
 

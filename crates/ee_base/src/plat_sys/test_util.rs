@@ -1,7 +1,10 @@
 //! Helpers for the unit tests: scratch directories in the game's path form.
 
+#![deny(unsafe_op_in_unsafe_fn)]
+
 use crate::plat_sys::constants::PLAT_MAX_PATH;
 use crate::plat_sys::file::imp as file;
+
 use std::ffi::CString;
 use std::sync::atomic::{AtomicU32, Ordering};
 

@@ -6,6 +6,8 @@
 //! The record keeps the original's buffer, length and capacity (its quirks are `record.rs`'s); only where it lives
 //! changed. A handle that is NULL (zeroed memory no constructor ran over) reads as no text, length 0.
 
+#![deny(unsafe_op_in_unsafe_fn)]
+
 use std::ffi::{c_char, CStr};
 use std::ptr;
 
@@ -37,8 +39,7 @@ impl EeUStringObj {
     }
     /// `UString(capacity)` (a local of the original's members; freed by [`EeUStringObj::free`]).
     pub fn with_capacity(capacity: u32) -> Self {
-        // SAFETY: a fresh record
-        EeUStringObj { rec: unsafe { ee_ustring_new_capacity(capacity) } }
+        EeUStringObj { rec: ee_ustring_new_capacity(capacity) }
     }
     /// The record (an `ee_ustring_*` call's argument).
     pub fn us(&mut self) -> *mut EeUString {
@@ -108,10 +109,7 @@ pub fn ee_ustring_new() -> *mut EeUString {
 }
 
 /// `UString(unsigned long)`.
-///
-/// # Safety
-/// None beyond the call's.
-pub unsafe fn ee_ustring_new_capacity(capacity: u32) -> *mut EeUString {
+pub fn ee_ustring_new_capacity(capacity: u32) -> *mut EeUString {
     let s = ee_ustring_blank();
     // SAFETY: a fresh record
     unsafe { ee_ustring_init_capacity(s, capacity) };

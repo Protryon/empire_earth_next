@@ -2,6 +2,8 @@
 //! and `DotProduct` (re-stated for the Rust algorithms; the C++ inlines stay C++), and the cube-face quantization
 //! (`GetQuantizedVersion`, the table `QuantizedVectorArray` builds).
 
+#![deny(unsafe_op_in_unsafe_fn)]
+
 use crate::math::types::{Ge3DLine, Ge3DPlane, Ge3DPoint, GeVector};
 use crate::math::um::{lrintf, sqrt};
 
