@@ -262,7 +262,7 @@ pub enum EeWonLobbyPrvCall {
 }
 
 use ee_won_net::ipobj::EeWonIpAddr;
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 use std::sync::Mutex;
 use EeWonLobbyPrvOp as Op;
 
@@ -584,12 +584,12 @@ pub unsafe fn hash_login(login: *const ee_won_net::authlogin::EeWonAuthLogin, co
 
 /// LobbyIsTOUNewer: whether the recorded system or game terms of use are newer than the times given (false without
 /// a lobby).
-pub fn ee_won_lobbyprv_tou_newer(sys: c_long, game: c_long) -> bool {
+pub fn ee_won_lobbyprv_tou_newer(sys: i32, game: i32) -> bool {
     vals().as_ref().is_some_and(|v| v.sys_tou > sys as i64 || v.game_tou > game as i64)
 }
 
 /// LobbySetTOUTimes (nothing without a lobby).
-pub fn ee_won_lobbyprv_set_tou(sys: c_long, game: c_long) {
+pub fn ee_won_lobbyprv_set_tou(sys: i32, game: i32) {
     if let Some(v) = vals().as_mut() {
         v.sys_tou = sys as i64;
         v.game_tou = game as i64;
@@ -597,8 +597,8 @@ pub fn ee_won_lobbyprv_set_tou(sys: c_long, game: c_long) {
 }
 
 /// LobbyGetTOUTimes: `Some((sys, game))` when a lobby exists, `None` otherwise.
-pub fn tou_times() -> Option<(c_long, c_long)> {
-    vals().as_ref().map(|v| (v.sys_tou as c_long, v.game_tou as c_long))
+pub fn tou_times() -> Option<(i32, i32)> {
+    vals().as_ref().map(|v| (v.sys_tou as i32, v.game_tou as i32))
 }
 
 /// LobbyResetFirewallTest: the test not done, the public address forgotten (nothing without a lobby).

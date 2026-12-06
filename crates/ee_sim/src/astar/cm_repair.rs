@@ -11,8 +11,6 @@
 // `c_long`/`c_ulong` are 32 bits on Windows, 64 on LP64: their casts are needed on one or the other
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::c_long;
-
 use crate::astar::cm::{EeAStarCmFree, EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_io::{self, EeAStarCmIo};
 use crate::astar::cm_query;
@@ -53,7 +51,7 @@ fn set_table(r: &mut EeAStarCmRecord, t: EeAStarCmTable, index: usize, h: u64) {
 }
 
 /// `EEAIAreaTileAt`: the tile as `repair` reads it, and its path area.
-fn area_tile(r: &EeAStarCmRecord, x: c_long, y: c_long) -> (EeAreaTile, u64) {
+fn area_tile(r: &EeAStarCmRecord, x: i32, y: i32) -> (EeAreaTile, u64) {
     let terrain = host(EE_ASTAR_CM_TERRAIN, [0, 0], [x as i64, y as i64, 0, 0]);
     let mut t = EeAreaTile { tile: terrain >= 0, ..Default::default() };
     let mut a = 0;
@@ -79,11 +77,11 @@ fn area_tile(r: &EeAStarCmRecord, x: c_long, y: c_long) -> (EeAreaTile, u64) {
 }
 
 /// `EEAIAreaNeighbours`: the eight neighbours in the C++'s order and their areas.
-fn neighbours(r: &EeAStarCmRecord, x: c_long, y: c_long) -> ([EeAreaTile; 8], [u64; 8]) {
+fn neighbours(r: &EeAStarCmRecord, x: i32, y: i32) -> ([EeAreaTile; 8], [u64; 8]) {
     let mut tiles = [EeAreaTile::default(); 8];
     let mut areas = [0u64; 8];
     for (k, (dx, dy)) in NEIGHBOURS.iter().enumerate() {
-        let (t, a) = area_tile(r, x + *dx as c_long, y + *dy as c_long);
+        let (t, a) = area_tile(r, x + *dx as i32, y + *dy as i32);
         tiles[k] = t;
         areas[k] = a;
     }
@@ -91,7 +89,7 @@ fn neighbours(r: &EeAStarCmRecord, x: c_long, y: c_long) -> ([EeAreaTile; 8], [u
 }
 
 /// `GetAdjacentAreaID(kind, tile, area kind)`: the tile and its neighbours read again, then `repair`'s choice.
-pub fn adjacent_area_id(r: &EeAStarCmRecord, kind: i32, x: c_long, y: c_long, area_kind: i32) -> u16 {
+pub fn adjacent_area_id(r: &EeAStarCmRecord, kind: i32, x: i32, y: i32, area_kind: i32) -> u16 {
     if host(cm_io::EE_ASTAR_CM_MAP_SIZE, [0, 0], [0; 4]) < 0 {
         return 0;
     }
@@ -105,7 +103,7 @@ fn points_of(h: u64, out: &mut Vec<EeHullPoint>) {
     // SAFETY: a live area
     unsafe { cm_io::area_tiles(h).set.points(PointList::All(1), &mut list) };
     out.clear();
-    out.extend(list.iter().map(|p| EeHullPoint { x: p.x as c_long, y: p.y as c_long }));
+    out.extend(list.iter().map(|p| EeHullPoint { x: p.x as i32, y: p.y as i32 }));
 }
 
 fn create(h: u64, tiles: &[EeHullPoint]) {
@@ -149,7 +147,7 @@ fn drop_area(r: &mut EeAStarCmRecord, old: u64, new_id: u16, sector_ids: &[u16],
 }
 
 /// `RepairPathArea(tile)`.
-pub fn repair_path_area(r: &mut EeAStarCmRecord, x: c_long, y: c_long) {
+pub fn repair_path_area(r: &mut EeAStarCmRecord, x: i32, y: i32) {
     let sub = match r.sub_sector_id_at(x, y) {
         0 => 0,
         id => r.table_at(EeAStarCmTable::PathSubSectors, id as usize),
@@ -211,16 +209,16 @@ pub fn repair_path_area(r: &mut EeAStarCmRecord, x: c_long, y: c_long) {
                 // SAFETY: the new path area
                 let p = unsafe { cm_io::path_area(single) };
                 p.continent_id = r.continent_id_at(x, y);
-                p.kind = kind as c_long;
+                p.kind = kind as i32;
                 p.id = id;
                 unsafe { cm_io::area(single).serial = serial };
             }
             if kind == TILE_UNIT_OBSTACLE {
                 let wall = host(EE_ASTAR_CM_WALL_ID, [0, 0], [x as i64, y as i64, 0, 0]);
                 // SAFETY: as above
-                unsafe { cm_io::path_area(single).unit_id = wall as c_long };
+                unsafe { cm_io::path_area(single).unit_id = wall as i32 };
             }
-            let region = |r: &mut EeAStarCmRecord, which: c_long| -> u16 {
+            let region = |r: &mut EeAStarCmRecord, which: i32| -> u16 {
                 let found = adjacent_area_id(r, which as i32, x, y, kind);
                 if found != 0 {
                     return found;

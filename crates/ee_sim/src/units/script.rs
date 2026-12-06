@@ -441,7 +441,7 @@ pub mod game {
     #[derive(Default)]
     struct Game {
         file: u64,
-        length: std::os::raw::c_ulong,
+        length: u32,
     }
 
     impl ScriptOps for Game {
@@ -463,8 +463,8 @@ pub mod game {
                 }
                 EE_UNITS_SCRIPT_H_LENGTH => self.length as i64,
                 EE_UNITS_SCRIPT_H_READ => {
-                    let mut count: std::os::raw::c_ulong = 0;
-                    host(op, self.file, a, b, &mut count as *mut std::os::raw::c_ulong as usize as i64)
+                    let mut count: u32 = 0;
+                    host(op, self.file, a, b, &mut count as *mut u32 as usize as i64)
                 }
                 EE_UNITS_SCRIPT_H_NAME => host(op, a, b as u64, 0, 0),
                 _ => host(op, self.file, 0, 0, 0),

@@ -173,9 +173,9 @@ impl Host for Recorded<'_> {
 unsafe extern "C" fn pump() -> bool {
     unreachable!("the recorded host answers the pump")
 }
-unsafe extern "C" fn thread_function(param: *mut c_void) -> c_ulong {
+unsafe extern "C" fn thread_function(param: *mut c_void) -> u32 {
     RECORDED.with(|r| (*r.get()).line(format!("fn {}", param as usize)));
-    (param as usize as c_ulong).wrapping_mul(3).wrapping_add(1)
+    (param as usize as u32).wrapping_mul(3).wrapping_add(1)
 }
 
 struct Objects {
@@ -377,7 +377,7 @@ impl Objects {
                 // SAFETY: a live slot
                 let t = unsafe { &*self.threads[i] };
                 let line = match other {
-                    "th.post" => Some(format!("= {}", t.post(r, n(2) as c_ulong, p(n(3)), p(n(4)), n(5) != 0))),
+                    "th.post" => Some(format!("= {}", t.post(r, n(2) as u32, p(n(3)), p(n(4)), n(5) != 0))),
                     "th.recv" => {
                         let (result, m) = t.receive(r, &self.sch);
                         let (msg, a, b) =

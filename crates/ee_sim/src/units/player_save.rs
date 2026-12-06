@@ -24,7 +24,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 
 pub use crate::world::player_fields::EeUnitsPlayerSaved;
 
@@ -182,16 +181,16 @@ pub trait PlayerSaveHost {
         self.call(op, index, &mut io);
         io
     }
-    fn read_ulong(&mut self, v: &mut c_ulong) -> i32 {
+    fn read_ulong(&mut self, v: &mut u32) -> i32 {
         let mut io = EeUnitsPlayerSaveIo { i: *v as i64, ..Default::default() };
         let r = self.call(EE_UNITS_PLAYER_SAVE_READ_ULONG, 0, &mut io);
-        *v = io.i as c_ulong;
+        *v = io.i as u32;
         r
     }
-    fn read_long(&mut self, v: &mut c_long) -> i32 {
+    fn read_long(&mut self, v: &mut i32) -> i32 {
         let mut io = EeUnitsPlayerSaveIo { i: *v as i64, ..Default::default() };
         let r = self.call(EE_UNITS_PLAYER_SAVE_READ_LONG, 0, &mut io);
-        *v = io.i as c_long;
+        *v = io.i as i32;
         r
     }
     fn read_float(&mut self, v: &mut f32) -> i32 {
@@ -206,10 +205,10 @@ pub trait PlayerSaveHost {
         *v = io.b != 0;
         r
     }
-    fn write_ulong(&mut self, v: c_ulong) -> i32 {
+    fn write_ulong(&mut self, v: u32) -> i32 {
         self.call(EE_UNITS_PLAYER_SAVE_WRITE_ULONG, 0, &mut EeUnitsPlayerSaveIo { i: v as i64, ..Default::default() })
     }
-    fn write_long(&mut self, v: c_long) -> i32 {
+    fn write_long(&mut self, v: i32) -> i32 {
         self.call(EE_UNITS_PLAYER_SAVE_WRITE_LONG, 0, &mut EeUnitsPlayerSaveIo { i: v as i64, ..Default::default() })
     }
     fn write_float(&mut self, v: f32) -> i32 {
@@ -266,17 +265,17 @@ pub fn load<H: PlayerSaveHost + ?Sized>(h: &mut H, rec: Rec, major: u32, minor: 
         _ => 4,
     };
     let verify_line: u32 = [4282, 4610, 4960, 5331][era - 1];
-    let mut rows: c_long = 0;
-    let mut columns: c_long = 0;
-    let mut count: c_ulong = 0;
-    let mut goal_counter: c_ulong = 0;
-    let mut format_version: c_ulong = 0;
-    let mut id: c_ulong = 0;
-    let mut scratch_long: c_long = 0;
-    let mut scratch_ulong: c_ulong = 0;
+    let mut rows: i32 = 0;
+    let mut columns: i32 = 0;
+    let mut count: u32 = 0;
+    let mut goal_counter: u32 = 0;
+    let mut format_version: u32 = 0;
+    let mut id: u32 = 0;
+    let mut scratch_long: i32 = 0;
+    let mut scratch_ulong: u32 = 0;
     let mut result = OK;
 
-    let mut i: c_ulong = 0;
+    let mut i: u32 = 0;
     while i < 10 && result == OK {
         result = rec.read(h, |h, s| h.read_ulong(&mut s.mScenarioVariables[i as usize]));
         i += 1;
@@ -416,7 +415,7 @@ pub fn load<H: PlayerSaveHost + ?Sized>(h: &mut H, rec: Rec, major: u32, minor: 
     if result == OK {
         i = 0;
         while i < count && result == OK {
-            let mut unit_id: c_long = 0;
+            let mut unit_id: i32 = 0;
             result = h.read_long(&mut unit_id);
             if result == OK {
                 h.op_with(EE_UNITS_PLAYER_SAVE_CONSTRUCTION_PUSH, unit_id as i64);
@@ -441,10 +440,10 @@ pub fn load<H: PlayerSaveHost + ?Sized>(h: &mut H, rec: Rec, major: u32, minor: 
         if result == OK {
             result = h.read_long(&mut columns);
             // `unsigned long r < long theRows`: the bounds compare unsigned
-            let mut r: c_ulong = 0;
-            while r < rows as c_ulong {
-                let mut c: c_ulong = 0;
-                while c < columns as c_ulong && result == OK {
+            let mut r: u32 = 0;
+            while r < rows as u32 {
+                let mut c: u32 = 0;
+                while c < columns as u32 && result == OK {
                     let at = r.wrapping_mul(5).wrapping_add(c);
                     result = if at < 10 {
                         rec.read(h, |h, s| h.read_ulong(&mut s.mTributes[at as usize]))
@@ -505,7 +504,7 @@ pub fn load<H: PlayerSaveHost + ?Sized>(h: &mut H, rec: Rec, major: u32, minor: 
         if result == OK {
             i = 0;
             while i < count && result == OK {
-                let mut unit_id: c_long = 0;
+                let mut unit_id: i32 = 0;
                 result = h.read_long(&mut unit_id);
                 if result == OK {
                     h.op_with(EE_UNITS_PLAYER_SAVE_WONDER_PUSH, unit_id as i64);
@@ -530,7 +529,7 @@ pub fn load<H: PlayerSaveHost + ?Sized>(h: &mut H, rec: Rec, major: u32, minor: 
     if result == OK {
         if major != 0 || minor > 0xf0 {
             i = 0;
-            while i < columns as c_ulong && result == OK {
+            while i < columns as u32 && result == OK {
                 result = if i < 5 {
                     rec.read(h, |h, s| h.read_long(&mut s.mResourceTrade[i as usize]))
                 } else {
@@ -541,7 +540,7 @@ pub fn load<H: PlayerSaveHost + ?Sized>(h: &mut H, rec: Rec, major: u32, minor: 
         }
         if major != 0 || minor > 0xf1 {
             i = 0;
-            while i < columns as c_ulong && result == OK {
+            while i < columns as u32 && result == OK {
                 result = if i < 5 {
                     rec.read(h, |h, s| h.read_long(&mut s.mInsuranceRefunds[i as usize]))
                 } else {
@@ -575,13 +574,13 @@ pub fn save<H: PlayerSaveHost + ?Sized>(h: &mut H, rec: Rec, major: u32, minor: 
             count += 1;
         }
     }
-    h.write_ulong(count as c_ulong);
+    h.write_ulong(count as u32);
     result = h.write_ulong(0x10);
     if result == OK {
         let mut u: u64 = 0;
         while u < slots && result == OK {
             if h.op_at(EE_UNITS_PLAYER_SAVE_UPGRADE_PRESENT, u as u32) != 0 {
-                result = h.write_ulong(u as c_ulong);
+                result = h.write_ulong(u as u32);
                 if result == OK {
                     result = h.op_at(EE_UNITS_PLAYER_SAVE_UPGRADE_SAVE, u as u32);
                 }
@@ -591,7 +590,7 @@ pub fn save<H: PlayerSaveHost + ?Sized>(h: &mut H, rec: Rec, major: u32, minor: 
     }
     h.op(EE_UNITS_PLAYER_SAVE_RTS_SAVE);
     let goal_counter = h.query(EE_UNITS_PLAYER_SAVE_GOAL_COUNTER, 0).i;
-    result = h.write_ulong(goal_counter as c_ulong);
+    result = h.write_ulong(goal_counter as u32);
     if result == OK {
         let have_tech_tree = h.op(EE_UNITS_PLAYER_SAVE_TECH_PRESENT) != 0;
         result = h.write_bool(have_tech_tree);
@@ -615,7 +614,7 @@ pub fn save<H: PlayerSaveHost + ?Sized>(h: &mut H, rec: Rec, major: u32, minor: 
             if result == OK && has_live_state(major, minor) {
                 // port (0.254): every patrol group, the towns' too, in their order
                 let n = (0..patrols).filter(|&p| h.op_at(EE_UNITS_PLAYER_SAVE_PATROL_KIND, p as u32) != 0).count();
-                result = h.write_ulong(n as c_ulong);
+                result = h.write_ulong(n as u32);
                 let mut p = 0;
                 while p < patrols && result == OK {
                     if h.op_at(EE_UNITS_PLAYER_SAVE_PATROL_KIND, p as u32) != 0 {
@@ -627,7 +626,7 @@ pub fn save<H: PlayerSaveHost + ?Sized>(h: &mut H, rec: Rec, major: u32, minor: 
                 // the original: the towns' groups left out, the others written backwards
                 let n =
                     (0..patrols).rev().filter(|&p| h.op_at(EE_UNITS_PLAYER_SAVE_PATROL_KIND, p as u32) == 2).count();
-                result = h.write_ulong(n as c_ulong);
+                result = h.write_ulong(n as u32);
                 if result == OK && n > 0 {
                     let mut p = patrols;
                     while p > 0 && result == OK {
@@ -686,11 +685,11 @@ pub fn save<H: PlayerSaveHost + ?Sized>(h: &mut H, rec: Rec, major: u32, minor: 
     }
     if result == OK {
         let size = h.query(EE_UNITS_PLAYER_SAVE_QUEUED_COUNT, 0).i;
-        result = h.write_ulong(size as c_ulong);
+        result = h.write_ulong(size as u32);
         if result == OK {
             for k in 0..size as u32 {
                 let entry = h.query(EE_UNITS_PLAYER_SAVE_QUEUED_ENTRY, k);
-                result = h.write_ulong(entry.i as c_ulong);
+                result = h.write_ulong(entry.i as u32);
                 if result != OK {
                     continue;
                 }
@@ -703,18 +702,18 @@ pub fn save<H: PlayerSaveHost + ?Sized>(h: &mut H, rec: Rec, major: u32, minor: 
     }
     if result == OK {
         let size = h.query(EE_UNITS_PLAYER_SAVE_CONSTRUCTION_COUNT, 0).i;
-        result = h.write_ulong(size as c_ulong);
+        result = h.write_ulong(size as u32);
         if result == OK {
             // every id written, the last write's result kept
             for k in 0..size as u32 {
                 let unit_id = h.query(EE_UNITS_PLAYER_SAVE_CONSTRUCTION_ID, k).i;
-                result = h.write_ulong(unit_id as c_ulong);
+                result = h.write_ulong(unit_id as u32);
             }
         }
     }
     if result == OK {
         let herds = h.query(EE_UNITS_PLAYER_SAVE_HERD_COUNT, 0).i as u64;
-        result = h.write_ulong(herds as c_ulong);
+        result = h.write_ulong(herds as u32);
         let mut k = 0;
         while k < herds && result == OK {
             result = h.op_at(EE_UNITS_PLAYER_SAVE_HERD_SAVE, k as u32);
@@ -760,7 +759,7 @@ pub fn save<H: PlayerSaveHost + ?Sized>(h: &mut H, rec: Rec, major: u32, minor: 
     }
     if result == OK {
         let offmap = h.query(EE_UNITS_PLAYER_SAVE_OFFMAP_COUNT, 0).i as u64;
-        result = h.write_ulong(offmap as c_ulong);
+        result = h.write_ulong(offmap as u32);
         let mut k = 0;
         while k < offmap && result == OK {
             result = h.op_at(EE_UNITS_PLAYER_SAVE_OFFMAP_SAVE, k as u32);
@@ -769,11 +768,11 @@ pub fn save<H: PlayerSaveHost + ?Sized>(h: &mut H, rec: Rec, major: u32, minor: 
     }
     if result == OK {
         let wonders = h.query(EE_UNITS_PLAYER_SAVE_WONDER_COUNT, 0).i as u64;
-        result = h.write_ulong(wonders as c_ulong);
+        result = h.write_ulong(wonders as u32);
         let mut k = 0;
         while k < wonders && result == OK {
             let unit_id = h.query(EE_UNITS_PLAYER_SAVE_WONDER_ID, k as u32).i;
-            result = h.write_ulong(unit_id as c_ulong);
+            result = h.write_ulong(unit_id as u32);
             k += 1;
         }
     }
@@ -807,7 +806,7 @@ pub fn save<H: PlayerSaveHost + ?Sized>(h: &mut H, rec: Rec, major: u32, minor: 
 /// unit: made on the player when its class fits the kind, else loaded into a stand-in whose id is kept. (The original's
 /// two bodies by era, the earlier one passing major 0, which is its major.)
 pub fn load_unit<H: PlayerSaveHost + ?Sized>(h: &mut H, major: u32, minor: u32) -> i32 {
-    let mut unit_type: c_ulong = 0;
+    let mut unit_type: u32 = 0;
     let mut result = h.read_ulong(&mut unit_type);
     if result != OK {
         return result;
@@ -834,7 +833,7 @@ pub fn load_unit<H: PlayerSaveHost + ?Sized>(h: &mut H, major: u32, minor: u32) 
 pub fn save_unit<H: PlayerSaveHost + ?Sized>(h: &mut H, major: u32, minor: u32) -> i32 {
     let mut io = EeUnitsPlayerSaveIo::default();
     let complex = h.call(EE_UNITS_PLAYER_SAVE_UNIT_KIND, 0, &mut io) != 0;
-    let mut result = h.write_ulong(io.i as c_ulong);
+    let mut result = h.write_ulong(io.i as u32);
     if result != OK {
         return result;
     }
@@ -923,7 +922,7 @@ fn lists_answer(
             player_op(p, EE_UNITS_LISTS_PATROLS, ListOp::Clear(false));
         }
         EE_UNITS_PLAYER_SAVE_HERDS_RESIZE => {
-            player_op(p, EE_UNITS_LISTS_HERDS, ListOp::Resize(io.i as c_ulong as usize));
+            player_op(p, EE_UNITS_LISTS_HERDS, ListOp::Resize(io.i as u32 as usize));
         }
         // a herd made, loaded and saved (player/tech round 11: a Rust object, cp herd_game.rs; was the C++ host's)
         EE_UNITS_PLAYER_SAVE_X_HERD_NEW => {
@@ -961,10 +960,10 @@ fn lists_answer(
             player_op(p, EE_UNITS_LISTS_WONDERS, ListOp::Clear(false));
         }
         EE_UNITS_PLAYER_SAVE_CONSTRUCTION_PUSH => {
-            player_op(p, EE_UNITS_LISTS_SITE_IDS, ListOp::Add(io.i as c_long as u64));
+            player_op(p, EE_UNITS_LISTS_SITE_IDS, ListOp::Add(io.i as i32 as u64));
         }
         EE_UNITS_PLAYER_SAVE_WONDER_PUSH => {
-            player_op(p, EE_UNITS_LISTS_WONDER_IDS, ListOp::Add(io.i as c_long as u64));
+            player_op(p, EE_UNITS_LISTS_WONDER_IDS, ListOp::Add(io.i as i32 as u64));
         }
         // the off-map records' count, save, made and load, over the save's own file primitives
         EE_UNITS_PLAYER_SAVE_OFFMAP_COUNT
@@ -1031,7 +1030,7 @@ impl PlayerSaveHost for FfiHost {
         // the goals' counter is Rust's (goal_obj.rs)
         match op {
             EE_UNITS_PLAYER_SAVE_SET_GOAL_COUNTER => {
-                crate::units::goal_obj::ee_units_goal_counter_set(io.i as c_ulong);
+                crate::units::goal_obj::ee_units_goal_counter_set(io.i as u32);
                 return OK;
             }
             EE_UNITS_PLAYER_SAVE_GOAL_COUNTER => {
@@ -1044,19 +1043,19 @@ impl PlayerSaveHost for FfiHost {
             // SAFETY: the player's live queue; the C++ primitives never reach it
             let q = unsafe { &mut *self.queued };
             let nth = |q: &mut EeUnitsQueued| {
-                q.map.iter_mut().nth(index as usize).map(|(k, e)| (*k, e as *mut (f32, Vec<c_ulong>)))
+                q.map.iter_mut().nth(index as usize).map(|(k, e)| (*k, e as *mut (f32, Vec<u32>)))
             };
             match op {
                 EE_UNITS_PLAYER_SAVE_QUEUED_FLOAT => {
-                    io.f = q.entry(io.i as c_ulong).0;
+                    io.f = q.entry(io.i as u32).0;
                     return OK;
                 }
                 EE_UNITS_PLAYER_SAVE_QUEUED_SET_FLOAT => {
-                    q.entry(io.i as c_ulong).0 = io.f;
+                    q.entry(io.i as u32).0 = io.f;
                     return OK;
                 }
                 EE_UNITS_PLAYER_SAVE_QUEUED_VECTOR_LOAD => {
-                    let list = &mut q.entry(io.i as c_ulong).1 as *mut Vec<c_ulong>;
+                    let list = &mut q.entry(io.i as u32).1 as *mut Vec<u32>;
                     // SAFETY: the entry lives across the reads (nothing else touches the queue)
                     return load_list(unsafe { &mut *list }, |op, io| self.prim(op, io));
                 }

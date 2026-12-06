@@ -8,7 +8,7 @@
 //! The camera runs on the UI thread (the tour exercises it; the app capture profile compares CAMU).
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::app::capture_record::{self, Record};
@@ -44,8 +44,8 @@ pub fn ee_gamecpp_camera_unit_point(unit: *mut c_void, out: *mut c_void) {
         // SAFETY: the caller's GE3DPoint
         unsafe { *(out as *mut Ge3DPoint) = t.apply_point(offset) };
     } else {
-        let x = (crate::gamecpp::records::rts(u).mTileX as i64) as c_long as f32 + 0.5;
-        let y = 0.5 + (crate::gamecpp::records::rts(u).mTileY as i64) as c_long as f32;
+        let x = (crate::gamecpp::records::rts(u).mTileX as i64) as i32 as f32 + 0.5;
+        let y = 0.5 + (crate::gamecpp::records::rts(u).mTileY as i64) as i32 as f32;
         let z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[x, y]) as f32 + 0.3;
         // SAFETY: the caller's GE3DPoint
         unsafe { *(out as *mut Ge3DPoint) = Ge3DPoint::new(x, y, z) };

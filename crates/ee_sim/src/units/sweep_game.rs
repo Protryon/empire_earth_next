@@ -5,7 +5,7 @@
 //! ee_game exports through their C names.
 #![cfg(not(test))]
 
-use std::os::raw::{c_long, c_ulong, c_void};
+use std::os::raw::c_void;
 use std::ptr::null_mut;
 
 use crate::combat::goal_dispatch::{EE_COMBAT_GOAL_NEW_ATTACK, EE_COMBAT_GOAL_NEW_GROUND, EE_COMBAT_GOAL_NEW_HEAL};
@@ -56,7 +56,7 @@ unsafe fn class_fields<'a>(class: u64) -> &'a crate::world::unit_class_fields::E
 /// A live unit class.
 unsafe fn body(class: u64, row: usize) -> u8 {
     // SAFETY: the caller's contract
-    let category = unsafe { class_fields(class) }.mCategory as c_ulong;
+    let category = unsafe { class_fields(class) }.mCategory as u32;
     if category < 256 {
         crate::units::cls_dispatch::EE_UNIT_CLASS_BODIES[row][category as usize]
     } else {
@@ -103,7 +103,7 @@ pub unsafe fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, point: *mut f32) ->
                     as *const crate::world::unit_class_fields::EeUnitsUnitClassLinks;
                 let model = (*links).mPhysicsModel as usize;
                 if model != 0 {
-                    *(model as *const c_long) as i64
+                    *(model as *const i32) as i64
                 } else {
                     0xff
                 }
@@ -115,7 +115,7 @@ pub unsafe fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, point: *mut f32) ->
                     p(a),
                     null_mut(),
                     0,
-                    i64::from(c as c_long as u32) | ((d as c_long as u32 as u64) << 32) as i64,
+                    i64::from(c as i32 as u32) | ((d as i32 as u32 as u64) << 32) as i64,
                     id * 2,
                     null_mut(),
                 )
@@ -237,8 +237,8 @@ pub unsafe fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, point: *mut f32) ->
                 EE_UNITS_GOAL_NEW_UNLOAD,
                 a,
                 0,
-                pt[0] as c_long as i64,
-                pt[1] as c_long as i64,
+                pt[0] as i32 as i64,
+                pt[1] as i32 as i64,
                 0,
             )),
             EE_UNITS_SWEEP_OP_GOAL_PATROL => {

@@ -5,7 +5,7 @@
 //! remaining C++ call is one operation ([`EePreloadCpp`]) answered by a one-statement case of `ee_preloadcpp`
 //! (`src/Empire Earth/Data Pre-Loading Thread/EEDataPreLoading.cpp`).
 
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::c_void;
 use std::ptr::null_mut;
 use std::sync::Mutex;
 
@@ -73,10 +73,10 @@ const WAIT_INFINITE: u32 = 0xffff_ffff;
 
 /// The load's texts (ee/EEStringIDs.h): IDS_LOADING_GLOBAL_MEDIA, IDS_POPULATING_WORLD, IDS_LOADING_COMPLETE,
 /// IDS_WAITING_FOR_PLAYERS.
-const IDS_LOADING_GLOBAL_MEDIA: c_long = 30291;
-const IDS_POPULATING_WORLD: c_long = 30294;
-const IDS_LOADING_COMPLETE: c_long = 30296;
-const IDS_WAITING_FOR_PLAYERS: c_long = 30606;
+const IDS_LOADING_GLOBAL_MEDIA: i32 = 30291;
+const IDS_POPULATING_WORLD: i32 = 30294;
+const IDS_LOADING_COMPLETE: i32 = 30296;
+const IDS_WAITING_FOR_PLAYERS: i32 = 30606;
 
 type P = usize;
 
@@ -90,7 +90,7 @@ pub fn set_unit_class_media(player: P, unit_type: i64) {
 fn player_media(player: P, unit_type: i64, media_op: i32) {
     // SAFETY: `player` is a live `EEPlayer*`
     unsafe {
-        ee_sim::units::host_fwd::player_class_media(player as u64, unit_type as c_long, media_op);
+        ee_sim::units::host_fwd::player_class_media(player as u64, unit_type as i32, media_op);
     }
 }
 
@@ -119,7 +119,7 @@ const SLOT_NONE: u8 = 0xff;
 /// `PLAT_PRIORITY_ABOVE_NORMAL`
 const PRIORITY_ABOVE_NORMAL: i32 = 1;
 /// `kFPPrecision53`.
-const FP_PRECISION_53: c_ulong = ee_base::lle_enums::UMFloatingPointPrecision::kFPPrecision53 as c_ulong;
+const FP_PRECISION_53: u32 = ee_base::lle_enums::UMFloatingPointPrecision::kFPPrecision53 as u32;
 
 /// The pre-loader's state that was its `mQuit`, `mQueueing` and `mQueue`.
 struct State {
@@ -175,7 +175,7 @@ fn handle_message(p: P, message: u32, parameter1: usize, parameter2: usize) {
             if player != 0 {
                 let node = crate::tech_tree::objects::get(
                     crate::tech_tree::objects::player_tree(player),
-                    parameter2 as isize as std::ffi::c_long,
+                    parameter2 as isize as i32,
                 );
                 if node != 0 {
                     crate::tech_tree::objects::ee_gamecpp_tech_obj_media(
@@ -319,7 +319,7 @@ fn queue_message(p: P, message: u32, parameter1: usize, parameter2: usize) {
 
 /// One `Receive` of the thread: its result, the message and the two parameters.
 fn receive(p: P) -> (i64, u32, usize, usize) {
-    let mut message: c_ulong = 0;
+    let mut message: u32 = 0;
     let mut parameter1: usize = 0;
     let mut parameter2: usize = 0;
     // SAFETY: the pre-loader's live thread; the three outs are locals
@@ -335,7 +335,7 @@ fn receive(p: P) -> (i64, u32, usize, usize) {
 }
 
 /// `Main`: the thread drains its messages (queueing or handling each, 1 ms apart) until told to quit.
-pub extern "C" fn ee_preload_main(p: *mut c_void) -> c_ulong {
+pub extern "C" fn ee_preload_main(p: *mut c_void) -> u32 {
     let p = p as P;
     receive(p);
     event_set(p, 0);
@@ -373,7 +373,7 @@ pub fn ee_preload_start_queueing() {
 /// The pre-loader made (`fresh`) or destroyed: the flags cleared, the queued messages dropped.
 /// The constructor's body: the three events, the queue reset, the thread made at `priority` and waited for, then
 /// named.
-pub fn ee_preload_construct(p: *mut c_void, priority: c_long) {
+pub fn ee_preload_construct(p: *mut c_void, priority: i32) {
     let p = p as P;
     let verify = |ok: bool, line: i64| crate::gamecpp::gameops_direct::verify(0, &[i64::from(ok), line], &[]);
     for (which, line) in [(0, 55), (1, 56), (2, 57)] {
@@ -434,7 +434,7 @@ pub fn ee_preload_wait_for_queue(p: *mut c_void) -> i64 {
     let p = p as P;
     // SAFETY: the pre-loader's live thread
     let result =
-        unsafe { ee_ts_thread_post(thread(p), MESSAGE_QUEUE_DONE as c_ulong, null_mut(), null_mut(), true) } as i64;
+        unsafe { ee_ts_thread_post(thread(p), MESSAGE_QUEUE_DONE as u32, null_mut(), null_mut(), true) } as i64;
     if result == 0 {
         event_wait(p, 2);
         event_clear(p, 2);
@@ -448,7 +448,7 @@ mod tests {
 
     #[test]
     fn the_load_texts_are_the_resource_strings() {
-        let text = |id: c_long| ee_base::util::strings::resource_string(id as u16).unwrap();
+        let text = |id: i32| ee_base::util::strings::resource_string(id as u16).unwrap();
         assert!(text(IDS_LOADING_GLOBAL_MEDIA).starts_with("Loading Global Media"));
         assert!(text(IDS_POPULATING_WORLD).starts_with("Populating World"));
         assert!(text(IDS_LOADING_COMPLETE).starts_with("Loading Complete"));

@@ -1,7 +1,9 @@
 //! `UString::Load`/`Save` and `UWideString::Load`/`Save` (the inline bodies of `include/lle/FSFile.h`): a 32-bit
 //! length and the text, through the C++ `FSFile`'s calls ([`CppFile`]; any [`FsFile`] in the tests).
 
-use std::ffi::{c_long, c_ulong, c_void};
+#![deny(unsafe_op_in_unsafe_fn)]
+
+use std::ffi::c_void;
 use std::slice;
 
 use super::{
@@ -12,7 +14,7 @@ use crate::fs::status::{FAILED, OK};
 use crate::fs::{CppFile, FsFile, FsWrite};
 
 /// The `length` bytes of a string's buffer (one zero byte for a missing buffer).
-unsafe fn bytes<'a>(string: *const std::ffi::c_char, length: c_ulong) -> &'a [u8] {
+unsafe fn bytes<'a>(string: *const std::ffi::c_char, length: u32) -> &'a [u8] {
     if string.is_null() {
         return &[0];
     }
@@ -27,14 +29,14 @@ unsafe fn bytes<'a>(string: *const std::ffi::c_char, length: c_ulong) -> &'a [u8
 pub unsafe fn ustring_load(s: *mut EeUString, file: &mut dyn FsFile) -> i32 {
     let mut stored: u32 = 0;
     let mut result = file.read_u32(&mut stored);
-    let length = stored as c_ulong;
+    let length = stored as u32;
     if result == OK && length != 0 {
         // SAFETY: the buffer holds `length + 1` bytes
         let buffer =
             unsafe { slice::from_raw_parts_mut(ee_ustring_load_buffer(s, length).cast::<u8>(), length as usize) };
         let (status, read) = file.read_text(buffer);
         result = status;
-        if result == OK && read as c_ulong != length {
+        if result == OK && read as u32 != length {
             result = FAILED;
         }
     }
@@ -56,7 +58,7 @@ pub unsafe fn ustring_save(s: *const EeUString, file: &mut dyn FsWrite) -> i32 {
     }
     // SAFETY: the buffer holds the text and its terminator
     let (result, written) = file.write_text(unsafe { bytes(string, length) });
-    if result == OK && (written as c_ulong) < length {
+    if result == OK && (written as u32) < length {
         return FAILED;
     }
     result
@@ -69,7 +71,7 @@ pub unsafe fn ustring_save(s: *const EeUString, file: &mut dyn FsWrite) -> i32 {
 pub unsafe fn uwstring_load(s: *mut EeUWideString, file: &mut dyn FsFile) -> i32 {
     let mut stored: u32 = 0;
     let mut result = file.read_u32(&mut stored);
-    let size = stored as c_ulong;
+    let size = stored as u32;
     if result == OK {
         // SAFETY: the buffer holds `size + 1` bytes
         let buffer = unsafe { slice::from_raw_parts_mut(ee_uwstring_load_buffer(s, size).cast::<u8>(), size as usize) };
@@ -78,7 +80,7 @@ pub unsafe fn uwstring_load(s: *mut EeUWideString, file: &mut dyn FsFile) -> i32
         if result == OK {
             // SAFETY: the buffer of `size`
             unsafe { ee_uwstring_load_end(s, size) };
-            if read as c_ulong != size {
+            if read as u32 != size {
                 result = FAILED;
             }
         }
@@ -103,7 +105,7 @@ pub unsafe fn uwstring_save(s: *const EeUWideString, file: &mut dyn FsWrite) -> 
     }
     // SAFETY: the buffer holds the bytes to save
     let (result, written) = file.write_text(unsafe { bytes(string, size) });
-    if result == OK && (written as c_ulong) < size {
+    if result == OK && (written as u32) < size {
         return FAILED;
     }
     result
@@ -113,40 +115,36 @@ pub unsafe fn uwstring_save(s: *const EeUWideString, file: &mut dyn FsWrite) -> 
 ///
 /// # Safety
 /// `s` is a live record; `file` a live C++ `FSFile`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_load_file(s: *mut EeUString, file: *mut c_void) -> c_long {
+pub unsafe fn ee_ustring_load_file(s: *mut EeUString, file: *mut c_void) -> i32 {
     // SAFETY: the function's contract
-    unsafe { ustring_load(s, &mut CppFile(file)) as c_long }
+    unsafe { ustring_load(s, &mut CppFile(file)) as i32 }
 }
 
 /// `UString::Save(FSFile&)` on the C++ file `file`.
 ///
 /// # Safety
 /// As [`ee_ustring_load_file`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_save_file(s: *const EeUString, file: *mut c_void) -> c_long {
+pub unsafe fn ee_ustring_save_file(s: *const EeUString, file: *mut c_void) -> i32 {
     // SAFETY: the function's contract
-    unsafe { ustring_save(s, &mut CppFile(file)) as c_long }
+    unsafe { ustring_save(s, &mut CppFile(file)) as i32 }
 }
 
 /// `UWideString::Load(FSFile&)` on the C++ file `file`.
 ///
 /// # Safety
 /// `s` is a live record; `file` a live C++ `FSFile`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_uwstring_load_file(s: *mut EeUWideString, file: *mut c_void) -> c_long {
+pub unsafe fn ee_uwstring_load_file(s: *mut EeUWideString, file: *mut c_void) -> i32 {
     // SAFETY: the function's contract
-    unsafe { uwstring_load(s, &mut CppFile(file)) as c_long }
+    unsafe { uwstring_load(s, &mut CppFile(file)) as i32 }
 }
 
 /// `UWideString::Save(FSFile&)` on the C++ file `file`.
 ///
 /// # Safety
 /// As [`ee_uwstring_load_file`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_uwstring_save_file(s: *const EeUWideString, file: *mut c_void) -> c_long {
+pub unsafe fn ee_uwstring_save_file(s: *const EeUWideString, file: *mut c_void) -> i32 {
     // SAFETY: the function's contract
-    unsafe { uwstring_save(s, &mut CppFile(file)) as c_long }
+    unsafe { uwstring_save(s, &mut CppFile(file)) as i32 }
 }
 
 #[cfg(test)]
@@ -188,7 +186,7 @@ mod tests {
         assert_eq!(m.log, ["read_u32", "read_text 4"]);
         // a short text fails and empties the string
         let (r, _) = with_file(&[9, 0, 0, 0, b'x'], |f| unsafe { ee_ustring_load_file(&mut t, f.0) });
-        assert_eq!((r, t.length), (FAILED as c_long, 0));
+        assert_eq!((r, t.length), (FAILED as i32, 0));
         // an empty file: the length's read fails
         let (r, m) = with_file(&[], |f| unsafe { ee_ustring_load_file(&mut t, f.0) });
         assert_eq!((r, t.length, m.log.len()), (0x12, 0, 1));
@@ -210,7 +208,7 @@ mod tests {
         let (r, _) = with_file(&m.data, |f| unsafe { ee_uwstring_load_file(&mut t, f.0) });
         assert_eq!((r, t.length), (0, 5));
         let (r, _) = with_file(&[9, 0, 0, 0, b'x'], |f| unsafe { ee_uwstring_load_file(&mut t, f.0) });
-        assert_eq!((r, t.length), (FAILED as c_long, 0));
+        assert_eq!((r, t.length), (FAILED as i32, 0));
         unsafe {
             ee_uwstring_free(&mut s);
             ee_uwstring_free(&mut t);

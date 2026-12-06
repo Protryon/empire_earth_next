@@ -6,7 +6,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use core::cell::RefCell;
-use core::ffi::{c_long, c_ulong, c_void};
+use core::ffi::c_void;
 
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeRectangle};
 use ee_base::ustring::EeUWideStringObj;
@@ -74,8 +74,8 @@ thread_local! {
 #[derive(Default)]
 struct Sear {
     point: Ge2DPoint,
-    x: c_long,
-    y: c_long,
+    x: i32,
+    y: i32,
     line: Ge3DLine,
     location: Ge3DPoint,
 }
@@ -237,7 +237,7 @@ pub(crate) fn searx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             }
             EE_SCREENS_SEARX_GET_SELECTION => {
                 let area = ee_sim::scenario::elements::of::<ee_sim::scenario::elements::EESMArea>(p[0] as *mut c_void);
-                let mut s: c_ulong = area.mFields.mSelectMode as c_ulong;
+                let mut s: u32 = area.mFields.mSelectMode as u32;
                 direct::combo_current_selection(p[1] as Cpp, &mut s);
                 area.mFields.mSelectMode = s as _;
             }
@@ -286,11 +286,11 @@ pub(crate) fn searx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             }
             EE_SCREENS_SEARX_GROUND_X => SEAR.with(|s| {
                 let s = &mut *s.borrow_mut();
-                s.x = s.location.x as c_long;
+                s.x = s.location.x as i32;
             }),
             EE_SCREENS_SEARX_GROUND_Y => SEAR.with(|s| {
                 let s = &mut *s.borrow_mut();
-                s.y = s.location.y as c_long;
+                s.y = s.location.y as i32;
             }),
             EE_SCREENS_SEARX_X => return SEAR.with(|s| s.borrow().x as i32),
             EE_SCREENS_SEARX_Y => return SEAR.with(|s| s.borrow().y as i32),
@@ -372,7 +372,7 @@ pub(crate) fn seobx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                     as i32;
             }
             EE_SCREENS_SEOB_OP_GET_NAMES => names_into(EE_SCENARIO_NAMES_USER_OBJECTS, p[0]),
-            EE_SCREENS_SEOB_OP_SELECTED_UNIT_ID => return selected(i[0] as c_ulong as isize) as i32,
+            EE_SCREENS_SEOB_OP_SELECTED_UNIT_ID => return selected(i[0] as u32 as isize) as i32,
             EE_SCREENS_SEOB_OP_SELECTED_COUNT | EE_SCREENS_SEOBX_SELECTED_COUNT => return selected(-1) as i32,
             EE_SCREENS_SEOBX_WORLD_UNIT => {
                 found(p[2], Ffi.world_unit(i[0] as u32 as u64));
@@ -424,7 +424,7 @@ struct GeFontHead {
 }
 
 /// `font->GetHeight()`.
-pub(crate) fn font_height(font: *mut c_void) -> c_long {
+pub(crate) fn font_height(font: *mut c_void) -> i32 {
     if font.is_null() {
         return 0;
     }
@@ -458,7 +458,7 @@ pub(crate) fn setsx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 found(p[2], Ffi.screen_event_new(i[0] as u32));
             }
             EE_SCREENS_SETSX_SET_TRIGGER => {
-                direct::control_call(c, EeUiControlCall::SetTrigger, i[0] as c_ulong as isize, p[1] as isize);
+                direct::control_call(c, EeUiControlCall::SetTrigger, i[0] as u32 as isize, p[1] as isize);
             }
             EE_SCREENS_SETSX_EVENT_RELEASE => Ffi.event_dereference(p[0]),
             EE_SCREENS_SETSX_ADD_CONTROL => {
@@ -493,10 +493,10 @@ pub(crate) fn setsx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 found(p[2], direct::with_fields(c, |r| r.mForm as usize).unwrap_or(0));
             }
             EE_SCREENS_SETSX_CONTROL_BY_ID => {
-                found(p[2], direct::form_call(form, EeUiFormCall::ControlById, i[0] as c_ulong as isize, 0) as usize);
+                found(p[2], direct::form_call(form, EeUiFormCall::ControlById, i[0] as u32 as isize, 0) as usize);
             }
             EE_SCREENS_SETSX_SET_DISPLAY => {
-                direct::control_virtual(c, EeUiOp::SetDisplayMode, i[0] as c_ulong as isize, 0, &mut [0.0; 4]);
+                direct::control_virtual(c, EeUiOp::SetDisplayMode, i[0] as u32 as isize, 0, &mut [0.0; 4]);
             }
             EE_SCREENS_SETSX_SET_GAME_VIEW => {
                 calls::sefm_call(editor(), EE_SCREENS_SEFM_SET_GAME_VIEW, 0, 0, f.as_ptr());
@@ -630,10 +630,7 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SEETX_ALIGN_NOTE => seet_alignment_note(p[0], i[0] as u32),
             EE_SCREENS_SEETX_CALAMITY => {
                 let mgr = crate::gamecpp::calamity_objects::calamity_manager() as *mut c_void;
-                found(
-                    p[2],
-                    crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(mgr, i[0] as c_ulong) as usize,
-                );
+                found(p[2], crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(mgr, i[0] as u32) as usize);
             }
             _ => return seetx_set(op, p, i, f).unwrap_or(0),
         }
@@ -665,7 +662,7 @@ fn seetx_set(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Opti
     unsafe {
         match op {
             EE_SCREENS_SEETX_ALIGN => {
-                direct::label_call(c, ee_ui::labelobj::EeUiLabelCall::SetAlignment, i[0] as c_ulong as isize, 0);
+                direct::label_call(c, ee_ui::labelobj::EeUiLabelCall::SetAlignment, i[0] as u32 as isize, 0);
             }
             EE_SCREENS_SEETX_RADIO_TEXT => {
                 button_text(c, EeUiButtonCall::RadioSetText, &bytes(p[1], i[0]), seet_font(i[1]));
@@ -678,7 +675,7 @@ fn seetx_set(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Opti
             }
             EE_SCREENS_SEETX_CLASS_COUNT => {
                 let t = ee_sim::world::view::WorldRead::begin();
-                return Some(ee_sim::world::view::ClassView::count(&t) as c_ulong as i32);
+                return Some(ee_sim::world::view::ClassView::count(&t) as u32 as i32);
             }
             EE_SCREENS_SEETX_YELLOW => text_fg(p[0], [254.0 / 255.0, 247.0 / 255.0, 32.0 / 255.0]),
             EE_SCREENS_SEETX_TRANSPARENT => ee_render::ge::smallobj::ee_ge_text_set_transparent(ge_text(p[0]), true),
@@ -792,8 +789,8 @@ fn seet_op(condition: bool, op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32>
         EE_SCREENS_SEET_OP_FORM_DISPLAY => {
             // the text control's form's control i2 shown as i3 (`SetDisplayMode`)
             let form = direct::with_fields(at(EE_SCREENS_SEET_A_TEXT, 0), |r| r.mForm as usize).unwrap_or(0) as Cpp;
-            let c = direct::form_call(form, EeUiFormCall::ControlById, i[2] as c_ulong as isize, 0) as Cpp;
-            direct::control_call(c, EeUiControlCall::SetDisplayMode, i[3] as c_ulong as isize, 0);
+            let c = direct::form_call(form, EeUiFormCall::ControlById, i[2] as u32 as isize, 0) as Cpp;
+            direct::control_call(c, EeUiControlCall::SetDisplayMode, i[3] as u32 as isize, 0);
         }
         _ => return None,
     }

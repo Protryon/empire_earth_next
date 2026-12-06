@@ -8,7 +8,6 @@
 #![allow(clippy::unnecessary_cast, unused_unsafe)] // c_long is i32 on Windows, i64 on LP64
 
 use std::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 
 use super::case_ops::*;
 use super::host_ops::*;
@@ -96,15 +95,15 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
             }
             // EEPlayer::CanProduce(a, 0x20, 1, true, 3, NULL) (the player's own, not the computer player's)
             EE_AI_UNITS_HOST_CAN_PRODUCE => {
-                i64::from(crate::units::player_kind::own_can_produce(me as u64, a as c_long, 0x20, 1, true, 3, 0))
+                i64::from(crate::units::player_kind::own_can_produce(me as u64, a as i32, 0x20, 1, true, 3, 0))
             }
             EE_AI_UNITS_HOST_CAN_PLACE => i64::from(
                 crate::units::uu_ffi::ee_units_uu_can_place_unit_on_tile(
                     me as u64,
                     0,
-                    a as c_long as i32,
-                    b as c_long as i32,
-                    c as c_long as i32,
+                    a as i32 as i32,
+                    b as i32 as i32,
+                    c as i32 as i32,
                     0,
                     1,
                     std::ptr::null_mut(),
@@ -128,9 +127,9 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
                     ) != 0,
                 )
             }
-            EE_AI_UNITS_HOST_BEHAVIOR_OK => i64::from(
-                a >= 0 && (a as c_ulong as usize) < behaviors() && !behavior_at(a as c_ulong as usize).is_null(),
-            ),
+            EE_AI_UNITS_HOST_BEHAVIOR_OK => {
+                i64::from(a >= 0 && (a as u32 as usize) < behaviors() && !behavior_at(a as u32 as usize).is_null())
+            }
             EE_AI_UNITS_HOST_BEHAVIORS => behaviors() as i64,
             EE_AI_UNITS_HOST_BEHAVIOR_AT => behavior_at(a as usize) as usize as i64,
             // CanAfford(a, 0x20, 1): the computer player's (EEComputerPlayer::CanAfford)
@@ -141,9 +140,9 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
                 let t = WorldRead::begin();
                 ClassView::of(&t, a as u64).map_or(0, |k| crate::world_field!(k.fields(), mWeight) as i64)
             }
-            EE_AI_UNITS_HOST_DAMAGES => i64::from(
-                crate::combat::damage_table::ee_combat_damage_factor(a as c_long as i32, b as c_long as i32) != 0.0,
-            ),
+            EE_AI_UNITS_HOST_DAMAGES => {
+                i64::from(crate::combat::damage_table::ee_combat_damage_factor(a as i32 as i32, b as i32 as i32) != 0.0)
+            }
             EE_AI_UNITS_HOST_TEAM_INDEX => crate::units::player_body::game::ee_units_player_body(
                 a as usize as *mut c_void,
                 crate::units::player_body::EE_UNITS_PLAYER_DO_TEAM_INDEX,
@@ -151,32 +150,26 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
                 0,
                 0,
                 0.0,
-            ) as c_ulong as i64,
+            ) as u32 as i64,
             EE_AI_UNITS_HOST_WONDER_COUNT => crate::units::player_lists::ee_units_lists_len(
                 (*objects_of(a as u64)).mLists,
                 crate::units::player_lists::EE_UNITS_LISTS_WONDERS,
-            ) as c_ulong as i64,
+            ) as u32 as i64,
             // ScaleCost: the computer player's (EEComputerPlayer::ScaleCost)
-            EE_AI_UNITS_HOST_SCALE_COST => (*crate::cp::fields::fields_of(me as u64)).scale_cost(a as c_long) as i64,
+            EE_AI_UNITS_HOST_SCALE_COST => (*crate::cp::fields::fields_of(me as u64)).scale_cost(a as i32) as i64,
             // CanProduce(a, b, 1, c, 3, NULL): the computer player's (EEComputerPlayer::CanProduce)
-            EE_AI_UNITS_HOST_CAN_PRODUCE_AS => i64::from(crate::cp::player_game::ee_cp_pl_can_produce(
-                me as u64,
-                a as c_long,
-                b as c_long,
-                1,
-                c != 0,
-                3,
-                0,
-            )),
+            EE_AI_UNITS_HOST_CAN_PRODUCE_AS => {
+                i64::from(crate::cp::player_game::ee_cp_pl_can_produce(me as u64, a as i32, b as i32, 1, c != 0, 3, 0))
+            }
             // gUnitClassTable[a]->mImprovements
             EE_AI_UNITS_HOST_CLASS_IMPROVEMENTS => {
                 let t = WorldRead::begin();
-                ClassView::by_index(&t, a as c_long as usize)
+                ClassView::by_index(&t, a as i32 as usize)
                     .map_or(0, |k| crate::world_field!(crate::units::uc_view::links(&k), mImprovements) as usize as i64)
             }
             EE_AI_UNITS_HOST_IMPROVE_FACTOR => {
                 let table = a as usize as *const ee_data::tables::EeDataUpgradeFields;
-                *(out as *mut f32) = (*table).mFactors[b as c_long as usize].mScale;
+                *(out as *mut f32) = (*table).mFactors[b as i32 as usize].mScale;
                 0
             }
             // GetImprovementLevel(a, b) (the player's econ over its refs)
@@ -186,14 +179,14 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
                     &refs,
                     crate::units::player_econ::EE_UNITS_ECON_IMPROVEMENT_LEVEL,
                     std::ptr::null_mut(),
-                    i64::from(a as c_ulong as i32),
-                    b as c_long as i64,
+                    i64::from(a as u32 as i32),
+                    b as i32 as i64,
                     0,
                     0,
                     0,
                     0.0,
                     std::ptr::null_mut(),
-                ) as c_long as i64
+                ) as i32 as i64
             }
             EE_AI_UNITS_HOST_COST_SCALE => {
                 let t = WorldRead::begin();
@@ -212,8 +205,8 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
                 crate::units::cu_body::game::ee_units_cu_body(
                     crate::units::cu_cargo::EE_UNITS_CU_DO_ADD_GARRISON,
                     a as usize as *mut c_void,
-                    b as c_long as i64,
-                    c as c_long as i64,
+                    b as i32 as i64,
+                    c as i32 as i64,
                     0,
                 ) != 0,
             ),
@@ -261,7 +254,7 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
                 let f = &*crate::world::player_fields::fields_of(me as u64);
                 let t = WorldRead::begin();
                 let world = WorldView::global(&t).map_or(0, |w| w.player_population_limit());
-                f.mPopulationLimitBonus.wrapping_add(f.mShareBonus).wrapping_add(world as c_long) as i64
+                f.mPopulationLimitBonus.wrapping_add(f.mShareBonus).wrapping_add(world as i32) as i64
             }
             EE_AI_UNITS_HOST_T_BEHAVIORS => 0,
             // EEAreTilesLevel over the record's tiles
@@ -272,7 +265,7 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
                 i64::from(crate::units::ucn_noted::tiles_level(&tiles))
             }
             EE_AI_UNITS_HOST_EVENT_EFFECTS => {
-                let e = crate::scenario::event::ee_scenario_ev_event(a as c_long);
+                let e = crate::scenario::event::ee_scenario_ev_event(a as i32);
                 if e.is_null() {
                     -1
                 } else {
@@ -280,17 +273,17 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
                 }
             }
             EE_AI_UNITS_HOST_EVENT_EFFECT => {
-                let e = crate::scenario::event::ee_scenario_ev_event(a as c_long);
-                let i = b as c_ulong;
+                let e = crate::scenario::event::ee_scenario_ev_event(a as i32);
+                let i = b as u32;
                 if i < (*e).mNumEffects {
-                    *(*e).mEffects.add(i as usize) as c_long as i64
+                    *(*e).mEffects.add(i as usize) as i32 as i64
                 } else {
                     100000
                 }
             }
             // an event effect's kind, unit class and attribute
             EE_AI_UNITS_HOST_EFFECT_FIELDS => {
-                let e = crate::scenario::event::ee_scenario_ev_effect_at(a as c_ulong);
+                let e = crate::scenario::event::ee_scenario_ev_effect_at(a as u32);
                 if e.is_null() {
                     -1
                 } else {

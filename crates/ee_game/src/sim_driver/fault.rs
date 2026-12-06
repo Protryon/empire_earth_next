@@ -4,6 +4,7 @@
 //! POSIX (was EESim.cpp's EESimFault): the signal, the address and the return addresses on stderr, then the signal's
 //! default action.
 
+#[cfg(any(windows, test))]
 use std::fmt::Write as _;
 
 /// A text in a fixed buffer (the handler allocates nothing: the heap may be what faulted).
@@ -28,6 +29,7 @@ pub fn is_fault(code: u32) -> bool {
 
 /// The report's line, as the C++ wrote it with `%08lx`, `%p` (16 upper-case hex digits) and `%lu`, the frames while
 /// the line has room for one more (the C++'s 2048-byte buffer less 24), then a new line.
+#[cfg(any(windows, test))]
 fn report(line: &mut Line, prefix: &str, code: u32, at: usize, thread: u32, frames: &[usize]) {
     let _ = write!(line, "{prefix} FAULT {code:08x} at {at:016X} thread {thread}; frames:");
     for f in frames {
@@ -146,11 +148,7 @@ mod posix {
         let mut line = Line { bytes: [0; 2048], len: 0 };
         // SAFETY: pthread_self has no precondition
         let thread = unsafe { libc::pthread_self() } as usize;
-        let _ = write!(
-            line,
-            "EE-SIM FAULT signal {signal} at {at:p} thread {thread}; frames:
-"
-        );
+        let _ = writeln!(line, "EE-SIM FAULT signal {signal} at {at:p} thread {thread}; frames:");
         let mut frames = [std::ptr::null_mut::<c_void>(); 48];
         // SAFETY: stderr and buffers of the sizes given
         unsafe {
@@ -166,7 +164,7 @@ mod posix {
         unsafe {
             backtrace(frame.as_mut_ptr(), 1);
             let mut action: libc::sigaction = std::mem::zeroed();
-            action.sa_sigaction = fault as usize;
+            action.sa_sigaction = fault as *const () as usize;
             action.sa_flags = libc::SA_SIGINFO | libc::SA_RESETHAND;
             libc::sigemptyset(&mut action.sa_mask);
             for signal in [libc::SIGSEGV, libc::SIGBUS, libc::SIGILL, libc::SIGFPE, libc::SIGABRT] {

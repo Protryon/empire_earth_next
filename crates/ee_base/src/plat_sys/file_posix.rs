@@ -82,8 +82,7 @@ fn write_time_of(stat: &libc::stat) -> u64 {
     file_time(stat.st_mtime as i64, stat.st_mtime_nsec as i64)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatPathGetAttributes(path: *const c_char) -> u32 {
+pub unsafe fn PlatPathGetAttributes(path: *const c_char) -> u32 {
     let Some(native) = to_native(path) else { return PLAT_ATTR_INVALID };
     let mut stat: libc::stat = std::mem::zeroed();
     if libc::stat(native.as_ptr(), &mut stat) != 0 {
@@ -112,8 +111,7 @@ pub unsafe fn PlatPathSetAttributes(path: *const c_char, attributes: u32) -> i32
     1
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatDeleteFile(path: *const c_char) -> i32 {
+pub unsafe fn PlatDeleteFile(path: *const c_char) -> i32 {
     let Some(native) = to_native(path) else { return 0 };
     let mut stat: libc::stat = std::mem::zeroed();
     if libc::lstat(native.as_ptr(), &mut stat) != 0 {
@@ -322,8 +320,7 @@ pub unsafe fn PlatCreateTempFile(directory: *const c_char, prefix: *const c_char
 
 // ---- files
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatFileOpen(path: *const c_char, access: u32) -> *mut PlatFile {
+pub unsafe fn PlatFileOpen(path: *const c_char, access: u32) -> *mut PlatFile {
     let Some(native) = to_native(path) else { return null_mut() };
     let flags = match (access & PLAT_FILE_WRITE != 0, access & PLAT_FILE_READ != 0) {
         (true, true) => libc::O_RDWR,
@@ -531,8 +528,7 @@ pub unsafe fn PlatFileCreateNew(path: *const c_char) -> PlatFileResult {
     PlatFileResult::NativeError
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatFileClose(file: *mut PlatFile) -> i32 {
+pub unsafe fn PlatFileClose(file: *mut PlatFile) -> i32 {
     if file.is_null() {
         return fail(ERROR_INVALID_HANDLE);
     }
@@ -586,8 +582,7 @@ pub unsafe fn PlatFileWrite(file: *mut PlatFile, data: *const c_void, length: u3
     1
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatFileGetSize(file: *mut PlatFile) -> u32 {
+pub unsafe fn PlatFileGetSize(file: *mut PlatFile) -> u32 {
     let mut stat: libc::stat = std::mem::zeroed();
     if libc::fstat((*file).descriptor, &mut stat) != 0 {
         fail_errno();
@@ -623,8 +618,7 @@ pub unsafe fn PlatFileTruncate(file: *mut PlatFile) -> i32 {
     1
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatFileGetWriteTime(file: *mut PlatFile, time: *mut u64) -> i32 {
+pub unsafe fn PlatFileGetWriteTime(file: *mut PlatFile, time: *mut u64) -> i32 {
     let mut stat: libc::stat = std::mem::zeroed();
     if libc::fstat((*file).descriptor, &mut stat) != 0 {
         return fail_errno();
@@ -669,8 +663,7 @@ pub unsafe fn PlatFileUnmap(mapping: *mut PlatFileMapping, _view: *const c_void)
 
 // ---- directory search
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatFindFirst(pattern: *const c_char, out: *mut PlatFindData) -> *mut PlatFind {
+pub unsafe fn PlatFindFirst(pattern: *const c_char, out: *mut PlatFindData) -> *mut PlatFind {
     if pattern.is_null() || *pattern == 0 {
         set_last_error(ERROR_FILE_NOT_FOUND);
         return null_mut();
@@ -755,8 +748,7 @@ fn name_of(entry: &PlatFindData) -> &[u8] {
     &entry.mName[..end]
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatFindNext(find: *mut PlatFind, out: *mut PlatFindData) -> PlatFileResult {
+pub unsafe fn PlatFindNext(find: *mut PlatFind, out: *mut PlatFindData) -> PlatFileResult {
     if find.is_null() {
         set_last_error(ERROR_INVALID_HANDLE);
         return PlatFileResult::NativeError;
@@ -771,8 +763,7 @@ pub unsafe extern "C" fn PlatFindNext(find: *mut PlatFind, out: *mut PlatFindDat
     PlatFileResult::Ok
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatFindClose(find: *mut PlatFind) {
+pub unsafe fn PlatFindClose(find: *mut PlatFind) {
     // touches no error state: a failed PlatFindNext's error survives
     if !find.is_null() {
         drop(Box::from_raw(find));

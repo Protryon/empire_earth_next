@@ -41,7 +41,7 @@ fn rect<'a>() -> &'a mut UiRect {
 }
 
 /// `UIOffsetFractionOfWindow` (the edges' type 4).
-const FRACTION: core::ffi::c_ulong = 4;
+const FRACTION: u32 = 4;
 
 pub(crate) fn dlg_layout_reset() {
     *layout() = Layout::default();

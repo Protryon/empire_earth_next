@@ -17,7 +17,6 @@
 //! Codes past 0xffff name events that are still C++ classes (another form's open event, the main game's media dump
 //! hot keys); the host builds those.
 
-use core::ffi::c_ulong;
 use std::sync::Mutex;
 
 use crate::screens::single_player::{self, EeScreensSinglePlayerSlot};
@@ -195,7 +194,7 @@ pub trait MenuHost {
 
 /// The menus' event for a control event id (`dbuicontrolevents`), 0 for another form's: the original's factories
 /// `EECreateMainScreenEvent`, `EECreateSinglePlayerEvent` and `EECreatePlayCampaignEvent`.
-pub fn event_for_control(id: c_ulong) -> u32 {
+pub fn event_for_control(id: u32) -> u32 {
     match id {
         28 => EE_SCREENS_MAIN_SINGLE_PLAYER,
         0x1d => EE_SCREENS_EDITORS_SCENARIO_EDITOR,
@@ -525,7 +524,7 @@ mod tests {
     #[test]
     fn the_control_table() {
         // the original factories' cases, and nothing else in their ranges
-        let mine: Vec<c_ulong> = (0..300).filter(|&i| event_for_control(i) != 0).collect();
+        let mine: Vec<u32> = (0..300).filter(|&i| event_for_control(i) != 0).collect();
         assert_eq!(
             mine,
             [28, 29, 30, 31, 32, 33, 35, 36, 37, 38, 39, 40, 85, 86, 87, 88, 90, 92, 93, 186, 187, 188, 189, 240]

@@ -11,7 +11,7 @@
 #![allow(clippy::unnecessary_cast)] // c_ulong and c_long are u64 and i64 on LP64
 
 use std::collections::BTreeMap;
-use std::ffi::{c_char, c_long, c_ulong, c_void, CStr};
+use std::ffi::{c_char, c_void, CStr};
 use std::io::Write;
 use std::sync::{Mutex, OnceLock};
 
@@ -114,8 +114,8 @@ pub struct EeGfxListGhost {
     pub unit: EeGfxListUnit,
     pub heights: [[f32; 12]; 12],
     pub cells: [[u8; 12]; 12],
-    pub tile_x: c_long,
-    pub tile_y: c_long,
+    pub tile_x: i32,
+    pub tile_y: i32,
 }
 
 impl Default for EeGfxListGhost {
@@ -566,7 +566,7 @@ pub unsafe fn record(f: &EeGfxRfilFrame) -> Vec<u8> {
     w.i32(pool_index(f.selected_object as usize, shadows, shadow_stride, f.shadows_used));
     w.i32(pool_index(f.label_unit as usize, units, unit_stride, f.units_used));
     w.u32(if f.label_unit.is_null() { 0 } else { text32(c_text(f.label_name)) });
-    let ids: Vec<c_ulong> = span(f.picked_ids);
+    let ids: Vec<u32> = span(f.picked_ids);
     w.u32(ids.len() as u32);
     for id in ids {
         w.u32(id as u32);

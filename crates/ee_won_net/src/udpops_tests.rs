@@ -61,17 +61,17 @@ unsafe extern "C" fn ref_release(x: *mut c_void) {
 unsafe extern "C" fn op_mode(x: *mut c_void) -> i32 {
     p(x).mode
 }
-unsafe extern "C" fn op_timeout(_x: *mut c_void) -> c_long {
+unsafe extern "C" fn op_timeout(_x: *mut c_void) -> i32 {
     500
 }
-unsafe extern "C" fn op_status(x: *mut c_void) -> c_long {
-    *p(x).status.lock().unwrap() as c_long
+unsafe extern "C" fn op_status(x: *mut c_void) -> i32 {
+    *p(x).status.lock().unwrap() as i32
 }
-unsafe extern "C" fn op_finish(x: *mut c_void, s: c_long) {
+unsafe extern "C" fn op_finish(x: *mut c_void, s: i32) {
     log(format!("{} finish {s}", p(x).name));
     *p(x).status.lock().unwrap() = s as Status;
 }
-unsafe extern "C" fn op_run_async(x: *mut c_void, t: c_long) {
+unsafe extern "C" fn op_run_async(x: *mut c_void, t: i32) {
     log(format!("{} run {t}", p(x).name));
     *p(x).status.lock().unwrap() = WS_PENDING;
 }
@@ -79,14 +79,14 @@ unsafe extern "C" fn op_kill(x: *mut c_void) {
     log(format!("{} kill", p(x).name));
     *p(x).status.lock().unwrap() = WS_KILLED;
 }
-unsafe extern "C" fn recv_check(x: *mut c_void, d: *const u8, n: usize, threw: *mut bool) -> c_long {
+unsafe extern "C" fn recv_check(x: *mut c_void, d: *const u8, n: usize, threw: *mut bool) -> i32 {
     let first = if n == 0 { 0 } else { unsafe { *d } };
     log(format!("{} checks {}", p(x).name, first as char));
     if first == b'X' {
         unsafe { *threw = true };
         return 0;
     }
-    p(x).accept.iter().find(|e| e.0 == first).map_or(WS_NONE, |e| e.1) as c_long
+    p(x).accept.iter().find(|e| e.0 == first).map_or(WS_NONE, |e| e.1) as i32
 }
 static SOCKETS: AtomicI32 = AtomicI32::new(0);
 unsafe extern "C" fn socket_new_bound() -> *mut c_void {

@@ -12,8 +12,6 @@
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
-use core::ffi::{c_long, c_ulong};
-
 use ee_sim::world::unit_fields::EeUnitsUnitFields;
 use ee_sim::world_field;
 
@@ -39,13 +37,13 @@ fn with_lobby<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
 }
 
 pub(crate) fn options_set_load_type(load_type: i32) {
-    with_lobby(|o| o.mLoadType = load_type as c_ulong)
+    with_lobby(|o| o.mLoadType = load_type as u32)
 }
 pub(crate) fn options_set_multiplayer(multiplayer: bool) {
     with_lobby(|o| o.mIsMultiplayer = multiplayer)
 }
 pub(crate) fn options_set_difficulty(level: i32) {
-    with_lobby(|o| o.mDifficulty = level as c_ulong)
+    with_lobby(|o| o.mDifficulty = level as u32)
 }
 /// `gWorld.GetLobbyOptions().mIsMultiplayer = false`.
 pub(crate) fn world_lobby_single() {
@@ -116,7 +114,7 @@ pub(crate) fn lo_victory(o: usize) -> bool {
 /// `(uint32_t)EEGetResourceLevel(gWorld.mGameOptions.mResources)->mAmounts[index]` (0 for no level or an index
 /// past the five).
 pub(crate) fn pgs_level(index: u32) -> u32 {
-    let level = with_options(0, |o| o.mResources as c_long as isize as usize);
+    let level = with_options(0, |o| o.mResources as i32 as isize as usize);
     let r = ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::StartingResources, level)
         as *const ee_data::tables::EeDataStartingResourcesFields;
     if r.is_null() {
@@ -175,28 +173,28 @@ pub(crate) fn lp_engine(p: usize) -> u64 {
 }
 /// `mType = (decltype(mType))v` and the other `unsigned long`s (truncated to the member's width).
 pub(crate) fn lp_set_kind(p: usize, v: u64) {
-    with_player(p, (), |p| p.mType = v as c_ulong)
+    with_player(p, (), |p| p.mType = v as u32)
 }
 pub(crate) fn lp_set_loaded_type(p: usize, v: i64) {
-    with_player(p, (), |p| p.mLoadedType = v as c_long)
+    with_player(p, (), |p| p.mLoadedType = v as i32)
 }
 pub(crate) fn lp_set_slot(p: usize, v: u64) {
-    with_player(p, (), |p| p.mSlot = v as c_ulong)
+    with_player(p, (), |p| p.mSlot = v as u32)
 }
 pub(crate) fn lp_set_color(p: usize, v: u64) {
-    with_player(p, (), |p| p.mColor = v as c_ulong)
+    with_player(p, (), |p| p.mColor = v as u32)
 }
 pub(crate) fn lp_set_team(p: usize, v: u64) {
-    with_player(p, (), |p| p.mTeam = v as c_ulong)
+    with_player(p, (), |p| p.mTeam = v as u32)
 }
 pub(crate) fn lp_set_citizens(p: usize, v: u64) {
-    with_player(p, (), |p| p.mStartingCitizens = v as c_ulong)
+    with_player(p, (), |p| p.mStartingCitizens = v as u32)
 }
 pub(crate) fn lp_set_transfer(p: usize, v: u64) {
-    with_player(p, (), |p| p.mTransferID = v as c_ulong)
+    with_player(p, (), |p| p.mTransferID = v as u32)
 }
 pub(crate) fn lp_set_engine(p: usize, v: u64) {
-    with_player(p, (), |p| p.mEngine = v as c_ulong)
+    with_player(p, (), |p| p.mEngine = v as u32)
 }
 pub(crate) fn lp_set_ping(p: usize, v: f32) {
     with_player(p, (), |p| p.mPing = v)
@@ -220,7 +218,7 @@ fn settings<'a>() -> &'a mut crate::app::settings::EeAppSettingsFields {
 }
 
 /// `gWorld.mCameraControl.mMode` (0 before the camera exists).
-fn camera_mode() -> c_long {
+fn camera_mode() -> i32 {
     let f = crate::gamecpp::camera_io::fields();
     if f.is_null() {
         return 0;
@@ -237,7 +235,7 @@ pub(crate) fn sc_mg_zoom_style() {
     settings().mZoomStyle = camera_mode()
 }
 pub(crate) fn sc_pgs_set_page(page: i32) {
-    settings().mLastOpenPostGameStatsPage = page as c_long
+    settings().mLastOpenPostGameStatsPage = page as i32
 }
 /// `(int32_t)gWorld.mCameraControl.mMode`.
 pub(crate) fn gv_camera_mode() -> i32 {
@@ -248,7 +246,7 @@ pub(crate) fn sc_cam_freeze(frozen: bool) {
 }
 // the world's camera (were EEScreens.cpp's `gWorld.mCameraControl.X()` shims)
 pub(crate) fn sc_mg_set_camera_mode(mode: u32) {
-    crate::gamecpp::camera_io::set_mode(mode as c_long)
+    crate::gamecpp::camera_io::set_mode(mode as i32)
 }
 pub(crate) fn sc_cam_revolve(x: f32, y: f32) {
     crate::gamecpp::camera_io::revolve(x, y)

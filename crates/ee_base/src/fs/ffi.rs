@@ -1,7 +1,7 @@
 //! The C ABI of `FSMemoryFile`, `FSChunk` and `FSArchive` (`include/rust/ee_rust.h`, called by the facades in
 //! `src/Low-Level Engine/File System`). Plain forwards: no logic beyond turning pointers into references.
 
-use std::ffi::{c_char, c_long, c_ulong, c_void, CStr};
+use std::ffi::{c_char, c_void, CStr};
 use std::slice;
 
 use crate::fs::archive::Archive;
@@ -71,9 +71,9 @@ pub unsafe fn ee_fs_mem_delete(file: *mut EeFsMemFile) -> i32 {
 ///
 /// # Safety
 /// `file` is live, `out` valid for a write.
-pub unsafe fn ee_fs_mem_get_length(file: *const EeFsMemFile, out: *mut c_ulong) -> i32 {
+pub unsafe fn ee_fs_mem_get_length(file: *const EeFsMemFile, out: *mut u32) -> i32 {
     // SAFETY: the function's contract
-    unsafe { *out = (*file).length() as c_ulong };
+    unsafe { *out = (*file).length() as u32 };
     status::OK
 }
 
@@ -81,9 +81,9 @@ pub unsafe fn ee_fs_mem_get_length(file: *const EeFsMemFile, out: *mut c_ulong) 
 ///
 /// # Safety
 /// `file` is live, `out` valid for a write.
-pub unsafe fn ee_fs_mem_get_position(file: *const EeFsMemFile, out: *mut c_long) -> i32 {
+pub unsafe fn ee_fs_mem_get_position(file: *const EeFsMemFile, out: *mut i32) -> i32 {
     // SAFETY: the function's contract
-    unsafe { *out = (*file).position() as i32 as c_long };
+    unsafe { *out = (*file).position() as i32 as i32 };
     status::OK
 }
 
@@ -109,7 +109,7 @@ pub unsafe fn ee_fs_mem_data(file: *const EeFsMemFile) -> *const u8 {
 ///
 /// # Safety
 /// `file` is live, `out` valid for `length` bytes, `out_read` null (the scalar reads) or valid for a write.
-pub unsafe fn ee_fs_mem_read(file: *mut EeFsMemFile, out: *mut u8, length: usize, out_read: *mut c_ulong) -> i32 {
+pub unsafe fn ee_fs_mem_read(file: *mut EeFsMemFile, out: *mut u8, length: usize, out_read: *mut u32) -> i32 {
     let mut empty = [];
     let slice = if length == 0 {
         &mut empty[..]
@@ -121,7 +121,7 @@ pub unsafe fn ee_fs_mem_read(file: *mut EeFsMemFile, out: *mut u8, length: usize
     let (result, read) = unsafe { (*file).read(slice) };
     if let (Some(read), false) = (read, out_read.is_null()) {
         // SAFETY: the function's contract
-        unsafe { *out_read = read as c_ulong };
+        unsafe { *out_read = read as u32 };
     }
     result
 }
@@ -130,17 +130,12 @@ pub unsafe fn ee_fs_mem_read(file: *mut EeFsMemFile, out: *mut u8, length: usize
 ///
 /// # Safety
 /// `file` is live, `data` valid for `length` bytes, `out_written` null (the scalar writes) or valid for a write.
-pub unsafe fn ee_fs_mem_write(
-    file: *mut EeFsMemFile,
-    data: *const u8,
-    length: usize,
-    out_written: *mut c_ulong,
-) -> i32 {
+pub unsafe fn ee_fs_mem_write(file: *mut EeFsMemFile, data: *const u8, length: usize, out_written: *mut u32) -> i32 {
     // SAFETY: the function's contract
     let (result, written) = unsafe { (*file).write(bytes(data, length)) };
     if !out_written.is_null() {
         // SAFETY: the function's contract
-        unsafe { *out_written = written as c_ulong };
+        unsafe { *out_written = written as u32 };
     }
     result
 }
@@ -168,8 +163,7 @@ pub unsafe fn ee_fs_mem_load_prefixed(file: *mut EeFsMemFile, file_obj: *mut c_v
 ///
 /// # Safety
 /// As `ee_fs_mem_load_prefixed`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_mem_save_prefixed(file: *mut EeFsMemFile, file_obj: *mut c_void) -> i32 {
+pub unsafe fn ee_fs_mem_save_prefixed(file: *mut EeFsMemFile, file_obj: *mut c_void) -> i32 {
     // SAFETY: the function's contract
     let (file, ops) = (unsafe { &mut *file }, &mut CppFile(file_obj));
     file.save_prefixed(ops)
@@ -199,12 +193,12 @@ pub unsafe fn ee_fs_chunk_free(chunk: *mut EeFsChunk) {
 ///
 /// # Safety
 /// `chunk` and `out_size` are valid.
-pub unsafe fn ee_fs_chunk_size(chunk: *const EeFsChunk, out_size: *mut c_ulong) -> bool {
+pub unsafe fn ee_fs_chunk_size(chunk: *const EeFsChunk, out_size: *mut u32) -> bool {
     // SAFETY: the function's contract
     match unsafe { (*chunk).size() } {
         Some(size) => {
             // SAFETY: as above
-            unsafe { *out_size = size as c_ulong };
+            unsafe { *out_size = size as u32 };
             true
         }
         None => false,
@@ -333,7 +327,7 @@ mod tests {
             let mut untouched = 77;
             assert_eq!(ee_fs_mem_read(file, out.as_mut_ptr(), 2, &mut untouched), status::NOT_OPEN);
             assert_eq!(untouched, 77);
-            let (mut length, mut position): (c_ulong, c_long) = (9, 9);
+            let (mut length, mut position): (u32, i32) = (9, 9);
             assert_eq!(ee_fs_mem_get_length(file, &mut length), status::OK);
             assert_eq!(ee_fs_mem_get_position(file, &mut position), status::OK);
             assert_eq!((length as usize, position as i64), ((*file).length(), (*file).position()));
@@ -515,7 +509,7 @@ pub unsafe fn ee_fs_mem_fopen_disk(
         }
         if !opened {
             result = 1; // kErrorNativeError
-            crate::error::ee_error_record_native(disk::PlatGetLastError() as std::ffi::c_ulong);
+            crate::error::ee_error_record_native(disk::PlatGetLastError() as u32);
         }
     }
     result
@@ -542,7 +536,12 @@ mod disk_tests {
             let mut stream: *mut c_void = std::ptr::null_mut();
             assert_eq!(ee_fs_mem_fopen_disk(file, c"rb".as_ptr(), &mut stream, &mut temporary), status::OK);
             assert!(!stream.is_null());
-            let name = std::path::PathBuf::from(String::from_utf8_lossy(temporary.bytes()).into_owned());
+            let raw = String::from_utf8_lossy(temporary.bytes()).into_owned();
+            let name = std::path::PathBuf::from(if cfg!(windows) {
+                raw
+            } else {
+                raw.strip_prefix("C:").unwrap_or(&raw).replace('\\', "/")
+            });
             assert_eq!(std::fs::read(&name).unwrap(), b"hello");
             assert_eq!(ee_fs_mem_close_disk(file, &mut stream, &temporary), status::OK);
             assert!(stream.is_null());

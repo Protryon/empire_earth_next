@@ -11,7 +11,7 @@
 
 #![cfg(not(test))]
 
-use std::os::raw::{c_long, c_void};
+use std::os::raw::c_void;
 
 use crate::game_ids::EEResourceType;
 use crate::unit_ids::EEUnitCategory;
@@ -72,7 +72,7 @@ unsafe fn unit_is_passable_by(unit: u64, other: u64) -> bool {
         let class = &*rec::class(unit);
         !class.mBlocksTile
             || ((*rec::unit(unit)).mHitPoints == 0 && class.mCategory != EEUnitCategory::kUnitCategoryResource as _)
-            || (class.mResourceType == EEResourceType::kResourceWood as c_long
+            || (class.mResourceType == EEResourceType::kResourceWood as i32
                 && other != 0
                 && ((*rec::stats(other)).mTerrainMask >> 14) & 1 != 0)
     }
@@ -216,7 +216,6 @@ pub mod game {
 /// address.
 pub mod shims {
     use super::*;
-    use std::os::raw::c_ulong;
 
     fn call(what: i32, unit: usize, a: i64, b: i64) {
         // SAFETY: the RTS bodies hand a live unit
@@ -239,7 +238,7 @@ pub mod shims {
     }
 
     /// `unit->RepairPointers(first, second)`
-    pub fn repair_pointers(unit: usize, first: c_ulong, second: c_ulong) {
+    pub fn repair_pointers(unit: usize, first: u32, second: u32) {
         call(EE_UNITS_VC_REPAIR_POINTERS, unit, first as i64, second as i64)
     }
 

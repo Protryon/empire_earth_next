@@ -10,6 +10,8 @@
 //! module adds nothing to them. A factor set later rebases the clocks, so they never jump: each clock goes on from the
 //! value it had at the change. Wall-clock time (`PlatGetLocalTime`, `PlatTimeWallClock100ns`) is never scaled.
 
+#![deny(unsafe_op_in_unsafe_fn)]
+
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 /// The largest factor (as the time shim's); the smallest is 1/1000.

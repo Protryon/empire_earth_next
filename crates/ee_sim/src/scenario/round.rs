@@ -236,7 +236,6 @@ mod tests {
         assert!(!m.mIsMovingCamera);
     }
     use crate::scenario::manager::EeScenarioTimedEntry;
-    use std::os::raw::c_ulong;
 
     /// A world of `triggers` triggers whose effects log their runs; `on_execute` runs inside an effect.
     struct Mock {
@@ -333,7 +332,7 @@ mod tests {
         }
     }
 
-    fn entry(effect: c_ulong, time: c_ulong, cinematic: bool) -> EeScenarioTimedEntry {
+    fn entry(effect: u32, time: u32, cinematic: bool) -> EeScenarioTimedEntry {
         EeScenarioTimedEntry { mEffectIndex: effect, mTime: time, mIsInCinematic: cinematic, mHasRun: false }
     }
 

@@ -768,7 +768,7 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 /// `SetBuilt(built, update_sight, load_buttons)` over the unit and its parts (its `long` arguments as the C++ takes
 /// them: tested for zero, `load_buttons` against 1).
 pub fn set_built<H: CuHost + ?Sized>(h: &mut H, unit: u64, built: i64, update_sight: i64, load_buttons: i64) {
-    let (built, update_sight) = (built as std::os::raw::c_long != 0, update_sight as std::os::raw::c_long != 0);
+    let (built, update_sight) = (built as i32 != 0, update_sight as i32 != 0);
     let mut part = unit;
     loop {
         let player = sa(h, EE_UNITS_CU_EE_PLAYER, unit, part);

@@ -9,10 +9,8 @@
 
 use std::collections::BTreeMap;
 use std::mem::offset_of;
-use std::os::raw::{c_long, c_ulong};
 
 use ee_base::math::types::GeTransformation;
-use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 use ee_sim::world::player_fields::EePlayerHead;
 use ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
@@ -60,7 +58,7 @@ pub(crate) struct FUnit {
     next_part: usize,
     /// the physical model's scale and frame, the turret angles (effect_reads.rs' object layout)
     pub(crate) phys_scale: f32,
-    pub(crate) phys_frame: c_ulong,
+    pub(crate) phys_frame: u32,
     pub(crate) turret_angles: usize,
 }
 
@@ -97,32 +95,6 @@ pub(crate) struct FPlayer {
     pub(crate) head: EePlayerHead,
 }
 
-#[repr(C)]
-#[derive(Default)]
-struct FTile {
-    terrain: c_long,
-    units: usize,
-    visibility: usize,
-    height: f32,
-    ai: i8,
-    words: [u32; 2],
-}
-
-#[repr(C)]
-#[derive(Default)]
-struct FNode {
-    unit: usize,
-    next: usize,
-}
-
-#[repr(C)]
-#[derive(Default)]
-struct FMap {
-    rts: EeUnitsRtsMapFields,
-    fields: EeUnitsMapFields,
-    tiles: usize,
-}
-
 pub(crate) fn register_layout() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
@@ -140,15 +112,6 @@ pub(crate) fn register_layout() {
             complex_previous_part: offset_of!(FUnit, previous) as u64,
             complex_next_part: offset_of!(FUnit, next_part) as u64,
             action_type: offset_of!(FCommand, kind) as u64,
-            map_tiles: offset_of!(FMap, tiles) as u64,
-            tile_stride: std::mem::size_of::<FTile>() as u64,
-            tile_terrain_type: offset_of!(FTile, terrain) as u64,
-            tile_units: offset_of!(FTile, units) as u64,
-            tile_visibility: offset_of!(FTile, visibility) as u64,
-            tile_height: offset_of!(FTile, height) as u64,
-            tile_ai_value: offset_of!(FTile, ai) as u64,
-            unit_node_unit: offset_of!(FNode, unit) as u64,
-            unit_node_next: offset_of!(FNode, next) as u64,
             ..EeWorldLayout::default()
         };
         assert!(ee_sim::world::layout::set(l), "the test's layout");
@@ -163,10 +126,10 @@ fn addr<T>(b: &T) -> usize {
 
 #[derive(Clone, Default)]
 struct KClass {
-    category: c_ulong,
-    tile: c_long,
-    family: c_ulong,
-    kind: c_ulong,
+    category: u32,
+    tile: i32,
+    family: u32,
+    kind: u32,
     selection: f32,
     scale: f32,
     shadow: f32,
@@ -184,8 +147,8 @@ struct KClass {
 struct KStats {
     scale: f32,
     range: f32,
-    max: c_long,
-    power: c_long,
+    max: i32,
+    power: i32,
     model: u64,
     name: String,
 }
@@ -193,7 +156,7 @@ struct KStats {
 #[derive(Clone, Default)]
 struct KPlayer {
     color: [f32; 3],
-    enemies: [c_ulong; 4],
+    enemies: [u32; 4],
     human: bool,
     unchanged: bool,
     civ: String,
@@ -207,9 +170,9 @@ struct KUnit {
     class: usize,
     stats: usize,
     player: usize,
-    tile: (c_long, c_long),
-    resource: (c_ulong, c_long),
-    hp: c_long,
+    tile: (i32, i32),
+    resource: (u32, i32),
+    hp: i32,
     editor: bool,
     hidden: u8,
     complex: Option<KComplex>,
@@ -219,7 +182,7 @@ struct KUnit {
 struct KComplex {
     transform: [[f32; 4]; 4],
     scale: f32,
-    frame: c_ulong,
+    frame: u32,
     tinted: bool,
     color: [f32; 3],
     built: bool,
@@ -231,13 +194,13 @@ struct KComplex {
     orbitals: usize,
     wheels: usize,
     cargo: Vec<u32>,
-    power: c_long,
-    research: c_long,
-    production: c_long,
-    next_frame: c_long,
+    power: i32,
+    research: i32,
+    production: i32,
+    next_frame: i32,
     command: i64,
-    animation: c_ulong,
-    effects: Vec<(i64, c_ulong)>,
+    animation: u32,
+    effects: Vec<(i64, u32)>,
     previous: i64,
     next: i64,
     side: bool,
@@ -254,12 +217,12 @@ struct KFrame {
     current: usize,
     camera: [[f32; 4]; 4],
     units: Vec<KUnit>,
-    tiles: Vec<((c_long, c_long), u32, Vec<u32>)>,
+    tiles: Vec<((i32, i32), u32, Vec<u32>)>,
     viewed: i64,
     selected_viewed: i64,
     group: Vec<u32>,
     pointed: i64,
-    rect: Vec<c_ulong>,
+    rect: Vec<u32>,
     sway: u32,
     entries: Vec<Vec<String>>,
     objects: Vec<Vec<String>>,
@@ -475,13 +438,10 @@ struct World {
     classes: Vec<Box<FClass>>,
     stats: Vec<Box<FStats>>,
     players: Vec<Box<FPlayer>>,
-    tiles: Vec<Box<FTile>>,
-    tile_pointers: Vec<usize>,
-    nodes: Vec<Box<FNode>>,
     goals: Vec<u64>,
     commands: Vec<Box<FCommand>>,
     cargo_lists: Vec<Vec<usize>>,
-    map: Box<FMap>,
+    map: Box<ee_sim::world::Map>,
     by_id: BTreeMap<u32, usize>,
 }
 
@@ -499,13 +459,10 @@ fn build(g: &Golden, f: &KFrame) -> World {
         classes: vec![],
         stats: vec![],
         players: vec![],
-        tiles: vec![],
-        tile_pointers: vec![],
-        nodes: vec![],
         goals: vec![],
         commands: vec![],
         cargo_lists: vec![],
-        map: Box::default(),
+        map: Box::new(ee_sim::world::Map::new(1.0)),
         by_id: BTreeMap::new(),
     };
     for k in &g.classes {
@@ -535,28 +492,28 @@ fn build(g: &Golden, f: &KFrame) -> World {
     }
     for (i, k) in g.players.iter().enumerate() {
         let mut p = FPlayer::default();
-        p.head.rts.mPlayerID = i as c_ulong;
+        p.head.rts.mPlayerID = i as u32;
         p.head.objects.mColor = ee_base::math::types::GeColor { red: k.color[0], green: k.color[1], blue: k.color[2] };
         p.head.saved.mEnemies[..4].copy_from_slice(&k.enemies);
         w.players.push(Box::new(p));
     }
-    for _ in 0..64 * 64 {
-        w.tiles.push(Box::default());
+    w.map.rts.mSize = 64;
+    w.map.rts.mU19561C = 4;
+    w.map.reserve_tiles(64 * 64);
+    w.map.reset_grid(64 * 64);
+    for i in 0..64 * 64 {
+        let (x, y) = (i % 64, i / 64);
+        let (idx, _) = w.map.take_next_tile(map_z(x as f32, y as f32)).unwrap();
+        w.map.set_grid_slot(x, y, Some(idx));
     }
     for ((x, y), count, _) in &f.tiles {
-        let tile = &mut w.tiles[(*y * 64 + *x) as usize];
-        tile.words = [count | count << 16; 2];
+        let tile = w.map.tile_mut(*x as i64, *y as i64).unwrap();
+        tile.set_visibility_word(0, count | count << 16);
+        tile.set_visibility_word(1, count | count << 16);
     }
-    for (i, t) in w.tiles.iter_mut().enumerate() {
-        t.visibility = addr(&t.words);
-        t.height = map_z((i % 64) as f32, (i / 64) as f32);
-    }
-    w.tile_pointers = w.tiles.iter().map(|t| addr(&**t)).collect();
-    w.map.rts.mSize = 64;
-    w.map.tiles = w.tile_pointers.as_ptr() as usize;
     for k in &f.units {
         let mut u = FUnit::default();
-        u.rts.mUnitID = k.id as c_ulong;
+        u.rts.mUnitID = k.id as u32;
         u.rts.mTileX = k.tile.0;
         u.rts.mTileY = k.tile.1;
         u.rts.mIsEditorSelected = k.editor;
@@ -565,11 +522,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
         u.fields.mHitPoints = k.hp;
         u.fields.mHiddenFlags = k.hidden;
         u.rts.mObjectKind.mValue = 1;
-        u.rts.mTile = (if (0..64).contains(&k.tile.0) && (0..64).contains(&k.tile.1) {
-            w.tile_pointers[(k.tile.1 * 64 + k.tile.0) as usize]
-        } else {
-            0
-        }) as *mut _;
+        u.rts.mTile = w.map.tile(k.tile.0 as i64, k.tile.1 as i64).map_or(0, |t| t.as_handle() as usize) as *mut _;
         u.rts.mPlayer = addr(&*w.players[k.player]) as *mut _;
         u.class = addr(&*w.classes[k.class]);
         u.stats = addr(&*w.stats[k.stats]);
@@ -619,14 +572,11 @@ fn build(g: &Golden, f: &KFrame) -> World {
         }
     }
     for ((x, y), _, ids) in &f.tiles {
-        let tile = &mut w.tiles[(*y * 64 + *x) as usize];
-        // the list as printed, first node first
-        let mut next = 0;
+        let tile = w.map.tile_mut(*x as i64, *y as i64).unwrap();
+        // the list as printed, first entry first (H5 prepend order)
         for id in ids.iter().rev() {
-            w.nodes.push(Box::new(FNode { unit: handles[w.by_id[id]], next }));
-            next = addr(&**w.nodes.last().unwrap());
+            tile.add_unit_raw(handles[w.by_id[id]] as u64);
         }
-        tile.units = next;
     }
     let current = &mut w.players[f.current];
     let viewed = if f.viewed >= 0 { handles[w.by_id[&(f.viewed as u32)]] } else { 0 };
@@ -678,10 +628,10 @@ impl FillHost for Host<'_> {
         assert_eq!(index, 0);
         self.g.model_frames[self.g.object_model0[object as usize - 1]]
     }
-    fn water_tile(&mut self, x: c_long, y: c_long) -> bool {
+    fn water_tile(&mut self, x: i32, y: i32) -> bool {
         ((x + 2 * y) % 7 + 7) % 7 == 0
     }
-    fn valid_tile(&mut self, x: c_long, y: c_long) -> bool {
+    fn valid_tile(&mut self, x: i32, y: i32) -> bool {
         (0..64).contains(&x) && (0..64).contains(&y)
     }
     fn ground_z(&mut self, p: [f32; 3]) -> f32 {
@@ -690,7 +640,7 @@ impl FillHost for Host<'_> {
     fn physical_scale(&mut self, unit: u64) -> f32 {
         self.unit_of(unit).complex.as_ref().unwrap().scale
     }
-    fn physical_frame(&mut self, unit: u64) -> c_ulong {
+    fn physical_frame(&mut self, unit: u64) -> u32 {
         self.unit_of(unit).complex.as_ref().unwrap().frame
     }
     fn tint(&mut self, unit: u64) -> EeGfxColor {
@@ -747,7 +697,7 @@ impl FillHost for Host<'_> {
             None => EeGfxFillMorale::default(),
         }
     }
-    fn scaffolding(&mut self, player: c_long, class: u64) -> u64 {
+    fn scaffolding(&mut self, player: i32, class: u64) -> u64 {
         let s = self.class_of(class).scaffolding;
         if s < 0 {
             return 0;
@@ -757,10 +707,10 @@ impl FillHost for Host<'_> {
         let last = self.g.classes.iter().rposition(|c| c.kind == kind).unwrap();
         self.g.stats[player as usize * 24 + last].model + 1
     }
-    fn unit(&mut self, id: c_long) -> u64 {
+    fn unit(&mut self, id: i32) -> u64 {
         u32::try_from(id).ok().and_then(|id| self.w.by_id.get(&id)).map_or(0, |&i| addr(&*self.w.units[i]) as u64)
     }
-    fn waypoint(&mut self, carrier: u64, _x: c_long, _y: c_long) -> EeGfxFillPoint {
+    fn waypoint(&mut self, carrier: u64, _x: i32, _y: i32) -> EeGfxFillPoint {
         match self.unit_of(carrier).complex.as_ref().unwrap().waypoint {
             Some(p) => EeGfxFillPoint { found: true, point: p },
             None => EeGfxFillPoint::default(),
@@ -815,19 +765,19 @@ fn parse_entry(t: &[String], classes: &[usize]) -> Entry {
     (h.scale, h.selection_size, h.shadow_scale, h.ff4, h.ground_z) = (f[0], f[1], f[2], f[3], f[4]);
     (h.opacity, h.health, h.fraction, h.sub_model_offset_scale, h.fog_scale) = (f[5], f[6], f[7], f[8], f[9]);
     let n: Vec<i64> = t[i + 14..i + 27].iter().map(|s| s.parse().unwrap()).collect();
-    h.category = n[0] as c_long;
-    h.unit_class_index = n[1] as c_ulong;
-    h.l118 = n[2] as c_long;
-    h.command_type = n[3] as c_long;
-    h.current_research = n[4] as c_long;
-    h.animation = n[5] as c_long;
-    h.grid_size = n[6] as c_long;
-    h.current_frame = n[7] as c_ulong;
-    h.next_frame = n[8] as c_ulong;
-    h.l134 = n[9] as c_long;
-    h.unit_id = n[10] as c_ulong;
-    h.player_id = n[11] as c_long;
-    h.area_effect_strength = n[12] as c_ulong;
+    h.category = n[0] as i32;
+    h.unit_class_index = n[1] as u32;
+    h.l118 = n[2] as i32;
+    h.command_type = n[3] as i32;
+    h.current_research = n[4] as i32;
+    h.animation = n[5] as i32;
+    h.grid_size = n[6] as i32;
+    h.current_frame = n[7] as u32;
+    h.next_frame = n[8] as u32;
+    h.l134 = n[9] as i32;
+    h.unit_id = n[10] as u32;
+    h.player_id = n[11] as i32;
+    h.area_effect_strength = n[12] as u32;
     let b = t[i + 27].as_bytes();
     h.can_place = b[0] == b'1';
     h.is_fogged = b[1] == b'1';
@@ -1091,7 +1041,7 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
                 let tile = TileView::of(&t, tile_handle).unwrap();
                 let player = PlayerView::of(&t, current).unwrap();
                 let facts = unit_drawn_facts(unit, tile, player, f.free, 7, 9);
-                let words = w.tiles[(k.tile.1 * 64 + k.tile.0) as usize].words[0];
+                let words = w.map.tile(k.tile.0 as i64, k.tile.1 as i64).unwrap().visibility_word(0).unwrap_or(0);
                 assert_eq!(facts.seen, (words >> ((f.current & 1) << 4) & 0xff) > 1);
                 assert_eq!(
                     (facts.food, facts.has_complex, facts.category, facts.owner_id, facts.unit_type, facts.tile_size),

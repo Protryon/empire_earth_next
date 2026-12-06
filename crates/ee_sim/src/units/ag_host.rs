@@ -142,14 +142,14 @@ impl AgHost for AgGame {
     fn launch(&mut self, g: u64, ng: u64, goal: u64, queued: bool, action: i32, target: u64, command: u32) {
         let player = go::player_of(g);
         go::set_goal(&mut GameGroups, ng as go::G, goal, queued);
-        with_group_fields(ng, |f| f.mAction = action as std::os::raw::c_long);
+        with_group_fields(ng, |f| f.mAction = action);
         GameGroups.player_groups_push(player, go::EE_UNITS_PLAYER_GROUPS_PENDING, ng);
         crate::units::ag::plan(self, ng);
         self.send_command(ng, target, command);
         let n = go::len(ng as go::G) as i64;
         if n > 0 {
-            let i = crate::units::uc_view::physics_random_range(0, (n - 1) as std::os::raw::c_long) as i64;
-            let unit = go::unit_at(ng as go::G, i as std::os::raw::c_long as usize);
+            let i = crate::units::uc_view::physics_random_range(0, (n - 1) as i32) as i64;
+            let unit = go::unit_at(ng as go::G, i as i32 as usize);
             crate::units::selection::play_acknowledgement(&mut GameGroups, player, unit);
         }
     }
@@ -198,7 +198,7 @@ impl AgHost for AgGame {
         self.op(EE_UNITS_AG_CLEAR_GOALS, u, 0, q as i64, 0);
     }
     fn queue_goal(&mut self, u: u64, goal: u64, q: u32) {
-        queue_goal(u, goal, q as std::os::raw::c_long);
+        queue_goal(u, goal, q as i32);
     }
     fn set_goal(&mut self, u: u64, goal: u64, q: u32) {
         self.op(EE_UNITS_AG_SET_GOAL, u, goal, q as i64, 0);
@@ -230,9 +230,9 @@ impl AgHost for AgGame {
     fn set_formation_place(&mut self, u: u64, slot: Option<u32>, rank: i32) {
         with_complex_fields(u, |c| {
             if let Some(s) = slot {
-                c.mFormationSlot = s as std::os::raw::c_ulong;
+                c.mFormationSlot = s as u32;
             }
-            c.mFormationRank = rank as std::os::raw::c_long;
+            c.mFormationRank = rank as i32;
         });
     }
     fn can_take(&mut self, storage: u64, u: u64, resource_type: u32) -> bool {
@@ -242,7 +242,7 @@ impl AgHost for AgGame {
     #[allow(clippy::unnecessary_cast)]
     fn nearest_footprint(&mut self, u: u64, target: u64, x: i32, y: i32) -> (i32, i32) {
         // `u->GetNearestFootprintTile(target, &x, &y)` (eu_body.rs; the outs start as the caller's values)
-        let (mut x, mut y) = (x as std::os::raw::c_long, y as std::os::raw::c_long);
+        let (mut x, mut y) = (x as i32, y as i32);
         // SAFETY: two live units of the body's world; the outs are locals
         unsafe {
             ee_units_eu_nearest_footprint_tile(
@@ -690,7 +690,7 @@ pub(crate) fn can_attack_class(unit: u64, class: u64) -> bool {
 /// `EEComplexUnit::QueueGoal(goal, item)`: the goal appended to queue `item` (the unit its owner), then
 /// `RefreshGoals()` and `RefreshActiveGoal()` (units round 20: was C++, EEComputerPlayer.cpp, through EEGroup.cpp's
 /// hosts).
-pub(crate) fn queue_goal(unit: u64, goal: u64, item: std::os::raw::c_long) {
+pub(crate) fn queue_goal(unit: u64, goal: u64, item: i32) {
     use crate::units::goals;
     // SAFETY: the unit's live queue (the C++ indexed it unchecked) and a goal the unit takes
     unsafe { (*goals::unit_queues(unit)[item as usize]).add_goal(usize::MAX, goal) };

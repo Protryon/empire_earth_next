@@ -2,8 +2,6 @@
 //! the texts are made here (the C++ host's `sprintf` statements into its scratch `UWideString` went) and appended to
 //! the caller's `UWideString` through ee_base's; only the class name is the C++ host's (`EEUnitClass::mName`).
 
-use std::os::raw::{c_long, c_ulong};
-
 // ---- the statements left (`op`; the answer)
 /// `(const char*)mUnitClass->mName`
 pub const EE_UNITS_EUM_CLASS_NAME: i32 = 4008;
@@ -12,7 +10,7 @@ pub const EE_UNITS_EUM_HAS_RESOURCE: i32 = 4009;
 
 /// `RTSUnit::Describe` (`long` false) or `DescribeLong`'s text: the id's low 24 bits and the tile (were ee_game rts
 /// units.rs's).
-pub fn rts_text(id: c_ulong, x: c_long, y: c_long, long: bool) -> String {
+pub fn rts_text(id: u32, x: i32, y: i32, long: bool) -> String {
     let id = id & 0xff_ffff;
     if long {
         format!("UnitID:{id}\nTile:({x},{y})\n")
@@ -24,13 +22,13 @@ pub fn rts_text(id: c_ulong, x: c_long, y: c_long, long: bool) -> String {
 /// The fields the texts show.
 #[derive(Clone, Debug, Default)]
 pub struct DescribeFields {
-    pub id: c_ulong,
-    pub tile: (c_long, c_long),
-    pub resource_type: c_ulong,
-    pub resource_amount: c_long,
-    pub unit_type: c_ulong,
-    pub hit_points: c_long,
-    pub max_hit_points: c_long,
+    pub id: u32,
+    pub tile: (i32, i32),
+    pub resource_type: u32,
+    pub resource_amount: i32,
+    pub unit_type: u32,
+    pub hit_points: i32,
+    pub max_hit_points: i32,
     pub complex: bool,
     pub has_resource: bool,
     pub class_name: String,
@@ -42,9 +40,9 @@ pub fn describe_text(f: &DescribeFields) -> String {
     format!(
         "{}res {} / {}:obj {}:hp {}:",
         rts_text(f.id, f.tile.0, f.tile.1, false),
-        f.resource_type as c_long,
+        f.resource_type as i32,
         f.resource_amount,
-        f.unit_type as c_long,
+        f.unit_type as i32,
         f.hit_points
     )
 }
@@ -58,10 +56,10 @@ pub fn describe_long_text(f: &DescribeFields) -> String {
     }
     s.push_str(&rts_text(f.id, f.tile.0, f.tile.1, true));
     if !f.complex {
-        s.push_str(&format!("Object Type and Name: {}, {}\n", f.unit_type as c_long, f.class_name));
+        s.push_str(&format!("Object Type and Name: {}, {}\n", f.unit_type as i32, f.class_name));
     }
     if f.has_resource {
-        s.push_str(&format!("Resource Type/Amount:{} / {}\n", f.resource_type as c_long, f.resource_amount));
+        s.push_str(&format!("Resource Type/Amount:{} / {}\n", f.resource_type as i32, f.resource_amount));
     }
     let share = f64::from(f.hit_points as f32 / f.max_hit_points as f32);
     s.push_str(&format!("Health: {} / {} ({share:.2}%)\n", f.hit_points, f.max_hit_points));

@@ -7,21 +7,21 @@
 use super::*;
 
 /// `kFleeRange`, `kDangerRange`, `kDangerMs`, `kHomeRange`, `kMaxRaiders`, `kDefendRange`, `kDefenders`
-const FLEE_RANGE: c_long = 8;
-const DANGER_RANGE: c_long = 10;
-const DANGER_MS: c_ulong = 30000;
-const HOME_RANGE: c_long = 12;
-const MAX_RAIDERS: c_long = 2;
-const DEFEND_RANGE: c_long = 30;
+const FLEE_RANGE: i32 = 8;
+const DANGER_RANGE: i32 = 10;
+const DANGER_MS: u32 = 30000;
+const HOME_RANGE: i32 = 12;
+const MAX_RAIDERS: i32 = 2;
+const DEFEND_RANGE: i32 = 30;
 const DEFENDERS: usize = 4;
 /// `kMilitiaRange`, `kMilitiaTowerRange`, `kMilitiaOdds`, `kMilitiaMs`
-const MILITIA_RANGE: c_long = 10;
-const MILITIA_TOWER_RANGE: c_long = 12;
+const MILITIA_RANGE: i32 = 10;
+const MILITIA_TOWER_RANGE: i32 = 12;
 const MILITIA_ODDS: f32 = 1.5;
-const MILITIA_MS: c_ulong = 4000;
+const MILITIA_MS: u32 = 4000;
 /// `kNavalFleeRange`, `kNavalFleeMs`
-const NAVAL_FLEE_RANGE: c_long = 12;
-const NAVAL_FLEE_MS: c_ulong = 4000;
+const NAVAL_FLEE_RANGE: i32 = 12;
+const NAVAL_FLEE_MS: u32 = 4000;
 
 const CAT_AMBIENT: u64 = 0;
 const CAT_RESOURCE: u64 = 1;
@@ -29,23 +29,23 @@ const CAT_NAVAL: u64 = 4;
 const CAT_PROJECTILE: u64 = 9;
 
 /// The danger zones (`mDangerZones`: tile, game ms)
-fn zones(me: *mut c_void) -> Vec<(c_long, c_long, c_ulong)> {
+fn zones(me: *mut c_void) -> Vec<(i32, i32, u32)> {
     let n = host(EE_AI_NEXT_HOST_DANGER_COUNT, me, 0, 0, 0).max(0);
     (0..n)
         .map(|z| {
             let mut v = [0i64; 3];
             host_out(EE_AI_NEXT_HOST_DANGER, me, z, 0, 0, &mut v);
-            (v[0] as c_long, v[1] as c_long, v[2] as c_ulong)
+            (v[0] as i32, v[1] as i32, v[2] as u32)
         })
         .collect()
 }
 
-fn zone_add(me: *mut c_void, x: c_long, y: c_long) {
+fn zone_add(me: *mut c_void, x: i32, y: i32) {
     host(EE_AI_NEXT_HOST_DANGER_ADD, me, x as i64, y as i64, now() as i64);
 }
 
 /// `EECPRMInDanger`
-fn in_danger_range(me: *mut c_void, x: c_long, y: c_long, range: c_long) -> bool {
+fn in_danger_range(me: *mut c_void, x: i32, y: i32, range: i32) -> bool {
     zones(me).iter().any(|&(zx, zy, _)| {
         let (dx, dy) = (zx.wrapping_sub(x), zy.wrapping_sub(y));
         dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) <= range * range
@@ -53,18 +53,18 @@ fn in_danger_range(me: *mut c_void, x: c_long, y: c_long, range: c_long) -> bool
 }
 
 /// `EECPRMResourceInDanger`: whether a tile lies in one of the player's danger zones
-pub(super) fn in_danger(me: *mut c_void, x: c_long, y: c_long) -> bool {
+pub(super) fn in_danger(me: *mut c_void, x: i32, y: i32) -> bool {
     in_danger_range(me, x, y, DANGER_RANGE)
 }
 
 /// `EECPRMNear` (in `long`)
-fn rm_near(u: &UnitView<'_>, x: c_long, y: c_long, range: c_long) -> bool {
+fn rm_near(u: &UnitView<'_>, x: i32, y: i32, range: i32) -> bool {
     let (ux, uy) = xy(u);
     let (dx, dy) = (ux.wrapping_sub(x), uy.wrapping_sub(y));
     dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) <= range * range
 }
 
-fn sq(ax: c_long, ay: c_long, bx: c_long, by: c_long) -> c_long {
+fn sq(ax: i32, ay: i32, bx: i32, by: i32) -> i32 {
     let (dx, dy) = (ax.wrapping_sub(bx), ay.wrapping_sub(by));
     dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
 }
@@ -100,7 +100,7 @@ fn reflex_on(me: *mut c_void, name: &CStr) -> bool {
     unsafe { crate::ai::units_bind::reflex_on(u, name) }
 }
 
-fn holds(me: *mut c_void, id: c_long) -> bool {
+fn holds(me: *mut c_void, id: i32) -> bool {
     let u = units_state_of(me);
     // SAFETY: live objects (the caller's)
     !u.is_null() && unsafe { crate::ai::units_bind::holds_id(u, id) }
@@ -113,14 +113,14 @@ fn order_attack(c: &UnitView<'_>, target: u64, reference: bool) {
     host_out(EE_AI_NEXT_HOST_ORDER, std::ptr::null_mut(), c.complex_unit_handle() as i64, 0, 0, &mut v);
 }
 
-fn order_move(c: &UnitView<'_>, x: c_long, y: c_long) {
+fn order_move(c: &UnitView<'_>, x: i32, y: i32) {
     let mut v = [1i64, 0, x as i64, y as i64, 1];
     host_out(EE_AI_NEXT_HOST_ORDER, std::ptr::null_mut(), c.complex_unit_handle() as i64, 0, 0, &mut v);
 }
 
 /// The per-player timers of the militia and the naval flight (`sLast[64]`)
-static MILITIA_LAST: Mutex<[c_ulong; 64]> = Mutex::new([0; 64]);
-static NAVAL_LAST: Mutex<[c_ulong; 64]> = Mutex::new([0; 64]);
+static MILITIA_LAST: Mutex<[u32; 64]> = Mutex::new([0; 64]);
+static NAVAL_LAST: Mutex<[u32; 64]> = Mutex::new([0; 64]);
 
 /// `EECPReflexesNewGame` (EECPNewGame, at each new world): the militia and naval flight cool-downs cleared, so a
 /// cool-down from the last game in the process never blocks a reflex in the next
@@ -130,7 +130,7 @@ pub(super) fn new_game() {
 }
 
 /// `sLast[id] != 0 && now >= sLast[id] && now - sLast[id] < ms`: too soon; else the time is taken
-fn too_soon(last: &Mutex<[c_ulong; 64]>, id: c_ulong, ms: c_ulong) -> bool {
+fn too_soon(last: &Mutex<[u32; 64]>, id: u32, ms: u32) -> bool {
     let k = if id < 64 { id as usize } else { 63 };
     let now = now();
     let mut l = last.lock().unwrap_or_else(|e| e.into_inner());
@@ -170,7 +170,7 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
     for u in g.me.units() {
         let Some(c) = u.complex_unit() else { continue };
         let category = u.class().map_or(u64::MAX, |k| k.category());
-        let held_citizen = category == CAT_LAND_CITIZEN && reflex_on(me, c"held") && holds(me, c.id() as c_long);
+        let held_citizen = category == CAT_LAND_CITIZEN && reflex_on(me, c"held") && holds(me, c.id() as i32);
         if hp(&u) <= 0 || disabled(&c) || (detached(&c) && !held_citizen) || c.container_handle() != 0 {
             continue;
         }
@@ -194,7 +194,7 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
     // town cannot fight sends the citizens to the nearest tower within kDefendRange instead of the far drop site
     let mut tower: Option<UnitView<'_>> = None;
     if super::super::personality::militia_towers_on(player_id(me) as u64) {
-        let mut best: c_long = -1;
+        let mut best: i32 = -1;
         for u in g.me.units() {
             let Some(c) = u.complex_unit() else { continue };
             if !u.class().is_some_and(|k| is_tower(&k)) || hp(&u) <= 0 || !c.is_built() || !armed(&u) {
@@ -221,7 +221,7 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
             need_hp += hp(s) as f32;
             need_attack += attack_f(s);
         }
-        let mut by_distance: Vec<(c_long, UnitView<'_>)> = citizens
+        let mut by_distance: Vec<(i32, UnitView<'_>)> = citizens
             .iter()
             .map(|c| {
                 let (cx, cy) = xy(c);
@@ -242,7 +242,7 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
         for u in &all {
             let (ux, uy) = xy(u);
             let mut target: Option<&UnitView<'_>> = None;
-            let mut best: c_long = 0;
+            let mut best: i32 = 0;
             for r in &raiders {
                 let (rx, ry) = xy(r);
                 let distance = sq(rx, ry, ux, uy);
@@ -255,7 +255,7 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
         }
     } else {
         let town = town_tile(me);
-        let mut home: Option<(c_long, c_long)> = None;
+        let mut home: Option<(i32, i32)> = None;
         if let Some(t) = tower.as_ref().filter(|t| !rm_near(t, x, y, 3)) {
             home = Some(xy(t));
         } else if let Some((tx, ty)) = town.filter(|&(tx, ty)| !rm_near(citizen, tx, ty, HOME_RANGE)) {
@@ -263,7 +263,7 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
         } else {
             // the attack is at the town centre: to the drop site farthest from it
             let mut refuge: Option<UnitView<'_>> = None;
-            let mut farthest: c_long = -1;
+            let mut farthest: i32 = -1;
             for k in 0..rc_count(me) {
                 let (unit, _, _) = rc(me, k);
                 let Some(u) = g.unit(unit) else { continue };
@@ -318,7 +318,7 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
 ///
 /// # Safety
 /// `me` is a live computer player, `citizen` a live unit.
-pub unsafe fn ee_ai_next_note_danger(me: *mut c_void, citizen: u64, attacker: c_ulong) {
+pub unsafe fn ee_ai_next_note_danger(me: *mut c_void, citizen: u64, attacker: u32) {
     let t = WorldRead::begin();
     let Some(g) = G::new(&t, me) else { return };
     let Some(citizen) = g.unit(citizen) else { return };
@@ -335,7 +335,7 @@ pub unsafe fn ee_ai_next_note_danger(me: *mut c_void, citizen: u64, attacker: c_
         return;
     }
     let (cx, cy) = xy(&citizen);
-    let mut raiders: c_long = 0;
+    let mut raiders: i32 = 0;
     for u in foe.units() {
         let Some(k) = u.class() else { continue };
         if u.complex_unit_handle() == 0 || hp(&u) <= 0 || !armed(&u) || is_land_building(&k) {
@@ -364,7 +364,7 @@ pub unsafe fn ee_ai_next_note_danger(me: *mut c_void, citizen: u64, attacker: c_
     let raider = citizen.complex_unit().and_then(|c| g.unit(c.last_attacker_handle()));
     let Some(raider) = raider.filter(|r| new && hp(r) > 0) else { return };
     let (rx, ry) = xy(&raider);
-    let mut near: Vec<(c_long, UnitView<'_>)> = Vec::new();
+    let mut near: Vec<(i32, UnitView<'_>)> = Vec::new();
     for u in g.me.units() {
         let Some(c) = u.complex_unit() else { continue };
         let Some(k) = u.class() else { continue };
@@ -413,7 +413,7 @@ pub unsafe fn ee_ai_next_naval_flee(me: *mut c_void, victim: u64, attacker: u64)
         let mut docks: Vec<u64> = Vec::new();
         host_out(EE_AI_NEXT_HOST_UNITS_OF_TYPE, std::ptr::null_mut(), TYPE_DOCK as i64, g.id() as i64, 0, &mut docks);
         let (ax, ay) = xy(&attacker);
-        let mut best: c_long = -1;
+        let mut best: i32 = -1;
         let mut at = (0, 0);
         for d in docks.iter().filter_map(|&h| g.unit(h)) {
             if !d.complex_unit().is_some_and(|c| c.is_built()) || hp(&d) <= 0 {
@@ -478,7 +478,7 @@ pub(super) unsafe fn flee_raids(me: *mut c_void) {
     while z < n {
         let mut v = [0i64; 3];
         host_out(EE_AI_NEXT_HOST_DANGER, me, z, 0, 0, &mut v);
-        if now.wrapping_sub(v[2] as c_ulong) > DANGER_MS {
+        if now.wrapping_sub(v[2] as u32) > DANGER_MS {
             host(EE_AI_NEXT_HOST_DANGER_ERASE, me, z, 0, 0);
             n -= 1;
         } else {
@@ -499,7 +499,7 @@ pub(super) unsafe fn flee_raids(me: *mut c_void) {
         if c.active_goal().is_none_or(|(kind, _)| kind != GOAL_GATHER) {
             continue;
         }
-        if detached(&c) && !(held && holds(me, c.id() as c_long)) {
+        if detached(&c) && !(held && holds(me, c.id() as i32)) {
             continue;
         }
         let (ux, uy) = xy(&c);

@@ -9,7 +9,7 @@ struct World {
     form: isize,
     lines: isize,
     display: isize,
-    selection: Option<c_ulong>,
+    selection: Option<u32>,
     bar: bool,
     max: isize,
     value: isize,
@@ -65,7 +65,7 @@ fn host(op: EeWonActionOp, a: isize, b: isize) -> isize {
                 Op::GamesDisplayLine => ("games display".into(), w.display),
                 Op::GamesSelection => match w.selection {
                     Some(n) => {
-                        *(b as *mut c_ulong) = n;
+                        *(b as *mut u32) = n;
                         ("games selection".into(), 0)
                     }
                     None => ("games selection".into(), 1),

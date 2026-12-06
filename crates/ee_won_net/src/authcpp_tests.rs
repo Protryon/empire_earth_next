@@ -123,6 +123,6 @@ fn timers_and_cert_ops_with_their_completions() {
         assert_eq!(take(), ["-50"]);
         // an op without a Rust op has no peer data
         assert!((h.cert_peer_data)(o).is_null());
-        assert_eq!((h.op_status)(null_mut()), crate::status::WS_NONE as c_long);
+        assert_eq!((h.op_status)(null_mut()), crate::status::WS_NONE as i32);
     }
 }

@@ -9,7 +9,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::ffi::c_void;
-use std::os::raw::c_long;
 
 use crate::combat::cg_query::EeUnitsQueryFields;
 use crate::combat::cg_world::*;
@@ -142,7 +141,7 @@ fn rule_float(n: &ee_data::rules::RuleNumber) -> f32 {
     match n.world_value {
         0 => e.mFloatValue,
         1 => e.mFloatValue2,
-        2 => e.mLongValue as std::os::raw::c_ulong as f32,
+        2 => e.mLongValue as u32 as f32,
         _ => e.mLongValue2 as f32,
     }
 }
@@ -249,8 +248,8 @@ unsafe extern "C" fn op(ctx: *mut c_void, code: i32, object: u64, other: u64, ar
                 crate::units::uu_ffi::unit_tiles(0, object, &mut c.footprint);
                 c.footprint.len() as u64
             }
-            EE_COMBAT_W_FOOTPRINT_X => c.footprint[a[0] as usize][0] as c_long as i64 as u64,
-            EE_COMBAT_W_FOOTPRINT_Y => c.footprint[a[0] as usize][1] as c_long as i64 as u64,
+            EE_COMBAT_W_FOOTPRINT_X => c.footprint[a[0] as usize][0] as i32 as i64 as u64,
+            EE_COMBAT_W_FOOTPRINT_Y => c.footprint[a[0] as usize][1] as i32 as i64 as u64,
             EE_COMBAT_W_GOAL_LOCATION_AT => {
                 use crate::units::rust_goal::EE_UNITS_GOAL_LOCATION;
                 let goal = unit(object, |u| Some(u.active_goal_handle())).unwrap_or(0);
@@ -270,10 +269,10 @@ unsafe extern "C" fn op(ctx: *mut c_void, code: i32, object: u64, other: u64, ar
                 u64::from(crate::units::ag_host::can_attack_class(object, class))
             }
             EE_COMBAT_W_DI_ATTACK_FACTOR => {
-                let player = |u: u64| unit(u, |v| v.player().map(|p| p.id())).unwrap_or(0) as std::os::raw::c_ulong;
+                let player = |u: u64| unit(u, |v| v.player().map(|p| p.id())).unwrap_or(0) as u32;
                 let class = (*crate::units::rec::unit(other)).mUnitClass as usize as u64;
                 let factor = crate::combat::captured::ee_combat_attack_factor_of(
-                    a[0] as c_long,
+                    a[0] as i32,
                     class,
                     player(object),
                     player(other),
@@ -330,7 +329,7 @@ fn shot_effect(class: u64) -> u64 {
 }
 
 /// the class's `mWeapon`
-fn weapon_of(k: &ClassView<'_>) -> c_long {
+fn weapon_of(k: &ClassView<'_>) -> i32 {
     world_field!(k.fields(), mWeapon)
 }
 
@@ -346,11 +345,11 @@ fn upgrade_attack(stats: u64) -> f32 {
 ///
 /// # Safety
 /// The context's help goal is live.
-unsafe fn start_action(c: &QueryContext) -> c_long {
+unsafe fn start_action(c: &QueryContext) -> i32 {
     let what = crate::units::rust_goal::EE_UNITS_GOAL_START_ACTION;
     let goal = c.fields.mHelpGoal as *const crate::units::goal_obj::EeUnitsGoalBase;
     // SAFETY: the caller's contract
-    unsafe { crate::units::goal_obj::ee_units_goal_call(what, goal, 0, 0, std::ptr::null_mut()) as c_long }
+    unsafe { crate::units::goal_obj::ee_units_goal_call(what, goal, 0, 0, std::ptr::null_mut()) as i32 }
 }
 
 /// `body` over a new context and host of `unit`, `goal` and `class` (the call's).

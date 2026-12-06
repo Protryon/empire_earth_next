@@ -6,7 +6,7 @@
 //! `mInSocketThread`). The behaviour is `golden_asyncop.txt`'s socket thread lines, recorded over the C++ class.
 
 use std::cell::UnsafeCell;
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 
 use crate::asyncop::{socket_op_finishes, socket_pump_wait, OpHandle, OpSet};
 use crate::platlock::PlatLock;
@@ -20,11 +20,11 @@ pub type EeWonSocketOpFn = Option<unsafe extern "C" fn(op: *mut c_void)>;
 #[derive(Clone, Copy)]
 pub struct EeWonSocketOpHooks {
     /// `op->GetStatus()`
-    pub status: Option<unsafe extern "C" fn(op: *mut c_void) -> c_long>,
+    pub status: Option<unsafe extern "C" fn(op: *mut c_void) -> i32>,
     /// the virtual `op->Continue()`
-    pub continue_op: Option<unsafe extern "C" fn(op: *mut c_void) -> c_long>,
+    pub continue_op: Option<unsafe extern "C" fn(op: *mut c_void) -> i32>,
     /// `op->Finish(status)`
-    pub finish: Option<unsafe extern "C" fn(op: *mut c_void, status: c_long)>,
+    pub finish: Option<unsafe extern "C" fn(op: *mut c_void, status: i32)>,
     /// `op->mInSocketThread = on`
     pub set_in_thread: Option<unsafe extern "C" fn(op: *mut c_void, on: bool)>,
     /// `op->AddRef()`, `op->Release()`, `op->Kill(true)`
@@ -62,7 +62,7 @@ impl EeWonSocketOpHooks {
                 self.set_in_thread(op, false);
                 if let Some(h) = self.finish {
                     // SAFETY: the hooks' contract
-                    unsafe { h(op as *mut c_void, s as c_long) };
+                    unsafe { h(op as *mut c_void, s as i32) };
                 }
             }
         }
@@ -322,10 +322,10 @@ mod tests {
         OPS.with(|o| o.borrow_mut().insert(id, (status, script.to_vec())));
     }
 
-    unsafe extern "C" fn status(op: *mut c_void) -> c_long {
-        OPS.with(|o| o.borrow()[&(op as usize)].0) as c_long
+    unsafe extern "C" fn status(op: *mut c_void) -> i32 {
+        OPS.with(|o| o.borrow()[&(op as usize)].0) as i32
     }
-    unsafe extern "C" fn continue_op(op: *mut c_void) -> c_long {
+    unsafe extern "C" fn continue_op(op: *mut c_void) -> i32 {
         let s = OPS.with(|o| {
             let mut o = o.borrow_mut();
             let e = o.get_mut(&(op as usize)).unwrap();
@@ -336,9 +336,9 @@ mod tests {
             }
         });
         log(format!("continue {} {}", op as usize, s));
-        s as c_long
+        s as i32
     }
-    unsafe extern "C" fn finish(op: *mut c_void, s: c_long) {
+    unsafe extern "C" fn finish(op: *mut c_void, s: i32) {
         OPS.with(|o| o.borrow_mut().get_mut(&(op as usize)).unwrap().0 = s as Status);
         log(format!("finish {} {}", op as usize, s));
     }

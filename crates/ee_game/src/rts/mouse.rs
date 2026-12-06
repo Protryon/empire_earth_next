@@ -10,7 +10,7 @@
 //! devices) is a one-statement shim of `EEGraphics.cpp` ([`MouseCpp`]); the surface reads are `EEGraphics.cpp`'s
 //! (graphics.rs).
 
-use core::ffi::{c_char, c_long, c_ulong, c_void};
+use core::ffi::{c_char, c_void};
 use core::ptr::{addr_of, read_volatile};
 use core::sync::atomic::{AtomicI32, Ordering};
 
@@ -25,13 +25,13 @@ use crate::rts::{EeCxxGfxMouseFrame, EeCxxTsSection};
 pub struct EeRtsMouseFields {
     pub mSensitivity: f32,
     /// the desktop's height (unsigned: Update divides by it)
-    pub mDesktopHeight: c_ulong,
-    pub mDesktopWidth: c_ulong,
-    pub mWheel: c_long,
+    pub mDesktopHeight: u32,
+    pub mDesktopWidth: u32,
+    pub mWheel: i32,
     /// the pointer picture (volatile)
-    pub mPointer: c_long,
+    pub mPointer: i32,
     /// the overlay picture (= 8; volatile)
-    pub mOverlay: c_long,
+    pub mOverlay: i32,
     /// the local player's shift mode (volatile)
     pub mShiftMode: bool,
     pub mBA2: bool,
@@ -52,11 +52,11 @@ pub struct EeRtsMouseFields {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeRtsVideoMode {
-    pub width: c_ulong,
-    pub height: c_ulong,
-    pub refresh_rate: c_ulong,
-    pub bit_count: c_ulong,
-    pub pixel_format: c_ulong,
+    pub width: u32,
+    pub height: u32,
+    pub refresh_rate: u32,
+    pub bit_count: u32,
+    pub pixel_format: u32,
 }
 
 ee_base::cpp_shims! {
@@ -66,35 +66,35 @@ ee_base::cpp_shims! {
     fn input_lock_slot(mouse: usize) -> *mut *mut c_void = rust::input_lock_slot;
     fn position(mouse: usize) -> *mut Ge2DPoint = rust::position;
     fn bounds(mouse: usize) -> *mut GeRectangle = rust::bounds;
-    fn frame_call(mouse: usize, op: u32, surface: usize, origin: *const Ge2DPoint, flag: bool) -> c_long = crate::rts::ge_direct::frame_call;
-    fn slot(mouse: usize, index: c_ulong) -> *mut *mut c_void = rust::slot;
+    fn frame_call(mouse: usize, op: u32, surface: usize, origin: *const Ge2DPoint, flag: bool) -> i32 = crate::rts::ge_direct::frame_call;
+    fn slot(mouse: usize, index: u32) -> *mut *mut c_void = rust::slot;
     fn display_size(width: ShimOut<i32>, height: ShimOut<i32>) = crate::rts::ge_direct::display_size;
-    fn debug_out_long(format: *const c_char, value: c_long) = crate::rts::ge_direct::debug_out_long;
+    fn debug_out_long(format: *const c_char, value: i32) = crate::rts::ge_direct::debug_out_long;
     fn screen_mode(screen: usize, out: *mut EeRtsVideoMode) = crate::rts::ge_direct::screen_mode;
-    fn screen_create_surface(screen: usize, description: *const c_void, slot: *mut *mut c_void) -> c_long = crate::rts::ge_direct::screen_create_surface;
-    fn pack_shift() -> c_long = ee_render::ge::manager_ffi::ee_ge_texpack_logical_shift;
-    fn pack_drop() -> c_long = ee_render::ge::manager_ffi::ee_ge_texpack_mip_levels_to_drop;
+    fn screen_create_surface(screen: usize, description: *const c_void, slot: *mut *mut c_void) -> i32 = crate::rts::ge_direct::screen_create_surface;
+    fn pack_shift() -> i32 = ee_render::ge::manager_ffi::ee_ge_texpack_logical_shift;
+    fn pack_drop() -> i32 = ee_render::ge::manager_ffi::ee_ge_texpack_mip_levels_to_drop;
     fn text_new() -> usize = crate::rts::ge_direct::text_new;
     fn text_delete(text: usize) = crate::rts::ge_direct::text_delete;
     fn text_chars(text: usize) -> *const c_char = crate::rts::ge_direct::text_chars;
     fn pack_name(file: *const c_char, out: usize) -> bool = crate::rts::ge_direct::pack_name;
-    fn find_text(screen: usize, name: usize, out: ShimOut<usize>) -> c_long = crate::rts::ge_direct::find_text;
-    fn find_file(screen: usize, name: *const c_char, out: ShimOut<usize>) -> c_long = crate::rts::ge_direct::find_file;
-    fn file_open_read(file: usize) -> c_long = crate::rts::ge_direct::file_open_read;
-    fn file_png_attributes(file: usize, width: ShimOut<c_ulong>, height: ShimOut<c_ulong>, depth: ShimOut<c_ulong>) -> c_long = crate::rts::ge_direct::file_png_attributes;
-    fn file_rewind(file: usize) -> c_long = crate::rts::ge_direct::file_rewind;
-    fn file_close(file: usize) -> c_long = crate::rts::ge_direct::file_close;
+    fn find_text(screen: usize, name: usize, out: ShimOut<usize>) -> i32 = crate::rts::ge_direct::find_text;
+    fn find_file(screen: usize, name: *const c_char, out: ShimOut<usize>) -> i32 = crate::rts::ge_direct::find_file;
+    fn file_open_read(file: usize) -> i32 = crate::rts::ge_direct::file_open_read;
+    fn file_png_attributes(file: usize, width: ShimOut<u32>, height: ShimOut<u32>, depth: ShimOut<u32>) -> i32 = crate::rts::ge_direct::file_png_attributes;
+    fn file_rewind(file: usize) -> i32 = crate::rts::ge_direct::file_rewind;
+    fn file_close(file: usize) -> i32 = crate::rts::ge_direct::file_close;
     fn file_delete(file: usize) = crate::rts::ge_direct::file_delete;
-    fn surf_load_png(surface: usize, file: usize) -> c_long = crate::rts::ge_direct::surf_load_png;
-    fn surf_logical_shift(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_logical_shift;
-    fn surf_set_logical_shift(surface: usize, shift: c_ulong) = crate::rts::ge_direct::surf_set_logical_shift;
+    fn surf_load_png(surface: usize, file: usize) -> i32 = crate::rts::ge_direct::surf_load_png;
+    fn surf_logical_shift(surface: usize) -> u32 = crate::rts::ge_direct::surf_logical_shift;
+    fn surf_set_logical_shift(surface: usize, shift: u32) = crate::rts::ge_direct::surf_set_logical_shift;
     fn surf_set_transparency(surface: usize) = crate::rts::ge_direct::surf_set_transparency;
-    fn surf_width(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_width;
-    fn surf_height(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_height;
-    fn surf_pixel_width(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_pixel_width;
-    fn surf_pixel_height(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_pixel_height;
+    fn surf_width(surface: usize) -> u32 = crate::rts::ge_direct::surf_width;
+    fn surf_height(surface: usize) -> u32 = crate::rts::ge_direct::surf_height;
+    fn surf_pixel_width(surface: usize) -> u32 = crate::rts::ge_direct::surf_pixel_width;
+    fn surf_pixel_height(surface: usize) -> u32 = crate::rts::ge_direct::surf_pixel_height;
     fn surf_dereference(surface: usize) = crate::screens::obj_direct::ref_release;
-    fn surf_copy(from: usize, to: usize, source: *mut f32, destination: *mut f32) -> c_long = crate::rts::ge_direct::surf_copy;
+    fn surf_copy(from: usize, to: usize, source: *mut f32, destination: *mut f32) -> i32 = crate::rts::ge_direct::surf_copy;
 }
 
 /// The calls [`MouseCpp`] answers in Rust: the record's members (through the one C++ call, `fields`, that finds the
@@ -123,21 +123,21 @@ mod rust {
         // SAFETY: as `render_lock_slot`
         unsafe { addr_of_mut!((*f(mouse)).mBounds) }
     }
-    pub fn slot(mouse: usize, index: c_ulong) -> *mut *mut c_void {
+    pub fn slot(mouse: usize, index: u32) -> *mut *mut c_void {
         // SAFETY: the live object's frame
         unsafe { ee_render::gfx::mouse_frame::ee_gfx_mouse_frame_slot((*f(mouse)).mFrame.cast(), index as u32) }
     }
 }
 
-const OK: c_long = 0;
-const NOT_FOUND: c_long = 3;
-const FAILED: c_long = 9;
+const OK: i32 = 0;
+const NOT_FOUND: i32 = 3;
+const FAILED: i32 = 9;
 /// `kSurfaceOffscreen`.
-const SURFACE_OFFSCREEN: c_ulong = 1;
+const SURFACE_OFFSCREEN: u32 = 1;
 /// The mouse axes (`kMouseXAxis`, `kMouseYAxis`, `kMouseZAxis`).
-const AXIS_X: c_ulong = 0;
-const AXIS_Y: c_ulong = 1;
-const AXIS_Z: c_ulong = 2;
+const AXIS_X: u32 = 0;
+const AXIS_Y: u32 = 1;
+const AXIS_Z: u32 = 2;
 
 /// The ten pointer pictures (`sPointerFiles`).
 const POINTER_FILES: [&core::ffi::CStr; 10] = [
@@ -160,7 +160,7 @@ static MIN_Y: AtomicI32 = AtomicI32::new(100);
 /// The pointer's description: `kind`, the screen mode's format and depth, 32x32.
 fn description(
     mode: &EeRtsVideoMode,
-    volatility: c_ulong,
+    volatility: u32,
     transparent: bool,
 ) -> ee_render::ge::texobj::EeGeSurfaceDescription {
     ee_render::ge::texobj::EeGeSurfaceDescription {
@@ -186,7 +186,7 @@ fn texture_pack_log() -> bool {
 ///
 /// # Safety
 /// `mouse` is the C++ object under construction.
-pub unsafe fn construct<C: MouseCpp>(c: &mut C, mouse: usize, verify: &mut dyn FnMut(bool, c_ulong, &'static [u8])) {
+pub unsafe fn construct<C: MouseCpp>(c: &mut C, mouse: usize, verify: &mut dyn FnMut(bool, u32, &'static [u8])) {
     let f = c.fields(mouse);
     unsafe {
         *c.render_lock_slot(mouse) = new_section();
@@ -198,8 +198,8 @@ pub unsafe fn construct<C: MouseCpp>(c: &mut C, mouse: usize, verify: &mut dyn F
     c.display_size(ShimOut::of(&mut width), ShimOut::of(&mut height));
     unsafe {
         (*f).mSensitivity = 1.0;
-        (*f).mDesktopHeight = height as c_ulong;
-        (*f).mDesktopWidth = width as c_ulong;
+        (*f).mDesktopHeight = height as u32;
+        (*f).mDesktopWidth = width as u32;
         (*f).mWheel = 0;
         (*f).mPointer = 0;
         (*f).mOverlay = 8;
@@ -230,7 +230,7 @@ pub unsafe fn load_pack_pointer<C: MouseCpp>(
     screen: usize,
     base: &ee_render::ge::texobj::EeGeSurfaceDescription,
     slot: *mut *mut c_void,
-) -> c_long {
+) -> i32 {
     let pack = c.text_new();
     let result = unsafe { load_pack_pointer_named(c, file, screen, base, slot, pack) };
     c.text_delete(pack);
@@ -244,7 +244,7 @@ unsafe fn load_pack_pointer_named<C: MouseCpp>(
     base: &ee_render::ge::texobj::EeGeSurfaceDescription,
     slot: *mut *mut c_void,
     pack: usize,
-) -> c_long {
+) -> i32 {
     let shift = c.pack_shift();
     let drop = c.pack_drop();
     let mut found = 0usize;
@@ -255,7 +255,7 @@ unsafe fn load_pack_pointer_named<C: MouseCpp>(
     {
         return NOT_FOUND;
     }
-    let (mut width, mut height, mut depth) = (0 as c_ulong, 0 as c_ulong, 0 as c_ulong);
+    let (mut width, mut height, mut depth) = (0 as u32, 0 as u32, 0 as u32);
     let mut result = c.file_open_read(found);
     if result == OK {
         result =
@@ -304,7 +304,7 @@ unsafe fn load_pack_pointer_named<C: MouseCpp>(
         }
         return result;
     }
-    c.surf_set_logical_shift(surface as usize, shift as c_ulong);
+    c.surf_set_logical_shift(surface as usize, shift as u32);
     c.surf_set_transparency(surface as usize);
     unsafe {
         if !(*slot).is_null() {
@@ -347,7 +347,7 @@ pub unsafe fn load_pointer<C: MouseCpp>(
     file: &core::ffi::CStr,
     screen: usize,
     slot: *mut *mut c_void,
-) -> c_long {
+) -> i32 {
     let mut mode = EeRtsVideoMode::default();
     c.screen_mode(screen, &mut mode);
     let d = description(&mode, 1, true);
@@ -389,15 +389,15 @@ pub unsafe fn load<C: MouseCpp>(
     c: &mut C,
     mouse: usize,
     screen: usize,
-    load_one: &mut dyn FnMut(&mut C, &core::ffi::CStr, *mut *mut c_void) -> c_long,
-    verify: &mut dyn FnMut(bool, c_ulong, &'static [u8]),
-) -> c_long {
+    load_one: &mut dyn FnMut(&mut C, &core::ffi::CStr, *mut *mut c_void) -> i32,
+    verify: &mut dyn FnMut(bool, u32, &'static [u8]),
+) -> i32 {
     let mut mode = EeRtsVideoMode::default();
     c.screen_mode(screen, &mut mode);
     let mut result = OK;
     let mut i = 0;
     while i < 10 && result == OK {
-        let slot = c.slot(mouse, i as c_ulong);
+        let slot = c.slot(mouse, i as u32);
         result = load_one(c, POINTER_FILES[i], slot);
         i += 1;
     }
@@ -418,9 +418,9 @@ pub unsafe fn load<C: MouseCpp>(
 /// The mouse device's entities (the Input System is Rust: ee_base input).
 pub trait MouseInput {
     /// `gISMouse->GetEntity(index, entity)`'s entity (0 for none).
-    fn entity(&mut self, index: c_ulong) -> usize;
-    fn normalized(&mut self, entity: usize) -> c_long;
-    fn value(&mut self, entity: usize) -> c_long;
+    fn entity(&mut self, index: u32) -> usize;
+    fn normalized(&mut self, entity: usize) -> i32;
+    fn value(&mut self, entity: usize) -> i32;
 }
 
 /// `RTSMouse::Update`: the pointer moved by the raw axes (scaled by bounds over desktop, sensitivity and the
@@ -452,10 +452,10 @@ pub unsafe fn update<C: MouseCpp, I: MouseInput>(c: &mut C, i: &mut I, mouse: us
         MIN_X.store(min_x, Ordering::Relaxed);
         MIN_Y.store(min_y, Ordering::Relaxed);
         if m.min_x_changed {
-            c.debug_out_long(c"!MinXValue now %ld\n".as_ptr(), min_x as c_long);
+            c.debug_out_long(c"!MinXValue now %ld\n".as_ptr(), min_x as i32);
         }
         if m.min_y_changed {
-            c.debug_out_long(c"!MinYValue now %ld\n".as_ptr(), min_y as c_long);
+            c.debug_out_long(c"!MinYValue now %ld\n".as_ptr(), min_y as i32);
         }
         if m.moved {
             unsafe { *position = m.position };
@@ -491,7 +491,7 @@ pub(crate) mod ffi {
     use super::*;
     use ee_base::shim::ShimFfi as Ffi;
 
-    fn verify(ok: bool, line: c_ulong, expression: &'static [u8]) {
+    fn verify(ok: bool, line: u32, expression: &'static [u8]) {
         if !ok {
             let mut e = expression.to_vec();
             e.push(0);
@@ -529,7 +529,7 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// `mouse` is the live object, `screen` a live screen.
-    pub unsafe fn ee_rts_mouse_load(mouse: *mut c_void, screen: *mut c_void) -> c_long {
+    pub unsafe fn ee_rts_mouse_load(mouse: *mut c_void, screen: *mut c_void) -> i32 {
         let m = mouse as usize;
         let s = screen as usize;
         let mut one =
@@ -540,7 +540,7 @@ pub(crate) mod ffi {
     /// The Rust mouse device.
     struct Input;
     impl MouseInput for Input {
-        fn entity(&mut self, index: c_ulong) -> usize {
+        fn entity(&mut self, index: u32) -> usize {
             let mut e: *const ee_base::input::ffi::EeInputEntity = core::ptr::null();
             // SAFETY: the game's mouse
             unsafe {
@@ -548,10 +548,10 @@ pub(crate) mod ffi {
             };
             e as usize
         }
-        fn normalized(&mut self, entity: usize) -> c_long {
+        fn normalized(&mut self, entity: usize) -> i32 {
             ee_base::input::ffi::ee_input_entity_normalized_value(entity as *const _)
         }
-        fn value(&mut self, entity: usize) -> c_long {
+        fn value(&mut self, entity: usize) -> i32 {
             ee_base::input::ffi::ee_input_entity_value(entity as *const _)
         }
     }
@@ -626,15 +626,15 @@ mod tests {
 
     struct FakeInput(Vec<usize>, Vec<String>);
     impl MouseInput for FakeInput {
-        fn entity(&mut self, index: c_ulong) -> usize {
+        fn entity(&mut self, index: u32) -> usize {
             self.1.push(format!("entity({index})"));
             self.0.get(index as usize).copied().unwrap_or(0)
         }
-        fn normalized(&mut self, e: usize) -> c_long {
+        fn normalized(&mut self, e: usize) -> i32 {
             self.1.push(format!("normalized({e})"));
             0
         }
-        fn value(&mut self, e: usize) -> c_long {
+        fn value(&mut self, e: usize) -> i32 {
             self.1.push(format!("value({e})"));
             -120
         }

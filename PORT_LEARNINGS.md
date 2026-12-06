@@ -46385,3 +46385,13 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 - **Dual-map registry predicates (`by_widget` vs `by_widget_arc`)**: when migrating a widget registry incrementally to `Weak<dyn Any>`, every `dynamic_cast`-style predicate must check both maps (`registry::has_kind`), otherwise config loaders or host ops misclassify migrated widgets.
 - **Deterministic `destroy()` before `Arc` drop**: call idempotent `destroy()` explicitly at detach/free time (with `Drop` as an idempotent backstop) so original `ItemRelease`/`ChildRelease` ordering is preserved even when a caller still holds a temporary `Arc` clone.
 - **TLS teardown in unit tests**: `.take()` out of `thread_local! RefCell<Option<Replay>>` before dropping `Arc` handles so destructors do not re-enter a borrowed or destroyed `RefCell`.
+
+### Phase 3 WP-C (2026-12-05)
+- **Casts to sub-records when removing `#[repr(C)]` / `MapHead`**: grep for casts to every sub-record type (`as *const EeUnitsRtsMapFields`), not just `MapHead`/`EeMapObjects`: `app_direct_ops.rs` (`O::WCreateInfluenceTable`) cast `Map*` directly to `*const EeUnitsRtsMapFields` and read garbage for `mSize`, caught by `sim_capture.py` (`CBST` 18,716 -> 0).
+- **`crust_int_dispatch` heuristic**: `tools/port/unsafe_census.py` flags any function parameter named `kind: i32` (even on a plain setter like `Tile::set_terrain_type(&mut self, kind: i32)`); naming it `terrain: i32` avoids false positives on `--ratchet`.
+
+### Phase 4 Track P (2026-12-05)
+- **`#[deny(unsafe_op_in_unsafe_fn)]` and `unsafe_census.py`**: `#[deny(unsafe_op_in_unsafe_fn)]` does not trip `\bunsafe\b` (because `_` is a word char), and `// SAFETY:` comments are safe as long as they avoid the standalone word `unsafe` or attribute syntax like `#[no_mangle]`.
+
+### Phase 3 Round-1 Follow-ups (2026-12-05)
+- **`unsafe_census.py` test helper gotchas**: splitting one `unsafe { ... }` block into two bumps `unsafe_blocks`, and even `#[cfg(test)]` helper functions with >=3 integer parameters (`i32`/`u32`/`usize`) bump `crust_untyped_fns` (narrowing a small parameter to `u8` avoids it).

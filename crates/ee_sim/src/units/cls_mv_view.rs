@@ -14,11 +14,9 @@ use crate::units::cls_level_host::*;
 use crate::units::cls_move_host::*;
 use crate::units::cls_status_host::*;
 use crate::units::uc_view::air_traffic;
-use crate::world::layout::layout;
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 use crate::world::view::{UnitView, WorldRead, WorldView};
 use crate::world_field;
-use std::os::raw::c_long;
 
 /// `kResourceWood`
 const RESOURCE_WOOD: u64 = 3;
@@ -98,15 +96,13 @@ pub(crate) fn cls_mv_view(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUn
         EE_UNITS_CLS_R_TILE_CENTER_OF => {
             let o = o()?;
             let (x, y) = o.tile_xy();
-            io.p = [x as c_long as f32 + 0.5, y as c_long as f32 + 0.5, o.tile()?.height()];
+            io.p = [x as i32 as f32 + 0.5, y as i32 as f32 + 0.5, o.tile()?.height()];
             0
         }
         EE_UNITS_CLS_LV_SET_TILE_HEIGHT => {
-            if a == 0 {
-                return None;
-            }
-            // SAFETY: the map tile `a`'s height member
-            unsafe { std::ptr::write((a as usize + layout().tile_height as usize) as *mut f32, io.f) };
+            // SAFETY: the map tile `a` is a live `Tile`
+            let tile = unsafe { crate::world::map::tile_mut(a) }?;
+            tile.set_height(io.f);
             0
         }
         _ => return None,
@@ -144,7 +140,7 @@ fn calls(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsClsIo) -> Opti
                 if op == EE_UNITS_CLS_MV_BOUNDED {
                     tiles.clear();
                 } else {
-                    tiles.push(crate::world::unit_fields::EeUnitsTilePoint { mX: io.a as c_long, mY: io.b as c_long });
+                    tiles.push(crate::world::unit_fields::EeUnitsTilePoint { mX: io.a as i32, mY: io.b as i32 });
                 }
             }
             EE_UNITS_CLS_MV_IGNORE_TARGET => {
@@ -160,7 +156,7 @@ fn calls(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsClsIo) -> Opti
                 crate::units::cu_inline::ee_units_cu_set_velocity(v.fields().ptr(), v.complex().ptr() as *mut _, io.f);
             }
             EE_UNITS_CLS_MV_START_ACTION => {
-                ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, u, c as c_long as i64, 0, 0);
+                ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, u, c as i32 as i64, 0, 0);
             }
             EE_UNITS_CLS_MV_ACTION_CHANGED => {
                 ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, o, u, 0, 0, 0, 0.0);

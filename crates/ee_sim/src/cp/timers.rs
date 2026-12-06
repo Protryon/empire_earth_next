@@ -12,8 +12,6 @@
 #![allow(non_snake_case)]
 #![allow(clippy::unnecessary_cast)]
 
-use std::os::raw::{c_long, c_ulong};
-
 use super::file::{SaveFile, OK};
 use super::save::Prim;
 use crate::units::player_save::EeUnitsPlayerSaveIo;
@@ -25,29 +23,29 @@ pub const EE_CP_TIMER_PLAYERS: usize = 64;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Timers {
     /// "boatrush2": the fishing boats counted at the last check
-    pub boats: [c_long; EE_CP_TIMER_PLAYERS],
+    pub boats: [i32; EE_CP_TIMER_PLAYERS],
     /// "boatrush2": no boat is bought before this game ms
-    pub boat_hold: [c_ulong; EE_CP_TIMER_PLAYERS],
+    pub boat_hold: [u32; EE_CP_TIMER_PLAYERS],
     /// economy.forage_patches: the last patch settlement queued (game ms)
-    pub settle_last: [c_ulong; EE_CP_TIMER_PLAYERS],
+    pub settle_last: [u32; EE_CP_TIMER_PLAYERS],
     /// the resource sites' guard towers: the last check (game ms)
-    pub guard_last: [c_ulong; EE_CP_TIMER_PLAYERS],
+    pub guard_last: [u32; EE_CP_TIMER_PLAYERS],
     /// the citizens' militia: the last call (game ms)
-    pub militia_last: [c_ulong; EE_CP_TIMER_PLAYERS],
+    pub militia_last: [u32; EE_CP_TIMER_PLAYERS],
     /// the naval flee: the last one (game ms)
-    pub naval_flee_last: [c_ulong; EE_CP_TIMER_PLAYERS],
+    pub naval_flee_last: [u32; EE_CP_TIMER_PLAYERS],
     /// the schedule's epoch last seen
-    pub schedule_epoch: [c_long; EE_CP_TIMER_PLAYERS],
+    pub schedule_epoch: [i32; EE_CP_TIMER_PLAYERS],
     /// when it was first seen (game ms)
-    pub schedule_start: [c_ulong; EE_CP_TIMER_PLAYERS],
+    pub schedule_start: [u32; EE_CP_TIMER_PLAYERS],
     /// military.prehistoric_army: the last threat check (game ms)
-    pub threat_checked: [c_ulong; EE_CP_TIMER_PLAYERS],
+    pub threat_checked: [u32; EE_CP_TIMER_PLAYERS],
     /// military.prehistoric_army: the cap is lifted until this game ms
-    pub threat_until: [c_ulong; EE_CP_TIMER_PLAYERS],
+    pub threat_until: [u32; EE_CP_TIMER_PLAYERS],
     /// economy.forage_patches' claim range: the steps it grew by (saved in the resource state's block)
-    pub claim_steps: [c_long; EE_CP_TIMER_PLAYERS],
+    pub claim_steps: [i32; EE_CP_TIMER_PLAYERS],
     /// the last step (game ms)
-    pub claim_last: [c_ulong; EE_CP_TIMER_PLAYERS],
+    pub claim_last: [u32; EE_CP_TIMER_PLAYERS],
 }
 
 impl Timers {
@@ -68,7 +66,7 @@ impl Timers {
 }
 
 /// The claim ranges' two arrays (steps, last step).
-pub type EeCpClaims = ([c_long; EE_CP_TIMER_PLAYERS], [c_ulong; EE_CP_TIMER_PLAYERS]);
+pub type EeCpClaims = ([i32; EE_CP_TIMER_PLAYERS], [u32; EE_CP_TIMER_PLAYERS]);
 
 /// The running timers, a timers' load waiting for the first tick, a resource state's claim ranges waiting.
 #[derive(Debug)]
@@ -224,8 +222,8 @@ pub fn save_resource_state(f: &mut SaveFile, t: &Timers, players: u32) -> i32 {
 /// `EECPLoadResourceState`: the claim ranges into a copy (returned on success), the zones pushed through the host
 /// (each player's list, then its zones; a zone cut short is pushed with what was read).
 pub fn load_resource_state(f: &mut SaveFile) -> (i32, Option<EeCpClaims>) {
-    let mut steps = [0 as c_long; EE_CP_TIMER_PLAYERS];
-    let mut last = [0 as c_ulong; EE_CP_TIMER_PLAYERS];
+    let mut steps = [0 as i32; EE_CP_TIMER_PLAYERS];
+    let mut last = [0 as u32; EE_CP_TIMER_PLAYERS];
     let mut r = load_array(f, &mut steps);
     if r == OK {
         r = load_array(f, &mut last);

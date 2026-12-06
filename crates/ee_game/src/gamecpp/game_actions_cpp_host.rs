@@ -3,7 +3,7 @@
 #![cfg_attr(test, allow(unused_imports, dead_code, unused_variables))]
 
 use core::cell::RefCell;
-use core::ffi::{c_char, c_long, c_ulong, c_void, CStr};
+use core::ffi::{c_char, c_void, CStr};
 use core::mem::offset_of;
 use core::ptr::{addr_of, addr_of_mut, null_mut};
 
@@ -26,7 +26,7 @@ use crate::gamecpp::P;
 #[repr(C)]
 pub(crate) struct EeActionHead {
     pub ref_kind: usize,
-    pub references: c_ulong,
+    pub references: u32,
     pub _pad: u32,
     pub is_undoable: bool,
     pub class: u8,
@@ -47,7 +47,7 @@ pub(crate) struct EeARustObj {
     pub description: EeUStringObj,
     pub name: EeUStringObj,
     pub detected_name: EeUWideStringObj,
-    pub players: Vec<c_ulong>,
+    pub players: Vec<u32>,
 }
 
 const _: () = {
@@ -98,7 +98,7 @@ pub(crate) unsafe fn ga_new(kind: u32) -> *mut c_void {
 }
 
 /// Allocates an `EEAResetAllPlayerInfo` (`EEARust(EE_SCREENS_GA_RESET_PLAYERS)` with `players`).
-pub(crate) unsafe fn reset_players_new(players: &[c_ulong]) -> usize {
+pub(crate) unsafe fn reset_players_new(players: &[u32]) -> usize {
     let p = ga_new(crate::screens::game_actions::EE_SCREENS_GA_RESET_PLAYERS) as *mut EeARustObj;
     (&mut *p).players.extend_from_slice(players);
     p as usize
@@ -328,7 +328,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             {
                 let ev_list = *((cur_pl() + core::mem::offset_of!(ee_sim::world::heads::PlayerHead, events))
                     as *const *mut c_void);
-                let xy = i.add(1) as *mut c_long;
+                let xy = i.add(1) as *mut i32;
                 i64::from(sys::ee_units_events_next(ev_list.cast(), xy, xy.add(1)))
             }
             #[cfg(test)]
@@ -337,8 +337,8 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
         EE_SCREENS_GAH_PT_CALL => {
             let pt = [fv(0), fv(1)];
             let tile_out = i.add(1) as *mut *mut c_void;
-            let x_out = i.add(2) as *mut c_long;
-            let y_out = i.add(3) as *mut c_long;
+            let x_out = i.add(2) as *mut i32;
+            let y_out = i.add(3) as *mut i32;
             i64::from(crate::gamecpp::utilities::ee_gamecpp_point_tile_xy(
                 pt.as_ptr().cast(),
                 tile_out,
@@ -376,19 +376,14 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
         EE_SCREENS_GAH_M_CLOSEST => {
             let pt = Ge3DPoint { x: fv(0), y: fv(1), z: fv(2) };
             let mesh = crate::gamecpp::rast::mesh_of(rec::g_rts().mMap as P);
-            ee_render::ge::tmobj::ee_ge_tm_closest_tile_point(
-                mesh,
-                &pt,
-                i.add(1) as *mut c_long,
-                i.add(2) as *mut c_long,
-            );
+            ee_render::ge::tmobj::ee_ge_tm_closest_tile_point(mesh, &pt, i.add(1) as *mut i32, i.add(2) as *mut i32);
             0
         }
         EE_SCREENS_GAH_FX_CREATE => {
             #[cfg(not(test))]
             {
                 let pt = Ge3DPoint { x: fv(0), y: fv(1), z: fv(2) };
-                let geff = sys::ee_gfx_geffect_get(iv(0) as c_ulong);
+                let geff = sys::ee_gfx_geffect_get(iv(0) as u32);
                 crate::gamecpp::fx_world::ee_gamecpp_fw_unit_to_point(
                     crate::gamecpp::fx_world::current(),
                     p,
@@ -406,7 +401,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
                 let handle = *(i.add(2) as *const u32);
                 let eff = sys::ee_gfx_manager_find(crate::gamecpp::fx_world::current().cast(), handle);
                 let rec_ptr = *(eff as *const *mut c_void);
-                crate::gamecpp::fx_world::ee_gamecpp_fw_set_local(rec_ptr.cast(), iv(1) as c_long);
+                crate::gamecpp::fx_world::ee_gamecpp_fw_set_local(rec_ptr.cast(), iv(1) as i32);
             }
             0
         }
@@ -523,14 +518,14 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
                 let u = p as usize;
                 let pl = rec::rts(u).mPlayer as u64;
                 let cls = rec::un(u).mUnitClass as usize;
-                let ut = (*rec::uc_fields(cls)).mUnitType as c_long;
+                let ut = (*rec::uc_fields(cls)).mUnitType as i32;
                 if let Some(refs) = ee_sim::units::player::refs_of(pl) {
                     sys::ee_units_player_econ(
                         core::ptr::from_ref(&refs).cast(),
                         ee_sim::units::player_econ::EE_UNITS_ECON_APPLY_IMPROVEMENT,
                         null_mut(),
                         i64::from(ut),
-                        i64::from((*ga_obj(r)).fields.mImprovement as c_long),
+                        i64::from((*ga_obj(r)).fields.mImprovement as i32),
                         i64::from(iv(1) != 0),
                         0,
                         0,
@@ -561,7 +556,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             let a = ga_obj(r);
             crate::gamecpp::persist_save::ee_gamecpp_ps_save_game(
                 addr_of!((*a).file_name).cast(),
-                ee_time_get() as c_ulong,
+                ee_time_get() as u32,
                 (*a).fields.mFlag,
                 addr_of!((*a).description).cast(),
             ) as i64
@@ -585,7 +580,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             buf.push(0);
             let out = crate::gamecpp::persist_text::ee_gamecpp_save_text_name(
                 buf.as_ptr().cast(),
-                (buf.len() - 1) as c_ulong,
+                (buf.len() - 1) as u32,
                 true,
             );
             ee_ustring_assign_text((*a).file_name.rec, out);
@@ -595,7 +590,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             let a = ga_obj(r);
             crate::gamecpp::persist_save::ee_gamecpp_ps_write_save(
                 addr_of!((*a).file_name).cast(),
-                ee_time_get() as c_ulong,
+                ee_time_get() as u32,
                 p,
                 p,
             );
@@ -612,7 +607,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
         EE_SCREENS_GA_OP_SELECT_UNITS => {
             #[cfg(not(test))]
             {
-                crate::gamecpp::msg_objs::ee_gamecpp_msg_select_units(p, iv(1) as c_long, iv(0) as u8) as usize as i64
+                crate::gamecpp::msg_objs::ee_gamecpp_msg_select_units(p, iv(1) as i32, iv(0) as u8) as usize as i64
             }
             #[cfg(test)]
             0
@@ -638,8 +633,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
                         null_mut(),
                     ) as *mut c_void
                 });
-            ee_ui::direct::slider_call(sl, ee_ui::sliderobj::EeUiSliderCall::MaxRange, 0, 0).unwrap_or(0) as c_long
-                as i64
+            ee_ui::direct::slider_call(sl, ee_ui::sliderobj::EeUiSliderCall::MaxRange, 0, 0).unwrap_or(0) as i32 as i64
         }
         EE_SCREENS_GAH_N_CHAT_CURRENT => {
             let sb = ee_ui::direct::label_call(p, ee_ui::labelobj::EeUiLabelCall::ScrollBar, 0, 0).unwrap_or(0)
@@ -655,13 +649,13 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
                     ) as *mut c_void
                 });
             ee_ui::direct::slider_call(sl, ee_ui::sliderobj::EeUiSliderCall::CurrentRangeValue, 0, 0).unwrap_or(0)
-                as c_long as i64
+                as i32 as i64
         }
         EE_SCREENS_GAH_N_CHAT_START_LINE => {
             ee_ui::direct::label_call(
                 p,
                 ee_ui::labelobj::EeUiLabelCall::SetStartingDisplayLine,
-                iv(1) as c_ulong as isize,
+                iv(1) as u32 as isize,
                 0,
             );
             0
@@ -1044,7 +1038,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
         }
         EE_SCREENS_GAH_N_NEW_SERVER => {
             let name = ee_uwstring_text((*ga_obj(r)).game_name.rec);
-            let adapter = gobj::pref().mNetworkAdapter as c_ulong;
+            let adapter = gobj::pref().mNetworkAdapter as u32;
             *addr_of_mut!(crate::gamecpp::globals::gCommunications) =
                 crate::gamecpp::session_objs::server_new(name, adapter, 0, 0, false, iv(1) != 0);
             0
@@ -1058,12 +1052,12 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             }
         }
         EE_SCREENS_GAH_N_NEW_MIGRATED => {
-            let adapter = gobj::pref().mNetworkAdapter as c_ulong;
+            let adapter = gobj::pref().mNetworkAdapter as u32;
             *addr_of_mut!(crate::gamecpp::globals::gCommunications) = crate::gamecpp::session_objs::server_new(
                 c"Migrated Server".as_ptr(),
                 adapter,
-                iv(1) as c_ulong,
-                iv(2) as c_ulong,
+                iv(1) as u32,
+                iv(2) as u32,
                 false,
                 false,
             );

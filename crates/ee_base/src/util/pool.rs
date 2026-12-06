@@ -14,7 +14,7 @@
 //! - `New` scans the chunks *before the last one* only (`theChunk != mLastChunk`), as the original's loops;
 //! - `Delete` makes the object's chunk the current one; an object from no chunk was made by `new T`.
 
-use std::ffi::{c_char, c_long, c_ulong, c_void, CStr};
+use std::ffi::{c_char, c_void, CStr};
 
 /// What the C++ does for a pool's `T` (one-statement static members of `UMemoryPool<T>`).
 #[repr(C)]
@@ -33,30 +33,30 @@ pub struct EeUtilPoolHost {
 /// One block of preallocated objects and the stack of its free indices (`UMemoryPoolChunk<T>`).
 struct Chunk {
     objects: *mut c_void,
-    free: Vec<c_long>,
+    free: Vec<i32>,
     /// The index of the free stack's top (-1: none free).
     top: isize,
 }
 
 impl Chunk {
-    fn new(host: &EeUtilPoolHost, size: c_ulong) -> Chunk {
+    fn new(host: &EeUtilPoolHost, size: u32) -> Chunk {
         // SAFETY: the host's `new T[size]`
         let objects = unsafe { (host.new_array)(size as usize) };
-        let free = (0..size as c_long).collect::<Vec<_>>();
+        let free = (0..size as i32).collect::<Vec<_>>();
         Chunk { objects, free, top: size as isize - 1 }
     }
-    fn count_free(&self) -> c_long {
-        (self.top + 1) as c_long
+    fn count_free(&self) -> i32 {
+        (self.top + 1) as i32
     }
-    fn count_used(&self) -> c_long {
-        self.free.len() as c_long - self.count_free()
+    fn count_used(&self) -> i32 {
+        self.free.len() as i32 - self.count_free()
     }
     fn new_object(&mut self, elem: usize) -> *mut c_void {
         self.top -= 1;
         let index = self.free[(self.top + 1) as usize];
         (self.objects as *mut u8).wrapping_add(index as usize * elem) as *mut c_void
     }
-    fn delete(&mut self, index: c_long) {
+    fn delete(&mut self, index: i32) {
         self.top += 1;
         self.free[self.top as usize] = index;
     }
@@ -83,14 +83,14 @@ pub struct EeUtilPool {
     current: Option<usize>,
     /// `mLastChunk` as an index (`mChunkCount - 1` when set up).
     last: Option<isize>,
-    normal_news: c_long,
-    normal_deletes: c_long,
-    chunk_size: c_ulong,
-    max_chunks: c_ulong,
-    chunk_count: c_ulong,
-    requests: c_long,
-    deletions: c_long,
-    peak_usage: c_long,
+    normal_news: i32,
+    normal_deletes: i32,
+    chunk_size: u32,
+    max_chunks: u32,
+    chunk_count: u32,
+    requests: i32,
+    deletions: i32,
+    peak_usage: i32,
     is_set_up: bool,
 }
 
@@ -130,7 +130,7 @@ impl EeUtilPool {
     }
 
     /// `SetSize`: fails (keeping the pool) while an object is in use.
-    pub fn set_size(&mut self, chunk_size: c_ulong, max_chunks: c_ulong, chunk_count: c_ulong) -> bool {
+    pub fn set_size(&mut self, chunk_size: u32, max_chunks: u32, chunk_count: u32) -> bool {
         let mut result = self.chunks.is_none();
         if !result {
             result = true;
@@ -226,9 +226,9 @@ impl EeUtilPool {
     }
 
     /// The object's element index in chunk `i` as the C++'s `(unsigned long)(object - mChunkObjects[i])`.
-    fn index_in(&self, object: *mut c_void, i: usize) -> c_ulong {
+    fn index_in(&self, object: *mut c_void, i: usize) -> u32 {
         let base = self.chunks.as_ref().and_then(|c| c[i].as_ref()).map_or(0, |c| c.objects as isize);
-        ((object as isize).wrapping_sub(base) / self.elem as isize) as c_ulong
+        ((object as isize).wrapping_sub(base) / self.elem as isize) as u32
     }
 
     /// `Delete`: back to its chunk, or `delete` for an object of `new T`.
@@ -237,7 +237,7 @@ impl EeUtilPool {
             let index = self.index_in(object, i);
             if index < self.chunk_size {
                 self.current = Some(i);
-                self.chunk_mut(i).delete(index as c_long);
+                self.chunk_mut(i).delete(index as i32);
                 self.deletions = self.deletions.wrapping_add(1);
                 return;
             }
@@ -249,7 +249,7 @@ impl EeUtilPool {
     }
 
     /// `CountUsed`.
-    pub fn count_used(&self) -> c_long {
+    pub fn count_used(&self) -> i32 {
         if self.chunks.is_none() {
             return 0;
         }
@@ -343,12 +343,7 @@ macro_rules! with_pool {
 ///
 /// # Safety
 /// `pool` from [`ee_util_pool_new`].
-pub unsafe fn ee_util_pool_set_size(
-    pool: *mut EeUtilPool,
-    chunk_size: c_ulong,
-    max_chunks: c_ulong,
-    chunk_count: c_ulong,
-) -> bool {
+pub unsafe fn ee_util_pool_set_size(pool: *mut EeUtilPool, chunk_size: u32, max_chunks: u32, chunk_count: u32) -> bool {
     with_pool!(pool, false, |p| p.set_size(chunk_size, max_chunks, chunk_count))
 }
 
@@ -425,7 +420,7 @@ pub struct EeUtilListNode {
 #[repr(C)]
 pub struct EeUtilList {
     pub head: *mut EeUtilListNode,
-    pub count: c_ulong,
+    pub count: u32,
 }
 
 /// `UList::AddHead`.

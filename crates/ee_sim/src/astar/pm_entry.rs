@@ -6,7 +6,7 @@
 use crate::astar::continent_grid::EePoint;
 use crate::astar::path_splice::EePathPoint;
 #[cfg(not(test))]
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 
 /// A bounded tile search's window (`EEAIAStarBounds`: top, left, bottom, right).
 #[repr(C)]
@@ -216,8 +216,8 @@ pub unsafe fn ee_path_find_path_into(
     from: *const crate::astar::hull::EeHullPoint,
     to: *const crate::astar::hull::EeHullPoint,
     bounds: *const crate::astar::area_geom::EeHullRect,
-    kind: c_long,
-    revs: c_long,
+    kind: i32,
+    revs: i32,
     modifier: u64,
     path: *mut c_void,
     visited: *mut c_void,

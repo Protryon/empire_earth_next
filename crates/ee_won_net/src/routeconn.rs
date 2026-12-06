@@ -12,7 +12,7 @@
 
 use std::cell::UnsafeCell;
 use std::collections::VecDeque;
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 
 use ee_base::plat_sys::thread::imp as plat;
 
@@ -35,7 +35,7 @@ pub struct EeWonRouteConnHooks {
     pub op_kill: Option<unsafe extern "C" fn(op: *mut c_void)>,
     pub op_completion: Option<unsafe extern "C" fn(op: *mut c_void) -> *mut c_void>,
     pub op_set_completion: Option<unsafe extern "C" fn(op: *mut c_void, completion: *mut c_void)>,
-    pub op_type: Option<unsafe extern "C" fn(op: *mut c_void) -> c_long>,
+    pub op_type: Option<unsafe extern "C" fn(op: *mut c_void) -> i32>,
     pub op_derived: Option<unsafe extern "C" fn(op: *mut c_void) -> bool>,
     /// `op->HandleReply(type, msg)` over a `ReadBuffer` of the message at `pos`; a `ReadBufferException` sets
     /// `threw` (the status is then not read)
@@ -51,7 +51,7 @@ pub struct EeWonRouteConnHooks {
     >,
     /// the end of a dispatched op: `SetMode(OP_MODE_BLOCK)`, then `ForceFinish(status)` (unsolicited) or
     /// `Finish(status)`
-    pub op_end: Option<unsafe extern "C" fn(op: *mut c_void, unsolicited: bool, status: c_long)>,
+    pub op_end: Option<unsafe extern "C" fn(op: *mut c_void, unsolicited: bool, status: i32)>,
     /// `op->Complete()`
     pub op_complete: Option<unsafe extern "C" fn(op: *mut c_void)>,
     /// the virtual `RoutingOpCompleteHook(op)`
@@ -227,7 +227,7 @@ impl EeWonRouteConn {
         held.leave();
         if let Some(h) = self.hooks.op_end {
             // SAFETY: the hooks' contract: the op is held by the caller's local
-            unsafe { h(op as *mut c_void, unsolicited, status as c_long) };
+            unsafe { h(op as *mut c_void, unsolicited, status as i32) };
         }
         if hook {
             if let Some(h) = self.hooks.complete_hook {

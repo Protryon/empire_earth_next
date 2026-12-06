@@ -5,14 +5,8 @@ use crate::gfx::effect_reads::tests::{register, FGeffect, FGobj};
 
 #[test]
 fn media_are_filed_by_kind_in_table_order() {
-    let filed = file_by_kind(&[
-        (10, Some(3)),
-        (0, None),
-        (11, Some(0x48)),
-        (12, Some(3)),
-        (13, Some(0)),
-        (14, Some(c_ulong::MAX)),
-    ]);
+    let filed =
+        file_by_kind(&[(10, Some(3)), (0, None), (11, Some(0x48)), (12, Some(3)), (13, Some(0)), (14, Some(u32::MAX))]);
     assert_eq!(filed.len(), EE_GFX_GEFFECT_KINDS);
     assert_eq!(filed[3], vec![10, 12]);
     assert_eq!(filed[0], vec![13]);
@@ -31,7 +25,7 @@ extern "C" fn fake_unload(media: *mut c_void) {
 
 const HOST: EeGfxGeffectHost = EeGfxGeffectHost { media_load: fake_load, media_unload: fake_unload };
 
-fn effect(kind: c_long, id: c_ulong, object: usize, linked: [usize; 3]) -> Box<FGeffect> {
+fn effect(kind: i32, id: u32, object: usize, linked: [usize; 3]) -> Box<FGeffect> {
     let mut e = Box::new(FGeffect { object, linked, ..Default::default() });
     e.fields.mKind = kind;
     e.fields.mID = id;
@@ -104,7 +98,7 @@ fn the_tables_and_the_loads() {
     );
     assert_eq!((first.num_loads, follow.num_loads, second.num_loads), (0, 0, 1));
     // only the first effect's graphic was not loaded when used on demand
-    let mut ids = [0 as c_ulong; 4];
+    let mut ids = [0 as u32; 4];
     // SAFETY: room for four
     let n = unsafe { ee_gfx_geffect_ids(ids.as_mut_ptr(), ids.len()) };
     assert_eq!((n, ids[0]), (1, 20));

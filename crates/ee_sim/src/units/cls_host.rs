@@ -9,7 +9,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::ffi::c_void;
-use std::os::raw::c_long;
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
@@ -363,7 +362,7 @@ impl TrHost for ClsGame {
     }
     fn line_tiles(&mut self, from: Tile, to: Tile) -> Vec<Tile> {
         // `U2DPoint(from).GetLineTiles(U2DPoint(to), 1.0f, list)` (ee_base u2d.rs)
-        let (from, to) = ([from[0] as c_long, from[1] as c_long], [to[0] as c_long, to[1] as c_long]);
+        let (from, to) = ([from[0] as i32, from[1] as i32], [to[0] as i32, to[1] as i32]);
         ee_base::math::u2d::line_tiles(from, to, 1.0).iter().map(|t| [t[0] as i32, t[1] as i32]).collect()
     }
     fn path_length(&mut self, unit: u64, tile: &mut Tile, walls: bool) -> f32 {
@@ -679,7 +678,7 @@ fn game(class: u64) -> (ClsGame, Cls) {
 ///
 /// # Safety
 /// `p` points to two `long`s.
-unsafe fn tile(p: *const [c_long; 2]) -> Tile {
+unsafe fn tile(p: *const [i32; 2]) -> Tile {
     // SAFETY: the caller's contract
     unsafe { [(*p)[0] as i32, (*p)[1] as i32] }
 }
@@ -688,9 +687,9 @@ unsafe fn tile(p: *const [c_long; 2]) -> Tile {
 ///
 /// # Safety
 /// `p` points to two writable `long`s.
-unsafe fn set_tile(p: *mut [c_long; 2], t: Tile) {
+unsafe fn set_tile(p: *mut [i32; 2], t: Tile) {
     // SAFETY: the caller's contract
-    unsafe { *p = [t[0] as c_long, t[1] as c_long] }
+    unsafe { *p = [t[0] as i32, t[1] as i32] }
 }
 
 /// `EEUnitClass::CanUnloadAt`.
@@ -713,9 +712,9 @@ pub unsafe fn ee_units_tr_can_unload_near(
     class: u64,
     transport: u64,
     cargo: u64,
-    unload: *const [c_long; 2],
-    first: *const [c_long; 2],
-    destination: *const [c_long; 2],
+    unload: *const [i32; 2],
+    first: *const [i32; 2],
+    destination: *const [i32; 2],
 ) -> bool {
     let (mut h, cls) = game(class);
     // SAFETY: the caller's contract
@@ -731,8 +730,8 @@ pub unsafe fn ee_units_tr_rendezvous_tiles(
     class: u64,
     units: *const c_void,
     transport: u64,
-    out_transport: *mut [c_long; 2],
-    out_unit: *mut [c_long; 2],
+    out_transport: *mut [i32; 2],
+    out_unit: *mut [i32; 2],
 ) {
     let (mut h, cls) = game(class);
     // SAFETY: the caller's contract
@@ -751,10 +750,10 @@ pub unsafe fn ee_units_tr_rendezvous_tiles(
 pub unsafe fn ee_units_tr_unload_tiles(
     class: u64,
     transport: u64,
-    destination: *const [c_long; 2],
-    out_unload: *mut [c_long; 2],
-    out_first: *mut [c_long; 2],
-    out_tile: *mut [c_long; 2],
+    destination: *const [i32; 2],
+    out_unload: *mut [i32; 2],
+    out_first: *mut [i32; 2],
+    out_tile: *mut [i32; 2],
 ) {
     let (mut h, cls) = game(class);
     // SAFETY: the caller's contract
@@ -932,7 +931,6 @@ fn cond_goal(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
     };
     use crate::units::goal_obj;
     use crate::units::location::{self, GOAL_LOCATION};
-    use std::os::raw::c_ulong;
     // a location goal's forced-move flag (false for another kind)
     let forced = |goal: u64| goal_obj::goal_kind_at(goal as usize) == GOAL_LOCATION && location::get(goal).forced_move;
     Some(match op {
@@ -941,7 +939,7 @@ fn cond_goal(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
             i64::from(g.kind) | if g.b1c { 0x100 } else { 0 } | if forced(b) { 0x200 } else { 0 }
         }
         EE_UNITS_COND_GOAL_CONDITION => {
-            let event = c as c_ulong as u64;
+            let event = c as u32 as u64;
             // SAFETY: as above
             i64::from(
                 unsafe {
@@ -951,11 +949,11 @@ fn cond_goal(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
         }
         EE_UNITS_COND_GOAL_ELAPSED => {
             // (unsigned long)(gPhysics->mGameTime - GetStartTime()) >= (unsigned long)inMs
-            let start = goal_obj::goal_start_time(b) as c_ulong;
+            let start = goal_obj::goal_start_time(b);
             // SAFETY: the caller holds the world
             let t = unsafe { crate::world::WorldRead::begin() };
-            let now = crate::world::WorldView::global(&t).map_or(0, |w| w.game_time()) as std::os::raw::c_long;
-            i64::from((now as c_ulong).wrapping_sub(start) >= c as c_ulong)
+            let now = crate::world::WorldView::global(&t).map_or(0, |w| w.game_time()) as i32;
+            i64::from((now as u32).wrapping_sub(start) >= c as u32)
         }
         EE_UNITS_COND_GOAL_TARGET => crate::combat::goal_attack::attack_of(b).target as i64,
         EE_UNITS_COND_LOCATION_QUEUED => {
@@ -967,7 +965,7 @@ fn cond_goal(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
                 goals.iter().any(|g| *g != 0 && goal_obj::goal_kind_at(*g as usize) == GOAL_LOCATION && !forced(*g)),
             )
         }
-        EE_UNITS_COND_QUEUED_GOAL => i64::from(crate::units::goals::queued_goal(a, c as c_ulong as usize) != 0),
+        EE_UNITS_COND_QUEUED_GOAL => i64::from(crate::units::goals::queued_goal(a, c as u32 as usize) != 0),
         EE_UNITS_COND_SECONDARY_TARGET => {
             // the current goal attacks a living unit
             let goal = crate::units::unit_geom::with_unit(a, |u| u.goal_handle()).unwrap_or(0);

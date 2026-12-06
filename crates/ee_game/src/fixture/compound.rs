@@ -25,7 +25,7 @@ fn as_kind(control: u64, class: K) -> u64 {
     }
 }
 use ee_ui::managerobj::EeUiManagerCall as M;
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::c_void;
 use std::ptr::null_mut as null;
 
 /// A fine operation on handle `h`.
@@ -70,8 +70,8 @@ fn lines(list: u64, sink: &mut EeFixtureSink) {
 
 /// A combo's or list's current selection (32-bit; 0xffffffff none).
 fn selection(op: S, h: u64) -> i64 {
-    let mut line: std::ffi::c_ulong = 0xffff_ffff;
-    sim_go(op, h, &[&mut line as *mut std::ffi::c_ulong as i64]);
+    let mut line: u32 = 0xffff_ffff;
+    sim_go(op, h, &[&mut line as *mut u32 as i64]);
     line as u32 as i32 as i64
 }
 
@@ -548,15 +548,15 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
             0
         }
         Op::FxCurrentForm => ui::manager_call(ui::manager_of(null()), M::CurrentForm, 0, 0, 0) as i64,
-        Op::FxUiScreen => ui::manager_call(ui::manager_of(null()), M::Screen, 0, 0, 0) as c_ulong as i64,
+        Op::FxUiScreen => ui::manager_call(ui::manager_of(null()), M::Screen, 0, 0, 0) as u32 as i64,
         Op::FxFormMouseOver => {
             ui::form_call(c.h as usize as *mut c_void, ee_ui::formobj::EeUiFormCall::MouseOverControl, 0, 0) as i64
         }
-        Op::FxControlIndex => ui::with_fields(c.h as usize as *mut c_void, |r| r.mIndex as c_long as i64).unwrap_or(0),
+        Op::FxControlIndex => ui::with_fields(c.h as usize as *mut c_void, |r| r.mIndex as i32 as i64).unwrap_or(0),
         Op::FxAsRadio => (if ui::is_radio(c.h as usize as *mut c_void) { c.h } else { 0 }) as i64,
         Op::FxAsEdit => (if ui::is(ui::Kind::Edit, c.h as usize as *mut c_void) { c.h } else { 0 }) as i64,
         Op::FxListLine => {
-            if let Some(line) = ui::list_line(c.h as usize as *mut c_void, i[0] as c_ulong as isize) {
+            if let Some(line) = ui::list_line(c.h as usize as *mut c_void, i[0] as u32 as isize) {
                 sink.texts.push(line);
             }
             0

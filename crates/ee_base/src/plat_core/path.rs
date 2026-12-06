@@ -485,13 +485,11 @@ pub unsafe fn PlatPathSetVolumeRoot(volume: c_char, root: *const c_char) -> c_in
     imp::set_volume_root(volume, root)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatPathGetDataRoot(out: *mut c_char, size: u32) -> u32 {
+pub unsafe fn PlatPathGetDataRoot(out: *mut c_char, size: u32) -> u32 {
     imp::get_data_root(out, size)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatPathEnterDataRoot() -> c_int {
+pub unsafe fn PlatPathEnterDataRoot() -> c_int {
     imp::enter_data_root()
 }
 

@@ -5,7 +5,7 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::c_void;
 
 use ee_sim::tech::nodes::{
     ee_tech_walk_node, ee_tech_walk_tree, EeTechHostIo, EeTechNodeDataFields, EeTechNodeFields, EeTechNodeOp,
@@ -53,11 +53,11 @@ pub(crate) fn button(node: P) -> P {
 
 /// `EEButtonObject::Get(id)` (NULL past the table).
 pub(crate) fn button_get(id: i64) -> P {
-    ee_data::db_tables::buttons().at(id as c_ulong as u32 as usize) as P
+    ee_data::db_tables::buttons().at(id as u32 as u32 as usize) as P
 }
 
 /// `mButton = EEButtonObject::Get(id)`.
-pub(crate) fn set_button_id(node: P, id: c_long) {
+pub(crate) fn set_button_id(node: P, id: i32) {
     let b = button_get(id as i64);
     // SAFETY: a live node's record
     unsafe { (*node_fields(node)).mButton = b as *mut _ };
@@ -140,7 +140,7 @@ pub(crate) fn epochs_resize(tree: P, n: i64) {
 }
 
 /// `Get(id)`.
-pub(crate) fn get(tree: P, id: c_long) -> P {
+pub(crate) fn get(tree: P, id: i32) -> P {
     // SAFETY: a live tree's record
     unsafe { to::tree_get(tree_fields(tree), id) as P }
 }
@@ -197,12 +197,7 @@ pub extern "C" fn ee_gamecpp_tech_obj_obsolete(node: *mut c_void) -> bool {
 }
 
 /// The virtual `GetCost`: an epoch's or a node's.
-pub extern "C" fn ee_gamecpp_tech_obj_cost(
-    node: *mut c_void,
-    resource: c_long,
-    unit_class: c_long,
-    scale: f32,
-) -> c_long {
+pub extern "C" fn ee_gamecpp_tech_obj_cost(node: *mut c_void, resource: i32, unit_class: i32, scale: f32) -> i32 {
     if is_epoch(node as P) {
         super::host::ee_gamecpp_tech_epoch_get_cost(node, resource, unit_class, scale)
     } else {
@@ -211,7 +206,7 @@ pub extern "C" fn ee_gamecpp_tech_obj_cost(
 }
 
 /// The virtual `GetBuildTime`: an epoch's (half for a computer player), a node's data's.
-pub extern "C" fn ee_gamecpp_tech_obj_build_time(node: *mut c_void) -> c_long {
+pub extern "C" fn ee_gamecpp_tech_obj_build_time(node: *mut c_void) -> i32 {
     if is_epoch(node as P) {
         return super::load::ee_gamecpp_tech_epoch_build_time(node);
     }
@@ -233,18 +228,18 @@ pub extern "C" fn ee_gamecpp_tech_obj_media(node: *mut c_void, player: *mut c_vo
 }
 
 /// `GetUnitClass(i)`: the node data's unit class `i`, its default class past the end.
-pub(crate) fn unit_class(node: P, i: usize) -> c_long {
+pub(crate) fn unit_class(node: P, i: usize) -> i32 {
     // SAFETY: a live node
     unsafe { to::unit_class(node, i) }
 }
 
 /// `GetUnitClass(i)` for the C++.
-pub extern "C" fn ee_gamecpp_tech_obj_unit_class(node: *mut c_void, i: c_ulong) -> c_long {
+pub extern "C" fn ee_gamecpp_tech_obj_unit_class(node: *mut c_void, i: u32) -> i32 {
     unit_class(node as P, i as usize)
 }
 
 /// `EETechTree::Get` for the C++ (an `EETechTreeNode*`, or NULL).
-pub extern "C" fn ee_gamecpp_tech_obj_get(tree: *mut c_void, id: c_long) -> *mut c_void {
+pub extern "C" fn ee_gamecpp_tech_obj_get(tree: *mut c_void, id: i32) -> *mut c_void {
     get(tree as P, id) as *mut c_void
 }
 
@@ -301,13 +296,13 @@ pub(crate) unsafe fn player_tree_copy_global(tree: usize) {
 ///
 /// # Safety
 /// `tree` is a live tree, `file` a live `FSFile`.
-pub(crate) unsafe fn player_tree_file(tree: usize, file: usize, load: bool, major: c_ulong, minor: c_ulong) -> c_long {
+pub(crate) unsafe fn player_tree_file(tree: usize, file: usize, load: bool, major: u32, minor: u32) -> i32 {
     let (major, minor) = if load { (major, minor) } else { (0, 0) };
     super::load::ee_gamecpp_tech_tree_save(tree as *mut c_void, file as *mut c_void, load, major, minor)
 }
 
 /// The saved game's version.
-pub(crate) fn save_version() -> (c_ulong, c_ulong) {
+pub(crate) fn save_version() -> (u32, u32) {
     use crate::gamecpp::global_objects::{kSaveGameMajorVersion, kSaveGameMinorVersion};
     (kSaveGameMajorVersion, kSaveGameMinorVersion)
 }

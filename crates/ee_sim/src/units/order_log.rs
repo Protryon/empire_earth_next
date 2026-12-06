@@ -345,7 +345,7 @@ impl OrderWorld for Game<'_> {
         let node = self.player.tech_tree()?.node(tech)?;
         let d = node.data()?;
         let makes: bool = crate::world_field!(d, mMakesUnit);
-        let class: std::os::raw::c_long = crate::world_field!(d, mUnitClass);
+        let class: i32 = crate::world_field!(d, mUnitClass);
         makes.then_some(i64::from(class))
     }
     fn group_units(&mut self) -> Vec<Option<(i64, u64)>> {

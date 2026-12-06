@@ -7,7 +7,7 @@
 //! [`answer`] is asked before the C++ host for every operation of the manager and its searches (pm.rs `FnHost`);
 //! `None` hands the operation to the C++.
 
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::c_void;
 
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::continent_grid::EePoint;
@@ -118,12 +118,12 @@ fn contact_of(u: &UnitView<'_>) -> Contact {
         category: c.map_or(0, |c| c.category()),
         active_group: u.active_group_handle(),
         air_traffic_type: f.map_or(0, |f| {
-            let v: c_long = crate::world_field!(f, mAirTrafficType);
+            let v: i32 = crate::world_field!(f, mAirTrafficType);
             v as i64
         }),
         sphere: f.map_or(0.0, |f| crate::world_field!(f, mInnerCollisionSphere)),
         push_immune_until: {
-            let v: c_ulong = crate::world_field!(u.complex(), mPushImmuneUntil);
+            let v: u32 = crate::world_field!(u.complex(), mPushImmuneUntil);
             v as u64
         },
     }
@@ -165,7 +165,7 @@ fn blocked_tiles(t: &WorldRead, walker: &UnitView<'_>, io: &EePathIo) -> Vec<(i6
     let sphere: f32 = wc.map_or(0.0, |c| crate::world_field!(c.fields(), mInnerCollisionSphere));
     let goal = (io.i[0], io.i[1]);
     let margin = if io.i[2] == 0 { 1.0 } else { 2.0 };
-    let game_time = WorldView::global(t).map_or(0, |w| w.game_time()) as c_long as c_ulong as u64;
+    let game_time = WorldView::global(t).map_or(0, |w| w.game_time()) as i32 as u32 as u64;
     let group = walker.active_group_handle();
     let mut found = Vec::new();
     for h in walker.contacts().1 {
@@ -189,7 +189,7 @@ fn can_move_on_terrain(u: &UnitView<'_>, terrain: i32) -> bool {
 /// The manager's `GetContinentAt(x, y)`: the continent object, 0 for none.
 fn continent_at(x: i64, y: i64) -> u64 {
     let Some(r) = cm_record() else { return 0 };
-    match r.continent_id_at(x as c_long, y as c_long) {
+    match r.continent_id_at(x as i32, y as i32) {
         0 => 0,
         id => cm_table(EeAStarCmTable::Continents).get(id as usize).copied().unwrap_or(0),
     }
@@ -198,7 +198,7 @@ fn continent_at(x: i64, y: i64) -> u64 {
 /// The manager's `GetPathSubSectorAt(x, y)`: 0 for none.
 pub(crate) fn sub_sector_at(x: i64, y: i64) -> u64 {
     let Some(r) = cm_record() else { return 0 };
-    match r.sub_sector_id_at(x as c_long, y as c_long) {
+    match r.sub_sector_id_at(x as i32, y as i32) {
         0 => 0,
         id => cm_table(EeAStarCmTable::PathSubSectors).get(id as usize).copied().unwrap_or(0),
     }
@@ -277,7 +277,7 @@ pub fn answer(op: i32, io: &mut EePathIo, raw: &mut dyn FnMut(i32, &mut EePathIo
         EE_PATH_REBUILD => {
             // `gContinentManager.Rebuild()` (cm_passes.rs) on the world's map
             let map = WorldView::global(&t).and_then(|w| w.map()).map_or(0, |m| m.handle());
-            let region = crate::astar::modifier_obj::influence_region_size() as c_long;
+            let region = crate::astar::modifier_obj::influence_region_size() as i32;
             // SAFETY: the registered global record; the rebuild reads the world as the C++ member did
             i64::from(unsafe { crate::astar::cm_passes::rebuild(map, region) })
         }
@@ -333,9 +333,8 @@ pub fn answer(op: i32, io: &mut EePathIo, raw: &mut dyn FnMut(i32, &mut EePathIo
         EE_PATH_GOAL_UNIT => {
             let u = unit(&t, h)?;
             let (x, y) = u.tile_xy();
-            let on = cm_record().is_some_and(|r| (x as c_ulong) < r.width && (y as c_ulong) < r.height);
-            io.i[0] =
-                if on { cm_record().map_or(0, |r| i64::from(r.continent_id_at(x as c_long, y as c_long))) } else { 0 };
+            let on = cm_record().is_some_and(|r| (x as u32) < r.width && (y as u32) < r.height);
+            io.i[0] = if on { cm_record().map_or(0, |r| i64::from(r.continent_id_at(x as i32, y as i32))) } else { 0 };
             let computer = u.player().is_some_and(|p| p.has_computer_player());
             let transport = u.class().is_some_and(|c| TRANSPORT_CATEGORIES.contains(&c.category()));
             io.i[1] = i64::from(!(computer && !transport));
@@ -508,8 +507,8 @@ fn unit_path_op(op: i32, io: &mut EePathIo, raw: &mut dyn FnMut(i32, &mut EePath
             let t = token();
             let Some(at) = auto_waypoint(&unsafe { UnitView::of(&t, h) }?) else { return Some(0) };
             // (long) of the floats: truncated
-            io.i[0] = i64::from(at[0] as c_long);
-            io.i[1] = i64::from(at[1] as c_long);
+            io.i[0] = i64::from(at[0] as i32);
+            io.i[1] = i64::from(at[1] as i32);
             Some(1)
         }
         EE_PATH_PENDING_UNIT => {

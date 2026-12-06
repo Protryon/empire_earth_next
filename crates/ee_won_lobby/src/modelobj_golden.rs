@@ -122,7 +122,7 @@ fn held(r: *mut Ref) -> isize {
 fn ignored(t: i32) -> bool {
     t % 3 == 0
 }
-fn blocked(k: c_ulong) -> bool {
+fn blocked(k: u32) -> bool {
     k % 4 == 1
 }
 
@@ -178,15 +178,15 @@ fn host(op: EeWonModelOp, a: isize, b: isize, c: isize) -> isize {
                 return ignored((*ra).value) as isize;
             }
             O::CdKeyBlocked => {
-                line(format!("op blocked {}", a as c_ulong));
-                return blocked(a as c_ulong) as isize;
+                line(format!("op blocked {}", a as u32));
+                return blocked(a as u32) as isize;
             }
             O::FindFriend => {
-                line(format!("op findfriend {}", a as c_ulong));
+                line(format!("op findfriend {}", a as u32));
                 let (friends, objs) = W.with(|w| (w.borrow().friends.clone(), w.borrow().objs.clone()));
                 for f in friends {
                     if let Some(r) = objs.get(&f) {
-                        if model_of(*r).get(EeWonModelField::FriendUserId) as c_ulong == a as c_ulong {
+                        if model_of(*r).get(EeWonModelField::FriendUserId) as u32 == a as u32 {
                             return *r as isize;
                         }
                     }
@@ -260,7 +260,7 @@ fn obj(h: i32) -> *mut Ref {
 fn addr6(v: *const EeWonIpAddr) -> String {
     // SAFETY: a live value
     let v = unsafe { &*v };
-    format!("a{}.{}", v.port(), v.host() as i32 as c_long)
+    format!("a{}.{}", v.port(), v.host() as i32 as i32)
 }
 
 use EeWonModelField as F;

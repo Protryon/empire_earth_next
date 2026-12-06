@@ -214,11 +214,7 @@ pub mod ffi {
     ///
     /// # Safety
     /// `player` is a live `EEPlayer`; `resource` is 2..6.
-    pub unsafe fn ee_netmsg_player_trade_price(
-        player: *mut std::os::raw::c_void,
-        resource: std::os::raw::c_long,
-        buy: u8,
-    ) -> std::os::raw::c_long {
+    pub unsafe fn ee_netmsg_player_trade_price(player: *mut std::os::raw::c_void, resource: i32, buy: u8) -> i32 {
         use ee_data::world_constants::EEWorldConstant as W;
         let entry = |row: W| ee_data::tables::ee_data_world_entry(row as u32);
         let rate = match resource {
@@ -231,7 +227,7 @@ pub mod ffi {
         let saved = crate::world::player_fields::saved_of(player as usize as u64);
         // SAFETY: the caller's live player and resource
         let trade = unsafe { (*saved).mResourceTrade[(resource - 2) as usize] };
-        trade_price(rate, trade as i64, buy != 0) as std::os::raw::c_long
+        trade_price(rate, trade as i64, buy != 0) as i32
     }
 
     pub fn ee_netmsg_exchange_step(is_sell: u8, price: i64, have: i64) -> EeNetMsgExchangeStep {

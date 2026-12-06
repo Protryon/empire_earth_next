@@ -22,7 +22,6 @@ use crate::units::msvc_sort;
 use crate::units::player_save::PlayerSaveHost;
 use crate::world::group::{with_groups, Group, GroupKind};
 use std::collections::BTreeMap;
-use std::os::raw::{c_long, c_ulong};
 
 /// A group's kind (`mGroupKind`): the class the original made.
 pub const EE_UNITS_GROUP_KIND_SAVED: u8 = 0;
@@ -42,10 +41,10 @@ pub struct EeUnitsGroup {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PathRequest {
     pub path: u64,
-    pub unit_ids: Vec<c_long>,
-    pub flags_player: c_long,
+    pub unit_ids: Vec<i32>,
+    pub flags_player: i32,
     pub flags: [u8; 17],
-    pub l30: c_long,
+    pub l30: i32,
 }
 
 /// A cluster `MakeClusters` splits units into (`EEGroupCluster`).
@@ -232,11 +231,11 @@ pub trait GroupHost {
     fn set_group_path(&mut self, unit: u64, points: &[[f32; 3]]);
     fn clear_build_targets(&mut self, unit: u64);
     /// `TMGetTime()`
-    fn time(&mut self) -> c_long;
+    fn time(&mut self) -> i32;
     /// `gUserInterface->PostMessage424Once()`
     fn post_selection(&mut self);
     /// `if (gUserInterface != NULL) gUserInterface->PostRefreshSavedGroup(index)`
-    fn post_saved_group(&mut self, index: c_long);
+    fn post_saved_group(&mut self, index: i32);
     fn current_player(&mut self) -> u64;
     /// the player's `mSelectedGroup`
     fn selected_group_of(&mut self, player: u64) -> u64;
@@ -277,10 +276,10 @@ pub trait GroupHost {
 }
 
 const UNIT_GONE: i64 = -10000;
-const KEEP_FORMATION: c_ulong = 8;
+const KEEP_FORMATION: u32 = 8;
 const OK: i32 = 0;
 /// `kActionIdle`
-const ACTION_IDLE: c_long = 5000;
+const ACTION_IDLE: i32 = 5000;
 /// `kUnitTypeS10NavalMine`, `kUnitTypeAirport`, `kUnitTypeSpaceDock`
 const TYPE_NAVAL_MINE: i64 = 0x182;
 const TYPE_AIRPORT: i64 = 0x42;
@@ -298,9 +297,8 @@ const WOUNDED: f32 = 0.1;
 
 /// A new group of `kind` for `player` (`new EESavedGroup(player, index)`, `new EESelectedGroup(player)`, `new
 /// EEActiveGroup(player)`): one reference.
-pub fn new<H: GroupHost>(h: &mut H, kind: u8, player: u64, index: c_long) -> G {
-    let mut group =
-        Group { player, kind: GroupKind::from_raw(kind), index: index as i32, references: 1, ..Group::default() };
+pub fn new<H: GroupHost>(h: &mut H, kind: u8, player: u64, index: i32) -> G {
+    let mut group = Group { player, kind: GroupKind::from_raw(kind), index, references: 1, ..Group::default() };
     if kind == EE_UNITS_GROUP_KIND_ACTIVE {
         group.fields.mAction = ACTION_IDLE;
         group.fields.mIsFinished = false;
@@ -446,7 +444,7 @@ pub fn add<H: GroupHost>(h: &mut H, g: G, unit: u64) {
             }
             base_add(h, g, unit);
             if unit == first_unit(g) {
-                let index = with_group(g, |gr| gr.index as c_long);
+                let index = with_group(g, |gr| gr.index);
                 h.post_saved_group(index);
             }
         }
@@ -548,7 +546,7 @@ pub fn remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
     match with_group(g, |gr| gr.kind) {
         GroupKind::Saved => {
             if unit == first_unit(g) {
-                let index = with_group(g, |gr| gr.index as c_long);
+                let index = with_group(g, |gr| gr.index);
                 h.post_saved_group(index);
             }
             base_remove_unit(h, g, unit);
@@ -582,9 +580,9 @@ pub fn remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
                 if gr.requests.is_empty() {
                     return None;
                 }
-                let key = gr.requests.iter().find(|(_, r)| r.unit_ids.contains(&(id as c_long))).map(|(&k, _)| k)?;
+                let key = gr.requests.iter().find(|(_, r)| r.unit_ids.contains(&(id as i32))).map(|(&k, _)| k)?;
                 let r = gr.requests.get_mut(&key).expect("the request found");
-                if let Some(at) = r.unit_ids.iter().position(|&x| x == id as c_long) {
+                if let Some(at) = r.unit_ids.iter().position(|&x| x == id as i32) {
                     r.unit_ids.remove(at);
                 }
                 if r.unit_ids.is_empty() {
@@ -611,14 +609,12 @@ pub fn cancel_path_request<H: GroupHost>(h: &mut H, g: G, id: i64) {
 
 /// `FindPathRequest(unit)`: the key of the first request (in key order) that carries the unit id.
 pub fn find_path_request(g: G, id: u32) -> Option<i64> {
-    with_group(g, |gr| gr.requests.iter().find(|(_, r)| r.unit_ids.contains(&(id as c_long))).map(|(&k, _)| k))
+    with_group(g, |gr| gr.requests.iter().find(|(_, r)| r.unit_ids.contains(&(id as i32))).map(|(&k, _)| k))
 }
 
 /// The path of the request carrying `id` (`FindPathRequest(unit)->mPath`, 0 for none).
 pub fn path_of_unit(g: G, id: u32) -> u64 {
-    with_group(g, |gr| {
-        gr.requests.iter().find(|(_, r)| r.unit_ids.contains(&(id as c_long))).map_or(0, |(_, r)| r.path)
-    })
+    with_group(g, |gr| gr.requests.iter().find(|(_, r)| r.unit_ids.contains(&(id as i32))).map_or(0, |(_, r)| r.path))
 }
 
 /// The path requests (tests, the save).
@@ -684,16 +680,16 @@ pub fn find_unit_of_category<H: GroupHost>(h: &mut H, g: G, category: i64) -> u6
 }
 
 /// `FindUnitWithFlags(flags)`: the first unit whose class has one of the kind flags (none unless the group has one).
-pub fn find_unit_with_flags<H: GroupHost>(h: &mut H, g: G, flags: c_ulong) -> u64 {
-    if (with_group(g, |gr| gr.kind_flags as c_long as c_ulong) & flags) == 0 {
+pub fn find_unit_with_flags<H: GroupHost>(h: &mut H, g: G, flags: u32) -> u64 {
+    if (with_group(g, |gr| gr.kind_flags as u32) & flags) == 0 {
         return 0;
     }
-    units(g).into_iter().find(|&u| (h.unit(u).kind_flags as c_long as c_ulong & flags) != 0).unwrap_or(0)
+    units(g).into_iter().find(|&u| (h.unit(u).kind_flags as i32 as u32 & flags) != 0).unwrap_or(0)
 }
 
 /// `CountUnitsOfKind(category)`.
-pub fn count_units_of_kind<H: GroupHost>(h: &mut H, g: G, category: i64) -> c_long {
-    units(g).into_iter().filter(|&u| h.unit(u).category == category).count() as c_long
+pub fn count_units_of_kind<H: GroupHost>(h: &mut H, g: G, category: i64) -> i32 {
+    units(g).into_iter().filter(|&u| h.unit(u).category == category).count() as i32
 }
 
 /// `CopyGroup(other)`: the other group's units (references moved), type counts and kind flags.
@@ -756,7 +752,7 @@ fn move_along<H: GroupHost>(h: &mut H, g: G, r: &PathRequest) {
             let mut steps = Vec::new();
             for &(x, y) in &tiles[1..tiles.len() - 1] {
                 let (sx, sy) = h.subsector_at(x, y);
-                steps.push([sx as c_long as f32 + 0.5, sy as c_long as f32 + 0.5, 0.0]);
+                steps.push([sx as i32 as f32 + 0.5, sy as i32 as f32 + 0.5, 0.0]);
             }
             for &point in &steps {
                 let mut slots = Vec::new();
@@ -824,7 +820,7 @@ fn request_path<H: GroupHost>(h: &mut H, g: G, from: (i64, i64), to: (i64, i64),
     if cluster.units.is_empty() {
         return;
     }
-    let ids: Vec<c_long> = cluster.units.iter().rev().map(|&u| h.unit(u).id as c_long).collect();
+    let ids: Vec<i32> = cluster.units.iter().rev().map(|&u| h.unit(u).id as i32).collect();
     let player = with_group(g, |gr| gr.player);
     let player_id = h.player_id(player);
     let path = h.path_request(player_id, from, to, &cluster.flags);
@@ -930,7 +926,7 @@ fn closest_corner(c: &Cluster, p: (i64, i64)) -> (i64, i64) {
     let distance = |q: (i64, i64)| -> f32 {
         let dx = p.0.wrapping_sub(q.0);
         let dy = p.1.wrapping_sub(q.1);
-        dx.wrapping_mul(dx) as c_long as f32 + dy.wrapping_mul(dy) as c_long as f32
+        dx.wrapping_mul(dx) as i32 as f32 + dy.wrapping_mul(dy) as i32 as f32
     };
     let mut closest = (c.left, c.top);
     let mut best = distance(closest);
@@ -947,10 +943,10 @@ fn closest_corner(c: &Cluster, p: (i64, i64)) -> (i64, i64) {
 /// `Load(major, minor, file)` (virtual): the formation kind (8 keeps it) and the unit ids (`RepairPointers` makes
 /// them units); a selection then its saved group's index. The first read error.
 pub fn load<H: GroupHost, F: PlayerSaveHost + ?Sized>(h: &mut H, g: G, file: &mut F) -> i32 {
-    let mut kind: c_ulong = KEEP_FORMATION;
+    let mut kind: u32 = KEEP_FORMATION;
     file.read_ulong(&mut kind);
     if kind != KEEP_FORMATION {
-        let formation = h.formation_new(kind as c_long as i64);
+        let formation = h.formation_new(kind as i32 as i64);
         if formation != 0 {
             let old = with_group(g, |gr| gr.formation);
             if old != 0 {
@@ -959,12 +955,12 @@ pub fn load<H: GroupHost, F: PlayerSaveHost + ?Sized>(h: &mut H, g: G, file: &mu
             with_group(g, |gr| gr.formation = formation);
         }
     }
-    let mut count: c_ulong = 0;
+    let mut count: u32 = 0;
     let mut result = file.read_ulong(&mut count);
     if result == OK {
-        let mut i: c_ulong = 0;
+        let mut i: u32 = 0;
         while i < count && result == OK {
-            let mut id: c_ulong = 0;
+            let mut id: u32 = 0;
             result = file.read_ulong(&mut id);
             with_group(g, |gr| gr.units.push(id as u64));
             i += 1;
@@ -973,7 +969,7 @@ pub fn load<H: GroupHost, F: PlayerSaveHost + ?Sized>(h: &mut H, g: G, file: &mu
     if with_group(g, |gr| gr.kind) != GroupKind::Selected || result != OK {
         return result;
     }
-    let mut index: c_ulong = 0;
+    let mut index: u32 = 0;
     result = file.read_ulong(&mut index);
     with_group(g, |gr| gr.saved_group = index as u32 as i32 as isize as usize as u64);
     result
@@ -983,13 +979,13 @@ pub fn load<H: GroupHost, F: PlayerSaveHost + ?Sized>(h: &mut H, g: G, file: &mu
 /// its saved group's index (the last hot-key slot holding it, -1 for none). The first write error.
 pub fn save<H: GroupHost, F: PlayerSaveHost + ?Sized>(h: &mut H, g: G, file: &mut F) -> i32 {
     let formation = with_group(g, |gr| gr.formation);
-    let kind = if formation != 0 { h.formation_kind(formation) as c_ulong } else { KEEP_FORMATION };
+    let kind = if formation != 0 { h.formation_kind(formation) as u32 } else { KEEP_FORMATION };
     let units = units(g);
     let mut result = file.write_ulong(kind);
     if result != OK {
         return result;
     }
-    result = file.write_ulong(units.len() as c_ulong);
+    result = file.write_ulong(units.len() as u32);
     if result != OK {
         return result;
     }
@@ -997,16 +993,16 @@ pub fn save<H: GroupHost, F: PlayerSaveHost + ?Sized>(h: &mut H, g: G, file: &mu
         if result != OK {
             break;
         }
-        result = file.write_ulong(h.unit(u).id as c_ulong);
+        result = file.write_ulong(h.unit(u).id as u32);
     }
     if with_group(g, |gr| gr.kind) != GroupKind::Selected || result != OK {
         return result;
     }
     let (player, saved) = with_group(g, |gr| (gr.player, gr.saved_group));
-    let mut index = c_ulong::MAX;
+    let mut index = u32::MAX;
     for i in 0..20 {
         if h.player_group(player, i) == saved {
-            index = i as c_ulong;
+            index = i as u32;
         }
     }
     file.write_ulong(index)
@@ -1061,7 +1057,7 @@ pub fn validate<H: GroupHost>(h: &mut H, g: G) {
                 }
             }
             if first_removed {
-                let index = with_group(g, |gr| gr.index as c_long);
+                let index = with_group(g, |gr| gr.index);
                 h.post_saved_group(index);
             }
         }
@@ -1112,7 +1108,7 @@ pub fn validate<H: GroupHost>(h: &mut H, g: G) {
 pub fn assign<H: GroupHost>(h: &mut H, g: G, selection: G) {
     sort_units(h, selection);
     copy_units(h, g, selection);
-    let index = with_group(g, |gr| gr.index as c_long);
+    let index = with_group(g, |gr| gr.index);
     h.post_saved_group(index);
     with_group(selection, |gr| gr.saved_group = raw_of(g));
 }
@@ -1180,8 +1176,8 @@ pub fn sort_units<H: GroupHost>(h: &mut H, g: G) {
 /// `EESGUnitSorter::Compare`: same class healthy before wounded (10% or less of the hit points), then by id; else
 /// shorter range first, then (both ranged) smaller scale, then unit type; else stronger attack, then unit type.
 pub fn selection_less(a: &GroupUnit, b: &GroupUnit) -> bool {
-    let second_health = b.hit_points as c_long as f32 / b.max_hit_points as c_long as f32;
-    let first_health = a.hit_points as c_long as f32 / a.max_hit_points as c_long as f32;
+    let second_health = b.hit_points as i32 as f32 / b.max_hit_points as i32 as f32;
+    let first_health = a.hit_points as i32 as f32 / a.max_hit_points as i32 as f32;
     let first_wounded = first_health <= WOUNDED;
     let second_wounded = second_health <= WOUNDED;
     if a.class == b.class {
@@ -1202,14 +1198,14 @@ pub fn selection_less(a: &GroupUnit, b: &GroupUnit) -> bool {
         } else if a.scale > b.scale {
             false
         } else {
-            (a.unit_type as c_ulong) < (b.unit_type as c_ulong)
+            (a.unit_type as u32) < (b.unit_type as u32)
         }
     } else if a.attack > b.attack {
         true
     } else if a.attack < b.attack {
         false
     } else {
-        (a.unit_type as c_ulong) < (b.unit_type as c_ulong)
+        (a.unit_type as u32) < (b.unit_type as u32)
     }
 }
 
@@ -1240,7 +1236,7 @@ pub fn show_selection_areas<H: GroupHost>(h: &mut H, g: G) {
         if u.category != CATEGORY_BUILDING || !u.built || u.unit_type == TYPE_AIRPORT {
             continue;
         }
-        if let Some(&template) = u.ae_templates.iter().find(|&&t| t as c_long as c_ulong != 0) {
+        if let Some(&template) = u.ae_templates.iter().find(|&&t| t as i32 as u32 != 0) {
             found = Some((u.unit_type, u.ae_scale * h.area_effect_radius(template)));
             break;
         }
@@ -1502,11 +1498,11 @@ pub fn path_resolved<H: GroupHost>(h: &mut H, g: G, key: i64, request: u64) {
 /// A path request as the saved game holds it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SavedRequest {
-    pub key: c_long,
-    pub unit_ids: Vec<c_long>,
-    pub flags_player: c_long,
+    pub key: i32,
+    pub unit_ids: Vec<i32>,
+    pub flags_player: i32,
     pub flags: [bool; 17],
-    pub l30: c_long,
+    pub l30: i32,
     /// the load's request (one reference)
     pub request: u64,
 }
@@ -1516,12 +1512,12 @@ pub struct SavedRequest {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SavedGroup {
     /// the id, whether the unit's `mActiveGroup` is this group
-    pub units: Vec<(c_long, bool)>,
-    pub formation_kind: c_ulong,
+    pub units: Vec<(i32, bool)>,
+    pub formation_kind: u32,
     pub formation: FormationState,
-    pub type_counts: Vec<(c_long, c_long)>,
-    pub kind_flags: c_long,
-    pub action: c_long,
+    pub type_counts: Vec<(i32, i32)>,
+    pub kind_flags: i32,
+    pub action: i32,
     pub destinations: Vec<(u32, [f32; 3])>,
     pub u48: Vec<[f32; 3]>,
     pub u58: Vec<[f32; 3]>,
@@ -1576,14 +1572,14 @@ fn read_point<F: PlayerSaveHost + ?Sized>(file: &mut F, p: &mut [f32; 3]) -> i32
 /// One active group into the saved game (`EESaveActiveGroup`; every write's error ignored, as the original).
 pub fn save_active<H: GroupHost, F: PlayerSaveHost + SavedPaths + ?Sized>(h: &mut H, g: G, file: &mut F) {
     let units = units(g);
-    file.write_ulong(units.len() as c_ulong);
+    file.write_ulong(units.len() as u32);
     for &u in &units {
         let info = h.unit(u);
-        file.write_long(info.id as c_long);
+        file.write_long(info.id as i32);
         file.write_bool(info.active_group == g as u64);
     }
     let formation = with_group(g, |gr| gr.formation);
-    file.write_ulong(if formation != 0 { h.formation_kind(formation) as c_ulong } else { KEEP_FORMATION });
+    file.write_ulong(if formation != 0 { h.formation_kind(formation) as u32 } else { KEEP_FORMATION });
     if formation != 0 {
         let s = h.formation_state(formation);
         for &v in &s.orientation {
@@ -1594,22 +1590,22 @@ pub fn save_active<H: GroupHost, F: PlayerSaveHost + SavedPaths + ?Sized>(h: &mu
         file.write_bool(s.b5c);
     }
     let counts = type_counts(g);
-    file.write_ulong(counts.len() as c_ulong);
+    file.write_ulong(counts.len() as u32);
     for (k, v) in counts {
-        file.write_long(k as c_long);
-        file.write_long(v as c_long);
+        file.write_long(k as i32);
+        file.write_long(v as i32);
     }
     let (kind_flags, f, u48, u58) = with_group(g, |gr| (gr.kind_flags, gr.fields, gr.u48.clone(), gr.u58.clone()));
-    file.write_long(kind_flags as c_long);
+    file.write_long(kind_flags);
     file.write_long(f.mAction);
     let destinations = destinations(g);
-    file.write_ulong(destinations.len() as c_ulong);
+    file.write_ulong(destinations.len() as u32);
     for (id, p) in &destinations {
-        file.write_ulong(*id as c_ulong);
+        file.write_ulong(*id);
         write_point(file, p);
     }
     for list in [u48, u58] {
-        file.write_ulong(list.len() as c_ulong);
+        file.write_ulong(list.len() as u32);
         for p in &list {
             write_point(file, p);
         }
@@ -1622,10 +1618,10 @@ pub fn save_active<H: GroupHost, F: PlayerSaveHost + SavedPaths + ?Sized>(h: &mu
     file.write_bool(f.mMovesTogether);
     file.write_bool(f.mIsSpecialAttack);
     let requests: Vec<(i64, PathRequest)> = requests(g).into_iter().filter(|(_, r)| r.path != 0).collect();
-    file.write_ulong(requests.len() as c_ulong);
+    file.write_ulong(requests.len() as u32);
     for (key, r) in &requests {
-        file.write_long(*key as c_long);
-        file.write_ulong(r.unit_ids.len() as c_ulong);
+        file.write_long(*key as i32);
+        file.write_ulong(r.unit_ids.len() as u32);
         for &id in &r.unit_ids {
             file.write_long(id);
         }
@@ -1640,11 +1636,11 @@ pub fn save_active<H: GroupHost, F: PlayerSaveHost + SavedPaths + ?Sized>(h: &mu
 
 /// One active group from the saved game (`EELoadActiveGroup`): the first read error.
 pub fn load_active<F: PlayerSaveHost + SavedPaths + ?Sized>(file: &mut F, g: &mut SavedGroup) -> i32 {
-    let mut count: c_ulong = 0;
+    let mut count: u32 = 0;
     let mut result = file.read_ulong(&mut count);
     let mut i = 0;
     while i < count && result == OK {
-        let mut id: c_long = 0;
+        let mut id: i32 = 0;
         let mut member = false;
         result = file.read_long(&mut id);
         if result == OK {
@@ -1677,7 +1673,7 @@ pub fn load_active<F: PlayerSaveHost + SavedPaths + ?Sized>(file: &mut F, g: &mu
     }
     let mut i = 0;
     while i < count && result == OK {
-        let (mut k, mut v): (c_long, c_long) = (0, 0);
+        let (mut k, mut v): (i32, i32) = (0, 0);
         result = file.read_long(&mut k);
         if result == OK {
             result = file.read_long(&mut v);
@@ -1696,7 +1692,7 @@ pub fn load_active<F: PlayerSaveHost + SavedPaths + ?Sized>(file: &mut F, g: &mu
     }
     let mut i = 0;
     while i < count && result == OK {
-        let mut id: c_ulong = 0;
+        let mut id: u32 = 0;
         let mut p = [0.0f32; 3];
         result = file.read_ulong(&mut id);
         if result == OK {
@@ -1738,14 +1734,14 @@ pub fn load_active<F: PlayerSaveHost + SavedPaths + ?Sized>(file: &mut F, g: &mu
     while i < count && result == OK {
         g.requests.push(SavedRequest::default());
         let r = g.requests.last_mut().expect("pushed");
-        let mut ids: c_ulong = 0;
+        let mut ids: u32 = 0;
         result = file.read_long(&mut r.key);
         if result == OK {
             result = file.read_ulong(&mut ids);
         }
         let mut u = 0;
         while u < ids && result == OK {
-            let mut id: c_long = 0;
+            let mut id: i32 = 0;
             result = file.read_long(&mut id);
             r.unit_ids.push(id);
             u += 1;
@@ -1855,7 +1851,7 @@ pub fn restore_active<H: GroupHost + PathWaits>(h: &mut H, player: u64, s: &mut 
 /// `EESaveActiveGroups`: per world player its running, then its pending active groups.
 pub fn save_all<H: GroupHost, F: PlayerSaveHost + SavedPaths + ?Sized>(h: &mut H, file: &mut F) {
     let players = h.world_players();
-    file.write_ulong(players.len() as c_ulong);
+    file.write_ulong(players.len() as u32);
     for &player in &players {
         for list in 0..2 {
             let groups: Vec<u64> = if player != 0 {
@@ -1866,7 +1862,7 @@ pub fn save_all<H: GroupHost, F: PlayerSaveHost + SavedPaths + ?Sized>(h: &mut H
             } else {
                 Vec::new()
             };
-            file.write_ulong(groups.len() as c_ulong);
+            file.write_ulong(groups.len() as u32);
             for g in groups {
                 save_active(h, g as G, file);
             }
@@ -1881,12 +1877,12 @@ pub fn load_all<H: GroupHost, F: PlayerSaveHost + SavedPaths + ?Sized>(
     file: &mut F,
 ) -> Result<Vec<Vec<SavedGroup>>, i32> {
     let mut lists: Vec<Vec<SavedGroup>> = Vec::new();
-    let mut count: c_ulong = 0;
+    let mut count: u32 = 0;
     let mut result = file.read_ulong(&mut count);
-    let mut p: c_ulong = 0;
+    let mut p: u32 = 0;
     while p < count.wrapping_mul(2) && result == OK {
         lists.push(Vec::new());
-        let mut groups: c_ulong = 0;
+        let mut groups: u32 = 0;
         result = file.read_ulong(&mut groups);
         let mut i = 0;
         while i < groups && result == OK {
@@ -2053,16 +2049,16 @@ pub unsafe fn ee_units_player_groups_free(p: *mut EeUnitsPlayerGroups) {
 ///
 /// # Safety
 /// `p` a player's live lists.
-pub unsafe fn ee_units_player_groups_len(p: *const EeUnitsPlayerGroups, list: u32) -> c_ulong {
+pub unsafe fn ee_units_player_groups_len(p: *const EeUnitsPlayerGroups, list: u32) -> u32 {
     // SAFETY: the caller's contract
-    unsafe { (*p).get(list).len() as c_ulong }
+    unsafe { (*p).get(list).len() as u32 }
 }
 
 /// List `list`'s group `i` (null past the end).
 ///
 /// # Safety
 /// As [`ee_units_player_groups_len`].
-pub unsafe fn ee_units_player_groups_at(p: *const EeUnitsPlayerGroups, list: u32, i: c_ulong) -> *mut EeUnitsGroup {
+pub unsafe fn ee_units_player_groups_at(p: *const EeUnitsPlayerGroups, list: u32, i: u32) -> *mut EeUnitsGroup {
     // SAFETY: the caller's contract
     unsafe { (*p).get(list).get(i as usize).map_or(std::ptr::null_mut(), |&g| g as usize as *mut EeUnitsGroup) }
 }

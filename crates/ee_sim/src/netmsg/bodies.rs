@@ -551,7 +551,7 @@ impl<'a> Record<'a> {
 
 /// The C++ `(long)` of a float: truncation, the conversion's "indefinite" value out of range (`long` is 32 bits on
 /// Windows, 64 on LP64).
-pub fn c_long(value: f32) -> i64 {
+pub fn i32(value: f32) -> i64 {
     if cfg!(windows) {
         if value > -2_147_483_904.0 && value < 2_147_483_648.0 {
             value as i64
@@ -921,7 +921,7 @@ fn orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> boo
         t::BUILD_UNIT => {
             // the tile: the point's (long) casts, as the original's
             let (x, y) = m.point(1);
-            Order::BuildUnit { technology: m.i32(2), x: c_long(x), y: c_long(y), queued: m.u8(3) != 0 }
+            Order::BuildUnit { technology: m.i32(2), x: i32(x), y: i32(y), queued: m.u8(3) != 0 }
         }
         t::CAST_CALAMITY => Order::CastCalamity {
             caster: m.i32(1) as u32,
@@ -1334,7 +1334,7 @@ fn can_unpack<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, class: u64, player: 
         (start_x, start_y) = (x, y);
         size = 1;
     } else {
-        let half = c_long(size as f32 * 0.5);
+        let half = i32(size as f32 * 0.5);
         (start_x, start_y) = (x - half, y - half);
     }
     let (end_x, end_y) = (start_x + size, start_y + size);
@@ -1863,10 +1863,10 @@ mod tests {
 
     #[test]
     fn the_long_cast() {
-        assert_eq!(c_long(7.9), 7);
-        assert_eq!(c_long(-7.9), -7);
-        assert_eq!(c_long(f32::NAN), if cfg!(windows) { i32::MIN as i64 } else { i64::MIN });
-        assert_eq!(c_long(3e9), if cfg!(windows) { i32::MIN as i64 } else { 3_000_000_000 });
+        assert_eq!(i32(7.9), 7);
+        assert_eq!(i32(-7.9), -7);
+        assert_eq!(i32(f32::NAN), if cfg!(windows) { i32::MIN as i64 } else { i64::MIN });
+        assert_eq!(i32(3e9), if cfg!(windows) { i32::MIN as i64 } else { 3_000_000_000 });
     }
 
     #[test]

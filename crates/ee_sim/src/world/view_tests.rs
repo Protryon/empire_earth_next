@@ -1,11 +1,9 @@
 //! The layout and views over fake objects: Rust structs laid out like the C++ classes, their offsets the layout's.
 
 use std::mem::offset_of;
-use std::os::raw::{c_long, c_ulong};
 
 use super::check::{digest, EeWorldViewDigest};
 use super::layout::{self, with_test_layout, EeWorldLayout};
-use super::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 use super::player_fields::EePlayerHead;
 use super::stats_fields::EeUnitsUnitClassUpgradeFields;
 use super::unit_class_fields::EeUnitsUnitClassFields;
@@ -71,33 +69,6 @@ fn fake<T>(v: usize) -> *mut T {
 
 #[repr(C)]
 #[derive(Default)]
-pub(crate) struct FakeTile {
-    pub(crate) vptr: usize,
-    pub(crate) terrain: c_long,
-    pub(crate) units: usize,
-    pub(crate) visibility: usize,
-    pub(crate) height: f32,
-    pub(crate) ai: i8,
-}
-
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct FakeNode {
-    pub(crate) vptr: usize,
-    pub(crate) unit: usize,
-    pub(crate) next: usize,
-}
-
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct FakeMap {
-    pub(crate) rts: EeUnitsRtsMapFields,
-    pub(crate) fields: EeUnitsMapFields,
-    pub(crate) tiles: usize,
-}
-
-#[repr(C)]
-#[derive(Default)]
 pub(crate) struct FakeWorld {
     pub(crate) vptr: usize,
     pub(crate) rts: EeRtsWorldFields,
@@ -122,7 +93,7 @@ pub(crate) fn fake_layout() -> EeWorldLayout {
         complex_herd: offset_of!(FakeUnit, herd) as u64,
         complex_previous_part: offset_of!(FakeUnit, previous_part) as u64,
         complex_next_part: offset_of!(FakeUnit, next_part) as u64,
-        build_entry_stride: 2 * std::mem::size_of::<c_long>() as u64,
+        build_entry_stride: 2 * std::mem::size_of::<i32>() as u64,
         build_entry_technology: 0,
         action_type: 0,
         rts_world_fields: offset_of!(FakeWorld, rts) as u64,
@@ -130,18 +101,6 @@ pub(crate) fn fake_layout() -> EeWorldLayout {
         world_game_options: offset_of!(FakeWorld, options) as u64,
         world_lobby_options: 0,
         world_address: 0,
-        map_tiles: offset_of!(FakeMap, tiles) as u64,
-        map_tile_array: 0,
-        map_visibility_words: 0,
-        map_unit_regions: 0,
-        tile_stride: std::mem::size_of::<FakeTile>() as u64,
-        tile_terrain_type: offset_of!(FakeTile, terrain) as u64,
-        tile_units: offset_of!(FakeTile, units) as u64,
-        tile_visibility: offset_of!(FakeTile, visibility) as u64,
-        tile_height: offset_of!(FakeTile, height) as u64,
-        tile_ai_value: offset_of!(FakeTile, ai) as u64,
-        unit_node_unit: offset_of!(FakeNode, unit) as u64,
-        unit_node_next: offset_of!(FakeNode, next) as u64,
         ..Default::default()
     }
 }
@@ -163,11 +122,8 @@ pub(crate) struct Fixture {
     pub(crate) stats: Box<FakeStats>,
     pub(crate) goal: u64,
     pub(crate) action: Box<u32>,
-    pub(crate) map: Box<FakeMap>,
-    pub(crate) tiles: Vec<FakeTile>,
+    pub(crate) map: Box<crate::world::Map>,
     pub(crate) tile_array: Box<[usize; 4]>,
-    pub(crate) visibility: Box<[u32; 6]>,
-    pub(crate) nodes: Vec<FakeNode>,
 }
 
 impl Drop for Fixture {
@@ -190,11 +146,8 @@ pub(crate) fn fixture() -> Fixture {
         stats: Box::default(),
         goal,
         action: Box::new(5000),
-        map: Box::default(),
-        tiles: (0..3).map(|_| FakeTile::default()).collect(),
+        map: Box::new(crate::world::Map::new(1.0)),
         tile_array: Box::new([0; 4]),
-        visibility: Box::new([0; 6]),
-        nodes: (0..2).map(|_| FakeNode::default()).collect(),
     };
     // the class and stats
     f.class.fields.mCategory = 6;
@@ -211,17 +164,21 @@ pub(crate) fn fixture() -> Fixture {
     f.map.rts.mL195610 = 7;
     f.map.rts.mL195614 = 8;
     f.map.fields.mMapCharacteristics = 0x40;
-    let tile_addrs: Vec<usize> = f.tiles.iter().map(addr).collect();
-    *f.tile_array = [tile_addrs[0], 0, tile_addrs[1], tile_addrs[2]];
-    f.map.tiles = f.tile_array.as_ptr() as usize;
-    for (i, t) in f.tiles.iter_mut().enumerate() {
-        t.terrain = i as c_long + 1;
-        t.height = 0.5 * i as f32;
-        t.ai = -3 + i as i8;
-        t.visibility = f.visibility.as_ptr() as usize + 8 * i;
+    f.map.reserve_tiles(3);
+    f.map.reset_grid(4);
+    let mut tile_addrs = [0usize; 3];
+    for (i, slot) in [(0, (0, 0)), (1, (0, 1)), (2, (1, 1))] {
+        let (idx, handle) = f.map.take_next_tile(0.5 * i as f32).unwrap();
+        f.map.set_grid_slot(slot.0, slot.1, Some(idx));
+        let t = f.map.tile_by_array_index_mut(idx as usize).unwrap();
+        t.set_terrain_type(i as i32 + 1);
+        t.set_ai_value(-3 + i as i8);
+        tile_addrs[i] = handle as usize;
     }
-    f.visibility[0] = 0x0002_0102;
-    f.visibility[1] = 0x0000_00ff;
+    *f.tile_array = [tile_addrs[0], 0, tile_addrs[1], tile_addrs[2]];
+    let t0 = f.map.tile_by_array_index_mut(0).unwrap();
+    t0.set_visibility_word(0, 0x0002_0102);
+    t0.set_visibility_word(1, 0x0000_00ff);
     // the units
     f.tree.rts.mObjectKind.mValue = 1;
     f.tree.rts.mUnitID = 0x0100_0001;
@@ -256,7 +213,7 @@ pub(crate) fn fixture() -> Fixture {
     f.cargo.rts.mUnitID = 0x0100_0003;
     f.cargo.complex_unit = addr(&*f.cargo);
     f.cargo_list[0] = addr(&*f.cargo);
-    let queue: &'static [c_long; 4] = Box::leak(Box::new([40, 1, 41, 0]));
+    let queue: &'static [i32; 4] = Box::leak(Box::new([40, 1, 41, 0]));
     let qb = queue.as_ptr() as usize;
     f.soldier.complex.mBuildQueue =
         crate::world::unit_fields::EeUnitsProductionArray { mData: qb as *mut _, mCount: 2, mCapacity: 0 };
@@ -290,10 +247,10 @@ pub(crate) fn fixture() -> Fixture {
     f.soldier.rts.mPlayer = player as *mut _;
     f.tree.rts.mTile = tile_addrs[0] as *mut _;
     f.soldier.rts.mTile = tile_addrs[2] as *mut _;
-    // tile 0 holds the tree and a node of no unit; tile 2 the soldier
-    f.nodes[0].unit = addr(&*f.tree);
-    f.nodes[0].next = addr(&f.nodes[1]);
-    f.tiles[0].units = addr(&f.nodes[0]);
+    // tile 0 holds the tree and a 0 entry (H5 prepend order: insert 0 first, then tree)
+    let t0 = f.map.tile_by_array_index_mut(0).unwrap();
+    t0.add_unit_raw(0);
+    t0.add_unit_raw(addr(&*f.tree) as u64);
     // the world: slot 1 and the map
     f.world.rts.mPlayers[1] = player as *mut _;
     f.world.rts.mMap = addr(&*f.map) as *mut _;
@@ -373,7 +330,7 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
     assert_eq!(s.player().map(|p| p.id()), Some(1));
     assert_eq!(s.tile().map(|t| t.terrain_type()), Some(3));
     // a record member through the macro
-    let flags: c_ulong = crate::world_field!(s.complex(), mFacing);
+    let flags: u32 = crate::world_field!(s.complex(), mFacing);
     assert_eq!(flags, 3);
     // an EEUnit: no class, its plain members
     // SAFETY: as above

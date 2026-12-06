@@ -4,7 +4,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 
 use crate::app::capture_record::{
     capture_geom_points, ee_sim_capture_geom_begin as begin, ee_sim_capture_geom_commit as commit,
@@ -19,8 +19,8 @@ use crate::astar::hull::EeHullPoint;
 /// `kGeomCaptureArea`
 const AREA: u32 = 0x4145_5241;
 const CATEGORY_LAND: u8 = 1;
-const PATH_WATER_BODY: c_long = 1;
-const PATH_SPACE_REGION: c_long = 3;
+const PATH_WATER_BODY: i32 = 1;
+const PATH_SPACE_REGION: i32 = 3;
 
 fn record() -> &'static EeAStarCmRecord {
     crate::astar::world_view::cm().expect("the continent manager")
@@ -66,7 +66,7 @@ pub unsafe fn ee_astar_continent_shore_next_to(
     h: u64,
     id: u16,
     ctx: *mut c_void,
-    push: extern "C" fn(*mut c_void, c_long, c_long),
+    push: extern "C" fn(*mut c_void, i32, i32),
 ) {
     for t in shore(h).iter().rev() {
         if id == 0 || cm_queries::is_next_to_area(record(), t.x, t.y, id) {
@@ -83,9 +83,9 @@ pub unsafe fn ee_astar_continent_shore_in_regions(
     h: u64,
     ids: *const u16,
     n: usize,
-    kind: c_long,
+    kind: i32,
     ctx: *mut c_void,
-    push: extern "C" fn(*mut c_void, c_long, c_long),
+    push: extern "C" fn(*mut c_void, i32, i32),
 ) {
     let outer = ee_sim_capture_geom_enter();
     let ids: &[u16] = if n == 0 || ids.is_null() { &[] } else { std::slice::from_raw_parts(ids, n) };

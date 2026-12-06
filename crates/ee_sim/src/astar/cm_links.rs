@@ -9,8 +9,6 @@
 // `c_long`/`c_ulong` are 32 bits on Windows, 64 on LP64: their casts are needed on one or the other
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::c_ulong;
-
 use crate::astar::cm::{EeAStarCmFree, EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_io;
 use crate::astar::sector_rec::EeAStarSubSectorLink;
@@ -88,7 +86,7 @@ impl EeAStarCmRecord {
             let width = self.width;
             if let Some(g) = self.sub_sector_ids.as_mut() {
                 for p in tiles.iter().rev() {
-                    let at = width.wrapping_mul(p.x as c_ulong).wrapping_add(p.y as c_ulong) as usize;
+                    let at = width.wrapping_mul(p.x as u32).wrapping_add(p.y as u32) as usize;
                     if let Some(v) = g.get_mut(at) {
                         *v = 0;
                     }

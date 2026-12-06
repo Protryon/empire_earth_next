@@ -5,9 +5,9 @@ use super::*;
 struct FakeMouse {
     position: Ge2DPoint,
     bounds: GeRectangle,
-    wheel: c_long,
-    pointer: c_long,
-    overlay: c_long,
+    wheel: i32,
+    pointer: i32,
+    overlay: i32,
     frozen: bool,
     shift_mode: bool,
     sensitivity: f32,

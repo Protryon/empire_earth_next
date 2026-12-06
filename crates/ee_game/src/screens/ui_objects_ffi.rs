@@ -5,7 +5,6 @@
 #![allow(clippy::missing_safety_doc)]
 
 use core::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 
 use ee_base::ts::{EeTsEvent, EeTsThread};
 use ee_ui::direct;
@@ -19,9 +18,9 @@ fn thread(rec: &EeScreensUserInterfaceFields) -> *const EeTsThread {
 }
 
 /// `mThread->Post(message, p1, p2, true)`.
-fn post(rec: &EeScreensUserInterfaceFields, message: u32, p1: *mut c_void, p2: *mut c_void) -> c_long {
+fn post(rec: &EeScreensUserInterfaceFields, message: u32, p1: *mut c_void, p2: *mut c_void) -> i32 {
     // SAFETY: the UI object's live thread (made by the scheduler before the object)
-    unsafe { ee_base::ts::ee_ts_thread_post(thread(rec), message as c_ulong, p1, p2, true) }
+    unsafe { ee_base::ts::ee_ts_thread_post(thread(rec), message as u32, p1, p2, true) }
 }
 
 /// `EEUserInterface::EEUserInterface` (0x276631): the current thread, the flags, `TMGetTime()` as the seed and the
@@ -50,7 +49,7 @@ pub unsafe fn ee_screens_ui_post_event(
     rec: *const EeScreensUserInterfaceFields,
     event: *mut c_void,
     form: *mut c_void,
-) -> c_long {
+) -> i32 {
     crate::screens::obj_direct::ref_reference(event as usize);
     post(&*rec, 0x40e, event, form)
 }
@@ -76,7 +75,7 @@ pub unsafe fn ee_screens_ui_post(
     message: u32,
     p1: *mut c_void,
     p2: *mut c_void,
-) -> c_long {
+) -> i32 {
     post(&*rec, message, p1, p2)
 }
 
@@ -138,7 +137,7 @@ pub(crate) fn ui_game(ui: *mut c_void, op: u32, a: i64, b: i64, c: i64) -> Optio
             0
         }
         EE_SCREENS_UG_OP_RECEIVE => {
-            let (mut message, mut p1, mut p2): (c_ulong, *mut c_void, *mut c_void) =
+            let (mut message, mut p1, mut p2): (u32, *mut c_void, *mut c_void) =
                 (0, core::ptr::null_mut(), core::ptr::null_mut());
             // SAFETY: the live thread; `c` the loop's three words
             unsafe {
@@ -332,7 +331,7 @@ pub(crate) fn post_if_ui(message: u32) {
 }
 
 /// `gUserInterface`'s post of `message` -> Post's result (0 without the UI object).
-fn ui_post(message: u32, p1: *mut c_void, p2: *mut c_void) -> c_long {
+fn ui_post(message: u32, p1: *mut c_void, p2: *mut c_void) -> i32 {
     // SAFETY: the registered live UI object's record
     ui_objects::ui().map_or(0, |u| post(unsafe { &*u }, message, p1, p2))
 }
@@ -344,7 +343,7 @@ pub(crate) fn screens(op: u32, a: u32, b: u32) -> Option<u32> {
     use crate::screens::{settings_form::*, splash::*};
     let null = core::ptr::null_mut();
     let m = direct::manager_of(null);
-    let by_id = |id: u32| direct::form_by_id(m, id as c_ulong);
+    let by_id = |id: u32| direct::form_by_id(m, id as u32);
     Some(match op {
         EE_SCREENS_OP_SWITCH => {
             ui_post(0x414, by_id(a), null);
@@ -362,7 +361,7 @@ pub(crate) fn screens(op: u32, a: u32, b: u32) -> Option<u32> {
             0
         }
         EE_SCREENS_GAME_CHANGE_RASTERIZER => {
-            ui_post(0x41e, a as c_long as isize as *mut c_void, b as c_long as isize as *mut c_void);
+            ui_post(0x41e, a as i32 as isize as *mut c_void, b as i32 as isize as *mut c_void);
             0
         }
         EE_SCREENS_GAME_QUIT => {
@@ -391,7 +390,7 @@ pub(crate) fn screens(op: u32, a: u32, b: u32) -> Option<u32> {
         EE_SCREENS_GAME_SS_LOCAL => {
             if let Some(u) = ui_objects::ui() {
                 // SAFETY: the live UI object's record
-                unsafe { (*u).mLocalPlayer = a as c_long };
+                unsafe { (*u).mLocalPlayer = a as i32 };
             }
             0
         }

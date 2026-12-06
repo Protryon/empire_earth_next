@@ -1,5 +1,13 @@
 //! PlatFile (`include/platform/PlatFile.h`): files, directories, directory search. Paths are byte strings in the
 //! game's form: Win32 hands them to the ANSI file functions unchanged, POSIX resolves them first (`native_path`).
+//!
+//! # FFI containment and invariants
+//! - `imp` (`file_win32.rs` / `file_posix.rs`) isolates all OS file-system syscalls (`CreateFileA`, `FindFirstFileA`,
+//!   `CreateFileMappingA` on Windows; `open`, `opendir`, `mmap` on POSIX).
+//! - Handle encoding on Win32: `PlatFile*` is the Win32 file `HANDLE`, `PlatFind*` is the search `HANDLE`, and
+//!   `PlatFileMapping*` is the mapping `HANDLE`. On POSIX, each is a heap-allocated record freed by its matching
+//!   close/unmap call.
+//! - `PlatFOpen` remains exported with `no_mangle` for C/C++ test drivers under `tools/` and returns a CRT `FILE*`.
 
 #[cfg(unix)]
 #[path = "file_posix.rs"]
@@ -22,8 +30,8 @@ mod tests {
     extern "C" {
         fn fread(buffer: *mut c_void, size: usize, count: usize, stream: *mut c_void) -> usize;
         fn fclose(stream: *mut c_void) -> i32;
-        fn fseek(stream: *mut c_void, offset: std::ffi::c_long, origin: i32) -> i32;
-        fn ftell(stream: *mut c_void) -> std::ffi::c_long;
+        fn fseek(stream: *mut c_void, offset: i32, origin: i32) -> i32;
+        fn ftell(stream: *mut c_void) -> i32;
     }
 
     fn cp(text: &str) -> *const c_char {

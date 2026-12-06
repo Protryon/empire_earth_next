@@ -17,7 +17,7 @@
 //! thread only (the database's load, the forms' `Open` and relayout); the state is one `UnsafeCell` reached only
 //! inside closures that make no call out (`formobj.rs`' rule), the array a `Mutex` never held across a call out.
 
-use core::ffi::{c_char, c_long, c_ulong, c_void};
+use core::ffi::{c_char, c_void};
 use std::sync::{Arc, Mutex};
 
 use crate::button::UiColor;
@@ -29,45 +29,44 @@ use crate::rect::UiRect;
 /// The database's control types (`UIDbControlType`).
 mod ty {
     use crate::ids::UIDbControlType as T;
-    use core::ffi::c_ulong;
-    pub(crate) const BITMAP: c_ulong = T::kDbControlBitmap as c_ulong;
-    pub(crate) const BUTTON: c_ulong = T::kDbControlButton as c_ulong;
-    pub(crate) const CHECK_BOX: c_ulong = T::kDbControlCheckBox as c_ulong;
-    pub(crate) const EDITABLE_COMBO_BOX: c_ulong = T::kDbControlEditableComboBox as c_ulong;
-    pub(crate) const COMBO_BOX: c_ulong = T::kDbControlComboBox as c_ulong;
-    pub(crate) const NUMBER_MULTI_LINE_EDIT_BOX: c_ulong = T::kDbControlNumberMultiLineEditBox as c_ulong;
-    pub(crate) const NUMBER_EDIT_BOX: c_ulong = T::kDbControlNumberEditBox as c_ulong;
-    pub(crate) const MULTI_LINE_EDIT_BOX: c_ulong = T::kDbControlMultiLineEditBox as c_ulong;
-    pub(crate) const EDIT_BOX: c_ulong = T::kDbControlEditBox as c_ulong;
-    pub(crate) const LIST_BOX: c_ulong = T::kDbControlListBox as c_ulong;
-    pub(crate) const AUTO_SELECT_LIST_BOX: c_ulong = T::kDbControlAutoSelectListBox as c_ulong;
-    pub(crate) const RADIO_BUTTON: c_ulong = T::kDbControlRadioButton as c_ulong;
-    pub(crate) const RADIO_TAB: c_ulong = T::kDbControlRadioTab as c_ulong;
-    pub(crate) const STATUS_BAR: c_ulong = T::kDbControlStatusBar as c_ulong;
-    pub(crate) const HORIZONTAL_SCROLL_BAR: c_ulong = T::kDbControlHorizontalScrollBar as c_ulong;
-    pub(crate) const TEXT_LABEL: c_ulong = T::kDbControlTextLabel as c_ulong;
-    pub(crate) const MULTI_LINE_TEXT_LABEL: c_ulong = T::kDbControlMultiLineTextLabel as c_ulong;
-    pub(crate) const HORIZONTAL_SLIDER: c_ulong = T::kDbControlHorizontalSlider as c_ulong;
-    pub(crate) const VERTICAL_SLIDER: c_ulong = T::kDbControlVerticalSlider as c_ulong;
-    pub(crate) const VERTICAL_SCROLL_BAR: c_ulong = T::kDbControlVerticalScrollBar as c_ulong;
-    pub(crate) const NUMBER_TEXT_LABEL: c_ulong = T::kDbControlNumberTextLabel as c_ulong;
-    pub(crate) const NUMBER_MULTI_LINE_TEXT_LABEL: c_ulong = T::kDbControlNumberMultiLineTextLabel as c_ulong;
-    pub(crate) const FILE_LIST_BOX: c_ulong = T::kDbControlFileListBox as c_ulong;
-    pub(crate) const HELP_TEXT_LABEL: c_ulong = T::kDbControlHelpTextLabel as c_ulong;
-    pub(crate) const MULTI_LINE_HELP_TEXT_LABEL: c_ulong = T::kDbControlMultiLineHelpTextLabel as c_ulong;
-    pub(crate) const SCROLLING_TEXT_LABEL: c_ulong = T::kDbControlScrollingTextLabel as c_ulong;
-    pub(crate) const BLINKING_BUTTON: c_ulong = T::kDbControlBlinkingButton as c_ulong;
-    pub(crate) const SCALABLE_BUTTON: c_ulong = T::kDbControlScalableButton as c_ulong;
-    pub(crate) const MOVIE: c_ulong = T::kDbControlMovie as c_ulong;
-    pub(crate) const LINE_GRAPH: c_ulong = T::kDbControlLineGraph as c_ulong;
-    pub(crate) const DUAL_BUTTON: c_ulong = T::kDbControlDualButton as c_ulong;
-    pub(crate) const FILE_COMBO_BOX: c_ulong = T::kDbControlFileComboBox as c_ulong;
-    pub(crate) const STATUS_BUTTON: c_ulong = T::kDbControlStatusButton as c_ulong;
+    pub(crate) const BITMAP: u32 = T::kDbControlBitmap as u32;
+    pub(crate) const BUTTON: u32 = T::kDbControlButton as u32;
+    pub(crate) const CHECK_BOX: u32 = T::kDbControlCheckBox as u32;
+    pub(crate) const EDITABLE_COMBO_BOX: u32 = T::kDbControlEditableComboBox as u32;
+    pub(crate) const COMBO_BOX: u32 = T::kDbControlComboBox as u32;
+    pub(crate) const NUMBER_MULTI_LINE_EDIT_BOX: u32 = T::kDbControlNumberMultiLineEditBox as u32;
+    pub(crate) const NUMBER_EDIT_BOX: u32 = T::kDbControlNumberEditBox as u32;
+    pub(crate) const MULTI_LINE_EDIT_BOX: u32 = T::kDbControlMultiLineEditBox as u32;
+    pub(crate) const EDIT_BOX: u32 = T::kDbControlEditBox as u32;
+    pub(crate) const LIST_BOX: u32 = T::kDbControlListBox as u32;
+    pub(crate) const AUTO_SELECT_LIST_BOX: u32 = T::kDbControlAutoSelectListBox as u32;
+    pub(crate) const RADIO_BUTTON: u32 = T::kDbControlRadioButton as u32;
+    pub(crate) const RADIO_TAB: u32 = T::kDbControlRadioTab as u32;
+    pub(crate) const STATUS_BAR: u32 = T::kDbControlStatusBar as u32;
+    pub(crate) const HORIZONTAL_SCROLL_BAR: u32 = T::kDbControlHorizontalScrollBar as u32;
+    pub(crate) const TEXT_LABEL: u32 = T::kDbControlTextLabel as u32;
+    pub(crate) const MULTI_LINE_TEXT_LABEL: u32 = T::kDbControlMultiLineTextLabel as u32;
+    pub(crate) const HORIZONTAL_SLIDER: u32 = T::kDbControlHorizontalSlider as u32;
+    pub(crate) const VERTICAL_SLIDER: u32 = T::kDbControlVerticalSlider as u32;
+    pub(crate) const VERTICAL_SCROLL_BAR: u32 = T::kDbControlVerticalScrollBar as u32;
+    pub(crate) const NUMBER_TEXT_LABEL: u32 = T::kDbControlNumberTextLabel as u32;
+    pub(crate) const NUMBER_MULTI_LINE_TEXT_LABEL: u32 = T::kDbControlNumberMultiLineTextLabel as u32;
+    pub(crate) const FILE_LIST_BOX: u32 = T::kDbControlFileListBox as u32;
+    pub(crate) const HELP_TEXT_LABEL: u32 = T::kDbControlHelpTextLabel as u32;
+    pub(crate) const MULTI_LINE_HELP_TEXT_LABEL: u32 = T::kDbControlMultiLineHelpTextLabel as u32;
+    pub(crate) const SCROLLING_TEXT_LABEL: u32 = T::kDbControlScrollingTextLabel as u32;
+    pub(crate) const BLINKING_BUTTON: u32 = T::kDbControlBlinkingButton as u32;
+    pub(crate) const SCALABLE_BUTTON: u32 = T::kDbControlScalableButton as u32;
+    pub(crate) const MOVIE: u32 = T::kDbControlMovie as u32;
+    pub(crate) const LINE_GRAPH: u32 = T::kDbControlLineGraph as u32;
+    pub(crate) const DUAL_BUTTON: u32 = T::kDbControlDualButton as u32;
+    pub(crate) const FILE_COMBO_BOX: u32 = T::kDbControlFileComboBox as u32;
+    pub(crate) const STATUS_BUTTON: u32 = T::kDbControlStatusButton as u32;
 }
 
 /// `kErrorOK`, `kErrorNotFound`.
-const ERROR_OK: c_long = 0;
-const ERROR_NOT_FOUND: c_long = 3;
+const ERROR_OK: i32 = 0;
+const ERROR_NOT_FOUND: i32 = 3;
 
 /// The record's size on disk (`UIDbControl`).
 const RECORD_SIZE: usize = core::mem::size_of::<DbControl>();
@@ -128,10 +127,10 @@ pub enum EeUiTableKind {
 #[derive(Clone, Copy, Debug)]
 pub struct EeUiTableMake {
     pub kind: EeUiTableKind,
-    pub id: c_ulong,
+    pub id: u32,
     pub form: isize,
-    pub index: c_ulong,
-    pub border: c_ulong,
+    pub index: u32,
+    pub border: u32,
     pub font: isize,
     /// A `UWideString` ([`Op::TblStringNew`]).
     pub text: isize,
@@ -141,11 +140,11 @@ pub struct EeUiTableMake {
     pub focused: isize,
     pub pressed: isize,
     /// The combo box's text box type, the scroll bar's and slider's style, the label's type.
-    pub style: c_long,
-    pub max_chars: c_long,
-    pub blink_rate: c_long,
+    pub style: i32,
+    pub max_chars: i32,
+    pub blink_rate: i32,
     /// The combo boxes' list height.
-    pub list_height: c_long,
+    pub list_height: i32,
     /// The edit box's numbers only, the list box's auto-select, the radio button's push button (a tab), the check
     /// box's bitmap scale.
     pub flag_a: bool,
@@ -165,14 +164,7 @@ pub struct EeUiTableMake {
 
 impl EeUiTableMake {
     /// The arguments every control takes, the rest zero (a maker of Rust's: `direct::make`).
-    pub fn of(
-        kind: EeUiTableKind,
-        id: c_ulong,
-        form: *mut c_void,
-        index: c_ulong,
-        border: c_ulong,
-        rect: UiRect,
-    ) -> Self {
+    pub fn of(kind: EeUiTableKind, id: u32, form: *mut c_void, index: u32, border: u32, rect: UiRect) -> Self {
         let zero = UiRect::new(0.0, 0.0, 0.0, 0.0);
         EeUiTableMake {
             kind,
@@ -291,17 +283,17 @@ pub enum EeUiTableCall {
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeUiTableLike {
-    pub template_id: c_long,
-    pub id: c_long,
-    pub form_index: c_long,
-    pub group: c_ulong,
+    pub template_id: i32,
+    pub id: i32,
+    pub form_index: i32,
+    pub group: u32,
     pub left: f32,
     pub right: f32,
     pub top: f32,
     pub bottom: f32,
-    pub string_table_begin: c_long,
-    pub string_table_end: c_long,
-    pub help_string_id: c_ulong,
+    pub string_table_begin: i32,
+    pub string_table_end: i32,
+    pub help_string_id: u32,
 }
 
 struct State {
@@ -309,7 +301,7 @@ struct State {
     data: EeUiControlsTableData,
     names: [Vec<u8>; 5],
     /// `mEventData`: (event id, event type).
-    events: Vec<(c_ulong, c_ulong)>,
+    events: Vec<(u32, u32)>,
 }
 
 // SAFETY: `EeUiControlsTableData` only stores pointers to its own `names` buffers and a font
@@ -345,7 +337,7 @@ fn color_buf(c: UiColor) -> [f32; 4] {
 
 impl EeUiControlsTable {
     /// A table from its parts (the names NUL-terminated).
-    fn make(host: Host, t: ct::Table, names: [Vec<u8>; 5], events: Vec<(c_ulong, c_ulong)>) -> TableRef {
+    fn make(host: Host, t: ct::Table, names: [Vec<u8>; 5], events: Vec<(u32, u32)>) -> TableRef {
         let data = EeUiControlsTableData {
             fields: t.fields,
             layout: t.layout,
@@ -461,11 +453,11 @@ impl EeUiControlsTable {
     }
 
     /// The manager's window's size.
-    fn window(&self, m: isize) -> (c_ulong, c_ulong) {
-        (self.op(Op::TblWindowWidth, 0, 0, 0, m) as c_ulong, self.op(Op::TblWindowHeight, 0, 0, 0, m) as c_ulong)
+    fn window(&self, m: isize) -> (u32, u32) {
+        (self.op(Op::TblWindowWidth, 0, 0, 0, m) as u32, self.op(Op::TblWindowHeight, 0, 0, 0, m) as u32)
     }
 
-    fn string(&self, id: c_long, m: isize) -> isize {
+    fn string(&self, id: i32, m: isize) -> isize {
         self.op(Op::TblStringNew, id as isize, 0, 0, m)
     }
 
@@ -483,10 +475,10 @@ impl EeUiControlsTable {
         let zero = UiRect::new(0.0, 0.0, 0.0, 0.0);
         EeUiTableMake {
             kind,
-            id: f.id as c_ulong,
+            id: f.id as u32,
             form,
-            index: f.form_index as c_ulong,
-            border: f.border_thickness as c_ulong,
+            index: f.form_index as u32,
+            border: f.border_thickness as u32,
             font: self.font(),
             text: 0,
             strings: 0,
@@ -612,8 +604,7 @@ impl EeUiControlsTable {
         let form = self.form(m);
         let strings = self.op(Op::TblStringsNew, 0, 0, 0, m);
         let f = self.fields();
-        let font_height =
-            if f.scale_to_control { self.op(Op::TblFontHeight, self.font(), 0, 0, 0) as c_long } else { 0 };
+        let font_height = if f.scale_to_control { self.op(Op::TblFontHeight, self.font(), 0, 0, 0) as i32 } else { 0 };
         let (list, height) = ct::combo_list(&r, f.scale_to_control, font_height, f.border_thickness);
         let mut a = self.make_args(EeUiTableKind::ComboBox, form, list);
         a.style = if f.control_type == ty::EDITABLE_COMBO_BOX { 0 } else { 1 };
@@ -747,7 +738,7 @@ impl EeUiControlsTable {
         let vertical = f.control_type == ty::VERTICAL_SCROLL_BAR;
         let mut a = self.make_args(EeUiTableKind::ScrollBar, form, r);
         a.length = ct::scroll_bar_length(&r, vertical);
-        a.style = vertical as c_long;
+        a.style = vertical as i32;
         let ctl = self.construct(&a);
         self.set(ctl, EeUiTableSet::ScrollRange, f.start_range as isize, f.end_range as isize);
         self.set(ctl, EeUiTableSet::ScrollValue, f.current_range as isize, 0);
@@ -781,7 +772,7 @@ impl EeUiControlsTable {
         let form = self.form(m);
         let f = self.fields();
         let mut a = self.make_args(EeUiTableKind::Slider, form, r);
-        a.style = (f.control_type == ty::VERTICAL_SLIDER) as c_long;
+        a.style = (f.control_type == ty::VERTICAL_SLIDER) as i32;
         let ctl = self.construct(&a);
         self.set(ctl, EeUiTableSet::SliderRange, f.start_range as isize, f.end_range as isize);
         self.set(ctl, EeUiTableSet::SliderValue, f.current_range as isize, 0);
@@ -818,7 +809,7 @@ impl EeUiControlsTable {
         a.text = text;
         a.style =
             matches!(t, ty::MULTI_LINE_TEXT_LABEL | ty::NUMBER_MULTI_LINE_TEXT_LABEL | ty::MULTI_LINE_HELP_TEXT_LABEL)
-                as c_long;
+                as i32;
         let ctl = self.construct(&a);
         self.set(ctl, EeUiTableSet::SetupText, TEXT_LABEL, 0);
         if t != ty::TEXT_LABEL && t != ty::MULTI_LINE_TEXT_LABEL {
@@ -935,8 +926,8 @@ impl EeUiControlsTable {
                 } else {
                     let (_, window_height) = self.window(m);
                     let table_font = self.op(Op::TblFontGet, index, 0, 0, 0);
-                    let height = self.op(Op::TblFontHeight, table_font, 0, 0, 0) as c_long;
-                    let designed = self.op(Op::TblFormDesignedHeight, form, 0, 0, 0) as c_ulong;
+                    let height = self.op(Op::TblFontHeight, table_font, 0, 0, 0) as i32;
+                    let designed = self.op(Op::TblFormDesignedHeight, form, 0, 0, 0) as u32;
                     let size = ct::window_font_size(height, window_height, designed);
                     self.op(Op::TblFontRelease, table_font, 0, 0, 0);
                     size
@@ -977,7 +968,7 @@ impl EeUiControlsTable {
                 0
             }
             EeUiTableCall::AddEvent => {
-                self.with(|s| s.events.push((a as c_ulong, b as c_ulong)));
+                self.with(|s| s.events.push((a as u32, b as u32)));
                 0
             }
         }
@@ -1027,11 +1018,11 @@ impl TablesHost for Array<'_> {
 
 /// `UIControlsTable::Create`: every record of the database file; a record with an id is a table, registered with its
 /// form -> the last read's result.
-fn create(file: isize, m: isize, host: EeUiHostFn) -> c_long {
+fn create(file: isize, m: isize, host: EeUiHostFn) -> i32 {
     let h = Host::new(core::ptr::null_mut(), host);
     h.op(Op::TblFileOpen, file, 0, 0, 0);
     let packed = h.op(Op::TblFileReadCount, file, 0, 0, 0) as u64;
-    let mut result = packed as u32 as i32 as c_long;
+    let mut result = packed as u32 as i32 as i32;
     if result == ERROR_OK {
         let count = (packed >> 32) as usize;
         {
@@ -1041,7 +1032,7 @@ fn create(file: isize, m: isize, host: EeUiHostFn) -> c_long {
         // the record is read into the same buffer each time (a failed read leaves the last one)
         let mut record = [0u8; RECORD_SIZE];
         for i in 0..count {
-            result = h.op(Op::TblFileRead, file, record.as_mut_ptr() as isize, RECORD_SIZE as isize, 0) as c_long;
+            result = h.op(Op::TblFileRead, file, record.as_mut_ptr() as isize, RECORD_SIZE as isize, 0) as i32;
             // SAFETY: DbControl is plain data of RECORD_SIZE bytes (any bytes are a record)
             let r: DbControl = unsafe { core::ptr::read_unaligned(record.as_ptr() as *const DbControl) };
             let mut entry = None;
@@ -1062,7 +1053,7 @@ fn create(file: isize, m: isize, host: EeUiHostFn) -> c_long {
 
 /// `AddControlLike`: a copy of the template's table (not its events or font) with the new control's own fields,
 /// registered with the template's form.
-fn add_control_like(m: isize, l: &EeUiTableLike) -> c_long {
+fn add_control_like(m: isize, l: &EeUiTableLike) -> i32 {
     let src = {
         let t = tables();
         let Some(i) = ct::find_template(&Array(&t), l.template_id, l.id, l.form_index) else {
@@ -1147,9 +1138,9 @@ pub unsafe fn ee_ui_controls_tables(call: EeUiTablesCall, a: isize, b: isize, ho
         EeUiTablesCall::MoveControlsHorizontally => {
             // SAFETY: the contract
             let v = unsafe { read_buf(f) };
-            let (first, last) = (b as u64 as u32 as i32 as c_long, (b as u64 >> 32) as u32 as i32 as c_long);
+            let (first, last) = (b as u64 as u32 as i32 as i32, (b as u64 >> 32) as u32 as i32 as i32);
             let t = tables();
-            ct::move_horizontally(&mut Array(&t), a as c_long, first, last, v[0], v[1]) as isize
+            ct::move_horizontally(&mut Array(&t), a as i32, first, last, v[0], v[1]) as isize
         }
         EeUiTablesCall::DeleteAll => {
             delete_all();

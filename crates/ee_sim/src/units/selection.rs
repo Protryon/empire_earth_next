@@ -7,7 +7,6 @@
 //! selection.
 
 use crate::units::group_obj::{self as go, GroupHost, G};
-use std::os::raw::{c_long, c_ulong};
 
 /// The C++ the selection's bodies call beyond the groups'.
 pub trait SelectionHost: GroupHost {
@@ -22,15 +21,15 @@ pub trait SelectionHost: GroupHost {
     /// `EEPlayForLocalPlayer(player, unit->mStats->GetSelectionSound(-1))` (0) or `GetAcknowledgeSound(-1)` (1)
     fn play_sound(&mut self, player: u64, unit: u64, which: u32);
     /// the world table's acknowledgement delay
-    fn acknowledgement_delay(&mut self) -> c_ulong;
+    fn acknowledgement_delay(&mut self) -> u32;
     /// the player's `mViewedUnit` and its store (no reference counted)
     fn viewed_unit(&mut self, player: u64) -> u64;
     fn set_viewed_unit(&mut self, player: u64, unit: u64);
     /// the player's `mSeesAll`
     fn sees_all(&mut self, player: u64) -> bool;
     /// the player's `mLastAcknowledgedGroup`, `mLastAcknowledgementTime` and their store
-    fn acknowledged(&mut self, player: u64) -> (c_long, c_long);
-    fn set_acknowledged(&mut self, player: u64, group: c_long, time: c_long);
+    fn acknowledged(&mut self, player: u64) -> (i32, i32);
+    fn set_acknowledged(&mut self, player: u64, group: i32, time: i32);
     /// `EESelectPick(player, ids)` and its USPK record (TEST ONLY)
     fn select_pick(&mut self, player: u64, ids: &[u32]) -> Vec<u32>;
 }
@@ -150,7 +149,7 @@ pub fn add_unit_to_selected<H: SelectionHost>(h: &mut H, player: u64, id: i64, f
 /// `AddUnitsToSelectedGroup(ids)` (`toggle` false) and `AddAndRemoveUnitsFromSelectedGroup(ids)` (true): the
 /// player's built units not selected yet (not path points) added, the others (when toggling) removed; the last added
 /// plays its sound during a local selection.
-pub fn add_units<H: SelectionHost>(h: &mut H, player: u64, ids: &[c_long], toggle: bool) {
+pub fn add_units<H: SelectionHost>(h: &mut H, player: u64, ids: &[i32], toggle: bool) {
     let mut last = 0;
     let g = active(h, player);
     update_selection(h, player, 0, true);
@@ -175,7 +174,7 @@ pub fn add_units<H: SelectionHost>(h: &mut H, player: u64, ids: &[c_long], toggl
 
 /// `SelectUnits(ids)`: the selection emptied, then the pick's units (`EESelectPick`) added; the last plays its sound
 /// during a local selection.
-pub fn select_units<H: SelectionHost>(h: &mut H, player: u64, ids: &[c_long]) {
+pub fn select_units<H: SelectionHost>(h: &mut H, player: u64, ids: &[i32]) {
     let mut last = 0;
     let g = active(h, player);
     update_selection(h, player, 0, true);
@@ -217,11 +216,11 @@ pub fn remove_unit_from_selected<H: SelectionHost>(h: &mut H, player: u64, id: i
 /// `PlayAcknowledgement(unit)`: the unit's acknowledgement, at most once per delay for the same selection.
 pub fn play_acknowledgement<H: SelectionHost>(h: &mut H, player: u64, unit: u64) {
     let (last_group, last_time) = h.acknowledged(player);
-    let change = go::change_time_of(active(h, player) as usize as u64) as c_long;
+    let change = go::change_time_of(active(h, player) as usize as u64);
     let mut group = last_group;
     if last_group == change {
         let delay = h.acknowledgement_delay();
-        if (h.time() as c_ulong).wrapping_sub(last_time as c_ulong) <= delay {
+        if (h.time() as u32).wrapping_sub(last_time as u32) <= delay {
             return;
         }
     } else {
@@ -238,23 +237,23 @@ pub trait UpgradesHost: SelectionHost {
     fn class_count(&mut self) -> u64;
     fn upgrade(&mut self, player: u64, class: u64) -> u64;
     /// the upgrade's `mFlightTime`, `mMaxHitPoints`, `mAreaEffectTemplates[0]` and its class's unit type
-    fn upgrade_values(&mut self, upgrade: u64) -> (c_long, c_long, c_long, i64);
+    fn upgrade_values(&mut self, upgrade: u64) -> (i32, i32, i32, i64);
     /// the upgrade's `Init()`
     fn init_upgrade(&mut self, upgrade: u64);
     /// a complex unit's `mFlightTime`
-    fn flight_time(&mut self, complex: u64) -> c_long;
+    fn flight_time(&mut self, complex: u64) -> i32;
     /// the unit's `SetHitPoints(v)`, the complex unit's `SetFlightTime(v)` and `MakeAreaEffects()`
-    fn set_hit_points(&mut self, unit: u64, value: c_long);
-    fn set_flight_time(&mut self, complex: u64, value: c_long);
+    fn set_hit_points(&mut self, unit: u64, value: i32);
+    fn set_flight_time(&mut self, complex: u64, value: i32);
     fn make_area_effects(&mut self, complex: u64);
     /// `mCivilization.AddUpgrades(mCivilization.GetPurchasedUpgrades(), GetPlayerID(), false)`
     fn add_civilization_upgrades(&mut self, player: u64);
 }
 
 /// A value scaled from `old` to `new` as the original did: `(float)value / old * new`, rounded up (`UMCeil`).
-fn rescale(value: c_long, old: c_long, new: c_long) -> c_long {
+fn rescale(value: i32, old: i32, new: i32) -> i32 {
     let scaled = (value as f32 / old as f32) * new as f32;
-    crate::units::load::um_ceil(scaled) as f32 as c_long
+    crate::units::load::um_ceil(scaled) as f32 as i32
 }
 
 /// `EEPlayer::RefreshUpgrades`: each class's upgrade made again from its class; where its hit points, flight time or
@@ -280,7 +279,7 @@ pub fn refresh_upgrades<H: UpgradesHost>(h: &mut H, player: u64) {
             let complex = u.complex;
             let built = complex != 0 && h.unit(complex).built;
             if old_hit_points != hit_points && (complex == 0 || built) {
-                let v = rescale(u.hit_points as c_long, old_hit_points, hit_points);
+                let v = rescale(u.hit_points as i32, old_hit_points, hit_points);
                 if v > 0 {
                     h.set_hit_points(unit, v);
                 }

@@ -4,7 +4,9 @@
 //! deletion is the C++ `delete` of its class, registered by the class's constructors (`URefKind<T>`), as the network
 //! messages' deletions are (ee_game lle nemsg.rs). The layout is unchanged: the kind at 0, the count after it.
 
-use core::ffi::{c_ulong, c_void};
+#![deny(unsafe_op_in_unsafe_fn)]
+
+use core::ffi::c_void;
 use core::sync::atomic::{AtomicPtr, Ordering};
 
 /// The classes counted by `UReferenceCounter` (the word at offset 0).
@@ -65,12 +67,15 @@ static DELETES: [AtomicPtr<c_void>; KINDS] = [const { AtomicPtr::new(core::ptr::
 /// `UReferenceCounter::mReferenceCount`'s offset, after the kind word.
 const COUNT_AT: usize = core::mem::size_of::<usize>();
 
+/// Deletion callback registered by each refcounted kind.
+pub type DeleteFn = unsafe extern "C" fn(object: *mut c_void);
+
 /// Registers `delete_fn` as the deletion of `kind`'s objects and answers the kind word (`URefKind<T>`, every
 /// constructor of a counted class).
 ///
 /// # Safety
 /// `delete_fn` deletes an object of `kind`'s class.
-pub unsafe fn ee_ref_kind(kind: EeRefKind, delete_fn: unsafe extern "C" fn(object: *mut c_void)) -> usize {
+pub unsafe fn ee_ref_kind(kind: EeRefKind, delete_fn: DeleteFn) -> usize {
     DELETES[kind as usize].store(delete_fn as *mut c_void, Ordering::Release);
     kind as usize
 }
@@ -81,11 +86,11 @@ pub unsafe fn ee_ref_kind(kind: EeRefKind, delete_fn: unsafe extern "C" fn(objec
 /// `object` is a live counted object no one references any more.
 pub unsafe fn ee_ref_delete(object: *mut c_void) {
     // SAFETY: the kind word at 0 (the callers' contract)
-    let kind = unsafe { *(object as *const usize) };
+    let kind = unsafe { *object.cast::<usize>() };
     let delete_fn = DELETES.get(kind).map_or(core::ptr::null_mut(), |d| d.load(Ordering::Acquire));
     assert!(!delete_fn.is_null(), "UReferenceCounter: no deletion for kind {kind}");
     // SAFETY: the deletion its class's constructor registered
-    unsafe { core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void)>(delete_fn)(object) }
+    unsafe { core::mem::transmute::<*mut c_void, DeleteFn>(delete_fn)(object) }
 }
 
 /// `Reference()`.
@@ -94,7 +99,7 @@ pub unsafe fn ee_ref_delete(object: *mut c_void) {
 /// `object` is a live counted object.
 pub unsafe fn reference(object: *mut c_void) {
     // SAFETY: its count (the callers' contract)
-    unsafe { *((object as usize + COUNT_AT) as *mut c_ulong) += 1 }
+    unsafe { *object.cast::<u8>().add(COUNT_AT).cast::<u32>() += 1 }
 }
 
 /// `Dereference()`: the last reference deletes the object by its kind.
@@ -103,7 +108,7 @@ pub unsafe fn reference(object: *mut c_void) {
 /// `object` is a live counted object the caller holds a reference to.
 pub unsafe fn release(object: *mut c_void) {
     // SAFETY: its count (the callers' contract)
-    let count = unsafe { &mut *((object as usize + COUNT_AT) as *mut c_ulong) };
+    let count = unsafe { &mut *object.cast::<u8>().add(COUNT_AT).cast::<u32>() };
     *count -= 1;
     if *count == 0 {
         // SAFETY: its last reference

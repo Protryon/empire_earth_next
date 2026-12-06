@@ -7,7 +7,7 @@
 //! The bodies over it: [`super::persist_world`] (EEPWorldHelper.cpp), [`super::persist_save`] (EESaveLoad.cpp,
 //! EEGameStateLoader.cpp), [`super::persist_parts`] (the players', header's, multiplayer, calamity and checksum chunks).
 
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::c_void;
 
 use ee_base::fs::cppfile::{ee_fs_read_long, ee_fs_read_ulong, file_close, file_open};
 use ee_base::fs::spec::EeFsMemFileObj;
@@ -41,12 +41,12 @@ impl Pf {
         CppFile(self.0 as *mut c_void)
     }
     /// `Read(unsigned long&)`
-    pub fn read_ulong(self, v: *mut c_ulong) -> i64 {
+    pub fn read_ulong(self, v: *mut u32) -> i64 {
         // SAFETY: the file is a live C++ `FSFile*` and `v` a valid value (the callers' contract)
         unsafe { ee_fs_read_ulong(self.0 as *mut c_void, v) as i64 }
     }
     /// `Read(long&)`
-    pub fn read_long(self, v: *mut c_long) -> i64 {
+    pub fn read_long(self, v: *mut i32) -> i64 {
         // SAFETY: as `read_ulong`
         unsafe { ee_fs_read_long(self.0 as *mut c_void, v) as i64 }
     }
@@ -76,17 +76,17 @@ impl Pf {
         self.f().read_bool(unsafe { &mut *v }) as i64
     }
     /// `Read(char*, length, read)`: the result and the count read
-    pub fn read_chars(self, out: *mut u8, len: c_ulong) -> (i64, c_ulong) {
+    pub fn read_chars(self, out: *mut u8, len: u32) -> (i64, u32) {
         // SAFETY: `out` is valid for `len` bytes (the callers' contract)
         let (r, n) = self.f().read_text(unsafe { std::slice::from_raw_parts_mut(out, len as usize) });
         (r as i64, n)
     }
     /// `Write(const unsigned long&)` (4 bytes)
-    pub fn write_ulong(self, v: c_ulong) -> i64 {
+    pub fn write_ulong(self, v: u32) -> i64 {
         self.f().write_i32(v as u32 as i32) as i64
     }
     /// `Write(const long&)` (4 bytes)
-    pub fn write_long(self, v: c_long) -> i64 {
+    pub fn write_long(self, v: i32) -> i64 {
         self.f().write_i32(v as i32) as i64
     }
     /// `Write(const unsigned short&)`
@@ -114,14 +114,14 @@ impl Pf {
         self.f().write_text(data).0 as i64
     }
     /// `Write(const char*, length, written)`: the result and the count written
-    pub fn write_chars_count(self, data: &[u8]) -> (i64, c_ulong) {
+    pub fn write_chars_count(self, data: &[u8]) -> (i64, u32) {
         let (r, n) = self.f().write_text(data);
         (r as i64, n)
     }
     /// `Open(access)`
     pub fn open(self, access: i64) -> i64 {
         // SAFETY: as `read_ulong`
-        unsafe { file_open(self.0 as *mut c_void, access as c_ulong) as i64 }
+        unsafe { file_open(self.0 as *mut c_void, access as u32) as i64 }
     }
     /// `Close()`
     pub fn close(self) -> i64 {
@@ -145,21 +145,21 @@ pub fn after_load(run: extern "C" fn(usize), data: usize) {
 /// `EEPTGeneric<unsigned long>` (ee/EEPersistentTemplates.h): the seed chunk.
 #[repr(C)]
 struct SeedChunk {
-    tag: c_long,
-    value: c_ulong,
+    tag: i32,
+    value: u32,
 }
 
 /// `EEPTRestorable<GE3DPoint>`: the camera chunk.
 #[repr(C)]
 struct CameraChunk {
-    tag: c_long,
+    tag: i32,
     value: Ge3DPoint,
 }
 
 /// `EEPChecksum` (EEPersistent, ESChecksum; player/tech round 13: a Rust allocation): the tag, the Rust set.
 #[repr(C)]
 struct ChecksumChunk {
-    tag: c_long,
+    tag: i32,
     rust: *mut ee_base::error::checksum::EeErrorChecksum,
 }
 
@@ -167,7 +167,7 @@ struct ChecksumChunk {
 /// tech round 13: a Rust allocation, the object made and deleted by its C++ class: Empire Earth.cpp's St cases).
 #[repr(C)]
 struct ObjectChunk {
-    tag: c_long,
+    tag: i32,
     object: *mut c_void,
     owned: bool,
 }
@@ -176,7 +176,7 @@ struct ObjectChunk {
 /// static_assert pins the offsets).
 #[repr(C)]
 struct WorldChunk {
-    tag: c_long,
+    tag: i32,
     scenario: P,
     fields: super::persist_world::EePWorldHelperFields,
 }
@@ -184,15 +184,14 @@ struct WorldChunk {
 /// The chunks Rust allocates (player/tech round 11: were C++ `new`s): the seed (`EEPTGeneric<unsigned long>`), the
 /// camera (`EEPTRestorable<GE3DPoint>`), the world (`EEPWorldHelper`; `from_world`: the game's, else empty) and the
 /// multiplayer (`EEPMultiplayerHelper`: its tag alone).
-pub fn new_seed(value: c_ulong) -> P {
-    Box::into_raw(Box::new(SeedChunk { tag: PS_TAG_SEED as c_long, value })) as P
+pub fn new_seed(value: u32) -> P {
+    Box::into_raw(Box::new(SeedChunk { tag: PS_TAG_SEED as i32, value })) as P
 }
 pub fn new_camera(value: Ge3DPoint) -> P {
-    Box::into_raw(Box::new(CameraChunk { tag: PS_TAG_CAMERA as c_long, value })) as P
+    Box::into_raw(Box::new(CameraChunk { tag: PS_TAG_CAMERA as i32, value })) as P
 }
 pub fn new_world(from_world: bool) -> P {
-    let p =
-        Box::into_raw(Box::new(WorldChunk { tag: PS_TAG_WORLD as c_long, scenario: 0, fields: Default::default() }));
+    let p = Box::into_raw(Box::new(WorldChunk { tag: PS_TAG_WORLD as i32, scenario: 0, fields: Default::default() }));
     if from_world {
         super::persist_world::ee_gamecpp_pwh_from_world(p.cast(), super::records::g_world() as *mut c_void);
     } else {
@@ -201,13 +200,13 @@ pub fn new_world(from_world: bool) -> P {
     p as P
 }
 pub fn new_multiplayer() -> P {
-    Box::into_raw(Box::new(PS_TAG_MULTIPLAYER as c_long)) as P
+    Box::into_raw(Box::new(PS_TAG_MULTIPLAYER as i32)) as P
 }
 
 /// `new EEPChecksum(verbose)`: an empty checksum chunk.
 pub fn new_checksum(verbose: bool) -> P {
     let rust = ee_base::error::checksum::ee_error_checksum_new(verbose);
-    Box::into_raw(Box::new(ChecksumChunk { tag: PS_TAG_CHECKSUM as c_long, rust })) as P
+    Box::into_raw(Box::new(ChecksumChunk { tag: PS_TAG_CHECKSUM as i32, rust })) as P
 }
 
 /// A checksum chunk's set (`static_cast<ESChecksum*>(chunk)->mRust`).
@@ -234,7 +233,7 @@ fn object_ops(tag: i64) -> Option<(O, O)> {
 
 /// `new EEPTPRestorable<T>(object, tag)`: a template chunk holding (and owning) `object`.
 pub fn new_object_chunk(tag: i64, object: P) -> P {
-    Box::into_raw(Box::new(ObjectChunk { tag: tag as c_long, object: object as *mut c_void, owned: true })) as P
+    Box::into_raw(Box::new(ObjectChunk { tag: tag as i32, object: object as *mut c_void, owned: true })) as P
 }
 
 /// `FSPersistentList::RegisterPersistent` of the prototypes Rust allocates (EERegisterPersistents' seed, camera, world
@@ -254,8 +253,8 @@ pub fn register_prototype(tag: i64) {
 }
 
 const _: () = assert!(
-    std::mem::offset_of!(SeedChunk, value) == size_of::<c_long>()
-        && std::mem::offset_of!(CameraChunk, value) == size_of::<c_long>()
+    std::mem::offset_of!(SeedChunk, value) == size_of::<i32>()
+        && std::mem::offset_of!(CameraChunk, value) == size_of::<i32>()
         && std::mem::offset_of!(ObjectChunk, object) == size_of::<usize>()
         && std::mem::offset_of!(ObjectChunk, owned) == 2 * size_of::<usize>()
         && std::mem::offset_of!(WorldChunk, scenario) == size_of::<usize>()
@@ -284,16 +283,16 @@ unsafe fn effects_rust(m: *mut c_void) -> *mut EeGfxEffectManager {
 ///
 /// # Safety
 /// `p` is NULL or a live `EEPersistent`.
-pub unsafe extern "C" fn ee_gamecpp_persistent_tag(p: *mut c_void) -> c_long {
+pub unsafe extern "C" fn ee_gamecpp_persistent_tag(p: *mut c_void) -> i32 {
     if p.is_null() {
         return 0;
     }
     // SAFETY: the function's contract
-    unsafe { *(p as *const c_long) }
+    unsafe { *(p as *const i32) }
 }
 
 /// A live (or NULL) saved-game persistent's tag.
-pub fn tag_of(p: P) -> c_long {
+pub fn tag_of(p: P) -> i32 {
     // SAFETY: the callers hold a live persistent (or none)
     unsafe { ee_gamecpp_persistent_tag(p as *mut c_void) }
 }
@@ -308,7 +307,7 @@ pub fn scenario_object(p: P) -> P {
 }
 
 /// A seed chunk's value (`EEPTGeneric<unsigned long>::mValue`).
-pub fn seed_value(p: P) -> c_ulong {
+pub fn seed_value(p: P) -> u32 {
     // SAFETY: a live seed chunk (the caller matched its tag)
     unsafe { (*(p as *const SeedChunk)).value }
 }
@@ -360,7 +359,7 @@ pub unsafe extern "C" fn ee_gamecpp_persistent_create_default(p: *mut c_void) ->
 ///
 /// # Safety
 /// `p` is a live seed chunk; `file` a live C++ `FSFile*`.
-unsafe fn seed_io(p: *mut c_void, file: *mut c_void, save: bool) -> c_long {
+unsafe fn seed_io(p: *mut c_void, file: *mut c_void, save: bool) -> i32 {
     // SAFETY: the function's contract
     let chunk = unsafe { &mut *(p as *mut SeedChunk) };
     let mut bytes = (chunk.value as u32).to_le_bytes();
@@ -369,13 +368,13 @@ unsafe fn seed_io(p: *mut c_void, file: *mut c_void, save: bool) -> c_long {
         f.write_chars_count(&bytes)
     } else {
         let (r, read) = f.read_chars(bytes.as_mut_ptr(), 4);
-        chunk.value = u32::from_le_bytes(bytes) as c_ulong;
+        chunk.value = u32::from_le_bytes(bytes) as u32;
         (r, read)
     };
     if r == PF_OK && n != 4 {
         0xe
     } else {
-        r as c_long
+        r as i32
     }
 }
 
@@ -383,7 +382,7 @@ unsafe fn seed_io(p: *mut c_void, file: *mut c_void, save: bool) -> c_long {
 ///
 /// # Safety
 /// `p` is NULL or a live `EEPersistent`; `file` a live C++ `FSFile*`.
-unsafe fn persistent_io(p: *mut c_void, major: c_ulong, minor: c_ulong, file: *mut c_void, save: bool) -> c_long {
+unsafe fn persistent_io(p: *mut c_void, major: u32, minor: u32, file: *mut c_void, save: bool) -> i32 {
     use super::fx_world::{ee_gamecpp_fw_load, ee_gamecpp_fw_save};
     use super::map_more::{ee_gamecpp_mx_load, ee_gamecpp_mx_save};
     use super::persist_parts::*;
@@ -426,7 +425,7 @@ unsafe fn persistent_io(p: *mut c_void, major: c_ulong, minor: c_ulong, file: *m
 ///
 /// # Safety
 /// As [`persistent_io`].
-pub unsafe fn ee_gamecpp_persistent_load(p: *mut c_void, major: c_ulong, minor: c_ulong, file: *mut c_void) -> c_long {
+pub unsafe fn ee_gamecpp_persistent_load(p: *mut c_void, major: u32, minor: u32, file: *mut c_void) -> i32 {
     // SAFETY: the function's contract
     unsafe { persistent_io(p, major, minor, file, false) }
 }
@@ -435,7 +434,7 @@ pub unsafe fn ee_gamecpp_persistent_load(p: *mut c_void, major: c_ulong, minor: 
 ///
 /// # Safety
 /// As [`persistent_io`].
-pub unsafe fn ee_gamecpp_persistent_save(p: *mut c_void, major: c_ulong, minor: c_ulong, file: *mut c_void) -> c_long {
+pub unsafe fn ee_gamecpp_persistent_save(p: *mut c_void, major: u32, minor: u32, file: *mut c_void) -> i32 {
     // SAFETY: the function's contract
     unsafe { persistent_io(p, major, minor, file, true) }
 }
@@ -467,7 +466,7 @@ pub unsafe extern "C" fn ee_gamecpp_persistent_delete(p: *mut c_void) {
             }
             PS_TAG_PLAYERS => super::persist_parts::delete_players(p as P),
             PS_TAG_WORLD => drop(Box::from_raw(p as *mut WorldChunk)),
-            PS_TAG_MULTIPLAYER => drop(Box::from_raw(p as *mut c_long)),
+            PS_TAG_MULTIPLAYER => drop(Box::from_raw(p as *mut i32)),
             PS_TAG_CALAMITIES => super::persist_parts::delete_calamities(p as P),
             _ => {}
         }
@@ -566,18 +565,18 @@ impl Drop for MemFile {
 ///
 /// # Safety
 /// `p` is a live persistent object prototype from `persistent.rs`.
-pub unsafe fn register_persistent(p: *mut c_void) -> c_long {
+pub unsafe fn register_persistent(p: *mut c_void) -> i32 {
     use ee_base::fs::cppobj::{ee_fs_cpp_register, ee_fs_persistent_register_object, EeFsCppCalls};
     use ee_base::fs::EeFsMemFile;
 
     unsafe extern "C" fn new_mem_file(state: *mut EeFsMemFile) -> *mut c_void {
         MemFile::from_state(state.cast(), true).into_raw() as *mut c_void
     }
-    unsafe extern "C" fn load(p: *mut c_void, ma: c_ulong, mi: c_ulong, d: *mut EeFsMemFile) -> c_long {
+    unsafe extern "C" fn load(p: *mut c_void, ma: u32, mi: u32, d: *mut EeFsMemFile) -> i32 {
         let mf = MemFile::from_state(d.cast(), false);
         ee_gamecpp_persistent_load(p, ma, mi, mf.0 as *mut c_void)
     }
-    unsafe extern "C" fn save(p: *mut c_void, ma: c_ulong, mi: c_ulong, d: *mut EeFsMemFile) -> c_long {
+    unsafe extern "C" fn save(p: *mut c_void, ma: u32, mi: u32, d: *mut EeFsMemFile) -> i32 {
         let mf = MemFile::from_state(d.cast(), false);
         ee_gamecpp_persistent_save(p, ma, mi, mf.0 as *mut c_void)
     }

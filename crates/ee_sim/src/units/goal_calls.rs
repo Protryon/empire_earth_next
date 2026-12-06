@@ -9,7 +9,6 @@
 use crate::units::goal_obj::{ee_units_goal_call, ee_units_goal_new, EeUnitsGoalBase};
 use crate::units::location::EeUnitsLocationGoal;
 use crate::units::rust_goal::{EeUnitsGoalIo, EE_UNITS_GOAL_NEW_LOCATION};
-use core::ffi::c_long;
 use ee_base::math::types::Ge3DPoint;
 
 /// The pointers of a `std::vector<T*>` (its first two words are its begin and end: the world layout's check).
@@ -161,8 +160,8 @@ pub unsafe fn ee_units_goal_field(op: i32, goal: *const EeUnitsGoalBase, index: 
 ///
 /// # Safety
 /// The pointer arguments are live (the caller's contract).
-pub unsafe fn ee_units_goal_set_path_attempts(op: i32, goal: *mut EeUnitsGoalBase, value: c_long) {
-    crate::units::goal_obj::goal_set_path_attempts(goal as usize as u64, value as i32);
+pub unsafe fn ee_units_goal_set_path_attempts(op: i32, goal: *mut EeUnitsGoalBase, value: i32) {
+    crate::units::goal_obj::goal_set_path_attempts(goal as usize as u64, value);
     // SAFETY: live writable goal
     unsafe {
         ee_units_goal_call(op, goal, value as i64 as u64, 0, core::ptr::null_mut());
@@ -177,26 +176,26 @@ pub unsafe fn ee_units_goal_set_path_attempts(op: i32, goal: *mut EeUnitsGoalBas
 pub unsafe fn ee_units_goal_calamity_type(
     op: i32,
     goal: *const EeUnitsGoalBase,
-    out_x: *mut c_long,
-    out_y: *mut c_long,
+    out_x: *mut i32,
+    out_y: *mut i32,
     out_target: *mut u64,
-) -> c_long {
+) -> i32 {
     let mut io = EeUnitsGoalIo::default();
     // SAFETY: live goal and out pointers
     let target = unsafe { ee_units_goal_call(op, goal, 0, 0, &mut io) } as u64;
     // SAFETY: as above
     unsafe {
         if let Some(x) = out_x.as_mut() {
-            *x = io.i[1] as c_long;
+            *x = io.i[1] as i32;
         }
         if let Some(y) = out_y.as_mut() {
-            *y = io.i[2] as c_long;
+            *y = io.i[2] as i32;
         }
         if let Some(t) = out_target.as_mut() {
             *t = target;
         }
     }
-    io.i[0] as c_long
+    io.i[0] as i32
 }
 
 /// `GetUnloadTransport(outX, outY)`: the operation's transport (its result), the tile from the block into the out
@@ -207,8 +206,8 @@ pub unsafe fn ee_units_goal_calamity_type(
 pub unsafe fn ee_units_goal_unload_transport(
     op: i32,
     goal: *const EeUnitsGoalBase,
-    out_x: *mut c_long,
-    out_y: *mut c_long,
+    out_x: *mut i32,
+    out_y: *mut i32,
 ) -> u64 {
     let mut io = EeUnitsGoalIo::default();
     // SAFETY: the caller's contract
@@ -216,10 +215,10 @@ pub unsafe fn ee_units_goal_unload_transport(
     // SAFETY: as above
     unsafe {
         if let Some(x) = out_x.as_mut() {
-            *x = io.i[0] as c_long;
+            *x = io.i[0] as i32;
         }
         if let Some(y) = out_y.as_mut() {
-            *y = io.i[1] as c_long;
+            *y = io.i[1] as i32;
         }
     }
     transport
@@ -307,8 +306,8 @@ pub unsafe fn ee_units_goal_explore_center(op: i32, goal: *const EeUnitsGoalBase
     let mut io = EeUnitsGoalIo::default();
     // SAFETY: live explore goal
     unsafe { ee_units_goal_call(op, goal, 0, 0, &mut io) };
-    point[0] = io.i[0] as c_long as f32 + 0.5;
-    point[1] = io.i[1] as c_long as f32 + 0.5;
+    point[0] = io.i[0] as i32 as f32 + 0.5;
+    point[1] = io.i[1] as i32 as f32 + 0.5;
 }
 
 /// The kind of a goal (0 for none).
@@ -406,7 +405,7 @@ pub fn ee_units_goal_create(kind: u8) -> *mut EeUnitsGoalBase {
 
 /// `EEUnitGoal::IsActive(out)` (+0x0c; units round 12, was ee/EEUnitGoal.h's body): the gather goal reports
 /// `kActionIdle` (5000) into `out` while not active; the answer is `mIsActive`.
-pub fn is_active(goal: &crate::units::goal_obj::GoalBaseSnapshot, out: &mut core::ffi::c_ulong) -> bool {
+pub fn is_active(goal: &crate::units::goal_obj::GoalBaseSnapshot, out: &mut u32) -> bool {
     if goal.kind == crate::units::gather::GOAL_GATHER && !goal.is_active {
         *out = 5000;
     }
@@ -414,7 +413,7 @@ pub fn is_active(goal: &crate::units::goal_obj::GoalBaseSnapshot, out: &mut core
 }
 
 /// `EEUnitGoal::IsActive(out)`.
-pub fn ee_units_goal_is_active(goal: *const EeUnitsGoalBase, out: &mut core::ffi::c_ulong) -> bool {
+pub fn ee_units_goal_is_active(goal: *const EeUnitsGoalBase, out: &mut u32) -> bool {
     let Some(base) = crate::units::goal_obj::goal_base(goal as usize as u64) else {
         return false;
     };

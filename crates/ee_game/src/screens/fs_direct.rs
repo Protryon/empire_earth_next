@@ -6,7 +6,7 @@
 //! delete are Rust-made (their file spec made and finished as `FSFileSpec`'s constructor and destructor do); the
 //! file specs the shims kept in scratch slots are made in place by [`make_spec`], as `FSFileSpec()`.
 
-use core::ffi::{c_char, c_long, c_void};
+use core::ffi::{c_char, c_void};
 
 use ee_base::fs::archive_obj::{self, EeFsArchiveObj};
 use ee_base::fs::cppfile;
@@ -429,7 +429,7 @@ pub(crate) fn cem_delete_file(t: EeScreensShimText) {
 /// `EEScratch<FSFileSpec>(kScratchCEMDelete).Delete() == kErrorOK`.
 pub(crate) fn cem_delete() -> bool {
     // SAFETY: the live scratch spec
-    unsafe { cppfile::file_delete(spec_slot(S::kScratchCEMDelete).cast()) == 0 as c_long }
+    unsafe { cppfile::file_delete(spec_slot(S::kScratchCEMDelete).cast()) == 0 as i32 }
 }
 
 pub(crate) fn cem_directory_volume() {

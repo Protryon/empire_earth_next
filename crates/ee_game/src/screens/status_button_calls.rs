@@ -6,8 +6,6 @@
 //! `DrawPolygons`, `DrawTextA`, `HotKeyUp`, `SetCommandButton`, `SetTechButton`, `SetLocation`, and
 //! `EEUIManager::Fn26FA55`/`Fn26FA6A` (the main group's refill).
 
-use core::ffi::c_long;
-
 use crate::screens::command_panel::{EE_SCREENS_BUTTON_ICON_NONE, EE_SCREENS_BUTTON_ICON_PRESSED};
 use crate::screens::game_cpp::{Cpp, EeScreensShimText};
 use crate::screens::status_button::*;
@@ -82,7 +80,7 @@ pub(crate) fn call(c: &mut impl Cpp, rec: usize, op: u32, a: i64, b: i64, _cc: i
         EE_SCREENS_SB_OP_BUTTON_UP => c.sbt_button_up(rec),
         EE_SCREENS_SB_OP_MOUSE_INSIDE => return c.sbt_mouse_inside(rec) as i64,
         EE_SCREENS_SB_OP_COUNT_TEXT => {
-            let text = format!("{}", a as c_long);
+            let text = format!("{}", a as i32);
             c.sbt_count_text(rec, EeScreensShimText::of(text.as_bytes()));
         }
         EE_SCREENS_SB_OP_NODE_CALAMITY => {

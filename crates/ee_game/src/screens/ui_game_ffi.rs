@@ -61,9 +61,9 @@ pub extern "C" fn ee_screens_ui_show_lag_status(player: u32, lagging: bool) {
     use ee_ui::managerobj::EeUiManagerCall;
     use ee_ui::obj::EeUiOp;
     use ui_game::LagStatus;
-    const FORM_MAIN_GAME: core::ffi::c_ulong = 11;
-    const FORM_LOBBY: core::ffi::c_ulong = 26;
-    const LAG_BUTTON: core::ffi::c_ulong = 0x111;
+    const FORM_MAIN_GAME: u32 = 11;
+    const FORM_LOBBY: u32 = 26;
+    const LAG_BUTTON: u32 = 0x111;
     const IDS_WAITING_FOR_PLAYERS: u32 = 30606;
     let m = direct::manager_of(core::ptr::null_mut());
     direct::manager_call(m, EeUiManagerCall::LockForCopy, 0, 0, 0);

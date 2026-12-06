@@ -10,7 +10,6 @@
 
 use std::collections::BTreeMap;
 use std::mem::offset_of;
-use std::os::raw::{c_long, c_ulong};
 
 /// Player `p`'s records in place (`p` an `EEPlayer*` address, as a [`crate::world::PlayerView`]'s handle), through
 /// its head ([`EePlayerHead`]): the Rust callers that write a player's plain members, or read them outside a view,
@@ -43,11 +42,11 @@ pub unsafe fn allied_with(p: u64, q: u64) -> bool {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsRtsPlayerFields {
     /// the next unit id's low 24 bits (saved)
-    pub mNextUniqueID: c_ulong,
+    pub mNextUniqueID: u32,
     /// the player's index (saved)
-    pub mPlayerID: c_ulong,
+    pub mPlayerID: u32,
     /// its units (saved)
-    pub mUnitCount: c_ulong,
+    pub mUnitCount: u32,
     /// the lobby slot (0xff none; not saved)
     pub mSlot: u8,
     /// sees the whole map (saved; cleared for 0.207 and older)
@@ -62,28 +61,28 @@ pub struct EeUnitsRtsPlayerFields {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsPlayerSaved {
     /// the scenario's player variables (zeroed together; saved)
-    pub mScenarioVariables: [c_ulong; 10],
+    pub mScenarioVariables: [u32; 10],
     /// non-zero: at war with that player (calamity targets; the store's diplomacy table)
-    pub mEnemies: [c_ulong; 17],
+    pub mEnemies: [u32; 17],
     /// the tributes given and received by resource (two rows of 5)
-    pub mTributes: [c_ulong; 10],
+    pub mTributes: [u32; 10],
     /// 0..3 (the chat form's radio buttons 3, 2, 4, 5)
-    pub mChatType: c_ulong,
-    pub mCombatState: c_ulong,
-    pub mGameResult: c_ulong,
-    pub mFreeUnitCounter: c_ulong,
-    pub mFreeUnitInterval: c_ulong,
+    pub mChatType: u32,
+    pub mCombatState: u32,
+    pub mGameResult: u32,
+    pub mFreeUnitCounter: u32,
+    pub mFreeUnitInterval: u32,
     /// indexed by a resource (2..6 used)
-    pub mResourceCaps: [c_long; 7],
-    pub mPopLimit: c_long,
-    pub mPopulationCount: c_long,
-    pub mEndOfGameCount: c_long,
+    pub mResourceCaps: [i32; 7],
+    pub mPopLimit: i32,
+    pub mPopulationCount: i32,
+    pub mEndOfGameCount: i32,
     /// written, never read back (a load reads and drops the word)
-    pub mNumCapitols: c_long,
+    pub mNumCapitols: i32,
     /// indexed by a resource 2..6 as `[resource - 2]`
-    pub mResourceTrade: [c_long; 5],
-    pub mInsuranceRefunds: [c_long; 5],
-    pub mNumVitalBuildings: c_long,
+    pub mResourceTrade: [i32; 5],
+    pub mInsuranceRefunds: [i32; 5],
+    pub mNumVitalBuildings: i32,
     pub mHighGroundBonus: f32,
     pub mHealTimer: f32,
     pub mSendChatMessage: [bool; 17],
@@ -97,12 +96,12 @@ pub struct EeUnitsPlayerSaved {
 /// The queued improvements: per unit type the running timer (`first`) and the improvements in order.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EeUnitsQueued {
-    pub map: BTreeMap<c_ulong, (f32, Vec<c_ulong>)>,
+    pub map: BTreeMap<u32, (f32, Vec<u32>)>,
 }
 
 impl EeUnitsQueued {
     /// `operator[]`: the entry, made (0, empty) if absent.
-    pub fn entry(&mut self, key: c_ulong) -> &mut (f32, Vec<c_ulong>) {
+    pub fn entry(&mut self, key: u32) -> &mut (f32, Vec<u32>) {
         self.map.entry(key).or_insert((0.0, Vec::new()))
     }
 }
@@ -111,24 +110,24 @@ impl EeUnitsQueued {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsPlayerFields {
     /// `kNoUnitClass` (0xffffffff): none; a unit class table index
-    pub mHackUnitClass: c_ulong,
+    pub mHackUnitClass: u32,
     pub mConversionFactor: f32,
     /// the tribute fee (0.4)
     pub mTributeFee: f32,
-    pub mMaxStartingCitizens: c_long,
+    pub mMaxStartingCitizens: i32,
     /// the damage taken from each player
-    pub mDamageFrom: [c_long; 17],
-    pub mNumAttacks: c_long,
-    pub mLastAcknowledgementTime: c_long,
-    pub mLastAcknowledgedGroup: c_long,
-    pub mHeroLimit: c_long,
-    pub mMiningLimit: c_long,
-    pub mLAF0: c_long,
-    pub mShareBonus: c_long,
-    pub mPopulationLimitBonus: c_long,
-    pub mNumHeroes: c_long,
-    pub mNumHeroesInProduction: c_long,
-    pub mNumTeleporters: c_long,
+    pub mDamageFrom: [i32; 17],
+    pub mNumAttacks: i32,
+    pub mLastAcknowledgementTime: i32,
+    pub mLastAcknowledgedGroup: i32,
+    pub mHeroLimit: i32,
+    pub mMiningLimit: i32,
+    pub mLAF0: i32,
+    pub mShareBonus: i32,
+    pub mPopulationLimitBonus: i32,
+    pub mNumHeroes: i32,
+    pub mNumHeroesInProduction: i32,
+    pub mNumTeleporters: i32,
     pub mAreaConversion: bool,
     pub mBB42: bool,
     pub mBB44: bool,
@@ -183,6 +182,6 @@ impl Default for EeUnitsPlayerFields {
 /// they grant, in the order granted (`mWonderPowers`: a power once per wonder type that grants it).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EeUnitsPlayerWonders {
-    pub counts: BTreeMap<c_long, c_long>,
-    pub powers: Vec<c_long>,
+    pub counts: BTreeMap<i32, i32>,
+    pub powers: Vec<i32>,
 }

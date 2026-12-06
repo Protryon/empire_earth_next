@@ -6,13 +6,11 @@
 
 #![allow(non_snake_case)]
 
-use std::os::raw::c_long;
-
 /// `EEActiveGroup`'s plain members (ee/EEPlayer.h), in the class's order.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsActiveGroupFields {
     /// the command's action (`kActionIdle` 5000 when made; the messages store a goal id)
-    pub mAction: c_long,
+    pub mAction: i32,
     /// per stat (the units' max velocity, acceleration, max angular velocity, angular acceleration) the mean, the
     /// maximum and the minimum
     pub mSpeed: f32,

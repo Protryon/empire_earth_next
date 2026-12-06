@@ -57,7 +57,7 @@ unsafe extern "C" fn host(op: EeOfFileOp, obj: *mut c_void, a: isize, b: isize) 
                 if with(|w| w.faults.get(&n) == Some(&2)) {
                     return 4;
                 }
-                *(a as *mut c_ulong) = with(|w| w.files[&n].len()) as c_ulong;
+                *(a as *mut u32) = with(|w| w.files[&n].len()) as u32;
                 0
             }
             EeOfFileOp::FileRead => {
@@ -101,7 +101,7 @@ fn take_log() -> Vec<String> {
     with(|w| std::mem::take(&mut w.log))
 }
 
-fn texture(name: &str) -> (c_long, *mut PngTexture) {
+fn texture(name: &str) -> (i32, *mut PngTexture) {
     let mut out = std::ptr::null_mut();
     let c = std::ffi::CString::new(name).unwrap();
     // SAFETY: the test host serves the path
@@ -109,7 +109,7 @@ fn texture(name: &str) -> (c_long, *mut PngTexture) {
     (r, out)
 }
 
-fn model(name: &str, shared: &[EeGeSharedFrame]) -> (c_long, *mut CemModel) {
+fn model(name: &str, shared: &[EeGeSharedFrame]) -> (i32, *mut CemModel) {
     let mut out = std::ptr::null_mut();
     let c = std::ffi::CString::new(name).unwrap();
     // SAFETY: as above

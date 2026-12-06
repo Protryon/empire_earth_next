@@ -114,12 +114,11 @@ pub(crate) fn manager_editor_brush_group() -> *const crate::screens::editor_sepl
 /// `UIF4`'s order.
 #[cfg(not(test))]
 pub(crate) fn editor_slot(form: *mut c_void, slot: ee_ui::formobj::EeUiFormSlot, f: *mut f32) -> Option<isize> {
-    use core::ffi::c_long;
     use ee_ui::formobj::EeUiFormSlot as S;
     let o = editors().get(&(form as usize)).copied()? as *mut EeScreensSeForm;
     let call = |what: u32, r: *const f32| {
         // SAFETY: the live form's object
-        unsafe { ee_screens_sefm_call(o, what, 0, core::ptr::null_mut(), r) as c_long as isize }
+        unsafe { ee_screens_sefm_call(o, what, 0, core::ptr::null_mut(), r) as i32 as isize }
     };
     Some(match slot {
         S::UpdateKeyboard => call(EE_SCREENS_SEFM_UPDATE_KEYBOARD_WHOLE, core::ptr::null()),

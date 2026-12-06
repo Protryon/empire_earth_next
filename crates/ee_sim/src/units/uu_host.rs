@@ -5,7 +5,7 @@
 #![cfg(not(test))]
 
 use crate::units::uu_world_ops;
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::c_void;
 
 use ee_base::math::types::GeTransformation;
 
@@ -68,8 +68,8 @@ pub(crate) unsafe fn ee_units_uu_host_mesh_z(map: u64, x: i32, y: i32) -> f32 {
     f32::from_bits((crate::host::game().ee_units_map_mesh_q)(
         map,
         crate::units::host_fwd::MAP_Q_Z_BITS,
-        x as c_ulong,
-        y as c_ulong,
+        x as u32,
+        y as u32,
     ) as u32)
 }
 
@@ -176,10 +176,11 @@ impl UuHost for Game {
         .unwrap_or_default();
     }
     fn is_edge_tile(&mut self, x: i32, y: i32) -> bool {
-        crate::units::host_fwd::is_edge_tile(x as c_long, y as c_long)
+        crate::units::host_fwd::is_edge_tile(x as i32, y as i32)
     }
+    #[allow(clippy::unnecessary_cast)]
     fn raised_corners(&mut self, map: u64, x: i32, y: i32) -> i32 {
-        (crate::host::game().ee_gamecpp_map_raised_corners)(map as usize as *mut c_void, x as c_ulong, y as c_ulong)
+        (crate::host::game().ee_gamecpp_map_raised_corners)(map as usize as *mut c_void, x as u32, y as u32) as i32
     }
     fn mesh_z(&mut self, map: u64, x: i32, y: i32) -> f32 {
         // SAFETY: as map_tile
@@ -293,14 +294,14 @@ impl UuHost for Game {
         unsafe { crate::astar::cm_io::continent(continent).id }
     }
     fn are_connected(&mut self, a: u64, b: u64, flags: i32) -> bool {
-        crate::astar::cm_queries::are_connected(a, b, flags as c_long)
+        crate::astar::cm_queries::are_connected(a, b, flags as i32)
     }
     fn are_connected_for_unit(&mut self, unit: u64, a: u64, b: u64) -> bool {
         // SAFETY: as are_connected; a live unit
         unsafe { crate::astar::cm_unit::connected_for_unit(unit, a, b) }
     }
     fn continent_tile_flag(&mut self, x: i32, y: i32) -> i32 {
-        crate::astar::world_view::ee_astar_tile_flag(x as c_long, y as c_long) as i32
+        crate::astar::world_view::ee_astar_tile_flag(x as i32, y as i32) as i32
     }
     fn continent_link(&mut self, row: u16, column: u16) -> bool {
         cm_lookup::adjacent(row, column)
@@ -350,7 +351,7 @@ impl UuHost for Game {
     }
     fn unit_set_contains(&mut self, unit_type: u32, set: i32) -> bool {
         // SAFETY: a C++ read of the unit set manager (the type in the player's place)
-        crate::app::unit_sets::ee_unit_sets_contains(set as std::ffi::c_ulong as usize, unit_type as c_long as u32)
+        crate::app::unit_sets::ee_unit_sets_contains(set as u32 as usize, unit_type as i32 as u32)
     }
     fn player_units(&mut self, index: i32) -> Vec<u64> {
         read(|t| {
@@ -381,7 +382,7 @@ impl UuHost for Game {
     }
     fn random_long(&mut self, min: i32, max: i32) -> i32 {
         // SAFETY: the physics' generator
-        crate::units::uc_view::physics_random_range(min as c_long, max as c_long) as i32
+        crate::units::uc_view::physics_random_range(min as i32, max as i32) as i32
     }
     fn random_float(&mut self, min: f32, max: f32) -> f32 {
         // SAFETY: the physics' generator
@@ -397,7 +398,7 @@ impl UuHost for Game {
             crate::units::cu_body::game::ee_units_cu_body(
                 crate::units::cu_body::EE_UNITS_CU_DO_SET_ANIMATION,
                 complex as usize as *mut c_void,
-                animation as c_long as i64,
+                animation as i32 as i64,
                 -1,
                 0,
             );
@@ -411,8 +412,8 @@ impl UuHost for Game {
         {
             (crate::host::game().ee_gamecpp_map_tile_flat)(
                 crate::units::host_fwd::world_map() as usize as *mut c_void,
-                x as c_ulong,
-                y as c_ulong,
+                x as u32,
+                y as u32,
             )
         }
     }
@@ -450,7 +451,7 @@ impl UuHost for Game {
     }
     fn are_connected_by_id(&mut self, a: u16, b: u16, flags: i32) -> bool {
         let (second, first) = (cm_lookup::continent_by_id(b), cm_lookup::continent_by_id(a));
-        crate::astar::cm_queries::are_connected(first, second, flags as c_long)
+        crate::astar::cm_queries::are_connected(first, second, flags as i32)
     }
     fn regions_size(&mut self) -> i32 {
         with_regions(|r| r.size()).unwrap_or(0)
@@ -487,27 +488,27 @@ impl UuHost for Game {
         (io[0], io[1])
     }
     fn mesh_tile_is(&mut self, which: i32, x: u32, y: u32) -> bool {
-        (crate::host::game().ee_units_map_mesh_q)(0, fwd_q(which), x as c_ulong, y as c_ulong) != 0
+        (crate::host::game().ee_units_map_mesh_q)(0, fwd_q(which), x as u32, y as u32) != 0
     }
     fn shore_tile(&mut self, x: i32, y: i32) -> bool {
         crate::astar::world_view::cm()
-            .is_some_and(|r| r.tables().is_shore(crate::astar::hull::EeHullPoint { x: x as c_long, y: y as c_long }))
+            .is_some_and(|r| r.tables().is_shore(crate::astar::hull::EeHullPoint { x: x as i32, y: y as i32 }))
     }
     fn continent_of(&mut self, x: i32, y: i32, kind: i32) -> u16 {
-        crate::astar::world_view::cm().map_or(0, |r| r.region_id(x as c_long, y as c_long, kind as c_long))
+        crate::astar::world_view::cm().map_or(0, |r| r.region_id(x as i32, y as i32, kind as i32))
     }
     fn footprint_continent(&mut self, complex: u64, kind: i32) -> u16 {
-        crate::astar::cm_unit::footprint_region(complex, kind as c_long)
+        crate::astar::cm_unit::footprint_region(complex, kind as i32)
     }
     fn in_same_area(&mut self, tiles: &[Tile], kind: i32) -> bool {
         let pts: Vec<crate::astar::hull::EeHullPoint> =
-            tiles.iter().map(|t| crate::astar::hull::EeHullPoint { x: t[0] as c_long, y: t[1] as c_long }).collect();
+            tiles.iter().map(|t| crate::astar::hull::EeHullPoint { x: t[0] as i32, y: t[1] as i32 }).collect();
         let Some(r) = crate::astar::world_view::cm() else { return false };
-        crate::astar::cm_queries::in_same_area(r, &pts, kind as c_long)
+        crate::astar::cm_queries::in_same_area(r, &pts, kind as i32)
     }
     fn has_shore_tile(&mut self, tiles: &[Tile]) -> bool {
         let pts: Vec<crate::astar::hull::EeHullPoint> =
-            tiles.iter().map(|t| crate::astar::hull::EeHullPoint { x: t[0] as c_long, y: t[1] as c_long }).collect();
+            tiles.iter().map(|t| crate::astar::hull::EeHullPoint { x: t[0] as i32, y: t[1] as i32 }).collect();
         let Some(r) = crate::astar::world_view::cm() else { return false };
         crate::astar::cm_queries::has_shore_tile(r, &pts)
     }
@@ -528,18 +529,17 @@ impl UuHost for Game {
 /// `gContinentManager.CanGetTo(unit, x, y)` (the AI lane's C++: landing.rs).
 pub(crate) fn can_get_to(unit: u64, x: i32, y: i32) -> bool {
     // SAFETY: a live unit
-    unsafe { crate::astar::cm_unit::can_get_to_unit(unit, x as c_long, y as c_long) }
+    unsafe { crate::astar::cm_unit::can_get_to_unit(unit, x as i32, y as i32) }
 }
 
 /// The continent manager's inline lookups (ee/EEAIContinentManager.h) over its record.
 mod cm_lookup {
     use crate::astar::cm::EeAStarCmTable;
     use crate::astar::world_view::cm;
-    use std::ffi::c_long;
 
     /// `GetContinentID(x, y)`: 0 off the map
     pub fn continent_id(x: i32, y: i32) -> u16 {
-        cm().map_or(0, |r| r.continent_id_at(x as c_long, y as c_long))
+        cm().map_or(0, |r| r.continent_id_at(x as i32, y as i32))
     }
     /// `GetContinentByID(id)` (0: none)
     pub fn continent_by_id(id: u16) -> u64 {
@@ -802,8 +802,8 @@ pub(crate) fn surrounding_tiles_of(class: u64, unit: u64, corners: i32) -> Vec<T
 
 /// Tiles as `U2DPoint<long>` holds them (`long` pairs: 32 bits each on Windows, 64 elsewhere).
 #[allow(clippy::unnecessary_cast)]
-fn long_pairs(tiles: &[Tile]) -> Vec<[c_long; 2]> {
-    tiles.iter().map(|t| [t[0] as c_long, t[1] as c_long]).collect()
+fn long_pairs(tiles: &[Tile]) -> Vec<[i32; 2]> {
+    tiles.iter().map(|t| [t[0] as i32, t[1] as i32]).collect()
 }
 
 /// A `std::vector<U2DPoint<long> >`'s tiles, read in place: a vector's first two words are its begin and end
@@ -815,7 +815,7 @@ fn long_pairs(tiles: &[Tile]) -> Vec<[c_long; 2]> {
 pub unsafe fn tiles_of(v: *const c_void) -> Vec<Tile> {
     // SAFETY: the caller's contract; [begin, end) holds the vector's tiles
     unsafe {
-        let words = v as *const *const [c_long; 2];
+        let words = v as *const *const [i32; 2];
         let (begin, end) = (*words, *words.add(1));
         if begin.is_null() {
             return Vec::new();

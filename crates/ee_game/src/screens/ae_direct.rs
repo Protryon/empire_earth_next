@@ -8,7 +8,7 @@
 //! operations (`gamecpp::h`), the units through ee_sim's views.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use core::ffi::{c_long, c_ulong, c_void};
+use core::ffi::c_void;
 use std::sync::Mutex;
 
 use ee_sim::tech::area_effect::{
@@ -27,7 +27,7 @@ use crate::screens::game_cpp::{EeScreensShimLongOut, EeScreensShimOut, EeScreens
 // ---- the objects
 
 /// The reference count of an effect or a template (both heads start with it).
-fn count<'a>(object: usize) -> &'a mut c_ulong {
+fn count<'a>(object: usize) -> &'a mut u32 {
     // SAFETY: a live Rust-made effect or template (its head's first record)
     unsafe { &mut (*(object as *mut EeAreaEffectCount)).mReferenceCount }
 }
@@ -305,8 +305,8 @@ fn with_unit<R>(handle: usize, default: R, f: impl FnOnce(&UnitView<'_>) -> R) -
 /// `t->IsRepairable()`: alive, below its maximum hit points, built.
 pub(crate) fn aeh_repairable(t: usize) -> bool {
     with_unit(t, false, |u| {
-        let hp = u.hit_points() as c_long;
-        let max = u.stats().map_or(0, |s| s.max_hit_points() as c_long);
+        let hp = u.hit_points() as i32;
+        let max = u.stats().map_or(0, |s| s.max_hit_points() as i32);
         hp > 0 && hp < max && u.is_built()
     })
 }
@@ -333,14 +333,7 @@ pub(crate) fn aeh_minimap_hide(t: usize) {
     let (x, y) = with_unit(t, (0, 0), |u| u.tile_xy());
     // SAFETY: the global's value (the minimap the game made)
     let mm = unsafe { crate::gamecpp::globals::gMiniMap };
-    crate::gamecpp::minimap::ee_gamecpp_minimap_move_unit(
-        mm,
-        t as *mut c_void,
-        -10000,
-        -10000,
-        x as c_long,
-        y as c_long,
-    );
+    crate::gamecpp::minimap::ee_gamecpp_minimap_move_unit(mm, t as *mut c_void, -10000, -10000, x as i32, y as i32);
 }
 
 pub(crate) fn aeh_allied(player: usize, other: usize) -> bool {
@@ -376,7 +369,7 @@ pub(crate) fn ae_create_unit_effect(unit: usize, effect: usize) {
 }
 
 pub(crate) fn aes_world_unit(id: u64) -> usize {
-    crate::gamecpp::gameops_direct::world_unit(0, &[id as c_ulong as i64], &[]) as usize
+    crate::gamecpp::gameops_direct::world_unit(0, &[id as u32 as i64], &[]) as usize
 }
 
 /// The pass's units (`EEForEachPlayersUnit` with the pass's functor): each player's units in order, each one's
@@ -431,7 +424,7 @@ pub(crate) fn aem_remove_affecting(unit: usize) {
 /// `unit->UpdateAreaEffects((unsigned long)elapsed)`: its own effects moved to its 2D location and recounted.
 pub(crate) fn aem_update_area_effects(unit: usize, elapsed: f32) {
     let at = with_unit(unit, [0.0f32; 3], |u| u.location());
-    let value = (elapsed as c_ulong) as f32;
+    let value = (elapsed as u32) as f32;
     crate::screens::area_effect_lists::move_and_update(&mut Ffi, own(unit), at[0], at[1], value);
 }
 
@@ -479,7 +472,7 @@ pub(crate) fn aem_collect_alive() {
     let (rect, mut units) = scratch(|s| (s.aem, core::mem::take(&mut s.aem_units)));
     ee_sim::units::uu_ffi::collect_units(
         (rect[0], rect[1], rect[2], rect[3]),
-        |u| with_unit(u as usize, false, |v| v.hit_points() as c_long > 0),
+        |u| with_unit(u as usize, false, |v| v.hit_points() as i32 > 0),
         &mut units,
     );
     scratch(|s| s.aem_units = units);
@@ -543,10 +536,10 @@ fn morale_building(unit: u64, player: u64, place: impl FnOnce(i64, i64, i64) -> 
     with_unit(unit as usize, false, |u| {
         let Some(class) = u.class() else { return false };
         let mine = u.player().map_or(0, |p| p.handle()) == player;
-        let kind = class.unit_type() as c_ulong as c_long;
-        let morale = ee_sim::tech::civ::rules().combat.morale_buildings.iter().any(|&b| b as c_long == kind);
+        let kind = class.unit_type() as u32 as i32;
+        let morale = ee_sim::tech::civ::rules().combat.morale_buildings.iter().any(|&b| b as i32 == kind);
         let (x, y) = u.tile_xy();
-        mine && morale && u.hit_points() as c_long > 0 && u.is_built() && place(x, y, class.tile_size())
+        mine && morale && u.hit_points() as i32 > 0 && u.is_built() && place(x, y, class.tile_size())
     })
 }
 
@@ -572,8 +565,8 @@ pub(crate) fn aeh_count_in_range(effect: usize, x: i32, y: i32, range: f32) -> i
         (rect[0], rect[1], rect[2], rect[3]),
         |u| {
             morale_building(u, player, |ux, uy, _| {
-                let dx = (x as c_long).wrapping_sub(ux as c_long);
-                let dy = (y as c_long).wrapping_sub(uy as c_long);
+                let dx = (x as i32).wrapping_sub(ux as i32);
+                let dy = (y as i32).wrapping_sub(uy as i32);
                 (dx.wrapping_mul(dx) as f32) + (dy.wrapping_mul(dy) as f32) <= range
             })
         },
@@ -607,7 +600,7 @@ pub(crate) fn ael_effect_unload(effect: usize) {
 
 /// `EEMedia::Get(id)` (NULL past the table).
 pub(crate) fn ae_media_get(id: i32) -> usize {
-    crate::preload_media::media_get(id as c_ulong as u64)
+    crate::preload_media::media_get(id as u32 as u64)
 }
 
 pub(crate) fn ael_media_load(media: usize) {
@@ -648,7 +641,7 @@ pub(crate) fn aes_data_clear() {
 /// The next record's bytes from the file -> the read's result.
 pub(crate) fn aes_data_read(file: usize) -> i32 {
     data(|d| {
-        let size = core::mem::size_of::<EeAreaEffectData>() as c_ulong;
+        let size = core::mem::size_of::<EeAreaEffectData>() as u32;
         crate::gamecpp::persistent::Pf(file).read_chars(d as *mut EeAreaEffectData as *mut u8, size).0 as i32
     })
 }
@@ -681,7 +674,7 @@ pub(crate) fn aes_template_error() {
 }
 
 pub(crate) fn aes_debug_lost(count: u64) {
-    debug_out(&format!("EEAEManager: {} saved area effects are not the loaded ones\n", count as c_ulong));
+    debug_out(&format!("EEAEManager: {} saved area effects are not the loaded ones\n", count as u32));
 }
 
 /// The loaded game's fix-up at its first tick (`EEAfterLoad`): the state put back, then freed.
@@ -705,7 +698,7 @@ pub(crate) fn aec_media_count() -> u64 {
 }
 
 pub(crate) fn aec_media_at(index: u64) -> usize {
-    crate::preload_media::media_get(index as c_ulong as u64)
+    crate::preload_media::media_get(index as u32 as u64)
 }
 
 /// `EEMedia::Get(index)` for the scenario events' media effect (ee_sim scenario event_native.rs: was EEAEManager.cpp's

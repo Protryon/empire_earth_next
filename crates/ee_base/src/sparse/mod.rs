@@ -3,6 +3,8 @@
 //! this module's header, rust/base/sparse.h, which names nothing else (the AI's areas, path sub sectors and the
 //! explore goal hold their tiles in one; the AI's A* searches, ee_sim::astar, re-export it).
 
+#![deny(unsafe_op_in_unsafe_fn)]
+
 pub mod set;
 
 use set::{PointList, SparseArray};

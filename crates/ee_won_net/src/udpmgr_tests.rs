@@ -50,8 +50,8 @@ unsafe extern "C" fn ref_add(x: *mut c_void) {
 unsafe extern "C" fn ref_release(x: *mut c_void) {
     p(x).refs.fetch_sub(1, SeqCst);
 }
-unsafe extern "C" fn op_status(x: *mut c_void) -> c_long {
-    *p(x).status.lock().unwrap() as c_long
+unsafe extern "C" fn op_status(x: *mut c_void) -> i32 {
+    *p(x).status.lock().unwrap() as i32
 }
 unsafe extern "C" fn op_completion(x: *mut c_void) -> *mut c_void {
     *p(x).completion.lock().unwrap() as *mut c_void
@@ -59,7 +59,7 @@ unsafe extern "C" fn op_completion(x: *mut c_void) -> *mut c_void {
 unsafe extern "C" fn op_set_completion(x: *mut c_void, c: *mut c_void) {
     *p(x).completion.lock().unwrap() = c as usize;
 }
-unsafe extern "C" fn op_run_async(x: *mut c_void, t: c_long) {
+unsafe extern "C" fn op_run_async(x: *mut c_void, t: i32) {
     log(format!("{} run {t}", p(x).name));
     *p(x).status.lock().unwrap() = WS_PENDING;
 }
@@ -67,7 +67,7 @@ unsafe extern "C" fn op_kill(x: *mut c_void) {
     log(format!("{} kill", p(x).name));
     *p(x).status.lock().unwrap() = WS_KILLED;
 }
-fn done(x: *mut c_void, s: c_long, how: &str) {
+fn done(x: *mut c_void, s: i32, how: &str) {
     let c = *p(x).completion.lock().unwrap();
     let m = *p(x).msg.lock().unwrap();
     log(format!(
@@ -79,10 +79,10 @@ fn done(x: *mut c_void, s: c_long, how: &str) {
     ));
     *p(x).status.lock().unwrap() = s as Status;
 }
-unsafe extern "C" fn op_finish(x: *mut c_void, s: c_long) {
+unsafe extern "C" fn op_finish(x: *mut c_void, s: i32) {
     done(x, s, "finish");
 }
-unsafe extern "C" fn op_force_finish(x: *mut c_void, s: c_long) {
+unsafe extern "C" fn op_force_finish(x: *mut c_void, s: i32) {
     done(x, s, "force");
 }
 unsafe extern "C" fn op_time_left(_x: *mut c_void) -> u32 {
@@ -97,14 +97,14 @@ unsafe extern "C" fn recv_set_address(x: *mut c_void, a: *const EeWonIpAddr) {
 unsafe extern "C" fn recv_set_msg(x: *mut c_void, b: *mut c_void) {
     *p(x).msg.lock().unwrap() = b as usize;
 }
-unsafe extern "C" fn recv_check(x: *mut c_void, d: *const u8, n: usize, threw: *mut bool) -> c_long {
+unsafe extern "C" fn recv_check(x: *mut c_void, d: *const u8, n: usize, threw: *mut bool) -> i32 {
     let first = if n == 0 { 0 } else { unsafe { *d } };
     log(format!("{} checks {}", p(x).name, first as char));
     if first == b'X' {
         unsafe { *threw = true };
         return 0;
     }
-    p(x).accept.iter().find(|e| e.0 == first).map_or(WS_NONE, |e| e.1) as c_long
+    p(x).accept.iter().find(|e| e.0 == first).map_or(WS_NONE, |e| e.1) as i32
 }
 static NEW_OPS: AtomicI32 = AtomicI32::new(0);
 unsafe extern "C" fn new_recv_op(a: *const EeWonIpAddr) -> *mut c_void {
@@ -126,7 +126,7 @@ unsafe extern "C" fn socket_kill(_x: *mut c_void) {
 unsafe extern "C" fn socket_set_broadcast(_x: *mut c_void, on: bool) {
     log(format!("broadcast {on}"));
 }
-unsafe extern "C" fn socket_bind(_x: *mut c_void, port: i32) -> c_long {
+unsafe extern "C" fn socket_bind(_x: *mut c_void, port: i32) -> i32 {
     log(format!("bind {port}"));
     if port == 1 {
         10048

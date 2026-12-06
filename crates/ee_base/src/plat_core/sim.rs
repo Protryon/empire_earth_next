@@ -1,8 +1,10 @@
 //! The headless simulation's switches (`platform/PlatSim.h`): plain C variables the game reads and writes, and
 //! `PlatDebugOutput`'s handler. TEST ONLY; all off in EE-AOC.exe.
 
+#![deny(unsafe_op_in_unsafe_fn)]
+
 use std::cell::UnsafeCell;
-use std::ffi::{c_char, c_int, c_long};
+use std::ffi::{c_char, c_int};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// `PlatDebugHandler`: NULL is the default.
@@ -42,7 +44,7 @@ pub static gPlatSimSeed: CVar<u32> = CVar::new(0);
 pub static gPlatSimNoHumanDefeat: CVar<c_int> = CVar::new(0);
 #[no_mangle]
 pub static gPlatSimPortOffset: CVar<c_int> = CVar::new(0);
-pub static gPlatSimNoHumanDefeatHits: CVar<c_long> = CVar::new(0);
+pub static gPlatSimNoHumanDefeatHits: CVar<i32> = CVar::new(0);
 
 /// The display EE-SIM's game sees (logical size and pixels): the one the simulation goldens were made with (the
 /// harness machine's desktop until 2026-11-27, 1728x1084 at 96 DPI: a windowed game of 1382x866 in a 1382x867
@@ -63,11 +65,8 @@ pub fn PlatDebugSetHandler(handler: PlatDebugHandler) {
 }
 
 pub fn PlatDebugGetHandler() -> PlatDebugHandler {
-    match DEBUG_HANDLER.load(Ordering::SeqCst) {
-        0 => None,
-        // SAFETY: only `PlatDebugSetHandler` stores here, and only such a function pointer.
-        f => Some(unsafe { std::mem::transmute::<usize, unsafe extern "C" fn(*const c_char)>(f) }),
-    }
+    // SAFETY: only `PlatDebugSetHandler` stores here, and only 0 or a valid `PlatDebugHandler` function pointer.
+    unsafe { std::mem::transmute::<usize, PlatDebugHandler>(DEBUG_HANDLER.load(Ordering::SeqCst)) }
 }
 
 #[cfg(test)]
@@ -86,7 +85,7 @@ mod tests {
         assert!(gPlatSimAfterTick.get().is_none());
         assert_eq!(gPlatSimSeed.get(), 0);
         assert_eq!(gPlatSimNoHumanDefeatHits.get(), 0);
-        assert_eq!(size_of::<CVar<c_long>>(), size_of::<c_long>());
+        assert_eq!(size_of::<CVar<i32>>(), size_of::<i32>());
         assert_eq!(align_of::<CVar<c_int>>(), align_of::<c_int>());
         assert_eq!(size_of::<CVar<Option<unsafe extern "C" fn()>>>(), size_of::<usize>());
     }

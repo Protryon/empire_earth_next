@@ -3,7 +3,7 @@
 //! them (ee/EEUnitClassKinds.h `EEUCNote` until this round): the inputs, the body's call, the outputs. The note
 //! builder is ucbd_note.rs's [`Note`]; the world it reads is the views ([`W`]).
 
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 
 use crate::units::ucbd_note::{Note, NoteWorld, UcbdGame};
 use crate::world::{ClassView, UnitView, WorldRead};
@@ -94,7 +94,7 @@ fn uck(what: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: f32) -> i64 
 }
 
 #[allow(clippy::unnecessary_cast)] // c_long is 64 bits off Windows
-fn tile_of(p: *const [c_long; 2]) -> [i32; 2] {
+fn tile_of(p: *const [i32; 2]) -> [i32; 2] {
     // SAFETY: the caller's live tile
     let t = unsafe { *p };
     [t[0] as i32, t[1] as i32]
@@ -156,8 +156,8 @@ pub unsafe fn ee_units_ucn_rendezvous_tiles(
     class: u64,
     units: u64,
     transport: u64,
-    out_transport: *mut [c_long; 2],
-    out_unit: *mut [c_long; 2],
+    out_transport: *mut [i32; 2],
+    out_unit: *mut [i32; 2],
 ) {
     let mut n = note(4);
     n.c(&mut W, class).us(&mut W, units).u(&mut W, transport);
@@ -176,10 +176,10 @@ pub unsafe fn ee_units_ucn_rendezvous_tiles(
 pub unsafe fn ee_units_ucn_unload_tiles(
     class: u64,
     transport: u64,
-    destination: *const [c_long; 2],
-    out_unload: *mut [c_long; 2],
-    out_first: *mut [c_long; 2],
-    out_tile: *mut [c_long; 2],
+    destination: *const [i32; 2],
+    out_unload: *mut [i32; 2],
+    out_first: *mut [i32; 2],
+    out_tile: *mut [i32; 2],
 ) {
     let mut n = note(5);
     n.c(&mut W, class).u(&mut W, transport).t(tile_of(destination));
@@ -419,9 +419,9 @@ pub unsafe fn ee_units_ucn_can_unload_near(
     class: u64,
     transport: u64,
     cargo: u64,
-    unload: *const [c_long; 2],
-    first: *const [c_long; 2],
-    destination: *const [c_long; 2],
+    unload: *const [i32; 2],
+    first: *const [i32; 2],
+    destination: *const [i32; 2],
 ) -> bool {
     let mut n = note(9);
     n.c(&mut W, class)
@@ -644,7 +644,7 @@ fn rest(what: i32, class: u64, a: u64) -> u64 {
 
 /// `EETurnGatePart(transformation, direction, index)` (note 24): the piece's animation; a turning piece faces its
 /// yaw (`SetOrientationYPR(yaw, 0, 0)`).
-pub fn turn_gate_part(t: &mut ee_base::math::types::GeTransformation, direction: i32, index: i32) -> c_long {
+pub fn turn_gate_part(t: &mut ee_base::math::types::GeTransformation, direction: i32, index: i32) -> i32 {
     let mut n = note(24);
     n.i(i64::from(direction)).i(i64::from(index));
     let (action, turn) = crate::units::cls_building::gate_part_turn(direction, index);
@@ -653,12 +653,12 @@ pub fn turn_gate_part(t: &mut ee_base::math::types::GeTransformation, direction:
     }
     n.i(i64::from(action)).f(t.yaw());
     done(n);
-    c_long::from(action)
+    i32::from(action)
 }
 
 /// `EEUnitClass::GetPart(gate, index)` (note 29): piece 0..4 of a gate along its linked chain (2 the gate itself, 4
 /// the last linked, 0 the one before it, 3 and 1 the fourth and second parts; 0 for another index).
-pub fn ee_units_ucn_gate_part(class: u64, gate: u64, index: c_long) -> u64 {
+pub fn ee_units_ucn_gate_part(class: u64, gate: u64, index: i32) -> u64 {
     use crate::units::uc_rest as r;
     let mut n = note(29);
     n.c(&mut W, class).u(&mut W, gate).i(i64::from(index));

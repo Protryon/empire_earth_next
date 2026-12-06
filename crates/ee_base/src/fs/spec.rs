@@ -16,7 +16,7 @@
 // (c_ulong and c_long are 32 bits on Windows, 64 on LP64: their casts to the platform layer's u32/i32 are real there)
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::{c_char, c_int, c_long, c_ulong, c_void, CStr};
+use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr;
 
 use crate::ustring::{
@@ -39,12 +39,12 @@ mod code {
 }
 
 /// `FSFileAccess`
-pub(crate) const FS_ACCESS_READ: c_ulong = 1;
-pub(crate) const FS_ACCESS_WRITE: c_ulong = 2;
-const FS_ACCESS_APPEND: c_ulong = 4;
+pub(crate) const FS_ACCESS_READ: u32 = 1;
+pub(crate) const FS_ACCESS_WRITE: u32 = 2;
+const FS_ACCESS_APPEND: u32 = 4;
 
 /// `PLAT_MAX_PATH`
-const MAX_PATH: c_ulong = 260;
+const MAX_PATH: u32 = 260;
 
 // ------------------------------------------------------------------------------------------- the platform layer
 
@@ -62,20 +62,7 @@ const PLAT_SEEK_BEGIN: c_int = 0;
 const PLAT_SEEK_CURRENT: c_int = 1;
 const PLAT_SEEK_END: c_int = 2;
 
-/// `PlatFindData`
-#[repr(C)]
-pub(crate) struct PlatFindData {
-    pub(crate) name: [c_char; 260],
-    pub(crate) attributes: u32,
-}
-
-impl PlatFindData {
-    fn zeroed() -> Self {
-        PlatFindData { name: [0; 260], attributes: 0 }
-    }
-}
-
-use crate::plat_sys::constants::PlatFileResult;
+use crate::plat_sys::constants::{PlatFileResult, PlatFindData};
 /// The platform layer (plat_sys), and the C runtime's for the streams `PlatFOpen` gives.
 use crate::plat_sys::file::imp::{
     PlatCopyFile, PlatCreateDirectory, PlatDeleteFile, PlatFOpen, PlatFileClose, PlatFileCreateNew, PlatFileGetSize,
@@ -88,15 +75,19 @@ extern "C" {
     fn fread(buffer: *mut std::ffi::c_void, size: usize, count: usize, stream: *mut std::ffi::c_void) -> usize;
 }
 
+fn zeroed_find_data() -> PlatFindData {
+    PlatFindData { mName: [0; 260], mAttributes: 0 }
+}
+
 #[cfg(test)]
 thread_local! {
     /// The replays' view of the last native error recorded on this thread (`ee_error`'s value is process-wide).
-    pub(crate) static LAST_NATIVE: std::cell::Cell<c_ulong> = const { std::cell::Cell::new(0) };
+    pub(crate) static LAST_NATIVE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 /// `ESRecordNativeError(PlatGetLastError())`
 pub(crate) unsafe fn record_native() {
-    let error = PlatGetLastError() as c_ulong;
+    let error = PlatGetLastError() as u32;
     crate::error::ee_error_record_native(error);
     #[cfg(test)]
     if error != 0 {
@@ -134,8 +125,8 @@ pub struct EeFsSpec {
     pub directory: EeFsString,
     pub file: EeFsString,
     /// `mFileAccess`: Open's access, 1 = read
-    pub file_access: c_ulong,
-    pub version: c_ulong,
+    pub file_access: u32,
+    pub version: u32,
     pub is_open: bool,
     /// `mKind` (new, LLE/UI round 7: in the padding after `mIsOpen`): which class the object is,
     /// [`EE_FS_KIND_SPEC`] or [`EE_FS_KIND_MEMORY`] (`FSMemoryFile`'s constructors set it), so Rust reads and writes
@@ -218,8 +209,8 @@ pub fn read_spec_bytes(spec: usize) -> Option<(Vec<u8>, Vec<u8>)> {
                 return None;
             }
             extern "C" {
-                fn fseek(stream: *mut c_void, offset: c_long, origin: c_int) -> c_int;
-                fn ftell(stream: *mut c_void) -> c_long;
+                fn fseek(stream: *mut c_void, offset: i32, origin: c_int) -> c_int;
+                fn ftell(stream: *mut c_void) -> i32;
             }
             fseek(stream, 0, 2);
             let length = ftell(stream);
@@ -237,7 +228,7 @@ pub fn read_spec_bytes(spec: usize) -> Option<(Vec<u8>, Vec<u8>)> {
             }
             Some((name, file))
         } else {
-            let mut size: c_ulong = 0;
+            let mut size: u32 = 0;
             if crate::fs::ffi::ee_fs_mem_get_length(memory, &mut size) != 0 {
                 return None;
             }
@@ -265,8 +256,8 @@ pub fn read_plat_file(path: &[u8]) -> Option<Vec<u8>> {
             return None;
         }
         extern "C" {
-            fn fseek(stream: *mut c_void, offset: c_long, origin: c_int) -> c_int;
-            fn ftell(stream: *mut c_void) -> c_long;
+            fn fseek(stream: *mut c_void, offset: i32, origin: c_int) -> c_int;
+            fn ftell(stream: *mut c_void) -> i32;
         }
         fseek(stream, 0, 2);
         let length = ftell(stream);
@@ -365,7 +356,7 @@ fn cp(p: &[u8]) -> *const c_char {
 
 /// `a.GetLength() + b.GetLength() (+ c.GetLength()) <= PLAT_MAX_PATH`, in `unsigned long`.
 fn fits(parts: &[&EeFsString]) -> bool {
-    parts.iter().fold(0 as c_ulong, |n, s| n.wrapping_add(s.length())) <= MAX_PATH
+    parts.iter().fold(0 as u32, |n, s| n.wrapping_add(s.length())) <= MAX_PATH
 }
 
 /// `out = a + text` (a fresh `operator+` record assigned, then freed).
@@ -377,7 +368,7 @@ unsafe fn assign_concat_text(out: &mut EeFsString, a: &EeFsString, text: *const 
 }
 
 /// `out = s.GetSubstring(start, length)`
-unsafe fn assign_substring(out: &mut EeFsString, s: &EeFsString, start: c_ulong, length: c_ulong) {
+unsafe fn assign_substring(out: &mut EeFsString, s: &EeFsString, start: u32, length: u32) {
     let mut t = EeFsString::blank();
     ee_ustring_substring(t.us(), s.usc(), start, length);
     ee_ustring_assign(out.us(), t.usc());
@@ -436,20 +427,20 @@ pub unsafe fn ee_fs_basic_init_copy(s: *mut EeFsSpec, from: *const EeFsSpec) {
 ///
 /// # Safety
 /// `s` is a live record.
-pub unsafe fn ee_fs_basic_delete(s: *const EeFsSpec) -> c_long {
+pub unsafe fn ee_fs_basic_delete(s: *const EeFsSpec) -> i32 {
     let s = &*s;
     if s.is_open {
-        return code::ALREADY_OPEN as c_long;
+        return code::ALREADY_OPEN as i32;
     }
     if !fits(&[&s.volume, &s.directory, &s.file]) {
-        return code::BAD_PATH as c_long;
+        return code::BAD_PATH as i32;
     }
     let p = path(&[&s.volume, &s.directory, &s.file]);
     if PlatDeleteFile(cp(&p)) == 0 {
         record_native();
-        return code::NATIVE_ERROR as c_long;
+        return code::NATIVE_ERROR as i32;
     }
-    status::OK as c_long
+    status::OK as i32
 }
 
 // ------------------------------------------------------------------------------------------- FSFileSpec
@@ -498,7 +489,7 @@ pub unsafe fn ee_fs_spec_init_path(
             assign_substring(&mut s.directory, p, 2, p.length().wrapping_sub(2));
             ee_ustring_assign_text(s.file.us(), c"".as_ptr());
         } else {
-            let index = crate::ustring::ee_ustring_find(p.usc(), c"\\".as_ptr(), 1, c_ulong::MAX, true);
+            let index = crate::ustring::ee_ustring_find(p.usc(), c"\\".as_ptr(), 1, u32::MAX, true);
             if index != p.length() {
                 assign_substring(&mut s.directory, p, 2, index.wrapping_sub(1));
                 assign_substring(&mut s.file, p, index.wrapping_add(1), p.length().wrapping_sub(index).wrapping_sub(1));
@@ -553,26 +544,26 @@ pub unsafe fn ee_fs_spec_close_search(s: *mut EeFsSpec) {
 ///
 /// # Safety
 /// `s` is a live record.
-pub unsafe fn ee_fs_spec_create(s: *mut EeFsSpec) -> c_long {
+pub unsafe fn ee_fs_spec_create(s: *mut EeFsSpec) -> i32 {
     let s = &mut *s;
     let name = s.file.bytes();
-    let invalid = name.iter().position(|c| b":*?\"<>|".contains(c)).unwrap_or(name.len()) as c_ulong;
-    let spaces = name.iter().position(|&c| c != b' ').unwrap_or(name.len()) as c_ulong;
+    let invalid = name.iter().position(|c| b":*?\"<>|".contains(c)).unwrap_or(name.len()) as u32;
+    let spaces = name.iter().position(|&c| c != b' ').unwrap_or(name.len()) as u32;
     if invalid != s.file.length() || spaces == s.file.length() {
-        return status::FAILED as c_long;
+        return status::FAILED as i32;
     }
     if !fits(&[&s.file, &s.volume, &s.directory]) {
-        return code::BAD_PATH as c_long;
+        return code::BAD_PATH as i32;
     }
     let p = path(&[&s.volume, &s.directory, &s.file]);
     s.handle = ptr::null_mut();
     match PlatFileCreateNew(cp(&p)) {
-        PLAT_FILE_OK => status::OK as c_long,
-        PLAT_FILE_BAD_PATH => status::FAILED as c_long,
-        PLAT_FILE_EXISTS => code::ALREADY_EXISTS as c_long,
+        PLAT_FILE_OK => status::OK as i32,
+        PLAT_FILE_BAD_PATH => status::FAILED as i32,
+        PLAT_FILE_EXISTS => code::ALREADY_EXISTS as i32,
         _ => {
             record_native();
-            code::NATIVE_ERROR as c_long
+            code::NATIVE_ERROR as i32
         }
     }
 }
@@ -581,18 +572,18 @@ pub unsafe fn ee_fs_spec_create(s: *mut EeFsSpec) -> c_long {
 ///
 /// # Safety
 /// `s` is a live record.
-pub unsafe fn ee_fs_spec_create_directory(s: *const EeFsSpec) -> c_long {
+pub unsafe fn ee_fs_spec_create_directory(s: *const EeFsSpec) -> i32 {
     let s = &*s;
     if !fits(&[&s.volume, &s.directory]) {
-        return code::BAD_PATH as c_long;
+        return code::BAD_PATH as i32;
     }
     let p = path(&[&s.volume, &s.directory]);
     match PlatCreateDirectory(cp(&p)) {
-        PLAT_FILE_OK => status::OK as c_long,
-        PLAT_FILE_EXISTS => code::ALREADY_EXISTS as c_long,
+        PLAT_FILE_OK => status::OK as i32,
+        PLAT_FILE_EXISTS => code::ALREADY_EXISTS as i32,
         _ => {
             record_native();
-            code::NATIVE_ERROR as c_long
+            code::NATIVE_ERROR as i32
         }
     }
 }
@@ -601,24 +592,24 @@ pub unsafe fn ee_fs_spec_create_directory(s: *const EeFsSpec) -> c_long {
 ///
 /// # Safety
 /// `s` is a live record (when open without a handle its stream is a live `FILE*`).
-pub unsafe fn ee_fs_spec_close(s: *mut EeFsSpec) -> c_long {
+pub unsafe fn ee_fs_spec_close(s: *mut EeFsSpec) -> i32 {
     let s = &mut *s;
     if !s.is_open {
-        return status::OK as c_long;
+        return status::OK as i32;
     }
     if !s.handle.is_null() {
         if PlatFileClose(s.handle.cast()) != 0 {
             s.handle = ptr::null_mut();
             s.is_open = false;
-            return status::OK as c_long;
+            return status::OK as i32;
         }
     } else if fclose(s.stream) == 0 {
         s.stream = ptr::null_mut();
         s.is_open = false;
-        return status::OK as c_long;
+        return status::OK as i32;
     }
     record_native();
-    code::NATIVE_ERROR as c_long
+    code::NATIVE_ERROR as i32
 }
 
 /// `Copy`: the file copied to `destination`; unless `keep_attributes`, the copy gets the source's attributes less
@@ -631,7 +622,7 @@ pub unsafe fn ee_fs_spec_copy(
     destination: *const c_char,
     fail_if_exists: bool,
     keep_attributes: bool,
-) -> c_long {
+) -> i32 {
     let s = &*s;
     let p = path(&[&s.volume, &s.directory, &s.file]);
     if PlatCopyFile(cp(&p), destination, fail_if_exists as c_int) != 0 {
@@ -641,30 +632,30 @@ pub unsafe fn ee_fs_spec_copy(
                 PlatPathSetAttributes(destination, attributes & !PLAT_ATTR_READONLY);
             }
         }
-        return status::OK as c_long;
+        return status::OK as i32;
     }
     record_native();
-    code::NATIVE_ERROR as c_long
+    code::NATIVE_ERROR as i32
 }
 
 /// `DeleteDirectory`: the (empty) directory removed; kErrorFailed for the root `\`.
 ///
 /// # Safety
 /// `s` is a live record.
-pub unsafe fn ee_fs_spec_delete_directory(s: *const EeFsSpec) -> c_long {
+pub unsafe fn ee_fs_spec_delete_directory(s: *const EeFsSpec) -> i32 {
     let s = &*s;
     if !fits(&[&s.volume, &s.directory]) {
-        return code::BAD_PATH as c_long;
+        return code::BAD_PATH as i32;
     }
     if equals(&s.directory, b"\\") {
-        return status::FAILED as c_long;
+        return status::FAILED as i32;
     }
     let p = path(&[&s.volume, &s.directory]);
     if PlatRemoveDirectory(cp(&p)) == 0 {
         record_native();
-        return code::NATIVE_ERROR as c_long;
+        return code::NATIVE_ERROR as i32;
     }
-    status::OK as c_long
+    status::OK as i32
 }
 
 /// A file of a directory read whole as `FOpen("r")` and `fread` read it (text mode: CR LF comes back as LF), or
@@ -702,21 +693,21 @@ pub(crate) unsafe fn read_text_file(volume: &EeFsString, directory: &EeFsString,
 ///
 /// # Safety
 /// `s` is a live record, `mode` a C string.
-pub unsafe fn ee_fs_spec_fopen(s: *mut EeFsSpec, mode: *const c_char) -> c_long {
+pub unsafe fn ee_fs_spec_fopen(s: *mut EeFsSpec, mode: *const c_char) -> i32 {
     let s = &mut *s;
     s.is_open = true;
     if !fits(&[&s.volume, &s.directory, &s.file]) {
         s.is_open = false;
-        return code::BAD_PATH as c_long;
+        return code::BAD_PATH as i32;
     }
     let p = path(&[&s.volume, &s.directory, &s.file]);
     s.stream = PlatFOpen(cp(&p), mode);
     if s.stream.is_null() {
         s.is_open = false;
         record_native();
-        return code::NATIVE_ERROR as c_long;
+        return code::NATIVE_ERROR as i32;
     }
-    status::OK as c_long
+    status::OK as i32
 }
 
 /// The rest of an `FOpen`ed file's stream, as `fread` reads it (text mode: CR LF comes back as LF).
@@ -740,20 +731,19 @@ pub unsafe fn ee_fs_spec_read_stream(s: *mut EeFsSpec) -> Vec<u8> {
 /// directory, a file its name), then closed, no handle or stream, read access.
 unsafe fn found(out: &mut EeFsSpec, volume: &EeFsString, directory: &EeFsString, data: &PlatFindData) {
     ee_ustring_assign(out.volume.us(), volume.usc());
-    if data.attributes & PLAT_ATTR_DIRECTORY > 0 {
-        assign_concat_text(&mut out.directory, directory, data.name.as_ptr());
+    if data.mAttributes & PLAT_ATTR_DIRECTORY > 0 {
+        assign_concat_text(&mut out.directory, directory, data.mName.as_ptr().cast());
         ee_ustring_append_text(out.directory.us(), c"\\".as_ptr());
         ee_ustring_assign_text(out.file.us(), c"".as_ptr());
     } else {
         ee_ustring_assign(out.directory.us(), directory.usc());
-        ee_ustring_assign_text(out.file.us(), data.name.as_ptr());
+        ee_ustring_assign_text(out.file.us(), data.mName.as_ptr().cast());
     }
 }
 
 fn dots(data: &PlatFindData) -> bool {
-    // SAFETY: the platform layer NUL-terminates the name
-    let name = unsafe { CStr::from_ptr(data.name.as_ptr()) }.to_bytes();
-    name == b"." || name == b".."
+    let end = data.mName.iter().position(|&b| b == 0).unwrap_or(data.mName.len());
+    matches!(&data.mName[..end], b"." | b"..")
 }
 
 /// `GetFirstFile(pattern, outFile)`: a search of the spec's directory for `pattern`; the first entry that is not
@@ -768,9 +758,9 @@ pub unsafe fn ee_fs_spec_first_file(
     out: *mut EeFsSpec,
     startup_volume: *const EeFsString,
     startup_directory: *const EeFsString,
-) -> c_long {
+) -> i32 {
     if !ee_fs_spec_is_directory(s) {
-        return status::FAILED as c_long;
+        return status::FAILED as i32;
     }
     let mut p = path(&[&(*s).volume, &(*s).directory]);
     p.pop();
@@ -782,10 +772,10 @@ pub unsafe fn ee_fs_spec_first_file(
     let mut spec = TempSpec::new();
     ee_fs_spec_init_path(&mut spec.0, &whole, startup_volume, startup_directory);
     whole.free();
-    let mut data = PlatFindData::zeroed();
-    (*s).handle = PlatFindFirst(cp(&p), std::ptr::from_mut(&mut data).cast()).cast();
+    let mut data = zeroed_find_data();
+    (*s).handle = PlatFindFirst(cp(&p), &mut data).cast();
     if (*s).handle.is_null() {
-        return status::NOT_FOUND as c_long;
+        return status::NOT_FOUND as i32;
     }
     if dots(&data) {
         return ee_fs_spec_next_file(s, out);
@@ -793,7 +783,7 @@ pub unsafe fn ee_fs_spec_first_file(
     let out = &mut *out;
     found(out, &spec.0.volume, &spec.0.directory, &data);
     reset(out);
-    status::OK as c_long
+    status::OK as i32
 }
 
 /// `GetNextFile`: the search's next entry that is not `.` or `..` into `out`; at the end the search is closed and
@@ -801,34 +791,34 @@ pub unsafe fn ee_fs_spec_first_file(
 ///
 /// # Safety
 /// `s` and `out` are live records (different ones); `s`'s handle is a search's or NULL.
-pub unsafe fn ee_fs_spec_next_file(s: *mut EeFsSpec, out: *mut EeFsSpec) -> c_long {
+pub unsafe fn ee_fs_spec_next_file(s: *mut EeFsSpec, out: *mut EeFsSpec) -> i32 {
     if !(ee_fs_spec_is_directory(s) && !(*s).handle.is_null()) {
-        return status::FAILED as c_long;
+        return status::FAILED as i32;
     }
     loop {
-        let mut data = PlatFindData::zeroed();
-        let next = PlatFindNext((*s).handle.cast(), std::ptr::from_mut(&mut data).cast());
+        let mut data = zeroed_find_data();
+        let next = PlatFindNext((*s).handle.cast(), &mut data);
         if next != PLAT_FILE_OK {
             PlatFindClose((*s).handle.cast());
             (*s).handle = ptr::null_mut();
             if next == PLAT_FILE_NO_MORE {
-                return code::NO_MORE_FILES as c_long;
+                return code::NO_MORE_FILES as i32;
             }
             record_native();
-            return code::NATIVE_ERROR as c_long;
+            return code::NATIVE_ERROR as i32;
         }
         if dots(&data) {
             // the original's recursion: the same checks again
             if !(ee_fs_spec_is_directory(s) && !(*s).handle.is_null()) {
-                return status::FAILED as c_long;
+                return status::FAILED as i32;
             }
             continue;
         }
-        let (volume, directory) = (&(*s).volume as *const EeFsString, &(*s).directory as *const EeFsString);
+        let (volume, directory) = (std::ptr::from_ref(&(*s).volume), std::ptr::from_ref(&(*s).directory));
         let out = &mut *out;
         found(out, &*volume, &*directory, &data);
         reset(out);
-        return status::OK as c_long;
+        return status::OK as i32;
     }
 }
 
@@ -836,21 +826,21 @@ pub unsafe fn ee_fs_spec_next_file(s: *mut EeFsSpec, out: *mut EeFsSpec) -> c_lo
 ///
 /// # Safety
 /// `s` is a live record, `out` writable.
-pub unsafe fn ee_fs_spec_get_length(s: *const EeFsSpec, out: *mut c_ulong) -> c_long {
+pub unsafe fn ee_fs_spec_get_length(s: *const EeFsSpec, out: *mut u32) -> i32 {
     let s = &*s;
     if !s.is_open {
-        return status::NOT_OPEN as c_long;
+        return status::NOT_OPEN as i32;
     }
     if s.handle.is_null() {
-        return status::FAILED as c_long;
+        return status::FAILED as i32;
     }
     let length = PlatFileGetSize(s.handle.cast());
     if length == 0xFFFF_FFFF {
         record_native();
-        return code::NATIVE_ERROR as c_long;
+        return code::NATIVE_ERROR as i32;
     }
-    *out = length as c_ulong;
-    status::OK as c_long
+    *out = length as u32;
+    status::OK as i32
 }
 
 /// `GetParentDirectory`: the directory above the spec's (the root stays the root), no file name, closed.
@@ -881,21 +871,21 @@ pub unsafe fn ee_fs_spec_parent(s: *const EeFsSpec, out: *mut EeFsSpec) {
 ///
 /// # Safety
 /// `s` is a live record, `out` writable.
-pub unsafe fn ee_fs_spec_get_position(s: *const EeFsSpec, out: *mut c_long) -> c_long {
+pub unsafe fn ee_fs_spec_get_position(s: *const EeFsSpec, out: *mut i32) -> i32 {
     let s = &*s;
     if !s.is_open {
-        return status::NOT_OPEN as c_long;
+        return status::NOT_OPEN as i32;
     }
     if s.handle.is_null() {
-        return status::FAILED as c_long;
+        return status::FAILED as i32;
     }
     let position = PlatFileSeek(s.handle.cast(), 0, PLAT_SEEK_CURRENT);
     if position == 0xFFFF_FFFF {
         record_native();
-        return code::NATIVE_ERROR as c_long;
+        return code::NATIVE_ERROR as i32;
     }
-    *out = position as c_long;
-    status::OK as c_long
+    *out = position as i32;
+    status::OK as i32
 }
 
 /// `IsDirectory`: the spec names an existing directory and no file.
@@ -914,31 +904,31 @@ pub unsafe fn ee_fs_spec_is_directory(s: *const EeFsSpec) -> bool {
 
 /// `Lock` (read-only on; kErrorAlreadyExists when it was) and `Unlock` (`PLAT_ATTR_NORMAL`; kErrorAlreadyExists
 /// when it was not read-only).
-unsafe fn lock(s: &EeFsSpec, on: bool) -> c_long {
+unsafe fn lock(s: &EeFsSpec, on: bool) -> i32 {
     if !fits(&[&s.volume, &s.directory, &s.file]) {
-        return code::BAD_PATH as c_long;
+        return code::BAD_PATH as i32;
     }
     let p = path(&[&s.volume, &s.directory, &s.file]);
     let attributes = PlatPathGetAttributes(cp(&p));
     if attributes == PLAT_ATTR_INVALID {
         record_native();
-        return code::NATIVE_ERROR as c_long;
+        return code::NATIVE_ERROR as i32;
     }
     if (attributes & PLAT_ATTR_READONLY != 0) == on {
-        return code::ALREADY_EXISTS as c_long;
+        return code::ALREADY_EXISTS as i32;
     }
     if PlatPathSetAttributes(cp(&p), if on { PLAT_ATTR_READONLY } else { PLAT_ATTR_NORMAL }) == 0 {
         record_native();
-        return code::NATIVE_ERROR as c_long;
+        return code::NATIVE_ERROR as i32;
     }
-    status::OK as c_long
+    status::OK as i32
 }
 
 /// `Lock`
 ///
 /// # Safety
 /// `s` is a live record.
-pub unsafe fn ee_fs_spec_lock(s: *const EeFsSpec) -> c_long {
+pub unsafe fn ee_fs_spec_lock(s: *const EeFsSpec) -> i32 {
     lock(&*s, true)
 }
 
@@ -946,7 +936,7 @@ pub unsafe fn ee_fs_spec_lock(s: *const EeFsSpec) -> c_long {
 ///
 /// # Safety
 /// `s` is a live record.
-pub unsafe fn ee_fs_spec_unlock(s: *const EeFsSpec) -> c_long {
+pub unsafe fn ee_fs_spec_unlock(s: *const EeFsSpec) -> i32 {
     lock(&*s, false)
 }
 
@@ -954,13 +944,13 @@ pub unsafe fn ee_fs_spec_unlock(s: *const EeFsSpec) -> c_long {
 ///
 /// # Safety
 /// `s` is a live record.
-pub unsafe fn ee_fs_spec_open(s: *mut EeFsSpec, access: c_ulong) -> c_long {
+pub unsafe fn ee_fs_spec_open(s: *mut EeFsSpec, access: u32) -> i32 {
     let s = &mut *s;
     s.is_open = true;
     s.file_access = access;
     if !fits(&[&s.volume, &s.directory, &s.file]) {
         s.is_open = false;
-        return code::BAD_PATH as c_long;
+        return code::BAD_PATH as i32;
     }
     let platform = if access == FS_ACCESS_READ {
         PLAT_FILE_READ
@@ -975,55 +965,55 @@ pub unsafe fn ee_fs_spec_open(s: *mut EeFsSpec, access: c_ulong) -> c_long {
     if file.is_null() {
         s.is_open = false;
         record_native();
-        return code::NATIVE_ERROR as c_long;
+        return code::NATIVE_ERROR as i32;
     }
     if access & FS_ACCESS_APPEND != 0 && PlatFileSeek(file, 0, PLAT_SEEK_END) == 0xFFFF_FFFF {
         PlatFileClose(file);
         s.handle = ptr::null_mut();
         s.is_open = false;
         record_native();
-        return code::NATIVE_ERROR as c_long;
+        return code::NATIVE_ERROR as i32;
     }
-    status::OK as c_long
+    status::OK as i32
 }
 
 /// `Read(unsigned char*, length, outRead)`: up to `length` bytes; kErrorEndOfFile when none are left.
 ///
 /// # Safety
 /// `s` is a live record, `out` writable for `length` bytes, `read` writable.
-pub unsafe fn ee_fs_spec_read(s: *const EeFsSpec, out: *mut u8, length: c_ulong, read: *mut c_ulong) -> c_long {
+pub unsafe fn ee_fs_spec_read(s: *const EeFsSpec, out: *mut u8, length: u32, read: *mut u32) -> i32 {
     let s = &*s;
     if !s.is_open {
-        return status::NOT_OPEN as c_long;
+        return status::NOT_OPEN as i32;
     }
     if s.handle.is_null() {
-        return status::FAILED as c_long;
+        return status::FAILED as i32;
     }
     if s.file_access & FS_ACCESS_READ == 0 {
-        return code::NOT_READABLE as c_long;
+        return code::NOT_READABLE as i32;
     }
     let mut count = 0u32;
     let ok = PlatFileRead(s.handle.cast(), out.cast(), length as u32, &mut count);
-    *read = count as c_ulong;
+    *read = count as u32;
     if count == 0 {
         if ok != 0 {
-            return status::END_OF_FILE as c_long;
+            return status::END_OF_FILE as i32;
         }
         record_native();
-        return code::NATIVE_ERROR as c_long;
+        return code::NATIVE_ERROR as i32;
     }
-    status::OK as c_long
+    status::OK as i32
 }
 
 /// The scalar `Read`s: `size` bytes into `out`; kErrorFailed on a short read that reported OK.
 ///
 /// # Safety
 /// As [`ee_fs_spec_read`], `out` writable for `size` bytes.
-pub unsafe fn ee_fs_spec_read_value(s: *const EeFsSpec, out: *mut u8, size: c_ulong) -> c_long {
-    let mut read: c_ulong = 0;
+pub unsafe fn ee_fs_spec_read_value(s: *const EeFsSpec, out: *mut u8, size: u32) -> i32 {
+    let mut read: u32 = 0;
     let result = ee_fs_spec_read(s, out, size, &mut read);
-    if read != size && result == status::OK as c_long {
-        return status::FAILED as c_long;
+    if read != size && result == status::OK as i32 {
+        return status::FAILED as i32;
     }
     result
 }
@@ -1032,24 +1022,24 @@ pub unsafe fn ee_fs_spec_read_value(s: *const EeFsSpec, out: *mut u8, size: c_ul
 ///
 /// # Safety
 /// `s` is a live record.
-pub unsafe fn ee_fs_spec_set_length(s: *const EeFsSpec, length: c_ulong) -> c_long {
+pub unsafe fn ee_fs_spec_set_length(s: *const EeFsSpec, length: u32) -> i32 {
     let s = &*s;
     if !s.is_open {
-        return status::NOT_OPEN as c_long;
+        return status::NOT_OPEN as i32;
     }
     if s.handle.is_null() {
-        return status::FAILED as c_long;
+        return status::FAILED as i32;
     }
     if s.file_access & 6 == 0 {
-        return code::NOT_WRITABLE as c_long;
+        return code::NOT_WRITABLE as i32;
     }
     if PlatFileSeek(s.handle.cast(), length as i32, PLAT_SEEK_BEGIN) == 0xFFFF_FFFF
         || PlatFileTruncate(s.handle.cast()) == 0
     {
         record_native();
-        return code::NATIVE_ERROR as c_long;
+        return code::NATIVE_ERROR as i32;
     }
-    status::OK as c_long
+    status::OK as i32
 }
 
 /// `SetPosition`: `offset` from the start (0), the current position (2) or the end (anything else); past the end
@@ -1057,18 +1047,18 @@ pub unsafe fn ee_fs_spec_set_length(s: *const EeFsSpec, length: c_ulong) -> c_lo
 ///
 /// # Safety
 /// `s` is a live record.
-pub unsafe fn ee_fs_spec_set_position(s: *const EeFsSpec, offset: c_long, origin: c_ulong, extend: bool) -> c_long {
+pub unsafe fn ee_fs_spec_set_position(s: *const EeFsSpec, offset: i32, origin: u32, extend: bool) -> i32 {
     let s = &*s;
     if !s.is_open {
-        return status::NOT_OPEN as c_long;
+        return status::NOT_OPEN as i32;
     }
     if s.handle.is_null() {
-        return status::FAILED as c_long;
+        return status::FAILED as i32;
     }
     let length = PlatFileGetSize(s.handle.cast());
     if length == 0xFFFF_FFFF {
         record_native();
-        return code::NATIVE_ERROR as c_long;
+        return code::NATIVE_ERROR as i32;
     }
     let method = match origin {
         0 => PLAT_SEEK_BEGIN,
@@ -1078,51 +1068,51 @@ pub unsafe fn ee_fs_spec_set_position(s: *const EeFsSpec, offset: c_long, origin
     let position = PlatFileSeek(s.handle.cast(), 0, method);
     if position == 0xFFFF_FFFF {
         record_native();
-        return code::NATIVE_ERROR as c_long;
+        return code::NATIVE_ERROR as i32;
     }
     if position.wrapping_add(offset as u32) > length
         && !(extend && s.file_access & (FS_ACCESS_WRITE | FS_ACCESS_APPEND) != 0)
     {
-        return status::BEYOND_END as c_long;
+        return status::BEYOND_END as i32;
     }
     if PlatFileSeek(s.handle.cast(), offset as i32, method) == 0xFFFF_FFFF {
         record_native();
-        return code::NATIVE_ERROR as c_long;
+        return code::NATIVE_ERROR as i32;
     }
-    status::OK as c_long
+    status::OK as i32
 }
 
 /// `Write(const unsigned char*, length, outWritten)`: a native error on a short write.
 ///
 /// # Safety
 /// `s` is a live record, `data` readable for `length` bytes, `written` writable.
-pub unsafe fn ee_fs_spec_write(s: *const EeFsSpec, data: *const u8, length: c_ulong, written: *mut c_ulong) -> c_long {
+pub unsafe fn ee_fs_spec_write(s: *const EeFsSpec, data: *const u8, length: u32, written: *mut u32) -> i32 {
     let s = &*s;
     if !s.is_open {
-        return status::NOT_OPEN as c_long;
+        return status::NOT_OPEN as i32;
     }
     if s.handle.is_null() {
-        return status::FAILED as c_long;
+        return status::FAILED as i32;
     }
     if s.file_access & 6 == 0 {
-        return code::NOT_WRITABLE as c_long;
+        return code::NOT_WRITABLE as i32;
     }
     let mut count = 0u32;
     let ok = PlatFileWrite(s.handle.cast(), data.cast(), length as u32, &mut count);
-    *written = count as c_ulong;
+    *written = count as u32;
     if ok == 0 || *written != length {
         record_native();
-        return code::NATIVE_ERROR as c_long;
+        return code::NATIVE_ERROR as i32;
     }
-    status::OK as c_long
+    status::OK as i32
 }
 
 /// The scalar `Write`s: `size` bytes of `data`.
 ///
 /// # Safety
 /// As [`ee_fs_spec_write`].
-pub unsafe fn ee_fs_spec_write_value(s: *const EeFsSpec, data: *const u8, size: c_ulong) -> c_long {
-    let mut written: c_ulong = 0;
+pub unsafe fn ee_fs_spec_write_value(s: *const EeFsSpec, data: *const u8, size: u32) -> i32 {
+    let mut written: u32 = 0;
     ee_fs_spec_write(s, data, size, &mut written)
 }
 
@@ -1257,23 +1247,23 @@ pub(crate) mod tests {
     fn a_closed_spec_refuses_io_and_create_checks_the_name() {
         let (v, d) = (text("C:"), text("\\"));
         let mut s = spec(&v, &d);
-        let mut n: c_ulong = 0;
-        let mut p: c_long = 0;
+        let mut n: u32 = 0;
+        let mut p: i32 = 0;
         let mut b = [0u8; 4];
         // SAFETY: live records and buffers
         unsafe {
-            assert_eq!(ee_fs_spec_read(&s.0, b.as_mut_ptr(), 4, &mut n), status::NOT_OPEN as c_long);
-            assert_eq!(ee_fs_spec_write(&s.0, b.as_ptr(), 4, &mut n), status::NOT_OPEN as c_long);
-            assert_eq!(ee_fs_spec_get_length(&s.0, &mut n), status::NOT_OPEN as c_long);
-            assert_eq!(ee_fs_spec_get_position(&s.0, &mut p), status::NOT_OPEN as c_long);
-            assert_eq!(ee_fs_spec_close(&mut s.0), status::OK as c_long);
+            assert_eq!(ee_fs_spec_read(&s.0, b.as_mut_ptr(), 4, &mut n), status::NOT_OPEN as i32);
+            assert_eq!(ee_fs_spec_write(&s.0, b.as_ptr(), 4, &mut n), status::NOT_OPEN as i32);
+            assert_eq!(ee_fs_spec_get_length(&s.0, &mut n), status::NOT_OPEN as i32);
+            assert_eq!(ee_fs_spec_get_position(&s.0, &mut p), status::NOT_OPEN as i32);
+            assert_eq!(ee_fs_spec_close(&mut s.0), status::OK as i32);
             for bad in ["", "  ", "a?b", "c:d", "e|f"] {
                 assign_text(&mut s.0.file, bad.as_bytes());
-                assert_eq!(ee_fs_spec_create(&mut s.0), status::FAILED as c_long, "{bad:?}");
+                assert_eq!(ee_fs_spec_create(&mut s.0), status::FAILED as i32, "{bad:?}");
             }
             assign_text(&mut s.0.file, &[b'x'; 300]);
-            assert_eq!(ee_fs_spec_create(&mut s.0), code::BAD_PATH as c_long);
-            assert_eq!(ee_fs_spec_open(&mut s.0, 1), code::BAD_PATH as c_long);
+            assert_eq!(ee_fs_spec_create(&mut s.0), code::BAD_PATH as i32);
+            assert_eq!(ee_fs_spec_open(&mut s.0, 1), code::BAD_PATH as i32);
             assert!(!s.0.is_open);
         }
     }
@@ -1290,36 +1280,33 @@ pub(crate) mod tests {
         // SAFETY: live records and buffers
         unsafe {
             assign_text(&mut s.0.file, b"f.bin");
-            assert_eq!(ee_fs_spec_create(&mut s.0), status::OK as c_long);
-            assert_eq!(ee_fs_spec_create(&mut s.0), code::ALREADY_EXISTS as c_long);
-            assert_eq!(ee_fs_spec_open(&mut s.0, 3), status::OK as c_long);
+            assert_eq!(ee_fs_spec_create(&mut s.0), status::OK as i32);
+            assert_eq!(ee_fs_spec_create(&mut s.0), code::ALREADY_EXISTS as i32);
+            assert_eq!(ee_fs_spec_open(&mut s.0, 3), status::OK as i32);
             let v32 = 0x1234_5678u32.to_le_bytes();
-            assert_eq!(ee_fs_spec_write_value(&s.0, v32.as_ptr(), 4), status::OK as c_long);
-            let mut n: c_ulong = 0;
-            assert_eq!(ee_fs_spec_get_length(&s.0, &mut n), status::OK as c_long);
+            assert_eq!(ee_fs_spec_write_value(&s.0, v32.as_ptr(), 4), status::OK as i32);
+            let mut n: u32 = 0;
+            assert_eq!(ee_fs_spec_get_length(&s.0, &mut n), status::OK as i32);
             assert_eq!(n, 4);
-            assert_eq!(ee_fs_spec_set_position(&s.0, 5, 0, false), status::BEYOND_END as c_long);
-            assert_eq!(ee_fs_spec_set_position(&s.0, 0, 0, false), status::OK as c_long);
+            assert_eq!(ee_fs_spec_set_position(&s.0, 5, 0, false), status::BEYOND_END as i32);
+            assert_eq!(ee_fs_spec_set_position(&s.0, 0, 0, false), status::OK as i32);
             let mut b = [0u8; 4];
-            assert_eq!(ee_fs_spec_read_value(&s.0, b.as_mut_ptr(), 4), status::OK as c_long);
+            assert_eq!(ee_fs_spec_read_value(&s.0, b.as_mut_ptr(), 4), status::OK as i32);
             assert_eq!(b, v32);
-            assert_eq!(ee_fs_spec_read_value(&s.0, b.as_mut_ptr(), 4), status::END_OF_FILE as c_long);
-            assert_eq!(ee_fs_spec_close(&mut s.0), status::OK as c_long);
+            assert_eq!(ee_fs_spec_read_value(&s.0, b.as_mut_ptr(), 4), status::END_OF_FILE as i32);
+            assert_eq!(ee_fs_spec_close(&mut s.0), status::OK as i32);
             // the directory search finds it
             let mut out = spec(&v, &d);
             let mut dirspec = spec(&v, &d);
             assert!(ee_fs_spec_is_directory(&dirspec.0));
-            assert_eq!(
-                ee_fs_spec_first_file(&mut dirspec.0, c"*.bin".as_ptr(), &mut out.0, &v, &d),
-                status::OK as c_long
-            );
+            assert_eq!(ee_fs_spec_first_file(&mut dirspec.0, c"*.bin".as_ptr(), &mut out.0, &v, &d), status::OK as i32);
             assert_eq!(out.0.file.bytes(), b"f.bin");
-            assert_eq!(ee_fs_spec_next_file(&mut dirspec.0, &mut out.0), code::NO_MORE_FILES as c_long);
+            assert_eq!(ee_fs_spec_next_file(&mut dirspec.0, &mut out.0), code::NO_MORE_FILES as i32);
             assert!(dirspec.0.handle.is_null());
-            assert_eq!(ee_fs_spec_lock(&s.0), status::OK as c_long);
-            assert_eq!(ee_fs_spec_lock(&s.0), code::ALREADY_EXISTS as c_long);
-            assert_eq!(ee_fs_spec_unlock(&s.0), status::OK as c_long);
-            assert_eq!(ee_fs_basic_delete(&s.0), status::OK as c_long);
+            assert_eq!(ee_fs_spec_lock(&s.0), status::OK as i32);
+            assert_eq!(ee_fs_spec_lock(&s.0), code::ALREADY_EXISTS as i32);
+            assert_eq!(ee_fs_spec_unlock(&s.0), status::OK as i32);
+            assert_eq!(ee_fs_basic_delete(&s.0), status::OK as i32);
         }
         crate::plat_core::test_remove_dir(&dir);
     }

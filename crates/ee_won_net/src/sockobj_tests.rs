@@ -24,8 +24,8 @@ unsafe extern "C" fn close_hook(s: *mut c_void) {
 unsafe extern "C" fn kill_hook(s: *mut c_void) {
     log(format!("{} kill", unsafe { &*(s as *const String) }));
 }
-struct Tag(u8, c_long);
-unsafe extern "C" fn t_send(t: *mut c_void, m: *mut c_void) -> c_long {
+struct Tag(u8, i32);
+unsafe extern "C" fn t_send(t: *mut c_void, m: *mut c_void) -> i32 {
     let t = unsafe { &*(t as *const Tag) };
     let m = unsafe { &mut *(m as *mut Vec<u8>) };
     log(format!("send {} {:?}", t.0 as char, String::from_utf8_lossy(m)));
@@ -35,7 +35,7 @@ unsafe extern "C" fn t_send(t: *mut c_void, m: *mut c_void) -> c_long {
     m.push(t.0);
     0
 }
-unsafe extern "C" fn t_recv(t: *mut c_void, m: *mut c_void) -> c_long {
+unsafe extern "C" fn t_recv(t: *mut c_void, m: *mut c_void) -> i32 {
     let t = unsafe { &*(t as *const Tag) };
     let m = unsafe { &mut *(m as *mut Vec<u8>) };
     log(format!("recv {} {:?}", t.0 as char, String::from_utf8_lossy(m)));
@@ -43,7 +43,7 @@ unsafe extern "C" fn t_recv(t: *mut c_void, m: *mut c_void) -> c_long {
         return t.1;
     }
     if m.last() != Some(&t.0) {
-        return WS_RECV_MSG_INVALID_MESSAGE_LENGTH as c_long;
+        return WS_RECV_MSG_INVALID_MESSAGE_LENGTH as i32;
     }
     m.pop();
     0

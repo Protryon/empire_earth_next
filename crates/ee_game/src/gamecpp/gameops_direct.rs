@@ -582,7 +582,7 @@ mod stubs {
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod imp {
-    use std::ffi::{c_long, c_ulong, c_void};
+    use std::ffi::c_void;
 
     use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, GeTransformation, U2DPointFloat};
     use ee_render::gfx::effect_reads::{model_radius, Gobj, GraphicEffect};
@@ -668,9 +668,9 @@ mod imp {
     /// `kGoalAttackGround` (rust/sim/unit_ids.h)
     const GOAL_ATTACK_GROUND: u8 = 3;
     /// `kAIPathNonSpace` (rust/sim/game_ids.h)
-    const AI_PATH_NON_SPACE: c_long = 4;
+    const AI_PATH_NON_SPACE: i32 = 4;
     /// `kFileAccessRead` (rust/base/lle_enums.h)
-    const FILE_ACCESS_READ: c_ulong = 1;
+    const FILE_ACCESS_READ: u32 = 1;
 
     fn v(p: P) -> *mut c_void {
         p as *mut c_void
@@ -686,8 +686,8 @@ mod imp {
         x != 0
     }
 
-    fn l(x: i64) -> c_long {
-        x as c_long
+    fn l(x: i64) -> i32 {
+        x as i32
     }
 
     /// `EEUnitCast<EEComplexUnit>(unit)`.
@@ -751,7 +751,7 @@ mod imp {
     /// An `EESoundObject`'s `GetSampleID()`.
     fn sample_id(sound: P) -> u32 {
         // SAFETY: a live sound object's member at the world layout's offset
-        unsafe { *((sound + layout().sound_sample_id as usize) as *const c_ulong) as u32 }
+        unsafe { *((sound + layout().sound_sample_id as usize) as *const u32) as u32 }
     }
 
     fn sound<'a>(s: P) -> &'a ee_data::tables::EeDataSoundFields {
@@ -760,11 +760,11 @@ mod imp {
     }
 
     /// `EeSoundWide`: a none (-1) or paused (-2) id keeps all bits set on LP64.
-    fn wide(x: u32) -> c_ulong {
+    fn wide(x: u32) -> u32 {
         if x >= 0xffff_fffe {
-            x as i32 as c_long as c_ulong
+            x as i32 as i32 as u32
         } else {
-            x as c_ulong
+            x as u32
         }
     }
 
@@ -795,7 +795,7 @@ mod imp {
             unsafe {
                 ee_error_verify(
                     c"C:\\EEX\\Empire Earth\\Empire Earth\\EEGameOps.cpp".as_ptr(),
-                    line as c_ulong,
+                    line as u32,
                     c"a[0] != 0".as_ptr(),
                 )
             };
@@ -913,7 +913,7 @@ mod imp {
                     v(p),
                     a[0] as usize as *mut c_void,
                     l(a[1]) as i64,
-                    a[2] as c_ulong as u32,
+                    a[2] as u32 as u32,
                     l(a[3]) as i64,
                 );
                 0
@@ -929,7 +929,7 @@ mod imp {
             {
                 let tree = crate::tech_tree::objects::player_tree(rec::rts(p).mPlayer as P);
                 let class = rec::un(p).mUnitClass as P;
-                crate::tech_tree::objects::get(tree, rec::uc(class).mTechnology as c_long) as i64
+                crate::tech_tree::objects::get(tree, rec::uc(class).mTechnology as i32) as i64
             }
         }
     }
@@ -1068,7 +1068,7 @@ mod imp {
         unsafe {
             {
                 let t = WorldRead::begin();
-                UnitView::of(&t, p as u64).map_or(0, |u| u.goal_queues().len()) as c_ulong as i64
+                UnitView::of(&t, p as u64).map_or(0, |u| u.goal_queues().len()) as u32 as i64
             }
         }
     }
@@ -1080,7 +1080,7 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         unsafe {
             {
-                ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE, v(p), a[0] as c_ulong as i64, 0, 0);
+                ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE, v(p), a[0] as u32 as i64, 0, 0);
                 0
             }
         }
@@ -1272,7 +1272,7 @@ mod imp {
                         }
                         0
                     }
-                    None => ee_sim::units::waypoints::EE_UNITS_WAYPOINTS_NONE as c_long as i64,
+                    None => ee_sim::units::waypoints::EE_UNITS_WAYPOINTS_NONE as i32 as i64,
                 }
             }
         }
@@ -1910,7 +1910,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn world_unit(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        map::world_unit(a[0] as c_ulong as i64) as i64
+        map::world_unit(a[0] as u32 as i64) as i64
     }
 
     /// `WorldTileBlocked`.
@@ -1931,8 +1931,11 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn tile_units(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { *((p + layout().tile_units as usize) as *const P) as i64 }
+        if p == 0 {
+            return 0;
+        }
+        // SAFETY: live `Tile`
+        unsafe { ee_sim::world::map::tile_cursor::first(&*(p as *const ee_sim::world::Tile)) as i64 }
     }
 
     /// `MeshValidTile`.
@@ -1942,7 +1945,7 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         unsafe {
             {
-                ee_ge_tm_is_valid(rast::world_mesh().cast(), l(a[0]) as c_ulong, l(a[1]) as c_ulong, true) as i64
+                ee_ge_tm_is_valid(rast::world_mesh().cast(), l(a[0]) as u32, l(a[1]) as u32, true) as i64
             }
         }
     }
@@ -1968,11 +1971,11 @@ mod imp {
         let (a, f) = pad(a, f);
         {
             {
-                let (x, y, radius) = (a[0] as c_ulong, a[1] as c_ulong, a[2] as c_ulong);
+                let (x, y, radius) = (a[0] as u32, a[1] as u32, a[2] as u32);
                 let diagonal = ((radius.wrapping_mul(radius)) as f64 * 2.0).sqrt() as f32;
-                let r = ee_base::math::um::floor_unsigned(diagonal + 0.5) as c_ulong;
+                let r = ee_base::math::um::floor_unsigned(diagonal + 0.5) as u32;
                 let m = map::world_map();
-                let has = |x: c_ulong, y: c_ulong| map::map_tile(m, x as i64, y as i64) != 0;
+                let has = |x: u32, y: u32| map::map_tile(m, x as i64, y as i64) != 0;
                 (has(x.wrapping_sub(r), y)
                     && has(x.wrapping_add(r), y)
                     && has(x, y.wrapping_sub(r))
@@ -2007,8 +2010,8 @@ mod imp {
                     std::ptr::null_mut(),
                     std::ptr::null_mut(),
                     0,
-                    a[0] as c_ulong as i64,
-                    a[1] as c_ulong as i64,
+                    a[0] as u32 as i64,
+                    a[1] as u32 as i64,
                     std::ptr::null_mut(),
                 ) != 0) as i64
             }
@@ -2026,7 +2029,7 @@ mod imp {
                     l(a[0]),
                     l(a[1]) as f32,
                     l(a[2]) as f32,
-                    l(a[3]) as c_ulong,
+                    l(a[3]) as u32,
                     false,
                     std::ptr::null_mut(),
                 )
@@ -2046,7 +2049,7 @@ mod imp {
                     l(a[0]),
                     l(a[1]) as f32,
                     l(a[2]) as f32,
-                    l(a[3]) as c_ulong,
+                    l(a[3]) as u32,
                     true,
                     std::ptr::null_mut(),
                 )
@@ -2060,8 +2063,7 @@ mod imp {
     pub(crate) fn ae_create(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         {
-            ee_screens_aem_create(crate::screens::ae_direct::aem_manager(), a[0] as c_ulong as u64, a[1] as usize)
-                as i64
+            ee_screens_aem_create(crate::screens::ae_direct::aem_manager(), a[0] as u32 as u64, a[1] as usize) as i64
         }
     }
 
@@ -2081,7 +2083,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn unit_set_contains(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        ee_unit_sets_contains(a[1] as c_ulong as usize, l(a[0]) as u32) as i64
+        ee_unit_sets_contains(a[1] as u32 as usize, l(a[0]) as u32) as i64
     }
 
     /// `ContinentOfUnit`.
@@ -2135,8 +2137,8 @@ mod imp {
                 a[0] as usize as *mut c_void,
                 a[1] as usize as *mut u32,
                 b(a[2]),
-                a[3] as c_long,
-                a[4] as c_long,
+                a[3] as i32,
+                a[4] as i32,
             ) as i64
         }
     }
@@ -2167,7 +2169,7 @@ mod imp {
                 a[0] as usize as *const Ge3DPoint,
                 a[1] as usize as *mut c_void,
                 a[2] as usize as *mut u32,
-                a[3] as c_long,
+                a[3] as i32,
             ) as i64
         }
     }
@@ -2224,7 +2226,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn eff_kind_of(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        effect_record(p).kind as c_long as i64
+        effect_record(p).kind as i32 as i64
     }
 
     /// `EffFinishDamaged`.
@@ -2243,14 +2245,14 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn gfx_effect_get(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        ee_gfx_geffect_get(l(a[0]) as c_ulong) as i64
+        ee_gfx_geffect_get(l(a[0]) as u32) as i64
     }
 
     /// `SoundObjectGet`.
     #[allow(unused_variables)]
     pub(crate) fn sound_object_get(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        crate::preload_media::sound_get(l(a[0]) as c_ulong) as i64
+        crate::preload_media::sound_get(l(a[0]) as u32) as i64
     }
 
     /// `SoPlayNode`.
@@ -2421,7 +2423,7 @@ mod imp {
     pub(crate) fn file_read_u_long(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { ee_fs_read_ulong(v(p), a[0] as usize as *mut c_ulong) as i64 }
+        unsafe { ee_fs_read_ulong(v(p), a[0] as usize as *mut u32) as i64 }
     }
 
     /// `CxEffectHeight`.
@@ -2489,9 +2491,7 @@ mod imp {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
         unsafe {
-            f64::from(
-                (*ee_render::ge::tmobj::ee_ge_tm_point(rast::world_mesh(), l(a[0]) as c_ulong, l(a[1]) as c_ulong)).z,
-            )
+            f64::from((*ee_render::ge::tmobj::ee_ge_tm_point(rast::world_mesh(), l(a[0]) as u32, l(a[1]) as u32)).z)
         }
     }
 
@@ -2527,7 +2527,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn ge_model_radius_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        f64::from(model_radius(p, a[0] as c_ulong as usize))
+        f64::from(model_radius(p, a[0] as u32 as usize))
     }
 
     /// `GfxEffectSize`.

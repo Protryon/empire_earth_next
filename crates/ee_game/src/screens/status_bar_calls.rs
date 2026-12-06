@@ -3,8 +3,6 @@
 //! `User Interface Thread/EEUIFMGStatusBar.cpp`): the constructor's layout, the destructor, `CopyData`,
 //! `DrawPolygons` and `DrawTextA`. `bar` is the `EEUIFMGStatusBar*`.
 
-use core::ffi::c_long;
-
 use crate::screens::game_cpp::{Cpp, EeScreensShimText};
 
 /// `kScenarioEditorInset`, `kInset`: the bar's inset in the button's height.
@@ -107,7 +105,7 @@ pub(crate) fn copy_data(c: &mut impl Cpp, bar: usize) -> i64 {
     c.sba_icon_copy_data(bar);
     c.sba_value_copy_data(bar, SBA_VALUE);
     let result = c.sba_value_copy_data(bar, SBA_VALUE2);
-    let queued = c.sba_queued(bar) as c_long;
+    let queued = c.sba_queued(bar) as i32;
     if queued > 0 {
         let text = format!("{queued}");
         c.sba_count_text(bar, EeScreensShimText::of(text.as_bytes()));

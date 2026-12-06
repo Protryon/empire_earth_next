@@ -186,10 +186,7 @@ mod win32 {
     }
 }
 
-#[no_mangle]
-pub extern "C" fn PlatWindowSetNativeMessageHook(
-    hook: Option<unsafe extern "C" fn(*mut c_void, u32, u64, i64) -> c_int>,
-) {
+pub fn PlatWindowSetNativeMessageHook(hook: Option<unsafe extern "C" fn(*mut c_void, u32, u64, i64) -> c_int>) {
     #[cfg(windows)]
     win32::NATIVE_HOOK.store(hook.map_or(0, |h| h as usize), Ordering::SeqCst);
     #[cfg(not(windows))]
@@ -349,8 +346,7 @@ pub unsafe extern "C" fn PlatWindowDestroy(window: *mut PlatWindow) {
     drop(Box::from_raw(window));
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatWindowShow(window: *mut PlatWindow, show: c_int) {
+pub unsafe fn PlatWindowShow(window: *mut PlatWindow, show: c_int) {
     if show != 0 {
         SDL_ShowWindow((*window).window);
     } else {
@@ -358,20 +354,17 @@ pub unsafe extern "C" fn PlatWindowShow(window: *mut PlatWindow, show: c_int) {
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatWindowSetFullscreen(window: *mut PlatWindow, fullscreen: c_int) -> c_int {
+pub unsafe fn PlatWindowSetFullscreen(window: *mut PlatWindow, fullscreen: c_int) -> c_int {
     SDL_SetWindowFullscreenMode((*window).window, null()); // borderless desktop full screen, no mode change
     (*window).fullscreen = fullscreen != 0;
     c_int::from(SDL_SetWindowFullscreen((*window).window, fullscreen != 0))
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatWindowSetFixedSize(window: *mut PlatWindow, fixed: c_int) {
+pub unsafe fn PlatWindowSetFixedSize(window: *mut PlatWindow, fixed: c_int) {
     (*window).fixed_size = fixed != 0;
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatWindowSetSize(window: *mut PlatWindow, width: i32, height: i32) {
+pub unsafe fn PlatWindowSetSize(window: *mut PlatWindow, width: i32, height: i32) {
     // a full screen window keeps the display's size: the game's mode is its render size, which GX scales to the
     // window (macOS left full screen for a titled window of the mode's size at every mode change)
     if !set_size_applies((*window).fullscreen, (*window).fixed_size, SDL_GetWindowFlags((*window).window)) {
@@ -380,21 +373,18 @@ pub unsafe extern "C" fn PlatWindowSetSize(window: *mut PlatWindow, width: i32, 
     SDL_SetWindowSize((*window).window, width, height);
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatWindowGetPosition(window: *mut PlatWindow, out_x: *mut i32, out_y: *mut i32) {
+pub unsafe fn PlatWindowGetPosition(window: *mut PlatWindow, out_x: *mut i32, out_y: *mut i32) {
     let (mut x, mut y) = (0, 0);
     SDL_GetWindowPosition((*window).window, &mut x, &mut y); // the client area's origin (SDL3 excludes the frame)
     *out_x = x;
     *out_y = y;
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatWindowMinimize(window: *mut PlatWindow) {
+pub unsafe fn PlatWindowMinimize(window: *mut PlatWindow) {
     SDL_MinimizeWindow((*window).window);
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatWindowRaise(window: *mut PlatWindow) {
+pub unsafe fn PlatWindowRaise(window: *mut PlatWindow) {
     SDL_RaiseWindow((*window).window);
 }
 
@@ -433,7 +423,6 @@ pub unsafe extern "C" fn PlatWindowGetDisplaySize(
     1
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn PlatWindowGetDisplayLogicalSize(
     window: *mut PlatWindow,
     out_width: *mut i32,
@@ -544,8 +533,7 @@ pub unsafe fn PlatModifiers() -> u32 {
     keys::modifiers_of(SDL_GetModState())
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatMouseGetState(window: *mut PlatWindow, out_x: *mut i32, out_y: *mut i32) -> u32 {
+pub unsafe fn PlatMouseGetState(window: *mut PlatWindow, out_x: *mut i32, out_y: *mut i32) -> u32 {
     let (mut x, mut y) = (0.0f32, 0.0f32);
     let buttons = SDL_GetGlobalMouseState(&mut x, &mut y);
     if !window.is_null() {
@@ -569,13 +557,11 @@ pub unsafe fn PlatMouseSetRelative(window: *mut PlatWindow, relative: c_int) -> 
     c_int::from(SDL_SetWindowRelativeMouseMode((*window).window, relative != 0))
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatMouseWarp(window: *mut PlatWindow, x: i32, y: i32) {
+pub unsafe fn PlatMouseWarp(window: *mut PlatWindow, x: i32, y: i32) {
     let (wx, wy) = warp_target(x, y, SDL_GetWindowPixelDensity((*window).window));
     SDL_WarpMouseInWindow((*window).window, wx, wy);
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn PlatCursorShow(show: c_int) {
     if show != 0 {
         SDL_ShowCursor();
@@ -609,15 +595,13 @@ pub unsafe extern "C" fn PlatClipboardGetText() -> *mut c_char {
     result.cast()
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatTextInputStart(window: *mut PlatWindow, x: i32, y: i32, width: i32, height: i32) {
+pub unsafe fn PlatTextInputStart(window: *mut PlatWindow, x: i32, y: i32, width: i32, height: i32) {
     let area = SdlRect { x, y, w: width, h: height };
     SDL_SetTextInputArea((*window).window, &area, 0);
     SDL_StartTextInput((*window).window);
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatTextInputCancel(window: *mut PlatWindow) {
+pub unsafe fn PlatTextInputCancel(window: *mut PlatWindow) {
     if !window.is_null() {
         SDL_ClearComposition((*window).window);
     }
@@ -672,8 +656,7 @@ pub unsafe fn PlatCursorCreate(
     cursor.cast()
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatCursorSet(cursor: *mut c_void) {
+pub unsafe fn PlatCursorSet(cursor: *mut c_void) {
     SDL_SetCursor(if cursor.is_null() { SDL_GetDefaultCursor() } else { cursor as *mut SdlCursor });
 }
 
@@ -683,8 +666,7 @@ pub unsafe fn PlatCursorDestroy(cursor: *mut c_void) {
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatOpenURL(url: *const c_char) -> c_int {
+pub unsafe fn PlatOpenURL(url: *const c_char) -> c_int {
     if url.is_null() {
         set_last_error(b"no URL");
         return 0;

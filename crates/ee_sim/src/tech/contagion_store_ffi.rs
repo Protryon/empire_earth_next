@@ -5,7 +5,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 
 use crate::tech::contagion_save::ContagionNumber;
 use crate::tech::contagion_store::*;
@@ -27,7 +26,7 @@ impl ContagionWorld for CppWorld {
             Some(v) => ContagionUnit {
                 alive: v.hit_points() > 0,
                 complex: v.complex_unit_handle(),
-                id: v.id() as c_ulong,
+                id: v.id() as u32,
                 player: v.player().map_or(0, |p| p.handle()),
             },
             None => ContagionUnit::default(),
@@ -77,15 +76,15 @@ impl ContagionWorld for CppWorld {
     fn distance_squared(&mut self, unit: u64, other: u64) -> f32 {
         f32::from_bits(call(EE_CONTAGION_WORLD_DISTANCE, unit, other, 0, 0.0, std::ptr::null_mut()) as u32)
     }
-    fn unit_by_id(&mut self, id: c_ulong) -> u64 {
+    fn unit_by_id(&mut self, id: u32) -> u64 {
         call(EE_CONTAGION_WORLD_UNIT, id as u64, 0, 0, 0.0, std::ptr::null_mut()) as u64
     }
-    fn calamity_checksum(&mut self, calamity: u64) -> c_long {
-        call(EE_CONTAGION_WORLD_CALAMITY_CHECKSUM, calamity, 0, 0, 0.0, std::ptr::null_mut()) as c_long
+    fn calamity_checksum(&mut self, calamity: u64) -> i32 {
+        call(EE_CONTAGION_WORLD_CALAMITY_CHECKSUM, calamity, 0, 0, 0.0, std::ptr::null_mut()) as i32
     }
-    fn calamity_index(&mut self, calamity: u64) -> Option<c_ulong> {
+    fn calamity_index(&mut self, calamity: u64) -> Option<u32> {
         let index = call(EE_CONTAGION_WORLD_CALAMITY_INDEX, calamity, 0, 0, 0.0, std::ptr::null_mut());
-        (index >= 0).then_some(index as c_ulong)
+        (index >= 0).then_some(index as u32)
     }
     fn calamity_functor(&mut self, calamity: u64) -> u64 {
         call(EE_CONTAGION_WORLD_CALAMITY_FUNCTOR, calamity, 0, 0, 0.0, std::ptr::null_mut()) as u64
@@ -98,15 +97,15 @@ impl ContagionWorld for CppWorld {
         bytes.push(0);
         call(EE_CONTAGION_WORLD_TEXT, 0, file, 0, 0.0, bytes.as_mut_ptr() as *mut c_void);
     }
-    fn number(&mut self, file: u64, number: ContagionNumber<'_>) -> c_long {
+    fn number(&mut self, file: u64, number: ContagionNumber<'_>) -> i32 {
         let op = number.op() as u64;
-        let io = |value: *mut c_void| call(EE_CONTAGION_WORLD_FILE, op, file, 0, 0.0, value) as c_long;
+        let io = |value: *mut c_void| call(EE_CONTAGION_WORLD_FILE, op, file, 0, 0.0, value) as i32;
         match number {
-            ContagionNumber::ReadUlong(v) => io(v as *mut c_ulong as *mut c_void),
-            ContagionNumber::ReadLong(v) => io(v as *mut c_long as *mut c_void),
+            ContagionNumber::ReadUlong(v) => io(v as *mut u32 as *mut c_void),
+            ContagionNumber::ReadLong(v) => io(v as *mut i32 as *mut c_void),
             ContagionNumber::ReadFloat(v) => io(v as *mut f32 as *mut c_void),
-            ContagionNumber::WriteUlong(mut v) => io(&mut v as *mut c_ulong as *mut c_void),
-            ContagionNumber::WriteLong(mut v) => io(&mut v as *mut c_long as *mut c_void),
+            ContagionNumber::WriteUlong(mut v) => io(&mut v as *mut u32 as *mut c_void),
+            ContagionNumber::WriteLong(mut v) => io(&mut v as *mut i32 as *mut c_void),
             ContagionNumber::WriteFloat(mut v) => io(&mut v as *mut f32 as *mut c_void),
         }
     }

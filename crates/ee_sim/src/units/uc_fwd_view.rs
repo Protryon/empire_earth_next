@@ -10,7 +10,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::uc_view::{Ctx, Kind};
-use std::os::raw::{c_long, c_ulong, c_void};
+use std::os::raw::c_void;
 use std::ptr::{null, null_mut};
 
 use crate::units::cls_dispatch::*;
@@ -65,7 +65,7 @@ fn done(_: i64) -> i64 {
 }
 
 fn long(v: i64) -> i64 {
-    v as c_long as i64
+    v as i32 as i64
 }
 
 /// `SetVelocity(v)` of the complex unit `unit` (`ee_units_cu_set_velocity(this, this, v)`: its two records).
@@ -290,7 +290,7 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
                 done(ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, p(of), u, 0, 0, 0, 0.0))
             }
             (_, EE_UNITS_UC_SET_ANIMATION_FRAME) => {
-                done(ee_units_cu_small(EE_UNITS_CU_S_DO_SET_ANIMATION_FRAME, u, n, b as c_ulong as i64))
+                done(ee_units_cu_small(EE_UNITS_CU_S_DO_SET_ANIMATION_FRAME, u, n, b as u32 as i64))
             }
             (_, EE_UNITS_UC_RELEASE_SOUND) => done(ee_units_cu_small(EE_UNITS_CU_S_DO_RELEASE_SOUND, u, n, 0)),
             (_, EE_UNITS_UC_SET_SOUND) => done(ee_units_cu_small(EE_UNITS_CU_S_DO_SET_SOUND, u, o, 0)),
@@ -311,20 +311,15 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
                 0
             }
             (Kind::Air, EE_UNITS_UCA_APPROACH_RUNWAY) => {
-                crate::units::ucn_noted::ee_units_ucn_approach_runway(
-                    class,
-                    unit,
-                    b as c_long as i32,
-                    c as c_long as i32,
-                );
+                crate::units::ucn_noted::ee_units_ucn_approach_runway(class, unit, b as i32 as i32, c as i32 as i32);
                 0
             }
             (Kind::Air, EE_UNITS_UCA_TAKE_OFF_RUNWAY) => {
                 crate::units::ucn_noted::ee_units_ucn_take_off_from_runway(
                     class,
                     unit,
-                    b as c_long as i32,
-                    c as c_long as i32,
+                    b as i32 as i32,
+                    c as i32 as i32,
                 );
                 0
             }
@@ -353,7 +348,7 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             // the buildings'
             (Kind::Buildings, EE_UNITS_UCB_SET_TRANSFORMATION_OF) => set_transformation(a, b as u64),
             (Kind::Buildings, EE_UNITS_UCB_GET_PART) => {
-                crate::units::ucn_noted::ee_units_ucn_gate_part(class, a, b as c_long) as i64
+                crate::units::ucn_noted::ee_units_ucn_gate_part(class, a, b as i32) as i64
             }
             (Kind::Buildings, EE_UNITS_UCB_PART_LEFT_OUT) => i64::from(
                 ee_units_uck_dispatch(EE_UNITS_BODY_IS_PART_LEFT_OUT as usize, k, o, 0, 0, 0, null_mut()) != 0,
@@ -388,10 +383,10 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
                 0
             }
             (Kind::Buildings, EE_UNITS_UCB_FIND_PASSENGER) => {
-                ee_units_cu_body(EE_UNITS_CU_DO_FIND_PASSENGER, u, b as c_ulong as i64, 0, 0)
+                ee_units_cu_body(EE_UNITS_CU_DO_FIND_PASSENGER, u, b as u32 as i64, 0, 0)
             }
             (Kind::Buildings, EE_UNITS_UCB_UNLOAD_BY_ID) => {
-                ee_units_cu_body(EE_UNITS_CU_DO_UNLOAD_CARGO_BY_ID, u, b as c_ulong as i64, a as i64, 0)
+                ee_units_cu_body(EE_UNITS_CU_DO_UNLOAD_CARGO_BY_ID, u, b as u32 as i64, a as i64, 0)
             }
             (Kind::Buildings, EE_UNITS_UCB_LOAD_CARGO) => {
                 done(ee_units_cu_body(EE_UNITS_CU_DO_LOAD_CARGO, u, a as i64, 0, 0))
@@ -532,7 +527,7 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             }
             (_, EE_UNITS_UCA_ATC_SLOT_COUNT) => (*(o as *const crate::units::atc::EeUnitsAtc)).slot_count() as i64,
             (_, EE_UNITS_UCA_ATC_SLOT_AIRPORT) => {
-                (*(o as *const crate::units::atc::EeUnitsAtc)).slot_airport(b as c_ulong) as usize as i64
+                (*(o as *const crate::units::atc::EeUnitsAtc)).slot_airport(b as u32) as usize as i64
             }
             (_, EE_UNITS_UCA_ATC_QUEUE_LANDING) => {
                 let home = p(x.u()?.home_base_handle());
@@ -575,7 +570,7 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             }
             (_, EE_UNITS_UCB_SET_HEALTH) => {
                 let max = x.o()?.stats()?.max_hit_points();
-                let hp = ((max as c_long as f32) * f[0]).round_ties_even() as c_long as i64;
+                let hp = ((max as i32 as f32) * f[0]).round_ties_even() as i32 as i64;
                 done(ee_units_eu_body(EE_UNITS_EU_DO_SET_HIT_POINTS, o, hp, 0, 0))
             }
             (_, EE_UNITS_UCB_START_ACTION_OF) => {
@@ -613,7 +608,7 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
                     return None;
                 }
                 // EEPhysicsModel's one member, its kind (a long)
-                let kind = *(model as *const c_long) as i32;
+                let kind = *(model as *const i32) as i32;
                 let roll = crate::units::pm::ee_units_pm_compute_roll(kind, u, f[0]);
                 let me = crate::units::uc_view::complex_mut(&x.u()?);
                 if (*me).mF220 != roll {

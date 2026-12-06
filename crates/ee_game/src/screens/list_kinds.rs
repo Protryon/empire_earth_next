@@ -206,7 +206,7 @@ fn shell_form_slot(
     let mut v4 = if rect { shell_rect(&g) } else { [0.0; 4] };
     let b = if slot == S::UpdateTranslatedKey { b as i16 as i64 } else { b as i64 };
     let r = virt_of_f(form, v, a as i64, b, &mut v4)?;
-    Some(if form_slot_void(slot) { 0 } else { r as core::ffi::c_long as isize })
+    Some(if form_slot_void(slot) { 0 } else { r as i32 as isize })
 }
 
 /// The form slot of a shell virtual (the inverse of [`shell_form_virtual`]).
@@ -236,7 +236,7 @@ pub(crate) fn shell_form_base(form: *mut c_void, v: u32, a: i64, b: i64, f: &mut
     } else if slot == S::UpdateTranslatedKey {
         r as i64
     } else {
-        r as core::ffi::c_long as i64
+        r as i32 as i64
     }
 }
 
@@ -248,7 +248,7 @@ pub(crate) fn shell_form_self(form: *mut c_void, v: u32) -> i64 {
     if form_slot_void(slot) {
         0
     } else {
-        r as core::ffi::c_long as i64
+        r as i32 as i64
     }
 }
 
@@ -293,7 +293,6 @@ fn main_game_slot(form: *mut c_void, slot: ee_ui::formobj::EeUiFormSlot) -> Opti
     use crate::screens::hud_direct::{EeScreensFormCallObjects, FormCallHead};
     use crate::screens::main_form as mf;
     use crate::screens::main_form_ffi::{ee_screens_main_form_copy_data, ee_screens_main_form_member};
-    use core::ffi::c_long;
     use ee_base::ustring::{ee_uwstring_new, EeUWideStringObj};
     use ee_ui::formobj::EeUiFormSlot as S;
     let which = match slot {
@@ -337,5 +336,5 @@ fn main_game_slot(form: *mut c_void, slot: ee_ui::formobj::EeUiFormSlot) -> Opti
         call.chat.free();
     }
     // (the members' results are `long`s)
-    Some(r as c_long as isize)
+    Some(r as i32 as isize)
 }

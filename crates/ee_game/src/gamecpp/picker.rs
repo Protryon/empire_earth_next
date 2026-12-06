@@ -3,7 +3,7 @@
 //! Clear, Reset and the fog factor. Each C++ call or member is a case of EEUnitPicker.cpp's `EEPickerOp` (chained
 //! from EERenderObject.cpp's `EECore9OpA`); the methods forward here. Only a game with a window runs these.
 
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::c_void;
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint, GeTransformation};
 use ee_render::ge::physical_walk::ee_ge_physical_table;
@@ -62,8 +62,8 @@ mod rec {
 }
 
 /// The picker's entry count (`mCount`).
-fn count(picker: P) -> *mut c_ulong {
-    hp(O::PkCount, picker, &[]) as *mut c_ulong
+fn count(picker: P) -> *mut u32 {
+    hp(O::PkCount, picker, &[]) as *mut u32
 }
 
 /// EEUnitPicker::Contains: whether the picker holds a unit (by id, from the last entry).
@@ -71,7 +71,7 @@ pub fn ee_gamecpp_picker_contains(picker: *mut c_void, unit: *mut c_void) -> boo
     let (picker, unit) = (picker as P, unit as P);
     let mut found = false;
     // SAFETY: the picker's count
-    let n = unsafe { *count(picker) } as c_long;
+    let n = unsafe { *count(picker) } as i32;
     if n > 0 {
         let mut i = n - 1;
         while i >= 0 && !found {
@@ -90,7 +90,7 @@ pub fn ee_gamecpp_picker_contains(picker: *mut c_void, unit: *mut c_void) -> boo
 pub unsafe fn ee_gamecpp_picker_pick(
     picker: *mut c_void,
     point: *const f32,
-    prefer_resources: c_long,
+    prefer_resources: i32,
     reference: bool,
 ) -> *mut c_void {
     let picker = picker as P;
@@ -172,7 +172,7 @@ pub unsafe fn ee_gamecpp_picker_add_unit(
 }
 
 /// GetFogFactor: a point's fog visibility (linear fog only, which it also turns off; else 1).
-pub fn fog_factor(location: Ge3DPoint, fog: c_ulong) -> f32 {
+pub fn fog_factor(location: Ge3DPoint, fog: u32) -> f32 {
     if fog != 1 {
         return 1.0;
     }
@@ -309,7 +309,7 @@ fn entries(picker: P) -> (*mut EeGfxPickEntry, u32) {
 }
 
 /// EEUnitPicker::FindUnit: PickUnit's search (the picker's lock held), over the frame's view (ee_gfx pick_walk.rs).
-fn find_unit(picker: P, point: *const Ge2DPoint, prefer_resources: c_long) -> P {
+fn find_unit(picker: P, point: *const Ge2DPoint, prefer_resources: i32) -> P {
     let host = host(picker);
     let view = EeGfxPickView {
         // SAFETY: the picker's viewport (a copy)
@@ -347,7 +347,7 @@ pub fn unit_picker() -> P {
 ///
 /// # Safety
 /// `rectangle` is a readable `GERectangle`, `player` a live player or null.
-pub unsafe fn pick_ids(picker: P, rectangle: *const c_void, all: bool, player: *mut c_void, kind: c_long) -> Vec<u32> {
+pub unsafe fn pick_ids(picker: P, rectangle: *const c_void, all: bool, player: *mut c_void, kind: i32) -> Vec<u32> {
     let mut ids: Vec<u32> = Vec::new();
     let planes = Owned::new(O::PzPlanesNew, O::PzPlanesDelete);
     let host = host(picker);
@@ -366,7 +366,7 @@ pub unsafe fn pick_ids(picker: P, rectangle: *const c_void, all: bool, player: *
 }
 
 /// EEUnitPicker's constructor: its lock, room for `capacity` entries, none yet, the perspective view.
-fn pz_construct(picker: *mut c_void, capacity: c_ulong) {
+fn pz_construct(picker: *mut c_void, capacity: u32) {
     let picker = picker as P;
     h(O::PzCreateLock, picker, &[]);
     h(O::PzSetCapacity, picker, &[capacity as i64]);
