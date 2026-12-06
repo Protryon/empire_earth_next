@@ -88,7 +88,6 @@ pub enum EeGfxEffect3DOp {
 }
 
 /// What the effects read of their graphic effect and the tick, gathered by the C++ for each call.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxGraphicFacts {
     /// `mSize`
@@ -151,7 +150,6 @@ pub struct EeGfxGraphicFacts {
 }
 
 /// The C++'s answers for an `EEE3DRust`.
-#[repr(C)]
 pub struct EeGfxEffect3DHost {
     pub context: *mut c_void,
     /// the effect's unit (`mUnit`, an `EEUnit*`; 0: none, or its saved id before RepairPointers) and the

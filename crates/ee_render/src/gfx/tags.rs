@@ -39,7 +39,6 @@ pub struct EeGfxTagPoint {
 
 /// The tag points of one kind (`EETagPointList`): the original's `std::vector<EETagPoint*>` as its data, size and
 /// capacity (a Rust `Vec`'s raw parts).
-#[repr(C)]
 #[derive(Debug)]
 pub struct EeGfxTagList {
     pub points: *mut *mut EeGfxTagPoint,
@@ -82,7 +81,10 @@ impl EeGfxTagList {
     /// `Add` (0xd9a5d): a new point for tag point `index` of `model`, which it references.
     fn add<M: TagModels>(&mut self, models: &M, model: usize, index: u32) {
         models.reference(model);
-        let p = Box::into_raw(Box::new(EeGfxTagPoint { mModel: model as *mut c_void, mIndex: index }));
+        let p = Box::into_raw(Box::new(EeGfxTagPoint {
+            mModel: std::ptr::with_exposed_provenance_mut(model),
+            mIndex: index,
+        }));
         self.with_vec(|v| v.push(p));
     }
 
@@ -244,7 +246,7 @@ impl EeGfxGraphicTags {
 
     fn find_ptr(&self, model: usize, kind: i32) -> *mut EeGfxTagList {
         match self.kinds.get(&kind).and_then(|lists| lists.get(&model)) {
-            Some(b) => &**b as *const EeGfxTagList as *mut EeGfxTagList,
+            Some(b) => std::ptr::from_ref(&**b).cast_mut(),
             None => std::ptr::null_mut(),
         }
     }
@@ -256,7 +258,7 @@ impl EeGfxGraphicTags {
 
     fn weapon_ptr(&self, part: usize) -> *mut EeGfxTagList {
         match self.weapon(part) {
-            Some(l) => l as *const EeGfxTagList as *mut EeGfxTagList,
+            Some(l) => std::ptr::from_ref(l).cast_mut(),
             None => std::ptr::null_mut(),
         }
     }
@@ -381,12 +383,12 @@ impl TagModels for CppModels {
         c_bytes(unsafe { cppobj::str_text(cppobj::str_at(names, i)) })
     }
     fn tag_point(&self, model: usize, i: usize, frame: usize) -> Ge3DPoint {
-        let frames = Self::ptr(model, EeGeModPtr::FrameTagPoints) as *const *const Ge3DPoint;
+        let frames = Self::ptr(model, EeGeModPtr::FrameTagPoints).cast::<*const Ge3DPoint>();
         // SAFETY: the model's per-frame tag point arrays (the C++ indexed them alike)
         unsafe { *(*frames.add(frame)).add(i) }
     }
     fn internal(&self, model: usize, frame: usize) -> GeTransformation {
-        let transforms = Self::ptr(model, EeGeModPtr::InternalTransforms) as *const GeTransformation;
+        let transforms = Self::ptr(model, EeGeModPtr::InternalTransforms).cast::<GeTransformation>();
         // SAFETY: the model's per-frame transformations
         unsafe { *transforms.add(frame) }
     }
@@ -395,7 +397,7 @@ impl TagModels for CppModels {
     }
     fn sub_models(&self, model: usize) -> Vec<usize> {
         let n = Self::val(model, EeGeModVal::SubModelCount);
-        let subs = Self::ptr(model, EeGeModPtr::SubModels) as *const usize;
+        let subs = Self::ptr(model, EeGeModPtr::SubModels).cast::<usize>();
         // SAFETY: the model's `mSubModels`
         (0..n).map(|i| unsafe { *subs.add(i) }).collect()
     }
@@ -404,11 +406,11 @@ impl TagModels for CppModels {
     }
     fn bounding_box(&self, model: usize) -> GeBoundingBox {
         // SAFETY: the model's per-frame boxes
-        unsafe { *(Self::ptr(model, EeGeModPtr::BoundingBoxes) as *const GeBoundingBox) }
+        unsafe { *Self::ptr(model, EeGeModPtr::BoundingBoxes).cast::<GeBoundingBox>() }
     }
     fn material_names(&self, model: usize) -> Vec<Vec<u8>> {
         let n = Self::val(model, EeGeModVal::MaterialCount);
-        let materials = Self::ptr(model, EeGeModPtr::Materials) as *const usize;
+        let materials = Self::ptr(model, EeGeModPtr::Materials).cast::<usize>();
         (0..n)
             .map(|i| {
                 // SAFETY: the model's live materials and their names
@@ -420,10 +422,10 @@ impl TagModels for CppModels {
             .collect()
     }
     fn set_material_color(&self, model: usize, i: usize, color: [f32; 3]) {
-        let materials = Self::ptr(model, EeGeModPtr::Materials) as *const usize;
+        let materials = Self::ptr(model, EeGeModPtr::Materials).cast::<usize>();
         // SAFETY: the model's live material; `GEColor` is its three floats
         unsafe {
-            let c = ee_ge_mat_color(cppobj::counted::<EeGeMat>(*materials.add(i))) as *mut [f32; 3];
+            let c = ee_ge_mat_color(cppobj::counted::<EeGeMat>(*materials.add(i))).cast::<[f32; 3]>();
             *c = color;
         }
     }
@@ -523,7 +525,7 @@ pub unsafe fn ee_gfx_tags_set_color(p: *const EeGfxGraphicTags, part: u32, color
         return;
     }
     // SAFETY: the caller's contract
-    unsafe { (*p).set_color(&CppModels, part as usize, *(color as *const [f32; 3])) }
+    unsafe { (*p).set_color(&CppModels, part as usize, *color.cast::<[f32; 3]>()) }
 }
 
 /// The unload's release of part `part`'s list.

@@ -39,7 +39,6 @@ use crate::gfx::ffi_effect::EeGfxParticleGround;
 use crate::gfx::raster::{EeGfxModel, Raster};
 
 /// The C++'s answers for an `EEE2DRust`.
-#[repr(C)]
 pub struct EeGfxEffect2DHost {
     pub context: *mut c_void,
     /// the effect's unit (`mUnit`, an `EEUnit*`; 0: none, or its saved id before RepairPointers) and the

@@ -167,7 +167,6 @@ impl Default for EeCalamityData {
 
 /// A calamity class's numbers (`EECalamityClass` derives from it). The base members first, in their order; then
 /// (units round 15) its effects, sounds and contagion functor (owned), each set as its class's Initialize set it.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeCalamityClassFields {
     pub mLifeTime: f32,
@@ -320,7 +319,6 @@ unsafe impl Send for EeCalamityClassFields {}
 unsafe impl Sync for EeCalamityClassFields {}
 
 /// `EEContagionFunctor` (opaque; rust/cbindgen.toml's rename)
-#[repr(C)]
 pub struct EeCxxContagionFunctor {
     _opaque: [u8; 0],
 }
@@ -328,7 +326,6 @@ pub struct EeCxxContagionFunctor {
 /// What the C++ knows of the class's effects and sounds when it asks: which are set
 /// (`EE_CALAMITY_MEDIA_EFFECT1 << i`, `EE_CALAMITY_MEDIA_SOUND`, `EE_CALAMITY_MEDIA_SECONDARY_SOUND`), each
 /// effect's `mDuration`, `GetSize()` and `mTime1`, and the game variant's earthquake damage factor.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCalamityClassMedia {
     pub present: u32,
@@ -710,7 +707,6 @@ pub const EE_CALAMITY_RUN_SECONDARY_SOUND: u32 = 2;
 
 /// What one of the class's `Start`, `Stop` or `Update` hands its Rust body: the parameters, which of the class's
 /// sounds (`EE_CALAMITY_RUN_*`), and whether it runs at all (the classes whose `Stop` was empty).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCalamityClassRun {
     pub params: EeCalamityParams,
@@ -838,7 +834,6 @@ pub fn run(fields: &EeCalamityClassFields, media: &EeCalamityClassMedia, which: 
 }
 
 /// The calamity's members a class's `Reset(calamity)` reads and sets, in and out, and the target unit's view.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCalamityReset {
     /// In: the calamity has a target unit; its tile (x -10000 off the map) and hit points.

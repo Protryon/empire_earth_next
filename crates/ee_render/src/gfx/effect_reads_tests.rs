@@ -15,7 +15,6 @@ use ee_data::media::EeDataMediaUse;
 use ee_sim::world::unit::Unit;
 use ee_sim::world::unit_fields::EeUnitsComplexUnitFields;
 
-#[repr(C)]
 pub(crate) struct FGobj {
     pub(crate) fields: EeDataGraphicObjectFields,
     pub(crate) models: [usize; 14],
@@ -48,15 +47,15 @@ impl Default for FGobj {
     }
 }
 
-#[repr(C)]
 #[derive(Default)]
+#[repr(C)]
 struct FTurret {
     position: [f32; 3],
     model: usize,
 }
 
-#[repr(C)]
 #[derive(Default)]
+#[repr(C)]
 struct FOrbital {
     vtable: usize,
     model: usize,
@@ -64,8 +63,8 @@ struct FOrbital {
     angle: f32,
 }
 
-#[repr(C)]
 #[derive(Default)]
+#[repr(C)]
 pub(crate) struct FGeffect {
     pub(crate) count: usize,
     pub(crate) fields: EeDataGraphicEffectFields,

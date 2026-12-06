@@ -12,7 +12,6 @@
 use std::ffi::c_void;
 
 /// One host call: the forwarder's frame (the communications object, the registers) and the values.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeNetSessCall {
     pub frame: *mut c_void,
@@ -1650,7 +1649,7 @@ pub fn run<H: SessHost + ?Sized>(h: &mut H, server: bool, what: u32, a: i64, b: 
                 &[]
             } else {
                 // SAFETY: the forwarder's vector, alive for the call
-                unsafe { std::slice::from_raw_parts(a as usize as *const u8, b as usize) }
+                unsafe { std::slice::from_raw_parts(std::ptr::with_exposed_provenance::<u8>(a as usize), b as usize) }
             };
             let slots = slots.to_vec();
             report_laggers(&mut s, &slots, c != 0)

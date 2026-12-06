@@ -49,7 +49,6 @@ pub unsafe fn ee_tech_class_costs(costs: *const i32, k: u32, factors: *const f32
 }
 
 /// A node as `SumCosts` reads it (the C++ fills it; false without a node).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeTechSumNode {
     pub id: i32,

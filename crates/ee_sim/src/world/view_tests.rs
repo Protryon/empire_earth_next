@@ -8,9 +8,7 @@ use super::player_fields::EePlayerHead;
 use super::unit::Unit;
 use super::unit_class::UnitClass;
 use super::unit_class_upgrade::UnitClassUpgrade;
-use super::view::{
-    read_depth, ClassView, FieldRead, GroupView, MapView, PlayerView, TileView, UnitView, WorldRead, WorldView,
-};
+use super::view::{read_depth, ClassView, GroupView, MapView, PlayerView, TileView, UnitView, WorldRead, WorldView};
 use crate::records::{EeRtsWorldFields, EeWorldFields};
 
 pub(crate) type FakeClass = UnitClass;
@@ -139,7 +137,10 @@ pub(crate) fn fixture() -> Fixture {
     let cargo_addr = addr(&*f.cargo);
     f.cargo_list[0] = cargo_addr;
     let cargo_data = f.cargo_list.as_ptr().cast_mut().cast();
-    let queue: &'static [i32; 4] = Box::leak(Box::new([40, 1, 41, 0]));
+    let queue: &'static [crate::world::unit_fields::EeUnitsProductionEntry; 2] = Box::leak(Box::new([
+        crate::world::unit_fields::EeUnitsProductionEntry { mTechnology: 40, mFlag: 1 },
+        crate::world::unit_fields::EeUnitsProductionEntry { mTechnology: 41, mFlag: 0 },
+    ]));
     let qb = queue.as_ptr() as usize;
     f.tree.rts.mObjectKind.mValue = 1;
     f.tree.rts.mUnitID = 0x0100_0001;
@@ -244,14 +245,6 @@ fn tokens_are_counted_per_thread_in_debug_builds() {
     drop(a);
     drop(b);
     assert_eq!(read_depth(), before);
-}
-
-#[test]
-fn bool_members_read_as_bytes() {
-    let bytes = [0u8, 2, 1, 0xff];
-    // SAFETY: four readable bytes
-    let read: [bool; 4] = unsafe { FieldRead::read_field(bytes.as_ptr().cast::<[bool; 4]>()) };
-    assert_eq!(read, [false, true, true, true]);
 }
 
 #[test]

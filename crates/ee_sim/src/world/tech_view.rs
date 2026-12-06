@@ -48,8 +48,8 @@ impl<'t> PlayerView<'t> {
     /// # Safety
     /// The player object is a computer player (`computer.is_some()`).
     pub unsafe fn computer_fields(&self) -> Record<'t, EeCpFields> {
-        let ptr = crate::cp::fields::fields_of(self.handle());
-        Record::at_offset(ptr as usize, 0)
+        let cp = self.player().computer.as_ref().expect("ee_sim::world: player is not a computer player");
+        Record::from_ref(&cp.fields)
     }
 }
 
@@ -82,7 +82,7 @@ impl<'t> TechTreeView<'t> {
         // SAFETY: the registered address of `EETechHost` (EEWorldLayout.cpp), a function of this signature
         let f: EeTechHostFn = unsafe { std::mem::transmute::<usize, EeTechHostFn>(at) };
         // SAFETY: the tree's own host over the live tree (its lookups read the containers only)
-        unsafe { f(self.object as *mut c_void, op, io) }
+        unsafe { f(std::ptr::with_exposed_provenance_mut::<c_void>(self.object), op, io) }
     }
 
     fn node_of(r: EeTechNodeRef) -> Option<NodeView<'t>> {
@@ -144,9 +144,9 @@ impl<'t> NodeView<'t> {
     /// The node as the tree's host takes it
     fn reference(&self) -> EeTechNodeRef {
         EeTechNodeRef {
-            obj: self.object as *mut c_void,
+            obj: std::ptr::with_exposed_provenance_mut(self.object),
             node: self.fields().ptr().cast_mut(),
-            data: self.data_address() as *mut EeTechNodeDataFields,
+            data: std::ptr::with_exposed_provenance_mut(self.data_address()),
         }
     }
     /// `mData` (an `RTSTechTreeNodeData*`: the record itself)
@@ -196,7 +196,8 @@ impl<'t> NodeView<'t> {
             return &[];
         }
         // SAFETY: the record's table (EeTechNodeDataFields::class_table_mut made it), alive with the node's data
-        let table = unsafe { &*(table as *const crate::tech::nodes::EeTechClassTable) };
+        let table =
+            unsafe { &*std::ptr::with_exposed_provenance::<crate::tech::nodes::EeTechClassTable>(table as usize) };
         &table.classes
     }
     /// `GetUnitClass(i)`: `mData->mUnitClasses[i]`, `mData->mDefaultUnitClass` past the end

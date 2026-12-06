@@ -12,7 +12,6 @@
 use crate::world::view::{MapView, PlayerView, UnitView, WorldRead, WorldView, EE_WORLD_PLAYER_SLOTS};
 
 /// The check's counts and digest.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeWorldViewDigest {
     pub players: u32,

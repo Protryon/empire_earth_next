@@ -115,7 +115,6 @@ pub fn trade_price(rate: f32, trade: i64, buy: bool) -> i64 {
 
 /// One step of `EEMExchangeResources` (ee/EEMessageExecute.h): whether it applies, the traded resource's amount
 /// (`cost`) and the gold's (`amount`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeNetMsgExchangeStep {
     pub apply: u8,

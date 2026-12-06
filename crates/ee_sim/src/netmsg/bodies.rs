@@ -16,7 +16,6 @@ use std::sync::{Mutex, OnceLock};
 
 /// One world call: the message (`EEMRecord*`), two objects (a player, a group, a unit: their addresses), integers
 /// and floats; the operation's answer is the host's return value (an object's address, a fact).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeNetMsgCall {
     pub message: u64,
@@ -1739,7 +1738,7 @@ pub unsafe fn ee_netmsg_execute(
     list_len: usize,
     framing: u8,
 ) {
-    let before = std::ptr::read(record as *const [u8; crate::netmsg::records::EE_NETMSG_RECORD_BYTES]);
+    let before = std::ptr::read(record.cast::<[u8; crate::netmsg::records::EE_NETMSG_RECORD_BYTES]>());
     let mut copy = before;
     let list = if list_len == 0 { Vec::new() } else { std::slice::from_raw_parts(list, list_len).to_vec() };
     let mut h = GameHost(host);
@@ -1748,7 +1747,7 @@ pub unsafe fn ee_netmsg_execute(
         f => execute_framed(&mut h, message as u64, message_type, slot, fast_id, &mut copy, &list, f == 1),
     }
     if copy != before {
-        std::ptr::write(record as *mut [u8; crate::netmsg::records::EE_NETMSG_RECORD_BYTES], copy);
+        std::ptr::write(record.cast::<[u8; crate::netmsg::records::EE_NETMSG_RECORD_BYTES]>(), copy);
     }
 }
 

@@ -43,52 +43,49 @@ const TILE_LAND: u32 = 0x400;
 /// A cell at or above this is a cliff.
 const TILE_CLIFF: u32 = 0x8000;
 
-/// One of the state's grids, `[x][y]`, through the C++ rows: `n` rows of `n` cells.
+/// One of the state's grids, `[x][y]`, `n` rows of `n` cells.
 pub struct Rows<'a, T> {
-    rows: &'a [*mut T],
+    cells: &'a [std::cell::Cell<T>],
+    n: usize,
 }
 
 impl<'a, T: Copy> Rows<'a, T> {
-    /// # Safety
-    /// `rows` holds `n` pointers to `n` cells each, valid and not otherwise accessed while the `Rows` lives.
-    pub unsafe fn new(rows: *const *mut T, n: u32) -> Self {
-        if rows.is_null() || n == 0 {
-            Rows { rows: &[] }
-        } else {
-            // SAFETY: the caller's guarantee
-            Rows { rows: unsafe { std::slice::from_raw_parts(rows, n as usize) } }
+    pub fn from_grid(grid: &'a mut crate::rmap::map::Grid<T>) -> Self {
+        let n = grid.size as usize;
+        if grid.data.len() < n * n {
+            return Rows { cells: &[], n: 0 };
         }
+        Self::from_flat(&mut grid.data, grid.size)
+    }
+
+    pub fn from_flat(slice: &'a mut [T], n: u32) -> Self {
+        let cells = std::cell::Cell::from_mut(slice).as_slice_of_cells();
+        Rows { cells, n: n as usize }
     }
 
     /// The rows (and cells per row): the C++'s `grid.size()`.
     pub fn len(&self) -> u32 {
-        self.rows.len() as u32
+        self.n as u32
     }
 
     pub fn is_empty(&self) -> bool {
-        self.rows.is_empty()
-    }
-
-    fn ptr(&self, x: u32, y: u32) -> *mut T {
-        let n = self.rows.len();
-        assert!((x as usize) < n && (y as usize) < n, "random map grid cell ({x}, {y}) past {n}");
-        // SAFETY: in bounds (checked); the rows are `n` cells long (`new`)
-        unsafe { self.rows[x as usize].add(y as usize) }
+        self.n == 0
     }
 
     pub fn get(&self, x: u32, y: u32) -> T {
-        // SAFETY: `ptr` checked the cell
-        unsafe { *self.ptr(x, y) }
+        let n = self.n;
+        assert!((x as usize) < n && (y as usize) < n, "random map grid cell ({x}, {y}) past {n}");
+        self.cells[x as usize * n + y as usize].get()
     }
 
     pub fn set(&self, x: u32, y: u32, value: T) {
-        // SAFETY: `ptr` checked the cell; the grid is ours for the call (`new`)
-        unsafe { *self.ptr(x, y) = value }
+        let n = self.n;
+        assert!((x as usize) < n && (y as usize) < n, "random map grid cell ({x}, {y}) past {n}");
+        self.cells[x as usize * n + y as usize].set(value);
     }
 }
 
 /// One of the generator's players as the game passes read it (`EERMPlayer`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeRmapGamePlayer {
     pub position: Point,
@@ -98,7 +95,6 @@ pub struct EeRmapGamePlayer {
 }
 
 /// `EERMWall`: a start wall, relative to the player's tile.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeRmapGameWall {
     pub start_x: i32,
@@ -109,7 +105,6 @@ pub struct EeRmapGameWall {
 }
 
 /// `EERMNamedEntry`'s numbers: the unit class a script unit name stands for, and its tile size.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeRmapGameUnitName {
     pub unit_class: i32,
@@ -117,14 +112,12 @@ pub struct EeRmapGameUnitName {
 }
 
 /// `EERMTerrain`'s textures: one per elevation, -10 to 20 tile units.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeRmapGameTerrain {
     pub textures: [i32; 31],
 }
 
 /// `EERMTerrainRegion`: fractal values `from..=to` (plus the cliff, Mars or band hundreds) paint terrain `terrain`.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeRmapGameRegion {
     pub from: i32,
@@ -133,7 +126,6 @@ pub struct EeRmapGameRegion {
 }
 
 /// `EERMForest`; its tree types are `forest_tree_types[tree_types_start..][..tree_types_len]`.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeRmapGameForest {
     pub tree_types_start: u32,
@@ -141,17 +133,8 @@ pub struct EeRmapGameForest {
     pub terrain_texture: i32,
 }
 
-/// What the game passes read and write of `EERandomMapData`. The grids are the C++ rows (`*_rows[x]` points at row
-/// `x`, `grid_n` rows of `grid_n` cells); the lists are copies (a pointer may be null when its length is 0). The two
-/// seeds come back advanced.
-#[repr(C)]
+/// Scalar configuration that the game passes read of `EERandomMapData`.
 pub struct EeRmapGameState {
-    pub grid_n: u32,
-    pub heights: *const *mut f32,
-    /// `mTiles`: 32-bit cells (the generator writes `uint32_t`s).
-    pub tiles: *const *mut u32,
-    pub claimed_tiles: *const *mut u8,
-    pub valid_tiles: *const *mut u8,
     /// `mGridSize` (the grids hold one more row and column).
     pub grid_size: u32,
     pub maximum_y: u32,
@@ -176,30 +159,23 @@ pub struct EeRmapGameState {
     pub random_seed: u32,
     pub random_integers_seed: u32,
     pub resource_terrain_texture: [i32; 7],
-    pub players: *const EeRmapGamePlayer,
-    pub players_len: u32,
-    pub features: *const Feature,
-    pub features_len: u32,
-    pub walls: *const EeRmapGameWall,
-    pub walls_len: u32,
-    pub unit_names: *const EeRmapGameUnitName,
-    pub unit_names_len: u32,
-    pub terrains: *const EeRmapGameTerrain,
-    pub terrains_len: u32,
-    pub terrain_regions: *const EeRmapGameRegion,
-    pub terrain_regions_len: u32,
-    pub objects: *const Object,
-    pub objects_len: u32,
-    pub forests: *const EeRmapGameForest,
-    pub forests_len: u32,
-    pub forest_tree_types: *const u32,
-    pub forest_tree_types_len: u32,
-    pub available_animals: *const u32,
-    pub available_animals_len: u32,
+}
+
+/// Borrowed slices for one game pass.
+pub struct EeRmapGameLists<'a> {
+    pub players: &'a [EeRmapGamePlayer],
+    pub features: &'a [Feature],
+    pub walls: &'a [EeRmapGameWall],
+    pub unit_names: &'a [EeRmapGameUnitName],
+    pub terrains: &'a [EeRmapGameTerrain],
+    pub terrain_regions: &'a [EeRmapGameRegion],
+    pub objects: &'a [Object],
+    pub forests: &'a [EeRmapGameForest],
+    pub forest_tree_types: &'a [u32],
+    pub available_animals: &'a [u32],
 }
 
 /// A map tile as the passes read it (`EETile`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeRmapGameTile {
     pub terrain_type: i32,
@@ -207,7 +183,6 @@ pub struct EeRmapGameTile {
 }
 
 /// A terrain table entry's ambient units (`EETerrainTable`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeRmapGameTerrainInfo {
     pub unit_count: u32,
@@ -216,7 +191,6 @@ pub struct EeRmapGameTerrainInfo {
 }
 
 /// A unit class as the passes read it (`EEUnitClass`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeRmapGameClass {
     pub tile_size: i32,
@@ -288,41 +262,33 @@ pub struct Game<'a> {
     pub random_integers: URandom,
 }
 
-unsafe fn slice<'a, T>(data: *const T, len: u32) -> &'a [T] {
-    if len == 0 || data.is_null() {
-        &[]
-    } else {
-        // SAFETY: the caller passes `len` valid elements
-        unsafe { std::slice::from_raw_parts(data, len as usize) }
-    }
-}
-
 impl<'a> Game<'a> {
-    /// # Safety
-    /// The state's pointers are valid for their lengths (the grids `grid_n` rows of `grid_n` cells) while the `Game`
-    /// lives, and the four grids are distinct.
-    pub unsafe fn new(s: &'a EeRmapGameState) -> Self {
-        // SAFETY: the caller's guarantee
-        unsafe {
-            Game {
-                heights: Rows::new(s.heights, s.grid_n),
-                tiles: Rows::new(s.tiles, s.grid_n),
-                claimed_tiles: Rows::new(s.claimed_tiles, s.grid_n),
-                valid_tiles: Rows::new(s.valid_tiles, s.grid_n),
-                s,
-                players: slice(s.players, s.players_len),
-                features: slice(s.features, s.features_len),
-                walls: slice(s.walls, s.walls_len),
-                unit_names: slice(s.unit_names, s.unit_names_len),
-                terrains: slice(s.terrains, s.terrains_len),
-                terrain_regions: slice(s.terrain_regions, s.terrain_regions_len),
-                objects: slice(s.objects, s.objects_len),
-                forests: slice(s.forests, s.forests_len),
-                forest_tree_types: slice(s.forest_tree_types, s.forest_tree_types_len),
-                available_animals: slice(s.available_animals, s.available_animals_len),
-                random: URandom { seed: s.random_seed },
-                random_integers: URandom { seed: s.random_integers_seed },
-            }
+    pub fn new(
+        s: &'a EeRmapGameState,
+        heights: Rows<'a, f32>,
+        tiles: Rows<'a, u32>,
+        claimed_tiles: Rows<'a, u8>,
+        valid_tiles: Rows<'a, u8>,
+        lists: EeRmapGameLists<'a>,
+    ) -> Self {
+        Game {
+            heights,
+            tiles,
+            claimed_tiles,
+            valid_tiles,
+            s,
+            players: lists.players,
+            features: lists.features,
+            walls: lists.walls,
+            unit_names: lists.unit_names,
+            terrains: lists.terrains,
+            terrain_regions: lists.terrain_regions,
+            objects: lists.objects,
+            forests: lists.forests,
+            forest_tree_types: lists.forest_tree_types,
+            available_animals: lists.available_animals,
+            random: URandom { seed: s.random_seed },
+            random_integers: URandom { seed: s.random_integers_seed },
         }
     }
 
@@ -1047,7 +1013,6 @@ pub fn grid_size(height: u32, width: u32, current: u32) -> u32 {
 }
 
 /// The rings `CreateGrids` sets up, and the half map size.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeRmapGameRings {
     pub half_map_size: f32,
@@ -1057,7 +1022,6 @@ pub struct EeRmapGameRings {
 }
 
 /// The radii factors of `CreateGrids`' rings (`mPlayerInnerRadius` ...).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeRmapGameRadii {
     pub player_inner: f32,

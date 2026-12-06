@@ -34,7 +34,6 @@ pub fn ee_app_teams_contains(team: usize, player: u32) -> bool {
 }
 
 /// The world's players as the teams read them.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeAppTeamsWorld {
     pub ctx: *mut c_void,
