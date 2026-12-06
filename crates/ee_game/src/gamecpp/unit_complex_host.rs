@@ -102,8 +102,12 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
         }
         EE_UNITS_CU_T_LEAKED_ZERO_REFERENCES => {
             let leaked_u = CU_LEAKED.with(|v| v.borrow()[b as usize]);
-            // RTSUnitReferenceCount: mReferenceCount at offset 0 (no vtable on EEUnit)
-            *(leaked_u as *mut i32) = 0;
+            let handled = ee_sim::world::unit::with_units(|units| {
+                units.id_of_handle(leaked_u as u64).is_some_and(|id| units.set_holders(id, 0))
+            });
+            if !handled {
+                *(leaked_u as *mut i32) = 0;
+            }
             0
         }
         EE_UNITS_CU_S_LEAKED_CLEAR => {

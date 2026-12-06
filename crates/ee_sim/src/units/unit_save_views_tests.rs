@@ -50,13 +50,6 @@ struct FakeStats {
     fields: EeUnitsUnitClassUpgradeFields,
 }
 
-#[repr(C)]
-struct Node {
-    data: usize,
-    prev: usize,
-    next: usize,
-}
-
 /// A herd's record (at the layout's `herd_fields`, 0 here)
 #[repr(C)]
 struct Herd {
@@ -89,10 +82,6 @@ fn layout() -> EeWorldLayout {
         complex_holder: p + 7 * w,
         complex_behavior: p + 8 * w,
         complex_last_resource: p + 9 * w,
-        complex_contacts_head: offset_of!(Fake, contacts_head) as u64,
-        complex_contacts_count: offset_of!(Fake, contacts_count) as u64,
-        contact_node_data: offset_of!(Node, data) as u64,
-        contact_node_next: offset_of!(Node, next) as u64,
         complex_collision_tile: offset_of!(Fake, collision) as u64,
         complex_scale: offset_of!(Fake, scale) as u64,
         complex_frame: offset_of!(Fake, frame) as u64,
@@ -217,18 +206,31 @@ fn sections_write_with_the_original_overloads() {
     let queue: Box<[i32; 4]> = Box::new([7, 1, 8, 0]);
     u.complex.mBuildQueue =
         crate::world::unit_fields::EeUnitsProductionArray { mData: addr(&queue[0]) as *mut _, mCount: 2, mCapacity: 0 };
-    let n2 = Box::new(Node { data: addr(&*b), prev: 0, next: 0 });
-    let n1 = Box::new(Node { data: addr(&*a), prev: 0, next: addr(&*n2) });
-    u.contacts_head = addr(&*n1);
-    u.contacts_count = 2;
     let long = EE_UNITS_UNIT_SAVE_WRITE_LONG;
     let ulong = EE_UNITS_UNIT_SAVE_WRITE_ULONG;
     let ops = ask(&u, EE_UNITS_UNIT_SAVE_SECTION, EE_UNITS_UNIT_SAVE_SECTION_HELD_UNITS).1;
     assert_eq!(ops, vec![(long, 0, 2), (ulong, 0, 21), (ulong, 0, 22)]);
     let ops = ask(&u, EE_UNITS_UNIT_SAVE_SECTION, EE_UNITS_UNIT_SAVE_SECTION_BUILD_QUEUE).1;
     assert_eq!(ops, vec![(long, 0, 2), (long, 0, 7), (ulong, 0, 1), (long, 0, 8), (ulong, 0, 0)]);
-    let ops = ask(&u, EE_UNITS_UNIT_SAVE_SECTION, EE_UNITS_UNIT_SAVE_SECTION_CONTACTS).1;
-    assert_eq!(ops, vec![(ulong, 0, 2), (ulong, 0, 21), (ulong, 0, 22)]);
+    let (cu_id, cu_handle) = crate::world::unit::with_units(|units| {
+        let mut cu = Box::new(crate::world::unit::Unit::new(true));
+        cu.rts.mUnitID = 5;
+        cu.rts.mObjectKind.mValue = 2;
+        cu.add_contact_head(addr(&*b) as u64);
+        cu.add_contact_head(addr(&*a) as u64);
+        units.insert(cu, true)
+    });
+    let mut rec = Rec::default();
+    let mut io = EeUnitsUnitSaveIo::default();
+    ViewSaveHost { inner: &mut rec, unit: cu_handle }.op(
+        EE_UNITS_UNIT_SAVE_SECTION,
+        EE_UNITS_UNIT_SAVE_SECTION_CONTACTS,
+        &mut io,
+    );
+    crate::world::unit::with_units(|units| {
+        units.remove(cu_id);
+    });
+    assert_eq!(rec.ops, vec![(ulong, 0, 2), (ulong, 0, 21), (ulong, 0, 22)]);
     let ops = ask(&u, EE_UNITS_UNIT_SAVE_SECTION, EE_UNITS_UNIT_SAVE_SECTION_UNIT_VARIABLES).1;
     assert_eq!(ops, vec![(long, 0, 0)]);
     let ops = ask(&u, EE_UNITS_UNIT_SAVE_SECTION, EE_UNITS_UNIT_SAVE_SECTION_BOUNDED_PATH_TILES).1;

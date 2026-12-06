@@ -64,40 +64,67 @@ fn count(unit: u64) -> *mut u32 {
     unsafe { std::ptr::addr_of_mut!((*(unit as usize as *mut UnitHead)).reference_count) }
 }
 
-/// `mReferenceCount` of a unit.
+/// `mReferenceCount` of a unit (arena holder count, falling back to `UnitHead::reference_count`).
 ///
 /// # Safety
 /// A live unit.
 pub(crate) unsafe fn reference_count(unit: u64) -> u32 {
+    if let Some(n) = crate::world::unit::with_units(|units| units.id_of_handle(unit).and_then(|id| units.holders(id))) {
+        return n;
+    }
     // SAFETY: the caller's contract
     unsafe { *count(unit) }
 }
 
-/// `UReferenceCounter::Reference()` on a unit (its head's counter)
+/// `UReferenceCounter::Reference()` on a unit (increments arena holder count + `UnitHead::reference_count`).
 ///
 /// # Safety
 /// A live unit.
 pub unsafe fn unit_reference(unit: u64) {
-    // SAFETY: the caller's contract
-    unsafe { *count(unit) += 1 };
+    let handled = crate::world::unit::with_units(|units| {
+        if let Some(id) = units.id_of_handle(unit) {
+            units.add_holder(id);
+            true
+        } else {
+            false
+        }
+    });
+    if !handled {
+        // SAFETY: the caller's contract
+        unsafe { *count(unit) += 1 };
+    }
 }
 
-/// `RTSUnit::Dereference()` on a unit: the count down, or at the last reference the virtual `LastDereference` of
-/// its class (units round 18: the containers' dereferences)
+/// `RTSUnit::Dereference()` on a unit: decrements the arena holder count, or at the last holder invokes the virtual
+/// `LastDereference` of its class (H6: dying units remain readable until the last holder releases).
 ///
 /// # Safety
 /// A live unit.
 pub unsafe fn unit_dereference(unit: u64) {
+    let remaining =
+        crate::world::unit::with_units(|units| units.id_of_handle(unit).and_then(|id| units.release_holder(id)));
+    if let Some(n) = remaining {
+        if n > 0 {
+            return;
+        }
+    }
     // SAFETY: the caller's contract
     unsafe {
-        if *count(unit) > 1 {
+        if remaining.is_none() && *count(unit) > 1 {
             *count(unit) -= 1;
-        } else if is_complex(unit) {
+            return;
+        }
+        if is_complex(unit) {
             crate::units::cu_small::game::ee_units_cu_small(EE_UNITS_CU_S_DO_LAST_DEREFERENCE, p(unit), null_mut(), 0);
         } else {
             crate::units::eu_more::game::ee_units_eu_more(EE_UNITS_EUM_DO_LAST_DEREFERENCE, p(unit), null_mut(), 0, 0);
         }
     }
+}
+
+/// Sets the arena holder count of `unit` to `value`, returning `true` if `unit` is in the arena.
+fn set_arena_holders(unit: u64, value: u32) -> bool {
+    crate::world::unit::with_units(|units| units.id_of_handle(unit).is_some_and(|id| units.set_holders(id, value)))
 }
 
 /// # Safety
@@ -175,6 +202,11 @@ unsafe fn dispatch(row: usize, unit: u64) -> i64 {
 /// # Safety
 /// A live unit.
 unsafe fn kill(unit: u64, flags: i64) -> i64 {
+    crate::world::unit::with_units(|units| {
+        if let Some(id) = units.id_of_handle(unit) {
+            units.mark_dying(id);
+        }
+    });
     // SAFETY: the caller's contract
     unsafe {
         if is_complex(unit) {
@@ -510,17 +542,21 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
             }
             // RTSUnit::CopyFrom is empty
             EE_UNITS_EUM_RTS_COPY_FROM => 0,
-            EE_UNITS_EUM_REFERENCE_COUNT => *count(unit) as u64 as i64,
+            EE_UNITS_EUM_REFERENCE_COUNT => reference_count(unit) as u64 as i64,
             EE_UNITS_EUM_REFERENCE_ONE => {
-                *count(unit) = 1;
+                if !set_arena_holders(unit, 1) {
+                    *count(unit) = 1;
+                }
                 0
             }
             EE_UNITS_EUM_ZERO_REFERENCES => {
-                *count(unit) = 0;
+                if !set_arena_holders(unit, 0) {
+                    *count(unit) = 0;
+                }
                 0
             }
             EE_UNITS_EUM_REFERENCE_OF => {
-                *count(a) += 1;
+                unit_reference(a);
                 0
             }
             EE_UNITS_EUM_MOVE_TO_TILE => {
@@ -789,18 +825,20 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
                 0
             }
             EE_UNITS_CU_S_REFERENCE_OTHER | EE_UNITS_CU_REFERENCE => {
-                *count(a) += 1;
+                unit_reference(a);
                 0
             }
             EE_UNITS_CU_REFERENCE_THIS => {
-                *count(unit) += 1;
+                unit_reference(unit);
                 0
             }
             EE_UNITS_CU_S_ZERO_REFERENCES => {
-                *count(unit) = 0;
+                if !set_arena_holders(unit, 0) {
+                    *count(unit) = 0;
+                }
                 0
             }
-            EE_UNITS_CU_UNIT_REFERENCE_COUNT => *count(a) as u64 as i64,
+            EE_UNITS_CU_UNIT_REFERENCE_COUNT => reference_count(a) as u64 as i64,
             EE_UNITS_CU_S_SIGHT_ON_HERE => sight_here(unit, true),
             EE_UNITS_CU_PART_SIGHT_OFF => sight_here(a, false),
             EE_UNITS_CU_PART_SIGHT_ON => sight_here(a, true),

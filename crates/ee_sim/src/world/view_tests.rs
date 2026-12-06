@@ -494,6 +494,61 @@ fn a_unit_by_id_is_the_stores_object() {
 }
 
 #[test]
+fn unit_view_reads_arena_unit_by_id_saved_id_and_dying_h6() {
+    use crate::ids::SavedUnitId;
+    use crate::world::unit::{with_units, Unit, UnitLife};
+
+    let saved = SavedUnitId::new(0x7d00_0042);
+    let (uid, handle) = with_units(|units| {
+        let mut u = Box::new(Unit::new(true));
+        u.rts.mUnitID = saved.raw();
+        u.rts.mObjectKind.mValue = 2;
+        u.unit.mHitPoints = 120;
+        u.physical_model.scale = 1.5;
+        u.physical_model.frame = 7;
+        u.physical_model.location.m[0][3] = 10.0;
+        u.physical_model.location.m[1][3] = 20.0;
+        u.physical_model.location.m[2][3] = 3.0;
+        u.add_contact_head(0x5000);
+        u.push_goal_queue(0x9000);
+        let (id, h) = units.insert(u, true);
+        units.register_saved_id(saved, id);
+        (id, h)
+    });
+
+    // SAFETY: `uid` lives in the units arena for the duration of this test.
+    let t = unsafe { WorldRead::begin() };
+    let v = UnitView::of_id(&t, uid).expect("arena unit visible by UnitId");
+    assert_eq!(v.unit_id(), Some(uid));
+    assert_eq!(v.handle(), handle);
+    assert_eq!(v.id(), saved.raw());
+    assert_eq!(v.hit_points(), 120);
+    assert_eq!(v.life(), Some(UnitLife::Live));
+    assert_eq!(v.model_scale(), 1.5);
+    assert_eq!(v.model_frame(), 7);
+    assert_eq!(v.location(), [10.0, 20.0, 3.0]);
+    assert_eq!(v.contacts(), (1, vec![0x5000]));
+    assert_eq!(v.goal_queues(), vec![0x9000]);
+
+    // SavedUnitId lookup resolves directly to the arena unit.
+    let by_saved = UnitView::by_id(&t, saved.raw()).expect("arena unit visible by SavedUnitId");
+    assert_eq!(by_saved.unit_id(), Some(uid));
+
+    // H6: Dying unit stays readable while holders > 0.
+    with_units(|units| {
+        assert!(units.mark_dying(uid));
+    });
+    let dying = UnitView::of_id(&t, uid).expect("dying unit remains readable while held");
+    assert_eq!(dying.life(), Some(UnitLife::Dying));
+
+    with_units(|units| {
+        units.remove(uid);
+    });
+    assert!(UnitView::of_id(&t, uid).is_none());
+    assert!(UnitView::by_id(&t, saved.raw()).is_none());
+}
+
+#[test]
 fn the_world_by_address_the_class_table_and_the_lane_s_members() {
     let mut w = Box::<FakeWorld>::default();
     w.fields.mTeamsLocked = true;

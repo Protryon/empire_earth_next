@@ -960,8 +960,10 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
                 0
             }
             EE_UNITS_CU_CONTACT_DEREFERENCE => {
-                let data = *at::<u64>(a, crate::world::layout::layout().contact_node_data as usize);
-                crate::units::cu_fwd_view::unit_dereference(data);
+                let data = crate::world::unit::contact_cursor::data(a);
+                if data != 0 {
+                    crate::units::cu_fwd_view::unit_dereference(data);
+                }
                 0
             }
             EE_UNITS_CU_COPY_LOCATION => {

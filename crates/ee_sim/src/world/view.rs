@@ -215,15 +215,27 @@ unsafe fn pointer(object: usize, offset: u64) -> usize {
 // WP-E: Units (`UnitView`)
 // ============================================================================
 
-/// A unit object (`RTSUnit`, `EEUnit` or `EEComplexUnit`; its handle is the `RTSUnit*`'s address).
+/// A unit object (`RTSUnit`, `EEUnit` or `EEComplexUnit`) backed by `ee_sim::world::unit::Units`
+/// (`Arena<UnitId, UnitEntry>`), with a transitional raw-address fallback for synthetic test fixtures.
 #[derive(Clone, Copy)]
 pub struct UnitView<'t> {
     object: usize,
+    unit_id: Option<crate::ids::UnitId>,
     kind: u8,
     _t: PhantomData<&'t WorldRead>,
 }
 
 impl<'t> UnitView<'t> {
+    /// Safe view of a live or dying unit in the `Units` arena by its generational [`crate::ids::UnitId`].
+    pub fn of_id(token: &'t WorldRead, id: crate::ids::UnitId) -> Option<UnitView<'t>> {
+        let _ = token;
+        let (object, kind) = crate::world::unit::with_units(|units| {
+            units.get(id).map(|u| (u.as_handle() as usize, u.rts.mObjectKind.mValue))
+        })?;
+        debug_assert!(kind <= OBJECT_COMPLEX_UNIT, "ee_sim::world: {id:?} is not a unit (kind byte {kind})");
+        Some(UnitView { object, unit_id: Some(id), kind, _t: PhantomData })
+    }
+
     /// The view of the unit `handle` (None for 0).
     ///
     /// # Safety
@@ -233,15 +245,28 @@ impl<'t> UnitView<'t> {
         if handle == 0 {
             return None;
         }
+        if let Some((id, kind)) = crate::world::unit::with_units(|units| {
+            let id = units.id_of_handle(handle)?;
+            units.get(id).map(|u| (id, u.rts.mObjectKind.mValue))
+        }) {
+            debug_assert!(kind <= OBJECT_COMPLEX_UNIT, "ee_sim::world: {handle:#x} is not a unit (kind byte {kind})");
+            return Some(UnitView { object: handle as usize, unit_id: Some(id), kind, _t: PhantomData });
+        }
         let object = handle as usize;
         // SAFETY: the caller's contract: a live unit, whose kind byte is readable
         let kind: u8 = unsafe { member(object, layout().unit_object_kind()) };
         debug_assert!(kind <= OBJECT_COMPLEX_UNIT, "ee_sim::world: {handle:#x} is not a unit (kind byte {kind})");
-        Some(UnitView { object, kind, _t: PhantomData })
+        Some(UnitView { object, unit_id: None, kind, _t: PhantomData })
     }
 
-    /// The unit of id `id` in the unit store (a player's listed unit), if any.
+    /// The unit of serialized id `id` (`SavedUnitId`), looking up `Units::by_saved_id` first and falling back to
+    /// the unit store for synthetic test objects.
     pub fn by_id(token: &'t WorldRead, id: u32) -> Option<UnitView<'t>> {
+        if let Some(uid) = crate::world::unit::with_units(|units| units.id_by_saved(crate::ids::SavedUnitId::new(id))) {
+            if let Some(view) = Self::of_id(token, uid) {
+                return Some(view);
+            }
+        }
         let object = crate::units::store::with_store(|s| s.object_of(id))?;
         // SAFETY: a store record's object is live while it is listed (RTSPlayer::RemoveKilledUnits drops the
         // record before the object goes)
@@ -253,10 +278,28 @@ impl<'t> UnitView<'t> {
         if handle == 0 {
             return None;
         }
+        if let Some((id, kind)) = crate::world::unit::with_units(|units| {
+            let id = units.id_of_handle(handle as u64)?;
+            units.get(id).map(|u| (id, u.rts.mObjectKind.mValue))
+        }) {
+            debug_assert!(kind <= OBJECT_COMPLEX_UNIT, "ee_sim::world: {handle:#x} is not a unit (kind byte {kind})");
+            return Some(UnitView { object: handle, unit_id: Some(id), kind, _t: PhantomData });
+        }
         // SAFETY: a live unit's pointer members name live units
         let kind: u8 = unsafe { member(handle, layout().unit_object_kind()) };
         debug_assert!(kind <= OBJECT_COMPLEX_UNIT, "ee_sim::world: {handle:#x} is not a unit (kind byte {kind})");
-        Some(UnitView { object: handle, kind, _t: PhantomData })
+        Some(UnitView { object: handle, unit_id: None, kind, _t: PhantomData })
+    }
+
+    /// Returns the generational [`crate::ids::UnitId`] of this unit when backed by the `Units` arena.
+    pub fn unit_id(&self) -> Option<crate::ids::UnitId> {
+        self.unit_id
+    }
+
+    /// Returns the H6 lifecycle state (`Live` or `Dying`) of this unit when backed by the `Units` arena.
+    pub fn life(&self) -> Option<crate::world::unit::UnitLife> {
+        let id = self.unit_id?;
+        crate::world::unit::with_units(|units| units.life(id))
     }
 
     fn l(&self) -> &'static EeWorldLayout {
@@ -427,6 +470,12 @@ impl<'t> UnitView<'t> {
     /// `mPhysicalModel.GetLocation()`: the transformation's rows
     pub fn transform(&self) -> [[f32; 4]; 4] {
         self.need_complex();
+        if let Some(id) = self.unit_id {
+            if let Some(m) = crate::world::unit::with_units(|units| units.get(id).map(|u| u.physical_model.location.m))
+            {
+                return m;
+            }
+        }
         // SAFETY: an EEComplexUnit's location member
         unsafe { member(self.object, self.l().complex_location) }
     }
@@ -465,6 +514,13 @@ impl<'t> UnitView<'t> {
     pub fn goal_queues(&self) -> Vec<u64> {
         if !self.is_complex() {
             return Vec::new();
+        }
+        if let Some(id) = self.unit_id {
+            if let Some(qs) = crate::world::unit::with_units(|units| {
+                units.get(id).map(|u| u.goal_queues().iter().map(|&q| q as u64).collect())
+            }) {
+                return qs;
+            }
         }
         let w = std::mem::size_of::<usize>();
         let at = self.l().complex_goal_queues;
@@ -624,21 +680,15 @@ impl<'t> UnitView<'t> {
     pub fn bounded_path_tiles(&self) -> Vec<(i64, i64)> {
         self.complex_fields().mBoundedPathTiles.as_slice().iter().map(|t| (t.mX as i64, t.mY as i64)).collect()
     }
-    /// `mContacts.mCount` and the nodes' `mData` handles in list order
+    /// `mContacts.mCount` and the contact unit handles in H5 prepend order (from `Unit::contacts`).
     pub fn contacts(&self) -> (u64, Vec<u64>) {
-        let l = self.l();
         self.need_complex();
-        // SAFETY: the list's members and its nodes (each live while listed)
-        unsafe {
-            let count: u32 = member(self.object, l.complex_contacts_count);
-            let mut out = Vec::new();
-            let mut node = pointer(self.object, l.complex_contacts_head);
-            while node != 0 {
-                out.push(pointer(node, l.contact_node_data) as u64);
-                node = pointer(node, l.contact_node_next);
+        if let Some(id) = self.unit_id {
+            if let Some(list) = crate::world::unit::with_units(|units| units.get(id).map(|u| u.contacts().to_vec())) {
+                return (list.len() as u64, list);
             }
-            (count as u64, out)
         }
+        (0, Vec::new())
     }
     /// `mCollisionTile`'s x and y
     pub fn collision_tile(&self) -> (i64, i64) {
@@ -664,12 +714,22 @@ impl<'t> UnitView<'t> {
     /// `mPhysicalModel.GetScale()`
     pub fn model_scale(&self) -> f32 {
         self.need_complex();
+        if let Some(id) = self.unit_id {
+            if let Some(s) = crate::world::unit::with_units(|units| units.get(id).map(|u| u.physical_model.scale)) {
+                return s;
+            }
+        }
         // SAFETY: the physical model's float member
         unsafe { member(self.object, self.l().complex_scale) }
     }
     /// `mPhysicalModel.GetFrame()`
     pub fn model_frame(&self) -> u64 {
         self.need_complex();
+        if let Some(id) = self.unit_id {
+            if let Some(f) = crate::world::unit::with_units(|units| units.get(id).map(|u| u.physical_model.frame)) {
+                return f as u64;
+            }
+        }
         // SAFETY: the physical model's unsigned long member
         let v: u32 = unsafe { member(self.object, self.l().complex_frame) };
         v as u64
@@ -1045,10 +1105,17 @@ impl<'t> PlayerView<'t> {
         if first == 0 {
             return None;
         }
+        if let Some((id, kind)) = crate::world::unit::with_units(|units| {
+            let id = units.id_of_handle(first as u64)?;
+            units.get(id).map(|u| (id, u.rts.mObjectKind.mValue))
+        }) {
+            debug_assert!(kind <= OBJECT_COMPLEX_UNIT, "ee_sim::world: a player's unit {first:#x} of kind {kind}");
+            return Some(UnitView { object: first, unit_id: Some(id), kind, _t: PhantomData });
+        }
         // SAFETY: as above
         let kind: u8 = unsafe { member(first, layout().unit_object_kind()) };
         debug_assert!(kind <= OBJECT_COMPLEX_UNIT, "ee_sim::world: a player's unit {first:#x} of kind {kind}");
-        Some(UnitView { object: first, kind, _t: PhantomData })
+        Some(UnitView { object: first, unit_id: None, kind, _t: PhantomData })
     }
     /// Its units in list order (`mFirstUnit`, then each unit's `mNext`).
     pub fn units(&self) -> impl Iterator<Item = UnitView<'t>> {
@@ -1428,9 +1495,15 @@ impl<'t> TileView<'t> {
             if unit == 0 {
                 return None;
             }
+            if let Some((id, kind)) = crate::world::unit::with_units(|units| {
+                let id = units.id_of_handle(unit as u64)?;
+                units.get(id).map(|u| (id, u.rts.mObjectKind.mValue))
+            }) {
+                return Some(UnitView { object: unit, unit_id: Some(id), kind, _t: PhantomData });
+            }
             // SAFETY: a live tile references its unit
             let kind: u8 = unsafe { member(unit, l.unit_object_kind()) };
-            Some(UnitView { object: unit, kind, _t: PhantomData })
+            Some(UnitView { object: unit, unit_id: None, kind, _t: PhantomData })
         })
     }
 }

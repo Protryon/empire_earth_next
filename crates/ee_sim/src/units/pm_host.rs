@@ -63,15 +63,6 @@ const GATE_OPEN_COMMAND: u32 = 0x3a99;
 /// `kUnitCategoryGate`
 const CATEGORY_GATE: u64 = 0x19;
 
-/// The pointer member at `base + offset` (0 for a null base).
-fn pointer_at(base: u64, offset: u64) -> u64 {
-    if base == 0 {
-        return 0;
-    }
-    // SAFETY: a live object's pointer member (the physics' caller holds the world)
-    unsafe { std::ptr::read_unaligned((base as usize + offset as usize) as *const usize) as u64 }
-}
-
 /// `EEUpdateUnitTile(&matrix, unit, &x, &y)` (the tile ignored; uu_body.rs)
 fn update_tile(obj: u64, m: &[f32; 16]) {
     let mut m = *m;
@@ -679,13 +670,13 @@ impl PmHost for Game {
         }
     }
     fn contact_first(&mut self, obj: u64) -> u64 {
-        pointer_at(obj, layout().complex_contacts_head)
+        crate::world::unit::contact_cursor::first_of(obj)
     }
     fn contact_next(&mut self, node: u64) -> u64 {
-        pointer_at(node, layout().contact_node_next)
+        crate::world::unit::contact_cursor::next(node)
     }
     fn contact_unit(&mut self, node: u64) -> u64 {
-        pointer_at(node, layout().contact_node_data)
+        crate::world::unit::contact_cursor::data(node)
     }
     fn contact_count(&mut self, obj: u64) -> i32 {
         with_unit(obj, |u| u.contacts().0 as i32)

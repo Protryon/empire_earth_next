@@ -120,7 +120,6 @@ pub const EE_UNIT_COMPLEX_OTHER: u8 = 2;
 
 /// One unit's plain state. Fields an object of its kind does not have (an `RTSUnit`'s hit points, an `EEUnit`'s
 /// built flag and goal) are 0 / -1.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct EeUnitRecord {
     /// `RTSUnit::mUnitID`, the key
@@ -552,7 +551,6 @@ impl UnitView for BTreeMap<u32, EeUnitRecord> {
 }
 
 /// The result of a consistency check (`Store::check`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct EeUnitStoreCheck {
     /// the objects compared
@@ -619,6 +617,12 @@ impl Store {
             }
         }
         self.by_object.insert(record.object, record.id);
+        let saved = crate::ids::SavedUnitId::new(record.id);
+        crate::world::unit::with_units(|units| {
+            if let Some(uid) = units.id_of_handle(record.object) {
+                units.register_saved_id(saved, uid);
+            }
+        });
     }
 
     /// A unit leaving its player's list; only the record of that object (else the object's unlisted record: its
@@ -627,6 +631,14 @@ impl Store {
         if self.records.get(&id).is_some_and(|r| r.object == object) {
             if let Some(old) = self.records.remove(&id) {
                 self.unindex(&old);
+            }
+            if id != EE_UNIT_ID_UNLISTED {
+                let saved = crate::ids::SavedUnitId::new(id);
+                crate::world::unit::with_units(|units| {
+                    if let Some(uid) = units.id_of_handle(object) {
+                        units.unregister_saved_id(saved, uid);
+                    }
+                });
             }
             true
         } else {
@@ -656,12 +668,31 @@ impl Store {
             self.records.remove(&r.id);
             self.unindex(r);
         }
+        if !gone.is_empty() {
+            crate::world::unit::with_units(|units| {
+                for r in &gone {
+                    if let Some(uid) = units.id_of_handle(r.object) {
+                        units.unregister_saved_id(crate::ids::SavedUnitId::new(r.id), uid);
+                    }
+                }
+            });
+        }
         self.unlisted.retain(|_, r| r.player != player);
         before - self.records.len()
     }
 
     /// Everything (the world's teardown).
     pub fn clear(&mut self) {
+        if !self.records.is_empty() {
+            let gone: Vec<(u32, u64)> = self.records.values().map(|r| (r.id, r.object)).collect();
+            crate::world::unit::with_units(|units| {
+                for (id, object) in gone {
+                    if let Some(uid) = units.id_of_handle(object) {
+                        units.unregister_saved_id(crate::ids::SavedUnitId::new(id), uid);
+                    }
+                }
+            });
+        }
         self.records.clear();
         self.by_object.clear();
         self.unlisted.clear();
