@@ -535,8 +535,7 @@ impl Effect3DHost for &EeGfxEffect3DHost {
         self.ask().beam_unit()
     }
     fn beam_hidden(&mut self) -> bool {
-        // SAFETY: the effect steps with the world held; its unit is live while the effect references it
-        unsafe { effect_views::beam_hidden(self.unit, self.player) }
+        self.ask().with_views(effect_views::beam_hidden)
     }
     fn place_linked(&mut self, point: &Ge3DPoint) {
         (self.place_linked)(self.context, point)
@@ -548,12 +547,10 @@ impl Effect3DHost for &EeGfxEffect3DHost {
         (self.unit_model_media)(self.context)
     }
     fn unit_scale(&mut self) -> f32 {
-        // SAFETY: the effect steps with the world held; its unit is live while the effect references it
-        unsafe { effect_views::unit_scale(self.unit) }
+        self.ask().with_views(|u, _| effect_views::unit_scale(u))
     }
     fn unit_location(&mut self) -> GeTransformation {
-        // SAFETY: the effect steps with the world held; its unit is live while the effect references it
-        unsafe { effect_views::unit_location(self.unit) }
+        self.ask().with_views(|u, _| effect_views::unit_location(u))
     }
     fn unit_model_radius(&mut self) -> f32 {
         self.ask().unit_model_radius()
@@ -589,15 +586,13 @@ impl Effect3DHost for &EeGfxEffect3DHost {
         self.ask().texture_at(index)
     }
     fn unit_tile(&mut self) -> EeGfxUnitTile {
-        // SAFETY: the effect steps with the world held; its unit is live while the effect references it
-        unsafe { effect_views::unit_tile(self.unit) }
+        self.ask().with_views(|u, _| effect_views::unit_tile(u))
     }
     fn terrain_z(&mut self, x: f32, y: f32) -> f32 {
         (self.terrain_z)(self.context, x, y)
     }
     fn unit_hidden(&mut self) -> bool {
-        // SAFETY: the effect steps with the world held; its unit is live while the effect references it
-        unsafe { effect_views::unit_hidden(self.unit, self.player) }
+        self.ask().with_views(effect_views::unit_hidden)
     }
     fn space_tile(&mut self, x: u32, y: u32) -> bool {
         (self.space_tile)(self.context, x, y)
@@ -617,15 +612,13 @@ impl Effect3DHost for &EeGfxEffect3DHost {
         self.ask().gate_open()
     }
     fn player_color(&mut self) -> EeGfxColor {
-        // SAFETY: the effect steps with the world held; its unit is live while the effect references it
-        unsafe { effect_views::player_color(self.unit) }
+        self.ask().with_views(|u, _| effect_views::player_color(u))
     }
     fn vent_lists(&mut self) {
         // each answer looks the lists up again (the same lists while the call lasts)
     }
     fn vent_unit(&mut self) -> EeGfxVentUnit {
-        // SAFETY: the effect steps with the world held; its unit is live while the effect references it
-        unsafe { effect_views::vent_unit(self.unit) }
+        self.ask().with_views(|u, _| effect_views::vent_unit(u))
     }
     fn vent_count(&mut self) -> u32 {
         self.ask().vent_count()
@@ -640,8 +633,7 @@ impl Effect3DHost for &EeGfxEffect3DHost {
         self.ask().frames(index)
     }
     fn unit_class_scale(&mut self) -> f32 {
-        // SAFETY: the effect steps with the world held; its unit is live while the effect references it
-        unsafe { effect_views::unit_class_scale(self.unit) }
+        self.ask().with_views(|u, _| effect_views::unit_class_scale(u))
     }
     fn reload_media(&mut self) -> i32 {
         (self.reload_media)(self.context)
@@ -650,8 +642,7 @@ impl Effect3DHost for &EeGfxEffect3DHost {
         self.ask().unit_raised_position()
     }
     fn market_unbuilt(&mut self) -> bool {
-        // SAFETY: the effect steps with the world held; its unit is live while the effect references it
-        unsafe { effect_views::market_unbuilt(self.unit) }
+        self.ask().with_views(|u, _| effect_views::market_unbuilt(u))
     }
     fn queue_screen(&mut self, index: u32) {
         (self.queue_screen)(self.context, index)
@@ -678,8 +669,7 @@ impl Effect3DHost for &EeGfxEffect3DHost {
         self.ask().volcano_model()
     }
     fn farm_unit(&mut self) -> EeGfxFarmUnit {
-        // SAFETY: the effect steps with the world held; its unit is live while the effect references it
-        unsafe { effect_views::farm_unit(self.unit) }
+        self.ask().with_views(|u, _| effect_views::farm_unit(u))
     }
     fn farm_terrain(&mut self) -> EeGfxFarmTerrain {
         (self.farm_terrain)(self.context)
