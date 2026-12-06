@@ -19,11 +19,10 @@ use std::sync::OnceLock;
 /// - **WP-C (Map, Tiles & Areas):** retired (all map/tile/area state lives in `World`).
 /// - **WP-D (Goals & Groups):** `action_type`.
 /// - **WP-E (Units):** `unit_class`, `unit_complex_unit`, `unit_stats`, `complex_*`, `build_entry_*`,
-///   `contact_node_*`, `world_units_first`, plus `rts_members!` below.
+///   `world_units_first`, plus `rts_members!` below (contact list offsets retired: contacts live on `Unit::contacts`).
 /// - **Shared / World / Media:** `size`, `rts_world_fields`, `world_fields`, `world_game_options`,
 ///   `world_lobby_options`, `world_voting`, `scenario_last_chat`, `world_address`, `physics_*`, `effect_detail`,
 ///   `graphic_effect_fields`, `graphic_object_fields`, `music_fields`, `sound_sample_id`.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeWorldLayout {
     /// `sizeof(EeWorldLayout)` as the C++ compiled it (a stale header is refused)
@@ -113,12 +112,6 @@ pub struct EeWorldLayout {
     pub complex_last_resource: u64,
     /// `mWaypoints` (an `EEWaypointList`: its first word the Rust list's handle, ee_sim::units waypoints.rs)
     pub complex_waypoints: u64,
-    /// `mContacts` (a `UList<EEComplexUnit*>`): its `mHead` and `mCount` (an `unsigned long`); a node's `mData` and
-    /// `mNext`
-    pub complex_contacts_head: u64,
-    pub complex_contacts_count: u64,
-    pub contact_node_data: u64,
-    pub contact_node_next: u64,
     /// `mCollisionTile` (two `long`s)
     pub complex_collision_tile: u64,
     /// `mPhysicalModel`'s scale (a float) and frame (an `unsigned long`)

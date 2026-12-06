@@ -13,11 +13,12 @@
 //! - **WP-E (Units & effects):** `Arena<UnitId, Unit>`, `BTreeMap<SavedUnitId, UnitId>`, `Arena<EffectId, Effect>`.
 
 use crate::astar::objects::{Area, AreaTable};
-use crate::ids::{AreaId, ClassId, GoalId, GroupId, PlayerId};
+use crate::ids::{AreaId, ClassId, GoalId, GroupId, PlayerId, SavedUnitId, UnitId};
 use crate::world::goal::{with_goals, Goals};
 use crate::world::group::{with_groups, Groups};
 use crate::world::map::Map;
 use crate::world::player::{ComputerPlayer, Player};
+use crate::world::unit::{with_units, UnitLife, Units};
 use crate::world::unit_class::{UnitClass, UnitClassTable};
 /// The simulation world owned by `ee_game` and passed `&mut World` into simulation entry points.
 #[derive(Debug)]
@@ -257,6 +258,58 @@ impl World {
     /// Runs `f` with exclusive access to the simulation's [`PatrolGroups`](crate::units::patrol_group::PatrolGroups) arena.
     pub fn with_patrol_groups<R>(&self, f: impl FnOnce(&mut crate::units::patrol_group::PatrolGroups) -> R) -> R {
         crate::units::patrol_group::with_patrol_groups(f)
+    }
+
+    // ---- WP-E: Units ----
+
+    /// Runs `f` with exclusive access to the simulation's [`Units`] arena.
+    pub fn with_units<R>(&self, f: impl FnOnce(&mut Units) -> R) -> R {
+        with_units(f)
+    }
+
+    /// Number of unit entries currently in the units arena (both `Live` and `Dying`).
+    pub fn unit_count(&self) -> usize {
+        with_units(|u| u.len())
+    }
+
+    /// Looks up the in-memory [`UnitId`] for a serialized/network [`SavedUnitId`].
+    pub fn unit_id_by_saved(&self, saved: SavedUnitId) -> Option<UnitId> {
+        with_units(|u| u.id_by_saved(saved))
+    }
+
+    /// Looks up the [`UnitId`] for a transitional `u64` unit handle.
+    pub fn unit_id_of_handle(&self, handle: u64) -> Option<UnitId> {
+        with_units(|u| u.id_of_handle(handle))
+    }
+
+    /// Returns the transitional `u64` handle for a live or dying [`UnitId`].
+    pub fn unit_handle(&self, id: UnitId) -> Option<u64> {
+        with_units(|u| u.handle_of(id))
+    }
+
+    /// Returns the H6 lifecycle state (`Live` or `Dying`) of a unit, if present.
+    pub fn unit_life(&self, id: UnitId) -> Option<UnitLife> {
+        with_units(|u| u.life(id))
+    }
+
+    /// Returns the current holder count of a unit, if present.
+    pub fn unit_holders(&self, id: UnitId) -> Option<u32> {
+        with_units(|u| u.holders(id))
+    }
+
+    /// Marks `id` as [`UnitLife::Dying`] (H6: stays readable while `holders > 0`).
+    pub fn unit_mark_dying(&self, id: UnitId) -> bool {
+        with_units(|u| u.mark_dying(id))
+    }
+
+    /// Registers `saved -> id` in the deterministic `BTreeMap<SavedUnitId, UnitId>` index.
+    pub fn register_unit_saved_id(&self, saved: SavedUnitId, id: UnitId) {
+        with_units(|u| u.register_saved_id(saved, id));
+    }
+
+    /// Unregisters `saved` from `BTreeMap<SavedUnitId, UnitId>` if it still maps to `id`.
+    pub fn unregister_unit_saved_id(&self, saved: SavedUnitId, id: UnitId) {
+        with_units(|u| u.unregister_saved_id(saved, id));
     }
 }
 

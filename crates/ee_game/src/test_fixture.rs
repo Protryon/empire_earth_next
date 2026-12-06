@@ -1374,25 +1374,19 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             if p == 0 {
                 return Some(0);
             }
-            let l = ee_sim::world::layout::layout();
-            // SAFETY: p is a live EEComplexUnit*
-            unsafe { *((p + l.complex_contacts_head as usize) as *const usize) as i64 }
+            ee_sim::world::unit::contact_cursor::first_of(p as u64) as i64
         }
         O::DmNodeNext => {
             if p == 0 {
                 return Some(0);
             }
-            let l = ee_sim::world::layout::layout();
-            // SAFETY: p is a live UListNode<EEComplexUnit*>*
-            unsafe { *((p + l.contact_node_next as usize) as *const usize) as i64 }
+            ee_sim::world::unit::contact_cursor::next(p as u64) as i64
         }
         O::DmNodeUnitId => {
             if p == 0 {
                 return Some(0);
             }
-            let l = ee_sim::world::layout::layout();
-            // SAFETY: p is a live UListNode<EEComplexUnit*>*
-            let u = unsafe { *((p + l.contact_node_data as usize) as *const usize) };
+            let u = ee_sim::world::unit::contact_cursor::data(p as u64) as usize;
             if u != 0 {
                 rec::rts(u).mUnitID as u32 as i64
             } else {
@@ -1402,15 +1396,8 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
         O::FormShellOf => form_shell_of(p),
         O::DmUnitSize => core::mem::size_of::<ee_sim::world::heads::UnitHead>() as i64,
         O::DmCxSize => {
-            #[repr(C)]
-            struct GePhysicalModelLayout {
-                _location: ee_base::math::types::GeTransformation,
-                _model: *mut c_void,
-                _scale: f32,
-                _frame: u32,
-            }
             let l = ee_sim::world::layout::layout();
-            (l.complex_location as usize + core::mem::size_of::<GePhysicalModelLayout>()) as i64
+            (l.complex_location as usize + core::mem::size_of::<ee_sim::world::unit::UnitPhysicalModel>()) as i64
         }
         _ => return None,
     };

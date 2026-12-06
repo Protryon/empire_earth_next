@@ -769,7 +769,7 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 body(EE_UNITS_CU_DO_RELEASE_CARGO, h((*u.cx()).mContainer) as u64, unit as i64, 0, 0)
             }
             EE_UNITS_CU_CONTACT_REMOVE_THIS => {
-                body(EE_UNITS_CU_DO_REMOVE_CONTACT_UNIT, word(a, l.contact_node_data), unit as i64, 0, 0)
+                body(EE_UNITS_CU_DO_REMOVE_CONTACT_UNIT, crate::world::unit::contact_cursor::data(a), unit as i64, 0, 0)
             }
             EE_UNITS_CU_REPLACE_CARGO_WITH_THIS => {
                 body(EE_UNITS_CU_DO_REPLACE_CARGO, a, b as u64 as i64, unit as i64, 0)
@@ -1302,14 +1302,17 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 (*u.cx()).mCargo.clear();
                 0
             }
-            EE_UNITS_CU_CONTACTS_HEAD => word(unit, l.complex_contacts_head) as i64,
-            EE_UNITS_CU_CONTACT_NEXT => word(a, l.contact_node_next) as i64,
+            EE_UNITS_CU_CONTACTS_HEAD => crate::world::unit::contact_cursor::first_of(unit) as i64,
+            EE_UNITS_CU_CONTACT_NEXT => crate::world::unit::contact_cursor::next(a) as i64,
             EE_UNITS_CU_CONTACTS_FIND | EE_UNITS_CU_CONTACT_MISSING => {
-                let node = ee_base::util::pool::ee_util_list_find(at(unit, l.complex_contacts_head), a as usize as _);
+                let found =
+                    crate::world::unit::with_units(|units| units.get_by_handle(unit).is_some_and(|u| u.has_contact(a)));
                 if op == EE_UNITS_CU_CONTACT_MISSING {
-                    i64::from(node.is_null())
+                    i64::from(!found)
+                } else if found {
+                    a as i64
                 } else {
-                    node as usize as i64
+                    0
                 }
             }
             EE_UNITS_CU_CLASS_TABLE => {
