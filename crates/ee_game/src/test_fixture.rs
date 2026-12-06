@@ -679,7 +679,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 return Some(0);
             }
             let q = &rec::cx(c.h as usize).mCitizenBuildQueue;
-            if (i[0] as usize) >= q.mCount as usize || q.mData.is_null() {
+            if (i[0] as usize) >= q.mCount || q.mData.is_null() {
                 return Some(0);
             }
             // SAFETY: bounds checked above
@@ -1180,7 +1180,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                 return Some(0);
             }
             let list = &rec::cx(p).mAffectingAreaEffects;
-            if (a[0] as usize) >= list.mCount as usize || list.mItems.is_null() {
+            if (a[0] as usize) >= list.mCount || list.mItems.is_null() {
                 return Some(0);
             }
             // SAFETY: bounds checked above
@@ -1426,7 +1426,7 @@ pub fn sim_direct_float(op: EeSimDriverSim, p: usize, a: &[i64; 6]) -> Option<f6
                 return Some(0.0);
             }
             let list = &rec::cx(p).mAreaEffects;
-            if (a[0] as usize) >= list.mCount as usize || list.mItems.is_null() {
+            if (a[0] as usize) >= list.mCount || list.mItems.is_null() {
                 return Some(0.0);
             }
             // SAFETY: bounds checked above
@@ -1443,7 +1443,7 @@ pub fn sim_direct_float(op: EeSimDriverSim, p: usize, a: &[i64; 6]) -> Option<f6
                 return Some(0.0);
             }
             let list = &rec::cx(p).mAreaEffects;
-            if (a[0] as usize) >= list.mCount as usize || list.mItems.is_null() {
+            if (a[0] as usize) >= list.mCount || list.mItems.is_null() {
                 return Some(0.0);
             }
             // SAFETY: bounds checked above
@@ -1460,15 +1460,16 @@ pub fn sim_direct_float(op: EeSimDriverSim, p: usize, a: &[i64; 6]) -> Option<f6
                 return Some(0.0);
             }
             let l = ee_sim::world::layout::layout();
-            // SAFETY: p is a live EEComplexUnit*
-            let list = unsafe {
-                *((p + l.complex_waypoints as usize) as *const *const ee_sim::units::waypoints::EeUnitsWaypoints)
-            };
-            if list.is_null() {
-                return Some(0.0);
-            }
-            // SAFETY: list is non-null live EeUnitsWaypoints
-            let Some(wp) = (unsafe { &*list }).get(a[0] as usize) else {
+            // SAFETY: p is a live EEComplexUnit*; list is checked non-null and indexed with `.get`
+            let Some(wp) = (unsafe {
+                let list =
+                    *((p + l.complex_waypoints as usize) as *const *const ee_sim::units::waypoints::EeUnitsWaypoints);
+                if list.is_null() {
+                    None
+                } else {
+                    (*list).get(a[0] as usize)
+                }
+            }) else {
                 return Some(0.0);
             };
             f64::from(match op {

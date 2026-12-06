@@ -1144,13 +1144,13 @@ mod tests {
 
     fn write_std_vertex(
         vb: &mut device::VertexBuffer,
-        idx: usize,
+        idx: u8,
         pos: [f32; 3],
         norm: [f32; 3],
         color: u32,
         uv: [f32; 2],
     ) {
-        let v = &mut vb.vertices[idx * 36..][..36];
+        let v = &mut vb.vertices[idx as usize * 36..][..36];
         v[0..4].copy_from_slice(&pos[0].to_le_bytes());
         v[4..8].copy_from_slice(&pos[1].to_le_bytes());
         v[8..12].copy_from_slice(&pos[2].to_le_bytes());
@@ -1204,7 +1204,7 @@ mod tests {
         for (i, xy) in q.iter().enumerate() {
             write_std_vertex(
                 &mut vb,
-                i,
+                i as u8,
                 [xy[0], xy[1], 0.5],
                 [0.0, 0.0, -1.0],
                 0xff80_80ff,
@@ -1253,7 +1253,7 @@ mod tests {
         let mut vb = device::VertexBuffer::new(GXFVF_XYZ | GXFVF_NORMAL | GXFVF_DIFFUSE | GXFVF_TEX1, 4);
         let q = [[10.0f32, 10.0], [30.0, 10.0], [10.0, 30.0], [30.0, 30.0]];
         for (i, xy) in q.iter().enumerate() {
-            write_std_vertex(&mut vb, i, [xy[0], xy[1], 0.5], [0.0, 0.0, -1.0], 0xffff_ffff, [0.0, 0.0]);
+            write_std_vertex(&mut vb, i as u8, [xy[0], xy[1], 0.5], [0.0, 0.0, -1.0], 0xffff_ffff, [0.0, 0.0]);
         }
         let indices = [0u16, 1, 2, 2, 1, 3];
         assert_eq!(device::draw(&mut gx, &mut dev, GXPT_TRIANGLELIST, Some(&vb), 0, 4, Some(&indices)), GX_OK);
@@ -1299,7 +1299,14 @@ mod tests {
         let q = [[2.0f32, 40.0], [22.0, 40.0], [2.0, 60.0], [22.0, 60.0]];
         for (k, (depth, color)) in [(0.2f32, 0xffff_0000u32), (0.8, 0xff00_00ff)].into_iter().enumerate() {
             for (i, xy) in q.iter().enumerate() {
-                write_std_vertex(&mut vb, k * 4 + i, [xy[0], xy[1], depth], [0.0, 0.0, -1.0], color, [0.0, 0.0]);
+                write_std_vertex(
+                    &mut vb,
+                    (k * 4 + i) as u8,
+                    [xy[0], xy[1], depth],
+                    [0.0, 0.0, -1.0],
+                    color,
+                    [0.0, 0.0],
+                );
             }
         }
         let indices = [0u16, 1, 2, 2, 1, 3];
