@@ -111,7 +111,7 @@ pub unsafe fn ee_gamecpp_ru_label(
 }
 
 /// The units' pass of the effects: queue 3 (`DrawPass5`), batched per texture.
-extern "C" fn ru_units_effects(_: *mut c_void) {
+fn ru_units_effects(_: *mut c_void) {
     // SAFETY: the graphics thread's frame
     unsafe { ee_gfx_effect_queues_draw(5) };
 }

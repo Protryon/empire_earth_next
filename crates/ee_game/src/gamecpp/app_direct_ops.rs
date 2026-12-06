@@ -70,6 +70,16 @@ mod sys {
     pub(crate) use ee_ui::lle_hosts::ee_ui_font_table_host;
 }
 
+#[inline]
+fn ptr<T>(h: usize) -> *mut T {
+    core::ptr::with_exposed_provenance_mut(h)
+}
+
+#[inline]
+fn cptr<T>(h: usize) -> *const T {
+    core::ptr::with_exposed_provenance(h)
+}
+
 fn startup(directory: bool) -> *const EeFsString {
     ee_ustring_startup_path(directory) as *const EeFsString
 }
@@ -212,7 +222,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 let t = db_media::terrain_get(a[0] as i32);
                 (*(t as *const EeGameTerrain)).members.mTextureSetID as u32 as i64
             }
-            O::MpTerrainTextureSetOf => (*(p as *const EeGameTerrain)).members.mTextureSetID as u32 as i64,
+            O::MpTerrainTextureSetOf => (*(cptr::<EeGameTerrain>(p as usize))).members.mTextureSetID as u32 as i64,
             O::MpTerrainAttach => {
                 db_media::ee_gamecpp_db_terrain_attach(
                     core::ptr::with_exposed_provenance_mut(p),
@@ -221,7 +231,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::MpTerrainSetTextureSet => {
-                (*(p as *mut EeGameTerrain)).members.mTextureSetID = a[0] as u32 as i32;
+                (*(ptr::<EeGameTerrain>(p as usize))).members.mTextureSetID = a[0] as u32 as i32;
                 0
             }
             O::MpTileVecData => {
@@ -328,7 +338,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::TlImageSetTile => {
-                (*(p as *mut ee_sim::units::obj_fields::EeUnitsDopFields)).mTile =
+                (*(ptr::<ee_sim::units::obj_fields::EeUnitsDopFields>(p as usize))).mTile =
                     core::ptr::with_exposed_provenance_mut(a[0] as usize);
                 0
             }
@@ -394,13 +404,13 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::EntryOptionsMapTypeOf => {
-                let spec = &*(p as *const EeFsSpec);
+                let spec = &*(cptr::<EeFsSpec>(p as usize));
                 let map_type = rec::g_world() + core::mem::offset_of!(gobj::WorldM, mLobbyOptions) + gobj::OPT_MAP_TYPE;
                 wstr::assign(map_type, spec.file.bytes());
                 0
             }
             O::UsgSetDirectory => {
-                let spec = p as *mut EeFsSpec;
+                let spec = ptr::<EeFsSpec>(p as usize);
                 let mut dir = (*startup(true)).bytes().to_vec();
                 dir.extend_from_slice(cbytes(a[0]));
                 dir.push(0);
@@ -415,29 +425,29 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 cppfile::file_create(core::ptr::with_exposed_provenance_mut(p));
                 0
             }
-            O::UsgFOpenWrite => cppfile::ee_fs_file_fopen(p as *mut EeFsSpec, c"w".as_ptr()) as i64,
+            O::UsgFOpenWrite => cppfile::ee_fs_file_fopen(ptr::<EeFsSpec>(p as usize), c"w".as_ptr()) as i64,
             O::UsgPuts => {
-                let fp = (*(p as *const EeFsSpec)).stream;
+                let fp = (*(cptr::<EeFsSpec>(p as usize))).stream;
                 if !fp.is_null() {
                     libc::fputs(core::ptr::with_exposed_provenance::<c_char>(a[0] as usize), fp.cast());
                 }
                 0
             }
             O::UsgFlush => {
-                let fp = (*(p as *const EeFsSpec)).stream;
+                let fp = (*(cptr::<EeFsSpec>(p as usize))).stream;
                 if !fp.is_null() {
                     libc::fflush(fp.cast());
                 }
                 0
             }
             O::UsgFirstFile => cppfile::ee_fs_file_first_file(
-                p as *mut EeFsSpec,
+                ptr::<EeFsSpec>(p as usize),
                 core::ptr::with_exposed_provenance::<c_char>(a[0] as usize),
                 core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a[1] as usize),
                 startup(false),
                 startup(true),
             ) as i64,
-            O::UsgFileName => ee_ustring_text((*(p as *const EeFsSpec)).file.rec) as usize as i64,
+            O::UsgFileName => ee_ustring_text((*(cptr::<EeFsSpec>(p as usize))).file.rec) as usize as i64,
 
             // ---- Empire Earth.cpp (EEGameStateOp)
             O::OptPlayer => gobj::opt_slot(p, a[0] as u32) as i64,
@@ -512,17 +522,17 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 ) as i64
             }
             O::FileSpecSetVolumeStartup => {
-                fs_direct::set_volume_startup(p as *mut EeFsSpec);
+                fs_direct::set_volume_startup(ptr::<EeFsSpec>(p as usize));
                 0
             }
             O::FileSpecSetStartupData => {
                 let tail: &[u8] = if a[0] != 0 { b"data\\Saved Games\\" } else { b"data\\Scenarios\\" };
-                fs_direct::set_directory_startup(p as *mut EeFsSpec, tail);
+                fs_direct::set_directory_startup(ptr::<EeFsSpec>(p as usize), tail);
                 0
             }
             O::FileSpecSetFileW => {
                 let text = ee_uwstring_text(wstr::state(a[0] as usize));
-                ee_ustring_assign_text((*(p as *mut EeFsSpec)).file.us(), text);
+                ee_ustring_assign_text((*(ptr::<EeFsSpec>(p as usize))).file.us(), text);
                 0
             }
             O::CampaignFileName => {
@@ -620,7 +630,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 Box::into_raw(Box::new(EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() })) as usize as i64
             }
             O::StrFree => {
-                let obj = Box::from_raw(p as *mut EeUWideStringObj);
+                let obj = Box::from_raw(ptr::<EeUWideStringObj>(p as usize));
                 ee_base::ustring::ee_uwstring_delete(obj.rec);
                 0
             }
@@ -657,14 +667,14 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::DumpBlankLines => {
-                let fp = (*(p as *const EeFsSpec)).stream;
+                let fp = (*(cptr::<EeFsSpec>(p as usize))).stream;
                 if !fp.is_null() {
                     fwrite_bytes(fp as usize, b"\n\n");
                 }
                 0
             }
             O::DumpLeakTitle => {
-                let fp = (*(p as *const EeFsSpec)).stream;
+                let fp = (*(cptr::<EeFsSpec>(p as usize))).stream;
                 if !fp.is_null() {
                     fwrite_bytes(fp as usize, b"REFERENCE COUNTED MEMORY LEAKS\n\n");
                 }
@@ -752,7 +762,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 Box::into_raw(Box::new(EeUStringObj { rec: ee_base::ustring::ee_ustring_new() })) as usize as i64
             }
             O::UStrFree => {
-                let obj = Box::from_raw(p as *mut EeUStringObj);
+                let obj = Box::from_raw(ptr::<EeUStringObj>(p as usize));
                 ee_base::ustring::ee_ustring_delete(obj.rec);
                 0
             }
@@ -776,23 +786,23 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 let mut name = b"data".to_vec();
                 name.extend_from_slice(ustring_global_bytes(addr_of!(gobj::gU530B88).cast()));
                 name.push(0);
-                ee_ustring_assign_text((*(p as *mut EeFsSpec)).file.us(), name.as_ptr().cast());
+                ee_ustring_assign_text((*(ptr::<EeFsSpec>(p as usize))).file.us(), name.as_ptr().cast());
                 0
             }
             O::FileSpecSetCivilizationDir => {
-                fs_direct::set_directory_startup(p as *mut EeFsSpec, b"Users\\default\\Civilizations\\");
+                fs_direct::set_directory_startup(ptr::<EeFsSpec>(p as usize), b"Users\\default\\Civilizations\\");
                 0
             }
             O::FileSpecSetUserCivilizationsDir => {
                 let mut tail = b"Users\\default\\".to_vec();
                 tail.extend_from_slice(&wstr::bytes(a[0] as usize));
                 tail.push(b'\\');
-                fs_direct::set_directory_startup(p as *mut EeFsSpec, &tail);
+                fs_direct::set_directory_startup(ptr::<EeFsSpec>(p as usize), &tail);
                 0
             }
-            O::FileSpecIsDirectory => ee_base::fs::spec::ee_fs_spec_is_directory(p as *mut EeFsSpec) as i64,
+            O::FileSpecIsDirectory => ee_base::fs::spec::ee_fs_spec_is_directory(ptr::<EeFsSpec>(p as usize)) as i64,
             O::FileSpecCreateDirectory => {
-                ee_base::fs::spec::ee_fs_spec_create_directory(p as *mut EeFsSpec);
+                ee_base::fs::spec::ee_fs_spec_create_directory(ptr::<EeFsSpec>(p as usize));
                 0
             }
             O::DataArchivePresent => {
@@ -842,7 +852,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::EntrySpecFirstFile => {
                 let pat = ee_ustring_text(wstr::narrow::state(a[0] as usize));
                 cppfile::ee_fs_file_first_file(
-                    p as *mut EeFsSpec,
+                    ptr::<EeFsSpec>(p as usize),
                     pat,
                     core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a[1] as usize),
                     startup(false),
@@ -850,18 +860,18 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 ) as i64
             }
             O::EntrySpecNextFile => cppfile::ee_fs_file_next_file(
-                p as *mut EeFsSpec,
+                ptr::<EeFsSpec>(p as usize),
                 core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a[0] as usize),
             ) as i64,
             O::EntrySpecFileIsNot => {
-                let f = ee_ustring_text((*(p as *const EeFsSpec)).file.rec);
+                let f = ee_ustring_text((*(cptr::<EeFsSpec>(p as usize))).file.rec);
                 (ee_base::plat_core::string::PlatStrICmp(
                     f,
                     core::ptr::with_exposed_provenance::<c_char>(a[0] as usize),
                 ) != 0) as i64
             }
             O::EntrySpecFullPath => {
-                let s = &*(p as *const EeFsSpec);
+                let s = &*(cptr::<EeFsSpec>(p as usize));
                 let mut full = s.volume.bytes().to_vec();
                 full.extend_from_slice(s.directory.bytes());
                 full.extend_from_slice(s.file.bytes());
@@ -911,7 +921,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             // the frame's copy of the viewport (gU4E8F08), not gViewport
             O::DuCameraInverseApply => {
                 let inv = (*super::rast::frame_viewport()).camera_inverse;
-                let pt = *(p as *const Ge3DPoint);
+                let pt = *(cptr::<Ge3DPoint>(p as usize));
                 *(core::ptr::with_exposed_provenance_mut::<Ge3DPoint>(a[0] as usize)) = inv.apply_point(pt);
                 0
             }
@@ -982,7 +992,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::DkModelCenter => {
-                let model = (*(p as *const ee_sim::world::unit::Unit)).physical_model.model as usize;
+                let model = (*(cptr::<ee_sim::world::unit::Unit>(p as usize))).physical_model.model as usize;
                 let m = ee_render::ge::cppobj::counted::<ee_render::ge::modobj::EeGeModel>(model);
                 let center = ee_render::ge::modobj::ee_ge_mod_ptr(m, ee_render::ge::modobj::EeGeModPtr::Center)
                     as *const ee_base::math::types::Ge3DPoint;
@@ -1121,7 +1131,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::DuPlaySound => {
-                let s = &*(p as *const crate::preload_media::EeGameSound);
+                let s = &*(cptr::<crate::preload_media::EeGameSound>(p as usize));
                 let sm = g::get!(gSoundManager) as usize;
                 ee_audio::sound::managerobj::ee_sound_manager_play(
                     sm,
@@ -1133,19 +1143,19 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 ) as i64
             }
             O::DuSound1Frame => {
-                let go = &*(p as *const crate::preload_media::EeGameGraphicObject);
+                let go = &*(cptr::<crate::preload_media::EeGameGraphicObject>(p as usize));
                 go.fields.mSound1Frames[a[0] as usize] as i64
             }
             O::DuSound2Frame => {
-                let go = &*(p as *const crate::preload_media::EeGameGraphicObject);
+                let go = &*(cptr::<crate::preload_media::EeGameGraphicObject>(p as usize));
                 go.fields.mSound2Frames[a[0] as usize] as i64
             }
             O::DuSound1 => {
-                let go = &*(p as *const crate::preload_media::EeGameGraphicObject);
+                let go = &*(cptr::<crate::preload_media::EeGameGraphicObject>(p as usize));
                 go.mSounds1[a[0] as usize] as usize as i64
             }
             O::DuSound2 => {
-                let go = &*(p as *const crate::preload_media::EeGameGraphicObject);
+                let go = &*(cptr::<crate::preload_media::EeGameGraphicObject>(p as usize));
                 go.mSounds2[a[0] as usize] as usize as i64
             }
             O::DuNodeSample => {
@@ -1344,7 +1354,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::EntryArchiveCount => path_obj::ee_fs_path_count(path_of(g::get!(gDataPath) as usize), false) as i64,
             O::MemFileRewind => {
-                let st = (*(p as *const ee_base::fs::spec::EeFsMemFileObj)).state;
+                let st = (*(cptr::<ee_base::fs::spec::EeFsMemFileObj>(p as usize))).state;
                 ee_base::fs::ffi::ee_fs_mem_set_position(st, 0, 0);
                 0
             }
@@ -1473,23 +1483,23 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::DsEffectReference => {
                 ee_render::gfx::effect_obj::ee_gfx_effect_reference(
-                    p as *mut ee_render::gfx::effect_obj::EeGfxEffectHead,
+                    ptr::<ee_render::gfx::effect_obj::EeGfxEffectHead>(p as usize),
                 );
                 0
             }
             O::DsEffectRelease => {
-                ee_render::gfx::effect_obj::ee_gfx_effect_release(
-                    p as *mut ee_render::gfx::effect_obj::EeGfxEffectHead,
-                );
+                ee_render::gfx::effect_obj::ee_gfx_effect_release(ptr::<ee_render::gfx::effect_obj::EeGfxEffectHead>(
+                    p as usize,
+                ));
                 0
             }
             O::DsEffectHandle => {
-                let head = p as *const ee_render::gfx::effect_obj::EeGfxEffectHead;
+                let head = cptr::<ee_render::gfx::effect_obj::EeGfxEffectHead>(p as usize);
                 (*(*head).record).handle as i64
             }
             O::DsTileCount => {
-                let head = p as *const ee_render::gfx::effect_obj::EeGfxEffectHead;
-                ee_render::gfx::ffi_effect::ee_gfx_storm_tile_count((*head).record) as i64
+                let head = core::ptr::with_exposed_provenance::<ee_render::gfx::effect_obj::EeGfxEffectHead>(p);
+                ee_render::gfx::ffi_effect::ee_gfx_storm_tile_count(&*(*head).record) as i64
             }
             O::DsRectLoad => {
                 let file = core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize);
@@ -1742,7 +1752,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::DsPointsNew => Box::into_raw(Box::new(Vec::<[i32; 2]>::new())) as usize as i64,
             O::DsPointsDelete => {
                 if p != 0 {
-                    drop(Box::from_raw(p as *mut Vec<[i32; 2]>));
+                    drop(Box::from_raw(ptr::<Vec<[i32; 2]>>(p as usize)));
                 }
                 0
             }
@@ -1751,7 +1761,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 ee_sim::astar::pm_entry::ee_path_find_path_into(
                     0,
                     map,
-                    p as *const ee_sim::astar::hull::EeHullPoint,
+                    cptr::<ee_sim::astar::hull::EeHullPoint>(p as usize),
                     core::ptr::with_exposed_provenance::<ee_sim::astar::hull::EeHullPoint>(a[4] as usize),
                     core::ptr::with_exposed_provenance::<ee_sim::astar::area_geom::EeHullRect>(a[0] as usize),
                     4,
@@ -1765,7 +1775,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::DsCreateWeather => {
-                let tiles = &*(p as *const Vec<[i32; 2]>);
+                let tiles = &*(cptr::<Vec<[i32; 2]>>(p as usize));
                 let eff_mgr =
                     *(rec::g_fields().mEffectManager as *const *mut ee_render::gfx::ffi_manager::EeGfxEffectManager);
                 let ptr = if tiles.is_empty() { core::ptr::null() } else { tiles.as_ptr() as *const i32 };
@@ -1841,12 +1851,12 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::DuErrorsNew => Box::into_raw(Box::new(Vec::<std::ffi::CString>::new())) as usize as i64,
             O::DuErrorsDelete => {
                 if p != 0 {
-                    drop(Box::from_raw(p as *mut Vec<std::ffi::CString>));
+                    drop(Box::from_raw(ptr::<Vec<std::ffi::CString>>(p as usize)));
                 }
                 0
             }
-            O::DuErrorCount => (*(p as *const Vec<std::ffi::CString>)).len() as i64,
-            O::DuErrorAt => (&*(p as *const Vec<std::ffi::CString>))[a[0] as usize].as_ptr() as usize as i64,
+            O::DuErrorCount => (*(cptr::<Vec<std::ffi::CString>>(p as usize))).len() as i64,
+            O::DuErrorAt => (&*(cptr::<Vec<std::ffi::CString>>(p as usize)))[a[0] as usize].as_ptr() as usize as i64,
             O::DuSetErrorString => {
                 let ws = EeUWideStringObj::from_bytes(
                     CStr::from_ptr(core::ptr::with_exposed_provenance::<c_char>(a[0] as usize)).to_bytes(),
@@ -1956,7 +1966,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::OptionsPlayerDelete => {
                 if p != 0 {
-                    drop(Box::from_raw(p as *mut OptPlayerObj));
+                    drop(Box::from_raw(ptr::<OptPlayerObj>(p as usize)));
                 }
                 0
             }
@@ -1964,7 +1974,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::EntrySpecVecNew => Box::into_raw(Box::new(Vec::<*mut EeFsSpec>::new())) as usize as i64,
             O::EntrySpecVecDelete => {
                 if p != 0 {
-                    let v = Box::from_raw(p as *mut Vec<*mut EeFsSpec>);
+                    let v = Box::from_raw(ptr::<Vec<*mut EeFsSpec>>(p as usize));
                     for s in *v {
                         ee_base::fs::path_obj::delete_found_file(s.cast());
                     }
@@ -1977,20 +1987,20 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                     s,
                     core::ptr::with_exposed_provenance::<EeFsSpec>(a[0] as usize),
                 );
-                (&mut *(p as *mut Vec<*mut EeFsSpec>)).push(s);
+                (&mut *(ptr::<Vec<*mut EeFsSpec>>(p as usize))).push(s);
                 0
             }
             O::EntrySpecVecSort => {
-                (&mut *(p as *mut Vec<*mut EeFsSpec>)).sort_by(|x, y| {
+                (&mut *(ptr::<Vec<*mut EeFsSpec>>(p as usize))).sort_by(|x, y| {
                     let bx = CStr::from_ptr(ee_ustring_text((**x).file.rec)).to_bytes();
                     let by = CStr::from_ptr(ee_ustring_text((**y).file.rec)).to_bytes();
                     bx.cmp(by)
                 });
                 0
             }
-            O::EntrySpecVecSize => (&*(p as *const Vec<*mut EeFsSpec>)).len() as i64,
+            O::EntrySpecVecSize => (&*(cptr::<Vec<*mut EeFsSpec>>(p as usize))).len() as i64,
             O::EntrySpecVecGet => {
-                let src = (&*(p as *const Vec<*mut EeFsSpec>))[a[0] as usize];
+                let src = (&*(cptr::<Vec<*mut EeFsSpec>>(p as usize)))[a[0] as usize];
                 ee_base::fs::spec::ee_fs_spec_assign(
                     core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a[1] as usize),
                     src,
@@ -2067,10 +2077,10 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             ) as usize as i64,
             O::TechApplySaved => {
                 ee_sim::tech::nodes::ee_tech_walk_tree(
-                    p as *mut _,
+                    ptr::<_>(p as usize),
                     crate::tech_tree::host::ee_gamecpp_tech_host,
                     ee_sim::tech::nodes::EeTechTreeOp::ApplySavedState,
-                    p as *mut _,
+                    ptr::<_>(p as usize),
                     i32::from(rec::g_fields().mLoadingSavedGame),
                     1,
                     core::ptr::null_mut(),
@@ -2109,7 +2119,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::WSetMap => {
-                let rts = p as *mut ee_sim::records::EeRtsWorldFields;
+                let rts = ptr::<ee_sim::records::EeRtsWorldFields>(p as usize);
                 let old = (*rts).mMap as P;
                 if old != 0 {
                     super::h(O::StDeleteMap, old, &[]);
@@ -2146,7 +2156,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::PlDumpCount => {
-                let upg = p as *const ee_sim::world::UnitClassUpgrade;
+                let upg = cptr::<ee_sim::world::UnitClassUpgrade>(p as usize);
                 let count = (*upg).fields.mMediaCount;
                 if count > 0 {
                     let cls = (*upg).links.mUnitClass as *const ee_sim::world::UnitClass;
@@ -2252,7 +2262,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::StDeleteEnvironment => {
                 if p != 0 {
                     super::weather::ee_gamecpp_env_delete_storms(core::ptr::with_exposed_provenance_mut(p));
-                    drop(Box::from_raw(p as *mut ee_sim::records::EeEnvironmentFields));
+                    drop(Box::from_raw(ptr::<ee_sim::records::EeEnvironmentFields>(p as usize)));
                 }
                 0
             }
@@ -2266,7 +2276,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::StNewScenarioManager => scenario_manager_new() as usize as i64,
             O::StDeleteScenario => {
-                scenario_manager_delete(p as *mut ScenarioManagerObj);
+                scenario_manager_delete(ptr::<ScenarioManagerObj>(p as usize));
                 0
             }
             O::WDeleteScenario => {
@@ -2276,7 +2286,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::GhostDelete => {
                 #[cfg(not(test))]
                 if p != 0 {
-                    let obj = p as *mut super::unit_ai_host::EeGhostUnitObj;
+                    let obj = ptr::<super::unit_ai_host::EeGhostUnitObj>(p as usize);
                     ee_sim::units::ghost_more::ee_units_ghost_more(
                         ee_sim::units::ghost_more::EE_UNITS_GHOST_M_DO_DESTROY,
                         obj.cast(),
@@ -2304,7 +2314,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 sys::ee_rts_minimap_construct(mm.cast(), player, screen);
                 super::minimap::ee_gamecpp_minimap_construct(mm.cast(), core::ptr::null_mut());
                 g::set!(gMiniMap, mm.cast());
-                let map = (*(p as *const ee_sim::records::EeRtsWorldFields)).mMap;
+                let map = (*(cptr::<ee_sim::records::EeRtsWorldFields>(p as usize))).mMap;
                 super::minimap::ee_gamecpp_minimap_set_map(mm.cast(), map.cast());
                 #[cfg(not(test))]
                 crate::screens::mini_map_calls::ffi::ee_screens_mm_update(mm as usize);
@@ -2381,7 +2391,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::MpNewTextureSet => {
-                let t = &*(p as *const ee_data::tables::EeDataTerrainFields);
+                let t = &*(cptr::<ee_data::tables::EeDataTerrainFields>(p as usize));
                 ee_render::ge::game_hosts::tset_make(t.mColumns as u32, t.mRows as u32, t.mTextureTileCoverage as u32)
                     as usize as i64
             }
@@ -2401,13 +2411,13 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::MpTileVecNew => Box::into_raw(Box::new(PtrVec::<[i32; 2]>::new())) as usize as i64,
             O::MpTileVecDelete => {
                 if p != 0 {
-                    drop(Box::from_raw(p as *mut PtrVec<[i32; 2]>));
+                    drop(Box::from_raw(ptr::<PtrVec<[i32; 2]>>(p as usize)));
                 }
                 0
             }
             O::MpTileVecClear => {
                 if p != 0 {
-                    (*(p as *mut PtrVec<[i32; 2]>)).clear();
+                    (*(ptr::<PtrVec<[i32; 2]>>(p as usize))).clear();
                 }
                 0
             }
@@ -2446,7 +2456,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::TlEraseImage => {
-                (*(p as *mut ee_sim::world::Tile)).remove_doppelganger_at(a[0] as usize);
+                (*(ptr::<ee_sim::world::Tile>(p as usize))).remove_doppelganger_at(a[0] as usize);
                 0
             }
             O::PlHotKeyAdd => {
@@ -2485,7 +2495,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 {
                     let act = super::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_CHAT)
                         as *mut super::game_actions_cpp_host::EeARustObj;
-                    let rec_msg = &*(p as *const super::mrecord::EeGamecppMRecord);
+                    let rec_msg = &*(cptr::<super::mrecord::EeGamecppMRecord>(p as usize));
                     ee_uwstring_assign((*act).text.rec, rec_msg.string.rec);
                     (*act).fields.mFromLocalPlayer = a[0] != 0;
                     act as usize as i64
@@ -2574,7 +2584,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::PlHerdsPush => {
-                (*(p as *mut Vec<usize>)).push(a[0] as usize);
+                (*(ptr::<Vec<usize>>(p as usize))).push(a[0] as usize);
                 0
             }
             O::MemFileNew => {

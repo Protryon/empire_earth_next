@@ -22,11 +22,11 @@ use crate::gfx::view;
 pub struct EeGfxGround {
     pub context: *mut c_void,
     /// `GetIsValidTile(UMFloorUnsigned(x), UMFloorUnsigned(y))`
-    pub valid_tile: unsafe extern "C" fn(context: *mut c_void, x: f32, y: f32) -> bool,
+    pub valid_tile: unsafe fn(context: *mut c_void, x: f32, y: f32) -> bool,
     /// `GetIsValidPoint(UMFloorUnsigned(x), UMFloorUnsigned(y))`
-    pub valid_point: unsafe extern "C" fn(context: *mut c_void, x: f32, y: f32) -> bool,
+    pub valid_point: unsafe fn(context: *mut c_void, x: f32, y: f32) -> bool,
     /// `GetMeshZ(x, y)`
-    pub mesh_z: unsafe extern "C" fn(context: *mut c_void, x: f32, y: f32) -> f32,
+    pub mesh_z: unsafe fn(context: *mut c_void, x: f32, y: f32) -> f32,
 }
 
 /// `RTSMouse::ClampPosition`: `*position` kept inside `*bounds`.

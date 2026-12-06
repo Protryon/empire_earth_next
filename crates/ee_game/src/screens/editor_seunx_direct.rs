@@ -33,8 +33,7 @@ fn sea_new(kind: u32, a: [i32; 4]) -> usize {
 
 /// `static_cast<EEAction*>(new EEARust(kind))` (the editor's click and lasso classes are its constructors).
 pub(crate) fn ga_new(kind: u32) -> usize {
-    // SAFETY: a new action
-    unsafe { crate::gamecpp::game_actions_cpp_host::ga_new(kind) as usize }
+    crate::gamecpp::game_actions_cpp_host::ga_new(kind) as usize
 }
 
 /// `gUnitPicker.PickUnit(point, 0)` (referenced).

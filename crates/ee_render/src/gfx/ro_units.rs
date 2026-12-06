@@ -209,7 +209,7 @@ pub struct EeGfxUnitsScene {
     pub debug_unit: i32,
     pub debug_text: *const u8,
     /// the effects of render queue 3, batched per texture (`DrawPass5`)
-    pub draw_effects: extern "C" fn(context: *mut c_void),
+    pub draw_effects: fn(context: *mut c_void),
 }
 
 /// The media (0x5294e0..0x529504).

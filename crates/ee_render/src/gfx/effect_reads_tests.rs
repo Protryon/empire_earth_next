@@ -122,7 +122,7 @@ thread_local! {
     static GRAPHIC: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-extern "C" fn unit_graphic(_context: *mut c_void, _unit: u64) -> u64 {
+fn unit_graphic(_context: *mut c_void, _unit: u64) -> u64 {
     GRAPHIC.with(|g| g.get())
 }
 

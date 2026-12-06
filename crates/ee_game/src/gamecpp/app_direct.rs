@@ -261,7 +261,7 @@ fn action_new(kind: u32, set: impl FnOnce(&mut crate::screens::game_actions::EeS
         return 0;
     }
     // SAFETY: a new action
-    let action = unsafe { crate::gamecpp::game_actions_cpp_host::ga_new(kind) } as P;
+    let action = crate::gamecpp::game_actions_cpp_host::ga_new(kind) as P;
     // SAFETY: the new action's record
     set(unsafe { &mut *crate::screens::actions::ga_fields(action) });
     action

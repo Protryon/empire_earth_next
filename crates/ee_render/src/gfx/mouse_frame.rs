@@ -31,7 +31,7 @@ pub struct EeGfxMouseSaveUnder {
 
 /// The surface call the frame makes of the C++ (`GESurface::Dereference`, whose last one deletes the surface).
 pub struct EeGfxMouseSurfaces {
-    pub dereference: extern "C" fn(surface: *mut c_void),
+    pub dereference: fn(surface: *mut c_void),
 }
 
 /// The surface calls (the tests' log).

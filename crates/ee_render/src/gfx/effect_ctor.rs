@@ -405,7 +405,14 @@ pub(crate) fn construct(a: &EeGfxEffectArgs) -> EffectPtr {
         EeGfxEffectEntry::Weather => {
             attach(e, 0, g, kind, false);
             // SAFETY: the effect's live record; the entry's tiles
-            unsafe { crate::gfx::ffi_effect::ee_gfx_storm_new((*e).record, a.tiles, a.tile_count) };
+            unsafe {
+                let tiles = if a.tiles.is_null() || a.tile_count == 0 {
+                    &[]
+                } else {
+                    std::slice::from_raw_parts(a.tiles.cast::<[i32; 2]>(), a.tile_count as usize)
+                };
+                crate::gfx::ffi_effect::ee_gfx_storm_new(&mut *(*e).record, tiles);
+            }
             call(e, EeGfxEffect3DOp::Create, std::ptr::null_mut());
         }
     }

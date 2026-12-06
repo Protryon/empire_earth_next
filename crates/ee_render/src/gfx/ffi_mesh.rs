@@ -32,11 +32,11 @@ unsafe fn slice_mut<'a, T>(p: *mut T, count: usize) -> &'a mut [T] {
 pub struct EeGfxFarmTerrain {
     pub context: *mut c_void,
     /// `GetZ(x, y)`
-    pub z: unsafe extern "C" fn(context: *mut c_void, x: u32, y: u32) -> f32,
+    pub z: unsafe fn(context: *mut c_void, x: u32, y: u32) -> f32,
     /// `*GetVertexNormal(x, y)`
-    pub normal: unsafe extern "C" fn(context: *mut c_void, x: u32, y: u32) -> GeVector,
+    pub normal: unsafe fn(context: *mut c_void, x: u32, y: u32) -> GeVector,
     /// `GetMeshZ(x, y)`
-    pub mesh_z: unsafe extern "C" fn(context: *mut c_void, x: f32, y: f32) -> f32,
+    pub mesh_z: unsafe fn(context: *mut c_void, x: f32, y: f32) -> f32,
 }
 
 pub(crate) struct CppFarmTerrain(pub(crate) EeGfxFarmTerrain);
@@ -61,13 +61,13 @@ impl FarmTerrain for CppFarmTerrain {
 pub struct EeGfxVolcanoTerrain {
     pub context: *mut c_void,
     /// `mTerrainMesh.GetZ(x, y)`
-    pub z: unsafe extern "C" fn(context: *mut c_void, x: u32, y: u32) -> f32,
+    pub z: unsafe fn(context: *mut c_void, x: u32, y: u32) -> f32,
     /// `EETerrainTable::Get(mTerrainMesh.GetTextureSetID(x, y))->mColor`
-    pub color: unsafe extern "C" fn(context: *mut c_void, x: u32, y: u32) -> EeGfxColor,
+    pub color: unsafe fn(context: *mut c_void, x: u32, y: u32) -> EeGfxColor,
     /// `mTerrainMesh.GetIsValidTile(x, y)`
-    pub valid_tile: unsafe extern "C" fn(context: *mut c_void, x: u32, y: u32) -> bool,
+    pub valid_tile: unsafe fn(context: *mut c_void, x: u32, y: u32) -> bool,
     /// `GetVertexColor(x, y, corner)`
-    pub light: unsafe extern "C" fn(context: *mut c_void, x: i32, y: i32, corner: i32) -> EeGfxColor,
+    pub light: unsafe fn(context: *mut c_void, x: i32, y: i32, corner: i32) -> EeGfxColor,
 }
 
 struct CppVolcanoTerrain(EeGfxVolcanoTerrain);

@@ -30,15 +30,15 @@ pub struct EeGfxDecalEffect {
 pub struct EeGfxDecalHost {
     pub context: *mut c_void,
     /// a graphic effect's numbers (`EEGraphicEffect*`)
-    pub effect: extern "C" fn(context: *mut c_void, effect: *mut c_void) -> EeGfxDecalEffect,
+    pub effect: fn(context: *mut c_void, effect: *mut c_void) -> EeGfxDecalEffect,
     /// the manager's effect after `effect` in its list (newest first; null: the head), null past the last
-    pub next: extern "C" fn(context: *mut c_void, effect: *mut c_void) -> *mut c_void,
+    pub next: fn(context: *mut c_void, effect: *mut c_void) -> *mut c_void,
     /// an effect's record (`EEEffect::mRecord`)
-    pub record: extern "C" fn(context: *mut c_void, effect: *mut c_void) -> *mut EeGfxEffectRecord,
+    pub record: fn(context: *mut c_void, effect: *mut c_void) -> *mut EeGfxEffectRecord,
     /// the map's height at a point (`gWorld.mMap->GetHeight`)
-    pub height: extern "C" fn(context: *mut c_void, point: *const Ge3DPoint) -> f32,
+    pub height: fn(context: *mut c_void, point: *const Ge3DPoint) -> f32,
     /// the effect placed at a point (`gEffectManager->CreatePlacedEffect(point, effect, NULL)`)
-    pub place: extern "C" fn(context: *mut c_void, effect: *mut c_void, point: *const Ge3DPoint),
+    pub place: fn(context: *mut c_void, effect: *mut c_void, point: *const Ge3DPoint),
 }
 
 /// The placement's questions (the tests' log).

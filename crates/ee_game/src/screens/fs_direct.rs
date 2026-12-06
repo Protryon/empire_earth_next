@@ -65,7 +65,7 @@ impl Drop for Str {
 ///
 /// # Safety
 /// `at` is writable for an `EeFsSpec`.
-unsafe extern "C" fn make_spec(at: *mut c_void) {
+unsafe fn make_spec(at: *mut c_void) {
     let s = at as *mut EeFsSpec;
     // SAFETY: the contract; a fresh record (the slot's zeroed memory) written whole, then initialised
     unsafe {

@@ -445,7 +445,7 @@ pub struct EeGfxEffectRefs {
     pub plane_model: *const u64,
     pub volcano_model: *const u64,
     /// `((EEUnit*)unit)->GetModel()`
-    pub unit_graphic: extern "C" fn(context: *mut c_void, unit: u64) -> u64,
+    pub unit_graphic: fn(context: *mut c_void, unit: u64) -> u64,
 }
 
 /// One answer's view of the effect: the host's context and refs, its unit and the current player.

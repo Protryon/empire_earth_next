@@ -182,7 +182,7 @@ fn rain_sound_level(e: EffectPtr, sound: u64, volume: f32) {
 // ---- the weather storms' map (EeGfxStormHost)
 
 /// The tile is deep or shallow water (false off the map).
-pub extern "C" fn ee_gamecpp_fx_storm_is_water(_: *mut c_void, x: i32, y: i32) -> bool {
+pub fn ee_gamecpp_fx_storm_is_water(_: *mut c_void, x: i32, y: i32) -> bool {
     let t = crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize;
     if t == 0 {
         return false;
@@ -192,7 +192,7 @@ pub extern "C" fn ee_gamecpp_fx_storm_is_water(_: *mut c_void, x: i32, y: i32) -
 }
 
 /// `EEGetNextTile(from, EEGetTileDirection(from, to), 1)` into `out`.
-pub extern "C" fn ee_gamecpp_fx_storm_step_toward(_: *mut c_void, fx: i32, fy: i32, tx: i32, ty: i32, out: *mut i32) {
+pub fn ee_gamecpp_fx_storm_step_toward(_: *mut c_void, fx: i32, fy: i32, tx: i32, ty: i32, out: *mut i32) {
     let mut tile: [i32; 2] = [0, 0];
     let direction = ee_units_uu_tile_direction(fx, fy, tx, ty);
     let [x, y] = &mut tile;
@@ -206,7 +206,7 @@ pub extern "C" fn ee_gamecpp_fx_storm_step_toward(_: *mut c_void, fx: i32, fy: i
 }
 
 /// The land ripple where a drop hit the water.
-pub extern "C" fn ee_gamecpp_fx_storm_ripple(_: *mut c_void, x: f32, y: f32) {
+pub fn ee_gamecpp_fx_storm_ripple(_: *mut c_void, x: f32, y: f32) {
     let splash = Ge3DPoint::new(x, y, 0.0);
     let ripple = hp(O::FxLandRipple, 0, &[]);
     h(O::FxWorldPlacedEffect, 0, &[cptr(&splash), pa(ripple)]);
@@ -214,47 +214,47 @@ pub extern "C" fn ee_gamecpp_fx_storm_ripple(_: *mut c_void, x: f32, y: f32) {
 
 // ---- the terrain under a volcano and a farm field (their contexts: the world's map and its mesh)
 
-unsafe extern "C" fn volcano_z(_: *mut c_void, x: u32, y: u32) -> f32 {
+unsafe fn volcano_z(_: *mut c_void, x: u32, y: u32) -> f32 {
     crate::gamecpp::gameops_direct::mesh_get_z_f(0, &[x as i64, y as i64], &[]) as f32
 }
 
-unsafe extern "C" fn volcano_color(_: *mut c_void, x: u32, y: u32) -> EeGfxColor {
+unsafe fn volcano_color(_: *mut c_void, x: u32, y: u32) -> EeGfxColor {
     let mut c = EeGfxColor::default();
     h(O::FxTerrainColor, 0, &[x as i64, y as i64, ptr(&mut c)]);
     c
 }
 
-unsafe extern "C" fn volcano_valid_tile(_: *mut c_void, x: u32, y: u32) -> bool {
+unsafe fn volcano_valid_tile(_: *mut c_void, x: u32, y: u32) -> bool {
     crate::gamecpp::gameops_direct::mesh_valid_tile(0, &[x as i64, y as i64], &[]) != 0
 }
 
 /// `gWorld.mMap->GetVertexColor(x, y, corner)`: the mesh's colour at the tile's corner (0 bottom-left, 1
 /// bottom-right, 2 top-left, 3 top-right: its vertex one step right for 1 and 3, one step down for 0 and 1).
-unsafe extern "C" fn volcano_light(_: *mut c_void, x: i32, y: i32, corner: i32) -> EeGfxColor {
+unsafe fn volcano_light(_: *mut c_void, x: i32, y: i32, corner: i32) -> EeGfxColor {
     let vx = (x as i32 + i32::from(corner == 1 || corner == 3)) as u32;
     let vy = (y as i32 + i32::from(corner == 0 || corner == 1)) as u32;
     // SAFETY: the world's map's mesh (three floats at the colour)
     unsafe { *(ee_render::ge::tmobj::ee_ge_tm_vertex_color(super::rast::world_mesh(), vx, vy) as *const EeGfxColor) }
 }
 
-unsafe extern "C" fn farm_z(_: *mut c_void, x: u32, y: u32) -> f32 {
+unsafe fn farm_z(_: *mut c_void, x: u32, y: u32) -> f32 {
     crate::gamecpp::gameops_direct::mesh_get_z_f(0, &[x as i64, y as i64], &[]) as f32
 }
 
-unsafe extern "C" fn farm_normal(_: *mut c_void, x: u32, y: u32) -> GeVector {
+unsafe fn farm_normal(_: *mut c_void, x: u32, y: u32) -> GeVector {
     let mut n = GeVector::default();
     h(O::FxVertexNormal, 0, &[x as i64, y as i64, ptr(&mut n)]);
     n
 }
 
-unsafe extern "C" fn farm_mesh_z(_: *mut c_void, x: f32, y: f32) -> f32 {
+unsafe fn farm_mesh_z(_: *mut c_void, x: f32, y: f32) -> f32 {
     crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[x, y]) as f32
 }
 
 // ---- the 3D kinds' answers (EeGfxEffectAnswers3D)
 
 /// The frame's sound at the unit, kept as the effect's (EEE3DDisease::Step and SetSound, 0xec6bd).
-pub extern "C" fn ee_gamecpp_fx_animation_sound(ask: *mut c_void, frame: u32, changed: bool) {
+pub fn ee_gamecpp_fx_animation_sound(ask: *mut c_void, frame: u32, changed: bool) {
     let e = eff(ask);
     let cx = unit_complex(head(e).unit as P);
     let at = position(&cx_location(cx));
@@ -264,11 +264,7 @@ pub extern "C" fn ee_gamecpp_fx_animation_sound(ask: *mut c_void, frame: u32, ch
 }
 
 /// The energy wall's posts on a gate: its two end parts (EEE3DEnergyWall::Place, 0xed784).
-pub extern "C" fn ee_gamecpp_fx_wall_gate_posts(
-    ask: *mut c_void,
-    first: *mut Ge3DPoint,
-    second: *mut Ge3DPoint,
-) -> bool {
+pub fn ee_gamecpp_fx_wall_gate_posts(ask: *mut c_void, first: *mut Ge3DPoint, second: *mut Ge3DPoint) -> bool {
     let cx = unit_complex(head(eff(ask)).unit as P);
     let class = hp(O::FxCxGetClass, cx, &[]);
     if class_fields(class).mCategory != FX_CATEGORY_GATE {
@@ -287,7 +283,7 @@ pub extern "C" fn ee_gamecpp_fx_wall_gate_posts(
 }
 
 /// The height of the last living, finished wall piece or gate side part of the wall's owner on a tile (0xee00c).
-pub extern "C" fn ee_gamecpp_fx_wall_piece(ask: *mut c_void, x: i32, y: i32, z: *mut f32) -> bool {
+pub fn ee_gamecpp_fx_wall_piece(ask: *mut c_void, x: i32, y: i32, z: *mut f32) -> bool {
     let cx = unit_complex(head(eff(ask)).unit as P);
     let owner = player_id(crate::gamecpp::gameops_direct::un_player(cx, &[], &[]) as usize);
     let mut found = false;
@@ -316,12 +312,7 @@ pub extern "C" fn ee_gamecpp_fx_wall_piece(ask: *mut c_void, x: i32, y: i32, z: 
 /// 3x3, following the terrain, coloured by terrain and lighting and blended into textures\Volcano.png near the centre,
 /// and the cone heights from the image's alpha (ee_gfx volcano.rs); the model made and referenced, placed at its
 /// centre, the bounding radius to the cone's top, the texture.
-pub extern "C" fn ee_gamecpp_fx_volcano_build(
-    ask: *mut c_void,
-    points: *mut Ge3DPoint,
-    heights: *mut f32,
-    count: u32,
-) -> i32 {
+pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points: *mut Ge3DPoint, heights: *mut f32, count: u32) -> i32 {
     let e = eff(ask);
     let record = head(e).record;
     let height_scale = ee_render::gfx::effect_reads::GraphicEffect(head(e).graphic_effect as P).fields().mSize;
@@ -426,12 +417,12 @@ pub extern "C" fn ee_gamecpp_fx_volcano_build(
 }
 
 /// The terrain under a farm field (the world's mesh).
-pub extern "C" fn ee_gamecpp_fx_farm_terrain(_: *mut c_void) -> EeGfxFarmTerrain {
+pub fn ee_gamecpp_fx_farm_terrain(_: *mut c_void) -> EeGfxFarmTerrain {
     EeGfxFarmTerrain { context: std::ptr::null_mut(), z: farm_z, normal: farm_normal, mesh_z: farm_mesh_z }
 }
 
 /// The farm's drop site: the first drop site's tile.
-pub extern "C" fn ee_gamecpp_fx_farm_drop_site(ask: *mut c_void, x: *mut i32, y: *mut i32) -> bool {
+pub fn ee_gamecpp_fx_farm_drop_site(ask: *mut c_void, x: *mut i32, y: *mut i32) -> bool {
     let cx = unit_complex(head(eff(ask)).unit as P);
     let (found, units) = ee_sim::units::uu_ffi::farm_drop_sites(cx as u64);
     if !found {
@@ -449,7 +440,7 @@ pub extern "C" fn ee_gamecpp_fx_farm_drop_site(ask: *mut c_void, x: *mut i32, y:
 
 /// The current player's doppelganger of the farm: 1 built, 0 not, -1 none (or the free camera, or a player who sees
 /// everything).
-pub extern "C" fn ee_gamecpp_fx_farm_doppelganger(ask: *mut c_void) -> i32 {
+pub fn ee_gamecpp_fx_farm_doppelganger(ask: *mut c_void) -> i32 {
     let unit = head(eff(ask)).unit as P;
     let current = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     let mut d: P = 0;
@@ -466,7 +457,7 @@ pub extern "C" fn ee_gamecpp_fx_farm_doppelganger(ask: *mut c_void) -> i32 {
 }
 
 /// The farm's draw opacity (Fn23CEE2).
-pub extern "C" fn ee_gamecpp_fx_farm_opacity(ask: *mut c_void, opacity: f32) -> f32 {
+pub fn ee_gamecpp_fx_farm_opacity(ask: *mut c_void, opacity: f32) -> f32 {
     let mut o = opacity;
     let cx = unit_complex(head(eff(ask)).unit as P);
     crate::gamecpp::sim_calls::ck_translucent(cx, ptr(&mut o) as u64, false);
@@ -474,7 +465,7 @@ pub extern "C" fn ee_gamecpp_fx_farm_opacity(ask: *mut c_void, opacity: f32) -> 
 }
 
 /// The earthquake's ground under a point (EEE3DEarthquake, 0xec6e4..0xed606).
-pub extern "C" fn ee_gamecpp_fx_ground_point(_: *mut c_void, point: *const Ge3DPoint) -> Ge3DPoint {
+pub fn ee_gamecpp_fx_ground_point(_: *mut c_void, point: *const Ge3DPoint) -> Ge3DPoint {
     // SAFETY: the caller's point
     let g = unsafe { *point };
     super::map::world_ground_point(&g)
@@ -482,7 +473,7 @@ pub extern "C" fn ee_gamecpp_fx_ground_point(_: *mut c_void, point: *const Ge3DP
 
 /// The rain's sounds (EEE3DRain::StartSounds, 0xf8195): the loop at the start or after a load, the thunder `rumble`
 /// (1 or 2), both levels.
-pub extern "C" fn ee_gamecpp_fx_rain_sounds(ask: *mut c_void, start: bool, rumble: i32) {
+pub fn ee_gamecpp_fx_rain_sounds(ask: *mut c_void, start: bool, rumble: i32) {
     let e = eff(ask);
     // SAFETY: the effect's record
     let ids = unsafe { (*head(e).record).storm.sounds };
@@ -509,7 +500,7 @@ pub extern "C" fn ee_gamecpp_fx_rain_sounds(ask: *mut c_void, start: bool, rumbl
 }
 
 /// The emitter's animation sound at its place (its graphic effect's object, if any).
-pub extern "C" fn ee_gamecpp_fx_emitter_sound(ask: *mut c_void, location: *const Ge3DPoint, first: bool) {
+pub fn ee_gamecpp_fx_emitter_sound(ask: *mut c_void, location: *const Ge3DPoint, first: bool) {
     let e = eff(ask);
     let object = hp(O::FxGeffObject, head(e).graphic_effect as P, &[]);
     if object != 0 {
@@ -525,7 +516,7 @@ pub extern "C" fn ee_gamecpp_fx_emitter_sound(ask: *mut c_void, location: *const
 /// The goal a state-0 confirmation shows: the last goal of the unit's goal queue as a location goal (on the tile at
 /// the effect: blocked when the unit cannot stand there and its player sees it; forced; a move), else whether its
 /// active goal unloads a transport (EEE3DCommandConfirmation::SetUp).
-pub extern "C" fn ee_gamecpp_fx_confirm_goal(ask: *mut c_void, queue: u32, tx: i32, ty: i32) -> EeGfxConfirmGoal {
+pub fn ee_gamecpp_fx_confirm_goal(ask: *mut c_void, queue: u32, tx: i32, ty: i32) -> EeGfxConfirmGoal {
     let unit = head(eff(ask)).unit as P;
     if unit == 0 {
         return EeGfxConfirmGoal::NoUnit;
@@ -561,7 +552,7 @@ pub extern "C" fn ee_gamecpp_fx_confirm_goal(ask: *mut c_void, queue: u32, tx: i
 
 /// The kept object's (`part0`: the first part's) animation sound for the frame at the location, kept as the effect's
 /// (EEE2DImpact::Step and SetSound, 0xe166b / 0xe17ed).
-pub extern "C" fn ee_gamecpp_fx_part_sound(ask: *mut c_void, at: Ge3DPoint, frame: u32, changed: bool, part0: bool) {
+pub fn ee_gamecpp_fx_part_sound(ask: *mut c_void, at: Ge3DPoint, frame: u32, changed: bool, part0: bool) {
     let e = eff(ask);
     let object = if part0 { ee_gfx_effect_part_object(e, 0) as P } else { head(e).graphic_object as P };
     let node = play_animation_sound(&at, object, head(e).sound, frame, changed);
@@ -569,13 +560,13 @@ pub extern "C" fn ee_gamecpp_fx_part_sound(ask: *mut c_void, at: Ge3DPoint, fram
 }
 
 /// The unit's area effects count set (`FnE123D` at 0).
-pub extern "C" fn ee_gamecpp_fx_set_area_effects(ask: *mut c_void, count: i32) {
+pub fn ee_gamecpp_fx_set_area_effects(ask: *mut c_void, count: i32) {
     let cx = unit_complex(head(eff(ask)).unit as P);
     with_unit_mut(cx, |unit| unit.complex.mNumAreaEffects = count as u32);
 }
 
 /// The unit's type is in its player's active group; a town centre or capitol also with 0x23 or 0x29 there.
-pub extern "C" fn ee_gamecpp_fx_icons_selected(ask: *mut c_void) -> bool {
+pub fn ee_gamecpp_fx_icons_selected(ask: *mut c_void) -> bool {
     let cx = unit_complex(head(eff(ask)).unit as P);
     let kind = class_fields(unit_class(cx)).mUnitType;
     let group = pobj(crate::gamecpp::gameops_direct::un_player(cx, &[], &[]) as usize).mActiveGroup as P;
@@ -591,7 +582,7 @@ pub extern "C" fn ee_gamecpp_fx_icons_selected(ask: *mut c_void) -> bool {
 }
 
 /// The ground point under `at` when its tile is on the map.
-pub extern "C" fn ee_gamecpp_fx_ground_at(_: *mut c_void, at: Ge3DPoint) -> EeGfx2DPoint {
+pub fn ee_gamecpp_fx_ground_at(_: *mut c_void, at: Ge3DPoint) -> EeGfx2DPoint {
     let mut p = EeGfx2DPoint::default();
     if tile_under(at.x, at.y) == 0 {
         return p;
@@ -602,7 +593,7 @@ pub extern "C" fn ee_gamecpp_fx_ground_at(_: *mut c_void, at: Ge3DPoint) -> EeGf
 }
 
 /// The glow's area: the visible terrain's bottom left and size, the unit's tile.
-pub extern "C" fn ee_gamecpp_fx_glow_area(ask: *mut c_void) -> EeGfxGlowArea {
+pub fn ee_gamecpp_fx_glow_area(ask: *mut c_void) -> EeGfxGlowArea {
     let (mut x, mut y, mut w, mut ht): (u32, u32, u32, u32) = (0, 0, 0, 0);
     h(O::FxVisibleBottomLeft, 0, &[ptr(&mut x), ptr(&mut y)]);
     h(O::FxVisibleDimensions, 0, &[ptr(&mut w), ptr(&mut ht)]);
@@ -615,7 +606,7 @@ pub extern "C" fn ee_gamecpp_fx_glow_area(ask: *mut c_void) -> EeGfxGlowArea {
 
 /// EEEDamagedEffect::Step's facts (0x10225c): its graphic effect's, then its unit's (the outer part on the map), the
 /// damage tag points of linked effect 1's kind, its health, hidden when cloaked to the current player's enemy.
-pub extern "C" fn ee_gamecpp_fx_damaged_tick(e: EffectPtr) -> EeGfxDamagedTick {
+pub fn ee_gamecpp_fx_damaged_tick(e: EffectPtr) -> EeGfxDamagedTick {
     let mut tick = EeGfxDamagedTick::default();
     let geff = head(e).graphic_effect as P;
     tick.has_linked2 = hp(O::FxGeffLinked2, geff, &[]) != 0;
@@ -796,7 +787,7 @@ pub fn ee_gamecpp_fx_goal_ground(_: *mut c_void, point: *const Ge3DPoint, out: *
 // ---- the world tables' other entries
 
 /// The capture's records (EESimCaptureRecord) as the manager's captures write them.
-pub extern "C" fn ee_gamecpp_fx_capture(op: EeGfxCaptureOp, tag: u32, data: *const u8, len: u32) -> u32 {
+pub fn ee_gamecpp_fx_capture(op: EeGfxCaptureOp, tag: u32, data: *const u8, len: u32) -> u32 {
     match op {
         EeGfxCaptureOp::Active => ee_app_capture_active() as u32,
         EeGfxCaptureOp::Keeps => ee_app_capture_keeps(tag) as u32,
@@ -824,19 +815,19 @@ pub extern "C" fn ee_gamecpp_fx_capture(op: EeGfxCaptureOp, tag: u32, data: *con
 }
 
 /// A sound node stopped and dereferenced.
-pub extern "C" fn ee_gamecpp_fx_sound_release(node: u64) {
+pub fn ee_gamecpp_fx_sound_release(node: u64) {
     h(O::FxSoundStop, node as P, &[]);
     crate::gamecpp::gameops_direct::node_dereference(node as P, &[], &[]);
 }
 
-pub extern "C" fn ee_gamecpp_fx_sound_object_unload(id: u32) {
+pub fn ee_gamecpp_fx_sound_object_unload(id: u32) {
     let sound = crate::gamecpp::gameops_direct::sound_object_get(0, &[id as i64], &[]) as usize;
     if sound != 0 {
         h(O::FxSoundObjectUnload, sound, &[]);
     }
 }
 
-pub extern "C" fn ee_gamecpp_fx_sound_object_load(id: u32) {
+pub fn ee_gamecpp_fx_sound_object_load(id: u32) {
     let sound = crate::gamecpp::gameops_direct::sound_object_get(0, &[id as i64], &[]) as usize;
     if sound != 0 {
         h(O::FxSoundObjectLoad, sound, &[]);
@@ -844,7 +835,7 @@ pub extern "C" fn ee_gamecpp_fx_sound_object_load(id: u32) {
 }
 
 /// The map tile at (x, y): -1 none, else whether the current player sees it.
-pub extern "C" fn ee_gamecpp_fx_tile_seen(x: i64, y: i64) -> i32 {
+pub fn ee_gamecpp_fx_tile_seen(x: i64, y: i64) -> i32 {
     let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i32 as i64, y as i32 as i64], &[]) as usize;
     if tile == 0 {
         return -1;
@@ -854,7 +845,7 @@ pub extern "C" fn ee_gamecpp_fx_tile_seen(x: i64, y: i64) -> i32 {
 }
 
 /// The current player's doppelganger of the unit (or its complex unit) on the tile at (x, y).
-pub extern "C" fn ee_gamecpp_fx_doppelganger(x: i64, y: i64, unit: u64, complex: bool) -> bool {
+pub fn ee_gamecpp_fx_doppelganger(x: i64, y: i64, unit: u64, complex: bool) -> bool {
     let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i32 as i64, y as i32 as i64], &[]) as usize;
     let u = if complex { unit_complex(unit as P) } else { unit as P };
     h(O::FxHasDoppelganger, tile, &[pa(u)]) != 0
@@ -862,7 +853,7 @@ pub extern "C" fn ee_gamecpp_fx_doppelganger(x: i64, y: i64, unit: u64, complex:
 
 /// A shooter's weapon point (ee_combat's weapon_point with its CBEW capture): with the tag points at its animation
 /// when `test_list` finds them, else assumed.
-pub extern "C" fn ee_gamecpp_fx_weapon_point(unit: u64, site: i32, test_list: bool, tagged: *mut bool) -> Ge3DPoint {
+pub fn ee_gamecpp_fx_weapon_point(unit: u64, site: i32, test_list: bool, tagged: *mut bool) -> Ge3DPoint {
     let u = unit as P;
     let model = crate::gamecpp::gameops_direct::un_get_model(u, &[], &[]) as usize;
     let cx = unit_complex(u);
@@ -881,7 +872,7 @@ pub extern "C" fn ee_gamecpp_fx_weapon_point(unit: u64, site: i32, test_list: bo
 }
 
 /// `gEffectDetail` (`set` >= 0: set it first).
-pub extern "C" fn ee_gamecpp_fx_effect_detail(set: i64) -> u32 {
+pub fn ee_gamecpp_fx_effect_detail(set: i64) -> u32 {
     if set >= 0 {
         super::global_objects::with_pref(|p| p.mEffectDetail = set as u32 as i32);
     }
@@ -889,7 +880,7 @@ pub extern "C" fn ee_gamecpp_fx_effect_detail(set: i64) -> u32 {
 }
 
 /// An `FSMemoryFile`'s bytes and length.
-pub extern "C" fn ee_gamecpp_fx_memory_file_data(file: *mut c_void, len: *mut u32) -> *const u8 {
+pub fn ee_gamecpp_fx_memory_file_data(file: *mut c_void, len: *mut u32) -> *const u8 {
     let mut length: u32 = 0;
     h(O::FxMemoryLength, file as P, &[ptr(&mut length)]);
     // SAFETY: the caller's length

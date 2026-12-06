@@ -84,6 +84,11 @@ mod sys {
     pub(crate) use ee_sim::units::uu_body::game::ee_units_ub_body;
 }
 
+#[inline]
+fn ptr<T>(h: usize) -> *mut T {
+    core::ptr::with_exposed_provenance_mut(h)
+}
+
 pub(crate) unsafe fn camera_move_to(
     unit_a: usize,
     loc_a: Ge3DPoint,
@@ -320,7 +325,7 @@ pub(crate) unsafe extern "C" fn text_op(
         }),
         EE_SCENARIO_TEXT_OP_ERROR_FORMAT => {
             let mut s = EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() };
-            wstr::resource(&mut s as *mut EeUWideStringObj as P, value as u32 as i64);
+            wstr::resource(core::ptr::from_mut(&mut s) as P, value as u32 as i64);
             let p = ee_uwstring_text(s.rec);
             let mut v = if p.is_null() { Vec::new() } else { CStr::from_ptr(p).to_bytes().to_vec() };
             v.push(0);
@@ -437,12 +442,14 @@ pub(crate) unsafe extern "C" fn host_object(_: *mut c_void, index: i32) -> *cons
 /// cbindgen:ignore
 pub(crate) unsafe extern "C" fn entry(op: u32, p: *mut c_void, a: i64, b: i64) -> i64 {
     match op {
-        EE_SCENARIO_EN_MANAGER_DATA => &mut (*(p as *mut EeScenarioManagerLayout)).mData as *mut _ as usize as i64,
+        EE_SCENARIO_EN_MANAGER_DATA => {
+            &mut (*(ptr::<EeScenarioManagerLayout>(p as usize))).mData as *mut _ as usize as i64
+        }
         EE_SCENARIO_EN_MANAGER_MEDIA => {
-            &mut (*(p as *mut EeScenarioManagerLayout)).mMediaStrings as *mut _ as usize as i64
+            &mut (*(ptr::<EeScenarioManagerLayout>(p as usize))).mMediaStrings as *mut _ as usize as i64
         }
         EE_SCENARIO_EN_MANAGER_MESSAGES => {
-            &mut (*(p as *mut EeScenarioManagerLayout)).mMessages as *mut _ as usize as i64
+            &mut (*(ptr::<EeScenarioManagerLayout>(p as usize))).mMessages as *mut _ as usize as i64
         }
         EE_SCENARIO_EN_MANAGER => g_fields().mScenarioManager as usize as i64,
         EE_SCENARIO_EN_SAVE_VERSION => {
@@ -510,7 +517,7 @@ pub(crate) unsafe extern "C" fn capture(op: u32, p: *const c_void, a: i64, b: i6
             }
         }
         EE_SCENARIO_CAP_MEDIA_SECTION => {
-            let m = p as *mut EeScenarioManagerLayout;
+            let m = ptr::<EeScenarioManagerLayout>(p as usize);
             let sec = ee_scenario_media_section(&mut (*m).mMediaStrings, a as u32) as *const EeUWideStringObj;
             ee_uwstring_text((*sec).rec) as usize as i64
         }
@@ -573,7 +580,7 @@ pub(crate) unsafe extern "C" fn capture(op: u32, p: *const c_void, a: i64, b: i6
             #[cfg(not(test))]
             {
                 sys::ee_scenario_en_manager_save(
-                    p as *mut c_void,
+                    ptr::<c_void>(p as usize),
                     core::ptr::with_exposed_provenance_mut::<c_void>(a as usize),
                     (b >> 32) as u32,
                     b as u32 as u32,
@@ -596,7 +603,7 @@ pub(crate) unsafe extern "C" fn capture(op: u32, p: *const c_void, a: i64, b: i6
             0
         }
         EE_SCENARIO_CAP_FILE_NEW => {
-            crate::gamecpp::persistent::MemFile::from_state(p as *mut c_void, false).into_raw() as i64
+            crate::gamecpp::persistent::MemFile::from_state(ptr::<c_void>(p as usize), false).into_raw() as i64
         }
         EE_SCENARIO_CAP_FILE_FREE => {
             crate::gamecpp::persistent::MemFile::free(p as P);

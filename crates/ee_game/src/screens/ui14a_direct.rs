@@ -440,7 +440,7 @@ use crate::screens::hud_fields::{EeScreensMiniMapFields as MmF, EeScreensStatusB
 
 fn action_new(kind: u32) -> *mut c_void {
     // SAFETY: allocates Rust-owned `EEARust(kind)`
-    unsafe { crate::gamecpp::game_actions_cpp_host::ga_new(kind) }
+    crate::gamecpp::game_actions_cpp_host::ga_new(kind)
 }
 /// The action's record (`EeScreensGaFields`).
 fn ga<'a>(action: *mut c_void) -> &'a mut GaF {

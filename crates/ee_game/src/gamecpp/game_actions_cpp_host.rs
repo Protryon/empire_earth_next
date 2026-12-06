@@ -69,31 +69,34 @@ unsafe extern "C" fn ga_delete(object: *mut c_void) {
 }
 
 /// Allocates a new `EEARust` (`EeRefKind::ActionRust`) in Rust (replaces C++ `ee_screenscpp_ga_new`).
-pub(crate) unsafe fn ga_new(kind: u32) -> *mut c_void {
-    let ref_kind = ee_base::util::refcount::ee_ref_kind(ee_base::util::refcount::EeRefKind::ActionRust, ga_delete);
-    let mut poll: EeTimePoll = core::mem::zeroed();
-    ee_base::time::ee_time_poll_init(&mut poll, 10, 0, false);
-    let obj = Box::new(EeARustObj {
-        action: EeActionHead { ref_kind, references: 1, _pad: 0, is_undoable: false, class: 0 },
-        fields: core::mem::zeroed(),
-        point: core::mem::zeroed(),
-        edges: core::mem::zeroed(),
-        poll,
-        text: EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
-        player_name: EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
-        game_name: EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
-        file_name: EeUStringObj { rec: ee_base::ustring::ee_ustring_new() },
-        description: EeUStringObj { rec: ee_base::ustring::ee_ustring_new() },
-        name: EeUStringObj { rec: ee_base::ustring::ee_ustring_new() },
-        detected_name: EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
-        players: Vec::new(),
-    });
-    let p = Box::into_raw(obj);
-    #[cfg(not(test))]
-    crate::screens::game_actions_ffi::ee_screens_ga_init(&mut *addr_of_mut!((*p).fields), kind);
-    #[cfg(test)]
-    let _ = kind;
-    p.cast()
+pub(crate) fn ga_new(kind: u32) -> *mut c_void {
+    // SAFETY: zero-initializing plain POD structs and initializing fresh boxed fields
+    unsafe {
+        let ref_kind = ee_base::util::refcount::ee_ref_kind(ee_base::util::refcount::EeRefKind::ActionRust, ga_delete);
+        let mut poll: EeTimePoll = core::mem::zeroed();
+        ee_base::time::ee_time_poll_init(&mut poll, 10, 0, false);
+        let obj = Box::new(EeARustObj {
+            action: EeActionHead { ref_kind, references: 1, _pad: 0, is_undoable: false, class: 0 },
+            fields: core::mem::zeroed(),
+            point: core::mem::zeroed(),
+            edges: core::mem::zeroed(),
+            poll,
+            text: EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
+            player_name: EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
+            game_name: EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
+            file_name: EeUStringObj { rec: ee_base::ustring::ee_ustring_new() },
+            description: EeUStringObj { rec: ee_base::ustring::ee_ustring_new() },
+            name: EeUStringObj { rec: ee_base::ustring::ee_ustring_new() },
+            detected_name: EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
+            players: Vec::new(),
+        });
+        let p = Box::into_raw(obj);
+        #[cfg(not(test))]
+        crate::screens::game_actions_ffi::ee_screens_ga_init(&mut *addr_of_mut!((*p).fields), kind);
+        #[cfg(test)]
+        let _ = kind;
+        p.cast()
+    }
 }
 
 /// Allocates an `EEAResetAllPlayerInfo` (`EEARust(EE_SCREENS_GA_RESET_PLAYERS)` with `players`).
