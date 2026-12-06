@@ -423,6 +423,16 @@ pub mod game {
         }
     }
 
+    /// Safe handle-based entry point for [`dispatch`].
+    pub(crate) fn call(row: usize, objs: [u64; 3], args: [i64; 2], f: Option<&mut [f32; 3]>) -> i64 {
+        dispatch(&mut GameD, row, objs[0], objs[1], objs[2], args[0], args[1], f)
+    }
+
+    /// Safe handle-based entry point for `GetSoundParameters`.
+    pub(crate) fn sound_params(objs: [u64; 3], outs: &mut SoundOuts<'_>) {
+        super::sound(&mut GameD, objs[0], objs[1], objs[2], outs);
+    }
+
     /// The kind dispatcher `row` (`EE_UNITS_BODY_*`) of `class` on `unit` (see [`dispatch`]).
     ///
     /// # Safety

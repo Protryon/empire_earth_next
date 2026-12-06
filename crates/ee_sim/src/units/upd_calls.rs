@@ -39,14 +39,11 @@ pub(crate) fn upd_call(x: &mut EeUnitsUpdateContext, code: i32, a: i64, b: i64) 
     unsafe {
         Some(match code {
             EE_UNITS_UPD_WHEELS => {
-                crate::units::ucg_sea::game::ee_units_ucg_sea(
+                crate::units::ucg_sea::game::call(
                     EE_UNITS_UCG_DO_UPDATE_WHEELS,
-                    null_mut(),
-                    unit,
-                    0,
-                    0,
-                    0,
-                    null_mut(),
+                    [0, uh, 0],
+                    [0, 0],
+                    crate::units::ucg_sea::SeaArg::None,
                 );
                 0
             }

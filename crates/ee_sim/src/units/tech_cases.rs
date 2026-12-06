@@ -44,24 +44,19 @@ fn unit_class(u: u64) -> Option<usize> {
     with_unit(u, |unit| unit.unit.mUnitClass as usize)
 }
 
-fn class_fields<'a>(c: usize) -> &'a crate::world::unit_class_fields::EeUnitsUnitClassFields {
-    // SAFETY: a live class
-    unsafe { &(*std::ptr::with_exposed_provenance::<crate::world::UnitClass>(c)).fields }
-}
-
 /// A class's `mTechnology`.
 fn class_technology(c: usize) -> Option<i64> {
-    Some(class_fields(c).mTechnology as i64)
+    crate::units::rec::with_class(c as u64, |k| k.unit_class().fields.mTechnology as i64)
 }
 
 /// A class's `GetUnitType()`.
 fn class_unit_type(c: usize) -> Option<i64> {
-    Some(class_fields(c).mUnitType as i64)
+    crate::units::rec::with_class(c as u64, |k| k.unit_class().fields.mUnitType as i64)
 }
 
 /// A class's `mAIKind`.
 fn class_ai_kind(c: usize) -> Option<u64> {
-    Some(class_fields(c).mAIKind as u64)
+    crate::units::rec::with_class(c as u64, |k| k.unit_class().fields.mAIKind as u64)
 }
 
 /// A complex unit's `mCurrentResearch`.
@@ -87,9 +82,8 @@ fn node_of(player: usize, id: i64) -> usize {
 }
 
 /// `node->mData`.
-fn data<'a>(n: usize) -> &'a EeTechNodeDataFields {
-    // SAFETY: a live node with its data
-    unsafe { &*(*to::node(n)).mData }
+fn data(n: usize) -> EeTechNodeDataFields {
+    crate::units::rec::with_node(n as u64, |node| node.data().map(|d| *d.get())).flatten().unwrap_or_default()
 }
 
 /// `node->mData->mPrerequisite1`.
@@ -171,27 +165,16 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
         // the unit's GetPlayer()->GetUpgrade(b)->mBuildTimeScale (its bits)
         crate::units::cu_body::EE_UNITS_CU_BUILD_TIME_SCALE => {
             let upgrade = crate::units::player_upgrades::at(unit_player(unit)? as u64, b as i32 as usize);
-            i64::from(upgrade_fields(upgrade as usize)?.mBuildTimeScale.to_bits())
+            crate::units::rec::with_stats(upgrade, |s| i64::from(s.upgrade().fields.mBuildTimeScale.to_bits()))?
         }
         // player a's GetUpgrade(the unit's class's unit type)->mAreaEffectTemplates[b]
         crate::units::cu_life::EE_UNITS_CU_UPGRADE_AREA_TEMPLATE => {
             let ty = class_unit_type(unit_class(unit)?)?;
             let upgrade = crate::units::player_upgrades::at(a, ty as i32 as usize);
-            upgrade_fields(upgrade as usize)?.mAreaEffectTemplates[b as usize] as i64
+            crate::units::rec::with_stats(upgrade, |s| s.upgrade().fields.mAreaEffectTemplates[b as usize] as i64)?
         }
         _ => return None,
     })
-}
-
-/// An upgrade's object (`UnitClassUpgrade`).
-fn upgrade_obj<'a>(upgrade: usize) -> &'a crate::world::UnitClassUpgrade {
-    // SAFETY: a player's live upgrade (the C++ statement dereferenced it)
-    unsafe { &*std::ptr::with_exposed_provenance::<crate::world::UnitClassUpgrade>(upgrade) }
-}
-
-/// An upgrade's record (`EeUnitsUnitClassUpgradeFields`).
-fn upgrade_fields<'a>(upgrade: usize) -> Option<&'a crate::world::stats_fields::EeUnitsUnitClassUpgradeFields> {
-    Some(&upgrade_obj(upgrade).fields)
 }
 
 /// The class host's statement `op` (EEUnitClass.cpp `ee_units_uc_host`; every class kind's host passes these on to
@@ -373,8 +356,8 @@ pub(crate) fn ub(op: i32, a: u64, c: i64) -> Option<i64> {
         EE_UNITS_UB_UNIT_TECHNOLOGY => node_of(unit_player(a)?, c) as i64,
         // player a's mUnitClassUpgrades[c]->mModel (player_upgrades.rs; the upgrade's links record)
         crate::units::uu_body::EE_UNITS_UB_UPGRADE_MODEL => {
-            let upgrade = crate::units::player_upgrades::at(a, c as usize) as usize;
-            upgrade_obj(upgrade).model_handle() as i64
+            let upgrade = crate::units::player_upgrades::at(a, c as usize);
+            crate::units::rec::with_stats(upgrade, |s| s.upgrade().model_handle() as i64)?
         }
         _ => return None,
     })

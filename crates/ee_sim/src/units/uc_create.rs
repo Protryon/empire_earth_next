@@ -1067,6 +1067,18 @@ pub mod game {
     /// `EEUnitClass`'s body `what` (`EE_UNITS_UC_DO_*` from 20) of `class` on `unit`: `a` an object, `b`, `c`
     /// values, `f` a point (three floats, or NULL), `m` a transformation (or NULL); the created unit or 0.
     ///
+    /// Safe handle-based entry point for [`dispatch`].
+    pub(crate) fn call(
+        what: i32,
+        objs: [u64; 3],
+        args: [i64; 2],
+        f: Option<[f32; 3]>,
+        m: Option<[[f32; 4]; 4]>,
+    ) -> i64 {
+        let floats = f.map_or([0.0; 4], |[x, y, z]| [x, y, z, 0.0]);
+        dispatch(&mut Game, what, objs[0], objs[1], objs[2], args[0], args[1], floats, m)
+    }
+
     /// # Safety
     /// `class` is a live `EEUnitClass`, `unit` a live `EEComplexUnit` (or NULL), `f` and `m` NULL or live, on the
     /// simulation thread.

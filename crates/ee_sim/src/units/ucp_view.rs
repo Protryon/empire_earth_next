@@ -10,7 +10,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::cell::{Cell, RefCell};
-use std::os::raw::c_void;
 
 use crate::units::rec::with_unit_mut;
 use crate::units::uc_body::game::uc_host;
@@ -57,18 +56,11 @@ pub(crate) fn people_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]
     Some(match op {
         // `theUnit->mGoalQueues[0].mGoals.size()` and its goal b's kind (an `unsigned char`)
         EE_UNITS_UCP_QUEUE0_LEN | EE_UNITS_UCP_QUEUE0_KIND => {
-            let q = u()?.goal_queues().first().copied().unwrap_or(0);
-            let goals: Vec<u64> = if q == 0 {
-                Vec::new()
-            } else {
-                // SAFETY: the unit's live Rust goal queue
-                unsafe { (*(q as usize as *const crate::units::goals::EeUnitsGoalQueue)).goals.clone() }
-            };
+            let goals = crate::units::goals::with_queue(x.unit, 0, |q| q.goals.clone()).unwrap_or_default();
             if op == EE_UNITS_UCP_QUEUE0_LEN {
                 goals.len() as i64
             } else {
                 let goal = goals[b as usize];
-                // SAFETY: a live goal's kind byte
                 i64::from(crate::units::goal_obj::goal_kind_at(goal as usize))
             }
         }
@@ -83,11 +75,7 @@ pub(crate) fn people_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]
         EE_UNITS_UCP_WORK_TIMER_INT => i64::from(u()?.complex_fields().mWorkTimer as i32),
         // the tech node a's record's `mMakesUnit`, `mKind`
         EE_UNITS_UCP_NODE_MAKES_UNIT | EE_UNITS_UCP_NODE_KIND => {
-            if x.a == 0 {
-                return None;
-            }
-            // SAFETY: the live node the body handed over and its non-null data pointer
-            let data = unsafe { crate::units::rec::node_data(x.a).as_ref() }?;
+            let data = crate::units::rec::node_view(x.t, x.a)?.data()?.get();
             if op == EE_UNITS_UCP_NODE_MAKES_UNIT {
                 i64::from(data.mMakesUnit)
             } else {
@@ -239,24 +227,14 @@ fn can_convert_read(x: &Ctx<'_>, which: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UCP_CC_PRIEST_CYBER => i64::from(class_of(&priest)?.unit_class().fields.mIsCyber),
         EE_UNITS_UCP_CC_TARGET_CYBER => i64::from(class_of(&target)?.unit_class().fields.mIsCyber),
         // `HasEffect(4)` (u12a_small.rs)
-        EE_UNITS_UCP_CC_SHIELDED => {
-            let p = target.handle() as usize as *mut c_void;
-            // SAFETY: the member's entry point on the live target
-            i64::from(
-                unsafe {
-                    crate::units::u12a_small::game::ee_units_cu_tiny(
-                        crate::units::u12a_small::EE_UNITS_CU_T_DO_HAS_EFFECT,
-                        p,
-                        std::ptr::null(),
-                        EFFECT_SHIELD,
-                        0,
-                        0.0,
-                        0.0,
-                        0.0,
-                    )
-                } != 0,
-            )
-        }
+        EE_UNITS_UCP_CC_SHIELDED => i64::from(
+            crate::units::u12a_small::game::call(
+                crate::units::u12a_small::EE_UNITS_CU_T_DO_HAS_EFFECT,
+                [target.handle(), 0],
+                [EFFECT_SHIELD, 0],
+                [0.0; 3],
+            ) != 0,
+        ),
         _ => 0,
     })
 }

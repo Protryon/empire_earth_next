@@ -246,13 +246,10 @@ pub mod shims {
     }
 
     fn ref_op(unit: usize, add: bool) {
-        // SAFETY: the RTS bodies hand a live unit
-        unsafe {
-            if add {
-                crate::units::cu_fwd_view::unit_reference(unit as u64);
-            } else {
-                crate::units::cu_fwd_view::unit_dereference(unit as u64);
-            }
+        if add {
+            crate::units::cu_fwd_view::add_unit_ref(unit as u64);
+        } else {
+            crate::units::cu_fwd_view::release_unit_ref(unit as u64);
         }
     }
 

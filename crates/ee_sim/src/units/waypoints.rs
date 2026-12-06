@@ -16,7 +16,6 @@ use std::collections::VecDeque;
 use ee_base::math::um;
 
 /// One waypoint (`EEComplexUnitWaypoint`, 20 bytes).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsWaypoint {
     /// `mLocation`
@@ -314,9 +313,8 @@ mod game {
         }
     }
     fn sector_center(h: u64) -> (i64, i64) {
-        // SAFETY: a listed sector is a live object
-        let c = unsafe { crate::astar::cm_io::sector(h).center };
-        (c.x as i64, c.y as i64)
+        let _ = crate::astar::cm_io::sector;
+        crate::astar::objects::with_sector(h, |s| (s.center.x as i64, s.center.y as i64)).unwrap_or((0, 0))
     }
     fn distance_squared(a: (i64, i64), b: (i64, i64)) -> i64 {
         let (dx, dy) = ((a.0 - b.0) as i32, (a.1 - b.1) as i32);
@@ -448,9 +446,14 @@ mod game {
     }
 
     fn goal_call(stmt: i32, goal: u64, unit: u64, io: Option<&mut EeUnitsGoalIo>) {
-        let io_ptr = io.map_or(std::ptr::null_mut(), std::ptr::from_mut);
-        // SAFETY: live goal handle on the simulation thread
-        unsafe { goal_obj::call(stmt, goal, unit, 0, io_ptr) };
+        match io {
+            Some(io) => {
+                goal_obj::invoke_io(goal, stmt, (unit, 0), io);
+            }
+            None => {
+                goal_obj::invoke(goal, stmt, (unit, 0));
+            }
+        }
     }
 
     /// `EEUGRust::NewLocation(at, arg, forced, false, 0, true, 0)`: an auto-waypoint location goal.

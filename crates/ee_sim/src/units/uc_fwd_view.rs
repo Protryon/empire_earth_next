@@ -76,13 +76,13 @@ fn long(v: i64) -> i64 {
     v as i32 as i64
 }
 
-/// `SetVelocity(v)` of the complex unit `unit` (`ee_units_cu_set_velocity(this, this, v)`: its two records).
+/// `SetVelocity(v)` of the complex unit `unit`.
 fn set_velocity(x: &Ctx<'_>, unit: u64, v: f32) -> Option<i64> {
-    let u = crate::units::rec::unit_view(x.t, unit)?;
-    let (f, c) = (u.fields().ptr(), u.complex().ptr().cast_mut());
-    // SAFETY: the unit's two records, as the member passed them
-    unsafe { crate::units::cu_inline::ee_units_cu_set_velocity(f, c, v) };
-    Some(0)
+    let bc = crate::units::rec::unit_view(x.t, unit)?.stats()?.upgrade().fields.mBC;
+    crate::units::rec::with_unit_mut(unit, |u| {
+        crate::units::cu_inline::set_velocity(&mut u.complex, bc, v);
+        0
+    })
 }
 
 /// The unit's `mStats->GetMaxVelocity()`.
@@ -117,10 +117,7 @@ fn xy(x: i64, y: i64) -> i64 {
 }
 
 fn dispatch_create(row: usize, objs: [u64; 2], arg: i64, player: i64, foundation: bool) -> i64 {
-    // SAFETY: live class handle; creator 0 or live unit handle
-    unsafe {
-        ee_units_uck_dispatch(row, p(objs[0]), null_mut(), objs[1], arg, player * 2 + i64::from(foundation), null_mut())
-    }
+    crate::units::uck_dispatch::game::call(row, [objs[0], 0, objs[1]], [arg, player * 2 + i64::from(foundation)], None)
 }
 
 /// `class->CreateUnit(tile, player, foundation, creator)` (`ee_units_uck_dispatch`: the member's one call).

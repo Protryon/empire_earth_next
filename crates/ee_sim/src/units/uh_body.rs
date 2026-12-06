@@ -714,25 +714,19 @@ pub(crate) mod game {
             .unwrap_or_default()
         }
         fn new_load(&mut self, kind: u8, container: u64, units: &mut Vec<u64>, arg: bool) -> u64 {
-            // SAFETY: live units (goal_calls.rs)
-            unsafe {
-                crate::units::goal_calls::sort_load_units(units);
-                crate::units::goal_calls::new_load(kind, arg, container, units) as usize as u64
-            }
+            crate::units::goal_calls::sort_load_units(units);
+            let goal = crate::units::goal_obj::goal_new(kind, arg);
+            crate::units::goal_obj::invoke_list(
+                goal,
+                crate::units::rust_goal::EE_UNITS_GOAL_NEW_LOAD,
+                (container, 0),
+                units,
+            );
+            goal
         }
         fn add_load_units(&mut self, goal: u64, units: &[u64]) {
-            use crate::units::goal_obj::{ee_units_goal_call, EeUnitsGoalBase};
             for &unit in units {
-                // SAFETY: a live load goal, live units
-                unsafe {
-                    ee_units_goal_call(
-                        crate::units::rust_goal::EE_UNITS_GOAL_LOAD_ADD_UNIT,
-                        goal as usize as *const EeUnitsGoalBase,
-                        unit,
-                        0,
-                        std::ptr::null_mut(),
-                    )
-                };
+                crate::units::goal_obj::invoke(goal, crate::units::rust_goal::EE_UNITS_GOAL_LOAD_ADD_UNIT, (unit, 0));
             }
         }
         fn filter_loadable(&mut self, transport: u64, units: &mut Vec<u64>, rejected: &mut Vec<u64>) {

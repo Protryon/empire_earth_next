@@ -100,8 +100,7 @@ pub(crate) fn query(
             let id: u32 = match index {
                 EE_UNITS_UNIT_SAVE_ID_FRAME => u.model_frame() as u32,
                 EE_UNITS_UNIT_SAVE_ID_LAUNCHER_CLASS => {
-                    // SAFETY: a live unit's class pointer names a live class
-                    match unsafe { crate::world::view::ClassView::of(t, u.launcher_class_handle()) } {
+                    match crate::units::rec::class_view(t, u.launcher_class_handle()) {
                         None => 0,
                         Some(c) => c.unit_type() as u32,
                     }

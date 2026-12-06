@@ -342,11 +342,10 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
             crate::units::goals::ee_units_unit_queue_goal(x.a, b as u64, 0);
             0
         }
-        // `ee_units_group_contains(theUnit->GetPlayer()->mActiveGroup, theUnit)` (group_host.rs)
+        // `ee_units_group_contains(theUnit->GetPlayer()->mActiveGroup, theUnit)` (group_obj.rs)
         EE_UNITS_UC_GROUP_CONTAINS | EE_UNITS_UC_PLAYER_GROUP_CONTAINS => {
             let group = x.u()?.player()?.active_group_handle();
-            // SAFETY: the player's live selection (an EEGroup is its record) and the live unit
-            i64::from(unsafe { crate::units::group_host::ee_units_group_contains(ptr_mut(group), ptr_mut(x.unit)) })
+            i64::from(crate::units::group_obj::contains(ptr_mut(group), x.unit))
         }
         // a gate's first part's `GetCommandType()` (uc_rest.rs)
         crate::units::uck_dispatch::EE_UNITS_UCK_D_FIRST_PART_COMMAND => {

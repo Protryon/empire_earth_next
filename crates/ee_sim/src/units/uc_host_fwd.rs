@@ -19,12 +19,12 @@ use crate::units::goal_calls::{
     ee_units_goal_location_point_any, ee_units_goal_new_call, ee_units_goal_new_io, ee_units_goal_new_location,
     ee_units_goal_new_point, ee_units_goal_point, ee_units_location_goal_set_point,
 };
-use crate::units::goal_obj::{ee_units_goal_call, ee_units_goal_dealloc, EeUnitsGoalBase};
+use crate::units::goal_obj::{ee_units_goal_dealloc, EeUnitsGoalBase};
 use crate::units::host_fwd::{cx, destroy_effect, queue, rts, uf, world_float};
 use crate::units::rust_goal::*;
 use crate::units::uu::UuHost;
 use crate::units::uu_host::Game;
-use crate::world::view::{ClassView, StatsView, WorldRead, WorldView};
+use crate::world::view::{ClassView, WorldRead, WorldView};
 
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
@@ -86,18 +86,16 @@ fn has_location(goal: u64) -> i64 {
 }
 
 /// `goal->Call(op, a, b)` (no answer block)
-///
 fn call(op: i32, goal: u64, a: u64, b: u64) -> i64 {
-    // SAFETY: live goal handle
-    unsafe { ee_units_goal_call(op, g(goal), a, b, null_mut()) }
+    crate::units::goal_obj::invoke(goal, op, (a, b))
 }
 
 /// `goal->GetGoalLocation(f)` / `GetDestination(unit, f)`: the point operation seeded with `f[0..3]`
 fn point(op: i32, goal: u64, unit: u64, f: &mut [f32; 4]) -> i64 {
-    let mut at = [f[0], f[1], f[2]];
-    // SAFETY: live goal handle; a local point
-    unsafe { ee_units_goal_point(op, g(goal), unit, &mut at, true) };
-    f[..3].copy_from_slice(&at);
+    let mut io = EeUnitsGoalIo::default();
+    io.f[..3].copy_from_slice(&f[..3]);
+    crate::units::goal_obj::invoke_io(goal, op, (unit, 0), &mut io);
+    f[..3].copy_from_slice(&io.f[..3]);
     0
 }
 
@@ -114,20 +112,16 @@ fn new_ground(f: &[f32; 4], arg: bool) -> *mut EeUnitsGoalBase {
 
 /// `EEUGRust::NewUnloadTransport(transport, x, y, false)`
 fn new_unload(transport: u64, x: i64, y: i64) -> i64 {
-    // SAFETY: live transport handle
-    let goal = unsafe {
-        ee_units_goal_new_call(
-            K::kGoalUnloadTransport as u8,
-            false,
-            EE_UNITS_GOAL_NEW_UNLOAD,
-            transport,
-            0,
-            x as i32 as i64,
-            y as i32 as i64,
-            0,
-        )
-    };
-    h(goal) as i64
+    crate::units::goal_spec::make(&crate::units::goal_spec::GoalPlan {
+        kind: K::kGoalUnloadTransport as u8,
+        arg: false,
+        op: EE_UNITS_GOAL_NEW_UNLOAD,
+        a: transport,
+        b: 0,
+        i: [x as i32 as i64, y as i32 as i64, 0, 0],
+        f: [0.0; 4],
+        group_movement: None,
+    }) as i64
 }
 
 /// Runs `f` under a `WorldRead` token (class bodies run on the simulation thread while the world is held).
@@ -163,11 +157,7 @@ fn node_unit_class(n: &crate::world::tech_view::NodeView<'_>) -> Option<i32> {
 
 /// The live node `node`'s `mButton`
 fn node_button(node: u64) -> Option<*mut c_void> {
-    with_read(|t| {
-        // SAFETY: a live node the body hands over (the world held)
-        let n = unsafe { crate::world::tech_view::NodeView::of(t, node) }?;
-        Some(n.fields().get().mButton.cast())
-    })
+    crate::units::rec::with_node(node, |n| n.fields().get().mButton.cast())
 }
 
 /// `player->IsHuman()`: its kind tag (player_kind.rs)
@@ -177,8 +167,7 @@ fn is_human(player: u64) -> i64 {
 
 /// `stats->mMaxHitPoints` of a live stats record
 fn max_hit_points(stats: u64) -> Option<i32> {
-    // SAFETY: the unit's live stats (the world held by the class body)
-    with_read(|t| unsafe { StatsView::of(t, stats) }.map(|s| s.upgrade().fields.mMaxHitPoints))
+    crate::units::rec::with_stats(stats, |s| s.upgrade().fields.mMaxHitPoints)
 }
 
 /// The class's `mHealDelay`, `mAmmunition` and `mBehavior`
@@ -456,14 +445,9 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 0
             }
             EE_UNITS_UC_SOUND_PARAMETERS => {
-                crate::units::uck_dispatch::game::ee_units_uck_sound(
-                    p(class),
-                    p(unit),
-                    p(a),
-                    &mut f[0],
-                    &mut f[1],
-                    &mut f[2],
-                );
+                let [v, pan, pitch, _] = f;
+                let mut outs = crate::units::uc_rest::SoundOuts { volume: v, pan, pitch };
+                crate::units::uck_dispatch::game::sound_params([class, unit, a], &mut outs);
                 0
             }
             EE_UNITS_UC_COMPLEX_CREATE => {

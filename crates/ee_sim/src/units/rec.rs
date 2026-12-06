@@ -151,28 +151,107 @@ pub(crate) fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
     f(&t)
 }
 
+/// Safe view of a live tile handle (returns `None` when `tile == 0`).
+pub(crate) fn tile_view<'t>(t: &'t WorldRead, tile: u64) -> Option<crate::world::TileView<'t>> {
+    // SAFETY: simulation thread holds the world; handle is 0 or a live tile
+    unsafe { crate::world::TileView::of(t, tile) }
+}
+
+/// Safe view of a live player handle (returns `None` when `player == 0`).
+pub(crate) fn player_view<'t>(t: &'t WorldRead, player: u64) -> Option<crate::world::PlayerView<'t>> {
+    // SAFETY: simulation thread holds the world; handle is 0 or a live player
+    unsafe { crate::world::PlayerView::of(t, player) }
+}
+
+/// Safe view of a live class handle (returns `None` when `class_obj == 0`).
+pub(crate) fn class_view<'t>(t: &'t WorldRead, class_obj: u64) -> Option<crate::world::view::ClassView<'t>> {
+    // SAFETY: simulation thread holds the world; handle is 0 or a live class
+    unsafe { crate::world::view::ClassView::of(t, class_obj) }
+}
+
+/// Safe view of a live group handle (returns `None` when `group == 0`).
+pub(crate) fn group_view<'t>(t: &'t WorldRead, group: u64) -> Option<crate::world::GroupView<'t>> {
+    // SAFETY: simulation thread holds the world; handle is 0 or a live group
+    unsafe { crate::world::GroupView::of(t, group) }
+}
+
+/// Safe view of a live stats handle (returns `None` when `stats == 0`).
+pub(crate) fn stats_view<'t>(t: &'t WorldRead, stats: u64) -> Option<crate::world::view::StatsView<'t>> {
+    // SAFETY: simulation thread holds the world; handle is 0 or a live stats object
+    unsafe { crate::world::view::StatsView::of(t, stats) }
+}
+
+/// Safe view of a live tech node handle (returns `None` when `node == 0`).
+pub(crate) fn node_view<'t>(t: &'t WorldRead, node: u64) -> Option<crate::world::tech_view::NodeView<'t>> {
+    // SAFETY: simulation thread holds the world; handle is 0 or a live tech node
+    unsafe { crate::world::tech_view::NodeView::of(t, node) }
+}
+
 /// Runs `f` on a live `TileView` (returns `None` when `tile == 0`).
 pub(crate) fn with_tile<R>(tile: u64, f: impl FnOnce(crate::world::TileView<'_>) -> R) -> Option<R> {
-    // SAFETY: simulation thread holds the world; handle is 0 or a live tile
-    with_read(|t| unsafe { crate::world::TileView::of(t, tile) }.map(f))
+    with_read(|t| tile_view(t, tile).map(f))
 }
 
 /// Runs `f` on a live `PlayerView` (returns `None` when `player == 0`).
 pub(crate) fn with_player<R>(player: u64, f: impl FnOnce(crate::world::PlayerView<'_>) -> R) -> Option<R> {
-    // SAFETY: simulation thread holds the world; handle is 0 or a live player
-    with_read(|t| unsafe { crate::world::PlayerView::of(t, player) }.map(f))
+    with_read(|t| player_view(t, player).map(f))
 }
 
 /// Runs `f` on a live `ClassView` (returns `None` when `class_obj == 0`).
 pub(crate) fn with_class<R>(class_obj: u64, f: impl FnOnce(crate::world::view::ClassView<'_>) -> R) -> Option<R> {
-    // SAFETY: simulation thread holds the world; handle is 0 or a live class
-    with_read(|t| unsafe { crate::world::view::ClassView::of(t, class_obj) }.map(f))
+    with_read(|t| class_view(t, class_obj).map(f))
 }
 
 /// Runs `f` on a live `GroupView` (returns `None` when `group == 0`).
 pub(crate) fn with_group<R>(group: u64, f: impl FnOnce(crate::world::GroupView<'_>) -> R) -> Option<R> {
-    // SAFETY: simulation thread holds the world; handle is 0 or a live group
-    with_read(|t| unsafe { crate::world::GroupView::of(t, group) }.map(f))
+    with_read(|t| group_view(t, group).map(f))
+}
+
+/// Runs `f` on a live `StatsView` (returns `None` when `stats == 0`).
+pub(crate) fn with_stats<R>(stats: u64, f: impl FnOnce(crate::world::view::StatsView<'_>) -> R) -> Option<R> {
+    with_read(|t| stats_view(t, stats).map(f))
+}
+
+/// Runs `f` on a live `NodeView` (returns `None` when `node == 0`).
+pub(crate) fn with_node<R>(node: u64, f: impl FnOnce(crate::world::tech_view::NodeView<'_>) -> R) -> Option<R> {
+    with_read(|t| node_view(t, node).map(f))
+}
+
+/// Runs `f` on the active [`Map`](crate::world::map::Map) when `map` is 0 or matches its handle.
+/// Never call any host function or `with_world*` inside `f`.
+pub(crate) fn with_map<R>(map: u64, f: impl FnOnce(&crate::world::map::Map) -> R) -> Option<R> {
+    crate::world::game_hooks::with_world(|w| {
+        let m = w.map()?;
+        if map != 0 && m.as_handle() != map {
+            return None;
+        }
+        Some(f(m))
+    })
+}
+
+/// Runs `f` mutably on the tile for `tile` in the active map.
+/// Never call any host function or `with_world*` inside `f`.
+pub(crate) fn with_tile_mut<R>(tile: u64, f: impl FnOnce(&mut crate::world::map::Tile) -> R) -> Option<R> {
+    if tile == 0 {
+        return None;
+    }
+    crate::world::game_hooks::with_world_mut(|w| {
+        let m = w.map_mut()?;
+        let idx = m.array_index_of_handle(tile)?;
+        m.tile_by_array_index_mut(idx as usize).map(f)
+    })
+}
+
+/// Runs `f` mutably on the player for `player` in `World`.
+/// Never call any host function or `with_world*` inside `f`.
+pub(crate) fn with_player_mut<R>(player: u64, f: impl FnOnce(&mut crate::world::Player) -> R) -> Option<R> {
+    if player == 0 {
+        return None;
+    }
+    crate::world::game_hooks::with_world_mut(|w| {
+        let id = w.player_id_of_addr(player as usize)?;
+        w.player_mut(id).map(f)
+    })
 }
 
 /// `gWorld.mLoadingSavedGame`.

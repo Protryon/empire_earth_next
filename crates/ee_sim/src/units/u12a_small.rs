@@ -300,6 +300,11 @@ pub mod game {
         call(what, [unit as usize as u64, a as usize as u64], [b, c], [x, y, z])
     }
 
+    /// Safe handle-based `EEComplexUnit::SetTransformation(m, update_tiles)`.
+    pub(crate) fn set_transformation_of(unit: u64, m: &[[f32; 4]; 4], update_tiles: bool) {
+        set_transformation(&mut Game, unit, std::ptr::from_ref(m) as usize as u64, [m[0][3], m[1][3]], update_tiles);
+    }
+
     /// `EEComplexUnit::SetTransformation(transformation, update tiles)`: the unit moved to the transformation's x and
     /// y (its row-major matrix's translation), then its model's transformation.
     ///

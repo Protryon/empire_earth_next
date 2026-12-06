@@ -10,7 +10,7 @@ use crate::units::sight_host::{
     EE_UNITS_SIGHT_SHOW, EE_UNITS_SIGHT_SHOW_OFF, EE_UNITS_SIGHT_SHOW_TILE, EE_UNITS_SIGHT_SHOW_TILE_OFF,
 };
 use crate::units::tile_sight::{self, SightWorld};
-use crate::world::{MapView, WorldRead, WorldView};
+use crate::world::{MapView, WorldView};
 use std::ffi::c_void;
 
 /// `gDoppelgangerManager.TileShown(tile a, x c, y d, player b)`
@@ -49,10 +49,7 @@ impl SightWorld for Game<'_> {
         crate::units::rec::with_tile(tile, |t| t.visibility_word(w)).flatten().unwrap_or(0)
     }
     fn set_word(&mut self, tile: u64, w: usize, value: u32) {
-        // SAFETY: a live `Tile` of the map
-        if let Some(t) = unsafe { crate::world::map::tile_mut(tile) } {
-            t.set_visibility_word(w, value);
-        }
+        crate::units::rec::with_tile_mut(tile, |t| t.set_visibility_word(w, value));
     }
     fn player_id(&mut self, player: u64) -> u32 {
         crate::units::rec::with_player(player, |p| p.id()).unwrap_or(0)
@@ -96,16 +93,13 @@ impl SightWorld for Game<'_> {
 }
 
 /// `map` 0: the world's (`gWorld.mMap`)
-fn with_game(world: u64, map: u64, f: impl FnOnce(&mut Game<'_>)) {
-    // SAFETY: called from the simulation's sight calls, which hold the world as the C++ bodies did;
-    // `world` is `&gWorld` and `map` is 0 or a live map
-    unsafe {
-        let token = WorldRead::begin();
-        let w = WorldView::of(&token, world);
-        let m = if map != 0 { MapView::of(&token, map) } else { w.and_then(|w| w.map()) };
+fn with_game(_world: u64, _map: u64, f: impl FnOnce(&mut Game<'_>)) {
+    crate::units::rec::with_read(|token| {
+        let w = WorldView::global(token);
+        let m = w.and_then(|w| w.map());
         let mut game = Game { world: w, map: m };
         f(&mut game);
-    }
+    });
 }
 
 /// `RTSTile::AddSight(player)` (`on` 1) / `RemoveSight(player)` of tile `tile`, in the TSGT scope `scope`
@@ -126,18 +120,8 @@ pub fn ee_units_tile_sight_tile(world: u64, scope: u32, on: u8, tile: u64, playe
 /// EEPlayer's `AddSharedSight(tile, x, y)` (`on` 1, `shared` 1), `RemoveSharedSight(tile)` (0, 1), `AddOwnSight`
 /// (1, 0), `RemoveOwnSight` (0, 0), in the TSGT scope `scope` (a removal names no coordinates: -1 to the capture, 0
 /// to the body, as the original's calls)
-#[no_mangle]
 #[allow(clippy::too_many_arguments)] // the C++ signatures'
-pub extern "C" fn ee_units_tile_sight_player(
-    world: u64,
-    scope: u32,
-    on: u8,
-    shared: u8,
-    player: u64,
-    tile: u64,
-    x: i64,
-    y: i64,
-) {
+pub fn ee_units_tile_sight_player(world: u64, scope: u32, on: u8, shared: u8, player: u64, tile: u64, x: i64, y: i64) {
     (crate::host::game().ee_app_sight_open_tile)(
         scope,
         player as usize as *const c_void,
@@ -176,9 +160,8 @@ pub fn player_sight_at(scope: u32, player: u64, x: i64, y: i64) {
 
 /// `EEAddSightCircle` (kind 0) / `EERemoveSightCircle` (1) of (x0, y0); `EEAddSightRingStep` (2),
 /// `EERemoveSightRingStep` (3), `EEMoveSightCircle` (4) from (x0, y0) to (x1, y1); in the TSGT scope `scope`
-#[no_mangle]
 #[allow(clippy::too_many_arguments)] // the C++ signatures'
-pub extern "C" fn ee_units_tile_sight_circle(
+pub fn ee_units_tile_sight_circle(
     world: u64,
     scope: u32,
     kind: u32,

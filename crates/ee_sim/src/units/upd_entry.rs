@@ -44,8 +44,8 @@ pub trait UpdEntry {
 /// The host table over `context` (the C++ read and act).
 pub fn host_of(
     context: &mut EeUnitsUpdateContext,
-    read: extern "C" fn(*mut core::ffi::c_void, i32) -> i64,
-    act: extern "C" fn(*mut core::ffi::c_void, i32, i64, i64) -> i64,
+    read: fn(*mut core::ffi::c_void, i32) -> i64,
+    act: fn(*mut core::ffi::c_void, i32, i64, i64) -> i64,
 ) -> EeUnitsUpdateHost {
     EeUnitsUpdateHost {
         ctx: context as *mut EeUnitsUpdateContext as *mut core::ffi::c_void,
@@ -92,12 +92,12 @@ pub fn class_action_changed<E: UpdEntry + ?Sized>(
 mod game {
     use super::*;
 
-    extern "C" fn read(ctx: *mut core::ffi::c_void, code: i32) -> i64 {
+    fn read(ctx: *mut core::ffi::c_void, code: i32) -> i64 {
         // SAFETY: the context of the sequence's call (the one-call reads: uai_fwd_view.rs)
         let ctx = unsafe { &*ctx.cast::<EeUnitsUpdateContext>() };
         crate::units::uai_fwd_view::upd_read_fwd(ctx, code).unwrap_or(0)
     }
-    extern "C" fn act(ctx: *mut core::ffi::c_void, code: i32, a: i64, b: i64) -> i64 {
+    fn act(ctx: *mut core::ffi::c_void, code: i32, a: i64, b: i64) -> i64 {
         // SAFETY: as above (the one-call operations first: upd_calls.rs)
         let ctx = unsafe { &mut *ctx.cast::<EeUnitsUpdateContext>() };
         crate::units::upd_calls::upd_call(ctx, code, a, b)
@@ -172,10 +172,10 @@ mod tests {
         }
     }
 
-    extern "C" fn read(_: *mut core::ffi::c_void, _: i32) -> i64 {
+    fn read(_: *mut core::ffi::c_void, _: i32) -> i64 {
         0
     }
-    extern "C" fn act(_: *mut core::ffi::c_void, _: i32, _: i64, _: i64) -> i64 {
+    fn act(_: *mut core::ffi::c_void, _: i32, _: i64, _: i64) -> i64 {
         0
     }
 
