@@ -103,11 +103,8 @@ unsafe fn statement(ctx: &Context, op: i32, index: u32, io: &mut EeUnitsUnitSave
     // SAFETY: the caller's contract (the complex statements are asked of a complex unit only)
     unsafe {
         let cx = crate::units::rec::complex(unit);
-        let (location, waypoints) = crate::units::rec::with_unit(unit, |u| {
-            (
-                std::ptr::addr_of!(u.physical_model.location).cast_mut().cast::<c_void>(),
-                std::ptr::with_exposed_provenance_mut::<crate::units::waypoints::EeUnitsWaypoints>(u.waypoints),
-            )
+        let (location, waypoints) = crate::units::rec::with_unit_mut(unit, |u| {
+            (std::ptr::addr_of_mut!(u.physical_model.location).cast::<c_void>(), u.waypoints_mut_ptr())
         })
         .unwrap_or((std::ptr::null_mut(), std::ptr::null_mut()));
         let p = |x: *const u8| x.cast::<c_void>();

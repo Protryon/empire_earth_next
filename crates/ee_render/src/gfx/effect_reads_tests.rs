@@ -12,7 +12,7 @@ use super::*;
 use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::golden_fill_replay::{ptr, register_layout, FClass, FCommand, FPlayer, FStats};
 use ee_data::media::EeDataMediaUse;
-use ee_sim::world::unit::{Unit, UnitPhysicalModel};
+use ee_sim::world::unit::Unit;
 use ee_sim::world::unit_fields::EeUnitsComplexUnitFields;
 
 #[repr(C)]
@@ -96,8 +96,6 @@ pub(crate) fn register() {
             orbital_angle: offset_of!(FOrbital, angle) as u64,
             geffect_fields: offset_of!(FGeffect, fields) as u64,
             geffect_object: offset_of!(FGeffect, object) as u64,
-            complex_scale: (offset_of!(Unit, physical_model) + offset_of!(UnitPhysicalModel, scale)) as u64,
-            complex_frame: (offset_of!(Unit, physical_model) + offset_of!(UnitPhysicalModel, frame)) as u64,
             complex_turret_angles: (offset_of!(Unit, complex) + offset_of!(EeUnitsComplexUnitFields, mTurretAngles))
                 as u64,
             stats_model: (offset_of!(FStats, links)

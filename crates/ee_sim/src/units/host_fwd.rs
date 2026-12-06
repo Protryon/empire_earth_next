@@ -836,7 +836,7 @@ use crate::units::rust_goal as rg;
 
 /// `mWaypoints`' Rust list.
 fn waypoints(unit: u64) -> *mut crate::units::waypoints::EeUnitsWaypoints {
-    with_unit(unit, |u| u.waypoints as *mut _).unwrap_or(null_mut())
+    with_unit_mut(unit, |u| u.waypoints_mut_ptr()).unwrap_or(null_mut())
 }
 
 /// `gMapWidth` (`inB` 0) or `gMapHeight`: the continent manager's record's

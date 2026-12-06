@@ -995,7 +995,11 @@ mod imp {
                     0
                 }
                 O::RoUnitAreaEffectCount => rec::cx(complex(p)).mAffectingAreaEffects.mCount as i64,
-                O::RoComplexLocation => (p + core::mem::offset_of!(ee_sim::world::unit::Unit, physical_model)) as i64,
+                O::RoComplexLocation => {
+                    (p + core::mem::offset_of!(ee_sim::world::unit::Unit, physical_model)
+                        + core::mem::offset_of!(ee_sim::world::unit::UnitPhysicalModel, location))
+                        as i64
+                }
                 O::RoWorldUnit => map::world_unit(a[0] as u32 as i64) as i64,
                 O::FxCxGetClass => rec::un(p).mUnitClass as i64,
                 O::FxCxGetAnimation => rec::cx(p).mAnimation as u32 as i64,
@@ -1024,8 +1028,14 @@ mod imp {
                     0
                 }
                 O::PkEntryAssignPhysical => {
-                    let cx = a[0] as usize + core::mem::offset_of!(ee_sim::world::unit::Unit, physical_model);
-                    ee_ge_pm_assign(p as *mut c_void, cx as *const c_void);
+                    let pm = &(*(a[0] as usize as *const ee_sim::world::unit::Unit)).physical_model;
+                    let placed = ee_render::ge::modobj::PlacedModel {
+                        location: pm.location,
+                        model: pm.model as *mut _,
+                        scale: pm.scale,
+                        frame: pm.frame,
+                    };
+                    ee_ge_pm_assign(p as *mut _, core::ptr::from_ref(&placed).cast());
                     0
                 }
                 O::PkEntrySetLocation => {

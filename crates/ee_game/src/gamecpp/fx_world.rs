@@ -357,8 +357,6 @@ pub(crate) fn register_gfx_layout() {
     use ee_sim::world::UnitClassUpgrade as Up;
     use std::mem::{offset_of, size_of};
 
-    let wl = ee_sim::world::layout::layout();
-
     let layout = EeGfxObjectLayout {
         size: size_of::<EeGfxObjectLayout>() as u64,
         gobj_fields: offset_of!(Go, fields) as u64,
@@ -377,8 +375,6 @@ pub(crate) fn register_gfx_layout() {
         orbital_angle: offset_of!(Or, mAngle) as u64,
         geffect_fields: offset_of!(Ge, fields) as u64,
         geffect_object: offset_of!(Ge, mGraphicObject) as u64,
-        complex_scale: wl.complex_scale,
-        complex_frame: wl.complex_frame,
         complex_turret_angles: (offset_of!(Unit, complex) + offset_of!(CuF, mTurretAngles)) as u64,
         stats_model: (offset_of!(Up, links) + offset_of!(UpLinks, mModel)) as u64,
         geffect_linked: offset_of!(Ge, mLinkedEffect1) as u64,

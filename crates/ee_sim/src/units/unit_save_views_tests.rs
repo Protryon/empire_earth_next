@@ -5,7 +5,7 @@ use std::mem::offset_of;
 use super::*;
 use crate::ids::UnitId;
 use crate::world::layout::{derive_record_members, with_test_layout, EeWorldLayout};
-use crate::world::unit::{Unit, UnitPhysicalModel};
+use crate::world::unit::Unit;
 use crate::world::unit_class::UnitClass;
 use crate::world::unit_class_upgrade::UnitClassUpgrade;
 
@@ -19,8 +19,6 @@ fn test_layout() -> EeWorldLayout {
     let mut l = EeWorldLayout {
         size: std::mem::size_of::<EeWorldLayout>() as u64,
         unit_class_fields: offset_of!(UnitClass, fields) as u64,
-        complex_scale: (offset_of!(Unit, physical_model) + offset_of!(UnitPhysicalModel, scale)) as u64,
-        complex_frame: (offset_of!(Unit, physical_model) + offset_of!(UnitPhysicalModel, frame)) as u64,
         ..Default::default()
     };
     derive_record_members(&mut l);

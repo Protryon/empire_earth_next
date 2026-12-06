@@ -375,9 +375,19 @@ pub unsafe extern "C" fn uc_host(
             0
         }
         EE_UNITS_UC_IN_VIEW => {
-            let pm = core::ptr::addr_of!((*(unit_p as *const ee_sim::world::unit::Unit)).physical_model).cast();
+            let pm = &(*(unit_p as *const ee_sim::world::unit::Unit)).physical_model;
+            let placed = ee_render::ge::modobj::PlacedModel {
+                location: pm.location,
+                model: pm.model as *mut _,
+                scale: pm.scale,
+                frame: pm.frame,
+            };
             let ortho = crate::gamecpp::render_object::orthographic();
-            i64::from(ee_ge_pm_visible(pm, crate::gamecpp::rast::game_viewport(), ortho))
+            i64::from(ee_ge_pm_visible(
+                core::ptr::from_ref(&placed).cast(),
+                crate::gamecpp::rast::game_viewport(),
+                ortho,
+            ))
         }
         EE_UNITS_UC_SIMPLE_CREATE => {
             #[cfg(not(test))]

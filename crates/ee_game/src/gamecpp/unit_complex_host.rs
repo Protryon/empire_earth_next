@@ -237,9 +237,10 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
         EE_UNITS_CU_DUMP_WAYPOINT => {
             #[cfg(not(test))]
             {
-                let wp_ptr = (*(u as *const ee_sim::world::unit::Unit)).waypoints
-                    as *const ee_sim::units::waypoints::EeUnitsWaypoints;
-                let wp = &(&*wp_ptr)[b as usize];
+                let wp = &(*(u as *const ee_sim::world::unit::Unit))
+                    .waypoints
+                    .as_deref()
+                    .expect("live complex unit waypoints")[b as usize];
                 let line = format!(
                     "OUT OF SYNCH DUMP:  Waypoint[{}]: X:{:.6}, Y:{:.6}, Z:{:.6}\n",
                     b as i32, wp.location[0] as f64, wp.location[1] as f64, wp.location[2] as f64

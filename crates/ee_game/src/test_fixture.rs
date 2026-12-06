@@ -1314,15 +1314,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                 return Some(0);
             }
             // SAFETY: p is a live EEComplexUnit*
-            unsafe {
-                let wp = (*(p as *const ee_sim::world::unit::Unit)).waypoints
-                    as *const ee_sim::units::waypoints::EeUnitsWaypoints;
-                if wp.is_null() {
-                    0
-                } else {
-                    (*wp).len() as i64
-                }
-            }
+            unsafe { (*(p as *const ee_sim::world::unit::Unit)).waypoints.as_deref().map_or(0, |wp| wp.len() as i64) }
         }
         O::DmCxFrame => {
             if p == 0 {
@@ -1446,15 +1438,9 @@ pub fn sim_direct_float(op: EeSimDriverSim, p: usize, a: &[i64; 6]) -> Option<f6
             if p == 0 || a[0] < 0 {
                 return Some(0.0);
             }
-            // SAFETY: p is a live EEComplexUnit*; list is checked non-null and indexed with `.get`
+            // SAFETY: p is a live EEComplexUnit*; list is checked via Option and indexed with `.get`
             let Some(wp) = (unsafe {
-                let list = (*(p as *const ee_sim::world::unit::Unit)).waypoints
-                    as *const ee_sim::units::waypoints::EeUnitsWaypoints;
-                if list.is_null() {
-                    None
-                } else {
-                    (*list).get(a[0] as usize)
-                }
+                (*(p as *const ee_sim::world::unit::Unit)).waypoints.as_deref().and_then(|list| list.get(a[0] as usize))
             }) else {
                 return Some(0.0);
             };

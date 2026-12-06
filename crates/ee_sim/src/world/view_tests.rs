@@ -5,7 +5,7 @@ use std::mem::offset_of;
 use super::check::{digest, EeWorldViewDigest};
 use super::layout::{self, with_test_layout, EeWorldLayout};
 use super::player_fields::EePlayerHead;
-use super::unit::{Unit, UnitPhysicalModel};
+use super::unit::Unit;
 use super::unit_class::UnitClass;
 use super::unit_class_upgrade::UnitClassUpgrade;
 use super::view::{
@@ -41,7 +41,6 @@ pub(crate) fn fake_layout() -> EeWorldLayout {
     let mut l = EeWorldLayout {
         size: std::mem::size_of::<EeWorldLayout>() as u64,
         unit_class_fields: offset_of!(UnitClass, fields) as u64,
-        complex_location: (offset_of!(Unit, physical_model) + offset_of!(UnitPhysicalModel, location)) as u64,
         build_entry_stride: 2 * std::mem::size_of::<i32>() as u64,
         build_entry_technology: 0,
         action_type: 0,

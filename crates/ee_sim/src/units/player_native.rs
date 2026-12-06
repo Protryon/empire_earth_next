@@ -560,24 +560,24 @@ unsafe fn body_calls(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             }
             // complex unit `a`'s `mWaypoints.size()` and `GetNextWaypointPoint(b, c)` (its Rust list; player/tech round 12)
             pr::EE_UNITS_PLAYER_BODY_WAYPOINTS | pr::EE_UNITS_PLAYER_BODY_PATH_START => {
-                let list = crate::units::rec::with_unit(a, |u| u.waypoints as u64).unwrap_or(0);
-                let list = &*cptr::<crate::units::waypoints::EeUnitsWaypoints>(list);
-                return Some(if op == pr::EE_UNITS_PLAYER_BODY_WAYPOINTS {
-                    list.len() as i64
-                } else {
-                    match list.path_start() {
-                        Some((point, length)) => {
-                            let (out, out_length) = (ptr::<[f32; 3]>(b as u64), ptr::<f32>(c as u64));
-                            if !out.is_null() {
-                                *out = point;
-                            }
-                            if !out_length.is_null() {
-                                *out_length = length;
-                            }
-                            0
+                if op == pr::EE_UNITS_PLAYER_BODY_WAYPOINTS {
+                    let n = crate::units::rec::with_unit(a, |u| u.waypoints.as_deref().map_or(0, |w| w.len()));
+                    return Some(n.unwrap_or(0) as i64);
+                }
+                let start =
+                    crate::units::rec::with_unit(a, |u| u.waypoints.as_deref().and_then(|w| w.path_start())).flatten();
+                return Some(match start {
+                    Some((point, length)) => {
+                        let (out, out_length) = (ptr::<[f32; 3]>(b as u64), ptr::<f32>(c as u64));
+                        if !out.is_null() {
+                            *out = point;
                         }
-                        None => crate::units::waypoints::EE_UNITS_WAYPOINTS_NONE as i32 as i64,
+                        if !out_length.is_null() {
+                            *out_length = length;
+                        }
+                        0
                     }
+                    None => crate::units::waypoints::EE_UNITS_WAYPOINTS_NONE as i32 as i64,
                 });
             }
             pr::EE_UNITS_PLAYER_BODY_STATS_MEDIA_COUNT => {
