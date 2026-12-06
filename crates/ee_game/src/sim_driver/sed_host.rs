@@ -950,6 +950,13 @@ pub fn rect(addr: usize) -> [f32; 4] {
     [r[1], r[3], r[2], r[0]]
 }
 
+/// The editor brush group's paint rectangle (left, top, right, bottom).
+pub fn brush_rect(brush_group: usize) -> [f32; 4] {
+    let mut out = [0.0f32; 4];
+    h(O::BrushRect, brush_group, &[&mut out as *mut [f32; 4] as i64]);
+    out
+}
+
 /// A GEColor at `addr` (red, green, blue).
 pub fn color(addr: usize) -> [f32; 3] {
     // SAFETY: a live GEColor (three floats)
