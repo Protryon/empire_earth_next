@@ -199,13 +199,13 @@ fn sections_write_with_the_original_overloads() {
     assert_eq!(ops, vec![(long, 0, 2), (ulong, 0, 21), (ulong, 0, 22)]);
     let ops = ask(&u, EE_UNITS_UNIT_SAVE_SECTION, EE_UNITS_UNIT_SAVE_SECTION_BUILD_QUEUE).1;
     assert_eq!(ops, vec![(long, 0, 2), (long, 0, 7), (ulong, 0, 1), (long, 0, 8), (ulong, 0, 0)]);
-    let (cu_id, cu_handle) = crate::world::unit::with_units(|units| {
+    let (cu_id, cu_handle) = crate::world::game_hooks::with_world_mut(|w| {
         let mut cu = Box::new(crate::world::unit::Unit::new(true));
         cu.rts.mUnitID = 5;
         cu.rts.mObjectKind.mValue = 2;
         cu.add_contact_head(addr(&*b) as u64);
         cu.add_contact_head(addr(&*a) as u64);
-        units.insert(cu, true)
+        w.units_mut().insert(cu, true)
     });
     let mut rec = Rec::default();
     let mut io = EeUnitsUnitSaveIo::default();
@@ -214,8 +214,8 @@ fn sections_write_with_the_original_overloads() {
         EE_UNITS_UNIT_SAVE_SECTION_CONTACTS,
         &mut io,
     );
-    crate::world::unit::with_units(|units| {
-        units.remove(cu_id);
+    crate::world::game_hooks::with_world_mut(|w| {
+        w.units_mut().remove(cu_id);
     });
     assert_eq!(rec.ops, vec![(ulong, 0, 2), (ulong, 0, 21), (ulong, 0, 22)]);
     let ops = ask(&u, EE_UNITS_UNIT_SAVE_SECTION, EE_UNITS_UNIT_SAVE_SECTION_UNIT_VARIABLES).1;

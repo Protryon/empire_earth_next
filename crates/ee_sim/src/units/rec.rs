@@ -23,7 +23,7 @@ pub(crate) fn unit_view<'t>(t: &'t WorldRead, handle: u64) -> Option<UnitView<'t
     if handle == 0 {
         return None;
     }
-    let id = crate::world::unit::with_units(|units| units.id_of_handle(handle))?;
+    let id = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(handle))?;
     UnitView::of_id(t, id)
 }
 
@@ -34,7 +34,7 @@ pub(crate) fn with_unit<R>(handle: u64, f: impl FnOnce(&Unit) -> R) -> Option<R>
     if handle == 0 {
         return None;
     }
-    crate::world::unit::with_units(|units| units.get_by_handle(handle).map(f))
+    crate::world::game_hooks::with_world(|w| w.units().get_by_handle(handle).map(f))
 }
 
 /// Runs `f` mutably on the arena [`Unit`] for `handle`, returning `None` if `handle == 0` or not in `Units`.
@@ -44,7 +44,7 @@ pub(crate) fn with_unit_mut<R>(handle: u64, f: impl FnOnce(&mut Unit) -> R) -> O
     if handle == 0 {
         return None;
     }
-    crate::world::unit::with_units(|units| units.get_by_handle_mut(handle).map(f))
+    crate::world::game_hooks::with_world_mut(|w| w.units_mut().get_by_handle_mut(handle).map(f))
 }
 
 fn at<T>(object: usize, offset: u64) -> *mut T {
@@ -111,9 +111,7 @@ pub(crate) fn loading_saved_game() -> bool {
 
 /// Reads `gPhysics`'s saved block (`EeUnitsPhysicsSaved`), if `gPhysics` is live.
 pub(crate) fn physics_saved(w: &WorldView<'_>) -> Option<crate::units::physics_save::EeUnitsPhysicsSaved> {
-    let p = w.physics()?;
-    // SAFETY: `WorldView::physics` returns a live `EeUnitsPhysicsSaved` record while `WorldRead` lives.
-    Some(unsafe { std::ptr::read(p.ptr()) })
+    Some(*w.physics()?.get())
 }
 
 /// `gPhysics->mTickRandom` (0 before the physics exists).
