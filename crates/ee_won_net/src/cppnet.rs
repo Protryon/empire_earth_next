@@ -503,7 +503,7 @@ pub fn udp_set_default_completion(manager: *mut c_void, completion: *mut c_void)
 pub fn udp_recv_msg(o: *mut c_void) -> *mut c_void {
     let r = cppcore::object_of(o, EeWonCoreObject::UdpRecv) as *const crate::udpops::EeWonUdpRecvOp;
     // SAFETY: the op's live Rust object
-    unsafe { r.as_ref() }.map_or(null_mut(), |r| r.msg() as *mut c_void)
+    unsafe { r.as_ref() }.map_or(null_mut(), |r| r.msg().ptr())
 }
 
 #[cfg(test)]

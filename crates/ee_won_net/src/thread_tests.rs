@@ -38,21 +38,21 @@ fn op(w: &mut World, h: OpHandle) -> &mut FakeOp {
 struct FakeContainerHost(usize);
 
 impl ContainerHost for FakeContainerHost {
-    fn add_ref(&self, h: OpHandle) {
-        op(world(self.0), h).refs += 1;
+    fn add_ref(&self, h: WonObj) {
+        op(world(self.0), h.addr()).refs += 1;
     }
-    fn release(&self, h: OpHandle) {
-        op(world(self.0), h).refs -= 1;
+    fn release(&self, h: WonObj) {
+        op(world(self.0), h.addr()).refs -= 1;
     }
-    fn is_pending(&self, h: OpHandle) -> bool {
-        op(world(self.0), h).pending
+    fn is_pending(&self, h: WonObj) -> bool {
+        op(world(self.0), h.addr()).pending
     }
-    fn completion_pending(&self, h: OpHandle) -> bool {
-        op(world(self.0), h).completion_pending
+    fn completion_pending(&self, h: WonObj) -> bool {
+        op(world(self.0), h.addr()).completion_pending
     }
-    fn start_run_async(&self, h: OpHandle) {
+    fn start_run_async(&self, h: WonObj) {
         let w = world(self.0);
-        let o = op(w, h);
+        let o = op(w, h.addr());
         let name = o.name;
         let finished = o.finish_in_run;
         if finished {
@@ -63,19 +63,19 @@ impl ContainerHost for FakeContainerHost {
         if finished {
             // the op's Finish queues its completion in its container (re-entering under the pump)
             // SAFETY: the test's container
-            unsafe { (*w.container).queue(h) };
+            unsafe { (*w.container).queue(h.addr()) };
         }
     }
-    fn complete(&self, h: OpHandle) {
+    fn complete(&self, h: WonObj) {
         let w = world(self.0);
-        let o = op(w, h);
+        let o = op(w, h.addr());
         o.completion_pending = false;
         let name = o.name;
         w.log.push(format!("{name} complete"));
     }
-    fn kill(&self, h: OpHandle) {
+    fn kill(&self, h: WonObj) {
         let w = world(self.0);
-        let o = op(w, h);
+        let o = op(w, h.addr());
         o.pending = false;
         o.completion_pending = true;
         let name = o.name;
@@ -162,11 +162,11 @@ static TIMER_LOG: Mutex<Vec<(u8, usize)>> = Mutex::new(Vec::new());
 struct FakeTimerHost;
 
 impl TimerHost for FakeTimerHost {
-    fn due(&self, h: OpHandle) {
-        TIMER_LOG.lock().unwrap().push((b'd', h));
+    fn due(&self, h: WonObj) {
+        TIMER_LOG.lock().unwrap().push((b'd', h.addr()));
     }
-    fn purged(&self, h: OpHandle) {
-        TIMER_LOG.lock().unwrap().push((b'p', h));
+    fn purged(&self, h: WonObj) {
+        TIMER_LOG.lock().unwrap().push((b'p', h.addr()));
     }
 }
 

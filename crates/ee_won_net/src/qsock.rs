@@ -20,59 +20,60 @@ use ee_base::plat_sys::thread::imp as plat;
 
 use crate::asyncop::{self, QueueCompletion, QueueNext, QueueOpKind};
 use crate::platlock::Held;
+use crate::rc::WonObj;
 use crate::status::*;
 
 /// A callback on one object (used by [`EeWonLanSocketHooks`]).
 pub type EeWonQueueFn = Option<unsafe extern "C" fn(object: *mut c_void)>;
 
-/// Host callbacks for [`EeWonQueueSocket`]. Every object is passed as its pointer address (0 for null).
+/// Host callbacks for [`EeWonQueueSocket`].
 pub trait QueueSocketHost: Send + Sync {
     /// `completion->AddRef()`, `->Release()`, `->Complete(op)`
-    fn completion_add_ref(&self, completion: usize);
-    fn completion_release(&self, completion: usize);
-    fn completion_call(&self, completion: usize, op: usize);
+    fn completion_add_ref(&self, completion: WonObj);
+    fn completion_release(&self, completion: WonObj);
+    fn completion_call(&self, completion: WonObj, op: WonObj);
     /// `op->AddRef()`, `->Release()` (any `AsyncOp*`)
-    fn op_add_ref(&self, op: usize);
-    fn op_release(&self, op: usize);
+    fn op_add_ref(&self, op: WonObj);
+    fn op_release(&self, op: WonObj);
     /// `op->GetStatus()`, `->IsKilled()`, `->GetTimeout()`, `->GetCompletion()`
-    fn op_status(&self, op: usize) -> Status;
-    fn op_killed(&self, op: usize) -> bool;
-    fn op_timeout(&self, op: usize) -> u32;
-    fn op_completion(&self, op: usize) -> usize;
+    fn op_status(&self, op: WonObj) -> Status;
+    fn op_killed(&self, op: WonObj) -> bool;
+    fn op_timeout(&self, op: WonObj) -> u32;
+    fn op_completion(&self, op: WonObj) -> WonObj;
     /// `op->SetCompletion(c)`, `->SetTimeout(t)`, `->RunAsync(t)`, `->Kill(true)`, `->ForceFinish(s)`
-    fn op_set_completion(&self, op: usize, completion: usize);
-    fn op_set_timeout(&self, op: usize, timeout: u32);
-    fn op_run_async(&self, op: usize, timeout: c_long);
-    fn op_kill(&self, op: usize);
-    fn op_force_finish(&self, op: usize, status: Status);
-    /// a socket op's `SetSocket(socket)` and the virtual `Duplicate()` (a new op, or 0)
-    fn op_set_socket(&self, op: usize, socket: usize);
-    fn op_duplicate(&self, op: usize) -> usize;
-    /// `dynamic_cast<QueueOpFastCompletion*>(completion)`'s original completion, or 0
-    fn fast_original(&self, completion: usize) -> usize;
+    fn op_set_completion(&self, op: WonObj, completion: WonObj);
+    fn op_set_timeout(&self, op: WonObj, timeout: u32);
+    fn op_run_async(&self, op: WonObj, timeout: c_long);
+    fn op_kill(&self, op: WonObj);
+    fn op_force_finish(&self, op: WonObj, status: Status);
+    /// a socket op's `SetSocket(socket)` and the virtual `Duplicate()` (a new op, or `WonObj::NULL`)
+    fn op_set_socket(&self, op: WonObj, socket: WonObj);
+    fn op_duplicate(&self, op: WonObj) -> WonObj;
+    /// `dynamic_cast<QueueOpFastCompletion*>(completion)`'s original completion, or `WonObj::NULL`
+    fn fast_original(&self, completion: WonObj) -> WonObj;
     /// new objects: `ParamCompletion(StaticOpCallback, socket)`, `QueueOpFastCompletion(StaticOpCallback,
     /// socket, original)`, a close timer, `QueueCloseOp`, `CloseOp(socket)`
-    fn new_op_completion(&self, socket: usize) -> usize;
-    fn new_fast_completion(&self, socket: usize, original: usize) -> usize;
-    fn new_close_timer(&self, socket: usize) -> usize;
-    fn new_queue_close_op(&self, socket: usize) -> usize;
-    fn new_close_op(&self, socket: usize) -> usize;
+    fn new_op_completion(&self, socket: WonObj) -> WonObj;
+    fn new_fast_completion(&self, socket: WonObj, original: WonObj) -> WonObj;
+    fn new_close_timer(&self, socket: WonObj) -> WonObj;
+    fn new_queue_close_op(&self, socket: WonObj) -> WonObj;
+    fn new_close_op(&self, socket: WonObj) -> WonObj;
     /// the socket's `Close()`, `IsValid()`, `GetType() == UDP`
-    fn socket_close(&self, socket: usize);
-    fn socket_valid(&self, socket: usize) -> bool;
-    fn socket_datagram(&self, socket: usize) -> bool;
+    fn socket_close(&self, socket: WonObj);
+    fn socket_valid(&self, socket: WonObj) -> bool;
+    fn socket_datagram(&self, socket: WonObj) -> bool;
 }
 
 #[derive(Default)]
 struct State {
-    default_completion: usize,
-    cur_completion: usize,
-    repeat_completion: usize,
-    close_completion: usize,
-    repeat_op: usize,
-    queue_op: usize,
-    close_timer: usize,
-    queue: VecDeque<usize>,
+    default_completion: WonObj,
+    cur_completion: WonObj,
+    repeat_completion: WonObj,
+    close_completion: WonObj,
+    repeat_op: WonObj,
+    queue_op: WonObj,
+    close_timer: WonObj,
+    queue: VecDeque<WonObj>,
     close_queued: bool,
 }
 
@@ -96,8 +97,8 @@ impl Slot {
 
 /// `QueueSocket`'s state and steps.
 pub struct EeWonQueueSocket {
-    /// the socket's `RefCount*` address passed to host callbacks
-    socket: usize,
+    /// the socket passed to host callbacks
+    socket: WonObj,
     host: &'static dyn QueueSocketHost,
     /// the socket's lock (`mDataCrit`'s mutex)
     lock: *mut plat::PlatMutex,
@@ -110,13 +111,13 @@ unsafe impl Send for EeWonQueueSocket {}
 /// A reference this code holds for a scope (a C++ local `SmartPtr`): released on drop.
 struct Ref<'a> {
     q: &'a EeWonQueueSocket,
-    ptr: usize,
+    ptr: WonObj,
     op: bool,
 }
 
 impl Ref<'_> {
     fn get(&self) -> *mut c_void {
-        self.ptr as *mut c_void
+        self.ptr.ptr()
     }
 }
 
@@ -129,7 +130,7 @@ impl Drop for Ref<'_> {
 impl EeWonQueueSocket {
     /// `QueueSocket(type)`: nothing queued, no close queued.
     pub fn new(socket: *mut c_void, host: &'static dyn QueueSocketHost, lock: *mut plat::PlatMutex) -> Self {
-        EeWonQueueSocket { socket: socket as usize, host, lock, state: UnsafeCell::new(State::default()) }
+        EeWonQueueSocket { socket: WonObj::of(socket), host, lock, state: UnsafeCell::new(State::default()) }
     }
 
     #[allow(clippy::mut_from_ref)]
@@ -138,7 +139,7 @@ impl EeWonQueueSocket {
         unsafe { &mut *self.state.get() }
     }
 
-    fn slot(&self, s: Slot) -> &mut usize {
+    fn slot(&self, s: Slot) -> &mut WonObj {
         let st = self.st();
         match s {
             Slot::Default => &mut st.default_completion,
@@ -151,8 +152,8 @@ impl EeWonQueueSocket {
         }
     }
 
-    fn add_ref(&self, object: usize, op: bool) {
-        if object != 0 {
+    fn add_ref(&self, object: WonObj, op: bool) {
+        if !object.is_null() {
             if op {
                 self.host.op_add_ref(object);
             } else {
@@ -161,8 +162,8 @@ impl EeWonQueueSocket {
         }
     }
 
-    fn release(&self, object: usize, op: bool) {
-        if object != 0 {
+    fn release(&self, object: WonObj, op: bool) {
+        if !object.is_null() {
             if op {
                 self.host.op_release(object);
             } else {
@@ -172,7 +173,7 @@ impl EeWonQueueSocket {
     }
 
     /// A `SmartPtr` assignment to a slot: the new reference first, then the old one goes.
-    fn assign(&self, s: Slot, object: usize) {
+    fn assign(&self, s: Slot, object: WonObj) {
         self.add_ref(object, s.is_op());
         let old = std::mem::replace(self.slot(s), object);
         self.release(old, s.is_op());
@@ -186,33 +187,33 @@ impl EeWonQueueSocket {
     }
 
     /// A new object held for the scope (`SmartPtr<...> a = new ...;`).
-    fn hold(&self, object: usize, op: bool) -> Ref<'_> {
+    fn hold(&self, object: WonObj, op: bool) -> Ref<'_> {
         self.add_ref(object, op);
         Ref { q: self, ptr: object, op }
     }
 
-    fn op_status(&self, op: usize) -> Status {
+    fn op_status(&self, op: WonObj) -> Status {
         self.host.op_status(op)
     }
 
-    fn op_set_completion(&self, op: usize, completion: usize) {
+    fn op_set_completion(&self, op: WonObj, completion: WonObj) {
         self.host.op_set_completion(op, completion);
     }
 
-    fn op_completion(&self, op: usize) -> usize {
+    fn op_completion(&self, op: WonObj) -> WonObj {
         self.host.op_completion(op)
     }
 
-    fn op_run_async(&self, op: usize, timeout: c_long) {
+    fn op_run_async(&self, op: WonObj, timeout: c_long) {
         self.host.op_run_async(op, timeout);
     }
 
-    fn op_set_socket(&self, op: usize) {
+    fn op_set_socket(&self, op: WonObj) {
         self.host.op_set_socket(op, self.socket);
     }
 
     /// A new `ParamCompletion(StaticOpCallback, socket)` set on `op` (which takes its reference).
-    fn route_to_socket(&self, op: usize) {
+    fn route_to_socket(&self, op: WonObj) {
         let c = self.hold(self.host.new_op_completion(self.socket), false);
         self.op_set_completion(op, c.ptr);
     }
@@ -220,15 +221,15 @@ impl EeWonQueueSocket {
     /// `SetRepeatCompletion`, `SetCloseCompletion`, `SetQueueCompletion`.
     pub fn set_repeat_completion(&self, c: *mut c_void) {
         let _held = Held::new(self.lock);
-        self.assign(Slot::Repeat, c as usize);
+        self.assign(Slot::Repeat, WonObj::of(c));
     }
     pub fn set_close_completion(&self, c: *mut c_void) {
         let _held = Held::new(self.lock);
-        self.assign(Slot::Close, c as usize);
+        self.assign(Slot::Close, WonObj::of(c));
     }
     pub fn set_queue_completion(&self, c: *mut c_void) {
         let _held = Held::new(self.lock);
-        self.assign(Slot::Default, c as usize);
+        self.assign(Slot::Default, WonObj::of(c));
     }
 
     /// `StartCloseTimer`: the timer restarted; after `timeout` the socket force-closes (0 just cancels it).
@@ -244,10 +245,10 @@ impl EeWonQueueSocket {
 
     /// `CancelCloseTimer`: a running timer is killed (and forgotten first).
     pub fn cancel_close_timer(&self) {
-        if *self.slot(Slot::CloseTimer) != 0 {
+        if !self.slot(Slot::CloseTimer).is_null() {
             let t = self.copy(Slot::CloseTimer);
-            self.assign(Slot::CloseTimer, 0);
-            if t.ptr != 0 {
+            self.assign(Slot::CloseTimer, WonObj::NULL);
+            if !t.ptr.is_null() {
                 self.host.op_kill(t.ptr);
             }
         }
@@ -255,14 +256,15 @@ impl EeWonQueueSocket {
 
     /// `CloseTimerCallback`: the current timer's expiry closes the socket and reports a killed close.
     pub fn close_timer_callback(&self, timer: *mut c_void) {
+        let timer = WonObj::of(timer);
         let mut held = Some(Held::new(self.lock));
-        if timer as usize != *self.slot(Slot::CloseTimer) || self.op_status(timer as usize) != WS_TIMED_OUT {
+        if timer != *self.slot(Slot::CloseTimer) || self.op_status(timer) != WS_TIMED_OUT {
             return;
         }
-        self.assign(Slot::CloseTimer, 0);
+        self.assign(Slot::CloseTimer, WonObj::NULL);
         let close = self.copy(Slot::Close);
         held.take();
-        if self.socket != 0 {
+        if !self.socket.is_null() {
             self.host.socket_close(self.socket);
         }
         self.report_close(&close, WS_KILLED);
@@ -270,7 +272,7 @@ impl EeWonQueueSocket {
 
     /// A new `CloseOp(socket)` with the close completion, force-finished with `status`.
     fn report_close(&self, close: &Ref<'_>, status: Status) {
-        if close.ptr == 0 {
+        if close.ptr.is_null() {
             return;
         }
         let op = self.hold(self.host.new_close_op(self.socket), true);
@@ -281,7 +283,7 @@ impl EeWonQueueSocket {
     /// `OpCallback`: a finished op goes to its completion, the next queued op starts or the repeat op reruns, and
     /// the socket closes (reporting to the close completion) on a failure or a finished queued close.
     pub fn op_callback(&self, op: *mut c_void) {
-        let op = op as usize;
+        let op = WonObj::of(op);
         let mut held = Some(Held::new(self.lock));
         let kind = if op == *self.slot(Slot::QueueOp) {
             QueueOpKind::Queue
@@ -304,7 +306,7 @@ impl EeWonQueueSocket {
             datagram,
         );
         let completion = match d.completion {
-            QueueCompletion::None => Ref { q: self, ptr: 0, op: false },
+            QueueCompletion::None => Ref { q: self, ptr: WonObj::NULL, op: false },
             QueueCompletion::Current => self.copy(Slot::Cur),
             QueueCompletion::Repeat => self.copy(Slot::Repeat),
             QueueCompletion::Original => {
@@ -314,8 +316,8 @@ impl EeWonQueueSocket {
             }
         };
         if d.clear_current {
-            self.assign(Slot::Cur, 0);
-            self.assign(Slot::QueueOp, 0);
+            self.assign(Slot::Cur, WonObj::NULL);
+            self.assign(Slot::QueueOp, WonObj::NULL);
         }
         match d.next {
             QueueNext::RunQueue => self.run_queue_op(),
@@ -325,18 +327,18 @@ impl EeWonQueueSocket {
                 self.assign(Slot::RepeatOp, dup);
                 self.run_repeat_op();
             }
-            QueueNext::DropRepeat => self.assign(Slot::RepeatOp, 0),
+            QueueNext::DropRepeat => self.assign(Slot::RepeatOp, WonObj::NULL),
             QueueNext::None => {}
         }
-        let close = if d.close { self.copy(Slot::Close) } else { Ref { q: self, ptr: 0, op: false } };
+        let close = if d.close { self.copy(Slot::Close) } else { Ref { q: self, ptr: WonObj::NULL, op: false } };
         held.take();
         // (a Rust-made completion runs here: opobj.rs)
         // SAFETY: the local reference keeps the completion alive
-        if completion.ptr != 0 && !unsafe { crate::opobj::run_rust_completion(completion.get(), op as *mut c_void) } {
+        if !completion.ptr.is_null() && !unsafe { crate::opobj::run_rust_completion(completion.get(), op.ptr()) } {
             self.host.completion_call(completion.ptr, op);
         }
         if d.close {
-            if self.socket != 0 {
+            if !self.socket.is_null() {
                 self.host.socket_close(self.socket);
             }
             let s = self.op_status(op);
@@ -347,7 +349,7 @@ impl EeWonQueueSocket {
     /// `SetRepeatOp`: the op rerun after each finish, started now.
     pub fn set_repeat_op(&self, op: *mut c_void) {
         let _held = Held::new(self.lock);
-        self.assign(Slot::RepeatOp, op as usize);
+        self.assign(Slot::RepeatOp, WonObj::of(op));
         self.run_repeat_op();
     }
 
@@ -355,7 +357,7 @@ impl EeWonQueueSocket {
     pub fn run_repeat_op(&self) {
         let _held = Held::new(self.lock);
         let r = *self.slot(Slot::RepeatOp);
-        if r == 0 || self.op_status(r) == WS_PENDING {
+        if r.is_null() || self.op_status(r) == WS_PENDING {
             return;
         }
         self.route_to_socket(r);
@@ -366,10 +368,10 @@ impl EeWonQueueSocket {
     /// `QueueOp`: the op (with the default completion when it has none) joins the queue; the queue runs if idle.
     pub fn queue_op(&self, op: *mut c_void, timeout: c_long) {
         let _held = Held::new(self.lock);
-        let o = op as usize;
+        let o = WonObj::of(op);
         self.op_set_socket(o);
         self.host.op_set_timeout(o, timeout as u32);
-        if self.op_completion(o) == 0 {
+        if self.op_completion(o).is_null() {
             let d = *self.slot(Slot::Default);
             self.op_set_completion(o, d);
         }
@@ -381,7 +383,7 @@ impl EeWonQueueSocket {
     /// `RunQueueOp`: when no queued op runs, the next one starts async, its completion kept and the socket's set.
     pub fn run_queue_op(&self) {
         let _held = Held::new(self.lock);
-        if *self.slot(Slot::QueueOp) != 0 {
+        if !self.slot(Slot::QueueOp).is_null() {
             return;
         }
         let Some(next) = self.st().queue.pop_front() else {
@@ -403,7 +405,7 @@ impl EeWonQueueSocket {
         let _held = Held::new(self.lock);
         self.st().close_queued = true;
         let r = *self.slot(Slot::RepeatOp);
-        if r != 0 {
+        if !r.is_null() {
             self.host.op_kill(r);
         }
         let op = self.hold(self.host.new_queue_close_op(self.socket), true);
@@ -417,14 +419,14 @@ impl EeWonQueueSocket {
     /// when it is still pending, becomes the queued op.
     pub fn queue_op_fast(&self, op: *mut c_void, timeout: u32) {
         let _held = Held::new(self.lock);
-        if *self.slot(Slot::QueueOp) != 0 {
+        if !self.slot(Slot::QueueOp).is_null() {
             self.queue_op(op, timeout as i32 as c_long);
             return;
         }
-        let o = op as usize;
+        let o = WonObj::of(op);
         self.op_set_socket(o);
         let mut original = self.hold(self.op_completion(o), false);
-        if original.ptr == 0 {
+        if original.ptr.is_null() {
             original = self.copy(Slot::Default);
         }
         let fast = self.hold(self.host.new_fast_completion(self.socket, original.ptr), false);
@@ -446,30 +448,30 @@ impl EeWonQueueSocket {
     pub fn close_hook(&self) {
         self.st().close_queued = false;
         let r = *self.slot(Slot::RepeatOp);
-        if r != 0 {
+        if !r.is_null() {
             let c = *self.slot(Slot::Repeat);
             self.op_set_completion(r, c);
             self.host.op_kill(r);
-            self.assign(Slot::RepeatOp, 0);
+            self.assign(Slot::RepeatOp, WonObj::NULL);
         }
         let q = *self.slot(Slot::QueueOp);
-        if q != 0 {
+        if !q.is_null() {
             let c = *self.slot(Slot::Cur);
             self.op_set_completion(q, c);
             self.host.op_kill(q);
-            self.assign(Slot::QueueOp, 0);
-            self.assign(Slot::Cur, 0);
+            self.assign(Slot::QueueOp, WonObj::NULL);
+            self.assign(Slot::Cur, WonObj::NULL);
         }
-        let queued: Vec<usize> = self.st().queue.iter().copied().collect();
+        let queued: Vec<WonObj> = self.st().queue.iter().copied().collect();
         for o in queued {
-            if o != 0 {
+            if !o.is_null() {
                 self.host.op_kill(o);
             }
         }
         let t = *self.slot(Slot::CloseTimer);
-        if t != 0 {
+        if !t.is_null() {
             self.host.op_kill(t);
-            self.assign(Slot::CloseTimer, 0);
+            self.assign(Slot::CloseTimer, WonObj::NULL);
         }
         let all = std::mem::take(&mut self.st().queue);
         for o in all {
@@ -479,10 +481,10 @@ impl EeWonQueueSocket {
 
     /// `KillHook`: every completion dropped (default, current, repeat, close).
     pub fn kill_hook(&self) {
-        self.assign(Slot::Default, 0);
-        self.assign(Slot::Cur, 0);
-        self.assign(Slot::Repeat, 0);
-        self.assign(Slot::Close, 0);
+        self.assign(Slot::Default, WonObj::NULL);
+        self.assign(Slot::Cur, WonObj::NULL);
+        self.assign(Slot::Repeat, WonObj::NULL);
+        self.assign(Slot::Close, WonObj::NULL);
     }
 }
 
@@ -496,7 +498,7 @@ impl Drop for EeWonQueueSocket {
         }
         for s in [Slot::CloseTimer, Slot::QueueOp, Slot::RepeatOp, Slot::Close, Slot::Repeat, Slot::Cur, Slot::Default]
         {
-            self.assign(s, 0);
+            self.assign(s, WonObj::NULL);
         }
     }
 }

@@ -24,33 +24,33 @@ fn handles(p: *mut c_void) -> usize {
 struct FakeCtxHost;
 
 impl AuthFlowHost for FakeCtxHost {
-    fn add_ref(&self, p: usize) {
-        COUNTS.with(|c| *c.borrow_mut().entry(p).or_default() += 1);
+    fn add_ref(&self, p: WonObj) {
+        COUNTS.with(|c| *c.borrow_mut().entry(p.addr()).or_default() += 1);
     }
-    fn release(&self, p: usize) {
-        COUNTS.with(|c| *c.borrow_mut().entry(p).or_default() -= 1);
-        LOG.with(|l| l.borrow_mut().push(format!("release {p}")));
+    fn release(&self, p: WonObj) {
+        COUNTS.with(|c| *c.borrow_mut().entry(p.addr()).or_default() -= 1);
+        LOG.with(|l| l.borrow_mut().push(format!("release {}", p.addr())));
     }
-    fn op_kill(&self, _: usize) {}
-    fn op_killed(&self, _: usize) -> bool {
+    fn op_kill(&self, _: WonObj) {}
+    fn op_killed(&self, _: WonObj) -> bool {
         false
     }
-    fn op_status(&self, _: usize) -> i32 {
+    fn op_status(&self, _: WonObj) -> i32 {
         0
     }
-    fn op_run_async(&self, _: usize, _: i32) {}
-    fn op_run(&self, _: usize, _: i32, _: u32) -> i32 {
+    fn op_run_async(&self, _: WonObj, _: i32) {}
+    fn op_run(&self, _: WonObj, _: i32, _: u32) -> i32 {
         100055
     }
-    fn op_finish(&self, _: usize, _: i32) {}
-    fn new_timer(&self) -> usize {
-        1000
+    fn op_finish(&self, _: WonObj, _: i32) {}
+    fn new_timer(&self) -> WonObj {
+        WonObj::from_addr(1000)
     }
-    fn new_cert_op(&self, _: bool) -> usize {
+    fn new_cert_op(&self, _: bool) -> WonObj {
         LOG.with(|l| l.borrow_mut().push("new cert op".into()));
-        2000
+        WonObj::from_addr(2000)
     }
-    fn cert_peer_data(&self, _: usize) -> Option<Arc<PeerData>> {
+    fn cert_peer_data(&self, _: WonObj) -> Option<Arc<PeerData>> {
         None
     }
 }
@@ -113,7 +113,7 @@ fn the_server_list_is_held_and_released_last() {
     assert_eq!(got as usize, 500);
     assert_eq!(count(500), 2, "a reference for the caller");
     // SAFETY: the stand-in's counter
-    hooks().release(got as usize);
+    hooks().release(WonObj::of(got));
     c.set_server_context(600 as *mut c_void);
     assert_eq!((count(500), count(600)), (0, 1));
     let s = session(unix_now());

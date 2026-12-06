@@ -5,6 +5,7 @@
 
 use super::*;
 use std::cell::RefCell;
+use std::ffi::c_void;
 
 const HOSTS: [&str; 5] = ["a.com", "A.COM", "b.org", "c.net", "B.org"];
 

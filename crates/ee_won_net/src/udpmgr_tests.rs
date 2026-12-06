@@ -58,74 +58,74 @@ static SOCKETS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 struct FakeUdpHost;
 
 impl UdpHost for FakeUdpHost {
-    fn ref_add(&self, x: usize) {
-        o(x).refs.fetch_add(1, SeqCst);
+    fn ref_add(&self, x: WonObj) {
+        o(x.addr()).refs.fetch_add(1, SeqCst);
     }
-    fn ref_release(&self, x: usize) {
-        o(x).refs.fetch_sub(1, SeqCst);
+    fn ref_release(&self, x: WonObj) {
+        o(x.addr()).refs.fetch_sub(1, SeqCst);
     }
-    fn op_status(&self, x: usize) -> Status {
-        *o(x).status.lock().unwrap()
+    fn op_status(&self, x: WonObj) -> Status {
+        *o(x.addr()).status.lock().unwrap()
     }
-    fn op_completion(&self, x: usize) -> usize {
-        *o(x).completion.lock().unwrap()
+    fn op_completion(&self, x: WonObj) -> WonObj {
+        WonObj::from_addr(*o(x.addr()).completion.lock().unwrap())
     }
-    fn op_set_completion(&self, x: usize, c: usize) {
-        *o(x).completion.lock().unwrap() = c;
+    fn op_set_completion(&self, x: WonObj, c: WonObj) {
+        *o(x.addr()).completion.lock().unwrap() = c.addr();
     }
-    fn op_run_async(&self, x: usize, t: c_long) {
-        log(format!("{} run {t}", o(x).name));
-        *o(x).status.lock().unwrap() = WS_PENDING;
+    fn op_run_async(&self, x: WonObj, t: c_long) {
+        log(format!("{} run {t}", o(x.addr()).name));
+        *o(x.addr()).status.lock().unwrap() = WS_PENDING;
     }
-    fn op_kill(&self, x: usize) {
-        log(format!("{} kill", o(x).name));
-        *o(x).status.lock().unwrap() = WS_KILLED;
+    fn op_kill(&self, x: WonObj) {
+        log(format!("{} kill", o(x.addr()).name));
+        *o(x.addr()).status.lock().unwrap() = WS_KILLED;
     }
-    fn op_finish(&self, x: usize, s: Status) {
-        done(x, s, "finish");
+    fn op_finish(&self, x: WonObj, s: Status) {
+        done(x.addr(), s, "finish");
     }
-    fn op_force_finish(&self, x: usize, s: Status) {
-        done(x, s, "force");
+    fn op_force_finish(&self, x: WonObj, s: Status) {
+        done(x.addr(), s, "force");
     }
-    fn op_time_left(&self, _x: usize) -> u32 {
+    fn op_time_left(&self, _x: WonObj) -> u32 {
         77
     }
-    fn recv_address(&self, x: usize) -> EeWonIpAddr {
-        o(x).addr.lock().unwrap().clone()
+    fn recv_address(&self, x: WonObj) -> EeWonIpAddr {
+        o(x.addr()).addr.lock().unwrap().clone()
     }
-    fn recv_set_address(&self, x: usize, a: &EeWonIpAddr) {
-        *o(x).addr.lock().unwrap() = a.clone();
+    fn recv_set_address(&self, x: WonObj, a: &EeWonIpAddr) {
+        *o(x.addr()).addr.lock().unwrap() = a.clone();
     }
-    fn recv_set_msg(&self, x: usize, b: usize) {
-        *o(x).msg.lock().unwrap() = b;
+    fn recv_set_msg(&self, x: WonObj, b: WonObj) {
+        *o(x.addr()).msg.lock().unwrap() = b.addr();
     }
-    fn recv_check(&self, x: usize, d: &[u8]) -> Option<Status> {
+    fn recv_check(&self, x: WonObj, d: &[u8]) -> Option<Status> {
         let first = d.first().copied().unwrap_or(0);
-        log(format!("{} checks {}", o(x).name, first as char));
+        log(format!("{} checks {}", o(x.addr()).name, first as char));
         if first == b'X' {
             return None;
         }
-        Some(o(x).accept.iter().find(|e| e.0 == first).map_or(WS_NONE, |e| e.1))
+        Some(o(x.addr()).accept.iter().find(|e| e.0 == first).map_or(WS_NONE, |e| e.1))
     }
-    fn new_recv_op(&self, a: Option<&EeWonIpAddr>) -> usize {
+    fn new_recv_op(&self, a: Option<&EeWonIpAddr>) -> WonObj {
         let n = NEW_OPS.fetch_add(1, SeqCst);
         let x = new_obj(&format!("new{n}"), a, vec![]);
         o(x).refs.fetch_add(1, SeqCst);
-        x
+        WonObj::from_addr(x)
     }
-    fn socket_new(&self) -> usize {
+    fn socket_new(&self) -> WonObj {
         let x = new_obj("socket", None, vec![]);
         o(x).refs.fetch_add(1, SeqCst);
         SOCKETS.lock().unwrap().push(x);
-        x
+        WonObj::from_addr(x)
     }
-    fn socket_kill(&self, _x: usize) {
+    fn socket_kill(&self, _x: WonObj) {
         log("socket kill".into());
     }
-    fn socket_set_broadcast(&self, _x: usize, on: bool) {
+    fn socket_set_broadcast(&self, _x: WonObj, on: bool) {
         log(format!("broadcast {on}"));
     }
-    fn socket_bind(&self, _x: usize, port: i32) -> Status {
+    fn socket_bind(&self, _x: WonObj, port: i32) -> Status {
         log(format!("bind {port}"));
         if port == 1 {
             10048
@@ -133,11 +133,11 @@ impl UdpHost for FakeUdpHost {
             0
         }
     }
-    fn socket_repeat(&self, _x: usize, m: usize, size: i32) {
-        log(format!("repeat {m} {size}"));
+    fn socket_repeat(&self, _x: WonObj, m: WonObj, size: i32) {
+        log(format!("repeat {} {size}", m.addr()));
     }
-    fn socket_send(&self, _x: usize, b: usize, a: &EeWonIpAddr) {
-        log(format!("send {} to {}", o(b).name, a.port()));
+    fn socket_send(&self, _x: WonObj, b: WonObj, a: &EeWonIpAddr) {
+        log(format!("send {} to {}", o(b.addr()).name, a.port()));
     }
 }
 

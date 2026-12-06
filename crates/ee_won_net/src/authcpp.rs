@@ -13,6 +13,7 @@ use crate::cppcore::{
 };
 use crate::hostop::{ee_won_hostop_num, EeWonHostOp};
 use crate::peerobj::{self, EeWonAuthObj, PeerData};
+use crate::rc::WonObj;
 
 /// The auth context's Rust object (none for null).
 fn auth_ctx(ctx: *mut c_void) -> Option<&'static EeWonAuthCtx> {
@@ -23,13 +24,13 @@ fn auth_ctx(ctx: *mut c_void) -> Option<&'static EeWonAuthCtx> {
 
 /// A completion holding the context for its life; its call holds the op and the context (the by-value parameters)
 /// and runs `call` on the context's Rust object.
-fn ctx_completion(ctx: *mut c_void, call: fn(&EeWonAuthCtx, usize)) -> *mut c_void {
+fn ctx_completion(ctx: *mut c_void, call: fn(&EeWonAuthCtx, WonObj)) -> *mut c_void {
     let held = hold(ctx);
     completion(move |o| {
         let _param = hold(held.get());
         let _op = hold(o);
         if let Some(c) = auth_ctx(held.get()) {
-            call(c, o as usize);
+            call(c, WonObj::of(o));
         }
     })
 }
@@ -47,58 +48,58 @@ fn new_cert_op(ctx: *mut c_void) -> *mut c_void {
     unsafe { std::mem::transmute::<*mut c_void, EeWonNewCertOp>(f)(ctx) }
 }
 
-pub(crate) struct NativeAuthHost(pub(crate) usize);
+pub(crate) struct NativeAuthHost(pub(crate) WonObj);
 
 impl AuthFlowHost for NativeAuthHost {
-    fn add_ref(&self, obj: usize) {
-        ref_add(obj as *mut c_void);
+    fn add_ref(&self, obj: WonObj) {
+        ref_add(obj.ptr());
     }
-    fn release(&self, obj: usize) {
-        ref_release(obj as *mut c_void);
+    fn release(&self, obj: WonObj) {
+        ref_release(obj.ptr());
     }
-    fn op_kill(&self, o: usize) {
+    fn op_kill(&self, o: WonObj) {
         // SAFETY: the op
-        unsafe { n_op_kill(o as *mut c_void) };
+        unsafe { n_op_kill(o.ptr()) };
     }
-    fn op_killed(&self, o: usize) -> bool {
+    fn op_killed(&self, o: WonObj) -> bool {
         // SAFETY: the op
-        unsafe { n_op_killed(o as *mut c_void) }
+        unsafe { n_op_killed(o.ptr()) }
     }
-    fn op_status(&self, o: usize) -> i32 {
+    fn op_status(&self, o: WonObj) -> i32 {
         // SAFETY: the op
-        unsafe { n_op_status(o as *mut c_void) as i32 }
+        unsafe { n_op_status(o.ptr()) as i32 }
     }
-    fn op_run_async(&self, o: usize, timeout: i32) {
+    fn op_run_async(&self, o: WonObj, timeout: i32) {
         // SAFETY: the op
-        unsafe { n_op_run_async(o as *mut c_void, timeout as _) };
+        unsafe { n_op_run_async(o.ptr(), timeout as _) };
     }
-    fn op_run(&self, o: usize, mode: i32, timeout: u32) -> i32 {
-        op(o as *mut c_void).map_or(crate::status::WS_NONE as i32, |x| x.run(mode, timeout) as i32)
+    fn op_run(&self, o: WonObj, mode: i32, timeout: u32) -> i32 {
+        op(o.ptr()).map_or(crate::status::WS_NONE as i32, |x| x.run(mode, timeout) as i32)
     }
-    fn op_finish(&self, o: usize, status: i32) {
+    fn op_finish(&self, o: WonObj, status: i32) {
         // SAFETY: the op
-        unsafe { n_op_finish(o as *mut c_void, status as _) };
+        unsafe { n_op_finish(o.ptr(), status as _) };
     }
-    fn new_timer(&self) -> usize {
+    fn new_timer(&self) -> WonObj {
         // SAFETY: the table's contract
         let t = core().and_then(|c| c.new_op).map_or(null_mut(), |h| unsafe { h() });
         ref_add(t);
         // SAFETY: the new op takes the completion's reference
-        unsafe { n_op_set_completion(t, ctx_completion(self.0 as *mut c_void, EeWonAuthCtx::auto_refresh_callback)) };
-        t as usize
+        unsafe { n_op_set_completion(t, ctx_completion(self.0.ptr(), EeWonAuthCtx::auto_refresh_callback)) };
+        WonObj::of(t)
     }
-    fn new_cert_op(&self, with_completion: bool) -> usize {
-        let ctx = self.0 as *mut c_void;
+    fn new_cert_op(&self, with_completion: bool) -> WonObj {
+        let ctx = self.0.ptr();
         let o = new_cert_op(ctx);
         ref_add(o);
         if with_completion {
             // SAFETY: the new op
             unsafe { n_op_set_completion(o, ctx_completion(ctx, EeWonAuthCtx::get_cert_callback)) };
         }
-        o as usize
+        WonObj::of(o)
     }
-    fn cert_peer_data(&self, o: usize) -> Option<Arc<PeerData>> {
-        let h = object_of(o as *mut c_void, EeWonCoreObject::HostOp) as *const EeWonHostOp;
+    fn cert_peer_data(&self, o: WonObj) -> Option<Arc<PeerData>> {
+        let h = object_of(o.ptr(), EeWonCoreObject::HostOp) as *const EeWonHostOp;
         if h.is_null() {
             return None;
         }
@@ -122,7 +123,7 @@ pub(crate) fn new_authctx_core(
     if let Some(f) = new_cert_op {
         NEW_CERT_OP.store(f as *mut c_void, Ordering::Release);
     }
-    let host: Arc<dyn AuthFlowHost> = Arc::new(NativeAuthHost(ctx as usize));
+    let host: Arc<dyn AuthFlowHost> = Arc::new(NativeAuthHost(WonObj::of(ctx)));
     Arc::into_raw(Arc::new(EeWonAuthCtx::new(host, secret_file)))
 }
 

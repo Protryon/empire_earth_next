@@ -99,23 +99,23 @@ fn timers_and_cert_ops_with_their_completions() {
     bind(&AUTH_STUB);
     NEW_CERT_OP.store(new_cert_op_stub as *mut c_void, Ordering::Release);
     take();
-    let ctx = 0x50usize;
+    let ctx = WonObj::from_addr(0x50);
     let h = NativeAuthHost(ctx);
     assert_eq!(h.0, ctx);
     let t = h.new_timer();
-    assert_eq!(t, 0x300);
+    assert_eq!(t.addr(), 0x300);
     // the caller's reference; the completion holds the context for its life and the op takes its reference
-    let c = op(t as *mut c_void).unwrap().completion();
+    let c = op(t.ptr()).unwrap().completion();
     assert_eq!(take(), ["new op", "+300", "+50", format!("+{:x}", c as usize).as_str()]);
     // its call: the context and the op held around the callback (no Rust object: the callback skipped)
     // SAFETY: the stub table
-    unsafe { ee_won_completion_run(c.cast(), t as *mut c_void) };
+    unsafe { ee_won_completion_run(c.cast(), t.ptr()) };
     assert_eq!(take(), ["+50", "+300", "-300", "-50"]);
     let o = h.new_cert_op(false);
     assert_eq!(take(), ["new cert op 50", "+400"]);
-    assert!(op(o as *mut c_void).unwrap().completion().is_null());
+    assert!(op(o.ptr()).unwrap().completion().is_null());
     let o = h.new_cert_op(true);
-    assert!(!op(o as *mut c_void).unwrap().completion().is_null());
+    assert!(!op(o.ptr()).unwrap().completion().is_null());
     take();
     // a completion's end drops the context's reference
     // SAFETY: the stub table
@@ -123,5 +123,5 @@ fn timers_and_cert_ops_with_their_completions() {
     assert_eq!(take(), ["-50"]);
     // an op without a Rust op has no peer data
     assert!(h.cert_peer_data(o).is_none());
-    assert_eq!(i64::from(h.op_status(0)), crate::status::WS_NONE);
+    assert_eq!(i64::from(h.op_status(WonObj::NULL)), crate::status::WS_NONE);
 }

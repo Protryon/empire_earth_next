@@ -119,11 +119,11 @@ fn log(s: String) {
 fn name(id: usize) -> String {
     with(|w| format!("{}{}", w.objs[id].kind, id))
 }
-fn ptr(id: usize) -> usize {
-    id
+fn ptr(id: usize) -> WonObj {
+    WonObj::from_addr(id)
 }
-fn id(p: usize) -> usize {
-    p
+fn id(p: WonObj) -> usize {
+    p.addr()
 }
 fn flow() -> &'static EeWonAuthFlow {
     // SAFETY: the flow of the running script, alive while its steps run
@@ -253,30 +253,33 @@ fn finish(n: usize, s: i32) {
 struct FakeAuthHost;
 
 impl AuthFlowHost for FakeAuthHost {
-    fn add_ref(&self, p: usize) {
-        add_ref(p);
+    fn add_ref(&self, p: WonObj) {
+        add_ref(id(p));
     }
-    fn release(&self, p: usize) {
-        release(p);
+    fn release(&self, p: WonObj) {
+        release(id(p));
     }
-    fn op_kill(&self, n: usize) {
+    fn op_kill(&self, p: WonObj) {
+        let n = id(p);
         log(format!("kill:{}", name(n)));
         if with(|w| w.objs[n].running) {
             complete(n, true, KILLED);
         }
     }
-    fn op_killed(&self, n: usize) -> bool {
-        with(|w| w.objs[n].killed)
+    fn op_killed(&self, p: WonObj) -> bool {
+        with(|w| w.objs[id(p)].killed)
     }
-    fn op_status(&self, n: usize) -> i32 {
-        with(|w| w.objs[n].status)
+    fn op_status(&self, p: WonObj) -> i32 {
+        with(|w| w.objs[id(p)].status)
     }
-    fn op_run_async(&self, n: usize, t: i32) {
+    fn op_run_async(&self, p: WonObj, t: i32) {
+        let n = id(p);
         log(format!("runasync:{}:{}", name(n), t));
         with(|w| w.objs[n].running = true);
         hold(n);
     }
-    fn op_run(&self, n: usize, mode: i32, t: u32) -> i32 {
+    fn op_run(&self, p: WonObj, mode: i32, t: u32) -> i32 {
+        let n = id(p);
         log(format!("run:{}:{}:{}", name(n), mode, t));
         if mode == 2 {
             return with(|w| {
@@ -295,28 +298,29 @@ impl AuthFlowHost for FakeAuthHost {
         }
         PENDING
     }
-    fn op_finish(&self, n: usize, s: i32) {
-        finish(n, s);
+    fn op_finish(&self, p: WonObj, s: i32) {
+        finish(id(p), s);
     }
-    fn new_timer(&self) -> usize {
+    fn new_timer(&self) -> WonObj {
         let n = create('t');
         add_ref(n);
         with(|w| w.objs[n].done = Done::Timer);
-        n
+        ptr(n)
     }
-    fn new_cert_op(&self, completion: bool) -> usize {
+    fn new_cert_op(&self, completion: bool) -> WonObj {
         let n = create('c');
         add_ref(n);
         if completion {
             with(|w| w.objs[n].done = Done::Cert);
         }
-        n
+        ptr(n)
     }
-    fn cert_peer_data(&self, n: usize) -> Option<Arc<PeerData>> {
-        let peer = with(|w| w.objs[n].peer);
+    fn cert_peer_data(&self, p: WonObj) -> Option<Arc<PeerData>> {
+        let peer = with(|w| w.objs[id(p)].peer);
         (peer != 0).then(|| real_of(peer))
     }
-    fn stand_in_session_last_use(&self, n: usize) -> Option<i64> {
+    fn stand_in_session_last_use(&self, p: WonObj) -> Option<i64> {
+        let n = id(p);
         log(format!("lastuse:{}", name(n)));
         Some(with(|w| w.objs[n].last_use))
     }
@@ -399,7 +403,7 @@ fn step(cmd: char, a: [i64; 4], now: &mut i64) {
             f.put_session(key(a[0]), ptr(s), *now);
             release(s);
         }
-        'N' => f.put_session(key(a[0]), 0, *now),
+        'N' => f.put_session(key(a[0]), WonObj::NULL, *now),
         'G' => {
             let p = id(f.get_session(key(a[0]), *now));
             log(format!("got:{}", if p == 0 { "-".to_string() } else { name(p) }));

@@ -26,6 +26,7 @@ use crate::buffer::{ee_won_bytes_data, ee_won_bytes_length, EeWonByteBuffer};
 use crate::ipobj::{ee_won_ipaddr_free, EeWonIpAddr};
 use crate::opobj::{EeWonAsyncOp, EeWonCompletion, HeldRef};
 use crate::qsock::{EeWonQueueSocket, QueueSocketHost};
+use crate::rc::WonObj;
 use crate::servconn::{
     ee_won_servconn_connect_callback, ee_won_servconn_keep_alive_callback, EeWonServerConn, ServerConnHost,
 };
@@ -503,113 +504,113 @@ fn queue_completion(s: *mut c_void, timer: bool, original: *mut c_void) -> *mut 
 pub struct NativeQueueHost;
 
 impl QueueSocketHost for NativeQueueHost {
-    fn completion_add_ref(&self, c: usize) {
-        ref_add(c as *mut c_void);
+    fn completion_add_ref(&self, c: WonObj) {
+        ref_add(c.ptr());
     }
-    fn completion_release(&self, c: usize) {
-        ref_release(c as *mut c_void);
+    fn completion_release(&self, c: WonObj) {
+        ref_release(c.ptr());
     }
-    fn completion_call(&self, c: usize, o: usize) {
+    fn completion_call(&self, c: WonObj, o: WonObj) {
         // SAFETY: the live completion and op
-        unsafe { n_completion_call(c as *mut c_void, o as *mut c_void) };
+        unsafe { n_completion_call(c.ptr(), o.ptr()) };
     }
-    fn op_add_ref(&self, o: usize) {
-        ref_add(o as *mut c_void);
+    fn op_add_ref(&self, o: WonObj) {
+        ref_add(o.ptr());
     }
-    fn op_release(&self, o: usize) {
-        ref_release(o as *mut c_void);
+    fn op_release(&self, o: WonObj) {
+        ref_release(o.ptr());
     }
-    fn op_status(&self, o: usize) -> Status {
-        op(o as *mut c_void).map_or(WS_NONE, EeWonAsyncOp::status)
+    fn op_status(&self, o: WonObj) -> Status {
+        op(o.ptr()).map_or(WS_NONE, EeWonAsyncOp::status)
     }
-    fn op_killed(&self, o: usize) -> bool {
-        op(o as *mut c_void).is_some_and(EeWonAsyncOp::killed)
+    fn op_killed(&self, o: WonObj) -> bool {
+        op(o.ptr()).is_some_and(EeWonAsyncOp::killed)
     }
-    fn op_timeout(&self, o: usize) -> u32 {
-        op(o as *mut c_void).map_or(0, EeWonAsyncOp::timeout)
+    fn op_timeout(&self, o: WonObj) -> u32 {
+        op(o.ptr()).map_or(0, EeWonAsyncOp::timeout)
     }
-    fn op_completion(&self, o: usize) -> usize {
-        op(o as *mut c_void).map_or(0, |x| x.completion() as usize)
+    fn op_completion(&self, o: WonObj) -> WonObj {
+        op(o.ptr()).map_or(WonObj::NULL, |x| WonObj::of(x.completion()))
     }
-    fn op_set_completion(&self, o: usize, c: usize) {
-        if let Some(x) = op(o as *mut c_void) {
+    fn op_set_completion(&self, o: WonObj, c: WonObj) {
+        if let Some(x) = op(o.ptr()) {
             // SAFETY: a live completion or null; the op takes its own reference
-            unsafe { x.set_completion(c as *mut c_void) };
+            unsafe { x.set_completion(c.ptr()) };
         }
     }
-    fn op_set_timeout(&self, o: usize, t: u32) {
-        if let Some(x) = op(o as *mut c_void) {
+    fn op_set_timeout(&self, o: WonObj, t: u32) {
+        if let Some(x) = op(o.ptr()) {
             x.set_timeout(t);
         }
     }
-    fn op_run_async(&self, o: usize, t: c_long) {
-        if let Some(x) = op(o as *mut c_void) {
+    fn op_run_async(&self, o: WonObj, t: c_long) {
+        if let Some(x) = op(o.ptr()) {
             x.run(1, t as u32);
         }
     }
-    fn op_kill(&self, o: usize) {
-        if let Some(x) = op(o as *mut c_void) {
+    fn op_kill(&self, o: WonObj) {
+        if let Some(x) = op(o.ptr()) {
             x.kill(true);
         }
     }
-    fn op_force_finish(&self, o: usize, s: Status) {
-        if let Some(x) = op(o as *mut c_void) {
+    fn op_force_finish(&self, o: WonObj, s: Status) {
+        if let Some(x) = op(o.ptr()) {
             x.force_finish(s);
         }
     }
-    fn op_set_socket(&self, o: usize, s: usize) {
-        let so = socket_op(o as *mut c_void);
+    fn op_set_socket(&self, o: WonObj, s: WonObj) {
+        let so = socket_op(o.ptr());
         if !so.is_null() {
             // SAFETY: the op's live Rust object; the socket is live or null
-            unsafe { (*so).set_socket(s as *mut c_void) };
+            unsafe { (*so).set_socket(s.ptr()) };
         }
     }
-    fn op_duplicate(&self, o: usize) -> usize {
+    fn op_duplicate(&self, o: WonObj) -> WonObj {
         // SAFETY: the table's contract
-        core().and_then(|c| c.socketop_duplicate).map_or(0, |h| unsafe { h(o as *mut c_void) } as usize)
+        WonObj::of(core().and_then(|c| c.socketop_duplicate).map_or(null_mut(), |h| unsafe { h(o.ptr()) }))
     }
-    fn fast_original(&self, c: usize) -> usize {
-        FAST.lock().ok().and_then(|f| f.iter().find(|e| e.0 == c).map(|e| e.1)).unwrap_or(0)
+    fn fast_original(&self, c: WonObj) -> WonObj {
+        let addr = FAST.lock().ok().and_then(|f| f.iter().find(|e| e.0 == c.addr()).map(|e| e.1)).unwrap_or(0);
+        WonObj::from_addr(addr)
     }
-    fn new_op_completion(&self, s: usize) -> usize {
-        queue_completion(s as *mut c_void, false, null_mut()) as usize
+    fn new_op_completion(&self, s: WonObj) -> WonObj {
+        WonObj::of(queue_completion(s.ptr(), false, null_mut()))
     }
-    fn new_fast_completion(&self, s: usize, original: usize) -> usize {
-        let s = s as *mut c_void;
-        if original == 0 {
+    fn new_fast_completion(&self, s: WonObj, original: WonObj) -> WonObj {
+        if original.is_null() {
             // a fast completion without an original (no completion and no default): found, with none to call
-            let c = queue_completion(s, false, null_mut());
+            let c = queue_completion(s.ptr(), false, null_mut());
             if let Ok(mut f) = FAST.lock() {
                 f.push((c as usize, 0));
             }
-            return c as usize;
+            return WonObj::of(c);
         }
-        queue_completion(s, false, original as *mut c_void) as usize
+        WonObj::of(queue_completion(s.ptr(), false, original.ptr()))
     }
-    fn new_close_timer(&self, s: usize) -> usize {
+    fn new_close_timer(&self, s: WonObj) -> WonObj {
         // SAFETY: the table's contract
         let t = core().and_then(|c| c.new_op).map_or(null_mut(), |h| unsafe { h() });
-        let c = queue_completion(s as *mut c_void, true, null_mut());
+        let c = queue_completion(s.ptr(), true, null_mut());
         // SAFETY: the new op and completion (the op takes its reference)
         unsafe { n_op_set_completion(t, c) };
-        t as usize
+        WonObj::of(t)
     }
-    fn new_queue_close_op(&self, _s: usize) -> usize {
-        new_socket_op(EeWonCoreSocketOp::QueueClose, null_mut(), null_mut(), std::ptr::null(), 0) as usize
+    fn new_queue_close_op(&self, _s: WonObj) -> WonObj {
+        WonObj::of(new_socket_op(EeWonCoreSocketOp::QueueClose, null_mut(), null_mut(), std::ptr::null(), 0))
     }
-    fn new_close_op(&self, s: usize) -> usize {
-        new_socket_op(EeWonCoreSocketOp::Close, s as *mut c_void, null_mut(), std::ptr::null(), 0) as usize
+    fn new_close_op(&self, s: WonObj) -> WonObj {
+        WonObj::of(new_socket_op(EeWonCoreSocketOp::Close, s.ptr(), null_mut(), std::ptr::null(), 0))
     }
-    fn socket_close(&self, s: usize) {
-        if let Some(x) = socket(s as *mut c_void) {
+    fn socket_close(&self, s: WonObj) {
+        if let Some(x) = socket(s.ptr()) {
             x.close();
         }
     }
-    fn socket_valid(&self, s: usize) -> bool {
-        socket(s as *mut c_void).is_some_and(EeWonAsyncSocket::is_valid)
+    fn socket_valid(&self, s: WonObj) -> bool {
+        socket(s.ptr()).is_some_and(EeWonAsyncSocket::is_valid)
     }
-    fn socket_datagram(&self, s: usize) -> bool {
-        socket(s as *mut c_void).is_some_and(|x| x.kind() == 1)
+    fn socket_datagram(&self, s: WonObj) -> bool {
+        socket(s.ptr()).is_some_and(|x| x.kind() == 1)
     }
 }
 
@@ -724,49 +725,49 @@ fn udp_recv(o: *mut c_void) -> *const EeWonUdpRecvOp {
 pub struct NativeUdpHost;
 
 impl UdpHost for NativeUdpHost {
-    fn ref_add(&self, o: usize) {
-        ref_add(o as *mut c_void);
+    fn ref_add(&self, o: WonObj) {
+        ref_add(o.ptr());
     }
-    fn ref_release(&self, o: usize) {
-        ref_release(o as *mut c_void);
+    fn ref_release(&self, o: WonObj) {
+        ref_release(o.ptr());
     }
-    fn op_status(&self, o: usize) -> Status {
-        op(o as *mut c_void).map_or(WS_NONE, EeWonAsyncOp::status)
+    fn op_status(&self, o: WonObj) -> Status {
+        op(o.ptr()).map_or(WS_NONE, EeWonAsyncOp::status)
     }
-    fn op_completion(&self, o: usize) -> usize {
-        op(o as *mut c_void).map_or(0, |x| x.completion() as usize)
+    fn op_completion(&self, o: WonObj) -> WonObj {
+        op(o.ptr()).map_or(WonObj::NULL, |x| WonObj::of(x.completion()))
     }
-    fn op_set_completion(&self, o: usize, c: usize) {
-        if let Some(x) = op(o as *mut c_void) {
+    fn op_set_completion(&self, o: WonObj, c: WonObj) {
+        if let Some(x) = op(o.ptr()) {
             // SAFETY: a live completion or null; the op takes its own reference
-            unsafe { x.set_completion(c as *mut c_void) };
+            unsafe { x.set_completion(c.ptr()) };
         }
     }
-    fn op_run_async(&self, o: usize, t: c_long) {
-        if let Some(x) = op(o as *mut c_void) {
+    fn op_run_async(&self, o: WonObj, t: c_long) {
+        if let Some(x) = op(o.ptr()) {
             x.run(1, t as u32);
         }
     }
-    fn op_kill(&self, o: usize) {
-        if let Some(x) = op(o as *mut c_void) {
+    fn op_kill(&self, o: WonObj) {
+        if let Some(x) = op(o.ptr()) {
             x.kill(true);
         }
     }
-    fn op_finish(&self, o: usize, s: Status) {
-        if let Some(x) = op(o as *mut c_void) {
+    fn op_finish(&self, o: WonObj, s: Status) {
+        if let Some(x) = op(o.ptr()) {
             x.finish(s);
         }
     }
-    fn op_force_finish(&self, o: usize, s: Status) {
-        if let Some(x) = op(o as *mut c_void) {
+    fn op_force_finish(&self, o: WonObj, s: Status) {
+        if let Some(x) = op(o.ptr()) {
             x.force_finish(s);
         }
     }
-    fn op_time_left(&self, o: usize) -> u32 {
-        op(o as *mut c_void).map_or(0, EeWonAsyncOp::time_left)
+    fn op_time_left(&self, o: WonObj) -> u32 {
+        op(o.ptr()).map_or(0, EeWonAsyncOp::time_left)
     }
-    fn recv_address(&self, o: usize) -> EeWonIpAddr {
-        let r = udp_recv(o as *mut c_void);
+    fn recv_address(&self, o: WonObj) -> EeWonIpAddr {
+        let r = udp_recv(o.ptr());
         if r.is_null() {
             EeWonIpAddr::default()
         } else {
@@ -780,22 +781,22 @@ impl UdpHost for NativeUdpHost {
             }
         }
     }
-    fn recv_set_address(&self, o: usize, a: &EeWonIpAddr) {
-        let r = udp_recv(o as *mut c_void);
+    fn recv_set_address(&self, o: WonObj, a: &EeWonIpAddr) {
+        let r = udp_recv(o.ptr());
         if !r.is_null() {
             // SAFETY: the op's live Rust object; the value is copied
             unsafe { ee_won_udprecvop_set_address(r, a) };
         }
     }
-    fn recv_set_msg(&self, o: usize, b: usize) {
-        let r = udp_recv(o as *mut c_void);
+    fn recv_set_msg(&self, o: WonObj, b: WonObj) {
+        let r = udp_recv(o.ptr());
         if !r.is_null() {
             // SAFETY: the op's live Rust object; the buffer live or null
-            unsafe { ee_won_udprecvop_set_msg(r, b as *mut c_void) };
+            unsafe { ee_won_udprecvop_set_msg(r, b.ptr()) };
         }
     }
-    fn recv_check(&self, o: usize, data: &[u8]) -> Option<Status> {
-        let r = udp_recv(o as *mut c_void);
+    fn recv_check(&self, o: WonObj, data: &[u8]) -> Option<Status> {
+        let r = udp_recv(o.ptr());
         // SAFETY: the wait's live Rust object; its request lives while the wait is checked
         let request = if r.is_null() { 0 } else { unsafe { (*r).request() } } as *const EeWonUdpSendRecvOp;
         if !request.is_null() {
@@ -807,35 +808,35 @@ impl UdpHost for NativeUdpHost {
         // SAFETY: the table's contract
         let status = core()
             .and_then(|c| c.udp_check)
-            .map_or(0, |h| unsafe { h(o as *mut c_void, data.as_ptr(), data.len(), &mut threw) });
+            .map_or(0, |h| unsafe { h(o.ptr(), data.as_ptr(), data.len(), &mut threw) });
         (!threw).then_some(status as Status)
     }
-    fn new_recv_op(&self, a: Option<&EeWonIpAddr>) -> usize {
+    fn new_recv_op(&self, a: Option<&EeWonIpAddr>) -> WonObj {
         let o = new_udp_recv_op(a.map_or(std::ptr::null(), |x| x as *const EeWonIpAddr));
         ref_add(o);
-        o as usize
+        WonObj::of(o)
     }
-    fn socket_new(&self) -> usize {
+    fn socket_new(&self) -> WonObj {
         let s = new_queue_socket();
         ref_add(s);
-        s as usize
+        WonObj::of(s)
     }
-    fn socket_kill(&self, s: usize) {
-        if let Some(x) = socket(s as *mut c_void) {
+    fn socket_kill(&self, s: WonObj) {
+        if let Some(x) = socket(s.ptr()) {
             x.kill();
         }
     }
-    fn socket_set_broadcast(&self, s: usize, on: bool) {
-        if let Some(x) = socket(s as *mut c_void) {
+    fn socket_set_broadcast(&self, s: WonObj, on: bool) {
+        if let Some(x) = socket(s.ptr()) {
             x.set_broadcast(on);
         }
     }
-    fn socket_bind(&self, s: usize, port: i32) -> Status {
-        bind_local(s as *mut c_void, port as u16) as Status
+    fn socket_bind(&self, s: WonObj, port: i32) -> Status {
+        bind_local(s.ptr(), port as u16) as Status
     }
-    fn socket_repeat(&self, s: usize, m: usize, size: i32) {
-        let Some(q) = queue(s as *mut c_void) else { return };
-        q.set_repeat_completion(manager_completion(m as *mut c_void));
+    fn socket_repeat(&self, s: WonObj, m: WonObj, size: i32) {
+        let Some(q) = queue(s.ptr()) else { return };
+        q.set_repeat_completion(manager_completion(m.ptr()));
         q.set_repeat_op(new_socket_op(
             EeWonCoreSocketOp::RecvFrom,
             null_mut(),
@@ -844,9 +845,9 @@ impl UdpHost for NativeUdpHost {
             u32::from(size as u16),
         ));
     }
-    fn socket_send(&self, s: usize, b: usize, a: &EeWonIpAddr) {
-        let Some(q) = queue(s as *mut c_void) else { return };
-        q.queue_op(new_socket_op(EeWonCoreSocketOp::SendTo, null_mut(), b as *mut c_void, a, 0), -1);
+    fn socket_send(&self, s: WonObj, b: WonObj, a: &EeWonIpAddr) {
+        let Some(q) = queue(s.ptr()) else { return };
+        q.queue_op(new_socket_op(EeWonCoreSocketOp::SendTo, null_mut(), b.ptr(), a, 0), -1);
     }
 }
 
@@ -856,77 +857,77 @@ pub static NATIVE_UDP: NativeUdpHost = NativeUdpHost;
 pub struct NativeUdpOpHost;
 
 impl UdpOpHost for NativeUdpOpHost {
-    fn ref_add(&self, o: usize) {
-        ref_add(o as *mut c_void);
+    fn ref_add(&self, o: WonObj) {
+        ref_add(o.ptr());
     }
-    fn ref_release(&self, o: usize) {
-        ref_release(o as *mut c_void);
+    fn ref_release(&self, o: WonObj) {
+        ref_release(o.ptr());
     }
-    fn op_mode(&self, o: usize) -> i32 {
-        op(o as *mut c_void).map_or(0, EeWonAsyncOp::run_mode)
+    fn op_mode(&self, o: WonObj) -> i32 {
+        op(o.ptr()).map_or(0, EeWonAsyncOp::run_mode)
     }
-    fn op_timeout(&self, o: usize) -> c_long {
-        op(o as *mut c_void).map_or(0, EeWonAsyncOp::timeout) as c_long
+    fn op_timeout(&self, o: WonObj) -> c_long {
+        op(o.ptr()).map_or(0, EeWonAsyncOp::timeout) as c_long
     }
-    fn op_status(&self, o: usize) -> Status {
-        op(o as *mut c_void).map_or(WS_NONE, EeWonAsyncOp::status)
+    fn op_status(&self, o: WonObj) -> Status {
+        op(o.ptr()).map_or(WS_NONE, EeWonAsyncOp::status)
     }
-    fn op_finish(&self, o: usize, s: Status) {
-        if let Some(x) = op(o as *mut c_void) {
+    fn op_finish(&self, o: WonObj, s: Status) {
+        if let Some(x) = op(o.ptr()) {
             x.finish(s);
         }
     }
-    fn op_run_async(&self, o: usize, t: c_long) {
-        if let Some(x) = op(o as *mut c_void) {
+    fn op_run_async(&self, o: WonObj, t: c_long) {
+        if let Some(x) = op(o.ptr()) {
             x.run(1, t as u32);
         }
     }
-    fn op_kill(&self, o: usize) {
-        if let Some(x) = op(o as *mut c_void) {
+    fn op_kill(&self, o: WonObj) {
+        if let Some(x) = op(o.ptr()) {
             x.kill(true);
         }
     }
-    fn recv_check(&self, o: usize, data: &[u8]) -> Option<Status> {
+    fn recv_check(&self, o: WonObj, data: &[u8]) -> Option<Status> {
         NATIVE_UDP.recv_check(o, data)
     }
-    fn socket_new_bound(&self) -> usize {
+    fn socket_new_bound(&self) -> WonObj {
         let s = new_queue_socket();
         ref_add(s);
         bind_local(s, 0);
-        s as usize
+        WonObj::of(s)
     }
-    fn socket_kill(&self, s: usize) {
-        if let Some(x) = socket(s as *mut c_void) {
+    fn socket_kill(&self, s: WonObj) {
+        if let Some(x) = socket(s.ptr()) {
             x.kill();
         }
     }
-    fn socket_queue_recv(&self, s: usize, r: usize) {
+    fn socket_queue_recv(&self, s: WonObj, r: WonObj) {
         let recv = hold(new_socket_op(EeWonCoreSocketOp::RecvFrom, null_mut(), null_mut(), std::ptr::null(), 1024));
         // SAFETY: the new op and completion
-        unsafe { n_op_set_completion(recv.get(), recv_op_completion(r as *mut c_void)) };
-        if let Some(q) = queue(s as *mut c_void) {
+        unsafe { n_op_set_completion(recv.get(), recv_op_completion(r.ptr())) };
+        if let Some(q) = queue(s.ptr()) {
             q.queue_op(recv.get(), -1);
         }
     }
-    fn socket_send(&self, s: usize, b: usize, a: &EeWonIpAddr) {
+    fn socket_send(&self, s: WonObj, b: WonObj, a: &EeWonIpAddr) {
         NATIVE_UDP.socket_send(s, b, a);
     }
-    fn manager_queue(&self, m: usize, o: usize, t: u32) {
-        let mo = object_of(m as *mut c_void, EeWonCoreObject::UdpManager) as *const EeWonUdpManager;
+    fn manager_queue(&self, m: WonObj, o: WonObj, t: u32) {
+        let mo = object_of(m.ptr(), EeWonCoreObject::UdpManager) as *const EeWonUdpManager;
         if !mo.is_null() {
             // SAFETY: the manager's live Rust object
-            unsafe { ee_won_udpmanager_queue_op(mo, o as *mut c_void, t) };
+            unsafe { ee_won_udpmanager_queue_op(mo, o.ptr(), t) };
         }
     }
-    fn manager_send(&self, m: usize, b: usize, a: &EeWonIpAddr) {
-        let mo = object_of(m as *mut c_void, EeWonCoreObject::UdpManager) as *const EeWonUdpManager;
+    fn manager_send(&self, m: WonObj, b: WonObj, a: &EeWonIpAddr) {
+        let mo = object_of(m.ptr(), EeWonCoreObject::UdpManager) as *const EeWonUdpManager;
         if !mo.is_null() {
             // SAFETY: the manager's live Rust object; the value is copied
-            unsafe { ee_won_udpmanager_send(mo, b as *mut c_void, a) };
+            unsafe { ee_won_udpmanager_send(mo, b.ptr(), a) };
         }
     }
-    fn new_wait(&self, r: usize, a: &EeWonIpAddr) -> usize {
-        let r = r as *mut c_void;
+    fn new_wait(&self, r: WonObj, a: &EeWonIpAddr) -> WonObj {
+        let r = r.ptr();
         let w = new_udp_recv_op(a);
         ref_add(w);
         // SAFETY: the new op and completion
@@ -943,10 +944,10 @@ impl UdpOpHost for NativeUdpOpHost {
                 unsafe { (*wo).set_request(so as usize) };
             }
         }
-        w as usize
+        WonObj::of(w)
     }
-    fn recv_object(&self, o: usize) -> *const EeWonUdpRecvOp {
-        udp_recv(o as *mut c_void)
+    fn recv_object(&self, o: WonObj) -> *const EeWonUdpRecvOp {
+        udp_recv(o.ptr())
     }
 }
 
@@ -958,17 +959,17 @@ pub static NATIVE_UDP_OP: NativeUdpOpHost = NativeUdpOpHost;
 struct NativeTimerHost;
 
 impl TimerHost for NativeTimerHost {
-    fn due(&self, o: crate::asyncop::OpHandle) {
-        if let Some(x) = op(o as *mut c_void) {
+    fn due(&self, o: WonObj) {
+        if let Some(x) = op(o.ptr()) {
             x.finish(WS_TIMED_OUT);
         }
-        ref_release(o as *mut c_void);
+        ref_release(o.ptr());
     }
-    fn purged(&self, o: crate::asyncop::OpHandle) {
-        if let Some(x) = op(o as *mut c_void) {
+    fn purged(&self, o: WonObj) {
+        if let Some(x) = op(o.ptr()) {
             x.kill(true);
         }
-        ref_release(o as *mut c_void);
+        ref_release(o.ptr());
     }
 }
 
@@ -981,30 +982,30 @@ pub fn native_timer() -> Box<dyn TimerHost> {
 struct NativeContainerHost;
 
 impl ContainerHost for NativeContainerHost {
-    fn add_ref(&self, o: crate::asyncop::OpHandle) {
-        ref_add(o as *mut c_void);
+    fn add_ref(&self, o: WonObj) {
+        ref_add(o.ptr());
     }
-    fn release(&self, o: crate::asyncop::OpHandle) {
-        ref_release(o as *mut c_void);
+    fn release(&self, o: WonObj) {
+        ref_release(o.ptr());
     }
-    fn is_pending(&self, o: crate::asyncop::OpHandle) -> bool {
-        op(o as *mut c_void).is_some_and(|x| x.status() == WS_PENDING)
+    fn is_pending(&self, o: WonObj) -> bool {
+        op(o.ptr()).is_some_and(|x| x.status() == WS_PENDING)
     }
-    fn completion_pending(&self, o: crate::asyncop::OpHandle) -> bool {
-        op(o as *mut c_void).is_some_and(EeWonAsyncOp::completion_pending)
+    fn completion_pending(&self, o: WonObj) -> bool {
+        op(o.ptr()).is_some_and(EeWonAsyncOp::completion_pending)
     }
-    fn start_run_async(&self, o: crate::asyncop::OpHandle) {
-        if let Some(x) = op(o as *mut c_void) {
+    fn start_run_async(&self, o: WonObj) {
+        if let Some(x) = op(o.ptr()) {
             x.start_run_async();
         }
     }
-    fn complete(&self, o: crate::asyncop::OpHandle) {
-        if let Some(x) = op(o as *mut c_void) {
+    fn complete(&self, o: WonObj) {
+        if let Some(x) = op(o.ptr()) {
             x.complete();
         }
     }
-    fn kill(&self, o: crate::asyncop::OpHandle) {
-        if let Some(x) = op(o as *mut c_void) {
+    fn kill(&self, o: WonObj) {
+        if let Some(x) = op(o.ptr()) {
             x.kill(true);
         }
     }
@@ -1023,33 +1024,33 @@ unsafe extern "C" fn n_t_continue(o: *mut c_void) -> c_long {
 pub struct NativeSocketThreadHost;
 
 impl SocketOpHost for NativeSocketThreadHost {
-    fn status(&self, o: crate::asyncop::OpHandle) -> Status {
-        op(o as *mut c_void).map_or(WS_NONE, EeWonAsyncOp::status)
+    fn status(&self, o: WonObj) -> Status {
+        op(o.ptr()).map_or(WS_NONE, EeWonAsyncOp::status)
     }
-    fn continue_op(&self, o: crate::asyncop::OpHandle) -> Status {
+    fn continue_op(&self, o: WonObj) -> Status {
         // SAFETY: the table's contract: a live socket op
-        core().and_then(|c| c.socketop_continue).map_or(WS_NONE, |h| unsafe { h(o as *mut c_void) } as Status)
+        core().and_then(|c| c.socketop_continue).map_or(WS_NONE, |h| unsafe { h(o.ptr()) } as Status)
     }
-    fn finish(&self, o: crate::asyncop::OpHandle, s: Status) {
-        if let Some(x) = op(o as *mut c_void) {
+    fn finish(&self, o: WonObj, s: Status) {
+        if let Some(x) = op(o.ptr()) {
             x.finish(s);
         }
     }
-    fn set_in_thread(&self, o: crate::asyncop::OpHandle, on: bool) {
-        let so = socket_op(o as *mut c_void);
+    fn set_in_thread(&self, o: WonObj, on: bool) {
+        let so = socket_op(o.ptr());
         if !so.is_null() {
             // SAFETY: the op's live Rust object
             unsafe { (*so).set_in_socket_thread(on) };
         }
     }
-    fn add_ref(&self, o: crate::asyncop::OpHandle) {
-        ref_add(o as *mut c_void);
+    fn add_ref(&self, o: WonObj) {
+        ref_add(o.ptr());
     }
-    fn release(&self, o: crate::asyncop::OpHandle) {
-        ref_release(o as *mut c_void);
+    fn release(&self, o: WonObj) {
+        ref_release(o.ptr());
     }
-    fn kill(&self, o: crate::asyncop::OpHandle) {
-        if let Some(x) = op(o as *mut c_void) {
+    fn kill(&self, o: WonObj) {
+        if let Some(x) = op(o.ptr()) {
             x.kill(true);
         }
     }
@@ -1446,59 +1447,59 @@ pub unsafe fn ee_won_servconn_connect_op_new(conn: *mut c_void, address: *const 
 pub struct NativeServerConnHost;
 
 impl ServerConnHost for NativeServerConnHost {
-    fn add_ref(&self, o: usize) {
-        ref_add(o as *mut c_void);
+    fn add_ref(&self, o: WonObj) {
+        ref_add(o.ptr());
     }
-    fn release(&self, o: usize) {
-        ref_release(o as *mut c_void);
+    fn release(&self, o: WonObj) {
+        ref_release(o.ptr());
     }
-    fn op_status(&self, o: usize) -> Status {
-        op(o as *mut c_void).map_or(WS_NONE, EeWonAsyncOp::status)
+    fn op_status(&self, o: WonObj) -> Status {
+        op(o.ptr()).map_or(WS_NONE, EeWonAsyncOp::status)
     }
-    fn op_killed(&self, o: usize) -> bool {
-        op(o as *mut c_void).is_some_and(EeWonAsyncOp::killed)
+    fn op_killed(&self, o: WonObj) -> bool {
+        op(o.ptr()).is_some_and(EeWonAsyncOp::killed)
     }
-    fn op_kill(&self, o: usize) {
-        if let Some(x) = op(o as *mut c_void) {
+    fn op_kill(&self, o: WonObj) {
+        if let Some(x) = op(o.ptr()) {
             x.kill(true);
         }
     }
-    fn op_set_completion(&self, o: usize, c: usize) {
-        if let Some(x) = op(o as *mut c_void) {
+    fn op_set_completion(&self, o: WonObj, c: WonObj) {
+        if let Some(x) = op(o.ptr()) {
             // SAFETY: a live completion or null; the op takes its own reference
-            unsafe { x.set_completion(c as *mut c_void) };
+            unsafe { x.set_completion(c.ptr()) };
         }
     }
-    fn op_run_async(&self, o: usize, t: c_long) {
-        if let Some(x) = op(o as *mut c_void) {
+    fn op_run_async(&self, o: WonObj, t: c_long) {
+        if let Some(x) = op(o.ptr()) {
             x.run(1, t as u32);
         }
     }
-    fn op_run_block(&self, o: usize, timeout: u32) {
+    fn op_run_block(&self, o: WonObj, timeout: u32) {
         // SAFETY: the op
-        unsafe { n_op_run_block(o as *mut c_void, timeout) };
+        unsafe { n_op_run_block(o.ptr(), timeout) };
     }
-    fn complete(&self, c: usize, o: usize) {
+    fn complete(&self, c: WonObj, o: WonObj) {
         // SAFETY: the completion and op
-        unsafe { n_completion_call(c as *mut c_void, o as *mut c_void) };
+        unsafe { n_completion_call(c.ptr(), o.ptr()) };
     }
-    fn new_peer_auth(&self, conn: usize, address: usize, context: usize, auth: i32) -> usize {
+    fn new_peer_auth(&self, conn: WonObj, address: WonObj, context: WonObj, auth: i32) -> WonObj {
         // SAFETY: the connection and address
-        unsafe { n_new_peer_auth(conn as *mut c_void, address as *const c_void, context as *mut c_void, auth) as usize }
+        WonObj::of(unsafe { n_new_peer_auth(conn.ptr(), address.ptr(), context.ptr(), auth) })
     }
-    fn route_connect(&self, conn: usize, o: usize) {
+    fn route_connect(&self, conn: WonObj, o: WonObj) {
         // SAFETY: a live op; it takes the completion's reference
-        unsafe { n_op_set_completion(o as *mut c_void, conn_completion(conn as *mut c_void, false)) };
+        unsafe { n_op_set_completion(o.ptr(), conn_completion(conn.ptr(), false)) };
     }
-    fn new_keep_alive(&self, conn: usize) -> usize {
+    fn new_keep_alive(&self, conn: WonObj) -> WonObj {
         // SAFETY: the table's contract
         let t = core().and_then(|c| c.new_op).map_or(null_mut(), |h| unsafe { h() });
         // SAFETY: the new op takes the completion's reference
-        unsafe { n_op_set_completion(t, conn_completion(conn as *mut c_void, true)) };
-        t as usize
+        unsafe { n_op_set_completion(t, conn_completion(conn.ptr(), true)) };
+        WonObj::of(t)
     }
-    fn start_messages(&self, conn: usize) {
-        let conn = conn as *mut c_void;
+    fn start_messages(&self, conn: WonObj) {
+        let conn = conn.ptr();
         let Some(q) = queue(conn) else { return };
         let held = hold(conn);
         // `StaticMsgCallback`: a received message to the virtual MsgCallback
@@ -1533,34 +1534,34 @@ impl ServerConnHost for NativeServerConnHost {
         }));
         q.set_repeat_op(new_socket_op(EeWonCoreSocketOp::RecvMsg, null_mut(), null_mut(), std::ptr::null(), 0));
     }
-    fn stop_messages(&self, conn: usize) {
-        if let Some(q) = queue(conn as *mut c_void) {
+    fn stop_messages(&self, conn: WonObj) {
+        if let Some(q) = queue(conn.ptr()) {
             q.set_repeat_completion(null_mut());
         }
     }
-    fn queue_message(&self, conn: usize, bytes: &[u8]) {
+    fn queue_message(&self, conn: WonObj, bytes: &[u8]) {
         // SAFETY: the caller's bytes; a new buffer with one reference (`ByteBufferPtr aMsg`)
         let b = unsafe { n_bytes_adopt(ee_won_bytes_copy(bytes.as_ptr(), bytes.len() as _)) };
-        if let Some(q) = queue(conn as *mut c_void) {
+        if let Some(q) = queue(conn.ptr()) {
             q.queue_op(new_socket_op(EeWonCoreSocketOp::SendMsg, null_mut(), b, std::ptr::null(), 0), -1);
         }
         ref_release(b);
     }
-    fn close(&self, conn: usize) {
-        if let Some(x) = socket(conn as *mut c_void) {
+    fn close(&self, conn: WonObj) {
+        if let Some(x) = socket(conn.ptr()) {
             x.close();
         }
     }
-    fn length_field_size(&self, conn: usize) -> u8 {
-        socket(conn as *mut c_void).map_or(0, EeWonAsyncSocket::length_field_size)
+    fn length_field_size(&self, conn: WonObj) -> u8 {
+        socket(conn.ptr()).map_or(0, EeWonAsyncSocket::length_field_size)
     }
-    fn queue_close_hook(&self, conn: usize) {
-        if let Some(q) = queue(conn as *mut c_void) {
+    fn queue_close_hook(&self, conn: WonObj) {
+        if let Some(q) = queue(conn.ptr()) {
             q.close_hook();
         }
     }
-    fn queue_kill_hook(&self, conn: usize) {
-        if let Some(q) = queue(conn as *mut c_void) {
+    fn queue_kill_hook(&self, conn: WonObj) {
+        if let Some(q) = queue(conn.ptr()) {
             q.kill_hook();
         }
     }

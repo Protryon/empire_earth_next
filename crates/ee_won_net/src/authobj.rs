@@ -21,6 +21,7 @@ use crate::authlogin::{self, EeWonAuthLogin};
 use crate::elgamal::ElGamal;
 use crate::peerobj::{self, unix_now, PeerData};
 use crate::random::Random;
+use crate::rc::WonObj;
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -91,7 +92,7 @@ impl Drop for Servers {
     fn drop(&mut self) {
         let p = std::mem::take(&mut *lock(&self.obj));
         if p != 0 {
-            self.host.release(p);
+            self.host.release(WonObj::from_addr(p));
         }
     }
 }
@@ -147,18 +148,18 @@ impl EeWonAuthCtx {
     pub(crate) fn put_session(&self, key: [u8; 6], session: *mut c_void) {
         let _l = self.lock.lock();
         if !session.is_null() {
-            self.flow.put_session(key, session as usize, unix_now())
+            self.flow.put_session(key, WonObj::of(session), unix_now())
         }
     }
 
     /// `GetSession(address)`: a session handle reference the caller adopts, or NULL.
     pub(crate) fn get_session(&self, key: [u8; 6]) -> *mut c_void {
         let _l = self.lock.lock();
-        self.flow.get_session(key, unix_now()) as *mut c_void
+        self.flow.get_session(key, unix_now()).ptr()
     }
 
     /// `AutoRefreshCallback(op)`.
-    pub(crate) fn auto_refresh_callback(&self, op: usize) {
+    pub(crate) fn auto_refresh_callback(&self, op: WonObj) {
         let _l = self.lock.lock();
         self.flow.auto_refresh_callback(op)
     }
@@ -176,7 +177,7 @@ impl EeWonAuthCtx {
     }
 
     /// `GetCertCallback(op)`.
-    pub(crate) fn get_cert_callback(&self, op: usize) {
+    pub(crate) fn get_cert_callback(&self, op: WonObj) {
         let _l = self.lock.lock();
         self.flow.get_cert_callback(op, unix_now())
     }
@@ -184,7 +185,7 @@ impl EeWonAuthCtx {
     /// `RefreshAsync(op, cert, timeout)`.
     pub(crate) fn refresh_async(&self, light: *mut c_void, cert: Option<Arc<EeWonLightCert>>, timeout: u32) {
         let _l = self.lock.lock();
-        self.flow.refresh_async(light as usize, cert, timeout)
+        self.flow.refresh_async(WonObj::of(light), cert, timeout)
     }
 
     /// `RefreshBlock(timeout)` (no lock, as the original).
@@ -196,11 +197,11 @@ impl EeWonAuthCtx {
     pub(crate) fn set_server_context(&self, context: *mut c_void) {
         let _l = self.lock.lock();
         if !context.is_null() {
-            self.servers.host.add_ref(context as usize);
+            self.servers.host.add_ref(WonObj::of(context));
         }
         let old = std::mem::replace(&mut *lock(&self.servers.obj), context as usize);
         if old != 0 {
-            self.servers.host.release(old);
+            self.servers.host.release(WonObj::from_addr(old));
         }
     }
 
@@ -210,7 +211,7 @@ impl EeWonAuthCtx {
         let _l = self.lock.lock();
         let p = *lock(&self.servers.obj);
         if p != 0 {
-            self.servers.host.add_ref(p);
+            self.servers.host.add_ref(WonObj::from_addr(p));
         }
         p as *mut c_void
     }

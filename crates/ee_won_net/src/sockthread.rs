@@ -10,26 +10,27 @@ use std::ffi::c_void;
 
 use crate::asyncop::{socket_op_finishes, socket_pump_wait, OpHandle, OpSet};
 use crate::platlock::PlatLock;
+use crate::rc::WonObj;
 use crate::status::*;
 
-/// Host callbacks for [`EeWonSocketThread`]. Every op is passed as its `OpHandle` (pointer address).
+/// Host callbacks for [`EeWonSocketThread`].
 pub trait SocketOpHost: Send + Sync {
     /// `op->GetStatus()`
-    fn status(&self, op: OpHandle) -> Status;
+    fn status(&self, op: WonObj) -> Status;
     /// the virtual `op->Continue()`
-    fn continue_op(&self, op: OpHandle) -> Status;
+    fn continue_op(&self, op: WonObj) -> Status;
     /// `op->Finish(status)`
-    fn finish(&self, op: OpHandle, status: Status);
+    fn finish(&self, op: WonObj, status: Status);
     /// `op->mInSocketThread = on`
-    fn set_in_thread(&self, op: OpHandle, on: bool);
+    fn set_in_thread(&self, op: WonObj, on: bool);
     /// `op->AddRef()`, `op->Release()`, `op->Kill(true)`
-    fn add_ref(&self, op: OpHandle);
-    fn release(&self, op: OpHandle);
-    fn kill(&self, op: OpHandle);
+    fn add_ref(&self, op: WonObj);
+    fn release(&self, op: WonObj);
+    fn kill(&self, op: WonObj);
 }
 
 /// `SocketThread::DoOp`: a pending op is continued and finished unless it still waits; true once it is done.
-fn do_op(host: &dyn SocketOpHost, op: OpHandle) -> bool {
+fn do_op(host: &dyn SocketOpHost, op: WonObj) -> bool {
     if host.status(op) == WS_PENDING {
         let s = host.continue_op(op);
         if socket_op_finishes(s) {
@@ -68,19 +69,21 @@ impl EeWonSocketThread {
     /// `AddSocketOp`: held with a reference (once), marked in the thread.
     pub fn add(&self, op: OpHandle) {
         let _held = self.lock.hold();
+        let obj = WonObj::from_addr(op);
         if self.ops().insert(op) {
-            self.host.add_ref(op);
+            self.host.add_ref(obj);
         }
-        self.host.set_in_thread(op, true);
+        self.host.set_in_thread(obj, true);
     }
 
     /// `RemoveSocketOp`: no longer held nor marked.
     pub fn remove(&self, op: OpHandle) {
         let _held = self.lock.hold();
+        let obj = WonObj::from_addr(op);
         let held = self.ops().remove(op);
-        self.host.set_in_thread(op, false);
+        self.host.set_in_thread(obj, false);
         if held {
-            self.host.release(op);
+            self.host.release(obj);
         }
     }
 
@@ -91,8 +94,9 @@ impl EeWonSocketThread {
             let _held = self.lock.hold();
             let snapshot = self.ops().snapshot();
             for op in snapshot {
-                if do_op(self.host, op) && self.ops().remove(op) {
-                    self.host.release(op);
+                let obj = WonObj::from_addr(op);
+                if do_op(self.host, obj) && self.ops().remove(op) {
+                    self.host.release(obj);
                 }
             }
         }
@@ -106,8 +110,9 @@ impl EeWonSocketThread {
             self.ops().take_all()
         };
         for op in ops {
-            self.host.kill(op);
-            self.host.release(op);
+            let obj = WonObj::from_addr(op);
+            self.host.kill(obj);
+            self.host.release(obj);
         }
     }
 
@@ -295,37 +300,39 @@ mod tests {
     struct FakeSocketOpHost;
 
     impl SocketOpHost for FakeSocketOpHost {
-        fn status(&self, op: OpHandle) -> Status {
-            OPS.with(|o| o.borrow()[&op].0)
+        fn status(&self, op: WonObj) -> Status {
+            OPS.with(|o| o.borrow()[&op.addr()].0)
         }
-        fn continue_op(&self, op: OpHandle) -> Status {
+        fn continue_op(&self, op: WonObj) -> Status {
+            let id = op.addr();
             let s = OPS.with(|o| {
                 let mut o = o.borrow_mut();
-                let e = o.get_mut(&op).unwrap();
+                let e = o.get_mut(&id).unwrap();
                 if e.1.is_empty() {
                     WS_SUCCESS
                 } else {
                     e.1.remove(0)
                 }
             });
-            log(format!("continue {op} {s}"));
+            log(format!("continue {id} {s}"));
             s
         }
-        fn finish(&self, op: OpHandle, s: Status) {
-            OPS.with(|o| o.borrow_mut().get_mut(&op).unwrap().0 = s);
-            log(format!("finish {op} {s}"));
+        fn finish(&self, op: WonObj, s: Status) {
+            let id = op.addr();
+            OPS.with(|o| o.borrow_mut().get_mut(&id).unwrap().0 = s);
+            log(format!("finish {id} {s}"));
         }
-        fn set_in_thread(&self, op: OpHandle, on: bool) {
-            log(format!("in {op} {}", on as u8));
+        fn set_in_thread(&self, op: WonObj, on: bool) {
+            log(format!("in {} {}", op.addr(), on as u8));
         }
-        fn add_ref(&self, op: OpHandle) {
-            log(format!("ref+ {op}"));
+        fn add_ref(&self, op: WonObj) {
+            log(format!("ref+ {}", op.addr()));
         }
-        fn release(&self, op: OpHandle) {
-            log(format!("ref- {op}"));
+        fn release(&self, op: WonObj) {
+            log(format!("ref- {}", op.addr()));
         }
-        fn kill(&self, op: OpHandle) {
-            log(format!("kill {op}"));
+        fn kill(&self, op: WonObj) {
+            log(format!("kill {}", op.addr()));
         }
     }
 

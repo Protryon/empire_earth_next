@@ -10,10 +10,10 @@ struct Obj {
     refs: i32,
     status: Status,
     killed: bool,
-    completion: usize,
+    completion: WonObj,
     timeout: u32,
     /// a completion's: the fast completion's original
-    original: usize,
+    original: WonObj,
 }
 
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -36,119 +36,114 @@ fn new_obj(name: &str) -> *mut c_void {
         refs: 0,
         status: WS_NONE,
         killed: false,
-        completion: 0,
+        completion: WonObj::NULL,
         timeout: u32::MAX,
-        original: 0,
+        original: WonObj::NULL,
     })) as usize;
     OBJS.lock().unwrap().push(p);
     p as *mut c_void
 }
-fn name(p: usize) -> String {
-    if p == 0 {
+fn name(p: WonObj) -> String {
+    if p.is_null() {
         "null".into()
     } else {
-        obj(p as *mut c_void).name.clone()
+        obj(p.ptr()).name.clone()
     }
 }
 
 struct FakeQueueHost;
 
 impl QueueSocketHost for FakeQueueHost {
-    fn completion_add_ref(&self, p: usize) {
-        obj(p as *mut c_void).refs += 1;
+    fn completion_add_ref(&self, p: WonObj) {
+        obj(p.ptr()).refs += 1;
     }
-    fn completion_release(&self, p: usize) {
-        obj(p as *mut c_void).refs -= 1;
+    fn completion_release(&self, p: WonObj) {
+        obj(p.ptr()).refs -= 1;
     }
-    fn completion_call(&self, c: usize, op: usize) {
-        log(format!(
-            "{} completes {} {}",
-            obj(c as *mut c_void).name,
-            obj(op as *mut c_void).name,
-            obj(op as *mut c_void).status
-        ));
+    fn completion_call(&self, c: WonObj, op: WonObj) {
+        log(format!("{} completes {} {}", obj(c.ptr()).name, obj(op.ptr()).name, obj(op.ptr()).status));
     }
-    fn op_add_ref(&self, p: usize) {
-        obj(p as *mut c_void).refs += 1;
+    fn op_add_ref(&self, p: WonObj) {
+        obj(p.ptr()).refs += 1;
     }
-    fn op_release(&self, p: usize) {
-        obj(p as *mut c_void).refs -= 1;
+    fn op_release(&self, p: WonObj) {
+        obj(p.ptr()).refs -= 1;
     }
-    fn op_status(&self, op: usize) -> Status {
-        obj(op as *mut c_void).status
+    fn op_status(&self, op: WonObj) -> Status {
+        obj(op.ptr()).status
     }
-    fn op_killed(&self, op: usize) -> bool {
-        obj(op as *mut c_void).killed
+    fn op_killed(&self, op: WonObj) -> bool {
+        obj(op.ptr()).killed
     }
-    fn op_timeout(&self, op: usize) -> u32 {
-        obj(op as *mut c_void).timeout
+    fn op_timeout(&self, op: WonObj) -> u32 {
+        obj(op.ptr()).timeout
     }
-    fn op_completion(&self, op: usize) -> usize {
-        obj(op as *mut c_void).completion
+    fn op_completion(&self, op: WonObj) -> WonObj {
+        obj(op.ptr()).completion
     }
-    fn op_set_completion(&self, op: usize, c: usize) {
-        if c != 0 {
-            obj(c as *mut c_void).refs += 1;
+    fn op_set_completion(&self, op: WonObj, c: WonObj) {
+        if !c.is_null() {
+            obj(c.ptr()).refs += 1;
         }
-        let old = std::mem::replace(&mut obj(op as *mut c_void).completion, c);
-        if old != 0 {
-            obj(old as *mut c_void).refs -= 1;
+        let old = std::mem::replace(&mut obj(op.ptr()).completion, c);
+        if !old.is_null() {
+            obj(old.ptr()).refs -= 1;
         }
     }
-    fn op_set_timeout(&self, op: usize, t: u32) {
-        obj(op as *mut c_void).timeout = t;
+    fn op_set_timeout(&self, op: WonObj, t: u32) {
+        obj(op.ptr()).timeout = t;
     }
-    fn op_run_async(&self, op: usize, t: c_long) {
-        let o = obj(op as *mut c_void);
+    fn op_run_async(&self, op: WonObj, t: c_long) {
+        let o = obj(op.ptr());
         log(format!("run {} {} via {}", o.name, t, name(o.completion)));
         o.status = WS_PENDING;
     }
-    fn op_kill(&self, op: usize) {
-        let o = obj(op as *mut c_void);
+    fn op_kill(&self, op: WonObj) {
+        let o = obj(op.ptr());
         log(format!("kill {} via {}", o.name, name(o.completion)));
         o.killed = true;
         o.status = WS_KILLED;
     }
-    fn op_force_finish(&self, op: usize, s: Status) {
-        let o = obj(op as *mut c_void);
+    fn op_force_finish(&self, op: WonObj, s: Status) {
+        let o = obj(op.ptr());
         log(format!("force {} {} via {}", o.name, s, name(o.completion)));
     }
-    fn op_set_socket(&self, _op: usize, _s: usize) {}
-    fn op_duplicate(&self, op: usize) -> usize {
-        let n = format!("{}'", obj(op as *mut c_void).name);
+    fn op_set_socket(&self, _op: WonObj, _s: WonObj) {}
+    fn op_duplicate(&self, op: WonObj) -> WonObj {
+        let n = format!("{}'", obj(op.ptr()).name);
         log(format!("dup {n}"));
-        new_obj(&n) as usize
+        WonObj::of(new_obj(&n))
     }
-    fn fast_original(&self, c: usize) -> usize {
-        obj(c as *mut c_void).original
+    fn fast_original(&self, c: WonObj) -> WonObj {
+        obj(c.ptr()).original
     }
-    fn new_op_completion(&self, _s: usize) -> usize {
-        new_obj("socket") as usize
+    fn new_op_completion(&self, _s: WonObj) -> WonObj {
+        WonObj::of(new_obj("socket"))
     }
-    fn new_fast_completion(&self, _s: usize, original: usize) -> usize {
+    fn new_fast_completion(&self, _s: WonObj, original: WonObj) -> WonObj {
         let c = new_obj("fast");
         obj(c).original = original;
-        if original != 0 {
-            obj(original as *mut c_void).refs += 1;
+        if !original.is_null() {
+            obj(original.ptr()).refs += 1;
         }
-        c as usize
+        WonObj::of(c)
     }
-    fn new_close_timer(&self, _s: usize) -> usize {
-        new_obj("timer") as usize
+    fn new_close_timer(&self, _s: WonObj) -> WonObj {
+        WonObj::of(new_obj("timer"))
     }
-    fn new_queue_close_op(&self, _s: usize) -> usize {
-        new_obj("queueclose") as usize
+    fn new_queue_close_op(&self, _s: WonObj) -> WonObj {
+        WonObj::of(new_obj("queueclose"))
     }
-    fn new_close_op(&self, _s: usize) -> usize {
-        new_obj("closeop") as usize
+    fn new_close_op(&self, _s: WonObj) -> WonObj {
+        WonObj::of(new_obj("closeop"))
     }
-    fn socket_close(&self, _s: usize) {
+    fn socket_close(&self, _s: WonObj) {
         log("socket close".into());
     }
-    fn socket_valid(&self, _s: usize) -> bool {
+    fn socket_valid(&self, _s: WonObj) -> bool {
         true
     }
-    fn socket_datagram(&self, _s: usize) -> bool {
+    fn socket_datagram(&self, _s: WonObj) -> bool {
         false
     }
 }
@@ -171,7 +166,7 @@ fn the_queue_runs_its_ops_in_order() {
     let a = new_obj("a");
     let b = new_obj("b");
     let own = new_obj("own");
-    HOOKS.op_set_completion(b as usize, own as usize);
+    HOOKS.op_set_completion(WonObj::of(b), WonObj::of(own));
     q.queue_op(a, 100);
     q.queue_op(b, 200);
     assert_eq!(take(), ["run a 100 via socket"]);
@@ -209,11 +204,11 @@ fn the_repeat_op_reruns_its_copies_and_a_failure_closes() {
     assert_eq!(take(), ["dup r'", "run r' -1 via socket", "repeat completes r 0"]);
     assert_eq!(obj(r).refs, 0);
     // a failure of the copy drops the repeat op, closes the socket and reports it
-    let r2 = *q.slot(Slot::RepeatOp) as *mut c_void;
+    let r2 = q.slot(Slot::RepeatOp).ptr();
     obj(r2).status = WS_TIMED_OUT;
     q.op_callback(r2);
     assert_eq!(take(), ["repeat completes r' 100001", "socket close", "force closeop 100001 via close"]);
-    assert_eq!(*q.slot(Slot::RepeatOp), 0);
+    assert!(q.slot(Slot::RepeatOp).is_null());
     // a queued close kills the repeat op (a new one here) and queues its own op
     let r3 = new_obj("r3");
     q.set_repeat_op(r3);
@@ -221,9 +216,9 @@ fn the_repeat_op_reruns_its_copies_and_a_failure_closes() {
     assert_eq!(take(), ["run r3 -1 via socket", "kill r3 via socket", "run queueclose -1 via socket"]);
     // the close timer: started, replaced, expired
     q.start_close_timer(50);
-    let t1 = *q.slot(Slot::CloseTimer) as *mut c_void;
+    let t1 = q.slot(Slot::CloseTimer).ptr();
     q.start_close_timer(60);
-    let t2 = *q.slot(Slot::CloseTimer) as *mut c_void;
+    let t2 = q.slot(Slot::CloseTimer).ptr();
     assert_eq!(take(), ["run timer 50 via null", "kill timer via null", "run timer 60 via null"]);
     obj(t1).status = WS_TIMED_OUT;
     q.close_timer_callback(t1);
@@ -246,16 +241,16 @@ fn a_fast_op_runs_now_and_routes_to_its_original() {
     let q = queue();
     let own = new_obj("own");
     let f = new_obj("f");
-    HOOKS.op_set_completion(f as usize, own as usize);
+    HOOKS.op_set_completion(WonObj::of(f), WonObj::of(own));
     q.queue_op_fast(f, 70);
     assert_eq!(take(), ["run f 70 via fast"]);
-    assert_eq!(*q.slot(Slot::QueueOp), f as usize, "pending: it is the queued op");
+    assert_eq!(*q.slot(Slot::QueueOp), WonObj::of(f), "pending: it is the queued op");
     obj(f).status = WS_SUCCESS;
     // an op that is neither the queued nor the repeat op goes to its fast completion's original
     let g = new_obj("g");
-    HOOKS.op_set_completion(g as usize, own as usize);
-    let fast = HOOKS.new_fast_completion(0, own as usize);
-    HOOKS.op_set_completion(g as usize, fast);
+    HOOKS.op_set_completion(WonObj::of(g), WonObj::of(own));
+    let fast = HOOKS.new_fast_completion(WonObj::NULL, WonObj::of(own));
+    HOOKS.op_set_completion(WonObj::of(g), fast);
     obj(g).status = WS_SUCCESS;
     q.op_callback(g);
     assert_eq!(take(), ["own completes g 0"]);

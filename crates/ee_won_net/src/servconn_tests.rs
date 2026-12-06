@@ -12,7 +12,7 @@ struct Obj {
     refs: i32,
     status: Status,
     killed: bool,
-    completion: usize,
+    completion: WonObj,
 }
 
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -33,14 +33,19 @@ fn obj<'a>(p: *mut c_void) -> &'a mut Obj {
     unsafe { &mut *(p as *mut Obj) }
 }
 fn new_obj(name: &str) -> *mut c_void {
-    Box::into_raw(Box::new(Obj { name: name.into(), refs: 0, status: WS_PENDING, killed: false, completion: 0 }))
-        as *mut c_void
+    Box::into_raw(Box::new(Obj {
+        name: name.into(),
+        refs: 0,
+        status: WS_PENDING,
+        killed: false,
+        completion: WonObj::NULL,
+    })) as *mut c_void
 }
-fn name(p: usize) -> String {
-    if p == 0 {
+fn name(p: WonObj) -> String {
+    if p.is_null() {
         "null".into()
     } else {
-        obj(p as *mut c_void).name.clone()
+        obj(p.ptr()).name.clone()
     }
 }
 fn conn() -> &'static EeWonServerConn {
@@ -51,28 +56,28 @@ fn conn() -> &'static EeWonServerConn {
 struct FakeServerConnHost;
 
 impl ServerConnHost for FakeServerConnHost {
-    fn add_ref(&self, p: usize) {
-        obj(p as *mut c_void).refs += 1;
+    fn add_ref(&self, p: WonObj) {
+        obj(p.ptr()).refs += 1;
     }
-    fn release(&self, p: usize) {
-        obj(p as *mut c_void).refs -= 1;
+    fn release(&self, p: WonObj) {
+        obj(p.ptr()).refs -= 1;
     }
-    fn op_status(&self, p: usize) -> Status {
-        obj(p as *mut c_void).status
+    fn op_status(&self, p: WonObj) -> Status {
+        obj(p.ptr()).status
     }
-    fn op_killed(&self, p: usize) -> bool {
-        obj(p as *mut c_void).killed
+    fn op_killed(&self, p: WonObj) -> bool {
+        obj(p.ptr()).killed
     }
-    fn op_kill(&self, p: usize) {
+    fn op_kill(&self, p: WonObj) {
         log(format!("kill {}", name(p)));
-        let o = obj(p as *mut c_void);
+        let o = obj(p.ptr());
         if o.status != WS_PENDING {
             return;
         }
         o.status = WS_KILLED;
         o.killed = true;
         let c = o.completion;
-        if c == 0 {
+        if c.is_null() {
             return;
         }
         match name(c).as_str() {
@@ -81,56 +86,56 @@ impl ServerConnHost for FakeServerConnHost {
             other => log(format!("{other} completes {}", name(p))),
         }
     }
-    fn op_set_completion(&self, op: usize, c: usize) {
+    fn op_set_completion(&self, op: WonObj, c: WonObj) {
         log(format!("{} completion {}", name(op), name(c)));
-        obj(op as *mut c_void).completion = c;
+        obj(op.ptr()).completion = c;
     }
-    fn op_run_async(&self, op: usize, timeout: c_long) {
+    fn op_run_async(&self, op: WonObj, timeout: c_long) {
         log(format!("run async {} {timeout}", name(op)));
     }
-    fn op_run_block(&self, op: usize, timeout: u32) {
+    fn op_run_block(&self, op: WonObj, timeout: u32) {
         log(format!("run block {} {timeout}", name(op)));
-        obj(op as *mut c_void).status = *RUN_STATUS.lock().unwrap();
+        obj(op.ptr()).status = *RUN_STATUS.lock().unwrap();
     }
-    fn complete(&self, c: usize, op: usize) {
-        log(format!("{} completes {} {}", name(c), name(op), obj(op as *mut c_void).status));
+    fn complete(&self, c: WonObj, op: WonObj) {
+        log(format!("{} completes {} {}", name(c), name(op), obj(op.ptr()).status));
     }
-    fn new_peer_auth(&self, _conn: usize, address: usize, context: usize, auth: i32) -> usize {
+    fn new_peer_auth(&self, _conn: WonObj, address: WonObj, context: WonObj, auth: i32) -> WonObj {
         // SAFETY: the test passes a &str's bytes as the address
-        let a = unsafe { *(address as *const &str) };
+        let a = unsafe { *(address.ptr() as *const &str) };
         log(format!("new peer {a} context {} auth {auth}", name(context)));
-        new_obj(&format!("peer {a}")) as usize
+        WonObj::of(new_obj(&format!("peer {a}")))
     }
-    fn route_connect(&self, _conn: usize, op: usize) {
-        let cb = new_obj("connect cb") as usize;
+    fn route_connect(&self, _conn: WonObj, op: WonObj) {
+        let cb = WonObj::of(new_obj("connect cb"));
         self.op_set_completion(op, cb);
     }
-    fn new_keep_alive(&self, _conn: usize) -> usize {
+    fn new_keep_alive(&self, _conn: WonObj) -> WonObj {
         let t = new_obj("timer");
-        obj(t).completion = new_obj("keepalive cb") as usize;
-        t as usize
+        obj(t).completion = WonObj::of(new_obj("keepalive cb"));
+        WonObj::of(t)
     }
-    fn start_messages(&self, _conn: usize) {
+    fn start_messages(&self, _conn: WonObj) {
         log("start messages".into());
     }
-    fn stop_messages(&self, _conn: usize) {
+    fn stop_messages(&self, _conn: WonObj) {
         log("stop messages".into());
     }
-    fn queue_message(&self, _conn: usize, b: &[u8]) {
+    fn queue_message(&self, _conn: WonObj, b: &[u8]) {
         log(format!("queue {b:?}"));
     }
-    fn close(&self, _conn: usize) {
+    fn close(&self, _conn: WonObj) {
         log("close".into());
         // the socket's close runs the close hook, as AsyncSocket::Close does
         conn().close_hook();
     }
-    fn length_field_size(&self, _conn: usize) -> u8 {
+    fn length_field_size(&self, _conn: WonObj) -> u8 {
         2
     }
-    fn queue_close_hook(&self, _conn: usize) {
+    fn queue_close_hook(&self, _conn: WonObj) {
         log("queue close hook".into());
     }
-    fn queue_kill_hook(&self, _conn: usize) {
+    fn queue_kill_hook(&self, _conn: WonObj) {
         log("queue kill hook".into());
     }
 }
@@ -178,22 +183,22 @@ fn a_blocking_connect_completes_receives_and_keeps_alive() {
             ]
         );
         // the peer op went from the slot (no completion was set on it: a blocking connect calls back itself)
-        assert_eq!(c.st().peer_op, 0);
-        let timer = c.st().keep_alive_op as *mut c_void;
-        assert_eq!(obj(timer).refs, 1);
+        assert!(c.st().peer_op.is_null());
+        let timer = c.st().keep_alive_op;
+        assert_eq!(obj(timer.ptr()).refs, 1);
         // the timer fires: a no-op in the socket's 2-byte length field, the next timer
-        obj(timer).status = WS_SUCCESS;
-        c.keep_alive_callback(timer as usize);
+        obj(timer.ptr()).status = WS_SUCCESS;
+        c.keep_alive_callback(timer);
         assert_eq!(take(), ["queue [5, 0, 3, 1, 7]", "run async timer 2000"]);
-        assert_eq!(obj(timer).refs, 0);
+        assert_eq!(obj(timer.ptr()).refs, 0);
         // an old timer's callback is ignored
-        c.keep_alive_callback(timer as usize);
+        c.keep_alive_callback(timer);
         assert!(take().is_empty());
         // a period of 0: the next restart makes no timer (the running one killed)
         c.set_keep_alive_period(0);
         c.start_keep_alive();
         assert_eq!(take(), ["kill timer"]);
-        assert_eq!(c.st().keep_alive_op, 0);
+        assert!(c.st().keep_alive_op.is_null());
     });
 }
 
@@ -207,7 +212,7 @@ fn a_failed_connect_completes_without_receiving() {
         assert_eq!(c.connect_block(&addr as *const &str as *const c_void, 10), WS_TIMED_OUT);
         let t = take();
         assert_eq!(t[3..], ["new peer b context null auth 0", "run block peer b 10", "done completes peer b 100001"]);
-        assert_eq!(c.st().keep_alive_op, 0);
+        assert!(c.st().keep_alive_op.is_null());
     });
 }
 
@@ -218,7 +223,7 @@ fn an_async_connect_routes_its_completion_and_only_the_current_one_counts() {
         c.set_connect_completion(done);
         let a = "a";
         let op = c.connect_async(&a as *const &str as *const c_void, 4000);
-        assert_eq!(name(op as usize), "peer a");
+        assert_eq!(name(WonObj::of(op)), "peer a");
         assert_eq!(obj(op).refs, 1);
         assert_eq!(
             take()[3..],
@@ -226,7 +231,7 @@ fn an_async_connect_routes_its_completion_and_only_the_current_one_counts() {
         );
         // a callback for another op is ignored
         let other = new_obj("other");
-        c.connect_callback(other as usize);
+        c.connect_callback(WonObj::of(other));
         assert!(take().is_empty());
         // a second connect closes: the pending one gets the connect completion and is killed
         let b = "b";
@@ -248,7 +253,7 @@ fn an_async_connect_routes_its_completion_and_only_the_current_one_counts() {
         assert_eq!(obj(op).refs, 0);
         // its success: the completion, the messages, the 300-second keep-alive
         obj(op2).status = WS_SUCCESS;
-        c.connect_callback(op2 as usize);
+        c.connect_callback(WonObj::of(op2));
         assert_eq!(take(), ["done completes peer b 0", "start messages", "run async timer 300000"]);
         assert_eq!(obj(op2).refs, 0);
     });
@@ -262,7 +267,7 @@ fn the_close_hook_kills_the_timer_through_its_callback_and_the_kill_hook_drops_t
         c.set_auth(ctx, 1);
         c.set_connect_completion(done);
         c.start_keep_alive();
-        let timer = c.st().keep_alive_op as *mut c_void;
+        let timer = c.st().keep_alive_op.ptr();
         take();
         // the kill completes the timer: its callback drops it from the slot (killed: no no-op)
         c.close_hook();
@@ -296,12 +301,12 @@ fn the_object_releases_what_it_holds() {
         let a = "a";
         let op = c.connect_async(&a as *const &str as *const c_void, 1);
         c.start_keep_alive();
-        held = vec![ctx, done, op, c.st().keep_alive_op as *mut c_void];
+        held = vec![ctx, done, op, c.st().keep_alive_op.ptr()];
         for &h in &held {
-            assert_eq!(obj(h).refs, 1, "{}", name(h as usize));
+            assert_eq!(obj(h).refs, 1, "{}", name(WonObj::of(h)));
         }
     });
     for h in held {
-        assert_eq!(obj(h).refs, 0, "{}", name(h as usize));
+        assert_eq!(obj(h).refs, 0, "{}", name(WonObj::of(h)));
     }
 }

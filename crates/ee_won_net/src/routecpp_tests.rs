@@ -220,20 +220,20 @@ fn notification_ops() {
     let _l = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     bind(&ROUTE_STUB);
     take();
-    let conn = 0x50usize;
+    let conn = WonObj::from_addr(0x50);
     // a derived server's message: the virtual's op
-    assert_eq!(NATIVE_ROUTECONN.new_unsolicited(conn, -1, 9), 0x900usize);
+    assert_eq!(NATIVE_ROUTECONN.new_unsolicited(conn, -1, 9), WonObj::from_addr(0x900));
     assert_eq!(take(), ["virtual 1 50 0 9"]);
     // a kind without a notification op: none
-    assert_eq!(NATIVE_ROUTECONN.new_unsolicited(conn, 999, 0), 0);
+    assert_eq!(NATIVE_ROUTECONN.new_unsolicited(conn, 999, 0), WonObj::NULL);
     // a notification: its op with the caller's reference, its type
     let kind = crate::routemsg::EE_WON_RT_N_SERVER_ALERT;
     let o = NATIVE_ROUTECONN.new_unsolicited(conn, kind, 0);
-    assert_eq!(take(), ["new 48 on 50", format!("+{:x}", o).as_str()]);
+    assert_eq!(take(), ["new 48 on 50", format!("+{:x}", o.addr()).as_str()]);
     assert_eq!(NATIVE_ROUTECONN.op_type(o), 48);
     assert!(!NATIVE_ROUTECONN.op_derived(o));
     NATIVE_ROUTECONN.complete_hook(conn, o);
-    assert_eq!(take(), [format!("virtual 0 50 {:x} 0", o)]);
+    assert_eq!(take(), [format!("virtual 0 50 {:x} 0", o.addr())]);
 }
 
 #[test]

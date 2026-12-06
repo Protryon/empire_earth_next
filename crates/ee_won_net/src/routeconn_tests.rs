@@ -55,57 +55,57 @@ fn name(p: usize) -> String {
 struct FakeRouteHost;
 
 impl RouteConnHost for FakeRouteHost {
-    fn add_ref(&self, p: usize) {
-        obj(p).refs += 1;
+    fn add_ref(&self, p: WonObj) {
+        obj(p.addr()).refs += 1;
     }
-    fn release(&self, p: usize) {
-        obj(p).refs -= 1;
+    fn release(&self, p: WonObj) {
+        obj(p.addr()).refs -= 1;
     }
-    fn op_kill(&self, p: usize) {
-        log(format!("kill {}", name(p)));
+    fn op_kill(&self, p: WonObj) {
+        log(format!("kill {}", name(p.addr())));
     }
-    fn op_completion(&self, p: usize) -> usize {
-        obj(p).completion
+    fn op_completion(&self, p: WonObj) -> WonObj {
+        WonObj::from_addr(obj(p.addr()).completion)
     }
-    fn op_set_completion(&self, p: usize, c: usize) {
-        obj(p).completion = c;
+    fn op_set_completion(&self, p: WonObj, c: WonObj) {
+        obj(p.addr()).completion = c.addr();
     }
-    fn op_type(&self, p: usize) -> i32 {
-        obj(p).op_type
+    fn op_type(&self, p: WonObj) -> i32 {
+        obj(p.addr()).op_type
     }
-    fn op_derived(&self, p: usize) -> bool {
-        obj(p).derived
+    fn op_derived(&self, p: WonObj) -> bool {
+        obj(p.addr()).derived
     }
-    fn handle_reply(&self, p: usize, t: u8, data: &[u8], pos: usize) -> Option<i32> {
-        let o = obj(p);
+    fn handle_reply(&self, p: WonObj, t: u8, data: &[u8], pos: usize) -> Option<i32> {
+        let o = obj(p.addr());
         let r = if o.replies.is_empty() { Some(EE_WON_RT_DONT_WANT) } else { o.replies.remove(0) };
         log(format!("{} reply {t} {} at {pos} -> {r:?}", o.name, data.len()));
         r
     }
-    fn op_end(&self, p: usize, unsolicited: bool, status: i32) {
+    fn op_end(&self, p: WonObj, unsolicited: bool, status: i32) {
         let how = if unsolicited { "force finish" } else { "finish" };
-        log(format!("{how} {} {status} via {}", name(p), name(obj(p).completion)));
+        log(format!("{how} {} {status} via {}", name(p.addr()), name(obj(p.addr()).completion)));
     }
-    fn op_complete(&self, p: usize) {
-        log(format!("complete {}", name(p)));
+    fn op_complete(&self, p: WonObj) {
+        log(format!("complete {}", name(p.addr())));
     }
-    fn complete_hook(&self, _c: usize, p: usize) {
-        log(format!("hook {}", name(p)));
+    fn complete_hook(&self, _c: WonObj, p: WonObj) {
+        log(format!("hook {}", name(p.addr())));
     }
-    fn new_unsolicited(&self, _c: usize, kind: i32, t: u8) -> usize {
+    fn new_unsolicited(&self, _c: WonObj, kind: i32, t: u8) -> WonObj {
         if kind == -1 && !*DERIVED_OPS.lock().unwrap() {
-            return 0;
+            return WonObj::NULL;
         }
         let p = new_obj(&format!("notice {kind} for {t}"), if kind == -1 { 60 } else { 10 }, &[Some(0)]);
         obj(p).derived = kind == -1;
         obj(p).refs = 1;
         MADE.lock().unwrap().push(p);
-        p
+        WonObj::from_addr(p)
     }
-    fn server_close_hook(&self, _c: usize) {
+    fn server_close_hook(&self, _c: WonObj) {
         log("server close hook".into());
     }
-    fn server_kill_hook(&self, _c: usize) {
+    fn server_kill_hook(&self, _c: WonObj) {
         log("server kill hook".into());
     }
 }
@@ -145,7 +145,7 @@ fn ops_get_their_own_their_types_or_the_default_completion() {
             c.add_op(o as *mut c_void);
         }
         assert_eq!([a, b, d, e].map(|o| name(obj(o).completion)), ["typed", "default", "default", "own"]);
-        assert_eq!(c.st().ops, [a, b, d, e]);
+        assert_eq!(c.st().ops, [a, b, d, e].map(WonObj::from_addr));
         // the kill hook drops every completion, the close hook kills the ops in order and empties the list
         c.kill_hook();
         assert_eq!((obj(typed).refs, obj(default).refs), (0, 0));
@@ -177,12 +177,12 @@ fn a_reply_goes_to_the_first_op_that_wants_it() {
                 "complete b",
             ]
         );
-        assert_eq!(c.st().ops, [a]);
+        assert_eq!(c.st().ops, [WonObj::from_addr(a)]);
         assert_eq!(obj(b).refs, 0);
         // a waits for more: it stays
         c.msg_callback(&[3, 7, 201]);
         assert_eq!(take(), ["a reply 201 3 at 3 -> Some(100105)"]);
-        assert_eq!(c.st().ops, [a]);
+        assert_eq!(c.st().ops, [WonObj::from_addr(a)]);
         // a short header: nothing
         c.msg_callback(&[3, 7]);
         assert!(take().is_empty());
@@ -216,7 +216,7 @@ fn a_notification_goes_first_and_is_forced_to_finish() {
             ]
         );
         assert_eq!(obj(n).refs, 0);
-        assert_eq!(c.st().ops, [a]);
+        assert_eq!(c.st().ops, [WonObj::from_addr(a)]);
         // a derived message: the derived op, which only derived ops see
         c.msg_callback(&[3, 8, 9, 1]);
         let d = MADE.lock().unwrap()[1];

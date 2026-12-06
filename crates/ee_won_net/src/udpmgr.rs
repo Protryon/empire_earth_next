@@ -18,55 +18,56 @@ use std::cmp::Ordering;
 use std::ffi::{c_long, c_void};
 
 use crate::ipobj::EeWonIpAddr;
+use crate::rc::WonObj;
 use crate::status::*;
 
 /// `WS_ServerReq_Recv`: a check asking for a new op for the sender.
 const WS_SERVER_REQ_RECV: Status = 100059;
 
-/// Host callbacks for [`EeWonUdpManager`]. Every object is passed as its pointer address (0 for null).
+/// Host callbacks for [`EeWonUdpManager`].
 pub trait UdpHost: Send + Sync {
     /// any object's `AddRef()` / `Release()` (`RefCount*`)
-    fn ref_add(&self, object: usize);
-    fn ref_release(&self, object: usize);
+    fn ref_add(&self, object: WonObj);
+    fn ref_release(&self, object: WonObj);
     /// an op's `GetStatus()`, `GetCompletion()`, `SetCompletion(c)`, `RunAsync(t)`, `Kill(true)`, `Finish(s)`,
     /// `ForceFinish(s)`, `TimeLeft()`
-    fn op_status(&self, op: usize) -> Status;
-    fn op_completion(&self, op: usize) -> usize;
-    fn op_set_completion(&self, op: usize, completion: usize);
-    fn op_run_async(&self, op: usize, timeout: c_long);
-    fn op_kill(&self, op: usize);
-    fn op_finish(&self, op: usize, status: Status);
-    fn op_force_finish(&self, op: usize, status: Status);
-    fn op_time_left(&self, op: usize) -> u32;
+    fn op_status(&self, op: WonObj) -> Status;
+    fn op_completion(&self, op: WonObj) -> WonObj;
+    fn op_set_completion(&self, op: WonObj, completion: WonObj);
+    fn op_run_async(&self, op: WonObj, timeout: c_long);
+    fn op_kill(&self, op: WonObj);
+    fn op_finish(&self, op: WonObj, status: Status);
+    fn op_force_finish(&self, op: WonObj, status: Status);
+    fn op_time_left(&self, op: WonObj) -> u32;
     /// a receive op's `mAddress` and its store, its `SetMsg(bytes)`, and its virtual `CheckMessage` over the
     /// datagram (`None` for a `ReadBufferException`).
-    fn recv_address(&self, op: usize) -> EeWonIpAddr;
-    fn recv_set_address(&self, op: usize, addr: &EeWonIpAddr);
-    fn recv_set_msg(&self, op: usize, bytes: usize);
-    fn recv_check(&self, op: usize, data: &[u8]) -> Option<Status>;
+    fn recv_address(&self, op: WonObj) -> EeWonIpAddr;
+    fn recv_set_address(&self, op: WonObj, addr: &EeWonIpAddr);
+    fn recv_set_msg(&self, op: WonObj, bytes: WonObj);
+    fn recv_check(&self, op: WonObj, data: &[u8]) -> Option<Status>;
     /// `new UDPManagerRecvOp` (from `addr`, none for None), a reference taken
-    fn new_recv_op(&self, addr: Option<&EeWonIpAddr>) -> usize;
+    fn new_recv_op(&self, addr: Option<&EeWonIpAddr>) -> WonObj;
     /// `new QueueSocket(UDP)`, a reference taken; its `Kill()`, `SetBroadcast(on)`, `Fn2B0D90(port, false)`
-    fn socket_new(&self) -> usize;
-    fn socket_kill(&self, socket: usize);
-    fn socket_set_broadcast(&self, socket: usize, on: bool);
-    fn socket_bind(&self, socket: usize, port: i32) -> Status;
+    fn socket_new(&self) -> WonObj;
+    fn socket_kill(&self, socket: WonObj);
+    fn socket_set_broadcast(&self, socket: WonObj, on: bool);
+    fn socket_bind(&self, socket: WonObj, port: i32) -> Status;
     /// the repeat receive: `SetRepeatCompletion(ParamCompletion(StaticRecvCallback, manager))` and
     /// `SetRepeatOp(new RecvBytesFromOp(size))`
-    fn socket_repeat(&self, socket: usize, manager: usize, size: i32);
+    fn socket_repeat(&self, socket: WonObj, manager: WonObj, size: i32);
     /// `QueueOp(new SendBytesToOp(bytes, addr), -1)`
-    fn socket_send(&self, socket: usize, bytes: usize, addr: &EeWonIpAddr);
+    fn socket_send(&self, socket: WonObj, bytes: WonObj, addr: &EeWonIpAddr);
 }
 
 #[derive(Default)]
 struct State {
-    socket: usize,
-    default_completion: usize,
-    auto_op: usize,
+    socket: WonObj,
+    default_completion: WonObj,
+    auto_op: WonObj,
     /// (id, op)
-    list: Vec<(u64, usize)>,
+    list: Vec<(u64, WonObj)>,
     /// (id, address, op), in the address's order
-    map: Vec<(u64, EeWonIpAddr, usize)>,
+    map: Vec<(u64, EeWonIpAddr, WonObj)>,
     list_cursor: Option<u64>,
     map_cursor: Option<u64>,
     next_id: u64,
@@ -75,8 +76,8 @@ struct State {
 
 /// `UDPManager`'s state and steps.
 pub struct EeWonUdpManager {
-    /// the manager's `RefCount*` address (the repeat completion's parameter)
-    manager: usize,
+    /// the manager (the repeat completion's parameter)
+    manager: WonObj,
     host: &'static dyn UdpHost,
     state: UnsafeCell<State>,
 }
@@ -89,7 +90,7 @@ impl EeWonUdpManager {
     /// `UDPManager()`: unbound, no ops, 1024-byte receives.
     pub fn new(manager: *mut c_void, host: &'static dyn UdpHost) -> EeWonUdpManager {
         EeWonUdpManager {
-            manager: manager as usize,
+            manager: WonObj::of(manager),
             host,
             state: UnsafeCell::new(State { max_recv: 1024, ..State::default() }),
         }
@@ -101,33 +102,33 @@ impl EeWonUdpManager {
         unsafe { &mut *self.state.get() }
     }
 
-    fn hold(&self, p: usize) -> usize {
-        if p != 0 {
+    fn hold(&self, p: WonObj) -> WonObj {
+        if !p.is_null() {
             self.host.ref_add(p);
         }
         p
     }
-    fn release(&self, p: usize) {
-        if p != 0 {
+    fn release(&self, p: WonObj) {
+        if !p.is_null() {
             self.host.ref_release(p);
         }
     }
-    fn status(&self, op: usize) -> Status {
+    fn status(&self, op: WonObj) -> Status {
         self.host.op_status(op)
     }
-    fn address(&self, op: usize) -> EeWonIpAddr {
+    fn address(&self, op: WonObj) -> EeWonIpAddr {
         self.host.recv_address(op)
     }
-    fn new_recv_op(&self, addr: Option<&EeWonIpAddr>) -> usize {
+    fn new_recv_op(&self, addr: Option<&EeWonIpAddr>) -> WonObj {
         self.host.new_recv_op(addr)
     }
 
     pub fn socket(&self) -> usize {
-        self.st().socket
+        self.st().socket.addr()
     }
     /// `mDefaultCompletion = completion`: the new one's reference first, then the old one's goes.
     pub fn set_default_completion(&self, completion: usize) {
-        let new = self.hold(completion);
+        let new = self.hold(WonObj::from_addr(completion));
         let old = std::mem::replace(&mut self.st().default_completion, new);
         self.release(old);
     }
@@ -136,22 +137,22 @@ impl EeWonUdpManager {
     /// emptied, the cursors at their ends.
     pub fn close(&self) {
         let s = self.st().socket;
-        if s == 0 {
+        if s.is_null() {
             return;
         }
         self.host.socket_kill(s);
-        self.st().socket = 0;
+        self.st().socket = WonObj::NULL;
         self.release(s);
         let auto = self.st().auto_op;
-        if auto != 0 {
+        if !auto.is_null() {
             self.host.op_kill(auto);
-            self.st().auto_op = 0;
+            self.st().auto_op = WonObj::NULL;
             self.release(auto);
         }
-        let list: Vec<usize> = self.st().list.iter().map(|e| e.1).collect();
-        let map: Vec<usize> = self.st().map.iter().map(|e| e.2).collect();
+        let list: Vec<WonObj> = self.st().list.iter().map(|e| e.1).collect();
+        let map: Vec<WonObj> = self.st().map.iter().map(|e| e.2).collect();
         for &op in list.iter().chain(map.iter()) {
-            if op != 0 {
+            if !op.is_null() {
                 self.host.op_kill(op);
             }
         }
@@ -171,12 +172,12 @@ impl EeWonUdpManager {
     /// `SetAutoRecv`: on makes an auto-receive op when there is none; off drops it.
     pub fn set_auto_recv(&self, on: bool) {
         if on {
-            if self.st().auto_op == 0 {
+            if self.st().auto_op.is_null() {
                 let op = self.new_recv_op(None);
                 self.st().auto_op = op;
             }
         } else {
-            let old = std::mem::replace(&mut self.st().auto_op, 0);
+            let old = std::mem::replace(&mut self.st().auto_op, WonObj::NULL);
             self.release(old);
         }
     }
@@ -184,7 +185,11 @@ impl EeWonUdpManager {
     /// `QueueOp`: the default completion for an op without one; unbound, the op is run (when not pending) and
     /// killed; else the containers cleaned, the op filed by its address (or in the list), and run when not pending.
     pub fn queue_op(&self, op: usize, timeout: u32) {
-        if self.host.op_completion(op) == 0 {
+        self.queue_op_obj(WonObj::from_addr(op), timeout);
+    }
+
+    fn queue_op_obj(&self, op: WonObj, timeout: u32) {
+        if self.host.op_completion(op).is_null() {
             let c = self.st().default_completion;
             self.host.op_set_completion(op, c);
         }
@@ -193,9 +198,9 @@ impl EeWonUdpManager {
                 m.host.op_run_async(op, timeout as i32 as c_long);
             }
         };
-        if self.st().socket == 0 {
+        if self.st().socket.is_null() {
             run(self);
-            if op != 0 {
+            if !op.is_null() {
                 self.host.op_kill(op);
             }
             return;
@@ -219,8 +224,8 @@ impl EeWonUdpManager {
     /// `Send`: a datagram queued on the socket (nothing when unbound: the original used the null socket).
     pub fn send(&self, bytes: usize, addr: &EeWonIpAddr) {
         let s = self.st().socket;
-        if s != 0 {
-            self.host.socket_send(s, bytes, addr);
+        if !s.is_null() {
+            self.host.socket_send(s, WonObj::from_addr(bytes), addr);
         }
     }
 
@@ -266,7 +271,7 @@ impl EeWonUdpManager {
                 self.st().list_cursor = self.st().list.first().map(|e| e.0);
                 break;
             };
-            let op = self.st().list.iter().find(|e| e.0 == id).map_or(0, |e| e.1);
+            let op = self.st().list.iter().find(|e| e.0 == id).map_or(WonObj::NULL, |e| e.1);
             let next = self.list_next(id);
             if self.status(op) != WS_PENDING {
                 let st = self.st();
@@ -282,7 +287,7 @@ impl EeWonUdpManager {
                 self.st().map_cursor = self.st().map.first().map(|e| e.0);
                 break;
             };
-            let op = self.st().map.iter().find(|e| e.0 == id).map_or(0, |e| e.2);
+            let op = self.st().map.iter().find(|e| e.0 == id).map_or(WonObj::NULL, |e| e.2);
             let next = self.map_next(id);
             if self.status(op) != WS_PENDING {
                 let st = self.st();
@@ -296,11 +301,11 @@ impl EeWonUdpManager {
     }
 
     /// An op's message check: `None` for a `ReadBufferException`.
-    fn check(&self, op: usize, data: &[u8]) -> Option<Status> {
+    fn check(&self, op: WonObj, data: &[u8]) -> Option<Status> {
         self.host.recv_check(op, data)
     }
 
-    fn deliver(&self, op: usize, bytes: usize, status: Status) {
+    fn deliver(&self, op: WonObj, bytes: WonObj, status: Status) {
         self.host.recv_set_msg(op, bytes);
         self.host.op_finish(op, status);
     }
@@ -310,6 +315,7 @@ impl EeWonUdpManager {
     /// the first address-less op that accepts it (the sender stored in it), else to the auto-receive op with the
     /// default completion (finished at once; a new one armed). A finished op met on the way is dropped.
     pub fn recv(&self, bytes: usize, data: &[u8], from: &EeWonIpAddr) {
+        let bytes = WonObj::from_addr(bytes);
         let first = self.st().map.iter().find(|e| e.1.compare(from) != Ordering::Less).map(|e| e.0);
         let mut cur = first;
         while let Some(id) = cur {
@@ -329,7 +335,7 @@ impl EeWonUdpManager {
                     let a = self.address(op);
                     let left = self.host.op_time_left(op);
                     let new = self.new_recv_op(Some(&a));
-                    self.queue_op(new, left);
+                    self.queue_op_obj(new, left);
                     self.release(new);
                 }
                 Some(s) if s != WS_NONE => {
@@ -365,7 +371,7 @@ impl EeWonUdpManager {
             cur = self.list_next(id);
         }
         let auto = self.st().auto_op;
-        if auto != 0 {
+        if !auto.is_null() {
             self.host.recv_set_msg(auto, bytes);
             self.host.recv_set_address(auto, from);
             self.host.op_set_completion(auto, self.st().default_completion);
@@ -383,7 +389,7 @@ impl EeWonUdpManager {
         let s = self.host.socket_new();
         let old = std::mem::replace(&mut self.st().socket, s);
         self.release(old);
-        if s == 0 {
+        if s.is_null() {
             return WS_ASYNC_SOCKET_INVALID_SOCKET;
         }
         if broadcast {

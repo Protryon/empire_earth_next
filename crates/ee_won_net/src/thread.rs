@@ -23,6 +23,7 @@ use ee_base::plat_sys::thread::imp as plat;
 use crate::asyncop::{OpHandle, OpQueue, PumpPlan, QueueResult, TimerQueue};
 use crate::ops;
 use crate::platlock::{Held, PlatLock, PlatSignal};
+use crate::rc::WonObj;
 
 /// `ThreadPriority_Normal` (the enum: Highest, High, Normal, Low, Lowest).
 pub const EE_WON_THREAD_PRIORITY_NORMAL: i32 = 2;
@@ -210,8 +211,8 @@ impl Drop for EeWonThread {
 /// Host callbacks for [`EeWonTimerThread`]: `due` (timed out: `Finish(WS_TimedOut)`, then reference released)
 /// and `purged` (queue let it go: `Kill(true)`, then reference released).
 pub trait TimerHost: Send + Sync {
-    fn due(&self, op: OpHandle);
-    fn purged(&self, op: OpHandle);
+    fn due(&self, op: WonObj);
+    fn purged(&self, op: WonObj);
 }
 
 struct TimerState {
@@ -296,7 +297,7 @@ impl EeWonTimerThread {
             due
         };
         for op in due {
-            self.host.due(op);
+            self.host.due(WonObj::from_addr(op));
         }
     }
 
@@ -309,7 +310,7 @@ impl EeWonTimerThread {
             s.queue.purge()
         };
         for op in gone {
-            self.host.purged(op);
+            self.host.purged(WonObj::from_addr(op));
         }
     }
 
@@ -376,15 +377,15 @@ impl Drop for EeWonTimerThread {
 
 /// Host callbacks for [`EeWonOpContainer`]: references, status, run and completion.
 pub trait ContainerHost: Send + Sync {
-    fn add_ref(&self, op: OpHandle);
-    fn release(&self, op: OpHandle);
+    fn add_ref(&self, op: WonObj);
+    fn release(&self, op: WonObj);
     /// `mStatus==WS_Pending`
-    fn is_pending(&self, op: OpHandle) -> bool;
-    fn completion_pending(&self, op: OpHandle) -> bool;
-    fn start_run_async(&self, op: OpHandle);
-    fn complete(&self, op: OpHandle);
+    fn is_pending(&self, op: WonObj) -> bool;
+    fn completion_pending(&self, op: WonObj) -> bool;
+    fn start_run_async(&self, op: WonObj);
+    fn complete(&self, op: WonObj);
     /// `Kill(true)`
-    fn kill(&self, op: OpHandle);
+    fn kill(&self, op: WonObj);
 }
 
 struct ContainerState {
@@ -427,7 +428,7 @@ impl EeWonOpContainer {
     fn set_current(&self, op: OpHandle) {
         let old = std::mem::replace(&mut self.state().current, op);
         if old != 0 {
-            self.host.release(old);
+            self.host.release(WonObj::from_addr(old));
         }
     }
 
@@ -436,13 +437,13 @@ impl EeWonOpContainer {
     pub fn queue(&self, op: OpHandle) {
         let _held = self.lock.hold();
         let current = self.state().current;
-        let current_pending = current != 0 && self.host.is_pending(current);
+        let current_pending = current != 0 && self.host.is_pending(WonObj::from_addr(current));
         let purging = self.state().purging;
         let result = self.state().queue.queue(op, current, current_pending, purging);
         if result == QueueResult::Refused {
             return;
         }
-        self.host.add_ref(op);
+        self.host.add_ref(WonObj::from_addr(op));
         if result == QueueResult::QueuedSignal {
             self.signal.set();
         }
@@ -454,10 +455,11 @@ impl EeWonOpContainer {
         self.state().purging = true;
         while let Some(op) = self.state().queue.pop() {
             self.set_current(op);
-            if self.host.is_pending(op) {
-                self.host.kill(op);
+            let obj = WonObj::from_addr(op);
+            if self.host.is_pending(obj) {
+                self.host.kill(obj);
             }
-            self.host.complete(op);
+            self.host.complete(obj);
         }
         self.state().purging = false;
     }
@@ -477,11 +479,12 @@ impl EeWonOpContainer {
         while let Some(op) = self.state().queue.pop() {
             self.set_current(op);
             held.leave();
-            if self.host.is_pending(op) {
-                self.host.start_run_async(op);
+            let obj = WonObj::from_addr(op);
+            if self.host.is_pending(obj) {
+                self.host.start_run_async(obj);
             }
-            if self.host.completion_pending(op) {
-                self.host.complete(op);
+            if self.host.completion_pending(obj) {
+                self.host.complete(obj);
             }
             self.set_current(0);
             held.enter();

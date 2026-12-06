@@ -11,9 +11,9 @@
 //! are gone): no LAN game, tour or EE-SIM run.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::ffi::c_void;
 use std::sync::{Mutex, MutexGuard};
 
+pub(crate) use crate::rc::WonObj as HttpObj;
 use crate::strcase;
 
 /// `WS_Success`, `WS_Pending`, `WS_Killed`, `WS_HTTP_SendSuccess`
@@ -21,24 +21,6 @@ const WS_SUCCESS: i32 = 0;
 const WS_PENDING: i32 = 100000;
 const WS_KILLED: i32 = 100002;
 const WS_HTTP_SEND_SUCCESS: i32 = 100097;
-
-/// An opaque handle to a WON RefCount object (an `HTTPGetOp`, a completion, a `BlockingSocket`, or an
-/// `HTTPConnection`) owned/managed by the host.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct HttpObj(pub(crate) *mut c_void);
-
-// SAFETY: WON RefCount objects use atomic refcounts and are shared across lobby/net threads.
-unsafe impl Send for HttpObj {}
-// SAFETY: as Send.
-unsafe impl Sync for HttpObj {}
-
-impl HttpObj {
-    pub(crate) const NULL: Self = Self(std::ptr::null_mut());
-
-    pub(crate) fn ptr(self) -> *mut c_void {
-        self.0
-    }
-}
 
 /// Host callbacks for [`EeWonHttpConn`].
 pub(crate) trait HttpConnHost: Send + Sync {

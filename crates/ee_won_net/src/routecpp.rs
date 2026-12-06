@@ -22,6 +22,7 @@ use crate::cppcore::{
     n_op_set_completion, new_socket, object_of, op, queue, ref_add, ref_release, socket, EeWonCoreObject,
     EeWonCoreSocketOp,
 };
+use crate::rc::WonObj;
 use crate::routeconn::{EeWonRouteConn, RouteConnHost};
 use crate::routeop::*;
 use crate::servconn::{ee_won_servconn_close_hook, ee_won_servconn_kill_hook};
@@ -471,26 +472,26 @@ fn servconn(conn: *mut c_void) -> *const crate::servconn::EeWonServerConn {
 pub struct NativeRouteConnHost;
 
 impl RouteConnHost for NativeRouteConnHost {
-    fn add_ref(&self, object: usize) {
-        ref_add(object as *mut c_void);
+    fn add_ref(&self, object: WonObj) {
+        ref_add(object.ptr());
     }
-    fn release(&self, object: usize) {
-        ref_release(object as *mut c_void);
+    fn release(&self, object: WonObj) {
+        ref_release(object.ptr());
     }
-    fn op_kill(&self, o: usize) {
+    fn op_kill(&self, o: WonObj) {
         // SAFETY: the op
-        unsafe { n_op_kill(o as *mut c_void) };
+        unsafe { n_op_kill(o.ptr()) };
     }
-    fn op_completion(&self, o: usize) -> usize {
+    fn op_completion(&self, o: WonObj) -> WonObj {
         // SAFETY: the op
-        unsafe { n_op_completion(o as *mut c_void) as usize }
+        WonObj::of(unsafe { n_op_completion(o.ptr()) })
     }
-    fn op_set_completion(&self, o: usize, completion: usize) {
+    fn op_set_completion(&self, o: WonObj, completion: WonObj) {
         // SAFETY: the op
-        unsafe { n_op_set_completion(o as *mut c_void, completion as *mut c_void) };
+        unsafe { n_op_set_completion(o.ptr(), completion.ptr()) };
     }
-    fn op_type(&self, o: usize) -> i32 {
-        let r = route_op(o as *mut c_void);
+    fn op_type(&self, o: WonObj) -> i32 {
+        let r = route_op(o.ptr());
         // SAFETY: the op's live Rust object
         if r.is_null() {
             0
@@ -498,15 +499,15 @@ impl RouteConnHost for NativeRouteConnHost {
             unsafe { (*r).0.ty }
         }
     }
-    fn op_derived(&self, o: usize) -> bool {
+    fn op_derived(&self, o: WonObj) -> bool {
         self.op_type(o) == T_DERIVED
     }
-    fn handle_reply(&self, o: usize, message_type: u8, data: &[u8], pos: usize) -> Option<i32> {
-        let r = route_op(o as *mut c_void);
+    fn handle_reply(&self, o: WonObj, message_type: u8, data: &[u8], pos: usize) -> Option<i32> {
+        let r = route_op(o.ptr());
         if r.is_null() {
             return Some(0);
         }
-        let pending = op(o as *mut c_void).is_some_and(|x| x.status() == WS_PENDING);
+        let pending = op(o.ptr()).is_some_and(|x| x.status() == WS_PENDING);
         // SAFETY: the op's live Rust object, the borrow over before the leave's calls
         let (read, conn) = unsafe { ((*r).0.reply(message_type, data, pos, pending), (*r).1) };
         if let Some(group) = read.leave_group {
@@ -517,8 +518,8 @@ impl RouteConnHost for NativeRouteConnHost {
             crate::routemsg::End::Cut => None,
         }
     }
-    fn op_end(&self, o: usize, unsolicited: bool, status: i32) {
-        if let Some(x) = op(o as *mut c_void) {
+    fn op_end(&self, o: WonObj, unsolicited: bool, status: i32) {
+        if let Some(x) = op(o.ptr()) {
             x.set_mode(2);
             if unsolicited {
                 x.force_finish(status as _);
@@ -527,35 +528,35 @@ impl RouteConnHost for NativeRouteConnHost {
             }
         }
     }
-    fn op_complete(&self, o: usize) {
-        if let Some(x) = op(o as *mut c_void) {
+    fn op_complete(&self, o: WonObj) {
+        if let Some(x) = op(o.ptr()) {
             x.complete();
         }
     }
-    fn complete_hook(&self, conn: usize, o: usize) {
-        route_virtual(conn as *mut c_void, 0, o as *mut c_void, 0);
+    fn complete_hook(&self, conn: WonObj, o: WonObj) {
+        route_virtual(conn.ptr(), 0, o.ptr(), 0);
     }
-    fn new_unsolicited(&self, conn: usize, kind: i32, message_type: u8) -> usize {
+    fn new_unsolicited(&self, conn: WonObj, kind: i32, message_type: u8) -> WonObj {
         if kind == -1 {
-            return route_virtual(conn as *mut c_void, 1, null_mut(), message_type) as usize;
+            return WonObj::of(route_virtual(conn.ptr(), 1, null_mut(), message_type));
         }
         let ty = notice_type(kind);
         if ty == 0 {
-            return 0;
+            return WonObj::NULL;
         }
-        let o = new_route_op(conn as *mut c_void, ty);
+        let o = new_route_op(conn.ptr(), ty);
         ref_add(o);
-        o as usize
+        WonObj::of(o)
     }
-    fn server_close_hook(&self, conn: usize) {
-        let s = servconn(conn as *mut c_void);
+    fn server_close_hook(&self, conn: WonObj) {
+        let s = servconn(conn.ptr());
         if !s.is_null() {
             // SAFETY: the connection's live Rust object
             unsafe { ee_won_servconn_close_hook(s) };
         }
     }
-    fn server_kill_hook(&self, conn: usize) {
-        let s = servconn(conn as *mut c_void);
+    fn server_kill_hook(&self, conn: WonObj) {
+        let s = servconn(conn.ptr());
         if !s.is_null() {
             // SAFETY: as above
             unsafe { ee_won_servconn_kill_hook(s) };
