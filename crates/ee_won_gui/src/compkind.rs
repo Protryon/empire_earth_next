@@ -227,7 +227,7 @@ use crate::scrollerobj::{EeWonScroller, EeWonScrollerCall as Scr};
 use crate::splitobj::{EeWonSplitCall as Split, EeWonSplitter};
 use crate::tabobj::{EeWonTabBar, EeWonTabBarCall as TabBar, EeWonTabCall as Tab, EeWonTabCtrl};
 use crate::textobj::{ee_won_text_call, EeWonText, EeWonTextCall as Text};
-use crate::treeobj::{ee_won_tree_call, EeWonTree, EeWonTreeCall as Tree};
+use crate::treeobj::{EeWonTree, EeWonTreeCall as Tree};
 use crate::wonbtnobj::{EeWonWbCall as Wb, EeWonWonButton};
 
 macro_rules! comp_layer_arc {
@@ -282,7 +282,7 @@ comp_layer_safe!(list_layer, EeWonList, |o, v, a, b, c| list_call(o, v, a, b, c)
 comp_layer_safe!(multi_layer, EeWonMulti, |o, v, a, b, c| multi_call(o, v, a, b, c), {
     SizeChanged => Multi::SizeChanged,
 });
-comp_layer_safe!(tree_layer, EeWonTree, |o, v, a, b, c| ee_won_tree_call(o, v, a, b, c), {
+comp_layer_arc!(tree_layer, EeWonTree, |o: &EeWonTree, v, a, b, c| o.call(v, a, b, c), {
     HandleEvent => Tree::HandleEvent,
 });
 comp_layer_arc!(menu_layer, EeWonMenu, |o: &EeWonMenu, v, a, b, c| o.call(v, a, b, c), {
@@ -333,7 +333,6 @@ pub(crate) fn layer_of(kind: crate::registry::EeWonGuiKind) -> EeWonLayerFn {
         G::Button => btn_layer,
         G::List => list_layer,
         G::Multi => multi_layer,
-        G::Tree => tree_layer,
         G::Text => text_layer,
         G::MHead => mhead_layer,
         _ => return None,

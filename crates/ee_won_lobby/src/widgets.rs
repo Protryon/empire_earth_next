@@ -54,10 +54,10 @@ fn pane(a: isize) -> Option<std::sync::Arc<EeWonScrollPane>> {
     ee_won_gui::registry::lookup_arc(a)
 }
 fn tree(a: isize) -> Option<std::sync::Arc<EeWonTree>> {
-    lookup(a)
+    ee_won_gui::registry::lookup_arc(a)
 }
 fn node(a: isize) -> Option<std::sync::Arc<EeWonTNode>> {
-    lookup(a)
+    ee_won_gui::registry::lookup_arc(a)
 }
 pub(crate) fn dialog_obj(a: isize) -> Option<std::sync::Arc<EeWonDialog>> {
     ee_won_gui::registry::lookup_arc(a)

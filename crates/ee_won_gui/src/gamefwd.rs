@@ -363,7 +363,7 @@ pub(crate) fn fwd_op(comp: isize, op: Op, a: isize, b: isize, c: isize) -> Optio
         // `GetRoot()->ClosePopup(a)`: the one manager's EndPopup
         Op::ClosePopup => z(crate::gamewin::wm(crate::wmobj::EeWonWmCall::EndPopup, a, 0)?),
         // the tree's rows
-        Op::NodeOf => crate::registry::find(a, Kind::TreeNode) as isize,
+        Op::NodeOf => crate::registry::lookup_arc::<crate::treeobj::EeWonTNode>(a).map_or(0, |n| n.id()),
         // the popup menus
         Op::MenuSelItem => list(a)?.call(L::SelItem, 0, 0, 0),
         Op::MenuSetSelAt => z(list(a)?.call(L::SetSelItemAt, b as i32 as isize, 1, 0)),

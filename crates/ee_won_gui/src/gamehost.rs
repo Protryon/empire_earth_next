@@ -352,7 +352,7 @@ fn scroll_virt(c: isize, v: ScrollVirt, a: isize) -> isize {
             if let Some(m) = multi {
                 return m.call(M::NotifyMouseItemGone, 0, 0, 0);
             }
-            if let Some(t) = hobj::<crate::treeobj::EeWonTree>(c) {
+            if let Some(t) = crate::registry::lookup_arc::<crate::treeobj::EeWonTree>(c) {
                 return t.call(crate::treeobj::EeWonTreeCall::NotifyMouseItemGone, 0, 0, 0);
             }
             list.map_or(0, |l| l.call(L::NotifyMouseItemGone, 0, 0, 0))

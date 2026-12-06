@@ -1006,7 +1006,11 @@ pub(crate) fn new_list_area(class: EeWonMadeClass, arg: isize) -> isize {
         EeWonMadeClass::MultiListArea => {
             (crate::multiobj::ee_won_multi_new(comp, host, list).cast(), Ctor::MultiListArea)
         }
-        EeWonMadeClass::TreeArea => (crate::treeobj::ee_won_tree_new(comp, host, list).cast(), Ctor::TreeArea),
+        EeWonMadeClass::TreeArea => {
+            let t = crate::treeobj::TreeRef::new(comp, host, list);
+            attach_widget(c, t.into_arc());
+            (std::ptr::null_mut(), Ctor::TreeArea)
+        }
         EeWonMadeClass::PopupMenu => {
             let m = crate::menuobj::MenuRef::new(comp, host, list);
             attach_widget(c, m.into_arc());
@@ -1043,7 +1047,11 @@ fn free_list(c: isize, class: EeWonMadeClass, m: &mut Made) {
     let sub = m.tail[list_at::SUB];
     match class {
         EeWonMadeClass::MultiListArea => crate::multiobj::multi_free(sub as *mut _),
-        EeWonMadeClass::TreeArea => crate::treeobj::ee_won_tree_free(sub as *mut _),
+        EeWonMadeClass::TreeArea => {
+            if let Some(tree) = detach_widget::<crate::treeobj::EeWonTree>(c) {
+                crate::registry::unregister_widget(c as usize, &tree);
+            }
+        }
         EeWonMadeClass::PopupMenu => {
             if let Some(menu) = detach_widget::<crate::menuobj::EeWonMenu>(c) {
                 crate::registry::unregister_widget(c as usize, &menu);
@@ -2239,7 +2247,7 @@ struct MadeTreeItem {
     refs: i32,
     kind: u32,
     item: crate::records::EeWonListItemRec,
-    node: *mut crate::treeobj::EeWonTNode,
+    node: Option<crate::treeobj::TNodeRef>,
 }
 const _: () = assert!(std::mem::offset_of!(MadeTreeItem, item) == crate::records::EE_WON_LIST_ITEM_AT);
 const _: () = assert!(std::mem::offset_of!(MadeTreeItem, node) == crate::records::EE_WON_LIST_ITEM_SIZE);
@@ -2256,10 +2264,10 @@ pub(crate) fn new_tree_item() -> isize {
         refs: 0,
         kind: EE_WON_RC_TREE_ITEM,
         item,
-        node: std::ptr::null_mut(),
+        node: None,
     }));
     // SAFETY: the new item
-    unsafe { (*t).node = crate::treeobj::ee_won_tnode_new(t as *mut c_void, None) };
+    unsafe { (*t).node = Some(crate::treeobj::TNodeRef::new(t as *mut c_void, None)) };
     t as isize
 }
 
@@ -2270,5 +2278,7 @@ pub(crate) fn new_tree_item() -> isize {
 pub(crate) unsafe fn free_tree_item(p: *mut c_void) {
     // SAFETY: the contract: made by Box
     let t = unsafe { Box::from_raw(p as *mut MadeTreeItem) };
-    crate::treeobj::ee_won_tnode_free(t.node);
+    if let Some(n) = t.node {
+        n.destroy();
+    }
 }

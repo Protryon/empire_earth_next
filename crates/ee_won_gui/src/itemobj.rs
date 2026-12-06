@@ -62,12 +62,11 @@ fn row_call(item: isize, call: crate::rowobj::EeWonRowCall, list: isize, a: isiz
 }
 
 fn node_call(item: isize, list: isize, call: crate::treeobj::EeWonTNodeCall, a: isize, b: isize, c: isize) -> isize {
-    let node = find(item, Reg::TreeNode) as *const crate::treeobj::EeWonTNode;
-    if node.is_null() {
+    let Some(node) = crate::registry::lookup_arc::<crate::treeobj::EeWonTNode>(item) else {
         return 0;
-    }
-    let tree = if list != 0 { find(list, Reg::Tree) as *const crate::treeobj::EeWonTree } else { std::ptr::null() };
-    crate::treeobj::ee_won_tnode_call(node, tree, call, a, b, c)
+    };
+    let tree = if list != 0 { crate::registry::lookup_arc::<crate::treeobj::EeWonTree>(list) } else { None };
+    node.call(tree.as_deref(), call, a, b, c)
 }
 
 fn mrow_call(item: isize, list: isize, call: crate::multiobj::EeWonMRowCall, a: isize, b: isize, c: isize) -> isize {

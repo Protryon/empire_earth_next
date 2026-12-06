@@ -798,6 +798,13 @@ fn exec(component: isize, c: &EeWonCfgSetCall) {
         }
         return;
     }
+    if c.fun == Fu::Tree {
+        if let Some(o) = registry::lookup_arc::<crate::treeobj::EeWonTree>(component) {
+            // SAFETY: c.op is a valid EeWonTreeCall discriminant from `describe`.
+            o.call(unsafe { std::mem::transmute::<u32, EeWonTreeCall>(c.op) }, a[0], a[1], a[2]);
+        }
+        return;
+    }
     let obj = registry::find(component, c.fun.kind());
     if obj.is_null() {
         return;
@@ -849,9 +856,7 @@ fn exec(component: isize, c: &EeWonCfgSetCall) {
                     a[2],
                 );
             }
-            Fu::Tree => {
-                crate::treeobj::ee_won_tree_call(obj.cast(), tr::<u32, EeWonTreeCall>(c.op), a[0], a[1], a[2]);
-            }
+            Fu::Tree => {}
             Fu::WonBtn | Fu::WonBtnState => {}
             Fu::Split => {}
             Fu::Pane => {}
