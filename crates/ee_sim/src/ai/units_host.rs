@@ -145,9 +145,9 @@ pub(super) fn tiles_out(t: &mut EeAiUnitsTiles, tiles: Vec<(i32, i32)>) -> i64 {
 /// base, the terrain it crosses, the garrison, the stance.
 unsafe fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
     f.reset();
+    let Some(uid) = crate::world::unit::with_units(|units| units.id_of_handle(unit)) else { return };
     let t = unsafe { WorldRead::begin() };
-    // SAFETY: the caller's live complex unit
-    let Some(u) = (unsafe { UnitView::of(&t, unit) }) else { return };
+    let Some(u) = UnitView::of_id(&t, uid) else { return };
     let g = u.goal_handle();
     if g != 0 {
         f.has_goal = true;
@@ -182,9 +182,10 @@ unsafe fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
             }
             Some(k::GOAL_BUILD_REPAIR) => {
                 let target = call(crate::units::rust_goal::EE_UNITS_GOAL_BUILD_FIELDS).0 as u64;
-                // SAFETY: the goal's live target
-                let unbuilt =
-                    unsafe { UnitView::of(&t, target) }.and_then(|v| v.complex_unit()).is_some_and(|c| !c.is_built());
+                let unbuilt = crate::world::unit::with_units(|units| {
+                    let c = units.get_by_handle(target).map_or(0, |v| v.unit.mComplexUnit as usize as u64);
+                    (c != 0).then(|| units.get_by_handle(c)).flatten().is_some_and(|cu| !cu.complex.mIsBuilt)
+                });
                 f.stalled = u.command_type() == k::ACTION_WAIT_FOR_SITE
                     && target != 0
                     && unbuilt
@@ -194,14 +195,16 @@ unsafe fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
             Some(k::GOAL_ATTACK_UNIT) => crate::combat::goal_attack::attack_of(g).target,
             _ => 0,
         };
-        // SAFETY: as above
-        if let Some(v) = unsafe { UnitView::of(&t, target) }.filter(|v| v.valid()) {
-            f.target = v.id() as i32;
+        if let Some(id) = crate::world::unit::with_units(|units| {
+            units.get_by_handle(target).filter(|v| v.rts.mIsValid).map(|v| v.rts.mUnitID as i32)
+        }) {
+            f.target = id;
         }
     }
-    // SAFETY: the unit's home base (live or 0)
-    if let Some(v) = unsafe { UnitView::of(&t, u.home_base_handle()) }.filter(|v| v.valid()) {
-        f.home_base = v.id() as i32;
+    if let Some(id) = crate::world::unit::with_units(|units| {
+        units.get_by_handle(u.home_base_handle()).filter(|v| v.rts.mIsValid).map(|v| v.rts.mUnitID as i32)
+    }) {
+        f.home_base = id;
     }
     if cpp(EE_AI_UNITS_HOST_MOVES, me, unit as i64, 0, 0, std::ptr::null_mut()) != 0 {
         f.moves = true;
@@ -468,8 +471,8 @@ unsafe fn wall_blocked(me: *mut c_void, t: &EeAiUnitsTiles) -> bool {
     crate::units::uu_ffi::units_on(&all, &mut units);
     let w = unsafe { WorldRead::begin() };
     for &u in &units {
-        // SAFETY: the tiles' live units
-        let Some(v) = (unsafe { UnitView::of(&w, u) }) else { continue };
+        let Some(uid) = crate::world::unit::with_units(|units| units.id_of_handle(u)) else { continue };
+        let Some(v) = UnitView::of_id(&w, uid) else { continue };
         let Some(class) = v.class() else { continue };
         if !class.land_building() {
             continue;
@@ -499,9 +502,9 @@ fn gate_side(me: *mut c_void, x: i32, y: i32) -> i64 {
     let wall =
         units.iter().copied().find(|&u| cpp(EE_AI_UNITS_HOST_GATE_WALL, me, u as i64, 0, 0, std::ptr::null_mut()) != 0);
     let Some(wall) = wall else { return 0 };
+    let Some(uid) = crate::world::unit::with_units(|units| units.id_of_handle(wall)) else { return 0 };
     let w = unsafe { WorldRead::begin() };
-    // SAFETY: the tile's live unit
-    let wall_type = unsafe { UnitView::of(&w, wall) }.and_then(|v| v.class()).map_or(0, |c| c.unit_type()) as i64;
+    let wall_type = UnitView::of_id(&w, uid).and_then(|v| v.class()).map_or(0, |c| c.unit_type()) as i64;
     drop(w);
     for side in 1..=4 {
         if cpp(EE_AI_UNITS_HOST_GATE_FITS, me, wall as i64, side, wall_type, std::ptr::null_mut()) != 0 {

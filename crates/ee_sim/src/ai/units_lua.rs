@@ -38,7 +38,6 @@ const REASON_NAMES: [&CStr; 11] = [
 pub type EeAiUnitsClassByName = unsafe extern "C" fn(name: *const c_char) -> i32;
 
 /// An `(sort key, id)` pair of the C++'s `std::vector<std::pair<long long, long>>` (the same layout).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct EeAiUnitsSortEntry {
     pub key: i64,
@@ -46,7 +45,6 @@ pub struct EeAiUnitsSortEntry {
 }
 
 /// `EECPUnitsFilter` (ai.units' and ai.seen's filter) as the C++ copies it in and out.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeAiUnitsFilter {
     pub kind_type: i32,

@@ -468,8 +468,8 @@ impl<'t> G<'t> {
         Some(G { t, world, me, me_ptr })
     }
     fn unit(&self, handle: u64) -> Option<UnitView<'t>> {
-        // SAFETY: a live unit the C++ gave (the lookup, a pointer member) or 0
-        unsafe { UnitView::of(self.t, handle) }
+        let id = crate::world::unit::with_units(|units| units.id_of_handle(handle))?;
+        UnitView::of_id(self.t, id)
     }
     fn by_id(&self, id: i32) -> Option<UnitView<'t>> {
         self.unit(host(EE_AI_NEXT_HOST_UNIT, std::ptr::null_mut(), id as i64, 0, 0) as u64)

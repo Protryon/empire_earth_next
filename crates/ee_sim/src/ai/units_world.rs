@@ -186,8 +186,8 @@ fn enemy_near_all(me: *mut c_void, x: i32, y: i32) -> i32 {
     let units = unsafe { &*units_table }.collect(left as i32, top as i32, right as i32, bottom as i32);
     let mut n: i32 = 0;
     for &u in &units {
-        // SAFETY: the regions' live complex units
-        let Some(v) = (unsafe { UnitView::of(&t, u as u64) }) else { continue };
+        let Some(uid) = crate::world::unit::with_units(|units| units.id_of_handle(u as u64)) else { continue };
+        let Some(v) = UnitView::of_id(&t, uid) else { continue };
         let theirs = v.player().is_none_or(|q| q.handle() != me as u64);
         let attack: f32 = v.stats().map_or(0.0, |s| crate::world_field!(s.fields(), mAttack));
         let timer: i32 = crate::world_field!(v.complex(), mTargetSearchTimer);
