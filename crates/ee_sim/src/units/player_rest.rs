@@ -826,7 +826,6 @@ pub fn run<H: RestHost + ?Sized>(h: &mut H, p: u64, what: u32, a: u64, b: i64, c
 pub mod game {
     use super::*;
     use crate::units::patrol_group::{game_dereference, group_is_town_patrol, group_points, reference};
-    use crate::world::{PlayerView, WorldRead};
     use std::ffi::c_void;
 
     struct Game;
@@ -916,33 +915,28 @@ pub mod game {
             crate::units::uu_ffi::ee_units_uu_is_unit_movable(u) != 0
         }
         fn loaded_media_classes(&mut self, p: u64) -> Vec<i32> {
-            // SAFETY: the live player and its tree; the world is held
-            unsafe {
-                let t = WorldRead::begin();
-                let Some(tree) = PlayerView::of(&t, p).and_then(|v| v.tech_tree()) else { return Vec::new() };
+            crate::units::host_fwd::with_world_read(|t| {
+                let Some(tree) = crate::units::host_fwd::player_view(t, p).and_then(|v| v.tech_tree()) else {
+                    return Vec::new();
+                };
                 let mut ids = Vec::new();
                 for e in 0..tree.epochs() {
                     tree.epoch_node_ids(e, &mut ids);
                 }
                 ids.iter()
                     .filter_map(|&id| tree.node(id as i64))
-                    .filter(|n| {
-                        crate::world::unit_fields::bool_byte(std::ptr::addr_of!((*n.fields().ptr()).mIsUnitMediaLoaded))
-                            != 0
-                    })
-                    .filter_map(|n| n.data().map(|d| (*d.ptr()).mUnitClass))
+                    .filter(|n| n.fields().get().mIsUnitMediaLoaded)
+                    .filter_map(|n| n.data().map(|d| d.get().mUnitClass))
                     .collect()
-            }
+            })
         }
         fn epoch_range(&mut self, p: u64) -> (i32, i32) {
-            // SAFETY: as above
-            unsafe {
-                let t = WorldRead::begin();
-                PlayerView::of(&t, p).and_then(|v| v.tech_tree()).map_or((0, 0), |tree| {
-                    let f = tree.fields().ptr();
-                    ((*f).mStartEpoch, (*f).mEndEpoch)
+            crate::units::host_fwd::with_world_read(|t| {
+                crate::units::host_fwd::player_view(t, p).and_then(|v| v.tech_tree()).map_or((0, 0), |tree| {
+                    let f = tree.fields().get();
+                    (f.mStartEpoch, f.mEndEpoch)
                 })
-            }
+            })
         }
         fn reset_tech_tree(&mut self, p: u64) {
             use crate::units::player_body::{run, EE_UNITS_PLAYER_DO_RESET_TECH_TREE};

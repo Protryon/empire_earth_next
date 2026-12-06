@@ -431,11 +431,7 @@ pub mod game {
 
     /// Runs `f` on a live `PlayerView`.
     fn with_player<R>(player: HostRef, f: impl FnOnce(crate::world::view::PlayerView<'_>) -> R) -> Option<R> {
-        read_world_view(|t| {
-            // SAFETY: the player is live while the world is held
-            let p = unsafe { crate::world::view::PlayerView::of(t, player.0 as u64) }?;
-            Some(f(p))
-        })
+        read_world_view(|t| crate::units::host_fwd::player_view(t, player.0 as u64).map(f))
     }
 
     /// Wraps a handle integer as a [`HostRef`].
@@ -479,8 +475,7 @@ pub mod game {
 
     /// `ee_units_cu_body(what, ComplexOf(unit), a, b, 0)` (units round 19: were EEGroup.cpp's shims)
     fn cu_body(what: i32, unit: u32, a: i64, b: i64) {
-        // SAFETY: a registered unit is live (the units a body names are alive for its call)
-        unsafe { crate::units::cu_body::game::ee_units_cu_body(what, by_id(unit), a, b, 0) };
+        crate::units::cu_body::game::run_body(what, by_id(unit) as u64, (a, b, 0));
     }
 
     fn view_of<R>(id: u32, f: impl FnOnce(&crate::world::UnitView) -> R) -> Option<R> {
@@ -705,18 +700,7 @@ pub mod game {
         #[allow(clippy::unnecessary_cast)]
         fn can_produce(&mut self, player: HostRef, technology: i32) -> bool {
             // CanProduce(technology, 0x20, 1, true, 3, NULL): the player's kind's body (player_kind.rs)
-            // SAFETY: a body runs inside the C++ call that holds the world; its players are live
-            unsafe {
-                crate::units::player_kind::ee_units_player_can_produce(
-                    player.0,
-                    technology as i32,
-                    0x20,
-                    1,
-                    true,
-                    3,
-                    std::ptr::null_mut(),
-                )
-            }
+            crate::units::player_kind::can_produce(player.0 as usize as u64, (technology as i32, 0x20, 1), true, 3, 0)
         }
         fn can_place_on_tile(&mut self, player: HostRef, unit_type: i64, x: i64, y: i64) -> bool {
             // EECanPlaceOnTile(player, type, x, y, false, true) (uu_ffi.rs)
@@ -919,15 +903,11 @@ pub mod game {
             cu_body(crate::units::cu_misc::EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE, unit, queue as u32 as i64, 0)
         }
         fn unit_clear_all_goal_queues(&mut self, unit: u32) {
-            // SAFETY: a registered unit is live
-            unsafe {
-                crate::units::cu_small::game::ee_units_cu_small(
-                    crate::units::cu_small::EE_UNITS_CU_S_DO_CLEAR_ALL_GOAL_QUEUES,
-                    by_id(unit),
-                    std::ptr::null_mut(),
-                    0,
-                )
-            };
+            crate::units::cu_small::game::run_small(
+                crate::units::cu_small::EE_UNITS_CU_S_DO_CLEAR_ALL_GOAL_QUEUES,
+                by_id(unit) as u64,
+                (0, 0),
+            );
         }
         fn unit_queue_goal(&mut self, unit: u32, goal: GoalHandle, queue: i64) {
             // SAFETY: the unit takes the goal the host created
@@ -977,12 +957,7 @@ pub mod game {
             view_of(unit, |u| u.class().map_or(0, |c| c.unit_class().fields.mAirTrafficType as i64)).unwrap_or(0)
         }
         fn unit_queue_clear(&mut self, unit: u32, queue: i64) {
-            if let Some(q) =
-                crate::units::goals::unit_queues(crate::units::goal_spec::resolve(unit)).get(queue as usize)
-            {
-                // SAFETY: the unit's live queue
-                unsafe { crate::units::goals::EeUnitsGoalQueue::clear(*q, &mut crate::units::goals::Goals) };
-            }
+            crate::units::goals::clear_queue(crate::units::goal_spec::resolve(unit), queue as usize);
         }
         fn unit_clear_air_traffic(&mut self, unit: u32) {
             uh::UhHost::uh(&mut UhGame, uh::EE_UNITS_UH_CLEAR_AIR_TRAFFIC, u64::from(unit), 0, 0, 0, &mut [0.0; 4]);
@@ -1092,21 +1067,12 @@ pub mod game {
                 .unwrap_or((0, 0, false))
         }
         fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool) {
-            // SAFETY: a registered unit is live
-            unsafe {
-                crate::units::cu_more::game::ee_units_cu_more(
-                    crate::units::cu_more::EE_UNITS_CUM_DO_QUEUE_RESEARCH,
-                    by_id(unit),
-                    i64::from(technology),
-                    i64::from(front),
-                    0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                )
-            };
+            crate::units::cu_more::game::run_more(
+                crate::units::cu_more::EE_UNITS_CUM_DO_QUEUE_RESEARCH,
+                by_id(unit) as u64,
+                (i64::from(technology), i64::from(front), 0),
+                &mut [0.0; 4],
+            );
         }
         fn player_hack_class(&mut self, player: HostRef) -> i32 {
             with_player(player, |p| p.player().fields.mHackUnitClass as i32).unwrap_or(0)

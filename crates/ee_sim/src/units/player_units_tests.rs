@@ -485,7 +485,7 @@ fn the_share_bonus_entry_changes_every_present_player() {
     unsafe { ee_units_player_share_bonus(players.as_ptr(), 3, true, 0.25, 0.5, 100) };
     assert_eq!((a.fields.mShareBonus, b.fields.mShareBonus), (1, 0));
     // SAFETY: a's state is live
-    assert_eq!(unsafe { ee_units_wonders_count(&*a.wonders, 4) }, 1);
+    assert_eq!(ee_units_wonders_count(&a.wonders, 4), 1);
 }
 
 #[test]

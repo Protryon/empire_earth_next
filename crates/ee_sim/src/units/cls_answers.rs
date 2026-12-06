@@ -152,16 +152,6 @@ pub unsafe fn ee_units_cls_num_goal_queues(c: *const EeUnitsUnitClassFields) -> 
 
 /// # Safety
 /// The pointer arguments are live (the caller's contract).
-pub unsafe fn ee_units_cls_passable_flags(
-    c: *const EeUnitsUnitClassFields,
-    stats: *const EeUnitsUnitClassUpgradeFields,
-) -> i32 {
-    // SAFETY: live class record; stats live or null
-    unsafe { passable_flags(&*c, stats.as_ref()) }
-}
-
-/// # Safety
-/// The pointer arguments are live (the caller's contract).
 pub unsafe fn ee_units_cls_can_move_on_terrain(
     c: *const EeUnitsUnitClassFields,
     stats: *const EeUnitsUnitClassUpgradeFields,

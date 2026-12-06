@@ -3,8 +3,6 @@
 
 #![cfg(not(test))]
 
-use std::ffi::c_void;
-
 use crate::units::citizen::{self, CzHost, CzTile, EeUnitsCzUnit};
 
 use crate::units::{unit_geom, uu_direct};
@@ -96,9 +94,7 @@ impl CzHost for Game {
     }
     fn can_gather(&mut self, u: u64, target: u64, x: i32, y: i32) -> bool {
         // `((EEComplexUnit*)u)->CanGather(target, x, y, false, false)` (eu_body.rs)
-        let (u, target) = (u as usize as *mut c_void, target as usize as *mut c_void);
-        // SAFETY: two live units
-        unsafe { crate::units::eu_body::game::ee_units_eu_can_gather(u, target, x as i64, y as i64, 0, 0) != 0 }
+        crate::units::eu_body::game::run_can_gather((u, target), (x as i64, y as i64), (false, false))
     }
     fn can_get_to_unit(&mut self, a: u64, b: u64) -> bool {
         // SAFETY: two live units
@@ -166,11 +162,10 @@ impl CzHost for Game {
             .expect("live units")
     }
     fn player_units(&mut self, player: u64) -> Vec<u64> {
-        // SAFETY: as above; the player handle is a live player
-        unsafe {
-            let t = crate::world::WorldRead::begin();
-            crate::world::PlayerView::of(&t, player).map_or_else(Vec::new, |p| p.units().map(|u| u.handle()).collect())
-        }
+        crate::units::host_fwd::with_world_read(|t| {
+            crate::units::host_fwd::player_view(t, player)
+                .map_or_else(Vec::new, |p| p.units().map(|u| u.handle()).collect())
+        })
     }
 }
 

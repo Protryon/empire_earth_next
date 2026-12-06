@@ -202,8 +202,7 @@ fn done(_: i64) -> i64 {
 /// `SetHitPoints(value)` of the unit `unit`.
 fn set_hit_points(unit: u64, value: i64) -> i64 {
     let w = crate::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS;
-    // SAFETY: the member's call on the live unit
-    unsafe { crate::units::eu_body::game::ee_units_eu_body(w, unit as usize as *mut c_void, value, 0, 0) };
+    crate::units::eu_body::game::run_eu(w, unit, (value, 0, 0));
     0
 }
 

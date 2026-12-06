@@ -143,11 +143,8 @@ impl AheadWorld for Ahead {
 }
 
 /// `EEGetRandomPointAhead(unit, outPoint)` (EEWheel.cpp's forwarder) -> found.
-///
-/// # Safety
-/// `unit` a live complex unit, `out` two floats.
 #[cfg(not(test))]
-pub unsafe fn ee_units_random_point_ahead(unit: u64, out: *mut [f32; 2]) -> bool {
+pub fn ee_units_random_point_ahead(unit: u64, out: &mut [f32; 2]) -> bool {
     let (goal, position, tile) = crate::units::unit_geom::with_unit(unit, |u| {
         let goal = u.goal_handle();
         let (x, y) = u.tile_xy();
@@ -160,8 +157,7 @@ pub unsafe fn ee_units_random_point_ahead(unit: u64, out: *mut [f32; 2]) -> bool
         [io.f[0], io.f[1], io.f[2]]
     });
     let (found, p) = point_ahead(&mut Ahead, location, if goal != 0 { position } else { [0.0; 3] }, tile);
-    // SAFETY: the caller's contract
-    unsafe { *out = p };
+    *out = p;
     found
 }
 

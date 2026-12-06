@@ -24,14 +24,12 @@ fn can_take(resource_type: u64, kind: i64) -> i64 {
 }
 
 fn cu_body(what: i32, unit: u64, a: i64, b: i64, c: i64) -> i64 {
-    // SAFETY: the member's call on the live unit
-    unsafe { crate::units::cu_body::game::ee_units_cu_body(what, p(unit), a, b, c) }
+    crate::units::cu_body::game::run_body(what, unit, (a, b, c))
 }
 
 fn set_hit_points(unit: u64, value: i64) {
     let w = crate::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS;
-    // SAFETY: the member's call on the live unit
-    unsafe { crate::units::eu_body::game::ee_units_eu_body(w, p(unit), value, 0, 0) };
+    crate::units::eu_body::game::run_eu(w, unit, (value, 0, 0));
 }
 
 /// The doppelganger `a`'s record statements (units round 15: `EeUnitsDopFields`) and its unit's record reads.

@@ -52,8 +52,6 @@ pub const EE_UNITS_AG_POWER: i32 = 97;
 /// tech node `a`'s `Contains(unit b's class's mUnitType)`
 pub const EE_UNITS_AG_NODE_HAS_TYPE: i32 = 99;
 
-use crate::combat::cg_query::rust_calls::ee_units_eu_nearest_footprint_tile;
-
 /// The game's world for the active group bodies.
 pub struct AgGame;
 
@@ -67,8 +65,7 @@ impl AgGame {
         if let Some(v) = crate::units::dm_group_view::ag_plain(op, a, b, c) {
             return v;
         }
-        // SAFETY: the bodies hand over live objects (grp_fwd_view.rs: the members' Rust bodies)
-        unsafe { crate::units::grp_fwd_view::ag_fwd(op, a, c, d) }.unwrap_or(0)
+        crate::units::grp_fwd_view::ag_fwd(op, a, c, d).unwrap_or(0)
     }
 }
 
@@ -241,21 +238,9 @@ impl AgHost for AgGame {
     fn can_take(&mut self, storage: u64, u: u64, resource_type: u32) -> bool {
         self.op(EE_UNITS_AG_CAN_TAKE, storage, u, resource_type as i64, 0) != 0
     }
-    // (`c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there)
-    #[allow(clippy::unnecessary_cast)]
-    fn nearest_footprint(&mut self, u: u64, target: u64, x: i32, y: i32) -> (i32, i32) {
-        // `u->GetNearestFootprintTile(target, &x, &y)` (eu_body.rs; the outs start as the caller's values)
-        let (mut x, mut y) = (x as i32, y as i32);
-        // SAFETY: two live units of the body's world; the outs are locals
-        unsafe {
-            ee_units_eu_nearest_footprint_tile(
-                u as usize as *mut c_void,
-                target as usize as *mut c_void,
-                &mut x,
-                &mut y,
-            )
-        };
-        (x as i32, y as i32)
+    fn nearest_footprint(&mut self, u: u64, target: u64, _x: i32, _y: i32) -> (i32, i32) {
+        // `u->GetNearestFootprintTile(target, &x, &y)` (eu_body.rs)
+        crate::units::eu_body::game::run_nearest_footprint_tile(u, target)
     }
     fn has_tile(&mut self, x: i32, y: i32) -> bool {
         crate::world::game_hooks::with_world(|w| w.map().is_some_and(|m| m.tile(i64::from(x), i64::from(y)).is_some()))

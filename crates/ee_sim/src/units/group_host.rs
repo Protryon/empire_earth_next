@@ -234,8 +234,7 @@ fn with_lists<R>(player: u64, f: impl FnOnce(&mut EeUnitsPlayerGroups) -> R) -> 
 
 /// Runs `f` on a live `PlayerView` for `player`.
 fn with_player<R>(player: u64, f: impl FnOnce(crate::world::PlayerView<'_>) -> R) -> Option<R> {
-    // SAFETY: live player on the simulation thread
-    read(|t| unsafe { crate::world::PlayerView::of(t, player) }.map(f))
+    read(|t| crate::units::host_fwd::player_view(t, player).map(f))
 }
 
 /// Runs `f` on a live formation's fields record.
@@ -394,16 +393,11 @@ impl GroupHost for GameGroups {
         crate::units::waypoints::ee_units_waypoints_group_path_goals(unit, points);
     }
     fn clear_build_targets(&mut self, unit: u64) {
-        // SAFETY: a live complex unit
-        unsafe {
-            crate::units::cu_body::game::ee_units_cu_body(
-                crate::units::cu_world::EE_UNITS_CU_DO_CLEAR_BUILD_TARGETS,
-                unit as usize as *mut c_void,
-                0,
-                0,
-                0,
-            )
-        };
+        crate::units::cu_body::game::run_body(
+            crate::units::cu_world::EE_UNITS_CU_DO_CLEAR_BUILD_TARGETS,
+            unit,
+            (0, 0, 0),
+        );
     }
     fn time(&mut self) -> i32 {
         // `(long)TMGetTime()`
@@ -514,28 +508,14 @@ impl crate::units::selection::SelectionHost for GameGroups {
         // `gDoppelgangerManager.HasDoppelganger(unit's tile, unit, player's id)` (dm_body.rs)
         let tile = read_unit(unit, |u| u.rts.mTile as u64).unwrap_or(0);
         let id = self.player_id(player);
-        // SAFETY: the unit's live tile
-        unsafe {
-            crate::units::dm_body::game::ee_units_dm_body(
-                crate::units::dm_body::EE_UNITS_DM_DO_HAS_OF_PLAYER,
-                tile as usize as *mut c_void,
-                unit as i64,
-                id,
-                0,
-            ) != 0
-        }
+        crate::units::dm_body::game::run_dm(
+            crate::units::dm_body::EE_UNITS_DM_DO_HAS_OF_PLAYER,
+            tile,
+            (unit as i64, id, 0),
+        ) != 0
     }
     fn executing_local_selection(&mut self) -> bool {
-        read(|t| {
-            WorldView::global(t).is_some_and(|w| {
-                // SAFETY: live world fields record while `WorldRead` token lives
-                unsafe {
-                    crate::world::unit_fields::bool_byte(std::ptr::addr_of!(
-                        (*w.fields().ptr()).mExecutingLocalSelection
-                    )) != 0
-                }
-            })
-        })
+        read(|t| WorldView::global(t).is_some_and(|w| w.fields().get().mExecutingLocalSelection))
     }
     fn play_sound(&mut self, player: u64, unit: u64, which: u32) {
         self.op(EE_UNITS_GROUP_OP_PLAY_SOUND, player, unit, which as i64, 0);
@@ -608,16 +588,11 @@ impl crate::units::selection::UpgradesHost for GameGroups {
         self.op(EE_UNITS_GROUP_OP_SET_FLIGHT_TIME, complex, 0, value as i64, 0);
     }
     fn make_area_effects(&mut self, complex: u64) {
-        // SAFETY: a live complex unit
-        unsafe {
-            crate::units::cu_body::game::ee_units_cu_body(
-                crate::units::cu_world::EE_UNITS_CU_DO_MAKE_AREA_EFFECTS,
-                complex as usize as *mut c_void,
-                0,
-                0,
-                0,
-            )
-        };
+        crate::units::cu_body::game::run_body(
+            crate::units::cu_world::EE_UNITS_CU_DO_MAKE_AREA_EFFECTS,
+            complex,
+            (0, 0, 0),
+        );
     }
     fn add_civilization_upgrades(&mut self, player: u64) {
         self.op(EE_UNITS_GROUP_OP_CIVILIZATION_UPGRADES, player, 0, 0, 0);
@@ -903,10 +878,7 @@ pub unsafe fn ee_units_group_flags(g: *mut EeUnitsGroup, out: *mut [u8; 17]) {
 }
 
 /// `Load(major, minor, file)` / `Save(major, minor, file)` (`save`) over the player save's file primitive `f`.
-///
-/// # Safety
-/// As [`ee_units_group_reference`]; `file` the primitive's open file.
-pub unsafe fn ee_units_group_file(g: *mut EeUnitsGroup, save: bool, file: *mut c_void, f: EeUnitsPlayerSaveFn) -> i32 {
+pub fn ee_units_group_file(g: *mut EeUnitsGroup, save: bool, file: *mut c_void, f: EeUnitsPlayerSaveFn) -> i32 {
     let mut s = SaveFile { file, f };
     if save {
         go::save(&mut GameGroups, g, &mut s)
@@ -916,10 +888,7 @@ pub unsafe fn ee_units_group_file(g: *mut EeUnitsGroup, save: bool, file: *mut c
 }
 
 /// `SetGoal(goal, queued)`.
-///
-/// # Safety
-/// `g` a live active group, `goal` a live goal.
-pub unsafe fn ee_units_group_set_goal(g: *mut EeUnitsGroup, goal: *mut c_void, queued: bool) {
+pub fn ee_units_group_set_goal(g: *mut EeUnitsGroup, goal: *mut c_void, queued: bool) {
     go::set_goal(&mut GameGroups, g, goal as u64, queued)
 }
 

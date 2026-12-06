@@ -500,6 +500,16 @@ pub mod game {
     use crate::units::eu_hit::game::Game;
     use std::os::raw::c_void;
 
+    /// Safe internal entry for `EE_UNITS_EU_DO_*` bodies on `unit`.
+    pub(crate) fn run_eu(action: i32, unit: u64, args: (i64, i64, i64)) -> i64 {
+        run(&mut Game, action, unit, args.0, args.1, args.2)
+    }
+
+    /// Safe internal entry for `EEUnit::CanGather`.
+    pub(crate) fn run_can_gather(units: (u64, u64), tile: (i64, i64), flags: (bool, bool)) -> bool {
+        can_gather(&mut Game, units.0, units.1, tile.0, tile.1, flags.0, flags.1)
+    }
+
     /// `EEUnit`'s body `what` (`EE_UNITS_EU_DO_*`) on `unit`.
     ///
     /// # Safety
@@ -521,6 +531,12 @@ pub mod game {
         ignore: u8,
     ) -> u8 {
         u8::from(can_gather(&mut Game, unit as usize as u64, other as usize as u64, x, y, visible != 0, ignore != 0))
+    }
+
+    /// Safe internal entry for `ee_units_eu_nearest_footprint_tile`.
+    pub(crate) fn run_nearest_footprint_tile(unit: u64, other: u64) -> (i32, i32) {
+        let (_, x, y) = nearest_footprint_tile(&mut Game, unit, other);
+        (x as i32, y as i32)
     }
 
     /// `EEUnit::GetNearestFootprintTile(other, out_x, out_y)` on `unit`: the squared distance, the tile written.

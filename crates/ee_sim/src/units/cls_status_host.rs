@@ -7,7 +7,7 @@
 use crate::units::cls_host::{ClsGame, EeUnitsClsIo};
 use crate::units::cls_status::{self as st, Clock, StatusHost};
 use crate::units::step::{store_step_camouflage, store_step_power, EeUnitsCamoEvent, EeUnitsPowerIn, EeUnitsPowerOut};
-use crate::units::uu::{EeUnitsUuUnit, UuHost};
+use crate::units::uu::UuHost;
 use crate::units::uu_host::Game;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 
@@ -44,8 +44,29 @@ impl ClsGame {
 }
 
 impl StatusHost for ClsGame {
-    fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
-        self.0.unit(obj)
+    fn cx(&mut self, obj: u64) -> crate::world::unit_fields::EeUnitsComplexUnitFields {
+        crate::units::rec::with_unit(obj, |u| u.complex).unwrap_or_default()
+    }
+    fn edit_cx(&mut self, obj: u64, f: &mut dyn FnMut(&mut crate::world::unit_fields::EeUnitsComplexUnitFields)) {
+        crate::units::rec::with_unit_mut(obj, |u| f(&mut u.complex));
+    }
+    fn unit_meta(&mut self, obj: u64) -> st::UnitMeta {
+        crate::world::game_hooks::with_world(|w| {
+            let u = w.units().get_by_handle(obj)?;
+            let player = u.rts.mPlayer as u64;
+            let player_id =
+                w.player_id_of_addr(player as usize).and_then(|id| w.player(id)).map_or(0, |p| p.raw_id() as i32);
+            let cls = w.unit_classes().by_handle(u.unit.mUnitClass as u64);
+            Some(st::UnitMeta {
+                id: u.rts.mUnitID as u32,
+                hit_points: u.unit.mHitPoints,
+                unit_type: cls.map_or(0, |c| c.fields.mUnitType as u64),
+                is_projectile: cls.is_some_and(|c| c.fields.mIsProjectile),
+                player,
+                player_id,
+            })
+        })
+        .unwrap_or_default()
     }
     fn stats(&mut self, unit: u64) -> EeUnitsUnitClassUpgradeFields {
         crate::units::goal_obj::with_world_read(|t| {

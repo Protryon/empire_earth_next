@@ -76,13 +76,10 @@ pub(crate) fn release_unit_ref(unit: u64) {
     if remaining.is_none_or(|n| n > 0) {
         return;
     }
-    // SAFETY: `unit` was found in `Units` and reached 0 holders.
-    unsafe {
-        if complex {
-            crate::units::cu_small::game::ee_units_cu_small(EE_UNITS_CU_S_DO_LAST_DEREFERENCE, p(unit), null_mut(), 0);
-        } else {
-            crate::units::eu_more::game::ee_units_eu_more(EE_UNITS_EUM_DO_LAST_DEREFERENCE, p(unit), null_mut(), 0, 0);
-        }
+    if complex {
+        crate::units::cu_small::game::run_small(EE_UNITS_CU_S_DO_LAST_DEREFERENCE, unit, (0, 0));
+    } else {
+        crate::units::eu_more::game::run_eu_more(EE_UNITS_EUM_DO_LAST_DEREFERENCE, unit, (0, 0, 0));
     }
 }
 
@@ -156,10 +153,7 @@ fn sight_here(unit: u64, on: bool) -> i64 {
 }
 
 /// The virtual `IsFoundation()` (an `EEUnit`'s is false).
-///
-/// # Safety
-/// A live unit.
-pub(crate) unsafe fn is_foundation(unit: u64) -> i64 {
+pub(crate) fn is_foundation(unit: u64) -> i64 {
     i64::from(
         with_unit(unit, |u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation)
             .unwrap_or(false),
@@ -219,11 +213,19 @@ pub(crate) unsafe fn class_test(row: usize, class: u64) -> i64 {
     i64::from(v != 0)
 }
 
+/// `IsLandBuilding()` of the class `class` (pure table lookup via `EE_UNIT_CLASS_BODIES`).
+pub(crate) fn is_land_building_class(class: u64) -> bool {
+    use crate::units::cls_dispatch::EE_UNIT_CLASS_BODIES;
+    crate::world::game_hooks::with_world(|w| {
+        let cat = w.unit_classes().by_handle(class)?.fields.mCategory as usize;
+        let body = if cat < 256 { EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_IS_LAND_BUILDING][cat] } else { 0 };
+        Some(body == 1 || body == 3)
+    })
+    .unwrap_or(false)
+}
+
 /// `IsAircraft()` of the class `class`
-///
-/// # Safety
-/// A live unit class.
-pub(crate) unsafe fn is_aircraft(class: u64) -> i64 {
+pub(crate) fn is_aircraft(class: u64) -> i64 {
     use crate::unit_ids::EEUnitCategory::{kUnitCategoryNavalBuilding, kUnitCategorySpaceBuilding};
     let Some((air_type, category)) = crate::world::game_hooks::with_world(|w| {
         w.unit_classes().by_handle(class).map(|c| (c.fields.mAirTrafficType, c.fields.mCategory))
@@ -233,8 +235,7 @@ pub(crate) unsafe fn is_aircraft(class: u64) -> i64 {
     if air_type == 0 || category == kUnitCategoryNavalBuilding as u32 || category == kUnitCategorySpaceBuilding as u32 {
         return 0;
     }
-    // SAFETY: the caller's contract
-    i64::from(unsafe { class_test(EE_UNITS_BODY_IS_LAND_BUILDING, class) } == 0)
+    i64::from(!is_land_building_class(class))
 }
 
 /// The player's objects record (`mLists`, the groups, the viewed units)
@@ -243,28 +244,19 @@ fn objects(player: u64) -> *mut crate::units::player_objects::EeUnitsPlayerObjec
 }
 
 /// `EEGetAttackFrameSet(unit)` over the records (cu_wheel.rs)
-///
-/// # Safety
-/// A live complex unit with stats and a class.
-pub(crate) unsafe fn attack_frame_set(unit: u64) -> i32 {
-    let Some((stats_ptr, is_special, is_firing_high)) =
-        with_unit(unit, |u| (u.unit.mStats as u64, u.complex.mIsSpecialAttack, u.complex.mIsFiringHigh))
-    else {
-        return 0;
-    };
-    // SAFETY: the caller's contract
-    unsafe {
-        let stats = at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeFields>(
-            stats_ptr,
-            std::mem::offset_of!(crate::world::UnitClassUpgrade, fields),
-        );
+pub(crate) fn attack_frame_set(unit: u64) -> i32 {
+    crate::units::host_fwd::with_world_read(|t| {
+        let Some(u) = crate::units::rec::unit_view(t, unit) else { return 0 };
+        let Some(class) = u.class() else { return 0 };
+        let Some(stats) = u.stats() else { return 0 };
+        let cx = u.complex_fields();
         crate::units::cu_wheel::ee_units_cu_attack_frame_set(
-            is_special,
-            (*class_fields(unit)).mUnitType as u32,
-            (*stats).mCanFireOverWalls,
-            is_firing_high,
+            cx.mIsSpecialAttack,
+            class.unit_type() as u32,
+            stats.upgrade().fields.mCanFireOverWalls,
+            cx.mIsFiringHigh,
         )
-    }
+    })
 }
 
 /// `gWorld.mEffectManager->CreateUnitEffect(unit, effect, NULL, keeps_unit, 0, 0)` (world effects.rs: the game's

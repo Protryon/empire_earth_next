@@ -362,6 +362,11 @@ pub mod game {
         }
     }
 
+    /// Safe internal entry for `EEUnit::TakeHit`.
+    pub(crate) fn run_take_hit(units: (u64, u64), damage: i64, player: u32, mode: i64) {
+        take_hit(&mut Game, units.0, units.1, damage, i64::from(player), mode);
+    }
+
     /// `EEUnit::TakeHit(attacker, damage, player, mode)` on `unit`.
     ///
     /// # Safety

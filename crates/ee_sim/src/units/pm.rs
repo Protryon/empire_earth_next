@@ -1600,11 +1600,8 @@ pub unsafe fn ee_units_pm_step0(kind: i32, obj: *mut std::ffi::c_void) {
 }
 
 /// The kind's `ComputeRoll(unit, value)` (the airplane classes' death roll).
-///
-/// # Safety
-/// As [`ee_units_pm_step`].
 #[cfg(not(test))]
-pub unsafe fn ee_units_pm_compute_roll(kind: i32, obj: *mut std::ffi::c_void, value: f32) -> f32 {
+pub fn ee_units_pm_compute_roll(kind: i32, obj: *mut std::ffi::c_void, value: f32) -> f32 {
     let Some(k) = Kind::from_index(kind) else { return 0.0 };
     with_game_host(|h| {
         let unit = h.view(obj as u64);

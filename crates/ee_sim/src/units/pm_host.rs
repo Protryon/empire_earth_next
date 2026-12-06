@@ -11,19 +11,16 @@ use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeOrientation, GeTransformation
 
 use crate::app::capture_record;
 use crate::units::cls_dispatch::{EE_UNITS_BODY_FLIES_OVER, EE_UNITS_BODY_IS_LAND_BUILDING};
-use crate::units::cu_body::game::ee_units_cu_body as cu_body;
 use crate::units::cu_body::{EE_UNITS_CU_DO_SET_ANIMATION, EE_UNITS_CU_DO_START_ACTION};
 use crate::units::cu_misc::EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE;
-use crate::units::cu_more::game::ee_units_cu_more as cu_more;
 use crate::units::cu_more::EE_UNITS_CUM_DO_PLACE_ON_GROUND;
 use crate::units::cu_world::EE_UNITS_CU_DO_SET_BLOCKING_UNIT;
-use crate::units::eu_hit::game::ee_units_eu_take_hit as take_hit;
+use crate::units::eu_hit::game::run_take_hit;
 use crate::units::pm::{EeUnitsPmClass, EeUnitsPmStats, EeUnitsPmTick, EeUnitsPmTile, EeUnitsPmUnit, PmHost};
 use crate::units::pm_flight::{self, FlightHost};
 use crate::units::pm_note;
 use crate::units::u12a_small::game::ee_units_cu_tiny as cu_tiny;
 use crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_LOCATION_XY;
-use crate::units::uck_dispatch::game::ee_units_uck_dispatch as uck_dispatch;
 use crate::units::uck_kinds::game::ee_units_uck_call as uck_call;
 use crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
 use crate::units::unit_calls::game::ee_units_unit_call as unit_call;
@@ -174,10 +171,22 @@ fn cu_tiny_call(action: i32, obj: u64, m: Option<&[f32; 16]>, v: [f32; 3]) {
     unsafe { cu_tiny(action, vp(obj), ptr, 1, 0, v[0], v[1], v[2]) };
 }
 
-/// A class boolean dispatch (`EE_UNITS_BODY_*`).
+/// A class boolean dispatch (`EE_UNITS_BODY_FLIES_OVER` or `EE_UNITS_BODY_IS_LAND_BUILDING`).
 fn class_flag(row: usize, class: u64) -> bool {
-    // SAFETY: the live unit's class
-    unsafe { uck_dispatch(row, vp(class), null(), 0, 0, 0, null_f()) != 0 }
+    if row == EE_UNITS_BODY_IS_LAND_BUILDING {
+        return crate::units::cu_fwd_view::is_land_building_class(class);
+    }
+    crate::world::game_hooks::with_world(|w| {
+        let c = w.unit_classes().by_handle(class)?;
+        let cat = c.fields.mCategory as usize;
+        let chosen = if cat < 256 { crate::units::cls_dispatch::EE_UNIT_CLASS_BODIES[row][cat] } else { 0 };
+        Some(match chosen {
+            1 => true,
+            2 => (c.fields.mDomains & 1) != 0,
+            _ => false,
+        })
+    })
+    .unwrap_or(false)
 }
 
 /// `HasSwimAnimation()`: the unit can move on terrain kind 1 and its model has more than one frame of animation 2.
@@ -233,10 +242,6 @@ fn null() -> *mut std::ffi::c_void {
     std::ptr::null_mut()
 }
 
-fn null_f() -> *mut f32 {
-    std::ptr::null_mut()
-}
-
 /// The unit's `mUnitClass` (0: none).
 fn class_of(obj: u64) -> u64 {
     with_unit(obj, |u| u.class().map_or(0, |c| c.handle()))
@@ -249,8 +254,7 @@ fn player_of(obj: u64) -> u64 {
 
 /// A complex unit's body (`ee_units_cu_body`).
 fn cu_do(what: i32, obj: u64, a: i64, b: i64, c: i64) {
-    // SAFETY: the live complex unit the physics hands in
-    unsafe { cu_body(what, vp(obj), a, b, c) };
+    crate::units::cu_body::game::run_body(what, obj, (a, b, c));
 }
 
 /// `gPhysics->GetRandom()`: the physics stream's draw (its `URandom` member).
@@ -549,8 +553,12 @@ impl PmHost for Game {
         is_swimming(obj)
     }
     fn place_on_ground(&mut self, obj: u64, p: Ge3DPoint) {
-        // SAFETY: the live complex unit
-        unsafe { cu_more(EE_UNITS_CUM_DO_PLACE_ON_GROUND, vp(obj), 0, 0, 0, p.x, p.y, p.z, null_f(), null_f()) };
+        crate::units::cu_more::game::run_more(
+            EE_UNITS_CUM_DO_PLACE_ON_GROUND,
+            obj,
+            (0, 0, 0),
+            &mut [p.x, p.y, p.z, 0.0],
+        );
     }
     fn height_at(&mut self, obj: u64, p: Ge3DPoint) -> f32 {
         crate::units::ucn_noted::ee_units_ucn_height_at(class_of(obj), obj, p.x, p.y, p.z)
@@ -613,8 +621,7 @@ impl PmHost for Game {
         );
         if hit {
             let player = with_unit(obj, |u| u.player().map_or(0, |p| p.id()));
-            // SAFETY: the live units
-            unsafe { take_hit(vp(other), vp(obj), amount as i64, player, 1) };
+            run_take_hit((other, obj), amount as i64, player, 1);
         }
     }
     fn contact_first(&mut self, obj: u64) -> u64 {
@@ -898,9 +905,8 @@ impl FlightHost for Game {
         p
     }
     fn set_velocity(&mut self, obj: u64, v: f32) {
-        let u = Game.view(obj);
-        // SAFETY: the live unit's records
-        unsafe { crate::units::cu_inline::ee_units_cu_set_velocity(u.unit, u.cx, v) }
+        let bc = with_unit(obj, |u| u.stats().map_or(0.0, |s| s.upgrade().fields.mBC));
+        crate::units::rec::with_unit_mut(obj, |u| crate::units::cu_inline::set_velocity(&mut u.complex, bc, v));
     }
     fn update_tile(&mut self, obj: u64, m: &[f32; 16]) {
         update_tile(obj, m)

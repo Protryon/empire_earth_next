@@ -288,12 +288,7 @@ impl HiddenHost for ViewHidden<'_> {
         self.unit(unit).map_or(0, |u| u.hidden_flags())
     }
     fn set_flags(&mut self, unit: u64, flags: u8) {
-        if let Some(u) = self.unit(unit) {
-            let at = u.fields().ptr() as *mut crate::world::unit_fields::EeUnitsUnitFields;
-            // SAFETY: a live unit's own record member, written on the thread that holds the world (the caller's
-            // token): the original's write of `mHiddenFlags`
-            unsafe { std::ptr::addr_of_mut!((*at).mHiddenFlags).write(flags) };
-        }
+        crate::units::rec::with_unit_mut(unit, |u| u.unit.mHiddenFlags = flags);
     }
 }
 

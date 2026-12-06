@@ -373,8 +373,8 @@ pub unsafe fn ee_units_order_log(player: u64, group: u64, ty: u8, record: *const
         return;
     }
     let line = crate::units::goal_obj::with_world_read(|t| {
-        // SAFETY: the contract
-        let p = unsafe { PlayerView::of(t, player) }?;
+        let w = crate::world::WorldView::global(t)?;
+        let p = (0..w.num_players() as usize).find_map(|i| w.player(i).filter(|p| p.handle() == player))?;
         if !crate::units::uu_direct::with_game(|g| g.is_human(player)) {
             return None;
         }

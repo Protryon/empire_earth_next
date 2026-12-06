@@ -4,28 +4,6 @@
 
 use crate::world::unit_fields::{EeCxxComplexUnit, EeUnitsComplexUnitFields, EeUnitsUnitFields};
 
-/// The complex record of a complex unit (its address plus the layout's record offset).
-fn complex_of(unit: *mut EeCxxComplexUnit, at: u64) -> *mut EeUnitsComplexUnitFields {
-    (unit as usize + at as usize) as *mut EeUnitsComplexUnitFields
-}
-
-/// The last unit up the chain of carriers from `unit` (each one's `mPreviousPart`), or `unit` when nothing carries
-/// it. `at`: the complex record's offset in a unit.
-///
-/// # Safety
-/// `unit` and every unit of its chain are live complex units.
-pub unsafe fn outermost_carrier(unit: *mut EeCxxComplexUnit, at: u64) -> *mut EeCxxComplexUnit {
-    let mut result = unit;
-    // SAFETY: the caller's contract
-    let mut carrier = unsafe { (*complex_of(unit, at)).mPreviousPart };
-    while !carrier.is_null() {
-        result = carrier;
-        // SAFETY: a live unit of the chain
-        carrier = unsafe { (*complex_of(carrier, at)).mPreviousPart };
-    }
-    result
-}
-
 /// `SetVelocity(value)`: the velocity (written only when it changes) and `mF21C`, at least the stats' `mBC`
 /// (the original's `max(value, mBC)`: `value` unless `mBC` is greater).
 pub fn set_velocity(cx: &mut EeUnitsComplexUnitFields, bc: f32, value: f32) {
@@ -72,33 +50,6 @@ pub unsafe fn ee_units_cu_set_velocity(unit: *const EeUnitsUnitFields, cx: *mut 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::mem::offset_of;
-
-    #[repr(C)]
-    #[derive(Default)]
-    struct FakeUnit {
-        pad: [u64; 2],
-        cx: EeUnitsComplexUnitFields,
-    }
-
-    #[test]
-    fn the_outermost_carrier_is_the_end_of_the_previous_part_chain() {
-        let at = offset_of!(FakeUnit, cx) as u64;
-        let (mut a, mut b, mut c) = (FakeUnit::default(), FakeUnit::default(), FakeUnit::default());
-        let (pa, pb, pc) = (
-            (&mut a as *mut FakeUnit).cast::<EeCxxComplexUnit>(),
-            (&mut b as *mut FakeUnit).cast::<EeCxxComplexUnit>(),
-            (&mut c as *mut FakeUnit).cast::<EeCxxComplexUnit>(),
-        );
-        // SAFETY: the fake units live for the test
-        unsafe {
-            assert_eq!(outermost_carrier(pa, at), pa);
-            (*pa.cast::<FakeUnit>()).cx.mPreviousPart = pb;
-            (*pb.cast::<FakeUnit>()).cx.mPreviousPart = pc;
-            assert_eq!(outermost_carrier(pa, at), pc);
-            assert_eq!(outermost_carrier(pb, at), pc);
-        }
-    }
 
     #[test]
     fn the_velocity_keeps_f21c_at_least_the_stats_minimum() {

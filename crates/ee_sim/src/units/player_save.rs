@@ -939,9 +939,14 @@ fn lists_answer(
             });
         }
         EE_UNITS_PLAYER_SAVE_PATROL_SAVE => {
-            io.i = at(EE_UNITS_LISTS_PATROLS) as i64;
-            // SAFETY: the live player's save (its file)
-            return unsafe { crate::units::player_save_members::answer(op, p, index, io, file.0, tree_file) };
+            let patrol = at(EE_UNITS_LISTS_PATROLS);
+            io.i = patrol as i64;
+            return Some(crate::units::patrol_group::game_save(
+                patrol,
+                tree_file.major,
+                tree_file.minor,
+                tree_file.file as u64,
+            ));
         }
         EE_UNITS_PLAYER_SAVE_PATROL_SLOTS => io.i = len(EE_UNITS_LISTS_PATROLS),
         EE_UNITS_PLAYER_SAVE_X_PATROL_AT => io.i = at(EE_UNITS_LISTS_PATROLS) as i64,

@@ -35,11 +35,7 @@ pub struct EeUnitsPlayerKind {
 
 /// Player `p`'s kind (`Plain` for none).
 pub fn kind_of(p: u64) -> EeUnitsPlayerKindTag {
-    if p == 0 {
-        return EeUnitsPlayerKindTag::Plain;
-    }
-    // SAFETY: a live `Player`
-    unsafe { (*(p as usize as *const crate::world::player::Player)).kind.mKind }
+    crate::units::player::with_player(p, |pl| pl.kind.mKind).unwrap_or(EeUnitsPlayerKindTag::Plain)
 }
 
 /// Whether player `p` is a computer player.
@@ -54,21 +50,11 @@ pub fn is_computer(p: u64) -> bool {
 #[allow(clippy::too_many_arguments)] // ee_units_player_econ's own arguments
 fn econ(p: u64, kind: u32, object: u64, a: i64, b: i64, c: i64, d: i64, e: i64, f: f32, text: u64) -> i64 {
     match crate::units::player::refs_of(p) {
-        // SAFETY: a live player's records; the member's live objects
-        Some(r) => unsafe {
-            crate::units::player_econ::game::ee_units_player_econ(
-                &r,
-                kind,
-                object as usize as *mut c_void,
-                a,
-                b,
-                c,
-                d,
-                e,
-                f,
-                text as usize as *mut c_void,
-            )
-        },
+        Some(r) => crate::units::player_econ::game::run_econ(
+            &r,
+            kind,
+            &crate::units::player_econ::EconArgs { object, a, b, c, d, e, f, text },
+        ),
         None => 0,
     }
 }
@@ -130,10 +116,7 @@ pub fn own_pay_improvement(p: u64, class: u64, improvement: i32) {
 pub fn own_unit(p: u64, what: u32, unit: u64, flag: bool) {
     #[cfg(not(test))]
     if let Some(r) = crate::units::player::refs_of(p) {
-        // SAFETY: a live player's records and a live unit
-        unsafe {
-            crate::units::player_units::ee_units_player_units(&r, what, unit as usize as *mut c_void, flag, false)
-        };
+        crate::units::player_units::run_units(&r, what, unit, (flag, false));
     }
 }
 
@@ -225,6 +208,24 @@ pub fn detach_unit(player: u64, unit: u64) {
     }
 }
 
+/// Safe internal `CanProduce` dispatch on `player`.
+#[cfg(not(test))]
+pub(crate) fn can_produce(
+    p: u64,
+    tech_cls_cnt: (i32, i32, i32),
+    check_cost: bool,
+    wonder_mode: i32,
+    reason: u64,
+) -> bool {
+    let (tech, class, count) = tech_cls_cnt;
+    match kind_of(p) {
+        EeUnitsPlayerKindTag::Computer => {
+            cp::ee_cp_pl_can_produce(p, tech, class, count, check_cost, wonder_mode, reason)
+        }
+        _ => own_can_produce(p, tech, class, count, check_cost, wonder_mode, reason),
+    }
+}
+
 /// `CanProduce(technology, unit class, count, check the cost, wonder mode, reason)` (`reason`: null or a
 /// `UWideString`).
 ///
@@ -312,7 +313,7 @@ pub unsafe fn ee_units_player_epoch_reached(player: *mut c_void, epoch: i32) {
 /// `FlareReceived(from, tile)`: a computer player's only.
 ///
 /// # Safety
-/// As [`ee_units_player_add_resource`]; `from` is null or a live player.
+/// As [`ee_units_player_add_resource`].
 #[cfg(not(test))]
 pub unsafe fn ee_units_player_flare_received(player: *mut c_void, from: *mut c_void, x: i32, y: i32) {
     let p = player as u64;
@@ -324,7 +325,7 @@ pub unsafe fn ee_units_player_flare_received(player: *mut c_void, from: *mut c_v
 /// `UnitStranded(unit)`: a computer player's only.
 ///
 /// # Safety
-/// As [`ee_units_player_unit_placed`].
+/// As [`ee_units_player_add_resource`].
 #[cfg(not(test))]
 pub unsafe fn ee_units_player_unit_stranded(player: *mut c_void, unit: *mut c_void) {
     let p = player as u64;
@@ -366,7 +367,7 @@ pub fn pay_improvement(p: u64, class: u64, improvement: i32) {
 /// `Pay(technology, unit type, fraction)`.
 ///
 /// # Safety
-/// As [`ee_units_player_add_resource`]; `tech` is a live technology.
+/// As [`ee_units_player_add_resource`].
 #[cfg(not(test))]
 pub unsafe fn ee_units_player_pay(player: *mut c_void, tech: *mut c_void, unit_type: i32, fraction: f32) {
     let p = player as u64;
@@ -383,17 +384,11 @@ pub unsafe fn ee_units_player_pay(player: *mut c_void, tech: *mut c_void, unit_t
 #[cfg(not(test))]
 pub unsafe fn ee_units_player_refresh_town_groups(player: *mut c_void) {
     if !is_computer(player as u64) {
-        #[cfg(not(test))]
-        // SAFETY: the caller's contract
-        unsafe {
-            crate::units::player_rest::game::ee_units_player_rest(
-                player,
-                crate::units::player_rest::EE_UNITS_PLAYER_REST_REFRESH_TOWN_GROUPS,
-                0,
-                0,
-                0,
-            )
-        };
+        crate::units::player_rest::game::run_rest(
+            player as u64,
+            crate::units::player_rest::EE_UNITS_PLAYER_REST_REFRESH_TOWN_GROUPS,
+            (0, 0, 0),
+        );
     }
 }
 
@@ -402,16 +397,13 @@ pub unsafe fn ee_units_player_refresh_town_groups(player: *mut c_void) {
 pub fn unit_goal_done(p: u64, unit: u64) {
     match kind_of(p) {
         EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_unit_goal_done(p, unit),
-        // SAFETY: live player and unit handles
-        _ => unsafe {
-            crate::units::player_rest::game::ee_units_player_rest(
-                p as usize as *mut c_void,
+        _ => {
+            crate::units::player_rest::game::run_rest(
+                p,
                 crate::units::player_rest::EE_UNITS_PLAYER_REST_UNIT_GOAL_DONE,
-                unit,
-                0,
-                0,
+                (unit, 0, 0),
             );
-        },
+        }
     }
 }
 

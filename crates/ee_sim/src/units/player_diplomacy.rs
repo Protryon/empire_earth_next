@@ -14,7 +14,7 @@
 
 use std::ffi::c_void;
 
-use crate::units::player::{with, EeUnitsPlayerRefs, Player, PlayerHost};
+use crate::units::player::{with_ref, EeUnitsPlayerRefs, Player, PlayerHost};
 use crate::units::player_units::{EE_UNITS_PLAYER_SHARE_BONUS, EE_UNITS_PLAYER_SIGHT_SHARER};
 
 // ---- the host's operations (the player's host, after player_units.rs's)
@@ -175,14 +175,13 @@ pub unsafe fn ee_units_player_diplomacy(
 ) {
     let other = other as i64;
     // SAFETY: the caller's contract
-    unsafe {
-        with(refs, |p| match what {
-            0 => p.set_diplomatic_stance(other, stance, flag),
-            1 => p.sight_sharer(other, true),
-            2 => p.sight_sharer(other, false),
-            _ => p.set_shared_los(flag),
-        })
-    }
+    let r = unsafe { *refs };
+    with_ref(&r, |p| match what {
+        0 => p.set_diplomatic_stance(other, stance, flag),
+        1 => p.sight_sharer(other, true),
+        2 => p.sight_sharer(other, false),
+        _ => p.set_shared_los(flag),
+    })
 }
 
 #[cfg(test)]

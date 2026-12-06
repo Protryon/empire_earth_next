@@ -568,16 +568,10 @@ pub mod game {
             if let Some(v) = crate::units::dm_group_view::dm_plain(op, a, b, c) {
                 return v;
             }
-            // units round 20 (fork C): the unit's class's IsLandBuilding (uck_dispatch.rs)
+            // units round 20 (fork C): the unit's class's IsLandBuilding
             if op == EE_UNITS_DM_IS_LAND_BUILDING {
                 let class = crate::units::rec::with_unit(a, |u| u.unit.mUnitClass as u64).unwrap_or(0);
-                // SAFETY: a live unit and its class
-                return unsafe {
-                    crate::units::cu_fwd_view::class_test(
-                        crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING,
-                        class,
-                    )
-                };
+                return i64::from(crate::units::cu_fwd_view::is_land_building_class(class));
             }
             use crate::units::dm_dop::*;
             use crate::units::dm_dop::{EE_UNITS_DM_DG_COORDINATE, EE_UNITS_DM_DG_VALUE};
@@ -663,11 +657,11 @@ pub mod game {
                         return crate::units::cu_fwd_view::is_foundation(complex);
                     }
                     EE_UNITS_DM_DG_REFERENCE => {
-                        crate::units::cu_fwd_view::unit_reference(a);
+                        crate::units::cu_fwd_view::add_unit_ref(a);
                         return 0;
                     }
                     EE_UNITS_DM_DG_DEREFERENCE => {
-                        crate::units::cu_fwd_view::unit_dereference(a);
+                        crate::units::cu_fwd_view::release_unit_ref(a);
                         return 0;
                     }
                     EE_UNITS_DM_DG_SAVED_PLAYER => {
@@ -688,6 +682,11 @@ pub mod game {
                     .unwrap_or_else(|| (crate::host::game().ee_units_dm_host)(op, a, b, c))
             }
         }
+    }
+
+    /// Safe internal entry for `EE_UNITS_DM_DO_*` bodies.
+    pub(crate) fn run_dm(action: i32, a: u64, args: (i64, i64, i64)) -> i64 {
+        run(&mut Game, action, a, args.0, args.1, args.2)
     }
 
     /// `EEDoppelgangerManager`'s body `what` (`EE_UNITS_DM_DO_*`).

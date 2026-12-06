@@ -389,6 +389,16 @@ pub mod game {
         }
     }
 
+    /// Safe internal entry for `EE_UNITS_EUM_DO_*` bodies on `unit`.
+    pub(crate) fn run_eu_more(action: i32, unit: u64, args: (u64, i64, i64)) {
+        if action == EE_UNITS_EUM_DO_CONSTRUCT_COMPLEX {
+            crate::units::rec::with_unit_mut(unit, |u| {
+                crate::world::unit_arrays::init(&mut u.complex);
+            });
+        }
+        run(&mut Game, action, unit, args.0, args.1, args.2)
+    }
+
     /// `EEUnit`'s body `what` (`EE_UNITS_EUM_DO_*`) on `unit`; `a` an object, `b`, `c` values.
     ///
     /// # Safety

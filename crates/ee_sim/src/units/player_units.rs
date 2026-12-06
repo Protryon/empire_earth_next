@@ -31,7 +31,7 @@ use std::ffi::c_void;
 
 pub use crate::world::player_fields::EeUnitsPlayerWonders;
 
-use crate::units::player::{trunc_long, with, EeUnitsPlayerFields, EeUnitsPlayerRefs, Player, PlayerHost};
+use crate::units::player::{trunc_long, EeUnitsPlayerFields, EeUnitsPlayerRefs, Player, PlayerHost};
 use crate::units::player_save::EeUnitsPlayerSaved;
 use crate::units::player_tick::EE_UNITS_PLAYER_HEAL_INTERVAL;
 
@@ -941,16 +941,34 @@ pub fn share_change(balance: i32, remove: bool, bonus: f32, bonus2: f32, limit: 
 // ---- the C ABI
 /// `EEPlayer::ApplyImprovement(unit_type, improvement, lower)` (see [`Player::apply_improvement`]).
 ///
-/// # Safety
-/// As player.rs's `with`.
-pub unsafe fn ee_units_player_apply_improvement(
-    refs: *const EeUnitsPlayerRefs,
-    unit_type: i32,
-    improvement: i32,
-    lower: bool,
-) {
-    // SAFETY: the caller's contract
-    unsafe { with(refs, |p| p.apply_improvement(unit_type, improvement, lower)) }
+/// Applies an improvement on `r`.
+#[cfg(not(test))]
+pub(crate) fn apply_improvement(r: &EeUnitsPlayerRefs, unit_type: i32, improvement: i32, lower: bool) {
+    crate::units::player::with_ref(r, |p| p.apply_improvement(unit_type, improvement, lower));
+}
+
+/// Safe internal entry for `ee_units_player_units`.
+pub(crate) fn run_units(r: &EeUnitsPlayerRefs, action: u32, unit: u64, flags: (bool, bool)) -> i32 {
+    let x = unit as i64;
+    let (a, b) = flags;
+    crate::units::player::with_ref(r, |p| {
+        match action {
+            0 => p.add_unit(x, a),
+            1 => p.unit_placed(x),
+            2 => p.unit_taken(x, a),
+            3 => p.unit_completed(x),
+            4 => p.recount_population(),
+            5 => p.recount_heroes_and_teleporters(),
+            6 => return p.total_population(a, b),
+            7 => p.add_wonder(x, a),
+            8 => p.remove_wonder(x),
+            9 => p.add_wonder_power(x),
+            10 => p.remove_wonder_power(x),
+            11 => return p.num_heroes(a, b),
+            _ => p.update_free_unit_power(),
+        }
+        0
+    })
 }
 
 /// The unit bookkeeping on `unit` (`a`, `b` the flags): `what` 0 `AddUnit(unit, a keep id)`, 1 `UnitPlaced`, 2
@@ -967,28 +985,9 @@ pub unsafe fn ee_units_player_units(
     a: bool,
     b: bool,
 ) -> i32 {
-    let x = unit as i64;
     // SAFETY: the caller's contract
-    unsafe {
-        with(refs, |p| {
-            match what {
-                0 => p.add_unit(x, a),
-                1 => p.unit_placed(x),
-                2 => p.unit_taken(x, a),
-                3 => p.unit_completed(x),
-                4 => p.recount_population(),
-                5 => p.recount_heroes_and_teleporters(),
-                6 => return p.total_population(a, b),
-                7 => p.add_wonder(x, a),
-                8 => p.remove_wonder(x),
-                9 => p.add_wonder_power(x),
-                10 => p.remove_wonder_power(x),
-                11 => return p.num_heroes(a, b),
-                _ => p.update_free_unit_power(),
-            }
-            0
-        })
-    }
+    let r = unsafe { *refs };
+    run_units(&r, what, unit as u64, (a, b))
 }
 
 /// `EEWorld::ApplyShareBonus` (`remove` false) and `RemoveShareBonus`: each player from 1 of the `count` in
@@ -1006,25 +1005,24 @@ pub unsafe fn ee_units_player_share_bonus(
     limit: i32,
 ) {
     // SAFETY: the caller's contract
-    let refs = unsafe { std::slice::from_raw_parts(players, count as usize) };
-    let views: Vec<Option<ShareView>> = refs
-        .iter()
-        .map(|r| {
-            (!r.fields.is_null()).then(|| {
-                // SAFETY: the caller's contract (reads)
-                unsafe {
-                    ShareView { holds: (*(*r.fields).mWonderState).powers.contains(&4), enemies: (*r.saved).mEnemies }
-                }
+    unsafe {
+        let refs = std::slice::from_raw_parts(players, count as usize);
+        let views: Vec<Option<ShareView>> = refs
+            .iter()
+            .map(|r| {
+                (!r.fields.is_null()).then(|| ShareView {
+                    holds: (*(*r.fields).mWonderState).powers.contains(&4),
+                    enemies: (*r.saved).mEnemies,
+                })
             })
-        })
-        .collect();
-    for i in 1..refs.len() {
-        if views[i].is_none() {
-            continue;
+            .collect();
+        for i in 1..refs.len() {
+            if views[i].is_none() {
+                continue;
+            }
+            let change = share_change(share_balance(&views, i), remove, bonus, bonus2, limit);
+            (*refs[i].fields).mShareBonus = (*refs[i].fields).mShareBonus.wrapping_add(change);
         }
-        let change = share_change(share_balance(&views, i), remove, bonus, bonus2, limit);
-        // SAFETY: the caller's contract (a present player's record)
-        unsafe { (*refs[i].fields).mShareBonus = (*refs[i].fields).mShareBonus.wrapping_add(change) };
     }
 }
 
@@ -1043,12 +1041,8 @@ pub unsafe fn ee_units_wonders_free(wonders: *mut EeUnitsPlayerWonders) {
 }
 
 /// Whether the player holds wonder power `power` (`std::find` over `mWonderPowers`; SetDiplomaticStance's test).
-///
-/// # Safety
-/// `wonders` is live.
-pub unsafe fn ee_units_wonders_count(wonders: *const EeUnitsPlayerWonders, power: i32) -> u32 {
-    // SAFETY: the caller's contract
-    unsafe { (*wonders).powers.iter().filter(|&&p| p == power).count() as u32 }
+pub fn ee_units_wonders_count(wonders: &EeUnitsPlayerWonders, power: i32) -> u32 {
+    wonders.powers.iter().filter(|&&p| p == power).count() as u32
 }
 
 #[cfg(test)]

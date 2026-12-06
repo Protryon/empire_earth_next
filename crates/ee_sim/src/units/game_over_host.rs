@@ -103,10 +103,9 @@ impl GameOverHost for Game<'_> {
 }
 
 /// `EEWorld::CheckGameOver` of the world `world` (`&gWorld`)
-pub fn ee_units_check_game_over(world: u64) -> i64 {
+pub fn ee_units_check_game_over(_world: u64) -> i64 {
     crate::units::goal_obj::with_world_read(|token| {
-        // SAFETY: `&gWorld`
-        let Some(w) = (unsafe { WorldView::of(token, world) }) else { return 0 };
+        let Some(w) = WorldView::global(token) else { return 0 };
         check_game_over(&mut Game { world: w })
     })
 }

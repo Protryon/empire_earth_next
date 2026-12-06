@@ -58,7 +58,7 @@ fn waypoint_op(op: i32, a: u64, c: i64, io: &mut EeUnitsClsIo) -> Option<i64> {
             .unwrap_or(waypoints::EE_UNITS_WAYPOINTS_NONE as i64)
         }
         EE_UNITS_CLS_DROP_PATH => {
-            unsafe { waypoints::drop_path(a) };
+            waypoints::drop_path_safe(a);
             0
         }
         EE_UNITS_CLS_MV_ADD_WAYPOINT => {
@@ -79,7 +79,7 @@ fn waypoint_op(op: i32, a: u64, c: i64, io: &mut EeUnitsClsIo) -> Option<i64> {
             None => waypoints::EE_UNITS_WAYPOINTS_NONE as i64,
         },
         EE_UNITS_CLS_MV_NEXT_WAYPOINT => {
-            unsafe { waypoints::next(a) };
+            waypoints::next_safe(a);
             0
         }
         _ => return None,
@@ -294,11 +294,19 @@ impl ClsGame {
 }
 
 impl TrHost for ClsGame {
-    fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
-        self.0.unit(obj)
+    fn unit(&mut self, obj: u64) -> tr::TrUnit {
+        let uu = self.0.unit(obj);
+        let (tile, class, cx) = crate::world::game_hooks::with_world(|w| {
+            let u = w.units().get_by_handle(obj)?;
+            let c = w.unit_classes().by_handle(u.unit.mUnitClass as u64).map(|c| c.fields).unwrap_or_default();
+            Some(([u.rts.mTileX, u.rts.mTileY], c, u.complex))
+        })
+        .unwrap_or_default();
+        tr::TrUnit { uu, tile, class, cx }
     }
-    fn class(&mut self, class: u64) -> *const EeUnitsUnitClassFields {
-        self.0.class(class).fields
+    fn class(&mut self, class: u64) -> EeUnitsUnitClassFields {
+        crate::world::game_hooks::with_world(|w| w.unit_classes().by_handle(class).map(|c| c.fields))
+            .unwrap_or_default()
     }
     fn map_tile(&mut self, x: i32, y: i32) -> u64 {
         let map = self.0.map();
@@ -424,8 +432,38 @@ impl TrHost for ClsGame {
 }
 
 impl AirHost for ClsGame {
-    fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
-        self.0.unit(obj)
+    fn plain(&mut self, obj: u64) -> air::Plain {
+        crate::world::game_hooks::with_world(|w| {
+            let Some(u) = w.units().get_by_handle(obj) else {
+                return air::Plain::default();
+            };
+            let mut p = air::Plain {
+                tile: u.rts.mTile as u64,
+                velocity: u.complex.mVelocity,
+                arrived: u.complex.mHasArrived,
+                ammunition: u.complex.mAmmunition as u32,
+                flight_time: u.complex.mFlightTime,
+                clearance: u.complex.mIsClearanceGranted,
+                hit_points: u.unit.mHitPoints,
+                ..Default::default()
+            };
+            if let Some(c) = w.unit_classes().by_handle(u.unit.mUnitClass as u64) {
+                p.domains = c.fields.mDomains;
+                p.traffic = c.fields.mAirTrafficType as i32;
+                p.category = c.fields.mCategory;
+            }
+            p
+        })
+    }
+    fn physics_order(&mut self, unit: u64) -> u32 {
+        crate::units::rec::with_unit(unit, |u| u.complex.mCurrentPhysicsOrder).unwrap_or(0)
+    }
+    fn unit_type(&mut self, unit: u64) -> u32 {
+        crate::world::game_hooks::with_world(|w| {
+            let c = w.units().get_by_handle(unit)?.unit.mUnitClass as u64;
+            Some(w.unit_classes().by_handle(c)?.fields.mUnitType)
+        })
+        .unwrap_or(0)
     }
     fn location(&mut self, unit: u64) -> GeTransformation {
         self.0.location(unit)
@@ -559,6 +597,14 @@ impl FlightHost for ClsGame {
 impl BuildingHost for ClsGame {
     fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
         self.0.unit(obj)
+    }
+    fn gate_unit_info(&mut self, obj: u64) -> (i32, u8, u32, f32) {
+        crate::world::game_hooks::with_world(|w| {
+            let u = w.units().get_by_handle(obj)?;
+            let c = w.unit_classes().by_handle(u.unit.mUnitClass as u64)?;
+            Some((u.unit.mHitPoints, c.fields.mDomains, c.fields.mUnitType, c.fields.mInnerCollisionSphere))
+        })
+        .unwrap_or((0, 0, 0, 0.0))
     }
     fn map_tile(&mut self, x: i32, y: i32) -> u64 {
         let map = self.0.map();
@@ -987,11 +1033,19 @@ impl crate::units::uai_cond::UaiHost for ClsGame {
 }
 
 impl CondHost for ClsGame {
-    fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
-        self.0.unit(obj)
+    fn unit_snap(&mut self, obj: u64) -> cond::CondUnit {
+        let uu = self.0.unit(obj);
+        let (cx, unit, class) = crate::world::game_hooks::with_world(|w| {
+            let u = w.units().get_by_handle(obj)?;
+            let c = w.unit_classes().by_handle(u.unit.mUnitClass as u64).map(|c| c.fields).unwrap_or_default();
+            Some((u.complex, u.unit, c))
+        })
+        .unwrap_or_default();
+        cond::CondUnit { uu, cx, unit, class }
     }
-    fn class(&mut self, class: u64) -> *const EeUnitsUnitClassFields {
-        self.0.class(class).fields
+    fn class(&mut self, class: u64) -> EeUnitsUnitClassFields {
+        crate::world::game_hooks::with_world(|w| w.unit_classes().by_handle(class).map(|c| c.fields))
+            .unwrap_or_default()
     }
     fn location(&mut self, unit: u64) -> [f32; 3] {
         let m = self.0.location(unit);
@@ -1052,5 +1106,5 @@ pub fn ee_units_cls_condition(class: u64, unit: u64, event: u32) -> i32 {
 pub fn ee_units_cls_base_condition(class: u64, unit: u64, event: u32) -> i32 {
     let mut h = ClsGame(Game);
     let fields = CondHost::class(&mut h, class);
-    cond::base(&mut h, class, fields, unit, event)
+    cond::base(&mut h, class, &fields, unit, event)
 }

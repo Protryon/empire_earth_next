@@ -62,16 +62,7 @@ fn host(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
 
 /// ghost_more.rs's body `what` on the ghost (`b` its value)
 fn more(what: i32, ghost: u64, b: i64) -> i64 {
-    // SAFETY: the body on the live ghost
-    unsafe {
-        crate::units::ghost_more::game::ee_units_ghost_more(
-            what,
-            ghost as usize as *mut c_void,
-            std::ptr::null_mut(),
-            b,
-            0,
-        )
-    };
+    crate::units::ghost_more::game::run_ghost_more(what, ghost, (0, b, 0));
     0
 }
 

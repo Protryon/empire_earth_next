@@ -40,10 +40,7 @@ pub(crate) fn dop_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64>
 
 /// The answer of the save operation's statement `op` on the complex unit `unit` when its member's body is Rust
 /// (None: the callback's).
-///
-/// # Safety
-/// `unit` the live complex unit the save or load is for.
-pub(crate) unsafe fn save_fwd(unit: u64, op: i32, io: &mut EeUnitsUnitSaveIo) -> Option<i32> {
+pub(crate) fn save_fwd(unit: u64, op: i32, io: &mut EeUnitsUnitSaveIo) -> Option<i32> {
     Some(match op {
         // `theComplex->GetUnitClass()->FindAction((unsigned long)io->i) != NULL`
         EE_UNITS_DOPS_FINDS_ACTION => {

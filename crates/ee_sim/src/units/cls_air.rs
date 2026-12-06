@@ -29,15 +29,18 @@
 
 use crate::units::kinds::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
-use crate::units::uu::EeUnitsUuUnit;
 use crate::units::uu_tiles::Tile;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::floor;
 
 /// The world the heights ask (the game's: cls_host.rs).
 pub trait AirHost {
-    /// a unit's records (the unit utilities' read)
-    fn unit(&mut self, obj: u64) -> EeUnitsUuUnit;
+    /// a unit's plain fields snapshot
+    fn plain(&mut self, obj: u64) -> Plain;
+    /// a complex unit's `mCurrentPhysicsOrder`
+    fn physics_order(&mut self, unit: u64) -> u32;
+    /// a unit's class `mUnitType`
+    fn unit_type(&mut self, unit: u64) -> u32;
     /// a complex unit's `mPhysicalModel.GetLocation()`
     fn location(&mut self, unit: u64) -> GeTransformation;
     /// the unit's `mStats`' `GetMaxVelocity()`, `GetMaxAngularVelocity()`
@@ -150,9 +153,7 @@ fn ground_height<H: AirHost + ?Sized>(h: &mut H, unit: u64, location: Ge3DPoint)
     let height = location.z;
     let tile = h.map_tile(floor(location.x), floor(location.y));
     let base = if tile != 0 && h.tile_height(tile) >= 0.0 { height - h.tile_height(tile) } else { height };
-    let view = h.unit(unit);
-    // SAFETY: a live complex unit's record
-    let state = unsafe { (*view.cx).mCurrentPhysicsOrder };
+    let state = h.physics_order(unit);
     let tiles = if state == 0 || state == 1 {
         let (velocity, angular) = h.turn_speeds(unit);
         let distance = velocity / angular;
@@ -259,9 +260,7 @@ pub fn approach_runway<H: FlightHost + ?Sized>(
     let mut position = Ge3DPoint { x: at.m[0][3], y: at.m[1][3], z: at.m[2][3] };
     let base_at = h.location(base);
     let (mut y, mut x) = (base_at.m[1][3], base_at.m[0][3]);
-    let base_view = h.unit(base);
-    // SAFETY: a live class's record
-    let navy_yard = unsafe { (*base_view.class_fields).mUnitType } as u32 == TYPE_NAVY_YARD;
+    let navy_yard = h.unit_type(base) == TYPE_NAVY_YARD;
     let (far, ground, near, last, low, flare, snap) = if navy_yard {
         x = dx as f32 * 1.5 + x;
         y = dy as f32 * 1.5 + y;
@@ -367,43 +366,21 @@ const TRIGGER_WAYPOINT_IS_LOWER_ELEVATION: u32 = 9012;
 
 /// A unit's plain values the conditions read (from its records, read in place now).
 #[derive(Clone, Copy, Debug, Default)]
-struct Plain {
-    tile: u64,
-    velocity: f32,
-    arrived: bool,
-    ammunition: u32,
-    flight_time: i32,
-    clearance: bool,
-    hit_points: i32,
-    domains: u8,
-    traffic: i32,
-    category: u32,
+pub struct Plain {
+    pub tile: u64,
+    pub velocity: f32,
+    pub arrived: bool,
+    pub ammunition: u32,
+    pub flight_time: i32,
+    pub clearance: bool,
+    pub hit_points: i32,
+    pub domains: u8,
+    pub traffic: i32,
+    pub category: u32,
 }
 
 fn plain<H: AirHost + ?Sized>(h: &mut H, unit: u64) -> Plain {
-    let v = h.unit(unit);
-    // SAFETY: a live unit's records, read now
-    unsafe {
-        let mut p = Plain { tile: v.tile, ..Default::default() };
-        if !v.cx.is_null() {
-            let cx = &*v.cx;
-            p.velocity = cx.mVelocity;
-            p.arrived = crate::units::unit_fields::bool_byte(&cx.mHasArrived) != 0;
-            p.ammunition = cx.mAmmunition as u32;
-            p.flight_time = cx.mFlightTime as i32;
-            p.clearance = crate::units::unit_fields::bool_byte(&cx.mIsClearanceGranted) != 0;
-        }
-        if !v.unit.is_null() {
-            p.hit_points = (*v.unit).mHitPoints as i32;
-        }
-        if !v.class_fields.is_null() {
-            let c = &*v.class_fields;
-            p.domains = c.mDomains;
-            p.traffic = c.mAirTrafficType as i32;
-            p.category = c.mCategory as u32;
-        }
-        p
-    }
+    h.plain(unit)
 }
 
 /// `LandableHasArrived` (`animal` false) and `AirAnimalHasArrived`: within 0.5 of its next waypoint; braking onto
@@ -654,8 +631,24 @@ mod tests {
     }
 
     impl AirHost for Mock {
-        fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
-            EeUnitsUuUnit { obj, cx: &*self.cx, class_fields: &*self.base_class, ..Default::default() }
+        fn plain(&mut self, _obj: u64) -> Plain {
+            Plain {
+                velocity: self.cx.mVelocity,
+                arrived: self.cx.mHasArrived,
+                ammunition: self.cx.mAmmunition as u32,
+                flight_time: self.cx.mFlightTime as i32,
+                clearance: self.cx.mIsClearanceGranted,
+                domains: self.base_class.mDomains,
+                traffic: self.base_class.mAirTrafficType as i32,
+                category: self.base_class.mCategory as u32,
+                ..Default::default()
+            }
+        }
+        fn physics_order(&mut self, _unit: u64) -> u32 {
+            self.cx.mCurrentPhysicsOrder
+        }
+        fn unit_type(&mut self, _unit: u64) -> u32 {
+            self.base_class.mUnitType
         }
         fn location(&mut self, unit: u64) -> GeTransformation {
             if unit == 2 {

@@ -1020,22 +1020,13 @@ pub mod game {
     use super::*;
     use std::os::raw::c_void;
 
-    /// complex unit `unit`'s `mCitizenBuildQueue.size()` (a C++ deque: the host's; the next engine's citizen queue)
+    /// complex unit `unit`'s `mCitizenBuildQueue.size()` (the next engine's citizen queue)
     ///
     /// # Safety
-    /// `unit` is a live complex unit.
+    /// `unit` is a live complex unit handle (or 0).
     pub unsafe fn citizen_queue_len(unit: u64) -> i64 {
-        // SAFETY: the caller's contract
-        unsafe {
-            (crate::host::game().ee_units_cu_host)(
-                EE_UNITS_CU_BUILD_TARGET_COUNT,
-                unit as usize as *mut c_void,
-                0,
-                0,
-                0,
-                std::ptr::null_mut(),
-            )
-        }
+        use crate::world::unit_arrays::RawArray;
+        crate::units::rec::with_unit(unit, |u| u.complex.mCitizenBuildQueue.len() as i64).unwrap_or(0)
     }
 
     /// the game's host (the other cu_* modules' extern functions use it too)
@@ -1131,6 +1122,11 @@ pub mod game {
                 (crate::host::game().ee_units_cu_host)(op, unit as usize as *mut c_void, a, b, c, f)
             }
         }
+    }
+
+    /// Safe internal entry for `EE_UNITS_CU_DO_*` bodies on `unit`.
+    pub(crate) fn run_body(action: i32, unit: u64, args: (i64, i64, i64)) -> i64 {
+        run(&mut Game, action, unit, args.0, args.1, args.2)
     }
 
     /// `EEComplexUnit`'s body `what` (`EE_UNITS_CU_DO_*`) on `unit`.
