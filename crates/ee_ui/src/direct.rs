@@ -14,9 +14,10 @@
 //! Lookups hold the registry's lock only for the lookup: no lock is held across a call into an object (the calls
 //! out re-enter, and may make or destroy controls).
 
+use core::any::Any;
 use core::ffi::{c_ulong, c_void};
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use crate::bgobj::{ee_ui_bg_call, EeUiBackgroundFields, EeUiBgCall};
 use crate::buttonobj::{ee_ui_button_call, EeUiButton, EeUiButtonCall};
@@ -25,7 +26,7 @@ use crate::controlobj::{ee_ui_control_call, EeUiControlCall, EeUiControlFields};
 use crate::editobj::{ee_ui_edit_call, EeUiEdit, EeUiEditCall};
 use crate::formobj::{ee_ui_form_call, EeUiForm, EeUiFormCall};
 use crate::graphobj::EeUiGraph;
-use crate::groupobj::{ee_ui_entity_group_call, EeUiEntityGroup, EeUiEntityGroupCall};
+use crate::groupobj::{EeUiEntityGroup, EeUiEntityGroupCall};
 use crate::labelobj::{ee_ui_label_call, EeUiLabel, EeUiLabelCall};
 use crate::listobj::{ee_ui_list_call, EeUiList, EeUiListCall};
 use crate::managerobj::{ee_ui_manager_call, EeUiManager, EeUiManagerCall};
@@ -76,16 +77,18 @@ pub enum Kind {
 pub type Cpp = *mut c_void;
 
 struct Registry {
-    /// (C++ object, kind) -> the Rust object.
+    /// (C++ object, kind) -> the Rust object (legacy raw records: Background, Control, HotKey, and unconverted families).
     by_cpp: BTreeMap<(usize, Kind), usize>,
-    /// (Rust object, kind) -> the C++ object.
+    /// (Rust object, kind) -> the C++ object (only for Background and HotKey).
     by_obj: BTreeMap<(usize, Kind), usize>,
+    /// (C++ object, kind) -> typed shared Rust object (`Arc<T>`).
+    refs: BTreeMap<(usize, Kind), Arc<dyn Any + Send + Sync>>,
     /// The last manager made (the game makes one: `gUIManager`), for a call with no form.
     manager: usize,
 }
 
 static REGISTRY: Mutex<Registry> =
-    Mutex::new(Registry { by_cpp: BTreeMap::new(), by_obj: BTreeMap::new(), manager: 0 });
+    Mutex::new(Registry { by_cpp: BTreeMap::new(), by_obj: BTreeMap::new(), refs: BTreeMap::new(), manager: 0 });
 
 fn registry() -> std::sync::MutexGuard<'static, Registry> {
     REGISTRY.lock().unwrap_or_else(|e| e.into_inner())
@@ -144,10 +147,62 @@ pub fn forget(kind: Kind, obj: *const c_void) {
     }
 }
 
+/// Records that the C++ object `cpp` has the typed Rust object `obj` of `kind`.
+pub fn put_ref<T: Any + Send + Sync + 'static>(kind: Kind, cpp: *const c_void, obj: Arc<T>) {
+    if cpp.is_null() {
+        return;
+    }
+    let mut r = registry();
+    r.refs.insert((cpp as usize, kind), obj);
+    if kind == Kind::Manager {
+        r.manager = cpp as usize;
+    }
+}
+
+/// A constructor's new typed object `obj`, recorded for its C++ object `cpp` ([`put_ref`]) and handed back.
+pub fn made_ref<T: Any + Send + Sync + 'static>(kind: Kind, cpp: *mut c_void, obj: Arc<T>) -> Arc<T> {
+    put_ref(kind, cpp, obj.clone());
+    obj
+}
+
+/// Drops the typed Rust object for `(cpp, kind)` from the registry.
+pub fn forget_cpp(kind: Kind, cpp: *const c_void) {
+    if cpp.is_null() {
+        return;
+    }
+    let mut r = registry();
+    r.refs.remove(&(cpp as usize, kind));
+    if kind == Kind::Manager && r.manager == cpp as usize {
+        r.manager = 0;
+    }
+}
+
+/// Looks up the typed Rust object of `kind` for `cpp` (logging a lookup check line when enabled).
+pub fn get_ref<T: Any + Send + Sync + 'static>(kind: Kind, cpp: *const c_void) -> Option<Arc<T>> {
+    if cpp.is_null() {
+        return None;
+    }
+    let found = registry().refs.get(&(cpp as usize, kind)).cloned().and_then(|o| o.downcast::<T>().ok());
+    check(kind, cpp, found.is_some());
+    found
+}
+
+/// Looks up the typed Rust object of `kind` for `cpp` without logging a lookup check line.
+pub fn peek_ref<T: Any + Send + Sync + 'static>(kind: Kind, cpp: *const c_void) -> Option<Arc<T>> {
+    if cpp.is_null() {
+        return None;
+    }
+    registry().refs.get(&(cpp as usize, kind)).cloned().and_then(|o| o.downcast::<T>().ok())
+}
+
 /// Whether the C++ object `cpp` has a Rust object of `kind` (no lookup check line: a dispatch by kind asks it of
 /// every control).
 pub fn is(kind: Kind, cpp: *const c_void) -> bool {
-    !cpp.is_null() && registry().by_cpp.contains_key(&(cpp as usize, kind))
+    if cpp.is_null() {
+        return false;
+    }
+    let r = registry();
+    r.refs.contains_key(&(cpp as usize, kind)) || r.by_cpp.contains_key(&(cpp as usize, kind))
 }
 
 /// The Rust object of `kind` the C++ object `cpp` has, or NULL.
@@ -404,11 +459,7 @@ pub fn edit_call(control: Cpp, call: EeUiEditCall, a: isize, b: isize) -> Option
 
 /// One of `UIEntityGroup`'s methods on the group `group`.
 pub fn group_call(group: Cpp, call: EeUiEntityGroupCall, a: isize) -> isize {
-    let o = find(Kind::Group, group) as *const EeUiEntityGroup;
-    if o.is_null() {
-        return 0;
-    }
-    ee_ui_entity_group_call(o, call, a)
+    get_ref::<EeUiEntityGroup>(Kind::Group, group).map_or(0, |g| g.call(call, a))
 }
 
 /// One of `UIBackground`'s methods on the background `background`.
@@ -550,8 +601,7 @@ pub fn is_string_list(control: Cpp) -> bool {
 
 /// `dynamic_cast<UIFileComboBox*>(control) != NULL`: the file list record of a combo box.
 pub fn is_file_combo(control: Cpp) -> bool {
-    let o = peek(Kind::FileList, control) as *const crate::filelistobj::EeUiFileList;
-    crate::filelistobj::is_combo(o)
+    peek_ref::<crate::filelistobj::EeUiFileList>(Kind::FileList, control).is_some_and(|l| l.is_combo())
 }
 
 /// `UITextLabel::SetText(long)`'s text: `PlatIToA(value, 10)` (the sign, then the decimal digits).

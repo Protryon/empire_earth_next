@@ -447,7 +447,11 @@ fn toolkit_drop(k: K, r: *mut EeUiControlFields, cpp: Cpp) {
     match k {
         K::Button => bo::ee_ui_button_free(o(Kind::Button).cast()),
         K::ComboBox => co::ee_ui_combo_free(o(Kind::Combo).cast()),
-        K::FileComboBox | K::FileListBox => fo::ee_ui_file_list_free(o(Kind::FileList).cast()),
+        K::FileComboBox | K::FileListBox => {
+            if let Some(fl) = direct::get_ref::<fo::EeUiFileList>(Kind::FileList, cpp) {
+                fo::ee_ui_file_list_free(&fl);
+            }
+        }
         K::EditBox => eo::ee_ui_edit_free(o(Kind::Edit).cast()),
         K::TextLabel => lo::ee_ui_label_free(o(Kind::Label).cast()),
         K::Slider => sl::ee_ui_slider_free(o(Kind::Slider).cast()),

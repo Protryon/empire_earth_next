@@ -116,12 +116,11 @@ fn list_selection(list: UiCpp, selection: EeScreensShimULongOut) -> i32 {
 
 /// One of the file lists' methods on a `UIFileListBox` or `UIFileComboBox` (0 for another control).
 fn file_list(control: UiCpp, call: EeUiFileListCall, a: isize) -> isize {
-    let l = direct::find(Kind::FileList, control as *const c_void) as *const EeUiFileList;
-    if l.is_null() {
+    let Some(l) = direct::get_ref::<EeUiFileList>(Kind::FileList, control as *const c_void) else {
         return 0;
-    }
+    };
     // SAFETY: a live file list
-    unsafe { ee_ui_file_list_call(l, call, a) }
+    unsafe { ee_ui_file_list_call(&l, call, a) }
 }
 
 /// One of `UIHotKey`'s methods.

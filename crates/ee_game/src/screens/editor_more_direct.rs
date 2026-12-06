@@ -15,7 +15,7 @@ use ee_render::ge::prim::{ee_ge_prim_destroy, ee_ge_prim_vertices4, EeGePrim, Ee
 use ee_render::ge::texobj::EeGeTextureDescription;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
-use ee_ui::eventobj::{ee_ui_event_process, event_new, fields_of, EeUiEventKind};
+use ee_ui::eventobj::{ee_ui_event_process, fields_of};
 use ee_ui::listobj::{EeUiList, EeUiListCall, EeUiListSlot};
 use ee_ui::rect::UiRect;
 use ee_ui::slider_change::slider_change_event_new;

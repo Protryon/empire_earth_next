@@ -26,7 +26,7 @@ use crate::comboobj::EeUiCombo;
 use crate::controlobj::EeUiControlKind;
 use crate::direct::{self, Cpp};
 use crate::editobj::{ee_ui_edit_flags, ee_ui_edit_new, EeUiEdit};
-use crate::filelistobj::{ee_ui_file_list_call, ee_ui_file_list_new, EeUiFileList, EeUiFileListCall};
+use crate::filelistobj::{ee_ui_file_list_call, ee_ui_file_list_new, EeUiFileList, EeUiFileListCall, FileListRef};
 use crate::formobj::EeUiFormCall;
 use crate::graphobj::{ee_ui_graph_new, EeUiGraph, EeUiGraphFormatFn, EeUiGraphKind};
 use crate::hotkeyobj::{ee_ui_hotkey_call, ee_ui_hotkey_copy, ee_ui_hotkey_init, EeUiHotKeyCall, EeUiHotKeyFields};
@@ -68,12 +68,12 @@ struct RustControlBitmap {
     bitmap: EeUiBitmapFields,
 }
 
-/// `UIFileComboBox`: `UIComboBox` (`head` + `combo`) + `EeUiFileList*`.
+/// `UIFileComboBox`: `UIComboBox` (`head` + `combo`) + `FileListRef`.
 #[repr(C)]
 struct RustFileComboBox {
     head: RustControlHead,
     combo: *mut EeUiCombo,
-    file_list: *mut EeUiFileList,
+    file_list: Option<FileListRef>,
 }
 
 /// `UILines<UWideString>` view embedded in `UIListBox<UWideString>`.
@@ -103,11 +103,11 @@ pub struct RustLBString {
     pub copied_text: *mut c_void,
 }
 
-/// `UIFileListBox`: `UILBString` + `EeUiFileList*`.
+/// `UIFileListBox`: `UILBString` + `FileListRef`.
 #[repr(C)]
 struct RustFileListBox {
     base: RustLBString,
-    file_list: *mut EeUiFileList,
+    file_list: Option<FileListRef>,
 }
 
 /// MSVC `std::vector<UWideString>` 3-pointer layout (verified by `static_assert`).
@@ -650,7 +650,11 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                 ctl.cast()
             }
             K::FileComboBox => {
-                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustFileComboBox>()));
+                let ctl = Box::into_raw(Box::new(RustFileComboBox {
+                    head: core::mem::zeroed(),
+                    combo: ptr::null_mut(),
+                    file_list: None,
+                }));
                 let tl = rect.top_left();
                 let combo_rect = UiRect::new(tl.x, tl.y, tl.x + m.length, tl.y + 20.0);
                 init_head::<RustFileComboBox>(
@@ -678,7 +682,7 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                     m.border,
                 );
                 (*ctl).head.fields.mControlKind = EeUiControlKind::FileComboBox;
-                (*ctl).file_list = ee_ui_file_list_new(ctl.cast(), Some(ee_ui_file_combo_host), true);
+                (*ctl).file_list = Some(ee_ui_file_list_new(ctl.cast(), Some(ee_ui_file_combo_host), true));
                 ctl.cast()
             }
             K::EditBox => {
@@ -706,7 +710,7 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                 ctl.cast()
             }
             K::FileListBox => {
-                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustFileListBox>()));
+                let ctl = Box::into_raw(Box::new(RustFileListBox { base: core::mem::zeroed(), file_list: None }));
                 let empty = CppWideVec::EMPTY;
                 init_lbstring_in_place::<RustFileListBox>(
                     addr_of_mut!((*ctl).base),
@@ -721,7 +725,7 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                     EeUiListKind::String,
                 );
                 (*ctl).base.head.fields.mControlKind = EeUiControlKind::FileListBox;
-                (*ctl).file_list = ee_ui_file_list_new(ctl.cast(), Some(ee_ui_file_list_host), false);
+                (*ctl).file_list = Some(ee_ui_file_list_new(ctl.cast(), Some(ee_ui_file_list_host), false));
                 ctl.cast()
             }
             K::LineGraph => make_graph(m.id, rect, form, m.index, m.border, EeUiGraphKind::Line, None),
@@ -1026,9 +1030,8 @@ pub fn file_list_add_extension(control: usize, strings: usize, index: u32) {
         let v = &*(strings as *const RustWideVec);
         let elem = v.begin.add(index as usize);
         let text = ee_uwstring_text((*elem).rec);
-        let fl = direct::find(direct::Kind::FileList, control as Cpp);
-        if !fl.is_null() {
-            ee_ui_file_list_call(fl.cast(), EeUiFileListCall::AddExtension, text as isize);
+        if let Some(fl) = direct::get_ref::<EeUiFileList>(direct::Kind::FileList, control as Cpp) {
+            ee_ui_file_list_call(&fl, EeUiFileListCall::AddExtension, text as isize);
         }
     }
 }

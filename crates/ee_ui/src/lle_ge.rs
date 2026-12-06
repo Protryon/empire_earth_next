@@ -870,15 +870,17 @@ ops! {
     };
     /// `new UIEntityGroup`.
     form_group_new => |o, a, b, c, d, f| {
-        let g = Box::into_raw(Box::new(core::ptr::null_mut::<crate::groupobj::EeUiEntityGroup>()));
-        *g = crate::groupobj::ee_ui_entity_group_new(g.cast(), Some(crate::lle_hosts::ee_ui_group_host));
+        let g = Box::into_raw(Box::new(None::<crate::groupobj::GroupRef>));
+        *g = Some(crate::groupobj::ee_ui_entity_group_new(g.cast(), Some(crate::lle_hosts::ee_ui_group_host)));
         g as isize
     };
     /// `delete (UIEntityGroup*)a`.
     form_group_delete => |o, a, b, c, d, f| {
         if a != 0 {
-            let g = Box::from_raw(a as *mut *mut crate::groupobj::EeUiEntityGroup);
-            crate::groupobj::ee_ui_entity_group_free(*g);
+            let g = Box::from_raw(a as *mut Option<crate::groupobj::GroupRef>);
+            if let Some(ref group) = *g {
+                crate::groupobj::ee_ui_entity_group_free(group);
+            }
         }
         0
     };
