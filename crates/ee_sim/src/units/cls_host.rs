@@ -134,50 +134,53 @@ pub const EE_UNITS_CLS_GOAL_HAS_LOCATION: i32 = 37;
 /// EEUnitClassTransports.cpp `ee_units_cls_host`'s cases): the unit `a`'s cargo, container, command, home base and
 /// stats' turn speeds, the class `b`'s projectile's category, the map's size; None for the C++ host's.
 fn cls_view(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsClsIo) -> Option<i64> {
-    use crate::world::view::{ClassView, WorldRead, WorldView};
+    use crate::world::view::WorldRead;
     if let Some(v) = waypoint_op(op, a, c, io) {
         return Some(v);
     }
     if let Some(v) = crate::units::cls_mv_view::cls_mv_view(op, a, b, c, d, io) {
         return Some(v);
     }
-    if !matches!(
-        op,
-        EE_UNITS_CLS_CARGO
-            | EE_UNITS_CLS_CONTAINER
-            | EE_UNITS_CLS_COMMAND_TYPE
-            | EE_UNITS_CLS_HOME_BASE
-            | EE_UNITS_CLS_TURN_SPEEDS
-            | EE_UNITS_CLS_PROJECTILE_CATEGORY
-            | EE_UNITS_CLS_MAP_SIZE
-    ) {
-        return None;
+    match op {
+        EE_UNITS_CLS_MAP_SIZE => {
+            return crate::world::game_hooks::with_world(|w| Some(w.map()?.rts.mSize as i64));
+        }
+        EE_UNITS_CLS_PROJECTILE_CATEGORY => {
+            return crate::world::game_hooks::with_world(|w| {
+                let class = w.unit_classes().by_handle(b)?;
+                let proj = class.projectile_class_handle();
+                Some(w.unit_classes().by_handle(proj).map_or(-1, |p| p.fields.mCategory as i64))
+            });
+        }
+        EE_UNITS_CLS_CARGO | EE_UNITS_CLS_CONTAINER | EE_UNITS_CLS_HOME_BASE => {
+            use crate::world::unit_arrays::RawArray;
+            return crate::units::rec::with_unit(a, |u| {
+                if u.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+                    return None;
+                }
+                Some(match op {
+                    EE_UNITS_CLS_CARGO => {
+                        let cargo = u.complex.mCargo.as_slice();
+                        let idx = usize::try_from(c).ok()?;
+                        (*cargo.get(idx)?) as i64
+                    }
+                    EE_UNITS_CLS_CONTAINER => u.complex.mContainer as i64,
+                    _ => u.complex.mHomeBase as i64,
+                })
+            })
+            .flatten();
+        }
+        EE_UNITS_CLS_COMMAND_TYPE | EE_UNITS_CLS_TURN_SPEEDS => {}
+        _ => return None,
     }
     // SAFETY: the class bodies run inside the C++ caller's hold of the world; their handles are live
     let t = unsafe { WorldRead::begin() };
-    if op == EE_UNITS_CLS_MAP_SIZE {
-        return Some(WorldView::global(&t)?.map()?.size());
-    }
-    if op == EE_UNITS_CLS_PROJECTILE_CATEGORY {
-        // SAFETY: as above (`b` a class)
-        let class = unsafe { ClassView::of(&t, b) }?;
-        // SAFETY: the class's projectile class (0: none)
-        return Some(unsafe { ClassView::of(&t, class.projectile_class_handle()) }.map_or(-1, |p| p.category() as i64));
-    }
     let u = crate::units::rec::unit_view(&t, a)?;
     if !u.is_complex() {
         return None;
     }
     Some(match op {
-        EE_UNITS_CLS_CARGO => {
-            if c < 0 || c as usize >= u.cargo_len() {
-                return None;
-            }
-            u.cargo_handle(c as usize) as i64
-        }
-        EE_UNITS_CLS_CONTAINER => u.container_handle() as i64,
         EE_UNITS_CLS_COMMAND_TYPE => i64::from(u.command_type()),
-        EE_UNITS_CLS_HOME_BASE => u.home_base_handle() as i64,
         _ => {
             let s = &u.stats()?.upgrade().fields;
             io.p[0] = s.mMaxVelocity;

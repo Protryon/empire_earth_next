@@ -106,14 +106,14 @@ fn float(b: i64) -> f32 {
 /// Tile `tile`'s visibility count for `player` above `above` or the player's `mSeesAll` (`EETile::IsVisibleTo`: 0,
 /// `IsSeenBy`: 1; false for no tile).
 pub(crate) fn tile_seen(tile: u64, player: u64, above: u32) -> bool {
-    // SAFETY: as above; a live tile and player
-    let t = unsafe { crate::world::WorldRead::begin() };
-    // SAFETY: as above
-    let views = unsafe { (crate::world::view::TileView::of(&t, tile), crate::world::view::PlayerView::of(&t, player)) };
-    match views {
-        (Some(tile), Some(p)) => tile.visibility(p.id() as usize) > above || p.sees_all(),
-        _ => false,
-    }
+    crate::world::game_hooks::with_world(|w| {
+        let p = w.player_id_of_addr(player as usize).and_then(|id| w.player(id));
+        let t = w.map().and_then(|m| m.array_index_of_handle(tile).and_then(|idx| m.tile_by_array_index(idx as usize)));
+        match (t, p) {
+            (Some(tile), Some(p)) => tile.visibility(p.raw_id() as usize) > above || p.rts.mSeesAll,
+            _ => false,
+        }
+    })
 }
 
 /// An `EEOrbital`'s or `EEWheel`'s `mAngle` (ee/EEGraphicObject.h, ee/EEWheel.h: both a model pointer and two
@@ -269,28 +269,29 @@ impl P {
         crate::world::player_fields::fields_of(self.0)
     }
     /// `mComputerPlayer != NULL`
-    ///
-    /// # Safety
-    /// A live player.
-    unsafe fn has_computer(self) -> bool {
-        // SAFETY: the caller's contract
-        unsafe { !(*crate::world::player_fields::objects_of(self.0)).mComputerPlayer.is_null() }
+    fn has_computer(self) -> bool {
+        crate::world::game_hooks::with_world(|w| {
+            w.player_id_of_addr(self.0 as usize)
+                .and_then(|id| w.player(id))
+                .is_some_and(|p| !p.objects.mComputerPlayer.is_null())
+        })
     }
     /// `mHumanPlayer != NULL`
-    ///
-    /// # Safety
-    /// A live player.
-    unsafe fn has_human(self) -> bool {
-        // SAFETY: the caller's contract
-        unsafe { !(*crate::world::player_fields::objects_of(self.0)).mHumanPlayer.is_null() }
+    fn has_human(self) -> bool {
+        crate::world::game_hooks::with_world(|w| {
+            w.player_id_of_addr(self.0 as usize)
+                .and_then(|id| w.player(id))
+                .is_some_and(|p| !p.objects.mHumanPlayer.is_null())
+        })
     }
     /// `mEnemies[other's mPlayerID]`
-    ///
-    /// # Safety
-    /// Both live players.
-    unsafe fn enemy_of(self, other: P) -> u32 {
-        // SAFETY: the caller's contract
-        unsafe { (*self.saved()).mEnemies[(*other.rts()).mPlayerID as usize] }
+    fn enemy_of(self, other: P) -> u32 {
+        crate::world::game_hooks::with_world(|w| {
+            let a = w.player_id_of_addr(self.0 as usize).and_then(|id| w.player(id))?;
+            let b = w.player_id_of_addr(other.0 as usize).and_then(|id| w.player(id))?;
+            Some(a.saved.mEnemies[b.raw_id() as usize])
+        })
+        .unwrap_or(0)
     }
 }
 
@@ -299,8 +300,7 @@ impl P {
 /// # Safety
 /// Both live units with live players.
 pub(crate) unsafe fn units_enemy_state(a: u64, b: u64) -> u32 {
-    // SAFETY: the caller's contract
-    unsafe { P(U(a).player()).enemy_of(P(U(b).player())) }
+    P(U(a).player()).enemy_of(P(U(b).player()))
 }
 
 /// `kUnitCategorySubmergedNaval`, `kUnitCategorySeaAnimal`, `kActionUnderAttack`
@@ -352,28 +352,21 @@ fn disabled_unprotected(u: U) -> bool {
 
 /// `gWorld.mMap->GetTile(x, y)` (0 off the map or without a map; the arguments as the `unsigned long`s it takes)
 pub(crate) fn map_tile(x: i64, y: i64) -> i64 {
-    // SAFETY: the statements run on the simulation thread inside the C++ caller's hold of the world
-    let t = unsafe { crate::world::view::WorldRead::begin() };
     let ux = x as i32 as u32 as u64 as i64;
     let uy = y as i32 as u32 as u64 as i64;
-    crate::world::view::WorldView::global(&t)
-        .and_then(|w| w.map())
-        .and_then(|m| m.tile(ux, uy))
-        .map_or(0, |tile| tile.handle() as i64)
+    crate::world::game_hooks::with_world(|w| {
+        w.map().and_then(|m| m.tile(ux, uy)).map_or(0, |tile| tile.as_handle() as i64)
+    })
 }
 
 /// `gWorld.mMap` (0: none)
 fn world_map() -> u64 {
-    // SAFETY: as [`map_tile`]
-    unsafe { (*world_rts()).mMap as u64 }
+    crate::world::game_hooks::with_world(|w| w.map().map_or(0, |m| m.as_handle()))
 }
 
 /// `gPhysics->mGameTime` (the physics' `long`)
-///
-/// # Safety
-/// The physics exists.
-pub(crate) unsafe fn game_time() -> i64 {
-    // SAFETY: the caller's contract
+pub(crate) fn game_time() -> i64 {
+    // SAFETY: simulation thread holds the world
     let t = unsafe { WorldRead::begin() };
     crate::world::WorldView::global(&t).map_or(0, |w| w.game_time())
 }
@@ -1608,12 +1601,12 @@ unsafe fn world_units_first() -> u64 {
 }
 
 /// `gWorld.mPlayers[index]`
-///
-/// # Safety
-/// The world is live; `index` below its 17 slots.
-unsafe fn world_player(index: u64) -> u64 {
-    // SAFETY: the caller's contract
-    unsafe { (*world_rts()).mPlayers[index as usize] as u64 }
+fn world_player(index: u64) -> u64 {
+    crate::world::game_hooks::with_world(|w| {
+        crate::ids::PlayerId::from_index(index as usize)
+            .and_then(|id| w.player(id))
+            .map_or(0, |p| std::ptr::from_ref(p) as usize as u64)
+    })
 }
 
 /// The answer of `ee_units_eu_host`'s statement `op` (EEUnit.cpp; the statements of eu_hit.rs and eu_body.rs) when
@@ -2618,10 +2611,9 @@ pub(crate) unsafe fn dop_view(
     use crate::units::dop_repair::*;
     let u = U(unit);
     let o = U(a);
-    // SAFETY: the host's contract: the live unit's held unit `i`
-    let held = |i: i64| unsafe { (*u.cx()).mHeldUnits.as_mut_slice().as_mut_ptr().add(i as usize) as *mut usize };
     // SAFETY: the host's contract: each statement reads or writes a member of live objects, as its C++ did
     unsafe {
+        let held = |i: i64| (*u.cx()).mHeldUnits.as_mut_slice().as_mut_ptr().add(i as usize) as *mut usize;
         Some(match op {
             // units round 16 (fork C): the old save's attack goal takes the unit as its attacker again
             EE_UNITS_DOP_SET_ATTACKER => {

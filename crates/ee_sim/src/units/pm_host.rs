@@ -28,7 +28,6 @@ use crate::units::uck_kinds::game::ee_units_uck_call as uck_call;
 use crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
 use crate::units::unit_calls::game::ee_units_unit_call as unit_call;
 use crate::units::unit_calls::EE_UNITS_VC_IS_PASSABLE_BY;
-use crate::world::view::PlayerView;
 use crate::world::view::{UnitView, WorldRead};
 
 /// The goal asks ([`goal_ask`]): the attack goal's cast and target, the heal goal's cast and target, the gather goal's
@@ -432,28 +431,32 @@ impl PmHost for Game {
     }
     // the waypoints: Rust's list (waypoints.rs); `obj` is the model's live complex unit
     fn waypoint_count(&mut self, obj: u64) -> i32 {
-        unsafe { crate::units::waypoints::list(obj) }.len() as i32
+        read_unit(obj, |u| u.waypoints.as_deref().map_or(0, |w| w.len() as i32)).unwrap_or(0)
     }
     fn next_waypoint(&mut self, obj: u64, out: &mut Ge3DPoint) -> i32 {
-        match unsafe { crate::units::waypoints::list(obj) }.front() {
-            Some(w) => {
-                *out = point(w.location);
+        match read_unit(obj, |u| u.waypoints.as_deref().and_then(|w| w.front().map(|wp| wp.location))).flatten() {
+            Some(loc) => {
+                *out = point(loc);
                 0
             }
             None => crate::units::waypoints::EE_UNITS_WAYPOINTS_NONE,
         }
     }
     fn first_waypoint_z(&mut self, obj: u64) -> f32 {
-        unsafe { crate::units::waypoints::list(obj) }.front().map_or(0.0, |w| w.location[2])
+        read_unit(obj, |u| u.waypoints.as_deref().and_then(|w| w.front()).map_or(0.0, |wp| wp.location[2]))
+            .unwrap_or(0.0)
     }
     fn path_length(&mut self, obj: u64, io: &mut f32) {
-        if let Some((_, l)) = unsafe { crate::units::waypoints::list(obj) }.path_start() {
+        if let Some((_, l)) = read_unit(obj, |u| u.waypoints.as_deref().and_then(|w| w.path_start())).flatten() {
             *io = l;
         }
     }
     fn path_start(&mut self, obj: u64) -> Ge3DPoint {
         // the list's start (the origin for an empty list)
-        unsafe { crate::units::waypoints::list(obj) }.path_start().map_or(Ge3DPoint::default(), |(p, _)| point(p))
+        read_unit(obj, |u| {
+            u.waypoints.as_deref().and_then(|w| w.path_start()).map_or(Ge3DPoint::default(), |(p, _)| point(p))
+        })
+        .unwrap_or_default()
     }
     fn command_type(&mut self, obj: u64) -> u32 {
         with_unit(obj, |u| u.command_type())
@@ -589,12 +592,12 @@ impl PmHost for Game {
         if theirs == mine {
             return true;
         }
-        // SAFETY: the physics' caller holds the world; the players are live
-        let t = unsafe { WorldRead::begin() };
-        let (Some(m), Some(o)) = (unsafe { PlayerView::of(&t, mine) }, unsafe { PlayerView::of(&t, theirs) }) else {
-            return false;
-        };
-        m.enemy(o.id() as usize) == 0
+        crate::world::game_hooks::with_world(|w| {
+            let m = w.player_id_of_addr(mine as usize).and_then(|id| w.player(id))?;
+            let o = w.player_id_of_addr(theirs as usize).and_then(|id| w.player(id))?;
+            Some(m.saved.mEnemies[o.raw_id() as usize] == 0)
+        })
+        .unwrap_or(false)
     }
     fn trample(&mut self, obj: u64, other: u64) {
         // the shared damage function (ee_combat damage.rs; combat.yaml trample_damage/_threshold), then the hit
@@ -645,9 +648,8 @@ impl PmHost for Game {
         }
         // `EEUnitClassOfKind<EE_CLASS_KIND_GATE>(mUnitClass)`
         let gate = with_unit(obj, |u| {
-            // SAFETY: the live class's record
             u.class().is_some_and(|c| {
-                crate::units::cls_condition::class_kinds(unsafe { &*c.fields().ptr() })
+                crate::units::cls_condition::class_kinds(&c.unit_class().fields)
                     & crate::units::kinds::EE_CLASS_KIND_GATE
                     != 0
             })
@@ -659,31 +661,30 @@ impl PmHost for Game {
     }
     fn tile(&mut self, x: i32, y: i32) -> u64 {
         // `gWorld.mMap->GetTile(x, y)` (0 off the map)
-        // SAFETY: the physics' caller holds the world
-        let t = unsafe { WorldRead::begin() };
-        crate::world::view::WorldView::global(&t)
-            .and_then(|w| w.map())
-            .and_then(|m| m.tile(x as u32 as i64, y as u32 as i64))
-            .map_or(0, |v| v.handle())
+        crate::world::game_hooks::with_world(|w| {
+            w.map().and_then(|m| m.tile(x as u32 as i64, y as u32 as i64)).map_or(0, |v| v.as_handle())
+        })
     }
     fn tile_info(&mut self, tile: u64) -> EeUnitsPmTile {
-        // SAFETY: the physics' call runs inside the C++ caller's hold of the world; `tile` is a live tile or 0
-        let t = unsafe { WorldRead::begin() };
-        match unsafe { crate::world::view::TileView::of(&t, tile) } {
-            Some(v) => {
-                EeUnitsPmTile { terrain_type: v.terrain_type() as i32, ai_value: v.ai_value(), height: v.height() }
-            }
-            None => EeUnitsPmTile::default(),
-        }
+        crate::world::game_hooks::with_world(|w| {
+            w.map()
+                .and_then(|m| m.array_index_of_handle(tile).and_then(|idx| m.tile_by_array_index(idx as usize)))
+                .map_or_else(EeUnitsPmTile::default, |v| EeUnitsPmTile {
+                    terrain_type: v.terrain_type(),
+                    ai_value: v.ai_value(),
+                    height: v.height(),
+                })
+        })
     }
     fn tile_unit_first(&mut self, tile: u64) -> u64 {
         if tile == 0 {
             return 0;
         }
-        // SAFETY: a live tile of the map
-        let t = unsafe { WorldRead::begin() };
-        unsafe { crate::world::view::TileView::of(&t, tile) }
-            .map_or(0, |v| crate::world::map::tile_cursor::first(v.as_tile()))
+        crate::world::game_hooks::with_world(|w| {
+            w.map()
+                .and_then(|m| m.array_index_of_handle(tile).and_then(|idx| m.tile_by_array_index(idx as usize)))
+                .map_or(0, crate::world::map::tile_cursor::first)
+        })
     }
     fn tile_unit_next(&mut self, node: u64) -> u64 {
         crate::world::map::tile_cursor::next(node)
@@ -697,11 +698,11 @@ impl PmHost for Game {
     fn can_move_on_terrain(&mut self, obj: u64, terrain: i32) -> bool {
         with_unit(obj, |u| {
             let Some(c) = u.class() else { return false };
-            let stats = u.stats().map(|s| s.fields());
-            // SAFETY: live records of the unit's class and stats
-            unsafe {
-                crate::units::cls_answers::can_move_on_terrain(&*c.fields().ptr(), stats.map(|s| &*s.ptr()), terrain)
-            }
+            crate::units::cls_answers::can_move_on_terrain(
+                &c.unit_class().fields,
+                u.stats().map(|s| &s.upgrade().fields),
+                terrain,
+            )
         })
     }
     fn passable_by(&mut self, unit: u64, obj: u64) -> bool {
@@ -872,11 +873,15 @@ impl FlightHost for Game {
             let class = if launcher { u.launcher_class_handle() } else { u.class().map_or(0, |c| c.handle()) };
             (u.player().map_or(0, |p| p.handle()), class)
         });
-        // SAFETY: the physics' caller holds the world; the live class and stats
-        let t = unsafe { WorldRead::begin() };
-        let unit_type = unsafe { crate::world::view::ClassView::of(&t, class) }.map_or(0, |c| c.unit_type());
-        let upgrade = crate::units::player_upgrades::at(player, unit_type as usize);
-        unsafe { crate::world::view::StatsView::of(&t, upgrade) }.map_or(0.0, |s| s.upgrade().fields.mLaunchSpeed)
+        let unit_type = crate::world::game_hooks::with_world(|w| {
+            w.unit_classes().by_handle(class).map_or(0, |c| c.fields.mUnitType as usize)
+        });
+        let upgrade = crate::units::player_upgrades::at(player, unit_type);
+        // SAFETY: the physics' caller holds the world; the live stats
+        unsafe {
+            let t = WorldRead::begin();
+            crate::world::view::StatsView::of(&t, upgrade).map_or(0.0, |s| s.upgrade().fields.mLaunchSpeed)
+        }
     }
     fn projectile_start(&mut self, obj: u64) -> [f32; 3] {
         read_unit(obj, |u| {
@@ -983,10 +988,10 @@ pub fn note_step(kind: i32, obj: u64, action: u32) {
     };
     let ticks = {
         // SAFETY: on the physics thread inside the C++ caller's hold of the world
-        let t = unsafe { WorldRead::begin() };
-        crate::world::view::WorldView::global(&t)
-            .and_then(|w| w.physics())
-            .map_or(0, |p| unsafe { (*p.ptr()).mNumTicksDone })
+        unsafe {
+            let t = WorldRead::begin();
+            crate::world::view::WorldView::global(&t).and_then(|w| w.physics()).map_or(0, |p| (*p.ptr()).mNumTicksDone)
+        }
     };
     pm_note::note(ticks, kind as u32, unit_id, action, &words);
 }

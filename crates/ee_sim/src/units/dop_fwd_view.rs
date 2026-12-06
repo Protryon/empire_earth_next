@@ -47,9 +47,7 @@ pub(crate) unsafe fn save_fwd(unit: u64, op: i32, io: &mut EeUnitsUnitSaveIo) ->
     Some(match op {
         // `theComplex->GetUnitClass()->FindAction((unsigned long)io->i) != NULL`
         EE_UNITS_DOPS_FINDS_ACTION => {
-            // SAFETY: the caller's contract: the unit's live class
-            let action =
-                unsafe { crate::units::goal_fwd_view::find_action(crate::units::uai_fwd_view::class_of(unit), io.i) };
+            let action = crate::units::goal_fwd_view::find_action(crate::units::uai_fwd_view::class_of(unit), io.i);
             i32::from(action != 0)
         }
         _ => return None,

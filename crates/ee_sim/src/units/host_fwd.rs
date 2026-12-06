@@ -186,9 +186,7 @@ pub(crate) const NO_SOURCE: (i32, i32) = (-10000, -10000);
 
 /// `gWorld.mMap` (0: none)
 pub(crate) fn world_map() -> u64 {
-    // SAFETY: the simulation thread's read of the live world
-    let t = unsafe { crate::world::WorldRead::begin() };
-    crate::world::WorldView::global(&t).and_then(|w| w.map()).map_or(0, |m| m.handle())
+    crate::world::game_hooks::with_world(|w| w.map().map_or(0, |m| m.as_handle()))
 }
 
 pub(crate) fn p(h: u64) -> *mut c_void {
@@ -256,21 +254,15 @@ pub(crate) fn cx(unit: u64) -> *mut EeUnitsComplexUnitFields {
 }
 
 /// `EEUnitClassOfKind<kind>(class)`: returns `class` if its category has bit `kind`, else 0.
-///
-/// # Safety
-/// `class` is 0 or a live `EEUnitClass*`.
-pub(crate) unsafe fn class_of_kind(class: u64, kind: u64) -> u64 {
+pub(crate) fn class_of_kind(class: u64, kind: u64) -> u64 {
     if class == 0 {
         return 0;
     }
-    // SAFETY: the caller's contract
-    let cat = unsafe {
-        (*at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(
-            class,
-            std::mem::offset_of!(crate::world::UnitClass, fields),
-        ))
-        .mCategory
-    } as usize;
+    let Some(cat) = crate::world::game_hooks::with_world(|w| {
+        w.unit_classes().by_handle(class).map(|c| c.fields.mCategory as usize)
+    }) else {
+        return 0;
+    };
     if cat < crate::units::kinds::EE_UNIT_CLASS_KINDS.len() && crate::units::kinds::EE_UNIT_CLASS_KINDS[cat] & kind != 0
     {
         class
@@ -281,24 +273,16 @@ pub(crate) unsafe fn class_of_kind(class: u64, kind: u64) -> u64 {
 
 /// `gUnitClassTable[index]` (0 for none).
 pub(crate) fn class_at(index: usize) -> u64 {
-    // SAFETY: the simulation thread's read of the class table
-    let t = unsafe { crate::world::WorldRead::begin() };
-    crate::world::view::ClassView::by_index(&t, index).map_or(0, |k| k.handle())
+    crate::world::unit_class::class_handle_at(index).unwrap_or(0)
 }
 
 /// `EEComplexUnit::mPhysicalModel.GetLocation()` as a 4x4 matrix.
-///
-/// # Safety
-/// `unit` is a live `EEComplexUnit*`.
-pub(crate) unsafe fn unit_transform(unit: u64) -> [[f32; 4]; 4] {
+pub(crate) fn unit_transform(unit: u64) -> [[f32; 4]; 4] {
     with_unit(unit, |u| u.physical_model.location.m).unwrap_or([[0.0; 4]; 4])
 }
 
 /// `EEUnitStoreMoved(&unit->mPhysicalModel)`.
-///
-/// # Safety
-/// `unit` is a live `EEComplexUnit*`.
-pub(crate) unsafe fn unit_store_moved(unit: u64) {
+pub(crate) fn unit_store_moved(unit: u64) {
     let moved = with_unit(unit, |u| {
         if u.rts.mInUnitStore {
             let m = &u.physical_model.location.m;
@@ -314,40 +298,28 @@ pub(crate) unsafe fn unit_store_moved(unit: u64) {
 }
 
 /// `unit->mPhysicalModel.SetLocation(m)`.
-///
-/// # Safety
-/// `unit` is a live `EEComplexUnit*`.
-pub(crate) unsafe fn set_unit_transform(unit: u64, m: [[f32; 4]; 4]) {
+pub(crate) fn set_unit_transform(unit: u64, m: [[f32; 4]; 4]) {
     with_unit_mut(unit, |u| u.physical_model.location.m = m);
-    // SAFETY: unit is a live complex unit
-    unsafe { unit_store_moved(unit) };
+    unit_store_moved(unit);
 }
 
 /// `unit->mPhysicalModel.SetLocationXY(x, y)`.
-///
-/// # Safety
-/// `unit` is a live `EEComplexUnit*`.
-pub(crate) unsafe fn set_unit_location_xy(unit: u64, x: f32, y: f32) {
+pub(crate) fn set_unit_location_xy(unit: u64, x: f32, y: f32) {
     with_unit_mut(unit, |u| {
         u.physical_model.location.m[0][3] = x;
         u.physical_model.location.m[1][3] = y;
     });
-    // SAFETY: unit is a live complex unit
-    unsafe { unit_store_moved(unit) };
+    unit_store_moved(unit);
 }
 
 /// `unit->mPhysicalModel.SetLocationXYZ(x, y, z)`.
-///
-/// # Safety
-/// `unit` is a live `EEComplexUnit*`.
-pub(crate) unsafe fn set_unit_location_xyz(unit: u64, x: f32, y: f32, z: f32) {
+pub(crate) fn set_unit_location_xyz(unit: u64, x: f32, y: f32, z: f32) {
     with_unit_mut(unit, |u| {
         u.physical_model.location.m[0][3] = x;
         u.physical_model.location.m[1][3] = y;
         u.physical_model.location.m[2][3] = z;
     });
-    // SAFETY: unit is a live complex unit
-    unsafe { unit_store_moved(unit) };
+    unit_store_moved(unit);
 }
 
 /// `unit->mPhysicalModel.SetModel(model)`.
@@ -372,28 +344,18 @@ pub(crate) unsafe fn unit_pm_model(unit: u64) -> *mut c_void {
 }
 
 /// `unit->mPhysicalModel.GetScale()` / `SetScale(s)`.
-///
-/// # Safety
-/// `unit` is a live `EEComplexUnit*`.
-pub(crate) unsafe fn unit_scale(unit: u64) -> f32 {
+pub(crate) fn unit_scale(unit: u64) -> f32 {
     with_unit(unit, |u| u.physical_model.scale).unwrap_or(1.0)
 }
-/// # Safety
-/// `unit` is a live `EEComplexUnit*`.
-pub(crate) unsafe fn set_unit_scale(unit: u64, s: f32) {
+pub(crate) fn set_unit_scale(unit: u64, s: f32) {
     with_unit_mut(unit, |u| u.physical_model.scale = s);
 }
 
 /// `unit->mPhysicalModel.GetFrame()` / `SetFrame(frame)`.
-///
-/// # Safety
-/// `unit` is a live `EEComplexUnit*`.
-pub(crate) unsafe fn unit_frame(unit: u64) -> u32 {
+pub(crate) fn unit_frame(unit: u64) -> u32 {
     with_unit(unit, |u| u.physical_model.frame).unwrap_or(0)
 }
-/// # Safety
-/// `unit` is a live `EEComplexUnit*`.
-pub(crate) unsafe fn set_unit_frame(unit: u64, frame: u32) {
+pub(crate) fn set_unit_frame(unit: u64, frame: u32) {
     with_unit_mut(unit, |u| u.physical_model.frame = frame);
 }
 
@@ -426,10 +388,7 @@ pub(crate) unsafe fn unit_model(unit: u64) -> u64 {
 }
 
 /// `EEComplexUnit::mPhysicalModel.GetLocation()` position `[x, y, z]`.
-///
-/// # Safety
-/// `unit` is a live `EEComplexUnit*`.
-pub(crate) unsafe fn unit_location(unit: u64) -> [f32; 3] {
+pub(crate) fn unit_location(unit: u64) -> [f32; 3] {
     with_unit(unit, |u| {
         let m = &u.physical_model.location.m;
         [m[0][3], m[1][3], m[2][3]]
@@ -438,28 +397,26 @@ pub(crate) unsafe fn unit_location(unit: u64) -> [f32; 3] {
 }
 
 /// `EEUnit::GetPosition`: a complex unit's physical location, else tile center at tile height.
-///
-/// # Safety
-/// `unit` is a live `EEUnit*`.
-pub(crate) unsafe fn unit_position(unit: u64) -> [f32; 3] {
-    let info = with_unit(unit, |u| (u.unit.mComplexUnit as u64, u.rts.mTile as u64, u.rts.mTileX, u.rts.mTileY));
-    let Some((complex, tile_ptr, tx, ty)) = info else {
-        return [0.0; 3];
-    };
-    if complex != 0 {
-        with_unit(complex, |u| {
-            let m = &u.physical_model.location.m;
-            [m[0][3], m[1][3], m[2][3]]
-        })
-        .unwrap_or([0.0; 3])
-    } else {
-        // SAFETY: live tile under the caller's world hold
-        let h = unsafe {
-            let t = crate::world::WorldRead::begin();
-            crate::world::view::TileView::of(&t, tile_ptr).map_or(0.0, |tile| tile.height())
+pub(crate) fn unit_position(unit: u64) -> [f32; 3] {
+    crate::world::game_hooks::with_world(|w| {
+        let Some(u) = w.units().get_by_handle(unit) else {
+            return [0.0; 3];
         };
-        [tx as f32 + 0.5, ty as f32 + 0.5, h]
-    }
+        let complex = u.unit.mComplexUnit as u64;
+        if complex != 0 {
+            w.units().get_by_handle(complex).map_or([0.0; 3], |cu| {
+                let m = &cu.physical_model.location.m;
+                [m[0][3], m[1][3], m[2][3]]
+            })
+        } else {
+            let tile_ptr = u.rts.mTile as u64;
+            let h = w
+                .map()
+                .and_then(|m| m.array_index_of_handle(tile_ptr).and_then(|idx| m.tile_by_array_index(idx as usize)))
+                .map_or(0.0, |tile| tile.height());
+            [u.rts.mTileX as f32 + 0.5, u.rts.mTileY as f32 + 0.5, h]
+        }
+    })
 }
 
 /// `RTSDummyHead(link) != NULL`: whether `link` is `&gWorld.mUnits`.
@@ -468,10 +425,7 @@ pub(crate) fn is_dummy_head(link: u64) -> bool {
 }
 
 /// `EEComplexUnit::IsProtected()`.
-///
-/// # Safety
-/// `unit` is a live `EEComplexUnit*`.
-pub(crate) unsafe fn is_protected(unit: u64) -> bool {
+pub(crate) fn is_protected(unit: u64) -> bool {
     with_unit(unit, |u| {
         u.complex.mIsDisabled && (u.complex.mDisabledReason == 0x1a || u.complex.mDisabledReason == 0x1c)
     })
@@ -520,14 +474,10 @@ pub(crate) fn game_variant_fields() -> ee_data::tables::EeDataGameVariantFields 
 }
 
 /// `player->GetPlayerID()`.
-///
-/// # Safety
-/// `player` is a live `EEPlayer*`.
-pub(crate) unsafe fn player_id_of(player: u64) -> u32 {
-    // SAFETY: the caller's contract
-    let t = unsafe { crate::world::WorldRead::begin() };
-    // SAFETY: the caller's contract
-    unsafe { crate::world::view::PlayerView::of(&t, player) }.map_or(0, |pl| pl.id() as u32)
+pub(crate) fn player_id_of(player: u64) -> u32 {
+    crate::world::game_hooks::with_world(|w| {
+        w.player_id_of_addr(player as usize).and_then(|id| w.player(id)).map_or(0, |pl| pl.raw_id())
+    })
 }
 
 /// `player->GetTechTree()->Get(id)` (0 for none).
@@ -545,16 +495,13 @@ pub(crate) unsafe fn tech_node_ptr(player: u64, id: i64) -> u64 {
 }
 
 /// `tile->GetVisibility(player->GetPlayerID())`.
-///
-/// # Safety
-/// `tile` is a live `EETile*` and `player` is a live `EEPlayer*`.
-pub(crate) unsafe fn tile_visibility(tile: u64, player: u64) -> u32 {
-    // SAFETY: the caller's contract
-    let t = unsafe { crate::world::WorldRead::begin() };
-    // SAFETY: the caller's contract
-    let pid = unsafe { player_id_of(player) } as usize;
-    // SAFETY: the caller's contract
-    unsafe { crate::world::view::TileView::of(&t, tile) }.map_or(0, |tl| tl.visibility(pid))
+pub(crate) fn tile_visibility(tile: u64, player: u64) -> u32 {
+    crate::world::game_hooks::with_world(|w| {
+        let pid = w.player_id_of_addr(player as usize).and_then(|id| w.player(id)).map_or(0, |pl| pl.raw_id() as usize);
+        w.map()
+            .and_then(|m| m.array_index_of_handle(tile).and_then(|idx| m.tile_by_array_index(idx as usize)))
+            .map_or(0, |tl| tl.visibility(pid))
+    })
 }
 
 /// `gWorld.mEffectManager->CreateUnitEffect(unit, effect, out, keeps_unit, 0, 0)`.
@@ -643,12 +590,9 @@ const POWER_CAMOUFLAGE: i32 = 49;
 const POWER_PARATROOPERS: i32 = 52;
 
 /// `gCivPowersManager.HasPower(unit's player, id)`
-///
-/// # Safety
-/// A live unit.
-pub(crate) unsafe fn has_power(unit: u64, id: i32) -> i64 {
-    // SAFETY: the caller's contract
-    i64::from(unsafe { (crate::host::game().ee_screens_civm_has_power)((*rts(unit)).mPlayer as usize, id) })
+pub(crate) fn has_power(unit: u64, id: i32) -> i64 {
+    let player = with_unit(unit, |u| u.rts.mPlayer as usize).unwrap_or(0);
+    i64::from((crate::host::game().ee_screens_civm_has_power)(player, id))
 }
 
 /// `gUnitSetManager.GetSet(GetPowerRecord(kCivPowerCamouflage)->mUnitSet)`
@@ -753,12 +697,14 @@ pub(crate) fn resource_users(unit: u64) -> i32 {
 /// Unit `unit`'s `GetTechTreeNode()`'s `mData->mKind`, -1 without a node (its owner's tree's node of its class's
 /// technology: tech tree_objects.rs, as cp town_world.rs reads it)
 fn node_kind(unit: u64) -> i64 {
-    let (player, technology) = {
-        // SAFETY: the hosts' live unit, read on the simulation thread
-        let t = unsafe { crate::world::WorldRead::begin() };
-        // SAFETY: as above
-        let Some(u) = crate::units::rec::unit_view(&t, unit) else { return -1 };
-        (u.player().map_or(0, |p| p.handle()), u.class().map_or(0, |c| c.technology()))
+    let Some((player, technology)) = crate::world::game_hooks::with_world(|w| {
+        let u = w.units().get_by_handle(unit)?;
+        let player = u.rts.mPlayer as u64;
+        let cls = u.unit.mUnitClass as u64;
+        let tech = w.unit_classes().by_handle(cls).map_or(0, |c| c.fields.mTechnology);
+        Some((player, tech))
+    }) else {
+        return -1;
     };
     use crate::tech::tree_objects as to;
     // SAFETY: the unit's live player and its tree; a live node's data
@@ -809,10 +755,7 @@ unsafe fn influence(add: bool, unit: u64, x: i32, y: i32) -> i64 {
 }
 
 /// `mGoalQueues[i]`'s Rust queue.
-///
-/// # Safety
-/// A live complex unit with more than `i` queues.
-pub(crate) unsafe fn queue(unit: u64, i: i64) -> *mut crate::units::goals::EeUnitsGoalQueue {
+pub(crate) fn queue(unit: u64, i: i64) -> *mut crate::units::goals::EeUnitsGoalQueue {
     with_unit(unit, |u| u.goal_queues().get(i as usize).copied().unwrap_or(0) as *mut _).unwrap_or(null_mut())
 }
 
@@ -2216,9 +2159,7 @@ pub(crate) fn mesh_z_bits(x: i64, y: i64) -> i64 {
 
 /// `EEMap::IsEdgeTile(x, y)` of the world's map (the record's edge sums)
 pub(crate) fn is_edge_tile(x: i32, y: i32) -> bool {
-    // SAFETY: the simulation thread's read of the live world; the live map's record (plain members)
-    let t = unsafe { crate::world::WorldRead::begin() };
-    let Some(m) = crate::world::WorldView::global(&t).and_then(|w| w.map()).map(|m| unsafe { *m.rts().ptr() }) else {
+    let Some(m) = crate::world::game_hooks::with_world(|w| w.map().map(|m| m.rts)) else {
         return false;
     };
     x.wrapping_add(y) == m.mL195608
@@ -2374,14 +2315,10 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
     match op {
         // gDataPreLoading->PostLoadUnitClass(player a's id, b), PostUnloadUnitClass(the ghost's player's, its class's)
         crate::units::ghost_body::EE_UNITS_GHOST_LOCK_ENTER => Some(ghost_lock(true)),
-        crate::units::ghost_body::EE_UNITS_GHOST_AIRPORT_TILE_SIZE => Some(unsafe {
-            let cls = class_at(crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as usize);
-            (*at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(
-                cls,
-                std::mem::offset_of!(crate::world::UnitClass, fields),
-            ))
-            .mTileSize as i64
-        }),
+        crate::units::ghost_body::EE_UNITS_GHOST_AIRPORT_TILE_SIZE => Some(crate::world::game_hooks::with_world(|w| {
+            w.class(crate::ids::ClassId::new(crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as u16))
+                .map_or(0, |c| c.fields.mTileSize as i64)
+        })),
         crate::units::ghost_body::EE_UNITS_GHOST_LOCATION_TO_TILE => {
             // SAFETY: a live ghost (its record at offset 0)
             unsafe {
@@ -2399,19 +2336,20 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
             Some(0)
         }
         crate::units::ghost_make::EE_UNITS_GHOST_GATE_CLASS => {
-            Some(unsafe { class_of_kind(a, crate::units::kinds::EE_CLASS_KIND_GATE) } as i64)
+            Some(class_of_kind(a, crate::units::kinds::EE_CLASS_KIND_GATE) as i64)
         }
         crate::units::ghost_more::EE_UNITS_GHOST_M_READ_ULONG => {
             let mut io = crate::units::player_save::EeUnitsPlayerSaveIo::default();
             // SAFETY: live FSFile and output ulong
             let r = unsafe {
-                crate::units::save_prim::game::ee_units_save_primitive(
+                let r = crate::units::save_prim::game::ee_units_save_primitive(
                     p(a),
                     crate::units::player_save::EE_UNITS_PLAYER_SAVE_READ_ULONG,
                     &mut io,
-                )
+                );
+                *pm::<u32>(b as u64) = io.i as u32;
+                r
             };
-            unsafe { *pm::<u32>(b as u64) = io.i as u32 };
             Some(i64::from(r))
         }
         crate::units::ghost_more::EE_UNITS_GHOST_M_WRITE_ULONG => {
@@ -2457,12 +2395,12 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
         }
         crate::units::ghost_more::EE_UNITS_GHOST_M_WRITE_PLAYER_ID => {
             // SAFETY: live ghost and FSFile
-            let pid = unsafe {
-                let g = &*pc::<crate::units::obj_fields::EeUnitsGhostFields>(ghost);
-                player_id_of(g.mPlayer as u64)
-            };
-            let mut io = crate::units::player_save::EeUnitsPlayerSaveIo { i: pid as i64, ..Default::default() };
             let r = unsafe {
+                let g = &*pc::<crate::units::obj_fields::EeUnitsGhostFields>(ghost);
+                let mut io = crate::units::player_save::EeUnitsPlayerSaveIo {
+                    i: player_id_of(g.mPlayer as u64) as i64,
+                    ..Default::default()
+                };
                 crate::units::save_prim::game::ee_units_save_primitive(
                     p(a),
                     crate::units::player_save::EE_UNITS_PLAYER_SAVE_WRITE_ULONG,
@@ -2473,12 +2411,9 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
         }
         crate::units::ghost_body::EE_UNITS_GHOST_LOCK_LEAVE => Some(ghost_lock(false)),
         // gWorld.GetMap()->GetTile(b, c)->mTerrainType
-        crate::units::ghost_body::EE_UNITS_GHOST_TILE_TERRAIN => {
-            // SAFETY: the one world's map, read on the thread that holds it
-            let t = unsafe { crate::world::WorldRead::begin() };
-            let w = crate::world::WorldView::global(&t);
-            Some(w.and_then(|w| w.map()).and_then(|m| m.tile(b, c)).map_or(0, |tile| tile.terrain_type()))
-        }
+        crate::units::ghost_body::EE_UNITS_GHOST_TILE_TERRAIN => Some(crate::world::game_hooks::with_world(|w| {
+            w.map().and_then(|m| m.tile(b, c)).map_or(0, |tile| tile.terrain_type() as i64)
+        })),
         // the unit a's Dereference()
         crate::units::ghost_body::EE_UNITS_GHOST_UNIT_DEREFERENCE => {
             // SAFETY: a live unit

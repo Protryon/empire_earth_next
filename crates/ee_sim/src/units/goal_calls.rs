@@ -94,23 +94,18 @@ pub unsafe fn ee_units_goal_new_load(
     container: u64,
     units: *mut core::ffi::c_void,
 ) -> *mut EeUnitsGoalBase {
-    // SAFETY: the caller's contract
-    let mut handles = unsafe { vector_pointers(units) };
-    // SAFETY: live units
-    unsafe { sort_load_units(&mut handles) };
-    // SAFETY: the caller's vector
-    unsafe { crate::units::uu_host::set_units(units, &handles) };
-    // SAFETY: live handles
-    unsafe { new_load(kind, arg, container, &handles) }
+    // SAFETY: the caller's contract: `units` is a live `std::vector<EEComplexUnit*>` of live handles
+    unsafe {
+        let mut handles = vector_pointers(units);
+        sort_load_units(&mut handles);
+        crate::units::uu_host::set_units(units, &handles);
+        new_load(kind, arg, container, &handles)
+    }
 }
 
 /// `NewLoad`'s order of the units: `std::sort` by `mUnitID`, then `std::unique`.
-///
-/// # Safety
-/// The handles are live units.
-pub unsafe fn sort_load_units(handles: &mut Vec<u64>) {
-    // SAFETY: the caller's contract
-    let id = |u: &u64| unsafe { (*crate::units::rec::rts(*u)).mUnitID };
+pub fn sort_load_units(handles: &mut Vec<u64>) {
+    let id = |u: &u64| crate::units::rec::with_unit(*u, |unit| unit.rts.mUnitID).unwrap_or(0);
     crate::units::msvc_sort::sort_by(handles, |a, b| id(a) < id(b));
     handles.dedup();
 }
@@ -182,9 +177,8 @@ pub unsafe fn ee_units_goal_calamity_type(
 ) -> i32 {
     let mut io = EeUnitsGoalIo::default();
     // SAFETY: live goal and out pointers
-    let target = unsafe { ee_units_goal_call(op, goal, 0, 0, &mut io) } as u64;
-    // SAFETY: as above
     unsafe {
+        let target = ee_units_goal_call(op, goal, 0, 0, &mut io) as u64;
         if let Some(x) = out_x.as_mut() {
             *x = io.i[1] as i32;
         }
@@ -211,17 +205,16 @@ pub unsafe fn ee_units_goal_unload_transport(
 ) -> u64 {
     let mut io = EeUnitsGoalIo::default();
     // SAFETY: the caller's contract
-    let transport = unsafe { ee_units_goal_call(op, goal, 0, 0, &mut io) } as u64;
-    // SAFETY: as above
     unsafe {
+        let transport = ee_units_goal_call(op, goal, 0, 0, &mut io) as u64;
         if let Some(x) = out_x.as_mut() {
             *x = io.i[0] as i32;
         }
         if let Some(y) = out_y.as_mut() {
             *y = io.i[1] as i32;
         }
+        transport
     }
-    transport
 }
 
 /// The location goal's record by value (`EEUnitGoal::Location()`).

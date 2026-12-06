@@ -158,15 +158,20 @@ impl AgHost for AgGame {
     }
     fn world_unit_sphere(&mut self, id: u32) -> Option<f32> {
         // `gWorld.GetUnit(id)`'s class's inner collision sphere
-        // SAFETY: the group's call runs inside the C++ caller's hold of the world
-        let t = unsafe { WorldRead::begin() };
-        let u = crate::world::view::UnitView::by_id(&t, id)?;
-        Some(u.class()?.inner_collision_sphere())
+        crate::world::game_hooks::with_world(|w| {
+            let uid = w.units().id_by_saved(crate::ids::SavedUnitId::new(id))?;
+            let cls = w.units().get(uid)?.unit.mUnitClass as u64;
+            Some(w.unit_classes().by_handle(cls)?.fields.mInnerCollisionSphere)
+        })
     }
     fn regions_size(&mut self) -> i32 {
-        // SAFETY: as above
-        let t = unsafe { WorldRead::begin() };
-        let regions = WorldView::global(&t).and_then(|w| w.map()).map_or(std::ptr::null(), |m| m.unit_regions());
+        let regions = crate::world::game_hooks::with_world(|w| {
+            w.map().map_or(std::ptr::null(), |m| {
+                std::ptr::with_exposed_provenance::<crate::combat::regions::EeCombatUnitRegions>(
+                    m.unit_regions_handle(),
+                )
+            })
+        });
         // SAFETY: the map's unit regions (`ee_combat_regions_size(gWorld.mMap->mUnitRegions)`)
         unsafe { &*regions }.size()
     }
@@ -255,17 +260,15 @@ impl AgHost for AgGame {
         (x as i32, y as i32)
     }
     fn has_tile(&mut self, x: i32, y: i32) -> bool {
-        // SAFETY: as above
-        let t = unsafe { WorldRead::begin() };
-        WorldView::global(&t).and_then(|w| w.map()).is_some_and(|m| m.tile(i64::from(x), i64::from(y)).is_some())
+        crate::world::game_hooks::with_world(|w| w.map().is_some_and(|m| m.tile(i64::from(x), i64::from(y)).is_some()))
     }
     fn tile_at(&mut self, p: [f32; 3]) -> Option<(f32, i32)> {
         // `gWorld.mMap->GetTile(UMFloorUnsigned(p[0]), UMFloorUnsigned(p[1]))`: its `GetHeight()`, `mTerrainType`
         let (x, y) = (ee_base::math::um::floor_unsigned(p[0]), ee_base::math::um::floor_unsigned(p[1]));
-        // SAFETY: as above
-        let t = unsafe { WorldRead::begin() };
-        let tile = WorldView::global(&t)?.map()?.tile(i64::from(x), i64::from(y))?;
-        Some((tile.height(), tile.terrain_type() as i32))
+        crate::world::game_hooks::with_world(|w| {
+            let tile = w.map()?.tile(i64::from(x), i64::from(y))?;
+            Some((tile.height(), tile.terrain_type()))
+        })
     }
     fn can_get_to(&mut self, u: u64, x: i32, y: i32) -> bool {
         self.op(EE_UNITS_AG_CAN_GET_TO, u, 0, x as i64, y as i64) != 0
@@ -311,10 +314,15 @@ impl AgHost for AgGame {
     }
     fn tile_units(&mut self, x: i32, y: i32) -> Vec<u64> {
         // the tile's nodes' units in order (a NULL unit as 0)
-        // SAFETY: as above
-        let t = unsafe { WorldRead::begin() };
-        let tile = WorldView::global(&t).and_then(|w| w.map()).and_then(|m| m.tile(i64::from(x), i64::from(y)));
-        tile.map_or_else(Vec::new, |tl| tl.units().map(|u| u.map_or(0, |v| v.handle())).collect())
+        let mut cur = crate::world::game_hooks::with_world(|w| {
+            w.map().and_then(|m| m.tile(i64::from(x), i64::from(y))).map_or(0, crate::world::map::tile_cursor::first)
+        });
+        let mut out = Vec::new();
+        while cur != 0 {
+            out.push(crate::world::map::tile_cursor::unit(cur));
+            cur = crate::world::map::tile_cursor::next(cur);
+        }
+        out
     }
     fn passable_by(&mut self, obj: u64, by: u64) -> bool {
         // `obj->IsPassableBy(by)` (unit_calls.rs)
@@ -582,7 +590,7 @@ const CRUSADER_TYPES: [u64; 4] = [0x2e6, 0x2e7, 0x2e8, 0x2e9];
 // ---- the records in place (the units' state lane, round 1)
 use crate::units::ag_fields::EeUnitsActiveGroupFields;
 use crate::units::unit_fields::EeUnitsComplexUnitFields;
-use crate::world::{WorldRead, WorldView};
+use crate::world::WorldRead;
 
 /// An active group's record (`EeUnitsActiveGroupFields`), for one access.
 fn with_group_fields<R: Default>(g: u64, f: impl FnOnce(&mut EeUnitsActiveGroupFields) -> R) -> R {
@@ -673,17 +681,20 @@ pub(crate) fn ag_unit_fields(u: &crate::world::UnitView) -> EeUnitsAgUnit {
 /// EEMessage.cpp, through EEGroup.cpp's hosts).
 #[allow(clippy::unnecessary_cast)] // `c_long` is 32 bits on Windows and 64 elsewhere
 pub(crate) fn can_attack_class(unit: u64, class: u64) -> bool {
-    // SAFETY: called on the simulation thread inside the caller's hold of the world
-    let t = unsafe { WorldRead::begin() };
-    let Some(u) = crate::units::rec::unit_view(&t, unit) else { return false };
-    let (Some(stats), Some(uclass)) = (u.stats(), u.class()) else { return false };
-    // SAFETY: `class` is a live UnitClass handle
-    let Some(target) = (unsafe { crate::world::view::ClassView::of(&t, class) }) else { return false };
-    let tf = &target.unit_class().fields;
-    stats.upgrade().fields.mAttack > 0.0
-        && !tf.mIsFlare
-        && crate::combat::damage_table::ee_combat_damage_factor(tf.mFamily as i32, uclass.unit_class().fields.mAmmoType)
-            > 0.0
+    // SAFETY: called on the simulation thread inside the caller's hold of the world; `class` is a live UnitClass handle
+    unsafe {
+        let t = WorldRead::begin();
+        let Some(u) = crate::units::rec::unit_view(&t, unit) else { return false };
+        let (Some(stats), Some(uclass)) = (u.stats(), u.class()) else { return false };
+        let Some(target) = crate::world::view::ClassView::of(&t, class) else { return false };
+        let tf = &target.unit_class().fields;
+        stats.upgrade().fields.mAttack > 0.0
+            && !tf.mIsFlare
+            && crate::combat::damage_table::ee_combat_damage_factor(
+                tf.mFamily as i32,
+                uclass.unit_class().fields.mAmmoType,
+            ) > 0.0
+    }
 }
 
 /// `EEComplexUnit::QueueGoal(goal, item)`: the goal appended to queue `item` (the unit its owner), then

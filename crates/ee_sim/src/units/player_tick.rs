@@ -206,50 +206,48 @@ fn tick_herds<H: PlayerTickHost + ?Sized>(h: &mut H) {
 /// `fields` is the player's record with its queue for the call.
 unsafe fn tick_queued<H: PlayerTickHost + ?Sized>(h: &mut H, fields: *mut EeUnitsPlayerFields) {
     // SAFETY: the caller's contract; each access takes the queue again (no reference across a host call)
-    let queued = unsafe { (*fields).mQueued };
-    let mut cursor: Option<u32> = None;
-    loop {
-        // SAFETY: as above
-        let next = unsafe {
-            let q = &*queued;
-            match cursor {
-                None => q.map.iter().next(),
-                Some(k) => q.map.range((Excluded(k), Unbounded)).next(),
-            }
-            .map(|(k, e)| (*k, e.0))
-        };
-        let Some((key, timer)) = next else { break };
-        cursor = Some(key);
-        if timer != 0.0 {
-            let mut timer = timer - h.query(EE_UNITS_PLAYER_TICK_TICK_TIME, 0).f;
-            // SAFETY: as above
-            if unsafe { (*fields).mInstantBuild } && timer > 1.0 {
-                timer = 1.0;
-            }
-            // SAFETY: as above
-            let front = unsafe {
-                (*queued).entry(key).0 = timer;
-                (*queued).entry(key).1.first().copied()
-            };
-            if timer > 0.0 {
-                continue;
-            }
-            if let Some(front) = front {
-                let mut io = EeUnitsPlayerSaveIo { i: key as i64, ..Default::default() };
-                h.call(EE_UNITS_PLAYER_TICK_QUEUED_APPLY, front as u32, &mut io);
-            }
-            // SAFETY: as above
-            if let Some(e) = unsafe { (*queued).map.get_mut(&key) } {
-                if front.is_some() && !e.1.is_empty() {
-                    e.1.remove(0);
+    unsafe {
+        let queued = (*fields).mQueued;
+        let mut cursor: Option<u32> = None;
+        loop {
+            let next = {
+                let q = &*queued;
+                match cursor {
+                    None => q.map.iter().next(),
+                    Some(k) => q.map.range((Excluded(k), Unbounded)).next(),
                 }
-                e.0 = 0.0;
+                .map(|(k, e)| (*k, e.0))
+            };
+            let Some((key, timer)) = next else { break };
+            cursor = Some(key);
+            if timer != 0.0 {
+                let mut timer = timer - h.query(EE_UNITS_PLAYER_TICK_TICK_TIME, 0).f;
+                if (*fields).mInstantBuild && timer > 1.0 {
+                    timer = 1.0;
+                }
+                let front = {
+                    let q = &mut *queued;
+                    q.entry(key).0 = timer;
+                    q.entry(key).1.first().copied()
+                };
+                if timer > 0.0 {
+                    continue;
+                }
+                if let Some(front) = front {
+                    let mut io = EeUnitsPlayerSaveIo { i: key as i64, ..Default::default() };
+                    h.call(EE_UNITS_PLAYER_TICK_QUEUED_APPLY, front as u32, &mut io);
+                }
+                if let Some(e) = (*queued).map.get_mut(&key) {
+                    if front.is_some() && !e.1.is_empty() {
+                        e.1.remove(0);
+                    }
+                    e.0 = 0.0;
+                }
             }
-        }
-        let mut io = EeUnitsPlayerSaveIo { i: key as i64, ..Default::default() };
-        if h.call(EE_UNITS_PLAYER_TICK_QUEUED_ADVANCE, 0, &mut io) != 0 {
-            // SAFETY: as above
-            unsafe { (*queued).map.remove(&key) };
+            let mut io = EeUnitsPlayerSaveIo { i: key as i64, ..Default::default() };
+            if h.call(EE_UNITS_PLAYER_TICK_QUEUED_ADVANCE, 0, &mut io) != 0 {
+                (*queued).map.remove(&key);
+            }
         }
     }
 }
@@ -312,9 +310,10 @@ pub unsafe fn update_player<H: PlayerTickHost + ?Sized>(
     tick_herds(h);
     h.op(EE_UNITS_PLAYER_TICK_AIR_AND_EVENTS, 0);
     // SAFETY: the caller's contract
-    unsafe { tick_queued(h, fields) };
-    // SAFETY: as above (a field read)
-    let heals = unsafe { (*fields).mHealsUnits };
+    let heals = unsafe {
+        tick_queued(h, fields);
+        (*fields).mHealsUnits
+    };
     tick_heal(h, &HealTimer(rec), heals);
 }
 

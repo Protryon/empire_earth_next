@@ -109,12 +109,13 @@ fn links(unit: u64) -> *mut EeUnitsUnitClassLinks {
 }
 
 /// `mUnitClass->FindAction(key)` (`ee_units_script_find` over the class's script)
-///
-/// # Safety
-/// As [`links`].
-unsafe fn find_action(unit: u64, key: i32) -> u64 {
-    // SAFETY: the caller's contract
-    crate::units::script::ee_units_script_find(unsafe { (*links(unit)).mAIScript } as u64, key)
+fn find_action(unit: u64, key: i32) -> u64 {
+    let script = crate::world::game_hooks::with_world(|w| {
+        let c = w.units().get_by_handle(unit)?.unit.mUnitClass as u64;
+        Some(w.unit_classes().by_handle(c)?.links.mAIScript as u64)
+    })
+    .unwrap_or(0);
+    crate::units::script::ee_units_script_find(script, key)
 }
 
 /// `mUnitClass->ActionChanged(unit)` (its inline body's one call)
@@ -240,20 +241,17 @@ pub(crate) unsafe fn put(file: u64, text: &str) -> i64 {
 // player_econ.rs, uck_dispatch.rs) and the plain reads of the player records, called here (the hosts' cases went)
 
 /// `mPlayer` (an `EEPlayer*`)
-///
-/// # Safety
-/// A live unit.
-pub(crate) unsafe fn owner(unit: u64) -> u64 {
+pub(crate) fn owner(unit: u64) -> u64 {
     with_unit(unit, |u| u.rts.mPlayer as u64).unwrap_or(0)
 }
 
 /// `GetUnitClass()->GetUnitType()`
-///
-/// # Safety
-/// A live unit with a class.
-unsafe fn unit_type(unit: u64) -> i32 {
-    // SAFETY: the caller's contract
-    unsafe { (*class_fields(unit)).mUnitType as i32 }
+fn unit_type(unit: u64) -> i32 {
+    crate::world::game_hooks::with_world(|w| {
+        let c = w.units().get_by_handle(unit)?.unit.mUnitClass as u64;
+        Some(w.unit_classes().by_handle(c)?.fields.mUnitType as i32)
+    })
+    .unwrap_or(0)
 }
 
 /// `IsHuman()` (the player's kind tag; false for none)
@@ -359,24 +357,21 @@ fn graphic_effect(index: u32) -> u64 {
 }
 
 /// `EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(GetUnitClass())`: the unit's class when it is a transport, else 0
-///
-/// # Safety
-/// A live unit.
-pub(crate) unsafe fn transport_class(unit: u64) -> u64 {
-    // SAFETY: the caller's contract
-    unsafe {
-        let c = class(unit);
+pub(crate) fn transport_class(unit: u64) -> u64 {
+    crate::world::game_hooks::with_world(|w| {
+        let c = w.units().get_by_handle(unit)?.unit.mUnitClass as u64;
         if c == 0 {
-            return 0;
+            return None;
         }
-        let category = (*class_fields(unit)).mCategory;
+        let category = w.unit_classes().by_handle(c)?.fields.mCategory;
         let kinds = if category < 256 { crate::units::kinds::EE_UNIT_CLASS_KINDS[category as usize] } else { 0 };
         if kinds & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0 {
-            c
+            Some(c)
         } else {
-            0
+            None
         }
-    }
+    })
+    .unwrap_or(0)
 }
 
 /// `gWorld.mGameOptions.mIsScenarioGame`
