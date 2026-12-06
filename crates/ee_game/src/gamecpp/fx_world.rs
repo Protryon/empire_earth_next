@@ -351,8 +351,8 @@ pub(crate) fn register_gfx_layout() {
     use crate::preload_media::{
         EeGameGraphicEffect as Ge, EeGameGraphicObject as Go, EeOrbital as Or, EeTurretPart as Tp,
     };
-    use ee_sim::world::heads::complex_member;
     use ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks as UpLinks;
+    use ee_sim::world::unit::Unit;
     use ee_sim::world::unit_fields::EeUnitsComplexUnitFields as CuF;
     use ee_sim::world::UnitClassUpgrade as Up;
     use std::mem::{offset_of, size_of};
@@ -379,7 +379,7 @@ pub(crate) fn register_gfx_layout() {
         geffect_object: offset_of!(Ge, mGraphicObject) as u64,
         complex_scale: wl.complex_scale,
         complex_frame: wl.complex_frame,
-        complex_turret_angles: complex_member(offset_of!(CuF, mTurretAngles)),
+        complex_turret_angles: (offset_of!(Unit, complex) + offset_of!(CuF, mTurretAngles)) as u64,
         stats_model: (offset_of!(Up, links) + offset_of!(UpLinks, mModel)) as u64,
         geffect_linked: offset_of!(Ge, mLinkedEffect1) as u64,
         gobj_file_name: offset_of!(Go, mFileName) as u64,

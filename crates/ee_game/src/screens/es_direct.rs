@@ -2158,25 +2158,21 @@ pub fn cem_password(o: EeScreensShimOut) {
 // ---- the debug sound panel's unit (`EEScratch<EEComplexUnit*>(kScratchDsuUnit)`): its records read in place (LLE/UI
 // round 12: were EEScreens.cpp's shims)
 
-/// A unit's record (`EEUnit`'s members).
-fn unit_fields(unit: usize) -> *mut ee_sim::world::unit_fields::EeUnitsUnitFields {
-    (unit + ee_sim::world::heads::UNIT_FIELDS) as *mut _
-}
-
 /// `dsu->mComplexUnit != NULL`.
 pub fn sc_dsu_has_complex() -> bool {
-    // SAFETY: the panel's live unit
-    unsafe { !(*unit_fields(ptr_slot(S::kScratchDsuUnit))).mComplexUnit.is_null() }
+    let unit = ptr_slot(S::kScratchDsuUnit);
+    crate::gamecpp::records::with_unit(unit, |u| !u.unit.mComplexUnit.is_null())
 }
 
 /// `dsu->mComplexUnit->mUnitClass`'s links record.
 fn dsu_class() -> &'static ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks {
+    let unit = ptr_slot(S::kScratchDsuUnit);
+    let class = crate::gamecpp::records::with_units(|units| {
+        let complex = units.get_by_handle(unit as u64).expect("live dsu unit").unit.mComplexUnit as u64;
+        units.get_by_handle(complex).expect("live dsu complex unit").unit.mUnitClass as usize
+    });
     // SAFETY: the panel's live unit, its complex unit and that one's class (sc_dsu_has_complex checked)
-    unsafe {
-        let complex = (*unit_fields(ptr_slot(S::kScratchDsuUnit))).mComplexUnit as usize;
-        let class = (*unit_fields(complex)).mUnitClass as usize;
-        &(*(class as *const ee_sim::world::UnitClass)).links
-    }
+    unsafe { &(*(class as *const ee_sim::world::UnitClass)).links }
 }
 
 /// `EEScratch<EESoundObject*>(kScratchDebugSound) = sound`.

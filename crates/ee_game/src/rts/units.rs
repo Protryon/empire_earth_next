@@ -56,28 +56,27 @@ ee_base::cpp_shims! {
 /// `RTSRegisterUnit` and `RTSUnregisterUnit` of a unit (units round 21: were EEComplexUnit.cpp's shims)
 #[cfg(not(test))]
 mod registry {
-    fn fields(unit: usize) -> *const ee_sim::world::unit_fields::EeUnitsRtsUnitFields {
-        (unit + ee_sim::world::heads::RTS_UNIT_FIELDS) as *const _
-    }
     /// `map->GetTile(x, y)` (0 off the map; was EEComplexUnit.cpp's `ee_rtsucpp_map_tile`)
     pub(super) fn map_tile(map: usize, x: i32, y: i32) -> usize {
         crate::gamecpp::map::map_tile(map, i64::from(x), i64::from(y))
     }
     pub(super) fn register(unit: usize) {
+        let fields = crate::gamecpp::records::with_unit(unit, |u| core::ptr::from_ref(&u.rts));
         // SAFETY: the RTS bodies hand a live unit
-        unsafe { super::ee_rts_unit_registry(fields(unit), unit as *mut core::ffi::c_void, true) }
+        unsafe { super::ee_rts_unit_registry(fields, unit as *mut core::ffi::c_void, true) }
     }
     pub(super) fn unregister(unit: usize) {
+        let fields = crate::gamecpp::records::with_unit(unit, |u| core::ptr::from_ref(&u.rts));
         // SAFETY: as above
-        unsafe { super::ee_rts_unit_registry(fields(unit), unit as *mut core::ffi::c_void, false) }
+        unsafe { super::ee_rts_unit_registry(fields, unit as *mut core::ffi::c_void, false) }
     }
 }
 
 /// The C++ shims and a unit's record.
 pub trait UnitsCpp: UnitsCppShims {
-    /// The unit's `EeUnitsRtsUnitFields`, at its head's offset (ee_sim world heads.rs); the tests' units are tables.
+    /// The unit's `EeUnitsRtsUnitFields` from the `Units` arena; the tests' units are tables.
     fn unit_fields(&mut self, unit: usize) -> *mut EeUnitsRtsUnitFields {
-        (unit + ee_sim::world::heads::RTS_UNIT_FIELDS) as *mut EeUnitsRtsUnitFields
+        crate::gamecpp::records::with_unit_mut(unit, |u| core::ptr::from_mut(&mut u.rts))
     }
 }
 
