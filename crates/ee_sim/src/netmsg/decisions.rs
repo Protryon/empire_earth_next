@@ -225,7 +225,7 @@ pub unsafe fn ee_netmsg_capture_decision_sweep(rates: *const f32) {
         return;
     }
     // SAFETY: the caller's contract
-    let rates = unsafe { *(rates as *const [f32; 7]) };
+    let rates = unsafe { *rates.cast::<[f32; 7]>() };
     let mut out = record;
     let mut d = Decisions { out: &mut out };
     if !TABLES_DONE.swap(true, Ordering::SeqCst) {

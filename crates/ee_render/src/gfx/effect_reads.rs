@@ -39,7 +39,6 @@ use crate::gfx::tags::{self, CppModels, EeGfxGraphicTags, EeGfxTagList};
 
 /// Where the C++ compiler put the members read here (offsets from the object's address: an `EEGraphicObject*`,
 /// `EEGraphicEffect*`, `EETurretPart*`, `EEOrbital*` or `EEComplexUnit*`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeGfxObjectLayout {
     /// `sizeof(EeGfxObjectLayout)` as the C++ compiled it
@@ -134,7 +133,7 @@ const PTR: usize = std::mem::size_of::<usize>();
 /// The member is live and of type `T`.
 unsafe fn rd<T: Copy>(base: usize, off: u64) -> T {
     // SAFETY: the caller's contract
-    unsafe { std::ptr::read_unaligned((base + off as usize) as *const T) }
+    unsafe { std::ptr::read_unaligned(std::ptr::with_exposed_provenance::<T>(base + off as usize)) }
 }
 
 /// A `std::vector<T*>`'s elements (its first two words are its begin and end, as EEWorldLayout.cpp checks).
@@ -160,25 +159,25 @@ fn model_ptr(model: usize, field: EeGeModPtr) -> *mut c_void {
 /// `GetBoundingBox(frame)`.
 pub fn model_box(model: usize, frame: usize) -> GeBoundingBox {
     // SAFETY: the model's per-frame boxes
-    unsafe { *(model_ptr(model, EeGeModPtr::BoundingBoxes) as *const GeBoundingBox).add(frame) }
+    unsafe { *model_ptr(model, EeGeModPtr::BoundingBoxes).cast::<GeBoundingBox>().add(frame) }
 }
 
 /// `GetBoundingRadius(frame)`.
 pub fn model_radius(model: usize, frame: usize) -> f32 {
     // SAFETY: the model's per-frame radii
-    unsafe { *(model_ptr(model, EeGeModPtr::BoundingRadii) as *const f32).add(frame) }
+    unsafe { *model_ptr(model, EeGeModPtr::BoundingRadii).cast::<f32>().add(frame) }
 }
 
 /// `GetTagPoint(index, frame)`: the tag point `index` of frame `frame`.
 pub fn model_tag_point(model: usize, index: usize, frame: usize) -> Ge3DPoint {
     // SAFETY: the model's per-frame tag points
-    unsafe { *(*(model_ptr(model, EeGeModPtr::FrameTagPoints) as *const *const Ge3DPoint).add(frame)).add(index) }
+    unsafe { *(*model_ptr(model, EeGeModPtr::FrameTagPoints).cast::<*const Ge3DPoint>().add(frame)).add(index) }
 }
 
 /// `GetCenterPoint()`.
 pub fn model_center(model: usize) -> Ge3DPoint {
     // SAFETY: the model's centre
-    unsafe { *(model_ptr(model, EeGeModPtr::Center) as *const Ge3DPoint) }
+    unsafe { *model_ptr(model, EeGeModPtr::Center).cast::<Ge3DPoint>() }
 }
 
 // ---- the graphic objects
@@ -225,7 +224,7 @@ impl Gobj {
     /// The record (frames, loops)
     pub fn fields(self) -> &'static EeDataGraphicObjectFields {
         // SAFETY: a live object's record base
-        unsafe { &*((self.0 + l().gobj_fields as usize) as *const EeDataGraphicObjectFields) }
+        unsafe { &*std::ptr::with_exposed_provenance::<EeDataGraphicObjectFields>(self.0 + l().gobj_fields as usize) }
     }
     /// Animation `i`'s start, frame time, count and last frame
     pub fn frames(self, i: usize) -> EeGfxFrames {
@@ -315,7 +314,9 @@ pub struct GraphicEffect(pub usize);
 impl GraphicEffect {
     pub fn fields(self) -> &'static EeDataGraphicEffectFields {
         // SAFETY: a live graphic effect's record base
-        unsafe { &*((self.0 + l().geffect_fields as usize) as *const EeDataGraphicEffectFields) }
+        unsafe {
+            &*std::ptr::with_exposed_provenance::<EeDataGraphicEffectFields>(self.0 + l().geffect_fields as usize)
+        }
     }
     /// `mGraphicObject`
     pub fn object(self) -> Option<Gobj> {
@@ -326,7 +327,9 @@ impl GraphicEffect {
     pub fn set_kind(self, kind: i32) {
         // SAFETY: a live graphic effect's record base; no reference to it lives across this write
         unsafe {
-            let f = (self.0 + l().geffect_fields as usize) as *mut EeDataGraphicEffectFields;
+            let f = std::ptr::with_exposed_provenance_mut::<EeDataGraphicEffectFields>(
+                self.0 + l().geffect_fields as usize,
+            );
             std::ptr::addr_of_mut!((*f).mKind).write(kind);
         }
     }
@@ -428,7 +431,6 @@ fn count(list: Option<&EeGfxTagList>) -> usize {
 /// The effect's C++ members the answers read (in both hosts): its record, its graphic effect, the addresses of its
 /// kept graphic object, its unit's model and its target (members the C++ answers may change during the call), and
 /// the one C++ call, a unit's graphic.
-#[repr(C)]
 pub struct EeGfxEffectRefs {
     pub record: *mut EeGfxEffectRecord,
     /// `mGraphicEffect` (an `EEGraphicEffect*`)

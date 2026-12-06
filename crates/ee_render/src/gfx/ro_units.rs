@@ -64,7 +64,6 @@ const LINE_BATCH: usize = 0x40;
 const PLACEMENT_LINES: usize = 320;
 
 /// One render unit (`EERenderUnit`) with what its passes read from its graphic objects and class.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeGfxRenderUnit {
     /// `mTransformation`
@@ -128,7 +127,6 @@ pub struct EeGfxRenderUnit {
 }
 
 /// A building being placed (`EERenderUnitRecord`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeGfxGhostRecord {
     pub unit: EeGfxRenderUnit,
@@ -145,7 +143,6 @@ pub struct EeGfxGhostRecord {
 
 /// One placed map object (`EERenderShadow`) with its graphic object's model, texture, bar tag, alpha reference and
 /// opacity.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeGfxRenderObject {
     pub location: Ge3DPoint,
@@ -165,7 +162,6 @@ pub struct EeGfxRenderObject {
 }
 
 /// The frame's lists (indices into `units` and `objects`) and settings.
-#[repr(C)]
 pub struct EeGfxUnitsScene {
     pub context: *mut c_void,
     /// the main viewport (`gU4E8F08`): read at each use, the passes change its depth range

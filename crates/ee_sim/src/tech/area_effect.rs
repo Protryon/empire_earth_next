@@ -119,7 +119,6 @@ impl Default for EeAreaEffectData {
 
 /// A template's numbers (`EEAreaEffectTemplate`'s members under their C++ names; its graphic effects and media are
 /// C++ members). The color (the original's `GEColor mColor`) is `mColorRed`, `mColorGreen`, `mColorBlue`.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeAreaEffectTemplateFields {
     /// The kind (`EE_AREA_EFFECT_*`): which effect `CreateAreaEffect` makes.
@@ -157,7 +156,6 @@ pub struct EeAreaEffectTemplateFields {
 }
 
 /// An area effect's members (`EEAreaEffect` and its kinds' members, by their C++ names).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeAreaEffectFields {
     /// The template's kind when the effect was made: the original's class.
@@ -211,7 +209,6 @@ pub struct EeCxxMedia {
 
 /// The reference count of an area effect or a template, their first base (player/tech round 8: both are
 /// Rust-owned objects, made and freed by ee_game's area_effect_store.rs; no vtable).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeAreaEffectCount {
     pub mReferenceCount: u32,
@@ -220,7 +217,6 @@ pub struct EeAreaEffectCount {
 /// A list of referenced area effects (a unit's own and affecting lists, the manager's active list; the original's
 /// `UReferenceContainer<EEAreaEffect*>`): a Rust `Vec`'s parts, owned by ee_game's area_effect_store.rs. C++ reads
 /// `mItems[i]` and `mCount`.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeAreaEffectList {
     pub mItems: *mut *mut EeCxxAreaEffect,
@@ -230,7 +226,6 @@ pub struct EeAreaEffectList {
 
 /// The manager's templates by index (referenced; an empty slot is null): a Rust `Vec`'s parts, as
 /// [`EeAreaEffectList`].
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeAreaEffectTemplateList {
     pub mItems: *mut *mut EeCxxAreaEffectTemplate,
@@ -301,7 +296,6 @@ pointer_array!(EeAreaEffectList, EeCxxAreaEffect);
 pointer_array!(EeAreaEffectTemplateList, EeCxxAreaEffectTemplate);
 
 /// A template's graphic effects (referenced) and sound media (`EEMedia::Get`; not referenced): were C++ members.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeAreaEffectTemplateLinks {
     /// +0x14 (`EEComplexUnit::GetEffect` hands it out, `ShowOn` plays it on a unit)
@@ -323,7 +317,6 @@ impl Default for EeAreaEffectTemplateLinks {
 }
 
 /// `EEAEManager`'s members (the game's `gAEManager`): the templates by index and the active effects.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeAreaEffectManagerFields {
     pub mTemplates: EeAreaEffectTemplateList,
@@ -332,7 +325,6 @@ pub struct EeAreaEffectManagerFields {
 
 /// The host calls. "Target" is the unit the slot was given (the covered, ticked, cloaked unit), "owner" the
 /// effect's own unit.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeAreaEffectOp {
     /// Whether the target's unit type is in unit set `a` (`gUnitSetManager.Contains`).
@@ -378,7 +370,6 @@ pub enum EeAreaEffectOp {
 }
 
 /// One host call.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeAreaEffectCall {
     pub op: EeAreaEffectOp,
@@ -402,7 +393,6 @@ impl EeAreaEffectCall {
 }
 
 /// The host's answer.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeAreaEffectReply {
     pub ok: bool,

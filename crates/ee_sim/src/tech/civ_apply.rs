@@ -85,7 +85,6 @@ pub const EE_TECH_CIV_STAT_AREA_EFFECT_SCALE: i64 = 11;
 pub const EE_TECH_CIV_STAT_COST: i64 = 12;
 
 /// A class upgrade's stats a level changes (`up_*`; the C++ `long`s as i64) and its class's base values (`class_*`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeTechCivStats {
     pub up_attack: f32,
@@ -117,7 +116,6 @@ pub struct EeTechCivStats {
 }
 
 /// One host call: `player` the player's index (`gWorld.mPlayers`); `stats` what [`EE_TECH_CIV_OP_PUT`] writes.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeTechCivCall {
     pub op: u32,
@@ -129,7 +127,6 @@ pub struct EeTechCivCall {
 }
 
 /// The host's answer.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeTechCivReply {
     pub value: i64,

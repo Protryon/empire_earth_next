@@ -37,7 +37,6 @@ where
 
 // ---- the fake objects (any layout: the test registers it)
 
-#[repr(C)]
 #[derive(Default)]
 pub(crate) struct FCommand {
     pub(crate) kind: u32,
@@ -46,7 +45,6 @@ pub(crate) struct FCommand {
 pub(crate) type FClass = ee_sim::world::unit_class::UnitClass;
 pub(crate) type FStats = ee_sim::world::unit_class_upgrade::UnitClassUpgrade;
 
-#[repr(C)]
 #[derive(Default)]
 pub(crate) struct FPlayer {
     /// the vtable pointer and the four record bases, as every `EEPlayer` starts
@@ -72,7 +70,7 @@ fn addr<T>(b: &T) -> usize {
 }
 
 pub(crate) fn ptr<T>(v: usize) -> *mut T {
-    v as *mut T
+    std::ptr::with_exposed_provenance_mut(v)
 }
 
 // ---- the golden's tables and frames
@@ -540,8 +538,8 @@ fn build(g: &Golden, f: &KFrame) -> World {
     let current = &mut w.players[f.current];
     let viewed = if f.viewed >= 0 { handles[w.by_id[&(f.viewed as u32)]] } else { 0 };
     let selected_viewed = if f.selected_viewed >= 0 { handles[w.by_id[&(f.selected_viewed as u32)]] } else { 0 };
-    current.head.objects.mViewedUnit = viewed as *mut _;
-    current.head.objects.mSelectedViewedUnit = selected_viewed as *mut _;
+    current.head.objects.mViewedUnit = ptr(viewed);
+    current.head.objects.mSelectedViewedUnit = ptr(selected_viewed);
     w
 }
 

@@ -34,7 +34,6 @@ pub struct EeGfxVolcanoMesh {
 }
 
 /// The volcano's state.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeGfxEffectVolcano {
     /// `mArea` and `mCenter` (saved)

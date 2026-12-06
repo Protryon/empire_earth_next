@@ -315,7 +315,6 @@ pub struct EeUnitsComplexUnitFields {
 }
 
 /// A tile as two C++ `long`s (`EEComplexUnit::mCollisionTile`; the layout of a `U2DPoint<long>`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsTilePoint {
     pub mX: i32,
@@ -325,7 +324,6 @@ pub struct EeUnitsTilePoint {
 /// An effect's handle (units round 12: the C++ `EEEffectHandle`, rust/cbindgen.toml's rename; ee/EEEffect.h has its
 /// comparisons and the "no effect" constant). A struct, not an integer: the original compares and copies it through
 /// memory.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsEffectHandle {
     pub mValue: u32,
@@ -334,7 +332,6 @@ pub struct EeUnitsEffectHandle {
 /// `EEComplexUnit::mBuildQueue`'s element (units round 11: the C++ `EEProductionEntry`, rust/cbindgen.toml's rename): a
 /// queued research or production order, its technology and its player flag (0x1f5f97 pushes the pair). The layout's
 /// build entry stride and offsets are derived from it (layout.rs).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsProductionEntry {
     pub mTechnology: i32,
@@ -343,7 +340,6 @@ pub struct EeUnitsProductionEntry {
 
 /// `EEComplexUnit::mIgnoredTargets`' element (units round 11: the C++ `EEComplexUnitAttacker`, rust/cbindgen.toml's
 /// rename): an attacker the unit ignores until a game time. All zero when made (`push_front(EEComplexUnitAttacker())`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsIgnoredTarget {
     /// the attacked unit's tile
@@ -359,7 +355,6 @@ pub struct EeUnitsIgnoredTarget {
 
 /// A Rust-owned array of `EEComplexUnit*` (units round 18: `mCargo`, `mHeldUnits`; were `std::vector`s): `mCount`
 /// elements at `mData` (NULL while nothing was allocated), room for `mCapacity` (world unit_arrays.rs).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeUnitsComplexUnitArray {
     pub mData: *mut *mut EeCxxComplexUnit,
@@ -369,7 +364,6 @@ pub struct EeUnitsComplexUnitArray {
 
 /// A Rust-owned array of `EEProductionEntry` (units round 18: `mBuildQueue`; was a `std::vector`), as
 /// [`EeUnitsComplexUnitArray`].
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeUnitsProductionArray {
     pub mData: *mut EeUnitsProductionEntry,
@@ -379,7 +373,6 @@ pub struct EeUnitsProductionArray {
 
 /// A Rust-owned array of `long`s (units round 18: `mUnitVariables`; was a `std::vector`), as
 /// [`EeUnitsComplexUnitArray`].
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeUnitsLongArray {
     pub mData: *mut i32,
@@ -389,7 +382,6 @@ pub struct EeUnitsLongArray {
 
 /// A Rust-owned array of tiles (units round 18: `mBoundedPathTiles`; was a `std::vector<U2DPoint<long> >`), as
 /// [`EeUnitsComplexUnitArray`].
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeUnitsTileArray {
     pub mData: *mut EeUnitsTilePoint,
@@ -399,7 +391,6 @@ pub struct EeUnitsTileArray {
 
 /// A Rust-owned array of `EEUnit*` (units round 18: `mCitizenBuildQueue`; was a `std::deque`), as
 /// [`EeUnitsComplexUnitArray`].
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeUnitsUnitArray {
     pub mData: *mut *mut EeCxxUnit,
@@ -409,7 +400,6 @@ pub struct EeUnitsUnitArray {
 
 /// A Rust-owned array of `EEComplexUnitAttacker` (units round 18: `mIgnoredTargets`; was a `std::deque`), as
 /// [`EeUnitsComplexUnitArray`].
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeUnitsIgnoredArray {
     pub mData: *mut EeUnitsIgnoredTarget,
@@ -458,68 +448,52 @@ unsafe impl Sync for EeUnitsComplexUnitFields {}
 /// The C++ classes the records' pointer members point to: opaque to Rust, written `class X` in the generated
 /// header (rust/cbindgen.toml's renames; they are excluded, so no `struct X;` is emitted: MSVC's mangling follows
 /// the tag of a class's last declaration).
-#[repr(C)]
 pub struct EeCxxUnitClass {
     _opaque: [u8; 0],
 }
-#[repr(C)]
 pub struct EeCxxComplexUnit {
     _opaque: [u8; 0],
 }
-#[repr(C)]
 pub struct EeCxxUnitClassUpgrade {
     _opaque: [u8; 0],
 }
-#[repr(C)]
 pub struct EeCxxOrbital {
     _opaque: [u8; 0],
 }
-#[repr(C)]
 pub struct EeCxxWheel {
     _opaque: [u8; 0],
 }
-#[repr(C)]
 pub struct EeCxxActiveGroup {
     _opaque: [u8; 0],
 }
-#[repr(C)]
 pub struct EeCxxUnitAction {
     _opaque: [u8; 0],
 }
-#[repr(C)]
 pub struct EeCxxUnitGoal {
     _opaque: [u8; 0],
 }
-#[repr(C)]
 pub struct EeCxxRtsUnit {
     _opaque: [u8; 0],
 }
-#[repr(C)]
 pub struct EeCxxRtsUnitLink {
     _opaque: [u8; 0],
 }
-#[repr(C)]
 pub struct EeCxxRtsTile {
     _opaque: [u8; 0],
 }
 /// A tile's unit list node (`struct EETUnitList`, ee/EEMap.h's `RTSTileUnitNode`; C++ only).
-#[repr(C)]
 pub struct EeCxxTileUnitNode {
     _opaque: [u8; 0],
 }
-#[repr(C)]
 pub struct EeCxxUnit {
     _opaque: [u8; 0],
 }
-#[repr(C)]
 pub struct EeCxxHerd {
     _opaque: [u8; 0],
 }
-#[repr(C)]
 pub struct EeCxxUnitBehavior {
     _opaque: [u8; 0],
 }
-#[repr(C)]
 pub struct EeCxxSoundInstance {
     _opaque: [u8; 0],
 }

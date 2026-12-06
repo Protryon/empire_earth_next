@@ -32,8 +32,8 @@ pub(crate) const EFMU: u32 = tag(b"EFMU");
 pub(crate) const EFST: u32 = tag(b"EFST");
 
 /// The capture's calls (`EeGfxManagerWorld::capture`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
 pub enum EeGfxCaptureOp {
     /// `EESimCaptureRecord::Active()`
     Active = 0,
@@ -48,7 +48,6 @@ pub enum EeGfxCaptureOp {
 }
 
 /// What the manager asks the C++ besides the effects' world (`EEEffectHost.cpp`).
-#[repr(C)]
 pub struct EeGfxManagerWorld {
     /// the damage controller's tick facts (the unit's damage points, health, cloak)
     pub damaged_tick: extern "C" fn(effect: EffectPtr) -> EeGfxDamagedTick,

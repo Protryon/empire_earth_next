@@ -32,8 +32,8 @@ const EXHAUST_GROWTH: f32 = 6.0;
 const BLAST_RISE: f32 = 0.00035;
 
 /// One part as the host reads and writes it (`EEEffect2DPart` without its graphic object).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[repr(C)]
 pub struct EeGfx2DPart {
     pub position: Ge3DPoint,
     /// the tag point's index (10000: the unit's own position)
@@ -45,8 +45,8 @@ pub struct EeGfx2DPart {
 }
 
 /// `CreateParts`' place: the position and the height (the farthest part plus the effect's size).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[repr(C)]
 pub struct EeGfx2DPlace {
     pub position: Ge3DPoint,
     pub height: f32,

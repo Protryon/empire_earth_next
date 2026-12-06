@@ -128,7 +128,7 @@ impl UnitClass {
 
     /// Stable address of this `Box<UnitClass>` for transitional handle callers.
     pub fn as_handle(&self) -> u64 {
-        (self as *const Self) as usize as u64
+        std::ptr::from_ref(self) as usize as u64
     }
 
     /// Address of the transitional `mName` (`EeUStringObj`) field.
@@ -165,11 +165,11 @@ impl UnitClass {
     }
 
     pub fn name_ustring(&self) -> *mut EeUString {
-        self.name_rec as *mut EeUString
+        std::ptr::with_exposed_provenance_mut(self.name_rec)
     }
 
     fn ai_script_name_ustring(&self) -> *mut EeUString {
-        self.ai_script_name_rec as *mut EeUString
+        std::ptr::with_exposed_provenance_mut(self.ai_script_name_rec)
     }
 
     /// Sets `mName` and `name_text` from a NUL-terminated or fixed-length byte buffer.
@@ -237,7 +237,7 @@ impl UnitClass {
     pub fn set_related(&mut self, k: usize, target_id: Option<ClassId>, target_handle: u64) {
         if k < 6 {
             self.related_ids[k] = target_id;
-            *self.links.related_slot(k) = target_handle as usize as *mut _;
+            *self.links.related_slot(k) = std::ptr::with_exposed_provenance_mut(target_handle as usize);
         }
     }
 

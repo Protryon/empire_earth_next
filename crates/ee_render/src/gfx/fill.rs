@@ -29,7 +29,6 @@ const EE_GFX_FILL_TYPE_PATH_POINT: u64 = 0xdf;
 const EE_GFX_FILL_ACTION_DEAD: u32 = 6003;
 
 /// `EERenderShadow` (ee/EERenderLists.h), field for field (the C++ static_asserts every offset).
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeGfxFillObject {
     pub location: [f32; 3],
@@ -51,7 +50,6 @@ pub struct EeGfxFillObject {
 
 /// `EERenderUnit`'s head (ee/EERenderLists.h): every member but the vectors and the name, which follow it (the C++
 /// static_asserts every offset).
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeGfxFillUnit {
     pub transformation: GeTransformation,

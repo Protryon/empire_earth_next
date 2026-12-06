@@ -128,8 +128,8 @@ pub(crate) struct Effect {
 pub type EffectPtr = *mut EeGfxEffectHead;
 
 /// The tick facts the effects read besides their graphic effect's (`gPhysics`, `gWorld`, `gFreeCamera`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[repr(C)]
 pub struct EeGfxEffectTick {
     pub tick_seconds: f32,
     pub tick_time: f32,
@@ -150,7 +150,6 @@ pub struct EeGfxEffectTick {
 
 /// One operation's context for the C++ answers (`EEEffectHost.cpp`'s `Ask`: the effect, the operation, the
 /// constructor's argument: a unit, a point or a line).
-#[repr(C)]
 #[derive(Debug)]
 pub struct EeGfxEffectAsk {
     pub effect: EffectPtr,
@@ -159,7 +158,6 @@ pub struct EeGfxEffectAsk {
 }
 
 /// The C++ world the effects call into, registered once (`EEEffectHost.cpp`).
-#[repr(C)]
 pub struct EeGfxEffectWorld {
     /// `EEUnit::Reference` / `Dereference`
     pub unit_reference: extern "C" fn(unit: u64),
@@ -222,7 +220,6 @@ pub struct EeGfxEffectWorld {
 }
 
 /// The 3D kinds' answers the C++ gives (`EeGfxEffect3DHost`'s entries of the same names).
-#[repr(C)]
 pub struct EeGfxEffectAnswers3D {
     pub animation_sound: extern "C" fn(context: *mut c_void, frame: u32, changed: bool),
     pub wall_gate_posts: extern "C" fn(context: *mut c_void, first: *mut Ge3DPoint, second: *mut Ge3DPoint) -> bool,
@@ -242,7 +239,6 @@ pub struct EeGfxEffectAnswers3D {
 }
 
 /// The 2D kinds' answers the C++ gives (`EeGfxEffect2DHost`'s entries of the same names).
-#[repr(C)]
 pub struct EeGfxEffectAnswers2D {
     pub confirm_goal: extern "C" fn(
         context: *mut c_void,

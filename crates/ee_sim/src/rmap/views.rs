@@ -120,6 +120,12 @@ pub fn player_enemy(player: usize, id: i64) -> i64 {
     read(|t| unsafe { PlayerView::of(t, player as u64) }.map_or(0, |p| p.enemy(id as usize) as i64))
 }
 
+/// The player `player`'s `mMaxStartingCitizens`.
+pub fn player_max_starting_citizens(player: usize) -> i32 {
+    // SAFETY: a player of the game
+    read(|t| unsafe { PlayerView::of(t, player as u64) }.map_or(0, |p| p.player().fields.mMaxStartingCitizens))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
