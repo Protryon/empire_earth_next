@@ -142,3 +142,11 @@ What is left:
 - `tools/won_host_coverage.py` reads `include/rust/won_lobby/lobbyctl.h`, which no longer exists: it fails at the
   round's base already (the review lane is repairing it).
 ||||||| 6a841526c
+
+## Phase 3 WP0: Foundation (p3-wp0, 2026-12-05)
+
+- Base: rust 776ea25d4; tip: 9cf58f360 (merged 4ff2f2069).
+- Added `ee_sim::ids` (`ClassId`, `PlayerId`, `TilePos`, `SavedUnitId`, generational `UnitId`/`GoalId`/`GroupId`/`AreaId`/`EffectId` with slot-order `Ord`), `ee_sim::arena::Arena<K, T>` (LIFO free list mirroring `ee_base::util::pool::EeUtilPool`, `get2_mut`, slot-order iterators, unit tests), `ee_sim::World` skeleton (`world/state.rs`), and `ee_game::sim_world` owning the `World` and plumbing `&mut World` into `units/tick.rs`, `units/upd_entry.rs`, and `netmsg/bodies.rs`.
+- Partitioned `world/view.rs` and `world/layout.rs` by Phase 3 family (WP-A..E).
+- Census: 0 delta across all `[unsafe]` and `[crust]` forms (`ee_sim` 5798, `ee_game` 6420); `--ratchet 776ea25d4` PASS.
+- Checks: rust gate PASS, `build.py --sim` & `--test-profile windowed-software` 0/0, release cargo build PASS, oracle seeds 2-7 identical, `gates.sh` GATES PASS.
