@@ -2132,9 +2132,7 @@ pub(crate) unsafe fn ck_view(op: i32, a: u64, c: i64, d: i64, f: &mut [f32; 4]) 
             },
             EE_UNITS_CK_IS_EDGE => {
                 let t = WorldRead::begin();
-                let Some(m) = crate::world::MapView::of(&t, world_map()) else {
-                    return None;
-                };
+                let m = crate::world::MapView::of(&t, world_map())?;
                 let r = &m.as_map().rts;
                 let (x, y) = (c as c_long, d as c_long);
                 i64::from(

@@ -137,15 +137,12 @@ impl Tile {
 
     /// Removes the first occurrence of `unit` from this tile's unit list, dereferencing it when non-zero.
     pub fn remove_unit(&mut self, unit: u64) -> bool {
-        if self.remove_unit_raw(unit) {
-            #[cfg(not(test))]
-            if unit != 0 {
-                crate::units::unit_calls::shims::dereference(unit as usize);
-            }
-            true
-        } else {
-            false
+        let removed = self.remove_unit_raw(unit);
+        #[cfg(not(test))]
+        if removed && unit != 0 {
+            crate::units::unit_calls::shims::dereference(unit as usize);
         }
+        removed
     }
 
     /// Clears all units from this tile, dereferencing each non-zero unit in list order.
@@ -281,8 +278,7 @@ impl Default for Map {
 impl Map {
     /// Creates an empty map with the given tile scale (`mF1955F4`).
     pub fn new(scale: f32) -> Self {
-        let mut rts = EeUnitsRtsMapFields::default();
-        rts.mF1955F4 = scale;
+        let rts = EeUnitsRtsMapFields { mF1955F4: scale, ..Default::default() };
         Self {
             rts,
             fields: EeUnitsMapFields::default(),
@@ -319,6 +315,7 @@ impl Map {
 
     /// Visibility words per tile.
     #[inline]
+    #[allow(clippy::unnecessary_cast)] // c_ulong is u32 on Windows, u64 on LP64
     pub fn words_per_tile(&self) -> usize {
         words_per_tile(self.rts.mU19561C as u32)
     }
@@ -558,7 +555,7 @@ pub mod tile_cursor {
         ring.next = ring.next.wrapping_add(1);
         ring.slots[slot].clear();
         ring.slots[slot].extend_from_slice(units);
-        ((slot as u64 + 1) << 32) | 0
+        (slot as u64 + 1) << 32
     }
 
     /// Returns the unit handle at `cursor` (`0` if invalid or `0`).
