@@ -691,8 +691,9 @@ pub unsafe fn out_of_synch_dump() -> Vec<u8> {
                 line.push_str(&format!(" danger={} rc=", host(EE_AI_NEXT_HOST_DANGER_COUNT, cp, 0, 0, 0)));
                 for k in 0..rc_count(cp) {
                     let (unit, active, units) = rc(cp, k);
-                    let id =
-                        crate::world::unit::with_units(|units| units.get_by_handle(unit).map_or(0, |u| u.rts.mUnitID));
+                    let id = crate::world::game_hooks::with_world(|w| {
+                        w.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID)
+                    });
                     line.push_str(&format!("{}{id}:{}:{}", if k > 0 { "," } else { "" }, active as i32, units.len()));
                 }
                 // SAFETY: the live computer player's record

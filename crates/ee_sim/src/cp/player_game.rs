@@ -360,7 +360,7 @@ impl Drop for Scope {
 }
 
 fn unit_view<R>(unit: u64, f: impl FnOnce(UnitView<'_>) -> R) -> Option<R> {
-    let id = crate::world::unit::with_units(|units| units.id_of_handle(unit))?;
+    let id = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(unit))?;
     with_world_read(|t| UnitView::of_id(t, id).map(f))
 }
 
@@ -369,8 +369,8 @@ fn class_of<R>(unit: u64, f: impl FnOnce(ClassView<'_>) -> R) -> Option<R> {
 }
 
 fn with_complex_mut(unit: u64, f: impl FnOnce(&mut EeUnitsComplexUnitFields)) {
-    crate::world::unit::with_units(|units| {
-        if let Some(u) = units.get_by_handle_mut(unit) {
+    crate::world::game_hooks::with_world_mut(|w| {
+        if let Some(u) = w.units_mut().get_by_handle_mut(unit) {
             if u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
                 f(&mut u.complex);
             }
@@ -775,9 +775,10 @@ pub unsafe fn ee_cp_pl_units_swapped(player: u64, swaps: *const EeCpUnitSwap, co
             if w.old == 0 || w.new == 0 {
                 continue;
             }
-            let (Some(old_id), Some(new_id)) =
-                crate::world::unit::with_units(|units| (units.id_of_handle(w.old), units.id_of_handle(w.new)))
-            else {
+            let (Some(old_id), Some(new_id)) = crate::world::game_hooks::with_world(|world| {
+                let units = world.units();
+                (units.id_of_handle(w.old), units.id_of_handle(w.new))
+            }) else {
                 continue;
             };
             let (Some(old), Some(new)) = (UnitView::of_id(&t, old_id), UnitView::of_id(&t, new_id)) else {
@@ -1869,17 +1870,14 @@ fn count_own(cp: &Cp, unit_type: i32) -> i32 {
 /// As [`ee_cp_pl_set_combat_state`].
 pub fn ee_cp_pl_hero_count(player: u64, by_class: bool, requests: bool) -> i32 {
     let cp = Cp::of(player);
+    let own = cp.own_units();
+    let unit_ids: Vec<crate::ids::UnitId> =
+        crate::world::game_hooks::with_world(|w| own.into_iter().filter_map(|u| w.units().id_of_handle(u)).collect());
     with_world_read(|t| {
         let hero = |class: i64| {
             class > 0 && ClassView::by_index(t, class as usize).is_some_and(|c| c.ai_kind() as u32 == ops::AI_KIND_HERO)
         };
-        let units: Vec<UnitView<'_>> = cp
-            .own_units()
-            .into_iter()
-            .filter_map(|u| {
-                crate::world::unit::with_units(|units| units.id_of_handle(u)).and_then(|id| UnitView::of_id(t, id))
-            })
-            .collect();
+        let units: Vec<UnitView<'_>> = unit_ids.into_iter().filter_map(|id| UnitView::of_id(t, id)).collect();
         let mut count: i32 = 0;
         if by_class {
             let mut types: Vec<u32> = units

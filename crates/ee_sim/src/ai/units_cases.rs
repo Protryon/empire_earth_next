@@ -109,8 +109,8 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
         }
         EE_AI_UNITS_HOST_ATTACH => {
             // `mIsDetachedFromAI` cleared when set
-            crate::world::unit::with_units(|units| {
-                if let Some(u) = units.get_by_handle_mut(a as u64) {
+            crate::world::game_hooks::with_world_mut(|w| {
+                if let Some(u) = w.units_mut().get_by_handle_mut(a as u64) {
                     if u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
                         && u.complex.mIsDetachedFromAI
                     {
@@ -134,8 +134,11 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
             if resource == 0 {
                 return Some(0);
             }
-            crate::world::unit::with_units(|units| {
-                units.get_by_handle(resource as u64).filter(|u| u.rts.mIsValid).map_or(0, |u| i64::from(u.rts.mUnitID))
+            crate::world::game_hooks::with_world(|w| {
+                w.units()
+                    .get_by_handle(resource as u64)
+                    .filter(|u| u.rts.mIsValid)
+                    .map_or(0, |u| i64::from(u.rts.mUnitID))
             })
         }
         EE_AI_UNITS_HOST_SELECT_BEGIN => {
@@ -171,8 +174,8 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
         }
         more::EE_AI_UNITS_HOST_GARRISON_FILL => {
             // `AddGarrison(mGarrisonCount + b, mGarrisonPopulation)`
-            let Some((cur, pop)) = crate::world::unit::with_units(|units| {
-                units
+            let Some((cur, pop)) = crate::world::game_hooks::with_world(|w| {
+                w.units()
                     .get_by_handle(a as u64)
                     .filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
                     .map(|u| (u.complex.mGarrisonCount as i32, u.complex.mGarrisonPopulation as i64))

@@ -158,7 +158,8 @@ mod game {
                 0
             }
             pg::EE_CP_PLACE_UNIT_INFO => {
-                let (unit_id, class_h) = crate::world::unit::with_units(|units| {
+                let (unit_id, class_h) = crate::world::game_hooks::with_world(|w| {
+                    let units = w.units();
                     let Some(id) = units.id_of_handle(a) else { return (None, 0u64) };
                     let c = units.get(id).map_or(0, |u| u.unit.mUnitClass as usize as u64);
                     (Some(id), c)
@@ -371,7 +372,7 @@ mod game {
         let live = io.v[4] == 1;
         let mut units: Vec<u64> = input_pairs(io).into_iter().map(|p| p.0 as u64).collect();
         let keep = |u: u64| {
-            let Some(id) = crate::world::unit::with_units(|units| units.id_of_handle(u)) else { return false };
+            let Some(id) = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(u)) else { return false };
             // SAFETY: simulation thread read
             let t = unsafe { WorldRead::begin() };
             UnitView::of_id(&t, id).is_some_and(|v| {
@@ -395,7 +396,8 @@ mod game {
 
     /// `EEComplexUnit::DistanceSquaredToUnit(other)` of the complex unit `unit`.
     pub(crate) fn distance_squared_to_unit(unit: u64, other: u64) -> f32 {
-        let (from, to) = crate::world::unit::with_units(|units| {
+        let (from, to) = crate::world::game_hooks::with_world(|w| {
+            let units = w.units();
             let from = units.get_by_handle(unit).map_or([0.0; 3], |u| {
                 let m = u.physical_model.location.m;
                 [m[0][3], m[1][3], m[2][3]]

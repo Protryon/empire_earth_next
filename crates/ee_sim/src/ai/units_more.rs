@@ -1182,8 +1182,8 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_site_blocked(l: *mut c_void) -> 
     let s = state_of(me_ptr);
     charge(l, s, COST_CALL + 400);
     let handle = if is_int(l, 1) { unit_handle(lua_tointeger(l, 1) as i32) } else { 0 };
-    let usable = crate::world::unit::with_units(|units| {
-        units.get_by_handle(handle).is_some_and(|u| u.rts.mIsValid && !u.rts.mTile.is_null())
+    let usable = crate::world::game_hooks::with_world(|w| {
+        w.units().get_by_handle(handle).is_some_and(|u| u.rts.mIsValid && !u.rts.mTile.is_null())
     });
     if !usable {
         lua_pushstring(l, c"unexplored".as_ptr());

@@ -65,8 +65,8 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
             // IsHuman: an EEHumanPlayer's mHumanPlayer is itself
             EE_AI_UNITS_HOST_IS_HUMAN => i64::from(!(*objects_of(a as u64)).mHumanPlayer.is_null()),
             EE_AI_UNITS_HOST_GATHER_GOAL => {
-                let goal = crate::world::unit::with_units(|units| {
-                    units.get_by_handle(a as u64).map_or(0usize, |u| u.complex.mGoalState as usize)
+                let goal = crate::world::game_hooks::with_world(|w| {
+                    w.units().get_by_handle(a as u64).map_or(0usize, |u| u.complex.mGoalState as usize)
                 });
                 if goal != 0 && crate::units::goal_obj::goal_kind_at(goal) == GOAL_GATHER {
                     goal as i64
@@ -219,7 +219,7 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
             }
             // the unit's class is no building and moves (EEUnitClass::GetMaxVelocity() > 0)
             EE_AI_UNITS_HOST_MOVES => {
-                let Some(uid) = crate::world::unit::with_units(|units| units.id_of_handle(a as u64)) else {
+                let Some(uid) = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(a as u64)) else {
                     return Some(0);
                 };
                 let t = WorldRead::begin();
@@ -228,7 +228,7 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
             }
             // a living piece of the player's finished wall
             EE_AI_UNITS_HOST_GATE_WALL => {
-                let Some(uid) = crate::world::unit::with_units(|units| units.id_of_handle(a as u64)) else {
+                let Some(uid) = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(a as u64)) else {
                     return Some(0);
                 };
                 let t = WorldRead::begin();

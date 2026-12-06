@@ -140,8 +140,8 @@ unsafe fn world_op(op: i32, a: i64, b: i64, c: i64, out: *mut c_void) -> Option<
             let Some(r) = cm else { return Some(0) };
             i64::from(r.region_id(a as i32, b as i32, if c != 0 { 1 } else { 2 }))
         }
-        EE_AI_UNITS_HOST_LAST_ATTACKER => crate::world::unit::with_units(|units| {
-            units.get_by_handle(a as u64).map_or(0, |u| u.complex.mLastAttacker as usize as i64)
+        EE_AI_UNITS_HOST_LAST_ATTACKER => crate::world::game_hooks::with_world(|w| {
+            w.units().get_by_handle(a as u64).map_or(0, |u| u.complex.mLastAttacker as usize as i64)
         }),
         EE_AI_UNITS_HOST_IS_TRANSPORT => {
             let category = crate::world::ClassView::of(&t, a as u64).map_or(0, |k| k.category());
@@ -252,7 +252,7 @@ impl<'t> Game<'t> {
     }
 
     fn unit(&self, handle: u64) -> Option<UnitView<'t>> {
-        let id = crate::world::unit::with_units(|units| units.id_of_handle(handle))?;
+        let id = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(handle))?;
         UnitView::of_id(self.t, id)
     }
 
@@ -801,7 +801,7 @@ pub unsafe fn ee_ai_units_on_dealt(s: *mut c_void, me: *mut c_void, amount: i32,
 /// # Safety
 /// `s` is a live state, `unit` a live complex unit.
 pub unsafe fn ee_ai_units_on_unit(s: *mut c_void, kind: i32, unit: u64) {
-    let Some(uid) = crate::world::unit::with_units(|units| units.id_of_handle(unit)) else { return };
+    let Some(uid) = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(unit)) else { return };
     let t = WorldRead::begin();
     let Some(u) = UnitView::of_id(&t, uid) else { return };
     let s = st(s);
