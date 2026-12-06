@@ -179,7 +179,7 @@ pub mod lle_make {
     pub unsafe fn make_control(_: &EeUiTableMake) -> *mut c_void {
         unreachable!()
     }
-    pub unsafe fn hot_key_copy(_: *mut c_void, _: *const c_void) -> *mut c_void {
+    pub fn hot_key_copy(_: *mut c_void, _: *const c_void) -> *mut c_void {
         unreachable!()
     }
     pub fn strings_new() -> usize {

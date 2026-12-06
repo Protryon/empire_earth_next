@@ -3244,7 +3244,7 @@ pub(crate) fn sbt_hot_key_name(rec: usize, hk: usize) {
     // SAFETY: live FormCallHead and UIHotKey
     unsafe {
         let fc = rec as *mut crate::screens::hud_direct::FormCallHead;
-        let name = sys::ee_ui_hotkey_display_name(hk as *const ee_ui::hotkeyobj::EeUiHotKeyFields);
+        let name = sys::ee_ui_hotkey_display_name(hk as *const c_void);
         ee_base::ustring::ee_uwstring_assign_text((*fc).text.rec, name);
     }
 }
@@ -3955,8 +3955,7 @@ pub(crate) fn uh_intro_media_copy() {
 
 /// `new UIHotKey(group->mOwner, *key)` (Rust-allocated `UIHotKey`).
 pub(crate) fn mg_hot_key_copy(group: usize, key: usize) -> usize {
-    // SAFETY: live EEUIFMGMainGroup and UIHotKey
-    unsafe { ee_ui::lle_make::hot_key_copy(mg_head(group).m_owner, key as *const c_void) as usize }
+    ee_ui::lle_make::hot_key_copy(mg_head(group).m_owner, key as *const c_void) as usize
 }
 
 /// `new UIGraph(table.id, kScratchUMRect, form, table.index, table.border, PostGame, ee_screens_pgs_format)`.

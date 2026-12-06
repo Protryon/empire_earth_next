@@ -23,7 +23,7 @@ use ee_ui::direct::{self, Cpp as UiCpp, Kind};
 use ee_ui::filelistobj::{ee_ui_file_list_call, EeUiFileList, EeUiFileListCall};
 use ee_ui::formobj::EeUiFormCall;
 use ee_ui::groupobj::EeUiEntityGroupCall;
-use ee_ui::hotkeyobj::{ee_ui_hotkey_call, EeUiHotKeyCall, EeUiHotKeyFields};
+use ee_ui::hotkeyobj::EeUiHotKeyCall;
 use ee_ui::labelobj::EeUiLabelCall;
 use ee_ui::listobj::EeUiListCall;
 use ee_ui::managerobj::EeUiManagerCall;
@@ -124,11 +124,7 @@ fn file_list(control: UiCpp, call: EeUiFileListCall, a: isize) -> isize {
 
 /// One of `UIHotKey`'s methods.
 fn hot_key(key: usize, call: EeUiHotKeyCall, a: isize, b: isize) {
-    let r = direct::find(Kind::HotKey, key as *const c_void) as *mut EeUiHotKeyFields;
-    if !r.is_null() {
-        // SAFETY: a live hot key record
-        unsafe { ee_ui_hotkey_call(r, call, a, b) };
-    }
+    direct::hotkey_call(key as *mut c_void, call, a, b);
 }
 
 /// One of `UIBackground`'s methods with the float buffer `f`.

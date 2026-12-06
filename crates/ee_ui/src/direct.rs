@@ -67,7 +67,7 @@ pub enum Kind {
     ScrollBar,
     /// `UIControlsTable`'s [`EeUiControlsTable`](crate::tableobj::EeUiControlsTable).
     Table,
-    /// `UIHotKey`'s record ([`EeUiHotKeyFields`](crate::hotkeyobj::EeUiHotKeyFields)).
+    /// `UIHotKey`'s [`EeUiHotKey`](crate::hotkeyobj::EeUiHotKey).
     HotKey,
     /// `UIFileListBox`'s and `UIFileComboBox`'s [`EeUiFileList`](crate::filelistobj::EeUiFileList) (their own `mRust`).
     FileList,
@@ -318,6 +318,16 @@ pub fn form_call(form: Cpp, call: EeUiFormCall, a: isize, b: isize) -> isize {
 /// The form's `GetControl(index)`.
 pub fn control(form: Cpp, index: u32) -> Cpp {
     form_call(form, EeUiFormCall::Control, index as isize, 0) as Cpp
+}
+
+/// The Rust `UIHotKey` for `key`, if registered.
+pub fn hotkey(key: Cpp) -> Option<crate::hotkeyobj::HotKeyRef> {
+    get_ref(Kind::HotKey, key)
+}
+
+/// One of `UIHotKey`'s methods on `key`.
+pub fn hotkey_call(key: Cpp, call: crate::hotkeyobj::EeUiHotKeyCall, a: isize, b: isize) -> isize {
+    hotkey(key).map_or(0, |hk| hk.call(call, a, b))
 }
 
 /// The Rust `UIControlsTable` for `table`, if registered.

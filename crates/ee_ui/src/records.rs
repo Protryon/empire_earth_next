@@ -7,6 +7,5 @@ pub use crate::bgobj::EeUiBackgroundFields;
 pub use crate::bgtableobj::EeUiBgTableFields;
 pub use crate::controlobj::EeUiControlFields;
 pub use crate::eventobj::EeUiEventFields;
-pub use crate::hotkeyobj::EeUiHotKeyFields;
 pub use crate::layout::Layout;
 pub use crate::mediaobj::EeUiBitmapFields;

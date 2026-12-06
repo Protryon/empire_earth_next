@@ -82,14 +82,9 @@ fn hot_key(key: usize, which: isize, event: usize) {
     hot_key_call(key, ee_ui::hotkeyobj::EeUiHotKeyCall::SetEvent, which, event as isize);
 }
 
-/// The hot key's `call(a, b)` on its record.
+/// The hot key's `call(a, b)`.
 fn hot_key_call(key: usize, call: ee_ui::hotkeyobj::EeUiHotKeyCall, a: isize, b: isize) {
-    use ee_ui::hotkeyobj::{ee_ui_hotkey_call, EeUiHotKeyFields};
-    let r = direct::find(direct::Kind::HotKey, key as *const c_void) as *mut EeUiHotKeyFields;
-    if !r.is_null() {
-        // SAFETY: a live hot key record
-        unsafe { ee_ui_hotkey_call(r, call, a, b) };
-    }
+    direct::hotkey_call(key as Cpp, call, a, b);
 }
 
 /// `gUIManager`.
