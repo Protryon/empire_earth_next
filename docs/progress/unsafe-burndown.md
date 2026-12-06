@@ -195,3 +195,11 @@ What is left:
 - Eliminated the last `static mut` in `ee_base` (`random::gURandomTraceHook` -> `AtomicUsize` + safe `set_trace_hook`), removed 48 dead `#[no_mangle]` and 47 dead `extern "C"` exports, made `fs/archive.rs`, `fs/file.rs`, and `plat_ui/font.rs` rasterization safe Rust, documented OS FFI containment invariants in `plat_sys`/`plat_sdl`, and enabled `deny(unsafe_op_in_unsafe_fn)` on 20 audited modules.
 - Census (`dd677eb7b` -> `98c05a954`, `--ratchet dd677eb7b` PASS): `ee_base` `unsafe_total` 1570 -> 1550 (`static_mut` 1 -> 0, `no_mangle` 82 -> 34, `extern_c_fn` 132 -> 85, `repr_c` 86 -> 72, `ptr_casts` 198 -> 188); `ee_game` `unsafe_total` 6356 -> 6355.
 - Checks: rust gate PASS, `build.py --sim` & `--test-profile windowed-software` 0/0, release cargo build PASS, `gates.sh` GATES PASS.
+
+## Phase 3 Round-1 Follow-ups (p3-followups, 2026-12-05)
+
+- Base: rust 05591071b; tip: 4fc7758c6 (merged 33ff7bf0a).
+- Fixed `scenario_host.rs` `world_y` hoist, hotkey `"(D + )"` label for unnamed keys (`ee_ui/hotkey.rs`, `screens/status_button.rs`), and `test_fixture.rs` null/OOB guards (with unit tests).
+- Retired the last WP-C layout offset (`EeWorldLayout::tile_units` and `Tile::units_len`); ported `tools/gx_test` GPU checks into `ee_render/src/gx/gpu.rs` unit tests, moved `GX.h` to `tools/sdl_test/GX.h`, and deleted `tools/gx_test`.
+- Census (`--ratchet 05591071b` PASS): `ee_game` `ptr_casts` 5006 -> 5005, all other metrics unchanged.
+- Checks: rust gate PASS, `build.py --sim` & `--test-profile windowed-software` 0/0, release cargo build PASS, oracle seeds 2-7 identical, `gates.sh` GATES PASS.
