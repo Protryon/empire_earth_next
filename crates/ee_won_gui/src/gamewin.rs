@@ -934,9 +934,7 @@ pub(crate) fn win_op(window: isize, op: Op, a: isize, b: isize, c: isize, d: isi
         Op::WinStdArrow => return parts(window).map(|_| crate::cursorobj::ee_won_cursor_standard(0)),
         Op::WinCursorNative => {
             parts(window)?;
-            // SAFETY: `a` a live game cursor (the op's contract): its Rust cursor
-            let rust = unsafe { *((a as usize + crate::cursorobj::EE_WON_CURSOR_RUST_AT) as *const *const _) };
-            return Some(crate::cursorobj::ee_won_cursor_native(rust, a));
+            return Some(crate::cursorobj::handle_native(a));
         }
         _ => {}
     }
@@ -991,13 +989,7 @@ pub(crate) fn plat_win_op(window: isize, op: EeWonPlatWinOp, a: isize, b: isize,
                 return Some(0);
             }
             O::ApplyCursor => {
-                let rust = if a == 0 {
-                    std::ptr::null()
-                } else {
-                    // SAFETY: `a` a live game cursor: its Rust cursor
-                    unsafe { *((a as usize + crate::cursorobj::EE_WON_CURSOR_RUST_AT) as *const *const _) }
-                };
-                crate::cursorobj::ee_won_cursor_apply(rust, plat::PlatCursorShow);
+                crate::cursorobj::handle_apply(a, plat::PlatCursorShow);
                 return Some(0);
             }
             // SAFETY: an int
@@ -2128,15 +2120,13 @@ pub(crate) fn root_op(root: isize, op: Op, a: isize, b: isize, c: isize) -> Opti
         // the cursor's component and hot spot (R6 WON GUI round 40); no cursor: no component (the original's
         // MouseMove read through a NULL current cursor)
         Op::RootCursorComponent => {
-            // SAFETY: `a` 0 or the game's live cursor handle (its Rust cursor at EE_WON_CURSOR_RUST_AT); `b`, `c` ints
+            // SAFETY: `a` 0 or the game's live cursor handle; `b`, `c` writable ints
             unsafe {
                 if a == 0 {
                     (*(b as *mut i32), *(c as *mut i32)) = (0, 0);
                     return Some(0);
                 }
-                let r = *((a as usize + crate::cursorobj::EE_WON_CURSOR_RUST_AT)
-                    as *const *const crate::cursorobj::EeWonCursor);
-                return Some(crate::cursorobj::ee_won_cursor_component(r, b as *mut i32, c as *mut i32));
+                return Some(crate::cursorobj::handle_component(a, b as *mut i32, c as *mut i32));
             }
         }
         Op::RootImageSize => {

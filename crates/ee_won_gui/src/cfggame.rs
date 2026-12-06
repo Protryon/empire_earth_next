@@ -1189,10 +1189,7 @@ pub(crate) fn tab_op(
             let image = fa(A::Image, 0);
             let comp = crate::compmade::ee_won_image_comp_new(image as *mut c_void, false) as isize;
             let host = Some(crate::cursorobj::ee_won_cursor_game_host as fn(_, _, _, _) -> _);
-            let cur = {
-                let c = crate::cursorobj::ee_won_cursor_new_component(host, comp, 0, 0);
-                crate::cursorobj::ee_won_cursor_game_host(crate::cursorobj::EeWonCursorOp::Wrap, c as isize, 0, 0)
-            };
+            let cur = crate::cursorobj::wrap_made(crate::cursorobj::new_component(host, comp, 0, 0));
             if cur != 0 {
                 crate::gamewin::rf(cur, true);
             }
