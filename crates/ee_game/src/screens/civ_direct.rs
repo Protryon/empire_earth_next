@@ -829,7 +829,7 @@ pub(crate) fn civh_upgrade_fields(up: usize) -> usize {
     if up == 0 {
         0
     } else {
-        up + layout().stats_fields as usize
+        up + core::mem::offset_of!(ee_sim::world::UnitClassUpgrade, fields)
     }
 }
 
@@ -838,7 +838,7 @@ pub(crate) fn civh_class_fields(k: usize) -> usize {
     if k == 0 {
         0
     } else {
-        k + layout().unit_class_fields as usize
+        k + core::mem::offset_of!(ee_sim::world::UnitClass, fields)
     }
 }
 

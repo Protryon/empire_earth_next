@@ -333,29 +333,19 @@ fn manager_world() -> EeGfxManagerWorld {
     }
 }
 
-/// `EEUnitClassUpgrade` up to `mName` (`ee/EEUnit.h`).
-#[repr(C)]
-pub(crate) struct RustUnitClassUpgradeTail {
-    pub head: ee_sim::world::heads::UnitClassUpgradeHead,
-    pub improvement_levels: [i32; 16],
-    pub improvement_total_cost: core::ffi::c_long,
-    pub name: ee_base::ustring::EeUWideStringObj,
-}
-
 /// Registers the effects' layout, world and manager world (was EEGraphics.cpp's `EEGfxObjectLayoutRegister`).
 /// Called once from `ee_gamecpp_world_init` right after `EEWorldLayoutRegister`.
 pub(crate) fn register_gfx_layout() {
     use crate::preload_media::{
         EeGameGraphicEffect as Ge, EeGameGraphicObject as Go, EeOrbital as Or, EeTurretPart as Tp,
     };
-    use ee_sim::world::heads::{complex_member, UnitClassUpgradeHead};
+    use ee_sim::world::heads::complex_member;
     use ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks as UpLinks;
     use ee_sim::world::unit_fields::EeUnitsComplexUnitFields as CuF;
+    use ee_sim::world::UnitClassUpgrade as Up;
     use std::mem::{offset_of, size_of};
-    type Up = RustUnitClassUpgradeTail;
 
     let wl = ee_sim::world::layout::layout();
-    assert_eq!(offset_of!(Up, improvement_levels) as u64, wl.upgrade_levels, "EEUnitClassUpgrade::mImprovement");
 
     let layout = EeGfxObjectLayout {
         size: size_of::<EeGfxObjectLayout>() as u64,
@@ -378,7 +368,7 @@ pub(crate) fn register_gfx_layout() {
         complex_scale: wl.complex_scale,
         complex_frame: wl.complex_frame,
         complex_turret_angles: complex_member(offset_of!(CuF, mTurretAngles)),
-        stats_model: (offset_of!(UnitClassUpgradeHead, links) + offset_of!(UpLinks, mModel)) as u64,
+        stats_model: (offset_of!(Up, links) + offset_of!(UpLinks, mModel)) as u64,
         geffect_linked: offset_of!(Ge, mLinkedEffect1) as u64,
         gobj_file_name: offset_of!(Go, mFileName) as u64,
         gobj_texture_name: offset_of!(Go, mTextureName) as u64,

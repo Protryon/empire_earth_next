@@ -577,24 +577,16 @@ fn rules() -> std::sync::RwLockReadGuard<'static, ee_data::rules::Rules> {
     ee_data::ffi::game_rules()
 }
 
-/// An upgrade's class (`EEUnitClassUpgrade::mUnitClass`, its links record at the world layout's offset).
+/// An upgrade's class (`EEUnitClassUpgrade::mUnitClass`).
 fn upgrade_class(upgrade: usize) -> usize {
-    let l = ee_sim::world::layout::layout();
     // SAFETY: a live upgrade (a unit's stats)
-    unsafe {
-        (*((upgrade + l.stats_links as usize) as *const ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks))
-            .mUnitClass as usize
-    }
+    unsafe { ee_sim::world::UnitClassUpgrade::from_handle(upgrade as u64) }.map_or(0, |u| u.class_handle() as usize)
 }
 
-/// A class's projectile class (`EEUnitClass::mProjectileClass`, its links record at the world layout's offset).
+/// A class's projectile class (`EEUnitClass::mProjectileClass`).
 fn class_projectile(class: usize) -> usize {
-    let l = ee_sim::world::layout::layout();
     // SAFETY: a live unit class
-    unsafe {
-        (*((class + l.class_links as usize) as *const ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks))
-            .mProjectileClass as usize
-    }
+    unsafe { ee_sim::world::UnitClass::from_handle(class as u64) }.map_or(0, |c| c.projectile_class_handle() as usize)
 }
 
 /// The combat formulas' sweep of the simulation capture (combat_sweep.rs, over the world views).

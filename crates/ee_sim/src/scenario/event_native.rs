@@ -177,11 +177,7 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             // EEMedia::Get(a0) as an EEGraphicObject* (its first base: the same address)
             EE_SCENARIO_EV_MEDIA => (crate::host::game().ee_screenscpp_aec_media_at)(a[0] as c_ulong as u64) as i64,
             EE_SCENARIO_EV_UPGRADE_MODEL => {
-                // the upgrade's mModel (its links record, at the layout's offset)
-                let Some(l) = crate::world::layout::get() else { return Some(0) };
-                let links =
-                    (a[0] as u64 + l.stats_links) as *const crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks;
-                (*links).mModel as usize as i64
+                (*(a[0] as usize as *const crate::world::UnitClassUpgrade)).model_handle() as i64
             }
             EE_SCENARIO_EV_SWAP_GRAPHIC => {
                 use crate::units::cu_life::EE_UNITS_CU_DO_SWAP_GRAPHIC;

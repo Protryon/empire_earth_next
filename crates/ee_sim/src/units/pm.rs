@@ -1635,9 +1635,7 @@ pub fn ee_units_pm_model(kind: std::ffi::c_long) -> *mut std::ffi::c_void {
 pub unsafe fn step_of_class(class: u64, unit: u64) {
     // SAFETY: the caller's contract: the class's record and its model's kind
     unsafe {
-        let links = (class as usize + crate::world::layout::layout().class_links as usize)
-            as *const crate::world::unit_class_fields::EeUnitsUnitClassLinks;
-        let kind = *((*links).mPhysicsModel as *const std::ffi::c_long);
+        let kind = *((*((class as usize) as *const crate::world::UnitClass)).links.mPhysicsModel as *const std::ffi::c_long);
         ee_units_pm_step(kind as i32, unit as usize as *mut std::ffi::c_void)
     }
 }

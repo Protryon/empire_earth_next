@@ -212,9 +212,7 @@ pub mod game {
                 EE_CP_HERD_UNIT_WAYPOINTS => return crate::units::waypoints::list(a).len() as i64,
                 EE_CP_HERD_UNIT_MODEL => {
                     // mStats->mModel (the upgrade's links record; an EEGraphicObject is its EEMedia)
-                    let links = (*rec::unit(a)).mStats as usize + crate::world::layout::layout().stats_links as usize;
-                    return (*(links as *const crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks)).mModel as usize
-                        as i64;
+                    return (*((*rec::unit(a)).mStats as *const crate::world::UnitClassUpgrade)).model_handle() as i64;
                 }
                 EE_CP_HERD_FORM_NEW => return crate::units::group_host::GameGroups.formation_new(6) as i64,
                 EE_CP_HERD_FORM_DEREF => crate::units::group_host::GameGroups.formation_dereference(b),

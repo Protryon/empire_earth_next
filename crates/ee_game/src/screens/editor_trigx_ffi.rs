@@ -628,26 +628,21 @@ pub fn ee_screens_trgx_trigger_jump(kind: c_ulong, selection: c_ulong) {
 mod record_tests {
     use super::*;
     use ee_sim::scenario::fields::{EeScenarioTConditionWrapper, EeScenarioTEffectWrapper};
-    use ee_sim::world::layout::{with_test_layout, EeWorldLayout};
 
     #[test]
     fn record_statements_read_the_class_and_the_trigger_entries() {
-        let _l = with_test_layout(EeWorldLayout { unit_class_fields: 0x10, ..Default::default() });
-        let mut class = vec![0u64; 0x200];
-        let c = class.as_mut_ptr() as usize;
+        let mut class = ee_sim::world::UnitClass::new();
+        class.fields.mDomains = 0x81;
+        class.fields.mIsScenarioSelectable = true;
+        let c = class.as_handle() as usize;
         let wrapper = EeScenarioTConditionWrapper { mIsNot: true, ..Default::default() };
         let entry = EeScenarioTEffectWrapper { mDelay: 0xffff_fffe, ..Default::default() };
-        // SAFETY: the block holds the class's record at its test offset; the entries are records themselves
-        unsafe {
-            (*crate::gamecpp::records::uc_fields(c)).mDomains = 0x81;
-            (*crate::gamecpp::records::uc_fields(c)).mIsScenarioSelectable = true;
-            assert_eq!(record(EE_SCREENS_SEETX_CLASS_DOMAINS, [c, 0, 0]), Some(0x81), "an unsigned char");
-            assert_eq!(record(EE_SCREENS_SEETX_CLASS_SELECTABLE, [c, 0, 0]), Some(1));
-            let w = &wrapper as *const EeScenarioTConditionWrapper as usize;
-            assert_eq!(record(EE_SCREENS_SETRX_CONDITION_NOT, [w, 0, 0]), Some(1));
-            let e = &entry as *const EeScenarioTEffectWrapper as usize;
-            assert_eq!(record(EE_SCREENS_SETRX_EFFECT_DELAY, [e, 0, 0]), Some(-2), "(int32_t) of the delay");
-            assert_eq!(record(EE_SCREENS_SEETX_ALIGN, [c, 0, 0]), None);
-        }
+        assert_eq!(record(EE_SCREENS_SEETX_CLASS_DOMAINS, [c, 0, 0]), Some(0x81), "an unsigned char");
+        assert_eq!(record(EE_SCREENS_SEETX_CLASS_SELECTABLE, [c, 0, 0]), Some(1));
+        let w = &wrapper as *const EeScenarioTConditionWrapper as usize;
+        assert_eq!(record(EE_SCREENS_SETRX_CONDITION_NOT, [w, 0, 0]), Some(1));
+        let e = &entry as *const EeScenarioTEffectWrapper as usize;
+        assert_eq!(record(EE_SCREENS_SETRX_EFFECT_DELAY, [e, 0, 0]), Some(-2), "(int32_t) of the delay");
+        assert_eq!(record(EE_SCREENS_SEETX_ALIGN, [c, 0, 0]), None);
     }
 }

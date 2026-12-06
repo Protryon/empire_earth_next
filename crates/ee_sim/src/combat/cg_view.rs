@@ -323,10 +323,8 @@ pub(crate) unsafe fn query_context_read(ctx: *mut c_void, code: i32, object: u64
         Some(match code {
             // units round 20 (fork C): were EEQueryRead's (the unit sets: app unit_sets.rs; the calls' Rust bodies)
             EE_COMBAT_Q_UNIT_SET => {
-                let class = (*crate::units::rec::unit(object)).mUnitClass as u64;
-                let f = (class as usize + crate::world::layout::layout().unit_class_fields as usize)
-                    as *const crate::world::unit_class_fields::EeUnitsUnitClassFields;
-                let unit_type = (*f).mUnitType as c_long as u32;
+                let class = (*crate::units::rec::unit(object)).mUnitClass as *const crate::world::UnitClass;
+                let unit_type = (*class).fields.mUnitType as c_long as u32;
                 u32::from(crate::app::unit_sets::ee_unit_sets_contains(arg as c_ulong as usize, unit_type))
             }
             EE_COMBAT_Q_PASSABLE => {
@@ -545,10 +543,8 @@ pub(crate) fn world_class_plain(code: i32, class: u64) -> Option<u64> {
     let rules = &crate::tech::civ::rules().combat;
     Some(match code {
         EE_COMBAT_W_HC_SHOT_EFFECT => {
-            let links = (class as usize + crate::world::layout::layout().class_links as usize)
-                as *const crate::world::unit_class_fields::EeUnitsUnitClassLinks;
             // SAFETY: the call's live class
-            u64::from(unsafe { !(*links).mShotEffect.is_null() })
+            u64::from(unsafe { !(*(class as usize as *const crate::world::UnitClass)).links.mShotEffect.is_null() })
         }
         // `EEGetRules().mCombat`'s `long`s (the C++ rules mirror the Rust ones: tech::civ::rules)
         EE_COMBAT_W_RULE_MINIMUM_DAMAGE => rules.minimum_damage as c_long as i64 as u64,

@@ -293,11 +293,7 @@ unsafe extern "C" fn op(ctx: *mut c_void, code: i32, object: u64, other: u64, ar
                 u64::from(tile.is_some_and(|k| k.visibility(player) > 1))
             }
             EE_COMBAT_W_HC_UPGRADE => {
-                let unit_type = (*crate::units::host_fwd::at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(
-                    a[0] as u64,
-                    crate::world::layout::layout().unit_class_fields as usize,
-                ))
-                .mUnitType as usize;
+                let unit_type = (*(a[0] as usize as *const crate::world::UnitClass)).fields.mUnitType as usize;
                 crate::units::player_upgrades::at((*crate::units::rec::rts(object)).mPlayer as u64, unit_type)
             }
             EE_COMBAT_W_DM_HAS_MODEL => {

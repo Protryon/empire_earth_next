@@ -47,7 +47,7 @@ fn stats_of(unit: u64) -> *const crate::world::stats_fields::EeUnitsUnitClassUpg
 
 /// A class's record.
 fn class_fields(class_obj: u64) -> *const crate::world::unit_class_fields::EeUnitsUnitClassFields {
-    (class_obj as usize + crate::world::layout::layout().unit_class_fields as usize) as *const _
+    (class_obj as usize + std::mem::offset_of!(crate::world::UnitClass, fields)) as *const _
 }
 
 /// The mesh question of `mesh_tile_is`'s `which` (0: a valid tile, 1: a space tile)

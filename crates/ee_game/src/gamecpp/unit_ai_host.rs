@@ -54,10 +54,7 @@ mod sys {
 }
 
 unsafe fn class_name_ptr(cls: usize) -> *const core::ffi::c_char {
-    let name_off = ee_sim::world::layout::layout().class_links as usize
-        + core::mem::size_of::<ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks>()
-        + core::mem::size_of::<usize>();
-    ee_ustring_text((*((cls + name_off) as *const ee_base::ustring::EeUStringObj)).rec)
+    (*(cls as *const ee_sim::world::UnitClass)).name_cstr()
 }
 
 thread_local! {

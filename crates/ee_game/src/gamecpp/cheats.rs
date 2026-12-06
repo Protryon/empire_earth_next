@@ -88,11 +88,10 @@ pub(crate) fn multiplayer_session() -> bool {
         && super::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::IsMultiplayerSession) != 0
 }
 
-/// `upgrade->mImprovement.GetLevel(j)` (the levels at the world layout's offset).
+/// `upgrade->mImprovement.GetLevel(j)`.
 pub(crate) fn upgrade_level(upgrade: P, j: usize) -> i32 {
-    let at = upgrade + ee_sim::world::layout::layout().upgrade_levels as usize;
     // SAFETY: a live upgrade's sixteen levels
-    unsafe { *(at as *const i32).add(j) }
+    unsafe { (*(upgrade as *const ee_sim::world::UnitClassUpgrade)).levels()[j] }
 }
 
 /// A C string of the bytes up to the first NUL (what the C++'s `std::string(...).c_str()` passed on).

@@ -51,17 +51,10 @@ pub unsafe fn ee_units_cu_outermost_carrier(unit: *mut EeCxxComplexUnit) -> *mut
 /// # Safety
 /// Both records are the same live complex unit's.
 pub unsafe fn ee_units_cu_set_velocity(unit: *const EeUnitsUnitFields, cx: *mut EeUnitsComplexUnitFields, value: f32) {
-    // SAFETY: the caller's contract: the stats object and its record (the layout's offset)
-    let bc = unsafe { stats_of((*unit).mStats, layout().stats_fields).mBC };
+    // SAFETY: the caller's contract: the stats object is a live `UnitClassUpgrade`
+    let bc = unsafe { (*((*unit).mStats as *const crate::world::UnitClassUpgrade)).fields.mBC };
     // SAFETY: the caller's contract
     set_velocity(unsafe { &mut *cx }, bc, value);
-}
-
-/// # Safety
-/// `stats` is a live `EEUnitClassUpgrade` and `at` its record's offset.
-unsafe fn stats_of<'a>(stats: *mut EeCxxUnitClassUpgrade, at: u64) -> &'a EeUnitsUnitClassUpgradeFields {
-    // SAFETY: the caller's contract
-    unsafe { &*((stats as usize + at as usize) as *const EeUnitsUnitClassUpgradeFields) }
 }
 
 #[cfg(test)]

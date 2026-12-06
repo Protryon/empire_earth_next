@@ -115,11 +115,7 @@ pub unsafe fn world(
             return 0;
         }
         // SAFETY: a live class's record
-        let category = unsafe {
-            (*((class as usize + layout().unit_class_fields as usize)
-                as *const crate::world::unit_class_fields::EeUnitsUnitClassFields))
-                .mCategory
-        } as c_ulong;
+        let category = unsafe { (*(class as usize as *const crate::world::UnitClass)).fields.mCategory } as c_ulong;
         let kinds = if category < 256 { crate::units::kinds::EE_UNIT_CLASS_KINDS[category as usize] } else { 0 };
         if kinds & kind != 0 {
             class

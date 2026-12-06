@@ -13,8 +13,7 @@ use ee_base::fs::spec::{self, EeFsSpec};
 use ee_base::ustring::{ee_ustring_assign, ee_ustring_assign_text, ee_ustring_startup_path};
 use ee_sim::app::unit_sets::ee_unit_sets_contains;
 use ee_sim::units::player_objects::objects_of;
-use ee_sim::world::layout::layout;
-use ee_sim::world::{StatsView, WorldRead, WorldView};
+use ee_sim::world::{UnitClass, UnitClassUpgrade, WorldRead, WorldView};
 
 use crate::screens::game_cpp::{
     Cpp as _, EeScreensShimOut, EeScreensShimPtrOut, EeScreensShimText, EeScreensShimULongOut, Ffi,
@@ -33,17 +32,20 @@ fn player_handle(index: i64) -> u64 {
 
 /// An upgrade's record, its class's, and the class's projectile class's (0: none).
 fn upgrade_records(up: usize) -> (usize, usize, usize) {
-    let t = token();
     // SAFETY: a live class upgrade
-    let class = unsafe { StatsView::of(&t, up as u64) }.map_or(0, |s| s.class_handle() as usize);
-    let fields = up + layout().stats_fields as usize;
-    if class == 0 {
+    let Some(upgrade) = (unsafe { UnitClassUpgrade::from_handle(up as u64) }) else {
+        return (0, 0, 0);
+    };
+    let fields = std::ptr::addr_of!(upgrade.fields) as usize;
+    // SAFETY: a live unit class owned by the world
+    let Some(class) = (unsafe { UnitClass::from_handle(upgrade.class_handle()) }) else {
         return (fields, 0, 0);
-    }
-    // SAFETY: a live class's pointer member (`mProjectileClass`)
-    let projectile = unsafe { *((class + layout().class_projectile_class as usize) as *const usize) };
-    let projectile_fields = if projectile == 0 { 0 } else { projectile + layout().unit_class_fields as usize };
-    (fields, class + layout().unit_class_fields as usize, projectile_fields)
+    };
+    let class_fields = std::ptr::addr_of!(class.fields) as usize;
+    // SAFETY: a live projectile unit class (or 0)
+    let projectile_fields = unsafe { UnitClass::from_handle(class.projectile_class_handle()) }
+        .map_or(0, |p| std::ptr::addr_of!(p.fields) as usize);
+    (fields, class_fields, projectile_fields)
 }
 
 // ---- the simulation's host (civ_manager_calls.rs)

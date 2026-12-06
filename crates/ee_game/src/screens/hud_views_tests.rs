@@ -36,19 +36,8 @@ const _: () = assert!(
         && std::mem::offset_of!(FakeUnit, complex) == ee_sim::world::heads::COMPLEX_UNIT_FIELDS
 );
 
-#[repr(C)]
-#[derive(Default)]
-struct FakeClass {
-    fields: EeUnitsUnitClassFields,
-}
-
-#[repr(C)]
-#[derive(Default)]
-struct FakeStats {
-    class: usize,
-    button: usize,
-    fields: EeUnitsUnitClassUpgradeFields,
-}
+type FakeClass = ee_sim::world::unit_class::UnitClass;
+type FakeStats = ee_sim::world::unit_class_upgrade::UnitClassUpgrade;
 
 #[repr(C)]
 #[derive(Default)]
@@ -75,7 +64,6 @@ fn fake_layout(world: usize) -> EeWorldLayout {
     EeWorldLayout {
         size: std::mem::size_of::<EeWorldLayout>() as u64,
         unit_class_fields: offset_of!(FakeClass, fields) as u64,
-        stats_fields: offset_of!(FakeStats, fields) as u64,
         unit_class: offset_of!(FakeUnit, class) as u64,
         unit_complex_unit: offset_of!(FakeUnit, complex_unit) as u64,
         unit_stats: offset_of!(FakeUnit, stats) as u64,
@@ -90,8 +78,6 @@ fn fake_layout(world: usize) -> EeWorldLayout {
         rts_world_fields: offset_of!(FakeWorld, rts) as u64,
         world_fields: offset_of!(FakeWorld, fields) as u64,
         world_address: world as u64,
-        stats_unit_class: offset_of!(FakeStats, class) as u64,
-        stats_button: offset_of!(FakeStats, button) as u64,
         ..Default::default()
     }
 }
@@ -114,7 +100,7 @@ fn hud_reads_over_the_views() {
     world.fields.mInCinematic = true;
     let _layout = layout::with_test_layout(fake_layout(addr(&*world)));
 
-    let mut citizen_class = Box::<FakeClass>::default();
+    let mut citizen_class = FakeClass::new();
     citizen_class.fields.mCategory = CATEGORY_LAND_CITIZEN as c_ulong;
     citizen_class.fields.mUnitType = 7;
     citizen_class.fields.mL294 = -5;
@@ -123,16 +109,15 @@ fn hud_reads_over_the_views() {
     citizen_class.fields.mHitPoints = 25;
     citizen_class.fields.mTransportCapacity = 2;
     citizen_class.fields.mUpgradesGunArmor = true;
-    let mut base_class = Box::<FakeClass>::default();
+    let mut base_class = FakeClass::new();
     base_class.fields.mAttack = 9;
     base_class.fields.mRange = 1.5;
-    let mut stats = Box::<FakeStats>::default();
-    stats.class = addr(&*base_class);
-    stats.button = 0xb00;
+    let mut stats = FakeStats::new(addr(&*base_class) as *mut _);
+    stats.links.mButton = 0xb00 as *mut _;
     stats.fields.mMaxHitPoints = 40;
     stats.fields.mAttack = 3.25;
     stats.fields.mPower = 11;
-    let mut airport_class = Box::<FakeClass>::default();
+    let mut airport_class = FakeClass::new();
     airport_class.fields.mUnitType = TYPE_AIRPORT as c_ulong;
     airport_class.fields.mCategory = CATEGORY_GATE as c_ulong;
 

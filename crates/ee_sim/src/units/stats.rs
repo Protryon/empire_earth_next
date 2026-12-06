@@ -38,12 +38,10 @@ pub struct EeUnitStatsRecord {
     pub can_fire_over_walls: u8,
 }
 
-/// The record of a stats object (an `EEUnitClassUpgrade*`'s address).
+/// The record of a stats object (a `UnitClassUpgrade` address).
 pub fn fields_of(object: u64) -> *const EeUnitsUnitClassUpgradeFields {
-    // the record base's offset in `EEUnitClassUpgrade` (the registered layout's; 0 before, as in the unit tests,
-    // whose objects are records)
-    let offset = crate::world::layout::get().map_or(0, |l| l.stats_fields);
-    (object as usize + offset as usize) as *const EeUnitsUnitClassUpgradeFields
+    (object as usize + std::mem::offset_of!(crate::world::UnitClassUpgrade, fields))
+        as *const EeUnitsUnitClassUpgradeFields
 }
 
 /// Reads the compact [`EeUnitStatsRecord`] from a live stats record.
@@ -261,10 +259,10 @@ mod tests {
     #[test]
     fn stats_are_read_in_place() {
         let c = class();
-        let mut u = Box::<EeUnitsUnitClassUpgradeFields>::default();
-        init(&mut u, &c);
-        u.mRange = 4.5;
-        let object = &*u as *const EeUnitsUnitClassUpgradeFields as u64;
+        let mut u = crate::world::UnitClassUpgrade::new(std::ptr::null_mut());
+        init(&mut u.fields, &c);
+        u.fields.mRange = 4.5;
+        let object = &*u as *const crate::world::UnitClassUpgrade as u64;
         let s = stats_of(object).unwrap();
         assert_eq!(f32::from_bits(s.range), 4.5);
         assert_eq!(f32::from_bits(s.attack), 7.0);
@@ -272,7 +270,7 @@ mod tests {
         assert_eq!((s.reload_time, s.max_hit_points, s.power, s.regeneration), (2000, 120, 50, 2));
         assert_eq!((s.gather_times[6], s.can_fire_over_walls), (7, 1));
         // a write is seen at the next read (no report)
-        u.mMaxHitPoints = 150;
+        u.fields.mMaxHitPoints = 150;
         assert_eq!(stats_of(object).unwrap().max_hit_points, 150);
         assert_eq!(stats_of(0), None);
     }

@@ -13,8 +13,6 @@ use std::os::raw::{c_long, c_ulong};
 
 use ee_base::math::types::GeTransformation;
 use ee_sim::world::player_fields::EePlayerHead;
-use ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeFields;
-use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use ee_sim::world::{EeWorldLayout, UnitView, WorldRead};
 
@@ -78,19 +76,8 @@ pub(crate) struct FCommand {
     pub(crate) kind: u32,
 }
 
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct FClass {
-    pub(crate) fields: EeUnitsUnitClassFields,
-}
-
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct FStats {
-    pub(crate) fields: EeUnitsUnitClassUpgradeFields,
-    /// `mModel` (effect_reads.rs' object layout)
-    pub(crate) model: usize,
-}
+pub(crate) type FClass = ee_sim::world::unit_class::UnitClass;
+pub(crate) type FStats = ee_sim::world::unit_class_upgrade::UnitClassUpgrade;
 
 #[repr(C)]
 #[derive(Default)]
@@ -105,7 +92,6 @@ pub(crate) fn register_layout() {
         let l = EeWorldLayout {
             size: std::mem::size_of::<EeWorldLayout>() as u64,
             unit_class_fields: offset_of!(FClass, fields) as u64,
-            stats_fields: offset_of!(FStats, fields) as u64,
             unit_class: offset_of!(FUnit, class) as u64,
             unit_complex_unit: offset_of!(FUnit, complex_unit) as u64,
             unit_stats: offset_of!(FUnit, stats) as u64,
@@ -462,7 +448,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
         by_id: BTreeMap::new(),
     };
     for k in &g.classes {
-        let mut c = FClass::default();
+        let mut c = FClass::new();
         c.fields.mCategory = k.category;
         c.fields.mTileSize = k.tile;
         c.fields.mFamily = k.family;
@@ -476,15 +462,15 @@ fn build(g: &Golden, f: &KFrame) -> World {
         c.fields.mIsObstacle = k.obstacle;
         c.fields.mFacesCamera = k.faces;
         c.fields.mIsLandBuildingClass = k.land;
-        w.classes.push(Box::new(c));
+        w.classes.push(c);
     }
     for k in &g.stats {
-        let mut s = FStats::default();
+        let mut s = FStats::new(std::ptr::null_mut());
         s.fields.mScale = k.scale;
         s.fields.mRange = k.range;
         s.fields.mMaxHitPoints = k.max;
         s.fields.mPower = k.power;
-        w.stats.push(Box::new(s));
+        w.stats.push(s);
     }
     for (i, k) in g.players.iter().enumerate() {
         let mut p = FPlayer::default();

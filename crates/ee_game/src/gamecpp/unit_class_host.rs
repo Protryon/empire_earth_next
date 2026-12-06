@@ -64,8 +64,7 @@ unsafe fn change_level(upg: *mut UnitClassUpgrade, imp: c_long, delta: c_long) {
     {
         let cls = (*upg).links.mUnitClass as usize;
         let cls_fields = rec::uc(cls) as *const _;
-        let cls_links =
-            &*((cls + layout().class_links as usize) as *const ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks);
+        let cls_links = rec::uc_links(cls);
         let proj = cls_links.mProjectileClass as usize;
         let proj_fields = if proj == 0 { core::ptr::null() } else { rec::uc(proj) as *const _ };
         sys::ee_units_improve_change_level_records(

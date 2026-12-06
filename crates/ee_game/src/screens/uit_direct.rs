@@ -1181,12 +1181,7 @@ pub(crate) fn sbt_class_naval_building(class: usize) -> bool {
 fn up_factor(call: usize, unit: usize) -> Option<ee_data::tables::EeDataUpgradeFactor> {
     let attribute = usize::try_from(up_attribute(call)).ok()?;
     with_unit_class(unit, None, |c| {
-        use ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks as Links;
-        let at = c.handle() as usize
-            + ee_sim::world::layout::layout().class_links as usize
-            + core::mem::offset_of!(Links, mImprovements);
-        // SAFETY: the live class's links record's pointer member
-        let improvements = unsafe { *(at as *const *const ee_data::tables::EeDataUpgradeFields) };
+        let improvements = c.links().mImprovements;
         if improvements.is_null() {
             return None;
         }

@@ -268,14 +268,6 @@ struct RustEeActionHead {
     fields: crate::screens::game_actions::EeScreensGaFields,
 }
 
-/// `EEUnitClass` up to `mName` (`ee/EEUnit.h`).
-#[repr(C)]
-struct RustUnitClassTail {
-    head: ee_sim::world::heads::UnitClassHead,
-    ai_script_name: ee_base::ustring::EeUStringObj,
-    name: ee_base::ustring::EeUStringObj,
-}
-
 /// Record offsets for game UI and sim types (replaced `ee_screenscpp_rec_offset`).
 pub(crate) fn rec_offset(kind: Rec) -> isize {
     match kind {
@@ -296,8 +288,8 @@ pub(crate) fn rec_offset(kind: Rec) -> isize {
         Rec::UserInterface | Rec::ButtonObject | Rec::DialogMessage | Rec::SelectedGroup | Rec::Ghost => 0,
         Rec::ShellSlots => offset_of!(RustShellControl, slots) as isize,
         Rec::SelectUnits => offset_of!(RustSelectUnits, objects) as isize,
-        Rec::ClassName => offset_of!(RustUnitClassTail, name) as isize,
-        Rec::UpgradeName => offset_of!(crate::gamecpp::fx_world::RustUnitClassUpgradeTail, name) as isize,
+        Rec::ClassName => ee_sim::world::UnitClass::NAME_REC_OFFSET as isize,
+        Rec::UpgradeName => offset_of!(ee_sim::world::UnitClassUpgrade, name) as isize,
     }
 }
 

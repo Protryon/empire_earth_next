@@ -146,10 +146,8 @@ pub fn world(op: u32, args: &[i64], effect_tech: &mut dyn FnMut() -> i64) -> Opt
         }
         // gWorld.GetPlayer(a0)->GetTechTree()->Get(class a1's GetTechnology()): the node, its kind
         EE_SCENARIO_WC_TECH_NODE | EE_SCENARIO_WC_TECH_KIND => {
-            let l = crate::world::layout::get()?;
-            let at = args[1] as usize + l.unit_class_fields as usize;
             // SAFETY: a live class's record (the C++ statement dereferenced it)
-            let tech = unsafe { (*(at as *const crate::world::unit_class_fields::EeUnitsUnitClassFields)).mTechnology };
+            let tech = unsafe { (*(args[1] as usize as *const crate::world::UnitClass)).fields.mTechnology };
             let n = get(player_tree(to::world_player(a0 as c_long as i64)), tech as i64);
             return Some(if op == EE_SCENARIO_WC_TECH_NODE { n as i64 } else { data_of(n).mKind as i64 });
         }

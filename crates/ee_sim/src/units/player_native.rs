@@ -539,8 +539,8 @@ unsafe fn body_calls(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     (crate::units::uc_media::EE_UNITS_UC_DO_UNLOAD_CLASS_MEDIA, class)
                 } else {
                     // the upgrade's mUnitClass
-                    let class = *((a as usize + layout().stats_unit_class as usize) as *const usize);
-                    (crate::units::uc_media::EE_UNITS_UC_DO_LOAD_CLASS_MEDIA, class as u64)
+                    let class = (*(a as usize as *const crate::world::UnitClassUpgrade)).class_handle();
+                    (crate::units::uc_media::EE_UNITS_UC_DO_LOAD_CLASS_MEDIA, class)
                 };
                 let class = class as usize as *mut c_void;
                 crate::units::uc_create::game::ee_units_uc_call(
@@ -577,10 +577,7 @@ unsafe fn body_calls(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 });
             }
             pr::EE_UNITS_PLAYER_BODY_STATS_MEDIA_COUNT => {
-                let at = a as usize + layout().stats_fields as usize;
-                return Some(
-                    (*(at as *const crate::world::stats_fields::EeUnitsUnitClassUpgradeFields)).mMediaCount as i64,
-                );
+                return Some((*(a as usize as *const crate::world::UnitClassUpgrade)).fields.mMediaCount as i64);
             }
             #[cfg(not(test))]
             pr::EE_UNITS_PLAYER_BODY_REMOVE_FROM_TILE | pr::EE_UNITS_PLAYER_BODY_REMOVE_FROM_REGION => {
@@ -839,9 +836,7 @@ unsafe fn player_calls(op: i32, p: u64, io: &mut crate::units::player::EeUnitsPl
                 return Some(i64::from(g_cp_town_is_town_unit(a0)))
             }
             EE_UNITS_PLAYER_X_CLASS_POPULATION => {
-                let class = (a0 as usize + layout().unit_class_fields as usize)
-                    as *const crate::world::unit_class_fields::EeUnitsUnitClassFields;
-                return Some((*class).mWeight as i64);
+                return Some((*(a0 as usize as *const crate::world::UnitClass)).fields.mWeight as i64);
             }
             EE_UNITS_PLAYER_X_PAY_IMPROVEMENT => crate::units::player_kind::pay_improvement(p, a0, a1 as c_long),
             EE_UNITS_PLAYER_X_PULSE_SIGHT => {
@@ -1326,8 +1321,7 @@ pub unsafe fn player(
             crate::world_field!(crate::units::uc_view::links(&class()?), mImprovements) as usize as i64
         }
         EE_UNITS_PLAYER_X_UP_CAN_UPGRADE => {
-            let fields = stats()?.class()?.handle() as usize + layout().unit_class_fields as usize;
-            let class = fields as *const crate::world::unit_class_fields::EeUnitsUnitClassFields;
+            let class = stats()?.class()?.fields().ptr();
             // SAFETY: the upgrade's live class
             i64::from(unsafe {
                 crate::units::improve::ee_units_improve_can_upgrade_class(class, io.i[1] as c_long as i32)

@@ -31,7 +31,7 @@ fn b(v: bool) -> i64 {
 
 /// The class `class`'s record.
 fn class_fields(class: u64) -> *const crate::world::unit_class_fields::EeUnitsUnitClassFields {
-    (class as usize + crate::world::layout::layout().unit_class_fields as usize) as *const _
+    (class as usize + std::mem::offset_of!(crate::world::UnitClass, fields)) as *const _
 }
 
 /// `EEClassBody(class, row)` (ee/EEUnitKind.h): the class's body of the row by its category.

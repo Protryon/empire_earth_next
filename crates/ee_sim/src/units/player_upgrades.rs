@@ -151,9 +151,9 @@ fn ptr_at(object: usize, offset: u64) -> usize {
 /// Unit `u`'s player's upgrade of its class (`u->GetPlayer()->mUnitClassUpgrades[u->GetUnitClass()->mUnitType]`).
 fn unit_upgrade(u: usize) -> Option<u64> {
     let l = crate::world::layout::get()?;
-    let class = ptr_at(u, l.unit_class) + l.unit_class_fields as usize;
-    // SAFETY: the unit's live class's record
-    let ty = unsafe { (*(class as *const crate::world::unit_class_fields::EeUnitsUnitClassFields)).mUnitType };
+    let class = ptr_at(u, l.unit_class);
+    // SAFETY: the unit's live class
+    let ty = unsafe { (*(class as *const crate::world::UnitClass)).fields.mUnitType };
     Some(at(ptr_at(u, l.unit_player()) as u64, ty as usize))
 }
 
@@ -164,10 +164,8 @@ pub fn eum(op: i32, unit: u64, a: u64) -> Option<i64> {
     match op {
         EE_UNITS_EUM_UPGRADE_MAX_HIT_POINTS => {
             let upgrade = unit_upgrade(a as usize)?;
-            let at = upgrade as usize + crate::world::layout::get()?.stats_fields as usize;
-            // SAFETY: the player's live upgrade's record (the C++ statement dereferenced it)
-            Some(unsafe { (*(at as *const crate::world::stats_fields::EeUnitsUnitClassUpgradeFields)).mMaxHitPoints }
-                as i64)
+            // SAFETY: the player's live upgrade (the C++ statement dereferenced it)
+            Some(unsafe { (*(upgrade as usize as *const crate::world::UnitClassUpgrade)).fields.mMaxHitPoints } as i64)
         }
         EE_UNITS_EUM_SET_STATS => {
             let upgrade = unit_upgrade(unit as usize)?;
@@ -189,11 +187,11 @@ pub fn ucs(op: i32, unit: u64, f: &mut [f32; 4]) -> Option<i64> {
     }
     let l = crate::world::layout::get()?;
     let u = unit as usize;
-    let class = ptr_at(u, l.complex_launcher_class) + l.unit_class_fields as usize;
-    // SAFETY: the unit's live launcher class's record (the C++ statement dereferenced it)
-    let ty = unsafe { (*(class as *const crate::world::unit_class_fields::EeUnitsUnitClassFields)).mUnitType };
-    let upgrade = at(ptr_at(u, l.unit_player()) as u64, ty as usize) as usize + l.stats_fields as usize;
-    // SAFETY: the player's live upgrade's record (as above)
-    f[0] = unsafe { (*(upgrade as *const crate::world::stats_fields::EeUnitsUnitClassUpgradeFields)).mLaunchSpeed };
+    let class = ptr_at(u, l.complex_launcher_class);
+    // SAFETY: the unit's live launcher class (the C++ statement dereferenced it)
+    let ty = unsafe { (*(class as *const crate::world::UnitClass)).fields.mUnitType };
+    let upgrade = at(ptr_at(u, l.unit_player()) as u64, ty as usize) as usize;
+    // SAFETY: the player's live upgrade (as above)
+    f[0] = unsafe { (*(upgrade as *const crate::world::UnitClassUpgrade)).fields.mLaunchSpeed };
     Some(0)
 }

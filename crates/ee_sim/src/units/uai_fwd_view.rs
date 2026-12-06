@@ -292,8 +292,8 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
             ),
             // units round 21 (fork B): the trigger host's one-call statements
             EE_UNITS_COND_CAN_BE_ATTACKED => {
-                let class = (b as usize + layout().unit_class_fields as usize) as *const EeUnitsUnitClassFields;
-                i64::from(bool_byte(std::ptr::addr_of!((*class).mIsFlare)) == 0)
+                let class = &(*(b as usize as *const crate::world::UnitClass)).fields;
+                i64::from(bool_byte(std::ptr::addr_of!(class.mIsFlare)) == 0)
             }
             EE_UNITS_COND_DAMAGE_FACTOR => {
                 io.as_mut()?.f = damage_factor(c as c_long as i32, d as c_long as i32);

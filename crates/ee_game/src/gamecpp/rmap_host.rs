@@ -187,10 +187,9 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
         O::MapTileUnit => rts().mF1955F4.to_bits() as i64,
         O::MeshZ => unsafe { (*ee_ge_tm_point(mesh(), x, y)).z.to_bits() as i64 },
         O::ClassName => {
-            let name_off = ee_sim::world::layout::layout().class_links as usize
-                + core::mem::size_of::<ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks>()
-                + core::mem::size_of::<usize>();
-            push_ustring_obj(a[0], unsafe { &*((p + name_off) as *const EeUStringObj) });
+            // SAFETY: live `UnitClass` whose `name_rec_addr` holds an `EeUStringObj`
+            let name_obj = unsafe { &*((*(p as *const ee_sim::world::UnitClass)).name_rec_addr() as *const EeUStringObj) };
+            push_ustring_obj(a[0], name_obj);
             0
         }
         O::ClassIsLandCitizen => {

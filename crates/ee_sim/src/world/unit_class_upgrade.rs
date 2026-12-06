@@ -58,6 +58,58 @@ impl UnitClassUpgrade {
     pub fn class_handle(&self) -> u64 {
         self.links.mUnitClass as usize as u64
     }
+
+    /// Handle of `mButton` (`EEButtonObject*`, 0: none).
+    #[inline]
+    pub fn button_handle(&self) -> u64 {
+        self.links.mButton as usize as u64
+    }
+
+    /// Handle of `mModel` (`EEModel*`, 0: none).
+    #[inline]
+    pub fn model_handle(&self) -> u64 {
+        self.links.mModel as usize as u64
+    }
+
+    /// Improvement levels (`mImprovement.mLevels`).
+    #[inline]
+    pub fn levels(&self) -> &[i32; 16] {
+        &self.levels
+    }
+
+    /// Mutable improvement levels (`mImprovement.mLevels`).
+    #[inline]
+    pub fn levels_mut(&mut self) -> &mut [i32; 16] {
+        &mut self.levels
+    }
+
+    /// Borrows a live `UnitClassUpgrade` from its handle (`None` for 0).
+    ///
+    /// # Safety
+    /// `handle` must be 0 or point to a live `UnitClassUpgrade` for `'a`.
+    #[inline]
+    pub unsafe fn from_handle<'a>(handle: u64) -> Option<&'a Self> {
+        if handle == 0 {
+            None
+        } else {
+            // SAFETY: caller guarantees `handle` points to a live `UnitClassUpgrade`.
+            Some(unsafe { &*(handle as usize as *const Self) })
+        }
+    }
+
+    /// Mutably borrows a live `UnitClassUpgrade` from its handle (`None` for 0).
+    ///
+    /// # Safety
+    /// `handle` must be 0 or uniquely point to a live `UnitClassUpgrade` for `'a`.
+    #[inline]
+    pub unsafe fn from_handle_mut<'a>(handle: u64) -> Option<&'a mut Self> {
+        if handle == 0 {
+            None
+        } else {
+            // SAFETY: caller guarantees `handle` uniquely points to a live `UnitClassUpgrade`.
+            Some(unsafe { &mut *(handle as usize as *mut Self) })
+        }
+    }
 }
 
 impl Drop for UnitClassUpgrade {

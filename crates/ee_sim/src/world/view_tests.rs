@@ -6,8 +6,8 @@ use std::os::raw::{c_long, c_ulong};
 use super::check::{digest, EeWorldViewDigest};
 use super::layout::{self, with_test_layout, EeWorldLayout};
 use super::player_fields::EePlayerHead;
-use super::stats_fields::EeUnitsUnitClassUpgradeFields;
-use super::unit_class_fields::EeUnitsUnitClassFields;
+use super::unit_class::UnitClass;
+use super::unit_class_upgrade::UnitClassUpgrade;
 use super::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use super::view::{
     read_depth, ClassView, FieldRead, GroupView, MapView, PlayerView, TileView, UnitView, WorldRead, WorldView,
@@ -42,19 +42,8 @@ const _: () = assert!(
         && std::mem::offset_of!(FakeUnit, complex) == crate::world::heads::COMPLEX_UNIT_FIELDS
 );
 
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct FakeClass {
-    pub(crate) count: u64,
-    pub(crate) fields: EeUnitsUnitClassFields,
-}
-
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct FakeStats {
-    pub(crate) pad: [u64; 3],
-    pub(crate) fields: EeUnitsUnitClassUpgradeFields,
-}
+pub(crate) type FakeClass = UnitClass;
+pub(crate) type FakeStats = UnitClassUpgrade;
 
 /// a goal: its `EeUnitsGoalBase` (units round 15: the layout has no goal offsets)
 pub(crate) type FakeGoal = crate::units::goal_obj::EeUnitsGoalBase;
@@ -83,8 +72,7 @@ pub(crate) struct FakeWorld {
 pub(crate) fn fake_layout() -> EeWorldLayout {
     EeWorldLayout {
         size: std::mem::size_of::<EeWorldLayout>() as u64,
-        unit_class_fields: offset_of!(FakeClass, fields) as u64,
-        stats_fields: offset_of!(FakeStats, fields) as u64,
+        unit_class_fields: offset_of!(UnitClass, fields) as u64,
         unit_class: offset_of!(FakeUnit, class) as u64,
         unit_complex_unit: offset_of!(FakeUnit, complex_unit) as u64,
         unit_stats: offset_of!(FakeUnit, stats) as u64,
@@ -138,8 +126,8 @@ pub(crate) fn fixture() -> Fixture {
         soldier: Box::default(),
         cargo: Box::default(),
         cargo_list: Box::new([0; 2]),
-        class: Box::default(),
-        stats: Box::default(),
+        class: UnitClass::new(),
+        stats: UnitClassUpgrade::new(std::ptr::null_mut()),
         goal: Box::default(),
         action: Box::new(5000),
         map: Box::new(crate::world::Map::new(1.0)),
@@ -499,7 +487,7 @@ fn the_world_by_address_the_class_table_and_the_lane_s_members() {
     let mut p = Box::<FakePlayer>::default();
     p.head.objects.mComputerPlayer = fake(0x1234);
     w.rts.mPlayers[1] = addr(&*p) as *mut _;
-    let classes = [Box::<FakeClass>::default(), Box::<FakeClass>::default()];
+    let classes = [UnitClass::new(), UnitClass::new()];
     let table: Vec<usize> = vec![addr(&*classes[0]), 0, addr(&*classes[1])];
     let mut l = fake_layout();
     l.world_address = addr(&*w) as u64;
@@ -529,13 +517,10 @@ fn group_and_stats_links() {
     let empty = crate::units::group_obj::detached(&[]);
     let mut p = Box::<FakePlayer>::default();
     p.head.objects.mSelectedGroup = fake(g as usize);
-    let class = Box::<FakeClass>::default();
-    let mut s = Box::<FakeStats>::default();
-    s.pad[0] = addr(&*class) as u64;
-    s.pad[1] = 0x7700;
-    let mut l = fake_layout();
-    l.stats_unit_class = offset_of!(FakeStats, pad) as u64;
-    l.stats_button = offset_of!(FakeStats, pad) as u64 + 8;
+    let class = UnitClass::new();
+    let mut s = UnitClassUpgrade::new(addr(&*class) as *mut _);
+    s.links.mButton = fake(0x7700);
+    let l = fake_layout();
     let _guard = with_test_layout(l);
     // SAFETY: the fakes live
     let t = unsafe { WorldRead::begin() };

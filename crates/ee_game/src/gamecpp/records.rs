@@ -172,7 +172,7 @@ pub fn uc_at(k: usize) -> P {
 /// # Safety
 /// `uc` is a live unit class.
 pub unsafe fn uc_fields(uc: P) -> *mut EeUnitsUnitClassFields {
-    at(uc, |l| l.unit_class_fields)
+    std::ptr::addr_of_mut!((*(uc as *mut ee_sim::world::UnitClass)).fields)
 }
 
 /// A player's `RTSPlayer` record.
@@ -299,13 +299,13 @@ pub fn uc<'a>(c: P) -> &'a EeUnitsUnitClassFields {
 /// A unit class's pointer members (`EeUnitsUnitClassLinks`).
 pub fn uc_links<'a>(c: P) -> &'a EeUnitsUnitClassLinks {
     // SAFETY: the caller's live class
-    unsafe { &*at(c, |l| l.class_links) }
+    unsafe { &(*(c as *const ee_sim::world::UnitClass)).links }
 }
 
 /// An `EEUnitClassUpgrade`'s plain record (a unit's `mStats`).
 pub fn stats<'a>(s: P) -> &'a EeUnitsUnitClassUpgradeFields {
     // SAFETY: the caller's live upgrade
-    unsafe { &*at(s, |l| l.stats_fields) }
+    unsafe { &(*(s as *const ee_sim::world::UnitClassUpgrade)).fields }
 }
 
 /// `player->GetUpgrade(unit_type)` (`mUnitClassUpgrades[unit_type]`).
@@ -319,7 +319,7 @@ pub fn player_upgrade(player: P, unit_type: std::ffi::c_ulong) -> P {
 /// An `EEUnitClassUpgrade`'s pointer members.
 pub fn stats_links<'a>(s: P) -> &'a EeUnitsUnitClassUpgradeLinks {
     // SAFETY: the caller's live upgrade
-    unsafe { &*at(s, |l| l.stats_links) }
+    unsafe { &(*(s as *const ee_sim::world::UnitClassUpgrade)).links }
 }
 
 /// A player's saved numbers ([`pl_saved`]).
@@ -511,7 +511,6 @@ mod tests {
 
     #[test]
     fn the_records_are_the_object_plus_the_layouts_offsets() {
-        let _l = with_test_layout(EeWorldLayout { unit_class_fields: 0x18, ..Default::default() });
         let o: P = 0x1000;
         // SAFETY: only the addresses are computed, nothing is read
         unsafe {
@@ -519,7 +518,7 @@ mod tests {
             assert_eq!(un_rts(o) as P, 0x1000 + heads::RTS_UNIT_FIELDS);
             assert_eq!(un_fields(o) as P, 0x1000 + heads::UNIT_FIELDS);
             assert_eq!(cx_fields(o) as P, 0x1000 + heads::COMPLEX_UNIT_FIELDS);
-            assert_eq!(uc_fields(o) as P, 0x1018);
+            assert_eq!(uc_fields(o) as P, 0x1000 + std::mem::offset_of!(ee_sim::world::UnitClass, fields));
             assert_eq!(pl_rts(o) as P, 0x1000 + std::mem::offset_of!(player_fields::EePlayerHead, rts));
             assert_eq!(pl_fields(o) as P, 0x1000 + std::mem::offset_of!(player_fields::EePlayerHead, fields));
             let mut cp_player = ee_sim::world::player::Player::new_computer();

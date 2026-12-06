@@ -301,8 +301,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
         }
         x if x == ga_k(EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_IMPROVEMENT_LEVEL) => {
             let stats = rec::un(as_unit(p, iv(1))).mStats as usize;
-            let levels = (stats + layout().upgrade_levels as usize) as *const i32;
-            *levels.add(iv(2) as usize) as i64
+            (*(stats as *const ee_sim::world::UnitClassUpgrade)).levels()[iv(2) as usize] as i64
         }
         x if x == ga_k(EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_LAND_BUILDING) => {
             #[cfg(not(test))]
