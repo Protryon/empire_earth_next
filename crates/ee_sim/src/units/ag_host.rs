@@ -162,13 +162,10 @@ impl AgHost for AgGame {
         })
     }
     fn regions_size(&mut self) -> i32 {
-        let regions = crate::world::game_hooks::with_world(|w| {
-            w.map().map_or(std::ptr::null(), |m| {
-                std::ptr::with_exposed_provenance::<crate::combat::regions::EeCombatUnitRegions>(
-                    m.unit_regions_handle(),
-                )
-            })
-        });
+        let regions = crate::units::host_fwd::with_map(|m| {
+            std::ptr::with_exposed_provenance::<crate::combat::regions::EeCombatUnitRegions>(m.unit_regions_handle())
+        })
+        .unwrap_or(std::ptr::null());
         // SAFETY: the map's unit regions (`ee_combat_regions_size(gWorld.mMap->mUnitRegions)`)
         unsafe { &*regions }.size()
     }
@@ -243,15 +240,16 @@ impl AgHost for AgGame {
         crate::units::eu_body::game::run_nearest_footprint_tile(u, target)
     }
     fn has_tile(&mut self, x: i32, y: i32) -> bool {
-        crate::world::game_hooks::with_world(|w| w.map().is_some_and(|m| m.tile(i64::from(x), i64::from(y)).is_some()))
+        crate::units::host_fwd::with_map(|m| m.tile(i64::from(x), i64::from(y)).is_some()).unwrap_or(false)
     }
     fn tile_at(&mut self, p: [f32; 3]) -> Option<(f32, i32)> {
         // `gWorld.mMap->GetTile(UMFloorUnsigned(p[0]), UMFloorUnsigned(p[1]))`: its `GetHeight()`, `mTerrainType`
         let (x, y) = (ee_base::math::um::floor_unsigned(p[0]), ee_base::math::um::floor_unsigned(p[1]));
-        crate::world::game_hooks::with_world(|w| {
-            let tile = w.map()?.tile(i64::from(x), i64::from(y))?;
+        crate::units::host_fwd::with_map(|m| {
+            let tile = m.tile(i64::from(x), i64::from(y))?;
             Some((tile.height(), tile.terrain_type()))
         })
+        .flatten()
     }
     fn can_get_to(&mut self, u: u64, x: i32, y: i32) -> bool {
         self.op(EE_UNITS_AG_CAN_GET_TO, u, 0, x as i64, y as i64) != 0
@@ -282,11 +280,7 @@ impl AgHost for AgGame {
     fn num_cargo(&mut self, u: u64) -> u32 {
         use crate::world::unit_arrays::RawArray;
         // `GetComplexUnit()->GetNumCargoUnits()`
-        crate::units::rec::with_units(|units| {
-            let cx = units.get_by_handle(u)?.unit.mComplexUnit as u64;
-            units.get_by_handle(cx).map(|c| c.complex.mCargo.len() as u32)
-        })
-        .unwrap_or(0)
+        crate::units::host_fwd::with_complex_unit(u, |c| c.complex.mCargo.len() as u32).unwrap_or(0)
     }
     fn position(&mut self, u: u64) -> [f32; 3] {
         crate::units::unit_geom::position_of(u)
@@ -298,9 +292,10 @@ impl AgHost for AgGame {
     }
     fn tile_units(&mut self, x: i32, y: i32) -> Vec<u64> {
         // the tile's nodes' units in order (a NULL unit as 0)
-        let mut cur = crate::world::game_hooks::with_world(|w| {
-            w.map().and_then(|m| m.tile(i64::from(x), i64::from(y))).map_or(0, crate::world::map::tile_cursor::first)
-        });
+        let mut cur = crate::units::host_fwd::with_map(|m| {
+            m.tile(i64::from(x), i64::from(y)).map_or(0, crate::world::map::tile_cursor::first)
+        })
+        .unwrap_or(0);
         let mut out = Vec::new();
         while cur != 0 {
             out.push(crate::world::map::tile_cursor::unit(cur));
@@ -653,7 +648,7 @@ pub(crate) fn ag_unit_fields(u: &crate::world::UnitView) -> EeUnitsAgUnit {
 /// EEMessage.cpp, through EEGroup.cpp's hosts).
 #[allow(clippy::unnecessary_cast)] // `c_long` is 32 bits on Windows and 64 elsewhere
 pub(crate) fn can_attack_class(unit: u64, class: u64) -> bool {
-    let Some(tf) = crate::world::game_hooks::with_world(|w| w.unit_classes().by_handle(class).map(|c| c.fields)) else {
+    let Some(tf) = crate::units::host_fwd::class_fields_opt(class) else {
         return false;
     };
     crate::units::goal_obj::with_world_read(|t| {

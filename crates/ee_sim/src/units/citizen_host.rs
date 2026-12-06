@@ -61,16 +61,10 @@ impl CzHost for Game {
         crate::units::uu_ffi::ee_units_uu_unit_block_takes(u, unit_type, x, y, size, size, 0) != 0
     }
     fn tile(&mut self, x: i32, y: i32) -> u64 {
-        crate::world::game_hooks::with_world(|w| {
-            w.map().and_then(|m| m.tile(i64::from(x), i64::from(y))).map_or(0, |v| v.as_handle())
-        })
+        crate::units::cu_view::map_tile(i64::from(x), i64::from(y)) as u64
     }
     fn tile_units(&mut self, tile: u64) -> Vec<u64> {
-        let mut cur = crate::world::game_hooks::with_world(|w| {
-            w.map()
-                .and_then(|m| m.array_index_of_handle(tile).and_then(|idx| m.tile_by_array_index(idx as usize)))
-                .map_or(0, crate::world::map::tile_cursor::first)
-        });
+        let mut cur = crate::units::host_fwd::with_tile(tile, crate::world::map::tile_cursor::first).unwrap_or(0);
         let mut out = Vec::new();
         while cur != 0 {
             out.push(crate::world::map::tile_cursor::unit(cur));
@@ -79,18 +73,10 @@ impl CzHost for Game {
         out
     }
     fn tile_terrain(&mut self, tile: u64) -> i32 {
-        crate::world::game_hooks::with_world(|w| {
-            w.map()
-                .and_then(|m| m.array_index_of_handle(tile).and_then(|idx| m.tile_by_array_index(idx as usize)))
-                .map_or(0, |v| v.terrain_type())
-        })
+        crate::units::host_fwd::with_tile(tile, |v| v.terrain_type()).unwrap_or(0)
     }
     fn tile_height(&mut self, tile: u64) -> f32 {
-        crate::world::game_hooks::with_world(|w| {
-            w.map()
-                .and_then(|m| m.array_index_of_handle(tile).and_then(|idx| m.tile_by_array_index(idx as usize)))
-                .map_or(0.0, |v| v.height())
-        })
+        crate::units::host_fwd::with_tile(tile, |v| v.height()).unwrap_or(0.0)
     }
     fn can_gather(&mut self, u: u64, target: u64, x: i32, y: i32) -> bool {
         // `((EEComplexUnit*)u)->CanGather(target, x, y, false, false)` (eu_body.rs)
@@ -130,9 +116,7 @@ impl CzHost for Game {
     }
     fn build_target_is_wall(&mut self, goal: u64) -> bool {
         let class = crate::units::build::target_type_and_class(goal).1;
-        crate::world::game_hooks::with_world(|w| {
-            w.unit_classes().by_handle(class).expect("a build target's class").fields.mIsWall
-        })
+        crate::units::host_fwd::class_fields_opt(class).expect("a build target's class").mIsWall
     }
     fn build_target_type(&mut self, goal: u64) -> u32 {
         crate::units::build::target_type_and_class(goal).0 as u32

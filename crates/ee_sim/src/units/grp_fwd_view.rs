@@ -30,10 +30,7 @@ fn complex_of(unit: u64) -> u64 {
 
 /// `class->FindAction(key) != NULL`
 fn has_action(class: u64, key: i64) -> bool {
-    let script = crate::world::game_hooks::with_world(|w| {
-        w.unit_classes().by_handle(class).map_or(0, |c| c.links.mAIScript as u64)
-    });
-    crate::units::script::ee_units_script_find(script, key as i32) != 0
+    crate::units::goal_fwd_view::find_action(class, key) != 0
 }
 
 /// The answer of the groups' host's statement `op` when its member's body is Rust (None: the C++ host's).

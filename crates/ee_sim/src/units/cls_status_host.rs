@@ -51,36 +51,29 @@ impl StatusHost for ClsGame {
         crate::units::rec::with_unit_mut(obj, |u| f(&mut u.complex));
     }
     fn unit_meta(&mut self, obj: u64) -> st::UnitMeta {
-        crate::world::game_hooks::with_world(|w| {
-            let u = w.units().get_by_handle(obj)?;
+        crate::units::host_fwd::with_unit_and_class(obj, |w, u, cls| {
             let player = u.rts.mPlayer as u64;
             let player_id =
                 w.player_id_of_addr(player as usize).and_then(|id| w.player(id)).map_or(0, |p| p.raw_id() as i32);
-            let cls = w.unit_classes().by_handle(u.unit.mUnitClass as u64);
-            Some(st::UnitMeta {
+            st::UnitMeta {
                 id: u.rts.mUnitID,
                 hit_points: u.unit.mHitPoints,
                 unit_type: cls.map_or(0, |c| c.fields.mUnitType as u64),
                 is_projectile: cls.is_some_and(|c| c.fields.mIsProjectile),
                 player,
                 player_id,
-            })
+            }
         })
         .unwrap_or_default()
     }
     fn stats(&mut self, unit: u64) -> EeUnitsUnitClassUpgradeFields {
-        crate::units::goal_obj::with_world_read(|t| {
-            crate::units::rec::unit_view(t, unit)
-                .and_then(|u| u.stats())
-                .map_or_else(Default::default, |s| s.upgrade().fields)
-        })
+        crate::units::host_fwd::unit_stats_fields(unit)
     }
     fn land_building(&mut self, class: u64) -> bool {
         self.0.class(class).land_building != 0
     }
     fn class_fields(&mut self, class: u64) -> crate::units::unit_class_fields::EeUnitsUnitClassFields {
-        crate::world::game_hooks::with_world(|w| w.unit_classes().by_handle(class).map(|c| c.fields))
-            .unwrap_or_default()
+        crate::units::host_fwd::class_fields_opt(class).unwrap_or_default()
     }
     fn area_cloak_radius(&mut self, unit: u64) -> Option<i64> {
         // the area effects' cloaking radius (modifier 3) when one covers the unit

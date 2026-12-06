@@ -26,9 +26,7 @@ use crate::units::uai_fwd_view::class_of;
 
 /// `class->FindAction(key)`
 pub(crate) fn find_action(class: u64, key: i64) -> u64 {
-    let script = crate::world::game_hooks::with_world(|w| {
-        w.unit_classes().by_handle(class).map_or(0, |c| c.links.mAIScript as u64)
-    });
+    let script = crate::units::host_fwd::with_class(class, |c| c.links.mAIScript as u64).unwrap_or(0);
     crate::units::script::ee_units_script_find(script, key as i32 as i32)
 }
 
@@ -567,7 +565,7 @@ pub(crate) fn tile_visible_to(tile: u64, player: u64) -> bool {
 
 /// `gWorld.mMap`'s engine record, copied (None: no map)
 fn map_rts() -> Option<crate::world::map_fields::EeUnitsRtsMapFields> {
-    crate::world::game_hooks::with_world(|w| w.map().map(|m| m.rts))
+    crate::units::host_fwd::with_map(|m| m.rts)
 }
 
 /// `f` on `gWorld.mMap` (the world's live map: a goal body runs with the world held)

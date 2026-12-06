@@ -121,10 +121,11 @@ fn tile_of(unit: u64) -> (i32, i32) {
 
 /// A unit's player's id (`mPlayer->GetPlayerID()`).
 fn player_of(unit: u64) -> i64 {
-    crate::world::game_hooks::with_world(|w| {
-        let p = w.units().get_by_handle(unit)?.rts.mPlayer as usize;
+    crate::units::host_fwd::with_unit_and_class(unit, |w, u, _| {
+        let p = u.rts.mPlayer as usize;
         w.player_id_of_addr(p).and_then(|id| w.player(id)).map(|pl| i64::from(pl.raw_id()))
     })
+    .flatten()
     .unwrap_or(0)
 }
 
@@ -137,8 +138,7 @@ impl MoveHost for ClsGame {
         self.0.unit(obj)
     }
     fn class(&mut self, class: u64) -> EeUnitsUnitClassFields {
-        crate::world::game_hooks::with_world(|w| w.unit_classes().by_handle(class).map(|c| c.fields))
-            .unwrap_or_default()
+        crate::units::host_fwd::class_fields_opt(class).unwrap_or_default()
     }
     fn cx(&mut self, obj: u64) -> crate::world::unit_fields::EeUnitsComplexUnitFields {
         crate::units::rec::with_unit(obj, |u| u.complex).unwrap_or_default()
@@ -147,11 +147,9 @@ impl MoveHost for ClsGame {
         crate::units::rec::with_unit_mut(obj, |u| f(&mut u.complex));
     }
     fn unit_class_fields(&mut self, obj: u64) -> EeUnitsUnitClassFields {
-        crate::world::game_hooks::with_world(|w| {
-            let c = w.units().get_by_handle(obj)?.unit.mUnitClass as u64;
-            Some(w.unit_classes().by_handle(c)?.fields)
-        })
-        .unwrap_or_default()
+        crate::units::host_fwd::with_unit_and_class(obj, |_, _, cls| cls.map(|c| c.fields))
+            .flatten()
+            .unwrap_or_default()
     }
     fn unit_tile(&mut self, obj: u64) -> Tile {
         crate::units::rec::with_unit(obj, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or([0, 0])
@@ -301,11 +299,8 @@ impl MoveHost for ClsGame {
         let range = crate::combat::cg_query::cgq_hit_distance_squared(unit, target, -10000.0, -10000.0);
         let (x, y) = tile_of(unit);
         let wall = target != 0
-            && crate::world::game_hooks::with_world(|w| {
-                let c = w.units().get_by_handle(target)?.unit.mUnitClass as u64;
-                Some(w.unit_classes().by_handle(c)?.fields.mIsWall)
-            })
-            .unwrap_or(false);
+            && crate::units::host_fwd::with_unit_and_class(target, |_, _, cls| cls.is_some_and(|c| c.fields.mIsWall))
+                .unwrap_or(false);
         find_new_target_screened(&TargetScreen::Melee { unit, range }, attack, unit, x, y, 1, u8::from(wall), 1) != 0
     }
     fn set_blocking_unit(&mut self, unit: u64, blocker: u64) {

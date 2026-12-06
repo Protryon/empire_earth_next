@@ -39,27 +39,28 @@ pub(crate) fn cls_mv_view(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUn
     ) {
         return crate::world::game_hooks::with_world_mut(|w| {
             use crate::world::unit_arrays::RawArray;
+            let id = w.units().id_of_handle(a);
             Some(match op {
                 EE_UNITS_CLS_MV_CONTACT_DIFFERS => {
-                    let loc = w.units().get_by_handle(a)?.complex.mInitialContactLocation;
+                    let loc = w.units().get(id?)?.complex.mInitialContactLocation;
                     i64::from(loc != point(io.p))
                 }
                 EE_UNITS_CLS_MV_INITIAL_CONTACT => {
-                    w.units_mut().get_by_handle_mut(a)?.complex.mInitialContactLocation = point(io.p);
+                    w.units_mut().get_mut(id?)?.complex.mInitialContactLocation = point(io.p);
                     0
                 }
                 EE_UNITS_CLS_CR_SET_ORIENTATION => {
                     let o = ee_base::math::types::GeOrientation { yaw: io.p[0], pitch: io.p[1], roll: io.p[2] };
-                    w.units_mut().get_by_handle_mut(a)?.complex.mOrientation = o;
+                    w.units_mut().get_mut(id?)?.complex.mOrientation = o;
                     0
                 }
-                EE_UNITS_CLS_MV_BLOCKING_UNIT => w.units().get_by_handle(a)?.complex.mBlockingUnit as usize as i64,
+                EE_UNITS_CLS_MV_BLOCKING_UNIT => w.units().get(id?)?.complex.mBlockingUnit as usize as i64,
                 EE_UNITS_CLS_MV_CLEAR_LAST_ATTACKER => {
-                    w.units_mut().get_by_handle_mut(a)?.complex.mLastAttacker = std::ptr::null_mut();
+                    w.units_mut().get_mut(id?)?.complex.mLastAttacker = std::ptr::null_mut();
                     0
                 }
                 EE_UNITS_CLS_MV_BOUNDED | EE_UNITS_CLS_MV_PUSH_BOUNDED => {
-                    if let Some(u) = w.units_mut().get_by_handle_mut(a) {
+                    if let Some(u) = id.and_then(|id| w.units_mut().get_mut(id)) {
                         if op == EE_UNITS_CLS_MV_BOUNDED {
                             u.complex.mBoundedPathTiles.clear();
                         } else {

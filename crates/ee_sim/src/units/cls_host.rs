@@ -141,14 +141,14 @@ fn cls_view(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsClsIo) -> O
         return Some(v);
     }
     match op {
-        EE_UNITS_CLS_MAP_SIZE => {
-            return crate::world::game_hooks::with_world(|w| Some(w.map()?.rts.mSize as i64));
-        }
-        EE_UNITS_CLS_PROJECTILE_CATEGORY => {
-            return crate::world::game_hooks::with_world(|w| {
-                let class = w.unit_classes().by_handle(b)?;
-                let proj = class.projectile_class_handle();
-                Some(w.unit_classes().by_handle(proj).map_or(-1, |p| p.fields.mCategory as i64))
+        EE_UNITS_CLS_MAP_SIZE | EE_UNITS_CLS_PROJECTILE_CATEGORY => {
+            return crate::world::game_hooks::with_world(|w| match op {
+                EE_UNITS_CLS_MAP_SIZE => Some(w.map()?.rts.mSize as i64),
+                _ => {
+                    let class = w.unit_classes().by_handle(b)?;
+                    let proj = class.projectile_class_handle();
+                    Some(w.unit_classes().by_handle(proj).map_or(-1, |p| p.fields.mCategory as i64))
+                }
             });
         }
         EE_UNITS_CLS_CARGO | EE_UNITS_CLS_CONTAINER | EE_UNITS_CLS_HOME_BASE => {
@@ -296,17 +296,14 @@ impl ClsGame {
 impl TrHost for ClsGame {
     fn unit(&mut self, obj: u64) -> tr::TrUnit {
         let uu = self.0.unit(obj);
-        let (tile, class, cx) = crate::world::game_hooks::with_world(|w| {
-            let u = w.units().get_by_handle(obj)?;
-            let c = w.unit_classes().by_handle(u.unit.mUnitClass as u64).map(|c| c.fields).unwrap_or_default();
-            Some(([u.rts.mTileX, u.rts.mTileY], c, u.complex))
+        let (tile, class, cx) = crate::units::host_fwd::with_unit_and_class(obj, |_, u, cls| {
+            ([u.rts.mTileX, u.rts.mTileY], cls.map(|c| c.fields).unwrap_or_default(), u.complex)
         })
         .unwrap_or_default();
         tr::TrUnit { uu, tile, class, cx }
     }
     fn class(&mut self, class: u64) -> EeUnitsUnitClassFields {
-        crate::world::game_hooks::with_world(|w| w.unit_classes().by_handle(class).map(|c| c.fields))
-            .unwrap_or_default()
+        class_fields_of(class)
     }
     fn map_tile(&mut self, x: i32, y: i32) -> u64 {
         let map = self.0.map();
@@ -433,10 +430,7 @@ impl TrHost for ClsGame {
 
 impl AirHost for ClsGame {
     fn plain(&mut self, obj: u64) -> air::Plain {
-        crate::world::game_hooks::with_world(|w| {
-            let Some(u) = w.units().get_by_handle(obj) else {
-                return air::Plain::default();
-            };
+        crate::units::host_fwd::with_unit_and_class(obj, |_, u, cls| {
             let mut p = air::Plain {
                 tile: u.rts.mTile as u64,
                 velocity: u.complex.mVelocity,
@@ -447,23 +441,22 @@ impl AirHost for ClsGame {
                 hit_points: u.unit.mHitPoints,
                 ..Default::default()
             };
-            if let Some(c) = w.unit_classes().by_handle(u.unit.mUnitClass as u64) {
+            if let Some(c) = cls {
                 p.domains = c.fields.mDomains;
                 p.traffic = c.fields.mAirTrafficType as i32;
                 p.category = c.fields.mCategory;
             }
             p
         })
+        .unwrap_or_default()
     }
     fn physics_order(&mut self, unit: u64) -> u32 {
         crate::units::rec::with_unit(unit, |u| u.complex.mCurrentPhysicsOrder).unwrap_or(0)
     }
     fn unit_type(&mut self, unit: u64) -> u32 {
-        crate::world::game_hooks::with_world(|w| {
-            let c = w.units().get_by_handle(unit)?.unit.mUnitClass as u64;
-            Some(w.unit_classes().by_handle(c)?.fields.mUnitType)
-        })
-        .unwrap_or(0)
+        crate::units::host_fwd::with_unit_and_class(unit, |_, _, cls| cls.map(|c| c.fields.mUnitType))
+            .flatten()
+            .unwrap_or(0)
     }
     fn location(&mut self, unit: u64) -> GeTransformation {
         self.0.location(unit)
@@ -599,11 +592,11 @@ impl BuildingHost for ClsGame {
         self.0.unit(obj)
     }
     fn gate_unit_info(&mut self, obj: u64) -> (i32, u8, u32, f32) {
-        crate::world::game_hooks::with_world(|w| {
-            let u = w.units().get_by_handle(obj)?;
-            let c = w.unit_classes().by_handle(u.unit.mUnitClass as u64)?;
+        crate::units::host_fwd::with_unit_and_class(obj, |_, u, cls| {
+            let c = cls?;
             Some((u.unit.mHitPoints, c.fields.mDomains, c.fields.mUnitType, c.fields.mInnerCollisionSphere))
         })
+        .flatten()
         .unwrap_or((0, 0, 0, 0.0))
     }
     fn map_tile(&mut self, x: i32, y: i32) -> u64 {
@@ -816,7 +809,7 @@ pub fn ee_units_tr_naval_has_arrived(unit: u64, value: f32) -> bool {
 }
 
 fn class_fields_of(class: u64) -> EeUnitsUnitClassFields {
-    crate::world::game_hooks::with_world(|w| w.unit_classes().by_handle(class).map(|c| c.fields)).unwrap_or_default()
+    crate::units::host_fwd::class_fields_opt(class).unwrap_or_default()
 }
 
 /// `EEUnitClass::GetHeightAt` (`class` the unit's class object).
@@ -1035,17 +1028,14 @@ impl crate::units::uai_cond::UaiHost for ClsGame {
 impl CondHost for ClsGame {
     fn unit_snap(&mut self, obj: u64) -> cond::CondUnit {
         let uu = self.0.unit(obj);
-        let (cx, unit, class) = crate::world::game_hooks::with_world(|w| {
-            let u = w.units().get_by_handle(obj)?;
-            let c = w.unit_classes().by_handle(u.unit.mUnitClass as u64).map(|c| c.fields).unwrap_or_default();
-            Some((u.complex, u.unit, c))
+        let (cx, unit, class) = crate::units::host_fwd::with_unit_and_class(obj, |_, u, cls| {
+            (u.complex, u.unit, cls.map(|c| c.fields).unwrap_or_default())
         })
         .unwrap_or_default();
         cond::CondUnit { uu, cx, unit, class }
     }
     fn class(&mut self, class: u64) -> EeUnitsUnitClassFields {
-        crate::world::game_hooks::with_world(|w| w.unit_classes().by_handle(class).map(|c| c.fields))
-            .unwrap_or_default()
+        class_fields_of(class)
     }
     fn location(&mut self, unit: u64) -> [f32; 3] {
         let m = self.0.location(unit);

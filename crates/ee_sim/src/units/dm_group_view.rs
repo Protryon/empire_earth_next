@@ -65,21 +65,17 @@ fn dop_plain(op: i32, a: u64, b: i64) -> Option<i64> {
             }
             EE_UNITS_DM_DOPPELGANGER_TILE_SIZE => (*rec::class(unit())).mTileSize as i64,
             EE_UNITS_DM_DOPPELGANGER_UNIT_TYPE => (*rec::class(unit())).mUnitType as i64,
-            EE_UNITS_DM_DOPPELGANGER_FACING
-            | EE_UNITS_DM_DG_UNIT_ID
-            | EE_UNITS_DM_DG_IS_VALID
-            | EE_UNITS_DM_DOPPELGANGER_GET_PLAYER => crate::units::rec::with_units(|units| {
-                let u = unit();
-                match op {
-                    EE_UNITS_DM_DOPPELGANGER_FACING => {
-                        let cx = units.get_by_handle(u).map_or(0, |x| x.unit.mComplexUnit as u64);
-                        units.get_by_handle(cx).map_or(0, |x| x.complex.mFacing as i64)
-                    }
-                    EE_UNITS_DM_DG_UNIT_ID => units.get_by_handle(u).map_or(0, |x| x.rts.mUnitID as i64),
-                    EE_UNITS_DM_DG_IS_VALID => i64::from(units.get_by_handle(u).is_some_and(|x| x.rts.mIsValid)),
-                    _ => units.get_by_handle(u).map_or(0, |x| x.rts.mPlayer as usize as i64),
-                }
-            }),
+            EE_UNITS_DM_DOPPELGANGER_FACING => {
+                crate::units::host_fwd::with_complex_unit(unit(), |c| c.complex.mFacing as i64).unwrap_or(0)
+            }
+            EE_UNITS_DM_DG_UNIT_ID | EE_UNITS_DM_DG_IS_VALID | EE_UNITS_DM_DOPPELGANGER_GET_PLAYER => {
+                crate::units::rec::with_unit(unit(), |x| match op {
+                    EE_UNITS_DM_DG_UNIT_ID => x.rts.mUnitID as i64,
+                    EE_UNITS_DM_DG_IS_VALID => i64::from(x.rts.mIsValid),
+                    _ => x.rts.mPlayer as usize as i64,
+                })
+                .unwrap_or(0)
+            }
             _ => return None,
         })
     }
@@ -91,6 +87,30 @@ pub(crate) fn dm_plain(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
     if let Some(v) = dop_plain(op, a, b) {
         return Some(v);
     }
+    if matches!(
+        op,
+        EE_UNITS_DM_PLAYER_ID | EE_UNITS_DM_SAVES_VIS_MAP | EE_UNITS_DM_TILE_FIRST_NODE | EE_UNITS_DM_TILE_VISIBILITY
+    ) {
+        return crate::world::game_hooks::with_world(|w| match op {
+            EE_UNITS_DM_PLAYER_ID => {
+                w.player_id_of_addr(a as usize).and_then(|id| w.player(id)).map(|p| i64::from(p.raw_id()))
+            }
+            EE_UNITS_DM_SAVES_VIS_MAP => {
+                w.player_id_of_addr(a as usize).and_then(|id| w.player(id)).map(|p| i64::from(p.rts.mSaveVisMap))
+            }
+            EE_UNITS_DM_TILE_FIRST_NODE => Some(
+                w.map()
+                    .and_then(|m| m.array_index_of_handle(a).and_then(|idx| m.tile_by_array_index(idx as usize)))
+                    .map_or(0, |tl| crate::world::map::tile_cursor::first(tl) as i64),
+            ),
+            _ => {
+                let m = w.map()?;
+                let idx = m.array_index_of_handle(a)?;
+                let tl = m.tile_by_array_index(idx as usize)?;
+                Some(i64::from(tl.visibility(b as u32 as usize)))
+            }
+        });
+    }
     crate::units::goal_obj::with_world_read(|t| {
         let u = || crate::units::rec::unit_view(t, a);
         let w = || WorldView::global(t);
@@ -100,23 +120,6 @@ pub(crate) fn dm_plain(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
                 let w = w()?;
                 i64::from(w.player(w.current_player_index() as usize).map_or(0, |q| q.handle()) == a)
             }
-            EE_UNITS_DM_PLAYER_ID => crate::world::game_hooks::with_world(|w| {
-                w.player_id_of_addr(a as usize).and_then(|id| w.player(id)).map(|p| i64::from(p.raw_id()))
-            })?,
-            EE_UNITS_DM_SAVES_VIS_MAP => crate::world::game_hooks::with_world(|w| {
-                w.player_id_of_addr(a as usize).and_then(|id| w.player(id)).map(|p| i64::from(p.rts.mSaveVisMap))
-            })?,
-            EE_UNITS_DM_TILE_FIRST_NODE => crate::world::game_hooks::with_world(|w| {
-                w.map()
-                    .and_then(|m| m.array_index_of_handle(a).and_then(|idx| m.tile_by_array_index(idx as usize)))
-                    .map_or(0, |tl| crate::world::map::tile_cursor::first(tl) as i64)
-            }),
-            EE_UNITS_DM_TILE_VISIBILITY => crate::world::game_hooks::with_world(|w| {
-                let m = w.map()?;
-                let idx = m.array_index_of_handle(a)?;
-                let tl = m.tile_by_array_index(idx as usize)?;
-                Some(i64::from(tl.visibility(b as u32 as usize)))
-            })?,
             EE_UNITS_DM_NODE_UNIT => crate::world::map::tile_cursor::unit(a) as i64,
             EE_UNITS_DM_NODE_NEXT => crate::world::map::tile_cursor::next(a) as i64,
             EE_UNITS_DM_UNIT_TYPE => u()?.class()?.unit_type() as i64,
