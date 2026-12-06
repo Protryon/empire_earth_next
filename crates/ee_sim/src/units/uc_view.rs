@@ -20,20 +20,14 @@ use crate::units::uc_media::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
 use crate::world::layout::layout;
-use crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks;
 use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
-use crate::world::view::{ClassView, PlayerView, Record, StatsView, TileView, UnitView, WorldRead, WorldView};
+use crate::world::view::{ClassView, PlayerView, Record, TileView, UnitView, WorldRead, WorldView};
 use ee_data::tables::DbUnitClass;
 
 /// `EEUnitClass`'s links record.
 pub(crate) fn links<'t>(class: &ClassView<'t>) -> Record<'t, EeUnitsUnitClassLinks> {
     Record::from_ref(class.links())
-}
-
-/// `EEUnitClassUpgrade`'s links record.
-pub(crate) fn stats_links<'t>(stats: &StatsView<'t>) -> Record<'t, EeUnitsUnitClassUpgradeLinks> {
-    Record::from_ref(stats.links())
 }
 
 /// The pointer member at `object + offset` (0 for no object).
@@ -77,7 +71,15 @@ fn with_class_mut<R>(c: &ClassView<'_>, f: impl FnOnce(&mut EeUnitsUnitClassFiel
 
 /// `gPhysics->mRandom.Generate()` (units round 14: the generator's registered place in the physics).
 pub(crate) fn physics_generate() -> f32 {
-    crate::units::pm_host::physics_random()
+    let l = layout();
+    // SAFETY: the registered address of the `gPhysics` pointer variable; the live physics' generator
+    unsafe {
+        let physics = word(l.physics_pointer, 0);
+        let random = std::ptr::with_exposed_provenance_mut::<ee_base::random::EeURandom>(
+            physics as usize + l.physics_random as usize,
+        );
+        ee_base::random::ee_urandom_generate(random)
+    }
 }
 
 /// Reads `gPhysics`'s saved block (`EeUnitsPhysicsSaved`), if `gPhysics` is live.

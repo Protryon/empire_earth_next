@@ -290,8 +290,7 @@ pub unsafe extern "C" fn ee_gamecpp_tech_host(tree: *mut c_void, op: i32, io: *m
             h(O::PlUnloadClassMedia, player, &[v[0] as i64]);
         }
         EE_TECH_HOST_EVENTS_ENABLED => {
-            // SAFETY: the events' flag, on the simulation thread
-            unsafe { ee_sim::scenario::event_native::gEventsEnabled = v[0] != 0 };
+            ee_sim::scenario::event_native::set_events_enabled(v[0] != 0);
         }
         EE_TECH_HOST_IS_LOCAL => {
             return (ob::world_player(load::player_index(tree) as i64) == ob::current_player()) as i32

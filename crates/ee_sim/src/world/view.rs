@@ -10,7 +10,7 @@
 //! - A view never touches a reference count, holds no Rust reference into the object (each read is a copy of
 //!   the member's bytes), and is never kept across ticks.
 //! - `bool` members are read as their byte (any non-zero byte is true, as C++ tests it: a hand-edited save can
-//!   leave other bytes than 0 and 1); [`world_field!`](crate::world_field) does the same for a record's members.
+//!   leave other bytes than 0 and 1); `Record::get()` and `read_bool_ref` read a record's members safely.
 //! - Debug builds check a unit's object-kind byte (`RTSUnit::mObjectKind`) when the view is made, and that an
 //!   `EEUnit` or `EEComplexUnit` member is read only from an object of that class.
 
@@ -151,7 +151,7 @@ impl<T: FieldRead, const N: usize> FieldRead for [T; N] {
 }
 
 /// One of the Rust records inside a viewed object (the record types of this module's siblings), read member by
-/// member with [`world_field!`](crate::world_field); never a reference to the record.
+/// member with [`Record::get`]; never a raw offset calculation.
 pub struct Record<'t, T> {
     p: *const T,
     _t: PhantomData<&'t WorldRead>,
@@ -176,7 +176,7 @@ impl<'t, T> Record<'t, T> {
     pub(crate) fn from_ref(r: &'t T) -> Self {
         Record { p: r, _t: PhantomData }
     }
-    /// The record's address (for [`world_field!`](crate::world_field)).
+    /// The record's raw address.
     pub fn ptr(&self) -> *const T {
         self.p
     }
@@ -198,19 +198,6 @@ fn read_bool_ref(field: &bool) -> bool {
 #[inline]
 fn unit_kind_at(object: usize) -> u8 {
     Record::<EeUnitsRtsUnitFields>::at(object, crate::world::heads::RTS_UNIT_FIELDS as u64).get().mObjectKind.mValue
-}
-
-/// A member of a view's [`Record`], read in place: `world_field!(unit.complex(), mHeight)`. A `bool` member (or an
-/// array of them) reads its bytes as non-zero tests.
-#[macro_export]
-macro_rules! world_field {
-    ($record:expr, $field:ident) => {{
-        let record = $record;
-        let at = record.ptr();
-        // SAFETY: a view's record is a live object's while its token lives (the view's contract); the member is
-        // the record's own, aligned
-        unsafe { $crate::world::view::FieldRead::read_field(::core::ptr::addr_of!((*at).$field)) }
-    }};
 }
 
 /// The value of type `T` at `object + offset`.

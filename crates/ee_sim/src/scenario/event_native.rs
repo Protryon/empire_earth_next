@@ -8,6 +8,7 @@
 #![allow(non_snake_case, non_upper_case_globals, clippy::unnecessary_cast)]
 
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use crate::scenario::event::*;
@@ -19,21 +20,17 @@ use crate::world::unit::with_units;
 use crate::world::view::{ClassView, WorldRead};
 
 /// `gEventsEnabled` (ee/EEEvent.h; .data 0x4c5a84 = 1): the events run (EETechTree clears it while it changes the
-/// tree: EEPlayer.cpp's `O::TkEventsEnabled`). Exported under the C++ symbol, as gamecpp globals.rs does.
-#[cfg_attr(windows, export_name = "?gEventsEnabled@@3_NA")]
-#[cfg_attr(not(windows), no_mangle)]
-pub static mut gEventsEnabled: bool = true;
+/// tree: EEPlayer.cpp's `O::TkEventsEnabled`).
+static EVENTS_ENABLED: AtomicBool = AtomicBool::new(true);
 
-/// Read `gEventsEnabled` without referencing the raw global directly.
+/// Read whether scenario events are enabled.
 pub fn events_enabled() -> bool {
-    // SAFETY: simulation-thread flag (kept as a symbol while `ee_game` writes it directly)
-    unsafe { gEventsEnabled }
+    EVENTS_ENABLED.load(Ordering::Relaxed)
 }
 
-/// Update `gEventsEnabled` without referencing the raw global directly.
+/// Update whether scenario events are enabled.
 pub fn set_events_enabled(enabled: bool) {
-    // SAFETY: simulation-thread flag (kept as a symbol while `ee_game` writes it directly)
-    unsafe { gEventsEnabled = enabled };
+    EVENTS_ENABLED.store(enabled, Ordering::Relaxed);
 }
 
 /// The upgrade calls of `ee_units_upgrade_call` (EEUnitClass.cpp).
@@ -107,7 +104,7 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
     // SAFETY (every statement): the caller's contract
     unsafe {
         Some(match op {
-            EE_SCENARIO_EV_EVENTS_ENABLED => gEventsEnabled as i64,
+            EE_SCENARIO_EV_EVENTS_ENABLED => events_enabled() as i64,
             EE_SCENARIO_EV_MAKE_AREA_EFFECTS => {
                 use crate::units::cu_world::EE_UNITS_CU_DO_MAKE_AREA_EFFECTS;
                 crate::units::cu_body::game::ee_units_cu_body(
