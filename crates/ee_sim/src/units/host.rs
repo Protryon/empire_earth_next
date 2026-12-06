@@ -1005,8 +1005,10 @@ pub mod game {
         }
         fn unit_action_changed(&mut self, unit: u32) {
             let complex = by_id(unit);
-            let class = crate::world::unit::with_units(|units| {
-                units.get_by_handle(complex as u64).map_or(std::ptr::null_mut(), |u| u.unit.mUnitClass as *mut c_void)
+            let class = crate::world::game_hooks::with_world(|w| {
+                w.units()
+                    .get_by_handle(complex as u64)
+                    .map_or(std::ptr::null_mut(), |u| u.unit.mUnitClass as *mut c_void)
             });
             // SAFETY: a registered unit is live; its class's ActionChanged
             unsafe {

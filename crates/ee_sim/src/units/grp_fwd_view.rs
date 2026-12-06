@@ -25,7 +25,7 @@ fn long(v: i64) -> i64 {
 
 /// `mComplexUnit`
 fn complex_of(unit: u64) -> u64 {
-    crate::world::unit::with_units(|units| units.get_by_handle(unit).map_or(0, |u| u.unit.mComplexUnit as u64))
+    crate::world::game_hooks::with_world(|w| w.units().get_by_handle(unit).map_or(0, |u| u.unit.mComplexUnit as u64))
 }
 
 /// `class->FindAction(key) != NULL`

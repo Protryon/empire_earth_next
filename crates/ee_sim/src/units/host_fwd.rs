@@ -287,11 +287,11 @@ pub(crate) fn class_at(index: usize) -> u64 {
 }
 
 fn with_unit<R>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
-    crate::world::unit::with_units(|units| units.get_by_handle(unit).map(f))
+    crate::world::game_hooks::with_world(|w| w.units().get_by_handle(unit).map(f))
 }
 
 fn with_unit_mut<R>(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit) -> R) -> Option<R> {
-    crate::world::unit::with_units(|units| units.get_by_handle_mut(unit).map(f))
+    crate::world::game_hooks::with_world_mut(|w| w.units_mut().get_by_handle_mut(unit).map(f))
 }
 
 /// `EEComplexUnit::mPhysicalModel.GetLocation()` as a 4x4 matrix.

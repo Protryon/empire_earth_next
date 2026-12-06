@@ -130,11 +130,11 @@ thread_local! {
 use crate::world::unit_arrays::{turret_angles_free, turret_angles_new};
 
 fn with_unit<R>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
-    crate::world::unit::with_units(|units| units.get_by_handle(unit).map(f))
+    crate::world::game_hooks::with_world(|w| w.units().get_by_handle(unit).map(f))
 }
 
 fn with_unit_mut<R>(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit) -> R) -> Option<R> {
-    crate::world::unit::with_units(|units| units.get_by_handle_mut(unit).map(f))
+    crate::world::game_hooks::with_world_mut(|w| w.units_mut().get_by_handle_mut(unit).map(f))
 }
 
 /// A unit object's records, by its handle.
@@ -1314,8 +1314,9 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
             EE_UNITS_CU_CONTACTS_HEAD => crate::world::unit::contact_cursor::first_of(unit) as i64,
             EE_UNITS_CU_CONTACT_NEXT => crate::world::unit::contact_cursor::next(a) as i64,
             EE_UNITS_CU_CONTACTS_FIND | EE_UNITS_CU_CONTACT_MISSING => {
-                let found =
-                    crate::world::unit::with_units(|units| units.get_by_handle(unit).is_some_and(|u| u.has_contact(a)));
+                let found = crate::world::game_hooks::with_world(|w| {
+                    w.units().get_by_handle(unit).is_some_and(|u| u.has_contact(a))
+                });
                 if op == EE_UNITS_CU_CONTACT_MISSING {
                     i64::from(!found)
                 } else if found {

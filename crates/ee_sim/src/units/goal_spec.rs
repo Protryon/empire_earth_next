@@ -166,10 +166,12 @@ pub(crate) fn resolve(id: u32) -> u64 {
 #[cfg(not(test))]
 pub unsafe fn new_goal(spec: &EeGoalSpec) -> *mut c_void {
     let complex_of = |u: u64| {
-        crate::world::unit::with_units(|units| units.get_by_handle(u).map_or(0, |unit| unit.unit.mComplexUnit as u64))
+        crate::world::game_hooks::with_world(|w| {
+            w.units().get_by_handle(u).map_or(0, |unit| unit.unit.mComplexUnit as u64)
+        })
     };
     let player_of = |u: u64| {
-        crate::world::unit::with_units(|units| units.get_by_handle(u).map_or(0, |unit| unit.rts.mPlayer as u64))
+        crate::world::game_hooks::with_world(|w| w.units().get_by_handle(u).map_or(0, |unit| unit.rts.mPlayer as u64))
     };
     match plan(spec, &resolve, &complex_of, &player_of) {
         // SAFETY: the caller's contract
@@ -203,8 +205,9 @@ pub unsafe fn clone(goal: u64) -> u64 {
 #[cfg(not(test))]
 pub unsafe fn set_transport(goal: u64, unit: u32) {
     let handle = resolve(unit);
-    let complex =
-        crate::world::unit::with_units(|units| units.get_by_handle(handle).map_or(0, |u| u.unit.mComplexUnit as u64));
+    let complex = crate::world::game_hooks::with_world(|w| {
+        w.units().get_by_handle(handle).map_or(0, |u| u.unit.mComplexUnit as u64)
+    });
     // SAFETY: the caller's contract
     unsafe {
         crate::units::goal_obj::call(

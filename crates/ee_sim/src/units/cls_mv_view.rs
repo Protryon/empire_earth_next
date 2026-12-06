@@ -14,7 +14,7 @@ use crate::units::cls_level_host::*;
 use crate::units::cls_move_host::*;
 use crate::units::cls_status_host::*;
 use crate::units::uc_view::air_traffic;
-use crate::world::unit::with_units;
+use crate::world::game_hooks::{with_world, with_world_mut};
 use crate::world::view::{WorldRead, WorldView};
 
 /// `kResourceWood`
@@ -35,19 +35,19 @@ pub(crate) fn cls_mv_view(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUn
     Some(match op {
         // units round 17 (fork A): the math members are the record's
         EE_UNITS_CLS_MV_CONTACT_DIFFERS => {
-            let loc = with_units(|units| units.get_by_handle(a).map(|u| u.complex.mInitialContactLocation))?;
+            let loc = with_world(|w| w.units().get_by_handle(a).map(|u| u.complex.mInitialContactLocation))?;
             i64::from(loc != point(io.p))
         }
-        EE_UNITS_CLS_MV_INITIAL_CONTACT => with_units(|units| {
-            units.get_by_handle_mut(a).map(|u| {
+        EE_UNITS_CLS_MV_INITIAL_CONTACT => with_world_mut(|w| {
+            w.units_mut().get_by_handle_mut(a).map(|u| {
                 u.complex.mInitialContactLocation = point(io.p);
                 0
             })
         })?,
         EE_UNITS_CLS_CR_SET_ORIENTATION => {
             let o = ee_base::math::types::GeOrientation { yaw: io.p[0], pitch: io.p[1], roll: io.p[2] };
-            with_units(|units| {
-                units.get_by_handle_mut(a).map(|u| {
+            with_world_mut(|w| {
+                w.units_mut().get_by_handle_mut(a).map(|u| {
                     u.complex.mOrientation = o;
                     0
                 })
@@ -56,11 +56,11 @@ pub(crate) fn cls_mv_view(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUn
         EE_UNITS_CLS_MV_GOAL | EE_UNITS_CLS_CR_GOAL => u()?.goal_handle() as i64,
         EE_UNITS_CLS_MV_ACTIVE_GOAL => u()?.active_goal_handle() as i64,
         EE_UNITS_CLS_MV_BLOCKING_UNIT => {
-            with_units(|units| units.get_by_handle(a).map(|u| u.complex.mBlockingUnit as usize as i64))?
+            with_world(|w| w.units().get_by_handle(a).map(|u| u.complex.mBlockingUnit as usize as i64))?
         }
         EE_UNITS_CLS_MV_LAST_ATTACKER => u()?.last_attacker_handle() as i64,
-        EE_UNITS_CLS_MV_CLEAR_LAST_ATTACKER => with_units(|units| {
-            units.get_by_handle_mut(a).map(|u| {
+        EE_UNITS_CLS_MV_CLEAR_LAST_ATTACKER => with_world_mut(|w| {
+            w.units_mut().get_by_handle_mut(a).map(|u| {
                 u.complex.mLastAttacker = std::ptr::null_mut();
                 0
             })
@@ -139,8 +139,8 @@ fn calls(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsClsIo) -> Opti
             // units round 18: the bounded path tiles are a Rust-owned array of the unit's record
             EE_UNITS_CLS_MV_BOUNDED | EE_UNITS_CLS_MV_PUSH_BOUNDED => {
                 use crate::world::unit_arrays::RawArray;
-                with_units(|units| {
-                    if let Some(u) = units.get_by_handle_mut(a) {
+                with_world_mut(|w| {
+                    if let Some(u) = w.units_mut().get_by_handle_mut(a) {
                         if op == EE_UNITS_CLS_MV_BOUNDED {
                             u.complex.mBoundedPathTiles.clear();
                         } else {
