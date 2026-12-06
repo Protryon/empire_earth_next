@@ -10,9 +10,10 @@
 //! The maps are only looked up, never iterated, so their order is not behaviour; the lock is held for the look-up
 //! alone, never across a call into an object.
 
+use std::any::Any;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, Weak};
 
 /// A Rust widget object's kind (the module that made it).
 #[repr(u8)]
@@ -67,9 +68,11 @@ pub enum EeWonGuiKind {
 struct Maps {
     by_widget: BTreeMap<(usize, EeWonGuiKind), usize>,
     by_object: BTreeMap<usize, (usize, EeWonGuiKind)>,
+    by_widget_arc: BTreeMap<(usize, EeWonGuiKind), Weak<dyn Any + Send + Sync>>,
 }
 
-static MAPS: Mutex<Maps> = Mutex::new(Maps { by_widget: BTreeMap::new(), by_object: BTreeMap::new() });
+static MAPS: Mutex<Maps> =
+    Mutex::new(Maps { by_widget: BTreeMap::new(), by_object: BTreeMap::new(), by_widget_arc: BTreeMap::new() });
 
 fn maps() -> std::sync::MutexGuard<'static, Maps> {
     MAPS.lock().unwrap_or_else(|e| e.into_inner())
@@ -146,6 +149,37 @@ registered! {
     crate::shell::EeWonShell => Shell,
     crate::splitobj::EeWonSplitter => Splitter,
     crate::multiobj::EeWonMRow => MRow,
+}
+
+/// Records a typed `Arc`-backed `object` as `widget`'s object of `T`'s kind (holds a `Weak` back-reference).
+pub fn register_arc<T: Send + Sync + Registered>(widget: usize, obj: &Arc<T>) {
+    if widget == 0 {
+        return;
+    }
+    let w = Arc::downgrade(obj);
+    let weak: Weak<dyn Any + Send + Sync> = w;
+    maps().by_widget_arc.insert((widget, T::KIND), weak);
+}
+
+/// Forgets `widget`'s typed `Arc`-backed entry of `T`'s kind if it still points to `obj`.
+pub fn unregister_arc<T: Send + Sync + Registered>(widget: usize, obj: &Arc<T>) {
+    if widget == 0 {
+        return;
+    }
+    let w = Arc::downgrade(obj);
+    let target: Weak<dyn Any + Send + Sync> = w;
+    let mut m = maps();
+    if let Some(cur) = m.by_widget_arc.get(&(widget, T::KIND)) {
+        if Weak::ptr_eq(cur, &target) {
+            m.by_widget_arc.remove(&(widget, T::KIND));
+        }
+    }
+}
+
+/// Looks up `widget`'s typed `Arc`-backed object of `T`'s kind (upgrading its `Weak` back-reference).
+pub fn lookup_arc<T: Send + Sync + Registered>(widget: isize) -> Option<Arc<T>> {
+    let weak = maps().by_widget_arc.get(&(widget as usize, T::KIND))?.clone();
+    weak.upgrade()?.downcast::<T>().ok()
 }
 
 /// `widget`'s object of `T`'s kind as a safe handle-table `Arc`.

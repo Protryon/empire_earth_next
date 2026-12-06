@@ -6,7 +6,10 @@
 //! destructors' statements, most derived first). A C++ `dynamic_cast` of a component that may be one of these is
 //! `WONCompCast` (WONLobbyGUI.h), which asks `ee_won_comp_made_is`.
 
+use std::any::Any;
+use std::collections::HashMap;
 use std::ffi::c_void;
+use std::sync::{Arc, Mutex};
 
 use crate::handles::Handle;
 
@@ -1418,6 +1421,37 @@ pub fn image_button_slot(c: isize, n: usize) -> Option<*mut isize> {
 /// What frees a Rust-made component's subclass object (its family's free: the object, then its layer popped).
 pub type EeWonSubFree = unsafe fn(c: isize, obj: isize);
 
+struct ArcSub {
+    obj: Arc<dyn Any + Send + Sync>,
+    free: Box<dyn FnOnce(isize) + Send>,
+}
+
+static ARC_SUBS: Mutex<Option<HashMap<usize, ArcSub>>> = Mutex::new(None);
+
+/// Attaches a typed `Arc`-backed subclass object to the Rust-made component `c`, freed by `free` when `c` goes
+/// (before the component's own class destructors).
+pub fn set_sub_arc<T: Send + Sync + 'static>(c: isize, obj: Arc<T>, free: fn(isize, Arc<T>)) -> bool {
+    if c == 0 {
+        return false;
+    }
+    let cloned = Arc::clone(&obj);
+    let any_obj: Arc<dyn Any + Send + Sync> = cloned;
+    let mut g = ARC_SUBS.lock().unwrap_or_else(|e| e.into_inner());
+    g.get_or_insert_with(HashMap::new)
+        .insert(c as usize, ArcSub { obj: any_obj, free: Box::new(move |comp| free(comp, obj)) });
+    true
+}
+
+/// Returns the typed `Arc` subclass object attached to component `c` via [`set_sub_arc`], if it has type `T`.
+pub fn sub_of_arc<T: Send + Sync + 'static>(c: isize) -> Option<Arc<T>> {
+    if c == 0 {
+        return None;
+    }
+    let g = ARC_SUBS.lock().unwrap_or_else(|e| e.into_inner());
+    let entry = g.as_ref()?.get(&(c as usize))?;
+    Arc::clone(&entry.obj).downcast::<T>().ok()
+}
+
 /// Gives the Rust-made container or dialog `c` its subclass object `obj`, which `free` frees when the component goes
 /// (before the component's own class: the C++ subclass's destructor ran before its base's). False for another
 /// component.
@@ -1584,6 +1618,14 @@ pub(crate) unsafe fn free(p: *mut c_void) {
     let class = class_of(p as isize);
     // SAFETY: the contract: made by Box
     let m = unsafe { &mut *(p as *mut Made) };
+    // a typed Arc subclass object first (the lobby's kinds: their destructors run before their bases')
+    let arc_sub = {
+        let mut g = ARC_SUBS.lock().unwrap_or_else(|e| e.into_inner());
+        g.as_mut().and_then(|m| m.remove(&(p as usize)))
+    };
+    if let Some(sub) = arc_sub {
+        (sub.free)(p as isize);
+    }
     // a subclass object first (the lobby's kinds: their C++ destructors ran before their bases')
     if let Some(at) = sub_at(class) {
         let f = std::mem::take(&mut m.tail[at + 1]);

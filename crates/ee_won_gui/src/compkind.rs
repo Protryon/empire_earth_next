@@ -12,10 +12,11 @@
 //! `ee_won_comp_base` (C++ `Component::BaseCall`, the qualified `Component::X()` calls of the overrides) resumes
 //! below the innermost one running on that object.
 
+use std::any::{Any, TypeId};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, Weak};
 
 use crate::compobj::EeWonCompCall;
 
@@ -25,10 +26,12 @@ pub type EeWonLayerFn = Option<
     fn(me: *mut c_void, obj: *mut c_void, k: EeWonCompCall, a: isize, b: isize, c: isize, done: &mut bool) -> isize,
 >;
 
-#[derive(Clone, Copy)]
-struct Layer {
-    f: fn(*mut c_void, *mut c_void, EeWonCompCall, isize, isize, isize, &mut bool) -> isize,
-    obj: usize,
+type ArcLayerRun = dyn Fn(isize, EeWonCompCall, [isize; 3], &mut bool) -> isize + Send + Sync;
+
+#[derive(Clone)]
+enum Layer {
+    Raw { f: fn(*mut c_void, *mut c_void, EeWonCompCall, isize, isize, isize, &mut bool) -> isize, obj: usize },
+    Arc { tag: TypeId, obj: Weak<dyn Any + Send + Sync>, run: Arc<ArcLayerRun> },
 }
 
 /// The layers by component (most derived last); a component without layers has no entry.
@@ -51,7 +54,39 @@ fn layers_of(me: usize) -> Vec<Layer> {
 /// Pushes a layer on the component `me` (its class's constructor, after its bases').
 pub fn push(me: isize, f: EeWonLayerFn, obj: isize) {
     let Some(f) = f else { return };
-    with_map(|m| m.entry(me as usize).or_default().push(Layer { f, obj: obj as usize }));
+    with_map(|m| m.entry(me as usize).or_default().push(Layer::Raw { f, obj: obj as usize }));
+}
+
+/// Pushes a typed `Arc`-backed layer on component `me` (holds a `Weak` back-reference so the layer never keeps
+/// `obj` alive on its own).
+pub fn push_arc<T: Send + Sync + 'static>(
+    me: isize,
+    obj: &Arc<T>,
+    f: fn(isize, &T, EeWonCompCall, [isize; 3], &mut bool) -> isize,
+) {
+    let weak = Arc::downgrade(obj);
+    let any_weak: Weak<dyn Any + Send + Sync> = weak.clone();
+    let run: Arc<ArcLayerRun> = Arc::new(move |comp, k, args, done| {
+        let Some(o) = weak.upgrade() else {
+            *done = false;
+            return 0;
+        };
+        f(comp, &o, k, args, done)
+    });
+    with_map(|m| {
+        m.entry(me as usize).or_default().push(Layer::Arc { tag: TypeId::of::<T>(), obj: any_weak, run });
+    });
+}
+
+/// Pushes a typed `Arc`-backed layer on component `me` only in the real game.
+pub fn push_arc_game<T: Send + Sync + 'static>(
+    me: isize,
+    obj: &Arc<T>,
+    f: fn(isize, &T, EeWonCompCall, [isize; 3], &mut bool) -> isize,
+) {
+    if crate::compobj::is_real_game() {
+        push_arc(me, obj, f);
+    }
 }
 
 /// Pops the most derived layer of `me` that has the function `f` (its class's destructor, before its bases').
@@ -59,7 +94,40 @@ pub fn pop(me: isize, f: EeWonLayerFn) {
     let Some(f) = f else { return };
     with_map(|m| {
         if let Some(v) = m.get_mut(&(me as usize)) {
-            if let Some(i) = v.iter().rposition(|l| l.f as usize == f as usize) {
+            if let Some(i) = v.iter().rposition(|l| matches!(l, Layer::Raw { f: lf, .. } if *lf as usize == f as usize))
+            {
+                v.remove(i);
+            }
+            if v.is_empty() {
+                m.remove(&(me as usize));
+            }
+        }
+    });
+}
+
+/// Pops the most derived typed layer of type `T` on component `me`.
+pub fn pop_arc<T: 'static>(me: isize) {
+    let tag = TypeId::of::<T>();
+    with_map(|m| {
+        if let Some(v) = m.get_mut(&(me as usize)) {
+            if let Some(i) = v.iter().rposition(|l| matches!(l, Layer::Arc { tag: t, .. } if *t == tag)) {
+                v.remove(i);
+            }
+            if v.is_empty() {
+                m.remove(&(me as usize));
+            }
+        }
+    });
+}
+
+/// Pops the most derived typed layer holding `obj` on component `me`.
+pub fn pop_arc_obj<T: Send + Sync + 'static>(me: isize, obj: &Arc<T>) {
+    let w = Arc::downgrade(obj);
+    let target: Weak<dyn Any + Send + Sync> = w;
+    with_map(|m| {
+        if let Some(v) = m.get_mut(&(me as usize)) {
+            if let Some(i) = v.iter().rposition(|l| matches!(l, Layer::Arc { obj: w, .. } if Weak::ptr_eq(w, &target)))
+            {
                 v.remove(i);
             }
             if v.is_empty() {
@@ -73,7 +141,7 @@ pub fn pop(me: isize, f: EeWonLayerFn) {
 pub fn pop_obj(me: isize, obj: isize) {
     with_map(|m| {
         if let Some(v) = m.get_mut(&(me as usize)) {
-            if let Some(i) = v.iter().rposition(|l| l.obj == obj as usize) {
+            if let Some(i) = v.iter().rposition(|l| matches!(l, Layer::Raw { obj: o, .. } if *o == obj as usize)) {
                 v.remove(i);
             }
             if v.is_empty() {
@@ -90,10 +158,13 @@ pub fn pop_any(obj: isize) {
         return;
     }
     with_map(|m| {
-        let key = m.iter().find(|(_, v)| v.iter().any(|l| l.obj == obj as usize)).map(|(k, _)| *k);
+        let key = m
+            .iter()
+            .find(|(_, v)| v.iter().any(|l| matches!(l, Layer::Raw { obj: o, .. } if *o == obj as usize)))
+            .map(|(k, _)| *k);
         if let Some(k) = key {
             let v = m.get_mut(&k).expect("compkind: the key just found");
-            if let Some(i) = v.iter().rposition(|l| l.obj == obj as usize) {
+            if let Some(i) = v.iter().rposition(|l| matches!(l, Layer::Raw { obj: o, .. } if *o == obj as usize)) {
                 v.remove(i);
             }
             if v.is_empty() {
@@ -318,10 +389,13 @@ pub fn ee_won_comp_layers_drop(me: *mut c_void) {
 /// the first that overrides it, None when none does.
 fn run_from(me: isize, layers: &[Layer], top: usize, k: EeWonCompCall, a: isize, b: isize, c: isize) -> Option<isize> {
     for i in (0..top).rev() {
-        let l = layers[i];
+        let l = &layers[i];
         let mut done = true;
         FRAMES.with(|s| s.borrow_mut().push((me as usize, i)));
-        let r = (l.f)(me as *mut c_void, l.obj as *mut c_void, k, a, b, c, &mut done);
+        let r = match l {
+            Layer::Raw { f, obj } => f(me as *mut c_void, *obj as *mut c_void, k, a, b, c, &mut done),
+            Layer::Arc { run, .. } => run(me, k, [a, b, c], &mut done),
+        };
         FRAMES.with(|s| s.borrow_mut().pop());
         if done {
             return Some(r);
