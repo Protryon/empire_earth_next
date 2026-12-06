@@ -90,33 +90,22 @@ fn place(
 fn outer_radius(token: &WorldRead, unit: u64) -> f32 {
     // SAFETY: the caller's units are live complex units of the world it holds
     let class = unsafe { UnitView::of(token, unit) }.and_then(|u| u.class()).expect("a formation's unit has a class");
-    crate::world_field!(class.fields(), mOuterCollisionSphere)
+    class.unit_class().fields.mOuterCollisionSphere
 }
 
 /// Places `units` and writes one `EEFormationSlot` per unit into `out`.
-///
-/// # Safety
-/// As [`formation_place`]; `out` holds one slot per unit.
-unsafe fn place_into(
-    kind: i32,
-    min_radius: f32,
-    frame: &EeFormationFrame,
-    units: &[u64],
-    out: *mut EeFormationUnitSlot,
-) {
-    // SAFETY: the caller holds the world (a call from the simulation's C++)
+fn place_into(kind: i32, min_radius: f32, frame: &EeFormationFrame, units: &[u64], out: &mut [EeFormationUnitSlot]) {
+    // SAFETY: the caller holds the world (a call from the simulation)
     let token = unsafe { WorldRead::begin() };
     let radii: Vec<f32> = units.iter().map(|&u| outer_radius(&token, u)).collect();
     let Some(slots) = place(kind, min_radius, frame, &radii, &|j, k| units[j] == units[k]) else { return };
     debug_assert!(slots.len() == units.len(), "a Place fills one slot per unit");
-    for (i, slot) in slots.iter().enumerate() {
-        let value = EeFormationUnitSlot {
+    for (dst, slot) in out.iter_mut().zip(slots.iter()) {
+        *dst = EeFormationUnitSlot {
             position: slot.position,
             unit: units[slot.unit as usize] as *mut c_void,
             heading: slot.heading,
         };
-        // SAFETY: `out` holds one slot per unit (the caller's contract)
-        unsafe { out.add(i).write(value) };
     }
 }
 
@@ -208,8 +197,7 @@ pub fn formation_place(formation: u64, units: &[u64]) -> Vec<EeFormationUnitSlot
     let frame = frame_of(&GeTransformation { m: f.mOrientation }, f.mCenter, f.mHeading);
     let mut out =
         vec![EeFormationUnitSlot { position: [0.0; 3], unit: std::ptr::null_mut(), heading: 0.0 }; units.len()];
-    // SAFETY: `out` holds one slot per unit
-    unsafe { place_into(f.mType as i32, f.mMinRadius, &frame, units, out.as_mut_ptr()) };
+    place_into(f.mType as i32, f.mMinRadius, &frame, units, &mut out);
     out
 }
 
@@ -217,9 +205,11 @@ pub fn formation_place(formation: u64, units: &[u64]) -> Vec<EeFormationUnitSlot
 pub fn formation_arrange(formation: u64, group: u64) -> Vec<EeFormationUnitSlot> {
     let units: Vec<u64> = {
         // SAFETY: live group handle on simulation thread
-        let token = unsafe { WorldRead::begin() };
-        let view = unsafe { GroupView::of(&token, group) };
-        view.map_or(Vec::new(), |g| (0..g.len()).map(|i| g.unit_handle(i)).collect())
+        unsafe {
+            let token = WorldRead::begin();
+            let view = GroupView::of(&token, group);
+            view.map_or(Vec::new(), |g| (0..g.len()).map(|i| g.unit_handle(i)).collect())
+        }
     };
     formation_place(formation, &units)
 }

@@ -19,7 +19,6 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation, GeVector};
 use ee_data::tables::{EeDataGraphicEffectFields, EeDataGraphicObjectFields};
 use ee_sim::world::{PlayerView, UnitView, WorldRead};
-use ee_sim::world_field;
 
 use crate::ge::cppobj;
 use crate::ge::modobj::{ee_ge_mod_ptr, EeGeModPtr, EeGeModel};
@@ -379,8 +378,7 @@ pub fn turret_angle(c: &UnitView<'_>, i: usize) -> f32 {
 }
 
 pub(crate) fn animation(c: &UnitView<'_>) -> usize {
-    let a: u32 = world_field!(c.complex(), mAnimation);
-    a as usize
+    c.complex_fields().mAnimation as usize
 }
 
 /// `EEUnit::GetPosition` / `EEComplexUnit::GetPosition`
@@ -526,14 +524,14 @@ impl Ask<'_> {
     pub fn tracer_target_id(&self) -> u32 {
         match self.target() {
             0 => 0xffff_ffff,
-            t => self.view(t, |u| world_field!(u.rts(), mUnitID) as u32),
+            t => self.view(t, |u| u.id()),
         }
     }
     /// A marching line's end unit's id for a save (-1: none)
     pub fn march_unit_id(&self, which: u32) -> i32 {
         match Self::member(if which == 0 { self.refs.from_unit } else { self.refs.to_unit }) {
             0 => -1,
-            u => self.view(u, |u| world_field!(u.rts(), mUnitID) as i32),
+            u => self.view(u, |u| u.id() as i32),
         }
     }
     /// The marching line's ends: its end units' positions, else the points
@@ -613,7 +611,7 @@ impl Ask<'_> {
             if c.class().expect("the unit's class").category() != EE_GFX_CATEGORY_GATE {
                 return None;
             }
-            Some(world_field!(c.complex(), mOpenFraction))
+            Some(c.complex_fields().mOpenFraction)
         })
     }
     /// The command confirmation's unit: its position; a tree's id, class tile size and tile; a unit without hit points
@@ -622,15 +620,15 @@ impl Ask<'_> {
         let mut facts = EeGfxConfirmUnit { position: self.unit_position(), ..Default::default() };
         let (tree, hp, complex) = self.view(self.unit, |u| {
             let class = u.class().expect("the unit's class");
-            (world_field!(class.fields(), mIsTree), u.hit_points(), u.complex_unit_handle())
+            (class.tree(), u.hit_points(), u.complex_unit_handle())
         });
         if tree {
             self.view(self.unit, |u| {
                 let class = u.class().expect("the unit's class");
                 let (x, y) = u.tile_xy();
                 facts.tree = true;
-                facts.id = world_field!(u.rts(), mUnitID) as i32;
-                facts.tile_size = world_field!(class.fields(), mTileSize) as i32;
+                facts.id = u.id() as i32;
+                facts.tile_size = class.unit_class().fields.mTileSize as i32;
                 facts.tile_x = x as i32;
                 facts.tile_y = y as i32;
             });
@@ -853,9 +851,7 @@ impl Ask<'_> {
             }
             tags::scale(&mut to, target_scale);
         } else {
-            let stats = self.view(self.unit, |u| u.stats().expect("the shooter's stats").handle());
-            // SAFETY: the stats' graphic member
-            let graphic: usize = unsafe { rd(stats as usize, l().stats_model) };
+            let graphic = self.view(self.unit, |u| u.stats().expect("the shooter's stats").links().mModel as usize);
             let default_point = Gobj::of(graphic).expect("the stats' model").default_point();
             start = from.apply_point(default_point);
         }
@@ -1012,7 +1008,7 @@ impl Ask<'_> {
             let mut facts = EeGfxIconUnit {
                 has_unit: true,
                 land_building: class.land_building(),
-                tile_size: world_field!(class.fields(), mTileSize) as i32,
+                tile_size: class.unit_class().fields.mTileSize as i32,
                 ..Default::default()
             };
             if let Some(owner) = u.player() {
@@ -1042,7 +1038,7 @@ impl Ask<'_> {
             let (size, x, y) = self.view(self.unit, |u| {
                 let class = u.class().expect("the unit's class");
                 let (x, y) = u.tile_xy();
-                (world_field!(class.fields(), mTileSize), x, y)
+                (class.unit_class().fields.mTileSize, x, y)
             });
             let px = size as f32 * 0.5 + x as f32;
             let py = size as f32 * 0.5 + y as f32;

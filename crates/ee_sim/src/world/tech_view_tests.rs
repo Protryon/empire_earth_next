@@ -107,7 +107,7 @@ fn tree_and_nodes() {
     let t = unsafe { WorldRead::begin() };
     let p = unsafe { PlayerView::of(&t, &*player as *const crate::world::player::Player as u64) }.unwrap();
     let cpf = unsafe { p.computer_fields() };
-    assert_eq!(crate::world_field!(cpf, mDifficulty), 2);
+    assert_eq!(cpf.get().mDifficulty, 2);
     let tv = p.tech_tree().unwrap();
     assert_eq!(tv.current_epoch(), 1);
     assert_eq!(tv.epochs(), 2);
@@ -121,7 +121,7 @@ fn tree_and_nodes() {
     let n = tv.node(1000).unwrap();
     assert_eq!((n.id(), n.epoch(), n.obsolete_epoch(), n.researched()), (1000, 1, 14, false));
     assert_eq!((n.unit_classes_len(), n.unit_class(0), n.unit_class(1), n.unit_class(2)), (2, 0x20, 0x41, 0x20));
-    assert_eq!(crate::world_field!(n.data().unwrap(), mCosts)[2], 150);
+    assert_eq!(n.data().unwrap().get().mCosts[2], 150);
     assert!(tv.node(1001).unwrap().researched());
     assert!(tv.node(5000).is_none());
     let e = tv.epoch(1).unwrap();

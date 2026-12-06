@@ -236,14 +236,14 @@ pub unsafe fn ee_netmsg_capture_decision_sweep(rates: *const f32) {
     let Some(world) = WorldView::global(&token) else { return };
     for p in 1..world.num_players() as usize {
         let Some(player) = world.player(p) else { continue };
-        let saved = player.saved();
-        let trade: [i64; 5] = crate::world_field!(saved, mResourceTrade).map(|v| v as i64);
-        let caps: [i64; 7] = crate::world_field!(saved, mResourceCaps).map(|v| v as i64);
+        let saved = &player.player().saved;
+        let trade: [i64; 5] = saved.mResourceTrade.map(|v| v as i64);
+        let caps: [i64; 7] = saved.mResourceCaps.map(|v| v as i64);
         let mut units = Vec::new();
         for u in player.units() {
             let Some(c) = u.complex_unit() else { continue };
             let (Some(stats), Some(class)) = (c.stats(), c.class()) else { continue };
-            let can: bool = crate::world_field!(class.fields(), mCanDisband);
+            let can = class.unit_class().fields.mCanDisband;
             units.push((c.hit_points(), stats.max_hit_points(), can as u8));
         }
         d.player(p as u32, &trade, &caps, &rates, &units);

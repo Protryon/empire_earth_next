@@ -5,7 +5,7 @@
 //! - A view borrows a [`WorldRead`] token and cannot outlive it. A token says that no other thread writes the
 //!   objects while it lives: the simulation thread inside a call from C++, or a holder of the world's lock. The
 //!   tokens are counted per thread in debug builds (`ee_world_read_begin`/`end` count the C++ side's).
-//! - A view is made only from a handle passed in by C++ (`of`, unsafe: the handle must be a live object of the
+//! - A view is made only from a handle passed in by C++ (`of`, requiring that the handle be a live object of the
 //!   view's class) or from a store lookup ([`UnitView::by_id`]), and from other views' pointer members.
 //! - A view never touches a reference count, holds no Rust reference into the object (each read is a copy of
 //!   the member's bytes), and is never kept across ticks.
@@ -180,6 +180,24 @@ impl<'t, T> Record<'t, T> {
     pub fn ptr(&self) -> *const T {
         self.p
     }
+    /// Direct shared reference to the underlying record for `'t`.
+    pub fn get(&self) -> &'t T {
+        // SAFETY: a view's record is a live object's while its token lives (the view's contract)
+        unsafe { &*self.p }
+    }
+}
+
+/// Reads a `bool` field as its underlying byte (non-zero is true, tolerating non-0/1 save bytes).
+#[inline]
+fn read_bool_ref(field: &bool) -> bool {
+    // SAFETY: reading the single byte of a live `bool` field as `u8`
+    unsafe { bool_byte(std::ptr::from_ref(field)) != 0 }
+}
+
+/// Reads `RTSUnit::mObjectKind` from a live unit object at `object`.
+#[inline]
+fn unit_kind_at(object: usize) -> u8 {
+    Record::<EeUnitsRtsUnitFields>::at(object, crate::world::heads::RTS_UNIT_FIELDS as u64).get().mObjectKind.mValue
 }
 
 /// A member of a view's [`Record`], read in place: `world_field!(unit.complex(), mHeight)`. A `bool` member (or an
@@ -257,8 +275,7 @@ impl<'t> UnitView<'t> {
             return Some(UnitView { object: handle as usize, unit_id: Some(id), kind, _t: PhantomData });
         }
         let object = handle as usize;
-        // SAFETY: the caller's contract: a live unit, whose kind byte is readable
-        let kind: u8 = unsafe { member(object, layout().unit_object_kind()) };
+        let kind = unit_kind_at(object);
         debug_assert!(kind <= OBJECT_COMPLEX_UNIT, "ee_sim::world: {handle:#x} is not a unit (kind byte {kind})");
         Some(UnitView { object, unit_id: None, kind, _t: PhantomData })
     }
@@ -289,8 +306,7 @@ impl<'t> UnitView<'t> {
             debug_assert!(kind <= OBJECT_COMPLEX_UNIT, "ee_sim::world: {handle:#x} is not a unit (kind byte {kind})");
             return Some(UnitView { object: handle, unit_id: Some(id), kind, _t: PhantomData });
         }
-        // SAFETY: a live unit's pointer members name live units
-        let kind: u8 = unsafe { member(handle, layout().unit_object_kind()) };
+        let kind = unit_kind_at(handle);
         debug_assert!(kind <= OBJECT_COMPLEX_UNIT, "ee_sim::world: {handle:#x} is not a unit (kind byte {kind})");
         Some(UnitView { object: handle, unit_id: None, kind, _t: PhantomData })
     }
@@ -344,10 +360,18 @@ impl<'t> UnitView<'t> {
     pub fn rts(&self) -> Record<'t, EeUnitsRtsUnitFields> {
         Record::at(self.object, crate::world::heads::RTS_UNIT_FIELDS as u64)
     }
+    /// Direct shared reference to `RTSUnit`'s record (`EeUnitsRtsUnitFields`).
+    pub fn rts_fields(&self) -> &'t EeUnitsRtsUnitFields {
+        self.rts().get()
+    }
     /// `EEUnit`'s record (`EeUnitsUnitFields`): an `EEUnit`'s only.
     pub fn fields(&self) -> Record<'t, EeUnitsUnitFields> {
         self.need_unit();
         Record::at(self.object, crate::world::heads::UNIT_FIELDS as u64)
+    }
+    /// Direct shared reference to `EEUnit`'s record (`EeUnitsUnitFields`).
+    pub fn unit_fields(&self) -> &'t EeUnitsUnitFields {
+        self.fields().get()
     }
     /// `EEComplexUnit`'s record (`EeUnitsComplexUnitFields`): an `EEComplexUnit`'s only.
     pub fn complex(&self) -> Record<'t, EeUnitsComplexUnitFields> {
@@ -358,79 +382,86 @@ impl<'t> UnitView<'t> {
     // -- RTSUnit
     /// `mUnitID` (0xffffffff: none; the owner in its top byte)
     pub fn id(&self) -> u32 {
-        let id: u32 = crate::world_field!(self.rts(), mUnitID);
-        id as u32
+        self.rts_fields().mUnitID
     }
     /// `mTileX`, `mTileY` (-10000: off the map)
     pub fn tile_xy(&self) -> (i64, i64) {
-        let x: i32 = crate::world_field!(self.rts(), mTileX);
-        let y: i32 = crate::world_field!(self.rts(), mTileY);
-        (x as i64, y as i64)
+        let rts = self.rts_fields();
+        (rts.mTileX as i64, rts.mTileY as i64)
     }
     pub fn valid(&self) -> bool {
-        crate::world_field!(self.rts(), mIsValid)
+        read_bool_ref(&self.rts_fields().mIsValid)
     }
     pub fn queued_for_delete(&self) -> bool {
-        crate::world_field!(self.rts(), mIsQueuedForDelete)
+        read_bool_ref(&self.rts_fields().mIsQueuedForDelete)
     }
     pub fn node_freed(&self) -> bool {
-        crate::world_field!(self.rts(), mIsNodeFreed)
+        read_bool_ref(&self.rts_fields().mIsNodeFreed)
     }
     /// `mNext`: the next unit of its owner's list
     pub fn next(&self) -> Option<UnitView<'t>> {
-        // SAFETY: a live unit's pointer member
-        self.other(unsafe { pointer(self.object, self.l().unit_next()) })
+        self.other(self.rts_fields().mNext as usize)
     }
     /// `mTile` (None off the map)
     pub fn tile(&self) -> Option<TileView<'t>> {
-        // SAFETY: as above
-        TileView::at(unsafe { pointer(self.object, self.l().unit_tile()) })
+        TileView::at(self.rts_fields().mTile as usize)
     }
     /// `mPlayer` (its owner)
     pub fn player(&self) -> Option<PlayerView<'t>> {
-        // SAFETY: as above
-        PlayerView::at(unsafe { pointer(self.object, self.l().unit_player()) })
+        PlayerView::at(self.rts_fields().mPlayer as usize)
     }
     /// `mTileNode != NULL` (0: not a valid target)
     pub fn has_tile_node(&self) -> bool {
-        // SAFETY: as above
-        unsafe { pointer(self.object, self.l().unit_tile_node()) != 0 }
+        !self.rts_fields().mTileNode.is_null()
     }
 
     // -- EEUnit
     /// `mHitPoints` (> 0: alive)
     pub fn hit_points(&self) -> i64 {
-        let v: i32 = crate::world_field!(self.fields(), mHitPoints);
-        v as i64
+        self.unit_fields().mHitPoints as i64
     }
     pub fn resource_amount(&self) -> i64 {
-        let v: i32 = crate::world_field!(self.fields(), mResourceAmount);
-        v as i64
+        self.unit_fields().mResourceAmount as i64
     }
     pub fn resource_type(&self) -> u64 {
-        let v: u32 = crate::world_field!(self.fields(), mResourceType);
-        v as u64
+        self.unit_fields().mResourceType as u64
     }
     pub fn hidden_flags(&self) -> u8 {
-        crate::world_field!(self.fields(), mHiddenFlags)
+        self.unit_fields().mHiddenFlags
+    }
+    fn unit_pointer(&self, offset: u64) -> usize {
+        self.need_unit();
+        // SAFETY: an EEUnit's pointer member (the layout's offset of one)
+        unsafe { pointer(self.object, offset) }
+    }
+    fn complex_member<T: FieldRead>(&self, offset: u64) -> T {
+        self.need_complex();
+        // SAFETY: an EEComplexUnit's member at the layout's offset
+        unsafe { member(self.object, offset) }
     }
     /// `mUnitClass`
     pub fn class(&self) -> Option<ClassView<'t>> {
         self.need_unit();
-        // SAFETY: an EEUnit's pointer member
-        ClassView::at(unsafe { pointer(self.object, self.l().unit_class) })
+        if self.unit_id.is_some() {
+            return ClassView::at(self.unit_fields().mUnitClass as usize);
+        }
+        ClassView::at(self.unit_pointer(self.l().unit_class))
     }
     /// `mStats` (its player's upgrade of its class)
     pub fn stats(&self) -> Option<StatsView<'t>> {
         self.need_unit();
-        // SAFETY: as above
-        StatsView::at(unsafe { pointer(self.object, self.l().unit_stats) })
+        if self.unit_id.is_some() {
+            return StatsView::at(self.unit_fields().mStats as usize);
+        }
+        StatsView::at(self.unit_pointer(self.l().unit_stats))
     }
     /// `mComplexUnit`'s handle (0: none; the unit itself for every complex unit on the map)
     pub fn complex_unit_handle(&self) -> u64 {
         self.need_unit();
-        // SAFETY: as above
-        unsafe { pointer(self.object, self.l().unit_complex_unit) as u64 }
+        if self.unit_id.is_some() {
+            return self.unit_fields().mComplexUnit as u64;
+        }
+        self.unit_pointer(self.l().unit_complex_unit) as u64
     }
     /// `mComplexUnit`
     pub fn complex_unit(&self) -> Option<UnitView<'t>> {
@@ -439,37 +470,34 @@ impl<'t> UnitView<'t> {
 
     // -- EEComplexUnit
     pub fn height(&self) -> f32 {
-        crate::world_field!(self.complex(), mHeight)
+        self.complex_fields().mHeight
     }
     pub fn sight(&self) -> f32 {
-        crate::world_field!(self.complex(), mSight)
+        self.complex_fields().mSight
     }
     pub fn facing(&self) -> u64 {
-        let v: u32 = crate::world_field!(self.complex(), mFacing);
-        v as u64
+        self.complex_fields().mFacing as u64
     }
     pub fn is_built(&self) -> bool {
-        crate::world_field!(self.complex(), mIsBuilt)
+        read_bool_ref(&self.complex_fields().mIsBuilt)
     }
     pub fn commandable(&self) -> bool {
-        crate::world_field!(self.complex(), mIsCommandable)
+        read_bool_ref(&self.complex_fields().mIsCommandable)
     }
     pub fn cloaked(&self) -> bool {
-        crate::world_field!(self.complex(), mIsCloaked)
+        read_bool_ref(&self.complex_fields().mIsCloaked)
     }
     pub fn cloakable(&self) -> bool {
-        crate::world_field!(self.complex(), mIsCloakable)
+        read_bool_ref(&self.complex_fields().mIsCloakable)
     }
     pub fn experience(&self) -> u16 {
-        crate::world_field!(self.complex(), mExperience)
+        self.complex_fields().mExperience
     }
     pub fn formation_slot(&self) -> u64 {
-        let v: u32 = crate::world_field!(self.complex(), mFormationSlot);
-        v as u64
+        self.complex_fields().mFormationSlot as u64
     }
     pub fn power(&self) -> i64 {
-        let v: i32 = crate::world_field!(self.complex(), mPower);
-        v as i64
+        self.complex_fields().mPower as i64
     }
     /// `mPhysicalModel.GetLocation()`: the transformation's rows
     pub fn transform(&self) -> [[f32; 4]; 4] {
@@ -480,8 +508,7 @@ impl<'t> UnitView<'t> {
                 return m;
             }
         }
-        // SAFETY: an EEComplexUnit's location member
-        unsafe { member(self.object, self.l().complex_location) }
+        self.complex_member(self.l().complex_location)
     }
     /// The location's x, y, z (`GETransformation::GetX` etc.: the last column)
     pub fn location(&self) -> [f32; 3] {
@@ -490,9 +517,7 @@ impl<'t> UnitView<'t> {
     }
     /// `mCommand`'s handle (an `EEUnitAction*`, 0: none)
     pub fn command_handle(&self) -> u64 {
-        self.need_complex();
-        // SAFETY: an EEComplexUnit's pointer member
-        unsafe { pointer(self.object, self.l().complex_command) as u64 }
+        self.complex_pointer(self.l().complex_command) as u64
     }
     /// `mCommand ? mCommand->mType : 0`
     pub fn command_type(&self) -> u32 {
@@ -504,9 +529,7 @@ impl<'t> UnitView<'t> {
     }
     /// `mGoalState`'s handle (an `EEUnitGoal*`, 0: none)
     pub fn goal_handle(&self) -> u64 {
-        self.need_complex();
-        // SAFETY: as above
-        unsafe { pointer(self.object, self.l().complex_goal_state) as u64 }
+        self.complex_pointer(self.l().complex_goal_state) as u64
     }
     /// `mGoalState`'s `mKind` and `mID` (None: no goal)
     pub fn goal(&self) -> Option<(u8, u32)> {
@@ -529,14 +552,13 @@ impl<'t> UnitView<'t> {
         let w = std::mem::size_of::<usize>();
         let at = self.l().complex_goal_queues;
         // SAFETY: a live complex unit's vector member: its first two words are its begin and end
-        let (begin, end) = unsafe { (pointer(self.object, at), pointer(self.object, at + w as u64)) };
-        // SAFETY: the vector's elements
-        (begin..end).step_by(w).map(|e| unsafe { pointer(e, 0) as u64 }).collect()
+        unsafe {
+            let (begin, end) = (pointer(self.object, at), pointer(self.object, at + w as u64));
+            (begin..end).step_by(w).map(|e| pointer(e, 0) as u64).collect()
+        }
     }
     pub fn active_goal_handle(&self) -> u64 {
-        self.need_complex();
-        // SAFETY: as above
-        unsafe { pointer(self.object, self.l().complex_active_goal) as u64 }
+        self.complex_pointer(self.l().complex_active_goal) as u64
     }
     /// `mActiveGoal`'s `mKind` and `mID` (None: none)
     pub fn active_goal(&self) -> Option<(u8, u32)> {
@@ -544,21 +566,15 @@ impl<'t> UnitView<'t> {
     }
     /// `mActiveGroup`'s handle (an `EEActiveGroup*`, 0: none)
     pub fn active_group_handle(&self) -> u64 {
-        self.need_complex();
-        // SAFETY: as above
-        unsafe { pointer(self.object, self.l().complex_active_group) as u64 }
+        self.complex_pointer(self.l().complex_active_group) as u64
     }
     /// `mHerd`'s handle (an `EEHerd*`, 0: none)
     pub fn herd_handle(&self) -> u64 {
-        self.need_complex();
-        // SAFETY: as above
-        unsafe { pointer(self.object, self.l().complex_herd) as u64 }
+        self.complex_pointer(self.l().complex_herd) as u64
     }
     /// `mContainer`'s handle (0: none)
     pub fn container_handle(&self) -> u64 {
-        self.need_complex();
-        // SAFETY: as above
-        unsafe { pointer(self.object, self.l().complex_container) as u64 }
+        self.complex_pointer(self.l().complex_container) as u64
     }
     /// `mContainer` (an airport holding an aircraft, a transport its cargo)
     pub fn container(&self) -> Option<UnitView<'t>> {
@@ -566,9 +582,7 @@ impl<'t> UnitView<'t> {
     }
     /// `mPreviousPart`'s handle (0: none, the first part of a linked group or a single unit)
     pub fn previous_part_handle(&self) -> u64 {
-        self.need_complex();
-        // SAFETY: an EEComplexUnit's pointer member
-        unsafe { pointer(self.object, self.l().complex_previous_part) as u64 }
+        self.complex_pointer(self.l().complex_previous_part) as u64
     }
     /// `mNextPart`'s handle (0: none)
     /// `mPreviousPart`
@@ -576,40 +590,23 @@ impl<'t> UnitView<'t> {
         self.other(self.previous_part_handle() as usize)
     }
     pub fn next_part_handle(&self) -> u64 {
-        self.need_complex();
-        // SAFETY: as above
-        unsafe { pointer(self.object, self.l().complex_next_part) as u64 }
+        self.complex_pointer(self.l().complex_next_part) as u64
     }
     /// `mCurrentResearch`
     pub fn current_research(&self) -> i64 {
-        let v: i32 = crate::world_field!(self.complex(), mCurrentResearch);
-        v as i64
-    }
-    fn build_queue_range(&self) -> (usize, usize) {
-        let q = &self.complex_fields().mBuildQueue;
-        let begin = q.mData as usize;
-        (begin, begin + q.mCount * std::mem::size_of::<crate::world::unit_fields::EeUnitsProductionEntry>())
+        self.complex_fields().mCurrentResearch as i64
     }
     /// `GetBuildQueueSize()`
     pub fn build_queue_len(&self) -> usize {
-        let (begin, end) = self.build_queue_range();
-        (end - begin) / self.l().build_entry_stride.max(1) as usize
+        self.complex_fields().mBuildQueue.len()
     }
     /// `mBuildQueue[i].mTechnology` (None past the end)
     pub fn build_queue_technology(&self, i: usize) -> Option<i64> {
-        if i >= self.build_queue_len() {
-            return None;
-        }
-        let l = self.l();
-        let entry = self.build_queue_range().0 + i * l.build_entry_stride as usize;
-        // SAFETY: an entry of the vector
-        let v: i32 = unsafe { member(entry, l.build_entry_technology) };
-        Some(v as i64)
+        self.complex_fields().mBuildQueue.as_slice().get(i).map(|e| e.mTechnology as i64)
     }
     /// The complex unit's record (its containers: units round 18).
     pub fn complex_fields(&self) -> &'t EeUnitsComplexUnitFields {
-        // SAFETY: a view's record is a live object's while its token lives (the view's contract)
-        unsafe { &*self.complex().ptr() }
+        self.complex().get()
     }
     /// `mCargo.size()`
     pub fn cargo_len(&self) -> usize {
@@ -639,10 +636,7 @@ impl<'t> UnitView<'t> {
         self.complex_pointer(self.l().complex_launcher_class) as u64
     }
     pub fn patrol_group_handle(&self) -> u64 {
-        self.complex_pointer(crate::world::heads::complex_member(std::mem::offset_of!(
-            crate::world::unit_fields::EeUnitsComplexUnitFields,
-            mPatrolGroup
-        ))) as u64
+        self.complex_fields().mPatrolGroup as u64
     }
     pub fn home_base_handle(&self) -> u64 {
         self.complex_pointer(self.l().complex_home_base) as u64
@@ -696,24 +690,13 @@ impl<'t> UnitView<'t> {
     }
     /// `mCollisionTile`'s x and y
     pub fn collision_tile(&self) -> (i64, i64) {
-        self.need_complex();
-        let at = self.l().complex_collision_tile;
-        // SAFETY: an EEComplexUnit's U2DPoint<long> member
-        unsafe {
-            let x: i32 = member(self.object, at);
-            let y: i32 = member(self.object, at + std::mem::size_of::<i32>() as u64);
-            (x as i64, y as i64)
-        }
+        let [x, y]: [i32; 2] = self.complex_member(self.l().complex_collision_tile);
+        (x as i64, y as i64)
     }
     /// `mInitialContactLocation`'s x, y, z
     pub fn contact_location(&self) -> [f32; 3] {
-        self.need_complex();
-        let at = crate::world::heads::complex_member(std::mem::offset_of!(
-            crate::world::unit_fields::EeUnitsComplexUnitFields,
-            mInitialContactLocation
-        ));
-        // SAFETY: an EEComplexUnit's GE3DPoint member (three floats)
-        unsafe { [member(self.object, at), member(self.object, at + 4), member(self.object, at + 8)] }
+        let p = self.complex_fields().mInitialContactLocation;
+        [p.x, p.y, p.z]
     }
     /// `mPhysicalModel.GetScale()`
     pub fn model_scale(&self) -> f32 {
@@ -723,8 +706,7 @@ impl<'t> UnitView<'t> {
                 return s;
             }
         }
-        // SAFETY: the physical model's float member
-        unsafe { member(self.object, self.l().complex_scale) }
+        self.complex_member(self.l().complex_scale)
     }
     /// `mPhysicalModel.GetFrame()`
     pub fn model_frame(&self) -> u64 {
@@ -734,37 +716,20 @@ impl<'t> UnitView<'t> {
                 return f as u64;
             }
         }
-        // SAFETY: the physical model's unsigned long member
-        let v: u32 = unsafe { member(self.object, self.l().complex_frame) };
+        let v: u32 = self.complex_member(self.l().complex_frame);
         v as u64
     }
     /// `mConversionEffect.mValue`
     pub fn conversion_effect(&self) -> u32 {
-        self.need_complex();
-        // SAFETY: an EEComplexUnit's uint32_t member
-        unsafe { member(self.object, self.l().complex_conversion_effect) }
+        self.complex_member(self.l().complex_conversion_effect)
     }
     /// `mHealEffect.mValue`
     pub fn heal_effect(&self) -> u32 {
-        self.need_complex();
-        // SAFETY: as above
-        unsafe { member(self.object, self.l().complex_heal_effect) }
+        self.complex_member(self.l().complex_heal_effect)
     }
     /// `mBuildQueue[i]`'s `mTechnology` and `mFlag`, in order
     pub fn build_queue(&self) -> Vec<(i64, i64)> {
-        let l = self.l();
-        let begin = self.build_queue_range().0;
-        (0..self.build_queue_len())
-            .map(|i| {
-                let entry = begin + i * l.build_entry_stride as usize;
-                // SAFETY: an entry of the vector
-                unsafe {
-                    let t: i32 = member(entry, l.build_entry_technology);
-                    let f: i32 = member(entry, l.build_entry_flag);
-                    (t as i64, f as i64)
-                }
-            })
-            .collect()
+        self.complex_fields().mBuildQueue.as_slice().iter().map(|e| (e.mTechnology as i64, e.mFlag as i64)).collect()
     }
 }
 
@@ -846,54 +811,54 @@ impl<'t> ClassView<'t> {
         self.unit_class().effect_handle(i)
     }
     pub fn category(&self) -> u64 {
-        crate::world_field!(self.fields(), mCategory) as u64
+        self.unit_class().fields.mCategory as u64
     }
     pub fn unit_type(&self) -> u64 {
-        crate::world_field!(self.fields(), mUnitType) as u64
+        self.unit_class().fields.mUnitType as u64
     }
     pub fn family(&self) -> u64 {
-        crate::world_field!(self.fields(), mFamily) as u64
+        self.unit_class().fields.mFamily as u64
     }
     pub fn range(&self) -> f32 {
-        crate::world_field!(self.fields(), mRange)
+        self.unit_class().fields.mRange
     }
     pub fn technology(&self) -> i64 {
-        crate::world_field!(self.fields(), mTechnology) as i64
+        self.unit_class().fields.mTechnology as i64
     }
     pub fn ai_kind(&self) -> u64 {
-        crate::world_field!(self.fields(), mAIKind) as u64
+        self.unit_class().fields.mAIKind as u64
     }
     /// `IsLandBuilding()` (`mIsLandBuildingClass`)
     pub fn land_building(&self) -> bool {
-        crate::world_field!(self.fields(), mIsLandBuildingClass)
+        read_bool_ref(&self.unit_class().fields.mIsLandBuildingClass)
     }
     pub fn vital(&self) -> bool {
-        crate::world_field!(self.fields(), mIsVital)
+        read_bool_ref(&self.unit_class().fields.mIsVital)
     }
     pub fn inactive(&self) -> bool {
-        crate::world_field!(self.fields(), mIsInactive)
+        read_bool_ref(&self.unit_class().fields.mIsInactive)
     }
     pub fn blocks_tile(&self) -> bool {
-        crate::world_field!(self.fields(), mBlocksTile)
+        read_bool_ref(&self.unit_class().fields.mBlocksTile)
     }
     pub fn wall(&self) -> bool {
-        crate::world_field!(self.fields(), mIsWall)
+        read_bool_ref(&self.unit_class().fields.mIsWall)
     }
     pub fn tree(&self) -> bool {
-        crate::world_field!(self.fields(), mIsTree)
+        read_bool_ref(&self.unit_class().fields.mIsTree)
     }
     /// `mTileSize` (tiles per side)
     pub fn tile_size(&self) -> i64 {
-        crate::world_field!(self.fields(), mTileSize) as i64
+        self.unit_class().fields.mTileSize as i64
     }
     pub fn unload_range(&self) -> f32 {
-        crate::world_field!(self.fields(), mUnloadRange)
+        self.unit_class().fields.mUnloadRange
     }
     pub fn inner_collision_sphere(&self) -> f32 {
-        crate::world_field!(self.fields(), mInnerCollisionSphere)
+        self.unit_class().fields.mInnerCollisionSphere
     }
     pub fn domains(&self) -> u8 {
-        crate::world_field!(self.fields(), mDomains)
+        self.unit_class().fields.mDomains
     }
 }
 
@@ -933,16 +898,16 @@ impl<'t> StatsView<'t> {
         &self.upgrade().links
     }
     pub fn range(&self) -> f32 {
-        crate::world_field!(self.fields(), mRange)
+        self.upgrade().fields.mRange
     }
     pub fn scale(&self) -> f32 {
-        crate::world_field!(self.fields(), mScale)
+        self.upgrade().fields.mScale
     }
     pub fn max_hit_points(&self) -> i64 {
-        crate::world_field!(self.fields(), mMaxHitPoints) as i64
+        self.upgrade().fields.mMaxHitPoints as i64
     }
     pub fn power(&self) -> i64 {
-        crate::world_field!(self.fields(), mPower) as i64
+        self.upgrade().fields.mPower as i64
     }
     /// `mUnitClass`'s handle (the stats' own class: an upgraded unit's stats keep their class)
     pub fn class_handle(&self) -> u64 {
@@ -1126,8 +1091,7 @@ impl<'t> PlayerView<'t> {
             debug_assert!(kind <= OBJECT_COMPLEX_UNIT, "ee_sim::world: a player's unit {first:#x} of kind {kind}");
             return Some(UnitView { object: first, unit_id: Some(id), kind, _t: PhantomData });
         }
-        // SAFETY: as above
-        let kind: u8 = unsafe { member(first, layout().unit_object_kind()) };
+        let kind = unit_kind_at(first);
         debug_assert!(kind <= OBJECT_COMPLEX_UNIT, "ee_sim::world: a player's unit {first:#x} of kind {kind}");
         Some(UnitView { object: first, unit_id: None, kind, _t: PhantomData })
     }
@@ -1222,22 +1186,18 @@ impl<'t> WorldView<'t> {
     }
     /// `mNumPlayers`
     pub fn num_players(&self) -> u64 {
-        let v: u32 = crate::world_field!(self.rts(), mNumPlayers);
-        v as u64
+        self.rts().get().mNumPlayers as u64
     }
     /// `mCurrentPlayer` (the local player's index)
     pub fn current_player_index(&self) -> i64 {
-        let v: i32 = crate::world_field!(self.fields(), mCurrentPlayer);
-        v as i64
+        self.fields().get().mCurrentPlayer as i64
     }
     /// `mPlayers[index]` (None past the 17 slots or for an empty slot)
     pub fn player(&self, index: usize) -> Option<PlayerView<'t>> {
         if index >= EE_WORLD_PLAYER_SLOTS {
             return None;
         }
-        // SAFETY: an element of the live world's player array (the view's contract)
-        let p = unsafe { core::ptr::addr_of!((*self.rts().ptr()).mPlayers[index]).read() };
-        PlayerView::at(p as usize)
+        PlayerView::at(self.rts().get().mPlayers[index] as usize)
     }
     /// `GetCurrentPlayer()`: `mPlayers[mCurrentPlayer]`
     pub fn current_player(&self) -> Option<PlayerView<'t>> {
@@ -1245,22 +1205,19 @@ impl<'t> WorldView<'t> {
     }
     /// `mGameSpeed`
     pub fn game_speed(&self) -> f32 {
-        crate::world_field!(self.rts(), mGameSpeed)
+        self.rts().get().mGameSpeed
     }
     /// `mPopulationLimit`
     pub fn population_limit(&self) -> i64 {
-        let v: i32 = crate::world_field!(self.rts(), mPopulationLimit);
-        v as i64
+        self.rts().get().mPopulationLimit as i64
     }
     /// `mPlayerPopulationLimit`
     pub fn player_population_limit(&self) -> i64 {
-        let v: i32 = crate::world_field!(self.rts(), mPlayerPopulationLimit);
-        v as i64
+        self.rts().get().mPlayerPopulationLimit as i64
     }
     /// `mNumberOfWondersToWin`
     pub fn wonders_to_win(&self) -> u64 {
-        let v: u32 = crate::world_field!(self.fields(), mNumberOfWondersToWin);
-        v as u64
+        self.fields().get().mNumberOfWondersToWin as u64
     }
     /// `&mGameOptions` (an `EEGameOptions*`)
     pub fn game_options_handle(&self) -> u64 {
@@ -1289,32 +1246,32 @@ impl<'t> WorldView<'t> {
         crate::app::ghosts::at(i) as u64
     }
     pub fn victory_enabled(&self) -> bool {
-        crate::world_field!(self.fields(), mVictoryEnabled)
+        read_bool_ref(&self.fields().get().mVictoryEnabled)
     }
     pub fn game_screen_active(&self) -> bool {
-        crate::world_field!(self.fields(), mGameScreenActive)
+        read_bool_ref(&self.fields().get().mGameScreenActive)
     }
     pub fn loading_saved_game(&self) -> bool {
-        crate::world_field!(self.fields(), mLoadingSavedGame)
+        read_bool_ref(&self.fields().get().mLoadingSavedGame)
     }
     pub fn cheats_enabled(&self) -> bool {
-        crate::world_field!(self.fields(), mCheatsEnabled)
+        read_bool_ref(&self.fields().get().mCheatsEnabled)
     }
     pub fn in_cinematic(&self) -> bool {
-        crate::world_field!(self.fields(), mInCinematic)
+        read_bool_ref(&self.fields().get().mInCinematic)
     }
     pub fn user_paused(&self) -> bool {
-        crate::world_field!(self.fields(), mUserPaused)
+        read_bool_ref(&self.fields().get().mUserPaused)
     }
     pub fn using_carbon(&self) -> bool {
-        crate::world_field!(self.fields(), mUsingCarbon)
+        read_bool_ref(&self.fields().get().mUsingCarbon)
     }
     pub fn teams_locked(&self) -> bool {
-        crate::world_field!(self.fields(), mTeamsLocked)
+        read_bool_ref(&self.fields().get().mTeamsLocked)
     }
     /// `mClearing`
     pub fn clearing(&self) -> bool {
-        crate::world_field!(self.fields(), mClearing)
+        read_bool_ref(&self.fields().get().mClearing)
     }
     /// `gPhysics`'s saved block (`EeUnitsPhysicsSaved`, a base of `EEPhysics`; None before the physics exists)
     pub fn physics(&self) -> Option<Record<'t, EeUnitsPhysicsSaved>> {
@@ -1328,17 +1285,11 @@ impl<'t> WorldView<'t> {
     }
     /// `gPhysics->mGameTime` (0 before the physics exists)
     pub fn game_time(&self) -> i64 {
-        self.physics().map_or(0, |p| {
-            let v: i32 = crate::world_field!(p, mGameTime);
-            v as i64
-        })
+        self.physics().map_or(0, |p| p.get().mGameTime as i64)
     }
     /// `gPhysics->mTickTimeMs` (0 before the physics exists)
     pub fn tick_ms(&self) -> i64 {
-        self.physics().map_or(0, |p| {
-            let v: i32 = crate::world_field!(p, mTickTimeMs);
-            v as i64
-        })
+        self.physics().map_or(0, |p| p.get().mTickTimeMs as i64)
     }
     /// The world (`&gWorld`, registered with the layout).
     pub fn global(token: &'t WorldRead) -> Option<Self> {
@@ -1347,8 +1298,7 @@ impl<'t> WorldView<'t> {
     }
     /// `mMap`
     pub fn map(&self) -> Option<MapView<'t>> {
-        let map = crate::world_field!(self.rts(), mMap) as usize;
-        MapView::at(map)
+        MapView::at(self.rts().get().mMap as usize)
     }
 }
 
@@ -1366,8 +1316,7 @@ pub fn world_options(lobby: bool) -> EeAppOptionsFields {
     let t = unsafe { WorldRead::begin() };
     WorldView::global(&t).map_or_else(EeAppOptionsFields::default, |w| {
         let r = if lobby { w.lobby_options() } else { w.game_options() };
-        // SAFETY: the live world's options record (plain members)
-        unsafe { *r.ptr() }
+        *r.get()
     })
 }
 
@@ -1503,7 +1452,6 @@ impl<'t> TileView<'t> {
     }
     /// The units on the tile, in H5 prepend order (a 0 entry yields `None`).
     pub fn units(&self) -> impl Iterator<Item = Option<UnitView<'t>>> + 't {
-        let l = layout();
         self.tile.units().iter().copied().map(move |unit| {
             let unit = unit as usize;
             if unit == 0 {
@@ -1515,8 +1463,7 @@ impl<'t> TileView<'t> {
             }) {
                 return Some(UnitView { object: unit, unit_id: Some(id), kind, _t: PhantomData });
             }
-            // SAFETY: a live tile references its unit
-            let kind: u8 = unsafe { member(unit, l.unit_object_kind()) };
+            let kind = unit_kind_at(unit);
             Some(UnitView { object: unit, unit_id: None, kind, _t: PhantomData })
         })
     }

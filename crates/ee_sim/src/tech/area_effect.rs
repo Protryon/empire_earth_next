@@ -86,8 +86,34 @@ const _: () = assert!(std::mem::size_of::<EeAreaEffectData>() == 188);
 
 impl Default for EeAreaEffectData {
     fn default() -> Self {
-        // SAFETY: plain numbers, flags and bytes: all zero is the record `EEAEManager::Load` zeroes first
-        unsafe { std::mem::zeroed() }
+        Self {
+            mName: [0; 104],
+            mID: 0,
+            mKind: 0,
+            mShape: 0,
+            mGraphicEffect: 0,
+            mUnitSet: 0,
+            mMode: 0,
+            mGraphicEffect18: 0,
+            mMedia: 0,
+            mMaxLevel: 0,
+            mLevel: 0,
+            mUnusedValue1: 0,
+            mUnusedValue2: 0,
+            mUnusedValue3: 0,
+            mRadius: 0.0,
+            mRed: 0.0,
+            mGreen: 0.0,
+            mBlue: 0.0,
+            mAlpha: 0.0,
+            mUnusedFloat: 0.0,
+            mUnusedFlag1: false,
+            mUnusedFlag2: false,
+            mUnusedFlag3: false,
+            mUnusedFlag4: false,
+            mUnusedFlag5: false,
+            mPad: [0; 3],
+        }
     }
 }
 

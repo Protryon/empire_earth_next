@@ -12,7 +12,6 @@ use std::ffi::c_void;
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_sim::world::{UnitView, WorldRead};
-use ee_sim::world_field;
 
 use crate::gfx::effect_manager::EeGfxEffectEntry;
 use crate::gfx::effect_obj::{self as obj, world, EffectPtr};
@@ -89,28 +88,24 @@ fn read(unit: u64) -> Reads {
             None => UnitView::of(&t, unit),
         }
         .expect("an entry's unit");
-        let class = u.class().expect("a unit's class").fields();
-        let over_walls: bool = u.stats().is_some_and(|s| world_field!(s.fields(), mCanFireOverWalls));
+        let class = &u.class().expect("a unit's class").unit_class().fields;
+        let over_walls = u.stats().is_some_and(|s| s.upgrade().fields.mCanFireOverWalls);
         let complex = u.complex_unit().map(|c| {
-            let weapon: u32 = world_field!(c.complex(), mWeaponTagPoint);
-            let velocity: f32 = world_field!(c.complex(), mVelocity);
+            let cf = c.complex_fields();
             ComplexReads {
                 physical: effect_reads::physical(&c),
                 animation: effect_reads::animation(&c),
-                weapon_tag_point: weapon,
-                moving: velocity != 0.0,
-                firing_high: world_field!(c.complex(), mIsFiringHigh),
+                weapon_tag_point: cf.mWeaponTagPoint,
+                moving: cf.mVelocity != 0.0,
+                firing_high: cf.mIsFiringHigh,
             }
         });
         Reads {
             tile: u.tile_xy(),
-            class_scale: world_field!(class, mScale),
-            tile_size: world_field!(class, mTileSize),
-            unit_type: {
-                let v: u32 = world_field!(class, mUnitType);
-                v as u64
-            },
-            shoots_high: world_field!(class, mShootsHigh),
+            class_scale: class.mScale,
+            tile_size: class.mTileSize,
+            unit_type: class.mUnitType as u64,
+            shoots_high: class.mShootsHigh,
             over_walls,
             color: u.player().map_or([0.0; 3], |p| p.color()),
             complex,
