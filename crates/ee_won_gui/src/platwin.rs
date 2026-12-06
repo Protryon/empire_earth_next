@@ -275,7 +275,7 @@ fn ask(w: W, op: Op) -> bool {
 fn wm(w: W, call: EeWonPlatWmCall, a: isize, b: isize) -> isize {
     // a game window's manager is called directly (R6 WON GUI round 37)
     if let Some(m) = crate::gamewin::plat_manager_of(w.me as isize) {
-        return if m.is_null() { 0 } else { crate::platwm::plat_wm_call(m, call, a, b) };
+        return m.map_or(0, |m| m.call(call, a, b));
     }
     host(w, Op::Wm, call as isize, a, b, 0)
 }

@@ -358,7 +358,7 @@ pub mod entry {
     use super::*;
     use core::ffi::c_int;
     use ee_base::plat_sys::thread::imp as plat;
-    use ee_won_gui::platwm::{self as wm, EeWonPlatWm};
+    use ee_won_gui::platwm::{self as wm, PlatWmRef};
     use ee_won_lobby::eeglue::EeWonEeGlueCall as GL;
 
     /// `gEELobbyCriticalSection` (the platform's recursive mutex, made at its first use).
@@ -392,28 +392,24 @@ pub mod entry {
         unsafe { (*width.0, *height.0) = (1024, 768) };
     }
     /// The lobby root window's platform manager (none before the root is made or after it is gone).
-    fn root() -> Option<*const EeWonPlatWm> {
-        let p = ROOT_PLAT.load(Ordering::Acquire);
-        (p != 0).then_some(p as *const EeWonPlatWm)
+    fn root() -> Option<PlatWmRef> {
+        ROOT_PLAT.lock().ok().and_then(|g| g.clone())
     }
     /// `EELobbySetPresentation`: RenderLobby's pixel scale (the caller holds the lobby lock).
     pub fn lobby_set_presentation(scale: f32, left: f32, top: f32, width: f32, height: f32) {
         let Some(m) = root().filter(|_| lobby_shown()) else { return };
-        // SAFETY: the live root's manager (the lock held)
-        unsafe {
-            wm::ee_won_plat_wm_present(m, left, top, width, height);
-            wm::ee_won_plat_wm_set_scale(m, scale);
-        }
+        m.set_present(left, top, width, height);
+        m.set_scale(scale);
     }
     /// `EELobbyLockFrame`: the lobby's composited frame (false while it is not shown or has none yet).
     #[allow(clippy::not_unsafe_ptr_arg_deref)] // the renderer's frame (graphics.rs's shim)
     pub fn lobby_lock_frame(f: *mut crate::rts::graphics::EeRtsLobbyFrame) -> bool {
         let Some(m) = root().filter(|_| lobby_shown()) else { return false };
-        // SAFETY: the live root's manager (the lock held); the caller's frame
+        // SAFETY: the caller's frame
         unsafe {
             let f = &mut *f;
             ee_won_gui::platloop::ee_won_plat_wm_lock_frame_out(
-                m,
+                &m,
                 &mut f.pixels,
                 &mut f.width,
                 &mut f.height,
@@ -427,8 +423,7 @@ pub mod entry {
     /// `EELobbyUnlockFrame`.
     pub fn lobby_unlock_frame() {
         if let Some(m) = root() {
-            // SAFETY: the live root's manager
-            unsafe { wm::ee_won_plat_wm(m, wm::EeWonPlatWmCall::UnlockFrame, 0, 0) };
+            m.call(wm::EeWonPlatWmCall::UnlockFrame, 0, 0);
         }
     }
     /// `EESetQuitFlag()`.
@@ -452,7 +447,7 @@ pub mod entry {
 /// The lobby root window's platform manager (`gEELobbyRootWindow->mRust`, which the C++ `RootNew` answers;
 /// cleared before `RootClear` lets the root go).
 #[cfg(not(test))]
-static ROOT_PLAT: AtomicUsize = AtomicUsize::new(0);
+static ROOT_PLAT: std::sync::Mutex<Option<ee_won_gui::platwm::PlatWmRef>> = std::sync::Mutex::new(None);
 /// `gEELobbyRootWindow`: the lobby's root window manager (a Rust-made WindowManager, one reference held).
 #[cfg(not(test))]
 static ROOT: AtomicUsize = AtomicUsize::new(0);
@@ -1338,11 +1333,15 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             // SAFETY: the new manager, held until RootClear
             unsafe { ee_won_net::rc::add(m as *mut c_void) };
             ROOT.store(m as usize, Ordering::Release);
-            ROOT_PLAT.store(ee_won_gui::gamewin::made::plat(m) as usize, Ordering::Release);
+            if let Ok(mut g) = ROOT_PLAT.lock() {
+                *g = ee_won_gui::gamewin::made::plat(m);
+            }
             0
         }
         Op::RootClear => {
-            ROOT_PLAT.store(0, Ordering::Release);
+            if let Ok(mut g) = ROOT_PLAT.lock() {
+                *g = None;
+            }
             let m = ROOT.swap(0, Ordering::AcqRel);
             if m != 0 {
                 // SAFETY: RootNew's reference
@@ -1364,11 +1363,9 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         // `GetLobbyWindow()`: the default window manager
         Op::LobbyWindow => ee_won_gui::gamewin::ee_won_wm_default() as isize,
         Op::RootSetSurfaceSize => {
-            let m = ROOT_PLAT.load(Ordering::Acquire) as *const ee_won_gui::platwm::EeWonPlatWm;
-            // SAFETY: the live root's manager (made before this op)
-            unsafe {
-                ee_won_gui::platwm::ee_won_plat_wm(m, ee_won_gui::platwm::EeWonPlatWmCall::SetSurfaceSize, 1024, 768)
-            };
+            if let Some(m) = ROOT_PLAT.lock().ok().and_then(|g| g.clone()) {
+                m.call(ee_won_gui::platwm::EeWonPlatWmCall::SetSurfaceSize, 1024, 768);
+            }
             0
         }
         Op::SetNetworkAdapter => {
