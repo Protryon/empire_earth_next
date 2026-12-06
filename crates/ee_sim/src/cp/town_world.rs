@@ -77,7 +77,7 @@ pub(crate) mod game {
     /// Unit `unit`'s `GetTechTreeNode()`'s `mData->mKind` (its owner's tree's node of its class's technology; -1: no
     /// node).
     fn node_kind(unit: u64) -> i64 {
-        let Some(id) = crate::world::unit::with_units(|units| units.id_of_handle(unit)) else { return -1 };
+        let Some(id) = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(unit)) else { return -1 };
         let Some((player, technology)) = with_world(|t| {
             let u = UnitView::of_id(t, id)?;
             Some((u.player().map_or(0, |p| p.handle()), u.class().map_or(0, |c| c.technology())))
@@ -99,8 +99,8 @@ pub(crate) mod game {
 
     /// Unit `unit`'s `FindAreaTile(true, 1)` (the virtual: EEComplexUnit's for a complex unit, else EEUnit's).
     fn area_tile(unit: u64) -> (i32, i32) {
-        let complex = crate::world::unit::with_units(|units| {
-            units
+        let complex = crate::world::game_hooks::with_world(|w| {
+            w.units()
                 .get_by_handle(unit)
                 .is_some_and(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
         });
@@ -123,7 +123,7 @@ pub(crate) mod game {
 
     /// Unit `unit`'s owner has a human player (`mPlayer->mHumanPlayer != NULL`).
     fn human_owner(unit: u64) -> bool {
-        let Some(id) = crate::world::unit::with_units(|units| units.id_of_handle(unit)) else { return false };
+        let Some(id) = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(unit)) else { return false };
         with_world(|t| {
             UnitView::of_id(t, id).and_then(|u| u.player()).is_some_and(|p| !p.player().objects.mHumanPlayer.is_null())
         })
@@ -138,7 +138,7 @@ pub(crate) mod game {
             town::EE_CP_TOWN_UNIT => {
                 let kind = node_kind(a);
                 let (x, y) = area_tile(a);
-                let id = crate::world::unit::with_units(|units| units.id_of_handle(a))?;
+                let id = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(a))?;
                 let (influence, is_wall, unit_type, player) = with_world(|t| {
                     let u = UnitView::of_id(t, id)?;
                     let c = u.class()?;
@@ -215,7 +215,7 @@ pub(crate) mod game {
 
     /// `IsTownUnit`: a town's building (`town_unit_kind`) whose area tile is on the map and on a land continent.
     fn is_town_unit(unit: u64) -> bool {
-        let Some(id) = crate::world::unit::with_units(|units| units.id_of_handle(unit)) else { return false };
+        let Some(id) = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(unit)) else { return false };
         let facts = with_world(|t| {
             UnitView::of_id(t, id).and_then(|u| {
                 let c = u.class()?;

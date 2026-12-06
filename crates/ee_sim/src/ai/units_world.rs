@@ -181,9 +181,11 @@ fn enemy_near_all(me: *mut c_void, x: i32, y: i32) -> i32 {
     }
     // SAFETY: the map's live regions
     let units = unsafe { &*units_table }.collect(left as i32, top as i32, right as i32, bottom as i32);
+    let unit_ids: Vec<crate::ids::UnitId> = crate::world::game_hooks::with_world(|world| {
+        units.iter().filter_map(|&u| world.units().id_of_handle(u as u64)).collect()
+    });
     let mut n: i32 = 0;
-    for &u in &units {
-        let Some(uid) = crate::world::unit::with_units(|units| units.id_of_handle(u as u64)) else { continue };
+    for uid in unit_ids {
         let Some(v) = UnitView::of_id(&t, uid) else { continue };
         let theirs = v.player().is_none_or(|q| q.handle() != me as u64);
         let attack: f32 = v.stats().map_or(0.0, |s| s.upgrade().fields.mAttack);

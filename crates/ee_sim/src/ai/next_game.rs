@@ -493,7 +493,7 @@ impl<'t> G<'t> {
         Some(G { t, world, me, me_ptr })
     }
     fn unit(&self, handle: u64) -> Option<UnitView<'t>> {
-        let id = crate::world::unit::with_units(|units| units.id_of_handle(handle))?;
+        let id = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(handle))?;
         UnitView::of_id(self.t, id)
     }
     fn by_id(&self, id: i32) -> Option<UnitView<'t>> {

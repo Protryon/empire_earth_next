@@ -137,7 +137,7 @@ pub(super) fn tiles_out(t: &mut EeAiUnitsTiles, tiles: Vec<(i32, i32)>) -> i64 {
 /// base, the terrain it crosses, the garrison, the stance.
 unsafe fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
     f.reset();
-    let Some(uid) = crate::world::unit::with_units(|units| units.id_of_handle(unit)) else { return };
+    let Some(uid) = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(unit)) else { return };
     let t = unsafe { WorldRead::begin() };
     let Some(u) = UnitView::of_id(&t, uid) else { return };
     let g = u.goal_handle();
@@ -174,7 +174,8 @@ unsafe fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
             }
             Some(k::GOAL_BUILD_REPAIR) => {
                 let target = call(crate::units::rust_goal::EE_UNITS_GOAL_BUILD_FIELDS).0 as u64;
-                let unbuilt = crate::world::unit::with_units(|units| {
+                let unbuilt = crate::world::game_hooks::with_world(|w| {
+                    let units = w.units();
                     let c = units.get_by_handle(target).map_or(0, |v| v.unit.mComplexUnit as usize as u64);
                     (c != 0).then(|| units.get_by_handle(c)).flatten().is_some_and(|cu| !cu.complex.mIsBuilt)
                 });
@@ -187,14 +188,14 @@ unsafe fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
             Some(k::GOAL_ATTACK_UNIT) => crate::combat::goal_attack::attack_of(g).target,
             _ => 0,
         };
-        if let Some(id) = crate::world::unit::with_units(|units| {
-            units.get_by_handle(target).filter(|v| v.rts.mIsValid).map(|v| v.rts.mUnitID as i32)
+        if let Some(id) = crate::world::game_hooks::with_world(|w| {
+            w.units().get_by_handle(target).filter(|v| v.rts.mIsValid).map(|v| v.rts.mUnitID as i32)
         }) {
             f.target = id;
         }
     }
-    if let Some(id) = crate::world::unit::with_units(|units| {
-        units.get_by_handle(u.home_base_handle()).filter(|v| v.rts.mIsValid).map(|v| v.rts.mUnitID as i32)
+    if let Some(id) = crate::world::game_hooks::with_world(|w| {
+        w.units().get_by_handle(u.home_base_handle()).filter(|v| v.rts.mIsValid).map(|v| v.rts.mUnitID as i32)
     }) {
         f.home_base = id;
     }
@@ -443,9 +444,11 @@ unsafe fn wall_blocked(me: *mut c_void, t: &EeAiUnitsTiles) -> bool {
     all.dedup();
     let mut units = Vec::new();
     crate::units::uu_ffi::units_on(&all, &mut units);
+    let unit_ids: Vec<crate::ids::UnitId> = crate::world::game_hooks::with_world(|world| {
+        units.iter().filter_map(|&u| world.units().id_of_handle(u)).collect()
+    });
     let w = unsafe { WorldRead::begin() };
-    for &u in &units {
-        let Some(uid) = crate::world::unit::with_units(|units| units.id_of_handle(u)) else { continue };
+    for uid in unit_ids {
         let Some(v) = UnitView::of_id(&w, uid) else { continue };
         let Some(class) = v.class() else { continue };
         if !class.land_building() {
@@ -476,7 +479,7 @@ fn gate_side(me: *mut c_void, x: i32, y: i32) -> i64 {
     let wall =
         units.iter().copied().find(|&u| cpp(EE_AI_UNITS_HOST_GATE_WALL, me, u as i64, 0, 0, std::ptr::null_mut()) != 0);
     let Some(wall) = wall else { return 0 };
-    let Some(uid) = crate::world::unit::with_units(|units| units.id_of_handle(wall)) else { return 0 };
+    let Some(uid) = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(wall)) else { return 0 };
     let w = unsafe { WorldRead::begin() };
     let wall_type = UnitView::of_id(&w, uid).and_then(|v| v.class()).map_or(0, |c| c.unit_type()) as i64;
     drop(w);

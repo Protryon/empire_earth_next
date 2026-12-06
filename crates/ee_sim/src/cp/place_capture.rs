@@ -170,8 +170,9 @@ pub fn scope_end(scope: Option<EeCpPlaceScope>, events: bool) {
 impl EeCpPlaceScope {
     /// A unit's id (`unit` its `RTSUnit*`; 0: none, recorded as 0xfffffffe).
     pub fn record_unit(&mut self, unit: u64) {
-        let id =
-            crate::world::unit::with_units(|units| units.get_by_handle(unit).map_or(0xffff_fffe, |u| u.rts.mUnitID));
+        let id = crate::world::game_hooks::with_world(|w| {
+            w.units().get_by_handle(unit).map_or(0xffff_fffe, |u| u.rts.mUnitID)
+        });
         self.word(id);
     }
 

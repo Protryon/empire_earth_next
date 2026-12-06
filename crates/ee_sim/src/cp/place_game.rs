@@ -740,7 +740,9 @@ impl PlayerHost for Game {
         self.q(EE_CP_PLAYER_UNIT_IS_BUILDING, unit, &[]) != 0
     }
     fn unit_research(&mut self, unit: u64) -> Vec<i32> {
-        let Some(id) = crate::world::unit::with_units(|units| units.id_of_handle(unit)) else { return Vec::new() };
+        let Some(id) = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(unit)) else {
+            return Vec::new();
+        };
         with_world(|t| {
             let Some(u) = crate::world::UnitView::of_id(t, id) else { return Vec::new() };
             let mut out = vec![u.current_research() as i32];
@@ -761,7 +763,9 @@ impl PlayerHost for Game {
         self.q(EE_CP_PLAYER_IS_TRANSPORT, unit, &[]) != 0
     }
     fn cargo(&mut self, unit: u64) -> Vec<u64> {
-        let Some(id) = crate::world::unit::with_units(|units| units.id_of_handle(unit)) else { return Vec::new() };
+        let Some(id) = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(unit)) else {
+            return Vec::new();
+        };
         with_world(|t| {
             crate::world::UnitView::of_id(t, id)
                 .map_or(Vec::new(), |u| (0..u.cargo_len()).map(|i| u.cargo_handle(i)).collect())
