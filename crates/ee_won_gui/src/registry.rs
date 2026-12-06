@@ -67,6 +67,8 @@ pub enum EeWonGuiKind {
     Browser,
     /// rootobj.rs `EeWonRoot`
     Root,
+    /// tabobj.rs `EeWonTabBar`
+    TabBar,
 }
 
 struct Maps {
@@ -155,6 +157,7 @@ registered! {
     crate::multiobj::EeWonMRow => MRow,
     crate::browserobj::EeWonBrowser => Browser,
     crate::rootobj::EeWonRoot => Root,
+    crate::tabobj::EeWonTabBar => TabBar,
 }
 
 /// Records a typed `Arc`-backed `object` as `widget`'s object of `T`'s kind (holds a `Weak` back-reference).

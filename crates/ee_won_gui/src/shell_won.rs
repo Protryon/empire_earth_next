@@ -836,7 +836,8 @@ impl ShellKind for WonTabCtrl {
             // Duplicate: a new tab control on the same skin with the same attributes, transparency and frame
             O::Duplicate => {
                 let n = new_kind(sh, K::WonTabCtrl, self.skin.get(), 0);
-                sh.tab_on(n, Tb::CopyAttributes, sh.obj_of::<EeWonTabCtrl>(me, crate::registry::EeWonGuiKind::Tab), 0);
+                let src_id = crate::registry::lookup_arc::<EeWonTabCtrl>(me).map_or(0, |t| t.id());
+                sh.tab_on(n, Tb::CopyAttributes, src_id, 0);
                 sh.shell_on(n, O::SetTransparent, self.transparent.get() as isize, 0);
                 let f = self.frame.get();
                 sh.shell_on(n, O::SetFrame, &f as *const EeWonFrameIn as isize, 0);

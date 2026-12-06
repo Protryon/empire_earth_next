@@ -225,9 +225,7 @@ use crate::multiobj::{
 use crate::paneobj::{EeWonPaneCall as Pane, EeWonScrollPane};
 use crate::scrollerobj::{EeWonScroller, EeWonScrollerCall as Scr};
 use crate::splitobj::{EeWonSplitCall as Split, EeWonSplitter};
-use crate::tabobj::{
-    ee_won_tabbar_call, tab_call, EeWonTabBar, EeWonTabBarCall as TabBar, EeWonTabCall as Tab, EeWonTabCtrl,
-};
+use crate::tabobj::{EeWonTabBar, EeWonTabBarCall as TabBar, EeWonTabCall as Tab, EeWonTabCtrl};
 use crate::textobj::{ee_won_text_call, EeWonText, EeWonTextCall as Text};
 use crate::treeobj::{ee_won_tree_call, EeWonTree, EeWonTreeCall as Tree};
 use crate::wonbtnobj::{EeWonWbCall as Wb, EeWonWonButton};
@@ -320,11 +318,11 @@ comp_layer_safe!(mhead_layer, EeWonMHead, |o, v, a, b, c| mhead_call(o, v, a, b,
     MouseUp => Head::MouseUp, MouseMove => Head::MouseMove, MouseDrag => Head::MouseDrag,
     HandleEvent => Head::HandleEvent,
 });
-comp_layer_safe!(tab_layer, EeWonTabCtrl, |o, v, a, b, c| tab_call(o, v, a, b), {
+comp_layer_arc!(tab_layer, EeWonTabCtrl, |o: &EeWonTabCtrl, v, a, b, _c| o.call(v, a, b), {
     SizeChanged => Tab::SizeChanged, DesiredSize => Tab::DesiredSize, KeyDown => Tab::KeyDown,
     AddedToParent => Tab::AddedToParent, HandleEvent => Tab::HandleComponentEvent, TabFocus => Tab::TabFocus,
 });
-comp_layer_safe!(tabbar_layer, EeWonTabBar, |o, v, a, b, c| ee_won_tabbar_call(o, v, a), {
+comp_layer_arc!(tabbar_layer, EeWonTabBar, |o: &EeWonTabBar, v, a, _b, _c| o.call(v, a), {
     HandleEvent => TabBar::HandleComponentEvent,
 });
 
@@ -338,7 +336,6 @@ pub(crate) fn layer_of(kind: crate::registry::EeWonGuiKind) -> EeWonLayerFn {
         G::Tree => tree_layer,
         G::Text => text_layer,
         G::MHead => mhead_layer,
-        G::Tab => tab_layer,
         _ => return None,
     })
 }

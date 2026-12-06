@@ -552,8 +552,8 @@ fn find(config: isize, name: &std::ffi::CStr, line: i32, fits: impl Fn(*mut c_vo
 
 /// The tab control's call (`WONTabCall`).
 fn tab(root: &GameRoot, call: ee_won_gui::tabobj::EeWonTabCall, a: isize, b: isize) -> isize {
-    let t = ee_won_gui::registry::find(root.tab_ctrl.get(), ee_won_gui::registry::EeWonGuiKind::Tab);
-    ee_won_gui::tabobj::ee_won_tab_call(t.cast(), call, a, b)
+    ee_won_gui::registry::lookup_arc::<ee_won_gui::tabobj::EeWonTabCtrl>(root.tab_ctrl.get())
+        .map_or(0, |t| t.call(call, a, b))
 }
 
 /// A browser tab's `ResetBrowser()`.

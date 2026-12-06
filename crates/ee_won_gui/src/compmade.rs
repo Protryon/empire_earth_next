@@ -485,9 +485,8 @@ pub(crate) fn new_tab_bar(ctrl: isize) -> isize {
     let c = make(EeWonMadeClass::TabBar);
     container(c);
     let ct = crate::compmem::get(c).ct as *const crate::ctobj::EeWonContainer;
-    let bar = crate::tabobj::ee_won_tabbar_new(c as *mut c_void, None, ct, ctrl as *const crate::tabobj::EeWonTabCtrl);
-    // SAFETY: the new component's tail
-    unsafe { (*(c as *mut Made)).tail[0] = bar as isize };
+    let bar = crate::tabobj::TabBarRef::new(c as *mut c_void, None, ct, ctrl);
+    attach_widget(c, bar.into_arc());
     c
 }
 
@@ -531,7 +530,7 @@ fn new_combo_box() -> isize {
     attach_widget(c, b.into_arc());
     c
 }
-/// A made ComboBox's Rust combo box (after its four parts) and a made TabCtrl's Rust control (after its layout point).
+/// A made ComboBox's four parts precede this index; TabCtrl's shell follows its layout slot.
 const COMBO_RUST: usize = 4;
 const TAB_RUST: usize = 1;
 
@@ -540,11 +539,10 @@ fn new_tab_ctrl() -> isize {
     let c = make(EeWonMadeClass::TabCtrl);
     container(c);
     let ct = crate::compmem::get(c).ct as *const crate::ctobj::EeWonContainer;
-    // SAFETY: the new component, its container and its `mTab` slot
-    unsafe {
-        let slot = std::ptr::addr_of_mut!((*(c as *mut Made)).tail[TAB_RUST]) as *mut *mut crate::tabobj::EeWonTabCtrl;
-        crate::tabobj::ee_won_tab_make(c as *mut c_void, None, ct, slot)
-    };
+    let tab = crate::tabobj::TabCtrlRef::new(c as *mut c_void, None, ct);
+    let arc = tab.into_arc();
+    attach_widget(c, arc.clone());
+    arc.make_parts();
     c
 }
 
@@ -1597,13 +1595,12 @@ pub(crate) unsafe fn set_background(dst: *mut isize, src: isize) {
     }
 }
 
-/// A Rust-made tab bar's Rust bar (`TabBar::mBar`), NULL for any other component.
+/// A Rust-made tab bar's Rust bar id, 0 for any other component.
 pub(crate) fn tab_bar_of(c: isize) -> isize {
     if class_of(c) != EeWonMadeClass::TabBar {
         return 0;
     }
-    // SAFETY: a live Rust-made tab bar
-    unsafe { (*(c as *const Made)).tail[0] }
+    crate::registry::lookup_arc::<crate::tabobj::EeWonTabBar>(c).map_or(0, |b| b.id())
 }
 
 /// A Rust-made component freed at its last reference: its class's destructors, most derived first (the Rust
@@ -1687,7 +1684,12 @@ pub(crate) unsafe fn free(p: *mut c_void) {
                 o.unlink_and_destroy();
             }
         }
-        M::TabBar => crate::tabobj::ee_won_tabbar_free(m.tail[0] as *mut crate::tabobj::EeWonTabBar),
+        M::TabBar => {
+            if let Some(o) = detach_widget::<crate::tabobj::EeWonTabBar>(p as isize) {
+                crate::registry::unregister_widget(p as usize, &o);
+                o.destroy();
+            }
+        }
         // ~ComboBox: its Rust combo box, then its parts given back
         M::ComboBox => {
             if let Some(o) = detach_widget::<crate::comboobj::EeWonComboBox>(p as isize) {
@@ -1702,7 +1704,10 @@ pub(crate) unsafe fn free(p: *mut c_void) {
         }
         // ~TabCtrl: its Rust control (the arrows given back), then its layout point
         M::TabCtrl => {
-            crate::tabobj::ee_won_tab_free(m.tail[TAB_RUST] as *mut crate::tabobj::EeWonTabCtrl);
+            if let Some(o) = detach_widget::<crate::tabobj::EeWonTabCtrl>(p as isize) {
+                crate::registry::unregister_widget(p as usize, &o);
+                o.destroy();
+            }
             if m.tail[0] != 0 {
                 crate::gamewin::rf(std::mem::take(&mut m.tail[0]), false);
             }

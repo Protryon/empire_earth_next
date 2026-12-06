@@ -796,7 +796,7 @@ impl Sh {
         self.call_on_arc::<crate::dialogobj::EeWonDialog>(p, k, a, b)
     }
     pub fn tab_on(&self, p: isize, k: crate::tabobj::EeWonTabCall, a: isize, b: isize) -> isize {
-        self.call_on_h::<crate::tabobj::EeWonTabCtrl>(p, k, a, b)
+        self.call_on_arc::<crate::tabobj::EeWonTabCtrl>(p, k, a, b)
     }
     /// Another shell's own method (`WONShell::Op(p, op, a, b)`).
     pub fn shell_on(&self, p: isize, op: EeWonShellOp, a: isize, b: isize) -> isize {
