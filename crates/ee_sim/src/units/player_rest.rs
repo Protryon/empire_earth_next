@@ -1002,16 +1002,13 @@ pub mod game {
             unit(u, |v| if which == CLOAKABLE { v.cloakable() } else { v.cloaked() }, false)
         }
         fn set_flag(&mut self, u: u64, which: u32, value: bool) {
-            let record = (u as usize + crate::world::heads::COMPLEX_UNIT_FIELDS)
-                as *mut crate::world::unit_fields::EeUnitsComplexUnitFields;
-            // SAFETY: a live complex unit's record (the C++ passes one; no reference kept)
-            unsafe {
+            crate::units::rec::with_unit_mut(u, |unit| {
                 if which == CLOAKABLE {
-                    (*record).mIsCloakable = value;
+                    unit.complex.mIsCloakable = value;
                 } else {
-                    (*record).mIsCloaked = value;
+                    unit.complex.mIsCloaked = value;
                 }
-            }
+            });
         }
         fn next_part(&mut self, u: u64) -> u64 {
             unit(u, |v| v.next_part_handle(), 0)

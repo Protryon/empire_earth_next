@@ -165,8 +165,7 @@ pub(crate) fn resolve(id: u32) -> u64 {
 /// Called on the simulation's thread with the world held; the spec's object (a route) is live.
 #[cfg(not(test))]
 pub unsafe fn new_goal(spec: &EeGoalSpec) -> *mut c_void {
-    let planned = crate::world::game_hooks::with_world(|w| {
-        let units = w.units();
+    let planned = crate::units::rec::with_units(|units| {
         let complex_of = |u: u64| units.get_by_handle(u).map_or(0, |unit| unit.unit.mComplexUnit as u64);
         let player_of = |u: u64| units.get_by_handle(u).map_or(0, |unit| unit.rts.mPlayer as u64);
         plan(spec, &resolve, &complex_of, &player_of)
@@ -203,9 +202,7 @@ pub unsafe fn clone(goal: u64) -> u64 {
 #[cfg(not(test))]
 pub unsafe fn set_transport(goal: u64, unit: u32) {
     let handle = resolve(unit);
-    let complex = crate::world::game_hooks::with_world(|w| {
-        w.units().get_by_handle(handle).map_or(0, |u| u.unit.mComplexUnit as u64)
-    });
+    let complex = crate::units::rec::with_unit(handle, |u| u.unit.mComplexUnit as u64).unwrap_or(0);
     // SAFETY: the caller's contract
     unsafe {
         crate::units::goal_obj::call(

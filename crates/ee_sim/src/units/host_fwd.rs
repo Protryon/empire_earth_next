@@ -20,7 +20,7 @@ use crate::units::cu_small::*;
 use crate::units::cu_world::*;
 use crate::units::eu_body::*;
 use crate::units::eu_more::*;
-use crate::world::heads::{COMPLEX_UNIT_FIELDS, RTS_UNIT_FIELDS, UNIT_FIELDS};
+use crate::units::rec::{with_unit, with_unit_mut};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 /// The mesh questions' codes (ee_game gamecpp unit_map.rs `EE_UNITS_MAP_Q_*`)
@@ -244,15 +244,15 @@ pub(crate) fn at<T>(object: u64, offset: usize) -> *mut T {
 }
 
 pub(crate) fn rts(unit: u64) -> *mut EeUnitsRtsUnitFields {
-    at(unit, RTS_UNIT_FIELDS)
+    with_unit_mut(unit, |u| std::ptr::addr_of_mut!(u.rts)).unwrap_or(null_mut())
 }
 
 pub(crate) fn uf(unit: u64) -> *mut EeUnitsUnitFields {
-    at(unit, UNIT_FIELDS)
+    with_unit_mut(unit, |u| std::ptr::addr_of_mut!(u.unit)).unwrap_or(null_mut())
 }
 
 pub(crate) fn cx(unit: u64) -> *mut EeUnitsComplexUnitFields {
-    at(unit, COMPLEX_UNIT_FIELDS)
+    with_unit_mut(unit, |u| std::ptr::addr_of_mut!(u.complex)).unwrap_or(null_mut())
 }
 
 /// `EEUnitClassOfKind<kind>(class)`: returns `class` if its category has bit `kind`, else 0.
@@ -284,14 +284,6 @@ pub(crate) fn class_at(index: usize) -> u64 {
     // SAFETY: the simulation thread's read of the class table
     let t = unsafe { crate::world::WorldRead::begin() };
     crate::world::view::ClassView::by_index(&t, index).map_or(0, |k| k.handle())
-}
-
-fn with_unit<R>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
-    crate::world::game_hooks::with_world(|w| w.units().get_by_handle(unit).map(f))
-}
-
-fn with_unit_mut<R>(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit) -> R) -> Option<R> {
-    crate::world::game_hooks::with_world_mut(|w| w.units_mut().get_by_handle_mut(unit).map(f))
 }
 
 /// `EEComplexUnit::mPhysicalModel.GetLocation()` as a 4x4 matrix.

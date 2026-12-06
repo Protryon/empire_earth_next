@@ -20,10 +20,9 @@ use crate::units::goal_more::{
 use crate::units::goal_split::*;
 use crate::units::rust_goal::*;
 fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) -> Option<i64> {
-    crate::world::game_hooks::with_world_mut(|w| {
-        let u = w.units_mut().get_by_handle_mut(unit)?;
+    crate::units::rec::with_unit_mut(unit, |u| {
         f(u);
-        Some(0)
+        0
     })
 }
 use crate::world::view::{ClassView, PlayerView, WorldRead, WorldView};

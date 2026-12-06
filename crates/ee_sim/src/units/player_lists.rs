@@ -355,8 +355,7 @@ fn ffi_call(op: i32, value: u64) -> u64 {
             EE_UNITS_LISTS_HOST_PG_DEREFERENCE => game_dereference(value),
             // the unit's `GetUnitID()` (its record's `mUnitID`)
             EE_UNITS_LISTS_HOST_UNIT_ID => {
-                let at = value as usize + crate::world::heads::RTS_UNIT_FIELDS;
-                return (*(at as *const crate::world::unit_fields::EeUnitsRtsUnitFields)).mUnitID as u64;
+                return crate::units::rec::with_unit(value, |u| u.rts.mUnitID as u64).unwrap_or(0);
             }
             EE_UNITS_LISTS_HOST_REFERENCE => crate::units::cu_fwd_view::unit_reference(value),
             EE_UNITS_LISTS_HOST_DEREFERENCE => crate::units::cu_fwd_view::unit_dereference(value),

@@ -49,9 +49,7 @@ impl StatusHost for ClsGame {
         self.0.unit(obj)
     }
     fn stats(&mut self, unit: u64) -> *const EeUnitsUnitClassUpgradeFields {
-        let ptr = crate::world::game_hooks::with_world(|w| {
-            w.units().get_by_handle(unit).map_or(std::ptr::null_mut(), |u| u.unit.mStats)
-        });
+        let ptr = crate::units::rec::with_unit(unit, |u| u.unit.mStats).unwrap_or(std::ptr::null_mut());
         if ptr.is_null() {
             std::ptr::null()
         } else {

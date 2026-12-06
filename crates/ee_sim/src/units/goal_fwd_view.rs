@@ -39,7 +39,7 @@ fn p(h: u64) -> *mut c_void {
 }
 
 fn read_unit<R>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
-    crate::world::game_hooks::with_world(|w| w.units().get_by_handle(unit).map(f))
+    crate::units::rec::with_unit(unit, f)
 }
 
 /// The unit's waypoint list (its member's first word, never null).

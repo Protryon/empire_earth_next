@@ -295,8 +295,7 @@ impl AgHost for AgGame {
     fn num_cargo(&mut self, u: u64) -> u32 {
         use crate::world::unit_arrays::RawArray;
         // `GetComplexUnit()->GetNumCargoUnits()`
-        crate::world::game_hooks::with_world(|w| {
-            let units = w.units();
+        crate::units::rec::with_units(|units| {
             let cx = units.get_by_handle(u)?.unit.mComplexUnit as u64;
             units.get_by_handle(cx).map(|c| c.complex.mCargo.len() as u32)
         })
@@ -592,11 +591,7 @@ fn with_group_fields<R: Default>(g: u64, f: impl FnOnce(&mut EeUnitsActiveGroupF
 
 /// A complex unit's record (`EeUnitsComplexUnitFields`), for one store.
 fn with_complex_fields(u: u64, f: impl FnOnce(&mut EeUnitsComplexUnitFields)) {
-    crate::world::game_hooks::with_world_mut(|w| {
-        if let Some(unit) = w.units_mut().get_by_handle_mut(u) {
-            f(&mut unit.complex);
-        }
-    });
+    crate::units::rec::with_unit_mut(u, |unit| f(&mut unit.complex));
 }
 
 /// `kGoalGather`
