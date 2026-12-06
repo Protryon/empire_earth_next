@@ -283,18 +283,18 @@ fn scope_end(saved: *const c_char) {
     super::trace_line::scope_end(saved);
 }
 
-fn with_world<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
+fn world_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
     // SAFETY: simulation thread world read
     let t = unsafe { WorldRead::begin() };
     f(&t)
 }
 
 fn with_g<R>(me: *mut c_void, f: impl FnOnce(&G<'_>) -> R) -> Option<R> {
-    with_world(|t| G::new(t, me).map(|g| f(&g)))
+    world_read(|t| G::new(t, me).map(|g| f(&g)))
 }
 
 fn with_state_g<R>(me: *mut c_void, f: impl FnOnce(&G<'_>, &NextState) -> R) -> Option<R> {
-    with_world(|t| {
+    world_read(|t| {
         // SAFETY: live computer player state on simulation thread
         let s = unsafe { &*state_of(me) };
         G::new(t, me).map(|g| f(&g, s))
@@ -302,7 +302,7 @@ fn with_state_g<R>(me: *mut c_void, f: impl FnOnce(&G<'_>, &NextState) -> R) -> 
 }
 
 fn player_id(me: *mut c_void) -> u32 {
-    with_world(|t| {
+    world_read(|t| {
         // SAFETY: the host's live computer player (its EEPlayer base at 0)
         unsafe { PlayerView::of(t, me as u64) }.map_or(0, |p| p.id())
     })

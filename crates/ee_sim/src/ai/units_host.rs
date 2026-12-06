@@ -141,27 +141,29 @@ unsafe fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
     let t = unsafe { WorldRead::begin() };
     let Some(u) = UnitView::of_id(&t, uid) else { return };
     let g = u.goal_handle();
+    let call = |op: i32| {
+        let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
+        // SAFETY: the unit's live goal (the C++ inline Call)
+        let r = unsafe {
+            crate::units::goal_obj::ee_units_goal_call(
+                op,
+                g as usize as *const crate::units::goal_obj::EeUnitsGoalBase,
+                0,
+                0,
+                &mut io,
+            )
+        };
+        (r, io)
+    };
+    let mut target = 0u64;
+    let mut check_stalled = false;
     if g != 0 {
         f.has_goal = true;
         let mut place = [0.0f32; 3];
         cpp(EE_AI_UNITS_HOST_GOAL_LOCATION, me, g as i64, 0, 0, place.as_mut_ptr().cast());
         f.tx = ee_base::math::um::floor(place[0]) as i32;
         f.ty = ee_base::math::um::floor(place[1]) as i32;
-        let call = |op: i32| {
-            let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
-            // SAFETY: the unit's live goal (the C++ inline Call)
-            let r = unsafe {
-                crate::units::goal_obj::ee_units_goal_call(
-                    op,
-                    g as usize as *const crate::units::goal_obj::EeUnitsGoalBase,
-                    0,
-                    0,
-                    &mut io,
-                )
-            };
-            (r, io)
-        };
-        let target = match u.goal().map(|k| k.0) {
+        target = match u.goal().map(|k| k.0) {
             Some(k::GOAL_GATHER) => {
                 let target = call(crate::units::rust_goal::EE_UNITS_GOAL_GATHER_FIELDS).0 as u64;
                 let r = u.resource_type() as i32 - 2;
@@ -174,29 +176,33 @@ unsafe fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
             }
             Some(k::GOAL_BUILD_REPAIR) => {
                 let target = call(crate::units::rust_goal::EE_UNITS_GOAL_BUILD_FIELDS).0 as u64;
-                let unbuilt = crate::world::game_hooks::with_world(|w| {
-                    let units = w.units();
-                    let c = units.get_by_handle(target).map_or(0, |v| v.unit.mComplexUnit as usize as u64);
-                    (c != 0).then(|| units.get_by_handle(c)).flatten().is_some_and(|cu| !cu.complex.mIsBuilt)
-                });
-                f.stalled = u.command_type() == k::ACTION_WAIT_FOR_SITE
-                    && target != 0
-                    && unbuilt
-                    && call(crate::units::rust_goal::EE_UNITS_GOAL_BUILD_SITE_TAKEN).0 != 0;
+                check_stalled = u.command_type() == k::ACTION_WAIT_FOR_SITE && target != 0;
                 target
             }
             Some(k::GOAL_ATTACK_UNIT) => crate::combat::goal_attack::attack_of(g).target,
             _ => 0,
         };
-        if let Some(id) = crate::world::game_hooks::with_world(|w| {
-            w.units().get_by_handle(target).filter(|v| v.rts.mIsValid).map(|v| v.rts.mUnitID as i32)
-        }) {
-            f.target = id;
-        }
     }
-    if let Some(id) = crate::world::game_hooks::with_world(|w| {
-        w.units().get_by_handle(u.home_base_handle()).filter(|v| v.rts.mIsValid).map(|v| v.rts.mUnitID as i32)
-    }) {
+    let home_base = u.home_base_handle();
+    let (unbuilt, target_id, home_base_id) = crate::world::game_hooks::with_world(|w| {
+        let units = w.units();
+        let unbuilt = check_stalled && {
+            let c = units.get_by_handle(target).map_or(0, |v| v.unit.mComplexUnit as usize as u64);
+            (c != 0).then(|| units.get_by_handle(c)).flatten().is_some_and(|cu| !cu.complex.mIsBuilt)
+        };
+        let target_id = (target != 0)
+            .then(|| units.get_by_handle(target).filter(|v| v.rts.mIsValid).map(|v| v.rts.mUnitID as i32))
+            .flatten();
+        let home_base_id = units.get_by_handle(home_base).filter(|v| v.rts.mIsValid).map(|v| v.rts.mUnitID as i32);
+        (unbuilt, target_id, home_base_id)
+    });
+    if unbuilt {
+        f.stalled = call(crate::units::rust_goal::EE_UNITS_GOAL_BUILD_SITE_TAKEN).0 != 0;
+    }
+    if let Some(id) = target_id {
+        f.target = id;
+    }
+    if let Some(id) = home_base_id {
         f.home_base = id;
     }
     if cpp(EE_AI_UNITS_HOST_MOVES, me, unit as i64, 0, 0, std::ptr::null_mut()) != 0 {

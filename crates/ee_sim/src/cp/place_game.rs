@@ -723,7 +723,7 @@ impl PlayerHost for Game {
         }
     }
     fn favorite_candidate(&mut self, class: u32, kind: i32, epoch: i32) -> Option<(i32, i32)> {
-        let (handle, enabled, ai_kind, unit_type) = with_world(|t| {
+        let (handle, enabled, ai_kind, unit_type) = world_read(|t| {
             let c = crate::world::ClassView::by_index(t, class as usize)?;
             Some((c.handle(), c.unit_class().fields.mIsEnabled, c.ai_kind(), c.unit_type()))
         })?;
@@ -740,15 +740,12 @@ impl PlayerHost for Game {
         self.q(EE_CP_PLAYER_UNIT_IS_BUILDING, unit, &[]) != 0
     }
     fn unit_research(&mut self, unit: u64) -> Vec<i32> {
-        let Some(id) = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(unit)) else {
-            return Vec::new();
-        };
-        with_world(|t| {
-            let Some(u) = crate::world::UnitView::of_id(t, id) else { return Vec::new() };
+        unit_view(unit, |u| {
             let mut out = vec![u.current_research() as i32];
             out.extend((0..u.build_queue_len()).map(|q| u.build_queue_technology(q).unwrap_or(0) as i32));
             out
         })
+        .unwrap_or_default()
     }
     fn unit_obsolete(&mut self, unit: u64) -> bool {
         self.q(EE_CP_PLAYER_UNIT_OBSOLETE, unit, &[]) != 0
@@ -763,20 +760,19 @@ impl PlayerHost for Game {
         self.q(EE_CP_PLAYER_IS_TRANSPORT, unit, &[]) != 0
     }
     fn cargo(&mut self, unit: u64) -> Vec<u64> {
-        let Some(id) = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(unit)) else {
-            return Vec::new();
-        };
-        with_world(|t| {
-            crate::world::UnitView::of_id(t, id)
-                .map_or(Vec::new(), |u| (0..u.cargo_len()).map(|i| u.cargo_handle(i)).collect())
-        })
+        unit_view(unit, |u| (0..u.cargo_len()).map(|i| u.cargo_handle(i)).collect()).unwrap_or_default()
     }
 }
 
-fn with_world<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
+fn world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
     // SAFETY: simulation thread world read
     let t = unsafe { crate::world::WorldRead::begin() };
     f(&t)
+}
+
+fn unit_view<R>(unit: u64, f: impl FnOnce(crate::world::UnitView<'_>) -> R) -> Option<R> {
+    let id = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(unit))?;
+    world_read(|t| crate::world::UnitView::of_id(t, id).map(f))
 }
 
 fn with_center<R>(center: u64, f: impl FnOnce(&mut lists::CpCenter) -> R) -> R {
@@ -1031,7 +1027,7 @@ pub fn avoids_enemies(ctx: &EeCpPlaceCtx, unit: u64) -> bool {
 
 /// `gWorld.mMap->mMapCharacteristics` (0 without a map).
 pub(crate) fn map_characteristics() -> u32 {
-    with_world(|t| {
+    world_read(|t| {
         crate::world::WorldView::global(t).and_then(|w| w.map()).map_or(0, |m| m.as_map().fields.mMapCharacteristics)
     })
 }
