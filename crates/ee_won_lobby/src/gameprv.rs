@@ -21,7 +21,7 @@ use crate::lobbyprv::{
 };
 use crate::lobbyscreens::{ee_won_lobbyscreens_game_call, ee_won_lobbyscreens_make, EeWonLobbyScreensCall};
 use crate::logicmgr::{ee_won_logicmgr_call, ee_won_logicmgr_free, ee_won_logicmgr_new, EeWonLogicMgrCall};
-use crate::logics::{ee_won_logic_new, EeWonLogicCall, EeWonLogicKind};
+use crate::logics::{EeWonLogicCall, EeWonLogicKind, LogicRef};
 use crate::logicshell::{self, EeWonLogicShellKind, EeWonLogicShellV};
 use crate::modelobj::{self, EeWonModelField, EeWonModelKind};
 use crate::persistobj::{self, EeWonPersistCall};
@@ -225,9 +225,11 @@ pub(crate) fn reset_room_dir() {
 // ---- Makers for the 7 logics
 
 fn make_account(self_logic: *mut c_void) -> logicshell::LogicObj {
-    logicshell::LogicObj::Raw(
-        ee_won_logic_new(EeWonLogicKind::Account, self_logic, Some(crate::gamelogic::game_account_host)).cast(),
-    )
+    logicshell::LogicObj::Logic(LogicRef::new(
+        EeWonLogicKind::Account,
+        self_logic,
+        Some(crate::gamelogic::game_account_host),
+    ))
 }
 
 fn make_dialog(self_logic: *mut c_void) -> logicshell::LogicObj {
@@ -242,9 +244,7 @@ fn make_init(self_logic: *mut c_void) -> logicshell::LogicObj {
         )
     };
     logicshell::ee_won_logicshell_made_set_slot(self_logic, 0, sess);
-    logicshell::LogicObj::Raw(
-        ee_won_logic_new(EeWonLogicKind::Init, self_logic, Some(crate::gamelogic::game_init_host)).cast(),
-    )
+    logicshell::LogicObj::Logic(LogicRef::new(EeWonLogicKind::Init, self_logic, Some(crate::gamelogic::game_init_host)))
 }
 
 fn make_routing(self_logic: *mut c_void) -> logicshell::LogicObj {
@@ -269,9 +269,7 @@ fn make_lan(self_logic: *mut c_void) -> logicshell::LogicObj {
 }
 
 fn make_ping(self_logic: *mut c_void) -> logicshell::LogicObj {
-    logicshell::LogicObj::Raw(
-        ee_won_logic_new(EeWonLogicKind::Ping, self_logic, Some(crate::gamelogic::game_ping_host)).cast(),
-    )
+    logicshell::LogicObj::Logic(LogicRef::new(EeWonLogicKind::Ping, self_logic, Some(crate::gamelogic::game_ping_host)))
 }
 
 // ---- PrvHost in Rust (replaces WONLobbyPrv.cpp's PrvHost completely)
@@ -693,7 +691,10 @@ fn game_prv_host(prv_ptr: *mut c_void, op: EeWonLobbyPrvOp, a: isize) -> isize {
             let l = logicshell::ee_won_logicshell_made_new(kind, maker) as usize;
             let old = rc_assign(&mut p.logics[idx], l);
             rc_drop_val(old);
-            logicshell::ee_won_logicshell_made_rust(l as *const c_void) as isize
+            match kind {
+                EeWonLogicShellKind::Account | EeWonLogicShellKind::Init | EeWonLogicShellKind::Ping => l as isize,
+                _ => logicshell::ee_won_logicshell_made_rust(l as *const c_void) as isize,
+            }
         }
         O::AddAccountLogic
         | O::AddDialogLogic

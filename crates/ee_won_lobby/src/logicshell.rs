@@ -33,7 +33,7 @@ use crate::lobbyids::{
     ID_StartGame,
 };
 use crate::lobbyprv::EE_WON_LOBBY_THROWN;
-use crate::logics::{ee_won_logic_call, ee_won_logic_free, EeWonLogic, EeWonLogicCall as Lc};
+use crate::logics::{EeWonLogicCall as Lc, LogicRef};
 use crate::routelogic::{ee_won_routelogic_call, ee_won_routelogic_free, EeWonRouteLogic, EeWonRouteLogicCall as Rc};
 use crate::stagingobj::{ee_won_staging_call, ee_won_staging_free, EeWonStaging, EeWonStagingCall as Sc};
 use ee_won_net::cppnet as net;
@@ -329,6 +329,7 @@ pub type EeWonLogicShellFindFn = Option<
 #[derive(Clone)]
 pub enum LogicObj {
     Raw(*mut c_void),
+    Logic(LogicRef),
     Lan(LanRef),
 }
 
@@ -336,7 +337,7 @@ impl LogicObj {
     fn raw(&self) -> *mut c_void {
         match self {
             LogicObj::Raw(p) => *p,
-            LogicObj::Lan(_) => std::ptr::null_mut(),
+            LogicObj::Logic(_) | LogicObj::Lan(_) => std::ptr::null_mut(),
         }
     }
 }
@@ -348,10 +349,10 @@ impl LogicObj {
 unsafe fn run(rust: Option<&LogicObj>, r: Route) -> isize {
     match r {
         Route::Answer(x) => x,
-        Route::Logic(call, a, b) => {
-            let p = rust.map_or(std::ptr::null_mut(), LogicObj::raw);
-            ee_won_logic_call(p as *const EeWonLogic, call, a, b, 0)
-        }
+        Route::Logic(call, a, b) => match rust {
+            Some(LogicObj::Logic(l)) => l.call(call, a, b, 0),
+            _ => 0,
+        },
         Route::Dlg(call, a) => {
             let p = rust.map_or(std::ptr::null_mut(), LogicObj::raw);
             ee_won_dlglogic_call(p as *const EeWonDlgLogic, call, a, 0, 0, 0, 0)
@@ -489,6 +490,7 @@ unsafe fn free_made_logic(data: *mut c_void) {
         match r {
             LogicObj::Raw(p) if !p.is_null() => ee_won_logicshell_free(m.kind, p),
             LogicObj::Raw(_) => {}
+            LogicObj::Logic(l) => l.free(),
             LogicObj::Lan(lan) => drop(lan),
         }
     }
@@ -588,6 +590,17 @@ pub(crate) fn made_virtual(logic: *mut c_void, v: EeWonLogicShellV, a: isize, b:
 /// C++ helpers for a Rust-made `RustLogic`.
 pub fn ee_won_logicshell_made_rust(logic: *const c_void) -> *mut c_void {
     made_of(logic).rust.borrow().as_ref().map_or(std::ptr::null_mut(), LogicObj::raw)
+}
+
+/// Returns the `LogicRef` owned by a Rust-made `AccountLogic`/`InitLogic`/`PingLogic` shell, if present.
+pub(crate) fn made_logic(logic: *const c_void) -> Option<LogicRef> {
+    if logic.is_null() {
+        return None;
+    }
+    match made_of(logic).rust.borrow().as_ref() {
+        Some(LogicObj::Logic(l)) => Some(l.clone()),
+        _ => None,
+    }
 }
 
 /// Returns the `LanRef` owned by a Rust-made `LanLogic` shell, if present.
@@ -1443,9 +1456,7 @@ pub(crate) fn lobby_op(
 /// Frees a logic shell's Rust object (`rust` returned by the shell's maker for `kind`).
 pub fn ee_won_logicshell_free(kind: EeWonLogicShellKind, rust: *mut c_void) {
     match kind {
-        EeWonLogicShellKind::Account | EeWonLogicShellKind::Init | EeWonLogicShellKind::Ping => {
-            ee_won_logic_free(rust as *mut EeWonLogic)
-        }
+        EeWonLogicShellKind::Account | EeWonLogicShellKind::Init | EeWonLogicShellKind::Ping => {}
         EeWonLogicShellKind::Dialog => ee_won_dlglogic_free(rust as *mut EeWonDlgLogic),
         EeWonLogicShellKind::Routing => ee_won_routelogic_free(rust as *mut EeWonRouteLogic),
         EeWonLogicShellKind::Staging => ee_won_staging_free(rust as *mut EeWonStaging),

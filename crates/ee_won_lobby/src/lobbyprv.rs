@@ -401,7 +401,8 @@ pub(crate) fn game_persist() -> Option<crate::persistobj::PersistRef> {
 /// `gLobbyData->mPingLogic` or `mInitLogic`'s `Call(call, a, b, c)` (None: the host's).
 pub(crate) fn logic_call(l: Logic, call: crate::logics::EeWonLogicCall, a: isize, b: isize, c: isize) -> Option<isize> {
     let p = logic(l)?;
-    Some(crate::logics::ee_won_logic_call(p.cast(), call, a, b, c))
+    let obj = crate::logicshell::made_logic(p)?;
+    Some(obj.call(call, a, b, c))
 }
 
 /// `gLobbyData->mStagingLogic->Call(call, a, b, c)` (None: the host's).
