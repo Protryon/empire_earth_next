@@ -30,20 +30,12 @@ use crate::units::rust_goal::{
 };
 use crate::world::goal::with_goals;
 
-/// Base fields of a unit goal (`Goal` snapshot; stored in `ee_sim::world::goal::Goals`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Opaque handle marker for unit goals stored in [`crate::world::goal::Goals`].
+///
+/// Goal handles carry packed generational [`crate::ids::GoalId`] keys (`GoalId::to_raw()`);
+/// they are never dereferenced as memory addresses.
 pub struct EeUnitsGoalBase {
-    pub is_active: bool,
-    pub kind: u8,
-    /// `mAction` (the action the goal starts: `kActionIdle` when made)
-    pub action: c_ulong,
-    pub start_time: c_ulong,
-    pub creation_time: c_ulong,
-    /// `mID`: the goal's number (`sGoalCounter`'s value when made)
-    pub id: c_ulong,
-    pub path_attempts: c_long,
-    pub b1c: bool,
-    pub b1d: bool,
+    _private: (),
 }
 
 /// A goal object's `mKind` (0 for none/stale).
@@ -59,6 +51,11 @@ pub fn goal_id_at(goal: usize) -> c_ulong {
 /// A goal object's `mB1C` flag (false for none/stale).
 pub fn goal_b1c(goal: u64) -> bool {
     with_goals(|g| g.get_raw(goal).is_some_and(|x| x.b1c))
+}
+
+/// A goal object's `mB1D` flag (false for none/stale).
+pub fn goal_b1d(goal: u64) -> bool {
+    with_goals(|g| g.get_raw(goal).is_some_and(|x| x.b1d))
 }
 
 /// Sets a goal object's `mB1D` flag.
@@ -82,6 +79,25 @@ pub fn goal_set_path_attempts(goal: u64, value: i32) {
             x.path_attempts = value;
         }
     });
+}
+
+/// Adds `delta` (wrapping) to a goal object's `mPathAttempts`.
+pub fn goal_add_path_attempts(goal: u64, delta: i32) {
+    with_goals(|g| {
+        if let Some(x) = g.get_raw_mut(goal) {
+            x.path_attempts = x.path_attempts.wrapping_add(delta);
+        }
+    });
+}
+
+/// A goal object's `mIsActive` flag (false for none/stale).
+pub fn goal_is_active(goal: u64) -> bool {
+    with_goals(|g| g.get_raw(goal).is_some_and(|x| x.is_active))
+}
+
+/// A goal object's `mStartTime` (0 for none/stale).
+pub fn goal_start_time(goal: u64) -> u32 {
+    with_goals(|g| g.get_raw(goal).map_or(0, |x| x.start_time))
 }
 
 /// A goal object's `mCreationTime` (0 for none/stale).
@@ -116,18 +132,32 @@ pub fn goal_set_id(goal: u64, value: u32) {
     });
 }
 
+/// Snapshot of a goal's base fields (for queries and tests).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GoalBaseSnapshot {
+    pub is_active: bool,
+    pub kind: u8,
+    pub action: u32,
+    pub start_time: u32,
+    pub creation_time: u32,
+    pub id: u32,
+    pub path_attempts: i32,
+    pub b1c: bool,
+    pub b1d: bool,
+}
+
 /// Returns a copy of a live goal's base fields, if present.
-pub fn goal_base(goal: u64) -> Option<EeUnitsGoalBase> {
+pub fn goal_base(goal: u64) -> Option<GoalBaseSnapshot> {
     with_goals(|g| {
         let x = g.get_raw(goal)?;
-        Some(EeUnitsGoalBase {
+        Some(GoalBaseSnapshot {
             is_active: x.is_active,
             kind: x.kind,
-            action: x.action as c_ulong,
-            start_time: x.start_time as c_ulong,
-            creation_time: x.creation_time as c_ulong,
-            id: x.id as c_ulong,
-            path_attempts: x.path_attempts as c_long,
+            action: x.action,
+            start_time: x.start_time,
+            creation_time: x.creation_time,
+            id: x.id,
+            path_attempts: x.path_attempts,
             b1c: x.b1c,
             b1d: x.b1d,
         })
@@ -458,14 +488,16 @@ mod tests {
         let first = goal_new(9, true);
         let second = goal_new(1, false);
         let (f, s) = (goal_base(first).unwrap(), goal_base(second).unwrap());
-        assert!(f.is_active && f.b1c && !f.b1d && f.kind == 9 && f.action == ACTION_IDLE && f.path_attempts == 0);
+        assert!(
+            f.is_active && f.b1c && !f.b1d && f.kind == 9 && f.action == ACTION_IDLE as u32 && f.path_attempts == 0
+        );
         assert_eq!(f.creation_time, 1234);
         assert_eq!(s.id, f.id.wrapping_add(1));
         assert!(!s.b1c && s.kind == 1);
         // (the one test that makes goals: the counter is the process's)
-        assert_eq!(ee_units_goal_counter(), s.id);
-        assert_eq!(ee_units_goal_counter_back(), f.id);
-        ee_units_goal_counter_set(s.id);
+        assert_eq!(ee_units_goal_counter(), s.id as c_ulong);
+        assert_eq!(ee_units_goal_counter_back(), f.id as c_ulong);
+        ee_units_goal_counter_set(s.id as c_ulong);
         dealloc(first);
         dealloc(second);
         the_base_operations_are_answered_and_the_rest_forwarded();

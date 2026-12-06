@@ -253,7 +253,7 @@ pub(crate) unsafe fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i
             // goal `b`'s `Clone()`
             EE_UNITS_UH_GOAL_CLONE => {
                 let g = b as usize as *const crate::units::goal_obj::EeUnitsGoalBase;
-                let arg = u64::from((*g).b1c);
+                let arg = u64::from(crate::units::goal_obj::goal_b1c(b));
                 crate::units::goal_obj::ee_units_goal_call(rust_goal::EE_UNITS_GOAL_CLONE, g, 0, arg, null_mut())
             }
             // goal `b`'s `GetLoadUnitTile()` into the shared tile, read by TILE_POINT_X and _Y

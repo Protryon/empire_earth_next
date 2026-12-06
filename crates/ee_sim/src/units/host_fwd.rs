@@ -1324,7 +1324,7 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
                 0
             }
             EE_UNITS_CU_GOAL_CLONE => {
-                let b1c = (*(a as usize as *const crate::units::goal_obj::EeUnitsGoalBase)).b1c;
+                let b1c = crate::units::goal_obj::goal_b1c(a);
                 goal_call(rg::EE_UNITS_GOAL_CLONE, a, 0, u64::from(b1c))
             }
             EE_UNITS_CU_GOAL_SET_QUEUE_OWNER => {

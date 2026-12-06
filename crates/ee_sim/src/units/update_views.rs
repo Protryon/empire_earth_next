@@ -50,10 +50,8 @@ pub fn view_read(t: &WorldRead, unit: u64, class_handle: u64, code: i32) -> Opti
         // (unsigned long)mGoalState->mPathAttempts > (unsigned long)mGoalState->GetMaxPathAttempts()
         EE_UNITS_ACT_R_PATH_ATTEMPTS_EXCEEDED => {
             let goal = u.goal_handle();
-            // SAFETY: the unit's live goal (the original read it without a test)
-            let attempts =
-                unsafe { (*(goal as usize as *const crate::units::goal_obj::EeUnitsGoalBase)).path_attempts };
-            // SAFETY: as above
+            let attempts = crate::units::goal_obj::goal_path_attempts(goal);
+            // SAFETY: the unit's live goal
             let max = unsafe {
                 crate::units::goal_obj::call(
                     crate::units::rust_goal::EE_UNITS_GOAL_MAX_PATH_ATTEMPTS,

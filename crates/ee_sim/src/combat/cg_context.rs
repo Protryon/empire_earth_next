@@ -186,7 +186,7 @@ unsafe extern "C" fn op(ctx: *mut c_void, code: i32, object: u64, other: u64, ar
                     what,
                     goal,
                     0,
-                    u64::from((*goal).b1c),
+                    u64::from(crate::units::goal_obj::goal_b1c(goal as usize as u64)),
                     std::ptr::null_mut(),
                 );
                 c.fields.mHelpGoal = clone as usize as *mut _;

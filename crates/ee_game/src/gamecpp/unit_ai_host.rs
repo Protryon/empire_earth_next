@@ -240,7 +240,8 @@ pub unsafe fn ee_gamecpp_goal_dump(goal: *const EeUnitsGoalBase, file: *mut c_vo
     let mut ctx = EeUnitsGoalContext { file: null_mut(), text: null_mut(), dump: file };
     let host = EeUnitsGoalHost { context: (&mut ctx as *mut EeUnitsGoalContext).cast(), op: goal_host_op };
     let mut io = EeUnitsGoalIo::default();
-    ee_units_rust_goal(EE_UNITS_GOAL_DUMP, (*goal).kind, goal as usize as u64, 0, 0, &mut io, &host);
+    let k = ee_sim::units::goal_obj::goal_kind_at(goal as usize);
+    ee_units_rust_goal(EE_UNITS_GOAL_DUMP, k, goal as usize as u64, 0, 0, &mut io, &host);
 }
 
 /// `EEUGRust::GetDebugLine(UWideString&)` (was `EEUnitAI.cpp`).
@@ -248,7 +249,8 @@ pub unsafe fn ee_gamecpp_goal_debug_line(goal: *const EeUnitsGoalBase, text: *mu
     let mut ctx = EeUnitsGoalContext { file: null_mut(), text, dump: null_mut() };
     let host = EeUnitsGoalHost { context: (&mut ctx as *mut EeUnitsGoalContext).cast(), op: goal_host_op };
     let mut io = EeUnitsGoalIo::default();
-    ee_units_rust_goal(EE_UNITS_GOAL_DEBUG_LINE, (*goal).kind, goal as usize as u64, 0, 0, &mut io, &host);
+    let k = ee_sim::units::goal_obj::goal_kind_at(goal as usize);
+    ee_units_rust_goal(EE_UNITS_GOAL_DEBUG_LINE, k, goal as usize as u64, 0, 0, &mut io, &host);
 }
 
 /// `EEUnitGoal::GetAttackTarget()` (was `EEUnitAI.cpp`).

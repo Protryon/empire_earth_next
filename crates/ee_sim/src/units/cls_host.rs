@@ -951,7 +951,7 @@ fn cond_goal(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
         }
         EE_UNITS_COND_GOAL_ELAPSED => {
             // (unsigned long)(gPhysics->mGameTime - GetStartTime()) >= (unsigned long)inMs
-            let start = goal_obj::goal_base(b).map_or(0, |g| g.start_time);
+            let start = goal_obj::goal_start_time(b) as c_ulong;
             // SAFETY: the caller holds the world
             let t = unsafe { crate::world::WorldRead::begin() };
             let now = crate::world::WorldView::global(&t).map_or(0, |w| w.game_time()) as std::os::raw::c_long;

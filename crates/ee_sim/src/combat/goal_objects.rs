@@ -373,9 +373,7 @@ impl TableHost<'_> {
                 Some(1)
             }
             crate::combat::goal_dispatch::EE_COMBAT_G_PATH_ATTEMPTS => {
-                // SAFETY: the operation's handle is a live goal (an `EEUnitGoal`, ee_units' `EeUnitsGoalBase`)
-                let base = unsafe { &*(unit as usize as *const crate::units::goal_obj::EeUnitsGoalBase) };
-                Some(base.path_attempts as i64)
+                Some(i64::from(crate::units::goal_obj::goal_path_attempts(unit)))
             }
             _ => None,
         }

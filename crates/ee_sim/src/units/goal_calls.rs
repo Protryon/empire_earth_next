@@ -406,7 +406,7 @@ pub fn ee_units_goal_create(kind: u8) -> *mut EeUnitsGoalBase {
 
 /// `EEUnitGoal::IsActive(out)` (+0x0c; units round 12, was ee/EEUnitGoal.h's body): the gather goal reports
 /// `kActionIdle` (5000) into `out` while not active; the answer is `mIsActive`.
-pub fn is_active(goal: &EeUnitsGoalBase, out: &mut core::ffi::c_ulong) -> bool {
+pub fn is_active(goal: &crate::units::goal_obj::GoalBaseSnapshot, out: &mut core::ffi::c_ulong) -> bool {
     if goal.kind == crate::units::gather::GOAL_GATHER && !goal.is_active {
         *out = 5000;
     }
@@ -428,7 +428,8 @@ mod tests {
     #[test]
     fn only_an_inactive_gather_goal_reports_idle() {
         let mut out = 7;
-        let mut g = EeUnitsGoalBase { kind: crate::units::gather::GOAL_GATHER, ..Default::default() };
+        let mut g =
+            crate::units::goal_obj::GoalBaseSnapshot { kind: crate::units::gather::GOAL_GATHER, ..Default::default() };
         assert!(!is_active(&g, &mut out));
         assert_eq!(out, 5000);
         out = 7;
