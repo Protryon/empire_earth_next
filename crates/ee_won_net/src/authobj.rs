@@ -12,11 +12,11 @@
 //! every LAN session constructs one (the lobby's auth context): its peer data, its login file name, its server list
 //! and the verifier file check.
 
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::ThreadId;
 
-use crate::authflow::{EeWonAuthFlow, EeWonAuthFlowHooks, EeWonLightCert};
+use crate::authflow::{AuthFlowHost, EeWonAuthFlow, EeWonLightCert};
 use crate::authlogin::{self, EeWonAuthLogin};
 use crate::elgamal::ElGamal;
 use crate::peerobj::{self, unix_now, PeerData};
@@ -81,18 +81,17 @@ impl Drop for ReGuard<'_> {
     }
 }
 
-/// `mServerContext`: a C++ `ServerContext*` (one reference, 0: none), released last.
+/// `mServerContext`: a `ServerContext*` (one reference, 0: none), released last.
 struct Servers {
     obj: Mutex<usize>,
-    hooks: EeWonAuthFlowHooks,
+    host: Arc<dyn AuthFlowHost>,
 }
 
 impl Drop for Servers {
     fn drop(&mut self) {
         let p = std::mem::take(&mut *lock(&self.obj));
         if p != 0 {
-            // SAFETY: the reference this slot held
-            unsafe { (self.hooks.release)(p as *mut c_void) };
+            self.host.release(p);
         }
     }
 }
@@ -105,23 +104,17 @@ pub struct EeWonAuthCtx {
     servers: Servers,
 }
 
-// SAFETY: the C++ objects it holds (ops, the server list) are reached only through their hooks, from
-// whichever thread calls, under this object's lock where the original took its own, as the original's were
-unsafe impl Send for EeWonAuthCtx {}
-// SAFETY: as above
-unsafe impl Sync for EeWonAuthCtx {}
-
 impl EeWonAuthCtx {
-    /// `Init()`'s Rust part: the flow over the hooks, the login data with its secret file, an empty peer data
+    /// `Init()`'s Rust part: the flow over `host`, the login data with its secret file, an empty peer data
     /// (`new AuthPeerData`).
-    pub(crate) fn new(hooks: EeWonAuthFlowHooks, secret_file: &[u8]) -> EeWonAuthCtx {
+    pub(crate) fn new(host: Arc<dyn AuthFlowHost>, secret_file: &[u8]) -> EeWonAuthCtx {
         // SAFETY: the bytes given; the box ee_won_auth_login_new made
         let login = unsafe { Box::from_raw(authlogin::ee_won_auth_login_new(secret_file.as_ptr(), secret_file.len())) };
         let c = EeWonAuthCtx {
             lock: ReLock::default(),
-            flow: EeWonAuthFlow::new(hooks),
+            flow: EeWonAuthFlow::new(host.clone()),
             login,
-            servers: Servers { obj: Mutex::new(0), hooks },
+            servers: Servers { obj: Mutex::new(0), host },
         };
         c.flow.set_peer_data(Some(Arc::new(PeerData::empty(None))));
         c
@@ -154,18 +147,18 @@ impl EeWonAuthCtx {
     pub(crate) fn put_session(&self, key: [u8; 6], session: *mut c_void) {
         let _l = self.lock.lock();
         if !session.is_null() {
-            self.flow.put_session(key, session, unix_now())
+            self.flow.put_session(key, session as usize, unix_now())
         }
     }
 
     /// `GetSession(address)`: a session handle reference the caller adopts, or NULL.
     pub(crate) fn get_session(&self, key: [u8; 6]) -> *mut c_void {
         let _l = self.lock.lock();
-        self.flow.get_session(key, unix_now())
+        self.flow.get_session(key, unix_now()) as *mut c_void
     }
 
     /// `AutoRefreshCallback(op)`.
-    pub(crate) fn auto_refresh_callback(&self, op: *mut c_void) {
+    pub(crate) fn auto_refresh_callback(&self, op: usize) {
         let _l = self.lock.lock();
         self.flow.auto_refresh_callback(op)
     }
@@ -183,7 +176,7 @@ impl EeWonAuthCtx {
     }
 
     /// `GetCertCallback(op)`.
-    pub(crate) fn get_cert_callback(&self, op: *mut c_void) {
+    pub(crate) fn get_cert_callback(&self, op: usize) {
         let _l = self.lock.lock();
         self.flow.get_cert_callback(op, unix_now())
     }
@@ -191,11 +184,11 @@ impl EeWonAuthCtx {
     /// `RefreshAsync(op, cert, timeout)`.
     pub(crate) fn refresh_async(&self, light: *mut c_void, cert: Option<Arc<EeWonLightCert>>, timeout: u32) {
         let _l = self.lock.lock();
-        self.flow.refresh_async(light, cert, timeout)
+        self.flow.refresh_async(light as usize, cert, timeout)
     }
 
     /// `RefreshBlock(timeout)` (no lock, as the original).
-    pub(crate) fn refresh_block(&self, timeout: u32) -> c_long {
+    pub(crate) fn refresh_block(&self, timeout: u32) -> i32 {
         self.flow.refresh_block(timeout, unix_now())
     }
 
@@ -203,13 +196,11 @@ impl EeWonAuthCtx {
     pub(crate) fn set_server_context(&self, context: *mut c_void) {
         let _l = self.lock.lock();
         if !context.is_null() {
-            // SAFETY: a live ServerContext (contract)
-            unsafe { (self.servers.hooks.add_ref)(context) };
+            self.servers.host.add_ref(context as usize);
         }
         let old = std::mem::replace(&mut *lock(&self.servers.obj), context as usize);
         if old != 0 {
-            // SAFETY: the reference the slot held
-            unsafe { (self.servers.hooks.release)(old as *mut c_void) };
+            self.servers.host.release(old);
         }
     }
 
@@ -217,12 +208,11 @@ impl EeWonAuthCtx {
     #[cfg(test)]
     pub(crate) fn server_context(&self) -> *mut c_void {
         let _l = self.lock.lock();
-        let p = *lock(&self.servers.obj) as *mut c_void;
-        if !p.is_null() {
-            // SAFETY: the slot's live object
-            unsafe { (self.servers.hooks.add_ref)(p) };
+        let p = *lock(&self.servers.obj);
+        if p != 0 {
+            self.servers.host.add_ref(p);
         }
-        p
+        p as *mut c_void
     }
 }
 
@@ -329,21 +319,6 @@ pub(crate) unsafe fn ctx_ref(c: *const EeWonAuthCtx) -> Option<Arc<EeWonAuthCtx>
     }
 }
 
-/// A new auth context (one reference, `ee_won_authctx_free`): `Init()`'s flow over `hooks` (whose context is the C++
-/// `AuthContext`), its login data with the secret file `secret_file` and its empty peer data.
-///
-/// # Safety
-/// `hooks` points to a hook table whose context outlives the context; `secret_file` holds `len` bytes.
-pub unsafe fn ee_won_authctx_new(
-    hooks: *const EeWonAuthFlowHooks,
-    secret_file: *const u8,
-    len: usize,
-) -> *const EeWonAuthCtx {
-    // SAFETY: the caller's table and bytes
-    let c = EeWonAuthCtx::new(unsafe { *hooks }, unsafe { crate::ffi::bytes(secret_file, len) });
-    Arc::into_raw(Arc::new(c))
-}
-
 /// Drops a reference (NULL: nothing); the last one releases the members.
 ///
 /// # Safety
@@ -381,14 +356,6 @@ pub unsafe fn ee_won_authctx_is_expired(c: *const EeWonAuthCtx, extra: i64) -> b
     unsafe { ctx(c) }.is_expired(extra)
 }
 
-/// `AutoRefreshCallback(op)` (the completing timer's `RefCount*`).
-///
-/// # Safety
-/// `c` a live context, `op` a live op.
-pub unsafe extern "C" fn ee_won_authctx_auto_refresh_callback(c: *const EeWonAuthCtx, op: *mut c_void) {
-    unsafe { ctx(c) }.auto_refresh_callback(op)
-}
-
 /// `SetDoAutoRefresh(enabled)`.
 ///
 /// # Safety
@@ -403,14 +370,6 @@ pub unsafe fn ee_won_authctx_set_do_auto_refresh(c: *const EeWonAuthCtx, enabled
 /// `c` a live context.
 pub unsafe fn ee_won_authctx_kill(c: *const EeWonAuthCtx) {
     unsafe { ctx(c) }.kill()
-}
-
-/// `GetCertCallback(op)` (the completing `GetCertOp`'s `RefCount*`).
-///
-/// # Safety
-/// `c` a live context, `op` a live op.
-pub unsafe extern "C" fn ee_won_authctx_get_cert_callback(c: *const EeWonAuthCtx, op: *mut c_void) {
-    unsafe { ctx(c) }.get_cert_callback(op)
 }
 
 /// `SetServerContext(context)` (a `ServerContext`'s `RefCount*`, NULL: none; a reference of its own).
