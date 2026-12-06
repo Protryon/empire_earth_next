@@ -13,8 +13,8 @@ use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::world::heads::{
     CalamityHead, ClientHead, EnvironmentManagerHead, GameOptionsHead, GameOptionsPlayerHead, GameStateHead, ServerHead,
 };
-use ee_sim::world::layout::{layout, EeWorldLayout};
-use ee_sim::world::player_fields::{self, EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
+use ee_sim::world::player::Player;
+use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use ee_sim::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
 use ee_sim::world::unit::Unit;
 use ee_sim::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
@@ -101,9 +101,9 @@ pub unsafe fn opt_player_fields(slot: P) -> *mut EeAppOptionsPlayerFields {
     at_head(slot, core::mem::offset_of!(GameOptionsPlayerHead, fields))
 }
 
-/// The world's game options (`&w->mGameOptions`, an `EEGameOptions*`: the world layout's `world_game_options`).
+/// The world's game options (`&w->mGameOptions`, an `EEGameOptions*`).
 pub fn world_options_ptr(w: P) -> P {
-    w + layout().world_game_options as usize
+    w + core::mem::offset_of!(super::global_objects::WorldM, mGameOptions)
 }
 
 /// The world's game options' plain members.
@@ -129,11 +129,6 @@ pub fn state_options<'a>(st: P) -> &'a mut EeAppOptionsFields {
 /// `gGameState.mGameOptions`' plain members.
 pub fn g_state_options<'a>() -> &'a mut EeAppOptionsFields {
     state_options(super::global_objects::state())
-}
-
-/// The record `pick` names in `object` (the object's address plus the record's offset).
-fn at<T>(object: P, pick: fn(&EeWorldLayout) -> u64) -> *mut T {
-    (object + pick(layout()) as usize) as *mut T
 }
 
 /// A unit's `RTSUnit` record.
@@ -190,7 +185,7 @@ pub fn upgrade_ptr(up: P) -> *const ee_sim::world::UnitClassUpgrade {
 /// # Safety
 /// `pl` is a live `EEPlayer`.
 pub unsafe fn pl_rts(pl: P) -> *mut EeUnitsRtsPlayerFields {
-    player_fields::rts_of(pl as u64)
+    at_head(pl, core::mem::offset_of!(Player, rts))
 }
 
 /// A player's saved numbers.
@@ -198,7 +193,7 @@ pub unsafe fn pl_rts(pl: P) -> *mut EeUnitsRtsPlayerFields {
 /// # Safety
 /// As [`pl_rts`].
 pub unsafe fn pl_saved(pl: P) -> *mut EeUnitsPlayerSaved {
-    player_fields::saved_of(pl as u64)
+    at_head(pl, core::mem::offset_of!(Player, saved))
 }
 
 /// A player's other plain members.
@@ -206,7 +201,7 @@ pub unsafe fn pl_saved(pl: P) -> *mut EeUnitsPlayerSaved {
 /// # Safety
 /// As [`pl_rts`].
 pub unsafe fn pl_fields(pl: P) -> *mut EeUnitsPlayerFields {
-    player_fields::fields_of(pl as u64)
+    at_head(pl, core::mem::offset_of!(Player, fields))
 }
 
 /// An `EEGhostUnit`'s record (its first base, at offset 0 since units round 19 took its vtable: EEComplexUnit.cpp
@@ -218,12 +213,22 @@ pub unsafe fn ghost_fields(g: P) -> *mut EeUnitsGhostFields {
     g as *mut EeUnitsGhostFields
 }
 
-/// A computer player's record (`EeCpFields`, at the layout's offset in `EEComputerPlayer`).
+/// A computer player's record (`EeCpFields`).
 ///
 /// # Safety
-/// `c` is a live computer player.
+/// `c` is a live computer `Player`.
 pub unsafe fn cp_fields(c: P) -> *mut ee_sim::cp::fields::EeCpFields {
-    ee_sim::cp::fields::fields_of(c as u64)
+    // SAFETY: `c` is a live computer `Player` allocated with `computer: Some(...)`
+    unsafe {
+        let player = &mut *at_head::<Player>(c, 0);
+        &mut player.computer.as_deref_mut().expect("cp_fields: player is not a computer player").fields
+    }
+}
+
+/// The record of a live `UIEvent*` (`ee_ui::eventobj::EeUiEventFields`).
+pub fn ui_event<'a>(event: P) -> &'a mut ee_ui::eventobj::EeUiEventFields {
+    // SAFETY: the caller's live `UIEvent*`
+    unsafe { &mut *ee_ui::eventobj::fields_of(event as *mut core::ffi::c_void) }
 }
 
 /// Player `index`'s computer player (`gWorld.mPlayers[index]->mComputerPlayer`; 0 for none).
@@ -401,14 +406,19 @@ pub fn ghost<'a>(g: P) -> &'a EeUnitsGhostFields {
 
 /// An `EETown`'s record (`EeTownFields`).
 pub fn town<'a>(t: P) -> &'a EeTownFields {
-    // SAFETY: the caller's live town
-    unsafe { &*at(t, |l| l.town_fields) }
+    // SAFETY: the caller's live town (`EeCpTownObj`)
+    unsafe { &(*at_head::<ee_sim::cp::town::EeCpTownObj>(t, 0)).town }
+}
+
+/// A live `EePhysicsObject` by address.
+pub fn physics_obj<'a>(physics: P) -> &'a mut crate::physics::EePhysicsObject {
+    // SAFETY: the caller's live physics (`EePhysicsObject`)
+    unsafe { &mut *at_head::<crate::physics::EePhysicsObject>(physics, 0) }
 }
 
 /// The physics' saved block (`static_cast<EeUnitsPhysicsSaved*>(physics)`).
 pub fn physics_saved<'a>(physics: P) -> &'a mut EeUnitsPhysicsSaved {
-    // SAFETY: the caller's live physics
-    unsafe { &mut *at(physics, |l| l.physics_saved) }
+    &mut physics_obj(physics).saved
 }
 
 /// `gPhysics`' saved block.
@@ -423,8 +433,7 @@ pub fn g_physics_rts<'a>() -> &'a mut EeRtsPhysicsFields {
 
 /// A physics' `RTSPhysics` record.
 pub fn physics_rts<'a>(physics: P) -> &'a mut EeRtsPhysicsFields {
-    // SAFETY: the caller's live physics' record
-    unsafe { &mut *crate::rts::physics::fields_of(physics) }
+    &mut physics_obj(physics).rts
 }
 
 /// `gGraphics`' record (the object is its record since LLE/UI round 8's fold).
@@ -454,10 +463,9 @@ pub fn lobby_options<'a>() -> &'a mut crate::app::game_options::EeAppOptionsFiel
     unsafe { &mut *opt_fields(lobby_options_ptr()) }
 }
 
-/// `&gWorld.mLobbyOptions` (the `EEGameOptions` whose record [`lobby_options`] is: the world layout's
-/// `world_lobby_options`).
+/// `&gWorld.mLobbyOptions` (the `EEGameOptions` whose record [`lobby_options`] is).
 pub fn lobby_options_ptr() -> P {
-    g_world() + layout().world_lobby_options as usize
+    g_world() + core::mem::offset_of!(super::global_objects::WorldM, mLobbyOptions)
 }
 
 /// A terrain type's record (`EETerrainTypeTable`'s only base, no vtable: the same address).
@@ -506,16 +514,16 @@ pub fn default_settings() -> *mut crate::app::settings::EeAppSettingsFields {
     super::preferences::default_settings_object() as *mut crate::app::settings::EeAppSettingsFields
 }
 
-/// The world's `RTSWorld` record (`w`: `&gWorld`; ee_sim records.rs, at the layout's offset).
+/// The world's `RTSWorld` record (`w`: `&gWorld`; ee_sim records.rs).
 pub fn world_rts<'a>(w: P) -> &'a mut ee_sim::records::EeRtsWorldFields {
     // SAFETY: the live world's record, used before the next C++ call
-    unsafe { &mut *at(w, |l| l.rts_world_fields) }
+    unsafe { &mut (*at_head::<super::global_objects::WorldM>(w, 0)).rts }
 }
 
 /// The world's `EEWorld` record.
 pub fn world<'a>(w: P) -> &'a mut ee_sim::records::EeWorldFields {
     // SAFETY: as world_rts
-    unsafe { &mut *at(w, |l| l.world_fields) }
+    unsafe { &mut (*at_head::<super::global_objects::WorldM>(w, 0)).fields }
 }
 
 /// `w->mPlayers[i]` (0 for an empty slot).
@@ -534,18 +542,17 @@ pub fn cal_links<'a>(c: P) -> &'a mut ee_sim::tech::calamity_record::EeCalamityL
     unsafe { &mut *at_head(c, core::mem::offset_of!(CalamityHead, links)) }
 }
 
-// ---- round 18, fork C: `gWorld`'s records (the layout's registered world)
+// ---- round 18, fork C: `gWorld`'s records (direct `WorldM` access)
 
 /// `gWorld.mUnits.mFirst`: the world's unit chain's first unit (0 for none).
 pub fn world_units_first() -> P {
-    let l = layout();
-    // SAFETY: the registered world's live chain head
-    unsafe { *((l.world_address + l.world_units_first) as usize as *const P) }
+    // SAFETY: gWorld's live chain head
+    unsafe { (*at_head::<super::global_objects::WorldM>(g_world(), 0)).mUnits as P }
 }
 
-/// `&gWorld` (the world the layout registered).
+/// `&gWorld`.
 pub fn g_world() -> P {
-    layout().world_address as P
+    super::global_objects::gWorld.as_mut_ptr() as P
 }
 
 /// `gWorld.mPlayers[i]` (0 for an empty slot).
@@ -566,10 +573,9 @@ pub fn g_fields<'a>() -> &'a mut ee_sim::records::EeWorldFields {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_sim::world::layout::with_test_layout;
 
     #[test]
-    fn the_records_are_the_object_plus_the_layouts_offsets() {
+    fn the_records_are_the_object_plus_the_struct_offsets() {
         let o: P = 0x1000;
         // SAFETY: only the addresses are computed, nothing is read
         unsafe {
@@ -578,10 +584,10 @@ mod tests {
             assert_eq!(un_fields(o) as P, 0x1000 + core::mem::offset_of!(Unit, unit));
             assert_eq!(cx_fields(o) as P, 0x1000 + core::mem::offset_of!(Unit, complex));
             assert_eq!(uc_fields(o) as P, 0x1000 + std::mem::offset_of!(ee_sim::world::UnitClass, fields));
-            assert_eq!(pl_rts(o) as P, 0x1000 + std::mem::offset_of!(player_fields::EePlayerHead, rts));
-            assert_eq!(pl_fields(o) as P, 0x1000 + std::mem::offset_of!(player_fields::EePlayerHead, fields));
-            let mut cp_player = ee_sim::world::player::Player::new_computer();
-            let cp_addr = &mut cp_player as *mut ee_sim::world::player::Player as P;
+            assert_eq!(pl_rts(o) as P, 0x1000 + std::mem::offset_of!(Player, rts));
+            assert_eq!(pl_fields(o) as P, 0x1000 + std::mem::offset_of!(Player, fields));
+            let mut cp_player = Player::new_computer();
+            let cp_addr = &mut cp_player as *mut Player as P;
             let expected_cp = &mut cp_player.computer_mut().unwrap().fields as *mut _ as P;
             assert_eq!(cp_fields(cp_addr) as P, expected_cp);
             assert_eq!(ghost_fields(o) as P, 0x1000);
@@ -589,14 +595,13 @@ mod tests {
     }
 
     #[test]
-    fn g_world_is_the_registered_world() {
-        // SAFETY: a plain record (pointers, numbers): all zeroes is valid
-        let mut rts: ee_sim::records::EeRtsWorldFields = unsafe { core::mem::zeroed() };
-        let base = &mut rts as *mut _ as u64;
-        let _l = with_test_layout(EeWorldLayout { world_address: base, ..Default::default() });
-        assert_eq!(g_world(), base as P);
-        g_rts().mNumPlayers = 5;
-        assert_eq!(rts.mNumPlayers, 5);
+    fn g_world_is_the_global_world_storage() {
+        assert_eq!(g_world(), super::super::global_objects::gWorld.as_mut_ptr() as P);
+        // SAFETY: a plain WorldM (pointers, numbers): all zeroes is valid
+        let mut fake: super::super::global_objects::WorldM = unsafe { core::mem::zeroed() };
+        let base = &mut fake as *mut _ as P;
+        world_rts(base).mNumPlayers = 5;
+        assert_eq!(fake.rts.mNumPlayers, 5);
     }
 }
 

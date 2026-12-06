@@ -573,8 +573,6 @@ pub(crate) fn status_box_two_bars(call: *mut core::ffi::c_void) -> bool {
 use crate::rts::graphics::EeRtsGraphicsFields;
 use crate::rts::mouse::EeRtsMouseFields;
 
-use crate::rts::physics::fields_of as ee_rtsphyscpp_fields;
-
 /// `gGraphics->mIsPaused`, read afresh (the graphics thread writes it; ResumeGraphics polls it).
 fn graphics_paused() -> bool {
     // SAFETY: the game's graphics object (the UI thread's calls run while it lives); the member is its record's
@@ -621,12 +619,9 @@ pub(crate) fn mm_pointer() -> i64 {
 }
 /// `gPhysics->mTimerRunning` (volatile: the simulation thread writes it).
 pub(crate) fn ug_timer_running() -> bool {
+    let f = crate::gamecpp::records::g_physics_rts();
     // SAFETY: the game's physics object; its record's member
-    unsafe {
-        let p = crate::gamecpp::globals::get!(gPhysics) as usize;
-        let f = ee_rtsphyscpp_fields(p);
-        core::ptr::read_volatile(core::ptr::addr_of!((*f).mTimerRunning) as *const u8) != 0
-    }
+    unsafe { core::ptr::read_volatile(core::ptr::addr_of!(f.mTimerRunning) as *const u8) != 0 }
 }
 
 // ---- the world's objects: the units, their classes and upgrades, the tech nodes, the players, the options (the
@@ -944,9 +939,7 @@ pub(crate) fn with_world<R>(default: R, f: impl FnOnce(&WorldView<'_>) -> R) -> 
 
 /// `gWorld.mGameScreenActive = active` (the world's record).
 fn set_game_screen_active(active: bool) {
-    if ee_sim::world::layout::layout().world_address != 0 {
-        crate::gamecpp::records::g_fields().mGameScreenActive = active;
-    }
+    crate::gamecpp::records::g_fields().mGameScreenActive = active;
 }
 
 pub(crate) fn loading_saved_game() -> bool {

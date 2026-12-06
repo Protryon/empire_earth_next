@@ -1037,7 +1037,7 @@ pub fn pobj<'a>(pl: P) -> &'a mut ee_sim::units::player_objects::EeUnitsPlayerOb
 /// Computer player `cp`'s record (`EeCpFields`), read or written in place (`cp` a live `EEComputerPlayer*`).
 pub fn cpf<'a>(cp: P) -> &'a mut ee_sim::cp::fields::EeCpFields {
     // SAFETY: a live computer player the caller holds, on the thread that owns it
-    unsafe { &mut *ee_sim::cp::fields::fields_of(cp as u64) }
+    unsafe { &mut *records::cp_fields(cp) }
 }
 
 /// Computer player `cp`'s pointer members and engine (`EeCpObjects`), read or written in place.

@@ -418,7 +418,7 @@ pub(crate) fn civc_player_fields(player: usize) -> usize {
     if player == 0 {
         0
     } else {
-        ee_sim::world::player_fields::fields_of(player as u64) as usize
+        player + core::mem::offset_of!(ee_sim::world::player::Player, fields)
     }
 }
 

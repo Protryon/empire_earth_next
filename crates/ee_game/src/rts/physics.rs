@@ -59,7 +59,7 @@ pub struct EeRtsPhysicsFields {
 
 ee_base::cpp_shims! {
     trait PhysicsCpp;
-    fn fields(physics: usize) -> *mut EeRtsPhysicsFields = crate::rts::physics::fields_of;
+    fn fields(physics: usize) -> *mut EeRtsPhysicsFields = rust::f;
     fn thread_slot(physics: usize) -> *mut *mut c_void = rust::thread_slot;
     fn created_slot(physics: usize) -> *mut *mut c_void = rust::created_slot;
     fn start_slot(physics: usize) -> *mut *mut c_void = rust::start_slot;
@@ -110,8 +110,8 @@ pub(crate) mod rust {
     use ee_base::fs::cppfile::{ee_fs_read_ulong, CppFile};
     use ee_base::fs::FsWrite;
 
-    fn f(physics: usize) -> *mut EeRtsPhysicsFields {
-        PhysicsCpp::fields(&mut ee_base::shim::ShimFfi, physics)
+    pub(super) fn f(physics: usize) -> *mut EeRtsPhysicsFields {
+        physics as *mut EeRtsPhysicsFields
     }
     /// `gPhysicsThreadName` ("Physics")
     pub fn thread_name() -> *const c_char {
@@ -333,13 +333,6 @@ fn with_queue<R>(physics: usize, f: impl FnOnce(&mut std::collections::VecDeque<
         all.remove(&physics);
     }
     r
-}
-
-/// `QueueServerMessage(message)`: `mServerMessages.push_back(message)`.
-/// The physics' `RTSPhysics` record (its first base: the object's address; was EEPhysics.cpp's
-/// `ee_rtsphyscpp_fields`).
-pub fn fields_of(physics: usize) -> *mut EeRtsPhysicsFields {
-    physics as *mut EeRtsPhysicsFields
 }
 
 /// The physics' `mRandom` (a `URandom`: ee_base's `EeURandom`).

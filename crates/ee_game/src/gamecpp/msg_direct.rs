@@ -255,8 +255,15 @@ pub(crate) fn voting_propose(edict: u16) {
 
 /// `gWorld.mScenarioManager->mLastChatText = text` (a live UWideString).
 pub(crate) fn scenario_set_last_chat(text: P) {
-    let manager = records::g_fields().mScenarioManager as P;
-    super::wstr::assign_from(manager + ee_sim::world::layout::layout().scenario_last_chat as usize, text);
+    #[cfg(not(test))]
+    {
+        let manager = records::g_fields().mScenarioManager as P;
+        let offset = core::mem::offset_of!(super::scenario_host::EeScenarioManagerLayout, mData)
+            + core::mem::offset_of!(ee_sim::scenario::elements::EeScenarioManagerData, mLastChatText);
+        super::wstr::assign_from(manager + offset, text);
+    }
+    #[cfg(test)]
+    let _ = text;
 }
 
 // ---- the players (their records; the economy's Rust: ee_sim units player_econ.rs)

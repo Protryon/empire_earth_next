@@ -1688,7 +1688,7 @@ pub fn ee_gamecpp_ro_world_key() -> u64 {
                     let kind = if command == 0 {
                         0
                     } else {
-                        unsafe { *((command + ee_sim::world::layout::layout().action_type as usize) as *const u32) }
+                        unsafe { (*(command as *const ee_sim::units::script::Action)).kind }
                     };
                     key.add(kind);
                     let built = (crate::gamecpp::records::cx(complex).mIsBuilt as i64) != 0;
