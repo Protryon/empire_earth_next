@@ -852,7 +852,7 @@ impl PatrolHost for OpHost<'_> {
 
 #[cfg(not(test))]
 fn pg_of(group: u64) -> *mut pg::EeUnitsPatrolGroup {
-    group as usize as *mut pg::EeUnitsPatrolGroup
+    std::ptr::with_exposed_provenance_mut(group as usize)
 }
 
 impl CalamityHost for OpHost<'_> {
@@ -1406,7 +1406,7 @@ impl BuildHost for OpHost<'_> {
     }
     fn surrounding_tiles(&mut self, target: u64) -> Vec<(i32, i32)> {
         let mut tiles: Vec<(i32, i32)> = Vec::new();
-        let mut io = EeUnitsGoalIo { sink: (&mut tiles as *mut Vec<(i32, i32)>).cast(), ..Default::default() };
+        let mut io = EeUnitsGoalIo { sink: std::ptr::from_mut(&mut tiles).cast(), ..Default::default() };
         self.call(EE_UNITS_GOAL_HOST_SURROUNDING_TILES, target, 0, &mut io);
         tiles
     }
@@ -1856,11 +1856,12 @@ pub unsafe fn ee_units_rust_goal(
     let wrapped;
     // SAFETY: the caller's contract
     let (host_ptr, table) = unsafe {
-        if (*host).op as usize == crate::units::goal_obj::base_host_op as *const () as usize {
+        let base_op = [(*host).op, crate::units::goal_obj::base_host_op][1];
+        if std::ptr::fn_addr_eq((*host).op, base_op) {
             (host, &*host)
         } else {
-            wrapped = EeUnitsGoalHost { context: host as *mut c_void, op: crate::units::goal_obj::base_host_op };
-            (&wrapped as *const EeUnitsGoalHost, &wrapped)
+            wrapped = EeUnitsGoalHost { context: host.cast_mut().cast(), op: crate::units::goal_obj::base_host_op };
+            (std::ptr::from_ref(&wrapped), &wrapped)
         }
     };
     // the base goal's record first (EEUnitGoal's Save and Load; not the heal goal's), for every kind

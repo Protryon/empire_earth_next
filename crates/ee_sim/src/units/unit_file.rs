@@ -59,13 +59,13 @@ pub unsafe extern "C" fn ee_units_unit_file(
         live_state: u8::from(!complex.is_null() && crate::save_versions::EESaveHasLiveState(major, minor)),
         running_state: u8::from(!complex.is_null() && crate::save_versions::EESaveHasRunningState(major, minor)),
     };
-    let c = &mut ctx as *mut Context as *mut c_void;
+    let c = std::ptr::from_mut(&mut ctx).cast::<c_void>();
     // SAFETY: the caller's contract; the context lives across the call
     let r = unsafe {
         if load {
-            ee_units_unit_load(c, operation, rts, fields, complex, &input)
+            ee_units_unit_load(c, operation, u, rts, fields, complex, &input)
         } else {
-            ee_units_unit_save(c, operation, rts, fields, complex, &input)
+            ee_units_unit_save(c, operation, u, rts, fields, complex, &input)
         }
     };
     if !spare.is_null() {
@@ -81,7 +81,7 @@ pub unsafe extern "C" fn ee_units_unit_file(
 /// `ctx` the live [`Context`]; `io` a live record.
 unsafe extern "C" fn operation(ctx: *mut c_void, op: i32, index: u32, io: *mut EeUnitsUnitSaveIo) -> i32 {
     // SAFETY: the caller's contract
-    let (ctx, io) = unsafe { (&*(ctx as *const Context), &mut *io) };
+    let (ctx, io) = unsafe { (&*ctx.cast::<Context>(), &mut *io) };
     if crate::units::save_prim::is_primitive(op) {
         // SAFETY: the context's live file
         return unsafe { crate::units::save_prim::game::ee_units_save_primitive(ctx.file, op, io) };
@@ -105,12 +105,12 @@ unsafe fn statement(ctx: &Context, op: i32, index: u32, io: &mut EeUnitsUnitSave
         let cx = crate::units::rec::complex(unit);
         let (location, waypoints) = crate::units::rec::with_unit(unit, |u| {
             (
-                std::ptr::addr_of!(u.physical_model.location) as *mut c_void,
-                u.waypoints as *mut crate::units::waypoints::EeUnitsWaypoints,
+                std::ptr::addr_of!(u.physical_model.location).cast_mut().cast::<c_void>(),
+                std::ptr::with_exposed_provenance_mut::<crate::units::waypoints::EeUnitsWaypoints>(u.waypoints),
             )
         })
         .unwrap_or((std::ptr::null_mut(), std::ptr::null_mut()));
-        let p = |x: *const u8| x as *const c_void;
+        let p = |x: *const u8| x.cast::<c_void>();
         let r: i32 = match op {
             EE_UNITS_UNIT_SAVE_PART => match index {
                 EE_UNITS_UNIT_SAVE_PART_PROJECTILE_START => (crate::host::game().ee_ge_3d_point_save)(
@@ -192,7 +192,7 @@ unsafe fn statement(ctx: &Context, op: i32, index: u32, io: &mut EeUnitsUnitSave
                 r
             }
             EE_UNITS_DOPS_SET_LOCATION => {
-                *(location as *mut GeTransformation) = LOCATION.get();
+                *location.cast::<GeTransformation>() = LOCATION.get();
                 0
             }
             EE_UNITS_DOPS_TILE_LOAD => {
@@ -287,7 +287,7 @@ unsafe fn statement(ctx: &Context, op: i32, index: u32, io: &mut EeUnitsUnitSave
             EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_TURRETS => {
                 crate::units::cu_more::game::ee_units_cu_more(
                     crate::units::cu_more::EE_UNITS_CUM_DO_RESIZE_TURRETS,
-                    unit as usize as *mut c_void,
+                    std::ptr::with_exposed_provenance_mut(unit as usize),
                     io.i as i32 as u32 as i64,
                     0,
                     0,

@@ -90,22 +90,25 @@ pub(crate) fn with_unit_mut<R>(handle: u64, f: impl FnOnce(&mut Unit) -> R) -> O
 }
 
 fn at<T>(object: usize, offset: u64) -> *mut T {
-    (object + offset as usize) as *mut T
+    std::ptr::with_exposed_provenance_mut(object + offset as usize)
 }
 
 /// `RTSUnit`'s record.
 pub fn rts(unit: u64) -> *mut EeUnitsRtsUnitFields {
-    at(unit as usize, crate::world::heads::RTS_UNIT_FIELDS as u64)
+    with_unit_mut(unit, |u| std::ptr::addr_of_mut!(u.rts))
+        .unwrap_or_else(|| at(unit as usize, std::mem::offset_of!(Unit, rts) as u64))
 }
 
 /// `EEUnit`'s record.
 pub fn unit(unit: u64) -> *mut EeUnitsUnitFields {
-    at(unit as usize, crate::world::heads::UNIT_FIELDS as u64)
+    with_unit_mut(unit, |u| std::ptr::addr_of_mut!(u.unit))
+        .unwrap_or_else(|| at(unit as usize, std::mem::offset_of!(Unit, unit) as u64))
 }
 
 /// `EEComplexUnit`'s record.
 pub(crate) fn complex(unit: u64) -> *mut EeUnitsComplexUnitFields {
-    at(unit as usize, crate::world::heads::COMPLEX_UNIT_FIELDS as u64)
+    with_unit_mut(unit, |u| std::ptr::addr_of_mut!(u.complex))
+        .unwrap_or_else(|| at(unit as usize, std::mem::offset_of!(Unit, complex) as u64))
 }
 
 /// `mUnitClass`'s record.
@@ -113,8 +116,9 @@ pub(crate) fn complex(unit: u64) -> *mut EeUnitsComplexUnitFields {
 /// # Safety
 /// A live `EEUnit` with a class.
 pub unsafe fn class(u: u64) -> *mut EeUnitsUnitClassFields {
-    // SAFETY: the caller's contract
-    at(unsafe { (*unit(u)).mUnitClass } as usize, std::mem::offset_of!(crate::world::UnitClass, fields) as u64)
+    let cls =
+        with_unit(u, |unit| unit.unit.mUnitClass as usize).unwrap_or_else(|| unsafe { (*unit(u)).mUnitClass as usize });
+    at(cls, std::mem::offset_of!(crate::world::UnitClass, fields) as u64)
 }
 
 /// `mStats`' record.
@@ -122,8 +126,8 @@ pub unsafe fn class(u: u64) -> *mut EeUnitsUnitClassFields {
 /// # Safety
 /// A live `EEUnit` with stats.
 pub unsafe fn stats(u: u64) -> *mut EeUnitsUnitClassUpgradeFields {
-    // SAFETY: the caller's contract
-    at(unsafe { (*unit(u)).mStats } as usize, std::mem::offset_of!(crate::world::UnitClassUpgrade, fields) as u64)
+    let st = with_unit(u, |unit| unit.unit.mStats as usize).unwrap_or_else(|| unsafe { (*unit(u)).mStats as usize });
+    at(st, std::mem::offset_of!(crate::world::UnitClassUpgrade, fields) as u64)
 }
 
 /// `mComplexUnit`'s handle.
@@ -131,8 +135,8 @@ pub unsafe fn stats(u: u64) -> *mut EeUnitsUnitClassUpgradeFields {
 /// # Safety
 /// A live `EEUnit`.
 pub(crate) unsafe fn complex_unit(u: u64) -> u64 {
-    // SAFETY: the caller's contract
-    unsafe { (*unit(u)).mComplexUnit as usize as u64 }
+    with_unit(u, |unit| unit.unit.mComplexUnit as usize as u64)
+        .unwrap_or_else(|| unsafe { (*unit(u)).mComplexUnit as usize as u64 })
 }
 
 /// A `bool` member as the C++ `return` of it: 0 or 1 (any non-zero byte is true).
@@ -188,5 +192,5 @@ pub(crate) fn graphic(object: u64) -> *mut EeDataGraphicObjectFields {
 /// `index` is inside the array.
 pub(crate) unsafe fn item<T: Copy, const N: usize>(array: *const [T; N], index: i64) -> T {
     // SAFETY: the caller's contract
-    unsafe { *(array as *const T).offset(index as isize) }
+    unsafe { *array.cast::<T>().offset(index as isize) }
 }
