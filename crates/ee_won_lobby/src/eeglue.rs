@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering};
 
 use crate::eegame::{game_call, game_call4, EeWonEeGameCall as GC};
 use crate::eeresource::EE_RESOURCES;
-use crate::lobbydlg::{EeWonLobbyDlg, EeWonLobbyDlgCall as DC};
+use crate::lobbydlg::EeWonLobbyDlgCall as DC;
 
 /// A text's kind (the `value` it goes with).
 #[repr(u32)]
@@ -881,7 +881,7 @@ impl EeWonEeGlue {
                 // `((LobbyRustDialog*)a)->mLobbyDlg`, `((MultiListArea*)a)->mFont->GetHeight()` (R6 WON lobby/net 44)
                 Op::DialogRust => {
                     if let Some(r) = crate::lobbytext::dialog_rust(a) {
-                        return r;
+                        return r.id();
                     }
                 }
                 Op::ListFontHeight => return crate::widgets::list_font_height(a),
@@ -939,11 +939,8 @@ impl EeWonEeGlue {
 
     /// A call on a C++ lobby dialog's Rust object (`mLobbyDlg`).
     fn dialog(&self, dialog: isize, call: DC, a: isize, b: isize) -> isize {
-        let p = self.op1(Op::DialogRust, dialog) as *const EeWonLobbyDlg;
-        if p.is_null() {
-            return 0;
-        }
-        crate::lobbydlg::ee_won_lobbydlg_call(p, call, a, b, 0)
+        let id = self.op1(Op::DialogRust, dialog);
+        crate::lobbydlg::lookup(id).map_or(0, |d| d.call(call, a, b, 0))
     }
 
     /// A `GUIStringData`'s units (`StringUnits`), for the name comparisons (`GUIStringData::Compare`).

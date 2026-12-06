@@ -760,7 +760,7 @@ fn game_more(config: *mut c_void, op: Op, a: isize, b: isize, c: isize, key: isi
                     let line: isize = a; // the line as a GUIString (its one pointer)
                     let d = crate::lobbydlg::ee_won_lobbydlg_of(comp as *const c_void);
                     let add = crate::lobbydlg::EeWonLobbyDlgCall::AddLine;
-                    crate::lobbydlg::ee_won_lobbydlg_call(d, add, &line as *const isize as isize, dc, b)
+                    d.map_or(0, |dlg| dlg.call(add, &line as *const isize as isize, dc, b))
                 }
             }
         }

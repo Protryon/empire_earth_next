@@ -20,7 +20,7 @@ use crate::gameprv::{
 };
 use crate::hostops::rc;
 use crate::lobbyconf::{self, EeWonLobbyConfNum};
-use crate::lobbydlg::{ee_won_lobbydlg_call, ee_won_lobbydlg_of, EeWonLobbyDlgCall};
+use crate::lobbydlg::{ee_won_lobbydlg_of, EeWonLobbyDlgCall};
 use crate::lobbyevt::{self, EeWonLobbyEvtField as EF, EeWonLobbyEvtKind as EK};
 use crate::lobbyhost::{ee_won_lobby_sink, EeWonLobbyOp, EeWonLobbyResult};
 use crate::lobbyids;
@@ -486,8 +486,8 @@ pub(crate) fn game_init_host(obj: *mut c_void, op: EeWonLogicOp, a: isize, b: is
         }
         O::SetAdapter => {
             let dlg = ee_won_logicshell_made_dialog(obj, K_INIT_ADAPTER);
-            let d = ee_won_lobbydlg_of(dlg);
-            let addr = ee_won_lobbydlg_call(d, EeWonLobbyDlgCall::SelectedAddress, 0, 0, 0) as u32 as i32;
+            let addr = ee_won_lobbydlg_of(dlg).map_or(0, |d| d.call(EeWonLobbyDlgCall::SelectedAddress, 0, 0, 0)) as u32
+                as i32;
             ee_won_lobby_set_network_adapter(addr);
             0
         }
@@ -1040,8 +1040,7 @@ pub(crate) fn game_lobbycpp_host(
         }
         O::StDialogGameHeld => {
             let dlg = ee_won_logicshell_made_dialog(logic, K_STAGING_CREATE_GAME);
-            let d = ee_won_lobbydlg_of(dlg);
-            ee_won_lobbydlg_call(d, EeWonLobbyDlgCall::GetGame, 0, 0, 0)
+            ee_won_lobbydlg_of(dlg).map_or(0, |d| d.call(EeWonLobbyDlgCall::GetGame, 0, 0, 0))
         }
         O::GameSetMyAddress => {
             let addr = ee_won_lobbyprv_my_address(in_c as i32);

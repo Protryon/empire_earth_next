@@ -1,6 +1,6 @@
 use super::*;
 use crate::eegame::{testgame, EeGameRef, EeWonEeGameOp};
-use crate::lobbydlg::{ee_won_lobbydlg_free, ee_won_lobbydlg_new, EeWonLobbyDlgKind, EeWonLobbyDlgOp};
+use crate::lobbydlg::{EeWonLobbyDlgKind, EeWonLobbyDlgOp, LobbyDlgRef};
 use std::cell::RefCell;
 use std::ffi::c_void;
 
@@ -30,7 +30,7 @@ struct Replay {
     at: usize,
     failed: Option<String>,
     game: EeGameRef,
-    dialog: *mut crate::lobbydlg::EeWonLobbyDlg,
+    dialog: LobbyDlgRef,
     options: Vec<Options>,
     player_type: isize,
 }
@@ -120,7 +120,7 @@ unsafe extern "C" fn replay_host(
     use EeWonEeGlueOp as O;
     match op {
         O::GameRust => return with(|r| r.game.id()),
-        O::DialogRust => return if a == CONNECT_DIALOG { with(|r| r.dialog) as isize } else { 0 },
+        O::DialogRust => return if a == CONNECT_DIALOG { with(|r| r.dialog.id()) } else { 0 },
         O::ItemGame => return if a != 0 { 0x3000 } else { 0 },
         O::SaveChecksum => return 0x1234,
         O::PlayerType => return with(|r| r.player_type),
@@ -218,14 +218,14 @@ fn replay(golden: &'static str) -> Result<usize, String> {
     for w in starts.windows(2) {
         let game = testgame::new(replay_game_ops);
         let dialog =
-            ee_won_lobbydlg_new(CONNECT_DIALOG as *mut c_void, EeWonLobbyDlgKind::Connect, Some(replay_dialog_host));
+            LobbyDlgRef::new(CONNECT_DIALOG as *mut c_void, EeWonLobbyDlgKind::Connect, Some(replay_dialog_host));
         REPLAY.with(|r| {
             *r.borrow_mut() = Some(Replay {
                 lines: lines[w[0] + 1..w[1]].to_vec(),
                 at: 0,
                 failed: None,
                 game: game.clone(),
-                dialog,
+                dialog: dialog.clone(),
                 options: Vec::new(),
                 player_type: 3,
             })
@@ -291,7 +291,7 @@ fn replay(golden: &'static str) -> Result<usize, String> {
                 }
                 "gfree" => {
                     GLUE.call(EeWonEeGlueCall::Reset, 0, 0, 0);
-                    ee_won_lobbydlg_free(dialog);
+                    dialog.free();
                     game.free();
                 }
                 _ => fail(format!("unexpected line '{line}'")),

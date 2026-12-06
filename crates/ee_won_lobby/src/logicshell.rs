@@ -558,8 +558,7 @@ fn made_find_dialog(
     let (name_c, file_c) = unsafe { (CStr::from_ptr(name), CStr::from_ptr(file)) };
     let d = ee_won_gui::compcfg::game_child_component(config as isize, name_c.to_bytes());
     let r = crate::lobbydlg::ee_won_lobbydlg_of(d);
-    // SAFETY: `r` is null or a live `EeWonLobbyDlg`
-    if r.is_null() || crate::lobbydlg::ee_won_lobbydlg_kind(r) != kind {
+    if r.is_none_or(|dlg| dlg.kind() != kind) {
         ee_won_gui::compcfg::raise_missing(name_c.to_bytes(), file_c, line);
         return EE_WON_LOBBY_THROWN;
     }
@@ -780,13 +779,13 @@ fn init_list(which: isize) -> Option<*mut c_void> {
 }
 
 /// `logic->mDialog[slot]`: its Rust object and its C++ `Component*` (None unbound or without the dialog).
-fn dialog(logic: *mut c_void, slot: i32) -> Option<(*const crate::lobbydlg::EeWonLobbyDlg, isize)> {
+fn dialog(logic: *mut c_void, slot: i32) -> Option<(crate::lobbydlg::LobbyDlgRef, isize)> {
     if !is_made(logic) {
         return None;
     }
     let cpp = made_of(logic).dialogs[slot as usize].get();
-    let d = crate::lobbydlg::ee_won_lobbydlg_of(cpp);
-    (!d.is_null()).then_some((d.cast_const(), cpp as isize))
+    let d = crate::lobbydlg::ee_won_lobbydlg_of(cpp)?;
+    Some((d, cpp as isize))
 }
 
 /// `logic->mDialog[slot]->LCall(call, a, b)`.
@@ -798,8 +797,7 @@ fn dlg_lcall(
     b: isize,
 ) -> Option<isize> {
     let (d, _) = dialog(logic, slot)?;
-    // SAFETY: the shell's live dialog
-    Some(crate::lobbydlg::ee_won_lobbydlg_call(d, call, a, b, 0))
+    Some(d.call(call, a, b, 0))
 }
 
 /// `LobbyDoDialog(logic->mDialog[slot].get())` (-1 without a lobby).

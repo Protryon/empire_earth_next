@@ -1237,8 +1237,7 @@ pub(crate) fn find_dialog_held(
 ) -> *mut c_void {
     let d = ee_won_gui::compcfg::game_child_component(config as isize, name.to_bytes());
     let r = crate::lobbydlg::ee_won_lobbydlg_of(d);
-    // SAFETY: `r` is null or live `EeWonLobbyDlg`
-    if r.is_null() || crate::lobbydlg::ee_won_lobbydlg_kind(r) != kind {
+    if r.is_none_or(|dlg| dlg.kind() != kind) {
         ee_won_gui::compcfg::raise_missing(name.to_bytes(), file, line);
         return null_mut();
     }
@@ -1765,8 +1764,7 @@ pub(crate) fn dlglogic_op(op: crate::dlglogic::EeWonDlgLogicOp, a: isize, b: isi
             };
             let d = ee_won_gui::compcfg::game_child_component(a, name.to_bytes());
             let r = crate::lobbydlg::ee_won_lobbydlg_of(d);
-            // SAFETY: `r` is null or live `EeWonLobbyDlg`
-            if r.is_null() || crate::lobbydlg::ee_won_lobbydlg_kind(r) != kind {
+            if r.is_none_or(|dlg| dlg.kind() != kind) {
                 ee_won_gui::compcfg::raise_missing(name.to_bytes(), c"DialogLogic.cpp", line);
                 return Some(0);
             }

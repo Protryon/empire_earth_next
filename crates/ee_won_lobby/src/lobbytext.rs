@@ -777,18 +777,17 @@ fn dialog_input(logic: isize, k: usize, member: isize) -> Option<isize> {
 }
 
 /// The game's lobby dialog `d`'s Rust object (`None` outside the game, unregistered or not a lobby dialog).
-pub(crate) fn dialog_rust(d: isize) -> Option<isize> {
+pub(crate) fn dialog_rust(d: isize) -> Option<crate::lobbydlg::LobbyDlgRef> {
     if LOGIC_DIALOGS_AT.load(std::sync::atomic::Ordering::Acquire) == 0 || d == 0 || !is_game() {
         return None;
     }
-    let r = crate::lobbydlg::ee_won_lobbydlg_of(d as *const std::ffi::c_void) as isize;
-    (r != 0).then_some(r)
+    crate::lobbydlg::ee_won_lobbydlg_of(d as *const std::ffi::c_void)
 }
 
 /// `((LobbyRustDialog*)d)->LCall(call, a, b, c)` on the game's dialog `d` (`None` outside the game).
 fn dlg_call(d: isize, call: crate::lobbydlg::EeWonLobbyDlgCall, a: isize, b: isize, c: isize) -> Option<isize> {
-    let dlg = dialog_rust(d)? as *const crate::lobbydlg::EeWonLobbyDlg;
-    Some(crate::lobbydlg::ee_won_lobbydlg_call(dlg, call, a, b, c))
+    let dlg = dialog_rust(d)?;
+    Some(dlg.call(call, a, b, c))
 }
 
 /// DialogLogic's dialog texts (dlglogic.rs, in the game): the status dialog's texts and status, the OK/Cancel

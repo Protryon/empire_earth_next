@@ -437,10 +437,9 @@ pub(crate) fn ctl_op(ctl: isize, op: Op, a: isize, b: isize, c: isize) -> Option
         }
         // `((LobbyRustDialog*)a)->LCall(FileListFiles, EELobbyFn2988E9(), ".ees")`
         Op::FileDialogListSaves => {
-            let dlg = lt::dialog_rust(a)? as *const crate::lobbydlg::EeWonLobbyDlg;
+            let dlg = lt::dialog_rust(a)?;
             let (dir, ext) = (c"data\\Saved Games\\", c".ees");
-            w::zero(crate::lobbydlg::ee_won_lobbydlg_call(
-                dlg,
+            w::zero(dlg.call(
                 crate::lobbydlg::EeWonLobbyDlgCall::FileListFiles,
                 dir.as_ptr() as isize,
                 ext.as_ptr() as isize,
