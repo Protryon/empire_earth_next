@@ -96,7 +96,7 @@ pub struct EeUiBackgroundFields {
     /// members are [`Bg::virt`]'s match).
     pub mKind: EeUiBgKind,
     /// Deallocator for Rust-allocated background subclasses (`Box::from_raw`), or `None` for plain `EeUiBackgroundFields`.
-    pub mRustFree: Option<unsafe extern "C" fn(*mut c_void)>,
+    pub mRustFree: Option<unsafe fn(*mut c_void)>,
 }
 
 /// A background's class (`UIBackground`'s family: the kind its most derived constructor sets).

@@ -62,7 +62,7 @@ fn the_virtual_change_range_reenters() {
         static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
         static OBJ: RefCell<Option<SliderRef>> = const { RefCell::new(None) };
     }
-    unsafe extern "C" fn h(_: *mut c_void, op: Op, a: isize, _: isize, _: isize, _: isize, f: *mut f32) -> isize {
+    unsafe fn h(_: *mut c_void, op: Op, a: isize, _: isize, _: isize, _: isize, f: *mut f32) -> isize {
         LOG.with(|l| l.borrow_mut().push(format!("{op:?} {a}")));
         match op {
             // SAFETY: four floats

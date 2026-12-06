@@ -65,7 +65,7 @@ fn unknown_controls_answer_as_missing_ones() {
     assert_eq!(put_text(f, EE_SCREENS_TEXT_LABEL, 2, b"x"), Some(0));
 }
 
-unsafe extern "C" fn quiet(
+unsafe fn quiet(
     _: *mut c_void,
     _: ee_ui::obj::EeUiOp,
     _: isize,
@@ -125,7 +125,7 @@ thread_local! {
 }
 
 /// A list box's per-type host in the tests: every op recorded (the lines are the Rust list's, UI round 15).
-unsafe extern "C" fn list_host(
+unsafe fn list_host(
     _: *mut c_void,
     o: ee_ui::obj::EeUiOp,
     a: isize,

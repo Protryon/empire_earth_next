@@ -14,7 +14,6 @@ pub struct UiRect {
 const _: () = assert!(core::mem::size_of::<UiRect>() == 0x10);
 
 /// `GE2DPoint`: x, y.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct UiPoint {
     pub x: f32,

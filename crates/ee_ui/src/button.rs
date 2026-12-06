@@ -49,7 +49,6 @@ pub(crate) fn is_none32(v: u32) -> bool {
 }
 
 /// `GEColor`: red, green, blue.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct UiColor {
     pub red: f32,
@@ -59,7 +58,6 @@ pub struct UiColor {
 
 /// `UIButton`'s members in their C++ order (the record starts at `mTextRectangle`). The pointers are C++'s and
 /// never dereferenced here.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct ButtonFields {
     pub text_rect: UiRect,
@@ -520,7 +518,6 @@ pub fn box_rect(rect: &UiRect, scale_bitmap: bool) -> UiRect {
 }
 
 /// `UICheckBox`'s members in their C++ order (from `mTextLabel` on).
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct CheckFields {
     /// `UITextLabel*`, C++'s.
@@ -532,7 +529,6 @@ pub struct CheckFields {
 }
 
 /// `UIRadioButton`'s members in their C++ order (from `mOtherNormalBitmap` on).
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct RadioFields {
     pub other_normal_bitmap: *mut c_void,

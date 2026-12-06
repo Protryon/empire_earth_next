@@ -12,7 +12,6 @@ use crate::rect::{UiPoint, UiRect};
 const BUTTON: f32 = 20.0;
 
 /// `UIScrollBar`'s members in their C++ order (from `mIncrementButton` on). The pointers are C++'s.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct ScrollBarFields {
     pub increment_button: usize,
@@ -25,7 +24,6 @@ pub struct ScrollBarFields {
 
 /// A part of the bar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(C)]
 pub enum ScrollPart {
     Increment = 0,
     Decrement = 1,
@@ -72,7 +70,6 @@ pub trait ScrollBarHost {
 
 /// The constructor's geometry for a bar at `at`, `length` long: the control's rectangle, the slider's and the
 /// increment button's location (the decrement button sits at `at`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScrollBarLayout {
     pub rect: UiRect,

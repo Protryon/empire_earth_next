@@ -80,7 +80,7 @@ pub struct EeUiControlFields {
     /// `EeUiBitmapFields`, an `EEUIRustControl` kind's `EeScreens*Fields`), else NULL.
     pub mKindRecord: *mut c_void,
     /// Deallocator for Rust-allocated controls (`Box::from_raw`), or `None` for C++-allocated controls.
-    pub mRustFree: Option<unsafe extern "C" fn(*mut c_void)>,
+    pub mRustFree: Option<unsafe fn(*mut c_void)>,
 }
 
 /// A control's class (`UIControl::GetKind()`, set by each constructor, the most derived one last): the toolkit's
@@ -866,7 +866,7 @@ impl Ctl {
 /// # Safety
 /// `rec` is the live base of `cpp`; `rect` four live floats.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_ui_control_init(
+pub unsafe fn ee_ui_control_init(
     rec: *mut EeUiControlFields,
     cpp: *mut c_void,
     host: EeUiHostFn,
@@ -888,7 +888,7 @@ pub unsafe extern "C" fn ee_ui_control_init(
 ///
 /// # Safety
 /// `rec` is a live record [`ee_ui_control_init`] set up.
-pub unsafe extern "C" fn ee_ui_control_release(rec: *mut EeUiControlFields) {
+pub unsafe fn ee_ui_control_release(rec: *mut EeUiControlFields) {
     // SAFETY: the contract
     let cpp = unsafe { (*rec).mCpp };
     crate::direct::forget_control(cpp);

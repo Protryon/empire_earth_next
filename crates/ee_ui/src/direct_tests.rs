@@ -43,7 +43,7 @@ fn unknown_objects_answer_nothing() {
     assert_eq!(background_call(x, EeUiBgCall::SetVisibility, 1, 0), 0);
 }
 
-unsafe extern "C" fn quiet(_: *mut c_void, _: EeUiOp, _: isize, _: isize, _: isize, _: isize, _: *mut f32) -> isize {
+unsafe fn quiet(_: *mut c_void, _: EeUiOp, _: isize, _: isize, _: isize, _: isize, _: *mut f32) -> isize {
     0
 }
 

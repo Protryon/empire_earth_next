@@ -720,17 +720,17 @@ pub fn ee_ui_combo_ge_text(combo: &EeUiCombo) -> *mut c_void {
 }
 
 /// The constructor's drop button ([`combo::drop_rect`]).
-pub extern "C" fn ee_ui_combo_drop_rect(control: UiRect, given: UiRect) -> UiRect {
+pub fn ee_ui_combo_drop_rect(control: UiRect, given: UiRect) -> UiRect {
     combo::drop_rect(&control, &given)
 }
 
 /// The constructor's text box ([`combo::text_rect`]).
-pub extern "C" fn ee_ui_combo_text_rect(control: UiRect, given: UiRect, drop_width: u32) -> UiRect {
+pub fn ee_ui_combo_text_rect(control: UiRect, given: UiRect, drop_width: u32) -> UiRect {
     combo::text_rect(&control, &given, drop_width)
 }
 
 /// The constructor's list ([`combo::list_rect`]).
-pub extern "C" fn ee_ui_combo_list_rect(control: UiRect, text_bottom: f32, max_height: u32) -> UiRect {
+pub fn ee_ui_combo_list_rect(control: UiRect, text_bottom: f32, max_height: u32) -> UiRect {
     combo::list_rect(&control, text_bottom, max_height)
 }
 

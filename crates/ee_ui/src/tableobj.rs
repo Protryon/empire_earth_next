@@ -123,7 +123,6 @@ pub enum EeUiTableKind {
 }
 
 /// A control's constructor's arguments ([`Op::TblMake`]); each kind reads the fields its constructor takes.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeUiTableMake {
     pub kind: EeUiTableKind,
@@ -280,7 +279,6 @@ pub enum EeUiTableCall {
 }
 
 /// `AddControlLike`'s arguments.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeUiTableLike {
     pub template_id: i32,

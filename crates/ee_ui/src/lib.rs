@@ -136,7 +136,7 @@ pub mod lle_make {
         unreachable!()
     }
     #[allow(clippy::too_many_arguments)]
-    pub unsafe extern "C" fn ee_ui_make_list_box_raw(
+    pub unsafe fn ee_ui_make_list_box_raw(
         _: u32,
         _: *const EeUiLineOps,
         _: *const c_void,

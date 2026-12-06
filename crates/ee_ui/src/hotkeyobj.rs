@@ -178,14 +178,14 @@ impl EeUiHotKey {
         }
     }
 
-    /// `SetModifier(code, slot)`.
-    pub fn set_modifier(&self, code: u32, slot: usize) {
-        hotkey::set_modifier(&mut SingleKey(self), self.as_cpp(), code, slot);
+    /// `SetModifier(key_code, slot)`.
+    pub fn set_modifier(&self, key_code: u32, slot: usize) {
+        hotkey::set_modifier(&mut SingleKey(self), self.as_cpp(), key_code, slot);
     }
 
-    /// `SetKey(code)`.
-    pub fn set_key(&self, code: u32) {
-        SingleKey(self).get_entity(self.as_cpp(), code, KEY_SLOT);
+    /// `SetKey(key_code)`.
+    pub fn set_key(&self, key_code: u32) {
+        SingleKey(self).get_entity(self.as_cpp(), key_code, KEY_SLOT);
         self.count_keys();
     }
 

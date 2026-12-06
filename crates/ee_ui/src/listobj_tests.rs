@@ -130,7 +130,7 @@ unsafe extern "C" fn eq(a: *const c_void, b: *const c_void) -> bool {
 }
 
 /// A host answering every op 0 but the line count (the virtual `GetNumLines`), read from the object.
-unsafe extern "C" fn host(o: *mut c_void, op: Op, _: isize, _: isize, _: isize, _: isize, _: *mut f32) -> isize {
+unsafe fn host(o: *mut c_void, op: Op, _: isize, _: isize, _: isize, _: isize, _: *mut f32) -> isize {
     if op == Op::ListNumLines && !o.is_null() {
         // SAFETY: the test's list (set below)
         return unsafe { (*(o as *const EeUiList)).line_count(0) as isize };

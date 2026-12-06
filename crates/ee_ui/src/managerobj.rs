@@ -1031,7 +1031,7 @@ pub unsafe fn ee_ui_manager_call(
 }
 
 /// `UIManager::GetMouseWheelScrollAmount`'s step from the wheel's normalized value.
-pub extern "C" fn ee_ui_manager_wheel_scroll_amount(value: i32) -> i32 {
+pub fn ee_ui_manager_wheel_scroll_amount(value: i32) -> i32 {
     manager::wheel_scroll_amount(value)
 }
 

@@ -367,7 +367,6 @@ pub fn wheel_scroll_amount(value: i32) -> i32 {
 }
 
 /// One queued event (`UIEventTrigger`): the referenced event, its form and entity, C++'s.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Trigger {
     pub event: *mut c_void,

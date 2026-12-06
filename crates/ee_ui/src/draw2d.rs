@@ -214,7 +214,7 @@ pub fn bitmap_set_opacity(bitmap: isize, o: f32, op: impl FnOnce() -> isize) {
 ///
 /// # Safety
 /// `light` and `dark` are `GEColor`s (three floats); `rasterizer` is the control's.
-pub unsafe extern "C" fn ee_ui_draw_border(
+pub unsafe fn ee_ui_draw_border(
     rasterizer: *mut c_void,
     screen: u32,
     rect: UiRect,

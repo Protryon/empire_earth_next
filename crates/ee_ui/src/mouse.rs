@@ -11,7 +11,6 @@
 pub const ERROR_OK: i32 = 0;
 
 /// A question to a mouse button's entity (`ISEntity`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ButtonQuery {
     /// `JustDoublePressed()`.
@@ -25,7 +24,6 @@ pub enum ButtonQuery {
 }
 
 /// A control's mouse handler (`UIControl`'s virtuals).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ControlMouseCall {
     /// `MouseLButtonDoublePressed()`.
@@ -77,7 +75,6 @@ pub fn control_update_mouse(h: &mut impl ControlMouseHost) -> i32 {
 }
 
 /// The mouse entities `UIForm::UpdateMouse` takes from `gISMouse->GetEntity`, in its order.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MouseEntity {
     XAxis = 0,
@@ -89,7 +86,6 @@ pub enum MouseEntity {
 }
 
 /// The form's own mouse events, `UIForm`'s members.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FormMouseEvent {
     Move = 0,
@@ -106,7 +102,6 @@ pub enum FormMouseEvent {
 }
 
 /// A question to one of the form's mouse entities.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EntityQuery {
     /// `GetValue() != 0`.

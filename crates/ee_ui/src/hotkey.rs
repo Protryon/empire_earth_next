@@ -202,7 +202,6 @@ pub fn update_keyboard(h: &mut impl KeyboardHost) -> i32 {
 pub type Event = *mut c_void;
 
 /// The calls a hot key's event setters make on an event.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EventCall {
     /// `Uninitialize`.

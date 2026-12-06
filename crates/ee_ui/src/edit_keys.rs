@@ -18,7 +18,6 @@ use crate::rect::UiPoint;
 use crate::text::{empty, Mbcs};
 
 /// What the dispatch asks of the keyboard, as `UIEditBox.cpp` asked it.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EditKey {
     /// `UIControl::ShiftKeyPressed()` (Shift just pressed or held).
@@ -63,7 +62,6 @@ pub enum EditKey {
 
 /// The box's timers: `mRepeatPoll` (50 ms), `mRepeatDelayPoll` (500 ms), `mCursorPoll` (the caret's blink),
 /// `mScrollPoll` (a drag's auto-scroll, 25 ms).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EditPoll {
     Repeat = 0,
@@ -74,7 +72,6 @@ pub enum EditPoll {
 
 /// What is done to a timer: `GetIsRunning`, `Poll` (the steps elapsed), `Start`, `Stop` (the answer is the first
 /// two's).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PollOp {
     Running = 0,

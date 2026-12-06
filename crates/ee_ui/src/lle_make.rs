@@ -251,7 +251,7 @@ pub unsafe fn manager_bitmap(form: *mut c_void, idx: isize) -> *mut c_void {
     direct::manager_call(mgr, EeUiManagerCall::Bitmap, idx, 0, 0) as *mut c_void
 }
 
-unsafe extern "C" fn rust_bitmap_op(
+unsafe fn rust_bitmap_op(
     obj: *mut c_void,
     op: EeUiOp,
     a: isize,

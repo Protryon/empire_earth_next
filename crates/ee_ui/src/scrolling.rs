@@ -13,7 +13,6 @@ use crate::rect::{float_to_long, um_floor, UiRect};
 pub const TRIGGER_SCROLLING_FINISHED: u32 = 0x3f4;
 
 /// The three timers.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScrollPoll {
     /// `mScrollPoll`: one pixel per tick.
@@ -25,7 +24,6 @@ pub enum ScrollPoll {
 }
 
 /// What is done to a timer.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PollCall {
     Running = 0,
@@ -38,7 +36,6 @@ pub enum PollCall {
 }
 
 /// The label's members the scroll keeps.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScrollField {
     StartingLine = 0,
