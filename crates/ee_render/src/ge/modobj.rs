@@ -17,7 +17,7 @@
 //! calls did. No reference to an object lives across a host call.
 //!
 //! The arrays the header's accessors return references into (transforms, boxes, tag points, radii) are Rust
-//! vectors of the `#[repr(C)]` mirrors (`types.rs`), allocated once; the accessors index them in C++ as the inline
+//! vectors of the C-layout mirrors (`types.rs`), allocated once; the accessors index them in C++ as the inline
 //! accessors indexed the members. The vertex and polygon arrays, the materials and the `UString`s stay C++ objects
 //! (`GERasterizer`'s, `GEMaterial`, `new UString[n]`), held by pointer.
 
@@ -466,7 +466,7 @@ impl EeGeModel {
         if rust.is_null() {
             return None;
         }
-        let (v, pa) = (rust as *mut va::EeGeVertexArray, rust as *mut va::EeGePolygonArray);
+        let (v, pa) = (rust.cast::<va::EeGeVertexArray>(), rust.cast::<va::EeGePolygonArray>());
         let (index, value) = (a as u32 as u32, b as *mut f32);
         // SAFETY: the caller's contract: `rust` is the array's, `b` the operation's floats or out array
         unsafe {
@@ -672,7 +672,7 @@ impl EeGeModel {
     pub unsafe fn destroy(p: *mut Self) {
         let mut i: u32 = 0;
         while i < md(p).frame_count {
-            if !Self::is_shared(p, i) {
+            if !md(p).is_shared(i) {
                 let array = at(&md(p).vertices, i);
                 if array != 0 {
                     Self::op(p, EeGeModOp::VertexDelete, array, 0, 0, 0);
@@ -739,22 +739,13 @@ impl EeGeModel {
     }
 
     /// Whether frame `i` is in `mSharedFrames`.
-    ///
-    /// # Safety
-    /// `p` is live.
-    unsafe fn is_shared(p: *mut Self, i: u32) -> bool {
-        // SAFETY: the caller's contract
-        unsafe { Self::shared_offset(p, i).is_some() }
+    fn is_shared(&self, i: u32) -> bool {
+        self.shared_offset(i).is_some()
     }
 
     /// `mSharedFrames.find(i)->second`.
-    ///
-    /// # Safety
-    /// `p` is live.
-    unsafe fn shared_offset(p: *mut Self, i: u32) -> Option<i32> {
-        // SAFETY: the caller's contract
-        let shared = unsafe { &md(p).shared };
-        shared.binary_search_by_key(&i, |e| e.0).ok().map(|k| shared[k].1)
+    fn shared_offset(&self, i: u32) -> Option<i32> {
+        self.shared.binary_search_by_key(&i, |e| e.0).ok().map(|k| self.shared[k].1)
     }
 
     /// `AllocateInternalData`: a vertex array per frame not shared and the LOD 0 polygon array (the active
@@ -798,7 +789,7 @@ impl EeGeModel {
             for (i, slot) in tags.iter_mut().enumerate() {
                 if m.shared.binary_search_by_key(&(i as u32), |e| e.0).is_err() {
                     let points = vec![Ge3DPoint::default(); m.tag_len].into_boxed_slice();
-                    *slot = Box::into_raw(points) as *mut Ge3DPoint;
+                    *slot = Box::into_raw(points).cast();
                 }
             }
         }
@@ -935,10 +926,10 @@ impl EeGeModel {
                 let target = frame.target;
                 let array = at(&md(p).vertices, target);
                 for (k, point) in frame.points.iter().enumerate().filter(|_| array != 0) {
-                    Self::op(p, EeGeModOp::VertexSetPoint, array, k as isize, point as *const Ge3DPoint as isize, 0);
+                    Self::op(p, EeGeModOp::VertexSetPoint, array, k as isize, ptr::from_ref(point) as isize, 0);
                 }
                 for (k, normal) in frame.normals.iter().enumerate().filter(|_| array != 0) {
-                    Self::op(p, EeGeModOp::VertexSetNormal, array, k as isize, normal as *const GeVector as isize, 0);
+                    Self::op(p, EeGeModOp::VertexSetNormal, array, k as isize, ptr::from_ref(normal) as isize, 0);
                 }
                 for (k, uv) in frame.uvs.iter().enumerate().filter(|_| array != 0) {
                     Self::op(p, EeGeModOp::VertexSetUv, array, k as isize, uv.as_ptr() as isize, 0);
@@ -1084,7 +1075,7 @@ impl EeGeModel {
             let normals = model_geom::vertex_normals(&points, &indices);
             for j in 0..md(p).vertex_count {
                 let n = normals.get(j as usize).copied().unwrap_or_default();
-                Self::op(p, EeGeModOp::VertexSetNormal, array, j as isize, &n as *const GeVector as isize, 0);
+                Self::op(p, EeGeModOp::VertexSetNormal, array, j as isize, ptr::from_ref(&n) as isize, 0);
             }
         }
     }
@@ -1178,13 +1169,13 @@ impl EeGeModel {
         let count = Self::op(p, EeGeModOp::VertexSize, array, 0, 0, 0) as u32;
         for i in 0..count {
             let mut point = Ge3DPoint::default();
-            Self::op(p, EeGeModOp::VertexGetPoint, array, i as isize, &mut point as *mut Ge3DPoint as isize, 0);
+            Self::op(p, EeGeModOp::VertexGetPoint, array, i as isize, ptr::from_mut(&mut point) as isize, 0);
             let moved = scale.apply_point(point);
-            Self::op(p, EeGeModOp::VertexSetPoint, array, i as isize, &moved as *const Ge3DPoint as isize, 0);
+            Self::op(p, EeGeModOp::VertexSetPoint, array, i as isize, ptr::from_ref(&moved) as isize, 0);
             let mut normal = GeVector::default();
-            Self::op(p, EeGeModOp::VertexGetNormal, array, i as isize, &mut normal as *mut GeVector as isize, 0);
+            Self::op(p, EeGeModOp::VertexGetNormal, array, i as isize, ptr::from_mut(&mut normal) as isize, 0);
             let turned = scale.apply_vector(normal);
-            Self::op(p, EeGeModOp::VertexSetNormal, array, i as isize, &turned as *const GeVector as isize, 0);
+            Self::op(p, EeGeModOp::VertexSetNormal, array, i as isize, ptr::from_ref(&turned) as isize, 0);
         }
         let m = md(p);
         let tags = at(&m.frame_tags, frame);
@@ -1466,11 +1457,11 @@ pub unsafe fn ee_ge_mod_triangle(
         let m = &*cppobj::counted::<EeGeModel>(model as usize);
         let vertices = m.vertices.as_ref().expect("a model's vertex arrays")[frame as usize];
         let polygons = m.polygons.as_ref().expect("a model's polygon arrays")[lod as usize];
-        let v = (*(vertices as *const cppobj::CppArray)).rust as *const EeGeVertexArray;
-        let p = (*(polygons as *const cppobj::CppArray)).rust as *const EeGePolygonArray;
+        let v = (*(vertices as *const cppobj::CppArray)).rust.cast::<EeGeVertexArray>();
+        let p = (*(polygons as *const cppobj::CppArray)).rust.cast::<EeGePolygonArray>();
         for corner in 0..3 {
             let index = ee_ge_pa_index(p, polygon as u32, corner).wrapping_add(vertex_start);
-            ee_ge_va_get(v, EeGeVaField::Point, index as u32, out.add(corner as usize) as *mut f32);
+            ee_ge_va_get(v, EeGeVaField::Point, index as u32, out.add(corner as usize).cast());
         }
     }
 }
@@ -1564,7 +1555,7 @@ pub struct PlacedModel {
 /// # Safety
 /// `p` and `from` are live `GEPhysicalModel`s.
 pub unsafe fn ee_ge_pm_assign(p: *mut c_void, from: *const c_void) {
-    let (p, from) = (p as *mut PlacedModel, from as *const PlacedModel);
+    let (p, from) = (p.cast::<PlacedModel>(), from.cast::<PlacedModel>());
     // SAFETY: the caller's contract (the old model may be freed by its release: no reference lives across it)
     unsafe {
         ee_ge_pm_set_model(&mut (*p).model, (*from).model);
@@ -1581,7 +1572,7 @@ pub unsafe fn ee_ge_pm_assign(p: *mut c_void, from: *const c_void) {
 /// # Safety
 /// `p` is a live `GEPhysicalModel` with a model; `viewport` is valid.
 pub unsafe fn ee_ge_pm_visible(p: *const c_void, viewport: *const GeViewport, orthographic: bool) -> bool {
-    let p = &*(p as *const PlacedModel);
+    let p = &*p.cast::<PlacedModel>();
     let m = &*cppobj::counted::<EeGeModel>(p.model as usize);
     let f = p.frame as usize;
     let (internal, boxes, radii) = (m.internal.as_ref(), m.boxes.as_ref(), m.radii.as_ref());
@@ -1701,10 +1692,10 @@ pub unsafe fn ee_ge_mod_ptr(p: *mut EeGeModel, field: EeGeModPtr) -> *mut c_void
         EeGeModPtr::TagPointNames => m.tag_point_names as *mut c_void,
         EeGeModPtr::BoundingRadii => base(&mut m.radii).cast(),
         EeGeModPtr::Name => m.name as *mut c_void,
-        EeGeModPtr::PreTransform => (&mut m.pre as *mut GeTransformation).cast(),
-        EeGeModPtr::PostTransform => (&mut m.post as *mut GeTransformation).cast(),
-        EeGeModPtr::GraphicsTransform => (&mut m.graphics as *mut GeTransformation).cast(),
-        EeGeModPtr::Center => (&mut m.center as *mut Ge3DPoint).cast(),
+        EeGeModPtr::PreTransform => ptr::from_mut(&mut m.pre).cast(),
+        EeGeModPtr::PostTransform => ptr::from_mut(&mut m.post).cast(),
+        EeGeModPtr::GraphicsTransform => ptr::from_mut(&mut m.graphics).cast(),
+        EeGeModPtr::Center => ptr::from_mut(&mut m.center).cast(),
     }
 }
 

@@ -28,7 +28,6 @@ unsafe fn slice_mut<'a, T>(p: *mut T, count: usize) -> &'a mut [T] {
 
 /// The terrain under a farm field, as C++ callbacks over `context` (the `GETerrainMesh`).
 #[derive(Clone, Copy)]
-#[repr(C)]
 pub struct EeGfxFarmTerrain {
     pub context: *mut c_void,
     /// `GetZ(x, y)`

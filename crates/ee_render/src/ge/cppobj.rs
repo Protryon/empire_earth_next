@@ -46,7 +46,7 @@ pub struct CppSurface {
 pub unsafe fn surface_logical_size(cpp: usize, height: bool) -> u32 {
     let s = &*(cpp as *const CppSurface);
     let set = if height { s.logical_height } else { s.logical_width };
-    crate::dx7::surfobj::EeDx7Surface::logical_size(s.counted.rust.cast(), set, s.logical_shift, height)
+    (&*s.counted.rust.cast::<crate::dx7::surfobj::EeDx7Surface>()).logical_size(set, s.logical_shift, height)
 }
 
 /// The Rust object of a reference-counted C++ object (`GEModel*`, `GEMaterial*`, `GEFont*`, `GETexture*`,

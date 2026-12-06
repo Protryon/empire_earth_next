@@ -646,7 +646,7 @@ fn obj(h: H) -> *mut EeDx7Surface {
 
 fn width_of(h: H, height: bool) -> u32 {
     let l = unsafe { (*surface(h)).logical };
-    unsafe { EeDx7Surface::logical_size(obj(h), if height { l.1 } else { l.0 }, l.2, height) }
+    unsafe { (&*obj(h)).logical_size(if height { l.1 } else { l.0 }, l.2, height) }
 }
 
 fn bits(f: f32) -> u32 {
@@ -675,7 +675,7 @@ fn dump_screen(p: *mut EeDx7Screen, owner: H) {
     }
     if (s.current_mode as usize) < n {
         let m: VideoMode = s.modes[s.current_mode as usize];
-        let r = unsafe { core::slice::from_raw_parts(EeDx7Screen::desktop_rectangle(p), 4) };
+        let r = unsafe { *(&mut *p).desktop_rectangle() };
         trace(format!(
             "  current {} {} desktop {:08x} {:08x} {:08x} {:08x}",
             m.mWidth,
@@ -930,33 +930,33 @@ fn surface_op(s: H) {
         }
         6 => {
             let wait = r() % 2 != 0;
-            let res = unsafe { EeDx7Surface::flip(obj(s), gx, host, wait) };
+            let res = unsafe { (&*obj(s)).flip(gx, host, wait) };
             trace(format!("flip {} -> {res}", surface_serial(s)));
         }
         7 => {
-            let res = unsafe { EeDx7Surface::lock(obj(s), gx, host) };
+            let res = unsafe { (&mut *obj(s)).lock(gx, host) };
             trace(format!("lock {} -> {res}", surface_serial(s)));
         }
         8 => {
-            let res = unsafe { EeDx7Surface::unlock(obj(s), gx, host) };
+            let res = unsafe { (&mut *obj(s)).unlock(gx, host) };
             trace(format!("unlock {} -> {res}", surface_serial(s)));
         }
         9 => {
-            let res = unsafe { EeDx7Surface::restore(obj(s), gx, host) };
+            let res = unsafe { (&*obj(s)).restore(gx, host) };
             trace(format!("restore {} -> {res}", surface_serial(s)));
         }
         10 => {
             if colorable(s) {
-                unsafe { EeDx7Surface::set_transparency_color(obj(s), gx, c) };
+                unsafe { (&mut *obj(s)).set_transparency_color(gx, c) };
                 trace(format!("transparency {}", surface_serial(s)));
             }
         }
         11 => {
-            let res = unsafe { EeDx7Surface::text_lock(obj(s)) };
+            let res = unsafe { (&mut *obj(s)).text_lock() };
             trace(format!("text lock {} -> {res}", surface_serial(s)));
         }
         12 => {
-            let res = unsafe { EeDx7Surface::text_unlock(obj(s)) };
+            let res = unsafe { (&mut *obj(s)).text_unlock() };
             trace(format!("text unlock {} -> {res}", surface_serial(s)));
         }
         13 => {
@@ -1036,7 +1036,7 @@ fn sequence(seed: u64) -> u64 {
                         0 => {
                             if n > 0 {
                                 let i = r() % n as u32;
-                                let res = unsafe { EeDx7Screen::set_mode(p, &mut ReplayGx, &mut ReplayHost, i) };
+                                let res = unsafe { (&mut *p).set_mode(&mut ReplayGx, &mut ReplayHost, i) };
                                 trace(format!("set mode {} {i} -> {res}", screen_serial(owner)));
                             }
                         }

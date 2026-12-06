@@ -15,7 +15,6 @@ use crate::gfx::effect_storm::{self, EeGfxStormDraw, EeGfxStormLists, StormHost}
 
 /// The C++ glue's view of an `FSFile&` for the effects (the typed reads and writes, each the `FSFile` call of that
 /// type; `context` is the file).
-#[repr(C)]
 pub struct EeGfxEffectFile {
     pub context: *mut c_void,
     pub is_open: fn(context: *mut c_void) -> bool,

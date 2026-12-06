@@ -3,7 +3,6 @@
 use ee_base::png::PngTexture;
 
 /// A texture's size and frame count (`ee_of_texture_info`).
-#[repr(C)]
 pub struct EeOfTextureInfo {
     pub width: u32,
     pub height: u32,
@@ -12,7 +11,6 @@ pub struct EeOfTextureInfo {
 
 /// One frame (`ee_of_texture_frame`): `width` x `height` pixels, top row first, `channels` (3 or 4) bytes per
 /// pixel, R, G, B(, A); `pixels` borrows from the texture.
-#[repr(C)]
 pub struct EeOfTextureFrame {
     pub width: u32,
     pub height: u32,

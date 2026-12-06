@@ -81,9 +81,13 @@ struct ComplexReads {
 fn read(unit: u64) -> Reads {
     let (unit_id, complex_physical) = effect_reads::with_units(|units| {
         let id = effect_reads::resolve_unit_id_in(units, unit);
-        let cx_phys = units.get_by_handle(unit).and_then(|u| {
+        let cx_phys = id.and_then(|id| units.get(id)).and_then(|u| {
             let cx = u.unit.mComplexUnit as u64;
-            (cx != 0).then(|| effect_reads::physical_in(units, cx)).flatten()
+            if cx == unit {
+                id.and_then(|id| effect_reads::physical_in(units, id))
+            } else {
+                effect_reads::resolve_unit_id_in(units, cx).and_then(|cx_id| effect_reads::physical_in(units, cx_id))
+            }
         });
         (id, cx_phys)
     });

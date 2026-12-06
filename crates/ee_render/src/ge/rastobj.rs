@@ -23,7 +23,6 @@ use crate::ge::viewport::GeViewport;
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation, GeVector};
 
 /// `GEColor`: red, green, blue.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeGeRastColor {
     pub red: f32,
@@ -35,7 +34,6 @@ pub struct EeGeRastColor {
 const WHITE: EeGeRastColor = EeGeRastColor { red: 1.0, green: 1.0, blue: 1.0 };
 
 /// `GERFogAttributes` (sizeof 0x20 on Windows).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeGeRastFog {
     pub color: EeGeRastColor,

@@ -10,7 +10,7 @@
 //! (format 0: one texture per frame) are read and written on its own object, which the host hands over
 //! (`EeGeTexOp::TexObj`). No reference to an object lives across a host call.
 //!
-//! The stage is a `#[repr(C)]` mirror of `GETStage` and the frame corner of `GETextureCoordinate`
+//! The stage is a mirror of `GETStage` and the frame corner of `GETextureCoordinate`
 //! (GETexture.cpp asserts both layouts): `GetStage()` and `GetFrameTopLeftCorner()` return pointers into the object.
 
 use std::ffi::c_void;
@@ -39,7 +39,6 @@ const SURFACE_TEXTURE: u32 = 5;
 
 /// `GETStage` (lle/GETexture.h's name for it, so C++ names its fields).
 /// cbindgen:field-names=[mTexture, mColorMode, mAlphaMode, mTextureAddressingMode, mMinFilterMode, mMagFilterMode, mMipFilterMode, mMipMapBias]
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeGeTStage {
     /// `mTexture` (`GETexture*`, GetStageTexture).
@@ -67,7 +66,6 @@ pub type EeGeTexRect = [f32; 4];
 
 /// A copy between two surfaces (`EeGeTexOp::SurfCopyTo` / `SurfCopyWithFilter`'s `b`): the C++ reads it as two
 /// `GERectangle`s (the records its class derives from); `CopyTo`'s `inTransparent` is the operation's `c`.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGeTexCopy {
     pub source: GeRectangle,

@@ -129,7 +129,6 @@ pub type EffectPtr = *mut EeGfxEffectHead;
 
 /// The tick facts the effects read besides their graphic effect's (`gPhysics`, `gWorld`, `gFreeCamera`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-#[repr(C)]
 pub struct EeGfxEffectTick {
     pub tick_seconds: f32,
     pub tick_time: f32,

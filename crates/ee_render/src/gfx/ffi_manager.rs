@@ -397,7 +397,11 @@ pub(crate) fn create(m: *mut EeGfxEffectManager, args: &EeGfxEffectArgs, out_han
     let g = GraphicEffect(args.graphic_effect as usize).fields();
     let detail_ok = u64::from(g.mDetailLevel as u32) <= detail();
     let (unit_in_arena, to_in_arena) = crate::gfx::effect_reads::with_units(|units| {
-        let check = |u: u64| (u != 0).then(|| units.get_by_handle(u).map(|e| !e.unit.mComplexUnit.is_null())).flatten();
+        let check = |u: u64| {
+            crate::gfx::effect_reads::resolve_unit_id_in(units, u)
+                .and_then(|id| units.get(id))
+                .map(|e| !e.unit.mComplexUnit.is_null())
+        };
         (check(args.unit), check(args.to_unit))
     });
     let fallback_alive = |unit: u64| {
