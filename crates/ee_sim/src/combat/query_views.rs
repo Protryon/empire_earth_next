@@ -35,7 +35,7 @@ pub fn query_read(t: &WorldRead, code: i32, object: u64) -> Option<u32> {
         EE_COMBAT_Q_MAP_SIZE => return Some(world()?.map()?.size() as u32),
         _ => {}
     }
-    let id = crate::world::unit::with_units(|units| units.id_of_handle(object))?;
+    let id = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(object))?;
     let u = UnitView::of_id(t, id)?;
     if !u.is_unit() {
         return None;

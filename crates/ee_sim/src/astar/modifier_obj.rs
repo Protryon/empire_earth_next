@@ -481,7 +481,7 @@ fn gate_of(t: &WorldRead, u: &UnitView<'_>) -> Gate {
     // `IsSidePart`: the last of several parts, or the middle one of three
     let next = u.next_part_handle();
     let prev = u.previous_part_handle();
-    let next_next = crate::world::unit::with_units(|units| units.id_of_handle(next))
+    let next_next = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(next))
         .and_then(|id| UnitView::of_id(t, id))
         .map_or(0, |n| n.next_part_handle());
     let middle = next != 0 && next_next == 0 && prev != 0;
@@ -727,7 +727,7 @@ pub(crate) unsafe fn sub_sector_links_blocked(this: u64, other: u64, flags: &[bo
 pub unsafe fn new_attackable(unit: u64, target: u64) -> Modifier {
     mod_host_unit_reference(unit, true);
     mod_host_unit_reference(target, true);
-    let range = crate::world::unit::with_units(|units| units.id_of_handle(unit)).map_or(0.0, |id| {
+    let range = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(unit)).map_or(0.0, |id| {
         // SAFETY: the simulation thread holds the world; the caller's live unit
         let t = unsafe { WorldRead::begin() };
         UnitView::of_id(&t, id).and_then(|u| u.stats()).map_or(0.0, |s| s.range())

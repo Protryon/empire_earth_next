@@ -9,12 +9,12 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::combat::shots::*;
-use crate::world::unit::with_units;
+use crate::world::game_hooks::{with_world, with_world_mut};
 use crate::world::view::{ClassView, TileView, UnitView, WorldRead, WorldView};
 use std::os::raw::c_void;
 
 fn unit_view<'t>(t: &'t WorldRead, handle: u64) -> Option<UnitView<'t>> {
-    let id = with_units(|units| units.id_of_handle(handle))?;
+    let id = with_world(|w| w.units().id_of_handle(handle))?;
     UnitView::of_id(t, id)
 }
 
@@ -68,15 +68,15 @@ pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
                 0
             }
             EE_COMBAT_SHOT_SET_ROTTING => {
-                with_units(|units| {
-                    units.get_by_handle_mut(unit)?.complex.mRottingAwayTime = arg as i32;
+                with_world_mut(|w| {
+                    w.units_mut().get_by_handle_mut(unit)?.complex.mRottingAwayTime = arg as i32;
                     Some(())
                 })?;
                 0
             }
             EE_COMBAT_SHOT_PHYSICS_ACTION => {
-                with_units(|units| {
-                    units.get_by_handle_mut(unit)?.complex.mCurrentPhysicsAction = arg as u32;
+                with_world_mut(|w| {
+                    w.units_mut().get_by_handle_mut(unit)?.complex.mCurrentPhysicsAction = arg as u32;
                     Some(())
                 })?;
                 0
@@ -131,15 +131,15 @@ pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
                 0
             }
             EE_COMBAT_SHOT_SET_FLIGHT_TIME => {
-                with_units(|units| {
-                    units.get_by_handle_mut(unit)?.complex.mFlightTime = arg as i32;
+                with_world_mut(|w| {
+                    w.units_mut().get_by_handle_mut(unit)?.complex.mFlightTime = arg as i32;
                     Some(())
                 })?;
                 0
             }
             EE_COMBAT_SHOT_SET_CLOAKED => {
-                with_units(|units| {
-                    units.get_by_handle_mut(unit)?.complex.mCloaked = arg as i32 as u32;
+                with_world_mut(|w| {
+                    w.units_mut().get_by_handle_mut(unit)?.complex.mCloaked = arg as i32 as u32;
                     Some(())
                 })?;
                 0

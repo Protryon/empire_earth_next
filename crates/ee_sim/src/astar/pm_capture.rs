@@ -120,7 +120,7 @@ fn entries(m: &PathManager, host: &mut dyn PathHost) -> Vec<Entry> {
 
 /// `EEPathCaptureUnitID`: the unit's `mUnitID`, all ones for none.
 fn unit_id(unit: u64) -> u32 {
-    crate::world::unit::with_units(|units| units.get_by_handle(unit).map_or(u32::MAX, |u| u.rts.mUnitID))
+    crate::world::game_hooks::with_world(|w| w.units().get_by_handle(unit).map_or(u32::MAX, |u| u.rts.mUnitID))
 }
 
 /// `Unit(id)`: the unit's path state as it is now.
@@ -147,7 +147,7 @@ fn write_unit(rec: &mut Record, host: &mut dyn PathHost, id: u32) {
         rec.f32(p.y);
         rec.f32(p.z);
     }
-    let Some(id) = crate::world::unit::with_units(|units| units.id_of_handle(unit)) else { return };
+    let Some(id) = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(unit)) else { return };
     let t = token();
     let Some(u) = UnitView::of_id(&t, id) else { return };
     let c = u.complex_fields();

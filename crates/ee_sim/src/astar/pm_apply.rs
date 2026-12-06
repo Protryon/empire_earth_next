@@ -61,11 +61,11 @@ mod game {
     use crate::astar::pm::EePathIo;
     use crate::units::goal_obj;
     use crate::units::waypoints as wp;
-    use crate::world::unit::with_units;
+    use crate::world::game_hooks::{with_world, with_world_mut};
     use crate::world::{MapView, UnitView, WorldRead, WorldView};
 
     fn unit_view<'t>(t: &'t WorldRead, unit: u64) -> Option<UnitView<'t>> {
-        let id = with_units(|units| units.id_of_handle(unit))?;
+        let id = with_world(|w| w.units().id_of_handle(unit))?;
         UnitView::of_id(t, id)
     }
 
@@ -122,7 +122,7 @@ mod game {
                     return;
                 }
             }
-            let on_tile = with_units(|units| units.get_by_handle(unit).is_some_and(|u| !u.rts.mTile.is_null()));
+            let on_tile = with_world(|w| w.units().get_by_handle(unit).is_some_and(|u| !u.rts.mTile.is_null()));
             if path.len() > 1 && on_tile {
                 let mut set = false;
                 for &id in &path[..unit_goal_count(path.len())] {
@@ -162,8 +162,8 @@ mod game {
     /// `EE_PATH_UNIT_COUNT_REQUEST`: the unit's request counted; whether it goes into the history (a computer
     /// player's or player 0's, not detached from the AI, not a part).
     pub fn count_request(unit: u64) -> i64 {
-        let found = with_units(|units| {
-            let u = units.get_by_handle_mut(unit)?;
+        let found = with_world_mut(|w| {
+            let u = w.units_mut().get_by_handle_mut(unit)?;
             u.complex.mNumPathRequests = u.complex.mNumPathRequests.wrapping_add(1);
             Some(())
         });
@@ -180,8 +180,8 @@ mod game {
 
     /// `EE_PATH_UNIT_PATH_DONE`: the path-done flag set, the bounded tiles dropped.
     pub fn path_done(unit: u64) {
-        with_units(|units| {
-            if let Some(u) = units.get_by_handle_mut(unit) {
+        with_world_mut(|w| {
+            if let Some(u) = w.units_mut().get_by_handle_mut(unit) {
                 u.complex.mIsPathDone = true;
             }
         });

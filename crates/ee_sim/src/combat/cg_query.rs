@@ -626,8 +626,8 @@ mod game {
             crate::units::goal_obj::goal_path_attempts(goal) as u32
         }
         fn search_timer(&mut self, unit: u64) -> u32 {
-            crate::world::unit::with_units(|units| {
-                units.get_by_handle(unit).expect("a live unit").complex.mTargetSearchTimer as u32
+            crate::world::game_hooks::with_world(|w| {
+                w.units().get_by_handle(unit).expect("a live unit").complex.mTargetSearchTimer as u32
             })
         }
         fn hit_points(&mut self, unit: u64) -> i32 {

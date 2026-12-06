@@ -279,7 +279,7 @@ pub unsafe fn cancel_and_release(h: u64) {
 pub unsafe fn path_reachable(unit: u64, from: (i32, i32), to: (i32, i32)) -> bool {
     use crate::astar::pm_host::sub_sector_at;
     let (class, player) = {
-        let id = crate::world::unit::with_units(|units| units.id_of_handle(unit)).expect("a live unit");
+        let id = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(unit)).expect("a live unit");
         // SAFETY: the goal's calls run on the simulation thread, which holds the world
         let t = unsafe { crate::world::WorldRead::begin() };
         let u = crate::world::UnitView::of_id(&t, id).expect("a live unit");
