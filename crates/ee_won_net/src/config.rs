@@ -510,7 +510,6 @@ pub fn ee_won_config_reset_line_count() {
 }
 
 /// A saved state across the C ABI: the file position, name and line, and the pushback's units.
-#[repr(C)]
 pub struct EeWonConfigState {
     pub pos: i32,
     pub path: *const u8,

@@ -31,7 +31,6 @@ pub const KIND_DATAGRAM: i32 = 1;
 const SYSNOTREADY: Status = 10091;
 
 /// WON's socket state, embedded in the C++ `AsyncSocket` (`mCore`).
-#[repr(C)]
 #[derive(Debug)]
 pub struct Socket {
     /// The platform socket (`PLAT_SOCKET_INVALID` when closed).

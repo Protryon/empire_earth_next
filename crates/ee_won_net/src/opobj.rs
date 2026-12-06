@@ -29,7 +29,6 @@ pub type EeWonAsyncOpFn = Option<unsafe extern "C" fn(op: *mut c_void)>;
 pub type EeWonAsyncOpCompletionFn = Option<unsafe extern "C" fn(completion: *mut c_void)>;
 
 /// What the op object calls back in the C++. One static table serves every op.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeWonAsyncOpHooks {
     /// the virtual `RunHook`

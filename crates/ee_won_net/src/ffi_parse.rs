@@ -6,8 +6,6 @@
 use std::ffi::c_void;
 
 use crate::ffi::EeWonByteSink;
-#[cfg(test)]
-use crate::parser;
 use crate::parser::{Ctype, Parser, Text};
 
 /// Receives wide units (`wchar_t` values); valid only during the call.
@@ -45,69 +43,27 @@ impl Text for RawText {
     }
 }
 
-/// The C runtime's own: C++ has them from <ctype.h> (Apple's declares them inline, so a second extern "C"
-/// declaration would clash).
-///
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod crt {
-    use std::ffi::c_int;
-    extern "C" {
-        pub fn isspace(c: c_int) -> c_int;
-        pub fn isdigit(c: c_int) -> c_int;
-        pub fn isxdigit(c: c_int) -> c_int;
-        pub fn isalnum(c: c_int) -> c_int;
-        pub fn toupper(c: c_int) -> c_int;
-        pub fn tolower(c: c_int) -> c_int;
-    }
-}
-
-/// The C runtime's ctype functions, in the current locale.
+/// C-locale character classification for the parser.
 pub(crate) struct CrtCtype;
 
-#[cfg(not(test))]
 impl Ctype for CrtCtype {
     fn is_space(&self, c: i32) -> bool {
-        // SAFETY: the CRT's ctype functions take any int the original passed them
-        unsafe { crt::isspace(c) != 0 }
+        crate::parser::CLocale.is_space(c)
     }
     fn is_digit(&self, c: i32) -> bool {
-        unsafe { crt::isdigit(c) != 0 }
+        crate::parser::CLocale.is_digit(c)
     }
     fn is_xdigit(&self, c: i32) -> bool {
-        unsafe { crt::isxdigit(c) != 0 }
+        crate::parser::CLocale.is_xdigit(c)
     }
     fn is_alnum(&self, c: i32) -> bool {
-        unsafe { crt::isalnum(c) != 0 }
+        crate::parser::CLocale.is_alnum(c)
     }
     fn to_upper(&self, c: i32) -> i32 {
-        unsafe { crt::toupper(c) }
+        crate::parser::CLocale.to_upper(c)
     }
     fn to_lower(&self, c: i32) -> i32 {
-        unsafe { crt::tolower(c) }
-    }
-}
-
-// cargo test links no C++ and needs no locale: the C locale's classes
-#[cfg(test)]
-impl Ctype for CrtCtype {
-    fn is_space(&self, c: i32) -> bool {
-        parser::CLocale.is_space(c)
-    }
-    fn is_digit(&self, c: i32) -> bool {
-        parser::CLocale.is_digit(c)
-    }
-    fn is_xdigit(&self, c: i32) -> bool {
-        parser::CLocale.is_xdigit(c)
-    }
-    fn is_alnum(&self, c: i32) -> bool {
-        parser::CLocale.is_alnum(c)
-    }
-    fn to_upper(&self, c: i32) -> i32 {
-        parser::CLocale.to_upper(c)
-    }
-    fn to_lower(&self, c: i32) -> i32 {
-        parser::CLocale.to_lower(c)
+        crate::parser::CLocale.to_lower(c)
     }
 }
 

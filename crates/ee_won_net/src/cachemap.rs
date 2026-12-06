@@ -178,7 +178,6 @@ pub fn write_map(w: &mut dyn Dst, version: i32, now: i64, entries: &[Out], delet
 // ---- FFI
 
 /// An entry across the C ABI: the fields, then the four strings (remote location, file name, type, entity tag).
-#[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct EeWonCacheEntry {
     pub id: i32,

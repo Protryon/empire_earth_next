@@ -13,7 +13,7 @@
 //! the game (it wrote outside it); `ReadRawWString`'s byte count no longer wraps at 32 bits on Windows (it read
 //! outside the buffer).
 
-// (c_ulong and c_long are 32 bits on Windows, 64 elsewhere: the casts are needed off Windows)
+// (u32 and i32 are 32 bits on Windows, 64 elsewhere: the casts are needed off Windows)
 #![allow(clippy::unnecessary_cast)]
 
 use std::ffi::CStr;
@@ -205,7 +205,6 @@ impl EeWonWriteBuffer {
 }
 
 /// `ReadBuffer`'s state, embedded by value in the C++ object (a reader over bytes someone else owns).
-#[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct EeWonReadBuffer {
     /// the read position

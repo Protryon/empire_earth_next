@@ -4,7 +4,7 @@
 //! fixed-size appends as their little-endian bytes, a string read erased before its bytes are taken, the wide text's
 //! UTF-16 bytes) are modelled here as the shims do them.
 
-// (c_ulong and c_long are 32 bits on Windows, 64 elsewhere: the casts are needed off Windows)
+// (u32 and i32 are 32 bits on Windows, 64 elsewhere: the casts are needed off Windows)
 #![allow(clippy::unnecessary_cast)]
 
 use crate::buffer::{EeWonByteBuffer, EeWonReadBuffer, EeWonWriteBuffer};

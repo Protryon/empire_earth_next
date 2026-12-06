@@ -238,7 +238,6 @@ unsafe extern "C" fn keep_bytes(context: *mut c_void, data: *const u8, length: u
 }
 
 /// The CDKey's calls (`ee_won_cdkey_obj_call`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonCdKeyCall {
     /// `IsValid()`.

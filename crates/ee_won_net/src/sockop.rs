@@ -24,7 +24,6 @@ pub type EeWonSocketOpBaseFn = Option<unsafe extern "C" fn(op: *mut c_void)>;
 pub type EeWonSocketRefFn = Option<unsafe extern "C" fn(socket: *mut c_void)>;
 
 /// What the op object calls back in the C++. One static table serves every socket op.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeWonSocketOpBaseHooks {
     /// the virtual `Start()` and `Continue()`
