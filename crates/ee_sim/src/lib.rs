@@ -21,6 +21,8 @@ pub mod formations;
 pub mod game_ids;
 /// The game's functions the simulation calls: a table ee_game registers at startup.
 pub mod host;
+/// Typed simulation object identifiers (Phase 3 object model).
+pub mod ids;
 /// The game network message type ids for the C++ headers.
 pub mod message_ids;
 /// The crate ee_netmsg before the restructure.
