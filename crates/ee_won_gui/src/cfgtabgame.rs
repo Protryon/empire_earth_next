@@ -184,7 +184,7 @@ fn checked(c: isize, ok: bool, name: &[u8]) -> R<isize> {
 }
 
 /// A read into the frame (`CfgTabRead`: the reads not made by compcfg.rs `tab_read`).
-extern "C" fn read(p: *mut c_void, kind: Rd) -> bool {
+fn read(p: *mut c_void, kind: Rd) -> bool {
     use crate::compmade::EeWonMadeClass as M;
     // SAFETY: the run's frame (each read below calls out before it touches the frame again)
     let (cx, cc) = unsafe { (fr(p).cx, fr(p).cc) };
@@ -256,7 +256,7 @@ fn push_comp(a: &mut Frame, c: isize) {
 }
 
 /// Where a read made in compcfg.rs goes (`CfgTabPut`).
-extern "C" fn put(p: *mut c_void, kind: Rd, v: isize) -> isize {
+fn put(p: *mut c_void, kind: Rd, v: isize) -> isize {
     // SAFETY: the run's frame
     let a = unsafe { fr(p) };
     match kind {
@@ -282,7 +282,7 @@ extern "C" fn put(p: *mut c_void, kind: Rd, v: isize) -> isize {
     }
 }
 
-extern "C" fn text(p: *mut c_void, slot: i32, len: *mut u16, unit: *mut u32) -> *const c_void {
+fn text(p: *mut c_void, slot: i32, len: *mut u16, unit: *mut u32) -> *const c_void {
     // SAFETY: the run's frame; its text slot holds a live text
     unsafe {
         let t = fr(p).s[slot as usize];
@@ -291,18 +291,18 @@ extern "C" fn text(p: *mut c_void, slot: i32, len: *mut u16, unit: *mut u32) -> 
         (*t).buf.text
     }
 }
-extern "C" fn push(p: *mut c_void, v: i32) {
+fn push(p: *mut c_void, v: i32) {
     // SAFETY: the run's frame
     let a = unsafe { fr(p) };
     a.i[a.ni as usize] = v;
     a.ni += 1;
 }
-extern "C" fn peek(p: *mut c_void, slot: i32) -> i32 {
+fn peek(p: *mut c_void, slot: i32) -> i32 {
     // SAFETY: the run's frame
     unsafe { fr(p) }.i[slot as usize]
 }
 /// `ConfigObjectException(msg + (std::string)s[slot])` kept.
-extern "C" fn fail(p: *mut c_void, msg: *const u8, len: usize, slot: i32) {
+fn fail(p: *mut c_void, msg: *const u8, len: usize, slot: i32) {
     // SAFETY: the run's frame; the message's bytes
     let a = unsafe { fr(p) };
     let mut m = if len == 0 {
@@ -316,7 +316,7 @@ extern "C" fn fail(p: *mut c_void, msg: *const u8, len: usize, slot: i32) {
     }
     a.err = Some(CcErr::Msg(m));
 }
-extern "C" fn clear(p: *mut c_void) {
+fn clear(p: *mut c_void) {
     // SAFETY: the run's frame
     let a = unsafe { fr(p) };
     (a.ni, a.ns, a.nf, a.nm, a.nc, a.nrs) = (0, 0, 0, 0, 0, 0);
@@ -327,7 +327,7 @@ extern "C" fn clear(p: *mut c_void) {
 }
 
 /// The frame's values for the setters made in Rust (`CfgTabArg`).
-extern "C" fn arg(p: *mut c_void, w: A, slot: i32) -> isize {
+fn arg(p: *mut c_void, w: A, slot: i32) -> isize {
     // SAFETY: the run's frame
     let a = unsafe { fr(p) };
     let s = slot.max(0) as usize;
@@ -360,7 +360,7 @@ extern "C" fn arg(p: *mut c_void, w: A, slot: i32) -> isize {
 }
 
 /// A setter: a composition of cfgcomp.rs, else one of the few left to the frame (`CfgTabApply`, `CfgTabSet`).
-extern "C" fn apply(p: *mut c_void, setter: i32) -> bool {
+fn apply(p: *mut c_void, setter: i32) -> bool {
     use crate::cfgbody::EeWonCfgBody as B;
     use crate::cfgtab::*;
     let r = crate::cfgcomp::ee_won_cfg_comp_setter(Some(op), p, setter);

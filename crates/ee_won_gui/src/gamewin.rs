@@ -549,19 +549,19 @@ pub(crate) fn game_image_host() -> crate::imgobj::EeWonImageHostFn {
 }
 
 // the platform's cursor calls (cursorobj.rs's platform cursors; WindowManager.cpp's kCursorFns until R6 WON round 54)
-extern "C" fn cursor_set_system(c: u32) {
+fn cursor_set_system(c: u32) {
     // SAFETY: a system cursor's index
     unsafe { crate::gamehost::plat::PlatCursorSetSystem(c) }
 }
-extern "C" fn cursor_create(bgra: *const u32, w: i32, h: i32, x: i32, y: i32) -> *mut c_void {
+fn cursor_create(bgra: *const u32, w: i32, h: i32, x: i32, y: i32) -> *mut c_void {
     // SAFETY: the caller's pixels, w x h
     unsafe { crate::gamehost::plat::PlatCursorCreate(bgra, w, h, x, y) }
 }
-extern "C" fn cursor_set(c: *mut c_void) {
+fn cursor_set(c: *mut c_void) {
     // SAFETY: a cursor PlatCursorCreate made (or NULL)
     unsafe { crate::gamehost::plat::PlatCursorSet(c) }
 }
-extern "C" fn cursor_destroy(c: *mut c_void) {
+fn cursor_destroy(c: *mut c_void) {
     // SAFETY: as above
     unsafe { crate::gamehost::plat::PlatCursorDestroy(c) }
 }
@@ -2239,7 +2239,6 @@ fn win_call(p: &Parts, c: C, a: isize) -> isize {
 
 /// Where the game's text segments keep their members (offsets in a `TextSegment`, a `TextLink`'s past it, and a
 /// `Font`'s platform font; WONLobbyTextAreaConfig.h, registered by GuiHost.cpp at static initialisation).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeWonSegAt {
     pub text: usize,

@@ -35,7 +35,6 @@ pub struct EeWonGuiStrBuf {
 
 /// The edit `ee_won_gstr` runs (each the original's method; `a`, `b`, `c` its arguments, `other` its other string
 /// or its units).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonGstrOp {
     /// `GUIStringData(unsigned short a)`: room for `a` units, empty.
@@ -755,7 +754,6 @@ pub unsafe fn ee_won_gstr_edit(
 }
 
 /// A read of a text (`GUIString`'s searches and comparisons).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonGstrRead {
     /// `Compare(other)` (`other` a text).

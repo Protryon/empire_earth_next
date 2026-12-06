@@ -97,7 +97,7 @@ struct FontText<'a> {
     text: *const WChar,
 }
 
-unsafe extern "C" fn font_string_width(ctx: *mut c_void, offset: i32, length: i32) -> i32 {
+unsafe fn font_string_width(ctx: *mut c_void, offset: i32, length: i32) -> i32 {
     // SAFETY: `measure_of`'s record, live for the call
     let ft = unsafe { &*(ctx as *const FontText<'_>) };
     let (o, n) = (offset as u16, length as u16);
@@ -111,7 +111,7 @@ unsafe extern "C" fn font_string_width(ctx: *mut c_void, offset: i32, length: i3
     unsafe { f.width_raw(ft.text.add(o as usize) as *const c_void, n) }
 }
 
-unsafe extern "C" fn font_char_width(ctx: *mut c_void, index: i32) -> i32 {
+unsafe fn font_char_width(ctx: *mut c_void, index: i32) -> i32 {
     // SAFETY: `measure_of`'s record, live for the call
     let ft = unsafe { &*(ctx as *const FontText<'_>) };
     let Some(f) = ft.font else {
@@ -185,7 +185,6 @@ pub struct EeWonWrapRc {
 
 /// Where the classes that hold one keep their wrapped text, and `Font::mRust` (offsets in a `Label`, an
 /// `MSButtonBase` and a `Font`; GuiHost.cpp registers them; R6 WON GUI rounds 40-41).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeWonWrapAt {
     /// `Label::mWrappedText`, `MSButtonBase::mText` (SmartPtrs)

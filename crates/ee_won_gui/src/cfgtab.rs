@@ -82,29 +82,28 @@ pub enum EeWonCfgRead {
 
 /// The host: the C++ config's reads, its frame and its setters. Every callback that can throw catches and keeps
 /// the exception and answers false.
-#[repr(C)]
 pub struct EeWonCfgTabHost {
     pub ctx: *mut c_void,
     /// A read into the frame.
-    pub read: extern "C" fn(ctx: *mut c_void, kind: EeWonCfgRead) -> bool,
+    pub read: fn(ctx: *mut c_void, kind: EeWonCfgRead) -> bool,
     /// `EnsureComma()` (a host without `cc`).
-    pub comma: Option<extern "C" fn(ctx: *mut c_void) -> bool>,
+    pub comma: Option<fn(ctx: *mut c_void) -> bool>,
     /// `EndOfString()` (it skips whitespace; a host without `cc`).
-    pub end: Option<extern "C" fn(ctx: *mut c_void) -> bool>,
+    pub end: Option<fn(ctx: *mut c_void) -> bool>,
     /// The frame's string `slot`: its units (`mText`), their count and size.
-    pub text: extern "C" fn(ctx: *mut c_void, slot: i32, len: *mut u16, unit: *mut u32) -> *const c_void,
+    pub text: fn(ctx: *mut c_void, slot: i32, len: *mut u16, unit: *mut u32) -> *const c_void,
     /// A value into the frame's ints.
-    pub push: extern "C" fn(ctx: *mut c_void, value: i32),
+    pub push: fn(ctx: *mut c_void, value: i32),
     /// The setter `table << 8 | n` over the frame.
-    pub apply: extern "C" fn(ctx: *mut c_void, setter: i32) -> bool,
+    pub apply: fn(ctx: *mut c_void, setter: i32) -> bool,
     /// Keep a ConfigObjectException of `len` bytes of `msg`, then the frame's string `slot` narrowed (none if < 0).
-    pub fail: extern "C" fn(ctx: *mut c_void, msg: *const u8, len: usize, slot: i32),
+    pub fail: fn(ctx: *mut c_void, msg: *const u8, len: usize, slot: i32),
     /// Empty the frame.
-    pub clear: extern "C" fn(ctx: *mut c_void),
+    pub clear: fn(ctx: *mut c_void),
     /// The frame's int `slot` (a value a read or a setter put there).
-    pub peek: extern "C" fn(ctx: *mut c_void, slot: i32) -> i32,
+    pub peek: fn(ctx: *mut c_void, slot: i32) -> i32,
     /// A value of the frame for the setters made in Rust (cfgset.rs): an int, a count or an object's address.
-    pub arg: extern "C" fn(ctx: *mut c_void, what: crate::cfgset::EeWonCfgArg, slot: i32) -> isize,
+    pub arg: fn(ctx: *mut c_void, what: crate::cfgset::EeWonCfgArg, slot: i32) -> isize,
     /// The config's own Rust object (compcfg.rs `EeWonCompCfg`): the value reads, commas and ends are made on it here
     /// (R6 WON lobby and network round 39). NULL: the host makes every read (the drivers' worlds).
     pub cc: *mut c_void,
@@ -114,7 +113,7 @@ pub struct EeWonCfgTabHost {
     /// Where a read made here goes in the C++ frame: for a string (`Str`, `Flag`: the next slot; `Word`: the first,
     /// alone) and the selection colour the address to write; the raw image's reference and the standard cursor are
     /// handed over as `value`.
-    pub put: Option<extern "C" fn(ctx: *mut c_void, kind: EeWonCfgRead, value: isize) -> isize>,
+    pub put: Option<fn(ctx: *mut c_void, kind: EeWonCfgRead, value: isize) -> isize>,
 }
 
 /// What a name read does with a name its table does not hold.

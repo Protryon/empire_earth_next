@@ -3,7 +3,6 @@
 //! break (`CalcWrap`) and whether a new width needs a new wrap (`SetMaxWidth`).
 
 /// One line break: the line ends at `pos`, the next starts at `next`; the line is `width` wide.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct EeWonBreak {
     pub pos: i32,

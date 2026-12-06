@@ -188,7 +188,6 @@ pub fn ee_won_leaf_imgbtn_register(at: usize) {
 /// Where the game's text list items, menu items, component list items, backgrounds and lists keep the members the
 /// measures and paints read (offsets in a `TextListItem`, a `MenuItem`, a `ComponentListItem`, a `Background`, a
 /// `ListArea` and a `Font`; Button.cpp registers them; R6 WON GUI round 40).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeWonLeafAt {
     /// `TextListItem::mText` (a GUIString: its text's pointer; the items' plain members are their records,

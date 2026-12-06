@@ -15,7 +15,6 @@ use std::sync::atomic::{AtomicIsize, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 /// What a cursor asks of the C++ (`a` a `Cursor*` unless said).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonCursorOp {
     /// `((Cursor*)a)->AddRef()`.

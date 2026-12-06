@@ -6,7 +6,6 @@
 
 /// SDK LobbyTypes: the lobby's game type (wire values 0..3)
 /// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonGuiLobbyGameType {
     LobbyGameType_None = 0,
@@ -18,7 +17,6 @@ pub enum EeWonGuiLobbyGameType {
 /// SDK EventTypes.h ControlIdType: the library's control ids from 100000, the game's from 200000 (the registrar
 /// passes 100001 and 100002)
 /// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonGuiControlIdType {
     ControlId_LibMin = 100000,
@@ -37,7 +35,6 @@ pub enum EeWonGuiControlIdType {
 
 /// an arrow's direction (MSGraphicsUtil, the scroll buttons)
 /// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonGuiDirection {
     Direction_Left = 0,
@@ -48,7 +45,6 @@ pub enum EeWonGuiDirection {
 
 /// horizontal alignment
 /// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonGuiHorzAlign {
     HorzAlign_Left = 0,
@@ -58,7 +54,6 @@ pub enum EeWonGuiHorzAlign {
 
 /// vertical alignment
 /// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonGuiVertAlign {
     VertAlign_Top = 0,
@@ -68,7 +63,6 @@ pub enum EeWonGuiVertAlign {
 
 /// a popup's flags (bits; the last four are the SDK's combinations)
 /// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonGuiPopupFlags {
     PopupFlag_EndOnLeftMouseDown = 0x0001,
@@ -97,7 +91,6 @@ pub enum EeWonGuiPopupFlags {
 
 /// Cursor's standard cursors (the table GetStandardCursor reads)
 /// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonGuiStandardCursor {
     StandardCursor_Arrow = 0,
@@ -111,7 +104,6 @@ pub enum EeWonGuiStandardCursor {
 
 /// ColorScheme's 17 colours (0x326ce0 reads 17 DWORDs; ColorScheme::GetColorRef is 0x80000000 + the index)
 /// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonGuiStandardColor {
     StandardColor_3DDarkShadow = 0,
@@ -136,7 +128,6 @@ pub enum EeWonGuiStandardColor {
 
 /// a mouse button
 /// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonGuiMouseButton {
     MouseButton_Left = 0,
@@ -146,7 +137,6 @@ pub enum EeWonGuiMouseButton {
 
 /// SelectionColor's foreground mode
 /// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonGuiForegroundSelectionMode {
     ForegroundSelectionMode_UseOriginalColor = 0,
@@ -156,7 +146,6 @@ pub enum EeWonGuiForegroundSelectionMode {
 
 /// when a scroller shows a scroll bar
 /// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonGuiScrollbarCondition {
     ScrollbarCondition_Disable = 0,
@@ -166,7 +155,6 @@ pub enum EeWonGuiScrollbarCondition {
 
 /// when a scroll button shows
 /// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonGuiScrollButtonCondition {
     ScrollButtonCondition_Disable = 0,
@@ -177,7 +165,6 @@ pub enum EeWonGuiScrollButtonCondition {
 
 /// a font's style bits
 /// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonGuiFontStyles {
     FontStyle_Plain = 0,
@@ -188,7 +175,6 @@ pub enum EeWonGuiFontStyles {
 
 /// a list's sort order
 /// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonGuiListSortType {
     ListSortType_Ascending = 0,
@@ -198,7 +184,6 @@ pub enum EeWonGuiListSortType {
 
 /// the font size a layout gives the page view (kept, not used)
 /// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonGuiHTMLFontSize {
     HTMLFontSize_Smallest = 0,

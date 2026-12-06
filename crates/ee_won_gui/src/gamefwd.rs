@@ -13,7 +13,6 @@ use crate::registry::{lookup, EeWonGuiKind as Kind};
 /// The areas' members leafpaint.rs's record lacks: where a `ListArea` keeps its sort function, a `TextArea` its fonts
 /// and colours and a `ScrollArea` its viewport (a SmartPtr) (GuiHost.cpp; the list's font and colour are
 /// leafpaint.rs's).
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeWonAreaAt {
     pub list_sort_func: usize,

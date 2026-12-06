@@ -99,13 +99,12 @@ pub fn name_kind(name: &[u8]) -> (i32, usize) {
 
 /// The C++ side of an expression: its StringParser and `GetIntValue` (which returns false after catching what
 /// the operand threw).
-#[repr(C)]
 pub struct EeWonExprHost {
     pub ctx: *mut c_void,
-    pub skip_whitespace: extern "C" fn(ctx: *mut c_void),
-    pub peek: extern "C" fn(ctx: *mut c_void) -> u8,
-    pub advance: extern "C" fn(ctx: *mut c_void, n: i32),
-    pub int_value: extern "C" fn(ctx: *mut c_void, out: *mut i32) -> bool,
+    pub skip_whitespace: fn(ctx: *mut c_void),
+    pub peek: fn(ctx: *mut c_void) -> u8,
+    pub advance: fn(ctx: *mut c_void, n: i32),
+    pub int_value: fn(ctx: *mut c_void, out: *mut i32) -> bool,
 }
 
 #[cfg(test)]

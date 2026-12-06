@@ -33,7 +33,6 @@ pub struct EeWonGfx {
 }
 
 /// A virtual the Rust calls on the C++ object (`args` its ints, `p` its object).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonGfxHook {
     ClearClipRect,
@@ -70,10 +69,9 @@ pub enum EeWonGfxHook {
 
 /// The host: the hook on the C++ Graphics `g` with up to seven ints at `args` and an object `p`; its answer.
 pub type EeWonGfxHost =
-    unsafe extern "C" fn(g: *mut c_void, hook: EeWonGfxHook, args: *const i32, p: *const c_void) -> u32;
+    unsafe fn(g: *mut c_void, hook: EeWonGfxHook, args: *const i32, p: *const c_void) -> u32;
 
 /// The method `ee_won_gfx_call` runs (`a` its ints, `p` its object).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonGfxCall {
     /// `SetColor(a0)`

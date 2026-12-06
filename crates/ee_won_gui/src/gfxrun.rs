@@ -45,7 +45,6 @@ pub struct EeWonGraphics {
 
 /// What a plan's operations name (WONGUIDraw.h's WONDrawSlots): four `Image*`, the `Font*`, the `GUIString*` and the
 /// `WrappedText*`.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeWonDrawSlots {
     pub images: [*mut c_void; 4],
@@ -78,7 +77,7 @@ static SCHEME_COLORS: AtomicUsize = AtomicUsize::new(0);
 /// `offsetof(ColorScheme, mColors)`.
 pub fn ee_won_graphics_register(
     host: Option<
-        unsafe extern "C" fn(
+        unsafe fn(
             g: *mut c_void,
             hook: crate::gfxobj::EeWonGfxHook,
             args: *const i32,
@@ -119,7 +118,7 @@ pub(crate) unsafe fn free_scheme(p: *mut c_void) {
     drop(unsafe { Box::from_raw(p as *mut MadeScheme) });
 }
 
-extern "C" fn no_host(_: *mut c_void, _: H, _: *const i32, _: *const c_void) -> u32 {
+fn no_host(_: *mut c_void, _: H, _: *const i32, _: *const c_void) -> u32 {
     0
 }
 fn registered() -> EeWonGfxHost {
@@ -138,7 +137,7 @@ fn host() -> EeWonGfxHost {
 /// The Graphics hooks: in the game the font set and the image draws and size are answered here (R6 WON GUI round
 /// 39: the record's context and font, imgobj.rs's images); the text and the wrapped text, and every hook in a
 /// test's world, go to the registered host.
-unsafe extern "C" fn game_hook(gp: *mut c_void, h: H, a: *const i32, p: *const c_void) -> u32 {
+unsafe fn game_hook(gp: *mut c_void, h: H, a: *const i32, p: *const c_void) -> u32 {
     if h == H::String && crate::compobj::is_real_game() {
         // SAFETY: the hook's contract: four ints, `p` the text's GUIString, `gp` the live Graphics
         unsafe { draw_string(gp as *const EeWonGraphics, std::slice::from_raw_parts(a, 4), p) };

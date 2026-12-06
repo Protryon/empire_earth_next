@@ -17,7 +17,6 @@ pub enum EeWonImgKind {
 }
 
 /// A decoded image: its size, its transparency flag, and its ARGB pixels (rows top first) until taken.
-#[repr(C)]
 pub struct EeWonImgRaw {
     pub width: i32,
     pub height: i32,

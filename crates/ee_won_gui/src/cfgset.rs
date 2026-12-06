@@ -179,7 +179,6 @@ pub enum EeWonCfgDisp {
 }
 
 /// One forward call: `fun(object, op, args...)`.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeWonCfgSetCall {
     pub fun: EeWonCfgFun,
@@ -188,7 +187,6 @@ pub struct EeWonCfgSetCall {
 }
 
 /// A setter as the original statement called it and as its forward's calls.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeWonCfgSetTrace {
     /// The method's name (`len` bytes).
@@ -203,14 +201,14 @@ pub struct EeWonCfgSetTrace {
 
 /// A driver's trace hook: the setter `setter` on `component`, described (nothing is called).
 pub type EeWonCfgSetTraceFn =
-    extern "C" fn(ctx: *mut c_void, component: *mut c_void, setter: i32, t: *const EeWonCfgSetTrace);
+    fn(ctx: *mut c_void, component: *mut c_void, setter: i32, t: *const EeWonCfgSetTrace);
 
 static TRACE: std::sync::RwLock<Option<EeWonCfgSetTraceFn>> = std::sync::RwLock::new(None);
 static TRACE_CTX: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 
 /// Installs a trace hook (NULL removes it), for the drivers.
 pub fn ee_won_cfg_set_trace(
-    f: Option<extern "C" fn(ctx: *mut c_void, component: *mut c_void, setter: i32, t: *const EeWonCfgSetTrace)>,
+    f: Option<fn(ctx: *mut c_void, component: *mut c_void, setter: i32, t: *const EeWonCfgSetTrace)>,
     ctx: *mut c_void,
 ) {
     TRACE_CTX.store(ctx, Ordering::SeqCst);
