@@ -85,13 +85,13 @@ pub unsafe fn restart_towns(p: u64) {
     }
 }
 
-/// Area `a`'s tile set (a town or herd: its `EEAIArea` first).
+/// Area `a`'s tile set (via `AreaTable`).
 ///
 /// # Safety
 /// `a` a live area.
 unsafe fn area_tiles(a: u64) -> *const ee_base::sparse::EeSparseArray {
     // SAFETY: the caller's contract
-    unsafe { (*(a as usize as *const crate::astar::objects::EeAStarAreaObj)).tiles }
+    unsafe { crate::astar::objects::area_tiles_ptr(a) }
 }
 
 /// A handle as a typed pointer member's value.
@@ -1225,8 +1225,7 @@ pub unsafe fn player(
             }
             #[cfg(not(test))]
             crate::units::player_areas::EE_UNITS_PLAYER_AREA_TILES => {
-                let area = io.i[1] as usize;
-                let tiles = (*(area as *const crate::astar::objects::EeAStarAreaObj)).tiles;
+                let tiles = crate::astar::objects::area_tiles_ptr(io.i[1] as u64);
                 return Some(ee_base::sparse::ee_sparse_size(tiles) as i32 as i64);
             }
             #[cfg(not(test))]

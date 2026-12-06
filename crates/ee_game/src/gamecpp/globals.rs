@@ -13,17 +13,13 @@
 
 use core::ffi::{c_char, c_void};
 
-/// A pointer global's storage: `*mut c_void` is not Sync, so the statics are `static mut` (C++ writes them).
+/// A pointer global's storage (`*mut c_void` is not Sync; written on subsystem threads).
 macro_rules! ee_globals {
     ($(ptr $name:ident = $msvc:literal;)* $(val $vname:ident: $ty:ty = $init:expr => $vmsvc:literal;)*) => {
         $(
-            #[cfg_attr(windows, export_name = $msvc)]
-            #[cfg_attr(not(windows), no_mangle)]
             pub static mut $name: *mut c_void = core::ptr::null_mut();
         )*
         $(
-            #[cfg_attr(windows, export_name = $vmsvc)]
-            #[cfg_attr(not(windows), no_mangle)]
             pub static mut $vname: $ty = $init;
         )*
         /// The globals' names and their Windows symbols, for the tests.

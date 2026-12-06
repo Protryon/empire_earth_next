@@ -154,8 +154,7 @@ mod game {
                         continue;
                     }
                     let center = cm_io::area(town).hull_center;
-                    let fields = (town as usize + crate::world::layout::layout().town_fields as usize)
-                        as *const super::super::town::EeTownFields;
+                    let fields = crate::astar::objects::town_fields_ptr(town);
                     let continent = (*fields).mContinent;
                     push(io, i64::from(continent), ((center.x as u32 as u64) << 32 | center.y as u32 as u64) as i64);
                 }

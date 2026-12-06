@@ -127,7 +127,6 @@ pub mod landing;
 pub mod load;
 pub mod location;
 pub mod map_save;
-pub mod map_words;
 pub mod motion;
 pub mod msvc_sort;
 pub mod notes;

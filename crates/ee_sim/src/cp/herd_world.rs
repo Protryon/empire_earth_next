@@ -409,7 +409,7 @@ pub mod game {
                     io.v[2] = WorldView::global(&t).and_then(|w| w.map()).map_or(0, |m| m.size());
                 }
                 EE_CP_HERD_FIELDS_OF => {
-                    return if a == 0 { 0 } else { (a + crate::world::layout::layout().herd_fields) as i64 };
+                    return if a == 0 { 0 } else { crate::astar::objects::herd_fields_ptr(a) as usize as i64 };
                 }
                 EE_CP_HERD_GOALS => return crate::units::goals::queue_len(a, 0).unwrap_or(0) as i64,
                 EE_CP_HERD_FLAGS => {

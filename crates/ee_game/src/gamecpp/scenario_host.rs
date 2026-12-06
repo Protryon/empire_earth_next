@@ -131,7 +131,11 @@ pub(crate) unsafe fn graphics_post(msg: u32, value: usize) {
     }
 }
 
-static mut ROUND_START: Ge3DPoint = Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 };
+fn round_start_ptr() -> *mut Ge3DPoint {
+    static ROUND_START: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let addr = *ROUND_START.get_or_init(|| Box::into_raw(Box::new(Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 })) as usize);
+    core::ptr::with_exposed_provenance_mut(addr)
+}
 
 /// cbindgen:ignore
 pub(crate) unsafe extern "C" fn round_op(mgr: *mut c_void, op: u32, a: i64, _b: i64, _time: f32) -> i64 {
@@ -145,13 +149,14 @@ pub(crate) unsafe extern "C" fn round_op(mgr: *mut c_void, op: u32, a: i64, _b: 
                 as i64
         }
         EE_SCENARIO_ROUND_LINE_START => {
-            ROUND_START = g_rts().mLine.start;
-            core::ptr::addr_of_mut!(ROUND_START) as usize as i64
+            let p = round_start_ptr();
+            *p = g_rts().mLine.start;
+            p as usize as i64
         }
         EE_SCENARIO_ROUND_SIDE_SCROLL_SPEED => ee_scenario_f32_bits(gobj::pref().mSideScrollSpeed),
         EE_SCENARIO_ROUND_CAMERA_SET_START => {
             #[cfg(not(test))]
-            camera_io::set_location(core::ptr::addr_of!(ROUND_START), false, true);
+            camera_io::set_location(round_start_ptr(), false, true);
             0
         }
         EE_SCENARIO_ROUND_LETTERBOX => ee_scenario_f32_bits(*addr_of!(g::gF4BE374)),
