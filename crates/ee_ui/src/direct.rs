@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use crate::bgobj::{ee_ui_bg_call, EeUiBackgroundFields, EeUiBgCall};
-use crate::buttonobj::{ee_ui_button_call, EeUiButton, EeUiButtonCall};
+use crate::buttonobj::{EeUiButton, EeUiButtonCall};
 use crate::comboobj::{ee_ui_combo_call, EeUiCombo, EeUiComboCall};
 use crate::controlobj::{ee_ui_control_call, EeUiControlCall, EeUiControlFields};
 use crate::editobj::{ee_ui_edit_call, EeUiEdit, EeUiEditCall};
@@ -404,8 +404,7 @@ pub fn slider_call(control: Cpp, call: EeUiSliderCall, a: isize, b: isize) -> Op
 /// One of `UIButton`'s (or a subclass's) methods with the float buffer `f`; `None` when `control` is not a button.
 pub fn button_call_f(control: Cpp, call: EeUiButtonCall, a: isize, b: isize, f: &mut [f32; 4]) -> Option<isize> {
     let o = get_ref::<EeUiButton>(Kind::Button, control)?;
-    // SAFETY: a live button
-    Some(unsafe { ee_ui_button_call(&o, call, a, b, f.as_mut_ptr()) })
+    Some(o.call_f(call, a, b, f))
 }
 
 /// `control->SetBgOpacity(v[0])` (`color` false) or `SetBgColor(GEColor(v[0], v[1], v[2]))`: the override of the

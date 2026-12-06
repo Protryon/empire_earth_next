@@ -592,13 +592,10 @@ impl EeUiButton {
     }
 
     /// One inward call; `f` points at four floats (or is NULL for the calls without).
-    ///
-    /// # Safety
-    /// `f` is NULL or four live floats.
-    pub unsafe fn call(&self, call: EeUiButtonCall, a: isize, b: isize, f: *mut f32) -> isize {
+    /// One of UIButton's methods (`f` is the four-float buffer).
+    pub fn call_f(&self, call: EeUiButtonCall, a: isize, b: isize, f: &mut [f32; 4]) -> isize {
         type C = EeUiButtonCall;
-        // SAFETY: the contract
-        let buf = unsafe { read_buf(f) };
+        let buf = *f;
         let at = UiPoint { x: buf[0], y: buf[1] };
         let mut h = Btn::new(self);
         let fields = self.fields();
@@ -631,8 +628,7 @@ impl EeUiButton {
             _ => {}
         }
         if let Some(own) = own {
-            // SAFETY: the contract (the same floats)
-            return unsafe { self.call(own, a, b, f) };
+            return self.call_f(own, a, b, f);
         }
         match call {
             C::CopyData => return button::copy_data(&mut h) as isize,
@@ -667,8 +663,7 @@ impl EeUiButton {
             C::State => return fields.state as isize,
             C::BitmapLocation => {
                 let p = fields.bitmap_location;
-                // SAFETY: the contract
-                unsafe { write_buf(f, [p.x, p.y, buf[2], buf[3]]) };
+                *f = [p.x, p.y, buf[2], buf[3]];
             }
             C::SetBitmapDrawOffset => self.f.borrow_mut().bitmap_draw_offset = at,
             C::SetFocusedTextColor => {
@@ -684,6 +679,19 @@ impl EeUiButton {
             _ => return self.call_sub(call, a, b, buf),
         }
         0
+    }
+
+    /// # Safety
+    /// `f` is NULL or four live floats.
+    pub unsafe fn call(&self, call: EeUiButtonCall, a: isize, b: isize, f: *mut f32) -> isize {
+        // SAFETY: the contract
+        let mut buf = unsafe { read_buf(f) };
+        let r = self.call_f(call, a, b, &mut buf);
+        if call == EeUiButtonCall::BitmapLocation {
+            // SAFETY: the contract
+            unsafe { write_buf(f, buf) };
+        }
+        r
     }
 }
 

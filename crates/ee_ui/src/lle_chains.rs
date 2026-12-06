@@ -570,8 +570,7 @@ pub(crate) fn virt_bg(c: Cpp, color: bool, mut v: [f32; 4]) {
     if direct::is(Kind::ScrollBar, c) {
         if let Some(o) = direct::get_ref::<crate::scrollbarobj::EeUiScrollBar>(Kind::ScrollBar, c) {
             let call = if color { B::SetBgColor } else { B::SetBgOpacity };
-            // SAFETY: a live scroll bar
-            unsafe { crate::scrollbarobj::ee_ui_scroll_bar_call(&o, call, 0, 0, v.as_mut_ptr()) };
+            crate::scrollbarobj::ee_ui_scroll_bar_call_f(&o, call, 0, 0, &v);
         }
         return;
     }
@@ -745,9 +744,8 @@ fn bar_call(bar: Cpp, call: B, a: isize, b: isize) -> isize {
     let Some(o) = direct::get_ref::<crate::scrollbarobj::EeUiScrollBar>(Kind::ScrollBar, bar) else {
         return 0;
     };
-    let mut v = [0.0f32; 4];
-    // SAFETY: a live scroll bar
-    unsafe { crate::scrollbarobj::ee_ui_scroll_bar_call(&o, call, a, b, v.as_mut_ptr()) }
+    let v = [0.0f32; 4];
+    crate::scrollbarobj::ee_ui_scroll_bar_call_f(&o, call, a, b, &v)
 }
 fn slider(s: Cpp, call: S, a: isize, b: isize) -> isize {
     direct::slider_call(s, call, a, b).unwrap_or(0)
@@ -1057,8 +1055,7 @@ fn button(c: Cpp, call: crate::buttonobj::EeUiButtonCall, a: isize, b: isize, mu
     let Some(o) = direct::get_ref::<crate::buttonobj::EeUiButton>(Kind::Button, c) else {
         return 0;
     };
-    // SAFETY: a live button
-    unsafe { crate::buttonobj::ee_ui_button_call(&o, call, a, b, v.as_mut_ptr()) }
+    o.call_f(call, a, b, &mut v)
 }
 /// One of `UIListBox`'s methods with the floats `v`.
 fn list(c: Cpp, call: crate::listobj::EeUiListCall, a: isize, b: isize, mut v: [f32; 4]) -> isize {
@@ -1073,8 +1070,7 @@ fn status(c: Cpp, call: crate::statusobj::EeUiStatusBarCall, a: isize, b: isize,
     let Some(o) = direct::get_ref::<crate::statusobj::EeUiStatusBar>(Kind::StatusBar, c) else {
         return 0;
     };
-    // SAFETY: a live status bar
-    unsafe { crate::statusobj::ee_ui_status_bar_call(&o, call, a, b, v.as_mut_ptr()) }
+    crate::statusobj::ee_ui_status_bar_call_f(&o, call, a, b, &mut v)
 }
 /// One of `UITextLabel`'s methods with the floats `v`.
 fn label(c: Cpp, call: crate::labelobj::EeUiLabelCall, a: isize, b: isize, mut v: [f32; 4]) -> isize {
