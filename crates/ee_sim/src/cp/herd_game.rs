@@ -20,135 +20,137 @@ impl HerdHost for Game {
         self.herd as u64
     }
     fn call(&mut self, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> i64 {
-        // SAFETY: the herd is live for the call; io is a live value
-        unsafe {
-            world_op(self.herd as u64, op, a, b, io)
-                .unwrap_or_else(|| super::herd_world::cpp(self.herd as u64, op, a, b, io))
-        }
+        world_op(self.herd as u64, op, a, b, io)
+            .unwrap_or_else(|| super::herd_world::cpp(self.herd as u64, op, a, b, io))
     }
 }
 
 /// The herd's operations on its area, the continent manager and the unit registry, over their Rust records (AI
 /// Thread cluster round 6). `None` for the herd's other operations (herd_world.rs).
-///
-/// # Safety
-/// `herd` the live `EEHerd*` (its `EEAIArea*`: the first base, no vtable); `a`, `b` live units or herds as the
-/// operation takes them.
-unsafe fn world_op(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> Option<i64> {
+fn world_op(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> Option<i64> {
     use crate::astar::cm_io;
     use crate::astar::continent_grid::EePoint;
     use crate::astar::hull::EeHullPoint;
     use herd::*;
-    let t = crate::world::WorldRead::begin();
     let cm = crate::astar::world_view::cm();
     let (x, y) = (io.v[0], io.v[1]);
-    let tiles = std::ptr::from_mut(cm_io::area_tiles(herd));
-    Some(match op {
-        EE_CP_HERD_RESOLVE => {
-            let id = io.v[0] as u32;
-            if id == u32::MAX {
-                0
-            } else {
-                crate::units::ffi::ee_units_resolve(id) as i64
-            }
-        }
-        EE_CP_HERD_AREA_POINT => {
-            // area `a`'s `GetRandomPoint()`, x high, y low
-            let p = super::town_game::ee_cp_area_random_point(std::ptr::with_exposed_provenance_mut(a as usize));
-            (i64::from(p.mX as u32) << 32) | i64::from(p.mY as u32)
-        }
-        EE_CP_HERD_GAME_TIME => crate::world::WorldView::global(&t)
-            .and_then(|w| w.physics().map(|_| w.game_time()))
-            .map_or(-1, |g| g as i32 as i64),
-        EE_CP_HERD_CONTINENT_OF | EE_CP_HERD_PHYSICAL => {
-            if op == EE_CP_HERD_CONTINENT_OF && cm.is_none() {
-                return Some(0);
-            }
-            let (ux, uy, px, py) = crate::cp::cp_world(|w| {
-                w.units().get_by_handle(a).map_or((0i64, 0i64, 0.0f32, 0.0f32), |u| {
-                    let m = u.physical_model.location.m;
-                    (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY), m[0][3], m[1][3])
-                })
-            });
-            if op == EE_CP_HERD_PHYSICAL {
-                io.f[0] = px;
-                io.f[1] = py;
-                0
-            } else {
-                let r = cm.expect("checked above");
-                if (ux as u32) < r.width && (uy as u32) < r.height {
-                    i64::from(r.continent_id_at(ux as i32, uy as i32))
-                } else {
+    // SAFETY: `herd` is a live `EEHerd*` (its `EEAIArea*`); `a`, `b` are live objects for the op.
+    unsafe {
+        let tiles = std::ptr::from_mut(cm_io::area_tiles(herd));
+        Some(match op {
+            EE_CP_HERD_RESOLVE => {
+                let id = io.v[0] as u32;
+                if id == u32::MAX {
                     0
+                } else {
+                    crate::units::ffi::ee_units_resolve(id) as i64
                 }
             }
-        }
-        EE_CP_HERD_CONTINENT_AT => cm.map_or(0, |r| i64::from(r.continent_id_at(x as i32, y as i32))),
-        EE_CP_HERD_CONTINENT => {
-            let c = cm
-                .and_then(|r| {
-                    r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize]
-                        .get(x as u16 as usize)
-                        .copied()
-                })
-                .unwrap_or(0);
-            if c == 0 {
-                return Some(0);
+            EE_CP_HERD_AREA_POINT => {
+                // area `a`'s `GetRandomPoint()`, x high, y low
+                let p = super::town_game::ee_cp_area_random_point(std::ptr::with_exposed_provenance_mut(a as usize));
+                (i64::from(p.mX as u32) << 32) | i64::from(p.mY as u32)
             }
-            let bounds = cm_io::area(c).hull_bounds;
-            io.v[0] = i64::from(cm_io::continent(c).category);
-            io.v[1] = bounds.bottom as i64;
-            io.v[2] = bounds.left as i64;
-            io.v[3] = bounds.right as i64;
-            io.v[4] = bounds.top as i64;
-            1
-        }
-        EE_CP_HERD_AREA => cm.map_or(0, |r| r.tables().area(io.v[0] as u32) as i64),
-        EE_CP_HERD_AREA_CREATE => {
-            let input = io.input.cast::<i64>();
-            let points: Vec<EePoint> = (0..io.input_len)
-                .map(|i| EePoint { x: *input.add(2 * i) as i32, y: *input.add(2 * i + 1) as i32 })
-                .collect();
-            crate::astar::cm_host::area_create(herd, &points);
-            0
-        }
-        EE_CP_HERD_NUM_TILES => i64::from(ee_base::sparse::ee_sparse_size(tiles)),
-        EE_CP_HERD_CLOSEST_HULL => {
-            let q = crate::astar::area_ops::closest_hull_point(cm_io::area(herd), EeHullPoint::new(x as i32, y as i32));
-            io.v[0] = q.x as i64;
-            io.v[1] = q.y as i64;
-            0
-        }
-        EE_CP_HERD_HULL_DISTANCE => {
-            io.f[0] = crate::astar::area_ops::hull_distance_squared(cm_io::area(a), cm_io::area(b));
-            0
-        }
-        EE_CP_HERD_TILES => {
-            let mut n = 0;
-            let points = ee_base::sparse::ee_sparse_points(tiles, false, 1, &mut n);
-            let points: Vec<EePoint> = (0..n).map(|k| *points.add(k)).collect();
-            for q in points {
-                herd::ee_cp_herd_push(io.list, i64::from(q.x), i64::from(q.y), 0, 0);
-            }
-            0
-        }
-        EE_CP_HERD_PLAYER_HERDS => {
-            if let Some(p) = crate::world::PlayerView::of(&t, a) {
-                for i in (0..p.herds_len()).rev() {
-                    herd::ee_cp_herd_push(io.list, p.herd_handle(i) as i64, 0, 0, 0);
+            EE_CP_HERD_GAME_TIME => crate::cp::cp_world_read(|t| {
+                crate::world::WorldView::global(t)
+                    .and_then(|w| w.physics().map(|_| w.game_time()))
+                    .map_or(-1, |g| g as i32 as i64)
+            }),
+            EE_CP_HERD_CONTINENT_OF | EE_CP_HERD_PHYSICAL => {
+                if op == EE_CP_HERD_CONTINENT_OF && cm.is_none() {
+                    return Some(0);
+                }
+                let (ux, uy, px, py) = crate::cp::cp_world(|w| {
+                    w.units().get_by_handle(a).map_or((0i64, 0i64, 0.0f32, 0.0f32), |u| {
+                        let m = u.physical_model.location.m;
+                        (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY), m[0][3], m[1][3])
+                    })
+                });
+                if op == EE_CP_HERD_PHYSICAL {
+                    io.f[0] = px;
+                    io.f[1] = py;
+                    0
+                } else {
+                    let r = cm.expect("checked above");
+                    if (ux as u32) < r.width && (uy as u32) < r.height {
+                        i64::from(r.continent_id_at(ux as i32, uy as i32))
+                    } else {
+                        0
+                    }
                 }
             }
-            0
-        }
-        EE_CP_HERD_MAP_TILE => {
-            i64::from(crate::world::WorldView::global(&t).and_then(|w| w.map()).and_then(|m| m.tile(x, y)).is_some())
-        }
-        EE_CP_HERD_PLAYER_ID => crate::world::PlayerView::of(&t, a).map_or(0, |p| i64::from(p.id())),
-        _ => {
-            drop(t);
-            return super::herd_world::herd_op(herd, op, a, b, io);
-        }
-    })
+            EE_CP_HERD_CONTINENT_AT => cm.map_or(0, |r| i64::from(r.continent_id_at(x as i32, y as i32))),
+            EE_CP_HERD_CONTINENT => {
+                let c = cm
+                    .and_then(|r| {
+                        r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize]
+                            .get(x as u16 as usize)
+                            .copied()
+                    })
+                    .unwrap_or(0);
+                if c == 0 {
+                    return Some(0);
+                }
+                let bounds = cm_io::area(c).hull_bounds;
+                io.v[0] = i64::from(cm_io::continent(c).category);
+                io.v[1] = bounds.bottom as i64;
+                io.v[2] = bounds.left as i64;
+                io.v[3] = bounds.right as i64;
+                io.v[4] = bounds.top as i64;
+                1
+            }
+            EE_CP_HERD_AREA => cm.map_or(0, |r| r.tables().area(io.v[0] as u32) as i64),
+            EE_CP_HERD_AREA_CREATE => {
+                let points: Vec<EePoint> = io
+                    .input
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|c| EePoint { x: c[0] as i64 as i32, y: c[1] as i64 as i32 })
+                    .collect();
+                crate::astar::cm_host::area_create(herd, &points);
+                0
+            }
+            EE_CP_HERD_NUM_TILES => i64::from(ee_base::sparse::ee_sparse_size(tiles)),
+            EE_CP_HERD_CLOSEST_HULL => {
+                let q =
+                    crate::astar::area_ops::closest_hull_point(cm_io::area(herd), EeHullPoint::new(x as i32, y as i32));
+                io.v[0] = q.x as i64;
+                io.v[1] = q.y as i64;
+                0
+            }
+            EE_CP_HERD_HULL_DISTANCE => {
+                io.f[0] = crate::astar::area_ops::hull_distance_squared(cm_io::area(a), cm_io::area(b));
+                0
+            }
+            EE_CP_HERD_TILES => {
+                let mut n = 0;
+                let points = ee_base::sparse::ee_sparse_points(tiles, false, 1, &mut n);
+                let points: Vec<EePoint> = (0..n).map(|k| *points.add(k)).collect();
+                for q in points {
+                    io.list.push([i64::from(q.x), i64::from(q.y), 0, 0]);
+                }
+                0
+            }
+            EE_CP_HERD_PLAYER_HERDS => {
+                crate::cp::cp_world_read(|t| {
+                    if let Some(p) = crate::cp::cp_player_view(t, a) {
+                        for i in (0..p.herds_len()).rev() {
+                            io.list.push([p.herd_handle(i) as i64, 0, 0, 0]);
+                        }
+                    }
+                });
+                0
+            }
+            EE_CP_HERD_MAP_TILE => crate::cp::cp_world_read(|t| {
+                i64::from(crate::world::WorldView::global(t).and_then(|w| w.map()).and_then(|m| m.tile(x, y)).is_some())
+            }),
+            EE_CP_HERD_PLAYER_ID => {
+                crate::cp::cp_world_read(|t| crate::cp::cp_player_view(t, a).map_or(0, |p| i64::from(p.id())))
+            }
+            _ => return super::herd_world::herd_op(herd, op, a, b, io),
+        })
+    }
 }
 
 /// Runs `body` over the herd.
@@ -158,7 +160,7 @@ fn with_herd<R>(h: u64, body: impl FnOnce(&mut Herd<'_, Game>) -> R) -> R {
     let (herd, f) = parts(h);
     let mut game = Game { herd };
     // SAFETY: `h` is a live herd handle owned by `AreaTable`
-    let mut herd = unsafe { Herd::new(&mut game, f) };
+    let mut herd = Herd::new(&mut game, unsafe { &mut *f });
     body(&mut herd)
 }
 
@@ -256,7 +258,7 @@ pub(crate) fn herd_random_point(herd: u64) -> EeHerdPoint {
     with_herd(herd, |h| h.random_point())
 }
 
-fn save_file(ctx: *mut c_void, host: EeUnitsPlayerSaveFn) -> SaveFile {
+fn save_file(ctx: *mut c_void, host: EeUnitsPlayerSaveFn) -> SaveFile<'static> {
     // SAFETY: live save file host
     unsafe { SaveFile::new(ctx, host) }
 }

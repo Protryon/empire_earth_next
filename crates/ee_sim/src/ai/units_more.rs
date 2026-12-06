@@ -90,7 +90,7 @@ pub struct EeAiUnitsImproveCost {
 
 /// `EE_AI_UNITS_HOST_PLACE`'s arguments and answer.
 #[derive(Clone, Copy, Debug)]
-pub struct EeAiUnitsPlace {
+pub struct EeAiUnitsPlace<'a> {
     pub unit_type: i32,
     pub mode: i32,
     pub x: i32,
@@ -99,8 +99,7 @@ pub struct EeAiUnitsPlace {
     pub last: i32,
     /// the site's index (the script's, less one)
     pub site: i32,
-    pub units: *const i32,
-    pub units_len: usize,
+    pub units: &'a [i32],
     pub out_x: i32,
     pub out_y: i32,
     pub out_gap: i32,
@@ -466,8 +465,7 @@ pub(super) fn lua_class(l: LuaCtx<'_>) -> i32 {
         set_str(l, c"domain", domain);
     }
     let upgrade = host(EE_AI_UNITS_HOST_UPGRADE, me_ptr, g.me.handle() as i64, unit_type as i64, 0) as u64;
-    // SAFETY: live player's upgrade record
-    if let Some(u) = unsafe { StatsView::of(&t, upgrade) } {
+    if let Some(u) = crate::ai::stats_view(&t, upgrade) {
         let uf = &u.upgrade().fields;
         set_int(l, c"hp", uf.mMaxHitPoints);
         set_int(l, c"attack", um::lrintf(uf.mAttack) as i32);
@@ -1288,8 +1286,7 @@ pub(super) fn lua_place(l: LuaCtx<'_>) -> i32 {
         first,
         last,
         site: site - 1,
-        units: s.get_mut().ids.as_ptr(),
-        units_len: s.get_mut().ids.len(),
+        units: &s.get().ids,
         out_x: 0,
         out_y: 0,
         out_gap: 0,
@@ -1372,12 +1369,10 @@ pub struct EeAiUnitsAreaPick {
     pub py: i32,
 }
 
-/// A tile list the host fills or reads: `len` (x, y) pairs at `xy` (room for `cap`); `from`, `to` the ends
-#[derive(Clone, Copy, Debug)]
+/// A tile list the host fills or reads; `from`, `to` the ends.
+#[derive(Clone, Debug, Default)]
 pub struct EeAiUnitsTiles {
-    pub xy: *mut i32,
-    pub len: usize,
-    pub cap: usize,
+    pub xy: Vec<(i32, i32)>,
     pub from: [i32; 2],
     pub to: [i32; 2],
 }
@@ -1392,32 +1387,22 @@ fn area_info(a: u64) -> EeAiUnitsArea {
     r
 }
 
-/// The host fills `s.tiles` (the op with `a` and the list's ends) -> the count it has (-1: none). A list longer
-/// than the room is read again from the host's copy (`EE_AI_UNITS_HOST_TILES_AGAIN`), never computed twice.
+/// The host fills `s.tiles` (the op with `a` and the list's ends) -> the count it has (-1: none).
 fn fill_tiles(op: i32, me: *mut c_void, s: StateRef, a: i64, ends: [[i32; 2]; 2]) -> i64 {
     let v = &mut s.get_mut().tiles;
-    let cap = v.capacity().max(256);
-    v.resize(cap, (0, 0));
-    let mut t = EeAiUnitsTiles { xy: v.as_mut_ptr().cast(), len: 0, cap, from: ends[0], to: ends[1] };
+    v.clear();
+    let mut t = EeAiUnitsTiles { xy: std::mem::take(v), from: ends[0], to: ends[1] };
     let n = host_out(op, me, a, std::ptr::from_mut(&mut t).cast());
     if n < 0 {
-        v.clear();
-        return n;
+        t.xy.clear();
     }
-    if n as usize > cap {
-        let cap = n as usize;
-        v.resize(cap, (0, 0));
-        let mut t = EeAiUnitsTiles { xy: v.as_mut_ptr().cast(), len: 0, cap, from: ends[0], to: ends[1] };
-        host_out(EE_AI_UNITS_HOST_TILES_AGAIN, me, 0, std::ptr::from_mut(&mut t).cast());
-    }
-    v.truncate(n as usize);
+    *v = t.xy;
     n
 }
 
 /// The host reads `tiles` (the op with `a`) -> its answer
-fn read_tiles(op: i32, me: *mut c_void, tiles: &mut [(i32, i32)], a: i64) -> i64 {
-    let mut t =
-        EeAiUnitsTiles { xy: tiles.as_mut_ptr().cast(), len: tiles.len(), cap: tiles.len(), from: [0; 2], to: [0; 2] };
+fn read_tiles(op: i32, me: *mut c_void, tiles: &[(i32, i32)], a: i64) -> i64 {
+    let mut t = EeAiUnitsTiles { xy: tiles.to_vec(), from: [0; 2], to: [0; 2] };
     host_out(op, me, a, std::ptr::from_mut(&mut t).cast())
 }
 
@@ -1728,7 +1713,7 @@ pub(super) fn lua_wall_stretches(l: LuaCtx<'_>) -> i32 {
     let ends = [[int_at(l, 1), int_at(l, 2)], [int_at(l, 3), int_at(l, 4)]];
     let n = fill_tiles(EE_AI_UNITS_HOST_WALL_LINE, me_ptr, s, 0, ends);
     charge(l, s, COST_CALL + n * 25 * COST_SCAN);
-    let blocked = read_tiles(EE_AI_UNITS_HOST_WALL_BLOCKED, me_ptr, &mut s.get_mut().tiles, 0) != 0;
+    let blocked = read_tiles(EE_AI_UNITS_HOST_WALL_BLOCKED, me_ptr, &s.get().tiles, 0) != 0;
     l.push_boolean(blocked);
     l.create_table(0, 0);
     if blocked {
@@ -1772,7 +1757,7 @@ pub(super) fn lua_wall_stretches(l: LuaCtx<'_>) -> i32 {
         while a + m + 4 <= b && !level {
             let mut five: [(i32, i32); 5] = [(0, 0); 5];
             five.copy_from_slice(&(s.get().tiles)[a + m..a + m + 5]);
-            level = read_tiles(EE_AI_UNITS_HOST_TILES_LEVEL, me_ptr, &mut five, 0) != 0;
+            level = read_tiles(EE_AI_UNITS_HOST_TILES_LEVEL, me_ptr, &five, 0) != 0;
             m += 1;
         }
         let (pa, pb) = ((s.get().tiles)[a], (s.get().tiles)[b]);
@@ -1839,14 +1824,7 @@ pub(super) fn lua_wall_route(l: LuaCtx<'_>) -> i32 {
         l.push_nil();
         return 1;
     }
-    let t = EeAiUnitsTiles {
-        xy: std::ptr::null_mut(),
-        len: 0,
-        cap: 0,
-        from: [int_at(l, 2), int_at(l, 3)],
-        to: [int_at(l, 4), int_at(l, 5)],
-    };
-    let handle = route_request(s.get_mut(), enemy as i64, t.from, t.to);
+    let handle = route_request(s.get_mut(), enemy as i64, [int_at(l, 2), int_at(l, 3)], [int_at(l, 4), int_at(l, 5)]);
     if handle == 0 {
         l.push_nil();
         return 1;

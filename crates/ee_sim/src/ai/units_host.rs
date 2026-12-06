@@ -48,13 +48,7 @@ mod k {
     pub(super) const TILE_FOREST: usize = 4;
 }
 
-fn cpp(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_void) -> i64 {
-    // SAFETY: the C++ switch over the live game, on the simulation thread
-    unsafe {
-        super::tech_ops::op(op, me, a, b)
-            .unwrap_or_else(|| (crate::host::game().ee_ai_units_host_cpp)(op, me, a, b, c, out))
-    }
-}
+use super::cpp_call as cpp;
 
 /// The computer player's id (`me` its `EEPlayer*`; 0: none).
 fn me_id(me: *mut c_void) -> u64 {
@@ -101,33 +95,14 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
             tiles_out(t, tiles.iter().map(|p| (p[0] as i32, p[1] as i32)).collect())
         }
         more::EE_AI_UNITS_HOST_WALL_BLOCKED => i64::from(wall_blocked(me, &*out.cast::<EeAiUnitsTiles>())),
-        more::EE_AI_UNITS_HOST_TILES_AGAIN => {
-            let tiles = LAST_TILES.with(|l| l.borrow_mut().take())?;
-            tiles_out(&mut *out.cast::<EeAiUnitsTiles>(), tiles)
-        }
         more::EE_AI_UNITS_HOST_GATE_SIDE => gate_side(me, a as i32, b as i32),
         _ => return None,
     })
 }
 
-thread_local! {
-    /// The last list handed out past the caller's room, for its second read (`EE_AI_UNITS_HOST_TILES_AGAIN`): a list
-    /// is never computed twice (the shore's GetTilesNextTo is captured).
-    static LAST_TILES: std::cell::RefCell<Option<Vec<(i32, i32)>>> = const { std::cell::RefCell::new(None) };
-}
-
 pub(super) fn tiles_out(t: &mut EeAiUnitsTiles, tiles: Vec<(i32, i32)>) -> i64 {
-    for (k, &(x, y)) in tiles.iter().enumerate().take(t.cap) {
-        // SAFETY: the caller's room of `cap` pairs
-        unsafe {
-            *t.xy.add(2 * k) = x;
-            *t.xy.add(2 * k + 1) = y;
-        }
-    }
     let n = tiles.len() as i64;
-    if tiles.len() > t.cap {
-        LAST_TILES.with(|l| *l.borrow_mut() = Some(tiles));
-    }
+    t.xy = tiles;
     n
 }
 
@@ -431,8 +406,8 @@ unsafe fn water_shore(t: &mut EeAiUnitsTiles) -> i64 {
 
 /// IsPathBlocked (EECPWallManager::PlanWall): a land building on the line or within 2 tiles of it, the player's own
 /// wall pieces on the line excepted.
-unsafe fn wall_blocked(me: *mut c_void, t: &EeAiUnitsTiles) -> bool {
-    let line: Vec<[i32; 2]> = (0..t.len).map(|k| [*t.xy.add(2 * k) as i32, *t.xy.add(2 * k + 1) as i32]).collect();
+fn wall_blocked(me: *mut c_void, t: &EeAiUnitsTiles) -> bool {
+    let line: Vec<[i32; 2]> = t.xy.iter().map(|&(x, y)| [x, y]).collect();
     let mut all: Vec<[i32; 2]> = Vec::new();
     for p in &line {
         all.push(*p);
@@ -447,23 +422,24 @@ unsafe fn wall_blocked(me: *mut c_void, t: &EeAiUnitsTiles) -> bool {
     crate::units::uu_ffi::units_on(&all, &mut units);
     let unit_ids: Vec<crate::ids::UnitId> =
         crate::ai::ai_world(|world| units.iter().filter_map(|&u| world.units().id_of_handle(u)).collect());
-    let w = WorldRead::begin();
-    for uid in unit_ids {
-        let Some(v) = UnitView::of_id(&w, uid) else { continue };
-        let Some(class) = v.class() else { continue };
-        if !class.land_building() {
-            continue;
+    crate::ai::ai_world_read(|w| {
+        for uid in unit_ids {
+            let Some(v) = UnitView::of_id(w, uid) else { continue };
+            let Some(class) = v.class() else { continue };
+            if !class.land_building() {
+                continue;
+            }
+            let (x, y) = v.tile_xy();
+            let own_wall = v.player().is_some_and(|p| p.handle() == me as u64)
+                && class.wall()
+                && class.category() != k::CATEGORY_GATE
+                && line.contains(&[x as i32, y as i32]);
+            if !own_wall {
+                return true;
+            }
         }
-        let (x, y) = v.tile_xy();
-        let own_wall = v.player().is_some_and(|p| p.handle() == me as u64)
-            && class.wall()
-            && class.category() != k::CATEGORY_GATE
-            && line.contains(&[x as i32, y as i32]);
-        if !own_wall {
-            return true;
-        }
-    }
-    false
+        false
+    })
 }
 
 /// The side (1..4) a gate fits on over the player's finished wall at the tile, as the classic wall manager picks it.

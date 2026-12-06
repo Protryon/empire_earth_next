@@ -58,13 +58,7 @@ pub const MESSAGE_TYPES: [u8; 31] = [
     0xab, 0x61, 0x81, 0x8f, 0x75, 0x72, 0x8c, 0x59, 0x77, 0x6b, 0x86, 0xae,
 ];
 
-fn cpp(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_void) -> i64 {
-    // SAFETY: the C++ switch over the live game, on the simulation thread
-    unsafe {
-        super::tech_ops::op(op, me, a, b)
-            .unwrap_or_else(|| (crate::host::game().ee_ai_units_host_cpp)(op, me, a, b, c, out))
-    }
-}
+use super::cpp_call as cpp;
 
 /// The operations whose bodies are Rust (None: the others').
 ///
@@ -89,8 +83,12 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
         EE_AI_UNITS_HOST_TECH_BY_NAME => {
             names_db::tech_by_name(CStr::from_ptr(std::ptr::with_exposed_provenance(a as usize)).to_bytes())
         }
-        EE_AI_UNITS_HOST_CLASS_NAME => name_into(out, &names_db::class_name(i64::from(a as i32))),
-        more::EE_AI_UNITS_HOST_TECH_NAME => name_into(out, &names_db::tech_name(i64::from(a as i32))),
+        EE_AI_UNITS_HOST_CLASS_NAME => {
+            name_into(&mut *out.cast::<[u8; 1024]>(), &names_db::class_name(i64::from(a as i32)))
+        }
+        more::EE_AI_UNITS_HOST_TECH_NAME => {
+            name_into(&mut *out.cast::<[u8; 1024]>(), &names_db::tech_name(i64::from(a as i32)))
+        }
         // the gather safety (ee_ai next_game.rs)
         #[cfg(not(test))]
         EE_AI_UNITS_HOST_ASSIGNED => i64::from(crate::ai::next_game::next_assigned(me, a as u64)),
@@ -243,13 +241,10 @@ fn improve_cost(me: *mut c_void, ty: i32, imp: i32, out: &mut more::EeAiUnitsImp
 }
 
 /// A name into the 1024-byte record `out` (at most 1023 bytes, then a NUL) -> its length.
-///
-/// # Safety
-/// `out` is the operation's 1024-byte record.
-unsafe fn name_into(out: *mut c_void, name: &[u8]) -> i64 {
+fn name_into(out: &mut [u8; 1024], name: &[u8]) -> i64 {
     let n = name.len().min(1023);
-    std::ptr::copy_nonoverlapping(name.as_ptr(), out.cast::<u8>(), n);
-    *out.cast::<u8>().add(n) = 0;
+    out[..n].copy_from_slice(&name[..n]);
+    out[n] = 0;
     n as i64
 }
 

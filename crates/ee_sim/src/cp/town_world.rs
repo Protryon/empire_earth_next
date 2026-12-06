@@ -46,14 +46,8 @@ pub(crate) mod game {
     use crate::units::player_lists::{ee_units_lists_add, EE_UNITS_LISTS_PATROLS};
     use crate::world::{UnitView, WorldRead, WorldView};
 
-    /// The town `town`'s record via `AreaTable`.
     fn world_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
         crate::cp::cp_world_read(f)
-    }
-
-    fn with_fields<R>(town: u64, f: impl FnOnce(&mut EeTownFields) -> R) -> R {
-        // SAFETY: the bodies' live town
-        f(unsafe { &mut *crate::astar::objects::town_fields_ptr(town) })
     }
 
     fn unit_info(unit: u64) -> Option<(crate::ids::UnitId, bool)> {
@@ -65,20 +59,6 @@ pub(crate) mod game {
                 .is_some_and(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT);
             Some((id, complex))
         })
-    }
-
-    fn town_player(town: u64) -> u64 {
-        with_fields(town, |f| f.mPlayer as usize as u64)
-    }
-
-    /// The town's patrol group (`mPatrolGroup`).
-    fn patrol(town: u64) -> *mut EeUnitsPatrolGroup {
-        with_fields(town, |f| f.mPatrolGroup)
-    }
-
-    /// `mPatrolGroup = group`.
-    fn set_patrol(town: u64, group: *mut EeUnitsPatrolGroup) {
-        with_fields(town, |f| f.mPatrolGroup = group);
     }
 
     /// Unit `id`'s `GetTechTreeNode()`'s `mData->mKind` (its owner's tree's node of its class's technology; -1: no
@@ -132,10 +112,7 @@ pub(crate) mod game {
     }
 
     /// The operations below in Rust (`None`: the C++ host's).
-    ///
-    /// # Safety
-    /// `town` the live `EETown*` (its `EEAIArea*`); `a` a live unit as the operation takes it.
-    pub(crate) fn town_op(town: u64, op: i32, a: u64, io: &mut TownIo) -> Option<i64> {
+    pub(crate) fn town_op(town: u64, f: &mut EeTownFields, op: i32, a: u64, io: &mut TownIo) -> Option<i64> {
         Some(match op {
             town::EE_CP_TOWN_UNIT => {
                 let (id, complex) = unit_info(a)?;
@@ -162,52 +139,40 @@ pub(crate) mod game {
             }
             town::EE_CP_TOWN_IS_TOWN_UNIT => i64::from(is_town_unit(a)),
             // the town's record (the town bodies' mock host answers these in the tests)
-            town::EE_CP_TOWN_PLAYER => town_player(town) as i64,
-            town::EE_CP_TOWN_HAS_PATROL => i64::from(!patrol(town).is_null()),
+            town::EE_CP_TOWN_PLAYER => f.mPlayer as usize as i64,
+            town::EE_CP_TOWN_HAS_PATROL => i64::from(!f.mPatrolGroup.is_null()),
             town::EE_CP_TOWN_FIND_PATROL => {
-                find_patrol(town);
+                find_patrol(town, f);
                 0
             }
             town::EE_CP_TOWN_NEW_PATROL => {
                 let g = ee_units_pg_new();
-                set_patrol(town, g);
+                f.mPatrolGroup = g;
                 set_town_patrol(g as usize as u64, true);
+                let player = f.mPlayer as usize as u64;
                 // mPlayer->AddPatrolGroup(mPatrolGroup)
                 // SAFETY: the town's live owner and its lists
                 unsafe {
-                    let lists = (*crate::world::player_fields::objects_of(town_player(town))).mLists;
+                    let lists = (*crate::world::player_fields::objects_of(player)).mLists;
                     ee_units_lists_add(lists, EE_UNITS_LISTS_PATROLS, g as usize as u64);
                 }
                 0
             }
             town::EE_CP_TOWN_SET_PATROL => {
-                // the patrol group's points (`io.v[0]`, `io.v[1]`: `U2DPoint<long>`s) for the owner
-                let player = town_player(town);
-                let id = world_read(|t| {
-                    // SAFETY: the town's live owner
-                    unsafe { crate::world::PlayerView::of(t, player) }.map_or(0, |p| p.id())
-                });
-                let n = io.v[1] as usize;
-                let pairs: Vec<(i64, i64)> = if n == 0 {
-                    Vec::new()
-                } else {
-                    // SAFETY: the caller's n (x, y) pairs of c_long
-                    let raw = unsafe {
-                        std::slice::from_raw_parts(std::ptr::with_exposed_provenance::<i32>(io.v[0] as usize), n * 2)
-                    };
-                    raw.chunks(2).map(|c| (c[0] as i64, c[1] as i64)).collect()
-                };
-                game_set_points(patrol(town) as usize as u64, &pairs, id);
+                let player = f.mPlayer as usize as u64;
+                let id = world_read(|t| crate::cp::cp_player_view(t, player).map_or(0, |p| p.id()));
+                let pairs: Vec<(i64, i64)> = io.input.iter().map(|&(x, y)| (x as i64, y as i64)).collect();
+                game_set_points(f.mPatrolGroup as usize as u64, &pairs, id);
                 0
             }
             town::EE_CP_TOWN_FLAGS => world_read(|t| {
                 WorldView::global(t).map_or(0, |w| i64::from(w.loading_saved_game()) | i64::from(w.clearing()) << 1)
             }),
             town::EE_CP_TOWN_DROP_PATROL => {
-                let g = patrol(town);
+                let g = f.mPatrolGroup;
                 if !g.is_null() {
                     game_dereference(g as usize as u64);
-                    set_patrol(town, std::ptr::null_mut());
+                    f.mPatrolGroup = std::ptr::null_mut();
                 }
                 0
             }
@@ -255,11 +220,8 @@ pub(crate) mod game {
     }
 
     /// `FindPatrolGroup` (0xac116): an own path point's group on a hull vertex, referenced.
-    ///
-    /// # Safety
-    /// As [`town_op`].
-    fn find_patrol(town: u64) {
-        let player = town_player(town);
+    fn find_patrol(town: u64, f: &mut EeTownFields) {
+        let player = f.mPlayer as usize as u64;
         let hull: Vec<(i64, i64)> = {
             let mut n = 0;
             // SAFETY: the town's area record and its n hull points
@@ -269,7 +231,7 @@ pub(crate) mod game {
             }
         };
         for (x, y) in hull {
-            if !patrol(town).is_null() {
+            if !f.mPatrolGroup.is_null() {
                 break;
             }
             let Some(found): Option<Vec<u64>> = world_read(|t| {
@@ -288,12 +250,12 @@ pub(crate) mod game {
                 continue;
             };
             for g in found {
-                if !patrol(town).is_null() {
+                if !f.mPatrolGroup.is_null() {
                     break;
                 }
                 if g != 0 {
                     let g = std::ptr::with_exposed_provenance_mut::<EeUnitsPatrolGroup>(g as usize);
-                    set_patrol(town, g);
+                    f.mPatrolGroup = g;
                     reference(g as usize as u64);
                 }
             }
@@ -302,9 +264,11 @@ pub(crate) mod game {
 
     /// `EETown(player, id)`'s body after its members (`mPlayer`, `mPatrolGroup` NULL): the id, the area's kind, `Reset`.
     pub fn ee_cp_town_construct(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields, id: i32) {
-        with_fields(town as u64, |fields| fields.mTownID = id);
-        // SAFETY: `area` is the freshly allocated town area.
-        unsafe { crate::astar::cm_io::area(area as u64).area_type = 5 }; // kAIAreaTown
+        // SAFETY: `f` and `area` are the freshly allocated town record and area.
+        unsafe {
+            (*f).mTownID = id;
+            crate::astar::cm_io::area(area as u64).area_type = 5; // kAIAreaTown
+        }
         super::super::town_game::reset(town, area, f);
     }
 

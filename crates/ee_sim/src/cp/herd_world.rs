@@ -114,7 +114,7 @@ pub mod game {
     use super::super::herd::{self, EeHerdIo};
     use super::*;
     use crate::world::unit_arrays::RawArray;
-    use crate::world::{ClassView, TileView, UnitView, WorldRead, WorldView};
+    use crate::world::{ClassView, UnitView, WorldRead, WorldView};
 
     /// `kUnitFamilyAnimal`, `kUnitFamilyFish`
     const FAMILY_ANIMAL: u32 = 0x11;
@@ -128,18 +128,15 @@ pub mod game {
         }) else {
             return false;
         };
-        // SAFETY: a live unit's class and animal table query
-        unsafe {
-            let t = WorldRead::begin();
-            let Some(c) = ClassView::of(&t, class_h) else { return false };
-            let family = c.family() as u32;
-            let unit_type = c.unit_type() as i32;
-            drop(t);
-            (family == FAMILY_ANIMAL || family == FAMILY_FISH)
-                && (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_FIND, unit_type as i64 as u64) != 0
-                && tile_x != -10000
-                && tile_y != -10000
-        }
+        let Some((family, unit_type)) =
+            world_read(|t| crate::cp::cp_class_view(t, class_h).map(|c| (c.family() as u32, c.unit_type() as i32)))
+        else {
+            return false;
+        };
+        (family == FAMILY_ANIMAL || family == FAMILY_FISH)
+            && (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_FIND, unit_type as i64 as u64) != 0
+            && tile_x != -10000
+            && tile_y != -10000
     }
 
     /// `herd->GetAnimal()`'s record (`herd` a live `EEHerd*`; units round 21: the unit AI's herd flags)
@@ -177,317 +174,326 @@ pub mod game {
 
     /// The herd's one-call operations (were `ee_cp_herd_host`'s cases, EEHerd.cpp): each the Rust body or record
     /// its C++ member reached. `a`, `b` units (`EEComplexUnit*`), goals, formations, animals or media.
-    ///
-    /// # Safety
-    /// `herd` the live `EEHerd*`; the operation's objects live.
-    pub(crate) unsafe fn cpp(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> i64 {
+    pub(crate) fn cpp(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> i64 {
         use crate::cp::{cp_world as with_sim_world, cp_world_mut as with_sim_world_mut};
         use crate::units::group_obj::GroupHost;
         use herd::*;
         let _ = herd;
         let p = |h: u64| std::ptr::with_exposed_provenance_mut::<c_void>(h as usize);
         let v = io.v;
-        match op {
-            EE_CP_HERD_REF => crate::units::unit_calls::shims::reference(a as usize),
-            EE_CP_HERD_DEREF => crate::units::unit_calls::shims::dereference(a as usize),
-            EE_CP_HERD_SET_HERD => with_sim_world_mut(|w| {
-                if let Some(u) = w.units_mut().get_by_handle_mut(a) {
-                    u.complex.mHerd = std::ptr::with_exposed_provenance_mut(b as usize);
+        // SAFETY: `herd`, `a`, `b` are live simulation objects for the requested operation.
+        unsafe {
+            match op {
+                EE_CP_HERD_REF => crate::units::unit_calls::shims::reference(a as usize),
+                EE_CP_HERD_DEREF => crate::units::unit_calls::shims::dereference(a as usize),
+                EE_CP_HERD_SET_HERD => with_sim_world_mut(|w| {
+                    if let Some(u) = w.units_mut().get_by_handle_mut(a) {
+                        u.complex.mHerd = std::ptr::with_exposed_provenance_mut(b as usize);
+                    }
+                }),
+                EE_CP_HERD_SET_GRAZE => with_sim_world_mut(|w| {
+                    if let Some(u) = w.units_mut().get_by_handle_mut(a) {
+                        u.complex.mGrazeTime = v[0] as u32;
+                    }
+                }),
+                EE_CP_HERD_SET_GROWTH => {
+                    crate::units::cu_body::game::ee_units_cu_body(
+                        crate::units::cu_world::EE_UNITS_CU_DO_SET_GROWTH,
+                        p(a),
+                        i64::from(io.f[0].to_bits()),
+                        0,
+                        0,
+                    );
                 }
-            }),
-            EE_CP_HERD_SET_GRAZE => with_sim_world_mut(|w| {
-                if let Some(u) = w.units_mut().get_by_handle_mut(a) {
-                    u.complex.mGrazeTime = v[0] as u32;
+                EE_CP_HERD_SET_GROW_TIME => with_sim_world_mut(|w| {
+                    if let Some(u) = w.units_mut().get_by_handle_mut(a) {
+                        u.complex.mGrowTime = v[0] as u32;
+                    }
+                }),
+                EE_CP_HERD_RANDOM_FLOAT => {
+                    io.f[0] = crate::units::uc_view::physics_generate() * (io.f[1] - io.f[0]) + io.f[0];
                 }
-            }),
-            EE_CP_HERD_SET_GROWTH => {
-                crate::units::cu_body::game::ee_units_cu_body(
-                    crate::units::cu_world::EE_UNITS_CU_DO_SET_GROWTH,
-                    p(a),
-                    i64::from(io.f[0].to_bits()),
-                    0,
-                    0,
-                );
-            }
-            EE_CP_HERD_SET_GROW_TIME => with_sim_world_mut(|w| {
-                if let Some(u) = w.units_mut().get_by_handle_mut(a) {
-                    u.complex.mGrowTime = v[0] as u32;
+                EE_CP_HERD_RANDOM | EE_CP_HERD_GENERATE => io.f[0] = crate::units::uc_view::physics_generate(),
+                EE_CP_HERD_MAP_EDGE => {
+                    // GetRandomContinent(kContinentCategoryMapEdge, gPhysics->mRandom)
+                    let mut cm_io = crate::astar::cm_io::EeAStarCmIo::default();
+                    let random =
+                        crate::astar::cm_io::call_host(crate::astar::cm_world::EE_ASTAR_CM_PHYSICS_RANDOM, &mut cm_io)
+                            as u64;
+                    return crate::astar::world_view::registered().random_continent(5, random) as i64;
                 }
-            }),
-            EE_CP_HERD_RANDOM_FLOAT => {
-                io.f[0] = crate::units::uc_view::physics_generate() * (io.f[1] - io.f[0]) + io.f[0];
-            }
-            EE_CP_HERD_RANDOM | EE_CP_HERD_GENERATE => io.f[0] = crate::units::uc_view::physics_generate(),
-            EE_CP_HERD_MAP_EDGE => {
-                // GetRandomContinent(kContinentCategoryMapEdge, gPhysics->mRandom)
-                let mut cm_io = crate::astar::cm_io::EeAStarCmIo::default();
-                let random =
-                    crate::astar::cm_io::call_host(crate::astar::cm_world::EE_ASTAR_CM_PHYSICS_RANDOM, &mut cm_io)
-                        as u64;
-                return crate::astar::world_view::registered().random_continent(5, random) as i64;
-            }
-            EE_CP_HERD_UNIT_WAYPOINTS => return crate::units::waypoints::list(a).len() as i64,
-            EE_CP_HERD_UNIT_MODEL => {
-                // mStats->mModel (the upgrade's links record; an EEGraphicObject is its EEMedia)
-                let stats = with_sim_world(|w| w.units().get_by_handle(a).map_or(0usize, |u| u.unit.mStats as usize));
-                return (*std::ptr::with_exposed_provenance::<crate::world::UnitClassUpgrade>(stats)).model_handle()
-                    as i64;
-            }
-            EE_CP_HERD_FORM_NEW => return crate::units::group_host::GameGroups.formation_new(6) as i64,
-            EE_CP_HERD_FORM_DEREF => crate::units::group_host::GameGroups.formation_dereference(b),
-            EE_CP_HERD_PASSABLE_BY => {
-                return crate::units::unit_calls::game::ee_units_unit_call(
-                    crate::units::unit_calls::EE_UNITS_VC_IS_PASSABLE_BY,
-                    p(b),
-                    a as i64,
-                    0,
-                    0,
-                    0,
-                )
-            }
-            EE_CP_HERD_CAN_MOVE_ON => {
-                let (class_h, stats_h) = with_sim_world(|w| {
-                    w.units()
-                        .get_by_handle(a)
-                        .map_or((0u64, 0u64), |u| (u.unit.mUnitClass as usize as u64, u.unit.mStats as usize as u64))
-                });
-                let t = WorldRead::begin();
-                let class = ClassView::of(&t, class_h).map_or(std::ptr::null(), |c| c.fields().ptr());
-                let stats = crate::world::StatsView::of(&t, stats_h).map_or(std::ptr::null(), |s| s.fields().ptr());
-                return i64::from(
-                    crate::units::cls_answers::ee_units_cls_can_move_on_terrain(class, stats, v[0] as i32) != 0,
-                );
-            }
-            EE_CP_HERD_TILE_AT => {
-                let t = WorldRead::begin();
-                return WorldView::global(&t)
-                    .and_then(|w| w.map())
-                    .and_then(|m| m.tile(v[0] as i32 as i64, v[1] as i32 as i64))
-                    .map_or(0, |tile| tile.handle() as i64);
-            }
-            EE_CP_HERD_RELEASE_HELD => {
-                let holder =
-                    with_sim_world(|w| w.units().get_by_handle(a).map_or(0, |u| u.complex.mHolder as usize as u64));
-                crate::units::cu_body::game::ee_units_cu_body(
-                    crate::units::cu_world::EE_UNITS_CU_DO_RELEASE_HELD,
-                    p(holder),
-                    a as i64,
-                    0,
-                    0,
-                );
-            }
-            EE_CP_HERD_GOAL_AT => {
-                let q = crate::units::goals::unit_queues(a)[0];
-                return (&(*q).goals)[v[0] as usize] as i64;
-            }
-            EE_CP_HERD_GOAL_IS_LOCATION => {
-                return i64::from(
-                    b != 0 && crate::units::goal_obj::goal_kind_at(b as usize) == crate::units::location::GOAL_LOCATION,
-                )
-            }
-            EE_CP_HERD_GOAL_POINT => {
-                let q = crate::units::goal_calls::ee_units_location_goal_point(b);
-                io.f[0] = q.x;
-                io.f[1] = q.y;
-                io.f[2] = q.z;
-            }
-            EE_CP_HERD_NEW_LOCATION | EE_CP_HERD_NEW_LOCATION_AT => {
-                // NewLocation(f0, f1, f2, v0, v1, v2, f3, false, false) (the point form unpacks f0..f2 the same)
-                return crate::units::goal_calls::ee_units_goal_new_location(
-                    v[0] != 0,
-                    io.f[0],
-                    io.f[1],
-                    io.f[2],
-                    v[1] != 0,
-                    v[2] != 0,
-                    io.f[3],
-                    false,
-                    0,
-                ) as usize as i64;
-            }
-            EE_CP_HERD_NEW_ATTACK => {
-                // NewAttackUnit(a, b, true, false)
-                return crate::units::goal_calls::ee_units_goal_new_call(
-                    2,
-                    true,
-                    crate::combat::goal_dispatch::EE_COMBAT_GOAL_NEW_ATTACK,
-                    a,
-                    b,
-                    0,
-                    0,
-                    0,
-                ) as usize as i64;
-            }
-            EE_CP_HERD_SET_GOAL => crate::units::goals::ee_units_unit_set_goal(a, b, v[0] != 0, 0),
-            EE_CP_HERD_START_ACTION => {
-                crate::units::cu_body::game::ee_units_cu_body(
-                    crate::units::cu_body::EE_UNITS_CU_DO_START_ACTION,
-                    p(a),
-                    v[0] as i32 as i64,
-                    0,
-                    0,
-                );
-            }
-            EE_CP_HERD_ACTION_CHANGED => {
-                let class = with_sim_world(|w| {
-                    w.units().get_by_handle(a).map_or(std::ptr::null_mut(), |u| u.unit.mUnitClass.cast())
-                });
-                crate::units::uck_kinds::game::ee_units_uck_call(
-                    crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
-                    class,
-                    p(a),
-                    0,
-                    0,
-                    0,
-                    0.0,
-                );
-            }
-            EE_CP_HERD_DELETE_GOAL => crate::units::goal_obj::goal_delete(b),
-            EE_CP_HERD_ANIMAL_CLASS => return (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_CLASS, a) as i64,
-            EE_CP_HERD_NEWBORN_GROWTH => {
-                let f = std::ptr::with_exposed_provenance::<ee_data::tables::EeDataAnimalFields>((crate::host::game()
-                    .ee_cp_animal_host)(
-                    EE_CP_ANIMAL_FIELDS,
-                    a,
-                )
-                    as usize);
-                io.f[0] = (*f).mNewbornGrowth;
-            }
-            EE_CP_HERD_CREATE_UNIT => {
-                // CreateUnit(v0, v1, v2, false, NULL)
-                return crate::units::uck_dispatch::game::ee_units_uck_dispatch(
-                    crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT,
-                    p(a),
-                    std::ptr::null_mut(),
-                    0,
-                    i64::from(v[0] as i32 as u32) | (i64::from(v[1] as i32 as u32) << 32),
-                    (v[2] as u32 as i32 as i64) * 2,
-                    std::ptr::null_mut(),
-                );
-            }
-            EE_CP_HERD_TO_COMPLEX => {
-                // EEUnitCast<EEComplexUnit>(a)
-                let complex = with_sim_world(|w| {
-                    w.units().get_by_handle(a).is_some_and(|u| {
-                        crate::units::kinds::object_kinds_of(u.rts.mObjectKind.mValue)
-                            & crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT
-                            != 0
-                    })
-                });
-                return if complex { a as i64 } else { 0 };
-            }
-            EE_CP_HERD_SET_TARGET_SEARCH => with_sim_world_mut(|w| {
-                if let Some(u) = w.units_mut().get_by_handle_mut(a) {
-                    u.complex.mTargetSearchTimer = v[0] as i32;
+                EE_CP_HERD_UNIT_WAYPOINTS => return crate::units::waypoints::list(a).len() as i64,
+                EE_CP_HERD_UNIT_MODEL => {
+                    // mStats->mModel (the upgrade's links record; an EEGraphicObject is its EEMedia)
+                    let stats =
+                        with_sim_world(|w| w.units().get_by_handle(a).map_or(0usize, |u| u.unit.mStats as usize));
+                    return (*std::ptr::with_exposed_provenance::<crate::world::UnitClassUpgrade>(stats)).model_handle()
+                        as i64;
                 }
-            }),
-            EE_CP_HERD_HOLD_UNIT => {
-                crate::units::cu_small::game::ee_units_cu_small(
-                    crate::units::cu_small::EE_UNITS_CU_S_DO_HOLD_UNIT,
-                    p(a),
-                    p(b),
-                    0,
-                );
-            }
-            EE_CP_HERD_MEDIA_LOAD | EE_CP_HERD_MEDIA_UNLOAD => {
-                (crate::host::game().ee_media_load)(p(a), op == EE_CP_HERD_MEDIA_LOAD);
-            }
-            EE_CP_HERD_ANIMAL => {
-                return (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_GET, v[0] as i32 as i64 as u64) as i64
-            }
-            EE_CP_HERD_ANIMAL_FIELDS => return (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_FIELDS, a) as i64,
-            EE_CP_HERD_ANIMAL_MEDIA => return (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_MEDIA, a) as i64,
-            EE_CP_HERD_FLEE => {
-                let class =
-                    with_sim_world(|w| w.units().get_by_handle(a).map_or(0, |u| u.unit.mUnitClass as usize as u64));
-                crate::units::cls_move_host::ee_units_mv_flee(class, a)
-            }
-            EE_CP_HERD_DAMAGE_FACTOR => {
-                io.f[0] = crate::combat::damage_table::ee_combat_damage_factor(v[0] as i32, v[1] as i32)
-            }
-            EE_CP_HERD_HELD => {
-                return with_sim_world(|w| {
-                    w.units()
-                        .get_by_handle(a)
-                        .and_then(|u| u.complex.mHeldUnits.as_slice().get(v[0] as usize).copied())
-                        .map_or(0, |p| p as usize as i64)
-                });
-            }
-            EE_CP_HERD_WAYPOINT => {
-                let w = crate::units::waypoints::list(a).get(v[0] as usize).map_or([0.0; 3], |w| w.location);
-                io.f[..3].copy_from_slice(&w);
-            }
-            EE_CP_HERD_POSITION => {
-                // GetPosition: a complex unit's model's location
-                let l = with_sim_world(|w| {
-                    w.units().get_by_handle(a).map_or([0.0; 3], |u| {
-                        let m = u.physical_model.location.m;
-                        [m[0][3], m[1][3], m[2][3]]
-                    })
-                });
-                io.f[..3].copy_from_slice(&l);
-            }
-            EE_CP_HERD_DISTANCE => {
-                let mats = with_sim_world(|w| {
-                    let units = w.units();
-                    let ma = units.get_by_handle(a)?.physical_model.location.m;
-                    let mb = units.get_by_handle(b)?.physical_model.location.m;
-                    Some((ma, mb))
-                });
-                if let Some((ma, mb)) = mats {
-                    io.f[0] = crate::units::u12a_small::game::cu_distance_squared(&ma, &mb);
+                EE_CP_HERD_FORM_NEW => return crate::units::group_host::GameGroups.formation_new(6) as i64,
+                EE_CP_HERD_FORM_DEREF => crate::units::group_host::GameGroups.formation_dereference(b),
+                EE_CP_HERD_PASSABLE_BY => {
+                    return crate::units::unit_calls::game::ee_units_unit_call(
+                        crate::units::unit_calls::EE_UNITS_VC_IS_PASSABLE_BY,
+                        p(b),
+                        a as i64,
+                        0,
+                        0,
+                        0,
+                    )
                 }
-            }
-            EE_CP_HERD_MAP_Z => {
-                let map = {
+                EE_CP_HERD_CAN_MOVE_ON => {
+                    let (class_h, stats_h) = with_sim_world(|w| {
+                        w.units().get_by_handle(a).map_or((0u64, 0u64), |u| {
+                            (u.unit.mUnitClass as usize as u64, u.unit.mStats as usize as u64)
+                        })
+                    });
                     let t = WorldRead::begin();
-                    WorldView::global(&t).and_then(|w| w.map()).map_or(0, |m| m.handle())
-                };
-                io.f[0] = crate::units::uu::UuHost::mesh_z(
-                    &mut crate::units::uu_host::Game,
-                    map,
-                    v[0] as i32 as i32,
-                    v[1] as i32 as i32,
-                );
+                    let class = ClassView::of(&t, class_h).map_or(std::ptr::null(), |c| c.fields().ptr());
+                    let stats = crate::world::StatsView::of(&t, stats_h).map_or(std::ptr::null(), |s| s.fields().ptr());
+                    return i64::from(
+                        crate::units::cls_answers::ee_units_cls_can_move_on_terrain(class, stats, v[0] as i32) != 0,
+                    );
+                }
+                EE_CP_HERD_TILE_AT => {
+                    let t = WorldRead::begin();
+                    return WorldView::global(&t)
+                        .and_then(|w| w.map())
+                        .and_then(|m| m.tile(v[0] as i32 as i64, v[1] as i32 as i64))
+                        .map_or(0, |tile| tile.handle() as i64);
+                }
+                EE_CP_HERD_RELEASE_HELD => {
+                    let holder =
+                        with_sim_world(|w| w.units().get_by_handle(a).map_or(0, |u| u.complex.mHolder as usize as u64));
+                    crate::units::cu_body::game::ee_units_cu_body(
+                        crate::units::cu_world::EE_UNITS_CU_DO_RELEASE_HELD,
+                        p(holder),
+                        a as i64,
+                        0,
+                        0,
+                    );
+                }
+                EE_CP_HERD_GOAL_AT => {
+                    let q = crate::units::goals::unit_queues(a)[0];
+                    return (&(*q).goals)[v[0] as usize] as i64;
+                }
+                EE_CP_HERD_GOAL_IS_LOCATION => {
+                    return i64::from(
+                        b != 0
+                            && crate::units::goal_obj::goal_kind_at(b as usize)
+                                == crate::units::location::GOAL_LOCATION,
+                    )
+                }
+                EE_CP_HERD_GOAL_POINT => {
+                    let q = crate::units::goal_calls::ee_units_location_goal_point(b);
+                    io.f[0] = q.x;
+                    io.f[1] = q.y;
+                    io.f[2] = q.z;
+                }
+                EE_CP_HERD_NEW_LOCATION | EE_CP_HERD_NEW_LOCATION_AT => {
+                    // NewLocation(f0, f1, f2, v0, v1, v2, f3, false, false) (the point form unpacks f0..f2 the same)
+                    return crate::units::goal_calls::ee_units_goal_new_location(
+                        v[0] != 0,
+                        io.f[0],
+                        io.f[1],
+                        io.f[2],
+                        v[1] != 0,
+                        v[2] != 0,
+                        io.f[3],
+                        false,
+                        0,
+                    ) as usize as i64;
+                }
+                EE_CP_HERD_NEW_ATTACK => {
+                    // NewAttackUnit(a, b, true, false)
+                    return crate::units::goal_calls::ee_units_goal_new_call(
+                        2,
+                        true,
+                        crate::combat::goal_dispatch::EE_COMBAT_GOAL_NEW_ATTACK,
+                        a,
+                        b,
+                        0,
+                        0,
+                        0,
+                    ) as usize as i64;
+                }
+                EE_CP_HERD_SET_GOAL => crate::units::goals::ee_units_unit_set_goal(a, b, v[0] != 0, 0),
+                EE_CP_HERD_START_ACTION => {
+                    crate::units::cu_body::game::ee_units_cu_body(
+                        crate::units::cu_body::EE_UNITS_CU_DO_START_ACTION,
+                        p(a),
+                        v[0] as i32 as i64,
+                        0,
+                        0,
+                    );
+                }
+                EE_CP_HERD_ACTION_CHANGED => {
+                    let class = with_sim_world(|w| {
+                        w.units().get_by_handle(a).map_or(std::ptr::null_mut(), |u| u.unit.mUnitClass.cast())
+                    });
+                    crate::units::uck_kinds::game::ee_units_uck_call(
+                        crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
+                        class,
+                        p(a),
+                        0,
+                        0,
+                        0,
+                        0.0,
+                    );
+                }
+                EE_CP_HERD_DELETE_GOAL => crate::units::goal_obj::goal_delete(b),
+                EE_CP_HERD_ANIMAL_CLASS => {
+                    return (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_CLASS, a) as i64
+                }
+                EE_CP_HERD_NEWBORN_GROWTH => {
+                    let f =
+                        std::ptr::with_exposed_provenance::<ee_data::tables::EeDataAnimalFields>((crate::host::game()
+                            .ee_cp_animal_host)(
+                            EE_CP_ANIMAL_FIELDS,
+                            a,
+                        )
+                            as usize);
+                    io.f[0] = (*f).mNewbornGrowth;
+                }
+                EE_CP_HERD_CREATE_UNIT => {
+                    // CreateUnit(v0, v1, v2, false, NULL)
+                    return crate::units::uck_dispatch::game::ee_units_uck_dispatch(
+                        crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT,
+                        p(a),
+                        std::ptr::null_mut(),
+                        0,
+                        i64::from(v[0] as i32 as u32) | (i64::from(v[1] as i32 as u32) << 32),
+                        (v[2] as u32 as i32 as i64) * 2,
+                        std::ptr::null_mut(),
+                    );
+                }
+                EE_CP_HERD_TO_COMPLEX => {
+                    // EEUnitCast<EEComplexUnit>(a)
+                    let complex = with_sim_world(|w| {
+                        w.units().get_by_handle(a).is_some_and(|u| {
+                            crate::units::kinds::object_kinds_of(u.rts.mObjectKind.mValue)
+                                & crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT
+                                != 0
+                        })
+                    });
+                    return if complex { a as i64 } else { 0 };
+                }
+                EE_CP_HERD_SET_TARGET_SEARCH => with_sim_world_mut(|w| {
+                    if let Some(u) = w.units_mut().get_by_handle_mut(a) {
+                        u.complex.mTargetSearchTimer = v[0] as i32;
+                    }
+                }),
+                EE_CP_HERD_HOLD_UNIT => {
+                    crate::units::cu_small::game::ee_units_cu_small(
+                        crate::units::cu_small::EE_UNITS_CU_S_DO_HOLD_UNIT,
+                        p(a),
+                        p(b),
+                        0,
+                    );
+                }
+                EE_CP_HERD_MEDIA_LOAD | EE_CP_HERD_MEDIA_UNLOAD => {
+                    (crate::host::game().ee_media_load)(p(a), op == EE_CP_HERD_MEDIA_LOAD);
+                }
+                EE_CP_HERD_ANIMAL => {
+                    return (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_GET, v[0] as i32 as i64 as u64) as i64
+                }
+                EE_CP_HERD_ANIMAL_FIELDS => {
+                    return (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_FIELDS, a) as i64
+                }
+                EE_CP_HERD_ANIMAL_MEDIA => {
+                    return (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_MEDIA, a) as i64
+                }
+                EE_CP_HERD_FLEE => {
+                    let class =
+                        with_sim_world(|w| w.units().get_by_handle(a).map_or(0, |u| u.unit.mUnitClass as usize as u64));
+                    crate::units::cls_move_host::ee_units_mv_flee(class, a)
+                }
+                EE_CP_HERD_DAMAGE_FACTOR => {
+                    io.f[0] = crate::combat::damage_table::ee_combat_damage_factor(v[0] as i32, v[1] as i32)
+                }
+                EE_CP_HERD_HELD => {
+                    return with_sim_world(|w| {
+                        w.units()
+                            .get_by_handle(a)
+                            .and_then(|u| u.complex.mHeldUnits.as_slice().get(v[0] as usize).copied())
+                            .map_or(0, |p| p as usize as i64)
+                    });
+                }
+                EE_CP_HERD_WAYPOINT => {
+                    let w = crate::units::waypoints::list(a).get(v[0] as usize).map_or([0.0; 3], |w| w.location);
+                    io.f[..3].copy_from_slice(&w);
+                }
+                EE_CP_HERD_POSITION => {
+                    // GetPosition: a complex unit's model's location
+                    let l = with_sim_world(|w| {
+                        w.units().get_by_handle(a).map_or([0.0; 3], |u| {
+                            let m = u.physical_model.location.m;
+                            [m[0][3], m[1][3], m[2][3]]
+                        })
+                    });
+                    io.f[..3].copy_from_slice(&l);
+                }
+                EE_CP_HERD_DISTANCE => {
+                    let mats = with_sim_world(|w| {
+                        let units = w.units();
+                        let ma = units.get_by_handle(a)?.physical_model.location.m;
+                        let mb = units.get_by_handle(b)?.physical_model.location.m;
+                        Some((ma, mb))
+                    });
+                    if let Some((ma, mb)) = mats {
+                        io.f[0] = crate::units::u12a_small::game::cu_distance_squared(&ma, &mb);
+                    }
+                }
+                EE_CP_HERD_MAP_Z => {
+                    let map = {
+                        let t = WorldRead::begin();
+                        WorldView::global(&t).and_then(|w| w.map()).map_or(0, |m| m.handle())
+                    };
+                    io.f[0] = crate::units::uu::UuHost::mesh_z(
+                        &mut crate::units::uu_host::Game,
+                        map,
+                        v[0] as i32 as i32,
+                        v[1] as i32 as i32,
+                    );
+                }
+                EE_CP_HERD_MAP_SIZE => {
+                    // gMapWidth, gMapHeight (the continent manager's record's), the map's size
+                    let (w, h) = crate::astar::world_view::cm().map_or((0, 0), |r| (r.width, r.height));
+                    io.v[0] = w as i64;
+                    io.v[1] = h as i64;
+                    let t = WorldRead::begin();
+                    io.v[2] = WorldView::global(&t).and_then(|w| w.map()).map_or(0, |m| m.size());
+                }
+                EE_CP_HERD_FIELDS_OF => {
+                    return if a == 0 { 0 } else { crate::astar::objects::herd_fields_ptr(a) as usize as i64 };
+                }
+                EE_CP_HERD_GOALS => return crate::units::goals::queue_len(a, 0).unwrap_or(0) as i64,
+                EE_CP_HERD_FLAGS => {
+                    let t = WorldRead::begin();
+                    return WorldView::global(&t)
+                        .map_or(0, |w| i64::from(w.loading_saved_game()) | (i64::from(w.clearing()) << 1));
+                }
+                EE_CP_HERD_PLAYER => {
+                    let t = WorldRead::begin();
+                    return WorldView::global(&t)
+                        .and_then(|w| w.player(v[0] as u32 as usize))
+                        .map_or(0, |p| p.handle() as i64);
+                }
+                EE_CP_HERD_UNIT_BY_ID => return crate::world::game_hooks::world_complex(v[0] as u32) as i64,
+                EE_CP_HERD_SAVE_FLAGS => {
+                    let (major, minor) = (v[0] as u32, v[1] as u32);
+                    return i64::from(crate::save_versions::EESaveHasLiveState(major, minor))
+                        | (i64::from(crate::save_versions::EESaveHasContinentRegions(major, minor)) << 1);
+                }
+                EE_CP_HERD_ANIMAL_ON_MAP => return i64::from(ee_cp_is_animal_on_map(a)),
+                _ => return area_draw(op, io),
             }
-            EE_CP_HERD_MAP_SIZE => {
-                // gMapWidth, gMapHeight (the continent manager's record's), the map's size
-                let (w, h) = crate::astar::world_view::cm().map_or((0, 0), |r| (r.width, r.height));
-                io.v[0] = w as i64;
-                io.v[1] = h as i64;
-                let t = WorldRead::begin();
-                io.v[2] = WorldView::global(&t).and_then(|w| w.map()).map_or(0, |m| m.size());
-            }
-            EE_CP_HERD_FIELDS_OF => {
-                return if a == 0 { 0 } else { crate::astar::objects::herd_fields_ptr(a) as usize as i64 };
-            }
-            EE_CP_HERD_GOALS => return crate::units::goals::queue_len(a, 0).unwrap_or(0) as i64,
-            EE_CP_HERD_FLAGS => {
-                let t = WorldRead::begin();
-                return WorldView::global(&t)
-                    .map_or(0, |w| i64::from(w.loading_saved_game()) | (i64::from(w.clearing()) << 1));
-            }
-            EE_CP_HERD_PLAYER => {
-                let t = WorldRead::begin();
-                return WorldView::global(&t)
-                    .and_then(|w| w.player(v[0] as u32 as usize))
-                    .map_or(0, |p| p.handle() as i64);
-            }
-            EE_CP_HERD_UNIT_BY_ID => return crate::world::game_hooks::world_complex(v[0] as u32) as i64,
-            EE_CP_HERD_SAVE_FLAGS => {
-                let (major, minor) = (v[0] as u32, v[1] as u32);
-                return i64::from(crate::save_versions::EESaveHasLiveState(major, minor))
-                    | (i64::from(crate::save_versions::EESaveHasContinentRegions(major, minor)) << 1);
-            }
-            EE_CP_HERD_ANIMAL_ON_MAP => return i64::from(ee_cp_is_animal_on_map(a)),
-            _ => return area_draw(op, io),
         }
         0
     }
 
     fn cpp_call(herd: u64, op: i32, ab: (u64, u64), io: &mut EeHerdIo) -> i64 {
-        // SAFETY: the bodies' live objects
-        unsafe { cpp(herd, op, ab.0, ab.1, io) }
+        cpp(herd, op, ab.0, ab.1, io)
     }
 
     fn cpp0(herd: u64, op: i32, a: u64, b: u64) -> i64 {
@@ -531,10 +537,7 @@ pub mod game {
     }
 
     /// The operations below in Rust (`None`: the C++ host's).
-    ///
-    /// # Safety
-    /// `herd` the live `EEHerd*` (its `EEAIArea*`); `a`, `b` live objects as the operation takes them.
-    pub(crate) unsafe fn herd_op(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> Option<i64> {
+    pub(crate) fn herd_op(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> Option<i64> {
         use herd::*;
         Some(match op {
             EE_CP_HERD_UNIT => {
@@ -677,7 +680,7 @@ pub mod game {
     }
 
     /// `EE_CP_HERD_FORMATION`: an inward circle placed over the `input` units (Chase, MoveTo, Surround).
-    unsafe fn formation(herd: u64, io: &mut EeHerdIo) {
+    fn formation(herd: u64, io: &mut EeHerdIo) {
         let f = cpp0(herd, EE_CP_HERD_FORM_NEW, 0, 0) as u64;
         let center = [io.f[0], io.f[1], io.f[2]];
         let set = |op: i32, x: &[f32]| cpp(herd, op, 0, f, &mut with_f(x));
@@ -686,67 +689,65 @@ pub mod game {
             cpp(herd, herd::EE_CP_HERD_RANDOM_FLOAT, 0, 0, &mut q);
             q.f[0]
         };
-        let (input, input_len, list, list2) = (io.input, io.input_len, io.list, io.list2);
+        let units = &io.input;
+        let (list, list2) = (&mut io.list, &mut io.list2);
         // the formation's members are its Rust record (formations/units.rs; units round 14)
-        // SAFETY: the new formation, live until its DEREF
-        let fields = || crate::formations::units::formation_fields(f);
-        let place = || {
-            // the input units placed: the units (Place leaves them as they came) into list2, the slots into list
-            let units: Vec<u64> =
-                if input_len == 0 { Vec::new() } else { std::slice::from_raw_parts(input, input_len).to_vec() };
-            // SAFETY: the live formation and units
-            let slots = crate::formations::units::formation_place(f, &units);
-            for &u in &units {
-                herd::ee_cp_herd_push(list2, u as i64, 0, 0, 0);
-            }
-            for s in &slots {
-                let b = |v: f32| i64::from(v.to_bits());
-                herd::ee_cp_herd_push(list, b(s.position[0]), b(s.position[1]), b(s.position[2]), b(s.heading));
-            }
-        };
-        match io.v[0] {
-            0 => {
-                // Chase (the original never released this formation)
-                fields().mCenter = center;
-                let r = random_radius();
-                fields().mMinRadius = r;
-                place();
-            }
-            1 => {
-                // MoveTo
-                if io.v[1] != 0 {
-                    fields().mCenter = center;
-                    fields().mMinRadius = io.f[3];
-                    place();
-                } else {
-                    // nothing placed: the units as they came, no slots
-                    for i in 0..input_len {
-                        // SAFETY: the operation's input units
-                        herd::ee_cp_herd_push(list2, *input.add(i) as i64, 0, 0, 0);
-                    }
+        // SAFETY: the new formation and input units are live until DEREF
+        unsafe {
+            let fields = || crate::formations::units::formation_fields(f);
+            let mut place = || {
+                // the input units placed: the units (Place leaves them as they came) into list2, the slots into list
+                let slots = crate::formations::units::formation_place(f, units);
+                for &u in units {
+                    list2.push([u as i64, 0, 0, 0]);
                 }
-                set(EE_CP_HERD_FORM_DEREF, &[]);
-            }
-            _ => {
-                // Surround
-                fields().mCenter = center;
-                let r = random_radius();
-                fields().mMinRadius = r;
-                place();
-                set(EE_CP_HERD_FORM_DEREF, &[]);
+                for s in &slots {
+                    let b = |v: f32| i64::from(v.to_bits());
+                    list.push([b(s.position[0]), b(s.position[1]), b(s.position[2]), b(s.heading)]);
+                }
+            };
+            match io.v[0] {
+                0 => {
+                    // Chase (the original never released this formation)
+                    fields().mCenter = center;
+                    let r = random_radius();
+                    fields().mMinRadius = r;
+                    place();
+                }
+                1 => {
+                    // MoveTo
+                    if io.v[1] != 0 {
+                        fields().mCenter = center;
+                        fields().mMinRadius = io.f[3];
+                        place();
+                    } else {
+                        // nothing placed: the units as they came, no slots
+                        for &u in units {
+                            list2.push([u as i64, 0, 0, 0]);
+                        }
+                    }
+                    set(EE_CP_HERD_FORM_DEREF, &[]);
+                }
+                _ => {
+                    // Surround
+                    fields().mCenter = center;
+                    let r = random_radius();
+                    fields().mMinRadius = r;
+                    place();
+                    set(EE_CP_HERD_FORM_DEREF, &[]);
+                }
             }
         }
     }
 
     /// `CanStandOn` (0xa1e75): walkable terrain, passable units and no other herd member (the `input` units) there.
-    unsafe fn stand(herd: u64, handle: u64, io: &mut EeHerdIo) -> bool {
+    fn stand(herd: u64, handle: u64, io: &mut EeHerdIo) -> bool {
         let tile = cpp(herd, EE_CP_HERD_TILE_AT, 0, 0, &mut with_v(&[io.v[0], io.v[1]])) as u64;
         if tile == 0 {
             return false;
         }
         let Some((terrain, nodes)) = world_read(|t| {
-            // SAFETY: the map's live tile
-            let v = TileView::of(t, tile)?;
+            let v = crate::cp::cp_tile_view(t, tile)?;
             Some((v.terrain_type(), v.units().map(|u| u.map_or(0, |u| u.handle())).collect::<Vec<u64>>()))
         }) else {
             return false;
@@ -755,8 +756,7 @@ pub mod game {
         if !result || nodes.is_empty() {
             return result;
         }
-        // SAFETY: the operation's input units
-        let members: &[u64] = if io.input_len == 0 { &[] } else { std::slice::from_raw_parts(io.input, io.input_len) };
+        let members: &[u64] = &io.input;
         let (handle_holder, node_info) = crate::cp::cp_world(|w| {
             let units = w.units();
             let handle_holder = units.get_by_handle(handle).map_or(0, |u| u.complex.mHolder as usize as u64);
@@ -808,7 +808,7 @@ pub mod game {
 
     /// `GiveBirth`'s newborn (0xa3d9c): the animal's class made at the parent's tile for its player, its growth,
     /// grow time and search timer, held by the parent.
-    unsafe fn birth(herd: u64, parent: u64, animal: u64) {
+    fn birth(herd: u64, parent: u64, animal: u64) {
         let class = cpp0(herd, EE_CP_HERD_ANIMAL_CLASS, animal, 0) as u64;
         let (x, y, player) = unit(parent, |u| {
             let (x, y) = u.tile_xy();
@@ -822,8 +822,8 @@ pub mod game {
         cpp(herd, herd::EE_CP_HERD_SET_GROWTH, young, 0, &mut q);
         let (now, search) = world_read(|t| {
             let now = WorldView::global(t).map_or(0, |w| w.game_time()) as u32;
-            // SAFETY: the animal's live class
-            let search: i32 = ClassView::of(t, class).map_or(0, |c| c.unit_class().fields.mTargetSearchInterval);
+            let search: i32 =
+                crate::cp::cp_class_view(t, class).map_or(0, |c| c.unit_class().fields.mTargetSearchInterval);
             (now, search)
         });
         cpp(herd, herd::EE_CP_HERD_SET_GROW_TIME, young, 0, &mut with_v(&[now.wrapping_add(4000) as i64]));
@@ -833,7 +833,7 @@ pub mod game {
 
     /// `EE_CP_HERD_UNITS_IN_RECT`: `EEGetUnitsInRectangle(rect, units, filter, false)` (not made unique) over the
     /// map's unit regions, each region's units from its last.
-    unsafe fn units_in_rect(herd: u64, io: &mut EeHerdIo) {
+    fn units_in_rect(herd: u64, io: &mut EeHerdIo) {
         let (bottom, left, right, top) = (io.v[0] as i32, io.v[1] as i32, io.v[2] as i32, io.v[3] as i32);
         let continent = io.v[4] as u16;
         let (huntable, moving) = (io.v[5] & 1 != 0, io.v[5] & 2 != 0);
@@ -843,7 +843,7 @@ pub mod game {
         let Some(candidates): Option<Vec<u64>> = world_read(|t| {
             let map = WorldView::global(t).and_then(|w| w.map())?;
             // SAFETY: the map's live regions table
-            let regions = map.unit_regions().as_ref()?;
+            let regions = unsafe { map.unit_regions().as_ref()? };
             let (l, tp, r, b) = regions.rect(left, top, right, bottom);
             let mut out = Vec::new();
             for x in l..=r {
@@ -891,7 +891,7 @@ pub mod game {
             };
             let waypoints = || cpp0(herd, EE_CP_HERD_UNIT_WAYPOINTS, u, 0);
             if herd_filter(huntable, moving, continent, &f, unit_continent, waypoints) {
-                herd::ee_cp_herd_push(io.list, u as i64, 0, 0, 0);
+                io.list.push([u as i64, 0, 0, 0]);
             }
         }
     }
