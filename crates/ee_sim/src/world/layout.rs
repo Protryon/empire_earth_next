@@ -11,12 +11,26 @@ use std::sync::OnceLock;
 /// The byte offsets of the records and members the views read, from the start of their object (an `RTSUnit*`,
 /// `EEUnitClass*`, `EEUnitClassUpgrade*`, `RTSPlayer*` (= `EEPlayer*`), `RTSWorld*` (= `EEWorld*`), `EEMap*`,
 /// `RTSTile*` (= `EETile*`), `RTSTUnitList*`, `EEUnitGoal*` or `EEUnitAction*` address).
+///
+/// Phase 3 family ownership of offsets (keep `#[repr(C)]` field order unchanged while `EEWorldLayout.cpp` exists):
+/// - **WP-A (Classes & Stats):** `unit_class_fields`, `stats_fields`, `unit_class_table`, `stats_unit_class`,
+///   `stats_button`, `stats_links`, `class_projectile_class`, `class_effects`, `class_links`, `upgrade_levels`.
+/// - **WP-B (Players & CP):** `town_fields`, `herd_fields`, `tech_host` (player/CP heads live in `player_objects.rs`).
+/// - **WP-C (Map, Tiles & Areas):** `map_tiles`, `map_tile_array`, `map_visibility_words`, `map_unit_regions`,
+///   `tile_stride`, `tile_terrain_type`, `tile_units`, `tile_visibility`, `tile_height`, `tile_ai_value`,
+///   `unit_node_unit`, `unit_node_next`.
+/// - **WP-D (Goals & Groups):** `action_type`, `active_group_fields`, `active_group_goal`.
+/// - **WP-E (Units):** `unit_class`, `unit_complex_unit`, `unit_stats`, `complex_*`, `build_entry_*`,
+///   `contact_node_*`, `world_units_first`, plus `rts_members!` below.
+/// - **Shared / World / Media:** `size`, `rts_world_fields`, `world_fields`, `world_game_options`,
+///   `world_lobby_options`, `world_voting`, `scenario_last_chat`, `world_address`, `physics_*`, `effect_detail`,
+///   `graphic_effect_fields`, `graphic_object_fields`, `music_fields`, `sound_sample_id`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeWorldLayout {
     /// `sizeof(EeWorldLayout)` as the C++ compiled it (a stale header is refused)
     pub size: u64,
-    // ---- the Rust records' bases in their classes (the units' are their heads': world heads.rs)
+    // ---- [WP-A] Unit classes and stats / [Shared] World records
     /// `EeUnitsUnitClassFields` in `EEUnitClass`
     pub unit_class_fields: u64,
     /// `EeUnitsUnitClassUpgradeFields` in `EEUnitClassUpgrade` (the stats)
@@ -24,7 +38,7 @@ pub struct EeWorldLayout {
     /// `EeRtsWorldFields` and `EeWorldFields` in `EEWorld` (ee_sim records.rs)
     pub rts_world_fields: u64,
     pub world_fields: u64,
-    // ---- EEUnit
+    // ---- [WP-E] EEUnit / EEComplexUnit
     /// `mUnitClass`, `mComplexUnit`, `mStats`
     pub unit_class: u64,
     pub unit_complex_unit: u64,
@@ -47,14 +61,14 @@ pub struct EeWorldLayout {
     /// `mBuildQueue`'s entry's size and its `mTechnology` (a `long`; the queue is the record's array)
     pub build_entry_stride: u64,
     pub build_entry_technology: u64,
-    // ---- behind the members
+    // ---- [WP-D] Goals and actions
     /// `EEUnitAction::mType` (a `uint32_t`; a goal's `mKind` and `mID` are its `EeUnitsGoalBase`'s: goal_obj.rs
     /// `goal_kind_at`)
     pub action_type: u64,
-    // ---- RTSPlayer / EEPlayer
+    // ---- [WP-B] RTSPlayer / EEPlayer
     // The player's records (its plain members, pointer members and colours) are read through `EePlayerHead` (units
     // player_objects.rs), not here (the records pilot, player/tech rounds 5 and 6)
-    // ---- RTSWorld / EEWorld
+    // ---- [Shared] RTSWorld / EEWorld (+ [WP-A] unit_class_table)
     /// `EEWorld::mGameOptions` (its address: an `EEGameOptions`) and `EEWorld::mLobbyOptions` (`gGameOptions`: the
     /// lobby's; player/tech round 8)
     pub world_game_options: u64,
@@ -68,7 +82,7 @@ pub struct EeWorldLayout {
     /// `std::vector<EEUnitClass*>`; its begin and end are its first two words)
     pub world_address: u64,
     pub unit_class_table: u64,
-    // ---- RTSMap
+    // ---- [WP-C] Map, tiles and tile unit lists (RTSMap / EEMap / EETile / EETUnitList)
     /// `mTiles` (the `EETile*` array, row-major, `mSize` x `mSize`)
     pub map_tiles: u64,
     /// lane P: `EEMap::mTileArray` (the `EETile` array), `mVisibilityWords` (the tiles' visibility words)
