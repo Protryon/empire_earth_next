@@ -126,9 +126,11 @@ fn node(n: u64) -> *mut crate::tech::nodes::EeTechNodeFields {
 /// # Safety
 /// `p` is a live `EEPlayer` and `a`, `b`, `c` the operation's live objects and values, as the C++ host takes them.
 pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
-    crate::world::layout::get()?; // (none before the C++ registered it)
-                                  // SAFETY (every block below): the caller's contract; the offsets are the build's (EEWorldLayout.cpp), the records
-                                  // the player's own
+    if !crate::world::game_hooks::is_installed() {
+        return None;
+    }
+    // SAFETY (every block below): the caller's contract; the offsets are the build's (EEWorldLayout.cpp), the records
+    // the player's own
     unsafe {
         let o = objects(p);
         let atc = |i: i64| &mut (*o).mAirTraffic[i as usize];
@@ -708,12 +710,7 @@ fn null() -> *mut c_void {
 
 /// `gPhysics`.
 fn physics() -> *mut c_void {
-    let Some(l) = crate::world::layout::get() else { return std::ptr::null_mut() };
-    crate::units::host_fwd::with_world_read(|t| {
-        crate::world::WorldView::global(t)
-            .and_then(|w| w.physics())
-            .map_or(std::ptr::null_mut(), |p| ptr((p.ptr() as u64).wrapping_sub(l.physics_saved)))
-    })
+    ptr(crate::world::game_hooks::physics_ptr())
 }
 
 /// Unit `u`'s owner (`mPlayer`).
@@ -751,7 +748,9 @@ pub unsafe fn player(
     use crate::units::player_split_more::*;
     use crate::units::player_units::{EE_UNITS_PLAYER_CLEAR_FOOTPRINT, EE_UNITS_PLAYER_NEXT_COMPLEX};
     use crate::world::{ClassView, WorldRead, WorldView};
-    crate::world::layout::get()?;
+    if !crate::world::game_hooks::is_installed() {
+        return None;
+    }
     let a0 = io.i[0];
     let pv = p as *mut c_void;
     // SAFETY (every block below): the caller's contract; the C++ host read `a[0]` as the same unit, class or player
@@ -1353,7 +1352,9 @@ pub unsafe fn tick(
     use crate::units::player_rest::{game::ee_units_player_rest, EE_UNITS_PLAYER_REST_UPDATE_AIR_TRAFFIC};
     use crate::units::player_tick::*;
     use crate::world::{PlayerView, WorldRead};
-    crate::world::layout::get()?;
+    if !crate::world::game_hooks::is_installed() {
+        return None;
+    }
     let pv = p as *mut c_void;
     // SAFETY (every block): the caller's contract
     unsafe {
@@ -1490,7 +1491,9 @@ pub unsafe fn save(
     use crate::units::player_save::{EE_UNITS_PLAYER_SAVE_STORE_PLAYER_TABLE, EE_UNITS_PLAYER_SAVE_TECH_PRESENT};
     use crate::units::player_save_split::*;
     use crate::world::{ClassView, WorldRead};
-    crate::world::layout::get()?;
+    if !crate::world::game_hooks::is_installed() {
+        return None;
+    }
     // a unit's save or load (LoadUnit, SaveUnit: no player): the class table's and the unit's reads
     if matches!(
         op,

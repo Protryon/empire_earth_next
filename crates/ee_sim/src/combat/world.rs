@@ -683,7 +683,7 @@ impl QueryHost for EeCombatWorldHost {
 
 impl WorldHost for EeCombatWorldHost {
     fn op(&mut self, code: i32, object: EeCombatHandle, other: EeCombatHandle, args: &mut EeCombatWorldArgs) -> u64 {
-        if crate::combat::world_views::answers(code) && crate::world::layout::get().is_some() {
+        if crate::combat::world_views::answers(code) && crate::world::game_hooks::is_installed() {
             if let Some(r) = crate::combat::world_views::with_read(|t| {
                 // SAFETY: the host's call runs on the simulation thread, which holds the world; its handles are live
                 crate::combat::world_views::world_op(t, code, object, other, self.class, args)

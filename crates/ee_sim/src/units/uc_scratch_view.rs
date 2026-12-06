@@ -416,11 +416,7 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         }
         // effect a's `static_cast<unsigned long>(mKind)` (its record); sound a's `mSampleID`
         EE_UNITS_UC_EFFECT_KIND => crate::units::uc_view::effect_fields(x.a).mKind as u32 as u64 as i64,
-        EE_UNITS_UC_SAMPLE_ID => {
-            let at = x.a + crate::world::layout::layout().sound_sample_id;
-            // SAFETY: the live sound object's member
-            unsafe { *ptr_const::<u32>(at) as u64 as i64 }
-        }
+        EE_UNITS_UC_SAMPLE_ID => crate::world::game_hooks::sound_sample_id(x.a) as u64 as i64,
         // tile a's `GetHeight()`
         crate::units::uca_air::EE_UNITS_UCA_TILE_HEIGHT_OF => {
             f[0] = x.ot()?.height();

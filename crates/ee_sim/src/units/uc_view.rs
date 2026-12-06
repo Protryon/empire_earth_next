@@ -19,23 +19,10 @@ use crate::units::uc_create::*;
 use crate::units::uc_media::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
-use crate::world::layout::layout;
 use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 use crate::world::view::{ClassView, PlayerView, TileView, UnitView, WorldRead, WorldView};
 use ee_data::tables::DbUnitClass;
-
-/// The pointer member at `object + offset` (0 for no object).
-///
-/// # Safety
-/// `object` is 0 or a live object with a pointer member there.
-pub(crate) unsafe fn word(object: u64, offset: u64) -> u64 {
-    if object == 0 {
-        return 0;
-    }
-    // SAFETY: the caller's contract
-    unsafe { std::ptr::read(std::ptr::with_exposed_provenance::<usize>(object as usize + offset as usize)) as u64 }
-}
 
 /// A complex unit's record, for a store.
 pub(crate) fn complex_mut(u: &UnitView<'_>) -> *mut EeUnitsComplexUnitFields {
@@ -63,17 +50,9 @@ pub(crate) fn with_class_mut<R>(c: &ClassView<'_>, f: impl FnOnce(&mut EeUnitsUn
     with_unit_class_mut(c, |uc| f(&mut uc.fields))
 }
 
-/// `gPhysics->mRandom.Generate()` (units round 14: the generator's registered place in the physics).
+/// `gPhysics->mRandom.Generate()`.
 pub(crate) fn physics_generate() -> f32 {
-    let l = layout();
-    // SAFETY: the registered address of the `gPhysics` pointer variable; the live physics' generator
-    unsafe {
-        let physics = word(l.physics_pointer, 0);
-        let random = std::ptr::with_exposed_provenance_mut::<ee_base::random::EeURandom>(
-            physics as usize + l.physics_random as usize,
-        );
-        ee_base::random::ee_urandom_generate(random)
-    }
+    crate::world::game_hooks::physics_generate()
 }
 
 /// Reads `gPhysics`'s saved block (`EeUnitsPhysicsSaved`), if `gPhysics` is live.
@@ -96,19 +75,14 @@ pub(crate) fn physics_random_range(min: i32, max: i32) -> i32 {
 
 /// A live graphic effect's record (`EeDataGraphicEffectFields`).
 pub(crate) fn effect_fields<'a>(effect: u64) -> &'a ee_data::tables::EeDataGraphicEffectFields {
-    let at = std::ptr::with_exposed_provenance::<ee_data::tables::EeDataGraphicEffectFields>(
-        effect as usize + layout().graphic_effect_fields as usize,
-    );
     // SAFETY: live graphic effect handle
-    unsafe { &*at }
+    unsafe { &*crate::world::game_hooks::graphic_effect_fields(effect) }
 }
 
 /// `effect->mDetailLevel <= gEffectDetail` (a `long` with an `unsigned long`: unsigned) for a live effect.
 pub(crate) fn effect_detailed(effect: u64) -> bool {
-    let l = layout();
     let level = effect_fields(effect).mDetailLevel;
-    // SAFETY: the registered preference
-    level as u32 <= unsafe { std::ptr::read(std::ptr::with_exposed_provenance::<u32>(l.effect_detail as usize)) }
+    level as u32 <= crate::world::game_hooks::effect_detail()
 }
 
 pub(crate) fn long(v: i32) -> i64 {

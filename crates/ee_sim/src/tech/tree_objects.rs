@@ -147,11 +147,9 @@ pub fn world_player(i: i64) -> usize {
     usize::try_from(i).ok().and_then(|i| w?.player(i)).map_or(0, |p| p.handle() as usize)
 }
 
-/// The tree's walks' host (`&EETechHost`, the layout's).
+/// The tree's walks' host (`&EETechHost`, registered via `game_hooks`).
 fn host() -> Option<crate::tech::nodes::EeTechHostFn> {
-    let at = crate::world::layout::get()?.tech_host as usize;
-    // SAFETY: the registered address of `EETechHost` (EEWorldLayout.cpp), a function of this signature
-    (at != 0).then(|| unsafe { std::mem::transmute::<usize, crate::tech::nodes::EeTechHostFn>(at) })
+    crate::world::game_hooks::tech_host()
 }
 
 /// `node->Walk(op, a, b, unit)` over its tree (0 without the layout).

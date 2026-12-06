@@ -27,7 +27,6 @@ use crate::units::player_lists::{
     EE_UNITS_LISTS_TOWNS,
 };
 use crate::units::player_objects::EeUnitsPlayerObjects;
-use crate::world::layout::layout;
 use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
@@ -687,8 +686,9 @@ impl<'t> UnitView<'t> {
 /// # Safety
 /// `herd` is a live `EEHerd*`.
 pub unsafe fn herd_id(herd: u64) -> u16 {
-    let offset = crate::world::layout::get().map_or(crate::cp::herd::HERD_FIELDS, |l| l.herd_fields as usize);
-    let f = std::ptr::with_exposed_provenance::<crate::cp::herd::EeHerdFields>(herd as usize + offset);
+    let f = std::ptr::with_exposed_provenance::<crate::cp::herd::EeHerdFields>(
+        herd as usize + crate::cp::herd::HERD_FIELDS,
+    );
     (*f).mID
 }
 
@@ -1117,11 +1117,19 @@ impl<'t> WorldView<'t> {
     }
     /// `RTSWorld`'s record (`EeRtsWorldFields`)
     pub fn rts(&self) -> Record<'t, EeRtsWorldFields> {
-        Record::at(self.object, world_offset!(rts_world_fields))
+        #[cfg(test)]
+        if let Some(o) = TEST_WORLD_OFFSETS.with(|t| t.get()) {
+            return Record::at(self.object, o.rts_world_fields);
+        }
+        Record::at(crate::world::game_hooks::world_rts_fields(self.object as u64) as usize, 0)
     }
     /// `EEWorld`'s record (`EeWorldFields`)
     pub fn fields(&self) -> Record<'t, EeWorldFields> {
-        Record::at(self.object, world_offset!(world_fields))
+        #[cfg(test)]
+        if let Some(o) = TEST_WORLD_OFFSETS.with(|t| t.get()) {
+            return Record::at(self.object, o.world_fields);
+        }
+        Record::at(crate::world::game_hooks::world_fields(self.object as u64) as usize, 0)
     }
     /// `mNumPlayers`
     pub fn num_players(&self) -> u64 {
@@ -1160,7 +1168,11 @@ impl<'t> WorldView<'t> {
     }
     /// `&mGameOptions` (an `EEGameOptions*`)
     pub fn game_options_handle(&self) -> u64 {
-        (self.object + world_offset!(world_game_options) as usize) as u64
+        #[cfg(test)]
+        if let Some(o) = TEST_WORLD_OFFSETS.with(|t| t.get()) {
+            return (self.object + o.world_game_options as usize) as u64;
+        }
+        crate::world::game_hooks::world_game_options(self.object as u64)
     }
     /// `mGameOptions`' plain members (`EeAppOptionsFields`, at the `EEGameOptions` head's offset: heads.rs)
     pub fn game_options(&self) -> Record<'t, EeAppOptionsFields> {
@@ -1171,10 +1183,15 @@ impl<'t> WorldView<'t> {
     }
     /// `mLobbyOptions`' plain members (`gGameOptions`, the lobby's: as [`WorldView::game_options`])
     pub fn lobby_options(&self) -> Record<'t, EeAppOptionsFields> {
-        Record::at(
-            self.object + world_offset!(world_lobby_options) as usize,
-            core::mem::offset_of!(crate::world::heads::GameOptionsHead, fields) as u64,
-        )
+        #[cfg(test)]
+        let base = if let Some(o) = TEST_WORLD_OFFSETS.with(|t| t.get()) {
+            self.object + o.world_lobby_options as usize
+        } else {
+            crate::world::game_hooks::world_lobby_options(self.object as u64) as usize
+        };
+        #[cfg(not(test))]
+        let base = crate::world::game_hooks::world_lobby_options(self.object as u64) as usize;
+        Record::at(base, core::mem::offset_of!(crate::world::heads::GameOptionsHead, fields) as u64)
     }
     /// The ghost units' count and the ghost `i` (an `EEGhostUnit*`, 0 past the end): the list is Rust's
     /// (ee_sim app ghosts.rs); the ghosts' own lock (`mGhostUnitsLock`) is the caller's to hold
@@ -1214,12 +1231,8 @@ impl<'t> WorldView<'t> {
     }
     /// `gPhysics`'s saved block (`EeUnitsPhysicsSaved`, a base of `EEPhysics`; None before the physics exists)
     pub fn physics(&self) -> Option<Record<'t, EeUnitsPhysicsSaved>> {
-        let at = layout().physics_pointer as usize;
-        if at == 0 {
-            return None;
-        }
-        let physics = *Record::<'t, usize>::at(at, 0).get();
-        (physics != 0).then(|| Record::at(physics, layout().physics_saved))
+        let p = crate::world::game_hooks::physics_saved() as usize;
+        (p != 0).then(|| Record::at(p, 0))
     }
     /// `gPhysics->mGameTime` (0 before the physics exists)
     pub fn game_time(&self) -> i64 {
@@ -1236,7 +1249,7 @@ impl<'t> WorldView<'t> {
         if let Some(o) = TEST_WORLD_OFFSETS.with(|t| t.get()) {
             return (o.world_address != 0).then_some(WorldView { object: o.world_address as usize, _t: PhantomData });
         }
-        let handle = crate::world::layout::get()?.world_address;
+        let handle = crate::world::game_hooks::world_address();
         (handle != 0).then_some(WorldView { object: handle as usize, _t: PhantomData })
     }
     /// `mMap`
@@ -1252,7 +1265,7 @@ pub fn world_options(lobby: bool) -> EeAppOptionsFields {
     if let Some(o) = TEST_OPTIONS.with(|t| t.get()) {
         return o;
     }
-    if crate::world::layout::get().is_none() {
+    if !crate::world::game_hooks::is_installed() {
         return EeAppOptionsFields::default();
     }
     // SAFETY: a read of the one live world's members
@@ -1274,7 +1287,7 @@ pub fn set_test_options(options: Option<EeAppOptionsFields>) {
     TEST_OPTIONS.with(|t| t.set(options));
 }
 
-/// Test-only overrides for `WorldView` offsets so unit tests need not register `EeWorldLayout`.
+/// Test-only overrides for `WorldView` offsets so unit tests can use `FakeWorld` without `game_hooks`.
 #[cfg(test)]
 #[derive(Clone, Copy, Default)]
 pub(crate) struct TestWorldOffsets {
@@ -1305,17 +1318,6 @@ pub(crate) fn with_test_world_offsets(offsets: TestWorldOffsets) -> TestWorldOff
     let prev = TEST_WORLD_OFFSETS.with(|t| t.replace(Some(offsets)));
     TestWorldOffsetsGuard(prev)
 }
-
-macro_rules! world_offset {
-    ($field:ident) => {{
-        #[cfg(test)]
-        let from_test = TEST_WORLD_OFFSETS.with(|t| t.get().map(|o| o.$field));
-        #[cfg(not(test))]
-        let from_test: Option<u64> = None;
-        from_test.unwrap_or_else(|| layout().$field)
-    }};
-}
-use world_offset;
 
 // ============================================================================
 // WP-C: Map, tiles and areas (`MapView`, `TileView`)

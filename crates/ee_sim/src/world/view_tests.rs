@@ -37,8 +37,6 @@ pub(crate) struct FakeWorld {
     pub(crate) options: [u8; 16],
 }
 
-pub(crate) use super::layout::fake_layout;
-
 pub(crate) fn fake_world_offsets(world_address: u64) -> TestWorldOffsets {
     TestWorldOffsets {
         rts_world_fields: offset_of!(FakeWorld, rts) as u64,

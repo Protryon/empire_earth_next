@@ -96,8 +96,7 @@ fn world_address() -> u64 {
 
 /// `EeDataGraphicEffectFields` of a live graphic effect handle.
 fn graphic_effect_fields_of(fx: u64) -> *const ee_data::tables::EeDataGraphicEffectFields {
-    let offset = crate::world::layout::get().map_or(0, |l| l.graphic_effect_fields as usize);
-    at::<ee_data::tables::EeDataGraphicEffectFields>(fx, offset)
+    crate::world::game_hooks::graphic_effect_fields(fx)
 }
 
 /// `player->mTechnologies->mCurrentEpoch`.
@@ -410,7 +409,7 @@ pub(crate) fn unit_position(unit: u64) -> [f32; 3] {
 
 /// `RTSDummyHead(link) != NULL`: whether `link` is `&gWorld.mUnits`.
 pub(crate) fn is_dummy_head(link: u64) -> bool {
-    crate::world::layout::get().is_some_and(|l| link != 0 && link == l.world_address + l.world_units_first)
+    crate::world::game_hooks::is_world_units_head(link)
 }
 
 /// `EEComplexUnit::IsProtected()`.
@@ -571,14 +570,9 @@ pub(crate) fn world_float(row: u32, second: bool) -> i64 {
 }
 use ee_data::world_constants::EEWorldConstant as W;
 
-/// `gPhysics` (via `WorldView::global`).
+/// `gPhysics`.
 fn physics() -> u64 {
-    let Some(l) = crate::world::layout::get() else { return 0 };
-    with_world_read(|t| {
-        crate::world::WorldView::global(t)
-            .and_then(|w| w.physics())
-            .map_or(0, |p| (p.ptr() as u64).wrapping_sub(l.physics_saved))
-    })
+    crate::world::game_hooks::physics_ptr()
 }
 
 /// `gWorld.mEffectManager->DestroyEffect(handle)` (world effects.rs: the game's registered effects)

@@ -45,4 +45,3 @@ test_profile = []
 
 [dev-dependencies]
 ee_ui = { path = "../ee_ui" }
-ee_sim = { path = "../ee_sim", features = ["test_layout"] }

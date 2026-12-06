@@ -44,7 +44,6 @@ use crate::rmap::views;
 use crate::units::uu_note::Note;
 use crate::units::uu_tiles::{self, Tile};
 use crate::world::heads::{GameOptionsHead, TerrainTableHead};
-use crate::world::layout::layout;
 use core::mem::offset_of;
 use ee_data::tables::EeDataTerrainFields;
 
@@ -1030,14 +1029,11 @@ impl RandomMap {
             self.sc.terrain_band_offset =
                 self.random_integers.generate_int(0, self.sc.num_terrain_bands as u32 as i32) as u32 as u32;
         }
-        let l = layout();
-        // SAFETY: gWorld's record (`mUsingCarbon = a[0] != 0`)
-        unsafe {
-            (*std::ptr::with_exposed_provenance_mut::<crate::records::EeWorldFields>(
-                (l.world_address + l.world_fields) as usize,
-            ))
-            .mUsingCarbon = self.sc.map_characteristics as u32 & MAP_MARS == MAP_MARS
-        };
+        let wf = crate::world::game_hooks::world_fields(crate::world::game_hooks::world_address());
+        if !wf.is_null() {
+            // SAFETY: gWorld's record (`mUsingCarbon = a[0] != 0`)
+            unsafe { (*wf).mUsingCarbon = self.sc.map_characteristics as u32 & MAP_MARS == MAP_MARS };
+        }
         let progress = |value: f32| {
             if let Some(f) = LOAD_PROGRESS.get() {
                 f(value);

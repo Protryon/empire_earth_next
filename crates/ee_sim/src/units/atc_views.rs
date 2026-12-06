@@ -15,7 +15,9 @@ const CATEGORY_PLANET_SPACESHIP: u64 = 0x22;
 /// The read `op` of `unit` (with `other` for `IN_CARGO`); None for one the C++ host answers, or before the layout
 /// is registered (the tests' mock host).
 pub(crate) fn view_call(op: i32, unit: Unit, other: Unit, io: &mut EeUnitsAtcIo) -> Option<i64> {
-    crate::world::layout::get()?;
+    if !crate::world::game_hooks::is_installed() {
+        return None;
+    }
     crate::units::goal_obj::with_world_read(|t| {
         let u = crate::units::rec::unit_view(t, unit as usize as u64)?;
         if !u.is_complex() {
@@ -68,7 +70,7 @@ mod tests {
     #[test]
     fn no_layout_no_answer() {
         // the unit tests register no layout: the mock hosts answer
-        if crate::world::layout::get().is_none() {
+        if !crate::world::game_hooks::is_installed() {
             let mut io = EeUnitsAtcIo::default();
             assert_eq!(view_call(EE_UNITS_ATC_WEIGHT, std::ptr::null_mut(), std::ptr::null_mut(), &mut io), None);
         }

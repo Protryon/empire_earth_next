@@ -340,6 +340,42 @@ pub unsafe fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_char)) {
         scenario_world: gamecpp::scenario_world::answer,
         world_read: |caller, f| sim_world::with_world_at(caller, |w| f(w)),
         world_write: |caller, f| sim_world::with_world_mut_at(caller, |w| f(w)),
+        world_address: || gamecpp::records::g_world() as u64,
+        world_rts_fields: |w| {
+            core::ptr::with_exposed_provenance(w as usize + core::mem::offset_of!(gamecpp::global_objects::WorldM, rts))
+        },
+        world_fields: |w| {
+            core::ptr::with_exposed_provenance_mut(
+                w as usize + core::mem::offset_of!(gamecpp::global_objects::WorldM, fields),
+            )
+        },
+        world_game_options: |w| w + core::mem::offset_of!(gamecpp::global_objects::WorldM, mGameOptions) as u64,
+        world_lobby_options: |w| w + core::mem::offset_of!(gamecpp::global_objects::WorldM, mLobbyOptions) as u64,
+        world_units_first: || gamecpp::records::world_units_first() as u64,
+        is_world_units_head: |link| gamecpp::app_direct::dummy_head(link as usize) != 0,
+        tech_host: tech_tree::host::ee_gamecpp_tech_host,
+        physics_ptr: || gamecpp::globals::get!(gPhysics) as usize as u64,
+        physics_saved: || {
+            let p = gamecpp::globals::get!(gPhysics) as usize;
+            if p == 0 {
+                core::ptr::null()
+            } else {
+                core::ptr::with_exposed_provenance(p + core::mem::offset_of!(physics::EePhysicsObject, saved))
+            }
+        },
+        physics_generate: physics::random_generate,
+        effect_detail: || gamecpp::global_objects::with_pref(|p| p.mEffectDetail as u32),
+        graphic_effect_fields: |fx| {
+            core::ptr::with_exposed_provenance(
+                fx as usize + core::mem::offset_of!(preload_media::EeGameGraphicEffect, fields),
+            )
+        },
+        graphic_object_fields: |obj| {
+            core::ptr::with_exposed_provenance_mut(
+                obj as usize + core::mem::offset_of!(preload_media::EeGameGraphicObject, fields),
+            )
+        },
+        sound_sample_id: |sound| preload_media::sound_sample_id(sound as usize),
     });
     // the game's list box classes' overrides (ee_ui listobj.rs EeUiListKind: screens list_kinds.rs)
     #[cfg(not(test))]

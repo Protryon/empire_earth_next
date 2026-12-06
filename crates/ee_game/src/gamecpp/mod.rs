@@ -297,7 +297,6 @@ pub enum EeGameCpp {
     WOptionsPlayerSet,
     WSetEffectManager,
     WSetMap,
-    WorldLayoutRegister,
     // ---- the calamity objects' bodies (calamity_objects.rs): EECalamity, EECalamityManager (Mgr), EECalamityClass,
     // the contagion functors (Fn), the cast tests' host
     // ---- the calamity capture's (calamity_capture.rs, TEST ONLY)
