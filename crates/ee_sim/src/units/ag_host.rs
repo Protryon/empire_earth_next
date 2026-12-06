@@ -455,8 +455,7 @@ impl AgHost for AgGame {
         (io.i[0] as i32, io.i[1] as i32)
     }
     fn set_b1d(&mut self, goal: u64) {
-        // SAFETY: a live goal's base record
-        unsafe { crate::units::goal_obj::base(goal) }.b1d = true;
+        crate::units::goal_obj::goal_set_b1d(goal, true);
     }
     fn clear_group_path_state(&mut self, goal: u64) {
         // `SetGroupPathState(0)`
@@ -545,8 +544,7 @@ fn goal_call(op: i32, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64 
 
 /// A goal's `mB1C`.
 fn goal_b1c(goal: u64) -> bool {
-    // SAFETY: a live goal's base record
-    unsafe { crate::units::goal_obj::base(goal) }.b1c
+    crate::units::goal_obj::goal_b1c(goal)
 }
 
 // ---- the entry points (the `EEActiveGroup` members; `group` is the group's address)

@@ -944,7 +944,7 @@ fn launch_meteor(kl: P, c: P) {
 fn cloak_unit(c: P, cx: P) {
     let goal = crate::gamecpp::records::cx(cx).mGoalState as usize;
     if !(uf(cx).mHitPoints > 0)
-        || (goal != 0 && (crate::gamecpp::records::goal(goal).kind as i64) == k::CAL_C_GOAL_CAST_CALAMITY)
+        || (goal != 0 && (ee_sim::units::goal_obj::goal_kind_at(goal) as i64) == k::CAL_C_GOAL_CAST_CALAMITY)
     {
         return;
     }

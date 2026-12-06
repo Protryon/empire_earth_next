@@ -12,7 +12,7 @@ use crate::combat::goal_attack::{self as attack, attack_of};
 use crate::combat::goal_heal::{self as heal, heal_of, ACTION_TURN_TO_FACE_HEALEE, GOAL_HEAL_UNIT};
 use crate::combat::goal_objects::{
     goal_drop, ground_checksum, ground_create, ground_destination, ground_load, ground_save, ground_target_bits,
-    with_goals, EeCombatGoalArgs, EeCombatGoalIo, EeCombatGoalTable, GoalHost, TableHost, ACTION_CHECK_RANGE,
+    EeCombatGoalArgs, EeCombatGoalIo, EeCombatGoalTable, GoalHost, TableHost, ACTION_CHECK_RANGE,
     ACTION_INITIAL_ATTACK_STATE,
 };
 
@@ -447,7 +447,7 @@ pub fn body<H: GoalHost>(
             if !ground {
                 let mut x = attack_of(goal);
                 x.attacker = a;
-                with_goals(|g| g.attack.insert(goal, x));
+                crate::combat::goal_attack::put(goal, x);
             }
             0
         }
@@ -528,7 +528,7 @@ pub fn body<H: GoalHost>(
             if !ground && a == 0 {
                 let mut x = attack_of(goal);
                 x.sidestep = 0;
-                with_goals(|g| g.attack.insert(goal, x));
+                crate::combat::goal_attack::put(goal, x);
             }
             0
         }

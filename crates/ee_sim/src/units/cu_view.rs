@@ -2343,7 +2343,7 @@ pub(crate) unsafe fn upd_act_view(ctx: *mut std::ffi::c_void, code: i32, a: i64,
         Some(match code {
             // units round 16: the goal's start time (its head record)
             EE_UNITS_ACT_GOAL_START_TIME => {
-                (*rec::goal((*u.cx()).mGoalState as u64)).start_time = game_time() as c_ulong;
+                crate::units::goal_obj::goal_set_start_time((*u.cx()).mGoalState as u64, game_time() as u32);
                 0
             }
             EE_UNITS_UPD_RELEASE_CONVERSION_EFFECT | EE_UNITS_ACT_RELEASE_CONVERSION_EFFECT => {

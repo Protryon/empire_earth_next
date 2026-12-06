@@ -14,6 +14,7 @@ pub mod cxx;
 pub mod effects;
 /// cbindgen:ignore
 pub mod game_hooks;
+pub mod goal;
 pub mod heads;
 pub mod layout;
 pub mod map_fields;
@@ -31,6 +32,7 @@ pub mod view;
 #[cfg(test)]
 pub(crate) mod view_tests;
 
+pub use goal::{Goal, GoalKind, Goals};
 pub use layout::EeWorldLayout;
 pub use player::{ComputerPlayer, Player};
 pub use state::World;

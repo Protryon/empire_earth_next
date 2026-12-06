@@ -412,12 +412,6 @@ pub fn terrain<'a>(t: P) -> &'a mut ee_data::tables::EeDataTerrainFields {
     super::db_media::terrain_fields(t)
 }
 
-/// A goal's head record (a goal object is headed by it).
-pub fn goal<'a>(g: P) -> &'a ee_sim::units::goal_obj::EeUnitsGoalBase {
-    // SAFETY: the caller's live goal
-    unsafe { &*(g as *const ee_sim::units::goal_obj::EeUnitsGoalBase) }
-}
-
 /// A unit class's upgrade table (`mImprovements`: its Rust record).
 pub fn improvements<'a>(c: P) -> &'a ee_data::tables::EeDataUpgradeFields {
     // SAFETY: the caller's live class's table

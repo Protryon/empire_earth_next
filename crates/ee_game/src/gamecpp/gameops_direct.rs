@@ -1004,8 +1004,7 @@ mod imp {
 
     /// `EEGatherGoalCast(goal)`: the goal when it is a gather goal (`kGoalGather`), else 0.
     pub(crate) fn pw_gather_goal(goal: P) -> P {
-        // SAFETY: a live goal's base record (EEUnitGoal's first base)
-        if goal != 0 && unsafe { (*(goal as *const ee_sim::units::goal_obj::EeUnitsGoalBase)).kind } == 6 {
+        if goal != 0 && ee_sim::units::goal_obj::goal_kind_at(goal) == 6 {
             goal
         } else {
             0

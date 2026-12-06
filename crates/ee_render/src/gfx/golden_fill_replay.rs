@@ -70,9 +70,6 @@ const _: () = assert!(
         && std::mem::offset_of!(FUnit, complex) == ee_sim::world::heads::COMPLEX_UNIT_FIELDS
 );
 
-/// a goal: its `EeUnitsGoalBase` (units round 15: the layout has no goal offsets)
-type FGoal = ee_sim::units::goal_obj::EeUnitsGoalBase;
-
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct FCommand {
@@ -481,11 +478,19 @@ struct World {
     tiles: Vec<Box<FTile>>,
     tile_pointers: Vec<usize>,
     nodes: Vec<Box<FNode>>,
-    goals: Vec<Box<FGoal>>,
+    goals: Vec<u64>,
     commands: Vec<Box<FCommand>>,
     cargo_lists: Vec<Vec<usize>>,
     map: Box<FMap>,
     by_id: BTreeMap<u32, usize>,
+}
+
+impl Drop for World {
+    fn drop(&mut self) {
+        for g in self.goals.drain(..) {
+            ee_sim::units::goal_obj::dealloc(g);
+        }
+    }
 }
 
 fn build(g: &Golden, f: &KFrame) -> World {
@@ -582,8 +587,9 @@ fn build(g: &Golden, f: &KFrame) -> World {
             u.complex.mNextFrame = c.next_frame;
             u.complex.mAnimation = c.animation;
             if c.goal >= 0 {
-                w.goals.push(Box::new(FGoal { kind: c.goal as u8, ..Default::default() }));
-                u.active_goal = addr(&**w.goals.last().unwrap());
+                let goal = ee_sim::units::goal_obj::goal_new(c.goal as u8, false);
+                w.goals.push(goal);
+                u.active_goal = goal as usize;
             }
             if c.command >= 0 {
                 w.commands.push(Box::new(FCommand { kind: c.command as u32 }));

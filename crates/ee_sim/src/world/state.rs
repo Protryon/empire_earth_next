@@ -12,7 +12,8 @@
 //! - **WP-D (Goals & groups):** `Arena<GoalId, Goal>`, `Arena<GroupId, Group>`.
 //! - **WP-E (Units & effects):** `Arena<UnitId, Unit>`, `BTreeMap<SavedUnitId, UnitId>`, `Arena<EffectId, Effect>`.
 
-use crate::ids::{ClassId, PlayerId};
+use crate::ids::{ClassId, GoalId, PlayerId};
+use crate::world::goal::{with_goals, Goals};
 use crate::world::player::{ComputerPlayer, Player};
 use crate::world::unit_class::{UnitClass, UnitClassTable};
 /// The simulation world owned by `ee_game` and passed `&mut World` into simulation entry points.
@@ -179,6 +180,23 @@ impl World {
     /// Releases every unit class and clears the unit-class table (process shutdown).
     pub fn clear_unit_classes(&mut self) {
         self.unit_classes.clear();
+    }
+
+    // ---- WP-D: Goals and groups ----
+
+    /// Runs `f` with exclusive access to the simulation's [`Goals`] arena.
+    pub fn with_goals<R>(&self, f: impl FnOnce(&mut Goals) -> R) -> R {
+        with_goals(f)
+    }
+
+    /// Returns the kind tag of a live goal, if present.
+    pub fn goal_kind(&self, id: GoalId) -> Option<u8> {
+        with_goals(|g| g.get(id).map(|goal| goal.kind))
+    }
+
+    /// Returns the monotonic `sGoalCounter` value.
+    pub fn goal_counter(&self) -> u32 {
+        with_goals(|g| g.counter())
     }
 }
 

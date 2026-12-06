@@ -65,7 +65,7 @@ impl GoalWorld for Goals {
     fn clone_goal(&mut self, goal: u64) -> u64 {
         // SAFETY: a live goal of a queue
         unsafe {
-            goal_obj::call(EE_UNITS_GOAL_CLONE, goal, 0, u64::from(goal_obj::base(goal).b1c), std::ptr::null_mut())
+            goal_obj::call(EE_UNITS_GOAL_CLONE, goal, 0, u64::from(goal_obj::goal_b1c(goal)), std::ptr::null_mut())
                 as u64
         }
     }
@@ -263,8 +263,7 @@ pub fn save(q: &EeUnitsGoalQueue, host: &mut dyn GoalQueueHost) -> i32 {
         if result != 0 {
             return result;
         }
-        // SAFETY: a live goal of the queue
-        let kind = if *goal != 0 { unsafe { goal_obj::base(*goal).kind } } else { 0 };
+        let kind = if *goal != 0 { goal_obj::goal_kind_at(*goal as usize) } else { 0 };
         result = host.write_u8(kind);
         if result == 0 {
             result = host.save_goal(*goal);
@@ -561,9 +560,8 @@ fn set_active_goal(unit: u64, goal: u64) {
 
 /// Whether a goal is an automatic waypoint (a location goal with `mIsAutoWaypoint`).
 fn is_auto_waypoint(goal: u64) -> bool {
-    // SAFETY: a live goal
     goal != 0
-        && unsafe { goal_obj::base(goal).kind } == crate::units::location::GOAL_LOCATION
+        && goal_obj::goal_kind_at(goal as usize) == crate::units::location::GOAL_LOCATION
         && crate::units::location::get(goal).auto_waypoint
 }
 
@@ -601,9 +599,9 @@ pub fn set_goal(unit: u64, goal: u64, keep: bool, index: usize, w: &mut dyn Goal
             // SAFETY: the world held by the caller
             let t = unsafe { crate::world::WorldRead::begin() };
             let action = unsafe { crate::world::UnitView::of(&t, unit) }.map_or(0, |u| u.command_type());
+            goal_obj::goal_set_action(front, action);
+            goal_obj::goal_set_path_attempts(front, 0);
             unsafe {
-                goal_obj::base(front).action = action as c_ulong;
-                goal_obj::base(front).path_attempts = 0;
                 goal_obj::call(
                     crate::units::rust_goal::EE_UNITS_GOAL_SET_PATH_ATTEMPTS,
                     front,
@@ -935,8 +933,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_record_round_trips() {
-        let made =
-            |kind| Box::into_raw(Box::new(goal_obj::EeUnitsGoalBase { kind, ..Default::default() })) as usize as u64;
+        let made = |kind| goal_obj::goal_new(kind, false);
         let mut goals = [made(9), made(1)];
         let mut q = queue(1, &goals);
         q.timer = GoalTimer { start: 3, time: 4, started: true };
@@ -951,7 +948,7 @@ pub(crate) mod tests {
         assert_eq!(back.timer, q.timer);
         for goal in goals.iter_mut() {
             // SAFETY: the goals made above
-            unsafe { goal_obj::dealloc(*goal) };
+            goal_obj::dealloc(*goal);
         }
     }
 }

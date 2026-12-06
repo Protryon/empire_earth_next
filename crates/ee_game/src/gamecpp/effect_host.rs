@@ -560,7 +560,7 @@ pub extern "C" fn ee_gamecpp_fx_confirm_goal(ask: *mut c_void, queue: u32, tx: i
         return if h(O::FxGoalForcedMove, goal, &[]) != 0 { EeGfxConfirmGoal::Forced } else { EeGfxConfirmGoal::Move };
     }
     let active = crate::gamecpp::records::cx(cx).mActiveGoal as usize;
-    if active != 0 && (crate::gamecpp::records::goal(active).kind as i64) == FX_GOAL_UNLOAD_TRANSPORT {
+    if active != 0 && (ee_sim::units::goal_obj::goal_kind_at(active) as i64) == FX_GOAL_UNLOAD_TRANSPORT {
         EeGfxConfirmGoal::Unloading
     } else {
         EeGfxConfirmGoal::Other
@@ -720,7 +720,7 @@ pub extern "C" fn ee_gamecpp_fx_goal_count(_: *mut c_void, unit: u32, queue: u32
 pub extern "C" fn ee_gamecpp_fx_goal_step(_: *mut c_void, unit: u32, queue: u32, goal: u32) -> EeGfxGoalStep {
     let g = hp(O::FxQueueGoalAt, goal_unit(unit), &[queue as i64, goal as i64]);
     let mut step = EeGfxGoalStep::default();
-    let kind = crate::gamecpp::records::goal(g).kind as i64;
+    let kind = ee_sim::units::goal_obj::goal_kind_at(g) as i64;
     step.kind = kind as u32;
     if kind == FX_GOAL_LOCATION {
         step.auto_waypoint = h(O::FxGoalAutoWaypoint, g, &[]) != 0;

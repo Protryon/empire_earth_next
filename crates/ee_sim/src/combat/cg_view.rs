@@ -343,7 +343,7 @@ pub(crate) unsafe fn query_context_read(ctx: *mut c_void, code: i32, object: u64
             ),
             crate::combat::leaves::EE_COMBAT_Q_WAYPOINTS => crate::units::waypoints::list(object).len() as u32,
             crate::combat::reads::EE_COMBAT_Q_PATH_ATTEMPTS => {
-                (*crate::units::rec::goal(c.mGoal as usize as u64)).path_attempts as u32
+                crate::units::goal_obj::goal_path_attempts(c.mGoal as usize as u64) as u32
             }
             EE_COMBAT_Q_TARGETABLE => {
                 let t = WorldRead::begin();

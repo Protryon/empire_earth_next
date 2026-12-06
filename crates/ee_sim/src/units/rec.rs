@@ -9,7 +9,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields};
-use crate::units::goal_obj::EeUnitsGoalBase;
 use crate::world::layout::layout;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use crate::world::unit_class_fields::EeUnitsUnitClassFields;
@@ -103,11 +102,6 @@ pub(crate) unsafe fn node_data(n: u64) -> *mut EeTechNodeDataFields {
 /// An `EEGraphicObject`'s (an `EEModel`'s) record (units round 16).
 pub(crate) fn graphic(object: u64) -> *mut EeDataGraphicObjectFields {
     at(object as usize, layout().graphic_object_fields)
-}
-
-/// A goal object's head record (a goal's address is its `EeUnitsGoalBase`: goal_obj.rs).
-pub(crate) fn goal(goal: u64) -> *mut EeUnitsGoalBase {
-    goal as usize as *mut EeUnitsGoalBase
 }
 
 /// Element `index` of a record's array member, as the C++ subscript (no bounds check: the C++ had none).

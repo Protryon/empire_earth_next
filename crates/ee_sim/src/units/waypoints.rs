@@ -512,8 +512,7 @@ mod game {
         if g == 0 {
             0
         } else {
-            // SAFETY: a live goal
-            unsafe { goal_obj::base(g) }.kind
+            goal_obj::goal_kind_at(g as usize)
         }
     }
 
@@ -559,7 +558,7 @@ mod game {
                 if command != crate::units::location::ACTION_IDLE as u32 {
                     return finish(unit);
                 }
-            } else if !unsafe { goal_obj::base(goal) }.b1c {
+            } else if !goal_obj::goal_b1c(goal) {
                 keep_attack = true;
                 if host(EE_UNITS_WP_QUEUE_LENGTH, unit, 0) < 2 {
                     return finish(unit);
@@ -584,7 +583,7 @@ mod game {
             });
             for p in kept.iter().rev() {
                 let current = goal_of(unit);
-                let arg = current != 0 && unsafe { goal_obj::base(current) }.b1c;
+                let arg = current != 0 && goal_obj::goal_b1c(current);
                 let forced = location && crate::units::location::get(goal).forced_move;
                 let g = new_auto_waypoint(*p, arg, forced);
                 if !keep_attack {

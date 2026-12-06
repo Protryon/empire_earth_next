@@ -96,15 +96,14 @@ mod game {
     pub unsafe fn request_unit_paths(unit: u64, request: u64, path: &[i32], from: u64) {
         if unit != 0 {
             let goal = goal_of(unit);
-            // SAFETY: the unit's live goal (each read below of a live goal)
-            let kind = if goal != 0 { unsafe { goal_obj::base(goal) }.kind } else { 0 };
+            let kind = if goal != 0 { goal_obj::goal_kind_at(goal as usize) } else { 0 };
             let location = goal != 0 && kind == GOAL_LOCATION;
             if goal != 0 {
-                unsafe { goal_obj::base(goal) }.b1d = true;
+                goal_obj::goal_set_b1d(goal, true);
             }
             let forced = !location || crate::units::location::get(goal).forced_move;
             let queued = wp::host(wp::EE_UNITS_WP_QUEUE_LENGTH, unit, 0);
-            let attack = !location && goal != 0 && kind == GOAL_ATTACK_UNIT && !unsafe { goal_obj::base(goal) }.b1c;
+            let attack = !location && goal != 0 && kind == GOAL_ATTACK_UNIT && !goal_obj::goal_b1c(goal);
             if attack {
                 if queued <= 1 {
                     return;
@@ -114,7 +113,7 @@ mod game {
                     return;
                 }
                 let back = wp::host(wp::EE_UNITS_WP_QUEUE_BACK, unit, 0) as u64;
-                if unsafe { goal_obj::base(back) }.kind == GOAL_LOCATION
+                if goal_obj::goal_kind_at(back as usize) == GOAL_LOCATION
                     && crate::units::location::get(back).auto_waypoint
                 {
                     return;
@@ -129,7 +128,7 @@ mod game {
                 for &id in &path[..unit_goal_count(path.len())] {
                     let tile = sub_location(id);
                     let current = goal_of(unit);
-                    let arg = current != 0 && unsafe { goal_obj::base(current) }.b1c;
+                    let arg = current != 0 && goal_obj::goal_b1c(current);
                     let g = wp::new_auto_waypoint([tile.0 as f32 + 0.5, tile.1 as f32 + 0.5, 0.0], arg, forced);
                     if !attack {
                         wp::host(wp::EE_UNITS_WP_SET_GOAL, unit, g);
@@ -207,7 +206,7 @@ mod game {
     /// `unit` a live complex unit.
     pub unsafe fn capture_facts(unit: u64, io: &mut EePathIo) -> i64 {
         let goal = goal_of(unit);
-        let location = goal != 0 && unsafe { goal_obj::base(goal) }.kind == GOAL_LOCATION;
+        let location = goal != 0 && goal_obj::goal_kind_at(goal as usize) == GOAL_LOCATION;
         io.i[0] = i64::from(location);
         if location {
             let at = crate::units::location::get(goal).location;

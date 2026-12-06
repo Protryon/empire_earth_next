@@ -412,7 +412,7 @@ mod imp {
 
     /// `EERustGoalCast(goal, kind)`: the goal when it is of the kind, else 0.
     fn goal_cast(goal: P, kind: u8) -> i64 {
-        if goal != 0 && rec::goal(goal).kind as i64 == kind as i64 {
+        if goal != 0 && ee_sim::units::goal_obj::goal_kind_at(goal) as i64 == kind as i64 {
             goal as i64
         } else {
             0

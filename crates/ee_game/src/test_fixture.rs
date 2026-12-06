@@ -447,8 +447,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             c.f[4] = out.z;
             i64::from(ok)
         }
-        // SAFETY: c.h is a live EEUnitGoal*
-        Op::FxGoalKind => unsafe { (*(c.h as *const EeUnitsGoalBase)).kind as i64 },
+        Op::FxGoalKind => ee_sim::units::goal_obj::goal_kind_at(c.h as usize) as i64,
         // SAFETY: c.h is a live EEUnitGoal*
         Op::FxGoalGatherResource => unsafe {
             ee_units_goal_call(EE_UNITS_GOAL_GATHER_FIELDS, c.h as *const EeUnitsGoalBase, 0, 0, null_mut())

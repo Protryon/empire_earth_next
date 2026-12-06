@@ -8,9 +8,9 @@
 //! Determinism: the records are read and written by key only (a `BTreeMap`, never iterated in the game); the floats
 //! are kept as their bits and copied, never computed, except `GetDestination`'s floors (`UMFloor`, ee_ge's).
 
-use std::collections::BTreeMap;
 use std::ffi::c_void;
-use std::sync::Mutex;
+
+use crate::world::goal::{with_goals, GoalKind};
 
 // ---- the host's operations (the goal host's, from 1000): `unit` the call's unit, `args` the arguments and answers
 
@@ -504,29 +504,6 @@ pub struct GroundGoal {
     pub target: [u32; 3],
 }
 
-/// The goals' records by goal object.
-#[derive(Default)]
-pub struct CombatGoals {
-    pub ground: BTreeMap<u64, GroundGoal>,
-    pub attack: BTreeMap<u64, crate::combat::goal_attack::EeCombatAttackGoal>,
-    pub heal: BTreeMap<u64, crate::combat::goal_heal::EeCombatHealGoal>,
-}
-
-impl CombatGoals {
-    pub const fn new() -> Self {
-        CombatGoals { ground: BTreeMap::new(), attack: BTreeMap::new(), heal: BTreeMap::new() }
-    }
-}
-
-static GOALS: Mutex<CombatGoals> = Mutex::new(CombatGoals::new());
-
-/// Runs `f` over the process's records (a poisoned lock is taken over: plain values only). Never held across a host
-/// call.
-pub fn with_goals<R>(f: impl FnOnce(&mut CombatGoals) -> R) -> R {
-    let mut guard = GOALS.lock().unwrap_or_else(|e| e.into_inner());
-    f(&mut guard)
-}
-
 fn bits(p: [f32; 3]) -> [u32; 3] {
     [p[0].to_bits(), p[1].to_bits(), p[2].to_bits()]
 }
@@ -537,7 +514,10 @@ pub fn ground_target_bits(goal: u64) -> [u32; 3] {
 }
 
 fn ground_of(goal: u64) -> GroundGoal {
-    with_goals(|g| g.ground.get(&goal).copied()).unwrap_or_default()
+    with_goals(|g| match g.kind_state(goal) {
+        Some(GoalKind::AttackGround(x)) => *x,
+        _ => GroundGoal::default(),
+    })
 }
 
 // ---- the attack-ground goal's bodies
@@ -601,7 +581,7 @@ pub fn ground_load<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
             break;
         }
     }
-    with_goals(|g| g.ground.insert(goal, GroundGoal { target: t }));
+    with_goals(|g| g.set_kind_state(goal, GoalKind::AttackGround(GroundGoal { target: t })));
     result
 }
 
@@ -625,16 +605,12 @@ pub fn ee_combat_ground_target_point(goal: u64) -> ee_base::math::types::Ge3DPoi
 
 /// A new attack-ground goal's record (its target point).
 pub fn ground_create(goal: u64, point: [f32; 3]) {
-    with_goals(|g| g.ground.insert(goal, GroundGoal { target: bits(point) }));
+    with_goals(|g| g.set_kind_state(goal, GoalKind::AttackGround(GroundGoal { target: bits(point) })));
 }
 
 /// The goal object goes: its record with it (any kind).
 pub fn goal_drop(goal: u64) {
-    with_goals(|g| {
-        g.ground.remove(&goal);
-        g.attack.remove(&goal);
-        g.heal.remove(&goal);
-    });
+    with_goals(|g| g.clear_kind_state(goal));
 }
 
 #[cfg(test)]

@@ -934,14 +934,10 @@ fn cond_goal(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
     use crate::units::location::{self, GOAL_LOCATION};
     use std::os::raw::c_ulong;
     // a location goal's forced-move flag (false for another kind)
-    let forced = |goal: u64| {
-        // SAFETY: a live goal of the unit
-        (unsafe { goal_obj::base(goal).kind == GOAL_LOCATION }) && location::get(goal).forced_move
-    };
+    let forced = |goal: u64| goal_obj::goal_kind_at(goal as usize) == GOAL_LOCATION && location::get(goal).forced_move;
     Some(match op {
         EE_UNITS_COND_GOAL_INFO => {
-            // SAFETY: a live goal
-            let g = unsafe { *goal_obj::base(b) };
+            let g = goal_obj::goal_base(b).unwrap_or_default();
             i64::from(g.kind) | if g.b1c { 0x100 } else { 0 } | if forced(b) { 0x200 } else { 0 }
         }
         EE_UNITS_COND_GOAL_CONDITION => {
@@ -955,8 +951,8 @@ fn cond_goal(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
         }
         EE_UNITS_COND_GOAL_ELAPSED => {
             // (unsigned long)(gPhysics->mGameTime - GetStartTime()) >= (unsigned long)inMs
-            // SAFETY: as above; the caller holds the world
-            let start = unsafe { goal_obj::base(b).start_time };
+            let start = goal_obj::goal_base(b).map_or(0, |g| g.start_time);
+            // SAFETY: the caller holds the world
             let t = unsafe { crate::world::WorldRead::begin() };
             let now = crate::world::WorldView::global(&t).map_or(0, |w| w.game_time()) as std::os::raw::c_long;
             i64::from((now as c_ulong).wrapping_sub(start) >= c as c_ulong)
@@ -968,15 +964,14 @@ fn cond_goal(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
             // SAFETY: the unit's live main queue (the C++ read it unchecked)
             let goals = queues.first().map(|q| unsafe { (**q).goals.clone() }).unwrap_or_default();
             i64::from(
-                goals.iter().any(|g| *g != 0 && unsafe { goal_obj::base(*g).kind } == GOAL_LOCATION && !forced(*g)),
+                goals.iter().any(|g| *g != 0 && goal_obj::goal_kind_at(*g as usize) == GOAL_LOCATION && !forced(*g)),
             )
         }
         EE_UNITS_COND_QUEUED_GOAL => i64::from(crate::units::goals::queued_goal(a, c as c_ulong as usize) != 0),
         EE_UNITS_COND_SECONDARY_TARGET => {
             // the current goal attacks a living unit
             let goal = crate::units::unit_geom::with_unit(a, |u| u.goal_handle()).unwrap_or(0);
-            // SAFETY: the unit's live goal
-            if goal == 0 || unsafe { goal_obj::base(goal).kind } != crate::combat::goal_dispatch::GOAL_ATTACK_UNIT {
+            if goal == 0 || goal_obj::goal_kind_at(goal as usize) != crate::combat::goal_dispatch::GOAL_ATTACK_UNIT {
                 return Some(0);
             }
             let target = crate::combat::goal_attack::attack_of(goal).target;

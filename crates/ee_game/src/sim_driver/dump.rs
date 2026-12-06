@@ -6,7 +6,6 @@
 
 use super::sim_ops::{h, hdd, EeSimDriverSim as O};
 use crate::gamecpp as gc;
-use ee_sim::units::goal_obj::EeUnitsGoalBase;
 use ee_sim::units::patrol_group as pg;
 use ee_sim::units::player_lists::{player_list, EE_UNITS_LISTS_PATROLS, EE_UNITS_LISTS_TOWNS};
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
@@ -331,10 +330,9 @@ pub(super) fn unit_type_raw(u: usize) -> i64 {
     unsafe { (*gc::records::uc_fields((*unit_fields(u)).mUnitClass as usize)).mUnitType as i64 }
 }
 
-/// `(unsigned)goal->mKind` (a goal is headed by its base record)
+/// `(unsigned)goal->mKind`
 fn goal_kind(goal: usize) -> u32 {
-    // SAFETY: a live goal of the unit's queues
-    unsafe { u32::from((*(goal as *const EeUnitsGoalBase)).kind) }
+    u32::from(ee_sim::units::goal_obj::goal_kind_at(goal))
 }
 
 /// A unit's id (0: none).

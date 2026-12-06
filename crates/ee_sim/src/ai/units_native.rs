@@ -70,7 +70,7 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
                 let t = WorldRead::begin();
                 let goal = UnitView::of(&t, a as u64)
                     .map_or(std::ptr::null_mut(), |u| crate::world_field!(u.complex(), mGoalState));
-                if !goal.is_null() && (*(goal as *const EeUnitsGoalBase)).kind == GOAL_GATHER {
+                if !goal.is_null() && crate::units::goal_obj::goal_kind_at(goal as usize) == GOAL_GATHER {
                     goal as usize as i64
                 } else {
                     0

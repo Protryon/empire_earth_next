@@ -202,9 +202,9 @@ pub unsafe fn new_goal(spec: &EeGoalSpec) -> *mut c_void {
 /// # Safety
 /// `goal` is a live goal's handle; the registered host is the game's.
 pub unsafe fn clone(goal: u64) -> u64 {
+    let arg = crate::units::goal_obj::goal_b1c(goal);
     // SAFETY: the caller's contract
     unsafe {
-        let arg = crate::units::goal_obj::base(goal).b1c;
         crate::units::goal_obj::call(
             crate::units::rust_goal::EE_UNITS_GOAL_CLONE,
             goal,

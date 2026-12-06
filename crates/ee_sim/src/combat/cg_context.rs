@@ -85,10 +85,7 @@ unsafe extern "C" fn read(ctx: *mut c_void, code: i32, object: u64, _arg: i32) -
         }
         // the gate class's IsSidePart(object's complex unit): the last part with one before it, or the one before
         EE_COMBAT_Q_SIDE_PART => side_part(object).map(u32::from),
-        // SAFETY: the unit's live goal state's record
-        EE_COMBAT_Q_GOAL_B1C => {
-            unit(object, |u| Some(u32::from(unsafe { (*crate::units::rec::goal(u.goal_handle())).b1c })))
-        }
+        EE_COMBAT_Q_GOAL_B1C => unit(object, |u| Some(u32::from(crate::units::goal_obj::goal_b1c(u.goal_handle())))),
         EE_COMBAT_Q_MOVES_FREELY => moves_freely(object).map(u32::from),
         // units round 22 (were the C++ host's): the unit's top speed (its pace in a group)
         crate::combat::leaves::EE_COMBAT_Q_MAX_VELOCITY => {

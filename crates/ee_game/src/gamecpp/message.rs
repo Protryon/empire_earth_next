@@ -745,9 +745,9 @@ fn queue_add_time(cx: P, i: i64, ms: c_long) {
 
 /// `goal->Clone()`: the kind's clone with the goal's `mB1C`.
 fn goal_clone(goal: u64) -> u64 {
+    let b1c = ee_sim::units::goal_obj::goal_b1c(goal);
     // SAFETY: a live goal
     unsafe {
-        let b1c = ee_sim::units::goal_obj::base(goal).b1c;
         ee_sim::units::goal_obj::call(
             ee_sim::units::rust_goal::EE_UNITS_GOAL_CLONE,
             goal,
@@ -1867,7 +1867,7 @@ pub fn ee_gamecpp_msg_group_command(
         }
         if command == 0xbb {
             h(O::FxGoalLocation, goal, &[ptr(&mut ground)]);
-            if (crate::gamecpp::records::goal(goal).kind as i64) == MSG_GOAL_UNLOAD_TRANSPORT {
+            if (ee_sim::units::goal_obj::goal_kind_at(goal) as i64) == MSG_GOAL_UNLOAD_TRANSPORT {
                 let unload = if md::goal_is(goal, GK::kGoalUnloadTransport) { goal } else { 0 };
                 if unload != 0 {
                     let transport = unload_transport(unload);
