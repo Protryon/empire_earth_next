@@ -232,10 +232,7 @@ pub fn ee_netmsg_register_builder(
 /// `ty` points at the four consecutive header bytes; `out` has room for four slots.
 pub unsafe fn ee_netmsg_header_slots(ty: *mut u8, out: *mut crate::netmsg::ffi::EeNetMsgSlot) {
     for (k, member) in [3usize, 0, 1, 2].into_iter().enumerate() {
-        // SAFETY: the function's contract
-        unsafe {
-            *out.add(k) = crate::netmsg::ffi::EeNetMsgSlot { data: ty.add(member), size: 1, count: 0, offset: 0 }
-        };
+        *out.add(k) = crate::netmsg::ffi::EeNetMsgSlot { data: ty.add(member), size: 1, count: 0, offset: 0 };
     }
 }
 
@@ -353,15 +350,18 @@ mod tests {
     fn the_factory_calls_the_registered_builder() {
         // (types no other test of this crate registers)
         let mut data = [0u8, 0xf0, 7, 0];
-        assert!(unsafe { ee_netmsg_build(data.as_mut_ptr()) }.is_null());
-        ee_netmsg_register_builder(0xf0, 0xf1, Some(build_one));
-        assert_eq!(unsafe { ee_netmsg_build(data.as_mut_ptr()) } as usize, 8);
-        data[1] = 0xf1;
-        assert_eq!(unsafe { ee_netmsg_build(data.as_mut_ptr()) } as usize, 8);
-        data[1] = 0xf2;
-        assert!(unsafe { ee_netmsg_build(data.as_mut_ptr()) }.is_null());
-        ee_netmsg_register_builder(0xf1, 0xf1, None);
-        data[1] = 0xf1;
-        assert!(unsafe { ee_netmsg_build(data.as_mut_ptr()) }.is_null());
+        // SAFETY: local 4-byte message buffer with registered test builder
+        unsafe {
+            assert!(ee_netmsg_build(data.as_mut_ptr()).is_null());
+            ee_netmsg_register_builder(0xf0, 0xf1, Some(build_one));
+            assert_eq!(ee_netmsg_build(data.as_mut_ptr()) as usize, 8);
+            data[1] = 0xf1;
+            assert_eq!(ee_netmsg_build(data.as_mut_ptr()) as usize, 8);
+            data[1] = 0xf2;
+            assert!(ee_netmsg_build(data.as_mut_ptr()).is_null());
+            ee_netmsg_register_builder(0xf1, 0xf1, None);
+            data[1] = 0xf1;
+            assert!(ee_netmsg_build(data.as_mut_ptr()).is_null());
+        }
     }
 }

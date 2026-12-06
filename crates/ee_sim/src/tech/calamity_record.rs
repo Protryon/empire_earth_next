@@ -376,12 +376,9 @@ impl CalamityIo for FfiIo {
 /// # Safety
 /// `fields` valid for reads and writes.
 pub unsafe fn ee_calamity_record_reset(fields: *mut EeCalamityFields) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let mut f = *fields;
-        reset(&mut f);
-        *fields = f;
-    }
+    let mut f = *fields;
+    reset(&mut f);
+    *fields = f;
 }
 
 /// [`checksum`].
@@ -396,8 +393,7 @@ pub unsafe fn ee_calamity_record_checksum(
     tile_x: u32,
     tile_y: u32,
 ) -> i32 {
-    // SAFETY: the caller's contract
-    let f = unsafe { *fields };
+    let f = *fields;
     checksum(&f, [target_x, target_y, target_z], [tile_x, tile_y])
 }
 
@@ -406,13 +402,10 @@ pub unsafe fn ee_calamity_record_checksum(
 /// # Safety
 /// `fields` valid for reads and writes; `io`'s callback valid, not touching `*fields`.
 pub unsafe fn ee_calamity_record_load(fields: *mut EeCalamityFields, io: EeCalamityIoFfi) -> i32 {
-    // SAFETY: the caller's contract
-    unsafe {
-        let mut f = *fields;
-        let result = load(&mut FfiIo(io), &mut f);
-        *fields = f;
-        result
-    }
+    let mut f = *fields;
+    let result = load(&mut FfiIo(io), &mut f);
+    *fields = f;
+    result
 }
 
 /// [`save`] of `*fields` over `io`; the first error.
@@ -420,8 +413,7 @@ pub unsafe fn ee_calamity_record_load(fields: *mut EeCalamityFields, io: EeCalam
 /// # Safety
 /// `fields` valid for reads; `io`'s callback valid.
 pub unsafe fn ee_calamity_record_save(fields: *const EeCalamityFields, io: EeCalamityIoFfi) -> i32 {
-    // SAFETY: the caller's contract
-    let f = unsafe { *fields };
+    let f = *fields;
     save(&mut FfiIo(io), &f)
 }
 

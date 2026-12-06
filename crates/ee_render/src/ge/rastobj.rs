@@ -593,20 +593,17 @@ impl EeGeRasterizer {
     /// # Safety
     /// `p` is live; it is freed.
     pub unsafe fn destroy(p: *mut Self) {
-        // SAFETY: p is live; the host's contract
-        unsafe {
-            let (font, text, lock) = (rs(p).debug_font, rs(p).debug_text, rs(p).drawing_access);
-            Self::op(p, EeGeRastOp::FontDereference, font, 0, 0);
-            if text != 0 {
-                Self::op(p, EeGeRastOp::TextDelete, text, 0, 0);
-            }
-            Self::op(p, EeGeRastOp::LockDestroy, lock, 0, 0);
-            let name = rs(p).name;
-            Self::op(p, EeGeRastOp::NameDelete, name, 0, 0);
-            let b = Box::from_raw(p);
-            for &s in &b.screens {
-                drop(Box::from_raw(s));
-            }
+        let (font, text, lock) = (rs(p).debug_font, rs(p).debug_text, rs(p).drawing_access);
+        Self::op(p, EeGeRastOp::FontDereference, font, 0, 0);
+        if text != 0 {
+            Self::op(p, EeGeRastOp::TextDelete, text, 0, 0);
+        }
+        Self::op(p, EeGeRastOp::LockDestroy, lock, 0, 0);
+        let name = rs(p).name;
+        Self::op(p, EeGeRastOp::NameDelete, name, 0, 0);
+        let b = Box::from_raw(p);
+        for &s in &b.screens {
+            drop(Box::from_raw(s));
         }
     }
 
@@ -615,14 +612,11 @@ impl EeGeRasterizer {
     /// # Safety
     /// `p` is live.
     pub unsafe fn activate(p: *mut Self) -> isize {
-        // SAFETY: p is live; no reference is held across the host call (it re-enters through AddValidScreen)
-        unsafe {
-            let result = Self::op(p, EeGeRastOp::ActivateRasterizer, 0, 0, 0);
-            let activated = result == ERROR_OK;
-            rs(p).is_activated = activated;
-            ACTIVE.store(if activated { rs(p).owner } else { 0 }, Ordering::SeqCst);
-            result
-        }
+        let result = Self::op(p, EeGeRastOp::ActivateRasterizer, 0, 0, 0);
+        let activated = result == ERROR_OK;
+        rs(p).is_activated = activated;
+        ACTIVE.store(if activated { rs(p).owner } else { 0 }, Ordering::SeqCst);
+        result
     }
 
     /// `Deactivate()`: every screen's record deleted (releasing its surfaces and texture), no active rasterizer.
@@ -630,25 +624,22 @@ impl EeGeRasterizer {
     /// # Safety
     /// `p` is live.
     pub unsafe fn deactivate(p: *mut Self) {
-        // SAFETY: p is live; the records are taken out before the host calls
-        unsafe {
-            let screens = std::mem::take(&mut rs(p).screens);
-            for s in screens {
-                let state = *Box::from_raw(s);
-                for (op, obj) in [
-                    (EeGeRastOp::SurfaceDereference, state.primary_surface),
-                    (EeGeRastOp::SurfaceDereference, state.secondary_surface),
-                    (EeGeRastOp::SurfaceDereference, state.render_target),
-                    (EeGeRastOp::TextureDereference, state.texture),
-                ] {
-                    if !obj.is_null() {
-                        Self::op(p, op, obj as usize, 0, 0);
-                    }
+        let screens = std::mem::take(&mut rs(p).screens);
+        for s in screens {
+            let state = *Box::from_raw(s);
+            for (op, obj) in [
+                (EeGeRastOp::SurfaceDereference, state.primary_surface),
+                (EeGeRastOp::SurfaceDereference, state.secondary_surface),
+                (EeGeRastOp::SurfaceDereference, state.render_target),
+                (EeGeRastOp::TextureDereference, state.texture),
+            ] {
+                if !obj.is_null() {
+                    Self::op(p, op, obj as usize, 0, 0);
                 }
             }
-            ACTIVE.store(0, Ordering::SeqCst);
-            rs(p).is_activated = false;
         }
+        ACTIVE.store(0, Ordering::SeqCst);
+        rs(p).is_activated = false;
     }
 
     /// The record of screen `screen`, or NULL past the screens.
@@ -683,12 +674,9 @@ impl EeGeRasterizer {
         scale: f32,
         orthographic: bool,
     ) -> f32 {
-        // SAFETY: the caller's contract
-        unsafe {
-            let camera = Self::camera_center(p, model, v, t);
-            let radius = Self::float(p, EeGeRastOp::ModelBoundingRadius, model, 0) * scale;
-            pixel_width(v, camera, radius, orthographic)
-        }
+        let camera = Self::camera_center(p, model, v, t);
+        let radius = Self::float(p, EeGeRastOp::ModelBoundingRadius, model, 0) * scale;
+        pixel_width(v, camera, radius, orthographic)
     }
 
     /// `GetPixelSize(placed model, viewport, orthographic)`: its location times its frame's internal transform,
@@ -697,32 +685,23 @@ impl EeGeRasterizer {
     /// # Safety
     /// `p` is live; `placed` is a C++ `GEPhysicalModel` with a model.
     pub unsafe fn placed_pixel_size(p: *mut Self, placed: usize, v: &GeViewport, orthographic: bool) -> f32 {
-        // SAFETY: the caller's contract
-        unsafe {
-            let scale = Self::float(p, EeGeRastOp::PlacedScale, placed, 0);
-            let frame = Self::op(p, EeGeRastOp::PlacedFrame, placed, 0, 0);
-            let model = Self::op(p, EeGeRastOp::PlacedModel, placed, 0, 0) as usize;
-            let mut location = GeTransformation::IDENTITY;
-            Self::op(p, EeGeRastOp::PlacedLocation, placed, &mut location as *mut GeTransformation as isize, 0);
-            let mut internal = GeTransformation::IDENTITY;
-            Self::op(
-                p,
-                EeGeRastOp::ModelInternalTransform,
-                model,
-                frame,
-                &mut internal as *mut GeTransformation as isize,
-            );
-            let mut t = location.compose(&internal);
-            if scale != 1.0 {
-                t.scale(scale, scale, scale);
-                t.m[0][3] = location.m[0][3];
-                t.m[1][3] = location.m[1][3];
-                t.m[2][3] = location.m[2][3];
-            }
-            let camera = Self::camera_center(p, model, v, &t);
-            let radius = Self::float(p, EeGeRastOp::ModelBoundingRadius, model, frame) * scale;
-            pixel_width(v, camera, radius, orthographic)
+        let scale = Self::float(p, EeGeRastOp::PlacedScale, placed, 0);
+        let frame = Self::op(p, EeGeRastOp::PlacedFrame, placed, 0, 0);
+        let model = Self::op(p, EeGeRastOp::PlacedModel, placed, 0, 0) as usize;
+        let mut location = GeTransformation::IDENTITY;
+        Self::op(p, EeGeRastOp::PlacedLocation, placed, &mut location as *mut GeTransformation as isize, 0);
+        let mut internal = GeTransformation::IDENTITY;
+        Self::op(p, EeGeRastOp::ModelInternalTransform, model, frame, &mut internal as *mut GeTransformation as isize);
+        let mut t = location.compose(&internal);
+        if scale != 1.0 {
+            t.scale(scale, scale, scale);
+            t.m[0][3] = location.m[0][3];
+            t.m[1][3] = location.m[1][3];
+            t.m[2][3] = location.m[2][3];
         }
+        let camera = Self::camera_center(p, model, v, &t);
+        let radius = Self::float(p, EeGeRastOp::ModelBoundingRadius, model, frame) * scale;
+        pixel_width(v, camera, radius, orthographic)
     }
 
     /// `IsOrthographicModelVisible`: the model's box in camera space against the clipping distances and the
@@ -940,12 +919,9 @@ pub unsafe fn ee_ge_rast_color(p: *mut EeGeRasterizer, computed: bool) -> *const
 /// # Safety
 /// `p` is live; `color` is valid.
 pub unsafe fn ee_ge_rast_set_ambient_color(p: *mut EeGeRasterizer, color: *const EeGeRastColor) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let r = rs(p);
-        r.ambient_color = *color;
-        r.compute_ambient();
-    }
+    let r = rs(p);
+    r.ambient_color = *color;
+    r.compute_ambient();
 }
 
 /// `GetAmbientIntensity()`.
@@ -973,13 +949,10 @@ pub unsafe fn ee_ge_rast_set_ambient_intensity(p: *mut EeGeRasterizer, intensity
 /// # Safety
 /// `p` is live; `ripple` points at three floats.
 pub unsafe fn ee_ge_rast_ripple(p: *mut EeGeRasterizer, ripple: *mut [f32; 3], set: bool) {
-    // SAFETY: the caller's contract
-    unsafe {
-        if set {
-            rs(p).water_ripple = *ripple;
-        } else {
-            *ripple = rs(p).water_ripple;
-        }
+    if set {
+        rs(p).water_ripple = *ripple;
+    } else {
+        *ripple = rs(p).water_ripple;
     }
 }
 
@@ -1076,11 +1049,8 @@ pub unsafe fn ee_ge_rast_pixel_size(
     scale: f32,
     orthographic: bool,
 ) -> f32 {
-    // SAFETY: the caller's contract (the viewport and transformation are copied first)
-    unsafe {
-        let (v, t) = (*viewport, *transformation);
-        EeGeRasterizer::pixel_size(p, model as usize, &v, &t, scale, orthographic)
-    }
+    let (v, t) = (*viewport, *transformation);
+    EeGeRasterizer::pixel_size(p, model as usize, &v, &t, scale, orthographic)
 }
 
 /// `GetPixelSize(inModel, inViewport, inOrthographic)` of a placed model.
@@ -1093,11 +1063,8 @@ pub unsafe fn ee_ge_rast_placed_pixel_size(
     viewport: *const GeViewport,
     orthographic: bool,
 ) -> f32 {
-    // SAFETY: the caller's contract
-    unsafe {
-        let v = *viewport;
-        EeGeRasterizer::placed_pixel_size(p, placed as usize, &v, orthographic)
-    }
+    let v = *viewport;
+    EeGeRasterizer::placed_pixel_size(p, placed as usize, &v, orthographic)
 }
 
 /// `IsPerspectiveModelVisible` (`orthographic` false, `scale` used) or `IsOrthographicModelVisible`.
@@ -1115,17 +1082,14 @@ pub unsafe fn ee_ge_rast_model_visible(
     out_visible: *mut bool,
     out_clipped: *mut bool,
 ) {
-    // SAFETY: the caller's contract (the inputs are copied first, the outputs written last)
-    unsafe {
-        let (v, t) = (*viewport, *transformation);
-        let (visible, clipped) = if orthographic {
-            EeGeRasterizer::orthographic_visible(p, model as usize, &v, &t)
-        } else {
-            EeGeRasterizer::perspective_visible(p, model as usize, scale, &v, &t)
-        };
-        *out_visible = visible;
-        *out_clipped = clipped;
-    }
+    let (v, t) = (*viewport, *transformation);
+    let (visible, clipped) = if orthographic {
+        EeGeRasterizer::orthographic_visible(p, model as usize, &v, &t)
+    } else {
+        EeGeRasterizer::perspective_visible(p, model as usize, scale, &v, &t)
+    };
+    *out_visible = visible;
+    *out_clipped = clipped;
 }
 
 /// `GERasterizer::GetActiveRasterizer()`.

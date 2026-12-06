@@ -235,11 +235,8 @@ impl EeGeBitmap {
     /// # Safety
     /// `p` is live; `arg` points at what `op` reads or writes.
     unsafe fn vertex<T>(p: *mut Self, op: EeGeBmpOp, i: usize, arg: *const T) -> isize {
-        // SAFETY: the caller's contract
-        unsafe {
-            let vertices = bm(p).vertices;
-            Self::op(p, op, vertices, i as isize, arg as isize)
-        }
+        let vertices = bm(p).vertices;
+        Self::op(p, op, vertices, i as isize, arg as isize)
     }
 
     /// A float a host call answered as its bits.
@@ -302,23 +299,20 @@ impl EeGeBitmap {
     /// # Safety
     /// `p` is live; it is freed.
     pub unsafe fn destroy(p: *mut Self) {
-        // SAFETY: the caller's contract
-        unsafe {
-            let vertices = bm(p).vertices;
-            if vertices != 0 {
-                Self::op(p, EeGeBmpOp::VertexDelete, vertices, 0, 0);
-                bm(p).vertices = 0;
-            }
-            let mut i = 0;
-            while i < bm(p).textures.len() {
-                let texture = bm(p).textures[i];
-                if texture != 0 {
-                    Self::op(p, EeGeBmpOp::TexDereference, texture, 0, 0);
-                }
-                i += 1;
-            }
-            drop(Box::from_raw(p));
+        let vertices = bm(p).vertices;
+        if vertices != 0 {
+            Self::op(p, EeGeBmpOp::VertexDelete, vertices, 0, 0);
+            bm(p).vertices = 0;
         }
+        let mut i = 0;
+        while i < bm(p).textures.len() {
+            let texture = bm(p).textures[i];
+            if texture != 0 {
+                Self::op(p, EeGeBmpOp::TexDereference, texture, 0, 0);
+            }
+            i += 1;
+        }
+        drop(Box::from_raw(p));
     }
 
     /// `ComputeRotation`: the four corners from the location, frame size, scales and rotation, into the vertices'
@@ -327,17 +321,14 @@ impl EeGeBitmap {
     /// # Safety
     /// `p` is live.
     pub unsafe fn compute_rotation(p: *mut Self) {
-        // SAFETY: the caller's contract
-        unsafe {
-            let b = bm(p);
-            let corners = bitmap::bitmap_corners(b.location, b.width, b.height, b.x_scale, b.y_scale, b.rotation);
-            for (i, c) in corners.iter().enumerate() {
-                let mut point = Ge3DPoint::default();
-                Self::vertex(p, EeGeBmpOp::VertexGetPoint, i, &mut point as *mut Ge3DPoint);
-                point.x = c.x;
-                point.y = c.y;
-                Self::vertex(p, EeGeBmpOp::VertexSetPoint, i, &point);
-            }
+        let b = bm(p);
+        let corners = bitmap::bitmap_corners(b.location, b.width, b.height, b.x_scale, b.y_scale, b.rotation);
+        for (i, c) in corners.iter().enumerate() {
+            let mut point = Ge3DPoint::default();
+            Self::vertex(p, EeGeBmpOp::VertexGetPoint, i, &mut point as *mut Ge3DPoint);
+            point.x = c.x;
+            point.y = c.y;
+            Self::vertex(p, EeGeBmpOp::VertexSetPoint, i, &point);
         }
     }
 
@@ -365,16 +356,13 @@ impl EeGeBitmap {
         destination: &GeRectangle,
         screen: u32,
     ) {
-        // SAFETY: the caller's contract
-        unsafe {
-            let t = bm(p).textures.get(screen as usize).copied().unwrap_or(0);
-            let width = Self::op(p, EeGeBmpOp::TexWidth, t, 0, 0) as u32;
-            let height = Self::op(p, EeGeBmpOp::TexHeight, t, 0, 0) as u32;
-            let drop = Self::op(p, EeGeBmpOp::TexDropLevels, t, 0, 0) as u32;
-            let s = bitmap::stretched_coords(texture, source, destination, width, height, drop);
-            Self::set_uvs(p, &s.uv);
-            Self::set_xy_scale(p, s.x_scale, s.y_scale);
-        }
+        let t = bm(p).textures.get(screen as usize).copied().unwrap_or(0);
+        let width = Self::op(p, EeGeBmpOp::TexWidth, t, 0, 0) as u32;
+        let height = Self::op(p, EeGeBmpOp::TexHeight, t, 0, 0) as u32;
+        let drop = Self::op(p, EeGeBmpOp::TexDropLevels, t, 0, 0) as u32;
+        let s = bitmap::stretched_coords(texture, source, destination, width, height, drop);
+        Self::set_uvs(p, &s.uv);
+        Self::set_xy_scale(p, s.x_scale, s.y_scale);
     }
 
     /// `SetTexture`: nothing for the same texture; else the old one released, the new one referenced and its frame
@@ -383,25 +371,22 @@ impl EeGeBitmap {
     /// # Safety
     /// `p` is live; `texture` a texture or 0.
     pub unsafe fn set_texture(p: *mut Self, texture: usize, screen: u32) {
-        // SAFETY: the caller's contract
-        unsafe {
-            let Some(old) = bm(p).textures.get(screen as usize).copied() else { return };
-            if old == texture {
-                return;
-            }
-            if old != 0 {
-                Self::op(p, EeGeBmpOp::TexDereference, old, 0, 0);
-            }
-            bm(p).textures[screen as usize] = texture;
-            if texture != 0 {
-                Self::op(p, EeGeBmpOp::TexReference, texture, 0, 0);
-                let height = Self::float(p, EeGeBmpOp::TexFrameHeight, texture, 0);
-                bm(p).height = height;
-                let width = Self::float(p, EeGeBmpOp::TexFrameWidth, texture, 0);
-                bm(p).width = width;
-            }
-            Self::compute_rotation(p);
+        let Some(old) = bm(p).textures.get(screen as usize).copied() else { return };
+        if old == texture {
+            return;
         }
+        if old != 0 {
+            Self::op(p, EeGeBmpOp::TexDereference, old, 0, 0);
+        }
+        bm(p).textures[screen as usize] = texture;
+        if texture != 0 {
+            Self::op(p, EeGeBmpOp::TexReference, texture, 0, 0);
+            let height = Self::float(p, EeGeBmpOp::TexFrameHeight, texture, 0);
+            bm(p).height = height;
+            let width = Self::float(p, EeGeBmpOp::TexFrameWidth, texture, 0);
+            bm(p).width = width;
+        }
+        Self::compute_rotation(p);
     }
 
     /// `SetXYScale` (the header's).
@@ -409,12 +394,9 @@ impl EeGeBitmap {
     /// # Safety
     /// `p` is live.
     pub unsafe fn set_xy_scale(p: *mut Self, x: f32, y: f32) {
-        // SAFETY: the caller's contract
-        unsafe {
-            bm(p).x_scale = x;
-            bm(p).y_scale = y;
-            Self::compute_rotation(p);
-        }
+        bm(p).x_scale = x;
+        bm(p).y_scale = y;
+        Self::compute_rotation(p);
     }
 
     /// `SetZPerVertex`: the four depths, the x and y kept.
@@ -422,18 +404,15 @@ impl EeGeBitmap {
     /// # Safety
     /// `p` is live.
     pub unsafe fn set_z_per_vertex(p: *mut Self, z: [f32; 4]) {
-        // SAFETY: the caller's contract
-        unsafe {
-            let mut points = [Ge3DPoint::default(); 4];
-            for (i, point) in points.iter_mut().enumerate() {
-                Self::vertex(p, EeGeBmpOp::VertexGetPoint, i, point as *mut Ge3DPoint);
-            }
-            for (point, z) in points.iter_mut().zip(z) {
-                point.z = z;
-            }
-            for (i, point) in points.iter().enumerate() {
-                Self::vertex(p, EeGeBmpOp::VertexSetPoint, i, point);
-            }
+        let mut points = [Ge3DPoint::default(); 4];
+        for (i, point) in points.iter_mut().enumerate() {
+            Self::vertex(p, EeGeBmpOp::VertexGetPoint, i, point as *mut Ge3DPoint);
+        }
+        for (point, z) in points.iter_mut().zip(z) {
+            point.z = z;
+        }
+        for (i, point) in points.iter().enumerate() {
+            Self::vertex(p, EeGeBmpOp::VertexSetPoint, i, point);
         }
     }
 
@@ -492,11 +471,8 @@ pub unsafe fn ee_ge_bmp_flip(p: *mut EeGeBitmap, vertical: bool) {
 /// # Safety
 /// `p` is live; the outputs are valid.
 pub unsafe fn ee_ge_bmp_colors(p: *mut EeGeBitmap, out: *const EeGeBmpQuad) {
-    // SAFETY: the caller's contract
-    unsafe {
-        for (i, o) in (*out).iter().enumerate() {
-            EeGeBitmap::vertex(p, EeGeBmpOp::VertexGetColor, i, *o);
-        }
+    for (i, o) in (*out).iter().enumerate() {
+        EeGeBitmap::vertex(p, EeGeBmpOp::VertexGetColor, i, *o);
     }
 }
 
@@ -505,11 +481,8 @@ pub unsafe fn ee_ge_bmp_colors(p: *mut EeGeBitmap, out: *const EeGeBmpQuad) {
 /// # Safety
 /// `p` is live; the inputs are valid.
 pub unsafe fn ee_ge_bmp_set_colors(p: *mut EeGeBitmap, colors: *const EeGeBmpQuad) {
-    // SAFETY: the caller's contract
-    unsafe {
-        for (i, c) in (*colors).iter().enumerate() {
-            EeGeBitmap::vertex(p, EeGeBmpOp::VertexSetColor, i, *c);
-        }
+    for (i, c) in (*colors).iter().enumerate() {
+        EeGeBitmap::vertex(p, EeGeBmpOp::VertexSetColor, i, *c);
     }
 }
 
@@ -560,13 +533,10 @@ pub unsafe fn ee_ge_bmp_quad(
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_bmp_set_values(p: *mut EeGeBitmap, z: bool, a: f32, b: f32, c: f32, d: f32) {
-    // SAFETY: the caller's contract
-    unsafe {
-        if z {
-            ee_ge_bmp_set_depths(p, &[a, b, c, d]);
-        } else {
-            ee_ge_bmp_set_opacities(p, &[a, b, c, d]);
-        }
+    if z {
+        ee_ge_bmp_set_depths(p, &[a, b, c, d]);
+    } else {
+        ee_ge_bmp_set_opacities(p, &[a, b, c, d]);
     }
 }
 
@@ -575,12 +545,9 @@ pub unsafe fn ee_ge_bmp_set_values(p: *mut EeGeBitmap, z: bool, a: f32, b: f32, 
 /// # Safety
 /// `p` is live; the outputs are valid.
 pub unsafe fn ee_ge_bmp_locations(p: *mut EeGeBitmap, out: *const EeGeBmpQuad) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let points = EeGeBitmap::points(p);
-        for (o, point) in (*out).iter().zip(points) {
-            *(*o as *mut Ge2DPoint) = Ge2DPoint { x: point.x, y: point.y };
-        }
+    let points = EeGeBitmap::points(p);
+    for (o, point) in (*out).iter().zip(points) {
+        *(*o as *mut Ge2DPoint) = Ge2DPoint { x: point.x, y: point.y };
     }
 }
 
@@ -589,12 +556,9 @@ pub unsafe fn ee_ge_bmp_locations(p: *mut EeGeBitmap, out: *const EeGeBmpQuad) {
 /// # Safety
 /// `p` is live; the outputs are valid.
 pub unsafe fn ee_ge_bmp_depths(p: *mut EeGeBitmap, out: *const EeGeBmpQuad) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let points = EeGeBitmap::points(p);
-        for (o, point) in (*out).iter().zip(points) {
-            *(*o as *mut f32) = point.z;
-        }
+    let points = EeGeBitmap::points(p);
+    for (o, point) in (*out).iter().zip(points) {
+        *(*o as *mut f32) = point.z;
     }
 }
 
@@ -603,12 +567,9 @@ pub unsafe fn ee_ge_bmp_depths(p: *mut EeGeBitmap, out: *const EeGeBmpQuad) {
 /// # Safety
 /// `p` is live; the outputs are valid.
 pub unsafe fn ee_ge_bmp_opacities(p: *mut EeGeBitmap, out: *const EeGeBmpQuad) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let vertices = bm(p).vertices;
-        for (i, o) in (*out).iter().enumerate() {
-            *(*o as *mut f32) = EeGeBitmap::float(p, EeGeBmpOp::VertexGetOpacity, vertices, i as isize);
-        }
+    let vertices = bm(p).vertices;
+    for (i, o) in (*out).iter().enumerate() {
+        *(*o as *mut f32) = EeGeBitmap::float(p, EeGeBmpOp::VertexGetOpacity, vertices, i as isize);
     }
 }
 
@@ -617,12 +578,9 @@ pub unsafe fn ee_ge_bmp_opacities(p: *mut EeGeBitmap, out: *const EeGeBmpQuad) {
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_bmp_set_opacities(p: *mut EeGeBitmap, opacities: *const [f32; 4]) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let vertices = bm(p).vertices;
-        for (i, o) in (*opacities).iter().enumerate() {
-            EeGeBitmap::op(p, EeGeBmpOp::VertexSetOpacity, vertices, i as isize, o.to_bits() as isize);
-        }
+    let vertices = bm(p).vertices;
+    for (i, o) in (*opacities).iter().enumerate() {
+        EeGeBitmap::op(p, EeGeBmpOp::VertexSetOpacity, vertices, i as isize, o.to_bits() as isize);
     }
 }
 
@@ -631,11 +589,8 @@ pub unsafe fn ee_ge_bmp_set_opacities(p: *mut EeGeBitmap, opacities: *const [f32
 /// # Safety
 /// `p` is live; the outputs are valid.
 pub unsafe fn ee_ge_bmp_uvs(p: *mut EeGeBitmap, out: *const EeGeBmpQuad) {
-    // SAFETY: the caller's contract
-    unsafe {
-        for (i, o) in (*out).iter().enumerate() {
-            EeGeBitmap::vertex(p, EeGeBmpOp::VertexGetUv, i, *o);
-        }
+    for (i, o) in (*out).iter().enumerate() {
+        EeGeBitmap::vertex(p, EeGeBmpOp::VertexGetUv, i, *o);
     }
 }
 
@@ -644,11 +599,8 @@ pub unsafe fn ee_ge_bmp_uvs(p: *mut EeGeBitmap, out: *const EeGeBmpQuad) {
 /// # Safety
 /// `p` is live; the inputs are valid.
 pub unsafe fn ee_ge_bmp_set_uvs(p: *mut EeGeBitmap, uvs: *const EeGeBmpQuad) {
-    // SAFETY: the caller's contract
-    unsafe {
-        for (i, uv) in (*uvs).iter().enumerate() {
-            EeGeBitmap::vertex(p, EeGeBmpOp::VertexSetUv, i, *uv);
-        }
+    for (i, uv) in (*uvs).iter().enumerate() {
+        EeGeBitmap::vertex(p, EeGeBmpOp::VertexSetUv, i, *uv);
     }
 }
 
@@ -666,11 +618,8 @@ pub unsafe fn ee_ge_bmp_set_depths(p: *mut EeGeBitmap, z: *const [f32; 4]) {
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_bmp_set_location(p: *mut EeGeBitmap, location: *const Ge2DPoint) {
-    // SAFETY: the caller's contract
-    unsafe {
-        bm(p).location = *location;
-        EeGeBitmap::compute_rotation(p);
-    }
+    bm(p).location = *location;
+    EeGeBitmap::compute_rotation(p);
 }
 
 /// `SetRotation`.
@@ -678,11 +627,8 @@ pub unsafe fn ee_ge_bmp_set_location(p: *mut EeGeBitmap, location: *const Ge2DPo
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_bmp_set_rotation(p: *mut EeGeBitmap, rotation: f32) {
-    // SAFETY: the caller's contract
-    unsafe {
-        bm(p).rotation = rotation;
-        EeGeBitmap::compute_rotation(p);
-    }
+    bm(p).rotation = rotation;
+    EeGeBitmap::compute_rotation(p);
 }
 
 /// `SetXYScale` (the header's; `SetScale` passes one twice).

@@ -276,9 +276,7 @@ impl<'t> UnitView<'t> {
 
     #[inline]
     fn unit_ref(&self) -> &'t crate::world::unit::Unit {
-        // SAFETY: `self.object` is a live `Unit` (either in `Units` or a test `Box<Unit>`),
-        // valid for `'t` under `WorldRead`'s contract.
-        unsafe { &*std::ptr::with_exposed_provenance::<crate::world::unit::Unit>(self.object) }
+        Record::<'t, crate::world::unit::Unit>::at(self.object, 0).get()
     }
 
     fn need_unit(&self) {
@@ -466,10 +464,9 @@ impl<'t> UnitView<'t> {
     pub fn command_type(&self) -> u32 {
         match self.command_handle() as usize {
             0 => 0,
-            // SAFETY: a live unit's action is live while it points to it
-            action => unsafe {
-                std::ptr::read(std::ptr::with_exposed_provenance::<u32>(action + layout().action_type as usize))
-            },
+            action => {
+                *Record::<'t, u32>::at(action, std::mem::offset_of!(crate::units::script::Action, kind) as u64).get()
+            }
         }
     }
     /// `mGoalState`'s handle (an `EEUnitGoal*`, 0: none)
@@ -690,11 +687,9 @@ impl<'t> UnitView<'t> {
 /// # Safety
 /// `herd` is a live `EEHerd*`.
 pub unsafe fn herd_id(herd: u64) -> u16 {
-    let f = std::ptr::with_exposed_provenance::<crate::cp::herd::EeHerdFields>(
-        herd as usize + layout().herd_fields as usize,
-    );
-    // SAFETY: the caller's contract
-    unsafe { (*f).mID }
+    let offset = crate::world::layout::get().map_or(crate::cp::herd::HERD_FIELDS, |l| l.herd_fields as usize);
+    let f = std::ptr::with_exposed_provenance::<crate::cp::herd::EeHerdFields>(herd as usize + offset);
+    (*f).mID
 }
 
 /// A goal's `mKind` and `mID` (None for 0).
@@ -745,8 +740,7 @@ impl<'t> ClassView<'t> {
     }
     /// The underlying [`UnitClass`](crate::world::unit_class::UnitClass).
     pub fn unit_class(&self) -> &'t crate::world::unit_class::UnitClass {
-        // SAFETY: a live `UnitClass` while the world read token lives
-        unsafe { &*std::ptr::with_exposed_provenance::<crate::world::unit_class::UnitClass>(self.object) }
+        Record::<'t, crate::world::unit_class::UnitClass>::at(self.object, 0).get()
     }
     /// The class's record (`EeUnitsUnitClassFields`).
     pub fn fields(&self) -> Record<'t, EeUnitsUnitClassFields> {
@@ -840,10 +834,7 @@ impl<'t> StatsView<'t> {
     }
     /// The underlying [`UnitClassUpgrade`](crate::world::unit_class_upgrade::UnitClassUpgrade).
     pub fn upgrade(&self) -> &'t crate::world::unit_class_upgrade::UnitClassUpgrade {
-        // SAFETY: a live `UnitClassUpgrade` while the world read token lives
-        unsafe {
-            &*std::ptr::with_exposed_provenance::<crate::world::unit_class_upgrade::UnitClassUpgrade>(self.object)
-        }
+        Record::<'t, crate::world::unit_class_upgrade::UnitClassUpgrade>::at(self.object, 0).get()
     }
     /// The stats' record (`EeUnitsUnitClassUpgradeFields`).
     pub fn fields(&self) -> Record<'t, EeUnitsUnitClassUpgradeFields> {
@@ -959,8 +950,7 @@ impl<'t> PlayerView<'t> {
     }
     /// Direct shared reference to the underlying [`crate::world::player::Player`].
     pub fn player(&self) -> &'t crate::world::player::Player {
-        // SAFETY: `self.object` is a live `Player` for `'t` (the view's contract)
-        unsafe { &*std::ptr::with_exposed_provenance::<crate::world::player::Player>(self.object) }
+        Record::<'t, crate::world::player::Player>::at(self.object, 0).get()
     }
     /// `RTSPlayer`'s record (`EeUnitsRtsPlayerFields`)
     pub fn rts(&self) -> Record<'t, EeUnitsRtsPlayerFields> {
@@ -1054,8 +1044,14 @@ impl<'t> PlayerView<'t> {
     pub fn list(&self, list: u32) -> &[u64] {
         // a live player's lists (made by its constructor, freed by its destructor) or 0
         let lists = self.player().objects.mLists;
-        // SAFETY: as above; nothing changes them while the world is read
-        unsafe { lists.as_ref() }.and_then(|l| l.lists.get(list as usize)).map_or(&[], Vec::as_slice)
+        if lists.is_null() {
+            return &[];
+        }
+        Record::<'t, crate::units::player_lists::EeUnitsPlayerLists>::at(lists as usize, 0)
+            .get()
+            .lists
+            .get(list as usize)
+            .map_or(&[], Vec::as_slice)
     }
     fn list_at(&self, list: u32, i: usize) -> u64 {
         self.list(list).get(i).copied().unwrap_or(0)
@@ -1121,11 +1117,11 @@ impl<'t> WorldView<'t> {
     }
     /// `RTSWorld`'s record (`EeRtsWorldFields`)
     pub fn rts(&self) -> Record<'t, EeRtsWorldFields> {
-        Record::at(self.object, layout().rts_world_fields)
+        Record::at(self.object, world_offset!(rts_world_fields))
     }
     /// `EEWorld`'s record (`EeWorldFields`)
     pub fn fields(&self) -> Record<'t, EeWorldFields> {
-        Record::at(self.object, layout().world_fields)
+        Record::at(self.object, world_offset!(world_fields))
     }
     /// `mNumPlayers`
     pub fn num_players(&self) -> u64 {
@@ -1164,7 +1160,7 @@ impl<'t> WorldView<'t> {
     }
     /// `&mGameOptions` (an `EEGameOptions*`)
     pub fn game_options_handle(&self) -> u64 {
-        (self.object + layout().world_game_options as usize) as u64
+        (self.object + world_offset!(world_game_options) as usize) as u64
     }
     /// `mGameOptions`' plain members (`EeAppOptionsFields`, at the `EEGameOptions` head's offset: heads.rs)
     pub fn game_options(&self) -> Record<'t, EeAppOptionsFields> {
@@ -1176,7 +1172,7 @@ impl<'t> WorldView<'t> {
     /// `mLobbyOptions`' plain members (`gGameOptions`, the lobby's: as [`WorldView::game_options`])
     pub fn lobby_options(&self) -> Record<'t, EeAppOptionsFields> {
         Record::at(
-            self.object + layout().world_lobby_options as usize,
+            self.object + world_offset!(world_lobby_options) as usize,
             core::mem::offset_of!(crate::world::heads::GameOptionsHead, fields) as u64,
         )
     }
@@ -1222,8 +1218,7 @@ impl<'t> WorldView<'t> {
         if at == 0 {
             return None;
         }
-        // SAFETY: the registered address of the `gPhysics` pointer variable
-        let physics = unsafe { std::ptr::read(std::ptr::with_exposed_provenance::<usize>(at)) };
+        let physics = *Record::<'t, usize>::at(at, 0).get();
         (physics != 0).then(|| Record::at(physics, layout().physics_saved))
     }
     /// `gPhysics->mGameTime` (0 before the physics exists)
@@ -1237,7 +1232,11 @@ impl<'t> WorldView<'t> {
     /// The world (`&gWorld`, registered with the layout).
     pub fn global(token: &'t WorldRead) -> Option<Self> {
         let _ = token;
-        let handle = layout().world_address;
+        #[cfg(test)]
+        if let Some(o) = TEST_WORLD_OFFSETS.with(|t| t.get()) {
+            return (o.world_address != 0).then_some(WorldView { object: o.world_address as usize, _t: PhantomData });
+        }
+        let handle = crate::world::layout::get()?.world_address;
         (handle != 0).then_some(WorldView { object: handle as usize, _t: PhantomData })
     }
     /// `mMap`
@@ -1275,6 +1274,49 @@ pub fn set_test_options(options: Option<EeAppOptionsFields>) {
     TEST_OPTIONS.with(|t| t.set(options));
 }
 
+/// Test-only overrides for `WorldView` offsets so unit tests need not register `EeWorldLayout`.
+#[cfg(test)]
+#[derive(Clone, Copy, Default)]
+pub(crate) struct TestWorldOffsets {
+    pub(crate) rts_world_fields: u64,
+    pub(crate) world_fields: u64,
+    pub(crate) world_game_options: u64,
+    pub(crate) world_lobby_options: u64,
+    pub(crate) world_address: u64,
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_WORLD_OFFSETS: std::cell::Cell<Option<TestWorldOffsets>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) struct TestWorldOffsetsGuard(Option<TestWorldOffsets>);
+
+#[cfg(test)]
+impl Drop for TestWorldOffsetsGuard {
+    fn drop(&mut self) {
+        TEST_WORLD_OFFSETS.with(|t| t.set(self.0));
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn with_test_world_offsets(offsets: TestWorldOffsets) -> TestWorldOffsetsGuard {
+    let prev = TEST_WORLD_OFFSETS.with(|t| t.replace(Some(offsets)));
+    TestWorldOffsetsGuard(prev)
+}
+
+macro_rules! world_offset {
+    ($field:ident) => {{
+        #[cfg(test)]
+        let from_test = TEST_WORLD_OFFSETS.with(|t| t.get().map(|o| o.$field));
+        #[cfg(not(test))]
+        let from_test: Option<u64> = None;
+        from_test.unwrap_or_else(|| layout().$field)
+    }};
+}
+use world_offset;
+
 // ============================================================================
 // WP-C: Map, tiles and areas (`MapView`, `TileView`)
 // ============================================================================
@@ -1287,9 +1329,7 @@ pub struct MapView<'t> {
 
 impl<'t> MapView<'t> {
     fn at(object: usize) -> Option<Self> {
-        // SAFETY: `object` is 0 or a live `Map` owned by `World` while the read token lives.
-        (object != 0)
-            .then(|| MapView { map: unsafe { &*std::ptr::with_exposed_provenance::<crate::world::map::Map>(object) } })
+        (object != 0).then(|| MapView { map: Record::<'t, crate::world::map::Map>::at(object, 0).get() })
     }
     /// The view of a borrowed [`Map`](crate::world::map::Map).
     pub fn from_map(map: &'t crate::world::map::Map) -> Self {
@@ -1348,10 +1388,7 @@ pub struct TileView<'t> {
 
 impl<'t> TileView<'t> {
     fn at(object: usize) -> Option<Self> {
-        // SAFETY: `object` is 0 or a live `Tile` while the owning `WorldRead` token lives.
-        (object != 0).then(|| TileView {
-            tile: unsafe { &*std::ptr::with_exposed_provenance::<crate::world::map::Tile>(object) },
-        })
+        (object != 0).then(|| TileView { tile: Record::<'t, crate::world::map::Tile>::at(object, 0).get() })
     }
     /// The view of a borrowed [`Tile`](crate::world::map::Tile).
     pub fn from_tile(tile: &'t crate::world::map::Tile) -> Self {

@@ -32,8 +32,7 @@ pub fn propose(v: &mut EeAppVoting, edict: u16, arg: i32) -> i32 {
 /// # Safety
 /// `v` is the world's live vote.
 pub unsafe fn ee_app_voting_propose(v: *mut EeAppVoting, edict: u16, arg: i32) -> i32 {
-    // SAFETY: the caller's contract
-    propose(unsafe { &mut *v }, edict, arg)
+    propose(&mut *v, edict, arg)
 }
 
 #[cfg(test)]

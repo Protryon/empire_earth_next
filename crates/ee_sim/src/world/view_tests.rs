@@ -3,12 +3,14 @@
 use std::mem::offset_of;
 
 use super::check::{digest, EeWorldViewDigest};
-use super::layout::{self, with_test_layout, EeWorldLayout};
 use super::player_fields::EePlayerHead;
 use super::unit::Unit;
 use super::unit_class::UnitClass;
 use super::unit_class_upgrade::UnitClassUpgrade;
-use super::view::{read_depth, ClassView, GroupView, MapView, PlayerView, TileView, UnitView, WorldRead, WorldView};
+use super::view::{
+    read_depth, with_test_world_offsets, ClassView, GroupView, MapView, PlayerView, TestWorldOffsets, TileView,
+    UnitView, WorldRead, WorldView,
+};
 use crate::records::{EeRtsWorldFields, EeWorldFields};
 
 pub(crate) type FakeClass = UnitClass;
@@ -35,22 +37,16 @@ pub(crate) struct FakeWorld {
     pub(crate) options: [u8; 16],
 }
 
-pub(crate) fn fake_layout() -> EeWorldLayout {
-    let mut l = EeWorldLayout {
-        size: std::mem::size_of::<EeWorldLayout>() as u64,
-        unit_class_fields: offset_of!(UnitClass, fields) as u64,
-        build_entry_stride: 2 * std::mem::size_of::<i32>() as u64,
-        build_entry_technology: 0,
-        action_type: 0,
+pub(crate) use super::layout::fake_layout;
+
+pub(crate) fn fake_world_offsets(world_address: u64) -> TestWorldOffsets {
+    TestWorldOffsets {
         rts_world_fields: offset_of!(FakeWorld, rts) as u64,
         world_fields: offset_of!(FakeWorld, fields) as u64,
         world_game_options: offset_of!(FakeWorld, options) as u64,
         world_lobby_options: 0,
-        world_address: 0,
-        ..Default::default()
-    };
-    layout::derive_record_members(&mut l);
-    l
+        world_address,
+    }
 }
 
 pub(crate) fn addr<T>(v: &T) -> usize {
@@ -221,16 +217,6 @@ pub(crate) fn fixture() -> Fixture {
 }
 
 #[test]
-fn a_layout_of_another_size_is_refused() {
-    let l = EeWorldLayout { size: 8, ..Default::default() };
-    assert!(!layout::set(l));
-    // the registered layout is the C++'s only: none in the unit tests
-    assert_eq!(layout::get(), None);
-    let _guard = with_test_layout(fake_layout());
-    assert_eq!(layout::get(), Some(&fake_layout()));
-}
-
-#[test]
 fn tokens_are_counted_per_thread_in_debug_builds() {
     let before = read_depth();
     // SAFETY: nothing is read
@@ -249,7 +235,6 @@ fn tokens_are_counted_per_thread_in_debug_builds() {
 
 #[test]
 fn a_unit_view_reads_its_records_and_pointer_members() {
-    let _guard = with_test_layout(fake_layout());
     let f = fixture();
     // SAFETY: the fixture lives
     let t = unsafe { WorldRead::begin() };
@@ -321,7 +306,7 @@ fn debug_builds_refuse_a_complex_member_of_an_eeunit() {
 
 #[test]
 fn players_world_map_and_tiles() {
-    let _guard = with_test_layout(fake_layout());
+    let _guard = with_test_world_offsets(fake_world_offsets(0));
     let f = fixture();
     // SAFETY: the fixture lives
     let t = unsafe { WorldRead::begin() };
@@ -381,7 +366,7 @@ fn fold(words: &[u32]) -> u64 {
 
 #[test]
 fn the_check_digests_the_cpp_list_in_its_order() {
-    let _guard = with_test_layout(fake_layout());
+    let _guard = with_test_world_offsets(fake_world_offsets(0));
     // an empty world: the counts, the 17 empty slots, no map
     let w0 = Box::<FakeWorld>::default();
     // SAFETY: a live fake world
@@ -427,7 +412,6 @@ fn the_check_digests_the_cpp_list_in_its_order() {
 
 #[test]
 fn a_unit_by_id_is_the_stores_object() {
-    let _guard = with_test_layout(fake_layout());
     let f = fixture();
     let id = 0x7e00_0001;
     let object = addr(&*f.soldier) as u64;
@@ -504,9 +488,7 @@ fn the_world_by_address_the_class_table_and_the_lane_s_members() {
     w.rts.mPlayers[1] = addr(&*p) as *mut _;
     let classes = [UnitClass::new(), UnitClass::new()];
     let table: Vec<usize> = vec![addr(&*classes[0]), 0, addr(&*classes[1])];
-    let mut l = fake_layout();
-    l.world_address = addr(&*w) as u64;
-    let _guard = with_test_layout(l);
+    let _guard = with_test_world_offsets(fake_world_offsets(addr(&*w) as u64));
     let _classes_guard = crate::world::unit_class::with_test_class_handles(&table);
     // SAFETY: the fakes live
     let t = unsafe { WorldRead::begin() };
@@ -535,8 +517,6 @@ fn group_and_stats_links() {
     let class = UnitClass::new();
     let mut s = UnitClassUpgrade::new(addr(&*class) as *mut _);
     s.links.mButton = fake(0x7700);
-    let l = fake_layout();
-    let _guard = with_test_layout(l);
     // SAFETY: the fakes live
     let t = unsafe { WorldRead::begin() };
     let player = unsafe { PlayerView::of(&t, addr(&*p) as u64) }.unwrap();

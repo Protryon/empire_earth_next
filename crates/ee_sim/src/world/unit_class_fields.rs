@@ -262,8 +262,53 @@ pub struct EeUnitsUnitClassLinks {
 
 impl Default for EeUnitsUnitClassLinks {
     fn default() -> Self {
-        // SAFETY: every field is a raw pointer: all zero is each one's default
-        unsafe { std::mem::zeroed() }
+        Self {
+            mAIScript: std::ptr::null_mut(),
+            mAttachedEffect: std::ptr::null_mut(),
+            mDeathEffect: std::ptr::null_mut(),
+            mDamageEffect: std::ptr::null_mut(),
+            mHealEffect: std::ptr::null_mut(),
+            mFireTrailEffect: std::ptr::null_mut(),
+            mTrailEffect: std::ptr::null_mut(),
+            mMuzzleFlashEffect: std::ptr::null_mut(),
+            mRippleEffect: std::ptr::null_mut(),
+            mSplashEffect: std::ptr::null_mut(),
+            mImpactSparksEffect: std::ptr::null_mut(),
+            mImpactBloodEffect: std::ptr::null_mut(),
+            mEffect090: std::ptr::null_mut(),
+            mCreationEffect: std::ptr::null_mut(),
+            mEffect098: std::ptr::null_mut(),
+            mEffect09C: std::ptr::null_mut(),
+            mEffect0A0: std::ptr::null_mut(),
+            mEffect0A4: std::ptr::null_mut(),
+            mEffect0A8: std::ptr::null_mut(),
+            mSpecialAttackEffect: std::ptr::null_mut(),
+            mEffect0B0: std::ptr::null_mut(),
+            mShotEffect: std::ptr::null_mut(),
+            mLeprosyEffect: std::ptr::null_mut(),
+            mPlagueEffect: std::ptr::null_mut(),
+            mPulseCannonEffect: std::ptr::null_mut(),
+            mMoraleEffect: std::ptr::null_mut(),
+            mBattleCryEffect: std::ptr::null_mut(),
+            mShellHoleEffect: std::ptr::null_mut(),
+            mEffect0D0: std::ptr::null_mut(),
+            mBloodStainEffect: std::ptr::null_mut(),
+            mModel: std::ptr::null_mut(),
+            mButton: std::ptr::null_mut(),
+            mCreationSound: std::ptr::null_mut(),
+            mAcknowledgeSounds: [std::ptr::null_mut(); 2],
+            mSelectionSounds: [std::ptr::null_mut(); 2],
+            mDeathSound: std::ptr::null_mut(),
+            mProjectileClass: std::ptr::null_mut(),
+            mScaffoldingClass: std::ptr::null_mut(),
+            mDeathClass: std::ptr::null_mut(),
+            mDeathSpawnClass: std::ptr::null_mut(),
+            mRemainsClass: std::ptr::null_mut(),
+            mPackedClass: std::ptr::null_mut(),
+            mPhysicsModel: std::ptr::null_mut(),
+            mImprovements: std::ptr::null_mut(),
+            mBehavior: std::ptr::null_mut(),
+        }
     }
 }
 
@@ -298,18 +343,74 @@ impl EeUnitsUnitClassLinks {
             10 => 0,
             _ => i,
         };
-        assert!(member < EE_UNIT_CLASS_EFFECTS, "a class has 29 effects");
-        // SAFETY: the 29 effect pointers are contiguous from mAttachedEffect (verified by links_tests below)
-        unsafe { &mut *(&raw mut self.mAttachedEffect).add(member) }
+        match member {
+            0 => &mut self.mAttachedEffect,
+            1 => &mut self.mDeathEffect,
+            2 => &mut self.mDamageEffect,
+            3 => &mut self.mHealEffect,
+            4 => &mut self.mFireTrailEffect,
+            5 => &mut self.mTrailEffect,
+            6 => &mut self.mMuzzleFlashEffect,
+            7 => &mut self.mRippleEffect,
+            8 => &mut self.mSplashEffect,
+            9 => &mut self.mImpactSparksEffect,
+            10 => &mut self.mImpactBloodEffect,
+            11 => &mut self.mEffect090,
+            12 => &mut self.mCreationEffect,
+            13 => &mut self.mEffect098,
+            14 => &mut self.mEffect09C,
+            15 => &mut self.mEffect0A0,
+            16 => &mut self.mEffect0A4,
+            17 => &mut self.mEffect0A8,
+            18 => &mut self.mSpecialAttackEffect,
+            19 => &mut self.mEffect0B0,
+            20 => &mut self.mShotEffect,
+            21 => &mut self.mLeprosyEffect,
+            22 => &mut self.mPlagueEffect,
+            23 => &mut self.mPulseCannonEffect,
+            24 => &mut self.mMoraleEffect,
+            25 => &mut self.mBattleCryEffect,
+            26 => &mut self.mShellHoleEffect,
+            27 => &mut self.mEffect0D0,
+            28 => &mut self.mBloodStainEffect,
+            _ => panic!("a class has 29 effects"),
+        }
     }
 
     /// Effect pointer at raw member index `i` from `mAttachedEffect` (`GetEffects()[i]`, `i < 29`).
     pub fn effect_member(&self, i: usize) -> *mut EeCxxGraphicEffect {
-        if i >= EE_UNIT_CLASS_EFFECTS {
-            return std::ptr::null_mut();
+        match i {
+            0 => self.mAttachedEffect,
+            1 => self.mDeathEffect,
+            2 => self.mDamageEffect,
+            3 => self.mHealEffect,
+            4 => self.mFireTrailEffect,
+            5 => self.mTrailEffect,
+            6 => self.mMuzzleFlashEffect,
+            7 => self.mRippleEffect,
+            8 => self.mSplashEffect,
+            9 => self.mImpactSparksEffect,
+            10 => self.mImpactBloodEffect,
+            11 => self.mEffect090,
+            12 => self.mCreationEffect,
+            13 => self.mEffect098,
+            14 => self.mEffect09C,
+            15 => self.mEffect0A0,
+            16 => self.mEffect0A4,
+            17 => self.mEffect0A8,
+            18 => self.mSpecialAttackEffect,
+            19 => self.mEffect0B0,
+            20 => self.mShotEffect,
+            21 => self.mLeprosyEffect,
+            22 => self.mPlagueEffect,
+            23 => self.mPulseCannonEffect,
+            24 => self.mMoraleEffect,
+            25 => self.mBattleCryEffect,
+            26 => self.mShellHoleEffect,
+            27 => self.mEffect0D0,
+            28 => self.mBloodStainEffect,
+            _ => std::ptr::null_mut(),
         }
-        // SAFETY: the 29 effect pointers are contiguous from mAttachedEffect (verified by links_tests below)
-        unsafe { *(&raw const self.mAttachedEffect).add(i) }
     }
 
     /// Related class `k`: projectile, scaffolding, death, death spawn, packed, remains.

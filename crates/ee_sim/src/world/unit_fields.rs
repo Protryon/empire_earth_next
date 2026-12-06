@@ -412,8 +412,7 @@ pub struct EeUnitsIgnoredArray {
 /// # Safety
 /// `field` must point to a readable byte.
 pub(crate) unsafe fn bool_byte(field: *const bool) -> u8 {
-    // SAFETY: the caller's contract; a byte read never makes an invalid value
-    u8::from(unsafe { std::ptr::read_volatile(field.cast::<u8>()) } != 0)
+    u8::from(std::ptr::read_volatile(field.cast::<u8>()) != 0)
 }
 
 impl Default for EeUnitsUnitFields {
@@ -525,22 +524,8 @@ mod tests {
     }
 
     #[test]
-    fn the_pointer_members_default_to_null_and_their_layout_offsets_come_from_the_records() {
+    fn the_pointer_members_default_to_null() {
         let (u, c) = (EeUnitsUnitFields::default(), EeUnitsComplexUnitFields::default());
         assert!(u.mUnitClass.is_null() && u.mStats.is_null() && c.mOwner.is_null() && c.mSound.is_null());
-        let mut l = crate::world::layout::EeWorldLayout::default();
-        crate::world::layout::derive_record_members(&mut l);
-        let (u, c) = (
-            std::mem::offset_of!(crate::world::unit::Unit, unit) as u64,
-            std::mem::offset_of!(crate::world::unit::Unit, complex) as u64,
-        );
-        assert_eq!(l.unit_stats, u + std::mem::offset_of!(EeUnitsUnitFields, mStats) as u64);
-        assert_eq!(l.unit_class, u + std::mem::offset_of!(EeUnitsUnitFields, mUnitClass) as u64);
-        assert_eq!(l.complex_owner, c + std::mem::offset_of!(EeUnitsComplexUnitFields, mOwner) as u64);
-        assert_eq!(l.complex_herd, c + std::mem::offset_of!(EeUnitsComplexUnitFields, mHerd) as u64);
-        // an offset the layout names itself is kept (a test's made-up objects)
-        let mut k = crate::world::layout::EeWorldLayout { complex_owner: 8, ..Default::default() };
-        crate::world::layout::derive_record_members(&mut k);
-        assert_eq!(k.complex_owner, 8);
     }
 }

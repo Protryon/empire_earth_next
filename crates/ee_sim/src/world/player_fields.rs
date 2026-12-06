@@ -30,12 +30,9 @@ pub use crate::units::player_objects::{objects_of, EePlayerHead};
 /// # Safety
 /// `p` and `q` are live players.
 pub unsafe fn allied_with(p: u64, q: u64) -> bool {
-    // SAFETY: the caller's contract
-    unsafe {
-        p == q
-            || (*saved_of(p)).mEnemies[(*rts_of(q)).mPlayerID as usize] == 0
-                && (*saved_of(q)).mEnemies[(*rts_of(p)).mPlayerID as usize] == 0
-    }
+    p == q
+        || (*saved_of(p)).mEnemies[(*rts_of(q)).mPlayerID as usize] == 0
+            && (*saved_of(q)).mEnemies[(*rts_of(p)).mPlayerID as usize] == 0
 }
 
 /// `RTSPlayer`'s plain members, in the class's order.

@@ -80,8 +80,7 @@ unsafe fn upgrades_at<'a>(data: *const EeTechCivUpgrade, size: usize) -> &'a [Ee
     if size == 0 {
         &[]
     } else {
-        // SAFETY: the caller's contract
-        unsafe { std::slice::from_raw_parts(data, size) }
+        std::slice::from_raw_parts(data, size)
     }
 }
 
@@ -98,11 +97,9 @@ pub unsafe fn ee_tech_civ_can_afford(
     allow_custom: bool,
     out_cost: *mut u32,
 ) -> bool {
-    // SAFETY: the caller's contract
-    let cost = cost_now(unsafe { upgrades_at(list, count) }, upgrade);
+    let cost = cost_now(upgrades_at(list, count), upgrade);
     if !out_cost.is_null() {
-        // SAFETY: the caller's contract
-        unsafe { *out_cost = cost };
+        *out_cost = cost;
     }
     cost <= available || !allow_custom
 }
@@ -124,8 +121,7 @@ pub unsafe fn ee_tech_civ_can_afford_all(
     available: u32,
     allow_custom: bool,
 ) -> bool {
-    // SAFETY: the caller's contract
-    let (p, u) = unsafe { (upgrades_at(purchased, purchased_count), upgrades_at(upgrades, count)) };
+    let (p, u) = (upgrades_at(purchased, purchased_count), upgrades_at(upgrades, count));
     can_afford_all(p, u, available, allow_custom, cost_now)
 }
 

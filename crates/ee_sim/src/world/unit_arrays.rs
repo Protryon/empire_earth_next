@@ -140,8 +140,7 @@ pub fn free(f: &mut EeUnitsComplexUnitFields) {
 /// # Safety
 /// `unit` is a live `EEComplexUnit` (as `RTSUnit*`).
 pub unsafe fn ee_units_cu_arrays_free(unit: *mut std::ffi::c_void) {
-    // SAFETY: the caller's contract; `unit` is a live arena `Unit`
-    free(unsafe { &mut (*unit.cast::<super::unit::Unit>()).complex });
+    free(&mut (*unit.cast::<super::unit::Unit>()).complex);
 }
 
 /// A unit's turret angles (`mTurretAngles`; units round 22: were the C++'s `new float[n]` and `delete[]`): `n`
@@ -163,12 +162,9 @@ pub unsafe fn turret_angles_free(angles: *mut f32) {
     if angles.is_null() {
         return;
     }
-    // SAFETY: the caller's contract: the header word precedes the data
-    unsafe {
-        let base = angles.cast::<u64>().sub(1);
-        let words = 1 + (*base as usize).div_ceil(2);
-        drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(base, words)));
-    }
+    let base = angles.cast::<u64>().sub(1);
+    let words = 1 + (*base as usize).div_ceil(2);
+    drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(base, words)));
 }
 
 #[cfg(test)]
@@ -177,16 +173,16 @@ mod tests {
 
     #[test]
     fn turret_angles_are_zeroed_and_freed() {
-        for n in [0usize, 1, 2, 5] {
-            let a = turret_angles_new(n);
-            assert!(!a.is_null());
-            // SAFETY: n floats
-            assert!((0..n).all(|i| unsafe { *a.add(i) } == 0.0));
-            // SAFETY: the angles just made
-            unsafe { turret_angles_free(a) };
+        // SAFETY: each allocation holds `n` zeroed floats and is freed once; null is a no-op
+        unsafe {
+            for n in [0usize, 1, 2, 5] {
+                let a = turret_angles_new(n);
+                assert!(!a.is_null());
+                assert!((0..n).all(|i| *a.add(i) == 0.0));
+                turret_angles_free(a);
+            }
+            turret_angles_free(std::ptr::null_mut());
         }
-        // SAFETY: null is nothing
-        unsafe { turret_angles_free(std::ptr::null_mut()) };
     }
 
     #[test]

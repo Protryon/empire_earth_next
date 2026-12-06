@@ -61,8 +61,7 @@ pub fn effect_media(kind: i32, area_effect: bool) -> Option<i32> {
 
 /// `EETechTreeNode::LoadMedia(player)` (`load`) or `UnloadMedia(player)`.
 pub fn node_media<H: TechHost + ?Sized>(h: &mut H, n: EeTechNodeRef, player: *mut c_void, load: bool) {
-    // SAFETY: a node of a loaded tree has its data; copied out
-    let d = unsafe { *n.data };
+    let d = crate::tech::nodes::data(n);
     if d.mMakesUnit {
         media(h, player, EE_TECH_MEDIA_CLASS, d.mUnitClass as i32, load);
         media(h, player, EE_TECH_MEDIA_CLASS_BUTTONS, d.mUnitClass as i32, load);
@@ -92,8 +91,7 @@ pub fn epoch_media_of_kind<H: TechHost + ?Sized>(
     player: *mut c_void,
 ) {
     for n in h.epoch_nodes(e) {
-        // SAFETY: as node_media
-        if unsafe { (*n.data).mKind } as i32 == kind {
+        if crate::tech::nodes::data(n).mKind as i32 == kind {
             node_media(h, n, player, load);
         }
     }

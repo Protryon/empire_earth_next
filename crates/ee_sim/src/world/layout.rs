@@ -277,3 +277,57 @@ impl Drop for TestLayout {
         TEST_LAYOUT.with(|t| t.set(None));
     }
 }
+
+/// TEST ONLY: layout for `view_tests::FakeWorld`, kept here while other test modules still call `with_test_layout`.
+#[cfg(test)]
+pub(crate) fn fake_layout() -> EeWorldLayout {
+    use crate::world::unit_class::UnitClass;
+    use crate::world::view_tests::FakeWorld;
+    use std::mem::offset_of;
+    let mut l = EeWorldLayout {
+        size: std::mem::size_of::<EeWorldLayout>() as u64,
+        unit_class_fields: offset_of!(UnitClass, fields) as u64,
+        build_entry_stride: 2 * std::mem::size_of::<i32>() as u64,
+        build_entry_technology: 0,
+        action_type: 0,
+        rts_world_fields: offset_of!(FakeWorld, rts) as u64,
+        world_fields: offset_of!(FakeWorld, fields) as u64,
+        world_game_options: offset_of!(FakeWorld, options) as u64,
+        world_lobby_options: 0,
+        world_address: 0,
+        ..Default::default()
+    };
+    derive_record_members(&mut l);
+    l
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::unit::Unit;
+    use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
+
+    #[test]
+    fn a_layout_of_another_size_is_refused() {
+        let l = EeWorldLayout { size: 8, ..Default::default() };
+        assert!(!set(l));
+        assert_eq!(get(), None);
+        let valid = EeWorldLayout { size: std::mem::size_of::<EeWorldLayout>() as u64, ..Default::default() };
+        let _guard = with_test_layout(valid);
+        assert_eq!(get(), Some(&valid));
+    }
+
+    #[test]
+    fn derive_record_members_uses_unit_offsets_and_preserves_overrides() {
+        let mut l = EeWorldLayout::default();
+        derive_record_members(&mut l);
+        let (u, c) = (std::mem::offset_of!(Unit, unit) as u64, std::mem::offset_of!(Unit, complex) as u64);
+        assert_eq!(l.unit_stats, u + std::mem::offset_of!(EeUnitsUnitFields, mStats) as u64);
+        assert_eq!(l.unit_class, u + std::mem::offset_of!(EeUnitsUnitFields, mUnitClass) as u64);
+        assert_eq!(l.complex_owner, c + std::mem::offset_of!(EeUnitsComplexUnitFields, mOwner) as u64);
+        assert_eq!(l.complex_herd, c + std::mem::offset_of!(EeUnitsComplexUnitFields, mHerd) as u64);
+        let mut k = EeWorldLayout { complex_owner: 8, ..Default::default() };
+        derive_record_members(&mut k);
+        assert_eq!(k.complex_owner, 8);
+    }
+}

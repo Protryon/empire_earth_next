@@ -133,8 +133,7 @@ pub const HEADS: &[&[RecordBase]] = &[ServerHead::BASES];
 /// # Safety
 /// `bases` points to `count` records with NUL-terminated names.
 pub unsafe fn ee_world_record_bases_check(bases: *const EeRecordBase, count: usize) -> bool {
-    // SAFETY: the caller's contract
-    let cpp = unsafe { record_head::from_ffi(bases, count) };
+    let cpp = record_head::from_ffi(bases, count);
     match record_head::check(&cpp, HEADS) {
         Ok(()) => true,
         Err(e) => {

@@ -6,7 +6,6 @@ use crate::app::cheats::EeAppCheats;
 /// `p` came from `Box::into_raw` (or is null) and is not used again.
 pub unsafe fn ee_app_cheats_free(p: *mut EeAppCheats) {
     if !p.is_null() {
-        // SAFETY: the function's contract
-        drop(unsafe { Box::from_raw(p) });
+        drop(Box::from_raw(p));
     }
 }
