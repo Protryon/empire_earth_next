@@ -46375,3 +46375,7 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 - **`Option<Arc<T>>` in `#[repr(C)]` shell structs**: niche-optimized to pointer size/alignment, so it replaces `*mut T` cleanly inside C++-mirrored shell structs (`RustControlObj<T>`, `RustShellObj<T>`, forms, manager) as long as they are never `mem::zeroed()` (always initialize with `None` or `ptr::write`).
 - **Registry split (`refs` vs `by_cpp`)**: audit all `!direct::find(kind, p).is_null()` type checks and switch them to `direct::is(kind, p)` (`sim_editor.py --civbuilder` caught 4 sites).
 - **UI teardown ordering**: `release()` must run before `direct::forget_cpp(...)` because host ops invoked during teardown still look up the control/form/manager in `direct::`.
+
+### Phase 3 WP-A (2026-12-05)
+- **Unit class lifetime across games**: unit classes are created once at process startup (`CreateUnitClasses`) and survive across games until shutdown (`ReleaseUnitClasses`), so `World::clear()` between games must NOT clear `unit_classes` (use `World::clear_unit_classes()`).
+- **`screens/` prefix offsets into `UnitClass` / `UnitClassUpgrade`**: `screens/ui_make.rs` and `screens/ui15a_direct.rs` still offset into `UnitClass` (`UnitClassHead`, `ai_script_name`, `name`, `research_begin/end`) and `UnitClassUpgrade` (`RustUnitClassUpgradeTail`); pinning those transitional prefix offsets with `const` `offset_of!` assertions keeps compatibility until `screens/` migrates to `&World`.

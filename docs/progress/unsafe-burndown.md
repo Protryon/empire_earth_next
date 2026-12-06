@@ -158,3 +158,11 @@ What is left:
 - Removed all 15 `HandleTable`s in `crates/ee_ui/src/` and deleted `ee_ui/src/handles.rs` (all 15 whole-object families now live in `ee_ui::direct::refs` as typed `Arc<T>` refs and `Option<Arc<T>>` slots in `RustControlObj<T>` / `RustShellObj<T>`).
 - Census (`776ea25d4` -> `cdedd44b1`, `--ratchet 776ea25d4` PASS): `ee_ui` `unsafe_total` 731 -> 719 (`extern_c_fn` 93 -> 47, `raw_ptr_fns` 326 -> 284, `ptr_casts` 385 -> 324); `ee_game` `unsafe_total` 6420 -> 6381 (`raw_ptr_fns` 1854 -> 1826, `ptr_casts` 5155 -> 5046).
 - Checks: rust gate PASS, `build.py --sim` & `--test-profile windowed-software` 0/0, release cargo build PASS, `sim_editor.py` PASS (14448 lines), `sim_editor.py --civbuilder` PASS (4062 lines), `gates.sh` GATES PASS.
+
+## Phase 3 WP-A: Unit classes and stats (p3-wpa, 2026-12-05)
+
+- Base: rust d10177736; tip: be1be9d81 (merged 724ee46ee).
+- Moved `UnitClass` (`gUnitClassTable` deleted from `global_objects.rs`, `OBJECTS` 38 -> 37) and `UnitClassUpgrade` into `ee_sim::World` (`world/unit_class.rs`, `world/unit_class_upgrade.rs`, `world/state.rs`).
+- Dropped unit-class reference counting; retired `EeUnitClassObj`, `EeUnitClassUpgradeObj`, `EeUReferenceCounter`, `UnitClassHead::BASES`, and `EeWorldLayout::unit_class_table`; replaced `stats.rs` volatile reads with safe `stats_from_fields` and migrated `ee_render` `ClassView`/`StatsView` `world_field!` callers.
+- Census (`d10177736` -> `be1be9d81`, `--ratchet d10177736` PASS): `ee_sim` `unsafe_total` 5798 -> 5777 (`repr_c` 606 -> 602, `raw_ptr_fns` 1410 -> 1404); `ee_game` `unsafe_total` 6420 -> 6411 (`repr_c` 338 -> 334, `ptr_casts` 5155 -> 5148).
+- Checks: rust gate PASS, `build.py --sim` & `--test-profile windowed-software` 0/0, release cargo build PASS, oracle seeds 2-7 identical, `gates.sh` GATES PASS.
