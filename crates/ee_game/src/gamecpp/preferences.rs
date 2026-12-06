@@ -115,7 +115,7 @@ impl Strings for Members<'_> {
 /// `&EEGamePreferences::sDefaultSettings` (global_objects.rs).
 #[cfg(not(test))]
 pub(crate) fn default_settings_object() -> P {
-    core::ptr::addr_of_mut!(super::global_objects::sDefaultSettings) as P
+    super::global_objects::default_settings()
 }
 
 /// The tests have no C++ objects: a call is a bug of the test.

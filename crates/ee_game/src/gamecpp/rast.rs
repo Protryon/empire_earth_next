@@ -449,14 +449,14 @@ pub(crate) fn game_viewport() -> *mut GeViewport {
 
 /// `&gU4E8F08`: the frame's copy of the game's viewport (the units', the picker's and the command units').
 pub(crate) fn frame_viewport() -> *mut GeViewport {
-    static mut FRAME_VIEWPORT: std::mem::MaybeUninit<GeViewport> = std::mem::MaybeUninit::uninit();
-    static INIT: std::sync::Once = std::sync::Once::new();
-    let ptr = std::ptr::addr_of_mut!(FRAME_VIEWPORT).cast::<GeViewport>();
-    INIT.call_once(|| {
+    static FRAME_VIEWPORT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let addr = *FRAME_VIEWPORT.get_or_init(|| {
+        let ptr = Box::into_raw(Box::new(std::mem::MaybeUninit::<GeViewport>::uninit())).cast::<GeViewport>();
         // SAFETY: one-time initialization before any caller reads FRAME_VIEWPORT.
         unsafe { ee_render::geval::viewport_ffi::ee_ge_viewport_default(ptr) };
+        ptr as usize
     });
-    ptr
+    std::ptr::with_exposed_provenance_mut(addr)
 }
 
 /// `viewport.GetViewRectangle()`.
