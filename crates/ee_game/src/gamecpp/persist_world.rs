@@ -23,7 +23,7 @@ use ee_sim::astar::cm_file::ee_astar_cm_load_regions;
 use ee_sim::astar::cm_io;
 use ee_sim::astar::pm::{load_part, save_part, SavedPart};
 use ee_sim::combat::regions::{ee_combat_regions_order, ee_combat_regions_restore, EeCombatUnitRegions};
-use ee_sim::cp::player_game::ee_cp_pl_state_block;
+use ee_sim::cp::player_game::{apply_loaded_zones, cp_state_block, LoadedCpBlock};
 use ee_sim::save_versions::*;
 use ee_sim::units::group_host::{ee_units_groups_load_active, ee_units_groups_save_active};
 use ee_sim::units::player_save::EeUnitsPlayerSaveIo;
@@ -416,9 +416,26 @@ fn rust_part(file: *mut c_void, load: bool, which: i64) -> Option<i64> {
     };
     let state = |what: u32| {
         // SAFETY: the saved game's file and its primitives
-        let r = unsafe { ee_cp_pl_state_block(file as u64, what + load as u32, file_primitive) } as i64;
+        let (r, loaded) = crate::sim_world::with_world_mut(|world| unsafe {
+            cp_state_block(world, file as u64, what + load as u32, file_primitive)
+        });
+        if let Some(block) = loaded {
+            match block {
+                LoadedCpBlock::Timers => {
+                    ee_sim::world::game_hooks::after_load(Box::new(|| {
+                        crate::sim_world::with_world_mut(|w| w.cp_timers.apply_loaded_timers());
+                    }));
+                }
+                LoadedCpBlock::Claims(zones) => {
+                    ee_sim::world::game_hooks::after_load(Box::new(move || {
+                        crate::sim_world::with_world_mut(|w| w.cp_timers.apply_loaded_claims());
+                        apply_loaded_zones(zones);
+                    }));
+                }
+            }
+        }
         if load {
-            r
+            i64::from(r)
         } else {
             0
         }

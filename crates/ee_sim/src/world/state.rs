@@ -23,6 +23,8 @@ pub struct World {
 
     // ---- WP-B: Players and computer players (PlayerId -> Option<Player>) ----
     players: [Option<Box<Player>>; PlayerId::MAX_SLOTS],
+    /// Computer-player experiment timers and resource-claim state (moved from `cp::timers::STATE`).
+    pub cp_timers: crate::cp::timers::State,
 
     // ---- WP-C: Map, tiles and areas (TilePos -> Tile, Arena<AreaId, _>) ----
     // (populated by WP-C)
@@ -38,7 +40,7 @@ pub struct World {
 
 impl Default for World {
     fn default() -> Self {
-        Self { players: std::array::from_fn(|_| None), tick_count: 0 }
+        Self { players: std::array::from_fn(|_| None), cp_timers: crate::cp::timers::State::new(), tick_count: 0 }
     }
 }
 
@@ -58,6 +60,7 @@ impl World {
         for slot in &mut self.players {
             *slot = None;
         }
+        self.cp_timers = crate::cp::timers::State::new();
         self.tick_count = 0;
     }
 
