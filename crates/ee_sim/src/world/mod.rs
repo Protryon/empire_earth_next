@@ -25,6 +25,7 @@ pub mod player_fields;
 pub mod state;
 pub mod stats_fields;
 pub mod tech_view;
+pub mod unit;
 pub mod unit_arrays;
 pub mod unit_class;
 pub mod unit_class_fields;
@@ -41,6 +42,7 @@ pub use map::{Map, Tile};
 pub use player::{ComputerPlayer, Player};
 pub use state::World;
 pub use tech_view::{NodeView, TechTreeView};
+pub use unit::{Unit, UnitEntry, UnitGoalQueues, UnitLife, UnitPhysicalModel, Units};
 pub use unit_class::{UnitClass, UnitClassTable};
 pub use unit_class_upgrade::UnitClassUpgrade;
 pub use view::{
