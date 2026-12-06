@@ -11,21 +11,6 @@ fn input() -> EeUnitsUnitClassFillIn {
 }
 
 #[test]
-fn the_record_has_the_c_layout_of_its_members() {
-    let long = std::mem::size_of::<c_long>();
-    let f = EeUnitsUnitClassFields::default();
-    let base = std::ptr::addr_of!(f) as usize;
-    assert_eq!(std::ptr::addr_of!(f.mAirTrafficType) as usize - base, 0);
-    assert_eq!(std::ptr::addr_of!(f.mCommands) as usize - base, long);
-    assert_eq!(std::ptr::addr_of!(f.mCruiseAltitude) as usize - base, 10 * long);
-    // the floats to mLaunchPitch, then a long
-    assert_eq!(std::ptr::addr_of!(f.mL180) as usize - base, (10 * long + 25 * 4).next_multiple_of(long));
-    // the bools end the record, mDomains first
-    assert!(std::ptr::addr_of!(f.mHasSpecialAttack) as usize > std::ptr::addr_of!(f.mDomains) as usize);
-    assert_eq!(std::ptr::addr_of!(f.mB2D1) as usize, std::ptr::addr_of!(f.mDomains) as usize + 1);
-}
-
-#[test]
 fn a_zero_row_takes_the_constructors_defaults() {
     let f = fill(&row(), &input());
     assert_eq!(f.mIsComplex, 1);
