@@ -43,12 +43,20 @@ fn at<T>(object: u64, offset: usize) -> *mut T {
     (object as usize + offset) as *mut T
 }
 
+fn with_units<R>(f: impl FnOnce(&crate::world::unit::Units) -> R) -> R {
+    crate::world::game_hooks::with_world(|w| f(w.units()))
+}
+
+fn with_units_mut<R>(f: impl FnOnce(&mut crate::world::unit::Units) -> R) -> R {
+    crate::world::game_hooks::with_world_mut(|w| f(w.units_mut()))
+}
+
 fn with_unit<R>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
-    crate::world::game_hooks::with_world(|w| w.units().get_by_handle(unit).map(f))
+    with_units(|units| units.get_by_handle(unit).map(f))
 }
 
 fn with_unit_mut<R>(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit) -> R) -> Option<R> {
-    crate::world::game_hooks::with_world_mut(|w| w.units_mut().get_by_handle_mut(unit).map(f))
+    with_units_mut(|units| units.get_by_handle_mut(unit).map(f))
 }
 
 /// `EEUnit::mReferenceCount` (the unit's head starts with the counter: world heads.rs `UnitHead`)
@@ -59,11 +67,7 @@ fn count(unit: u64) -> *mut u32 {
 
 /// `mReferenceCount` of a unit (arena holder count).
 pub(crate) fn reference_count(unit: u64) -> u32 {
-    crate::world::game_hooks::with_world(|w| {
-        let units = w.units();
-        units.id_of_handle(unit).and_then(|id| units.holders(id))
-    })
-    .unwrap_or(0)
+    with_units(|units| units.id_of_handle(unit).and_then(|id| units.holders(id))).unwrap_or(0)
 }
 
 /// `UReferenceCounter::Reference()` on a unit (increments arena holder count + `UnitHead::reference_count`).
@@ -71,8 +75,7 @@ pub(crate) fn reference_count(unit: u64) -> u32 {
 /// # Safety
 /// A live unit.
 pub unsafe fn unit_reference(unit: u64) {
-    let handled = crate::world::game_hooks::with_world_mut(|w| {
-        let units = w.units_mut();
+    let handled = with_units_mut(|units| {
         if let Some(id) = units.id_of_handle(unit) {
             units.add_holder(id);
             true
@@ -92,9 +95,10 @@ pub unsafe fn unit_reference(unit: u64) {
 /// # Safety
 /// A live unit.
 pub unsafe fn unit_dereference(unit: u64) {
-    let remaining = crate::world::game_hooks::with_world_mut(|w| {
-        let units = w.units_mut();
-        units.id_of_handle(unit).and_then(|id| units.release_holder(id))
+    let (remaining, complex) = with_units_mut(|units| {
+        let remaining = units.id_of_handle(unit).and_then(|id| units.release_holder(id));
+        let complex = units.get_by_handle(unit).is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT);
+        (remaining, complex)
     });
     if let Some(n) = remaining {
         if n > 0 {
@@ -107,7 +111,7 @@ pub unsafe fn unit_dereference(unit: u64) {
             *count(unit) -= 1;
             return;
         }
-        if is_complex(unit) {
+        if complex {
             crate::units::cu_small::game::ee_units_cu_small(EE_UNITS_CU_S_DO_LAST_DEREFERENCE, p(unit), null_mut(), 0);
         } else {
             crate::units::eu_more::game::ee_units_eu_more(EE_UNITS_EUM_DO_LAST_DEREFERENCE, p(unit), null_mut(), 0, 0);
@@ -117,10 +121,7 @@ pub unsafe fn unit_dereference(unit: u64) {
 
 /// Sets the arena holder count of `unit` to `value`, returning `true` if `unit` is in the arena.
 fn set_arena_holders(unit: u64, value: u32) -> bool {
-    crate::world::game_hooks::with_world_mut(|w| {
-        let units = w.units_mut();
-        units.id_of_handle(unit).is_some_and(|id| units.set_holders(id, value))
-    })
+    with_units_mut(|units| units.id_of_handle(unit).is_some_and(|id| units.set_holders(id, value)))
 }
 
 fn is_complex(unit: u64) -> bool {
@@ -187,15 +188,15 @@ unsafe fn dispatch(row: usize, unit: u64) -> i64 {
 /// # Safety
 /// A live unit.
 unsafe fn kill(unit: u64, flags: i64) -> i64 {
-    crate::world::game_hooks::with_world_mut(|w| {
-        let units = w.units_mut();
+    let complex = with_units_mut(|units| {
         if let Some(id) = units.id_of_handle(unit) {
             units.mark_dying(id);
         }
+        units.get_by_handle(unit).is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
     });
     // SAFETY: the caller's contract
     unsafe {
-        if is_complex(unit) {
+        if complex {
             crate::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_KILL, p(unit), flags, 0, 0);
         } else {
             crate::units::eu_body::game::ee_units_eu_body(EE_UNITS_EU_DO_KILL, p(unit), flags, 0, 0);

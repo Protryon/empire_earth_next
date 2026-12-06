@@ -68,21 +68,21 @@ fn dop_plain(op: i32, a: u64, b: i64) -> Option<i64> {
             }
             EE_UNITS_DM_DOPPELGANGER_TILE_SIZE => (*rec::class(unit())).mTileSize as i64,
             EE_UNITS_DM_DOPPELGANGER_UNIT_TYPE => (*rec::class(unit())).mUnitType as i64,
-            EE_UNITS_DM_DOPPELGANGER_FACING => crate::world::game_hooks::with_world(|w| {
+            EE_UNITS_DM_DOPPELGANGER_FACING
+            | EE_UNITS_DM_DG_UNIT_ID
+            | EE_UNITS_DM_DG_IS_VALID
+            | EE_UNITS_DM_DOPPELGANGER_GET_PLAYER => crate::world::game_hooks::with_world(|w| {
                 let units = w.units();
-                let cx = units.get_by_handle(unit())?.unit.mComplexUnit as u64;
-                units.get_by_handle(cx).map(|u| u.complex.mFacing as i64)
-            })
-            .unwrap_or(0),
-            EE_UNITS_DM_DG_UNIT_ID => crate::world::game_hooks::with_world(|w| {
-                w.units().get_by_handle(unit()).map_or(0, |u| u.rts.mUnitID as i64)
-            }),
-            EE_UNITS_DM_DG_IS_VALID => crate::world::game_hooks::with_world(|w| {
-                i64::from(w.units().get_by_handle(unit()).is_some_and(|u| u.rts.mIsValid))
-            }),
-            // `GetPlayer()`: the unit's owner
-            EE_UNITS_DM_DOPPELGANGER_GET_PLAYER => crate::world::game_hooks::with_world(|w| {
-                w.units().get_by_handle(unit()).map_or(0, |u| u.rts.mPlayer as usize as i64)
+                let u = unit();
+                match op {
+                    EE_UNITS_DM_DOPPELGANGER_FACING => {
+                        let cx = units.get_by_handle(u).map_or(0, |x| x.unit.mComplexUnit as u64);
+                        units.get_by_handle(cx).map_or(0, |x| x.complex.mFacing as i64)
+                    }
+                    EE_UNITS_DM_DG_UNIT_ID => units.get_by_handle(u).map_or(0, |x| x.rts.mUnitID as i64),
+                    EE_UNITS_DM_DG_IS_VALID => i64::from(units.get_by_handle(u).is_some_and(|x| x.rts.mIsValid)),
+                    _ => units.get_by_handle(u).map_or(0, |x| x.rts.mPlayer as usize as i64),
+                }
             }),
             _ => return None,
         })

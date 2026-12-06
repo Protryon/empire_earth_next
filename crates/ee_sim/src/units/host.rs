@@ -426,7 +426,7 @@ pub mod game {
     use crate::units::patrol_group as pg;
 
     /// Runs `f` inside a `WorldRead` token (simulation thread holds the world).
-    fn with_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
+    fn read_world_view<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
         // SAFETY: a decision runs inside the C++ call that holds the world
         let t = unsafe { crate::world::WorldRead::begin() };
         f(&t)
@@ -434,7 +434,7 @@ pub mod game {
 
     /// Runs `f` on a live `PlayerView`.
     fn with_player<R>(player: HostRef, f: impl FnOnce(crate::world::view::PlayerView<'_>) -> R) -> Option<R> {
-        with_world_read(|t| {
+        read_world_view(|t| {
             // SAFETY: the player is live while the world is held
             let p = unsafe { crate::world::view::PlayerView::of(t, player.0 as u64) }?;
             Some(f(p))
@@ -490,7 +490,7 @@ pub mod game {
         if id == u32::MAX {
             return None;
         }
-        with_world_read(|t| {
+        read_world_view(|t| {
             let u = crate::world::UnitView::by_id(t, id)?;
             Some(f(&u))
         })
@@ -1125,17 +1125,17 @@ pub mod game {
             with_player(player, |p| p.player().fields.mHackUnitClass as i32).unwrap_or(0)
         }
         fn unit_class_count(&mut self) -> i64 {
-            with_world_read(|t| crate::world::view::ClassView::count(t) as i64)
+            read_world_view(|t| crate::world::view::ClassView::count(t) as i64)
         }
         fn unit_class_info(&mut self, unit_type: i32) -> Option<(i64, bool)> {
-            with_world_read(|t| {
+            read_world_view(|t| {
                 let c = crate::world::view::ClassView::by_index(t, usize::try_from(unit_type).ok()?)?;
                 Some((c.category() as i64, c.land_building()))
             })
         }
         fn player_class_scale(&mut self, player_id: i64, unit_type: i32) -> f32 {
             // `gWorld.mPlayers[player_id]->mUnitClassUpgrades[gUnitClassTable[unit_type]->mUnitType]->mScale`
-            with_world_read(|t| {
+            read_world_view(|t| {
                 let Some(player) = crate::world::WorldView::global(t).and_then(|w| w.player(player_id as usize)) else {
                     return 0.0;
                 };
@@ -1146,7 +1146,7 @@ pub mod game {
             })
         }
         fn map_has_tile(&mut self, x: i64, y: i64) -> bool {
-            with_world_read(|t| {
+            read_world_view(|t| {
                 crate::world::WorldView::global(t).and_then(|w| w.map()).and_then(|m| m.tile(x, y)).is_some()
             })
         }

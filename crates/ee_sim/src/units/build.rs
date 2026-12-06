@@ -13,10 +13,10 @@
 
 use ee_base::math::types::Ge3DPoint;
 
+use crate::units::goal_obj::{with_goals, with_goals_mut};
 use crate::units::load::{um_ceil, um_floor};
 use crate::units::physics::lrintf;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsBuildUnit, EeUnitsGoalIo, GoalHost, Held};
-use crate::world::game_hooks::{with_world, with_world_mut};
 use crate::world::goal::GoalKind;
 
 /// `kGoalBuildRepair`
@@ -112,7 +112,7 @@ impl Build {
 }
 
 fn get(goal: u64) -> Build {
-    with_world(|w| match w.goals().kind_state(goal) {
+    with_goals(|g| match g.kind_state(goal) {
         Some(GoalKind::Build(b)) => *b,
         _ => Build::empty(),
     })
@@ -126,11 +126,11 @@ pub(crate) fn target_type_and_class(goal: u64) -> (i32, u64) {
 }
 
 fn put(goal: u64, state: Build) {
-    with_world_mut(|w| w.goals_mut().set_kind_state(goal, GoalKind::Build(state)));
+    with_goals_mut(|g| g.set_kind_state(goal, GoalKind::Build(state)));
 }
 
 fn forget(goal: u64) {
-    with_world_mut(|w| w.goals_mut().clear_kind_state(goal));
+    with_goals_mut(|g| g.clear_kind_state(goal));
 }
 
 /// The world calls of the build/repair goal (the FFI adapter; the tests' mock).
