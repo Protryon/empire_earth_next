@@ -106,7 +106,9 @@ mod runtime {
     }
 
     fn remove_unit_handle(handle: u64) {
-        let _ = crate::gamecpp::records::with_units_mut(|u| u.remove_by_handle(handle));
+        let _ = crate::gamecpp::records::with_units_mut(|u| {
+            crate::gamecpp::records::unit_id_in(u, handle).and_then(|id| u.remove(id))
+        });
     }
 
     // ---- Public Rust entry points replacing Empire Earth.cpp & EEWorldLayout.cpp
@@ -146,34 +148,26 @@ mod runtime {
                 new_handle as i64
             }
             EE_UNITS_CU_T_NODE_POOL_SET_SIZE | EE_UNITS_CU_T_NODE_POOL_DUMP_STATS | EE_UNITS_CU_T_POOL_DUMP_STATS => 0,
-            EE_UNITS_CU_T_POOL_SET_SIZE
-            | EE_UNITS_CU_CONTACT_ADD_HEAD
-            | EE_UNITS_CU_CONTACTS_CLEAR
-            | EE_UNITS_CU_CONTACTS_REMOVE => crate::gamecpp::records::with_units_mut(|units| match op {
-                EE_UNITS_CU_T_POOL_SET_SIZE => {
-                    units.preallocate(b.max(0) as usize);
-                    1
-                }
-                EE_UNITS_CU_CONTACT_ADD_HEAD => {
-                    if let Some(u) = units.get_by_handle_mut(handle) {
-                        u.add_contact_head(a);
-                    }
-                    0
-                }
-                EE_UNITS_CU_CONTACTS_CLEAR => {
-                    if let Some(u) = units.get_by_handle_mut(handle) {
-                        u.clear_contacts();
-                    }
-                    0
-                }
-                EE_UNITS_CU_CONTACTS_REMOVE => {
-                    if let Some(u) = units.get_by_handle_mut(handle) {
-                        u.remove_contact(a);
-                    }
-                    0
-                }
-                _ => 0,
+            EE_UNITS_CU_T_POOL_SET_SIZE => crate::gamecpp::records::with_units_mut(|units| {
+                units.preallocate(b.max(0) as usize);
+                1
             }),
+            EE_UNITS_CU_CONTACT_ADD_HEAD | EE_UNITS_CU_CONTACTS_CLEAR | EE_UNITS_CU_CONTACTS_REMOVE => {
+                crate::gamecpp::records::with_units_mut(|units| {
+                    if let Some(u) = crate::gamecpp::records::unit_id_in(units, handle).and_then(|id| units.get_mut(id))
+                    {
+                        match op {
+                            EE_UNITS_CU_CONTACT_ADD_HEAD => u.add_contact_head(a),
+                            EE_UNITS_CU_CONTACTS_CLEAR => u.clear_contacts(),
+                            EE_UNITS_CU_CONTACTS_REMOVE => {
+                                u.remove_contact(a);
+                            }
+                            _ => {}
+                        }
+                    }
+                    0
+                })
+            }
             EE_UNITS_CU_T_POOL_RELEASE => {
                 let mut entries = crate::gamecpp::records::with_units_mut(|u| u.drain_all());
                 for entry in entries.iter_mut().rev() {

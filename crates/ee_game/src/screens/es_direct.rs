@@ -2167,12 +2167,7 @@ pub fn sc_dsu_has_complex() -> bool {
 /// `dsu->mComplexUnit->mUnitClass`'s links record.
 fn dsu_class() -> &'static ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks {
     let unit = ptr_slot(S::kScratchDsuUnit);
-    let class = crate::gamecpp::records::with_units(|units| {
-        let complex = units.get_by_handle(unit as u64).expect("live dsu unit").unit.mComplexUnit as u64;
-        units.get_by_handle(complex).expect("live dsu complex unit").unit.mUnitClass as usize
-    });
-    // SAFETY: the panel's live unit, its complex unit and that one's class (sc_dsu_has_complex checked)
-    unsafe { &(*(class as *const ee_sim::world::UnitClass)).links }
+    crate::gamecpp::records::uc_links(crate::gamecpp::records::unit_complex_class(unit))
 }
 
 /// `EEScratch<EESoundObject*>(kScratchDebugSound) = sound`.

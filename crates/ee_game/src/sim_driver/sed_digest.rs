@@ -228,7 +228,7 @@ fn effect_entry(e: usize) -> EeScenarioTEffectWrapper {
 }
 
 /// `gWorld.mGameOptions`.
-pub fn with_world_options<R>(f: impl FnOnce(&mut crate::app::game_options::EeAppOptionsFields) -> R) -> R {
+pub fn with_game_options<R>(f: impl FnOnce(&mut crate::app::game_options::EeAppOptionsFields) -> R) -> R {
     // SAFETY: the world's options under the world's write lock (a step)
     f(unsafe { &mut *gc::records::world_options() })
 }
@@ -949,7 +949,7 @@ pub fn players_digest(out: &mut Vec<String>) {
     }
     let w = gc::records::g_fields();
     let rts = gc::records::g_rts();
-    with_world_options(|o| {
+    with_game_options(|o| {
         out.push(format!(
             "  world max={} population={} wonders={} victory={} teams={} cheats={} improvements={} carbon={} \
              options={},{},{},{},{}",

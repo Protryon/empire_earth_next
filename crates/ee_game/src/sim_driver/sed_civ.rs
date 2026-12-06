@@ -484,21 +484,17 @@ pub fn step(w: &[String], out: &mut Vec<String>) -> bool {
         }
         "flag" => {
             // cb flag freecam|custom|scenario 0|1: the game's flags the builder reads
-            let on = (number(arg(3)) != 0) as i64;
+            let on = number(arg(3)) != 0;
             match arg(2) {
-                "freecam" => {
-                    crate::gamecpp::globals::set!(gFreeCamera, on != 0);
-                    0
-                }
-                "custom" => {
-                    super::sed_digest::with_world_options(|o| o.mAllowCustomCivs = on != 0);
-                    0
-                }
-                _ => {
-                    super::sed_digest::with_world_options(|o| o.mIsScenarioGame = on != 0);
-                    0
-                }
-            };
+                "freecam" => crate::gamecpp::globals::set!(gFreeCamera, on),
+                kind => super::sed_digest::with_game_options(|o| {
+                    if kind == "custom" {
+                        o.mAllowCustomCivs = on;
+                    } else {
+                        o.mIsScenarioGame = on;
+                    }
+                }),
+            }
         }
         "close" => {
             h(O::UiPop, 0, &[]);

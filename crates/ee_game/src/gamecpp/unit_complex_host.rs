@@ -100,9 +100,8 @@ pub unsafe fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64, io_f: 
         }
         EE_UNITS_CU_T_LEAKED_ZERO_REFERENCES => {
             let leaked_u = CU_LEAKED.with(|v| v.borrow()[b as usize]);
-            let handled = crate::sim_world::with_world_mut(|w| {
-                let units = w.units_mut();
-                units.id_of_handle(leaked_u as u64).is_some_and(|id| units.set_holders(id, 0))
+            let handled = crate::gamecpp::records::with_units_mut(|units| {
+                crate::gamecpp::records::unit_id_in(units, leaked_u as u64).is_some_and(|id| units.set_holders(id, 0))
             });
             if !handled {
                 *(leaked_u as *mut i32) = 0;

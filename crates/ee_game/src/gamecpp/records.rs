@@ -220,9 +220,14 @@ pub fn with_units<R>(f: impl FnOnce(&ee_sim::world::unit::Units) -> R) -> R {
     crate::sim_world::with_world(|w| f(w.units()))
 }
 
+/// Resolves a unit handle to its arena [`ee_sim::ids::UnitId`] inside an already-held `Units` borrow.
+pub fn unit_id_in(units: &ee_sim::world::unit::Units, handle: u64) -> Option<ee_sim::ids::UnitId> {
+    (handle != 0).then(|| units.id_of_handle(handle)).flatten()
+}
+
 /// Resolves a unit handle to its arena [`ee_sim::ids::UnitId`], if registered.
 pub fn arena_unit_id(handle: u64) -> Option<ee_sim::ids::UnitId> {
-    (handle != 0).then(|| with_units(|units| units.id_of_handle(handle))).flatten()
+    (handle != 0).then(|| with_units(|units| unit_id_in(units, handle))).flatten()
 }
 
 /// Safe `UnitView` lookup for any unit registered in the `Units` arena.
@@ -233,7 +238,7 @@ pub fn arena_unit_view<'t>(t: &'t ee_sim::world::WorldRead, handle: u64) -> Opti
 
 /// Runs `f` on the `Unit` in the `Units` arena for `u` if present (never hold across host or `with_store` calls).
 pub fn try_with_unit<R>(u: P, f: impl FnOnce(&ee_sim::world::unit::Unit) -> R) -> Option<R> {
-    with_units(|units| units.get_by_handle(u as u64).map(f))
+    with_units(|units| unit_id_in(units, u as u64).and_then(|id| units.get(id)).map(f))
 }
 
 /// Runs `f` on the live `Unit` in the `Units` arena for `u` (never hold across host or `with_store` calls).
@@ -248,23 +253,50 @@ pub fn with_units_mut<R>(f: impl FnOnce(&mut ee_sim::world::unit::Units) -> R) -
 
 /// Runs `f` mutably on the live `Unit` in the `Units` arena for `u` (never hold across host or `with_store` calls).
 pub fn with_unit_mut<R>(u: P, f: impl FnOnce(&mut ee_sim::world::unit::Unit) -> R) -> R {
-    with_units_mut(|units| f(units.get_by_handle_mut(u as u64).expect("live unit")))
+    with_units_mut(|units| {
+        let id = unit_id_in(units, u as u64).expect("live unit");
+        f(units.get_mut(id).expect("live unit"))
+    })
+}
+
+/// Walks a complex unit's `mPreviousPart` chain to its outermost carrier and its [`ee_sim::ids::UnitId`].
+pub fn outer_part_with_id_in(
+    units: &ee_sim::world::unit::Units,
+    id: ee_sim::ids::UnitId,
+    unit: P,
+) -> (P, ee_sim::ids::UnitId) {
+    let carrier = units.get(id).map_or(0, |u| u.unit.mComplexUnit as u64);
+    if carrier == 0 {
+        return (unit, id);
+    }
+    let mut cur = carrier;
+    let mut cur_id = unit_id_in(units, cur).expect("live carrier");
+    loop {
+        let prev = units.get(cur_id).expect("live carrier").complex.mPreviousPart as u64;
+        if prev == 0 {
+            return (cur as P, cur_id);
+        }
+        cur = prev;
+        cur_id = unit_id_in(units, cur).expect("live carrier");
+    }
 }
 
 /// Walks a complex unit's `mPreviousPart` chain to its outermost carrier inside an already-held `Units` borrow.
 pub fn outer_part_in(units: &ee_sim::world::unit::Units, unit: P) -> P {
-    let carrier = units.get_by_handle(unit as u64).map_or(0, |u| u.unit.mComplexUnit as u64);
-    if carrier == 0 {
+    let Some(id) = unit_id_in(units, unit as u64) else {
         return unit;
-    }
-    let mut cur = carrier;
-    loop {
-        let prev = units.get_by_handle(cur).expect("live carrier").complex.mPreviousPart as u64;
-        if prev == 0 {
-            return cur as P;
-        }
-        cur = prev;
-    }
+    };
+    outer_part_with_id_in(units, id, unit).0
+}
+
+/// `unit->mComplexUnit->mUnitClass` resolved via the `Units` arena.
+pub fn unit_complex_class(unit: P) -> P {
+    with_units(|units| {
+        let uid = unit_id_in(units, unit as u64).expect("live unit");
+        let complex = units.get(uid).expect("live unit").unit.mComplexUnit as u64;
+        let cid = unit_id_in(units, complex).expect("live complex unit");
+        units.get(cid).expect("live complex unit").unit.mUnitClass as P
+    })
 }
 
 /// `static_cast<EEUnit*>(unit->mNext)`: the owner's next unit (0 at the end).
@@ -304,9 +336,17 @@ pub fn un<'a>(u: P) -> &'a mut EeUnitsUnitFields {
 /// with one before it).
 pub fn gate_is_side_part(gate: P) -> bool {
     with_units(|units| {
-        let g = units.get_by_handle(gate as u64).expect("live gate");
+        let gid = unit_id_in(units, gate as u64).expect("live gate");
+        let g = units.get(gid).expect("live gate");
         let (next, previous) = (g.complex.mNextPart as u64, g.complex.mPreviousPart as u64);
-        previous != 0 && (next == 0 || units.get_by_handle(next).expect("live gate next").complex.mNextPart.is_null())
+        previous != 0
+            && (next == 0
+                || unit_id_in(units, next)
+                    .and_then(|nid| units.get(nid))
+                    .expect("live gate next")
+                    .complex
+                    .mNextPart
+                    .is_null())
     })
 }
 

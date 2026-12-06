@@ -252,9 +252,10 @@ fn pick_carrier(_: *mut c_void, unit: *mut c_void) -> *mut c_void {
 fn pick_box_unit(_: *mut c_void, unit: *mut c_void) -> EeGfxPickBoxUnit {
     let unit = unit as P;
     let (complex, cls, alive, player, outer_id, outer_cls) = crate::gamecpp::records::with_units(|units| {
-        let o = crate::gamecpp::records::outer_part_in(units, unit);
-        let u = units.get_by_handle(unit as u64).expect("live picked unit");
-        let ou = units.get_by_handle(o as u64).expect("live outer unit");
+        let uid = crate::gamecpp::records::unit_id_in(units, unit as u64).expect("live picked unit");
+        let u = units.get(uid).expect("live picked unit");
+        let (_, oid) = crate::gamecpp::records::outer_part_with_id_in(units, uid, unit);
+        let ou = units.get(oid).expect("live outer unit");
         (
             !u.unit.mComplexUnit.is_null(),
             u.unit.mUnitClass as usize,
