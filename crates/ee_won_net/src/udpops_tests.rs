@@ -41,9 +41,6 @@ fn new_obj(name: &str, mode: i32, accept: Vec<(u8, Status)>) -> usize {
 fn o(p: usize) -> &'static Obj {
     unsafe { &*(p as *const Obj) }
 }
-fn p(x: *mut c_void) -> &'static Obj {
-    o(x as usize)
-}
 fn name(x: usize) -> String {
     if x == 0 {
         "-".into()
@@ -52,98 +49,84 @@ fn name(x: usize) -> String {
     }
 }
 
-unsafe extern "C" fn ref_add(x: *mut c_void) {
-    p(x).refs.fetch_add(1, SeqCst);
-}
-unsafe extern "C" fn ref_release(x: *mut c_void) {
-    p(x).refs.fetch_sub(1, SeqCst);
-}
-unsafe extern "C" fn op_mode(x: *mut c_void) -> i32 {
-    p(x).mode
-}
-unsafe extern "C" fn op_timeout(_x: *mut c_void) -> c_long {
-    500
-}
-unsafe extern "C" fn op_status(x: *mut c_void) -> c_long {
-    *p(x).status.lock().unwrap() as c_long
-}
-unsafe extern "C" fn op_finish(x: *mut c_void, s: c_long) {
-    log(format!("{} finish {s}", p(x).name));
-    *p(x).status.lock().unwrap() = s as Status;
-}
-unsafe extern "C" fn op_run_async(x: *mut c_void, t: c_long) {
-    log(format!("{} run {t}", p(x).name));
-    *p(x).status.lock().unwrap() = WS_PENDING;
-}
-unsafe extern "C" fn op_kill(x: *mut c_void) {
-    log(format!("{} kill", p(x).name));
-    *p(x).status.lock().unwrap() = WS_KILLED;
-}
-unsafe extern "C" fn recv_check(x: *mut c_void, d: *const u8, n: usize, threw: *mut bool) -> c_long {
-    let first = if n == 0 { 0 } else { unsafe { *d } };
-    log(format!("{} checks {}", p(x).name, first as char));
-    if first == b'X' {
-        unsafe { *threw = true };
-        return 0;
-    }
-    p(x).accept.iter().find(|e| e.0 == first).map_or(WS_NONE, |e| e.1) as c_long
-}
 static SOCKETS: AtomicI32 = AtomicI32::new(0);
-unsafe extern "C" fn socket_new_bound() -> *mut c_void {
-    let n = SOCKETS.fetch_add(1, SeqCst);
-    let x = new_obj(&format!("sock{n}"), 1, vec![]);
-    o(x).refs.fetch_add(1, SeqCst);
-    log(format!("new {}", o(x).name));
-    x as *mut c_void
-}
-unsafe extern "C" fn socket_kill(x: *mut c_void) {
-    log(format!("{} kill", p(x).name));
-}
-unsafe extern "C" fn socket_queue_recv(s: *mut c_void, op: *mut c_void) {
-    log(format!("{} recv for {}", p(s).name, p(op).name));
-}
-unsafe extern "C" fn socket_send(s: *mut c_void, b: *mut c_void, a: *const EeWonIpAddr) {
-    log(format!("{} send {} to {}", p(s).name, name(b as usize), unsafe { &*a }.port()));
-}
-unsafe extern "C" fn manager_queue(m: *mut c_void, op: *mut c_void, t: u32) {
-    log(format!("{} queue {} {t}", p(m).name, p(op).name));
-}
-unsafe extern "C" fn manager_send(m: *mut c_void, b: *mut c_void, a: *const EeWonIpAddr) {
-    log(format!("{} send {} to {}", p(m).name, name(b as usize), unsafe { &*a }.port()));
-}
 static WAITS: AtomicI32 = AtomicI32::new(0);
-unsafe extern "C" fn new_wait(r: *mut c_void, a: *const EeWonIpAddr) -> *mut c_void {
-    let n = WAITS.fetch_add(1, SeqCst);
-    let x = new_obj(&format!("wait{n}"), 1, vec![]);
-    o(x).refs.fetch_add(1, SeqCst);
-    let w = Box::into_raw(Box::new(EeWonUdpRecvOp::new(x as *mut c_void, &HOOKS, Some(unsafe { &*a }))));
-    *o(x).object.lock().unwrap() = w as usize;
-    log(format!("new {} for {} from {}", o(x).name, p(r).name, unsafe { &*a }.port()));
-    x as *mut c_void
-}
-unsafe extern "C" fn recv_object(x: *mut c_void) -> *const EeWonUdpRecvOp {
-    *p(x).object.lock().unwrap() as *const EeWonUdpRecvOp
+
+struct FakeUdpOpHost;
+
+impl UdpOpHost for FakeUdpOpHost {
+    fn ref_add(&self, x: usize) {
+        o(x).refs.fetch_add(1, SeqCst);
+    }
+    fn ref_release(&self, x: usize) {
+        o(x).refs.fetch_sub(1, SeqCst);
+    }
+    fn op_mode(&self, x: usize) -> i32 {
+        o(x).mode
+    }
+    fn op_timeout(&self, _x: usize) -> c_long {
+        500
+    }
+    fn op_status(&self, x: usize) -> Status {
+        *o(x).status.lock().unwrap()
+    }
+    fn op_finish(&self, x: usize, s: Status) {
+        log(format!("{} finish {s}", o(x).name));
+        *o(x).status.lock().unwrap() = s;
+    }
+    fn op_run_async(&self, x: usize, t: c_long) {
+        log(format!("{} run {t}", o(x).name));
+        *o(x).status.lock().unwrap() = WS_PENDING;
+    }
+    fn op_kill(&self, x: usize) {
+        log(format!("{} kill", o(x).name));
+        *o(x).status.lock().unwrap() = WS_KILLED;
+    }
+    fn recv_check(&self, x: usize, d: &[u8]) -> Option<Status> {
+        let first = d.first().copied().unwrap_or(0);
+        log(format!("{} checks {}", o(x).name, first as char));
+        if first == b'X' {
+            return None;
+        }
+        Some(o(x).accept.iter().find(|e| e.0 == first).map_or(WS_NONE, |e| e.1))
+    }
+    fn socket_new_bound(&self) -> usize {
+        let n = SOCKETS.fetch_add(1, SeqCst);
+        let x = new_obj(&format!("sock{n}"), 1, vec![]);
+        o(x).refs.fetch_add(1, SeqCst);
+        log(format!("new {}", o(x).name));
+        x
+    }
+    fn socket_kill(&self, x: usize) {
+        log(format!("{} kill", o(x).name));
+    }
+    fn socket_queue_recv(&self, s: usize, op: usize) {
+        log(format!("{} recv for {}", o(s).name, o(op).name));
+    }
+    fn socket_send(&self, s: usize, b: usize, a: &EeWonIpAddr) {
+        log(format!("{} send {} to {}", o(s).name, name(b), a.port()));
+    }
+    fn manager_queue(&self, m: usize, op: usize, t: u32) {
+        log(format!("{} queue {} {t}", o(m).name, o(op).name));
+    }
+    fn manager_send(&self, m: usize, b: usize, a: &EeWonIpAddr) {
+        log(format!("{} send {} to {}", o(m).name, name(b), a.port()));
+    }
+    fn new_wait(&self, r: usize, a: &EeWonIpAddr) -> usize {
+        let n = WAITS.fetch_add(1, SeqCst);
+        let x = new_obj(&format!("wait{n}"), 1, vec![]);
+        o(x).refs.fetch_add(1, SeqCst);
+        let w = Box::into_raw(Box::new(EeWonUdpRecvOp::new(x as *mut c_void, &HOOKS, Some(a))));
+        *o(x).object.lock().unwrap() = w as usize;
+        log(format!("new {} for {} from {}", o(x).name, o(r).name, a.port()));
+        x
+    }
+    fn recv_object(&self, x: usize) -> *const EeWonUdpRecvOp {
+        *o(x).object.lock().unwrap() as *const EeWonUdpRecvOp
+    }
 }
 
-static HOOKS: EeWonUdpOpHooks = EeWonUdpOpHooks {
-    ref_add: Some(ref_add),
-    ref_release: Some(ref_release),
-    op_mode: Some(op_mode),
-    op_timeout: Some(op_timeout),
-    op_status: Some(op_status),
-    op_finish: Some(op_finish),
-    op_run_async: Some(op_run_async),
-    op_kill: Some(op_kill),
-    recv_check: Some(recv_check),
-    socket_new_bound: Some(socket_new_bound),
-    socket_kill: Some(socket_kill),
-    socket_queue_recv: Some(socket_queue_recv),
-    socket_send: Some(socket_send),
-    manager_queue: Some(manager_queue),
-    manager_send: Some(manager_send),
-    new_wait: Some(new_wait),
-    recv_object: Some(recv_object),
-};
+static HOOKS: FakeUdpOpHost = FakeUdpOpHost;
 
 fn at(port: u16) -> EeWonIpAddr {
     let mut a = EeWonIpAddr::default();

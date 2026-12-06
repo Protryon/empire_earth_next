@@ -98,7 +98,7 @@ fn op_calls_on_the_rust_object() {
         assert_eq!(NATIVE_QUEUE.op_timeout(cpp as usize), u32::MAX);
         NATIVE_QUEUE.op_set_timeout(cpp as usize, 250);
         assert_eq!(NATIVE_QUEUE.op_timeout(cpp as usize), 250);
-        assert_eq!(n_op_timeout_long(cpp), 250);
+        assert_eq!(NATIVE_UDP_OP.op_timeout(cpp as usize), 250);
         assert!(!n_op_killed(cpp));
         assert_eq!(n_op_completion(cpp), null_mut());
         n_op_set_completion(cpp, 0x2000usize as *mut c_void);

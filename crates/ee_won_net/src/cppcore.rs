@@ -35,11 +35,12 @@ use crate::sockops::{ee_won_socketop_address, ee_won_socketop_received};
 use crate::sockthread::EeWonSocketOpHooks;
 use crate::status::*;
 use crate::thread::{EeWonContainerHooks, EeWonTimerHooks};
-use crate::udpmgr::EeWonUdpManager;
-use crate::udpmgr::{ee_won_udpmanager_queue_op, ee_won_udpmanager_recv, ee_won_udpmanager_send, EeWonUdpHooks};
+use crate::udpmgr::{
+    ee_won_udpmanager_queue_op, ee_won_udpmanager_recv, ee_won_udpmanager_send, EeWonUdpManager, UdpHost,
+};
 use crate::udpops::{
     ee_won_udprecvop_address, ee_won_udprecvop_recv, ee_won_udprecvop_set_address, ee_won_udprecvop_set_msg,
-    ee_won_udprecvop_set_verifier, ee_won_udpsendrecvop_recv_done, EeWonUdpOpHooks, EeWonUdpRecvOp, EeWonUdpSendRecvOp,
+    ee_won_udprecvop_set_verifier, ee_won_udpsendrecvop_recv_done, EeWonUdpRecvOp, EeWonUdpSendRecvOp, UdpOpHost,
 };
 
 /// A C++ call on one object.
@@ -414,10 +415,6 @@ pub(crate) unsafe extern "C" fn n_op_status(o: *mut c_void) -> c_long {
 pub(crate) unsafe extern "C" fn n_op_killed(o: *mut c_void) -> bool {
     op(o).is_some_and(EeWonAsyncOp::killed)
 }
-/// `static_cast<long>(op->GetTimeout())`: the unsigned timeout as the platform's `long`
-unsafe extern "C" fn n_op_timeout_long(o: *mut c_void) -> c_long {
-    op(o).map_or(0, EeWonAsyncOp::timeout) as c_long
-}
 pub(crate) unsafe extern "C" fn n_op_mode(o: *mut c_void) -> i32 {
     op(o).map_or(0, EeWonAsyncOp::run_mode)
 }
@@ -451,22 +448,9 @@ pub(crate) unsafe extern "C" fn n_op_force_finish(o: *mut c_void, s: c_long) {
         x.force_finish(s as Status);
     }
 }
-unsafe extern "C" fn n_op_time_left(o: *mut c_void) -> u32 {
-    op(o).map_or(0, EeWonAsyncOp::time_left)
-}
 unsafe extern "C" fn n_socket_close(s: *mut c_void) {
     if let Some(x) = socket(s) {
         x.close();
-    }
-}
-unsafe extern "C" fn n_socket_kill(s: *mut c_void) {
-    if let Some(x) = socket(s) {
-        x.kill();
-    }
-}
-unsafe extern "C" fn n_socket_set_broadcast(s: *mut c_void, on: bool) {
-    if let Some(x) = socket(s) {
-        x.set_broadcast(on);
     }
 }
 
@@ -743,169 +727,237 @@ fn udp_recv(o: *mut c_void) -> *const EeWonUdpRecvOp {
     object_of(o, EeWonCoreObject::UdpRecv) as *const EeWonUdpRecvOp
 }
 
-unsafe extern "C" fn n_recv_address(o: *mut c_void) -> *mut EeWonIpAddr {
-    let r = udp_recv(o);
-    // SAFETY: the op's live Rust object (a new value)
-    if r.is_null() {
-        null_mut()
-    } else {
-        unsafe { ee_won_udprecvop_address(r) }
+pub struct NativeUdpHost;
+
+impl UdpHost for NativeUdpHost {
+    fn ref_add(&self, o: usize) {
+        ref_add(o as *mut c_void);
     }
-}
-unsafe extern "C" fn n_recv_set_address(o: *mut c_void, a: *const EeWonIpAddr) {
-    let r = udp_recv(o);
-    if !r.is_null() {
-        // SAFETY: the op's live Rust object; the value is copied
-        unsafe { ee_won_udprecvop_set_address(r, a) };
+    fn ref_release(&self, o: usize) {
+        ref_release(o as *mut c_void);
     }
-}
-unsafe extern "C" fn n_recv_set_msg(o: *mut c_void, b: *mut c_void) {
-    let r = udp_recv(o);
-    if !r.is_null() {
-        // SAFETY: the op's live Rust object; the buffer live or null
-        unsafe { ee_won_udprecvop_set_msg(r, b) };
+    fn op_status(&self, o: usize) -> Status {
+        op(o as *mut c_void).map_or(WS_NONE, EeWonAsyncOp::status)
     }
-}
-unsafe extern "C" fn n_recv_check(o: *mut c_void, data: *const u8, length: usize, threw: *mut bool) -> c_long {
-    // the reply wait of a request with a Rust body (PingGameOp, RoutingGetUserStatusOp: R6 WON lobby and network
-    // round 36): `CheckMessage` -> `StaticCheckResponse` -> the request's `CheckResponse`, a read past the end `threw`
-    let r = udp_recv(o);
-    // SAFETY: the wait's live Rust object; its request lives while the wait is checked (the verifier's contract)
-    let request = if r.is_null() { 0 } else { unsafe { (*r).request() } } as *const EeWonUdpSendRecvOp;
-    if !request.is_null() {
-        // SAFETY: as above; the datagram's bytes; the caller's flag
-        let (status, t) = unsafe { (*request).check_body(crate::ffi::bytes(data, length)) };
-        unsafe { *threw = t };
-        return status as c_long;
+    fn op_completion(&self, o: usize) -> usize {
+        op(o as *mut c_void).map_or(0, |x| x.completion() as usize)
     }
-    // SAFETY: the table's contract
-    core().and_then(|c| c.udp_check).map_or(0, |h| unsafe { h(o, data, length, threw) })
-}
-unsafe extern "C" fn n_new_recv_op(a: *const EeWonIpAddr) -> *mut c_void {
-    let o = new_udp_recv_op(a);
-    ref_add(o);
-    o
-}
-unsafe extern "C" fn n_udp_socket_new() -> *mut c_void {
-    let s = new_queue_socket();
-    ref_add(s);
-    s
-}
-unsafe extern "C" fn n_udp_socket_bind(s: *mut c_void, port: i32) -> c_long {
-    bind_local(s, port as u16)
-}
-unsafe extern "C" fn n_udp_socket_repeat(s: *mut c_void, m: *mut c_void, size: i32) {
-    let Some(q) = queue(s) else { return };
-    q.set_repeat_completion(manager_completion(m));
-    q.set_repeat_op(new_socket_op(
-        EeWonCoreSocketOp::RecvFrom,
-        null_mut(),
-        null_mut(),
-        std::ptr::null(),
-        u32::from(size as u16),
-    ));
-}
-unsafe extern "C" fn n_udp_socket_send(s: *mut c_void, b: *mut c_void, a: *const EeWonIpAddr) {
-    let Some(q) = queue(s) else { return };
-    q.queue_op(new_socket_op(EeWonCoreSocketOp::SendTo, null_mut(), b, a, 0), -1);
+    fn op_set_completion(&self, o: usize, c: usize) {
+        if let Some(x) = op(o as *mut c_void) {
+            // SAFETY: a live completion or null; the op takes its own reference
+            unsafe { x.set_completion(c as *mut c_void) };
+        }
+    }
+    fn op_run_async(&self, o: usize, t: c_long) {
+        if let Some(x) = op(o as *mut c_void) {
+            x.run(1, t as u32);
+        }
+    }
+    fn op_kill(&self, o: usize) {
+        if let Some(x) = op(o as *mut c_void) {
+            x.kill(true);
+        }
+    }
+    fn op_finish(&self, o: usize, s: Status) {
+        if let Some(x) = op(o as *mut c_void) {
+            x.finish(s);
+        }
+    }
+    fn op_force_finish(&self, o: usize, s: Status) {
+        if let Some(x) = op(o as *mut c_void) {
+            x.force_finish(s);
+        }
+    }
+    fn op_time_left(&self, o: usize) -> u32 {
+        op(o as *mut c_void).map_or(0, EeWonAsyncOp::time_left)
+    }
+    fn recv_address(&self, o: usize) -> EeWonIpAddr {
+        let r = udp_recv(o as *mut c_void);
+        if r.is_null() {
+            EeWonIpAddr::default()
+        } else {
+            // SAFETY: the op's live Rust object; ee_won_udprecvop_address returns a boxed copy
+            let a = unsafe { ee_won_udprecvop_address(r) };
+            if a.is_null() {
+                EeWonIpAddr::default()
+            } else {
+                // SAFETY: owned box
+                *unsafe { Box::from_raw(a) }
+            }
+        }
+    }
+    fn recv_set_address(&self, o: usize, a: &EeWonIpAddr) {
+        let r = udp_recv(o as *mut c_void);
+        if !r.is_null() {
+            // SAFETY: the op's live Rust object; the value is copied
+            unsafe { ee_won_udprecvop_set_address(r, a) };
+        }
+    }
+    fn recv_set_msg(&self, o: usize, b: usize) {
+        let r = udp_recv(o as *mut c_void);
+        if !r.is_null() {
+            // SAFETY: the op's live Rust object; the buffer live or null
+            unsafe { ee_won_udprecvop_set_msg(r, b as *mut c_void) };
+        }
+    }
+    fn recv_check(&self, o: usize, data: &[u8]) -> Option<Status> {
+        let r = udp_recv(o as *mut c_void);
+        // SAFETY: the wait's live Rust object; its request lives while the wait is checked
+        let request = if r.is_null() { 0 } else { unsafe { (*r).request() } } as *const EeWonUdpSendRecvOp;
+        if !request.is_null() {
+            // SAFETY: as above
+            let (status, threw) = unsafe { (*request).check_body(data) };
+            return (!threw).then_some(status);
+        }
+        let mut threw = false;
+        // SAFETY: the table's contract
+        let status = core()
+            .and_then(|c| c.udp_check)
+            .map_or(0, |h| unsafe { h(o as *mut c_void, data.as_ptr(), data.len(), &mut threw) });
+        (!threw).then_some(status as Status)
+    }
+    fn new_recv_op(&self, a: Option<&EeWonIpAddr>) -> usize {
+        let o = new_udp_recv_op(a.map_or(std::ptr::null(), |x| x as *const EeWonIpAddr));
+        ref_add(o);
+        o as usize
+    }
+    fn socket_new(&self) -> usize {
+        let s = new_queue_socket();
+        ref_add(s);
+        s as usize
+    }
+    fn socket_kill(&self, s: usize) {
+        if let Some(x) = socket(s as *mut c_void) {
+            x.kill();
+        }
+    }
+    fn socket_set_broadcast(&self, s: usize, on: bool) {
+        if let Some(x) = socket(s as *mut c_void) {
+            x.set_broadcast(on);
+        }
+    }
+    fn socket_bind(&self, s: usize, port: i32) -> Status {
+        bind_local(s as *mut c_void, port as u16) as Status
+    }
+    fn socket_repeat(&self, s: usize, m: usize, size: i32) {
+        let Some(q) = queue(s as *mut c_void) else { return };
+        q.set_repeat_completion(manager_completion(m as *mut c_void));
+        q.set_repeat_op(new_socket_op(
+            EeWonCoreSocketOp::RecvFrom,
+            null_mut(),
+            null_mut(),
+            std::ptr::null(),
+            u32::from(size as u16),
+        ));
+    }
+    fn socket_send(&self, s: usize, b: usize, a: &EeWonIpAddr) {
+        let Some(q) = queue(s as *mut c_void) else { return };
+        q.queue_op(new_socket_op(EeWonCoreSocketOp::SendTo, null_mut(), b as *mut c_void, a, 0), -1);
+    }
 }
 
 /// The UDP manager's calls, answered in Rust.
-pub static NATIVE_UDP: EeWonUdpHooks = EeWonUdpHooks {
-    ref_add: Some(n_ref_add),
-    ref_release: Some(n_ref_release),
-    op_status: Some(n_op_status),
-    op_completion: Some(n_op_completion),
-    op_set_completion: Some(n_op_set_completion),
-    op_run_async: Some(n_op_run_async),
-    op_kill: Some(n_op_kill),
-    op_finish: Some(n_op_finish),
-    op_force_finish: Some(n_op_force_finish),
-    op_time_left: Some(n_op_time_left),
-    recv_address: Some(n_recv_address),
-    recv_set_address: Some(n_recv_set_address),
-    recv_set_msg: Some(n_recv_set_msg),
-    recv_check: Some(n_recv_check),
-    new_recv_op: Some(n_new_recv_op),
-    socket_new: Some(n_udp_socket_new),
-    socket_kill: Some(n_socket_kill),
-    socket_set_broadcast: Some(n_socket_set_broadcast),
-    socket_bind: Some(n_udp_socket_bind),
-    socket_repeat: Some(n_udp_socket_repeat),
-    socket_send: Some(n_udp_socket_send),
-};
+pub static NATIVE_UDP: NativeUdpHost = NativeUdpHost;
 
-unsafe extern "C" fn n_udp_socket_new_bound() -> *mut c_void {
-    let s = new_queue_socket();
-    ref_add(s);
-    bind_local(s, 0);
-    s
-}
-unsafe extern "C" fn n_udp_socket_queue_recv(s: *mut c_void, r: *mut c_void) {
-    let recv = hold(new_socket_op(EeWonCoreSocketOp::RecvFrom, null_mut(), null_mut(), std::ptr::null(), 1024));
-    // SAFETY: the new op and completion
-    unsafe { n_op_set_completion(recv.get(), recv_op_completion(r)) };
-    if let Some(q) = queue(s) {
-        q.queue_op(recv.get(), -1);
+pub struct NativeUdpOpHost;
+
+impl UdpOpHost for NativeUdpOpHost {
+    fn ref_add(&self, o: usize) {
+        ref_add(o as *mut c_void);
     }
-}
-unsafe extern "C" fn n_udp_manager_queue(m: *mut c_void, o: *mut c_void, t: u32) {
-    let mo = object_of(m, EeWonCoreObject::UdpManager) as *const EeWonUdpManager;
-    if !mo.is_null() {
-        // SAFETY: the manager's live Rust object
-        unsafe { ee_won_udpmanager_queue_op(mo, o, t) };
+    fn ref_release(&self, o: usize) {
+        ref_release(o as *mut c_void);
     }
-}
-unsafe extern "C" fn n_udp_manager_send(m: *mut c_void, b: *mut c_void, a: *const EeWonIpAddr) {
-    let mo = object_of(m, EeWonCoreObject::UdpManager) as *const EeWonUdpManager;
-    if !mo.is_null() {
-        // SAFETY: the manager's live Rust object; the value is copied
-        unsafe { ee_won_udpmanager_send(mo, b, a) };
+    fn op_mode(&self, o: usize) -> i32 {
+        op(o as *mut c_void).map_or(0, EeWonAsyncOp::run_mode)
     }
-}
-unsafe extern "C" fn n_udp_new_wait(r: *mut c_void, a: *const EeWonIpAddr) -> *mut c_void {
-    let w = new_udp_recv_op(a);
-    ref_add(w);
-    // SAFETY: the new op and completion
-    unsafe { n_op_set_completion(w, wait_completion(r)) };
-    let wo = udp_recv(w);
-    if !wo.is_null() {
-        let check = core().map_or(null_mut(), |c| c.udp_response_check);
-        // SAFETY: the new op's Rust object
-        unsafe { ee_won_udprecvop_set_verifier(wo, check, r) };
-        // a request with a Rust body: its reply check is called here (n_recv_check), not through the C++ virtuals
-        let so = object_of(r, EeWonCoreObject::UdpSendRecv) as *const EeWonUdpSendRecvOp;
-        // SAFETY: the request's live Rust object; the new op's
-        if !so.is_null() && unsafe { (*so).has_body() } {
-            unsafe { (*wo).set_request(so as usize) };
+    fn op_timeout(&self, o: usize) -> c_long {
+        op(o as *mut c_void).map_or(0, EeWonAsyncOp::timeout) as c_long
+    }
+    fn op_status(&self, o: usize) -> Status {
+        op(o as *mut c_void).map_or(WS_NONE, EeWonAsyncOp::status)
+    }
+    fn op_finish(&self, o: usize, s: Status) {
+        if let Some(x) = op(o as *mut c_void) {
+            x.finish(s);
         }
     }
-    w
-}
-unsafe extern "C" fn n_udp_recv_object(o: *mut c_void) -> *const EeWonUdpRecvOp {
-    udp_recv(o)
+    fn op_run_async(&self, o: usize, t: c_long) {
+        if let Some(x) = op(o as *mut c_void) {
+            x.run(1, t as u32);
+        }
+    }
+    fn op_kill(&self, o: usize) {
+        if let Some(x) = op(o as *mut c_void) {
+            x.kill(true);
+        }
+    }
+    fn recv_check(&self, o: usize, data: &[u8]) -> Option<Status> {
+        NATIVE_UDP.recv_check(o, data)
+    }
+    fn socket_new_bound(&self) -> usize {
+        let s = new_queue_socket();
+        ref_add(s);
+        bind_local(s, 0);
+        s as usize
+    }
+    fn socket_kill(&self, s: usize) {
+        if let Some(x) = socket(s as *mut c_void) {
+            x.kill();
+        }
+    }
+    fn socket_queue_recv(&self, s: usize, r: usize) {
+        let recv = hold(new_socket_op(EeWonCoreSocketOp::RecvFrom, null_mut(), null_mut(), std::ptr::null(), 1024));
+        // SAFETY: the new op and completion
+        unsafe { n_op_set_completion(recv.get(), recv_op_completion(r as *mut c_void)) };
+        if let Some(q) = queue(s as *mut c_void) {
+            q.queue_op(recv.get(), -1);
+        }
+    }
+    fn socket_send(&self, s: usize, b: usize, a: &EeWonIpAddr) {
+        NATIVE_UDP.socket_send(s, b, a);
+    }
+    fn manager_queue(&self, m: usize, o: usize, t: u32) {
+        let mo = object_of(m as *mut c_void, EeWonCoreObject::UdpManager) as *const EeWonUdpManager;
+        if !mo.is_null() {
+            // SAFETY: the manager's live Rust object
+            unsafe { ee_won_udpmanager_queue_op(mo, o as *mut c_void, t) };
+        }
+    }
+    fn manager_send(&self, m: usize, b: usize, a: &EeWonIpAddr) {
+        let mo = object_of(m as *mut c_void, EeWonCoreObject::UdpManager) as *const EeWonUdpManager;
+        if !mo.is_null() {
+            // SAFETY: the manager's live Rust object; the value is copied
+            unsafe { ee_won_udpmanager_send(mo, b as *mut c_void, a) };
+        }
+    }
+    fn new_wait(&self, r: usize, a: &EeWonIpAddr) -> usize {
+        let r = r as *mut c_void;
+        let w = new_udp_recv_op(a);
+        ref_add(w);
+        // SAFETY: the new op and completion
+        unsafe { n_op_set_completion(w, wait_completion(r)) };
+        let wo = udp_recv(w);
+        if !wo.is_null() {
+            let check = core().map_or(null_mut(), |c| c.udp_response_check);
+            // SAFETY: the new op's Rust object
+            unsafe { ee_won_udprecvop_set_verifier(wo, check, r) };
+            // a request with a Rust body: its reply check is called here, not through the C++ virtuals
+            let so = object_of(r, EeWonCoreObject::UdpSendRecv) as *const EeWonUdpSendRecvOp;
+            // SAFETY: the request's live Rust object; the new op's
+            if !so.is_null() && unsafe { (*so).has_body() } {
+                unsafe { (*wo).set_request(so as usize) };
+            }
+        }
+        w as usize
+    }
+    fn recv_object(&self, o: usize) -> *const EeWonUdpRecvOp {
+        udp_recv(o as *mut c_void)
+    }
 }
 
 /// The UDP receive and request ops' calls, answered in Rust.
-pub static NATIVE_UDP_OP: EeWonUdpOpHooks = EeWonUdpOpHooks {
-    ref_add: Some(n_ref_add),
-    ref_release: Some(n_ref_release),
-    op_mode: Some(n_op_mode),
-    op_timeout: Some(n_op_timeout_long),
-    op_status: Some(n_op_status),
-    op_finish: Some(n_op_finish),
-    op_run_async: Some(n_op_run_async),
-    op_kill: Some(n_op_kill),
-    recv_check: Some(n_recv_check),
-    socket_new_bound: Some(n_udp_socket_new_bound),
-    socket_kill: Some(n_socket_kill),
-    socket_queue_recv: Some(n_udp_socket_queue_recv),
-    socket_send: Some(n_udp_socket_send),
-    manager_queue: Some(n_udp_manager_queue),
-    manager_send: Some(n_udp_manager_send),
-    new_wait: Some(n_udp_new_wait),
-    recv_object: Some(n_udp_recv_object),
-};
+pub static NATIVE_UDP_OP: NativeUdpOpHost = NativeUdpOpHost;
 
 // ---- the timer thread, the op container and the socket thread
 
