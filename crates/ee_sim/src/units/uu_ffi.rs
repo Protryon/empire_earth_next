@@ -32,10 +32,7 @@ fn with_unit<R: Default>(unit: u64, f: impl FnOnce(UnitView<'_>) -> R) -> R {
 fn foot_of(unit: u64) -> (i64, i64, i64) {
     with_unit(unit, |u| {
         let (x, y) = u.tile_xy();
-        let size = u.class().map_or(0, |c| {
-            let s: i32 = crate::world_field!(c.fields(), mTileSize);
-            s as i64
-        });
+        let size = u.class().map_or(0, |c| i64::from(c.unit_class().fields.mTileSize));
         (x, y, size)
     })
 }
@@ -653,8 +650,7 @@ pub fn dock_ship_placement(
     let found = uu_place::dock_ship_placement(&mut Game, point, unit_class, unit, face_point, facing_only, &mut t);
     *m = t.m;
     if n.on() {
-        let yaw: f32 =
-            with_unit(unit, |u| u.complex_unit().map_or(0.0, |c| crate::world_field!(c.complex(), mLaunchYaw)));
+        let yaw: f32 = with_unit(unit, |u| u.complex_unit().map_or(0.0, |c| c.complex_fields().mLaunchYaw));
         n.b(found).m(&t.m).f(yaw);
     }
     found
@@ -969,7 +965,7 @@ fn land_building(category: u64) -> bool {
 pub fn ee_units_uu_is_unit_movable(unit: u64) -> u8 {
     u8::from(with_unit(unit, |u| {
         let class = u.class().expect("a unit has a class");
-        let speed: f32 = crate::world_field!(class.fields(), mMaxVelocity);
+        let speed: f32 = class.unit_class().fields.mMaxVelocity;
         uu_reads::is_unit_movable(u.hit_points(), class.category(), speed)
     }))
 }
@@ -1068,7 +1064,7 @@ pub fn ee_units_uu_targetable(attacker: u64, class: u64, can_target: u8) -> u8 {
     let t = unsafe { WorldRead::begin() };
     // SAFETY: as above
     let Some(c) = (unsafe { crate::world::ClassView::of(&t, class) }) else { return 0 };
-    let flare: bool = crate::world_field!(c.fields(), mIsFlare);
+    let flare: bool = c.unit_class().fields.mIsFlare;
     let mut i = crate::combat::leaves::EeCombatTargetableIn {
         attacker: i32::from(attacker != 0),
         category: c.category() as i32,
@@ -1080,7 +1076,7 @@ pub fn ee_units_uu_targetable(attacker: u64, class: u64, can_target: u8) -> u8 {
     if attacker != 0 {
         with_unit(attacker, |a| {
             let ac = a.class().expect("an attacker has a class");
-            let ammo: i32 = crate::world_field!(ac.fields(), mAmmoType);
+            let ammo: i32 = ac.unit_class().fields.mAmmoType;
             i.ammo_type = ammo as i32;
             i.land_building = i32::from(land_building(ac.category()));
             i.computer = i32::from(a.player().is_some_and(|p| p.has_computer_player()));

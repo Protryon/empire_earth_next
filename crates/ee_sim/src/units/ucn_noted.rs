@@ -595,8 +595,8 @@ pub extern "C" fn ee_units_ucn_impact_unit(unit: u64) -> u64 {
         let (goal, firing) = read(|t| {
             unit_view(t, unit).map_or((0, u32::MAX), |u| {
                 let attack = u.goal().is_some_and(|g| g.0 == crate::combat::goal_dispatch::GOAL_ATTACK_UNIT);
-                let firing = unit_view(t, u.owner_handle())
-                    .map_or(u32::MAX, |o| u32::from(crate::world_field!(o.complex(), mIsFiringHigh)));
+                let firing =
+                    unit_view(t, u.owner_handle()).map_or(u32::MAX, |o| u32::from(o.complex_fields().mIsFiringHigh));
                 (if attack { u.goal_handle() } else { 0 }, firing)
             })
         });

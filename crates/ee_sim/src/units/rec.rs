@@ -109,11 +109,18 @@ pub(crate) fn loading_saved_game() -> bool {
     WorldView::global(&t).is_some_and(|w| w.loading_saved_game())
 }
 
+/// Reads `gPhysics`'s saved block (`EeUnitsPhysicsSaved`), if `gPhysics` is live.
+pub(crate) fn physics_saved(w: &WorldView<'_>) -> Option<crate::units::physics_save::EeUnitsPhysicsSaved> {
+    let p = w.physics()?;
+    // SAFETY: `WorldView::physics` returns a live `EeUnitsPhysicsSaved` record while `WorldRead` lives.
+    Some(unsafe { std::ptr::read(p.ptr()) })
+}
+
 /// `gPhysics->mTickRandom` (0 before the physics exists).
 pub(crate) fn tick_random() -> i64 {
     // SAFETY: as `loading_saved_game`
     let t = unsafe { WorldRead::begin() };
-    WorldView::global(&t).and_then(|w| w.physics()).map_or(0, |p| i64::from(crate::world_field!(p, mTickRandom) as i32))
+    WorldView::global(&t).and_then(|w| physics_saved(&w)).map_or(0, |p| i64::from(p.mTickRandom))
 }
 
 /// An `EETechTreeNode`'s record (units round 16).

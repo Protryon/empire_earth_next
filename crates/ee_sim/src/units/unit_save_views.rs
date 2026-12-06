@@ -15,7 +15,6 @@
 use crate::units::unit_load::*;
 use crate::units::unit_save::*;
 use crate::world::view::{herd_id, UnitView, WorldRead};
-use crate::world_field;
 
 /// `(unsigned long)-1`, the original's "no unit" id
 const NONE: u32 = u32::MAX;
@@ -36,7 +35,7 @@ enum Section {
 
 /// A unit's `GetUnitID()` (`mUnitID`).
 fn id_of(u: &UnitView<'_>) -> u32 {
-    world_field!(u.rts(), mUnitID)
+    u.id()
 }
 
 /// The id of the unit a pointer member names (`(unsigned long)-1` when none).
@@ -58,10 +57,10 @@ fn query(t: &WorldRead, unit: u64, op: i32, index: u32) -> Option<EeUnitsUnitSav
     match op {
         EE_UNITS_UNIT_SAVE_MAX if u.is_unit() => {
             io.i = match index {
-                EE_UNITS_UNIT_SAVE_MAX_HIT_POINTS => world_field!(u.stats()?.fields(), mMaxHitPoints) as i64,
-                EE_UNITS_UNIT_SAVE_MAX_FLIGHT_TIME => world_field!(u.stats()?.fields(), mFlightTime) as i64,
-                EE_UNITS_UNIT_SAVE_MAX_POWER => world_field!(u.stats()?.fields(), mPower) as i64,
-                _ => world_field!(u.class()?.fields(), mGarrisonCapacity) as i64,
+                EE_UNITS_UNIT_SAVE_MAX_HIT_POINTS => u.stats()?.upgrade().fields.mMaxHitPoints as i64,
+                EE_UNITS_UNIT_SAVE_MAX_FLIGHT_TIME => u.stats()?.upgrade().fields.mFlightTime as i64,
+                EE_UNITS_UNIT_SAVE_MAX_POWER => u.stats()?.upgrade().fields.mPower as i64,
+                _ => u.class()?.unit_class().fields.mGarrisonCapacity as i64,
             }
         }
         EE_UNITS_UNIT_SAVE_FLOAT if u.is_complex() => {
@@ -96,7 +95,7 @@ fn query(t: &WorldRead, unit: u64, op: i32, index: u32) -> Option<EeUnitsUnitSav
                 EE_UNITS_UNIT_SAVE_ID_NEXT_PART => unit_id_or_none(&u, u.next_part_handle()),
                 EE_UNITS_UNIT_SAVE_ID_HOME_BASE => unit_id_or_none(&u, u.home_base_handle()),
                 EE_UNITS_UNIT_SAVE_ID_CONTAINER => match u.container() {
-                    Some(c) if world_field!(c.class()?.fields(), mTransportCapacity) != 0 => id_of(&c),
+                    Some(c) if c.class()?.unit_class().fields.mTransportCapacity != 0 => id_of(&c),
                     _ => NONE,
                 },
                 EE_UNITS_UNIT_SAVE_ID_COMMAND => u.command_type() as u32,

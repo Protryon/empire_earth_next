@@ -9,7 +9,6 @@
 // an arm's constant that is not in scope would bind everything: refuse it
 #![deny(non_snake_case, unreachable_patterns)]
 
-use crate::world::layout::layout;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use crate::world::unit_class_fields::EeUnitsUnitClassFields;
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
@@ -17,7 +16,7 @@ use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, 
 /// The record at `object + offset`.
 fn rec<'a, T>(object: usize, offset: u64) -> &'a mut T {
     // SAFETY: a live object's record (the C++ statement dereferenced the object; the handles are its pointers)
-    unsafe { &mut *((object + offset as usize) as *mut T) }
+    unsafe { &mut *std::ptr::with_exposed_provenance_mut::<T>(object + offset as usize) }
 }
 
 /// A unit's `EEUnit` record (`u` an `EEUnit*` or `EEComplexUnit*`).
@@ -62,8 +61,7 @@ fn class_table(i: i64) -> usize {
 
 /// `unit->mPlayer`.
 fn player(u: usize) -> usize {
-    // SAFETY: a live unit's pointer member
-    unsafe { *((u + layout().unit_player() as usize) as *const usize) }
+    crate::units::rec::with_unit(u as u64, |unit| unit.rts.mPlayer as usize).unwrap_or(0)
 }
 
 /// `unit->mComplexUnit`.
@@ -189,20 +187,16 @@ pub(crate) fn ub(op: i32, a: u64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             0
         }
         EE_UNITS_UB_SET_LONG => {
-            // SAFETY: the body's own long (the C++ statement's pointer)
-            unsafe { *(a as *mut i32) = c as i32 };
+            *rec::<i32>(a, 0) = c as i32;
             0
         }
-        // SAFETY: as above
-        EE_UNITS_UB_READ_LONG => (unsafe { *(a as *const i32) }) as i64,
+        EE_UNITS_UB_READ_LONG => *rec::<i32>(a, 0) as i64,
         EE_UNITS_UB_SET_POINT => {
-            // SAFETY: a live GE3DPoint (three floats)
-            unsafe { *(a as *mut [f32; 3]) = [f[0], f[1], f[2]] };
+            *rec::<[f32; 3]>(a, 0) = [f[0], f[1], f[2]];
             0
         }
         EE_UNITS_UB_POINT => {
-            // SAFETY: as above
-            let p = unsafe { *(a as *const [f32; 3]) };
+            let p = *rec::<[f32; 3]>(a, 0);
             f[..3].copy_from_slice(&p);
             0
         }
@@ -304,7 +298,15 @@ pub(crate) mod calls {
     use crate::units::uu_search::game::ee_units_sr_search_along_list;
 
     fn p(handle: u64) -> *mut c_void {
-        handle as usize as *mut c_void
+        std::ptr::with_exposed_provenance_mut(handle as usize)
+    }
+
+    fn ptr_ref<T>(addr: u64) -> *const T {
+        std::ptr::with_exposed_provenance(addr as usize)
+    }
+
+    fn ptr_mut<T>(addr: u64) -> *mut T {
+        std::ptr::with_exposed_provenance_mut(addr as usize)
     }
 
     /// `ee_units_sr_host`'s.
@@ -322,11 +324,11 @@ pub(crate) mod calls {
                     i64::from(ee_units_ub_body(EE_UNITS_UB_DO_CAN_PRIEST_CONVERT, unit, a, 0, 0, 0) != 0)
                 }
                 EE_UNITS_SR_LINE_BLOCKED => {
-                    let line = &mut *(c as usize as *mut EeUnitsSrLine);
+                    let line = &mut *ptr_mut::<EeUnitsSrLine>(c as u64);
                     i64::from(ee_units_lf_line_blocked(unit, a, &mut line.blocker, &mut line.x, &mut line.y) != 0)
                 }
                 EE_UNITS_SR_REACHABLE => {
-                    let tile = c as usize as *mut i32;
+                    let tile = ptr_mut::<i32>(c as u64);
                     i64::from(crate::combat::cg_query::cgq_is_attack_reachable(unit, a, &mut *tile, &mut *tile.add(1)))
                 }
                 EE_UNITS_SR_IGNORE => {
@@ -334,7 +336,7 @@ pub(crate) mod calls {
                     0
                 }
                 EE_UNITS_SR_FOOTPRINT_TILE => {
-                    let tile = c as usize as *mut i32;
+                    let tile = ptr_mut::<i32>(c as u64);
                     ee_units_eu_nearest_footprint_tile(p(unit), p(a), tile, tile.add(1));
                     0
                 }
@@ -405,30 +407,30 @@ pub(crate) mod calls {
                     0
                 }
                 EE_UNITS_UB_OUTERMOST_CARRIER => {
-                    crate::units::cu_inline::ee_units_cu_outermost_carrier(a as usize as *mut _) as usize as i64
+                    crate::units::cu_inline::ee_units_cu_outermost_carrier(ptr_mut(a)) as usize as i64
                 }
                 EE_UNITS_UB_APPROACH_ATTACH_POINT => {
-                    i64::from(ee_units_lf_attach_point(a, b as usize as *mut [f32; 3]) != 0)
+                    i64::from(ee_units_lf_attach_point(a, ptr_mut::<[f32; 3]>(b)) != 0)
                 }
                 EE_UNITS_UB_BALLISTIC_PITCH => i64::from(
                     ee_units_lf_ballistic_pitch(
                         a,
                         uf(a as usize).mStats as usize as u64,
-                        b as usize as *const [f32; 3],
-                        c as usize as *const [f32; 3],
-                        d as usize as *mut f32,
+                        ptr_ref::<[f32; 3]>(b),
+                        ptr_ref::<[f32; 3]>(c as u64),
+                        ptr_mut::<f32>(d as u64),
                     ) != 0,
                 ),
                 EE_UNITS_UB_LINE_TO_UNIT_BLOCKED => i64::from(
                     ee_units_lf_line_blocked(
                         a,
                         b,
-                        c as usize as *mut u64,
-                        d as usize as *mut i32,
-                        e as usize as *mut i32,
+                        ptr_mut::<u64>(c as u64),
+                        ptr_mut::<i32>(d as u64),
+                        ptr_mut::<i32>(e as u64),
                     ) != 0,
                 ),
-                EE_UNITS_UB_CAN_CONVERT => i64::from(ee_units_ucp_can_convert(p(a), p(b), c as usize as *mut bool)),
+                EE_UNITS_UB_CAN_CONVERT => i64::from(ee_units_ucp_can_convert(p(a), p(b), ptr_mut::<bool>(c as u64))),
                 EE_UNITS_UB_SEARCH_ALONG_LIST => {
                     ee_units_sr_search_along_list(a, c as i32 as i32, d as i32 as i32, f32::from_bits(e as u32)) as i64
                 }
@@ -474,8 +476,8 @@ pub(crate) mod calls {
 #[cfg(not(test))]
 pub(crate) mod views {
 
-    use super::{cf, player, rec};
-    use crate::world::layout::layout;
+    use super::player;
+    use crate::units::rec::unit_view;
     use crate::world::{PlayerView, WorldRead, WorldView};
 
     fn token() -> WorldRead {
@@ -494,18 +496,10 @@ pub(crate) mod views {
         }
     }
 
-    /// The pointer member at `object + offset`.
-    fn ptr(object: usize, offset: u64) -> i64 {
-        *rec::<usize>(object, offset) as i64
-    }
-
     /// `gPhysics->mNumTicksDone` (0 before the physics exists): the UUTL record's tick.
     pub(crate) fn ticks() -> u32 {
         let t = token();
-        WorldView::global(&t).and_then(|w| w.physics()).map_or(0, |p| {
-            let v: u32 = crate::world_field!(p, mNumTicksDone);
-            v as u32
-        })
+        WorldView::global(&t).and_then(|w| crate::units::rec::physics_saved(&w)).map_or(0, |p| p.mNumTicksDone)
     }
 
     /// `ee_units_sr_host`'s.
@@ -515,9 +509,8 @@ pub(crate) mod views {
             EE_UNITS_SR_ENEMY => i64::from(enemy(player(unit as usize), player(a as usize)) != 0),
             EE_UNITS_SR_TICK_RANDOM => {
                 let t = token();
-                let p = WorldView::global(&t)?.physics()?;
-                let v: i32 = crate::world_field!(p, mTickRandom);
-                v as i32 as i64
+                let p = crate::units::rec::physics_saved(&WorldView::global(&t)?)?;
+                i64::from(p.mTickRandom)
             }
             _ => return None,
         })
@@ -537,7 +530,6 @@ pub(crate) mod views {
             EE_UNITS_UB_PLAYER_ID, EE_UNITS_UB_TILE_NODE,
         };
         let a = a as usize;
-        let l = layout();
         let t = token();
         Some(match op {
             EE_UNITS_UB_PLAYER_AT => WorldView::global(&t)?.player(c as usize).map_or(0, |p| p.handle() as i64),
@@ -547,18 +539,11 @@ pub(crate) mod views {
             // SAFETY: a live player (the C++ statement dereferenced it)
             EE_UNITS_UB_PLAYER_ID => i64::from(unsafe { PlayerView::of(&t, a as u64) }?.id()),
             // SAFETY: a live player
-            EE_UNITS_UB_FIRST_UNIT => unsafe { (*crate::world::player_fields::objects_of(a as u64)).mFirstUnit as i64 },
-            EE_UNITS_UB_NEXT_UNIT => ptr(a, l.unit_next()),
-            EE_UNITS_UB_TILE_NODE => ptr(a, l.unit_tile_node()),
+            EE_UNITS_UB_FIRST_UNIT => unsafe { PlayerView::of(&t, a as u64) }?.player().objects.mFirstUnit as i64,
+            EE_UNITS_UB_NEXT_UNIT => crate::units::rec::with_unit(a as u64, |u| u.rts.mNext as usize as i64)?,
+            EE_UNITS_UB_TILE_NODE => crate::units::rec::with_unit(a as u64, |u| u.rts.mTileNode as usize as i64)?,
             EE_UNITS_UB_GOAL_KIND => i64::from(crate::units::goal_obj::goal_kind_at(a as usize)),
-            EE_UNITS_UB_COMMAND => {
-                let command = cf(a).mCommand as usize;
-                if command == 0 {
-                    0
-                } else {
-                    *rec::<u32>(command, l.action_type) as i64
-                }
-            }
+            EE_UNITS_UB_COMMAND => i64::from(unit_view(&t, a as u64)?.command_type()),
             _ => return None,
         })
     }

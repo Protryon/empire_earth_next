@@ -10,13 +10,12 @@
 use std::cell::RefCell;
 use std::os::raw::c_void;
 
+use crate::units::rec::with_unit_mut;
 use crate::units::uc_body::game::ee_units_uc_host;
 use crate::units::uc_view::Ctx;
 use crate::units::ucg_ground::{EE_UNITS_UCG_TILE_ADD, EE_UNITS_UCG_TILE_REMOVE};
 use crate::units::ucx_transports::*;
 use crate::units::uu_tiles::Tile;
-use crate::world::unit_fields::EeUnitsUnitFields;
-use crate::world_field;
 
 thread_local! {
     /// the boarding location's tiles (`EEGetTilesAroundUnit`'s)
@@ -56,17 +55,15 @@ pub(crate) fn transports_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32
         }
         // `a->SetResourceType(theClass->mResourceType)`, `a->SetResourceAmount(theClass->mResourceAmount)`
         EE_UNITS_UCX_SET_RESOURCE_TYPE | EE_UNITS_UCX_SET_RESOURCE_AMOUNT => {
-            let class = x.cls()?.fields();
-            let (ty, amount): (i32, i32) = (world_field!(class, mResourceType), world_field!(class, mResourceAmount));
-            let to = x.o()?.fields().ptr() as *mut EeUnitsUnitFields;
-            // SAFETY: the unit's members
-            unsafe {
+            let class = &x.cls()?.unit_class().fields;
+            let (ty, amount) = (class.mResourceType, class.mResourceAmount);
+            with_unit_mut(x.a, |u| {
                 if op == EE_UNITS_UCX_SET_RESOURCE_TYPE {
-                    (*to).mResourceType = ty as u32;
+                    u.unit.mResourceType = ty as u32;
                 } else {
-                    (*to).mResourceAmount = amount;
+                    u.unit.mResourceAmount = amount;
                 }
-            }
+            })?;
             0
         }
         EE_UNITS_UCX_COMPLEX_FIELD_OF => x.o()?.complex_unit_handle() as i64,

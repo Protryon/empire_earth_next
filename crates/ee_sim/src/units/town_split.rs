@@ -250,8 +250,10 @@ pub mod game {
     }
 
     fn world_fields() -> *mut crate::records::EeWorldFields {
-        let l = crate::world::layout::layout();
-        (l.world_address as usize + l.world_fields as usize) as *mut crate::records::EeWorldFields
+        // SAFETY: town split runs on the simulation thread, which holds the world
+        let t = unsafe { crate::world::WorldRead::begin() };
+        crate::world::WorldView::global(&t)
+            .map_or(std::ptr::null_mut(), |w| w.fields().ptr() as *mut crate::records::EeWorldFields)
     }
 
     impl TownSplitHost for GameTowns {
