@@ -84,13 +84,11 @@ fn rts<'a>(u: P) -> &'a mut EeUnitsRtsUnitFields {
 }
 
 fn unf<'a>(u: P) -> &'a mut EeUnitsUnitFields {
-    // SAFETY: as rts
-    unsafe { &mut *crate::gamecpp::records::un_fields(u) }
+    crate::gamecpp::records::un(u)
 }
 
 fn cxf<'a>(cx: P) -> &'a mut EeUnitsComplexUnitFields {
-    // SAFETY: a live complex unit's record
-    unsafe { &mut *crate::gamecpp::records::cx_fields(cx) }
+    crate::gamecpp::records::cx(cx)
 }
 
 fn num_players() -> u32 {
@@ -115,8 +113,7 @@ fn map_tile_at(map: P, i: i64) -> P {
     if map == 0 {
         return 0;
     }
-    // SAFETY: live `Map`
-    unsafe { crate::rts::map::map_ref(map).tile_by_grid_index(i as usize).map_or(0, |t| t.as_handle() as P) }
+    super::map::map_rts_tile(map, i)
 }
 
 fn player(i: u64) -> P {
@@ -811,8 +808,7 @@ fn ghost_fields(u: P, io: &mut EeUnitsWorldIo) {
     let r = *rts(u);
     io.v[0] = r.mUnitID as i64;
     let class = crate::gamecpp::records::un(u).mUnitClass as P;
-    // SAFETY: the class's record
-    io.v[1] = if class != 0 { unsafe { (*crate::gamecpp::records::uc_fields(class)).mUnitType as i64 } } else { -1 };
+    io.v[1] = if class != 0 { crate::gamecpp::records::uc(class).mUnitType as i64 } else { -1 };
     let pl = crate::gamecpp::gameops_direct::un_player(u, &[], &[]) as usize;
     // SAFETY: the player's record
     io.v[2] = if pl != 0 { unsafe { (*crate::gamecpp::records::pl_rts(pl)).mPlayerID as i64 } } else { -1 };
@@ -983,8 +979,7 @@ fn apply_tile_types(types: &[i32]) {
             let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize;
             let t = types[(y * size + x) as usize];
             if tile != 0 && t >= 0 {
-                // SAFETY: live `Tile` owned by `map`
-                unsafe { (*(tile as *mut ee_sim::world::Tile)).set_terrain_type(t as i32) };
+                super::map::tile_set_terrain_type(tile, t);
             }
         }
     }

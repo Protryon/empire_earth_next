@@ -169,7 +169,8 @@ fn ask_effect_unit(ask: P) -> u64 {
 
 /// The complex unit of an effect's unit handle within an already-held `Units` borrow.
 fn unit_complex_in(units: &ee_sim::world::unit::Units, unit: u64) -> u64 {
-    units.get_by_handle(unit).expect("live effect unit").unit.mComplexUnit as u64
+    let uid = super::records::unit_id_in(units, unit).expect("live effect unit");
+    units.get(uid).expect("live effect unit").unit.mComplexUnit as u64
 }
 
 /// The complex unit of an answer's effect's unit.
@@ -180,9 +181,10 @@ fn ask_complex(ask: *mut c_void) -> P {
 
 fn farm_set_variant(ask: *mut c_void, variant: i32) {
     let unit = ask_effect_unit(ask as P);
-    crate::sim_world::with_world_mut(|w| {
-        let cx = unit_complex_in(w.units(), unit);
-        w.units_mut().get_by_handle_mut(cx).expect("live complex unit").complex.mCloaked = variant as u32;
+    super::records::with_units_mut(|units| {
+        let cx = unit_complex_in(units, unit);
+        let cx_id = super::records::unit_id_in(units, cx).expect("live complex unit");
+        units.get_mut(cx_id).expect("live complex unit").complex.mCloaked = variant as u32;
     });
 }
 fn farm_doppelganger_any(ask: *mut c_void) -> bool {
@@ -205,7 +207,8 @@ fn area_effects(ask: *mut c_void) -> i32 {
     let unit = ask_effect_unit(ask as P);
     super::records::with_units(|units| {
         let cx = unit_complex_in(units, unit);
-        units.get_by_handle(cx).expect("live complex unit").complex.mNumAreaEffects as i32
+        let cx_id = super::records::unit_id_in(units, cx).expect("live complex unit");
+        units.get(cx_id).expect("live complex unit").complex.mNumAreaEffects as i32
     })
 }
 fn glow_rows(_: *mut c_void) -> u32 {

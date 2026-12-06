@@ -862,10 +862,7 @@ pub(crate) fn sc_pdcs_reset() {
 
 fn dsu_model_sound(second: bool, index: usize) {
     let unit = ptr_slot(S::kScratchDsuUnit);
-    let class = crate::gamecpp::records::with_units(|units| {
-        let complex = units.get_by_handle(unit as u64).expect("live dsu unit").unit.mComplexUnit as u64;
-        units.get_by_handle(complex).expect("live dsu complex unit").unit.mUnitClass as usize
-    });
+    let class = crate::gamecpp::records::unit_complex_class(unit);
     // SAFETY: live class links, graphic object model, and debug sound scratch slot
     unsafe {
         let model = (*(class as *const ee_sim::world::UnitClass)).links.mModel

@@ -85,7 +85,7 @@ fn head<'a>(e: EffectPtr) -> &'a mut EeGfxEffectHead {
     unsafe { &mut *e }
 }
 
-use crate::gamecpp::records::{outer_part_in, with_unit, with_unit_mut, with_units};
+use crate::gamecpp::records::{outer_part_with_id_in, unit_id_in, with_unit, with_unit_mut, with_units};
 
 fn unit_complex(u: P) -> P {
     with_unit(u, |unit| unit.unit.mComplexUnit as P)
@@ -96,8 +96,7 @@ fn unit_class(u: P) -> P {
 }
 
 fn class_fields<'a>(uc: P) -> &'a EeUnitsUnitClassFields {
-    // SAFETY: a live unit class's record
-    unsafe { &*crate::gamecpp::records::uc_fields(uc) }
+    crate::gamecpp::records::uc(uc)
 }
 
 fn player_id(pl: P) -> u32 {
@@ -616,9 +615,10 @@ pub fn ee_gamecpp_fx_damaged_tick(e: EffectPtr) -> EeGfxDamagedTick {
     if unit != 0 && !unsafe { (*head(e).record).damaged.finished } {
         tick.has_unit = true;
         unit = with_units(|units| {
-            let u = units.get_by_handle(unit as u64).expect("live damaged unit");
+            let uid = unit_id_in(units, unit as u64).expect("live damaged unit");
+            let u = units.get(uid).expect("live damaged unit");
             if !u.rts.mTileNode.is_null() {
-                outer_part_in(units, unit)
+                outer_part_with_id_in(units, uid, unit).0
             } else {
                 unit
             }
@@ -746,11 +746,16 @@ pub fn ee_gamecpp_fx_goal_unit_location(_: *mut c_void, unit: u32, on_tile: bool
 pub fn ee_gamecpp_fx_goal_target(_: *mut c_void, target: *mut c_void, to: *mut Ge3DPoint) -> *mut c_void {
     let (t, class) = with_units(|units| {
         let mut cur = target as P;
-        let u = units.get_by_handle(cur as u64).expect("live target");
-        if !u.rts.mTileNode.is_null() {
-            cur = outer_part_in(units, cur);
-        }
-        let cls = units.get_by_handle(cur as u64).expect("live target").unit.mUnitClass as P;
+        let uid = unit_id_in(units, cur as u64).expect("live target");
+        let u = units.get(uid).expect("live target");
+        let out_id = if !u.rts.mTileNode.is_null() {
+            let (outer, oid) = outer_part_with_id_in(units, uid, cur);
+            cur = outer;
+            oid
+        } else {
+            uid
+        };
+        let cls = units.get(out_id).expect("live target").unit.mUnitClass as P;
         (cur, cls)
     });
     if crate::gamecpp::gameops_direct::uc_is_land_building(class, &[], &[]) != 0 {
