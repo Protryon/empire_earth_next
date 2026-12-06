@@ -7,7 +7,6 @@
 #![allow(non_snake_case)]
 
 use std::ffi::c_void;
-use std::os::raw::c_ulong;
 
 use ee_base::ustring::{
     ee_uwstring_assign, ee_uwstring_assign_text, ee_uwstring_new, ee_uwstring_new_copy, EeUWideStringObj,
@@ -148,17 +147,17 @@ impl EESMArea {
 #[repr(C)]
 #[derive(Debug)]
 pub struct EeScenarioObjectUnits {
-    pub mData: *mut c_ulong,
+    pub mData: *mut u32,
     pub mCount: usize,
     pub mCapacity: usize,
 }
 
 impl RawArray for EeScenarioObjectUnits {
-    type T = c_ulong;
-    fn parts(&mut self) -> (&mut *mut c_ulong, &mut usize, &mut usize) {
+    type T = u32;
+    fn parts(&mut self) -> (&mut *mut u32, &mut usize, &mut usize) {
         (&mut self.mData, &mut self.mCount, &mut self.mCapacity)
     }
-    fn data(&self) -> (*mut c_ulong, usize) {
+    fn data(&self) -> (*mut u32, usize) {
         (self.mData, self.mCount)
     }
 }
@@ -285,7 +284,7 @@ pub unsafe fn ee_scenario_effect_free(e: *mut EESMEffect) {
 ///
 /// # Safety
 /// `list` is a live list; `ids` points to `count` ids (or `count` is 0).
-pub unsafe fn ee_scenario_ids_assign(list: *mut EeScenarioObjectUnits, ids: *const c_ulong, count: usize) {
+pub unsafe fn ee_scenario_ids_assign(list: *mut EeScenarioObjectUnits, ids: *const u32, count: usize) {
     let ids = if count == 0 {
         &[][..]
     } else {
@@ -300,7 +299,7 @@ pub unsafe fn ee_scenario_ids_assign(list: *mut EeScenarioObjectUnits, ids: *con
 ///
 /// # Safety
 /// `list` is a live list.
-pub unsafe fn ee_scenario_ids_push(list: *mut EeScenarioObjectUnits, id: c_ulong) {
+pub unsafe fn ee_scenario_ids_push(list: *mut EeScenarioObjectUnits, id: u32) {
     // SAFETY: the caller's contract
     unsafe { (*list).push(id) };
 }
@@ -734,7 +733,7 @@ impl EESMMediaStrings {
 ///
 /// # Safety
 /// `m` is live media strings.
-pub unsafe fn ee_scenario_media_section(m: *mut EESMMediaStrings, k: c_ulong) -> *mut c_void {
+pub unsafe fn ee_scenario_media_section(m: *mut EESMMediaStrings, k: u32) -> *mut c_void {
     // SAFETY: the caller's contract
     unsafe { (*m).section(k as usize) as *mut EeUWideStringObj as *mut c_void }
 }
@@ -815,7 +814,7 @@ pub unsafe fn name<'a>(kind: u32, p: *mut c_void) -> &'a mut EeUWideStringObj {
 ///
 /// # Safety
 /// As [`name`].
-pub unsafe fn id<'a>(kind: u32, p: *mut c_void) -> &'a mut c_ulong {
+pub unsafe fn id<'a>(kind: u32, p: *mut c_void) -> &'a mut u32 {
     // SAFETY: the caller's contract
     unsafe {
         match kind {
@@ -869,7 +868,7 @@ mod tests {
             assert_eq!(o.mName.bytes(), b"<NONE>");
             o.mUnits.push(5);
             *id(EE_SCENARIO_LIST_OBJECTS, p) = 9;
-            assert_eq!((o.mUnits.as_slice(), o.mFields.mL64), (&[5 as c_ulong][..], 9));
+            assert_eq!((o.mUnits.as_slice(), o.mFields.mL64), (&[5 as u32][..], 9));
             free(EE_SCENARIO_LIST_OBJECTS, p);
         }
     }
@@ -890,7 +889,7 @@ mod tests {
             EESMEffect::copy(q as *mut EESMEffect, q as *const EESMEffect);
             let c = of::<EESMEffect>(q);
             assert_eq!((c.mFileName.bytes(), c.mFields.mObject), (&b"boom.wav"[..], 3));
-            assert_eq!(c.mObjects.as_slice(), [4 as c_ulong]);
+            assert_eq!(c.mObjects.as_slice(), [4 as u32]);
             *id(EE_SCENARIO_LIST_PENDING, q) = 6;
             assert_eq!(c.mFields.mID, 6);
             free(EE_SCENARIO_LIST_EFFECTS, p);

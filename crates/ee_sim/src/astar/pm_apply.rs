@@ -55,7 +55,6 @@ pub use game::*;
 
 #[cfg(not(test))]
 mod game {
-    use std::os::raw::c_long;
 
     use super::*;
     use crate::astar::cm::EeAStarCmTable;
@@ -231,7 +230,7 @@ mod game {
         if on {
             return (x, y);
         }
-        let (fx, fy) = ((x as c_long) as f32 + 0.5, (y as c_long) as f32 + 0.5);
+        let (fx, fy) = ((x as i32) as f32 + 0.5, (y as i32) as f32 + 0.5);
         // the point (x, y, 0) as a GE3DPoint in i2.. (three floats); the C++ writes the tile's `long`s at i0, i1
         let mut io = EePathIo::default();
         io.h[1] = map;
@@ -240,7 +239,7 @@ mod game {
         // SAFETY: the C++ wrote a `long` at the start of each of i0 and i1
         unsafe {
             let at = io.i.as_ptr();
-            (*(at as *const std::ffi::c_long) as i64, *(at.add(1) as *const std::ffi::c_long) as i64)
+            (*(at as *const i32) as i64, *(at.add(1) as *const i32) as i64)
         }
     }
 }

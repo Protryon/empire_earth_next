@@ -4,7 +4,7 @@
 //! deletion is the C++ `delete` of its class, registered by the class's constructors (`URefKind<T>`), as the network
 //! messages' deletions are (ee_game lle nemsg.rs). The layout is unchanged: the kind at 0, the count after it.
 
-use core::ffi::{c_ulong, c_void};
+use core::ffi::c_void;
 use core::sync::atomic::{AtomicPtr, Ordering};
 
 /// The classes counted by `UReferenceCounter` (the word at offset 0).
@@ -94,7 +94,7 @@ pub unsafe fn ee_ref_delete(object: *mut c_void) {
 /// `object` is a live counted object.
 pub unsafe fn reference(object: *mut c_void) {
     // SAFETY: its count (the callers' contract)
-    unsafe { *((object as usize + COUNT_AT) as *mut c_ulong) += 1 }
+    unsafe { *((object as usize + COUNT_AT) as *mut u32) += 1 }
 }
 
 /// `Dereference()`: the last reference deletes the object by its kind.
@@ -103,7 +103,7 @@ pub unsafe fn reference(object: *mut c_void) {
 /// `object` is a live counted object the caller holds a reference to.
 pub unsafe fn release(object: *mut c_void) {
     // SAFETY: its count (the callers' contract)
-    let count = unsafe { &mut *((object as usize + COUNT_AT) as *mut c_ulong) };
+    let count = unsafe { &mut *((object as usize + COUNT_AT) as *mut u32) };
     *count -= 1;
     if *count == 0 {
         // SAFETY: its last reference

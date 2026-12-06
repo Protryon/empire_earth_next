@@ -15,8 +15,6 @@
 // (the casts of the records' `long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
-use std::os::raw::{c_long, c_ulong};
-
 use ee_sim::world::{ClassView, GroupView, PlayerView, UnitView, WorldRead, WorldView};
 use ee_sim::world_field;
 use ee_ui::bgobj::EeUiBgCall;
@@ -125,13 +123,13 @@ pub(crate) fn main_group(op: u32, a: i64, b: i64, c: i64) -> Option<i64> {
                 | ((unit_type(&u) == TYPE_MARKET_CP) as i64) << 3
         }
         EE_SCREENS_MGR_OP_UNIT_L294 => {
-            unit(&t, a).and_then(|u| u.class()).map_or(0, |cl| world_field!(cl.fields(), mL294) as c_long as i64)
+            unit(&t, a).and_then(|u| u.class()).map_or(0, |cl| world_field!(cl.fields(), mL294) as i32 as i64)
         }
         EE_SCREENS_MGR_OP_AIRPORT => complex().is_some_and(|u| unit_type(&u) == TYPE_AIRPORT) as i64,
         EE_SCREENS_MGR_OP_COMPLEX_LOCAL => complex().is_some_and(|u| is_local(&t, &u)) as i64,
         EE_SCREENS_MGR_OP_COMMAND => complex()
             .and_then(|u| u.class())
-            .map_or(0, |cl| world_field!(cl.fields(), mCommands).get(b as usize).map_or(0, |&k| k as c_ulong as i64)),
+            .map_or(0, |cl| world_field!(cl.fields(), mCommands).get(b as usize).map_or(0, |&k| k as u32 as i64)),
         EE_SCREENS_MGR_OP_BEFORE_WW2 => complex()
             .and_then(|u| u.player())
             .and_then(|p| p.tech_tree())
@@ -178,7 +176,7 @@ pub(crate) fn portrait(op: u32, a: i64) -> Option<i64> {
     Some(match op {
         EE_SCREENS_PT_OP_LOCAL => unit(&t, a).is_some_and(|u| is_local(&t, &u)) as i64,
         EE_SCREENS_PT_OP_PRODUCTION => {
-            unit(&t, a).map_or(0, |u| world_field!(u.complex(), mProductionTime) as c_long as i64)
+            unit(&t, a).map_or(0, |u| world_field!(u.complex(), mProductionTime) as i32 as i64)
         }
         EE_SCREENS_PT_OP_RESEARCH => unit(&t, a).map_or(0, |u| u.current_research()),
         _ => return None,
@@ -208,9 +206,7 @@ pub(crate) fn status_button(op: u32, a: i64) -> Option<i64> {
         EE_SCREENS_SB_OP_UNIT_TYPE => selected().map_or(0, |u| unit_type(&u) as i64),
         EE_SCREENS_SB_OP_CLASS_PRESENT => class().is_some() as i64,
         EE_SCREENS_SB_OP_CLASS_GATE => class().is_some_and(|c| c.category() == CATEGORY_GATE) as i64,
-        EE_SCREENS_SB_OP_CLASS_NAME_ID => {
-            class().map_or(0, |c| world_field!(c.fields(), mNameStringID) as c_long as i64)
-        }
+        EE_SCREENS_SB_OP_CLASS_NAME_ID => class().map_or(0, |c| world_field!(c.fields(), mNameStringID) as i32 as i64),
         _ => return None,
     })
 }
@@ -224,12 +220,12 @@ pub(crate) fn mouse_mode(op: u32, a: i64, picked: u64, first: u64) -> Option<i64
     // the C++ read through NULL pointers here; the views answer 0
     let picked = || unit(&t, picked as i64);
     let complex = || picked().and_then(|u| u.complex_unit());
-    let capacity = |u: &UnitView<'_>| u.class().map_or(0, |c| world_field!(c.fields(), mGarrisonCapacity) as c_long);
+    let capacity = |u: &UnitView<'_>| u.class().map_or(0, |c| world_field!(c.fields(), mGarrisonCapacity) as i32);
     let player = |u: Option<UnitView<'_>>| u.and_then(|u| u.player()).map_or(0, |p| p.handle());
     Some(match (op, a) {
         (EE_SCREENS_MF_OP_MD_UNIT, EE_SCREENS_MF_UNIT_ID) => picked().map_or(0, |u| u.id() as i64),
         (EE_SCREENS_MF_OP_MD_UNIT, EE_SCREENS_MF_UNIT_FAMILY) => {
-            picked().and_then(|u| u.class()).map_or(0, |c| c.family() as c_ulong as i64)
+            picked().and_then(|u| u.class()).map_or(0, |c| c.family() as u32 as i64)
         }
         (EE_SCREENS_MF_OP_MD_UNIT, EE_SCREENS_MF_UNIT_IS_WALL) => {
             picked().and_then(|u| u.class()).is_some_and(|c| c.wall()) as i64
@@ -242,7 +238,7 @@ pub(crate) fn mouse_mode(op: u32, a: i64, picked: u64, first: u64) -> Option<i64
             complex().is_some_and(|u| capacity(&u) != 0) as i64
         }
         (EE_SCREENS_MF_OP_MD_UNIT, EE_SCREENS_MF_UNIT_COMPLEX_ROOM) => {
-            complex().is_some_and(|u| capacity(&u) != world_field!(u.complex(), mGarrisonCount) as c_long) as i64
+            complex().is_some_and(|u| capacity(&u) != world_field!(u.complex(), mGarrisonCount) as i32) as i64
         }
         (EE_SCREENS_MF_OP_MD_UNIT, EE_SCREENS_MF_UNIT_SAME_PLAYER) => {
             let first = unit(&t, first as i64).and_then(|u| u.complex_unit());
@@ -295,12 +291,10 @@ pub(crate) fn main_form(op: u32, a: i64) -> Option<i64> {
         EE_SCREENS_MF_OP_GROUP_HAS_FIRST => group(&t).is_some_and(|g| g.first_unit_handle() != 0) as i64,
         EE_SCREENS_MF_OP_HAS_VIEWED => current(&t).is_some_and(|p| p.selected_viewed_unit_handle() != 0) as i64,
         EE_SCREENS_MF_OP_RESOURCE => current(&t)
-            .map_or(0, |p| world_field!(p.saved(), mResourceCaps)[(a + 2).clamp(0, 6) as usize] as c_long as i64),
+            .map_or(0, |p| world_field!(p.saved(), mResourceCaps)[(a + 2).clamp(0, 6) as usize] as i32 as i64),
         EE_SCREENS_MF_OP_VICTORY_ENABLED => world(&t).is_some_and(|w| w.victory_enabled()) as i64,
         EE_SCREENS_MF_OP_IN_CINEMATIC => world(&t).is_some_and(|w| w.in_cinematic()) as i64,
-        EE_SCREENS_MF_OP_GAME_RESULT => {
-            current(&t).map_or(0, |p| world_field!(p.saved(), mGameResult) as c_ulong as i64)
-        }
+        EE_SCREENS_MF_OP_GAME_RESULT => current(&t).map_or(0, |p| world_field!(p.saved(), mGameResult) as u32 as i64),
         _ => return None,
     })
 }
@@ -382,8 +376,8 @@ pub(crate) fn diplomacy_player(index: u32, human: impl FnOnce() -> bool) -> Opti
     let t = token();
     let p = world(&t)?.player(index as usize)?;
     let saved = p.saved();
-    let caps: [c_long; 7] = world_field!(saved, mResourceCaps);
-    let enemies: [c_ulong; 17] = world_field!(saved, mEnemies);
+    let caps: [i32; 7] = world_field!(saved, mResourceCaps);
+    let enemies: [u32; 17] = world_field!(saved, mEnemies);
     Some(EeScreensDiplomacyPlayer {
         player_id: p.id(),
         game_result: world_field!(saved, mGameResult) as u32,
@@ -413,7 +407,7 @@ pub(crate) fn airport_selected(index: Option<usize>) -> bool {
 /// The control `index` of the form `form` (an `EEUIFMainGame*`; NULL when it has none).
 #[cfg_attr(test, allow(dead_code))]
 fn control(form: direct::Cpp, index: i64) -> direct::Cpp {
-    direct::control(form, index as c_ulong)
+    direct::control(form, index as u32)
 }
 
 /// The control's `SetDisplayMode(mode)` (a virtual: through the control's host).
@@ -480,7 +474,7 @@ pub(crate) fn main_group_toolkit(
 }
 
 /// `kFormSplash` (ee/EEUIManager.h).
-const FORM_SPLASH: c_ulong = 23;
+const FORM_SPLASH: u32 = 23;
 
 /// The UI manager (`gUIManager`: the last manager made, on the toolkit's direct path; NULL before and after it).
 #[cfg_attr(test, allow(dead_code))]
@@ -502,7 +496,7 @@ pub(crate) fn ui_message_manager(op: u32, a: i64) -> Option<i64> {
         }
         EE_SCREENS_UI_OP_HAS_MANAGER => (!manager().is_null()) as i64,
         EE_SCREENS_UI_OP_CURRENT_FORM => call(EeUiManagerCall::CurrentForm, 0),
-        EE_SCREENS_UI_OP_FORM_BY_ID => direct::form_by_id(manager(), a as c_ulong) as i64,
+        EE_SCREENS_UI_OP_FORM_BY_ID => direct::form_by_id(manager(), a as u32) as i64,
         EE_SCREENS_UI_OP_SWAP => {
             call(EeUiManagerCall::SwapForm, a as isize);
             0
@@ -557,7 +551,7 @@ pub(crate) fn ui_game(op: u32, a: i64, b: i64) -> Option<i64> {
             call(EeUiManagerCall::SwapForm, a as isize);
             0
         }
-        EE_SCREENS_UG_OP_FORM => direct::form_by_id(manager(), a as c_ulong) as i64,
+        EE_SCREENS_UG_OP_FORM => direct::form_by_id(manager(), a as u32) as i64,
         EE_SCREENS_UG_OP_PUSH => {
             call(EeUiManagerCall::Push, a as isize);
             0

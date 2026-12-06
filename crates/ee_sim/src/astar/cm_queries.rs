@@ -5,8 +5,6 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use std::ffi::c_long;
-
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_capture::{self as cap, Query};
 use crate::astar::cm_io;
@@ -22,13 +20,13 @@ fn token() -> WorldRead {
 }
 
 /// A unit's id (-1 for none) and tile (`mTileX`, `mTileY`).
-fn unit_facts(unit: u64) -> (i64, c_long, c_long) {
+fn unit_facts(unit: u64) -> (i64, i32, i32) {
     let t = token();
     // SAFETY: 0 or a live unit
     match unsafe { UnitView::of(&t, unit) } {
         Some(u) => {
             let (x, y) = u.tile_xy();
-            (u.id() as i64, x as c_long, y as c_long)
+            (u.id() as i64, x as i32, y as i32)
         }
         None => (-1, 0, 0),
     }
@@ -53,7 +51,7 @@ pub enum CmArea {
     PathArea,
 }
 
-fn pairs(p: &[EeHullPoint]) -> Vec<(c_long, c_long)> {
+fn pairs(p: &[EeHullPoint]) -> Vec<(i32, i32)> {
     p.iter().map(|t| (t.x, t.y)).collect()
 }
 
@@ -61,7 +59,7 @@ fn pairs(p: &[EeHullPoint]) -> Vec<(c_long, c_long)> {
 pub fn adjacent_ids(r: &EeAStarCmRecord, id: u16, with_self: bool) -> Vec<u16> {
     let q = Query::new(if with_self { cap::Q_CONNECTED_IDS } else { cap::Q_ADJACENT_IDS });
     q.i(id as i64);
-    let ids = if (id as c_long) < r.flags_width { r.adjacent_ids(id, with_self) } else { Vec::new() };
+    let ids = if (id as i32) < r.flags_width { r.adjacent_ids(id, with_self) } else { Vec::new() };
     q.shorts(&ids);
     ids
 }
@@ -88,7 +86,7 @@ pub fn in_same_continent(r: &EeAStarCmRecord, first: u64, second: u64) -> bool {
 }
 
 /// `InSameArea(tiles, kind)`.
-pub fn in_same_area(r: &EeAStarCmRecord, tiles: &[EeHullPoint], kind: c_long) -> bool {
+pub fn in_same_area(r: &EeAStarCmRecord, tiles: &[EeHullPoint], kind: i32) -> bool {
     let q = Query::new(cap::Q_IN_SAME_AREA);
     q.points(&pairs(tiles));
     q.i(kind as i64);
@@ -113,7 +111,7 @@ pub fn choke_points(r: &EeAStarCmRecord, id: u16, clear: bool, out: &mut Vec<u64
 }
 
 /// `AreConnected(first, second, flags)`.
-pub fn are_connected(first: u64, second: u64, flags: c_long) -> bool {
+pub fn are_connected(first: u64, second: u64, flags: i32) -> bool {
     let q = Query::new(cap::Q_CONNECTED);
     q.area(first);
     q.area(second);
@@ -141,7 +139,7 @@ pub fn sub_sector_at(r: &EeAStarCmRecord, unit: u64) -> u64 {
 
 /// `GetTilesNextTo(x, y, out, id)` without a CNTQ scope (its CNTN record): whether tile (x, y) is on continent
 /// `id` or on an adjacent one with a neighbour tile on `id`; `out` gets those neighbours.
-pub fn tiles_next_to(r: &EeAStarCmRecord, x: c_long, y: c_long, id: u16, out: &mut Vec<EePoint>) -> bool {
+pub fn tiles_next_to(r: &EeAStarCmRecord, x: i32, y: i32, id: u16, out: &mut Vec<EePoint>) -> bool {
     // the matrix's flags_width x flags_width entries
     let flags: &[bool] = r.tile_flags.as_deref().map_or(&[], |g| {
         let n = (r.flags_width * r.flags_width) as usize;
@@ -155,16 +153,16 @@ pub fn tiles_next_to(r: &EeAStarCmRecord, x: c_long, y: c_long, id: u16, out: &m
         r.height as u32,
         flags,
         r.flags_width as i32,
-        &mut |tx, ty| r.continent_id_at(tx as c_long, ty as c_long),
+        &mut |tx, ty| r.continent_id_at(tx as i32, ty as i32),
         out,
     );
-    let tiles: Vec<(c_long, c_long)> = out.iter().map(|p| (p.x as c_long, p.y as c_long)).collect();
+    let tiles: Vec<(i32, i32)> = out.iter().map(|p| (p.x as i32, p.y as i32)).collect();
     cap::next_to(x, y, id, result, &tiles);
     result
 }
 
 /// `IsNextToArea(x, y, id)`.
-pub fn is_next_to_area(r: &EeAStarCmRecord, x: c_long, y: c_long, id: u16) -> bool {
+pub fn is_next_to_area(r: &EeAStarCmRecord, x: i32, y: i32, id: u16) -> bool {
     let q = Query::new(cap::Q_NEXT_TO_AREA);
     q.i(x as i64);
     q.i(y as i64);
@@ -176,7 +174,7 @@ pub fn is_next_to_area(r: &EeAStarCmRecord, x: c_long, y: c_long, id: u16) -> bo
 }
 
 /// `RepairPathArea(tile)`.
-pub fn repair_path_area(r: &mut EeAStarCmRecord, x: c_long, y: c_long) {
+pub fn repair_path_area(r: &mut EeAStarCmRecord, x: i32, y: i32) {
     let q = Query::new(cap::Q_REPAIR_PATH_AREA);
     q.tile(x as i64, y as i64);
     crate::astar::cm_repair::repair_path_area(r, x, y);
@@ -199,7 +197,7 @@ pub fn remove_forest_tile(r: &mut EeAStarCmRecord, unit: u64) {
         if unsafe { crate::astar::world_view::ee_astar_tile_resource_kind(tl.handle()) } != 0 {
             for u in tl.units().flatten() {
                 let wood = u.class().is_some_and(|c| {
-                    let v: c_long = crate::world_field!(c.fields(), mResourceType);
+                    let v: i32 = crate::world_field!(c.fields(), mResourceType);
                     v as i64 == RESOURCE_WOOD
                 });
                 if wood && u.resource_amount() > 0 {
@@ -236,7 +234,7 @@ pub fn remove_sector_tiles_of(r: &mut EeAStarCmRecord, sector: u64) {
 impl EeAStarCmRecord {
     /// The area lookups by a tile (`GetChokePointAt`, `GetForestAt`, `GetHillAt`, `GetPathAreaAt`), with their
     /// CNTQ records: the area's handle, 0 for none.
-    pub fn area_at(&self, kind: CmArea, x: c_long, y: c_long) -> u64 {
+    pub fn area_at(&self, kind: CmArea, x: i32, y: i32) -> u64 {
         let q = Query::new(match kind {
             CmArea::ChokePoint => cap::Q_CHOKE_POINT_AT,
             CmArea::Forest => cap::Q_FOREST_AT,
@@ -281,21 +279,21 @@ impl EeAStarCmRecord {
         let mut points = Vec::new();
         // SAFETY: a listed continent is a live object
         unsafe { cm_io::area_tiles(c) }.set.points(crate::astar::sparse::PointList::All(1), &mut points);
-        q.points(&points.iter().map(|p| (p.x as c_long, p.y as c_long)).collect::<Vec<_>>());
+        q.points(&points.iter().map(|p| (p.x as i32, p.y as i32)).collect::<Vec<_>>());
         Some(points)
     }
 
     /// `GetLargestContinent(kind)`.
-    pub fn largest_continent(&self, kind: c_long) -> c_long {
+    pub fn largest_continent(&self, kind: i32) -> i32 {
         let q = Query::new(cap::Q_LARGEST_CONTINENT);
         q.i(kind as i64);
-        let result = cm_query::largest_continent(self, kind as i8) as c_long;
+        let result = cm_query::largest_continent(self, kind as i8) as i32;
         q.i(result as i64);
         result
     }
 
     /// `GetContinent(tile, kind)`: the kind's region id of the tile's path area.
-    pub fn region_id(&self, x: c_long, y: c_long, kind: c_long) -> u16 {
+    pub fn region_id(&self, x: i32, y: i32, kind: i32) -> u16 {
         let q = Query::new(cap::Q_CONTINENT);
         q.tile(x as i64, y as i64);
         q.i(kind as i64);
@@ -305,7 +303,7 @@ impl EeAStarCmRecord {
     }
 
     /// `GetRandomArea(kind, random, continent)` (`random` the caller's `URandom*`).
-    pub fn random_area(&self, kind: c_long, random: u64, continent: u16) -> u64 {
+    pub fn random_area(&self, kind: i32, random: u64, continent: u16) -> u64 {
         let q = Query::new(cap::Q_RANDOM_AREA);
         q.i(kind as i64);
         q.i(continent as i64);
@@ -315,7 +313,7 @@ impl EeAStarCmRecord {
     }
 
     /// `GetRandomContinent(kind, random)` (`random` the caller's `URandom*`).
-    pub fn random_continent(&self, kind: c_long, random: u64) -> u64 {
+    pub fn random_continent(&self, kind: i32, random: u64) -> u64 {
         let q = Query::new(cap::Q_RANDOM_CONTINENT);
         q.i(kind as i64);
         let result = cm_query::random_continent(self, kind as u8, random);

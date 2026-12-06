@@ -19,7 +19,7 @@
 )]
 
 use crate::gamecpp::pobj;
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::c_void;
 
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::netmsg::bodies::*;
@@ -64,11 +64,11 @@ const EFFECT_TARGET: i64 = 0xba;
 const EFFECT_DISBAND: i64 = 0xbc;
 /// `kAIKindAircraftCarrier`, `kAIKindSpaceCarrier`, `kUnitTypeAirport`, `kGoalUnloadTransport`,
 /// `kUnitCategoryFortress`.
-const AI_KIND_AIRCRAFT_CARRIER: c_ulong = 0xf;
-const AI_KIND_SPACE_CARRIER: c_ulong = 0x27;
-const UNIT_TYPE_AIRPORT: c_ulong = 0x42;
+const AI_KIND_AIRCRAFT_CARRIER: u32 = 0xf;
+const AI_KIND_SPACE_CARRIER: u32 = 0x27;
+const UNIT_TYPE_AIRPORT: u32 = 0x42;
 const MSG_GOAL_UNLOAD_TRANSPORT: i64 = 8;
-const UNIT_CATEGORY_FORTRESS: c_ulong = 0x1d;
+const UNIT_CATEGORY_FORTRESS: u32 = 0x1d;
 /// `kActionIdle`.
 const MSG_ACTION_IDLE: i64 = 5000;
 /// `kSoundButton2`, `kSoundIncomingChatMessage`, `kSoundClockTick`, `kSoundCashRegister`.
@@ -79,7 +79,7 @@ const SOUNDS: [i64; 2] = [0x3a8, 0xe];
 const MSG_SLOT_NONE: u8 = 0xff;
 const MSG_SLOT_SERVER: u8 = 0xfe;
 /// `kEECPChoiceClassic`.
-const ENGINE_CLASSIC: c_ulong = 0;
+const ENGINE_CLASSIC: u32 = 0;
 /// the resource strings (ee/EEStringIDs.h; EEMessage.cpp static_asserts them)
 const IDS_LOADING: i64 = 30663;
 const IDS_SAVING_GAME_AS: i64 = 30661;
@@ -104,13 +104,13 @@ fn group(g: P) -> *mut EeUnitsGroup {
 }
 
 /// `GetNumUnits()`.
-pub(crate) fn group_len(g: P) -> c_ulong {
+pub(crate) fn group_len(g: P) -> u32 {
     // SAFETY: a live group of the world
     unsafe { gh::ee_units_group_len(group(g)) }
 }
 
 /// `GetUnit(i)` (an `EEComplexUnit*`; 0 past the end).
-pub(crate) fn group_unit(g: P, i: c_long) -> P {
+pub(crate) fn group_unit(g: P, i: i32) -> P {
     // SAFETY: as group_len
     unsafe { gh::ee_units_group_unit(group(g), i) as P }
 }
@@ -173,11 +173,11 @@ fn patrol_group(u: P) -> u64 {
 
 /// A unit's `mUnitID` (`u` a live unit), read through the world view (the game actions' host's).
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn unit_id(u: P) -> c_ulong {
+pub(crate) fn unit_id(u: P) -> u32 {
     // SAFETY: the caller holds the world (a host call's thread); `u` a live unit
     let token = unsafe { WorldRead::begin() };
     // SAFETY: as above
-    unsafe { UnitView::of(&token, u as u64) }.map_or(0, |v| v.id() as c_ulong)
+    unsafe { UnitView::of(&token, u as u64) }.map_or(0, |v| v.id() as u32)
 }
 
 // ---- the complex units' bodies (ee_sim units cu_body.rs, cu_small.rs: EEComplexUnit's inline members call them)
@@ -198,7 +198,7 @@ fn cargo(u: P) -> Vec<u64> {
 }
 
 /// `EEEffect::SetLocalTo(player)` on effect `e` (an `EEEffect*`: its head's record).
-fn set_local(e: P, player: c_long) {
+fn set_local(e: P, player: i32) {
     // SAFETY: a live effect (its head, ee_gfx effect_obj.rs)
     let record = unsafe { (*(e as *const ee_render::gfx::effect_obj::EeGfxEffectHead)).record };
     super::fx_world::ee_gamecpp_fw_set_local(record, player);
@@ -274,7 +274,7 @@ pub(super) fn player_by_slot(slot: i64) -> P {
     super::world::ee_gamecpp_world_player_by_slot(world() as *mut c_void, slot as u8) as P
 }
 
-pub(super) fn num_players() -> c_ulong {
+pub(super) fn num_players() -> u32 {
     // SAFETY: the world's member
     crate::gamecpp::records::world_rts(world()).mNumPlayers
 }
@@ -291,7 +291,7 @@ fn replace_unit(unit: P, player: i64, class: P) -> P {
             ee_sim::units::uu_body::EE_UNITS_UB_DO_REPLACE_UNIT,
             unit as u64,
             class as u64,
-            player as c_ulong as i64,
+            player as u32 as i64,
             0,
             0,
         ) as P
@@ -385,7 +385,7 @@ fn chat_game_line(text: P) {
 /// The sender's selection (and its saved group) given a new formation of the requested type.
 fn change_formation(m: P) {
     let group = pobj(sender(m)).mActiveGroup as P;
-    let formation = ee_sim::formations::units::formation_new(get::<i32>(m, 1) as c_long) as P;
+    let formation = ee_sim::formations::units::formation_new(get::<i32>(m, 1) as i32) as P;
     md::formation_set_b5c(formation, get_bool(m, 2));
     group_set_formation(group, formation);
     // SAFETY: the live selection's head (EESelectedGroup::GetSavedGroup)
@@ -422,7 +422,7 @@ fn civ_upgrades_purchased(m: P) {
             ee_sim::units::player_objects::civilization_of(pl as u64) as *mut c_void,
             upgrades.as_ptr(),
             upgrades.len(),
-            index as c_long,
+            index as i32,
             true,
         );
         psaved(pl).mCivUpgradesPurchased = true;
@@ -517,7 +517,7 @@ impl ee_sim::tech::civ_file::CivFileHost for CivRequest {
                 };
                 let message = new_record(
                     ee_sim::message_ids::EEMessageID::kMessageCivUpgradesPurchased as u8,
-                    &[V::integer(i64::from(self.index)), V::integer(a as c_long as i64), list, V::string(self.name)],
+                    &[V::integer(i64::from(self.index)), V::integer(a as i32 as i64), list, V::string(self.name)],
                 );
                 if Ffi.civf_multiplayer() {
                     Ffi.civf_send(message);
@@ -573,7 +573,7 @@ impl ee_sim::tech::civ_file::CivFileHost for CivRequest {
 fn immediate_cargo_unload(m: P) {
     let transport = crate::gamecpp::gameops_direct::world_unit(0, &[get::<i32>(m, 1) as i64], &[]) as usize;
     let cargo = crate::gamecpp::gameops_direct::world_unit(0, &[get::<i32>(m, 2) as i64], &[]) as usize;
-    let mut text: c_long = 0;
+    let mut text: i32 = 0;
     if transport != 0
         && cargo != 0
         && uf(transport).mHitPoints > 0
@@ -602,7 +602,7 @@ fn immediate_cargo_unload(m: P) {
                     0,
                     std::ptr::null_mut(),
                 )
-            } as c_long;
+            } as i32;
         }
         let (x, y) = (rts(transport).mTileX, rts(transport).mTileY);
         let owner = crate::gamecpp::gameops_direct::un_player(transport, &[], &[]) as usize;
@@ -690,7 +690,7 @@ fn load_or_save_game(m: P) {
 /// The sender's cheat unit class changed: the old class's data unloaded for every player and the new one preloaded.
 fn load_unit_data(m: P) {
     let pl = sender(m);
-    let class = get::<i32>(m, 1) as c_ulong;
+    let class = get::<i32>(m, 1) as u32;
     if pfields(pl).mHackUnitClass != class {
         let preload = |load: bool, pl: P| {
             for i in 1..num_players() {
@@ -703,7 +703,7 @@ fn load_unit_data(m: P) {
             }
         };
         preload(false, pl);
-        pfields(pl).mHackUnitClass = get::<i32>(m, 1) as c_long as c_ulong;
+        pfields(pl).mHackUnitClass = get::<i32>(m, 1) as i32 as u32;
         preload(true, pl);
     }
 }
@@ -722,19 +722,19 @@ fn migration_slot_info(m: P) {
             chat(text.0, 1);
         }
         if !prts(world_player(index)).mObserverMode {
-            super::world::ee_gamecpp_world_remove_player(world() as *mut c_void, false, index as c_ulong);
+            super::world::ee_gamecpp_world_remove_player(world() as *mut c_void, false, index as u32);
             set_game_result(world_player(index), 2);
         }
     }
     prts(world_player(index)).mSlot = get::<u8>(m, 2);
-    if index as c_ulong == prts(current()).mPlayerID && super::net::global().is_client() {
+    if index as u32 == prts(current()).mPlayerID && super::net::global().is_client() {
         res(&text, IDS_NEW_HOST_ESTABLISHED);
         chat(text.0, 0);
     }
 }
 
 /// `cx->mGoalQueues[i].mGoals` timer's `AddTime(ms)` (an `EEUnitVectorItem` is its Rust queue's pointer).
-fn queue_add_time(cx: P, i: i64, ms: c_long) {
+fn queue_add_time(cx: P, i: i64, ms: i32) {
     // SAFETY: a live complex unit's queue vector (its first word the elements' start), the caller's index
     unsafe {
         let begin = *((cx + ee_sim::world::layout::layout().complex_goal_queues as usize) as *const *const usize);
@@ -773,24 +773,17 @@ fn unload_transport(goal: P) -> P {
 
 /// `f(UString(m->mString), UString("data\\Saved Games\\"))`: the record's file name and the saved games'
 /// directory as C++ `UString`s, for the saved games' load and save.
-fn with_save_names(m: P, f: impl FnOnce(*const c_void, *const c_void) -> c_long) -> c_long {
+fn with_save_names(m: P, f: impl FnOnce(*const c_void, *const c_void) -> i32) -> i32 {
     // SAFETY: the record's live string
     let name = unsafe { ee_base::ustring::ee_uwstring_text(wstr::state(super::mrecord::string(m))) };
     wstr::with_ustrings(name, c"data\\Saved Games\\".as_ptr(), f)
 }
 
 /// `pl->mEvents.AddEvent(U2DPoint<long>(x, y), kind, from, text, force)`.
-fn add_event(pl: P, x: i64, y: i64, kind: c_long, from: P, text: i64, force: bool) {
+fn add_event(pl: P, x: i64, y: i64, kind: i32, from: P, text: i64, force: bool) {
     // SAFETY: live players, on the simulation thread
     unsafe {
-        ee_sim::units::player_events::player_add(
-            pl as u64,
-            (x as c_long, y as c_long),
-            kind,
-            from as u64,
-            text as c_long,
-            force,
-        )
+        ee_sim::units::player_events::player_add(pl as u64, (x as i32, y as i32), kind, from as u64, text as i32, force)
     };
 }
 
@@ -851,8 +844,8 @@ fn send_flare(m: P) {
             ee_sim::units::player_kind::ee_units_player_flare_received(
                 ally as *mut c_void,
                 pl as *mut c_void,
-                x as c_long,
-                y as c_long,
+                x as i32,
+                y as i32,
             )
         };
     }
@@ -869,8 +862,8 @@ fn set_diplomatic_stance(m: P) {
     super::world::ee_gamecpp_world_set_stance(
         world() as *mut c_void,
         prts(pl).mPlayerID,
-        get::<i32>(m, 1) as c_long,
-        get::<i32>(m, 2) as c_long,
+        get::<i32>(m, 1) as i32,
+        get::<i32>(m, 2) as i32,
     );
     res(&ally, IDS_HOSTILE);
     res(&enemy, IDS_FRIENDLY);
@@ -898,8 +891,8 @@ pub fn ee_gamecpp_msg_start_loading(m: *mut c_void) {
     }
     md::lobby_read_lock();
     md::lobby_read_unlock();
-    crate::physics::set_random_seed(super::globals::get!(gPhysics), get::<i32>(m, 2) as c_long as c_ulong);
-    super::world::set_ui_seed(get::<i32>(m, 2) as c_long);
+    crate::physics::set_random_seed(super::globals::get!(gPhysics), get::<i32>(m, 2) as i32 as u32);
+    super::world::set_ui_seed(get::<i32>(m, 2) as i32);
     let comms = super::net::global();
     comms.set(EeNetCommsField::NumHumanPlayers, get::<u8>(m, 1) as u32);
     comms.set(EeNetCommsField::IsMultiplayerSession, (get::<u8>(m, 1) > 1) as u32);
@@ -915,16 +908,8 @@ fn improve_unit(m: P) {
         let owner = crate::gamecpp::gameops_direct::un_player(unit, &[], &[]) as usize;
         let kind = get::<i32>(m, 2) as i64;
         let unit_type = ucf(unit_class(unit)).mUnitType as i64;
-        if md::player_econ(
-            owner,
-            EE_UNITS_ECON_CAN_BUY,
-            0,
-            unit_type as c_long as i64,
-            kind as c_long as i64,
-            0,
-            0.0,
-            text.0,
-        ) != 0
+        if md::player_econ(owner, EE_UNITS_ECON_CAN_BUY, 0, unit_type as i32 as i64, kind as i32 as i64, 0, 0.0, text.0)
+            != 0
         {
             let unit_type = ucf(unit_class(unit)).mUnitType as i32 as i64;
             md::player_econ(owner, EE_UNITS_ECON_QUEUE_IMPROVEMENT, 0, unit_type, kind as i32 as i64, 0, 0.0, 0);
@@ -966,12 +951,12 @@ pub fn ee_gamecpp_msg_body(index: i64, m: *mut c_void) {
 /// The saved game's request (the old EEMLoadOrSaveGame::LoadOrSave; EEPhysics::ServeLoadSaveRequests): the game
 /// saved under the requested name, the auto-saves rotated for an auto-save, the mouse restored and an error box
 /// shown on failure; the request's tick.
-pub fn ee_gamecpp_msg_load_or_save(m: *mut c_void) -> c_long {
+pub fn ee_gamecpp_msg_load_or_save(m: *mut c_void) -> i32 {
     let m = m as P;
     let position = md::mouse_position();
     md::system_mouse_buffered(false);
     let result = with_save_names(m, |name, directory| {
-        super::persist_save::ee_gamecpp_ps_save_game(name, get::<i32>(m, 4) as c_ulong, get_bool(m, 2), directory)
+        super::persist_save::ee_gamecpp_ps_save_game(name, get::<i32>(m, 4) as u32, get_bool(m, 2), directory)
     }) as i64;
     if get::<u8>(m, 5) == 1 {
         super::persist_save::trim_auto_saves_now();
@@ -986,7 +971,7 @@ pub fn ee_gamecpp_msg_load_or_save(m: *mut c_void) -> c_long {
     if result != 0 {
         md::ui_show_load_save_error();
     }
-    get::<i32>(m, 3) as c_long
+    get::<i32>(m, 3) as i32
 }
 
 // ---- the messages' host's actions (EENetMsgHost's EE_NETMSG_OP_*; i the host's integers, f its floats)
@@ -1002,11 +987,11 @@ pub unsafe fn ee_gamecpp_msg_world_act(m: *mut c_void, i: *const i64, f: *const 
     let (i, f) = unsafe { (std::slice::from_raw_parts(i, 8), std::slice::from_raw_parts(f, 2)) };
     match i[0] {
         EE_NETMSG_WACT_ATTACK_PLAYERS => {
-            super::startup::ee_gamecpp_startup_attack_players(i[1] as c_long, i[2] as u8);
+            super::startup::ee_gamecpp_startup_attack_players(i[1] as i32, i[2] as u8);
         }
         EE_NETMSG_WACT_BUILD_GATE => {
             // the EETileCoordinate (two longs) the C++ takes by reference
-            let tile: [c_long; 2] = [f[0] as c_long, f[1] as c_long];
+            let tile: [i32; 2] = [f[0] as i32, f[1] as i32];
             // EEBuildGate(tile, player, technology, direction)
             // SAFETY: the simulation thread's gate build
             unsafe {
@@ -1014,9 +999,9 @@ pub unsafe fn ee_gamecpp_msg_world_act(m: *mut c_void, i: *const i64, f: *const 
                     ee_sim::units::ucb_gate::EE_UNITS_UCB_DO_BUILD_GATE,
                     std::ptr::null_mut(),
                     std::ptr::null_mut(),
-                    i[1] as c_long as u64,
+                    i[1] as i32 as u64,
                     (tile[0] as u32 as i64) | ((tile[1] as u32 as i64) << 32),
-                    (i[2] as c_long as u32 as i64) | ((i[3] as c_long as u32 as i64) << 32),
+                    (i[2] as i32 as u32 as i64) | ((i[3] as i32 as u32 as i64) << 32),
                     0.0,
                 )
             };
@@ -1048,10 +1033,10 @@ pub unsafe fn ee_gamecpp_msg_world_act(m: *mut c_void, i: *const i64, f: *const 
             md::ui_set_load_percent(i[1] as i32, i[2] as u32);
         }
         EE_NETMSG_WACT_POST_PHYSICS => {
-            md::physics_post(i[1] as c_ulong);
+            md::physics_post(i[1] as u32);
         }
         EE_NETMSG_WACT_COLLISION_UNIT => {
-            super::globals::set!(gCollisionDetectionUnit, i[1] as std::ffi::c_ulong);
+            super::globals::set!(gCollisionDetectionUnit, i[1] as u32);
         }
         EE_NETMSG_WACT_COLLISION_FLAGS => {
             // SAFETY: the world's member
@@ -1089,18 +1074,18 @@ pub unsafe fn ee_gamecpp_msg_world_act(m: *mut c_void, i: *const i64, f: *const 
             let s = unsafe { &mut *crate::gamecpp::records::opt_player_fields(slot.0) };
             match i[2] {
                 6 => {
-                    s.mEngine = if (value as i64) < crate::cp_engine::ee_cp_engine_choice_count() as c_ulong as i64 {
-                        value as c_ulong
+                    s.mEngine = if (value as i64) < crate::cp_engine::ee_cp_engine_choice_count() as u32 as i64 {
+                        value as u32
                     } else {
                         ENGINE_CLASSIC
                     };
                 }
                 5 => s.mIsReady = value > 0,
-                4 => s.mStartingCitizens = value as c_ulong,
-                3 => s.mTeam = value as c_ulong,
-                2 => s.mColor = value as c_ulong,
+                4 => s.mStartingCitizens = value as u32,
+                3 => s.mTeam = value as u32,
+                2 => s.mColor = value as u32,
                 1 => s.mPing = f[0],
-                0 => s.mType = value as c_ulong,
+                0 => s.mType = value as u32,
                 _ => {}
             }
             h(O::OptPlayerAssign, md::lobby_slot(i[1]), &[pa(slot.0)]);
@@ -1170,7 +1155,7 @@ pub unsafe fn ee_gamecpp_msg_world_act(m: *mut c_void, i: *const i64, f: *const 
         EE_NETMSG_WACT_CHAT_LOG => {
             let text = std::ffi::CString::new(wstr::bytes(super::mrecord::string(m))).unwrap_or_default();
             // SAFETY: a C string for the call
-            unsafe { crate::game_log::ee_game_log_chat(prts(a).mPlayerID as c_ulong, text.as_ptr()) };
+            unsafe { crate::game_log::ee_game_log_chat(prts(a).mPlayerID as u32, text.as_ptr()) };
         }
         EE_NETMSG_WACT_SHOW_CHAT => {
             // the sender a's chat target's text (an observer's: the observers'), the line
@@ -1264,8 +1249,8 @@ pub fn ee_gamecpp_msg_sound(index: i64) {
 pub unsafe fn ee_gamecpp_msg_select_list(pl: *mut c_void, how: i64, ids: *const i32, count: i64) {
     // the ids as the player's std::vector<long> held them
     // SAFETY: the caller's `count` ids
-    let list: Vec<c_long> =
-        unsafe { std::slice::from_raw_parts(ids, count as usize) }.iter().map(|&id| id as c_long).collect();
+    let list: Vec<i32> =
+        unsafe { std::slice::from_raw_parts(ids, count as usize) }.iter().map(|&id| id as i32).collect();
     // AddAndRemoveUnitsFromSelectedGroup, AddUnitsToSelectedGroup, SelectUnits
     let op = match how {
         0 => 5,
@@ -1281,9 +1266,9 @@ pub fn ee_gamecpp_msg_select(pl: *mut c_void, how: i64, id: i64) {
     let pl = pl as P;
     // RemoveUnitFromSelectedGroup's long id, AddUnitToSelectedGroup's and SelectUnit's unsigned long
     match how {
-        0 => select(pl, 8, id as c_long as i64, false, false),
-        1 => select(pl, 3, id as c_ulong as i64, true, false),
-        2 => select(pl, 2, id as c_ulong as i64, true, true),
+        0 => select(pl, 8, id as i32 as i64, false, false),
+        1 => select(pl, 3, id as u32 as i64, true, false),
+        2 => select(pl, 2, id as u32 as i64, true, true),
         _ => unselect_all(pl),
     }
 }
@@ -1297,9 +1282,7 @@ fn select(pl: P, op: i32, id: i64, flag: bool, flag2: bool) {
 /// EEPlayer::SetGameResult.
 fn set_game_result(pl: P, state: i64) {
     // SAFETY: the live player
-    unsafe {
-        ee_units_player_rest(pl as *mut c_void, EE_UNITS_PLAYER_REST_SET_GAME_RESULT, 0, state as c_long as i64, 0)
-    };
+    unsafe { ee_units_player_rest(pl as *mut c_void, EE_UNITS_PLAYER_REST_SET_GAME_RESULT, 0, state as i32 as i64, 0) };
 }
 
 /// The player's member `what` with one argument (EEPlayer's one-call members over ee_sim player_body.rs).
@@ -1323,29 +1306,21 @@ pub fn ee_gamecpp_msg_resource(pl: *mut c_void, how: i64, r: i64, amount: i64, f
         0 => {
             // SAFETY: a live player
             unsafe {
-                ee_sim::units::player_kind::ee_units_player_add_resource(
-                    pl as *mut c_void,
-                    r as c_long,
-                    amount as c_long,
-                )
+                ee_sim::units::player_kind::ee_units_player_add_resource(pl as *mut c_void, r as i32, amount as i32)
             };
         }
         1 => {
             // SAFETY: a live player
             unsafe {
-                ee_sim::units::player_kind::ee_units_player_take_resource(
-                    pl as *mut c_void,
-                    r as c_long,
-                    amount as c_long,
-                )
+                ee_sim::units::player_kind::ee_units_player_take_resource(pl as *mut c_void, r as i32, amount as i32)
             };
         }
         2 => {
             let trade = &mut psaved(pl).mResourceTrade[(r - 2) as usize];
-            *trade = trade.wrapping_add(amount as c_long);
+            *trade = trade.wrapping_add(amount as i32);
         }
         _ => {
-            md::add_tribute(pl, from as c_long, r as c_long, amount as c_long);
+            md::add_tribute(pl, from as i32, r as i32, amount as i32);
         }
     }
 }
@@ -1356,9 +1331,8 @@ pub fn ee_gamecpp_msg_disband(pl: *mut c_void, u: *mut c_void, factor: f32) {
     let (pl, u) = (pl as P, u as P);
     let class = ucf(unit_class(u));
     let (technology, unit_type) = (class.mTechnology, class.mUnitType);
-    let tech =
-        crate::tech_tree::objects::get(crate::tech_tree::objects::player_tree(pl), technology as std::ffi::c_long);
-    md::refund_technology(pl, tech, unit_type as c_long, factor);
+    let tech = crate::tech_tree::objects::get(crate::tech_tree::objects::player_tree(pl), technology as i32);
+    md::refund_technology(pl, tech, unit_type as i32, factor);
     let effect = crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_DISBAND], &[]) as usize;
     crate::gamecpp::gameops_direct::eff_unit(u, &[pa(effect), 0, 1, 0, 0], &[]);
     crate::gamecpp::gameops_direct::un_kill(u, &[0, 0, 0], &[]);
@@ -1370,7 +1344,7 @@ pub fn ee_gamecpp_msg_delete_refund(u: *mut c_void) {
     // u->GetPlayer()->GetTechTree()->Get(u->GetUnitClass()->GetTechnology())
     let owner = crate::gamecpp::gameops_direct::un_player(u, &[], &[]) as usize;
     let tree = crate::tech_tree::objects::player_tree(owner);
-    let tech = crate::tech_tree::objects::get(tree, ucf(unit_class(u)).mTechnology as c_long);
+    let tech = crate::tech_tree::objects::get(tree, ucf(unit_class(u)).mTechnology as i32);
     if tech != 0 {
         // RefundTechnology(tech, 0x20, gWorldTable.GetFloatValue(kWorldDeleteRefundFactor))
         let factor = ee_data::tables::ee_data_world_entry(
@@ -1406,7 +1380,7 @@ pub unsafe fn ee_gamecpp_msg_unit_act(i: *const i64, a: *mut c_void, u: *mut c_v
             cu(EE_UNITS_CU_DO_TOGGLE_JIT, u, 0);
         }
         EE_NETMSG_ACT_REMOVE_RESEARCH => {
-            cu(EE_UNITS_CU_DO_REMOVE_RESEARCH, u, i[1] as c_long as i64);
+            cu(EE_UNITS_CU_DO_REMOVE_RESEARCH, u, i[1] as i32 as i64);
         }
         EE_NETMSG_ACT_LOCK_GATE => {
             // a gate built as one piece (scenario Create effect) has no second or fourth part
@@ -1459,8 +1433,8 @@ pub unsafe fn ee_gamecpp_msg_unit_act(i: *const i64, a: *mut c_void, u: *mut c_v
             // `EEUGRust::NewLocation(GE2DPoint(i1, i2), false, false, false, 0.0f, false, false)`
             let goal = ee_sim::units::goal_calls::ee_units_goal_new_location(
                 false,
-                i[1] as c_long as f32,
-                i[2] as c_long as f32,
+                i[1] as i32 as f32,
+                i[2] as i32 as f32,
                 0.0,
                 false,
                 false,
@@ -1561,15 +1535,10 @@ pub unsafe fn ee_gamecpp_msg_player_act(i: *const i64, pl: *mut c_void) {
             let cheats = super::cheats::game_cheats();
             // SAFETY: the game's cheats
             unsafe {
-                super::cheats::ee_gamecpp_cheats_apply(
-                    cheats,
-                    i[1] as c_long,
-                    prts(pl).mPlayerID as c_long,
-                    i[2] as c_long,
-                )
+                super::cheats::ee_gamecpp_cheats_apply(cheats, i[1] as i32, prts(pl).mPlayerID as i32, i[2] as i32)
             };
         }
-        EE_NETMSG_PACT_CHAT_TYPE => psaved(pl).mChatType = i[1] as c_ulong,
+        EE_NETMSG_PACT_CHAT_TYPE => psaved(pl).mChatType = i[1] as u32,
         EE_NETMSG_PACT_SEND_CHAT => psaved(pl).mSendChatMessage[i[1] as usize] = i[2] != 0,
         EE_NETMSG_PACT_REPORT => {
             // SAFETY: the live player (`mSavedGroups.Set(0x14, ..)`, `Set(0x15, ..)`)
@@ -1597,23 +1566,16 @@ pub unsafe fn ee_gamecpp_msg_player_act(i: *const i64, pl: *mut c_void) {
             set_game_result(pl, 2);
         }
         EE_NETMSG_PACT_REMOVE_IMPROVEMENT => {
-            let queued = md::player_econ(
-                pl,
-                EE_UNITS_ECON_COUNT_QUEUED,
-                0,
-                i[1] as i32 as i64,
-                i[2] as c_long as i64,
-                0,
-                0.0,
-                0,
-            ) as c_long
-                != 0;
+            let queued =
+                md::player_econ(pl, EE_UNITS_ECON_COUNT_QUEUED, 0, i[1] as i32 as i64, i[2] as i32 as i64, 0, 0.0, 0)
+                    as i32
+                    != 0;
             md::player_econ(
                 pl,
                 EE_UNITS_ECON_REMOVE_QUEUED,
                 0,
-                i[1] as c_long as i64,
-                i[2] as c_long as i64,
+                i[1] as i32 as i64,
+                i[2] as i32 as i64,
                 queued as i64,
                 0.0,
                 0,
@@ -1727,10 +1689,10 @@ pub fn ee_gamecpp_msg_can_place(pl: *mut c_void, unit_type: i64, x: i64, y: i64,
             ee_sim::units::uu_adapt::ee_units_uu_can_place_at(
                 free_camera,
                 pl as u64,
-                unit_type as c_long,
+                unit_type as i32,
                 &location as *const Ge3DPoint as *const [f32; 3],
-                tx as c_long,
-                ty as c_long,
+                tx as i32,
+                ty as i32,
                 false,
                 0,
             )
@@ -1745,17 +1707,17 @@ pub fn ee_gamecpp_msg_can_place(pl: *mut c_void, unit_type: i64, x: i64, y: i64,
 pub fn ee_gamecpp_msg_group_command(
     group: *mut c_void,
     target: *mut c_void,
-    player_id: c_ulong,
-    command: c_long,
-    goal_queue: c_long,
+    player_id: u32,
+    command: i32,
+    goal_queue: i32,
 ) {
     let (group, target) = (group as P, target as P);
     let mut location = Ge3DPoint::default();
     let mut ground = Ge3DPoint::default();
-    let mut index = goal_queue as c_ulong;
+    let mut index = goal_queue as u32;
     let mut formation = md::group_formation_type(group);
-    let mut best_time: c_ulong = 0;
-    let mut markers: c_long = 0;
+    let mut best_time: u32 = 0;
+    let mut markers: i32 = 0;
     let mut done = false;
     let mut handle: u32 = 0;
     if super::net::global().get(EeNetCommsField::IsGamePaused) != 0 {
@@ -1766,7 +1728,7 @@ pub fn ee_gamecpp_msg_group_command(
     let target_effect = crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_TARGET], &[]) as usize;
     let count = || group_len(group);
     let fraction = count() as f32 * 0.05f32;
-    let mut rounded = ee_base::math::um::lrintf(fraction) as c_long;
+    let mut rounded = ee_base::math::um::lrintf(fraction) as i32;
     if (rounded as f32) < fraction {
         rounded += 1;
     }
@@ -1776,9 +1738,9 @@ pub fn ee_gamecpp_msg_group_command(
     }
     let local = |handle: u32| {
         let e = crate::gamecpp::gameops_direct::eff_get(0, &[handle as i64], &[]) as usize;
-        set_local(e, player_id as c_long);
+        set_local(e, player_id as i32);
     };
-    let last_goal = |u: P, q: c_ulong| -> P {
+    let last_goal = |u: P, q: u32| -> P {
         if (q as i64) < crate::gamecpp::gameops_direct::cx_num_goal_queues(u, &[], &[])
             && h(O::FxQueueGoalCount, u, &[q as i64]) != 0
         {
@@ -1787,13 +1749,13 @@ pub fn ee_gamecpp_msg_group_command(
             0
         }
     };
-    let mut i: c_ulong = 0;
+    let mut i: u32 = 0;
     while i < count() {
-        let unit = group_unit(group, i as c_long);
+        let unit = group_unit(group, i as i32);
         let slot = cf(unit).mFormationSlot;
         if (formation != 0 || !(slot < 15))
             && (formation != 1 || !(slot < 20))
-            && ((formation != 6 && formation != 7) || i % step as c_ulong != 0)
+            && ((formation != 6 && formation != 7) || i % step as u32 != 0)
         {
             i += 1;
             continue;
@@ -1803,7 +1765,7 @@ pub fn ee_gamecpp_msg_group_command(
             || class.mAIKind == AI_KIND_SPACE_CARRIER
             || class.mUnitType == UNIT_TYPE_AIRPORT
         {
-            let mut j: c_ulong = 0;
+            let mut j: u32 = 0;
             while (j as i64) < crate::gamecpp::gameops_direct::cx_num_goal_queues(unit, &[], &[]) {
                 if h(O::FxQueueGoalCount, unit, &[j as i64]) == 0 {
                     j += 1;
@@ -1817,7 +1779,7 @@ pub fn ee_gamecpp_msg_group_command(
                 j += 1;
             }
         } else {
-            index = goal_queue as c_ulong;
+            index = goal_queue as u32;
         }
         let goal = last_goal(unit, index);
         if goal == 0 {
@@ -1827,11 +1789,8 @@ pub fn ee_gamecpp_msg_group_command(
         }
         if command == 0xb8 && md::goal_has_location(goal) {
             h(O::FxGoalLocation, goal, &[ptr(&mut location)]);
-            if crate::gamecpp::gameops_direct::map_tile(
-                0,
-                &[location.x as c_long as i64, location.y as c_long as i64],
-                &[],
-            ) as usize
+            if crate::gamecpp::gameops_direct::map_tile(0, &[location.x as i32 as i64, location.y as i32 as i64], &[])
+                as usize
                 != 0
             {
                 ground = super::map::world_ground_point(&location);
@@ -1883,7 +1842,7 @@ pub fn ee_gamecpp_msg_group_command(
             );
             let e = crate::gamecpp::gameops_direct::eff_get(0, &[handle as i64], &[]) as usize;
             markers += 1;
-            set_local(e, player_id as c_long);
+            set_local(e, player_id as i32);
             done = true;
             if markers == 10 {
                 return;
@@ -1918,9 +1877,9 @@ pub fn ee_gamecpp_msg_group_command(
     if done {
         return;
     }
-    let mut i: c_ulong = 0;
+    let mut i: u32 = 0;
     while i < count() {
-        let unit = group_unit(group, i as c_long);
+        let unit = group_unit(group, i as i32);
         if !((index as i64) < crate::gamecpp::gameops_direct::cx_num_goal_queues(unit, &[], &[])) {
             i += 1;
             continue;

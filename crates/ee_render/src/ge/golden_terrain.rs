@@ -6,8 +6,6 @@
 // `c_ulong` is `u32` here but `u64` on LP64: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::c_ulong;
-
 use crate::ge::golden::{Section, SENTINEL};
 use crate::ge::terrain::{edge_planes, GeTerrainView, GeTmPoint, GeTmRow};
 use ee_base::math::types::*;
@@ -44,7 +42,7 @@ impl Mesh {
         GeTerrainView {
             point_rows: self.point_rows.as_ptr(),
             tile_rows: self.tile_rows.as_ptr(),
-            tile_row_count: self.tile_rows.len() as c_ulong,
+            tile_row_count: self.tile_rows.len() as u32,
             planes: self.planes.as_ptr(),
         }
     }
@@ -53,8 +51,8 @@ impl Mesh {
 /// One edge of the diamond moving: down to 0 (then held for `hold` rows), then up again; the other up to the last
 /// index (held as long), then down.
 struct Edges {
-    start: c_ulong,
-    end: c_ulong,
+    start: u32,
+    end: u32,
     falling: bool,
     rising: bool,
     bottom: u32,
@@ -62,7 +60,7 @@ struct Edges {
 }
 
 impl Edges {
-    fn step(&mut self, last: c_ulong, hold: u32) {
+    fn step(&mut self, last: u32, hold: u32) {
         if self.falling {
             if self.start != 0 {
                 self.start -= 1;
@@ -92,7 +90,7 @@ impl Edges {
 
 /// `CreateFlatMesh`'s rows (the tile rows turn at once, the point rows after two rows at the edge), as the driver
 /// builds them, with the heights and normals drawn.
-fn build(r: &mut Rng, width: c_ulong, height: c_ulong, normals: &[GeVector]) -> Mesh {
+fn build(r: &mut Rng, width: u32, height: u32, normals: &[GeVector]) -> Mesh {
     let tile_row_count = width + height;
     let mut e = Edges { start: height - 1, end: height, falling: true, rising: true, bottom: 0, top: 0 };
     let mut tile_rows = Vec::new();

@@ -22,7 +22,7 @@
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::c_void;
 use std::ops::Deref;
 use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrd};
 use std::sync::{Arc, Mutex, Weak};
@@ -538,9 +538,9 @@ struct Player {
 struct Client {
     name: Cell<isize>,
     id: Cell<u16>,
-    flags: Cell<c_ulong>,
-    won_user_id: Cell<c_ulong>,
-    cd_key_id: Cell<c_ulong>,
+    flags: Cell<u32>,
+    won_user_id: Cell<u32>,
+    cd_key_id: Cell<u32>,
     chat_member: Cell<u8>,
     game_member: Cell<u8>,
     chat_group: Cell<u16>,
@@ -560,13 +560,13 @@ struct ClientList {
 
 struct Friend {
     name: Cell<isize>,
-    user_id: Cell<c_ulong>,
+    user_id: Cell<u32>,
     address: RefCell<EeWonIpAddr>,
     location: Cell<isize>,
-    last_search: Cell<c_ulong>,
+    last_search: Cell<u32>,
     flags: Cell<u8>,
-    last_locate: Cell<c_ulong>,
-    search_start: Cell<c_ulong>,
+    last_locate: Cell<u32>,
+    search_start: Cell<u32>,
     anonymous: Cell<bool>,
 }
 
@@ -574,9 +574,9 @@ struct Group {
     name: Cell<isize>,
     id: Cell<u16>,
     captain: Cell<u16>,
-    num_clients: Cell<c_ulong>,
-    max_clients: Cell<c_ulong>,
-    flags: Cell<c_ulong>,
+    num_clients: Cell<u32>,
+    max_clients: Cell<u32>,
+    flags: Cell<u32>,
     clients: Cell<isize>,
     /// `SetMembers`' lookup list (the call's argument, for the next `GroupSetMembers`)
     members_from: Cell<isize>,
@@ -594,12 +594,12 @@ struct Game {
     show_details: Cell<bool>,
     have_details: Cell<bool>,
     ping_replied: Cell<bool>,
-    last_seen: Cell<c_long>,
+    last_seen: Cell<i32>,
     filtered: Cell<bool>,
-    num_players: Cell<c_long>,
-    open_slots: Cell<c_long>,
-    game_type: Cell<c_long>,
-    skill: Cell<c_long>,
+    num_players: Cell<i32>,
+    open_slots: Cell<i32>,
+    game_type: Cell<i32>,
+    skill: Cell<i32>,
     clients: Cell<isize>,
     address: RefCell<EeWonIpAddr>,
     captain: Cell<u16>,
@@ -608,7 +608,7 @@ struct Game {
 }
 
 struct GameList {
-    ty: Cell<c_long>,
+    ty: Cell<i32>,
     id_games: IdMap,
     addr_games: AddrMap,
     id_cursor: (Cell<bool>, Cell<u16>),
@@ -621,7 +621,7 @@ struct Server {
     address: RefCell<EeWonIpAddr>,
     num_chat: Cell<i32>,
     num_clients: Cell<i32>,
-    last_ping: Cell<c_ulong>,
+    last_ping: Cell<u32>,
     querying: Cell<bool>,
     groups: IdMap,
     clients: Cell<isize>,
@@ -916,7 +916,7 @@ fn game_op(op: EeWonModelOp, a: isize, bb: isize, c: isize) -> Option<isize> {
         }
         // `ReadBuffer aBuffer(b, c); g->ReadSummary(aBuffer)`
         O::GameReadSummaryBytes => {
-            let mut r = ee_won_net::buffer::EeWonReadBuffer::new(bb as *const u8, c as c_ulong);
+            let mut r = ee_won_net::buffer::EeWonReadBuffer::new(bb as *const u8, c as u32);
             crate::modelbuf::game_call(
                 a,
                 crate::modelbuf::EeWonModelBufCall::ReadSummary,
@@ -1287,9 +1287,9 @@ impl EeWonModel {
             (Body::Client(c), _) => match f {
                 F::ClientName => self.assign(&c.name, v),
                 F::ClientId => c.id.set(v as u16),
-                F::ClientFlags => c.flags.set(v as c_ulong),
-                F::ClientWonUserId => c.won_user_id.set(v as c_ulong),
-                F::ClientCdKeyId => c.cd_key_id.set(v as c_ulong),
+                F::ClientFlags => c.flags.set(v as u32),
+                F::ClientWonUserId => c.won_user_id.set(v as u32),
+                F::ClientCdKeyId => c.cd_key_id.set(v as u32),
                 F::ClientChatMemberFlags => c.chat_member.set(v as u8),
                 F::ClientGameMemberFlags => c.game_member.set(v as u8),
                 F::ClientChatGroupId => c.chat_group.set(v as u16),
@@ -1305,13 +1305,13 @@ impl EeWonModel {
             },
             (Body::Friend(r), _) => match f {
                 F::FriendName => self.assign(&r.name, v),
-                F::FriendUserId => r.user_id.set(v as c_ulong),
+                F::FriendUserId => r.user_id.set(v as u32),
                 F::FriendAddress => *r.address.borrow_mut() = addr(),
                 F::FriendLocation => self.assign(&r.location, v),
-                F::FriendLastSearch => r.last_search.set(v as c_ulong),
+                F::FriendLastSearch => r.last_search.set(v as u32),
                 F::FriendFlags => r.flags.set(v as u8),
-                F::FriendLastLocate => r.last_locate.set(v as c_ulong),
-                F::FriendSearchStart => r.search_start.set(v as c_ulong),
+                F::FriendLastLocate => r.last_locate.set(v as u32),
+                F::FriendSearchStart => r.search_start.set(v as u32),
                 F::FriendAnonymous => r.anonymous.set(v != 0),
                 _ => {}
             },
@@ -1319,9 +1319,9 @@ impl EeWonModel {
                 F::GroupName => self.assign(&g.name, v),
                 F::GroupId => g.id.set(v as u16),
                 F::GroupCaptainId => g.captain.set(v as u16),
-                F::GroupNumClients => g.num_clients.set(v as c_ulong),
-                F::GroupMaxClients => g.max_clients.set(v as c_ulong),
-                F::GroupFlags => g.flags.set(v as c_ulong),
+                F::GroupNumClients => g.num_clients.set(v as u32),
+                F::GroupMaxClients => g.max_clients.set(v as u32),
+                F::GroupFlags => g.flags.set(v as u32),
                 F::GroupClients => self.assign(&g.clients, v),
                 _ => {}
             },
@@ -1337,12 +1337,12 @@ impl EeWonModel {
                 F::GameShowDetails => g.show_details.set(v != 0),
                 F::GameHaveDetails => g.have_details.set(v != 0),
                 F::GamePingReplied => g.ping_replied.set(v != 0),
-                F::GameLastSeen => g.last_seen.set(v as c_long),
+                F::GameLastSeen => g.last_seen.set(v as i32),
                 F::GameFiltered => g.filtered.set(v != 0),
-                F::GameNumPlayers => g.num_players.set(v as c_long),
-                F::GameOpenSlots => g.open_slots.set(v as c_long),
-                F::GameType => g.game_type.set(v as c_long),
-                F::GameSkill => g.skill.set(v as c_long),
+                F::GameNumPlayers => g.num_players.set(v as i32),
+                F::GameOpenSlots => g.open_slots.set(v as i32),
+                F::GameType => g.game_type.set(v as i32),
+                F::GameSkill => g.skill.set(v as i32),
                 F::GameClients => self.assign(&g.clients, v),
                 F::GameAddress => *g.address.borrow_mut() = addr(),
                 F::GameCaptainId => g.captain.set(v as u16),
@@ -1350,13 +1350,13 @@ impl EeWonModel {
                 F::GamePing => g.ping.set(v as u16),
                 _ => {}
             },
-            (Body::GameList(l), F::GameListType) => l.ty.set(v as c_long),
+            (Body::GameList(l), F::GameListType) => l.ty.set(v as i32),
             (Body::Server(s), _) => match f {
                 F::ServerName => self.assign(&s.name, v),
                 F::ServerAddress => *s.address.borrow_mut() = addr(),
                 F::ServerNumChat => s.num_chat.set(v as i32),
                 F::ServerNumClients => s.num_clients.set(v as i32),
-                F::ServerLastPing => s.last_ping.set(v as c_ulong),
+                F::ServerLastPing => s.last_ping.set(v as u32),
                 F::ServerQuerying => s.querying.set(v != 0),
                 F::ServerClients => self.assign(&s.clients, v),
                 F::ServerConnection => self.assign(&s.connection, v),
@@ -1659,7 +1659,7 @@ impl EeWonModel {
             i += 1;
         }
     }
-    fn list_find_by_won_id(&self, id: c_ulong) -> isize {
+    fn list_find_by_won_id(&self, id: u32) -> isize {
         let l = &self.list().clients;
         for i in 0..l.len() {
             let c = l.at(i);
@@ -1771,7 +1771,7 @@ impl EeWonModel {
                 self.group_clients().list_add(client);
             }
         }
-        g.num_clients.set(self.group_clients().list().clients.len() as c_ulong);
+        g.num_clients.set(self.group_clients().list().clients.len() as u32);
     }
     fn group_add(&self, client: isize, flags: u8) {
         let g = self.group();
@@ -1780,12 +1780,12 @@ impl EeWonModel {
         c.client_set_group_id(g.id.get(), self.group_is_game());
         c.client_set_member_flags(flags, self.group_is_game());
         c.client_set_captain(c.client().id.get() == g.captain.get(), self.group_is_game());
-        g.num_clients.set(self.group_clients().list().clients.len() as c_ulong);
+        g.num_clients.set(self.group_clients().list().clients.len() as u32);
     }
     fn group_remove(&self, id: u16) -> isize {
         let g = self.group();
         let client = self.group_clients().list_remove(id);
-        g.num_clients.set(self.group_clients().list().clients.len() as c_ulong);
+        g.num_clients.set(self.group_clients().list().clients.len() as u32);
         if client != 0 {
             must(client).client_clear_group(g.id.get(), self.group_is_game());
         }
@@ -1956,7 +1956,7 @@ impl EeWonModel {
             self.assign(&g.name, name);
         }
         if s.read & 8 != 0 {
-            g.skill.set(s.skill as c_long);
+            g.skill.set(s.skill as i32);
         }
         if s.read & 0x10 != 0 {
             g.has_password.set(s.has_password);
@@ -1964,10 +1964,10 @@ impl EeWonModel {
             g.ask_to_join.set(s.ask_to_join);
         }
         if s.read & 0x20 != 0 {
-            g.num_players.set(s.players as c_long);
+            g.num_players.set(s.players as i32);
         }
         if s.read & 0x40 != 0 {
-            g.open_slots.set(s.open_slots as c_long);
+            g.open_slots.set(s.open_slots as i32);
         }
     }
 
@@ -2072,7 +2072,7 @@ impl EeWonModel {
             l.addr_games.at(i)
         }
     }
-    fn game_list_remove_stale(&self, max_age: c_long, now: i64) -> bool {
+    fn game_list_remove_stale(&self, max_age: i32, now: i64) -> bool {
         if self.by_id() {
             return false;
         }
@@ -2116,7 +2116,7 @@ impl EeWonModel {
             i += 1;
         }
     }
-    fn server_clear_friend_locations(&self, now: c_ulong, empty: isize) {
+    fn server_clear_friend_locations(&self, now: u32, empty: isize) {
         let l = self.server_clients();
         let mut i = 0;
         while i < l.list().clients.len() {
@@ -2255,7 +2255,7 @@ impl EeWonModel {
     fn server_connected(&self) -> bool {
         self.server().connection.get() != 0
     }
-    fn server_disconnect(&self, now: c_ulong, empty: isize) {
+    fn server_disconnect(&self, now: u32, empty: isize) {
         let s = self.server();
         if s.connection.get() != 0 {
             self.server_clear_friend_locations(now, empty);
@@ -2339,10 +2339,10 @@ unsafe fn dispatch(m: &EeWonModel, call: EeWonModelCall, a: isize, bb: isize, c:
                 let cc = m.client();
                 let v = slice::<isize>(bb, 4);
                 m.assign(&cc.name, a);
-                cc.flags.set(v[0] as c_ulong);
+                cc.flags.set(v[0] as u32);
                 cc.id.set(v[1] as u16);
-                cc.won_user_id.set(v[2] as c_ulong);
-                cc.cd_key_id.set(v[3] as c_ulong);
+                cc.won_user_id.set(v[2] as u32);
+                cc.cd_key_id.set(v[3] as u32);
                 0
             }
             C::ClientUpdateIgnore => {
@@ -2392,7 +2392,7 @@ unsafe fn dispatch(m: &EeWonModel, call: EeWonModelCall, a: isize, bb: isize, c:
             }
             C::ListFind => m.list().clients.get(a as u16),
             C::ListRemove => m.list_remove(a as u16),
-            C::ListFindByWonId => m.list_find_by_won_id(a as c_ulong),
+            C::ListFindByWonId => m.list_find_by_won_id(a as u32),
             C::ListClearInvited => {
                 m.list_clear_invited();
                 0
@@ -2421,13 +2421,13 @@ unsafe fn dispatch(m: &EeWonModel, call: EeWonModelCall, a: isize, bb: isize, c:
             C::FriendStartLocate => {
                 let f = m.friend();
                 f.flags.set(model::friend_start_locate());
-                f.search_start.set(a as c_ulong);
+                f.search_start.set(a as u32);
                 0
             }
             C::FriendEndLocate => {
                 let f = m.friend();
                 f.flags.set(model::friend_end_locate(f.flags.get()));
-                f.last_locate.set(a as c_ulong);
+                f.last_locate.set(a as u32);
                 0
             }
             C::GroupSetRouting => {
@@ -2436,10 +2436,10 @@ unsafe fn dispatch(m: &EeWonModel, call: EeWonModelCall, a: isize, bb: isize, c:
                 let v = slice::<isize>(bb, 5);
                 g.id.set(v[0] as u16);
                 m.assign(&g.name, a);
-                g.num_clients.set(v[1] as c_ulong);
-                g.flags.set(v[2] as c_ulong);
+                g.num_clients.set(v[1] as u32);
+                g.flags.set(v[2] as u32);
                 g.captain.set(v[3] as u16);
-                g.max_clients.set(v[4] as c_ulong);
+                g.max_clients.set(v[4] as u32);
                 0
             }
             C::GroupSetMembers => {
@@ -2537,7 +2537,7 @@ unsafe fn dispatch(m: &EeWonModel, call: EeWonModelCall, a: isize, bb: isize, c:
                 let l = m.game_list();
                 b(if m.by_id() { l.id_games.len() == 0 } else { l.addr_games.len() == 0 })
             }
-            C::GameListRemoveStale => b(m.game_list_remove_stale(a as c_long, bb as i64)),
+            C::GameListRemoveStale => b(m.game_list_remove_stale(a as i32, bb as i64)),
             C::ServerHasAddress => b(m.server_has_address(slice(a, bb as usize))),
             C::ServerSyncClients => {
                 let l = m.server_clients();
@@ -2550,7 +2550,7 @@ unsafe fn dispatch(m: &EeWonModel, call: EeWonModelCall, a: isize, bb: isize, c:
                 0
             }
             C::ServerClearFriendLocations => {
-                m.server_clear_friend_locations(a as c_ulong, d);
+                m.server_clear_friend_locations(a as u32, d);
                 0
             }
             C::ServerSyncGroups => {
@@ -2569,7 +2569,7 @@ unsafe fn dispatch(m: &EeWonModel, call: EeWonModelCall, a: isize, bb: isize, c:
             C::ServerRemoveClientFromGroup => m.server_remove_client_from_group(a as u16, bb),
             // `GetClient(int)`: the id converted to the key type
             C::ServerGetClient => m.server_clients().list().clients.get(a as u16),
-            C::ServerFindByWonId => m.server_clients().list_find_by_won_id(a as c_ulong),
+            C::ServerFindByWonId => m.server_clients().list_find_by_won_id(a as u32),
             C::ServerMyClient => {
                 let id = m.server().my_client.get();
                 if id == 0xffff {
@@ -2605,7 +2605,7 @@ unsafe fn dispatch(m: &EeWonModel, call: EeWonModelCall, a: isize, bb: isize, c:
                 0
             }
             C::ServerDisconnect => {
-                m.server_disconnect(a as c_ulong, d);
+                m.server_disconnect(a as u32, d);
                 0
             }
             C::ServerListInsert => m.server_list_insert(addr(a)),
@@ -2643,7 +2643,7 @@ struct RouteGroup {
     name: Vec<u16>,
     captain: u16,
     max_clients: u16,
-    flags: c_ulong,
+    flags: u32,
     /// the field at +0x2a: the current member count despite its name
     max_players: u16,
     members: Vec<(u16, u8)>,
@@ -2671,7 +2671,7 @@ fn route_groups(op: Option<&ee_won_net::routeop::RouteOp>) -> Vec<RouteGroup> {
                 name: g.name.clone(),
                 captain: g.captain,
                 max_clients: g.max_clients,
-                flags: g.flags as c_ulong,
+                flags: g.flags as u32,
                 max_players: g.max_players,
                 members: g.members.iter().map(|(&k, m)| (k, m.borrow().flags)).collect(),
             }
@@ -2689,7 +2689,7 @@ fn route_notice_group(op: Option<&ee_won_net::routeop::RouteOp>) -> RouteGroup {
         name: op.map_or_else(Vec::new, |o| o.text(EE_WON_RTT_NAME).to_vec()),
         captain: 0,
         max_clients: num(EE_WON_RTF_MAX_CLIENTS) as u16,
-        flags: num(EE_WON_RTF_GROUP_FLAGS) as c_ulong,
+        flags: num(EE_WON_RTF_GROUP_FLAGS) as u32,
         max_players: 0,
         members: Vec::new(),
     }
@@ -2708,10 +2708,10 @@ impl EeWonModel {
         let name = self.route_text(&r.name);
         let cc = self.client();
         self.assign(&cc.name, name);
-        cc.flags.set(r.flags as c_ulong);
+        cc.flags.set(r.flags as u32);
         cc.id.set(r.id);
-        cc.won_user_id.set(r.user_id as c_ulong);
-        cc.cd_key_id.set(r.cd_key as c_ulong);
+        cc.won_user_id.set(r.user_id as u32);
+        cc.cd_key_id.set(r.cd_key as u32);
         self.release(name);
     }
     /// `LobbyGroup::ReadRoutingInfo` (this a room): the id, name, current count, flags, captain and capacity; then,
@@ -2721,10 +2721,10 @@ impl EeWonModel {
         let g = self.group();
         g.id.set(r.id);
         self.assign(&g.name, name);
-        g.num_clients.set(r.max_players as c_ulong);
+        g.num_clients.set(r.max_players as u32);
         g.flags.set(r.flags);
         g.captain.set(r.captain);
-        g.max_clients.set(r.max_clients as c_ulong);
+        g.max_clients.set(r.max_clients as u32);
         if clients != 0 {
             g.members_from.set(clients);
             let ids: Vec<u16> = r.members.iter().map(|m| m.0).collect();
@@ -2882,14 +2882,14 @@ pub(crate) fn route_op(
         O::ServerRemoveClientFromGroup => m().server_remove_client_from_group(bb as u16, c),
         O::ServerDo => {
             match bb {
-                1 => m().server_disconnect(now() as c_ulong, empty),
+                1 => m().server_disconnect(now() as u32, empty),
                 2 => m().server_clients().list_clear_invited(),
                 3 => m().server_update_friends(),
                 4 => {
                     call(m(), EeWonModelCall::ServerClearGroups, 0, 0, 0);
                 }
                 5 => m().server().querying.set(c != 0),
-                6 => m().server().last_ping.set(c as c_ulong),
+                6 => m().server().last_ping.set(c as u32),
                 7 => m().server().my_client.set(c as u16),
                 8 => m().assign(&m().server().connection, c),
                 _ => {}
@@ -2945,7 +2945,7 @@ pub(crate) fn route_op(
             let x = m();
             match bb {
                 1 => x.client_set_member_flags(c as u8, d != 0),
-                2 => x.client().flags.set(c as c_ulong),
+                2 => x.client().flags.set(c as u32),
                 3 => x.client().is_friend.set(c != 0),
                 4 => x.client().invited.set(c != 0),
                 _ => {}
@@ -2981,7 +2981,7 @@ pub(crate) fn route_op(
                 5 => {
                     call(x, EeWonModelCall::FriendStartLocate, c, 0, 0);
                 }
-                6 => x.friend().last_search.set(c as c_ulong),
+                6 => x.friend().last_search.set(c as u32),
                 7 => {
                     call(x, EeWonModelCall::FriendEndLocate, c, 0, 0);
                 }
@@ -3437,7 +3437,7 @@ pub(crate) fn eegame_op(op: crate::eegame::EeWonEeGameOp, game: isize, a: isize,
         O::IsHost => b(g().game().is_host.get()),
         O::MaxPlayers => g().game().open_slots.get() as isize,
         O::SetMaxPlayers => {
-            g().game().open_slots.set(a as c_long);
+            g().game().open_slots.set(a as i32);
             0
         }
         O::GameType => g().game().game_type.get() as isize,

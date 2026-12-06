@@ -1,6 +1,5 @@
 use super::*;
 use std::cell::RefCell;
-use std::ffi::c_ulong;
 
 // a stand-in object: a counter per address (each test's objects are its own thread's)
 thread_local! {
@@ -32,14 +31,14 @@ unsafe extern "C" fn h_kill(_: *mut c_void) {}
 unsafe extern "C" fn h_killed(_: *mut c_void) -> bool {
     false
 }
-unsafe extern "C" fn h_status(_: *mut c_void) -> c_long {
+unsafe extern "C" fn h_status(_: *mut c_void) -> i32 {
     0
 }
-unsafe extern "C" fn h_run_async(_: *mut c_void, _: c_long) {}
-unsafe extern "C" fn h_run(_: *mut c_void, _: c_long, _: c_ulong) -> c_long {
+unsafe extern "C" fn h_run_async(_: *mut c_void, _: i32) {}
+unsafe extern "C" fn h_run(_: *mut c_void, _: i32, _: u32) -> i32 {
     100055
 }
-unsafe extern "C" fn h_finish(_: *mut c_void, _: c_long) {}
+unsafe extern "C" fn h_finish(_: *mut c_void, _: i32) {}
 unsafe extern "C" fn h_new_timer(_: *mut c_void) -> *mut c_void {
     1000 as *mut c_void
 }

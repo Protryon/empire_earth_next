@@ -102,15 +102,11 @@ pub unsafe fn ee_urandom_generate(r: *mut EeURandom) -> f32 {
 ///
 /// # Safety
 /// `r` is a live `URandom`.
-pub unsafe fn ee_urandom_generate_int(
-    r: *mut EeURandom,
-    min: std::ffi::c_long,
-    max: std::ffi::c_long,
-) -> std::ffi::c_long {
+pub unsafe fn ee_urandom_generate_int(r: *mut EeURandom, min: i32, max: i32) -> i32 {
     let limit = max.wrapping_add(1);
     // SAFETY: the caller's contract
     let value = unsafe { ee_urandom_generate(r) } * limit.wrapping_sub(min) as f32 + min as f32;
-    let result = value.round_ties_even() as std::ffi::c_long;
+    let result = value.round_ties_even() as i32;
     if result == limit {
         max
     } else {

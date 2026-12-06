@@ -12,7 +12,7 @@
 //! Changed: `Tokenize` holds a character in 5 bytes (the original's 3 overflowed on a 4-byte UTF-8 character);
 //! `sprintf` that does not fit grows the buffer (the original formatted past it).
 
-use std::ffi::{c_char, c_long, c_ulong};
+use std::ffi::c_char;
 use std::ptr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -27,29 +27,29 @@ pub struct EeUWideString {
     /// The buffer (`mString`): `capacity` bytes, at least 1.
     pub string: *mut c_char,
     /// The bytes of the characters (`mByteLength`, `GetTCHARLength`).
-    pub byte_length: c_ulong,
+    pub byte_length: u32,
     /// The characters (`mLength`, `GetLength`).
-    pub length: c_ulong,
+    pub length: u32,
     /// The bytes allocated (`mCapacity`).
-    pub capacity: c_ulong,
+    pub capacity: u32,
 }
 
 /// `UWideString::sDefaultAllocationLength` (256): the default capacity and the block a shrink rounds to.
 static DEFAULT_ALLOCATION: AtomicUsize = AtomicUsize::new(256);
 
-fn default_allocation() -> c_ulong {
-    DEFAULT_ALLOCATION.load(Ordering::Relaxed) as c_ulong
+fn default_allocation() -> u32 {
+    DEFAULT_ALLOCATION.load(Ordering::Relaxed) as u32
 }
 
-unsafe fn mbslen(p: *const c_char) -> c_ulong {
-    PlatMbsLen(p.cast()) as c_ulong
+unsafe fn mbslen(p: *const c_char) -> u32 {
+    PlatMbsLen(p.cast()) as u32
 }
 
-unsafe fn nbcnt(p: *const c_char, characters: c_ulong) -> c_ulong {
-    PlatMbsNBCnt(p.cast(), characters as usize) as c_ulong
+unsafe fn nbcnt(p: *const c_char, characters: u32) -> u32 {
+    PlatMbsNBCnt(p.cast(), characters as usize) as u32
 }
 
-unsafe fn ninc(p: *const c_char, characters: c_ulong) -> *mut c_char {
+unsafe fn ninc(p: *const c_char, characters: u32) -> *mut c_char {
     PlatMbsNInc(p.cast(), characters as usize).cast()
 }
 
@@ -72,7 +72,7 @@ unsafe fn measure(s: *mut EeUWideString) {
 /// The buffer for `size` bytes, as `operator=` and `CopyString` size it: a larger size takes a buffer of exactly
 /// that; a smaller one shrinks the buffer to whole default-sized blocks when it is a block or more too big. Returns
 /// the replaced buffer (to free after the copy) when there is one.
-unsafe fn fit(s: *mut EeUWideString, size: c_ulong) -> Option<(*mut c_char, c_ulong)> {
+unsafe fn fit(s: *mut EeUWideString, size: u32) -> Option<(*mut c_char, u32)> {
     if size == (*s).capacity {
         return None;
     }
@@ -82,7 +82,7 @@ unsafe fn fit(s: *mut EeUWideString, size: c_ulong) -> Option<(*mut c_char, c_ul
     } else {
         let d = default_allocation();
         let blocks = (size.wrapping_sub(1)) / d + 1;
-        if (((*s).capacity.wrapping_sub(1) / d).wrapping_sub(blocks).wrapping_add(1) as c_long) <= 0 {
+        if (((*s).capacity.wrapping_sub(1) / d).wrapping_sub(blocks).wrapping_add(1) as i32) <= 0 {
             return None;
         }
         (*s).capacity = d.wrapping_mul(blocks);
@@ -91,7 +91,7 @@ unsafe fn fit(s: *mut EeUWideString, size: c_ulong) -> Option<(*mut c_char, c_ul
     Some(old)
 }
 
-unsafe fn free_old(old: Option<(*mut c_char, c_ulong)>) {
+unsafe fn free_old(old: Option<(*mut c_char, u32)>) {
     if let Some((p, capacity)) = old {
         release(p, capacity);
     }
@@ -143,7 +143,7 @@ pub unsafe fn ee_uwstring_init_text(s: *mut EeUWideString, source: *const c_char
 ///
 /// # Safety
 /// As [`ee_uwstring_init`].
-pub unsafe fn ee_uwstring_init_characters(s: *mut EeUWideString, characters: c_ulong) {
+pub unsafe fn ee_uwstring_init_characters(s: *mut EeUWideString, characters: u32) {
     (*s).capacity = characters.wrapping_mul(2).wrapping_add(2);
     (*s).string = allocate((*s).capacity);
     (*s).length = 0;
@@ -160,7 +160,7 @@ pub unsafe fn ee_uwstring_free(s: *mut EeUWideString) {
 }
 
 /// `UWideString::SetDefaultAllocationLength`.
-pub fn ee_uwstring_set_default_allocation(length: c_ulong) {
+pub fn ee_uwstring_set_default_allocation(length: u32) {
     DEFAULT_ALLOCATION.store(length as usize, Ordering::Relaxed);
 }
 
@@ -178,7 +178,7 @@ pub unsafe fn ee_uwstring_clear(s: *mut EeUWideString) {
 ///
 /// # Safety
 /// `s` is a live record.
-pub unsafe fn ee_uwstring_reallocate(s: *mut EeUWideString, size: c_ulong) {
+pub unsafe fn ee_uwstring_reallocate(s: *mut EeUWideString, size: u32) {
     release((*s).string, (*s).capacity);
     (*s).length = 0;
     (*s).byte_length = 0;
@@ -226,7 +226,7 @@ pub unsafe fn ee_uwstring_assign_text(s: *mut EeUWideString, source: *const c_ch
 ///
 /// # Safety
 /// Both are live records; `count` is at most the source's characters.
-pub unsafe fn ee_uwstring_copy(s: *mut EeUWideString, source: *const EeUWideString, count: c_ulong) {
+pub unsafe fn ee_uwstring_copy(s: *mut EeUWideString, source: *const EeUWideString, count: u32) {
     if (*source).length == 0 {
         ee_uwstring_clear(s);
         return;
@@ -240,17 +240,12 @@ pub unsafe fn ee_uwstring_copy(s: *mut EeUWideString, source: *const EeUWideStri
 ///
 /// # Safety
 /// `s` is a live record, `source` a C string of at least `count` characters.
-pub unsafe fn ee_uwstring_copy_text(s: *mut EeUWideString, source: *const c_char, count: c_ulong) {
+pub unsafe fn ee_uwstring_copy_text(s: *mut EeUWideString, source: *const c_char, count: u32) {
     let old = fit(s, nbcnt(source, count) + 1);
     copy_characters(s, source, count, old);
 }
 
-unsafe fn copy_characters(
-    s: *mut EeUWideString,
-    source: *const c_char,
-    count: c_ulong,
-    old: Option<(*mut c_char, c_ulong)>,
-) {
+unsafe fn copy_characters(s: *mut EeUWideString, source: *const c_char, count: u32, old: Option<(*mut c_char, u32)>) {
     // the source may be the string's own buffer (`CopyString` of itself): copied out first
     let mut text = crate::ustring::record::text(source).to_vec();
     text.push(0);
@@ -288,7 +283,7 @@ pub unsafe fn ee_uwstring_append(s: *mut EeUWideString, source: *const c_char) {
 ///
 /// # Safety
 /// `s` is a live record, `source` a C string (it may lie in the string's own buffer).
-pub unsafe fn ee_uwstring_insert(s: *mut EeUWideString, source: *const c_char, position: c_ulong, replace: bool) {
+pub unsafe fn ee_uwstring_insert(s: *mut EeUWideString, source: *const c_char, position: u32, replace: bool) {
     let this = (*s).string;
     let added = nbcnt(source, mbslen(source));
     let size = if replace { nbcnt(this, position) + added + 2 } else { nbcnt(this, mbslen(this)) + added + 2 };
@@ -317,7 +312,7 @@ pub unsafe fn ee_uwstring_insert(s: *mut EeUWideString, source: *const c_char, p
 /// `s` is a live record.
 pub unsafe fn ee_uwstring_at(s: *const EeUWideString, index: i32) -> c_char {
     if index >= 0 && index < (*s).length as i32 {
-        return *ninc((*s).string, index as c_ulong);
+        return *ninc((*s).string, index as u32);
     }
     0
 }
@@ -325,17 +320,12 @@ pub unsafe fn ee_uwstring_at(s: *const EeUWideString, index: i32) -> c_char {
 /// `Find`: the first character position at or after `start` where `needle` occurs, the length when none.
 /// `needle_length` is the needle's `mLength` (`UWideString` overload), or `None` for its measured characters
 /// (`const char*`).
-unsafe fn find(
-    s: *const EeUWideString,
-    needle: *const c_char,
-    needle_length: Option<c_ulong>,
-    start: c_ulong,
-) -> c_ulong {
+unsafe fn find(s: *const EeUWideString, needle: *const c_char, needle_length: Option<u32>, start: u32) -> u32 {
     let characters = mbslen(needle);
     let compared = needle_length.unwrap_or(characters);
     let mut index = start;
-    let last = (*s).length.wrapping_sub(compared) as c_long;
-    let last = if last > 0 { last } else { 0 } as c_ulong;
+    let last = (*s).length.wrapping_sub(compared) as i32;
+    let last = if last > 0 { last } else { 0 } as u32;
     let mut result = (*s).length;
     if (*s).length >= characters {
         let mut position = ninc((*s).string, start).cast::<u8>();
@@ -355,7 +345,7 @@ unsafe fn find(
 ///
 /// # Safety
 /// Both are live records whose lengths are their texts' (not a `GetIndexedSubstring` result).
-pub unsafe fn ee_uwstring_find(s: *const EeUWideString, needle: *const EeUWideString, start: c_ulong) -> c_ulong {
+pub unsafe fn ee_uwstring_find(s: *const EeUWideString, needle: *const EeUWideString, start: u32) -> u32 {
     find(s, (*needle).string, Some((*needle).length), start)
 }
 
@@ -363,7 +353,7 @@ pub unsafe fn ee_uwstring_find(s: *const EeUWideString, needle: *const EeUWideSt
 ///
 /// # Safety
 /// As [`ee_uwstring_find`]; `needle` is a C string.
-pub unsafe fn ee_uwstring_find_text(s: *const EeUWideString, needle: *const c_char, start: c_ulong) -> c_ulong {
+pub unsafe fn ee_uwstring_find_text(s: *const EeUWideString, needle: *const c_char, start: u32) -> u32 {
     find(s, needle, None, start)
 }
 
@@ -371,7 +361,7 @@ pub unsafe fn ee_uwstring_find_text(s: *const EeUWideString, needle: *const c_ch
 ///
 /// # Safety
 /// `s` is a live record.
-pub unsafe fn ee_uwstring_bytes_to_save(s: *const EeUWideString) -> c_ulong {
+pub unsafe fn ee_uwstring_bytes_to_save(s: *const EeUWideString) -> u32 {
     nbcnt((*s).string, (*s).length) + 5
 }
 
@@ -379,7 +369,7 @@ pub unsafe fn ee_uwstring_bytes_to_save(s: *const EeUWideString) -> c_ulong {
 ///
 /// # Safety
 /// `s` is a live record.
-pub unsafe fn ee_uwstring_export_size(s: *const EeUWideString) -> c_ulong {
+pub unsafe fn ee_uwstring_export_size(s: *const EeUWideString) -> u32 {
     strlen((*s).string) + 6
 }
 
@@ -400,10 +390,10 @@ pub unsafe fn ee_uwstring_export(s: *const EeUWideString, out: *mut u8) {
 ///
 /// # Safety
 /// `s` is a live record; `data` holds a size and that many bytes, with a terminator among them.
-pub unsafe fn ee_uwstring_import(s: *mut EeUWideString, data: *const u8) -> c_ulong {
+pub unsafe fn ee_uwstring_import(s: *mut EeUWideString, data: *const u8) -> u32 {
     let mut size = [0u8; 4];
     ptr::copy_nonoverlapping(data, size.as_mut_ptr(), 4);
-    let size = u32::from_le_bytes(size) as c_ulong;
+    let size = u32::from_le_bytes(size) as u32;
     let text = data.add(4).cast::<c_char>();
     let length = mbslen(text);
     if (*s).capacity < size {
@@ -419,10 +409,10 @@ pub unsafe fn ee_uwstring_import(s: *mut EeUWideString, data: *const u8) -> c_ul
 ///
 /// # Safety
 /// `s` is a live record.
-pub unsafe fn ee_uwstring_checksum(s: *const EeUWideString) -> c_ulong {
-    let mut sum: c_ulong = 0;
+pub unsafe fn ee_uwstring_checksum(s: *const EeUWideString) -> u32 {
+    let mut sum: u32 = 0;
     for i in 0..(*s).length {
-        let byte = *(*s).string.add(i as usize) as i8 as i64 as c_ulong;
+        let byte = *(*s).string.add(i as usize) as i8 as i64 as u32;
         sum = sum.wrapping_add(byte.wrapping_mul(i.wrapping_add(2)));
     }
     (*s).length.wrapping_mul(sum)
@@ -435,12 +425,7 @@ pub unsafe fn ee_uwstring_checksum(s: *const EeUWideString) -> c_ulong {
 ///
 /// # Safety
 /// `out` is a record to initialise, `s` a live record.
-pub unsafe fn ee_uwstring_indexed_substring(
-    out: *mut EeUWideString,
-    s: *const EeUWideString,
-    first: c_ulong,
-    last: c_ulong,
-) {
+pub unsafe fn ee_uwstring_indexed_substring(out: *mut EeUWideString, s: *const EeUWideString, first: u32, last: u32) {
     ee_uwstring_init(out);
     ee_uwstring_assign_text(out, ninc((*s).string, first));
     *ninc((*out).string, last.wrapping_sub(first).wrapping_add(1)) = 0;
@@ -453,7 +438,7 @@ pub unsafe fn ee_uwstring_indexed_substring(
 /// `out` is a record to initialise, `left` a live record, `right` a C string.
 pub unsafe fn ee_uwstring_concat(
     out: *mut EeUWideString,
-    characters: c_ulong,
+    characters: u32,
     left: *const EeUWideString,
     right: *const c_char,
 ) {
@@ -499,7 +484,7 @@ pub unsafe fn ee_uwstring_tokenize(s: *const EeUWideString, separators: *const E
 ///
 /// # Safety
 /// `s` is a live record.
-pub unsafe fn ee_uwstring_load_buffer(s: *mut EeUWideString, size: c_ulong) -> *mut c_char {
+pub unsafe fn ee_uwstring_load_buffer(s: *mut EeUWideString, size: u32) -> *mut c_char {
     if (*s).capacity < size.wrapping_add(1) {
         release((*s).string, (*s).capacity);
         (*s).capacity = size.wrapping_add(1);
@@ -514,7 +499,7 @@ pub unsafe fn ee_uwstring_load_buffer(s: *mut EeUWideString, size: c_ulong) -> *
 ///
 /// # Safety
 /// `s` is a live record after [`ee_uwstring_load_buffer`] with `size`.
-pub unsafe fn ee_uwstring_load_end(s: *mut EeUWideString, size: c_ulong) {
+pub unsafe fn ee_uwstring_load_end(s: *mut EeUWideString, size: u32) {
     *(*s).string.add(size as usize) = 0;
     convert_loaded(&mut (*s).string, &mut (*s).capacity);
     measure(s);
@@ -525,7 +510,7 @@ pub unsafe fn ee_uwstring_load_end(s: *mut EeUWideString, size: c_ulong) {
 ///
 /// # Safety
 /// `s` is a live record.
-pub unsafe fn ee_uwstring_format_buffer(s: *mut EeUWideString, size: c_ulong) -> *mut c_char {
+pub unsafe fn ee_uwstring_format_buffer(s: *mut EeUWideString, size: u32) -> *mut c_char {
     if size <= (*s).capacity {
         return (*s).string;
     }
@@ -538,7 +523,7 @@ pub unsafe fn ee_uwstring_format_buffer(s: *mut EeUWideString, size: c_ulong) ->
 ///
 /// # Safety
 /// `s` is a live record, `buffer` what [`ee_uwstring_format_buffer`] gave for `size`, now terminated.
-pub unsafe fn ee_uwstring_format_end(s: *mut EeUWideString, buffer: *mut c_char, size: c_ulong) {
+pub unsafe fn ee_uwstring_format_end(s: *mut EeUWideString, buffer: *mut c_char, size: u32) {
     if buffer != (*s).string {
         release((*s).string, (*s).capacity);
         (*s).string = buffer;
@@ -568,7 +553,7 @@ mod tests {
     #[test]
     fn layout_is_the_originals() {
         // the original's four members: 8 + 3 x 4 bytes, padded to 24 on Windows (the C++ class is its pointer)
-        assert_eq!(std::mem::size_of::<EeUWideString>(), (8 + 3 * std::mem::size_of::<c_ulong>()).next_multiple_of(8));
+        assert_eq!(std::mem::size_of::<EeUWideString>(), (8 + 3 * std::mem::size_of::<u32>()).next_multiple_of(8));
         assert_eq!(std::mem::align_of::<EeUWideString>(), 8);
     }
 

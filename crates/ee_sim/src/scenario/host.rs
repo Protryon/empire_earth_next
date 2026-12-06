@@ -4,7 +4,6 @@
 //! draw), so the logic makes each read exactly where and as often as the original did.
 
 use std::ffi::c_void;
-use std::os::raw::c_long;
 
 /// `gWorld.mNumPlayers`.
 pub const EE_SCENARIO_READ_NUM_PLAYERS: u32 = 0;
@@ -133,7 +132,7 @@ pub trait Host {
         self.read4(op, a, b, 0, 0)
     }
     /// One write of a plan (`EE_SCENARIO_WRITE_*`) on player `player`.
-    fn write(&mut self, _op: u32, _player: c_long, _b: i64, _c: i64, _d: i64) {}
+    fn write(&mut self, _op: u32, _player: i32, _b: i64, _c: i64, _d: i64) {}
     /// A tile list the world makes (`EE_SCENARIO_TILES_*`), in its order.
     fn tiles(&mut self, _op: u32, _a: i32, _b: i32, _c: i32) -> Vec<(i32, i32)> {
         Vec::new()
@@ -177,7 +176,7 @@ pub struct EeScenarioHost {
         seed: u32,
     ),
     /// [`Host::write`].
-    pub write: unsafe extern "C" fn(ctx: *mut c_void, op: u32, player: c_long, b: i64, c: i64, d: i64),
+    pub write: unsafe extern "C" fn(ctx: *mut c_void, op: u32, player: i32, b: i64, c: i64, d: i64),
     /// [`Host::tiles`]: the C++ fills `list` with [`ee_scenario_tiles_push`].
     pub tiles: unsafe extern "C" fn(ctx: *mut c_void, op: u32, a: i32, b: i32, c: i32, list: *mut EeScenarioTiles),
     /// [`Host::world`] (`args` six values).
@@ -233,7 +232,7 @@ impl Host for EeScenarioHost {
         // SAFETY: as `read`; `at` points to `count` players for the call
         unsafe { (self.players)(self.ctx, kind, single, result, listed, at, count, seed) }
     }
-    fn write(&mut self, op: u32, player: c_long, b: i64, c: i64, d: i64) {
+    fn write(&mut self, op: u32, player: i32, b: i64, c: i64, d: i64) {
         if op == crate::scenario::create::EE_SCENARIO_WRITE_CREATE_UNIT {
             // the unit's statements composed in Rust (world_compose.rs create_unit) over the world's calls
             let (world, ctx) = (self.world, self.ctx);

@@ -146,7 +146,7 @@ fn host(op: EeWonModelOp, a: isize, b: isize, c: isize) -> isize {
             return answer;
         }
         O::CdKeyBlocked => {
-            let k = a as c_ulong;
+            let k = a as u32;
             let answer = k.is_multiple_of(3) as isize;
             line(format!("blocked? {k} -> {answer}"));
             return answer;
@@ -181,7 +181,7 @@ fn dump(server: isize) {
     line(format!("D clients {n}"));
     for i in 0..n {
         let c = call(clients, EeWonModelCall::ListAt, i);
-        let u = |f| get(c, f) as c_ulong;
+        let u = |f| get(c, f) as u32;
         line(format!(
             "D c {} {} id={} name={} flags={} won={} cd={} ign={} blk={} chat={} game={} cm={} gm={} cc={} gc={}",
             get(c, F::ClientId),
@@ -213,10 +213,10 @@ fn dump(server: isize) {
             h(r),
             get(r, F::GroupId),
             text_of(get(r, F::GroupName)),
-            get(r, F::GroupNumClients) as c_ulong,
-            get(r, F::GroupFlags) as c_ulong,
+            get(r, F::GroupNumClients) as u32,
+            get(r, F::GroupFlags) as u32,
             get(r, F::GroupCaptainId),
-            get(r, F::GroupMaxClients) as c_ulong
+            get(r, F::GroupMaxClients) as u32
         ));
     }
     line(format!("D pop chat={} total={}", get(server, F::ServerNumChat), get(server, F::ServerNumClients)));

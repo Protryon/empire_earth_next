@@ -6,8 +6,6 @@
 #![cfg(not(test))]
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use std::os::raw::c_long;
-
 use crate::astar::cm_io::{self, EeAStarCmIo};
 
 /// `gPhysics->GetRandom(i0, i1)` (the longs')
@@ -28,7 +26,7 @@ fn host(op: i32, h: u64, i: [i64; 4]) -> i64 {
 ///
 /// # Safety
 /// `forest` is a live forest.
-pub unsafe fn ee_astar_forest_regrow(forest: u64, x: c_long, y: c_long, radius: c_long, count: c_long) -> bool {
+pub unsafe fn ee_astar_forest_regrow(forest: u64, x: i32, y: i32, radius: i32, count: i32) -> bool {
     if !cm_io::contains(forest, x, y) {
         return false;
     }
@@ -40,8 +38,8 @@ pub unsafe fn ee_astar_forest_regrow(forest: u64, x: c_long, y: c_long, radius: 
         let mut found = false;
         let mut tries = 10;
         while tries >= 0 && !found {
-            let ty = host(EE_ASTAR_CM_RANDOM_RANGE, 0, [top as i64, bottom as i64, 0, 0]) as c_long;
-            let tx = host(EE_ASTAR_CM_RANDOM_RANGE, 0, [left as i64, right as i64, 0, 0]) as c_long;
+            let ty = host(EE_ASTAR_CM_RANDOM_RANGE, 0, [top as i64, bottom as i64, 0, 0]) as i32;
+            let tx = host(EE_ASTAR_CM_RANDOM_RANGE, 0, [left as i64, right as i64, 0, 0]) as i32;
             point = (tx, ty);
             found = cm_io::contains(forest, tx, ty);
             tries -= 1;
@@ -67,7 +65,7 @@ pub(crate) unsafe fn ee_astar_area_random_point(area: u64) -> crate::astar::hull
     }
     let random = host(EE_ASTAR_CM_PHYSICS_RANDOM, 0, [0; 4]) as usize as *mut ee_base::random::EeURandom;
     let p = (*tiles).set.random_point(&mut || ee_base::random::ee_urandom_generate(random));
-    crate::astar::hull::EeHullPoint::new(p.x as c_long, p.y as c_long)
+    crate::astar::hull::EeHullPoint::new(p.x as i32, p.y as i32)
 }
 
 /// `EEAIRectangleArea::GetRandomPoint`: the area's random tile; when the map has no tile there, a random on-map tile
@@ -90,5 +88,5 @@ pub(crate) unsafe fn ee_astar_rect_random_point(area: u64) -> crate::astar::hull
         |p| map.tile(p.x as i64, p.y as i64).is_some(),
         |a, b| host(EE_ASTAR_CM_RANDOM_RANGE, 0, [a as i64, b as i64, 0, 0]) as i32,
     );
-    pick.map_or(result, |p| crate::astar::hull::EeHullPoint::new(p.x as c_long, p.y as c_long))
+    pick.map_or(result, |p| crate::astar::hull::EeHullPoint::new(p.x as i32, p.y as i32))
 }

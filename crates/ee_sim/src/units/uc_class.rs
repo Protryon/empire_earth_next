@@ -13,7 +13,6 @@ use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use crate::units::uc_media::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFillIn;
-use std::os::raw::c_long;
 
 // ---- the statements (600..699)
 /// `class->mPhysicsModel = ` model `a`
@@ -166,7 +165,7 @@ const MODEL_BY_CATEGORY: [i8; 0x23] = [
 
 /// `EEUnitClass::EEUnitClass(is complex, record, physics model)`: the class's media, effects, related classes and
 /// AI script around the plain fields' fill, in the original's order.
-pub fn construct<H: UcHost + ?Sized>(h: &mut H, class: u64, record: u64, is_complex: c_long, model: u64) {
+pub fn construct<H: UcHost + ?Sized>(h: &mut H, class: u64, record: u64, is_complex: i32, model: u64) {
     let mut s = S { h, class, unit: record };
     s.a(EE_UNITS_UC_SET_PHYSICS_MODEL, model);
     let n = s.s(EE_UNITS_UC_RECORD_ATTRIBUTES) as u32;
@@ -191,14 +190,14 @@ pub fn construct<H: UcHost + ?Sized>(h: &mut H, class: u64, record: u64, is_comp
     let mut input = EeUnitsUnitClassFillIn { is_complex, ..Default::default() };
     let animal = s.s(EE_UNITS_UC_FIND_ANIMAL) as u64;
     input.has_animal = animal != 0;
-    input.animal_id = if animal != 0 { s.a(EE_UNITS_UC_ANIMAL_ID, animal) as c_long } else { 0 };
+    input.animal_id = if animal != 0 { s.a(EE_UNITS_UC_ANIMAL_ID, animal) as i32 } else { 0 };
     let node = s.s(EE_UNITS_UC_RECORD_TECH_NODE) as u64;
     input.has_tech_node = node != 0;
-    input.tech_epoch = if node != 0 { s.a(EE_UNITS_UC_NODE_EPOCH, node) as c_long } else { 0 };
+    input.tech_epoch = if node != 0 { s.a(EE_UNITS_UC_NODE_EPOCH, node) as i32 } else { 0 };
     let mut j: u32 = 0;
     while j < s.s(EE_UNITS_UC_NUM_RESEARCH) as u32 && !input.has_calamity_powers {
         let technology = s.b(EE_UNITS_UC_RESEARCH_TECH_NODE, i64::from(j)) as u64;
-        input.has_calamity_powers = technology != 0 && s.a(EE_UNITS_UC_NODE_KIND, technology) as c_long == 5;
+        input.has_calamity_powers = technology != 0 && s.a(EE_UNITS_UC_NODE_KIND, technology) as i32 == 5;
         j += 1;
     }
     s.s(EE_UNITS_UC_SET_IMPROVEMENTS);
@@ -213,7 +212,7 @@ pub fn construct<H: UcHost + ?Sized>(h: &mut H, class: u64, record: u64, is_comp
     for i in 0..RELATED {
         s.b(EE_UNITS_UC_CLEAR_RELATED, i);
     }
-    if s.s(EE_UNITS_UC_SCRIPT_NAME_LENGTH) as c_long > 0 {
+    if s.s(EE_UNITS_UC_SCRIPT_NAME_LENGTH) as i32 > 0 {
         s.s(EE_UNITS_UC_SET_AI_SCRIPT);
     } else {
         s.s(EE_UNITS_UC_CLEAR_AI_SCRIPT);
@@ -241,7 +240,7 @@ pub fn create_unit_classes<H: UcHost + ?Sized>(h: &mut H) {
     let mut r: u32 = 0;
     while r < s.s(EE_UNITS_UC_DB_COUNT) as u32 {
         let record = s.b(EE_UNITS_UC_DB_RECORD, i64::from(r)) as u64;
-        let kind = s.a(EE_UNITS_UC_RECORD_TYPE, record) as c_long;
+        let kind = s.a(EE_UNITS_UC_RECORD_TYPE, record) as i32;
         if s.a(EE_UNITS_UC_RECORD_ENABLED, record) != 0 && kind >= 0 && kind as u32 >= slots {
             slots = (kind as u32).wrapping_add(1);
         }
@@ -251,7 +250,7 @@ pub fn create_unit_classes<H: UcHost + ?Sized>(h: &mut H) {
     let count = s.s(EE_UNITS_UC_DB_COUNT) as u32;
     for i in 0..count {
         let record = s.b(EE_UNITS_UC_DB_RECORD, i64::from(i)) as u64;
-        if s.a(EE_UNITS_UC_RECORD_ENABLED, record) == 0 || s.a(EE_UNITS_UC_RECORD_TYPE, record) as c_long == -1 {
+        if s.a(EE_UNITS_UC_RECORD_ENABLED, record) == 0 || s.a(EE_UNITS_UC_RECORD_TYPE, record) as i32 == -1 {
             continue;
         }
         // one EEUnitClass per record, of its category's kind, with that kind's physics model
@@ -269,7 +268,7 @@ pub fn create_unit_classes<H: UcHost + ?Sized>(h: &mut H) {
     // each class's related classes, from its own record
     for i in 0..count {
         let record = s.b(EE_UNITS_UC_DB_RECORD, i64::from(i)) as u64;
-        if s.a(EE_UNITS_UC_RECORD_ENABLED, record) == 0 || (s.a(EE_UNITS_UC_RECORD_TYPE, record) as c_long) < 0 {
+        if s.a(EE_UNITS_UC_RECORD_ENABLED, record) == 0 || (s.a(EE_UNITS_UC_RECORD_TYPE, record) as i32) < 0 {
             continue;
         }
         let kind = s.a(EE_UNITS_UC_RECORD_TYPE, record);
@@ -278,7 +277,7 @@ pub fn create_unit_classes<H: UcHost + ?Sized>(h: &mut H) {
             continue;
         }
         for k in 0..RELATED {
-            let related = s.ab(EE_UNITS_UC_RECORD_RELATED, record, k) as c_long;
+            let related = s.ab(EE_UNITS_UC_RECORD_RELATED, record, k) as i32;
             if related > 0 {
                 s.abc(EE_UNITS_UC_SET_RELATED, c, k, i64::from(related));
                 s.ab(EE_UNITS_UC_REFERENCE_RELATED, c, k);
@@ -331,7 +330,7 @@ pub mod game {
     pub unsafe fn ee_units_uc_class(what: i32, class: *mut c_void, record: *mut c_void, b: i64, model: *mut c_void) {
         let (class, record) = (class as usize as u64, record as usize as u64);
         match what {
-            EE_UNITS_UC_DO_CONSTRUCT => construct(&mut GameK, class, record, b as c_long, model as usize as u64),
+            EE_UNITS_UC_DO_CONSTRUCT => construct(&mut GameK, class, record, b as i32, model as usize as u64),
             EE_UNITS_UC_DO_CREATE_UNIT_CLASSES => create_unit_classes(&mut GameK),
             _ => {}
         }

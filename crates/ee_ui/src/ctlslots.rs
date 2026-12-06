@@ -5,7 +5,6 @@
 //! class's Rust body (its Rust object, found through [`crate::direct`]). The C++ members are plain calls of
 //! [`run`]; the C++ hosts that only made the virtual call are gone (their Rust callers call [`slot_of`]).
 
-use core::ffi::c_long;
 use std::sync::OnceLock;
 
 use crate::buttonobj::{ee_ui_button_call, EeUiButton, EeUiButtonCall as B};
@@ -96,12 +95,12 @@ pub fn help_string(c: Cpp, out: isize) -> bool {
 
 /// [`slot_of`] with no arguments, as the C++ member's `long`.
 pub fn slot_long(c: Cpp, slot: S) -> isize {
-    slot_of(c, slot, 0, 0, &NO_F) as c_long as isize
+    slot_of(c, slot, 0, 0, &NO_F) as i32 as isize
 }
 
 /// [`slot_of`] with a point (the mouse move, the location), as the C++ member's `long`.
 pub fn slot_point(c: Cpp, slot: S, x: f32, y: f32) -> isize {
-    slot_of(c, slot, 0, 0, &[x, y, 0.0, 0.0]) as c_long as isize
+    slot_of(c, slot, 0, 0, &[x, y, 0.0, 0.0]) as i32 as isize
 }
 
 /// The base class `base`'s body of the slot on the C++ control `c` (a qualified call: `UIButton::ButtonUp()`).
@@ -522,31 +521,31 @@ pub(crate) mod cpp {
         control as Cpp
     }
     /// `CTL(control)->MouseLButtonDoublePressed()`.
-    pub(crate) fn mouse_left_double(control: usize) -> c_long {
-        slot_long(c(control), S::MouseLButtonDoublePressed) as c_long
+    pub(crate) fn mouse_left_double(control: usize) -> i32 {
+        slot_long(c(control), S::MouseLButtonDoublePressed) as i32
     }
     /// `CTL(control)->MouseLButtonUp()`.
-    pub(crate) fn mouse_left_up(control: usize) -> c_long {
-        slot_long(c(control), S::MouseLButtonUp) as c_long
+    pub(crate) fn mouse_left_up(control: usize) -> i32 {
+        slot_long(c(control), S::MouseLButtonUp) as i32
     }
     /// `CTL(control)->MouseLButtonDown()`.
-    pub(crate) fn mouse_left_down(control: usize) -> c_long {
-        slot_long(c(control), S::MouseLButtonDown) as c_long
+    pub(crate) fn mouse_left_down(control: usize) -> i32 {
+        slot_long(c(control), S::MouseLButtonDown) as i32
     }
     /// `CTL(control)->MouseRButtonUp()`.
-    pub(crate) fn mouse_right_up(control: usize) -> c_long {
-        slot_long(c(control), S::MouseRButtonUp) as c_long
+    pub(crate) fn mouse_right_up(control: usize) -> i32 {
+        slot_long(c(control), S::MouseRButtonUp) as i32
     }
     /// `CTL(control)->MouseRButtonDown()`.
-    pub(crate) fn mouse_right_down(control: usize) -> c_long {
-        slot_long(c(control), S::MouseRButtonDown) as c_long
+    pub(crate) fn mouse_right_down(control: usize) -> i32 {
+        slot_long(c(control), S::MouseRButtonDown) as i32
     }
     /// `CTL(control)->MouseMove(*(GE2DPoint*)location)`.
-    pub(crate) fn mouse_move(control: usize, location: usize) -> c_long {
+    pub(crate) fn mouse_move(control: usize, location: usize) -> i32 {
         let p = location as *const f32;
         // SAFETY: the caller's live point (two floats)
         let (x, y) = unsafe { (*p, *p.add(1)) };
-        slot_point(c(control), S::MouseMove, x, y) as c_long
+        slot_point(c(control), S::MouseMove, x, y) as i32
     }
     /// `CTL(control)->TabbedTo()`.
     pub(crate) fn tabbed_to(control: usize) {
@@ -557,8 +556,8 @@ pub(crate) mod cpp {
         slot_long(c(control), S::TabbedFrom);
     }
     /// `CTL(control)->UpdateTranslatedKey(key, repeat)`.
-    pub(crate) fn translated_key(control: usize, key: usize, repeat: i32) -> c_long {
-        slot_of(c(control), S::UpdateTranslatedKey, key as isize, repeat as i16 as isize, &NO_F) as c_long
+    pub(crate) fn translated_key(control: usize, key: usize, repeat: i32) -> i32 {
+        slot_of(c(control), S::UpdateTranslatedKey, key as isize, repeat as i16 as isize, &NO_F) as i32
     }
 }
 

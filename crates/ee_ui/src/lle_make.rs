@@ -9,7 +9,7 @@
 
 #![cfg(not(test))]
 
-use core::ffi::{c_char, c_ulong, c_void};
+use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr::{self, addr_of_mut};
 
@@ -216,12 +216,12 @@ pub unsafe fn init_head<T>(
     ctl: *mut c_void,
     head: *mut RustControlHead,
     control_type: UIControlType,
-    id: c_ulong,
+    id: u32,
     rect: UiRect,
     form: *mut c_void,
-    index: c_ulong,
-    border: c_ulong,
-    border_type: c_ulong,
+    index: u32,
+    border: u32,
+    border_type: u32,
 ) {
     let rf = rect_floats(rect);
     // SAFETY: `head` is the live `RustControlHead` at the start of `ctl`
@@ -230,7 +230,7 @@ pub unsafe fn init_head<T>(
         ee_ui_control_construct(
             &mut *addr_of_mut!((*head).fields),
             ctl,
-            control_type as c_ulong,
+            control_type as u32,
             id,
             rf.as_ptr(),
             form,
@@ -268,14 +268,14 @@ unsafe extern "C" fn rust_bitmap_op(
 #[allow(clippy::too_many_arguments)]
 unsafe fn init_button_in_place<T>(
     ctl: *mut RustControlObj<EeUiButton>,
-    id: c_ulong,
+    id: u32,
     normal: *mut c_void,
     focused: *mut c_void,
     pressed: *mut c_void,
     rect: UiRect,
     form: *mut c_void,
-    index: c_ulong,
-    border: c_ulong,
+    index: u32,
+    border: u32,
 ) {
     // SAFETY: `ctl` is freshly allocated
     unsafe {
@@ -300,12 +300,12 @@ unsafe fn init_label_in_place<T>(
     ctl: *mut RustControlObj<EeUiLabel>,
     text_cstr: *const c_char,
     font: *mut c_void,
-    id: c_ulong,
+    id: u32,
     rect: UiRect,
     form: *mut c_void,
-    label_type: c_ulong,
-    index: c_ulong,
-    border: c_ulong,
+    label_type: u32,
+    index: u32,
+    border: u32,
 ) {
     let mut rf = rect_floats(rect);
     let mut zero = [0.0f32; 4];
@@ -336,14 +336,14 @@ unsafe fn init_label_in_place<T>(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn init_lbstring_in_place<T>(
     ctl: *mut RustLBString,
-    id: c_ulong,
+    id: u32,
     strings_vec: *const c_void,
     font: *mut c_void,
     auto_select: bool,
     rect: UiRect,
     form: *mut c_void,
-    index: c_ulong,
-    border: c_ulong,
+    index: u32,
+    border: u32,
     kind: EeUiListKind,
 ) {
     // SAFETY: `ctl` is freshly allocated; `font` is a live `GEFont*`
@@ -360,7 +360,7 @@ pub unsafe fn init_lbstring_in_place<T>(
             0,
         );
         let (data_ptr, count) = CppWideVec::slice_parts(strings_vec);
-        let line_height = (ee_ge_font_value(counted(font as usize), EeGeFontValue::Height) + 1) as c_ulong;
+        let line_height = (ee_ge_font_value(counted(font as usize), EeGeFontValue::Height) + 1) as u32;
         let rust = ee_ui_list_new(
             ctl.cast(),
             Some(ee_ui_list_host),
@@ -393,17 +393,17 @@ pub unsafe fn init_lbstring_in_place<T>(
 /// cbindgen:ignore
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn ee_ui_make_list_box_raw(
-    id: c_ulong,
+    id: u32,
     ops: *const EeUiLineOps,
     data: *const c_void,
     count: usize,
     line_size: usize,
-    line_height: c_ulong,
+    line_height: u32,
     auto_select: bool,
     rect: UiRect,
     form: *mut c_void,
-    index: c_ulong,
-    border: c_ulong,
+    index: u32,
+    border: u32,
     kind: EeUiListKind,
 ) -> *mut c_void {
     // SAFETY: zero-init before in-place construction; `form` is live
@@ -452,11 +452,11 @@ pub unsafe fn ee_ui_make_list_box_raw(
 /// `form` is a live `UIForm*`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn make_graph(
-    id: c_ulong,
+    id: u32,
     rect: UiRect,
     form: *mut c_void,
-    index: c_ulong,
-    border: c_ulong,
+    index: u32,
+    border: u32,
     kind: EeUiGraphKind,
     format: EeUiGraphFormatFn,
 ) -> *mut c_void {
@@ -486,13 +486,13 @@ pub unsafe fn make_graph(
 /// `text` is a live `UWideString*`, `font` is a live `GEFont*`, `form` is a live `UIForm*`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn make_tristate(
-    id: c_ulong,
+    id: u32,
     text: *const c_void,
     font: *mut c_void,
     rect: UiRect,
     form: *mut c_void,
-    index: c_ulong,
-    border: c_ulong,
+    index: u32,
+    border: u32,
 ) -> *mut c_void {
     // SAFETY: `ctl` is freshly allocated and its zeroed head initialized immediately below
     unsafe {
@@ -656,13 +656,13 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                 (*ctl).head.fields.mControlKind = EeUiControlKind::ComboBox;
                 (*ctl).rust = ee_ui_combo_construct(
                     ctl.cast(),
-                    m.style as c_ulong,
+                    m.style as u32,
                     m.strings as *const c_void,
                     font,
                     &rect,
-                    m.list_height as c_ulong,
+                    m.list_height as u32,
                     form,
-                    m.max_chars as c_ulong,
+                    m.max_chars as u32,
                     m.border,
                 );
                 ctl.cast()
@@ -694,9 +694,9 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                     (&empty as *const CppWideVec).cast(),
                     font,
                     &combo_rect,
-                    m.list_height as c_ulong,
+                    m.list_height as u32,
                     form,
-                    m.max_chars as c_ulong,
+                    m.max_chars as u32,
                     m.border,
                 );
                 (*ctl).head.fields.mControlKind = EeUiControlKind::FileComboBox;
@@ -720,7 +720,7 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                     ctl.cast(),
                     Some(ee_ui_edit_host),
                     font,
-                    m.max_chars as c_ulong,
+                    m.max_chars as u32,
                     ee_ui_edit_flags(m.flag_a, m.flag_b, m.flag_c),
                     m.border,
                 ));
@@ -767,7 +767,7 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                 let ctl =
                     Box::into_raw(Box::new(RustControlObj::<EeUiScrollBar> { head: core::mem::zeroed(), rust: None }));
                 let tl = rect.top_left();
-                let layout = ee_ui_scroll_bar_layout(UiPoint { x: tl.x, y: tl.y }, m.length, m.style as c_ulong);
+                let layout = ee_ui_scroll_bar_layout(UiPoint { x: tl.x, y: tl.y }, m.length, m.style as u32);
                 init_head::<RustControlObj<EeUiScrollBar>>(
                     ctl.cast(),
                     addr_of_mut!((*ctl).head),
@@ -784,7 +784,7 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                     ctl.cast(),
                     Some(ee_ui_scroll_bar_host),
                     f.as_mut_ptr(),
-                    m.style as c_ulong,
+                    m.style as u32,
                     m.border,
                 ));
                 (*ctl).head.fields.mControlKind = EeUiControlKind::ScrollBar;
@@ -819,7 +819,7 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                     0,
                 );
                 (*ctl).head.fields.mControlKind = EeUiControlKind::Slider;
-                (*ctl).rust = Some(ee_ui_slider_new(ctl.cast(), Some(ee_ui_slider_host), m.style as c_ulong));
+                (*ctl).rust = Some(ee_ui_slider_new(ctl.cast(), Some(ee_ui_slider_host), m.style as u32));
                 ctl.cast()
             }
             K::StatusBar => {
@@ -851,7 +851,7 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                     m.id,
                     rect,
                     form,
-                    m.style as c_ulong,
+                    m.style as u32,
                     m.index,
                     m.border,
                 );
@@ -875,7 +875,7 @@ pub(crate) fn delete_part(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: i
 
 #[repr(C)]
 struct RustHotKey {
-    entity_type: c_ulong,
+    entity_type: u32,
     fields: EeUiHotKeyFields,
 }
 

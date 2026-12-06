@@ -1,7 +1,7 @@
 //! `UIESliderChange` whole in Rust: the slider's range event that writes the slider's value,
 //! scaled by the modifier and plus the offset, into a text label, or the text added for that value.
 
-use core::ffi::{c_long, c_void};
+use core::ffi::c_void;
 use std::sync::{Arc, Mutex};
 
 use crate::direct::{self, Cpp};
@@ -11,7 +11,7 @@ use crate::sliderobj::EeUiSliderCall;
 
 struct SliderChangeState {
     modifier: f32,
-    offset: c_long,
+    offset: i32,
     /// `std::map<float, UWideString>`: a value's text (the first added for a value stays).
     strings: Vec<(f32, Vec<u8>)>,
 }
@@ -28,7 +28,7 @@ pub type SliderChangeRef = Arc<EeUiSliderChange>;
 
 impl EeUiSliderChange {
     /// Creates a new slider-change event payload.
-    pub fn new(label: *mut c_void, modifier: f32, offset: c_long) -> SliderChangeRef {
+    pub fn new(label: *mut c_void, modifier: f32, offset: i32) -> SliderChangeRef {
         Arc::new(EeUiSliderChange {
             label: label as usize,
             state: Mutex::new(SliderChangeState { modifier, offset, strings: Vec::new() }),
@@ -36,7 +36,7 @@ impl EeUiSliderChange {
     }
 
     /// The label's text for the slider value `value`: the text added for the scaled value, else the value "%g".
-    pub fn text(&self, value: c_long) -> Vec<u8> {
+    pub fn text(&self, value: i32) -> Vec<u8> {
         let s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let v = value as f32 * s.modifier + s.offset as f32;
         match s.strings.iter().find(|(k, _)| *k == v) {
@@ -59,13 +59,13 @@ impl EeUiSliderChange {
     }
 
     /// `SetOffset(offset)`.
-    pub fn set_offset(&self, offset: c_long) {
+    pub fn set_offset(&self, offset: i32) {
         self.state.lock().unwrap_or_else(|e| e.into_inner()).offset = offset;
     }
 
     /// `ProcessEvent(form, slider)`: the label's text set from the slider's value; OK.
-    pub fn process(&self, slider: *mut c_void) -> c_long {
-        let value = direct::slider_call(slider, EeUiSliderCall::CurrentRangeValue, 0, 0).unwrap_or(0) as c_long;
+    pub fn process(&self, slider: *mut c_void) -> i32 {
+        let value = direct::slider_call(slider, EeUiSliderCall::CurrentRangeValue, 0, 0).unwrap_or(0) as i32;
         let mut text = self.text(value);
         text.push(0);
         direct::label_call(self.label as Cpp, EeUiLabelCall::SetText, text.as_ptr() as isize, 1);
@@ -74,7 +74,7 @@ impl EeUiSliderChange {
 }
 
 /// Allocates a `UIEvent` (`EeUiEventKind::SliderChange`) owning a new [`EeUiSliderChange`].
-pub fn slider_change_event_new(label: *mut c_void, modifier: f32, offset: c_long) -> *mut c_void {
+pub fn slider_change_event_new(label: *mut c_void, modifier: f32, offset: i32) -> *mut c_void {
     let sc = EeUiSliderChange::new(label, modifier, offset);
     event_new_payload(EeUiEventKind::SliderChange, 0, 0, 0, Some(sc))
 }

@@ -6,8 +6,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::os::raw::{c_long, c_ulong};
-
 use crate::units::goals::EeUnitsGoalQueue;
 use crate::units::uc_view::Ctx;
 use crate::units::ucb_release::*;
@@ -17,7 +15,7 @@ use crate::world_field;
 
 /// Unit `u`'s goal queue `i`'s goals (`mGoalQueues[i].mGoals`).
 fn queue(u: &UnitView<'_>, i: i64) -> Vec<u64> {
-    let q = u.goal_queues()[i as c_ulong as usize];
+    let q = u.goal_queues()[i as u32 as usize];
     // SAFETY: the unit's live Rust goal queue (every complex unit's queues have one)
     unsafe { (*(q as usize as *const EeUnitsGoalQueue)).goals.clone() }
 }
@@ -32,13 +30,12 @@ pub(crate) fn buildings_view(x: &Ctx<'_>, op: i32, b: i64, c: i64) -> Option<i64
         // `theUnit->SetResourceType(theClass->mResourceType)`, `SetResourceAmount(theClass->mResourceAmount)`
         EE_UNITS_UCB_SET_RESOURCE_TYPE | EE_UNITS_UCB_SET_RESOURCE_AMOUNT => {
             let class = x.cls()?.fields();
-            let (ty, amount): (c_long, c_long) =
-                (world_field!(class, mResourceType), world_field!(class, mResourceAmount));
+            let (ty, amount): (i32, i32) = (world_field!(class, mResourceType), world_field!(class, mResourceAmount));
             let to = x.u()?.fields().ptr() as *mut EeUnitsUnitFields;
             // SAFETY: the unit's members
             unsafe {
                 if op == EE_UNITS_UCB_SET_RESOURCE_TYPE {
-                    (*to).mResourceType = ty as c_ulong;
+                    (*to).mResourceType = ty as u32;
                 } else {
                     (*to).mResourceAmount = amount;
                 }

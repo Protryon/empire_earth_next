@@ -7,7 +7,7 @@
 //! (`EEUserInterface::HandleEvent`: ee_screens_ui_event). `EE_WINDOW_EVENT_LOG` (opt-in) writes each event as a debug
 //! string. The hook (Windows) handles the WON lobby's two messages as the original's window procedure did.
 
-#[cfg(not(test))]
+#[cfg(all(not(test), windows))]
 use std::ffi::{c_int, c_void};
 #[cfg(not(test))]
 use std::sync::OnceLock;
@@ -24,6 +24,7 @@ use super::{h, pa, O, P};
 mod sys {
 
     pub(crate) use ee_base::plat_sdl::exports::PlatWindowPollEvent;
+    #[cfg(windows)]
     pub(crate) use ee_base::plat_sdl::exports::PlatWindowSetNativeMessageHook;
 }
 

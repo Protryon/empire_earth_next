@@ -107,7 +107,7 @@ macro_rules! raw_array {
 
 raw_array!(EeUnitsComplexUnitArray, *mut EeCxxComplexUnit);
 raw_array!(EeUnitsProductionArray, EeUnitsProductionEntry);
-raw_array!(EeUnitsLongArray, std::os::raw::c_long);
+raw_array!(EeUnitsLongArray, i32);
 raw_array!(EeUnitsTileArray, EeUnitsTilePoint);
 raw_array!(EeUnitsUnitArray, *mut EeCxxUnit);
 raw_array!(EeUnitsIgnoredArray, EeUnitsIgnoredTarget);

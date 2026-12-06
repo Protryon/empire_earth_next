@@ -9,7 +9,7 @@
 //! ([`Native`], NEMessage.cpp gone) and the inputs' calls go by their kind (nemsg.rs). Only the LAN game sends
 //! engine messages (single-player games hand objects straight to the physics).
 
-use core::ffi::{c_char, c_long, c_ulong, c_void};
+use core::ffi::{c_char, c_void};
 
 use ee_sim::netmsg::ffi::EeNetMsgSlot;
 use ee_sim::netmsg::ne_records::{
@@ -60,8 +60,8 @@ record_calls! {
     fn inputs_free(record: usize);
     fn message_type_of(message: usize) -> u8;
     fn message_dereference(message: usize);
-    fn message_export(message: usize, data: *mut *mut u8, size: *mut c_ulong);
-    fn message_export_size(message: usize) -> c_ulong;
+    fn message_export(message: usize, data: *mut *mut u8, size: *mut u32);
+    fn message_export_size(message: usize) -> u32;
     fn message_from_memory(data: *const u8) -> usize;
     fn record_new(data: *mut u8) -> usize;
 }
@@ -81,7 +81,7 @@ struct Fields {
 /// inputs. The last `Dereference` frees it (nemsg.rs `release`, by the kind).
 #[repr(C)]
 pub struct EeNeRecordObj {
-    pub reference_count: c_ulong,
+    pub reference_count: u32,
     pub message_type: u8,
     pub for_specific_slot: u8,
     pub originating_slot: u8,
@@ -268,11 +268,11 @@ impl RecordCpp for Native {
     fn message_dereference(&mut self, message: usize) {
         super::nemsg::release(message)
     }
-    fn message_export(&mut self, message: usize, data: *mut *mut u8, size: *mut c_ulong) {
+    fn message_export(&mut self, message: usize, data: *mut *mut u8, size: *mut u32) {
         // SAFETY: the caller's outs
         unsafe { super::nemsg::export(message, data, size) }
     }
-    fn message_export_size(&mut self, message: usize) -> c_ulong {
+    fn message_export_size(&mut self, message: usize) -> u32 {
         super::nemsg::export_size(message)
     }
     fn message_from_memory(&mut self, data: *const u8) -> usize {
@@ -286,10 +286,10 @@ impl RecordCpp for Native {
 }
 
 /// `kErrorOK`, `kErrorBadPath`, `kErrorBeyondEnd`.
-const OK: c_long = 0;
+const OK: i32 = 0;
 /// (round 8 had 0x10 and 6, kErrorNotReadable and kErrorBusy: tests/net's ne_message_test golden has the original's)
-const BAD_PATH: c_long = ee_base::lle_enums::ESError::kErrorBadPath as c_long;
-const BEYOND_END: c_long = ee_base::lle_enums::ESError::kErrorBeyondEnd as c_long;
+const BAD_PATH: i32 = ee_base::lle_enums::ESError::kErrorBadPath as i32;
+const BEYOND_END: i32 = ee_base::lle_enums::ESError::kErrorBeyondEnd as i32;
 /// The codec's slots: the header's 4 and the members'.
 pub const SLOTS: usize = 12;
 
@@ -303,7 +303,7 @@ fn verify(ok: bool, expression: &core::ffi::CStr) {
 }
 
 /// `ESVERIFY_AT` of NEMessage.cpp at the original's line (tests/net's golden_message.txt traces the factory's).
-pub(crate) fn verify_at(ok: bool, line: core::ffi::c_ulong, expression: &core::ffi::CStr) {
+pub(crate) fn verify_at(ok: bool, line: u32, expression: &core::ffi::CStr) {
     if ok {
         return;
     }
@@ -426,17 +426,17 @@ pub fn destruct<C: RecordCpp>(c: &mut C, record: usize) {
 }
 
 /// `GetSendToAllAndWaitMessageID`: the type's id member, if it has one.
-pub fn s2aw_id<C: RecordCpp>(c: &mut C, record: usize, out: &mut c_ulong) -> bool {
+pub fn s2aw_id<C: RecordCpp>(c: &mut C, record: usize, out: &mut u32) -> bool {
     let ty = ee_netmsg_ne_type(c.message_type(record));
     if ty.s2aw_field == EE_NETMSG_NE_NONE {
         return false;
     }
-    *out = get_u32(c, record, ty.s2aw_field as u32) as c_ulong;
+    *out = get_u32(c, record, ty.s2aw_field as u32) as u32;
     true
 }
 
 /// `SetSendToAllAndWaitMessageID`.
-pub fn set_s2aw_id<C: RecordCpp>(c: &mut C, record: usize, id: c_ulong) {
+pub fn set_s2aw_id<C: RecordCpp>(c: &mut C, record: usize, id: u32) {
     let ty = ee_netmsg_ne_type(c.message_type(record));
     if ty.s2aw_field != EE_NETMSG_NE_NONE {
         let p = field_at(c, record, ty.s2aw_field as u32, 4);
@@ -455,7 +455,7 @@ pub fn is_response<C: RecordCpp>(c: &mut C, record: usize, other: usize) -> bool
 }
 
 /// `AddPlayerInput`: at most 255.
-pub fn add_player_input<C: RecordCpp>(c: &mut C, record: usize, input: usize) -> c_long {
+pub fn add_player_input<C: RecordCpp>(c: &mut C, record: usize, input: usize) -> i32 {
     if c.inputs_size(record) < 255 {
         c.inputs_push(record, input);
         return OK;
@@ -464,7 +464,7 @@ pub fn add_player_input<C: RecordCpp>(c: &mut C, record: usize, input: usize) ->
 }
 
 /// `GetPlayerInput`.
-pub fn player_input<C: RecordCpp>(c: &mut C, record: usize, index: c_ulong, out: &mut usize) -> c_long {
+pub fn player_input<C: RecordCpp>(c: &mut C, record: usize, index: u32, out: &mut usize) -> i32 {
     if (index as usize) < c.inputs_size(record) {
         *out = c.inputs_at(record, index as usize);
         return OK;
@@ -501,7 +501,7 @@ fn codec_slots<C: RecordCpp>(
                 let input = c.inputs_at(record, k);
                 let mut part = EeNetMsgSlot { data: core::ptr::null_mut(), size: 0, count: 0, offset: 0 };
                 if let Some(b) = buffers.as_deref_mut() {
-                    let (mut data, mut size) = (core::ptr::null_mut::<u8>(), 0 as c_ulong);
+                    let (mut data, mut size) = (core::ptr::null_mut::<u8>(), 0 as u32);
                     c.message_export(input, &mut data, &mut size);
                     b.push(data);
                     part.data = data;
@@ -524,19 +524,19 @@ fn empty_slots() -> [EeNetMsgSlot; SLOTS] {
 }
 
 /// `ExportSize`.
-pub fn export_size<C: RecordCpp>(c: &mut C, record: usize) -> c_ulong {
+pub fn export_size<C: RecordCpp>(c: &mut C, record: usize) -> u32 {
     let mut slots = empty_slots();
     let (mut parts, mut class) = (Vec::new(), 0u32);
     let n = codec_slots(c, record, &mut slots, &mut class, &mut parts, None);
     // SAFETY: the slots point at the live members
-    unsafe { ee_sim::netmsg::ffi::ee_netmsg_export_size(class, slots.as_ptr(), n) as c_ulong }
+    unsafe { ee_sim::netmsg::ffi::ee_netmsg_export_size(class, slots.as_ptr(), n) as u32 }
 }
 
 /// `ExportMessage`: a new buffer of the message's size, the message exported into it (the inputs' exports freed).
 ///
 /// # Safety
 /// The outs are writable.
-pub unsafe fn export<C: RecordCpp>(c: &mut C, record: usize, out_data: *mut *mut u8, out_size: *mut c_ulong) {
+pub unsafe fn export<C: RecordCpp>(c: &mut C, record: usize, out_data: *mut *mut u8, out_size: *mut u32) {
     let mut slots = empty_slots();
     let (mut parts, mut buffers, mut class) = (Vec::new(), Vec::new(), 0u32);
     let n = codec_slots(c, record, &mut slots, &mut class, &mut parts, Some(&mut buffers));
@@ -544,7 +544,7 @@ pub unsafe fn export<C: RecordCpp>(c: &mut C, record: usize, out_data: *mut *mut
         let size = ee_sim::netmsg::ffi::ee_netmsg_export_size(class, slots.as_ptr(), n);
         let data = c.bytes_new(size as usize);
         *out_data = data;
-        *out_size = ee_sim::netmsg::ffi::ee_netmsg_export(class, slots.as_ptr(), n, data, size as usize) as c_ulong;
+        *out_size = ee_sim::netmsg::ffi::ee_netmsg_export(class, slots.as_ptr(), n, data, size as usize) as u32;
     }
     for b in buffers {
         c.bytes_delete(b);

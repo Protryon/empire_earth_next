@@ -11,7 +11,6 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use std::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 
 use ee_base::math::ffi::ee_ge_um_arccos;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
@@ -49,7 +48,7 @@ use super::db_media;
 use super::{cptr, h, hd, hf, hp, pa, position, ptr, Owned, O, P};
 
 /// `kUnitTypeCameraObject` (static_assert'd in EEEffectHost.cpp).
-const MP_TYPE_CAMERA_OBJECT: c_ulong = 0x167;
+const MP_TYPE_CAMERA_OBJECT: u32 = 0x167;
 /// `kSlopeScale` (0x441cf8: GetTerrainPitch / GetTerrainRoll).
 const MP_SLOPE_SCALE: f32 = -0.769_230_8;
 /// The pitch's and roll's quarter turn.
@@ -122,7 +121,7 @@ pub(crate) fn map_tile(m: P, x: i64, y: i64) -> P {
     // SAFETY: as above
     let t = unsafe { WorldRead::begin() };
     unsafe { MapView::of(&t, m as u64) }
-        .and_then(|v| v.tile(x as c_ulong as i64, y as c_ulong as i64))
+        .and_then(|v| v.tile(x as u32 as i64, y as u32 as i64))
         .map_or(0, |k| k.handle() as P)
 }
 
@@ -145,7 +144,7 @@ pub(crate) fn node_next(node: P) -> P {
 }
 
 /// `RTSMap::Create` (rts map.rs; the engine half of the map, folded into EEMap): the tile table and the flat mesh.
-pub(crate) fn rts_create(m: P, width: c_long, height: c_long, players: c_ulong, create_tiles: bool) {
+pub(crate) fn rts_create(m: P, width: i32, height: i32, players: u32, create_tiles: bool) {
     #[cfg(not(test))]
     // SAFETY: the live map
     unsafe {
@@ -163,7 +162,7 @@ pub(crate) fn world_unit(id: i64) -> P {
     {
         let world = ee_sim::world::layout::layout().world_address as usize as *mut c_void;
         // SAFETY: the registered world, live
-        unsafe { crate::rts::world::ffi::ee_rts_world_unit(world, id as c_ulong) as P }
+        unsafe { crate::rts::world::ffi::ee_rts_world_unit(world, id as u32) as P }
     }
     #[cfg(test)]
     {
@@ -216,16 +215,16 @@ pub(crate) fn tile_set_visibility(t: P, m: P, word: i64) {
     unsafe { *at(t, lay().tile_visibility) = map_words(m) + word as usize * 4 };
 }
 
-pub(crate) fn tile_set_terrain_type(t: P, kind: c_long) {
+pub(crate) fn tile_set_terrain_type(t: P, kind: i32) {
     // SAFETY: a live tile's long member
-    unsafe { *(at(t, lay().tile_terrain_type) as *mut c_long) = kind };
+    unsafe { *(at(t, lay().tile_terrain_type) as *mut i32) = kind };
 }
 
 /// The tile `t`'s `GetVisibility(player)`.
-pub(crate) fn tile_visibility(t: P, player: usize) -> c_ulong {
+pub(crate) fn tile_visibility(t: P, player: usize) -> u32 {
     // SAFETY: a live tile
     let r = unsafe { WorldRead::begin() };
-    unsafe { ee_sim::world::view::TileView::of(&r, t as u64) }.map_or(0, |k| k.visibility(player) as c_ulong)
+    unsafe { ee_sim::world::view::TileView::of(&r, t as u64) }.map_or(0, |k| k.visibility(player) as u32)
 }
 
 /// `tile->mUnits`: the tile's first unit node (0: none).
@@ -236,9 +235,9 @@ pub(crate) fn tile_first_node(t: P) -> P {
 
 /// `tile->mTerrainType`.
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn tile_terrain_type(t: P) -> c_long {
+pub(crate) fn tile_terrain_type(t: P) -> i32 {
     // SAFETY: a live tile's long member
-    unsafe { *(at(t, lay().tile_terrain_type) as *const c_long) }
+    unsafe { *(at(t, lay().tile_terrain_type) as *const i32) }
 }
 
 /// `tile->IsVisibleTo(player)`: the player sees the tile now (its visibility above 0) or sees everything.
@@ -361,13 +360,13 @@ pub(crate) unsafe fn map_delete_tiles(m: P) {
 }
 
 /// The visibility words of a tile: two players a word.
-fn words_per_tile(players: c_ulong) -> c_ulong {
+fn words_per_tile(players: u32) -> u32 {
     (players >> 1).wrapping_add(players & 1)
 }
 
 /// `UMCeilUnsigned`: rounded to nearest, then up when below the value.
-fn ceil_unsigned(value: f32) -> c_ulong {
-    let mut r = um::lrintf(value) as c_ulong;
+fn ceil_unsigned(value: f32) -> u32 {
+    let mut r = um::lrintf(value) as u32;
     if (r as f32) < value {
         r = r.wrapping_add(1);
     }
@@ -387,7 +386,7 @@ fn apply_vector(t: &GeTransformation, v: GeVector) -> GeVector {
 /// `EEMap::GetGroundPoint` over the map's mesh: x and y kept, z the mesh's height there on a valid tile (the tile
 /// under the point's floor), the point's own z off the map.
 pub(crate) fn mesh_ground_point(mesh: *const EeGeTerrainMesh, at: &Ge3DPoint) -> Ge3DPoint {
-    let (x, y) = (um::floor_unsigned(at.x) as c_ulong, um::floor_unsigned(at.y) as c_ulong);
+    let (x, y) = (um::floor_unsigned(at.x) as u32, um::floor_unsigned(at.y) as u32);
     // SAFETY: a live map's mesh
     let z = unsafe {
         if ee_ge_tm_is_valid(mesh, x, y, true) {
@@ -427,15 +426,15 @@ fn mesh(m: P) -> *mut EeGeTerrainMesh {
 }
 
 /// `mTerrainMesh->GetTextureSetID(x, y)`.
-fn texture_set_id(m: P, x: c_ulong, y: c_ulong) -> c_ulong {
+fn texture_set_id(m: P, x: u32, y: u32) -> u32 {
     // SAFETY: the map's mesh and a tile of it
-    c_ulong::from(unsafe { (*ee_ge_tm_tile(mesh(m), x, y)).texture_set_id })
+    u32::from(unsafe { (*ee_ge_tm_tile(mesh(m), x, y)).texture_set_id })
 }
 
 /// `EETerrainTable::Get(id)->Load(*mTerrainMesh)` (`Unload` when not `load`).
 pub(crate) fn terrain_mesh(m: P, id: i64, load: bool) {
     super::db_media::ee_gamecpp_db_terrain_mesh(
-        db_media::terrain_get(id as c_long) as *mut c_void,
+        db_media::terrain_get(id as i32) as *mut c_void,
         objects(m).mTerrainMesh.cast(),
         load,
     );
@@ -467,10 +466,10 @@ pub unsafe extern "C" fn ee_gamecpp_map_area_outlines(
     continents: *const u16,
     count: usize,
 ) {
-    extern "C" fn continent(_: *mut c_void, x: c_long, y: c_long) -> u16 {
+    extern "C" fn continent(_: *mut c_void, x: i32, y: i32) -> u16 {
         ee_sim::astar::world_view::registered().region_id(x, y, 4)
     }
-    extern "C" fn run(map: *mut c_void, at: *const c_long) {
+    extern "C" fn run(map: *mut c_void, at: *const i32) {
         // SAFETY: the run's four longs (start x, y, end x, y)
         let r = unsafe { std::slice::from_raw_parts(at, 4) };
         objects(map as P).mTileRuns.push(EeMapTileRun { mStartX: r[0], mStartY: r[1], mEndX: r[2], mEndY: r[3] });
@@ -493,8 +492,8 @@ fn dims(m: P) -> EeAppMapDims {
         l195610: r.mL195610,
         l195614: r.mL195614,
         f1955f4: r.mF1955F4,
-        base_terrain: f.mU195650 as c_long,
-        cliff_terrain: f.mU19565C as c_long,
+        base_terrain: f.mU195650 as i32,
+        cliff_terrain: f.mU19565C as i32,
         players: r.mU19561C,
     }
 }
@@ -510,12 +509,12 @@ pub fn ee_gamecpp_map_destroy(map: *mut c_void) {
     // SAFETY: the map's mesh
     let water = unsafe { ee_ge_tm_get(mesh(m), EeGeTmVal::GlobalWaterSetId) };
     terrain_mesh(m, water as i64, false);
-    let n = (rts(m).mSize.wrapping_add(1)) as c_ulong;
+    let n = (rts(m).mSize.wrapping_add(1)) as u32;
     for x in 0..n {
         for y in 0..n {
             // SAFETY: the map's mesh
             if unsafe { ee_ge_tm_is_valid(mesh(m), x, y, true) }
-                && db_media::terrain_get(texture_set_id(m, x, y) as c_long) != 0
+                && db_media::terrain_get(texture_set_id(m, x, y) as i32) != 0
             {
                 terrain_mesh(m, texture_set_id(m, x, y) as i64, false);
             }
@@ -536,7 +535,7 @@ pub fn ee_gamecpp_map_create_tile(map: *mut c_void, height: f32) -> *mut c_void 
 }
 
 /// EEMap::ReserveTiles: the tiles and cleared visibility words (two players a word), the old ones dropped.
-pub fn ee_gamecpp_map_reserve_tiles(map: *mut c_void, count: c_ulong) {
+pub fn ee_gamecpp_map_reserve_tiles(map: *mut c_void, count: u32) {
     let m = map as P;
     let words = words_per_tile(rts(m).mU19561C);
     if map_tile_array(m) != 0 {
@@ -553,7 +552,7 @@ pub fn ee_gamecpp_map_reserve_tiles(map: *mut c_void, count: c_ulong) {
 }
 
 /// EEMap::SetPlayerCount: every tile's visibility words resized, the visibility kept.
-pub fn ee_gamecpp_map_set_player_count(map: *mut c_void, players: c_ulong) {
+pub fn ee_gamecpp_map_set_player_count(map: *mut c_void, players: u32) {
     let m = map as P;
     let old = words_per_tile(rts(m).mU19561C);
     let new = words_per_tile(players);
@@ -566,7 +565,7 @@ pub fn ee_gamecpp_map_set_player_count(map: *mut c_void, players: c_ulong) {
 }
 
 /// EEMap::GetTileCount (ee_app map.rs).
-pub fn ee_gamecpp_map_tile_count(map: *mut c_void) -> c_ulong {
+pub fn ee_gamecpp_map_tile_count(map: *mut c_void) -> u32 {
     tile_count(&dims(map as P))
 }
 
@@ -606,7 +605,7 @@ pub extern "C" fn ee_gamecpp_map_place_on_ground(unit: *mut c_void) {
 
 /// EEMap::CreateMap's body (after its capture scope): the base map, fresh region tables, every tile on the base
 /// terrain (ee_app map.rs).
-pub fn ee_gamecpp_map_create_map(map: *mut c_void, width: c_long, height: c_long, players: c_ulong) {
+pub fn ee_gamecpp_map_create_map(map: *mut c_void, width: i32, height: i32, players: u32) {
     let m = map as P;
     rts_create(m, width, height, players, true);
     make_regions(m);
@@ -643,7 +642,7 @@ pub fn ee_gamecpp_map_screen_line(at: *const Ge2DPoint, out: *mut Ge3DLine) {
 }
 
 /// EEMap::GetTileAt: the tile under a screen point and its coordinates (in orthographic view, where the ray meets z 0).
-pub fn ee_gamecpp_map_tile_at(map: *mut c_void, at: *const Ge2DPoint, x: *mut c_long, y: *mut c_long) -> *mut c_void {
+pub fn ee_gamecpp_map_tile_at(map: *mut c_void, at: *const Ge2DPoint, x: *mut i32, y: *mut i32) -> *mut c_void {
     let m = map as P;
     // SAFETY: the caller's point
     let line = screen_line(unsafe { *at });
@@ -665,7 +664,7 @@ pub fn ee_gamecpp_map_tile_at(map: *mut c_void, at: *const Ge2DPoint, x: *mut c_
 }
 
 /// EEMap::GetTileLocation: the ground point at a tile's centre; false without the tile.
-pub extern "C" fn ee_gamecpp_map_tile_location(map: *mut c_void, x: c_long, y: c_long, out: *mut Ge3DPoint) -> bool {
+pub extern "C" fn ee_gamecpp_map_tile_location(map: *mut c_void, x: i32, y: i32, out: *mut Ge3DPoint) -> bool {
     let m = map as P;
     if super::map::map_tile(m, x as i64, y as i64) == 0 {
         return false;
@@ -755,25 +754,25 @@ pub fn ee_gamecpp_map_initialize(map: *mut c_void) {
 }
 
 /// EEMap::SetTileTerrain: a tile's texture set, the new terrain's textures loaded (the old one's unloaded first).
-pub fn ee_gamecpp_map_set_tile_terrain(map: *mut c_void, x: c_long, y: c_long, set: c_long, unload: bool) {
+pub fn ee_gamecpp_map_set_tile_terrain(map: *mut c_void, x: i32, y: i32, set: i32, unload: bool) {
     let m = map as P;
     if unload {
-        terrain_mesh(m, texture_set_id(m, x as c_ulong, y as c_ulong) as i64, false);
+        terrain_mesh(m, texture_set_id(m, x as u32, y as u32) as i64, false);
     }
     terrain_mesh(m, set as i64, true);
-    let id = h(O::MpTerrainTextureSet, 0, &[set as i64]) as c_ulong;
+    let id = h(O::MpTerrainTextureSet, 0, &[set as i64]) as u32;
     // SAFETY: the map's mesh
-    unsafe { ee_ge_tm_tile_edit(mesh(m), x as c_ulong, y as c_ulong, 3, id) };
+    unsafe { ee_ge_tm_tile_edit(mesh(m), x as u32, y as u32, 3, id) };
 }
 
 /// EEMap::LoadTile: the next tile from the saved game (saves up to 0.46 also carry its terrain).
 pub fn ee_gamecpp_map_load_tile(
     map: *mut c_void,
-    major: c_ulong,
-    minor: c_ulong,
+    major: u32,
+    minor: u32,
     file: *mut c_void,
-    x: c_long,
-    y: c_long,
+    x: i32,
+    y: i32,
 ) -> *mut c_void {
     let m = map as P;
     let next = fields(m).mNextTile;
@@ -782,16 +781,16 @@ pub fn ee_gamecpp_map_load_tile(
     tile_set_visibility(tile, m, words_per_tile(players).wrapping_mul(next) as i64);
     fields(m).mNextTile = next.wrapping_add(1);
     if major == 0 && minor <= 0x2e {
-        let mut terrain: c_ulong = 0;
-        let mut model: c_ulong = 0;
+        let mut terrain: u32 = 0;
+        let mut model: u32 = 0;
         h(O::MpFileReadUlong, file as P, &[ptr(&mut terrain)]);
         h(O::MpFileReadUlong, file as P, &[ptr(&mut model)]);
-        let terrain = terrain as c_long;
-        if db_media::terrain_get(terrain as c_long) != 0 {
-            let set = h(O::MpTerrainTextureSet, 0, &[terrain as i64]) as c_long;
+        let terrain = terrain as i32;
+        if db_media::terrain_get(terrain as i32) != 0 {
+            let set = h(O::MpTerrainTextureSet, 0, &[terrain as i64]) as i32;
             ee_gamecpp_map_set_tile_terrain(map, x, y, set, true);
         } else {
-            ee_gamecpp_map_set_tile_terrain(map, x, y, fields(m).mU195650 as c_long, true);
+            ee_gamecpp_map_set_tile_terrain(map, x, y, fields(m).mU195650 as i32, true);
         }
     }
     super::tile::ee_gamecpp_tile_load(tile as *mut c_void, major, minor, file, rts(m).mU19561C);
@@ -813,7 +812,7 @@ pub fn ee_gamecpp_map_dump(map: *mut c_void, file: *mut c_void) {
             super::tile::ee_gamecpp_tile_dump(
                 tile as *const std::ffi::c_void,
                 file as *mut std::ffi::c_void,
-                rts(m).mU19561C as c_ulong,
+                rts(m).mU19561C as u32,
             );
             h(O::MpDumpNewLine, file as P, &[]);
         }
@@ -825,12 +824,12 @@ pub fn ee_gamecpp_map_dump(map: *mut c_void, file: *mut c_void) {
 pub fn ee_gamecpp_map_register_terrain_sets(map: *mut c_void) {
     let m = map as P;
     let mut colors: Vec<[f32; 3]> = Vec::new();
-    let mut set: Vec<c_ulong> = Vec::new();
-    let mut water_set: c_ulong = 0;
-    let mut id: c_ulong = 0;
+    let mut set: Vec<u32> = Vec::new();
+    let mut water_set: u32 = 0;
+    let mut id: u32 = 0;
     let terrains = db_media::terrains_len();
     for i in 0..terrains {
-        let terrain = db_media::terrain_get(i as c_long);
+        let terrain = db_media::terrain_get(i as i32);
         if terrain != 0 {
             let textures = hp(O::MpNewTextureSet, terrain, &[]);
             // SAFETY: the map's mesh and the new texture set
@@ -845,7 +844,7 @@ pub fn ee_gamecpp_map_register_terrain_sets(map: *mut c_void) {
             unsafe { ee_ge_tm_register_texture_set_out(mesh(m), std::ptr::null_mut(), &mut id) };
         }
     }
-    let types = h(O::MpTypeCount, 0, &[]) as c_ulong;
+    let types = h(O::MpTypeCount, 0, &[]) as u32;
     for j in 0..types {
         let kind = hp(O::MpTypeGet, 0, &[j as i64]);
         if kind == 0 {
@@ -853,17 +852,17 @@ pub fn ee_gamecpp_map_register_terrain_sets(map: *mut c_void) {
         }
         set.clear();
         let (first, last) = (
-            (crate::gamecpp::records::terrain_type(kind).mFirstColor as i64) as c_ulong,
-            (crate::gamecpp::records::terrain_type(kind).mLastColor as i64) as c_long,
+            (crate::gamecpp::records::terrain_type(kind).mFirstColor as i64) as u32,
+            (crate::gamecpp::records::terrain_type(kind).mLastColor as i64) as i32,
         );
         let mut k = first;
-        while (k as c_long) <= last {
+        while (k as i32) <= last {
             set.push(k);
             k = k.wrapping_add(1);
         }
         // SAFETY: the map's mesh and the set's colours
         unsafe { ee_ge_tm_register_color_set_out(mesh(m), set.as_ptr(), set.len(), &mut id) };
-        super::records::terrain_type(kind).mColorSetID = id as c_long;
+        super::records::terrain_type(kind).mColorSetID = id as i32;
     }
     let count = db_media::terrain_color_count();
     for c in 0..count {
@@ -873,7 +872,7 @@ pub fn ee_gamecpp_map_register_terrain_sets(map: *mut c_void) {
             colors.push(color);
         }
     }
-    let water = db_media::terrain_get(water_set as c_long);
+    let water = db_media::terrain_get(water_set as i32);
     let color_set = h(O::MpTypeColorSet, 0, &[(crate::gamecpp::records::terrain(water).mColorType as i64)]);
     let period = crate::gamecpp::records::terrain(water).mWaterAnimationPeriod as i64;
     let level = -(rts(m).mF1955F4 * (crate::gamecpp::records::terrain(water).mWaterDepth as f64 as f32));
@@ -882,8 +881,8 @@ pub fn ee_gamecpp_map_register_terrain_sets(map: *mut c_void) {
         ee_render::ge::tmobj::EeGeTerrainMesh::set_global_water_state(
             mesh(m),
             water_set,
-            color_set as c_ulong,
-            period as c_ulong,
+            color_set as u32,
+            period as u32,
             level,
         );
         ee_ge_tm_set_color_table(mesh(m), colors.as_ptr(), colors.len());
@@ -893,7 +892,7 @@ pub fn ee_gamecpp_map_register_terrain_sets(map: *mut c_void) {
 // ---- the save's compound operations (EEMapSaveOperation)
 
 /// TILE_SAVE: the tile at (x, y), if any, saved.
-pub fn ee_gamecpp_map_save_tile(map: *mut c_void, file: *mut c_void, x: c_long, y: c_long) -> i32 {
+pub fn ee_gamecpp_map_save_tile(map: *mut c_void, file: *mut c_void, x: i32, y: i32) -> i32 {
     let m = map as P;
     let size = rts(m).mSize;
     let tile = map_rts_tile(m, size.wrapping_mul(y).wrapping_add(x) as i64);
@@ -907,12 +906,12 @@ pub fn ee_gamecpp_map_save_tile(map: *mut c_void, file: *mut c_void, x: c_long, 
 pub fn ee_gamecpp_map_pick_default(map: *mut c_void, default: *mut usize, saved: u8) -> i32 {
     let m = map as P;
     let d = if saved != 0 {
-        if db_media::terrain_get(fields(m).mU195650 as c_long) == 0 {
-            fields(m).mU195650 = db_media::default_terrain() as c_long as c_ulong;
+        if db_media::terrain_get(fields(m).mU195650 as i32) == 0 {
+            fields(m).mU195650 = db_media::default_terrain() as i32 as u32;
         }
-        db_media::terrain_get(fields(m).mU195650 as c_long)
+        db_media::terrain_get(fields(m).mU195650 as i32)
     } else {
-        let t = db_media::default_terrain() as c_long;
+        let t = db_media::default_terrain() as i32;
         if t != -1 {
             db_media::terrain_get(t)
         } else {
@@ -928,12 +927,12 @@ pub fn ee_gamecpp_map_pick_default(map: *mut c_void, default: *mut usize, saved:
 pub fn ee_gamecpp_map_save_terrain_type(
     map: *mut c_void,
     terrain: *mut usize,
-    x: c_long,
-    y: c_long,
+    x: i32,
+    y: i32,
     io: *mut EeUnitsPlayerSaveIo,
 ) -> i32 {
     let m = map as P;
-    let t = db_media::terrain_get(texture_set_id(m, x as c_ulong, y as c_ulong) as c_long);
+    let t = db_media::terrain_get(texture_set_id(m, x as u32, y as u32) as i32);
     let kind = if t != 0 { crate::gamecpp::records::terrain(t).mTerrainType as i64 } else { 0 };
     // SAFETY: the save context's member and the caller's io
     unsafe {
@@ -945,22 +944,17 @@ pub fn ee_gamecpp_map_save_terrain_type(
 }
 
 /// SET_TYPE (and the map host's SET_TERRAIN_TYPE): the tile's terrain type.
-pub fn ee_gamecpp_map_set_terrain_type(map: *mut c_void, x: c_long, y: c_long, kind: c_long) -> i32 {
+pub fn ee_gamecpp_map_set_terrain_type(map: *mut c_void, x: i32, y: i32, kind: i32) -> i32 {
     let tile = map_tile(map as P, x as i64, y as i64);
     super::tile::ee_gamecpp_tile_set_terrain_type(tile as *mut c_void, kind, x, y, map);
     0
 }
 
 /// SET_DEFAULT: the tile on the default terrain (its texture set, then its type).
-pub fn ee_gamecpp_map_save_set_default(map: *mut c_void, default: usize, x: c_long, y: c_long) -> i32 {
-    let set = h(O::MpTerrainTextureSetOf, default, &[]) as c_long;
+pub fn ee_gamecpp_map_save_set_default(map: *mut c_void, default: usize, x: i32, y: i32) -> i32 {
+    let set = h(O::MpTerrainTextureSetOf, default, &[]) as i32;
     ee_gamecpp_map_set_tile_terrain(map, x, y, set, false);
-    ee_gamecpp_map_set_terrain_type(
-        map,
-        x,
-        y,
-        (crate::gamecpp::records::terrain(default).mTerrainType as i64) as c_long,
-    )
+    ee_gamecpp_map_set_terrain_type(map, x, y, (crate::gamecpp::records::terrain(default).mTerrainType as i64) as i32)
 }
 
 /// FINISH: fresh region tables, the cliffs over the whole map.
@@ -968,7 +962,7 @@ pub fn ee_gamecpp_map_save_finish(map: *mut c_void) -> i32 {
     let m = map as P;
     make_regions(m);
     let size = rts(m).mSize as i64;
-    super::map_more::ee_gamecpp_mx_update_cliffs(m as *mut c_void, 0, size as c_long, 0, size as c_long);
+    super::map_more::ee_gamecpp_mx_update_cliffs(m as *mut c_void, 0, size as i32, 0, size as i32);
     0
 }
 
@@ -981,9 +975,9 @@ pub fn ee_gamecpp_map_sight_record(
     kind: u32,
     player: u64,
     tile: u64,
-    tile_x: c_long,
-    tile_y: c_long,
-    value: c_ulong,
+    tile_x: i32,
+    tile_y: i32,
+    value: u32,
     args: *const f32,
 ) {
     let m = super::map::world_map();
@@ -1002,9 +996,9 @@ pub fn ee_gamecpp_map_sight_record(
 }
 
 /// A tile's index in a tile array of `count` tiles `size` bytes each (-1: not one of them).
-fn tile_index(tile: u64, array: u64, count: u64, size: u64) -> c_long {
+fn tile_index(tile: u64, array: u64, count: u64, size: u64) -> i32 {
     if tile != 0 && array != 0 && tile >= array && tile < array + count * size {
-        ((tile - array) / size) as c_long
+        ((tile - array) / size) as i32
     } else {
         -1
     }
@@ -1027,65 +1021,65 @@ impl MapIoHost {
 }
 
 impl MapHost for MapIoHost {
-    fn tile(&mut self, x: c_long, y: c_long) -> bool {
+    fn tile(&mut self, x: i32, y: i32) -> bool {
         super::map::map_tile(self.map, x as i64, y as i64) != 0
     }
-    fn terrain_type(&mut self, x: c_long, y: c_long) -> c_long {
-        h(O::FxTileTerrainType, super::map::map_tile(self.map, x as i64, y as i64), &[]) as c_long
+    fn terrain_type(&mut self, x: i32, y: i32) -> i32 {
+        h(O::FxTileTerrainType, super::map::map_tile(self.map, x as i64, y as i64), &[]) as i32
     }
-    fn set_terrain_type(&mut self, x: c_long, y: c_long, terrain_type: c_long) {
+    fn set_terrain_type(&mut self, x: i32, y: i32, terrain_type: i32) {
         ee_gamecpp_map_set_terrain_type(self.map as *mut c_void, x, y, terrain_type);
     }
-    fn set_tile_terrain(&mut self, x: c_long, y: c_long, texture_set: c_long, unload: bool) {
+    fn set_tile_terrain(&mut self, x: i32, y: i32, texture_set: i32, unload: bool) {
         ee_gamecpp_map_set_tile_terrain(self.map as *mut c_void, x, y, texture_set, unload);
     }
-    fn terrain(&mut self, id: c_long) -> Terrain {
+    fn terrain(&mut self, id: i32) -> Terrain {
         let t = db_media::terrain_get(id);
         Terrain {
-            texture_set: h(O::MpTerrainTextureSetOf, t, &[]) as c_long,
-            terrain_type: (crate::gamecpp::records::terrain(t).mTerrainType as i64) as c_long,
-            color_type: (crate::gamecpp::records::terrain(t).mColorType as i64) as c_long,
+            texture_set: h(O::MpTerrainTextureSetOf, t, &[]) as i32,
+            terrain_type: (crate::gamecpp::records::terrain(t).mTerrainType as i64) as i32,
+            color_type: (crate::gamecpp::records::terrain(t).mColorType as i64) as i32,
         }
     }
-    fn color_set(&mut self, color_type: c_long) -> c_ulong {
-        h(O::MpTypeColorSet, 0, &[color_type as i64]) as c_ulong
+    fn color_set(&mut self, color_type: i32) -> u32 {
+        h(O::MpTypeColorSet, 0, &[color_type as i64]) as u32
     }
-    fn cliff(&mut self, id: c_long) -> (c_long, c_long) {
-        let cliff = db_media::cliff_fields(id as c_ulong).unwrap_or_default();
+    fn cliff(&mut self, id: i32) -> (i32, i32) {
+        let cliff = db_media::cliff_fields(id as u32).unwrap_or_default();
         (cliff.mFirstTerrain, cliff.mLastTerrain)
     }
-    fn tile_checksum(&mut self, x: c_long, y: c_long) -> c_long {
+    fn tile_checksum(&mut self, x: i32, y: i32) -> i32 {
         let tile = super::map::map_tile(self.map, x as i64, y as i64);
-        super::tile::ee_gamecpp_tile_checksum(tile as *const std::ffi::c_void, rts(self.map).mU19561C as c_ulong)
+        super::tile::ee_gamecpp_tile_checksum(tile as *const std::ffi::c_void, rts(self.map).mU19561C as u32)
     }
-    fn z(&mut self, x: c_ulong, y: c_ulong) -> f32 {
+    fn z(&mut self, x: u32, y: u32) -> f32 {
         unsafe { (*ee_ge_tm_point(self.mesh, x, y)).z }
     }
-    fn normal(&mut self, x: c_ulong, y: c_ulong) -> GeVector {
+    fn normal(&mut self, x: u32, y: u32) -> GeVector {
         unsafe { *(*ee_ge_tm_point(self.mesh, x, y)).normal }
     }
-    fn texture_set(&mut self, x: c_ulong, y: c_ulong) -> c_ulong {
-        unsafe { (*ee_ge_tm_tile(self.mesh, x, y)).texture_set_id as c_ulong }
+    fn texture_set(&mut self, x: u32, y: u32) -> u32 {
+        unsafe { (*ee_ge_tm_tile(self.mesh, x, y)).texture_set_id as u32 }
     }
-    fn valid_tile(&mut self, x: c_ulong, y: c_ulong) -> bool {
+    fn valid_tile(&mut self, x: u32, y: u32) -> bool {
         unsafe { ee_ge_tm_is_valid(self.mesh, x, y, true) }
     }
-    fn valid_point(&mut self, x: c_ulong, y: c_ulong) -> bool {
+    fn valid_point(&mut self, x: u32, y: u32) -> bool {
         unsafe { ee_ge_tm_is_valid(self.mesh, x, y, false) }
     }
-    fn water_tile(&mut self, x: c_ulong, y: c_ulong) -> bool {
+    fn water_tile(&mut self, x: u32, y: u32) -> bool {
         unsafe { (*ee_ge_tm_tile(self.mesh, x, y)).water_info & 0x7f != 0 }
     }
-    fn space_tile(&mut self, x: c_ulong, y: c_ulong) -> bool {
+    fn space_tile(&mut self, x: u32, y: u32) -> bool {
         unsafe { ee_ge_tm_is_space_tile(self.mesh, x, y) }
     }
-    fn set_color_set(&mut self, x: c_ulong, y: c_ulong, set: c_ulong) {
+    fn set_color_set(&mut self, x: u32, y: u32, set: u32) {
         unsafe { ee_ge_tm_point_edit(self.mesh, x, y, 2, set, 0.0) }
     }
-    fn set_water_color_set(&mut self, x: c_ulong, y: c_ulong) {
+    fn set_water_color_set(&mut self, x: u32, y: u32) {
         unsafe { ee_ge_tm_point_edit(self.mesh, x, y, 3, 0, 0.0) }
     }
-    fn reference_tile(&mut self, x: c_ulong, y: c_ulong, on: bool) {
+    fn reference_tile(&mut self, x: u32, y: u32, on: bool) {
         unsafe { ee_ge_tm_tile_edit(self.mesh, x, y, if on { 0 } else { 1 }, 0) }
     }
     fn sight_enabled(&mut self) -> bool {
@@ -1100,20 +1094,20 @@ impl MapHost for MapIoHost {
                 && (super::map::shared_los(local) as i64) != 0
                 && (super::map::shared_los(self.player) as i64) != 0)
     }
-    fn tiles_near(&mut self, x: f32, y: f32, radius: f32, out: &mut Vec<(c_long, c_long)>) {
+    fn tiles_near(&mut self, x: f32, y: f32, radius: f32, out: &mut Vec<(i32, i32)>) {
         let tiles = self.tiles.get_or_insert_with(|| Owned::new(O::MpTileVecNew, O::MpTileVecDelete)).0;
         let point: [f32; 3] = [x, y, 0.0];
         h(O::MpTileVecClear, tiles, &[]);
         // SAFETY: a live std::vector<EETileCoordinate>
         unsafe { ee_units_uu_get_tiles_near_point(&point, radius, tiles as *mut c_void) };
-        let data = hp(O::MpTileVecData, tiles, &[]) as *const c_long;
-        let count = h(O::MpTileVecSize, tiles, &[]) as c_long;
+        let data = hp(O::MpTileVecData, tiles, &[]) as *const i32;
+        let count = h(O::MpTileVecSize, tiles, &[]) as i32;
         for i in 0..count.max(0) as usize {
             // SAFETY: vector data holds `count` coordinate pairs
             unsafe { out.push((*data.add(2 * i), *data.add(2 * i + 1))) };
         }
     }
-    fn sight_at(&mut self, x: c_long, y: c_long, add: bool, shared: bool) {
+    fn sight_at(&mut self, x: i32, y: i32, add: bool, shared: bool) {
         use ee_sim::units::tile_sight_host as ts;
         let scope = if shared && add {
             ts::EE_UNITS_SIGHT_PLAYER_ADD_SHARED
@@ -1126,7 +1120,7 @@ impl MapHost for MapIoHost {
         };
         ts::player_sight_at(scope, self.player as u64, x as i64, y as i64);
     }
-    fn count_cell(&mut self, x: c_long, y: c_long, on: bool) {
+    fn count_cell(&mut self, x: i32, y: i32, on: bool) {
         super::minimap::count_cell(x, y, on);
     }
 }
@@ -1134,16 +1128,7 @@ impl MapHost for MapIoHost {
 /// One of the map's edits (0 the water, 1 the base terrain's fill, 2 the cliffs, 3 the flat cliffs, 4 a tile's
 /// paint, 5 a rectangle's, 6 cliff color sets).
 #[allow(clippy::too_many_arguments)]
-pub fn ee_gamecpp_map_edit(
-    map: *mut c_void,
-    what: u32,
-    a: c_long,
-    b: c_long,
-    c: c_long,
-    d: c_long,
-    e: c_long,
-    f: c_long,
-) {
+pub fn ee_gamecpp_map_edit(map: *mut c_void, what: u32, a: i32, b: i32, c: i32, d: i32, e: i32, f: i32) {
     let m = map as P;
     let dm = dims(m);
     let mut host = MapIoHost::new(m, 0);
@@ -1151,7 +1136,7 @@ pub fn ee_gamecpp_map_edit(
         0 => app_map::update_water(&mut host, &dm, a, b),
         1 => app_map::fill_base_terrain(&mut host, &dm),
         2 => app_map::update_cliffs(&mut host, &dm, a, b, c, d),
-        3 => app_map::remove_flat_cliffs(&mut host, &dm, a as c_ulong, b as c_ulong, c as c_ulong, d as c_ulong),
+        3 => app_map::remove_flat_cliffs(&mut host, &dm, a as u32, b as u32, c as u32, d as u32),
         4 => app_map::paint_terrain(&mut host, &dm, a, b, c),
         5 => app_map::paint_terrain_rect(&mut host, &dm, a, b, c, d, e, f),
         _ => app_map::set_cliff_color_sets(&mut host, &dm, a, b, c, d, e),
@@ -1174,7 +1159,7 @@ pub fn ee_gamecpp_map_sight(
 }
 
 /// EEMap::ComputeChecksum: the next 64 x 64 window's tile and corner-height checksums, the window advanced (MAPK).
-pub fn ee_gamecpp_map_checksum(map: *mut c_void) -> c_long {
+pub fn ee_gamecpp_map_checksum(map: *mut c_void) -> i32 {
     let m = map as P;
     let before = fields(m).mChecksumCursor;
     let dm = dims(m);

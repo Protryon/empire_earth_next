@@ -9,7 +9,7 @@
 //! What stays C++ is EEMap's (the tiles, the mesh) through [`MapCpp`]. `ApplyVertexColors` is gone: nothing queued
 //! vertex colours.
 
-use core::ffi::{c_long, c_ulong, c_void};
+use core::ffi::c_void;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use ee_sim::world::heads::MapHead;
@@ -20,18 +20,18 @@ use ee_sim::world::unit_fields::EeCxxRtsTile;
 
 ee_base::cpp_shims! {
     trait MapCpp;
-    fn reserve_tiles(map: usize, count: c_ulong) = rust::reserve_tiles;
+    fn reserve_tiles(map: usize, count: u32) = rust::reserve_tiles;
     fn create_tile(map: usize, height: f32) -> usize = rust::create_tile;
-    fn create_flat_mesh(map: usize, width: c_long, height: c_long) = rust::create_flat_mesh;
+    fn create_flat_mesh(map: usize, width: i32, height: i32) = rust::create_flat_mesh;
 }
 
 /// The calls [`MapCpp`] answers in Rust: what were the map's pure slots (EEMap's bodies, gamecpp map.rs) and the
 /// mesh's Rust object.
 #[cfg(not(test))]
 mod rust {
-    use core::ffi::{c_long, c_ulong, c_void};
+    use core::ffi::c_void;
     /// `ReserveTiles` (the slot +0x1c)
-    pub fn reserve_tiles(map: usize, count: c_ulong) {
+    pub fn reserve_tiles(map: usize, count: u32) {
         crate::gamecpp::map::ee_gamecpp_map_reserve_tiles(map as *mut c_void, count)
     }
     /// `CreateTile` (the slot +0x18)
@@ -39,7 +39,7 @@ mod rust {
         crate::gamecpp::map::ee_gamecpp_map_create_tile(map as *mut c_void, height) as usize
     }
     /// `mTerrainMesh.CreateFlatMesh(width, height)`
-    pub fn create_flat_mesh(map: usize, width: c_long, height: c_long) {
+    pub fn create_flat_mesh(map: usize, width: i32, height: i32) {
         let mesh = crate::gamecpp::rast::mesh_of(map) as *mut ee_render::ge::tmobj::EeGeTerrainMesh;
         // SAFETY: the live map's mesh
         unsafe { ee_render::ge::tmobj::EeGeTerrainMesh::create_flat_mesh(mesh, width, height) }
@@ -126,9 +126,9 @@ pub fn create<C: MapCpp>(
     map: usize,
     f: &mut EeUnitsRtsMapFields,
     o: &mut EeMapObjects,
-    width: c_long,
-    height: c_long,
-    players: c_ulong,
+    width: i32,
+    height: i32,
+    players: u32,
     create_tiles: bool,
 ) {
     let mut right = height;
@@ -148,7 +148,7 @@ pub fn create<C: MapCpp>(
     f.mF1955FC = 42.0;
     let size = f.mSize;
     let count = size.wrapping_mul(size);
-    c.reserve_tiles(map, count as c_ulong);
+    c.reserve_tiles(map, count as u32);
     new_tiles(o, count as usize);
     for y in 0..size {
         if create_tiles {
@@ -185,7 +185,7 @@ pub fn create<C: MapCpp>(
 /// # Safety
 /// `map` is a live `EEMap`.
 #[cfg(not(test))]
-pub unsafe fn create_map(map: usize, width: c_long, height: c_long, players: c_ulong, create_tiles: bool) {
+pub unsafe fn create_map(map: usize, width: i32, height: i32, players: u32, create_tiles: bool) {
     // SAFETY: the live map's records
     let (f, o) = unsafe { (&mut *rts_of(map), &mut *objects_of(map)) };
     create(&mut ee_base::shim::ShimFfi, map, f, o, width, height, players, create_tiles)

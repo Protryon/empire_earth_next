@@ -3,7 +3,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 #![allow(clippy::too_many_lines)]
 
-use core::ffi::{c_char, c_long, c_ulong, c_void, CStr};
+use core::ffi::{c_char, c_void, CStr};
 use core::ptr::{addr_of, addr_of_mut};
 
 use ee_base::fs::archive_obj::EeFsArchiveObj;
@@ -154,7 +154,7 @@ fn game_window_rust() -> *mut ee_render::ge::smallobj::EeGeWin {
     unsafe { cppobj::plain(*addr_of!(g::gGameWindow) as usize) }
 }
 
-fn screen_dx7_at(id: c_ulong) -> *mut ee_render::dx7::scrobj::EeDx7Screen {
+fn screen_dx7_at(id: u32) -> *mut ee_render::dx7::scrobj::EeDx7Screen {
     // SAFETY: live `gRasterizer`
     let rast = unsafe { *addr_of!(g::gRasterizer) } as usize;
     ge::screen_dx7(ge::rs(rast, id).screen as usize)
@@ -180,13 +180,13 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
         Some(match op {
             // ---- EEMap.cpp (EECore9OpB2)
             O::MpFileReadUlong => {
-                let mut read: c_ulong = 0;
-                cppfile::file_read(
-                    p as *mut c_void,
-                    a[0] as usize as *mut u8,
-                    core::mem::size_of::<c_ulong>() as c_ulong,
-                    &mut read,
-                ) as i64
+                let mut v: u32 = 0;
+                let mut read: u32 = 0;
+                let r = cppfile::file_read(p as *mut c_void, (&mut v as *mut u32).cast(), 4, &mut read) as i64;
+                if r == 0 {
+                    *(a[0] as usize as *mut u32) = v as u32;
+                }
+                r
             }
             O::MpDumpTitle => {
                 fwrite_bytes(
@@ -196,7 +196,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::MpDumpTileTitle => {
-                let s = format!("Tile X({}), Y({})\n", a[0] as c_long, a[1] as c_long);
+                let s = format!("Tile X({}), Y({})\n", a[0] as i32, a[1] as i32);
                 fwrite_bytes(p, s.as_bytes());
                 0
             }
@@ -205,20 +205,20 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::MpTerrainTextureSet => {
-                let t = db_media::terrain_get(a[0] as c_long);
-                (*(t as *const EeGameTerrain)).members.mTextureSetID as c_ulong as i64
+                let t = db_media::terrain_get(a[0] as i32);
+                (*(t as *const EeGameTerrain)).members.mTextureSetID as u32 as i64
             }
-            O::MpTerrainTextureSetOf => (*(p as *const EeGameTerrain)).members.mTextureSetID as c_ulong as i64,
+            O::MpTerrainTextureSetOf => (*(p as *const EeGameTerrain)).members.mTextureSetID as u32 as i64,
             O::MpTerrainAttach => {
                 db_media::ee_gamecpp_db_terrain_attach(p as *mut c_void, a[0] as usize as *mut c_void);
                 0
             }
             O::MpTerrainSetTextureSet => {
-                (*(p as *mut EeGameTerrain)).members.mTextureSetID = a[0] as c_ulong as c_long;
+                (*(p as *mut EeGameTerrain)).members.mTextureSetID = a[0] as u32 as i32;
                 0
             }
             O::MpTileVecData => {
-                let ptrs = p as *const *const c_long;
+                let ptrs = p as *const *const i32;
                 let (begin, end) = (*ptrs, *ptrs.add(1));
                 if begin.is_null() || end <= begin {
                     0
@@ -227,7 +227,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 }
             }
             O::MpTileVecSize => {
-                let ptrs = p as *const *const [c_long; 2];
+                let ptrs = p as *const *const [i32; 2];
                 let (begin, end) = (*ptrs, *ptrs.add(1));
                 if begin.is_null() || end <= begin {
                     0
@@ -314,7 +314,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::MmTileDoppCount => super::map::tile_doppelgangers(p).len() as i64,
             O::MmTileDopp => super::map::tile_doppelgangers(p)[a[0] as usize] as i64,
             O::MmTerrainColor => {
-                *(a[1] as usize as *mut GeColor) = db_media::terrain_color(a[0] as c_long);
+                *(a[1] as usize as *mut GeColor) = db_media::terrain_color(a[0] as i32);
                 0
             }
             O::TlImageSetTile => {
@@ -322,19 +322,14 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::TlDumpImage => {
-                let s = format!("Doppelganger {} has unit id of {}\n", a[0] as c_ulong, a[1] as c_ulong);
+                let s = format!("Doppelganger {} has unit id of {}\n", a[0] as u32, a[1] as u32);
                 fwrite_bytes(p, s.as_bytes());
                 0
             }
             O::TlWriteUlong => {
-                let v = a[0] as c_ulong;
-                let mut written: c_ulong = 0;
-                cppfile::file_write(
-                    p as *mut c_void,
-                    (&v as *const c_ulong).cast(),
-                    core::mem::size_of::<c_ulong>() as c_ulong,
-                    &mut written,
-                ) as i64
+                let v = a[0] as u32;
+                let mut written: u32 = 0;
+                cppfile::file_write(p as *mut c_void, (&v as *const u32).cast(), 4, &mut written) as i64
             }
 
             // ---- Empire Earth.cpp (EECommandLineOp)
@@ -349,7 +344,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::EntryPushMainMenu => {
                 let mgr = (*addr_of!(g::gUIManager)).cast();
-                let form = ee_ui::direct::form_by_id(mgr, crate::screens::ui_ids::EEFormID::kFormMainMenu as c_ulong);
+                let form = ee_ui::direct::form_by_id(mgr, crate::screens::ui_ids::EEFormID::kFormMainMenu as u32);
                 ee_ui::direct::manager_call(mgr, ee_ui::managerobj::EeUiManagerCall::Push, form as isize, 0, 0);
                 0
             }
@@ -426,7 +421,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::UsgFileName => ee_ustring_text((*(p as *const EeFsSpec)).file.rec) as usize as i64,
 
             // ---- Empire Earth.cpp (EEGameStateOp)
-            O::OptPlayer => gobj::opt_slot(p, a[0] as c_ulong) as i64,
+            O::OptPlayer => gobj::opt_slot(p, a[0] as u32) as i64,
             O::OptMapType => (p + gobj::OPT_MAP_TYPE) as i64,
             O::OptCampaignNameLength => ee_uwstring_length(wstr::state(p + gobj::OPT_CAMPAIGN_NAME)) as i64,
             O::OptCopyCampaignName => {
@@ -447,13 +442,13 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 ee_uwstring_assign(wstr::state(p + gobj::OPT_MAP_NAME), wstr::state(a[0] as usize));
                 0
             }
-            O::ResString => wstr::resource(p, a[0] as c_long as i64),
+            O::ResString => wstr::resource(p, a[0] as i32 as i64),
             O::ResStringVerify => {
-                let r = wstr::resource(p, a[0] as c_long as i64);
+                let r = wstr::resource(p, a[0] as i32 as i64);
                 if r != 0 {
                     ee_base::error::ee_error_verify(
                         c"Empire Earth.cpp".as_ptr(),
-                        a[1] as c_long as c_ulong,
+                        a[1] as i32 as u32,
                         c"GetString == keseOK".as_ptr(),
                     );
                 }
@@ -534,8 +529,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::PlSetCivilizationPoints => {
                 let civ = crate::civilization::fields(ee_sim::units::player_objects::civilization_of(p as u64) as P);
-                civ.mMaxPoints = a[0] as c_ulong;
-                civ.mAvailablePoints = a[0] as c_ulong;
+                civ.mMaxPoints = a[0] as u32;
+                civ.mAvailablePoints = a[0] as u32;
                 0
             }
             O::LobbyMapTypeScenDefault => {
@@ -569,7 +564,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::PlEffectMedia => {
-                let eff = ee_render::gfx::geffect_table::ee_gfx_geffect_get(a[0] as c_ulong) as usize;
+                let eff = ee_render::gfx::geffect_table::ee_gfx_geffect_get(a[0] as u32) as usize;
                 if eff == 0 {
                     0
                 } else {
@@ -613,28 +608,28 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::GfxEffectLoad => {
-                let eff = ee_render::gfx::geffect_table::ee_gfx_geffect_get(a[0] as c_long as c_ulong) as usize;
+                let eff = ee_render::gfx::geffect_table::ee_gfx_geffect_get(a[0] as i32 as u32) as usize;
                 if eff != 0 {
                     crate::preload_media::effect_load(eff, a[1] != 0);
                 }
                 0
             }
             O::GfxEffectUnload => {
-                let eff = ee_render::gfx::geffect_table::ee_gfx_geffect_get(a[0] as c_long as c_ulong) as usize;
+                let eff = ee_render::gfx::geffect_table::ee_gfx_geffect_get(a[0] as i32 as u32) as usize;
                 if eff != 0 {
                     crate::preload_media::effect_unload(eff);
                 }
                 0
             }
             O::SoundObjectLoad => {
-                let s = crate::preload_media::sound_get(a[0] as c_long as c_ulong);
+                let s = crate::preload_media::sound_get(a[0] as i32 as u32);
                 if s != 0 {
                     crate::preload_media::ee_media_load(s as *mut c_void, true);
                 }
                 0
             }
             O::SoundObjectUnload => {
-                let s = crate::preload_media::sound_get(a[0] as c_long as c_ulong);
+                let s = crate::preload_media::sound_get(a[0] as i32 as u32);
                 if s != 0 {
                     crate::preload_media::ee_media_load(s as *mut c_void, false);
                 }
@@ -669,7 +664,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::PrefFullScreen => gobj::pref().mFullScreen as i64,
             O::WindowResize => {
-                ee_ge_win_resize(game_window_rust(), a[0] as c_ulong, a[1] as c_ulong);
+                ee_ge_win_resize(game_window_rust(), a[0] as u32, a[1] as u32);
                 0
             }
             O::WindowHeight => ee_ge_win_size(game_window_rust(), true) as i64,
@@ -694,7 +689,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 let pr = (gobj::pref() as *const crate::app::settings::EeAppSettingsFields)
                     as *mut crate::app::settings::EeAppSettingsFields;
                 sys::gx_game_size(
-                    (*pr).mUIScale as c_ulong,
+                    (*pr).mUIScale as u32,
                     !(*pr).mFullScreen,
                     core::ptr::addr_of_mut!((*pr).mGameWindowWidth),
                     core::ptr::addr_of_mut!((*pr).mGameWindowHeight),
@@ -709,16 +704,16 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 r.bottom = r.bottom.round_ties_even();
                 0
             }
-            O::ScreenModeCount => ee_dx7sc_mode_count(screen_dx7_at(a[0] as c_ulong)) as i64,
+            O::ScreenModeCount => ee_dx7sc_mode_count(screen_dx7_at(a[0] as u32)) as i64,
             O::ScreenSetMode => {
-                ee_dx7sc_set_mode(screen_dx7_at(a[0] as c_ulong), a[1] as c_ulong);
+                ee_dx7sc_set_mode(screen_dx7_at(a[0] as u32), a[1] as u32);
                 0
             }
             O::ScreenCurrentModeIndex => {
-                ee_dx7sc_current_mode_index(screen_dx7_at(gobj::pref().mScreenID as c_ulong)) as i64
+                ee_dx7sc_current_mode_index(screen_dx7_at(gobj::pref().mScreenID as u32)) as i64
             }
-            O::Screen32BitDevice => ee_dx7sc_flag(screen_dx7_at(gobj::pref().mScreenID as c_ulong), 5) as i64,
-            O::Screen32BitTexture => ee_dx7sc_flag(screen_dx7_at(gobj::pref().mScreenID as c_ulong), 6) as i64,
+            O::Screen32BitDevice => ee_dx7sc_flag(screen_dx7_at(gobj::pref().mScreenID as u32), 5) as i64,
+            O::Screen32BitTexture => ee_dx7sc_flag(screen_dx7_at(gobj::pref().mScreenID as u32), 6) as i64,
             O::DebugVideoModeActive => {
                 debug_out_bytes(b"!::EESetVideoMode: Requested video mode is already active.\n");
                 0
@@ -903,7 +898,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::TileSetUnitListPool => {
-                crate::rts::tile::set_unit_list_pool_size(a[0] as c_ulong, a[1] as c_ulong);
+                crate::rts::tile::set_unit_list_pool_size(a[0] as u32, a[1] as u32);
                 0
             }
             O::TileReleaseUnitListPool => {
@@ -925,29 +920,29 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::MmPackDark => {
                 let mut c = [0.0f32; 3];
-                ee_data::tables::ee_data_player_color(a[0] as c_ulong as usize, 2, &mut c);
+                ee_data::tables::ee_data_player_color(a[0] as u32 as usize, 2, &mut c);
                 ee_ge_pack_color_float(2, c[0], c[1], c[2], 1.0) as i64
             }
             O::MmPackColor2 => {
                 let mut c = [0.0f32; 3];
-                ee_data::tables::ee_data_player_color(a[0] as c_ulong as usize, 1, &mut c);
+                ee_data::tables::ee_data_player_color(a[0] as u32 as usize, 1, &mut c);
                 ee_ge_pack_color_float(2, c[0], c[1], c[2], 1.0) as i64
             }
             O::MpTypeCount => ee_data::tables::ee_data_list_count(ee_data::tables::EeDataList::TerrainTypes) as i64,
             O::MpTypeGet => {
-                ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::TerrainTypes, a[0] as c_ulong as usize)
+                ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::TerrainTypes, a[0] as u32 as usize)
                     as usize as i64
             }
             O::MpTypeColorSet => {
                 let t = ee_data::tables::ee_data_list_get(
                     ee_data::tables::EeDataList::TerrainTypes,
-                    a[0] as c_long as c_ulong as usize,
+                    a[0] as i32 as u32 as usize,
                 ) as *const ee_data::tables::EeDataTerrainTypeFields;
                 (*t).mColorSetID as i64
             }
             O::MpColorAt => {
                 let colors = ee_data::db_tables::terrain_colors();
-                let entry = colors.at(a[0] as c_ulong as usize) as *const db_media::EeGameTerrainColor;
+                let entry = colors.at(a[0] as u32 as usize) as *const db_media::EeGameTerrainColor;
                 *(a[1] as usize as *mut ee_base::records::GeColor) = (*entry).mColor;
                 0
             }
@@ -965,13 +960,13 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::UiSetLoadingText => {
-                crate::screens::ui_objects::ui_set_loading_text(a[0] as c_long);
+                crate::screens::ui_objects::ui_set_loading_text(a[0] as i32);
                 0
             }
             O::WOptionsPlayerColorFix => {
                 let pl = rec::g_player(a[0] as usize);
                 let color = (*ee_sim::units::player_objects::objects_of(pl as u64)).mColor;
-                let idx = ee_data::tables::ee_data_player_color_find(color.red, color.green, color.blue) as c_ulong;
+                let idx = ee_data::tables::ee_data_player_color_find(color.red, color.green, color.blue) as u32;
                 let opts = p + layout().world_game_options as usize;
                 let slot =
                     gobj::opt_slot(opts, (a[0] - 1) as u32) as *mut crate::app::game_options::EeAppOptionsPlayerFields;
@@ -991,7 +986,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::PlLoadButtons => {
                 ee_sim::units::host_fwd::player_class_media(
                     p as u64,
-                    a[0] as c_long,
+                    a[0] as i32,
                     ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS,
                 );
                 0
@@ -999,7 +994,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::PlUnloadClassMedia => {
                 ee_sim::units::host_fwd::player_class_media(
                     p as u64,
-                    a[0] as c_long,
+                    a[0] as i32,
                     ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
                 );
                 0
@@ -1007,26 +1002,26 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::PlUnloadClassButtons => {
                 ee_sim::units::host_fwd::player_class_media(
                     p as u64,
-                    a[0] as c_long,
+                    a[0] as i32,
                     ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS,
                 );
                 0
             }
             O::PlColorIsPlayerColor => {
                 let mut c = [0.0f32; 3];
-                ee_data::tables::ee_data_player_color(a[0] as c_ulong as usize, 0, &mut c);
+                ee_data::tables::ee_data_player_color(a[0] as u32 as usize, 0, &mut c);
                 let pl_c = (*ee_sim::units::player_objects::objects_of(p as u64)).mColor;
                 i64::from(c[0] == pl_c.red && c[1] == pl_c.green && c[2] == pl_c.blue)
             }
             O::PlSetPlayerColor => {
                 let mut c = [0.0f32; 3];
-                ee_data::tables::ee_data_player_color(a[0] as c_ulong as usize, 0, &mut c);
+                ee_data::tables::ee_data_player_color(a[0] as u32 as usize, 0, &mut c);
                 let po = &mut *ee_sim::units::player_objects::objects_of(p as u64);
                 ee_sim::units::player_rest::set_player_color(&mut po.mColor, &mut po.mShadeColor, c);
                 0
             }
             O::WsStatsSet => {
-                super::msg_direct::statistics_record(rec::g_player(a[0] as usize), 0, a[1] as c_long, a[2] as c_long);
+                super::msg_direct::statistics_record(rec::g_player(a[0] as usize), 0, a[1] as i32, a[2] as i32);
                 0
             }
             O::ModelsRemoveAll => {
@@ -1046,18 +1041,17 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::ConductorSetChannelGroups => {
                 let mixer = *addr_of!(g::gConductor) as usize;
                 let c = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer);
-                ee_audio::sound::conductorobj::ee_sound_conductor_set_channel_group_count(c, a[0] as c_ulong as u32)
-                    as i64
+                ee_audio::sound::conductorobj::ee_sound_conductor_set_channel_group_count(c, a[0] as u32 as u32) as i64
             }
             O::ConductorSetState => {
                 let mixer = *addr_of!(g::gConductor) as usize;
                 let c = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer);
-                ee_audio::sound::conductorobj::ee_sound_conductor_set_state(c, a[0] as c_long as u32) as i64
+                ee_audio::sound::conductorobj::ee_sound_conductor_set_state(c, a[0] as i32 as u32) as i64
             }
             O::ConductorSetReverb => {
                 let mixer = *addr_of!(g::gConductor) as usize;
                 let c = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer);
-                ee_audio::sound::conductorobj::ee_sound_conductor_set_reverb(c, a[0] as c_long as u32);
+                ee_audio::sound::conductorobj::ee_sound_conductor_set_reverb(c, a[0] as i32 as u32);
                 0
             }
             O::ConductorSetVolumePref => {
@@ -1162,7 +1156,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::SoundSetMaxChannels => {
                 ee_audio::sound::managerobj::ee_sound_manager_set_max_channels(
                     *addr_of!(g::gSoundManager) as usize,
-                    a[0] as c_ulong as u32,
+                    a[0] as u32 as u32,
                 );
                 0
             }
@@ -1176,15 +1170,15 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::SoundSetCategoryPriority => {
                 ee_audio::sound::managerobj::ee_sound_manager_set_category_priority(
                     *addr_of!(g::gSoundManager) as usize,
-                    a[0] as c_ulong as u32,
-                    a[1] as c_long as u32,
+                    a[0] as u32 as u32,
+                    a[1] as i32 as u32,
                 );
                 0
             }
             O::SoundSetCategoryPercentage => {
                 ee_audio::sound::managerobj::ee_sound_manager_set_category_percentage(
                     *addr_of!(g::gSoundManager) as usize,
-                    a[0] as c_ulong as u32,
+                    a[0] as u32 as u32,
                     f[0],
                 );
                 0
@@ -1192,7 +1186,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::SoundSetLatency => {
                 ee_audio::sound::managerobj::ee_sound_manager_set_latency(
                     *addr_of!(g::gSoundManager) as usize,
-                    a[0] as c_ulong as u32,
+                    a[0] as u32 as u32,
                 );
                 0
             }
@@ -1211,11 +1205,11 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 let r = ee_audio::sound::managerobj::ee_sound_manager_load(
                     *addr_of!(g::gSoundManager) as usize,
                     text,
-                    a[0] as c_ulong as u32,
+                    a[0] as u32 as u32,
                     1,
                 );
                 if r >= 0xffff_fffeu32 {
-                    r as i32 as c_long as c_ulong as i64
+                    r as i32 as i32 as u32 as i64
                 } else {
                     r as i64
                 }
@@ -1223,14 +1217,14 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::SoundPlaySample => {
                 let r = ee_audio::sound::managerobj::ee_sound_manager_play(
                     *addr_of!(g::gSoundManager) as usize,
-                    a[0] as c_ulong as u32,
+                    a[0] as u32 as u32,
                     1.0,
                     0.0,
                     1.0,
                     false,
                 );
                 if r >= 0xffff_fffeu32 {
-                    r as i32 as c_long as c_ulong as i64
+                    r as i32 as i32 as u32 as i64
                 } else {
                     r as i64
                 }
@@ -1238,8 +1232,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::SoundRegisterOneShot => {
                 ee_audio::sound::managerobj::ee_sound_manager_register_one_shot(
                     *addr_of!(g::gSoundManager) as usize,
-                    a[0] as c_ulong as u32,
-                    a[1] as c_ulong as u32,
+                    a[0] as u32 as u32,
+                    a[1] as u32 as u32,
                 );
                 0
             }
@@ -1274,19 +1268,19 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::MousePointerPostSurface => {
-                let sid = gobj::pref().mScreenID as c_ulong;
+                let sid = gobj::pref().mScreenID as u32;
                 let surf = super::rast::rast_on(sid).primary_surface();
                 sys::ee_rts_mouse_pointer_post(0x405, surf);
                 0
             }
             O::GfxSetSecondarySurface => {
-                let sid = gobj::pref().mScreenID as c_ulong;
+                let sid = gobj::pref().mScreenID as u32;
                 let surf = super::rast::rast_on(sid).secondary_surface();
                 sys::ee_rts_graphics_set_surface(*addr_of!(g::gGraphics), surf);
                 0
             }
-            O::RastPrimaryPresent => (!super::rast::rast_on(a[0] as c_ulong).primary_surface().is_null()) as i64,
-            O::RastSecondaryPresent => (!super::rast::rast_on(a[0] as c_ulong).secondary_surface().is_null()) as i64,
+            O::RastPrimaryPresent => (!super::rast::rast_on(a[0] as u32).primary_surface().is_null()) as i64,
+            O::RastSecondaryPresent => (!super::rast::rast_on(a[0] as u32).secondary_surface().is_null()) as i64,
             O::MouseSetWindowBounds => {
                 let win = *addr_of!(g::gGameWindow) as usize;
                 let w = ee_ge_win_size(cppobj::plain(win), false) as f32;
@@ -1318,7 +1312,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::RastPrimaryClear => {
-                let surf = super::rast::rast_on(a[0] as c_ulong).primary_surface() as usize;
+                let surf = super::rast::rast_on(a[0] as u32).primary_surface() as usize;
                 let rect = *(a[1] as usize as *const [f32; 4]);
                 let black = [0.0f32; 4];
                 ee_dx7sf_clear(
@@ -1330,7 +1324,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::RastSecondaryClear => {
-                let surf = super::rast::rast_on(a[0] as c_ulong).secondary_surface() as usize;
+                let surf = super::rast::rast_on(a[0] as u32).secondary_surface() as usize;
                 let rect = *(a[1] as usize as *const [f32; 4]);
                 let black = [0.0f32; 4];
                 ee_dx7sf_clear(
@@ -1342,19 +1336,19 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::ScreenCurrentMode => {
-                let scr = super::rast::screen_dx7(super::rast::rast_on(a[0] as c_ulong).screen_object());
+                let scr = super::rast::screen_dx7(super::rast::rast_on(a[0] as u32).screen_object());
                 let mode = ee_render::dx7::scrobj::ee_dx7sc_current_mode(scr);
                 *(a[1] as usize as *mut ee_render::dx7::screen::VideoMode) = *mode;
                 0
             }
             O::ScreenMode => {
-                let scr = super::rast::screen_dx7(super::rast::rast_on(a[0] as c_ulong).screen_object());
-                let mode = ee_render::dx7::scrobj::ee_dx7sc_mode(scr, a[1] as c_ulong);
+                let scr = super::rast::screen_dx7(super::rast::rast_on(a[0] as u32).screen_object());
+                let mode = ee_render::dx7::scrobj::ee_dx7sc_mode(scr, a[1] as u32);
                 *(a[2] as usize as *mut ee_render::dx7::screen::VideoMode) = *mode;
                 0
             }
             O::ScreenDesktopRect => {
-                let sid = gobj::pref().mScreenID as c_ulong;
+                let sid = gobj::pref().mScreenID as u32;
                 let scr = super::rast::screen_dx7(super::rast::rast_on(sid).screen_object());
                 let rect = ee_render::dx7::scrobj::ee_dx7sc_desktop_rectangle(scr);
                 core::ptr::copy_nonoverlapping(rect, a[0] as usize as *mut f32, 4);
@@ -1697,10 +1691,10 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 let rnd = core::ptr::addr_of_mut!((*phys).random) as usize as u64;
                 (*cm).random_area(7, rnd, 0) as i64
             }
-            O::DsPointsNew => Box::into_raw(Box::new(Vec::<[c_long; 2]>::new())) as usize as i64,
+            O::DsPointsNew => Box::into_raw(Box::new(Vec::<[i32; 2]>::new())) as usize as i64,
             O::DsPointsDelete => {
                 if p != 0 {
-                    drop(Box::from_raw(p as *mut Vec<[c_long; 2]>));
+                    drop(Box::from_raw(p as *mut Vec<[i32; 2]>));
                 }
                 0
             }
@@ -1723,10 +1717,10 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::DsCreateWeather => {
-                let tiles = &*(p as *const Vec<[c_long; 2]>);
+                let tiles = &*(p as *const Vec<[i32; 2]>);
                 let eff_mgr =
                     *(rec::g_fields().mEffectManager as *const *mut ee_render::gfx::ffi_manager::EeGfxEffectManager);
-                let ptr = if tiles.is_empty() { core::ptr::null() } else { tiles.as_ptr() as *const c_long };
+                let ptr = if tiles.is_empty() { core::ptr::null() } else { tiles.as_ptr() as *const i32 };
                 super::fx_world::ee_gamecpp_fw_weather(
                     eff_mgr,
                     ptr,
@@ -1741,8 +1735,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::DsRequestPath => {
-                let from = *(p as *const [c_long; 2]);
-                let to = *(a[2] as usize as *const [c_long; 2]);
+                let from = *(p as *const [i32; 2]);
+                let to = *(a[2] as usize as *const [i32; 2]);
                 ee_sim::astar::pm::call(ee_sim::astar::pm::PathCall::RequestPath {
                     player: 0,
                     from: (from[0] as i32, from[1] as i32),
@@ -1949,7 +1943,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::EntryArchiveTimestamp => {
                 let path = path_of(*addr_of!(g::gDataPath) as usize);
-                let arch = path_obj::ee_fs_path_archive(path, a[0] as c_ulong);
+                let arch = path_obj::ee_fs_path_archive(path, a[0] as u32);
                 i64::from(
                     ee_base::fs::ffi::ee_fs_archive_get_tag(
                         (*arch).table,
@@ -2074,7 +2068,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                     super::unit_class_host::upgrade_media(
                         upg,
                         ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
-                        a[1] as c_long,
+                        a[1] as i32,
                         p as *mut c_void,
                         core::ptr::null_mut(),
                     );
@@ -2169,11 +2163,11 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 let pr = gobj::pref();
                 ee_render::dx7::rastobj::ee_dx7r_activate_screen(
                     dx7,
-                    pr.mScreenID as c_ulong,
+                    pr.mScreenID as u32,
                     *addr_of!(g::gTextureManager),
                     win,
-                    ee_ge_win_size(win_rust, false),
-                    ee_ge_win_size(win_rust, true),
+                    ee_ge_win_size(win_rust, false) as u32,
+                    ee_ge_win_size(win_rust, true) as u32,
                     pr.mScreenMode as u32,
                     a[0] != 0,
                     a[1] as u32,
@@ -2182,17 +2176,14 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::ScreenCapture => {
                 let pr = gobj::pref();
                 ee_render::dx7::scrobj::ee_dx7sc_capture(
-                    screen_dx7_at(pr.mScreenID as c_ulong),
+                    screen_dx7_at(pr.mScreenID as u32),
                     *addr_of!(g::gGameWindow),
                     pr.mFullScreen,
                 ) as i64
             }
             O::ScreenReleaseWindow => {
                 let pr = gobj::pref();
-                ee_render::dx7::scrobj::ee_dx7sc_release(
-                    screen_dx7_at(pr.mScreenID as c_ulong),
-                    *addr_of!(g::gGameWindow),
-                );
+                ee_render::dx7::scrobj::ee_dx7sc_release(screen_dx7_at(pr.mScreenID as u32), *addr_of!(g::gGameWindow));
                 0
             }
             O::RegisterShutdownPersistents => {
@@ -2252,7 +2243,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 }
                 let mm = Box::into_raw(Box::new(core::mem::zeroed::<EeRtsMiniMapFields>()));
                 let rast = ee_render::ge::rastobj::ee_ge_rast_active() as usize;
-                let screen_idx = *(gobj::gScreenIndex.0 as *const c_ulong);
+                let screen_idx = *(gobj::gScreenIndex.0 as *const u32);
                 let screen = ge::rs(rast, screen_idx).screen;
                 let state = a[0] as usize as *const ee_sim::records::EeGameStateFields;
                 let player = super::state::ee_gamecpp_state_player((*state).mLocalPlayer);
@@ -2299,7 +2290,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::MouseLoad => {
                 let pr = gobj::pref();
                 let rast = *addr_of!(g::gRasterizer) as usize;
-                let screen = ge::rs(rast, pr.mScreenID as c_ulong).screen;
+                let screen = ge::rs(rast, pr.mScreenID as u32).screen;
                 super::ro_views::ee_gamecpp_mo_load(*addr_of!(g::gMouse), screen) as i64
             }
             O::MouseRelease => {
@@ -2310,8 +2301,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 let pr = gobj::pref();
                 *addr_of_mut!(g::gUIManager) = crate::screens::ui_make::ui_manager_new(
                     *addr_of!(g::gRasterizer),
-                    (pr.mScreenMode + 1) as c_ulong,
-                    pr.mScreenID as c_ulong,
+                    (pr.mScreenMode + 1) as u32,
+                    pr.mScreenID as u32,
                 );
                 0
             }
@@ -2323,10 +2314,10 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::CreateGameWindow => ee_render::ge::game_hosts::ee_dx7sc_game_create_window(
                 f[0],
                 f[1],
-                a[0] as c_ulong,
-                a[1] as c_ulong,
+                a[0] as u32,
+                a[1] as u32,
                 c"Empire Earth: The Art of Conquest".as_ptr(),
-                a[2] as c_ulong,
+                a[2] as u32,
                 addr_of_mut!(g::gGameWindow),
             ) as i64,
             O::DeleteGameWindow => {
@@ -2336,11 +2327,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::MpNewTextureSet => {
                 let t = &*(p as *const ee_data::tables::EeDataTerrainFields);
-                ee_render::ge::game_hosts::tset_make(
-                    t.mColumns as c_ulong,
-                    t.mRows as c_ulong,
-                    t.mTextureTileCoverage as c_ulong,
-                ) as usize as i64
+                ee_render::ge::game_hosts::tset_make(t.mColumns as u32, t.mRows as u32, t.mTextureTileCoverage as u32)
+                    as usize as i64
             }
             O::FontCreate => ee_ui::fonttableobj::ee_ui_font_tables(
                 ee_ui::fonttableobj::EeUiFontsCall::FindOrCreateFont,
@@ -2355,26 +2343,26 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 sys::ee_netmsg_register_builder(0x41, 0xfd, Some(build_ee_msg));
                 0
             }
-            O::MpTileVecNew => Box::into_raw(Box::new(PtrVec::<[c_long; 2]>::new())) as usize as i64,
+            O::MpTileVecNew => Box::into_raw(Box::new(PtrVec::<[i32; 2]>::new())) as usize as i64,
             O::MpTileVecDelete => {
                 if p != 0 {
-                    drop(Box::from_raw(p as *mut PtrVec<[c_long; 2]>));
+                    drop(Box::from_raw(p as *mut PtrVec<[i32; 2]>));
                 }
                 0
             }
             O::MpTileVecClear => {
                 if p != 0 {
-                    (*(p as *mut PtrVec<[c_long; 2]>)).clear();
+                    (*(p as *mut PtrVec<[i32; 2]>)).clear();
                 }
                 0
             }
             O::PlHotKeyRemove => {
                 let form = rec::ui_manager().mMainGameForm;
                 let keys = ee_ui::lle_form::ee_ui_form_pack_keys(
-                    ee_base::lle_enums::ISKeyCode::kKeyD as c_ulong,
-                    ee_base::lle_enums::ISKeyCode::kKeyControl as c_ulong,
-                    ee_base::lle_enums::ISKeyCode::kKeyNone as c_ulong,
-                    ee_base::lle_enums::ISKeyCode::kKeyNone as c_ulong,
+                    ee_base::lle_enums::ISKeyCode::kKeyD as u32,
+                    ee_base::lle_enums::ISKeyCode::kKeyControl as u32,
+                    ee_base::lle_enums::ISKeyCode::kKeyNone as u32,
+                    ee_base::lle_enums::ISKeyCode::kKeyNone as u32,
                 );
                 ee_ui::direct::form_call(form, ee_ui::formobj::EeUiFormCall::RemoveHotKeyKeys, keys, 0);
                 0
@@ -2425,10 +2413,10 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 if let Some(form_obj) = ee_ui::direct::form(form) {
                     ee_ui::formobj::ee_ui_form_add_hot_key(
                         &form_obj,
-                        ee_base::lle_enums::ISKeyCode::kKeyD as c_ulong,
-                        ee_base::lle_enums::ISKeyCode::kKeyControl as c_ulong,
-                        ee_base::lle_enums::ISKeyCode::kKeyNone as c_ulong,
-                        ee_base::lle_enums::ISKeyCode::kKeyNone as c_ulong,
+                        ee_base::lle_enums::ISKeyCode::kKeyD as u32,
+                        ee_base::lle_enums::ISKeyCode::kKeyControl as u32,
+                        ee_base::lle_enums::ISKeyCode::kKeyNone as u32,
+                        ee_base::lle_enums::ISKeyCode::kKeyNone as u32,
                         ev,
                         core::ptr::null_mut(),
                         core::ptr::null_mut(),
@@ -2475,7 +2463,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::EntryNewServer => {
-                let adapter = gobj::pref().mNetworkAdapter as c_ulong;
+                let adapter = gobj::pref().mNetworkAdapter as u32;
                 *addr_of_mut!(g::gCommunications) =
                     super::session_objs::server_new(c"EEName".as_ptr(), adapter, 0, 0, true, true);
                 0
@@ -2495,7 +2483,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::StNewMap => {
                 let terrain = *addr_of!(g::gDefaultTerrain);
-                super::map_more::map_new(a[0] as c_long, a[1] as c_long, a[2] as c_ulong, terrain) as usize as i64
+                super::map_more::map_new(a[0] as i32, a[1] as i32, a[2] as u32, terrain) as usize as i64
             }
             O::StNewEmptyMap => super::map_more::map_new_empty() as usize as i64,
             // ---- Sim Round 10: last 17 EeGameCpp ops from Empire Earth.cpp
@@ -2512,7 +2500,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 use ee_sim::world::{UnitClass, UnitClassUpgrade};
                 #[repr(C)]
                 struct EeTileObj {
-                    terrain_type: c_long,
+                    terrain_type: i32,
                     units: *mut c_void,
                     visibility: *mut u32,
                     height: f32,
@@ -2597,7 +2585,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::NewFsPath => path_obj::path_object_new() as usize as i64,
             O::NewGraphics => {
-                let sid = gobj::pref().mScreenID as c_ulong;
+                let sid = gobj::pref().mScreenID as u32;
                 let obj = Box::into_raw(Box::new(core::mem::zeroed::<crate::rts::graphics::EeRtsGraphicsFields>()));
                 crate::rts::graphics::ee_rts_graphics_construct(
                     obj.cast(),
@@ -2756,22 +2744,22 @@ impl<T> Drop for PtrVec<T> {
 /// cbindgen:ignore
 #[cfg(not(test))]
 pub extern "C" fn ee_units_uu_host_tiles_new() -> *mut c_void {
-    Box::into_raw(Box::new(PtrVec::<[c_long; 2]>::new())).cast()
+    Box::into_raw(Box::new(PtrVec::<[i32; 2]>::new())).cast()
 }
 
 /// cbindgen:ignore
 #[cfg(not(test))]
 pub unsafe extern "C" fn ee_units_uu_host_tiles_delete(tiles: *mut c_void) {
     if !tiles.is_null() {
-        drop(Box::from_raw(tiles as *mut PtrVec<[c_long; 2]>));
+        drop(Box::from_raw(tiles as *mut PtrVec<[i32; 2]>));
     }
 }
 
 /// cbindgen:ignore
 #[cfg(not(test))]
-pub unsafe extern "C" fn ee_units_uu_host_tiles_set(out: *mut c_void, tiles: *const [c_long; 2], count: u32) {
+pub unsafe extern "C" fn ee_units_uu_host_tiles_set(out: *mut c_void, tiles: *const [i32; 2], count: u32) {
     let slice = if count == 0 { &[] } else { core::slice::from_raw_parts(tiles, count as usize) };
-    (*(out as *mut PtrVec<[c_long; 2]>)).assign(slice);
+    (*(out as *mut PtrVec<[i32; 2]>)).assign(slice);
 }
 
 /// cbindgen:ignore
@@ -2806,7 +2794,7 @@ struct GePhysicalModelObj {
     m_location: ee_base::math::types::GeTransformation,
     m_model: *mut c_void,
     m_scale: f32,
-    m_frame: c_ulong,
+    m_frame: u32,
 }
 
 /// `EEComplexUnit::mPhysicalModel.Intersects(...)` for `ee_sim::combat::cg_context` (was `Empire Earth.cpp`).
@@ -2840,7 +2828,7 @@ pub unsafe extern "C" fn ee_units_cgq_intersects(
         b.m_frame,
         &l,
         segment != 0,
-        lod as c_ulong,
+        lod as u32,
         b.m_scale,
         b.m_scale,
         b.m_scale * scale,
@@ -2856,8 +2844,8 @@ unsafe extern "C" fn assign_wstr_tag(ctx: *mut c_void, text: *const c_char) {
 #[repr(C)]
 struct InfluenceTableObj {
     table: *mut ee_sim::cp::influence::EeCpInfluence,
-    region_size: c_long,
-    num_players: c_ulong,
+    region_size: i32,
+    num_players: u32,
 }
 
 #[repr(C)]
@@ -2873,7 +2861,7 @@ unsafe fn opt_player_assign(dst: P, src: P) {
     ee_uwstring_assign(dst_name, src_name);
 }
 
-fn largest_continent(kind: c_long) -> i64 {
+fn largest_continent(kind: i32) -> i64 {
     // SAFETY: the continent manager's record heads the global's storage, live for the program
     let cm = unsafe { &*(core::ptr::addr_of!(gobj::gContinentManager) as *const ee_sim::astar::cm::EeAStarCmRecord) };
     let idx = cm.largest_continent(kind) as u16 as usize;
@@ -2882,12 +2870,12 @@ fn largest_continent(kind: c_long) -> i64 {
 
 extern "C" fn ds_push_tile(list: *mut c_void, x: i32, y: i32) {
     // SAFETY: live Vec<[c_long; 2]> from DsPointsNew
-    unsafe { (*(list as *mut Vec<[c_long; 2]>)).push([x as c_long, y as c_long]) };
+    unsafe { (*(list as *mut Vec<[i32; 2]>)).push([x as i32, y as i32]) };
 }
 
 extern "C" fn ds_clear_tiles(list: *mut c_void) {
     // SAFETY: live Vec<[c_long; 2]> from DsPointsNew
-    unsafe { (*(list as *mut Vec<[c_long; 2]>)).clear() };
+    unsafe { (*(list as *mut Vec<[i32; 2]>)).clear() };
 }
 
 extern "C" fn du_push_error(ctx: *mut c_void, text: *const c_char) {
@@ -2939,7 +2927,7 @@ pub unsafe extern "C" fn ee_units_game_over_host(op: i32, a: i64, b: i64) -> i64
             )
         }
         EE_UNITS_GAME_OVER_REMOVE => {
-            crate::gamecpp::world::ee_gamecpp_world_remove_player(rec::g_world() as *mut c_void, b != 0, a as c_ulong);
+            crate::gamecpp::world::ee_gamecpp_world_remove_player(rec::g_world() as *mut c_void, b != 0, a as u32);
             0
         }
         EE_UNITS_GAME_OVER_SET_RESULT => {
@@ -2948,7 +2936,7 @@ pub unsafe extern "C" fn ee_units_game_over_host(op: i32, a: i64, b: i64) -> i64
                 pl as *mut c_void,
                 ee_sim::units::player_rest::EE_UNITS_PLAYER_REST_SET_GAME_RESULT,
                 0,
-                b as c_long as i64,
+                b as i32 as i64,
                 0,
             );
             0
@@ -2961,7 +2949,7 @@ pub unsafe extern "C" fn ee_units_game_over_host(op: i32, a: i64, b: i64) -> i64
             } else {
                 crate::tech_tree::objects::ee_gamecpp_tech_obj_get(
                     tech.cast(),
-                    ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as c_long,
+                    ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32,
                 )
             };
             if citizen.is_null() {

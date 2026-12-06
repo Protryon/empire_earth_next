@@ -17,7 +17,6 @@
 use crate::tech::civ::{self, find_attribute, find_power_rule, EeTechCivUpgrade, LEVEL_BITS, LEVEL_MASK, POWER_FIRST};
 use ee_data::generated::rules_gen::*;
 use std::ffi::c_void;
-use std::os::raw::c_long;
 
 /// The host's operations (`EeTechCivCall::op`): whether unit set `a` exists
 pub const EE_TECH_CIV_OP_SET_EXISTS: u32 = 1;
@@ -165,19 +164,19 @@ fn ask<H: CivHost>(h: &mut H, op: u32, player: i32, a: i64, b: i64, real: f32) -
 
 /// `(long)value` as the x86-64 build compiles it: toward zero, the conversion's "indefinite" value (the type's
 /// minimum) for NaN or out of range.
-pub fn to_long(value: f32) -> c_long {
-    if std::mem::size_of::<c_long>() == 4 {
-        crate::tech::ftol(value) as c_long
+pub fn to_long(value: f32) -> i32 {
+    if std::mem::size_of::<i32>() == 4 {
+        crate::tech::ftol(value) as i32
     } else if (-9.223_372e18..9.223_372e18).contains(&value) {
-        value as i64 as c_long
+        value as i64 as i32
     } else {
-        c_long::MIN
+        i32::MIN
     }
 }
 
 /// A C++ `long` held as i64, as the C++ reads it.
-fn long(v: i64) -> c_long {
-    v as c_long
+fn long(v: i64) -> i32 {
+    v as i32
 }
 
 /// A float stat by a non-share mode: + the value, or x (1 + the value).
@@ -190,7 +189,7 @@ pub fn mode_f32(current: f32, mode: i32, value: f32) -> f32 {
 }
 
 /// An integer stat by a non-share mode (rounded).
-pub fn mode_long(current: c_long, mode: i32, value: f32) -> c_long {
+pub fn mode_long(current: i32, mode: i32, value: f32) -> i32 {
     if mode == K_CIV_MODE_ADD {
         return current.wrapping_add(to_long(value + if value < 0.0 { -0.5f32 } else { 0.5f32 }));
     }
@@ -198,7 +197,7 @@ pub fn mode_long(current: c_long, mode: i32, value: f32) -> c_long {
 }
 
 /// A share of a class's integer base, rounded, at least 1 (`EECBUpgradeArmor`, the flight time and repair rate).
-fn share_at_least_one(base: i64, value: f32) -> c_long {
+fn share_at_least_one(base: i64, value: f32) -> i32 {
     let add = to_long(long(base) as f32 * value + 0.5f32);
     if add < 1 {
         1
@@ -236,15 +235,15 @@ fn set_f32<H: CivHost>(h: &mut H, player: i32, field: i32, value: f32) {
     ask(h, EE_TECH_CIV_OP_SET_FIELD, player, field as i64, 0, value);
 }
 
-fn get_long<H: CivHost>(h: &mut H, player: i32, field: i32) -> c_long {
+fn get_long<H: CivHost>(h: &mut H, player: i32, field: i32) -> i32 {
     long(ask(h, EE_TECH_CIV_OP_GET_FIELD, player, field as i64, 0, 0.0).value)
 }
 
-fn set_long<H: CivHost>(h: &mut H, player: i32, field: i32, value: c_long) {
+fn set_long<H: CivHost>(h: &mut H, player: i32, field: i32, value: i32) {
     ask(h, EE_TECH_CIV_OP_SET_FIELD, player, field as i64, value as i64, 0.0);
 }
 
-fn population_limit<H: CivHost>(h: &mut H, player: i32) -> c_long {
+fn population_limit<H: CivHost>(h: &mut H, player: i32) -> i32 {
     long(ask(h, EE_TECH_CIV_OP_POPULATION_LIMIT, player, 0, 0, 0.0).value)
 }
 

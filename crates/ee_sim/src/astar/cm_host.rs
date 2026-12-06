@@ -7,15 +7,13 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use std::ffi::c_long;
-
 use crate::astar::cm_io::{self, EeAStarCmIo};
 use crate::astar::continent_grid::EePoint;
 use crate::astar::hull::EeHullPoint;
 use crate::world::{MapView, TileView, WorldRead, WorldView};
 
-const AREA_FOREST: c_long = 3;
-const AREA_HERD: c_long = 9;
+const AREA_FOREST: i32 = 3;
+const AREA_HERD: i32 = 9;
 const RESOURCE_WOOD: i64 = 3;
 
 fn token() -> WorldRead {
@@ -35,14 +33,14 @@ fn tile<'t>(t: &'t WorldRead, x: i64, y: i64) -> Option<TileView<'t>> {
 ///
 /// # Safety
 /// `h` a live area.
-pub unsafe fn contains(h: u64, x: c_long, y: c_long) -> bool {
+pub unsafe fn contains(h: u64, x: i32, y: i32) -> bool {
     crate::astar::area_ops::ee_astar_area_hull_contains(cm_io::area(h), EeHullPoint::new(x, y))
         && ee_base::sparse::ee_sparse_contains(cm_io::area_tiles(h), x as i32, y as i32)
 }
 
 /// The influence table's region size (`gWorld.mInfluenceTable->mRegionSize`, 0 without one).
-fn region_size() -> c_long {
-    crate::astar::modifier_obj::influence_region_size() as c_long
+fn region_size() -> i32 {
+    crate::astar::modifier_obj::influence_region_size() as i32
 }
 
 /// `EEAIArea::AreaCreate(tiles)`: the tile set made of them, the hull and bounds rebuilt (`UpdateHull`).
@@ -81,7 +79,7 @@ pub unsafe fn ee_astar_area_create_of(h: u64, points: *const EeHullPoint, n: usi
 ///
 /// # Safety
 /// `h` a live area.
-pub unsafe fn remove_tile(h: u64, x: c_long, y: c_long) -> bool {
+pub unsafe fn remove_tile(h: u64, x: i32, y: i32) -> bool {
     let removed =
         crate::astar::area_ops::remove_tile_captured(cm_io::area(h), cm_io::area_tiles(h), EeHullPoint::new(x, y));
     if removed && cm_io::area(h).area_type == AREA_FOREST {
@@ -89,13 +87,13 @@ pub unsafe fn remove_tile(h: u64, x: c_long, y: c_long) -> bool {
         let kind = crate::astar::world_view::ee_astar_tile_resource_kind(
             tile(&t, x as i64, y as i64).map_or(0, |tl| tl.handle()),
         );
-        cm_io::forest(h).remove_resource(kind as c_long);
+        cm_io::forest(h).remove_resource(kind as i32);
     }
     removed
 }
 
 /// `EEAIGetTileKind(tile)`.
-pub fn tile_kind(x: c_long, y: c_long) -> i32 {
+pub fn tile_kind(x: i32, y: i32) -> i32 {
     let t = token();
     let Some(tl) = tile(&t, x as i64, y as i64) else { return 0 };
     let r = crate::astar::world_view::cm().expect("the continent manager");
@@ -108,7 +106,7 @@ pub fn tile_kind(x: c_long, y: c_long) -> i32 {
 }
 
 /// `EEAIGetTileWallID(tile)`: -1 off the map.
-pub fn wall_id(x: c_long, y: c_long) -> i32 {
+pub fn wall_id(x: i32, y: i32) -> i32 {
     let t = token();
     match tile(&t, x as i64, y as i64) {
         Some(tl) => crate::astar::tile_kind::tile_wall_id(&crate::astar::cm_passes::tile_units(&tl)),
@@ -117,7 +115,7 @@ pub fn wall_id(x: c_long, y: c_long) -> i32 {
 }
 
 /// `GetResourceWeight(x, y)`: 10 per wood unit on the tile.
-pub fn resource_weight(x: c_long, y: c_long) -> i64 {
+pub fn resource_weight(x: i32, y: i32) -> i64 {
     let t = token();
     tile(&t, x as i64, y as i64).map_or(0, |tl| {
         10 * tl
@@ -125,7 +123,7 @@ pub fn resource_weight(x: c_long, y: c_long) -> i64 {
             .flatten()
             .filter(|u| {
                 u.class().is_some_and(|c| {
-                    let v: c_long = crate::world_field!(c.fields(), mResourceType);
+                    let v: i32 = crate::world_field!(c.fields(), mResourceType);
                     v as i64 == RESOURCE_WOOD
                 })
             })
@@ -135,7 +133,7 @@ pub fn resource_weight(x: c_long, y: c_long) -> i64 {
 
 /// A host question Rust answers (None: the C++'s).
 pub(crate) fn answer(op: i32, io: &mut EeAStarCmIo) -> Option<i64> {
-    let (x, y) = (io.i[0] as c_long, io.i[1] as c_long);
+    let (x, y) = (io.i[0] as i32, io.i[1] as i32);
     // SAFETY: the ops' handles are live areas of the manager or the players
     unsafe {
         Some(match op {

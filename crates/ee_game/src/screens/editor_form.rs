@@ -15,7 +15,6 @@
 //! civilization (`EECivilization`, the builder's) and forwards; a host call may come back into the form (a tab
 //! group's `Enter` reading the form's groups, a check box's event), so no lock is held across one.
 
-use core::ffi::{c_long, c_ulong};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
@@ -418,14 +417,14 @@ const DEREF_SCROLL: i32 = 4;
 const GROUP_FORM: i32 = 0;
 
 // the scenario's records (`ee_sim scenario::ids`; the host static_asserts them)
-const CONDITION_OBJECT: c_ulong = 1;
-const CONDITION_PLAYER_ATTRIBUTE: c_ulong = 2;
-const EFFECT_NONE: c_ulong = 0;
-const EFFECT_OBJECT: c_ulong = 1;
-const EFFECT_PLAYER: c_ulong = 2;
-const OBJECT_ACTION_CLASS_NAME: c_ulong = 10;
-const OBJECT_ACTION_CLASS_ATTRIBUTE: c_ulong = 12;
-const PLAYER_ACTION_MODIFY_TECH_TREE: c_ulong = 5;
+const CONDITION_OBJECT: u32 = 1;
+const CONDITION_PLAYER_ATTRIBUTE: u32 = 2;
+const EFFECT_NONE: u32 = 0;
+const EFFECT_OBJECT: u32 = 1;
+const EFFECT_PLAYER: u32 = 2;
+const OBJECT_ACTION_CLASS_NAME: u32 = 10;
+const OBJECT_ACTION_CLASS_ATTRIBUTE: u32 = 12;
+const PLAYER_ACTION_MODIFY_TECH_TREE: u32 = 5;
 const OPERATOR_AND: i32 = 1;
 const OPERATOR_OR: i32 = 2;
 
@@ -1304,7 +1303,7 @@ impl<H: SeplHost + ?Sized> ScenarioRecords for Records<'_, H> {
 }
 
 /// C's `%ld` of a number (`long`: 32 bits on Windows).
-fn ld(v: c_long) -> String {
+fn ld(v: i32) -> String {
     v.to_string()
 }
 
@@ -1347,7 +1346,7 @@ pub fn trigger_report<R: ScenarioRecords + ?Sized>(r: &mut R) -> Vec<u8> {
             out.extend_from_slice(b"\tTrigger starts OFF\n");
         }
         if fields.mConditionDuration != 0 {
-            line(&mut out, &[b"\tConditions True for ", ld(fields.mConditionDuration as c_long).as_bytes(), b"\n"]);
+            line(&mut out, &[b"\tConditions True for ", ld(fields.mConditionDuration as i32).as_bytes(), b"\n"]);
         }
         if fields.mIsLooping {
             out.extend_from_slice(b"\tLooping\n");
@@ -1368,7 +1367,7 @@ pub fn trigger_report<R: ScenarioRecords + ?Sized>(r: &mut R) -> Vec<u8> {
         out.extend_from_slice(b"\n\tThen ");
         for &[delay, effect, oper] in &effects_of[t] {
             if delay != 0 {
-                line(&mut out, &[b" (Delay ", ld(delay as c_long).as_bytes(), b" sec) "]);
+                line(&mut out, &[b" (Delay ", ld(delay as i32).as_bytes(), b" sec) "]);
             }
             if r.effect(effect as u32 as usize).is_some() && (effect as u32 as usize) < n_effects {
                 let name = r.text(EE_SCREENS_SEFM_LIST_EFFECTS, effect as u32 as usize, 0);
@@ -1416,14 +1415,14 @@ pub fn trigger_report<R: ScenarioRecords + ?Sized>(r: &mut R) -> Vec<u8> {
         if objects[i].is_none() {
             continue;
         }
-        let iv = i as c_ulong;
+        let iv = i as u32;
         let mut unused = true;
         for (j, e) in effects.iter().enumerate().skip(1) {
             if !unused {
                 break;
             }
             let Some(e) = e else { continue };
-            if effect_objects[j].iter().any(|o| o[0] as u32 as c_ulong == iv) {
+            if effect_objects[j].iter().any(|o| o[0] as u32 as u32 == iv) {
                 unused = false;
             }
             if unused
@@ -1464,7 +1463,7 @@ pub fn trigger_report<R: ScenarioRecords + ?Sized>(r: &mut R) -> Vec<u8> {
     }
 
     for i in 2..n_areas {
-        let iv = i as c_ulong;
+        let iv = i as u32;
         let mut unused = !effects
             .iter()
             .skip(1)

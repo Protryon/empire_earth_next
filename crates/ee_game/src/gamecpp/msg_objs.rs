@@ -4,7 +4,7 @@
 //! sorts' orders (EETileDistanceLess's and EEFarmDistanceGreater's over complex units). Each C++ call
 //! or member is a one-statement case of EEMessage.cpp's `EECore11OpC4` ([`super::EeGameCpp`]'s `C11Msg` ops).
 
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 
 use ee_sim::netmsg::ffi::{ee_netmsg_class_of_type, ee_netmsg_compress_units, ee_netmsg_decompress_units};
 use ee_sim::netmsg::records::ee_netmsg_record_class;
@@ -34,7 +34,7 @@ unsafe fn select_ids(data: *const u8, size: usize) -> Vec<i32> {
 }
 
 /// `ESVERIFY_AT(expression, line)`'s failure, at the file it was EEMessage.cpp's.
-fn verify(line: std::ffi::c_ulong, expression: &std::ffi::CStr) {
+fn verify(line: u32, expression: &std::ffi::CStr) {
     // SAFETY: C strings
     unsafe {
         ee_base::error::ee_error_verify(
@@ -72,7 +72,7 @@ pub unsafe fn ee_gamecpp_msg_build(memory: *mut c_void) -> *mut c_void {
 ///
 /// # Safety
 /// `rectangle` is a live GERectangle.
-pub unsafe fn ee_gamecpp_msg_select_units(rectangle: *const c_void, unit_type: c_long, kind: u8) -> *mut c_void {
+pub unsafe fn ee_gamecpp_msg_select_units(rectangle: *const c_void, unit_type: i32, kind: u8) -> *mut c_void {
     let current = super::records::world_current_player(super::records::g_world());
     // the local player's units of the type (only the low 32 (24) bits of an id count)
     // SAFETY: the caller's rectangle, the live picker and player
@@ -84,8 +84,7 @@ pub unsafe fn ee_gamecpp_msg_select_units(rectangle: *const c_void, unit_type: c
     let mut buffer = [0u8; 0x100];
     let size = ee_netmsg_compress_units(ids.as_ptr(), ids.len(), owner, buffer.as_mut_ptr());
     // the list's size, 0, 0, the unit type (the C++'s `(unsigned char)`, `(long)`)
-    let values =
-        [size as u8 as i64, 0, 0, unit_type as std::ffi::c_long as i64].map(super::mrecord::EeGamecppMrValue::integer);
+    let values = [size as u8 as i64, 0, 0, unit_type as i32 as i64].map(super::mrecord::EeGamecppMrValue::integer);
     let message = super::mrecord::new_record(kind as u8, &values);
     // SAFETY: the new record; the buffer's `size` bytes
     unsafe { super::mrecord::list_assign(message, buffer.as_ptr(), usize::from(size)) };

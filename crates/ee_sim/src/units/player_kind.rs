@@ -10,7 +10,6 @@
 #![cfg_attr(test, allow(dead_code, unused_variables, unused_imports))] // the bodies are the game's (not(test))
 
 use std::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 
 #[cfg(not(test))]
 use crate::cp::player_game as cp;
@@ -75,7 +74,7 @@ fn econ(p: u64, kind: u32, object: u64, a: i64, b: i64, c: i64, d: i64, e: i64, 
 }
 
 /// `EEPlayer::AddResource`: the resource raised, the game log's income.
-pub fn own_add_resource(p: u64, index: c_long, amount: c_long) {
+pub fn own_add_resource(p: u64, index: i32, amount: i32) {
     // SAFETY: a live player's record
     unsafe {
         let caps = &mut (*crate::world::player_fields::saved_of(p)).mResourceCaps;
@@ -86,7 +85,7 @@ pub fn own_add_resource(p: u64, index: c_long, amount: c_long) {
 }
 
 /// `EEPlayer::TakeResource`.
-pub fn own_take_resource(p: u64, index: c_long, amount: c_long) {
+pub fn own_take_resource(p: u64, index: i32, amount: i32) {
     // SAFETY: a live player's record
     unsafe {
         let caps = &mut (*crate::world::player_fields::saved_of(p)).mResourceCaps;
@@ -95,15 +94,7 @@ pub fn own_take_resource(p: u64, index: c_long, amount: c_long) {
 }
 
 /// `EEPlayer::CanProduce`.
-pub fn own_can_produce(
-    p: u64,
-    tech: c_long,
-    class: c_long,
-    count: c_long,
-    check: bool,
-    wonder: c_long,
-    reason: u64,
-) -> bool {
+pub fn own_can_produce(p: u64, tech: i32, class: i32, count: i32, check: bool, wonder: i32, reason: u64) -> bool {
     #[cfg(not(test))]
     return econ(
         p,
@@ -122,13 +113,13 @@ pub fn own_can_produce(
 }
 
 /// `EEPlayer::Pay`.
-pub fn own_pay(p: u64, tech: u64, unit_type: c_long, fraction: f32) {
+pub fn own_pay(p: u64, tech: u64, unit_type: i32, fraction: f32) {
     #[cfg(not(test))]
     econ(p, crate::units::player_econ::EE_UNITS_ECON_PAY, tech, unit_type as i64, 0, 0, 0, 0, fraction, 0);
 }
 
 /// `EEPlayer::PayImprovement`.
-pub fn own_pay_improvement(p: u64, class: u64, improvement: c_long) {
+pub fn own_pay_improvement(p: u64, class: u64, improvement: i32) {
     #[cfg(not(test))]
     econ(p, crate::units::player_econ::EE_UNITS_ECON_PAY_IMPROVEMENT, class, improvement as i64, 0, 0, 0, 0, 0.0, 0);
 }
@@ -145,7 +136,7 @@ pub fn own_unit(p: u64, what: u32, unit: u64, flag: bool) {
 }
 
 /// `EEPlayer::DamageTaken`.
-pub fn own_damage_taken(p: u64, attacker: c_long, amount: c_long) {
+pub fn own_damage_taken(p: u64, attacker: i32, amount: i32) {
     #[cfg(not(test))]
     // SAFETY: a live player
     unsafe {
@@ -177,7 +168,7 @@ pub fn own_clear(p: u64) {
 }
 
 /// `EEPlayer::RepairPointers`.
-pub fn own_repair_pointers(p: u64, major: c_ulong, minor: c_ulong) -> c_long {
+pub fn own_repair_pointers(p: u64, major: u32, minor: u32) -> i32 {
     #[cfg(not(test))]
     // SAFETY: a live player
     return unsafe {
@@ -189,7 +180,7 @@ pub fn own_repair_pointers(p: u64, major: c_ulong, minor: c_ulong) -> c_long {
             0,
             0.0,
         )
-    } as c_long;
+    } as i32;
     #[cfg(test)]
     0
 }
@@ -216,7 +207,7 @@ pub fn own_units_swapped(p: u64, swaps: *const c_void, n: usize, vector: u64) {
 /// # Safety
 /// `player` is a live player.
 #[cfg(not(test))]
-pub unsafe fn ee_units_player_add_resource(player: *mut c_void, index: c_long, amount: c_long) {
+pub unsafe fn ee_units_player_add_resource(player: *mut c_void, index: i32, amount: i32) {
     let p = player as u64;
     match kind_of(p) {
         EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_add_resource(p, index, amount),
@@ -229,7 +220,7 @@ pub unsafe fn ee_units_player_add_resource(player: *mut c_void, index: c_long, a
 /// # Safety
 /// As [`ee_units_player_add_resource`].
 #[cfg(not(test))]
-pub unsafe fn ee_units_player_take_resource(player: *mut c_void, index: c_long, amount: c_long) {
+pub unsafe fn ee_units_player_take_resource(player: *mut c_void, index: i32, amount: i32) {
     let p = player as u64;
     match kind_of(p) {
         EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_take_resource(p, index, amount),
@@ -261,11 +252,11 @@ pub fn detach_unit(player: u64, unit: u64) {
 #[cfg(not(test))]
 pub unsafe fn ee_units_player_can_produce(
     player: *mut c_void,
-    tech: c_long,
-    class: c_long,
-    count: c_long,
+    tech: i32,
+    class: i32,
+    count: i32,
     check_cost: bool,
-    wonder_mode: c_long,
+    wonder_mode: i32,
     reason: *mut c_void,
 ) -> bool {
     let p = player as u64;
@@ -306,7 +297,7 @@ pub fn unit_completed(p: u64, unit: u64) {
 
 /// `DamageTaken(attacker, amount, unit)`.
 #[cfg(not(test))]
-pub fn damage_taken(p: u64, attacker: c_long, amount: c_long, unit: u64) {
+pub fn damage_taken(p: u64, attacker: i32, amount: i32, unit: u64) {
     match kind_of(p) {
         EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_damage_taken(p, attacker, amount, unit),
         _ => own_damage_taken(p, attacker, amount),
@@ -318,7 +309,7 @@ pub fn damage_taken(p: u64, attacker: c_long, amount: c_long, unit: u64) {
 /// # Safety
 /// As [`ee_units_player_add_resource`].
 #[cfg(not(test))]
-pub unsafe fn ee_units_player_epoch_media(player: *mut c_void, epoch: c_long, loaded: bool) {
+pub unsafe fn ee_units_player_epoch_media(player: *mut c_void, epoch: i32, loaded: bool) {
     let p = player as u64;
     if is_computer(p) {
         cp::ee_cp_pl_epoch_media(p, epoch, loaded);
@@ -330,7 +321,7 @@ pub unsafe fn ee_units_player_epoch_media(player: *mut c_void, epoch: c_long, lo
 /// # Safety
 /// As [`ee_units_player_add_resource`].
 #[cfg(not(test))]
-pub unsafe fn ee_units_player_epoch_reached(player: *mut c_void, epoch: c_long) {
+pub unsafe fn ee_units_player_epoch_reached(player: *mut c_void, epoch: i32) {
     let p = player as u64;
     if is_computer(p) {
         cp::ee_cp_pl_epoch_reached(p, epoch);
@@ -342,7 +333,7 @@ pub unsafe fn ee_units_player_epoch_reached(player: *mut c_void, epoch: c_long) 
 /// # Safety
 /// As [`ee_units_player_add_resource`]; `from` is null or a live player.
 #[cfg(not(test))]
-pub unsafe fn ee_units_player_flare_received(player: *mut c_void, from: *mut c_void, x: c_long, y: c_long) {
+pub unsafe fn ee_units_player_flare_received(player: *mut c_void, from: *mut c_void, x: i32, y: i32) {
     let p = player as u64;
     if is_computer(p) {
         cp::ee_cp_pl_flare(p, from as u64, x, y);
@@ -384,7 +375,7 @@ pub unsafe fn ee_units_player_units_swapped_kind(
 
 /// `PayImprovement(class, improvement)`.
 #[cfg(not(test))]
-pub fn pay_improvement(p: u64, class: u64, improvement: c_long) {
+pub fn pay_improvement(p: u64, class: u64, improvement: i32) {
     match kind_of(p) {
         EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_pay_improvement(p, class, improvement),
         _ => own_pay_improvement(p, class, improvement),
@@ -396,7 +387,7 @@ pub fn pay_improvement(p: u64, class: u64, improvement: c_long) {
 /// # Safety
 /// As [`ee_units_player_add_resource`]; `tech` is a live technology.
 #[cfg(not(test))]
-pub unsafe fn ee_units_player_pay(player: *mut c_void, tech: *mut c_void, unit_type: c_long, fraction: f32) {
+pub unsafe fn ee_units_player_pay(player: *mut c_void, tech: *mut c_void, unit_type: i32, fraction: f32) {
     let p = player as u64;
     match kind_of(p) {
         EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_pay(p, tech as u64, unit_type, fraction),
@@ -467,7 +458,7 @@ pub unsafe fn ee_units_player_clear(player: *mut c_void) {
 /// # Safety
 /// As [`ee_units_player_add_resource`].
 #[cfg(not(test))]
-pub unsafe fn ee_units_player_repair_pointers(player: *mut c_void, major: c_ulong, minor: c_ulong) -> c_long {
+pub unsafe fn ee_units_player_repair_pointers(player: *mut c_void, major: u32, minor: u32) -> i32 {
     let p = player as u64;
     match kind_of(p) {
         EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_repair_pointers(p, major, minor),

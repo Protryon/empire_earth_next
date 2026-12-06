@@ -8,7 +8,6 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use std::cell::Cell;
-use std::os::raw::{c_long, c_ulong};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::units::player::{Player, PlayerHost};
@@ -76,16 +75,16 @@ pub trait EconHost {
     /// a unit class's `mUnitType`
     fn class_type(&mut self, class: u64) -> i64;
     /// a unit's `mStats->mMaxHitPoints`, `mUnitClass->GetTechnology()`, `mUnitClass->GetUnitType()`
-    fn unit_max_hit_points(&mut self, unit: u64) -> c_ulong;
-    fn unit_technology(&mut self, unit: u64) -> c_long;
+    fn unit_max_hit_points(&mut self, unit: u64) -> u32;
+    fn unit_technology(&mut self, unit: u64) -> i32;
     fn unit_type(&mut self, unit: u64) -> i64;
     /// a `UWideString`'s `GetLength()`
     fn text_length(&mut self, text: u64) -> i32;
     /// the player's id, resources 2..6 and population
     fn player_record(&mut self) -> (i32, [i32; 5], i32);
     /// player_units.rs's `ee_units_player_units(what, 0, a, b)` and `ee_units_player_apply_improvement`
-    fn units(&mut self, what: u32, a: bool, b: bool) -> c_long;
-    fn apply_improvement(&mut self, unit_type: c_long, improvement: c_long, lower: bool);
+    fn units(&mut self, what: u32, a: bool, b: bool) -> i32;
+    fn apply_improvement(&mut self, unit_type: i32, improvement: i32, lower: bool);
 }
 
 fn bits(f: f32) -> i64 {
@@ -102,34 +101,34 @@ pub fn decide<H: PlayerHost + ?Sized, E: EconHost + ?Sized>(
     let node = x.object as i64;
     let flag = |v: i64| v != 0;
     let r = |v: bool| i64::from(v);
-    let ut = x.a as c_ulong;
-    let imp = x.b as c_long;
+    let ut = x.a as u32;
+    let imp = x.b as i32;
     match kind {
         EE_UNITS_ECON_CAN_PRODUCE => (
-            r(p.can_produce(x.a as c_long, x.b as c_long, x.c as c_long, flag(x.d), x.e as c_long, x.text as i64)),
+            r(p.can_produce(x.a as i32, x.b as i32, x.c as i32, flag(x.d), x.e as i32, x.text as i64)),
             vec![x.a, x.b, x.c, x.d, x.e, r(x.text != 0)],
         ),
         EE_UNITS_ECON_CAN_AFFORD => {
             let id = e.node_id(x.object) as i64;
-            (r(p.can_afford(node, x.a as c_long, x.b as c_long)), vec![id, x.a, x.b])
+            (r(p.can_afford(node, x.a as i32, x.b as i32)), vec![id, x.a, x.b])
         }
         EE_UNITS_ECON_CAN_AFFORD_SCALED => {
             let id = e.node_id(x.object) as i64;
-            (r(p.can_afford_scaled(node, x.a as c_long, x.f, x.b as c_long)), vec![id, x.a, bits(x.f), x.b])
+            (r(p.can_afford_scaled(node, x.a as i32, x.f, x.b as i32)), vec![id, x.a, bits(x.f), x.b])
         }
         EE_UNITS_ECON_PAY => {
-            p.pay(node, x.a as c_long, x.f);
+            p.pay(node, x.a as i32, x.f);
             (0, vec![e.node_id(x.object) as i64, x.a, bits(x.f)])
         }
         EE_UNITS_ECON_PAY_IMPROVEMENT => {
             let class_type = if x.object != 0 { e.class_type(x.object) } else { -1 };
             if x.object != 0 {
-                p.pay_improvement(class_type as c_ulong, x.a as c_long);
+                p.pay_improvement(class_type as u32, x.a as i32);
             }
             (0, vec![class_type as i32 as i64, x.a])
         }
         EE_UNITS_ECON_REFUND_TECHNOLOGY => {
-            p.refund_technology(node, x.a as c_long, x.f);
+            p.refund_technology(node, x.a as i32, x.f);
             (0, vec![e.node_id(x.object) as i64, x.a, bits(x.f)])
         }
         EE_UNITS_ECON_CAN_BUY => (r(p.can_buy(ut, imp, x.text as i64)), vec![x.a, x.b, r(x.text != 0)]),
@@ -140,7 +139,7 @@ pub fn decide<H: PlayerHost + ?Sized, E: EconHost + ?Sized>(
         EE_UNITS_ECON_COUNT_QUEUED => (p.count_queued(ut, imp) as i64, vec![x.a, x.b]),
         EE_UNITS_ECON_ADVANCE_IMPROVEMENT => (r(p.advance(ut)), vec![x.a]),
         EE_UNITS_ECON_QUEUE_IMPROVEMENT => {
-            p.queue_improvement(ut, x.b as c_ulong, flag(x.c), flag(x.d));
+            p.queue_improvement(ut, x.b as u32, flag(x.c), flag(x.d));
             (0, vec![x.a, x.b, x.c, x.d])
         }
         EE_UNITS_ECON_REMOVE_QUEUED => {
@@ -153,14 +152,14 @@ pub fn decide<H: PlayerHost + ?Sized, E: EconHost + ?Sized>(
             let tech = e.unit_technology(unit);
             let node = p.node(tech);
             let other_type = e.unit_type(other);
-            let scale = (x.b as c_ulong) as f32 / maximum as f32;
-            let result = p.can_afford_scaled(node, other_type as c_long, scale, 1);
+            let scale = (x.b as u32) as f32 / maximum as f32;
+            let result = p.can_afford_scaled(node, other_type as i32, scale, 1);
             (r(result), vec![e.unit_type(unit), other_type, x.b])
         }
         EE_UNITS_ECON_TOTAL_POPULATION => (e.units(6, flag(x.a), flag(x.b)) as i64, vec![x.a, x.b]),
         EE_UNITS_ECON_NUM_HEROES => (e.units(11, flag(x.a), flag(x.b)) as i64, vec![x.a, x.b]),
         EE_UNITS_ECON_APPLY_IMPROVEMENT => {
-            e.apply_improvement(x.a as c_long, x.b as c_long, flag(x.c));
+            e.apply_improvement(x.a as i32, x.b as i32, flag(x.c));
             (0, vec![x.a, x.b, x.c])
         }
         _ => (0, Vec::new()),
@@ -238,22 +237,22 @@ pub mod game {
         fn class_type(&mut self, class: u64) -> i64 {
             // SAFETY: a live unit class
             let t = unsafe { WorldRead::begin() };
-            unsafe { ClassView::of(&t, class) }.map_or(0, |c| c.unit_type() as c_ulong as i64)
+            unsafe { ClassView::of(&t, class) }.map_or(0, |c| c.unit_type() as u32 as i64)
         }
-        fn unit_max_hit_points(&mut self, unit: u64) -> c_ulong {
+        fn unit_max_hit_points(&mut self, unit: u64) -> u32 {
             // SAFETY: a live unit
             let t = unsafe { WorldRead::begin() };
-            unsafe { UnitView::of(&t, unit) }.and_then(|u| u.stats()).map_or(0, |s| s.max_hit_points() as c_ulong)
+            unsafe { UnitView::of(&t, unit) }.and_then(|u| u.stats()).map_or(0, |s| s.max_hit_points() as u32)
         }
-        fn unit_technology(&mut self, unit: u64) -> c_long {
+        fn unit_technology(&mut self, unit: u64) -> i32 {
             // SAFETY: a live unit
             let t = unsafe { WorldRead::begin() };
-            unsafe { UnitView::of(&t, unit) }.and_then(|u| u.class()).map_or(0, |c| c.technology() as c_long)
+            unsafe { UnitView::of(&t, unit) }.and_then(|u| u.class()).map_or(0, |c| c.technology() as i32)
         }
         fn unit_type(&mut self, unit: u64) -> i64 {
             // SAFETY: a live unit
             let t = unsafe { WorldRead::begin() };
-            unsafe { UnitView::of(&t, unit) }.and_then(|u| u.class()).map_or(0, |c| c.unit_type() as c_ulong as i64)
+            unsafe { UnitView::of(&t, unit) }.and_then(|u| u.class()).map_or(0, |c| c.unit_type() as u32 as i64)
         }
         fn text_length(&mut self, text: u64) -> i32 {
             // SAFETY: the decision's live UWideString (lle/UWideString.h: one pointer to its Rust record)
@@ -276,11 +275,11 @@ pub mod game {
                 (id, caps, s.mPopulationCount as i32)
             }
         }
-        fn units(&mut self, what: u32, a: bool, b: bool) -> c_long {
+        fn units(&mut self, what: u32, a: bool, b: bool) -> i32 {
             // SAFETY: the decision's live refs
             unsafe { crate::units::player_units::ee_units_player_units(self.refs, what, std::ptr::null_mut(), a, b) }
         }
-        fn apply_improvement(&mut self, unit_type: c_long, improvement: c_long, lower: bool) {
+        fn apply_improvement(&mut self, unit_type: i32, improvement: i32, lower: bool) {
             // SAFETY: as above
             unsafe {
                 crate::units::player_units::ee_units_player_apply_improvement(self.refs, unit_type, improvement, lower)
@@ -339,21 +338,21 @@ pub mod game {
         unsafe {
             match op {
                 EE_UNITS_PLAYER_HERO_COUNT if computer => cp::ee_cp_pl_hero_count(p, a != 0, b != 0) as i64,
-                EE_UNITS_PLAYER_HERO_COUNT => econ(EE_UNITS_ECON_NUM_HEROES) as c_long as i64,
-                EE_UNITS_PLAYER_POPULATION_LIMIT if computer => cp::ee_cp_pl_population_limit(p, a as c_long) as i64,
+                EE_UNITS_PLAYER_HERO_COUNT => econ(EE_UNITS_ECON_NUM_HEROES) as i32 as i64,
+                EE_UNITS_PLAYER_POPULATION_LIMIT if computer => cp::ee_cp_pl_population_limit(p, a as i32) as i64,
                 EE_UNITS_PLAYER_POPULATION_LIMIT => {
                     // mPopulationLimitBonus + mShareBonus + gWorld.mPlayerPopulationLimit
                     let f = &*((*refs).fields);
                     let t = WorldRead::begin();
                     let world = crate::world::WorldView::global(&t).map_or(0, |w| w.player_population_limit());
-                    f.mPopulationLimitBonus.wrapping_add(f.mShareBonus).wrapping_add(world as c_long) as i64
+                    f.mPopulationLimitBonus.wrapping_add(f.mShareBonus).wrapping_add(world as i32) as i64
                 }
                 EE_UNITS_PLAYER_CAN_AFFORD if computer => {
-                    i64::from(cp::ee_cp_pl_can_afford(p, object as u64, a as c_long, b as c_long))
+                    i64::from(cp::ee_cp_pl_can_afford(p, object as u64, a as i32, b as i32))
                 }
                 EE_UNITS_PLAYER_CAN_AFFORD => i64::from(econ(EE_UNITS_ECON_CAN_AFFORD) != 0),
                 // SCALE_COST
-                _ if computer => (*crate::cp::fields::fields_of(p)).scale_cost(a as c_long) as i64,
+                _ if computer => (*crate::cp::fields::fields_of(p)).scale_cost(a as i32) as i64,
                 _ => a,
             }
         }

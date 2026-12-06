@@ -12,20 +12,18 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::os::raw::{c_long, c_ulong};
-
 use crate::units::unit_load::*;
 use crate::units::unit_save::*;
 use crate::world::view::{herd_id, UnitView, WorldRead};
 use crate::world_field;
 
 /// `(unsigned long)-1`, the original's "no unit" id
-const NONE: c_ulong = c_ulong::MAX;
+const NONE: u32 = u32::MAX;
 
 /// A section's values gathered under the read token, then written through the host (no view across its calls).
 enum Section {
     /// `long` count, then the `unsigned long` ids (the cargo, the held units)
-    Ids(Vec<c_ulong>),
+    Ids(Vec<u32>),
     /// `long` count, then `long`s (the unit variables)
     Longs(Vec<i64>),
     /// `long` count, then (`long` technology, `unsigned long` flag) (the build queue)
@@ -33,16 +31,16 @@ enum Section {
     /// `unsigned long` count, then (`long` x, `long` y) (the bounded path tiles)
     Tiles(Vec<(i64, i64)>),
     /// `unsigned long` count (the list's own), then the `unsigned long` ids (the contacts)
-    Contacts(u64, Vec<c_ulong>),
+    Contacts(u64, Vec<u32>),
 }
 
 /// A unit's `GetUnitID()` (`mUnitID`).
-fn id_of(u: &UnitView<'_>) -> c_ulong {
+fn id_of(u: &UnitView<'_>) -> u32 {
     world_field!(u.rts(), mUnitID)
 }
 
 /// The id of the unit a pointer member names (`(unsigned long)-1` when none).
-fn unit_id_or_none(u: &UnitView<'_>, handle: u64) -> c_ulong {
+fn unit_id_or_none(u: &UnitView<'_>, handle: u64) -> u32 {
     u.unit_at(handle).map_or(NONE, |o| id_of(&o))
 }
 
@@ -80,19 +78,19 @@ fn query(t: &WorldRead, unit: u64, op: i32, index: u32) -> Option<EeUnitsUnitSav
             io.i = if index == 0 { x } else { y };
         }
         EE_UNITS_UNIT_SAVE_ID if u.is_complex() => {
-            let id: c_ulong = match index {
-                EE_UNITS_UNIT_SAVE_ID_FRAME => u.model_frame() as c_ulong,
+            let id: u32 = match index {
+                EE_UNITS_UNIT_SAVE_ID_FRAME => u.model_frame() as u32,
                 EE_UNITS_UNIT_SAVE_ID_LAUNCHER_CLASS => {
                     // SAFETY: a live unit's class pointer names a live class
                     match unsafe { crate::world::view::ClassView::of(t, u.launcher_class_handle()) } {
                         None => 0,
-                        Some(c) => c.unit_type() as c_ulong,
+                        Some(c) => c.unit_type() as u32,
                     }
                 }
                 EE_UNITS_UNIT_SAVE_ID_PATROL_GROUP => match u.patrol_group_handle() {
                     0 => NONE,
                     // a live unit's patrol group is live while it points to it (patrol_group.rs' object)
-                    g => crate::units::patrol_group::group_fields(g).id as c_ulong,
+                    g => crate::units::patrol_group::group_fields(g).id as u32,
                 },
                 EE_UNITS_UNIT_SAVE_ID_PREVIOUS_PART => unit_id_or_none(&u, u.previous_part_handle()),
                 EE_UNITS_UNIT_SAVE_ID_NEXT_PART => unit_id_or_none(&u, u.next_part_handle()),
@@ -101,7 +99,7 @@ fn query(t: &WorldRead, unit: u64, op: i32, index: u32) -> Option<EeUnitsUnitSav
                     Some(c) if world_field!(c.class()?.fields(), mTransportCapacity) != 0 => id_of(&c),
                     _ => NONE,
                 },
-                EE_UNITS_UNIT_SAVE_ID_COMMAND => u.command_type() as c_ulong,
+                EE_UNITS_UNIT_SAVE_ID_COMMAND => u.command_type() as u32,
                 EE_UNITS_UNIT_SAVE_ID_GATHERED_RESOURCE => unit_id_or_none(&u, u.gathered_resource_handle()),
                 EE_UNITS_UNIT_SAVE_ID_LAST_ATTACKER => unit_id_or_none(&u, u.last_attacker_handle()),
                 EE_UNITS_UNIT_SAVE_ID_OWNER => unit_id_or_none(&u, u.owner_handle()),
@@ -109,20 +107,20 @@ fn query(t: &WorldRead, unit: u64, op: i32, index: u32) -> Option<EeUnitsUnitSav
                 EE_UNITS_UNIT_SAVE_ID_HERD => match u.herd_handle() {
                     0 => 0,
                     // SAFETY: a live unit's herd is live while it points to it
-                    h => c_ulong::from(unsafe { herd_id(h) }),
+                    h => u32::from(unsafe { herd_id(h) }),
                 },
                 EE_UNITS_UNIT_SAVE_ID_HOLDER => unit_id_or_none(&u, u.holder_handle()),
                 EE_UNITS_UNIT_SAVE_ID_BEHAVIOR => {
                     let b = u.behavior_handle();
-                    (0..8).find(|&i| behavior(i) == b).unwrap_or(8) as c_ulong
+                    (0..8).find(|&i| behavior(i) == b).unwrap_or(8) as u32
                 }
                 EE_UNITS_UNIT_SAVE_ID_LAST_RESOURCE => unit_id_or_none(&u, u.last_resource_handle()),
                 EE_UNITS_UNIT_SAVE_ID_CONVERSION_EFFECT => {
-                    io.i = u.conversion_effect() as c_long as i64;
+                    io.i = u.conversion_effect() as i32 as i64;
                     return Some(io);
                 }
                 EE_UNITS_UNIT_SAVE_ID_HEAL_EFFECT => {
-                    io.i = u.heal_effect() as c_long as i64;
+                    io.i = u.heal_effect() as i32 as i64;
                     return Some(io);
                 }
                 _ => NONE,
@@ -141,7 +139,7 @@ fn section(t: &WorldRead, unit: u64, index: u32) -> Option<Section> {
     if !u.is_complex() {
         return None;
     }
-    let ids = |handles: Vec<u64>| -> Option<Vec<c_ulong>> {
+    let ids = |handles: Vec<u64>| -> Option<Vec<u32>> {
         handles.into_iter().map(|h| u.unit_at(h).map(|o| id_of(&o))).collect()
     };
     Some(match index {
@@ -208,13 +206,13 @@ impl<H: SaveHost> ViewSaveHost<'_, H> {
                     r = self.long(tech);
                     if r == 0 {
                         // `unsigned long theSecond = mFlag` (a long)
-                        r = self.ulong(flag as c_long as c_ulong as i64);
+                        r = self.ulong(flag as i32 as u32 as i64);
                     }
                 }
                 r
             }
             Section::Tiles(v) => {
-                let mut r = self.ulong(v.len() as c_ulong as i64);
+                let mut r = self.ulong(v.len() as u32 as i64);
                 for (x, y) in v {
                     if r != 0 {
                         break;
@@ -227,7 +225,7 @@ impl<H: SaveHost> ViewSaveHost<'_, H> {
                 r
             }
             Section::Contacts(count, v) => {
-                let mut r = self.ulong(count as c_ulong as i64);
+                let mut r = self.ulong(count as u32 as i64);
                 for id in v {
                     if r != 0 {
                         break;
@@ -270,12 +268,12 @@ impl<H: SaveHost> SaveHost for ViewSaveHost<'_, H> {
 // ---- the loads' plain stores (unit_load.rs `EE_UNITS_UNIT_LOAD_SET`)
 
 /// A pointer member's value from a saved id as `reinterpret_cast<T*>(theValue)` (the `unsigned long` zero-extended).
-fn as_pointer(v: c_ulong) -> usize {
+fn as_pointer(v: u32) -> usize {
     v as usize
 }
 
 /// `USavedPointer<T>(theValue)`: the id's low 32 bits, signed, sign-extended (the none id is `(T*)-1`).
-fn saved_pointer(v: c_ulong) -> usize {
+fn saved_pointer(v: u32) -> usize {
     v as u32 as i32 as isize as usize
 }
 
@@ -298,23 +296,19 @@ fn load_set(unit: u64, index: u32, io: &EeUnitsUnitSaveIo) -> bool {
     if kind != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
         return false;
     }
-    let v = io.i as c_ulong;
+    let v = io.i as u32;
     let (offset, value) = match index {
         EE_UNITS_UNIT_LOAD_SET_DEFAULT_BEHAVIOR => (l.complex_behavior, behavior(5) as usize),
         EE_UNITS_UNIT_LOAD_SET_FRAME => {
             // SAFETY: the physical model's unsigned long member (`SetFrame`, a plain store)
-            unsafe { store::<c_ulong>(unit, l.complex_frame, v) };
+            unsafe { store::<u32>(unit, l.complex_frame, v) };
             return true;
         }
         EE_UNITS_UNIT_LOAD_SET_COLLISION_TILE_X | EE_UNITS_UNIT_LOAD_SET_COLLISION_TILE_Y => {
             let at = l.complex_collision_tile
-                + if index == EE_UNITS_UNIT_LOAD_SET_COLLISION_TILE_Y {
-                    std::mem::size_of::<c_long>() as u64
-                } else {
-                    0
-                };
+                + if index == EE_UNITS_UNIT_LOAD_SET_COLLISION_TILE_Y { std::mem::size_of::<i32>() as u64 } else { 0 };
             // SAFETY: `mCollisionTile`'s long members
-            unsafe { store::<c_long>(unit, at, io.i as c_long) };
+            unsafe { store::<i32>(unit, at, io.i as i32) };
             return true;
         }
         EE_UNITS_UNIT_LOAD_SET_LAUNCHER_CLASS => {

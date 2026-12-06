@@ -8,8 +8,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::os::raw::{c_long, c_ulong};
-
 // ---- the statements (`op`; the answer)
 /// the saved game's file `= (FSFile*)a` (the loads' file)
 pub const EE_UNITS_DM_SET_FILE: i32 = 1;
@@ -260,11 +258,11 @@ pub fn get_doppelganger<H: DmHost + ?Sized>(h: &mut H, tile: u64, unit: u64, pla
 /// `AddToTiles` (`add`) / `RemoveFromTiles`: a doppelganger on (off) every tile of its unit's square, for an
 /// airport also the 3 runway squares ahead.
 pub fn tiles<H: DmHost + ?Sized>(h: &mut H, d: u64, x: i64, y: i64, runways: bool, add: bool) {
-    let size = q(h, EE_UNITS_DM_DOPPELGANGER_TILE_SIZE, d) as c_ulong as i64;
+    let size = q(h, EE_UNITS_DM_DOPPELGANGER_TILE_SIZE, d) as u32 as i64;
     let op = if add { EE_UNITS_DM_TILE_ADD } else { EE_UNITS_DM_TILE_REMOVE };
     for i in 0..size {
         for j in 0..size {
-            let tile = h.dm(EE_UNITS_DM_MAP_TILE, 0, (x + j) as c_long as i64, (y + i) as c_long as i64) as u64;
+            let tile = h.dm(EE_UNITS_DM_MAP_TILE, 0, (x + j) as i32 as i64, (y + i) as i32 as i64) as u64;
             if tile != 0 {
                 qb(h, op, tile, d as i64);
             }
@@ -281,7 +279,7 @@ pub fn tiles<H: DmHost + ?Sized>(h: &mut H, d: u64, x: i64, y: i64, runways: boo
             2 => (k * size, 0),
             _ => (-k * size, 0),
         };
-        tiles(h, d, (x + dx) as c_long as i64, (y + dy) as c_long as i64, false, add);
+        tiles(h, d, (x + dx) as i32 as i64, (y + dy) as i32 as i64, false, add);
     }
 }
 
@@ -386,19 +384,19 @@ pub fn is_out_of_sight<H: DmHost + ?Sized>(h: &mut H, unit: u64, player: u64) ->
         result &= q(h, EE_UNITS_DM_IS_CLOAKED, carrier) == 0;
     }
     while unit != 0 && result {
-        let mut size = q(h, EE_UNITS_DM_UNIT_TILE_SIZE, unit) as c_long;
+        let mut size = q(h, EE_UNITS_DM_UNIT_TILE_SIZE, unit) as i32;
         if size <= 1 {
             size = 1;
         }
-        let x = qb(h, EE_UNITS_DM_UNIT_TILE_XY, unit, 0) as c_long as c_ulong;
-        let y = qb(h, EE_UNITS_DM_UNIT_TILE_XY, unit, 1) as c_long as c_ulong;
-        let (x_end, y_end) = (x.wrapping_add(size as c_ulong), y.wrapping_add(size as c_ulong));
+        let x = qb(h, EE_UNITS_DM_UNIT_TILE_XY, unit, 0) as i32 as u32;
+        let y = qb(h, EE_UNITS_DM_UNIT_TILE_XY, unit, 1) as i32 as u32;
+        let (x_end, y_end) = (x.wrapping_add(size as u32), y.wrapping_add(size as u32));
         let id = q(h, EE_UNITS_DM_PLAYER_ID, player);
         let mut i = x;
         while i < x_end && result {
             let mut j = y;
             while j < y_end && result {
-                let tile = h.dm(EE_UNITS_DM_MAP_TILE, 0, i as c_long as i64, j as c_long as i64) as u64;
+                let tile = h.dm(EE_UNITS_DM_MAP_TILE, 0, i as i32 as i64, j as i32 as i64) as u64;
                 result = tile != 0 && qb(h, EE_UNITS_DM_TILE_VISIBILITY, tile, id) <= OUT_OF_SIGHT;
                 j = j.wrapping_add(1);
             }
@@ -557,8 +555,8 @@ pub mod game {
     thread_local! {
         /// the values the saved game's reads read last (units round 15: were EEDoppelgangerManager.cpp's statics
         /// sDmValue, sDmCoordinate, sDmFlag; the C++ reads into them by address)
-        static VALUE: std::cell::Cell<std::os::raw::c_ulong> = const { std::cell::Cell::new(0) };
-        static COORDINATE: std::cell::Cell<std::os::raw::c_long> = const { std::cell::Cell::new(0) };
+        static VALUE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+        static COORDINATE: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
         /// a byte: the C++ `Read(bool&)` stores the file's byte as it is
         static FLAG: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
         /// the saved game's file (`EE_UNITS_DM_SET_FILE`: Load's)
@@ -628,13 +626,13 @@ pub mod game {
                 EE_UNITS_DM_READ_ULONG => {
                     let mut v = VALUE.get() as u32;
                     let r = file.read_u32(&mut v);
-                    VALUE.set(v as std::os::raw::c_ulong);
+                    VALUE.set(v as u32);
                     return i64::from(r);
                 }
                 EE_UNITS_DM_READ_LONG => {
                     let mut v = COORDINATE.get() as i32;
                     let r = file.read_i32(&mut v);
-                    COORDINATE.set(v as std::os::raw::c_long);
+                    COORDINATE.set(v as i32);
                     return i64::from(r);
                 }
                 EE_UNITS_DM_READ_BOOL => {
@@ -663,7 +661,7 @@ pub mod game {
                     return unsafe { crate::units::cu_fwd_view::is_foundation(complex) };
                 }
                 EE_UNITS_DM_DG_WRITE_BOOL => return i64::from(file.write_bool(b != 0)),
-                EE_UNITS_DM_DG_WRITE_ULONG => return i64::from(file.write_u32(b as std::os::raw::c_ulong as u32)),
+                EE_UNITS_DM_DG_WRITE_ULONG => return i64::from(file.write_u32(b as u32 as u32)),
                 EE_UNITS_DM_DG_REFERENCE => {
                     // SAFETY: a live unit
                     unsafe { crate::units::cu_fwd_view::unit_reference(a) };

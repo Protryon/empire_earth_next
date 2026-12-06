@@ -8,8 +8,6 @@
 //!
 //! RUST_PLAN 2.1: the containers' orders exactly the C++'s.
 
-use std::ffi::c_long;
-
 use crate::astar::area_geom::EeHullRect;
 use crate::astar::hull::EeHullPoint;
 
@@ -71,15 +69,15 @@ pub struct EeAStarSubSectorRecord {
     /// `mSector`: the `EEAIPathSector*`
     pub sector: u64,
     /// `mNumTiles`
-    pub num_tiles: c_long,
+    pub num_tiles: i32,
     /// `mContinentID`, `mPathAreaID`, `mID`
     pub continent_id: u16,
     pub path_area_id: u16,
     pub id: u16,
     /// `mKind`: the tile kind
-    pub kind: c_long,
+    pub kind: i32,
     /// `mPlayerID`
-    pub player_id: c_long,
+    pub player_id: i32,
     /// `mIsStale`: its path area is being repaired
     pub is_stale: bool,
 }

@@ -3,8 +3,6 @@
 //! EECPEngineHelpers.cpp; ee/EEUnit.h calls [`ee_units_uc_is`] inline). The land-building test is the kind table's
 //! (`IsLandBuilding`, uu_host.rs's class record), read only where the C++ called it.
 
-use std::os::raw::c_long;
-
 use crate::unit_ids::EEUnitCategory::*;
 use crate::unit_ids::EEUnitTypeID::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
@@ -33,7 +31,7 @@ pub fn is(which: i32, c: &EeUnitsUnitClassFields, land_building: impl FnOnce() -
                     && t != kUnitTypeFarm as u32
                     && t != kUnitTypeDock as u32
                     && t != kUnitTypeNavyYard as u32
-                    && c.mResourceType > 0 as c_long
+                    && c.mResourceType > 0 as i32
                     && c.mResourceType < 7
         }
         EE_UNITS_UC_IS_CRUSADER => [

@@ -21,7 +21,6 @@
 
 use std::collections::VecDeque;
 use std::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 
 use crate::world::unit_class_fields::EeCxxSoundObject;
 use crate::world::unit_fields::EeCxxSoundInstance;
@@ -40,17 +39,17 @@ use crate::units::player_save::{
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsPlayerEvent {
     /// `mSource` (the tile the event is about: the camera jumps there)
-    pub source_x: c_long,
-    pub source_y: c_long,
+    pub source_x: i32,
+    pub source_y: i32,
     /// `mLocation` (an attack: the attacker's tile, where the sight is shared)
-    pub x: c_long,
-    pub y: c_long,
+    pub x: i32,
+    pub y: i32,
     /// `mType`
-    pub kind: c_long,
+    pub kind: i32,
     /// `mTimeRemaining` (ms)
     pub time: f32,
     /// `mTextID` (-1 none)
-    pub text: c_long,
+    pub text: i32,
     /// `mActive`
     pub active: bool,
 }
@@ -98,7 +97,7 @@ pub trait EventHost {
 }
 
 /// The duration of an event's type (`GetDuration`).
-pub fn duration(kind: c_long) -> f32 {
+pub fn duration(kind: i32) -> f32 {
     if kind == 2 {
         5000.0
     } else {
@@ -116,7 +115,7 @@ pub struct EeUnitsPlayerEvents {
     /// `mCurrent`'s serial number
     pub current: Option<u64>,
     /// `mNextIndex`
-    pub next_index: c_ulong,
+    pub next_index: u32,
     serial: u64,
 }
 
@@ -167,10 +166,10 @@ impl EeUnitsPlayerEvents {
     fn make<H: EventHost + ?Sized>(
         &mut self,
         h: &mut H,
-        source: (c_long, c_long),
-        location: (c_long, c_long),
-        kind: c_long,
-        text: c_long,
+        source: (i32, i32),
+        location: (i32, i32),
+        kind: i32,
+        text: i32,
     ) -> u64 {
         let mut e = EeUnitsPlayerEvent {
             source_x: source.0,
@@ -231,10 +230,10 @@ impl EeUnitsPlayerEvents {
     pub fn add<H: EventHost + ?Sized>(
         &mut self,
         h: &mut H,
-        tile: (c_long, c_long),
-        from: (c_long, c_long),
-        kind: c_long,
-        text: c_long,
+        tile: (i32, i32),
+        from: (i32, i32),
+        kind: i32,
+        text: i32,
         force: bool,
     ) {
         let mut found = force;
@@ -381,13 +380,13 @@ impl EeUnitsPlayerEvents {
 
 /// `EEPPlayerEvent::Load`: the source, type, time, flag, location and text, each read stopping at the first error.
 fn load_event<F: FnMut(i32, &mut EeUnitsPlayerSaveIo) -> i32>(e: &mut EeUnitsPlayerEvent, prim: &mut F) -> i32 {
-    let long = |v: &mut c_long, prim: &mut F| {
+    let long = |v: &mut i32, prim: &mut F| {
         let mut io = EeUnitsPlayerSaveIo { i: *v as i64, ..Default::default() };
         let r = prim(EE_UNITS_PLAYER_SAVE_READ_LONG, &mut io);
-        *v = io.i as c_long;
+        *v = io.i as i32;
         r
     };
-    let (mut x, mut y): (c_long, c_long) = (0, 0);
+    let (mut x, mut y): (i32, i32) = (0, 0);
     let mut r = long(&mut x, prim);
     if r != 0 {
         return r;
@@ -430,7 +429,7 @@ pub fn load<F: FnMut(i32, &mut EeUnitsPlayerSaveIo) -> i32>(list: &mut EeUnitsPl
     let mut io = EeUnitsPlayerSaveIo::default();
     let r = prim(EE_UNITS_PLAYER_SAVE_READ_ULONG, &mut io);
     if r == 0 {
-        for _ in 0..io.i as c_ulong {
+        for _ in 0..io.i as u32 {
             let mut e = EeUnitsPlayerEvent::default();
             load_event(&mut e, &mut prim);
             list.serial += 1;
@@ -442,7 +441,7 @@ pub fn load<F: FnMut(i32, &mut EeUnitsPlayerSaveIo) -> i32>(list: &mut EeUnitsPl
 
 /// `EEPPlayerEventList::Save`: the count, then each event's words until a write fails.
 pub fn save<F: FnMut(i32, &mut EeUnitsPlayerSaveIo) -> i32>(list: &EeUnitsPlayerEvents, mut prim: F) -> i32 {
-    let long = |v: c_long, prim: &mut F| {
+    let long = |v: i32, prim: &mut F| {
         prim(EE_UNITS_PLAYER_SAVE_WRITE_LONG, &mut EeUnitsPlayerSaveIo { i: v as i64, ..Default::default() })
     };
     let mut r = prim(
@@ -666,12 +665,12 @@ pub unsafe fn ee_units_events_add(
     list: *mut EeUnitsPlayerEventList,
     player: *mut c_void,
     f: EeUnitsEventsFn,
-    tile_x: c_long,
-    tile_y: c_long,
-    from_x: c_long,
-    from_y: c_long,
-    kind: c_long,
-    text: c_long,
+    tile_x: i32,
+    tile_y: i32,
+    from_x: i32,
+    from_y: i32,
+    kind: i32,
+    text: i32,
     force: bool,
 ) {
     // SAFETY: the caller's contract
@@ -716,14 +715,7 @@ pub unsafe fn player_call(p: u64, player: u64, what: u32, elapsed: f32) -> Optio
 ///
 /// # Safety
 /// As [`player_call`].
-pub unsafe fn player_add(
-    p: u64,
-    tile: (c_long, c_long),
-    kind: c_long,
-    player: u64,
-    text: c_long,
-    force: bool,
-) -> Option<()> {
+pub unsafe fn player_add(p: u64, tile: (i32, i32), kind: i32, player: u64, text: i32, force: bool) -> Option<()> {
     let f = EVENTS_HOST.load(std::sync::atomic::Ordering::Relaxed);
     if f == 0 {
         return None;
@@ -742,13 +734,7 @@ pub unsafe fn player_add(
 ///
 /// # Safety
 /// As [`player_call`].
-pub unsafe fn player_add_from(
-    p: u64,
-    tile: (c_long, c_long),
-    from: (c_long, c_long),
-    kind: c_long,
-    text: c_long,
-) -> Option<()> {
+pub unsafe fn player_add_from(p: u64, tile: (i32, i32), from: (i32, i32), kind: i32, text: i32) -> Option<()> {
     let f = EVENTS_HOST.load(std::sync::atomic::Ordering::Relaxed);
     if f == 0 {
         return None;
@@ -779,7 +765,7 @@ pub unsafe fn player_add_from(
 ///
 /// # Safety
 /// `events`, `out_x` and `out_y` are live.
-pub unsafe fn ee_units_events_next(events: *mut EeUnitsPlayerEvents, out_x: *mut c_long, out_y: *mut c_long) -> bool {
+pub unsafe fn ee_units_events_next(events: *mut EeUnitsPlayerEvents, out_x: *mut i32, out_y: *mut i32) -> bool {
     // SAFETY: the caller's contract
     let next = unsafe { (*events).next_event() };
     let (x, y) = next.as_ref().map_or((0, 0), |e| (e.source_x, e.source_y));

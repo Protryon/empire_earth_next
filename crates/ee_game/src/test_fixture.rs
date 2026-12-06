@@ -4,7 +4,7 @@
 //! switches in `src/Empire Earth/Empire Earth/EETestFixture.cpp` to only the minimal C++ glue that
 //! still touches C++-only objects or layouts.
 
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::c_void;
 use std::ptr::null_mut;
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
@@ -101,12 +101,12 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
     let r = match c.op {
         Op::CanGetTo => {
             // SAFETY: c.h is a live EEComplexUnit*
-            i64::from(unsafe { ee_sim::astar::cm_unit::ee_astar_cm_can_get_to(c.h, i[0] as c_long, i[1] as c_long) })
+            i64::from(unsafe { ee_sim::astar::cm_unit::ee_astar_cm_can_get_to(c.h, i[0] as i32, i[1] as i32) })
         }
         Op::CalamityCount => {
             let m = gc::calamity_objects::calamity_manager();
             if m != 0 {
-                gc::calamity_objects::mgr(m).mCalamityClasses.mCount as c_ulong as i64
+                gc::calamity_objects::mgr(m).mCalamityClasses.mCount as u32 as i64
             } else {
                 0
             }
@@ -144,27 +144,28 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             c.f[0] = rec::g_mouse_rts().mPosition.y;
             0
         }
-        Op::FxModifierState => i64::from(
-            ee_base::input::ffi::ee_input_keyboard_modifiers(ee_base::input::system::system_keyboard()) & (1 | 2),
-        ),
+        Op::FxModifierState => {
+            (ee_base::input::ffi::ee_input_keyboard_modifiers(ee_base::input::system::system_keyboard()) & (1 | 2))
+                as i64
+        }
         Op::FxTileSeenByLocal => {
             i64::from(gc::map::tile_seen_by(c.h as usize, rec::world_current_player(rec::g_world())))
         }
         Op::FxCalamityClassAt => {
             let m = gc::calamity_objects::calamity_manager() as *mut c_void;
-            gc::calamity_objects::ee_gamecpp_calamity_class_of(m, i[0] as c_ulong) as usize as i64
+            gc::calamity_objects::ee_gamecpp_calamity_class_of(m, i[0] as u32) as usize as i64
         }
         Op::FxCastAtUnit => {
             let m = gc::calamity_objects::calamity_manager() as *mut c_void;
             i64::from(gc::calamity_objects::ee_gamecpp_calamity_create(
                 m,
                 2,
-                i[0] as c_ulong,
-                i[1] as c_ulong,
-                i[3] as c_ulong,
+                i[0] as u32,
+                i[1] as u32,
+                i[3] as u32,
                 0,
                 0,
-                i[2] as c_ulong,
+                i[2] as u32,
             ))
         }
         Op::FxCastAtLocation => {
@@ -172,12 +173,12 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             i64::from(gc::calamity_objects::ee_gamecpp_calamity_create(
                 m,
                 1,
-                i[0] as c_ulong,
-                i[1] as c_ulong,
+                i[0] as u32,
+                i[1] as u32,
                 0,
-                i[3] as c_long,
-                i[4] as c_long,
-                i[2] as c_ulong,
+                i[3] as i32,
+                i[4] as i32,
+                i[2] as u32,
             ))
         }
         Op::FxCastGlobal => {
@@ -185,12 +186,12 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             i64::from(gc::calamity_objects::ee_gamecpp_calamity_create(
                 m,
                 0,
-                i[0] as c_ulong,
-                i[1] as c_ulong,
+                i[0] as u32,
+                i[1] as u32,
                 0,
                 0,
                 0,
-                i[2] as c_ulong,
+                i[2] as u32,
             ))
         }
         Op::FxCalamityCount => {
@@ -202,14 +203,14 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             let cal = unsafe { *gc::calamity_objects::mgr(m).mCalamities.mData.add(i[0] as usize) } as usize;
             let kl = rec::cal_links(cal).mClass as usize;
             // SAFETY: kl is a live EECalamityClass*
-            unsafe { (*rec::kl_fields(kl)).mClassEnum as c_ulong as i64 }
+            unsafe { (*rec::kl_fields(kl)).mClassEnum as u32 as i64 }
         }
         Op::FxCalamityTimeAlive => {
             let m = gc::calamity_objects::calamity_manager();
             // SAFETY: caller checked index against FxCalamityCount
             let cal = unsafe { *gc::calamity_objects::mgr(m).mCalamities.mData.add(i[0] as usize) } as usize;
             // SAFETY: cal is a live EECalamity*
-            unsafe { (*rec::cal_fields(cal)).mTimeAlive as c_long as i64 }
+            unsafe { (*rec::cal_fields(cal)).mTimeAlive as i32 as i64 }
         }
         Op::CanDelete => {
             // SAFETY: c.h is a live EEComplexUnit*
@@ -236,7 +237,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             i64::from(sys::ee_units_script_find(script as u64, K_ACTION_GET_NEXT_PATROL_POINT) != 0)
         }
         Op::FxShiftModifier => K_MODIFIER_SHIFT,
-        Op::FxMapSize => rec::world_map_rts().mSize as c_long as i64,
+        Op::FxMapSize => rec::world_map_rts().mSize as i32 as i64,
         Op::FxActiveGroup => {
             let cur = rec::g_rts().mPlayers[rec::g_fields().mCurrentPlayer as usize] as usize;
             if cur != 0 {
@@ -249,7 +250,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
         // SAFETY: c.h is a live EEGroup*
         Op::FxGroupUnitCount => unsafe { sys::ee_units_group_len(c.h as *mut _) as i64 },
         // SAFETY: c.h is a live EEGroup*
-        Op::FxGroupUnit => unsafe { sys::ee_units_group_unit(c.h as *mut _, i[0] as c_long) as usize as i64 },
+        Op::FxGroupUnit => unsafe { sys::ee_units_group_unit(c.h as *mut _, i[0] as i32) as usize as i64 },
         // SAFETY: c.h is a live EEComplexUnit*
         Op::FxNearestTown => unsafe {
             sys::ee_units_cu_body(EE_UNITS_CU_DO_FIND_NEAREST_TOWN, c.h as *mut c_void, 0, 0, 0)
@@ -263,9 +264,9 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             1
         }
         Op::SelectControl => {
-            const K_MAIN_GAME_SELECT_UNITS: c_ulong = 28;
+            const K_MAIN_GAME_SELECT_UNITS: u32 = 28;
             let form = c.h as *mut c_void;
-            let count = ee_ui::direct::form_call(form, ee_ui::formobj::EeUiFormCall::ControlCount, 0, 0) as c_ulong;
+            let count = ee_ui::direct::form_call(form, ee_ui::formobj::EeUiFormCall::ControlCount, 0, 0) as u32;
             if K_MAIN_GAME_SELECT_UNITS < count {
                 let ctl = ee_ui::direct::control(form, K_MAIN_GAME_SELECT_UNITS);
                 if ee_ui::direct::control_is(ctl, ee_ui::controlobj::EeUiControlKind::SelectUnits) {
@@ -278,9 +279,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             }
         }
         #[cfg(not(test))]
-        Op::PlayerUnit => {
-            crate::rts::units::player_unit(&mut ee_base::shim::ShimFfi, c.h as usize, i[0] as c_ulong) as i64
-        }
+        Op::PlayerUnit => crate::rts::units::player_unit(&mut ee_base::shim::ShimFfi, c.h as usize, i[0] as u32) as i64,
         #[cfg(test)]
         Op::PlayerUnit => 0,
         Op::CanGather => {
@@ -317,7 +316,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             // SAFETY: live rasterizer and valid screen index
             unsafe {
                 let r = ee_render::ge::cppobj::plain(rast);
-                (*ee_render::ge::rastobj::ee_ge_rast_screen(r, i[0] as c_ulong)).window as usize as i64
+                (*ee_render::ge::rastobj::ee_ge_rast_screen(r, i[0] as u32)).window as usize as i64
             }
         }
         Op::FxWindowWidth | Op::FxWindowHeight => {
@@ -412,7 +411,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                     crate::screens::uit_direct::Rec::StatusButton,
                 )
             };
-            i64::from(sb.mIsCommand && sb.mButton == i[0] as c_ulong && shown)
+            i64::from(sb.mIsCommand && sb.mButton == i[0] as u32 && shown)
         }
         Op::FxStatusButtonCenter => {
             let r = ee_ui::direct::with_fields(c.h as *mut c_void, |r| r.mRectangle).unwrap_or_default();
@@ -426,7 +425,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 gc::picker::ee_gamecpp_picker_pick(
                     gc::picker::unit_picker() as *mut c_void,
                     pt.as_ptr(),
-                    i[0] as c_long,
+                    i[0] as i32,
                     false,
                 ) as usize as i64
             }
@@ -479,12 +478,14 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
         }
         Op::FxCalamityClassEnum => {
             // SAFETY: c.h is a live EECalamityClass*
-            unsafe { (*rec::kl_fields(c.h as usize)).mClassEnum as c_ulong as i64 }
+            unsafe { (*rec::kl_fields(c.h as usize)).mClassEnum as u32 as i64 }
         }
         Op::FxCalamityClassTarget => {
             // SAFETY: c.h is a live EECalamityClass*
             let kind = unsafe { (*rec::kl_fields(c.h as usize)).mClassEnum };
-            ee_sim::tech::calamity_class::ee_calamity_class_target_kind(kind) as c_long as i64
+            #[allow(clippy::unnecessary_cast)]
+            let target = ee_sim::tech::calamity_class::ee_calamity_class_target_kind(kind as i32);
+            target as i32 as i64
         }
         // ---- WON lobby & GUI walk
         Op::FxLobbyOpen => i64::from(crate::won_glue::ee_app_won_lobby_state(0)),
@@ -756,7 +757,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
         O::DmPhysSetLastOos => {
             let phys = gc::globals::get!(gPhysics) as *mut crate::physics::EePhysicsObject;
             // SAFETY: gPhysics is live
-            unsafe { (*phys).members.mLastOutOfSynchChecksum = a[0] as c_ulong };
+            unsafe { (*phys).members.mLastOutOfSynchChecksum = a[0] as u32 };
             0
         }
         O::DmPhysInputs => {
@@ -773,7 +774,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                     &mut len,
                 );
             }
-            len as c_ulong as i64
+            len as u32 as i64
         }
         O::DmTownHullX => {
             let mut len = 0usize;
@@ -783,7 +784,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                     p as *const ee_sim::astar::area::EeAStarAreaRecord,
                     &mut len,
                 );
-                (*ptr.add(a[0] as c_ulong as usize)).x as i64
+                (*ptr.add(a[0] as u32 as usize)).x as i64
             }
         }
         O::DmTownHullY => {
@@ -794,14 +795,14 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                     p as *const ee_sim::astar::area::EeAStarAreaRecord,
                     &mut len,
                 );
-                (*ptr.add(a[0] as c_ulong as usize)).y as i64
+                (*ptr.add(a[0] as u32 as usize)).y as i64
             }
         }
         O::DmCxCommand => {
             let cmd = rec::cx(p).mCommand as *const u32;
             if !cmd.is_null() {
                 // SAFETY: cmd is a live EEUnitAction* (first field mType: u32)
-                unsafe { *cmd as c_long as i64 }
+                unsafe { *cmd as i32 as i64 }
             } else {
                 -1
             }
@@ -813,7 +814,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             // SAFETY: ae is a live Rust-owned EEAreaEffect
             let u = unsafe { (*ae).fields.mUnit } as usize;
             if u != 0 {
-                rec::rts(u).mUnitID as c_ulong as i64
+                rec::rts(u).mUnitID as u32 as i64
             } else {
                 0
             }
@@ -828,9 +829,12 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             0
         }
         O::ClassStep => {
-            let pm = rec::uc_links(p).mPhysicsModel as *const c_long;
+            let pm = rec::uc_links(p).mPhysicsModel as *const i32;
+            #[allow(clippy::unnecessary_cast)]
             // SAFETY: pm is a live EEPhysicsModel* (mKind is its first field) and a[0] is a live EEComplexUnit*
-            unsafe { sys::ee_units_pm_step0(*pm, a[0] as *mut c_void) };
+            unsafe {
+                sys::ee_units_pm_step0(*pm as i32, a[0] as *mut c_void)
+            };
             0
         }
         O::GroupCommandSweep => {
@@ -843,7 +847,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             let cl = rec::cal_links(p).mClass as usize;
             if cl != 0 {
                 // SAFETY: cl is a live EECalamityClass*
-                unsafe { (*rec::kl_fields(cl)).mClassEnum as c_long as i64 }
+                unsafe { (*rec::kl_fields(cl)).mClassEnum as i32 as i64 }
             } else {
                 -1
             }
@@ -894,9 +898,9 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
         O::DmCxFrame => {
             let l = ee_sim::world::layout::layout();
             // SAFETY: p is a live EEComplexUnit*
-            unsafe { *((p + l.complex_frame as usize) as *const c_ulong) as i64 }
+            unsafe { *((p + l.complex_frame as usize) as *const u32) as i64 }
         }
-        O::DmCxQueues => ee_sim::units::goals::unit_queues(p as u64).len() as c_long as i64,
+        O::DmCxQueues => ee_sim::units::goals::unit_queues(p as u64).len() as i32 as i64,
         O::DmCxQueueSize => {
             let q = ee_sim::units::goals::unit_queues(p as u64)[a[0] as usize];
             // SAFETY: live goal queue
@@ -927,7 +931,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             // SAFETY: p is a live UListNode<EEComplexUnit*>*
             let u = unsafe { *((p + l.contact_node_data as usize) as *const usize) };
             if u != 0 {
-                rec::rts(u).mUnitID as c_ulong as i64
+                rec::rts(u).mUnitID as u32 as i64
             } else {
                 0
             }
@@ -940,7 +944,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                 _location: ee_base::math::types::GeTransformation,
                 _model: *mut c_void,
                 _scale: f32,
-                _frame: c_ulong,
+                _frame: u32,
             }
             let l = ee_sim::world::layout::layout();
             (l.complex_location as usize + core::mem::size_of::<GePhysicalModelLayout>()) as i64
@@ -1147,7 +1151,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             if let Some(e) =
                 ee_ui::direct::get_ref::<ee_ui::editobj::EeUiEdit>(ee_ui::direct::Kind::Edit, p as *mut c_void)
             {
-                ee_ui::editobj::ee_ui_edit_set_number(&e, a[0] as c_ulong);
+                ee_ui::editobj::ee_ui_edit_set_number(&e, a[0] as u32);
             }
             0
         }
@@ -1214,7 +1218,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
         ),
         O::ListSelectionIndex => {
             ee_ui::direct::list_call(p as *mut c_void, ee_ui::listobj::EeUiListCall::SelectionIndex, 0, 0).unwrap_or(0)
-                as c_ulong as i64
+                as u32 as i64
         }
         O::ListCopiedHasSelection => i64::from(
             ee_ui::direct::list_call(p as *mut c_void, ee_ui::listobj::EeUiListCall::CopiedHasSelection, 0, 0)
@@ -1222,7 +1226,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 != 0,
         ),
         O::ListDrawCount => ee_ui::direct::list_call(p as *mut c_void, ee_ui::listobj::EeUiListCall::DrawCount, 0, 0)
-            .unwrap_or(0) as c_ulong as i64,
+            .unwrap_or(0) as u32 as i64,
         O::TextFgColor => {
             // SAFETY: p is a live GEText*
             unsafe {
@@ -1340,8 +1344,8 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 ee_base::fs::cppfile::ee_fs_file_write(
                     p as *mut ee_base::fs::spec::EeFsSpec,
                     a[0] as *const u8,
-                    a[1] as c_ulong,
-                    a[2] as *mut c_ulong,
+                    a[1] as u32,
+                    a[2] as *mut u32,
                 ) as i64
             }
         }
@@ -1402,7 +1406,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             0
         }
         O::MapTile | O::MapGetTile => {
-            gc::map::map_tile(gc::map::world_map(), a[0] as c_long as i64, a[1] as c_long as i64) as i64
+            gc::map::map_tile(gc::map::world_map(), a[0] as i32 as i64, a[1] as i32 as i64) as i64
         }
         O::OptionsPlayerColor => {
             let slot = gc::global_objects::opt_slot(rec::world_options_ptr(rec::g_world()), a[0] as u32)
@@ -1423,7 +1427,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
         O::GhostCreate => {
             let pl = rec::g_player(a[1] as usize) as *mut c_void;
             // SAFETY: pl is gWorld.mPlayers[a[1]]
-            unsafe { sys::ee_units_ghost_create(a[0] as c_long as i64, pl, f[2], 0) };
+            unsafe { sys::ee_units_ghost_create(a[0] as i32 as i64, pl, f[2], 0) };
             0
         }
         O::GhostLocationToTile => {
@@ -1437,8 +1441,8 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                     g.mUnitClass.cast(),
                     null_mut(),
                     &at as *const Ge3DPoint as u64,
-                    &mut g.mTileX as *mut c_long as i64,
-                    &mut g.mTileY as *mut c_long as i64,
+                    &mut g.mTileX as *mut i32 as i64,
+                    &mut g.mTileY as *mut i32 as i64,
                     null_mut(),
                 );
             }
@@ -1447,13 +1451,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
         O::PaintSetArea => {
             #[cfg(not(test))]
             {
-                crate::screens::ui14a_direct::sh_paint_area(
-                    p,
-                    a[0] as c_long,
-                    a[1] as c_long,
-                    a[2] as c_long,
-                    a[3] as c_long,
-                )
+                crate::screens::ui14a_direct::sh_paint_area(p, a[0] as i32, a[1] as i32, a[2] as i32, a[3] as i32)
             }
             #[cfg(test)]
             0
@@ -1461,9 +1459,9 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
         // SAFETY: p is a live EEPlayer*
         O::PlayerResourceCap => unsafe { (*rec::pl_saved(p)).mResourceCaps[a[0] as usize] as i64 },
         // SAFETY: p is a live EEPlayer*
-        O::PlayerEnemy => unsafe { (*rec::pl_saved(p)).mEnemies[a[0] as usize] as c_long as i64 },
-        O::GhostUnitType => rec::uc(rec::ghost(p).mUnitClass as usize).mUnitType as c_long as i64,
-        O::GhostTileSize => rec::uc(rec::ghost(p).mUnitClass as usize).mTileSize as c_long as i64,
+        O::PlayerEnemy => unsafe { (*rec::pl_saved(p)).mEnemies[a[0] as usize] as i32 as i64 },
+        O::GhostUnitType => rec::uc(rec::ghost(p).mUnitClass as usize).mUnitType as i32 as i64,
+        O::GhostTileSize => rec::uc(rec::ghost(p).mUnitClass as usize).mTileSize as i32 as i64,
         O::GhostSetFarmSlot => {
             // SAFETY: p is a live EEGhostUnit*
             unsafe {
@@ -1471,7 +1469,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                     EE_UNITS_GHOST_M_DO_SET_FARM_SLOT_TILE,
                     p as *mut c_void,
                     null_mut(),
-                    i64::from(a[0] as c_long),
+                    i64::from(a[0] as i32),
                     0,
                 );
             }
@@ -1508,14 +1506,14 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             let id = unsafe {
                 crate::sim_driver::sed_host::ee_screens_sefm_selected(
                     (*(p as *const SeEditorForm)).rust,
-                    a[0] as c_ulong as isize,
+                    a[0] as u32 as isize,
                 )
             };
             let unit = crate::rts::units::ee_rts_unit_resolve(id) as usize;
             if op == O::SelectedUnit {
                 unit as i64
             } else {
-                rec::rts(unit).mUnitID as c_ulong as i64
+                rec::rts(unit).mUnitID as u32 as i64
             }
         }
         O::FormSetLoadText => {
@@ -1552,7 +1550,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 return Some(0);
             };
             // SAFETY: list is a live UILBString's EeUiList; line is a live UWideString*
-            let line = ee_ui::listobj::ee_ui_list_line(&list, 0, a[0] as c_ulong as usize)
+            let line = ee_ui::listobj::ee_ui_list_line(&list, 0, a[0] as u32 as usize)
                 as *const ee_base::ustring::EeUWideStringObj;
             let bytes = unsafe { (*line).bytes() };
             i64::from(bytes == s.unwrap_or(&[]))
@@ -1583,29 +1581,28 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             let Some(list) = ee_ui::direct::list(p as *mut c_void) else {
                 return Some(0);
             };
-            ee_ui::listobj::ee_ui_list_lines(&list, 0) as c_ulong as i64
+            ee_ui::listobj::ee_ui_list_lines(&list, 0) as u32 as i64
         }
         O::TerrainTypeSelection | O::TerrainColorSelection => {
             let Some(list) = ee_ui::direct::list(p as *mut c_void) else {
                 return Some(0);
             };
             // SAFETY: live list and writable out c_ulong*
-            unsafe { ee_ui::listobj::ee_ui_list_current_selection(&list, a[0] as *mut c_ulong) as i64 }
+            unsafe { ee_ui::listobj::ee_ui_list_current_selection(&list, a[0] as *mut u32) as i64 }
         }
         O::TerrainTypeTexture | O::TerrainTypeColorSet => {
             #[repr(C)]
             struct TerrainLine {
                 _name: ee_base::ustring::EeUWideStringObj,
                 texture: usize,
-                color_set: c_long,
+                color_set: i32,
             }
             let Some(list) = ee_ui::direct::list(p as *mut c_void) else {
                 return Some(0);
             };
             // SAFETY: live EESEUITerrainTypeLB line (EESEUITTData)
-            let line = unsafe {
-                &*(ee_ui::listobj::ee_ui_list_line(&list, 0, a[0] as c_ulong as usize) as *const TerrainLine)
-            };
+            let line =
+                unsafe { &*(ee_ui::listobj::ee_ui_list_line(&list, 0, a[0] as u32 as usize) as *const TerrainLine) };
             if op == O::TerrainTypeTexture {
                 line.texture as i64
             } else {
@@ -1621,7 +1618,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 ee_ui::listobj::ee_ui_list_virtual(
                     &list,
                     ee_ui::listobj::EeUiListSlot::ChangeSelectionIndex,
-                    a[0] as c_ulong as isize,
+                    a[0] as u32 as isize,
                     1,
                     0,
                     null_mut(),
@@ -1640,8 +1637,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 return Some(0);
             };
             // SAFETY: live EESEUITerrainColorLB line (std::vector<GEColor>)
-            let v =
-                unsafe { &*(ee_ui::listobj::ee_ui_list_line(&list, 0, a[0] as c_ulong as usize) as *const ColorVec) };
+            let v = unsafe { &*(ee_ui::listobj::ee_ui_list_line(&list, 0, a[0] as u32 as usize) as *const ColorVec) };
             if op == O::TerrainColorSetSize {
                 // SAFETY: first..last is a valid contiguous slice of GEColor
                 unsafe { v.last.offset_from(v.first) as i64 }
@@ -1676,7 +1672,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 let t = &*(p as *const LoadThread);
                 ee_base::ts::ee_ts_thread_post(
                     t.thread,
-                    crate::screens::editor_ids::EE_SCREENS_SE_LOAD_THREAD_MESSAGE_QUEUE_DONE as c_ulong,
+                    crate::screens::editor_ids::EE_SCREENS_SE_LOAD_THREAD_MESSAGE_QUEUE_DONE as u32,
                     null_mut(),
                     null_mut(),
                     true,
@@ -1818,7 +1814,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             unsafe {
                 (*crate::screens::actions::ga_fields(p)).mMessage = gc::msg_objs::ee_gamecpp_msg_select_units(
                     &rect as *const _ as *const c_void,
-                    a[0] as c_long,
+                    a[0] as i32,
                     a[1] as u8,
                 );
             }
@@ -1852,7 +1848,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             }
         }
         O::TerrainColorType => {
-            let t = ee_data::db_tables::terrains().at(a[0] as c_long as c_ulong as usize)
+            let t = ee_data::db_tables::terrains().at(a[0] as i32 as u32 as usize)
                 as *const ee_data::tables::EeDataTerrainFields;
             // SAFETY: valid terrain index
             unsafe { (*t).mColorType as i64 }
@@ -1864,7 +1860,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             // SAFETY: fresh spec + static startup paths
             unsafe { ee_fs_spec_init(&mut spec, ee_ustring_startup_path(false), ee_ustring_startup_path(true)) };
             spec.kind = EE_FS_KIND_MEMORY;
-            let state = ee_base::fs::ffi::ee_fs_mem_new(a[0] as c_ulong as usize, a[1] != 0, a[2] as c_ulong as usize);
+            let state = ee_base::fs::ffi::ee_fs_mem_new(a[0] as u32 as usize, a[1] != 0, a[2] as u32 as usize);
             let temporary_file_name = EeUStringObj { rec: ee_ustring_new() };
             Box::into_raw(Box::new(EeFsMemFileObj { spec, temporary_file_name, state, owns_state: true })) as usize
                 as i64
@@ -1886,10 +1882,8 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
         O::MemLength => {
             // SAFETY: p is a live EeFsMemFileObj* (prefix EeFsSpec), a[0] is writable c_ulong*
             unsafe {
-                ee_base::fs::cppfile::ee_fs_file_get_length(
-                    p as *const ee_base::fs::spec::EeFsSpec,
-                    a[0] as *mut c_ulong,
-                ) as i64
+                ee_base::fs::cppfile::ee_fs_file_get_length(p as *const ee_base::fs::spec::EeFsSpec, a[0] as *mut u32)
+                    as i64
             }
         }
         O::ChunkNew => {
@@ -1961,7 +1955,7 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) ->
                 return Some(Vec::new());
             };
             // SAFETY: list is a live UILBString's EeUiList; line is a live UWideString*
-            let line = ee_ui::listobj::ee_ui_list_line(&list, 0, a as c_ulong as usize)
+            let line = ee_ui::listobj::ee_ui_list_line(&list, 0, a as u32 as usize)
                 as *const ee_base::ustring::EeUWideStringObj;
             unsafe { (*line).bytes().to_vec() }
         }
@@ -1970,14 +1964,14 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) ->
             struct TerrainLine {
                 name: ee_base::ustring::EeUWideStringObj,
                 _texture: usize,
-                _color_set: c_long,
+                _color_set: i32,
             }
             let Some(list) = ee_ui::direct::list(p as *mut c_void) else {
                 return Some(Vec::new());
             };
             // SAFETY: list is a live EESEUITerrainTypeLB's EeUiList
             let line =
-                unsafe { &*(ee_ui::listobj::ee_ui_list_line(&list, 0, a as c_ulong as usize) as *const TerrainLine) };
+                unsafe { &*(ee_ui::listobj::ee_ui_list_line(&list, 0, a as u32 as usize) as *const TerrainLine) };
             line.name.bytes().to_vec()
         }
         O::SaveTextName => {
@@ -1986,8 +1980,7 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) ->
             buf.push(0);
             // SAFETY: buf is NUL-terminated
             unsafe {
-                let res =
-                    gc::persist_text::ee_gamecpp_save_text_name(buf.as_ptr().cast(), bytes.len() as c_ulong, a != 0);
+                let res = gc::persist_text::ee_gamecpp_save_text_name(buf.as_ptr().cast(), bytes.len() as u32, a != 0);
                 if res.is_null() {
                     Vec::new()
                 } else {
@@ -2006,7 +1999,7 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) ->
                 full.extend_from_slice(ext);
                 let len = full.len();
                 full.push(0);
-                let res = gc::persist_text::ee_gamecpp_save_text_name(full.as_ptr().cast(), len as c_ulong, true);
+                let res = gc::persist_text::ee_gamecpp_save_text_name(full.as_ptr().cast(), len as u32, true);
                 if res.is_null() {
                     Vec::new()
                 } else {
@@ -2023,7 +2016,7 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) ->
         O::SmMediaSection => {
             let media = ee_sim::scenario::entry::manager_media(p as *mut c_void);
             // SAFETY: media is &SM->mMediaStrings
-            let ws = unsafe { ee_sim::scenario::elements::ee_scenario_media_section(media.cast(), a as c_ulong) }
+            let ws = unsafe { ee_sim::scenario::elements::ee_scenario_media_section(media.cast(), a as u32) }
                 as *const ee_base::ustring::EeUWideStringObj;
             // SAFETY: ws points to a live UWideString
             unsafe { (*ws).bytes().to_vec() }
@@ -2048,13 +2041,9 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) ->
             }
         }
         O::EditText => {
-            let ptr = ee_ui::direct::edit_call(
-                p as *mut c_void,
-                ee_ui::editobj::EeUiEditCall::Line,
-                a as c_ulong as isize,
-                0,
-            )
-            .unwrap_or(0) as *const std::ffi::c_char;
+            let ptr =
+                ee_ui::direct::edit_call(p as *mut c_void, ee_ui::editobj::EeUiEditCall::Line, a as u32 as isize, 0)
+                    .unwrap_or(0) as *const std::ffi::c_char;
             if ptr.is_null() {
                 Vec::new()
             } else {
@@ -2067,7 +2056,7 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) ->
             let ptr = ee_ui::direct::label_call_f(
                 p as *mut c_void,
                 ee_ui::labelobj::EeUiLabelCall::Line,
-                a as c_ulong as isize,
+                a as u32 as isize,
                 0,
                 &mut f,
             )

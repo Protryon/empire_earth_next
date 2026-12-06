@@ -8,8 +8,6 @@
 //! RUST_PLAN 2.1: the sorts are the C++'s `std::sort` over `unsigned short`s and `long`s (a total order: any sort
 //! gives the same list), `binary_search`/`lower_bound` over the sorted lists, `std::find` from the front.
 
-use std::ffi::c_long;
-
 use crate::astar::hull::EeHullPoint;
 
 /// The id lists, by `EeAStarContinentList`'s numbers.
@@ -36,7 +34,7 @@ pub enum EeAStarContinentList {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarContinentLists {
     shore: Vec<EeHullPoint>,
-    choke_points: Vec<c_long>,
+    choke_points: Vec<i32>,
     ids: [Vec<u16>; EE_ASTAR_CONTINENT_LISTS],
     /// `mNeighbors`: the adjacent continents (the `EEAIContinent*`s, the chain machine's graph edges)
     neighbors: Vec<u64>,
@@ -78,7 +76,7 @@ impl EeAStarContinentLists {
     }
 
     /// The choke point indices.
-    pub fn choke_points(&self) -> &[c_long] {
+    pub fn choke_points(&self) -> &[i32] {
         &self.choke_points
     }
 
@@ -98,7 +96,7 @@ impl EeAStarContinentLists {
     }
 
     /// `AddChokePoint(index)`: `push_back`, then `std::sort`.
-    pub fn add_choke_point(&mut self, index: c_long) {
+    pub fn add_choke_point(&mut self, index: i32) {
         Self::push_sorted(&mut self.choke_points, index);
     }
 
@@ -131,7 +129,7 @@ impl EeAStarContinentLists {
     }
 
     /// A saved game's lists, as they were.
-    pub fn set(&mut self, shore: &[EeHullPoint], choke_points: &[c_long], ids: [&[u16]; EE_ASTAR_CONTINENT_LISTS]) {
+    pub fn set(&mut self, shore: &[EeHullPoint], choke_points: &[i32], ids: [&[u16]; EE_ASTAR_CONTINENT_LISTS]) {
         self.shore = shore.to_vec();
         self.choke_points = choke_points.to_vec();
         for (list, values) in self.ids.iter_mut().zip(ids) {
@@ -242,7 +240,7 @@ mod tests {
         let lists: [Vec<u16>; 7] = [vec![1], vec![2, 3], vec![], vec![4], vec![], vec![5, 6], vec![7]];
         let refs: [&[u16]; 7] = std::array::from_fn(|i| lists[i].as_slice());
         let shore = [EeHullPoint::new(9, 9)];
-        r.lists_mut().set(&shore, &[8 as c_long], refs);
+        r.lists_mut().set(&shore, &[8 as i32], refs);
         assert_eq!(r.lists().unwrap().shore(), &shore);
         assert_eq!(r.lists().unwrap().choke_points(), &[8]);
         for (i, list) in

@@ -11,7 +11,7 @@
 //! searches open theirs through `capture_open` / `capture_close`; only the outermost records.
 
 use std::cell::RefCell;
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 
 use crate::app::capture_record::Record;
 use crate::astar::path_splice::EePathPoint;
@@ -154,7 +154,7 @@ fn write_unit(rec: &mut Record, host: &mut dyn PathHost, id: u32) {
     let Some(u) = (unsafe { UnitView::of(&t, unit) }) else { return };
     let c = u.complex();
     rec.u32(u32::from(crate::world_field!(c, mIsPathDone)));
-    let requests: c_long = crate::world_field!(c, mNumPathRequests);
+    let requests: i32 = crate::world_field!(c, mNumPathRequests);
     rec.i32(requests as i32);
     rec.u32(u.bounded_path_tiles().len() as u32);
     let mut g = EePathIo::default();
@@ -243,7 +243,7 @@ fn close(m: &PathManager, host: &mut dyn PathHost) {
 /// `EECPASGFlags`' layout.
 #[repr(C)]
 struct Flags {
-    player: c_long,
+    player: i32,
     flags: [bool; 17],
 }
 

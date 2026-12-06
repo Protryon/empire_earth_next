@@ -6,7 +6,7 @@
 #![cfg(not(test))]
 #![allow(clippy::unnecessary_cast)]
 
-use core::ffi::{c_char, c_ulong, c_void};
+use core::ffi::{c_char, c_void};
 use core::mem::offset_of;
 use core::ptr::{self, addr_of_mut};
 
@@ -335,11 +335,11 @@ fn rect_floats(r: UiRect) -> [f32; 4] {
 unsafe fn init_rust_control<T>(
     ctl: *mut c_void,
     head: &mut RustControlHead,
-    id: c_ulong,
+    id: u32,
     rect: UiRect,
     form: *mut c_void,
-    index: c_ulong,
-    border: c_ulong,
+    index: u32,
+    border: u32,
     rc_kind: u32,
     kind_record: *mut c_void,
 ) {
@@ -350,7 +350,7 @@ unsafe fn init_rust_control<T>(
         ee_ui_control_construct(
             &mut *addr_of_mut!(head.fields),
             ctl,
-            UIControlType::kControlTypeCustom as c_ulong,
+            UIControlType::kControlTypeCustom as u32,
             id,
             rf.as_ptr(),
             form,
@@ -367,15 +367,15 @@ unsafe fn init_rust_control<T>(
 #[allow(clippy::too_many_arguments)]
 unsafe fn init_upgrade_in_place<T>(
     base: *mut RustUpgradeHead,
-    id: c_ulong,
+    id: u32,
     x: f32,
     y: f32,
-    width: c_ulong,
-    height: c_ulong,
+    width: u32,
+    height: u32,
     form: *mut c_void,
-    index: c_ulong,
+    index: u32,
     scenario_editor: bool,
-    border: c_ulong,
+    border: u32,
     upk_kind: u32,
 ) {
     let rect = UiRect::new(x, y, x + (width as f32 - 1.0), y + (height as f32 - 1.0));
@@ -387,7 +387,7 @@ unsafe fn init_upgrade_in_place<T>(
         ee_ui_control_construct(
             &mut *addr_of_mut!((*base).head.fields),
             ctl,
-            UIControlType::kControlTypeButton as c_ulong,
+            UIControlType::kControlTypeButton as u32,
             id,
             rf.as_ptr(),
             form,
@@ -450,10 +450,10 @@ pub(crate) fn map_background_new(
             bg,
             bg.cast(),
             Some(ee_ui_background_host),
-            id as c_ulong,
+            id as u32,
             &layout,
             form as *mut c_void,
-            priority as c_ulong,
+            priority as u32,
             true,
             bg.cast(),
         );
@@ -466,12 +466,12 @@ pub(crate) fn map_background_new(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn make_generic_background(
-    id: c_ulong,
+    id: u32,
     file_cstr: *const c_char,
     desc: &EeUiTextureDescription,
     layout: &Layout,
     form: *mut c_void,
-    priority: c_ulong,
+    priority: u32,
     color: [f32; 3],
     visible: bool,
     opacity: f32,
@@ -501,7 +501,7 @@ pub(crate) fn um_new_generic_background(manager: usize, table: usize, form: usiz
     // SAFETY: `table` is a live `RustBgTable` (`UIBackgroundTable`), `manager` is a live `UIManager`
     unsafe {
         let t = &*(table as *const RustBgTable);
-        let depth = direct::manager_call(manager as Cpp, EeUiManagerCall::TextureBitDepth, 0, 0, 0) as c_ulong;
+        let depth = direct::manager_call(manager as Cpp, EeUiManagerCall::TextureBitDepth, 0, 0, 0) as u32;
         let desc = EeUiTextureDescription {
             mSurfaceVolatility: 1,
             mFrameFormat: 0,
@@ -536,7 +536,7 @@ pub(crate) fn dlg_new_background(dialog: usize) -> usize {
     // SAFETY: `dialog` is a live `UIForm`, scratch layout and floats are live
     unsafe {
         let mgr = direct::form_call(dialog as Cpp, EeUiFormCall::Manager, 0, 0) as Cpp;
-        let depth = direct::manager_call(mgr, EeUiManagerCall::TextureBitDepth, 0, 0, 0) as c_ulong;
+        let depth = direct::manager_call(mgr, EeUiManagerCall::TextureBitDepth, 0, 0, 0) as u32;
         let desc = EeUiTextureDescription {
             mSurfaceVolatility: 1,
             mFrameFormat: 0,
@@ -581,10 +581,10 @@ pub(crate) fn ct_new_ping(table: usize, form: usize) -> usize {
         init_rust_control::<RustPing>(
             ctl.cast(),
             &mut *addr_of_mut!((*ctl).head),
-            d.fields.id as c_ulong,
+            d.fields.id as u32,
             rect,
             form as *mut c_void,
-            d.fields.form_index as c_ulong,
+            d.fields.form_index as u32,
             0,
             EE_SCREENS_RC_PING,
             addr_of_mut!((*ctl).fields).cast(),
@@ -602,10 +602,10 @@ pub(crate) fn make_portrait(form: usize, rect: UiRect, id: u32, index: u32, show
         init_rust_control::<RustPortrait>(
             ctl.cast(),
             &mut *addr_of_mut!((*ctl).head),
-            id as c_ulong,
+            id as u32,
             rect,
             form as *mut c_void,
-            index as c_ulong,
+            index as u32,
             0,
             EE_SCREENS_RC_PORTRAIT,
             ptr::null_mut(),
@@ -632,10 +632,10 @@ pub(crate) fn make_command_units(form: usize, id: u32, index: u32, listener: usi
         init_rust_control::<RustCommandUnits>(
             ctl.cast(),
             &mut *addr_of_mut!((*ctl).head),
-            id as c_ulong,
+            id as u32,
             rect,
             form as *mut c_void,
-            index as c_ulong,
+            index as u32,
             0,
             EE_SCREENS_RC_COMMAND_UNITS,
             addr_of_mut!((*ctl).fields).cast(),
@@ -681,11 +681,11 @@ pub(crate) fn make_mini_map(rect: UiRect, form: usize, index: u32, id: u32, bord
         init_rust_control::<RustMiniMap>(
             ctl as *mut c_void,
             &mut *addr_of_mut!((*ctl).head),
-            id as c_ulong,
+            id as u32,
             rect,
             form as *mut c_void,
-            index as c_ulong,
-            border as c_ulong,
+            index as u32,
+            border as u32,
             EE_SCREENS_RC_MINI_MAP,
             ptr::null_mut(),
         );
@@ -713,10 +713,10 @@ pub(crate) fn make_select_units(form: usize, id: u32, index: u32, click: usize, 
         init_rust_control::<RustSelectUnits>(
             ctl as *mut c_void,
             &mut *addr_of_mut!((*ctl).head),
-            id as c_ulong,
+            id as u32,
             rect,
             form as *mut c_void,
-            index as c_ulong,
+            index as u32,
             0,
             rc_kind,
             addr_of_mut!((*ctl).fields) as *mut c_void,
@@ -769,11 +769,11 @@ pub(crate) fn ct_new_status_button(manager: usize, table: usize) -> usize {
         ee_ui_control_construct(
             &mut *addr_of_mut!((*ctl).head.fields),
             ctl as *mut c_void,
-            UIControlType::kControlTypeButton as c_ulong,
-            d.fields.id as c_ulong,
+            UIControlType::kControlTypeButton as u32,
+            d.fields.id as u32,
             rf.as_ptr(),
             form,
-            d.fields.form_index as c_ulong,
+            d.fields.form_index as u32,
             0,
             1,
         );
@@ -812,15 +812,15 @@ pub(crate) fn make_attribute(
         let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustAttribute>()));
         init_upgrade_in_place::<RustAttribute>(
             addr_of_mut!((*ctl).base),
-            id as c_ulong,
+            id as u32,
             rect.left,
             rect.top,
-            rect.width() as c_ulong,
-            rect.height() as c_ulong,
+            rect.width() as u32,
+            rect.height() as u32,
             form as *mut c_void,
-            index as c_ulong,
+            index as u32,
             scenario_editor,
-            border as c_ulong,
+            border as u32,
             EE_SCREENS_UPK_ATTRIBUTE,
         );
         ee_screens_att_construct(ctl as usize, font, text_color.as_ptr() as usize);
@@ -859,15 +859,15 @@ pub(crate) fn make_status_bar(
         let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustStatusBar>()));
         init_upgrade_in_place::<RustStatusBar>(
             addr_of_mut!((*ctl).base),
-            id as c_ulong,
+            id as u32,
             rect.left,
             rect.top,
-            rect.width() as c_ulong,
-            rect.height() as c_ulong,
+            rect.width() as u32,
+            rect.height() as u32,
             form as *mut c_void,
-            index as c_ulong,
+            index as u32,
             scenario_editor,
-            c_ulong::from(scenario_editor),
+            u32::from(scenario_editor),
             EE_SCREENS_UPK_STATUS_BAR,
         );
         (*ctl).status_bar.mEnabled = enabled;
@@ -1067,13 +1067,13 @@ pub(crate) unsafe fn make_shell(
                 let vec = CppWideVec::from_raw(lines, line_count as usize);
                 (*ctl).rust = ee_ui_combo_construct(
                     ctl.cast(),
-                    m.style as c_ulong,
+                    m.style as u32,
                     (&vec as *const CppWideVec).cast(),
                     font,
                     &rect,
-                    m.list_height as c_ulong,
+                    m.list_height as u32,
                     form,
-                    m.max_chars as c_ulong,
+                    m.max_chars as u32,
                     m.border,
                 );
                 finish_shell(addr_of_mut!((*ctl).head), addr_of_mut!((*ctl).shell), base, kind, args);
@@ -1118,7 +1118,7 @@ pub(crate) unsafe fn make_shell(
                     ctl.cast(),
                     Some(ee_ui_edit_host),
                     font,
-                    m.max_chars as c_ulong,
+                    m.max_chars as u32,
                     ee_ui_edit_flags(m.flag_a, m.flag_b, m.flag_c),
                     m.border,
                 ));
@@ -1144,7 +1144,7 @@ pub(crate) unsafe fn make_shell(
                     0,
                 );
                 (*ctl).head.fields.mControlKind = EeUiControlKind::Slider;
-                (*ctl).rust = Some(ee_ui_slider_new(ctl.cast(), Some(ee_ui_slider_host), m.style as c_ulong));
+                (*ctl).rust = Some(ee_ui_slider_new(ctl.cast(), Some(ee_ui_slider_host), m.style as u32));
                 finish_shell(addr_of_mut!((*ctl).head), addr_of_mut!((*ctl).shell), base, kind, args);
                 ctl.cast()
             }
@@ -1204,8 +1204,7 @@ pub(crate) fn make_file_combo(
 ) -> usize {
     crate::screens::obj_direct::ref_reference(path);
     let rect = UiRect::new(x, y, x + (width as f32 - 1.0), y + 19.0);
-    let mut m =
-        EeUiTableMake::of(EeUiTableKind::ComboBox, id as c_ulong, form as *mut c_void, index as c_ulong, 2, rect);
+    let mut m = EeUiTableMake::of(EeUiTableKind::ComboBox, id as u32, form as *mut c_void, index as u32, 2, rect);
     m.style = 1;
     m.font = font as isize;
     m.list_height = 400;
@@ -1217,8 +1216,7 @@ pub(crate) fn make_file_combo(
 /// `new EEUIShellButton(kind, {}, index, NULL, NULL, NULL, GERectangle(0,0,50,20), dialog, index, 1)`.
 pub(crate) fn dlg_new_button(dialog: usize, kind: u32, index: u32) -> usize {
     let rect = UiRect::new(0.0, 0.0, 49.0, 19.0);
-    let m =
-        EeUiTableMake::of(EeUiTableKind::Button, index as c_ulong, dialog as *mut c_void, index as c_ulong, 1, rect);
+    let m = EeUiTableMake::of(EeUiTableKind::Button, index as u32, dialog as *mut c_void, index as u32, 1, rect);
     // SAFETY: live dialog form
     unsafe { make_shell(&m, SH_BUTTON, kind, &[], ptr::null(), 0) as usize }
 }
@@ -1229,9 +1227,9 @@ pub(crate) fn ct_new_error_log(table: usize, form: usize) -> usize {
     let d = table_data(table);
     let mut m = EeUiTableMake::of(
         EeUiTableKind::ListBox,
-        d.fields.id as c_ulong,
+        d.fields.id as u32,
         form as *mut c_void,
-        d.fields.form_index as c_ulong,
+        d.fields.form_index as u32,
         0,
         scratch_um_rect(),
     );
@@ -1246,9 +1244,9 @@ pub(crate) fn ct_new_saved_group(table: usize, form: usize) -> usize {
     let d = table_data(table);
     let m = EeUiTableMake::of(
         EeUiTableKind::Button,
-        d.fields.id as c_ulong,
+        d.fields.id as u32,
         form as *mut c_void,
-        d.fields.form_index as c_ulong,
+        d.fields.form_index as u32,
         0,
         scratch_um_rect(),
     );
@@ -1262,9 +1260,9 @@ pub(crate) fn sf_icon_bar_new(table: usize, form: usize) -> usize {
     let d = table_data(table);
     let m = EeUiTableMake::of(
         EeUiTableKind::Button,
-        d.fields.id as c_ulong,
+        d.fields.id as u32,
         form as *mut c_void,
-        d.fields.form_index as c_ulong,
+        d.fields.form_index as u32,
         0,
         scratch_um_rect(),
     );
@@ -1278,10 +1276,10 @@ pub(crate) fn sf_chat_line_new(table: usize, form: usize, opacity_bits: i64) -> 
     let d = table_data(table);
     let m = EeUiTableMake::of(
         EeUiTableKind::Button,
-        d.fields.id as c_ulong,
+        d.fields.id as u32,
         form as *mut c_void,
-        d.fields.form_index as c_ulong,
-        d.fields.border_thickness as c_ulong,
+        d.fields.form_index as u32,
+        d.fields.border_thickness as u32,
         scratch_um_rect(),
     );
     // SAFETY: live form
@@ -1354,7 +1352,7 @@ pub(crate) fn mg_hot_key_event_new(button: usize, pressed: bool) -> usize {
 pub(crate) fn sba_font_bitmap_new(font: usize, form: usize) {
     let mgr = direct::form_call(form as Cpp, EeUiFormCall::Manager, 0, 0) as Cpp;
     let rast = direct::manager_call(mgr, EeUiManagerCall::Rasterizer, 0, 0, 0) as *mut c_void;
-    let screen = direct::manager_call(mgr, EeUiManagerCall::Screen, 0, 0, 0) as c_ulong;
+    let screen = direct::manager_call(mgr, EeUiManagerCall::Screen, 0, 0, 0) as u32;
     // SAFETY: live rasterizer and font; release the initial reference immediately as C++ did
     let fb = unsafe { ee_render::ge::cppobj::made::font_bitmap_make(rast, font as *mut c_void, screen) };
     crate::screens::obj_direct::ref_release(fb as usize);
@@ -1367,7 +1365,7 @@ pub(crate) fn uim_delete_wstring(text: usize) {
 
 pub(crate) fn uh_post_screen_shot(size: i32, plain: bool) {
     let cap = Box::into_raw(Box::new(crate::gamecpp::render_to::ScreenCapture {
-        width: size as core::ffi::c_long,
+        width: size as i32,
         surface: ptr::null_mut(),
         done: ptr::null_mut(),
         post_game: false,
@@ -1448,9 +1446,9 @@ pub(crate) unsafe fn make_shell_form(
     manager: *mut c_void,
     kind: u32,
     args: &[i64],
-    controls: c_ulong,
-    groups: c_ulong,
-    id: c_ulong,
+    controls: u32,
+    groups: u32,
+    id: u32,
     gdi: bool,
 ) -> *mut c_void {
     let form =
@@ -1522,7 +1520,7 @@ pub(crate) fn um_new_editor(manager: usize) {
             1000,
             0xf,
             manager as *mut c_void,
-            u32::MAX as c_ulong,
+            u32::MAX as u32,
             true,
         );
         (*form).rust = Some(rust.clone());
@@ -1545,13 +1543,13 @@ pub(crate) fn um_delete_editor(manager: usize) {
 ///
 /// # Safety
 /// `rast` is the live `GERasterizer*`.
-pub(crate) unsafe fn ui_manager_new(rast: *mut c_void, surfaces: c_ulong, screen: c_ulong) -> *mut c_void {
+pub(crate) unsafe fn ui_manager_new(rast: *mut c_void, surfaces: u32, screen: u32) -> *mut c_void {
     // SAFETY: zeroed fields are initialized by `ee_screens_ui_manager_new`
     let mgr = Box::into_raw(Box::new(unsafe { RustUiManager { fields: core::mem::zeroed(), rust: None } }));
     // SAFETY: globals (`gSoundManager`, `gTexturePixelDepth`, `gResource`) and `rast` are live
     unsafe {
         let sound = *ptr::addr_of!(crate::gamecpp::globals::gSoundManager);
-        let depth = *(crate::gamecpp::global_objects::gTexturePixelDepth.0 as *const c_ulong);
+        let depth = *(crate::gamecpp::global_objects::gTexturePixelDepth.0 as *const u32);
         let res = *ptr::addr_of!(crate::gamecpp::globals::gResource);
         let rust = ee_ui_manager_new(mgr.cast(), Some(ee_ui_manager_host), rast, sound, surfaces, depth, res, screen);
         (*mgr).rust = Some(rust.clone());
@@ -1592,14 +1590,14 @@ pub(crate) fn ct_new_cb_list_box(table: usize, form: usize) -> usize {
     unsafe {
         init_lbstring_in_place::<RustLBString>(
             lb,
-            d.fields.id as c_ulong,
+            d.fields.id as u32,
             strings.cast(),
             d.font,
             true,
             rect,
             form as *mut c_void,
-            d.fields.form_index as c_ulong,
-            d.fields.border_thickness as c_ulong,
+            d.fields.form_index as u32,
+            d.fields.border_thickness as u32,
             EeUiListKind::CivBuilder,
         );
         crate::screens::hud_bodies_ffi::ee_screens_cbb_construct(table, lb as usize, d.fields.start_checked);
@@ -1791,10 +1789,10 @@ fn ct_new_won_box(kind: u32, table: usize, form: usize) -> usize {
     unsafe {
         let d = table_data(table);
         let r = scratch_um_rect();
-        let w = (r.right - r.left) as c_ulong as f32;
-        let h = (r.bottom - r.top) as c_ulong as f32;
+        let w = (r.right - r.left) as u32 as f32;
+        let h = (r.bottom - r.top) as u32 as f32;
         let rect = UiRect::new(r.left, r.top, r.left + (w - 1.0), r.top + (h - 1.0));
-        let line_height = ee_ge_font_value(counted(d.font as usize), EeGeFontValue::Height) as c_ulong;
+        let line_height = ee_ge_font_value(counted(d.font as usize), EeGeFontValue::Height) as u32;
         let (ops, line_size, list_kind, ctor): (*const EeUiLineOps, usize, EeUiListKind, EeWonFrontCall) = match kind {
             0 => (
                 &WON_ROOMS_OPS,
@@ -1816,7 +1814,7 @@ fn ct_new_won_box(kind: u32, table: usize, form: usize) -> usize {
             ),
         };
         let ctl = ee_ui_make_list_box_raw(
-            d.fields.id as c_ulong,
+            d.fields.id as u32,
             ops,
             ptr::null(),
             0,
@@ -1825,8 +1823,8 @@ fn ct_new_won_box(kind: u32, table: usize, form: usize) -> usize {
             false,
             rect,
             form as *mut c_void,
-            d.fields.form_index as c_ulong,
-            d.fields.border_thickness as c_ulong,
+            d.fields.form_index as u32,
+            d.fields.border_thickness as u32,
             list_kind,
         );
         ee_won_front_call(ctor, ctl, d.font as isize);

@@ -9,8 +9,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::os::raw::c_long;
-
 use ee_base::math::um::lrintf;
 
 // ---- the statements (`op`; `a` an object, `b`, `c` values)
@@ -238,9 +236,9 @@ pub fn copy_from<H: EumHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
     let s = &mut S { h, unit };
     let other = s.qa(EE_UNITS_EUM_AS_UNIT, other) as u64;
     s.qa(EE_UNITS_EUM_COPY_RESOURCE_TYPE, other);
-    let other_max = s.qa(EE_UNITS_EUM_UPGRADE_MAX_HIT_POINTS, other) as c_long;
-    let max = s.qa(EE_UNITS_EUM_UPGRADE_MAX_HIT_POINTS, unit) as c_long;
-    let hit_points = s.qa(EE_UNITS_EUM_HIT_POINTS_OF, other) as c_long;
+    let other_max = s.qa(EE_UNITS_EUM_UPGRADE_MAX_HIT_POINTS, other) as i32;
+    let max = s.qa(EE_UNITS_EUM_UPGRADE_MAX_HIT_POINTS, unit) as i32;
+    let hit_points = s.qa(EE_UNITS_EUM_HIT_POINTS_OF, other) as i32;
     let fraction = hit_points as f32 / other_max as f32;
     let value = lrintf(max as f32 * fraction);
     s.qabc(EE_UNITS_EUM_SET_HIT_POINTS_FIELD, 0, i64::from(value), 0);
@@ -320,8 +318,8 @@ pub fn regrow_forest<H: EumHost + ?Sized>(h: &mut H, unit: u64, by: u64) {
         count = s.qabc(EE_UNITS_EUM_RANDOM, 0, 1, 2);
     }
     s.qabc(EE_UNITS_EUM_REGROW, forest, radius, count);
-    let time = s.q(EE_UNITS_EUM_GAME_TIME) as c_long;
-    let next = time.wrapping_add(s.qabc(EE_UNITS_EUM_RANDOM, 0, 125_000, 275_000) as c_long);
+    let time = s.q(EE_UNITS_EUM_GAME_TIME) as i32;
+    let next = time.wrapping_add(s.qabc(EE_UNITS_EUM_RANDOM, 0, 125_000, 275_000) as i32);
     s.qabc(EE_UNITS_EUM_SET_NEXT_RENEWAL, forest, i64::from(next), 0);
 }
 

@@ -14,7 +14,6 @@ use crate::units::uc_produce::*;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::floor;
-use std::os::raw::c_long;
 
 // ---- the statements (from 1600)
 /// unit `a`'s `mTileX`
@@ -95,13 +94,13 @@ pub trait UcgRust {
 
 /// The tiles of a footprint (`size` from tile `x`, `y`), its own tile first: `op` on each that exists
 fn each_footprint_tile<H: UcHost + ?Sized>(s: &mut S<'_, H>, unit: u64, op: i32) {
-    let size = s.s(EE_UNITS_UC_TILE_SIZE) as c_long;
-    let x = s.a(EE_UNITS_UCG_TILE_X_OF, unit) as c_long;
-    let y = s.a(EE_UNITS_UCG_TILE_Y_OF, unit) as c_long;
+    let size = s.s(EE_UNITS_UC_TILE_SIZE) as i32;
+    let x = s.a(EE_UNITS_UCG_TILE_X_OF, unit) as i32;
+    let y = s.a(EE_UNITS_UCG_TILE_Y_OF, unit) as i32;
     footprint(s, unit, op, size, x, y);
 }
 
-fn footprint<H: UcHost + ?Sized>(s: &mut S<'_, H>, unit: u64, op: i32, size: c_long, x: c_long, y: c_long) {
+fn footprint<H: UcHost + ?Sized>(s: &mut S<'_, H>, unit: u64, op: i32, size: i32, x: i32, y: i32) {
     let (end_x, end_y) = (x.wrapping_add(size), y.wrapping_add(size));
     let tile = s.abc(EE_UNITS_UC_GET_TILE, 0, i64::from(x), i64::from(y)) as u64;
     if tile != 0 {
@@ -131,9 +130,9 @@ pub fn ambient_tiles<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, add: 
 /// for deletion.
 pub fn resource_add<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit: 0 };
-    let size = s.s(EE_UNITS_UC_TILE_SIZE) as c_long;
-    let x = s.a(EE_UNITS_UCG_TILE_X_OF, unit) as c_long;
-    let y = s.a(EE_UNITS_UCG_TILE_Y_OF, unit) as c_long;
+    let size = s.s(EE_UNITS_UC_TILE_SIZE) as i32;
+    let x = s.a(EE_UNITS_UCG_TILE_X_OF, unit) as i32;
+    let y = s.a(EE_UNITS_UCG_TILE_Y_OF, unit) as i32;
     if s.a(EE_UNITS_UCG_QUEUED_FOR_DELETE, unit) != 0 {
         return;
     }
@@ -171,8 +170,8 @@ pub fn call_paratroop_plane<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64,
     let mut s = S { h: &mut *h, class, unit };
     let plane_class = s.b(EE_UNITS_UC_CLASS_AT, UNIT_TYPE_PARATROOPER_PLANE) as u64;
     let mut t = GeTransformation::IDENTITY;
-    let x = s.a(EE_UNITS_UCG_TILE_X_OF, unit) as c_long;
-    let mut y = s.a(EE_UNITS_UCG_TILE_Y_OF, unit) as c_long;
+    let x = s.a(EE_UNITS_UCG_TILE_X_OF, unit) as i32;
+    let mut y = s.a(EE_UNITS_UCG_TILE_Y_OF, unit) as i32;
     while s.abc(EE_UNITS_UCG_MAP_TILE, 0, i64::from(x), i64::from(y)) != 0 {
         y = y.wrapping_add(1);
     }
@@ -187,8 +186,7 @@ pub fn call_paratroop_plane<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64,
     let mut target = [0.0f32; 3];
     let goal = s.s(EE_UNITS_UC_GOAL_STATE_SELF) as u64;
     s.point(EE_UNITS_UC_GOAL_LOCATION, goal, 0, 0, &mut target);
-    let unload =
-        s.abc(EE_UNITS_UCG_NEW_UNLOAD_TRANSPORT, plane, target[0] as c_long as i64, target[1] as c_long as i64);
+    let unload = s.abc(EE_UNITS_UCG_NEW_UNLOAD_TRANSPORT, plane, target[0] as i32 as i64, target[1] as i32 as i64);
     s.ab(EE_UNITS_UC_QUEUE_GOAL_ON, plane, unload);
     s.ab(EE_UNITS_UCG_SET_FLIGHT_TIME_OF, plane, 1_000_000);
     let start = [t.m[0][3], t.m[1][3], t.m[2][3]];
@@ -222,8 +220,8 @@ pub fn naval_arrived<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, value
     let mut position = [0.0f32; 3];
     s.point(EE_UNITS_UCG_NEXT_WAYPOINT, 0, 0, 0, &mut position);
     position[2] = 0.0;
-    if s.s(EE_UNITS_UC_PRODUCER_TILE_X) as c_long == floor(position[0]) as c_long
-        && s.s(EE_UNITS_UC_PRODUCER_TILE_Y) as c_long == floor(position[1]) as c_long
+    if s.s(EE_UNITS_UC_PRODUCER_TILE_X) as i32 == floor(position[0]) as i32
+        && s.s(EE_UNITS_UC_PRODUCER_TILE_Y) as i32 == floor(position[1]) as i32
         && (count > 1
             || s.float(EE_UNITS_UCG_COLLISION_RADIUS, 0, 0) >= 2.0
             || (s.b(EE_UNITS_UC_QUEUE_LEN, 0) as u32 > 1 && {

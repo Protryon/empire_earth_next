@@ -7,7 +7,6 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use std::ffi::c_void;
-use std::os::raw::c_long;
 
 use super::*;
 use crate::astar::cm::EeAStarCmTable;
@@ -89,7 +88,7 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
             if area == 0 {
                 return Some(0);
             }
-            let p = crate::astar::hull::EeHullPoint { x: b as c_long, y: c as c_long };
+            let p = crate::astar::hull::EeHullPoint { x: b as i32, y: c as i32 };
             let q = crate::astar::area_ops::closest_hull_point(crate::astar::cm_io::area(area as u64), p);
             *out64 = q.x as i64;
             *out64.add(1) = q.y as i64;
@@ -98,10 +97,10 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
         EE_AI_NEXT_HOST_SIM_HASH => {
             // the units' count and checksum sum, the tick, the shared seed, the inputs
             let null = std::ptr::null_mut();
-            let (mut units, mut count): (std::ffi::c_ulong, std::ffi::c_ulong) = (0, 0);
+            let (mut units, mut count): (u32, u32) = (0, 0);
             let mut u = cpp(EE_AI_NEXT_HOST_SIM_FIRST_UNIT, me, 0, 0, 0, null);
             while u != 0 {
-                units = units.wrapping_add(cpp(EE_AI_NEXT_HOST_SIM_CHECKSUM, me, u, 0, 0, null) as std::ffi::c_ulong);
+                units = units.wrapping_add(cpp(EE_AI_NEXT_HOST_SIM_CHECKSUM, me, u, 0, 0, null) as u32);
                 count = count.wrapping_add(1);
                 u = cpp(EE_AI_NEXT_HOST_SIM_NEXT_UNIT, me, u, 0, 0, null);
             }
@@ -120,7 +119,7 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
         }
         EE_AI_NEXT_HOST_CLASS_NAME => {
             // SAFETY: the byte ops' record is a `Vec<u8>`
-            (*(out as *mut Vec<u8>)).extend_from_slice(&crate::ai::names_db::class_name(i64::from(a as c_long)));
+            (*(out as *mut Vec<u8>)).extend_from_slice(&crate::ai::names_db::class_name(i64::from(a as i32)));
             0
         }
         EE_AI_NEXT_HOST_FORESTS => cm_table(EeAStarCmTable::Forests).len() as i64,
@@ -143,14 +142,14 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
                 if *out64.add(2) != 0 {
                     let q = crate::astar::area_ops::closest_hull_point(
                         crate::astar::cm_io::area(h),
-                        crate::astar::hull::EeHullPoint { x: b as c_long, y: c as c_long },
+                        crate::astar::hull::EeHullPoint { x: b as i32, y: c as i32 },
                     );
                     (q.x as i64, q.y as i64)
                 } else {
                     let q = ee_base::sparse::ee_sparse_closest_point(
                         crate::astar::cm_io::area_tiles(h),
-                        b as c_long as i32,
-                        c as c_long as i32,
+                        b as i32 as i32,
+                        c as i32 as i32,
                     );
                     (q.x as i64, q.y as i64)
                 }
@@ -278,7 +277,7 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
             0
         }
         EE_AI_NEXT_HOST_DANGER_ADD => {
-            let z = EeCpDangerZone { x: a as c_long, y: b as c_long, time: c as _ };
+            let z = EeCpDangerZone { x: a as i32, y: b as i32, time: c as _ };
             // SAFETY: the player's record
             unsafe { ctx_of(me as u64) }.record().lists_mut().zones.push(z);
             0

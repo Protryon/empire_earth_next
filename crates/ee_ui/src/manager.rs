@@ -13,7 +13,7 @@
 //! form, `AddToVisibleForms` with a form not on the stack) it read before the vector's start; here those steps are
 //! skipped.
 
-use core::ffi::{c_long, c_ulong, c_void};
+use core::ffi::c_void;
 
 use crate::rect::UiRect;
 
@@ -51,7 +51,7 @@ pub trait StackHost {
     /// `form->GetRectangle()`.
     fn rect(&self, form: Form) -> UiRect;
     /// `form->GetFormID()`.
-    fn form_id(&self, form: Form) -> c_ulong;
+    fn form_id(&self, form: Form) -> u32;
     /// The virtual `Open()`.
     fn open(&mut self, form: Form);
     /// The virtual `Close()`.
@@ -341,7 +341,7 @@ pub fn redraw_all(h: &mut impl StackHost) {
 
 /// `RelayoutAllForms`: every stacked form laid out to the window (one pixel short on the right and bottom), then
 /// the clip rectangles rebuilt.
-pub fn relayout_all_forms(h: &mut impl StackHost, window_width: c_ulong, window_height: c_ulong) {
+pub fn relayout_all_forms(h: &mut impl StackHost, window_width: u32, window_height: u32) {
     let rect = UiRect::new(0.0, 0.0, window_width as f32 - 1.0, window_height as f32 - 1.0);
     let mut i = 0;
     while i < h.stack_len() {
@@ -353,12 +353,12 @@ pub fn relayout_all_forms(h: &mut impl StackHost, window_width: c_ulong, window_
 }
 
 /// `GetFormByID`: the first form with the id.
-pub fn form_by_id(h: &impl StackHost, id: c_ulong) -> Option<Form> {
+pub fn form_by_id(h: &impl StackHost, id: u32) -> Option<Form> {
     (0..h.forms_len()).map(|i| h.forms(i)).find(|&f| h.form_id(f) == id)
 }
 
 /// `GetMouseWheelScrollAmount`: -1 rolled forward, 1 rolled back, 0 still.
-pub fn wheel_scroll_amount(value: c_long) -> c_long {
+pub fn wheel_scroll_amount(value: i32) -> i32 {
     match value {
         0 => 0,
         v if v > 0 => -1,

@@ -6,7 +6,6 @@
 use crate::units::sight::{sight, EeUnitsSightUnit, SightHost};
 use crate::units::tile_sight_host::{ee_units_tile_sight_circle, ee_units_tile_sight_player, ee_units_tile_sight_tile};
 use crate::world::view::{PlayerView, UnitView, WorldRead, WorldView};
-use std::os::raw::c_long;
 
 /// unit `a`'s `GetTechTreeNode() != NULL ? GetTechTreeNode()->mData->mKind : -1`
 pub const EE_UNITS_SIGHT_U_NODE_KIND: i32 = 4008;
@@ -77,8 +76,8 @@ impl SightHost for Game {
         let class = view.class().expect("ee_units::sight: the unit's class");
         let stats: f32 = view.stats().map_or(0.0, |s| crate::world_field!(s.fields(), mLineOfSight));
         let player = view.player();
-        let hit_points: c_long = crate::world_field!(view.fields(), mHitPoints);
-        let wonder_bonus: c_long = crate::world_field!(class.fields(), mWonderBonus);
+        let hit_points: i32 = crate::world_field!(view.fields(), mHitPoints);
+        let wonder_bonus: i32 = crate::world_field!(class.fields(), mWonderBonus);
         EeUnitsSightUnit {
             line_of_sight: stats + view.sight(),
             player: player.map_or(0, |p| p.handle()),

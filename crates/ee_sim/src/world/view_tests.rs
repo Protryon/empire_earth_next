@@ -1,7 +1,6 @@
 //! The layout and views over fake objects: Rust structs laid out like the C++ classes, their offsets the layout's.
 
 use std::mem::offset_of;
-use std::os::raw::{c_long, c_ulong};
 
 use super::check::{digest, EeWorldViewDigest};
 use super::layout::{self, with_test_layout, EeWorldLayout};
@@ -76,7 +75,7 @@ fn fake<T>(v: usize) -> *mut T {
 #[derive(Default)]
 pub(crate) struct FakeTile {
     pub(crate) vptr: usize,
-    pub(crate) terrain: c_long,
+    pub(crate) terrain: i32,
     pub(crate) units: usize,
     pub(crate) visibility: usize,
     pub(crate) height: f32,
@@ -125,7 +124,7 @@ pub(crate) fn fake_layout() -> EeWorldLayout {
         complex_herd: offset_of!(FakeUnit, herd) as u64,
         complex_previous_part: offset_of!(FakeUnit, previous_part) as u64,
         complex_next_part: offset_of!(FakeUnit, next_part) as u64,
-        build_entry_stride: 2 * std::mem::size_of::<c_long>() as u64,
+        build_entry_stride: 2 * std::mem::size_of::<i32>() as u64,
         build_entry_technology: 0,
         action_type: 0,
         rts_world_fields: offset_of!(FakeWorld, rts) as u64,
@@ -212,7 +211,7 @@ pub(crate) fn fixture() -> Fixture {
     *f.tile_array = [tile_addrs[0], 0, tile_addrs[1], tile_addrs[2]];
     f.map.tiles = f.tile_array.as_ptr() as usize;
     for (i, t) in f.tiles.iter_mut().enumerate() {
-        t.terrain = i as c_long + 1;
+        t.terrain = i as i32 + 1;
         t.height = 0.5 * i as f32;
         t.ai = -3 + i as i8;
         t.visibility = f.visibility.as_ptr() as usize + 8 * i;
@@ -253,7 +252,7 @@ pub(crate) fn fixture() -> Fixture {
     f.cargo.rts.mUnitID = 0x0100_0003;
     f.cargo.complex_unit = addr(&*f.cargo);
     f.cargo_list[0] = addr(&*f.cargo);
-    let queue: &'static [c_long; 4] = Box::leak(Box::new([40, 1, 41, 0]));
+    let queue: &'static [i32; 4] = Box::leak(Box::new([40, 1, 41, 0]));
     let qb = queue.as_ptr() as usize;
     f.soldier.complex.mBuildQueue =
         crate::world::unit_fields::EeUnitsProductionArray { mData: qb as *mut _, mCount: 2, mCapacity: 0 };
@@ -370,7 +369,7 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
     assert_eq!(s.player().map(|p| p.id()), Some(1));
     assert_eq!(s.tile().map(|t| t.terrain_type()), Some(3));
     // a record member through the macro
-    let flags: c_ulong = crate::world_field!(s.complex(), mFacing);
+    let flags: u32 = crate::world_field!(s.complex(), mFacing);
     assert_eq!(flags, 3);
     // an EEUnit: no class, its plain members
     // SAFETY: as above

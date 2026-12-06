@@ -7,7 +7,7 @@
 //! a pointer to this object; copies clone it. `golden_checksum.txt` is the original classes' trace
 //! (`tests/error/es_checksum_golden.cpp`), replayed by `golden_checksum.rs`.
 
-use std::ffi::{c_char, c_ulong, c_void, CStr};
+use std::ffi::{c_char, c_void, CStr};
 
 use crate::ustring::{ee_uwstring_checksum, EeUWideString};
 
@@ -129,7 +129,7 @@ pub unsafe fn ee_error_checksum_free(c: *mut EeErrorChecksum) {
 ///
 /// # Safety
 /// `c` is a live set; `description` a NUL-terminated string.
-pub unsafe fn ee_error_checksum_add(c: *mut EeErrorChecksum, description: *const c_char, value: c_ulong) {
+pub unsafe fn ee_error_checksum_add(c: *mut EeErrorChecksum, description: *const c_char, value: u32) {
     #[allow(clippy::unnecessary_cast)] // `unsigned long` is 64-bit on LP64 systems: the entry keeps 32 bits
     (*c).add(CStr::from_ptr(description).to_bytes(), value as u32);
 }

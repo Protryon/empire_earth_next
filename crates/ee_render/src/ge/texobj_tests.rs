@@ -147,7 +147,7 @@ impl Replay {
                 b"pack" => {
                     let (_, dir, after) = split_named(line);
                     let dir = if dir == b"(null)" { Vec::new() } else { dir };
-                    let (s, m) = (num(after[0]) as c_long, num(after[1]) as c_long);
+                    let (s, m) = (num(after[0]) as i32, num(after[1]) as i32);
                     with_pack(|k| k.set(&dir, s, m));
                 }
                 _ => {}
@@ -300,9 +300,9 @@ impl Replay {
                     self.fail("expected the load's result");
                 }
                 let v: Vec<u64> = t[3].split(|&c| c == b',').map(unum).collect();
-                d.pixel_format = v[0] as c_ulong;
-                d.surface_volatility = v[1] as c_ulong;
-                d.pixel_depth = v[2] as c_ulong;
+                d.pixel_format = v[0] as u32;
+                d.surface_volatility = v[1] as u32;
+                d.pixel_depth = v[2] as u32;
                 d.is_3d_renderable = v[3] != 0;
                 d.is_transparency_enabled = v[4] != 0;
                 d.no_alpha = v[5] != 0;
@@ -325,7 +325,7 @@ impl Replay {
                 match a {
                     a if a == F::FromPack as isize => self.t(obj).pack = b != 0,
                     a if a == F::PackMipLevels as isize => self.t(obj).pack_mips = b as i64,
-                    a if a == F::NumMipLevelsToDrop as isize => self.t(obj).drop = b as c_ulong as u64,
+                    a if a == F::NumMipLevelsToDrop as isize => self.t(obj).drop = b as u32 as u64,
                     a if a == F::IsManaged as isize => self.t(obj).managed = b != 0,
                     a if a == F::Promoted as isize => {
                         self.expect(&cat(&[b"TexSetPromoted ", &o, if b != 0 { b" 1" } else { b" 0" }]))
@@ -335,16 +335,12 @@ impl Replay {
                 0
             }
             O::TexSetLogicalShift => {
-                self.expect(&cat(&[b"TexSetLogicalShift ", &o, b" ", (a as c_ulong).to_string().as_bytes()]));
+                self.expect(&cat(&[b"TexSetLogicalShift ", &o, b" ", (a as u32).to_string().as_bytes()]));
                 0
             }
             O::TexStage => self.t(obj).stage[a as usize - 1] as isize,
             O::TexSetStage => {
-                let v = if a == EeGeTexStage::MipMapBias as isize {
-                    (b as u32).to_string()
-                } else {
-                    (b as c_ulong).to_string()
-                };
+                let v = (b as u32).to_string();
                 self.expect(&cat(&[b"TexSetStage ", &o, b" ", a.to_string().as_bytes(), b" ", v.as_bytes(), b" -1"]));
                 0
             }
@@ -366,9 +362,9 @@ impl Replay {
                 let s = self.world.surf[&surface];
                 // SAFETY: the description the Rust object passes
                 let d = unsafe { &mut *(a as *mut EeGeSurfaceDescription) };
-                d.pixel_format = s[0] as c_ulong;
-                d.pixel_depth = s[1] as c_ulong;
-                d.surface_volatility = s[2] as c_ulong;
+                d.pixel_format = s[0] as u32;
+                d.pixel_depth = s[1] as u32;
+                d.surface_volatility = s[2] as u32;
                 d.is_3d_renderable = s[3] != 0;
                 d.is_transparency_enabled = s[4] != 0;
                 0
@@ -385,10 +381,10 @@ impl Replay {
 
     fn description(t: &[&[u8]]) -> EeGeTextureDescription {
         EeGeTextureDescription {
-            surface_volatility: unum(t[0]) as c_ulong,
-            frame_format: unum(t[1]) as c_ulong,
-            pixel_depth: unum(t[2]) as c_ulong,
-            num_mip_levels_to_drop: num(t[3]) as c_long,
+            surface_volatility: unum(t[0]) as u32,
+            frame_format: unum(t[1]) as u32,
+            pixel_depth: unum(t[2]) as u32,
+            num_mip_levels_to_drop: num(t[3]) as i32,
             is_3d_renderable: t[4] == b"1",
             is_transparency_enabled: t[5] == b"1",
             has_alpha: t[6] == b"1",
@@ -434,7 +430,7 @@ impl Replay {
                     Vec::new()
                 }
                 b"update_mip" => {
-                    EeGeTextureManager::update_mip_filter(p, unum(t[2]) as c_ulong);
+                    EeGeTextureManager::update_mip_filter(p, unum(t[2]) as u32);
                     Vec::new()
                 }
                 b"dump" => {
@@ -446,7 +442,7 @@ impl Replay {
                 b"count" => ee_ge_texman_count(p).to_string().into_bytes(),
                 b"screen" => tok(ee_ge_texman_screen(p) as usize),
                 b"path" => tok(ee_ge_texman_path(p) as usize),
-                b"at" => tok(ee_ge_texman_at(p, unum(t[2]) as c_ulong) as usize),
+                b"at" => tok(ee_ge_texman_at(p, unum(t[2]) as u32) as usize),
                 b"set_screen" => {
                     ee_ge_texman_set_screen(p, id(t[2]) as *mut c_void);
                     Vec::new()
@@ -649,7 +645,7 @@ fn a_cpp_managers_texture_operations_are_the_forwarders_calls() {
         assert_eq!(d(EeGeManOp::TexStage, EeGeTexStage::MipFilterMode as isize, 0), Some(MIP_FILTER_POINT));
         d(EeGeManOp::TexSetStage, EeGeTexStage::ColorMode as isize, STAGE_OP_MODULATE);
         assert_eq!(d(EeGeManOp::TexStage, EeGeTexStage::ColorMode as isize, 0), Some(STAGE_OP_MODULATE));
-        assert_eq!((*tex::ee_ge_tex_stage(t)).color_mode, STAGE_OP_MODULATE as c_ulong);
+        assert_eq!((*tex::ee_ge_tex_stage(t)).color_mode, STAGE_OP_MODULATE as u32);
         d(EeGeManOp::TexSetStage, EeGeTexStage::MipMapBias as isize, 1.5f32.to_bits() as isize);
         assert_eq!((*tex::ee_ge_tex_stage(t)).mip_map_bias, 1.5);
         assert_eq!(d(EeGeManOp::TexStage, EeGeTexStage::MipMapBias as isize, 0), Some(1.5f32.to_bits() as isize));

@@ -927,14 +927,14 @@ pub fn ee_won_lobby_bind_udp_port() {
 /// `LobbySetNetworkAdapter(address)`.
 pub fn ee_won_lobby_set_network_adapter(address: i32) {
     let mut changed = false;
-    if ee_won_net::ipobj::ee_won_ipaddr_local_host() != address as std::ffi::c_long {
+    if ee_won_net::ipobj::ee_won_ipaddr_local_host() != address as i32 {
         changed = true;
-        if !ee_won_net::ipobj::ee_won_ipaddr_set_local_host(address as std::ffi::c_long, true) {
+        if !ee_won_net::ipobj::ee_won_ipaddr_set_local_host(address as i32, true) {
             return;
         }
     }
     let saved = persistobj::lobby_call_num(EeWonPersistCall::NetworkAdapter, 0, 0) as i32;
-    if ee_won_net::ipobj::ee_won_ipaddr_local_host() != saved as std::ffi::c_long {
+    if ee_won_net::ipobj::ee_won_ipaddr_local_host() != saved as i32 {
         persistobj::lobby_call_num(EeWonPersistCall::SaveNetworkAdapter, 0, 0);
     }
     if changed {
@@ -1251,7 +1251,7 @@ pub fn ee_won_lobby_staging_bytes(data: *const c_void, len: usize, client: *mut 
     if st == 0 {
         return;
     }
-    let mut rb = ee_won_net::buffer::EeWonReadBuffer::new(data.cast(), len as std::ffi::c_ulong);
+    let mut rb = ee_won_net::buffer::EeWonReadBuffer::new(data.cast(), len as u32);
     let r = logicshell::ee_won_logicshell_made_rust(st as *const c_void);
     ee_won_staging_call(
         r as *mut EeWonStaging,

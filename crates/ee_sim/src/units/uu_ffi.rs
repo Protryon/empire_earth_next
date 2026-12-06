@@ -34,7 +34,7 @@ fn foot_of(unit: u64) -> (i64, i64, i64) {
     with_unit(unit, |u| {
         let (x, y) = u.tile_xy();
         let size = u.class().map_or(0, |c| {
-            let s: std::os::raw::c_long = crate::world_field!(c.fields(), mTileSize);
+            let s: i32 = crate::world_field!(c.fields(), mTileSize);
             s as i64
         });
         (x, y, size)
@@ -149,12 +149,12 @@ pub fn slot_tile(x: i32, y: i32, direction: i32) -> [i32; 2] {
 
 /// `EEOrientWallPiece(transformation, corner, raised)`: the piece's frame set; a turning piece faces its yaw
 /// (`SetOrientationYPR(yaw, 0, 0)`; the raised corners are unused, as in the original).
-pub fn orient_wall_piece(t: &mut GeTransformation, corner: i32) -> std::ffi::c_long {
+pub fn orient_wall_piece(t: &mut GeTransformation, corner: i32) -> i32 {
     let piece = uu_tiles::wall_piece(corner);
     if piece.turns != 0 {
         t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, piece.yaw, 0.0, 0.0);
     }
-    piece.frame_set as std::ffi::c_long
+    piece.frame_set as i32
 }
 
 /// `EEIsCornerBlocked` (23).
@@ -361,12 +361,12 @@ pub fn find_free_farm(unit: u64, free_only: bool, ring: &mut i32) -> u64 {
 ///
 /// # Safety
 /// `tiles` a live tile vector; `out` holds as many `long`s.
-pub unsafe fn ee_units_uu_pick_wall_pieces(map: u64, tiles: *const c_void, out: *mut std::ffi::c_long) {
+pub unsafe fn ee_units_uu_pick_wall_pieces(map: u64, tiles: *const c_void, out: *mut i32) {
     // SAFETY: the caller's contract
     unsafe {
         let pieces = uu::pick_wall_pieces(&mut Game, map, &tiles_of(tiles));
         for (k, p) in pieces.iter().enumerate() {
-            *out.add(k) = *p as std::ffi::c_long;
+            *out.add(k) = *p as i32;
         }
     }
 }
@@ -1081,7 +1081,7 @@ pub fn ee_units_uu_targetable(attacker: u64, class: u64, can_target: u8) -> u8 {
     if attacker != 0 {
         with_unit(attacker, |a| {
             let ac = a.class().expect("an attacker has a class");
-            let ammo: std::os::raw::c_long = crate::world_field!(ac.fields(), mAmmoType);
+            let ammo: i32 = crate::world_field!(ac.fields(), mAmmoType);
             i.ammo_type = ammo as i32;
             i.land_building = i32::from(land_building(ac.category()));
             i.computer = i32::from(a.player().is_some_and(|p| p.has_computer_player()));

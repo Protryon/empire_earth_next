@@ -32,7 +32,7 @@ mod wide;
 pub use fileio::*;
 pub use handle::*;
 pub use record::*;
-use std::ffi::{c_char, c_ulong};
+use std::ffi::c_char;
 pub use wide::*;
 
 /// `strncmp(a, b, n) == 0` over strings whose bytes past their slices read as the terminator.
@@ -166,7 +166,7 @@ unsafe fn record_text<'a>(s: *const EeUString) -> &'a [u8] {
 
 /// # Safety
 /// `p` points at `n` readable bytes (or `n` is 0).
-unsafe fn counted<'a>(p: *const c_char, n: c_ulong) -> &'a [u8] {
+unsafe fn counted<'a>(p: *const c_char, n: u32) -> &'a [u8] {
     if n == 0 || p.is_null() {
         &[]
     } else {
@@ -182,13 +182,13 @@ unsafe fn counted<'a>(p: *const c_char, n: c_ulong) -> &'a [u8] {
 pub unsafe fn ee_ustring_find(
     s: *const EeUString,
     needle: *const c_char,
-    needle_length: c_ulong,
-    start: c_ulong,
+    needle_length: u32,
+    start: u32,
     backwards: bool,
-) -> c_ulong {
+) -> u32 {
     let (text, needle) = (record_text(s), counted(needle, needle_length));
     let start = start as u32;
-    c_ulong::from(if backwards { find_backwards(text, needle, start) } else { find(text, needle, start) })
+    u32::from(if backwards { find_backwards(text, needle, start) } else { find(text, needle, start) })
 }
 
 #[cfg(test)]

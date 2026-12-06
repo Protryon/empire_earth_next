@@ -6,7 +6,6 @@
 //! the C++ vector allowed). With `terminate`, the process ends through the C runtime's `exit(0)` (forced, running
 //! the `atexit` handlers) or `abort()`, as the original: not Rust's `process::exit`/`abort`.
 
-use std::ffi::c_long;
 #[cfg(not(test))]
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(not(test))]
@@ -74,7 +73,7 @@ pub fn os_type(version: u32) -> u32 {
 }
 
 /// `URegisterShutdown`: always 0 (`kErrorOK`).
-pub fn ee_util_register_shutdown(function: EeUtilShutdownFn) -> c_long {
+pub fn ee_util_register_shutdown(function: EeUtilShutdownFn) -> i32 {
     with_list(|list| list.push(ShutdownEntry::Extern(function)));
     0
 }

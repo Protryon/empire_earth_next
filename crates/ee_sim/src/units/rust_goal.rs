@@ -526,7 +526,7 @@ const UNIT_TYPE_NAVY_YARD: u64 = 0x41;
 /// `EEUnitClass::IsDropSite()`
 pub(crate) fn class_drop_site(c: &crate::world::view::ClassView) -> bool {
     let t = c.unit_type();
-    let resource: std::os::raw::c_long = crate::world_field!(c.fields(), mResourceType);
+    let resource: i32 = crate::world_field!(c.fields(), mResourceType);
     t == UNIT_TYPE_MECH_ZEUS_PROTOTYPE
         || c.land_building()
             && t != UNIT_TYPE_FARM
@@ -1463,9 +1463,7 @@ impl BuildHost for OpHost<'_> {
     }
     fn halt(&mut self, unit: u64, action: i64) {
         // `SetCurrentPhysicsAction((long)action)`, `SetVelocity(0.0f)`, `mAngularVelocity = GEOrientation()`
-        read_unit(unit, |u| {
-            crate::units::update_views::halt(u, Some(action as std::os::raw::c_long as std::os::raw::c_ulong))
-        });
+        read_unit(unit, |u| crate::units::update_views::halt(u, Some(action as i32 as u32)));
     }
     fn site_taken(&mut self, target: u64, player: u64, target_type: i32) -> bool {
         crate::units::world::site_taken(self, target, player, target_type)
@@ -1978,14 +1976,14 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
         // SAFETY: the goal's caller holds the world; a live class
         let t = unsafe { crate::world::WorldRead::begin() };
         let c = unsafe { crate::world::ClassView::of(&t, class) }.expect("a resource's class");
-        let animal: std::ffi::c_long = crate::world_field!(c.fields(), mAnimalID);
+        let animal: i32 = crate::world_field!(c.fields(), mAnimalID);
         (c.tree(), animal as i32)
     }
     fn mining_limit(&mut self, player: u64) -> i32 {
         // SAFETY: as above; a live player
         let t = unsafe { crate::world::WorldRead::begin() };
         let p = unsafe { crate::world::PlayerView::of(&t, player) }.expect("a player");
-        let limit: std::ffi::c_long = crate::world_field!(p.fields(), mMiningLimit);
+        let limit: i32 = crate::world_field!(p.fields(), mMiningLimit);
         limit as i32
     }
     fn users_of(&mut self, resource: u64) -> u32 {

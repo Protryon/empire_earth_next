@@ -8,7 +8,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::cell::Cell;
-use std::os::raw::{c_long, c_ulong, c_void};
+use std::os::raw::c_void;
 
 use crate::units::uc_body::game::ee_units_uc_host;
 use crate::units::uc_view::{complex_mut, Ctx};
@@ -18,7 +18,7 @@ use crate::world_field;
 
 thread_local! {
     /// GetGroundHeight's closest tile's x and y (not read)
-    static TILE: Cell<[c_long; 2]> = const { Cell::new([0; 2]) };
+    static TILE: Cell<[i32; 2]> = const { Cell::new([0; 2]) };
 }
 
 fn host(x: &Ctx<'_>, op: i32, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
@@ -64,17 +64,17 @@ pub(crate) fn air_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -
             0
         }
         EE_UNITS_UCA_SET_STATS_FLIGHT_TIME => {
-            let time: c_long = world_field!(u()?.stats()?.fields(), mFlightTime);
+            let time: i32 = world_field!(u()?.stats()?.fields(), mFlightTime);
             let p = rec(x)?;
             // SAFETY: the unit's member
             unsafe { (*p).mFlightTime = time };
             0
         }
         EE_UNITS_UCA_SET_AMMUNITION => {
-            let ammunition: c_long = world_field!(x.cls()?.fields(), mAmmunition);
+            let ammunition: i32 = world_field!(x.cls()?.fields(), mAmmunition);
             let p = rec(x)?;
             // SAFETY: the unit's member
-            unsafe { (*p).mAmmunition = ammunition as c_ulong };
+            unsafe { (*p).mAmmunition = ammunition as u32 };
             0
         }
         EE_UNITS_UCA_RANGE => set_f(f, u()?.stats()?.range()),
@@ -83,7 +83,7 @@ pub(crate) fn air_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -
         EE_UNITS_UCA_SET_FLIGHT_TIME_OF => {
             let o = x.o()?;
             // SAFETY: the unit a's member
-            unsafe { (*complex_mut(&o)).mFlightTime = b as c_long };
+            unsafe { (*complex_mut(&o)).mFlightTime = b as i32 };
             0
         }
         EE_UNITS_UCA_TILE_HEIGHT => set_f(f, u()?.tile()?.height()),

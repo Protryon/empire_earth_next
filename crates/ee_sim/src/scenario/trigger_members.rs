@@ -8,7 +8,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 
 use crate::scenario::fields::EeScenarioTriggerFields;
 use crate::scenario::host::{EeScenarioHost, Host};
@@ -136,7 +135,7 @@ pub fn delete_entry(x: &mut TrX, t: i64, k: i64, i: i64) {
     let b = list(k);
     x(b + EE_SCENARIO_TR_DELETE_AT, t, i, 0);
     x(b + EE_SCENARIO_TR_ERASE, t, i, 0);
-    if i as c_ulong as u64 == x(b + EE_SCENARIO_TR_COUNT, t, 0, 0) as u64 {
+    if i as u32 as u64 == x(b + EE_SCENARIO_TR_COUNT, t, 0, 0) as u64 {
         x(b + EE_SCENARIO_TR_SET_OPERATOR, t, i - 1, OPERATOR_END);
     }
 }
@@ -153,7 +152,7 @@ pub fn set_operator(x: &mut TrX, t: i64, k: i64, i: i64, op: i64) {
     let b = list(k);
     // (the index an unsigned long, the size a size_t minus one)
     let last = (x(b + EE_SCENARIO_TR_COUNT, t, 0, 0) as u64).wrapping_sub(1);
-    if i as c_ulong as u64 == last && op as c_long != 0 {
+    if i as u32 as u64 == last && op as i32 != 0 {
         x(b + EE_SCENARIO_TR_PUSH_NEW, t, 0, 0);
     }
     x(b + EE_SCENARIO_TR_SET_OPERATOR, t, i, op);
@@ -179,7 +178,7 @@ pub fn copy_entries(x: &mut TrX, t: i64, k: i64, from: i64) {
 /// `GetCondition` / `GetEffect`: the wrapper, or null past the end.
 pub fn get_entry(x: &mut TrX, t: i64, k: i64, i: i64) -> i64 {
     let b = list(k);
-    if (i as c_ulong as u64) < x(b + EE_SCENARIO_TR_COUNT, t, 0, 0) as u64 {
+    if (i as u32 as u64) < x(b + EE_SCENARIO_TR_COUNT, t, 0, 0) as u64 {
         x(b + EE_SCENARIO_TR_AT, t, i, 0)
     } else {
         0
@@ -271,11 +270,11 @@ fn entry_field(op: u32, v: i64, at: &mut dyn FnMut(u32) -> i64) -> Option<i64> {
                     c.mIsNot as i64
                 }
                 EE_SCENARIO_TR_SET_SECOND => {
-                    c.mValue = v as c_ulong;
+                    c.mValue = v as u32;
                     c.mValue as i64
                 }
                 EE_SCENARIO_TR_SET_OPERATOR => {
-                    c.mOperator = v as c_long;
+                    c.mOperator = v as i32;
                     c.mOperator as i64
                 }
                 EE_SCENARIO_TR_FIRST => c.mIsNot as i64,
@@ -286,15 +285,15 @@ fn entry_field(op: u32, v: i64, at: &mut dyn FnMut(u32) -> i64) -> Option<i64> {
             let e = &mut *(w as *mut E);
             match member {
                 EE_SCENARIO_TR_SET_FIRST => {
-                    e.mDelay = v as c_ulong;
+                    e.mDelay = v as u32;
                     e.mDelay as i64
                 }
                 EE_SCENARIO_TR_SET_SECOND => {
-                    e.mEffectIndex = v as c_ulong;
+                    e.mEffectIndex = v as u32;
                     e.mEffectIndex as i64
                 }
                 EE_SCENARIO_TR_SET_OPERATOR => {
-                    e.mOperator = v as c_long;
+                    e.mOperator = v as i32;
                     e.mOperator as i64
                 }
                 EE_SCENARIO_TR_FIRST => e.mDelay as i64,
@@ -386,7 +385,7 @@ pub fn game(op: u32, t: i64, i: i64, v: i64) -> i64 {
                 // SAFETY: the live trigger record and the manager's queue
                 unsafe {
                     let cinematic = (*(t as usize as *const EESMTrigger)).mFields.mIsInCinematic;
-                    crate::scenario::ffi::ee_scenario_timed_add(queue, i as c_long, v as c_ulong, cinematic);
+                    crate::scenario::ffi::ee_scenario_timed_add(queue, i as i32, v as u32, cinematic);
                 }
                 0
             }

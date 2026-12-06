@@ -7,7 +7,6 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use std::ffi::{c_char, c_void, CStr};
-use std::os::raw::c_long;
 
 use super::more;
 use super::*;
@@ -80,7 +79,7 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
             let t = WorldRead::begin();
             let has_map = WorldView::global(&t).is_some_and(|w| w.map().is_some());
             let (w, h) = match crate::astar::world_view::cm() {
-                Some(r) if has_map => (r.width as c_long, r.height as c_long),
+                Some(r) if has_map => (r.width as i32, r.height as i32),
                 _ => (0, 0),
             };
             pack(w, h)
@@ -89,8 +88,8 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
             names_db::class_by_name(CStr::from_ptr(a as usize as *const c_char).to_bytes())
         }
         EE_AI_UNITS_HOST_TECH_BY_NAME => names_db::tech_by_name(CStr::from_ptr(a as usize as *const c_char).to_bytes()),
-        EE_AI_UNITS_HOST_CLASS_NAME => name_into(out, &names_db::class_name(i64::from(a as c_long))),
-        more::EE_AI_UNITS_HOST_TECH_NAME => name_into(out, &names_db::tech_name(i64::from(a as c_long))),
+        EE_AI_UNITS_HOST_CLASS_NAME => name_into(out, &names_db::class_name(i64::from(a as i32))),
+        more::EE_AI_UNITS_HOST_TECH_NAME => name_into(out, &names_db::tech_name(i64::from(a as i32))),
         // the gather safety (ee_ai next_game.rs)
         #[cfg(not(test))]
         EE_AI_UNITS_HOST_ASSIGNED => i64::from(crate::ai::next_game::next_assigned(me, a as u64)),
@@ -100,14 +99,14 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
         more::EE_AI_UNITS_HOST_SITE_BLOCKED => i64::from(crate::ai::next_game::next_site_blocked(me, a as u64).0),
         #[cfg(not(test))]
         more::EE_AI_UNITS_HOST_BUILD_UNSAFE => {
-            i64::from(crate::ai::next_game::next_build_unsafe(me, a as c_long, b as c_long))
+            i64::from(crate::ai::next_game::next_build_unsafe(me, a as i32, b as i32))
         }
         #[cfg(not(test))]
         more::EE_AI_UNITS_HOST_SITE_THREAT => {
-            i64::from(crate::ai::next_game::next_site_threat(me, a as c_long, b as c_long, false).0)
+            i64::from(crate::ai::next_game::next_site_threat(me, a as i32, b as i32, false).0)
         }
         more::EE_AI_UNITS_HOST_IMPROVE_COST => {
-            i64::from(improve_cost(me, a as c_long, b as c_long, &mut *(out as *mut more::EeAiUnitsImproveCost)))
+            i64::from(improve_cost(me, a as i32, b as i32, &mut *(out as *mut more::EeAiUnitsImproveCost)))
         }
         EE_AI_UNITS_HOST_ATTACH => {
             // `mIsDetachedFromAI` cleared when set
@@ -151,12 +150,12 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
         }
         EE_AI_UNITS_HOST_BLOCK_TAKES => {
             // a building of type `a` and size `*out` with its margin at (b, c)
-            let size = *(out as *const c_long) as i32;
+            let size = *(out as *const i32) as i32;
             let me64 = me as usize as u64;
-            let x = (b as c_long as i32).wrapping_sub(1);
-            let y = (c as c_long as i32).wrapping_sub(1);
+            let x = (b as i32 as i32).wrapping_sub(1);
+            let y = (c as i32 as i32).wrapping_sub(1);
             let span = size.wrapping_add(2);
-            i64::from(crate::units::uu_ffi::ee_units_uu_block_takes(me64, a as c_long as i32, x, y, span, span, 0) != 0)
+            i64::from(crate::units::uu_ffi::ee_units_uu_block_takes(me64, a as i32 as i32, x, y, span, span, 0) != 0)
         }
         EE_AI_UNITS_HOST_NODE_AFFORD => {
             let node = cpp(EE_AI_UNITS_HOST_NODE_OF, me, a, 0, 0, null);
@@ -169,7 +168,7 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
         more::EE_AI_UNITS_HOST_GARRISON_FILL => {
             // `AddGarrison(mGarrisonCount + b, mGarrisonPopulation)`
             let Some(f) = complex_mut(a as u64) else { return Some(0) };
-            let count = ((*f).mGarrisonCount as c_long).wrapping_add(b as c_long);
+            let count = ((*f).mGarrisonCount as i32).wrapping_add(b as i32);
             cpp(EE_AI_UNITS_HOST_ADD_GARRISON, me, a, count as i64, (*f).mGarrisonPopulation as i64, null)
         }
         _ => return None,
@@ -178,7 +177,7 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
 
 /// The next level's cost of class `ty`'s improvement `imp`, as the improve verb pays it (ai.improve_cost): false for
 /// no class, no tech tree, no available node now or no such improvement.
-fn improve_cost(me: *mut c_void, ty: c_long, imp: c_long, out: &mut more::EeAiUnitsImproveCost) -> bool {
+fn improve_cost(me: *mut c_void, ty: i32, imp: i32, out: &mut more::EeAiUnitsImproveCost) -> bool {
     let null = std::ptr::null_mut();
     let technology = {
         // SAFETY: the unit classes are the database's, live on the simulation thread
@@ -205,18 +204,18 @@ fn improve_cost(me: *mut c_void, ty: c_long, imp: c_long, out: &mut more::EeAiUn
         return false;
     }
     let upgrade = cpp(EE_AI_UNITS_HOST_UPGRADE_AT, me, me as usize as i64, ty as i64, 0, null);
-    out.level = cpp(EE_AI_UNITS_HOST_IMPROVE_LEVEL, me, ty as i64, imp as i64, 0, null) as c_long;
+    out.level = cpp(EE_AI_UNITS_HOST_IMPROVE_LEVEL, me, ty as i64, imp as i64, 0, null) as i32;
     // SAFETY: the class's live improvement table (an EeDataUpgradeFields)
-    out.max = unsafe { (*(table as usize as *const ee_data::tables::EeDataUpgradeFields)).mMaxLevel } as c_long;
+    out.max = unsafe { (*(table as usize as *const ee_data::tables::EeDataUpgradeFields)).mMaxLevel } as i32;
     let mut cost_factor = 0.0f32;
     cpp(EE_AI_UNITS_HOST_IMPROVE_FACTOR, me, table, imp as i64, 0, (&mut cost_factor as *mut f32).cast());
     let factor = cost_factor * out.level as f32;
     let mut scale = 0.0f32;
     cpp(EE_AI_UNITS_HOST_COST_SCALE, me, upgrade, 0, 0, (&mut scale as *mut f32).cast());
     for i in 0..5 {
-        let base = cpp(EE_AI_UNITS_HOST_NODE_COST_AT, me, node, i, 0, null) as c_long;
+        let base = cpp(EE_AI_UNITS_HOST_NODE_COST_AT, me, node, i, 0, null) as i32;
         let value = ee_base::math::um::lrintf(base as f32 * scale * factor);
-        out.cost[i as usize] = cpp(more::EE_AI_UNITS_HOST_SCALE_COST, me, value as i64, 0, 0, null) as c_long;
+        out.cost[i as usize] = cpp(more::EE_AI_UNITS_HOST_SCALE_COST, me, value as i64, 0, 0, null) as i32;
     }
     true
 }
@@ -232,7 +231,7 @@ unsafe fn name_into(out: *mut c_void, name: &[u8]) -> i64 {
     n as i64
 }
 
-fn pack(w: c_long, h: c_long) -> i64 {
+fn pack(w: i32, h: i32) -> i64 {
     (((h as u32 as u64) << 32) | (w as u32 as u64)) as i64
 }
 

@@ -69,7 +69,7 @@ pub(crate) struct FGeffect {
     pub(crate) fields: EeDataGraphicEffectFields,
     pub(crate) object: usize,
     pub(crate) linked: [usize; 3],
-    pub(crate) num_loads: std::ffi::c_long,
+    pub(crate) num_loads: i32,
 }
 
 pub(crate) fn register() {

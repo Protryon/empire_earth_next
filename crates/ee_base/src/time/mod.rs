@@ -18,7 +18,7 @@
 mod golden;
 
 use std::cell::Cell;
-use std::ffi::{c_int, c_ulong, c_void};
+use std::ffi::{c_int, c_void};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicPtr, AtomicU32, AtomicUsize, Ordering::Relaxed};
 
 use crate::plat_core::time as plat;
@@ -465,7 +465,7 @@ pub fn ee_time_initialize() {
 
 /// `TMInitialize`: [`ee_time_initialize`], then [`ee_time_shutdown`] registered with the engine's shutdown list
 /// (ee_util; always 0, `kErrorOK`).
-pub fn ee_time_system_initialize() -> std::ffi::c_long {
+pub fn ee_time_system_initialize() -> i32 {
     ee_time_initialize();
     crate::util::ee_util_register_shutdown(ee_time_shutdown)
 }
@@ -490,23 +490,23 @@ pub fn ee_time_pin(time: i64) {
 #[allow(non_snake_case)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct EeTimeOfDay {
-    pub mMonth: c_ulong,
-    pub mDay: c_ulong,
-    pub mYear: c_ulong,
-    pub mHour: c_ulong,
-    pub mMinute: c_ulong,
-    pub mSecond: c_ulong,
+    pub mMonth: u32,
+    pub mDay: u32,
+    pub mYear: u32,
+    pub mHour: u32,
+    pub mMinute: u32,
+    pub mSecond: u32,
 }
 
 impl EeTimeOfDay {
     pub fn from_local(t: &plat::PlatDateTime) -> Self {
         EeTimeOfDay {
-            mMonth: (t.month as i32 - 1) as c_ulong,
-            mDay: t.day as c_ulong,
-            mYear: t.year as c_ulong,
-            mHour: t.hour as c_ulong,
-            mMinute: t.minute as c_ulong,
-            mSecond: t.second as c_ulong,
+            mMonth: (t.month as i32 - 1) as u32,
+            mDay: t.day as u32,
+            mYear: t.year as u32,
+            mHour: t.hour as u32,
+            mMinute: t.minute as u32,
+            mSecond: t.second as u32,
         }
     }
 }

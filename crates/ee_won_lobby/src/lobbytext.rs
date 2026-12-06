@@ -517,7 +517,7 @@ pub(crate) fn status_string(status: i32) -> isize {
         return held(t(text));
     }
     // SAFETY: a static string or this thread's latest unnamed one, NUL-terminated
-    let d = unsafe { std::ffi::CStr::from_ptr(ee_won_net::ffi_net::ee_won_status_text(status as std::ffi::c_long)) };
+    let d = unsafe { std::ffi::CStr::from_ptr(ee_won_net::ffi_net::ee_won_status_text(status as i32)) };
     let desc = held(narrow_new(d.as_ptr() as isize, d.to_bytes().len()));
     let r = format(text, desc);
     release(desc);
@@ -687,9 +687,9 @@ pub(crate) fn route_op(op: crate::routelogic::EeWonRouteLogicOp, logic: isize, a
         R::ParserNum => {
             use crate::chatobj::EeWonChatParserNumber as N;
             crate::chatobj::with_parser(a, |cp| match b {
-                0 => cp.number(N::RoomFlags) as std::ffi::c_ulong as isize,
+                0 => cp.number(N::RoomFlags) as u32 as isize,
                 1 => cp.number(N::Command) as i32 as isize,
-                2 => cp.number(N::Duration) as std::ffi::c_ulong as isize,
+                2 => cp.number(N::Duration) as u32 as isize,
                 3 => cp.object(1),
                 4 => cp.object(0),
                 _ => 0,
@@ -884,7 +884,7 @@ pub(crate) fn lobby_op(
         L::ParserRoomFlags | L::ParserTarget | L::ParserCommand => {
             use crate::chatobj::EeWonChatParserNumber as N;
             crate::chatobj::with_parser(game(a)?, |cp| match op {
-                L::ParserRoomFlags => cp.number(N::RoomFlags) as std::ffi::c_ulong as isize,
+                L::ParserRoomFlags => cp.number(N::RoomFlags) as u32 as isize,
                 L::ParserTarget => cp.object(1),
                 _ => cp.number(N::Command) as i32 as isize,
             })

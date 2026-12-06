@@ -40,7 +40,7 @@ pub struct VTablePointer(pub *const core::ffi::c_void);
 #[derive(Clone, Copy, Debug)]
 pub struct UReferenceCounterHead {
     pub kind: usize,
-    pub reference_count: core::ffi::c_ulong,
+    pub reference_count: u32,
 }
 
 /// `NESynchronousCommunications` in a head (`include/lle/NESynchronousCommunications.h`; no vtable since game core

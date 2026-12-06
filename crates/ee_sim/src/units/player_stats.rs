@@ -16,8 +16,6 @@
 
 #![allow(clippy::unnecessary_cast)]
 
-use std::os::raw::{c_long, c_ulong};
-
 use crate::units::player_save::{
     EeUnitsPlayerSaveIo, EE_UNITS_PLAYER_SAVE_READ_BOOL, EE_UNITS_PLAYER_SAVE_READ_ULONG,
     EE_UNITS_PLAYER_SAVE_WRITE_BOOL, EE_UNITS_PLAYER_SAVE_WRITE_ULONG,
@@ -40,8 +38,8 @@ pub const EE_UNITS_STATS_EDITOR: u32 = 4;
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsStatPoint {
-    pub value: c_ulong,
-    pub time: c_ulong,
+    pub value: u32,
+    pub time: u32,
 }
 
 /// One series (`EEStatisticsSeries`).
@@ -49,7 +47,7 @@ pub struct EeUnitsStatPoint {
 pub struct Series {
     pub points: Vec<EeUnitsStatPoint>,
     /// `mMaxValue`
-    pub max: c_ulong,
+    pub max: u32,
     /// `mKeepHistory`
     pub keep: bool,
 }
@@ -70,7 +68,7 @@ impl Default for Series {
 #[derive(Debug)]
 pub struct EeUnitsPlayerStatistics {
     pub mStats: *mut EeUnitsPlayerStats,
-    pub mEndTime: c_ulong,
+    pub mEndTime: u32,
     pub mName: ee_base::ustring::EeUWideStringObj,
 }
 
@@ -109,7 +107,7 @@ impl EeUnitsPlayerStats {
     }
 
     /// `Set(index, value)` at game time `time` under the gate `flags`.
-    pub fn set(&mut self, index: usize, value: c_ulong, time: c_ulong, flags: u32) {
+    pub fn set(&mut self, index: usize, value: u32, time: u32, flags: u32) {
         if flags & EE_UNITS_STATS_SHUTDOWN != 0 {
             return;
         }
@@ -128,18 +126,18 @@ impl EeUnitsPlayerStats {
     }
 
     /// `GetLastValue`: the last point's value, 0 without one.
-    pub fn last(&self, index: usize) -> c_ulong {
+    pub fn last(&self, index: usize) -> u32 {
         self.series.get(index).and_then(|s| s.points.last()).map_or(0, |p| p.value)
     }
 
     /// `Reset(series, amount)`: the last value raised by `amount`.
-    pub fn raise(&mut self, index: usize, amount: c_ulong, time: c_ulong, flags: u32) {
+    pub fn raise(&mut self, index: usize, amount: u32, time: u32, flags: u32) {
         let value = self.last(index).wrapping_add(amount);
         self.set(index, value, time, flags);
     }
 
     /// `Lower(series, amount)`: the last value lowered by `amount` unless it is smaller.
-    pub fn lower(&mut self, index: usize, amount: c_ulong, time: c_ulong, flags: u32) {
+    pub fn lower(&mut self, index: usize, amount: u32, time: u32, flags: u32) {
         let value = self.last(index);
         if value >= amount {
             self.set(index, value - amount, time, flags);
@@ -147,14 +145,14 @@ impl EeUnitsPlayerStats {
     }
 
     /// `GetValue`: the series' maximum.
-    pub fn max(&self, index: usize) -> c_ulong {
+    pub fn max(&self, index: usize) -> u32 {
         self.series.get(index).map_or(0, |s| s.max)
     }
 
     /// `CountIncreases`: the points whose next point is larger.
-    pub fn count_increases(&self, index: usize) -> c_ulong {
+    pub fn count_increases(&self, index: usize) -> u32 {
         let Some(s) = self.series.get(index) else { return 0 };
-        s.points.windows(2).filter(|w| w[0].value < w[1].value).count() as c_ulong
+        s.points.windows(2).filter(|w| w[0].value < w[1].value).count() as u32
     }
 
     /// `CompactEpochHistory`: the epoch series (12) without its repeats and zeros; a point is kept when it is not 0
@@ -194,23 +192,23 @@ impl EeUnitsPlayerStats {
 /// `Load` after the name: the end time, the count, each series' maximum, flag (dropped) and points.
 pub fn load<F: FnMut(i32, &mut EeUnitsPlayerSaveIo) -> i32>(
     stats: &mut EeUnitsPlayerStats,
-    end_time: &mut c_ulong,
+    end_time: &mut u32,
     mut prim: F,
 ) -> i32 {
-    let read = |value: &mut c_ulong, prim: &mut F| {
+    let read = |value: &mut u32, prim: &mut F| {
         let mut io = EeUnitsPlayerSaveIo { i: *value as i64, ..Default::default() };
         let r = prim(EE_UNITS_PLAYER_SAVE_READ_ULONG, &mut io);
-        *value = io.i as c_ulong;
+        *value = io.i as u32;
         r
     };
     let mut result = read(end_time, &mut prim);
-    let mut count: c_ulong = 0;
+    let mut count: u32 = 0;
     if result == 0 {
         result = read(&mut count, &mut prim);
     }
-    let mut points: c_ulong = 0;
+    let mut points: u32 = 0;
     let mut scratch = Series::default();
-    let mut i: c_ulong = 0;
+    let mut i: u32 = 0;
     while i < count && result == 0 {
         let s = stats.series.get_mut(i as usize).unwrap_or(&mut scratch);
         result = read(&mut s.max, &mut prim);
@@ -223,7 +221,7 @@ pub fn load<F: FnMut(i32, &mut EeUnitsPlayerSaveIo) -> i32>(
         if result == 0 {
             s.points.resize(points as usize, EeUnitsStatPoint::default());
         }
-        let mut p: c_ulong = 0;
+        let mut p: u32 = 0;
         while p < points && result == 0 {
             let s = stats.series.get_mut(i as usize).unwrap_or(&mut scratch);
             let mut point = s.points.get(p as usize).copied().unwrap_or_default();
@@ -244,15 +242,15 @@ pub fn load<F: FnMut(i32, &mut EeUnitsPlayerSaveIo) -> i32>(
 /// `Save` after the name: the end time, 31, each series' maximum, flag and points.
 pub fn save<F: FnMut(i32, &mut EeUnitsPlayerSaveIo) -> i32>(
     stats: &EeUnitsPlayerStats,
-    end_time: c_ulong,
+    end_time: u32,
     mut prim: F,
 ) -> i32 {
-    let ulong = |value: c_ulong, prim: &mut F| {
+    let ulong = |value: u32, prim: &mut F| {
         prim(EE_UNITS_PLAYER_SAVE_WRITE_ULONG, &mut EeUnitsPlayerSaveIo { i: value as i64, ..Default::default() })
     };
     let mut result = ulong(end_time, &mut prim);
     if result == 0 {
-        result = ulong(EE_UNITS_STATS_SERIES as c_ulong, &mut prim);
+        result = ulong(EE_UNITS_STATS_SERIES as u32, &mut prim);
     }
     for s in &stats.series {
         if result != 0 {
@@ -266,7 +264,7 @@ pub fn save<F: FnMut(i32, &mut EeUnitsPlayerSaveIo) -> i32>(
             );
         }
         if result == 0 {
-            result = ulong(s.points.len() as c_ulong, &mut prim);
+            result = ulong(s.points.len() as u32, &mut prim);
         }
         for p in &s.points {
             if result != 0 {
@@ -281,7 +279,7 @@ pub fn save<F: FnMut(i32, &mut EeUnitsPlayerSaveIo) -> i32>(
     result
 }
 
-fn index(series: c_long) -> usize {
+fn index(series: i32) -> usize {
     usize::try_from(series).unwrap_or(usize::MAX)
 }
 
@@ -304,21 +302,14 @@ pub unsafe fn ee_units_stats_free(s: *mut EeUnitsPlayerStats) {
 ///
 /// # Safety
 /// `s` is live.
-pub unsafe fn ee_units_stats_set(
-    s: *mut EeUnitsPlayerStats,
-    op: u32,
-    series: c_long,
-    value: c_long,
-    time: c_ulong,
-    flags: u32,
-) {
+pub unsafe fn ee_units_stats_set(s: *mut EeUnitsPlayerStats, op: u32, series: i32, value: i32, time: u32, flags: u32) {
     // SAFETY: the caller's contract
     let s = unsafe { &mut *s };
     let i = index(series);
     match op {
-        0 => s.set(i, value as c_ulong, time, flags),
-        1 => s.raise(i, value as c_ulong, time, flags),
-        _ => s.lower(i, value as c_ulong, time, flags),
+        0 => s.set(i, value as u32, time, flags),
+        1 => s.raise(i, value as u32, time, flags),
+        _ => s.lower(i, value as u32, time, flags),
     }
 }
 
@@ -329,7 +320,7 @@ pub unsafe fn ee_units_stats_set(
 /// # Safety
 /// `s` is a live statistics object.
 #[cfg(not(test))]
-pub unsafe fn ee_units_stats_record(s: *mut EeUnitsPlayerStatistics, op: u32, series: c_long, value: c_long) {
+pub unsafe fn ee_units_stats_record(s: *mut EeUnitsPlayerStatistics, op: u32, series: i32, value: i32) {
     let in_editor = || (crate::host::game().ee_screens_ui_in_scenario_editor)();
     let (time, loading, active) = if crate::world::layout::get().is_some() {
         // SAFETY: the statistics are recorded on the thread that holds the world
@@ -349,7 +340,7 @@ pub unsafe fn ee_units_stats_record(s: *mut EeUnitsPlayerStatistics, op: u32, se
         0
     };
     // SAFETY: the caller's contract
-    unsafe { ee_units_stats_set((*s).mStats, op, series, value, time as c_long as c_ulong, flags) };
+    unsafe { ee_units_stats_set((*s).mStats, op, series, value, time as i32 as u32, flags) };
 }
 
 /// [`ee_units_stats_record`] on player `player`'s statistics (`mSavedGroups`).
@@ -360,7 +351,7 @@ pub unsafe fn ee_units_stats_record(s: *mut EeUnitsPlayerStatistics, op: u32, se
 pub unsafe fn player_record(player: u64, op: u32, series: i64, value: i64) {
     let stats = crate::units::player_objects::statistics_of(player);
     // SAFETY: the caller's contract
-    unsafe { ee_units_stats_record(stats, op, series as c_long, value as c_long) };
+    unsafe { ee_units_stats_record(stats, op, series as i32, value as i32) };
 }
 
 /// A series' number: `what` 0 `GetValue` (its maximum), 1 `GetLastValue`, 2 `CountIncreases`, 3 its points' count,
@@ -368,7 +359,7 @@ pub unsafe fn player_record(player: u64, op: u32, series: i64, value: i64) {
 ///
 /// # Safety
 /// `s` is live.
-pub unsafe fn ee_units_stats_value(s: *const EeUnitsPlayerStats, series: c_ulong, what: u32) -> c_ulong {
+pub unsafe fn ee_units_stats_value(s: *const EeUnitsPlayerStats, series: u32, what: u32) -> u32 {
     // SAFETY: the caller's contract
     let s = unsafe { &*s };
     let i = series as usize;
@@ -376,8 +367,8 @@ pub unsafe fn ee_units_stats_value(s: *const EeUnitsPlayerStats, series: c_ulong
         0 => s.max(i),
         1 => s.last(i),
         2 => s.count_increases(i),
-        3 => s.series.get(i).map_or(0, |x| x.points.len() as c_ulong),
-        _ => c_ulong::from(s.series.get(i).is_some_and(|x| x.keep)),
+        3 => s.series.get(i).map_or(0, |x| x.points.len() as u32),
+        _ => u32::from(s.series.get(i).is_some_and(|x| x.keep)),
     }
 }
 
@@ -388,15 +379,15 @@ pub unsafe fn ee_units_stats_value(s: *const EeUnitsPlayerStats, series: c_ulong
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsStatsRecordTail {
     pub color: [f32; 3],
-    pub result: c_long,
-    pub team: c_ulong,
-    pub end_time: c_ulong,
-    pub resources: [c_ulong; 7],
-    pub score: c_ulong,
-    pub economy_score: c_ulong,
-    pub epoch_score: c_ulong,
-    pub military_score: c_ulong,
-    pub tech_score: c_ulong,
+    pub result: i32,
+    pub team: u32,
+    pub end_time: u32,
+    pub resources: [u32; 7],
+    pub score: u32,
+    pub economy_score: u32,
+    pub epoch_score: u32,
+    pub military_score: u32,
+    pub tech_score: u32,
     pub slot: u8,
     pub is_local: bool,
     pub is_human: bool,
@@ -424,10 +415,10 @@ pub const STATS_RECORD_CLEAR: EeUnitsStatsRecordTail = EeUnitsStatsRecordTail {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsStatsHistoryTail {
-    pub start_time: c_long,
-    pub current_record_index: c_long,
-    pub end_time: c_long,
-    pub tile_count: c_long,
+    pub start_time: i32,
+    pub current_record_index: i32,
+    pub end_time: i32,
+    pub tile_count: i32,
     pub teams_locked: bool,
     pub victory_enabled: bool,
     pub is_scenario: bool,

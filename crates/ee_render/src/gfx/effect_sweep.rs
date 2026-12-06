@@ -15,8 +15,6 @@
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 #![allow(clippy::unnecessary_cast)]
 
-use std::os::raw::c_ulong;
-
 use ee_base::math::types::{Ge3DLine, GeVector};
 use ee_sim::world::{UnitView, WorldRead, WorldView};
 use ee_sim::world_field;
@@ -168,7 +166,7 @@ pub unsafe fn ee_gfx_effects_sweep(m: *mut EeGfxEffectManager) {
                 }
                 let c = u.complex_unit().expect("a placed unit's complex unit");
                 if let Some(list) = Gobj(model as usize).weapon_tags(effect_reads::animation(&c)) {
-                    let weapon: c_ulong = world_field!(c.complex(), mWeaponTagPoint);
+                    let weapon: u32 = world_field!(c.complex(), mWeaponTagPoint);
                     if (weapon as usize) < list.len {
                         armed = u.handle();
                     }

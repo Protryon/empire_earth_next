@@ -25,7 +25,6 @@ use crate::units::upd_entry::EeUnitsUpdateContext;
 use crate::units::upd_split::*;
 use crate::units::update::*;
 use std::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 use std::ptr::{null, null_mut};
 
 /// The operation `code` of the context's class and unit when it is one Rust call (None: the C++ host's).
@@ -107,7 +106,7 @@ pub(crate) unsafe fn upd_call(ctx: *mut c_void, code: i32, a: i64, b: i64) -> Op
                 crate::units::cls_status_host::ee_units_st_camouflage(ch, uh);
                 0
             }
-            EE_UNITS_UPD_ANIMATE => uc(EE_UNITS_UC_DO_ANIMATE, class, unit, 0, 0, 0, null(), null()) as c_long as i64,
+            EE_UNITS_UPD_ANIMATE => uc(EE_UNITS_UC_DO_ANIMATE, class, unit, 0, 0, 0, null(), null()) as i32 as i64,
             EE_UNITS_UPD_FANATICISM_COLOR => {
                 crate::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_UPDATE_FANATICISM_COLOR, unit, 0, 0, 0);
                 0
@@ -118,8 +117,8 @@ pub(crate) unsafe fn upd_call(ctx: *mut c_void, code: i32, a: i64, b: i64) -> Op
                     class,
                     unit,
                     0,
-                    a as c_long as i64,
-                    b as c_long as i64,
+                    a as i32 as i64,
+                    b as i32 as i64,
                     null(),
                     null(),
                 );
@@ -156,7 +155,7 @@ pub(crate) unsafe fn upd_call(ctx: *mut c_void, code: i32, a: i64, b: i64) -> Op
                 0
             }
             EE_UNITS_UPD_NEXT_FLIGHT_STATE => {
-                crate::units::ucn_noted::ee_units_ucn_next_flight_state(ch, uh) as c_ulong as i64
+                crate::units::ucn_noted::ee_units_ucn_next_flight_state(ch, uh) as u32 as i64
             }
             EE_UNITS_UPD_UPDATE_ARMED => {
                 ucb(EE_UNITS_UCB_DO_UPDATE_ARMED, class, unit, 0, 0, 0, null());
@@ -266,7 +265,7 @@ pub(crate) unsafe fn upd_call(ctx: *mut c_void, code: i32, a: i64, b: i64) -> Op
             // units round 20 (fork C): the owner's members (player_kind.rs, group_host.rs) and the unit's Kill
             EE_UNITS_UPD_ADD_RESOURCE => {
                 let owner = crate::units::cu_fwd_view::owner(uh) as usize as *mut c_void;
-                crate::units::player_kind::ee_units_player_add_resource(owner, a as c_long, b as c_long);
+                crate::units::player_kind::ee_units_player_add_resource(owner, a as i32, b as i32);
                 0
             }
             EE_UNITS_ACT_UNIT_GOAL_DONE => {

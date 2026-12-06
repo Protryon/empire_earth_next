@@ -67,14 +67,14 @@ pub struct EeScenarioRunState {
 /// (`EEComplexUnit*`s).
 #[derive(Debug, Default)]
 pub struct EeScenarioRunLists {
-    pub created: Vec<std::os::raw::c_ulong>,
+    pub created: Vec<u32>,
     pub seen: Vec<usize>,
     pub load: Vec<u64>,
     pub rejected: Vec<u64>,
     pub graphic: usize,
-    pub node_ids: Vec<std::os::raw::c_long>,
-    pub calamities: Vec<std::os::raw::c_long>,
-    pub tiles: Vec<[std::os::raw::c_long; 2]>,
+    pub node_ids: Vec<i32>,
+    pub calamities: Vec<i32>,
+    pub tiles: Vec<[i32; 2]>,
 }
 
 impl EeScenarioRunState {

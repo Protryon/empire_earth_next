@@ -7,7 +7,6 @@
 //! ([`ee_app_won_glue_set_game_host`]); the drivers' scripted hosts still see every op.
 
 use std::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use ee_won_lobby::eeglue::EeWonEeGlueOp as Op;
@@ -41,19 +40,19 @@ fn mouse_set_pointer(a: isize) {
     use crate::rts::mouse::MouseCpp;
     let mouse = crate::gamecpp::globals::get!(gMouse) as usize;
     // SAFETY: the game's live mouse (the lobby sets its pointer only while it runs), its record
-    unsafe { (*ee_base::shim::ShimFfi.fields(mouse)).mPointer = a as c_long };
+    unsafe { (*ee_base::shim::ShimFfi.fields(mouse)).mPointer = a as i32 };
 }
 #[cfg(test)]
 fn mouse_set_pointer(_: isize) {}
 
 /// `(long)x` of an `unsigned long` member, as the `intptr_t` the case returned.
-fn ul(x: c_ulong) -> isize {
-    x as c_long as isize
+fn ul(x: u32) -> isize {
+    x as i32 as isize
 }
 
 /// `(unsigned long)(long)a`: the case's `= (long)a` into an `unsigned long` member.
-fn to_ul(a: isize) -> c_ulong {
-    a as c_long as c_ulong
+fn to_ul(a: isize) -> u32 {
+    a as i32 as u32
 }
 
 /// The leaf field op `op` with its first argument `a` (`None`: not a field op).
@@ -99,8 +98,8 @@ fn set(op: Op, a: isize, out: Out) -> Option<isize> {
         Op::OptSetLoadType => lobby().mLoadType = to_ul(a),
         Op::OptSetMapSize => lobby().mMapSize = to_ul(a),
         Op::OptSetResources => lobby().mResources = to_ul(a),
-        Op::OptSetEpochStart => lobby().mEpochStart = a as c_long,
-        Op::OptSetEpochEnd => lobby().mEpochEnd = a as c_long,
+        Op::OptSetEpochStart => lobby().mEpochStart = a as i32,
+        Op::OptSetEpochEnd => lobby().mEpochEnd = a as i32,
         Op::OptSetVariant => lobby().mVariant = to_ul(a),
         Op::OptSetDifficulty => lobby().mDifficulty = to_ul(a),
         Op::OptSetGameSpeed => lobby().mGameSpeed = to_ul(a),
@@ -113,7 +112,7 @@ fn set(op: Op, a: isize, out: Out) -> Option<isize> {
         Op::OptSetVictory => lobby().mVictory = b,
         Op::PlayerType => return Some(made(out).mType as isize),
         Op::PlayerSetType => made(out).mType = to_ul(a),
-        Op::PlayerSetLoadedType => made(out).mLoadedType = a as c_long,
+        Op::PlayerSetLoadedType => made(out).mLoadedType = a as i32,
         Op::PlayerSetSlot => made(out).mSlot = to_ul(a),
         Op::PlayerSetColor => made(out).mColor = to_ul(a),
         Op::PlayerSetTeam => made(out).mTeam = to_ul(a),
@@ -184,7 +183,7 @@ fn static_wide_string(cell: &std::sync::OnceLock<usize>) -> usize {
 #[repr(C)]
 struct RefCounterLayout {
     kind: usize,
-    ref_count: c_ulong,
+    ref_count: u32,
 }
 
 #[repr(C)]
@@ -625,7 +624,7 @@ fn game_host(op: Op, a: isize, b: isize, _out: Out) -> Option<isize> {
                 #[cfg(not(test))]
                 // SAFETY: pure-Rust replacement for `EEWonFrontHost.inl`'s `WonLobbyServerNew`
                 unsafe {
-                    let adapter = crate::gamecpp::global_objects::pref().mNetworkAdapter as c_ulong;
+                    let adapter = crate::gamecpp::global_objects::pref().mNetworkAdapter as u32;
                     *core::ptr::addr_of_mut!(crate::gamecpp::globals::gCommunications) =
                         crate::gamecpp::session_objs::server_new(c"TestGame".as_ptr(), adapter, 0, 0, false, false);
                 }
@@ -657,7 +656,7 @@ fn game_host(op: Op, a: isize, b: isize, _out: Out) -> Option<isize> {
         }
         // the map type: a generator's name, a name's generator
         Op::OptionMapTypeGenerator => {
-            let name = ee_sim::rmap::object::ee_rmap_generator_text(a as c_ulong, false);
+            let name = ee_sim::rmap::object::ee_rmap_generator_text(a as u32, false);
             // SAFETY: the generator's NUL-ended name ("" past the table)
             let name = unsafe { std::ffi::CStr::from_ptr(name) }.to_bytes();
             crate::gamecpp::preferences::set_text(lobby_options_ptr() + gobj::OPT_MAP_TYPE, true, name);
@@ -668,13 +667,13 @@ fn game_host(op: Op, a: isize, b: isize, _out: Out) -> Option<isize> {
             0
         }
         Op::OptGetMapTypeIndex => {
-            let mut index = MAP_INDEX.load(Ordering::Relaxed) as c_ulong;
+            let mut index = MAP_INDEX.load(Ordering::Relaxed) as u32;
             let name =
                 std::ffi::CString::new(crate::gamecpp::wstr::bytes(p(a) + gobj::OPT_MAP_TYPE)).unwrap_or_default();
             // SAFETY: a C string, our out value (EERMFindGenerator: the index set only when found)
             unsafe { ee_sim::rmap::object::ee_rmap_find_generator(name.as_ptr(), &mut index) };
             MAP_INDEX.store(index as usize, Ordering::Relaxed);
-            index as c_long as isize
+            index as i32 as isize
         }
         // the communications (their Rust objects)
         Op::CommIsServer => (net().server != 0) as isize,
@@ -739,8 +738,8 @@ fn game_host(op: Op, a: isize, b: isize, _out: Out) -> Option<isize> {
         // the lobby's surfaces and the game window
         Op::SecondarySurface => crate::gamecpp::rast::rast().secondary_surface() as isize,
         // SAFETY (the two): the caller's live GESurface
-        Op::SurfaceWidth => (unsafe { ee_render::ge::cppobj::surface_logical_size(p(a), false) }) as c_long as isize,
-        Op::SurfaceHeight => (unsafe { ee_render::ge::cppobj::surface_logical_size(p(a), true) }) as c_long as isize,
+        Op::SurfaceWidth => (unsafe { ee_render::ge::cppobj::surface_logical_size(p(a), false) }) as i32 as isize,
+        Op::SurfaceHeight => (unsafe { ee_render::ge::cppobj::surface_logical_size(p(a), true) }) as i32 as isize,
         Op::GameOsWindow => {
             let window = get!(gGameWindow) as usize;
             // SAFETY: gGameWindow is the live game window (a GEWindow: its only member is its Rust object)
@@ -1002,13 +1001,13 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             0
         }
         Op::SaveGetLength => {
-            let mut length: c_ulong = 0;
+            let mut length: u32 = 0;
             // SAFETY: the saved game's live spec
             unsafe { ee_base::fs::cppfile::ee_fs_file_get_length(spec(save(a).spec as isize), &mut length) };
             SAVE_LENGTH.store(length as usize, Ordering::Relaxed);
             0
         }
-        Op::SaveLengthValue => SAVE_LENGTH.load(Ordering::Relaxed) as c_ulong as isize,
+        Op::SaveLengthValue => SAVE_LENGTH.load(Ordering::Relaxed) as u32 as isize,
         Op::SaveSetMajor | Op::SaveSetMinor => {
             let h = crate::gamecpp::persist_parts::hdr(save(a).header);
             // SAFETY: the saved game's live header
@@ -1133,7 +1132,7 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
     let game_form = || direct::form_by_id(ui(), 30) as isize;
     let mouse = || get!(gMouse) as usize;
     let map_name = |i: isize| {
-        let p = ee_sim::rmap::object::ee_rmap_generator_text(i as c_ulong, true);
+        let p = ee_sim::rmap::object::ee_rmap_generator_text(i as u32, true);
         // SAFETY: the generator's live NUL-ended name (NULL past the table)
         lobby_game::held_utf8(if p.is_null() { &[] } else { unsafe { std::ffi::CStr::from_ptr(p) }.to_bytes() })
     };
@@ -1187,7 +1186,7 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         Op::AddressListFill => {
             unsafe extern "C" fn sink(list: *mut c_void, _: *const u8, _: usize, host: u32) {
                 // SAFETY: the list below, for the call
-                unsafe { (*(list as *mut Vec<isize>)).push(host as c_long as isize) };
+                unsafe { (*(list as *mut Vec<isize>)).push(host as i32 as isize) };
             }
             let mut list = ADDRESSES.lock().unwrap_or_else(|e| e.into_inner());
             list.clear();
@@ -1218,7 +1217,7 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         // `sEELobbyColor = EEGetPlayerColor(a)` and its channels (EEColorTable's main colour: ee_data's table)
         Op::PlayerColorGet => {
             let mut rgb = PLAYER_COLOR.lock().unwrap_or_else(|e| e.into_inner());
-            ee_data::tables::ee_data_player_color(a as c_ulong as usize, 0, &mut rgb);
+            ee_data::tables::ee_data_player_color(a as u32 as usize, 0, &mut rgb);
             0
         }
         Op::PlayerColorRed | Op::PlayerColorGreen | Op::PlayerColorBlue => {
@@ -1368,7 +1367,7 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             0
         }
         Op::SetNetworkAdapter => {
-            crate::gamecpp::global_objects::pref().mNetworkAdapter = a as c_long;
+            crate::gamecpp::global_objects::pref().mNetworkAdapter = a as i32;
             0
         }
         Op::IsMultiplayerGame => lobby().mIsMultiplayer as isize,
@@ -1394,7 +1393,7 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             0
         }
         Op::FormHide => {
-            let control = direct::control(w(a), b as c_ulong);
+            let control = direct::control(w(a), b as u32);
             direct::control_call(control, ee_ui::controlobj::EeUiControlCall::SetDisplayMode, 0, 0);
             0
         }

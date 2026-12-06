@@ -7,7 +7,7 @@
 //! (ee_render dx7, ge: [`MiniMapGe`]), the locks too (ee_base ts); the one C++ call left is a surface's release
 //! (`EEGraphics`' shim: `UReferenceCounter::Dereference`'s `delete this`).
 
-use core::ffi::{c_long, c_ulong, c_void};
+use core::ffi::c_void;
 
 use ee_base::math::types::{Ge2DPoint, GeTransformation};
 
@@ -43,10 +43,10 @@ pub struct EeRtsMiniMapFields {
     pub mUnitCriticalSection: *mut EeCxxTsSection,
     /// the unit layer's locked pixels (EEMiniMap; untouched by the constructor)
     pub mPixels: *mut u16,
-    pub mPixelsPerRow: c_long,
+    pub mPixelsPerRow: i32,
     /// the battle grid's row length and height (0x40)
-    pub mBattleFlagsWidth: c_long,
-    pub mBattleFlagsHeight: c_long,
+    pub mBattleFlagsWidth: i32,
+    pub mBattleFlagsHeight: i32,
     // EEMiniMap's own members (scenario/RTS round 5: RTSMiniMap folded in, no vtable; the original's +0x1215c ..)
     /// the cells, their dots and pixels (ee_app minimap.rs)
     pub mRust: *mut EeAppMiniMap,
@@ -55,9 +55,9 @@ pub struct EeRtsMiniMapFields {
     pub mU1216C: Ge2DPoint,
     /// SetMap's map (RefreshView refreshes only with one)
     pub mL12174: *mut EeCxxMap,
-    pub mL12178: c_long,
-    pub mL1217C: c_long,
-    pub mL12180: c_long,
+    pub mL12178: i32,
+    pub mL1217C: i32,
+    pub mL12180: i32,
     /// the terrain texture changed
     pub mB12184: bool,
     pub mB12185: bool,
@@ -69,19 +69,19 @@ type M = *mut EeRtsMiniMapFields;
 /// The Graphics Engine calls the bodies make (Rust objects; the release of a surface is `EEGraphics`' shim).
 pub trait MiniMapGe {
     /// `inScreen->CreateSurface(inDescription, outSurface)`
-    fn screen_create_surface(&mut self, screen: usize, description: *mut c_void, slot: *mut *mut c_void) -> c_long;
+    fn screen_create_surface(&mut self, screen: usize, description: *mut c_void, slot: *mut *mut c_void) -> i32;
     /// `inScreen->GetTextureManager()->MakeTexture(inSurface)`
     fn make_texture(&mut self, screen: usize, surface: usize) -> usize;
     fn texture_reference(&mut self, texture: usize);
     fn texture_dereference(&mut self, texture: usize);
-    fn texture_min_filter(&mut self, texture: usize, mode: c_ulong);
-    fn texture_mag_filter(&mut self, texture: usize, mode: c_ulong);
-    fn texture_mip_filter(&mut self, texture: usize, mode: c_ulong);
-    fn texture_addressing(&mut self, texture: usize, mode: c_ulong);
+    fn texture_min_filter(&mut self, texture: usize, mode: u32);
+    fn texture_mag_filter(&mut self, texture: usize, mode: u32);
+    fn texture_mip_filter(&mut self, texture: usize, mode: u32);
+    fn texture_addressing(&mut self, texture: usize, mode: u32);
     /// `inSurface->Clear(black, 1.0f)`
     fn surf_clear_black(&mut self, surface: usize);
     fn surf_dereference(&mut self, surface: usize);
-    fn verify(&mut self, ok: bool, line: c_ulong, expression: &'static [u8]);
+    fn verify(&mut self, ok: bool, line: u32, expression: &'static [u8]);
     fn section_new(&mut self) -> *mut c_void;
     fn section_free(&mut self, section: *mut c_void);
 }
@@ -92,25 +92,25 @@ ee_base::cpp_shims! {
     fn surf_dereference(surface: usize) = crate::screens::obj_direct::ref_release;
 }
 
-const OK: c_long = 0;
+const OK: i32 = 0;
 /// `kSurfaceTexture`, `kSurfaceSystemMemory`.
-const SURFACE_TEXTURE: c_ulong = 5;
-const SURFACE_SYSTEM_MEMORY: c_ulong = 4;
+const SURFACE_TEXTURE: u32 = 5;
+const SURFACE_SYSTEM_MEMORY: u32 = 4;
 /// `kPixelFormatR5G6B5`, `kPixelFormatA4R4G4B4`.
-const FORMAT_R5G6B5: c_ulong = 7;
-const FORMAT_A4R4G4B4: c_ulong = 2;
+const FORMAT_R5G6B5: u32 = 7;
+const FORMAT_A4R4G4B4: u32 = 2;
 /// `kMipFilterNone`, `kAddressingClamp`.
-const MIP_NONE: c_ulong = 0;
-const ADDRESSING_CLAMP: c_ulong = 0;
+const MIP_NONE: u32 = 0;
+const ADDRESSING_CLAMP: u32 = 0;
 /// The battle-flag grid's bytes (0x40 x 0x40).
 const FLAGS_BYTES: usize = 0x1000;
 
 fn description(
-    kind: c_ulong,
-    format: c_ulong,
-    depth: c_ulong,
-    volatility: c_ulong,
-    side: c_ulong,
+    kind: u32,
+    format: u32,
+    depth: u32,
+    volatility: u32,
+    side: u32,
 ) -> ee_render::ge::texobj::EeGeSurfaceDescription {
     ee_render::ge::texobj::EeGeSurfaceDescription {
         kind,
@@ -177,7 +177,7 @@ pub unsafe fn construct<G: MiniMapGe>(g: &mut G, map: M, player: usize, screen: 
     }
 }
 
-fn setup_texture<G: MiniMapGe>(g: &mut G, t: usize, filter: c_ulong) {
+fn setup_texture<G: MiniMapGe>(g: &mut G, t: usize, filter: u32) {
     g.texture_reference(t);
     g.texture_min_filter(t, filter);
     g.texture_mag_filter(t, filter);
@@ -224,7 +224,7 @@ pub unsafe fn ping(map: M, point: Ge2DPoint) {
         // (unsigned char)float: the conversion through int the C++ compiles to
         let x = cell.x as i32 as u8;
         let y = cell.y as i32 as u8;
-        let at = m.mBattleFlags.wrapping_offset((y as c_long * m.mBattleFlagsWidth + x as c_long) as isize);
+        let at = m.mBattleFlags.wrapping_offset((y as i32 * m.mBattleFlagsWidth + x as i32) as isize);
         *at = 8;
     }
 }
@@ -237,17 +237,17 @@ pub(crate) mod ffi {
 
     struct Ge;
     impl Ge {
-        fn stage(texture: usize, which: EeGeTexStageField, mode: c_ulong) {
+        fn stage(texture: usize, which: EeGeTexStageField, mode: u32) {
             // SAFETY: a live texture over its Rust texture
             unsafe { ee_ge_tex_set_stage(cppobj::counted::<EeGeTexture>(texture), which, mode) }
         }
     }
     impl MiniMapGe for Ge {
-        fn screen_create_surface(&mut self, screen: usize, description: *mut c_void, slot: *mut *mut c_void) -> c_long {
+        fn screen_create_surface(&mut self, screen: usize, description: *mut c_void, slot: *mut *mut c_void) -> i32 {
             // SAFETY: a live C++ GEScreen (cppobj.rs CppScreen) and a surface description
             unsafe {
                 let dx7 = (*(screen as *const CppScreen)).dx7;
-                ee_render::dx7::scrobj::ee_dx7sc_create_surface(dx7.cast(), description.cast(), slot) as c_long
+                ee_render::dx7::scrobj::ee_dx7sc_create_surface(dx7.cast(), description.cast(), slot) as i32
             }
         }
         fn make_texture(&mut self, screen: usize, surface: usize) -> usize {
@@ -266,16 +266,16 @@ pub(crate) mod ffi {
             // SAFETY: a live texture over its Rust texture
             unsafe { ee_ge_tex_dereference(cppobj::counted::<EeGeTexture>(texture)) }
         }
-        fn texture_min_filter(&mut self, texture: usize, mode: c_ulong) {
+        fn texture_min_filter(&mut self, texture: usize, mode: u32) {
             Self::stage(texture, EeGeTexStageField::MinFilterMode, mode)
         }
-        fn texture_mag_filter(&mut self, texture: usize, mode: c_ulong) {
+        fn texture_mag_filter(&mut self, texture: usize, mode: u32) {
             Self::stage(texture, EeGeTexStageField::MagFilterMode, mode)
         }
-        fn texture_mip_filter(&mut self, texture: usize, mode: c_ulong) {
+        fn texture_mip_filter(&mut self, texture: usize, mode: u32) {
             Self::stage(texture, EeGeTexStageField::MipFilterMode, mode)
         }
-        fn texture_addressing(&mut self, texture: usize, mode: c_ulong) {
+        fn texture_addressing(&mut self, texture: usize, mode: u32) {
             Self::stage(texture, EeGeTexStageField::TextureAddressingMode, mode)
         }
         fn surf_clear_black(&mut self, surface: usize) {
@@ -290,7 +290,7 @@ pub(crate) mod ffi {
         fn surf_dereference(&mut self, surface: usize) {
             ee_base::shim::ShimFfi.surf_dereference(surface)
         }
-        fn verify(&mut self, ok: bool, line: c_ulong, expression: &'static [u8]) {
+        fn verify(&mut self, ok: bool, line: u32, expression: &'static [u8]) {
             if !ok {
                 let mut e = expression.to_vec();
                 e.push(0);
@@ -388,11 +388,11 @@ mod tests {
     #[derive(Default)]
     struct Fake {
         calls: Vec<String>,
-        lines: Vec<(bool, c_ulong)>,
+        lines: Vec<(bool, u32)>,
         textures: Vec<usize>,
     }
     impl MiniMapGe for Fake {
-        fn screen_create_surface(&mut self, _: usize, _: *mut c_void, slot: *mut *mut c_void) -> c_long {
+        fn screen_create_surface(&mut self, _: usize, _: *mut c_void, slot: *mut *mut c_void) -> i32 {
             self.calls.push("create".into());
             // SAFETY: the body's slot
             unsafe { *slot = 0x70 as *mut c_void };
@@ -408,21 +408,21 @@ mod tests {
         fn texture_dereference(&mut self, t: usize) {
             self.calls.push(format!("deref({t:#x})"));
         }
-        fn texture_min_filter(&mut self, t: usize, mode: c_ulong) {
+        fn texture_min_filter(&mut self, t: usize, mode: u32) {
             self.calls.push(format!("min({t:#x}, {mode})"));
         }
-        fn texture_mag_filter(&mut self, t: usize, mode: c_ulong) {
+        fn texture_mag_filter(&mut self, t: usize, mode: u32) {
             self.calls.push(format!("mag({t:#x}, {mode})"));
         }
-        fn texture_mip_filter(&mut self, _: usize, _: c_ulong) {}
-        fn texture_addressing(&mut self, _: usize, _: c_ulong) {}
+        fn texture_mip_filter(&mut self, _: usize, _: u32) {}
+        fn texture_addressing(&mut self, _: usize, _: u32) {}
         fn surf_clear_black(&mut self, s: usize) {
             self.calls.push(format!("clear({s:#x})"));
         }
         fn surf_dereference(&mut self, s: usize) {
             self.calls.push(format!("sderef({s:#x})"));
         }
-        fn verify(&mut self, ok: bool, line: c_ulong, _: &'static [u8]) {
+        fn verify(&mut self, ok: bool, line: u32, _: &'static [u8]) {
             self.lines.push((ok, line));
         }
         fn section_new(&mut self) -> *mut c_void {

@@ -15,7 +15,7 @@
 
 #![allow(clippy::unnecessary_cast)] // `long` and `unsigned long` are 32-bit here, 64-bit on LP64
 
-use std::ffi::{c_char, c_long, c_ulong, c_void, CStr};
+use std::ffi::{c_char, c_void, CStr};
 use std::sync::Mutex;
 
 use ee_base::plat_core::utf8;
@@ -233,9 +233,9 @@ const RESOURCE_FOOD: i32 = 2;
 /// `EERMForest`.
 #[derive(Clone, Debug, Default)]
 pub struct Forest {
-    pub tree_types: Vec<c_ulong>,
-    pub id: c_long,
-    pub terrain_texture: c_long,
+    pub tree_types: Vec<u32>,
+    pub id: i32,
+    pub terrain_texture: i32,
 }
 
 /// `EERandomMapData`, the generator state, and the try's own members.
@@ -245,7 +245,7 @@ pub struct RandomMap {
     pub random_integers: URandomState,
     /// `mScriptDirectory`: its volume and directory
     pub script_directory: Vec<u8>,
-    pub kind_spacing: [[c_ulong; 2]; 7],
+    pub kind_spacing: [[u32; 2]; 7],
     pub flat_tiles: Grid<u8>,
     pub heights: Grid<f32>,
     pub tiles: Grid<u32>,
@@ -264,7 +264,7 @@ pub struct RandomMap {
     pub terrains: Vec<EeRmapScriptTerrain>,
     pub terrain_regions: Vec<EeRmapScriptRegion>,
     pub clump_circles: Vec<Vec<Circle>>,
-    pub available_animals: Vec<c_ulong>,
+    pub available_animals: Vec<u32>,
     pub forests: Vec<Forest>,
     pub tree_types: Vec<i32>,
     pub resource_kinds: Vec<ResourceKind>,
@@ -403,7 +403,7 @@ impl RandomMap {
         run_step(&mut map, step);
         self.random = map.random;
         self.random_integers = map.random_integers;
-        self.sc.num_team_players = map.s.num_team_players as c_ulong;
+        self.sc.num_team_players = map.s.num_team_players as u32;
         self.flat_tiles = map.flat_tiles;
         self.claimed_tiles = map.claimed_tiles;
         self.heights = map.heights;
@@ -730,31 +730,31 @@ impl RandomMap {
     /// terrain and cliff names (spaces removed) the scripts refer to.
     pub fn initialize_values(&mut self, world: World, seed: u32) {
         let c = world.context;
-        self.sc.seed = seed as c_ulong;
+        self.sc.seed = seed as u32;
         self.random.0.seed = seed;
         self.random_integers.0.seed = seed;
         let (height, width, _) = views::dimensions(world.map);
-        self.sc.maximum_y = (height << 1) as c_ulong;
-        self.sc.maximum_x = (width << 1) as c_ulong;
+        self.sc.maximum_y = (height << 1) as u32;
+        self.sc.maximum_x = (width << 1) as u32;
         self.script_directory = text(O::ScriptDirectory, 0, &[]);
-        self.sc.tile_count = h(O::MapTileCount, c, &[]) as c_ulong;
+        self.sc.tile_count = h(O::MapTileCount, c, &[]) as u32;
         self.clump_circles.clear();
-        self.sc.player_count = (h(O::PlayerCount, c, &[]) as c_long).wrapping_sub(1);
+        self.sc.player_count = (h(O::PlayerCount, c, &[]) as i32).wrapping_sub(1);
         // SAFETY: the game's live options (`EEGameOptions`' first base)
         self.sc.start_epoch = unsafe {
             (*((world.options + offset_of!(GameOptionsHead, fields)) as *const EeAppOptionsFields)).mEpochStart
         };
         // the scripts' size class: that of the smallest map size (gameoptions.yaml) at least this high
-        let height = height as u32 as c_ulong;
+        let height = height as u32 as u32;
         let mut best: Option<(i64, i64)> = None;
         for i in 0..h(O::RuleMapSizeCount, 0, &[]) {
             let tiles = h(O::RuleMapSizeTiles, 0, &[i]);
-            if tiles as u32 as c_ulong >= height && best.is_none_or(|(t, _)| tiles < t) {
+            if tiles as u32 as u32 >= height && best.is_none_or(|(t, _)| tiles < t) {
                 best = Some((tiles, h(O::RuleMapSizeScript, 0, &[i])));
             }
         }
         match best {
-            Some((_, script)) => self.sc.map_size = script as c_long,
+            Some((_, script)) => self.sc.map_size = script as i32,
             None => panic!("Verification failure (no map size of the rules holds the map: EERandomMap.cpp 1735)"),
         }
         for i in 0..views::class_count() as i64 {
@@ -865,7 +865,7 @@ impl RandomMap {
     /// player, neutral and moon rings.
     pub fn create_grids(&mut self, world: World) {
         let (height, width, size) = views::dimensions(world.map);
-        self.sc.grid_size = grid_size(height as u32, width as u32, self.sc.grid_size as u32) as c_ulong;
+        self.sc.grid_size = grid_size(height as u32, width as u32, self.sc.grid_size as u32) as u32;
         let n = (self.sc.grid_size as u32).wrapping_add(1);
         self.claimed_tiles = Grid::new(n, 0);
         self.tiles = Grid::new(n, 0);
@@ -1066,9 +1066,9 @@ impl RandomMap {
         let c = world.context;
         if self.sc.map_characteristics as u32 & MAP_PLANETS == MAP_PLANETS {
             let last = self.terrain_regions[self.terrain_regions.len() - 1].to as i32;
-            self.sc.num_terrain_bands = (last.wrapping_add(1) as u32 as c_ulong) / 100;
+            self.sc.num_terrain_bands = (last.wrapping_add(1) as u32 as u32) / 100;
             self.sc.terrain_band_offset =
-                self.random_integers.generate_int(0, self.sc.num_terrain_bands as u32 as i32) as u32 as c_ulong;
+                self.random_integers.generate_int(0, self.sc.num_terrain_bands as u32 as i32) as u32 as u32;
         }
         let l = layout();
         // SAFETY: gWorld's record (`mUsingCarbon = a[0] != 0`)
@@ -1125,7 +1125,7 @@ impl RandomMap {
                 world.map,
                 std::mem::offset_of!(crate::world::heads::MapHead, fields) as u64,
             ))
-            .mMapCharacteristics = self.sc.map_characteristics as u32 as i64 as c_ulong
+            .mMapCharacteristics = self.sc.map_characteristics as u32 as i64 as u32
         };
         true
     }
@@ -1260,13 +1260,13 @@ pub fn find_generator(list: &[Generator], name: &[u8]) -> Option<usize> {
 }
 
 /// `EERMGetNumberOfGenerators`.
-pub fn ee_rmap_generator_count() -> c_ulong {
-    generators().len() as c_ulong
+pub fn ee_rmap_generator_count() -> u32 {
+    generators().len() as u32
 }
 
 /// A generator's name (`display` false) or display name as a C string ("" past the end); valid until the list
 /// changes.
-pub fn ee_rmap_generator_text(index: c_ulong, display: bool) -> *const c_char {
+pub fn ee_rmap_generator_text(index: u32, display: bool) -> *const c_char {
     match generators().get(index as usize) {
         Some(g) => if display { &g.display } else { &g.name }.as_ptr().cast(),
         None => c"".as_ptr(),
@@ -1277,12 +1277,12 @@ pub fn ee_rmap_generator_text(index: c_ulong, display: bool) -> *const c_char {
 ///
 /// # Safety
 /// `name` is a C string; `out` is writable.
-pub unsafe fn ee_rmap_find_generator(name: *const c_char, out: *mut c_ulong) -> c_long {
+pub unsafe fn ee_rmap_find_generator(name: *const c_char, out: *mut u32) -> i32 {
     // SAFETY: the caller's guarantee
     match find_generator(&generators(), unsafe { CStr::from_ptr(name) }.to_bytes()) {
         Some(index) => {
             // SAFETY: the caller's guarantee
-            unsafe { *out = index as c_ulong };
+            unsafe { *out = index as u32 };
             0
         }
         None => 3,
@@ -1303,7 +1303,7 @@ pub unsafe fn ee_rmap_generator_display(name: *const c_char) -> *const c_char {
 }
 
 /// `EEClearRandomMapGenerators` (the shutdown's): 0.
-pub fn ee_rmap_generators_clear() -> c_long {
+pub fn ee_rmap_generators_clear() -> i32 {
     generators().clear();
     0
 }

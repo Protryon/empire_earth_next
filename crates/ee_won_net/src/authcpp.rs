@@ -8,7 +8,7 @@
 //! [`EeWonHostOp`](crate::hostop::EeWonHostOp). The C++ is asked only for a new `AsyncOp` (the core table) and a new
 //! `GetCertOp` (the maker AuthContext.cpp hands over: the op base's unit is not linked everywhere the core is).
 
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::c_void;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
@@ -42,8 +42,8 @@ fn ctx_completion(ctx: *mut c_void, call: unsafe extern "C" fn(*const EeWonAuthC
 }
 
 #[allow(clippy::unnecessary_cast)] // `long` is 64-bit on LP64
-unsafe extern "C" fn n_run(o: *mut c_void, mode: c_long, timeout: c_ulong) -> c_long {
-    op(o).map_or(crate::status::WS_NONE, |x| x.run(mode as i32, timeout as u32)) as c_long
+unsafe extern "C" fn n_run(o: *mut c_void, mode: i32, timeout: u32) -> i32 {
+    op(o).map_or(crate::status::WS_NONE, |x| x.run(mode as i32, timeout as u32)) as i32
 }
 /// `new AsyncOp` (one reference) completing to `StaticAutoRefreshCallback` on the context
 unsafe extern "C" fn n_new_timer(ctx: *mut c_void) -> *mut c_void {

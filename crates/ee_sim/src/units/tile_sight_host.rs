@@ -12,7 +12,6 @@ use crate::units::sight_host::{
 use crate::units::tile_sight::{self, SightWorld};
 use crate::world::{MapView, PlayerView, TileView, WorldRead, WorldView};
 use std::ffi::c_void;
-use std::os::raw::c_long;
 
 /// `gDoppelgangerManager.TileShown(tile a, x c, y d, player b)`
 pub const EE_UNITS_TILE_SIGHT_SHOWN: i32 = 14040;
@@ -152,8 +151,8 @@ pub extern "C" fn ee_units_tile_sight_player(
         scope,
         player as usize as *const c_void,
         tile as usize as *const c_void,
-        x as c_long,
-        y as c_long,
+        x as i32,
+        y as i32,
         0,
     );
     let (x, y) = if on != 0 { (x, y) } else { (0, 0) };

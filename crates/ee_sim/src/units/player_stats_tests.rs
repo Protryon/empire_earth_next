@@ -1,6 +1,6 @@
 use super::*;
 
-fn p(value: c_ulong, time: c_ulong) -> EeUnitsStatPoint {
+fn p(value: u32, time: u32) -> EeUnitsStatPoint {
     EeUnitsStatPoint { value, time }
 }
 
@@ -55,8 +55,8 @@ fn raise_and_lower_move_the_last_value_and_lower_never_below_zero() {
     assert_eq!(s.series[0x18].points, vec![p(0, 30)]);
     assert_eq!(s.max(0x18), 5);
     // a negative amount is the C++ unsigned long's wrap
-    s.raise(1, (-1i64) as c_ulong, 1, 0);
-    assert_eq!(s.last(1), c_ulong::MAX);
+    s.raise(1, (-1i64) as u32, 1, 0);
+    assert_eq!(s.last(1), u32::MAX);
 }
 
 #[test]

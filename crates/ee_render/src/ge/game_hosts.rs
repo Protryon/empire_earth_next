@@ -5,7 +5,6 @@
 //! The hosted constructors stay for the tests' own hosts.
 
 use std::ffi::c_void;
-use std::os::raw::c_ulong;
 
 use ee_base::math::types::Ge2DPoint;
 
@@ -20,7 +19,7 @@ unsafe extern "C" fn GEVertexHost(_: *mut c_void, op: EeGeBmpOp, obj: *mut c_voi
     // SAFETY: the host contract
     unsafe {
         match op {
-            EeGeBmpOp::RasterVertexArray => cppobj::made::vertex_array_make(a as c_ulong, b as c_ulong) as isize,
+            EeGeBmpOp::RasterVertexArray => cppobj::made::vertex_array_make(a as u32, b as u32) as isize,
             EeGeBmpOp::VertexDelete => {
                 cppobj::made::vertex_array_free(obj);
                 0
@@ -113,7 +112,7 @@ pub unsafe fn ee_ge_game_text_new(owner: *mut c_void, font: *mut c_void) -> *mut
 ///
 /// # Safety
 /// `owner` is the C++ material, live until `ee_ge_mat_destroy`.
-pub unsafe fn ee_ge_game_mat_new(owner: *mut c_void, screens: c_ulong, lods: c_ulong) -> *mut EeGeMat {
+pub unsafe fn ee_ge_game_mat_new(owner: *mut c_void, screens: u32, lods: u32) -> *mut EeGeMat {
     // SAFETY: as above
     unsafe { ee_ge_mat_new(GEObjectHost, owner, screens, lods) }
 }
@@ -125,9 +124,9 @@ pub unsafe fn ee_ge_game_mat_new(owner: *mut c_void, screens: c_ulong, lods: c_u
 pub unsafe fn ee_ge_game_font_new(
     owner: *mut c_void,
     name: *const c_void,
-    size: c_ulong,
-    style: c_ulong,
-    quality: c_ulong,
+    size: u32,
+    style: u32,
+    quality: u32,
 ) -> *mut EeGeFont {
     // SAFETY: as above
     unsafe { ee_ge_font_new(GEObjectHost, owner, name, size, style, quality) }
@@ -140,9 +139,9 @@ pub unsafe fn ee_ge_game_font_new(
 pub unsafe fn ee_ge_game_win_new(
     owner: *mut c_void,
     window: *mut c_void,
-    width: c_ulong,
-    height: c_ulong,
-    depth: c_ulong,
+    width: u32,
+    height: u32,
+    depth: u32,
     is_full_screen: bool,
 ) -> *mut crate::ge::smallobj::EeGeWin {
     // SAFETY: the caller's contract
@@ -192,7 +191,7 @@ pub unsafe fn ee_ge_game_texman_new(
 }
 
 /// Allocates a C++-compatible `GETextureSet*` (`Box::into_raw(Box::new(EeGeTextureSet*))`) in Rust.
-pub fn tset_make(width: c_ulong, height: c_ulong, coverage: c_ulong) -> *mut c_void {
+pub fn tset_make(width: u32, height: u32, coverage: u32) -> *mut c_void {
     Box::into_raw(Box::new(crate::ge::texset::ee_ge_tset_new(width, height, coverage, tset_dereference))).cast()
 }
 
@@ -236,9 +235,9 @@ unsafe extern "C" fn noop_rast_host(
 #[cfg(not(test))]
 unsafe extern "C" fn draw2d_game(
     rasterizer: *mut c_void,
-    screen: c_ulong,
+    screen: u32,
     cmd: *const crate::ge::list2d::EeGeDraw2D,
-) -> std::ffi::c_long {
+) -> i32 {
     use crate::ge::cppobj;
     use crate::ge::list2d::EeGeDraw2DKind;
     // SAFETY: live rasterizer and draw command
@@ -322,12 +321,7 @@ unsafe extern "C" fn dx7_window_error(error: *const std::ffi::c_char) {
 }
 
 #[cfg(not(test))]
-unsafe extern "C" fn probe_new_window(
-    window: *mut c_void,
-    width: c_ulong,
-    height: c_ulong,
-    style: c_ulong,
-) -> *mut c_void {
+unsafe extern "C" fn probe_new_window(window: *mut c_void, width: u32, height: u32, style: u32) -> *mut c_void {
     let b = Box::into_raw(Box::new(core::ptr::null_mut::<crate::ge::smallobj::EeGeWin>()));
     // SAFETY: `b` is live until `WindowDelete` frees it.
     unsafe { *b = crate::ge::game_hosts::ee_ge_game_win_new(b.cast(), window, width, height, style, true) };
@@ -378,10 +372,10 @@ unsafe extern "C" fn dx7_game_obj_host(
 pub unsafe fn ee_dx7sc_game_create_window(
     x: f32,
     y: f32,
-    width: c_ulong,
-    height: c_ulong,
+    width: u32,
+    height: u32,
     title: *const std::ffi::c_char,
-    style: c_ulong,
+    style: u32,
     out_window: *mut *mut c_void,
 ) -> i32 {
     // SAFETY: the caller's contract

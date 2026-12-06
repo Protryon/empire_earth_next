@@ -6,8 +6,6 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::os::raw::{c_long, c_ulong};
-
 use crate::combat::damage::{
     EE_COMBAT_W_AREA_CAPTURE, EE_COMBAT_W_DAMAGE_CAPTURE, EE_COMBAT_W_EXPERIENCE, EE_COMBAT_W_HIT_CAPTURE,
     EE_COMBAT_W_NODE_NEXT, EE_COMBAT_W_NODE_UNIT, EE_COMBAT_W_SET_RESOURCE, EE_COMBAT_W_TILE_UNITS,
@@ -87,16 +85,16 @@ fn reach_op(t: &WorldRead, code: i32, object: u64, other: u64, a: &mut EeCombatW
             // SAFETY: the operation's live units
             let (x, y) = unsafe { UnitView::of(t, other) }?.tile_xy();
             // SAFETY: as above
-            u64::from(unsafe { crate::astar::cm_unit::can_get_to_unit(object, x as c_long, y as c_long) })
+            u64::from(unsafe { crate::astar::cm_unit::can_get_to_unit(object, x as i32, y as i32) })
         }
         EE_COMBAT_W_CONTINENT_AT => {
             // SAFETY: as above
             let (x, y) = unsafe { UnitView::of(t, object) }?.tile_xy();
             let r = r?;
-            if (x as c_ulong) >= r.width || (y as c_ulong) >= r.height {
+            if (x as u32) >= r.width || (y as u32) >= r.height {
                 return Some(0);
             }
-            match r.continent_id_at(x as c_long, y as c_long) {
+            match r.continent_id_at(x as i32, y as i32) {
                 0 => 0,
                 id => r.tables().tables[EeAStarCmTable::Continents as usize].get(id as usize).copied().unwrap_or(0),
             }
@@ -115,13 +113,12 @@ fn reach_op(t: &WorldRead, code: i32, object: u64, other: u64, a: &mut EeCombatW
             // SAFETY: the operation's live units
             let modifier = unsafe { crate::astar::modifier_obj::new_attackable(object, other) };
             let window = crate::astar::pm_entry::EePathWindow {
-                top: a[4] as c_long as i32,
-                left: a[5] as c_long as i32,
-                bottom: a[6] as c_long as i32,
-                right: a[7] as c_long as i32,
+                top: a[4] as i32 as i32,
+                left: a[5] as i32 as i32,
+                bottom: a[6] as i32 as i32,
+                right: a[7] as i32 as i32,
             };
-            let (from, to) =
-                ((a[0] as c_long as i32, a[1] as c_long as i32), (a[2] as c_long as i32, a[3] as c_long as i32));
+            let (from, to) = ((a[0] as i32 as i32, a[1] as i32 as i32), (a[2] as i32 as i32, a[3] as i32 as i32));
             // SAFETY: as above; the live map and the modifier made here
             let path = unsafe {
                 crate::astar::pm_entry::find_path(
@@ -131,7 +128,7 @@ fn reach_op(t: &WorldRead, code: i32, object: u64, other: u64, a: &mut EeCombatW
                     to,
                     window,
                     0xb,
-                    a[8] as c_long as i32,
+                    a[8] as i32 as i32,
                     crate::astar::modifier_obj::handle(&modifier),
                 )
             };
@@ -290,7 +287,7 @@ pub unsafe fn world_op(
             unit_effect(object, effect);
         }
         EE_COMBAT_W_SPARKS_AT => {
-            let (x, y) = (a[0] as c_long as i64, a[1] as c_long as i64);
+            let (x, y) = (a[0] as i32 as i64, a[1] as i32 as i64);
             let height = WorldView::global(t)?.map()?.tile(x, y)?.height();
             let at = Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: height };
             let effect = effects().graphic_effect(GRAPHIC_EFFECT_IMPACT_SPARKS);
@@ -307,7 +304,7 @@ pub unsafe fn world_op(
         EE_COMBAT_W_SET_RESOURCE => {
             let f = unit(object)?.fields().ptr() as *mut EeUnitsUnitFields;
             // SAFETY: as above (the EEUnit's record)
-            unsafe { (*f).mResourceAmount = a[0] as c_long };
+            unsafe { (*f).mResourceAmount = a[0] as i32 };
         }
         EE_COMBAT_W_SPECIAL_OFF => {
             let c = complex_mut(&unit(object)?);
@@ -317,15 +314,15 @@ pub unsafe fn world_op(
         EE_COMBAT_W_SET_AMMUNITION => {
             let c = complex_mut(&unit(object)?);
             // SAFETY: as above (`SetAmmunition`'s store)
-            unsafe { (*c).mAmmunition = a[0] as c_ulong };
+            unsafe { (*c).mAmmunition = a[0] as u32 };
         }
         EE_COMBAT_W_SET_FLIGHT_TIME => {
             let c = complex_mut(&unit(object)?);
             // SAFETY: as above (`SetFlightTime`'s store)
-            unsafe { (*c).mFlightTime = a[0] as c_long };
+            unsafe { (*c).mFlightTime = a[0] as i32 };
         }
         EE_COMBAT_W_TILE_UNITS => {
-            let (x, y) = (a[0] as c_long as i64, a[1] as c_long as i64);
+            let (x, y) = (a[0] as i32 as i64, a[1] as i32 as i64);
             return Some(match WorldView::global(t)?.map()?.tile(x, y) {
                 // SAFETY: a live tile's node list head
                 Some(tile) => unsafe { pointer(tile.handle(), layout().tile_units) },
@@ -357,7 +354,7 @@ pub unsafe fn world_op(
         }
         EE_COMBAT_W_TILE_AT => {
             // gWorld.GetMap()->GetTileAtLocation((long)a[0], (long)a[1]) != NULL
-            let (x, y) = (a[0] as c_long as i64, a[1] as c_long as i64);
+            let (x, y) = (a[0] as i32 as i64, a[1] as i32 as i64);
             return Some(u64::from(WorldView::global(t)?.map()?.tile(x, y).is_some()));
         }
         EE_COMBAT_W_CORNER_BLOCKED => {

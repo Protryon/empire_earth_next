@@ -4,7 +4,7 @@
 //! `EEIsScenarioFile` (a file name's lowered ending against the scenario extension, over ee_base's UString records).
 
 use std::cell::RefCell;
-use std::ffi::{c_char, c_ulong, c_void, CStr};
+use std::ffi::{c_char, c_void, CStr};
 use std::mem::MaybeUninit;
 
 use ee_base::ustring::{
@@ -19,7 +19,7 @@ thread_local! {
 
 /// The name (`length` its UString length, `text` its bytes up to the terminator) with its last three characters
 /// replaced by "txt" (UString::Copy's count of `length - 3`, clamped to the text), or kept.
-pub fn save_text_name(text: &[u8], length: c_ulong, keep: bool) -> Vec<u8> {
+pub fn save_text_name(text: &[u8], length: u32, keep: bool) -> Vec<u8> {
     if keep {
         return text.to_vec();
     }
@@ -34,7 +34,7 @@ pub fn save_text_name(text: &[u8], length: c_ulong, keep: bool) -> Vec<u8> {
 ///
 /// # Safety
 /// `name` is a C string.
-pub unsafe fn ee_gamecpp_save_text_name(name: *const c_char, length: c_ulong, keep: bool) -> *const c_char {
+pub unsafe fn ee_gamecpp_save_text_name(name: *const c_char, length: u32, keep: bool) -> *const c_char {
     let text = CStr::from_ptr(name).to_bytes();
     let mut out = save_text_name(text, length, keep);
     out.push(0);

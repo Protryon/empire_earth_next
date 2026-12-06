@@ -9,7 +9,6 @@
 
 use std::collections::BTreeMap;
 use std::mem::offset_of;
-use std::os::raw::{c_long, c_ulong};
 
 use ee_base::math::types::GeTransformation;
 use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
@@ -60,7 +59,7 @@ pub(crate) struct FUnit {
     next_part: usize,
     /// the physical model's scale and frame, the turret angles (effect_reads.rs' object layout)
     pub(crate) phys_scale: f32,
-    pub(crate) phys_frame: c_ulong,
+    pub(crate) phys_frame: u32,
     pub(crate) turret_angles: usize,
 }
 
@@ -103,7 +102,7 @@ pub(crate) struct FPlayer {
 #[repr(C)]
 #[derive(Default)]
 struct FTile {
-    terrain: c_long,
+    terrain: i32,
     units: usize,
     visibility: usize,
     height: f32,
@@ -166,10 +165,10 @@ fn addr<T>(b: &T) -> usize {
 
 #[derive(Clone, Default)]
 struct KClass {
-    category: c_ulong,
-    tile: c_long,
-    family: c_ulong,
-    kind: c_ulong,
+    category: u32,
+    tile: i32,
+    family: u32,
+    kind: u32,
     selection: f32,
     scale: f32,
     shadow: f32,
@@ -187,8 +186,8 @@ struct KClass {
 struct KStats {
     scale: f32,
     range: f32,
-    max: c_long,
-    power: c_long,
+    max: i32,
+    power: i32,
     model: u64,
     name: String,
 }
@@ -196,7 +195,7 @@ struct KStats {
 #[derive(Clone, Default)]
 struct KPlayer {
     color: [f32; 3],
-    enemies: [c_ulong; 4],
+    enemies: [u32; 4],
     human: bool,
     unchanged: bool,
     civ: String,
@@ -210,9 +209,9 @@ struct KUnit {
     class: usize,
     stats: usize,
     player: usize,
-    tile: (c_long, c_long),
-    resource: (c_ulong, c_long),
-    hp: c_long,
+    tile: (i32, i32),
+    resource: (u32, i32),
+    hp: i32,
     editor: bool,
     hidden: u8,
     complex: Option<KComplex>,
@@ -222,7 +221,7 @@ struct KUnit {
 struct KComplex {
     transform: [[f32; 4]; 4],
     scale: f32,
-    frame: c_ulong,
+    frame: u32,
     tinted: bool,
     color: [f32; 3],
     built: bool,
@@ -234,13 +233,13 @@ struct KComplex {
     orbitals: usize,
     wheels: usize,
     cargo: Vec<u32>,
-    power: c_long,
-    research: c_long,
-    production: c_long,
-    next_frame: c_long,
+    power: i32,
+    research: i32,
+    production: i32,
+    next_frame: i32,
     command: i64,
-    animation: c_ulong,
-    effects: Vec<(i64, c_ulong)>,
+    animation: u32,
+    effects: Vec<(i64, u32)>,
     previous: i64,
     next: i64,
     side: bool,
@@ -257,12 +256,12 @@ struct KFrame {
     current: usize,
     camera: [[f32; 4]; 4],
     units: Vec<KUnit>,
-    tiles: Vec<((c_long, c_long), u32, Vec<u32>)>,
+    tiles: Vec<((i32, i32), u32, Vec<u32>)>,
     viewed: i64,
     selected_viewed: i64,
     group: Vec<u32>,
     pointed: i64,
-    rect: Vec<c_ulong>,
+    rect: Vec<u32>,
     sway: u32,
     entries: Vec<Vec<String>>,
     objects: Vec<Vec<String>>,
@@ -530,7 +529,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
     }
     for (i, k) in g.players.iter().enumerate() {
         let mut p = FPlayer::default();
-        p.head.rts.mPlayerID = i as c_ulong;
+        p.head.rts.mPlayerID = i as u32;
         p.head.objects.mColor = ee_base::math::types::GeColor { red: k.color[0], green: k.color[1], blue: k.color[2] };
         p.head.saved.mEnemies[..4].copy_from_slice(&k.enemies);
         w.players.push(Box::new(p));
@@ -551,7 +550,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
     w.map.tiles = w.tile_pointers.as_ptr() as usize;
     for k in &f.units {
         let mut u = FUnit::default();
-        u.rts.mUnitID = k.id as c_ulong;
+        u.rts.mUnitID = k.id as u32;
         u.rts.mTileX = k.tile.0;
         u.rts.mTileY = k.tile.1;
         u.rts.mIsEditorSelected = k.editor;
@@ -672,10 +671,10 @@ impl FillHost for Host<'_> {
         assert_eq!(index, 0);
         self.g.model_frames[self.g.object_model0[object as usize - 1]]
     }
-    fn water_tile(&mut self, x: c_long, y: c_long) -> bool {
+    fn water_tile(&mut self, x: i32, y: i32) -> bool {
         ((x + 2 * y) % 7 + 7) % 7 == 0
     }
-    fn valid_tile(&mut self, x: c_long, y: c_long) -> bool {
+    fn valid_tile(&mut self, x: i32, y: i32) -> bool {
         (0..64).contains(&x) && (0..64).contains(&y)
     }
     fn ground_z(&mut self, p: [f32; 3]) -> f32 {
@@ -684,7 +683,7 @@ impl FillHost for Host<'_> {
     fn physical_scale(&mut self, unit: u64) -> f32 {
         self.unit_of(unit).complex.as_ref().unwrap().scale
     }
-    fn physical_frame(&mut self, unit: u64) -> c_ulong {
+    fn physical_frame(&mut self, unit: u64) -> u32 {
         self.unit_of(unit).complex.as_ref().unwrap().frame
     }
     fn tint(&mut self, unit: u64) -> EeGfxColor {
@@ -741,7 +740,7 @@ impl FillHost for Host<'_> {
             None => EeGfxFillMorale::default(),
         }
     }
-    fn scaffolding(&mut self, player: c_long, class: u64) -> u64 {
+    fn scaffolding(&mut self, player: i32, class: u64) -> u64 {
         let s = self.class_of(class).scaffolding;
         if s < 0 {
             return 0;
@@ -751,10 +750,10 @@ impl FillHost for Host<'_> {
         let last = self.g.classes.iter().rposition(|c| c.kind == kind).unwrap();
         self.g.stats[player as usize * 24 + last].model + 1
     }
-    fn unit(&mut self, id: c_long) -> u64 {
+    fn unit(&mut self, id: i32) -> u64 {
         u32::try_from(id).ok().and_then(|id| self.w.by_id.get(&id)).map_or(0, |&i| addr(&*self.w.units[i]) as u64)
     }
-    fn waypoint(&mut self, carrier: u64, _x: c_long, _y: c_long) -> EeGfxFillPoint {
+    fn waypoint(&mut self, carrier: u64, _x: i32, _y: i32) -> EeGfxFillPoint {
         match self.unit_of(carrier).complex.as_ref().unwrap().waypoint {
             Some(p) => EeGfxFillPoint { found: true, point: p },
             None => EeGfxFillPoint::default(),
@@ -809,19 +808,19 @@ fn parse_entry(t: &[String], classes: &[usize]) -> Entry {
     (h.scale, h.selection_size, h.shadow_scale, h.ff4, h.ground_z) = (f[0], f[1], f[2], f[3], f[4]);
     (h.opacity, h.health, h.fraction, h.sub_model_offset_scale, h.fog_scale) = (f[5], f[6], f[7], f[8], f[9]);
     let n: Vec<i64> = t[i + 14..i + 27].iter().map(|s| s.parse().unwrap()).collect();
-    h.category = n[0] as c_long;
-    h.unit_class_index = n[1] as c_ulong;
-    h.l118 = n[2] as c_long;
-    h.command_type = n[3] as c_long;
-    h.current_research = n[4] as c_long;
-    h.animation = n[5] as c_long;
-    h.grid_size = n[6] as c_long;
-    h.current_frame = n[7] as c_ulong;
-    h.next_frame = n[8] as c_ulong;
-    h.l134 = n[9] as c_long;
-    h.unit_id = n[10] as c_ulong;
-    h.player_id = n[11] as c_long;
-    h.area_effect_strength = n[12] as c_ulong;
+    h.category = n[0] as i32;
+    h.unit_class_index = n[1] as u32;
+    h.l118 = n[2] as i32;
+    h.command_type = n[3] as i32;
+    h.current_research = n[4] as i32;
+    h.animation = n[5] as i32;
+    h.grid_size = n[6] as i32;
+    h.current_frame = n[7] as u32;
+    h.next_frame = n[8] as u32;
+    h.l134 = n[9] as i32;
+    h.unit_id = n[10] as u32;
+    h.player_id = n[11] as i32;
+    h.area_effect_strength = n[12] as u32;
     let b = t[i + 27].as_bytes();
     h.can_place = b[0] == b'1';
     h.is_fogged = b[1] == b'1';

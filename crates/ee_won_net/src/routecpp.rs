@@ -13,7 +13,7 @@
 //! - [`ee_won_smart_handle_input`]: `SmartRoutingConnection::HandleInput`: the chat input's action sent as its
 //!   request.
 
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 use std::ptr::null_mut;
 
 use crate::buffer::EeWonWriteBuffer;
@@ -390,7 +390,7 @@ unsafe fn firewall_listen(op: *mut EeWonRouteOp, cpp: *mut c_void) -> bool {
         }
         if status != 0 {
             // SAFETY: the live C++ op
-            unsafe { n_op_finish(cpp, status as c_long) };
+            unsafe { n_op_finish(cpp, status as i32) };
             return false;
         }
         let port = socket(s).map_or(0, |x| x.local_port());
@@ -459,18 +459,18 @@ pub unsafe fn ee_won_routeop_send(op: *mut EeWonRouteOp, cpp: *mut c_void) {
 
 // ---- the connection's hooks
 
-unsafe extern "C" fn n_route_type(o: *mut c_void) -> c_long {
+unsafe extern "C" fn n_route_type(o: *mut c_void) -> i32 {
     let r = route_op(o);
     // SAFETY: the op's live Rust object
     if r.is_null() {
         0
     } else {
-        unsafe { (*r).0.ty as c_long }
+        unsafe { (*r).0.ty as i32 }
     }
 }
 unsafe extern "C" fn n_route_derived(o: *mut c_void) -> bool {
     // SAFETY: as n_route_type
-    unsafe { n_route_type(o) == T_DERIVED as c_long }
+    unsafe { n_route_type(o) == T_DERIVED as i32 }
 }
 /// `HandleReply`: the Rust op's read; the create op's leave (`CheckLeaveGroup`) as a leave request on the op's
 /// connection; a read cut short sets `threw` after it.
@@ -501,7 +501,7 @@ unsafe extern "C" fn n_route_reply(
         }
     }
 }
-unsafe extern "C" fn n_route_end(o: *mut c_void, unsolicited: bool, status: c_long) {
+unsafe extern "C" fn n_route_end(o: *mut c_void, unsolicited: bool, status: i32) {
     if let Some(x) = op(o) {
         x.set_mode(2);
         if unsolicited {

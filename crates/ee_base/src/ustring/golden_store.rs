@@ -56,7 +56,7 @@ impl Replay {
     }
 
     unsafe fn line(&mut self, f: &[&str]) -> String {
-        let n = |i: usize| f[i].parse::<c_ulong>().unwrap();
+        let n = |i: usize| f[i].parse::<u32>().unwrap();
         let tail = match f[0] {
             "seq" | "def" | "leg" => {
                 match f[0] {
@@ -143,7 +143,7 @@ impl Replay {
                 let back = f[0].starts_with("back");
                 let r = if f[0].ends_with('s') {
                     let t = c_text(f[2]);
-                    ee_ustring_find(k, t.as_ptr(), t.as_bytes().len() as c_ulong, n(3), back)
+                    ee_ustring_find(k, t.as_ptr(), t.as_bytes().len() as u32, n(3), back)
                 } else {
                     let j = self.slot(f[2]);
                     ee_ustring_find(k, (*j).string, (*j).length, n(3), back)
@@ -185,8 +185,7 @@ impl Replay {
                 }
                 let mut out = String::new();
                 for &(first, last) in &pairs {
-                    let mut s =
-                        fresh(|p| ee_ustring_indexed_substring(p, k, c_ulong::from(first), c_ulong::from(last)));
+                    let mut s = fresh(|p| ee_ustring_indexed_substring(p, k, u32::from(first), u32::from(last)));
                     out += &state(&s);
                     ee_ustring_free(&mut s);
                 }
@@ -210,7 +209,7 @@ impl Replay {
                         read = (length as usize).min(data.len());
                         std::ptr::copy_nonoverlapping(data.as_ptr(), buffer.cast::<u8>(), read);
                     }
-                    if result == 0 && read as c_ulong != length {
+                    if result == 0 && read as u32 != length {
                         result = 9;
                     }
                 }
@@ -247,7 +246,7 @@ impl Replay {
                 let t = c_text(f[2]);
                 let mut text = t.as_bytes().to_vec();
                 text.extend_from_slice(format!("|{}", f[3]).as_bytes());
-                let size = text.len() as c_ulong + 1;
+                let size = text.len() as u32 + 1;
                 let buffer = ee_ustring_format_buffer(k, size);
                 text.push(0);
                 std::ptr::copy(text.as_ptr(), buffer.cast::<u8>(), text.len());

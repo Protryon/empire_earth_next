@@ -23,9 +23,7 @@ impl UiHost for ManagerHost {
             return r;
         }
         match op {
-            ui_manager::EE_SCREENS_UM_OP_ENGINE_COUNT => {
-                crate::cp_engine::ee_cp_engine_choice_count() as core::ffi::c_ulong as i64
-            }
+            ui_manager::EE_SCREENS_UM_OP_ENGINE_COUNT => crate::cp_engine::ee_cp_engine_choice_count() as u32 as i64,
             ui_manager::EE_SCREENS_UM_OP_MUSIC => {
                 ui15a_direct::um_music(self.0);
                 0
@@ -76,11 +74,7 @@ pub unsafe fn ee_screens_ui_manager_new(rec: *mut EeScreensUiManagerFields) {
             };
             ui_manager::update_keyboard(&mut ManagerHost(&mut call as *mut _ as *mut c_void)) as isize
         }
-        unsafe fn db_find_file(
-            path: *mut c_void,
-            name: *const core::ffi::c_char,
-            out: *mut *mut c_void,
-        ) -> core::ffi::c_long {
+        unsafe fn db_find_file(path: *mut c_void, name: *const core::ffi::c_char, out: *mut *mut c_void) -> i32 {
             crate::gamecpp::db_text::ee_gamecpp_db_find_file(path, name, out)
         }
         fn update_mouse(manager: usize, x: f32, y: f32) -> isize {
@@ -123,11 +117,7 @@ pub fn ee_screens_reset_graphics_values() {
 
 /// `EEChangeGameScreen(width, height, flag)` (Empire Earth.cpp).
 pub fn ee_screens_change_game_screen(width: u32, height: u32, flag: bool) {
-    crate::gamecpp::startup::ee_gamecpp_startup_change_screen(
-        width as core::ffi::c_ulong,
-        height as core::ffi::c_ulong,
-        flag,
-    );
+    crate::gamecpp::startup::ee_gamecpp_startup_change_screen(width as u32, height as u32, flag);
 }
 
 /// `EEUpdateLandContinents()` (EECloakingUtilities.cpp: the units' cloak body).

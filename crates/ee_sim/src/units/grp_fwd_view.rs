@@ -10,7 +10,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::ffi::c_void;
-use std::os::raw::c_long;
 use std::ptr::null_mut;
 
 use crate::tech::calamity_class::EeCalamityClassFields;
@@ -25,7 +24,7 @@ use crate::world::unit_class_fields::EeUnitsUnitClassLinks;
 use crate::world::unit_fields::EeUnitsUnitFields;
 
 fn long(v: i64) -> i64 {
-    v as c_long as i64
+    v as i32 as i64
 }
 
 /// `mComplexUnit`
@@ -45,7 +44,7 @@ unsafe fn has_action(class: u64, key: i64) -> bool {
     // SAFETY: the caller's contract
     let script =
         unsafe { (*((class as usize + layout().class_links as usize) as *const EeUnitsUnitClassLinks)).mAIScript };
-    crate::units::script::ee_units_script_find(script as u64, key as c_long as i32) != 0
+    crate::units::script::ee_units_script_find(script as u64, key as i32 as i32) != 0
 }
 
 /// The answer of the groups' host's statement `op` when its member's body is Rust (None: the C++ host's).
@@ -83,9 +82,7 @@ pub(crate) unsafe fn ag_fwd(op: i32, a: u64, c: i64, d: i64) -> Option<i64> {
                 (*q).add_time_now(1);
                 0
             }
-            EE_UNITS_AG_CAN_GET_TO => {
-                i64::from(crate::astar::cm_unit::ee_astar_cm_can_get_to(a, c as c_long, d as c_long))
-            }
+            EE_UNITS_AG_CAN_GET_TO => i64::from(crate::astar::cm_unit::ee_astar_cm_can_get_to(a, c as i32, d as i32)),
             EE_UNITS_AG_HAS_ACTION => i64::from(has_action(a, c)),
             _ => return None,
         })
@@ -94,8 +91,8 @@ pub(crate) unsafe fn ag_fwd(op: i32, a: u64, c: i64, d: i64) -> Option<i64> {
 
 thread_local! {
     /// The unit bodies' shared locals (EEUnitAI.cpp's `sUhTile`, `sUhRing` until units round 21).
-    static UH_TILE: std::cell::Cell<[c_long; 2]> = const { std::cell::Cell::new([0; 2]) };
-    static UH_RING: std::cell::Cell<c_long> = const { std::cell::Cell::new(0) };
+    static UH_TILE: std::cell::Cell<[i32; 2]> = const { std::cell::Cell::new([0; 2]) };
+    static UH_RING: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
 }
 
 /// The answer of the unit bodies' host's statement `op` when its member's body is Rust (None: the C++ host's).
@@ -130,7 +127,7 @@ pub(crate) unsafe fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i
             EE_UNITS_UH_CREATE_BUILDING => {
                 // SAFETY: the database's classes, live while the bodies run
                 let t = crate::world::view::WorldRead::begin();
-                let class = crate::world::view::ClassView::by_index(&t, a as c_long as usize)?.handle();
+                let class = crate::world::view::ClassView::by_index(&t, a as i32 as usize)?.handle();
                 let tile = (long(c) as u32 as u64 | ((long(d) as u32 as u64) << 32)) as i64;
                 crate::units::uc_fwd_view::create_unit(class, 0, tile, long(b as i64), false)
             }
@@ -265,7 +262,7 @@ pub(crate) unsafe fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i
                         i,
                     )
                 };
-                UH_TILE.set([field(2) as c_long, field(3) as c_long]);
+                UH_TILE.set([field(2) as i32, field(3) as i32]);
                 0
             }
             EE_UNITS_UH_TILE_POINT_X => UH_TILE.get()[0] as i64,

@@ -6,7 +6,6 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 #![allow(clippy::missing_safety_doc)]
 
-use core::ffi::{c_long, c_ulong};
 use std::sync::atomic::AtomicBool;
 
 use ee_sim::tech::area_effect::{is_immunity, EeAreaEffectFields, EeAreaEffectList, EeCxxAreaEffect};
@@ -41,8 +40,8 @@ pub extern "C" fn ee_screens_ael_assign(list: *mut EeAreaEffectList, other: *con
 }
 
 /// `Checksum()`: the location's bits, the player and the owner's id (0 without one).
-pub extern "C" fn ee_screens_ae_checksum(effect: *mut EeCxxAreaEffect) -> c_long {
-    crate::screens::civ_direct::aec_checksum(effect as usize) as c_long
+pub extern "C" fn ee_screens_ae_checksum(effect: *mut EeCxxAreaEffect) -> i32 {
+    crate::screens::civ_direct::aec_checksum(effect as usize) as i32
 }
 
 /// `Dump(file)`: the out-of-synch dump's four lines (the location, the owner's id, the player) on the C stream.
@@ -53,9 +52,9 @@ pub unsafe extern "C" fn ee_screens_ae_dump(effect: *mut EeCxxAreaEffect, file: 
     let e = effect as usize;
     let f = *(Ffi.ae_fields(e) as *const EeAreaEffectFields);
     let owner = if f.mUnit.is_null() {
-        -1i64 as c_long as c_ulong
+        -1i64 as i32 as u32
     } else {
-        crate::screens::civ_direct::aes_unit_id(f.mUnit as usize) as c_ulong
+        crate::screens::civ_direct::aes_unit_id(f.mUnit as usize) as u32
     };
     for line in [
         format!(
@@ -121,11 +120,11 @@ pub fn ee_screens_ae_is_immunity(effect: usize) -> bool {
 /// `Modify(kind, *value, *out)` (`ael_modify`: `value` and `out` the caller's longs, maybe the same).
 pub unsafe fn ee_screens_ae_modify(effect: usize, kind: i64, value: usize, out: usize) -> bool {
     // SAFETY: the caller's long, read at the call (as the original's by-value copy)
-    let v = unsafe { *(value as *const c_long) };
-    match obj::modify(&mut Ffi, effect, kind as c_long, v) {
+    let v = unsafe { *(value as *const i32) };
+    match obj::modify(&mut Ffi, effect, kind as i32, v) {
         Some(m) => {
             // SAFETY: the caller's out long
-            unsafe { *(out as *mut c_long) = m };
+            unsafe { *(out as *mut i32) = m };
             true
         }
         None => false,
@@ -160,13 +159,13 @@ pub fn ee_screens_ae_in_range(effect: usize, x: f32, y: f32) -> bool {
 /// The effect's template's `AffectsPlayer(player, (long)(unsigned long)other)` (`aem_affects_player`).
 pub fn ee_screens_ae_affects_player(effect: usize, player: i64, other: u64) -> bool {
     let t = Ffi.ae_template(effect);
-    obj::template_affects(&mut Ffi, t, player as i32, other as c_ulong as c_long as i32, false)
+    obj::template_affects(&mut Ffi, t, player as i32, other as u32 as i32 as i32, false)
 }
 
 /// The same reversed (`aem_affects_player_reversed`).
 pub fn ee_screens_ae_affects_player_reversed(effect: usize, player: i64, other: u64) -> bool {
     let t = Ffi.ae_template(effect);
-    obj::template_affects(&mut Ffi, t, player as i32, other as c_ulong as c_long as i32, true)
+    obj::template_affects(&mut Ffi, t, player as i32, other as u32 as i32 as i32, true)
 }
 
 pub fn ee_screens_aem_tick(manager: usize, elapsed: f32) {
