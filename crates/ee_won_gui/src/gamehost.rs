@@ -20,9 +20,9 @@ const _: () = assert!(EE_WON_COMP_MEMBERS_AT + std::mem::size_of::<EeWonCompMemb
 
 /// The Rust root of the game's component `c` when it is a root container (its container links it from the root's
 /// making to its destruction, the life of a `RootContainer` vtable), else NULL.
-pub(crate) fn root_obj(c: isize) -> *const crate::rootobj::EeWonRoot {
+pub(crate) fn root_obj(c: isize) -> Option<std::sync::Arc<crate::rootobj::EeWonRoot>> {
     if c == 0 {
-        return std::ptr::null();
+        return None;
     }
     let ct = crate::compmem::get(c).ct as *const crate::ctobj::EeWonContainer;
     crate::ctobj::ct_root(ct)
@@ -45,7 +45,7 @@ pub(crate) fn comp_op(k: K, b: isize, c: isize, d: isize) -> Option<isize> {
     Some(match k {
         // `dynamic_cast<RootContainer*>(b)`
         K::AsRoot => {
-            if root_obj(b).is_null() {
+            if root_obj(b).is_none() {
                 0
             } else {
                 b
@@ -56,9 +56,8 @@ pub(crate) fn comp_op(k: K, b: isize, c: isize, d: isize) -> Option<isize> {
         K::RootWin => unsafe { member(b, EE_WON_ROOT_WINDOW_AT) },
         // `((RootContainer*)b)->AddBG((BackgroundGrabber*)c)`
         K::RootAddBG => {
-            let r = root_obj(b);
-            if !r.is_null() {
-                crate::rootobj::ee_won_root_call(r, crate::rootobj::EeWonRootCall::AddBG, c, 0, 0);
+            if let Some(r) = root_obj(b) {
+                r.call(crate::rootobj::EeWonRootCall::AddBG, c, 0, 0);
             }
             0
         }

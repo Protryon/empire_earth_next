@@ -466,11 +466,11 @@ pub(crate) fn new_root(window: isize) -> isize {
     let c = make(EeWonMadeClass::Root);
     container(c);
     let ct = crate::compmem::get(c).ct as *const crate::ctobj::EeWonContainer;
-    let r = crate::rootobj::ee_won_root_new(c as *mut c_void, None, ct);
+    let r = crate::rootobj::RootRef::new(c as *mut c_void, None, ct);
+    attach_widget(c, r.into_arc());
     // SAFETY: the new component's tail
     unsafe {
         (*(c as *mut Made)).tail[0] = window;
-        (*(c as *mut Made)).tail[1] = r as isize;
     }
     let k = crate::compobj::comp();
     k.call(c, crate::compobj::EeWonCompCall::SetDefaultCursor, crate::cursorobj::ee_won_cursor_standard(0), 0, 0);
@@ -1689,7 +1689,11 @@ pub(crate) unsafe fn free(p: *mut c_void) {
             }
         }
         // ~RootContainer: its Rust root (the queued backgrounds' images given back); ~Container below
-        M::Root => crate::rootobj::ee_won_root_free(m.tail[1] as *mut crate::rootobj::EeWonRoot),
+        M::Root => {
+            if let Some(o) = detach_widget::<crate::rootobj::EeWonRoot>(p as isize) {
+                o.unlink_and_destroy();
+            }
+        }
         M::TabBar => crate::tabobj::ee_won_tabbar_free(m.tail[0] as *mut crate::tabobj::EeWonTabBar),
         // ~ComboBox: its Rust combo box, then its parts given back
         M::ComboBox => {

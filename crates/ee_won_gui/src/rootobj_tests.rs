@@ -87,12 +87,11 @@ fn the_invalid_rectangle_is_a_union() {
 // ---- the golden's replay: component 1 the root over container 1
 
 thread_local! {
-    static ROOT: Cell<usize> = const { Cell::new(0) };
+    static ROOT: std::cell::RefCell<Option<RootRef>> = const { std::cell::RefCell::new(None) };
 }
 
-fn root_of() -> Option<std::sync::Arc<EeWonRoot>> {
-    let p = ROOT.with(|t| t.get());
-    crate::handles::lookup::<EeWonRoot>(p)
+fn root_of() -> Option<RootRef> {
+    ROOT.with(|t| t.borrow().clone())
 }
 
 /// The root's overrides of the container's calls (the C++ test's `RootOverride`).
@@ -224,9 +223,8 @@ fn word(w: &str, n: &[i64]) -> bool {
         "grab" => {} // the driver's change of a grabber: its reads are traced
         "root-new" => {
             let ct = ct_ptr(1) as *const EeWonContainer;
-            // SAFETY: container 1 is live
-            let r = ee_won_root_new(std::ptr::dangling_mut::<c_void>(), Some(replay_host), ct);
-            ROOT.with(|t| t.set(r as usize));
+            let r = RootRef::new(std::ptr::dangling_mut::<c_void>(), Some(replay_host), ct);
+            ROOT.with(|t| *t.borrow_mut() = Some(r));
         }
         "root" => {
             let r = root_of().expect("a root").call(root_call_of(n[0]), n[1] as isize, n[2] as isize, n[3] as isize);
@@ -239,8 +237,9 @@ fn word(w: &str, n: &[i64]) -> bool {
             check_result(r);
         }
         "free-root" => {
-            let p = ROOT.with(|t| t.replace(0));
-            ee_won_root_free(p as *mut EeWonRoot);
+            if let Some(r) = ROOT.with(|t| t.borrow_mut().take()) {
+                r.unlink_and_destroy();
+            }
         }
         _ => return false,
     }
@@ -248,10 +247,7 @@ fn word(w: &str, n: &[i64]) -> bool {
 }
 
 fn cleanup() {
-    let p = ROOT.with(|t| t.replace(0));
-    if p != 0 {
-        drop(crate::handles::remove::<EeWonRoot>(p));
-    }
+    let _ = ROOT.with(|t| t.borrow_mut().take());
 }
 
 const EXT: Ext = Ext { side, read, line, word, cleanup };

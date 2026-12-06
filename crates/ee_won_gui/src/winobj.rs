@@ -350,7 +350,7 @@ impl EeWonWindow {
     fn root(&self, call: EeWonWinRoot, b: isize, c: isize, d: isize) -> isize {
         if let Some(p) = crate::gamewin::parts(self.comp as isize) {
             // SAFETY: the game's live root (the window holds it while the Rust window lives)
-            return unsafe { game_root(p.root, p.root_obj, call, b, c, d) };
+            return unsafe { game_root(p.root, &p.root_obj, call, b, c, d) };
         }
         self.op(Op::WinRoot, call as isize, b, c, d)
     }
@@ -945,7 +945,7 @@ impl EeWonWindow {
 /// `comp` is the live root and `obj` its Rust root.
 pub(crate) unsafe fn game_root(
     comp: isize,
-    obj: *const crate::rootobj::EeWonRoot,
+    obj: &crate::rootobj::EeWonRoot,
     call: EeWonWinRoot,
     b: isize,
     c: isize,
@@ -953,9 +953,9 @@ pub(crate) unsafe fn game_root(
 ) -> isize {
     use crate::compobj::{ee_won_comp_call, host, EeWonCompCall as K};
     use crate::ctobj::{ct_call, EeWonContainer, EeWonCtCall as T, EeWonCtField};
-    use crate::rootobj::{ee_won_root_call, EeWonRootCall as R};
+    use crate::rootobj::EeWonRootCall as R;
     use EeWonWinRoot as W;
-    let rc = |k: R, a: isize, b: isize, c: isize| ee_won_root_call(obj, k, a, b, c);
+    let rc = |k: R, a: isize, b: isize, c: isize| obj.call(k, a, b, c);
     // SAFETY: the contract; each call re-enters through its object's own entry
     let kc = |k: K, a: isize, b: isize| unsafe { ee_won_comp_call(comp as *mut c_void, host(), k, a, b, 0) };
     let ct = |k: T, a: isize| ct_call(crate::compmem::get(comp).ct as *const EeWonContainer, k, a, 0, 0);

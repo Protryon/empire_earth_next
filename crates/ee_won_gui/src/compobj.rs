@@ -1480,10 +1480,9 @@ fn levels(me: *mut c_void, host: EeWonGuiHostFn, call: EeWonCompCall, a: isize, 
     // (only the game's components carry the member: a driver's world may lay out fewer)
     let ct = if is_game() { mem::get(me as isize).ct } else { 0 };
     if ct != 0 {
-        let root = crate::ctobj::ct_root(ct as *const crate::ctobj::EeWonContainer);
-        if !root.is_null() {
+        if let Some(root) = crate::ctobj::ct_root(ct as *const crate::ctobj::EeWonContainer) {
             if let Some(k) = root_call(call) {
-                return crate::rootobj::ee_won_root_call(root, k, a, b, c);
+                return root.call(k, a, b, c);
             }
         }
         if let Some(k) = container_call(call) {

@@ -18,7 +18,6 @@
 
 use std::collections::BTreeSet;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicPtr, Ordering};
 use std::sync::Arc;
 
 use crate::compmem as mem;
@@ -264,8 +263,8 @@ pub struct EeWonContainer {
     /// calls go to the host as `CtLayout` ops.
     layout: StateCell<Option<Arc<EeWonLayoutMgr>>>,
     /// The Rust root of a game's root container (R6 WON GUI round 38: RootContainer's overrides run through
-    /// Component's and the container's entries; rootobj.rs sets and clears it), else NULL.
-    pub(crate) root: AtomicPtr<crate::rootobj::EeWonRoot>,
+    /// Component's and the container's entries; rootobj.rs sets and clears it), else None.
+    pub(crate) root: StateCell<Option<std::sync::Weak<crate::rootobj::EeWonRoot>>>,
 }
 
 static CONTAINERS: HandleTable<EeWonContainer> = HandleTable::new(23);
@@ -298,7 +297,7 @@ impl EeWonContainer {
                 viewport_area: 0,
             }),
             layout: StateCell::new(None),
-            root: AtomicPtr::new(std::ptr::null_mut()),
+            root: StateCell::new(None),
         }
     }
 
@@ -1436,20 +1435,21 @@ pub fn ee_won_ct_make(
     made
 }
 
-pub(crate) fn ct_root(ct: *const EeWonContainer) -> *const crate::rootobj::EeWonRoot {
-    handles::lookup::<EeWonContainer>(ct as usize)
-        .map_or(std::ptr::null(), |c| c.root.load(Ordering::Relaxed) as *const _)
+pub(crate) fn ct_root(ct: *const EeWonContainer) -> Option<Arc<crate::rootobj::EeWonRoot>> {
+    let c = handles::lookup::<EeWonContainer>(ct as usize)?;
+    let r = c.root.borrow().as_ref()?.upgrade();
+    r
 }
 
-pub(crate) fn ct_set_root(ct: *const EeWonContainer, root: *const crate::rootobj::EeWonRoot) {
+pub(crate) fn ct_set_root(ct: *const EeWonContainer, root: &Arc<crate::rootobj::EeWonRoot>) {
     if let Some(c) = handles::lookup::<EeWonContainer>(ct as usize) {
-        c.root.store(root as *mut _, Ordering::Relaxed);
+        *c.root.borrow_mut() = Some(Arc::downgrade(root));
     }
 }
 
-pub(crate) fn ct_clear_root(ct: *const EeWonContainer, root: *const crate::rootobj::EeWonRoot) {
+pub(crate) fn ct_clear_root(ct: *const EeWonContainer) {
     if let Some(c) = handles::lookup::<EeWonContainer>(ct as usize) {
-        let _ = c.root.compare_exchange(root as *mut _, std::ptr::null_mut(), Ordering::Relaxed, Ordering::Relaxed);
+        *c.root.borrow_mut() = None;
     }
 }
 
@@ -1525,9 +1525,11 @@ pub fn ee_won_ct_free(ct: *mut EeWonContainer) {
 pub(crate) fn ct_call(ct: *const EeWonContainer, call: EeWonCtCall, a: isize, b: isize, c: isize) -> isize {
     let Some(ct) = handles::lookup::<EeWonContainer>(ct as usize) else { return 0 };
     // (the game's root container's RemoveChild is RootContainer's override)
-    let root = ct.root.load(Ordering::Relaxed) as *const crate::rootobj::EeWonRoot;
-    if call == EeWonCtCall::RemoveChild && !root.is_null() {
-        return crate::rootobj::ee_won_root_call(root, crate::rootobj::EeWonRootCall::RemoveChild, a, b, c);
+    if call == EeWonCtCall::RemoveChild {
+        let root = ct.root.borrow().as_ref().and_then(|w| w.upgrade());
+        if let Some(root) = root {
+            return root.call(crate::rootobj::EeWonRootCall::RemoveChild, a, b, c);
+        }
     }
     ct.call(call, a, b, c)
 }

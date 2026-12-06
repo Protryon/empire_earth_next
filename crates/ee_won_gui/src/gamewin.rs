@@ -17,7 +17,7 @@ use std::sync::Mutex;
 use crate::guihost::EeWonGuiOp as Op;
 use crate::platwin::{EeWonPlatWinCall as P, EeWonPlatWinOp, PlatWinRef};
 use crate::platwm::{EeWonPlatWmOp, PlatWmRef};
-use crate::rootobj::EeWonRoot;
+use crate::rootobj::RootRef;
 use crate::winobj::{EeWonWinCall, EeWonWinCall as C, EeWonWinField as F, EeWonWinPlat, WinRef};
 use crate::wmobj::{EeWonWmCall, EeWonWmField, EeWonWmWin, WmRef};
 
@@ -30,7 +30,7 @@ pub struct Parts {
     pub plat: Option<PlatWinRef>,
     /// the root container (its `Component*`)
     pub root: isize,
-    pub root_obj: *const EeWonRoot,
+    pub root_obj: RootRef,
 }
 
 #[derive(Clone)]
@@ -38,7 +38,7 @@ struct WinEntry {
     win: WinRef,
     plat: Option<PlatWinRef>,
     root: isize,
-    root_obj: usize,
+    root_obj: RootRef,
     offscreen: isize,
 }
 
@@ -47,7 +47,7 @@ static WINDOWS: Mutex<BTreeMap<isize, WinEntry>> = Mutex::new(BTreeMap::new());
 /// The parts of the game window `window` (a `Window*`), None for a driver's.
 pub fn parts(window: isize) -> Option<Parts> {
     let w = WINDOWS.lock().ok()?.get(&window)?.clone();
-    Some(Parts { win: w.win, plat: w.plat, root: w.root, root_obj: w.root_obj as *const EeWonRoot })
+    Some(Parts { win: w.win, plat: w.plat, root: w.root, root_obj: w.root_obj })
 }
 
 /// The game window `window`'s parts (`plat` None: freed).
@@ -56,11 +56,11 @@ pub fn ee_won_win_bind(
     win: WinRef,
     plat: Option<PlatWinRef>,
     root: *mut c_void,
-    root_obj: *const EeWonRoot,
+    root_obj: RootRef,
 ) {
     if let Ok(mut m) = WINDOWS.lock() {
         let offscreen = m.get(&(window as isize)).map_or(0, |w| w.offscreen);
-        m.insert(window as isize, WinEntry { win, plat, root: root as isize, root_obj: root_obj as usize, offscreen });
+        m.insert(window as isize, WinEntry { win, plat, root: root as isize, root_obj, offscreen });
     }
 }
 
@@ -470,10 +470,9 @@ pub(crate) fn new_window() -> isize {
     ee_won_win_bind(w as *mut c_void, win, m.plat.clone(), m.root as *mut c_void, root_obj_made(m.root));
     w as isize
 }
-/// A Rust-made root container's Rust root (its `mRootObj`).
-fn root_obj_made(root: isize) -> *const EeWonRoot {
-    // SAFETY: a live Rust-made root: its tail's second word
-    unsafe { *((root as usize + crate::records::EE_WON_ROOT_WINDOW_AT + 8) as *const *const EeWonRoot) }
+/// A Rust-made root container's Rust root.
+fn root_obj_made(root: isize) -> RootRef {
+    RootRef::from_arc(crate::registry::lookup_arc::<crate::rootobj::EeWonRoot>(root).expect("live root"))
 }
 
 /// `CreateNativeWindow()` for the C++ (no reference yet).
@@ -1111,7 +1110,7 @@ pub(crate) fn plat_win_op(window: isize, op: EeWonPlatWinOp, a: isize, b: isize,
 pub(crate) fn wm_win_op(call: EeWonWmWin, window: isize, c: isize, d: isize) -> Option<isize> {
     use crate::compobj::EeWonCompCall as K;
     use crate::ctobj::{ee_won_ct_call, EeWonContainer, EeWonCtCall as T};
-    use crate::rootobj::{ee_won_root_call, EeWonRootCall as R};
+    use crate::rootobj::EeWonRootCall as R;
     use EeWonWmWin as W;
     match call {
         W::Hold => return rf(window, true),
@@ -1146,7 +1145,7 @@ pub(crate) fn wm_win_op(call: EeWonWmWin, window: isize, c: isize, d: isize) -> 
         W::RootRemoveAll => z(unsafe {
             ee_won_ct_call(crate::compmem::get(me.root).ct as *const EeWonContainer, T::RemoveAllChildren, 0, 0, 0)
         }),
-        W::RootRemoveChild => z(ee_won_root_call(me.root_obj, R::RemoveChild, c, 0, 0)),
+        W::RootRemoveChild => z(me.root_obj.call(R::RemoveChild, c, 0, 0)),
         W::State => field(&me, F::State),
         W::IsVisible => on(plat(&me, P::IsVisible, 0, 0, 0, 0)),
         W::MinimizeOnRestore => on(field(&me, F::MinimizeOnRestore)),
@@ -1802,7 +1801,7 @@ pub(crate) fn common_op(comp: isize, op: Op, a: isize, b: isize, c: isize) -> Op
             let r = kc(comp, K::RootContainer, 0, 0);
             if r != 0 {
                 let obj = root_obj_of(r)?;
-                crate::rootobj::ee_won_root_call(obj, crate::rootobj::EeWonRootCall::AddBG, a, 0, 0);
+                obj.call(crate::rootobj::EeWonRootCall::AddBG, a, 0, 0);
             }
             0
         }
@@ -2093,7 +2092,7 @@ fn skin_btn(
 /// The parts of the game window whose root container is `root`.
 fn window_of_root(root: isize) -> Option<Parts> {
     let w = WINDOWS.lock().ok()?.values().find(|w| w.root == root)?.clone();
-    Some(Parts { win: w.win, plat: w.plat, root: w.root, root_obj: w.root_obj as *const EeWonRoot })
+    Some(Parts { win: w.win, plat: w.plat, root: w.root, root_obj: w.root_obj })
 }
 
 /// The game's root container `root`'s own op `op` (rootobj.rs's calls out; R6 WON GUI round 38): its window's
@@ -2181,9 +2180,9 @@ pub(crate) fn root_op(root: isize, op: Op, a: isize, b: isize, c: isize) -> Opti
 }
 
 /// The Rust root of the game's root container `root`.
-fn root_obj_of(root: isize) -> Option<*const EeWonRoot> {
+fn root_obj_of(root: isize) -> Option<RootRef> {
     let m = WINDOWS.lock().ok()?;
-    m.values().find(|w| w.root == root).map(|w| w.root_obj as *const EeWonRoot)
+    m.values().find(|w| w.root == root).map(|w| w.root_obj.clone())
 }
 
 /// MSMessageBox::Msg's statements on the game's window `window` (shell_msgbox.rs's host ops; R6 WON GUI round 38:
