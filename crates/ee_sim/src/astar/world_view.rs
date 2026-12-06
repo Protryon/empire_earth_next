@@ -253,8 +253,8 @@ pub(crate) fn land_blocker(u: &Mover, walker: u64, walker_group: u64) -> bool {
 
 // ---- the reads
 
-fn token() -> WorldRead {
-    // SAFETY: a search runs on a thread that holds the world (the C++ view read it unlocked the same way)
+pub(crate) fn token() -> WorldRead {
+    // SAFETY: a search runs on a thread that holds the world (the view reads it unlocked)
     unsafe { WorldRead::begin() }
 }
 

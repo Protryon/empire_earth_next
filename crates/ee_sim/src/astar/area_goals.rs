@@ -116,7 +116,6 @@ fn by_value(value: i32, shore: i32, near: i32, flat: i32) -> i32 {
 }
 
 /// `EEAIAStarPathAreaGoal`'s fill state.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarPathAreaFill {
     /// `mMode` (`EEAIPathKind`: 0 the path area pass, 1..4 a kind pass)
@@ -382,7 +381,6 @@ pub fn path_area_accept<V: AreaView + ?Sized>(fill: &mut EeAStarPathAreaFill, vi
 }
 
 /// `EEAIAStarPathSectorGoal`'s fill state.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeAStarPathSectorFill {
     /// `mPathAreaStorage` (the path area fill's storage, whose id grid the fill reads)

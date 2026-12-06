@@ -15,8 +15,6 @@
 
 use std::ffi::c_void;
 
-use crate::scenario::area_fields::EeScenarioAreaFields;
-
 /// The host context's record (`EESMHostContext`, ee/EEScenarioHost.h: the same pointers, C++-typed there).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -248,24 +246,6 @@ pub fn replace_ids(
     }
 }
 
-/// `EESMArea::IsUnset`.
-///
-/// # Safety
-/// The pointer arguments are live (the caller's contract).
-pub unsafe fn ee_scenario_area_is_unset(f: *const EeScenarioAreaFields) -> bool {
-    // SAFETY: live area record
-    unsafe { (*f).is_unset() }
-}
-
-/// `EESMArea::IsOffMap`.
-///
-/// # Safety
-/// The pointer arguments are live (the caller's contract).
-pub unsafe fn ee_scenario_area_is_off_map(f: *const EeScenarioAreaFields) -> bool {
-    // SAFETY: live area record
-    unsafe { (*f).is_off_map() }
-}
-
 #[cfg(not(test))]
 pub use game::*;
 
@@ -277,6 +257,7 @@ pub mod game {
 
     use super::*;
     use crate::scenario::area;
+    use crate::scenario::area_fields::EeScenarioAreaFields;
     use crate::scenario::area_fields::{self, EeScenarioAreaRect};
     use crate::scenario::elements::{
         self, EESMArea, EESMCondition, EESMDialogMessage, EESMEffect, EESMObject, EESMTrigger, EeScenarioManagerData,
@@ -308,7 +289,7 @@ pub mod game {
 
     /// One statement or member.
     fn en(op: u32, p: *mut c_void, a: i64, b: i64) -> i64 {
-        use crate::world::view::{WorldRead, WorldView};
+        use crate::world::view::WorldView;
         if op == EE_SCENARIO_EN_UNIT_ID {
             return crate::scenario::world_views::read_world(|w| {
                 w.units()
@@ -319,12 +300,12 @@ pub mod game {
         }
         // the physics' tick from the world views
         if op == EE_SCENARIO_EN_PHYSICS_TICK {
-            // SAFETY: inside the simulation-thread host call
-            let t = unsafe { WorldRead::begin() };
-            return WorldView::global(&t)
-                .and_then(|w| w.physics())
-                // SAFETY: `physics()` points to the live `EeUnitsPhysicsSaved` block while `t` lives
-                .map_or(0, |r| unsafe { (*r.ptr()).mCurrentTick } as i64);
+            return crate::scenario::world_views::with_read(|t| {
+                WorldView::global(t)
+                    .and_then(|w| w.physics())
+                    // SAFETY: `physics()` points to the live `EeUnitsPhysicsSaved` block while `t` lives
+                    .map_or(0, |r| unsafe { (*r.ptr()).mCurrentTick } as i64)
+            });
         }
         // an element's numbers: the EESM* classes have no vtable (scenario/RTS round 3), so each record is its
         // class's first base, at the object's own address
@@ -433,17 +414,15 @@ pub mod game {
         ((major as u64 as i64) << 32) | (minor as u32 as i64)
     }
 
-    /// A world call: the C++ host world_route.rs names for `op` (the C++ dispatcher's range tests, in its order).
-    unsafe extern "C" fn world(ctx: *mut c_void, op: u32, args: *const i64) -> i64 {
+    /// A world call: the host world_route.rs names for `op` (the dispatcher's range tests, in its order).
+    unsafe fn world(ctx: *mut c_void, op: u32, args: &[i64; 6]) -> i64 {
         use crate::scenario::world_route::{route, EeScenarioWorldRoute as R};
-        // SAFETY: the host table's contract: six arguments
-        let a = unsafe { std::slice::from_raw_parts(args, 6) };
+        let a: &[i64] = args;
         // the tech tree's statements are Rust's (tech_native.rs); the effect's technology is the run's (the world
         // views answer it: this function again)
         // SAFETY: the same host context, six arguments
-        let tech = &mut || unsafe {
-            world(ctx, crate::scenario::world_compose::EE_SCENARIO_WX_EFFECT_TECH, [0i64; 6].as_ptr())
-        };
+        let tech =
+            &mut || unsafe { world(ctx, crate::scenario::world_compose::EE_SCENARIO_WX_EFFECT_TECH, &[0i64; 6]) };
         if let Some(v) = crate::scenario::tech_native::world(op, a, tech) {
             return v;
         }
@@ -551,8 +530,7 @@ pub mod game {
         }
         // the reads the world views answer (world_views.rs)
         // SAFETY: the host table's contract: six arguments, `ctx` the operation's live context
-        if let Some(value) = unsafe { crate::scenario::world_views::answer(ctx, op, &*args.cast::<[i64; 6]>(), &Look) }
-        {
+        if let Some(value) = unsafe { crate::scenario::world_views::answer(ctx, op, args, &Look) } {
             return value;
         }
         // the statements on records and Rust exports (host_native.rs)
@@ -573,7 +551,7 @@ pub mod game {
             R::Run => crate::host::game().ee_scenariocpp_host_world,
         };
         // SAFETY: the host table's contract, passed through to the host that answers `op`
-        unsafe { f(ctx, op, args) }
+        unsafe { f(ctx, op, args.as_ptr()) }
     }
 
     /// The world views' lookups through the C++ host: `gWorld.GetUnit(id)`, an effect's record.
@@ -623,15 +601,8 @@ pub mod game {
             );
         }
         fn area_center(&self, index: i64) -> i64 {
-            let mut tile: [i32; 2] = [0; 2];
-            // SAFETY: the manager's area `index` (the operation's), its centre into `tile`
-            unsafe {
-                ee_scenario_en_area_center_tile(
-                    en_ptr(EE_SCENARIO_EN_AREA_AT, std::ptr::null_mut(), index),
-                    tile.as_mut_ptr(),
-                )
-            };
-            crate::scenario::world_route::ee_scenario_pack_xy(tile[0], tile[1])
+            let (x, y) = area_center_tile(en_ptr(EE_SCENARIO_EN_AREA_AT, std::ptr::null_mut(), index));
+            crate::scenario::world_route::ee_scenario_pack_xy(x, y)
         }
     }
 
@@ -648,7 +619,7 @@ pub mod game {
 
     /// A round operation: a dialog message's record, the world views' answer (world_views.rs round), else the C++
     /// host's.
-    unsafe extern "C" fn round_op(ctx: *mut c_void, op: u32, a: i64, b: i64, time: f32) -> i64 {
+    unsafe fn round_op(ctx: *mut c_void, op: u32, a: i64, b: i64, time: f32) -> i64 {
         use crate::scenario::cinematic::{EE_SCENARIO_ROUND_MESSAGE_SCROLL, EE_SCENARIO_ROUND_MESSAGE_UNIT};
         use crate::scenario::round::EE_SCENARIO_ROUND_MESSAGE_CINEMATIC;
         {
@@ -710,19 +681,20 @@ pub mod game {
 
     /// A host write: a computer player's difficulty is stored in its record (`EeCpFields`), the player record's
     /// members written in place (player.rs `EE_SCENARIO_WRITE_*`), the rest the C++'s.
-    unsafe extern "C" fn write(ctx: *mut c_void, op: u32, player: i32, b: i64, c: i64, d: i64) {
+    unsafe fn write(ctx: *mut c_void, op: u32, player: i32, b: i64, c: i64, d: i64) {
         use crate::scenario::player::EE_SCENARIO_WRITE_DIFFICULTY;
-        use crate::world::view::{WorldRead, WorldView};
+        use crate::world::view::WorldView;
         if op == EE_SCENARIO_WRITE_DIFFICULTY {
-            // SAFETY: the world's player `player` (`gWorld.mPlayers[player]->mComputerPlayer`, as the C++ wrote it)
-            unsafe {
-                let t = WorldRead::begin();
-                let pl = usize::try_from(player).ok().and_then(|i| WorldView::global(&t)?.player(i));
+            crate::scenario::world_views::with_read(|t| {
+                let pl = usize::try_from(player).ok().and_then(|i| WorldView::global(t)?.player(i));
                 let pl = pl.map_or(0, |pl| pl.handle() as usize);
-                let cp = (*crate::world::player_fields::objects_of(pl as u64)).mComputerPlayer as usize;
-                let f = crate::cp::fields::fields_of(cp as u64);
-                (*f).mDifficulty = b as i32 as u32;
-            }
+                // SAFETY: the world's player `player` (`gWorld.mPlayers[player]->mComputerPlayer`)
+                unsafe {
+                    let cp = (*crate::world::player_fields::objects_of(pl as u64)).mComputerPlayer as usize;
+                    let f = crate::cp::fields::fields_of(cp as u64);
+                    (*f).mDifficulty = b as i32 as u32;
+                }
+            });
             return;
         }
         if crate::scenario::player::write_in_place(op, player, b, c) {
@@ -793,7 +765,7 @@ pub mod game {
 
     /// A host read: the tech tree's are Rust's (tech_native.rs), the world's population limit its record's, the
     /// rest the C++'s.
-    unsafe extern "C" fn read(ctx: *mut c_void, op: u32, a: i32, b: i32, c: i32, d: i32) -> i64 {
+    unsafe fn read(ctx: *mut c_void, op: u32, a: i32, b: i32, c: i32, d: i32) -> i64 {
         if let Some(v) = crate::scenario::tech_native::read(op, a).or_else(|| object_read(ctx, op, a, b)) {
             return v;
         }
@@ -808,18 +780,18 @@ pub mod game {
             return v;
         }
         if op == crate::scenario::host::EE_SCENARIO_READ_WORLD_POPULATION_LIMIT {
-            // SAFETY: the world the scenario runs in, read in place
-            let t = unsafe { crate::world::view::WorldRead::begin() };
-            if let Some(w) = crate::world::view::WorldView::global(&t) {
-                return w.player_population_limit();
+            if let Some(limit) = crate::scenario::world_views::with_read(|t| {
+                crate::world::view::WorldView::global(t).map(|w| w.player_population_limit())
+            }) {
+                return limit;
             }
         }
         // SAFETY: the host table's contract
         unsafe { (crate::host::game().ee_scenariocpp_host_read)(ctx, op, a, b, c, d) }
     }
 
-    /// A text host op: the player count is the world's record's (`gWorld.mNumPlayers`), the rest the C++'s.
-    unsafe extern "C" fn text_op(
+    /// A text host op: the player count is the world's record's (`gWorld.mNumPlayers`), the rest the host's.
+    unsafe fn text_op(
         ctx: *mut c_void,
         op: u32,
         slot: u32,
@@ -864,11 +836,10 @@ pub mod game {
             return std::ptr::null_mut();
         }
         if op == text::EE_SCENARIO_TEXT_OP_PLAYERS {
-            // SAFETY: the world the text is written from, read in place
-            let t = unsafe { crate::world::view::WorldRead::begin() };
-            return core::ptr::with_exposed_provenance_mut(
-                crate::world::view::WorldView::global(&t).map_or(0, |w| w.num_players()) as usize,
-            );
+            let n = crate::scenario::world_views::with_read(|t| {
+                crate::world::view::WorldView::global(t).map_or(0, |w| w.num_players())
+            });
+            return core::ptr::with_exposed_provenance_mut(n as usize);
         }
         // SAFETY: the text host's contract, passed through
         unsafe { (crate::host::game().ee_scenariocpp_text_op)(ctx.cast(), op, slot, value, element, text, text2) }
@@ -953,7 +924,7 @@ pub mod game {
         manager: *mut c_void,
         major: u32,
         minor: u32,
-        io: unsafe extern "C" fn(*mut c_void, u32, u32, u32, *mut c_void) -> i32,
+        io: unsafe fn(*mut c_void, u32, u32, u32, *mut c_void) -> i32,
         f: impl FnOnce(&mut EeScenarioStream) -> R,
     ) -> R {
         let mut ctx = EeScenarioStreamContext { file, strings: slots.as_ptr(), list, trigger, manager, major, minor };
@@ -963,7 +934,7 @@ pub mod game {
 
     /// A stream operation whose id list is an object's or effect's Rust array (`EeScenarioObjectUnits`), else
     /// [`stream_io`]'s.
-    unsafe extern "C" fn units_stream_io(ctx: *mut c_void, op: u32, slot: u32, index: u32, value: *mut c_void) -> i32 {
+    unsafe fn units_stream_io(ctx: *mut c_void, op: u32, slot: u32, index: u32, value: *mut c_void) -> i32 {
         use crate::scenario::stream::*;
         if (EE_SCENARIO_IO_LIST_CLEAR..=EE_SCENARIO_IO_LIST_AT).contains(&op) {
             // SAFETY: the stream's context record (with_stream_io) naming the object's units; `value` an id's word
@@ -997,7 +968,7 @@ pub mod game {
 
     /// A list operation: an element's numbers are the element itself (no vtable: its record is its first base), the
     /// rest the C++'s.
-    unsafe extern "C" fn list_op(
+    unsafe fn list_op(
         ctx: *mut c_void,
         op: u32,
         list: u32,
@@ -1342,7 +1313,7 @@ pub mod game {
     }
 
     /// A stream operation: the manager's lists are Rust's (an element kept, a list's count), the rest the C++'s.
-    unsafe extern "C" fn stream_io(ctx: *mut c_void, op: u32, slot: u32, index: u32, value: *mut c_void) -> i32 {
+    unsafe fn stream_io(ctx: *mut c_void, op: u32, slot: u32, index: u32, value: *mut c_void) -> i32 {
         use crate::scenario::manager_compose::EE_SCENARIO_IO_ELEMENT_KEEP;
         use crate::scenario::stream::EE_SCENARIO_IO_ELEMENT_COUNT;
         if op == EE_SCENARIO_IO_ELEMENT_KEEP || op == EE_SCENARIO_IO_ELEMENT_COUNT {
@@ -1484,34 +1455,42 @@ pub mod game {
         y: *mut f32,
         try_random: bool,
     ) -> bool {
-        if !active() {
-            return find_placement_uncaptured(o, unit_type, x, y, try_random);
-        }
-        let s = seed();
-        let r = find_placement_uncaptured(o, unit_type, x, y, try_random);
-        // SAFETY: the location's two floats are live
-        let (px, py) = if r { unsafe { (*x, *y) } } else { (0.0, 0.0) };
-        cap::ee_scenario_cap_placement(o, unit_type, try_random, r, px, py, s);
-        r
-    }
-
-    fn find_placement_uncaptured(o: *mut c_void, unit_type: u32, x: *mut f32, y: *mut f32, random: bool) -> bool {
-        let obj_fields = with_object(o, |obj| obj.mFields);
-        let area = en_ptr(EE_SCENARIO_EN_AREA_AT, null(), obj_fields.mArea as i64);
-        let record = (!area.is_null()).then(|| with_area_fields(area, |f| f.record()));
-        let mut ctx = EeScenarioHostContext::default();
-        let mut h = host(&mut ctx);
         // SAFETY: the location's two floats are live
         let mut location = unsafe { [*x, *y] };
-        let result =
-            placement::find_placement(&mut h, &obj_fields, record.as_ref(), unit_type as u32, random, &mut location);
+        let r = if !active() {
+            find_placement_uncaptured(o, unit_type, &mut location, try_random)
+        } else {
+            let s = seed();
+            let r = find_placement_uncaptured(o, unit_type, &mut location, try_random);
+            let (px, py) = if r { (location[0], location[1]) } else { (0.0, 0.0) };
+            cap::ee_scenario_cap_placement(o, unit_type, try_random, r, px, py, s);
+            r
+        };
         // SAFETY: as above
         unsafe {
             *x = location[0];
             *y = location[1];
         }
+        r
+    }
+
+    fn find_placement_uncaptured(o: *mut c_void, unit_type: u32, location: &mut [f32; 2], random: bool) -> bool {
+        let obj_fields = with_object(o, |obj| obj.mFields);
+        let area = en_ptr(EE_SCENARIO_EN_AREA_AT, null(), obj_fields.mArea as i64);
+        let record = (!area.is_null()).then(|| with_area_fields(area, |f| f.record()));
+        let mut ctx = EeScenarioHostContext::default();
+        let mut h = host(&mut ctx);
+        let result =
+            placement::find_placement(&mut h, &obj_fields, record.as_ref(), unit_type as u32, random, location);
         if result == placement::EE_SCENARIO_PLACEMENT_RETRY {
-            return ee_scenario_en_find_placement(o, unit_type, x, y, false);
+            if !active() {
+                return find_placement_uncaptured(o, unit_type, location, false);
+            }
+            let s = seed();
+            let r = find_placement_uncaptured(o, unit_type, location, false);
+            let (px, py) = if r { (location[0], location[1]) } else { (0.0, 0.0) };
+            cap::ee_scenario_cap_placement(o, unit_type, false, r, px, py, s);
+            return r;
         }
         result == placement::EE_SCENARIO_PLACEMENT_FOUND
     }
@@ -1791,12 +1770,10 @@ pub mod game {
         let d = data_of(m);
         let strings =
             vec![core::ptr::from_mut(&mut d.mExportFileName).cast(), core::ptr::from_mut(&mut d.mLastChatText).cast()];
-        // SAFETY: the manager's fields and timed queue are live
-        let mut f = unsafe { *fields };
+        // SAFETY: the manager's fields and timed queue are live; entries are copied before the first callback
+        let (mut f, entries) = unsafe { (*fields, if save { (*timed).entries.clone() } else { Vec::new() }) };
         let r = with_stream(file, strings, null(), null(), m, major, minor, |t| {
             if save {
-                // SAFETY: the entries are copied before the first callback
-                let entries = unsafe { &*timed }.entries.clone();
                 crate::scenario::manager::save(t, &f, &entries, minor)
             } else {
                 crate::scenario::manager::load(t, &mut f, minor, &mut |e| {
@@ -2044,11 +2021,7 @@ pub mod game {
         result
     }
 
-    /// `EESMArea::GetCenterTile` (with the SMAR record kind 2): the centre computed once and cached.
-    ///
-    /// # Safety
-    /// `out` points to two longs.
-    pub unsafe fn ee_scenario_en_area_center_tile(a: *mut c_void, out: *mut i32) {
+    fn area_center_tile(a: *mut c_void) -> (i32, i32) {
         let (x, y) = {
             let mut ctx = EeScenarioHostContext::default();
             let mut h = host(&mut ctx);
@@ -2060,13 +2033,22 @@ pub mod game {
             });
             (tile.0 as i32, tile.1 as i32)
         };
+        if active() {
+            cap::ee_scenario_cap_area(a, 2, 0, 0, x, y, 0);
+        }
+        (x, y)
+    }
+
+    /// `EESMArea::GetCenterTile` (with the SMAR record kind 2): the centre computed once and cached.
+    ///
+    /// # Safety
+    /// `out` points to two longs.
+    pub unsafe fn ee_scenario_en_area_center_tile(a: *mut c_void, out: *mut i32) {
+        let (x, y) = area_center_tile(a);
         // SAFETY: the caller's contract
         unsafe {
             *out = x;
             *out.add(1) = y;
-        }
-        if active() {
-            cap::ee_scenario_cap_area(a, 2, 0, 0, x, y, 0);
         }
     }
 

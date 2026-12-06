@@ -734,7 +734,7 @@ pub struct EeScenarioListHost {
     pub ctx: *mut c_void,
     pub manager: *mut EeScenarioManagerFields,
     pub timed: *mut EeScenarioTimedQueue,
-    pub op: unsafe extern "C" fn(
+    pub op: unsafe fn(
         ctx: *mut c_void,
         op: u32,
         list: u32,

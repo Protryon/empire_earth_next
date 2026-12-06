@@ -72,12 +72,7 @@ fn capture_set_points(r: &EeAStarAreaRecord, input: &[EeHullPoint]) {
 }
 
 /// `HullContains(point)`: the hull's bounds, then the outline (HULL 6).
-///
-/// # Safety
-/// `r` a live record.
-pub unsafe fn ee_astar_area_hull_contains(r: *const EeAStarAreaRecord, p: EeHullPoint) -> bool {
-    // SAFETY: the caller's contract
-    let r = unsafe { &*r };
+pub fn hull_contains(r: &EeAStarAreaRecord, p: EeHullPoint) -> bool {
     if !r.hull_bounds.contains(p) {
         return false;
     }
@@ -91,6 +86,15 @@ pub unsafe fn ee_astar_area_hull_contains(r: *const EeAStarAreaRecord, p: EeHull
         commit();
     }
     result
+}
+
+/// `HullContains(point)`: the hull's bounds, then the outline (HULL 6).
+///
+/// # Safety
+/// `r` a live record.
+pub unsafe fn ee_astar_area_hull_contains(r: *const EeAStarAreaRecord, p: EeHullPoint) -> bool {
+    // SAFETY: the caller's contract
+    hull_contains(unsafe { &*r }, p)
 }
 
 /// `GetHullClosestOutlinePoint(point)` (HULL 2).

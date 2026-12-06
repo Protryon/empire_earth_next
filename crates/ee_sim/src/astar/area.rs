@@ -21,14 +21,12 @@ pub struct EeAStarAreaHull {
     points: Vec<EeHullPoint>,
 }
 
-/// `EEAIArea`'s members but the tile set (the C++ class's first base; `ee_astar_area_init` / `ee_astar_area_free`
-/// in its ctor and dtor).
-#[repr(C)]
-#[derive(Debug)]
+/// `EEAIArea`'s members but the tile set.
+#[derive(Debug, Default)]
 pub struct EeAStarAreaRecord {
-    /// the hull's points (`ee_astar_area_hull_points`); NULL until a hull is set
-    pub hull: *mut EeAStarAreaHull,
-    /// the hull's input's bounds (`U2DRectangle<long>`'s layout: the C++ hands it out as one)
+    /// the hull's points
+    pub hull: Vec<EeHullPoint>,
+    /// the hull's input's bounds (`U2DRectangle<long>`'s layout)
     pub hull_bounds: EeHullRect,
     /// the hull's center (`U2DPoint<long>`'s layout)
     pub hull_center: EeHullPoint,
@@ -42,37 +40,15 @@ pub struct EeAStarAreaRecord {
     pub area_type: i32,
 }
 
-impl Default for EeAStarAreaRecord {
-    fn default() -> EeAStarAreaRecord {
-        EeAStarAreaRecord {
-            hull: std::ptr::null_mut(),
-            hull_bounds: EeHullRect::default(),
-            hull_center: EeHullPoint::default(),
-            hull_area: 0.0,
-            bounds: EeHullRect::default(),
-            serial: 0,
-            area_type: 0,
-        }
-    }
-}
-
 impl EeAStarAreaRecord {
     /// The hull's points (none before a hull is set).
     pub fn hull_points(&self) -> &[EeHullPoint] {
-        if self.hull.is_null() {
-            &[]
-        } else {
-            // SAFETY: `hull` is this record's own box (`set_hull`), alive until `free`
-            unsafe { &(*self.hull).points }
-        }
+        &self.hull
     }
 
     /// `U2DConvexHull<long>::Clear`: no points, the bounds, center and area zero.
     pub fn clear_hull(&mut self) {
-        if !self.hull.is_null() {
-            // SAFETY: as in `hull_points`
-            unsafe { (*self.hull).points.clear() };
-        }
+        self.hull.clear();
         self.hull_bounds = EeHullRect::default();
         self.hull_center = EeHullPoint::default();
         self.hull_area = 0.0;
@@ -80,13 +56,8 @@ impl EeAStarAreaRecord {
 
     /// The hull as it is (a saved game's): the points, the bounds, the center and the area.
     pub fn set_hull_raw(&mut self, points: &[EeHullPoint], bounds: EeHullRect, center: EeHullPoint, area: f32) {
-        if self.hull.is_null() {
-            self.hull = Box::into_raw(Box::default());
-        }
-        // SAFETY: as in `hull_points`
-        let hull = unsafe { &mut (*self.hull).points };
-        hull.clear();
-        hull.extend_from_slice(points);
+        self.hull.clear();
+        self.hull.extend_from_slice(points);
         self.hull_bounds = bounds;
         self.hull_center = center;
         self.hull_area = area;
@@ -144,11 +115,7 @@ impl EeAStarAreaRecord {
 
     /// The record's hull freed (the dtor's); the record is empty afterwards.
     pub fn free(&mut self) {
-        if !self.hull.is_null() {
-            // SAFETY: `hull` came from `Box::into_raw` in `set_hull_raw` and is freed once (set NULL here)
-            drop(unsafe { Box::from_raw(self.hull) });
-            self.hull = std::ptr::null_mut();
-        }
+        self.hull.clear();
     }
 }
 
@@ -179,15 +146,6 @@ pub unsafe fn ee_astar_area_clear_hull(r: *mut EeAStarAreaRecord) {
     unsafe { (*r).clear_hull() };
 }
 
-/// `UpdateBounds(table)` (`region_size` 0: no table).
-///
-/// # Safety
-/// `r` a live record.
-pub unsafe fn ee_astar_area_update_bounds(r: *mut EeAStarAreaRecord, region_size: i32) {
-    // SAFETY: the caller's contract
-    unsafe { (*r).update_bounds(region_size) };
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -206,11 +164,11 @@ mod tests {
     #[test]
     fn a_new_record_is_empty() {
         let mut r = EeAStarAreaRecord::default();
-        assert!(r.hull.is_null() && r.serial == 0 && r.area_type == 0 && r.bounds == EeHullRect::default());
+        assert!(r.hull.is_empty() && r.serial == 0 && r.area_type == 0 && r.bounds == EeHullRect::default());
         assert!(r.hull_points().is_empty());
         r.free();
         r.free();
-        assert!(r.hull.is_null());
+        assert!(r.hull.is_empty());
     }
 
     #[test]

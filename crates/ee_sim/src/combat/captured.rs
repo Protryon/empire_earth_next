@@ -182,7 +182,7 @@ pub fn ee_combat_conversion_captured(input: &EeCombatConversionIn) -> EeCombatCo
 pub unsafe extern "C" fn ee_combat_attack_factor_of(kind: i32, class: u64, player: u32, target: u32) -> f32 {
     let mut input = EeCombatAttackFactorIn::default();
     // SAFETY: a read of the live class and the world's players (the caller's contract)
-    let t = unsafe { crate::world::WorldRead::begin() };
+    let t = crate::combat::world_views::token();
     // SAFETY: as above
     let Some(c) = (unsafe { crate::world::view::ClassView::of(&t, class) }) else {
         return 0.0;

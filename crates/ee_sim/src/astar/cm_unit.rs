@@ -94,7 +94,7 @@ mod game {
 
     fn token() -> WorldRead {
         // SAFETY: the simulation thread's reads of the live world
-        unsafe { WorldRead::begin() }
+        crate::astar::world_view::token()
     }
 
     fn region(x: i32, y: i32, kind: i32) -> u16 {

@@ -20,8 +20,11 @@ use crate::astar::pm::*;
 use crate::astar::pm_bounded::*;
 use crate::astar::search_note::*;
 use crate::astar::storage::{AStarRect, GridKind, List, Storage, StorageKind, NIL};
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::ptr;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 // ---- the C++ host's operations the searches ask (pm.rs's numbering continued)
 /// a view of the map `h1` (`new EEAIAStarView(map)`), its callbacks into `*h2` -> the view
@@ -45,7 +48,6 @@ const ACCEPT_NEAREST: usize = 2;
 const TOOK_NEAREST: usize = 5;
 
 /// The goal's members: `EEAIAStarGoalBase`'s, `EEAIAStarPathfindingGoalBase`'s and `EEAIAStarBoundedPathGoal`'s.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeAStarPathGoalRec {
     /// `mStartTile`, `mGoalTile`
@@ -140,8 +142,10 @@ pub struct PathSearch {
     goal_map: u64,
     st: Storage,
     pub m: MachineState,
-    /// the goal (C++ modifiers hold its address)
+    /// the goal (modifiers hold its address)
     goal: *mut EeAStarPathGoalRec,
+    modifier: Option<modifier_obj::Modifier>,
+    bounded_modifier: Option<modifier_obj::Modifier>,
     /// `mBlockedTiles`, `mUnitTiles`
     blocked: Vec<EePoint>,
     unit_tiles: Vec<EePoint>,
@@ -155,6 +159,7 @@ struct PathHost<'a> {
     bounded: bool,
     m: &'a mut MachineState,
     goal: *mut EeAStarPathGoalRec,
+    bounded_modifier: Option<&'a modifier_obj::Modifier>,
     view: CView<'a>,
 }
 
@@ -210,8 +215,8 @@ impl Host for PathHost<'_> {
         let g = self.g();
         if self.bounded && !g.modifier.is_null() {
             // the bounded modifier inspects the node (it may move the goal: the enemy-in-range modifier)
-            // SAFETY: the goal's referenced bounded modifier, attached to this goal
-            if let Some(m) = unsafe { modifier_obj::from_handle(g.bounded_modifier) } {
+            if let Some(m) = self.bounded_modifier {
+                // SAFETY: the goal's referenced bounded modifier, attached to this goal
                 unsafe { m.check_node(node) };
             }
         }
@@ -283,6 +288,8 @@ impl PathSearch {
             st: Storage::new(if bounded { StorageKind::Bounded } else { StorageKind::Hashed }),
             m: MachineState::default(),
             goal: Box::into_raw(Box::new(EeAStarPathGoalRec::new())),
+            modifier: None,
+            bounded_modifier: None,
             blocked: Vec::new(),
             unit_tiles: Vec::new(),
             view: 0,
@@ -334,16 +341,14 @@ impl PathSearch {
     }
 
     fn release_base_modifier(&mut self, _raw: &mut Raw) {
-        // SAFETY: the goal's reference
-        unsafe { modifier_obj::release(self.goal().modifier) };
+        self.modifier = None;
         self.goal_mut().modifier = ptr::null_mut();
     }
 
     /// `ReleaseModifier` (the bounded goal's drops its bounded modifier first).
     pub fn release_modifier(&mut self, raw: &mut Raw) {
         if self.bounded {
-            // SAFETY: the goal's reference
-            unsafe { modifier_obj::release(self.goal().bounded_modifier) };
+            self.bounded_modifier = None;
             self.goal_mut().bounded_modifier = ptr::null_mut();
         }
         self.release_base_modifier(raw);
@@ -358,15 +363,13 @@ impl PathSearch {
         let mod_ptr = ptr::with_exposed_provenance_mut::<c_void>(modifier as usize);
         self.goal_mut().modifier = mod_ptr;
         // SAFETY: the caller's live modifier (or none)
-        let Some(m) = (unsafe { modifier_obj::from_handle(mod_ptr) }) else { return };
-        // SAFETY: as above
-        unsafe { modifier_obj::reference(mod_ptr) };
+        let Some(m) = (unsafe { modifier_obj::clone_from_handle(mod_ptr) }) else { return };
         m.attach(self.goal, false);
         if self.bounded && m.attach(self.goal, true) {
             self.goal_mut().bounded_modifier = mod_ptr;
-            // SAFETY: as above
-            unsafe { modifier_obj::reference(mod_ptr) };
+            self.bounded_modifier = Some(m.clone());
         }
+        self.modifier = Some(m);
     }
 
     /// A new modifier of the machine type for this goal (sea, space), set and its own reference dropped.
@@ -498,7 +501,13 @@ impl PathSearch {
         }
         let cb = self.view_cb.as_ref().expect("the goal's view");
         {
-            let mut host = PathHost { bounded: self.bounded, m: &mut self.m, goal: self.goal, view: CView(cb) };
+            let mut host = PathHost {
+                bounded: self.bounded,
+                m: &mut self.m,
+                goal: self.goal,
+                bounded_modifier: self.bounded_modifier.as_ref(),
+                view: CView(cb),
+            };
             if fresh {
                 machine::start(&mut self.st, &mut host);
             }
@@ -659,12 +668,34 @@ pub(crate) fn capture_storage(cap: &mut CaptureRun, st: &Storage) {
     }
 }
 
-/// A search by its handle.
-///
-/// # Safety
-/// `h` from `PathSearch` boxed by `intercept` (a path machine handle or the bounded machine), alive.
-unsafe fn search<'a>(h: u64) -> &'a mut PathSearch {
-    unsafe { &mut *ptr::with_exposed_provenance_mut::<PathSearch>(h as usize) }
+thread_local! {
+    static PATH_SEARCHES: RefCell<(u64, BTreeMap<u64, PathSearch>)> = const { RefCell::new((1, BTreeMap::new())) };
+}
+
+fn insert_search(s: PathSearch) -> u64 {
+    PATH_SEARCHES.with(|m| {
+        let mut guard = m.borrow_mut();
+        let h = guard.0;
+        guard.0 = guard.0.wrapping_add(1).max(1);
+        guard.1.insert(h, s);
+        h
+    })
+}
+
+fn take_search(h: u64) -> Option<PathSearch> {
+    if h == 0 {
+        return None;
+    }
+    PATH_SEARCHES.with(|m| m.borrow_mut().1.remove(&h))
+}
+
+fn with_search<R>(h: u64, f: impl FnOnce(&mut PathSearch) -> R) -> R {
+    let mut s = take_search(h).expect("live path search handle");
+    let r = f(&mut s);
+    PATH_SEARCHES.with(|m| {
+        m.borrow_mut().1.insert(h, s);
+    });
+    r
 }
 
 fn tile(i: &[i64], at: usize) -> EePoint {
@@ -684,128 +715,131 @@ fn tiles_out(_raw: &mut Raw, vector: u64, tiles: &[EePoint]) {
 }
 
 /// The machine operations of the path manager's host, answered over the Rust searches (`None`: not one of them).
-/// `bounded` is the manager's bounded machine (`mBoundedMachine`, null for none).
-pub fn intercept(bounded: &mut *mut PathSearch, op: i32, io: &mut EePathIo, raw: &mut Raw) -> Option<i64> {
+/// `bounded` is the manager's bounded machine handle (`mBoundedMachine`, 0 for none).
+pub fn intercept(bounded: &AtomicU64, op: i32, io: &mut EePathIo, raw: &mut Raw) -> Option<i64> {
     let h = io.h;
     let i = io.i;
-    // SAFETY (every `search` / `Box::from_raw` below): the handles are the manager's machines, made here
-    unsafe {
-        let r = match op {
-            EE_PATH_PM_NEW => Box::into_raw(Box::new(PathSearch::new(false, 1, h[1]))) as i64,
-            EE_PATH_PM_DELETE => {
-                let s = Box::from_raw(ptr::with_exposed_provenance_mut::<PathSearch>(h[0] as usize));
+    let r = match op {
+        EE_PATH_PM_NEW => insert_search(PathSearch::new(false, 1, h[1])) as i64,
+        EE_PATH_PM_DELETE => {
+            if let Some(s) = take_search(h[0]) {
                 s.destroy(raw);
-                0
             }
-            EE_PATH_PM_MAP => search(h[0]).goal_map as i64,
-            EE_PATH_PM_TYPE => {
-                let s = search(h[0]);
-                s.type_modifier(raw, i[0]);
-                s.machine_type = i[0] as i32;
-                0
+            0
+        }
+        EE_PATH_PM_MAP => with_search(h[0], |s| s.goal_map as i64),
+        EE_PATH_PM_TYPE => with_search(h[0], |s| {
+            s.type_modifier(raw, i[0]);
+            s.machine_type = i[0] as i32;
+            0
+        }),
+        EE_PATH_TM_RUN => with_search(h[0], |s| i64::from(s.run(raw))),
+        EE_PATH_TM_FOUND => with_search(h[0], |s| i64::from(s.m.found)),
+        EE_PATH_TM_SET_REV_LIMIT => with_search(h[0], |s| {
+            s.goal_mut().rev_limit = i[0] as i32;
+            0
+        }),
+        EE_PATH_TM_REV_LIMIT => with_search(h[0], |s| i64::from(s.goal().rev_limit)),
+        EE_PATH_TM_STEPS => with_search(h[0], |s| i64::from(s.m.steps)),
+        EE_PATH_TM_TYPE => with_search(h[0], |s| i64::from(s.machine_type)),
+        EE_PATH_TM_FLAGS => with_search(h[0], |s| {
+            let g = s.goal();
+            i64::from(g.flags[ACCEPT_NEAREST]) | (i64::from(g.flags[TOOK_NEAREST]) << 1)
+        }),
+        EE_PATH_TM_POINTS => {
+            let points = with_search(h[0], |s| s.points());
+            points_out(h[1], &points);
+            0
+        }
+        EE_PATH_PM_RESET => with_search(h[0], |s| {
+            s.reset(raw);
+            0
+        }),
+        EE_PATH_PM_RELEASE => with_search(h[0], |s| {
+            s.reset(raw);
+            s.m.found = false;
+            if i[0] != 0 {
+                s.release_modifier(raw);
+                s.set_unit(raw, 0);
             }
-            EE_PATH_TM_RUN => i64::from(search(h[0]).run(raw)),
-            EE_PATH_TM_FOUND => i64::from(search(h[0]).m.found),
-            EE_PATH_TM_SET_REV_LIMIT => {
-                search(h[0]).goal_mut().rev_limit = i[0] as i32;
-                0
+            0
+        }),
+        EE_PATH_PM_START => with_search(h[0], |s| {
+            let (from, to) = (tile(&i, 0), tile(&i, 2));
+            s.cancel();
+            {
+                let g = s.goal_mut();
+                g.rev_limit = i[4] as i32;
+                g.max_revs = i[5] as i32;
+                g.start = from;
+                g.goal = to;
+                g.destination = to;
             }
-            EE_PATH_TM_REV_LIMIT => i64::from(search(h[0]).goal().rev_limit),
-            EE_PATH_TM_STEPS => i64::from(search(h[0]).m.steps),
-            EE_PATH_TM_TYPE => i64::from(search(h[0]).machine_type),
-            EE_PATH_TM_FLAGS => {
-                let g = search(h[0]).goal();
-                i64::from(g.flags[ACCEPT_NEAREST]) | (i64::from(g.flags[TOOK_NEAREST]) << 1)
-            }
-            EE_PATH_TM_POINTS => {
-                let points = search(h[0]).points();
-                points_out(h[1], &points);
-                0
-            }
-            EE_PATH_PM_RESET => {
-                search(h[0]).reset(raw);
-                0
-            }
-            EE_PATH_PM_RELEASE => {
-                let s = search(h[0]);
-                s.reset(raw);
-                s.m.found = false;
-                if i[0] != 0 {
-                    s.release_modifier(raw);
-                    s.set_unit(raw, 0);
-                }
-                0
-            }
-            EE_PATH_PM_START => {
-                let s = search(h[0]);
-                let (from, to) = (tile(&i, 0), tile(&i, 2));
-                s.cancel();
-                {
-                    let g = s.goal_mut();
-                    g.rev_limit = i[4] as i32;
-                    g.max_revs = i[5] as i32;
-                    g.start = from;
-                    g.goal = to;
-                    g.destination = to;
-                }
-                s.m.tile_x = to.x;
-                s.m.tile_y = to.y;
-                s.set_unit(raw, h[1]);
-                s.m.check_corners = true;
-                0
-            }
-            EE_PATH_SET_MAX_REVS if i[0] == 0 => {
-                search(h[0]).goal_mut().max_revs = i[1] as i32;
-                0
-            }
-            EE_PATH_PM_SAVE => {
-                let s = search(h[0]);
-                let (out, lists) = (
+            s.m.tile_x = to.x;
+            s.m.tile_y = to.y;
+            s.set_unit(raw, h[1]);
+            s.m.check_corners = true;
+            0
+        }),
+        EE_PATH_SET_MAX_REVS if i[0] == 0 => with_search(h[0], |s| {
+            s.goal_mut().max_revs = i[1] as i32;
+            0
+        }),
+        EE_PATH_PM_SAVE => with_search(h[0], |s| {
+            // SAFETY: caller's live save record and lists
+            let (out, lists) = unsafe {
+                (
                     &mut *ptr::with_exposed_provenance_mut::<EePathSavedMachine>(h[1] as usize),
                     &mut *ptr::with_exposed_provenance_mut::<EePathSavedLists>(h[2] as usize),
-                );
-                i64::from(s.save(out, lists))
-            }
-            EE_PATH_PM_LOAD => {
-                let s = search(h[0]);
-                let (rec, lists) = (
+                )
+            };
+            i64::from(s.save(out, lists))
+        }),
+        EE_PATH_PM_LOAD => with_search(h[0], |s| {
+            // SAFETY: caller's live saved record and lists
+            let (rec, lists) = unsafe {
+                (
                     &*ptr::with_exposed_provenance::<EePathSavedMachine>(h[1] as usize),
                     &*ptr::with_exposed_provenance::<EePathSavedLists>(h[2] as usize),
-                );
-                i64::from(s.load(raw, rec, lists, h[3]))
+                )
+            };
+            i64::from(s.load(raw, rec, lists, h[3]))
+        }),
+        EE_PATH_BOUNDED_FREE => {
+            let bh = bounded.swap(0, Ordering::Relaxed);
+            if let Some(mut s) = take_search(bh) {
+                s.reset(raw);
+                s.destroy(raw);
             }
-            EE_PATH_BOUNDED_FREE => {
-                if !bounded.is_null() {
-                    let mut s = Box::from_raw(*bounded);
+            0
+        }
+        // the storages' node pools: each search frees its nodes with itself
+        EE_PATH_FREE_POOLS => 0,
+        EE_PATH_BM_PREPARE => {
+            // PrepareBoundedMachine: the bounded machine of the map h1 (made again, corner checks on, for another)
+            let map = h[1];
+            let bh = bounded.load(Ordering::Relaxed);
+            let same = bh != 0 && with_search(bh, |s| s.map == map);
+            if !same {
+                if let Some(mut s) = take_search(bh) {
                     s.reset(raw);
                     s.destroy(raw);
-                    *bounded = ptr::null_mut();
                 }
-                0
+                let mut s = PathSearch::new(true, TYPE_BOUNDED, map);
+                s.m.check_corners = true;
+                let nh = insert_search(s);
+                bounded.store(nh, Ordering::Relaxed);
+                nh as i64
+            } else {
+                bh as i64
             }
-            // the storages' node pools: each search frees its nodes with itself
-            EE_PATH_FREE_POOLS => 0,
-            EE_PATH_BM_PREPARE => {
-                // PrepareBoundedMachine: the bounded machine of the map h1 (made again, corner checks on, for another)
-                let map = h[1];
-                let same = !bounded.is_null() && search(*bounded as u64).map == map;
-                if !same {
-                    if !bounded.is_null() {
-                        let mut s = Box::from_raw(*bounded);
-                        s.reset(raw);
-                        s.destroy(raw);
-                    }
-                    let mut s = Box::new(PathSearch::new(true, TYPE_BOUNDED, map));
-                    s.m.check_corners = true;
-                    *bounded = Box::into_raw(s);
-                }
-                *bounded as i64
-            }
-            EE_PATH_BM_MODIFIER..=EE_PATH_BM_GOAL_POINTS => bounded_op(search(*bounded as u64), op, &h, &i, io, raw),
-            _ => return None,
-        };
-        Some(r)
-    }
+        }
+        EE_PATH_BM_MODIFIER..=EE_PATH_BM_GOAL_POINTS => {
+            with_search(bounded.load(Ordering::Relaxed), |s| bounded_op(s, op, &h, &i, io, raw))
+        }
+        _ => return None,
+    };
+    Some(r)
 }
 
 /// The bounded machine's operations (pm_bounded.rs `EE_PATH_BM_*`).
@@ -888,7 +922,6 @@ pub unsafe fn ee_astar_tiles_push(list: *mut c_void, x: i32, y: i32) {
 }
 
 /// A search's members as the path manager's dumps and its PMRQ capture read them.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarPathSearchInfo {
     pub machine_type: i32,
@@ -936,9 +969,8 @@ impl PathSearch {
 }
 
 /// A search's members (`search` a path machine's handle or the bounded machine); with `storage` its storage digest.
-pub fn path_search_info(search: *const c_void, storage: bool) -> EeAStarPathSearchInfo {
-    // SAFETY: live path search handle
-    unsafe { (*search.cast::<PathSearch>()).info(storage) }
+pub fn path_search_info(search: u64, storage: bool) -> EeAStarPathSearchInfo {
+    PATH_SEARCHES.with(|m| m.borrow().1.get(&search).map(|s| s.info(storage)).unwrap_or_default())
 }
 
 #[cfg(test)]
@@ -1034,26 +1066,27 @@ mod tests {
         let mut fake = Fake { map_size: 8, ..Default::default() };
         let mut raw = host(&mut fake);
         let mut io = EePathIo::default();
-        let mut bounded = ptr::null_mut();
+        let bounded = AtomicU64::new(0);
         io.h[1] = 0x5000;
-        let h = intercept(&mut bounded, EE_PATH_PM_NEW, &mut io, &mut raw).unwrap() as u64;
+        let h = intercept(&bounded, EE_PATH_PM_NEW, &mut io, &mut raw).unwrap() as u64;
         let mut io = EePathIo::default();
         io.h[0] = h;
         io.h[1] = 0x900;
         io.i[..6].copy_from_slice(&[1, 3, 6, 3, -1, -1]);
-        intercept(&mut bounded, EE_PATH_PM_START, &mut io, &mut raw).unwrap();
-        let s = unsafe { search(h) };
-        assert_eq!(s.goal().continent, 3);
-        assert!(s.goal().avoid_units);
-        assert!(!s.run(&mut raw));
-        let path = s.path();
-        assert_eq!(path.first(), Some(&EePoint { x: 6, y: 3 }));
-        assert_eq!(path.last(), Some(&EePoint { x: 1, y: 3 }));
-        assert!(path.iter().all(|p| !(p.x == 3 && (1..=5).contains(&p.y))), "{path:?}");
-        assert_eq!(s.goal().start_bounds, AStarRect { bottom: 6, left: 0, right: 4, top: 0 });
+        intercept(&bounded, EE_PATH_PM_START, &mut io, &mut raw).unwrap();
+        with_search(h, |s| {
+            assert_eq!(s.goal().continent, 3);
+            assert!(s.goal().avoid_units);
+            assert!(!s.run(&mut raw));
+            let path = s.path();
+            assert_eq!(path.first(), Some(&EePoint { x: 6, y: 3 }));
+            assert_eq!(path.last(), Some(&EePoint { x: 1, y: 3 }));
+            assert!(path.iter().all(|p| !(p.x == 3 && (1..=5).contains(&p.y))), "{path:?}");
+            assert_eq!(s.goal().start_bounds, AStarRect { bottom: 6, left: 0, right: 4, top: 0 });
+        });
         let mut io = EePathIo::default();
         io.h[0] = h;
-        intercept(&mut bounded, EE_PATH_PM_DELETE, &mut io, &mut raw).unwrap();
+        intercept(&bounded, EE_PATH_PM_DELETE, &mut io, &mut raw).unwrap();
         drop(raw);
         assert_eq!(fake.refs, vec![(EE_PATH_UNIT_REFERENCE, 0x900), (EE_PATH_UNIT_DEREFERENCE, 0x900)]);
         assert_eq!(fake.views, 0);

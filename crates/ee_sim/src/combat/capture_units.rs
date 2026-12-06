@@ -169,7 +169,7 @@ pub(crate) mod game {
 
     fn with_facts(unit: u64, f: impl FnOnce(&WorldRead, UnitFacts)) {
         // SAFETY: the C++ caller holds the world; its unit is live
-        let t = unsafe { WorldRead::begin() };
+        let t = crate::combat::world_views::token();
         if let Some(u) = unit_view(&t, unit) {
             let facts = facts(&u);
             f(&t, facts);

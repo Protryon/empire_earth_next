@@ -70,7 +70,7 @@ fn put_rec<T, V: Copy>(record: Record<'_, T>, f: impl FnOnce(&mut T) -> V) -> V 
 }
 
 /// Begin a read token for the simulation thread's world views.
-fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
+pub(crate) fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
     // SAFETY: simulation-thread read of the live world
     let t = unsafe { WorldRead::begin() };
     f(&t)
@@ -626,11 +626,9 @@ pub unsafe fn answer(ctx: *mut c_void, op: u32, a: &[i64; 6], look: &dyn Lookups
                 }
                 EE_SCENARIO_WX_AREA_EXISTS => b(area(a[0]).is_some()),
                 // SAFETY (the three): an area's live record
-                EE_SCENARIO_WX_AREA_UNSET => b(crate::scenario::entry::ee_scenario_area_is_unset(area(a[0])?)),
-                EE_SCENARIO_WX_AREA_OFF_MAP => b(crate::scenario::entry::ee_scenario_area_is_off_map(area(a[0])?)),
-                EE_SCENARIO_WX_TASK_AREA_OFF_MAP => {
-                    b(crate::scenario::entry::ee_scenario_area_is_off_map(area(effect()?.mTaskArea as i64)?))
-                }
+                EE_SCENARIO_WX_AREA_UNSET => b((*area(a[0])?).is_unset()),
+                EE_SCENARIO_WX_AREA_OFF_MAP => b((*area(a[0])?).is_off_map()),
+                EE_SCENARIO_WX_TASK_AREA_OFF_MAP => b((*area(effect()?.mTaskArea as i64)?).is_off_map()),
                 EE_SCENARIO_WX_CLASS_COUNT => Some(ClassView::count(t) as i64),
                 EE_SCENARIO_WX_CLASS_EXISTS => b(class_at(a[0]).is_some()),
                 EE_SCENARIO_WX_CLASS_AIR => b(class_at(a[0]).is_some_and(|k| domains(k, kMovementAir as u8))),

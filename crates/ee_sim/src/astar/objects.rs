@@ -165,10 +165,7 @@ impl Area {
         // SAFETY: `self.ptr` is a live `EeAStarSectorObj` allocated by `Area::new(PathSectors)`.
         unsafe {
             let o = &mut *core::ptr::with_exposed_provenance_mut::<EeAStarSectorObj>(self.ptr);
-            if o.rec.lists.is_null() {
-                return Vec::new();
-            }
-            std::mem::take(&mut (*o.rec.lists).sub_sectors).into_iter().map(|s| s.sub).collect()
+            std::mem::take(&mut o.rec.lists.sub_sectors).into_iter().map(|s| s.sub).collect()
         }
     }
 }
@@ -457,15 +454,100 @@ pub(crate) unsafe fn free_area(b: &mut EeAStarAreaObj) {
     b.tiles = std::ptr::null_mut();
 }
 
+/// Frees object `h` (0: nothing).
+pub fn free_object(h: u64) {
+    if h == 0 {
+        return;
+    }
+    AREA_STORE.lock().unwrap_or_else(|e| e.into_inner()).free_by_handle(h);
+}
+
 /// Frees object `h` of table `t`'s kind (0: nothing).
 ///
 /// # Safety
 /// `h` is 0 or a live handle from [`new_object`] of the same kind, not used after.
 pub unsafe fn delete_object(_t: EeAStarCmTable, h: u64) {
-    if h == 0 {
-        return;
+    free_object(h);
+}
+
+fn with_cm<T, R>(handle: u64, expected: EeAStarCmTable, f: impl FnOnce(&mut T) -> R) -> Option<R> {
+    if handle == 0 {
+        return None;
     }
-    AREA_STORE.lock().unwrap_or_else(|e| e.into_inner()).free_by_handle(h);
+    let mut store = AREA_STORE.lock().unwrap_or_else(|e| e.into_inner());
+    let id = *store.by_handle.get(&handle)?;
+    let area = store.arena.get_mut(id)?;
+    if area.kind != expected {
+        return None;
+    }
+    // SAFETY: `AREA_STORE` owns this live allocation of `expected`'s type for the lock duration.
+    Some(f(unsafe { &mut *core::ptr::with_exposed_provenance_mut::<T>(area.ptr) }))
+}
+
+/// Runs `f` on the `EeAStarAreaRecord` and `EeSparseArray` of a live CM area, herd, or town handle.
+pub(crate) fn with_area<R>(handle: u64, f: impl FnOnce(&mut EeAStarAreaRecord, &mut EeSparseArray) -> R) -> Option<R> {
+    if handle == 0 {
+        return None;
+    }
+    let store = AREA_STORE.lock().unwrap_or_else(|e| e.into_inner());
+    let ptr = if let Some(&id) = store.by_handle.get(&handle) {
+        let area = store.arena.get(id)?;
+        if matches!(area.kind, EeAStarCmTable::PathSectors | EeAStarCmTable::PathSubSectors) {
+            return None;
+        }
+        area.ptr
+    } else if let Some(&id) = store.herd_by_handle.get(&handle) {
+        *store.herds.get(id)?
+    } else if let Some(&id) = store.town_by_handle.get(&handle) {
+        *store.towns.get(id)?
+    } else {
+        return None;
+    };
+    // SAFETY: `AREA_STORE` owns this live `EeAStarAreaObj`-prefixed object and its `tiles` for the lock duration.
+    let (rec, tiles) = unsafe {
+        let obj = &mut *core::ptr::with_exposed_provenance_mut::<EeAStarAreaObj>(ptr);
+        (&mut obj.area, &mut *obj.tiles)
+    };
+    Some(f(rec, tiles))
+}
+
+pub(crate) fn with_continent<R>(handle: u64, f: impl FnOnce(&mut EeAStarContinentRecord) -> R) -> Option<R> {
+    with_cm::<EeAStarContinentObj, _>(handle, EeAStarCmTable::Continents, |o| f(&mut o.rec))
+}
+
+pub(crate) fn with_path_area<R>(handle: u64, f: impl FnOnce(&mut EeAStarPathAreaRecord) -> R) -> Option<R> {
+    with_cm::<EeAStarPathAreaObj, _>(handle, EeAStarCmTable::PathAreas, |o| f(&mut o.rec))
+}
+
+pub(crate) fn with_forest<R>(handle: u64, f: impl FnOnce(&mut EeAStarForestRecord) -> R) -> Option<R> {
+    with_cm::<EeAStarForestObj, _>(handle, EeAStarCmTable::Forests, |o| f(&mut o.rec))
+}
+
+pub(crate) fn with_hill<R>(handle: u64, f: impl FnOnce(&mut EeAStarHillRecord) -> R) -> Option<R> {
+    with_cm::<EeAStarHillObj, _>(handle, EeAStarCmTable::Hills, |o| f(&mut o.rec))
+}
+
+pub(crate) fn with_choke<R>(handle: u64, f: impl FnOnce(&mut EeAStarChokeRecord) -> R) -> Option<R> {
+    with_cm::<EeAStarChokeObj, _>(handle, EeAStarCmTable::ChokePoints, |o| f(&mut o.rec))
+}
+
+pub(crate) fn with_rect<R>(handle: u64, f: impl FnOnce(&mut EeAStarRectRecord) -> R) -> Option<R> {
+    with_cm::<EeAStarRectObj, _>(handle, EeAStarCmTable::RectangleAreas, |o| f(&mut o.rec))
+}
+
+pub(crate) fn with_sector<R>(handle: u64, f: impl FnOnce(&mut EeAStarSectorRecord) -> R) -> Option<R> {
+    with_cm::<EeAStarSectorObj, _>(handle, EeAStarCmTable::PathSectors, |o| f(&mut o.rec))
+}
+
+pub(crate) fn with_sub<R>(
+    handle: u64,
+    f: impl FnOnce(&mut EeAStarSubSectorRecord, &mut EeSparseArray) -> R,
+) -> Option<R> {
+    with_cm::<EeAStarSubSectorObj, _>(handle, EeAStarCmTable::PathSubSectors, |o| {
+        // SAFETY: `o.tiles` is owned by this live `EeAStarSubSectorObj` for the lock duration.
+        let tiles = unsafe { &mut *o.tiles };
+        f(&mut o.rec, tiles)
+    })
 }
 
 /// Allocates a new CP herd in `AREA_STORE`; returns its transitional handle.
@@ -604,7 +686,7 @@ mod tests {
         let sub_id = area_id_of(sub).unwrap();
         // SAFETY: the sector just made
         unsafe {
-            (*(*core::ptr::with_exposed_provenance_mut::<EeAStarSectorObj>(s as usize)).rec.lists).insert_sub(3, sub)
+            (*core::ptr::with_exposed_provenance_mut::<EeAStarSectorObj>(s as usize)).rec.lists.insert_sub(3, sub)
         };
         // SAFETY: as above (the sub sector goes with it)
         unsafe { delete_object(EeAStarCmTable::PathSectors, s) };

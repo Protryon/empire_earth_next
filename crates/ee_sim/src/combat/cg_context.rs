@@ -50,9 +50,7 @@ unsafe fn context<'a>(ctx: *mut c_void) -> &'a mut QueryContext {
 
 /// `object` read through the world views (a live unit the query was handed).
 fn unit<R>(object: u64, f: impl FnOnce(&UnitView<'_>) -> Option<R>) -> Option<R> {
-    // SAFETY: the query runs on the simulation thread inside a call that holds the world; `object` is live
-    let t = unsafe { WorldRead::begin() };
-    unit_view(&t, object).and_then(|u| f(&u))
+    crate::combat::world_views::with_read(|t| unit_view(t, object).and_then(|u| f(&u)))
 }
 
 /// The gate class's `IsSidePart(object's complex unit)`: the last part with one before it, or the one before
@@ -77,7 +75,7 @@ pub(crate) fn moves_freely(object: u64) -> Option<bool> {
 }
 
 /// `EEQueryRead`'s reads left after the views' (reads.rs asks those first).
-unsafe extern "C" fn read(ctx: *mut c_void, code: i32, object: u64, _arg: i32) -> u32 {
+unsafe fn read(ctx: *mut c_void, code: i32, object: u64, _arg: i32) -> u32 {
     // SAFETY: the host's contract
     let c = unsafe { context(ctx) };
     let me = c.fields.mUnit as u64;
@@ -127,22 +125,20 @@ unsafe extern "C" fn read(ctx: *mut c_void, code: i32, object: u64, _arg: i32) -
 }
 
 /// `EEQueryHandle`: every read is the views' (cg_view.rs).
-unsafe extern "C" fn handle(_ctx: *mut c_void, _code: i32, _object: u64, _arg: i32) -> u64 {
+fn handle(_ctx: *mut c_void, _code: i32, _object: u64, _arg: i32) -> u64 {
     0
 }
 
 /// `EEQueryAct`: every statement is the views' (cg_view.rs).
-unsafe extern "C" fn act(_ctx: *mut c_void, _code: i32, _object: u64, _arg: i32) {}
+fn act(_ctx: *mut c_void, _code: i32, _object: u64, _arg: i32) {}
 
 /// `mPhysicalModel.GetLocation()`'s rows.
-unsafe extern "C" fn location(_ctx: *mut c_void, object: u64, out: *mut [f32; 16]) {
+fn location(_ctx: *mut c_void, object: u64) -> [f32; 16] {
     let m = unit(object, |u| Some(u.transform())).unwrap_or_default();
-    let flat = [
+    [
         m[0][0], m[0][1], m[0][2], m[0][3], m[1][0], m[1][1], m[1][2], m[1][3], m[2][0], m[2][1], m[2][2], m[2][3],
         m[3][0], m[3][1], m[3][2], m[3][3],
-    ];
-    // SAFETY: the caller's sixteen floats
-    unsafe { *out = flat };
+    ]
 }
 
 /// `EERuleFloat(n)` (ee/EERulesWorld.h): a constant, or the world table's value it names.
@@ -160,9 +156,9 @@ fn rule_float(n: &ee_data::rules::RuleNumber) -> f32 {
 }
 
 /// `EEWorldOp`'s statements left after the views' (world.rs, cg_world.rs and cg_view.rs ask theirs first).
-unsafe extern "C" fn op(ctx: *mut c_void, code: i32, object: u64, other: u64, args: *mut EeCombatWorldArgs) -> u64 {
+unsafe fn op(ctx: *mut c_void, code: i32, object: u64, other: u64, a: &mut EeCombatWorldArgs) -> u64 {
     // SAFETY: the host's contract
-    let (c, a) = unsafe { (context(ctx), &mut *args) };
+    let c = unsafe { context(ctx) };
     let bits = |v: f32| u64::from(v.to_bits());
     // SAFETY: (every call below) the query's live handles and the context's goals, as the C++ had them
     unsafe {

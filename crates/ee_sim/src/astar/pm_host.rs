@@ -33,7 +33,7 @@ const TRANSPORT_CATEGORIES: [u64; 5] = [0x10, 0x11, 0x12, 0x21, 0x1d];
 
 fn token() -> WorldRead {
     // SAFETY: the manager's calls run on the simulation thread, which holds the world (the C++ host read it so)
-    unsafe { WorldRead::begin() }
+    crate::astar::world_view::token()
 }
 
 fn unit<'t>(t: &'t WorldRead, h: u64) -> Option<UnitView<'t>> {
@@ -205,15 +205,10 @@ fn sub_sector(id: i64) -> u64 {
     }
 }
 
-fn sub_rec<'a>(h: u64) -> &'a crate::astar::sector_rec::EeAStarSubSectorRecord {
-    // SAFETY: a listed sub sector is a live object
-    unsafe { crate::astar::cm_io::sub(h) }
-}
-
 /// The sub sector's sector's center.
 fn sector_center(sub: u64) -> (i64, i64) {
-    // SAFETY: a listed sub sector's sector is a live object
-    let c = unsafe { crate::astar::cm_io::sector(sub_rec(sub).sector).center };
+    let sec = crate::astar::objects::with_sub(sub, |s, _| s.sector).unwrap_or(0);
+    let c = crate::astar::objects::with_sector(sec, |s| s.center).unwrap_or_default();
     (c.x as i64, c.y as i64)
 }
 
@@ -355,25 +350,23 @@ pub fn answer(op: i32, io: &mut EePathIo, raw: &mut dyn FnMut(i32, &mut EePathIo
             0
         }
         EE_PATH_SS_INFO => {
-            let s = sub_rec(h);
-            let lists = s.lists().expect("sub sector lists");
             let c = sector_center(h);
-            io.i[0] = i64::from(s.id);
-            io.i[1] = s.kind as i64;
-            io.i[2] = lists.neighbors.len() as i64;
-            io.i[3] = c.0;
-            io.i[4] = c.1;
-            io.i[5] = lists.links.len() as i64;
-            io.i[6] = s.sector as i64;
+            crate::astar::objects::with_sub(h, |s, _| {
+                io.i[0] = i64::from(s.id);
+                io.i[1] = s.kind as i64;
+                io.i[2] = s.lists.neighbors.len() as i64;
+                io.i[3] = c.0;
+                io.i[4] = c.1;
+                io.i[5] = s.lists.links.len() as i64;
+                io.i[6] = s.sector as i64;
+            });
             0
         }
         EE_PATH_SS_NEIGHBOR => {
-            let lists = sub_rec(h).lists().expect("sub sector lists");
-            lists.neighbors[io.i[0] as usize] as i64
+            crate::astar::objects::with_sub(h, |s, _| s.lists.neighbors[io.i[0] as usize] as i64).unwrap_or(0)
         }
         EE_PATH_SS_IS_NEIGHBOR => {
-            let lists = sub_rec(h).lists().expect("sub sector lists");
-            i64::from(lists.neighbors.contains(&io.h[1]))
+            i64::from(crate::astar::objects::with_sub(h, |s, _| s.lists.neighbors.contains(&io.h[1])).unwrap_or(false))
         }
         EE_PATH_GRAPH_OBJECT => sub_sector(io.i[0]) as i64,
         crate::astar::graph_search::EE_PATH_REQUEST_FLAGS => {
@@ -399,7 +392,7 @@ pub fn answer(op: i32, io: &mut EePathIo, raw: &mut dyn FnMut(i32, &mut EePathIo
                 let center = sector_center(s);
                 io.i[4 + 2 * k] = center.0;
                 io.i[5 + 2 * k] = center.1;
-                io.i[8 + k] = i64::from(sub_rec(s).id);
+                io.i[8 + k] = i64::from(crate::astar::objects::with_sub(s, |sr, _| sr.id).unwrap_or(0));
             }
             0
         }
@@ -407,7 +400,7 @@ pub fn answer(op: i32, io: &mut EePathIo, raw: &mut dyn FnMut(i32, &mut EePathIo
             let (from, to) = ((io.i[0], io.i[1]), (io.i[2], io.i[3]));
             let s = sub_sector_at(to.0, to.1);
             io.i[0] = tile_distance(from, to);
-            io.i[1] = sub_rec(s).kind as i64;
+            io.i[1] = crate::astar::objects::with_sub(s, |sr, _| sr.kind as i64).unwrap_or(0);
             io.i[2] = match unit(&t, h) {
                 Some(u) if u.player().is_some_and(|p| p.has_computer_player()) && u.complex_fields().mIsCitizen => {
                     i64::from(u.id())

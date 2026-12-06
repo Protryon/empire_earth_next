@@ -479,7 +479,7 @@ pub fn import<L: Lists + ?Sized, T: Text + ?Sized>(l: &mut L, t: &mut T, kind: u
 pub struct EeScenarioTextHost {
     pub lists: *const EeScenarioListHost,
     pub ctx: *mut c_void,
-    pub op: unsafe extern "C" fn(
+    pub op: unsafe fn(
         ctx: *mut c_void,
         op: u32,
         slot: u32,
@@ -585,7 +585,7 @@ mod tests {
         thread_local! {
             static OPS: RefCell<Vec<Op>> = const { RefCell::new(Vec::new()) };
         }
-        unsafe extern "C" fn op(
+        unsafe fn op(
             _: *mut c_void,
             op: u32,
             _: u32,

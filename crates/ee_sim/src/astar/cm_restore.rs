@@ -12,7 +12,7 @@ use std::ffi::CString;
 
 use crate::astar::cm::EeAStarCmRecord;
 use crate::astar::cm_io::{self, EeAStarCmIo};
-use crate::world::{PlayerView, WorldRead, WorldView};
+use crate::world::{PlayerView, WorldView};
 
 /// `gContinentManager.Clear(gWorld.mMap)`, `.BuildRegions(gWorld.mMap)`
 pub const EE_ASTAR_CM_CLEAR_MAP: i32 = 42;
@@ -34,7 +34,7 @@ fn debug(text: &str) {
 
 /// Every player's towns (`k` 0) or herds (1), in the players' order: (player index, its list).
 fn owned(k: usize) -> Vec<(usize, Vec<u64>)> {
-    let t = unsafe { WorldRead::begin() };
+    let t = crate::astar::world_view::token();
     let Some(w) = WorldView::global(&t) else { return Vec::new() };
     (0..w.num_players() as usize)
         .filter_map(|p| {
