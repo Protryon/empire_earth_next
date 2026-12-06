@@ -116,7 +116,6 @@ pub(crate) fn register_layout() {
             complex_previous_part: offset_of!(FUnit, previous) as u64,
             complex_next_part: offset_of!(FUnit, next_part) as u64,
             action_type: offset_of!(FCommand, kind) as u64,
-            tile_units: offset_of!(ee_sim::world::Tile, units_len) as u64,
             ..EeWorldLayout::default()
         };
         assert!(ee_sim::world::layout::set(l), "the test's layout");

@@ -42,13 +42,21 @@ pub fn without_key_suffix(name: &[u8]) -> &[u8] {
 }
 
 /// `GetHotKeyName`: "Ctrl + Shift + A" from the modifiers' and the key's names (each without " key").
+/// Returns an empty name when the key itself has no name (avoids emitting a broken "D + " label).
 pub fn hot_key_name(modifiers: [Option<&[u8]>; 3], key: &[u8]) -> Vec<u8> {
+    let key = without_key_suffix(key);
+    if key.is_empty() {
+        return Vec::new();
+    }
     let mut out = Vec::new();
     for name in modifiers.into_iter().flatten() {
-        out.extend_from_slice(without_key_suffix(name));
-        out.extend_from_slice(b" + ");
+        let part = without_key_suffix(name);
+        if !part.is_empty() {
+            out.extend_from_slice(part);
+            out.extend_from_slice(b" + ");
+        }
     }
-    out.extend_from_slice(without_key_suffix(key));
+    out.extend_from_slice(key);
     out
 }
 

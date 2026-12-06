@@ -105,7 +105,6 @@ pub(crate) fn fake_layout() -> EeWorldLayout {
         world_game_options: offset_of!(FakeWorld, options) as u64,
         world_lobby_options: 0,
         world_address: 0,
-        tile_units: offset_of!(crate::world::Tile, units_len) as u64,
         ..Default::default()
     }
 }

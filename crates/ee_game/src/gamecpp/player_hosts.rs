@@ -469,9 +469,10 @@ pub(crate) mod hosts {
                     crate::gamecpp::gameops_direct::cx_set_transformation(ua, &[at, 1], &[]);
                 }
                 EE_UNITS_PLAYER_BODY_TILE_EMPTY => {
-                    let t = crate::gamecpp::map::map_tile(crate::gamecpp::map::world_map(), b, c);
-                    let units = ee_sim::world::layout::layout().tile_units as usize;
-                    return (t != 0 && *((t + units) as *const P) == 0) as i64;
+                    let m = crate::gamecpp::map::world_map();
+                    let empty = m != 0
+                        && crate::rts::map::map_ref(m).tile(b, c).is_some_and(ee_sim::world::Tile::is_units_empty);
+                    return empty as i64;
                 }
                 EE_UNITS_PLAYER_BODY_MESH_VALID => {
                     return ee_render::ge::tmobj::ee_ge_tm_is_valid(mesh(), b as c_ulong, c as c_ulong, true) as i64

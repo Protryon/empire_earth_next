@@ -2500,11 +2500,10 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 };
                 use core::mem::{offset_of, size_of};
                 use ee_sim::scenario::elements::EeScenarioManagerData;
-                use ee_sim::world::{Tile, UnitClass, UnitClassUpgrade};
+                use ee_sim::world::{UnitClass, UnitClassUpgrade};
                 let mut layout = ee_sim::world::EeWorldLayout::default();
                 super::unit_objs::world_layout_fill(&mut layout);
                 layout.size = size_of::<ee_sim::world::EeWorldLayout>() as u64;
-                layout.tile_units = offset_of!(Tile, units_len) as u64;
                 layout.unit_class_fields = offset_of!(UnitClass, fields) as u64;
                 layout.class_links = offset_of!(UnitClass, links) as u64;
                 layout.rts_world_fields = offset_of!(gobj::WorldM, rts) as u64;

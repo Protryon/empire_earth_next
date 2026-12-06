@@ -578,9 +578,9 @@ impl<H: ButtonHost> Ops<'_, H> {
     }
 }
 
-/// `" (" + name + ")"` after `out` when there is a hot key.
+/// `" (" + name + ")"` after `out` when there is a non-empty hot key name.
 fn hot_key(out: &mut Vec<u8>, name: Option<Vec<u8>>) {
-    if let Some(name) = name {
+    if let Some(name) = name.filter(|n| !n.is_empty()) {
         out.extend_from_slice(b" (");
         out.extend_from_slice(&name);
         out.push(b')');

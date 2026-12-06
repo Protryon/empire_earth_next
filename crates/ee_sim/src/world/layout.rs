@@ -16,7 +16,7 @@ use std::sync::OnceLock;
 /// - **WP-A (Classes & Stats):** `unit_class_fields`, `stats_fields`, `stats_unit_class`,
 ///   `stats_button`, `stats_links`, `class_projectile_class`, `class_effects`, `class_links`, `upgrade_levels`.
 /// - **WP-B (Players & CP):** `town_fields`, `herd_fields`, `tech_host` (player/CP heads live in `player_objects.rs`).
-/// - **WP-C (Map, Tiles & Areas):** `tile_units` (kept pointing to `Tile::units_len` for untouched WP-B `player_hosts.rs`).
+/// - **WP-C (Map, Tiles & Areas):** retired (all map/tile/area state lives in `World`).
 /// - **WP-D (Goals & Groups):** `action_type`, `active_group_fields`, `active_group_goal`.
 /// - **WP-E (Units):** `unit_class`, `unit_complex_unit`, `unit_stats`, `complex_*`, `build_entry_*`,
 ///   `contact_node_*`, `world_units_first`, plus `rts_members!` below.
@@ -78,9 +78,6 @@ pub struct EeWorldLayout {
     pub scenario_last_chat: u64,
     /// `&gWorld` (an address, not an offset: the one world's handle)
     pub world_address: u64,
-    // ---- [WP-C] Map & tiles (transitional: `Tile::units_len` offset for WP-B `player_hosts.rs`)
-    /// `Tile::units_len` (0 iff empty)
-    pub tile_units: u64,
     // ---- the tech tree and the computer player (lane A round 2: the Lua AI's bindings; tech_view.rs)
     /// `&EETechHost` (an address: the tree walks' host, whose lookups the tree view makes)
     pub tech_host: u64,

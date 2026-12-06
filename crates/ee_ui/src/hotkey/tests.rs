@@ -235,11 +235,19 @@ fn replays_the_cpp_hot_keys() {
                     let v: usize = s.parse().unwrap();
                     (v != 99).then(|| NAMES[v].as_bytes())
                 };
-                let name = hot_key_name([n(t[1]), n(t[2]), n(t[3])], n(t[4]).unwrap());
-                // the golden's line carries the C++ result; the replay's must be the same line
-                let mine = format!("name {} {} {} {} [{}]", t[1], t[2], t[3], t[4], String::from_utf8(name).unwrap());
-                out.pop();
-                out.push(mine);
+                let mods = [n(t[1]), n(t[2]), n(t[3])];
+                let key = n(t[4]).unwrap();
+                let name = hot_key_name(mods, key);
+                if without_key_suffix(key).is_empty() {
+                    // Intentional fix over the C++ golden: an unnamed key must not emit a broken "Mod + " label.
+                    assert!(name.is_empty(), "unnamed key produced {:?}", String::from_utf8_lossy(&name));
+                } else if mods.into_iter().flatten().all(|m| !without_key_suffix(m).is_empty()) {
+                    // the golden's line carries the C++ result; the replay's must be the same line
+                    let mine =
+                        format!("name {} {} {} {} [{}]", t[1], t[2], t[3], t[4], String::from_utf8(name).unwrap());
+                    out.pop();
+                    out.push(mine);
+                }
             }
             "keys" => {
                 for (i, s) in t[1..9].iter().enumerate() {
@@ -321,4 +329,12 @@ fn key_counts_and_names() {
     assert!(!before(true, 1, false, 3));
     assert!(before(false, 1, false, 2));
     assert!(!before(false, 2, false, 2));
+}
+
+#[test]
+fn unnamed_key_with_modifier_omits_broken_label() {
+    assert_eq!(hot_key_name([Some(b"D"), None, None], b""), b"");
+    assert_eq!(hot_key_name([Some(b"D key"), None, None], b" key"), b"");
+    assert_eq!(hot_key_name([Some(b"Ctrl"), Some(b"Shift"), None], b""), b"");
+    assert_eq!(hot_key_name([Some(b""), None, None], b"A key"), b"A");
 }
