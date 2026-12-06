@@ -38,7 +38,7 @@ use ee_ui::lle_control::{free_box, RustControlHead};
 use ee_ui::lle_make::{
     ee_ui_make_list_box_raw, init_head, init_lbstring_in_place, make_tristate, manager_bitmap, CppWideVec, RustLBString,
 };
-use ee_ui::managerobj::{ee_ui_manager_new, EeUiManager, EeUiManagerCall};
+use ee_ui::managerobj::{ee_ui_manager_new, EeUiManagerCall, ManagerRef};
 use ee_ui::rect::UiRect;
 use ee_ui::sliderobj::{ee_ui_slider_new, EeUiSlider};
 use ee_ui::tableobj::{ee_ui_controls_table_data, EeUiTableKind, EeUiTableMake};
@@ -257,11 +257,11 @@ pub(crate) struct RustScenarioEditorForm {
     pub se_rust: *mut crate::screens::editor_form_ffi::EeScreensSeForm,
 }
 
-/// `UIManager` / `EEUIManager`: `EeScreensUiManagerFields` + `mRust: *mut EeUiManager`.
+/// `UIManager` / `EEUIManager`: `EeScreensUiManagerFields` + `mRust: Option<ManagerRef>`.
 #[repr(C)]
 pub(crate) struct RustUiManager {
     pub fields: crate::screens::ui_objects::EeScreensUiManagerFields,
-    pub rust: *mut EeUiManager,
+    pub rust: Option<ManagerRef>,
 }
 
 /// `EEAction` followed by `EeScreensGaFields` (`EEARust` in `ee/EEARust.h`).
@@ -1557,15 +1557,15 @@ pub(crate) fn um_delete_editor(manager: usize) {
 /// `rast` is the live `GERasterizer*`.
 pub(crate) unsafe fn ui_manager_new(rast: *mut c_void, surfaces: c_ulong, screen: c_ulong) -> *mut c_void {
     // SAFETY: zeroed fields are initialized by `ee_screens_ui_manager_new`
-    let mgr = Box::into_raw(Box::new(unsafe { RustUiManager { fields: core::mem::zeroed(), rust: ptr::null_mut() } }));
+    let mgr = Box::into_raw(Box::new(unsafe { RustUiManager { fields: core::mem::zeroed(), rust: None } }));
     // SAFETY: globals (`gSoundManager`, `gTexturePixelDepth`, `gResource`) and `rast` are live
     unsafe {
         let sound = *ptr::addr_of!(crate::gamecpp::globals::gSoundManager);
         let depth = *(crate::gamecpp::global_objects::gTexturePixelDepth.0 as *const c_ulong);
         let res = *ptr::addr_of!(crate::gamecpp::globals::gResource);
-        (*mgr).rust =
-            ee_ui_manager_new(mgr.cast(), Some(ee_ui_manager_host), rast, sound, surfaces, depth, res, screen);
-        ee_ui_manager_start((*mgr).rust);
+        let rust = ee_ui_manager_new(mgr.cast(), Some(ee_ui_manager_host), rast, sound, surfaces, depth, res, screen);
+        (*mgr).rust = Some(rust.clone());
+        ee_ui_manager_start(&rust);
         crate::screens::ui_manager_ffi::ee_screens_ui_manager_new(addr_of_mut!((*mgr).fields));
     }
     mgr.cast()
@@ -1584,7 +1584,9 @@ pub(crate) unsafe fn ui_manager_delete(mgr: *mut c_void) {
         let m = mgr as *mut RustUiManager;
         drop_form((*m).fields.mScenarioEditorForm);
         crate::screens::ui_objects::ee_screens_ui_manager_fields_drop(&mut *addr_of_mut!((*m).fields));
-        ee_ui_manager_destroy((*m).rust);
+        if let Some(rust) = (*m).rust.take() {
+            ee_ui_manager_destroy(&rust);
+        }
         drop(Box::from_raw(m));
     }
 }

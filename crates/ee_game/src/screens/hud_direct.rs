@@ -311,20 +311,7 @@ pub(crate) unsafe fn main_form(
             // io.f is (left, top, right, bottom); the manager's call takes a GERectangle's order (bottom, left,
             // right, top: UIManager.cpp's UIManagerPutRect)
             let mut f = [io.f[3], io.f[0], io.f[2], io.f[1]];
-            let m = direct::find(direct::Kind::Manager, manager(form)) as *const ee_ui::managerobj::EeUiManager;
-            if !m.is_null() {
-                // SAFETY: the live manager; f the rectangle
-                unsafe {
-                    ee_ui::managerobj::ee_ui_manager_call(
-                        m,
-                        EeUiManagerCall::AddDirtyRectangle,
-                        form as isize,
-                        0,
-                        0,
-                        f.as_mut_ptr(),
-                    )
-                };
-            }
+            direct::manager_call_f(manager(form), EeUiManagerCall::AddDirtyRectangle, form as isize, 0, 0, &mut f);
             0
         }
         EE_SCREENS_MF_OP_ENTITY_GROUP => {
@@ -697,21 +684,8 @@ pub(crate) fn control(ctl: Cpp, op: u32, a: i64, f: &mut [f32]) -> Option<i64> {
         }
         EE_SCREENS_HC_ADD_DIRTY => {
             let form = form();
-            let m = direct::find(direct::Kind::Manager, manager(form)) as *const ee_ui::managerobj::EeUiManager;
-            if !m.is_null() {
-                let mut r = ge(f);
-                // SAFETY: the live manager; r the rectangle
-                unsafe {
-                    ee_ui::managerobj::ee_ui_manager_call(
-                        m,
-                        EeUiManagerCall::AddDirtyRectangle,
-                        form as isize,
-                        0,
-                        0,
-                        r.as_mut_ptr(),
-                    )
-                };
-            }
+            let mut r = ge(f);
+            direct::manager_call_f(manager(form), EeUiManagerCall::AddDirtyRectangle, form as isize, 0, 0, &mut r);
             0
         }
         _ => return None,

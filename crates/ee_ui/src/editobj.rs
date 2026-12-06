@@ -21,7 +21,7 @@ use core::ffi::{c_char, c_long, c_short, c_ulong, c_void, CStr};
 use crate::edit::{Edit, EditFields, EditHost, EditState, SCROLL_BAR_WIDTH};
 use crate::edit_draw::{self, EditIme, EditSelection, ImeHost};
 use crate::edit_keys::{EditKey, EditKeysHost, EditPoll, PollOp};
-use crate::handles::SyncCell;
+use crate::obj::SyncCell;
 use crate::obj::{read_buf, write_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::{um_floor, UiPoint, UiRect};
 use crate::text::{char_len, empty, from_bytes, has_line_end, prefix, tail, Platform};

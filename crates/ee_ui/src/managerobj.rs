@@ -22,9 +22,8 @@
 
 use core::ffi::{c_char, c_long, c_ulong, c_void};
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
-use crate::handles::HandleTable;
 use crate::manager::{self, EventHost, Form, StackHost, Trigger};
 use crate::manager_media::{self, ImeCall, ImeHost, Instance, MusicHost};
 use crate::obj::{buf_rect, read_buf, rect_buf, write_buf, EeUiHostFn, EeUiOp as Op, Host};
@@ -268,13 +267,14 @@ struct State {
     force_update: bool,
 }
 
+/// Typed reference to a live Rust `UIManager`.
+pub type ManagerRef = Arc<EeUiManager>;
+
 /// The Rust UIManager.
 pub struct EeUiManager {
     host: Host,
     s: Mutex<State>,
 }
-
-static MANAGERS: HandleTable<EeUiManager> = HandleTable::new();
 
 fn at(v: &[isize], i: usize) -> isize {
     v.get(i).copied().unwrap_or(0)
@@ -975,7 +975,7 @@ pub fn ee_ui_manager_new(
     depth: c_ulong,
     string_table: *mut c_void,
     screen: c_ulong,
-) -> *mut EeUiManager {
+) -> ManagerRef {
     let c = Config {
         rasterizer: rasterizer as isize,
         sound: sound as isize,
@@ -984,23 +984,17 @@ pub fn ee_ui_manager_new(
         string_table: string_table as isize,
         screen,
     };
-    crate::direct::made(
+    crate::direct::made_ref(
         crate::direct::Kind::Manager,
         manager,
-        MANAGERS.insert(EeUiManager::blank(Host::new(manager, host), c)),
+        Arc::new(EeUiManager::blank(Host::new(manager, host), c)),
     )
 }
 
-/// The destructor's work (the C++ then deletes the database tables); the object freed.
-pub fn ee_ui_manager_free(manager: *mut EeUiManager) {
-    if manager.is_null() {
-        return;
-    }
-    if let Some(m) = MANAGERS.get(manager) {
-        m.release();
-    }
-    crate::direct::forget(crate::direct::Kind::Manager, manager as *const core::ffi::c_void);
-    MANAGERS.remove(manager);
+/// The destructor's work (the C++ then deletes the database tables); the manager unregistered.
+pub fn ee_ui_manager_free(manager: &EeUiManager) {
+    manager.release();
+    crate::direct::forget_cpp(crate::direct::Kind::Manager, manager.host.obj as *const core::ffi::c_void);
 }
 
 /// `ChangeIMECompositionString`'s arguments (the C++ `UWideString`, `UString` and cursor), handed on to the top
@@ -1016,24 +1010,22 @@ pub struct EeUiImeComposition {
 ///
 /// # Safety
 /// `composition` and what it points at are live for the call.
-pub unsafe extern "C" fn ee_ui_manager_change_composition(
-    manager: *const EeUiManager,
+pub unsafe fn ee_ui_manager_change_composition(
+    manager: &EeUiManager,
     composition: *const EeUiImeComposition,
 ) -> c_long {
-    MANAGERS.get(manager).map_or(0, |m| {
-        // SAFETY: the contract
-        unsafe {
-            m.call(EeUiManagerCall::ChangeComposition, composition as isize, 0, 0, core::ptr::null_mut()) as c_long
-        }
-    })
+    // SAFETY: the contract
+    unsafe {
+        manager.call(EeUiManagerCall::ChangeComposition, composition as isize, 0, 0, core::ptr::null_mut()) as c_long
+    }
 }
 
 /// One of UIManager's methods ([`EeUiManagerCall`]).
 ///
 /// # Safety
 /// `f` is NULL or four live floats; see [`EeUiManager::call`].
-pub unsafe extern "C" fn ee_ui_manager_call(
-    manager: *const EeUiManager,
+pub unsafe fn ee_ui_manager_call(
+    manager: &EeUiManager,
     call: EeUiManagerCall,
     a: isize,
     b: isize,
@@ -1041,7 +1033,7 @@ pub unsafe extern "C" fn ee_ui_manager_call(
     f: *mut f32,
 ) -> isize {
     // SAFETY: the contract
-    MANAGERS.get(manager).map_or(0, |m| unsafe { m.call(call, a, b, c, f) })
+    unsafe { manager.call(call, a, b, c, f) }
 }
 
 /// `UIManager::GetMouseWheelScrollAmount`'s step from the wheel's normalized value.

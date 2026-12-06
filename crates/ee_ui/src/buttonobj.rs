@@ -19,7 +19,7 @@ use core::ffi::{c_long, c_ulong, c_void};
 use crate::button::{
     self, ButtonFields, ButtonHost, ButtonState, Key, UiColor, STATE_FOCUSED, STATE_NORMAL, STATE_PRESSED,
 };
-use crate::handles::SyncCell;
+use crate::obj::SyncCell;
 use crate::obj::{read_buf, write_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::{UiPoint, UiRect};
 

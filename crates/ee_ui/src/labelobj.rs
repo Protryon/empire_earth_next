@@ -21,8 +21,8 @@ use core::ffi::{c_char, c_long, c_ulong, c_void, CStr};
 use std::sync::OnceLock;
 
 use crate::draw::{label_line, label_line_range, label_one_line_location};
-use crate::handles::SyncCell;
 use crate::label_fit::{self, LabelHost, SCROLL_BAR_WIDTH};
+use crate::obj::SyncCell;
 use crate::obj::{read_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::{um_floor, UiPoint, UiRect};
 use crate::scrolling::{self, PollCall, ScrollField, ScrollHost, ScrollPoll, TRIGGER_SCROLLING_FINISHED};

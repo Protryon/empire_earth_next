@@ -18,8 +18,8 @@
 use core::ffi::{c_char, c_long, c_ulong, c_void, CStr};
 
 use crate::draw;
-use crate::handles::SyncCell;
 use crate::list::{List, ListFields, ListHost, ListState};
+use crate::obj::SyncCell;
 use crate::obj::{read_buf, write_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::{um_floor, UiPoint, UiRect};
 use crate::text::{less_no_case, Platform};

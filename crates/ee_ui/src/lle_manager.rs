@@ -320,20 +320,16 @@ pub unsafe fn ee_ui_manager_load_database(
 /// # Safety
 /// `manager` is the live manager `ee_ui_manager_new` made.
 #[cfg(not(test))]
-pub unsafe fn ee_ui_manager_start(manager: *const crate::managerobj::EeUiManager) {
+pub unsafe fn ee_ui_manager_start(manager: &crate::managerobj::EeUiManager) {
     use crate::managerobj::{ee_ui_manager_call, EeUiManagerCall};
     // SAFETY: the contract
     unsafe { ee_ui_manager_call(manager, EeUiManagerCall::Init, 0, 0, 0, core::ptr::null_mut()) };
     fetch_mouse_buttons(&mut crate::lle_cpp::Ffi);
 }
 
-/// The destructor: the Rust manager released and freed, then the database's tables deleted.
-///
-/// # Safety
-/// `manager` came from `ee_ui_manager_new` (or is NULL) and is not used again.
+/// The destructor: the Rust manager released and unregistered, then the database's tables deleted.
 #[cfg(not(test))]
-pub unsafe fn ee_ui_manager_destroy(manager: *mut crate::managerobj::EeUiManager) {
-    // SAFETY: the contract
+pub fn ee_ui_manager_destroy(manager: &crate::managerobj::EeUiManager) {
     crate::managerobj::ee_ui_manager_free(manager);
     remove_database(&mut crate::lle_cpp::Ffi);
 }

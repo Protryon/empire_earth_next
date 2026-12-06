@@ -12,7 +12,7 @@
 use core::ffi::{c_char, c_long, c_ulong, c_void, CStr};
 
 use crate::combo::{self, ComboFields, ComboHost, ComboKey, ComboPart, ComboState};
-use crate::handles::SyncCell;
+use crate::obj::SyncCell;
 use crate::obj::{read_buf, write_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::{UiPoint, UiRect};
 use crate::text::Platform;

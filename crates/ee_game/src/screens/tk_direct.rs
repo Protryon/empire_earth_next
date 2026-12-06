@@ -624,10 +624,9 @@ pub(crate) fn ui_translated_key(t: usize) {
 /// `gUIManager->ChangeIMECompositionString(UWideString(text), UString(attributes), cursor)`.
 pub(crate) fn ime_composition(t: EeScreensShimText, attributes: EeScreensShimText, cursor: u32) {
     use ee_base::fs::spec::EeFsString;
-    let m = direct::find(direct::Kind::Manager, ui_manager()) as *const ee_ui::managerobj::EeUiManager;
-    if m.is_null() {
+    let Some(m) = direct::manager(ui_manager()) else {
         return;
-    }
+    };
     let mut w = CppWide::from_bytes(text(t));
     let a = direct::c_text(text(attributes));
     let mut s = EeFsString::blank();
@@ -639,7 +638,7 @@ pub(crate) fn ime_composition(t: EeScreensShimText, attributes: EeScreensShimTex
             attributes: &s as *const EeFsString as *const c_void,
             cursor: cursor as c_ulong,
         };
-        ee_ui::managerobj::ee_ui_manager_change_composition(m, &c);
+        ee_ui::managerobj::ee_ui_manager_change_composition(&m, &c);
         s.free();
         w.free();
     }

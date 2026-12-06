@@ -29,7 +29,7 @@ use crate::graphobj::EeUiGraph;
 use crate::groupobj::{EeUiEntityGroup, EeUiEntityGroupCall};
 use crate::labelobj::{ee_ui_label_call, EeUiLabel, EeUiLabelCall};
 use crate::listobj::{ee_ui_list_call, EeUiList, EeUiListCall};
-use crate::managerobj::{ee_ui_manager_call, EeUiManager, EeUiManagerCall};
+use crate::managerobj::{ee_ui_manager_call, EeUiManagerCall, ManagerRef};
 use crate::obj::EeUiOp;
 use crate::sliderobj::{EeUiSlider, EeUiSliderCall};
 use crate::statusobj::{EeUiStatusBar, EeUiStatusBarCall};
@@ -272,14 +272,18 @@ pub fn manager_call(manager: Cpp, call: EeUiManagerCall, a: isize, b: isize, c: 
     manager_call_f(manager, call, a, b, c, &mut buf())
 }
 
+/// The Rust `UIManager` for `manager`, if registered.
+pub fn manager(manager: Cpp) -> Option<ManagerRef> {
+    get_ref(Kind::Manager, manager)
+}
+
 /// One of `UIManager`'s methods on the manager `manager`, with the float buffer `f`.
 pub fn manager_call_f(manager: Cpp, call: EeUiManagerCall, a: isize, b: isize, c: isize, f: &mut [f32; 4]) -> isize {
-    let m = find(Kind::Manager, manager) as *const EeUiManager;
-    if m.is_null() {
+    let Some(m) = self::manager(manager) else {
         return 0;
-    }
+    };
     // SAFETY: a live manager (registered between its construction and destruction)
-    unsafe { ee_ui_manager_call(m, call, a, b, c, f.as_mut_ptr()) }
+    unsafe { ee_ui_manager_call(&m, call, a, b, c, f.as_mut_ptr()) }
 }
 
 /// The C++ object of the Rust object `obj` of `kind` (a background's `UIBackground*` from its record), or NULL.
