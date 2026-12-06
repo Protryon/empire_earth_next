@@ -179,7 +179,7 @@ pub fn ee_combat_conversion_captured(input: &EeCombatConversionIn) -> EeCombatCo
 /// `class` a live `EEUnitClass*`; the world readable (the physics or the UI thread under the world's lock).
 #[no_mangle]
 #[allow(clippy::unnecessary_cast)] // (c_long: 32 bits on Windows, 64 on LP64)
-pub unsafe extern "C" fn ee_combat_attack_factor_of(kind: i32, class: u64, player: u32, target: u32) -> f32 {
+pub unsafe fn ee_combat_attack_factor_of(kind: i32, class: u64, player: u32, target: u32) -> f32 {
     let mut input = EeCombatAttackFactorIn::default();
     // SAFETY: a read of the live class and the world's players (the caller's contract)
     let t = crate::combat::world_views::token();

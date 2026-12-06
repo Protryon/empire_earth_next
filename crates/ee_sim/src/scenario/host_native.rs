@@ -1298,10 +1298,6 @@ pub unsafe fn round(m: *mut c_void, op: u32, a: i64, b: i64) -> Option<i64> {
     use crate::scenario::round::EE_SCENARIO_ROUND_MOVE_CAMERA;
     use crate::units::player_body::EE_UNITS_PLAYER_DO_UNSELECT_ALL;
     use crate::units::player_rest::EE_UNITS_PLAYER_REST_DELAY_WONDER_TIMERS;
-    // SAFETY: the caller's contract (`m` the manager)
-    if let Some(v) = unsafe { round_camera(m, op) } {
-        return Some(v);
-    }
     with_read(|t| {
         // `gWorld.GetPlayer((unsigned long)a)`
         let player = || WorldView::global(t).and_then(|w| w.player(a as u32 as usize));
@@ -1315,6 +1311,11 @@ pub unsafe fn round(m: *mut c_void, op: u32, a: i64, b: i64) -> Option<i64> {
         };
         // SAFETY (the calls): the C++ statement's call on the same live objects
         unsafe {
+            let zoom = (*m.cast::<EeScenarioManagerFields>()).mSavedZoom;
+            let key = &mut *m.cast::<u8>().add(std::mem::size_of::<EeScenarioManagerFields>()).cast::<CameraKey>();
+            if let Some(v) = round_camera(zoom, key, op) {
+                return Some(v);
+            }
             Some(match op {
                 // the timed effects (the manager's record: its first base)
                 EE_SCENARIO_ROUND_TIMED_FREE => {
@@ -1362,10 +1363,7 @@ pub unsafe fn round(m: *mut c_void, op: u32, a: i64, b: i64) -> Option<i64> {
 
 /// The capture read `op` (`EE_SCENARIO_CAP_*` on `object`) answered from a record or a Rust export, or None for the
 /// C++ host's. TEST ONLY.
-///
-/// # Safety
-/// `object` the live object the read names.
-pub unsafe fn capture(op: u32, object: u64) -> Option<i64> {
+pub fn capture(op: u32, object: u64) -> Option<i64> {
     use crate::scenario::entry::{en_value, messages_of, EE_SCENARIO_EN_MANAGER_TIMED};
     use crate::scenario::sm_capture::*;
     use crate::units::group_obj::{
@@ -1413,20 +1411,10 @@ struct CameraKey {
     changed: bool,
 }
 
-/// The round's statements between the world's camera and the manager's saved key (`m` the manager), None for
-/// another operation.
-///
-/// # Safety
-/// `m` is the live scenario manager.
-unsafe fn round_camera(m: *mut c_void, op: u32) -> Option<i64> {
+/// The round's statements between the world's camera and the manager's saved key, None for another operation.
+fn round_camera(zoom: f32, key: &mut CameraKey, op: u32) -> Option<i64> {
     use crate::scenario::cinematic::*;
     use crate::scenario::world_views as v;
-    // SAFETY: the live manager: its record, then its key (EEScenarioManager.cpp asserts the offset)
-    let (zoom, key) = unsafe {
-        let zoom = (*m.cast::<EeScenarioManagerFields>()).mSavedZoom;
-        let key = &mut *m.cast::<u8>().add(std::mem::size_of::<EeScenarioManagerFields>()).cast::<CameraKey>();
-        (zoom, key)
-    };
     let point = |x: &mut ee_base::math::types::Ge3DPoint| core::ptr::from_mut(x) as usize as i64;
     let turn = |x: &mut ee_base::math::types::GeTransformation| core::ptr::from_mut(x) as usize as i64;
     let (statement, a) = match op {

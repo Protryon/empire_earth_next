@@ -62,19 +62,17 @@ fn the_flat_costs() {
     let a = new(Kind::Attackable { unit: 0, target: 0, range_squared: 0.0 });
     let w = new(Kind::WallsDoNotBlock);
     let p = new(Kind::WallPather);
-    unsafe {
-        assert_eq!(a.cost(0, 0, 1, 1, 0, 0), 10);
-        assert_eq!(w.cost(0, 0, 1, 0, 0, 0), 10);
-        assert_eq!(w.cost(0, 0, 1, 1, 0, 0), 14);
-        assert_eq!(p.cost(3, 3, 3, 4, 0, 0), 10);
-        assert_eq!(p.cost(3, 3, 4, 4, 0, 0), 14);
-        // the storm planners are no tile modifiers: the base's answers
-        let r = new(Kind::StormRain);
-        assert_eq!(r.cost(0, 0, 1, 1, 0, 0), 1);
-        assert!(r.can_enter(7, 0, 0, false));
-        assert!(!r.can_enter(0, 0, 0, false));
-        assert!(r.graph_can_enter(&crate::astar::graph_search::EeAStarGraphGoalRec::new(), 5, 0));
-    }
+    assert_eq!(a.cost(0, 0, 1, 1, 0, 0), 10);
+    assert_eq!(w.cost(0, 0, 1, 0, 0, 0), 10);
+    assert_eq!(w.cost(0, 0, 1, 1, 0, 0), 14);
+    assert_eq!(p.cost(3, 3, 3, 4, 0, 0), 10);
+    assert_eq!(p.cost(3, 3, 4, 4, 0, 0), 14);
+    // the storm planners are no tile modifiers: the base's answers
+    let r = new(Kind::StormRain);
+    assert_eq!(r.cost(0, 0, 1, 1, 0, 0), 1);
+    assert!(r.can_enter(7, 0, 0, false));
+    assert!(!r.can_enter(0, 0, 0, false));
+    assert!(r.graph_can_enter(&crate::astar::graph_search::EeAStarGraphGoalRec::new(), 5, 0));
 }
 
 #[test]
@@ -96,12 +94,10 @@ fn the_attackable_modifier_moves_the_goal_onto_a_node_in_range() {
     }
     // the plain bounded ones only test for the end
     let s = new(Kind::BoundedSea);
-    unsafe {
-        assert!(s.check_node(None));
-        assert!(!s.check_node(Some((1, 1))));
-    }
+    assert!(s.check_node(None));
+    assert!(!s.check_node(Some((1, 1))));
     let storm = new(Kind::Storm(StormShaper { max_steps: 0, ..Default::default() }));
-    assert!(unsafe { storm.check_node(Some((1, 1))) }, "no steps left");
+    assert!(storm.check_node(Some((1, 1))), "no steps left");
 }
 
 #[test]

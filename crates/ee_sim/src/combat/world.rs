@@ -686,7 +686,7 @@ impl WorldHost for EeCombatWorldHost {
         if crate::combat::world_views::answers(code) && crate::world::layout::get().is_some() {
             if let Some(r) = crate::combat::world_views::with_read(|t| {
                 // SAFETY: the host's call runs on the simulation thread, which holds the world; its handles are live
-                unsafe { crate::combat::world_views::world_op(t, code, object, other, self.class, args) }
+                crate::combat::world_views::world_op(t, code, object, other, self.class, args)
             }) {
                 return r;
             }

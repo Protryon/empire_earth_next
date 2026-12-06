@@ -216,8 +216,7 @@ impl Host for PathHost<'_> {
         if self.bounded && !g.modifier.is_null() {
             // the bounded modifier inspects the node (it may move the goal: the enemy-in-range modifier)
             if let Some(m) = self.bounded_modifier {
-                // SAFETY: the goal's referenced bounded modifier, attached to this goal
-                unsafe { m.check_node(node) };
+                m.check_node(node);
             }
         }
         let (x, y) = node.unwrap_or((0, 0));
@@ -977,6 +976,7 @@ pub fn path_search_info(search: u64, storage: bool) -> EeAStarPathSearchInfo {
 mod tests {
     use super::*;
     use crate::astar::flood::test_view;
+    use crate::astar::world_view::EeAStarWorldView;
     use std::cell::RefCell;
 
     /// The fake host: the unit's facts, the references and modifier calls it saw.
@@ -992,31 +992,25 @@ mod tests {
         static WALLS: RefCell<Vec<(i32, i32)>> = const { RefCell::new(Vec::new()) };
     }
 
-    extern "C" fn has_tile(_: *mut c_void, x: i32, y: i32) -> bool {
+    fn has_tile(_: &EeAStarWorldView, x: i32, y: i32) -> bool {
         (0..8).contains(&x) && (0..8).contains(&y)
     }
-    extern "C" fn terrain(_: *mut c_void, x: i32, y: i32) -> i32 {
+    fn terrain(_: &EeAStarWorldView, x: i32, y: i32) -> i32 {
         WALLS.with(|w| i32::from(w.borrow().contains(&(x, y))))
     }
-    extern "C" fn is_edge(_: *mut c_void, _x: i32, _y: i32) -> bool {
+    fn is_edge(_: &EeAStarWorldView, _x: i32, _y: i32) -> bool {
         false
     }
-    extern "C" fn can_move_on(_: *mut c_void, _: *mut c_void, terrain: i32) -> bool {
+    fn can_move_on(_: &EeAStarWorldView, _: *mut c_void, terrain: i32) -> bool {
         terrain == 0
     }
-    extern "C" fn are_passable(
-        _: *mut c_void,
-        _: *mut c_void,
-        _: i32,
-        _: i32,
-        _: crate::astar::modifiers::Skip,
-    ) -> bool {
+    fn are_passable(_: &EeAStarWorldView, _: *mut c_void, _: i32, _: i32, _: crate::astar::modifiers::Skip) -> bool {
         true
     }
-    extern "C" fn crowd_cost(_: *mut c_void, _: *mut c_void, _: i32, _: i32) -> i32 {
+    fn crowd_cost(_: &EeAStarWorldView, _: *mut c_void, _: i32, _: i32) -> i32 {
         0
     }
-    extern "C" fn is_wide(_: *mut c_void, _: *mut c_void) -> bool {
+    fn is_wide(_: &EeAStarWorldView, _: *mut c_void) -> bool {
         false
     }
 

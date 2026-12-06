@@ -197,29 +197,24 @@ pub unsafe fn ee_combat_regions_free(table: *mut EeCombatUnitRegions) {
     }
 }
 
-/// Copies up to `cap` values into `out` (none when null); answers how many there are.
-///
-/// # Safety
-/// `out` is null or holds `cap` values.
-unsafe fn copy_out<T: Copy>(values: &[T], out: *mut T, cap: usize) -> usize {
-    if !out.is_null() {
-        let n = values.len().min(cap);
-        unsafe { std::ptr::copy_nonoverlapping(values.as_ptr(), out, n) };
-    }
-    values.len()
-}
-
 /// The saved order (see [`EeCombatUnitRegions::order`]; a null table: no region) into `out` (up to `cap`); answers
 /// its length.
 ///
 /// # Safety
 /// `table` is null or a live table; `out` is null or holds `cap` values.
 pub unsafe fn ee_combat_regions_order(table: *const EeCombatUnitRegions, out: *mut u32, cap: usize) -> usize {
-    let order = match unsafe { table.as_ref() } {
-        Some(t) => t.order(unit_id),
-        None => vec![0],
-    };
-    unsafe { copy_out(&order, out, cap) }
+    // SAFETY: caller guarantees `table` is null or live and `out` is null or writable for `cap` values
+    unsafe {
+        let order = match table.as_ref() {
+            Some(t) => t.order(unit_id),
+            None => vec![0],
+        };
+        if !out.is_null() {
+            let n = order.len().min(cap);
+            std::ptr::copy_nonoverlapping(order.as_ptr(), out, n);
+        }
+        order.len()
+    }
 }
 
 /// Puts back saved region `index`'s order from `ids` (`count` of them): 1 put back, 0 the region holds other
@@ -233,13 +228,17 @@ pub unsafe fn ee_combat_regions_restore(
     ids: *const u32,
     count: usize,
 ) -> i32 {
-    let Some(t) = (unsafe { table.as_mut() }) else {
-        return -1;
+    // SAFETY: caller guarantees `table` is null or live and `ids` holds `count` values
+    let (t, ids) = unsafe {
+        let Some(t) = table.as_mut() else {
+            return -1;
+        };
+        let ids = if count == 0 { &[][..] } else { std::slice::from_raw_parts(ids, count) };
+        (t, ids)
     };
     if index as usize >= t.count() {
         return -1;
     }
-    let ids = if count == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(ids, count) } };
     i32::from(t.restore(index as usize, ids, unit_id))
 }
 

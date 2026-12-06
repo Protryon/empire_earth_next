@@ -211,13 +211,12 @@ impl Host for EeScenarioHost {
         // the world's members the views answer (world_views.rs read)
         #[cfg(not(test))]
         {
-            let object = self.object;
+            let object_fn = self.object;
             let ctx = self.ctx;
             let mut unit = |id: i64| w(crate::scenario::read_compose::EE_SCENARIO_RX_UNIT, [id, 0, 0, 0, 0, 0]) as u64;
             // SAFETY: as `call_read`: the table's object callback over its context
-            let object = |i: i32| unsafe { object(ctx, i) };
-            // SAFETY: as above
-            if let Some(value) = unsafe { crate::scenario::world_views::read(op, a, b, &mut unit, &object) } {
+            let object = |i: i32| unsafe { object_fn(ctx, i).as_ref().copied() };
+            if let Some(value) = crate::scenario::world_views::read(op, a, b, &mut unit, &object) {
                 return value;
             }
         }

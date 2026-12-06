@@ -264,9 +264,7 @@ fn quiet_view() -> EeAStarWorldView {
 }
 
 fn with_view<R>(f: impl FnOnce(&mut CView<'_>) -> R) -> R {
-    let mut v = quiet_view();
-    // SAFETY: the view lives through the calls
-    let cb = unsafe { world_view::ee_astar_world_view_callbacks(&mut v) };
+    let cb = world_view::world_view_callbacks(quiet_view());
     f(&mut CView(&cb))
 }
 
@@ -331,7 +329,7 @@ impl EeAStarModifier {
     /// # Safety
     /// A tile modifier attached to a live goal.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) unsafe fn cost(&self, fx: i32, fy: i32, x: i32, y: i32, px: i32, py: i32) -> i32 {
+    pub(crate) fn cost(&self, fx: i32, fy: i32, x: i32, y: i32, px: i32, py: i32) -> i32 {
         match self.kind {
             Kind::PlainSea => step_cost(self, true, fx, fy, x, y, px, py),
             // the bounded ones share the space slot (ICF): GetStepCost(false, ..) at sea too
@@ -351,7 +349,7 @@ impl EeAStarModifier {
     ///
     /// # Safety
     /// As [`Self::cost`].
-    pub(crate) unsafe fn can_enter(&self, tile: u64, x: i32, y: i32, _at_goal: bool) -> bool {
+    pub(crate) fn can_enter(&self, tile: u64, x: i32, y: i32, _at_goal: bool) -> bool {
         match self.kind {
             Kind::PlainSea | Kind::PlainSpace => {
                 let w = goal_unit(self.goal.get());
@@ -383,7 +381,7 @@ impl EeAStarModifier {
     ///
     /// # Safety
     /// A bounded modifier attached to a live goal.
-    pub(crate) unsafe fn check_node(&self, node: Option<(i32, i32)>) -> bool {
+    pub(crate) fn check_node(&self, node: Option<(i32, i32)>) -> bool {
         match self.kind {
             Kind::Attackable { range_squared, .. } => {
                 let Some((x, y)) = node else { return true };

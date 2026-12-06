@@ -387,14 +387,17 @@ pub fn weapon_height(i: &EeCombatWeaponIn, chain: &[[f32; 16]]) -> f32 {
 /// `input` must point to a valid record, `chain` to `input.chain` matrices (or be NULL when it is 0) and `out` to
 /// three floats.
 pub unsafe fn ee_combat_weapon_point(input: *const EeCombatWeaponIn, chain: *const [f32; 16], out: *mut f32) {
-    let input = unsafe { &*input };
-    let chain: &[[f32; 16]] = if chain.is_null() || input.chain <= 0 {
-        &[]
-    } else {
-        unsafe { std::slice::from_raw_parts(chain, input.chain as usize) }
+    // SAFETY: caller guarantees `input`, `chain` (for `input.chain` elements), and `out` (3 floats) are valid
+    let (input, chain, out) = unsafe {
+        let input = &*input;
+        let chain: &[[f32; 16]] = if chain.is_null() || input.chain <= 0 {
+            &[]
+        } else {
+            std::slice::from_raw_parts(chain, input.chain as usize)
+        };
+        (input, chain, std::slice::from_raw_parts_mut(out, 3))
     };
     let p = weapon_point(input, chain);
-    let out = unsafe { std::slice::from_raw_parts_mut(out, 3) };
     out.copy_from_slice(&[p.x, p.y, p.z]);
 }
 

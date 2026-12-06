@@ -11,6 +11,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
+use std::sync::{LazyLock, Mutex};
 
 use crate::astar::pm::{EePathIo, EePathRequestRecord, RequestRecord};
 
@@ -30,16 +31,51 @@ pub struct PathRequest {
     pub path: Vec<[i32; 2]>,
 }
 
+static REQUESTS: LazyLock<Mutex<BTreeMap<u64, Box<PathRequest>>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+
+fn insert_request(req: PathRequest) -> u64 {
+    let mut b = Box::new(req);
+    let handle = core::ptr::from_mut(&mut *b) as usize as u64;
+    REQUESTS.lock().unwrap_or_else(|e| e.into_inner()).insert(handle, b);
+    handle
+}
+
+pub(crate) fn with_request<R>(h: u64, f: impl FnOnce(&mut PathRequest) -> R) -> Option<R> {
+    let mut map = REQUESTS.lock().unwrap_or_else(|e| e.into_inner());
+    map.get_mut(&h).map(|b| f(b))
+}
+
+pub(crate) fn add_ref(h: u64) {
+    with_request(h, |q| q.refs = q.refs.wrapping_add(1));
+}
+
+pub(crate) fn release(h: u64) {
+    let mut map = REQUESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let drop_it = if let Some(q) = map.get_mut(&h) {
+        q.refs = q.refs.wrapping_sub(1);
+        q.refs == 0
+    } else {
+        false
+    };
+    if drop_it {
+        map.remove(&h);
+    }
+}
+
+pub(crate) fn record_of(h: u64) -> RequestRecord {
+    with_request(h, |q| RequestRecord { r: q.r, path: q.path.clone() }).expect("live path request handle")
+}
+
 /// `new EEAutoPathRequest(id, player, from, to, flags)`: not done, no path; the flags' player 0 (the copy
 /// constructor's) -> its handle (one reference, the caller's).
 pub fn new(id: i32, player: i32, from: [i32; 2], to: [i32; 2], flags: &[bool; 17]) -> u64 {
     let r = EePathRequestRecord { from, to, player, id, length: 0, done: false, flags_player: 0, flags: *flags };
-    Box::into_raw(Box::new(PathRequest { refs: 1, r, path: Vec::new() })) as u64
+    insert_request(PathRequest { refs: 1, r, path: Vec::new() })
 }
 
 /// A loaded request from its saved record (every field) -> its handle (one reference, the caller's).
 pub fn from_record(rr: &RequestRecord) -> u64 {
-    Box::into_raw(Box::new(PathRequest { refs: 1, r: rr.r, path: rr.path.clone() })) as u64
+    insert_request(PathRequest { refs: 1, r: rr.r, path: rr.path.clone() })
 }
 
 /// The request of a handle.
@@ -56,9 +92,7 @@ pub unsafe fn get<'a>(h: u64) -> &'a mut PathRequest {
 /// # Safety
 /// `h` a live request.
 pub unsafe fn record(h: u64) -> RequestRecord {
-    // SAFETY: the caller's contract
-    let q = unsafe { get(h) };
-    RequestRecord { r: q.r, path: q.path.clone() }
+    record_of(h)
 }
 
 /// `Reference()`.
@@ -66,9 +100,7 @@ pub unsafe fn record(h: u64) -> RequestRecord {
 /// # Safety
 /// `h` a live request.
 pub unsafe fn reference(h: u64) {
-    // SAFETY: the caller's contract
-    let q = unsafe { get(h) };
-    q.refs = q.refs.wrapping_add(1);
+    add_ref(h);
 }
 
 /// `Dereference()`: freed at the last reference.
@@ -76,26 +108,17 @@ pub unsafe fn reference(h: u64) {
 /// # Safety
 /// `h` a live request; not used after its last reference.
 pub unsafe fn dereference(h: u64) {
-    // SAFETY: the caller's contract
-    let q = unsafe { get(h) };
-    q.refs = q.refs.wrapping_sub(1);
-    if q.refs == 0 {
-        // SAFETY: made by `new` or `from_record`; the last reference
-        drop(unsafe { Box::from_raw(core::ptr::with_exposed_provenance_mut::<PathRequest>(h as usize)) });
-    }
+    release(h);
 }
 
 /// A found graph path's tiles, its summed length; done (`RequestUnitPaths`' request half).
-///
-/// # Safety
-/// `h` a live request.
-pub unsafe fn set_path(h: u64, tiles: &[(i32, i32)], length: i32) {
-    // SAFETY: the caller's contract
-    let q = unsafe { get(h) };
-    q.path.clear();
-    q.path.extend(tiles.iter().map(|t| [t.0, t.1]));
-    q.r.length = length;
-    q.r.done = true;
+pub fn set_path(h: u64, tiles: &[(i32, i32)], length: i32) {
+    with_request(h, |q| {
+        q.path.clear();
+        q.path.extend(tiles.iter().map(|t| [t.0, t.1]));
+        q.r.length = length;
+        q.r.done = true;
+    });
 }
 
 // ---- the owners waiting for their loaded requests
@@ -191,8 +214,7 @@ fn after_load_last() {}
 /// # Safety
 /// `h` a live request.
 pub unsafe fn ee_path_request_dereference(h: *mut c_void) {
-    // SAFETY: the caller's contract
-    unsafe { dereference(h as u64) }
+    release(h as u64);
 }
 
 /// `mIsDone`.
@@ -200,8 +222,7 @@ pub unsafe fn ee_path_request_dereference(h: *mut c_void) {
 /// # Safety
 /// `h` a live request.
 pub unsafe fn ee_path_request_done(h: *const c_void) -> bool {
-    // SAFETY: the caller's contract
-    unsafe { get(h as u64) }.r.done
+    with_request(h as u64, |q| q.r.done).unwrap_or(false)
 }
 
 /// `mPath.size()`; with `out` non-NULL its tiles (x, y pairs of `long`) up to `cap` into it.
@@ -209,18 +230,17 @@ pub unsafe fn ee_path_request_done(h: *const c_void) -> bool {
 /// # Safety
 /// `h` a live request; `out` NULL or writable for `cap` pairs.
 pub unsafe fn ee_path_request_tiles(h: *const c_void, out: *mut i32, cap: u32) -> u32 {
-    // SAFETY: the caller's contract
-    let q = unsafe { get(h as u64) };
-    if !out.is_null() {
-        for (k, t) in q.path.iter().take(cap as usize).enumerate() {
-            // SAFETY: within `cap`
-            unsafe {
-                *out.add(2 * k) = t[0] as i32;
-                *out.add(2 * k + 1) = t[1] as i32;
-            }
+    let path = with_request(h as u64, |q| q.path.clone()).unwrap_or_default();
+    if !out.is_null() && cap > 0 {
+        let count = path.len().min(cap as usize);
+        // SAFETY: caller guarantees `out` is writable for `cap` pairs.
+        let dst = unsafe { std::slice::from_raw_parts_mut(out, 2 * count) };
+        for (k, t) in path.iter().take(count).enumerate() {
+            dst[2 * k] = t[0];
+            dst[2 * k + 1] = t[1];
         }
     }
-    q.path.len() as u32
+    path.len() as u32
 }
 
 // ---- the game's manager's calls for a request (pm.rs `call`)
@@ -262,8 +282,7 @@ pub fn cancel(h: u64) {
 /// `h` a live request with the caller's reference.
 pub unsafe fn cancel_and_release(h: u64) {
     cancel(h);
-    // SAFETY: the caller's reference
-    unsafe { dereference(h) };
+    release(h);
 }
 
 /// The goal host's reach test (EEUGRust.cpp's `PATH_REACHABLE`): unit `unit`'s player's request from `from` to `to`
@@ -286,8 +305,7 @@ pub unsafe fn path_reachable(unit: u64, from: (i32, i32), to: (i32, i32)) -> boo
     let to64 = (i64::from(to.0), i64::from(to.1));
     let path = request_path(player, (i64::from(from.0), i64::from(from.1)), to64, &flags, 1, 10, 0, true);
     let mut reachable = false;
-    // SAFETY: the reference just made
-    if let Some(last) = unsafe { get(path) }.path.last().copied() {
+    if let Some(last) = with_request(path, |q| q.path.last().copied()).flatten() {
         let first = sub_sector_at(i64::from(last[0]), i64::from(last[1]));
         let second = sub_sector_at(to64.0, to64.1);
         reachable = first == second;
@@ -298,8 +316,7 @@ pub unsafe fn path_reachable(unit: u64, from: (i32, i32), to: (i32, i32)) -> boo
             reachable = crate::astar::modifier_obj::sub_sector_links_blocked(first, second, &flags.flags);
         }
     }
-    // SAFETY: the reference made above
-    unsafe { dereference(path) };
+    release(path);
     reachable
 }
 
@@ -312,8 +329,7 @@ mod tests {
         let mut f = [false; 17];
         f[3] = true;
         let h = new(7, 2, [1, 2], [3, 4], &f);
-        // SAFETY: just made
-        let rr = unsafe { record(h) };
+        let rr = record_of(h);
         assert_eq!(rr.r.id, 7);
         assert_eq!(rr.r.player, 2);
         assert_eq!(rr.r.from, [1, 2]);
@@ -321,17 +337,16 @@ mod tests {
         assert_eq!(rr.r.flags_player, 0);
         assert!(rr.r.flags[3] && !rr.r.flags[2]);
         assert!(!rr.r.done && rr.path.is_empty() && rr.r.length == 0);
-        // SAFETY: the reference made
-        unsafe { dereference(h) };
+        release(h);
     }
 
     #[test]
     fn the_path_set_marks_it_done_and_the_tiles_read_back() {
         let h = new(1, 1, [0, 0], [9, 9], &[true; 17]);
-        // SAFETY: live until the last dereference
+        add_ref(h);
+        set_path(h, &[(1, 1), (5, 6), (9, 9)], 42);
+        // SAFETY: live until the last release
         unsafe {
-            reference(h);
-            set_path(h, &[(1, 1), (5, 6), (9, 9)], 42);
             assert!(ee_path_request_done(core::ptr::with_exposed_provenance(h as usize)));
             assert_eq!(
                 ee_path_request_tiles(core::ptr::with_exposed_provenance(h as usize), std::ptr::null_mut(), 0),
@@ -340,12 +355,12 @@ mod tests {
             let mut out = [0 as i32; 4];
             assert_eq!(ee_path_request_tiles(core::ptr::with_exposed_provenance(h as usize), out.as_mut_ptr(), 2), 3);
             assert_eq!(out, [1, 1, 5, 6]);
-            assert_eq!(record(h).r.length, 42);
-            dereference(h);
-            // still one reference
-            assert_eq!(get(h).refs, 1);
-            dereference(h);
         }
+        assert_eq!(record_of(h).r.length, 42);
+        release(h);
+        // still one reference
+        assert_eq!(with_request(h, |q| q.refs), Some(1));
+        release(h);
     }
 
     #[test]
@@ -364,11 +379,8 @@ mod tests {
             path: vec![[1, 2], [3, 4]],
         };
         let h = from_record(&rr);
-        // SAFETY: just made
-        unsafe {
-            assert_eq!(record(h), rr);
-            dereference(h);
-        }
+        assert_eq!(record_of(h), rr);
+        release(h);
     }
 
     #[test]

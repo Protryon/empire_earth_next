@@ -823,11 +823,13 @@ impl QueryHost for EeCombatQueryHost {
             return v;
         }
         // SAFETY: the table's contract (`ctx` the query context)
-        #[cfg(not(test))]
-        if let Some(v) = unsafe { crate::combat::cg_view::query_context_read(self.ctx, code, object, arg) } {
-            return v;
+        unsafe {
+            #[cfg(not(test))]
+            if let Some(v) = crate::combat::cg_view::query_context_read(self.ctx, code, object, arg) {
+                return v;
+            }
+            (self.read)(self.ctx, code, object, arg)
         }
-        unsafe { (self.read)(self.ctx, code, object, arg) }
     }
     fn handle(&mut self, code: i32, object: EeCombatHandle, arg: i32) -> EeCombatHandle {
         #[cfg(not(test))]

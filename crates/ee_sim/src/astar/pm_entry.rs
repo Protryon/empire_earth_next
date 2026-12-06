@@ -94,7 +94,7 @@ mod game {
     /// # Safety
     /// `unit` 0 or a live complex unit, `map` the live map, `modifier` 0 or a live modifier.
     #[allow(clippy::too_many_arguments)]
-    pub unsafe fn find_path_visited(
+    pub fn find_path_visited(
         unit: u64,
         map: u64,
         from: (i32, i32),
@@ -159,7 +159,7 @@ mod game {
         modifier: u64,
     ) -> Vec<EePoint> {
         // SAFETY: the caller's contract
-        unsafe { find_path_visited(unit, map, from, to, b, kind, revs, modifier, false) }.0
+        find_path_visited(unit, map, from, to, b, kind, revs, modifier, false).0
     }
 
     /// `FindBoundedPath(unit, map, kind, from, to, path, margin)`: whether it reached `to`, and the path (start first).
@@ -222,20 +222,17 @@ pub unsafe fn ee_path_find_path_into(
     let (from, to, b) = unsafe { (*from, *to, *bounds) };
     let window =
         EePathWindow { top: b.top as i32, left: b.left as i32, bottom: b.bottom as i32, right: b.right as i32 };
-    // SAFETY: the caller's contract
-    let (tiles, seen) = unsafe {
-        find_path_visited(
-            unit,
-            map,
-            (from.x as i32, from.y as i32),
-            (to.x as i32, to.y as i32),
-            window,
-            kind as i32,
-            revs as i32,
-            modifier,
-            !visited.is_null(),
-        )
-    };
+    let (tiles, seen) = find_path_visited(
+        unit,
+        map,
+        (from.x as i32, from.y as i32),
+        (to.x as i32, to.y as i32),
+        window,
+        kind as i32,
+        revs as i32,
+        modifier,
+        !visited.is_null(),
+    );
     clear(path);
     for t in &tiles {
         push(path, t.x, t.y);

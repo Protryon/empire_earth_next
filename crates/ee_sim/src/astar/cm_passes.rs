@@ -31,7 +31,7 @@ use crate::astar::objects::{self, new_object};
 use crate::astar::path_area_kind::{EeMapEdges, EePathAreaIDs};
 use crate::astar::storage::AStarRect;
 use crate::astar::tile_kind::EeTileUnit;
-use crate::astar::world_view::{ee_astar_world_view_callbacks, EeAStarWorldView};
+use crate::astar::world_view::{world_view_callbacks, EeAStarWorldView};
 use crate::world::{MapView, TileView, UnitView, WorldRead};
 
 // the kinds (ee/EEAIKindIDs.h)
@@ -93,18 +93,17 @@ impl<'t> Pass<'t> {
 /// A fill and its view (`EEAIAStarView` of the pass's map).
 struct Fill {
     f: Box<EeAStarFlood>,
-    view: Box<EeAStarWorldView>,
     cb: EeAStarViewCallbacks,
 }
 
 impl Fill {
     fn new(kind: EeAStarFloodKind, machine: i32, p: &Pass) -> Fill {
         let f = Box::new(EeAStarFlood::new(kind, machine, p.size));
-        let mut view =
-            Box::new(EeAStarWorldView { map: core::ptr::with_exposed_provenance_mut(p.handle as usize), quiet: false });
-        // SAFETY: the boxed view outlives the callbacks (both are the fill's)
-        let cb = unsafe { ee_astar_world_view_callbacks(&mut *view) };
-        Fill { f, view, cb }
+        let cb = world_view_callbacks(EeAStarWorldView {
+            map: core::ptr::with_exposed_provenance_mut(p.handle as usize),
+            quiet: false,
+        });
+        Fill { f, cb }
     }
     fn state_ref(&self) -> &EeAStarFloodState {
         self.f.state()
@@ -122,7 +121,6 @@ impl Fill {
         self.f.set_check_corners(on)
     }
     fn run(&mut self, x: i32, y: i32, gx: i32, gy: i32) {
-        let _ = &self.view;
         self.f.run((x, y), (gx, gy), &self.cb)
     }
     fn collect(&mut self, id: u32) -> Vec<EePoint> {
@@ -909,7 +907,7 @@ impl Cm {
             return info;
         }
         // SAFETY: `tl` is a live tile view
-        info.resource = unsafe { crate::astar::world_view::ee_astar_tile_resource_kind(tl.handle()) } != 0;
+        info.resource = crate::astar::world_view::tile_resource_kind(Some(tl)) != 0;
         if !info.resource {
             return info;
         }

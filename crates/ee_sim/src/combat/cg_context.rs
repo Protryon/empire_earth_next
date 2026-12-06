@@ -39,15 +39,6 @@ fn ptr_mut<T>(h: u64) -> *mut T {
     core::ptr::with_exposed_provenance_mut(h as usize)
 }
 
-/// The context behind a host's `ctx`.
-///
-/// # Safety
-/// `ctx` is a live [`QueryContext`] (the host [`with_context`] made).
-unsafe fn context<'a>(ctx: *mut c_void) -> &'a mut QueryContext {
-    // SAFETY: the caller's contract
-    unsafe { &mut *ctx.cast::<QueryContext>() }
-}
-
 /// `object` read through the world views (a live unit the query was handed).
 fn unit<R>(object: u64, f: impl FnOnce(&UnitView<'_>) -> Option<R>) -> Option<R> {
     crate::combat::world_views::with_read(|t| unit_view(t, object).and_then(|u| f(&u)))
@@ -76,50 +67,45 @@ pub(crate) fn moves_freely(object: u64) -> Option<bool> {
 
 /// `EEQueryRead`'s reads left after the views' (reads.rs asks those first).
 unsafe fn read(ctx: *mut c_void, code: i32, object: u64, _arg: i32) -> u32 {
-    // SAFETY: the host's contract
-    let c = unsafe { context(ctx) };
-    let me = c.fields.mUnit as u64;
-    let answer = match code {
-        EE_COMBAT_Q_DISTANCE_SQUARED => {
-            let (a, b) = (unit(me, |u| Some(u.transform())), unit(object, |u| Some(u.transform())));
-            a.zip(b).map(|(a, b)| crate::units::u12a_small::game::cu_distance_squared(&a, &b).to_bits())
-        }
-        // the gate class's IsSidePart(object's complex unit): the last part with one before it, or the one before
-        EE_COMBAT_Q_SIDE_PART => side_part(object).map(u32::from),
-        EE_COMBAT_Q_GOAL_B1C => unit(object, |u| Some(u32::from(crate::units::goal_obj::goal_b1c(u.goal_handle())))),
-        EE_COMBAT_Q_MOVES_FREELY => moves_freely(object).map(u32::from),
-        // units round 22 (were the C++ host's): the unit's top speed (its pace in a group)
-        crate::combat::leaves::EE_COMBAT_Q_MAX_VELOCITY => {
-            use crate::units::pm_flight::{unit_rate, EE_UNITS_PM_RATE_MAX_VELOCITY};
-            Some(unit_rate(object, EE_UNITS_PM_RATE_MAX_VELOCITY).to_bits())
-        }
-        EE_COMBAT_Q_MODEL => Some(u32::from(!unsafe { crate::units::host_fwd::unit_pm_model(object) }.is_null())),
-        EE_COMBAT_Q_DUMMY_HEAD => Some(u32::from(object == 0 || crate::units::host_fwd::is_dummy_head(object))),
-        EE_COMBAT_Q_HIGH_TECH_TOOLS => {
-            let player = read_unit(object, |u| u.rts.mPlayer as usize as u64).unwrap_or(0);
-            Some(unsafe {
+    // SAFETY: the host's contract: `ctx` is a live `QueryContext` and `object` is a live unit handle
+    let answer = unsafe {
+        let me = (*ctx.cast::<QueryContext>()).fields.mUnit as u64;
+        match code {
+            EE_COMBAT_Q_DISTANCE_SQUARED => {
+                let (a, b) = (unit(me, |u| Some(u.transform())), unit(object, |u| Some(u.transform())));
+                a.zip(b).map(|(a, b)| crate::units::u12a_small::game::cu_distance_squared(&a, &b).to_bits())
+            }
+            // the gate class's IsSidePart(object's complex unit): the last part with one before it, or the one before
+            EE_COMBAT_Q_SIDE_PART => side_part(object).map(u32::from),
+            EE_COMBAT_Q_GOAL_B1C => {
+                unit(object, |u| Some(u32::from(crate::units::goal_obj::goal_b1c(u.goal_handle()))))
+            }
+            EE_COMBAT_Q_MOVES_FREELY => moves_freely(object).map(u32::from),
+            // units round 22 (were the C++ host's): the unit's top speed (its pace in a group)
+            crate::combat::leaves::EE_COMBAT_Q_MAX_VELOCITY => {
+                use crate::units::pm_flight::{unit_rate, EE_UNITS_PM_RATE_MAX_VELOCITY};
+                Some(unit_rate(object, EE_UNITS_PM_RATE_MAX_VELOCITY).to_bits())
+            }
+            EE_COMBAT_Q_MODEL => Some(u32::from(!crate::units::host_fwd::unit_pm_model(object).is_null())),
+            EE_COMBAT_Q_DUMMY_HEAD => Some(u32::from(object == 0 || crate::units::host_fwd::is_dummy_head(object))),
+            EE_COMBAT_Q_HIGH_TECH_TOOLS => {
+                let player = read_unit(object, |u| u.rts.mPlayer as usize as u64).unwrap_or(0);
                 let epoch = crate::units::host_fwd::player_epoch(player);
-                crate::units::host_fwd::epoch_high_tech_tools(epoch) as u32
-            })
-        }
-        EE_COMBAT_Q_TAG_COUNT => {
-            let anim = read_unit(object, |u| u.complex.mAnimation as usize).unwrap_or(0);
-            Some(unsafe {
+                Some(crate::units::host_fwd::epoch_high_tech_tools(epoch) as u32)
+            }
+            EE_COMBAT_Q_TAG_COUNT => {
+                let anim = read_unit(object, |u| u.complex.mAnimation as usize).unwrap_or(0);
                 let model = crate::units::host_fwd::unit_model(object);
                 let tags = (crate::host::game().ee_units_gobj_tag_points)(ptr_of(model), anim)
                     .cast::<crate::units::host_fwd::TagList>();
-                if tags.is_null() {
-                    0
-                } else {
-                    (*tags).size as u32
-                }
-            })
+                Some(if tags.is_null() { 0 } else { (*tags).size as u32 })
+            }
+            EE_COMBAT_Q_TURRET_PARTS => {
+                let model = crate::units::host_fwd::unit_model(object);
+                Some((crate::host::game().ee_units_gobj_vec_len)(ptr_of(model), 0) as u32)
+            }
+            _ => None,
         }
-        EE_COMBAT_Q_TURRET_PARTS => Some(unsafe {
-            let model = crate::units::host_fwd::unit_model(object);
-            (crate::host::game().ee_units_gobj_vec_len)(ptr_of(model), 0) as u32
-        }),
-        _ => None,
     };
     answer.unwrap_or(0)
 }
@@ -157,11 +143,10 @@ fn rule_float(n: &ee_data::rules::RuleNumber) -> f32 {
 
 /// `EEWorldOp`'s statements left after the views' (world.rs, cg_world.rs and cg_view.rs ask theirs first).
 unsafe fn op(ctx: *mut c_void, code: i32, object: u64, other: u64, a: &mut EeCombatWorldArgs) -> u64 {
-    // SAFETY: the host's contract
-    let c = unsafe { context(ctx) };
     let bits = |v: f32| u64::from(v.to_bits());
-    // SAFETY: (every call below) the query's live handles and the context's goals, as the C++ had them
+    // SAFETY: (every call below) `ctx` is a live `QueryContext` and the handles/goals are live
     unsafe {
+        let c = &mut *ctx.cast::<QueryContext>();
         match code {
             EE_COMBAT_W_AG_NEW_LOCATION => {
                 let [x, y, _] = unit(other, |u| Some(u.location())).unwrap_or_default();
@@ -343,7 +328,7 @@ fn upgrade_attack(stats: u64) -> f32 {
 ///
 /// # Safety
 /// The context's help goal is live.
-unsafe fn start_action(c: &QueryContext) -> i32 {
+fn start_action(c: &QueryContext) -> i32 {
     let what = crate::units::rust_goal::EE_UNITS_GOAL_START_ACTION;
     let goal = c.fields.mHelpGoal.cast::<crate::units::goal_obj::EeUnitsGoalBase>();
     // SAFETY: the caller's contract

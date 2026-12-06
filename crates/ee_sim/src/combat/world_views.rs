@@ -120,8 +120,7 @@ fn reach_op(t: &WorldRead, code: i32, object: u64, other: u64, a: &mut EeCombatW
     Some(match code {
         EE_COMBAT_W_CAN_GET_TO_UNIT => {
             let (x, y) = read_unit(other, |u| (u.rts.mTileX, u.rts.mTileY))?;
-            // SAFETY: the operation's live unit
-            u64::from(unsafe { crate::astar::cm_unit::can_get_to_unit(object, x, y) })
+            u64::from(crate::astar::cm_unit::can_get_to_unit_safe(object, (x, y)))
         }
         EE_COMBAT_W_CONTINENT_AT => {
             let (x, y) = read_unit(object, |u| (u.rts.mTileX, u.rts.mTileY))?;
@@ -152,19 +151,18 @@ fn reach_op(t: &WorldRead, code: i32, object: u64, other: u64, a: &mut EeCombatW
                 right: a[7] as i32 as i32,
             };
             let (from, to) = ((a[0] as i32 as i32, a[1] as i32 as i32), (a[2] as i32 as i32, a[3] as i32 as i32));
-            // SAFETY: as above; the live map and the modifier made here
-            let path = unsafe {
-                crate::astar::pm_entry::find_path(
-                    object,
-                    map,
-                    from,
-                    to,
-                    window,
-                    0xb,
-                    a[8] as i32 as i32,
-                    crate::astar::modifier_obj::handle(&modifier),
-                )
-            };
+            let path = crate::astar::pm_entry::find_path_visited(
+                object,
+                map,
+                from,
+                to,
+                window,
+                0xb,
+                a[8] as i32,
+                crate::astar::modifier_obj::handle(&modifier),
+                false,
+            )
+            .0;
             if let Some(p) = path.first() {
                 a[0] = i64::from(p.x);
                 a[1] = i64::from(p.y);
@@ -172,9 +170,8 @@ fn reach_op(t: &WorldRead, code: i32, object: u64, other: u64, a: &mut EeCombatW
             drop(modifier);
             path.len() as u64
         }
-        // SAFETY: as above (the unit in a[0])
         EE_COMBAT_W_CONNECTED_FOR_UNIT => {
-            u64::from(unsafe { crate::astar::cm_unit::connected_for_unit(a[0] as u64, object, other) })
+            u64::from(crate::astar::cm_unit::connected_for_unit_safe(a[0] as u64, (object, other)))
         }
         _ => return None,
     })
@@ -191,10 +188,7 @@ const XA_AREA_DAMAGE: u32 = 4;
 
 /// TEST ONLY: the area damage's records: CBAD (the attacker, the centre, the radius, the victims) and CBXA (the
 /// victims' FNV-1a 32 of id, hit points and resource amount after the hits).
-///
-/// # Safety
-/// `a[0]` holds `a[1]` live unit handles; `object` (and `other`, when not 0) live units.
-unsafe fn area_capture(t: &WorldRead, object: u64, other: u64, a: &EeCombatWorldArgs) {
+fn area_capture(t: &WorldRead, object: u64, other: u64, a: &EeCombatWorldArgs) {
     if !crate::app::capture_record::active() {
         return;
     }
@@ -237,18 +231,15 @@ fn x_action(func: u32, unit: u64, target: u64, before: u32) {
 }
 
 /// TEST ONLY: a record of `tag` from two byte ranges (`EECombatCapture`'s and the formulas' records).
-///
-/// # Safety
-/// The ranges are readable.
-unsafe fn capture(tag: u32, first: (*const u8, usize), second: (*const u8, usize)) {
+fn capture(tag: u32, first: (u64, usize), second: (u64, usize)) {
     if !crate::app::capture_record::active() {
         return;
     }
     let mut r = crate::app::capture_record::Record::new(tag);
-    // SAFETY: the caller's contract
+    // SAFETY: the capture host hands live byte ranges for the record
     unsafe {
-        r.bytes(std::slice::from_raw_parts(first.0, first.1));
-        r.bytes(std::slice::from_raw_parts(second.0, second.1));
+        r.bytes(std::slice::from_raw_parts(core::ptr::with_exposed_provenance(first.0 as usize), first.1));
+        r.bytes(std::slice::from_raw_parts(core::ptr::with_exposed_provenance(second.0 as usize), second.1));
     }
     r.commit();
 }
@@ -268,10 +259,7 @@ fn point_args(a: &mut EeCombatWorldArgs, p: [f32; 3], result: u64) -> u64 {
 
 /// `code` on `object` and `other` (their handles as the C++ host takes them; `class` the host's `mClass`); None for
 /// an operation the C++ host does (or one whose object is missing: the C++ statement's own outcome).
-///
-/// # Safety
-/// Inside the host's call on the simulation thread: the handles are live objects of the kinds the operation names.
-pub unsafe fn world_op(
+pub fn world_op(
     t: &WorldRead,
     code: i32,
     object: u64,
@@ -370,34 +358,17 @@ pub unsafe fn world_op(
             return None;
         }
         // TEST ONLY: a formula's record (a[0] the tag, then two byte ranges)
-        // SAFETY: the host's contract: the ranges the formula handed in
-        EE_COMBAT_W_CAPTURE => unsafe {
-            capture(
-                a[0] as u32,
-                (core::ptr::with_exposed_provenance(a[1] as usize), a[2] as usize),
-                (core::ptr::with_exposed_provenance(a[3] as usize), a[4] as usize),
-            )
-        },
+        EE_COMBAT_W_CAPTURE => capture(a[0] as u32, (a[1] as u64, a[2] as usize), (a[3] as u64, a[4] as usize)),
         // TEST ONLY: CBAD and CBXA (the victims in a[0], a[1] of them)
-        // SAFETY: the damage body's live units
-        EE_COMBAT_W_AREA_CAPTURE => unsafe { area_capture(t, object, other, a) },
+        EE_COMBAT_W_AREA_CAPTURE => area_capture(t, object, other, a),
         // TEST ONLY: CBXA of ApplyHit
         EE_COMBAT_W_HIT_CAPTURE => x_action(XA_APPLY_HIT, object, other, 0),
         // TEST ONLY: CBDM, the damage's input and output records
-        // SAFETY: as above: the damage body's records
-        EE_COMBAT_W_DAMAGE_CAPTURE => unsafe {
-            capture(
-                u32::from_le_bytes(*b"CBDM"),
-                (
-                    core::ptr::with_exposed_provenance(a[0] as usize),
-                    std::mem::size_of::<crate::combat::EeCombatDamageIn>(),
-                ),
-                (
-                    core::ptr::with_exposed_provenance(a[1] as usize),
-                    std::mem::size_of::<crate::combat::EeCombatDamageOut>(),
-                ),
-            )
-        },
+        EE_COMBAT_W_DAMAGE_CAPTURE => capture(
+            u32::from_le_bytes(*b"CBDM"),
+            (a[0] as u64, std::mem::size_of::<crate::combat::EeCombatDamageIn>()),
+            (a[1] as u64, std::mem::size_of::<crate::combat::EeCombatDamageOut>()),
+        ),
         _ => return None,
     }
     Some(0)
@@ -422,12 +393,10 @@ mod tests {
 
     #[test]
     fn no_object_goes_to_the_cpp() {
-        // SAFETY: no object is read for handle 0
-        let t = unsafe { WorldRead::begin() };
-        let mut a = [0i64; 12];
-        // SAFETY: as above
-        assert_eq!(unsafe { world_op(&t, EE_COMBAT_W_LAST_ATTACKER, 0, 0, 0, &mut a) }, None);
-        // SAFETY: as above
-        assert_eq!(unsafe { world_op(&t, 9999, 0, 0, 0, &mut a) }, None);
+        with_read(|t| {
+            let mut a = [0i64; 12];
+            assert_eq!(world_op(t, EE_COMBAT_W_LAST_ATTACKER, 0, 0, 0, &mut a), None);
+            assert_eq!(world_op(t, 9999, 0, 0, 0, &mut a), None);
+        });
     }
 }

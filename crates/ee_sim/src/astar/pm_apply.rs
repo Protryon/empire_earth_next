@@ -144,8 +144,7 @@ mod game {
             let locations: Vec<(i32, i32)> = path.iter().map(|&id| sub_location(id)).collect();
             let start = crate::astar::objects::with_sub(from, |s, _| (s.location.x as i32, s.location.y as i32));
             let (tiles, length) = request_path(&locations, start);
-            // SAFETY: the caller's live request
-            unsafe { crate::astar::request::set_path(request, &tiles, length) };
+            crate::astar::request::set_path(request, &tiles, length);
         }
     }
 

@@ -303,28 +303,18 @@ pub fn answer(op: i32, io: &mut EePathIo, raw: &mut dyn FnMut(i32, &mut EePathIo
             i64::from(ee_base::math::um::lrintf(speed * 10000.0) as u32)
         }
         EE_PATH_VIEW_NEW => {
-            let view = Box::into_raw(Box::new(crate::astar::world_view::EeAStarWorldView {
+            let view = crate::astar::world_view::EeAStarWorldView {
                 map: core::ptr::with_exposed_provenance_mut(io.h[1] as usize),
                 quiet: false,
-            }));
-            // SAFETY: `h2` is the search's callbacks slot; the view lives until EE_PATH_VIEW_FREE
+            };
+            // SAFETY: `h2` is the search's callbacks slot
             unsafe {
                 *core::ptr::with_exposed_provenance_mut::<crate::astar::ffi::EeAStarViewCallbacks>(io.h[2] as usize) =
-                    crate::astar::world_view::ee_astar_world_view_callbacks(view)
-            };
-            view as i64
-        }
-        EE_PATH_VIEW_FREE => {
-            if h != 0 {
-                // SAFETY: made by EE_PATH_VIEW_NEW
-                drop(unsafe {
-                    Box::from_raw(core::ptr::with_exposed_provenance_mut::<crate::astar::world_view::EeAStarWorldView>(
-                        h as usize,
-                    ))
-                });
+                    crate::astar::world_view::world_view_callbacks(view);
             }
-            0
+            1
         }
+        EE_PATH_VIEW_FREE => 0,
         EE_PATH_GOAL_UNIT => {
             let u = unit(&t, h)?;
             let (x, y) = u.tile_xy();
@@ -450,25 +440,21 @@ fn unit_path_op(op: i32, io: &mut EePathIo, raw: &mut dyn FnMut(i32, &mut EePath
     use crate::units::waypoints;
     let h = io.h[0];
     // SAFETY (each arm): the operation's unit is a live complex unit; `h1` the operation's list or points
-    match op {
-        EE_PATH_UNIT_WAYPOINTS => Some(unsafe { waypoints::list(h) }.len() as i64),
-        EE_PATH_UNIT_WAYPOINT_POINTS => {
-            // SAFETY: `h1` is a live `Vec<EePathPoint>`, `h` is a live complex unit
-            unsafe {
+    unsafe {
+        match op {
+            EE_PATH_UNIT_WAYPOINTS => Some(waypoints::list(h).len() as i64),
+            EE_PATH_UNIT_WAYPOINT_POINTS => {
                 let out = &mut *core::ptr::with_exposed_provenance_mut::<Vec<EePathPoint>>(io.h[1] as usize);
                 let l = waypoints::list(h);
                 out.extend(l.locations().iter().map(|p| EePathPoint { x: p[0], y: p[1], z: p[2] }));
+                Some(0)
             }
-            Some(0)
-        }
-        EE_PATH_UNIT_DROP_PATH => {
-            unsafe { waypoints::drop_path(h) };
-            Some(0)
-        }
-        EE_PATH_UNIT_TAKE_PATH => {
-            let n = io.i[0] as usize;
-            // SAFETY: `h1` holds `n` points and `h` is a live complex unit
-            unsafe {
+            EE_PATH_UNIT_DROP_PATH => {
+                waypoints::drop_path(h);
+                Some(0)
+            }
+            EE_PATH_UNIT_TAKE_PATH => {
+                let n = io.i[0] as usize;
                 let points: &[EePathPoint] = if n == 0 {
                     &[]
                 } else {
@@ -476,87 +462,76 @@ fn unit_path_op(op: i32, io: &mut EePathIo, raw: &mut dyn FnMut(i32, &mut EePath
                 };
                 let mut path: Vec<[f32; 3]> = points.iter().map(|p| [p.x, p.y, p.z]).collect();
                 waypoints::take_path(h, &mut path, io.i[1] != 0);
+                Some(0)
             }
-            Some(0)
-        }
-        EE_PATH_UNIT_SNAP => {
-            unsafe { waypoints::snap_and_take(h, io.i[0] != 0) };
-            Some(0)
-        }
-        EE_PATH_AUTO_WAYPOINT => {
-            // FinishGraphPath's unit part: an auto-waypoint location goal's tile, the path dropped
-            let (from, goal, on_tile) = {
+            EE_PATH_UNIT_SNAP => {
+                waypoints::snap_and_take(h, io.i[0] != 0);
+                Some(0)
+            }
+            EE_PATH_AUTO_WAYPOINT => {
+                let (from, goal, on_tile) = {
+                    let t = token();
+                    let u = unit(&t, h)?;
+                    (u.tile_xy(), auto_waypoint(&u), u.tile().is_some())
+                };
+                let Some(at) = goal.filter(|_| on_tile) else { return Some(0) };
+                io.i[0] = from.0;
+                io.i[1] = from.1;
+                io.i[3] = i64::from(ee_base::math::um::floor(at[1]));
+                io.i[2] = i64::from(ee_base::math::um::floor(at[0]));
+                waypoints::drop_path(h);
+                Some(1)
+            }
+            EE_PATH_UNIT_GOAL_TILE => {
+                let t = token();
+                let Some(at) = auto_waypoint(&unit(&t, h)?) else { return Some(0) };
+                io.i[0] = i64::from(at[0] as i32);
+                io.i[1] = i64::from(at[1] as i32);
+                Some(1)
+            }
+            EE_PATH_PENDING_UNIT => {
+                waypoints::drop_path(h);
                 let t = token();
                 let u = unit(&t, h)?;
-                (u.tile_xy(), auto_waypoint(&u), u.tile().is_some())
-            };
-            let Some(at) = goal.filter(|_| on_tile) else { return Some(0) };
-            io.i[0] = from.0;
-            io.i[1] = from.1;
-            io.i[3] = i64::from(ee_base::math::um::floor(at[1]));
-            io.i[2] = i64::from(ee_base::math::um::floor(at[0]));
-            unsafe { waypoints::drop_path(h) };
-            Some(1)
-        }
-        EE_PATH_UNIT_GOAL_TILE => {
-            let t = token();
-            let Some(at) = auto_waypoint(&unit(&t, h)?) else { return Some(0) };
-            // (long) of the floats: truncated
-            io.i[0] = i64::from(at[0] as i32);
-            io.i[1] = i64::from(at[1] as i32);
-            Some(1)
-        }
-        EE_PATH_PENDING_UNIT => {
-            // RequestPendingPath's unit part: the path dropped; a graph search unless an auto-waypoint location goal
-            unsafe { waypoints::drop_path(h) };
-            let t = token();
-            let u = unit(&t, h)?;
-            let graph = u.goal_handle() != 0 && auto_waypoint(&u).is_none();
-            let (x, y) = u.tile_xy();
-            io.i[0] = x;
-            io.i[1] = y;
-            Some(i64::from(graph))
-        }
-        crate::astar::graph_search::EE_PATH_APPLY_GRAPH_PATH => {
-            // RequestUnitPaths: the path's ids `h0[..i0]` to unit `h1` or request `h2` (from sub sector `h3`)
-            let n = io.i[0] as usize;
-            // SAFETY: `h0` holds `n` ids and the targets are live
-            unsafe {
+                let graph = u.goal_handle() != 0 && auto_waypoint(&u).is_none();
+                let (x, y) = u.tile_xy();
+                io.i[0] = x;
+                io.i[1] = y;
+                Some(i64::from(graph))
+            }
+            crate::astar::graph_search::EE_PATH_APPLY_GRAPH_PATH => {
+                let n = io.i[0] as usize;
                 let ids: &[i32] = if n == 0 {
                     &[]
                 } else {
                     std::slice::from_raw_parts(core::ptr::with_exposed_provenance(io.h[0] as usize), n)
                 };
                 crate::astar::pm_apply::request_unit_paths(io.h[1], io.h[2], ids, io.h[3]);
+                Some(0)
             }
-            Some(0)
+            EE_PATH_UNIT_COUNT_REQUEST => Some(crate::astar::pm_apply::count_request(h)),
+            crate::astar::pm_bounded::EE_PATH_UNIT_PATH_DONE => {
+                crate::astar::pm_apply::path_done(h);
+                Some(0)
+            }
+            crate::astar::pm_capture::EE_PATH_UNIT_CAPTURE => Some(crate::astar::pm_apply::capture_facts(h, io)),
+            EE_PATH_CLAMP => {
+                let (x, y) = clamp_tile(raw, if io.i[2] != 0 { io.h[1] } else { 0 }, io.i[0], io.i[1]);
+                io.i[0] = x;
+                io.i[1] = y;
+                Some(0)
+            }
+            crate::astar::graph_search::EE_PATH_GRAPH_TERRAIN_FLAGS => {
+                let class = crate::astar::world_view::read_unit(h, |u| u.unit.mUnitClass as usize as u64)
+                    .filter(|&cls| cls != 0)?;
+                let goal = &mut *core::ptr::with_exposed_provenance_mut::<
+                    crate::astar::graph_search::EeAStarGraphGoalRec,
+                >(io.h[1] as usize);
+                goal.path_flags = crate::units::gather_spot::class_terrain_flags(class, h);
+                Some(0)
+            }
+            _ => None,
         }
-        EE_PATH_UNIT_COUNT_REQUEST => Some(crate::astar::pm_apply::count_request(h)),
-        crate::astar::pm_bounded::EE_PATH_UNIT_PATH_DONE => {
-            crate::astar::pm_apply::path_done(h);
-            Some(0)
-        }
-        crate::astar::pm_capture::EE_PATH_UNIT_CAPTURE => Some(crate::astar::pm_apply::capture_facts(h, io)),
-        EE_PATH_CLAMP => {
-            // (on the map h1 when i2, else the world's)
-            let (x, y) = clamp_tile(raw, if io.i[2] != 0 { io.h[1] } else { 0 }, io.i[0], io.i[1]);
-            io.i[0] = x;
-            io.i[1] = y;
-            Some(0)
-        }
-        crate::astar::graph_search::EE_PATH_GRAPH_TERRAIN_FLAGS => {
-            // SetFlags: the unit class's GetTerrainFlags into the goal's flags (its player kept)
-            let class = crate::astar::world_view::read_unit(h, |u| u.unit.mUnitClass as usize as u64)
-                .filter(|&cls| cls != 0)?;
-            let goal = unsafe {
-                &mut *core::ptr::with_exposed_provenance_mut::<crate::astar::graph_search::EeAStarGraphGoalRec>(
-                    io.h[1] as usize,
-                )
-            };
-            goal.path_flags = crate::units::gather_spot::class_terrain_flags(class, h);
-            Some(0)
-        }
-        _ => None,
     }
 }
 

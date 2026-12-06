@@ -127,9 +127,11 @@ impl EeAStarAreaRecord {
 /// `r` a live record, `count` valid.
 pub unsafe fn ee_astar_area_hull_points(r: *const EeAStarAreaRecord, count: *mut usize) -> *const EeHullPoint {
     // SAFETY: the caller's contract
-    let points = unsafe { (*r).hull_points() };
-    // SAFETY: the caller's contract
-    unsafe { *count = points.len() };
+    let points = unsafe {
+        let points = (*r).hull_points();
+        *count = points.len();
+        points
+    };
     if points.is_empty() {
         std::ptr::null()
     } else {

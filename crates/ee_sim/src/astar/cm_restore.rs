@@ -52,9 +52,7 @@ fn owned(k: usize) -> Vec<(usize, Vec<u64>)> {
 /// A town's (`k` 0) or herd's id.
 fn id_of(k: usize, h: u64) -> i32 {
     if k == 0 {
-        let f = crate::astar::objects::town_fields_ptr(h);
-        // SAFETY: a listed live town's record
-        unsafe { (*f).mTownID }
+        crate::astar::objects::with_town_fields(h, |f| f.mTownID).unwrap_or(-1)
     } else {
         // SAFETY: a listed live herd
         unsafe { crate::world::view::herd_id(h) as i32 }
@@ -91,8 +89,7 @@ impl EeAStarCmRecord {
 /// `EERestoreContinentRegions` after its block was taken: false when the block could not be read (the regions are
 /// built again).
 fn restore_regions(r: &mut EeAStarCmRecord, block: &[u8]) -> bool {
-    // SAFETY: the manager's tables live; the layout and host registered (the load's caller)
-    let Some(info) = (unsafe { cm_io::read_regions(r, block) }) else {
+    let Some(info) = cm_io::read_regions(r, block) else {
         debug("EEAIContinentSave: the saved regions could not be read: the load builds its own\n");
         host(EE_ASTAR_CM_CLEAR_MAP, 0, [0; 4]);
         host(EE_ASTAR_CM_BUILD_MAP, 0, [0; 4]);
@@ -127,12 +124,12 @@ fn restore_regions(r: &mut EeAStarCmRecord, block: &[u8]) -> bool {
                     continue;
                 }
                 match saved[k].remove(&(*p as i64, id_of(k, area) as i64)) {
-                    // SAFETY: the listed live area's record
-                    Some(serial) => unsafe { cm_io::area(area).serial = serial },
+                    Some(serial) => {
+                        crate::astar::objects::with_area(area, |a, _| a.serial = serial);
+                    }
                     None => unmatched += 1,
                 }
-                // SAFETY: the manager's record, a live area
-                unsafe { r.add_object_area(area) };
+                r.add_object_area(area);
             }
         }
     }

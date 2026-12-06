@@ -118,6 +118,21 @@ fn boxed<T>(v: T) -> usize {
     Box::into_raw(Box::new(v)) as usize
 }
 
+fn raw_ref<'a, T>(ptr: usize) -> &'a T {
+    // SAFETY: `ptr` is a live `Box<T>` owned by `AreaTable` for the borrow's duration.
+    unsafe { &*core::ptr::with_exposed_provenance::<T>(ptr) }
+}
+
+fn raw_mut<'a, T>(ptr: usize) -> &'a mut T {
+    // SAFETY: `ptr` is a live `Box<T>` owned exclusively by `AreaTable` for the borrow's duration.
+    unsafe { &mut *core::ptr::with_exposed_provenance_mut::<T>(ptr) }
+}
+
+fn take_box<T>(ptr: usize) -> Box<T> {
+    // SAFETY: `ptr` was allocated via `boxed::<T>` and is reclaimed exactly once here.
+    unsafe { Box::from_raw(core::ptr::with_exposed_provenance_mut::<T>(ptr)) }
+}
+
 /// An owned continent-manager area, sector, or sub-sector stored in [`AreaTable`].
 #[derive(Debug)]
 pub struct Area {
@@ -162,11 +177,8 @@ impl Area {
         if self.kind != EeAStarCmTable::PathSectors || self.ptr == 0 {
             return Vec::new();
         }
-        // SAFETY: `self.ptr` is a live `EeAStarSectorObj` allocated by `Area::new(PathSectors)`.
-        unsafe {
-            let o = &mut *core::ptr::with_exposed_provenance_mut::<EeAStarSectorObj>(self.ptr);
-            std::mem::take(&mut o.rec.lists.sub_sectors).into_iter().map(|s| s.sub).collect()
-        }
+        let o = raw_mut::<EeAStarSectorObj>(self.ptr);
+        std::mem::take(&mut o.rec.lists.sub_sectors).into_iter().map(|s| s.sub).collect()
     }
 }
 
@@ -177,42 +189,31 @@ impl Drop for Area {
         if ptr == 0 {
             return;
         }
-        // SAFETY: `ptr` was allocated by `Area::new(self.kind)` and is dropped exactly once here.
-        unsafe {
-            match self.kind {
-                T::Continents => {
-                    let mut o = Box::from_raw(core::ptr::with_exposed_provenance_mut::<EeAStarContinentObj>(ptr));
-                    o.rec.free();
-                    free_area(&mut o.base);
-                }
-                T::PathAreas => {
-                    let mut o = Box::from_raw(core::ptr::with_exposed_provenance_mut::<EeAStarPathAreaObj>(ptr));
-                    o.rec.free();
-                    free_area(&mut o.base);
-                }
-                T::Forests => {
-                    free_area(&mut Box::from_raw(core::ptr::with_exposed_provenance_mut::<EeAStarForestObj>(ptr)).base)
-                }
-                T::Hills => {
-                    free_area(&mut Box::from_raw(core::ptr::with_exposed_provenance_mut::<EeAStarHillObj>(ptr)).base)
-                }
-                T::ChokePoints => {
-                    let mut o = Box::from_raw(core::ptr::with_exposed_provenance_mut::<EeAStarChokeObj>(ptr));
-                    o.rec.free();
-                    free_area(&mut o.base);
-                }
-                T::RectangleAreas => {
-                    free_area(&mut Box::from_raw(core::ptr::with_exposed_provenance_mut::<EeAStarRectObj>(ptr)).base)
-                }
-                T::PathSectors => {
-                    let mut o = Box::from_raw(core::ptr::with_exposed_provenance_mut::<EeAStarSectorObj>(ptr));
-                    o.rec.free();
-                }
-                T::PathSubSectors => {
-                    let mut o = Box::from_raw(core::ptr::with_exposed_provenance_mut::<EeAStarSubSectorObj>(ptr));
-                    o.rec.free();
-                    ee_base::sparse::ee_sparse_free(o.tiles);
-                }
+        match self.kind {
+            T::Continents => {
+                let mut o = take_box::<EeAStarContinentObj>(ptr);
+                o.rec.free();
+                free_area(&mut o.base);
+            }
+            T::PathAreas => {
+                let mut o = take_box::<EeAStarPathAreaObj>(ptr);
+                o.rec.free();
+                free_area(&mut o.base);
+            }
+            T::Forests => free_area(&mut take_box::<EeAStarForestObj>(ptr).base),
+            T::Hills => free_area(&mut take_box::<EeAStarHillObj>(ptr).base),
+            T::ChokePoints => {
+                let mut o = take_box::<EeAStarChokeObj>(ptr);
+                o.rec.free();
+                free_area(&mut o.base);
+            }
+            T::RectangleAreas => free_area(&mut take_box::<EeAStarRectObj>(ptr).base),
+            T::PathSectors => take_box::<EeAStarSectorObj>(ptr).rec.free(),
+            T::PathSubSectors => {
+                let mut o = take_box::<EeAStarSubSectorObj>(ptr);
+                o.rec.free();
+                // SAFETY: `o.tiles` was created by `ee_sparse_new` and is freed once here.
+                unsafe { ee_base::sparse::ee_sparse_free(o.tiles) };
             }
         }
     }
@@ -334,8 +335,7 @@ impl AreaTable {
     pub fn remove_herd(&mut self, handle: u64) -> Option<Box<EeCpHerdObj>> {
         let id = self.herd_by_handle.remove(&handle)?;
         let ptr = self.herds.remove(id)?;
-        // SAFETY: `ptr` was allocated by `alloc_herd` via `Box::into_raw` and removed once here.
-        Some(unsafe { Box::from_raw(std::ptr::with_exposed_provenance_mut(ptr)) })
+        Some(take_box(ptr))
     }
 
     /// Allocates a new CP town in this table, returning its [`AreaId`] and transitional handle.
@@ -353,8 +353,7 @@ impl AreaTable {
     pub fn remove_town(&mut self, handle: u64) -> Option<Box<EeCpTownObj>> {
         let id = self.town_by_handle.remove(&handle)?;
         let ptr = self.towns.remove(id)?;
-        // SAFETY: `ptr` was allocated by `alloc_town` via `Box::into_raw` and removed once here.
-        Some(unsafe { Box::from_raw(std::ptr::with_exposed_provenance_mut(ptr)) })
+        Some(take_box(ptr))
     }
 
     /// Resolves a transitional handle's [`AreaKind`] across CM areas, herds, and towns.
@@ -375,18 +374,14 @@ impl AreaTable {
     pub fn herd_fields_ptr(&self, handle: u64) -> Option<*mut EeHerdFields> {
         let id = *self.herd_by_handle.get(&handle)?;
         let ptr = *self.herds.get(id)?;
-        let o = std::ptr::with_exposed_provenance_mut::<EeCpHerdObj>(ptr);
-        // SAFETY: `o` is a live `EeCpHerdObj` owned by this table; only taking field address.
-        Some(unsafe { std::ptr::addr_of_mut!((*o).herd) })
+        Some(core::ptr::from_ref(&raw_ref::<EeCpHerdObj>(ptr).herd).cast_mut())
     }
 
     /// Returns the `EeTownFields` pointer for a town handle owned by this table.
     pub fn town_fields_ptr(&self, handle: u64) -> Option<*mut EeTownFields> {
         let id = *self.town_by_handle.get(&handle)?;
         let ptr = *self.towns.get(id)?;
-        let o = std::ptr::with_exposed_provenance_mut::<EeCpTownObj>(ptr);
-        // SAFETY: `o` is a live `EeCpTownObj` owned by this table; only taking field address.
-        Some(unsafe { std::ptr::addr_of_mut!((*o).town) })
+        Some(core::ptr::from_ref(&raw_ref::<EeCpTownObj>(ptr).town).cast_mut())
     }
 
     /// Returns the `mTiles` sparse-array pointer for any CM area, herd, or town in this table.
@@ -395,29 +390,15 @@ impl AreaTable {
             let area = self.arena.get(id)?;
             return match area.kind {
                 EeAStarCmTable::PathSectors => None,
-                EeAStarCmTable::PathSubSectors => {
-                    let o = std::ptr::with_exposed_provenance::<EeAStarSubSectorObj>(area.ptr);
-                    // SAFETY: live `EeAStarSubSectorObj` owned by this table.
-                    Some(unsafe { (*o).tiles })
-                }
-                _ => {
-                    let o = std::ptr::with_exposed_provenance::<EeAStarAreaObj>(area.ptr);
-                    // SAFETY: all other CM area kinds start with `EeAStarAreaObj`.
-                    Some(unsafe { (*o).tiles })
-                }
+                EeAStarCmTable::PathSubSectors => Some(raw_ref::<EeAStarSubSectorObj>(area.ptr).tiles),
+                _ => Some(raw_ref::<EeAStarAreaObj>(area.ptr).tiles),
             };
         }
         if let Some(&id) = self.herd_by_handle.get(&handle) {
-            let ptr = *self.herds.get(id)?;
-            let o = std::ptr::with_exposed_provenance::<EeCpHerdObj>(ptr);
-            // SAFETY: live `EeCpHerdObj` owned by this table.
-            return Some(unsafe { (*o).area.tiles });
+            return Some(raw_ref::<EeCpHerdObj>(*self.herds.get(id)?).area.tiles);
         }
         if let Some(&id) = self.town_by_handle.get(&handle) {
-            let ptr = *self.towns.get(id)?;
-            let o = std::ptr::with_exposed_provenance::<EeCpTownObj>(ptr);
-            // SAFETY: live `EeCpTownObj` owned by this table.
-            return Some(unsafe { (*o).area.tiles });
+            return Some(raw_ref::<EeCpTownObj>(*self.towns.get(id)?).area.tiles);
         }
         None
     }
@@ -445,12 +426,10 @@ pub fn area_handle(id: AreaId) -> Option<u64> {
 }
 
 /// An `EEAIArea`'s destructor: its hull and its tile set.
-///
-/// # Safety
-/// `b` is a live area from [`area_base`], not used after.
-pub(crate) unsafe fn free_area(b: &mut EeAStarAreaObj) {
+pub(crate) fn free_area(b: &mut EeAStarAreaObj) {
     b.area.free();
-    ee_base::sparse::ee_sparse_free(b.tiles);
+    // SAFETY: `b.tiles` was created by `ee_sparse_new` and is freed once here.
+    unsafe { ee_base::sparse::ee_sparse_free(b.tiles) };
     b.tiles = std::ptr::null_mut();
 }
 
@@ -463,10 +442,7 @@ pub fn free_object(h: u64) {
 }
 
 /// Frees object `h` of table `t`'s kind (0: nothing).
-///
-/// # Safety
-/// `h` is 0 or a live handle from [`new_object`] of the same kind, not used after.
-pub unsafe fn delete_object(_t: EeAStarCmTable, h: u64) {
+pub fn delete_object(_t: EeAStarCmTable, h: u64) {
     free_object(h);
 }
 
@@ -480,8 +456,7 @@ fn with_cm<T, R>(handle: u64, expected: EeAStarCmTable, f: impl FnOnce(&mut T) -
     if area.kind != expected {
         return None;
     }
-    // SAFETY: `AREA_STORE` owns this live allocation of `expected`'s type for the lock duration.
-    Some(f(unsafe { &mut *core::ptr::with_exposed_provenance_mut::<T>(area.ptr) }))
+    Some(f(raw_mut::<T>(area.ptr)))
 }
 
 /// Runs `f` on the `EeAStarAreaRecord` and `EeSparseArray` of a live CM area, herd, or town handle.
@@ -503,12 +478,9 @@ pub(crate) fn with_area<R>(handle: u64, f: impl FnOnce(&mut EeAStarAreaRecord, &
     } else {
         return None;
     };
-    // SAFETY: `AREA_STORE` owns this live `EeAStarAreaObj`-prefixed object and its `tiles` for the lock duration.
-    let (rec, tiles) = unsafe {
-        let obj = &mut *core::ptr::with_exposed_provenance_mut::<EeAStarAreaObj>(ptr);
-        (&mut obj.area, &mut *obj.tiles)
-    };
-    Some(f(rec, tiles))
+    let obj = raw_mut::<EeAStarAreaObj>(ptr);
+    let tiles = raw_mut::<EeSparseArray>(obj.tiles as usize);
+    Some(f(&mut obj.area, tiles))
 }
 
 pub(crate) fn with_continent<R>(handle: u64, f: impl FnOnce(&mut EeAStarContinentRecord) -> R) -> Option<R> {
@@ -544,8 +516,7 @@ pub(crate) fn with_sub<R>(
     f: impl FnOnce(&mut EeAStarSubSectorRecord, &mut EeSparseArray) -> R,
 ) -> Option<R> {
     with_cm::<EeAStarSubSectorObj, _>(handle, EeAStarCmTable::PathSubSectors, |o| {
-        // SAFETY: `o.tiles` is owned by this live `EeAStarSubSectorObj` for the lock duration.
-        let tiles = unsafe { &mut *o.tiles };
+        let tiles = raw_mut::<EeSparseArray>(o.tiles as usize);
         f(&mut o.rec, tiles)
     })
 }
@@ -565,8 +536,7 @@ pub unsafe fn delete_herd_storage(h: u64) {
     }
     let removed = AREA_STORE.lock().unwrap_or_else(|e| e.into_inner()).remove_herd(h);
     if let Some(mut b) = removed {
-        // SAFETY: `b` was removed from `AREA_STORE` and is dropped here.
-        unsafe { free_area(&mut b.area) };
+        free_area(&mut b.area);
     }
 }
 
@@ -585,8 +555,7 @@ pub unsafe fn delete_town_storage(h: u64) {
     }
     let removed = AREA_STORE.lock().unwrap_or_else(|e| e.into_inner()).remove_town(h);
     if let Some(mut b) = removed {
-        // SAFETY: `b` was removed from `AREA_STORE` and is dropped here.
-        unsafe { free_area(&mut b.area) };
+        free_area(&mut b.area);
     }
 }
 
@@ -618,6 +587,18 @@ pub fn town_fields_ptr(handle: u64) -> *mut EeTownFields {
         return ptr;
     }
     std::ptr::with_exposed_provenance_mut(handle as usize + TOWN_FIELDS)
+}
+
+/// Runs `f` on the `EeTownFields` of a live town handle owned by `AREA_STORE`.
+#[cfg(not(test))]
+pub(crate) fn with_town_fields<R>(handle: u64, f: impl FnOnce(&EeTownFields) -> R) -> Option<R> {
+    if handle == 0 {
+        return None;
+    }
+    let store = AREA_STORE.lock().unwrap_or_else(|e| e.into_inner());
+    let id = *store.town_by_handle.get(&handle)?;
+    let ptr = *store.towns.get(id)?;
+    Some(f(&raw_ref::<EeCpTownObj>(ptr).town))
 }
 
 /// Resolves an area handle's `mTiles` sparse-array pointer via `AREA_STORE`.
@@ -660,20 +641,13 @@ mod tests {
             let id = area_id_of(h).expect("allocated handle has AreaId");
             assert_eq!(area_handle(id), Some(h));
             if !matches!(t, EeAStarCmTable::PathSectors | EeAStarCmTable::PathSubSectors) {
-                // SAFETY: an area kind's handle starts with the area
-                let b = unsafe { &*core::ptr::with_exposed_provenance::<EeAStarAreaObj>(h as usize) };
-                assert_eq!(b.area.area_type, 0);
-                assert!(!b.tiles.is_null());
+                let area_type = with_area(h, |a, _| a.area_type).expect("area record");
+                assert_eq!(area_type, 0);
             }
             if t == EeAStarCmTable::PathAreas {
-                // SAFETY: a path area
-                assert_eq!(
-                    unsafe { (*core::ptr::with_exposed_provenance::<EeAStarPathAreaObj>(h as usize)).rec.unit_id },
-                    -1
-                );
+                assert_eq!(with_path_area(h, |r| r.unit_id), Some(-1));
             }
-            // SAFETY: the handle just made
-            unsafe { delete_object(t, h) };
+            delete_object(t, h);
             assert_eq!(area_id_of(h), None);
             assert_eq!(area_handle(id), None);
         }
@@ -684,12 +658,8 @@ mod tests {
         let s = new_object(EeAStarCmTable::PathSectors);
         let sub = new_object(EeAStarCmTable::PathSubSectors);
         let sub_id = area_id_of(sub).unwrap();
-        // SAFETY: the sector just made
-        unsafe {
-            (*core::ptr::with_exposed_provenance_mut::<EeAStarSectorObj>(s as usize)).rec.lists.insert_sub(3, sub)
-        };
-        // SAFETY: as above (the sub sector goes with it)
-        unsafe { delete_object(EeAStarCmTable::PathSectors, s) };
+        with_sector(s, |sec| sec.lists.insert_sub(3, sub)).expect("sector");
+        delete_object(EeAStarCmTable::PathSectors, s);
         assert_eq!(area_handle(sub_id), None);
         assert_eq!(LAYOUT.area_record, 0);
         assert_eq!(LAYOUT.sector, 0);
@@ -734,14 +704,11 @@ mod tests {
         let mut herd = table.remove_herd(h_herd).expect("herd removed");
         assert_eq!(table.area_kind_of(h_herd), None);
         // SAFETY: herd just removed from table.
-        unsafe {
-            crate::cp::herd::free_lists(herd.herd.mLists);
-            free_area(&mut herd.area);
-        }
+        unsafe { crate::cp::herd::free_lists(herd.herd.mLists) };
+        free_area(&mut herd.area);
 
         let mut town = table.remove_town(h_town).expect("town removed");
         assert_eq!(table.area_kind_of(h_town), None);
-        // SAFETY: town just removed from table.
-        unsafe { free_area(&mut town.area) };
+        free_area(&mut town.area);
     }
 }
