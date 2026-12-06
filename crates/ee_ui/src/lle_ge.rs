@@ -651,10 +651,12 @@ pub(crate) fn event_uninitialize(event: usize) {
 }
 
 fn table_bitmap_kind(t: usize, m: usize, kind: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize {
-    // SAFETY: `t` is a live `UIControlsTable` (one pointer to `EeUiControlsTable`)
+    let Some(rust) = direct::table(t as Cpp) else {
+        return 0;
+    };
+    let d = crate::tableobj::ee_ui_controls_table_data(&rust);
+    // SAFETY: `rust` is a live `TableRef`, so `d.names` pointers remain valid for this call
     unsafe {
-        let rust = *(t as *const *const crate::tableobj::EeUiControlsTable);
-        let d = &*crate::tableobj::ee_ui_controls_table_data(rust);
         let (name_ptr, alpha, tex_rect) = match kind {
             0 => (d.names[0], d.fields.normal_has_alpha, &d.normal_rect),
             1 => (d.names[1], d.fields.pressed_has_alpha, &d.pressed_rect),
@@ -755,13 +757,15 @@ ops! {
     };
     /// `((UIManager*)d)->GetFormByID(a)`.
     tbl_form_by_id => |o, a, b, c, d, f| direct::form_by_id(d as Cpp, a as c_ulong) as isize;
-    /// `new UIControlsTable((EeUiControlsTable*)a)`.
-    tbl_wrap => |o, a, b, c, d, f| Box::into_raw(Box::new(a as *mut crate::tableobj::EeUiControlsTable)) as isize;
+    /// `new UIControlsTable(...)`: unique heap token registered in `direct::REGISTRY`.
+    tbl_wrap => |o, a, b, c, d, f| Box::into_raw(Box::new(0usize)) as isize;
     /// `delete (UIControlsTable*)a`.
     tbl_delete => |o, a, b, c, d, f| {
         if a != 0 {
-            let boxed = Box::from_raw(a as *mut *mut crate::tableobj::EeUiControlsTable);
-            crate::tableobj::ee_ui_controls_table_free(*boxed);
+            if let Some(tbl) = direct::table(a as Cpp) {
+                crate::tableobj::ee_ui_controls_table_free(&tbl);
+            }
+            drop(Box::from_raw(a as *mut usize));
         }
         0
     };

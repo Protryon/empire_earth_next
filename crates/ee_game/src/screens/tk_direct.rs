@@ -987,14 +987,9 @@ pub(crate) fn mg_cancel_hidden(group: usize) -> bool {
 
 // ---- a controls table's type, the UI manager's window, a shell's mouse, a sound object's sample
 
-/// `table.GetControlType()` (a `UIControlsTable`: its Rust table's pointer alone).
+/// `table.GetControlType()` (a `UIControlsTable`).
 pub(crate) fn ct_type(table: usize) -> u32 {
-    // SAFETY: a live controls table and its Rust data
-    unsafe {
-        (*ee_ui::tableobj::ee_ui_controls_table_data(*(table as *const *const ee_ui::tableobj::EeUiControlsTable)))
-            .fields
-            .control_type as u32
-    }
+    direct::table(table as Cpp).map_or(0, |t| ee_ui::tableobj::ee_ui_controls_table_data(&t).fields.control_type as u32)
 }
 /// The manager's `GetRasterizer()->GetWindow(GetScreen())`'s width (`height` false) or height.
 fn um_window_size(manager: usize, height: bool) -> u32 {

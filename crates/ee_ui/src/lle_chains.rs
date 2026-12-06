@@ -523,21 +523,19 @@ pub(crate) fn form_scaled_manager_bitmap(
 
 /// The data of the table `t` (a `UIControlsTable*`), read by `g`.
 fn table<R: Default>(t: Cpp, g: impl FnOnce(&crate::tableobj::EeUiControlsTableData) -> R) -> R {
-    let o = direct::find(Kind::Table, t) as *const crate::tableobj::EeUiControlsTable;
-    if o.is_null() {
+    let Some(o) = direct::table(t) else {
         return R::default();
-    }
-    // SAFETY: a live table (registered between its wrap and its free)
-    g(unsafe { &*crate::tableobj::ee_ui_controls_table_data(o) })
+    };
+    let d = crate::tableobj::ee_ui_controls_table_data(&o);
+    g(&d)
 }
 /// One of the table `t`'s methods.
 fn table_call(t: Cpp, call: crate::tableobj::EeUiTableCall, a: isize, b: isize) -> isize {
-    let o = direct::find(Kind::Table, t) as *const crate::tableobj::EeUiControlsTable;
-    if o.is_null() {
+    let Some(o) = direct::table(t) else {
         return 0;
-    }
+    };
     // SAFETY: a live table
-    unsafe { crate::tableobj::ee_ui_controls_table_call(o, call, a, b, core::ptr::null_mut()) }
+    unsafe { crate::tableobj::ee_ui_controls_table_call(&o, call, a, b, core::ptr::null_mut()) }
 }
 /// `UIControlsTable::GetUIControlsTable(index)`.
 fn table_at(index: isize) -> isize {

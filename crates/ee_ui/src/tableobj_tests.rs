@@ -17,22 +17,22 @@ static SERIAL: Mutex<()> = Mutex::new(());
 
 std::thread_local! {
     /// The C++ tables the golden named -> the Rust tables.
-    static TABLE_OF: core::cell::RefCell<BTreeMap<isize, usize>> = const { core::cell::RefCell::new(BTreeMap::new()) };
+    static TABLE_OF: core::cell::RefCell<BTreeMap<isize, TableRef>> = const { core::cell::RefCell::new(BTreeMap::new()) };
 }
 
 /// Notes every table in the array by its C++ table.
 fn refresh() {
-    let all: Vec<usize> = tables().clone();
+    let all: Vec<Option<TableRef>> = tables().clone();
     TABLE_OF.with(|m| {
         let mut m = m.borrow_mut();
-        for p in all.into_iter().filter(|&p| p != 0) {
-            m.insert(at(p).cpp(), p);
+        for t in all.into_iter().flatten() {
+            m.insert(t.cpp(), t);
         }
     });
 }
 
-fn table(cpp: isize) -> Arc<EeUiControlsTable> {
-    at(TABLE_OF.with(|m| *m.borrow().get(&cpp).expect("a table the golden made")))
+fn table(cpp: isize) -> TableRef {
+    TABLE_OF.with(|m| m.borrow().get(&cpp).expect("a table the golden made").clone())
 }
 
 fn fnv(bytes: &[u8]) -> isize {
@@ -150,8 +150,8 @@ unsafe fn dispatch(_target: *const c_void, call: u32, a: isize, b: isize, f: *mu
             15 => ee_ui_controls_tables(EeUiTablesCall::At, a, 0, None, f),
             20 => digest(&table(a)),
             21 => {
-                let p = TABLE_OF.with(|m| m.borrow_mut().remove(&a).expect("a table the golden made"));
-                ee_ui_controls_table_free(p as *mut EeUiControlsTable);
+                let t = TABLE_OF.with(|m| m.borrow_mut().remove(&a).expect("a table the golden made"));
+                ee_ui_controls_table_free(&t);
                 0
             }
             _ => panic!("call {call}"),

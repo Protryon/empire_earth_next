@@ -1697,9 +1697,9 @@ mod round13 {
         ) as usize
     }
     /// A `UIControlsTable*`'s data (its Rust table's).
-    fn table_data<'a>(table: usize) -> &'a ee_ui::tableobj::EeUiControlsTableData {
-        // SAFETY: a live UIControlsTable (its only member is its Rust table)
-        unsafe { &*ee_ui::tableobj::ee_ui_controls_table_data(cppobj::plain(table)) }
+    fn table_data(table: usize) -> ee_ui::tableobj::EeUiControlsTableData {
+        let rust = ee_ui::direct::table(table as *mut c_void).expect("live UIControlsTable");
+        ee_ui::tableobj::ee_ui_controls_table_data(&rust)
     }
     /// `table->GetFont()`.
     pub(crate) fn sf_table_font(table: usize) -> usize {

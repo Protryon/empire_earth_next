@@ -312,6 +312,11 @@ pub fn control(form: Cpp, index: c_ulong) -> Cpp {
     form_call(form, EeUiFormCall::Control, index as isize, 0) as Cpp
 }
 
+/// The Rust `UIControlsTable` for `table`, if registered.
+pub fn table(table: Cpp) -> Option<crate::tableobj::TableRef> {
+    get_ref(Kind::Table, table)
+}
+
 /// The control's record, or NULL.
 pub fn fields(control: Cpp) -> *mut EeUiControlFields {
     find(Kind::Control, control) as *mut EeUiControlFields

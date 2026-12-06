@@ -41,7 +41,7 @@ use ee_ui::lle_make::{
 use ee_ui::managerobj::{ee_ui_manager_new, EeUiManager, EeUiManagerCall};
 use ee_ui::rect::UiRect;
 use ee_ui::sliderobj::{ee_ui_slider_new, EeUiSlider};
-use ee_ui::tableobj::{ee_ui_controls_table_data, EeUiControlsTable, EeUiTableKind, EeUiTableMake};
+use ee_ui::tableobj::{ee_ui_controls_table_data, EeUiTableKind, EeUiTableMake};
 
 /// cbindgen:ignore
 #[allow(improper_ctypes)]
@@ -424,12 +424,9 @@ unsafe fn init_upgrade_in_place<T>(
     }
 }
 
-unsafe fn table_data(table: usize) -> &'static ee_ui::tableobj::EeUiControlsTableData {
-    // SAFETY: `table` is a live `UIControlsTable*`
-    unsafe {
-        let rust = *(table as *const *const EeUiControlsTable);
-        &*ee_ui_controls_table_data(rust)
-    }
+fn table_data(table: usize) -> ee_ui::tableobj::EeUiControlsTableData {
+    let rust = direct::table(table as Cpp).expect("live UIControlsTable");
+    ee_ui_controls_table_data(&rust)
 }
 
 fn scratch_plain<T>(slot: S) -> *mut T {
@@ -631,7 +628,7 @@ pub(crate) fn make_portrait(form: usize, rect: UiRect, id: u32, index: u32, show
 /// `new EEUICPortrait(form, kScratchUMRect, table.id, table.index, false)`.
 pub(crate) fn ct_new_portrait(table: usize, form: usize) -> usize {
     // SAFETY: live `UIControlsTable`
-    let d = unsafe { table_data(table) };
+    let d = table_data(table);
     make_portrait(form, scratch_um_rect(), d.fields.id as u32, d.fields.form_index as u32, false)
 }
 
@@ -710,7 +707,7 @@ pub(crate) fn make_mini_map(rect: UiRect, form: usize, index: u32, id: u32, bord
 /// `new EEUIMiniMap(kScratchUMRect, form, table.index, table.id, 0)`.
 pub(crate) fn ct_new_mini_map(table: usize, form: usize) -> usize {
     // SAFETY: live `UIControlsTable`
-    let d = unsafe { table_data(table) };
+    let d = table_data(table);
     make_mini_map(scratch_um_rect(), form, d.fields.form_index as u32, d.fields.id as u32, 0)
 }
 
@@ -844,7 +841,7 @@ pub(crate) fn make_attribute(
 /// `new EEUIFMGAttribute(table.font, form, kScratchUMRect, table.index, table.id, table.text_fg, false, table.border)`.
 pub(crate) fn ct_new_attribute(table: usize, form: usize) -> usize {
     // SAFETY: live `UIControlsTable`
-    let d = unsafe { table_data(table) };
+    let d = table_data(table);
     make_attribute(
         d.font as usize,
         form,
@@ -892,7 +889,7 @@ pub(crate) fn make_status_bar(
 /// `new EEUIFMGStatusBar(table.form_id, table.index, ..., kScratchUMRect, form, false, true, table.loop_movie)`.
 pub(crate) fn ct_new_status_bar(table: usize, form: usize) -> usize {
     // SAFETY: live `UIControlsTable`
-    let d = unsafe { table_data(table) };
+    let d = table_data(table);
     make_status_bar(
         d.fields.form_id as u32,
         d.fields.form_index as u32,
@@ -1239,7 +1236,7 @@ pub(crate) fn dlg_new_button(dialog: usize, kind: u32, index: u32) -> usize {
 /// `new EEUIShellList(EE_SCREENS_SK_ERROR_LOG, {}, table.id, {}, table.font, false, kScratchUMRect, form, table.index, 0)`.
 pub(crate) fn ct_new_error_log(table: usize, form: usize) -> usize {
     // SAFETY: live `UIControlsTable`
-    let d = unsafe { table_data(table) };
+    let d = table_data(table);
     let mut m = EeUiTableMake::of(
         EeUiTableKind::ListBox,
         d.fields.id as c_ulong,
@@ -1256,7 +1253,7 @@ pub(crate) fn ct_new_error_log(table: usize, form: usize) -> usize {
 /// `new EEUIShellButton(EE_SCREENS_SK_SAVED_GROUP, {}, table.id, NULL, NULL, NULL, kScratchUMRect, form, table.index, 0)`.
 pub(crate) fn ct_new_saved_group(table: usize, form: usize) -> usize {
     // SAFETY: live `UIControlsTable`
-    let d = unsafe { table_data(table) };
+    let d = table_data(table);
     let m = EeUiTableMake::of(
         EeUiTableKind::Button,
         d.fields.id as c_ulong,
@@ -1272,7 +1269,7 @@ pub(crate) fn ct_new_saved_group(table: usize, form: usize) -> usize {
 /// `new EEUIShellControl(EE_SCREENS_SK_ICON_BAR, {}, table.id, kScratchUMRect, form, table.index, 0)`.
 pub(crate) fn sf_icon_bar_new(table: usize, form: usize) -> usize {
     // SAFETY: live `UIControlsTable`
-    let d = unsafe { table_data(table) };
+    let d = table_data(table);
     let m = EeUiTableMake::of(
         EeUiTableKind::Button,
         d.fields.id as c_ulong,
@@ -1288,7 +1285,7 @@ pub(crate) fn sf_icon_bar_new(table: usize, form: usize) -> usize {
 /// `new EEUIShellControl(EE_SCREENS_SK_CHAT_LINE, {opacity_bits}, table.id, kScratchUMRect, form, table.index, table.border)`.
 pub(crate) fn sf_chat_line_new(table: usize, form: usize, opacity_bits: i64) -> usize {
     // SAFETY: live `UIControlsTable`
-    let d = unsafe { table_data(table) };
+    let d = table_data(table);
     let m = EeUiTableMake::of(
         EeUiTableKind::Button,
         d.fields.id as c_ulong,
@@ -1587,7 +1584,7 @@ pub(crate) unsafe fn ui_manager_delete(mgr: *mut c_void) {
 /// Allocates an `EECBUIListBox` directly in Rust (`UILBString` with `EeUiListKind::CivBuilder` + `ee_screens_cbb_construct`).
 pub(crate) fn ct_new_cb_list_box(table: usize, form: usize) -> usize {
     // SAFETY: live `UIControlsTable` and scratch strings vector
-    let d = unsafe { table_data(table) };
+    let d = table_data(table);
     let strings = crate::screens::ui15a_direct::um_strings_slot() as *const CppWideVec;
     let rect = scratch_um_rect();
     let lb = Box::into_raw(Box::new(unsafe { core::mem::zeroed::<RustLBString>() }));
