@@ -12,7 +12,6 @@
 //!   with a per-unit `Vec<u64>` preserving prepend order, plus a snapshot [`contact_cursor`] for transitional callers.
 
 use std::collections::BTreeMap;
-use std::sync::{LazyLock, Mutex};
 
 use ee_base::math::types::GeTransformation;
 
@@ -503,14 +502,10 @@ impl Units {
     }
 }
 
-/// Process-wide unit arena backing store during the Phase 3 Wave C transition while unmigrated callers do not yet
-/// thread `&mut World` through every unit operation. Never locked across any host call.
-static UNITS: LazyLock<Mutex<Units>> = LazyLock::new(|| Mutex::new(Units::new()));
-
-/// Runs `f` with exclusive access to the live [`Units`] arena (never held across a host call).
+/// Transitional wrapper routing `with_units` into [`crate::World::units_mut`] while Step A2 lanes
+/// migrate the remaining 90 caller files to `&World` / `&mut World`. Deleted when the last caller moves.
 pub fn with_units<R>(f: impl FnOnce(&mut Units) -> R) -> R {
-    let mut guard = UNITS.lock().unwrap_or_else(|e| e.into_inner());
-    f(&mut guard)
+    crate::world::game_hooks::with_world_mut(|w| f(w.units_mut()))
 }
 
 /// Snapshot cursor for transitional `EE_UNITS_CU_CONTACTS_HEAD` / `CONTACT_NEXT` / `CONTACT_DATA` walks

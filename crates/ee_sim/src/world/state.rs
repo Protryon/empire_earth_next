@@ -19,7 +19,7 @@ use crate::world::goal::Goals;
 use crate::world::group::Groups;
 use crate::world::map::Map;
 use crate::world::player::{ComputerPlayer, Player};
-use crate::world::unit::{with_units, UnitLife, Units};
+use crate::world::unit::{UnitLife, Units};
 use crate::world::unit_class::{UnitClass, UnitClassTable};
 /// The simulation world owned by `ee_game` and passed `&mut World` into simulation entry points.
 #[derive(Debug)]
@@ -42,7 +42,7 @@ pub struct World {
     patrol_groups: PatrolGroups,
 
     // ---- WP-E: Units and effects (Arena<UnitId, _>, BTreeMap<SavedUnitId, UnitId>, Arena<EffectId, _>) ----
-    // (populated by WP-E)
+    units: Units,
     /// Number of simulation ticks processed through this `World` (WP0 placeholder state).
     tick_count: u64,
 }
@@ -58,6 +58,7 @@ impl Default for World {
             goals: Goals::new(),
             groups: Groups::new(),
             patrol_groups: PatrolGroups::new(),
+            units: Units::new(),
             tick_count: 0,
         }
     }
@@ -83,6 +84,7 @@ impl World {
         self.goals.clear();
         self.groups.clear();
         self.patrol_groups.clear();
+        let _ = self.units.drain_all();
         self.tick_count = 0;
     }
 
@@ -286,54 +288,59 @@ impl World {
 
     // ---- WP-E: Units ----
 
-    /// Runs `f` with exclusive access to the simulation's [`Units`] arena.
-    pub fn with_units<R>(&self, f: impl FnOnce(&mut Units) -> R) -> R {
-        with_units(f)
+    /// Shared access to the owned [`Units`] arena.
+    pub fn units(&self) -> &Units {
+        &self.units
+    }
+
+    /// Mutable access to the owned [`Units`] arena.
+    pub fn units_mut(&mut self) -> &mut Units {
+        &mut self.units
     }
 
     /// Number of unit entries currently in the units arena (both `Live` and `Dying`).
     pub fn unit_count(&self) -> usize {
-        with_units(|u| u.len())
+        self.units.len()
     }
 
     /// Looks up the in-memory [`UnitId`] for a serialized/network [`SavedUnitId`].
     pub fn unit_id_by_saved(&self, saved: SavedUnitId) -> Option<UnitId> {
-        with_units(|u| u.id_by_saved(saved))
+        self.units.id_by_saved(saved)
     }
 
     /// Looks up the [`UnitId`] for a transitional `u64` unit handle.
     pub fn unit_id_of_handle(&self, handle: u64) -> Option<UnitId> {
-        with_units(|u| u.id_of_handle(handle))
+        self.units.id_of_handle(handle)
     }
 
     /// Returns the transitional `u64` handle for a live or dying [`UnitId`].
     pub fn unit_handle(&self, id: UnitId) -> Option<u64> {
-        with_units(|u| u.handle_of(id))
+        self.units.handle_of(id)
     }
 
     /// Returns the H6 lifecycle state (`Live` or `Dying`) of a unit, if present.
     pub fn unit_life(&self, id: UnitId) -> Option<UnitLife> {
-        with_units(|u| u.life(id))
+        self.units.life(id)
     }
 
     /// Returns the current holder count of a unit, if present.
     pub fn unit_holders(&self, id: UnitId) -> Option<u32> {
-        with_units(|u| u.holders(id))
+        self.units.holders(id)
     }
 
     /// Marks `id` as [`UnitLife::Dying`] (H6: stays readable while `holders > 0`).
-    pub fn unit_mark_dying(&self, id: UnitId) -> bool {
-        with_units(|u| u.mark_dying(id))
+    pub fn unit_mark_dying(&mut self, id: UnitId) -> bool {
+        self.units.mark_dying(id)
     }
 
     /// Registers `saved -> id` in the deterministic `BTreeMap<SavedUnitId, UnitId>` index.
-    pub fn register_unit_saved_id(&self, saved: SavedUnitId, id: UnitId) {
-        with_units(|u| u.register_saved_id(saved, id));
+    pub fn register_unit_saved_id(&mut self, saved: SavedUnitId, id: UnitId) {
+        self.units.register_saved_id(saved, id);
     }
 
     /// Unregisters `saved` from `BTreeMap<SavedUnitId, UnitId>` if it still maps to `id`.
-    pub fn unregister_unit_saved_id(&self, saved: SavedUnitId, id: UnitId) {
-        with_units(|u| u.unregister_saved_id(saved, id));
+    pub fn unregister_unit_saved_id(&mut self, saved: SavedUnitId, id: UnitId) {
+        self.units.unregister_saved_id(saved, id);
     }
 }
 
