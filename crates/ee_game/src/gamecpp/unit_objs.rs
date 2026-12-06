@@ -10,7 +10,7 @@ use core::mem::{offset_of, size_of};
 use core::ptr::{addr_of_mut, null_mut};
 
 use ee_base::record_head::EeRecordBase;
-use ee_sim::world::unit::{Unit, UnitPhysicalModel};
+use ee_sim::world::unit::Unit;
 use ee_sim::world::EeWorldLayout;
 
 /// cbindgen:ignore
@@ -60,7 +60,7 @@ mod runtime {
     /// In-place `EEComplexUnit::EEComplexUnit` on a freshly allocated arena [`Unit`].
     unsafe fn init_complex(u: *mut Unit) {
         init_unit(u);
-        (*u).waypoints = Box::into_raw(Box::<ee_sim::units::waypoints::EeUnitsWaypoints>::default()) as usize;
+        (*u).waypoints = Some(Box::default());
         ee_units_eu_more(EE_UNITS_EUM_DO_CONSTRUCT_COMPLEX, u.cast(), null_mut(), 0, 0);
     }
 
@@ -70,10 +70,7 @@ mod runtime {
         ee_screens_ael_clear(addr_of_mut!((*u).complex.mAffectingAreaEffects).cast());
         ee_screens_ael_clear(addr_of_mut!((*u).complex.mAreaEffects).cast());
         ee_units_cu_arrays_free(u.cast());
-        if (*u).waypoints != 0 {
-            drop(Box::from_raw((*u).waypoints as *mut ee_sim::units::waypoints::EeUnitsWaypoints));
-            (*u).waypoints = 0;
-        }
+        (*u).waypoints = None;
         // Reverse member destruction order: mPhysicalModel, mContacts, mGoalQueues, EEUnit.
         ee_ge_pm_set_model(addr_of_mut!((*u).physical_model.model).cast(), null_mut());
         (*u).clear_contacts();
@@ -219,42 +216,16 @@ mod runtime {
 
     /// Replaces `EEWorldLayout.cpp`'s `ee_world_layout_fill`.
     pub(crate) unsafe fn world_layout_fill(out: *mut EeWorldLayout) {
-        let bases = [
-            EeRecordBase {
-                class: c"EEUnit".as_ptr(),
-                record: c"EeUnitsRtsUnitFields".as_ptr(),
-                offset: offset_of!(Unit, rts) as u64,
-            },
-            EeRecordBase {
-                class: c"EEUnit".as_ptr(),
-                record: c"EeUnitsUnitFields".as_ptr(),
-                offset: offset_of!(Unit, unit) as u64,
-            },
-            EeRecordBase {
-                class: c"EEComplexUnit".as_ptr(),
-                record: c"EeUnitsComplexUnitFields".as_ptr(),
-                offset: offset_of!(Unit, complex) as u64,
-            },
-            EeRecordBase {
-                class: c"EEServer".as_ptr(),
-                record: c"EeServerFields".as_ptr(),
-                offset: offset_of!(ee_sim::world::heads::ServerHead, fields) as u64,
-            },
-        ];
+        let bases = [EeRecordBase {
+            class: c"EEServer".as_ptr(),
+            record: c"EeServerFields".as_ptr(),
+            offset: offset_of!(ee_sim::world::heads::ServerHead, fields) as u64,
+        }];
         assert!(
             ee_world_record_bases_check(bases.as_ptr(), bases.len()),
             "EE-WORLD-LAYOUT: a record base is not where its Rust head puts it"
         );
-        let model_at = offset_of!(Unit, physical_model);
-        *out = EeWorldLayout {
-            size: size_of::<EeWorldLayout>() as u64,
-            complex_location: (model_at + offset_of!(UnitPhysicalModel, location)) as u64,
-            complex_goal_queues: offset_of!(Unit, goal_queues) as u64,
-            complex_waypoints: offset_of!(Unit, waypoints) as u64,
-            complex_scale: (model_at + offset_of!(UnitPhysicalModel, scale)) as u64,
-            complex_frame: (model_at + offset_of!(UnitPhysicalModel, frame)) as u64,
-            ..Default::default()
-        };
+        *out = EeWorldLayout { size: size_of::<EeWorldLayout>() as u64, ..Default::default() };
     }
 
     /// Kept out of line for `tools/harness/human/human.py` (`EEPointUnitOrTile`).
@@ -286,7 +257,6 @@ mod tests {
 
     #[test]
     fn unit_object_invariants() {
-        assert_eq!(offset_of!(Unit, reference_count), 0);
         let simple = Unit::new(false);
         assert_eq!(simple.reference_count, 1);
         assert!(!simple.is_complex_alloc());

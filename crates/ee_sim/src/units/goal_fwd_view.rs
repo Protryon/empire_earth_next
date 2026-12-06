@@ -42,9 +42,9 @@ fn read_unit<R>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Op
     crate::units::rec::with_unit(unit, f)
 }
 
-/// The unit's waypoint list (its member's first word, never null).
+/// The unit's waypoint list (never null for a live complex unit).
 fn waypoint_list(unit: u64) -> *const crate::units::waypoints::EeUnitsWaypoints {
-    read_unit(unit, |u| u.waypoints as *const _).unwrap_or(std::ptr::null())
+    read_unit(unit, |u| u.waypoints_ptr()).unwrap_or(std::ptr::null())
 }
 
 /// `unit->mWaypoints.size()`

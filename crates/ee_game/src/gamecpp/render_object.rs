@@ -1336,11 +1336,21 @@ fn drawn_first(ask: *mut c_void) -> bool {
 fn drawn_complex(ask: *mut c_void) -> bool {
     // SAFETY: as drawn_first
     let unit = unsafe { (*(ask as *mut DrawnAsk)).unit };
-    let placed = super::records::un(unit).mComplexUnit as usize
-        + core::mem::offset_of!(ee_sim::world::unit::Unit, physical_model);
-    // SAFETY: the complex unit's GEPhysicalModel (its location first); the game's viewport
+    let cx = super::records::un(unit).mComplexUnit as usize;
+    // SAFETY: the complex unit's physical model; the game's viewport
     unsafe {
-        ee_render::ge::modobj::ee_ge_pm_visible(placed as *const c_void, super::rast::game_viewport(), orthographic())
+        let pm = &(*(cx as *const ee_sim::world::unit::Unit)).physical_model;
+        let placed = ee_render::ge::modobj::PlacedModel {
+            location: pm.location,
+            model: pm.model as *mut _,
+            scale: pm.scale,
+            frame: pm.frame,
+        };
+        ee_render::ge::modobj::ee_ge_pm_visible(
+            core::ptr::from_ref(&placed).cast(),
+            super::rast::game_viewport(),
+            orthographic(),
+        )
     }
 }
 

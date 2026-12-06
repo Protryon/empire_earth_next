@@ -5,7 +5,7 @@ use std::mem::offset_of;
 
 use ee_sim::world::layout::{self, EeWorldLayout};
 use ee_sim::world::player_fields::EePlayerHead;
-use ee_sim::world::unit::{Unit, UnitPhysicalModel};
+use ee_sim::world::unit::Unit;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
 
 use super::*;
@@ -45,7 +45,6 @@ fn fake_layout(world: usize) -> EeWorldLayout {
         complex_goal_state: (cx + offset_of!(EeUnitsComplexUnitFields, mGoalState)) as u64,
         complex_command: (cx + offset_of!(EeUnitsComplexUnitFields, mCommand)) as u64,
         action_type: 0,
-        complex_location: (offset_of!(Unit, physical_model) + offset_of!(UnitPhysicalModel, location)) as u64,
         build_entry_stride: 2 * std::mem::size_of::<i32>() as u64,
         build_entry_technology: 0,
         rts_world_fields: offset_of!(FakeWorld, rts) as u64,

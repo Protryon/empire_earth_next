@@ -2734,14 +2734,6 @@ pub unsafe extern "C" fn ee_units_uu_host_units_set(out: *mut c_void, units: *co
     });
 }
 
-#[repr(C)]
-struct GePhysicalModelObj {
-    m_location: ee_base::math::types::GeTransformation,
-    m_model: *mut c_void,
-    m_scale: f32,
-    m_frame: u32,
-}
-
 /// `EEComplexUnit::mPhysicalModel.Intersects(...)` for `ee_sim::combat::cg_context` (was `Empire Earth.cpp`).
 /// cbindgen:ignore
 #[cfg(not(test))]
@@ -2753,9 +2745,8 @@ pub unsafe extern "C" fn ee_units_cgq_intersects(
     lod: u32,
     scale: f32,
 ) -> i32 {
-    let pm_off = core::mem::offset_of!(ee_sim::world::unit::Unit, physical_model);
-    let a = &*((*(context as *const usize) + pm_off) as *const GePhysicalModelObj);
-    let b = &*((candidate as usize + pm_off) as *const GePhysicalModelObj);
+    let a = &(*(*(context as *const usize) as *const ee_sim::world::unit::Unit)).physical_model;
+    let b = &(*(candidate as usize as *const ee_sim::world::unit::Unit)).physical_model;
     let l = if segment != 0 {
         let f = *line;
         Ge3DLine { start: Ge3DPoint { x: f[0], y: f[1], z: f[2] }, direction: GeVector { x: f[3], y: f[4], z: f[5] } }
@@ -2764,19 +2755,19 @@ pub unsafe extern "C" fn ee_units_cgq_intersects(
     };
     i32::from(ee_render::ge::physical_walk::ee_ge_physical_scaled_walk(
         ee_render::ge::physical_walk::ee_ge_physical_table(),
-        &a.m_location,
-        a.m_model,
-        a.m_scale,
-        a.m_frame,
-        &b.m_location,
-        b.m_model,
-        b.m_frame,
+        &a.location,
+        a.model as *const _,
+        a.scale,
+        a.frame,
+        &b.location,
+        b.model as *const _,
+        b.frame,
         &l,
         segment != 0,
         lod as u32,
-        b.m_scale,
-        b.m_scale,
-        b.m_scale * scale,
+        b.scale,
+        b.scale,
+        b.scale * scale,
     ))
 }
 

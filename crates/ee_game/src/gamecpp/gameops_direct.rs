@@ -704,7 +704,9 @@ mod imp {
 
     /// `cx->mPhysicalModel.GetLocation()`.
     fn location<'a>(cx: P) -> &'a mut GeTransformation {
-        at((cx + core::mem::offset_of!(ee_sim::world::unit::Unit, physical_model)) as i64)
+        at((cx
+            + core::mem::offset_of!(ee_sim::world::unit::Unit, physical_model)
+            + core::mem::offset_of!(ee_sim::world::unit::UnitPhysicalModel, location)) as i64)
     }
 
     /// `EEUnit::GetPosition`: a complex unit's model's location, else the centre of its tile at ground height.
@@ -1237,9 +1239,8 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         unsafe {
             {
-                let list = (*(p as *const ee_sim::world::unit::Unit)).waypoints
-                    as *const ee_sim::units::waypoints::EeUnitsWaypoints;
-                (*list).len() as i64
+                let list = (*(p as *const ee_sim::world::unit::Unit)).waypoints.as_deref();
+                list.map_or(0, |l| l.len() as i64)
             }
         }
     }
@@ -1259,9 +1260,9 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         unsafe {
             {
-                let list = (*(p as *const ee_sim::world::unit::Unit)).waypoints
-                    as *const ee_sim::units::waypoints::EeUnitsWaypoints;
-                match (*list).path_start() {
+                let start =
+                    (*(p as *const ee_sim::world::unit::Unit)).waypoints.as_deref().and_then(|l| l.path_start());
+                match start {
                     Some((point, length)) => {
                         let out = at::<Ge3DPoint>(a[0]);
                         (out.x, out.y, out.z) = (point[0], point[1], point[2]);

@@ -21,7 +21,6 @@ use crate::units::obj_fields::EeCxxPlayer;
 
 /// `RTSUnit`'s plain members (ee/RTSUnit.h; RTSUnit.cpp's `Reset` sets them). Units round 15: the links, tile, owner,
 /// object kind and store flag joined the record (before them the C++ members of `RTSUnit`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsRtsUnitFields {
     /// +0x08 the unit's link in the world's tile chain (0: not a valid target; the unit calamities' Virtual4C)
@@ -52,9 +51,7 @@ pub struct EeUnitsRtsUnitFields {
     pub mInUnitStore: bool,
 }
 
-/// A unit object's C++ class as data (the C++ `RTSUnitObjectKind`, rust/cbindgen.toml's rename): each constructor
-/// sets its class's value first thing and each destructor its own on entry, as the vptr is.
-#[repr(C)]
+/// A unit object's class as data: each constructor sets its class's value first thing and each destructor its own on entry.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsObjectKind {
     pub mValue: u8,
@@ -86,7 +83,6 @@ unsafe impl Send for EeUnitsRtsUnitFields {}
 unsafe impl Sync for EeUnitsRtsUnitFields {}
 
 /// `EEUnit`'s plain members (ee/EEUnit.h), then its class, complex unit and stats pointers (units round 10).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsUnitFields {
     /// saved
@@ -106,11 +102,8 @@ pub struct EeUnitsUnitFields {
     pub mStats: *mut EeCxxUnitClassUpgrade,
 }
 
-/// `EEComplexUnit`'s plain members (ee/EEUnit.h), in the class's order, then its pointer members (units round 10: the
-/// C++ reads them by name, typed `class X*`; the layout's offsets of them are derived here, layout.rs); then (units round
-/// 12) its collision tile and effect handles; then (units round 17) its points, orientations, color and patrol group;
-/// its containers and parts stay C++ members.
-#[repr(C)]
+/// `EEComplexUnit`'s plain members (ee/EEUnit.h), pointer members, collision tile, effect handles, points, orientations,
+/// color, patrol group, and owned arrays.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsComplexUnitFields {
     pub mHeight: f32,
@@ -549,25 +542,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_records_have_the_c_layout_of_their_members() {
-        let long = std::mem::size_of::<i32>();
-        // RTSUnit: five pointers, two longs, an unsigned long, four bools, the kind byte and the store flag
-        let ptr = std::mem::size_of::<usize>();
-        assert_eq!(std::mem::size_of::<EeUnitsRtsUnitFields>(), (5 * ptr + 3 * long + 6).next_multiple_of(ptr));
-        let f = EeUnitsRtsUnitFields::default();
-        let base = std::ptr::addr_of!(f) as usize;
-        assert_eq!(std::ptr::addr_of!(f.mTileX) as usize - base, 5 * ptr);
-        assert_eq!(std::ptr::addr_of!(f.mIsValid) as usize - base, 5 * ptr + 3 * long + 3);
-        assert_eq!(std::ptr::addr_of!(f.mInUnitStore) as usize - base, 5 * ptr + 3 * long + 5);
-        // EEComplexUnit: the floats first, in order
-        let c = EeUnitsComplexUnitFields::default();
-        let base = std::ptr::addr_of!(c) as usize;
-        assert_eq!(std::ptr::addr_of!(c.mHeight) as usize - base, 0);
-        assert_eq!(std::ptr::addr_of!(c.mSight) as usize - base, 16 * 4);
-        assert!(std::ptr::addr_of!(c.mRoll) as usize > std::ptr::addr_of!(c.mPlanetID) as usize);
-    }
-
-    #[test]
     fn a_bool_member_reads_as_a_byte() {
         let mut bytes = [0u8, 1, 2, 0xff];
         let p = bytes.as_mut_ptr().cast::<bool>();
@@ -582,7 +556,10 @@ mod tests {
         assert!(u.mUnitClass.is_null() && u.mStats.is_null() && c.mOwner.is_null() && c.mSound.is_null());
         let mut l = crate::world::layout::EeWorldLayout::default();
         crate::world::layout::derive_record_members(&mut l);
-        let (u, c) = (crate::world::heads::UNIT_FIELDS as u64, crate::world::heads::COMPLEX_UNIT_FIELDS as u64);
+        let (u, c) = (
+            std::mem::offset_of!(crate::world::unit::Unit, unit) as u64,
+            std::mem::offset_of!(crate::world::unit::Unit, complex) as u64,
+        );
         assert_eq!(l.unit_stats, u + std::mem::offset_of!(EeUnitsUnitFields, mStats) as u64);
         assert_eq!(l.unit_class, u + std::mem::offset_of!(EeUnitsUnitFields, mUnitClass) as u64);
         assert_eq!(l.complex_owner, c + std::mem::offset_of!(EeUnitsComplexUnitFields, mOwner) as u64);

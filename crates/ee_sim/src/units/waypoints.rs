@@ -2,7 +2,7 @@
 //! object ([`EeUnitsWaypoints`]) the C++ member (`EEWaypointList`, ee/EEUnit.h) owns by its handle, and the bodies
 //! over it are here: `AddWaypoint`, `NextWaypoint`, `DropPath`, `GetPathStart`, `GetPathLength`,
 //! `GetNextWaypointPoint`, `GetSecondWaypoint`, `SnapLastWaypoint`, `TakePath` with the classes' `AdjustPath` and
-//! `EEPathManager::MergeWaypoints`. Rust reaches a unit's list through the world's layout (`complex_waypoints`: the
+//! `EEPathManager::MergeWaypoints`. Rust reaches a unit's list through `Unit::waypoints`.
 //! member's first word is the handle).
 //!
 //! The elements' layout is `EEComplexUnitWaypoint`'s (a `GE3DPoint`, the running distance, the distance at its
@@ -598,14 +598,14 @@ mod game {
         finish(unit);
     }
 
-    /// Runs `f` on `unit`'s waypoint deque (reads the owned `Box<EeUnitsWaypoints>` pointer from `Units`).
+    /// Runs `f` on `unit`'s waypoint deque (reads the owned `Box<EeUnitsWaypoints>` from `Units`).
     pub(crate) fn with_list<R>(unit: u64, f: impl FnOnce(&mut EeUnitsWaypoints) -> R) -> Option<R> {
-        let ptr = with_unit(unit, |u| u.waypoints)?;
-        if ptr == 0 {
+        let ptr = with_unit_mut(unit, |u| u.waypoints_mut_ptr())?;
+        if ptr.is_null() {
             return None;
         }
         // SAFETY: `Unit::waypoints` owns a live `Box<EeUnitsWaypoints>` for every complex unit
-        Some(f(unsafe { &mut *ptr_mut::<EeUnitsWaypoints>(ptr as u64) }))
+        Some(f(unsafe { &mut *ptr }))
     }
 
     /// The unit's list (`unit` a live `EEComplexUnit*`).
@@ -613,9 +613,9 @@ mod game {
     /// # Safety
     /// `unit` is a live complex unit; the list is not used across a call that could delete the unit.
     pub unsafe fn list<'a>(unit: u64) -> &'a mut EeUnitsWaypoints {
-        let ptr = with_unit(unit, |u| u.waypoints).expect("live complex unit waypoints");
+        let ptr = with_unit_mut(unit, |u| u.waypoints_mut_ptr()).expect("live complex unit waypoints");
         // SAFETY: the caller's contract; `Unit::waypoints` is non-null for every complex unit
-        unsafe { &mut *ptr_mut::<EeUnitsWaypoints>(ptr as u64) }
+        unsafe { &mut *ptr }
     }
 
     fn reset_collision_count(u: &UnitView<'_>) {

@@ -350,6 +350,13 @@ impl<'t> UnitView<'t> {
         Some(unsafe { &*(self.object as *const crate::world::unit::Unit) })
     }
 
+    #[inline]
+    fn unit_ref(&self) -> &'t crate::world::unit::Unit {
+        // SAFETY: `self.object` is a live `Unit` (either in `Units` or a test `Box<Unit>`),
+        // valid for `'t` under `WorldRead`'s contract.
+        unsafe { &*(self.object as *const crate::world::unit::Unit) }
+    }
+
     fn l(&self) -> &'static EeWorldLayout {
         layout()
     }
@@ -544,15 +551,12 @@ impl<'t> UnitView<'t> {
                 return u.physical_model.location.m;
             }
         }
-        self.complex_member(self.l().complex_location)
+        self.unit_ref().physical_model.location.m
     }
     /// `mPhysicalModel.GetLocation()`: the transformation's rows
     pub fn transform(&self) -> [[f32; 4]; 4] {
         self.need_complex();
-        if let Some(u) = self.arena_unit() {
-            return u.physical_model.location.m;
-        }
-        self.complex_member(self.l().complex_location)
+        self.unit_ref().physical_model.location.m
     }
     /// The location's x, y, z resolved against `world`.
     pub fn location_in(&self, world: &crate::World) -> [f32; 3] {
@@ -602,28 +606,14 @@ impl<'t> UnitView<'t> {
                 return u.goal_queues().iter().map(|&q| q as u64).collect();
             }
         }
-        self.goal_queues_fallback()
+        self.unit_ref().goal_queues().iter().map(|&q| q as u64).collect()
     }
-    /// `mActiveGoal`'s handle (0: none)
-    /// `mGoalQueues`' Rust queues in index order (an `EEUnitVectorItem` is its queue's pointer); none for a unit
-    /// that is not complex
+    /// `mGoalQueues`' Rust queues in index order; none for a unit that is not complex.
     pub fn goal_queues(&self) -> Vec<u64> {
         if !self.is_complex() {
             return Vec::new();
         }
-        if let Some(u) = self.arena_unit() {
-            return u.goal_queues().iter().map(|&q| q as u64).collect();
-        }
-        self.goal_queues_fallback()
-    }
-    fn goal_queues_fallback(&self) -> Vec<u64> {
-        let w = std::mem::size_of::<usize>();
-        let at = self.l().complex_goal_queues;
-        // SAFETY: a live complex unit's vector member: its first two words are its begin and end
-        unsafe {
-            let (begin, end) = (pointer(self.object, at), pointer(self.object, at + w as u64));
-            (begin..end).step_by(w).map(|e| pointer(e, 0) as u64).collect()
-        }
+        self.unit_ref().goal_queues().iter().map(|&q| q as u64).collect()
     }
     pub fn active_goal_handle(&self) -> u64 {
         self.need_complex();
@@ -849,15 +839,12 @@ impl<'t> UnitView<'t> {
                 return u.physical_model.scale;
             }
         }
-        self.complex_member(self.l().complex_scale)
+        self.unit_ref().physical_model.scale
     }
     /// `mPhysicalModel.GetScale()`
     pub fn model_scale(&self) -> f32 {
         self.need_complex();
-        if let Some(u) = self.arena_unit() {
-            return u.physical_model.scale;
-        }
-        self.complex_member(self.l().complex_scale)
+        self.unit_ref().physical_model.scale
     }
     /// `mPhysicalModel.GetFrame()` resolved against `world`.
     pub fn model_frame_in(&self, world: &crate::World) -> u64 {
@@ -867,17 +854,12 @@ impl<'t> UnitView<'t> {
                 return u.physical_model.frame as u64;
             }
         }
-        let v: u32 = self.complex_member(self.l().complex_frame);
-        v as u64
+        self.unit_ref().physical_model.frame as u64
     }
     /// `mPhysicalModel.GetFrame()`
     pub fn model_frame(&self) -> u64 {
         self.need_complex();
-        if let Some(u) = self.arena_unit() {
-            return u.physical_model.frame as u64;
-        }
-        let v: u32 = self.complex_member(self.l().complex_frame);
-        v as u64
+        self.unit_ref().physical_model.frame as u64
     }
     /// `mConversionEffect.mValue`
     pub fn conversion_effect(&self) -> u32 {

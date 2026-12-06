@@ -64,9 +64,7 @@ pub struct EeGfxObjectLayout {
     /// `EEGraphicEffect`: its record base (`EeDataGraphicEffectFields`), `mGraphicObject`
     pub geffect_fields: u64,
     pub geffect_object: u64,
-    /// `EEComplexUnit`: `mPhysicalModel`'s scale and frame, `mTurretAngles`
-    pub complex_scale: u64,
-    pub complex_frame: u64,
+    /// `EEComplexUnit`: `mTurretAngles`
     pub complex_turret_angles: u64,
     /// `EEUnitClassUpgrade::mModel` (the stats' graphic)
     pub stats_model: u64,

@@ -13,7 +13,7 @@ use std::mem::offset_of;
 use ee_base::math::types::GeTransformation;
 use ee_sim::ids::UnitId;
 use ee_sim::world::player_fields::EePlayerHead;
-use ee_sim::world::unit::{Unit, UnitPhysicalModel};
+use ee_sim::world::unit::Unit;
 use ee_sim::world::{EeWorldLayout, UnitView, WorldRead};
 
 use crate::gfx::effects::EeGfxColor;
@@ -59,9 +59,6 @@ pub(crate) fn register_layout() {
         let mut l = EeWorldLayout {
             size: std::mem::size_of::<EeWorldLayout>() as u64,
             unit_class_fields: offset_of!(FClass, fields) as u64,
-            complex_location: (offset_of!(Unit, physical_model) + offset_of!(UnitPhysicalModel, location)) as u64,
-            complex_scale: (offset_of!(Unit, physical_model) + offset_of!(UnitPhysicalModel, scale)) as u64,
-            complex_frame: (offset_of!(Unit, physical_model) + offset_of!(UnitPhysicalModel, frame)) as u64,
             action_type: offset_of!(FCommand, kind) as u64,
             ..EeWorldLayout::default()
         };
