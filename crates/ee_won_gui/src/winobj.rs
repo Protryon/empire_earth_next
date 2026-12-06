@@ -895,16 +895,13 @@ pub fn ee_won_win_free(win: *mut EeWonWindow) {
 /// Safe internal window font lookup.
 pub(crate) fn win_get_font(
     win: *const EeWonWindow,
-    map: *mut crate::fontmap::EeWonFontMap,
+    map: &crate::fontmap::FontMapRef,
     desc: isize,
     face: &[u8],
     style: i32,
     size: i32,
 ) -> isize {
-    handles::lookup::<EeWonWindow>(win as usize).map_or(0, |w| {
-        // SAFETY: `face` is a valid slice
-        unsafe { w.get_font(map, desc, face.as_ptr(), face.len(), style, size) }
-    })
+    handles::lookup::<EeWonWindow>(win as usize).map_or(0, |w| w.get_font(map, desc, face, style, size))
 }
 
 /// One of Window's methods (`EeWonWinCall`) on the window `win` (0 when it is gone).
@@ -915,33 +912,26 @@ pub fn ee_won_win_call(win: crate::handles::Handle<EeWonWindow>, call: EeWonWinC
 impl EeWonWindow {
     /// `Window::GetFont`: the map's font, else the platform's (held by the map; a NULL one is asked again next
     /// time).
-    ///
-    /// # Safety
-    /// `map` is the window's live font map; `desc` its `FontDescriptor*`, `face` its face's `n` bytes.
-    pub(crate) unsafe fn get_font(
+    pub(crate) fn get_font(
         &self,
-        map: *mut crate::fontmap::EeWonFontMap,
+        map: &crate::fontmap::FontMapRef,
         desc: isize,
-        face: *const u8,
-        n: usize,
+        face: &[u8],
         style: i32,
         size: i32,
     ) -> isize {
-        use crate::fontmap::{ee_won_fontmap_lookup, ee_won_fontmap_store};
-        // SAFETY: the caller's map and face
-        let found = unsafe { ee_won_fontmap_lookup(map, face, n, style, size) } as isize;
+        let found = map.lookup(face, style, size) as isize;
         if found != 0 {
             return found;
         }
         // (the face, its length and the style and size packed: the game's answer reads them, R6 WON round 52)
         let packed = ((size as u32 as u64) << 32 | style as u32 as u64) as isize;
-        self.op(Op::WinPlatformFont, desc, face as isize, n as isize, packed);
+        self.op(Op::WinPlatformFont, desc, face.as_ptr() as isize, face.len() as isize, packed);
         let font = self.op(Op::WinHostFont, 0, 0, 0, 0);
         if font != 0 {
             self.op(Op::WinFontHold, font, 0, 0, 0);
         }
-        // SAFETY: as above
-        unsafe { ee_won_fontmap_store(map, face, n, style, size, font as usize) };
+        map.store(face, style, size, font as usize);
         self.op(Op::WinHostFontClear, 0, 0, 0, 0);
         font
     }

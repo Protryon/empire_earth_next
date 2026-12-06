@@ -402,7 +402,7 @@ fn set_host_font(cell: &'static std::thread::LocalKey<std::cell::Cell<isize>>, f
 pub(crate) fn window_font(window: isize, face: &[u8], style: i32, size: i32) -> Option<isize> {
     let p = parts(window)?;
     // SAFETY: the game's live window: its font map member
-    let map = unsafe { *((window as usize + crate::records::EE_WON_WINDOW_FONT_MAP_AT) as *const *mut _) };
+    let map = &unsafe { &*(window as *const MadeWindow) }.fonts;
     Some(crate::winobj::win_get_font(p.win.raw() as *const EeWonWindow, map, 0, face, style, size))
 }
 
@@ -432,12 +432,11 @@ struct MadeWindow {
     context: isize,
     manager: isize,
     root: isize,
-    fonts: *mut crate::fontmap::EeWonFontMap,
+    fonts: crate::fontmap::FontMapRef,
 }
 const _: () = assert!(
     std::mem::offset_of!(MadeWindow, context) == crate::records::EE_WON_WINDOW_CONTEXT_AT
         && std::mem::offset_of!(MadeWindow, manager) == crate::records::EE_WON_WINDOW_MANAGER_AT
-        && std::mem::offset_of!(MadeWindow, fonts) == crate::records::EE_WON_WINDOW_FONT_MAP_AT
 );
 
 /// `new Window` (`CreateNativeWindow`, 0x32a0e0): a closed window on the default manager with a new root container
@@ -452,7 +451,7 @@ pub(crate) fn new_window() -> isize {
         context: 0,
         manager: 0,
         root: 0,
-        fonts: crate::fontmap::ee_won_fontmap_new(),
+        fonts: crate::fontmap::FontMapRef::new(),
     }));
     // SAFETY: the new window, owned here until its last reference
     let m = unsafe { &mut *w };
@@ -489,7 +488,7 @@ pub(crate) unsafe fn free_window(p: *mut c_void) {
     }
     m.plat = std::ptr::null_mut();
     ee_won_win_bind(p, m.win, std::ptr::null_mut(), m.root as *mut c_void, root_obj_made(m.root));
-    crate::fontmap::ee_won_fontmap_free_releasing(m.fonts, None);
+    m.fonts.release_all(None);
     for o in [m.root, m.context] {
         if o != 0 {
             rf(o, false);
