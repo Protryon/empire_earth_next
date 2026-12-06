@@ -221,10 +221,16 @@ impl SeeHost for Host {
             return r;
         }
         if op == crate::screens::editor_events::EE_SCREENS_SEE_OP_TERRAIN_CHANGE {
-            use crate::screens::editor_terrain_ffi::{ee_screens_setn_call, EeScreensSeTerrain};
-            let tab = crate::screens::editor_groups_ffi::ee_screens_segr_tab(p[0] as *const _);
-            // the list box as the control the tab's change reads (UIControl and UIEntity share the address)
-            ee_screens_setn_call(tab as *const EeScreensSeTerrain, i[0] as u32, p[1] as *mut c_void, 0.0, 0.0);
+            if let Some(tab) = crate::screens::editor_groups_ffi::terrain_tab(p[0]) {
+                // the list box as the control the tab's change reads (UIControl and UIEntity share the address)
+                crate::screens::editor_terrain_ffi::ee_screens_setn_call(
+                    &tab,
+                    i[0] as u32,
+                    p[1] as *mut c_void,
+                    0.0,
+                    0.0,
+                );
+            }
             return 0;
         }
         use crate::screens::editor_tabsx as tabsx;

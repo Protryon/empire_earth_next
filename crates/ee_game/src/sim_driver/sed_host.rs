@@ -400,7 +400,8 @@ mod screens_sys {
     }
     pub fn ee_screens_setn_get(tab: usize, what: u32, k: u32) -> i32 {
         let _ = (tab, what, k);
-        fwd!(crate::screens::editor_terrain_ffi::ee_screens_setn_get(tab as *const _, what, k))
+        fwd!(crate::screens::editor_groups_ffi::terrain_tab(tab)
+            .map_or(0, |t| crate::screens::editor_terrain_ffi::ee_screens_setn_get(&t, what, k)))
     }
     pub fn ee_screens_sew_area_corner(action: usize, x: i32, y: i32) {
         let _ = (action, x, y);
