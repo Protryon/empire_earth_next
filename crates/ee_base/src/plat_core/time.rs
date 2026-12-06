@@ -643,7 +643,7 @@ pub extern "C" fn PlatTimeMilliseconds() -> u32 {
     }
 }
 
-pub fn PlatTimeMilliseconds64() -> u64 {
+pub extern "C" fn PlatTimeMilliseconds64() -> u64 {
     match sim_clock::scale() {
         Some(scale) => scale.milliseconds64(imp::counter_ticks()),
         None => imp::milliseconds64(),
