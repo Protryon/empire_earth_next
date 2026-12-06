@@ -48,7 +48,7 @@ unsafe fn area_op(area: u64, op: i32, a: u64, io: &mut TownIo) -> Option<i64> {
     let input = || -> Vec<(i64, i64)> {
         (0..io.input_len)
             // SAFETY: the operation's `input_len` points
-            .map(|i| unsafe { (*io.input.add(2 * i), *io.input.add(2 * i + 1)) })
+            .map(|i| (*io.input.add(2 * i), *io.input.add(2 * i + 1)))
             .collect()
     };
     let rec = cm_io::area(area);
@@ -175,8 +175,7 @@ pub unsafe fn ee_cp_town_merge(
     other: u64,
     o: *const EeTownFields,
 ) {
-    // SAFETY: the caller's contract (the other's record copied first)
-    let o = unsafe { *o };
+    let o = *o;
     with_town(town, area, f, |t| t.merge(other, &o))
 }
 
@@ -212,14 +211,11 @@ pub unsafe fn ee_cp_area_random_point(area: *mut c_void) -> EeHerdPoint {
     use crate::astar::cm::EeAStarCmTable;
     use crate::astar::objects::{area_kind_of, town_fields_ptr, AreaKind};
     let h = area as u64;
-    // SAFETY: a live area of the kind registered in `AreaTable`
-    let p = unsafe {
-        match area_kind_of(h) {
-            Some(AreaKind::Town) => return town_random_point(area, area, town_fields_ptr(h)),
-            Some(AreaKind::Herd) => return super::herd_game::herd_random_point(h),
-            Some(AreaKind::Cm(EeAStarCmTable::RectangleAreas)) => crate::astar::cm_world::ee_astar_rect_random_point(h),
-            _ => crate::astar::cm_world::ee_astar_area_random_point(h),
-        }
+    let p = match area_kind_of(h) {
+        Some(AreaKind::Town) => return town_random_point(area, area, town_fields_ptr(h)),
+        Some(AreaKind::Herd) => return super::herd_game::herd_random_point(h),
+        Some(AreaKind::Cm(EeAStarCmTable::RectangleAreas)) => crate::astar::cm_world::ee_astar_rect_random_point(h),
+        _ => crate::astar::cm_world::ee_astar_area_random_point(h),
     };
     EeHerdPoint { mX: p.x as _, mY: p.y as _ }
 }
@@ -263,8 +259,7 @@ pub unsafe fn delete_town(h: u64) {
     let o = std::ptr::with_exposed_provenance_mut(h as usize);
     let f = crate::astar::objects::town_fields_ptr(h);
     reset(o, o, f);
-    // SAFETY: the caller's contract; the town is owned by `AreaTable`
-    unsafe { crate::astar::objects::delete_town_storage(h) };
+    crate::astar::objects::delete_town_storage(h);
 }
 
 /// Town `h`'s record (`mPatrolGroup` etc.).

@@ -118,12 +118,9 @@ macro_rules! load_fields {
     ($f:expr, $r:expr, $p:expr; $($n:ident),* $(,)?) => {
         $(
             if $r == OK {
-                // SAFETY: the caller's live record; no reference is kept across the host call
-                let field = unsafe { &raw mut (*$p).$n };
-                // SAFETY: as above
-                let (res, v) = Prim::load($f, unsafe { field.read() });
-                // SAFETY: as above
-                unsafe { field.write(v) };
+                let field = &raw mut (*$p).$n;
+                let (res, v) = Prim::load($f, field.read());
+                field.write(v);
                 $r = res;
             }
         )*
@@ -135,8 +132,7 @@ macro_rules! save_fields {
     ($f:expr, $r:expr, $p:expr; $($n:ident),* $(,)?) => {
         $(
             if $r == OK {
-                // SAFETY: the caller's live record, read by copy
-                $r = Prim::save($f, unsafe { (*$p).$n });
+                $r = Prim::save($f, (*$p).$n);
             }
         )*
     };
@@ -270,8 +266,7 @@ pub unsafe fn load(
     r: i32,
     out: &mut EeCpLoaded,
 ) -> i32 {
-    // SAFETY: the caller's contract
-    let f = &mut unsafe { SaveFile::new(ctx, host) };
+    let f = &mut SaveFile::new(ctx, host);
     let mut r = r;
     *out = EeCpLoaded::default();
     // only the original's last two blocks load (from 0.229: the Learning Campaign's scenarios are 0.231 files)
@@ -321,8 +316,7 @@ pub unsafe fn load(
     if r == OK {
         (r, count) = f.read_ulong(count);
         if r == OK {
-            // SAFETY: the caller's record with its lists (the file's reads do not reach them)
-            let history = &mut unsafe { &mut *p }.lists_mut().history;
+            let history = &mut (*p).lists_mut().history;
             history.resize(count as usize, (0, 0));
             for entry in history.iter_mut() {
                 let (rf, first) = f.read_ulong(entry.0 as u32);
@@ -391,8 +385,7 @@ pub unsafe fn save(
     game_time: u32,
     r: i32,
 ) -> i32 {
-    // SAFETY: the caller's contract
-    let f = &mut unsafe { SaveFile::new(ctx, host) };
+    let f = &mut SaveFile::new(ctx, host);
     let mut r = r;
     if r == OK {
         r = op(f, EE_CP_SAVE_PLACEMENT_SAVE, 0).0;
@@ -403,13 +396,11 @@ pub unsafe fn save(
     }
     seg_b!(save_fields, f, r, p);
     if r == OK {
-        // SAFETY: the caller's live record, read by copy
-        r = f.write_ulong((unsafe { (*p).mNextAttackTime } as u32).wrapping_sub(game_time));
+        r = f.write_ulong(((*p).mNextAttackTime as u32).wrapping_sub(game_time));
     }
     seg_c!(save_fields, f, r, p);
     if r == OK {
-        // SAFETY: as above
-        let count = unsafe { &*p }.lists().centers.len() as u32;
+        let count = (*p).lists().centers.len() as u32;
         r = f.write_ulong(count);
         // a resource center's write error is reported (it used to be discarded)
         let mut i = 0;
@@ -420,13 +411,11 @@ pub unsafe fn save(
     }
     seg_d!(save_fields, f, r, p);
     if r == OK {
-        // SAFETY: as above
-        r = f.write_ulong((unsafe { (*p).mNextExpansionTime } as u32).wrapping_sub(game_time));
+        r = f.write_ulong(((*p).mNextExpansionTime as u32).wrapping_sub(game_time));
     }
     seg_e!(save_fields, f, r, p);
     if r == OK {
-        // SAFETY: as above (copied before the writes)
-        let history = unsafe { &*p }.lists().history.clone();
+        let history = (*p).lists().history.clone();
         r = f.write_ulong(history.len() as u32);
         for (first, second) in history {
             if r == OK {

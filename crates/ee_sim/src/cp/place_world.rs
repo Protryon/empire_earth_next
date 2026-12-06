@@ -65,8 +65,9 @@ mod game {
     }
 
     fn map_tile(x: i64, y: i64) -> Option<u64> {
-        let t = unsafe { WorldRead::begin() };
-        WorldView::global(&t).and_then(|w| w.map()).and_then(|m| m.tile(x, y)).map(|t| t.handle())
+        crate::cp::cp_world_read(|t| {
+            WorldView::global(t).and_then(|w| w.map()).and_then(|m| m.tile(x, y)).map(|t| t.handle())
+        })
     }
 
     /// The area effect `e`'s record (at its head's offset).
@@ -93,7 +94,7 @@ mod game {
         io: &mut EeCpPlaceIo,
     ) -> Option<i64> {
         // SAFETY: the caller's contract
-        let player = unsafe { (*ctx).player };
+        let player = (*ctx).player;
         let (v0, v1) = (io.v[0], io.v[1]);
         Some(match op {
             // the player's mTechnologies->mCurrentEpoch
@@ -224,6 +225,7 @@ mod game {
             pg::EE_CP_PLACE_SHORE_NEXT_TO => {
                 extern "C" fn add(list: *mut std::ffi::c_void, x: i32, y: i32) {
                     // SAFETY: the vector below
+                    // SAFETY: the Vec below
                     unsafe { (*list.cast::<Vec<(i64, i64)>>()).push((x as i64, y as i64)) }
                 }
                 let mut tiles = input_pairs(io);
@@ -302,8 +304,7 @@ mod game {
                         q.v[0] = i;
                         cpp(ctx, EE_CP_CENTER_EFFECT_AT, a, 0, &mut q)
                     })
-                    // SAFETY: the unit's live effects
-                    .find(|&e| unsafe { (*effect_fields(e as u64)).mKind } as i64 == AREA_EFFECT_MORALE_FROM_BUILDINGS)
+                    .find(|&e| (*effect_fields(e as u64)).mKind as i64 == AREA_EFFECT_MORALE_FROM_BUILDINGS)
                     .unwrap_or(0)
             }
             // the id of the path area at tile (v0, v1), 0 for none (GetPathAreaAt's CNTQ record as the C++ asked it)
@@ -313,12 +314,13 @@ mod game {
                 if area == 0 {
                     0
                 } else {
-                    // SAFETY: a live path area object of the manager
-                    i64::from(unsafe {
-                        (*std::ptr::with_exposed_provenance::<crate::astar::objects::EeAStarPathAreaObj>(area as usize))
-                            .rec
-                            .id
-                    })
+                    i64::from(
+                        (*std::ptr::with_exposed_provenance::<crate::astar::objects::EeAStarPathAreaObj>(
+                            area as usize,
+                        ))
+                        .rec
+                        .id,
+                    )
                 }
             }
             pg::EE_CP_CENTER_DISTANCE_TO_UNIT => {
@@ -343,8 +345,7 @@ mod game {
                 cpp(ctx, EE_CP_CENTER_EFFECT_DIRTY, 0, e, &mut pg::place_io());
                 cpp(ctx, EE_CP_CENTER_EFFECT_RECOUNT, 0, e, &mut pg::place_io());
                 io.v[0] = cpp(ctx, EE_CP_CENTER_EFFECT_LEVEL, 0, e, &mut pg::place_io());
-                // SAFETY: the live effect's template (the C++ dereferenced it)
-                io.v[1] = unsafe {
+                io.v[1] = {
                     let t = (*effect_fields(e)).mTemplate as usize;
                     let tf = t + std::mem::offset_of!(crate::world::heads::AreaEffectTemplateHead, fields);
                     (*std::ptr::with_exposed_provenance::<crate::tech::area_effect::EeAreaEffectTemplateFields>(tf))
@@ -379,18 +380,18 @@ mod game {
         let mut units: Vec<u64> = input_pairs(io).into_iter().map(|p| p.0 as u64).collect();
         let keep = |u: u64| {
             let Some(id) = crate::cp::unit_id_of(u) else { return false };
-            // SAFETY: simulation thread read
-            let t = unsafe { WorldRead::begin() };
-            UnitView::of_id(&t, id).is_some_and(|v| {
-                let (x, y) = v.tile_xy();
-                v.player().map_or(0, |p| p.handle()) == player
-                    && v.class().is_some_and(|c| c.unit_type() == 0x25)
-                    && (live || !v.is_built())
-                    && v.hit_points() > 0
-                    && x >= i64::from(left)
-                    && x <= i64::from(right)
-                    && y >= i64::from(top)
-                    && y <= i64::from(bottom)
+            crate::cp::cp_world_read(|t| {
+                UnitView::of_id(t, id).is_some_and(|v| {
+                    let (x, y) = v.tile_xy();
+                    v.player().map_or(0, |p| p.handle()) == player
+                        && v.class().is_some_and(|c| c.unit_type() == 0x25)
+                        && (live || !v.is_built())
+                        && v.hit_points() > 0
+                        && x >= i64::from(left)
+                        && x <= i64::from(right)
+                        && y >= i64::from(top)
+                        && y <= i64::from(bottom)
+                })
             })
         };
         crate::units::uu_ffi::collect_units((left, top, right, bottom), keep, &mut units);

@@ -702,8 +702,11 @@ pub unsafe fn out_of_synch_dump() -> Vec<u8> {
                 for (k, (&(_, active, len), id)) in rcs.iter().zip(ids).enumerate() {
                     line.push_str(&format!("{}{id}:{}:{}", if k > 0 { "," } else { "" }, active as i32, len));
                 }
-                // SAFETY: the live computer player's record
-                let started = unsafe { (*crate::cp::fields::fields_of(cp as u64)).mIsStarted };
+                let started = crate::ai::ai_world(|w| {
+                    w.player_id_of_addr(cp as usize)
+                        .and_then(|pid| w.computer_player(pid))
+                        .is_some_and(|c| c.fields.mIsStarted)
+                });
                 line.push_str(&format!(" started={}", started as i64));
             }
             line.push('\n');

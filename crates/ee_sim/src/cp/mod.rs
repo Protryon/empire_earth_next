@@ -74,6 +74,14 @@ pub(crate) fn cp_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
     crate::world::game_hooks::with_world(f)
 }
 
+/// Simulation-thread [`crate::world::WorldRead`] helper for `cp`.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn cp_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
+    // SAFETY: simulation thread world read
+    let t = unsafe { crate::world::WorldRead::begin() };
+    f(&t)
+}
+
 /// Single exclusive-write boundary into the simulation's owned [`crate::World`] for `cp`.
 #[cfg_attr(test, allow(dead_code))]
 #[track_caller]

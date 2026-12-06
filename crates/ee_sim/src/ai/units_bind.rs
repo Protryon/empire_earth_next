@@ -12,15 +12,10 @@
 #![allow(clippy::missing_safety_doc)] // each function's contract is its doc's "Safety:"
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::ffi::{c_int, c_void, CStr, CString};
 
 use crate::ai::lua_api::*;
-use crate::ai::lua_host;
-use crate::ai::units_lua::{
-    ee_ai_units_layer_arg, ee_ai_units_opt_bool, ee_ai_units_opt_int, ee_ai_units_push_sorted, ee_ai_units_read_filter,
-    ee_ai_units_read_ids, ee_ai_units_set_bool, ee_ai_units_set_int, ee_ai_units_set_str, EeAiUnitsFilter,
-    EeAiUnitsSortEntry, MAX_IDS,
-};
+use crate::ai::units_lua::{self, EeAiUnitsFilter, EeAiUnitsSortEntry, MAX_IDS};
 use crate::ai::units_state::*;
 use crate::world::{ClassView, PlayerView, StatsView, TileView, UnitView, WorldRead, WorldView};
 use ee_base::math::um;
@@ -188,6 +183,16 @@ fn host_out(op: i32, me: *mut c_void, a: i64, out: *mut c_void) -> i64 {
     unsafe { ee_ai_units_host(op, me, a, 0, 0, out) }
 }
 
+fn host_out_ab(request: i32, me: *mut c_void, a: i64, b: i64, out: *mut c_void) -> i64 {
+    // SAFETY: as above; `out` is the request's record
+    unsafe { ee_ai_units_host(request, me, a, b, 0, out) }
+}
+
+fn host_out_abc(request: i32, me: *mut c_void, args: [i64; 3], out: *mut c_void) -> i64 {
+    // SAFETY: as above; `out` is the request's record
+    unsafe { ee_ai_units_host(request, me, args[0], args[1], args[2], out) }
+}
+
 fn now() -> i32 {
     host(EE_AI_UNITS_HOST_NOW, std::ptr::null_mut(), 0, 0, 0) as i32
 }
@@ -201,8 +206,8 @@ fn continent(x: i32, y: i32, sea: bool) -> u16 {
     host(EE_AI_UNITS_HOST_CONTINENT, std::ptr::null_mut(), x as i64, y as i64, sea as i64) as u16
 }
 
-unsafe extern "C" fn class_by_name(name: *const c_char) -> i32 {
-    host(EE_AI_UNITS_HOST_CLASS_BY_NAME, std::ptr::null_mut(), name as i64, 0, 0) as i32
+fn class_by_name(name: &CStr) -> i32 {
+    host(EE_AI_UNITS_HOST_CLASS_BY_NAME, std::ptr::null_mut(), name.as_ptr() as i64, 0, 0) as i32
 }
 
 fn unit_handle(id: i32) -> u64 {
@@ -223,6 +228,33 @@ fn trace(me: *mut c_void, event: &CStr, text: &str) {
 /// The player's state (`EECPUnitsGet`).
 fn state_of(me: *mut c_void) -> *mut UnitsState {
     std::ptr::with_exposed_provenance_mut(host(EE_AI_UNITS_HOST_STATE, me, 0, 0, 0) as usize)
+}
+
+/// Borrowed handle to a player's live `UnitsState` inside a Lua binding.
+/// Zero-cost, `Copy`, and has no `Drop` impl so it is safe across Lua `longjmp`.
+#[derive(Clone, Copy)]
+struct StateRef(*mut UnitsState);
+
+impl StateRef {
+    fn of(me: *mut c_void) -> Self {
+        Self(state_of(me))
+    }
+
+    fn get(&self) -> &UnitsState {
+        // SAFETY: live per-player UnitsState; short-lived borrow not held across Lua calls
+        unsafe { &*self.0 }
+    }
+
+    #[allow(clippy::mut_from_ref)]
+    fn get_mut(&self) -> &mut UnitsState {
+        // SAFETY: live per-player UnitsState; short-lived borrow not held across Lua calls
+        unsafe { &mut *self.0 }
+    }
+}
+
+fn read_token() -> WorldRead {
+    // SAFETY: simulation thread world read
+    unsafe { WorldRead::begin() }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -481,7 +513,7 @@ fn centi(v: f32) -> i32 {
 }
 
 /// `EECPUnitsName`: a class's data id, kept in the state (the pointer lives while the state does)
-fn name_of(s: &mut UnitsState, unit_type: i32) -> *const c_char {
+fn name_of(s: &mut UnitsState, unit_type: i32) -> &CStr {
     s.names
         .entry(unit_type)
         .or_insert_with(|| {
@@ -491,7 +523,7 @@ fn name_of(s: &mut UnitsState, unit_type: i32) -> *const c_char {
             buf.truncate(n.clamp(0, 1023) as usize);
             CString::new(buf).unwrap_or_default()
         })
-        .as_ptr()
+        .as_c_str()
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -670,8 +702,7 @@ unsafe fn st<'a>(s: *mut c_void) -> &'a mut UnitsState {
 /// # Safety
 /// The pointer arguments are live (the caller's contract).
 pub unsafe fn holds_id(s: *mut c_void, id: i32) -> bool {
-    // SAFETY: live state
-    unsafe { st(s) }.held.contains(&id)
+    st(s).held.contains(&id)
 }
 
 /// The held ids into `out` (room for `cap`) -> their count.
@@ -691,8 +722,7 @@ pub unsafe fn ee_ai_units_held(s: *mut c_void, out: *mut i32, cap: usize) -> usi
 /// # Safety
 /// The pointer arguments are live (the caller's contract).
 pub unsafe fn reflex_on(s: *mut c_void, name: &CStr) -> bool {
-    // SAFETY: live state
-    let s = unsafe { st(s) };
+    let s = st(s);
     match name.to_bytes() {
         b"held" => s.reflex_held,
         b"naval_flee" => s.reflex_naval_flee,
@@ -736,7 +766,7 @@ pub unsafe fn ee_ai_units_second(s: *mut c_void, me: *mut c_void, now: i32) {
         return;
     }
     s.memory_next = now + 1000;
-    let t = WorldRead::begin();
+    let t = read_token();
     if let Some(g) = Game::new(&t, me) {
         remember(&g, s);
         danger_build(&g, s);
@@ -748,7 +778,7 @@ pub unsafe fn ee_ai_units_second(s: *mut c_void, me: *mut c_void, now: i32) {
 /// # Safety
 /// `s` is a live state, `me` its live player, `unit` a live unit.
 pub unsafe fn ee_ai_units_on_damage(s: *mut c_void, me: *mut c_void, attacker_player: i32, amount: i32, unit: u64) {
-    let t = WorldRead::begin();
+    let t = read_token();
     let Some(g) = Game::new(&t, me) else { return };
     let Some(u) = g.unit(unit) else { return };
     let mut lost = amount; // an animal's or an ally's hit is no trade (the event still comes)
@@ -788,7 +818,7 @@ pub unsafe fn ee_ai_units_on_damage(s: *mut c_void, me: *mut c_void, attacker_pl
 /// # Safety
 /// As [`ee_ai_units_on_damage`].
 pub unsafe fn ee_ai_units_on_dealt(s: *mut c_void, me: *mut c_void, amount: i32, victim: u64) {
-    let t = WorldRead::begin();
+    let t = read_token();
     let Some(g) = Game::new(&t, me) else { return };
     let Some(v) = g.unit(victim) else { return };
     let Some(p) = v.player() else { return };
@@ -806,7 +836,7 @@ pub unsafe fn ee_ai_units_on_dealt(s: *mut c_void, me: *mut c_void, amount: i32,
 /// `s` is a live state, `unit` a live complex unit.
 pub unsafe fn ee_ai_units_on_unit(s: *mut c_void, kind: i32, unit: u64) {
     let Some(uid) = crate::ai::unit_id_of(unit) else { return };
-    let t = WorldRead::begin();
+    let t = read_token();
     let Some(u) = UnitView::of_id(&t, uid) else { return };
     let s = st(s);
     let id = u.id() as i32;
@@ -847,7 +877,7 @@ pub unsafe fn ee_ai_units_on_player(s: *mut c_void, kind: i32, player: i32, x: i
 /// # Safety
 /// As [`ee_ai_units_on_damage`].
 pub unsafe fn ee_ai_units_on_taken(s: *mut c_void, me: *mut c_void, unit: u64) {
-    let t = WorldRead::begin();
+    let t = read_token();
     let Some(g) = Game::new(&t, me) else { return };
     let Some(u) = g.unit(unit) else { return };
     let id = u.id() as i32;
@@ -878,8 +908,7 @@ pub unsafe fn ee_ai_units_on_taken(s: *mut c_void, me: *mut c_void, unit: u64) {
 /// # Safety
 /// The pointer arguments are live (the caller's contract).
 pub unsafe fn on_swap(s: *mut c_void, old: i32, new: i32, new_mine: bool, new_type: i32, now: i32) {
-    // SAFETY: live state
-    unsafe { st(s) }.on_swap(old, new, new_mine, new_type, now);
+    st(s).on_swap(old, new, new_mine, new_type, now);
 }
 
 /// The swaps' end: forwarding entries past their life go.
@@ -887,8 +916,7 @@ pub unsafe fn on_swap(s: *mut c_void, old: i32, new: i32, new_mine: bool, new_ty
 /// # Safety
 /// The pointer arguments are live (the caller's contract).
 pub unsafe fn forward_expire(s: *mut c_void, now: i32) {
-    // SAFETY: live state
-    unsafe { st(s) }.forward_expire(now);
+    st(s).forward_expire(now);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -902,78 +930,54 @@ const COST_RECORD: i64 = 300;
 const COST_FIELD: i64 = 15;
 const COST_TILE: i64 = 50;
 
-unsafe fn me_of(l: *mut lua_State) -> *mut c_void {
-    lua_touserdata(l, lua_upvalueindex(1))
+fn me_of(l: LuaCtx<'_>) -> *mut c_void {
+    l.upvalue_userdata(1)
 }
 
 /// `EECPUnitsCharge`: the state's used flag, then the charge (it may raise)
-unsafe fn charge(l: *mut lua_State, s: *mut UnitsState, amount: i64) {
-    (*s).used = true;
-    lua_host::charge(l, amount);
+fn charge(l: LuaCtx<'_>, s: StateRef, amount: i64) {
+    s.get_mut().used = true;
+    l.charge(amount);
 }
 
-unsafe fn set_int(l: *mut lua_State, key: &CStr, v: i32) {
-    ee_ai_units_set_int(l.cast(), key.as_ptr(), v);
+fn set_int(l: LuaCtx<'_>, key: &CStr, v: i32) {
+    units_lua::set_int(l, key, v);
 }
-unsafe fn set_str(l: *mut lua_State, key: &CStr, v: *const c_char) {
-    ee_ai_units_set_str(l.cast(), key.as_ptr(), v);
+fn set_str(l: LuaCtx<'_>, key: &CStr, v: &CStr) {
+    units_lua::set_str(l, key, v);
 }
-unsafe fn set_bool(l: *mut lua_State, key: &CStr, v: bool) {
-    ee_ai_units_set_bool(l.cast(), key.as_ptr(), v);
+fn set_bool(l: LuaCtx<'_>, key: &CStr, v: bool) {
+    units_lua::set_bool(l, key, v);
 }
-unsafe fn opt_bool(l: *mut lua_State, table: c_int, key: &CStr, default: bool) -> bool {
-    ee_ai_units_opt_bool(l.cast(), table, key.as_ptr(), default)
+fn opt_bool(l: LuaCtx<'_>, table: i32, key: &CStr, default: bool) -> bool {
+    units_lua::opt_bool(l, table, key, default)
 }
-unsafe fn opt_int(l: *mut lua_State, table: c_int, key: &CStr, out: &mut i32) -> bool {
-    ee_ai_units_opt_int(l.cast(), table, key.as_ptr(), out)
+fn opt_int(l: LuaCtx<'_>, table: i32, key: &CStr, out: &mut i32) -> bool {
+    units_lua::opt_int(l, table, key, out)
 }
-unsafe fn is_int(l: *mut lua_State, i: c_int) -> bool {
-    lua_isinteger(l, i) != 0
+fn is_int(l: LuaCtx<'_>, i: i32) -> bool {
+    l.is_integer(i)
 }
-unsafe fn int_at(l: *mut lua_State, i: c_int) -> i32 {
-    lua_tointeger(l, i) as i32
+fn int_at(l: LuaCtx<'_>, i: i32) -> i32 {
+    l.to_integer(i) as i32
 }
-unsafe fn read_ids(l: *mut lua_State, index: c_int, out: &mut Vec<i32>) {
+fn read_ids(l: LuaCtx<'_>, index: i32, out: &mut Vec<i32>) {
     out.resize(MAX_IDS, 0);
-    let mut n = 0usize;
-    ee_ai_units_read_ids(l.cast(), index, out.as_mut_ptr(), &mut n);
+    let (n, _) = units_lua::read_ids(l, index, out);
     out.truncate(n);
 }
-unsafe fn push_sorted(l: *mut lua_State, s: *mut UnitsState, limit: i32) {
-    let v = &mut (*s).sorted;
-    ee_ai_units_push_sorted(l.cast(), v.as_mut_ptr(), v.len(), limit);
+fn push_sorted(l: LuaCtx<'_>, s: StateRef, limit: i32) {
+    units_lua::push_sorted(l, &mut s.get_mut().sorted, limit);
 }
 
-fn new_filter() -> EeAiUnitsFilter {
-    EeAiUnitsFilter {
-        kind_type: -1,
-        types: [0; 16],
-        type_count: 0,
-        category: std::ptr::null(),
-        has_near: false,
-        x: 0,
-        y: 0,
-        r: 0,
-        idle: -1,
-        built: -1,
-        armed: -1,
-        held: std::ptr::null(),
-        action: std::ptr::null(),
-        player: -1,
-        enemy: -1,
-        kind: -1,
-        limit: -1,
-    }
-}
-
-unsafe fn read_filter(l: *mut lua_State, table: c_int) -> EeAiUnitsFilter {
-    let mut f = new_filter();
-    ee_ai_units_read_filter(l.cast(), table, &mut f, class_by_name);
+fn read_filter<'a>(l: LuaCtx<'a>, table: i32) -> EeAiUnitsFilter<'a> {
+    let mut f = EeAiUnitsFilter::default();
+    units_lua::read_filter(l, table, &mut f, class_by_name);
     f
 }
 
 /// `EECPUnitsTypeMatch`
-fn type_match(f: &EeAiUnitsFilter, t: i32) -> bool {
+fn type_match(f: &EeAiUnitsFilter<'_>, t: i32) -> bool {
     if f.kind_type == -1 {
         return true;
     }
@@ -983,20 +987,18 @@ fn type_match(f: &EeAiUnitsFilter, t: i32) -> bool {
     f.types[..f.type_count.clamp(0, 16) as usize].contains(&t)
 }
 
-unsafe fn cstr_eq(a: *const c_char, b: &CStr) -> bool {
-    CStr::from_ptr(a) == b
-}
-
 /// `EECPUnitsPasses` -> the sort key (the squared distance with near, else 0)
-unsafe fn passes(u: &UnitView<'_>, f: &EeAiUnitsFilter) -> Option<i64> {
+fn passes(u: &UnitView<'_>, f: &EeAiUnitsFilter<'_>) -> Option<i64> {
     let t = u.class().map_or(-1, |c| c.unit_type() as i32);
     if !type_match(f, t) {
         return None;
     }
-    if !f.category.is_null() && !cstr_eq(f.category, unit_category(u)) {
-        return None;
+    if let Some(cat) = f.category {
+        if cat != unit_category(u) {
+            return None;
+        }
     }
-    if f.armed >= 0 && armed(u) as c_int != f.armed {
+    if f.armed >= 0 && i32::from(armed(u)) != f.armed {
         return None;
     }
     if f.has_near {
@@ -1016,38 +1018,38 @@ unsafe fn passes(u: &UnitView<'_>, f: &EeAiUnitsFilter) -> Option<i64> {
 macro_rules! game {
     ($l:expr, $t:ident, $g:ident, $s:ident) => {
         let me_ptr = me_of($l);
-        let $s = state_of(me_ptr);
-        let $t = WorldRead::begin();
+        let $s = StateRef::of(me_ptr);
+        let $t = read_token();
         let Some($g) = Game::new(&$t, me_ptr) else {
-            lua_pushnil($l);
+            $l.push_nil();
             return 1;
         };
     };
 }
 
 /// `ai.me()`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_me(l: *mut c_void) -> c_int {
-    let l = l.cast::<lua_State>();
-    let t = WorldRead::begin();
-    let id = PlayerView::of(&t, me_of(l) as u64).map_or(0, |p| p.id());
-    lua_pushinteger(l, id as lua_Integer);
+fn lua_me(l: LuaCtx<'_>) -> i32 {
+    let t = read_token();
+    let Some(g) = Game::new(&t, me_of(l)) else {
+        l.push_integer(0);
+        return 1;
+    };
+    l.push_integer(g.me.id() as i64);
     1
 }
 
 /// `ai.time()`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_time(l: *mut c_void) -> c_int {
-    let l = l.cast::<lua_State>();
-    lua_pushinteger(l, now() as lua_Integer);
+fn lua_time(l: LuaCtx<'_>) -> i32 {
+    l.push_integer(now() as i64);
     1
 }
 
 /// `ai.players()`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_players(l: *mut c_void) -> c_int {
-    let l = l.cast::<lua_State>();
+fn lua_players(l: LuaCtx<'_>) -> i32 {
     game!(l, t, g, s);
     charge(l, s, COST_CALL + 16 * COST_RECORD / 10);
-    lua_newtable(l);
-    let mut n: lua_Integer = 0;
+    l.new_table();
+    let mut n: i64 = 0;
     let teams = crate::app::teams_ffi::all();
     let np = g.world.num_players();
     for p in 1..np.min(64) {
@@ -1057,15 +1059,15 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_players(l: *mut c_void) -> c_int
         }
         let oid = other.id() as i32;
         let mine = other.handle() == g.me.handle();
-        lua_newtable(l);
+        l.new_table();
         set_int(l, c"id", oid);
         set_bool(l, c"me", mine);
         set_bool(l, c"ally", !mine && g.is_ally(&other));
         set_bool(l, c"enemy", !g.is_ally(&other));
         set_bool(l, c"hostile", !mine && other.enemy(g.me.id() as usize) != 0); // their stance towards me
                                                                                 // the teams the player is in (both sides allied): the other players of those teams
-        lua_newtable(l);
-        let mut na: lua_Integer = 0;
+        l.new_table();
+        let mut na: i64 = 0;
         for team in &teams {
             if !team.contains(&(oid as u32)) {
                 continue;
@@ -1073,27 +1075,26 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_players(l: *mut c_void) -> c_int
             for &q in team {
                 let q = u64::from(q);
                 if q != oid as u64 && q > 0 && q < np && g.world.player(q as usize).is_some() {
-                    lua_pushinteger(l, q as lua_Integer);
+                    l.push_integer(q as i64);
                     na += 1;
-                    lua_rawseti(l, -2, na);
+                    l.raw_seti(-2, na);
                 }
             }
         }
-        lua_setfield(l, -2, c"allies".as_ptr());
+        l.set_field(-2, c"allies");
         set_bool(l, c"alive", other.first_unit().is_some());
         set_bool(l, c"human", host(EE_AI_UNITS_HOST_IS_HUMAN, g.me_ptr, other.handle() as i64, 0, 0) != 0);
         n += 1;
-        lua_rawseti(l, -2, n);
+        l.raw_seti(-2, n);
     }
     1
 }
 
 /// `ai.map()`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_map(l: *mut c_void) -> c_int {
-    let l = l.cast::<lua_State>();
-    let s = state_of(me_of(l));
+fn lua_map(l: LuaCtx<'_>) -> i32 {
+    let s = StateRef::of(me_of(l));
     charge(l, s, COST_CALL);
-    lua_newtable(l);
+    l.new_table();
     let (w, h) = map_size();
     set_int(l, c"width", w);
     set_int(l, c"height", h);
@@ -1101,11 +1102,10 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_map(l: *mut c_void) -> c_int {
 }
 
 /// `ai.units(filter)`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_units(l: *mut c_void) -> c_int {
-    let l = l.cast::<lua_State>();
+fn lua_units(l: LuaCtx<'_>) -> i32 {
     game!(l, t, g, s);
     let f = read_filter(l, 1);
-    (*s).sorted.clear();
+    s.get_mut().sorted.clear();
     let mut tested: i64 = 0;
     for u in g.me.units() {
         tested += 1;
@@ -1120,25 +1120,28 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_units(l: *mut c_void) -> c_int {
         if f.built >= 0 && c.is_built() as c_int != f.built {
             continue;
         }
-        if !f.held.is_null() && cstr_eq(f.held, c"lua") != (*s).held.contains(&(u.id() as i32)) {
-            continue;
+        if let Some(held) = f.held {
+            if (held == c"lua") != s.get().held.contains(&(u.id() as i32)) {
+                continue;
+            }
         }
-        if !f.action.is_null() && !cstr_eq(f.action, action(&c)) {
-            continue;
+        if let Some(act) = f.action {
+            if act != action(&c) {
+                continue;
+            }
         }
-        (*s).sorted.push(EeAiUnitsSortEntry { key, id: u.id() as i32 });
+        s.get_mut().sorted.push(EeAiUnitsSortEntry { key, id: u.id() as i32 });
     }
-    charge(l, s, COST_CALL + tested * COST_SCAN + (*s).sorted.len() as i64 * COST_ID);
+    charge(l, s, COST_CALL + tested * COST_SCAN + s.get_mut().sorted.len() as i64 * COST_ID);
     push_sorted(l, s, f.limit);
     1
 }
 
 /// `ai.seen(filter)`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_seen(l: *mut c_void) -> c_int {
-    let l = l.cast::<lua_State>();
+fn lua_seen(l: LuaCtx<'_>) -> i32 {
     game!(l, t, g, s);
     let f = read_filter(l, 1);
-    (*s).sorted.clear();
+    s.get_mut().sorted.clear();
     let mut tested: i64 = 0;
     for p in 1..g.world.num_players().min(64) {
         let Some(other) = g.world.player(p as usize) else { continue };
@@ -1155,21 +1158,20 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_seen(l: *mut c_void) -> c_int {
                 continue;
             }
             let Some(key) = passes(&u, &f) else { continue };
-            (*s).sorted.push(EeAiUnitsSortEntry { key, id: u.id() as i32 });
+            s.get_mut().sorted.push(EeAiUnitsSortEntry { key, id: u.id() as i32 });
         }
     }
-    charge(l, s, COST_CALL + tested * COST_SCAN + (*s).sorted.len() as i64 * COST_ID);
+    charge(l, s, COST_CALL + tested * COST_SCAN + s.get_mut().sorted.len() as i64 * COST_ID);
     push_sorted(l, s, f.limit);
     1
 }
 
 /// `ai.resources(filter)`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_resources(l: *mut c_void) -> c_int {
-    let l = l.cast::<lua_State>();
+fn lua_resources(l: LuaCtx<'_>) -> i32 {
     game!(l, t, g, s);
     let f = read_filter(l, 1);
     let room = opt_bool(l, 1, c"has_room", false);
-    (*s).sorted.clear();
+    s.get_mut().sorted.clear();
     let mut tested: i64 = 0;
     if let Some(gaia) = g.world.player(0) {
         for u in gaia.units() {
@@ -1184,25 +1186,25 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_resources(l: *mut c_void) -> c_i
             if room && host(EE_AI_UNITS_HOST_HAS_ROOM, g.me_ptr, u.handle() as i64, 0, 0) == 0 {
                 continue;
             }
-            (*s).sorted.push(EeAiUnitsSortEntry { key, id: u.id() as i32 });
+            s.get_mut().sorted.push(EeAiUnitsSortEntry { key, id: u.id() as i32 });
         }
     }
-    charge(l, s, COST_CALL + tested * COST_SCAN + (*s).sorted.len() as i64 * COST_ID);
+    charge(l, s, COST_CALL + tested * COST_SCAN + s.get_mut().sorted.len() as i64 * COST_ID);
     push_sorted(l, s, f.limit);
     1
 }
 
 /// `EECPUnitsPushRecord`: one unit's record (the fields by what the player may know: AI_LUA_UNITS §2.3)
-unsafe fn push_record(l: *mut lua_State, g: &Game<'_>, s: *mut UnitsState, u: &UnitView<'_>) {
+fn push_record(l: LuaCtx<'_>, g: &Game<'_>, s: StateRef, u: &UnitView<'_>) {
     let owner = u.player().map_or(0, |p| p.handle());
     let own = owner == g.me.handle() || (owner == 0 && g.pending(u.id() as i32).is_some());
     let ally = !own && owner != 0 && owner != g.gaia() && u.player().is_some_and(|p| g.is_ally(&p));
     let c = u.complex_unit();
     let class = u.class();
-    lua_createtable(l, 0, 24);
+    l.create_table(0, 24);
     set_int(l, c"id", u.id() as i32);
-    set_str(l, c"type", name_of(&mut *s, class.map_or(0, |k| k.unit_type() as i32)));
-    set_str(l, c"category", unit_category(u).as_ptr());
+    set_str(l, c"type", name_of(s.get_mut(), class.map_or(0, |k| k.unit_type() as i32)));
+    set_str(l, c"category", unit_category(u));
     set_int(l, c"player", u.player().map_or(0, |p| p.id() as i32));
     let (x, y) = u.tile_xy();
     set_int(l, c"x", x as i32);
@@ -1214,7 +1216,7 @@ unsafe fn push_record(l: *mut lua_State, g: &Game<'_>, s: *mut UnitsState, u: &U
     }
     if g.is_resource(u) {
         let r = (u.resource_type() - RESOURCE_FOOD) as usize;
-        set_str(l, c"kind", RESOURCE_KINDS[r].as_ptr());
+        set_str(l, c"kind", RESOURCE_KINDS[r]);
         set_int(l, c"amount", u.resource_amount() as i32);
         // a resource's hit points stand at 1 until it is first gathered from
         set_bool(l, c"untapped", u.hit_points() > 0);
@@ -1243,17 +1245,17 @@ unsafe fn push_record(l: *mut lua_State, g: &Game<'_>, s: *mut UnitsState, u: &U
         if act != c"move" && act != c"attack" && act != c"idle" {
             act = c"busy";
         }
-        set_str(l, c"action", act.as_ptr());
+        set_str(l, c"action", act);
         return;
     }
-    set_str(l, c"action", act.as_ptr());
+    set_str(l, c"action", act);
     let mut f = EeAiUnitsFacts::default();
     host_out(EE_AI_UNITS_HOST_FACTS, g.me_ptr, c.handle() as i64, std::ptr::from_mut(&mut f).cast());
     if f.has_goal {
         set_int(l, c"tx", f.tx);
         set_int(l, c"ty", f.ty);
         if f.gathers >= 0 {
-            set_str(l, c"gathers", RESOURCE_KINDS[f.gathers as usize].as_ptr());
+            set_str(l, c"gathers", RESOURCE_KINDS[f.gathers as usize]);
         }
         if f.waiting {
             set_bool(l, c"waiting", true);
@@ -1289,18 +1291,18 @@ unsafe fn push_record(l: *mut lua_State, g: &Game<'_>, s: *mut UnitsState, u: &U
         }
         let n = c.build_queue_len();
         if n > 0 {
-            lua_createtable(l, n as c_int, 0);
+            l.create_table(n as c_int, 0);
             for k in 0..n {
-                lua_pushinteger(l, c.build_queue_technology(k).unwrap_or(0) as lua_Integer);
-                lua_rawseti(l, -2, k as lua_Integer + 1);
+                l.push_integer(c.build_queue_technology(k).unwrap_or(0) as i64);
+                l.raw_seti(-2, k as i64 + 1);
             }
-            lua_setfield(l, -2, c"queued".as_ptr());
+            l.set_field(-2, c"queued");
         }
     }
     set_int(l, c"stance", f.stance);
     if own {
-        let held = (*s).held.contains(&(u.id() as i32));
-        set_str(l, c"held", if held { c"lua".as_ptr() } else { c"engine".as_ptr() });
+        let held = s.get_mut().held.contains(&(u.id() as i32));
+        set_str(l, c"held", if held { c"lua" } else { c"engine" });
         let last = host(EE_AI_UNITS_HOST_LAST_ATTACKER, g.me_ptr, c.handle() as i64, 0, 0) as u64;
         if let Some(a) = g.unit(last) {
             if a.hit_points() > 0 && g.seen(&a) {
@@ -1311,77 +1313,74 @@ unsafe fn push_record(l: *mut lua_State, g: &Game<'_>, s: *mut UnitsState, u: &U
 }
 
 /// `ai.unit(id)`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_unit(l: *mut c_void) -> c_int {
-    let l = l.cast::<lua_State>();
+fn lua_unit(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
-    let s = state_of(me_ptr);
+    let s = StateRef::of(me_ptr);
     charge(l, s, COST_RECORD);
-    let t = WorldRead::begin();
+    let t = read_token();
     let Some(g) = Game::new(&t, me_ptr) else {
-        lua_pushnil(l);
+        l.push_nil();
         return 1;
     };
     if !is_int(l, 1) {
-        lua_pushnil(l);
+        l.push_nil();
         return 1;
     }
-    match g.known(&*s, int_at(l, 1)) {
-        None => lua_pushnil(l),
+    match g.known(s.get(), int_at(l, 1)) {
+        None => l.push_nil(),
         Some(u) => push_record(l, &g, s, &u),
     }
     1
 }
 
 /// `ai.get(ids, fields)` -> {field = {values...}}; a unit not known: nil in each
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_get(l: *mut c_void) -> c_int {
-    let l = l.cast::<lua_State>();
+fn lua_get(l: LuaCtx<'_>) -> i32 {
     game!(l, t, g, s);
-    read_ids(l, 1, &mut (*s).ids);
-    let fields = if lua_type(l, 2) == LUA_TTABLE { lua_rawlen(l, 2) as i32 } else { 0 };
-    charge(l, s, COST_CALL + (*s).ids.len() as i64 * (fields as i64 * COST_FIELD + COST_ID));
-    lua_newtable(l); // the result
-    let result = lua_gettop(l);
+    read_ids(l, 1, &mut s.get_mut().ids);
+    let fields = if l.type_of(2) == LUA_TTABLE { l.raw_len(2) as i32 } else { 0 };
+    charge(l, s, COST_CALL + s.get_mut().ids.len() as i64 * (fields as i64 * COST_FIELD + COST_ID));
+    l.new_table(); // the result
+    let result = l.get_top();
     for f in 1..=fields {
-        lua_rawgeti(l, 2, f as lua_Integer);
-        lua_newtable(l);
-        lua_settable(l, result);
+        l.raw_geti(2, f as i64);
+        l.new_table();
+        l.set_table(result);
     }
-    let n = (*s).ids.len();
+    let n = s.get_mut().ids.len();
     for k in 0..n {
-        let id = (&(*s).ids)[k];
-        let Some(u) = g.known(&*s, id) else { continue };
+        let id = (s.get().ids)[k];
+        let Some(u) = g.known(s.get(), id) else { continue };
         push_record(l, &g, s, &u);
-        let record = lua_gettop(l);
+        let record = l.get_top();
         for f in 1..=fields {
-            lua_rawgeti(l, 2, f as lua_Integer); // the field's name
-            lua_pushvalue(l, -1);
-            lua_gettable(l, result); // its column
-            lua_insert(l, -2);
-            lua_gettable(l, record); // the value
-            lua_rawseti(l, -2, k as lua_Integer + 1);
-            lua_pop(l, 1);
+            l.raw_geti(2, f as i64); // the field's name
+            l.push_value(-1);
+            l.get_table(result); // its column
+            l.insert(-2);
+            l.get_table(record); // the value
+            l.raw_seti(-2, k as i64 + 1);
+            l.pop(1);
         }
-        lua_pop(l, 1);
+        l.pop(1);
     }
     1
 }
 
 /// `ai.memory(filter)`: the enemy memory
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_memory(l: *mut c_void) -> c_int {
-    let l = l.cast::<lua_State>();
+fn lua_memory(l: LuaCtx<'_>) -> i32 {
     game!(l, t, g, s);
     let f = read_filter(l, 1);
     let mut since: i32 = 0;
     opt_int(l, 1, c"since", &mut since);
     let mut buildings: c_int = -1;
-    if lua_type(l, 1) == LUA_TTABLE {
-        lua_getfield(l, 1, c"buildings".as_ptr());
-        if !lua_isnil(l, -1) {
-            buildings = (lua_toboolean(l, -1) != 0) as c_int;
+    if l.type_of(1) == LUA_TTABLE {
+        l.get_field(1, c"buildings");
+        if !l.is_nil(-1) {
+            buildings = (l.to_boolean(-1)) as c_int;
         }
-        lua_pop(l, 1);
+        l.pop(1);
     }
-    let st = &mut *s;
+    let st = s.get_mut();
     st.sorted.clear();
     for (&id, r) in &st.memory {
         if (f.player >= 0 && r.player != f.player)
@@ -1391,10 +1390,10 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_memory(l: *mut c_void) -> c_int 
         {
             continue;
         }
-        if !f.category.is_null() {
+        if let Some(cat) = f.category {
             let class = if r.unit_type < 0 { None } else { ClassView::by_index(g.t, r.unit_type as usize) };
             match class {
-                Some(c) if cstr_eq(f.category, category_class(&c, false)) => {}
+                Some(c) if cat == category_class(&c, false) => {}
                 _ => continue,
             }
         }
@@ -1413,43 +1412,42 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_memory(l: *mut c_void) -> c_int 
     if f.limit >= 0 && n > f.limit {
         n = f.limit;
     }
-    charge(l, s, COST_CALL + (*s).memory.len() as i64 * COST_SCAN + n as i64 * COST_RECORD / 3);
-    lua_createtable(l, n as c_int, 0);
+    charge(l, s, COST_CALL + s.get_mut().memory.len() as i64 * COST_SCAN + n as i64 * COST_RECORD / 3);
+    l.create_table(n as c_int, 0);
     for k in 0..n as usize {
-        let id = (&(*s).sorted)[k].id;
-        let r = (*s).memory.get(&id).copied().unwrap_or_default();
-        lua_createtable(l, 0, 8);
+        let id = (s.get().sorted)[k].id;
+        let r = s.get_mut().memory.get(&id).copied().unwrap_or_default();
+        l.create_table(0, 8);
         set_int(l, c"id", id);
         set_int(l, c"player", r.player);
-        set_str(l, c"type", name_of(&mut *s, r.unit_type));
+        set_str(l, c"type", name_of(s.get_mut(), r.unit_type));
         set_int(l, c"x", r.x);
         set_int(l, c"y", r.y);
         set_int(l, c"hp", r.hp);
         set_int(l, c"seen", r.seen);
         set_bool(l, c"building", r.building != 0);
-        lua_rawseti(l, -2, k as lua_Integer + 1);
+        l.raw_seti(-2, k as i64 + 1);
     }
     1
 }
 
 /// `ai.tile(x, y)`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_tile(l: *mut c_void) -> c_int {
-    let l = l.cast::<lua_State>();
+fn lua_tile(l: LuaCtx<'_>) -> i32 {
     game!(l, t, g, s);
     charge(l, s, COST_TILE);
     let map = g.world.map();
     if !is_int(l, 1) || !is_int(l, 2) || map.is_none() {
-        lua_pushnil(l);
+        l.push_nil();
         return 1;
     }
     let (x, y) = (int_at(l, 1), int_at(l, 2));
     let tile = if x >= 0 && y >= 0 { map.and_then(|m| m.tile(x as i64, y as i64)) } else { None };
     let Some(tile) = tile else {
-        lua_pushnil(l);
+        l.push_nil();
         return 1;
     };
     let explored = g.tile_explored(&tile);
-    lua_createtable(l, 0, 6);
+    l.create_table(0, 6);
     set_bool(l, c"explored", explored);
     set_bool(l, c"visible", g.tile_seen(&tile));
     if explored {
@@ -1461,17 +1459,16 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_tile(l: *mut c_void) -> c_int {
 }
 
 /// `ai.events()`: the events since the last call
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_events(l: *mut c_void) -> c_int {
-    let l = l.cast::<lua_State>();
+fn lua_events(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
-    let s = state_of(me_ptr);
-    let n = (*s).events.len();
+    let s = StateRef::of(me_ptr);
+    let n = s.get_mut().events.len();
     charge(l, s, COST_CALL + n as i64 * COST_ID * 3);
-    lua_createtable(l, n as c_int, 0);
+    l.create_table(n as c_int, 0);
     for k in 0..n {
-        let e = (&(*s).events)[k];
-        lua_createtable(l, 0, 6);
-        set_str(l, c"kind", EVENT_NAMES[e.kind.clamp(0, 10) as usize].as_ptr());
+        let e = (s.get().events)[k];
+        l.create_table(0, 6);
+        set_str(l, c"kind", EVENT_NAMES[e.kind.clamp(0, 10) as usize]);
         set_int(l, c"unit", e.unit);
         set_int(l, c"time", e.time);
         match e.kind {
@@ -1487,7 +1484,7 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_events(l: *mut c_void) -> c_int 
                     set_int(l, c"killer", e.other);
                 }
                 if e.unit_type >= 0 {
-                    set_str(l, c"type", name_of(&mut *s, e.unit_type));
+                    set_str(l, c"type", name_of(s.get_mut(), e.unit_type));
                 }
             }
             EV_ATTACK_PLAYER | EV_DEFEND_PLAYER => set_int(l, c"player", e.other),
@@ -1498,120 +1495,120 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_events(l: *mut c_void) -> c_int 
             }
             EV_SWAPPED => {
                 set_int(l, c"new", e.other);
-                set_str(l, c"type", name_of(&mut *s, e.unit_type));
+                set_str(l, c"type", name_of(s.get_mut(), e.unit_type));
             }
             _ => {
                 if e.unit_type >= 0 {
-                    set_str(l, c"type", name_of(&mut *s, e.unit_type));
+                    set_str(l, c"type", name_of(s.get_mut(), e.unit_type));
                 }
             }
         }
-        lua_rawseti(l, -2, k as lua_Integer + 1);
+        l.raw_seti(-2, k as i64 + 1);
     }
-    (*s).events.clear();
-    (*s).attacked_at.clear();
-    if (*s).dropped > 0 {
-        trace(me_ptr, c"next.events", &format!("dropped={} (at most {} between deliveries)", (*s).dropped, MAX_EVENTS));
-        (*s).dropped = 0;
+    s.get_mut().events.clear();
+    s.get_mut().attacked_at.clear();
+    if s.get_mut().dropped > 0 {
+        trace(
+            me_ptr,
+            c"next.events",
+            &format!("dropped={} (at most {} between deliveries)", s.get_mut().dropped, MAX_EVENTS),
+        );
+        s.get_mut().dropped = 0;
     }
     1
 }
 
 /// `ai.reach(x1, y1, x2, y2)`: both tiles on one land mass (a tile on none takes its nearest within 3)
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_reach(l: *mut c_void) -> c_int {
-    let l = l.cast::<lua_State>();
-    let s = state_of(me_of(l));
+fn lua_reach(l: LuaCtx<'_>) -> i32 {
+    let s = StateRef::of(me_of(l));
     charge(l, s, COST_TILE * 2);
     for i in 1..=4 {
         if !is_int(l, i) {
-            lua_pushboolean(l, 0);
+            l.push_boolean(false);
             return 1;
         }
     }
     let ca = area_near(int_at(l, 1), int_at(l, 2), false);
     let ok = ca != 0 && ca == area_near(int_at(l, 3), int_at(l, 4), false);
-    lua_pushboolean(l, ok as c_int);
+    l.push_boolean(ok);
     1
 }
 
 /// `ai.strength(ids)`: hit points x attack of the units the player may know of
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_strength(l: *mut c_void) -> c_int {
-    let l = l.cast::<lua_State>();
+fn lua_strength(l: LuaCtx<'_>) -> i32 {
     game!(l, t, g, s);
-    read_ids(l, 1, &mut (*s).ids);
-    charge(l, s, COST_CALL + (*s).ids.len() as i64 * COST_FIELD);
+    read_ids(l, 1, &mut s.get_mut().ids);
+    charge(l, s, COST_CALL + s.get_mut().ids.len() as i64 * COST_FIELD);
     let mut sum: i64 = 0;
-    for k in 0..(*s).ids.len() {
-        if let Some(u) = g.known(&*s, (&(*s).ids)[k]) {
+    for k in 0..s.get_mut().ids.len() {
+        if let Some(u) = g.known(s.get(), (s.get().ids)[k]) {
             sum += strength(&u) as i64;
         }
     }
-    lua_pushinteger(l, sum as lua_Integer);
+    l.push_integer(sum as i64);
     1
 }
 
-unsafe fn hold(l: *mut lua_State, take_it: bool) -> c_int {
+fn hold(l: LuaCtx<'_>, take_it: bool) -> i32 {
     game!(l, t, g, s);
     let work = !take_it && opt_bool(l, 2, c"gather", false);
     let _ = work;
-    read_ids(l, 1, &mut (*s).ids);
-    charge(l, s, COST_CALL + (*s).ids.len() as i64 * COST_ID);
+    read_ids(l, 1, &mut s.get_mut().ids);
+    charge(l, s, COST_CALL + s.get_mut().ids.len() as i64 * COST_ID);
     let mut n: i32 = 0;
-    for k in 0..(*s).ids.len() {
-        let Some(c) = g.own(&*s, (&(*s).ids)[k]) else { continue };
+    for k in 0..s.get_mut().ids.len() {
+        let Some(c) = g.own(s.get(), (s.get().ids)[k]) else { continue };
         if take_it {
-            take(&g, &mut *s, &c);
+            take(&g, s.get_mut(), &c);
         } else {
-            release(&g, &mut *s, &c);
+            release(&g, s.get_mut(), &c);
         }
         n += 1;
     }
-    lua_pushinteger(l, n as lua_Integer);
+    l.push_integer(n as i64);
     1
 }
 
 /// `ai.take(ids)`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_take(l: *mut c_void) -> c_int {
-    hold(l.cast::<lua_State>(), true)
+fn lua_take(l: LuaCtx<'_>) -> i32 {
+    hold(l, true)
 }
 
 /// `ai.release(ids)`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_release(l: *mut c_void) -> c_int {
-    hold(l.cast::<lua_State>(), false)
+fn lua_release(l: LuaCtx<'_>) -> i32 {
+    hold(l, false)
 }
 
 /// `ai.reflex{naval_flee, danger, militia, held, memory_ms}`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_reflex(l: *mut c_void) -> c_int {
-    let l = l.cast::<lua_State>();
-    let s = state_of(me_of(l));
+fn lua_reflex(l: LuaCtx<'_>) -> i32 {
+    let s = StateRef::of(me_of(l));
     charge(l, s, COST_CALL);
-    (*s).reflex_naval_flee = opt_bool(l, 1, c"naval_flee", (*s).reflex_naval_flee);
-    (*s).reflex_danger = opt_bool(l, 1, c"danger", (*s).reflex_danger);
-    (*s).reflex_militia = opt_bool(l, 1, c"militia", (*s).reflex_militia);
-    (*s).reflex_held = opt_bool(l, 1, c"held", (*s).reflex_held);
+    s.get_mut().reflex_naval_flee = opt_bool(l, 1, c"naval_flee", s.get_mut().reflex_naval_flee);
+    s.get_mut().reflex_danger = opt_bool(l, 1, c"danger", s.get_mut().reflex_danger);
+    s.get_mut().reflex_militia = opt_bool(l, 1, c"militia", s.get_mut().reflex_militia);
+    s.get_mut().reflex_held = opt_bool(l, 1, c"held", s.get_mut().reflex_held);
     let mut ms: i32 = 0;
     if opt_int(l, 1, c"memory_ms", &mut ms) && (0..=3_600_000).contains(&ms) {
-        (*s).memory_ms = ms;
+        s.get_mut().memory_ms = ms;
     }
     0
 }
 
 /// `ai.config{memory_ms}` -> memory_ms (30 s to 30 minutes)
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_config(l: *mut c_void) -> c_int {
-    let l = l.cast::<lua_State>();
-    let s = state_of(me_of(l));
+fn lua_config(l: LuaCtx<'_>) -> i32 {
+    let s = StateRef::of(me_of(l));
     charge(l, s, COST_CALL);
     let mut v: i32 = 0;
     if opt_int(l, 1, c"memory_ms", &mut v) {
-        (*s).memory_ms = v.clamp(30000, 1_800_000);
+        s.get_mut().memory_ms = v.clamp(30000, 1_800_000);
     }
-    lua_pushinteger(l, (*s).memory_ms as lua_Integer);
+    l.push_integer(s.get_mut().memory_ms as i64);
     1
 }
 
 /// The layer an optional string argument names (None: unknown)
-unsafe fn layer_arg(l: *mut lua_State, index: c_int) -> Option<Layer> {
-    match ee_ai_units_layer_arg(l.cast(), index) {
+fn layer_arg(l: LuaCtx<'_>, index: i32) -> Option<Layer> {
+    match units_lua::layer_arg(l, index) {
         0 => Some(Layer::Threat),
         1 => Some(Layer::Lost),
         2 => Some(Layer::Influence),
@@ -1620,54 +1617,51 @@ unsafe fn layer_arg(l: *mut lua_State, index: c_int) -> Option<Layer> {
 }
 
 /// `ai.danger(x, y[, layer])`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_danger(l: *mut c_void) -> c_int {
-    let l = l.cast::<lua_State>();
-    let s = state_of(me_of(l));
+fn lua_danger(l: LuaCtx<'_>) -> i32 {
+    let s = StateRef::of(me_of(l));
     charge(l, s, COST_TILE);
     let layer = layer_arg(l, 3);
     match layer {
         Some(layer) if is_int(l, 1) && is_int(l, 2) => {
-            lua_pushinteger(l, (*s).layer_at(layer, int_at(l, 1), int_at(l, 2)) as lua_Integer)
+            l.push_integer(s.get_mut().layer_at(layer, int_at(l, 1), int_at(l, 2)) as i64)
         }
-        _ => lua_pushinteger(l, 0),
+        _ => l.push_integer(0),
     }
     1
 }
 
 /// `ai.danger_box(x1, y1, x2, y2[, layer])` -> the highest and the summed value of the cells over the box
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_danger_box(l: *mut c_void) -> c_int {
-    let l = l.cast::<lua_State>();
-    let s = state_of(me_of(l));
+fn lua_danger_box(l: LuaCtx<'_>) -> i32 {
+    let s = StateRef::of(me_of(l));
     let layer = layer_arg(l, 5);
     for i in 1..=4 {
-        if !is_int(l, i) || (*s).danger_w <= 0 || layer.is_none_or(|y| (*s).layer(y).is_empty()) {
-            lua_pushinteger(l, 0);
-            lua_pushinteger(l, 0);
+        if !is_int(l, i) || s.get_mut().danger_w <= 0 || layer.is_none_or(|y| s.get_mut().layer(y).is_empty()) {
+            l.push_integer(0);
+            l.push_integer(0);
             return 2;
         }
     }
     let Some(layer) = layer else { return 0 };
-    let (max, sum, cells) = (*s).danger_box(layer, int_at(l, 1), int_at(l, 2), int_at(l, 3), int_at(l, 4));
+    let (max, sum, cells) = s.get_mut().danger_box(layer, int_at(l, 1), int_at(l, 2), int_at(l, 3), int_at(l, 4));
     charge(l, s, COST_CALL + cells as i64 * COST_SCAN);
-    lua_pushinteger(l, max as lua_Integer);
-    lua_pushinteger(l, sum as lua_Integer);
+    l.push_integer(max as i64);
+    l.push_integer(sum as i64);
     2
 }
 
 /// `ai.mark(x, y, r, value, ms)`: the script's own danger (at most 64)
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_mark(l: *mut c_void) -> c_int {
-    let l = l.cast::<lua_State>();
-    let s = state_of(me_of(l));
+fn lua_mark(l: LuaCtx<'_>) -> i32 {
+    let s = StateRef::of(me_of(l));
     charge(l, s, COST_CALL);
     for i in 1..=5 {
         if !is_int(l, i) {
-            lua_pushboolean(l, 0);
+            l.push_boolean(false);
             return 1;
         }
     }
-    let (r, ms) = (lua_tointeger(l, 3), lua_tointeger(l, 5));
-    if (*s).marks.len() >= 64 || !(0..=40).contains(&r) || ms <= 0 || ms > 3_600_000 {
-        lua_pushboolean(l, 0);
+    let (r, ms) = (l.to_integer(3), l.to_integer(5));
+    if s.get_mut().marks.len() >= 64 || !(0..=40).contains(&r) || ms <= 0 || ms > 3_600_000 {
+        l.push_boolean(false);
         return 1;
     }
     let v = int_at(l, 4);
@@ -1678,13 +1672,13 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_mark(l: *mut c_void) -> c_int {
         value: v.clamp(0, 30000),
         until: now() + ms as i32,
     };
-    (*s).mark(m);
-    lua_pushboolean(l, 1);
+    s.get_mut().mark(m);
+    l.push_boolean(true);
     1
 }
 
 /// `EECPUnitsRouteArgs`: the tiles at 1-4 and the options at `opts` -> (x1, y1, x2, y2, avoid, avoid_lost, sea)
-unsafe fn route_args(l: *mut lua_State, opts: c_int, g: &Game<'_>, s: *mut UnitsState) -> Option<[i32; 7]> {
+fn route_args(l: LuaCtx<'_>, opts: i32, g: &Game<'_>, s: StateRef) -> Option<[i32; 7]> {
     for i in 1..=4 {
         if !is_int(l, i) {
             return None;
@@ -1703,27 +1697,26 @@ unsafe fn route_args(l: *mut lua_State, opts: c_int, g: &Game<'_>, s: *mut Units
     if !ok(x1, y1) || !ok(x2, y2) {
         return None;
     }
-    if (*s).danger_w <= 0 {
-        danger_build(g, &mut *s);
+    if s.get_mut().danger_w <= 0 {
+        danger_build(g, s.get_mut());
     }
     Some([x1, y1, x2, y2, avoid, avoid_lost, sea as i32])
 }
 
-unsafe fn route(s: *mut UnitsState, a: &[i32; 7], avoid: i32, avoid_lost: i32) -> (bool, i32) {
+fn route(s: StateRef, a: &[i32; 7], avoid: i32, avoid_lost: i32) -> (bool, i32) {
     let sea = a[6] != 0;
     let area = area_near(a[0], a[1], sea);
     if area == 0 || area_near(a[2], a[3], sea) != area {
         return (false, 0);
     }
-    (*s).cell_route(a[0], a[1], a[2], a[3], avoid, avoid_lost, |cx, cy| cell_open(cx, cy, sea, area))
+    s.get_mut().cell_route(a[0], a[1], a[2], a[3], avoid, avoid_lost, |cx, cy| cell_open(cx, cy, sea, area))
 }
 
 /// `ai.route(x1, y1, x2, y2, {avoid, avoid_lost, sea})` -> waypoints and the cost; nil: no way
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_route(l: *mut c_void) -> c_int {
-    let l = l.cast::<lua_State>();
+fn lua_route(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
-    let s = state_of(me_ptr);
-    let t = WorldRead::begin();
+    let s = StateRef::of(me_ptr);
+    let t = read_token();
     let Some(g) = Game::new(&t, me_ptr) else { return 0 };
     let Some(a) = route_args(l, 5, &g, s) else { return 0 };
     charge(l, s, 5000);
@@ -1732,31 +1725,30 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_route(l: *mut c_void) -> c_int {
     if !found {
         return 0;
     }
-    let w = (*s).danger_w;
-    let goal = *(*s).ids.last().unwrap_or(&0);
-    (*s).route_corners();
-    let n = (*s).ids2.len();
-    lua_createtable(l, n as c_int + 1, 0);
+    let w = s.get_mut().danger_w;
+    let goal = *s.get_mut().ids.last().unwrap_or(&0);
+    s.get_mut().route_corners();
+    let n = s.get_mut().ids2.len();
+    l.create_table(n as c_int + 1, 0);
     for k in 0..=n {
-        lua_createtable(l, 2, 0);
-        let x = if k < n { ((&(*s).ids2)[k] % w) * DANGER_CELL + DANGER_CELL / 2 } else { a[2] };
-        let y = if k < n { ((&(*s).ids2)[k] / w) * DANGER_CELL + DANGER_CELL / 2 } else { a[3] };
-        lua_pushinteger(l, x as lua_Integer);
-        lua_rawseti(l, -2, 1);
-        lua_pushinteger(l, y as lua_Integer);
-        lua_rawseti(l, -2, 2);
-        lua_rawseti(l, -2, k as lua_Integer + 1);
+        l.create_table(2, 0);
+        let x = if k < n { ((s.get().ids2)[k] % w) * DANGER_CELL + DANGER_CELL / 2 } else { a[2] };
+        let y = if k < n { ((s.get().ids2)[k] / w) * DANGER_CELL + DANGER_CELL / 2 } else { a[3] };
+        l.push_integer(x as i64);
+        l.raw_seti(-2, 1);
+        l.push_integer(y as i64);
+        l.raw_seti(-2, 2);
+        l.raw_seti(-2, k as i64 + 1);
     }
-    lua_pushinteger(l, (&(*s).g)[goal as usize] as lua_Integer);
+    l.push_integer((s.get().g)[goal as usize] as i64);
     2
 }
 
 /// `ai.path_len(x1, y1, x2, y2, {sea})` -> the way's length in tiles over the cells (no danger), nil: none
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_path_len(l: *mut c_void) -> c_int {
-    let l = l.cast::<lua_State>();
+fn lua_path_len(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
-    let s = state_of(me_ptr);
-    let t = WorldRead::begin();
+    let s = StateRef::of(me_ptr);
+    let t = read_token();
     let Some(g) = Game::new(&t, me_ptr) else { return 0 };
     let Some(a) = route_args(l, 5, &g, s) else { return 0 };
     charge(l, s, 2000);
@@ -1765,18 +1757,17 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_path_len(l: *mut c_void) -> c_in
     if !found {
         return 0;
     }
-    let cost = (&(*s).g)[*(*s).ids.last().unwrap_or(&0) as usize];
+    let cost = (s.get().g)[*s.get_mut().ids.last().unwrap_or(&0) as usize];
     let len = cost * DANGER_CELL / 10;
     let dx = (a[0] - a[2]).abs();
     let dy = (a[1] - a[3]).abs();
     let straight = dx.max(dy);
-    lua_pushinteger(l, (if len < straight { straight } else { len }) as lua_Integer);
+    l.push_integer((if len < straight { straight } else { len }) as i64);
     1
 }
 
 /// `ai.gatherers()` -> {[resource id] = n}: the own living citizens and boats whose gather goal is that resource
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_gatherers(l: *mut c_void) -> c_int {
-    let l = l.cast::<lua_State>();
+fn lua_gatherers(l: LuaCtx<'_>) -> i32 {
     game!(l, t, g, s);
     let mut counts: std::collections::BTreeMap<i32, i32> = std::collections::BTreeMap::new();
     let mut tested: i64 = 0;
@@ -1795,15 +1786,15 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_gatherers(l: *mut c_void) -> c_i
     // (the map is a local: a charge over the budget leaks its nodes once, as no Lua error is expected here)
     let len = counts.len();
     let pairs: Vec<(i32, i32)> = counts.into_iter().collect();
-    (*s).sorted.clear();
-    (*s).sorted.extend(pairs.iter().map(|&(id, n)| EeAiUnitsSortEntry { key: n as i64, id }));
+    s.get_mut().sorted.clear();
+    s.get_mut().sorted.extend(pairs.iter().map(|&(id, n)| EeAiUnitsSortEntry { key: n as i64, id }));
     drop(pairs);
     charge(l, s, COST_CALL + tested * COST_SCAN + len as i64 * COST_ID);
-    lua_createtable(l, 0, len as c_int);
+    l.create_table(0, len as c_int);
     for k in 0..len {
-        let e = (&(*s).sorted)[k];
-        lua_pushinteger(l, e.key as lua_Integer);
-        lua_rawseti(l, -2, e.id as lua_Integer);
+        let e = (s.get().sorted)[k];
+        l.push_integer(e.key as i64);
+        l.raw_seti(-2, e.id as i64);
     }
     1
 }
@@ -1924,8 +1915,8 @@ const FAMILY_ICBM: u64 = 0x37;
 const TYPE_GRANARY: u64 = 0x34;
 const TYPE_GRANARY_IMPROVED: u64 = 0x2ba;
 
-unsafe fn result(l: *mut lua_State, reason: i32, count: i32, id: i32) -> c_int {
-    crate::ai::units_lua::ee_ai_units_result(l.cast(), reason, count, id)
+fn result(l: LuaCtx<'_>, reason: i32, count: i32, id: i32) -> i32 {
+    units_lua::push_result(l, reason, (count, id))
 }
 
 fn stats_velocity(c: &UnitView<'_>) -> Option<f32> {
@@ -2031,17 +2022,17 @@ fn trace_cmd(g: &Game<'_>, s: &UnitsState, verb: &str, reason: i32, count: i32, 
 }
 
 /// `EECPUnitsRun`: the message run for the player on the units of `ids2` (the selection), which it takes
-unsafe fn run(g: &Game<'_>, s: *mut UnitsState, m: &EeAiUnitsMessage, take_them: bool) {
+fn run(g: &Game<'_>, s: StateRef, m: &EeAiUnitsMessage, take_them: bool) {
     if host(EE_AI_UNITS_HOST_SELECT_BEGIN, g.me_ptr, 0, 0, 0) == 0 {
         return;
     }
-    let n = (*s).ids2.len();
+    let n = s.get_mut().ids2.len();
     for k in 0..n {
-        let id = (&(*s).ids2)[k];
-        if let Some(c) = g.own(&*s, id) {
+        let id = (s.get().ids2)[k];
+        if let Some(c) = g.own(s.get(), id) {
             host(EE_AI_UNITS_HOST_SELECT_ADD, g.me_ptr, c.handle() as i64, 0, 0);
             if take_them {
-                take(g, &mut *s, &c);
+                take(g, s.get_mut(), &c);
             }
         }
     }
@@ -2056,24 +2047,17 @@ fn exec_plain(g: &Game<'_>, m: &EeAiUnitsMessage) {
 }
 
 /// `EECPUnitsBegin`: the ids at 1, the charge, the own units -> Some(the result's count) when refused
-unsafe fn begin(
-    l: *mut lua_State,
-    g: &Game<'_>,
-    s: *mut UnitsState,
-    inside: bool,
-    test: Test,
-    verb: &str,
-) -> Option<c_int> {
-    read_ids(l, 1, &mut (*s).ids);
-    charge(l, s, COST_COMMAND + (*s).ids.len() as i64 * COST_ORDERED);
-    let reason = own_units(g, &mut *s, inside, test);
-    if (*s).ids2.is_empty() {
+fn begin(l: LuaCtx<'_>, g: &Game<'_>, s: StateRef, inside: bool, test: Test, verb: &str) -> Option<i32> {
+    read_ids(l, 1, &mut s.get_mut().ids);
+    charge(l, s, COST_COMMAND + s.get_mut().ids.len() as i64 * COST_ORDERED);
+    let reason = own_units(g, s.get_mut(), inside, test);
+    if s.get_mut().ids2.is_empty() {
         let r = if reason == OK { BAD_ARGUMENT } else { reason };
-        trace_cmd(g, &*s, verb, r, 0, 0, 0);
+        trace_cmd(g, s.get(), verb, r, 0, 0, 0);
         return Some(result(l, r, 0, 0));
     }
-    if !(*s).within_limits((*s).ids2.len() as i32, now()) {
-        trace_cmd(g, &*s, verb, LIMIT, 0, 0, 0);
+    if !s.get_mut().within_limits(s.get_mut().ids2.len() as i32, now()) {
+        trace_cmd(g, s.get(), verb, LIMIT, 0, 0, 0);
         return Some(result(l, LIMIT, 0, 0));
     }
     None
@@ -2083,25 +2067,25 @@ fn tile_ok(g: &Game<'_>, x: i32, y: i32) -> bool {
     x >= 0 && y >= 0 && g.world.map().is_some_and(|m| m.tile(x as i64, y as i64).is_some())
 }
 
-unsafe fn xy_arg(l: *mut lua_State, g: &Game<'_>, i: c_int) -> Option<(i32, i32)> {
+fn xy_arg(l: LuaCtx<'_>, g: &Game<'_>, i: i32) -> Option<(i32, i32)> {
     if !is_int(l, i) || !is_int(l, i + 1) || !tile_ok(g, int_at(l, i), int_at(l, i + 1)) {
         return None;
     }
     Some((int_at(l, i), int_at(l, i + 1)))
 }
 
-unsafe fn ids_len(s: *mut UnitsState) -> i32 {
-    (*s).ids2.len() as i32
+fn ids_len(s: StateRef) -> i32 {
+    s.get().ids2.len() as i32
 }
 
-unsafe fn first_id(s: *mut UnitsState) -> i64 {
-    (&(*s).ids2)[0] as i64
+fn first_id(s: StateRef) -> i64 {
+    (s.get().ids2)[0] as i64
 }
 
 /// The forwarded id at `i` (0: not an integer)
-unsafe fn forwarded_arg(l: *mut lua_State, s: *mut UnitsState, i: c_int) -> i32 {
+fn forwarded_arg(l: LuaCtx<'_>, s: StateRef, i: i32) -> i32 {
     if is_int(l, i) {
-        (*s).forward_id(int_at(l, i))
+        s.get().forward_id(int_at(l, i))
     } else {
         0
     }
@@ -2109,10 +2093,9 @@ unsafe fn forwarded_arg(l: *mut lua_State, s: *mut UnitsState, i: c_int) -> i32 
 
 macro_rules! command {
     ($l:ident, $g:ident, $s:ident, $inside:expr, $test:expr, $verb:expr) => {
-        let $l = $l.cast::<lua_State>();
         let me_ptr = me_of($l);
-        let $s = state_of(me_ptr);
-        let t = WorldRead::begin();
+        let $s = StateRef::of(me_ptr);
+        let t = read_token();
         let Some($g) = Game::new(&t, me_ptr) else {
             return result($l, BAD_ARGUMENT, 0, 0);
         };
@@ -2123,14 +2106,14 @@ macro_rules! command {
 }
 
 /// The usual end: the trace line, then ok with the units' count
-unsafe fn done(l: *mut lua_State, g: &Game<'_>, s: *mut UnitsState, verb: &str, a: i32, b: i32) -> c_int {
+fn done(l: LuaCtx<'_>, g: &Game<'_>, s: StateRef, verb: &str, a: i32, b: i32) -> i32 {
     let n = ids_len(s);
-    trace_cmd(g, &*s, verb, OK, n, a, b);
+    trace_cmd(g, s.get(), verb, OK, n, a, b);
     result(l, OK, n, 0)
 }
 
 /// `ai.move(ids, x, y, {queue, forced, formation})`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_move(l: *mut c_void) -> c_int {
+fn lua_move(l: LuaCtx<'_>) -> i32 {
     command!(l, g, s, false, Test::Mobile, "move");
     let Some((x, y)) = xy_arg(l, &g, 2) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let queue = opt_bool(l, 4, c"queue", false);
@@ -2154,7 +2137,7 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_move(l: *mut c_void) -> c_int {
 }
 
 /// `ai.attack(ids, target, {queue})`: the target seen now, or a building the player remembers
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_attack(l: *mut c_void) -> c_int {
+fn lua_attack(l: LuaCtx<'_>) -> i32 {
     command!(l, g, s, false, Test::CanAttack, "attack");
     let id = forwarded_arg(l, s, 2);
     let Some(target) = g.alive(id) else { return result(l, BAD_ARGUMENT, 0, 0) };
@@ -2163,9 +2146,9 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_attack(l: *mut c_void) -> c_int 
             return result(l, BAD_ARGUMENT, 0, 0);
         }
     }
-    let known = g.seen(&target) || (*s).memory.get(&id).is_some_and(|r| r.building != 0);
+    let known = g.seen(&target) || s.get_mut().memory.get(&id).is_some_and(|r| r.building != 0);
     if !known {
-        trace_cmd(&g, &*s, "attack", NOT_SEEN, 0, id, 0);
+        trace_cmd(&g, s.get(), "attack", NOT_SEEN, 0, id, 0);
         return result(l, NOT_SEEN, 0, 0);
     }
     let queue = opt_bool(l, 3, c"queue", false);
@@ -2174,7 +2157,7 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_attack(l: *mut c_void) -> c_int 
 }
 
 /// `ai.attack_ground(ids, x, y)`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_attack_ground(l: *mut c_void) -> c_int {
+fn lua_attack_ground(l: LuaCtx<'_>) -> i32 {
     command!(l, g, s, false, Test::CanAttack, "attack_ground");
     let Some((x, y)) = xy_arg(l, &g, 2) else { return result(l, BAD_ARGUMENT, 0, 0) };
     run(&g, s, &message(EE_AI_UNITS_MSG_ATTACK_GROUND, 0, &[V::F(x as f32 + 0.5), V::F(y as f32 + 0.5)]), true);
@@ -2182,7 +2165,7 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_attack_ground(l: *mut c_void) ->
 }
 
 /// `ai.gather(ids, resource, {queue})`: a resource on an explored tile with some left
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_gather(l: *mut c_void) -> c_int {
+fn lua_gather(l: LuaCtx<'_>) -> i32 {
     command!(l, g, s, false, Test::Citizen, "gather");
     let id = if is_int(l, 2) { int_at(l, 2) } else { 0 };
     let target = if id > 0 { g.unit(unit_handle(id)) } else { None };
@@ -2190,7 +2173,7 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_gather(l: *mut c_void) -> c_int 
         return result(l, BAD_ARGUMENT, 0, 0);
     };
     if !g.explored(&target) {
-        trace_cmd(&g, &*s, "gather", UNEXPLORED, 0, id, 0);
+        trace_cmd(&g, s.get(), "gather", UNEXPLORED, 0, id, 0);
         return result(l, UNEXPLORED, 0, 0);
     }
     let queue = opt_bool(l, 3, c"queue", false);
@@ -2227,8 +2210,8 @@ fn new_building(g: &Game<'_>, unit_type: i32, x: i32, y: i32, above: i32) -> i32
     best
 }
 
-unsafe fn class_arg(l: *mut lua_State, i: c_int) -> i32 {
-    crate::ai::units_lua::ee_ai_units_class_arg(l.cast(), i, class_by_name)
+fn class_arg(l: LuaCtx<'_>, i: i32) -> i32 {
+    units_lua::class_arg(l, i, class_by_name)
 }
 
 fn class_at<'t>(g: &Game<'t>, t: i32) -> Option<ClassView<'t>> {
@@ -2239,7 +2222,7 @@ fn class_at<'t>(g: &Game<'t>, t: i32) -> Option<ClassView<'t>> {
 }
 
 /// `ai.build(ids, type, x, y, {queue})` -> ..., the foundation's id: the citizens build it (it is the script's)
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_build(l: *mut c_void) -> c_int {
+fn lua_build(l: LuaCtx<'_>) -> i32 {
     command!(l, g, s, false, Test::Citizen, "build");
     let unit_type = class_arg(l, 2);
     let class = class_at(&g, unit_type)
@@ -2248,11 +2231,11 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_build(l: *mut c_void) -> c_int {
     let (x, y) = (int_at(l, 3), int_at(l, 4));
     let tech = class.technology();
     if host(EE_AI_UNITS_HOST_CAN_PRODUCE, g.me_ptr, tech, 0, 0) == 0 {
-        trace_cmd(&g, &*s, "build", CANNOT_AFFORD, 0, unit_type, x);
+        trace_cmd(&g, s.get(), "build", CANNOT_AFFORD, 0, unit_type, x);
         return result(l, CANNOT_AFFORD, 0, 0);
     }
     if host(EE_AI_UNITS_HOST_CAN_PLACE, g.me_ptr, unit_type as i64, x as i64, y as i64) == 0 {
-        trace_cmd(&g, &*s, "build", CANNOT_PLACE, 0, unit_type, x);
+        trace_cmd(&g, s.get(), "build", CANNOT_PLACE, 0, unit_type, x);
         return result(l, CANNOT_PLACE, 0, 0);
     }
     let before = g.me.units().map(|u| u.id() as i32).fold(0, |m, id| if id > m { id } else { m });
@@ -2260,18 +2243,18 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_build(l: *mut c_void) -> c_int {
     run(&g, s, &message(EE_AI_UNITS_MSG_BUILD, 0, &[V::P(x as f32, y as f32), V::I(tech), V::I(queue as i64)]), true);
     let new = new_building(&g, unit_type, x, y, before);
     if new != 0 {
-        if let Some(c) = g.own(&*s, new) {
-            take(&g, &mut *s, &c);
+        if let Some(c) = g.own(s.get(), new) {
+            take(&g, s.get_mut(), &c);
         }
     }
     let n = ids_len(s);
     let reason = if new != 0 { OK } else { CANNOT_PLACE };
-    trace_cmd(&g, &*s, "build", reason, n, unit_type, new);
+    trace_cmd(&g, s.get(), "build", reason, n, unit_type, new);
     result(l, reason, if new != 0 { n } else { 0 }, new)
 }
 
 /// `ai.repair(ids, target)` and `ai.heal(ids, target)`: an own or allied unit
-unsafe fn repair_heal(l: *mut c_void, heal: bool) -> c_int {
+fn repair_heal(l: LuaCtx<'_>, heal: bool) -> i32 {
     let verb = if heal { "heal" } else { "repair" };
     command!(l, g, s, false, if heal { Test::Any } else { Test::Citizen }, verb);
     let id = forwarded_arg(l, s, 2);
@@ -2289,46 +2272,46 @@ unsafe fn repair_heal(l: *mut c_void, heal: bool) -> c_int {
 }
 
 /// `ai.repair(ids, target)`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_repair(l: *mut c_void) -> c_int {
+fn lua_repair(l: LuaCtx<'_>) -> i32 {
     repair_heal(l, false)
 }
 
 /// `ai.heal(ids, target)`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_heal(l: *mut c_void) -> c_int {
+fn lua_heal(l: LuaCtx<'_>) -> i32 {
     repair_heal(l, true)
 }
 
 /// `ai.garrison(ids, building)` / `ai.load(ids, transport)`
-unsafe fn load_into(l: *mut c_void, garrison: bool) -> c_int {
+fn load_into(l: LuaCtx<'_>, garrison: bool) -> i32 {
     let verb = if garrison { "garrison" } else { "load" };
     command!(l, g, s, false, Test::Any, verb);
     let id = forwarded_arg(l, s, 2);
-    let into = g.own(&*s, id).filter(|c| match c.class() {
+    let into = g.own(s.get(), id).filter(|c| match c.class() {
         Some(k) if garrison => k.unit_class().fields.mGarrisonCapacity > 0,
         Some(k) => host(EE_AI_UNITS_HOST_IS_TRANSPORT, g.me_ptr, k.handle() as i64, 0, 0) != 0,
         None => false,
     });
     let Some(into) = into else { return result(l, BAD_ARGUMENT, 0, 0) };
-    (*s).ids2.retain(|&k| k != id);
+    s.get_mut().ids2.retain(|&k| k != id);
     let before = into.cargo_len() as i32;
     let kind = if garrison { EE_AI_UNITS_MSG_LOAD_GARRISON } else { EE_AI_UNITS_MSG_LOAD_TRANSPORT };
     run(&g, s, &message(kind, 0, &[V::I(id as i64), V::I(-1), V::I(0)]), true);
-    take(&g, &mut *s, &into);
+    take(&g, s.get_mut(), &into);
     done(l, &g, s, verb, id, before)
 }
 
 /// `ai.garrison(ids, building)`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_garrison(l: *mut c_void) -> c_int {
+fn lua_garrison(l: LuaCtx<'_>) -> i32 {
     load_into(l, true)
 }
 
 /// `ai.load(ids, transport)`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_load(l: *mut c_void) -> c_int {
+fn lua_load(l: LuaCtx<'_>) -> i32 {
     load_into(l, false)
 }
 
 /// `ai.unload(containers, x, y)`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_unload(l: *mut c_void) -> c_int {
+fn lua_unload(l: LuaCtx<'_>) -> i32 {
     command!(l, g, s, false, Test::Any, "unload");
     let Some((x, y)) = xy_arg(l, &g, 2) else { return result(l, BAD_ARGUMENT, 0, 0) };
     run(&g, s, &message(EE_AI_UNITS_MSG_UNLOAD, 0, &[V::I(first_id(s)), V::I(x as i64), V::I(y as i64)]), true);
@@ -2345,12 +2328,12 @@ fn queued_at(g: &Game<'_>, s: &UnitsState) -> i32 {
     n
 }
 
-unsafe fn tech_by_name(l: *mut lua_State, i: c_int) -> i32 {
-    host(EE_AI_UNITS_HOST_TECH_BY_NAME, std::ptr::null_mut(), lua_tostring(l, i) as i64, 0, 0) as i32
+fn tech_by_name(l: LuaCtx<'_>, i: i32) -> i32 {
+    host(EE_AI_UNITS_HOST_TECH_BY_NAME, std::ptr::null_mut(), l.to_string_ptr(i) as i64, 0, 0) as i32
 }
 
 /// `ai.train(buildings, type, n)` / `ai.research(buildings, tech)`: the queue of the least busy of the buildings
-unsafe fn queue(l: *mut c_void, train: bool) -> c_int {
+fn queue(l: LuaCtx<'_>, train: bool) -> i32 {
     let verb = if train { "train" } else { "research" };
     command!(l, g, s, false, Test::Building, verb);
     let mut tech: i32 = -1;
@@ -2358,7 +2341,7 @@ unsafe fn queue(l: *mut c_void, train: bool) -> c_int {
         if let Some(c) = class_at(&g, class_arg(l, 2)) {
             tech = c.technology() as i32;
         }
-    } else if lua_type(l, 2) == LUA_TSTRING {
+    } else if l.type_of(2) == LUA_TSTRING {
         tech = tech_by_name(l, 2);
     } else if is_int(l, 2) {
         tech = int_at(l, 2);
@@ -2368,33 +2351,31 @@ unsafe fn queue(l: *mut c_void, train: bool) -> c_int {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
     // one building of the same type at a time: the message queues at the selected buildings of the clicked one's type
-    let first = g.own(&*s, (&(*s).ids2)[0]).map_or(0, |c| c.id() as i64);
-    let before = queued_at(&g, &*s);
+    let first = g.own(s.get(), (s.get().ids2)[0]).map_or(0, |c| c.id() as i64);
+    let before = queued_at(&g, s.get());
     for _ in 0..n {
         run(&g, s, &message(EE_AI_UNITS_MSG_RESEARCH, 0, &[V::I(first), V::I(tech as i64), V::I(0)]), false);
     }
-    let queued = queued_at(&g, &*s) - before;
+    let queued = queued_at(&g, s.get()) - before;
     let reason = if queued > 0 { OK } else { CANNOT_AFFORD };
-    trace_cmd(&g, &*s, verb, reason, queued, tech, n);
+    trace_cmd(&g, s.get(), verb, reason, queued, tech, n);
     result(l, reason, queued.max(0), 0)
 }
 
 /// `ai.train(buildings, type, n)`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_train(l: *mut c_void) -> c_int {
+fn lua_train(l: LuaCtx<'_>) -> i32 {
     queue(l, true)
 }
 
 /// `ai.research(buildings, tech)`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_research(l: *mut c_void) -> c_int {
+fn lua_research(l: LuaCtx<'_>) -> i32 {
     queue(l, false)
 }
 
 /// `ai.stance(ids, n)`: the behaviour table's index
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_stance(l: *mut c_void) -> c_int {
+fn lua_stance(l: LuaCtx<'_>) -> i32 {
     command!(l, g, s, false, Test::Any, "stance");
-    if !is_int(l, 2)
-        || lua_tointeger(l, 2) < 0
-        || host(EE_AI_UNITS_HOST_BEHAVIOR_OK, g.me_ptr, lua_tointeger(l, 2), 0, 0) == 0
+    if !is_int(l, 2) || l.to_integer(2) < 0 || host(EE_AI_UNITS_HOST_BEHAVIOR_OK, g.me_ptr, l.to_integer(2), 0, 0) == 0
     {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
@@ -2404,7 +2385,7 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_stance(l: *mut c_void) -> c_int 
 }
 
 /// `ai.stop(ids)`, `ai.explore(ids)`, `ai.delete(ids)`
-unsafe fn plain(l: *mut c_void, verb: &'static str) -> c_int {
+fn plain(l: LuaCtx<'_>, verb: &'static str) -> i32 {
     let (inside, test, msg, take_them) = match verb {
         "stop" => (false, Test::Any, EE_AI_UNITS_MSG_STOP, true),
         "explore" => (false, Test::Mobile, EE_AI_UNITS_MSG_EXPLORE, true),
@@ -2417,29 +2398,23 @@ unsafe fn plain(l: *mut c_void, verb: &'static str) -> c_int {
 }
 
 /// `ai.stop(ids)`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_stop(l: *mut c_void) -> c_int {
+fn lua_stop(l: LuaCtx<'_>) -> i32 {
     plain(l, "stop")
 }
 
 /// `ai.explore(ids)`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_explore(l: *mut c_void) -> c_int {
+fn lua_explore(l: LuaCtx<'_>) -> i32 {
     plain(l, "explore")
 }
 
 /// `ai.delete(ids)`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_delete(l: *mut c_void) -> c_int {
+fn lua_delete(l: LuaCtx<'_>) -> i32 {
     plain(l, "delete")
 }
 
 /// A target argument at `i`: (x, y) at i, i + 1, or a unit the player may know of -> (target, x, y); Err: the
 /// refusal (bad_argument, not_seen)
-unsafe fn place_or_unit(
-    l: *mut lua_State,
-    g: &Game<'_>,
-    s: *mut UnitsState,
-    i: c_int,
-    check_tile: bool,
-) -> Result<(i32, i32, i32), i32> {
+fn place_or_unit(l: LuaCtx<'_>, g: &Game<'_>, s: StateRef, i: i32, check_tile: bool) -> Result<(i32, i32, i32), i32> {
     if is_int(l, i) && is_int(l, i + 1) {
         let (x, y) = (int_at(l, i), int_at(l, i + 1));
         if check_tile && !tile_ok(g, x, y) {
@@ -2448,7 +2423,7 @@ unsafe fn place_or_unit(
         return Ok((-1, x, y));
     }
     if is_int(l, i) {
-        let Some(u) = g.known(&*s, int_at(l, i)) else { return Err(NOT_SEEN) };
+        let Some(u) = g.known(s.get(), int_at(l, i)) else { return Err(NOT_SEEN) };
         let (x, y) = u.tile_xy();
         return Ok((u.id() as i32, x as i32, y as i32));
     }
@@ -2456,7 +2431,7 @@ unsafe fn place_or_unit(
 }
 
 /// `ai.rally(buildings, x, y)` or `ai.rally(buildings, target)`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_rally(l: *mut c_void) -> c_int {
+fn lua_rally(l: LuaCtx<'_>) -> i32 {
     command!(l, g, s, false, Test::Building, "rally");
     let (target, x, y) = match place_or_unit(l, &g, s, 2, true) {
         Ok(v) => v,
@@ -2470,15 +2445,15 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_rally(l: *mut c_void) -> c_int {
         &[V::P(x as f32 + 0.5, y as f32 + 0.5), V::I(target as i64), V::I(first_id(s)), V::I(0)],
     );
     run(&g, s, &m, false);
-    trace_cmd(&g, &*s, "rally", OK, n, x, y);
+    trace_cmd(&g, s.get(), "rally", OK, n, x, y);
     result(l, OK, n, 0)
 }
 
 /// `ai.cancel(buildings, type or tech)`: one of it out of their queues
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_cancel(l: *mut c_void) -> c_int {
+fn lua_cancel(l: LuaCtx<'_>) -> i32 {
     command!(l, g, s, false, Test::Building, "cancel");
     let mut tech: i32 = -1;
-    if lua_type(l, 2) == LUA_TSTRING {
+    if l.type_of(2) == LUA_TSTRING {
         tech = match class_at(&g, class_arg(l, 2)) {
             Some(c) => c.technology() as i32,
             None => tech_by_name(l, 2),
@@ -2495,9 +2470,9 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_cancel(l: *mut c_void) -> c_int 
 }
 
 /// `ai.formation(ids, kind)`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_formation(l: *mut c_void) -> c_int {
+fn lua_formation(l: LuaCtx<'_>) -> i32 {
     command!(l, g, s, false, Test::Mobile, "formation");
-    if !is_int(l, 2) || !(0..=16).contains(&lua_tointeger(l, 2)) {
+    if !is_int(l, 2) || !(0..=16).contains(&l.to_integer(2)) {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
     let k = int_at(l, 2);
@@ -2506,31 +2481,31 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_formation(l: *mut c_void) -> c_i
 }
 
 /// `ai.pack(ids, on)` and `ai.lock(ids, on)`
-unsafe fn switch(l: *mut c_void, lock: bool) -> c_int {
+fn switch(l: LuaCtx<'_>, lock: bool) -> i32 {
     let verb = if lock { "lock" } else { "pack" };
     command!(l, g, s, false, if lock { Test::Gate } else { Test::Any }, verb);
-    let on = lua_toboolean(l, 2) != 0;
+    let on = l.to_boolean(2);
     let msg = if lock { EE_AI_UNITS_MSG_LOCK } else { EE_AI_UNITS_MSG_PACK };
     run(&g, s, &message(msg, 0, &[V::I(on as i64)]), !lock);
-    done(l, &g, s, verb, lua_toboolean(l, 2) as i32, 0)
+    done(l, &g, s, verb, l.to_boolean(2) as i32, 0)
 }
 
 /// `ai.pack(ids, on)`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_pack(l: *mut c_void) -> c_int {
+fn lua_pack(l: LuaCtx<'_>) -> i32 {
     switch(l, false)
 }
 
 /// `ai.lock(ids, on)`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_lock(l: *mut c_void) -> c_int {
+fn lua_lock(l: LuaCtx<'_>) -> i32 {
     switch(l, true)
 }
 
 /// `ai.dropoff(ids, building)` and `ai.farm(ids, granary or farm, {queue})`
-unsafe fn to_building(l: *mut c_void, farm: bool) -> c_int {
+fn to_building(l: LuaCtx<'_>, farm: bool) -> i32 {
     let verb = if farm { "farm" } else { "dropoff" };
     command!(l, g, s, false, Test::Citizen, verb);
     let id = forwarded_arg(l, s, 2);
-    let to = g.own(&*s, id);
+    let to = g.own(s.get(), id);
     let m = if farm {
         if to.is_none() {
             return result(l, BAD_ARGUMENT, 0, 0);
@@ -2548,45 +2523,44 @@ unsafe fn to_building(l: *mut c_void, farm: bool) -> c_int {
 }
 
 /// `ai.dropoff(ids, building)`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_dropoff(l: *mut c_void) -> c_int {
+fn lua_dropoff(l: LuaCtx<'_>) -> i32 {
     to_building(l, false)
 }
 
 /// `ai.farm(ids, granary or farm, {queue})`
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_farm(l: *mut c_void) -> c_int {
+fn lua_farm(l: LuaCtx<'_>) -> i32 {
     to_building(l, true)
 }
 
 /// `ai.replant(granary)` -> ok: the granary's missing field foundations laid again
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_replant(l: *mut c_void) -> c_int {
-    let l = l.cast::<lua_State>();
+fn lua_replant(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
-    let s = state_of(me_ptr);
+    let s = StateRef::of(me_ptr);
     charge(l, s, COST_COMMAND);
-    let t = WorldRead::begin();
+    let t = read_token();
     let Some(g) = Game::new(&t, me_ptr) else { return result(l, BAD_ARGUMENT, 0, 0) };
-    let id = if is_int(l, 1) { (*s).forward_id(int_at(l, 1)) } else { 0 };
-    let granary = g.own(&*s, id).filter(|c| {
+    let id = if is_int(l, 1) { s.get_mut().forward_id(int_at(l, 1)) } else { 0 };
+    let granary = g.own(s.get(), id).filter(|c| {
         let k = c.class().map_or(0, |k| k.unit_type());
         c.is_built() && c.has_tile_node() && (k == TYPE_GRANARY || k == TYPE_GRANARY_IMPROVED)
     });
     if granary.is_none() {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
-    (*s).ids2.clear();
-    (*s).ids2.push(id);
-    if !(*s).within_limits(1, now()) {
+    s.get_mut().ids2.clear();
+    s.get_mut().ids2.push(id);
+    if !s.get_mut().within_limits(1, now()) {
         return result(l, LIMIT, 0, 0);
     }
     exec_plain(&g, &message(EE_AI_UNITS_MSG_REPLANT, 1, &[V::I(id as i64)]));
-    trace_cmd(&g, &*s, "replant", OK, 1, id, 0);
+    trace_cmd(&g, s.get(), "replant", OK, 1, id, 0);
     result(l, OK, 1, 0)
 }
 
 /// `ai.cast(ids, tech, target)` / `ai.cast(ids, tech, x, y)`: a power or calamity by the first caster that can
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_cast(l: *mut c_void) -> c_int {
+fn lua_cast(l: LuaCtx<'_>) -> i32 {
     command!(l, g, s, false, Test::Any, "cast");
-    let tech = if lua_type(l, 2) == LUA_TSTRING {
+    let tech = if l.type_of(2) == LUA_TSTRING {
         tech_by_name(l, 2)
     } else if is_int(l, 2) {
         int_at(l, 2)
@@ -2610,27 +2584,27 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_cast(l: *mut c_void) -> c_int {
 }
 
 /// `ai.patrol(ids, {{x, y}, ...})`: the mobile units patrol through 2..8 points
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_patrol(l: *mut c_void) -> c_int {
+fn lua_patrol(l: LuaCtx<'_>) -> i32 {
     command!(l, g, s, false, Test::Mobile, "patrol");
-    if lua_type(l, 2) != LUA_TTABLE {
+    if l.type_of(2) != LUA_TTABLE {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
-    let n = lua_rawlen(l, 2) as i32;
+    let n = l.raw_len(2) as i32;
     if !(2..=8).contains(&n) {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
     let mut points = [(0.0f32, 0.0f32); 8];
     for k in 1..=n {
-        lua_rawgeti(l, 2, k as lua_Integer);
-        if lua_type(l, -1) != LUA_TTABLE {
-            lua_pop(l, 1);
+        l.raw_geti(2, k as i64);
+        if l.type_of(-1) != LUA_TTABLE {
+            l.pop(1);
             return result(l, BAD_ARGUMENT, 0, 0);
         }
-        lua_rawgeti(l, -1, 1);
-        lua_rawgeti(l, -2, 2);
+        l.raw_geti(-1, 1);
+        l.raw_geti(-2, 2);
         let ok = is_int(l, -2) && is_int(l, -1);
         let (x, y) = if ok { (int_at(l, -2), int_at(l, -1)) } else { (-1, -1) };
-        lua_pop(l, 3);
+        l.pop(3);
         if !ok || !g.world.map().is_some_and(|m| m.tile(x as i64, y as i64).is_some()) {
             return result(l, BAD_ARGUMENT, 0, 0);
         }
@@ -2654,11 +2628,10 @@ const NOT_IN_EPOCH: i32 = 10;
 
 /// `ai.wall(ids, type, x1, y1, x2, y2)`: the citizens lay a straight wall of the class between the two tiles, as a
 /// human's drag does (EEPlanWall); n = the citizens sent
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_wall(l: *mut c_void) -> c_int {
+fn lua_wall(l: LuaCtx<'_>) -> i32 {
     command!(l, g, s, false, Test::Citizen, "wall");
     // the class: "wall" (or nil) is the epoch's wall as the classic wall manager takes it (GetWallClass)
-    let named =
-        lua_type(l, 2) == LUA_TNIL || (lua_type(l, 2) == LUA_TSTRING && CStr::from_ptr(lua_tostring(l, 2)) == c"wall");
+    let named = l.type_of(2) == LUA_TNIL || (l.type_of(2) == LUA_TSTRING && l.str_eq(2, c"wall"));
     let unit_type = if named && host(EE_AI_UNITS_HOST_HAS_TREE, g.me_ptr, 0, 0, 0) != 0 {
         host(EE_AI_UNITS_HOST_WALL_CLASS, g.me_ptr, 0, 0, 0) as i32
     } else {
@@ -2676,11 +2649,11 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_wall(l: *mut c_void) -> c_int {
     let tech = class.technology();
     match host(EE_AI_UNITS_HOST_NODE_AFFORD, g.me_ptr, tech, 0, 0) {
         -1 => {
-            trace_cmd(&g, &*s, "wall", NOT_IN_EPOCH, 0, unit_type, 0);
+            trace_cmd(&g, s.get(), "wall", NOT_IN_EPOCH, 0, unit_type, 0);
             return result(l, NOT_IN_EPOCH, 0, 0);
         }
         0 => {
-            trace_cmd(&g, &*s, "wall", CANNOT_AFFORD, 0, unit_type, x1);
+            trace_cmd(&g, s.get(), "wall", CANNOT_AFFORD, 0, unit_type, x1);
             return result(l, CANNOT_AFFORD, 0, 0);
         }
         _ => {}
@@ -2716,18 +2689,17 @@ fn tile_size(c: &ClassView<'_>) -> i32 {
 
 /// `ai.drop_site(x, y[, kind])` -> the id of the player's nearest finished drop site for the resource kind ("food":
 /// a granary too), its tile distance and its centre x, y; nil when it has none
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_drop_site(l: *mut c_void) -> c_int {
-    let l = l.cast::<lua_State>();
+fn lua_drop_site(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
-    let s = state_of(me_ptr);
+    let s = StateRef::of(me_ptr);
     charge(l, s, 500);
     if !is_int(l, 1) || !is_int(l, 2) {
         return 0;
     }
-    let t = WorldRead::begin();
+    let t = read_token();
     let Some(g) = Game::new(&t, me_ptr) else { return 0 };
     let (x, y) = (int_at(l, 1), int_at(l, 2));
-    let food = lua_type(l, 3) == LUA_TSTRING && CStr::from_ptr(lua_tostring(l, 3)) == c"food";
+    let food = l.type_of(3) == LUA_TSTRING && l.str_eq(3, c"food");
     let mut best: Option<(UnitView<'_>, i32, i32)> = None;
     for u in g.me.units() {
         let Some(class) = u.class() else { continue };
@@ -2751,26 +2723,25 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_drop_site(l: *mut c_void) -> c_i
     }
     let Some((b, d, half)) = best else { return 0 };
     let (bx, by) = b.tile_xy();
-    lua_pushinteger(l, b.id() as lua_Integer);
-    lua_pushinteger(l, isqrt_up(d) as lua_Integer);
-    lua_pushinteger(l, (bx as i32 + half) as lua_Integer);
-    lua_pushinteger(l, (by as i32 + half) as lua_Integer);
+    l.push_integer(b.id() as i64);
+    l.push_integer(isqrt_up(d) as i64);
+    l.push_integer((bx as i32 + half) as i64);
+    l.push_integer((by as i32 + half) as i64);
     4
 }
 
 /// `ai.enemy_force(player, x, y, r)` -> n, hp, attack: the player's land soldiers within r tiles, seen or not;
 /// only for an AI that "sees_all"
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_enemy_force(l: *mut c_void) -> c_int {
-    let l = l.cast::<lua_State>();
+fn lua_enemy_force(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
-    let s = state_of(me_ptr);
+    let s = StateRef::of(me_ptr);
     charge(l, s, COST_CALL);
     if host(EE_AI_UNITS_HOST_SEES_ALL, me_ptr, 0, 0, 0) == 0 || !(1..=4).all(|i| is_int(l, i)) {
         return 0;
     }
-    let t = WorldRead::begin();
+    let t = read_token();
     let Some(g) = Game::new(&t, me_ptr) else { return 0 };
-    let p = lua_tointeger(l, 1);
+    let p = l.to_integer(1);
     if p < 0 || p as u64 >= g.world.num_players() {
         return 0;
     }
@@ -2801,25 +2772,24 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_enemy_force(l: *mut c_void) -> c
         attack += um::lrintf(attack_of(&st)) as i32;
     }
     charge(l, s, scanned * COST_SCAN);
-    lua_pushinteger(l, n as lua_Integer);
-    lua_pushinteger(l, hp as lua_Integer);
-    lua_pushinteger(l, attack as lua_Integer);
+    l.push_integer(n as i64);
+    l.push_integer(hp as i64);
+    l.push_integer(attack as i64);
     3
 }
 
 /// `ai.player_file(player)` -> {gatherers, types, military, strength}: the classic's intelligence file of a player
 /// (every unit alive, seen or not); only for an AI that "sees_all"
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_player_file(l: *mut c_void) -> c_int {
-    let l = l.cast::<lua_State>();
+fn lua_player_file(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
-    let s = state_of(me_ptr);
+    let s = StateRef::of(me_ptr);
     charge(l, s, COST_CALL);
     if host(EE_AI_UNITS_HOST_SEES_ALL, me_ptr, 0, 0, 0) == 0 || !is_int(l, 1) {
         return 0;
     }
-    let t = WorldRead::begin();
+    let t = read_token();
     let Some(g) = Game::new(&t, me_ptr) else { return 0 };
-    let p = lua_tointeger(l, 1);
+    let p = l.to_integer(1);
     if p < 0 || p as u64 >= g.world.num_players() {
         return 0;
     }
@@ -2861,30 +2831,30 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_player_file(l: *mut c_void) -> c
         strength[d] += f.mInfluence;
     }
     // (the map moves into the state's scratch before a charge can raise)
-    (*s).sorted.clear();
-    (*s).sorted.extend(types.into_iter().map(|(k, n)| EeAiUnitsSortEntry { key: n as i64, id: k }));
-    let n_types = (*s).sorted.len();
+    s.get_mut().sorted.clear();
+    s.get_mut().sorted.extend(types.into_iter().map(|(k, n)| EeAiUnitsSortEntry { key: n as i64, id: k }));
+    let n_types = s.get_mut().sorted.len();
     charge(l, s, scanned * COST_SCAN + n_types as i64 * COST_FIELD);
     const DOMAINS: [&CStr; 4] = [c"land", c"sea", c"air", c"space"];
-    lua_createtable(l, 0, 4);
+    l.create_table(0, 4);
     set_int(l, c"gatherers", gatherers);
-    lua_createtable(l, 0, n_types as c_int);
+    l.create_table(0, n_types as c_int);
     for k in 0..n_types {
-        let e = (&(*s).sorted)[k];
-        lua_pushinteger(l, e.key as lua_Integer);
-        lua_setfield(l, -2, name_of(&mut *s, e.id));
+        let e = (s.get().sorted)[k];
+        l.push_integer(e.key as i64);
+        l.set_field(-2, name_of(s.get_mut(), e.id));
     }
-    lua_setfield(l, -2, c"types".as_ptr());
-    lua_createtable(l, 0, 4);
+    l.set_field(-2, c"types");
+    l.create_table(0, 4);
     for d in 0..4 {
         set_int(l, DOMAINS[d], count[d]);
     }
-    lua_setfield(l, -2, c"military".as_ptr());
-    lua_createtable(l, 0, 4);
+    l.set_field(-2, c"military");
+    l.create_table(0, 4);
     for d in 0..4 {
         set_int(l, DOMAINS[d], strength[d]);
     }
-    lua_setfield(l, -2, c"strength".as_ptr());
+    l.set_field(-2, c"strength");
     1
 }
 
@@ -2895,28 +2865,23 @@ fn test_spawn_on() -> bool {
 
 /// TEST ONLY (EE_AI_TEST_SPAWN=1): `ai.test_town(player)` -> x, y of the player's first town centre or capitol
 /// (fog ignored); off: nil
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_test_town(l: *mut c_void) -> c_int {
-    let l = l.cast::<lua_State>();
+fn lua_test_town(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
-    let s = state_of(me_ptr);
+    let s = StateRef::of(me_ptr);
     charge(l, s, COST_CALL);
-    let t = WorldRead::begin();
+    let t = read_token();
     let Some(g) = Game::new(&t, me_ptr) else { return 0 };
-    if !test_spawn_on()
-        || !is_int(l, 1)
-        || lua_tointeger(l, 1) < 0
-        || lua_tointeger(l, 1) as u64 >= g.world.num_players()
-    {
+    if !test_spawn_on() || !is_int(l, 1) || l.to_integer(1) < 0 || l.to_integer(1) as u64 >= g.world.num_players() {
         return 0;
     }
-    let Some(p) = g.world.player(lua_tointeger(l, 1) as usize) else { return 0 };
+    let Some(p) = g.world.player(l.to_integer(1) as usize) else { return 0 };
     for u in p.units() {
         let Some(c) = u.class() else { continue };
         if (c.unit_type() == TYPE_TOWN_CENTER || c.unit_type() == TYPE_CAPITOL) && u.hit_points() > 0 {
             let half = tile_size(&c) / 2;
             let (x, y) = u.tile_xy();
-            lua_pushinteger(l, (x as i32 + half) as lua_Integer);
-            lua_pushinteger(l, (y as i32 + half) as lua_Integer);
+            l.push_integer((x as i32 + half) as i64);
+            l.push_integer((y as i32 + half) as i64);
             return 2;
         }
     }
@@ -2925,11 +2890,10 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_test_town(l: *mut c_void) -> c_i
 
 /// `ai.find_site(type, x, y, {min, max, safe, margin, far})` -> x, y: the nearest explored tile where the class
 /// can be placed, ring by ring; nil: none
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_find_site(l: *mut c_void) -> c_int {
-    let l = l.cast::<lua_State>();
+fn lua_find_site(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
-    let s = state_of(me_ptr);
-    let t = WorldRead::begin();
+    let s = StateRef::of(me_ptr);
+    let t = read_token();
     let Some(g) = Game::new(&t, me_ptr) else { return 0 };
     let unit_type = class_arg(l, 1);
     let Some(class) = class_at(&g, unit_type) else { return 0 };
@@ -2964,17 +2928,15 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_find_site(l: *mut c_void) -> c_i
                 if !tile.is_some_and(|t| g.tile_explored(&t)) {
                     continue;
                 }
-                if safe && (*s).layer_at(Layer::Threat, tx, ty) > 0 {
+                if safe && s.get_mut().layer_at(Layer::Threat, tx, ty) > 0 {
                     continue;
                 }
                 if host(EE_AI_UNITS_HOST_CAN_PLACE, me_ptr, unit_type as i64, tx as i64, ty as i64) != 0
                     && (!margin
-                        || ee_ai_units_host(
+                        || host_out_abc(
                             EE_AI_UNITS_HOST_BLOCK_TAKES,
                             me_ptr,
-                            unit_type as i64,
-                            tx as i64,
-                            ty as i64,
+                            [unit_type as i64, tx as i64, ty as i64],
                             std::ptr::from_mut(&mut size).cast(),
                         ) != 0)
                 {
@@ -2987,18 +2949,17 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_find_site(l: *mut c_void) -> c_i
         k += 1;
     }
     let Some((fx, fy)) = found else { return 0 };
-    lua_pushinteger(l, fx as lua_Integer);
-    lua_pushinteger(l, fy as lua_Integer);
+    l.push_integer(fx as i64);
+    l.push_integer(fy as i64);
     2
 }
 
 /// `ai.shore(x, y, {sea, land, max})` -> x, y, sea, land: the nearest explored land tile, ring by ring, that
 /// touches water (of the water body `sea` when given) and lies on the land mass `land` when given
-pub unsafe extern "C-unwind" fn ee_ai_units_lua_shore(l: *mut c_void) -> c_int {
-    let l = l.cast::<lua_State>();
+fn lua_shore(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
-    let s = state_of(me_ptr);
-    let t = WorldRead::begin();
+    let s = StateRef::of(me_ptr);
+    let t = read_token();
     let Some(g) = Game::new(&t, me_ptr) else { return 0 };
     let Some(map) = g.world.map() else { return 0 };
     if !is_int(l, 1) || !is_int(l, 2) {
@@ -3047,10 +3008,10 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_shore(l: *mut c_void) -> c_int {
                 if water == 0 {
                     continue;
                 }
-                lua_pushinteger(l, tx as lua_Integer);
-                lua_pushinteger(l, ty as lua_Integer);
-                lua_pushinteger(l, water as lua_Integer);
-                lua_pushinteger(l, mass as lua_Integer);
+                l.push_integer(tx as i64);
+                l.push_integer(ty as i64);
+                l.push_integer(water as i64);
+                l.push_integer(mass as i64);
                 return 4;
             }
         }
@@ -3062,202 +3023,139 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_shore(l: *mut c_void) -> c_int {
 // The registration (EECPUnitsOpen before; lane A, round 3): the `ai` table's functions in the C++ table's order (the
 // table's layout in Lua is unchanged), each a closure over the computer player (a light userdata upvalue)
 
-type Binding = unsafe extern "C-unwind" fn(*mut c_void) -> c_int;
+type Binding = fn(LuaCtx<'_>) -> i32;
 
 const UNITS_FUNCTION_COUNT: usize = 89;
 
 static UNITS_FUNCTIONS: [(&CStr, Binding); UNITS_FUNCTION_COUNT] = [
-    (c"me", ee_ai_units_lua_me),
-    (c"time", ee_ai_units_lua_time),
-    (c"players", ee_ai_units_lua_players),
-    (c"map", ee_ai_units_lua_map),
-    (c"units", ee_ai_units_lua_units),
-    (c"unit", ee_ai_units_lua_unit),
-    (c"get", ee_ai_units_lua_get),
-    (c"seen", ee_ai_units_lua_seen),
-    (c"memory", ee_ai_units_lua_memory),
-    (c"resources", ee_ai_units_lua_resources),
-    (c"tile", ee_ai_units_lua_tile),
-    (c"class", more::ee_ai_units_lua_class),
-    (c"can_hurt", more::ee_ai_units_lua_can_hurt),
-    (c"wonders", more::ee_ai_units_lua_wonders),
-    (c"events", ee_ai_units_lua_events),
-    (c"can_place", more::ee_ai_units_lua_can_place),
-    (c"reach", ee_ai_units_lua_reach),
-    (c"strength", ee_ai_units_lua_strength),
-    (c"move", ee_ai_units_lua_move),
-    (c"attack", ee_ai_units_lua_attack),
-    (c"attack_ground", ee_ai_units_lua_attack_ground),
-    (c"gather", ee_ai_units_lua_gather),
-    (c"build", ee_ai_units_lua_build),
-    (c"repair", ee_ai_units_lua_repair),
-    (c"garrison", ee_ai_units_lua_garrison),
-    (c"load", ee_ai_units_lua_load),
-    (c"unload", ee_ai_units_lua_unload),
-    (c"train", ee_ai_units_lua_train),
-    (c"research", ee_ai_units_lua_research),
-    (c"stance", ee_ai_units_lua_stance),
-    (c"stop", ee_ai_units_lua_stop),
-    (c"explore", ee_ai_units_lua_explore),
-    (c"delete", ee_ai_units_lua_delete),
-    (c"take", ee_ai_units_lua_take),
-    (c"release", ee_ai_units_lua_release),
-    (c"reflex", ee_ai_units_lua_reflex),
-    (c"test_spawn", more::ee_ai_units_lua_test_spawn),
-    (c"test_town", ee_ai_units_lua_test_town),
-    (c"danger", ee_ai_units_lua_danger),
-    (c"danger_box", ee_ai_units_lua_danger_box),
-    (c"mark", ee_ai_units_lua_mark),
-    (c"route", ee_ai_units_lua_route),
-    (c"find_site", ee_ai_units_lua_find_site),
-    (c"heal", ee_ai_units_lua_heal),
-    (c"rally", ee_ai_units_lua_rally),
-    (c"cancel", ee_ai_units_lua_cancel),
-    (c"improve", more::ee_ai_units_lua_improve),
-    (c"improve_cost", more::ee_ai_units_lua_improve_cost),
-    (c"formation", ee_ai_units_lua_formation),
-    (c"pack", ee_ai_units_lua_pack),
-    (c"dropoff", ee_ai_units_lua_dropoff),
-    (c"farm", ee_ai_units_lua_farm),
-    (c"cast", ee_ai_units_lua_cast),
-    (c"replant", ee_ai_units_lua_replant),
-    (c"path_len", ee_ai_units_lua_path_len),
-    (c"drop_site", ee_ai_units_lua_drop_site),
-    (c"shore", ee_ai_units_lua_shore),
-    (c"water_sites", more::ee_ai_units_lua_water_sites),
-    (c"area", more::ee_ai_units_lua_area),
-    (c"garrison_fill", more::ee_ai_units_lua_garrison_fill),
-    (c"enemy_force", ee_ai_units_lua_enemy_force),
-    (c"player_file", ee_ai_units_lua_player_file),
-    (c"area_point", more::ee_ai_units_lua_area_point),
-    (c"forest_point", more::ee_ai_units_lua_forest_point),
-    (c"hill_point", more::ee_ai_units_lua_hill_point),
-    (c"choke_point", more::ee_ai_units_lua_choke_point),
-    (c"wall_path", more::ee_ai_units_lua_wall_path),
-    (c"wall_route", more::ee_ai_units_lua_wall_route),
-    (c"wall_route_result", more::ee_ai_units_lua_wall_route_result),
-    (c"wall_line", more::ee_ai_units_lua_wall_line),
-    (c"wall_stretches", more::ee_ai_units_lua_wall_stretches),
-    (c"enemy_near", more::ee_ai_units_lua_enemy_near),
-    (c"unexplored", more::ee_ai_units_lua_unexplored),
-    (c"config", ee_ai_units_lua_config),
-    (c"used", more::ee_ai_units_lua_used),
-    (c"wall", ee_ai_units_lua_wall),
-    (c"gate", more::ee_ai_units_lua_gate),
-    (c"lock", ee_ai_units_lua_lock),
-    (c"tribute", more::ee_ai_units_lua_tribute),
-    (c"trade", more::ee_ai_units_lua_trade),
-    (c"diplomacy", more::ee_ai_units_lua_diplomacy),
-    (c"patrol", ee_ai_units_lua_patrol),
-    (c"tuning", more::ee_ai_units_lua_tuning),
-    (c"techs", more::ee_ai_units_lua_techs),
-    (c"epoch", more::ee_ai_units_lua_epoch),
-    (c"gatherers", ee_ai_units_lua_gatherers),
-    (c"place", more::ee_ai_units_lua_place),
-    (c"site_blocked", more::ee_ai_units_lua_site_blocked),
-    (c"build_unsafe", more::ee_ai_units_lua_build_unsafe),
+    (c"me", lua_me),
+    (c"time", lua_time),
+    (c"players", lua_players),
+    (c"map", lua_map),
+    (c"units", lua_units),
+    (c"unit", lua_unit),
+    (c"get", lua_get),
+    (c"seen", lua_seen),
+    (c"memory", lua_memory),
+    (c"resources", lua_resources),
+    (c"tile", lua_tile),
+    (c"class", more::lua_class),
+    (c"can_hurt", more::lua_can_hurt),
+    (c"wonders", more::lua_wonders),
+    (c"events", lua_events),
+    (c"can_place", more::lua_can_place),
+    (c"reach", lua_reach),
+    (c"strength", lua_strength),
+    (c"move", lua_move),
+    (c"attack", lua_attack),
+    (c"attack_ground", lua_attack_ground),
+    (c"gather", lua_gather),
+    (c"build", lua_build),
+    (c"repair", lua_repair),
+    (c"garrison", lua_garrison),
+    (c"load", lua_load),
+    (c"unload", lua_unload),
+    (c"train", lua_train),
+    (c"research", lua_research),
+    (c"stance", lua_stance),
+    (c"stop", lua_stop),
+    (c"explore", lua_explore),
+    (c"delete", lua_delete),
+    (c"take", lua_take),
+    (c"release", lua_release),
+    (c"reflex", lua_reflex),
+    (c"test_spawn", more::lua_test_spawn),
+    (c"test_town", lua_test_town),
+    (c"danger", lua_danger),
+    (c"danger_box", lua_danger_box),
+    (c"mark", lua_mark),
+    (c"route", lua_route),
+    (c"find_site", lua_find_site),
+    (c"heal", lua_heal),
+    (c"rally", lua_rally),
+    (c"cancel", lua_cancel),
+    (c"improve", more::lua_improve),
+    (c"improve_cost", more::lua_improve_cost),
+    (c"formation", lua_formation),
+    (c"pack", lua_pack),
+    (c"dropoff", lua_dropoff),
+    (c"farm", lua_farm),
+    (c"cast", lua_cast),
+    (c"replant", lua_replant),
+    (c"path_len", lua_path_len),
+    (c"drop_site", lua_drop_site),
+    (c"shore", lua_shore),
+    (c"water_sites", more::lua_water_sites),
+    (c"area", more::lua_area),
+    (c"garrison_fill", more::lua_garrison_fill),
+    (c"enemy_force", lua_enemy_force),
+    (c"player_file", lua_player_file),
+    (c"area_point", more::lua_area_point),
+    (c"forest_point", more::lua_forest_point),
+    (c"hill_point", more::lua_hill_point),
+    (c"choke_point", more::lua_choke_point),
+    (c"wall_path", more::lua_wall_path),
+    (c"wall_route", more::lua_wall_route),
+    (c"wall_route_result", more::lua_wall_route_result),
+    (c"wall_line", more::lua_wall_line),
+    (c"wall_stretches", more::lua_wall_stretches),
+    (c"enemy_near", more::lua_enemy_near),
+    (c"unexplored", more::lua_unexplored),
+    (c"config", lua_config),
+    (c"used", more::lua_used),
+    (c"wall", lua_wall),
+    (c"gate", more::lua_gate),
+    (c"lock", lua_lock),
+    (c"tribute", more::lua_tribute),
+    (c"trade", more::lua_trade),
+    (c"diplomacy", more::lua_diplomacy),
+    (c"patrol", lua_patrol),
+    (c"tuning", more::lua_tuning),
+    (c"techs", more::lua_techs),
+    (c"epoch", more::lua_epoch),
+    (c"gatherers", lua_gatherers),
+    (c"place", more::lua_place),
+    (c"site_blocked", more::lua_site_blocked),
+    (c"build_unsafe", more::lua_build_unsafe),
 ];
+
+unsafe extern "C-unwind" fn untraced<const K: usize>(l: *mut lua_State) -> c_int {
+    let (_, f) = UNITS_FUNCTIONS[K];
+    f(LuaCtx::from_raw(l)) as c_int
+}
 
 /// TEST ONLY (EE_AI_BINDING_TRACE, binding_trace.rs): each binding's arguments and results, the port's golden
 unsafe extern "C-unwind" fn traced<const K: usize>(l: *mut lua_State) -> c_int {
     let (name, f) = UNITS_FUNCTIONS[K];
     crate::ai::binding_trace::ee_ai_binding_trace_enter(l.cast(), name.as_ptr());
-    let n = f(l.cast());
+    let n = f(LuaCtx::from_raw(l)) as c_int;
     crate::ai::binding_trace::ee_ai_binding_trace_leave(l.cast(), name.as_ptr(), n);
     n
 }
 
-static UNITS_TRACED: [lua_CFunction; UNITS_FUNCTION_COUNT] = [
-    traced::<0>,
-    traced::<1>,
-    traced::<2>,
-    traced::<3>,
-    traced::<4>,
-    traced::<5>,
-    traced::<6>,
-    traced::<7>,
-    traced::<8>,
-    traced::<9>,
-    traced::<10>,
-    traced::<11>,
-    traced::<12>,
-    traced::<13>,
-    traced::<14>,
-    traced::<15>,
-    traced::<16>,
-    traced::<17>,
-    traced::<18>,
-    traced::<19>,
-    traced::<20>,
-    traced::<21>,
-    traced::<22>,
-    traced::<23>,
-    traced::<24>,
-    traced::<25>,
-    traced::<26>,
-    traced::<27>,
-    traced::<28>,
-    traced::<29>,
-    traced::<30>,
-    traced::<31>,
-    traced::<32>,
-    traced::<33>,
-    traced::<34>,
-    traced::<35>,
-    traced::<36>,
-    traced::<37>,
-    traced::<38>,
-    traced::<39>,
-    traced::<40>,
-    traced::<41>,
-    traced::<42>,
-    traced::<43>,
-    traced::<44>,
-    traced::<45>,
-    traced::<46>,
-    traced::<47>,
-    traced::<48>,
-    traced::<49>,
-    traced::<50>,
-    traced::<51>,
-    traced::<52>,
-    traced::<53>,
-    traced::<54>,
-    traced::<55>,
-    traced::<56>,
-    traced::<57>,
-    traced::<58>,
-    traced::<59>,
-    traced::<60>,
-    traced::<61>,
-    traced::<62>,
-    traced::<63>,
-    traced::<64>,
-    traced::<65>,
-    traced::<66>,
-    traced::<67>,
-    traced::<68>,
-    traced::<69>,
-    traced::<70>,
-    traced::<71>,
-    traced::<72>,
-    traced::<73>,
-    traced::<74>,
-    traced::<75>,
-    traced::<76>,
-    traced::<77>,
-    traced::<78>,
-    traced::<79>,
-    traced::<80>,
-    traced::<81>,
-    traced::<82>,
-    traced::<83>,
-    traced::<84>,
-    traced::<85>,
-    traced::<86>,
-    traced::<87>,
-    traced::<88>,
-];
+macro_rules! dispatch_table {
+    ($fn:ident; $($k:literal),* $(,)?) => {
+        [$($fn::<$k>,)*]
+    };
+}
+
+static UNITS_UNTRACED: [lua_CFunction; UNITS_FUNCTION_COUNT] = dispatch_table!(
+    untraced;
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+    20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
+    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
+    60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
+    80, 81, 82, 83, 84, 85, 86, 87, 88
+);
+
+static UNITS_TRACED: [lua_CFunction; UNITS_FUNCTION_COUNT] = dispatch_table!(
+    traced;
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+    20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
+    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
+    60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
+    80, 81, 82, 83, 84, 85, 86, 87, 88
+);
 
 /// The ai.* functions (`EECPLuaConfig::mOpen`: the `ai` table on top of the stack; the context is the
 /// EEComputerPlayer). Makes the player's per-unit state.
@@ -3271,10 +3169,9 @@ pub unsafe extern "C" fn ee_ai_units_open(state: *mut c_void, player: *mut c_voi
     if trace {
         crate::ai::binding_trace::ee_ai_binding_trace_set_out(crate::ai::next_game::debug_out);
     }
-    for (k, &(name, f)) in UNITS_FUNCTIONS.iter().enumerate() {
+    for (k, &(name, _)) in UNITS_FUNCTIONS.iter().enumerate() {
         lua_pushlightuserdata(l, player);
-        // SAFETY: a binding takes the lua_State as a void pointer: the same ABI
-        let f = if trace { UNITS_TRACED[k] } else { std::mem::transmute::<Binding, lua_CFunction>(f) };
+        let f = if trace { UNITS_TRACED[k] } else { UNITS_UNTRACED[k] };
         lua_pushcclosure(l, f, 1);
         lua_setfield(l, -2, name.as_ptr());
     }

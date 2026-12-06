@@ -178,7 +178,11 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
                 crate::units::player_lists::EE_UNITS_LISTS_WONDERS,
             ) as u32 as i64,
             // ScaleCost: the computer player's (EEComputerPlayer::ScaleCost)
-            EE_AI_UNITS_HOST_SCALE_COST => (*crate::cp::fields::fields_of(me as u64)).scale_cost(a as i32) as i64,
+            EE_AI_UNITS_HOST_SCALE_COST => crate::ai::ai_world(|w| {
+                w.player_id_of_addr(me as usize)
+                    .and_then(|pid| w.computer_player(pid))
+                    .map_or(0, |cp| cp.fields.scale_cost(a as i32) as i64)
+            }),
             // CanProduce(a, b, 1, c, 3, NULL): the computer player's (EEComputerPlayer::CanProduce)
             EE_AI_UNITS_HOST_CAN_PRODUCE_AS => {
                 i64::from(crate::cp::player_game::ee_cp_pl_can_produce(me as u64, a as i32, b as i32, 1, c != 0, 3, 0))
@@ -254,10 +258,14 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
             }
             // EEPlayer::GetPopulationLimit's base: mPopulationLimitBonus + mShareBonus + gWorld.mPlayerPopulationLimit
             EE_AI_UNITS_HOST_T_POP_LIMIT => {
-                let f = &*crate::world::player_fields::fields_of(me as u64);
+                let (bonus, share) = crate::ai::ai_world(|w| {
+                    w.player_id_of_addr(me as usize)
+                        .and_then(|pid| w.player(pid))
+                        .map_or((0, 0), |p| (p.fields.mPopulationLimitBonus, p.fields.mShareBonus))
+                });
                 let t = WorldRead::begin();
                 let world = WorldView::global(&t).map_or(0, |w| w.player_population_limit());
-                f.mPopulationLimitBonus.wrapping_add(f.mShareBonus).wrapping_add(world as i32) as i64
+                bonus.wrapping_add(share).wrapping_add(world as i32) as i64
             }
             EE_AI_UNITS_HOST_T_BEHAVIORS => 0,
             // EEAreTilesLevel over the record's tiles
