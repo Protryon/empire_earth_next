@@ -13,7 +13,7 @@ use crate::cfgtab::*;
 use crate::compcfg::EeWonCcOp as O;
 use crate::compobj::EeWonCompCall as K;
 use crate::records::{EE_WON_BROWSER_VIEW_AT, EE_WON_COMPONENT_SIZE};
-use crate::registry::{find, EeWonGuiKind as G};
+use crate::registry::EeWonGuiKind as G;
 
 const PTR: usize = std::mem::size_of::<usize>();
 
@@ -1324,7 +1324,7 @@ pub(crate) fn tab_op(
             0
         }
         // `WONCompCast<ScrollArea>((Component*)x) != NULL`: every scroll area has its pane
-        T::IsScrollArea => isize::from(x != 0 && !find(x, G::Pane).is_null()),
+        T::IsScrollArea => isize::from(crate::registry::has_kind(x, G::Pane)),
         // `((Scrollbar*)comp)->SetScrollRect(new Button)` (R6 WON GUI round 51: Scrollbar has no view)
         T::NewScrollRect => {
             let bar = crate::registry::lookup_arc::<crate::barobj::EeWonScrollbar>(comp()?)?;

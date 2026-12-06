@@ -320,7 +320,7 @@ pub(crate) fn fwd_op(comp: isize, op: Op, a: isize, b: isize, c: isize) -> Optio
         Op::ScrollerSetScrollbar => z(scroller(a)?.call(S::SetScrollbar, b, 0, 0)),
         // the multi-column list's header
         Op::AsHeader => {
-            if a != 0 && !crate::registry::find(a, Kind::MHead).is_null() {
+            if crate::registry::has_kind(a, Kind::MHead) {
                 a
             } else {
                 0

@@ -14,7 +14,7 @@ use crate::compobj::EeWonComp as K;
 use crate::compobj::EeWonCompCall as KC;
 use crate::guihost::EeWonGuiOp as Op;
 use crate::records::{EE_WON_COMPONENT_SIZE, EE_WON_ROOT_WINDOW_AT};
-use crate::registry::{find, EeWonGuiKind as G};
+use crate::registry::EeWonGuiKind as G;
 
 const _: () = assert!(EE_WON_COMP_MEMBERS_AT + std::mem::size_of::<EeWonCompMembers>() == EE_WON_COMPONENT_SIZE);
 
@@ -261,7 +261,7 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
         // `dynamic_cast<ScrollbarScroller*>((Scroller*)a)`: every scroller is one (no class derives from Scroller
         // but ScrollbarScroller)
         Op::ScrollerAsBars => {
-            if a != 0 && !find(a, G::Scroller).is_null() {
+            if crate::registry::has_kind(a, G::Scroller) {
                 a
             } else {
                 0
@@ -360,7 +360,7 @@ fn scroll_virt(c: isize, v: ScrollVirt, a: isize) -> isize {
         V::ListSelChangedHook => crate::registry::lookup_arc::<crate::menuobj::EeWonMenu>(c)
             .map_or(0, |m| m.call(crate::menuobj::EeWonMenuCall::ListSelChangedHook, 0, 0, 0)),
         V::Sort => {
-            if !find(c, G::Tree).is_null() {
+            if crate::registry::has_kind(c, G::Tree) {
                 return 0;
             }
             list.map_or(0, |l| l.call(L::Sort, 0, 0, 0))

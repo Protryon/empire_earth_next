@@ -185,6 +185,19 @@ pub fn unregister_arc<T: Send + Sync + Registered>(widget: usize, obj: &Arc<T>) 
     }
 }
 
+/// Whether `widget` currently has a live registered object of `kind` (either legacy handle or typed `Arc`).
+pub fn has_kind(widget: isize, kind: EeWonGuiKind) -> bool {
+    if widget == 0 {
+        return false;
+    }
+    let m = maps();
+    let key = (widget as usize, kind);
+    if m.by_widget.contains_key(&key) {
+        return true;
+    }
+    m.by_widget_arc.get(&key).is_some_and(|w| w.strong_count() > 0)
+}
+
 /// Looks up `widget`'s typed `Arc`-backed object of `T`'s kind (upgrading its `Weak` back-reference).
 pub fn lookup_arc<T: Send + Sync + Registered>(widget: isize) -> Option<Arc<T>> {
     let weak = maps().by_widget_arc.get(&(widget as usize, T::KIND))?.clone();
