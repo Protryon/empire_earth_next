@@ -161,6 +161,13 @@ unsafe fn ee_ai_units_host(op: i32, player: *mut c_void, a: i64, b: i64, c: i64,
     }
 }
 
+pub(super) fn cpp_call(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_void) -> i64 {
+    // SAFETY: the C++ switch over the live game, on the simulation thread
+    unsafe {
+        tech_ops::op(op, me, a, b).unwrap_or_else(|| (crate::host::game().ee_ai_units_host_cpp)(op, me, a, b, c, out))
+    }
+}
+
 fn host(op: i32, me: *mut c_void, a: i64, b: i64, c: i64) -> i64 {
     host_out_abc(op, me, [a, b, c], std::ptr::null_mut())
 }
@@ -573,8 +580,7 @@ fn upgrade_attack_range(g: &Game<'_>, r: &Remembered) -> Option<(i32, i32)> {
     }
     let owner = g.player_slot(r.player).filter(|_| r.player > 0)?;
     let h = host(EE_AI_UNITS_HOST_UPGRADE, std::ptr::null_mut(), owner.handle() as i64, r.unit_type as i64, 0) as u64;
-    // SAFETY: the player's live upgrade object
-    let st = unsafe { StatsView::of(g.t, h) }?;
+    let st = crate::ai::stats_view(g.t, h)?;
     Some((um::lrintf(attack_of(&st)) as i32, um::floor(st.range()) as i32))
 }
 

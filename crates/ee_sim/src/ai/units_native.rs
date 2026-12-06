@@ -28,10 +28,7 @@ fn behavior_at(index: usize) -> *mut c_void {
 }
 
 /// The computer player's operation on its own host (EEComputerPlayer.cpp's `EE_CP_PLAYER_*`), `v` its values.
-///
-/// # Safety
-/// `me` is a live computer player.
-unsafe fn cp_op(me: *mut c_void, op: i32, a: u64, v: &[i64]) -> i64 {
+fn cp_op(me: *mut c_void, op: i32, a: u64, v: &[i64]) -> i64 {
     let ctx = crate::cp::player_game::ctx_of(me as u64);
     let mut io = crate::cp::place_game::place_io();
     io.v[..v.len()].copy_from_slice(v);
@@ -266,8 +263,7 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
         // EEAreTilesLevel over the record's tiles
         EE_AI_UNITS_HOST_TILES_LEVEL => {
             let r = &*out.cast::<EeAiUnitsTiles>();
-            let tiles: Vec<[i32; 2]> =
-                (0..r.len as usize).map(|i| [*r.xy.add(2 * i) as i32, *r.xy.add(2 * i + 1) as i32]).collect();
+            let tiles: Vec<[i32; 2]> = r.xy.iter().map(|&(x, y)| [x, y]).collect();
             i64::from(crate::units::ucn_noted::tiles_level(&tiles))
         }
         EE_AI_UNITS_HOST_EVENT_EFFECTS => {

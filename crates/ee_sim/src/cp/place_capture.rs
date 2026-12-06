@@ -90,13 +90,11 @@ fn fields_hash(fields: &EeCpFields) -> u64 {
     capture_record::fnv(FNV_BASIS, bytes)
 }
 
-/// The placement's town centre tile (a `U2DPoint<long>`) and its Rust data (`EECPPlacement` is the record
-/// [`super::placement::EeCpPlacementObj`]: EEWorldLayout.cpp checks it).
-///
-fn placement_parts(placement: u64) -> ([i32; 2], *const EeCpPlacement) {
+/// Runs `f` with the placement's town centre tile and Rust data (`EECPPlacement` is `EeCpPlacementObj`).
+fn with_placement_parts<R>(placement: u64, f: impl FnOnce([i32; 2], &EeCpPlacement) -> R) -> R {
     let o = std::ptr::with_exposed_provenance::<super::placement::EeCpPlacementObj>(placement as usize);
-    // SAFETY: `placement` is a live `EECPPlacement`
-    unsafe { ([(*o).town[0] as i32, (*o).town[1] as i32], (*o).rust) }
+    // SAFETY: `placement` is a live `EECPPlacement` whose `rust` pointer is initialized by its constructor.
+    unsafe { f([(*o).town[0] as i32, (*o).town[1] as i32], &*(*o).rust) }
 }
 
 /// The computer player's state (CPEV, at the close): the record's hash, the lists' digest, the town centre tile.
@@ -118,13 +116,13 @@ impl EeCpPlaceScope {
         if placement == 0 {
             return;
         }
-        let (town, rust) = placement_parts(placement);
-        self.word(town[0] as u32);
-        self.word(town[1] as u32);
-        // SAFETY: a live placement's data (EECPPlacement's constructor makes it)
-        for w in placement_digest(unsafe { &*rust }) {
-            self.word(w);
-        }
+        with_placement_parts(placement, |town, rust| {
+            self.word(town[0] as u32);
+            self.word(town[1] as u32);
+            for w in placement_digest(rust) {
+                self.word(w);
+            }
+        });
     }
     /// The computer player's state (CPEV, at the close): the record's hash, the lists' digest, the town centre tile.
     fn player_state(&mut self) {
@@ -137,9 +135,10 @@ impl EeCpPlaceScope {
         }
         let placement = cp.objects.mPlacement as u64;
         if placement != 0 {
-            let (town, _) = placement_parts(placement);
-            self.word(town[0] as u32);
-            self.word(town[1] as u32);
+            with_placement_parts(placement, |town, _| {
+                self.word(town[0] as u32);
+                self.word(town[1] as u32);
+            });
         }
     }
 }

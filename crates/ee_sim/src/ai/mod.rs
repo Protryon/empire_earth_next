@@ -83,6 +83,13 @@ pub(crate) fn player_view<'t>(
     unsafe { crate::world::PlayerView::of(t, player as u64) }
 }
 
+/// Shared-read helper for a live upgrade/stats handle inside `ai`.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn stats_view<'t>(t: &'t crate::world::WorldRead, handle: u64) -> Option<crate::world::StatsView<'t>> {
+    // SAFETY: `handle` is 0 or a live stats object on the simulation thread.
+    unsafe { crate::world::StatsView::of(t, handle) }
+}
+
 /// Resolves a transitional unit handle to a typed [`crate::ids::UnitId`] through the `ai` boundary.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn unit_id_of(handle: u64) -> Option<crate::ids::UnitId> {

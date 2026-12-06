@@ -25,13 +25,7 @@ pub const EE_AI_UNITS_HOST_TAKE_RESOURCE: i32 = 138;
 pub const EE_AI_UNITS_HOST_ADD_RESOURCE: i32 = 139;
 pub const EE_AI_UNITS_HOST_ADD_TRIBUTE: i32 = 140;
 
-fn cpp(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_void) -> i64 {
-    // SAFETY: the C++ switch over the live game, on the simulation thread
-    unsafe {
-        super::tech_ops::op(op, me, a, b)
-            .unwrap_or_else(|| (crate::host::game().ee_ai_units_host_cpp)(op, me, a, b, c, out))
-    }
-}
+use super::cpp_call as cpp;
 
 /// The operations whose bodies are Rust (None: the others').
 ///
@@ -56,7 +50,7 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
         }
         EE_AI_UNITS_HOST_WALL_CLASS => epoch_class(me, PLCE_WALL_CLASS, crate::cp::place_game::ee_cp_wall_class),
         more::EE_AI_UNITS_HOST_GATE_CLASS => epoch_class(me, PLCE_GATE_CLASS, crate::cp::place_game::ee_cp_gate_class),
-        more::EE_AI_UNITS_HOST_PLACE => i64::from(place(me, &mut *out.cast::<more::EeAiUnitsPlace>())),
+        more::EE_AI_UNITS_HOST_PLACE => i64::from(place(me, &mut *out.cast::<more::EeAiUnitsPlace<'_>>())),
         _ => return None,
     })
 }
@@ -104,16 +98,9 @@ fn epoch_class(me: *mut c_void, method: u32, class: fn(i32) -> i32) -> i64 {
 }
 
 /// `EECPNextPlaceSearch`: the Lua verbs' placement search (ee_sim::cp::placement next_place_search).
-///
-/// # Safety
-/// `me` the live computer player.
-unsafe fn place(me: *mut c_void, p: &mut more::EeAiUnitsPlace) -> bool {
+fn place(me: *mut c_void, p: &mut more::EeAiUnitsPlace<'_>) -> bool {
     let scope = Plce::open(me, PLCE_NEXT_PLACE_SEARCH);
-    let units: Vec<i64> = if p.units_len == 0 {
-        Vec::new()
-    } else {
-        std::slice::from_raw_parts(p.units, p.units_len).iter().map(|&u| u as i64).collect()
-    };
+    let units: Vec<i64> = p.units.iter().map(|&u| u as i64).collect();
     scope.i(p.unit_type as i64).i(p.mode as i64).i(p.x as i64).i(p.y as i64).i(p.first as i64).i(p.last as i64);
     scope.i(units.len() as i64);
     for &u in &units {

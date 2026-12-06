@@ -19,7 +19,6 @@ use super::fields::EeCpFields;
 use super::lists::EeCpDangerZone;
 use super::place_capture::{self as pc, EeCpPlaceScope};
 use super::place_game::{self as pg, EeCpPlaceCtx, EeCpPlaceIo};
-use super::place_host::EeCpUnitInfo;
 use super::player_ops::{self as ops, cpev, plce, FavoriteClass};
 use super::save::{self, EeCpLoaded};
 use super::timers::{EE_CP_STATE_PUSH_PLAYER, EE_CP_STATE_PUSH_ZONE, EE_CP_STATE_ZONE, EE_CP_STATE_ZONES};
@@ -114,8 +113,7 @@ pub struct EeCpUnitSwap {
 
 /// The kind-of-host dispatch ([`pg`]'s): the player's operations from 300, the centres' from 100, the placement's.
 fn call(ctx: &EeCpPlaceCtx, op: i32, a: u64, b: u64, io: &mut EeCpPlaceIo) -> i64 {
-    // SAFETY: the C++ switches read the live objects the bodies hand them
-    unsafe { pg::host_call(ctx, op, a, b, io) }
+    pg::host_call(ctx, op, a, b, io)
 }
 
 fn world_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
@@ -123,17 +121,11 @@ fn world_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
 }
 
 fn with_player_view<R>(player: u64, f: impl FnOnce(PlayerView<'_>) -> R) -> Option<R> {
-    world_read(|t| {
-        // SAFETY: `player` is 0 or a live player for this read
-        unsafe { PlayerView::of(t, player) }.map(f)
-    })
+    world_read(|t| crate::cp::cp_player_view(t, player).map(f))
 }
 
 fn with_class_view<R>(class: u64, f: impl FnOnce(ClassView<'_>) -> R) -> Option<R> {
-    world_read(|t| {
-        // SAFETY: `class` is 0 or a live class for this read
-        unsafe { ClassView::of(t, class) }.map(f)
-    })
+    world_read(|t| crate::cp::cp_class_view(t, class).map(f))
 }
 
 fn with_node_view<R>(node: u64, f: impl FnOnce(NodeView<'_>) -> R) -> Option<R> {
@@ -156,15 +148,7 @@ fn ptr_const<T>(h: u64) -> *const T {
     std::ptr::with_exposed_provenance(h as usize)
 }
 fn io() -> EeCpPlaceIo {
-    EeCpPlaceIo {
-        v: [0; 6],
-        f: [0.0; 3],
-        unit: EeCpUnitInfo::default(),
-        input: std::ptr::null(),
-        input_len: 0,
-        list: std::ptr::null_mut(),
-        order: std::ptr::null_mut(),
-    }
+    EeCpPlaceIo::default()
 }
 
 /// The game of one call: the player's context and its operations.
@@ -402,18 +386,30 @@ fn land_building(unit: u64) -> bool {
 pub fn ee_cp_pl_init(player: u64) {
     let cp = Cp::of(player);
     let behaviors_guard = ee_data::tables::cp_behaviors();
-    // SAFETY: the table's records are `EECPBehavior`s (EeCpBehavior is their layout), held locked across init
-    let behaviors = unsafe {
-        std::slice::from_raw_parts(
-            behaviors_guard.as_ptr().cast::<super::init::EeCpBehavior>(),
-            super::init::EE_CP_BEHAVIORS,
-        )
-    };
+    let behaviors: [super::init::EeCpBehavior; super::init::EE_CP_BEHAVIORS] = std::array::from_fn(|i| {
+        let b = behaviors_guard[i];
+        super::init::EeCpBehavior {
+            unused1: b.mUnused1,
+            index: b.mIndex,
+            i1_min: b.mIntValue1Min,
+            i1_max: b.mIntValue1Max,
+            i1: b.mIntValue1,
+            i2_min: b.mIntValue2Min,
+            i2_max: b.mIntValue2Max,
+            i2: b.mIntValue2,
+            unused2: b.mUnused2,
+            float_min: b.mFloatSliderMin,
+            float_max: b.mFloatSliderMax,
+            float_scale: b.mFloatSliderScale,
+            fv: b.mFloatValue,
+            settable: b.mIsSettable,
+        }
+    });
+    drop(behaviors_guard);
     let level = cp.q(EE_CP_PLAYER_AI_LEVEL, 0, 0, &[]) as i32;
     let cheat = cp.cheat_on(ops::CHEAT_COST);
-    super::init::init(cp.fields(), behaviors, level, cp.ctx.player_id as u32, cheat);
+    super::init::init(cp.fields(), &behaviors, level, cp.ctx.player_id as u32, cheat);
     cp.fields().mLists = Some(Box::default());
-    drop(behaviors_guard);
     placement_new(player);
     // `mComputerPlayer = this` (the `EEPlayer` base is at offset 0: EEWorldLayout.cpp checks it)
     cp.player_mut().objects.mComputerPlayer = ptr_mut(player);
@@ -1482,33 +1478,39 @@ struct SaveCtx {
     primitive: EeUnitsPlayerSaveFn,
 }
 
-fn primitive(cp: &Cp) -> EeUnitsPlayerSaveFn {
-    let f = cp.q(EE_CP_PLAYER_SAVE_PRIMITIVE, 0, 0, &[]) as usize;
-    // SAFETY: the C++'s EESaveFilePrimitive
-    unsafe { std::mem::transmute::<usize, EeUnitsPlayerSaveFn>(f) }
+fn primitive() -> EeUnitsPlayerSaveFn {
+    crate::units::player_save_members::file_primitive
 }
 
-unsafe extern "C" fn save_op(ctx: *mut c_void, op: i32, index: u32, io: *mut EeUnitsPlayerSaveIo) -> i32 {
-    let c = &*ctx.cast::<SaveCtx>();
-    let cp = &c.cp;
-    let file = ptr_mut(c.file);
-    match op {
-        save::EE_CP_SAVE_PLACEMENT_LOAD => placement_file(c, true),
-        save::EE_CP_SAVE_PLACEMENT_SAVE => placement_file(c, false),
-        save::EE_CP_SAVE_TOWN_TILE => {
-            (*io).i = *cp.ctx.town.add(index as usize) as i64;
-            0
+fn make_save_file<'a>(c: &'a SaveCtx) -> super::file::SaveFile<'a> {
+    super::file::SaveFile::from_fn(move |op, index, io| {
+        let cp = &c.cp;
+        let file = ptr_mut(c.file);
+        // SAFETY: `c` holds a live player context, live `FSFile`, and valid `c.primitive`.
+        unsafe {
+            match op {
+                save::EE_CP_SAVE_PLACEMENT_LOAD => placement_file(c, true),
+                save::EE_CP_SAVE_PLACEMENT_SAVE => placement_file(c, false),
+                save::EE_CP_SAVE_TOWN_TILE => {
+                    io.i = *cp.ctx.town.add(index as usize) as i64;
+                    0
+                }
+                save::EE_CP_SAVE_SET_TOWN_TILE => {
+                    *cp.ctx.town.add(index as usize) = io.i as i32;
+                    0
+                }
+                save::EE_CP_SAVE_CENTER_LOAD => {
+                    let mut sf = super::file::SaveFile::new(file, c.primitive);
+                    pg::center_load(&cp.ctx, &mut sf, c.major, c.minor)
+                }
+                save::EE_CP_SAVE_CENTER_SAVE => {
+                    let mut sf = super::file::SaveFile::new(file, c.primitive);
+                    pg::center_save_at(&cp.ctx, index as usize, &mut sf, c.major, c.minor)
+                }
+                _ => (c.primitive)(file, op, index, io),
+            }
         }
-        save::EE_CP_SAVE_SET_TOWN_TILE => {
-            *cp.ctx.town.add(index as usize) = (*io).i as i32;
-            0
-        }
-        save::EE_CP_SAVE_CENTER_LOAD => pg::center_load(&cp.ctx, file, c.primitive, c.major, c.minor),
-        save::EE_CP_SAVE_CENTER_SAVE => {
-            pg::center_save_at(&cp.ctx, index as usize, file, c.primitive, c.major, c.minor)
-        }
-        _ => (c.primitive)(file, op, index, io),
-    }
+    })
 }
 
 /// `Save`: the player's, then ee_sim::cp::save's block.
@@ -1519,10 +1521,11 @@ pub unsafe fn ee_cp_pl_save(player: u64, major: u32, minor: u32, file: u64) -> i
     let cp = Cp::of(player);
     let r = cp.q(EE_CP_PLAYER_BASE_SAVE, file, 0, &[major as i64, minor as i64]) as i32;
     let now = cp.now() as u32;
-    let fields = cp.ctx.fields;
-    let primitive = primitive(&cp);
+    let fields = &*cp.ctx.fields;
+    let primitive = primitive();
     let c = SaveCtx { cp, file, major: major as u32, minor: minor as u32, primitive };
-    save::save(std::ptr::from_ref(&c).cast_mut().cast(), save_op, fields, major as u32, minor as u32, now, r) as i32
+    let mut sf = make_save_file(&c);
+    save::save(&mut sf, fields, major as u32, minor as u32, now, r) as i32
 }
 
 /// `Load`: the player's, then ee_sim::cp::save's block; the favourites and their history and the running values
@@ -1534,18 +1537,11 @@ pub unsafe fn ee_cp_pl_load(player: u64, major: u32, minor: u32, file: u64) -> i
     let cp = Cp::of(player);
     let r = cp.q(EE_CP_PLAYER_BASE_LOAD, file, 0, &[major as i64, minor as i64]) as i32;
     let fields = cp.ctx.fields;
-    let primitive = primitive(&cp);
+    let primitive = primitive();
     let c = SaveCtx { cp, file, major: major as u32, minor: minor as u32, primitive };
     let mut loaded = EeCpLoaded::default();
-    let r = save::load(
-        std::ptr::from_ref(&c).cast_mut().cast(),
-        save_op,
-        fields,
-        major as u32,
-        minor as u32,
-        r,
-        &mut loaded,
-    ) as i32;
+    let mut sf = make_save_file(&c);
+    let r = save::load(&mut sf, &mut *fields, major as u32, minor as u32, r, &mut loaded) as i32;
     // the id the base Load read (the context was made before it)
     let cp = Cp::of(player);
     let id = cp.ctx.player_id;
@@ -1638,13 +1634,14 @@ pub unsafe fn cp_state_block(
             let running = world.cp_timers.running;
             let n = world_read(|t| WorldView::global(t).map_or(0, |w| w.num_players()) as u32);
             let mut c = StateCtx { world, file, primitive, zones: Vec::new(), x: 0, y: 0 };
-            let mut sf = super::file::SaveFile::new(std::ptr::from_mut(&mut c).cast(), state_op);
+            let mut sf = make_state_file(&mut c);
             (super::timers::save_resource_state(&mut sf, &running, n), None)
         }
         _ => {
             let mut c = StateCtx { world, file, primitive, zones: Vec::new(), x: 0, y: 0 };
-            let mut sf = super::file::SaveFile::new(std::ptr::from_mut(&mut c).cast(), state_op);
+            let mut sf = make_state_file(&mut c);
             let (r, claims) = super::timers::load_resource_state(&mut sf);
+            drop(sf);
             let pending = (r == 0).then(|| LoadedCpBlock::Claims(std::mem::take(&mut c.zones)));
             if claims.is_some() {
                 world.cp_timers.claims = claims;
@@ -1687,10 +1684,8 @@ struct StateCtx<'a> {
     y: i32,
 }
 
-unsafe extern "C" fn state_op(ctx: *mut c_void, op: i32, index: u32, io: *mut EeUnitsPlayerSaveIo) -> i32 {
-    let c = &mut *ctx.cast::<StateCtx<'_>>();
-    let io = &mut *io;
-    match op {
+fn make_state_file<'a>(c: &'a mut StateCtx<'_>) -> super::file::SaveFile<'a> {
+    super::file::SaveFile::from_fn(move |op, index, io| match op {
         EE_CP_STATE_ZONES => {
             io.i = crate::ids::PlayerId::new(index as u8)
                 .and_then(|pid| c.world.computer_player(pid))
@@ -1728,8 +1723,9 @@ unsafe extern "C" fn state_op(ctx: *mut c_void, op: i32, index: u32, io: *mut Ee
             }
             0
         }
-        _ => (c.primitive)(ptr_mut(c.file), op, index, io),
-    }
+        // SAFETY: `c.file` is a live `FSFile` and `c.primitive` is `EESaveFilePrimitive`.
+        _ => unsafe { (c.primitive)(ptr_mut(c.file), op, index, io) },
+    })
 }
 
 // ---------------------------------------------------------------------------------------------------------------

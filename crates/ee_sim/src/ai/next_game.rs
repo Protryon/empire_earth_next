@@ -146,13 +146,11 @@ pub fn engine_ai(me: *mut c_void) -> Vec<u8> {
     if me.is_null() {
         return Vec::new();
     }
-    crate::cp::objects::with_objects(me as u64, |o| {
-        if o.mEngine != ENGINE_NEXT || o.mNextState.is_null() {
-            return Vec::new();
-        }
-        // SAFETY: `mNextState` is a live `NextState` owned by `me`.
-        unsafe { (&*o.mNextState.cast::<NextState>()).ai.clone() }
-    })
+    let has_next = crate::cp::objects::with_objects(me as u64, |o| o.mEngine == ENGINE_NEXT && !o.mNextState.is_null());
+    if !has_next {
+        return Vec::new();
+    }
+    with_next_mut(me, |s| s.ai.clone())
 }
 
 /// `EECPEngineName`: what computer player `me` plays (its AI's id; "none" for a seat without one).

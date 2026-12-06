@@ -94,3 +94,24 @@ pub(crate) fn cp_world_mut<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
 pub(crate) fn unit_id_of(handle: u64) -> Option<crate::ids::UnitId> {
     cp_world(|w| w.units().id_of_handle(handle))
 }
+
+/// Shared-read helper for a live player handle inside `cp`.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn cp_player_view<'t>(t: &'t crate::world::WorldRead, handle: u64) -> Option<crate::world::PlayerView<'t>> {
+    // SAFETY: `handle` is 0 or a live player on the simulation thread.
+    unsafe { crate::world::PlayerView::of(t, handle) }
+}
+
+/// Shared-read helper for a live unit-class handle inside `cp`.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn cp_class_view<'t>(t: &'t crate::world::WorldRead, handle: u64) -> Option<crate::world::ClassView<'t>> {
+    // SAFETY: `handle` is 0 or a live class on the simulation thread.
+    unsafe { crate::world::ClassView::of(t, handle) }
+}
+
+/// Shared-read helper for a live tile handle inside `cp`.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn cp_tile_view<'t>(t: &'t crate::world::WorldRead, handle: u64) -> Option<crate::world::TileView<'t>> {
+    // SAFETY: `handle` is 0 or a live tile on the simulation thread.
+    unsafe { crate::world::TileView::of(t, handle) }
+}

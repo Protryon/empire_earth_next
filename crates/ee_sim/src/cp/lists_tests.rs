@@ -12,7 +12,7 @@ fn centres_are_listed_at_either_end_and_keep_their_address() {
     unsafe {
         l.list_center(a, false);
         l.list_center(b, true);
-        center(a).units.push(7);
+        with_center(a, |c| c.units.push(7));
     }
     assert_eq!(l.handles().collect::<Vec<_>>(), vec![b, a]);
     assert_eq!(l.handle_at(1), a);

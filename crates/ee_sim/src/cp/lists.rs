@@ -66,18 +66,10 @@ pub struct EeCpLists {
     pub zones: Vec<EeCpDangerZone>,
 }
 
-/// A centre by its handle.
-///
-/// # Safety
-/// `c` is a live centre's handle; no other borrow of it is live.
-#[allow(clippy::mut_from_ref)]
-pub unsafe fn center<'a>(c: u64) -> &'a mut CpCenter {
-    &mut *std::ptr::with_exposed_provenance_mut::<CpCenter>(c as usize)
-}
-
-fn with_center<R>(c: u64, f: impl FnOnce(&mut CpCenter) -> R) -> R {
-    // SAFETY: a live centre handle
-    f(unsafe { center(c) })
+/// Runs `f` on the live centre identified by handle `c`.
+pub(crate) fn with_center<R>(c: u64, f: impl FnOnce(&mut CpCenter) -> R) -> R {
+    // SAFETY: `c` is a live centre handle owned by `EeCpLists`; no other borrow of it is live.
+    f(unsafe { &mut *std::ptr::with_exposed_provenance_mut::<CpCenter>(c as usize) })
 }
 
 pub fn handle_of(c: &CpCenter) -> u64 {

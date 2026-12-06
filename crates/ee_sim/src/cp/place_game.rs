@@ -7,8 +7,6 @@
 #![allow(clippy::unnecessary_cast)]
 #![allow(clippy::too_many_arguments)]
 
-use std::ffi::c_void;
-
 use super::events::{self as ev, PlayerHost};
 use super::fields::EeCpFields;
 use super::file::SaveFile;
@@ -16,7 +14,6 @@ use super::lists;
 use super::place_capture as pc;
 use super::place_host::{EeCpUnitInfo, PlaceHost, Rect, RectFilter, Tile};
 use super::placement::{self as pl, EeCpPlaceResult, EeCpPlacement};
-use crate::units::player_save::EeUnitsPlayerSaveFn;
 
 /// What the C++ hands every call: the computer player and its placement.
 pub struct EeCpPlaceCtx {
@@ -48,6 +45,7 @@ impl EeCpPlaceCtx {
 }
 
 /// One host operation's values.
+#[derive(Default)]
 pub struct EeCpPlaceIo {
     /// up to six integer arguments and results
     pub v: [i64; 6],
@@ -55,13 +53,10 @@ pub struct EeCpPlaceIo {
     pub f: [f32; 3],
     /// UNIT_INFO's result
     pub unit: EeCpUnitInfo,
-    /// the list an operation starts from (`input_len` pairs; the sort's keys: `input_len` single values)
-    pub input: *const i64,
-    pub input_len: usize,
-    /// the list an operation pushes onto (`ee_cp_place_push`)
-    pub list: *mut c_void,
-    /// the sort's order out (`input_len` indices)
-    pub order: *mut u32,
+    /// the list an operation starts from (pairs of x, y)
+    pub input: Vec<[i64; 2]>,
+    /// the list an operation pushes onto
+    pub list: Vec<[i64; 2]>,
 }
 
 // ---- the host operations (`op`; `a`, `b` objects, `io.v` values). The placement's (EEComputerPlayer.cpp):
@@ -166,10 +161,7 @@ pub const EE_CP_PLAYER_IS_TRANSPORT: i32 = 331;
 // (the context's placement pointer is opaque to the C++, which only hands it back)
 
 /// One host operation by its number's range: the player's from 300, the centres' from 100, the placement's.
-///
-/// # Safety
-/// `ctx` is a call's context; the operation's objects are live.
-pub(crate) unsafe fn host_call(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b: u64, io: &mut EeCpPlaceIo) -> i64 {
+pub(crate) fn host_call(ctx: &EeCpPlaceCtx, op: i32, a: u64, b: u64, io: &mut EeCpPlaceIo) -> i64 {
     if let Some(r) = super::place_world::place_op(ctx, op, a, b, io) {
         return r;
     }
@@ -179,31 +171,22 @@ pub(crate) unsafe fn host_call(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b: u64
 /// One one-statement host operation (no multi-statement Rust answer first): [`host_call`]'s, and the cases
 /// `place_world.rs` asks: player_world.rs's in Rust, the rest EEPlayer.cpp's (player/tech round 10: the player's,
 /// the placement's and the centres' hosts were EEComputerPlayer.cpp's).
-///
-/// # Safety
-/// As [`host_call`].
-pub(crate) unsafe fn host_cpp(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b: u64, io: &mut EeCpPlaceIo) -> i64 {
+pub(crate) fn host_cpp(ctx: &EeCpPlaceCtx, op: i32, a: u64, b: u64, io: &mut EeCpPlaceIo) -> i64 {
     if let Some(r) = super::player_world::cpp_op(ctx, op, a, b, io) {
         return r;
     }
-    (crate::host::game().ee_cp_player_host)(ctx, op, a, b, io)
+    // SAFETY: `ctx` and `io` are live for the host call.
+    unsafe { (crate::host::game().ee_cp_player_host)(ctx, op, a, b, io) }
 }
 
 /// An operation's empty values.
 pub(crate) fn place_io() -> EeCpPlaceIo {
-    Game::io()
-}
-
-/// Pushes a pair onto a host operation's list.
-///
-/// # Safety
-/// `list` is the `EeCpPlaceIo::list` of a running operation.
-pub unsafe fn ee_cp_place_push(list: *mut c_void, a: i64, b: i64) {
-    (*list.cast::<Vec<[i64; 2]>>()).push([a, b])
+    EeCpPlaceIo::default()
 }
 
 struct Game<'a> {
     ctx: &'a EeCpPlaceCtx,
+    scopes: Vec<Option<pc::EeCpPlaceScope>>,
 }
 
 impl<'a> Game<'a> {
@@ -224,19 +207,10 @@ impl<'a> Game<'a> {
         }
     }
     fn io() -> EeCpPlaceIo {
-        EeCpPlaceIo {
-            v: [0; 6],
-            f: [0.0; 3],
-            unit: EeCpUnitInfo::default(),
-            input: std::ptr::null(),
-            input_len: 0,
-            list: std::ptr::null_mut(),
-            order: std::ptr::null_mut(),
-        }
+        EeCpPlaceIo::default()
     }
     fn call(&mut self, op: i32, a: u64, b: u64, io: &mut EeCpPlaceIo) -> i64 {
-        // SAFETY: the C++ switch reads the live objects the bodies hand it
-        unsafe { host_call(self.ctx, op, a, b, io) }
+        host_call(self.ctx, op, a, b, io)
     }
     fn q(&mut self, op: i32, a: u64, v: &[i64]) -> i64 {
         let mut io = Self::io();
@@ -251,14 +225,11 @@ impl<'a> Game<'a> {
     }
     /// An operation that pushes a list, from an input list of pairs.
     fn list(&mut self, op: i32, a: u64, v: &[i64], input: &[[i64; 2]]) -> (i64, Vec<[i64; 2]>) {
-        let mut out: Vec<[i64; 2]> = Vec::new();
         let mut io = Self::io();
         io.v[..v.len()].copy_from_slice(v);
-        io.input = input.as_ptr().cast();
-        io.input_len = input.len();
-        io.list = std::ptr::addr_of_mut!(out).cast();
+        io.input = input.to_vec();
         let r = self.call(op, a, 0, &mut io);
-        (r, out)
+        (r, io.list)
     }
     fn tiles(&mut self, op: i32, a: u64, v: &[i64], input: &[Tile]) -> Vec<Tile> {
         let pairs: Vec<[i64; 2]> = input.iter().map(|t| [t[0] as i64, t[1] as i64]).collect();
@@ -395,24 +366,25 @@ impl PlaceHost for Game<'_> {
         self.q(EE_CP_CENTER_WORLD_COMPLEX, 0, &[id as i64]) as u64
     }
     fn scope_open(&mut self, method: u32) -> u64 {
-        pc::scope_begin(self.ctx().player, method, false).map_or(0, |s| Box::into_raw(Box::new(s)) as u64)
+        let Some(s) = pc::scope_begin(self.ctx().player, method, false) else { return 0 };
+        self.scopes.push(Some(s));
+        self.scopes.len() as u64
     }
     fn scope_on(&mut self, scope: u64) -> bool {
         scope != 0
     }
     fn scope_word(&mut self, scope: u64, word: u32) {
-        with_scope(scope, |s| s.word(word));
+        if let Some(Some(s)) = scope.checked_sub(1).and_then(|i| self.scopes.get_mut(i as usize)) {
+            s.word(word);
+        }
     }
     fn scope_unit(&mut self, scope: u64, unit: u64) {
-        with_scope(scope, |s| s.record_unit(unit));
+        if let Some(Some(s)) = scope.checked_sub(1).and_then(|i| self.scopes.get_mut(i as usize)) {
+            s.record_unit(unit);
+        }
     }
     fn scope_close(&mut self, scope: u64) {
-        // SAFETY: a scope this host opened
-        let s = if scope == 0 {
-            None
-        } else {
-            Some(*unsafe { Box::from_raw(std::ptr::with_exposed_provenance_mut::<pc::EeCpPlaceScope>(scope as usize)) })
-        };
+        let s = scope.checked_sub(1).and_then(|i| self.scopes.get_mut(i as usize)).and_then(Option::take);
         pc::scope_end(s, false);
     }
     fn has_player0(&mut self) -> bool {
@@ -558,13 +530,7 @@ impl PlaceHost for Game<'_> {
         self.q(EE_CP_PLACE_SPACE_DOCK_OPEN, 0, &xy(t)) != 0
     }
     fn sort_order(&mut self, keys: &[i64]) -> Vec<usize> {
-        let mut order = vec![0u32; keys.len()];
-        let mut io = Self::io();
-        io.input = keys.as_ptr();
-        io.input_len = keys.len();
-        io.order = order.as_mut_ptr();
-        self.call(EE_CP_PLACE_SORT, 0, 0, &mut io);
-        order.into_iter().map(|i| i as usize).collect()
+        super::place_world::sort_order(keys).into_iter().map(|i| i as usize).collect()
     }
     fn has_area_effect(&mut self, kind: i32, x: i32, y: i32, player: u32) -> bool {
         self.q(EE_CP_CENTER_HAS_AREA_EFFECT, 0, &[kind as i64, x as i64, y as i64, player as i64]) != 0
@@ -626,8 +592,8 @@ impl PlaceHost for Game<'_> {
 }
 
 impl PlayerHost for Game<'_> {
-    fn fields(&mut self) -> *mut EeCpFields {
-        self.ctx().fields
+    fn fields(&mut self) -> &mut EeCpFields {
+        self.ctx().record()
     }
     fn behavior_float(&mut self, i: i32) -> f32 {
         self.qf(EE_CP_PLAYER_BEHAVIOR_FLOAT, 0, 0, &[i as i64]).1.f[0]
@@ -707,7 +673,7 @@ impl PlayerHost for Game<'_> {
         let ctx = self.ctx;
         let key = |c: u64| {
             let mut t = [0i32; 2];
-            lists::get_center(&mut Game { ctx }, c, &mut t);
+            lists::get_center(&mut game(ctx), c, &mut t);
             let (dx, dy) = ((from[0] as i32).wrapping_sub(t[0] as i32), (from[1] as i32).wrapping_sub(t[1] as i32));
             dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
         };
@@ -773,20 +739,12 @@ fn unit_view<R>(unit: u64, f: impl FnOnce(crate::world::UnitView<'_>) -> R) -> O
 }
 
 fn with_center<R>(center: u64, f: impl FnOnce(&mut lists::CpCenter) -> R) -> R {
-    // SAFETY: a live centre handle
-    f(unsafe { lists::center(center) })
-}
-
-fn with_scope(scope: u64, f: impl FnOnce(&mut pc::EeCpPlaceScope)) {
-    // SAFETY: a scope this host opened
-    if let Some(s) = unsafe { std::ptr::with_exposed_provenance_mut::<pc::EeCpPlaceScope>(scope as usize).as_mut() } {
-        f(s);
-    }
+    lists::with_center(center, f)
 }
 
 /// The host over a call's context, and the placement's own data (None: no placement).
 fn game(ctx: &EeCpPlaceCtx) -> Game<'_> {
-    Game { ctx }
+    Game { ctx, scopes: Vec::new() }
 }
 
 /// Runs `f` with the host over `ctx` and its placement state (None when null).
@@ -909,39 +867,18 @@ pub fn centers_restore(ctx: &EeCpPlaceCtx, major: u32, minor: u32) -> i32 {
 }
 
 /// A new centre loaded from the file and listed (`cp::save`'s CENTER_LOAD): the read's result.
-///
-/// # Safety
-/// `host` serves the file's primitives on `file`.
-pub unsafe fn center_load(
-    ctx: &EeCpPlaceCtx,
-    file: *mut c_void,
-    host: EeUnitsPlayerSaveFn,
-    major: u32,
-    minor: u32,
-) -> i32 {
+pub fn center_load(ctx: &EeCpPlaceCtx, f: &mut SaveFile<'_>, major: u32, minor: u32) -> i32 {
     let mut h = game(ctx);
-    let mut f = SaveFile::new(file, host);
-    let (r, c) = lists::load(&mut h, major, minor, &mut f);
+    let (r, c) = lists::load(&mut h, major, minor, f);
     ctx.record().lists_mut().centers.push(c);
     r
 }
 
 /// Centre `i`'s `Save` (`cp::save`'s CENTER_SAVE).
-///
-/// # Safety
-/// As [`center_load`]; `i` below the count.
-pub unsafe fn center_save_at(
-    ctx: &EeCpPlaceCtx,
-    i: usize,
-    file: *mut c_void,
-    host: EeUnitsPlayerSaveFn,
-    major: u32,
-    minor: u32,
-) -> i32 {
+pub fn center_save_at(ctx: &EeCpPlaceCtx, i: usize, f: &mut SaveFile<'_>, major: u32, minor: u32) -> i32 {
     let mut h = game(ctx);
-    let mut f = SaveFile::new(file, host);
     let c = ctx.record().lists().handle_at(i);
-    lists::save(&mut h, c, major, minor, &mut f)
+    lists::save(&mut h, c, major, minor, f)
 }
 
 /// Centre `i`'s main unit (`EEUnit*`, 0 none), active flag and unit count (the next engine's view).

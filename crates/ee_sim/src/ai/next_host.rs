@@ -12,7 +12,6 @@ use super::*;
 use crate::astar::cm::EeAStarCmTable;
 use crate::cp::lists::EeCpDangerZone;
 use crate::cp::place_game::{self as pg, EeCpPlaceIo};
-use crate::cp::place_host::EeCpUnitInfo;
 use crate::cp::player_game::{self as pl, ctx_of};
 
 /// unit `a`'s `SetGoal(NewAttackUnit(a, b, false, false), 0, 0)`; `SetGoal(NewLocation(GE2DPoint(b, c), true, true,
@@ -52,18 +51,9 @@ fn player_op(me: *mut c_void, op: i32, a: u64, v: &[i64]) -> i64 {
     } else {
         ctx_of(me as u64)
     };
-    let mut io = EeCpPlaceIo {
-        v: [0; 6],
-        f: [0.0; 3],
-        unit: EeCpUnitInfo::default(),
-        input: std::ptr::null(),
-        input_len: 0,
-        list: std::ptr::null_mut(),
-        order: std::ptr::null_mut(),
-    };
+    let mut io = EeCpPlaceIo::default();
     io.v[..v.len()].copy_from_slice(v);
-    // SAFETY: as above
-    unsafe { pg::host_call(&ctx, op, a, 0, &mut io) }
+    pg::host_call(&ctx, op, a, 0, &mut io)
 }
 
 /// The operations whose bodies are Rust (None: the C++ host's).
@@ -154,20 +144,39 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
             *out64.add(1) = p.1;
             0
         }
-        EE_AI_NEXT_HOST_READ => match read_file(std::ptr::with_exposed_provenance(a as usize)) {
-            Some(bytes) => {
-                (*out.cast::<Vec<u8>>()).extend_from_slice(&bytes);
-                1
-            }
-            None => 0,
-        },
-        EE_AI_NEXT_HOST_EXISTS => {
-            let f: *mut std::ffi::c_void =
-                sys::PlatFOpen(std::ptr::with_exposed_provenance(a as usize), c"rb".as_ptr()).cast();
+        EE_AI_NEXT_HOST_READ => {
+            let f =
+                ee_base::plat_sys::file::imp::PlatFOpen(std::ptr::with_exposed_provenance(a as usize), c"rb".as_ptr())
+                    .cast::<libc::FILE>();
             if f.is_null() {
                 return Some(0);
             }
-            sys::fclose(f);
+            let mut bytes = Vec::new();
+            let mut buffer = [0u8; 4096];
+            loop {
+                let n = libc::fread(buffer.as_mut_ptr().cast(), 1, buffer.len(), f);
+                if n == 0 {
+                    break;
+                }
+                bytes.extend_from_slice(&buffer[..n]);
+            }
+            let ok = libc::ferror(f) == 0;
+            libc::fclose(f);
+            if ok {
+                (*out.cast::<Vec<u8>>()).extend_from_slice(&bytes);
+                1
+            } else {
+                0
+            }
+        }
+        EE_AI_NEXT_HOST_EXISTS => {
+            let f =
+                ee_base::plat_sys::file::imp::PlatFOpen(std::ptr::with_exposed_provenance(a as usize), c"rb".as_ptr())
+                    .cast::<libc::FILE>();
+            if f.is_null() {
+                return Some(0);
+            }
+            libc::fclose(f);
             1
         }
         EE_AI_NEXT_HOST_AREAS => {
@@ -332,39 +341,4 @@ fn areas_line() -> Vec<u8> {
     }
     l.push('\n');
     l.into_bytes()
-}
-
-/// cbindgen:ignore
-mod sys {
-    pub(crate) use ee_base::plat_sys::file::imp::PlatFOpen;
-    use std::ffi::c_void;
-    extern "C" {
-        pub(super) fn fread(buffer: *mut c_void, size: usize, count: usize, stream: *mut c_void) -> usize;
-        pub(super) fn ferror(stream: *mut c_void) -> i32;
-        pub(super) fn fclose(stream: *mut c_void) -> i32;
-    }
-}
-
-/// The whole file in binary mode (None: it does not open or a read fails; the bytes read before a failure are
-/// dropped with it).
-///
-/// # Safety
-/// `path` is a C string.
-unsafe fn read_file(path: *const std::ffi::c_char) -> Option<Vec<u8>> {
-    let f: *mut c_void = sys::PlatFOpen(path, c"rb".as_ptr()).cast();
-    if f.is_null() {
-        return None;
-    }
-    let mut out = Vec::new();
-    let mut buffer = [0u8; 4096];
-    loop {
-        let n = sys::fread(buffer.as_mut_ptr().cast(), 1, buffer.len(), f);
-        if n == 0 {
-            break;
-        }
-        out.extend_from_slice(&buffer[..n]);
-    }
-    let ok = sys::ferror(f) == 0;
-    sys::fclose(f);
-    ok.then_some(out)
 }
