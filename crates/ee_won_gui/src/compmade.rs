@@ -1321,15 +1321,17 @@ pub(crate) fn new_input_box() -> isize {
         }
     }
     let host: crate::guihost::EeWonGuiHostFn = Some(crate::guisplit::ee_won_gui_input_game);
-    let i = crate::inputobj::ee_won_input_new(c as *mut c_void, host);
-    // SAFETY: the new component's `mRust` and its Rust input box
-    unsafe { made_construct_at(c, input_at::RUST, i as *mut c_void, host, crate::guictor::EeWonGuiCtor::InputBox) };
+    let i = crate::inputobj::InputRef::new(c as *mut c_void, host);
+    made_construct_arc(c, i.into_arc(), host, crate::guictor::EeWonGuiCtor::InputBox);
     c
 }
 
 /// ~InputBox: its Rust input box, then the backgrounds' components and images, the font, the icon and the text.
 fn free_input_box(m: &mut Made) {
-    crate::inputobj::input_free(m.tail[input_at::RUST] as *mut crate::inputobj::EeWonInput);
+    let p = m as *mut Made as usize;
+    if let Some(o) = detach_widget::<crate::inputobj::EeWonInput>(p as isize) {
+        crate::registry::unregister_widget(p, &o);
+    }
     let d = input_at::DISABLED_BACKGROUND;
     let b = input_at::BACKGROUND;
     for i in [d + 3, d + 2, b + 3, b + 2, input_at::FONT, input_at::ICON, input_at::TEXT] {
@@ -1559,24 +1561,16 @@ pub unsafe fn ee_won_input_made_set(c: *mut c_void, what: EeWonInputSet, v: isiz
         return 0;
     }
     let word = |i: usize| tail_at(c, i) as *mut isize;
-    // SAFETY: a live made input box's tail
-    let rust = unsafe { *word(input_at::RUST) };
     match what {
-        S::Rust => return rust,
+        S::Rust => return 0,
         // SAFETY (both): the caller's background; the box's own
         S::Background => unsafe { set_background(word(input_at::BACKGROUND), v) },
         S::DisabledBackground => unsafe { set_background(word(input_at::DISABLED_BACKGROUND), v) },
         S::Icon => {
             // SAFETY: the box's held icon, then its own Rust input box
-            unsafe {
-                swap_held(word(input_at::ICON), v);
-                crate::inputobj::ee_won_input_call(
-                    rust as *const crate::inputobj::EeWonInput,
-                    crate::inputobj::EeWonInputCall::IconChanged,
-                    0,
-                    0,
-                    0,
-                );
+            unsafe { swap_held(word(input_at::ICON), v) };
+            if let Some(inp) = crate::registry::lookup_arc::<crate::inputobj::EeWonInput>(c) {
+                inp.call(crate::inputobj::EeWonInputCall::IconChanged, 0, 0, 0);
             }
         }
         // SAFETY: the caller's colours (three ints)

@@ -896,7 +896,7 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
         }
         _ if s == key(EE_WON_CFG_T_COMBO, 7) => {
             let edit = member(c, crate::records::EE_WON_COMBO_PARTS_AT);
-            let Some(e) = hobj::<crate::inputobj::EeWonInput>(edit) else { return false };
+            let Some(e) = crate::registry::lookup_arc::<crate::inputobj::EeWonInput>(edit) else { return false };
             e.call(crate::inputobj::EeWonInputCall::SetMaxChars, i(0) as isize, 0, 0);
         }
         // the text colours and the disabled-colour flag of the list, input box and text area records

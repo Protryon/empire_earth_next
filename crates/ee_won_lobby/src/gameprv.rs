@@ -1609,14 +1609,8 @@ pub(crate) fn ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, b: isize) -
         O::InputSetAuthName => {
             let units = auth_login_units(b, 1);
             let u16s: Vec<u16> = units.iter().map(|&u| u as u16).collect();
-            if let Some(inp) = crate::widgets::input_handle(a) {
-                ee_won_gui::inputobj::ee_won_input_call(
-                    inp as *mut _,
-                    ee_won_gui::inputobj::EeWonInputCall::SetText,
-                    u16s.as_ptr() as isize,
-                    u16s.len() as isize,
-                    1,
-                );
+            if let Some(inp) = crate::widgets::input(a) {
+                inp.call(ee_won_gui::inputobj::EeWonInputCall::SetText, u16s.as_ptr() as isize, u16s.len() as isize, 1);
             }
             0
         }

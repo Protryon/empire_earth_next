@@ -421,7 +421,7 @@ impl EeWonComboBox {
     /// `f` on the input box's Rust object (None without one).
     fn edit<R>(&self, f: impl FnOnce(&crate::inputobj::EeWonInput) -> R) -> Option<R> {
         let e = self.part(PART_EDIT);
-        let i = crate::registry::lookup::<crate::inputobj::EeWonInput>(e)?;
+        let i = crate::registry::lookup_arc::<crate::inputobj::EeWonInput>(e)?;
         Some(f(&i))
     }
     fn ct(&self) -> std::sync::Arc<EeWonContainer> {

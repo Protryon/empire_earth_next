@@ -22,7 +22,7 @@ use ee_won_gui::inputobj::EeWonInput;
 use ee_won_gui::listobj::{EeWonList, EeWonListCall as L};
 use ee_won_gui::multiobj::{EeWonMulti, EeWonMultiCall};
 use ee_won_gui::paneobj::{EeWonPaneCall, EeWonScrollPane};
-use ee_won_gui::registry::{lookup, EeWonGuiKind as Kind};
+use ee_won_gui::registry::lookup;
 use ee_won_gui::treeobj::{EeWonTNode, EeWonTNodeCall, EeWonTree, EeWonTreeCall};
 
 use crate::lobbyctl::EeWonLobbyCtlOp as COp;
@@ -31,12 +31,7 @@ use crate::lobbypopup::EeWonLobbyPopupOp as POp;
 use crate::scrolltext::EeWonScrollTextCall as ST;
 
 pub(crate) fn input(a: isize) -> Option<std::sync::Arc<EeWonInput>> {
-    lookup(a)
-}
-/// The input box's handle as the inputobj entry points take it (`None` for another component).
-pub(crate) fn input_handle(a: isize) -> Option<*const EeWonInput> {
-    let h = ee_won_gui::registry::find(a, Kind::Input) as *const EeWonInput;
-    (!h.is_null()).then_some(h)
+    ee_won_gui::registry::lookup_arc(a)
 }
 pub(crate) fn button(a: isize) -> Option<std::sync::Arc<EeWonButton>> {
     lookup(a)
@@ -340,7 +335,7 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
             } else {
                 crate::modelobj::EeWonModelField::GamePassword
             };
-            let text = crate::lobbytext::of(ee_won_gui::inputobj::ee_won_input_real_text(input_handle(b)?) as isize);
+            let text = crate::lobbytext::of(input(b)?.real_text_ptr() as isize);
             crate::modelobj::set(a, field, text);
             Some(0)
         }

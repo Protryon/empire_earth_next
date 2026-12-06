@@ -9,7 +9,7 @@ use std::ffi::c_void;
 use super::*;
 use ee_won_gui::btnobj::{ee_won_btn_call, ee_won_btn_free, ee_won_btn_new};
 use ee_won_gui::guihost::EeWonGuiOp;
-use ee_won_gui::inputobj::{ee_won_input_call, ee_won_input_free, ee_won_input_new, EeWonInputCall};
+use ee_won_gui::inputobj::{EeWonInputCall, InputRef};
 use ee_won_gui::listobj::{ee_won_list_call, ee_won_list_free, ee_won_list_new};
 
 /// One call out: the op and its four arguments.
@@ -49,57 +49,43 @@ fn wide(s: &[u32]) -> Vec<WChar> {
 fn input_ops_are_the_forwards() {
     let (c1, c2) = (block(), block());
     let (w1, w2) = (c1.as_ptr() as *mut c_void, c2.as_ptr() as *mut c_void);
-    let i1 = ee_won_input_new(w1, Some(rec));
-    let i2 = ee_won_input_new(w2, Some(rec));
+    let i1 = InputRef::new(w1, Some(rec));
+    let i2 = InputRef::new(w2, Some(rec));
     let five = wide(&number_units(-512));
     let seven = wide(&number_units(7));
     // (the op, b, c, the forward on the twin)
-    type Fwd = Box<dyn Fn(*const EeWonInput) -> isize>;
+    type Fwd = Box<dyn Fn(&InputRef) -> isize>;
     let cases: Vec<(DOp, isize, isize, Fwd)> = vec![
         (
             DOp::InputSetNumber,
             -512,
             1,
-            Box::new(move |p| {
-                ee_won_input_call(p, EeWonInputCall::SetText, five.as_ptr() as isize, five.len() as isize, 1)
-            }),
+            Box::new(move |p| p.call(EeWonInputCall::SetText, five.as_ptr() as isize, five.len() as isize, 1)),
         ),
-        (
-            DOp::InputTextLength,
-            0,
-            0,
-            Box::new(|p| ee_won_gui::handles::lookup::<EeWonInput>(p as usize).unwrap().real_text().len() as isize),
-        ),
+        (DOp::InputTextLength, 0, 0, Box::new(|p| p.real_text().len() as isize)),
         (DOp::InputToInt, 0, 0, Box::new(|_| -512)),
-        (DOp::InputSelectRange, 1, 3, Box::new(|p| ee_won_input_call(p, EeWonInputCall::SelectRange, 1, 3, 0))),
-        (DOp::InputClear, 1, 0, Box::new(|p| ee_won_input_call(p, EeWonInputCall::SetText, 0, 0, 1))),
-        (DOp::InputSetEmpty, 0, 0, Box::new(|p| ee_won_input_call(p, EeWonInputCall::SetText, 0, 0, 0))),
-        (
-            DOp::InputShownLength,
-            0,
-            0,
-            Box::new(|p| ee_won_gui::handles::lookup::<EeWonInput>(p as usize).unwrap().shown_len() as isize),
-        ),
+        (DOp::InputSelectRange, 1, 3, Box::new(|p| p.call(EeWonInputCall::SelectRange, 1, 3, 0))),
+        (DOp::InputClear, 1, 0, Box::new(|p| p.call(EeWonInputCall::SetText, 0, 0, 1))),
+        (DOp::InputSetEmpty, 0, 0, Box::new(|p| p.call(EeWonInputCall::SetText, 0, 0, 0))),
+        (DOp::InputShownLength, 0, 0, Box::new(|p| p.shown_len() as isize)),
         (
             DOp::InputSetNumber,
             7,
             0,
-            Box::new(move |p| {
-                ee_won_input_call(p, EeWonInputCall::SetText, seven.as_ptr() as isize, seven.len() as isize, 0)
-            }),
+            Box::new(move |p| p.call(EeWonInputCall::SetText, seven.as_ptr() as isize, seven.len() as isize, 0)),
         ),
         (DOp::InputToInt, 0, 0, Box::new(|_| 7)),
     ];
     for (op, b, c, fwd) in cases {
         let r1 = dlg_op(0, op, w1 as isize, b, c).expect("registered");
         let t1 = take();
-        let r2 = fwd(i2);
+        let r2 = fwd(&i2);
         let t2 = take();
         assert_eq!(r1, r2, "{op:?}");
         assert_eq!(t1, t2, "{op:?}");
     }
-    ee_won_input_free(i1);
-    ee_won_input_free(i2);
+    drop(i1);
+    drop(i2);
 
     // freed: no answer (the op would go to the C++ host)
     assert!(dlg_op(0, DOp::InputClear, w1 as isize, 0, 0).is_none());

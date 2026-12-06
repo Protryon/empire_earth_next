@@ -784,6 +784,13 @@ fn exec(component: isize, c: &EeWonCfgSetCall) {
         }
         return;
     }
+    if c.fun == Fu::Input {
+        if let Some(o) = registry::lookup_arc::<crate::inputobj::EeWonInput>(component) {
+            // SAFETY: c.op is a valid EeWonInputCall discriminant from `describe`.
+            o.call(unsafe { std::mem::transmute::<u32, EeWonInputCall>(c.op) }, a[0], a[1], a[2]);
+        }
+        return;
+    }
     let obj = registry::find(component, c.fun.kind());
     if obj.is_null() {
         return;
@@ -827,9 +834,7 @@ fn exec(component: isize, c: &EeWonCfgSetCall) {
             Fu::List => {
                 crate::listobj::ee_won_list_call(obj.cast(), tr::<u32, EeWonListCall>(c.op), a[0], a[1], a[2]);
             }
-            Fu::Input => {
-                crate::inputobj::ee_won_input_call(obj.cast(), tr::<u32, EeWonInputCall>(c.op), a[0], a[1], a[2]);
-            }
+            Fu::Input => {}
             Fu::Text => {
                 crate::textobj::ee_won_text_call(
                     crate::handles::Handle::from_raw(obj as usize),

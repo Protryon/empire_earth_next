@@ -214,7 +214,7 @@ use crate::barobj::{EeWonBarCall as Bar, EeWonScrollbar};
 use crate::btnobj::{ee_won_btn_call, EeWonBtnCall as Btn, EeWonButton};
 use crate::comboobj::{EeWonComboBox, EeWonComboCall as Combo};
 use crate::dialogobj::{EeWonDialog, EeWonDlgCall as Dlg};
-use crate::inputobj::{input_call, EeWonInput, EeWonInputCall as In};
+use crate::inputobj::{EeWonInput, EeWonInputCall as In};
 use crate::labelobj::{EeWonLabel, EeWonLabelCall as Lab};
 use crate::listobj::{list_call, EeWonList, EeWonListCall as List};
 use crate::menuobj::{EeWonMenu, EeWonMenuCall as Menu};
@@ -250,7 +250,7 @@ comp_layer_arc!(pane_layer, EeWonScrollPane, |o: &EeWonScrollPane, v, a, b, c| o
     SizeChanged => Pane::SizeChanged, DesiredSize => Pane::DesiredSize, MouseWheel => Pane::MouseWheel,
     Paint => Pane::Paint,
 });
-comp_layer_safe!(input_layer, EeWonInput, |o, v, a, b, c| input_call(o, v, a, b, c), {
+comp_layer_arc!(input_layer, EeWonInput, |o: &EeWonInput, v, a, b, c| o.call(v, a, b, c), {
     SizeChanged => In::SizeChanged, DesiredSize => In::DesiredSize, GotFocus => In::GotFocus, LostFocus => In::LostFocus,
     MouseDown => In::MouseDown, MouseUp => In::MouseUp, MouseExit => In::MouseExit, MouseDrag => In::MouseDrag,
     TimerEvent => In::TimerEvent, KeyChar => In::KeyChar, KeyDown => In::KeyDown, Paint => In::Paint,
@@ -332,7 +332,6 @@ comp_layer_safe!(tabbar_layer, EeWonTabBar, |o, v, a, b, c| ee_won_tabbar_call(o
 pub(crate) fn layer_of(kind: crate::registry::EeWonGuiKind) -> EeWonLayerFn {
     use crate::registry::EeWonGuiKind as G;
     Some(match kind {
-        G::Input => input_layer,
         G::Button => btn_layer,
         G::List => list_layer,
         G::Multi => multi_layer,

@@ -487,9 +487,9 @@ pub(crate) fn skin_op(me: isize, w: isize, b: isize, c: isize, _d: isize) -> Opt
             0
         }
         x if x == L::SetLeftPad as isize => {
-            call(find(b, G::Input), &|o| {
-                crate::inputobj::input_call(o as _, crate::inputobj::EeWonInputCall::SetLeftPad, c, 0, 0)
-            });
+            if let Some(o) = crate::registry::lookup_arc::<crate::inputobj::EeWonInput>(b) {
+                o.call(crate::inputobj::EeWonInputCall::SetLeftPad, c, 0, 0);
+            }
             0
         }
         x if x == L::ListCount as isize => call(find(b, G::List), &|o| {

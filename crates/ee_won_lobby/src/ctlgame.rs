@@ -130,7 +130,7 @@ fn narrow_held(b: &[u8]) -> isize {
 
 /// The input box `input`'s text (`GetText()`: its real text's data).
 fn input_text(input: isize) -> Option<isize> {
-    Some(lt::of(ee_won_gui::inputobj::ee_won_input_real_text(w::input_handle(input)?) as isize))
+    Some(lt::of(w::input(input)?.real_text_ptr() as isize))
 }
 
 /// A text's units as a `std::wstring`'s bytes (`wchar_t` each).
