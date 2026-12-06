@@ -925,6 +925,14 @@ unsafe extern "C" fn assign_wide(target: *mut c_void, text: *const std::ffi::c_c
     unsafe { ee_base::ustring::ee_uwstring_assign_text(*(target as *const *mut ee_base::ustring::EeUWideString), text) }
 }
 
+fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
+    crate::world::game_hooks::with_world_mut(|w| {
+        if let Some(u) = w.units_mut().get_by_handle_mut(unit) {
+            f(u);
+        }
+    });
+}
+
 /// The answer of player host operation `op` (`EEPlayerHost`'s) of player `p` that is a call of another of the
 /// player's Rust bodies, or a read of a unit or a unit class (None: the C++ does it).
 ///
@@ -995,21 +1003,13 @@ pub unsafe fn player(
                 return Some(0);
             }
             EE_UNITS_PLAYER_X_RESOURCE_CLEAR => {
-                crate::world::game_hooks::with_world_mut(|w| {
-                    if let Some(u) = w.units_mut().get_by_handle_mut(a0 as u64) {
-                        u.unit.mResourceAmount = 0;
-                    }
-                });
+                edit_unit(a0 as u64, |u| u.unit.mResourceAmount = 0);
                 return Some(0);
             }
             EE_UNITS_PLAYER_X_CLOAKED_NOW => {
                 let t = WorldRead::begin();
                 let gt = WorldView::global(&t)?.game_time() as _;
-                crate::world::game_hooks::with_world_mut(|w| {
-                    if let Some(u) = w.units_mut().get_by_handle_mut(a0 as u64) {
-                        u.complex.mCloaked = gt;
-                    }
-                });
+                edit_unit(a0 as u64, |u| u.complex.mCloaked = gt);
                 return Some(0);
             }
             EE_UNITS_PLAYER_X_TABLE_STEP | EE_UNITS_PLAYER_X_TABLE_COST_FACTOR | EE_UNITS_PLAYER_X_TABLE_MAX_LEVEL => {

@@ -14,9 +14,9 @@
 use ee_base::math::types::Ge3DPoint;
 
 use crate::units::build::BuildHost;
+use crate::units::goal_obj::{with_goals, with_goals_mut};
 use crate::units::load::um_floor;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, Held};
-use crate::world::game_hooks::{with_world, with_world_mut};
 use crate::world::goal::GoalKind;
 
 /// `kGoalGather`
@@ -106,20 +106,19 @@ pub fn resource_of(goal: u64) -> u64 {
 }
 
 fn get(goal: u64) -> Gather {
-    with_world(|w| match w.goals().kind_state(goal) {
+    with_goals(|goals| match goals.kind_state(goal) {
         Some(GoalKind::Gather(g)) => *g,
         _ => Gather::empty(),
     })
 }
 
 fn put(goal: u64, state: Gather) {
-    with_world_mut(|w| w.goals_mut().set_kind_state(goal, GoalKind::Gather(state)));
+    with_goals_mut(|goals| goals.set_kind_state(goal, GoalKind::Gather(state)));
 }
 
 /// One field changed in the record (the record read and written at once).
 fn change(goal: u64, f: impl FnOnce(&mut Gather)) {
-    with_world_mut(|w| {
-        let goals = w.goals_mut();
+    with_goals_mut(|goals| {
         let mut g = match goals.kind_state(goal) {
             Some(GoalKind::Gather(g)) => *g,
             _ => Gather::empty(),
@@ -130,7 +129,7 @@ fn change(goal: u64, f: impl FnOnce(&mut Gather)) {
 }
 
 fn forget(goal: u64) -> Gather {
-    with_world_mut(|w| match w.goals_mut().take_kind_state(goal) {
+    with_goals_mut(|goals| match goals.take_kind_state(goal) {
         Some(GoalKind::Gather(g)) => g,
         _ => Gather::empty(),
     })

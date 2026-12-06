@@ -370,9 +370,7 @@ impl PmHost for Game {
         })
     }
     fn location(&mut self, obj: u64) -> GeTransformation {
-        crate::world::game_hooks::with_world(|w| {
-            w.units().get_by_handle(obj).map_or_else(GeTransformation::default, |u| u.physical_model.location)
-        })
+        read_unit(obj, |u| u.physical_model.location).unwrap_or_default()
     }
     fn set_transformation(&mut self, obj: u64, t: &GeTransformation) {
         let m = flat(t);
@@ -403,35 +401,19 @@ impl PmHost for Game {
     }
     fn set_scale(&mut self, obj: u64, s: f32) {
         // `mPhysicalModel.SetScale(s)`
-        crate::world::game_hooks::with_world_mut(|w| {
-            if let Some(u) = w.units_mut().get_by_handle_mut(obj) {
-                u.physical_model.scale = s;
-            }
-        });
+        edit_unit(obj, |u| u.physical_model.scale = s);
     }
     fn angular_velocity(&mut self, obj: u64) -> GeOrientation {
-        crate::world::game_hooks::with_world(|w| {
-            w.units().get_by_handle(obj).map_or_else(GeOrientation::default, |u| u.complex.mAngularVelocity)
-        })
+        read_unit(obj, |u| u.complex.mAngularVelocity).unwrap_or_default()
     }
     fn set_angular_velocity(&mut self, obj: u64, o: GeOrientation) {
-        crate::world::game_hooks::with_world_mut(|w| {
-            if let Some(u) = w.units_mut().get_by_handle_mut(obj) {
-                u.complex.mAngularVelocity = o;
-            }
-        });
+        edit_unit(obj, |u| u.complex.mAngularVelocity = o);
     }
     fn orientation(&mut self, obj: u64) -> GeOrientation {
-        crate::world::game_hooks::with_world(|w| {
-            w.units().get_by_handle(obj).map_or_else(GeOrientation::default, |u| u.complex.mOrientation)
-        })
+        read_unit(obj, |u| u.complex.mOrientation).unwrap_or_default()
     }
     fn set_orientation(&mut self, obj: u64, o: GeOrientation) {
-        crate::world::game_hooks::with_world_mut(|w| {
-            if let Some(u) = w.units_mut().get_by_handle_mut(obj) {
-                u.complex.mOrientation = o;
-            }
-        });
+        edit_unit(obj, |u| u.complex.mOrientation = o);
     }
     fn max_velocity(&mut self, obj: u64) -> f32 {
         pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_MAX_VELOCITY)
@@ -656,7 +638,7 @@ impl PmHost for Game {
         crate::world::unit::contact_cursor::data(node)
     }
     fn contact_count(&mut self, obj: u64) -> i32 {
-        crate::world::game_hooks::with_world(|w| w.units().get_by_handle(obj).map_or(0, |u| u.contacts().len() as i32))
+        read_unit(obj, |u| u.contacts().len() as i32).unwrap_or(0)
     }
     fn contact_gate(&mut self, obj: u64) -> i32 {
         // 0 none, 1 a gate the unit collides with, 2 a closed gate
@@ -850,31 +832,42 @@ impl PmHost for Game {
     }
 }
 
+fn with_units<R>(f: impl FnOnce(&crate::world::unit::Units) -> R) -> R {
+    crate::world::game_hooks::with_world(|w| f(w.units()))
+}
+
+fn read_unit<R>(obj: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
+    with_units(|units| units.get_by_handle(obj).map(f))
+}
+
+fn edit_unit(obj: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
+    crate::world::game_hooks::with_world_mut(|w| {
+        if let Some(u) = w.units_mut().get_by_handle_mut(obj) {
+            f(u);
+        }
+    });
+}
+
 /// The projectile's and the missile's reads and writes (pm_flight.rs).
 impl FlightHost for Game {
     fn location(&mut self, obj: u64) -> [f32; 16] {
         flat(&PmHost::location(self, obj))
     }
     fn set_contact_location(&mut self, obj: u64, p: [f32; 3]) {
-        crate::world::game_hooks::with_world_mut(|w| {
-            if let Some(u) = w.units_mut().get_by_handle_mut(obj) {
-                u.complex.mInitialContactLocation = point(p);
-            }
-        });
+        edit_unit(obj, |u| u.complex.mInitialContactLocation = point(p));
     }
     fn flight_time(&mut self, obj: u64) -> i32 {
-        crate::world::game_hooks::with_world(|w| w.units().get_by_handle(obj).map_or(0, |u| u.complex.mFlightTime))
+        read_unit(obj, |u| u.complex.mFlightTime).unwrap_or(0)
     }
     fn class_gravity(&mut self, obj: u64) -> f32 {
         with_unit(obj, |u| u.class().map_or(0.0, |c| c.unit_class().fields.mAcceleration))
     }
     fn orientation(&mut self, obj: u64) -> [f32; 3] {
-        crate::world::game_hooks::with_world(|w| {
-            w.units().get_by_handle(obj).map_or([0.0; 3], |u| {
-                let o = u.complex.mOrientation;
-                [o.yaw, o.pitch, o.roll]
-            })
+        read_unit(obj, |u| {
+            let o = u.complex.mOrientation;
+            [o.yaw, o.pitch, o.roll]
         })
+        .unwrap_or([0.0; 3])
     }
     fn is_meteor(&mut self, obj: u64) -> bool {
         with_unit(obj, |u| u.class().is_some_and(|c| c.unit_type() == UNIT_TYPE_METEOR))
@@ -895,12 +888,11 @@ impl FlightHost for Game {
         unsafe { crate::world::view::StatsView::of(&t, upgrade) }.map_or(0.0, |s| s.upgrade().fields.mLaunchSpeed)
     }
     fn projectile_start(&mut self, obj: u64) -> [f32; 3] {
-        crate::world::game_hooks::with_world(|w| {
-            w.units().get_by_handle(obj).map_or([0.0; 3], |u| {
-                let p = u.complex.mProjectileStart;
-                [p.x, p.y, p.z]
-            })
+        read_unit(obj, |u| {
+            let p = u.complex.mProjectileStart;
+            [p.x, p.y, p.z]
         })
+        .unwrap_or([0.0; 3])
     }
     fn tick_seconds(&mut self) -> f32 {
         PmHost::tick(self).tick_seconds
@@ -909,7 +901,7 @@ impl FlightHost for Game {
         self.ground_point(point(p)).z
     }
     fn velocity(&mut self, obj: u64) -> f32 {
-        crate::world::game_hooks::with_world(|w| w.units().get_by_handle(obj).map_or(0.0, |u| u.complex.mVelocity))
+        read_unit(obj, |u| u.complex.mVelocity).unwrap_or(0.0)
     }
     fn stats(&mut self, obj: u64) -> [f32; 3] {
         let s = PmHost::stats(self, obj);
@@ -949,10 +941,9 @@ const HEIGHT_EPSILON: f32 = 0.01;
 
 /// TEST ONLY: the PMST note of a step of model `kind` (pm_note.rs): the unit's state after it, read in place.
 pub fn note_step(kind: i32, obj: u64, action: u32) {
-    let m = flat(&PmHost::location(&mut Game, obj));
-    let Some((unit_id, words)) = crate::world::game_hooks::with_world(|w| {
-        let units = w.units();
+    let Some((unit_id, words)) = with_units(|units| {
         let u = units.get_by_handle(obj)?;
+        let m = flat(&u.physical_model.location);
         let a = u.complex.mAngularVelocity;
         let p = u.complex.mInitialContactLocation;
         let o = u.complex.mOrientation;

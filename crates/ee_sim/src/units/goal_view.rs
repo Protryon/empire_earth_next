@@ -19,7 +19,13 @@ use crate::units::goal_more::{
 };
 use crate::units::goal_split::*;
 use crate::units::rust_goal::*;
-use crate::world::game_hooks::with_world_mut;
+fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) -> Option<i64> {
+    crate::world::game_hooks::with_world_mut(|w| {
+        let u = w.units_mut().get_by_handle_mut(unit)?;
+        f(u);
+        Some(0)
+    })
+}
 use crate::world::view::{ClassView, PlayerView, WorldRead, WorldView};
 use std::cell::Cell;
 use std::os::raw::c_void;
@@ -116,27 +122,12 @@ pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Opti
         EE_UNITS_GOAL_HOST_X_NEXT_PART => u()?.next_part_handle() as i64,
         EE_UNITS_GOAL_HOST_X_COMPUTER_PLAYER => u()?.player()?.computer_player_handle() as i64,
         EE_UNITS_GOAL_HOST_X_GATHER_TIME => *u()?.stats()?.upgrade().fields.mGatherTimes.get(i0 as usize)? as i64,
-        EE_UNITS_GOAL_HOST_X_SET_WORK_TIMER => with_world_mut(|w| {
-            w.units_mut().get_by_handle_mut(a).map(|u| {
-                u.complex.mWorkTimer = i0 as i32;
-                0
-            })
-        })?,
+        EE_UNITS_GOAL_HOST_X_SET_WORK_TIMER => edit_unit(a, |u| u.complex.mWorkTimer = i0 as i32)?,
         EE_UNITS_GOAL_HOST_X_SET_FIRE_EFFECT => {
             let eff = EFFECT.get();
-            with_world_mut(|w| {
-                w.units_mut().get_by_handle_mut(a).map(|u| {
-                    u.complex.mFireEffect.mValue = eff;
-                    0
-                })
-            })?
+            edit_unit(a, |u| u.complex.mFireEffect.mValue = eff)?
         }
-        EE_UNITS_GOAL_HOST_X_ADD_RESOURCE_AMOUNT => with_world_mut(|w| {
-            w.units_mut().get_by_handle_mut(a).map(|u| {
-                u.unit.mResourceAmount += 1;
-                0
-            })
-        })?,
+        EE_UNITS_GOAL_HOST_X_ADD_RESOURCE_AMOUNT => edit_unit(a, |u| u.unit.mResourceAmount += 1)?,
         EE_UNITS_GOAL_HOST_HAS_CARGO => {
             let u = u()?;
             i64::from((0..u.cargo_len()).any(|i| u.cargo_handle(i) == b))
@@ -255,12 +246,7 @@ pub(crate) fn gt_view(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
     Some(match op {
         EE_UNITS_GT_RESOURCE_AMOUNT => u()?.resource_amount(),
         EE_UNITS_GT_RESOURCE_TYPE => u()?.resource_type() as i64,
-        EE_UNITS_GT_CLEAR_RESOURCE_AMOUNT => with_world_mut(|w| {
-            w.units_mut().get_by_handle_mut(a).map(|u| {
-                u.unit.mResourceAmount = 0;
-                0
-            })
-        })?,
+        EE_UNITS_GT_CLEAR_RESOURCE_AMOUNT => edit_unit(a, |u| u.unit.mResourceAmount = 0)?,
         EE_UNITS_GT_TILE_X => u()?.tile_xy().0,
         EE_UNITS_GT_TILE_Y => u()?.tile_xy().1,
         EE_UNITS_GT_LINE_OF_SIGHT => {

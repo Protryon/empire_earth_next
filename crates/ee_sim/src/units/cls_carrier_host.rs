@@ -62,12 +62,14 @@ impl ClsGame {
     }
 }
 
+fn read_unit<R>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
+    crate::world::game_hooks::with_world(|w| w.units().get_by_handle(unit).map(f))
+}
+
 /// Unit `unit`'s `mPhysicalModel.GetLocation()`; `scaled`: `EETagPointList::Scale`d by its stats' scale (the
 /// rotation rows, not the translation).
 fn carrier_location(unit: u64, scaled: bool) -> GeTransformation {
-    let mut m = crate::world::game_hooks::with_world(|w| {
-        w.units().get_by_handle(unit).expect("a live unit").physical_model.location
-    });
+    let mut m = read_unit(unit, |u| u.physical_model.location).expect("a live unit");
     if scaled {
         // SAFETY: the bodies' caller holds the world; a live unit
         let t = unsafe { WorldRead::begin() };
@@ -89,9 +91,7 @@ fn point(p: [f32; 3]) -> Ge3DPoint {
 
 impl CarrierHost for ClsGame {
     fn stats(&mut self, unit: u64) -> *const EeUnitsUnitClassUpgradeFields {
-        let ptr = crate::world::game_hooks::with_world(|w| {
-            w.units().get_by_handle(unit).map_or(std::ptr::null_mut(), |u| u.unit.mStats)
-        });
+        let ptr = read_unit(unit, |u| u.unit.mStats).unwrap_or(std::ptr::null_mut());
         if ptr.is_null() {
             std::ptr::null()
         } else {
