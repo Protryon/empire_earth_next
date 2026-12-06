@@ -195,8 +195,7 @@ pub fn PlatWindowSetNativeMessageHook(hook: Option<unsafe extern "C" fn(*mut c_v
 
 /// # Safety
 /// `name` is NUL-terminated.
-#[no_mangle]
-pub unsafe extern "C" fn PlatWindowSetAppName(name: *const c_char, icon_resource: u32) {
+pub unsafe fn PlatWindowSetAppName(name: *const c_char, icon_resource: u32) {
     #[cfg(windows)]
     {
         if icon_resource != 0 {
@@ -212,8 +211,7 @@ pub unsafe extern "C" fn PlatWindowSetAppName(name: *const c_char, icon_resource
     SDL_SetAppMetadata(name, null(), null());
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatWindowSystemStart() -> c_int {
+pub unsafe fn PlatWindowSystemStart() -> c_int {
     // the game minimizes itself when it loses the focus (EEUserInterface); SDL must not do it a second time
     SDL_SetHint(HINT_MINIMIZE_ON_FOCUS_LOSS.as_ptr(), c"0".as_ptr());
     // the game shows the input method's composition in its edit box (PLAT_EVENT_TEXT_EDITING); the system draws the
@@ -234,14 +232,12 @@ pub unsafe extern "C" fn PlatWindowSystemStart() -> c_int {
     1
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatWindowSystemStop() {
+pub unsafe fn PlatWindowSystemStop() {
     PlatMessageSetHandler(None);
     SDL_QuitSubSystem(INIT_VIDEO);
 }
 
-#[no_mangle]
-pub extern "C" fn PlatWindowLastError() -> *const c_char {
+pub fn PlatWindowLastError() -> *const c_char {
     let e = LAST_ERROR.lock().unwrap_or_else(|p| p.into_inner());
     if e.is_empty() {
         c"".as_ptr()
@@ -252,20 +248,13 @@ pub extern "C" fn PlatWindowLastError() -> *const c_char {
 
 /// # Safety
 /// `title` is NULL or NUL-terminated.
-#[no_mangle]
-pub unsafe extern "C" fn PlatWindowCreate(
-    title: *const c_char,
-    width: i32,
-    height: i32,
-    flags: u32,
-) -> *mut PlatWindow {
+pub unsafe fn PlatWindowCreate(title: *const c_char, width: i32, height: i32, flags: u32) -> *mut PlatWindow {
     PlatWindowCreateAt(title, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, width, height, flags)
 }
 
 /// # Safety
 /// `title` is NULL or NUL-terminated.
-#[no_mangle]
-pub unsafe extern "C" fn PlatWindowCreateAt(
+pub unsafe fn PlatWindowCreateAt(
     title: *const c_char,
     x: i32,
     y: i32,
@@ -333,8 +322,7 @@ pub unsafe extern "C" fn PlatWindowCreateAt(
 
 /// # Safety
 /// `window` is NULL or a live window.
-#[no_mangle]
-pub unsafe extern "C" fn PlatWindowDestroy(window: *mut PlatWindow) {
+pub unsafe fn PlatWindowDestroy(window: *mut PlatWindow) {
     if window.is_null() {
         return;
     }
@@ -388,8 +376,7 @@ pub unsafe fn PlatWindowRaise(window: *mut PlatWindow) {
     SDL_RaiseWindow((*window).window);
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatWindowGetClientSize(window: *mut PlatWindow, out_width: *mut i32, out_height: *mut i32) {
+pub unsafe fn PlatWindowGetClientSize(window: *mut PlatWindow, out_width: *mut i32, out_height: *mut i32) {
     let (mut w, mut h) = (0, 0);
     SDL_GetWindowSizeInPixels((*window).window, &mut w, &mut h);
     *out_width = w;
@@ -401,7 +388,6 @@ unsafe fn desktop_mode(window: *mut PlatWindow) -> *const SdlDisplayMode {
     SDL_GetDesktopDisplayMode(display)
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn PlatWindowGetDisplaySize(
     window: *mut PlatWindow,
     out_width: *mut i32,
@@ -452,8 +438,7 @@ const NATIVE_WAYLAND: i32 = 3;
 #[cfg(target_os = "macos")]
 const NATIVE_METAL: i32 = 4;
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatWindowGetNative(window: *mut PlatWindow, out: *mut PlatNativeWindow) -> c_int {
+pub unsafe fn PlatWindowGetNative(window: *mut PlatWindow, out: *mut PlatNativeWindow) -> c_int {
     *out = PlatNativeWindow { kind: NATIVE_NONE, display: null_mut(), window: null_mut() };
     let props = SDL_GetWindowProperties((*window).window);
     #[cfg(windows)]
@@ -496,8 +481,7 @@ pub unsafe extern "C" fn PlatWindowGetNative(window: *mut PlatWindow, out: *mut 
     1
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatWindowPollEvent(out: *mut PlatInputEvent) -> c_int {
+pub unsafe fn PlatWindowPollEvent(out: *mut PlatInputEvent) -> c_int {
     let mut e = SdlEvent::zeroed();
     while SDL_PollEvent(&mut e) {
         if translate(&e, &SdlHost, &mut *out) {
@@ -524,8 +508,7 @@ pub unsafe fn PlatWindowWaitEvent(out: *mut PlatInputEvent, timeout_ms: u32) -> 
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatKeyIsToggled(virtual_key: u32) -> c_int {
+pub unsafe fn PlatKeyIsToggled(virtual_key: u32) -> c_int {
     keys::key_is_toggled(virtual_key, SDL_GetModState())
 }
 
@@ -570,13 +553,11 @@ pub unsafe extern "C" fn PlatCursorShow(show: c_int) {
     }
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn PlatClipboardSetText(text: *const c_char) -> c_int {
     let t = utf8_c(text);
     c_int::from(SDL_SetClipboardText(t.as_ptr().cast()))
 }
 
-#[no_mangle]
 pub unsafe extern "C" fn PlatClipboardGetText() -> *mut c_char {
     if !SDL_HasClipboardText() {
         return null_mut();

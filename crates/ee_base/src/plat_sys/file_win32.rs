@@ -123,8 +123,7 @@ pub unsafe fn PlatFileOpen(path: *const c_char, access: u32) -> *mut PlatFile {
 }
 
 /// fopen unchanged: a text mode's CR LF is the CRT's.
-#[no_mangle]
-pub unsafe extern "C" fn PlatFOpen(path: *const c_char, mode: *const c_char) -> *mut c_void {
+pub unsafe fn PlatFOpen(path: *const c_char, mode: *const c_char) -> *mut c_void {
     fopen(path, mode)
 }
 

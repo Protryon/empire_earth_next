@@ -7,7 +7,7 @@
 //!   `WSAEventSelect`), and `PlatThread*` is a Win32 thread `HANDLE`.
 //! - `PlatEventWait` / `PlatEventWaitAny` call `WaitForSingleObject` / `WaitForMultipleObjects` directly on Windows
 //!   so time-shim import hooks see the same calls; scaled timeouts delegate to `plat_core::time::sim_wait`.
-//! - `PlatGetLastError` remains exported with `no_mangle` for C/C++ test drivers under `tools/`.
+//! - `PlatGetLastError` returns the thread's last OS error code.
 
 #[cfg(unix)]
 #[path = "thread_posix.rs"]

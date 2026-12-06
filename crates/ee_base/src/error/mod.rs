@@ -204,8 +204,7 @@ pub fn ee_error_shutdown() {
 }
 
 /// `ESRecordNativeError`: a nonzero native error is remembered; returns it unchanged.
-#[no_mangle]
-pub extern "C" fn ee_error_record_native(error: u32) -> u32 {
+pub fn ee_error_record_native(error: u32) -> u32 {
     if error != 0 {
         NATIVE_ERROR.store(error as u64, Ordering::Relaxed);
     }

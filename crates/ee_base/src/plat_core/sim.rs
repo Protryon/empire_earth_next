@@ -42,7 +42,6 @@ pub static gPlatSimAfterTick: CVar<Option<unsafe extern "C" fn()>> = CVar::new(N
 pub static gPlatSimSeedSet: CVar<c_int> = CVar::new(0);
 pub static gPlatSimSeed: CVar<u32> = CVar::new(0);
 pub static gPlatSimNoHumanDefeat: CVar<c_int> = CVar::new(0);
-#[no_mangle]
 pub static gPlatSimPortOffset: CVar<c_int> = CVar::new(0);
 pub static gPlatSimNoHumanDefeatHits: CVar<i32> = CVar::new(0);
 

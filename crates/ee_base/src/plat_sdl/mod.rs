@@ -6,8 +6,7 @@
 //! # FFI containment and invariants
 //! - `ffi` holds all `extern "C"` SDL3 declarations and is private to `plat_sdl`.
 //! - `exports` contains the thin SDL3 wrappers (`PlatWindow*`, `PlatMouse*`, `PlatCursor*`, `PlatClipboard*`,
-//!   `PlatTextInput*`). Only symbols still linked by C++ test drivers under `tools/` (`sdl_test`, `gx_test`) keep
-//!   `no_mangle`.
+//!   `PlatTextInput*`). All callers are in Rust.
 //! - All SDL3 calls occur on the main UI thread after `PlatWindowSystemStart` and before `PlatWindowSystemStop`.
 //! - The `extern "C"` blocks and the exports exist only outside `cargo test`: a test binary of this crate must not link
 //!   SDL.

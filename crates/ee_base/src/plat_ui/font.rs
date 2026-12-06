@@ -481,9 +481,8 @@ include!(concat!(env!("OUT_DIR"), "/builtin_fonts.rs"));
 
 /// Registers the twelve Liberation Sans/Serif/Mono faces built into the binary (Arial, Times New Roman, Courier New,
 /// each in its four styles, plus Tahoma and MS Sans Serif aliased to Arial). Replaces `src/Platform/Common/PlatFontData.c`.
-#[no_mangle]
 #[allow(non_snake_case)]
-pub extern "C" fn PlatFontRegisterBuiltIn() -> c_int {
+pub fn PlatFontRegisterBuiltIn() -> c_int {
     let faces: &[(&[u8], bool, bool, &'static [u8])] = &[
         (b"Arial", false, false, K_SANS_REGULAR),
         (b"Arial", true, false, K_SANS_BOLD),
@@ -512,9 +511,8 @@ pub extern "C" fn PlatFontRegisterBuiltIn() -> c_int {
 
 /// # Safety
 /// `face` and `data` as the C header documents; `data` stays valid while fonts of the face exist.
-#[no_mangle]
 #[allow(non_snake_case)]
-pub unsafe extern "C" fn PlatFontRegister(
+pub unsafe fn PlatFontRegister(
     face: *const c_char,
     bold: c_int,
     italic: c_int,
@@ -531,9 +529,8 @@ pub unsafe extern "C" fn PlatFontRegister(
 
 /// # Safety
 /// `face` is NULL or a NUL-terminated string.
-#[no_mangle]
 #[allow(non_snake_case)]
-pub unsafe extern "C" fn PlatFontCreate(
+pub unsafe fn PlatFontCreate(
     face: *const c_char,
     height: i32,
     bold: c_int,
@@ -551,9 +548,8 @@ pub unsafe extern "C" fn PlatFontCreate(
 
 /// # Safety
 /// `font` is NULL or came from `PlatFontCreate` and has not been destroyed.
-#[no_mangle]
 #[allow(non_snake_case)]
-pub unsafe extern "C" fn PlatFontDestroy(font: *mut PlatFont) {
+pub unsafe fn PlatFontDestroy(font: *mut PlatFont) {
     if !font.is_null() {
         drop(Box::from_raw(font));
     }
@@ -589,9 +585,8 @@ pub unsafe fn PlatFontMeasure(font: *const PlatFont, text: *const c_char, length
 
 /// # Safety
 /// As `draw`; `clip` may be NULL.
-#[no_mangle]
 #[allow(non_snake_case, clippy::too_many_arguments)]
-pub unsafe extern "C" fn PlatFontDraw(
+pub unsafe fn PlatFontDraw(
     font: *const PlatFont,
     text: *const c_char,
     length: u32,

@@ -46,8 +46,7 @@ fn thread_handle(thread: *mut PlatThread) -> HANDLE {
     thread.cast()
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatGetLastError() -> u32 {
+pub unsafe fn PlatGetLastError() -> u32 {
     GetLastError()
 }
 

@@ -533,7 +533,6 @@ pub unsafe fn ee_fs_read_long(file: *mut c_void, value: *mut i32) -> i32 {
 ///
 /// # Safety
 /// As [`ee_fs_read_long`].
-#[no_mangle]
 #[allow(clippy::unnecessary_cast)] // (c_long/c_ulong: 32 bits on Windows, 64 on LP64)
 pub unsafe fn ee_fs_read_ulong(file: *mut c_void, value: *mut u32) -> i32 {
     // SAFETY: the function's contract

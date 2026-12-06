@@ -7,7 +7,7 @@
 //! - Handle encoding on Win32: `PlatFile*` is the Win32 file `HANDLE`, `PlatFind*` is the search `HANDLE`, and
 //!   `PlatFileMapping*` is the mapping `HANDLE`. On POSIX, each is a heap-allocated record freed by its matching
 //!   close/unmap call.
-//! - `PlatFOpen` remains exported with `no_mangle` for C/C++ test drivers under `tools/` and returns a CRT `FILE*`.
+//! - `PlatFOpen` returns a CRT `FILE*` (used by callers needing C stdio text-mode semantics).
 
 #[cfg(unix)]
 #[path = "file_posix.rs"]

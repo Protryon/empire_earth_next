@@ -635,8 +635,7 @@ mod imp {
     }
 }
 
-#[no_mangle]
-pub extern "C" fn PlatTimeMilliseconds() -> u32 {
+pub fn PlatTimeMilliseconds() -> u32 {
     match sim_clock::scale() {
         Some(scale) => scale.milliseconds(imp::counter_ticks()),
         None => imp::milliseconds(),
@@ -661,7 +660,6 @@ pub fn PlatCounterTicks() -> i64 {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn PlatSleep(milliseconds: u32) {
     match sim_clock::real_timeout_nanoseconds(milliseconds) {
         Some(nanoseconds) => imp::sleep_nanoseconds(nanoseconds),
