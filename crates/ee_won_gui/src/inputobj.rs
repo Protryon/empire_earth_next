@@ -861,13 +861,13 @@ impl EeWonInput {
     }
 }
 
-unsafe extern "C" fn measure_string(ctx: *mut c_void, offset: i32, length: i32) -> i32 {
+unsafe fn measure_string(ctx: *mut c_void, offset: i32, length: i32) -> i32 {
     // SAFETY: the ctx is the box whose paint runs
     let b = unsafe { &*(ctx as *const EeWonInput) };
     b.text_width(offset, length)
 }
 
-unsafe extern "C" fn measure_char(ctx: *mut c_void, index: i32) -> i32 {
+unsafe fn measure_char(ctx: *mut c_void, index: i32) -> i32 {
     // SAFETY: as above
     let b = unsafe { &*(ctx as *const EeWonInput) };
     if index < 0 {
@@ -917,7 +917,6 @@ impl EeWonInput {
 
 /// Where the game's InputBox keeps the members its host reads and writes (offsets in an `InputBox`, and `Font::mRust`;
 /// GuiHost.cpp registers them at static initialisation; R6 WON GUI round 41).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeWonInputAt {
     /// `mText` (a GUIString: its text's pointer; the real text is the Rust box's)

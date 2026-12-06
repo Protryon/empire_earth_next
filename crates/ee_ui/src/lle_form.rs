@@ -84,7 +84,7 @@ pub(crate) fn form_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isiz
 /// # Safety
 /// The C++ class's host contract: `obj` its live object, `f` the live floats its op reads and writes.
 #[cfg(not(test))]
-pub unsafe extern "C" fn ee_ui_form_host(
+pub unsafe fn ee_ui_form_host(
     obj: *mut core::ffi::c_void,
     op: crate::obj::EeUiOp,
     a: isize,
@@ -159,7 +159,7 @@ pub(crate) fn pass_to_keyboard<C: Cpp + ?Sized>(
 /// # Safety
 /// `file` (an `FSFileSpec*`) and `manager` are the C++ caller's live objects.
 #[cfg(not(test))]
-pub unsafe extern "C" fn ee_ui_form_create(file: *mut core::ffi::c_void, manager: *mut core::ffi::c_void) -> i32 {
+pub unsafe fn ee_ui_form_create(file: *mut core::ffi::c_void, manager: *mut core::ffi::c_void) -> i32 {
     create_forms(&mut crate::lle_cpp::Ffi, file as usize, manager as usize)
 }
 

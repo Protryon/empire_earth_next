@@ -10,7 +10,6 @@ use crate::form_state::and_in_place;
 use crate::rect::{UiPoint, UiRect};
 
 /// The copied selection (`mCopiedSelection*`, `mCopiedIsTextSelected`): lines relative to the first copied line.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EditSelection {
     pub start_line: u32,
@@ -73,7 +72,6 @@ pub fn copied_selection(
 }
 
 /// The copied IME composition (`mCopiedIME*`): lines relative to the first copied line.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EditIme {
     pub start_line: u32,

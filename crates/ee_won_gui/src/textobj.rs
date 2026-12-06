@@ -1457,13 +1457,13 @@ struct MeasureCtx<'a> {
     cpp: isize,
 }
 
-unsafe extern "C" fn measure_string(ctx: *mut c_void, offset: i32, length: i32) -> i32 {
+unsafe fn measure_string(ctx: *mut c_void, offset: i32, length: i32) -> i32 {
     // SAFETY: the ctx is the MeasureCtx of the paint running
     let m = unsafe { &*(ctx as *const MeasureCtx) };
     m.text.op(Op::SegStringWidth, m.cpp, offset as isize, length as isize, 0) as i32
 }
 
-unsafe extern "C" fn measure_char(ctx: *mut c_void, index: i32) -> i32 {
+unsafe fn measure_char(ctx: *mut c_void, index: i32) -> i32 {
     // SAFETY: as above
     let m = unsafe { &*(ctx as *const MeasureCtx) };
     m.text.op(Op::SegCharWidth, m.cpp, index as isize, 0, 0) as i32

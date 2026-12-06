@@ -520,13 +520,6 @@ fn fs_startup(directory: bool) -> *const ee_base::fs::spec::EeFsString {
     ee_base::ustring::ee_ustring_startup_path(directory).cast()
 }
 
-/// C++-layout `UIHotKey`: `UIEntity` (4 bytes + 4 pad) + `EeUiHotKeyFields`.
-#[repr(C)]
-struct RustHotKey {
-    entity_type: u32,
-    fields: crate::hotkeyobj::EeUiHotKeyFields,
-}
-
 thread_local! {
     /// `sUIFormHelpString`: the UI thread's shared help string.
     static HELP_STRING: core::cell::RefCell<Option<ee_base::ustring::EeUWideStringObj>> =
@@ -927,29 +920,13 @@ ops! {
         );
         0
     };
-    /// `static_cast<EeUiHotKeyFields*>(new UIHotKey)` (static `sHotKey` table only).
+    /// `new UIHotKey` (static `sHotKey` table).
     hk_new => |o, a, b, c, d, f| {
-        let hk = Box::into_raw(Box::new(RustHotKey {
-            entity_type: 0,
-            fields: core::mem::zeroed(),
-        }));
-        let fields = core::ptr::addr_of_mut!((*hk).fields);
-        crate::hotkeyobj::ee_ui_hotkey_init(fields, Some(crate::lle_hosts::ee_ui_hotkey_host), hk.cast());
-        fields as isize
+        crate::lle_make::hot_key_new() as isize
     };
-    /// `delete static_cast<UIHotKey*>(reinterpret_cast<EeUiHotKeyFields*>(a))` (static `sHotKey` table only).
+    /// `delete (UIHotKey*)a` (static `sHotKey` table).
     hk_delete => |o, a, b, c, d, f| {
-        if a != 0 {
-            let offset = core::mem::offset_of!(RustHotKey, fields);
-            let hk = (a as usize - offset) as *mut RustHotKey;
-            crate::hotkeyobj::ee_ui_hotkey_call(
-                core::ptr::addr_of_mut!((*hk).fields),
-                crate::hotkeyobj::EeUiHotKeyCall::Release,
-                0,
-                0,
-            );
-            drop(Box::from_raw(hk));
-        }
+        crate::lle_make::hot_key_delete(a as *mut c_void);
         0
     };
     /// `*LBS->mCopiedText = *LBS->mText`.

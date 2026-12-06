@@ -85,12 +85,11 @@ const SYS_GRAY_TEXT: i32 = 6;
 /// Text measures the C++ answers (the original's font calls at the points the plan reaches them):
 /// `string_width(ctx, offset, length)` is `Font::GetStringWidth(text, offset, length)`, `char_width(ctx, index)`
 /// is `Font::GetCharacterWidth(text[index])`, or of 'M' for a negative index.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeWonTextMeasure {
     pub ctx: *mut c_void,
-    pub string_width: Option<unsafe extern "C" fn(*mut c_void, i32, i32) -> i32>,
-    pub char_width: Option<unsafe extern "C" fn(*mut c_void, i32) -> i32>,
+    pub string_width: Option<unsafe fn(*mut c_void, i32, i32) -> i32>,
+    pub char_width: Option<unsafe fn(*mut c_void, i32) -> i32>,
 }
 
 impl EeWonTextMeasure {
@@ -212,7 +211,6 @@ fn deliver(ops: &[EeWonDrawOp], out: *mut EeWonDrawOp, cap: usize) -> usize {
 // ---- StretchImageFilter (StretchImage.cpp DoFilter): the nine pieces
 
 /// The filter's inputs (`StretchImageFilter`'s members and the source image's size).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeWonStretchFilter {
     pub width: i32,
@@ -432,7 +430,6 @@ pub fn stretch_center_paint(width: i32, height: i32, center_width: i32, center_h
 
 /// A frame to paint (`WONFrame::Paint`'s inputs): its image's size (slot `slot`), the component's size and the
 /// paddings left out of the frame.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeWonFrame {
     pub has_image: bool,
@@ -516,7 +513,6 @@ pub fn scroll_container(
 // ---- Background::Paint
 
 /// A background to paint (`Background`'s members, its image's size and the rectangle and offsets).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeWonBackground {
     pub has_image: bool,
@@ -580,7 +576,6 @@ pub fn background(b: &EeWonBackground) -> Vec<EeWonDrawOp> {
 // ---- WONButton::Paint and DrawButtonText, WONSimpleButton::Paint, WONHeaderButton's arrow
 
 /// A WONButton to paint: its size, flags and members, and its state's image (slot 0) and text (slot 0).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeWonButtonPaint {
     pub width: i32,
@@ -733,7 +728,6 @@ pub fn simple_button_image(
 }
 
 /// A WONSimpleButton to paint (its four images' presence and sizes, slots 0..3).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeWonSimpleButtonPaint {
     pub disabled: bool,
@@ -837,7 +831,6 @@ pub fn label(
 }
 
 /// One line break of a wrapped text (`WrappedText::BreakInfo`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeWonLineBreak {
     pub break_pos: u16,
@@ -895,7 +888,6 @@ pub fn wrapped_text(
 // ---- ListArea::ScrollPaint, MultiListArea::ScrollPaint, MultiListItem::Paint, TextListItem::Paint
 
 /// A row's or line's place, as the list callback answers it (`top`, `height`; a text line's `x` too).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeWonRowPlace {
     pub x: i32,
@@ -904,7 +896,7 @@ pub struct EeWonRowPlace {
 }
 
 /// Answers the place of row `index` (`ctx` is the C++ caller's).
-pub type EeWonRowOf = Option<unsafe extern "C" fn(ctx: *const c_void, index: usize) -> EeWonRowPlace>;
+pub type EeWonRowOf = Option<unsafe fn(ctx: *const c_void, index: usize) -> EeWonRowPlace>;
 
 #[allow(clippy::too_many_arguments)]
 fn rows_paint(
@@ -994,7 +986,6 @@ pub fn multi_list(columns: &[i32], border: i32, total_width: i32, offset: i32, v
 
 /// A multi-column row to paint (`MultiListItem::Paint`'s inputs; `has_cell` and `cell_width` are the column's
 /// cell when the column is one of the row's).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeWonMultiRowPaint {
     pub column: i32,
@@ -1042,7 +1033,6 @@ pub fn multi_row(r: &EeWonMultiRowPaint) -> Vec<EeWonDrawOp> {
 }
 
 /// A text row to paint (`TextListItem::Paint`'s inputs; image slot 0, font slot 0, string slot 0).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeWonTextRowPaint {
     pub selected: bool,
@@ -1121,7 +1111,6 @@ pub fn text_item_size(
 }
 
 /// A menu item to paint (`MenuItem::Paint`'s inputs; image slot 0, font slot 0, string slot 0).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeWonMenuItemPaint {
     pub selected: bool,
@@ -1291,7 +1280,6 @@ pub fn input_box(b: &EeWonInputPaint, m: &EeWonTextMeasure) -> Vec<EeWonDrawOp> 
 // ---- TextSegment::Paint, TextImage::Paint
 
 /// A text segment's range to paint (`TextSegment::Paint`'s inputs; font slot 0, string slot 0 the segment's text).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeWonSegmentPaint {
     pub area_sel_start: i32,

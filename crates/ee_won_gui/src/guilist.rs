@@ -19,9 +19,9 @@
 use std::ffi::c_void;
 
 /// An item's top (`i` below the count), read from the C++ list.
-pub type EeWonTopOf = extern "C" fn(ctx: *const c_void, i: usize) -> i32;
+pub type EeWonTopOf = fn(ctx: *const c_void, i: usize) -> i32;
 /// Whether item `i` (below the count) is selectable.
-pub type EeWonSelectableOf = extern "C" fn(ctx: *const c_void, i: usize) -> bool;
+pub type EeWonSelectableOf = fn(ctx: *const c_void, i: usize) -> bool;
 
 /// `std::lower_bound` over the tops (`top < y`), the walk the STL's implementation makes: the first index whose
 /// top is not below `y` when the tops are sorted.

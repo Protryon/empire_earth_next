@@ -270,7 +270,7 @@ impl EeUiScrollBar {
 
 /// The constructor's geometry ([`scrollbar::layout`]): the C++ needs the rectangle for `UIControl`'s constructor,
 /// before this object is made.
-pub extern "C" fn ee_ui_scroll_bar_layout(at: UiPoint, length: f32, style: u32) -> scrollbar::ScrollBarLayout {
+pub fn ee_ui_scroll_bar_layout(at: UiPoint, length: f32, style: u32) -> scrollbar::ScrollBarLayout {
     scrollbar::layout(at, length, style)
 }
 

@@ -211,7 +211,7 @@ const MOUSE_TYPES: [isize; 5] = [2, 3, 4, 6, 7];
 
 /// The host: `(manager, op, a, b, c, d) -> result`.
 pub type EeWonPlatWmHost =
-    Option<unsafe extern "C" fn(me: *mut c_void, op: EeWonPlatWmOp, a: isize, b: isize, c: isize, d: isize) -> isize>;
+    Option<unsafe fn(me: *mut c_void, op: EeWonPlatWmOp, a: isize, b: isize, c: isize, d: isize) -> isize>;
 
 /// What the frame lock guards (the frame, its sizes and serial, the pending size and scale, the present rectangle).
 #[derive(Default)]

@@ -13,7 +13,6 @@
 //! Every sum is the 32-bit `int` of the original, wrapping (`-fwrapv`).
 
 /// A scrollbar's thumb along its track (`LayoutThumb`'s inputs, all along the bar's axis).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct EeWonThumbIn {
     pub page: i32,
@@ -32,7 +31,6 @@ pub struct EeWonThumbIn {
 
 /// `LayoutThumb`'s answer: `hidden` (everything fits: the thumb is hidden and nothing else changes), else the
 /// thumb's size and, when `set_pos`, its new top.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct EeWonThumbOut {
     pub hidden: bool,
@@ -92,7 +90,6 @@ pub fn thumb_drag(new_top: i32, track_top: i32, track_len: i32, thumb_len: i32, 
 }
 
 /// What pressed a scrollbar's button (`Scrollbar::HandleComponentEvent`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonScrollPress {
     LineUp = 0,
@@ -139,7 +136,6 @@ pub fn scroll_step(
 }
 
 /// A scroll area's numbers (`ScrollArea`): the offsets, the content, the view and the padding.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct EeWonScrollArea {
     pub vert_offset: i32,

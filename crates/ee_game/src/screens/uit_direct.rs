@@ -11,8 +11,7 @@
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
-use ee_ui::bgobj::EeUiBackgroundFields;
-use ee_ui::direct::{self, Cpp, Kind};
+use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall as F;
 use ee_ui::managerobj::EeUiManagerCall as M;
 
@@ -36,12 +35,7 @@ fn form_by_id(id: u32) -> Cpp {
 
 /// The background's form (`GetForm()`), NULL for an unknown background.
 fn bg_form(bg: usize) -> Cpp {
-    let rec = direct::find(Kind::Background, ui(bg)) as *const EeUiBackgroundFields;
-    if rec.is_null() {
-        return core::ptr::null_mut();
-    }
-    // SAFETY: the registry's record of a live background
-    unsafe { (*rec).mForm }
+    direct::with_background(ui(bg), |rec| rec.mForm).unwrap_or(core::ptr::null_mut())
 }
 
 /// `form->GetMouseLocation()` for the other direct modules.

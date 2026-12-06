@@ -584,7 +584,7 @@ mod tests {
         // SAFETY: an all-zero record is a plain control with no string table text
         let rec: *mut EeUiControlFields = Box::into_raw(Box::new(unsafe { core::mem::zeroed::<EeUiControlFields>() }));
         let cpp = 0x16_0000 as *const core::ffi::c_void;
-        direct::put(Kind::Control, cpp, rec as *const core::ffi::c_void);
+        direct::put_control(cpp, rec);
         // SAFETY: the live record
         unsafe { (*rec).mControlKind = K::StatusButton };
         let mut out: isize = 0;
@@ -599,7 +599,7 @@ mod tests {
         unsafe { (*rec).mControlKind = K::Plain };
         assert!(!help_string(cpp as Cpp, &mut out as *mut isize as isize));
         assert_eq!(out, 0);
-        direct::forget(Kind::Control, rec as *const core::ffi::c_void);
+        direct::forget_control(cpp);
         // SAFETY: made above, no longer registered
         drop(unsafe { Box::from_raw(rec) });
     }

@@ -18,7 +18,6 @@ use crate::rect::{UiPoint, UiRect};
 // --- UITriStateCheckBox -----------------------------------------------------------------------------------------------
 
 /// `UITriStateCheckBox`'s members in their C++ order (from `mTextLabel` on).
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct TriStateFields {
     /// `UITextLabel*`, C++'s.
@@ -170,7 +169,6 @@ pub fn tri_state_cycle(h: &mut impl TriStateHost) {
 // --- UIBlinkingButton --------------------------------------------------------------------------------------------------
 
 /// `UIBlinkingButton`'s members in their C++ order (from `mBlinkPhase` on).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BlinkFields {
     /// 1 fading out, 0 fading in.
@@ -212,7 +210,6 @@ pub fn blink_init(rate: u32, always_dirty: bool) -> BlinkFields {
 }
 
 /// What `CopyData` shows: the background's, the border's and the two bitmaps' opacities.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BlinkShow {
     pub background: f32,
@@ -292,7 +289,6 @@ pub fn scalable_copied_rect(
 }
 
 /// One of the three draws: the bitmap's source and destination rectangles, and where it is drawn.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Slice {
     pub source: UiRect,

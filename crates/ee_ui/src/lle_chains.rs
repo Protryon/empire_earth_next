@@ -112,13 +112,11 @@ fn ctl_width(c: Cpp) -> u32 {
 }
 /// The record of the background `bg` (a `UIBackground*`), read by `g`.
 fn bg<R: Default>(bg: Cpp, g: impl FnOnce(&EeUiBackgroundFields) -> R) -> R {
-    let r = direct::find(Kind::Background, bg) as *const EeUiBackgroundFields;
-    // SAFETY: a live background record
-    unsafe { r.as_ref() }.map_or_else(R::default, g)
+    direct::with_background(bg, g).unwrap_or_default()
 }
 /// A background's once-virtual member `slot` (bgobj.rs `EeUiBgSlot`; `f` the rectangle for a draw).
 fn bg_virtual(bg: Cpp, slot: crate::bgobj::EeUiBgSlot, f: &[f32]) -> isize {
-    let r = direct::find(Kind::Background, bg) as *mut EeUiBackgroundFields;
+    let r = direct::background_fields(bg);
     if r.is_null() {
         return 0;
     }
@@ -149,7 +147,7 @@ unsafe fn bg_form(o: *mut c_void) -> Cpp {
 ops! {
     // ---- the backgrounds' (o the record)
     /// `theForm->AddBackground(static_cast<UIBackground*>(r))`.
-    bg_add => |o, a, b, f| form_call(bg_form(o), F::AddBackground, direct::cpp_of(Kind::Background, o) as isize, 0) * 0;
+    bg_add => |o, a, b, f| form_call(bg_form(o), F::AddBackground, (*(o as *const EeUiBackgroundFields)).mCpp as isize, 0) * 0;
     /// `theForm->GetUseExclusiveCoords()`.
     bg_exclusive => |o, a, b, f| bl(form_call(bg_form(o), F::UseExclusiveCoords, 0, 0));
     /// `theForm == m->GetCurrentForm()`.
@@ -549,22 +547,15 @@ fn table_at(index: isize) -> isize {
     }
 }
 
-// ---- the hot keys (a `UIHotKey*`: its record found by direct.rs)
+// ---- the hot keys (a `UIHotKey*`: its Arc<EeUiHotKey> found by direct.rs)
 
-/// The record of the hot key `k`, read or written by `g`.
-fn hot_key<R: Default>(k: Cpp, g: impl FnOnce(&mut crate::hotkeyobj::EeUiHotKeyFields) -> R) -> R {
-    let r = direct::find(Kind::HotKey, k) as *mut crate::hotkeyobj::EeUiHotKeyFields;
-    // SAFETY: a live hot key record; no call out while the reference lives
-    unsafe { r.as_mut() }.map_or_else(R::default, g)
+/// The Rust `EeUiHotKey` of `k`, passed to `g`.
+fn hot_key<R: Default>(k: Cpp, g: impl FnOnce(&crate::hotkeyobj::EeUiHotKey) -> R) -> R {
+    direct::hotkey(k).map_or_else(R::default, |hk| g(&hk))
 }
 /// One of the hot key `k`'s methods.
 pub(crate) fn hot_key_call(k: Cpp, call: crate::hotkeyobj::EeUiHotKeyCall, a: isize, b: isize) -> isize {
-    let r = direct::find(Kind::HotKey, k) as *mut crate::hotkeyobj::EeUiHotKeyFields;
-    if r.is_null() {
-        return 0;
-    }
-    // SAFETY: a live hot key record
-    unsafe { crate::hotkeyobj::ee_ui_hotkey_call(r, call, a, b) }
+    direct::hotkey_call(k, call, a, b)
 }
 
 // ---- UIControl's virtuals that only toolkit classes overrode (LLE/UI round 3): the override of the control's kind
@@ -579,8 +570,7 @@ pub(crate) fn virt_bg(c: Cpp, color: bool, mut v: [f32; 4]) {
     if direct::is(Kind::ScrollBar, c) {
         if let Some(o) = direct::get_ref::<crate::scrollbarobj::EeUiScrollBar>(Kind::ScrollBar, c) {
             let call = if color { B::SetBgColor } else { B::SetBgOpacity };
-            // SAFETY: a live scroll bar
-            unsafe { crate::scrollbarobj::ee_ui_scroll_bar_call(&o, call, 0, 0, v.as_mut_ptr()) };
+            crate::scrollbarobj::ee_ui_scroll_bar_call_f(&o, call, 0, 0, &v);
         }
         return;
     }
@@ -754,9 +744,8 @@ fn bar_call(bar: Cpp, call: B, a: isize, b: isize) -> isize {
     let Some(o) = direct::get_ref::<crate::scrollbarobj::EeUiScrollBar>(Kind::ScrollBar, bar) else {
         return 0;
     };
-    let mut v = [0.0f32; 4];
-    // SAFETY: a live scroll bar
-    unsafe { crate::scrollbarobj::ee_ui_scroll_bar_call(&o, call, a, b, v.as_mut_ptr()) }
+    let v = [0.0f32; 4];
+    crate::scrollbarobj::ee_ui_scroll_bar_call_f(&o, call, a, b, &v)
 }
 fn slider(s: Cpp, call: S, a: isize, b: isize) -> isize {
     direct::slider_call(s, call, a, b).unwrap_or(0)
@@ -788,27 +777,27 @@ ops! {
     form_table_relayout => |o, a, b, f| table_call(p(a), crate::tableobj::EeUiTableCall::RelayoutControl, b, mgr(o) as isize) * 0;
     // the form's hot key ops (o the form, a the hot key)
     /// `a->GetAlwaysFire()`.
-    form_hot_key_always => |o, a, b, f| hot_key(p(a), |k| k.mAlwaysFire) as isize;
+    form_hot_key_always => |o, a, b, f| hot_key(p(a), |k| k.always_fire()) as isize;
     /// `a->GetKeyCount()`.
-    form_hot_key_keys => |o, a, b, f| hot_key(p(a), |k| k.mKeyCount) as isize;
+    form_hot_key_keys => |o, a, b, f| hot_key(p(a), |k| k.key_count()) as isize;
     /// `a->mKey`.
-    form_hot_key_key => |o, a, b, f| hot_key(p(a), |k| k.mKey as usize) as isize;
+    form_hot_key_key => |o, a, b, f| hot_key(p(a), |k| k.key() as usize) as isize;
     /// `a->mModifiers[0]`.
-    form_hot_key_mod0 => |o, a, b, f| hot_key(p(a), |k| k.mModifiers[0] as usize) as isize;
+    form_hot_key_mod0 => |o, a, b, f| hot_key(p(a), |k| k.modifier(0) as usize) as isize;
     /// `a->mModifiers[1]`.
-    form_hot_key_mod1 => |o, a, b, f| hot_key(p(a), |k| k.mModifiers[1] as usize) as isize;
+    form_hot_key_mod1 => |o, a, b, f| hot_key(p(a), |k| k.modifier(1) as usize) as isize;
     /// `a->mModifiers[2]`.
-    form_hot_key_mod2 => |o, a, b, f| hot_key(p(a), |k| k.mModifiers[2] as usize) as isize;
+    form_hot_key_mod2 => |o, a, b, f| hot_key(p(a), |k| k.modifier(2) as usize) as isize;
     /// `a->mEnabled = b != 0`.
-    form_hot_key_set_enabled => |o, a, b, f| { hot_key(p(a), |k| k.mEnabled = b != 0); 0 };
+    form_hot_key_set_enabled => |o, a, b, f| { hot_key(p(a), |k| k.set_enabled(b != 0)); 0 };
     /// `a->mForm = theForm`.
-    form_hot_key_set_form => |o, a, b, f| { hot_key(p(a), |k| k.mForm = o); 0 };
+    form_hot_key_set_form => |o, a, b, f| { hot_key(p(a), |k| k.set_form(o)); 0 };
     /// `a->mAlwaysFire = b != 0`.
-    form_hot_key_set_always => |o, a, b, f| { hot_key(p(a), |k| k.mAlwaysFire = b != 0); 0 };
+    form_hot_key_set_always => |o, a, b, f| { hot_key(p(a), |k| k.set_always_fire(b != 0)); 0 };
     /// `a->SetKey(b)`.
     form_hot_key_set_key => |o, a, b, f| hot_key_call(p(a), crate::hotkeyobj::EeUiHotKeyCall::SetKey, ul(b), 0) * 0;
     /// `static_cast<UIHotKey*>(a)->SetEnabled(b != 0)` (a group's hot key).
-    group_set_enabled => |o, a, b, f| { hot_key(p(a), |k| k.mEnabled = b != 0); 0 };
+    group_set_enabled => |o, a, b, f| { hot_key(p(a), |k| k.set_enabled(b != 0)); 0 };
     // a control's scroll bar (a the bar)
     /// `a->SetRange(0, b)`.
     bar_set_range => |o, a, b, f| bar_call(p(a), B::SetRange, 0, ul(b)) * 0;
@@ -979,10 +968,7 @@ pub(crate) unsafe fn db_form_events(file: usize, m: usize) {
 /// # Safety
 /// As [`db_backgrounds`].
 pub(crate) unsafe fn db_hot_keys(file: usize) {
-    // SAFETY: the contract
-    unsafe {
-        crate::hotkeyobj::ee_ui_hotkey_create_all(file as *mut c_void, Some(crate::lle_hosts::ee_ui_hotkey_host))
-    };
+    crate::hotkeyobj::ee_ui_hotkey_create_all(file as *mut c_void, Some(crate::lle_hosts::ee_ui_hotkey_host));
 }
 /// `UIControlsTable::DeleteAll()`.
 pub(crate) fn db_remove_controls() {
@@ -1069,8 +1055,7 @@ fn button(c: Cpp, call: crate::buttonobj::EeUiButtonCall, a: isize, b: isize, mu
     let Some(o) = direct::get_ref::<crate::buttonobj::EeUiButton>(Kind::Button, c) else {
         return 0;
     };
-    // SAFETY: a live button
-    unsafe { crate::buttonobj::ee_ui_button_call(&o, call, a, b, v.as_mut_ptr()) }
+    o.call_f(call, a, b, &mut v)
 }
 /// One of `UIListBox`'s methods with the floats `v`.
 fn list(c: Cpp, call: crate::listobj::EeUiListCall, a: isize, b: isize, mut v: [f32; 4]) -> isize {
@@ -1081,12 +1066,11 @@ fn list(c: Cpp, call: crate::listobj::EeUiListCall, a: isize, b: isize, mut v: [
     unsafe { crate::listobj::ee_ui_list_call(&o, call, a, b, v.as_mut_ptr()) }
 }
 /// One of `UIStatusBar`'s methods with the floats `v`.
-fn status(c: Cpp, call: crate::statusobj::EeUiStatusBarCall, a: isize, b: isize, mut v: [f32; 4]) -> isize {
+fn status(c: Cpp, call: crate::statusobj::EeUiStatusBarCall, a: isize, b: isize, v: [f32; 4]) -> isize {
     let Some(o) = direct::get_ref::<crate::statusobj::EeUiStatusBar>(Kind::StatusBar, c) else {
         return 0;
     };
-    // SAFETY: a live status bar
-    unsafe { crate::statusobj::ee_ui_status_bar_call(&o, call, a, b, v.as_mut_ptr()) }
+    crate::statusobj::ee_ui_status_bar_call_f(&o, call, a, b, &v)
 }
 /// One of `UITextLabel`'s methods with the floats `v`.
 fn label(c: Cpp, call: crate::labelobj::EeUiLabelCall, a: isize, b: isize, mut v: [f32; 4]) -> isize {
@@ -1715,11 +1699,10 @@ ops! {
     };
 }
 ops! {
-    /// The hot key's event `a`: `ProcessEvent(the form, this hot key)` (`o` its record).
+    /// The hot key's event `a`: `ProcessEvent(the form, this hot key)` (`o` is the hot key handle).
     hk_process => |o, a, b, f| {
-        let rec = o as *mut crate::hotkeyobj::EeUiHotKeyFields;
-        let hot_key = direct::cpp_of(Kind::HotKey, o);
-        crate::eventobj::ee_ui_event_process(crate::eventobj::fields_of(a as *mut c_void), (*rec).mForm, hot_key as *mut c_void);
+        let form = direct::hotkey(o).map_or(core::ptr::null_mut(), |hk| hk.form());
+        crate::eventobj::ee_ui_event_process(crate::eventobj::fields_of(a as *mut c_void), form, o);
         0
     };
 }

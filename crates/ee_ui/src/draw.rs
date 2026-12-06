@@ -14,7 +14,6 @@ use crate::rect::{UiPoint, UiRect};
 
 /// One line of `UIControl::DrawBorder`: from `start` to `end` in the light colour (`UIControl::sLightBorder`) or the
 /// dark one (`sDarkBorder`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BorderLine {
     pub start: UiPoint,
@@ -156,7 +155,6 @@ pub fn label_one_line_location(alignment: u32, fit: bool, tr: &UiRect, w: f32, h
 
 /// `UITextLabel::CopyData`, a multi-line label: the lines copied for drawing, `first .. end`, and the last line
 /// `DrawTextA` draws (`mLastDisplayLine`): the scroll bar's window of `shown` lines from its value, or every line.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LineRange {
     pub first: u32,

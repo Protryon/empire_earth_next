@@ -86,7 +86,6 @@ pub fn tab_focus_done(count: u64, children: usize) -> bool {
 }
 
 /// What `ButtonUp` does.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonButtonUp {
     /// Still held (or not pressed): nothing.
@@ -128,7 +127,6 @@ pub fn button_drag(mouse_down_state: i32, x: i32, y: i32, width: i32, height: i3
 }
 
 /// What `Button::KeyDown` does.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonButtonKey {
     /// Not handled (false).

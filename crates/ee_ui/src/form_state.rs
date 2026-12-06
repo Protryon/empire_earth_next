@@ -16,7 +16,6 @@ use crate::rect::UiRect;
 pub type Handle = *mut c_void;
 
 /// `UIDirtyRectangle`: a rectangle and the surfaces it still has to be redrawn on.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DirtyRect {
     pub rect: UiRect,

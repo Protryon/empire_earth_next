@@ -34,7 +34,6 @@ pub const STYLE_SHADOW: u32 = 0x10;
 
 /// What `Create` makes of a record: no entry for an empty font name, else its face (by string ID), style, quality
 /// and size.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FontEntry {
     pub present: bool,

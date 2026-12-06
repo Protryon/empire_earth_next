@@ -86,7 +86,6 @@ pub enum Tiling {
 /// What a tiling class's `DrawBackground` hands its (virtual) `DrawTiledBackground`: the redraw rectangle's overlap
 /// with the background, the rows and columns of tiles under it (longs passed as unsigned longs, as the C++ did) and
 /// the tile size.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TilePlan {
     pub clip: UiRect,

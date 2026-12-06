@@ -366,8 +366,7 @@ fn mgr_form_ime(_o: *mut c_void, a: isize, b: isize, c: isize, _d: isize, _f: &m
 /// The form's temporary hot key (AddHotKey's): made, on the form, its key `a` -> the hot key.
 #[cfg(not(test))]
 fn form_hot_key_temp(o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, f: &mut [f32]) -> isize {
-    // SAFETY: allocates a Rust UIHotKey
-    let k = unsafe { crate::lle_make::hot_key_new() } as isize;
+    let k = crate::lle_make::hot_key_new() as isize;
     chains::form_hot_key_set_form(o, k, 0, 0, 0, f);
     chains::form_hot_key_set_key(o, k, a, 0, 0, f);
     k
@@ -471,7 +470,7 @@ macro_rules! hosts {
         $(#[$m])*
         #[cfg(not(test))]
         #[allow(clippy::missing_safety_doc)]
-        pub unsafe extern "C" fn $name(
+        pub unsafe fn $name(
             o: *mut c_void,
             op: EeUiOp,
             a: isize,
@@ -526,7 +525,7 @@ pub unsafe fn ee_ui_control_virt(control: *mut c_void, which: u32, f: *const f32
 /// # Safety
 /// The host contract: `o` the class's live object, `f` the live floats its op reads and writes.
 #[cfg(not(test))]
-pub unsafe extern "C" fn ee_ui_background_full_host(
+pub unsafe fn ee_ui_background_full_host(
     o: *mut c_void,
     op: EeUiOp,
     a: isize,
@@ -1277,14 +1276,12 @@ pub(crate) mod makers {
 
     /// `delete key` (a `UIHotKey*`).
     pub(crate) fn hot_key_delete(key: *mut c_void) {
-        // SAFETY: live Rust-allocated UIHotKey
-        unsafe { crate::lle_make::hot_key_delete(key) }
+        crate::lle_make::hot_key_delete(key)
     }
 
     /// `new UIHotKey` (a form's hot key, made empty).
     pub(crate) fn hot_key_new() -> *mut c_void {
-        // SAFETY: allocates a Rust UIHotKey
-        unsafe { crate::lle_make::hot_key_new() }
+        crate::lle_make::hot_key_new()
     }
 
     /// `new UIScrollBar(owner's id, GE2DPoint(x, y), length, 1, owner's form, index, border)`.

@@ -100,7 +100,7 @@ fn a_pass_runs_get_next_events_statements() {
     assert!(!ported(50, [7, 3], None, false, false).iter().any(|l| l.starts_with("sleep")));
 }
 
-extern "C" fn ui_host(_me: *mut c_void, op: EeWonPlatWmOp, _a: isize, _b: isize, _c: isize, _d: isize) -> isize {
+fn ui_host(_me: *mut c_void, op: EeWonPlatWmOp, _a: isize, _b: isize, _c: isize, _d: isize) -> isize {
     isize::from(op == EeWonPlatWmOp::IsUiThread)
 }
 

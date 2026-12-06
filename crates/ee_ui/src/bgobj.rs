@@ -96,7 +96,7 @@ pub struct EeUiBackgroundFields {
     /// members are [`Bg::virt`]'s match).
     pub mKind: EeUiBgKind,
     /// Deallocator for Rust-allocated background subclasses (`Box::from_raw`), or `None` for plain `EeUiBackgroundFields`.
-    pub mRustFree: Option<unsafe extern "C" fn(*mut c_void)>,
+    pub mRustFree: Option<unsafe fn(*mut c_void)>,
 }
 
 /// A background's class (`UIBackground`'s family: the kind its most derived constructor sets).
@@ -849,8 +849,7 @@ pub unsafe fn ee_ui_bg_init(
     // the direct path's registry (direct.rs): the UIBackground's record, before the constructor's calls out (its
     // BgAdd hands the form the UIBackground the registry knows)
     if !background.is_null() {
-        // SAFETY: the contract
-        unsafe { crate::direct::ee_ui_direct_background(rec, background) };
+        crate::direct::put_background(background, rec);
     }
     // SAFETY: the contract
     unsafe { Bg::new(rec).init(cpp, host, id, *layout, form, priority, visible) };
@@ -962,7 +961,9 @@ pub unsafe fn ee_ui_bg_full_free(rec: *mut EeUiBackgroundFields) {
 /// # Safety
 /// As [`ee_ui_bg_free`].
 unsafe fn bg_free(rec: *mut EeUiBackgroundFields) {
-    crate::direct::forget(crate::direct::Kind::Background, rec as *const c_void);
+    // SAFETY: the contract
+    let cpp = unsafe { (*rec).mCpp };
+    crate::direct::forget_background(cpp);
     // SAFETY: the contract
     unsafe { Bg::new(rec).free() }
 }

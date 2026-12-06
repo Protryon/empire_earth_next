@@ -22,7 +22,6 @@ use core::fmt;
 use crate::obj::EeUiOp;
 
 /// Bytes handed to a shim (valid for the call): `ee/EEScreensShims.h`'s `EeUiShimText`.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeUiShimText {
     pub ptr: *const u8,
@@ -44,7 +43,6 @@ impl fmt::Debug for EeUiShimText {
 }
 
 /// A record handed to a shim (valid for the call; the C++ reads it as its struct): the C++ side's `EeUiShimText`.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeUiShimBytes {
     pub ptr: *const u8,

@@ -1023,19 +1023,10 @@ pub fn ee_gamecpp_db_button_reload() -> i32 {
     result as i32
 }
 
-/// `UIHotKey`'s record's offset in its C++ object (after `UIEntity`'s `mType`: lle/UIHotKey.h).
-const HOTKEY_RECORD_AT: usize = {
-    let align = std::mem::align_of::<ee_ui::hotkeyobj::EeUiHotKeyFields>();
-    std::mem::size_of::<u32>().div_ceil(align) * align
-};
-
 /// EEButtonObject::GetHotKey (and the node's): the hot key of an index (its `UIHotKey*`), NULL out of range.
 pub fn ee_gamecpp_db_hot_key(index: i32) -> *mut c_void {
     if index > 0 && index < ee_ui::hotkeyobj::ee_ui_hotkey_count() as i32 {
-        let record = ee_ui::hotkeyobj::ee_ui_hotkey_at(index as u32);
-        if !record.is_null() {
-            return (record as usize - HOTKEY_RECORD_AT) as *mut c_void;
-        }
+        return ee_ui::hotkeyobj::ee_ui_hotkey_at(index as u32);
     }
     std::ptr::null_mut()
 }
@@ -1304,6 +1295,5 @@ mod tests {
             assert_eq!(*a.add(2), 9);
             free_array(a, 3);
         }
-        assert_eq!(HOTKEY_RECORD_AT, 8);
     }
 }

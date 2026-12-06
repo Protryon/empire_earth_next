@@ -29,7 +29,7 @@ use crate::editobj::{ee_ui_edit_flags, ee_ui_edit_new, EeUiEdit};
 use crate::filelistobj::{ee_ui_file_list_call, ee_ui_file_list_new, EeUiFileList, EeUiFileListCall, FileListRef};
 use crate::formobj::EeUiFormCall;
 use crate::graphobj::{ee_ui_graph_new, EeUiGraph, EeUiGraphFormatFn, EeUiGraphKind};
-use crate::hotkeyobj::{ee_ui_hotkey_call, ee_ui_hotkey_copy, ee_ui_hotkey_init, EeUiHotKeyCall, EeUiHotKeyFields};
+use crate::hotkeyobj::EeUiHotKey;
 use crate::ids::UIControlType;
 use crate::labelobj::{ee_ui_label_call, ee_ui_label_new, EeUiLabel, EeUiLabelCall};
 use crate::listobj::{
@@ -251,15 +251,7 @@ pub unsafe fn manager_bitmap(form: *mut c_void, idx: isize) -> *mut c_void {
     direct::manager_call(mgr, EeUiManagerCall::Bitmap, idx, 0, 0) as *mut c_void
 }
 
-unsafe extern "C" fn rust_bitmap_op(
-    obj: *mut c_void,
-    op: EeUiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    f: *mut f32,
-) -> isize {
+unsafe fn rust_bitmap_op(obj: *mut c_void, op: EeUiOp, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
     let ctl = (obj as usize - offset_of!(RustControlBitmap, bitmap)) as *mut c_void;
     // SAFETY: `obj` is `&mut (*ctl).bitmap`
     unsafe { ee_ui_bitmap_host(ctl, op, a, b, c, d, f) }
@@ -871,70 +863,32 @@ pub(crate) fn delete_part(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: i
     0
 }
 
-// ---- Rust-allocated UIHotKey (replaces UIHotKey.h / form_hot_key_* / mg_hot_key_copy) ----
-
-#[repr(C)]
-struct RustHotKey {
-    entity_type: u32,
-    fields: EeUiHotKeyFields,
-}
+// ---- Rust-allocated UIHotKey ----
 
 /// `new UIHotKey`.
-///
-/// # Safety
-/// The key is freed once, with `hot_key_delete`.
-pub unsafe fn hot_key_new() -> *mut c_void {
-    // SAFETY: zeroed storage initialized immediately below
-    let hk = Box::into_raw(Box::new(RustHotKey { entity_type: 0, fields: unsafe { core::mem::zeroed() } }));
-    // SAFETY: freshly allocated RustHotKey
-    unsafe { ee_ui_hotkey_init(addr_of_mut!((*hk).fields), Some(ee_ui_hotkey_host), hk.cast()) };
-    hk.cast()
+pub fn hot_key_new() -> *mut c_void {
+    EeUiHotKey::create(Some(ee_ui_hotkey_host))
 }
 
 /// `new UIHotKey(form, *other)`.
-///
-/// # Safety
-/// `form` is a live `UIForm*`, `other` is a live `UIHotKey*`.
-pub unsafe fn hot_key_copy(form: *mut c_void, other: *const c_void) -> *mut c_void {
-    // SAFETY: zeroed storage initialized immediately below
-    let hk = Box::into_raw(Box::new(RustHotKey { entity_type: 0, fields: unsafe { core::mem::zeroed() } }));
-    let src = other as *mut RustHotKey;
-    // SAFETY: freshly allocated RustHotKey; `src` is a live RustHotKey
-    unsafe {
-        ee_ui_hotkey_copy(
-            addr_of_mut!((*hk).fields),
-            Some(ee_ui_hotkey_host),
-            addr_of_mut!((*src).fields),
-            form,
-            hk.cast(),
-        );
+pub fn hot_key_copy(form: *mut c_void, other: *const c_void) -> *mut c_void {
+    match crate::direct::hotkey(other as *mut c_void) {
+        Some(src) => EeUiHotKey::create_copy(Some(ee_ui_hotkey_host), &src, form),
+        None => EeUiHotKey::create(Some(ee_ui_hotkey_host)),
     }
-    hk.cast()
 }
 
 /// `delete (UIHotKey*)key`.
-///
-/// # Safety
-/// `key` is NULL or a `UIHotKey*` allocated by [`hot_key_new`] / [`hot_key_copy`], not used again.
-pub unsafe fn hot_key_delete(key: *mut c_void) {
-    if !key.is_null() {
-        let hk = key as *mut RustHotKey;
-        // SAFETY: the contract
-        unsafe {
-            ee_ui_hotkey_call(addr_of_mut!((*hk).fields), EeUiHotKeyCall::Release, 0, 0);
-            drop(Box::from_raw(hk));
-        }
-    }
+pub fn hot_key_delete(key: *mut c_void) {
+    EeUiHotKey::destroy(key);
 }
 
 pub(crate) fn form_hot_key_copy(o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    // SAFETY: `o` is a live `UIForm*`, `a` is a live `UIHotKey*`
-    unsafe { hot_key_copy(o, a as *const c_void) as isize }
+    hot_key_copy(o, a as *const c_void) as isize
 }
 
 pub(crate) fn form_hot_key_delete(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    // SAFETY: `a` is NULL or a live `UIHotKey*`
-    unsafe { hot_key_delete(a as *mut c_void) };
+    hot_key_delete(a as *mut c_void);
     0
 }
 

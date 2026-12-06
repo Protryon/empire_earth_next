@@ -98,8 +98,7 @@ pub enum EeWonPlatWinOp {
     PopupFlags = 33,
 }
 
-pub type EeWonPlatWinHost =
-    extern "C" fn(me: *mut c_void, op: EeWonPlatWinOp, a: isize, b: isize, c: isize, d: isize) -> isize;
+pub type EeWonPlatWinHost = fn(me: *mut c_void, op: EeWonPlatWinOp, a: isize, b: isize, c: isize, d: isize) -> isize;
 
 /// The window's calls (`ee_won_plat_win`).
 #[repr(i32)]
@@ -481,9 +480,9 @@ fn follow_pixel_scale(w: W, k: f32) {
 /// One call.
 fn call(w: W, c: EeWonPlatWinCall, a: isize, b: isize, cc: isize, d: isize) -> isize {
     type C = EeWonPlatWinCall;
-    let ints = |p: isize, n: usize| -> &'static mut [i32] {
+    let read_ints = |p: isize, n: usize| -> Vec<i32> {
         // SAFETY: the caller's n ints (the call's contract)
-        unsafe { std::slice::from_raw_parts_mut(p as *mut i32, n) }
+        unsafe { std::slice::from_raw_parts(p as *const i32, n) }.to_vec()
     };
     match c {
         C::Destroy => {
@@ -492,7 +491,7 @@ fn call(w: W, c: EeWonPlatWinCall, a: isize, b: isize, cc: isize, d: isize) -> i
             }
         }
         C::Create => {
-            let r = ints(a, 4);
+            let r = read_ints(a, 4);
             create(w, [r[0], r[1], r[2], r[3]]);
         }
         C::FollowSurface => follow_surface(w),
@@ -504,7 +503,8 @@ fn call(w: W, c: EeWonPlatWinCall, a: isize, b: isize, cc: isize, d: isize) -> i
                 let s = w.st.borrow();
                 [s.x, s.y, s.width, s.height]
             };
-            ints(a, 4).copy_from_slice(&r);
+            // SAFETY: the caller's 4 ints
+            unsafe { std::slice::from_raw_parts_mut(a as *mut i32, 4) }.copy_from_slice(&r);
         }
         C::SetTitle => dirty(w),
         C::SetCursor => set_cursor(w, a),
@@ -565,14 +565,14 @@ fn call(w: W, c: EeWonPlatWinCall, a: isize, b: isize, cc: isize, d: isize) -> i
         }
         C::FollowPixelScale => follow_pixel_scale(w, f32::from_bits(a as u32)),
         C::QueueMouse => {
-            let p = ints(a, 5);
+            let p = read_ints(a, 5);
             let (t, sx, sy, m, n) = (p[0], p[1], p[2], p[3], p[4]);
             let c = client(w);
             let q = [t, sx - c[0], sy - c[1], m, n];
             host(w, Op::QueueMouse, q.as_ptr() as isize, 0, 0, 0);
         }
         C::QueueMouseAt => {
-            let p = ints(b, 4);
+            let p = read_ints(b, 4);
             let q = [a as i32, p[0], p[1], p[2], p[3]];
             return call(w, C::QueueMouse, q.as_ptr() as isize, 0, 0, 0);
         }
@@ -590,14 +590,7 @@ fn call(w: W, c: EeWonPlatWinCall, a: isize, b: isize, cc: isize, d: isize) -> i
 
 /// The game's window host (WindowManager.cpp's PlatWinHost until R6 WON GUI round 49): every call is the window's
 /// own Rust parts' (gamewin.rs plat_win_op), so nothing is left to answer.
-pub extern "C" fn ee_won_plat_win_game_host(
-    _: *mut c_void,
-    _: EeWonPlatWinOp,
-    _: isize,
-    _: isize,
-    _: isize,
-    _: isize,
-) -> isize {
+pub fn ee_won_plat_win_game_host(_: *mut c_void, _: EeWonPlatWinOp, _: isize, _: isize, _: isize, _: isize) -> isize {
     0
 }
 

@@ -30,7 +30,6 @@ pub const ERROR_FAILED: i32 = 9;
 
 /// `UIEditBox`'s members from `mCaretX` (+0x17c in the original) to `mSavedAlwaysDirty`, in order (offsets
 /// `static_assert`ed in `UIEditBox.cpp`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EditFields {
     pub caret_x: f32,

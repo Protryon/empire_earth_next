@@ -35,7 +35,6 @@ pub fn move_cursor(left: bool, whole_word: bool, text: &[u32], pos: i32) -> i32 
 }
 
 /// A selection: its start and end (start <= end once normalised) and whether the cursor is at the start.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct EeWonSel {
     pub start: i32,
@@ -119,7 +118,6 @@ pub fn key_selection(key: i32, shift: bool, ctrl: bool, sel: EeWonSel, text: &[u
 /// `left_count` is not negative (else empty) and the right part `assign(text, right_start)` when
 /// `right_start` is not negative (else empty), as the original assigned them. The cursor then sits at the left
 /// part's length.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct EeWonDeleteParts {
     pub left_count: i32,
@@ -153,7 +151,6 @@ pub fn paste_allowed(text_len: i32, paste_len: i32, start: i32, end: i32, max_ch
 }
 
 /// The cursor's blink state.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct EeWonBlink {
     pub delay: i32,

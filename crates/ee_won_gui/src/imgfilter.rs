@@ -17,7 +17,6 @@
 use crate::guidraw::{EeWonDrawOp, EE_WON_DRAW_COPY_PIXELS, EE_WON_DRAW_STRETCH_PIXELS};
 
 /// One raw image's pixels: `kind` 0 (1-bit), 1 (8-bit) or 2 (32-bit), its size and its row pitch in bytes.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeWonRawPixels {
     pub kind: i32,

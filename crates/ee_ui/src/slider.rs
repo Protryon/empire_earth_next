@@ -13,7 +13,6 @@
 use crate::rect::{um_floor, UiPoint, UiRect};
 
 /// `UISlider`'s members in their C++ order (the record starts at `mThumbRectangle`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct SliderFields {
     pub thumb: UiRect,

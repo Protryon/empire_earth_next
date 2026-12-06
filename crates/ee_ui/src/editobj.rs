@@ -1037,7 +1037,7 @@ pub unsafe fn ee_ui_edit_call(
 }
 
 /// The constructor's flags: numbers only (1), multi-line (2), password box (4).
-pub extern "C" fn ee_ui_edit_flags(numbers_only: bool, multi_line: bool, password: bool) -> u32 {
+pub fn ee_ui_edit_flags(numbers_only: bool, multi_line: bool, password: bool) -> u32 {
     numbers_only as u32 | (multi_line as u32) << 1 | (password as u32) << 2
 }
 

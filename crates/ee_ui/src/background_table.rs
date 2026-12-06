@@ -70,7 +70,6 @@ impl DbBackground {
 
 /// `UIBackgroundTable`'s members from `mTileWidthPercent` (+0x50 in the original) to `mAttribute3`, in order
 /// (offsets `static_assert`ed in `UIBackgroundTable.cpp`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct BackgroundTableFields {
     pub tile_width_percent: f32,

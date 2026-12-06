@@ -9,7 +9,6 @@ use crate::wmobj::{EeWonWmCall, WmRef};
 use std::ffi::c_void;
 
 /// The platform's calls of one event pass.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeWonPlatLoopFns {
     /// `PlatWindowWaitEvent(out, timeout)`: nonzero with an event.

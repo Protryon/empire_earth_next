@@ -33,7 +33,6 @@ pub fn um_ceil_float(value: f32) -> f32 {
 }
 
 /// A graph's value range (`UGraph`'s or the displayed one, `UIGraph::mMinX` ..).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GraphRange {
     pub min_x: i32,
@@ -44,7 +43,6 @@ pub struct GraphRange {
 
 /// Which texts `CopyData` lays out: each label's flag (`mLabelGraph` ..) and whether its text exists (`SetFont`
 /// made them).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GraphTexts {
     pub label_graph: bool,
@@ -58,7 +56,6 @@ pub struct GraphTexts {
 }
 
 /// `CopyData`'s rectangles: the title's, the axis labels' (empty when off) and the plot area.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GraphLayout {
     pub title: UiRect,
@@ -68,7 +65,6 @@ pub struct GraphLayout {
 }
 
 /// The graph's texts.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GraphText {
     /// The title (`mTitleText`, the graph's `GetTitle`).
@@ -80,7 +76,6 @@ pub enum GraphText {
 }
 
 /// A grid value's axis.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GraphAxis {
     /// `FormatXValues`.

@@ -763,10 +763,7 @@ pub(crate) fn cbh_main_builder_button(form: usize) -> usize {
     if ctl.is_null() {
         return 0;
     }
-    let fields = ee_ui::direct::find(ee_ui::direct::Kind::Control, ctl) as *const ee_ui::controlobj::EeUiControlFields;
-    if !fields.is_null()
-        && unsafe { ee_ui::controlobj::ee_ui_control_is(fields, ee_ui::controlobj::EeUiControlKind::BlinkingButton) }
-    {
+    if ee_ui::direct::control_is(ctl, ee_ui::controlobj::EeUiControlKind::BlinkingButton) {
         ctl as usize
     } else {
         0
@@ -929,13 +926,9 @@ pub(crate) fn cbl_location_top_left(text: usize) {
 }
 
 pub(crate) fn cbl_draw_clipped(list: usize, text: usize) -> i32 {
-    let fields = ee_ui::direct::find(ee_ui::direct::Kind::Control, list as *const c_void)
-        as *const ee_ui::controlobj::EeUiControlFields;
-    if fields.is_null() {
+    let Some(form) = ee_ui::direct::with_fields(list as *mut c_void, |f| f.mForm) else {
         return 0;
-    }
-    // SAFETY: live control's fields record
-    let form = unsafe { (*fields).mForm };
+    };
     if form.is_null() {
         return 0;
     }

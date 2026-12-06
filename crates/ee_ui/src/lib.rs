@@ -136,7 +136,7 @@ pub mod lle_make {
         unreachable!()
     }
     #[allow(clippy::too_many_arguments)]
-    pub unsafe extern "C" fn ee_ui_make_list_box_raw(
+    pub unsafe fn ee_ui_make_list_box_raw(
         _: u32,
         _: *const EeUiLineOps,
         _: *const c_void,
@@ -179,7 +179,7 @@ pub mod lle_make {
     pub unsafe fn make_control(_: &EeUiTableMake) -> *mut c_void {
         unreachable!()
     }
-    pub unsafe fn hot_key_copy(_: *mut c_void, _: *const c_void) -> *mut c_void {
+    pub fn hot_key_copy(_: *mut c_void, _: *const c_void) -> *mut c_void {
         unreachable!()
     }
     pub fn strings_new() -> usize {

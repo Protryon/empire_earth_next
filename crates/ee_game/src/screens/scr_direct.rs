@@ -15,7 +15,7 @@
 use core::ffi::c_void;
 
 use ee_render::ge::smallobj::{ee_ge_text_color, ee_ge_text_font, ee_ge_text_string, EeGeText};
-use ee_ui::bgobj::{ee_ui_bg_call, EeUiBackgroundFields, EeUiBgCall};
+use ee_ui::bgobj::{EeUiBackgroundFields, EeUiBgCall};
 use ee_ui::buttonobj::EeUiButtonCall;
 use ee_ui::comboobj::EeUiComboCall;
 use ee_ui::controlobj::EeUiControlCall;
@@ -23,7 +23,7 @@ use ee_ui::direct::{self, Cpp as UiCpp, Kind};
 use ee_ui::filelistobj::{ee_ui_file_list_call, EeUiFileList, EeUiFileListCall};
 use ee_ui::formobj::EeUiFormCall;
 use ee_ui::groupobj::EeUiEntityGroupCall;
-use ee_ui::hotkeyobj::{ee_ui_hotkey_call, EeUiHotKeyCall, EeUiHotKeyFields};
+use ee_ui::hotkeyobj::EeUiHotKeyCall;
 use ee_ui::labelobj::EeUiLabelCall;
 use ee_ui::listobj::EeUiListCall;
 use ee_ui::managerobj::EeUiManagerCall;
@@ -124,30 +124,17 @@ fn file_list(control: UiCpp, call: EeUiFileListCall, a: isize) -> isize {
 
 /// One of `UIHotKey`'s methods.
 fn hot_key(key: usize, call: EeUiHotKeyCall, a: isize, b: isize) {
-    let r = direct::find(Kind::HotKey, key as *const c_void) as *mut EeUiHotKeyFields;
-    if !r.is_null() {
-        // SAFETY: a live hot key record
-        unsafe { ee_ui_hotkey_call(r, call, a, b) };
-    }
+    direct::hotkey_call(key as *mut c_void, call, a, b);
 }
 
 /// One of `UIBackground`'s methods with the float buffer `f`.
 fn background_f(background: usize, call: EeUiBgCall, a: isize, f: &mut [f32; 4]) {
-    let r = direct::find(Kind::Background, background as *const c_void) as *mut EeUiBackgroundFields;
-    if !r.is_null() {
-        // SAFETY: a live background record
-        unsafe { ee_ui_bg_call(r, call, a, 0, f.as_mut_ptr()) };
-    }
+    direct::background_call_f(background as *mut c_void, call, a, 0, f);
 }
 
 /// The background's rectangle (`GetRectangle()`), zero for an unknown one.
 fn background_rect(background: usize) -> ee_ui::rect::UiRect {
-    let r = direct::find(Kind::Background, background as *const c_void) as *const EeUiBackgroundFields;
-    if r.is_null() {
-        return ee_ui::rect::UiRect::default();
-    }
-    // SAFETY: a live background record
-    unsafe { (*r).mRectangle }
+    direct::with_background(background as *mut c_void, |r| r.mRectangle).unwrap_or_default()
 }
 
 // ---- forms and the manager
@@ -662,10 +649,11 @@ fn player_colour(player: u32) -> [f32; 3] {
 
 /// `static_cast<UITextureBackground*>(background)->GetTextureFileName()`.
 pub(crate) fn background_texture_file(background: usize, o: EeScreensShimOut) {
-    let r = direct::find(Kind::Background, background as *const c_void) as *const EeUiBackgroundFields;
-    if !r.is_null() {
+    if let Some(bytes) = direct::with_background(background as *mut c_void, |r| {
         // SAFETY: a live background record; its name NULL or NUL-terminated
-        out(o, &unsafe { direct::c_bytes((*r).mName as *const c_void) });
+        unsafe { direct::c_bytes(r.mName as *const c_void) }
+    }) {
+        out(o, &bytes);
     }
 }
 

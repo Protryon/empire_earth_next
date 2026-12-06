@@ -29,7 +29,6 @@ pub(crate) const SHOW_PARTIAL_LINES: i32 = 0x08;
 pub(crate) const DELAY_WORD_WRAP: i32 = 0x20;
 
 /// A line's vertical metrics (`TextLine`'s height, baseline and descent).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct EeWonTextLineM {
     pub height: i32,
@@ -88,7 +87,6 @@ pub fn seg_fits(
 }
 
 /// A line's place: its y and height.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct EeWonTextLineY {
     pub y: i32,
@@ -175,7 +173,7 @@ pub(crate) const LINE_IS_SEG_LINE: u32 = 1;
 pub(crate) const LINE_HAS_SEGS: u32 = 2;
 pub(crate) const LINE_LAST_IS_SEG: u32 = 4;
 /// A line's flags (`i` below the count), read from the C++ area.
-pub type EeWonLineFlagsOf = extern "C" fn(ctx: *const c_void, i: usize) -> u32;
+pub type EeWonLineFlagsOf = fn(ctx: *const c_void, i: usize) -> u32;
 
 /// `RemoveSegmentsUpTo`'s search: the first line from the trimmed segment's on whose last segment is another
 /// one; the lines before it go (all of them when there is none).
@@ -415,7 +413,6 @@ pub fn anchor_line(line: i32, count: usize) -> i32 {
 /// One step of a segment's wrap (`TextSegment::Wrap`): a piece of the text on the current line
 /// (`kind` 0: units [start, end), `width` wide), or a new line (`kind` 1: `width` its starting width, the wrap
 /// indent on a left-aligned area).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct EeWonTextWrapOp {
     pub kind: i32,
@@ -503,7 +500,6 @@ pub fn wrap_segment(
 }
 
 /// One line of `AddFormatedText`: units [start, start + len), with a line break after it.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct EeWonTextPart {
     pub start: i32,
@@ -545,7 +541,6 @@ pub fn split_lines(text: &[u32], line_break: bool) -> Vec<EeWonTextPart> {
 /// 4 the colour becomes colour `a`, 5 the font becomes font `a` (when not NULL), 6 adds string `a` as a segment
 /// (when not NULL), 7 adds segment `a` (when not NULL), 8 adds the pending text as the last segment, breaking
 /// the line when `b` is 1.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct EeWonFormatOp {
     pub kind: i32,
@@ -625,10 +620,10 @@ unsafe fn wide(text: *const c_void, len: usize, wchar_size: u32) -> Vec<u32> {
 }
 
 /// A unit's width (`i` a position in the segment's text), read from the C++ font.
-pub type EeWonCharWidthOf = extern "C" fn(ctx: *const c_void, i: i32) -> i32;
+pub type EeWonCharWidthOf = fn(ctx: *const c_void, i: i32) -> i32;
 
 /// The font's width of a text's units from `start` to its end, read from the C++ font.
-pub type EeWonRestWidthOf = extern "C" fn(ctx: *const c_void, start: i32) -> i32;
+pub type EeWonRestWidthOf = fn(ctx: *const c_void, start: i32) -> i32;
 
 /// TextArea::AddFormatedText (GuiHost.cpp's loop until R6 WON GUI round 36): each line of `split_lines` added as a
 /// segment of the text `text` (its `len` units at `units`) through the host's `TextAddPart`.
@@ -664,7 +659,7 @@ fn game_area(area: *mut c_void) -> Option<std::sync::Arc<crate::textobj::EeWonTe
     crate::registry::lookup::<crate::textobj::EeWonText>(area as isize)
 }
 /// `area->AddSegment(GUIString(units, len), color, font, line_break)` in the game.
-unsafe extern "C" fn game_add_text(
+unsafe fn game_add_text(
     area: *mut c_void,
     units: *const c_void,
     len: usize,
@@ -684,13 +679,13 @@ unsafe extern "C" fn game_add_text(
     );
 }
 /// `area->LineBreak(0)` in the game.
-extern "C" fn game_line_break(area: *mut c_void) {
+fn game_line_break(area: *mut c_void) {
     if let Some(a) = game_area(area) {
         a.call(crate::textobj::EeWonTextCall::LineBreak, 0, 0, 0);
     }
 }
 /// `area->AddSegment(*string, color, font, false)` in the game.
-extern "C" fn game_add_string(area: *mut c_void, string: *const c_void, color: i32, font: *mut c_void) {
+fn game_add_string(area: *mut c_void, string: *const c_void, color: i32, font: *mut c_void) {
     crate::guictor::ee_won_gui_add_segment(
         area,
         Some(crate::guisplit::ee_won_gui_text_game),
@@ -701,7 +696,7 @@ extern "C" fn game_add_string(area: *mut c_void, string: *const c_void, color: i
     );
 }
 /// `area->AddSegment(segment)` in the game.
-extern "C" fn game_add_segment(area: *mut c_void, segment: *mut c_void) {
+fn game_add_segment(area: *mut c_void, segment: *mut c_void) {
     if let Some(a) = game_area(area) {
         a.call(crate::textobj::EeWonTextCall::AddSegment, segment as isize, 0, 0);
     }
@@ -720,28 +715,20 @@ pub fn ee_won_gui_text_game_sink() -> *const EeWonFormatSink {
 
 /// What `LobbyAppendFormattedText` asks of its text area (TextFormat.cpp's four statements): a segment of text
 /// units in a colour and font, a line break, one of the caller's strings as a segment, one of its segments.
-#[repr(C)]
 pub struct EeWonFormatSink {
     /// `area->AddSegment(GUIString(units, len), color, font, line_break)`.
-    pub add_text: unsafe extern "C" fn(
-        area: *mut c_void,
-        units: *const c_void,
-        len: usize,
-        color: i32,
-        font: *mut c_void,
-        line_break: bool,
-    ),
+    pub add_text:
+        unsafe fn(area: *mut c_void, units: *const c_void, len: usize, color: i32, font: *mut c_void, line_break: bool),
     /// `area->LineBreak(0)`.
-    pub line_break: unsafe extern "C" fn(area: *mut c_void),
+    pub line_break: unsafe fn(area: *mut c_void),
     /// `area->AddSegment(*string, color, font, false)`.
-    pub add_string: unsafe extern "C" fn(area: *mut c_void, string: *const c_void, color: i32, font: *mut c_void),
+    pub add_string: unsafe fn(area: *mut c_void, string: *const c_void, color: i32, font: *mut c_void),
     /// `area->AddSegment(segment)`.
-    pub add_segment: unsafe extern "C" fn(area: *mut c_void, segment: *mut c_void),
+    pub add_segment: unsafe fn(area: *mut c_void, segment: *mut c_void),
 }
 
 /// What a format's `<sN>`, `<cN>`, `<fN>` and `<lN>` name: the caller's strings (`GUIString*`), colours, fonts
 /// (`Font*`) and segments (`TextSegmentBase*`), any pointer NULL for none.
-#[repr(C)]
 pub struct EeWonFormatArgs {
     pub strings: *const *const c_void,
     pub num_strings: i32,

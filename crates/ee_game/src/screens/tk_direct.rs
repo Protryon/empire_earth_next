@@ -714,25 +714,16 @@ pub(crate) fn mm_draw_line(map: usize, line: u32) -> i64 {
     }
 }
 
-// ---- the main group's hot keys (a UIHotKey: its record EeUiHotKeyFields, registered by the C++ object)
+// ---- the main group's hot keys (a UIHotKey: registered in ee_ui::direct)
 
-use ee_ui::hotkeyobj::{ee_ui_hotkey_call, EeUiHotKeyCall as Hk, EeUiHotKeyFields};
+use ee_ui::hotkeyobj::EeUiHotKeyCall as Hk;
 
-fn hot_key(key: usize) -> *mut EeUiHotKeyFields {
-    direct::find(direct::Kind::HotKey, key as *const c_void) as *mut EeUiHotKeyFields
-}
 fn hot_key_call(key: usize, call: Hk, a: isize, b: isize) {
-    let k = hot_key(key);
-    if !k.is_null() {
-        // SAFETY: the live key's record
-        unsafe { ee_ui_hotkey_call(k, call, a, b) };
-    }
+    direct::hotkey_call(key as Cpp, call, a, b);
 }
 pub(crate) fn mg_hot_key_always_fire(key: usize) {
-    let k = hot_key(key);
-    if !k.is_null() {
-        // SAFETY: the live key's record
-        unsafe { (*k).mAlwaysFire = true };
+    if let Some(k) = direct::hotkey(key as Cpp) {
+        k.set_always_fire(true);
     }
 }
 /// `SetModifier(kKeyShift, 0)`.

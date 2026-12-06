@@ -109,7 +109,6 @@ pub fn link_partners(modes: &[u8], partners: &mut [i32]) {
 }
 
 /// A header button's place (`NotifyColumnChange`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct EeWonHeaderCol {
     pub x: i32,
@@ -159,7 +158,6 @@ pub fn header_sort_type(column: i32, count: usize, current: i32, sort_type: i32)
 }
 
 /// A header button as `GetDragComponent` reads it.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct EeWonHeaderButton {
     pub present: bool,

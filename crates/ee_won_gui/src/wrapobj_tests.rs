@@ -9,7 +9,7 @@ struct Text<'a> {
     w: &'a [i32; 16],
 }
 
-unsafe extern "C" fn string_width(ctx: *mut c_void, off: i32, len: i32) -> i32 {
+unsafe fn string_width(ctx: *mut c_void, off: i32, len: i32) -> i32 {
     // SAFETY: the test's measure
     let t = unsafe { &*(ctx as *const Text) };
     let (off, len) = (off as u16 as i32, len as u16 as i32);
@@ -22,7 +22,7 @@ unsafe extern "C" fn string_width(ctx: *mut c_void, off: i32, len: i32) -> i32 {
     w
 }
 
-unsafe extern "C" fn char_width(ctx: *mut c_void, index: i32) -> i32 {
+unsafe fn char_width(ctx: *mut c_void, index: i32) -> i32 {
     // SAFETY: the test's measure
     let t = unsafe { &*(ctx as *const Text) };
     let ch = if index < 0 { u32::from(b'M') } else { t.units[index as usize] };
@@ -167,7 +167,7 @@ struct OldMeasure {
     font: PlatFontRef,
     text: Vec<WChar>,
 }
-unsafe extern "C" fn old_string_width(ctx: *mut c_void, offset: i32, length: i32) -> i32 {
+unsafe fn old_string_width(ctx: *mut c_void, offset: i32, length: i32) -> i32 {
     // SAFETY: the test's record
     let m = unsafe { &*(ctx as *const OldMeasure) };
     // Font::GetStringWidth(text, (unsigned short)offset, (unsigned short)length)
@@ -179,7 +179,7 @@ unsafe extern "C" fn old_string_width(ctx: *mut c_void, offset: i32, length: i32
         unsafe { m.font.width_raw(m.text[o..].as_ptr() as *const c_void, n) }
     }
 }
-unsafe extern "C" fn old_char_width(ctx: *mut c_void, index: i32) -> i32 {
+unsafe fn old_char_width(ctx: *mut c_void, index: i32) -> i32 {
     // SAFETY: the test's record
     let m = unsafe { &*(ctx as *const OldMeasure) };
     // Font::GetCharacterWidth(index < 0 ? 'M' : text[index])

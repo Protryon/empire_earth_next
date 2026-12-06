@@ -47,7 +47,6 @@ pub enum EeWonLayoutKind {
 }
 
 /// A new instruction's numbers, as its C++ constructor received them (see `EeWonLayoutKind` for each class's).
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeWonLayoutInit {
     pub kind: EeWonLayoutKind,

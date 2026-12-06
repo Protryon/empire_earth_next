@@ -16,7 +16,6 @@ pub const SCROLL_BAR_WIDTH: f32 = 20.0;
 
 /// `UIListBox`'s members from `mScrollBarBgOpacity` to `mHasSelection`, in order (offsets `static_assert`ed in
 /// `lle/UIListBox.h`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ListFields {
     pub scroll_bar_bg_opacity: f32,

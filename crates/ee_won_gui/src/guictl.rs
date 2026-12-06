@@ -322,7 +322,6 @@ pub fn split_is_max_button(control_id: i32) -> bool {
 }
 
 /// The split's state (`SetSplitterPos`): the point and the bars' edges.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct EeWonSplit {
     pub x: i32,
@@ -500,10 +499,10 @@ pub fn split_drag(
 // ---- the C ABI
 
 /// Whether item `i` (below the count) matches, read from the C++ list.
-pub type EeWonMatchOf = extern "C" fn(ctx: *const std::ffi::c_void, i: usize) -> bool;
+pub type EeWonMatchOf = fn(ctx: *const std::ffi::c_void, i: usize) -> bool;
 
 /// Whether tab `i` (any int) is disabled, as `TabBar::Disabled`.
-pub type EeWonDisabledOf = extern "C" fn(ctx: *const std::ffi::c_void, i: i32) -> bool;
+pub type EeWonDisabledOf = fn(ctx: *const std::ffi::c_void, i: i32) -> bool;
 
 #[cfg(test)]
 mod tests {

@@ -28,7 +28,6 @@ const SCROLL_BAR_WIDTH: f32 = 20.0;
 const NONE: u32 = u32::MAX;
 
 /// `UIComboBox`'s members in their C++ order (from `mTextBox` on). The pointer is C++'s.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct ComboFields {
     pub text_box: usize,
@@ -54,7 +53,6 @@ pub struct ComboState {
 
 /// A part of the combo box.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(C)]
 pub enum ComboPart {
     /// `mTextBox`: the label or the edit box.
     TextBox = 0,
@@ -70,7 +68,6 @@ pub enum ComboPart {
 
 /// The keys `UpdateKeyboard` asks about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(C)]
 pub enum ComboKey {
     /// `UIControl::DownKeyPressed()`.
     Down = 0,

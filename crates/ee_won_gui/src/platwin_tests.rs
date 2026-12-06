@@ -48,7 +48,7 @@ fn me_ptr() -> isize {
     ME_PTR.with(|p| *p.borrow())
 }
 
-extern "C" fn host(me: *mut c_void, op: EeWonPlatWinOp, a: isize, b: isize, c: isize, d: isize) -> isize {
+fn host(me: *mut c_void, op: EeWonPlatWinOp, a: isize, b: isize, c: isize, d: isize) -> isize {
     // SAFETY: the test's world
     let w = unsafe { &mut *(me as *mut World) };
     type O = EeWonPlatWinOp;

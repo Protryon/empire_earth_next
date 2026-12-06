@@ -88,18 +88,18 @@ fn host(op: EeWonCursorOp, a: isize, b: isize, c: isize) -> isize {
     0
 }
 
-extern "C" fn set_system(c: u32) {
+fn set_system(c: u32) {
     log(format!("sys {c}"));
 }
-extern "C" fn create(px: *const u32, w: i32, h: i32, x: i32, y: i32) -> *mut c_void {
+fn create(px: *const u32, w: i32, h: i32, x: i32, y: i32) -> *mut c_void {
     // SAFETY: the cursor's own pixels
     log(format!("create {w}x{h} @{x},{y} {:08x}", if px.is_null() { 0 } else { unsafe { *px } }));
     7usize as *mut c_void
 }
-extern "C" fn set(c: *mut c_void) {
+fn set(c: *mut c_void) {
     log(format!("set {}", c as usize));
 }
-extern "C" fn destroy(c: *mut c_void) {
+fn destroy(c: *mut c_void) {
     log(format!("destroy {}", c as usize));
 }
 extern "C" fn show(s: i32) {

@@ -115,7 +115,6 @@ pub struct DbControl {
 const _: () = assert!(core::mem::size_of::<DbControl>() == 860);
 
 /// `UIControlsTable`'s plain members in their C++ order (the record starts at `mBackgroundOpacity`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TableFields {
     pub background_opacity: f32,
@@ -294,7 +293,6 @@ pub fn record_is_control(id: i32) -> bool {
 }
 
 /// A table's identity as `AddControlLike` and `MoveControlsHorizontally` search the static array.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TableKey {
     pub id: i32,
