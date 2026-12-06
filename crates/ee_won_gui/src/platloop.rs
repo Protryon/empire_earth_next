@@ -5,7 +5,7 @@
 //! WindowManager they are composed here. The platform's wait, clock and sleep come as function pointers (the
 //! platform layer's `PlatWindowWaitEvent`, `PlatTimeMilliseconds64`, `PlatSleep`), so the tests script them.
 use crate::platwm::{EeWonPlatEvent, EeWonPlatWmCall as C, PlatWmRef, CLASSIC};
-use crate::wmobj::{wm_call, EeWonWm, EeWonWmCall};
+use crate::wmobj::{EeWonWmCall, WmRef};
 use std::ffi::c_void;
 
 /// The platform's calls of one event pass.
@@ -65,7 +65,7 @@ pub fn pass(
 pub unsafe fn ee_won_plat_wm_next_event(
     m: &PlatWmRef,
     fns: *const EeWonPlatLoopFns,
-    wm: *const EeWonWm,
+    wm: &WmRef,
     forward: EeWonPlatForward,
 ) {
     // SAFETY: live (the contract); copied: no reference lives across a call out
@@ -89,7 +89,7 @@ pub unsafe fn ee_won_plat_wm_next_event(
             m.call(C::EndWait, 0, 0);
         },
         || {
-            wm_call(wm, EeWonWmCall::ProcessEvents, 0, 0, 0, 0);
+            wm.call(EeWonWmCall::ProcessEvents, 0, 0, 0, 0);
         },
         || {
             m.call(C::PaintAndComposite, 0, 0);

@@ -141,9 +141,9 @@ fn the_sizes_the_screen_and_the_frame() {
     assert_eq!((px, v, serial), (std::ptr::null(), [-7; 5], 77));
     // a pass without a window system: the wait, the rest of the timeout slept, a frame composited
     let fns = EeWonPlatLoopFns { wait: no_event, now: clock, sleep: nap };
-    let wm = crate::wmobj::ee_won_wm_new(std::ptr::null_mut(), None);
+    let wm = crate::wmobj::WmRef::new(std::ptr::null_mut(), None);
     // SAFETY: both objects live
-    unsafe { ee_won_plat_wm_next_event(&m, &fns, wm, None) };
+    unsafe { ee_won_plat_wm_next_event(&m, &fns, &wm, None) };
     let log = LOOP.with(|l| l.borrow().clone());
     assert_eq!(log.len(), 2, "{log:?}");
     assert!(log[0].starts_with("wait ") && log[1].starts_with("sleep "), "{log:?}");
@@ -158,7 +158,7 @@ fn the_sizes_the_screen_and_the_frame() {
         assert_ne!(serial, 77);
         m.call(C::UnlockFrame, 0, 0);
     }
-    crate::wmobj::ee_won_wm_free(wm);
+    wm.release_all();
 }
 
 #[test]

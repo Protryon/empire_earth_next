@@ -46,7 +46,7 @@ use ee_won_gui::compobj::{ee_won_comp_call, ee_won_comp_game_host, EeWonCompCall
 use ee_won_gui::gamewin;
 use ee_won_gui::guistrobj::{self, EE_WON_GSTR_WCHAR};
 use ee_won_gui::winobj::{EeWonWinCall, EeWonWinField};
-use ee_won_gui::wmobj::{ee_won_wm_call, EeWonWmCall, EeWonWmField};
+use ee_won_gui::wmobj::{EeWonWmCall, EeWonWmField};
 use ee_won_net::authcpp::made_auth_core;
 use ee_won_net::authlogin::{ee_won_auth_login_set_wide, EE_WON_AUTH_LOGIN_NAME, EE_WON_AUTH_LOGIN_PASSWORD};
 use ee_won_net::authobj::{
@@ -832,8 +832,9 @@ pub fn game_routing_host(
             let wm = gamewin::ee_won_wm_default() as isize;
             let dlg = ee_won_logicshell_made_dialog(obj, K_ROUTING_ROOM) as isize;
             if wm != 0 {
-                // SAFETY: live `WindowManager`'s `mWmObj`
-                unsafe { ee_won_wm_call(gamewin::made::wm_obj(wm), EeWonWmCall::EndDialog, -1, 0, dlg, 0) };
+                if let Some(w) = gamewin::made::wm_obj(wm) {
+                    w.call(EeWonWmCall::EndDialog, -1, 0, dlg, 0);
+                }
             }
             0
         }

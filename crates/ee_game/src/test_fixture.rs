@@ -21,7 +21,7 @@ use ee_won_gui::guihost::EeWonWbText;
 use ee_won_gui::guistrobj::{data_units, gstring_units};
 use ee_won_gui::listobj::{ee_won_list_call, EeWonListCall};
 use ee_won_gui::winobj::{EeWonWinCall, EeWonWinEvent};
-use ee_won_gui::wmobj::{ee_won_wm_call, ee_won_wm_user_event, EeWonWm, EeWonWmCall, EeWonWmField};
+use ee_won_gui::wmobj::{ee_won_wm_user_event, EeWonWmCall, EeWonWmField};
 use ee_won_gui::wrapobj::ee_won_wrapt_call;
 use ee_won_lobby::gameprv::{
     ee_won_lobby_game_screen_type, ee_won_lobby_on_lan_screen, ee_won_lobby_on_login_screen, ee_won_lobby_root_window,
@@ -43,9 +43,6 @@ const INPUT_EVENT_MOUSE_MOVE: i32 = 2;
 const INPUT_EVENT_MOUSE_DOWN: i32 = 3;
 const INPUT_EVENT_MOUSE_UP: i32 = 6;
 const INPUT_EVENT_KEY_CHAR: i32 = 10;
-/// `offsetof(WONAPI::WindowManager, mWmObj)` = RefCount(16) + mRust(8) + mEventForward(8).
-const WM_OBJ_AT: usize = 4 * core::mem::size_of::<usize>();
-/// `offsetof(WONAPI::LobbyModelObject, mModel)` = 2 * sizeof(void*) (WONLobbyModelObj.h static_assert).
 
 /// cbindgen:ignore
 mod sys {
@@ -72,14 +69,6 @@ mod sys {
 /// `h` must be a live `WONAPI::Component*`.
 unsafe fn comp_members(h: u64) -> &'static EeWonCompMembers {
     unsafe { &*((h as usize + EE_WON_COMP_MEMBERS_AT) as *const EeWonCompMembers) }
-}
-
-/// Reads `mWmObj.p` from a `WONAPI::WindowManager*`.
-///
-/// # Safety
-/// `h` must be a live `WONAPI::WindowManager*`.
-unsafe fn wm_ptr(h: u64) -> *const EeWonWm {
-    unsafe { *((h as usize + WM_OBJ_AT) as *const *const EeWonWm) }
 }
 
 /// Calls `shell_get` on a `LobbyModelObject*`.
@@ -505,21 +494,16 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
         Op::FxLobbyManager => ee_won_wm_default() as usize as i64,
         Op::FxLobbyRootWindow => ee_won_lobby_root_window() as usize as i64,
         Op::FxLobbyPostWork => {
-            // SAFETY: c.h is a live WONAPI::WindowManager*
-            unsafe {
+            if let Some(wm) = ee_won_gui::gamewin::made::wm_obj(c.h as isize) {
                 let ev = ee_won_wm_user_event(Some(ee_fixture_lobby_work), 0);
-                ee_won_wm_call(wm_ptr(c.h), EeWonWmCall::PostEvent, ev as isize, 1, 0, 0);
+                wm.call(EeWonWmCall::PostEvent, ev as isize, 1, 0, 0);
             }
             0
         }
         Op::FxWindowRoot => win_parts(c.h as isize).map_or(0, |p| p.root as usize as i64),
-        Op::FxManagerModal => {
-            // SAFETY: c.h is a live WONAPI::WindowManager*
-            unsafe {
-                ee_won_wm_call(wm_ptr(c.h), EeWonWmCall::GetField, EeWonWmField::ModalComponent as isize, 0, 0, 0)
-                    as usize as i64
-            }
-        }
+        Op::FxManagerModal => ee_won_gui::gamewin::made::wm_obj(c.h as isize).map_or(0, |wm| {
+            wm.call(EeWonWmCall::GetField, EeWonWmField::ModalComponent as isize, 0, 0, 0) as usize as i64
+        }),
         Op::FxWindowMouse => {
             let kind = if i[0] == 0 {
                 INPUT_EVENT_MOUSE_MOVE
@@ -2125,8 +2109,6 @@ mod tests {
     fn constants_match_cpp_headers() {
         assert_eq!(K_ACTION_GET_NEXT_PATROL_POINT, 8020);
         assert_eq!(K_MODIFIER_SHIFT, 1);
-        assert_eq!(WM_OBJ_AT, 4 * core::mem::size_of::<usize>());
-        assert_eq!(MODEL_OBJ_AT, 2 * core::mem::size_of::<usize>());
         assert_eq!(
             (INPUT_EVENT_MOUSE_MOVE, INPUT_EVENT_MOUSE_DOWN, INPUT_EVENT_MOUSE_UP, INPUT_EVENT_KEY_CHAR),
             (2, 3, 6, 10)

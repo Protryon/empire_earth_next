@@ -1716,18 +1716,8 @@ pub(crate) fn dlg_op(dialog: isize, op: crate::lobbydlg::EeWonLobbyDlgOp, a: isi
         O::DoDialog => ee_won_lobby_do_dialog(dialog as *mut c_void) as isize,
         O::EndDialog => {
             let wm = gamewin::ee_won_wm_default() as isize;
-            if wm != 0 {
-                // SAFETY: live `WindowManager`'s `mWmObj`
-                unsafe {
-                    ee_won_gui::wmobj::ee_won_wm_call(
-                        gamewin::made::wm_obj(wm),
-                        EeWonWmCall::EndDialog,
-                        b as i32 as isize,
-                        a,
-                        dialog,
-                        0,
-                    );
-                }
+            if let Some(w) = gamewin::made::wm_obj(wm) {
+                w.call(EeWonWmCall::EndDialog, b as i32 as isize, a, dialog, 0);
             }
             0
         }
@@ -1769,11 +1759,8 @@ pub(crate) fn dlglogic_op(op: crate::dlglogic::EeWonDlgLogicOp, a: isize, b: isi
         }
         O::EndDialog => {
             let wm = gamewin::ee_won_wm_default() as isize;
-            if wm != 0 {
-                // SAFETY: live `WindowManager`'s `mWmObj`
-                unsafe {
-                    ee_won_gui::wmobj::ee_won_wm_call(gamewin::made::wm_obj(wm), EeWonWmCall::EndDialog, -1, 0, a, 0);
-                }
+            if let Some(w) = gamewin::made::wm_obj(wm) {
+                w.call(EeWonWmCall::EndDialog, -1, 0, a, 0);
             }
             0
         }
