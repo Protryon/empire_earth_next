@@ -81,6 +81,7 @@ impl Player {
     }
 
     /// Raw `mPlayerID` value.
+    #[allow(clippy::unnecessary_cast)]
     pub fn raw_id(&self) -> u32 {
         self.rts.mPlayerID as u32
     }
