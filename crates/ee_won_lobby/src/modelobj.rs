@@ -666,21 +666,37 @@ fn of(shell: isize) -> Option<std::rc::Rc<EeWonModel>> {
     model_get(id)
 }
 
-/// A game shell's Rust game (`LobbyGame::mEE`, the member after the model: WONLobbyModelObj.h asserts the offset);
-/// NULL for a plain game.
-pub(crate) fn shell_ee(game: isize) -> *const crate::eegame::EeWonEeGame {
-    // SAFETY: a live LobbyGame shell
-    unsafe {
-        *((game as usize + SHELL_MODEL + std::mem::size_of::<usize>()) as *const *const crate::eegame::EeWonEeGame)
+/// Live `LobbyGame` shells mapped to their owned `EeGameRef` (freed when the shell drops).
+static GAME_EES: std::sync::Mutex<Option<std::collections::HashMap<usize, crate::eegame::EeGameRef>>> =
+    std::sync::Mutex::new(None);
+
+/// A shell's extra pointer (`RcBoxedExtra.extra`, e.g. `LobbyLanClient::mSocket`).
+pub(crate) fn shell_extra(obj: isize) -> *mut c_void {
+    if obj == 0 {
+        return std::ptr::null_mut();
     }
+    // SAFETY: a live RcBoxedExtra shell
+    unsafe { *((obj as usize + SHELL_MODEL + std::mem::size_of::<usize>()) as *const *mut c_void) }
+}
+
+/// A game shell's owned `EeGameRef`, or `None` for a plain game.
+pub(crate) fn shell_ee_ref(game: isize) -> Option<crate::eegame::EeGameRef> {
+    if game == 0 {
+        return None;
+    }
+    GAME_EES.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(&(game as usize)).cloned()
+}
+
+/// A game shell's `EeGameRef` unique id (0 for a plain game).
+pub(crate) fn shell_ee(game: isize) -> isize {
+    shell_ee_ref(game).map_or(0, |ee| ee.id())
 }
 
 /// A game shell's hook `call` (`LobbyGame`'s virtual: the Rust game's, or `None` for a plain game, whose hooks are
 /// the base's); `isize::MIN` when a hook's read threw (the exception kept for the C++ that rethrows it).
 pub(crate) fn ee_hook(game: isize, call: crate::eegame::EeWonEeGameCall, a: isize, b: isize) -> Option<isize> {
-    let ee = shell_ee(game);
-    // SAFETY: the game's live Rust game
-    (!ee.is_null()).then(|| crate::eegame::ee_won_eegame_call(ee, call, a, b, 0, 0))
+    let ee = shell_ee_ref(game)?;
+    Some(ee.call(call, a, b, 0, 0))
 }
 
 /// `Held(LobbyPlayer::CreatePlayer())` through `shell`'s model host (or Rust-made in the game).
@@ -704,7 +720,13 @@ fn free_made_plain(data: *mut c_void, _extra: *mut c_void) {
 
 fn free_made_game(data: *mut c_void, extra: *mut c_void) {
     // `~LobbyGame()` frees `mEE` before `~LobbyModelObject()` frees `mModel`
-    crate::eegame::ee_won_eegame_free(extra as *mut crate::eegame::EeWonEeGame);
+    let ee = {
+        let mut g = GAME_EES.lock().unwrap_or_else(|e| e.into_inner());
+        g.as_mut().and_then(|m| m.remove(&(extra as usize)))
+    };
+    if let Some(ee) = ee {
+        ee.free();
+    }
     ee_won_model_free(data as *mut EeWonModel);
 }
 
@@ -733,9 +755,13 @@ pub fn made_new_game(game_type: isize) -> *mut c_void {
     let shell = ee_won_net::rckind::boxed_new_extra(
         |shell| {
             let m = ee_won_model_new(shell, EeWonModelKind::Game, made_model_host, empty);
-            let ee =
-                crate::eegame::ee_won_eegame_new_model(shell, Some(crate::gamelogic::game_ee_game_host)) as *mut c_void;
-            (m as *mut c_void, ee)
+            let ee = crate::eegame::EeGameRef::new_model(shell, Some(crate::gamelogic::game_ee_game_host));
+            GAME_EES
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get_or_insert_with(std::collections::HashMap::new)
+                .insert(shell as usize, ee);
+            (m as *mut c_void, shell)
         },
         free_made_game,
     );
@@ -1378,12 +1404,11 @@ impl EeWonModel {
         let p = self.player();
         match p.slot_game.get() {
             0 => 0,
-            g => crate::eegame::ee_won_eegame_call(
-                g as *const crate::eegame::EeWonEeGame,
+            g => crate::eegame::game_call(
+                g,
                 crate::eegame::EeWonEeGameCall::SlotRawOption,
                 p.slot_index.get() as isize,
                 1,
-                0,
                 0,
             ) as u8,
         }

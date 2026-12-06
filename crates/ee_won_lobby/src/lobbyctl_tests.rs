@@ -13,7 +13,7 @@ struct Replay {
     failed: Option<String>,
     ctl: *const EeWonLobbyCtl,
     // round 6: the game is a real one (the direct path); its ops are the "gop" lines
-    game: *mut crate::eegame::EeWonEeGame,
+    game: crate::eegame::EeGameRef,
 }
 
 thread_local! {
@@ -51,7 +51,7 @@ fn peek_line() -> Option<&'static str> {
 fn replay_host(_p: *mut c_void, op: EeWonLobbyCtlOp, a: isize, b: isize, c: isize) -> isize {
     if op == EeWonLobbyCtlOp::GameRust {
         // a field read, not recorded
-        return REPLAY.with(|r| r.borrow().as_ref().unwrap().game) as isize;
+        return REPLAY.with(|r| r.borrow().as_ref().unwrap().game.id());
     }
     expect(format!("op {} {a} {b} {c}", op as u32))
 }
@@ -109,7 +109,8 @@ fn replay(golden: &'static str) -> Result<usize, String> {
         let game = crate::eegame::testgame::new(replay_game_ops);
         let p = ee_won_lobbyctl_new(0x9090 as *mut c_void, kind_of(head[3].parse().unwrap()), Some(replay_host));
         REPLAY.with(|r| {
-            *r.borrow_mut() = Some(Replay { lines: lines[w[0] + 1..w[1]].to_vec(), at: 0, failed: None, ctl: p, game })
+            *r.borrow_mut() =
+                Some(Replay { lines: lines[w[0] + 1..w[1]].to_vec(), at: 0, failed: None, ctl: p, game: game.clone() })
         });
         while let Some(line) = next_line() {
             let t: Vec<&str> = line.split(' ').collect();
@@ -129,10 +130,9 @@ fn replay(golden: &'static str) -> Result<usize, String> {
                     let n: Vec<isize> = t[1..].iter().map(|x| x.parse().unwrap()).collect();
                     let (o, s) =
                         if t[0] == "gset" { (vec![(n[0], n[1])], vec![]) } else { (vec![], vec![(n[0], n[1], n[2])]) };
-                    crate::eegame::testgame::setup(game, &o, &s);
+                    crate::eegame::testgame::setup(&game, &o, &s);
                 }
-                // SAFETY: the live game, freed once
-                "gfree" => crate::eegame::ee_won_eegame_free(game),
+                "gfree" => game.free(),
                 _ => fail(format!("unexpected line '{line}'")),
             }
             let failed = REPLAY.with(|r| r.borrow().as_ref().unwrap().failed.clone());
@@ -178,10 +178,10 @@ fn game_ops(op: crate::eegame::EeWonEeGameOp, a: isize, _b: isize, _c: isize, _d
 }
 
 /// A real game (its options and slots' raw options set) for the game room's kinds; the caller holds the lock.
-fn with_game(options: &[(isize, isize)], slots: &[(isize, isize, isize)]) -> *mut crate::eegame::EeWonEeGame {
+fn with_game(options: &[(isize, isize)], slots: &[(isize, isize, isize)]) -> crate::eegame::EeGameRef {
     let g = crate::eegame::testgame::new(game_ops);
-    crate::eegame::testgame::setup(g, options, slots);
-    GAME.with(|x| x.set(g as isize));
+    crate::eegame::testgame::setup(&g, options, slots);
+    GAME.with(|x| x.set(g.id()));
     GLOG.with(|l| l.borrow_mut().clear());
     g
 }
@@ -351,11 +351,10 @@ fn the_unit_limit_is_shown_and_sent_in_steps_of_fifty() {
     LOG.with(|l| l.borrow_mut().clear());
     event(&p, EeWonLobbyCtlEvent::ComboSelChanged, 0);
     // the game's unit limit changed to (7 + 1) * 50 and sent
-    assert_eq!(crate::eegame::game_call(g as isize, crate::eegame::EeWonEeGameCall::GetOption, 9, 0, 0), 400);
+    assert_eq!(g.call(crate::eegame::EeWonEeGameCall::GetOption, 9, 0, 0, 0), 400);
     assert!(glog().iter().any(|x| x.0 == crate::eegame::EeWonEeGameOp::NewBuffer));
     p.release_all();
-    // SAFETY: the test's game, freed once
-    crate::eegame::ee_won_eegame_free(g);
+    g.free();
 }
 
 #[test]
@@ -381,7 +380,7 @@ fn a_saved_game_needs_the_file_dialogs_load() {
     assert!(glog().is_empty(), "nothing sent");
     p.release_all();
     // SAFETY: the test's game, freed once
-    crate::eegame::ee_won_eegame_free(g);
+    g.free();
 }
 
 #[test]
@@ -428,7 +427,7 @@ fn a_player_row_shows_a_seated_player_and_sends_our_own_changes() {
     // the citizen (4) reaches the game as slot 2's option 3; not the host, it is refused there and the row resynced
     assert_eq!(glog().last(), Some(&(crate::eegame::EeWonEeGameOp::SyncPlayer, 2)));
     // SAFETY: the test's game, freed once
-    crate::eegame::ee_won_eegame_free(g);
+    g.free();
 }
 
 fn event_players(p: &EeWonLobbyCtl, e: EeWonLobbyCtlEvent, component: isize) {

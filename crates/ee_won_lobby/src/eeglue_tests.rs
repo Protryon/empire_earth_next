@@ -1,5 +1,5 @@
 use super::*;
-use crate::eegame::{testgame, EeWonEeGame, EeWonEeGameOp};
+use crate::eegame::{testgame, EeGameRef, EeWonEeGameOp};
 use crate::lobbydlg::{ee_won_lobbydlg_free, ee_won_lobbydlg_new, EeWonLobbyDlgKind, EeWonLobbyDlgOp};
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -29,7 +29,7 @@ struct Replay {
     lines: Vec<&'static str>,
     at: usize,
     failed: Option<String>,
-    game: *mut EeWonEeGame,
+    game: EeGameRef,
     dialog: *mut crate::lobbydlg::EeWonLobbyDlg,
     options: Vec<Options>,
     player_type: isize,
@@ -119,7 +119,7 @@ unsafe extern "C" fn replay_host(
 ) -> isize {
     use EeWonEeGlueOp as O;
     match op {
-        O::GameRust => return with(|r| r.game) as isize,
+        O::GameRust => return with(|r| r.game.id()),
         O::DialogRust => return if a == CONNECT_DIALOG { with(|r| r.dialog) as isize } else { 0 },
         O::ItemGame => return if a != 0 { 0x3000 } else { 0 },
         O::SaveChecksum => return 0x1234,
@@ -185,7 +185,7 @@ fn replay_game_ops(op: EeWonEeGameOp, a: isize, b: isize, c: isize, d: isize) ->
 
 fn replay_dialog_host(_d: *mut c_void, op: EeWonLobbyDlgOp, a: isize, b: isize, c: isize) -> isize {
     if op == EeWonLobbyDlgOp::GameRust {
-        return with(|r| r.game) as isize;
+        return with(|r| r.game.id());
     }
     expect(format!("dop {} {a} {b} {c}", op as u32))
 }
@@ -224,7 +224,7 @@ fn replay(golden: &'static str) -> Result<usize, String> {
                 lines: lines[w[0] + 1..w[1]].to_vec(),
                 at: 0,
                 failed: None,
-                game,
+                game: game.clone(),
                 dialog,
                 options: Vec::new(),
                 player_type: 3,
@@ -239,16 +239,10 @@ fn replay(golden: &'static str) -> Result<usize, String> {
                     let o = options_of(line);
                     with(|r| r.options.push(o));
                 }
-                "gset" => testgame::setup(game, &[(n(1), n(2))], &[]),
-                "gslot" => testgame::setup(game, &[], &[(n(1), n(2), n(3))]),
+                "gset" => testgame::setup(&game, &[(n(1), n(2))], &[]),
+                "gslot" => testgame::setup(&game, &[], &[(n(1), n(2), n(3))]),
                 "gplayer" => {
-                    crate::eegame::game_call(
-                        game as isize,
-                        crate::eegame::EeWonEeGameCall::SlotSetPlayer,
-                        n(1),
-                        n(2),
-                        n(3),
-                    );
+                    game.call(crate::eegame::EeWonEeGameCall::SlotSetPlayer, n(1), n(2), n(3), 0);
                 }
                 "call" => {
                     let call = call_of(n(1));
@@ -298,7 +292,7 @@ fn replay(golden: &'static str) -> Result<usize, String> {
                 "gfree" => {
                     GLUE.call(EeWonEeGlueCall::Reset, 0, 0, 0);
                     ee_won_lobbydlg_free(dialog);
-                    crate::eegame::ee_won_eegame_free(game);
+                    game.free();
                 }
                 _ => fail(format!("unexpected line '{line}'")),
             }

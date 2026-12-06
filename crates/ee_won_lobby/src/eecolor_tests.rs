@@ -1,5 +1,5 @@
 use super::*;
-use crate::eegame::{testgame, EeWonEeGame, EeWonEeGameOp};
+use crate::eegame::{testgame, EeGameRef, EeWonEeGameOp};
 use std::cell::RefCell;
 
 // ---- the golden replay: golden_eecolor.txt, recorded by tests/won/won_eecolor_test.cpp over the original
@@ -14,7 +14,7 @@ struct Replay {
     failed: Option<String>,
     button: EeColorRef,
     chooser: EeColorRef,
-    game: *mut EeWonEeGame,
+    game: EeGameRef,
 }
 
 thread_local! {
@@ -95,7 +95,7 @@ fn replay_host(
 ) -> isize {
     match op {
         EeWonEeColorOp::ChooserRust => return 0xC00,
-        EeWonEeColorOp::GameRust => return with(|r| r.game) as isize,
+        EeWonEeColorOp::GameRust => return with(|r| r.game.id()),
         EeWonEeColorOp::LocalToRoot => {
             // SAFETY: the Rust's two coordinates (the op's contract)
             let (x, y) = unsafe { (&mut *(b as *mut i32), &mut *(c as *mut i32)) };
@@ -140,7 +140,7 @@ fn replay(golden: &'static str) -> Result<usize, String> {
                 failed: None,
                 button: button.clone(),
                 chooser: chooser.clone(),
-                game,
+                game: game.clone(),
             })
         });
         while let Some(line) = next_line() {
@@ -148,7 +148,7 @@ fn replay(golden: &'static str) -> Result<usize, String> {
             match t[0] {
                 "gslot" => {
                     let n: Vec<isize> = t[1..].iter().map(|x| x.parse().unwrap()).collect();
-                    testgame::setup(game, &[], &[(n[0], n[1], n[2])]);
+                    testgame::setup(&game, &[], &[(n[0], n[1], n[2])]);
                 }
                 "call" => {
                     let n: Vec<isize> = t[1..].iter().map(|x| x.parse().unwrap()).collect();
@@ -163,7 +163,7 @@ fn replay(golden: &'static str) -> Result<usize, String> {
                     button.free();
                     chooser.free();
                 }
-                "gfree" => crate::eegame::ee_won_eegame_free(game),
+                "gfree" => game.free(),
                 _ => fail(format!("unexpected line '{line}'")),
             }
             if let Some(f) = with(|r| r.failed.clone()) {
@@ -271,7 +271,7 @@ fn a_taken_colour_cannot_be_chosen() {
     }
     let g = testgame::new(none);
     // slot 1 plays colour 2; slot 3 observes with colour 5 (not taken)
-    testgame::setup(g, &[], &[(1, 0, 3), (1, 2, 2), (3, 0, 3), (3, 2, 5), (3, 4, 1)]);
+    testgame::setup(&g, &[], &[(1, 0, 3), (1, 2, 2), (3, 0, 3), (3, 2, 5), (3, 4, 1)]);
     #[allow(clippy::too_many_arguments)]
     fn game_host(
         _o: *mut c_void,
@@ -292,7 +292,7 @@ fn a_taken_colour_cannot_be_chosen() {
     thread_local! {
         static GAME: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
     }
-    GAME.with(|x| x.set(g as isize));
+    GAME.with(|x| x.set(g.id()));
     let c = EeWonEeColor::new(0xC00 as *mut c_void, EeWonEeColorKind::Chooser, Some(game_host));
     c.call(EeWonEeColorCall::AddedToParent, 0, 0, 0);
     assert_eq!(c.call(EeWonEeColorCall::Field, 2 + 2, 0, 0), 1);
@@ -306,6 +306,5 @@ fn a_taken_colour_cannot_be_chosen() {
     c.call(EeWonEeColorCall::MouseMove, 8 + 28 + 1, 8 + 28 + 1, 0);
     c.call(EeWonEeColorCall::MouseDown, 0, 0, 0);
     assert_eq!(c.call(EeWonEeColorCall::Field, 1, 0, 0), 5);
-    // SAFETY: the test's game, freed once
-    crate::eegame::ee_won_eegame_free(g);
+    g.free();
 }

@@ -21,7 +21,7 @@ struct Replay {
     dlg: *const EeWonLobbyDlg,
     failed: Option<String>,
     // round 6: the connect dialog's game is a real one (the direct path); its ops are the "gop" lines
-    game: *mut crate::eegame::EeWonEeGame,
+    game: crate::eegame::EeGameRef,
 }
 
 thread_local! {
@@ -63,7 +63,7 @@ fn replay_game_ops(op: crate::eegame::EeWonEeGameOp, a: isize, b: isize, c: isiz
 fn replay_host(_dialog: *mut c_void, op: EeWonLobbyDlgOp, a: isize, b: isize, c: isize) -> isize {
     if op == EeWonLobbyDlgOp::GameRust {
         // a field read, not recorded
-        return REPLAY.with(|r| r.borrow().as_ref().unwrap().game) as isize;
+        return REPLAY.with(|r| r.borrow().as_ref().unwrap().game.id());
     }
     let made =
         if matches!(op, EeWonLobbyDlgOp::FindFirst | EeWonLobbyDlgOp::LoadSavedGame | EeWonLobbyDlgOp::FileDelete) {
@@ -200,7 +200,8 @@ fn replay(golden: &'static str) -> Result<usize, String> {
         let game = crate::eegame::testgame::new(replay_game_ops);
         let dlg = ee_won_lobbydlg_new(0xD1A as *mut c_void, kind, Some(replay_host));
         REPLAY.with(|r| {
-            *r.borrow_mut() = Some(Replay { lines: lines[w[0] + 1..w[1]].to_vec(), at: 0, dlg, failed: None, game })
+            *r.borrow_mut() =
+                Some(Replay { lines: lines[w[0] + 1..w[1]].to_vec(), at: 0, dlg, failed: None, game: game.clone() })
         });
         let mut game_freed = false;
         while let Some(line) = next_line() {
@@ -239,15 +240,14 @@ fn replay(golden: &'static str) -> Result<usize, String> {
                 "gset" | "gslot" => {
                     let n: Vec<isize> = t[1..].iter().map(|x| x.parse().unwrap()).collect();
                     if t[0] == "gset" {
-                        crate::eegame::testgame::setup(game, &[(n[0], n[1])], &[]);
+                        crate::eegame::testgame::setup(&game, &[(n[0], n[1])], &[]);
                     } else {
-                        crate::eegame::testgame::setup(game, &[], &[(n[0], n[1], n[2])]);
+                        crate::eegame::testgame::setup(&game, &[], &[(n[0], n[1], n[2])]);
                     }
                 }
                 "gfree" => {
                     game_freed = true;
-                    // SAFETY: the live game, freed once
-                    crate::eegame::ee_won_eegame_free(game)
+                    game.free()
                 }
                 _ => fail(format!("unexpected line '{line}'")),
             }
@@ -258,8 +258,7 @@ fn replay(golden: &'static str) -> Result<usize, String> {
         }
         if !game_freed {
             // the other goldens make no game: it has no ops to free
-            // SAFETY: the live game, freed once
-            crate::eegame::ee_won_eegame_free(game)
+            game.free()
         }
     }
     Ok(starts.len() - 1)

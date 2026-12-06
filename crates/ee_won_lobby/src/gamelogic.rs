@@ -6,7 +6,7 @@ use std::ptr::{null, null_mut};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::dirread::ee_won_lobby_dir_update;
-use crate::eegame::{ee_won_eegame_call, EeWonEeGameCall, EeWonEeGameOp};
+use crate::eegame::{EeWonEeGameCall, EeWonEeGameOp};
 use crate::flow::save_tou;
 use crate::gameprv::{
     self, ee_won_lobby_auth_context, ee_won_lobby_bind_udp_port, ee_won_lobby_broadcast_event,
@@ -287,10 +287,8 @@ pub fn game_ping_host(_obj: *mut c_void, op: EeWonLogicOp, a: isize, b: isize, c
             0
         }
         O::WriteDetails => {
-            let ee = modelobj::shell_ee(a);
-            if !ee.is_null() {
-                // SAFETY: `ee` is a live `EeWonEeGame`
-                ee_won_eegame_call(ee, EeWonEeGameCall::WriteDetailsHook, b, 0, 0, 0);
+            if let Some(ee) = modelobj::shell_ee_ref(a) {
+                ee.call(EeWonEeGameCall::WriteDetailsHook, b, 0, 0, 0);
             }
             0
         }
@@ -1075,10 +1073,8 @@ pub(crate) fn game_lobbycpp_host(
         }
         O::GameHandleJoinReply => modelbuf::game_call(a, EeWonModelBufCall::HandleJoinReply, b, 0, 0) as i16 as isize,
         O::GameHandleGameMessage => {
-            let ee = modelobj::shell_ee(a);
-            if !ee.is_null() {
-                let r =
-                    ee_won_eegame_call(ee, EeWonEeGameCall::HandleGameMessageHook, (in_c as u8) as isize, b, in_d, 0);
+            if let Some(ee) = modelobj::shell_ee_ref(a) {
+                let r = ee.call(EeWonEeGameCall::HandleGameMessageHook, (in_c as u8) as isize, b, in_d, 0);
                 if r == isize::MIN {
                     return EeWonLobbyResult::Threw as isize;
                 }
@@ -1219,7 +1215,7 @@ pub(crate) fn game_lobbycpp_host(
         }
         O::LanClientSocketSend => {
             let (msg, hold) = lobby_host_message(in_a, in_c, in_d);
-            let sock = modelobj::shell_ee(b) as *mut c_void;
+            let sock = modelobj::shell_extra(b);
             let q = ee_won_net::cppcore::object_of(sock, EeWonCoreObject::Queue) as *const EeWonQueueSocket;
             // SAFETY: `q` is a live `EeWonQueueSocket*`
             unsafe {
