@@ -244,7 +244,7 @@ fn rect(r: &GeRectangle) -> String {
     format!("({} {} {} {})", bits(r.left), bits(r.top), bits(r.right), bits(r.bottom))
 }
 
-unsafe extern "C" fn host(owner: *mut c_void, op: EeGeTexOp, obj: *mut c_void, a: isize, b: isize, c: isize) -> isize {
+unsafe fn host(owner: *mut c_void, op: EeGeTexOp, obj: *mut c_void, a: isize, b: isize, c: isize) -> isize {
     let o = obj as usize;
     let _ = owner;
     match op {

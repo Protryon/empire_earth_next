@@ -25,7 +25,7 @@ fn with<R>(f: impl FnOnce(&mut World) -> R) -> R {
 
 const PATH: usize = 0x10;
 
-unsafe extern "C" fn host(op: EeOfFileOp, obj: *mut c_void, a: isize, b: isize) -> isize {
+unsafe fn host(op: EeOfFileOp, obj: *mut c_void, a: isize, b: isize) -> isize {
     // SAFETY: the tests' pointers: a C string for a name, the files' own boxed names
     unsafe {
         let name = |o: *mut c_void| (*(o as *const String)).clone();

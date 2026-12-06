@@ -48,7 +48,7 @@ pub enum EeDx7ObjOp {
 }
 
 /// The host of the screen and surface objects.
-pub type EeDx7ObjHostFn = unsafe extern "C" fn(op: EeDx7ObjOp, obj: *mut c_void, a: isize, b: isize) -> isize;
+pub type EeDx7ObjHostFn = unsafe fn(op: EeDx7ObjOp, obj: *mut c_void, a: isize, b: isize) -> isize;
 
 /// The game's `DX7ObjectHost` (only `ProbeWindow` and `WindowDelete` stay C++).
 static GAME_OBJ_HOST: std::sync::atomic::AtomicPtr<c_void> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());

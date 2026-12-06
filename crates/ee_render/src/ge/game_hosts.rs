@@ -14,7 +14,7 @@ use crate::ge::smallobj::{ee_ge_font_new, ee_ge_mat_new, ee_ge_text_new, EeGeFon
 
 #[cfg(not(test))]
 #[allow(non_snake_case)]
-unsafe extern "C" fn GEVertexHost(_: *mut c_void, op: EeGeBmpOp, obj: *mut c_void, a: isize, b: isize) -> isize {
+unsafe fn GEVertexHost(_: *mut c_void, op: EeGeBmpOp, obj: *mut c_void, a: isize, b: isize) -> isize {
     use crate::ge::cppobj;
     // SAFETY: the host contract
     unsafe {
@@ -35,7 +35,7 @@ unsafe extern "C" fn GEVertexHost(_: *mut c_void, op: EeGeBmpOp, obj: *mut c_voi
 
 #[cfg(not(test))]
 #[allow(non_snake_case)]
-unsafe extern "C" fn GEObjectHost(_: *mut c_void, op: EeGeObjOp, obj: *mut c_void, _: isize, _: isize) -> isize {
+unsafe fn GEObjectHost(_: *mut c_void, op: EeGeObjOp, obj: *mut c_void, _: isize, _: isize) -> isize {
     use crate::ge::cppobj;
     // SAFETY: the host contract
     unsafe {
@@ -56,12 +56,12 @@ unsafe extern "C" fn GEObjectHost(_: *mut c_void, op: EeGeObjOp, obj: *mut c_voi
 // the tests construct over their own hosts: these two stand in for the game's (never called)
 #[cfg(test)]
 #[allow(non_snake_case)]
-unsafe extern "C" fn GEVertexHost(_: *mut c_void, _: EeGeBmpOp, _: *mut c_void, _: isize, _: isize) -> isize {
+unsafe fn GEVertexHost(_: *mut c_void, _: EeGeBmpOp, _: *mut c_void, _: isize, _: isize) -> isize {
     unreachable!("the game's vertex host in a test")
 }
 #[cfg(test)]
 #[allow(non_snake_case)]
-unsafe extern "C" fn GEObjectHost(_: *mut c_void, _: EeGeObjOp, _: *mut c_void, _: isize, _: isize) -> isize {
+unsafe fn GEObjectHost(_: *mut c_void, _: EeGeObjOp, _: *mut c_void, _: isize, _: isize) -> isize {
     unreachable!("the game's object host in a test")
 }
 
@@ -148,7 +148,7 @@ pub unsafe fn ee_ge_game_win_new(
     unsafe { crate::ge::smallobj::ee_ge_win_new(GEObjectHost, owner, window, width, height, depth, is_full_screen) }
 }
 
-unsafe extern "C" fn noop_man_host(
+unsafe fn noop_man_host(
     _: *mut c_void,
     _: crate::ge::manobj::EeGeManOp,
     _: *mut c_void,
@@ -159,7 +159,7 @@ unsafe extern "C" fn noop_man_host(
     0
 }
 
-unsafe extern "C" fn tset_dereference(texture: *mut c_void) {
+unsafe fn tset_dereference(texture: *mut c_void) {
     #[cfg(not(test))]
     // SAFETY: live GETexture* (counted object)
     unsafe {
@@ -195,13 +195,7 @@ pub fn tset_make(width: u32, height: u32, coverage: u32) -> *mut c_void {
     Box::into_raw(Box::new(crate::ge::texset::ee_ge_tset_new(width, height, coverage, tset_dereference))).cast()
 }
 
-unsafe extern "C" fn tm_game_host(
-    _: *mut c_void,
-    op: crate::ge::tmobj::EeGeTmOp,
-    obj: *mut c_void,
-    _: isize,
-    _: isize,
-) -> isize {
+unsafe fn tm_game_host(_: *mut c_void, op: crate::ge::tmobj::EeGeTmOp, obj: *mut c_void, _: isize, _: isize) -> isize {
     if op == crate::ge::tmobj::EeGeTmOp::SetDelete && !obj.is_null() {
         // SAFETY: `obj` was allocated by `tset_make`
         unsafe {
@@ -222,7 +216,7 @@ pub unsafe fn ee_ge_tm_game_new(owner: *mut c_void) -> *mut crate::ge::tmobj::Ee
 }
 
 #[cfg(not(test))]
-unsafe extern "C" fn noop_rast_host(
+unsafe fn noop_rast_host(
     _: *mut c_void,
     _: crate::ge::rastobj::EeGeRastOp,
     _: *mut c_void,
@@ -233,11 +227,7 @@ unsafe extern "C" fn noop_rast_host(
 }
 
 #[cfg(not(test))]
-unsafe extern "C" fn draw2d_game(
-    rasterizer: *mut c_void,
-    screen: u32,
-    cmd: *const crate::ge::list2d::EeGeDraw2D,
-) -> i32 {
+unsafe fn draw2d_game(rasterizer: *mut c_void, screen: u32, cmd: *const crate::ge::list2d::EeGeDraw2D) -> i32 {
     use crate::ge::cppobj;
     use crate::ge::list2d::EeGeDraw2DKind;
     // SAFETY: live rasterizer and draw command
@@ -292,7 +282,7 @@ pub unsafe fn ee_ge_game_rast_new(owner: *mut c_void, name: *const c_void) -> *m
 }
 
 #[cfg(not(test))]
-unsafe extern "C" fn noop_dx7r_host(
+unsafe fn noop_dx7r_host(
     _: *mut c_void,
     _: crate::dx7::rastobj::EeDx7RastOp,
     _: *mut c_void,
@@ -303,7 +293,7 @@ unsafe extern "C" fn noop_dx7r_host(
 }
 
 #[cfg(not(test))]
-unsafe extern "C" fn dx7_window_error(error: *const std::ffi::c_char) {
+unsafe fn dx7_window_error(error: *const std::ffi::c_char) {
     // SAFETY: `error` is a NUL-terminated error string from `PlatWindowLastError` (or NULL).
     let msg = unsafe {
         if error.is_null() {
@@ -321,7 +311,7 @@ unsafe extern "C" fn dx7_window_error(error: *const std::ffi::c_char) {
 }
 
 #[cfg(not(test))]
-unsafe extern "C" fn probe_new_window(window: *mut c_void, width: u32, height: u32, style: u32) -> *mut c_void {
+unsafe fn probe_new_window(window: *mut c_void, width: u32, height: u32, style: u32) -> *mut c_void {
     let b = Box::into_raw(Box::new(core::ptr::null_mut::<crate::ge::smallobj::EeGeWin>()));
     // SAFETY: `b` is live until `WindowDelete` frees it.
     unsafe { *b = crate::ge::game_hosts::ee_ge_game_win_new(b.cast(), window, width, height, style, true) };
@@ -329,12 +319,7 @@ unsafe extern "C" fn probe_new_window(window: *mut c_void, width: u32, height: u
 }
 
 #[cfg(not(test))]
-unsafe extern "C" fn dx7_game_obj_host(
-    op: crate::dx7::surfobj::EeDx7ObjOp,
-    obj: *mut c_void,
-    a: isize,
-    _: isize,
-) -> isize {
+unsafe fn dx7_game_obj_host(op: crate::dx7::surfobj::EeDx7ObjOp, obj: *mut c_void, a: isize, _: isize) -> isize {
     use crate::dx7::surfobj::EeDx7ObjOp;
     // SAFETY: `ProbeWindow` passes `GEWindow**` in `a`; `WindowDelete` passes a probe window from `probe_new_window`.
     unsafe {

@@ -38,13 +38,13 @@ pub enum EeOfFileOp {
 }
 
 /// The host.
-pub type EeOfFileHostFn = unsafe extern "C" fn(op: EeOfFileOp, obj: *mut c_void, a: isize, b: isize) -> isize;
+pub type EeOfFileHostFn = unsafe fn(op: EeOfFileOp, obj: *mut c_void, a: isize, b: isize) -> isize;
 
 /// The game's open-format file host over `ee_base::fs` (`FSPath` / `FSFileSpec`, was `GEOpenFormatsHost`).
 ///
 /// # Safety
 /// `obj` is a live `FSPath` (`PathFind`) or `FSFileSpec` (`File*`); `a`/`b` as [`EeOfFileOp`] describes.
-pub(crate) unsafe extern "C" fn fs_file_host(op: EeOfFileOp, obj: *mut c_void, a: isize, b: isize) -> isize {
+pub(crate) unsafe fn fs_file_host(op: EeOfFileOp, obj: *mut c_void, a: isize, b: isize) -> isize {
     // SAFETY: the host contract
     unsafe {
         match op {

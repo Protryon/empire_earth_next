@@ -372,7 +372,7 @@ impl Replay {
     }
 }
 
-unsafe extern "C" fn host(owner: *mut c_void, op: EeGeManOp, obj: *mut c_void, a: isize, b: isize, c: isize) -> isize {
+unsafe fn host(owner: *mut c_void, op: EeGeManOp, obj: *mut c_void, a: isize, b: isize, c: isize) -> isize {
     // SAFETY: the owner is the replay running the sequence
     let r = unsafe { &mut *(owner as *mut Replay) };
     if r.failed.is_some() {

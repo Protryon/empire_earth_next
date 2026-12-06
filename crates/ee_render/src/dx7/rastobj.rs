@@ -98,7 +98,7 @@ pub enum EeDx7RastOp {
 
 /// The host: `owner` is the C++ `DX7Rasterizer` of the object calling.
 pub type EeDx7RastHostFn =
-    unsafe extern "C" fn(owner: *mut c_void, op: EeDx7RastOp, obj: *mut c_void, a: isize, b: isize) -> isize;
+    unsafe fn(owner: *mut c_void, op: EeDx7RastOp, obj: *mut c_void, a: isize, b: isize) -> isize;
 
 /// The rasterizer.
 pub struct EeDx7Rasterizer {

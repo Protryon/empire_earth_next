@@ -8,7 +8,7 @@ use crate::ge::cppobj;
 use crate::ge::texture;
 
 /// `static_cast<GETexture*>(texture)->Dereference()`.
-pub type EeGeTextureDereferenceFn = unsafe extern "C" fn(texture: *mut c_void);
+pub type EeGeTextureDereferenceFn = unsafe fn(texture: *mut c_void);
 
 /// The grid (`mTextures[x][y]`) and its sizes.
 pub struct EeGeTextureSet {
@@ -96,7 +96,7 @@ mod tests {
 
     static RELEASED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 
-    unsafe extern "C" fn release(t: *mut c_void) {
+    unsafe fn release(t: *mut c_void) {
         RELEASED.lock().unwrap().push(t as usize);
     }
 

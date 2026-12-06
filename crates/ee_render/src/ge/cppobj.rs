@@ -558,13 +558,7 @@ pub mod made {
         }
     }
 
-    unsafe extern "C" fn noop_fb_host(
-        _: *mut c_void,
-        _: crate::ge::fbobj::EeGeFbOp,
-        _: *mut c_void,
-        _: isize,
-        _: isize,
-    ) -> isize {
+    unsafe fn noop_fb_host(_: *mut c_void, _: crate::ge::fbobj::EeGeFbOp, _: *mut c_void, _: isize, _: isize) -> isize {
         0
     }
 
@@ -607,7 +601,7 @@ pub mod made {
         }
     }
 
-    unsafe extern "C" fn noop_mod_host(
+    unsafe fn noop_mod_host(
         _: *mut c_void,
         _: crate::ge::modobj::EeGeModOp,
         _: *mut c_void,
@@ -661,7 +655,7 @@ pub mod made {
         }
     }
 
-    unsafe extern "C" fn noop_tex_host(
+    unsafe fn noop_tex_host(
         _: *mut c_void,
         _: crate::ge::texobj_tex::EeGeTexOp,
         _: *mut c_void,

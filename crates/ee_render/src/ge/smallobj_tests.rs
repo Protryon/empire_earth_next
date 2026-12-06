@@ -94,7 +94,7 @@ unsafe extern "C" fn measure(_font: *const c_void, _text: *const c_char, length:
 
 static OPS: GeTextOps = GeTextOps { decode, next_chars, cp1252_byte_of: cp1252, measure };
 
-unsafe extern "C" fn host(_owner: *mut c_void, op: EeGeObjOp, obj: *mut c_void, a: isize, b: isize) -> isize {
+unsafe fn host(_owner: *mut c_void, op: EeGeObjOp, obj: *mut c_void, a: isize, b: isize) -> isize {
     let o = obj as usize;
     match op {
         EeGeObjOp::StrNew => {

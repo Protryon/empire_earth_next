@@ -143,8 +143,7 @@ unsafe fn direct_op(op: EeGeTmOp, obj: usize, a: isize, b: isize) -> Option<isiz
 }
 
 /// The host: `owner` is the C++ terrain mesh of the object calling.
-pub type EeGeTmHostFn =
-    unsafe extern "C" fn(owner: *mut c_void, op: EeGeTmOp, obj: *mut c_void, a: isize, b: isize) -> isize;
+pub type EeGeTmHostFn = unsafe fn(owner: *mut c_void, op: EeGeTmOp, obj: *mut c_void, a: isize, b: isize) -> isize;
 
 /// `GETerrainMesh::GETMRenderVertex` (sizeof 0x28 on the original's 32 bits): the rasterizer fills the point and
 /// colour; the mesh writes the fog of war's visibility and, for a cliff vertex, the terrain visibility it copies.

@@ -52,7 +52,7 @@ fn delete_surface(h: H) {
     event(format!("delete {}", h as usize % 100_000));
 }
 
-unsafe extern "C" fn host(op: EeDx7ObjOp, obj: *mut c_void, a: isize, b: isize) -> isize {
+unsafe fn host(op: EeDx7ObjOp, obj: *mut c_void, a: isize, b: isize) -> isize {
     match op {
         EeDx7ObjOp::NameNew => {
             let name = unsafe { &*(obj as *const String) }.clone();

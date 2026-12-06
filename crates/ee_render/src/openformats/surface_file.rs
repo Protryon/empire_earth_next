@@ -74,7 +74,7 @@ pub enum EeOfSurfOp {
 }
 
 /// The host. `obj` as `EeOfSurfOp` says.
-pub type EeOfSurfHostFn = unsafe extern "C" fn(op: EeOfSurfOp, obj: *mut c_void, a: isize, b: isize, c: isize) -> isize;
+pub type EeOfSurfHostFn = unsafe fn(op: EeOfSurfOp, obj: *mut c_void, a: isize, b: isize, c: isize) -> isize;
 
 const K_ERROR_OK: i32 = 0;
 const K_ERROR_FAILED: i32 = 9;
@@ -799,7 +799,7 @@ pub unsafe fn ee_of_surf_attributes(
 /// # Safety
 /// `obj` is a live C++ `FSFile`; `a`, `b`, `c` as [`EeOfSurfOp`] says.
 #[cfg(not(test))]
-unsafe extern "C" fn file_host(op: EeOfSurfOp, obj: *mut c_void, a: isize, b: isize, c: isize) -> isize {
+unsafe fn file_host(op: EeOfSurfOp, obj: *mut c_void, a: isize, b: isize, c: isize) -> isize {
     use ee_base::fs::cppfile::*;
     use ee_base::fs::spec::EeFsSpec;
     let s = obj as *mut EeFsSpec;

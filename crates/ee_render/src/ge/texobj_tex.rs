@@ -156,7 +156,7 @@ pub enum EeGeTexOp {
 
 /// The host: `owner` is the C++ texture of the object calling.
 pub type EeGeTexHostFn =
-    unsafe extern "C" fn(owner: *mut c_void, op: EeGeTexOp, obj: *mut c_void, a: isize, b: isize, c: isize) -> isize;
+    unsafe fn(owner: *mut c_void, op: EeGeTexOp, obj: *mut c_void, a: isize, b: isize, c: isize) -> isize;
 
 /// A field the header's accessors read or write (`ee_ge_tex_get` / `crate::ge::texobj_tex::EeGeTexture::set`). The `Frame...` ones are the
 /// current frame's texture's (`mFrameTexture->m...`), the others this texture's own.

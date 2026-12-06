@@ -532,13 +532,13 @@ pub struct EeGeMapHost {
     pub map: *mut c_void,
     pub mesh: *mut EeGeTerrainMesh,
     /// `GetTile(x, y) != NULL`
-    pub has_tile: extern "C" fn(map: *mut c_void, x: u32, y: u32) -> bool,
+    pub has_tile: fn(map: *mut c_void, x: u32, y: u32) -> bool,
     /// the tile's `mHeight`, then `PlaceUnitOnGround` of each unit on it
-    pub settle_tile: extern "C" fn(map: *mut c_void, x: u32, y: u32, height: f32),
+    pub settle_tile: fn(map: *mut c_void, x: u32, y: u32, height: f32),
     /// `UpdateWater(x, y)`
-    pub update_water: extern "C" fn(map: *mut c_void, x: i32, y: i32),
+    pub update_water: fn(map: *mut c_void, x: i32, y: i32),
     /// `GetTile(x, y)` (NULL off the map)
-    pub tile: extern "C" fn(map: *mut c_void, x: u32, y: u32) -> *mut c_void,
+    pub tile: fn(map: *mut c_void, x: u32, y: u32) -> *mut c_void,
 }
 
 struct Cpp<'a>(&'a EeGeMapHost);
@@ -668,8 +668,8 @@ pub unsafe fn ee_ge_map_area_outlines(
     continents: *const u16,
     count: usize,
     space: bool,
-    continent: extern "C" fn(context: *mut c_void, x: i32, y: i32) -> u16,
-    run: extern "C" fn(context: *mut c_void, run: *const i32),
+    continent: fn(context: *mut c_void, x: i32, y: i32) -> u16,
+    run: fn(context: *mut c_void, run: *const i32),
 ) {
     if count == 0 {
         return;

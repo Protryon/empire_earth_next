@@ -113,7 +113,7 @@ pub enum EeGeModOp {
 
 /// The host: `owner` is the C++ model of the object calling.
 pub type EeGeModHostFn =
-    unsafe extern "C" fn(owner: *mut c_void, op: EeGeModOp, obj: *mut c_void, a: isize, b: isize, c: isize) -> isize;
+    unsafe fn(owner: *mut c_void, op: EeGeModOp, obj: *mut c_void, a: isize, b: isize, c: isize) -> isize;
 
 /// A field the header's accessors read (`ee_ge_mod_get`).
 #[repr(u32)]
