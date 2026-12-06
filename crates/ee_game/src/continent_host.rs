@@ -4,7 +4,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 
 use ee_sim::astar::cm_io::{EeAStarCmIo, EE_ASTAR_CM_REGION_SIZE, EE_ASTAR_CM_SET_REGION_SIZE};
 use ee_sim::astar::cm_query::EE_ASTAR_CM_RANDOM;
@@ -38,19 +38,19 @@ fn physics() -> usize {
 
 /// `gPhysics->GetRandom(min, max)`
 #[cfg(not(test))]
-fn physics_random_range(min: c_long, max: c_long) -> c_long {
+fn physics_random_range(min: i32, max: i32) -> i32 {
     // SAFETY: the live physics
     unsafe { crate::rts::physics::ee_rts_physics_random_range(physics() as *mut c_void, min, max) }
 }
 
 #[cfg(test)]
-fn physics_random_range(min: c_long, _max: c_long) -> c_long {
+fn physics_random_range(min: i32, _max: i32) -> i32 {
     min
 }
 
 /// `gEEAIRegionSize` (`gPathManager.mLC8`: ee_game global_objects.rs)
-fn region_size() -> *mut c_long {
-    crate::gamecpp::global_objects::gEEAIRegionSize.0 as *mut c_long
+fn region_size() -> *mut i32 {
+    crate::gamecpp::global_objects::gEEAIRegionSize.0 as *mut i32
 }
 
 /// A complex unit's record (writable: the unit is the caller's)
@@ -94,13 +94,13 @@ pub unsafe extern "C" fn host(_context: *mut c_void, op: i32, io: *mut EeAStarCm
         }
         // SAFETY (both): the storage's live long
         EE_ASTAR_CM_REGION_SIZE => return unsafe { *region_size() } as i64,
-        EE_ASTAR_CM_SET_REGION_SIZE => unsafe { *region_size() = io.i[0] as c_long },
+        EE_ASTAR_CM_SET_REGION_SIZE => unsafe { *region_size() = io.i[0] as i32 },
         EE_ASTAR_CM_RANDOM => {
             // SAFETY: the caller's live `URandom`
-            return unsafe { ee_base::random::ee_urandom_generate_int(io.h[0] as usize as *mut _, 0, io.i[0] as c_long) }
+            return unsafe { ee_base::random::ee_urandom_generate_int(io.h[0] as usize as *mut _, 0, io.i[0] as i32) }
                 as i64;
         }
-        EE_ASTAR_CM_RANDOM_RANGE => return physics_random_range(io.i[0] as c_long, io.i[1] as c_long) as i64,
+        EE_ASTAR_CM_RANDOM_RANGE => return physics_random_range(io.i[0] as i32, io.i[1] as i32) as i64,
         EE_ASTAR_CM_PHYSICS_RANDOM => {
             return (physics() + ee_sim::world::layout::layout().physics_random as usize) as i64;
         }

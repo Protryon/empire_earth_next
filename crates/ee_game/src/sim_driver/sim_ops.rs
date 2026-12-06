@@ -9,7 +9,7 @@ use ee_base::math::types::GeTransformation;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::formobj::EeUiFormCall;
 use ee_ui::obj::EeUiOp;
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::c_void;
 
 /// The host operations (`p` the object, `a` and `f` the integer and float arguments, `s` a text). A pointer is
 /// answered as an integer.
@@ -160,33 +160,33 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         // the user interface: the toolkit's Rust objects by their C++ pointers (ee_ui direct.rs)
         O::FormId => ui::form_call(cpp, EeUiFormCall::FormId, 0, 0) as i64,
         O::FormControlCount => ui::form_call(cpp, EeUiFormCall::ControlCount, 0, 0) as i64,
-        O::FormControl => ui::control(cpp, a[0] as c_ulong) as i64,
-        O::ControlTriggerEvent => {
-            ui::control_call(cpp, EeUiControlCall::TriggerEvent, a[0] as c_ulong as isize, 0) as i64
-        }
+        O::FormControl => ui::control(cpp, a[0] as u32) as i64,
+        O::ControlTriggerEvent => ui::control_call(cpp, EeUiControlCall::TriggerEvent, a[0] as u32 as isize, 0) as i64,
         O::ControlFire => {
-            ui::control_call(cpp, EeUiControlCall::FireTrigger, a[0] as c_ulong as isize, 0);
+            ui::control_call(cpp, EeUiControlCall::FireTrigger, a[0] as u32 as isize, 0);
             0
         }
         O::ComboOf => (if ui::is(ui::Kind::Combo, cpp) { p } else { 0 }) as i64,
         O::ComboList => ui::combo_list(cpp) as i64,
         O::ComboSelection => {
-            let c = ui::find(ui::Kind::Combo, cpp) as *const ee_ui::comboobj::EeUiCombo;
             // SAFETY: a live combo box; the caller's out number
-            unsafe { ee_ui::comboobj::ee_ui_combo_current_selection(c, a[0] as *mut c_ulong) as i64 }
+            unsafe { ui::combo_current_selection(cpp, a[0] as *mut u32) as i64 }
         }
         O::ComboSetSelection => {
-            ui::combo_call(cpp, ee_ui::comboobj::EeUiComboCall::SetCurrentSelection, a[0] as c_ulong as isize, 0);
+            ui::combo_call(cpp, ee_ui::comboobj::EeUiComboCall::SetCurrentSelection, a[0] as u32 as isize, 0);
             0
         }
         O::ListLineCount => ui::list_op(cpp, EeUiOp::ListLineCount, 0, 0, 0).map_or(0, |r| r.0) as i64,
         O::ListSelection => {
-            let l = ui::find(ui::Kind::List, cpp) as *const ee_ui::listobj::EeUiList;
-            // SAFETY: a live list box; the caller's out number
-            unsafe { ee_ui::listobj::ee_ui_list_current_selection(l, a[0] as *mut c_ulong) as i64 }
+            if let Some(l) = ui::list(cpp) {
+                // SAFETY: a live list box; the caller's out number
+                unsafe { ee_ui::listobj::ee_ui_list_current_selection(&l, a[0] as *mut u32) as i64 }
+            } else {
+                0xd
+            }
         }
         O::ListChangeSelection => {
-            let (i, fire, scroll) = (a[0] as c_ulong as isize, (a[1] != 0) as isize, (a[2] != 0) as isize);
+            let (i, fire, scroll) = (a[0] as u32 as isize, (a[1] != 0) as isize, (a[2] != 0) as isize);
             ui::list_op(cpp, EeUiOp::ListChangeSelection, i, fire, scroll);
             0
         }
@@ -215,7 +215,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             use ee_sim::units::cls_dispatch::{EE_UNITS_BODY_IS_BUILDING, EE_UNIT_CLASS_BODIES};
             i64::from(category < 256 && EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_IS_BUILDING][category as usize] == 1)
         }
-        O::UnitType => rec::uc(rec::un(p).mUnitClass as usize).mUnitType as c_long as i64,
+        O::UnitType => rec::uc(rec::un(p).mUnitClass as usize).mUnitType as i32 as i64,
         O::ComplexOnMap => i64::from(!rec::rts(p).mTileNode.is_null()),
         O::ComplexIsPriest => i64::from(ee_sim::units::uc_is::ee_units_uc_is(
             rec::un(p).mUnitClass as u64,
@@ -239,7 +239,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         O::ClassCount => crate::tech_tree::objects::class_count(),
         O::ClassCreateUnit => {
             let xy = i64::from(a[0] as u32) | (i64::from(a[1] as u32) << 32);
-            let player = a[2] as c_ulong as c_long as i64;
+            let player = a[2] as u32 as i32 as i64;
             // SAFETY: the class body's dispatch (EEUnitClass::CreateUnit's)
             unsafe { sys::ee_units_uck_dispatch(UCK_CREATE_UNIT, cpp, null, a[3] as u64, xy, player * 2, null.cast()) }
         }
@@ -274,7 +274,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         // the state dump's (dump.rs)
         O::DmPhysOos => {
             let physics = gc::globals::get!(gPhysics);
-            crate::physics::ee_physics_out_of_synch_checksum(physics, false, a[0] as c_ulong) as i64
+            crate::physics::ee_physics_out_of_synch_checksum(physics, false, a[0] as u32) as i64
         }
         O::DmPhysSeed => crate::gamecpp::stats_capture::physics_seed() as i64,
         O::DmUnitChecksum => {
@@ -285,13 +285,13 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             } else {
                 // SAFETY: a live complex unit
                 i64::from(
-                    unsafe { sys::ee_units_cu_body(CU_DO_GET_CHECKSUM, c as *mut c_void, a[0], 0, 0) } as c_long as u32
+                    unsafe { sys::ee_units_cu_body(CU_DO_GET_CHECKSUM, c as *mut c_void, a[0], 0, 0) } as i32 as u32
                 )
             }
         }
         // SAFETY: a live complex unit (EEComplexUnit::GetChecksum's body)
         O::DmComplexChecksum => {
-            i64::from(unsafe { sys::ee_units_cu_body(CU_DO_GET_CHECKSUM, cpp, a[0], 0, 0) } as c_long as u32)
+            i64::from(unsafe { sys::ee_units_cu_body(CU_DO_GET_CHECKSUM, cpp, a[0], 0, 0) } as i32 as u32)
         }
         O::DmUnitPlayerId => {
             let pl = rec::rts(p).mPlayer as usize;
@@ -314,7 +314,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             // SAFETY: a live goal (EEUnitGoal::GetOutOfSynchChecksum's call)
             let r =
                 unsafe { ee_sim::units::goal_obj::ee_units_goal_call(GOAL_CHECKSUM, goal, 0, 0, std::ptr::null_mut()) };
-            i64::from(r as c_long as u32)
+            i64::from(r as i32 as u32)
         }
         O::DmCalOos => i64::from(gc::calamity_objects::ee_gamecpp_calamity_checksum(cpp) as u32),
         O::DmCalTargetUnitId => unit_id(rec::cal_links(p).mTargetUnit as usize),
@@ -357,7 +357,7 @@ fn direct_float(op: O, p: usize, a: &[i64; 6]) -> Option<f64> {
 fn direct_text(op: O, p: usize, a: i64) -> Option<String> {
     match op {
         O::ListData => Some(
-            ee_ui::direct::list_line(p as *mut c_void, a as c_ulong as isize)
+            ee_ui::direct::list_line(p as *mut c_void, a as u32 as isize)
                 .map(|b| String::from_utf8_lossy(&b).into_owned())
                 .unwrap_or_default(),
         ),

@@ -3,7 +3,7 @@
 //! the three bitmaps the control keeps in scratch slots (the map, the world, the flare: their Rust bitmaps). The
 //! logic over [`Cpp`](crate::screens::game_cpp::Cpp) is unchanged.
 
-use core::ffi::{c_ulong, c_void};
+use core::ffi::c_void;
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 use ee_render::ge::bmpobj::{
@@ -33,7 +33,7 @@ fn bitmap(i: u32) -> *mut EeGeBitmap {
     unsafe { cppobj::counted(*slot(i)) }
 }
 
-fn screen() -> c_ulong {
+fn screen() -> u32 {
     crate::gamecpp::rast::screen_index()
 }
 
@@ -61,7 +61,7 @@ pub(crate) fn mm_rect_bottom(r: usize) -> f32 {
 pub(crate) fn mm_line_drawn(map: usize, line: u32) -> bool {
     with_rec!(map, MiniMap, MmF, |r| [r.mDrawLine0, r.mDrawLine1, r.mDrawLine2, r.mDrawLine3][line as usize])
 }
-fn set_line_point(map: usize, line: u32, end: c_ulong, x: f32, y: f32) {
+fn set_line_point(map: usize, line: u32, end: u32, x: f32, y: f32) {
     let l = with_rec!(map, MiniMap, MmF, |r| r.mLines[line as usize] as usize);
     let p = Ge2DPoint { x, y };
     // SAFETY: the control's live GELine (its Rust primitive alone)

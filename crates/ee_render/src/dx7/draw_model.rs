@@ -12,7 +12,6 @@ use crate::dx7::draw::*;
 use crate::dx7::vertex::{float_to_long, Dx7StdColorVertex, Dx7Vertex};
 
 /// A model as `DrawModelHierarchy` reads it (`GEModel`'s accessors, plain data).
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct ModelInfo {
     pub material_count: u32,
@@ -29,7 +28,6 @@ pub struct ModelInfo {
 }
 
 /// One material for one level of detail.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct MaterialInfo {
     pub texture: Handle,
@@ -42,7 +40,6 @@ pub struct MaterialInfo {
 }
 
 /// The parts of `GEViewport` the 3D draws read.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct ViewportInfo {
     pub camera: Transform,
@@ -66,7 +63,6 @@ pub struct ViewportInfo {
 }
 
 /// A `GE3DPlane`: a point and a normal.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Plane {
     pub point: [f32; 3],

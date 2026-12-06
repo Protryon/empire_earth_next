@@ -17,7 +17,6 @@ pub enum EeWonImgKind {
 }
 
 /// A decoded image: its size, its transparency flag, and its ARGB pixels (rows top first) until taken.
-#[repr(C)]
 pub struct EeWonImgRaw {
     pub width: i32,
     pub height: i32,
@@ -74,8 +73,8 @@ pub fn png_attributes(r: &mut EeWonFileReader) -> Result<(i32, i32), Stop> {
             break;
         }
         // unsigned long arithmetic (32 bits in the Windows build)
-        let length = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]) as std::ffi::c_ulong;
-        if (available(r)? as std::ffi::c_ulong) < length.wrapping_add(4) {
+        let length = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]) as u32;
+        if (available(r)? as u32) < length.wrapping_add(4) {
             return Err(Stop::Fail);
         }
         let s = r.skip(length.wrapping_add(4));

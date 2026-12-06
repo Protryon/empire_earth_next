@@ -9,7 +9,7 @@
 //! may have changed (a host call can re-enter the rasterizer: a texture's `Promote`, a screen's `CreateSurface`).
 #![allow(clippy::missing_safety_doc, clippy::unnecessary_cast)]
 
-use core::ffi::{c_char, c_ulong, c_void};
+use core::ffi::{c_char, c_void};
 use std::sync::Mutex;
 
 use crate::ge::rastobj::{
@@ -98,7 +98,7 @@ pub enum EeDx7RastOp {
 
 /// The host: `owner` is the C++ `DX7Rasterizer` of the object calling.
 pub type EeDx7RastHostFn =
-    unsafe extern "C" fn(owner: *mut c_void, op: EeDx7RastOp, obj: *mut c_void, a: isize, b: isize) -> isize;
+    unsafe fn(owner: *mut c_void, op: EeDx7RastOp, obj: *mut c_void, a: isize, b: isize) -> isize;
 
 /// The rasterizer.
 pub struct EeDx7Rasterizer {
@@ -113,18 +113,18 @@ pub struct EeDx7Rasterizer {
     /// `mDebugColor`.
     debug_color: u32,
     /// The activation in progress (`ActivateScreen`/`ActivateRenderingSurface`): screen, manager, window.
-    activation: (c_ulong, usize, usize),
+    activation: (u32, usize, usize),
 }
 
 /// `gLightsInUse`: the D3D light slots in use, shared by every screen and rasterizer.
-static LIGHTS_IN_USE: Mutex<[c_ulong; LIGHT_SLOTS]> = Mutex::new([0; LIGHT_SLOTS]);
+static LIGHTS_IN_USE: Mutex<[u32; LIGHT_SLOTS]> = Mutex::new([0; LIGHT_SLOTS]);
 /// `sWaterTime`: the water animation clock `TransformToCamera` advances.
 static WATER_TIME: Mutex<f32> = Mutex::new(0.0);
 
 /// `kAlphaTestingRefValue`'s "force" seed: 2^32 (`4294967296.0f`).
 const FORCE_REF_VALUE: f32 = 4_294_967_296.0;
 /// `-16` of the `unsigned long` caches: the next set is sent.
-const FORCE: c_ulong = (-16_i64) as c_ulong;
+const FORCE: u32 = (-16_i64) as u32;
 
 /// # Safety
 /// `p` is live; the reference is not held across a host call.
@@ -137,7 +137,7 @@ unsafe fn rs<'a>(p: *mut EeDx7Rasterizer) -> &'a mut EeDx7Rasterizer {
 ///
 /// # Safety
 /// `p` is live.
-unsafe fn ge<'a>(p: *mut EeDx7Rasterizer, screen: c_ulong) -> &'a mut EeGeRastScreen {
+unsafe fn ge<'a>(p: *mut EeDx7Rasterizer, screen: u32) -> &'a mut EeGeRastScreen {
     // SAFETY: the caller's contract; a screen past the records is a NULL dereference, as the original's vector index
     unsafe { &mut *ee_ge_rast_screen(rs(p).base, screen) }
 }
@@ -146,7 +146,7 @@ unsafe fn ge<'a>(p: *mut EeDx7Rasterizer, screen: c_ulong) -> &'a mut EeGeRastSc
 ///
 /// # Safety
 /// `p` is live; `screen` is one of its screens.
-unsafe fn dx<'a>(p: *mut EeDx7Rasterizer, screen: c_ulong) -> &'a mut ScreenState {
+unsafe fn dx<'a>(p: *mut EeDx7Rasterizer, screen: u32) -> &'a mut ScreenState {
     // SAFETY: the caller's contract
     unsafe { &mut *rs(p).screens[screen as usize] }
 }
@@ -183,7 +183,7 @@ unsafe fn object_op(op: EeDx7RastOp, obj: H, a: isize, b: isize) -> Option<isize
             }
             EeDx7RastOp::ScreenModeCount => ee_dx7sc_mode_count(screen()) as isize,
             EeDx7RastOp::ScreenMode => {
-                *(b as *mut VideoMode) = *ee_dx7sc_mode(screen(), a as c_ulong);
+                *(b as *mut VideoMode) = *ee_dx7sc_mode(screen(), a as u32);
                 0
             }
             EeDx7RastOp::ScreenCreateSurface => {
@@ -307,11 +307,7 @@ impl EeDx7Rasterizer {
                     if a == 0 {
                         // SAFETY: NUL-terminated C strings
                         unsafe {
-                            ee_base::error::ee_error_verify(
-                                c"DX7Rasterizer".as_ptr(),
-                                b as c_ulong,
-                                c"a != 0".as_ptr(),
-                            );
+                            ee_base::error::ee_error_verify(c"DX7Rasterizer".as_ptr(), b as u32, c"a != 0".as_ptr());
                         }
                     }
                     return 0;
@@ -339,7 +335,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// `p` is live; `screen` is one of its screens.
-    pub(crate) unsafe fn record(p: *mut Self, screen: c_ulong) -> *mut ScreenState {
+    pub(crate) unsafe fn record(p: *mut Self, screen: u32) -> *mut ScreenState {
         // SAFETY: the caller's contract
         unsafe { rs(p).screens[screen as usize] }
     }
@@ -348,7 +344,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// `p` is live.
-    pub(crate) unsafe fn ge_record(p: *mut Self, screen: c_ulong) -> *mut EeGeRastScreen {
+    pub(crate) unsafe fn ge_record(p: *mut Self, screen: u32) -> *mut EeGeRastScreen {
         // SAFETY: the caller's contract
         unsafe { ee_ge_rast_screen(rs(p).base, screen) }
     }
@@ -397,10 +393,7 @@ impl EeDx7Rasterizer {
     /// # Safety
     /// `p` is live.
     pub unsafe fn add_valid_screen(p: *mut Self, screen: H) {
-        // SAFETY: zero is a valid ScreenState (the original's new left the rest unset; ActivateTheScreen seeds it)
-        let mut state: ScreenState = unsafe { core::mem::zeroed() };
-        state.mScreen = screen;
-        state.mViewportChanged = true;
+        let state = ScreenState { mScreen: screen, mViewportChanged: true, ..Default::default() };
         // SAFETY: p is live
         unsafe {
             rs(p).screens.push(Box::into_raw(Box::new(state)));
@@ -412,7 +405,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// `p` is live.
-    pub unsafe fn begin_activation(p: *mut Self, screen: c_ulong, manager: H, window: H) {
+    pub unsafe fn begin_activation(p: *mut Self, screen: u32, manager: H, window: H) {
         // SAFETY: the caller's contract
         unsafe { rs(p).activation = (screen, manager as usize, window as usize) };
     }
@@ -437,7 +430,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// `p` is live; `screen` is one of its screens.
-    pub unsafe fn activate_the_screen(p: *mut Self, screen: c_ulong, secondary: H) -> i32 {
+    pub unsafe fn activate_the_screen(p: *mut Self, screen: u32, secondary: H) -> i32 {
         // SAFETY: p is live; the host's contract
         unsafe {
             let target = Self::op(p, EeDx7RastOp::SurfaceGxChecked, secondary, 0, 0) as H;
@@ -546,7 +539,7 @@ impl EeDx7Rasterizer {
         unsafe {
             let count = rs(p).screens.len();
             for i in 0..count {
-                let screen = i as c_ulong;
+                let screen = i as u32;
                 Self::set_texture(p, NULL, screen);
                 let state = dx(p, screen);
                 if !state.mVertexBuffer.is_null() {
@@ -578,7 +571,7 @@ impl EeDx7Rasterizer {
 
     /// # Safety
     /// `p` is live; `screen` is one of its screens.
-    unsafe fn device(p: *mut Self, screen: c_ulong) -> H {
+    unsafe fn device(p: *mut Self, screen: u32) -> H {
         // SAFETY: the caller's contract
         unsafe { dx(p, screen).mDevice }
     }
@@ -587,7 +580,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// `p` is live; `screen` is one of its screens.
-    pub unsafe fn begin_scene(p: *mut Self, target: H, screen: c_ulong) -> i32 {
+    pub unsafe fn begin_scene(p: *mut Self, target: H, screen: u32) -> i32 {
         // SAFETY: the caller's contract
         unsafe {
             Self::set_render_target(p, target, screen);
@@ -599,7 +592,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`.
-    pub unsafe fn end_scene(p: *mut Self, screen: c_ulong) -> i32 {
+    pub unsafe fn end_scene(p: *mut Self, screen: u32) -> i32 {
         // SAFETY: the caller's contract
         raster::end_scene(&mut RawGx, &mut RawHost, unsafe { Self::device(p, screen) })
     }
@@ -608,7 +601,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`.
-    pub unsafe fn clear(p: *mut Self, rect: [f32; 4], rgb: [f32; 3], screen: c_ulong) -> i32 {
+    pub unsafe fn clear(p: *mut Self, rect: [f32; 4], rgb: [f32; 3], screen: u32) -> i32 {
         // SAFETY: the caller's contract
         raster::clear(&mut RawGx, &mut RawHost, unsafe { Self::device(p, screen) }, rect, rgb)
     }
@@ -617,7 +610,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`.
-    pub unsafe fn clear_z(p: *mut Self, rect: [f32; 4], z: f32, screen: c_ulong) -> i32 {
+    pub unsafe fn clear_z(p: *mut Self, rect: [f32; 4], z: f32, screen: u32) -> i32 {
         // SAFETY: the caller's contract
         raster::clear_z(&mut RawGx, &mut RawHost, unsafe { Self::device(p, screen) }, rect, z)
     }
@@ -626,7 +619,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`.
-    pub unsafe fn video_memory(p: *mut Self, screen: c_ulong) -> (i32, u32, u32) {
+    pub unsafe fn video_memory(p: *mut Self, screen: u32) -> (i32, u32, u32) {
         // SAFETY: the caller's contract
         unsafe {
             let dd = Self::op(p, EeDx7RastOp::ScreenDirectDraw, dx(p, screen).mScreen, 0, 0) as H;
@@ -638,7 +631,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`.
-    pub unsafe fn card_flags(p: *mut Self, screen: c_ulong) -> (bool, bool) {
+    pub unsafe fn card_flags(p: *mut Self, screen: u32) -> (bool, bool) {
         // SAFETY: the caller's contract
         let state = unsafe { dx(p, screen) };
         (state.mCanModulateTextureAlpha, state.mDirtyRectangleSupport)
@@ -659,7 +652,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`; `light` is a C++ `GELight`.
-    pub unsafe fn add_light(p: *mut Self, light: H, screen: c_ulong) -> (i32, u32) {
+    pub unsafe fn add_light(p: *mut Self, light: H, screen: u32) -> (i32, u32) {
         // SAFETY: the caller's contract
         let (params, device) = unsafe { (Self::light_params(p, light), Self::device(p, screen)) };
         let mut in_use = LIGHTS_IN_USE.lock().unwrap_or_else(|e| e.into_inner());
@@ -670,7 +663,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `add_light`.
-    pub unsafe fn update_light(p: *mut Self, index: u32, light: H, screen: c_ulong) -> i32 {
+    pub unsafe fn update_light(p: *mut Self, index: u32, light: H, screen: u32) -> i32 {
         // SAFETY: the caller's contract
         let (params, device) = unsafe { (Self::light_params(p, light), Self::device(p, screen)) };
         let in_use = LIGHTS_IN_USE.lock().unwrap_or_else(|e| e.into_inner());
@@ -681,7 +674,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`.
-    pub unsafe fn remove_light(p: *mut Self, index: u32, screen: c_ulong) -> i32 {
+    pub unsafe fn remove_light(p: *mut Self, index: u32, screen: u32) -> i32 {
         // SAFETY: the caller's contract
         let device = unsafe { Self::device(p, screen) };
         let mut in_use = LIGHTS_IN_USE.lock().unwrap_or_else(|e| e.into_inner());
@@ -692,7 +685,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`.
-    pub unsafe fn remove_all_lights(p: *mut Self, screen: c_ulong) -> i32 {
+    pub unsafe fn remove_all_lights(p: *mut Self, screen: u32) -> i32 {
         // SAFETY: the caller's contract
         let device = unsafe { Self::device(p, screen) };
         let mut in_use = LIGHTS_IN_USE.lock().unwrap_or_else(|e| e.into_inner());
@@ -710,7 +703,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`.
-    pub(crate) unsafe fn set_2d_mode(p: *mut Self, screen: c_ulong) -> i32 {
+    pub(crate) unsafe fn set_2d_mode(p: *mut Self, screen: u32) -> i32 {
         // SAFETY: the caller's contract
         raster::set_2d_mode(&mut RawGx, unsafe { dx(p, screen) })
     }
@@ -720,7 +713,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`.
-    pub(crate) unsafe fn set_3d_mode(p: *mut Self, screen: c_ulong) -> i32 {
+    pub(crate) unsafe fn set_3d_mode(p: *mut Self, screen: u32) -> i32 {
         // SAFETY: the caller's contract
         unsafe {
             let g = ge(p, screen);
@@ -733,7 +726,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`; `target` is a C++ `DX7Surface`.
-    pub unsafe fn set_render_target(p: *mut Self, target: H, screen: c_ulong) {
+    pub unsafe fn set_render_target(p: *mut Self, target: H, screen: u32) {
         // SAFETY: the caller's contract; the base record is re-read after each host call
         unsafe {
             let current = ge(p, screen).render_target;
@@ -755,7 +748,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`; `viewport` is a `GEViewport`.
-    pub unsafe fn set_viewport(p: *mut Self, viewport: *const GeViewport, screen: c_ulong) {
+    pub unsafe fn set_viewport(p: *mut Self, viewport: *const GeViewport, screen: u32) {
         // SAFETY: the caller's contract
         unsafe {
             ee_ge_rast_set_viewport(rs(p).base, screen, viewport);
@@ -777,7 +770,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`.
-    pub unsafe fn set_alpha_testing(p: *mut Self, value: c_ulong, screen: c_ulong) {
+    pub unsafe fn set_alpha_testing(p: *mut Self, value: u32, screen: u32) {
         // SAFETY: the caller's contract
         unsafe {
             if state::set_alpha_testing(&mut RawDevice(Self::device(p, screen)), value, ge(p, screen).alpha_testing) {
@@ -790,7 +783,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`.
-    pub unsafe fn set_alpha_testing_compare_state(p: *mut Self, value: c_ulong, screen: c_ulong) {
+    pub unsafe fn set_alpha_testing_compare_state(p: *mut Self, value: u32, screen: u32) {
         // SAFETY: the caller's contract
         unsafe {
             let current = ge(p, screen).alpha_testing_compare_state;
@@ -804,7 +797,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`.
-    pub unsafe fn set_alpha_testing_ref_value(p: *mut Self, value: f32, screen: c_ulong) {
+    pub unsafe fn set_alpha_testing_ref_value(p: *mut Self, value: f32, screen: u32) {
         // SAFETY: the caller's contract
         unsafe {
             let current = ge(p, screen).alpha_testing_ref_value;
@@ -820,7 +813,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`.
-    pub unsafe fn set_ambient(p: *mut Self, color: *const EeGeRastColor, intensity: f32, screen: c_ulong) {
+    pub unsafe fn set_ambient(p: *mut Self, color: *const EeGeRastColor, intensity: f32, screen: u32) {
         // SAFETY: the caller's contract
         unsafe {
             if color.is_null() {
@@ -837,7 +830,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`.
-    pub unsafe fn set_anti_aliasing(p: *mut Self, value: c_ulong, screen: c_ulong) {
+    pub unsafe fn set_anti_aliasing(p: *mut Self, value: u32, screen: u32) {
         // SAFETY: the caller's contract
         unsafe {
             if state::set_anti_aliasing(&mut RawDevice(Self::device(p, screen)), value, ge(p, screen).anti_aliasing) {
@@ -850,7 +843,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`.
-    pub unsafe fn set_blending(p: *mut Self, source: c_ulong, destination: c_ulong, screen: c_ulong) {
+    pub unsafe fn set_blending(p: *mut Self, source: u32, destination: u32, screen: u32) {
         // SAFETY: the caller's contract
         unsafe {
             let (cs, cd) = (ge(p, screen).blend_source, ge(p, screen).blend_destination);
@@ -866,7 +859,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`.
-    pub unsafe fn set_color_keying(p: *mut Self, value: c_ulong, screen: c_ulong) {
+    pub unsafe fn set_color_keying(p: *mut Self, value: u32, screen: u32) {
         // SAFETY: the caller's contract
         unsafe {
             if state::set_color_keying(&mut RawDevice(Self::device(p, screen)), value, ge(p, screen).color_keying) {
@@ -879,14 +872,14 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// `p` is live.
-    pub unsafe fn set_culling(p: *mut Self, value: c_ulong) {
+    pub unsafe fn set_culling(p: *mut Self, value: u32) {
         // SAFETY: the caller's contract
         unsafe {
             if value as isize == ee_ge_rast_get(rs(p).base, EeGeRastVal::Culling) {
                 return;
             }
             for i in 0..rs(p).screens.len() {
-                let device = Self::device(p, i as c_ulong);
+                let device = Self::device(p, i as u32);
                 if !device.is_null() {
                     state::set_cull_mode(&mut RawDevice(device), value);
                 }
@@ -908,7 +901,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`.
-    pub unsafe fn set_dithering(p: *mut Self, value: c_ulong, screen: c_ulong) {
+    pub unsafe fn set_dithering(p: *mut Self, value: u32, screen: u32) {
         // SAFETY: the caller's contract
         unsafe {
             if state::set_dithering(&mut RawDevice(Self::device(p, screen)), value, ge(p, screen).dithering) {
@@ -921,7 +914,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`.
-    pub unsafe fn set_draw_style(p: *mut Self, value: c_ulong, screen: c_ulong) {
+    pub unsafe fn set_draw_style(p: *mut Self, value: u32, screen: u32) {
         // SAFETY: the caller's contract
         unsafe {
             if state::set_draw_style(&mut RawDevice(Self::device(p, screen)), value, ge(p, screen).draw_style) {
@@ -934,7 +927,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`.
-    pub unsafe fn set_fog(p: *mut Self, value: c_ulong, screen: c_ulong) {
+    pub unsafe fn set_fog(p: *mut Self, value: u32, screen: u32) {
         // SAFETY: the caller's contract
         unsafe {
             if state::set_fog(&mut RawDevice(Self::device(p, screen)), value, ge(p, screen).fog_state) {
@@ -947,7 +940,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`.
-    pub unsafe fn set_fog_color(p: *mut Self, color: *const EeGeRastColor, screen: c_ulong) {
+    pub unsafe fn set_fog_color(p: *mut Self, color: *const EeGeRastColor, screen: u32) {
         // SAFETY: the caller's contract
         unsafe {
             let c = *color;
@@ -963,7 +956,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`.
-    pub unsafe fn set_fog_range(p: *mut Self, start: f32, end: f32, screen: c_ulong) {
+    pub unsafe fn set_fog_range(p: *mut Self, start: f32, end: f32, screen: u32) {
         // SAFETY: the caller's contract
         unsafe {
             let f = ge(p, screen).fog;
@@ -976,7 +969,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`.
-    pub unsafe fn set_lighting(p: *mut Self, value: c_ulong, screen: c_ulong) {
+    pub unsafe fn set_lighting(p: *mut Self, value: u32, screen: u32) {
         // SAFETY: the caller's contract
         unsafe {
             if state::set_lighting(&mut RawDevice(Self::device(p, screen)), value, ge(p, screen).lighting) {
@@ -989,7 +982,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`.
-    pub unsafe fn set_shading(p: *mut Self, value: c_ulong, screen: c_ulong) {
+    pub unsafe fn set_shading(p: *mut Self, value: u32, screen: u32) {
         // SAFETY: the caller's contract
         unsafe {
             if state::set_shading(&mut RawDevice(Self::device(p, screen)), value, ge(p, screen).shading) {
@@ -1002,7 +995,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`.
-    pub unsafe fn set_shading_color_source(p: *mut Self, value: c_ulong, screen: c_ulong) {
+    pub unsafe fn set_shading_color_source(p: *mut Self, value: u32, screen: u32) {
         // SAFETY: the caller's contract
         unsafe {
             let current = ge(p, screen).shading_color_source;
@@ -1016,7 +1009,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`.
-    pub unsafe fn set_specular(p: *mut Self, value: c_ulong, screen: c_ulong) {
+    pub unsafe fn set_specular(p: *mut Self, value: u32, screen: u32) {
         // SAFETY: the caller's contract
         unsafe {
             if state::set_specular(&mut RawDevice(Self::device(p, screen)), value, ge(p, screen).specular) {
@@ -1029,7 +1022,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`.
-    pub unsafe fn set_z_buffer(p: *mut Self, value: c_ulong, screen: c_ulong) {
+    pub unsafe fn set_z_buffer(p: *mut Self, value: u32, screen: u32) {
         // SAFETY: the caller's contract
         unsafe {
             let current = ge(p, screen).z_buffer;
@@ -1045,7 +1038,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`.
-    pub unsafe fn set_z_compare(p: *mut Self, value: c_ulong, screen: c_ulong) {
+    pub unsafe fn set_z_compare(p: *mut Self, value: u32, screen: u32) {
         // SAFETY: the caller's contract
         unsafe {
             if state::set_z_compare(&mut RawDevice(Self::device(p, screen)), value, ge(p, screen).z_compare) {
@@ -1059,7 +1052,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`; `texture` is NULL or a C++ `GETexture`.
-    pub unsafe fn set_texture(p: *mut Self, texture: H, screen: c_ulong) {
+    pub unsafe fn set_texture(p: *mut Self, texture: H, screen: u32) {
         // SAFETY: the caller's contract; the base record is re-read after each host call
         unsafe {
             let current = ge(p, screen).texture;
@@ -1115,7 +1108,7 @@ impl EeDx7Rasterizer {
     ///
     /// # Safety
     /// As `begin_scene`.
-    pub unsafe fn show_scene(p: *mut Self, screen: c_ulong) -> i32 {
+    pub unsafe fn show_scene(p: *mut Self, screen: u32) -> i32 {
         // SAFETY: the caller's contract; the base record is re-read after each host call
         unsafe {
             let g = ge(p, screen);
@@ -1143,12 +1136,12 @@ impl EeDx7Rasterizer {
             raster::update_frame_stats(&mut stats, time);
             let g = ge(p, screen);
             g.counters = [
-                stats.frame_counter as c_ulong,
-                stats.scene_polys as c_ulong,
-                stats.last_time as c_ulong,
-                stats.texture_changes as c_ulong,
+                stats.frame_counter as u32,
+                stats.scene_polys as u32,
+                stats.last_time as u32,
+                stats.texture_changes as u32,
             ];
-            g.drawn_poly_count = stats.drawn_poly_count as c_ulong;
+            g.drawn_poly_count = stats.drawn_poly_count as u32;
             g.drawn_poly_area = stats.drawn_poly_area;
             g.drawn_poly_area_per_frame = stats.area_per_frame;
             g.drawn_poly_area_per_second = stats.area_per_second;
@@ -1364,7 +1357,7 @@ pub unsafe fn ee_dx7r_new_direct(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn ee_dx7r_activate_screen(
     p: *mut EeDx7Rasterizer,
-    screen: c_ulong,
+    screen: u32,
     manager: *mut c_void,
     window: *mut c_void,
     width: u32,
@@ -1392,7 +1385,7 @@ pub unsafe fn ee_dx7r_clear(
     ge_rect: *const [f32; 4],
     color: *const EeGeRastColor,
     z: f32,
-    screen: c_ulong,
+    screen: u32,
 ) -> i32 {
     // SAFETY: the caller's contract
     unsafe {
@@ -1407,19 +1400,19 @@ pub unsafe fn ee_dx7r_clear(
 }
 
 /// `GetTotalVideoMemory` (`total`) or `GetAvailableVideoMemory`: `out` is written on success only.
-pub unsafe fn ee_dx7r_video_memory(p: *mut EeDx7Rasterizer, screen: c_ulong, total: bool, out: *mut c_ulong) -> i32 {
+pub unsafe fn ee_dx7r_video_memory(p: *mut EeDx7Rasterizer, screen: u32, total: bool, out: *mut u32) -> i32 {
     // SAFETY: the caller's contract
     unsafe {
         let (result, t, f) = EeDx7Rasterizer::video_memory(p, screen);
         if result == K_OK {
-            *out = if total { t } else { f } as c_ulong;
+            *out = if total { t } else { f } as u32;
         }
         result
     }
 }
 
 /// `GetDirtyRectangleSupport` (`dirty`) or `GetCanModulateTextureAlpha`.
-pub unsafe fn ee_dx7r_card_flag(p: *mut EeDx7Rasterizer, screen: c_ulong, dirty: bool) -> bool {
+pub unsafe fn ee_dx7r_card_flag(p: *mut EeDx7Rasterizer, screen: u32, dirty: bool) -> bool {
     // SAFETY: the caller's contract
     let (modulate, dirty_rectangles) = unsafe { EeDx7Rasterizer::card_flags(p, screen) };
     if dirty {
@@ -1430,21 +1423,16 @@ pub unsafe fn ee_dx7r_card_flag(p: *mut EeDx7Rasterizer, screen: c_ulong, dirty:
 }
 
 /// `AddLight`: `light` is a `GELight`.
-pub unsafe fn ee_dx7r_add_light(
-    p: *mut EeDx7Rasterizer,
-    light: *mut c_void,
-    screen: c_ulong,
-    out_index: *mut c_ulong,
-) -> i32 {
+pub unsafe fn ee_dx7r_add_light(p: *mut EeDx7Rasterizer, light: *mut c_void, screen: u32, out_index: *mut u32) -> i32 {
     // SAFETY: the caller's contract
     unsafe {
         let (result, index) = EeDx7Rasterizer::add_light(p, light, screen);
-        *out_index = index as c_ulong;
+        *out_index = index as u32;
         result
     }
 }
 
-pub unsafe fn ee_dx7r_set(p: *mut EeDx7Rasterizer, which: EeDx7RastSet, value: c_ulong, screen: c_ulong) {
+pub unsafe fn ee_dx7r_set(p: *mut EeDx7Rasterizer, which: EeDx7RastSet, value: u32, screen: u32) {
     type R = EeDx7Rasterizer;
     // SAFETY: the caller's contract
     unsafe {
@@ -1467,7 +1455,7 @@ pub unsafe fn ee_dx7r_set(p: *mut EeDx7Rasterizer, which: EeDx7RastSet, value: c
 }
 
 /// `SetAmbientIntensity` (`intensity`) or `SetAlphaTestingRefValue`.
-pub unsafe fn ee_dx7r_set_float(p: *mut EeDx7Rasterizer, intensity: bool, value: f32, screen: c_ulong) {
+pub unsafe fn ee_dx7r_set_float(p: *mut EeDx7Rasterizer, intensity: bool, value: f32, screen: u32) {
     // SAFETY: the caller's contract
     unsafe {
         if intensity {
@@ -1483,7 +1471,7 @@ pub unsafe fn ee_dx7r_set_color(
     p: *mut EeDx7Rasterizer,
     which: EeDx7RastColor,
     color: *const EeGeRastColor,
-    screen: c_ulong,
+    screen: u32,
 ) {
     // SAFETY: the caller's contract
     unsafe {
@@ -1498,28 +1486,28 @@ pub unsafe fn ee_dx7r_set_color(
     }
 }
 
-pub unsafe fn ee_dx7r_set_blending(p: *mut EeDx7Rasterizer, source: c_ulong, destination: c_ulong, screen: c_ulong) {
+pub unsafe fn ee_dx7r_set_blending(p: *mut EeDx7Rasterizer, source: u32, destination: u32, screen: u32) {
     // SAFETY: the caller's contract
     unsafe { EeDx7Rasterizer::set_blending(p, source, destination, screen) }
 }
 
-pub unsafe fn ee_dx7r_set_culling(p: *mut EeDx7Rasterizer, value: c_ulong) {
+pub unsafe fn ee_dx7r_set_culling(p: *mut EeDx7Rasterizer, value: u32) {
     // SAFETY: the caller's contract
     unsafe { EeDx7Rasterizer::set_culling(p, value) }
 }
 
-pub unsafe fn ee_dx7r_set_fog_range(p: *mut EeDx7Rasterizer, start: f32, end: f32, screen: c_ulong) {
+pub unsafe fn ee_dx7r_set_fog_range(p: *mut EeDx7Rasterizer, start: f32, end: f32, screen: u32) {
     // SAFETY: the caller's contract
     unsafe { EeDx7Rasterizer::set_fog_range(p, start, end, screen) }
 }
 
 /// `SetViewport`: `viewport` is a `GEViewport`.
-pub unsafe fn ee_dx7r_set_viewport(p: *mut EeDx7Rasterizer, viewport: *const c_void, screen: c_ulong) {
+pub unsafe fn ee_dx7r_set_viewport(p: *mut EeDx7Rasterizer, viewport: *const c_void, screen: u32) {
     // SAFETY: the caller's contract
     unsafe { EeDx7Rasterizer::set_viewport(p, viewport as *const GeViewport, screen) }
 }
 
-pub unsafe fn ee_dx7r_show_scene(p: *mut EeDx7Rasterizer, screen: c_ulong) -> i32 {
+pub unsafe fn ee_dx7r_show_scene(p: *mut EeDx7Rasterizer, screen: u32) -> i32 {
     if crate::dx7::digest2d::enabled() {
         crate::dx7::digest2d::frame();
     }

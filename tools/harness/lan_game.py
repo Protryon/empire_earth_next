@@ -329,7 +329,7 @@ def run(a):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0], formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog=__doc__.split('\n', 2)[2])
-    ap.add_argument('--exe', type=pathlib.Path, default=ROOT / 'build' / 'clang-test' / 'exe' / 'EE-AOC.exe')
+    ap.add_argument('--exe', type=pathlib.Path, default=fixture_game.default_exe())
     ap.add_argument('--data', help='the unified open data tree to stage (default: build/open_data/tree)')
     ap.add_argument('--out', help='the evidence directory (default build/lan_game/<time>[-s<K>])')
     ap.add_argument('--slot', type=int, help='the harness slot (default EE_HARNESS_SLOT; tools/harness/slot.py)')

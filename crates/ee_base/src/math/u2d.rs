@@ -4,7 +4,9 @@
 //! `GetClosestPointOnSegment` and `ProjectOnSegment`), in the C++'s float operations and order. The C++ templates
 //! forward their one instantiation each here.
 
-use std::ffi::{c_long, c_void};
+#![deny(unsafe_op_in_unsafe_fn)]
+
+use std::ffi::c_void;
 
 use crate::fs::cppfile::{ee_fs_read_long, CppFile};
 
@@ -12,7 +14,7 @@ use crate::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 
 /// `U2DPoint<long>::GetLineTiles(inTo, inStep, outTiles)`: from this tile towards `to` in steps of `step` tiles,
 /// each tile the line enters once (truncated coordinates), then `to` itself.
-pub fn line_tiles(from: [c_long; 2], to: [c_long; 2], step: f32) -> Vec<[c_long; 2]> {
+pub fn line_tiles(from: [i32; 2], to: [i32; 2], step: f32) -> Vec<[i32; 2]> {
     let mut tiles = Vec::new();
     if from != to {
         let start = Ge3DPoint { x: from[0] as f32, y: from[1] as f32, z: 0.0 };
@@ -25,10 +27,10 @@ pub fn line_tiles(from: [c_long; 2], to: [c_long; 2], step: f32) -> Vec<[c_long;
         // (the C++ left the length unset when neither axis solves: a zero direction, which integer ends never give)
         let length = line.solve_for_x(end.x).or_else(|| line.solve_for_y(end.y)).unwrap_or(0.0);
         let mut distance = 0.0f32;
-        let mut last: [c_long; 2] = [0, 0];
+        let mut last: [i32; 2] = [0, 0];
         while distance < length {
             let point = line.point_at(distance);
-            let tile = [point.x as c_long, point.y as c_long];
+            let tile = [point.x as i32, point.y as i32];
             if last != tile || tiles.is_empty() {
                 tiles.push(tile);
             }
@@ -135,20 +137,20 @@ pub fn rect_closest_point(r: R, point: P) -> P {
 }
 
 /// The C++ `kErrorNotOpen`.
-const ERROR_NOT_OPEN: c_long = 4;
+const ERROR_NOT_OPEN: i32 = 4;
 
 /// The rectangle's members in their order (bottom, left, right, top), as `U2DRectangle<long>` or `<float>` holds
 /// them.
 #[derive(Clone, Copy)]
 enum RectFields {
-    Long(*mut [c_long; 4]),
+    Long(*mut [i32; 4]),
     Float(*mut [f32; 4]),
 }
 
 /// `U2DRectangle<T>::Load` / `Save`: left, top, right, bottom through the file's typed calls (`Read(long&)`'s
 /// 32-bit copy, or `Read(float&)`), the first error ending it; `kErrorNotOpen` when the file is not open.
 #[allow(clippy::unnecessary_cast)] // (c_long/c_ulong: 32 bits on Windows, 64 on LP64)
-fn rect_io(file: &mut CppFile, open: bool, fields: RectFields, write: bool) -> c_long {
+fn rect_io(file: &mut CppFile, open: bool, fields: RectFields, write: bool) -> i32 {
     if !open {
         return ERROR_NOT_OPEN;
     }
@@ -157,9 +159,9 @@ fn rect_io(file: &mut CppFile, open: bool, fields: RectFields, write: bool) -> c
         let status = unsafe {
             match (fields, write) {
                 (RectFields::Long(r), false) => ee_fs_read_long(file.0, &mut (*r)[i]),
-                (RectFields::Long(r), true) => file.write_i32((*r)[i] as i32) as c_long,
-                (RectFields::Float(r), false) => file.read_f32(&mut (*r)[i]) as c_long,
-                (RectFields::Float(r), true) => file.write_f32((*r)[i]) as c_long,
+                (RectFields::Long(r), true) => file.write_i32((*r)[i] as i32) as i32,
+                (RectFields::Float(r), false) => file.read_f32(&mut (*r)[i]) as i32,
+                (RectFields::Float(r), true) => file.write_f32((*r)[i]) as i32,
             }
         };
         if status != 0 {
@@ -174,7 +176,7 @@ fn rect_io(file: &mut CppFile, open: bool, fields: RectFields, write: bool) -> c
 ///
 /// # Safety
 /// `file` is a live C++ `FSFile*`; `rect` points at the four members.
-pub unsafe fn ee_u2d_rect_io(file: *mut c_void, open: bool, rect: *mut c_void, float: bool, write: bool) -> c_long {
+pub unsafe fn ee_u2d_rect_io(file: *mut c_void, open: bool, rect: *mut c_void, float: bool, write: bool) -> i32 {
     let fields = if float { RectFields::Float(rect.cast()) } else { RectFields::Long(rect.cast()) };
     rect_io(&mut CppFile(file), open, fields, write)
 }
@@ -186,7 +188,7 @@ pub unsafe fn ee_u2d_rect_io(file: *mut c_void, open: bool, rect: *mut c_void, f
 /// # Safety
 /// `file` is a live C++ `FSFile*`; `point` points at the two members.
 #[allow(clippy::unnecessary_cast)] // (c_long: 32 bits on Windows, 64 on LP64)
-pub unsafe fn ee_u2d_point_io(file: *mut c_void, point: *mut c_void, float: bool, write: bool) -> c_long {
+pub unsafe fn ee_u2d_point_io(file: *mut c_void, point: *mut c_void, float: bool, write: bool) -> i32 {
     let mut file = CppFile(file);
     if !file.is_open() {
         return ERROR_NOT_OPEN;
@@ -195,10 +197,10 @@ pub unsafe fn ee_u2d_point_io(file: *mut c_void, point: *mut c_void, float: bool
         // SAFETY: the point is valid for the call (the function's contract)
         let status = unsafe {
             match (float, write) {
-                (false, false) => ee_fs_read_long(file.0, point.cast::<c_long>().add(i)),
-                (false, true) => file.write_i32(*point.cast::<c_long>().add(i) as i32) as c_long,
-                (true, false) => file.read_f32(&mut *point.cast::<f32>().add(i)) as c_long,
-                (true, true) => file.write_f32(*point.cast::<f32>().add(i)) as c_long,
+                (false, false) => ee_fs_read_long(file.0, point.cast::<i32>().add(i)),
+                (false, true) => file.write_i32(*point.cast::<i32>().add(i) as i32) as i32,
+                (true, false) => file.read_f32(&mut *point.cast::<f32>().add(i)) as i32,
+                (true, true) => file.write_f32(*point.cast::<f32>().add(i)) as i32,
             }
         };
         if status != 0 {
@@ -215,13 +217,13 @@ mod tests {
     #[test]
     fn a_point_goes_x_then_y_and_asks_whether_the_file_is_open() {
         use crate::fs::cppfile::tests::with_file;
-        let mut longs: [c_long; 2] = [-3, 7];
+        let mut longs: [i32; 2] = [-3, 7];
         let ((), m) = with_file(&[], |f| {
             // SAFETY: a registered file and a valid point
             assert_eq!(unsafe { ee_u2d_point_io(f.0, longs.as_mut_ptr().cast(), false, true) }, 0);
         });
         assert_eq!(m.log, ["is_open", "write_i32 -3", "write_i32 7"]);
-        let mut back: [c_long; 2] = [0, 0];
+        let mut back: [i32; 2] = [0, 0];
         let ((), _) = with_file(&m.data, |f| {
             // SAFETY: as above
             assert_eq!(unsafe { ee_u2d_point_io(f.0, back.as_mut_ptr().cast(), false, false) }, 0);
@@ -279,13 +281,13 @@ mod tests {
     fn a_rectangle_loads_and_saves_left_top_right_bottom() {
         use crate::fs::cppfile::tests::with_file;
         // bottom, left, right, top in memory; left, top, right, bottom in the file
-        let mut longs: [c_long; 4] = [4, 1, 3, -2];
+        let mut longs: [i32; 4] = [4, 1, 3, -2];
         let ((), m) = with_file(&[], |f| {
             // SAFETY: a registered file, a valid rectangle
             assert_eq!(unsafe { ee_u2d_rect_io(f.0, true, longs.as_mut_ptr().cast(), false, true) }, 0);
         });
         assert_eq!(m.log, ["write_i32 1", "write_i32 -2", "write_i32 3", "write_i32 4"]);
-        let mut back: [c_long; 4] = [0; 4];
+        let mut back: [i32; 4] = [0; 4];
         let ((), m) = with_file(&m.data, |f| {
             // SAFETY: as above
             assert_eq!(unsafe { ee_u2d_rect_io(f.0, true, back.as_mut_ptr().cast(), false, false) }, 0);

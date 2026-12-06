@@ -15,7 +15,7 @@
 //! `std::map` iterator did around an insertion or another entry's removal.
 
 use std::collections::BTreeMap;
-use std::ffi::{c_char, c_long, c_ulong, c_void, CStr};
+use std::ffi::{c_char, c_void, CStr};
 use std::ops::Bound::{Excluded, Unbounded};
 
 use crate::ge::managers::{self, NOT_FOUND, OK};
@@ -200,7 +200,7 @@ pub(crate) unsafe fn direct_op(
                 return Some(crate::ge::modobj::ee_ge_mod_ptr(model, crate::ge::modobj::EeGeModPtr::Name) as isize);
             }
             EeGeManOp::ModelSetSub => {
-                crate::ge::modobj::ee_ge_mod_set_sub_model(cppobj::counted(obj), a as *mut c_void, b as c_ulong)
+                crate::ge::modobj::ee_ge_mod_set_sub_model(cppobj::counted(obj), a as *mut c_void, b as u32)
             }
             EeGeManOp::ModelSizeOf => return Some(crate::ge::modobj::EeGeModel::size_of(cppobj::counted(obj)) as isize),
             EeGeManOp::ModelVerify => {
@@ -221,20 +221,20 @@ pub(crate) unsafe fn direct_op(
 
 /// The C++ host: `owner` is the C++ manager the object belongs to.
 pub type EeGeManHostFn =
-    unsafe extern "C" fn(owner: *mut c_void, op: EeGeManOp, obj: *mut c_void, a: isize, b: isize, c: isize) -> isize;
+    unsafe fn(owner: *mut c_void, op: EeGeManOp, obj: *mut c_void, a: isize, b: isize, c: isize) -> isize;
 
 /// `CreateModel`'s and `CreateSubModel`'s counts (polygons, vertices, materials, tag points, frames, sub-models) and
 /// flags: `EeGeManOp::ModelNew`'s `a`, which the C++ constructor takes.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeGeModelCreate {
-    pub counts: [c_ulong; 6],
-    pub flags: c_ulong,
+    pub counts: [u32; 6],
+    pub flags: u32,
 }
 
 /// The dump's line of a cached model or texture (`kind`) named `name` with reference count `count`, NUL-terminated
 /// (the original's `"The %s %s file is loaded in memory with a reference count of %ld.\n"`).
-pub(crate) fn dump_line(kind: &str, name: &[u8], count: c_long) -> Vec<u8> {
+pub(crate) fn dump_line(kind: &str, name: &[u8], count: i32) -> Vec<u8> {
     let mut line = b"The ".to_vec();
     line.extend(name.iter().copied().take_while(|&b| b != 0));
     line.extend(format!(" {kind} file is loaded in memory with a reference count of {count}.\n").into_bytes());
@@ -289,7 +289,7 @@ pub struct EeGeModelManager {
     /// `mCriticalSection`.
     lock: usize,
     /// `mMemoryFootprint`: the cached models' `SizeOf`s.
-    footprint: c_ulong,
+    footprint: u32,
 }
 
 /// Every access to the object is one short statement: a host call may come back in and use it.
@@ -392,7 +392,7 @@ impl EeGeModelManager {
     ///
     /// # Safety
     /// `p` is live; `args` is the host's; `parent` a model.
-    pub unsafe fn create_sub_model(p: *mut Self, args: &EeGeModelCreate, index: c_ulong, parent: usize) -> usize {
+    pub unsafe fn create_sub_model(p: *mut Self, args: &EeGeModelCreate, index: u32, parent: usize) -> usize {
         // SAFETY: the caller's contract
         unsafe {
             Self::enter(p);
@@ -417,7 +417,7 @@ impl EeGeModelManager {
             Self::op(p, EeGeManOp::DumpText, file, MODEL_DUMP_HEADER.as_ptr() as isize, 0, 0);
             let mut at: Option<Vec<u8>> = None;
             while let Some((key, model)) = next_after(&mm(p).models, at.as_deref()) {
-                let count = Self::op(p, EeGeManOp::RefCount, model, 0, 0, 0) as c_long;
+                let count = Self::op(p, EeGeManOp::RefCount, model, 0, 0, 0) as i32;
                 let line = dump_line("model", &key, count);
                 Self::op(p, EeGeManOp::DumpText, file, line.as_ptr() as isize, 0, 0);
                 at = Some(key);
@@ -449,13 +449,13 @@ impl EeGeModelManager {
                     name as isize,
                     textures as isize,
                     &mut file as *mut usize as isize,
-                ) as c_long;
+                ) as i32;
                 if found == OK {
                     model = Self::op(p, EeGeManOp::ModelNewEmpty, 0, 0, 0, 0) as usize;
                     let stored = Self::op(p, EeGeManOp::ModelStoreLoaded, model, file as isize, textures as isize, 0);
-                    if stored as c_long == OK {
+                    if stored as i32 == OK {
                         mm(p).models.insert(key, model);
-                        let size = Self::op(p, EeGeManOp::ModelSizeOf, model, 0, 0, 0) as c_ulong;
+                        let size = Self::op(p, EeGeManOp::ModelSizeOf, model, 0, 0, 0) as u32;
                         mm(p).footprint = mm(p).footprint.wrapping_add(size);
                     } else {
                         Self::op(p, EeGeManOp::BaseDereference, model, 0, 0, 0);
@@ -474,13 +474,13 @@ impl EeGeModelManager {
     ///
     /// # Safety
     /// `p` is live.
-    unsafe fn remove_entry(p: *mut Self, key: &[u8], model: usize) -> c_long {
+    unsafe fn remove_entry(p: *mut Self, key: &[u8], model: usize) -> i32 {
         // SAFETY: the caller's contract
         unsafe {
-            let count = Self::op(p, EeGeManOp::RefCount, model, 0, 0, 0) as c_ulong;
+            let count = Self::op(p, EeGeManOp::RefCount, model, 0, 0, 0) as u32;
             let (remove, result) = managers::remove_decision(count);
             if remove {
-                let size = Self::op(p, EeGeManOp::ModelSizeOf, model, 0, 0, 0) as c_ulong;
+                let size = Self::op(p, EeGeManOp::ModelSizeOf, model, 0, 0, 0) as u32;
                 mm(p).footprint = mm(p).footprint.wrapping_sub(size);
                 Self::op(p, EeGeManOp::BaseDereference, model, 0, 0, 0);
                 mm(p).models.remove(key);
@@ -493,7 +493,7 @@ impl EeGeModelManager {
     ///
     /// # Safety
     /// `p` is live.
-    pub unsafe fn remove_all(p: *mut Self) -> c_long {
+    pub unsafe fn remove_all(p: *mut Self) -> i32 {
         let mut result = OK;
         // SAFETY: the caller's contract
         unsafe {
@@ -515,7 +515,7 @@ impl EeGeModelManager {
     ///
     /// # Safety
     /// `p` is live.
-    pub unsafe fn remove(p: *mut Self, model: usize) -> c_long {
+    pub unsafe fn remove(p: *mut Self, model: usize) -> i32 {
         let mut result = NOT_FOUND;
         // SAFETY: the caller's contract
         unsafe {
@@ -594,14 +594,14 @@ pub unsafe fn ee_ge_modman_free(p: *mut EeGeModelManager) {
 #[allow(clippy::too_many_arguments)] // the C++ member's arguments
 pub unsafe fn ee_ge_modman_create(
     p: *mut EeGeModelManager,
-    polygons: c_ulong,
-    vertices: c_ulong,
-    materials: c_ulong,
-    tag_points: c_ulong,
-    frames: c_ulong,
-    sub_models: c_ulong,
+    polygons: u32,
+    vertices: u32,
+    materials: u32,
+    tag_points: u32,
+    frames: u32,
+    sub_models: u32,
     name: *const c_char,
-    flags: c_ulong,
+    flags: u32,
 ) -> *mut c_void {
     let args = EeGeModelCreate { counts: [polygons, vertices, materials, tag_points, frames, sub_models], flags };
     // SAFETY: the caller's contract
@@ -615,14 +615,14 @@ pub unsafe fn ee_ge_modman_create(
 #[allow(clippy::too_many_arguments)] // the C++ member's arguments
 pub unsafe fn ee_ge_modman_create_sub(
     p: *mut EeGeModelManager,
-    polygons: c_ulong,
-    vertices: c_ulong,
-    materials: c_ulong,
-    tag_points: c_ulong,
-    frames: c_ulong,
-    sub_models: c_ulong,
-    flags: c_ulong,
-    index: c_ulong,
+    polygons: u32,
+    vertices: u32,
+    materials: u32,
+    tag_points: u32,
+    frames: u32,
+    sub_models: u32,
+    flags: u32,
+    index: u32,
     parent: *mut c_void,
 ) -> *mut c_void {
     let args = EeGeModelCreate { counts: [polygons, vertices, materials, tag_points, frames, sub_models], flags };
@@ -656,7 +656,7 @@ pub unsafe fn ee_ge_modman_load(
 ///
 /// # Safety
 /// `p` is live.
-pub unsafe fn ee_ge_modman_remove_all(p: *mut EeGeModelManager) -> c_long {
+pub unsafe fn ee_ge_modman_remove_all(p: *mut EeGeModelManager) -> i32 {
     // SAFETY: the caller's contract
     unsafe { EeGeModelManager::remove_all(p) }
 }
@@ -665,7 +665,7 @@ pub unsafe fn ee_ge_modman_remove_all(p: *mut EeGeModelManager) -> c_long {
 ///
 /// # Safety
 /// `p` is live.
-pub unsafe fn ee_ge_modman_remove(p: *mut EeGeModelManager, model: *mut c_void) -> c_long {
+pub unsafe fn ee_ge_modman_remove(p: *mut EeGeModelManager, model: *mut c_void) -> i32 {
     // SAFETY: the caller's contract
     unsafe { EeGeModelManager::remove(p, model as usize) }
 }

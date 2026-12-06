@@ -3,7 +3,7 @@
 //! conversions (a float as its bits).
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use core::ffi::{c_char, c_long, c_ulong, c_void};
+use core::ffi::{c_char, c_void};
 
 use ee_base::fs::cppfile;
 use ee_base::fs::spec::{self, EeFsString, TempSpec};
@@ -127,20 +127,20 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
     let map = || world().map;
     let rts = || unsafe { &*super::map::map_rts(map()) };
     let mesh = || super::rast::mesh_of(map()) as *mut EeGeTerrainMesh;
-    let (x, y) = (a[0] as c_ulong, a[1] as c_ulong);
+    let (x, y) = (a[0] as u32, a[1] as u32);
     // SAFETY: each arm is the C++ statement's call on the live object
     Some(match op {
         O::PlayerCount => world().players_len as i64,
         O::Player => unsafe { *world().players_ptr.add(a[0] as usize) as i64 },
         O::RuleMapSizeCount => ee_data::ffi::game_rules().game_options.map_sizes.len() as i64,
-        O::RuleMapSizeTiles => ee_data::ffi::game_rules().game_options.map_sizes[a[0] as usize].tiles as c_long as i64,
+        O::RuleMapSizeTiles => ee_data::ffi::game_rules().game_options.map_sizes[a[0] as usize].tiles as i32 as i64,
         O::RuleMapSizeScript => {
-            ee_data::ffi::game_rules().game_options.map_sizes[a[0] as usize].script_size as c_long as i64
+            ee_data::ffi::game_rules().game_options.map_sizes[a[0] as usize].script_size as i32 as i64
         }
         O::MapTileCount => super::map::ee_gamecpp_map_tile_count(map() as *mut c_void) as i64,
         // `EEMap::IsEdgeTile((long)a0, (long)a1)`
         O::MapIsEdgeTile => {
-            let (x, y, r) = (a[0] as c_long, a[1] as c_long, rts());
+            let (x, y, r) = (a[0] as i32, a[1] as i32, rts());
             let sum = x.wrapping_add(y);
             (sum == r.mL195608
                 || y.wrapping_sub(x) == r.mL195610
@@ -148,11 +148,11 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
                 || x.wrapping_sub(y) == r.mL195610) as i64
         }
         O::MapPaintTerrain => {
-            mx::ee_gamecpp_mx_paint(map() as *mut c_void, a[0] as c_long, a[1] as c_long, a[2] as c_long);
+            mx::ee_gamecpp_mx_paint(map() as *mut c_void, a[0] as i32, a[1] as i32, a[2] as i32);
             0
         }
         O::MapSetCliffTexture => {
-            mx::ee_gamecpp_mx_set_cliff_texture(map() as *mut c_void, a[0] as c_long);
+            mx::ee_gamecpp_mx_set_cliff_texture(map() as *mut c_void, a[0] as i32);
             0
         }
         O::MapUpdateCliffs => {
@@ -176,7 +176,7 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
             0
         }
         O::MeshSetIsWater => {
-            unsafe { ee_ge_tm_tile_edit(mesh(), x, y, 5, (a[2] != 0) as c_ulong) };
+            unsafe { ee_ge_tm_tile_edit(mesh(), x, y, 5, (a[2] != 0) as u32) };
             0
         }
         O::MeshShorelines => {
@@ -187,10 +187,10 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
         O::MapTileUnit => rts().mF1955F4.to_bits() as i64,
         O::MeshZ => unsafe { (*ee_ge_tm_point(mesh(), x, y)).z.to_bits() as i64 },
         O::ClassName => {
-            let name_off = ee_sim::world::layout::layout().class_links as usize
-                + core::mem::size_of::<ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks>()
-                + core::mem::size_of::<usize>();
-            push_ustring_obj(a[0], unsafe { &*((p + name_off) as *const EeUStringObj) });
+            // SAFETY: live `UnitClass` whose `name_rec_addr` holds an `EeUStringObj`
+            let name_obj =
+                unsafe { &*((*(p as *const ee_sim::world::UnitClass)).name_rec_addr() as *const EeUStringObj) };
+            push_ustring_obj(a[0], name_obj);
             0
         }
         O::ClassIsLandCitizen => {
@@ -210,7 +210,7 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
             ) as i64
         },
         O::ClassCreateAtTile => unsafe {
-            let (tx, ty) = (a[1] as c_long as c_ulong, a[2] as c_long as c_ulong);
+            let (tx, ty) = (a[1] as i32 as u32, a[2] as i32 as u32);
             ee_units_uc_create_at(
                 p as *mut c_void,
                 a[0] as *mut c_void,
@@ -223,17 +223,17 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
             ) as i64
         },
         O::TerrainCount => db_media::terrains_len() as i64,
-        O::Terrain => db_media::terrain_get(a[0] as c_ulong as c_long) as i64,
+        O::Terrain => db_media::terrain_get(a[0] as u32 as i32) as i64,
         O::TerrainName => {
             push_ustring_obj(a[0], unsafe { &(*(p as *const EeGameTerrain)).members.mName });
             0
         }
         O::TerrainUnitCount => unsafe { (*(p as *const EeGameTerrain)).members.mUnitClassCount as i64 },
         O::TerrainUnitClass => unsafe {
-            *(*(p as *const EeGameTerrain)).members.mUnitClasses.add(a[0] as c_ulong as usize) as i64
+            *(*(p as *const EeGameTerrain)).members.mUnitClasses.add(a[0] as u32 as usize) as i64
         },
         O::CliffCount => db_media::cliff_count() as i64,
-        O::Cliff => db_media::cliff_get(a[0] as c_ulong) as i64,
+        O::Cliff => db_media::cliff_get(a[0] as u32) as i64,
         O::CliffName => {
             push_ustring_obj(a[0], unsafe { &(*(p as *const EeGameCliff)).members.mName });
             0
@@ -243,14 +243,14 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
                 ee_units_cu_body(
                     EE_UNITS_CU_DO_SET_BUILT,
                     p as *mut c_void,
-                    a[0] as c_long as i64,
-                    a[1] as c_long as i64,
-                    a[2] as c_long as i64,
+                    a[0] as i32 as i64,
+                    a[1] as i32 as i64,
+                    a[2] as i32 as i64,
                 )
             };
             0
         }
-        O::CxAnimation => rec::cx(p).mAnimation as c_ulong as i64,
+        O::CxAnimation => rec::cx(p).mAnimation as u32 as i64,
         O::ScriptDirectory => {
             let mut path = unsafe { (*startup(false)).bytes() }.to_vec();
             path.extend_from_slice(unsafe { (*startup(true)).bytes() });
@@ -321,7 +321,7 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
         }
         O::ResourceString => {
             let w = super::wstr::WStr::new();
-            let res = super::wstr::resource(w.0, a[1] as c_ulong as i64);
+            let res = super::wstr::resource(w.0, a[1] as u32 as i64);
             let bytes = super::wstr::bytes(w.0);
             push_bytes(a[0], &bytes);
             res
@@ -331,7 +331,7 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
                 unsafe {
                     ee_base::error::ee_error_verify(
                         c"EERandomMap.cpp".as_ptr(),
-                        a[1] as c_long as c_ulong,
+                        a[1] as i32 as u32,
                         c"a[0] != 0".as_ptr(),
                     )
                 };

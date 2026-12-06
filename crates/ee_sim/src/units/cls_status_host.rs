@@ -10,7 +10,7 @@ use crate::units::step::{store_step_camouflage, store_step_power, EeUnitsCamoEve
 use crate::units::uu::{EeUnitsUuUnit, UuHost};
 use crate::units::uu_host::Game;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
-use crate::world::{UnitView, WorldRead};
+use crate::world::WorldRead;
 
 /// `gWorld.mInCinematic`
 pub const EE_UNITS_CLS_ST_CINEMATIC_INTERVAL: i32 = 95;
@@ -49,10 +49,14 @@ impl StatusHost for ClsGame {
         self.0.unit(obj)
     }
     fn stats(&mut self, unit: u64) -> *const EeUnitsUnitClassUpgradeFields {
-        // SAFETY: the bodies' caller holds the world; a live unit
-        let t = unsafe { WorldRead::begin() };
-        // SAFETY: as above
-        unsafe { UnitView::of(&t, unit) }.and_then(|u| u.stats()).map_or(std::ptr::null(), |s| s.fields().ptr())
+        let ptr = crate::world::unit::with_units(|units| {
+            units.get_by_handle(unit).map_or(std::ptr::null_mut(), |u| u.unit.mStats)
+        });
+        if ptr.is_null() {
+            std::ptr::null()
+        } else {
+            ptr.cast::<u8>().wrapping_add(std::mem::offset_of!(crate::world::UnitClassUpgrade, fields)).cast()
+        }
     }
     fn land_building(&mut self, class: u64) -> bool {
         self.0.class(class).land_building != 0
@@ -66,7 +70,7 @@ impl StatusHost for ClsGame {
             return None;
         }
         // the modifier's input and radius, both 0, in a local pair (io.list)
-        let mut modifiers: [std::os::raw::c_long; 2] = [0; 2];
+        let mut modifiers: [i32; 2] = [0; 2];
         let mut io = EeUnitsClsIo { list: modifiers.as_mut_ptr().cast(), ..Default::default() };
         self.call(EE_UNITS_CLS_ST_AREA_CLOAK, unit, 0, 0, 0, &mut io);
         Some(modifiers[1] as i64)
@@ -95,8 +99,7 @@ impl StatusHost for ClsGame {
     fn no_vital_buildings(&mut self, unit: u64) -> bool {
         // mNumVitalBuildings < 1
         crate::units::unit_geom::with_unit(unit, |u| {
-            let n: std::ffi::c_long =
-                crate::world_field!(u.player().expect("a unit's player").saved(), mNumVitalBuildings);
+            let n: i32 = crate::world_field!(u.player().expect("a unit's player").saved(), mNumVitalBuildings);
             n < 1
         })
         .expect("a live unit")

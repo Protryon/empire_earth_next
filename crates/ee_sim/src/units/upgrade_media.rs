@@ -6,7 +6,6 @@
 //! `mButtonLoadCount`). Each C++ call is one operation of [`MediaHost`]: the objects' loads and unloads, the two
 //! database locks, `PlatSleep(1)`.
 
-use std::os::raw::{c_long, c_ulong};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// The media slots (the order of the C++ members).
@@ -41,13 +40,13 @@ pub trait MediaHost {
     fn slot(&mut self, slot: usize) -> u64;
     fn set_slot(&mut self, slot: usize, value: u64);
     /// `mMediaCount`, `mButtonLoadCount` and their stores
-    fn counts(&mut self) -> (c_long, c_long);
-    fn set_counts(&mut self, media: c_long, buttons: c_long);
+    fn counts(&mut self) -> (i32, i32);
+    fn set_counts(&mut self, media: i32, buttons: i32);
     /// the volatile busy flags `mIsLoadingMedia` (0), `mIsLoadingButtons` (1) and their stores
     fn busy(&mut self, which: u32) -> bool;
     fn set_busy(&mut self, which: u32, value: bool);
     /// the object's load (the sound's result: nonzero failed) and unload
-    fn load(&mut self, kind: Media, object: u64) -> c_long;
+    fn load(&mut self, kind: Media, object: u64) -> i32;
     fn unload(&mut self, kind: Media, object: u64);
     /// `gAEManager.LoadTemplateMedia(t)` / `UnloadTemplateMedia(t)` of the four templates
     fn templates(&mut self, load: bool);
@@ -60,13 +59,13 @@ pub trait MediaHost {
 }
 
 /// `kMedia*` (ee/EEUnitClassIDs.h)
-const ACKNOWLEDGE_1: c_long = 1;
-const ACKNOWLEDGE_2: c_long = 2;
-const CREATION: c_long = 4;
-const DEATH: c_long = 8;
-const SELECTION_1: c_long = 0x10;
-const SELECTION_2: c_long = 0x20;
-const MODEL: c_long = 0x40;
+const ACKNOWLEDGE_1: i32 = 1;
+const ACKNOWLEDGE_2: i32 = 2;
+const CREATION: i32 = 4;
+const DEATH: i32 = 8;
+const SELECTION_1: i32 = 0x10;
+const SELECTION_2: i32 = 0x20;
+const MODEL: i32 = 0x40;
 
 const BUSY_MEDIA: u32 = 0;
 const BUSY_BUTTONS: u32 = 1;
@@ -105,7 +104,7 @@ pub fn set<H: MediaHost + ?Sized>(h: &mut H, slot: usize, value: u64) {
 
 /// `LoadMedia(player, flags)`: the first request loads the chosen sounds and model (a sound that fails is dropped),
 /// the button, the templates and the class's media; later requests are counted and wait for the first.
-pub fn load_media<H: MediaHost + ?Sized>(h: &mut H, flags: c_long) {
+pub fn load_media<H: MediaHost + ?Sized>(h: &mut H, flags: i32) {
     h.enter(Lock::Database);
     let (media, buttons) = h.counts();
     if media == 0 {
@@ -235,12 +234,12 @@ static SELECTION_TURN: AtomicU32 = AtomicU32::new(0);
 
 /// `GetAcknowledgeSound(index)` (`selection` false) and `GetSelectionSound(index)`: the slot of sound `index`; -1
 /// takes the turn and alternates it (`turn = (turn - 1) & 1`).
-pub fn sound_slot(selection: bool, index: c_long) -> usize {
+pub fn sound_slot(selection: bool, index: i32) -> usize {
     let index = if index == -1 {
         let turn = if selection { &SELECTION_TURN } else { &ACKNOWLEDGE_TURN };
         let i = turn.load(Ordering::Relaxed);
         turn.store(i.wrapping_sub(1) & 1, Ordering::Relaxed);
-        i as c_ulong as usize
+        i as u32 as usize
     } else {
         index as usize
     };
@@ -250,7 +249,6 @@ pub fn sound_slot(selection: bool, index: c_long) -> usize {
 // ---- the game's host (EEUnitClassUpgrade.cpp)
 
 /// What one entry point call sees of the C++ object.
-#[repr(C)]
 pub struct EeUnitsUpgradeMedia {
     /// `&mButton`: the eight media members
     pub slots: *mut *mut std::ffi::c_void,
@@ -289,7 +287,7 @@ pub mod game {
     use std::ffi::c_void;
 
     /// `ee_gamecpp_db_button_acquire(button)` or its release (the host's answer: 0)
-    fn button(object: u64, acquire: bool) -> c_long {
+    fn button(object: u64, acquire: bool) -> i32 {
         let b = object as usize as *mut c_void;
         {
             if acquire {
@@ -304,7 +302,7 @@ pub mod game {
     struct Game<'a>(&'a EeUnitsUpgradeMedia);
 
     impl Game<'_> {
-        fn op(&mut self, op: i32, object: u64) -> c_long {
+        fn op(&mut self, op: i32, object: u64) -> i32 {
             // SAFETY: the C++ switch over the live object the entry point was handed
             unsafe {
                 match op {
@@ -347,11 +345,11 @@ pub mod game {
             // SAFETY: as above
             unsafe { *self.0.slots.add(slot) = value as usize as *mut c_void }
         }
-        fn counts(&mut self) -> (c_long, c_long) {
+        fn counts(&mut self) -> (i32, i32) {
             let f = self.fields();
             (f.mMediaCount, f.mButtonLoadCount)
         }
-        fn set_counts(&mut self, media: c_long, buttons: c_long) {
+        fn set_counts(&mut self, media: i32, buttons: i32) {
             let f = self.fields();
             f.mMediaCount = media;
             f.mButtonLoadCount = buttons;
@@ -364,7 +362,7 @@ pub mod game {
             // SAFETY: as above
             unsafe { std::ptr::write_volatile(self.0.busy.add(which as usize), value) }
         }
-        fn load(&mut self, kind: Media, object: u64) -> c_long {
+        fn load(&mut self, kind: Media, object: u64) -> i32 {
             match kind {
                 Media::Sound => self.op(EE_UNITS_UPGRADE_OP_SOUND_LOAD, object),
                 Media::Model => self.op(EE_UNITS_UPGRADE_OP_MODEL_LOAD, object),
@@ -383,7 +381,7 @@ pub mod game {
             let manager = (crate::host::game().g_ae_manager)() as usize;
             let templates = self.fields().mAreaEffectTemplates;
             for t in templates {
-                (crate::host::game().ee_screens_aem_template_media)(manager, t as c_ulong as u64, load);
+                (crate::host::game().ee_screens_aem_template_media)(manager, t as u32 as u64, load);
             }
         }
         fn class_media(&mut self, load: bool, buttons: bool) {
@@ -455,7 +453,7 @@ pub mod game {
     pub unsafe fn ee_units_upgrade_media(
         media: *const EeUnitsUpgradeMedia,
         op: i32,
-        arg: c_long,
+        arg: i32,
         value: *mut c_void,
     ) -> u64 {
         // SAFETY: the caller's contract
@@ -484,7 +482,7 @@ mod tests {
     #[derive(Default)]
     struct Fake {
         slots: [u64; 8],
-        counts: (c_long, c_long),
+        counts: (i32, i32),
         busy: [bool; 2],
         log: Vec<String>,
         failing: u64,
@@ -497,10 +495,10 @@ mod tests {
         fn set_slot(&mut self, slot: usize, value: u64) {
             self.slots[slot] = value;
         }
-        fn counts(&mut self) -> (c_long, c_long) {
+        fn counts(&mut self) -> (i32, i32) {
             self.counts
         }
-        fn set_counts(&mut self, media: c_long, buttons: c_long) {
+        fn set_counts(&mut self, media: i32, buttons: i32) {
             self.counts = (media, buttons);
         }
         fn busy(&mut self, which: u32) -> bool {
@@ -509,9 +507,9 @@ mod tests {
         fn set_busy(&mut self, which: u32, value: bool) {
             self.busy[which as usize] = value;
         }
-        fn load(&mut self, kind: Media, object: u64) -> c_long {
+        fn load(&mut self, kind: Media, object: u64) -> i32 {
             self.log.push(format!("load {kind:?} {object}"));
-            c_long::from(object == self.failing)
+            i32::from(object == self.failing)
         }
         fn unload(&mut self, kind: Media, object: u64) {
             self.log.push(format!("unload {kind:?} {object}"));

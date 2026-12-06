@@ -281,16 +281,8 @@ fn game_xfer_op(
         }
         Op::Time => Some(ee_base::plat_core::time::PlatTimeMilliseconds64() as u32 as isize),
         Op::GameProgress => {
-            let ee = crate::modelobj::shell_ee(a);
-            if !ee.is_null() {
-                crate::eegame::ee_won_eegame_call(
-                    ee,
-                    crate::eegame::EeWonEeGameCall::UpdateTransferProgress,
-                    b,
-                    c,
-                    0,
-                    0,
-                );
+            if let Some(ee) = crate::modelobj::shell_ee_ref(a) {
+                ee.call(crate::eegame::EeWonEeGameCall::UpdateTransferProgress, b, c, 0, 0);
             }
             Some(0)
         }

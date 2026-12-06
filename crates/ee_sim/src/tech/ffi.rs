@@ -42,8 +42,8 @@ pub fn ee_tech_epoch_cost_scale(
 pub unsafe fn ee_tech_class_costs(costs: *const i32, k: u32, factors: *const f32, out: *mut i32) {
     // SAFETY: the caller's contract
     unsafe {
-        let factor = tree::class_cost_factor(k, &*(factors as *const [f32; 4]));
-        let table = tree::class_costs(&*(costs as *const [i32; 7]), factor);
+        let factor = tree::class_cost_factor(k, &*factors.cast::<[f32; 4]>());
+        let table = tree::class_costs(&*costs.cast::<[i32; 7]>(), factor);
         std::ptr::copy_nonoverlapping(table.as_ptr(), out, 7);
     }
 }
@@ -61,7 +61,6 @@ pub struct EeTechSumNode {
 }
 
 /// The C++ tree for `SumCosts`.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeTechSumCostsCallbacks {
     pub ctx: *mut c_void,
@@ -110,7 +109,6 @@ pub unsafe fn ee_tech_sum_costs(callbacks: *const EeTechSumCostsCallbacks, id: i
 
 /// The C++ host of a calamity's update (`ee/EECalamityUpdate.h`): `call` answers one [`EeCalamityCall`] on the C++
 /// objects, reading and writing the calamity through `state` (the C++ copies it in and out around its step).
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeCalamityHostFfi {
     pub ctx: *mut c_void,
@@ -139,8 +137,7 @@ impl CalamityHost for FfiCalamityHost {
         #[cfg(not(test))]
         {
             let mut handle = |op| self.cpp(state, &EeCalamityCall::new(op)).key;
-            // SAFETY: the C++ runs the class on the simulation thread; its target and caster are referenced
-            if let Some(reply) = unsafe { crate::tech::calamity_views::answer(&mut handle, call) } {
+            if let Some(reply) = crate::tech::calamity_views::answer(&mut handle, call) {
                 return reply;
             }
         }
@@ -278,7 +275,7 @@ mod tests {
     }
     unsafe extern "C" fn cost(ctx: *mut c_void, _id: i32, resource: i32, _unit_class: i32) -> i32 {
         // SAFETY: the test's counter
-        unsafe { *(ctx as *mut i32) += 1 };
+        unsafe { *ctx.cast::<i32>() += 1 };
         resource * 10
     }
     unsafe extern "C" fn technology(_ctx: *mut c_void, _unit_class: i32) -> i32 {
@@ -289,7 +286,7 @@ mod tests {
     fn sum_costs_through_the_callbacks() {
         let mut calls = 0i32;
         let callbacks = EeTechSumCostsCallbacks {
-            ctx: &mut calls as *mut i32 as *mut c_void,
+            ctx: core::ptr::from_mut(&mut calls).cast(),
             node,
             cost,
             class_technology: technology,

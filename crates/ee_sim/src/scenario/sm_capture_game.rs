@@ -7,7 +7,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::ffi::{c_char, c_void};
-use std::os::raw::{c_long, c_ulong};
 
 use crate::scenario::sm_capture::{
     self, CaptureWorld, EeScenarioCapObjectBefore, EeScenarioCapTriggerBefore, EeScenarioCapVersion,
@@ -69,7 +68,8 @@ impl CaptureWorld for Game {
             // the manager's lists (Rust's): EE_SCENARIO_CAP_TRIGGERS .. _PENDING_AT, a count and an element a list
             use crate::scenario::sm_capture::{EE_SCENARIO_CAP_PENDING_AT, EE_SCENARIO_CAP_TRIGGERS};
             if (EE_SCENARIO_CAP_TRIGGERS..=EE_SCENARIO_CAP_PENDING_AT).contains(&op) {
-                let list = entry::manager_lists(p as usize as *mut c_void).list((op - EE_SCENARIO_CAP_TRIGGERS) / 2);
+                let list = entry::manager_lists(core::ptr::with_exposed_provenance_mut(p as usize))
+                    .list((op - EE_SCENARIO_CAP_TRIGGERS) / 2);
                 return if (op - EE_SCENARIO_CAP_TRIGGERS).is_multiple_of(2) {
                     list.len() as i64
                 } else {
@@ -82,15 +82,19 @@ impl CaptureWorld for Game {
             if let Some(v) = crate::scenario::host_native::capture(op, p) {
                 return v;
             }
-            world_views::capture(op, p, a, &entry::element_record)
-                .unwrap_or_else(|| (crate::host::game().ee_scenariocpp_capture)(op, p as usize as *const c_void, a, b))
+            world_views::capture(op, p, a, &entry::element_record).unwrap_or_else(|| {
+                (crate::host::game().ee_scenariocpp_capture)(op, core::ptr::with_exposed_provenance(p as usize), a, b)
+            })
         }
     }
     fn readf(&mut self, op: u32, p: u64) -> f32 {
         // SAFETY: as above
         unsafe {
             crate::scenario::world_views::capture_f(op, p, &crate::scenario::entry::element_record).unwrap_or_else(
-                || (crate::host::game().ee_scenariocpp_capture_f)(op, p as usize as *const c_void) as f32,
+                || {
+                    (crate::host::game().ee_scenariocpp_capture_f)(op, core::ptr::with_exposed_provenance(p as usize))
+                        as f32
+                },
             )
         }
     }
@@ -149,12 +153,12 @@ pub unsafe fn ee_scenario_cap_object_end(
 }
 
 /// SMCP (`players` null or a `std::vector<long>*`).
-pub fn ee_scenario_cap_players(kind: c_long, single: bool, result: c_long, players: *const c_void, seed: u32) {
+pub fn ee_scenario_cap_players(kind: i32, single: bool, result: i32, players: *const c_void, seed: u32) {
     sm_capture::players(&mut Game, kind as i32, single, result as i32, h(players), seed);
 }
 
 /// SMAR (`area` an `EESMArea*`).
-pub fn ee_scenario_cap_area(area: *const c_void, kind: c_long, a: c_long, b: c_long, x: c_long, y: c_long, hash: u64) {
+pub fn ee_scenario_cap_area(area: *const c_void, kind: i32, a: i32, b: i32, x: i32, y: i32, hash: u64) {
     sm_capture::area(&mut Game, h(area), kind as i32, a as i32, b as i32, x as i32, y as i32, hash);
 }
 
@@ -164,7 +168,7 @@ pub fn ee_scenario_cap_effect(effect: *const c_void, cinematic: bool, seed: u32,
 }
 
 /// SMSV (`manager` the `EEScenarioManager*`).
-pub fn ee_scenario_cap_saved(manager: *const c_void, kind: c_long, result: c_long, version: EeScenarioCapVersion) {
+pub fn ee_scenario_cap_saved(manager: *const c_void, kind: i32, result: i32, version: EeScenarioCapVersion) {
     sm_capture::saved(&mut Game, h(manager), kind as i32, result as i32, version);
 }
 
@@ -175,10 +179,10 @@ pub fn ee_scenario_cap_update(manager: *const c_void, human: bool, version: EeSc
 
 /// SMPA.
 pub fn ee_scenario_cap_player_attribute(
-    player: c_long,
-    attribute: c_ulong,
-    mode: c_long,
-    amount: c_long,
+    player: i32,
+    attribute: u32,
+    mode: i32,
+    amount: i32,
     seed: u32,
     version: EeScenarioCapVersion,
 ) {
@@ -197,7 +201,7 @@ pub unsafe fn ee_scenario_cap_tokens(text: *const c_char, result: *const c_char,
 /// SMFP (`object` an `EESMObject*`).
 pub fn ee_scenario_cap_placement(
     object: *const c_void,
-    unit_type: c_ulong,
+    unit_type: u32,
     random: bool,
     result: bool,
     x: f32,
@@ -214,8 +218,8 @@ pub fn ee_scenario_cap_placement(
 /// `args` points to seven `long`s.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn ee_scenario_cap_unit_change(
-    kind: c_long,
-    args: *const c_long,
+    kind: i32,
+    args: *const i32,
     unit: *const c_void,
     player: *const c_void,
     upgrade: *const c_void,
@@ -223,6 +227,6 @@ pub unsafe fn ee_scenario_cap_unit_change(
     version: EeScenarioCapVersion,
 ) {
     // SAFETY: the caller's contract
-    let args = unsafe { *(args as *const [c_long; 7]) };
+    let args = unsafe { *args.cast::<[i32; 7]>() };
     sm_capture::unit_change(&mut Game, kind, &args, h(unit), h(player), h(upgrade), seed, version);
 }

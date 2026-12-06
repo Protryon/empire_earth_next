@@ -4,8 +4,6 @@
 
 #![allow(non_snake_case)]
 
-use std::os::raw::c_long;
-
 /// `EEVoting`'s members (the class's base; zero when made).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -19,7 +17,7 @@ pub struct EeAppVoting {
 }
 
 /// `EEVoting::Propose`: opens a vote on `edict` unless one is already pending; 0 when accepted, 1 when busy.
-pub fn propose(v: &mut EeAppVoting, edict: u16, arg: c_long) -> c_long {
+pub fn propose(v: &mut EeAppVoting, edict: u16, arg: i32) -> i32 {
     if v.mEdict != 0 {
         return 1;
     }
@@ -34,7 +32,7 @@ pub fn propose(v: &mut EeAppVoting, edict: u16, arg: c_long) -> c_long {
 ///
 /// # Safety
 /// `v` is the world's live vote.
-pub unsafe fn ee_app_voting_propose(v: *mut EeAppVoting, edict: u16, arg: c_long) -> c_long {
+pub unsafe fn ee_app_voting_propose(v: *mut EeAppVoting, edict: u16, arg: i32) -> i32 {
     // SAFETY: the caller's contract
     propose(unsafe { &mut *v }, edict, arg)
 }

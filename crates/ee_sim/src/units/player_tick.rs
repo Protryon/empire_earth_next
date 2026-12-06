@@ -22,7 +22,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::ops::Bound::{Excluded, Unbounded};
-use std::os::raw::c_ulong;
 
 use crate::units::player::EeUnitsPlayerFields;
 
@@ -208,7 +207,7 @@ fn tick_herds<H: PlayerTickHost + ?Sized>(h: &mut H) {
 unsafe fn tick_queued<H: PlayerTickHost + ?Sized>(h: &mut H, fields: *mut EeUnitsPlayerFields) {
     // SAFETY: the caller's contract; each access takes the queue again (no reference across a host call)
     let queued = unsafe { (*fields).mQueued };
-    let mut cursor: Option<c_ulong> = None;
+    let mut cursor: Option<u32> = None;
     loop {
         // SAFETY: as above
         let next = unsafe {
@@ -332,7 +331,7 @@ pub fn reset(r: &mut EeUnitsPlayerSaved, player_id: u32, part: u32) {
     // and 1 (never written) holding the memory the player was made in, which `EEPlayer::GetChecksum` sums
     r.mResourceCaps = [0; 7];
     for (player, enemy) in r.mEnemies.iter_mut().enumerate() {
-        *enemy = c_ulong::from(player_id != player as u32);
+        *enemy = u32::from(player_id != player as u32);
     }
     r.mHighGroundBonus = 0.0;
     r.mPopulationCount = 0;

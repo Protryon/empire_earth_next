@@ -42,7 +42,7 @@ pub fn cal_tail<'a>(c: P) -> &'a mut ee_sim::tech::calamity_record::EeCalamityTa
 }
 
 /// A calamity's remembered tile (x, y).
-pub fn cal_tile(c: P) -> [std::ffi::c_ulong; 2] {
+pub fn cal_tile(c: P) -> [u32; 2] {
     let t = cal_tail(c).mTilePlaceHolder1;
     [t.mX, t.mY]
 }
@@ -172,7 +172,17 @@ pub fn uc_at(k: usize) -> P {
 /// # Safety
 /// `uc` is a live unit class.
 pub unsafe fn uc_fields(uc: P) -> *mut EeUnitsUnitClassFields {
-    at(uc, |l| l.unit_class_fields)
+    at_head(uc, core::mem::offset_of!(ee_sim::world::UnitClass, fields))
+}
+
+/// Raw pointer to a `UnitClass` from its handle (null for 0).
+pub fn class_ptr(uc: P) -> *const ee_sim::world::UnitClass {
+    at_head(uc, 0)
+}
+
+/// Raw pointer to a `UnitClassUpgrade` from its handle (null for 0).
+pub fn upgrade_ptr(up: P) -> *const ee_sim::world::UnitClassUpgrade {
+    at_head(up, 0)
 }
 
 /// A player's `RTSPlayer` record.
@@ -244,9 +254,25 @@ pub fn rts<'a>(u: P) -> &'a EeUnitsRtsUnitFields {
     unsafe { &*un_rts(u) }
 }
 
+/// Safe `UnitView` lookup for any unit registered in the `Units` arena.
+pub fn arena_unit_view<'t>(t: &'t ee_sim::world::WorldRead, handle: u64) -> Option<ee_sim::world::UnitView<'t>> {
+    let id = (handle != 0).then(|| ee_sim::world::unit::with_units(|u| u.id_of_handle(handle))).flatten()?;
+    ee_sim::world::UnitView::of_id(t, id)
+}
+
+/// Runs `f` on the live `Unit` in the `Units` arena for `u` (never hold across host or `with_store` calls).
+pub fn with_unit<R>(u: P, f: impl FnOnce(&ee_sim::world::unit::Unit) -> R) -> R {
+    ee_sim::world::unit::with_units(|units| f(units.get_by_handle(u as u64).expect("live unit")))
+}
+
+/// Runs `f` mutably on the live `Unit` in the `Units` arena for `u` (never hold across host or `with_store` calls).
+pub fn with_unit_mut<R>(u: P, f: impl FnOnce(&mut ee_sim::world::unit::Unit) -> R) -> R {
+    ee_sim::world::unit::with_units(|units| f(units.get_by_handle_mut(u as u64).expect("live unit")))
+}
+
 /// `static_cast<EEUnit*>(unit->mNext)`: the owner's next unit (0 at the end).
 pub fn unit_next(u: P) -> P {
-    rts(u).mNext as P
+    with_unit(u, |unit| unit.rts.mNext as P)
 }
 
 /// `unit->mTileNode->mNext` (`which` 0) or `->mPrev` (1): the unit's neighbours in the world's chain.
@@ -280,8 +306,11 @@ pub fn un<'a>(u: P) -> &'a mut EeUnitsUnitFields {
 /// `EEUnitClass::IsSidePart(gate)`: the gate's last part with one before it, or its middle part (second to last
 /// with one before it).
 pub fn gate_is_side_part(gate: P) -> bool {
-    let (next, previous) = (cx(gate).mNextPart as P, cx(gate).mPreviousPart as P);
-    previous != 0 && (next == 0 || cx(next).mNextPart.is_null())
+    ee_sim::world::unit::with_units(|units| {
+        let g = units.get_by_handle(gate as u64).expect("live gate");
+        let (next, previous) = (g.complex.mNextPart as u64, g.complex.mPreviousPart as u64);
+        previous != 0 && (next == 0 || units.get_by_handle(next).expect("live gate next").complex.mNextPart.is_null())
+    })
 }
 
 /// An `EEComplexUnit`'s record ([`cx_fields`]).
@@ -299,17 +328,17 @@ pub fn uc<'a>(c: P) -> &'a EeUnitsUnitClassFields {
 /// A unit class's pointer members (`EeUnitsUnitClassLinks`).
 pub fn uc_links<'a>(c: P) -> &'a EeUnitsUnitClassLinks {
     // SAFETY: the caller's live class
-    unsafe { &*at(c, |l| l.class_links) }
+    unsafe { &(*(c as *const ee_sim::world::UnitClass)).links }
 }
 
 /// An `EEUnitClassUpgrade`'s plain record (a unit's `mStats`).
 pub fn stats<'a>(s: P) -> &'a EeUnitsUnitClassUpgradeFields {
     // SAFETY: the caller's live upgrade
-    unsafe { &*at(s, |l| l.stats_fields) }
+    unsafe { &(*(s as *const ee_sim::world::UnitClassUpgrade)).fields }
 }
 
 /// `player->GetUpgrade(unit_type)` (`mUnitClassUpgrades[unit_type]`).
-pub fn player_upgrade(player: P, unit_type: std::ffi::c_ulong) -> P {
+pub fn player_upgrade(player: P, unit_type: u32) -> P {
     // SAFETY: a live player's upgrade array (one entry a unit class)
     unsafe {
         *(*ee_sim::units::player_objects::objects_of(player as u64)).mUnitClassUpgrades.add(unit_type as usize) as P
@@ -319,7 +348,7 @@ pub fn player_upgrade(player: P, unit_type: std::ffi::c_ulong) -> P {
 /// An `EEUnitClassUpgrade`'s pointer members.
 pub fn stats_links<'a>(s: P) -> &'a EeUnitsUnitClassUpgradeLinks {
     // SAFETY: the caller's live upgrade
-    unsafe { &*at(s, |l| l.stats_links) }
+    unsafe { &(*(s as *const ee_sim::world::UnitClassUpgrade)).links }
 }
 
 /// A player's saved numbers ([`pl_saved`]).
@@ -410,12 +439,6 @@ pub fn world_map_rts<'a>() -> &'a mut ee_sim::world::map_fields::EeUnitsRtsMapFi
 /// A terrain's record (`EETerrainTable`'s base: its cast, one case).
 pub fn terrain<'a>(t: P) -> &'a mut ee_data::tables::EeDataTerrainFields {
     super::db_media::terrain_fields(t)
-}
-
-/// A goal's head record (a goal object is headed by it).
-pub fn goal<'a>(g: P) -> &'a ee_sim::units::goal_obj::EeUnitsGoalBase {
-    // SAFETY: the caller's live goal
-    unsafe { &*(g as *const ee_sim::units::goal_obj::EeUnitsGoalBase) }
 }
 
 /// A unit class's upgrade table (`mImprovements`: its Rust record).
@@ -511,7 +534,6 @@ mod tests {
 
     #[test]
     fn the_records_are_the_object_plus_the_layouts_offsets() {
-        let _l = with_test_layout(EeWorldLayout { unit_class_fields: 0x18, ..Default::default() });
         let o: P = 0x1000;
         // SAFETY: only the addresses are computed, nothing is read
         unsafe {
@@ -519,10 +541,13 @@ mod tests {
             assert_eq!(un_rts(o) as P, 0x1000 + heads::RTS_UNIT_FIELDS);
             assert_eq!(un_fields(o) as P, 0x1000 + heads::UNIT_FIELDS);
             assert_eq!(cx_fields(o) as P, 0x1000 + heads::COMPLEX_UNIT_FIELDS);
-            assert_eq!(uc_fields(o) as P, 0x1018);
+            assert_eq!(uc_fields(o) as P, 0x1000 + std::mem::offset_of!(ee_sim::world::UnitClass, fields));
             assert_eq!(pl_rts(o) as P, 0x1000 + std::mem::offset_of!(player_fields::EePlayerHead, rts));
             assert_eq!(pl_fields(o) as P, 0x1000 + std::mem::offset_of!(player_fields::EePlayerHead, fields));
-            assert_eq!(cp_fields(o) as P, 0x1000 + ee_sim::world::heads::CP_FIELDS);
+            let mut cp_player = ee_sim::world::player::Player::new_computer();
+            let cp_addr = &mut cp_player as *mut ee_sim::world::player::Player as P;
+            let expected_cp = &mut cp_player.computer_mut().unwrap().fields as *mut _ as P;
+            assert_eq!(cp_fields(cp_addr) as P, expected_cp);
             assert_eq!(ghost_fields(o) as P, 0x1000);
         }
     }
@@ -546,7 +571,6 @@ pub mod dop {
     use super::P;
     use ee_base::math::types::GeTransformation;
     use ee_sim::units::obj_fields::{EeUnitsComplexDopFields, EeUnitsDopFields};
-    use std::ffi::c_long;
 
     fn fields(d: P) -> &'static EeUnitsDopFields {
         // SAFETY: the callers' live doppelganger
@@ -580,17 +604,17 @@ pub mod dop {
     }
 
     /// `GetAnimation()`
-    pub fn animation(d: P) -> c_long {
-        complex(d).map_or(0, |c| c.mAnimation as c_long)
+    pub fn animation(d: P) -> i32 {
+        complex(d).map_or(0, |c| c.mAnimation as i32)
     }
 
     /// `GetFrame()`
-    pub fn frame(d: P) -> c_long {
-        complex(d).map_or(0, |c| c.mFrame as c_long)
+    pub fn frame(d: P) -> i32 {
+        complex(d).map_or(0, |c| c.mFrame as i32)
     }
 
     /// `GetHitPoints()` (-1: a simple one)
-    pub fn hit_points(d: P) -> c_long {
+    pub fn hit_points(d: P) -> i32 {
         complex(d).map_or(-1, |c| c.mPackedHitPoints & 0x7fff_ffff)
     }
 
@@ -613,19 +637,18 @@ pub mod dop {
 
     /// `GetIsValid()`: the unit's `mIsValid`
     pub fn is_valid(d: P) -> bool {
-        // SAFETY: a live doppelganger's unit
-        unsafe { (*super::un_rts(unit(d))).mIsValid }
+        super::with_unit(unit(d), |u| u.rts.mIsValid)
     }
 
     /// `GetPlayer()`: the unit's owner
     pub fn player(d: P) -> P {
-        // SAFETY: as above
-        unsafe { (*super::un_rts(unit(d))).mPlayer as P }
+        super::with_unit(unit(d), |u| u.rts.mPlayer as P)
     }
 
     /// The owner's upgrade of the unit's class (`GetPlayer()->GetUpgrade(type)`)
     pub fn upgrade(d: P) -> P {
-        super::player_upgrade(player(d), super::uc(super::un(unit(d)).mUnitClass as P).mUnitType)
+        let cls = super::with_unit(unit(d), |u| u.unit.mUnitClass as P);
+        super::player_upgrade(player(d), super::uc(cls).mUnitType)
     }
 
     /// `GetModel()`: a complex one's, else the owner's model of the unit's class
@@ -635,6 +658,6 @@ pub mod dop {
 
     /// `GetScale()`: a complex one's, else the unit class's
     pub fn scale(d: P) -> f32 {
-        complex(d).map_or_else(|| super::uc(super::un(unit(d)).mUnitClass as P).mScale, |c| c.mScale)
+        complex(d).map_or_else(|| super::uc(super::with_unit(unit(d), |u| u.unit.mUnitClass as P)).mScale, |c| c.mScale)
     }
 }

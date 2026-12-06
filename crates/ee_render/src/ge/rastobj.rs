@@ -15,7 +15,7 @@
 //! pins the layout). The viewport inside it is `GeViewport`, `GEViewport`'s mirror, so `GetViewport` still returns a
 //! reference.
 
-use std::ffi::{c_ulong, c_void};
+use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
@@ -39,7 +39,7 @@ const WHITE: EeGeRastColor = EeGeRastColor { red: 1.0, green: 1.0, blue: 1.0 };
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeGeRastFog {
     pub color: EeGeRastColor,
-    pub kind: c_ulong,
+    pub kind: u32,
     pub density: f32,
     pub start: f32,
     pub end: f32,
@@ -48,7 +48,6 @@ pub struct EeGeRastFog {
 }
 
 /// `GERScreenState`: one screen's render state, in the C++'s member order.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeGeRastScreen {
     pub viewport: GeViewport,
@@ -69,25 +68,25 @@ pub struct EeGeRastScreen {
     pub scene_polys_per_frame: f32,
     pub scene_polys_per_second: f32,
     pub total_texture_changes_per_frame: f32,
-    pub alpha_testing: c_ulong,
-    pub alpha_testing_compare_state: c_ulong,
-    pub anti_aliasing: c_ulong,
-    pub blend_source: c_ulong,
-    pub blend_destination: c_ulong,
-    pub color_keying: c_ulong,
-    pub dithering: c_ulong,
-    pub draw_style: c_ulong,
-    pub fog_state: c_ulong,
-    pub lighting: c_ulong,
-    pub projection_mode: c_ulong,
-    pub shading: c_ulong,
-    pub shading_color_source: c_ulong,
-    pub specular: c_ulong,
-    pub z_buffer: c_ulong,
-    pub z_compare: c_ulong,
-    pub drawn_poly_count: c_ulong,
+    pub alpha_testing: u32,
+    pub alpha_testing_compare_state: u32,
+    pub anti_aliasing: u32,
+    pub blend_source: u32,
+    pub blend_destination: u32,
+    pub color_keying: u32,
+    pub dithering: u32,
+    pub draw_style: u32,
+    pub fog_state: u32,
+    pub lighting: u32,
+    pub projection_mode: u32,
+    pub shading: u32,
+    pub shading_color_source: u32,
+    pub specular: u32,
+    pub z_buffer: u32,
+    pub z_compare: u32,
+    pub drawn_poly_count: u32,
     /// The plug-in's frame counters (frames, scene polygons, the last time, texture changes).
-    pub counters: [c_ulong; 4],
+    pub counters: [u32; 4],
     /// The plug-in's "a texture is set".
     pub has_texture: bool,
     pub is_screen_activated: bool,
@@ -207,8 +206,7 @@ pub enum EeGeRastOp {
 }
 
 /// The host: `owner` is the C++ rasterizer of the object calling.
-pub type EeGeRastHostFn =
-    unsafe extern "C" fn(owner: *mut c_void, op: EeGeRastOp, obj: *mut c_void, a: isize, b: isize) -> isize;
+pub type EeGeRastHostFn = unsafe fn(owner: *mut c_void, op: EeGeRastOp, obj: *mut c_void, a: isize, b: isize) -> isize;
 
 /// A field of the rasterizer (`ee_ge_rast_get`/`ee_ge_rast_set`). Floats cross as their bits.
 #[repr(u32)]
@@ -276,7 +274,7 @@ const RAST_CLIP_RIGHT: isize = 5;
 /// `kTextAlignLeft`.
 const TEXT_ALIGN_LEFT: isize = 0;
 /// `kCullCCW`.
-const CULL_CCW: c_ulong = 2;
+const CULL_CCW: u32 = 2;
 /// `kErrorOK`.
 const ERROR_OK: isize = 0;
 
@@ -294,12 +292,12 @@ pub struct EeGeRasterizer {
     drawing_access: usize,
     ambient_intensity: f32,
     water_ripple: [f32; 3],
-    culling: c_ulong,
+    culling: u32,
     is_poly_area_profiling: bool,
     is_activated: bool,
     /// `mName`, a C++ `UString`.
     name: usize,
-    screen_id: c_ulong,
+    screen_id: u32,
 }
 
 /// `GERasterizer::sRasterizers`: the plug-ins' rasterizers, in load order.
@@ -387,7 +385,7 @@ unsafe fn direct_op(owner: usize, op: EeGeRastOp, obj: usize, a: isize, b: isize
             }
             EeGeRastOp::Verify => {
                 if a == 0 {
-                    ee_base::error::ee_error_verify(c"GERasterizer".as_ptr(), b as c_ulong, c"a != 0".as_ptr());
+                    ee_base::error::ee_error_verify(c"GERasterizer".as_ptr(), b as u32, c"a != 0".as_ptr());
                 }
                 0
             }
@@ -398,7 +396,7 @@ unsafe fn direct_op(owner: usize, op: EeGeRastOp, obj: usize, a: isize, b: isize
                     (&name as *const cppobj::CppUString).cast(),
                     9,
                     0,
-                    crate::gestate::GEFontQuality::kFontQualityAntialiased as c_ulong,
+                    crate::gestate::GEFontQuality::kFontQualityAntialiased as u32,
                 );
                 name.free();
                 f as isize
@@ -432,11 +430,11 @@ unsafe fn direct_op(owner: usize, op: EeGeRastOp, obj: usize, a: isize, b: isize
                 }
             }
             EeGeRastOp::FontBitmapNew => {
-                cppobj::made::font_bitmap_make(owner as *mut c_void, a as *mut c_void, b as c_ulong);
+                cppobj::made::font_bitmap_make(owner as *mut c_void, a as *mut c_void, b as u32);
                 0
             }
             EeGeRastOp::TextSetAlignment => {
-                ee_ge_text_set_alignment(text(), a as c_ulong);
+                ee_ge_text_set_alignment(text(), a as u32);
                 0
             }
             EeGeRastOp::TextSetFgColor | EeGeRastOp::TextSetBgColor => {
@@ -466,7 +464,7 @@ unsafe fn direct_op(owner: usize, op: EeGeRastOp, obj: usize, a: isize, b: isize
                 (*(ptr(EeGeModPtr::BoundingRadii) as *const f32).add(a as usize)).to_bits() as isize
             }
             EeGeRastOp::ModelGraphicsRadius => {
-                let frame = ee_ge_mod_get(model(), EeGeModVal::CurrentFrame) as c_ulong as usize;
+                let frame = ee_ge_mod_get(model(), EeGeModVal::CurrentFrame) as u32 as usize;
                 (*(ptr(EeGeModPtr::BoundingRadii) as *const f32).add(frame)).to_bits() as isize
             }
             EeGeRastOp::ModelGraphicsBox => {
@@ -474,7 +472,7 @@ unsafe fn direct_op(owner: usize, op: EeGeRastOp, obj: usize, a: isize, b: isize
                 0
             }
             EeGeRastOp::ModelSetClip => {
-                ee_ge_mod_set_clip(model(), a as c_ulong, b != 0);
+                ee_ge_mod_set_clip(model(), a as u32, b != 0);
                 0
             }
             EeGeRastOp::ModelInternalTransform => {
@@ -657,7 +655,7 @@ impl EeGeRasterizer {
     ///
     /// # Safety
     /// `p` is live.
-    unsafe fn screen(p: *mut Self, screen: c_ulong) -> *mut EeGeRastScreen {
+    unsafe fn screen(p: *mut Self, screen: u32) -> *mut EeGeRastScreen {
         // SAFETY: the caller's contract
         unsafe { rs(p).screens.get(screen as usize).copied().unwrap_or(std::ptr::null_mut()) }
     }
@@ -873,7 +871,7 @@ pub unsafe fn ee_ge_rast_add_screen(p: *mut EeGeRasterizer, screen: *mut c_void)
 ///
 /// # Safety
 /// `p` is live; `font` is a C++ font.
-pub unsafe fn ee_ge_rast_create_font_bitmap(p: *mut EeGeRasterizer, font: *mut c_void, screen: c_ulong) {
+pub unsafe fn ee_ge_rast_create_font_bitmap(p: *mut EeGeRasterizer, font: *mut c_void, screen: u32) {
     // SAFETY: the caller's contract
     unsafe { EeGeRasterizer::op(p, EeGeRastOp::FontBitmapNew, 0, font as isize, screen as isize) };
 }
@@ -882,7 +880,7 @@ pub unsafe fn ee_ge_rast_create_font_bitmap(p: *mut EeGeRasterizer, font: *mut c
 ///
 /// # Safety
 /// `p` is live.
-pub unsafe fn ee_ge_rast_screen(p: *mut EeGeRasterizer, screen: c_ulong) -> *mut EeGeRastScreen {
+pub unsafe fn ee_ge_rast_screen(p: *mut EeGeRasterizer, screen: u32) -> *mut EeGeRastScreen {
     // SAFETY: the caller's contract
     unsafe { EeGeRasterizer::screen(p, screen) }
 }
@@ -916,9 +914,9 @@ pub unsafe fn ee_ge_rast_set(p: *mut EeGeRasterizer, field: EeGeRastVal, value: 
     // SAFETY: the caller's contract
     let r = unsafe { rs(p) };
     match field {
-        EeGeRastVal::Culling => r.culling = value as c_ulong,
+        EeGeRastVal::Culling => r.culling = value as u32,
         EeGeRastVal::IsPolyAreaProfiling => r.is_poly_area_profiling = value != 0,
-        EeGeRastVal::ScreenId => r.screen_id = value as c_ulong,
+        EeGeRastVal::ScreenId => r.screen_id = value as u32,
         _ => {}
     }
 }
@@ -998,10 +996,10 @@ pub unsafe fn ee_ge_rast_ripple_values(p: *mut EeGeRasterizer, r0: f32, r1: f32,
 ///
 /// # Safety
 /// `p` is live; `screen` is one of its screens.
-pub unsafe fn ee_ge_rast_screen_set(p: *mut EeGeRasterizer, screen: c_ulong, state: EeGeRastState, value: isize) {
+pub unsafe fn ee_ge_rast_screen_set(p: *mut EeGeRasterizer, screen: u32, state: EeGeRastState, value: isize) {
     // SAFETY: the caller's contract
     let s = unsafe { &mut *EeGeRasterizer::screen(p, screen) };
-    let v = value as c_ulong;
+    let v = value as u32;
     let f = f32::from_bits(value as u32);
     match state {
         EeGeRastState::AlphaTesting => s.alpha_testing = v,
@@ -1029,7 +1027,7 @@ pub unsafe fn ee_ge_rast_screen_set(p: *mut EeGeRasterizer, screen: c_ulong, sta
 ///
 /// # Safety
 /// `p` is live; `screen` is one of its screens.
-pub unsafe fn ee_ge_rast_set_blending(p: *mut EeGeRasterizer, screen: c_ulong, source: c_ulong, destination: c_ulong) {
+pub unsafe fn ee_ge_rast_set_blending(p: *mut EeGeRasterizer, screen: u32, source: u32, destination: u32) {
     // SAFETY: the caller's contract
     let s = unsafe { &mut *EeGeRasterizer::screen(p, screen) };
     s.blend_source = source;
@@ -1040,7 +1038,7 @@ pub unsafe fn ee_ge_rast_set_blending(p: *mut EeGeRasterizer, screen: c_ulong, s
 ///
 /// # Safety
 /// `p` is live; `screen` is one of its screens; `color` is valid.
-pub unsafe fn ee_ge_rast_set_fog_color(p: *mut EeGeRasterizer, screen: c_ulong, color: *const EeGeRastColor) {
+pub unsafe fn ee_ge_rast_set_fog_color(p: *mut EeGeRasterizer, screen: u32, color: *const EeGeRastColor) {
     // SAFETY: the caller's contract
     unsafe { (*EeGeRasterizer::screen(p, screen)).fog.color = *color };
 }
@@ -1049,7 +1047,7 @@ pub unsafe fn ee_ge_rast_set_fog_color(p: *mut EeGeRasterizer, screen: c_ulong, 
 ///
 /// # Safety
 /// `p` is live; `screen` is one of its screens.
-pub unsafe fn ee_ge_rast_set_fog_range(p: *mut EeGeRasterizer, screen: c_ulong, start: f32, end: f32) {
+pub unsafe fn ee_ge_rast_set_fog_range(p: *mut EeGeRasterizer, screen: u32, start: f32, end: f32) {
     // SAFETY: the caller's contract
     let fog = unsafe { &mut (*EeGeRasterizer::screen(p, screen)).fog };
     fog.start = start;
@@ -1061,7 +1059,7 @@ pub unsafe fn ee_ge_rast_set_fog_range(p: *mut EeGeRasterizer, screen: c_ulong, 
 ///
 /// # Safety
 /// `p` is live; `screen` is one of its screens; `viewport` is valid.
-pub unsafe fn ee_ge_rast_set_viewport(p: *mut EeGeRasterizer, screen: c_ulong, viewport: *const GeViewport) {
+pub unsafe fn ee_ge_rast_set_viewport(p: *mut EeGeRasterizer, screen: u32, viewport: *const GeViewport) {
     // SAFETY: the caller's contract
     unsafe { (*EeGeRasterizer::screen(p, screen)).viewport = *viewport };
 }

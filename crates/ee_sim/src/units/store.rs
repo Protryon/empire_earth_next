@@ -120,7 +120,6 @@ pub const EE_UNIT_COMPLEX_OTHER: u8 = 2;
 
 /// One unit's plain state. Fields an object of its kind does not have (an `RTSUnit`'s hit points, an `EEUnit`'s
 /// built flag and goal) are 0 / -1.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct EeUnitRecord {
     /// `RTSUnit::mUnitID`, the key
@@ -301,7 +300,7 @@ unsafe fn pointer_at(base: usize, offset: u64) -> usize {
 }
 
 /// The class-derived values of a unit whose class is `class` (0: none), as the holders reported them.
-fn refresh_class(r: &mut EeUnitRecord, class: usize, layout: &EeWorldLayout) {
+fn refresh_class(r: &mut EeUnitRecord, class: usize, _layout: &EeWorldLayout) {
     use crate::units::unit_class_fields::EeUnitsUnitClassFields;
     if class == 0 {
         r.category = -1;
@@ -317,7 +316,7 @@ fn refresh_class(r: &mut EeUnitRecord, class: usize, layout: &EeWorldLayout) {
         r.class_flags = 0;
         return;
     }
-    let p = (class + layout.unit_class_fields as usize) as *const EeUnitsUnitClassFields;
+    let p = (class + std::mem::offset_of!(crate::world::UnitClass, fields)) as *const EeUnitsUnitClassFields;
     r.category = member!(p, mCategory) as i64;
     let unit_type = member!(p, mUnitType);
     r.unit_type = unit_type as i64;
@@ -379,9 +378,8 @@ fn refresh_pointers(r: &mut EeUnitRecord, layout: &EeWorldLayout) {
                 r.goal_kind = -1;
                 r.goal_id = 0;
             } else {
-                let base = goal as *const crate::units::goal_obj::EeUnitsGoalBase;
-                r.goal_kind = i32::from(std::ptr::read_volatile(std::ptr::addr_of!((*base).kind)));
-                r.goal_id = std::ptr::read_volatile(std::ptr::addr_of!((*base).id)) as u32;
+                r.goal_kind = i32::from(crate::units::goal_obj::goal_kind_at(goal));
+                r.goal_id = crate::units::goal_obj::goal_id_at(goal) as u32;
             }
             let command = pointer_at(object, layout.complex_command);
             r.command = if command == 0 {
@@ -553,7 +551,6 @@ impl UnitView for BTreeMap<u32, EeUnitRecord> {
 }
 
 /// The result of a consistency check (`Store::check`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct EeUnitStoreCheck {
     /// the objects compared
@@ -620,6 +617,12 @@ impl Store {
             }
         }
         self.by_object.insert(record.object, record.id);
+        let saved = crate::ids::SavedUnitId::new(record.id);
+        crate::world::unit::with_units(|units| {
+            if let Some(uid) = units.id_of_handle(record.object) {
+                units.register_saved_id(saved, uid);
+            }
+        });
     }
 
     /// A unit leaving its player's list; only the record of that object (else the object's unlisted record: its
@@ -628,6 +631,14 @@ impl Store {
         if self.records.get(&id).is_some_and(|r| r.object == object) {
             if let Some(old) = self.records.remove(&id) {
                 self.unindex(&old);
+            }
+            if id != EE_UNIT_ID_UNLISTED {
+                let saved = crate::ids::SavedUnitId::new(id);
+                crate::world::unit::with_units(|units| {
+                    if let Some(uid) = units.id_of_handle(object) {
+                        units.unregister_saved_id(saved, uid);
+                    }
+                });
             }
             true
         } else {
@@ -657,12 +668,31 @@ impl Store {
             self.records.remove(&r.id);
             self.unindex(r);
         }
+        if !gone.is_empty() {
+            crate::world::unit::with_units(|units| {
+                for r in &gone {
+                    if let Some(uid) = units.id_of_handle(r.object) {
+                        units.unregister_saved_id(crate::ids::SavedUnitId::new(r.id), uid);
+                    }
+                }
+            });
+        }
         self.unlisted.retain(|_, r| r.player != player);
         before - self.records.len()
     }
 
     /// Everything (the world's teardown).
     pub fn clear(&mut self) {
+        if !self.records.is_empty() {
+            let gone: Vec<(u32, u64)> = self.records.values().map(|r| (r.id, r.object)).collect();
+            crate::world::unit::with_units(|units| {
+                for (id, object) in gone {
+                    if let Some(uid) = units.id_of_handle(object) {
+                        units.unregister_saved_id(crate::ids::SavedUnitId::new(id), uid);
+                    }
+                }
+            });
+        }
         self.records.clear();
         self.by_object.clear();
         self.unlisted.clear();
@@ -1272,7 +1302,8 @@ mod tests {
     #[test]
     fn the_pointer_members_are_read_where_the_layout_says() {
         use crate::units::unit_class_fields::EeUnitsUnitClassFields;
-        let mut class = EeUnitsUnitClassFields {
+        let mut class = crate::world::UnitClass::new();
+        class.fields = EeUnitsUnitClassFields {
             mCategory: 6,
             mUnitType: 0x2e7,
             mDomains: 2,
@@ -1286,16 +1317,17 @@ mod tests {
             mIsMelee: true,
             ..Default::default()
         };
-        let goal = crate::units::goal_obj::EeUnitsGoalBase { kind: 11, id: 0x1234, ..Default::default() };
+        let goal = crate::units::goal_obj::goal_new(11, false);
+        crate::units::goal_obj::goal_set_id(goal, 0x1234);
         let action: u32 = 5000;
         let mut object = [0usize; 8];
         let base = object.as_ptr() as usize;
-        object[0] = std::ptr::addr_of_mut!(class) as usize;
+        object[0] = class.as_handle() as usize;
         object[1] = base; // the complex unit is the unit itself
         object[2] = 0x40; // a group
         object[3] = 0; // no container
         object[4] = std::ptr::addr_of!(action) as usize;
-        object[5] = std::ptr::addr_of!(goal) as usize;
+        object[5] = goal as usize;
         object[6] = 0x80; // a herd
         object[7] = 0x5000; // the stats object
         let w = std::mem::size_of::<usize>() as u64;
@@ -1307,7 +1339,6 @@ mod tests {
             complex_command: 4 * w,
             complex_goal_state: 5 * w,
             complex_herd: 6 * w,
-            unit_class_fields: 0,
             action_type: 0,
             unit_stats: 7 * w,
             ..Default::default()
@@ -1331,5 +1362,6 @@ mod tests {
         refresh_pointers(&mut r, &slots);
         assert_eq!((r.category, r.unit_type, r.domains, r.class_flags, r.heal_threshold), (-1, -1, 0, 0, 0));
         assert_eq!((r.complex, r.goal_kind, r.goal_id, r.command), (EE_UNIT_COMPLEX_OTHER, -1, 0, 0));
+        crate::units::goal_obj::dealloc(goal);
     }
 }

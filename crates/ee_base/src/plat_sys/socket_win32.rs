@@ -82,8 +82,7 @@ pub unsafe fn PlatSocketCleanup() -> i32 {
     status(WSACleanup())
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketLastError() -> u32 {
+pub unsafe fn PlatSocketLastError() -> u32 {
     WSAGetLastError() as u32
 }
 

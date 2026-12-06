@@ -17,9 +17,9 @@ const RASTERIZER: usize = 0x5000;
 struct Texture {
     frame_width: f32,
     frame_height: f32,
-    width: c_ulong,
-    height: c_ulong,
-    drop: c_ulong,
+    width: u32,
+    height: u32,
+    drop: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -39,7 +39,7 @@ enum Kind {
 struct Obj {
     serial: i32,
     kind: Kind,
-    refs: c_ulong,
+    refs: u32,
     alive: bool,
 }
 
@@ -49,7 +49,7 @@ struct World {
     serial: i32,
     /// Handles by serial.
     serials: BTreeMap<i32, usize>,
-    screens: c_ulong,
+    screens: u32,
     out: Vec<String>,
 }
 
@@ -148,7 +148,7 @@ fn deref(h: usize) {
     }
 }
 
-unsafe extern "C" fn host(_owner: *mut c_void, op: EeGeBmpOp, obj: *mut c_void, a: isize, b: isize) -> isize {
+unsafe fn host(_owner: *mut c_void, op: EeGeBmpOp, obj: *mut c_void, a: isize, b: isize) -> isize {
     let o = obj as usize;
     let i = a as usize;
     // SAFETY: the pointers the object passes are as `EeGeBmpOp` describes
@@ -164,7 +164,7 @@ unsafe extern "C" fn host(_owner: *mut c_void, op: EeGeBmpOp, obj: *mut c_void, 
                     uvs: [[0.0; 2]; 4],
                 };
                 let h = new_object(Kind::Vertices(Box::new(v)));
-                emit(format!("{} new t{} n{}", name(h), a as c_ulong, b as c_ulong));
+                emit(format!("{} new t{} n{}", name(h), a as u32, b as u32));
                 h as isize
             }
             EeGeBmpOp::VertexDelete => {

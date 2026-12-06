@@ -3,8 +3,6 @@
 //! wait, the scenario editor's creation, the mini map's texture, the data paths, the exit, the preferences, the
 //! WON object's release and the camera's grab.
 
-use core::ffi::c_long;
-
 use crate::gamecpp::globals::get;
 
 /// `ee_physics_post(gPhysics, 0x509)`.
@@ -64,7 +62,7 @@ pub fn gv_not_korean() -> bool {
 
 /// The texture resolution preference set.
 pub fn rc_texture_resolution(value: i32) {
-    crate::gamecpp::preferences::ee_gamecpp_prefs_texture_resolution(value as c_long);
+    crate::gamecpp::preferences::ee_gamecpp_prefs_texture_resolution(value as i32);
 }
 
 /// `delete gWonNet`'s object `won` (its Rust object freed).
@@ -119,7 +117,7 @@ pub fn sc_cl_unpause() {
 /// `gWorld.SetNumPlayers(gWorld.mMaxPlayers)` (game core 24: was EEUserInterface.cpp's shim).
 pub fn ug_max_players() {
     let max = crate::gamecpp::records::world(world() as usize).mMaxPlayers;
-    crate::gamecpp::world::ee_gamecpp_world_set_count(world(), false, max as core::ffi::c_ulong);
+    crate::gamecpp::world::ee_gamecpp_world_set_count(world(), false, max as u32);
 }
 
 /// `gWorld.Clear()` (game core 24: was EEUserInterface.cpp's shim).

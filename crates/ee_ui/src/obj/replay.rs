@@ -114,7 +114,7 @@ std::thread_local! {
 ///
 /// # Safety
 /// Called inside [`Replay::run`] on its thread, with `f` four live floats.
-pub unsafe extern "C" fn host_current(
+pub unsafe fn host_current(
     _obj: *mut c_void,
     op: EeUiOp,
     a: isize,
@@ -129,7 +129,7 @@ pub unsafe extern "C" fn host_current(
     unsafe { host(r as *mut c_void, op, a, b, c, d, f) }
 }
 
-unsafe extern "C" fn host(obj: *mut c_void, op: EeUiOp, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
+unsafe fn host(obj: *mut c_void, op: EeUiOp, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
     // SAFETY: the replay passes itself as the object and outlives the Rust object's calls
     let r = unsafe { &*(obj as *const Replay) };
     if r.failed.borrow().is_some() {

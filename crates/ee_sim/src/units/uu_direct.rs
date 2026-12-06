@@ -202,8 +202,7 @@ pub fn clear_site(unit: u64) {
     game!({
         // SAFETY: the game host's caller holds the world; a live unit
         let t = unsafe { crate::world::WorldRead::begin() };
-        // SAFETY: as above
-        let u = unsafe { crate::world::UnitView::of(&t, unit) }.expect("a unit");
+        let u = crate::units::rec::unit_view(&t, unit).expect("a unit");
         let (x, y) = u.tile_xy();
         let class = u.class().map_or(0, |c| c.handle());
         let player = u.player().map_or(0, |p| p.handle());

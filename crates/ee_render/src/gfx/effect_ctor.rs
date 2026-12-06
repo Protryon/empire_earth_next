@@ -9,7 +9,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_sim::world::{UnitView, WorldRead};
@@ -64,7 +63,7 @@ fn position(t: &GeTransformation) -> Ge3DPoint {
 struct Reads {
     tile: (i64, i64),
     class_scale: f32,
-    tile_size: c_long,
+    tile_size: i32,
     unit_type: u64,
     shoots_high: bool,
     over_walls: bool,
@@ -75,20 +74,25 @@ struct Reads {
 struct ComplexReads {
     physical: effect_reads::Physical,
     animation: usize,
-    weapon_tag_point: c_ulong,
+    weapon_tag_point: u32,
     moving: bool,
     firing_high: bool,
 }
 
 fn read(unit: u64) -> Reads {
+    let unit_id = (unit != 0).then(|| ee_sim::world::unit::with_units(|u| u.id_of_handle(unit))).flatten();
     // SAFETY: an entry's unit is live; the world is held by the effects' callers
     unsafe {
         let t = WorldRead::begin();
-        let u = UnitView::of(&t, unit).expect("an entry's unit");
+        let u = match unit_id {
+            Some(id) => UnitView::of_id(&t, id),
+            None => UnitView::of(&t, unit),
+        }
+        .expect("an entry's unit");
         let class = u.class().expect("a unit's class").fields();
         let over_walls: bool = u.stats().is_some_and(|s| world_field!(s.fields(), mCanFireOverWalls));
         let complex = u.complex_unit().map(|c| {
-            let weapon: c_ulong = world_field!(c.complex(), mWeaponTagPoint);
+            let weapon: u32 = world_field!(c.complex(), mWeaponTagPoint);
             let velocity: f32 = world_field!(c.complex(), mVelocity);
             ComplexReads {
                 physical: effect_reads::physical(&c),
@@ -103,7 +107,7 @@ fn read(unit: u64) -> Reads {
             class_scale: world_field!(class, mScale),
             tile_size: world_field!(class, mTileSize),
             unit_type: {
-                let v: c_ulong = world_field!(class, mUnitType);
+                let v: u32 = world_field!(class, mUnitType);
                 v as u64
             },
             shoots_high: world_field!(class, mShootsHigh),
@@ -122,7 +126,7 @@ fn graphic(unit: u64) -> Gobj {
 fn pick_point(unit: u64) -> Ge3DPoint {
     let g = graphic(unit);
     let time = (world().tick)().game_time;
-    g.pick(time as c_long).unwrap_or_else(|| g.default_point())
+    g.pick(time as i32).unwrap_or_else(|| g.default_point())
 }
 
 /// The shooter's weapon point (`EECombatEffectWeaponPoint` at `site`: with the tag points at its animation when
@@ -198,7 +202,7 @@ fn on_unit(e: EffectPtr, unit: u64, g: u64, kind: i32, keeps: bool, tag: i32, go
             Some(c) => position(&c.physical.location),
             None => {
                 let half = u.tile_size as f32 * 0.5;
-                let (x, y) = (half + u.tile.0 as c_long as f32, half + u.tile.1 as c_long as f32);
+                let (x, y) = (half + u.tile.0 as i32 as f32, half + u.tile.1 as i32 as f32);
                 let mesh = (world().mesh)();
                 // SAFETY: the map's live terrain mesh
                 let z = unsafe {
@@ -275,7 +279,10 @@ fn between_units(e: EffectPtr, from: u64, to: u64, g: u64, kind: i32) {
     if kind == TRACER_BEAM {
         attach(e, from, g, kind, false);
         // SAFETY: a live effect
-        unsafe { (*e).target = to };
+        unsafe {
+            (*e).target = to;
+            (*e).target_id = (to != 0).then(|| ee_sim::world::unit::with_units(|u| u.id_of_handle(to))).flatten();
+        }
         if to != 0 {
             (world().unit_reference)(to);
             rec(e).tracer.target_point = pick_point(to);

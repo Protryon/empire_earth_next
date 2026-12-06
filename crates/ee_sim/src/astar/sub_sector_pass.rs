@@ -4,8 +4,6 @@
 //! gate of the tiles before it. No gate (or a dead one) passes; a side part never does; an open gate does, and a
 //! closed one only for its owner or a player at peace with it, while it is unlocked.
 
-use std::ffi::c_long;
-
 use crate::astar::ffi::EeSparseArray;
 use crate::world::view::{UnitView, WorldRead, WorldView};
 
@@ -50,12 +48,13 @@ pub fn passable(tiles: impl Iterator<Item = TileGate>) -> bool {
 }
 
 /// The gate's reads (the player's slot `player` in the world).
-fn gate_of(token: &WorldRead, world: &WorldView<'_>, gate: &UnitView<'_>, player: c_long) -> Gate {
+fn gate_of(token: &WorldRead, world: &WorldView<'_>, gate: &UnitView<'_>, player: i32) -> Gate {
     let next = gate.next_part_handle();
     let previous = gate.previous_part_handle();
     let middle = next != 0
-        // SAFETY: a live gate's next part is live
-        && unsafe { UnitView::of(token, next) }.is_some_and(|n| n.next_part_handle() == 0)
+        && crate::world::unit::with_units(|units| units.id_of_handle(next))
+            .and_then(|id| UnitView::of_id(token, id))
+            .is_some_and(|n| n.next_part_handle() == 0)
         && previous != 0;
     let closed = gate.command_type() == ACTION_CLOSED;
     let mut friendly = false;
@@ -80,7 +79,7 @@ fn gate_of(token: &WorldRead, world: &WorldView<'_>, gate: &UnitView<'_>, player
 ///
 /// # Safety
 /// `tiles` is a live set; the caller holds the world (the AI's path searches).
-pub unsafe fn ee_astar_sub_sector_is_passable(tiles: *const EeSparseArray, player: c_long) -> bool {
+pub unsafe fn ee_astar_sub_sector_is_passable(tiles: *const EeSparseArray, player: i32) -> bool {
     // SAFETY: the caller's contract
     let set = unsafe { &(*tiles).set };
     // SAFETY: as above

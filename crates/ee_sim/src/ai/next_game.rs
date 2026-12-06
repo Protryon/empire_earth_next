@@ -14,7 +14,7 @@
 #![allow(clippy::too_many_arguments)]
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::{c_char, c_long, c_ulong, c_void, CStr, CString};
+use std::ffi::{c_char, c_void, CStr, CString};
 use std::sync::Mutex;
 
 use crate::ai::lua_host::{self, Config, Host, JobValueRef};
@@ -231,10 +231,10 @@ fn cstr(b: &[u8]) -> CString {
     CString::new(&b[..end]).unwrap_or_default()
 }
 
-fn now() -> c_ulong {
+fn now() -> u32 {
     // gPhysics->mGameTime
     let t = unsafe { crate::world::WorldRead::begin() };
-    crate::world::WorldView::global(&t).map_or(0, |w| w.game_time()) as c_ulong
+    crate::world::WorldView::global(&t).map_or(0, |w| w.game_time()) as u32
 }
 
 fn trace_on() -> bool {
@@ -283,13 +283,13 @@ fn scope_end(saved: *const c_char) {
     super::trace_line::scope_end(saved);
 }
 
-fn player_id(me: *mut c_void) -> c_ulong {
+fn player_id(me: *mut c_void) -> u32 {
     let t = unsafe { WorldRead::begin() };
     // SAFETY: the host's live computer player (its EEPlayer base at 0)
     unsafe { PlayerView::of(&t, me as u64) }.map_or(0, |p| crate::world_field!(p.rts(), mPlayerID))
 }
 
-fn class_name(t: c_long) -> Vec<u8> {
+fn class_name(t: i32) -> Vec<u8> {
     host_bytes(EE_AI_NEXT_HOST_CLASS_NAME, std::ptr::null_mut(), t as i64).1
 }
 
@@ -297,27 +297,27 @@ fn experiment(me: *mut c_void, name: &CStr) -> bool {
     crate::ai::personality::experiment(player_id(me) as u64, name.to_str().unwrap_or(""))
 }
 
-fn in_danger(me: *mut c_void, x: c_long, y: c_long) -> bool {
+fn in_danger(me: *mut c_void, x: i32, y: i32) -> bool {
     reflex::in_danger(me, x, y)
 }
 
 /// The placement's town centre tile (None: no placement; x -10000: no town centre)
-fn town(me: *mut c_void) -> Option<(c_long, c_long)> {
+fn town(me: *mut c_void) -> Option<(i32, i32)> {
     let mut xy = [0i64; 2];
-    (host_out(EE_AI_NEXT_HOST_TOWN, me, 0, 0, 0, &mut xy) != 0).then_some((xy[0] as c_long, xy[1] as c_long))
+    (host_out(EE_AI_NEXT_HOST_TOWN, me, 0, 0, 0, &mut xy) != 0).then_some((xy[0] as i32, xy[1] as i32))
 }
 
 /// The town centre tile when there is one
-fn town_tile(me: *mut c_void) -> Option<(c_long, c_long)> {
+fn town_tile(me: *mut c_void) -> Option<(i32, i32)> {
     town(me).filter(|t| t.0 != NO_TILE)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // The game's reads
 
-const NO_TILE: c_long = -10000;
-const RESOURCE_FOOD: c_long = 2;
-const RESOURCE_WOOD: c_long = 3;
+const NO_TILE: i32 = -10000;
+const RESOURCE_FOOD: i32 = 2;
+const RESOURCE_WOOD: i32 = 3;
 const CAT_LAND: u64 = 5;
 const CAT_LAND_CITIZEN: u64 = 6;
 const CAT_NAVAL_CITIZEN: u64 = 0x16;
@@ -345,18 +345,18 @@ const GOAL_GATHER: u8 = 6;
 /// `kNextSiteDangerRange`, `kNextTowerRange`, `kNextHuntMax`, `kNextHomeRange`, `kNextDropReach`,
 /// `kNextDropSlack`, `kNextWoodSlack`, `kNextPatchPlaces`, `kNextHuntRange`, `kNextRouteStep`, `kNextRouteMargin`,
 /// `kNextBuildHome`
-const SITE_DANGER_RANGE: c_long = 12;
-const TOWER_RANGE: c_long = 8;
-const HUNT_MAX: c_long = 30;
-const HOME_RANGE: c_long = 20;
-const DROP_REACH: c_long = 3;
-const DROP_SLACK: c_long = 1;
-const WOOD_SLACK: c_long = 2;
-const PATCH_PLACES: c_long = 6;
-const HUNT_RANGE: c_long = 24;
-const ROUTE_STEP: c_long = 2;
-const ROUTE_MARGIN: c_long = 1;
-const BUILD_HOME: c_long = 20;
+const SITE_DANGER_RANGE: i32 = 12;
+const TOWER_RANGE: i32 = 8;
+const HUNT_MAX: i32 = 30;
+const HOME_RANGE: i32 = 20;
+const DROP_REACH: i32 = 3;
+const DROP_SLACK: i32 = 1;
+const WOOD_SLACK: i32 = 2;
+const PATCH_PLACES: i32 = 6;
+const HUNT_RANGE: i32 = 24;
+const ROUTE_STEP: i32 = 2;
+const ROUTE_MARGIN: i32 = 1;
+const BUILD_HOME: i32 = 20;
 
 fn body(c: &ClassView<'_>, which: usize) -> u8 {
     let k = c.category();
@@ -380,7 +380,7 @@ fn is_land_building(c: &ClassView<'_>) -> bool {
 /// `EEUnitClass::IsDropSite`
 fn is_drop_site(c: &ClassView<'_>) -> bool {
     let t = c.unit_type();
-    let r: c_long = crate::world_field!(c.fields(), mResourceType);
+    let r: i32 = crate::world_field!(c.fields(), mResourceType);
     t == TYPE_MECH_ZEUS
         || (is_land_building(c) && t != TYPE_FARM && t != TYPE_DOCK && t != TYPE_NAVY_YARD && r > 0 && r < 7)
 }
@@ -393,11 +393,11 @@ fn domains(c: &ClassView<'_>) -> u8 {
     crate::world_field!(c.fields(), mDomains)
 }
 
-fn tile_size(c: &ClassView<'_>) -> c_long {
+fn tile_size(c: &ClassView<'_>) -> i32 {
     crate::world_field!(c.fields(), mTileSize)
 }
 
-fn class_resource(c: &ClassView<'_>) -> c_long {
+fn class_resource(c: &ClassView<'_>) -> i32 {
     crate::world_field!(c.fields(), mResourceType)
 }
 
@@ -409,18 +409,18 @@ fn armed(u: &UnitView<'_>) -> bool {
     attack(u).is_some_and(|a| a != 0.0)
 }
 
-fn hp(u: &UnitView<'_>) -> c_long {
-    u.hit_points() as c_long
+fn hp(u: &UnitView<'_>) -> i32 {
+    u.hit_points() as i32
 }
 
-fn xy(u: &UnitView<'_>) -> (c_long, c_long) {
+fn xy(u: &UnitView<'_>) -> (i32, i32) {
     let (x, y) = u.tile_xy();
-    (x as c_long, y as c_long)
+    (x as i32, y as i32)
 }
 
 /// hit points x attack (`EECPNextStrength`, as EECPArmyThreat weighs an army)
-fn strength(u: &UnitView<'_>) -> c_long {
-    hp(u).wrapping_mul(um::lrintf(attack(u).unwrap_or(0.0)) as c_long)
+fn strength(u: &UnitView<'_>) -> i32 {
+    hp(u).wrapping_mul(um::lrintf(attack(u).unwrap_or(0.0)) as i32)
 }
 
 /// `EECPNextIsSoldier` / `EECPNextArmySoldier`: a living land soldier
@@ -438,14 +438,14 @@ fn resource_left(u: &UnitView<'_>) -> bool {
 }
 
 /// `EECPNextShootRange`: the range in tiles of a building that shoots (0: it does not)
-fn shoot_range(u: Option<&UnitView<'_>>) -> c_long {
+fn shoot_range(u: Option<&UnitView<'_>>) -> i32 {
     let Some(u) = u else { return 0 };
     let Some(st) = u.stats() else { return 0 };
     let a: f32 = crate::world_field!(st.fields(), mAttack);
     if hp(u) <= 0 || a == 0.0 {
         return 0;
     }
-    let r = um::lrintf(st.range()) as c_long;
+    let r = um::lrintf(st.range()) as i32;
     if r > 0 {
         r
     } else {
@@ -468,14 +468,14 @@ impl<'t> G<'t> {
         Some(G { t, world, me, me_ptr })
     }
     fn unit(&self, handle: u64) -> Option<UnitView<'t>> {
-        // SAFETY: a live unit the C++ gave (the lookup, a pointer member) or 0
-        unsafe { UnitView::of(self.t, handle) }
+        let id = crate::world::unit::with_units(|units| units.id_of_handle(handle))?;
+        UnitView::of_id(self.t, id)
     }
-    fn by_id(&self, id: c_long) -> Option<UnitView<'t>> {
+    fn by_id(&self, id: i32) -> Option<UnitView<'t>> {
         self.unit(host(EE_AI_NEXT_HOST_UNIT, std::ptr::null_mut(), id as i64, 0, 0) as u64)
     }
-    fn id(&self) -> c_ulong {
-        self.me.id() as c_ulong
+    fn id(&self) -> u32 {
+        self.me.id() as u32
     }
     fn is_me(&self, p: &PlayerView<'_>) -> bool {
         p.handle() == self.me.handle()
@@ -516,8 +516,8 @@ impl<'t> G<'t> {
     fn tree(&self) -> Option<TechTreeView<'t>> {
         self.me.tech_tree()
     }
-    fn mining_limit(&self) -> c_long {
-        let m: c_long = crate::world_field!(self.me.fields(), mMiningLimit);
+    fn mining_limit(&self) -> i32 {
+        let m: i32 = crate::world_field!(self.me.fields(), mMiningLimit);
         if m > 0 {
             m
         } else {
@@ -533,7 +533,7 @@ impl<'t> G<'t> {
         }
         self.unit(host(EE_AI_NEXT_HOST_GOAL_UNIT, std::ptr::null_mut(), c.active_goal_handle() as i64, which, 0) as u64)
     }
-    fn tile_seen_or_none(&self, x: c_long, y: c_long) -> bool {
+    fn tile_seen_or_none(&self, x: i32, y: i32) -> bool {
         match self.world.map().and_then(|m| m.tile(x as i64, y as i64)) {
             None => true,
             Some(t) => self.seen(&t),
@@ -586,13 +586,13 @@ pub unsafe fn ee_ai_next_state_set_ai(s: *mut c_void, data: *const u8, len: usiz
 }
 
 /// `EECPNextIncome`: a resource index 0..4 got `amount`.
-pub fn next_income(s: *mut c_void, index: c_long, amount: c_long) {
+pub fn next_income(s: *mut c_void, index: i32, amount: i32) {
     // SAFETY: live state
     unsafe { (*(s as *mut NextState)).income(index, amount) };
 }
 
 /// `EECPNextEventAdd`.
-pub fn next_event_add(s: *mut c_void, kind: c_long, unit_type: c_long, count: c_long) {
+pub fn next_event_add(s: *mut c_void, kind: i32, unit_type: i32, count: i32) {
     // SAFETY: live state
     unsafe { (*(s as *mut NextState)).event_add(kind, unit_type, count) };
 }
@@ -600,7 +600,7 @@ pub fn next_event_add(s: *mut c_void, kind: c_long, unit_type: c_long, count: c_
 // ---------------------------------------------------------------------------------------------------------------
 // The gather safety (EECPNextView.cpp's)
 
-fn tower_look<'a>(g: &'a G<'_>) -> impl FnMut(c_long) -> (c_long, Option<c_long>) + 'a {
+fn tower_look<'a>(g: &'a G<'_>) -> impl FnMut(i32) -> (i32, Option<i32>) + 'a {
     move |id| {
         let u = g.by_id(id);
         let range = shoot_range(u.as_ref());
@@ -610,7 +610,7 @@ fn tower_look<'a>(g: &'a G<'_>) -> impl FnMut(c_long) -> (c_long, Option<c_long>
 }
 
 /// `EECPNextSiteThreat`
-fn site_threat(g: &G<'_>, s: &NextState, x: c_long, y: c_long, now_only: bool) -> (c_long, c_long) {
+fn site_threat(g: &G<'_>, s: &NextState, x: i32, y: i32, now_only: bool) -> (i32, i32) {
     let mut unit = s.threat_near(x, y, now_only);
     let mut kind = if unit != 0 { BLOCKED_ENEMY_NEAR } else { BLOCKED_NONE };
     if unit == 0 && !now_only {
@@ -623,7 +623,7 @@ fn site_threat(g: &G<'_>, s: &NextState, x: c_long, y: c_long, now_only: bool) -
 }
 
 /// `EECPNextRouteTower`
-fn route_tower(g: &G<'_>, s: &NextState, x: c_long, y: c_long) -> c_long {
+fn route_tower(g: &G<'_>, s: &NextState, x: i32, y: i32) -> i32 {
     if s.towers.is_empty() && s.seen.is_empty() {
         return 0;
     }
@@ -643,7 +643,7 @@ fn route_tower(g: &G<'_>, s: &NextState, x: c_long, y: c_long) -> c_long {
 }
 
 /// `EECPNextBuildUnsafe`
-fn build_unsafe(g: &G<'_>, s: &NextState, x: c_long, y: c_long) -> c_long {
+fn build_unsafe(g: &G<'_>, s: &NextState, x: i32, y: i32) -> i32 {
     if s.tower_at(x, y, TOWER_MARGIN, &mut tower_look(g)) != 0 || route_tower(g, s, x, y) != 0 {
         return BLOCKED_TOWER;
     }
@@ -663,12 +663,12 @@ fn build_unsafe(g: &G<'_>, s: &NextState, x: c_long, y: c_long) -> c_long {
 }
 
 /// `EECPNextSiteBlocked` -> (the reason, the unit id that causes it)
-fn site_blocked(g: &G<'_>, s: &NextState, u: &UnitView<'_>) -> (c_long, c_long) {
+fn site_blocked(g: &G<'_>, s: &NextState, u: &UnitView<'_>) -> (i32, i32) {
     if !g.unit_visible(u) {
         return (BLOCKED_UNEXPLORED, 0);
     }
     let (x, y) = xy(u);
-    let home = s.is_home(u.id() as c_long);
+    let home = s.is_home(u.id() as i32);
     let (cause, kind) = site_threat(g, s, x, y, home);
     if cause != 0 {
         return (kind, cause);
@@ -693,8 +693,8 @@ fn site_blocked(g: &G<'_>, s: &NextState, u: &UnitView<'_>) -> (c_long, c_long) 
         {
             continue;
         }
-        let dx = (p[0] as c_long).wrapping_sub(x) as i64;
-        let dy = (p[1] as c_long).wrapping_sub(y) as i64;
+        let dx = (p[0] as i32).wrapping_sub(x) as i64;
+        let dy = (p[1] as i32).wrapping_sub(y) as i64;
         if dx * dx + dy * dy <= 100 {
             return (BLOCKED_AREA, 0);
         }
@@ -703,7 +703,7 @@ fn site_blocked(g: &G<'_>, s: &NextState, u: &UnitView<'_>) -> (c_long, c_long) 
 }
 
 /// `EECPNextAssigned`: the player's living land citizens whose gather goal is the resource
-fn assigned(g: &G<'_>, resource: u64) -> c_long {
+fn assigned(g: &G<'_>, resource: u64) -> i32 {
     let mut n = 0;
     for u in g.me.units() {
         let Some(c) = u.complex_unit() else { continue };
@@ -720,7 +720,7 @@ fn assigned(g: &G<'_>, resource: u64) -> c_long {
 /// `EECPNextHasRoom`
 fn has_room(g: &G<'_>, resource: &UnitView<'_>) -> bool {
     let limit = g.mining_limit();
-    let users = host(EE_AI_NEXT_HOST_RESOURCE_USERS, std::ptr::null_mut(), resource.handle() as i64, 0, 0) as c_long;
+    let users = host(EE_AI_NEXT_HOST_RESOURCE_USERS, std::ptr::null_mut(), resource.handle() as i64, 0, 0) as i32;
     if users >= limit || assigned(g, resource.handle()) >= limit {
         return false;
     }
@@ -749,7 +749,7 @@ fn has_room(g: &G<'_>, resource: &UnitView<'_>) -> bool {
 
 /// `EECPNextReadyDrops`: the player's finished drop sites (food: granaries too), x, y (the centre tile) and half
 /// the size
-fn ready_drops(g: &G<'_>, food: bool) -> Vec<c_long> {
+fn ready_drops(g: &G<'_>, food: bool) -> Vec<i32> {
     let mut out = Vec::new();
     for u in g.me.units() {
         let Some(c) = u.class() else { continue };
@@ -768,7 +768,7 @@ fn ready_drops(g: &G<'_>, food: bool) -> Vec<c_long> {
 }
 
 /// `EECPNextDropIn`
-fn drop_in(drops: &[c_long], x: c_long, y: c_long, slack: c_long) -> bool {
+fn drop_in(drops: &[i32], x: i32, y: i32, slack: i32) -> bool {
     drops.as_chunks::<3>().0.iter().any(|d| {
         let reach = DROP_REACH + slack + d[2];
         d2(x, y, d[0], d[1]) <= (reach as i64) * (reach as i64)
@@ -781,7 +781,7 @@ fn unit_drop_ready(g: &G<'_>, u: &UnitView<'_>) -> bool {
         return false;
     }
     let (x, y) = xy(u);
-    drop_in(&ready_drops(g, u.resource_type() as c_long == RESOURCE_FOOD), x, y, DROP_SLACK)
+    drop_in(&ready_drops(g, u.resource_type() as i32 == RESOURCE_FOOD), x, y, DROP_SLACK)
 }
 
 /// `EECPNextUpdateHome`
@@ -791,11 +791,11 @@ fn update_home(g: &G<'_>, s: &mut NextState) {
         return;
     };
     const WANTED: [bool; 5] = [true, false, true, true, true];
-    let mut found: [Vec<(i64, c_long)>; 5] = Default::default();
+    let mut found: [Vec<(i64, i32)>; 5] = Default::default();
     for k in 0..rc_count(g.me_ptr) {
         for h in rc(g.me_ptr, k).2 {
             let Some(u) = g.unit(h) else { continue };
-            let r = u.resource_type() as c_long - RESOURCE_FOOD;
+            let r = u.resource_type() as i32 - RESOURCE_FOOD;
             if !(0..5).contains(&r) || !WANTED[r as usize] || !resource_left(&u) {
                 continue;
             }
@@ -805,7 +805,7 @@ fn update_home(g: &G<'_>, s: &mut NextState) {
             let (x, y) = xy(&u);
             let d = d2(x, y, tx, ty);
             if d <= (HOME_RANGE * HOME_RANGE) as i64 {
-                found[r as usize].push((d, u.id() as c_long));
+                found[r as usize].push((d, u.id() as i32));
             }
         }
     }
@@ -815,10 +815,10 @@ fn update_home(g: &G<'_>, s: &mut NextState) {
 // ---------------------------------------------------------------------------------------------------------------
 // The forests by the town
 
-fn forest_point(i: u16, x: c_long, y: c_long, hull: bool) -> (c_long, c_long) {
+fn forest_point(i: u16, x: i32, y: i32, hull: bool) -> (i32, i32) {
     let mut p = [0i64, 0, hull as i64];
     host_out(EE_AI_NEXT_HOST_FOREST_POINT, std::ptr::null_mut(), i as i64, x as i64, y as i64, &mut p);
-    (p[0] as c_long, p[1] as c_long)
+    (p[0] as i32, p[1] as i32)
 }
 
 /// `EECPNextSortForests`
@@ -856,7 +856,7 @@ fn sort_forests(g: &G<'_>, s: &mut NextState) {
 }
 
 /// `EECPNextTreeAt`
-fn tree_at<'t>(g: &G<'t>, x: c_long, y: c_long, with_wood: bool) -> Option<UnitView<'t>> {
+fn tree_at<'t>(g: &G<'t>, x: i32, y: i32, with_wood: bool) -> Option<UnitView<'t>> {
     let tile = g.world.map()?.tile(x as i64, y as i64)?;
     tile.units().flatten().find(|u| {
         u.class().is_some_and(|c| class_resource(&c) == RESOURCE_WOOD) && (!with_wood || u.resource_amount() > 0)
@@ -932,9 +932,9 @@ fn wood_target<'t>(g: &G<'t>, s: &mut NextState) -> Option<UnitView<'t>> {
 // The army's scan (EECPNextArmy.cpp's)
 
 /// `EECPNextScan`: what the player sees now and remembers
-fn scan(g: &G<'_>, s: &mut NextState, now: c_long) {
+fn scan(g: &G<'_>, s: &mut NextState, now: i32) {
     s.scan_begin();
-    let mut army = [(0i64, 0i64, 0 as c_long); 64];
+    let mut army = [(0i64, 0i64, 0 as i32); 64];
     for p in 1..g.players().min(64) {
         let Some(o) = g.enemy(p) else { continue };
         for u in o.units() {
@@ -968,8 +968,8 @@ fn scan(g: &G<'_>, s: &mut NextState, now: c_long) {
             }
             let (x, y) = xy(&u);
             let seen = Seen {
-                unit: u.id() as c_long,
-                player: p as c_long,
+                unit: u.id() as i32,
+                player: p as i32,
                 x,
                 y,
                 kind,
@@ -989,8 +989,8 @@ fn scan(g: &G<'_>, s: &mut NextState, now: c_long) {
                     a.1 += y as i64;
                     a.2 += 1;
                 }
-                SEEN_CITIZEN | SEEN_BOAT => s.note_gatherer(p as c_long, x, y, now),
-                SEEN_TOWER => s.note_tower(p as c_long, x, y, now, seen.unit),
+                SEEN_CITIZEN | SEEN_BOAT => s.note_gatherer(p as i32, x, y, now),
+                SEEN_TOWER => s.note_tower(p as i32, x, y, now, seen.unit),
                 _ => {}
             }
         }
@@ -1000,11 +1000,11 @@ fn scan(g: &G<'_>, s: &mut NextState, now: c_long) {
 
 /// `EECPNextArmyView`: the free soldiers and the enemies' army fields
 fn army_view(g: &G<'_>, s: &NextState, v: &mut View) {
-    let held: BTreeSet<c_long> = held_ids(g.me_ptr).into_iter().collect();
+    let held: BTreeSet<i32> = held_ids(g.me_ptr).into_iter().collect();
     v.free_soldiers = 0;
     v.free_strength = 0;
     for u in g.me.units() {
-        if is_soldier(&u) && !held.contains(&(u.id() as c_long)) {
+        if is_soldier(&u) && !held.contains(&(u.id() as i32)) {
             v.free_soldiers += 1;
             v.free_strength = v.free_strength.wrapping_add(strength(&u));
         }
@@ -1026,7 +1026,7 @@ fn army_view(g: &G<'_>, s: &NextState, v: &mut View) {
 }
 
 /// The ids the script holds (`EECPUnitsHeld`)
-fn held_ids(me: *mut c_void) -> Vec<c_long> {
+fn held_ids(me: *mut c_void) -> Vec<i32> {
     let units = units_state_of(me);
     if units.is_null() {
         return Vec::new();
@@ -1034,7 +1034,7 @@ fn held_ids(me: *mut c_void) -> Vec<c_long> {
     // SAFETY: the player's live per-unit state
     unsafe {
         let n = crate::ai::units_bind::ee_ai_units_held(units, std::ptr::null_mut(), 0);
-        let mut ids = vec![0 as c_long; n];
+        let mut ids = vec![0 as i32; n];
         crate::ai::units_bind::ee_ai_units_held(units, ids.as_mut_ptr(), n);
         ids
     }
@@ -1044,14 +1044,14 @@ fn held_ids(me: *mut c_void) -> Vec<c_long> {
 // The view (EECPNextBuildView)
 
 struct Place {
-    x: c_long,
-    y: c_long,
-    reach: c_long,
-    strength: c_long,
+    x: i32,
+    y: i32,
+    reach: i32,
+    strength: i32,
 }
 
-fn node_cost(me: *mut c_void, node: &NodeView<'_>, resource: c_long, class: c_long) -> c_long {
-    host(EE_AI_NEXT_HOST_NODE_COST, me, node.handle() as i64, resource as i64, class as i64) as c_long
+fn node_cost(me: *mut c_void, node: &NodeView<'_>, resource: i32, class: i32) -> i32 {
+    host(EE_AI_NEXT_HOST_NODE_COST, me, node.handle() as i64, resource as i64, class as i64) as i32
 }
 
 fn node_test(node: &NodeView<'_>, obsolete: bool) -> bool {
@@ -1062,26 +1062,26 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
     let me = g.me_ptr;
     let tree = g.tree();
     let now = now();
-    s.update_threats(now as c_long);
+    s.update_threats(now as i32);
     update_home(g, s);
     let mut v = View::default();
-    let current = tree.as_ref().map_or(0, |t| t.current_epoch() as c_long);
-    let epochs = host(EE_AI_NEXT_HOST_EPOCH_COUNT, me, 0, 0, 0) as c_long;
+    let current = tree.as_ref().map_or(0, |t| t.current_epoch() as i32);
+    let epochs = host(EE_AI_NEXT_HOST_EPOCH_COUNT, me, 0, 0, 0) as i32;
     let epoch_end = crate::world::view::world_options(false).mEpochEnd;
-    v.player = g.id() as c_long;
-    v.time = now as c_long;
+    v.player = g.id() as i32;
+    v.time = now as i32;
     v.epoch = current;
-    v.epoch_start = s.epoch_start as c_long;
+    v.epoch_start = s.epoch_start as i32;
     v.last_epoch = if epoch_end < epochs - 1 { epoch_end } else { epochs - 1 };
-    v.advancing = (host(EE_AI_NEXT_HOST_PENDING_EPOCH, me, 0, 0, 0) != TECH_NONE) as c_long;
-    let caps: [c_long; 7] = crate::world_field!(g.me.saved(), mResourceCaps);
+    v.advancing = (host(EE_AI_NEXT_HOST_PENDING_EPOCH, me, 0, 0, 0) != TECH_NONE) as i32;
+    let caps: [i32; 7] = crate::world_field!(g.me.saved(), mResourceCaps);
     for i in 0..5 {
         v.stock[i] = caps[RESOURCE_FOOD as usize + i];
         v.income[i] = s.income_last(i);
         v.income_total[i] = s.income_total[i];
     }
-    v.population = host(EE_AI_NEXT_HOST_POPULATION, me, 0, 0, 0) as c_long;
-    v.population_cap = host(EE_AI_NEXT_HOST_POPULATION, me, 1, 0, 0) as c_long;
+    v.population = host(EE_AI_NEXT_HOST_POPULATION, me, 0, 0, 0) as i32;
+    v.population_cap = host(EE_AI_NEXT_HOST_POPULATION, me, 1, 0, 0) as i32;
     let town = town_tile(me);
     let (town_x, town_y) = town.unwrap_or((-1, -1));
     v.town_x = town_x;
@@ -1089,10 +1089,10 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
     v.claim_range = next_value::CLAIM_RANGE;
 
     // the player's own units: citizens, boats, buildings, soldiers, drop sites and towers
-    let mut buildings: BTreeMap<c_long, next_value::Buildings> = BTreeMap::new();
-    let mut soldiers: BTreeMap<c_long, Soldiers> = BTreeMap::new();
-    let mut in_production: BTreeMap<c_long, c_long> = BTreeMap::new();
-    let mut built: BTreeMap<c_long, c_long> = BTreeMap::new();
+    let mut buildings: BTreeMap<i32, next_value::Buildings> = BTreeMap::new();
+    let mut soldiers: BTreeMap<i32, Soldiers> = BTreeMap::new();
+    let mut in_production: BTreeMap<i32, i32> = BTreeMap::new();
+    let mut built: BTreeMap<i32, i32> = BTreeMap::new();
     let (mut drops, mut food_drops, mut towers) = (Vec::new(), Vec::new(), Vec::new());
     for u in g.me.units() {
         let Some(c) = u.complex_unit() else { continue };
@@ -1100,7 +1100,7 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
             continue;
         }
         let Some(k) = u.class() else { continue };
-        let t = k.unit_type() as c_long;
+        let t = k.unit_type() as i32;
         let category = k.category();
         if category == CAT_LAND_CITIZEN {
             v.citizens += 1;
@@ -1110,7 +1110,7 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
             let hunting = resource.as_ref().and_then(|r| r.class()).is_some_and(|rc| rc.family() == FAMILY_ANIMAL)
                 || prey.as_ref().and_then(|p| p.class()).is_some_and(|pc| pc.family() == FAMILY_ANIMAL);
             let r = match &resource {
-                Some(r) => r.resource_type() as c_long - RESOURCE_FOOD,
+                Some(r) => r.resource_type() as i32 - RESOURCE_FOOD,
                 None if hunting => 0,
                 None => -1,
             };
@@ -1131,7 +1131,7 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
             if c.is_built() {
                 e.finished += 1;
                 *built.entry(t).or_default() += 1;
-                let queue = c.build_queue_len() as c_long;
+                let queue = c.build_queue_len() as i32;
                 if queue > 0 {
                     e.busy += 1;
                 }
@@ -1143,7 +1143,7 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
                     if let Some(d) = made.as_ref().and_then(|m| m.data()) {
                         let makes: bool = crate::world_field!(d, mMakesUnit);
                         if makes {
-                            let class: c_long = crate::world_field!(d, mUnitClass);
+                            let class: i32 = crate::world_field!(d, mUnitClass);
                             *in_production.entry(class).or_default() += 1;
                         }
                     }
@@ -1177,12 +1177,12 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
     v.soldiers = soldiers.into_values().collect();
 
     // other players' units the player sees now: the threats near the town, the scouting
-    let mut threats: BTreeMap<c_long, Threat> = BTreeMap::new();
+    let mut threats: BTreeMap<i32, Threat> = BTreeMap::new();
     let mut enemy_soldiers = Vec::new();
     let range = v.claim_range;
     for p in 1..g.players().min(64) {
         let Some(o) = g.enemy(p) else { continue };
-        let (mut seen, mut seen_strength) = (0 as c_long, 0 as c_long);
+        let (mut seen, mut seen_strength) = (0 as i32, 0 as i32);
         let mut any = false;
         for u in o.units() {
             if u.complex_unit_handle() == 0 || hp(&u) <= 0 || u.tile().is_none() || !g.unit_seen(&u) {
@@ -1209,14 +1209,14 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
             if dd > (range as i64) * (range as i64) {
                 continue;
             }
-            let th = threats.entry(p as c_long).or_default();
+            let th = threats.entry(p as i32).or_default();
             let distance = isqrt(dd);
             if th.count == 0 || distance < th.distance {
                 th.x = x;
                 th.y = y;
                 th.distance = distance;
             }
-            th.player = p as c_long;
+            th.player = p as i32;
             th.count += 1;
             th.strength = th.strength.wrapping_add(st);
         }
@@ -1228,11 +1228,11 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
             s.seen_strength[p as usize] = seen_strength;
         }
         v.enemies.push(Enemy {
-            player: p as c_long,
-            epoch: o.tech_tree().map_or(0, |t| t.current_epoch() as c_long),
+            player: p as i32,
+            epoch: o.tech_tree().map_or(0, |t| t.current_epoch() as i32),
             seen_army: s.seen_army[p as usize],
             seen_strength: s.seen_strength[p as usize],
-            last_seen: s.last_seen[p as usize] as c_long,
+            last_seen: s.last_seen[p as usize] as i32,
             town_x: s.seen_town_x[p as usize],
             town_y: s.seen_town_y[p as usize],
             ..Default::default()
@@ -1250,44 +1250,44 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
     for k in 0..rc_count(me) {
         let (unit, active, units) = rc(me, k);
         let units: Vec<UnitView<'_>> = units.iter().filter_map(|&h| g.unit(h)).collect();
-        let mut site = Site { index: k as c_long, resource: -1, x: -1, y: -1, ..Default::default() };
+        let mut site = Site { index: k as i32, resource: -1, x: -1, y: -1, ..Default::default() };
         site.id = if let Some(u) = units.first() {
-            u.id() as c_long
+            u.id() as i32
         } else if let Some(u) = g.unit(unit) {
-            -(u.id() as c_long)
+            -(u.id() as i32)
         } else {
-            -(k as c_long) - 1
+            -(k as i32) - 1
         };
-        let mut counts = [0 as c_long; 5];
+        let mut counts = [0 as i32; 5];
         for u in &units {
-            let r = u.resource_type() as c_long - RESOURCE_FOOD;
+            let r = u.resource_type() as i32 - RESOURCE_FOOD;
             if resource_left(u) && (0..5).contains(&r) {
                 counts[r as usize] += 1;
-                if s.is_home(u.id() as c_long) {
+                if s.is_home(u.id() as i32) {
                     site.home = 1;
                 }
             }
         }
         site.holds = counts;
-        v.site_units.push(units.iter().filter(|u| resource_left(u)).map(|u| u.id() as c_long).collect());
+        v.site_units.push(units.iter().filter(|u| resource_left(u)).map(|u| u.id() as i32).collect());
         for r in 0..5 {
             if counts[r] > 0 && (site.resource < 0 || counts[r] > counts[site.resource as usize]) {
-                site.resource = r as c_long;
+                site.resource = r as i32;
             }
         }
-        site.claimed = active as c_long;
+        site.claimed = active as i32;
         if site.resource >= 0 {
             for u in &units {
-                if !resource_left(u) || u.resource_type() as c_long != RESOURCE_FOOD + site.resource {
+                if !resource_left(u) || u.resource_type() as i32 != RESOURCE_FOOD + site.resource {
                     continue;
                 }
                 if site.units == 0 {
                     (site.x, site.y) = xy(u);
-                    site.patch = (u.class().map(|c| c.unit_type()) == Some(TYPE_FORAGE_BUSH)) as c_long;
+                    site.patch = (u.class().map(|c| c.unit_type()) == Some(TYPE_FORAGE_BUSH)) as i32;
                     (site.blocked, site.cause) = site_blocked(g, s, u);
                 }
                 site.units += 1;
-                site.amount = site.amount.wrapping_add(u.resource_amount() as c_long);
+                site.amount = site.amount.wrapping_add(u.resource_amount() as i32);
                 site.workers += assigned(g, u.handle());
             }
             site.capacity = site.units.wrapping_mul(limit);
@@ -1298,16 +1298,16 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
         } else {
             let mut t = [0i64; 2];
             host_out(EE_AI_NEXT_HOST_RC_CENTER, me, k as i64, 0, 0, &mut t);
-            site.x = t[0] as c_long;
-            site.y = t[1] as c_long;
+            site.x = t[0] as i32;
+            site.y = t[1] as i32;
         }
         if site.x >= 0 && site.y >= 0 {
             if let Some(map) = g.world.map() {
-                site.explored = map.tile(site.x as i64, site.y as i64).is_some_and(|t| g.visible(&t)) as c_long;
+                site.explored = map.tile(site.x as i64, site.y as i64).is_some_and(|t| g.visible(&t)) as i32;
             }
         }
         for u in &units {
-            let r = u.resource_type() as c_long - RESOURCE_FOOD;
+            let r = u.resource_type() as i32 - RESOURCE_FOOD;
             if !resource_left(u) || !(0..5).contains(&r) {
                 continue;
             }
@@ -1334,13 +1334,13 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
                 break;
             }
             let reach = DROP_REACH + d.reach;
-            site.has_drop = (d2(site.x, site.y, d.x, d.y) <= (reach as i64) * (reach as i64)) as c_long;
+            site.has_drop = (d2(site.x, site.y, d.x, d.y) <= (reach as i64) * (reach as i64)) as i32;
         }
         for t in &towers {
             if site.has_tower != 0 {
                 break;
             }
-            site.has_tower = (d2(site.x, site.y, t.x, t.y) <= (TOWER_RANGE * TOWER_RANGE) as i64) as c_long;
+            site.has_tower = (d2(site.x, site.y, t.x, t.y) <= (TOWER_RANGE * TOWER_RANGE) as i64) as i32;
         }
         for e in &enemy_soldiers {
             if d2(site.x, site.y, e.x, e.y) <= (SITE_DANGER_RANGE * SITE_DANGER_RANGE) as i64 {
@@ -1361,18 +1361,16 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
             if let Some(e) = &epoch {
                 if let Some(node) = tr.node(e.id()) {
                     for i in 0..5 {
-                        v.next_epoch_cost[i] =
-                            node_cost(me, &node, RESOURCE_FOOD + i as c_long, TYPE_TOWN_CENTER as c_long);
+                        v.next_epoch_cost[i] = node_cost(me, &node, RESOURCE_FOOD + i as i32, TYPE_TOWN_CENTER as i32);
                     }
                 }
-                let missing = (e.required_sol() - e.current_sol()) as c_long;
+                let missing = (e.required_sol() - e.current_sol()) as i32;
                 v.sol_missing = missing.max(0);
             }
             if next + 1 < epochs && ((next + 1) as i64) < tr.epochs() && next < epoch_end {
                 if let Some(node2) = tr.epoch(next as i64 + 1).and_then(|e2| tr.node(e2.id())) {
                     for i in 0..5 {
-                        v.epoch2_cost[i] =
-                            node_cost(me, &node2, RESOURCE_FOOD + i as c_long, TYPE_TOWN_CENTER as c_long);
+                        v.epoch2_cost[i] = node_cost(me, &node2, RESOURCE_FOOD + i as i32, TYPE_TOWN_CENTER as i32);
                     }
                 }
             }
@@ -1384,28 +1382,28 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
             let Some(node) = tr.node(class.technology()) else { continue };
             let Some(data) = node.data() else { continue };
             let makes: bool = crate::world_field!(data, mMakesUnit);
-            let made: c_long = crate::world_field!(data, mUnitClass);
-            if !makes || made != c as c_long || !node_test(&node, false) || node_test(&node, true) {
+            let made: i32 = crate::world_field!(data, mUnitClass);
+            if !makes || made != c as i32 || !node_test(&node, false) || node_test(&node, true) {
                 continue;
             }
-            let mut cost = ClassCost { unit_type: c as c_long, ..Default::default() };
+            let mut cost = ClassCost { unit_type: c as i32, ..Default::default() };
             for i in 0..5 {
-                cost.cost[i] = node_cost(me, &node, RESOURCE_FOOD + i as c_long, c as c_long);
+                cost.cost[i] = node_cost(me, &node, RESOURCE_FOOD + i as i32, c as i32);
             }
-            cost.building = is_building(&class) as c_long;
+            cost.building = is_building(&class) as i32;
             // (the combat manager's IsMilitaryClass: the player always had one, from Init on)
             // SAFETY: a live class of the table
-            cost.military = unsafe { crate::ai::military::ee_ai_military_class(class.handle()) } as c_long;
+            cost.military = unsafe { crate::ai::military::ee_ai_military_class(class.handle()) } as i32;
             let n = node.unit_classes_len();
-            cost.producer = if n > 0 { node.unit_class(0) as c_long } else { -1 };
+            cost.producer = if n > 0 { node.unit_class(0) as i32 } else { -1 };
             for i in 0..n {
-                if let Some(m) = built.get(&(node.unit_class(i) as c_long)) {
+                if let Some(m) = built.get(&(node.unit_class(i) as i32)) {
                     cost.producers += m;
                 }
             }
-            cost.in_production = in_production.get(&(c as c_long)).copied().unwrap_or(0);
+            cost.in_production = in_production.get(&(c as i32)).copied().unwrap_or(0);
             let counts: bool = crate::world_field!(data, mCountsTowardEpoch);
-            cost.counts_toward_epoch = counts as c_long;
+            cost.counts_toward_epoch = counts as i32;
             v.costs.push(cost);
         }
     }
@@ -1422,7 +1420,7 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
                 }
                 let Some(k) = a.class() else { continue };
                 if k.family() != FAMILY_ANIMAL
-                    || a.resource_type() as c_long != RESOURCE_FOOD
+                    || a.resource_type() as i32 != RESOURCE_FOOD
                     || a.resource_amount() <= 0
                     || hp(&a) <= 0
                     || a.tile().is_none()
@@ -1440,7 +1438,7 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
                 v.hunt += 1;
             }
         }
-        v.wood_ready = wood_target(g, s).is_some() as c_long;
+        v.wood_ready = wood_target(g, s).is_some() as i32;
         if let Some(t) = forest_target(g, s) {
             if t.tile().is_some() {
                 (v.wood_x, v.wood_y) = xy(&t);
@@ -1450,7 +1448,7 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
                         break;
                     }
                     let reach = DROP_REACH + d.reach;
-                    v.wood_drop = (d2(v.wood_x, v.wood_y, d.x, d.y) <= (reach as i64) * (reach as i64)) as c_long;
+                    v.wood_drop = (d2(v.wood_x, v.wood_y, d.x, d.y) <= (reach as i64) * (reach as i64)) as i32;
                 }
             }
         }
@@ -1494,9 +1492,9 @@ fn trace_sites(g: &G<'_>, v: &View) {
             "next.sitecheck",
             &format!(
                 "{head} cause={} owner=p{} cat={} cd={} seen={}",
-                String::from_utf8_lossy(&class_name(k.unit_type() as c_long)),
+                String::from_utf8_lossy(&class_name(k.unit_type() as i32)),
                 owner.id(),
-                k.category() as c_long,
+                k.category() as i32,
                 isqrt(d2(site.x, site.y, cx, cy)),
                 g.unit_seen(&c) as i32
             ),
@@ -1509,42 +1507,42 @@ fn trace_sites(g: &G<'_>, v: &View) {
 
 #[derive(Clone, Copy, Default)]
 struct LossHit {
-    first: c_long,
-    last: c_long,
-    what: c_long,
-    incident: c_long,
+    first: i32,
+    last: i32,
+    what: i32,
+    incident: i32,
 }
 
 #[derive(Clone, Copy, Default)]
 struct Incident {
-    id: c_long,
-    x: c_long,
-    y: c_long,
-    distance: c_long,
-    start: c_long,
-    last: c_long,
-    hits: c_long,
-    lost: c_long,
-    foes: c_long,
-    foe_strength: c_long,
-    attacker: c_long,
-    guard0: c_long,
-    own0: c_long,
-    tower0: c_long,
-    guard_at: c_long,
+    id: i32,
+    x: i32,
+    y: i32,
+    distance: i32,
+    start: i32,
+    last: i32,
+    hits: i32,
+    lost: i32,
+    foes: i32,
+    foe_strength: i32,
+    attacker: i32,
+    guard0: i32,
+    own0: i32,
+    tower0: i32,
+    guard_at: i32,
 }
 
 #[derive(Default)]
 struct Losses {
-    hits: BTreeMap<c_long, LossHit>,
+    hits: BTreeMap<i32, LossHit>,
     incidents: Vec<Incident>,
-    next_id: c_long,
-    time: c_long,
+    next_id: i32,
+    time: i32,
 }
 
 static LOSSES: Mutex<Vec<Losses>> = Mutex::new(Vec::new());
 
-fn with_losses<R>(id: usize, now: c_long, f: impl FnOnce(&mut Losses) -> R) -> R {
+fn with_losses<R>(id: usize, now: i32, f: impl FnOnce(&mut Losses) -> R) -> R {
     let mut all = LOSSES.lock().unwrap_or_else(|e| e.into_inner());
     if all.len() < 64 {
         all.resize_with(64, Losses::default);
@@ -1572,12 +1570,12 @@ const DOING: [&str; 14] = [
 ];
 
 /// `EECPNextDoing`: what a complex unit is doing
-fn doing(g: &G<'_>, c: &UnitView<'_>) -> c_long {
+fn doing(g: &G<'_>, c: &UnitView<'_>) -> i32 {
     let Some((kind, _)) = c.active_goal() else { return 0 };
     match kind {
         GOAL_GATHER => {
             let Some(r) = g.goal_target(c, GOAL_GATHER, 0) else { return 13 };
-            match r.resource_type() as c_long {
+            match r.resource_type() as i32 {
                 2 => {
                     let k = r.class();
                     let t = k.as_ref().map_or(u64::MAX, |k| k.unit_type());
@@ -1619,9 +1617,9 @@ fn doing(g: &G<'_>, c: &UnitView<'_>) -> c_long {
 }
 
 /// `EECPNextAround`: the foes round a tile, the own soldiers, the nearest own built tower and drop site
-fn around(g: &G<'_>, x: c_long, y: c_long, range: c_long) -> (c_long, c_long, c_long, c_long, c_long, c_long) {
-    let (mut foes, mut st, mut animals, mut own) = (0 as c_long, 0 as c_long, 0 as c_long, 0 as c_long);
-    let (mut tower, mut drop) = (-1 as c_long, -1 as c_long);
+fn around(g: &G<'_>, x: i32, y: i32, range: i32) -> (i32, i32, i32, i32, i32, i32) {
+    let (mut foes, mut st, mut animals, mut own) = (0 as i32, 0 as i32, 0 as i32, 0 as i32);
+    let (mut tower, mut drop) = (-1 as i32, -1 as i32);
     let r2 = (range as i64) * (range as i64);
     for p in 0..g.players().min(64) {
         let Some(o) = g.player(p) else { continue };
@@ -1675,7 +1673,7 @@ fn around(g: &G<'_>, x: c_long, y: c_long, range: c_long) -> (c_long, c_long, c_
     (foes, st, animals, own, tower, drop)
 }
 
-fn town_distance(me: *mut c_void, x: c_long, y: c_long) -> c_long {
+fn town_distance(me: *mut c_void, x: i32, y: i32) -> i32 {
     match town_tile(me) {
         Some((tx, ty)) => isqrt(d2(x, y, tx, ty)),
         None => -1,
@@ -1690,7 +1688,7 @@ fn has_state(me: *mut c_void) -> bool {
 ///
 /// # Safety
 /// `me` is a live computer player, `unit` a live unit or 0.
-pub unsafe fn ee_ai_next_trace_hit(me: *mut c_void, attacker: c_long, unit: u64) {
+pub unsafe fn ee_ai_next_trace_hit(me: *mut c_void, attacker: i32, unit: u64) {
     let t = WorldRead::begin();
     let Some(g) = G::new(&t, me) else { return };
     let id = g.id();
@@ -1702,9 +1700,9 @@ pub unsafe fn ee_ai_next_trace_hit(me: *mut c_void, attacker: c_long, unit: u64)
     if u.class().map(|k| k.category()) != Some(CAT_LAND_CITIZEN) || xy(&u).0 == NO_TILE {
         return;
     }
-    let now = now() as c_long;
+    let now = now() as i32;
     let (x, y) = xy(&u);
-    let unit_id = u.id() as c_long;
+    let unit_id = u.id() as i32;
     // (the reset first, then the scan of the world, as the C++)
     with_losses(id as usize, now, |_| ());
     let (foes, st, _, own, tower, _) = around(&g, x, y, 10);
@@ -1765,14 +1763,14 @@ pub unsafe fn ee_ai_next_trace_death(me: *mut c_void, unit: u64) {
         return;
     }
     let boat = category == CAT_NAVAL_CITIZEN;
-    let now = now() as c_long;
+    let now = now() as i32;
     with_losses(id as usize, now, |_| ());
     let (x, y) = xy(&u);
     let killer = g.unit(c.last_attacker_handle());
-    let (mut kp, mut kc, mut kd, mut kind) = (-1 as c_long, -1 as c_long, -1 as c_long, '-');
+    let (mut kp, mut kc, mut kd, mut kind) = (-1 as i32, -1 as i32, -1 as i32, '-');
     if let Some((k, kclass)) = killer.as_ref().and_then(|k| Some((k, k.class()?))) {
-        kp = k.player().map_or(-1, |p| p.id() as c_long);
-        kc = kclass.unit_type() as c_long;
+        kp = k.player().map_or(-1, |p| p.id() as i32);
+        kc = kclass.unit_type() as i32;
         let (kx, ky) = xy(k);
         if kx != NO_TILE {
             kd = isqrt(d2(kx, ky, x, y));
@@ -1798,10 +1796,10 @@ pub unsafe fn ee_ai_next_trace_death(me: *mut c_void, unit: u64) {
     let (foes, st, animals, own, tower, drop) = around(&g, x, y, 10);
     let now_doing = doing(&g, &c);
     let distance = town_distance(me, x, y);
-    let epoch = g.tree().map_or(-1, |t| t.current_epoch() as c_long);
-    let unit_id = u.id() as c_long;
+    let epoch = g.tree().map_or(-1, |t| t.current_epoch() as i32);
+    let unit_id = u.id() as i32;
     let (what, hit_ms, inc_id, inc_ms) = with_losses(id as usize, now, |l| {
-        let (mut what, mut hit_ms, mut inc_id, mut inc_ms) = (now_doing, -1 as c_long, 0 as c_long, -1 as c_long);
+        let (mut what, mut hit_ms, mut inc_id, mut inc_ms) = (now_doing, -1 as i32, 0 as i32, -1 as i32);
         if let Some(h) = l.hits.remove(&unit_id) {
             what = h.what;
             hit_ms = now - h.first;
@@ -1832,7 +1830,7 @@ pub unsafe fn ee_ai_next_trace_death(me: *mut c_void, unit: u64) {
 }
 
 /// `EECPNextTraceIncidents`: each step (trace on), an incident with no hit for 30 s is closed
-fn trace_incidents(me: *mut c_void, id: c_ulong, now: c_long) {
+fn trace_incidents(me: *mut c_void, id: u32, now: i32) {
     if !trace_on() || id >= 64 {
         return;
     }
@@ -2030,7 +2028,7 @@ fn engine_log(text: &str) {
 }
 
 /// TEST ONLY: EE_AI_NEXT_SCRIPT, the script per player (a comma or / list by player id from player 1)
-fn script_override(id: c_ulong) -> Vec<u8> {
+fn script_override(id: u32) -> Vec<u8> {
     static LIST: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     let list = LIST.get_or_init(|| {
         let v = std::env::var("EE_AI_NEXT_SCRIPT").unwrap_or_default();
@@ -2048,7 +2046,7 @@ fn script_override(id: c_ulong) -> Vec<u8> {
 }
 
 /// `EECPNextChooseScript`
-fn choose_script(id: c_ulong, s: &mut NextState) -> Vec<u8> {
+fn choose_script(id: u32, s: &mut NextState) -> Vec<u8> {
     let mut script = script_override(id);
     if script.is_empty() {
         if s.ai.is_empty() {
@@ -2088,7 +2086,7 @@ fn last_error(h: *mut Host) -> (u32, Vec<u8>) {
 ///
 /// The state is a raw pointer here and below: the script's top level and its steps call the bindings, which reach
 /// the state again (the gather safety's tests); no reference to it lives across a Lua call.
-unsafe fn open(me: *mut c_void, p: *mut NextState, id: c_ulong) -> bool {
+unsafe fn open(me: *mut c_void, p: *mut NextState, id: u32) -> bool {
     let seed = host(EE_AI_NEXT_HOST_GAME_SEED, me, 0, 0, 0) as u32;
     let lua = new_host(lua_value::seed(seed, id as u32), me, true);
     (*p).lua = lua;
@@ -2161,7 +2159,7 @@ fn value_text(v: &Value) -> Vec<u8> {
 }
 
 /// TEST ONLY (EE_AI_BINDING_TRACE): the step's view and orders
-fn trace_step(id: c_ulong, what: &CStr, view: &Value, orders: &Value) {
+fn trace_step(id: u32, what: &CStr, view: &Value, orders: &Value) {
     if !crate::ai::binding_trace::ee_ai_binding_trace_on() {
         return;
     }
@@ -2192,7 +2190,7 @@ fn run_orders(me: *mut c_void, s: &mut NextState, orders: &Value, what: &str) {
 }
 
 /// `EECPNextStrategyStep`
-unsafe fn strategy_step(me: *mut c_void, p: *mut NextState, id: c_ulong, view: &View) {
+unsafe fn strategy_step(me: *mut c_void, p: *mut NextState, id: u32, view: &View) {
     if (*p).script.is_empty() {
         (*p).script = choose_script(id, &mut *p);
         if (*p).script.is_empty() {
@@ -2281,12 +2279,12 @@ unsafe fn shadow_step(me: *mut c_void, p: *mut NextState, view: &Value, orders: 
 ///
 /// # Safety
 /// `me` is a live computer player with a placement and a tech tree; the simulation thread.
-pub unsafe fn ee_ai_next_update(me: *mut c_void, time: c_ulong) {
+pub unsafe fn ee_ai_next_update(me: *mut c_void, time: u32) {
     let p = state_of(me);
     let t = WorldRead::begin();
     let Some(g) = G::new(&t, me) else { return };
     let id = g.id();
-    (*p).note_epoch(g.tree().map_or(0, |t| t.current_epoch() as c_long), time);
+    (*p).note_epoch(g.tree().map_or(0, |t| t.current_epoch() as i32), time);
     // SAFETY: the live computer player's record
     if unsafe { (*crate::cp::fields::fields_of(me as u64)).mCanGather } {
         reflex::flee_raids(me);
@@ -2294,7 +2292,7 @@ pub unsafe fn ee_ai_next_update(me: *mut c_void, time: c_ulong) {
     let saved = scope(c"next");
     let s = &mut *p;
     // the army's step: the scouting memory, the losses' incidents (under "next")
-    let now = now() as c_long;
+    let now = now() as i32;
     scan(&g, s, now);
     trace_incidents(me, id, now);
     // one strategy step on a fresh view
@@ -2319,7 +2317,7 @@ pub unsafe fn ee_ai_next_update(me: *mut c_void, time: c_ulong) {
     s.ring_step();
     if time % 30000 < 1000 && trace_on() {
         let v = &view;
-        let r = |a: &[c_long; 5]| format!("{}/{}/{}/{}/{}", a[0], a[1], a[2], a[3], a[4]);
+        let r = |a: &[i32; 5]| format!("{}/{}/{}/{}/{}", a[0], a[1], a[2], a[3], a[4]);
         trace_line(
             me,
             None,
@@ -2491,16 +2489,16 @@ pub unsafe fn ee_ai_next_load(me: *mut c_void, data: *const u8, len: usize) -> b
 // ---------------------------------------------------------------------------------------------------------------
 // The micro step (EECPUnitsMicroTick)
 
-const MICRO_MS: c_long = 250;
+const MICRO_MS: i32 = 250;
 const MICRO_BUDGET: i64 = 300000;
-const MICRO_NONE: c_long = 0x7fffffff;
+const MICRO_NONE: i32 = 0x7fffffff;
 
 /// Every physics tick (EEArtificialIntelligence::Update): the enemy memory once a game second and the scripts'
 /// `micro` every 250 game ms.
 ///
 /// # Safety
 /// The simulation thread, with the world.
-pub unsafe fn ee_ai_next_micro_tick(time: c_ulong) {
+pub unsafe fn ee_ai_next_micro_tick(time: u32) {
     let players = {
         let t = WorldRead::begin();
         WorldView::global(&t).map_or(0, |w| w.num_players())
@@ -2511,7 +2509,7 @@ pub unsafe fn ee_ai_next_micro_tick(time: c_ulong) {
             continue;
         }
         let units = units_state_of(cp);
-        crate::ai::units_bind::ee_ai_units_second(units, cp, time as c_long);
+        crate::ai::units_bind::ee_ai_units_second(units, cp, time as i32);
         let p = next_state_of(cp);
         let mut micro = crate::ai::units_bind::ee_ai_units_micro_next(units);
         let lua = (*p).lua;
@@ -2519,13 +2517,13 @@ pub unsafe fn ee_ai_next_micro_tick(time: c_ulong) {
             continue;
         }
         if micro < 0 {
-            micro = (time as c_long).wrapping_add(MICRO_MS);
+            micro = (time as i32).wrapping_add(MICRO_MS);
         }
-        if (time as c_long) < micro {
+        if (time as i32) < micro {
             crate::ai::units_bind::ee_ai_units_set_micro_next(units, micro);
             continue;
         }
-        while micro <= time as c_long {
+        while micro <= time as i32 {
             micro += MICRO_MS;
         }
         crate::ai::units_bind::ee_ai_units_set_micro_next(units, micro);
@@ -2564,7 +2562,7 @@ pub unsafe fn ee_ai_next_micro_tick(time: c_ulong) {
 // The gather safety's C ABI (the placement and the bindings' host call these)
 
 /// `EECPNextSiteThreat`: the unit id of the threat at a tile (0: none) and its kind.
-pub fn next_site_threat(me: *mut c_void, x: c_long, y: c_long, now_only: bool) -> (c_long, c_long) {
+pub fn next_site_threat(me: *mut c_void, x: i32, y: i32, now_only: bool) -> (i32, i32) {
     // SAFETY: live computer player on simulation thread
     let (s, t) = unsafe { (&*state_of(me), WorldRead::begin()) };
     let Some(g) = G::new(&t, me) else { return (0, 0) };
@@ -2572,7 +2570,7 @@ pub fn next_site_threat(me: *mut c_void, x: c_long, y: c_long, now_only: bool) -
 }
 
 /// `EECPNextSiteBlocked`: why the gatherer finders pass a resource unit over.
-pub fn next_site_blocked(me: *mut c_void, unit: u64) -> (c_long, c_long) {
+pub fn next_site_blocked(me: *mut c_void, unit: u64) -> (i32, i32) {
     // SAFETY: live computer player and unit on simulation thread
     let (s, t) = unsafe { (&*state_of(me), WorldRead::begin()) };
     let Some(g) = G::new(&t, me) else { return (0, 0) };
@@ -2581,7 +2579,7 @@ pub fn next_site_blocked(me: *mut c_void, unit: u64) -> (c_long, c_long) {
 }
 
 /// `EECPNextBuildUnsafe`.
-pub fn next_build_unsafe(me: *mut c_void, x: c_long, y: c_long) -> c_long {
+pub fn next_build_unsafe(me: *mut c_void, x: i32, y: i32) -> i32 {
     // SAFETY: live computer player on simulation thread
     let (s, t) = unsafe { (&*state_of(me), WorldRead::begin()) };
     let Some(g) = G::new(&t, me) else { return 0 };
@@ -2589,7 +2587,7 @@ pub fn next_build_unsafe(me: *mut c_void, x: c_long, y: c_long) -> c_long {
 }
 
 /// `EECPNextAssigned`.
-pub fn next_assigned(me: *mut c_void, unit: u64) -> c_long {
+pub fn next_assigned(me: *mut c_void, unit: u64) -> i32 {
     // SAFETY: live computer player on simulation thread
     let t = unsafe { WorldRead::begin() };
     let Some(g) = G::new(&t, me) else { return 0 };

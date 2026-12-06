@@ -6,8 +6,6 @@
 // the logic is the game's hosts (absent from the crate's own tests)
 #![cfg_attr(test, allow(dead_code))]
 
-use core::ffi::c_ulong;
-
 use crate::controls_table as ct;
 use crate::lle_cpp::{Cpp, EeUiShimU8Out as U8Out, EeUiShimULongOut as ULongOut, HostArgs};
 use crate::lle_manager::ui_texture_stages;
@@ -20,11 +18,11 @@ pub(crate) fn table_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isi
     let (t, m) = (h.obj, h.d as usize);
     Some(match h.op {
         Op::TblFileReadCount => {
-            let mut count: c_ulong = 0;
+            let mut count: u32 = 0;
             let result = c.file_read_count(h.pa(), ULongOut::of(&mut count));
             ((count as u64) << 32 | result as u32 as u64) as isize
         }
-        Op::TblFileRead => c.file_read(h.pa(), U8Out(h.b as *mut u8), h.c as c_ulong) as isize,
+        Op::TblFileRead => c.file_read(h.pa(), U8Out(h.b as *mut u8), h.c as u32) as isize,
         Op::TblAddDatabaseControl => {
             c.form_add_database_control(h.pa(), h.b as u32);
             0
@@ -81,7 +79,7 @@ pub(crate) fn table_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isi
 /// # Safety
 /// The C++ class's host contract: `obj` its live object, `f` the live floats its op reads and writes.
 #[cfg(not(test))]
-pub unsafe extern "C" fn ee_ui_table_host(
+pub unsafe fn ee_ui_table_host(
     obj: *mut core::ffi::c_void,
     op: crate::obj::EeUiOp,
     a: isize,

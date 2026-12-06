@@ -12,7 +12,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::marker::PhantomData;
-use std::os::raw::{c_long, c_ulong, c_void};
+use std::os::raw::c_void;
 
 use crate::cp::fields::EeCpFields;
 use crate::tech::nodes::{
@@ -44,13 +44,13 @@ impl<'t> PlayerView<'t> {
         let tree = tree as usize;
         (tree != 0).then_some(TechTreeView { object: tree, _t: PhantomData })
     }
-    /// The computer player's record (`EeCpFields`), when this player object is an `EEComputerPlayer` (the caller
-    /// knows it: a computer player's own handle).
+    /// The computer player's record (`EeCpFields`), when this player object is a computer player.
     ///
     /// # Safety
-    /// The player object is an `EEComputerPlayer`.
+    /// The player object is a computer player (`computer.is_some()`).
     pub unsafe fn computer_fields(&self) -> Record<'t, EeCpFields> {
-        Record::at_offset(self.handle() as usize, crate::world::heads::CP_FIELDS as u64)
+        let ptr = crate::cp::fields::fields_of(self.handle());
+        Record::at_offset(ptr as usize, 0)
     }
 }
 
@@ -72,7 +72,7 @@ impl<'t> TechTreeView<'t> {
     }
     /// `mCurrentEpoch`
     pub fn current_epoch(&self) -> i64 {
-        let v: c_long = crate::world_field!(self.fields(), mCurrentEpoch);
+        let v: i32 = crate::world_field!(self.fields(), mCurrentEpoch);
         v as i64
     }
 
@@ -118,7 +118,7 @@ impl<'t> TechTreeView<'t> {
     }
     /// `GetEpochNodeIDs(epoch, out)`: the epoch's node ids (its map's keys, in order) appended to `out`; nothing for
     /// an epoch off the list (`kTechEpochPrehistoric` is 0)
-    pub fn epoch_node_ids(&self, epoch: i64, out: &mut Vec<c_long>) {
+    pub fn epoch_node_ids(&self, epoch: i64, out: &mut Vec<i32>) {
         let Some(e) = self.epoch(epoch) else { return };
         let mut io = EeTechHostIo { node: e.reference(), ..Default::default() };
         let n = self.host(EE_TECH_HOST_EPOCH_NODES, &mut io).max(0) as usize;
@@ -127,7 +127,7 @@ impl<'t> TechTreeView<'t> {
             EeTechHostIo { node: e.reference(), nodes: refs.as_mut_ptr(), count: n as u32, ..Default::default() };
         let filled = (self.host(EE_TECH_HOST_EPOCH_NODES, &mut io).max(0) as usize).min(n);
         // a node's key is its data's id (EETechTreeEpoch::Load inserts it so)
-        out.extend(refs[..filled].iter().filter_map(|r| Self::node_of(*r)).map(|v| v.id() as c_long));
+        out.extend(refs[..filled].iter().filter_map(|r| Self::node_of(*r)).map(|v| v.id() as i32));
     }
 }
 
@@ -168,7 +168,7 @@ impl<'t> NodeView<'t> {
     /// `mData->mID` (-1 without data)
     pub fn id(&self) -> i64 {
         self.data().map_or(-1, |d| {
-            let v: c_long = crate::world_field!(d, mID);
+            let v: i32 = crate::world_field!(d, mID);
             v as i64
         })
     }
@@ -178,20 +178,20 @@ impl<'t> NodeView<'t> {
     }
     /// `mEpoch`, `mObsoleteEpoch`
     pub fn epoch(&self) -> i64 {
-        let v: c_long = crate::world_field!(self.fields(), mEpoch);
+        let v: i32 = crate::world_field!(self.fields(), mEpoch);
         v as i64
     }
     pub fn obsolete_epoch(&self) -> i64 {
-        let v: c_long = crate::world_field!(self.fields(), mObsoleteEpoch);
+        let v: i32 = crate::world_field!(self.fields(), mObsoleteEpoch);
         v as i64
     }
     /// an epoch's `GetRequiredSOL()`, `GetCurrentSOL()` (plain members)
     pub fn required_sol(&self) -> i64 {
-        let v: c_long = crate::world_field!(self.fields(), mRequiredSOL);
+        let v: i32 = crate::world_field!(self.fields(), mRequiredSOL);
         v as i64
     }
     pub fn current_sol(&self) -> i64 {
-        let v: c_long = crate::world_field!(self.fields(), mCurrentSOL);
+        let v: i32 = crate::world_field!(self.fields(), mCurrentSOL);
         v as i64
     }
     /// `GetNumUnitClasses()`: `mData->mUnitClasses.size()` (0 without data)
@@ -199,7 +199,7 @@ impl<'t> NodeView<'t> {
         self.unit_classes().len()
     }
     /// `mData`'s unit classes (its Rust class table's)
-    fn unit_classes(&self) -> &'t [c_ulong] {
+    fn unit_classes(&self) -> &'t [u32] {
         let Some(d) = self.data() else { return &[] };
         let table: usize = crate::world_field!(d, mClassTable);
         if table == 0 {
@@ -212,10 +212,10 @@ impl<'t> NodeView<'t> {
     /// `GetUnitClass(i)`: `mData->mUnitClasses[i]`, `mData->mDefaultUnitClass` past the end
     pub fn unit_class(&self, i: usize) -> i64 {
         if let Some(&v) = self.unit_classes().get(i) {
-            return v as c_long as i64;
+            return v as i32 as i64;
         }
         self.data().map_or(0, |d| {
-            let v: c_long = crate::world_field!(d, mDefaultUnitClass);
+            let v: i32 = crate::world_field!(d, mDefaultUnitClass);
             v as i64
         })
     }

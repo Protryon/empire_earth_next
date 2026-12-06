@@ -30,10 +30,10 @@ pub struct SearchWorld<'c, C: SearchCallbacks + ?Sized> {
 
 /// `f` of the view of a candidate (a handle the C++ search gave: a live unit while the search runs).
 fn with_unit<R>(unit: EeCombatHandle, f: impl FnOnce(crate::world::UnitView<'_>) -> R) -> R {
+    let id = crate::world::unit::with_units(|units| units.id_of_handle(unit)).expect("a candidate");
     // SAFETY: a search runs inside the C++ call that holds the world
     let t = unsafe { crate::world::WorldRead::begin() };
-    // SAFETY: as above; the handle is a live unit
-    f(unsafe { crate::world::UnitView::of(&t, unit) }.expect("a candidate"))
+    f(crate::world::UnitView::of_id(&t, id).expect("a candidate"))
 }
 
 impl<C: SearchCallbacks + ?Sized> SearchWorld<'_, C> {
@@ -87,7 +87,7 @@ impl<C: SearchCallbacks + ?Sized> SearchHost for SearchWorld<'_, C> {
         // its class's size and type, its stats' attack and maximum velocity
         with_unit(unit, |u| {
             let class = u.class().expect("a candidate's class");
-            let size: std::os::raw::c_long = crate::world_field!(class.fields(), mTileSize);
+            let size: i32 = crate::world_field!(class.fields(), mTileSize);
             let stats = u.stats().expect("a candidate's stats");
             EeCombatSearchTarget {
                 multiple: i32::from(size > 1),

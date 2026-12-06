@@ -9,21 +9,20 @@ use core::cell::UnsafeCell;
 use core::ffi::c_void;
 
 use ee_base::math::types::GeRectangle;
-use std::os::raw::{c_long, c_ulong};
 
 /// `EEUIBUpgrade`'s members (ee/EEUIBUpgrade.h).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensUpgradeFields {
     /// the improvement (0x10: help string only, 0xc: no cost)
-    pub mAttribute: c_long,
+    pub mAttribute: i32,
     /// a `UITextLabel*`
     pub mCostLabel: *mut c_void,
     /// `TMGetTime` of the last "cannot" chat line
-    pub mLastMessageTime: c_ulong,
+    pub mLastMessageTime: u32,
     /// the level last shown
-    pub mLevel: c_long,
-    pub mNumQueued: c_long,
+    pub mLevel: i32,
+    pub mNumQueued: i32,
     /// the button is on the scenario editor's form
     pub mScenarioEditor: bool,
     /// `GetDisabled()` as of the last UpdateCost
@@ -106,7 +105,7 @@ pub struct EeScreensPortraitFields {
     pub mText: *mut c_void,
     pub mPortrait: *mut c_void,
     pub mButton: *mut c_void,
-    pub mLevel: c_ulong,
+    pub mLevel: u32,
     pub mShowFirstBar: bool,
     pub mShowSecondBar: bool,
     pub mShowLevel: bool,
@@ -145,7 +144,7 @@ pub struct EeScreensBackgroundFields {
     pub mScaleX: f32,
     pub mScaleY: f32,
     /// (3 from EEUIFError)
-    pub mFrameFlags: c_ulong,
+    pub mFrameFlags: u32,
     /// the tint (a `GEColor`: red, green, blue; the constructor's)
     pub mColor: [f32; 3],
 }

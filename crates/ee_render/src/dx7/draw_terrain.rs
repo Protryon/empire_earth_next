@@ -8,8 +8,6 @@
 // the C++ comparisons and operand orders are kept (NaN falls through `!(x > 0.0)`)
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::assign_op_pattern)]
 
-use core::ffi::{c_long, c_ulong};
-
 use crate::dx7::draw::*;
 use crate::dx7::draw_model::{Plane, ViewportInfo};
 use crate::dx7::vertex::{float_to_long, rgba, Dx7StdColorVertex};
@@ -17,12 +15,12 @@ use crate::dx7::vertex::{float_to_long, rgba, Dx7StdColorVertex};
 /// `GETM_VISIBLE_POINTS`: the fixed visible-area arrays are `[N][N]`, indexed `[column][row]`.
 pub const VISIBLE_POINTS: usize = 257;
 
-pub const CLIP_NEAR: c_ulong = 1;
-pub const CLIP_FAR: c_ulong = 2;
-pub const CLIP_LEFT: c_ulong = 4;
-pub const CLIP_RIGHT: c_ulong = 8;
-pub const CLIP_TOP: c_ulong = 0x10;
-pub const CLIP_BOTTOM: c_ulong = 0x20;
+pub const CLIP_NEAR: u32 = 1;
+pub const CLIP_FAR: u32 = 2;
+pub const CLIP_LEFT: u32 = 4;
+pub const CLIP_RIGHT: u32 = 8;
+pub const CLIP_TOP: u32 = 0x10;
+pub const CLIP_BOTTOM: u32 = 0x20;
 
 /// `GETMRenderVertex`, pinned.
 #[repr(C)]
@@ -32,7 +30,7 @@ pub struct RenderVertex {
     pub color: [f32; 3],
     pub visibility: f32,
     pub fog: f32,
-    pub clip_flags: c_ulong,
+    pub clip_flags: u32,
     pub linked_visibility: *mut f32,
 }
 
@@ -46,7 +44,6 @@ pub struct TerrainPolygon {
 }
 
 /// The parts of one `GETerrainMesh` the draws read directly (plain data, valid during the forwarded call).
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct TerrainMeshView {
     pub mesh: Handle,
@@ -54,60 +51,57 @@ pub struct TerrainMeshView {
     pub water_vertices: *mut RenderVertex,
     pub terrain_visible: *const bool,
     pub water_visible: *const bool,
-    pub visible_tile_rows: c_ulong,
-    pub start_x: c_ulong,
-    pub start_y: c_ulong,
-    pub width: c_ulong,
-    pub height: c_ulong,
+    pub visible_tile_rows: u32,
+    pub start_x: u32,
+    pub start_y: u32,
+    pub width: u32,
+    pub height: u32,
     pub water_percentage: f32,
     pub is_space: bool,
     pub edge_world: *const [f32; 3],
     pub edge_vertices: *const *mut RenderVertex,
-    pub edge_count: c_ulong,
+    pub edge_count: u32,
     pub cliff_world: *const [f32; 3],
     pub cliff_vertices: *const *mut RenderVertex,
-    pub cliff_count: c_ulong,
+    pub cliff_count: u32,
 }
 
 /// One `(texture, material index)` of the terrain material map, in map order.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct MaterialMapEntry {
     pub texture: Handle,
-    pub index: c_ulong,
+    pub index: u32,
 }
 
 /// One `GETMMaterial` (its vectors' memory).
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct MaterialView {
     pub texture: Handle,
     pub polygons: *const *mut TerrainPolygon,
-    pub polygon_count: c_ulong,
+    pub polygon_count: u32,
     pub indices: *mut *mut TerrainPolygon,
-    pub indices_length: c_ulong,
+    pub indices_length: u32,
     pub strips: *mut *mut TerrainPolygon,
-    pub strips_length: c_ulong,
+    pub strips_length: u32,
 }
 
 /// One device light as `Light` gathers it.
-#[repr(C)]
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct LightData {
-    pub light_type: c_ulong,
+    pub light_type: u32,
     pub diffuse: [f32; 3],
     pub direction: [f32; 3],
 }
 
-const LIGHT_DIRECTIONAL: c_ulong = 3;
+const LIGHT_DIRECTIONAL: u32 = 3;
 
 /// The per-point reads, the mode changes and the device light queries.
 pub trait TerrainHost: DrawHost {
-    fn mesh_z(&mut self, mesh: Handle, x: c_ulong, y: c_ulong) -> f32;
-    fn mesh_normal(&mut self, mesh: Handle, x: c_ulong, y: c_ulong) -> [f32; 3];
-    fn mesh_vertex_color(&mut self, mesh: Handle, x: c_ulong, y: c_ulong) -> [f32; 3];
-    fn mesh_water_color(&mut self, mesh: Handle, x: c_ulong, y: c_ulong) -> [f32; 3];
-    fn mesh_valid_tile(&mut self, mesh: Handle, x: c_ulong, y: c_ulong) -> bool;
+    fn mesh_z(&mut self, mesh: Handle, x: u32, y: u32) -> f32;
+    fn mesh_normal(&mut self, mesh: Handle, x: u32, y: u32) -> [f32; 3];
+    fn mesh_vertex_color(&mut self, mesh: Handle, x: u32, y: u32) -> [f32; 3];
+    fn mesh_water_color(&mut self, mesh: Handle, x: u32, y: u32) -> [f32; 3];
+    fn mesh_valid_tile(&mut self, mesh: Handle, x: u32, y: u32) -> bool;
     /// `mViewportChanged = true`.
     fn mark_viewport_changed(&mut self);
     /// `gLightsInUse[index]`: `None` when not in use, else `GetLight(index)`.
@@ -120,7 +114,7 @@ pub trait TerrainHost: DrawHost {
 
 /// A material's polygon-list count (`DX7ListCount`): its last slot holds the count as a pointer value.
 #[inline]
-unsafe fn list_count(list: *mut *mut TerrainPolygon, length: c_ulong) -> u32 {
+unsafe fn list_count(list: *mut *mut TerrainPolygon, length: u32) -> u32 {
     (unsafe { *list.add(length as usize - 1) }) as usize as u32
 }
 
@@ -137,11 +131,7 @@ unsafe fn vertex_at(array: *mut RenderVertex, column: usize, row: usize) -> *mut
 /// `DrawTerrainMaterial`: a `NULL`-terminated polygon list (count in its last element) in batches of at most 0x960
 /// vertices, with fog-darkened vertex colours; a triangle whose vertices are all fully visible with no alpha is
 /// skipped. Returns the last unlock's result.
-pub(crate) fn draw_terrain_material(
-    h: &mut impl DrawHost,
-    list: *mut *mut TerrainPolygon,
-    length: c_ulong,
-) -> LongResult {
+pub(crate) fn draw_terrain_material(h: &mut impl DrawHost, list: *mut *mut TerrainPolygon, length: u32) -> LongResult {
     let mut result: LongResult = 0;
     let mut polygon = list as *const *mut TerrainPolygon;
     let mut remaining = unsafe { list_count(list, length) } * 3;
@@ -366,7 +356,7 @@ pub fn draw_water_and_mark(
 pub fn draw_grid_lines(
     h: &mut impl TerrainHost,
     mesh: &TerrainMeshView,
-    lines: &[[c_long; 4]],
+    lines: &[[i32; 4]],
     texture: Handle,
     width: f32,
     viewport: &ViewportInfo,
@@ -391,9 +381,9 @@ pub fn draw_grid_lines(
     }
     let locked = h.lock_vb(vertex_count);
     let mut buffer = unsafe { locked.add(h.vb_position() as usize) };
-    let in_range = |v: c_ulong, start: c_ulong, end: c_ulong| v >= start && v < end;
+    let in_range = |v: u32, start: u32, end: u32| v >= start && v < end;
     for line in &lines[..line_count as usize] {
-        let (x1, y1, x2, y2) = (line[0] as c_ulong, line[1] as c_ulong, line[2] as c_ulong, line[3] as c_ulong);
+        let (x1, y1, x2, y2) = (line[0] as u32, line[1] as u32, line[2] as u32, line[3] as u32);
         if !in_range(x1, mesh.start_x, end_x) || !in_range(x2, mesh.start_x, end_x) {
             continue;
         }
@@ -475,23 +465,23 @@ pub fn draw_terrain_grid(
 pub fn draw_terrain_highlight(
     h: &mut impl TerrainHost,
     mesh: &TerrainMeshView,
-    rect: [c_long; 4],
+    rect: [i32; 4],
     color: [f32; 3],
     opacity: f32,
     viewport: &ViewportInfo,
     orthographic: bool,
 ) -> LongResult {
-    let (right, left, bottom, top) = (rect[2] as c_ulong, rect[0] as c_ulong, rect[3] as c_ulong, rect[1] as c_ulong);
-    let mut quad_count: c_long = 0;
-    let mut width = right.wrapping_sub(left) as c_long;
+    let (right, left, bottom, top) = (rect[2] as u32, rect[0] as u32, rect[3] as u32, rect[1] as u32);
+    let mut quad_count: i32 = 0;
+    let mut width = right.wrapping_sub(left) as i32;
     if width < 0 {
         width = -width;
     }
-    let mut height = bottom.wrapping_sub(top) as c_long;
+    let mut height = bottom.wrapping_sub(top) as i32;
     if height < 0 {
         height = -height;
     }
-    let mut remaining: c_long = (height + 1).wrapping_mul(width + 1);
+    let mut remaining: i32 = (height + 1).wrapping_mul(width + 1);
     if mesh.visible_tile_rows == 0 {
         return 0;
     }
@@ -505,7 +495,7 @@ pub fn draw_terrain_highlight(
     set_world_view_projection(h, &viewport.perspective, &viewport.orthographic, orthographic);
     let end_x = mesh.width.wrapping_add(mesh.start_x).wrapping_add(1);
     let end_y = mesh.height.wrapping_add(mesh.start_y).wrapping_add(1);
-    let lock_size = |remaining: c_long| 400.min(remaining) * 6;
+    let lock_size = |remaining: i32| 400.min(remaining) * 6;
     let locked = h.lock_vb(lock_size(remaining) as u32);
     let mut buffer = unsafe { locked.add(h.vb_position() as usize) };
     let (vis, verts) = (mesh.terrain_visible, mesh.terrain_vertices);
@@ -641,7 +631,6 @@ pub fn light_terrain(h: &mut impl TerrainHost, mesh: &TerrainMeshView, ambient: 
 }
 
 /// The ripple tunables (`mWaterRipple0..2`).
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct WaterRipple {
     pub time_rate: f32,
@@ -664,8 +653,8 @@ struct ClipPlanes {
 }
 
 impl ClipPlanes {
-    fn flags(&self, p: [f32; 3]) -> c_ulong {
-        let mut flags: c_ulong = 0;
+    fn flags(&self, p: [f32; 3]) -> u32 {
+        let mut flags: u32 = 0;
         if p[1] <= self.near {
             flags |= CLIP_NEAR;
         }

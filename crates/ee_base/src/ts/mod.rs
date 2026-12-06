@@ -17,18 +17,18 @@ pub mod held;
 
 use std::cell::UnsafeCell;
 use std::collections::VecDeque;
-use std::ffi::{c_long, c_ulong, c_void, CString};
+use std::ffi::{c_void, CString};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::sync::Mutex;
 
 use crate::plat_sys::thread::imp as sys;
 
 /// The Thread System's results (lle/LowLevelEngineCore.h).
-pub const EE_TS_OK: c_long = 0;
-pub const EE_TS_NATIVE_ERROR: c_long = 1;
-pub const EE_TS_NOT_SUSPENDED: c_long = 2;
-pub const EE_TS_NOT_FOUND: c_long = 3;
-pub const EE_TS_TIMEOUT: c_long = 0x11;
+pub const EE_TS_OK: i32 = 0;
+pub const EE_TS_NATIVE_ERROR: i32 = 1;
+pub const EE_TS_NOT_SUSPENDED: i32 = 2;
+pub const EE_TS_NOT_FOUND: i32 = 3;
+pub const EE_TS_TIMEOUT: i32 = 0x11;
 /// `PLAT_WAIT_*` (platform/PlatThread.h).
 pub const EE_TS_WAIT_INFINITE: u32 = 0xFFFF_FFFF;
 pub const EE_TS_WAIT_TIMEOUT: i32 = -1;
@@ -39,7 +39,7 @@ const PRIORITY_ERROR: i32 = 0x7FFF_FFFF;
 /// A window-event pump (`TSThread::SetEventPump`): true when it dispatched an event.
 pub type EeTsPump = Option<unsafe extern "C" fn() -> bool>;
 /// A thread's function (`TSScheduler::CreateThread`): its result is the thread's exit code.
-pub type EeTsThreadFunction = Option<unsafe extern "C" fn(*mut c_void) -> c_ulong>;
+pub type EeTsThreadFunction = Option<unsafe extern "C" fn(*mut c_void) -> u32>;
 
 /// What the Thread System calls: the platform layer (`platform/PlatThread.h`, `PlatSleep`), the Error System's
 /// `ESRecordNativeError` and `ESVerify`, and a window-event pump. Handles are opaque pointers.
@@ -89,12 +89,12 @@ impl Host for PlatHost {
         unsafe { sys::PlatGetLastError() }
     }
     fn record_native(&self, error: u32) {
-        crate::error::ee_error_record_native(error as c_ulong);
+        crate::error::ee_error_record_native(error as u32);
     }
     fn verify(&self, line: u32, expression: &str) {
         let file = CString::new("crates/ee_base/src/ts/mod.rs").unwrap_or_default();
         let expression = CString::new(expression).unwrap_or_default();
-        unsafe { crate::error::ee_error_verify(file.as_ptr(), line as c_ulong, expression.as_ptr()) }
+        unsafe { crate::error::ee_error_verify(file.as_ptr(), line as u32, expression.as_ptr()) }
     }
     fn mutex_create(&self) -> *mut c_void {
         unsafe { sys::PlatMutexCreate() as *mut c_void }
@@ -165,7 +165,7 @@ impl Host for PlatHost {
 }
 
 /// Records the platform's last error (`ESRecordNativeError(PlatGetLastError())`) -> `EE_TS_NATIVE_ERROR`.
-fn native(host: &impl Host) -> c_long {
+fn native(host: &impl Host) -> i32 {
     host.record_native(host.last_error());
     EE_TS_NATIVE_ERROR
 }
@@ -237,7 +237,7 @@ unsafe impl Sync for EeTsEvent {}
 
 impl EeTsEvent {
     /// `TSScheduler::CreateEvent` -> the event, or the error (the native error recorded).
-    pub fn create(host: &impl Host, manual: bool) -> Result<Box<Self>, c_long> {
+    pub fn create(host: &impl Host, manual: bool) -> Result<Box<Self>, i32> {
         let handle = host.event_create(manual, false);
         if handle.is_null() {
             return Err(native(host));
@@ -254,14 +254,14 @@ impl EeTsEvent {
     pub fn is_manual(&self) -> bool {
         self.manual
     }
-    pub fn set(&self, host: &impl Host) -> c_long {
+    pub fn set(&self, host: &impl Host) -> i32 {
         if host.event_set(self.handle) {
             EE_TS_OK
         } else {
             native(host)
         }
     }
-    pub fn clear(&self, host: &impl Host) -> c_long {
+    pub fn clear(&self, host: &impl Host) -> i32 {
         if host.event_reset(self.handle) {
             EE_TS_OK
         } else {
@@ -269,7 +269,7 @@ impl EeTsEvent {
         }
     }
     /// `EE_TS_TIMEOUT` on time-out.
-    pub fn wait(&self, host: &impl Host, timeout: u32) -> c_long {
+    pub fn wait(&self, host: &impl Host, timeout: u32) -> i32 {
         match host.event_wait(self.handle, timeout) {
             EE_TS_WAIT_TIMEOUT => EE_TS_TIMEOUT,
             EE_TS_WAIT_FAILED => native(host),
@@ -298,7 +298,7 @@ pub struct EeTsLock {
 
 impl EeTsLock {
     /// `TSScheduler::CreateReadWriteLock`: the parts made so far are destroyed when one fails.
-    pub fn create(host: &impl Host) -> Result<Box<Self>, c_long> {
+    pub fn create(host: &impl Host) -> Result<Box<Self>, i32> {
         let write = EeTsSection::new(host);
         let no_readers = match EeTsEvent::create(host, false) {
             Ok(e) => e,
@@ -361,10 +361,9 @@ impl EeTsLock {
 // ------------------------------------------------------------------------------------------------ TSThread
 
 /// A message posted to a thread (the original's Win32 thread message).
-#[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EeTsPosted {
-    pub message: c_ulong,
+    pub message: u32,
     pub parameter1: *mut c_void,
     pub parameter2: *mut c_void,
 }
@@ -373,7 +372,7 @@ pub struct EeTsPosted {
 /// its posted-message queue (under the post lock).
 pub struct EeTsThread {
     message_lock: EeTsSection,
-    messages: UnsafeCell<VecDeque<c_ulong>>,
+    messages: UnsafeCell<VecDeque<u32>>,
     name: Mutex<Vec<u8>>,
     function: EeTsThreadFunction,
     parameter: *mut c_void,
@@ -448,7 +447,7 @@ impl EeTsThread {
         }
         priority
     }
-    pub fn set_priority(&self, host: &impl Host, priority: i32) -> c_long {
+    pub fn set_priority(&self, host: &impl Host, priority: i32) -> i32 {
         if host.thread_set_priority(self.handle(), priority) {
             EE_TS_OK
         } else {
@@ -457,7 +456,7 @@ impl EeTsThread {
     }
 
     /// Posts a message; `queue` also queues its id (under the message lock).
-    pub fn post(&self, host: &impl Host, message: c_ulong, p1: *mut c_void, p2: *mut c_void, queue: bool) -> c_long {
+    pub fn post(&self, host: &impl Host, message: u32, p1: *mut c_void, p2: *mut c_void, queue: bool) -> i32 {
         host.mutex_lock(self.post_lock);
         // SAFETY: under the post lock
         unsafe { (*self.posted.get()).push_back(EeTsPosted { message, parameter1: p1, parameter2: p2 }) };
@@ -475,7 +474,7 @@ impl EeTsThread {
     /// Takes one posted message, else (on the window thread) dispatches one window event -> (result, the message;
     /// None when nothing was taken and the outputs stay untouched). A posted message counts when it is WM_QUIT
     /// (0x12) or a WM_USER (0x400+) one; anything else counts only while queued ids are left (one is dropped).
-    pub fn receive(&self, host: &impl Host, scheduler: &Scheduler) -> (c_long, Option<EeTsPosted>) {
+    pub fn receive(&self, host: &impl Host, scheduler: &Scheduler) -> (i32, Option<EeTsPosted>) {
         let mut message = EeTsPosted { message: 0, parameter1: std::ptr::null_mut(), parameter2: std::ptr::null_mut() };
         host.mutex_lock(self.post_lock);
         // SAFETY: under the post lock
@@ -502,7 +501,7 @@ impl EeTsThread {
     }
 
     /// `EE_TS_NOT_SUSPENDED` when it was not suspended; the thread counts as running once its count reaches 0.
-    pub fn resume(&self, host: &impl Host) -> c_long {
+    pub fn resume(&self, host: &impl Host) -> i32 {
         match host.thread_resume(self.handle()) {
             0 => EE_TS_NOT_SUSPENDED,
             1 => {
@@ -513,7 +512,7 @@ impl EeTsThread {
             _ => EE_TS_OK,
         }
     }
-    pub fn suspend(&self, host: &impl Host) -> c_long {
+    pub fn suspend(&self, host: &impl Host) -> i32 {
         if host.thread_suspend(self.handle()) != 0xFFFF_FFFF {
             self.suspended.store(true, Relaxed);
             EE_TS_OK
@@ -521,7 +520,7 @@ impl EeTsThread {
             native(host)
         }
     }
-    pub fn terminate(&self, host: &impl Host) -> c_long {
+    pub fn terminate(&self, host: &impl Host) -> i32 {
         if host.thread_terminate(self.handle()) {
             EE_TS_OK
         } else {
@@ -537,7 +536,7 @@ impl EeTsThread {
     }
 
     /// Starts the thread (suspended if asked), trying up to 100 times 1 ms apart.
-    fn start(&self, host: &impl Host, stack: u32) -> c_long {
+    fn start(&self, host: &impl Host, stack: u32) -> i32 {
         let mut handle: *mut c_void = std::ptr::null_mut();
         let mut id: u32 = 0;
         for _ in 0..100 {
@@ -572,7 +571,7 @@ impl EeTsThread {
     /// (handle, id, suspended, post lock, message-lock state, queued ids, posted messages) for the golden.
     #[cfg(test)]
     #[allow(clippy::type_complexity)]
-    fn state(&self) -> (*mut c_void, u32, bool, *mut c_void, (*mut c_void, u32, u32), Vec<c_ulong>, Vec<EeTsPosted>) {
+    fn state(&self) -> (*mut c_void, u32, bool, *mut c_void, (*mut c_void, u32, u32), Vec<u32>, Vec<EeTsPosted>) {
         // SAFETY: the golden is single-threaded
         let (m, p) = unsafe {
             ((*self.messages.get()).iter().copied().collect(), (*self.posted.get()).iter().copied().collect())
@@ -610,7 +609,7 @@ impl Scheduler {
         parameter: *mut c_void,
         stack: u32,
         suspended: bool,
-    ) -> (*mut EeTsThread, c_long) {
+    ) -> (*mut EeTsThread, i32) {
         let mut thread = std::ptr::null_mut();
         let result = self.create_thread_into(host, &mut thread, function, parameter, stack, suspended);
         (thread, result)
@@ -628,7 +627,7 @@ impl Scheduler {
         parameter: *mut c_void,
         stack: u32,
         suspended: bool,
-    ) -> c_long {
+    ) -> i32 {
         let thread = EeTsThread::new(host, function, parameter, std::ptr::null_mut(), 0, suspended);
         let thread = Box::into_raw(Box::new(thread));
         self.threads().push(thread as usize);
@@ -638,7 +637,7 @@ impl Scheduler {
     }
 
     /// The private `CreateThread(handle, id, suspended)`: registers an existing thread.
-    pub fn register_thread(&self, host: &impl Host, handle: *mut c_void, thread_id: u32, suspended: bool) -> c_long {
+    pub fn register_thread(&self, host: &impl Host, handle: *mut c_void, thread_id: u32, suspended: bool) -> i32 {
         let thread = EeTsThread::new(host, None, std::ptr::null_mut(), handle, thread_id, suspended);
         let thread = Box::into_raw(Box::new(thread));
         self.threads().push(thread as usize);
@@ -649,7 +648,7 @@ impl Scheduler {
     ///
     /// # Safety
     /// `thread` is NULL or a thread object of this registry (a registered one is freed).
-    pub unsafe fn destroy_thread(&self, host: &impl Host, thread: *mut EeTsThread) -> c_long {
+    pub unsafe fn destroy_thread(&self, host: &impl Host, thread: *mut EeTsThread) -> i32 {
         if thread.is_null() {
             return EE_TS_OK;
         }
@@ -697,7 +696,7 @@ impl Scheduler {
     }
 
     /// `TSInitialize` after its shutdown registration: registers the calling (main) thread.
-    pub fn initialize(&self, host: &impl Host) -> c_long {
+    pub fn initialize(&self, host: &impl Host) -> i32 {
         let handle = host.thread_open_current();
         if handle.is_null() {
             return native(host);
@@ -764,7 +763,7 @@ pub unsafe fn ee_ts_section_try_enter(section: *const EeTsSection) -> bool {
 ///
 /// # Safety
 /// `out` is writable.
-pub unsafe fn ee_ts_event_new(out: *mut *mut EeTsEvent, manual: bool) -> c_long {
+pub unsafe fn ee_ts_event_new(out: *mut *mut EeTsEvent, manual: bool) -> i32 {
     match EeTsEvent::create(&PlatHost, manual) {
         Ok(e) => {
             *out = Box::into_raw(e);
@@ -782,17 +781,17 @@ pub unsafe fn ee_ts_event_free(event: *mut EeTsEvent) {
 }
 /// # Safety
 /// `event` is live.
-pub unsafe fn ee_ts_event_set(event: *const EeTsEvent) -> c_long {
+pub unsafe fn ee_ts_event_set(event: *const EeTsEvent) -> i32 {
     (*event).set(&PlatHost)
 }
 /// # Safety
 /// `event` is live.
-pub unsafe fn ee_ts_event_clear(event: *const EeTsEvent) -> c_long {
+pub unsafe fn ee_ts_event_clear(event: *const EeTsEvent) -> i32 {
     (*event).clear(&PlatHost)
 }
 /// # Safety
 /// `event` is live.
-pub unsafe fn ee_ts_event_wait(event: *const EeTsEvent, timeout: u32) -> c_long {
+pub unsafe fn ee_ts_event_wait(event: *const EeTsEvent, timeout: u32) -> i32 {
     (*event).wait(&PlatHost, timeout)
 }
 /// The event's platform handle (`TSEvent::mHandle`, `operator void*`).
@@ -822,7 +821,7 @@ pub unsafe fn ee_ts_event_wait_any(events: *const *const EeTsEvent, count: u32, 
 ///
 /// # Safety
 /// `out` is writable.
-pub unsafe fn ee_ts_lock_new(out: *mut *mut EeTsLock) -> c_long {
+pub unsafe fn ee_ts_lock_new(out: *mut *mut EeTsLock) -> i32 {
     match EeTsLock::create(&PlatHost) {
         Ok(l) => {
             *out = Box::into_raw(l);
@@ -873,14 +872,14 @@ pub unsafe fn ee_ts_thread_new(
     parameter: *mut c_void,
     stack: u32,
     suspended: bool,
-) -> c_long {
+) -> i32 {
     SCHEDULER.create_thread_into(&PlatHost, &mut *out, function, parameter, stack, suspended)
 }
 /// `TSScheduler::DestroyThread`.
 ///
 /// # Safety
 /// `thread` is NULL or a thread object (a registered one is freed).
-pub unsafe fn ee_ts_thread_free(thread: *mut EeTsThread) -> c_long {
+pub unsafe fn ee_ts_thread_free(thread: *mut EeTsThread) -> i32 {
     SCHEDULER.destroy_thread(&PlatHost, thread)
 }
 /// `TSScheduler::GetCurrentThread`.
@@ -894,18 +893,18 @@ pub unsafe fn ee_ts_thread_priority(thread: *const EeTsThread) -> i32 {
 }
 /// # Safety
 /// `thread` is live.
-pub unsafe fn ee_ts_thread_set_priority(thread: *const EeTsThread, priority: i32) -> c_long {
+pub unsafe fn ee_ts_thread_set_priority(thread: *const EeTsThread, priority: i32) -> i32 {
     (*thread).set_priority(&PlatHost, priority)
 }
 /// # Safety
 /// `thread` is live.
 pub unsafe fn ee_ts_thread_post(
     thread: *const EeTsThread,
-    message: c_ulong,
+    message: u32,
     p1: *mut c_void,
     p2: *mut c_void,
     queue: bool,
-) -> c_long {
+) -> i32 {
     (*thread).post(&PlatHost, message, p1, p2, queue)
 }
 /// `Receive`: the outputs are written unless nothing was taken.
@@ -914,10 +913,10 @@ pub unsafe fn ee_ts_thread_post(
 /// `thread` is live; the outputs are writable.
 pub unsafe fn ee_ts_thread_receive(
     thread: *const EeTsThread,
-    message: *mut c_ulong,
+    message: *mut u32,
     p1: *mut *mut c_void,
     p2: *mut *mut c_void,
-) -> c_long {
+) -> i32 {
     let (result, taken) = (*thread).receive(&PlatHost, &SCHEDULER);
     if let Some(m) = taken {
         *message = m.message;
@@ -948,12 +947,12 @@ pub fn ee_ts_dispatch_window_events() {
     SCHEDULER.dispatch(&PlatHost)
 }
 /// `TSInitialize` after C++ registered [`ee_ts_shutdown`]: registers the calling (main) thread.
-pub fn ee_ts_initialize() -> c_long {
+pub fn ee_ts_initialize() -> i32 {
     SCHEDULER.initialize(&PlatHost)
 }
 /// `TSInitialize`: registers [`ee_ts_shutdown`] with the engine's shutdown list (ee_util), then the calling (main)
 /// thread (`kErrorFailed` when the registration fails, as the original; it never does).
-pub fn ee_ts_system_initialize() -> c_long {
+pub fn ee_ts_system_initialize() -> i32 {
     if crate::util::ee_util_register_shutdown(ee_ts_shutdown) != 0 {
         return 9;
     }
@@ -1060,7 +1059,7 @@ pub mod safe {
         unsafe { ee_ts_event_handle(event as *const EeTsEvent) as usize }
     }
 
-    unsafe extern "C" fn closure_trampoline(param: *mut c_void) -> c_ulong {
+    unsafe extern "C" fn closure_trampoline(param: *mut c_void) -> u32 {
         let f: Box<Box<dyn FnOnce() + Send + 'static>> = Box::from_raw(param.cast());
         f();
         0

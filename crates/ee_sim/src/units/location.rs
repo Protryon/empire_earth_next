@@ -13,15 +13,14 @@
 //! Reentrancy: no lock is held across a host call; `Start` and `FaceYaw` read the record before their host calls
 //! and write nothing.
 
-use std::collections::BTreeMap;
 use std::f32::consts::{PI, TAU};
-use std::sync::Mutex;
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{GeTransformation, GeVector};
 use ee_base::math::um::um_arctan2;
 
 use crate::units::rust_goal::{base_condition, EeUnitsGoalIo, GoalHost, TRIGGER_UNIT_FACING_NOT_REQUIRED};
+use crate::world::goal::{with_goals, GoalKind};
 
 /// `kGoalLocation`
 pub const GOAL_LOCATION: u8 = 1;
@@ -39,7 +38,6 @@ pub const CATEGORY_PLANET_SPACESHIP: i64 = 0x22;
 const ONE_DEGREE: f32 = 0.017_453_292;
 
 /// A location goal's state (`EEUGLocation`'s members).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsLocationGoal {
     /// `mLocation`
@@ -55,19 +53,20 @@ pub struct EeUnitsLocationGoal {
     pub group_path_state: u8,
 }
 
-static LOCATIONS: Mutex<BTreeMap<u64, EeUnitsLocationGoal>> = Mutex::new(BTreeMap::new());
-
 /// The goal's record (zeros for none).
 pub fn get(goal: u64) -> EeUnitsLocationGoal {
-    LOCATIONS.lock().unwrap_or_else(|e| e.into_inner()).get(&goal).copied().unwrap_or_default()
+    with_goals(|goals| match goals.kind_state(goal) {
+        Some(GoalKind::Location(l)) => *l,
+        _ => EeUnitsLocationGoal::default(),
+    })
 }
 
 pub(crate) fn put(goal: u64, x: EeUnitsLocationGoal) {
-    LOCATIONS.lock().unwrap_or_else(|e| e.into_inner()).insert(goal, x);
+    with_goals(|goals| goals.set_kind_state(goal, GoalKind::Location(x)));
 }
 
 fn remove(goal: u64) {
-    LOCATIONS.lock().unwrap_or_else(|e| e.into_inner()).remove(&goal);
+    with_goals(|goals| goals.clear_kind_state(goal));
 }
 
 /// The location goal's host calls beyond the common ones.

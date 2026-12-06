@@ -16,7 +16,6 @@ use crate::units::uc_produce::*;
 use crate::units::ucg_ground::UcgRust;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::{floor_unsigned, lrintf};
-use std::os::raw::c_long;
 
 // ---- the statements (from 1800)
 /// complex unit `a`'s `mUnitClass->mDomains`
@@ -140,7 +139,7 @@ pub fn boarding_location<H: UcHost + UcRust + ?Sized>(
     }
     let mut position = [0.0f32; 3];
     s.point(EE_UNITS_UC_POSITION, transport, 0, 0, &mut position);
-    let size = s.a(EE_UNITS_UCX_TILE_SIZE_OF, cargo) as c_long;
+    let size = s.a(EE_UNITS_UCX_TILE_SIZE_OF, cargo) as i32;
     let y = floor_unsigned(location[1]);
     let x = floor_unsigned(location[0]);
     let mut t = GeTransformation::IDENTITY;
@@ -264,9 +263,9 @@ pub fn helicopter_path<H: UcHost + UcxRust + ?Sized>(h: &mut H, class: u64, unit
 pub fn fortress_has_room<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, cargo: u64) -> bool {
     let mut s = S { h, class, unit };
     let cargo_class = s.a(EE_UNITS_UC_CLASS_OF, cargo) as u64;
-    let total = s.s(EE_UNITS_UCX_TOTAL_POPULATION) as c_long;
-    let cost = s.a(EE_UNITS_UC_CLASS_POPULATION_COST, cargo_class) as c_long;
-    total.wrapping_add(cost) <= s.s(EE_UNITS_UC_POPULATION_LIMIT) as c_long
+    let total = s.s(EE_UNITS_UCX_TOTAL_POPULATION) as i32;
+    let cost = s.a(EE_UNITS_UC_CLASS_POPULATION_COST, cargo_class) as i32;
+    total.wrapping_add(cost) <= s.s(EE_UNITS_UC_POPULATION_LIMIT) as i32
 }
 
 /// `FortressUnitCreated(unit)`: a new fortress set up as built, with a 1 s regeneration timer.
@@ -286,19 +285,19 @@ pub fn fortress_unload_at<H: UcHost + ?Sized>(h: &mut H, class: u64, transport: 
         return;
     }
     let cost = s.s(EE_UNITS_UCX_UNLOAD_COST) as u16;
-    if (s.s(EE_UNITS_UCX_POWER) as c_long) < c_long::from(cost) {
+    if (s.s(EE_UNITS_UCX_POWER) as i32) < i32::from(cost) {
         s.abc(EE_UNITS_UCX_UNLOAD_EVENT, 0, x, y);
         return;
     }
     let before = (s.s(EE_UNITS_UCX_TRANSPORT_CAPACITY) as u32).wrapping_sub(s.s(EE_UNITS_UC_CARGO_ROOM) as u32);
     unload_at(&mut *h, class, transport, x, y);
     let mut s = S { h, class, unit: transport };
-    let capacity = s.s(EE_UNITS_UCX_TRANSPORT_CAPACITY) as c_long;
+    let capacity = s.s(EE_UNITS_UCX_TRANSPORT_CAPACITY) as i32;
     let after = (capacity as u32).wrapping_sub(s.s(EE_UNITS_UC_CARGO_ROOM) as u32);
     if before != after {
         let fraction = before.wrapping_sub(after) as f32 / capacity as f32;
-        let power = s.s(EE_UNITS_UCX_POWER) as c_long;
-        s.b(EE_UNITS_UCX_SET_POWER, i64::from(power.wrapping_sub(lrintf(fraction * f32::from(cost)) as c_long)));
+        let power = s.s(EE_UNITS_UCX_POWER) as i32;
+        s.b(EE_UNITS_UCX_SET_POWER, i64::from(power.wrapping_sub(lrintf(fraction * f32::from(cost)) as i32)));
     }
 }
 

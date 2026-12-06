@@ -19,7 +19,6 @@ const PI: f32 = std::f32::consts::PI;
 const TWO_PI: f32 = std::f32::consts::TAU;
 
 /// One turret part.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsTurretPart {
     /// the part's `mPosition` (model space, before the stats' scale)
@@ -31,7 +30,6 @@ pub struct EeUnitsTurretPart {
 }
 
 /// The unit's numbers for the tick.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsTurretsIn {
     /// true: the goal is an attack, heal or calamity goal and `target_x`, `target_y` its point; false: turn back

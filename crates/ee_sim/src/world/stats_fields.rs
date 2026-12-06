@@ -9,10 +9,8 @@
 use crate::units::obj_fields::EeCxxGraphicObject;
 use crate::world::unit_class_fields::{EeCxxButtonObject, EeCxxSoundObject};
 use crate::world::unit_fields::EeCxxUnitClass;
-use std::os::raw::{c_long, c_ulong};
 
 /// `EEUnitClassUpgrade`'s plain members (ee/EEUnit.h), in the class's order.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsUnitClassUpgradeFields {
     pub mAreaEffectScale: f32,
@@ -43,25 +41,25 @@ pub struct EeUnitsUnitClassUpgradeFields {
     /// per weapon kind
     pub mArmor: [f32; 6],
     pub mCameraFocus: f32,
-    pub mAreaEffectTemplates: [c_long; 4],
-    pub mWonderUnitSet: c_long,
-    pub mGatherTimes: [c_long; 7],
-    pub mPowerRegeneration: c_long,
-    pub mFlightTime: c_long,
-    pub mWorkRate: c_long,
-    pub mReloadTime: c_long,
-    pub mMaxObjectCarry: c_long,
-    pub mRepairRate: c_long,
-    pub mMaxHitPoints: c_long,
-    pub mPower: c_long,
-    pub mCarryAmount: c_long,
-    pub mHealingPoints: c_long,
+    pub mAreaEffectTemplates: [i32; 4],
+    pub mWonderUnitSet: i32,
+    pub mGatherTimes: [i32; 7],
+    pub mPowerRegeneration: i32,
+    pub mFlightTime: i32,
+    pub mWorkRate: i32,
+    pub mReloadTime: i32,
+    pub mMaxObjectCarry: i32,
+    pub mRepairRate: i32,
+    pub mMaxHitPoints: i32,
+    pub mPower: i32,
+    pub mCarryAmount: i32,
+    pub mHealingPoints: i32,
     /// the media loads (`EEPlayer::LoadUnitClassMedia`; signed: the `> 0` tests)
-    pub mMediaCount: c_long,
-    pub mButtonLoadCount: c_long,
-    pub mRegeneration: c_long,
+    pub mMediaCount: i32,
+    pub mButtonLoadCount: i32,
+    pub mRegeneration: i32,
     /// the terrains the unit crosses, a bit per terrain type (0x4000: forest)
-    pub mTerrainMask: c_ulong,
+    pub mTerrainMask: u32,
     pub mCanFireOverWalls: bool,
     pub mBuildsOnElevation: bool,
     pub mConvertsBuildings: bool,

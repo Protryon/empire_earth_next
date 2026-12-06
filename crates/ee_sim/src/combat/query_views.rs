@@ -36,8 +36,8 @@ pub fn query_read(t: &WorldRead, code: i32, object: u64) -> Option<u32> {
         EE_COMBAT_Q_MAP_SIZE => return Some(world()?.map()?.size() as u32),
         _ => {}
     }
-    // SAFETY: the host's objects are live units for the call
-    let u = unsafe { UnitView::of(t, object) }?;
+    let id = crate::world::unit::with_units(|units| units.id_of_handle(object))?;
+    let u = UnitView::of_id(t, id)?;
     if !u.is_unit() {
         return None;
     }

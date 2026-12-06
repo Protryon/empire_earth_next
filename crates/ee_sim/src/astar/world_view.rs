@@ -21,7 +21,7 @@ use crate::astar::modifier_obj;
 use crate::astar::modifiers::{Skip, Unit};
 use crate::astar::search_note;
 use crate::world::{MapView, TileView, UnitView, WorldRead, WorldView};
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 // ---- the C++ facts
@@ -40,7 +40,7 @@ pub(crate) fn view_hill_at(x: i32, y: i32) -> u64 {
 }
 
 fn view_area_at(kind: crate::astar::cm_queries::CmArea, x: i32, y: i32) -> u64 {
-    cm().map_or(0, |r| r.area_at(kind, x as std::ffi::c_long, y as std::ffi::c_long))
+    cm().map_or(0, |r| r.area_at(kind, x as i32, y as i32))
 }
 
 #[cfg(test)]
@@ -288,8 +288,8 @@ fn tile<'t>(t: &'t WorldRead, v: &EeAStarWorldView, x: i32, y: i32) -> Option<Ti
 }
 
 fn unit<'t>(t: &'t WorldRead, h: Unit) -> Option<UnitView<'t>> {
-    // SAFETY: a walker or a tile's unit is a live unit object
-    unsafe { UnitView::of(t, h as u64) }
+    let id = crate::world::unit::with_units(|units| units.id_of_handle(h as u64))?;
+    UnitView::of_id(t, id)
 }
 
 /// `IsFoundation()` (the complex unit's member; a plain unit is none).
@@ -330,7 +330,7 @@ fn mover(u: &UnitView<'_>) -> Mover {
         domains: f.map_or(0, |f| crate::world_field!(f, mDomains)),
         category: c.map_or(0, |c| c.category()),
         air_traffic_type: f.map_or(0, |f| {
-            let v: c_long = crate::world_field!(f, mAirTrafficType);
+            let v: i32 = crate::world_field!(f, mAirTrafficType);
             v as i64
         }),
     }
@@ -364,7 +364,7 @@ fn tile_resource_kind(tl: Option<TileView<'_>>) -> i32 {
     }
     for u in tl.units().flatten() {
         let Some(c) = u.class() else { continue };
-        let r: c_long = crate::world_field!(c.fields(), mResourceType);
+        let r: i32 = crate::world_field!(c.fields(), mResourceType);
         if r as i64 == RESOURCE_WOOD {
             return resource_kind(c.unit_type());
         }
@@ -384,10 +384,10 @@ pub unsafe fn ee_astar_tile_resource_kind(tile: u64) -> i32 {
 /// The manager's inline `GetContinentID(x, y)`.
 fn continent_id(x: i32, y: i32) -> u16 {
     let Some(r) = cm() else { return 0 };
-    match r.grid_continent_id(x as c_long, y as c_long) {
+    match r.grid_continent_id(x as i32, y as i32) {
         Some(id) => id,
         None => {
-            let c = r.find_continent(x as c_long, y as c_long);
+            let c = r.find_continent(x as i32, y as i32);
             // SAFETY: a listed continent is a live object
             if c == 0 {
                 0
@@ -409,9 +409,9 @@ fn tile_flag(x: i32, y: i32) -> i32 {
 }
 
 /// `EEAIContinentManager::GetTileFlag(x, y)`: the map tile's `mAIValue`, 0 off the map.
-pub fn ee_astar_tile_flag(x: std::ffi::c_long, y: std::ffi::c_long) -> std::ffi::c_long {
+pub fn ee_astar_tile_flag(x: i32, y: i32) -> i32 {
     let t = token();
-    world_map(&t).and_then(|m| m.tile(x as i64, y as i64)).map_or(0, |tl| tl.ai_value() as std::ffi::c_long)
+    world_map(&t).and_then(|m| m.tile(x as i64, y as i64)).map_or(0, |tl| tl.ai_value() as i32)
 }
 
 fn path_area_info(h: u64) -> EeAStarPathAreaInfo {
@@ -443,9 +443,9 @@ extern "C" fn is_edge(ctx: *mut c_void, x: i32, y: i32) -> bool {
     let t = token();
     let a = map(&t, v).is_some_and(|m| {
         let r = m.rts();
-        let (a, b, c): (c_long, c_long, c_long) =
+        let (a, b, c): (i32, i32, i32) =
             (crate::world_field!(r, mL195608), crate::world_field!(r, mL19560C), crate::world_field!(r, mL195610));
-        let (x, y) = (x as c_long, y as c_long);
+        let (x, y) = (x as i32, y as i32);
         x.wrapping_add(y) == a || y.wrapping_sub(x) == c || x.wrapping_add(y) == b || x.wrapping_sub(y) == c
     });
     note_bool(v, Q_EDGE, x, y, a, 0, 0)
@@ -504,7 +504,7 @@ extern "C" fn tile_value(ctx: *mut c_void, x: i32, y: i32) -> i32 {
     let v = view(ctx);
     let a = match cm() {
         Some(r) if r.tile_values.is_some() => {
-            let at = (r.width as c_long).wrapping_mul(x as c_long).wrapping_add(y as c_long);
+            let at = (r.width as i32).wrapping_mul(x as i32).wrapping_add(y as i32);
             // the manager's value grid, as the C++ indexed it
             r.tile_values.as_ref().and_then(|g| g.get(at as usize)).map_or(0, |&v| v as i32)
         }
@@ -721,7 +721,7 @@ extern "C" fn formation_rank(ctx: *mut c_void, walker: Unit) -> i32 {
     let v = view(ctx);
     let t = token();
     let a = unit(&t, walker).map_or(0, |w| {
-        let r: c_long = crate::world_field!(w.complex(), mFormationRank);
+        let r: i32 = crate::world_field!(w.complex(), mFormationRank);
         r as i32
     });
     note(v, Q_FORMATION_RANK, 0, 0, a, walker_id(&t, walker), 0)
@@ -729,7 +729,7 @@ extern "C" fn formation_rank(ctx: *mut c_void, walker: Unit) -> i32 {
 
 fn terrain_mask_bit14(w: &UnitView<'_>) -> bool {
     w.stats().is_some_and(|s| {
-        let m: std::ffi::c_ulong = crate::world_field!(s.fields(), mTerrainMask);
+        let m: u32 = crate::world_field!(s.fields(), mTerrainMask);
         (m >> 14) & 1 != 0
     })
 }
@@ -834,7 +834,7 @@ extern "C" fn is_alone(_ctx: *mut c_void, walker: Unit) -> bool {
 extern "C" fn water_state(_ctx: *mut c_void, walker: Unit) -> i32 {
     let t = token();
     unit(&t, walker).map_or(0, |w| {
-        let s: c_long = crate::world_field!(w.complex(), mWaterState);
+        let s: i32 = crate::world_field!(w.complex(), mWaterState);
         s as i32
     })
 }

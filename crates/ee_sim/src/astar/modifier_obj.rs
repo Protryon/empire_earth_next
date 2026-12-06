@@ -27,7 +27,7 @@ use crate::astar::storage::AStarRect;
 use crate::astar::world_view::{self, EeAStarWorldView, CATEGORY_GATE};
 use crate::world::{PlayerView, UnitView, WorldRead, WorldView};
 use std::cell::Cell;
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 use std::ptr;
 use std::rc::Rc;
 
@@ -36,7 +36,7 @@ use std::rc::Rc;
 #[repr(C)]
 struct InfluenceTableObject {
     table: *const c_void,
-    region_size: c_long,
+    region_size: i32,
 }
 
 /// The world's influence table (`gWorld.mInfluenceTable`: its Rust table) and region size, (NULL, 0) without one.
@@ -189,9 +189,9 @@ const MACHINE_WATER: i64 = 2;
 const MACHINE_SPACE: i64 = 0x10;
 
 /// `kAITileLand`, `kAITileWall`, `kAITileGate`
-const TILE_LAND: c_long = 1;
-const TILE_WALL: c_long = 0xd;
-const TILE_GATE: c_long = 0xe;
+const TILE_LAND: i32 = 1;
+const TILE_WALL: i32 = 0xd;
+const TILE_GATE: i32 = 0xe;
 
 pub(crate) fn new(kind: Kind) -> Modifier {
     Rc::new(EeAStarModifier {
@@ -424,7 +424,7 @@ fn sub<'a>(h: u64) -> &'a crate::astar::sector_rec::EeAStarSubSectorRecord {
 }
 
 /// The center of sub sector `h`'s path sector.
-fn sector_center(h: u64) -> (c_long, c_long) {
+fn sector_center(h: u64) -> (i32, i32) {
     // SAFETY: a sub sector's sector is a live object
     let s = unsafe { cm_io::sector(sub(h).sector) };
     (s.center.x, s.center.y)
@@ -480,8 +480,9 @@ fn gate_of(t: &WorldRead, u: &UnitView<'_>) -> Gate {
     // `IsSidePart`: the last of several parts, or the middle one of three
     let next = u.next_part_handle();
     let prev = u.previous_part_handle();
-    // SAFETY: a gate's parts are live units
-    let next_next = unsafe { UnitView::of(t, next) }.map_or(0, |n| n.next_part_handle());
+    let next_next = crate::world::unit::with_units(|units| units.id_of_handle(next))
+        .and_then(|id| UnitView::of_id(t, id))
+        .map_or(0, |n| n.next_part_handle());
     let middle = next != 0 && next_next == 0 && prev != 0;
     Gate {
         alive: u.hit_points() > 0,
@@ -543,7 +544,7 @@ fn friendly(player: u64, owner: u64) -> bool {
 /// (sub_sector_pass.rs's walk over the sub sector's tiles).
 pub(crate) fn gate_passable(h: u64, player: u32) -> bool {
     // SAFETY: a live sub sector's tile set; a search holds the world
-    unsafe { crate::astar::sub_sector_pass::ee_astar_sub_sector_is_passable(cm_io::sub_tiles(h), player as c_long) }
+    unsafe { crate::astar::sub_sector_pass::ee_astar_sub_sector_is_passable(cm_io::sub_tiles(h), player as i32) }
 }
 
 /// `EEAIGPGModifierComputerPlayerWallPlanner::IsGateOpen(sector, player)`: true when its gate is missing or
@@ -653,13 +654,13 @@ impl EeAStarModifier {
 }
 
 /// The enemy influence of the 3x3 regions around tile (x, y) for `player` (`SumEnemyValue`).
-fn enemy_near(player: u32, x: c_long, y: c_long) -> c_long {
+fn enemy_near(player: u32, x: i32, y: i32) -> i32 {
     let (t, size) = mod_host_influence();
     let t = t as *const crate::cp::influence::EeCpInfluence;
     if t.is_null() || size == 0 {
         return 0;
     }
-    let (rx, ry) = ((x / size as c_long) as i32, (y / size as c_long) as i32);
+    let (rx, ry) = ((x / size as i32) as i32, (y / size as i32) as i32);
     let rect = crate::cp::influence::EeCpRect {
         left: rx.wrapping_sub(1),
         top: ry.wrapping_sub(1),
@@ -725,11 +726,11 @@ pub(crate) unsafe fn sub_sector_links_blocked(this: u64, other: u64, flags: &[bo
 pub unsafe fn new_attackable(unit: u64, target: u64) -> Modifier {
     mod_host_unit_reference(unit, true);
     mod_host_unit_reference(target, true);
-    let range = {
+    let range = crate::world::unit::with_units(|units| units.id_of_handle(unit)).map_or(0.0, |id| {
         // SAFETY: the simulation thread holds the world; the caller's live unit
         let t = unsafe { WorldRead::begin() };
-        unsafe { UnitView::of(&t, unit) }.and_then(|u| u.stats()).map_or(0.0, |s| s.range())
-    };
+        UnitView::of_id(&t, id).and_then(|u| u.stats()).map_or(0.0, |s| s.range())
+    });
     new(Kind::Attackable { unit, target, range_squared: range * range })
 }
 

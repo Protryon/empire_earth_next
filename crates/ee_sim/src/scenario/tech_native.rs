@@ -5,8 +5,6 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use std::os::raw::{c_long, c_ulong};
-
 use crate::scenario::event::{
     EE_SCENARIO_EV_IS_LATEST, EE_SCENARIO_EV_NODE_DELAY, EE_SCENARIO_EV_NODE_KIND, EE_SCENARIO_EV_NODE_UNIT_CLASS,
     EE_SCENARIO_EV_RESEARCH_NODE, EE_SCENARIO_EV_TREE_NODE, EE_SCENARIO_EV_TREE_SET_MEDIA, EE_SCENARIO_EV_UPGRADE,
@@ -22,7 +20,7 @@ use crate::tech::tree_objects as to;
 
 fn tree<'a>(t: usize) -> &'a mut EeTechTreeFields {
     // SAFETY: a live player's tree (the C++ statement dereferenced it)
-    unsafe { &mut *(t as *mut EeTechTreeFields) }
+    unsafe { &mut *core::ptr::with_exposed_provenance_mut::<EeTechTreeFields>(t) }
 }
 
 fn node<'a>(n: usize) -> &'a mut EeTechNodeFields {
@@ -37,7 +35,7 @@ fn data_of(n: usize) -> crate::tech::nodes::EeTechNodeDataFields {
 
 fn get(t: usize, id: i64) -> usize {
     // SAFETY: a live tree
-    unsafe { to::tree_get(t as *mut _, id as c_long) as usize }
+    unsafe { to::tree_get(core::ptr::with_exposed_provenance_mut(t), id as i32) as usize }
 }
 
 fn walk(n: usize, op: EeTechNodeOp, a: i32, b: bool) -> i64 {
@@ -64,7 +62,7 @@ pub fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
         EE_SCENARIO_EV_UPGRADE => crate::units::player_upgrades::at(p as u64, a[1] as usize) as i64,
         // GetUpgrade(a1) (the same read)
         crate::scenario::event::EE_SCENARIO_EV_GET_UPGRADE => {
-            crate::units::player_upgrades::at(p as u64, a[1] as c_long as usize) as i64
+            crate::units::player_upgrades::at(p as u64, a[1] as i32 as usize) as i64
         }
         EE_SCENARIO_EV_NODE_UNIT_CLASS => data_of(p).mUnitClass as i64,
         EE_SCENARIO_EV_NODE_KIND => data_of(p).mKind as i64,
@@ -77,7 +75,7 @@ pub fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
         EE_SCENARIO_EV_RESEARCH_NODE => walk(p, EeTechNodeOp::Research, 0, false),
         EE_SCENARIO_EV_TREE_SET_MEDIA => {
             let t = tree(player_tree(p));
-            t.mMediaID = a[1] as c_long;
+            t.mMediaID = a[1] as i32;
             t.mMediaID as i64
         }
         EE_SCENARIO_EV_IS_LATEST => {
@@ -86,9 +84,9 @@ pub fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             // SAFETY: the registered address of `EETechHost`, the walks' host; a live tree
             i64::from(unsafe {
                 crate::tech::nodes::ee_tech_is_latest_effect(
-                    t as *mut _,
+                    core::ptr::with_exposed_provenance_mut(t),
                     std::mem::transmute::<usize, crate::tech::nodes::EeTechHostFn>(host),
-                    t as *mut _,
+                    core::ptr::with_exposed_provenance_mut(t),
                     a[1] as i32,
                     a[2] as i32,
                     a[3] as i32,
@@ -117,7 +115,7 @@ pub fn world(op: u32, args: &[i64], effect_tech: &mut dyn FnMut() -> i64) -> Opt
     match op {
         EE_SCENARIO_RX_TECH_NODE => {
             let p = if (0..17).contains(&(a0 as i32)) { to::world_player(a0 as i32 as i64) } else { 0 };
-            return Some(get(player_tree(p), args[1] as c_long as i64) as i64);
+            return Some(get(player_tree(p), args[1] as i32 as i64) as i64);
         }
         EE_SCENARIO_RX_NODE_MAKES_UNIT => return Some(i64::from(data_of(a0 as usize).mMakesUnit)),
         EE_SCENARIO_RX_NODE_RESEARCHED => return Some(i64::from(node(a0 as usize).mIsResearched)),
@@ -128,7 +126,7 @@ pub fn world(op: u32, args: &[i64], effect_tech: &mut dyn FnMut() -> i64) -> Opt
         EE_SCENARIO_RX_NODE_AVAILABLE => return Some(walk(a0 as usize, EeTechNodeOp::IsAvailable, 0, false)),
         // player a0's GetUpgrade(a1) (player_upgrades.rs: the vector read in place)
         crate::scenario::ca_compose::EE_SCENARIO_WK_UPGRADE => {
-            return Some(crate::units::player_upgrades::at(a0 as u64, args[1] as c_long as usize) as i64);
+            return Some(crate::units::player_upgrades::at(a0 as u64, args[1] as i32 as usize) as i64);
         }
         // player a0's mPlayerID (a0 the player's address; its record read in place)
         crate::scenario::ca_compose::EE_SCENARIO_WK_PLAYER_ID => {
@@ -137,7 +135,7 @@ pub fn world(op: u32, args: &[i64], effect_tech: &mut dyn FnMut() -> i64) -> Opt
         }
         // gWorld.GetPlayer(a0)->mObserverMode (its record read in place; an empty slot answers 0)
         crate::scenario::effect::EE_SCENARIO_WORLD_PLAYER_OBSERVER => {
-            let p = to::world_player(a0 as c_ulong as i64) as u64;
+            let p = to::world_player(a0 as u32 as i64) as u64;
             if p == 0 {
                 return Some(0);
             }
@@ -146,11 +144,11 @@ pub fn world(op: u32, args: &[i64], effect_tech: &mut dyn FnMut() -> i64) -> Opt
         }
         // gWorld.GetPlayer(a0)->GetTechTree()->Get(class a1's GetTechnology()): the node, its kind
         EE_SCENARIO_WC_TECH_NODE | EE_SCENARIO_WC_TECH_KIND => {
-            let l = crate::world::layout::get()?;
-            let at = args[1] as usize + l.unit_class_fields as usize;
             // SAFETY: a live class's record (the C++ statement dereferenced it)
-            let tech = unsafe { (*(at as *const crate::world::unit_class_fields::EeUnitsUnitClassFields)).mTechnology };
-            let n = get(player_tree(to::world_player(a0 as c_long as i64)), tech as i64);
+            let tech = unsafe {
+                (*core::ptr::with_exposed_provenance::<crate::world::UnitClass>(args[1] as usize)).fields.mTechnology
+            };
+            let n = get(player_tree(to::world_player(a0 as i32 as i64)), tech as i64);
             return Some(if op == EE_SCENARIO_WC_TECH_NODE { n as i64 } else { data_of(n).mKind as i64 });
         }
         _ => {}
@@ -184,7 +182,7 @@ pub fn world(op: u32, args: &[i64], effect_tech: &mut dyn FnMut() -> i64) -> Opt
         }
         _ => {}
     }
-    let tech = effect_tech() as c_long;
+    let tech = effect_tech() as i32;
     let n = || get(t, tech as i64);
     Some(match op {
         EE_SCENARIO_WX_TECH_MAKES_UNIT => i64::from(data_of(n()).mMakesUnit),
@@ -206,7 +204,7 @@ pub fn world(op: u32, args: &[i64], effect_tech: &mut dyn FnMut() -> i64) -> Opt
             0
         }
         EE_SCENARIO_WX_TECH_OBSOLETE_EPOCH => {
-            let count = crate::tech::tech_ids::epoch_count() as c_long;
+            let count = crate::tech::tech_ids::epoch_count() as i32;
             node(n()).mObsoleteEpoch = count;
             count as i64
         }
@@ -223,12 +221,10 @@ pub fn world(op: u32, args: &[i64], effect_tech: &mut dyn FnMut() -> i64) -> Opt
             1
         }
         EE_SCENARIO_WX_TECH_KIND => data_of(n()).mKind as i64,
-        // gUnitClassTable[the node's mData->mUnitClass] != NULL (unchecked, as the C++'s operator[])
+        // Whether unit class for the node's mData->mUnitClass exists in World's class table
         EE_SCENARIO_WX_TECH_CLASS_EXISTS => {
-            let table = crate::world::layout::get()?.unit_class_table as usize;
-            let i = data_of(n()).mUnitClass as i64 as usize;
-            // SAFETY: the registered vector's begin and its element i
-            i64::from(unsafe { *((*(table as *const usize) + i * std::mem::size_of::<usize>()) as *const usize) } != 0)
+            let i = usize::try_from(data_of(n()).mUnitClass as i64).ok();
+            i64::from(i.and_then(crate::world::unit_class::class_handle_at).is_some())
         }
         _ => {
             // EE_SCENARIO_WX_TECH_RESEARCH

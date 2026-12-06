@@ -7,8 +7,6 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use std::ffi::c_long;
-
 /// `EEUnitClass::mDomains`' bits
 pub const MOVEMENT_AIR: u8 = 1;
 pub const MOVEMENT_SEA: u8 = 4;
@@ -17,7 +15,7 @@ pub const MOVEMENT_SEA_OR_SPACE: u8 = 4 | 8;
 pub const CATEGORY_PLANET_SPACESHIP: u64 = 0x22;
 pub const TYPE_AIRPORT: u64 = 0x42;
 /// `kAIPathNonSpace`: the region id kind of the land and water tiles
-pub const PATH_NON_SPACE: c_long = 4;
+pub const PATH_NON_SPACE: i32 = 4;
 /// the space terrain (`CanMoveOnTerrain(unit, 0xc)`)
 pub const TERRAIN_SPACE: i32 = 0xc;
 
@@ -34,23 +32,23 @@ pub struct Reach {
 /// The world `CanGetTo` asks, in the original's order.
 pub trait ReachWorld {
     /// whether both tiles are on the manager's grid
-    fn on_grid(&mut self, from: (c_long, c_long), to: (c_long, c_long)) -> bool;
+    fn on_grid(&mut self, from: (i32, i32), to: (i32, i32)) -> bool;
     /// `GetContinentAt(unit)`, `GetContinentAt(x, y)`
     fn continent_of_unit(&mut self) -> u64;
-    fn continent_at(&mut self, x: c_long, y: c_long) -> u64;
+    fn continent_at(&mut self, x: i32, y: i32) -> u64;
     /// the terrain mesh's `GetIsSpaceMap()`
     fn space_map(&mut self) -> bool;
     /// the aircraft's `mPlanetID` (given one when 0)
     fn planet(&mut self) -> u16;
     /// `GetContinent(complex unit, kind)`, `GetContinent(tile, kind)`
-    fn region_of_complex(&mut self, kind: c_long) -> u16;
-    fn region_at(&mut self, x: c_long, y: c_long, kind: c_long) -> u16;
+    fn region_of_complex(&mut self, kind: i32) -> u16;
+    fn region_at(&mut self, x: i32, y: i32, kind: i32) -> u16;
     /// `GetFootprintContinent(kind)` of the complex unit
-    fn footprint_region(&mut self, kind: c_long) -> u16;
+    fn footprint_region(&mut self, kind: i32) -> u16;
 }
 
 /// `EEAIContinentManager::CanGetTo(unit, x, y)`'s body (`tile` the unit's).
-pub fn can_get_to(w: &mut dyn ReachWorld, r: Reach, tile: (c_long, c_long), x: c_long, y: c_long) -> bool {
+pub fn can_get_to(w: &mut dyn ReachWorld, r: Reach, tile: (i32, i32), x: i32, y: i32) -> bool {
     if !w.on_grid(tile, (x, y)) {
         return false;
     }
@@ -92,23 +90,29 @@ mod game {
     use crate::astar::cm_capture::Query;
     use crate::astar::cm_queries::are_connected;
     use crate::astar::world_view::cm;
+    use crate::world::unit::with_units;
     use crate::world::{UnitView, WorldRead};
+
+    fn unit_view<'t>(t: &'t WorldRead, unit: u64) -> Option<UnitView<'t>> {
+        let id = with_units(|units| units.id_of_handle(unit))?;
+        UnitView::of_id(t, id)
+    }
 
     fn token() -> WorldRead {
         // SAFETY: the simulation thread's reads of the live world
         unsafe { WorldRead::begin() }
     }
 
-    fn region(x: c_long, y: c_long, kind: c_long) -> u16 {
+    fn region(x: i32, y: i32, kind: i32) -> u16 {
         match cm() {
             Some(r) => r.region_id(x, y, kind),
             None => 0,
         }
     }
 
-    fn continent_at(x: c_long, y: c_long) -> u64 {
+    fn continent_at(x: i32, y: i32) -> u64 {
         let Some(r) = cm() else { return 0 };
-        if (x as std::ffi::c_ulong) >= r.width || (y as std::ffi::c_ulong) >= r.height {
+        if (x as u32) >= r.width || (y as u32) >= r.height {
             return 0;
         }
         match r.continent_id_at(x, y) {
@@ -121,30 +125,29 @@ mod game {
     }
 
     /// `GetFootprintContinent(kind)` of complex unit `unit`.
-    pub fn footprint_region(unit: u64, kind: c_long) -> u16 {
+    pub fn footprint_region(unit: u64, kind: i32) -> u16 {
         let mut tiles = Vec::new();
         crate::units::uu_ffi::unit_tiles(0, unit, &mut tiles);
-        let regions: Vec<u16> = tiles.iter().map(|t| region(t[0] as c_long, t[1] as c_long, kind)).collect();
+        let regions: Vec<u16> = tiles.iter().map(|t| region(t[0] as i32, t[1] as i32, kind)).collect();
         first_region(regions)
     }
 
     struct World {
         unit: u64,
         complex: u64,
-        tile: (c_long, c_long),
+        tile: (i32, i32),
     }
 
     impl ReachWorld for World {
-        fn on_grid(&mut self, from: (c_long, c_long), to: (c_long, c_long)) -> bool {
+        fn on_grid(&mut self, from: (i32, i32), to: (i32, i32)) -> bool {
             let Some(r) = cm() else { return false };
-            let on =
-                |t: (c_long, c_long)| (t.0 as std::ffi::c_ulong) < r.width && (t.1 as std::ffi::c_ulong) < r.height;
+            let on = |t: (i32, i32)| (t.0 as u32) < r.width && (t.1 as u32) < r.height;
             on(from) && on(to)
         }
         fn continent_of_unit(&mut self) -> u64 {
             continent_at(self.tile.0, self.tile.1)
         }
-        fn continent_at(&mut self, x: c_long, y: c_long) -> u64 {
+        fn continent_at(&mut self, x: i32, y: i32) -> u64 {
             continent_at(x, y)
         }
         fn space_map(&mut self) -> bool {
@@ -155,16 +158,15 @@ mod game {
             // SAFETY: a live complex unit
             unsafe { (crate::host::game().ee_astar_cm_unit_host)(1, self.complex) as u16 }
         }
-        fn region_of_complex(&mut self, kind: c_long) -> u16 {
-            let t = token();
-            // SAFETY: a live complex unit
-            let (x, y) = unsafe { UnitView::of(&t, self.complex) }.map_or((0, 0), |u| u.tile_xy());
-            region(x as c_long, y as c_long, kind)
-        }
-        fn region_at(&mut self, x: c_long, y: c_long, kind: c_long) -> u16 {
+        fn region_of_complex(&mut self, kind: i32) -> u16 {
+            let (x, y) =
+                with_units(|units| units.get_by_handle(self.complex).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY)));
             region(x, y, kind)
         }
-        fn footprint_region(&mut self, kind: c_long) -> u16 {
+        fn region_at(&mut self, x: i32, y: i32, kind: i32) -> u16 {
+            region(x, y, kind)
+        }
+        fn footprint_region(&mut self, kind: i32) -> u16 {
             let _ = self.unit;
             footprint_region(self.complex, kind)
         }
@@ -174,10 +176,9 @@ mod game {
     ///
     /// # Safety
     /// `unit` a live unit.
-    pub unsafe fn can_get_to_unit(unit: u64, x: c_long, y: c_long) -> bool {
+    pub unsafe fn can_get_to_unit(unit: u64, x: i32, y: i32) -> bool {
         let t = token();
-        // SAFETY: the caller's contract
-        let u = unsafe { UnitView::of(&t, unit) }.expect("a live unit");
+        let u = unit_view(&t, unit).expect("a live unit");
         let q = Query::new(6);
         q.i(u.id() as i64);
         q.i(x as i64);
@@ -204,8 +205,8 @@ mod game {
                 .map(|c| (c.category(), crate::world_field!(c.fields(), mDomains), c.unit_type())),
         };
         let (tx, ty) = u.tile_xy();
-        let mut w = World { unit, complex: u.complex_unit_handle(), tile: (tx as c_long, ty as c_long) };
-        let result = can_get_to(&mut w, r, (tx as c_long, ty as c_long), x, y);
+        let mut w = World { unit, complex: u.complex_unit_handle(), tile: (tx as i32, ty as i32) };
+        let result = can_get_to(&mut w, r, (tx as i32, ty as i32), x, y);
         q.i(result as i64);
         result
     }
@@ -219,28 +220,22 @@ mod game {
     /// `unit` a live complex unit.
     pub unsafe fn update_wall_unit(unit: u64, now: bool) {
         let q = Query::new(24);
-        let id = {
-            let t = token();
-            // SAFETY: the caller's contract
-            unsafe { UnitView::of(&t, unit) }.map_or(-1, |u| u.id() as i64)
-        };
+        let id = with_units(|units| units.get_by_handle(unit).map_or(-1, |u| i64::from(u.rts.mUnitID)));
         q.i(id);
         q.i(now as i64);
-        // SAFETY: the caller's contract
-        unsafe { update_wall(unit, now) };
+        update_wall(unit, now);
         if q.on() {
             // SAFETY: the registered live record
             crate::astar::cm_queries::cntq_state(unsafe { &*crate::astar::world_view::cm_ptr() });
         }
     }
 
-    unsafe fn update_wall(unit: u64, now: bool) {
+    fn update_wall(unit: u64, now: bool) {
         let Some(r) = cm() else { return };
         let (has_map, foundation, blocks, category) = {
             let t = token();
             let map = crate::world::WorldView::global(&t).and_then(|w| w.map()).is_some();
-            // SAFETY: the caller's contract
-            let u = unsafe { UnitView::of(&t, unit) }.expect("a live unit");
+            let u = unit_view(&t, unit).expect("a live unit");
             let foundation = u.is_complex() && crate::world_field!(u.complex(), mIsFoundation);
             let c = u.class();
             (map, foundation, c.is_some_and(|c| c.blocks_tile()), c.map_or(0, |c| c.category()))
@@ -254,7 +249,7 @@ mod game {
         let mut tiles = Vec::new();
         crate::units::uu_ffi::unit_tiles(0, unit, &mut tiles);
         let points: Vec<crate::astar::hull::EeHullPoint> =
-            tiles.iter().map(|t| crate::astar::hull::EeHullPoint { x: t[0] as c_long, y: t[1] as c_long }).collect();
+            tiles.iter().map(|t| crate::astar::hull::EeHullPoint { x: t[0] as i32, y: t[1] as i32 }).collect();
         // SAFETY: the registered live record, not borrowed elsewhere during the call
         unsafe { (*crate::astar::world_view::cm_ptr()).add_sector_tiles(&points) };
         // gPathManager.SetRegionUpdates(true, now)
@@ -267,8 +262,7 @@ mod game {
     /// `unit` 0 or a live unit; the continents live areas (or 0).
     pub unsafe fn connected_for_unit(unit: u64, first: u64, second: u64) -> bool {
         let t = token();
-        // SAFETY: the caller's contract
-        let u = unsafe { UnitView::of(&t, unit) };
+        let u = unit_view(&t, unit);
         let q = Query::new(13);
         q.i(u.map_or(-1, |u| u.id() as i64));
         q.area(first);
@@ -280,7 +274,7 @@ mod game {
             },
             None => 0,
         };
-        let result = are_connected(first, second, flags as c_long);
+        let result = are_connected(first, second, flags as i32);
         q.i(result as i64);
         result
     }
@@ -294,7 +288,7 @@ pub use game::*;
 /// # Safety
 /// `unit` a live unit.
 #[cfg(not(test))]
-pub unsafe fn ee_astar_cm_can_get_to(unit: u64, x: c_long, y: c_long) -> bool {
+pub unsafe fn ee_astar_cm_can_get_to(unit: u64, x: i32, y: i32) -> bool {
     // SAFETY: the caller's contract
     unsafe { can_get_to_unit(unit, x, y) }
 }

@@ -1549,33 +1549,48 @@ pub fn ee_won_image_call(o: *const EeWonImage, call: EeWonImageCall, a: isize, b
     }
 }
 
-static DECODER_TABLE: crate::handles::HandleTable<std::sync::Mutex<EeWonImgDecoder>> =
-    crate::handles::HandleTable::new(36);
+/// Shared reference to a multi-image decoder (`Arc<Mutex<EeWonImgDecoder>>`).
+#[derive(Clone)]
+pub struct ImgDecoderRef(std::sync::Arc<std::sync::Mutex<EeWonImgDecoder>>);
 
-impl crate::handles::Handled for std::sync::Mutex<EeWonImgDecoder> {
-    fn handle_table() -> &'static crate::handles::HandleTable<Self> {
-        &DECODER_TABLE
+impl ImgDecoderRef {
+    /// A new multi-decoder.
+    pub fn new(host: EeWonImageHostFn) -> Self {
+        Self(std::sync::Arc::new(std::sync::Mutex::new(EeWonImgDecoder::new(host))))
+    }
+
+    /// `AddDecoder(kind's decoder, extension)`.
+    pub(crate) fn add(&self, kind: EeWonImgKind, ext: &[u8]) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).add(kind, ext);
+    }
+
+    /// A decode of `path`: an image's handle with one reference (or 0), or `Err(status)` for a FileReader status.
+    pub(crate) fn run(
+        &self,
+        run: EeWonImgDecoderRun,
+        ctx: isize,
+        path: &CStr,
+        wh: &mut [i32; 2],
+    ) -> Result<isize, i32> {
+        let mut dec = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let r = match run {
+            EeWonImgDecoderRun::Decode => dec.decode(ctx, path),
+            EeWonImgDecoderRun::DecodeRaw => dec.decode_raw(path),
+            EeWonImgDecoderRun::Attributes => {
+                return Ok(match dec.attributes(path) {
+                    Some((w, h)) => {
+                        *wh = [w, h];
+                        1
+                    }
+                    None => 0,
+                });
+            }
+        };
+        r.map(|i| i.map_or(0, Ref::into_raw))
     }
 }
 
-/// A new multi-decoder.
-pub fn ee_won_img_decoder_new(host: EeWonImageHostFn) -> *mut EeWonImgDecoder {
-    crate::handles::insert(std::sync::Mutex::new(EeWonImgDecoder::new(host))) as *mut EeWonImgDecoder
-}
-
-/// Frees a multi-decoder from `ee_won_img_decoder_new`.
-pub fn ee_won_img_decoder_free(d: *mut EeWonImgDecoder) {
-    crate::handles::remove::<std::sync::Mutex<EeWonImgDecoder>>(d as usize);
-}
-
-/// `AddDecoder(kind's decoder, extension)`.
-pub(crate) fn decoder_add(d: *mut EeWonImgDecoder, kind: EeWonImgKind, ext: &[u8]) {
-    if let Some(m) = crate::handles::lookup::<std::sync::Mutex<EeWonImgDecoder>>(d as usize) {
-        m.lock().unwrap_or_else(|e| e.into_inner()).add(kind, ext);
-    }
-}
-
-/// What the decoder does with a path (`decoder_run`).
+/// What the decoder does with a path (`ImgDecoderRef::run`).
 #[repr(i32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonImgDecoderRun {
@@ -1585,34 +1600,6 @@ pub enum EeWonImgDecoderRun {
     DecodeRaw = 1,
     /// `GetImageAttributes(path)`: 1 with the size in `wh`, or 0.
     Attributes = 2,
-}
-
-/// A decode of `path`: an image's handle with one reference (or 0), or `Err(status)` for a FileReader status.
-pub(crate) fn decoder_run(
-    d: *mut EeWonImgDecoder,
-    run: EeWonImgDecoderRun,
-    ctx: isize,
-    path: &CStr,
-    wh: &mut [i32; 2],
-) -> Result<isize, i32> {
-    let Some(m) = crate::handles::lookup::<std::sync::Mutex<EeWonImgDecoder>>(d as usize) else {
-        return Ok(0);
-    };
-    let mut dec = m.lock().unwrap_or_else(|e| e.into_inner());
-    let r = match run {
-        EeWonImgDecoderRun::Decode => dec.decode(ctx, path),
-        EeWonImgDecoderRun::DecodeRaw => dec.decode_raw(path),
-        EeWonImgDecoderRun::Attributes => {
-            return Ok(match dec.attributes(path) {
-                Some((w, h)) => {
-                    *wh = [w, h];
-                    1
-                }
-                None => 0,
-            });
-        }
-    };
-    r.map(|i| i.map_or(0, Ref::into_raw))
 }
 
 #[cfg(test)]

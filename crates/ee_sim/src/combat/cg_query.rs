@@ -11,7 +11,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::combat::damage::EeCombatDamageCall;
-use core::ffi::c_long;
 use std::cell::Cell;
 
 /// The query context's plain members (cg_context.rs's `QueryContext`, the record first; until units round 21
@@ -28,7 +27,7 @@ pub struct EeUnitsQueryFields {
     pub mAttackedGoal: *mut crate::world::unit_fields::EeCxxUnitGoal,
     pub mHelpGoal: *mut crate::world::unit_fields::EeCxxUnitGoal,
     pub mEffect: *mut crate::world::unit_class_fields::EeCxxGraphicEffect,
-    pub mTile: [c_long; 2],
+    pub mTile: [i32; 2],
     pub mPoint: ee_base::math::types::Ge3DPoint,
 }
 
@@ -365,15 +364,15 @@ pub fn world<Q: Queries + ?Sized>(
     unit: u64,
     target: u64,
     class: u64,
-    io_x: Option<&mut c_long>,
-    io_y: Option<&mut c_long>,
+    io_x: Option<&mut i32>,
+    io_y: Option<&mut i32>,
 ) -> i32 {
     let mut tile = [io_x.as_deref().map_or(0, |x| *x as i32), io_y.as_deref().map_or(0, |y| *y as i32)];
     let r = q.world(function, unit, target, class, &mut tile);
     if let Some(x) = io_x {
-        *x = tile[0] as c_long;
+        *x = tile[0] as i32;
         if let Some(y) = io_y {
-            *y = tile[1] as c_long;
+            *y = tile[1] as i32;
         }
     }
     r
@@ -388,17 +387,17 @@ pub fn compute_damage<Q: Queries + ?Sized>(
     target: u64,
     class: u64,
     attack: f32,
-    ammo: c_long,
-    weapon: c_long,
+    ammo: i32,
+    weapon: i32,
     friendly_factor: f32,
-    out_amount: &mut c_long,
+    out_amount: &mut i32,
 ) -> bool {
     let mut call =
         EeCombatDamageCall { form, attack, ammo: ammo as i32, weapon: weapon as i32, friendly_factor, amount: 0 };
     if !q.compute_damage(unit, target, class, &mut call) {
         return false;
     }
-    *out_amount = call.amount as c_long;
+    *out_amount = call.amount as i32;
     true
 }
 
@@ -443,13 +442,7 @@ pub fn is_enemy_within_range<Q: Queries + ?Sized>(q: &mut Q, unit: u64) -> bool 
 
 /// `EEIsAttackReachable(unit, target, outTile)` (EEFOFindNewTargetNearOldTarget.cpp): the world's attack-reachable
 /// test from the tile and into it, its CBXR record (the tile after).
-pub fn is_attack_reachable<Q: Queries + ?Sized>(
-    q: &mut Q,
-    unit: u64,
-    target: u64,
-    x: &mut c_long,
-    y: &mut c_long,
-) -> bool {
+pub fn is_attack_reachable<Q: Queries + ?Sized>(q: &mut Q, unit: u64, target: u64, x: &mut i32, y: &mut i32) -> bool {
     let reachable =
         world(q, crate::combat::world::EE_COMBAT_WORLD_ATTACK_REACHABLE, unit, target, 0, Some(&mut *x), Some(&mut *y))
             != 0;
@@ -532,7 +525,7 @@ pub(crate) mod rust_calls {
 #[cfg(not(test))]
 pub unsafe extern "C" fn ee_units_cgq_footprint_tile(context: *mut std::ffi::c_void, object: u64, out: *mut [i32; 2]) {
     use rust_calls::ee_units_eu_nearest_footprint_tile;
-    let (mut x, mut y): (c_long, c_long) = (0, 0);
+    let (mut x, mut y): (i32, i32) = (0, 0);
     // SAFETY: the caller's contract (the context's first word is its unit's address)
     unsafe {
         let unit = *(context as *const *mut std::ffi::c_void);
@@ -634,16 +627,12 @@ mod game {
             crate::combat::goal_attack::attack_of(goal).target
         }
         fn path_attempts(&mut self, goal: u64) -> u32 {
-            // SAFETY: the caller's live goal (headed by its base record)
-            unsafe { (*(goal as usize as *const crate::units::goal_obj::EeUnitsGoalBase)).path_attempts as u32 }
+            crate::units::goal_obj::goal_path_attempts(goal) as u32
         }
         fn search_timer(&mut self, unit: u64) -> u32 {
-            // SAFETY: the C++ caller holds the world; its complex unit is live
-            let t = unsafe { crate::world::WorldRead::begin() };
-            // SAFETY: as above
-            let u = unsafe { crate::world::UnitView::of(&t, unit) }.expect("a live unit");
-            let c = u.complex();
-            crate::world_field!(c, mTargetSearchTimer) as u32
+            crate::world::unit::with_units(|units| {
+                units.get_by_handle(unit).expect("a live unit").complex.mTargetSearchTimer as u32
+            })
         }
         fn hit_points(&mut self, unit: u64) -> i32 {
             crate::units::unit_geom::with_unit(unit, |u| u.hit_points() as i32).expect("a live unit")
@@ -715,8 +704,8 @@ pub fn cgq_world(
     unit: u64,
     target: u64,
     class: u64,
-    io_x: Option<&mut c_long>,
-    io_y: Option<&mut c_long>,
+    io_x: Option<&mut i32>,
+    io_y: Option<&mut i32>,
 ) -> i32 {
     world(&mut game::Game, function, unit, target, class, io_x, io_y)
 }
@@ -730,10 +719,10 @@ pub fn cgq_compute_damage(
     target: u64,
     class: u64,
     attack: f32,
-    ammo: c_long,
-    weapon: c_long,
+    ammo: i32,
+    weapon: i32,
     friendly_factor: f32,
-    out_amount: &mut c_long,
+    out_amount: &mut i32,
 ) -> bool {
     compute_damage(&mut game::Game, form, unit, target, class, attack, ammo, weapon, friendly_factor, out_amount)
 }
@@ -800,7 +789,7 @@ pub fn cgq_is_enemy_within_range(unit: u64) -> bool {
 
 /// `EEIsAttackReachable(unit, target, outTile)` with its CBXR record (`x`, `y` the tile's longs)
 #[cfg(not(test))]
-pub fn cgq_is_attack_reachable(unit: u64, target: u64, x: &mut c_long, y: &mut c_long) -> bool {
+pub fn cgq_is_attack_reachable(unit: u64, target: u64, x: &mut i32, y: &mut i32) -> bool {
     is_attack_reachable(&mut game::Game, unit, target, x, y)
 }
 
@@ -843,7 +832,7 @@ pub fn cgq_shot_target(unit: u64) -> u64 {
 /// The query host's `ATTACK_REACHABLE` (`EEIsAttackReachable` from a zero tile, its CBXR record)
 #[cfg(not(test))]
 pub fn cgq_attack_reachable_from_zero(unit: u64, target: u64) -> bool {
-    let (mut x, mut y): (c_long, c_long) = (0, 0);
+    let (mut x, mut y): (i32, i32) = (0, 0);
     is_attack_reachable(&mut game::Game, unit, target, &mut x, &mut y)
 }
 
@@ -980,7 +969,7 @@ mod tests {
     #[test]
     fn the_world_call_reads_and_writes_the_tile_through_the_pointers() {
         let mut m = Mock { tile_out: [4, 5], ..Default::default() };
-        let (mut x, mut y): (c_long, c_long) = (1, 2);
+        let (mut x, mut y): (i32, i32) = (1, 2);
         assert_eq!(world(&mut m, 9, 10, 11, 12, Some(&mut x), Some(&mut y)), 7);
         assert_eq!((x, y), (4, 5));
         assert_eq!(m.log, ["world 9 10 11 12 [1, 2]"]);
@@ -992,7 +981,7 @@ mod tests {
 
     #[test]
     fn the_damage_amount_is_written_only_on_true() {
-        let mut out: c_long = -1;
+        let mut out: i32 = -1;
         let mut m = Mock::default();
         assert!(!compute_damage(&mut m, 1, 2, 3, 4, 5.0, 6, 7, 0.5, &mut out));
         assert_eq!(out, -1);
@@ -1032,7 +1021,7 @@ mod tests {
     #[test]
     fn attack_reachable_asks_the_world_from_the_tile_and_records_it_after() {
         let mut m = Mock { tile_out: [12, 13], ..Default::default() };
-        let (mut x, mut y): (c_long, c_long) = (3, 4);
+        let (mut x, mut y): (i32, i32) = (3, 4);
         assert!(is_attack_reachable(&mut m, 8, 9, &mut x, &mut y));
         assert_eq!((x, y), (12, 13));
         assert_eq!(m.log, ["world 6 8 9 0 [3, 4]", "xcapture 4 8 9 true [12, 13]"]);

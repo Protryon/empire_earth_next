@@ -7,7 +7,7 @@
 //! records.rs, a base of the class, reached through the C++ cast), the players' and the map's virtuals one-statement
 //! shims of `Empire Earth.cpp` ([`WorldCpp`]); what were EEWorld's overrides are its Rust bodies, called directly.
 
-use core::ffi::{c_long, c_ulong, c_void};
+use core::ffi::c_void;
 
 use ee_sim::records::EeRtsWorldFields;
 
@@ -26,9 +26,9 @@ ee_base::cpp_shims! {
     fn player_delete(player: usize) = rust::player_delete;
     fn player_clear(player: usize) = self::player_clear;
     fn player_checksum(player: usize, checksum: usize) = rust::player_checksum;
-    fn player_unit(player: usize, id: c_ulong) -> usize = rust::player_unit;
+    fn player_unit(player: usize, id: u32) -> usize = rust::player_unit;
     fn map_delete(map: usize) = rust::map_delete;
-    fn checksum_add_world(checksum: usize, players: c_ulong) = rust::checksum_add_world;
+    fn checksum_add_world(checksum: usize, players: u32) = rust::checksum_add_world;
     fn update_population_limit(world: usize, recount: bool) = rust::update_population_limit;
     fn place_queued_units(world: usize) = rust::place_queued_units;
     fn unit_reference(unit: usize) = ee_sim::units::unit_calls::shims::reference;
@@ -38,7 +38,7 @@ ee_base::cpp_shims! {
 /// The calls [`WorldCpp`] answers in Rust: what were the world's virtuals (EEWorld's bodies).
 #[cfg(not(test))]
 mod rust {
-    use core::ffi::{c_ulong, c_void};
+    use core::ffi::c_void;
     use ee_sim::records::EeRtsWorldFields;
     /// `EEWorld` derives from `EeRtsWorldFields` at offset 0 (no virtuals).
     pub fn fields(world: usize) -> *mut EeRtsWorldFields {
@@ -51,7 +51,7 @@ mod rust {
         }
     }
     /// `ioChecksum->AddChecksum("RTSWorld", inPlayers)`
-    pub fn checksum_add_world(checksum: usize, players: c_ulong) {
+    pub fn checksum_add_world(checksum: usize, players: u32) {
         // SAFETY: live `ESChecksum*` (pointer to `EeErrorChecksum` at offset 0)
         unsafe {
             let c = *(checksum as *const *mut ee_base::error::checksum::EeErrorChecksum);
@@ -93,7 +93,7 @@ mod rust {
         unsafe { ee_units_player_rest(player as *mut c_void, EE_UNITS_PLAYER_REST_CHECKSUM, checksum as u64, 0, 0) };
     }
     /// `EEPlayer::GetUnit` (`RTSPlayer::GetUnit`)
-    pub fn player_unit(player: usize, id: core::ffi::c_ulong) -> usize {
+    pub fn player_unit(player: usize, id: u32) -> usize {
         crate::rts::units::ffi::ee_rts_player_unit(player as *mut c_void, id) as usize
     }
 }
@@ -111,8 +111,20 @@ fn player<C: WorldCpp>(c: &mut C, world: usize, i: usize) -> usize {
 }
 fn set_player_slot<C: WorldCpp>(c: &mut C, world: usize, i: usize, p: usize) {
     f(c, world).mPlayers[i] = p as *mut _;
+    #[cfg(not(test))]
+    if let Some(id) = ee_sim::ids::PlayerId::from_index(i) {
+        crate::sim_world::with_world_mut(|w| {
+            if p != 0 {
+                // SAFETY: `p` was allocated as `Box<Player>` by `player_alloc::new` and ownership transfers to `World`
+                let boxed = unsafe { Box::from_raw(p as *mut ee_sim::world::player::Player) };
+                w.set_player(id, boxed);
+            } else {
+                w.take_player(id);
+            }
+        });
+    }
 }
-fn count<C: WorldCpp>(c: &mut C, world: usize) -> c_ulong {
+fn count<C: WorldCpp>(c: &mut C, world: usize) -> u32 {
     f(c, world).mNumPlayers
 }
 
@@ -123,7 +135,7 @@ fn count<C: WorldCpp>(c: &mut C, world: usize) -> c_ulong {
 pub unsafe fn construct<C: WorldCpp>(
     c: &mut C,
     world: usize,
-    new_lock: &mut dyn FnMut(*mut *mut c_void) -> c_long,
+    new_lock: &mut dyn FnMut(*mut *mut c_void) -> i32,
     verify: &mut dyn FnMut(bool),
 ) {
     let r = f(c, world);
@@ -156,7 +168,7 @@ pub unsafe fn destruct<C: WorldCpp>(c: &mut C, world: usize, free_lock: &mut dyn
 /// `world` is the live object.
 pub unsafe fn update_population_limit<C: WorldCpp>(c: &mut C, world: usize, recount: bool) {
     let n = count(c, world);
-    let mut active: c_ulong = 0;
+    let mut active: u32 = 0;
     for i in 1..n as usize {
         let p = player(c, world, i);
         if p != 0 && c.player_is_active(p) {
@@ -164,7 +176,7 @@ pub unsafe fn update_population_limit<C: WorldCpp>(c: &mut C, world: usize, reco
         }
     }
     let r = f(c, world);
-    r.mPlayerPopulationLimit = (r.mPopulationLimit as c_ulong).checked_div(active).map_or(0, |v| v as c_long);
+    r.mPlayerPopulationLimit = (r.mPopulationLimit as u32).checked_div(active).map_or(0, |v| v as i32);
     if !recount {
         return;
     }
@@ -233,11 +245,11 @@ pub unsafe fn checksum<C: WorldCpp>(c: &mut C, world: usize, checksum: usize) {
 ///
 /// # Safety
 /// `world` is the live object.
-pub unsafe fn player_index<C: WorldCpp>(c: &mut C, world: usize, wanted: usize) -> c_long {
+pub unsafe fn player_index<C: WorldCpp>(c: &mut C, world: usize, wanted: usize) -> i32 {
     let mut result = -1;
     for i in 0..count(c, world) as usize {
         if player(c, world, i) == wanted {
-            result = i as c_long;
+            result = i as i32;
         }
     }
     result
@@ -247,9 +259,9 @@ pub unsafe fn player_index<C: WorldCpp>(c: &mut C, world: usize, wanted: usize) 
 ///
 /// # Safety
 /// `world` is the live object.
-pub unsafe fn unit<C: WorldCpp>(c: &mut C, world: usize, id: c_ulong) -> usize {
+pub unsafe fn unit<C: WorldCpp>(c: &mut C, world: usize, id: u32) -> usize {
     let index = (id >> 24) as usize;
-    if (index as c_ulong) < count(c, world) {
+    if (index as u32) < count(c, world) {
         let p = player(c, world, index);
         return c.player_unit(p, id);
     }
@@ -311,13 +323,13 @@ pub unsafe fn set_player<C: WorldCpp>(c: &mut C, world: usize, index: usize, p: 
 ///
 /// # Safety
 /// `world` is the live object.
-pub unsafe fn set_num_players<C: WorldCpp>(c: &mut C, world: usize, n: c_ulong) {
+pub unsafe fn set_num_players<C: WorldCpp>(c: &mut C, world: usize, n: u32) {
     f(c, world).mNumPlayers = n;
     c.update_population_limit(world, true);
 }
 
 /// `gWorld.GetUnit(id)`: the unit of an id in the one world, 0 if none (the unit tests have no world).
-pub fn g_world_unit(id: c_ulong) -> usize {
+pub fn g_world_unit(id: u32) -> usize {
     #[cfg(not(test))]
     {
         let world = ee_sim::world::layout::layout().world_address as usize;
@@ -395,7 +407,7 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// `world` is the live object.
-    pub unsafe extern "C" fn ee_rts_world_unit(world: *mut c_void, id: c_ulong) -> *mut c_void {
+    pub unsafe extern "C" fn ee_rts_world_unit(world: *mut c_void, id: u32) -> *mut c_void {
         unsafe { unit(&mut Ffi, world as usize, id) as *mut c_void }
     }
 
@@ -419,7 +431,7 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// `world` is the live object; `index` < 17.
-    pub unsafe fn ee_rts_world_set_player(world: *mut c_void, index: c_long, player: *mut c_void) {
+    pub unsafe fn ee_rts_world_set_player(world: *mut c_void, index: i32, player: *mut c_void) {
         unsafe { set_player(&mut Ffi, world as usize, index as usize, player as usize) }
     }
 
@@ -427,7 +439,7 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// `world` is the live object.
-    pub unsafe fn ee_rts_world_set_num_players(world: *mut c_void, n: c_ulong) {
+    pub unsafe fn ee_rts_world_set_num_players(world: *mut c_void, n: u32) {
         unsafe { set_num_players(&mut Ffi, world as usize, n) }
     }
 }

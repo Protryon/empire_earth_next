@@ -9,8 +9,6 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong differ per target
 
-use std::ffi::{c_long, c_ulong};
-
 use crate::ge::io::{FieldIo, OK};
 use crate::ge::terrain::{GeTerrainView, GeTmPoint, GeTmRow};
 use ee_base::math::types::GeVector;
@@ -30,14 +28,14 @@ const WATER_MASK: u8 = 0x7f;
 const SPACE: u8 = 0x80;
 
 /// The eight neighbours of a tile and the shoreline bits a land (non-space) neighbour sets (`sNeighbours`).
-const NEIGHBOURS: [(c_long, c_long, u8); 8] =
+const NEIGHBOURS: [(i32, i32, u8); 8] =
     [(-1, 1, 4), (1, 1, 8), (-1, -1, 2), (1, -1, 16), (0, 1, 12), (1, 0, 24), (0, -1, 18), (-1, 0, 6)];
 
 /// The row `y` of `rows` (unchecked).
 ///
 /// # Safety
 /// `rows` holds more than `y` rows.
-unsafe fn row(rows: *const GeTmRow, y: c_ulong) -> GeTmRow {
+unsafe fn row(rows: *const GeTmRow, y: u32) -> GeTmRow {
     // SAFETY: the function's contract
     unsafe { *rows.add(y as usize) }
 }
@@ -46,7 +44,7 @@ unsafe fn row(rows: *const GeTmRow, y: c_ulong) -> GeTmRow {
 ///
 /// # Safety
 /// `i` is below the row's count.
-unsafe fn point_at(r: &GeTmRow, i: c_ulong) -> *mut GeTmPoint {
+unsafe fn point_at(r: &GeTmRow, i: u32) -> *mut GeTmPoint {
     // SAFETY: the function's contract
     unsafe { (r.items as *mut GeTmPoint).add(i as usize) }
 }
@@ -56,7 +54,7 @@ impl GeTerrainView {
     ///
     /// # Safety
     /// The tile exists.
-    pub unsafe fn tile(&self, x: c_ulong, y: c_ulong) -> *mut GeTmTile {
+    pub unsafe fn tile(&self, x: u32, y: u32) -> *mut GeTmTile {
         // SAFETY: the function's contract
         unsafe {
             let r = row(self.tile_rows, y);
@@ -68,7 +66,7 @@ impl GeTerrainView {
     ///
     /// # Safety
     /// The view's tile rows are `tile_row_count` long.
-    pub unsafe fn is_space_tile(&self, x: c_ulong, y: c_ulong) -> bool {
+    pub unsafe fn is_space_tile(&self, x: u32, y: u32) -> bool {
         // SAFETY: the tile is read only when it is valid
         unsafe { self.is_valid_tile(x, y) && (*self.tile(x, y)).water_info & SPACE != 0 }
     }
@@ -77,7 +75,7 @@ impl GeTerrainView {
     ///
     /// # Safety
     /// The tile exists.
-    unsafe fn is_water_tile(&self, x: c_ulong, y: c_ulong) -> bool {
+    unsafe fn is_water_tile(&self, x: u32, y: u32) -> bool {
         // SAFETY: the function's contract
         unsafe { (*self.tile(x, y)).water_info & WATER_MASK != 0 }
     }
@@ -88,14 +86,14 @@ impl GeTerrainView {
     ///
     /// # Safety
     /// The tile (`x`, `y`) exists.
-    pub unsafe fn shoreline(&self, space_map: bool, x: c_ulong, y: c_ulong) -> Option<u8> {
+    pub unsafe fn shoreline(&self, space_map: bool, x: u32, y: u32) -> Option<u8> {
         let neighbour = |i: usize| {
             let (dx, dy, _) = NEIGHBOURS[i];
-            ((dx as c_ulong).wrapping_add(x), (dy as c_ulong).wrapping_add(y))
+            ((dx as u32).wrapping_add(x), (dy as u32).wrapping_add(y))
         };
         // SAFETY: the function's contract; neighbours are read only when they are valid
         unsafe {
-            let mut shoreline: c_ulong;
+            let mut shoreline: u32;
             if space_map {
                 if !self.is_space_tile(x, y) {
                     return Some(0);
@@ -104,7 +102,7 @@ impl GeTerrainView {
                 for (i, &(_, _, bits)) in NEIGHBOURS.iter().enumerate() {
                     let (nx, ny) = neighbour(i);
                     if self.is_valid_tile(nx, ny) && !self.is_space_tile(nx, ny) {
-                        shoreline |= bits as c_ulong;
+                        shoreline |= bits as u32;
                     }
                 }
             } else {
@@ -115,7 +113,7 @@ impl GeTerrainView {
                 for (i, &(_, _, bits)) in NEIGHBOURS.iter().enumerate() {
                     let (nx, ny) = neighbour(i);
                     if self.is_valid_tile(nx, ny) && !self.is_water_tile(nx, ny) {
-                        shoreline |= bits as c_ulong;
+                        shoreline |= bits as u32;
                     }
                 }
             }
@@ -129,7 +127,7 @@ impl GeTerrainView {
 ///
 /// # Safety
 /// `point_rows` holds `point_row_count` rows and the point (`x`, `y`) exists.
-pub unsafe fn vertex_normal(point_rows: *const GeTmRow, point_row_count: c_ulong, x: c_ulong, y: c_ulong) -> GeVector {
+pub unsafe fn vertex_normal(point_rows: *const GeTmRow, point_row_count: u32, x: u32, y: u32) -> GeVector {
     // SAFETY: the function's contract; every other point is read only inside its row
     unsafe {
         let this_row = row(point_rows, y);
@@ -139,7 +137,7 @@ pub unsafe fn vertex_normal(point_rows: *const GeTmRow, point_row_count: c_ulong
         if y.wrapping_add(1) < point_row_count {
             let next = row(point_rows, y + 1);
             let other = x.wrapping_sub(next.start);
-            let at = |i: c_ulong| if i < next.count { (*point_at(&next, i)).z } else { z };
+            let at = |i: u32| if i < next.count { (*point_at(&next, i)).z } else { z };
             nw = at(other.wrapping_sub(1));
             n = at(other);
             ne = at(other.wrapping_add(1));
@@ -152,7 +150,7 @@ pub unsafe fn vertex_normal(point_rows: *const GeTmRow, point_row_count: c_ulong
         if y.wrapping_sub(1) < point_row_count {
             let previous = row(point_rows, y.wrapping_sub(1));
             let other = x.wrapping_sub(previous.start);
-            let at = |i: c_ulong| if i < previous.count { Some((*point_at(&previous, i)).z) } else { None };
+            let at = |i: u32| if i < previous.count { Some((*point_at(&previous, i)).z) } else { None };
             ne = match at(other.wrapping_sub(1)) {
                 Some(p) => p - ne,
                 None => z - ne,
@@ -186,15 +184,14 @@ pub unsafe fn vertex_normal(point_rows: *const GeTmRow, point_row_count: c_ulong
 /// What `UpdateFogOfWar` reads and writes besides the tile rows: the visible area and its point arrays
 /// (`[side][side]`, indexed `[x - bottom left x][y - bottom left y]`), the render vertices reached through a pointer
 /// to the first one's `mVisibility` and the vertex size.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct GeTerrainFog {
     pub visible_row_count: usize,
-    pub bottom_left_x: c_ulong,
-    pub bottom_left_y: c_ulong,
-    pub tile_width: c_ulong,
-    pub tile_height: c_ulong,
-    pub num_visible_tiles: c_ulong,
+    pub bottom_left_x: u32,
+    pub bottom_left_y: u32,
+    pub tile_width: u32,
+    pub tile_height: u32,
+    pub num_visible_tiles: u32,
     pub side: usize,
     pub terrain_point_visible: *const u8,
     pub water_point_visible: *const u8,
@@ -231,7 +228,7 @@ pub unsafe fn fog_of_war(view: &GeTerrainView, fog: &GeTerrainFog) -> Option<(f3
     let end_y = fog.tile_height.wrapping_add(2).wrapping_add(fog.bottom_left_y);
     // SAFETY: the function's contract; a tile is read only when it is valid
     unsafe {
-        let count = |x: c_ulong, y: c_ulong| (*view.tile(x, y)).reference_count;
+        let count = |x: u32, y: u32| (*view.tile(x, y)).reference_count;
         let mut ty = fog.bottom_left_y;
         let mut j = 0usize;
         while ty < end_y {
@@ -289,11 +286,11 @@ pub unsafe fn fog_of_war(view: &GeTerrainView, fog: &GeTerrainFog) -> Option<(f3
 pub unsafe fn save(
     io: &mut impl FieldIo,
     view: &GeTerrainView,
-    point_row_count: c_ulong,
-    width: c_long,
-    height: c_long,
-    fractal_seed: c_ulong,
-) -> c_long {
+    point_row_count: u32,
+    width: i32,
+    height: i32,
+    fractal_seed: u32,
+) -> i32 {
     let mut result = io.write_i32(width as i32);
     if result != OK {
         return result;
@@ -342,27 +339,26 @@ pub unsafe fn save(
 
 /// `Load`'s first step: the map size, each read through the member's old value (`FSFile::Read(long&)`). The C++
 /// builds the flat mesh when both succeed.
-pub fn load_size(io: &mut impl FieldIo, width: &mut c_long, height: &mut c_long) -> c_long {
+pub fn load_size(io: &mut impl FieldIo, width: &mut i32, height: &mut i32) -> i32 {
     let mut w = *width as i32;
     let result = io.read_i32(&mut w);
-    *width = w as c_long;
+    *width = w as i32;
     if result != OK {
         return result;
     }
     let mut h = *height as i32;
     let result = io.read_i32(&mut h);
-    *height = h as c_long;
+    *height = h as i32;
     result
 }
 
 /// The mesh's members `load_body` updates.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GeTerrainLoad {
-    pub space_tile_count: c_ulong,
+    pub space_tile_count: u32,
     pub minimum_z: f32,
     pub maximum_z: f32,
-    pub fractal_seed: c_ulong,
+    pub fractal_seed: u32,
     /// The fractal seed was read (successfully or not): the C++ recomputes the fractal from it.
     pub compute_fractal: bool,
 }
@@ -376,10 +372,10 @@ pub struct GeTerrainLoad {
 pub unsafe fn load_body(
     io: &mut impl FieldIo,
     view: &GeTerrainView,
-    point_row_count: c_ulong,
+    point_row_count: u32,
     valid_sets: &[u8; 256],
     state: &mut GeTerrainLoad,
-) -> c_long {
+) -> i32 {
     let mut result = OK;
     // SAFETY: the function's contract
     unsafe {
@@ -433,7 +429,7 @@ pub unsafe fn load_body(
     if result == OK {
         let mut seed = state.fractal_seed as u32;
         result = io.read_u32(&mut seed);
-        state.fractal_seed = seed as c_ulong;
+        state.fractal_seed = seed as u32;
         state.compute_fractal = true;
     }
     result
@@ -446,19 +442,19 @@ pub unsafe fn load_body(
 /// `mRightEdge` = x + y, `mBottomEdge` = x - y).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FlatMesh {
-    pub tile_rows: Vec<(c_ulong, c_ulong)>,
-    pub point_rows: Vec<(c_ulong, c_ulong)>,
-    pub left_edge: c_long,
-    pub top_edge: c_long,
-    pub right_edge: c_long,
-    pub bottom_edge: c_long,
+    pub tile_rows: Vec<(u32, u32)>,
+    pub point_rows: Vec<(u32, u32)>,
+    pub left_edge: i32,
+    pub top_edge: i32,
+    pub right_edge: i32,
+    pub bottom_edge: i32,
 }
 
 /// The rows of a diamond: `count` rows from (`height - 1`, `first_end`); the start falls to 0 and holds there `hold`
 /// times before it rises, the end rises to `count - 1` and holds there `hold` times before it falls.
-fn diamond_rows(height: c_long, count: c_ulong, first_end: c_ulong, hold: u32) -> Vec<(c_ulong, c_ulong)> {
+fn diamond_rows(height: i32, count: u32, first_end: u32, hold: u32) -> Vec<(u32, u32)> {
     let mut out = Vec::with_capacity(count as usize);
-    let mut start = (height as c_ulong).wrapping_sub(1);
+    let mut start = (height as u32).wrapping_sub(1);
     let mut end = first_end;
     let (mut falling, mut rising) = (true, true);
     let (mut bottom, mut top) = (0u32, 0u32);
@@ -493,12 +489,12 @@ fn diamond_rows(height: c_long, count: c_ulong, first_end: c_ulong, hold: u32) -
 }
 
 /// `CreateFlatMesh(width, height)`'s layout.
-pub fn flat_mesh(width: c_long, height: c_long) -> FlatMesh {
-    let tile_count = width.wrapping_add(height) as c_ulong;
+pub fn flat_mesh(width: i32, height: i32) -> FlatMesh {
+    let tile_count = width.wrapping_add(height) as u32;
     let point_count = tile_count.wrapping_add(1);
     FlatMesh {
-        tile_rows: diamond_rows(height, tile_count, height as c_ulong, 1),
-        point_rows: diamond_rows(height, point_count, (height as c_ulong).wrapping_add(1), 2),
+        tile_rows: diamond_rows(height, tile_count, height as u32, 1),
+        point_rows: diamond_rows(height, point_count, (height as u32).wrapping_add(1), 2),
         left_edge: height.wrapping_sub(1),
         top_edge: height,
         right_edge: width.wrapping_add(height).wrapping_sub(1).wrapping_add(width),
@@ -512,17 +508,17 @@ pub const WATER_GRID: usize = 33;
 /// `SetGlobalWaterState`'s 33 x 33 grid of water texture indices over `texture_count` textures: a fresh `URandom`
 /// (seed 1) draws one in 0..texture_count per cell, `UMFloatToLong` of `Generate() * count`, the count itself clamped
 /// to the last.
-pub fn water_texture_indices(texture_count: c_long) -> Vec<Vec<c_ulong>> {
+pub fn water_texture_indices(texture_count: i32) -> Vec<Vec<u32>> {
     let mut random = ee_base::random::URandom::new(0);
     let last = texture_count.wrapping_sub(1);
-    let mut grid = vec![vec![0 as c_ulong; WATER_GRID]; WATER_GRID];
+    let mut grid = vec![vec![0 as u32; WATER_GRID]; WATER_GRID];
     for row in grid.iter_mut() {
         for cell in row.iter_mut() {
-            let mut index = lrintf(random.generate() * (last.wrapping_add(1)) as f32) as c_long;
+            let mut index = lrintf(random.generate() * (last.wrapping_add(1)) as f32) as i32;
             if index == last.wrapping_add(1) {
                 index = last;
             }
-            *cell = index as c_ulong;
+            *cell = index as u32;
         }
     }
     grid
@@ -530,10 +526,10 @@ pub fn water_texture_indices(texture_count: c_long) -> Vec<Vec<c_ulong>> {
 
 /// `SetWaterColorSet`'s colour set index of a point of height `z`: its scaled depth times the set's last index,
 /// truncated (a negative product wraps as the x86-64 conversion does) and clamped to the last entry.
-pub fn water_color_index(texture_scale: f32, z: f32, set_size: c_ulong) -> c_ulong {
+pub fn water_color_index(texture_scale: f32, z: f32, set_size: u32) -> u32 {
     let height = texture_scale * z;
     let scaled = height * set_size.wrapping_sub(1) as f32;
-    let mut index = if scaled.is_nan() { 0 } else { scaled as i64 as c_ulong };
+    let mut index = if scaled.is_nan() { 0 } else { scaled as i64 as u32 };
     if index >= set_size {
         index = set_size.wrapping_sub(1);
     }
@@ -542,13 +538,7 @@ pub fn water_color_index(texture_scale: f32, z: f32, set_size: c_ulong) -> c_ulo
 
 /// `UpdateWaterAnimation`'s step at clock `now`: the whole periods elapsed since `last` advance the frame (modulo the
 /// frame count) and the last time; `None` before a period has passed.
-pub fn water_animation_step(
-    now: c_ulong,
-    last: c_ulong,
-    period: c_ulong,
-    frame: c_ulong,
-    frame_count: c_ulong,
-) -> Option<(c_ulong, c_ulong)> {
+pub fn water_animation_step(now: u32, last: u32, period: u32, frame: u32, frame_count: u32) -> Option<(u32, u32)> {
     let elapsed = now.wrapping_sub(last);
     if elapsed < period {
         return None;
@@ -594,7 +584,7 @@ mod tests {
         assert!(g.iter().all(|r| r.len() == WATER_GRID && r.iter().all(|&i| i < 6)));
         // URandom(1): the first draw is 0x343fd + 0x269ec3 over 2^31; its index at 6 textures
         let mut r = ee_base::random::URandom::new(1);
-        let first = lrintf(r.generate() * 6.0) as c_ulong;
+        let first = lrintf(r.generate() * 6.0) as u32;
         assert_eq!(g[0][0], first);
         assert_eq!(water_texture_indices(6), g); // the same every time
         assert!(water_texture_indices(1).iter().all(|r| r.iter().all(|&i| i == 0)));
@@ -626,13 +616,13 @@ mod tests {
         pub planes: [Ge3DPlane; 4],
     }
 
-    pub(crate) fn diamond(width: c_ulong, height: c_ulong, seed: u32) -> Diamond {
+    pub(crate) fn diamond(width: u32, height: u32, seed: u32) -> Diamond {
         let mut state = seed;
         let mut next = || {
             state = state.wrapping_mul(1664525).wrapping_add(1013904223);
             state >> 8
         };
-        let rows = |count: c_ulong, first_end: c_ulong, bottom_hold: u32| {
+        let rows = |count: u32, first_end: u32, bottom_hold: u32| {
             let mut out = Vec::new();
             let (mut start, mut end) = (height - 1, first_end);
             let (mut falling, mut rising) = (true, true);
@@ -706,7 +696,7 @@ mod tests {
             .map(|(&(start, count), p)| GeTmRow { start, count, items: p.as_ptr() as *const u8 })
             .collect();
         // SAFETY: at least one tile row
-        let planes = unsafe { crate::ge::terrain::edge_planes(tile_rows.as_ptr(), tile_rows.len() as c_ulong) };
+        let planes = unsafe { crate::ge::terrain::edge_planes(tile_rows.as_ptr(), tile_rows.len() as u32) };
         Diamond { points, tiles, point_rows, tile_rows, planes }
     }
 
@@ -715,7 +705,7 @@ mod tests {
             GeTerrainView {
                 point_rows: self.point_rows.as_ptr(),
                 tile_rows: self.tile_rows.as_ptr(),
-                tile_row_count: self.tile_rows.len() as c_ulong,
+                tile_row_count: self.tile_rows.len() as u32,
                 planes: self.planes.as_ptr(),
             }
         }
@@ -734,7 +724,7 @@ mod tests {
         unsafe {
             for (y, r) in d.point_rows.iter().enumerate() {
                 for x in r.start..r.start + r.count {
-                    let n = vertex_normal(v.point_rows, d.point_rows.len() as c_ulong, x, y as c_ulong);
+                    let n = vertex_normal(v.point_rows, d.point_rows.len() as u32, x, y as u32);
                     assert_eq!(n, GeVector::new(0.0, 0.0, 5.0));
                 }
             }
@@ -746,14 +736,14 @@ mod tests {
         let mut d = diamond(4, 4, 1);
         for r in &mut d.point_rows.iter().zip(&mut d.points) {
             for (i, p) in r.1.iter_mut().enumerate() {
-                p.z = (r.0.start + i as c_ulong) as f32; // rises with x
+                p.z = (r.0.start + i as u32) as f32; // rises with x
             }
         }
         let v = d.view();
         // an inner point: W is one lower, E one higher
         let (x, y) = (4, 4);
         // SAFETY: an inner point
-        let n = unsafe { vertex_normal(v.point_rows, d.point_rows.len() as c_ulong, x, y) };
+        let n = unsafe { vertex_normal(v.point_rows, d.point_rows.len() as u32, x, y) };
         assert!(n.x < 0.0, "{n:?}");
         assert_eq!(n.z, 5.0);
     }
@@ -769,23 +759,23 @@ mod tests {
         // one water tile in the middle row
         let (wy, wi) = (2usize, 1usize);
         d.tiles[wy][wi].water_info = 1;
-        let wx = d.tile_rows[wy].start + wi as c_ulong;
+        let wx = d.tile_rows[wy].start + wi as u32;
         let v = d.view();
         // SAFETY: tiles of the diamond
         unsafe {
-            let s = v.shoreline(false, wx, wy as c_ulong).unwrap();
+            let s = v.shoreline(false, wx, wy as u32).unwrap();
             assert_eq!(s & 1, 1);
             assert_ne!(s & 0x1e, 0, "land around it");
             // a land tile is left alone
             assert_eq!(v.shoreline(false, d.tile_rows[0].start, 0), None);
             // a space map: a non-space tile gets 0
-            assert_eq!(v.shoreline(true, wx, wy as c_ulong), Some(0));
+            assert_eq!(v.shoreline(true, wx, wy as u32), Some(0));
         }
         d.tiles[wy][wi].water_info = 0x80;
         let v = d.view();
         // SAFETY: as above
         unsafe {
-            let s = v.shoreline(true, wx, wy as c_ulong).unwrap();
+            let s = v.shoreline(true, wx, wy as u32).unwrap();
             assert_eq!(s & 1, 0);
             assert_ne!(s, 0);
         }
@@ -795,7 +785,7 @@ mod tests {
     fn save_then_load_restores_every_field() {
         let d = diamond(5, 4, 9);
         let v = d.view();
-        let n = d.point_rows.len() as c_ulong;
+        let n = d.point_rows.len() as u32;
         let mut out = BufferIo::writer();
         // SAFETY: the diamond's rows
         assert_eq!(unsafe { save(&mut out, &v, n, 5, 4, 0xdead_beef) }, OK);
@@ -818,7 +808,7 @@ mod tests {
         assert!(state.compute_fractal);
         assert_eq!(state.fractal_seed, 0xdead_beef);
         let spaces = d.tiles.iter().flatten().filter(|t| t.water_info & 0x80 != 0).count();
-        assert_eq!(state.space_tile_count, spaces as c_ulong);
+        assert_eq!(state.space_tile_count, spaces as u32);
         for (a, b) in d.tiles.iter().flatten().zip(back.tiles.iter_mut().flatten()) {
             assert_eq!(b.water_info, a.water_info);
             assert_eq!(b.texture_set_id, if a.texture_set_id == 3 { 0 } else { a.texture_set_id });
@@ -834,7 +824,7 @@ mod tests {
     fn a_short_file_stops_at_the_failed_read() {
         let d = diamond(3, 3, 2);
         let v = d.view();
-        let n = d.point_rows.len() as c_ulong;
+        let n = d.point_rows.len() as u32;
         let mut out = BufferIo::writer();
         // SAFETY: the diamond's rows
         assert_eq!(unsafe { save(&mut out, &v, n, 3, 3, 7) }, OK);
@@ -860,11 +850,11 @@ mod tests {
         let d = diamond(3, 3, 2);
         let mut out = BufferIo { write_limit: 9, ..BufferIo::writer() };
         // SAFETY: the diamond's rows
-        assert_eq!(unsafe { save(&mut out, &d.view(), d.point_rows.len() as c_ulong, 3, 3, 7) }, FAILED);
+        assert_eq!(unsafe { save(&mut out, &d.view(), d.point_rows.len() as u32, 3, 3, 7) }, FAILED);
         assert_eq!(out.bytes.len(), 9);
         let mut out = BufferIo { write_limit: 3, ..BufferIo::writer() };
         // SAFETY: as above
-        assert_eq!(unsafe { save(&mut out, &d.view(), d.point_rows.len() as c_ulong, 3, 3, 7) }, FAILED);
+        assert_eq!(unsafe { save(&mut out, &d.view(), d.point_rows.len() as u32, 3, 3, 7) }, FAILED);
         assert!(out.bytes.is_empty());
     }
 

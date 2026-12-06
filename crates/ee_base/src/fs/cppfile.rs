@@ -9,7 +9,9 @@
 //! The text calls are the `char*` overloads (`UString::Load`/`Save` used them), the byte calls the `unsigned char*`
 //! ones; the C++ classes implement both the same way.
 
-use std::ffi::{c_char, c_long, c_ulong, c_void};
+#![deny(unsafe_op_in_unsafe_fn)]
+
+use std::ffi::{c_char, c_void};
 
 use crate::fs::file::{FsFile, FsWrite};
 use crate::fs::memfile::EeFsMemFile;
@@ -34,11 +36,20 @@ unsafe fn memory(file: *mut c_void) -> Option<*mut EeFsMemFile> {
 /// # Safety
 /// `file` is a live C++ file, `out` valid for `length` bytes.
 #[allow(clippy::unnecessary_cast)] // (c_long: 32 bits on Windows, 64 on LP64)
-unsafe fn read(file: *mut c_void, out: *mut u8, length: c_ulong, read: *mut c_ulong) -> i32 {
+unsafe fn read(file: *mut c_void, out: *mut u8, length: u32, read: *mut u32) -> i32 {
     // SAFETY: the function's contract
     unsafe {
         match (memory(file), read.is_null()) {
-            (Some(m), _) => crate::fs::ffi::ee_fs_mem_read(m, out, length as usize, read),
+            (Some(m), _) => {
+                let mut empty = [];
+                let slice =
+                    if length == 0 { &mut empty[..] } else { std::slice::from_raw_parts_mut(out, length as usize) };
+                let (result, got) = (*m).read(slice);
+                if let (Some(got), false) = (got, read.is_null()) {
+                    *read = got as u32;
+                }
+                result
+            }
             (None, false) => crate::fs::spec::ee_fs_spec_read(file as *const EeFsSpec, out, length, read) as i32,
             (None, true) => crate::fs::spec::ee_fs_spec_read_value(file as *const EeFsSpec, out, length) as i32,
         }
@@ -50,11 +61,18 @@ unsafe fn read(file: *mut c_void, out: *mut u8, length: c_ulong, read: *mut c_ul
 /// # Safety
 /// `file` is a live C++ file, `data` valid for `length` bytes.
 #[allow(clippy::unnecessary_cast)] // (c_long: 32 bits on Windows, 64 on LP64)
-unsafe fn write(file: *mut c_void, data: *const u8, length: c_ulong, written: *mut c_ulong) -> i32 {
+unsafe fn write(file: *mut c_void, data: *const u8, length: u32, written: *mut u32) -> i32 {
     // SAFETY: the function's contract
     unsafe {
         match (memory(file), written.is_null()) {
-            (Some(m), _) => crate::fs::ffi::ee_fs_mem_write(m, data, length as usize, written),
+            (Some(m), _) => {
+                let slice = if length == 0 { &[][..] } else { std::slice::from_raw_parts(data, length as usize) };
+                let (result, wrote) = (*m).write(slice);
+                if !written.is_null() {
+                    *written = wrote as u32;
+                }
+                result
+            }
             (None, false) => crate::fs::spec::ee_fs_spec_write(file as *const EeFsSpec, data, length, written) as i32,
             (None, true) => crate::fs::spec::ee_fs_spec_write_value(file as *const EeFsSpec, data, length) as i32,
         }
@@ -68,7 +86,7 @@ unsafe fn write(file: *mut c_void, data: *const u8, length: c_ulong, written: *m
 ///
 /// # Safety
 /// `file` is a live C++ `FSFile`, `out` valid for `length` bytes, `r` writable.
-pub unsafe fn file_read(file: *mut c_void, out: *mut u8, length: c_ulong, r: *mut c_ulong) -> i32 {
+pub unsafe fn file_read(file: *mut c_void, out: *mut u8, length: u32, r: *mut u32) -> i32 {
     // SAFETY: the function's contract
     unsafe { read(file, out, length, r) }
 }
@@ -77,7 +95,7 @@ pub unsafe fn file_read(file: *mut c_void, out: *mut u8, length: c_ulong, r: *mu
 ///
 /// # Safety
 /// `file` is a live C++ `FSFile`, `data` valid for `length` bytes.
-pub unsafe fn file_write(file: *mut c_void, data: *const u8, length: c_ulong, w: *mut c_ulong) -> i32 {
+pub unsafe fn file_write(file: *mut c_void, data: *const u8, length: u32, w: *mut u32) -> i32 {
     // SAFETY: the function's contract
     unsafe { write(file, data, length, w) }
 }
@@ -86,13 +104,13 @@ pub unsafe fn file_write(file: *mut c_void, data: *const u8, length: c_ulong, w:
 ///
 /// # Safety
 /// `file` is a live C++ `FSFile`.
-pub unsafe fn file_create(file: *mut c_void) -> c_long {
+pub unsafe fn file_create(file: *mut c_void) -> i32 {
     // SAFETY: the function's contract
     unsafe {
         match memory(file) {
             Some(m) => {
-                if crate::fs::ffi::ee_fs_mem_data(m).is_null() {
-                    crate::lle_enums::ESError::kErrorFailed as c_long
+                if (*m).data().is_none() {
+                    crate::lle_enums::ESError::kErrorFailed as i32
                 } else {
                     0
                 }
@@ -106,11 +124,11 @@ pub unsafe fn file_create(file: *mut c_void) -> c_long {
 ///
 /// # Safety
 /// `file` is a live C++ `FSFile`.
-pub unsafe fn file_open(file: *mut c_void, access: c_ulong) -> c_long {
+pub unsafe fn file_open(file: *mut c_void, access: u32) -> i32 {
     // SAFETY: the function's contract
     unsafe {
         match memory(file) {
-            Some(m) => crate::fs::ffi::ee_fs_mem_open(m) as c_long,
+            Some(m) => (*m).open() as i32,
             None => crate::fs::spec::ee_fs_spec_open(file as *mut EeFsSpec, access),
         }
     }
@@ -120,13 +138,13 @@ pub unsafe fn file_open(file: *mut c_void, access: c_ulong) -> c_long {
 ///
 /// # Safety
 /// `file` is a live C++ `FSFile`.
-pub unsafe fn file_close(file: *mut c_void) -> c_long {
+pub unsafe fn file_close(file: *mut c_void) -> i32 {
     // SAFETY: the function's contract
     unsafe {
         match memory(file) {
             Some(m) => {
                 let o = file as *mut EeFsMemFileObj;
-                crate::fs::ffi::ee_fs_mem_close_disk(m, &mut (*o).spec.stream, &(*o).temporary_file_name) as c_long
+                crate::fs::ffi::ee_fs_mem_close_disk(m, &mut (*o).spec.stream, &(*o).temporary_file_name) as i32
             }
             None => crate::fs::spec::ee_fs_spec_close(file as *mut EeFsSpec),
         }
@@ -137,11 +155,11 @@ pub unsafe fn file_close(file: *mut c_void) -> c_long {
 ///
 /// # Safety
 /// `file` is a live C++ `FSFile`.
-pub unsafe fn file_delete(file: *mut c_void) -> c_long {
+pub unsafe fn file_delete(file: *mut c_void) -> i32 {
     // SAFETY: the function's contract
     unsafe {
         match memory(file) {
-            Some(m) => crate::fs::ffi::ee_fs_mem_delete(m) as c_long,
+            Some(m) => (*m).delete() as i32,
             None => crate::fs::spec::ee_fs_basic_delete(file as *const EeFsSpec),
         }
     }
@@ -160,11 +178,14 @@ pub unsafe fn file_is_open(file: *mut c_void) -> bool {
 ///
 /// # Safety
 /// `file` is a live C++ `FSFile`, `out` writable.
-pub unsafe fn file_length(file: *mut c_void, out: *mut c_ulong) -> c_long {
+pub unsafe fn file_length(file: *mut c_void, out: *mut u32) -> i32 {
     // SAFETY: the function's contract
     unsafe {
         match memory(file) {
-            Some(m) => crate::fs::ffi::ee_fs_mem_get_length(m, out) as c_long,
+            Some(m) => {
+                *out = (*m).length() as u32;
+                crate::fs::status::OK
+            }
             None => crate::fs::spec::ee_fs_spec_get_length(file as *const EeFsSpec, out),
         }
     }
@@ -184,7 +205,7 @@ pub unsafe fn file_name(file: *mut c_void) -> *const c_char {
 // `FSFileSpec`'s (spec.rs) or an `FSMemoryFile`'s (memfile.rs over its contents)
 
 /// kErrorFailed, the memory file's answer to the disk-only members.
-const FAILED: c_long = crate::lle_enums::ESError::kErrorFailed as c_long;
+const FAILED: i32 = crate::lle_enums::ESError::kErrorFailed as i32;
 
 /// The memory file's object (its contents and temporary file), if `s` is an `FSMemoryFile`.
 ///
@@ -199,7 +220,7 @@ unsafe fn memory_obj(s: *mut EeFsSpec) -> Option<*mut EeFsMemFileObj> {
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`.
-pub unsafe fn ee_fs_file_delete(s: *mut EeFsSpec) -> c_long {
+pub unsafe fn ee_fs_file_delete(s: *mut EeFsSpec) -> i32 {
     // SAFETY: the function's contract
     unsafe { file_delete(s.cast()) }
 }
@@ -208,8 +229,7 @@ pub unsafe fn ee_fs_file_delete(s: *mut EeFsSpec) -> c_long {
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_close(s: *mut EeFsSpec) -> c_long {
+pub unsafe fn ee_fs_file_close(s: *mut EeFsSpec) -> i32 {
     // SAFETY: the function's contract
     unsafe { file_close(s.cast()) }
 }
@@ -218,16 +238,11 @@ pub unsafe extern "C" fn ee_fs_file_close(s: *mut EeFsSpec) -> c_long {
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`, `destination` a C string.
-pub unsafe fn ee_fs_file_copy(
-    s: *mut EeFsSpec,
-    destination: *const c_char,
-    overwrite: bool,
-    keep_times: bool,
-) -> c_long {
+pub unsafe fn ee_fs_file_copy(s: *mut EeFsSpec, destination: *const c_char, overwrite: bool, keep_times: bool) -> i32 {
     // SAFETY: the function's contract
     unsafe {
         match memory_obj(s) {
-            Some(o) => crate::fs::ffi::ee_fs_mem_copy_disk((*o).state, destination, overwrite) as c_long,
+            Some(o) => crate::fs::ffi::ee_fs_mem_copy_disk((*o).state, destination, overwrite) as i32,
             None => crate::fs::spec::ee_fs_spec_copy(s, destination, overwrite, keep_times),
         }
     }
@@ -237,7 +252,7 @@ pub unsafe fn ee_fs_file_copy(
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`.
-pub unsafe fn ee_fs_file_create(s: *mut EeFsSpec) -> c_long {
+pub unsafe fn ee_fs_file_create(s: *mut EeFsSpec) -> i32 {
     // SAFETY: the function's contract
     unsafe { file_create(s.cast()) }
 }
@@ -246,7 +261,7 @@ pub unsafe fn ee_fs_file_create(s: *mut EeFsSpec) -> c_long {
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`, `mode` a C string.
-pub unsafe fn ee_fs_file_fopen(s: *mut EeFsSpec, mode: *const c_char) -> c_long {
+pub unsafe fn ee_fs_file_fopen(s: *mut EeFsSpec, mode: *const c_char) -> i32 {
     // SAFETY: the function's contract
     unsafe {
         match memory_obj(s) {
@@ -255,7 +270,7 @@ pub unsafe fn ee_fs_file_fopen(s: *mut EeFsSpec, mode: *const c_char) -> c_long 
                 mode,
                 &mut (*o).spec.stream,
                 &mut (*o).temporary_file_name,
-            ) as c_long,
+            ) as i32,
             None => crate::fs::spec::ee_fs_spec_fopen(s, mode),
         }
     }
@@ -272,7 +287,7 @@ pub unsafe fn ee_fs_file_first_file(
     out: *mut EeFsSpec,
     startup_volume: *const EeFsString,
     startup_directory: *const EeFsString,
-) -> c_long {
+) -> i32 {
     // SAFETY: the function's contract
     unsafe {
         match memory_obj(s) {
@@ -295,7 +310,7 @@ pub unsafe fn ee_fs_file_is_open(s: *const EeFsSpec) -> bool {
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`, `out` writable.
-pub unsafe fn ee_fs_file_get_length(s: *const EeFsSpec, out: *mut c_ulong) -> c_long {
+pub unsafe fn ee_fs_file_get_length(s: *const EeFsSpec, out: *mut u32) -> i32 {
     // SAFETY: the function's contract
     unsafe { file_length(s as *mut c_void, out) }
 }
@@ -304,7 +319,7 @@ pub unsafe fn ee_fs_file_get_length(s: *const EeFsSpec, out: *mut c_ulong) -> c_
 ///
 /// # Safety
 /// `s` and `out` are live C++ files.
-pub unsafe fn ee_fs_file_next_file(s: *mut EeFsSpec, out: *mut EeFsSpec) -> c_long {
+pub unsafe fn ee_fs_file_next_file(s: *mut EeFsSpec, out: *mut EeFsSpec) -> i32 {
     // SAFETY: the function's contract
     unsafe {
         match memory_obj(s) {
@@ -318,11 +333,14 @@ pub unsafe fn ee_fs_file_next_file(s: *mut EeFsSpec, out: *mut EeFsSpec) -> c_lo
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`, `out` writable.
-pub unsafe fn ee_fs_file_get_position(s: *const EeFsSpec, out: *mut c_long) -> c_long {
+pub unsafe fn ee_fs_file_get_position(s: *const EeFsSpec, out: *mut i32) -> i32 {
     // SAFETY: the function's contract
     unsafe {
         match memory_obj(s as *mut EeFsSpec) {
-            Some(o) => crate::fs::ffi::ee_fs_mem_get_position((*o).state, out) as c_long,
+            Some(o) => {
+                *out = (*(*o).state).position() as i32;
+                crate::fs::status::OK
+            }
             None => crate::fs::spec::ee_fs_spec_get_position(s, out),
         }
     }
@@ -332,8 +350,7 @@ pub unsafe fn ee_fs_file_get_position(s: *const EeFsSpec, out: *mut c_long) -> c
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_open(s: *mut EeFsSpec, access: c_ulong) -> c_long {
+pub unsafe fn ee_fs_file_open(s: *mut EeFsSpec, access: u32) -> i32 {
     // SAFETY: the function's contract
     unsafe { file_open(s.cast(), access) }
 }
@@ -343,9 +360,9 @@ pub unsafe extern "C" fn ee_fs_file_open(s: *mut EeFsSpec, access: c_ulong) -> c
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`, `out` valid for `length` bytes.
-pub unsafe fn ee_fs_file_read(s: *mut EeFsSpec, out: *mut u8, length: c_ulong, read: *mut c_ulong) -> c_long {
+pub unsafe fn ee_fs_file_read(s: *mut EeFsSpec, out: *mut u8, length: u32, read: *mut u32) -> i32 {
     // SAFETY: the function's contract
-    unsafe { file_read(s.cast(), out, length, read) as c_long }
+    unsafe { file_read(s.cast(), out, length, read) as i32 }
 }
 
 /// `FSFile::SetPosition(offset, origin, extend)` by kind (a memory file: within the written data).
@@ -353,11 +370,11 @@ pub unsafe fn ee_fs_file_read(s: *mut EeFsSpec, out: *mut u8, length: c_ulong, r
 /// # Safety
 /// `s` is a live C++ `FSFile`.
 #[allow(clippy::unnecessary_cast)] // (c_long/c_ulong: 32 bits on Windows, 64 on LP64)
-pub unsafe fn ee_fs_file_set_position(s: *mut EeFsSpec, offset: c_long, origin: c_ulong, extend: bool) -> c_long {
+pub unsafe fn ee_fs_file_set_position(s: *mut EeFsSpec, offset: i32, origin: u32, extend: bool) -> i32 {
     // SAFETY: the function's contract
     unsafe {
         match memory_obj(s) {
-            Some(o) => crate::fs::ffi::ee_fs_mem_set_position((*o).state, offset as i64, origin as u32) as c_long,
+            Some(o) => (*(*o).state).set_position(offset as i64, origin as u32) as i32,
             None => crate::fs::spec::ee_fs_spec_set_position(s, offset, origin, extend),
         }
     }
@@ -368,19 +385,19 @@ pub unsafe fn ee_fs_file_set_position(s: *mut EeFsSpec, offset: c_long, origin: 
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`, `data` valid for `length` bytes.
-pub unsafe fn ee_fs_file_write(s: *mut EeFsSpec, data: *const u8, length: c_ulong, written: *mut c_ulong) -> c_long {
+pub unsafe fn ee_fs_file_write(s: *mut EeFsSpec, data: *const u8, length: u32, written: *mut u32) -> i32 {
     // SAFETY: the function's contract
-    unsafe { file_write(s.cast(), data, length, written) as c_long }
+    unsafe { file_write(s.cast(), data, length, written) as i32 }
 }
 
 unsafe fn read_value<T>(file: *mut c_void, value: &mut T) -> i32 {
     // SAFETY: as `read`
-    unsafe { read(file, (value as *mut T).cast(), size_of::<T>() as c_ulong, std::ptr::null_mut()) }
+    unsafe { read(file, (value as *mut T).cast(), size_of::<T>() as u32, std::ptr::null_mut()) }
 }
 
 unsafe fn write_value<T>(file: *mut c_void, value: T) -> i32 {
     // SAFETY: as `write`
-    unsafe { write(file, (&value as *const T).cast(), size_of::<T>() as c_ulong, std::ptr::null_mut()) }
+    unsafe { write(file, (&value as *const T).cast(), size_of::<T>() as u32, std::ptr::null_mut()) }
 }
 
 unsafe fn is_open(file: *mut c_void) -> bool {
@@ -402,14 +419,14 @@ impl CppFile {
         unsafe { write_value(self.0, value) }
     }
     /// `Read(char*, length, read)`: the status and the count.
-    pub fn read_text(&mut self, out: &mut [u8]) -> (i32, c_ulong) {
+    pub fn read_text(&mut self, out: &mut [u8]) -> (i32, u32) {
         #[cfg(test)]
         if let Some(res) = tests::with_mem(self.0, |m| m.read_any(out, "read_text")) {
             return res;
         }
-        let mut r: c_ulong = 0;
+        let mut r: u32 = 0;
         // SAFETY: the file is the live C++ object this was made from; `out` is valid for its length
-        let status = unsafe { read(self.0, out.as_mut_ptr(), out.len() as c_ulong, &mut r) };
+        let status = unsafe { read(self.0, out.as_mut_ptr(), out.len() as u32, &mut r) };
         (status, r)
     }
     /// `Read(int32_t&)`.
@@ -508,14 +525,14 @@ impl CppFile {
         self.write_val(u8::from(value))
     }
     /// `Write(const char*, length, written)`: the status and the count.
-    pub fn write_text(&mut self, data: &[u8]) -> (i32, c_ulong) {
+    pub fn write_text(&mut self, data: &[u8]) -> (i32, u32) {
         #[cfg(test)]
         if let Some(res) = tests::with_mem(self.0, |m| m.write_any(data, "write_text")) {
             return res;
         }
-        let mut written: c_ulong = 0;
+        let mut written: u32 = 0;
         // SAFETY: as `read_text`
-        let status = unsafe { write(self.0, data.as_ptr(), data.len() as c_ulong, &mut written) };
+        let status = unsafe { write(self.0, data.as_ptr(), data.len() as u32, &mut written) };
         (status, written)
     }
 }
@@ -526,13 +543,13 @@ impl CppFile {
 /// # Safety
 /// `file` is a live C++ `FSFile*`; `value` is valid.
 #[allow(clippy::unnecessary_cast)] // (c_long/c_ulong: 32 bits on Windows, 64 on LP64)
-pub unsafe fn ee_fs_read_long(file: *mut c_void, value: *mut c_long) -> c_long {
+pub unsafe fn ee_fs_read_long(file: *mut c_void, value: *mut i32) -> i32 {
     // SAFETY: the function's contract
     unsafe {
         let mut v = *value as i32;
         let status = CppFile(file).read_i32(&mut v);
-        *value = v as c_long;
-        status as c_long
+        *value = v as i32;
+        status as i32
     }
 }
 
@@ -540,15 +557,14 @@ pub unsafe fn ee_fs_read_long(file: *mut c_void, value: *mut c_long) -> c_long {
 ///
 /// # Safety
 /// As [`ee_fs_read_long`].
-#[no_mangle]
 #[allow(clippy::unnecessary_cast)] // (c_long/c_ulong: 32 bits on Windows, 64 on LP64)
-pub unsafe extern "C" fn ee_fs_read_ulong(file: *mut c_void, value: *mut c_ulong) -> c_long {
+pub unsafe fn ee_fs_read_ulong(file: *mut c_void, value: *mut u32) -> i32 {
     // SAFETY: the function's contract
     unsafe {
         let mut v = *value as u32;
         let status = CppFile(file).read_u32(&mut v);
-        *value = v as c_ulong;
-        status as c_long
+        *value = v as u32;
+        status as i32
     }
 }
 
@@ -568,9 +584,9 @@ impl FsFile for CppFile {
         if let Some((status, r)) = tests::with_mem(self.0, |m| m.read_any(out, "read_bytes")) {
             return (status, r as u32);
         }
-        let mut r: c_ulong = 0;
+        let mut r: u32 = 0;
         // SAFETY: as `read_text`
-        let status = unsafe { read(self.0, out.as_mut_ptr(), out.len() as c_ulong, &mut r) };
+        let status = unsafe { read(self.0, out.as_mut_ptr(), out.len() as u32, &mut r) };
         (status, r as u32)
     }
     fn read_text(&mut self, out: &mut [u8]) -> (i32, u32) {
@@ -594,9 +610,9 @@ impl FsWrite for CppFile {
         if let Some((status, w)) = tests::with_mem(self.0, |m| m.write_any(data, "write_bytes")) {
             return (status, w as u32);
         }
-        let mut written: c_ulong = 0;
+        let mut written: u32 = 0;
         // SAFETY: as `read_text`
-        let status = unsafe { write(self.0, data.as_ptr(), data.len() as c_ulong, &mut written) };
+        let status = unsafe { write(self.0, data.as_ptr(), data.len() as u32, &mut written) };
         (status, written as u32)
     }
     fn write_text(&mut self, data: &[u8]) -> (i32, u32) {
@@ -627,22 +643,22 @@ pub(crate) mod tests {
             self.pos += 4;
             0
         }
-        pub(super) fn read_any(&mut self, out: &mut [u8], what: &str) -> (i32, c_ulong) {
+        pub(super) fn read_any(&mut self, out: &mut [u8], what: &str) -> (i32, u32) {
             self.log.push(format!("{what} {}", out.len()));
             let k = (self.data.len() - self.pos).min(out.len());
             out[..k].copy_from_slice(&self.data[self.pos..self.pos + k]);
             self.pos += k;
-            (0, k as c_ulong)
+            (0, k as u32)
         }
         pub(super) fn write_u32(&mut self, v: u32) -> i32 {
             self.log.push(format!("write_u32 {v}"));
             self.data.extend_from_slice(&v.to_le_bytes());
             0
         }
-        pub(super) fn write_any(&mut self, data: &[u8], what: &str) -> (i32, c_ulong) {
+        pub(super) fn write_any(&mut self, data: &[u8], what: &str) -> (i32, u32) {
             self.log.push(format!("{what} {}", data.len()));
             self.data.extend_from_slice(data);
-            (0, data.len() as c_ulong)
+            (0, data.len() as u32)
         }
         pub(super) fn read_i32(&mut self, v: &mut i32) -> i32 {
             let mut u = 0u32;
@@ -747,11 +763,11 @@ pub(crate) mod tests {
     #[test]
     fn a_long_is_read_through_a_32_bit_copy_kept_on_a_short_read() {
         let ((), m) = with_file(&[0xfe, 0xff, 0xff, 0xff, 1, 2], |f| {
-            let mut v: c_long = 5;
+            let mut v: i32 = 5;
             // SAFETY: a registered file and a valid value
             assert_eq!(unsafe { ee_fs_read_long(f.0, &mut v) }, 0);
             assert_eq!(v, -2);
-            let mut u: c_ulong = 9;
+            let mut u: u32 = 9;
             // SAFETY: as above
             assert_eq!(unsafe { ee_fs_read_ulong(f.0, &mut u) }, 0x12);
             assert_eq!(u, 9);
@@ -813,7 +829,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_memory_file_is_read_and_written_by_its_kind() {
-        use crate::fs::ffi::{ee_fs_mem_free, ee_fs_mem_new, ee_fs_mem_set_position};
+        use crate::fs::ffi::ee_fs_mem_new;
         use crate::fs::spec::{EeFsMemFileObj, EeFsString, TempSpec, EE_FS_KIND_MEMORY};
         let mut spec = TempSpec::new().into_inner();
         spec.kind = EE_FS_KIND_MEMORY;
@@ -825,7 +841,7 @@ pub(crate) mod tests {
         assert_eq!(f.write_bool(true), 0);
         assert_eq!(CppFile::write_text(&mut f, b"ab"), (0, 2));
         // SAFETY: the live contents
-        unsafe { ee_fs_mem_set_position(state, 0, 0) };
+        unsafe { (*state).set_position(0, 0) };
         let (mut v, mut b, mut t) = (0u32, false, [0u8; 2]);
         assert_eq!(f.read_u32(&mut v), 0);
         assert_eq!(f.read_bool(&mut b), 0);
@@ -833,6 +849,6 @@ pub(crate) mod tests {
         assert_eq!((v, b, &t), (0x0403_0201, true, b"ab"));
         assert_ne!(f.read_u8(&mut 0), 0);
         // SAFETY: made above
-        unsafe { ee_fs_mem_free(state) };
+        unsafe { drop(Box::from_raw(state)) };
     }
 }

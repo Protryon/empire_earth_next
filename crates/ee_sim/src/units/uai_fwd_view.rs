@@ -10,7 +10,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -37,8 +36,6 @@ use crate::units::update::{
     EE_UNITS_UPD_TURRETS,
 };
 use crate::world::heads::{COMPLEX_UNIT_FIELDS, UNIT_FIELDS};
-use crate::world::layout::layout;
-use crate::world::unit_class_fields::EeUnitsUnitClassFields;
 use crate::world::unit_fields::{bool_byte, EeUnitsComplexUnitFields, EeUnitsUnitFields};
 
 fn p(h: u64) -> *mut c_void {
@@ -76,13 +73,7 @@ pub(crate) unsafe fn action_changed(class: u64, unit: u64) -> i64 {
 pub(crate) unsafe fn start_action(unit: u64, action: i64) -> i64 {
     // SAFETY: the caller's contract
     unsafe {
-        crate::units::cu_body::game::ee_units_cu_body(
-            EE_UNITS_CU_DO_START_ACTION,
-            p(unit),
-            action as c_long as i64,
-            0,
-            0,
-        )
+        crate::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, p(unit), action as i32 as i64, 0, 0)
     };
     0
 }
@@ -91,7 +82,7 @@ pub(crate) unsafe fn start_action(unit: u64, action: i64) -> i64 {
 ///
 /// # Safety
 /// A live complex unit.
-pub(crate) unsafe fn find_passenger(unit: u64, id: c_ulong) -> i64 {
+pub(crate) unsafe fn find_passenger(unit: u64, id: u32) -> i64 {
     // SAFETY: the caller's contract
     unsafe { crate::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_FIND_PASSENGER, p(unit), id as i64, 0, 0) }
 }
@@ -101,11 +92,7 @@ pub(crate) unsafe fn find_passenger(unit: u64, id: c_ulong) -> i64 {
 /// # Safety
 /// A live complex unit; `point` three writable floats.
 pub(crate) unsafe fn next_waypoint_point(unit: u64, point: *mut f32) -> i64 {
-    // SAFETY: the unit's waypoint list handle (its member's first word, never null)
-    let list = unsafe { crate::units::uc_view::word(unit, layout().complex_waypoints) };
-    // SAFETY: the live list
-    let list = unsafe { &*(list as usize as *const crate::units::waypoints::EeUnitsWaypoints) };
-    match list.path_start() {
+    match crate::units::waypoints::with_list(unit, |l| l.path_start()).flatten() {
         Some((p, _)) => {
             // SAFETY: the caller's contract: three writable floats
             unsafe { std::ptr::copy_nonoverlapping(p.as_ptr(), point, 3) };
@@ -265,7 +252,7 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
             }
             // units round 21 (fork E): `gWorld.mMap->GetTile(c, d)` is a space tile
             crate::units::uai_cond::EE_UNITS_UAI_SPACE_TILE => crate::units::goal_fwd_view::world_map(|m| {
-                i64::from(m.tile(c as c_long as i64, d as c_long as i64).is_some_and(|t| t.terrain_type() == 12))
+                i64::from(m.tile(c as i32 as i64, d as i32 as i64).is_some_and(|t| t.terrain_type() == 12))
             }),
             // units round 21 (fork G): `((EEHerd*)b)->GetAnimal()`'s group attack, parental vengeance, group flee
             crate::units::uai_cond::EE_UNITS_UAI_HERD_GROUP_ATTACK => {
@@ -282,7 +269,7 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
             // units round 21 (fork G): `EEGetConversionCost(a)` (uc_host_fwd.rs)
             crate::units::cls_condition::EE_UNITS_COND_CONVERSION_COST => crate::units::uc_host_fwd::conversion_cost(a),
             EE_UNITS_UAI_CONVERT_ATTACK => i64::from(crate::combat::goal_attack::ee_combat_attack_of(b).convert != 0),
-            EE_UNITS_UAI_FIND_PASSENGER => find_passenger(a, c as c_ulong),
+            EE_UNITS_UAI_FIND_PASSENGER => find_passenger(a, c as u32),
             EE_UNITS_AI_H_START_ACTION => start_action(a, c),
             EE_UNITS_AI_H_ACTION_CHANGED => action_changed(class_of(a), a),
             // units round 20 (fork C): the target's class's IsLandBuilding (uck_dispatch.rs); the record's queue
@@ -292,11 +279,11 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
             ),
             // units round 21 (fork B): the trigger host's one-call statements
             EE_UNITS_COND_CAN_BE_ATTACKED => {
-                let class = (b as usize + layout().unit_class_fields as usize) as *const EeUnitsUnitClassFields;
-                i64::from(bool_byte(std::ptr::addr_of!((*class).mIsFlare)) == 0)
+                let class = &(*(b as usize as *const crate::world::UnitClass)).fields;
+                i64::from(bool_byte(std::ptr::addr_of!(class.mIsFlare)) == 0)
             }
             EE_UNITS_COND_DAMAGE_FACTOR => {
-                io.as_mut()?.f = damage_factor(c as c_long as i32, d as c_long as i32);
+                io.as_mut()?.f = damage_factor(c as i32 as i32, d as i32 as i32);
                 0
             }
             EE_UNITS_COND_HIT_DISTANCE => {
@@ -327,7 +314,7 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
             EE_UNITS_UAI_FIND_TARGET_NEAR => {
                 let f = io.as_ref()?.f.to_bits() as i64;
                 let w = crate::units::uu_body::EE_UNITS_UB_DO_FIND_TARGET_NEAR;
-                crate::units::uu_body::game::ee_units_ub_body(w, a, 0, c as c_long as i64, d as c_long as i64, f)
+                crate::units::uu_body::game::ee_units_ub_body(w, a, 0, c as i32 as i64, d as i32 as i64, f)
             }
             EE_UNITS_UAI_FIND_NEARBY_TARGET => {
                 let w = crate::units::uu_body::EE_UNITS_UB_DO_FIND_NEARBY_TARGET;
@@ -346,7 +333,7 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
             }
             EE_UNITS_UAI_ATTACK_GOAL => goal_of_kind((*cx(a)).mGoalState as usize, 2) as i64,
             EE_UNITS_UAI_ATTACK_TARGET => crate::combat::goal_attack::ee_combat_attack_of(b).target as i64,
-            EE_UNITS_UAI_WORLD_UNIT => crate::world::game_hooks::world_unit(c as c_ulong as u32) as i64,
+            EE_UNITS_UAI_WORLD_UNIT => crate::world::game_hooks::world_unit(c as u32 as u32) as i64,
             EE_UNITS_UAI_CITIZEN_QUEUE_SIZE => {
                 (*((a as usize + COMPLEX_UNIT_FIELDS) as *const EeUnitsComplexUnitFields)).mCitizenBuildQueue.mCount
                     as i64
@@ -477,12 +464,13 @@ pub(crate) unsafe fn upd_act_fwd(ctx: *mut c_void, code: i32, a: i64, b: i64) ->
                 0
             }
             crate::units::update::EE_UNITS_UPD_SAVED_GROUPS_RESET => {
-                crate::units::player_stats::player_record((*crate::units::rec::rts(unit)).mPlayer as u64, 1, 7, 1);
+                let player = crate::units::rec::with_unit(unit, |u| u.rts.mPlayer as u64).unwrap_or(0);
+                crate::units::player_stats::player_record(player, 1, 7, 1);
                 0
             }
             EE_UNITS_UPD_X_QUEUE_TAKEOFF => {
                 let airport = a as u64;
-                let player = (*crate::units::rec::rts(airport)).mPlayer as u64;
+                let player = crate::units::rec::with_unit(airport, |u| u.rts.mPlayer as u64).unwrap_or(0);
                 let idx = (*crate::units::rec::class(airport)).mAirTrafficType as usize - 1;
                 let atc = (*crate::units::player_objects::objects_of(player)).mAirTraffic[idx];
                 crate::units::atc::host_queue_request(atc, p(unit), p(airport), 0);
@@ -494,8 +482,7 @@ pub(crate) unsafe fn upd_act_fwd(ctx: *mut c_void, code: i32, a: i64, b: i64) ->
                 0
             }
             EE_UNITS_UPD_X_GATE_SOUND => {
-                (crate::host::game().ee_units_snd_get)(crate::game_ids::EESoundID::kSoundGate as c_ulong) as usize
-                    as i64
+                (crate::host::game().ee_units_snd_get)(crate::game_ids::EESoundID::kSoundGate as u32) as usize as i64
             }
             EE_UNITS_UPD_X_PLAY_SOUND => {
                 let fp = b as usize as *const f32;
@@ -505,14 +492,13 @@ pub(crate) unsafe fn upd_act_fwd(ctx: *mut c_void, code: i32, a: i64, b: i64) ->
             crate::units::actions::EE_UNITS_ACT_RANDOM_ANIMATION_TIME => {
                 let model = crate::units::host_fwd::unit_stats_model(unit) as u64;
                 let anim = (*cx(unit)).mAnimation as usize;
-                let hold = (*crate::units::rec::graphic(model)).mHoldTimes[anim] as std::os::raw::c_long;
-                (*cx(unit)).mAnimationTime =
-                    crate::units::uc_view::physics_random_range(0, hold) as std::os::raw::c_ulong;
+                let hold = (*crate::units::rec::graphic(model)).mHoldTimes[anim] as i32;
+                (*cx(unit)).mAnimationTime = crate::units::uc_view::physics_random_range(0, hold) as u32;
                 0
             }
             // units round 21 (fork E): `ee_rts_player_kill_unit(unit->mPlayer, a, false)`
             EE_UNITS_UPD_X_KILL_UNIT => {
-                let player = (*crate::units::rec::rts(unit)).mPlayer;
+                let player = crate::units::rec::with_unit(unit, |u| u.rts.mPlayer).unwrap_or(std::ptr::null_mut());
                 (crate::host::game().ee_rts_player_kill_unit)(player.cast(), p(a as u64), false);
                 0
             }
@@ -557,7 +543,7 @@ pub(crate) unsafe fn upd_act_fwd(ctx: *mut c_void, code: i32, a: i64, b: i64) ->
             EE_UNITS_UPD_X_FIND_STORAGE => {
                 crate::units::ucn_noted::ee_units_ucn_find_storage(class, unit, a != 0) as i64
             }
-            EE_UNITS_UPD_X_EXITING_PASSENGER => find_passenger(unit, (*cx(unit)).mExitingUnitID as c_ulong),
+            EE_UNITS_UPD_X_EXITING_PASSENGER => find_passenger(unit, (*cx(unit)).mExitingUnitID as u32),
             EE_UNITS_UPD_X_NEXT_WAYPOINT_POINT => next_waypoint_point(unit, a as usize as *mut f32),
             // `unit->SetHeight(class->GetHeightAt(unit, *a))`
             EE_UNITS_UPD_X_SET_HEIGHT_AT => {
@@ -587,7 +573,7 @@ pub(crate) unsafe fn upd_act_fwd(ctx: *mut c_void, code: i32, a: i64, b: i64) ->
             }
             EE_UNITS_UPD_ROTTING => {
                 let w = crate::units::ucp_people::EE_UNITS_UCP_DO_ROTTING_TIME;
-                crate::units::ucp_people::game::ee_units_ucp_call(w, null_mut(), p(unit), 0, 0) as c_long as i64
+                crate::units::ucp_people::game::ee_units_ucp_call(w, null_mut(), p(unit), 0, 0) as i32 as i64
             }
             EE_UNITS_UPD_HIDE_CONVERSION_EFFECTS | EE_UNITS_ACT_HIDE_CONVERSION_EFFECTS => {
                 let w = crate::units::ucp_people::EE_UNITS_UCP_DO_HIDE_CONVERSION;

@@ -10,7 +10,6 @@
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
 use std::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 use std::ptr::null_mut;
 
 use super::place_game::*;
@@ -18,8 +17,8 @@ use super::place_world::{
     EE_CP_CENTER_EFFECT_AT, EE_CP_CENTER_EFFECT_COUNT, EE_CP_CENTER_EFFECT_DIRTY, EE_CP_CENTER_UPGRADE,
 };
 use super::player_game::*;
-use crate::units::rec;
-use crate::world::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
+use crate::world::unit::with_units;
+use crate::world::{ClassView, PlayerView, StatsView, UnitView, WorldRead, WorldView};
 
 fn p(h: u64) -> *mut c_void {
     h as usize as *mut c_void
@@ -31,7 +30,7 @@ fn b(v: bool) -> i64 {
 
 /// The class `class`'s record.
 fn class_fields(class: u64) -> *const crate::world::unit_class_fields::EeUnitsUnitClassFields {
-    (class as usize + crate::world::layout::layout().unit_class_fields as usize) as *const _
+    (class as usize + std::mem::offset_of!(crate::world::UnitClass, fields)) as *const _
 }
 
 /// `EEClassBody(class, row)` (ee/EEUnitKind.h): the class's body of the row by its category.
@@ -40,7 +39,7 @@ fn class_fields(class: u64) -> *const crate::world::unit_class_fields::EeUnitsUn
 /// `class` a live unit class.
 unsafe fn class_body(class: u64, row: usize) -> u8 {
     // SAFETY: the caller's contract
-    let category = unsafe { (*class_fields(class)).mCategory } as c_ulong;
+    let category = unsafe { (*class_fields(class)).mCategory } as u32;
     if category < 256 {
         crate::units::cls_dispatch::EE_UNIT_CLASS_BODIES[row][category as usize]
     } else {
@@ -84,7 +83,7 @@ pub(crate) unsafe fn total_population(player: u64, a: bool, b: bool) -> i64 {
             null_mut(),
         )
     };
-    n as c_long as i64
+    n as i32 as i64
 }
 
 /// `EEPlayer::` virtual `op` with `base` (the qualified call).
@@ -124,12 +123,11 @@ unsafe fn game_op(me: u64, op: i32, b_: u64, io: &mut EeCpPlaceIo) -> Option<i64
             EE_CP_PLAYER_TEAM_WONDERS => b((crate::host::game().ee_gamecpp_wonder_enough)(v[0] as usize)),
             EE_CP_PLAYER_NODE_OBSOLETE => b((crate::host::game().ee_gamecpp_tech_obj_obsolete)((crate::host::game()
                 .ee_gamecpp_tech_obj_get)(
-                tree(),
-                v[0] as c_long,
+                tree(), v[0] as i32
             ))),
             EE_CP_PLACE_HAS_PATHFINDING => b((crate::host::game().ee_screens_civm_has_power)(
                 me as usize,
-                crate::tech_consts::EECivPowerID::kCivPowerPathfinding as c_long,
+                crate::tech_consts::EECivPowerID::kCivPowerPathfinding as i32,
             )),
             EE_CP_PLAYER_RESET_SOL => {
                 let t = tree() as *mut crate::tech::nodes::EeTechTreeFields;
@@ -145,7 +143,7 @@ unsafe fn game_op(me: u64, op: i32, b_: u64, io: &mut EeCpPlaceIo) -> Option<i64
                 0
             }
             super::place_world::EE_CP_CENTER_EFFECT_LEVEL => {
-                (crate::host::game().ee_screens_ae_level)(b_ as usize) as c_long as i64
+                (crate::host::game().ee_screens_ae_level)(b_ as usize) as i32 as i64
             }
             _ => return None,
         })
@@ -160,7 +158,7 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
     // SAFETY: the caller's contract
     let me = unsafe { (*ctx).player };
     let v = io.v;
-    let (v0, v1) = (v[0] as c_long, v[1] as c_long);
+    let (v0, v1) = (v[0] as i32, v[1] as i32);
     // SAFETY (every arm): the caller's contract: each statement runs the member's Rust body on live objects, as its
     // C++ did
     unsafe {
@@ -185,7 +183,7 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
             }
             EE_CP_PLAYER_NUM_PLAYERS => {
                 let t = WorldRead::begin();
-                WorldView::global(&t).map_or(0, |w| w.num_players() as c_ulong as i64)
+                WorldView::global(&t).map_or(0, |w| w.num_players() as u32 as i64)
             }
             EE_CP_PLAYER_HUMAN => {
                 let player = {
@@ -209,13 +207,13 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
             EE_CP_PLAYER_TOTAL_POPULATION => total_population(me, v[0] != 0, v[1] != 0),
             EE_CP_PLAYER_HANDLE => {
                 let t = WorldRead::begin();
-                WorldView::global(&t).and_then(|w| w.player(v[0] as c_ulong as usize)).map_or(0, |p| p.handle() as i64)
+                WorldView::global(&t).and_then(|w| w.player(v[0] as u32 as usize)).map_or(0, |p| p.handle() as i64)
             }
             EE_CP_PLAYER_UNIT_CONTINENT_AT => cm().unit_continent_at(a) as i64,
-            EE_CP_PLAYER_IS_EPOCH => b(v0 >= 0 && v0 < crate::tech::tech_ids::ee_tech_epoch_count() as c_long),
-            EE_CP_PLAYER_EPOCH_COUNT => crate::tech::tech_ids::ee_tech_epoch_count() as c_long as i64,
+            EE_CP_PLAYER_IS_EPOCH => b(v0 >= 0 && v0 < crate::tech::tech_ids::ee_tech_epoch_count() as i32),
+            EE_CP_PLAYER_EPOCH_COUNT => crate::tech::tech_ids::ee_tech_epoch_count() as i32 as i64,
             EE_CP_PLAYER_UNIT_IS_BUILDING => {
-                let class = (*rec::unit(a)).mUnitClass as usize as u64;
+                let class = with_units(|units| units.get_by_handle(a).map_or(0, |u| u.unit.mUnitClass as usize as u64));
                 b(class_body(class, crate::units::cls_dispatch::EE_UNITS_BODY_IS_BUILDING) == 1)
             }
             EE_CP_PLAYER_CLASS_IS_BUILDING => {
@@ -234,7 +232,7 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                 0
             }
             EE_CP_PLAYER_IS_TRANSPORT => {
-                let class = (*rec::unit(a)).mUnitClass as usize as u64;
+                let class = with_units(|units| units.get_by_handle(a).map_or(0, |u| u.unit.mUnitClass as usize as u64));
                 b(crate::units::uc_is::ee_units_uc_is(class, crate::units::uc_is::EE_UNITS_UC_IS_TRANSPORT))
             }
             EE_CP_PLAYER_CLASS_IS_TRANSPORT => {
@@ -262,8 +260,15 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                 b(a == me || PlayerView::of(&t, me).is_some_and(|m| m.enemy(id as usize) == 0))
             }
             EE_CP_PLAYER_CAN_MOVE_ON => {
-                let stats = if (*rec::unit(a)).mStats.is_null() { std::ptr::null() } else { rec::stats(a) as *const _ };
-                b(crate::units::cls_answers::ee_units_cls_can_move_on_terrain(rec::class(a), stats, v0 as i32) != 0)
+                let (class_h, stats_h) = with_units(|units| {
+                    units
+                        .get_by_handle(a)
+                        .map_or((0u64, 0u64), |u| (u.unit.mUnitClass as usize as u64, u.unit.mStats as usize as u64))
+                });
+                let t = WorldRead::begin();
+                let class = ClassView::of(&t, class_h).map_or(std::ptr::null(), |c| c.fields().ptr());
+                let stats = StatsView::of(&t, stats_h).map_or(std::ptr::null(), |s| s.fields().ptr());
+                b(crate::units::cls_answers::ee_units_cls_can_move_on_terrain(class, stats, v0 as i32) != 0)
             }
             EE_CP_PLAYER_ADD_STRANDED => {
                 let lists = (*crate::units::player_objects::objects_of(me)).mLists;
@@ -294,23 +299,31 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
             EE_CP_PLAYER_FILE_OPEN => b(ee_base::fs::cppfile::file_is_open(p(a))),
             EE_CP_PLAYER_AI_LEVEL => {
                 // ee_data_rules_ai_level(the rules, the lobby's difficulty)
-                let d = crate::world::view::world_options(true).mDifficulty as c_ulong;
+                let d = crate::world::view::world_options(true).mDifficulty as u32;
                 match crate::tech::civ::rules().game_options.difficulties.get(d as usize) {
-                    Some(x) => x.ai_level as c_long as i64,
-                    None => d as c_long as i64,
+                    Some(x) => x.ai_level as i32 as i64,
+                    None => d as i32 as i64,
                 }
             }
             EE_CP_PLAYER_GOAL_COUNT => crate::units::goals::queue_len(a, 0).unwrap_or(0) as i64,
             EE_CP_PLAYER_GOAL_STATE_KIND => {
+                let Some(id) = with_units(|units| units.id_of_handle(a)) else { return Some(-1) };
                 let t = WorldRead::begin();
-                UnitView::of(&t, a).and_then(|u| u.goal()).map_or(-1, |(k, _)| i64::from(k))
+                UnitView::of_id(&t, id).and_then(|u| u.goal()).map_or(-1, |(k, _)| i64::from(k))
             }
             EE_CP_PLAYER_REPAIRABLE => {
+                let Some((hp, built, stats_h)) = with_units(|units| {
+                    units
+                        .get_by_handle(a)
+                        .map(|u| (i64::from(u.unit.mHitPoints), u.complex.mIsBuilt, u.unit.mStats as usize as u64))
+                }) else {
+                    return Some(0);
+                };
+                if hp <= 0 || !built {
+                    return Some(0);
+                }
                 let t = WorldRead::begin();
-                UnitView::of(&t, a).map_or(0, |u| {
-                    let hp = u.hit_points();
-                    b(hp > 0 && u.stats().is_some_and(|s| hp < s.max_hit_points()) && u.is_built())
-                })
+                b(StatsView::of(&t, stats_h).is_some_and(|s| hp < s.max_hit_points()))
             }
             EE_CP_PLAYER_CLEAR_GOALS => {
                 crate::units::cu_body::game::ee_units_cu_body(
@@ -333,9 +346,11 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                 0
             }
             EE_CP_PLAYER_ACTION_CHANGED => {
+                let class =
+                    with_units(|units| units.get_by_handle(a).map_or(null_mut(), |u| u.unit.mUnitClass as *mut c_void));
                 crate::units::uck_kinds::game::ee_units_uck_call(
                     crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
-                    (*rec::unit(a)).mUnitClass as *mut c_void,
+                    class,
                     p(a),
                     0,
                     0,
@@ -345,7 +360,11 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                 0
             }
             EE_CP_PLAYER_GROUP_REMOVE => {
-                let group = (*rec::complex(a)).mActiveGroup as usize as *mut crate::units::group_obj::EeUnitsGroup;
+                let group = with_units(|units| {
+                    units.get_by_handle(a).map_or(null_mut(), |u| {
+                        u.complex.mActiveGroup as usize as *mut crate::units::group_obj::EeUnitsGroup
+                    })
+                });
                 crate::units::group_host::ee_units_group_do(group, 1, p(a));
                 0
             }
@@ -357,7 +376,7 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                     0,
                     0,
                     null_mut(),
-                ) as c_ulong as i64
+                ) as u32 as i64
             }
             EE_CP_PLAYER_HAS_LOAD_UNIT => {
                 let g = b_ as usize as *const crate::units::goal_obj::EeUnitsGoalBase;
@@ -375,7 +394,7 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                     crate::units::rust_goal::EE_UNITS_GOAL_EVALUATE,
                     g,
                     a,
-                    v[0] as c_ulong as u64,
+                    v[0] as u32 as u64,
                     null_mut(),
                 ) != 0)
             }
@@ -383,7 +402,7 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                 let g = b_ as usize as *const crate::units::goal_obj::EeUnitsGoalBase;
                 let i = i32::from(op == EE_CP_PLAYER_LOAD_TILE_Y);
                 crate::units::goal_calls::ee_units_goal_field(crate::units::rust_goal::EE_UNITS_GOAL_LOAD_FIELDS, g, i)
-                    as c_long as i64
+                    as i32 as i64
             }
             EE_CP_PLAYER_UNLOAD_AT => {
                 crate::units::cu_body::game::ee_units_cu_body(
@@ -426,12 +445,12 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                 0,
                 0,
                 0.0,
-            ) as c_long as i64,
+            ) as i32 as i64,
             EE_CP_PLACE_HAS_PLAYER0 => {
                 let t = WorldRead::begin();
                 b(WorldView::global(&t).is_some_and(|w| w.player(0).is_some()))
             }
-            EE_CP_PLACE_WORLD_UNIT => crate::world::game_hooks::world_unit(v[0] as c_ulong as u32) as i64,
+            EE_CP_PLACE_WORLD_UNIT => crate::world::game_hooks::world_unit(v[0] as u32 as u32) as i64,
             EE_CP_PLACE_CLASS_COUNT => {
                 let t = WorldRead::begin();
                 ClassView::count(&t) as i64
@@ -480,7 +499,7 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
             EE_CP_PLACE_PATH_AREA_AT => cm().area_at(crate::astar::cm_queries::CmArea::PathArea, v0, v1) as i64,
             EE_CP_PLACE_UNIT_PATH_AREA => cm().unit_area_at(crate::astar::cm_queries::CmArea::PathArea, a) as i64,
             EE_CP_PLACE_FACING_QUARTER => {
-                crate::units::ucn_noted::ee_units_ucn_facing(2, v0 as i32, v1 as i32) as c_long as i64
+                crate::units::ucn_noted::ee_units_ucn_facing(2, v0 as i32, v1 as i32) as i32 as i64
             }
             EE_CP_PLACE_SITE_THREAT => b(crate::ai::next_game::next_site_threat(p(me), v0, v1, false).0 != 0),
             EE_CP_PLACE_RANDOM => super::herd_world::random_long(0, v0) as i64,
@@ -502,8 +521,12 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                 0
             }
             EE_CP_CENTER_WORLD_COMPLEX => crate::world::game_hooks::world_complex(v[0] as u32) as i64,
-            EE_CP_CENTER_EFFECT_COUNT => (*rec::complex(a)).mAreaEffects.mCount as i64,
-            EE_CP_CENTER_EFFECT_AT => *(*rec::complex(a)).mAreaEffects.mItems.add(v[0] as usize) as usize as i64,
+            EE_CP_CENTER_EFFECT_COUNT => {
+                with_units(|units| units.get_by_handle(a).map_or(0, |u| u.complex.mAreaEffects.mCount as i64))
+            }
+            EE_CP_CENTER_EFFECT_AT => with_units(|units| {
+                units.get_by_handle(a).map_or(0, |u| *u.complex.mAreaEffects.mItems.add(v[0] as usize) as usize as i64)
+            }),
             EE_CP_CENTER_EFFECT_DIRTY => {
                 crate::tech::area_effect::ee_area_effect_mark_dirty(
                     (b_ as usize + std::mem::offset_of!(crate::world::heads::AreaEffectHead, fields))
@@ -516,13 +539,18 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
             // `GetTechTreeNode() != NULL && GetTechTreeNode()->GetIsObsolete()`: the owner's node of the class's
             // technology
             EE_CP_PLAYER_UNIT_OBSOLETE => {
-                let (owner, technology) = {
+                let (owner, class_h) = with_units(|units| {
+                    units.get_by_handle(a).map(|u| (u.rts.mPlayer as usize as u64, u.unit.mUnitClass as usize as u64))
+                })?;
+                if owner == 0 || class_h == 0 {
+                    return None;
+                }
+                let technology = {
                     let t = WorldRead::begin();
-                    let u = UnitView::of(&t, a)?;
-                    (u.player()?.handle(), u.class()?.technology())
+                    ClassView::of(&t, class_h)?.technology()
                 };
                 let tree = (*crate::units::player_objects::objects_of(owner)).mTechnologies as usize as *mut c_void;
-                let node = (crate::host::game().ee_gamecpp_tech_obj_get)(tree, technology as c_long);
+                let node = (crate::host::game().ee_gamecpp_tech_obj_get)(tree, technology as i32);
                 b(!node.is_null() && (crate::host::game().ee_gamecpp_tech_obj_obsolete)(node))
             }
             // the epoch's kind-7 nodes researched (only those researched with the epoch), its kind-7 media
@@ -540,10 +568,10 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                 0
             }
             EE_CP_CENTER_HAS_AREA_EFFECT => {
-                b((crate::host::game().ee_screens_aem_has_area_effect)(v0, v1, v[2] as c_long, v[3] as c_long))
+                b((crate::host::game().ee_screens_aem_has_area_effect)(v0, v1, v[2] as i32, v[3] as i32))
             }
             EE_CP_CENTER_TEMPLATE_RADIUS => {
-                io.f[0] = (crate::host::game().ee_screens_aem_template_radius)(v0 as c_ulong);
+                io.f[0] = (crate::host::game().ee_screens_aem_template_radius)(v0 as u32);
                 0
             }
             #[cfg(not(test))]

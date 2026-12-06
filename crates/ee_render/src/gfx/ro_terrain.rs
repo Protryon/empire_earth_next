@@ -99,7 +99,6 @@ fn set(i: usize, m: EeGfxModel) {
 }
 
 /// The settings the media's loads read (`gTextureMipLevelsToDrop`, `gTrilinearFilter`, `gDrawClouds`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxTerrainMedia {
     pub mip_levels_to_drop: u32,
@@ -108,7 +107,6 @@ pub struct EeGfxTerrainMedia {
 }
 
 /// The area-effect textures `CreateSkyModel` loads (`gAreaEffectTexture`, `gCircleAreaEffectTexture`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeGfxTerrainTextures {
     pub area_effect: EeGfxModel,
@@ -261,7 +259,6 @@ pub fn release_sky_models<R: Raster>(x: &mut R) {
 }
 
 /// The frame's facts for the sky and clouds.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxTerrainFrame {
     /// `gRenderEnvironment.mTimeOfDay`
@@ -277,7 +274,6 @@ pub struct EeGfxTerrainFrame {
 }
 
 /// What the frame changes: the fog colour (`gU4E9220`) and the cloud offset.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxTerrainFrameOut {
     pub fog: EeGfxColor,
@@ -331,7 +327,6 @@ pub fn frame<R: Raster>(x: &mut R, f: &EeGfxTerrainFrame) -> EeGfxTerrainFrameOu
 }
 
 /// The scene's facts and the terrain mesh's draws (the C++'s, over the frame's snapshot).
-#[repr(C)]
 pub struct EeGfxTerrainScene {
     pub context: *mut c_void,
     /// `gRenderSnapshot.mIsSpaceMap`, `gDrawClouds`, `gOrthographicView`
@@ -343,17 +338,17 @@ pub struct EeGfxTerrainScene {
     /// the grid runs (`gGridRuns.size()`)
     pub grid_runs: usize,
     /// the terrain mesh (`Draw(mesh, screen, gOrthographicView)`)
-    pub draw_terrain: extern "C" fn(context: *mut c_void),
+    pub draw_terrain: fn(context: *mut c_void),
     /// the editor brush's highlight (at `opacity`, when shown) and the map's coloured rectangles
-    pub draw_highlights: extern "C" fn(context: *mut c_void, opacity: f32),
+    pub draw_highlights: fn(context: *mut c_void, opacity: f32),
     /// `DrawTerrainGrid`
-    pub draw_grid: extern "C" fn(context: *mut c_void),
+    pub draw_grid: fn(context: *mut c_void),
     /// `DrawGridLines` over the grid runs in the area-effect texture
-    pub draw_grid_lines: extern "C" fn(context: *mut c_void),
+    pub draw_grid_lines: fn(context: *mut c_void),
     /// the frame's textured 3D lines (`Draw3DLine`)
-    pub draw_lines: extern "C" fn(context: *mut c_void),
+    pub draw_lines: fn(context: *mut c_void),
     /// the effects of render queue 2, batched per texture (`DrawPass4`)
-    pub draw_effects: extern "C" fn(context: *mut c_void),
+    pub draw_effects: fn(context: *mut c_void),
 }
 
 /// `RenderScene` (0x5131a4).
@@ -485,11 +480,11 @@ mod tests {
     /// The media are one set of statics: one test at a time.
     static LOCK: Mutex<()> = Mutex::new(());
 
-    extern "C" fn log_call(context: *mut c_void) {
+    fn log_call(context: *mut c_void) {
         // SAFETY: the tests pass a Vec<String>
         unsafe { (*(context as *mut Vec<String>)).push("host".into()) }
     }
-    extern "C" fn log_highlights(context: *mut c_void, opacity: f32) {
+    fn log_highlights(context: *mut c_void, opacity: f32) {
         // SAFETY: the tests pass a Vec<String>
         unsafe { (*(context as *mut Vec<String>)).push(format!("highlights {opacity}")) }
     }

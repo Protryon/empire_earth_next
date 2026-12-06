@@ -16,7 +16,7 @@
 //! `Vec<u32>` of `wchar_t` units (UTF-16 on Windows, UTF-32 elsewhere).
 #![allow(clippy::missing_safety_doc)]
 
-use core::ffi::{c_char, c_long, c_void};
+use core::ffi::{c_char, c_void};
 
 use crate::wonaction::EeWonAction;
 use std::cell::{Cell, RefCell, UnsafeCell};
@@ -1795,7 +1795,7 @@ impl EeWonNet {
         let show_firewalled = checked(AG_PRIVATE_TOGGLE);
         // `new EEAWonNet(3, text, humans, players, bits & 1, bits & 2, bits & 4)` (a game row)
         let row = |text: &[u8], humans: u32, players: u32, bits: isize| {
-            let (humans, players) = (humans as i32 as c_long, players as i32 as c_long);
+            let (humans, players) = (humans as i32 as i32, players as i32 as i32);
             self.post_won(EeWonAction::new_game(
                 3,
                 c_text(text),
@@ -2252,9 +2252,8 @@ impl EeWonNet {
         let mut games = 0u32;
         let mut players = 0u32;
         self.op0(Op::LockEnter);
-        let mut sel_out: core::ffi::c_ulong = 0;
-        let no_selection =
-            self.op2(Op::RoomsBoxSelection, rooms_box, &mut sel_out as *mut core::ffi::c_ulong as isize) as i32;
+        let mut sel_out: u32 = 0;
+        let no_selection = self.op2(Op::RoomsBoxSelection, rooms_box, &mut sel_out as *mut u32 as isize) as i32;
         let selection = sel_out as u32;
         for g in self.games.borrow().values() {
             if g.flags & 1 != 0 {

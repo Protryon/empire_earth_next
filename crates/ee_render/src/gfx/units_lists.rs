@@ -130,9 +130,8 @@ fn unit_record(t: &WorldRead, unit: &EeGfxListUnit) -> EeGfxRenderUnit {
     (r.wheel_angles, r.wheel_models, r.wheel_count) = parts(&unit.wheel_angles, &unit.wheel_models);
     // SAFETY: the render unit's live class
     if let Some(class) = unsafe { ClassView::of(t, u.info) } {
-        r.inner_collision_sphere = ee_sim::world_field!(class.fields(), mInnerCollisionSphere);
-        let domains: u8 = ee_sim::world_field!(class.fields(), mDomains);
-        r.air = domains & MOVEMENT_AIR != 0;
+        r.inner_collision_sphere = class.inner_collision_sphere();
+        r.air = class.domains() & MOVEMENT_AIR != 0;
     }
     r
 }

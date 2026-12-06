@@ -9,8 +9,6 @@
 //! the icon, the custom chat check box, the name, the civilization, the stance, the allied check box and the five
 //! tribute buttons (food, wood, stone, gold, iron); 184 OK, 185 Clear Tributes, 186 Cancel.
 
-use core::ffi::c_long;
-
 use crate::screens::hot_keys::EE_SCREENS_GAME_HK_SHIFT;
 use crate::screens::main_game::EE_SCREENS_GAME_MG_HAS_PLAYER;
 use crate::screens::menus::{EE_SCREENS_OP_ENTITY_INDEX, EE_SCREENS_OP_SHOW, EE_SCREENS_TEXT_LABEL};
@@ -411,7 +409,7 @@ fn clear<H: DiplomacyHost + ?Sized>(h: &mut H) {
 }
 
 /// One of the diplomacy form's events; `None` for another form's, else its `ProcessEvent` result (always 0).
-pub fn dispatch<H: DiplomacyHost + ?Sized>(h: &mut H, event: u32) -> Option<c_long> {
+pub fn dispatch<H: DiplomacyHost + ?Sized>(h: &mut H, event: u32) -> Option<i32> {
     match event {
         EE_SCREENS_DS_OPEN => open(h),
         EE_SCREENS_DS_ALLIED | EE_SCREENS_DS_CUSTOM_CHAT => {}

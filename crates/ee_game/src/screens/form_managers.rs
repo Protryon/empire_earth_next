@@ -5,7 +5,7 @@
 //! original's vtable slot ([`ee_screens_form_manager_delete`], ee_ui lle_chains.rs `form_manager_delete`).
 #![cfg_attr(test, allow(dead_code))]
 
-use core::ffi::{c_long, c_ulong, c_void};
+use core::ffi::c_void;
 
 use ee_base::ustring::EeUWideStringObj;
 
@@ -51,9 +51,9 @@ pub struct EeScreensCampaignForm {
     pub mScenarioName: EeUWideStringObj,
     pub mFirstScenario: EeUWideStringObj,
     /// (`gDifficultyLevel` as made; the CSSE's SelectDifficultyLevel)
-    pub mDifficultyLevel: c_long,
+    pub mDifficultyLevel: i32,
     /// (0 as made; UpdateChecksum; GetBuiltInCampaign's value must match)
-    pub mChecksum: c_ulong,
+    pub mChecksum: u32,
     /// (cleared when a custom campaign is picked; the learning campaign sets it: the CSSE then lists every scenario)
     pub mAllScenariosOpen: bool,
 }

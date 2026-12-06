@@ -11,12 +11,12 @@
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' `u32` stay)
 #![allow(clippy::unnecessary_cast)]
 
-use core::ffi::{c_long, c_ulong, c_void};
+use core::ffi::c_void;
 
 use ee_ui::direct::{self, Cpp as UiCpp, Kind};
 use ee_ui::editobj::EeUiEditCall;
 use ee_ui::formobj::EeUiFormCall;
-use ee_ui::listobj::{EeUiList, EeUiListCall};
+use ee_ui::listobj::EeUiListCall;
 use ee_ui::managerobj::EeUiManagerCall;
 use ee_ui::obj::EeUiOp;
 
@@ -29,7 +29,6 @@ use ee_sim::tech::civ::ee_tech_civ_power_record;
 use ee_sim::tech::nodes::EeTechNodeFields;
 use ee_sim::tech_consts::EECivPowerID;
 use ee_sim::units::player_lists;
-use ee_sim::world::layout::layout;
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 use ee_sim::world::unit_fields::EeCxxComplexUnit;
 use ee_sim::world::{ClassView, NodeView, PlayerView, StatsView, UnitView, WorldRead, WorldView};
@@ -69,7 +68,7 @@ fn out(o: EeScreensShimOut, bytes: &[u8]) {
 /// `dynamic_cast<K*>(control)`: the control itself when it is a toolkit object of `kind` (the toolkit's classes
 /// have one base chain, so the cast moves no pointer), else 0.
 fn cast(kind: Kind, control: usize) -> usize {
-    if direct::find(kind, control as *const c_void).is_null() {
+    if !direct::is(kind, control as *const c_void) {
         0
     } else {
         control
@@ -80,17 +79,17 @@ fn cast(kind: Kind, control: usize) -> usize {
 
 /// `gUIManager->GetFormByID(id)`.
 pub(crate) fn cbh_form(id: u32) -> usize {
-    direct::form_by_id(manager(), id as c_ulong) as usize
+    direct::form_by_id(manager(), id as u32) as usize
 }
 
 /// `form->GetControlById(id)`.
 pub(crate) fn cbh_control_by_id(form: usize, id: u32) -> usize {
-    direct::form_call(ui(form), EeUiFormCall::ControlById, id as c_ulong as isize, 0) as usize
+    direct::form_call(ui(form), EeUiFormCall::ControlById, id as u32 as isize, 0) as usize
 }
 
 /// `form->GetControl(index)`.
 pub(crate) fn cbh_control(form: usize, index: u32) -> usize {
-    direct::control(ui(form), index as c_ulong) as usize
+    direct::control(ui(form), index as u32) as usize
 }
 
 /// `dynamic_cast<UIEditBox*>(control)`.
@@ -125,7 +124,7 @@ pub(crate) fn cbh_edit_index(edit: usize) -> u32 {
 
 /// `form->SetTabStop(index)`.
 pub(crate) fn cbh_form_set_tab_stop(form: usize, index: u32) {
-    direct::form_call(ui(form), EeUiFormCall::SetTabStop, index as c_ulong as isize, 0);
+    direct::form_call(ui(form), EeUiFormCall::SetTabStop, index as u32 as isize, 0);
 }
 
 /// `label->GetText(0)`.
@@ -140,7 +139,7 @@ pub(crate) fn cbh_label_set_text(label: usize, t: EeScreensShimText) {
 
 /// `label->SetText((long)number)`.
 pub(crate) fn cbh_label_set_number(label: usize, number: i32) {
-    label_set_long(ui(label), number as c_long);
+    label_set_long(ui(label), number as i32);
 }
 
 /// `gUIManager->Push(form)`.
@@ -156,10 +155,8 @@ pub(crate) fn cbh_current_form() -> usize {
 /// `gUIManager->GetCurrentForm() != NULL && gUIManager->GetCurrentForm()->GetKind() == EeUiFormKind::MainGame` (the
 /// physics' options blink).
 pub(crate) fn current_form_is_main_game() -> bool {
-    let form = direct::find(direct::Kind::Form, cbh_current_form() as *const core::ffi::c_void)
-        as *const ee_ui::formobj::EeUiForm;
-    // SAFETY: the current form's live Rust object
-    !form.is_null() && unsafe { ee_ui::formobj::ee_ui_form_kind(form) } == ee_ui::formobj::EeUiFormKind::MainGame
+    direct::form(ui(cbh_current_form()))
+        .is_some_and(|form| ee_ui::formobj::ee_ui_form_kind(&form) == ee_ui::formobj::EeUiFormKind::MainGame)
 }
 
 /// `form->SetFormOpenEvent(event)`.
@@ -184,11 +181,6 @@ pub(crate) fn cbh_main_game_form_id() -> u32 {
 
 // ---- the builder's list box (EECBUIListBox: a UILBString, its lines and selection the Rust list's; civ_host.rs's
 // list ops)
-
-/// The list's Rust object (NULL for another control).
-fn list(control: usize) -> *const EeUiList {
-    direct::find(Kind::List, control as *const c_void) as *const EeUiList
-}
 
 /// An op of the list's direct path (0 for another control).
 fn list_op(control: usize, op: EeUiOp, a: isize) -> isize {
@@ -218,10 +210,8 @@ pub(crate) fn cbl_append(list: usize, t: EeScreensShimText) {
 
 /// `list->UIListBox<UWideString>::DeleteLine(line)` (the base's, not the builder's override).
 pub(crate) fn cbl_delete(control: usize, line: u32) {
-    let l = list(control);
-    if !l.is_null() {
-        // SAFETY: a live list box
-        unsafe { ee_ui::listobj::ee_ui_list_delete_line(l, line as c_ulong) };
+    if let Some(l) = direct::list(ui(control)) {
+        ee_ui::listobj::ee_ui_list_delete_line(&l, line as u32);
     }
 }
 
@@ -232,22 +222,16 @@ pub(crate) fn cbl_delete_all(list: usize) {
 
 /// `list->UIListBox<UWideString>::ChangeSelectionIndex(line, fire, scroll)` (the base's).
 pub(crate) fn cbl_select(list: usize, line: u32, fire: bool, scroll: bool) {
-    list_call(
-        list,
-        EeUiListCall::ChangeSelectionIndex,
-        line as c_ulong as isize,
-        fire as isize | (scroll as isize) << 1,
-    );
+    list_call(list, EeUiListCall::ChangeSelectionIndex, line as u32 as isize, fire as isize | (scroll as isize) << 1);
 }
 
 /// `list->GetCurrentSelection(*index)`.
 pub(crate) fn cbl_current(control: usize, index: EeScreensShimULongOut) -> i32 {
-    let l = list(control);
-    if l.is_null() {
+    let Some(l) = direct::list(ui(control)) else {
         return 0;
-    }
+    };
     // SAFETY: a live list box; the out number of the call
-    unsafe { ee_ui::listobj::ee_ui_list_current_selection(l, index.0) as i32 }
+    unsafe { ee_ui::listobj::ee_ui_list_current_selection(&l, index.0) as i32 }
 }
 
 /// `list->GetAutoSelect()`.
@@ -289,11 +273,10 @@ pub(crate) fn cbl_draw_end(list: usize) -> i32 {
 
 /// A list call with three floats (0 for another control).
 fn list_call_f(control: usize, call: EeUiListCall, f0: f32, f1: f32, f2: f32) {
-    let l = list(control);
-    if !l.is_null() {
+    if let Some(l) = direct::list(ui(control)) {
         let mut f = [f0, f1, f2, 0.0];
         // SAFETY: a live list box
-        unsafe { ee_ui::listobj::ee_ui_list_call(l, call, 0, 0, f.as_mut_ptr()) };
+        unsafe { ee_ui::listobj::ee_ui_list_call(&l, call, 0, 0, f.as_mut_ptr()) };
     }
 }
 
@@ -309,7 +292,7 @@ pub(crate) fn cbb_scroll_bg_opacity(list: usize, opacity: f32) {
 
 /// `list->GetSelectionIndex()`.
 pub(crate) fn cbb_selection(list: usize) -> u64 {
-    list_call(list, EeUiListCall::SelectionIndex, 0, 0) as c_ulong as u64
+    list_call(list, EeUiListCall::SelectionIndex, 0, 0) as u32 as u64
 }
 
 /// `list->SetCopiedHasSelection(false)`.
@@ -343,8 +326,7 @@ fn current_player_handle() -> usize {
 /// The unit `handle`'s view handed to `f` (`default` for 0).
 fn with_unit<R>(handle: usize, default: R, f: impl FnOnce(&UnitView<'_>) -> R) -> R {
     let t = token();
-    // SAFETY: the hosts hand live units
-    match unsafe { UnitView::of(&t, handle as u64) } {
+    match crate::gamecpp::records::arena_unit_view(&t, handle as u64) {
         Some(u) => f(&u),
         None => default,
     }
@@ -689,7 +671,7 @@ pub(crate) fn aem_effect_kind(effect: usize) -> i64 {
 
 /// `effect->mPlayer = unit->mPlayer->mPlayerID`.
 pub(crate) fn aem_set_effect_player(effect: usize, unit: usize) {
-    let id = ae_unit_player_id(unit) as c_long;
+    let id = ae_unit_player_id(unit) as i32;
     // SAFETY: the hosts hand live effects
     unsafe { (*effect_record(effect)).mPlayer = id };
 }
@@ -728,7 +710,7 @@ pub(crate) fn ael_set_location(effect: usize, x: f32, y: f32) {
 pub(crate) fn aec_checksum(effect: usize) -> i64 {
     // SAFETY: the hosts hand live effects
     let e = unsafe { *effect_record(effect) };
-    let unit_id = if e.mUnit.is_null() { 0 } else { aes_unit_id(e.mUnit as usize) as c_ulong as c_long };
+    let unit_id = if e.mUnit.is_null() { 0 } else { aes_unit_id(e.mUnit as usize) as u32 as i32 };
     ee_sim::tech::area_effect::checksum(&e, e.mLocation, unit_id) as i64
 }
 
@@ -808,12 +790,12 @@ pub(crate) fn civf_scenario_game() -> bool {
 
 /// `gUnitSetManager.GetSet(set) != NULL`.
 pub(crate) fn civh_set_exists(set: i64) -> bool {
-    !ee_unit_sets_get(set as c_ulong as usize).is_null()
+    !ee_unit_sets_get(set as u32 as usize).is_null()
 }
 
 /// `gUnitSetManager.GetSet(set)->Contains(kind)` (the callers ask civh_set_exists first).
 pub(crate) fn civh_set_contains(set: i64, kind: i64) -> bool {
-    ee_unit_sets_contains(set as c_ulong as usize, kind as c_ulong as u32)
+    ee_unit_sets_contains(set as u32 as usize, kind as u32 as u32)
 }
 
 /// `EEUnitClassCount()`.
@@ -840,7 +822,7 @@ pub(crate) fn civh_upgrade_fields(up: usize) -> usize {
     if up == 0 {
         0
     } else {
-        up + layout().stats_fields as usize
+        up + core::mem::offset_of!(ee_sim::world::UnitClassUpgrade, fields)
     }
 }
 
@@ -849,7 +831,7 @@ pub(crate) fn civh_class_fields(k: usize) -> usize {
     if k == 0 {
         0
     } else {
-        k + layout().unit_class_fields as usize
+        k + core::mem::offset_of!(ee_sim::world::UnitClass, fields)
     }
 }
 
@@ -874,13 +856,13 @@ pub(crate) fn civh_node_set_allowed(node: usize, value: bool) {
 
 /// `gUnitSetManager.Contains(t->GetUnitClass()->GetUnitType(), set)`.
 pub(crate) fn aeh_set_contains(t: usize, set: i32) -> bool {
-    ee_unit_sets_contains(set as c_ulong as usize, civh_unit_type(t) as u32)
+    ee_unit_sets_contains(set as u32 as usize, civh_unit_type(t) as u32)
 }
 
 /// `gCivPowersManager.HasPower(t->GetPlayer(), kCivPowerCamouflage)`.
 pub(crate) fn aeh_has_camouflage(t: usize) -> bool {
     let player = with_unit(t, 0, |u| u.player().map_or(0, |p| p.handle() as usize));
-    crate::screens::civ_manager_ffi::ee_screens_civm_has_power(player, EECivPowerID::kCivPowerCamouflage as c_long)
+    crate::screens::civ_manager_ffi::ee_screens_civm_has_power(player, EECivPowerID::kCivPowerCamouflage as i32)
 }
 
 /// The camouflage power's unit set (`GetPowerRecord(kCivPowerCamouflage)->mUnitSet`).
@@ -890,7 +872,7 @@ fn camouflage_set() -> usize {
         return usize::MAX;
     }
     // SAFETY: a power record of the table (the C++ read it without a check)
-    unsafe { (*p).mUnitSet as c_ulong as usize }
+    unsafe { (*p).mUnitSet as u32 as usize }
 }
 
 /// `gUnitSetManager.GetSet(camouflage's set) != NULL`.
@@ -969,8 +951,8 @@ pub(crate) fn civc_types_clear() {
 /// `gUnitSetManager.ForEach(set, EECivcCollect)`: the set's unit types, in its order.
 pub(crate) fn civc_collect(set: i64) {
     // each type kept (`EECivcCollect::Execute`, which goes on)
-    for unit_type in unit_types(set as c_long as c_ulong as usize) {
-        SET_TYPES.with(|t| t.borrow_mut().push(unit_type as c_ulong as c_long as i64));
+    for unit_type in unit_types(set as i32 as u32 as usize) {
+        SET_TYPES.with(|t| t.borrow_mut().push(unit_type as u32 as i32 as i64));
     }
 }
 
@@ -1110,7 +1092,7 @@ fn civ<R: Default>(c: usize, f: impl FnOnce(&EeGameCivFields) -> R) -> R {
 
 /// `civ->GetAvailablePoints()`.
 pub(crate) fn cbh_civ_available(c: usize) -> i32 {
-    civ(c, |v| v.mAvailablePoints as c_long as i32)
+    civ(c, |v| v.mAvailablePoints as i32 as i32)
 }
 
 /// `civ->GetUnchanged()`.
@@ -1120,7 +1102,7 @@ pub(crate) fn cbh_civ_unchanged(c: usize) -> i32 {
 
 /// `civ->GetMaxPoints()`.
 pub(crate) fn cbh_civ_max(c: usize) -> i32 {
-    civ(c, |v| v.mMaxPoints as c_long as i32)
+    civ(c, |v| v.mMaxPoints as i32 as i32)
 }
 
 /// `civ->mAvailablePoints` (the civilization capture's).
@@ -1146,9 +1128,9 @@ pub(crate) fn civc_civ_unchanged(c: usize) -> bool {
 // ---- player/tech lane, round 4: the class upgrades, the tech trees, the player's powers and the civilization's
 // upgrade lists (the C++'s one-statement shims of EECivilizationBuilder.cpp and EEAEManager.cpp)
 
-/// `player->mUnitClassUpgrades[kind]` (0 for a missing player or past the vector, as `upgrade`).
+/// `player->mUnitClassUpgrades[kind]` (unchecked, as the C++'s `operator[]`).
 fn class_upgrade(player: usize, kind: i64) -> usize {
-    ee_sim::units::player_upgrades::upgrade(player as u64, kind) as usize
+    ee_sim::units::player_upgrades::at(player as u64, kind as i32 as usize) as usize
 }
 
 /// `gWorld.mPlayers[player]->mUnitClassUpgrades[kind]`.
@@ -1172,14 +1154,14 @@ pub(crate) fn civh_research(player: i32, kind: i64) {
     use ee_sim::tech::nodes::EeTechTreeOp;
     // SAFETY: the player's live tree
     unsafe {
-        ee_sim::tech::tree_objects::walk_tree(player_tree(player), EeTechTreeOp::Research, kind as c_long as i32, 0, 0)
+        ee_sim::tech::tree_objects::walk_tree(player_tree(player), EeTechTreeOp::Research, kind as i32 as i32, 0, 0)
     };
 }
 
 /// `tree->Get(id)`.
 fn tree_get(tree: usize, id: i64) -> usize {
     // SAFETY: a live tree
-    unsafe { ee_sim::tech::tree_objects::tree_get(tree as *mut _, id as c_long) as usize }
+    unsafe { ee_sim::tech::tree_objects::tree_get(tree as *mut _, id as i32) as usize }
 }
 
 /// `gWorld.mPlayers[player]->GetTechTree()->Get(kind)`.
@@ -1224,13 +1206,7 @@ fn player_do(player: i32, what: u32, a: u64, b: i64, f: f32) {
 
 /// `gWorld.mPlayers[player]->PulseSight(false, radius, kind)`.
 pub(crate) fn civh_pulse_sight(player: i32, radius: f32, kind: i64) {
-    player_do(
-        player,
-        ee_sim::units::player_body::EE_UNITS_PLAYER_DO_PULSE_SIGHT,
-        kind as c_long as i64 as u64,
-        0,
-        radius,
-    );
+    player_do(player, ee_sim::units::player_body::EE_UNITS_PLAYER_DO_PULSE_SIGHT, kind as i32 as i64 as u64, 0, radius);
 }
 
 /// `gWorld.mPlayers[player]->EnableCamouflagePower()`.

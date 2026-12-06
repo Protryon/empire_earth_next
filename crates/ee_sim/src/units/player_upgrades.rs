@@ -7,17 +7,22 @@
 use crate::units::player::EeUnitsPlayerIo;
 use crate::units::player_save::EeUnitsPlayerSaveIo;
 
-use crate::units::player_objects::objects_of;
+use crate::world::player::Player;
 use crate::world::unit_fields::EeCxxUnitClassUpgrade;
+
+fn player_mut<'a>(player: u64) -> Option<&'a mut Player> {
+    if player == 0 {
+        None
+    } else {
+        // SAFETY: `player` is a live `Player`
+        Some(unsafe { &mut *(player as usize as *mut Player) })
+    }
+}
 
 /// The array's start and length (empty without a player).
 fn bounds(player: u64) -> (*mut *mut EeCxxUnitClassUpgrade, usize) {
-    if player == 0 {
-        return (std::ptr::null_mut(), 0);
-    }
-    let o = objects_of(player);
-    // SAFETY: a live player's record
-    unsafe { ((*o).mUnitClassUpgrades, (*o).mUnitClassUpgradeCount) }
+    player_mut(player)
+        .map_or((std::ptr::null_mut(), 0), |p| (p.objects.mUnitClassUpgrades, p.objects.mUnitClassUpgradeCount))
 }
 
 /// The number of slots (the vector's `size()`).
@@ -25,14 +30,10 @@ pub fn slots(player: u64) -> usize {
     bounds(player).1
 }
 
-/// `mUnitClassUpgrades[i]` (0 when there is no player, no array, or `i` is past the array: the C++ read past its
-/// vector, which the hosts' upgrades cannot survive).
+/// `mUnitClassUpgrades[i]` (unchecked, as the C++'s `operator[]`).
 pub fn at(player: u64, i: usize) -> u64 {
-    let (begin, len) = bounds(player);
-    if begin.is_null() || i >= len {
-        return 0;
-    }
-    // SAFETY: element i of the array of len
+    let (begin, _) = bounds(player);
+    // SAFETY: the array's element i (the caller's index is in range)
     unsafe { *begin.add(i) as u64 }
 }
 
@@ -45,16 +46,14 @@ pub fn resize(player: u64, n: usize) {
         *slot = unsafe { *begin.add(i) };
     }
     clear(player);
-    let o = objects_of(player);
-    let array = Box::into_raw(v.into_boxed_slice());
-    // SAFETY: the live player's record; the array its own from here (freed by `clear`)
-    unsafe {
-        (*o).mUnitClassUpgrades = array.cast();
-        (*o).mUnitClassUpgradeCount = n;
+    if let Some(p) = player_mut(player) {
+        let array = Box::into_raw(v.into_boxed_slice());
+        p.objects.mUnitClassUpgrades = array.cast();
+        p.objects.mUnitClassUpgradeCount = n;
     }
 }
 
-/// `mUnitClassUpgrades.clear()` (the upgrades themselves deleted before by the C++): the array freed.
+/// `mUnitClassUpgrades.clear()` (the upgrades themselves deleted before): the array freed.
 pub fn clear(player: u64) {
     let (begin, len) = bounds(player);
     if begin.is_null() {
@@ -62,11 +61,9 @@ pub fn clear(player: u64) {
     }
     // SAFETY: the array `resize` made (a boxed slice of `len`), not used after
     drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(begin, len)) });
-    let o = objects_of(player);
-    // SAFETY: the live player's record
-    unsafe {
-        (*o).mUnitClassUpgrades = std::ptr::null_mut();
-        (*o).mUnitClassUpgradeCount = 0;
+    if let Some(p) = player_mut(player) {
+        p.objects.mUnitClassUpgrades = std::ptr::null_mut();
+        p.objects.mUnitClassUpgradeCount = 0;
     }
 }
 
@@ -76,16 +73,9 @@ pub fn upgrade(player: u64, class: i64) -> u64 {
     usize::try_from(class).ok().filter(|&c| c < slots(player)).map_or(0, |c| at(player, c))
 }
 
-/// `EEUnitClassCount()`: `gUnitClassTable`'s size.
+/// `EEUnitClassCount()`: number of slots in `World`'s unit-class table.
 fn class_count() -> usize {
-    let Some(l) = crate::world::layout::get() else { return 0 };
-    let t = l.unit_class_table as usize;
-    if t == 0 {
-        return 0;
-    }
-    // SAFETY: the registered vector's begin and end
-    let (b, e) = unsafe { (*(t as *const usize), *((t + std::mem::size_of::<usize>()) as *const usize)) };
-    (e - b) / std::mem::size_of::<usize>()
+    crate::world::unit_class::class_table_len()
 }
 
 /// The body host's statement `op` of player `p` (EEPlayer.cpp `ee_units_player_body_host`).
@@ -108,7 +98,7 @@ pub fn body(op: i32, p: u64, b: i64) -> Option<i64> {
         }
         // the class's upgrade, none past the classes (EEPlayer.cpp's EEPlayerClassStats)
         EE_UNITS_PLAYER_BODY_CLASS_STATS => {
-            let class = b as std::os::raw::c_ulong as usize;
+            let class = b as u32 as usize;
             if class < class_count() {
                 at(p, class) as i64
             } else {
@@ -161,9 +151,9 @@ fn ptr_at(object: usize, offset: u64) -> usize {
 /// Unit `u`'s player's upgrade of its class (`u->GetPlayer()->mUnitClassUpgrades[u->GetUnitClass()->mUnitType]`).
 fn unit_upgrade(u: usize) -> Option<u64> {
     let l = crate::world::layout::get()?;
-    let class = ptr_at(u, l.unit_class) + l.unit_class_fields as usize;
-    // SAFETY: the unit's live class's record
-    let ty = unsafe { (*(class as *const crate::world::unit_class_fields::EeUnitsUnitClassFields)).mUnitType };
+    let class = ptr_at(u, l.unit_class);
+    // SAFETY: the unit's live class
+    let ty = unsafe { (*(class as *const crate::world::UnitClass)).fields.mUnitType };
     Some(at(ptr_at(u, l.unit_player()) as u64, ty as usize))
 }
 
@@ -174,10 +164,8 @@ pub fn eum(op: i32, unit: u64, a: u64) -> Option<i64> {
     match op {
         EE_UNITS_EUM_UPGRADE_MAX_HIT_POINTS => {
             let upgrade = unit_upgrade(a as usize)?;
-            let at = upgrade as usize + crate::world::layout::get()?.stats_fields as usize;
-            // SAFETY: the player's live upgrade's record (the C++ statement dereferenced it)
-            Some(unsafe { (*(at as *const crate::world::stats_fields::EeUnitsUnitClassUpgradeFields)).mMaxHitPoints }
-                as i64)
+            // SAFETY: the player's live upgrade (the C++ statement dereferenced it)
+            Some(unsafe { (*(upgrade as usize as *const crate::world::UnitClassUpgrade)).fields.mMaxHitPoints } as i64)
         }
         EE_UNITS_EUM_SET_STATS => {
             let upgrade = unit_upgrade(unit as usize)?;
@@ -199,25 +187,11 @@ pub fn ucs(op: i32, unit: u64, f: &mut [f32; 4]) -> Option<i64> {
     }
     let l = crate::world::layout::get()?;
     let u = unit as usize;
-    let class = ptr_at(u, l.complex_launcher_class) + l.unit_class_fields as usize;
-    // SAFETY: the unit's live launcher class's record (the C++ statement dereferenced it)
-    let ty = unsafe { (*(class as *const crate::world::unit_class_fields::EeUnitsUnitClassFields)).mUnitType };
-    let upgrade = at(ptr_at(u, l.unit_player()) as u64, ty as usize) as usize + l.stats_fields as usize;
-    // SAFETY: the player's live upgrade's record (as above)
-    f[0] = unsafe { (*(upgrade as *const crate::world::stats_fields::EeUnitsUnitClassUpgradeFields)).mLaunchSpeed };
+    let class = ptr_at(u, l.complex_launcher_class);
+    // SAFETY: the unit's live launcher class (the C++ statement dereferenced it)
+    let ty = unsafe { (*(class as *const crate::world::UnitClass)).fields.mUnitType };
+    let upgrade = at(ptr_at(u, l.unit_player()) as u64, ty as usize) as usize;
+    // SAFETY: the player's live upgrade (as above)
+    f[0] = unsafe { (*(upgrade as *const crate::world::UnitClassUpgrade)).fields.mLaunchSpeed };
     Some(0)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A scenario's world may have no player at slot 0 (scenario owners start at 1); its upgrades are none, not a
-    /// null dereference.
-    #[test]
-    fn no_player_has_no_upgrades() {
-        assert_eq!(slots(0), 0);
-        assert_eq!(at(0, 32), 0);
-        assert_eq!(upgrade(0, 32), 0);
-    }
 }

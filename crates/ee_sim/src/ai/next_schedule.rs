@@ -12,9 +12,9 @@ pub const EE_AI_NEXT_HOST_GAME_LOG_TICK: i32 = 66;
 /// `EEArtificialIntelligence`'s members: the players (`EEComputerPlayer*`), the interval, the next time and player.
 struct Schedule {
     players: Vec<u64>,
-    interval: c_ulong,
-    next_time: c_ulong,
-    next_player: c_ulong,
+    interval: u32,
+    next_time: u32,
+    next_player: u32,
 }
 
 static SCHEDULE: Mutex<Schedule> =
@@ -38,7 +38,7 @@ pub fn ee_ai_collect_computer_players() {
     };
     let mut s = schedule();
     if !players.is_empty() {
-        s.interval = 1000 / players.len() as c_ulong;
+        s.interval = 1000 / players.len() as u32;
     }
     s.players = players;
     s.next_player = 0;
@@ -110,7 +110,7 @@ pub unsafe fn ee_ai_schedule_get(next_player: *mut i64, next_time: *mut i64) -> 
 /// A load's schedule (`EE_UNITS_WORLD_AI_SET_SCHEDULE`) -> 0.
 pub fn ee_ai_schedule_set(next_player: i64, next_time: i64) -> i64 {
     let mut s = schedule();
-    s.next_player = next_player as c_ulong;
-    s.next_time = next_time as c_ulong;
+    s.next_player = next_player as u32;
+    s.next_time = next_time as u32;
     0
 }

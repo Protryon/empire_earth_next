@@ -3,7 +3,7 @@
 //! one-statement case of EEMessage.cpp's `EECore11OpC4` (the `C11Nm` ops, `p` the host's call); the bodies' compound
 //! answers are gamecpp message.rs's (called here directly).
 
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::c_void;
 
 use ee_sim::netmsg::bodies::*;
 use ee_sim::netmsg::decisions::ee_netmsg_capture_decision;
@@ -31,7 +31,7 @@ fn unit_call_fact(which: i64, u: P, set: i64) -> Option<i64> {
 /// A player's fact (`EE_NETMSG_PLAYER_*`) the C++ answered.
 fn player_call_fact(which: i64, pl: P, i: &[i64]) -> Option<i64> {
     Some(match which {
-        EE_NETMSG_PLAYER_TRADE_PRICE => super::msg_direct::trade_price(pl, i[1] as std::ffi::c_long, i[2] as u8),
+        EE_NETMSG_PLAYER_TRADE_PRICE => super::msg_direct::trade_price(pl, i[1] as i32, i[2] as u8),
         _ => return None,
     })
 }
@@ -83,10 +83,9 @@ fn humans(comms: super::net::Net) -> i64 {
     comms.get(ee_net::net::ffi_comms::EeNetCommsField::NumHumanPlayers) as u8 as i64
 }
 
-/// A class's related classes (its `EeUnitsUnitClassLinks` record, at the world layout's offset).
+/// A class's related classes (`EeUnitsUnitClassLinks`).
 fn class_links<'a>(uc: P) -> &'a EeUnitsUnitClassLinks {
-    // SAFETY: a live class's record, read before the next C++ call
-    unsafe { &*((uc + ee_sim::world::layout::layout().class_links as usize) as *const EeUnitsUnitClassLinks) }
+    super::records::uc_links(uc)
 }
 
 /// A unit's facts its records hold (the unit, its complex unit's and its class's plain members); None for the
@@ -154,7 +153,7 @@ fn world_record_fact(which: i64, message: P) -> Option<i64> {
     let token = unsafe { WorldRead::begin() };
     let w = WorldView::global(&token)?;
     Some(match which {
-        EE_NETMSG_WORLD_NUM_PLAYERS => w.num_players() as c_ulong as i64,
+        EE_NETMSG_WORLD_NUM_PLAYERS => w.num_players() as u32 as i64,
         EE_NETMSG_WORLD_CURRENT_INDEX => w.current_player_index(),
         // the message's string's length (`mString.GetLength()`)
         EE_NETMSG_WORLD_STRING_LENGTH => super::wstr::len(super::mrecord::string(message)),
@@ -171,16 +170,16 @@ fn fact(op: Option<O>, call: P) -> i64 {
 /// the message's string).
 fn option(o: &mut EeAppOptionsFields, which: i64, v: i64) -> bool {
     match which {
-        0 => o.mLoadType = v as c_ulong,
-        1 => o.mMapSize = v as c_ulong,
-        3 => o.mResources = v as c_ulong,
-        4 => o.mEpochStart = v as c_long,
-        5 => o.mEpochEnd = v as c_long,
-        6 => o.mUnitLimit = v as c_ulong,
-        7 => o.mWondersForVictory = v as c_ulong,
-        8 => o.mVariant = v as c_ulong,
-        9 => o.mDifficulty = v as c_ulong,
-        10 => o.mGameSpeed = v as c_ulong,
+        0 => o.mLoadType = v as u32,
+        1 => o.mMapSize = v as u32,
+        3 => o.mResources = v as u32,
+        4 => o.mEpochStart = v as i32,
+        5 => o.mEpochEnd = v as i32,
+        6 => o.mUnitLimit = v as u32,
+        7 => o.mWondersForVictory = v as u32,
+        8 => o.mVariant = v as u32,
+        9 => o.mDifficulty = v as u32,
+        10 => o.mGameSpeed = v as u32,
         11 => o.mRecordGames = v != 0,
         12 => o.mAllowCustomCivs = v != 0,
         13 => o.mRevealMap = v != 0,
@@ -210,7 +209,7 @@ pub unsafe extern "C" fn ee_gamecpp_netmsg_host(op: u32, c: *mut c_void) -> i64 
         EE_NETMSG_OP_GROUP => pobj(a as P).mActiveGroup as i64,
         EE_NETMSG_OP_SAVED_GROUP => super::msg_direct::saved_group(a as P, i[0]) as i64,
         EE_NETMSG_OP_GROUP_COUNT => group_len(a as P) as i64,
-        EE_NETMSG_OP_GROUP_UNIT => group_unit(a as P, i[0] as c_long) as i64,
+        EE_NETMSG_OP_GROUP_UNIT => group_unit(a as P, i[0] as i32) as i64,
         EE_NETMSG_OP_GROUP_FIRST => group_unit(a as P, 0) as i64,
         EE_NETMSG_OP_GROUP_CONTAINS => group_contains(a as P, b as P) as i64,
         EE_NETMSG_OP_UNIT => crate::gamecpp::gameops_direct::world_unit(0, &[i[0]], &[]),

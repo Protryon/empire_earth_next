@@ -233,10 +233,9 @@ pub fn unit_rate(unit: u64, which: i32) -> f32 {
     unsafe {
         let group = std::ptr::read((at + l.complex_active_group as usize) as *const usize);
         let stats = std::ptr::read((at + l.unit_stats as usize) as *const usize);
-        let stats = &*((stats + l.stats_fields as usize) as *const EeUnitsUnitClassUpgradeFields);
-        let group =
-            (group != 0).then(|| &*((group + l.active_group_fields as usize) as *const EeUnitsActiveGroupFields));
-        rate(group, stats, which)
+        let stats = &(*(stats as *const crate::world::UnitClassUpgrade)).fields;
+        let group_fields = (group != 0).then(|| crate::units::group_obj::fields_of(group as u64));
+        rate(group_fields.as_ref(), stats, which)
     }
 }
 

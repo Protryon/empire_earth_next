@@ -11,7 +11,7 @@
 //! searches open theirs through `capture_open` / `capture_close`; only the outermost records.
 
 use std::cell::RefCell;
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 
 use crate::app::capture_record::Record;
 use crate::astar::path_splice::EePathPoint;
@@ -120,9 +120,7 @@ fn entries(m: &PathManager, host: &mut dyn PathHost) -> Vec<Entry> {
 
 /// `EEPathCaptureUnitID`: the unit's `mUnitID`, all ones for none.
 fn unit_id(unit: u64) -> u32 {
-    let t = token();
-    // SAFETY: 0 or a live unit
-    unsafe { UnitView::of(&t, unit) }.map_or(u32::MAX, |u| u.id())
+    crate::world::unit::with_units(|units| units.get_by_handle(unit).map_or(u32::MAX, |u| u.rts.mUnitID))
 }
 
 /// `Unit(id)`: the unit's path state as it is now.
@@ -149,12 +147,12 @@ fn write_unit(rec: &mut Record, host: &mut dyn PathHost, id: u32) {
         rec.f32(p.y);
         rec.f32(p.z);
     }
+    let Some(id) = crate::world::unit::with_units(|units| units.id_of_handle(unit)) else { return };
     let t = token();
-    // SAFETY: a resolved live unit
-    let Some(u) = (unsafe { UnitView::of(&t, unit) }) else { return };
+    let Some(u) = UnitView::of_id(&t, id) else { return };
     let c = u.complex();
     rec.u32(u32::from(crate::world_field!(c, mIsPathDone)));
-    let requests: c_long = crate::world_field!(c, mNumPathRequests);
+    let requests: i32 = crate::world_field!(c, mNumPathRequests);
     rec.i32(requests as i32);
     rec.u32(u.bounded_path_tiles().len() as u32);
     let mut g = EePathIo::default();
@@ -243,7 +241,7 @@ fn close(m: &PathManager, host: &mut dyn PathHost) {
 /// `EECPASGFlags`' layout.
 #[repr(C)]
 struct Flags {
-    player: c_long,
+    player: i32,
     flags: [bool; 17],
 }
 

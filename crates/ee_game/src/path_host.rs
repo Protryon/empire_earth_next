@@ -2,7 +2,7 @@
 //! world's units by id, the map's closest tile, a stranded unit's computer player, and the loaded game's fix-ups.
 //! `EEPathManager`'s constructor hands it to the Rust manager (ee/EEPathManager.h).
 
-use std::ffi::{c_ulong, c_void};
+use std::ffi::c_void;
 
 use ee_sim::astar::pm::{EePathIo, EE_PATH_UNIT_STRANDED, EE_PATH_WORLD_UNIT};
 use ee_sim::astar::pm_apply::EE_PATH_CLOSEST_TILE;
@@ -11,7 +11,7 @@ use ee_sim::world::{UnitView, WorldRead};
 use crate::gamecpp::{ptr, P};
 
 /// `dynamic_cast<EEComplexUnit*>(gWorld.GetUnit(id))` (0 for none: the complex unit's address is its `RTSUnit`'s).
-fn world_complex_unit(id: c_ulong) -> u64 {
+fn world_complex_unit(id: u32) -> u64 {
     let unit = crate::rts::world::g_world_unit(id) as u64;
     // SAFETY: a read of a listed unit of the one world
     let t = unsafe { WorldRead::begin() };
@@ -43,7 +43,7 @@ pub unsafe extern "C" fn ee_game_path_host(_context: *mut c_void, op: i32, io: *
     // SAFETY: the caller's record
     let io = unsafe { &mut *io };
     match op {
-        EE_PATH_WORLD_UNIT => world_complex_unit(io.i[0] as c_ulong) as i64,
+        EE_PATH_WORLD_UNIT => world_complex_unit(io.i[0] as u32) as i64,
         EE_PATH_CLOSEST_TILE => {
             // ClampTile's (pm_apply.rs): map h1's tile closest to the GE3DPoint at i2, as longs at the start of i0, i1
             let (point, x, y) = (io.i[2..].as_ptr() as i64, ptr(&mut io.i[0]), ptr(&mut io.i[1]));

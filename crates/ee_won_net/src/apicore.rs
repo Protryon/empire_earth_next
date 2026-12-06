@@ -13,7 +13,6 @@ use crate::asyncop::OpHandle;
 use crate::thread::{EeWonOpContainer, EeWonThread, EeWonThreadBody, EeWonTimerThread};
 
 /// The C++ calls of the core: the socket thread's (a `SocketThread*`), its deletion and the default one.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeWonApiHooks {
     /// `new SocketThreadSimple`

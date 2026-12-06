@@ -1,7 +1,6 @@
 //! `RecordStatistics`' C ABI (rust/sim/app.h), called by EEWorld.cpp.
 
 use std::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 
 use super::statistics::{record_statistics, StatsHost, StatsPlayer, StatsWorld};
 use crate::units::player_stats::{ee_units_stats_value, EeUnitsPlayerStats};
@@ -10,13 +9,13 @@ use crate::units::player_stats::{ee_units_stats_value, EeUnitsPlayerStats};
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeAppStatsPlayer {
-    pub id: c_ulong,
+    pub id: u32,
     pub human: bool,
     /// a computer named as the resource's "Computer"
     pub default_name: bool,
     pub observer: bool,
     pub disconnected: bool,
-    pub result: c_ulong,
+    pub result: u32,
     /// `mSavedGroups.mStats`
     pub stats: *mut EeUnitsPlayerStats,
 }
@@ -25,11 +24,11 @@ pub struct EeAppStatsPlayer {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeAppStatsWorld {
-    pub current: c_long,
+    pub current: i32,
     pub is_scenario: bool,
-    pub end_time: c_long,
-    pub base: [c_long; 5],
-    pub level: [c_long; 5],
+    pub end_time: i32,
+    pub base: [i32; 5],
+    pub level: [i32; 5],
 }
 
 /// A record in the history's order.
@@ -37,18 +36,18 @@ pub struct EeAppStatsWorld {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeAppStatsRecord {
     pub slot: u32,
-    pub score: c_ulong,
-    pub economy_score: c_ulong,
-    pub epoch_score: c_ulong,
-    pub military_score: c_ulong,
-    pub tech_score: c_ulong,
+    pub score: u32,
+    pub economy_score: u32,
+    pub epoch_score: u32,
+    pub military_score: u32,
+    pub tech_score: u32,
     /// the name's suffix number (" #n"); 0 none
-    pub suffix: c_long,
+    pub suffix: i32,
     pub is_local: bool,
     pub is_human: bool,
     /// the record's play time (series 0x18) set after its copy
     pub has_play_time: bool,
-    pub play_time: c_long,
+    pub play_time: i32,
 }
 
 /// The C++ calls: the physics random draw, `mSavedGroups.Set`, `mResourceCaps` read and written.
@@ -57,9 +56,9 @@ pub struct EeAppStatsRecord {
 pub struct EeAppStatsHost {
     pub ctx: *mut c_void,
     pub random: unsafe extern "C" fn(*mut c_void, f32, f32) -> f32,
-    pub set: unsafe extern "C" fn(*mut c_void, u32, c_long, c_long),
-    pub cap: unsafe extern "C" fn(*mut c_void, u32, u32) -> c_long,
-    pub set_cap: unsafe extern "C" fn(*mut c_void, u32, u32, c_long),
+    pub set: unsafe extern "C" fn(*mut c_void, u32, i32, i32),
+    pub cap: unsafe extern "C" fn(*mut c_void, u32, u32) -> i32,
+    pub set_cap: unsafe extern "C" fn(*mut c_void, u32, u32, i32),
 }
 
 struct Host<'a> {
@@ -72,23 +71,23 @@ impl StatsHost for Host<'_> {
     fn random(&mut self, lo: f32, hi: f32) -> f32 {
         unsafe { (self.host.random)(self.host.ctx, lo, hi) }
     }
-    fn value(&self, slot: usize, what: u32, series: c_ulong) -> c_ulong {
+    fn value(&self, slot: usize, what: u32, series: u32) -> u32 {
         unsafe { ee_units_stats_value(self.players[slot].stats, series, what) }
     }
-    fn points(&self, slot: usize, series: c_ulong) -> Vec<(c_ulong, c_ulong)> {
+    fn points(&self, slot: usize, series: u32) -> Vec<(u32, u32)> {
         let s = unsafe { &*self.players[slot].stats };
         s.series.get(series as usize).map_or_else(Vec::new, |x| x.points.iter().map(|p| (p.time, p.value)).collect())
     }
     fn compact(&mut self, slot: usize) {
         unsafe { (*self.players[slot].stats).compact_epochs() }
     }
-    fn set(&mut self, slot: usize, series: c_long, value: c_long) {
+    fn set(&mut self, slot: usize, series: i32, value: i32) {
         unsafe { (self.host.set)(self.host.ctx, slot as u32, series, value) }
     }
-    fn cap(&self, slot: usize, r: usize) -> c_long {
+    fn cap(&self, slot: usize, r: usize) -> i32 {
         unsafe { (self.host.cap)(self.host.ctx, slot as u32, r as u32) }
     }
-    fn set_cap(&mut self, slot: usize, r: usize, value: c_long) {
+    fn set_cap(&mut self, slot: usize, r: usize, value: i32) {
         unsafe { (self.host.set_cap)(self.host.ctx, slot as u32, r as u32, value) }
     }
 }
@@ -106,7 +105,7 @@ pub unsafe fn ee_app_record_statistics(
     host: *const EeAppStatsHost,
     out: *mut EeAppStatsRecord,
     cap: usize,
-    current_index: *mut c_long,
+    current_index: *mut i32,
     is_scenario: *mut bool,
 ) -> usize {
     // SAFETY: the caller's contract
@@ -132,7 +131,7 @@ pub unsafe fn ee_app_record_statistics(
     let r = record_statistics(&mut Host { host, players }, &world);
     // SAFETY: the caller's contract
     unsafe {
-        *current_index = r.current_index.map_or(-1, |i| i as c_long);
+        *current_index = r.current_index.map_or(-1, |i| i as i32);
         *is_scenario = r.is_scenario;
     }
     for (k, rec) in r.records.iter().take(cap).enumerate() {

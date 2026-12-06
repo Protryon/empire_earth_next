@@ -4,7 +4,7 @@
 //! owners. [`answer`] is None for a statement the C++ host still answers.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use core::ffi::{c_char, c_long, c_ulong, c_void};
+use core::ffi::{c_char, c_void};
 use core::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
@@ -69,9 +69,11 @@ pub(crate) fn radio_check(c: Cpp) {
 /// The base class's once-virtual member `slot` of the form (`UIForm::FormBase`), as the `int32_t` the statement
 /// answers.
 fn form_base(form: Cpp, slot: ee_ui::formobj::EeUiFormSlot) -> i32 {
-    let o = direct::find(direct::Kind::Form, form) as *const ee_ui::formobj::EeUiForm;
+    let Some(o) = direct::form(form) else {
+        return 0;
+    };
     // SAFETY: the live form's Rust object
-    (unsafe { ee_ui::formobj::ee_ui_form_base(o, slot, 0, 0, core::ptr::null_mut()) }) as c_long as i32
+    (unsafe { ee_ui::formobj::ee_ui_form_base(&o, slot, 0, 0, core::ptr::null_mut()) }) as i32 as i32
 }
 
 /// The hot key's event `which` set (`SetDoublePressedEvent` 0, `SetJustPressedEvent` 1, `SetPressedEvent` 2,
@@ -80,14 +82,9 @@ fn hot_key(key: usize, which: isize, event: usize) {
     hot_key_call(key, ee_ui::hotkeyobj::EeUiHotKeyCall::SetEvent, which, event as isize);
 }
 
-/// The hot key's `call(a, b)` on its record.
+/// The hot key's `call(a, b)`.
 fn hot_key_call(key: usize, call: ee_ui::hotkeyobj::EeUiHotKeyCall, a: isize, b: isize) {
-    use ee_ui::hotkeyobj::{ee_ui_hotkey_call, EeUiHotKeyFields};
-    let r = direct::find(direct::Kind::HotKey, key as *const c_void) as *mut EeUiHotKeyFields;
-    if !r.is_null() {
-        // SAFETY: a live hot key record
-        unsafe { ee_ui_hotkey_call(r, call, a, b) };
-    }
+    direct::hotkey_call(key as Cpp, call, a, b);
 }
 
 /// `gUIManager`.
@@ -103,7 +100,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
     match op {
         // ---- the controls
         EE_SCREENS_SEFMX_ADD_CONTROL => {
-            direct::form_call(form, EeUiFormCall::AddControl, c as isize, i[0] as c_ulong as isize);
+            direct::form_call(form, EeUiFormCall::AddControl, c as isize, i[0] as u32 as isize);
         }
         EE_SCREENS_SEFMX_NEW_MINI_MAP => {
             let rect = ee_ui::rect::UiRect::new(f[0], f[1], f[0] + (f[2] - 1.0), f[1] + (f[2] - 1.0));
@@ -119,9 +116,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             direct::control_set_bg(part, false, [f[0], 0.0, 0.0, 0.0]);
         }
         EE_SCREENS_SEFMX_COMBO_GETEXT => {
-            let o = direct::find(direct::Kind::Combo, c) as *const ee_ui::comboobj::EeUiCombo;
-            // SAFETY: the live combo box
-            return Some(out(i, unsafe { ee_ui::comboobj::ee_ui_combo_ge_text(o) } as usize));
+            return Some(out(i, direct::combo_ge_text(c) as usize));
         }
         EE_SCREENS_SEFMX_LABEL_GETEXT => {
             return Some(out(i, direct::label_call(c, L::Text, 0, 0).unwrap_or(0) as usize));
@@ -137,14 +132,14 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         EE_SCREENS_SEFMX_BG_OPACITY => direct::control_set_bg(c, false, [f[0], 0.0, 0.0, 0.0]),
         EE_SCREENS_SEFMX_BG_COLOR => direct::control_set_bg(c, true, [f[0], f[1], f[2], 0.0]),
         EE_SCREENS_SEFMX_ALWAYS_DIRTY => fields(c, |r| r.mAlwaysDirty = true),
-        EE_SCREENS_SEFMX_STRING_ID => fields(c, |r| r.mStringTableID = i[0] as c_ulong),
-        EE_SCREENS_SEFMX_HIDE_UI_HELP => fields(c, |r| r.mStringTableID = ee_base::string_ids::IDS_HIDE_UI as c_ulong),
+        EE_SCREENS_SEFMX_STRING_ID => fields(c, |r| r.mStringTableID = i[0] as u32),
+        EE_SCREENS_SEFMX_HIDE_UI_HELP => fields(c, |r| r.mStringTableID = ee_base::string_ids::IDS_HIDE_UI as u32),
         EE_SCREENS_SEFMX_SET_TRIGGER => {
-            direct::control_call(c, EeUiControlCall::SetTrigger, i[0] as c_ulong as isize, p[2] as isize);
+            direct::control_call(c, EeUiControlCall::SetTrigger, i[0] as u32 as isize, p[2] as isize);
         }
         EE_SCREENS_SEFMX_SET_DIRTY => set_dirty(c),
         EE_SCREENS_SEFMX_LABEL_ALIGN => {
-            direct::label_call(c, L::SetAlignment, i[0] as c_ulong as isize, 0);
+            direct::label_call(c, L::SetAlignment, i[0] as u32 as isize, 0);
         }
         EE_SCREENS_SEFMX_LABEL_FIT => {
             direct::label_call(c, L::SetFitRectToText, 1, 0);
@@ -199,7 +194,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             direct::form_call(form, EeUiFormCall::SetUseToolTips, 1, 0);
         }
         EE_SCREENS_SEFMX_FORM_HELP_DELAY => {
-            direct::form_call(form, EeUiFormCall::SetHelpTextTimeDelay, i[0] as c_ulong as isize, 0);
+            direct::form_call(form, EeUiFormCall::SetHelpTextTimeDelay, i[0] as u32 as isize, 0);
         }
         // `SetMouseWheelMoveEvent`, `SetMouseMiddleButtonPressedEvent`, `...UnpressedEvent`: the form's events 12, 5, 6
         EE_SCREENS_SEFMX_FORM_WHEEL_EVENT => {
@@ -244,7 +239,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         _ if op == seelx(EE_SCREENS_SEELX_FONT_HEIGHT) => {
             return Some(crate::screens::editor_hosts::font_height(get!(gSeplScreenFont)) as i32);
         }
-        EE_SCREENS_SEFMX_SCREEN_INDEX => return Some(crate::gamecpp::records::settings().mScreenID as c_ulong as i32),
+        EE_SCREENS_SEFMX_SCREEN_INDEX => return Some(crate::gamecpp::records::settings().mScreenID as u32 as i32),
         EE_SCREENS_SEFMX_FREE_CAMERA => set!(gFreeCamera, i[0] != 0),
         EE_SCREENS_SEFMX_B529065 => set!(gB529065, i[0] != 0),
         EE_SCREENS_SEFMX_B529066_OFF => set!(gB529066, false),
@@ -260,7 +255,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         EE_SCREENS_SEFMX_REFRESH_UNITS => {
             crate::gamecpp::world::ee_gamecpp_world_sight_all(crate::gamecpp::records::g_world() as *mut c_void, false)
         }
-        EE_SCREENS_SEFMX_CAMERA_MODE => crate::gamecpp::camera_io::set_mode(i[0] as c_long),
+        EE_SCREENS_SEFMX_CAMERA_MODE => crate::gamecpp::camera_io::set_mode(i[0] as i32),
         EE_SCREENS_SEFMX_CAMERA_MODE_PREFERRED => {
             crate::gamecpp::camera_io::set_mode(crate::gamecpp::records::settings().mZoomStyle)
         }
@@ -292,8 +287,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         }
         // ---- the units
         EE_SCREENS_SEFMX_UNIT_PLACED => {
-            // SAFETY: the live unit p0's record
-            return Some(unsafe { !(*crate::gamecpp::records::un_rts(p[0] as _)).mTileNode.is_null() } as i32);
+            return Some(crate::gamecpp::records::with_unit(p[0] as _, |u| !u.rts.mTileNode.is_null()) as i32);
         }
         _ => return objects(op, p, i, f),
     }
@@ -301,37 +295,37 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
 }
 
 /// The keys the form reads or binds, by `EE_SCREENS_SEFM_KEY_*` (once `sSefmKeys`).
-const SEFM_KEYS: [c_ulong; EE_SCREENS_SEFM_KEY_COUNT as usize] = {
+const SEFM_KEYS: [u32; EE_SCREENS_SEFM_KEY_COUNT as usize] = {
     use ee_base::lle_enums::ISKeyCode::*;
     [
-        kKeySemicolon as c_ulong,
-        kKeySlash as c_ulong,
-        kKeyT as c_ulong,
-        kKeyShift as c_ulong,
-        kKeyAlt as c_ulong,
-        kKey1 as c_ulong,
-        kKey2 as c_ulong,
-        kKey3 as c_ulong,
-        kKey4 as c_ulong,
-        kKey5 as c_ulong,
-        kKey6 as c_ulong,
-        kKey7 as c_ulong,
-        kKey8 as c_ulong,
-        kKeyRBracket as c_ulong,
-        kKeyLBracket as c_ulong,
-        kKeyGrave as c_ulong,
-        kKeyHome as c_ulong,
-        kKeyS as c_ulong,
-        kKeyL as c_ulong,
-        kKeyTab as c_ulong,
-        kKeyD as c_ulong,
-        kKeyControl as c_ulong,
-        kKeyNone as c_ulong,
+        kKeySemicolon as u32,
+        kKeySlash as u32,
+        kKeyT as u32,
+        kKeyShift as u32,
+        kKeyAlt as u32,
+        kKey1 as u32,
+        kKey2 as u32,
+        kKey3 as u32,
+        kKey4 as u32,
+        kKey5 as u32,
+        kKey6 as u32,
+        kKey7 as u32,
+        kKey8 as u32,
+        kKeyRBracket as u32,
+        kKeyLBracket as u32,
+        kKeyGrave as u32,
+        kKeyHome as u32,
+        kKeyS as u32,
+        kKeyL as u32,
+        kKeyTab as u32,
+        kKeyD as u32,
+        kKeyControl as u32,
+        kKeyNone as u32,
     ]
 };
 
 /// The key of `EE_SCREENS_SEFM_KEY_*` `k`.
-fn sefm_key(k: i32) -> c_ulong {
+fn sefm_key(k: i32) -> u32 {
     SEFM_KEYS[k as usize]
 }
 
@@ -403,7 +397,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
         EE_SCREENS_SEFMX_BUTTON_TEXTURE => {
             let screen = direct::manager_call(direct::manager_of(p[1] as Cpp), EeUiManagerCall::Screen, 0, 0, 0);
             let depth = crate::gamecpp::records::settings().mTextureBitDepth as u32;
-            let s = crate::gamecpp::rast::rast_on(screen as c_ulong).screen_object() as usize;
+            let s = crate::gamecpp::rast::rast_on(screen as u32).screen_object() as usize;
             return Some(out(i, screen_texture(s, b"textures\\SE Buttons", depth, true)));
         }
         EE_SCREENS_SEFMX_PART_TEXTURE => return Some(out(i, screen_texture(p[0], b"textures\\scenpart", 16, false))),
@@ -415,7 +409,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
         // ---- the active rasterizer's screens
         EE_SCREENS_SEFMX_SCREEN_COUNT | EE_SCREENS_SEFMX_SCREEN_ACTIVATED | EE_SCREENS_SEFMX_SCREEN => {
             let active = ee_render::ge::rastobj::ee_ge_rast_active();
-            let r = crate::gamecpp::rast::rast_of(active, i[0] as c_ulong);
+            let r = crate::gamecpp::rast::rast_of(active, i[0] as u32);
             return Some(match op {
                 EE_SCREENS_SEFMX_SCREEN_COUNT => r.screen_count() as i32,
                 EE_SCREENS_SEFMX_SCREEN_ACTIVATED => r.is_screen_activated() as i32,
@@ -489,24 +483,25 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
         }
         EE_SCREENS_SEFMX_HOT_KEY_DELETE => Ffi.hot_key_delete(p[0]),
         EE_SCREENS_SEFMX_FORM_ADD_HOT_KEY_KEYS => {
-            let o = direct::find(direct::Kind::Form, p[1] as Cpp) as *const ee_ui::formobj::EeUiForm;
-            let e = p[0] as *const *mut c_void;
-            // SAFETY: the live form's Rust object; the four events at p0
-            unsafe {
-                ee_ui::formobj::ee_ui_form_add_hot_key(
-                    o,
-                    sefm_key(i[0]),
-                    sefm_key(i[1]),
-                    sefm_key(i[2]),
-                    ee_base::lle_enums::ISKeyCode::kKeyNone as c_ulong,
-                    *e,
-                    *e.add(1),
-                    *e.add(2),
-                    *e.add(3),
-                    i[3] as c_ulong,
-                    false,
-                )
-            };
+            if let Some(o) = direct::form(p[1] as Cpp) {
+                let e = p[0] as *const *mut c_void;
+                // SAFETY: the live form's Rust object; the four events at p0
+                unsafe {
+                    ee_ui::formobj::ee_ui_form_add_hot_key(
+                        &o,
+                        sefm_key(i[0]),
+                        sefm_key(i[1]),
+                        sefm_key(i[2]),
+                        ee_base::lle_enums::ISKeyCode::kKeyNone as u32,
+                        *e,
+                        *e.add(1),
+                        *e.add(2),
+                        *e.add(3),
+                        i[3] as u32,
+                        false,
+                    )
+                };
+            }
         }
         // ---- the keyboard's keys
         EE_SCREENS_SEFMX_KEY_FETCH => {
@@ -538,16 +533,17 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
             if p[0] == 0 {
                 return Some(-1);
             }
-            // SAFETY: the live unit p0's record
-            return Some(
-                unsafe { crate::rts::units::ee_rts_unit_handle_id(crate::gamecpp::records::un_rts(p[0] as _)) } as i32,
-            );
+            return Some(crate::gamecpp::records::with_unit(p[0] as _, |u| u.rts.mUnitID as i32));
         }
         EE_SCREENS_SEFMX_UNIT_CARGO_ROOM | EE_SCREENS_SEFMX_UNIT_CARGO_COUNT => {
-            use crate::gamecpp::records::{cx, un};
-            // `GetComplexUnit()->mCargoRoom > 0`, `->GetNumCargoUnits() > 0` of the live unit p0
-            let c = cx(un(p[0] as _).mComplexUnit as _);
-            let n = if op == EE_SCREENS_SEFMX_UNIT_CARGO_ROOM { c.mCargoRoom as i64 } else { c.mCargo.mCount as i64 };
+            let cx = crate::gamecpp::records::with_unit(p[0] as _, |u| u.unit.mComplexUnit as usize);
+            let n = crate::gamecpp::records::with_unit(cx, |c| {
+                if op == EE_SCREENS_SEFMX_UNIT_CARGO_ROOM {
+                    c.complex.mCargoRoom as i64
+                } else {
+                    c.complex.mCargo.mCount as i64
+                }
+            });
             return Some((n > 0) as i32);
         }
         EE_SCREENS_SEFMX_UNIT_REFERENCE => crate::gamecpp::unit_reference(p[0] as _),
@@ -559,7 +555,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
             use crate::screens::editor_seplx::{ee_screens_sebr_group_new, EeScreensSeBrushGroup};
             // SAFETY: the record is plain data (its rectangle zeroed, as GERectangle())
             let g = Box::into_raw(Box::new(unsafe { core::mem::zeroed::<EeScreensSeBrushGroup>() }));
-            let mut index = SEFX_INDEX.load(Ordering::Relaxed) as c_ulong;
+            let mut index = SEFX_INDEX.load(Ordering::Relaxed) as u32;
             let font = get!(gU531930);
             // SAFETY: the new group; the index, advanced; the form and the small font
             unsafe { ee_screens_sebr_group_new(g, &mut index, f[0], f[1], p[1] as *mut c_void, font) };
@@ -609,30 +605,31 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
             // SAFETY: the live bitmap's Rust object
             unsafe {
                 let b = ee_render::ge::cppobj::counted::<ee_render::ge::bmpobj::EeGeBitmap>(p[0]);
-                ee_render::ge::bmpobj::ee_ge_bmp_stretch(b, &dest, &dest, &source, i[0] as c_ulong);
+                ee_render::ge::bmpobj::ee_ge_bmp_stretch(b, &dest, &dest, &source, i[0] as u32);
             }
         }
         EE_SCREENS_SEFMX_DRAW_PANEL => {
             // `UIForm::DrawBackground(p0, GERectangle(f0..f3), GERectangle(0, 0, 256, 256), the rectangle at p2)`
-            let o = direct::find(direct::Kind::Form, p[1] as Cpp) as *const ee_ui::formobj::EeUiForm;
-            let ui = |r: ee_base::math::types::GeRectangle| ee_ui::rect::UiRect {
-                left: r.left,
-                top: r.top,
-                right: r.right,
-                bottom: r.bottom,
-            };
-            // SAFETY: the four floats at p2
-            let tile = ge_rect(unsafe { &*(p[2] as *const [f32; 4]) });
-            // SAFETY: the live form's Rust object; the bitmap
-            unsafe {
-                ee_ui::formobj::ee_ui_form_draw_tiles(
-                    o,
-                    p[0] as *mut c_void,
-                    ui(ge_rect(f)),
-                    ui(ge_rect(&[0.0, 0.0, 256.0, 256.0])),
-                    ui(tile),
-                )
-            };
+            if let Some(o) = direct::form(p[1] as Cpp) {
+                let ui = |r: ee_base::math::types::GeRectangle| ee_ui::rect::UiRect {
+                    left: r.left,
+                    top: r.top,
+                    right: r.right,
+                    bottom: r.bottom,
+                };
+                // SAFETY: the four floats at p2
+                let tile = ge_rect(unsafe { &*(p[2] as *const [f32; 4]) });
+                // SAFETY: the live form's Rust object; the bitmap
+                unsafe {
+                    ee_ui::formobj::ee_ui_form_draw_tiles(
+                        &o,
+                        p[0] as *mut c_void,
+                        ui(ge_rect(f)),
+                        ui(ge_rect(&[0.0, 0.0, 256.0, 256.0])),
+                        ui(tile),
+                    )
+                };
+            }
         }
         EE_SCREENS_SEFMX_SET_RECTANGLE => {
             // the form's `SetRectangle(GERectangle(f0, f1, f2, f3))` (by its kind: a once-virtual member)
@@ -686,7 +683,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
         EE_SCREENS_SEFMX_FILE_TRIGGERS => fs_direct::spec_set_file(file(p), T::of(b"ScenarioTriggers.scn")),
         EE_SCREENS_SEFMX_FILE_CREATE => fs_direct::spec_create(file(p)),
         EE_SCREENS_SEFMX_FILE_OPEN_WRITE => {
-            let write = ee_base::lle_enums::FSFileAccess::kFileAccessWrite as c_ulong;
+            let write = ee_base::lle_enums::FSFileAccess::kFileAccessWrite as u32;
             // SAFETY: the live file spec
             return Some(unsafe { ee_base::fs::cppfile::file_open(file(p) as *mut c_void, write) } as i32);
         }
@@ -730,16 +727,16 @@ fn texture_setup(texture: usize, k: u32) {
     // SAFETY: a live GETexture (its Rust texture)
     unsafe {
         let t = ee_render::ge::cppobj::counted::<EeGeTexture>(texture);
-        let op = GEStageOperation::kStageOpTexture as c_ulong;
+        let op = GEStageOperation::kStageOpTexture as u32;
         match k {
             0 => ee_ge_tex_set_frame(t, 0),
             1 => ee_ge_tex_set_stage(t, S::AlphaMode, op),
             2 => ee_ge_tex_set_stage(t, S::ColorMode, op),
             3 => ee_ge_tex_set_stage(t, S::MinFilterMode, 0),
             4 => ee_ge_tex_set_stage(t, S::MagFilterMode, 0),
-            5 => ee_ge_tex_set_stage(t, S::MipFilterMode, GEMipMapFilter::kMipFilterNone as c_ulong),
+            5 => ee_ge_tex_set_stage(t, S::MipFilterMode, GEMipMapFilter::kMipFilterNone as u32),
             6 => ee_ge_tex_set_stage_bias(t, -1.0),
-            _ => ee_ge_tex_set_stage(t, S::TextureAddressingMode, GEAddressingMode::kAddressingWrap as c_ulong),
+            _ => ee_ge_tex_set_stage(t, S::TextureAddressingMode, GEAddressingMode::kAddressingWrap as u32),
         }
     }
 }
@@ -756,8 +753,7 @@ mod sys {
 /// `new EESEERust(kind)`: a Rust event of `kind` with no object, wrapped.
 fn see_new(kind: u32) -> usize {
     let e = crate::screens::editor_whole_ffi::ee_screens_see_new(kind, core::ptr::null_mut());
-    // SAFETY: a new Rust event, owned by the wrapper made
-    unsafe { sys::ee_screenscpp_see_wrap(e as *mut c_void) as usize }
+    sys::ee_screenscpp_see_wrap(e) as usize
 }
 
 /// `EEUIShell::Op(control, op, a)`.
@@ -855,12 +851,10 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             let up = ee_ui::ids::UIControlTriggerID::kControlTriggerButtonUp as isize;
             direct::control_call(o, EeUiControlCall::SetTrigger, up, p[2] as isize);
         }
-        EE_SCREENS_SEUNX_RADIO_STRING_ID => fields(o, |r| r.mStringTableID = i[0] as c_ulong),
-        EE_SCREENS_SEUNX_ROTATION_STRING => {
-            fields(o, |r| r.mStringTableID = ee_base::string_ids::IDS_ROTATE as c_ulong)
-        }
+        EE_SCREENS_SEUNX_RADIO_STRING_ID => fields(o, |r| r.mStringTableID = i[0] as u32),
+        EE_SCREENS_SEUNX_ROTATION_STRING => fields(o, |r| r.mStringTableID = ee_base::string_ids::IDS_ROTATE as u32),
         EE_SCREENS_SEUNX_ADD_RADIO | EE_SCREENS_SEUNX_ADD_BUTTON => {
-            direct::form_call(o, EeUiFormCall::AddControl, p[2] as isize, i[0] as c_ulong as isize);
+            direct::form_call(o, EeUiFormCall::AddControl, p[2] as isize, i[0] as u32 as isize);
         }
         EE_SCREENS_SEUNX_ADD_SELECT_UNITS | EE_SCREENS_SEUNX_ADD_COMMAND_UNITS => {
             direct::form_call(o, EeUiFormCall::AddControl, p[2] as isize, 0);
@@ -883,7 +877,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
         EE_SCREENS_SEUNX_TEX_BIAS => texture_setup(p[1], 6),
         EE_SCREENS_SEUNX_TEX_WRAP => texture_setup(p[1], 7),
         EE_SCREENS_SEUNX_UPGRADE_PANEL => {
-            let ids = p[2] as *mut c_ulong;
+            let ids = p[2] as *mut u32;
             // SAFETY: p2 the panel's two words (its id and index), p1 the form
             let panel =
                 unsafe { crate::screens::editor_tabsx::ee_screens_seup_new(ids, ids.add(1), p[1] as *mut c_void) };
@@ -915,7 +909,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             return Some(shell_op(p[1], EE_SCREENS_SKOP_ROTATION_ANGLE, 0) as u32 as i32);
         }
         EE_SCREENS_SEUNX_TYPE_AT => {
-            return Some(shell_op(p[1], EE_SCREENS_SKOP_UL_TYPE_AT, i[0] as c_ulong as i64) as c_long as i32);
+            return Some(shell_op(p[1], EE_SCREENS_SKOP_UL_TYPE_AT, i[0] as u32 as i64) as i32 as i32);
         }
         EE_SCREENS_SEUNX_L_PRESSED => return Some(Ffi.mouse_left_just_pressed() as i32),
         EE_SCREENS_SEUNX_L_RELEASED => return Some(Ffi.mouse_left_just_unpressed() as i32),
@@ -923,7 +917,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
         EE_SCREENS_SEUNX_R_PRESSED => return Some(Ffi.mouse_right_just_pressed() as i32),
         EE_SCREENS_SEUNX_R_RELEASED => return Some(Ffi.mouse_right_just_unpressed() as i32),
         EE_SCREENS_SEUNX_GET_UNIT => slot(Ffi.world_unit(i[0] as u32 as u64)),
-        EE_SCREENS_SEUNX_PLAYER => slot(crate::gamecpp::records::g_player(i[0] as c_ulong as usize) as usize),
+        EE_SCREENS_SEUNX_PLAYER => slot(crate::gamecpp::records::g_player(i[0] as u32 as usize) as usize),
         _ => return crate::screens::editor_seunx_direct::seunx(op, p, i, f),
     }
     Some(0)
@@ -932,8 +926,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
 /// `new EESEERust(kind, object)`: a Rust event of `kind` on `object`, wrapped.
 pub(crate) fn see_on(kind: u32, object: usize) -> usize {
     let e = crate::screens::editor_whole_ffi::ee_screens_see_new(kind, object as *mut c_void);
-    // SAFETY: a new Rust event, owned by the wrapper made
-    unsafe { sys::ee_screenscpp_see_wrap(e as *mut c_void) as usize }
+    sys::ee_screenscpp_see_wrap(e) as usize
 }
 
 /// The radio button's label (`GetTextLabel()`).
@@ -956,7 +949,7 @@ pub(crate) fn setnx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     };
     match op {
         // ---- the host ops (p0 the control)
-        EE_SCREENS_SETN_OP_ADD => add(p[0], i[0] as c_ulong as isize),
+        EE_SCREENS_SETN_OP_ADD => add(p[0], i[0] as u32 as isize),
         EE_SCREENS_SETN_OP_FIRE => {
             direct::control_call(p[0] as Cpp, EeUiControlCall::FireTrigger, selection_changed, 0);
         }
@@ -1049,7 +1042,7 @@ pub(crate) fn setnx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
 /// `EETerrainTypeTable::Get(index)`: the terrain type `index`, NULL past the list.
 fn terrain_type(index: i32) -> *const ee_data::tables::EeDataTerrainTypeFields {
     use ee_data::tables::{ee_data_list_count, ee_data_list_get, EeDataList};
-    let k = index as c_ulong as usize;
+    let k = index as u32 as usize;
     if k < ee_data_list_count(EeDataList::TerrainTypes) {
         ee_data_list_get(EeDataList::TerrainTypes, k) as *const ee_data::tables::EeDataTerrainTypeFields
     } else {
@@ -1065,11 +1058,11 @@ pub(crate) fn sempx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> O
     };
     match op {
         EE_SCREENS_SEMPX_FONT_HEIGHT => {
-            Some(crate::screens::editor_hosts::font_height(get!(gSeplScreenFont)) as c_ulong as i32)
+            Some(crate::screens::editor_hosts::font_height(get!(gSeplScreenFont)) as u32 as i32)
         }
         EE_SCREENS_SEMPX_RADIO_LABEL => Some(out(i, radio_label(p[0] as Cpp) as usize)),
         EE_SCREENS_SEMPX_FILE_COMBO_HELP => {
-            let id = ee_base::string_ids::IDS_ELEVATION_FILE_TO_USE_WITH_BLANK as c_ulong;
+            let id = ee_base::string_ids::IDS_ELEVATION_FILE_TO_USE_WITH_BLANK as u32;
             fields(p[0] as Cpp, |r| r.mStringTableID = id);
             Some(0)
         }
@@ -1079,7 +1072,7 @@ pub(crate) fn sempx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> O
 
 /// `EETerrainTable::Get(index)`: the loaded terrain `index`, NULL past the table or for an entry with a negative id.
 fn terrain(index: i32) -> *const ee_data::tables::EeDataTerrainFields {
-    let t = ee_data::db_tables::terrains().at(index as c_ulong as usize) as *const ee_data::tables::EeDataTerrainFields;
+    let t = ee_data::db_tables::terrains().at(index as u32 as usize) as *const ee_data::tables::EeDataTerrainFields;
     // SAFETY: a loaded terrain's record (its first base)
     if t.is_null() || unsafe { (*t).mID } < 0 {
         core::ptr::null()
@@ -1105,7 +1098,7 @@ fn sempx_objects(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
         EE_SCREENS_SEMPX_TERRAIN_NAME => return Some(unsafe { (*t()).mNameID } as i32),
         EE_SCREENS_SEMPX_GENERATORS => return Some(ee_sim::rmap::object::ee_rmap_generator_count() as i32),
         EE_SCREENS_SEMPX_PUSH_GENERATOR => {
-            let name = ee_sim::rmap::object::ee_rmap_generator_text(i[0] as c_ulong, true);
+            let name = ee_sim::rmap::object::ee_rmap_generator_text(i[0] as u32, true);
             // SAFETY: the generator's C string
             unsafe { crate::screens::editor_shells::ee_screens_sepl_line_push(name) };
         }
@@ -1159,7 +1152,7 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
         }
         EE_SCREENS_SEPX_EVENT_SCREEN => return Some(out(i, Ffi.screen_event_new(i[0] as u32))),
         EE_SCREENS_SEPX_SET_TRIGGER => {
-            direct::control_call(c, EeUiControlCall::SetTrigger, i[0] as c_ulong as isize, p[1] as isize);
+            direct::control_call(c, EeUiControlCall::SetTrigger, i[0] as u32 as isize, p[1] as isize);
         }
         EE_SCREENS_SEPX_EVENT_RELEASE => Ffi.event_dereference(p[1]),
         EE_SCREENS_SEPX_POST_ACTION => crate::screens::actions_ffi::ee_screens_actions_post(p[0] as *mut c_void),
@@ -1230,7 +1223,7 @@ pub(crate) fn seupx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             unsafe {
                 ee_screens_status_box_set_controls(
                     status(),
-                    i[2] as c_long as i64,
+                    i[2] as i32 as i64,
                     p[1] as *mut c_void,
                     p[2] as *mut c_void,
                 )
@@ -1383,14 +1376,14 @@ fn sempx_texts(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option
         }
         EE_SCREENS_SEMPX_NEW_RADIO => {
             // 100 x f2 (whole) at (f0, f1)
-            let r = crate::screens::editor_shells::sized(f[0], f[1], 100.0, f[2] as c_ulong as f32);
+            let r = crate::screens::editor_shells::sized(f[0], f[1], 100.0, f[2] as u32 as f32);
             let kind = crate::screens::shells_editor::EE_SCREENS_SK_MAP_RADIO;
             return Some(out(i, shell_radio(kind, &[], [i[0], i[2], i[3]], p[1], r, &text_of(&SEFX_TEXT))));
         }
         EE_SCREENS_SEMPX_BUTTON_TEXT => button_text(p[0], &text_of(&SEFX_TEXT), get!(gSeplScreenFont) as usize),
         EE_SCREENS_SEMPX_RADIO_HEIGHT => {
             use crate::screens::editor_shells::{bitmap_size, manager_bitmap};
-            return Some(bitmap_size(manager_bitmap(p[1], RADIO_ON)).1 as c_ulong as i32);
+            return Some(bitmap_size(manager_bitmap(p[1], RADIO_ON)).1 as u32 as i32);
         }
         _ => return None,
     }

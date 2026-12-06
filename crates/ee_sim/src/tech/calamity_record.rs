@@ -14,7 +14,6 @@
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
 use std::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 
 /// An active calamity's plain members (`EECalamity` derives from it).
 #[repr(C)]
@@ -29,12 +28,12 @@ pub struct EeCalamityFields {
     pub mDiscreteUpdateTime: f32,
     pub mTimeElapsedSinceLastUpdate: f32,
     /// The area effect classes keep their contagion helper id here.
-    pub mIntPlaceHolder1: c_long,
-    pub mIntPlaceHolder2: c_long,
-    pub mTargetUnitID: c_ulong,
+    pub mIntPlaceHolder1: i32,
+    pub mIntPlaceHolder2: i32,
+    pub mTargetUnitID: u32,
     /// The caster unit's id.
-    pub mOriginatingUnitID: c_ulong,
-    pub mPlayerNumber: c_ulong,
+    pub mOriginatingUnitID: u32,
+    pub mPlayerNumber: u32,
     pub mBoolPlaceHolder1: bool,
     pub mBoolPlaceHolder2: bool,
     pub mInitialized: bool,
@@ -75,8 +74,8 @@ pub struct EeCalamityLinks {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCalamityTile {
-    pub mX: c_ulong,
-    pub mY: c_ulong,
+    pub mX: u32,
+    pub mY: u32,
 }
 
 /// An active calamity's last members (`EECalamity`'s third record base; game core round 25, were a `std::vector` and
@@ -148,25 +147,25 @@ pub fn reset(f: &mut EeCalamityFields) {
 }
 
 /// A float's bits as the C++'s `*reinterpret_cast<int32_t*>` read them, widened to `long`.
-fn bits(value: f32) -> c_long {
-    value.to_bits() as i32 as c_long
+fn bits(value: f32) -> i32 {
+    value.to_bits() as i32 as i32
 }
 
 /// `GetOutOfSynchChecksum`: the target location's and the float members' bit patterns, the tile, ids, placeholders,
 /// player and flags, summed as the C++'s `long` (wrapping; the tile's `unsigned long`s converted).
-pub fn checksum(f: &EeCalamityFields, target: [f32; 3], tile: [c_ulong; 2]) -> c_long {
+pub fn checksum(f: &EeCalamityFields, target: [f32; 3], tile: [u32; 2]) -> i32 {
     let flags = [f.mBoolPlaceHolder1, f.mBoolPlaceHolder2, f.mInitialized, f.mHasTargetLocation, f.mHasTargetUnit];
     let mut sum = bits(target[0]).wrapping_add(bits(target[1]));
     let mut rest = bits(target[2])
-        .wrapping_add(tile[0] as c_long)
-        .wrapping_add(tile[1] as c_long)
+        .wrapping_add(tile[0] as i32)
+        .wrapping_add(tile[1] as i32)
         .wrapping_add(f.mIntPlaceHolder1)
         .wrapping_add(f.mIntPlaceHolder2)
-        .wrapping_add(f.mTargetUnitID as c_long)
-        .wrapping_add(f.mOriginatingUnitID as c_long)
-        .wrapping_add(f.mPlayerNumber as c_long);
+        .wrapping_add(f.mTargetUnitID as i32)
+        .wrapping_add(f.mOriginatingUnitID as i32)
+        .wrapping_add(f.mPlayerNumber as i32);
     for flag in flags {
-        rest = rest.wrapping_add(flag as c_long);
+        rest = rest.wrapping_add(flag as i32);
     }
     sum = sum.wrapping_add(rest);
     for value in
@@ -217,43 +216,43 @@ pub const EE_CALAMITY_IO_EFFECT_HANDLE: u32 = 17;
 
 /// The C++'s file and calamity: `op` on `value` (the op's type), the `FSFile` result (0 is `kErrorOK`).
 pub trait CalamityIo {
-    fn io(&mut self, op: u32, value: *mut c_void) -> c_long;
+    fn io(&mut self, op: u32, value: *mut c_void) -> i32;
 }
 
-pub(crate) fn read_ulong<H: CalamityIo>(h: &mut H, field: &mut c_ulong) -> c_long {
-    h.io(EE_CALAMITY_IO_READ_ULONG, field as *mut c_ulong as *mut c_void)
+pub(crate) fn read_ulong<H: CalamityIo>(h: &mut H, field: &mut u32) -> i32 {
+    h.io(EE_CALAMITY_IO_READ_ULONG, core::ptr::from_mut(field).cast())
 }
-pub(crate) fn read_long<H: CalamityIo>(h: &mut H, field: &mut c_long) -> c_long {
-    h.io(EE_CALAMITY_IO_READ_LONG, field as *mut c_long as *mut c_void)
+pub(crate) fn read_long<H: CalamityIo>(h: &mut H, field: &mut i32) -> i32 {
+    h.io(EE_CALAMITY_IO_READ_LONG, core::ptr::from_mut(field).cast())
 }
-pub(crate) fn read_f32<H: CalamityIo>(h: &mut H, field: &mut f32) -> c_long {
-    h.io(EE_CALAMITY_IO_READ_FLOAT, field as *mut f32 as *mut c_void)
+pub(crate) fn read_f32<H: CalamityIo>(h: &mut H, field: &mut f32) -> i32 {
+    h.io(EE_CALAMITY_IO_READ_FLOAT, core::ptr::from_mut(field).cast())
 }
-pub(crate) fn read_bool<H: CalamityIo>(h: &mut H, field: &mut bool) -> c_long {
+pub(crate) fn read_bool<H: CalamityIo>(h: &mut H, field: &mut bool) -> i32 {
     // the byte crosses as 0 or 1 (the C++ reads into a `bool`)
-    h.io(EE_CALAMITY_IO_READ_BOOL, field as *mut bool as *mut c_void)
+    h.io(EE_CALAMITY_IO_READ_BOOL, core::ptr::from_mut(field).cast())
 }
-fn part<H: CalamityIo>(h: &mut H, op: u32) -> c_long {
+fn part<H: CalamityIo>(h: &mut H, op: u32) -> i32 {
     h.io(op, std::ptr::null_mut())
 }
-pub(crate) fn write_ulong<H: CalamityIo>(h: &mut H, mut value: c_ulong) -> c_long {
-    h.io(EE_CALAMITY_IO_WRITE_ULONG, &mut value as *mut c_ulong as *mut c_void)
+pub(crate) fn write_ulong<H: CalamityIo>(h: &mut H, mut value: u32) -> i32 {
+    h.io(EE_CALAMITY_IO_WRITE_ULONG, core::ptr::from_mut(&mut value).cast())
 }
-pub(crate) fn write_long<H: CalamityIo>(h: &mut H, mut value: c_long) -> c_long {
-    h.io(EE_CALAMITY_IO_WRITE_LONG, &mut value as *mut c_long as *mut c_void)
+pub(crate) fn write_long<H: CalamityIo>(h: &mut H, mut value: i32) -> i32 {
+    h.io(EE_CALAMITY_IO_WRITE_LONG, core::ptr::from_mut(&mut value).cast())
 }
-pub(crate) fn write_f32<H: CalamityIo>(h: &mut H, mut value: f32) -> c_long {
-    h.io(EE_CALAMITY_IO_WRITE_FLOAT, &mut value as *mut f32 as *mut c_void)
+pub(crate) fn write_f32<H: CalamityIo>(h: &mut H, mut value: f32) -> i32 {
+    h.io(EE_CALAMITY_IO_WRITE_FLOAT, core::ptr::from_mut(&mut value).cast())
 }
-pub(crate) fn write_bool<H: CalamityIo>(h: &mut H, mut value: bool) -> c_long {
-    h.io(EE_CALAMITY_IO_WRITE_BOOL, &mut value as *mut bool as *mut c_void)
+pub(crate) fn write_bool<H: CalamityIo>(h: &mut H, mut value: bool) -> i32 {
+    h.io(EE_CALAMITY_IO_WRITE_BOOL, core::ptr::from_mut(&mut value).cast())
 }
 
 /// One step of `Load`: each runs while the steps before it read without an error.
 enum LoadStep {
     Part(u32),
-    ULong(fn(&mut EeCalamityFields) -> &mut c_ulong),
-    Long(fn(&mut EeCalamityFields) -> &mut c_long),
+    ULong(fn(&mut EeCalamityFields) -> &mut u32),
+    Long(fn(&mut EeCalamityFields) -> &mut i32),
     Float(fn(&mut EeCalamityFields) -> &mut f32),
     Bool(fn(&mut EeCalamityFields) -> &mut bool),
 }
@@ -261,7 +260,7 @@ enum LoadStep {
 /// `Load`: the rectangle, target and shake locations, effect generations, target id, class, the numbers, the tile,
 /// the effect handle and the flags, in the original's order; each read only while the ones before it succeeded; the
 /// first error (0 when every read succeeded).
-pub fn load<H: CalamityIo>(h: &mut H, f: &mut EeCalamityFields) -> c_long {
+pub fn load<H: CalamityIo>(h: &mut H, f: &mut EeCalamityFields) -> i32 {
     use LoadStep::*;
     let steps: [LoadStep; 25] = [
         Part(EE_CALAMITY_IO_RECTANGLE),
@@ -308,9 +307,9 @@ pub fn load<H: CalamityIo>(h: &mut H, f: &mut EeCalamityFields) -> c_long {
 
 /// `Save`: the same order, the target and caster as their ids (-1 without one), the class as its `mID`; stops at
 /// the first error and returns it.
-pub fn save<H: CalamityIo>(h: &mut H, f: &EeCalamityFields) -> c_long {
+pub fn save<H: CalamityIo>(h: &mut H, f: &EeCalamityFields) -> i32 {
     let mut result = 0;
-    let mut id: c_ulong = 0;
+    let mut id: u32 = 0;
     for op in [
         EE_CALAMITY_IO_RECTANGLE,
         EE_CALAMITY_IO_TARGET_LOCATION,
@@ -322,8 +321,8 @@ pub fn save<H: CalamityIo>(h: &mut H, f: &EeCalamityFields) -> c_long {
             return result;
         }
     }
-    h.io(EE_CALAMITY_IO_TARGET_ID, &mut id as *mut c_ulong as *mut c_void);
-    let steps: [&dyn Fn(&mut H) -> c_long; 21] = [
+    h.io(EE_CALAMITY_IO_TARGET_ID, core::ptr::from_mut(&mut id).cast());
+    let steps: [&dyn Fn(&mut H) -> i32; 21] = [
         &|h| write_ulong(h, id),
         &|h| part(h, EE_CALAMITY_IO_CLASS),
         &|h| write_f32(h, f.mEpicenterFactor),
@@ -334,8 +333,8 @@ pub fn save<H: CalamityIo>(h: &mut H, f: &EeCalamityFields) -> c_long {
         &|h| write_long(h, f.mIntPlaceHolder2),
         &|h| write_f32(h, f.mTimeAlive),
         &|h| {
-            let mut caster: c_ulong = 0;
-            h.io(EE_CALAMITY_IO_CASTER_ID, &mut caster as *mut c_ulong as *mut c_void);
+            let mut caster: u32 = 0;
+            h.io(EE_CALAMITY_IO_CASTER_ID, core::ptr::from_mut(&mut caster).cast());
             write_ulong(h, caster)
         },
         &|h| write_ulong(h, f.mPlayerNumber),
@@ -360,17 +359,16 @@ pub fn save<H: CalamityIo>(h: &mut H, f: &EeCalamityFields) -> c_long {
 }
 
 /// The C++'s I/O callback: `call(ctx, op, value)`.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeCalamityIoFfi {
     pub ctx: *mut c_void,
-    pub call: Option<unsafe extern "C" fn(ctx: *mut c_void, op: u32, value: *mut c_void) -> c_long>,
+    pub call: Option<unsafe extern "C" fn(ctx: *mut c_void, op: u32, value: *mut c_void) -> i32>,
 }
 
 pub(crate) struct FfiIo(pub(crate) EeCalamityIoFfi);
 
 impl CalamityIo for FfiIo {
-    fn io(&mut self, op: u32, value: *mut c_void) -> c_long {
+    fn io(&mut self, op: u32, value: *mut c_void) -> i32 {
         match self.0.call {
             // SAFETY: the C++ callback's contract: `value` points at the op's type or is null for a part
             Some(call) => unsafe { call(self.0.ctx, op, value) },
@@ -403,9 +401,9 @@ pub unsafe fn ee_calamity_record_checksum(
     target_x: f32,
     target_y: f32,
     target_z: f32,
-    tile_x: c_ulong,
-    tile_y: c_ulong,
-) -> c_long {
+    tile_x: u32,
+    tile_y: u32,
+) -> i32 {
     // SAFETY: the caller's contract
     let f = unsafe { *fields };
     checksum(&f, [target_x, target_y, target_z], [tile_x, tile_y])
@@ -415,7 +413,7 @@ pub unsafe fn ee_calamity_record_checksum(
 ///
 /// # Safety
 /// `fields` valid for reads and writes; `io`'s callback valid, not touching `*fields`.
-pub unsafe fn ee_calamity_record_load(fields: *mut EeCalamityFields, io: EeCalamityIoFfi) -> c_long {
+pub unsafe fn ee_calamity_record_load(fields: *mut EeCalamityFields, io: EeCalamityIoFfi) -> i32 {
     // SAFETY: the caller's contract
     let mut f = unsafe { *fields };
     let result = load(&mut FfiIo(io), &mut f);
@@ -428,7 +426,7 @@ pub unsafe fn ee_calamity_record_load(fields: *mut EeCalamityFields, io: EeCalam
 ///
 /// # Safety
 /// `fields` valid for reads; `io`'s callback valid.
-pub unsafe fn ee_calamity_record_save(fields: *const EeCalamityFields, io: EeCalamityIoFfi) -> c_long {
+pub unsafe fn ee_calamity_record_save(fields: *const EeCalamityFields, io: EeCalamityIoFfi) -> i32 {
     // SAFETY: the caller's contract
     let f = unsafe { *fields };
     save(&mut FfiIo(io), &f)

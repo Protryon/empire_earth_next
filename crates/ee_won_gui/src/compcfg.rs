@@ -231,7 +231,6 @@ pub struct EeWonCcCallArgs {
 }
 
 /// A background as the readers make it (`Background`'s members; the image a held C++ `Image*`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeWonCcBackground {
     pub image: *mut c_void,
@@ -243,7 +242,6 @@ pub struct EeWonCcBackground {
 }
 
 /// A selection colour as `ReadSelectionColor` makes it.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeWonCcSelColor {
     pub background: u32,
@@ -284,7 +282,6 @@ fn msg<T>(parts: &[&[u8]]) -> R<T> {
 
 /// Where the game's configs keep the members the game's answers read (cfggame.rs; R6 WON GUI round 48: the offsets
 /// of the C++ classes, whose `std::string`s differ in size between the platforms' libraries).
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeWonCfgAt {
     /// `ConfigObject::mParent` (a `ConfigObject*`)
@@ -1508,9 +1505,10 @@ fn allocate(cx: &Cx, ty: &[u8]) -> R<Option<[*mut c_void; 2]>> {
             made(f(x))
         }
         Make::SkinTab => {
-            shell(crate::shell::EeWonShellKind::WonTabCtrl, [crate::skinobj::ee_won_skin_global() as isize, 0, 0])
+            let id = crate::skinobj::global().map_or(0, |s| s.id() as isize);
+            shell(crate::shell::EeWonShellKind::WonTabCtrl, [id, 0, 0])
         }
-        Make::Skin(g) => made(crate::skinobj::ee_won_skin_get(crate::skinobj::ee_won_skin_global(), g, 0) as isize),
+        Make::Skin(g) => made(crate::skinobj::global().map_or(0, |s| s.get_widget(g, 0) as isize)),
     };
     match component {
         Ok(component) => Ok(Some([config, component as *mut c_void])),

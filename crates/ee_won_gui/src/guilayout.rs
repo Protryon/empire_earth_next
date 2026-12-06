@@ -108,7 +108,6 @@ pub fn size_at_least(cur_width: i32, cur_height: i32, width: i32, height: i32) -
 }
 
 /// A child layout instruction (`ChildLayoutInstruction`): its flags and the four offsets.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct EeWonChildLayout {
     pub flags: i32,
@@ -343,7 +342,6 @@ pub fn percent_borders(given: [bool; 4]) -> [i32; 4] {
 
 /// A percentage layout's numbers (`PercentLayoutParam`): percentages (negative: leave that coordinate) and the
 /// padding inside each anchor edge.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct EeWonPercent {
     pub px: i32,
@@ -387,7 +385,6 @@ pub fn percent_layout(target: EeWonRect, edges: [i32; 4], p: EeWonPercent) -> Ee
 }
 
 /// One component of a vertical flow layout: its paddings, its x and its height.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct EeWonFlowItem {
     pub top_pad: i32,

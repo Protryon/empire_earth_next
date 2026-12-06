@@ -3,7 +3,7 @@
 //! and the exports that take one of them. Each is the shim's statement; the logic over
 //! [`Cpp`](crate::screens::game_cpp::Cpp) is unchanged.
 
-use core::ffi::{c_long, c_void};
+use core::ffi::c_void;
 
 use ee_sim::units::group_obj::EeUnitsGroup;
 
@@ -30,7 +30,7 @@ pub(crate) fn mf_selected_count() -> i64 {
 /// The selected group's unit `i` (its `EEComplexUnit*`).
 pub(crate) fn sbt_unit(i: i64) -> usize {
     // SAFETY: as selected_count
-    unsafe { ee_sim::units::group_host::ee_units_group_unit(selected_group(), i as c_long) as usize }
+    unsafe { ee_sim::units::group_host::ee_units_group_unit(selected_group(), i as i32) as usize }
 }
 pub(crate) fn selected_first_unit() -> usize {
     sbt_unit(0)

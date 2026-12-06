@@ -21,7 +21,7 @@
 //! accessors indexed the members. The vertex and polygon arrays, the materials and the `UString`s stay C++ objects
 //! (`GERasterizer`'s, `GEMaterial`, `new UString[n]`), held by pointer.
 
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::c_void;
 use std::ptr;
 
 use crate::ge::cppobj;
@@ -33,13 +33,13 @@ use crate::geval::viewport::GeViewport;
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation, GeVector};
 
 /// `kErrorOK`.
-const OK: c_long = 0;
+const OK: i32 = 0;
 /// `kMipFilterPoint` (rust/render/gestate.h).
-const MIP_FILTER_POINT: c_ulong = 1;
+const MIP_FILTER_POINT: u32 = 1;
 /// `SetStage...(mode, -1)`: every stage.
 const EVERY_STAGE: isize = -1;
 /// The pointers' size in `SizeOf`'s estimate (`sizeof(GEModel*)` and the like).
-const POINTER: c_ulong = std::mem::size_of::<usize>() as c_ulong;
+const POINTER: u32 = std::mem::size_of::<usize>() as u32;
 
 /// The calls a model makes on other objects. `obj` is the object called; `a`..`c` as each says.
 #[repr(u32)]
@@ -113,7 +113,7 @@ pub enum EeGeModOp {
 
 /// The host: `owner` is the C++ model of the object calling.
 pub type EeGeModHostFn =
-    unsafe extern "C" fn(owner: *mut c_void, op: EeGeModOp, obj: *mut c_void, a: isize, b: isize, c: isize) -> isize;
+    unsafe fn(owner: *mut c_void, op: EeGeModOp, obj: *mut c_void, a: isize, b: isize, c: isize) -> isize;
 
 /// A field the header's accessors read (`ee_ge_mod_get`).
 #[repr(u32)]
@@ -221,7 +221,7 @@ pub struct EeGeModel {
     /// `mName`: a C++ `UString` (made with the object, freed with it).
     name: usize,
     /// `mSharedFrames` (frame -> offset to the frame whose arrays it uses), sorted by frame as the `std::map`.
-    shared: Vec<(c_ulong, c_long)>,
+    shared: Vec<(u32, i32)>,
     internal: Option<Vec<GeTransformation>>,
     manager: usize,
     parent: usize,
@@ -246,15 +246,15 @@ pub struct EeGeModel {
     graphics_scale: f32,
     opacity: f32,
     fractional: f32,
-    current_frame: c_ulong,
-    next_frame: c_ulong,
-    sub_count: c_ulong,
-    frame_count: c_ulong,
-    material_count: c_ulong,
-    polygon_count: c_ulong,
-    vertex_count: c_ulong,
-    tag_count: c_ulong,
-    lod_count: c_ulong,
+    current_frame: u32,
+    next_frame: u32,
+    sub_count: u32,
+    frame_count: u32,
+    material_count: u32,
+    polygon_count: u32,
+    vertex_count: u32,
+    tag_count: u32,
+    lod_count: u32,
     /// `mClipToPlane` (unset by the original's constructors: false here).
     clip: [bool; 6],
 }
@@ -278,12 +278,12 @@ unsafe fn mat(material: usize) -> *mut EeGeMat {
 }
 
 /// `v[i]` of an optional array (0 or NULL past it or without it: the original read past its arrays).
-fn at<T: Copy + Default>(v: &Option<Vec<T>>, i: c_ulong) -> T {
+fn at<T: Copy + Default>(v: &Option<Vec<T>>, i: u32) -> T {
     v.as_ref().and_then(|v| v.get(i as usize).copied()).unwrap_or_default()
 }
 
 /// `v[i] = value` where the array has an `i` (the original wrote past its arrays).
-fn put<T>(v: &mut Option<Vec<T>>, i: c_ulong, value: T) {
+fn put<T>(v: &mut Option<Vec<T>>, i: u32, value: T) {
     if let Some(slot) = v.as_mut().and_then(|v| v.get_mut(i as usize)) {
         *slot = value;
     }
@@ -314,13 +314,13 @@ unsafe fn direct_op(op: EeGeModOp, obj: usize, a: isize, b: isize) -> Option<isi
     #[repr(C)]
     struct MatSizeLayout {
         kind: usize,
-        count: c_ulong,
+        count: u32,
         n: usize,
         c: [f32; 3],
         t: *mut c_void,
-        s: c_ulong,
+        s: u32,
         p: [*mut c_void; 2],
-        f: [c_ulong; 4],
+        f: [u32; 4],
         o: f32,
     }
     let field = match op {
@@ -338,9 +338,9 @@ unsafe fn direct_op(op: EeGeModOp, obj: usize, a: isize, b: isize) -> Option<isi
             return Some(0);
         }
         EeGeModOp::RasterVertexArray => {
-            return Some(cppobj::made::vertex_array_make(a as c_ulong, b as c_ulong) as isize);
+            return Some(cppobj::made::vertex_array_make(a as u32, b as u32) as isize);
         }
-        EeGeModOp::RasterPolygonArray => return Some(cppobj::made::polygon_array_make(a as c_ulong) as isize),
+        EeGeModOp::RasterPolygonArray => return Some(cppobj::made::polygon_array_make(a as u32) as isize),
         EeGeModOp::VertexDelete => {
             // SAFETY: from vertex_array_make
             unsafe { cppobj::made::vertex_array_free(obj as *mut c_void) };
@@ -351,7 +351,7 @@ unsafe fn direct_op(op: EeGeModOp, obj: usize, a: isize, b: isize) -> Option<isi
             unsafe { cppobj::made::polygon_array_free(obj as *mut c_void) };
             return Some(0);
         }
-        EeGeModOp::MaterialNew => return Some(cppobj::made::material_make(a as c_ulong, b as c_ulong) as isize),
+        EeGeModOp::MaterialNew => return Some(cppobj::made::material_make(a as u32, b as u32) as isize),
         EeGeModOp::MaterialDereference | EeGeModOp::ModelBaseDereference => {
             // SAFETY: live reference-counted object
             unsafe { cppobj::release(obj) };
@@ -365,7 +365,7 @@ unsafe fn direct_op(op: EeGeModOp, obj: usize, a: isize, b: isize) -> Option<isi
                     core::mem::size_of::<MatSizeLayout>(),
                     core::mem::size_of::<cppobj::CppUString>(),
                     core::mem::size_of::<*mut c_void>(),
-                    core::mem::size_of::<c_ulong>(),
+                    core::mem::size_of::<u32>(),
                 ) as isize
             });
         }
@@ -398,7 +398,7 @@ unsafe fn direct_op(op: EeGeModOp, obj: usize, a: isize, b: isize) -> Option<isi
         EeGeModOp::RasterTextureManager => {
             // SAFETY: a live GERasterizer with screen `a`
             return Some(unsafe {
-                let state = crate::ge::rastobj::ee_ge_rast_screen(cppobj::plain::<EeGeRasterizer>(obj), a as c_ulong);
+                let state = crate::ge::rastobj::ee_ge_rast_screen(cppobj::plain::<EeGeRasterizer>(obj), a as u32);
                 (*((*state).screen as *const cppobj::CppScreen)).texture_manager as isize
             });
         }
@@ -408,7 +408,7 @@ unsafe fn direct_op(op: EeGeModOp, obj: usize, a: isize, b: isize) -> Option<isi
         _ => return None,
     };
     // SAFETY: a live GETexture
-    unsafe { ee_ge_tex_set_stage(cppobj::counted::<EeGeTexture>(obj), field, a as c_ulong) };
+    unsafe { ee_ge_tex_set_stage(cppobj::counted::<EeGeTexture>(obj), field, a as u32) };
     Some(0)
 }
 
@@ -467,12 +467,12 @@ impl EeGeModel {
             return None;
         }
         let (v, pa) = (rust as *mut va::EeGeVertexArray, rust as *mut va::EeGePolygonArray);
-        let (index, value) = (a as c_ulong as u32, b as *mut f32);
+        let (index, value) = (a as u32 as u32, b as *mut f32);
         // SAFETY: the caller's contract: `rust` is the array's, `b` the operation's floats or out array
         unsafe {
             match op {
                 O::VertexGather => {
-                    for i in 0..a as c_ulong {
+                    for i in 0..a as u32 {
                         va::ee_ge_va_get(v, F::Point, i as u32, (b as *mut Ge3DPoint).add(i as usize) as *mut f32);
                     }
                 }
@@ -484,7 +484,7 @@ impl EeGeModel {
                 O::VertexSize => return Some(va::ee_ge_va_size(v, false) as isize),
                 O::VertexSizeOf => return Some(va::ee_ge_va_size(v, true) as isize),
                 O::PolygonGather => {
-                    for i in 0..a as c_ulong as u32 {
+                    for i in 0..a as u32 as u32 {
                         for k in 0..3 {
                             *(b as *mut u32).add(i as usize * 3 + k as usize) = va::ee_ge_pa_index(pa, i, k) as u32;
                         }
@@ -496,7 +496,7 @@ impl EeGeModel {
                         2 => 1,
                         _ => 2,
                     };
-                    va::ee_ge_pa_set_index(pa, index, corner, b as c_ulong);
+                    va::ee_ge_pa_set_index(pa, index, corner, b as u32);
                 }
                 _ => return Some(va::ee_ge_pa_size(pa, true) as isize),
             }
@@ -522,7 +522,7 @@ impl EeGeModel {
     ///
     /// # Safety
     /// `p` is live.
-    unsafe fn sub_objects(p: *mut Self, count: c_ulong) -> Vec<*mut Self> {
+    unsafe fn sub_objects(p: *mut Self, count: u32) -> Vec<*mut Self> {
         let mut out = Vec::new();
         for i in 0..count {
             // SAFETY: the caller's contract
@@ -540,7 +540,7 @@ impl EeGeModel {
     ///
     /// # Safety
     /// `p` is live; `array` a `UString` array with an `i`.
-    unsafe fn str_at(_p: *mut Self, array: usize, i: c_ulong) -> usize {
+    unsafe fn str_at(_p: *mut Self, array: usize, i: u32) -> usize {
         cppobj::str_at(array, i as usize)
     }
 
@@ -557,7 +557,7 @@ impl EeGeModel {
     ///
     /// # Safety
     /// `p` is live; `array` a vertex array or NULL.
-    unsafe fn gather_points(p: *mut Self, array: usize, count: c_ulong) -> Vec<Ge3DPoint> {
+    unsafe fn gather_points(p: *mut Self, array: usize, count: u32) -> Vec<Ge3DPoint> {
         let mut points = vec![Ge3DPoint::default(); count as usize];
         if count > 0 && array != 0 {
             // SAFETY: the caller's contract; `points` holds `count`
@@ -572,7 +572,7 @@ impl EeGeModel {
     ///
     /// # Safety
     /// `p` is live; `array` a polygon array or NULL.
-    unsafe fn gather_indices(p: *mut Self, array: usize, count: c_ulong) -> Vec<u32> {
+    unsafe fn gather_indices(p: *mut Self, array: usize, count: u32) -> Vec<u32> {
         let mut indices = vec![0u32; count as usize * 3];
         if count > 0 && array != 0 {
             // SAFETY: the caller's contract; `indices` holds `3 count`
@@ -647,9 +647,9 @@ impl EeGeModel {
     pub unsafe fn create_with_counts(
         host: EeGeModHostFn,
         owner: usize,
-        counts: [c_ulong; 6],
+        counts: [u32; 6],
         name: usize,
-        flags: c_ulong,
+        flags: u32,
         manager: usize,
     ) -> *mut Self {
         // SAFETY: the caller's contract
@@ -678,7 +678,7 @@ impl EeGeModel {
     pub unsafe fn destroy(p: *mut Self) {
         // SAFETY: the caller's contract
         unsafe {
-            let mut i: c_ulong = 0;
+            let mut i: u32 = 0;
             while i < md(p).frame_count {
                 if !Self::is_shared(p, i) {
                     let array = at(&md(p).vertices, i);
@@ -751,7 +751,7 @@ impl EeGeModel {
     ///
     /// # Safety
     /// `p` is live.
-    unsafe fn is_shared(p: *mut Self, i: c_ulong) -> bool {
+    unsafe fn is_shared(p: *mut Self, i: u32) -> bool {
         // SAFETY: the caller's contract
         unsafe { Self::shared_offset(p, i).is_some() }
     }
@@ -760,7 +760,7 @@ impl EeGeModel {
     ///
     /// # Safety
     /// `p` is live.
-    unsafe fn shared_offset(p: *mut Self, i: c_ulong) -> Option<c_long> {
+    unsafe fn shared_offset(p: *mut Self, i: u32) -> Option<i32> {
         // SAFETY: the caller's contract
         let shared = unsafe { &md(p).shared };
         shared.binary_search_by_key(&i, |e| e.0).ok().map(|k| shared[k].1)
@@ -773,7 +773,7 @@ impl EeGeModel {
     ///
     /// # Safety
     /// `p` is live.
-    unsafe fn allocate(p: *mut Self, flags: c_ulong, shared: &[(c_ulong, c_long)]) -> c_long {
+    unsafe fn allocate(p: *mut Self, flags: u32, shared: &[(u32, i32)]) -> i32 {
         // SAFETY: the caller's contract; every host call is a statement of its own
         unsafe {
             md(p).current_frame = 0;
@@ -807,7 +807,7 @@ impl EeGeModel {
             let mut tags = vec![ptr::null_mut::<Ge3DPoint>(); frames as usize];
             if m.tag_count > 0 {
                 for (i, slot) in tags.iter_mut().enumerate() {
-                    if m.shared.binary_search_by_key(&(i as c_ulong), |e| e.0).is_err() {
+                    if m.shared.binary_search_by_key(&(i as u32), |e| e.0).is_err() {
                         let points = vec![Ge3DPoint::default(); m.tag_len].into_boxed_slice();
                         *slot = Box::into_raw(points) as *mut Ge3DPoint;
                     }
@@ -820,7 +820,7 @@ impl EeGeModel {
                 if i >= frames {
                     continue;
                 }
-                let source = (offset as c_ulong).wrapping_add(i);
+                let source = (offset as u32).wrapping_add(i);
                 let array = at(&m.vertices, source);
                 put(&mut m.vertices, i, array);
                 let points = at(&m.frame_tags, source);
@@ -828,7 +828,7 @@ impl EeGeModel {
             }
             md(p).materials = Some(vec![0; md(p).material_count as usize]);
             for i in 0..md(p).material_count {
-                let screen = Self::op(p, EeGeModOp::RasterScreenId, rasterizer, 0, 0, 0) as c_ulong;
+                let screen = Self::op(p, EeGeModOp::RasterScreenId, rasterizer, 0, 0, 0) as u32;
                 let lods = md(p).lod_count;
                 let material =
                     Self::op(p, EeGeModOp::MaterialNew, 0, screen.wrapping_add(1) as isize, lods as isize, 0) as usize;
@@ -852,20 +852,20 @@ impl EeGeModel {
     ///
     /// # Safety
     /// `p` is live; `model` a decoded model (immutable for the call).
-    pub unsafe fn store_loaded(p: *mut Self, model: &CemModel, shared: &[(c_ulong, c_long)]) -> c_long {
+    pub unsafe fn store_loaded(p: *mut Self, model: &CemModel, shared: &[(u32, i32)]) -> i32 {
         let Some(c) = model.counts else {
             return model.result;
         };
         // SAFETY: the caller's contract; every host call is a statement of its own
         unsafe {
             let m = md(p);
-            m.polygon_count = c.polygon as c_ulong;
-            m.vertex_count = c.vertex as c_ulong;
-            m.tag_count = c.tag_point as c_ulong;
-            m.material_count = c.material as c_ulong;
-            m.frame_count = c.frame as c_ulong;
-            m.sub_count = c.sub_model as c_ulong;
-            m.lod_count = c.lod as c_ulong;
+            m.polygon_count = c.polygon as u32;
+            m.vertex_count = c.vertex as u32;
+            m.tag_count = c.tag_point as u32;
+            m.material_count = c.material as u32;
+            m.frame_count = c.frame as u32;
+            m.sub_count = c.sub_model as u32;
+            m.lod_count = c.lod as u32;
             Self::allocate(p, 0, shared);
             if !model.name.is_empty() {
                 let name = md(p).name;
@@ -907,7 +907,7 @@ impl EeGeModel {
                 }
                 let lods = md(p).lod_count as usize;
                 for (k, value) in material.values.iter().enumerate() {
-                    let v = *value as c_ulong as isize;
+                    let v = *value as u32 as isize;
                     let (which, lod) = if k == 0 {
                         (0, 0)
                     } else if k <= 2 * lods {
@@ -924,7 +924,7 @@ impl EeGeModel {
                         EeGeMatField::VertexStart,
                         EeGeMatField::VertexLength,
                     ][which];
-                    ee_ge_mat_set(mat(target), field, lod as c_ulong, v as c_ulong);
+                    ee_ge_mat_set(mat(target), field, lod as u32, v as u32);
                 }
                 if !material.texture_filename.is_empty() && md(p).texture_filenames != 0 {
                     let names = md(p).texture_filenames;
@@ -945,7 +945,7 @@ impl EeGeModel {
                 if let Some(radius) = frame.radius {
                     put(&mut md(p).radii, i, radius);
                 }
-                let target = frame.target as c_ulong;
+                let target = frame.target as u32;
                 let array = at(&md(p).vertices, target);
                 for (k, point) in frame.points.iter().enumerate().filter(|_| array != 0) {
                     Self::op(p, EeGeModOp::VertexSetPoint, array, k as isize, point as *const Ge3DPoint as isize, 0);
@@ -990,7 +990,7 @@ impl EeGeModel {
             for (i, sub) in model.sub_models.iter().enumerate() {
                 let manager = md(p).manager;
                 let created = Self::op(p, EeGeModOp::ModelNew, manager, 0, 0, 0) as usize;
-                put(&mut md(p).subs, i as c_ulong, created);
+                put(&mut md(p).subs, i as u32, created);
                 let object = Self::obj(p, created);
                 md(object).parent = md(p).owner;
                 Self::store_loaded(object, sub, shared);
@@ -1004,12 +1004,12 @@ impl EeGeModel {
     ///
     /// # Safety
     /// `p` is live; `description` a `GETextureDescription`.
-    pub unsafe fn load_textures(p: *mut Self, description: usize, screen: c_ulong) -> c_long {
+    pub unsafe fn load_textures(p: *mut Self, description: usize, screen: u32) -> i32 {
         // SAFETY: the caller's contract; every host call is a statement of its own
         unsafe {
             let rasterizer = Self::op(p, EeGeModOp::RasterActive, 0, 0, 0, 0) as usize;
             let manager = Self::op(p, EeGeModOp::RasterTextureManager, rasterizer, screen as isize, 0, 0) as usize;
-            let mut i: c_ulong = 0;
+            let mut i: u32 = 0;
             while i < md(p).material_count {
                 let material = at(&md(p).materials, i);
                 if material != 0 {
@@ -1141,8 +1141,8 @@ impl EeGeModel {
     ///
     /// # Safety
     /// `p` is live.
-    pub unsafe fn polygon_count_at(p: *mut Self, lod: c_ulong) -> c_ulong {
-        let mut count: c_ulong = 0;
+    pub unsafe fn polygon_count_at(p: *mut Self, lod: u32) -> u32 {
+        let mut count: u32 = 0;
         // SAFETY: the caller's contract
         unsafe {
             for i in 0..md(p).material_count {
@@ -1158,7 +1158,7 @@ impl EeGeModel {
     ///
     /// # Safety
     /// `p` is live.
-    pub unsafe fn polygon_count_of_hierarchy(p: *mut Self, lod: c_ulong) -> c_ulong {
+    pub unsafe fn polygon_count_of_hierarchy(p: *mut Self, lod: u32) -> u32 {
         // SAFETY: the caller's contract
         unsafe {
             let mut count = Self::polygon_count_at(p, lod);
@@ -1192,7 +1192,7 @@ impl EeGeModel {
     ///
     /// # Safety
     /// `p` is live.
-    unsafe fn remove_model_scale(p: *mut Self, frame: c_ulong, parent: &GeTransformation, x: f32, y: f32, z: f32) {
+    unsafe fn remove_model_scale(p: *mut Self, frame: u32, parent: &GeTransformation, x: f32, y: f32, z: f32) {
         // SAFETY: the caller's contract; every host call is a statement of its own
         unsafe {
             let subs = md(p).sub_count;
@@ -1212,7 +1212,7 @@ impl EeGeModel {
                 *b = GeBoundingBox::new(t.bottom_left_front, t.top_right_back);
             }
             let array = at(&md(p).vertices, frame);
-            let count = Self::op(p, EeGeModOp::VertexSize, array, 0, 0, 0) as c_ulong;
+            let count = Self::op(p, EeGeModOp::VertexSize, array, 0, 0, 0) as u32;
             for i in 0..count {
                 let mut point = Ge3DPoint::default();
                 Self::op(p, EeGeModOp::VertexGetPoint, array, i as isize, &mut point as *mut Ge3DPoint as isize, 0);
@@ -1270,7 +1270,7 @@ impl EeGeModel {
     ///
     /// # Safety
     /// `p` is live.
-    pub unsafe fn set_current_frame(p: *mut Self, frame: c_ulong) {
+    pub unsafe fn set_current_frame(p: *mut Self, frame: u32) {
         // SAFETY: the caller's contract
         unsafe {
             let subs = md(p).sub_count;
@@ -1288,7 +1288,7 @@ impl EeGeModel {
     ///
     /// # Safety
     /// `p` is live.
-    pub unsafe fn set_next_frame(p: *mut Self, frame: c_ulong) {
+    pub unsafe fn set_next_frame(p: *mut Self, frame: u32) {
         // SAFETY: the caller's contract
         unsafe {
             let subs = md(p).sub_count;
@@ -1319,7 +1319,7 @@ impl EeGeModel {
     ///
     /// # Safety
     /// `p` is live; `model` a live model or 0.
-    pub unsafe fn set_sub_model(p: *mut Self, model: usize, index: c_ulong) {
+    pub unsafe fn set_sub_model(p: *mut Self, model: usize, index: u32) {
         // SAFETY: the caller's contract
         unsafe {
             let old = at(&md(p).subs, index);
@@ -1340,7 +1340,7 @@ impl EeGeModel {
     ///
     /// # Safety
     /// `p` is live.
-    pub unsafe fn set_texture(p: *mut Self, texture: usize, screen: c_ulong) {
+    pub unsafe fn set_texture(p: *mut Self, texture: usize, screen: u32) {
         // SAFETY: the caller's contract
         unsafe {
             let subs = md(p).sub_count;
@@ -1360,14 +1360,14 @@ impl EeGeModel {
     ///
     /// # Safety
     /// `p` is live.
-    pub unsafe fn size_of(p: *mut Self) -> c_ulong {
+    pub unsafe fn size_of(p: *mut Self) -> u32 {
         // SAFETY: the caller's contract; every host call is a statement of its own
         unsafe {
             let name = md(p).name;
             let name_size = cppobj::str_size_of(name);
             let m = md(p);
-            let shared = m.shared.len() as c_ulong;
-            let mut size = 0xd8u32 as c_ulong;
+            let shared = m.shared.len() as u32;
+            let mut size = 0xd8u32 as u32;
             size = size.wrapping_add(name_size);
             size = size.wrapping_add(shared.wrapping_mul(8));
             size = size.wrapping_add(m.frame_count.wrapping_mul(0x40));
@@ -1382,12 +1382,11 @@ impl EeGeModel {
             for j in 0..md(p).lod_count {
                 let array = at(&md(p).polygons, j);
                 if array != 0 {
-                    size = size.wrapping_add(Self::op(p, EeGeModOp::PolygonSizeOf, array, 0, 0, 0) as c_ulong);
+                    size = size.wrapping_add(Self::op(p, EeGeModOp::PolygonSizeOf, array, 0, 0, 0) as u32);
                 }
             }
             let first = at(&md(p).vertices, 0);
-            let vertex_size =
-                if first != 0 { Self::op(p, EeGeModOp::VertexSizeOf, first, 0, 0, 0) as c_ulong } else { 0 };
+            let vertex_size = if first != 0 { Self::op(p, EeGeModOp::VertexSizeOf, first, 0, 0, 0) as u32 } else { 0 };
             let m = md(p);
             let own_frames = m.frame_count.wrapping_sub(shared);
             size = size.wrapping_add(own_frames.wrapping_mul(vertex_size)).wrapping_add(8);
@@ -1395,7 +1394,7 @@ impl EeGeModel {
             for k in 0..md(p).material_count {
                 let material = at(&md(p).materials, k);
                 if material != 0 {
-                    size = size.wrapping_add(Self::op(p, EeGeModOp::MaterialSizeOf, material, 0, 0, 0) as c_ulong);
+                    size = size.wrapping_add(Self::op(p, EeGeModOp::MaterialSizeOf, material, 0, 0, 0) as u32);
                 }
             }
             let m = md(p);
@@ -1441,7 +1440,7 @@ impl EeGeModel {
             }
             let order = model_geom::tag_point_order(&first);
             for i in 0..count {
-                let minimum = order[i as usize] as c_ulong;
+                let minimum = order[i as usize] as u32;
                 if minimum == i {
                     continue;
                 }
@@ -1523,10 +1522,10 @@ impl EeGeModel {
 #[allow(clippy::unnecessary_cast)] // c_ulong is u64 on LP64
 pub unsafe fn ee_ge_mod_triangle(
     model: *const c_void,
-    frame: c_ulong,
-    lod: c_ulong,
-    polygon: c_ulong,
-    vertex_start: c_ulong,
+    frame: u32,
+    lod: u32,
+    polygon: u32,
+    vertex_start: u32,
     out: *mut Ge3DPoint,
 ) {
     use crate::ge::vertarr::{ee_ge_pa_index, ee_ge_va_get, EeGePolygonArray, EeGeVaField, EeGeVertexArray};
@@ -1560,9 +1559,9 @@ pub unsafe fn ee_ge_mod_new(host: EeGeModHostFn, owner: *mut c_void, manager: *m
 pub unsafe fn ee_ge_mod_new_with_counts(
     host: EeGeModHostFn,
     owner: *mut c_void,
-    counts: *const c_ulong,
+    counts: *const u32,
     name: *const c_void,
-    flags: c_ulong,
+    flags: u32,
     manager: *mut c_void,
 ) -> *mut EeGeModel {
     // SAFETY: the caller's contract (`counts` holds six)
@@ -1581,11 +1580,11 @@ pub unsafe fn ee_ge_mod_store_loaded(
     p: *mut EeGeModel,
     model: *const CemModel,
     shared: *const EeGeSharedFrames,
-) -> c_long {
+) -> i32 {
     // SAFETY: the caller's contract
     unsafe {
-        let entries: Vec<(c_ulong, c_long)> =
-            EeGeSharedFrames::entries(shared).iter().map(|e| (e.frame as c_ulong, e.offset as c_long)).collect();
+        let entries: Vec<(u32, i32)> =
+            EeGeSharedFrames::entries(shared).iter().map(|e| (e.frame as u32, e.offset as i32)).collect();
         EeGeModel::store_loaded(p, &*model, &entries)
     }
 }
@@ -1634,7 +1633,7 @@ pub struct PlacedModel {
     pub location: GeTransformation,
     pub model: *mut c_void,
     pub scale: f32,
-    pub frame: c_ulong,
+    pub frame: u32,
 }
 
 /// `GEPhysicalModel::operator=(from)`: the model reference replaced (`SetModel`), then the location and scale, then
@@ -1693,7 +1692,7 @@ pub unsafe fn ee_ge_mod_prepare_transforms(p: *mut EeGeModel) {
 ///
 /// # Safety
 /// `p` is live.
-pub unsafe fn ee_ge_mod_set_current_frame(p: *mut EeGeModel, frame: c_ulong) {
+pub unsafe fn ee_ge_mod_set_current_frame(p: *mut EeGeModel, frame: u32) {
     // SAFETY: the caller's contract
     unsafe { EeGeModel::set_current_frame(p, frame) }
 }
@@ -1702,7 +1701,7 @@ pub unsafe fn ee_ge_mod_set_current_frame(p: *mut EeGeModel, frame: c_ulong) {
 ///
 /// # Safety
 /// `p` is live; `model` a live model or NULL.
-pub unsafe fn ee_ge_mod_set_sub_model(p: *mut EeGeModel, model: *mut c_void, index: c_ulong) {
+pub unsafe fn ee_ge_mod_set_sub_model(p: *mut EeGeModel, model: *mut c_void, index: u32) {
     // SAFETY: the caller's contract
     unsafe { EeGeModel::set_sub_model(p, model as usize, index) }
 }
@@ -1711,7 +1710,7 @@ pub unsafe fn ee_ge_mod_set_sub_model(p: *mut EeGeModel, model: *mut c_void, ind
 ///
 /// # Safety
 /// `p` is live.
-pub unsafe fn ee_ge_mod_set_texture(p: *mut EeGeModel, texture: *mut c_void, screen: c_ulong) {
+pub unsafe fn ee_ge_mod_set_texture(p: *mut EeGeModel, texture: *mut c_void, screen: u32) {
     // SAFETY: the caller's contract
     unsafe { EeGeModel::set_texture(p, texture as usize, screen) }
 }
@@ -1794,7 +1793,7 @@ pub unsafe fn ee_ge_mod_ptr(p: *mut EeGeModel, field: EeGeModPtr) -> *mut c_void
 ///
 /// # Safety
 /// `p` is live; the outputs are valid for writes.
-pub unsafe fn ee_ge_mod_shared_frame(p: *mut EeGeModel, index: c_ulong, frame: *mut c_ulong, offset: *mut c_long) {
+pub unsafe fn ee_ge_mod_shared_frame(p: *mut EeGeModel, index: u32, frame: *mut u32, offset: *mut i32) {
     // SAFETY: the caller's contract
     unsafe {
         let (f, o) = md(p).shared.get(index as usize).copied().unwrap_or((0, 0));
@@ -1807,7 +1806,7 @@ pub unsafe fn ee_ge_mod_shared_frame(p: *mut EeGeModel, index: c_ulong, frame: *
 ///
 /// # Safety
 /// `p` is live.
-pub unsafe fn ee_ge_mod_clip(p: *mut EeGeModel, plane: c_ulong) -> bool {
+pub unsafe fn ee_ge_mod_clip(p: *mut EeGeModel, plane: u32) -> bool {
     // SAFETY: the caller's contract
     unsafe { md(p).clip.get(plane as usize).copied().unwrap_or(false) }
 }
@@ -1816,7 +1815,7 @@ pub unsafe fn ee_ge_mod_clip(p: *mut EeGeModel, plane: c_ulong) -> bool {
 ///
 /// # Safety
 /// `p` is live.
-pub unsafe fn ee_ge_mod_set_clip(p: *mut EeGeModel, plane: c_ulong, clip: bool) {
+pub unsafe fn ee_ge_mod_set_clip(p: *mut EeGeModel, plane: u32, clip: bool) {
     // SAFETY: the caller's contract
     if let Some(slot) = unsafe { md(p).clip.get_mut(plane as usize) } {
         *slot = clip;
@@ -1827,7 +1826,7 @@ pub unsafe fn ee_ge_mod_set_clip(p: *mut EeGeModel, plane: c_ulong, clip: bool) 
 ///
 /// # Safety
 /// `p` is live; `t` a transform.
-pub unsafe fn ee_ge_mod_set_transform(p: *mut EeGeModel, which: EeGeModXf, frame: c_ulong, t: *const GeTransformation) {
+pub unsafe fn ee_ge_mod_set_transform(p: *mut EeGeModel, which: EeGeModXf, frame: u32, t: *const GeTransformation) {
     // SAFETY: the caller's contract
     unsafe {
         let t = *t;
@@ -1844,11 +1843,11 @@ pub unsafe fn ee_ge_mod_set_transform(p: *mut EeGeModel, which: EeGeModXf, frame
 ///
 /// # Safety
 /// `p` is live; `point` a point.
-pub unsafe fn ee_ge_mod_set_tag_point(p: *mut EeGeModel, frame: c_long, index: c_ulong, point: *const Ge3DPoint) {
+pub unsafe fn ee_ge_mod_set_tag_point(p: *mut EeGeModel, frame: i32, index: u32, point: *const Ge3DPoint) {
     // SAFETY: the caller's contract
     unsafe {
         let m = md(p);
-        let tags = if frame < 0 { m.tags } else { at(&m.frame_tags, frame as c_ulong) };
+        let tags = if frame < 0 { m.tags } else { at(&m.frame_tags, frame as u32) };
         if !tags.is_null() && (index as usize) < m.tag_len {
             *tags.add(index as usize) = *point;
         }

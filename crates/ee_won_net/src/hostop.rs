@@ -339,7 +339,6 @@ pub const EE_WON_HOST_OP_RECV_BYTES_FROM: i64 = 7;
 
 /// One call of the op on the C++ side: the code, its inputs, its outputs. Bytes come back through `out_sink`
 /// (not called: NULL).
-#[repr(C)]
 pub struct EeWonHostCall {
     pub code: i32,
     /// the objects (a third only where a statement takes three)

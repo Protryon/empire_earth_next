@@ -873,8 +873,9 @@ impl QueryHost for EeCombatQueryHost {
         let map = crate::world::view::WorldView::global(&t)?.map()?;
         // SAFETY: the map's live table (the map owns it)
         let table = unsafe { map.unit_regions().as_ref() }?;
-        // SAFETY: as above
-        let (x, y) = unsafe { crate::world::view::UnitView::of(&t, unit) }?.tile_xy();
+        let (x, y) = crate::world::unit::with_units(|units| {
+            units.get_by_handle(unit).map(|u| (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)))
+        })?;
         let size = i64::from(table.size());
         table.region((x / size) as u32, (y / size) as u32).cloned()
     }

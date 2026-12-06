@@ -1,7 +1,6 @@
-//! The platform layer's leaves in Rust (docs/RUST_PLAN.md R1.1, R1.2). Each `#[no_mangle] extern "C"` item here is a
-//! function or variable `include/platform/Plat*.h` declares: those headers stay the contract, and the C++ that
-//! implemented them (`src/Platform/{Common,Win32,Posix}`) is gone. Text and paths are the game's bytes (RUST_PLAN.md
-//! 2.3), never `String`.
+//! The platform layer's leaves in Rust (docs/RUST_PLAN.md R1.1, R1.2). Each platform function or variable here
+//! implements the contract formerly declared in `include/platform/Plat*.h` (`src/Platform/{Common,Win32,Posix}` is
+//! gone). Text and paths are the game's bytes (RUST_PLAN.md 2.3), never `String`.
 //!
 //! The rest of the platform layer is still elsewhere and this crate calls it by name: `PlatEventSet` (POSIX timers)
 //! and, on POSIX, the thread's last error (`seam`).

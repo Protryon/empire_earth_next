@@ -28,8 +28,7 @@ pub struct PlatMutex {
 
 pub type PlatThreadMain = unsafe extern "C" fn(parameter: *mut c_void) -> u32;
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatGetLastError() -> u32 {
+pub unsafe fn PlatGetLastError() -> u32 {
     last_error::get()
 }
 

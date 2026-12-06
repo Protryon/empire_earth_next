@@ -228,7 +228,6 @@ pub(crate) unsafe fn narrow_text<'a>(s: *const u8) -> &'a [u8] {
 }
 
 /// The search or compare `ee_won_guistring_op` runs.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonGuiStringOp {
     Compare,

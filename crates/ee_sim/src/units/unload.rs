@@ -9,10 +9,8 @@
 //! Determinism (RUST_PLAN 2.1): `UMSquare` is one `f32` product; the range test is `U2DPoint::DistanceToSquaredF`
 //! (`(float)(dx * dx) + (float)(dy * dy)` of 32-bit wrapping products).
 
-use std::collections::BTreeMap;
-use std::sync::Mutex;
-
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, GoalHost, Held};
+use crate::world::goal::{with_goals, GoalKind};
 
 /// `kActionPrepareToMove`, `kActionUnloadTransport`, `kActionIdle`
 const ACTION_PREPARE_TO_MOVE: i64 = 8000;
@@ -37,7 +35,7 @@ type Tile = (i32, i32);
 
 /// One unload goal's state.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Unload {
+pub struct Unload {
     transport: Held,
     unload: Tile,
     first: Tile,
@@ -47,16 +45,15 @@ struct Unload {
 
 const EMPTY: Unload = Unload { transport: Held::None, unload: (0, 0), first: (0, 0), destination: (0, 0), range: 0.0 };
 
-static UNLOADS: Mutex<BTreeMap<u64, Unload>> = Mutex::new(BTreeMap::new());
-
 fn get(goal: u64) -> Unload {
-    let goals = UNLOADS.lock().unwrap_or_else(|e| e.into_inner());
-    goals.get(&goal).copied().unwrap_or(EMPTY)
+    with_goals(|goals| match goals.kind_state(goal) {
+        Some(GoalKind::Unload(u)) => *u,
+        _ => EMPTY,
+    })
 }
 
 fn put(goal: u64, state: Unload) {
-    let mut goals = UNLOADS.lock().unwrap_or_else(|e| e.into_inner());
-    goals.insert(goal, state);
+    with_goals(|goals| goals.set_kind_state(goal, GoalKind::Unload(state)));
 }
 
 /// The transport classes' calls (the FFI adapter; the tests' mock).
@@ -131,7 +128,7 @@ pub fn create_empty(goal: u64) {
 
 /// The destructor: the transport released.
 pub fn destroy(goal: u64, host: &mut dyn UnloadHost) {
-    let Some(u) = UNLOADS.lock().unwrap_or_else(|e| e.into_inner()).remove(&goal) else { return };
+    let Some(GoalKind::Unload(u)) = with_goals(|goals| goals.take_kind_state(goal)) else { return };
     if let Held::Object(t) = u.transport {
         host.dereference(t, false);
     }

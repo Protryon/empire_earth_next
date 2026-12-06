@@ -6,8 +6,6 @@
 //! The C++ keeps the edit box, the strings, `gGameOptions` and the server it starts; it hands over the name's
 //! characters and fills the slots from the plan.
 
-use core::ffi::c_ulong;
-
 /// `PlatIsMbcSpace` of a name's character as `EEIsValidName` passes it: the first byte as a `char`, sign-extended
 /// (a multi-byte character's lead byte is never a space).
 fn is_space(first: u8) -> bool {
@@ -42,9 +40,9 @@ pub struct EeScreensSinglePlayerSlot {
     /// `EE_SCREENS_SP_*`: whose slot (the human's and the computer's take their names; a closed one keeps a new
     /// slot's type and name).
     pub source: u32,
-    pub kind: c_ulong,
-    pub color: c_ulong,
-    pub slot: c_ulong,
+    pub kind: u32,
+    pub color: u32,
+    pub slot: u32,
     pub local: bool,
     pub ready: bool,
 }

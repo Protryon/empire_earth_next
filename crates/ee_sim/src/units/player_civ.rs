@@ -5,8 +5,6 @@
 //! are ee_game civilization.rs's; the lists' storage is here, freed by the class's destructor
 //! ([`ee_civ_free`]).
 
-use std::ffi::c_ulong;
-
 use ee_base::ustring::EeUWideStringObj;
 
 /// A civilization's upgrade list: its elements (a Rust `Vec<u32>`'s buffer: null when it never had one), count and
@@ -80,8 +78,8 @@ pub struct EeGameCivFields {
     /// the civilization's name (saved)
     pub mName: EeUWideStringObj,
     /// the points left to spend (`unsigned long`: they wrap as the C++'s did)
-    pub mAvailablePoints: c_ulong,
-    pub mMaxPoints: c_ulong,
+    pub mAvailablePoints: u32,
+    pub mMaxPoints: u32,
     pub mNoPointsAdded: bool,
     pub mUnchanged: bool,
 }

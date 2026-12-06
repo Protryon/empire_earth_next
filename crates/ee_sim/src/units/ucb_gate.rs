@@ -14,7 +14,6 @@ use crate::units::uc_create::*;
 use crate::units::ucb_release::EE_UNITS_UCB_TILES_CLEAR;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::floor;
-use std::os::raw::c_long;
 
 // ---- the statements (1100..1199)
 /// `&sUcbUnits[b]` (a `std::vector<EEUnit*>`)
@@ -250,13 +249,7 @@ fn link<H: UcHost + ?Sized>(s: &mut S<'_, H>, p: &[u64]) {
 /// `EEBuildGate(tile, player, technology, direction)`: the five wall pieces across a tile turned into a closed gate
 /// of the technology's class for a player (the weakest wall's health, the posts on the lower ground); the energy
 /// wall once space gates are available.
-pub fn build_gate<H: UcHost + ?Sized>(
-    h: &mut H,
-    tile: [c_long; 2],
-    player: c_long,
-    technology: c_long,
-    direction: c_long,
-) {
+pub fn build_gate<H: UcHost + ?Sized>(h: &mut H, tile: [i32; 2], player: i32, technology: i32, direction: i32) {
     let mut s = S { h, class: 0, unit: 0 };
     let (tile_vec, unit_vec, side) =
         (tiles(&mut s, T_BUILD_TILES), units(&mut s, U_BUILD_UNITS), units(&mut s, U_BUILD_SIDE));
@@ -384,7 +377,7 @@ fn gate_replaced_pieces<H: UcHost + ?Sized>(h: &mut H, class: u64, gate: u64, un
 
 /// `EEDoesWallGateFit(tile, direction, unit type, out)`: five built, living walls of the type on level tiles across
 /// the tile (else `out` emptied).
-pub fn wall_gate_fit<H: UcHost + ?Sized>(h: &mut H, tile: [c_long; 2], direction: c_long, kind: i64, out: u64) -> bool {
+pub fn wall_gate_fit<H: UcHost + ?Sized>(h: &mut H, tile: [i32; 2], direction: i32, kind: i64, out: u64) -> bool {
     let mut s = S { h, class: 0, unit: 0 };
     let tile_vec = tiles(&mut s, T_FIT_TILES);
     s.a(EE_UNITS_UCB_GATE_TILES_CLEAR, tile_vec);
@@ -462,7 +455,7 @@ pub fn highlight_gate_walls<H: UcHost + ?Sized>(h: &mut H, player: u64, kind: i6
 }
 
 /// `EEFindGateWall(tile, direction)`: a highlighted living wall on the tile that can take a gate, its direction.
-pub fn find_gate_wall<H: UcHost + ?Sized>(h: &mut H, tile: [c_long; 2]) -> Option<i64> {
+pub fn find_gate_wall<H: UcHost + ?Sized>(h: &mut H, tile: [i32; 2]) -> Option<i64> {
     let mut s = S { h, class: 0, unit: 0 };
     let t = s.abc(EE_UNITS_UCB_MAP_TILE, 0, i64::from(tile[0]), i64::from(tile[1])) as u64;
     if t == 0 {
@@ -559,8 +552,8 @@ pub fn space_arrived<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, value
     }
     let mut p = [0.0f32; 3];
     s.point(EE_UNITS_UCB_NEXT_WAYPOINT, 0, 0, 0, &mut p);
-    s.s(EE_UNITS_UCB_SELF_TILE_X) as c_long == floor(p[0]) as c_long
-        && s.s(EE_UNITS_UCB_SELF_TILE_Y) as c_long == floor(p[1]) as c_long
+    s.s(EE_UNITS_UCB_SELF_TILE_X) as i32 == floor(p[0]) as i32
+        && s.s(EE_UNITS_UCB_SELF_TILE_Y) as i32 == floor(p[1]) as i32
 }
 
 impl<H: UcHost + ?Sized> S<'_, H> {
@@ -575,12 +568,12 @@ impl<H: UcHost + ?Sized> S<'_, H> {
 /// [`ee_units_ucb_gate`] caller); the answer, or 0.
 #[allow(clippy::too_many_arguments)]
 pub fn run<H: UcHost + ?Sized>(h: &mut H, what: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: f32) -> i64 {
-    let tile = [b as u32 as c_long, (b >> 32) as u32 as c_long];
+    let tile = [b as u32 as i32, (b >> 32) as u32 as i32];
     match what {
-        EE_UNITS_UCB_DO_BUILD_GATE => build_gate(h, tile, a as c_long, c as u32 as c_long, (c >> 32) as u32 as c_long),
+        EE_UNITS_UCB_DO_BUILD_GATE => build_gate(h, tile, a as i32, c as u32 as i32, (c >> 32) as u32 as i32),
         EE_UNITS_UCB_DO_GATE_REPLACED => gate_replaced(h, class, a, unit),
         EE_UNITS_UCB_DO_WALL_GATE_FIT => {
-            return i64::from(wall_gate_fit(h, tile, c as u32 as c_long, i64::from((c >> 32) as u32), a))
+            return i64::from(wall_gate_fit(h, tile, c as u32 as i32, i64::from((c >> 32) as u32), a))
         }
         EE_UNITS_UCB_DO_HIGHLIGHT_GATE_WALLS => highlight_gate_walls(h, a, b),
         EE_UNITS_UCB_DO_CLEAR_GATE_HIGHLIGHTS => clear_gate_highlights(h, a, b),
@@ -642,7 +635,7 @@ pub mod game {
             return 0;
         }
         // SAFETY: the caller's direction (a `long`)
-        unsafe { *(a as usize as *mut c_long) = r as c_long };
+        unsafe { *(a as usize as *mut i32) = r as i32 };
         1
     }
 
@@ -650,8 +643,7 @@ pub mod game {
     /// Empire Earth.cpp's VecUnitsNew until game core round 26), emptied.
     pub fn ai_gate_units() -> u64 {
         let v = crate::units::uc_scratch_view::gate_units(U_AI_GATE as usize);
-        // SAFETY: the list, not borrowed elsewhere
-        unsafe { crate::units::uc_scratch_view::unit_list(v) }.clear();
+        crate::units::uc_scratch_view::with_unit_list(v, |list| list.clear());
         v
     }
 }

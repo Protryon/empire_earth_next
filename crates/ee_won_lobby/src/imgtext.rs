@@ -99,15 +99,7 @@ impl EeWonImgText {
         use ee_won_gui::btnobj::{ee_won_btn_call, EeWonBtnCall, EeWonBtnField};
         let flags = ee_won_btn_call(b, EeWonBtnCall::GetField, EeWonBtnField::Flags as isize, 0, 0);
         let down = i32::from(flags & 0x20 != 0);
-        let font_height = if self.font == 0 {
-            0
-        } else {
-            // SAFETY: a live Font: its Rust font at its place
-            unsafe {
-                let rust = *((self.font as usize + ee_won_gui::records::EE_WON_FONT_RUST_AT) as *const usize);
-                ee_won_gui::platfont::ee_won_plat_font_metric(rust as *const ee_won_gui::platfont::EeWonPlatFont, 0)
-            }
-        };
+        let font_height = ee_won_gui::platfont::made_plat_font(self.font).map_or(0, |f| f.metric(0));
         let gr = g as *mut ee_won_gui::gfxrun::EeWonGraphics;
         let y = (ee_won_gui::compmem::height(c) - font_height - 4) / 2 + down;
         let p = self.text as *const EeWonGstr;

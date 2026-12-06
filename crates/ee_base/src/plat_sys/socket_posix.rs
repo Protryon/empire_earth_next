@@ -281,8 +281,7 @@ pub unsafe fn PlatSocketCleanup() -> i32 {
     1
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketLastError() -> u32 {
+pub unsafe fn PlatSocketLastError() -> u32 {
     SOCKET_ERROR.with(Cell::get)
 }
 

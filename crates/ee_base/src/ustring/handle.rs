@@ -6,7 +6,9 @@
 //! The record keeps the original's buffer, length and capacity (its quirks are `record.rs`'s); only where it lives
 //! changed. A handle that is NULL (zeroed memory no constructor ran over) reads as no text, length 0.
 
-use std::ffi::{c_char, c_ulong, CStr};
+#![deny(unsafe_op_in_unsafe_fn)]
+
+use std::ffi::{c_char, CStr};
 use std::ptr;
 
 use crate::ustring::wide::{
@@ -36,9 +38,8 @@ impl EeUStringObj {
         EeUStringObj { rec: ee_ustring_blank() }
     }
     /// `UString(capacity)` (a local of the original's members; freed by [`EeUStringObj::free`]).
-    pub fn with_capacity(capacity: c_ulong) -> Self {
-        // SAFETY: a fresh record
-        EeUStringObj { rec: unsafe { ee_ustring_new_capacity(capacity) } }
+    pub fn with_capacity(capacity: u32) -> Self {
+        EeUStringObj { rec: ee_ustring_new_capacity(capacity) }
     }
     /// The record (an `ee_ustring_*` call's argument).
     pub fn us(&mut self) -> *mut EeUString {
@@ -53,12 +54,12 @@ impl EeUStringObj {
         unsafe { ee_ustring_text(self.rec) as *mut c_char }
     }
     /// `GetLength()`.
-    pub fn length(&self) -> c_ulong {
+    pub fn length(&self) -> u32 {
         // SAFETY: as `string`
         unsafe { ee_ustring_length(self.rec) }
     }
     /// `GetAllocatedLength()`.
-    pub fn capacity(&self) -> c_ulong {
+    pub fn capacity(&self) -> u32 {
         // SAFETY: as `string`
         unsafe { ee_ustring_capacity(self.rec) }
     }
@@ -88,8 +89,7 @@ impl EeUStringObj {
 /// `gStartupVolume` (`directory` false) and `gStartupDirectory` (true): Rust-owned since LLE/UI round 7 (they were
 /// File System.cpp's `UString(256)` globals; lle/LowLevelEngineCore.h binds the C++ names to these), each made on
 /// its first ask and kept for the process.
-#[no_mangle]
-pub extern "C" fn ee_ustring_startup_path(directory: bool) -> *mut EeUStringObj {
+pub fn ee_ustring_startup_path(directory: bool) -> *mut EeUStringObj {
     static PATHS: [std::sync::OnceLock<usize>; 2] = [std::sync::OnceLock::new(), std::sync::OnceLock::new()];
     *PATHS[usize::from(directory)].get_or_init(|| Box::into_raw(Box::new(EeUStringObj::with_capacity(256))) as usize)
         as *mut EeUStringObj
@@ -109,10 +109,7 @@ pub fn ee_ustring_new() -> *mut EeUString {
 }
 
 /// `UString(unsigned long)`.
-///
-/// # Safety
-/// None beyond the call's.
-pub unsafe fn ee_ustring_new_capacity(capacity: c_ulong) -> *mut EeUString {
+pub fn ee_ustring_new_capacity(capacity: u32) -> *mut EeUString {
     let s = ee_ustring_blank();
     // SAFETY: a fresh record
     unsafe { ee_ustring_init_capacity(s, capacity) };
@@ -173,7 +170,7 @@ pub unsafe fn ee_ustring_text(s: *const EeUString) -> *const c_char {
 ///
 /// # Safety
 /// As [`ee_ustring_text`].
-pub unsafe fn ee_ustring_length(s: *const EeUString) -> c_ulong {
+pub unsafe fn ee_ustring_length(s: *const EeUString) -> u32 {
     // SAFETY: the caller's contract
     if s.is_null() {
         0
@@ -186,7 +183,7 @@ pub unsafe fn ee_ustring_length(s: *const EeUString) -> c_ulong {
 ///
 /// # Safety
 /// As [`ee_ustring_text`].
-pub unsafe fn ee_ustring_capacity(s: *const EeUString) -> c_ulong {
+pub unsafe fn ee_ustring_capacity(s: *const EeUString) -> u32 {
     // SAFETY: the caller's contract
     if s.is_null() {
         0
@@ -282,7 +279,7 @@ pub fn ee_uwstring_new() -> *mut EeUWideString {
 }
 
 /// `UWideString(unsigned long)`: room for that many characters.
-pub fn ee_uwstring_new_characters(characters: c_ulong) -> *mut EeUWideString {
+pub fn ee_uwstring_new_characters(characters: u32) -> *mut EeUWideString {
     let s = ee_uwstring_blank();
     // SAFETY: a fresh record
     unsafe { ee_uwstring_init_characters(s, characters) };
@@ -343,7 +340,7 @@ pub unsafe fn ee_uwstring_text(s: *const EeUWideString) -> *const c_char {
 ///
 /// # Safety
 /// As [`ee_uwstring_text`].
-pub unsafe fn ee_uwstring_length(s: *const EeUWideString) -> c_ulong {
+pub unsafe fn ee_uwstring_length(s: *const EeUWideString) -> u32 {
     // SAFETY: the caller's contract
     if s.is_null() {
         0
@@ -356,7 +353,7 @@ pub unsafe fn ee_uwstring_length(s: *const EeUWideString) -> c_ulong {
 ///
 /// # Safety
 /// As [`ee_uwstring_text`].
-pub unsafe fn ee_uwstring_byte_length(s: *const EeUWideString) -> c_ulong {
+pub unsafe fn ee_uwstring_byte_length(s: *const EeUWideString) -> u32 {
     // SAFETY: the caller's contract
     if s.is_null() {
         0

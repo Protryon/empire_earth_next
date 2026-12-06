@@ -5,8 +5,6 @@
 // c_long/c_ulong are 32 bits on Windows
 #![allow(clippy::unnecessary_cast)]
 
-use std::os::raw::c_long;
-
 use crate::world::view::{ClassView, MapView, PlayerView, TileView, UnitView, WorldRead};
 use crate::world_field as get;
 
@@ -102,7 +100,7 @@ pub fn unit(unit: usize) -> RmapUnitReads {
                 complex: complex.map_or(0, |c| c.handle() as usize),
                 player: u.player().map_or(0, |p| p.handle() as usize),
                 class: u.class().map_or(0, |k| k.handle() as usize),
-                resource_type: u.resource_type() as c_long as i32,
+                resource_type: u.resource_type() as i32 as i32,
                 resource_amount: u.resource_amount(),
                 paid_for: complex.is_some_and(|c| get!(c.complex(), mIsPaidFor)),
             }

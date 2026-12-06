@@ -2,12 +2,9 @@
 //! `ee_sim`'s `test_layout` feature).
 
 use std::mem::offset_of;
-use std::os::raw::{c_long, c_ulong};
 
 use ee_sim::world::layout::{self, EeWorldLayout};
 use ee_sim::world::player_fields::EePlayerHead;
-use ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeFields;
-use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 use super::*;
@@ -36,19 +33,8 @@ const _: () = assert!(
         && std::mem::offset_of!(FakeUnit, complex) == ee_sim::world::heads::COMPLEX_UNIT_FIELDS
 );
 
-#[repr(C)]
-#[derive(Default)]
-struct FakeClass {
-    fields: EeUnitsUnitClassFields,
-}
-
-#[repr(C)]
-#[derive(Default)]
-struct FakeStats {
-    class: usize,
-    button: usize,
-    fields: EeUnitsUnitClassUpgradeFields,
-}
+type FakeClass = ee_sim::world::unit_class::UnitClass;
+type FakeStats = ee_sim::world::unit_class_upgrade::UnitClassUpgrade;
 
 #[repr(C)]
 #[derive(Default)]
@@ -56,9 +42,6 @@ struct FakePlayer {
     /// the vtable pointer and the four record bases, as every `EEPlayer` starts
     head: EePlayerHead,
 }
-
-/// a goal: its `EeUnitsGoalBase` (units round 15: the layout has no goal offsets)
-type FakeGoal = ee_sim::units::goal_obj::EeUnitsGoalBase;
 
 #[repr(C)]
 #[derive(Default)]
@@ -75,7 +58,6 @@ fn fake_layout(world: usize) -> EeWorldLayout {
     EeWorldLayout {
         size: std::mem::size_of::<EeWorldLayout>() as u64,
         unit_class_fields: offset_of!(FakeClass, fields) as u64,
-        stats_fields: offset_of!(FakeStats, fields) as u64,
         unit_class: offset_of!(FakeUnit, class) as u64,
         unit_complex_unit: offset_of!(FakeUnit, complex_unit) as u64,
         unit_stats: offset_of!(FakeUnit, stats) as u64,
@@ -85,13 +67,11 @@ fn fake_layout(world: usize) -> EeWorldLayout {
         complex_command: offset_of!(FakeUnit, command) as u64,
         action_type: 0,
         complex_location: offset_of!(FakeUnit, location) as u64,
-        build_entry_stride: 2 * std::mem::size_of::<c_long>() as u64,
+        build_entry_stride: 2 * std::mem::size_of::<i32>() as u64,
         build_entry_technology: 0,
         rts_world_fields: offset_of!(FakeWorld, rts) as u64,
         world_fields: offset_of!(FakeWorld, fields) as u64,
         world_address: world as u64,
-        stats_unit_class: offset_of!(FakeStats, class) as u64,
-        stats_button: offset_of!(FakeStats, button) as u64,
         ..Default::default()
     }
 }
@@ -114,8 +94,8 @@ fn hud_reads_over_the_views() {
     world.fields.mInCinematic = true;
     let _layout = layout::with_test_layout(fake_layout(addr(&*world)));
 
-    let mut citizen_class = Box::<FakeClass>::default();
-    citizen_class.fields.mCategory = CATEGORY_LAND_CITIZEN as c_ulong;
+    let mut citizen_class = FakeClass::new();
+    citizen_class.fields.mCategory = CATEGORY_LAND_CITIZEN as u32;
     citizen_class.fields.mUnitType = 7;
     citizen_class.fields.mL294 = -5;
     citizen_class.fields.mCommands = [1, 2, 3, 4, 5, 6, 7, 8, 9];
@@ -123,23 +103,22 @@ fn hud_reads_over_the_views() {
     citizen_class.fields.mHitPoints = 25;
     citizen_class.fields.mTransportCapacity = 2;
     citizen_class.fields.mUpgradesGunArmor = true;
-    let mut base_class = Box::<FakeClass>::default();
+    let mut base_class = FakeClass::new();
     base_class.fields.mAttack = 9;
     base_class.fields.mRange = 1.5;
-    let mut stats = Box::<FakeStats>::default();
-    stats.class = addr(&*base_class);
-    stats.button = 0xb00;
+    let mut stats = FakeStats::new(addr(&*base_class) as *mut _);
+    stats.links.mButton = 0xb00 as *mut _;
     stats.fields.mMaxHitPoints = 40;
     stats.fields.mAttack = 3.25;
     stats.fields.mPower = 11;
-    let mut airport_class = Box::<FakeClass>::default();
-    airport_class.fields.mUnitType = TYPE_AIRPORT as c_ulong;
-    airport_class.fields.mCategory = CATEGORY_GATE as c_ulong;
+    let mut airport_class = FakeClass::new();
+    airport_class.fields.mUnitType = TYPE_AIRPORT as u32;
+    airport_class.fields.mCategory = CATEGORY_GATE as u32;
 
     let mut cargo = Box::<FakeUnit>::default();
     cargo.rts.mObjectKind.mValue = 2;
     let cargo_list: Vec<usize> = vec![addr(&*cargo)];
-    let queue: Vec<c_long> = vec![101, 0, 202, 0];
+    let queue: Vec<i32> = vec![101, 0, 202, 0];
     let mut citizen = Box::<FakeUnit>::default();
     citizen.rts.mObjectKind.mValue = 2;
     citizen.rts.mTileNode = std::ptr::dangling_mut();
@@ -283,7 +262,8 @@ fn hud_reads_over_the_views() {
 
     // the hot keys' snapshot: the citizen (alive, on a tile, selected, carried, with a goal) then a dead unit
     // without a complex unit; the aircraft's distance from the target
-    let goal = Box::new(FakeGoal { kind: 7, id: 3, ..Default::default() });
+    let goal = ee_sim::units::goal_obj::goal_new(7, false);
+    ee_sim::units::goal_obj::goal_set_id(goal, 3);
     let mut container = Box::<FakeUnit>::default();
     container.rts.mObjectKind.mValue = 2;
     container.location[0][3] = 4.0;
@@ -293,7 +273,7 @@ fn hud_reads_over_the_views() {
     dead.rts.mUnitID = 88;
     citizen.rts.mNext = addr(&*dead) as *mut _;
     citizen.rts.mTile = 0x40 as *mut _;
-    citizen.goal = addr(&*goal);
+    citizen.goal = goal as usize;
     let action = Box::new(5u32);
     citizen.command = addr(&*action);
     citizen.container = addr(&*container);
@@ -329,6 +309,6 @@ fn hud_reads_over_the_views() {
     assert_eq!(upgrade(EE_SCREENS_UP_OP_HAS_GROUP), Some(0));
     assert!(hot_key_units(false, [0.0; 2], &mut keep).is_empty());
     // SAFETY: the test's group
-    unsafe { ee_sim::units::group_obj::free_detached(group) };
+    ee_sim::units::group_obj::free_detached(group);
     drop((selection, cargo_list, queue));
 }

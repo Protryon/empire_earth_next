@@ -6,7 +6,7 @@
 //! (read when the hook runs, as `this->mColor` was). The image draws and the text stay the C++ host's (the image and
 //! font objects' calls).
 use crate::gfxobj::{EeWonGfx, EeWonGfxCall, EeWonGfxHook as H, EeWonGfxHost, EeWonGfxState, Gfx, RawGfxStore};
-use crate::platfont::{ee_won_plat_font_draw, EeWonPlatFont};
+use crate::platfont::PlatFontRef;
 use crate::platgfx::{hook_surface, EeWonPlatGfx as P};
 use crate::surface::EeWonSurface;
 use std::ffi::c_void;
@@ -140,7 +140,7 @@ pub fn ee_won_gfx_plat_of(surface: *mut EeWonSurface, scale: f32) -> EeWonGfxPla
 /// both live; `text` holds `len` units.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn ee_won_gfx_font_draw(
-    f: *mut EeWonPlatFont,
+    f: &PlatFontRef,
     s: *mut EeWonSurface,
     scale: f32,
     st: *const EeWonGfxState,
@@ -153,11 +153,9 @@ pub unsafe fn ee_won_gfx_font_draw(
     let graphics = !st.is_null() && !plat.is_null();
     // SAFETY: live when not null (the contract)
     let color = if graphics { unsafe { (*st).color } } else { 0 };
-    let mut line = [0i32; 3];
-    // SAFETY: the contract; three ints
-    if unsafe { ee_won_plat_font_draw(f, s, scale, graphics, color & 0x00ff_ffff, text, len, x, y, line.as_mut_ptr()) }
-    {
-        // SAFETY: `graphics` (the font's answer is false without one); the Graphics' surface per the contract
+    // SAFETY: the contract
+    if let Some(line) = unsafe { f.draw_raw(s, scale, graphics, color & 0x00ff_ffff, text, len, x, y) } {
+        // SAFETY: `graphics` (the font's answer is None without one); the Graphics' surface per the contract
         let (surf, sc) = unsafe { ((*plat).surface, (*plat).scale) };
         if !surf.is_null() {
             // SAFETY: live surface

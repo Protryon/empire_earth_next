@@ -9,10 +9,16 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::combat::shots::*;
-use crate::units::uc_view::{complex_mut, links, stats_links};
+use crate::units::uc_view::{links, stats_links};
+use crate::world::unit::with_units;
 use crate::world::view::{ClassView, TileView, UnitView, WorldRead, WorldView};
 use crate::world_field;
-use std::os::raw::{c_long, c_ulong, c_void};
+use std::os::raw::c_void;
+
+fn unit_view<'t>(t: &'t WorldRead, handle: u64) -> Option<UnitView<'t>> {
+    let id = with_units(|units| units.id_of_handle(handle))?;
+    UnitView::of_id(t, id)
+}
 
 /// A read or an operation of `EEShotOp` on the shot `unit` of `class` (None for the C++ host's).
 pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
@@ -21,8 +27,7 @@ pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
     use crate::units::cu_cargo::*;
     // SAFETY: the shot's plan runs inside the C++ member that handed over its live unit and class (the world held)
     let t = unsafe { WorldRead::begin() };
-    // SAFETY: as above
-    let u = || unsafe { UnitView::of(&t, unit) };
+    let u = || unit_view(&t, unit);
     // SAFETY: as above
     let k = || unsafe { ClassView::of(&t, class) };
     let p = |h: u64| h as usize as *mut c_void;
@@ -34,7 +39,7 @@ pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
         EE_COMBAT_SHOT_R_SPLASH_EFFECT => null(world_field!(links(&k()?), mSplashEffect).cast()),
         EE_COMBAT_SHOT_R_DEATH_EFFECT => null(world_field!(links(&k()?), mDeathEffect).cast()),
         EE_COMBAT_SHOT_R_DEATH_SOUND => null(world_field!(stats_links(&u()?.stats()?), mDeathSound).cast()),
-        EE_COMBAT_SHOT_R_CARGO => u()?.cargo_len() as c_ulong as i32,
+        EE_COMBAT_SHOT_R_CARGO => u()?.cargo_len() as u32 as i32,
         EE_COMBAT_SHOT_R_LINE_OF_SIGHT => {
             let u = u()?;
             let sight: f32 = world_field!(u.stats()?.fields(), mLineOfSight);
@@ -68,13 +73,17 @@ pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
             0
         }
         EE_COMBAT_SHOT_SET_ROTTING => {
-            // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mRottingAwayTime = arg as c_long };
+            with_units(|units| {
+                units.get_by_handle_mut(unit)?.complex.mRottingAwayTime = arg as i32;
+                Some(())
+            })?;
             0
         }
         EE_COMBAT_SHOT_PHYSICS_ACTION => {
-            // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mCurrentPhysicsAction = arg as c_ulong };
+            with_units(|units| {
+                units.get_by_handle_mut(unit)?.complex.mCurrentPhysicsAction = arg as u32;
+                Some(())
+            })?;
             0
         }
         EE_COMBAT_SHOT_DROP_PATH => {
@@ -99,7 +108,7 @@ pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
         }
         EE_COMBAT_SHOT_START_ACTION => {
             // SAFETY: the member's call (`(unsigned long)inArg` into a long: the same 32 bits)
-            unsafe { ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, p(unit), arg as c_long as i64, 0, 0) };
+            unsafe { ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, p(unit), arg as i32 as i64, 0, 0) };
             0
         }
         EE_COMBAT_SHOT_ACTION_CHANGED => {
@@ -111,7 +120,7 @@ pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
         EE_COMBAT_SHOT_POPULATION => {
             let saved = u()?.player()?.saved().ptr() as *mut crate::world::player_fields::EeUnitsPlayerSaved;
             // SAFETY: the unit's player's member
-            unsafe { (*saved).mPopulationCount -= arg as c_long };
+            unsafe { (*saved).mPopulationCount -= arg as i32 };
             0
         }
         EE_COMBAT_SHOT_ORBITALS => {
@@ -136,13 +145,17 @@ pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
             0
         }
         EE_COMBAT_SHOT_SET_FLIGHT_TIME => {
-            // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mFlightTime = arg as c_long };
+            with_units(|units| {
+                units.get_by_handle_mut(unit)?.complex.mFlightTime = arg as i32;
+                Some(())
+            })?;
             0
         }
         EE_COMBAT_SHOT_SET_CLOAKED => {
-            // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mCloaked = arg as c_long as c_ulong };
+            with_units(|units| {
+                units.get_by_handle_mut(unit)?.complex.mCloaked = arg as i32 as u32;
+                Some(())
+            })?;
             0
         }
         _ => return None,
@@ -153,8 +166,7 @@ pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
 pub(crate) fn shot_x(unit: u64, op: i32, a: u64, f: &mut [f32; 4]) -> Option<i64> {
     // SAFETY: as shot_op
     let t = unsafe { WorldRead::begin() };
-    // SAFETY: the live unit the plan handed over
-    let o = || unsafe { UnitView::of(&t, a) };
+    let o = || unit_view(&t, a);
     Some(match op {
         EE_COMBAT_SHOT_X_UNIT_TYPE_OF => o()?.class()?.unit_type() as i64,
         EE_COMBAT_SHOT_X_TILE_X_OF => o()?.tile_xy().0,
@@ -166,11 +178,9 @@ pub(crate) fn shot_x(unit: u64, op: i32, a: u64, f: &mut [f32; 4]) -> Option<i64
             f[0] = unsafe { TileView::of(&t, a) }?.height();
             0
         }
-        // SAFETY: the shot's live unit
-        EE_COMBAT_SHOT_X_GOAL_STATE => unsafe { UnitView::of(&t, unit) }?.goal_handle() as i64,
+        EE_COMBAT_SHOT_X_GOAL_STATE => unit_view(&t, unit)?.goal_handle() as i64,
         EE_COMBAT_SHOT_X_DEATH_SOUND => {
-            // SAFETY: as above
-            let s = unsafe { UnitView::of(&t, unit) }?.stats()?;
+            let s = unit_view(&t, unit)?.stats()?;
             world_field!(stats_links(&s), mDeathSound) as usize as i64
         }
         // `theUnit->SetTransformation(*a, true)`: the transformation's x and y (its last column)
@@ -185,9 +195,9 @@ pub(crate) fn shot_x(unit: u64, op: i32, a: u64, f: &mut [f32; 4]) -> Option<i64
         }
         // `*a = the unit's mPhysicalModel.GetLocation()`
         EE_COMBAT_SHOT_X_LOCATION_MATRIX => {
-            // SAFETY: as above; the plan's transformation buffer
+            let m = unit_view(&t, unit)?.transform();
+            // SAFETY: the plan's transformation buffer
             unsafe {
-                let m = UnitView::of(&t, unit)?.transform();
                 *(a as usize as *mut ee_base::math::types::GeTransformation) =
                     ee_base::math::types::GeTransformation { m };
             }
@@ -201,8 +211,7 @@ pub(crate) fn shot_x(unit: u64, op: i32, a: u64, f: &mut [f32; 4]) -> Option<i64
             0
         }
         EE_COMBAT_SHOT_X_LOCATION => {
-            // SAFETY: as above
-            f[..3].copy_from_slice(&unsafe { UnitView::of(&t, unit) }?.location());
+            f[..3].copy_from_slice(&unit_view(&t, unit)?.location());
             0
         }
         _ => return None,

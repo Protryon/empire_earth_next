@@ -55,15 +55,19 @@ pub use game::*;
 
 #[cfg(not(test))]
 mod game {
-    use std::os::raw::c_long;
 
     use super::*;
     use crate::astar::cm::EeAStarCmTable;
     use crate::astar::pm::EePathIo;
     use crate::units::goal_obj;
-    use crate::units::unit_fields::EeUnitsComplexUnitFields;
     use crate::units::waypoints as wp;
+    use crate::world::unit::with_units;
     use crate::world::{MapView, UnitView, WorldRead, WorldView};
+
+    fn unit_view<'t>(t: &'t WorldRead, unit: u64) -> Option<UnitView<'t>> {
+        let id = with_units(|units| units.id_of_handle(unit))?;
+        UnitView::of_id(t, id)
+    }
 
     type Raw<'a> = &'a mut dyn FnMut(i32, &mut EePathIo) -> i64;
 
@@ -83,8 +87,7 @@ mod game {
 
     fn goal_of(unit: u64) -> u64 {
         let t = token();
-        // SAFETY: a live complex unit
-        unsafe { UnitView::of(&t, unit) }.map_or(0, |u| u.goal_handle())
+        unit_view(&t, unit).map_or(0, |u| u.goal_handle())
     }
 
     /// `EEPathManager::RequestUnitPaths(unit, request, path, from)`: the found graph path's sub sector ids `path` (the
@@ -96,15 +99,14 @@ mod game {
     pub unsafe fn request_unit_paths(unit: u64, request: u64, path: &[i32], from: u64) {
         if unit != 0 {
             let goal = goal_of(unit);
-            // SAFETY: the unit's live goal (each read below of a live goal)
-            let kind = if goal != 0 { unsafe { goal_obj::base(goal) }.kind } else { 0 };
+            let kind = if goal != 0 { goal_obj::goal_kind_at(goal as usize) } else { 0 };
             let location = goal != 0 && kind == GOAL_LOCATION;
             if goal != 0 {
-                unsafe { goal_obj::base(goal) }.b1d = true;
+                goal_obj::goal_set_b1d(goal, true);
             }
             let forced = !location || crate::units::location::get(goal).forced_move;
             let queued = wp::host(wp::EE_UNITS_WP_QUEUE_LENGTH, unit, 0);
-            let attack = !location && goal != 0 && kind == GOAL_ATTACK_UNIT && !unsafe { goal_obj::base(goal) }.b1c;
+            let attack = !location && goal != 0 && kind == GOAL_ATTACK_UNIT && !goal_obj::goal_b1c(goal);
             if attack {
                 if queued <= 1 {
                     return;
@@ -114,22 +116,19 @@ mod game {
                     return;
                 }
                 let back = wp::host(wp::EE_UNITS_WP_QUEUE_BACK, unit, 0) as u64;
-                if unsafe { goal_obj::base(back) }.kind == GOAL_LOCATION
+                if goal_obj::goal_kind_at(back as usize) == GOAL_LOCATION
                     && crate::units::location::get(back).auto_waypoint
                 {
                     return;
                 }
             }
-            let on_tile = {
-                let t = token();
-                unsafe { UnitView::of(&t, unit) }.is_some_and(|u| u.tile().is_some())
-            };
+            let on_tile = with_units(|units| units.get_by_handle(unit).is_some_and(|u| !u.rts.mTile.is_null()));
             if path.len() > 1 && on_tile {
                 let mut set = false;
                 for &id in &path[..unit_goal_count(path.len())] {
                     let tile = sub_location(id);
                     let current = goal_of(unit);
-                    let arg = current != 0 && unsafe { goal_obj::base(current) }.b1c;
+                    let arg = current != 0 && goal_obj::goal_b1c(current);
                     let g = wp::new_auto_waypoint([tile.0 as f32 + 0.5, tile.1 as f32 + 0.5, 0.0], arg, forced);
                     if !attack {
                         wp::host(wp::EE_UNITS_WP_SET_GOAL, unit, g);
@@ -160,54 +159,40 @@ mod game {
         }
     }
 
-    fn complex_mut(u: &UnitView<'_>) -> *mut EeUnitsComplexUnitFields {
-        u.complex().ptr() as *mut EeUnitsComplexUnitFields
-    }
-
     /// `EE_PATH_UNIT_COUNT_REQUEST`: the unit's request counted; whether it goes into the history (a computer
     /// player's or player 0's, not detached from the AI, not a part).
-    ///
-    /// # Safety
-    /// `unit` a live complex unit.
-    pub unsafe fn count_request(unit: u64) -> i64 {
-        {
-            let t = token();
-            let Some(u) = (unsafe { UnitView::of(&t, unit) }) else { return 0 };
-            let c = complex_mut(&u);
-            // SAFETY: the unit's own record
-            unsafe { (*c).mNumPathRequests = (*c).mNumPathRequests.wrapping_add(1) };
+    pub fn count_request(unit: u64) -> i64 {
+        let found = with_units(|units| {
+            let u = units.get_by_handle_mut(unit)?;
+            u.complex.mNumPathRequests = u.complex.mNumPathRequests.wrapping_add(1);
+            Some(())
+        });
+        if found.is_none() {
+            return 0;
         }
         let human = wp::host(wp::EE_UNITS_WP_IS_HUMAN, unit, 0) != 0;
         let t = token();
-        let Some(u) = (unsafe { UnitView::of(&t, unit) }) else { return 0 };
+        let Some(u) = unit_view(&t, unit) else { return 0 };
         let player_zero = u.player().is_some_and(|p| p.id() == 0);
         let detached = crate::world_field!(u.complex(), mIsDetachedFromAI);
         i64::from((!human || player_zero) && !detached && u.previous_part_handle() == 0)
     }
 
-    /// `EE_PATH_UNIT_PATH_DONE`: the path-done flag set, the bounded tiles dropped. A unit the world no longer has
-    /// (a request's search, 0): nothing to mark.
-    ///
-    /// # Safety
-    /// `unit` 0 or a live complex unit.
-    pub unsafe fn path_done(unit: u64) {
-        {
-            let t = token();
-            let Some(u) = (unsafe { UnitView::of(&t, unit) }) else { return };
-            // SAFETY: the unit's own record
-            unsafe { (*complex_mut(&u)).mIsPathDone = true };
-        }
+    /// `EE_PATH_UNIT_PATH_DONE`: the path-done flag set, the bounded tiles dropped.
+    pub fn path_done(unit: u64) {
+        with_units(|units| {
+            if let Some(u) = units.get_by_handle_mut(unit) {
+                u.complex.mIsPathDone = true;
+            }
+        });
         wp::host(wp::EE_UNITS_WP_CLEAR_BOUNDED, unit, 0);
     }
 
     /// `EE_PATH_UNIT_CAPTURE` (TEST ONLY): whether the goal is a location goal and its place's float bits in
     /// `io.i[1..3]`; the first goal queue's length.
-    ///
-    /// # Safety
-    /// `unit` a live complex unit.
-    pub unsafe fn capture_facts(unit: u64, io: &mut EePathIo) -> i64 {
+    pub fn capture_facts(unit: u64, io: &mut EePathIo) -> i64 {
         let goal = goal_of(unit);
-        let location = goal != 0 && unsafe { goal_obj::base(goal) }.kind == GOAL_LOCATION;
+        let location = goal != 0 && goal_obj::goal_kind_at(goal as usize) == GOAL_LOCATION;
         io.i[0] = i64::from(location);
         if location {
             let at = crate::units::location::get(goal).location;
@@ -231,7 +216,7 @@ mod game {
         if on {
             return (x, y);
         }
-        let (fx, fy) = ((x as c_long) as f32 + 0.5, (y as c_long) as f32 + 0.5);
+        let (fx, fy) = ((x as i32) as f32 + 0.5, (y as i32) as f32 + 0.5);
         // the point (x, y, 0) as a GE3DPoint in i2.. (three floats); the C++ writes the tile's `long`s at i0, i1
         let mut io = EePathIo::default();
         io.h[1] = map;
@@ -240,7 +225,7 @@ mod game {
         // SAFETY: the C++ wrote a `long` at the start of each of i0 and i1
         unsafe {
             let at = io.i.as_ptr();
-            (*(at as *const std::ffi::c_long) as i64, *(at.add(1) as *const std::ffi::c_long) as i64)
+            (*(at as *const i32) as i64, *(at.add(1) as *const i32) as i64)
         }
     }
 }

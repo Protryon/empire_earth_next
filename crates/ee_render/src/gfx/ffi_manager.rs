@@ -89,7 +89,6 @@ pub(crate) fn mworld() -> &'static EeGfxManagerWorld {
 
 /// An entry point's arguments (the manager's `Create*` methods): the graphic effect, the units, the points, the
 /// transformation, the line, the tiles (x, y pairs) and the unit effect's flags.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeGfxEffectArgs {
     pub entry: EeGfxEffectEntry,
@@ -307,7 +306,7 @@ const GOAL_EFFECTS: [u32; 7] = [0x60, 0x62, 0xd2, 0xd4, 0xd5, 0xd6, 0xf5];
 
 /// `EEGraphicalGoal`'s constructor: type 0 a marching line, 1 a waypoint icon, 2..6 the rally flags, at the origin,
 /// shown only to `player` and not saved; its handle (0: none).
-extern "C" fn goal_create(_: *mut c_void, kind: u32, player: u32) -> u32 {
+fn goal_create(_: *mut c_void, kind: u32, player: u32) -> u32 {
     let mut handle = 0u32;
     if kind < 7 {
         let g = (obj::world().graphic_effect_by_id)(GOAL_EFFECTS[kind as usize]);
@@ -326,12 +325,12 @@ extern "C" fn goal_create(_: *mut c_void, kind: u32, player: u32) -> u32 {
     handle
 }
 
-extern "C" fn goal_destroy(_: *mut c_void, handle: u32) {
+fn goal_destroy(_: *mut c_void, handle: u32) {
     destroy(current(), handle);
 }
 
 /// A line's effect to its ends (`SetFrom`, `SetTo`), its transformation at `from` (`MoveToTransformation`).
-extern "C" fn goal_move_line(_: *mut c_void, handle: u32, from: *const Ge3DPoint, to: *const Ge3DPoint) {
+fn goal_move_line(_: *mut c_void, handle: u32, from: *const Ge3DPoint, to: *const Ge3DPoint) {
     let e = find(current(), handle);
     if e.is_null() {
         return;
@@ -347,7 +346,7 @@ extern "C" fn goal_move_line(_: *mut c_void, handle: u32, from: *const Ge3DPoint
     obj::ee_gfx_effect_set_transformation(e, t);
 }
 
-extern "C" fn goal_move_icon(_: *mut c_void, handle: u32, to: *const Ge3DPoint) {
+fn goal_move_icon(_: *mut c_void, handle: u32, to: *const Ge3DPoint) {
     let e = find(current(), handle);
     if !e.is_null() {
         // SAFETY: the marker's point
@@ -399,12 +398,17 @@ pub(crate) fn create(m: *mut EeGfxEffectManager, args: &EeGfxEffectArgs, out_han
     let g = GraphicEffect(args.graphic_effect as usize).fields();
     let detail_ok = u64::from(g.mDetailLevel as u32) <= detail();
     let alive = |unit: u64| {
-        // SAFETY: an entry point's unit is live
         unit != 0
-            && unsafe {
-                let t = WorldRead::begin();
-                UnitView::of(&t, unit).expect("an entry's unit").complex_unit_handle() != 0
-            }
+            && ee_sim::world::unit::with_units(|units| {
+                units.get_by_handle(unit).map(|u| !u.unit.mComplexUnit.is_null())
+            })
+            .unwrap_or_else(|| {
+                // SAFETY: synthetic non-arena test handle
+                unsafe {
+                    let t = WorldRead::begin();
+                    UnitView::of(&t, unit).expect("an entry's unit").complex_unit_handle() != 0
+                }
+            })
     };
     let plan = effect_manager::plan(args.entry, g.mKind as i32, detail_ok, alive(args.unit), alive(args.to_unit));
     if !plan.create {

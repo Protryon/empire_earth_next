@@ -11,8 +11,6 @@
 // `c_long`/`c_ulong` are 32 bits on Windows, 64 on LP64: their casts are needed on one or the other
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::c_long;
-
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_io::{self, EeAStarCmIo};
 use crate::astar::continent::EeAStarContinentList;
@@ -24,10 +22,10 @@ pub const CATEGORY_NONE: u8 = 0;
 pub const CATEGORY_LAND: u8 = 1;
 pub const CATEGORY_MAP_EDGE: u8 = 5;
 /// `kAIPathWaterBody`, `LandMass`, `SpaceRegion`, `NonSpace`
-pub const PATH_WATER_BODY: c_long = 1;
-pub const PATH_LAND_MASS: c_long = 2;
-pub const PATH_SPACE_REGION: c_long = 3;
-pub const PATH_NON_SPACE: c_long = 4;
+pub const PATH_WATER_BODY: i32 = 1;
+pub const PATH_LAND_MASS: i32 = 2;
+pub const PATH_SPACE_REGION: i32 = 3;
+pub const PATH_NON_SPACE: i32 = 4;
 
 /// tile (`i0`, `i1`) of the map exists (`gWorld.mMap && GetTileAtLocation`)
 pub const EE_ASTAR_CM_HAS_TILE: i32 = 20;
@@ -42,7 +40,7 @@ fn host(op: i32, h: u64, i: [i64; 4]) -> i64 {
 }
 
 /// The first of `ids` (walked from the last) whose object in table `t` contains the tile.
-fn first_containing(r: &EeAStarCmRecord, t: EeAStarCmTable, ids: &[usize], x: c_long, y: c_long) -> u64 {
+fn first_containing(r: &EeAStarCmRecord, t: EeAStarCmTable, ids: &[usize], x: i32, y: i32) -> u64 {
     for &id in ids.iter().rev() {
         let h = r.table_at(t, id);
         if h != 0 && cm_io::contains(h, x, y) {
@@ -58,7 +56,7 @@ fn continent_list(c: u64, list: EeAStarContinentList) -> Vec<usize> {
 }
 
 /// `GetChokePointAt(tile)`: a choke point of the tile's land continent that contains it.
-pub fn choke_point_at(r: &EeAStarCmRecord, x: c_long, y: c_long) -> u64 {
+pub fn choke_point_at(r: &EeAStarCmRecord, x: i32, y: i32) -> u64 {
     let c = r.continent_at(x, y);
     // SAFETY: a live continent
     if c == 0 || unsafe { cm_io::continent(c).category } != CATEGORY_LAND {
@@ -74,7 +72,7 @@ pub fn choke_points(r: &EeAStarCmRecord, id: u16) -> Vec<u64> {
     let c = r.table_at(EeAStarCmTable::Continents, id as usize);
     if c != 0 {
         // SAFETY: a live continent
-        let ids: Vec<c_long> = unsafe { cm_io::continent(c).lists() }.map_or(Vec::new(), |l| l.choke_points().to_vec());
+        let ids: Vec<i32> = unsafe { cm_io::continent(c).lists() }.map_or(Vec::new(), |l| l.choke_points().to_vec());
         ids.iter().rev().map(|&i| r.table_at(EeAStarCmTable::ChokePoints, i as usize)).filter(|&h| h != 0).collect()
     } else if id == 0 {
         r.tables().tables[EeAStarCmTable::ChokePoints as usize].iter().rev().copied().filter(|&h| h != 0).collect()
@@ -84,14 +82,14 @@ pub fn choke_points(r: &EeAStarCmRecord, id: u16) -> Vec<u64> {
 }
 
 /// `GetForestAt(tile)` / `GetHillAt(tile)`: the tile's continent's forest (hill) that contains it.
-pub fn forest_at(r: &EeAStarCmRecord, x: c_long, y: c_long) -> u64 {
+pub fn forest_at(r: &EeAStarCmRecord, x: i32, y: i32) -> u64 {
     match r.continent_at(x, y) {
         0 => 0,
         c => first_containing(r, EeAStarCmTable::Forests, &continent_list(c, EeAStarContinentList::Forests), x, y),
     }
 }
 
-pub fn hill_at(r: &EeAStarCmRecord, x: c_long, y: c_long) -> u64 {
+pub fn hill_at(r: &EeAStarCmRecord, x: i32, y: i32) -> u64 {
     match r.continent_at(x, y) {
         0 => 0,
         c => first_containing(r, EeAStarCmTable::Hills, &continent_list(c, EeAStarContinentList::Hills), x, y),
@@ -99,12 +97,12 @@ pub fn hill_at(r: &EeAStarCmRecord, x: c_long, y: c_long) -> u64 {
 }
 
 /// `EEAIContinent::GetPathAreaAt`: its path areas (from the last) holding the tile.
-pub fn continent_path_area_at(r: &EeAStarCmRecord, c: u64, x: c_long, y: c_long) -> u64 {
+pub fn continent_path_area_at(r: &EeAStarCmRecord, c: u64, x: i32, y: i32) -> u64 {
     first_containing(r, EeAStarCmTable::PathAreas, &continent_list(c, EeAStarContinentList::PathAreas), x, y)
 }
 
 /// `EEAIPathSector::GetPathAreaAt`: the sector's path areas (from the last) holding the tile.
-pub fn sector_path_area_at(r: &EeAStarCmRecord, s: u64, x: c_long, y: c_long) -> u64 {
+pub fn sector_path_area_at(r: &EeAStarCmRecord, s: u64, x: i32, y: i32) -> u64 {
     // SAFETY: a live sector
     let ids: Vec<usize> = unsafe { cm_io::sector(s).lists.as_ref() }
         .map_or(Vec::new(), |l| l.path_area_ids.iter().map(|&v| v as usize).collect());
@@ -113,7 +111,7 @@ pub fn sector_path_area_at(r: &EeAStarCmRecord, s: u64, x: c_long, y: c_long) ->
 
 /// `GetPathAreaAt(tile)`: its sub sector's area when that is current, else found through the path sector
 /// (through the continent while repairing); 0 off the map.
-pub fn path_area_at(r: &EeAStarCmRecord, x: c_long, y: c_long) -> u64 {
+pub fn path_area_at(r: &EeAStarCmRecord, x: i32, y: i32) -> u64 {
     if host(EE_ASTAR_CM_HAS_TILE, 0, [x as i64, y as i64, 0, 0]) == 0 {
         return 0;
     }
@@ -145,7 +143,7 @@ pub fn path_area_at(r: &EeAStarCmRecord, x: c_long, y: c_long) -> u64 {
 }
 
 /// `GetContinent(tile, kind)`: the region id of that kind of the tile's path area, 0 if none.
-pub fn region_id_at(r: &EeAStarCmRecord, x: c_long, y: c_long, kind: c_long) -> u16 {
+pub fn region_id_at(r: &EeAStarCmRecord, x: i32, y: i32, kind: i32) -> u16 {
     let a = path_area_at(r, x, y);
     if a == 0 {
         return 0;
@@ -162,7 +160,7 @@ pub fn region_id_at(r: &EeAStarCmRecord, x: c_long, y: c_long, kind: c_long) -> 
 }
 
 /// `InSameArea`: every tile with the first one's region id of that kind (true for none).
-pub fn in_same_area(r: &EeAStarCmRecord, tiles: &[EeHullPoint], kind: c_long) -> bool {
+pub fn in_same_area(r: &EeAStarCmRecord, tiles: &[EeHullPoint], kind: i32) -> bool {
     let mut first = 0u16;
     for t in tiles {
         let id = region_id_at(r, t.x, t.y, kind);
@@ -231,7 +229,7 @@ fn random_of(list: &[u64], random: u64) -> u64 {
 
 /// `GetRandomArea(kind, random, continent)`: one of the serial table's areas of that type whose hull center is on
 /// that continent (any for 0).
-pub fn random_area(r: &EeAStarCmRecord, kind: c_long, random: u64, continent: u16) -> u64 {
+pub fn random_area(r: &EeAStarCmRecord, kind: i32, random: u64, continent: u16) -> u64 {
     let mut list = Vec::new();
     for a in &r.tables().areas {
         if a.area == 0 {
@@ -268,7 +266,7 @@ pub fn random_continent(r: &EeAStarCmRecord, kind: u8, random: u64) -> u64 {
 /// `RemoveForestTile`'s change once the tile has no wood left (`empty`): the tile leaves its forest, the AI values
 /// of its 3x3 block drop by 10 (not below 0), an emptied forest goes (its continent's list, the table, the serial
 /// table, the object).
-pub fn remove_forest_tile(r: &mut EeAStarCmRecord, x: c_long, y: c_long, empty: bool) {
+pub fn remove_forest_tile(r: &mut EeAStarCmRecord, x: i32, y: i32, empty: bool) {
     let f = forest_at(r, x, y);
     if f == 0 || !empty {
         return;

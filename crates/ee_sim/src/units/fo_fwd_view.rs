@@ -10,7 +10,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::ffi::c_void;
-use std::os::raw::c_long;
 use std::ptr::null_mut;
 
 use crate::units::uai_fwd_view::{action_changed, class_of, start_action};
@@ -23,7 +22,7 @@ fn p(h: u64) -> *mut c_void {
 }
 
 fn long(v: i64) -> i64 {
-    v as c_long as i64
+    v as i32 as i64
 }
 
 /// The answer of the searches' host's statement `op` when its member's body is Rust (None: the C++ host's).

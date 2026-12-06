@@ -12,7 +12,7 @@
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
-use core::ffi::{c_char, c_long, c_ulong, c_void};
+use core::ffi::{c_char, c_void};
 
 use ee_base::plat_core::string::{PlatMbsCmp, PlatMbsInc, PlatMbsNBCmp, PlatMbsNInc};
 use ee_base::ustring::ee_uwstring_assign_text;
@@ -107,13 +107,13 @@ pub(crate) fn label_set_text(control: Cpp, text: &[u8]) {
 }
 
 /// `UITextLabel::SetText(long)`: the value as `PlatIToA` writes it in base 10.
-pub(crate) fn label_set_long(control: Cpp, value: c_long) {
+pub(crate) fn label_set_long(control: Cpp, value: i32) {
     label_set_text(control, value.to_string().as_bytes());
 }
 
 /// The form's control `index`.
 fn ctl(form: Cpp, index: i64) -> Cpp {
-    direct::control(form, index as c_ulong)
+    direct::control(form, index as u32)
 }
 
 /// The form's manager (`GetManager()`).
@@ -146,7 +146,7 @@ pub struct EeScreensFormCallObjects {
     pub mForm: *mut c_void,
     pub mPicked: *mut c_void,
     pub mColor: *const c_void,
-    pub mFlags: c_ulong,
+    pub mFlags: u32,
     pub mMessage: *const c_void,
     pub mNode: *mut c_void,
     pub mUnit: *mut c_void,
@@ -260,13 +260,13 @@ pub(crate) unsafe fn main_form(
         EE_SCREENS_MF_OP_CHAT_SHADOW => {
             let Some(r) = crate::screens::hud_ctl_ffi::chat_record(ctl(form, a)) else { return Some(0) };
             // SAFETY: the live line's record
-            unsafe { (*r).mShadowOffset = b as c_ulong as u32 };
+            unsafe { (*r).mShadowOffset = b as u32 as u32 };
             1
         }
         // ---- the labels
         EE_SCREENS_MF_OP_LABEL_INT => atoi(&label_text(ctl(form, a))) as i64,
         EE_SCREENS_MF_OP_LABEL_SET_LONG => {
-            label_set_long(ctl(form, a), b as c_long);
+            label_set_long(ctl(form, a), b as i32);
             0
         }
         EE_SCREENS_MF_OP_LABEL_DIFFERS => differs(&label_text(ctl(form, a)), &text()) as i64,
@@ -287,7 +287,7 @@ pub(crate) unsafe fn main_form(
         EE_SCREENS_MF_OP_INFO_HAS_PORTRAIT => (!ctl(form, EE_SCREENS_MF_CTL_DIALOG_PORTRAIT).is_null()) as i64,
         EE_SCREENS_MF_OP_INFO_SCROLL => {
             let t = ctl(form, MF_CTL_DIALOG_MESSAGE);
-            direct::label_call(t, EeUiLabelCall::ScrollTextFor, a as c_ulong as isize, b as c_ulong as isize);
+            direct::label_call(t, EeUiLabelCall::ScrollTextFor, a as u32 as isize, b as u32 as isize);
             0
         }
         EE_SCREENS_MF_OP_INFO_RECT => {
@@ -311,20 +311,7 @@ pub(crate) unsafe fn main_form(
             // io.f is (left, top, right, bottom); the manager's call takes a GERectangle's order (bottom, left,
             // right, top: UIManager.cpp's UIManagerPutRect)
             let mut f = [io.f[3], io.f[0], io.f[2], io.f[1]];
-            let m = direct::find(direct::Kind::Manager, manager(form)) as *const ee_ui::managerobj::EeUiManager;
-            if !m.is_null() {
-                // SAFETY: the live manager; f the rectangle
-                unsafe {
-                    ee_ui::managerobj::ee_ui_manager_call(
-                        m,
-                        EeUiManagerCall::AddDirtyRectangle,
-                        form as isize,
-                        0,
-                        0,
-                        f.as_mut_ptr(),
-                    )
-                };
-            }
+            direct::manager_call_f(manager(form), EeUiManagerCall::AddDirtyRectangle, form as isize, 0, 0, &mut f);
             0
         }
         EE_SCREENS_MF_OP_ENTITY_GROUP => {
@@ -334,7 +321,7 @@ pub(crate) unsafe fn main_form(
             0
         }
         EE_SCREENS_MF_OP_HOT_KEY_GROUP => {
-            direct::form_call(form, EeUiFormCall::SetHotKeyGroupEnabled, a as c_ulong as isize, (b != 0) as isize);
+            direct::form_call(form, EeUiFormCall::SetHotKeyGroupEnabled, a as u32 as isize, (b != 0) as isize);
             0
         }
         EE_SCREENS_MF_OP_FORCE_UI_UPDATE => {
@@ -346,7 +333,7 @@ pub(crate) unsafe fn main_form(
             0
         }
         EE_SCREENS_MF_OP_BACKGROUND => {
-            let bg = direct::form_call(form, EeUiFormCall::BackgroundById, a as c_ulong as isize, 0) as Cpp;
+            let bg = direct::form_call(form, EeUiFormCall::BackgroundById, a as u32 as isize, 0) as Cpp;
             direct::background_call(bg, EeUiBgCall::SetVisibility, (b != 0) as isize, 0);
             0
         }
@@ -357,7 +344,7 @@ pub(crate) unsafe fn main_form(
         EE_SCREENS_MF_OP_FORM_VISIBLE => {
             (direct::manager_call(manager(form), EeUiManagerCall::IsFormVisible, form as isize, 0, 0) != 0) as i64
         }
-        EE_SCREENS_MF_OP_BASE_COPY_DATA => direct::form_call(form, EeUiFormCall::CopyData, 0, 0) as c_long as i64,
+        EE_SCREENS_MF_OP_BASE_COPY_DATA => direct::form_call(form, EeUiFormCall::CopyData, 0, 0) as i32 as i64,
         op if op >= crate::screens::status_button::EE_SCREENS_MF_OP_SB => {
             // SAFETY: the contract
             let (button, out) = unsafe { ((*call).o.mButton, (*call).o.mOut as *mut CppWide) };
@@ -373,7 +360,7 @@ pub(crate) unsafe fn main_form(
                 EE_SCREENS_MF_BASE_UPDATE_KEYBOARD => EeUiFormCall::UpdateKeyboard,
                 _ => EeUiFormCall::DrawPolygons,
             };
-            let r = direct::form_call(form, call, 0, 0) as c_long as i64;
+            let r = direct::form_call(form, call, 0, 0) as i32 as i64;
             // the four void members answer 0
             if (EE_SCREENS_MF_BASE_ACTIVATE..=EE_SCREENS_MF_BASE_CLOSE).contains(&a) {
                 0
@@ -403,7 +390,7 @@ pub(crate) fn status_button(form: Cpp, button: Cpp, out: *mut CppWide, op: u32, 
         EE_SCREENS_SB_OP_BUTTON => field(&mut |r| r.mButton as i64),
         EE_SCREENS_SB_OP_LAST_ERROR => field(&mut |r| r.mLastErrorTime as u32 as i64),
         EE_SCREENS_SB_OP_SET_LAST_ERROR => field(&mut |r| {
-            r.mLastErrorTime = a as c_ulong;
+            r.mLastErrorTime = a as u32;
             0
         }),
         EE_SCREENS_SB_OP_SET_SHOW_COUNT => field(&mut |r| {
@@ -416,13 +403,13 @@ pub(crate) fn status_button(form: Cpp, button: Cpp, out: *mut CppWide, op: u32, 
             0
         }),
         EE_SCREENS_SB_OP_TIME => ee_base::time::ee_time_get() as i64,
-        EE_SCREENS_SB_OP_STATE => direct::button_call(button, B::State, 0, 0).unwrap_or(0) as c_ulong as i64,
+        EE_SCREENS_SB_OP_STATE => direct::button_call(button, B::State, 0, 0).unwrap_or(0) as u32 as i64,
         EE_SCREENS_SB_OP_BITMAPS => {
             let (normal, pressed, focused) =
                 (bitmap(B::NormalBitmap), bitmap(B::PressedBitmap), bitmap(B::FocusedBitmap));
             ((normal == pressed) as i64) | (((focused == pressed) as i64) << 1) | (((pressed == 0) as i64) << 2)
         }
-        EE_SCREENS_SB_OP_BASE_COPY_DATA => direct::button_call(button, B::CopyData, 0, 0).unwrap_or(0) as c_long as i64,
+        EE_SCREENS_SB_OP_BASE_COPY_DATA => direct::button_call(button, B::CopyData, 0, 0).unwrap_or(0) as i32 as i64,
         EE_SCREENS_SB_OP_BASE_BUTTON_UP => {
             direct::button_call(button, B::ButtonUp, 0, 0);
             0
@@ -482,7 +469,7 @@ pub(crate) fn main_group(owner: impl FnOnce() -> Cpp, op: u32, a: i64, b: i64) -
             0
         }
         EE_SCREENS_MGR_OP_ADD_COUNT => {
-            r.mCount = r.mCount.wrapping_add(b as c_long);
+            r.mCount = r.mCount.wrapping_add(b as i32);
             0
         }
         _ => {
@@ -517,7 +504,7 @@ pub(crate) unsafe fn status_box(call: *mut BoxCallHead, op: u32, a: i64, b: i64,
     let text = || unsafe { wide_bytes(&(*call).text) };
     let set_text = |t: &[u8]| unsafe { wide_assign(&mut (*call).text, t) };
     if op == EE_SCREENS_BOX_OP_FORMAT {
-        let (b, c) = (b as c_long, c as c_long);
+        let (b, c) = (b as i32, c as i32);
         set_text(
             match a {
                 EE_SCREENS_BOX_FMT_PAIR => format!("{b}/{c}"),
@@ -551,17 +538,17 @@ pub(crate) unsafe fn status_box(call: *mut BoxCallHead, op: u32, a: i64, b: i64,
         },
         EE_SCREENS_BOX_OP_SET => unsafe {
             match a {
-                EE_SCREENS_BOX_FIELD_COUNT => (*rec).mAttributeCount = b as c_long,
-                EE_SCREENS_BOX_FIELD_ARMOR_COUNT => (*rec).mArmorAttributeCount = b as c_long,
+                EE_SCREENS_BOX_FIELD_COUNT => (*rec).mAttributeCount = b as i32,
+                EE_SCREENS_BOX_FIELD_ARMOR_COUNT => (*rec).mArmorAttributeCount = b as i32,
                 EE_SCREENS_BOX_FIELD_RESOURCE_SHOWN => (*rec).mIsResourceShown = b != 0,
-                _ => *(*rec).mAttributes.get_mut((a - EE_SCREENS_BOX_FIELD_ATTRIBUTES) as usize)? = b as c_long,
+                _ => *(*rec).mAttributes.get_mut((a - EE_SCREENS_BOX_FIELD_ATTRIBUTES) as usize)? = b as i32,
             }
             0
         },
         EE_SCREENS_BOX_OP_PRESENT => (!control(a).is_null()) as i64,
         EE_SCREENS_BOX_OP_MODE => direct::with_fields(control(a), |r| r.mDisplayMode as i64).unwrap_or(0),
         EE_SCREENS_BOX_OP_SET_MODE => {
-            direct::control_virtual(control(a), EeUiOp::SetDisplayMode, b as c_ulong as isize, 0, &mut [0.0; 4]);
+            direct::control_virtual(control(a), EeUiOp::SetDisplayMode, b as u32 as isize, 0, &mut [0.0; 4]);
             0
         }
         EE_SCREENS_BOX_OP_DIRTY => {
@@ -569,7 +556,7 @@ pub(crate) unsafe fn status_box(call: *mut BoxCallHead, op: u32, a: i64, b: i64,
             0
         }
         EE_SCREENS_BOX_OP_STRING_ID => {
-            direct::with_fields(control(a), |r| r.mStringTableID = b as c_ulong);
+            direct::with_fields(control(a), |r| r.mStringTableID = b as u32);
             0
         }
         EE_SCREENS_BOX_OP_SET_TEXT => {
@@ -600,7 +587,7 @@ pub(crate) fn main_game(form: Cpp, op: u32, a: u32) -> Option<u32> {
             0
         }),
         EE_SCREENS_GAME_MG_CURRENT_GROUP => field(&mut |r| {
-            r.mCurrentGroup = a as c_ulong;
+            r.mCurrentGroup = a as u32;
             0
         }),
         EE_SCREENS_GAME_MG_DIALOG_SHOWN => {
@@ -636,7 +623,7 @@ pub(crate) fn control(ctl: Cpp, op: u32, a: i64, f: &mut [f32]) -> Option<i64> {
             0
         }
         EE_SCREENS_HC_SET_DISPLAY_MODE => {
-            virt(EeUiOp::SetDisplayMode, a as c_ulong as isize, 0.0);
+            virt(EeUiOp::SetDisplayMode, a as u32 as isize, 0.0);
             0
         }
         EE_SCREENS_HC_SET_BG_OPACITY => {
@@ -644,14 +631,14 @@ pub(crate) fn control(ctl: Cpp, op: u32, a: i64, f: &mut [f32]) -> Option<i64> {
             0
         }
         EE_SCREENS_HC_COPY_BASE => {
-            direct::control_call(ctl, ee_ui::controlobj::EeUiControlCall::CopyData, 0, 0) as c_long as i64
+            direct::control_call(ctl, ee_ui::controlobj::EeUiControlCall::CopyData, 0, 0) as i32 as i64
         }
         // UIControl::DrawPolygons, UIControl::MouseLButtonDoublePressed (the base's bodies)
         EE_SCREENS_HC_DRAW_BASE => {
-            direct::control_call(ctl, ee_ui::controlobj::EeUiControlCall::DrawPolygons, 0, 0) as c_long as i64
+            direct::control_call(ctl, ee_ui::controlobj::EeUiControlCall::DrawPolygons, 0, 0) as i32 as i64
         }
         EE_SCREENS_HC_DOUBLE_BASE => {
-            direct::control_call(ctl, ee_ui::controlobj::EeUiControlCall::MouseDoublePressed, 0, 0) as c_long as i64
+            direct::control_call(ctl, ee_ui::controlobj::EeUiControlCall::MouseDoublePressed, 0, 0) as i32 as i64
         }
         EE_SCREENS_HC_TEXT_BASE => {
             // UIControl::DrawTextA: the draw count down, kErrorOK
@@ -697,21 +684,8 @@ pub(crate) fn control(ctl: Cpp, op: u32, a: i64, f: &mut [f32]) -> Option<i64> {
         }
         EE_SCREENS_HC_ADD_DIRTY => {
             let form = form();
-            let m = direct::find(direct::Kind::Manager, manager(form)) as *const ee_ui::managerobj::EeUiManager;
-            if !m.is_null() {
-                let mut r = ge(f);
-                // SAFETY: the live manager; r the rectangle
-                unsafe {
-                    ee_ui::managerobj::ee_ui_manager_call(
-                        m,
-                        EeUiManagerCall::AddDirtyRectangle,
-                        form as isize,
-                        0,
-                        0,
-                        r.as_mut_ptr(),
-                    )
-                };
-            }
+            let mut r = ge(f);
+            direct::manager_call_f(manager(form), EeUiManagerCall::AddDirtyRectangle, form as isize, 0, 0, &mut r);
             0
         }
         _ => return None,
@@ -762,7 +736,7 @@ pub(crate) unsafe fn cursor(
     let t = unsafe { WorldRead::begin() };
     // SAFETY: the contract
     let (player, group, first, target) = unsafe { ((*read).player, (*read).group, (*read).first, (*read).target) };
-    let unit = |h: *mut c_void| unsafe { UnitView::of(&t, h as u64) };
+    let unit = |h: *mut c_void| crate::gamecpp::records::arena_unit_view(&t, h as u64);
     let selected = || {
         let g = unsafe { GroupView::of(&t, group as u64) }?;
         unit(g.unit_handle(a as usize) as *mut c_void)
@@ -807,9 +781,9 @@ pub(crate) unsafe fn cursor(
                 }
             }
         }
-        EE_SCREENS_CURSOR_OP_T_HP => target().map_or(0, |u| u.hit_points() as c_long as i32),
+        EE_SCREENS_CURSOR_OP_T_HP => target().map_or(0, |u| u.hit_points() as i32 as i32),
         EE_SCREENS_CURSOR_OP_T_MAX_HP => {
-            target().and_then(|u| u.stats()).map_or(0, |s| s.max_hit_points() as c_long as i32)
+            target().and_then(|u| u.stats()).map_or(0, |s| s.max_hit_points() as i32 as i32)
         }
         EE_SCREENS_CURSOR_OP_T_ATTACK => attack(target()),
         EE_SCREENS_CURSOR_OP_T_TYPE => target().and_then(|u| u.class()).map_or(0, |c| c.unit_type() as i32),

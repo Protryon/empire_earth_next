@@ -52,7 +52,7 @@ fn delete_surface(h: H) {
     event(format!("delete {}", h as usize % 100_000));
 }
 
-unsafe extern "C" fn host(op: EeDx7ObjOp, obj: *mut c_void, a: isize, b: isize) -> isize {
+unsafe fn host(op: EeDx7ObjOp, obj: *mut c_void, a: isize, b: isize) -> isize {
     match op {
         EeDx7ObjOp::NameNew => {
             let name = unsafe { &*(obj as *const String) }.clone();
@@ -441,13 +441,7 @@ impl scrobj::WindowCalls for WindowLog {
     fn shown(&mut self) {
         self.log.push("shown".into());
     }
-    fn new_window(
-        &mut self,
-        window: *mut c_void,
-        width: core::ffi::c_ulong,
-        height: core::ffi::c_ulong,
-        style: core::ffi::c_ulong,
-    ) -> *mut c_void {
+    fn new_window(&mut self, window: *mut c_void, width: u32, height: u32, style: u32) -> *mut c_void {
         self.log.push(format!("new {} {width}x{height} {style}", window as usize));
         9 as *mut c_void
     }

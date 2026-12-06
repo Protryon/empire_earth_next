@@ -5,8 +5,6 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is 32 bits on Windows, 64 elsewhere
 
-use core::ffi::c_long;
-
 pub use crate::units::goal_calls::vector_pointers;
 
 /// The uu entry points the adapters call (uu_ffi.rs's, each with its note).
@@ -43,25 +41,19 @@ pub trait UuCalls {
 }
 
 /// `EEFindFreeFarm(unit, freeOnly, ioRing)`: the ring through an `int32_t` both ways.
-pub fn find_free_farm<U: UuCalls + ?Sized>(u: &mut U, unit: u64, free_only: bool, ring: &mut c_long) -> u64 {
+pub fn find_free_farm<U: UuCalls + ?Sized>(u: &mut U, unit: u64, free_only: bool, ring: &mut i32) -> u64 {
     let mut r = *ring as i32;
     let farm = u.find_free_farm(unit, free_only, &mut r);
-    *ring = r as c_long;
+    *ring = r as i32;
     farm
 }
 
 /// `EEGetFootprintDistance(unit, x, y, outX, outY)`: from the tile's centre.
-pub fn footprint_distance<U: UuCalls + ?Sized>(
-    u: &mut U,
-    unit: u64,
-    x: c_long,
-    y: c_long,
-    out: (&mut c_long, &mut c_long),
-) -> f32 {
+pub fn footprint_distance<U: UuCalls + ?Sized>(u: &mut U, unit: u64, x: i32, y: i32, out: (&mut i32, &mut i32)) -> f32 {
     let mut tile = [0i32; 2];
     let d = u.nearest_footprint_tile(unit, [x as f32 + 0.5, y as f32 + 0.5, 0.0], &mut tile);
-    *out.0 = tile[0] as c_long;
-    *out.1 = tile[1] as c_long;
+    *out.0 = tile[0] as i32;
+    *out.1 = tile[1] as i32;
     d
 }
 
@@ -69,14 +61,14 @@ pub fn footprint_distance<U: UuCalls + ?Sized>(
 pub fn path_length<U: UuCalls + ?Sized>(
     u: &mut U,
     unit: u64,
-    io: (&mut c_long, &mut c_long),
+    io: (&mut i32, &mut i32),
     limit: u32,
     walls: bool,
 ) -> f32 {
     let mut t = [*io.0 as i32, *io.1 as i32];
     let r = u.path_length_to(unit, &mut t, limit, walls);
-    *io.0 = t[0] as c_long;
-    *io.1 = t[1] as c_long;
+    *io.0 = t[0] as i32;
+    *io.1 = t[1] as i32;
     r
 }
 
@@ -84,10 +76,10 @@ pub fn path_length<U: UuCalls + ?Sized>(
 /// always.
 pub fn line_blocked<U: UuCalls + ?Sized>(
     u: &mut U,
-    from: [c_long; 2],
-    to: [c_long; 2],
+    from: [i32; 2],
+    to: [i32; 2],
     wall: &mut u64,
-    out: (&mut c_long, &mut c_long),
+    out: (&mut i32, &mut i32),
 ) -> bool {
     let (mut found, mut written, mut last) = (0u64, 0u8, [0i32; 2]);
     let r = u.line_blocked(
@@ -100,8 +92,8 @@ pub fn line_blocked<U: UuCalls + ?Sized>(
     if written != 0 {
         *wall = found;
     }
-    *out.0 = last[0] as c_long;
-    *out.1 = last[1] as c_long;
+    *out.0 = last[0] as i32;
+    *out.1 = last[1] as i32;
     r
 }
 
@@ -112,10 +104,10 @@ pub fn can_place_on_tile<U: UuCalls + ?Sized>(
     u: &mut U,
     player: u64,
     unit: u64,
-    unit_type: c_long,
-    tile: [c_long; 2],
+    unit_type: i32,
+    tile: [i32; 2],
     skip: bool,
-    ignore: c_long,
+    ignore: i32,
     flag: &mut bool,
 ) -> bool {
     let mut f = 2u8;
@@ -142,11 +134,11 @@ pub fn can_place<U: UuCalls + ?Sized>(
     u: &mut U,
     free_camera: bool,
     player: u64,
-    unit_type: c_long,
+    unit_type: i32,
     at: [f32; 3],
-    tile: [c_long; 2],
+    tile: [i32; 2],
     skip: bool,
-    ignore: c_long,
+    ignore: i32,
 ) -> bool {
     if free_camera {
         return u.editor_can_place(player, unit_type as i32, at, tile[0] as i32, tile[1] as i32);
@@ -244,7 +236,7 @@ pub unsafe fn ee_units_uu_doppler_pitch_of(unit: u64, volume: f32, cx: f32, cy: 
 /// # Safety
 /// As above.
 #[cfg(not(test))]
-pub unsafe fn ee_units_uu_find_free_farm_at(unit: u64, free_only: bool, ring: *mut c_long) -> u64 {
+pub unsafe fn ee_units_uu_find_free_farm_at(unit: u64, free_only: bool, ring: *mut i32) -> u64 {
     find_free_farm(&mut game::Game, unit, free_only, unsafe { &mut *ring })
 }
 
@@ -252,13 +244,7 @@ pub unsafe fn ee_units_uu_find_free_farm_at(unit: u64, free_only: bool, ring: *m
 /// # Safety
 /// As above.
 #[cfg(not(test))]
-pub unsafe fn ee_units_uu_footprint_distance(
-    unit: u64,
-    x: c_long,
-    y: c_long,
-    out_x: *mut c_long,
-    out_y: *mut c_long,
-) -> f32 {
+pub unsafe fn ee_units_uu_footprint_distance(unit: u64, x: i32, y: i32, out_x: *mut i32, out_y: *mut i32) -> f32 {
     footprint_distance(&mut game::Game, unit, x, y, unsafe { (&mut *out_x, &mut *out_y) })
 }
 
@@ -266,19 +252,12 @@ pub unsafe fn ee_units_uu_footprint_distance(
 /// # Safety
 /// As above.
 #[cfg(not(test))]
-pub unsafe fn ee_units_uu_next_tile(
-    x: c_long,
-    y: c_long,
-    direction: c_long,
-    distance: c_long,
-    out_x: *mut c_long,
-    out_y: *mut c_long,
-) {
+pub unsafe fn ee_units_uu_next_tile(x: i32, y: i32, direction: i32, distance: i32, out_x: *mut i32, out_y: *mut i32) {
     let mut t = [0i32; 2];
     game::Game.tile_in_direction(x as i32, y as i32, direction as i32, distance as i32, &mut t);
     unsafe {
-        *out_x = t[0] as c_long;
-        *out_y = t[1] as c_long;
+        *out_x = t[0] as i32;
+        *out_y = t[1] as i32;
     }
 }
 
@@ -288,13 +267,13 @@ pub unsafe fn ee_units_uu_next_tile(
 #[cfg(not(test))]
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn ee_units_uu_line_blocked_at(
-    x1: c_long,
-    y1: c_long,
-    x2: c_long,
-    y2: c_long,
+    x1: i32,
+    y1: i32,
+    x2: i32,
+    y2: i32,
     wall: *mut u64,
-    out_x: *mut c_long,
-    out_y: *mut c_long,
+    out_x: *mut i32,
+    out_y: *mut i32,
 ) -> bool {
     line_blocked(&mut game::Game, [x1, y1], [x2, y2], unsafe { &mut *wall }, unsafe { (&mut *out_x, &mut *out_y) })
 }
@@ -307,12 +286,12 @@ pub unsafe fn ee_units_uu_line_blocked_at(
 pub unsafe fn ee_units_uu_can_place_at(
     free_camera: bool,
     player: u64,
-    unit_type: c_long,
+    unit_type: i32,
     at: *const [f32; 3],
-    x: c_long,
-    y: c_long,
+    x: i32,
+    y: i32,
     skip_player_checks: bool,
-    ignore_owner: c_long,
+    ignore_owner: i32,
 ) -> bool {
     can_place(&mut game::Game, free_camera, player, unit_type, unsafe { *at }, [x, y], skip_player_checks, ignore_owner)
 }
@@ -398,13 +377,13 @@ mod tests {
     #[test]
     fn the_ring_and_tiles_go_through_32_bits_both_ways() {
         let mut m = Mock::default();
-        let mut ring: c_long = 3;
+        let mut ring: i32 = 3;
         assert_eq!(find_free_farm(&mut m, 5, true, &mut ring), 0x40);
         assert_eq!(ring, 4);
-        let (mut x, mut y): (c_long, c_long) = (0, 0);
+        let (mut x, mut y): (i32, i32) = (0, 0);
         assert_eq!(footprint_distance(&mut m, 5, 10, 11, (&mut x, &mut y)), 2.5);
         assert_eq!((x, y), (7, 8));
-        let (mut x, mut y): (c_long, c_long) = (20, 21);
+        let (mut x, mut y): (i32, i32) = (20, 21);
         assert_eq!(path_length(&mut m, 5, (&mut x, &mut y), 9, true), 4.0);
         assert_eq!((x, y), (21, 22));
         assert_eq!(m.log, ["farm 5 true 3", "footprint 5 [10.5, 11.5, 0.0]", "path 5 [20, 21] 9 true"]);
@@ -413,7 +392,7 @@ mod tests {
     #[test]
     fn the_line_writes_its_wall_only_when_a_tile_was_asked() {
         let mut m = Mock::default();
-        let (mut wall, mut x, mut y): (u64, c_long, c_long) = (1, 0, 0);
+        let (mut wall, mut x, mut y): (u64, i32, i32) = (1, 0, 0);
         assert!(line_blocked(&mut m, [1, 2], [3, 4], &mut wall, (&mut x, &mut y)));
         assert_eq!((wall, x, y), (1, 3, 4));
         m.written = 1;

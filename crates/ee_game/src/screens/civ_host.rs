@@ -4,8 +4,6 @@
 //! the civilization tables' queries read from `ee_sim::tech::civ` directly. `civ_whole_ffi.rs`' host calls
 //! [`op`] with the FFI shims; the tests run it on the recording fake.
 
-use core::ffi::c_ulong;
-
 use ee_sim::tech::civ;
 
 use crate::screens::civ_load::load_civilization;
@@ -147,7 +145,7 @@ pub(crate) fn op<C: Cpp + ?Sized>(
             if list == 0 {
                 return -1;
             }
-            let mut index: c_ulong = 0;
+            let mut index: u32 = 0;
             let result = c.cbh_fl_selection(list, EeScreensShimULongOut::of(&mut index));
             out.values.push(index as i64);
             result as i64
@@ -455,7 +453,7 @@ fn list_op<C: Cpp + ?Sized>(
             0
         }
         EE_SCREENS_CBW_L_CURRENT => {
-            let mut index: c_ulong = 0;
+            let mut index: u32 = 0;
             let result = c.cbl_current(p, EeScreensShimULongOut::of(&mut index));
             out.values.push(index as i64);
             result as i64

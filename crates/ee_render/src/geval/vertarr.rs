@@ -4,7 +4,7 @@
 //! Moved from ee_dx7 in R4.3 part 17, when the renderer's DX7StandardVertexArray, DX7StdColorVertexArray and
 //! DX7PolygonArray trampolines were merged into the two GE classes (ee_dx7 re-exports this module as `vertex`).
 
-use std::ffi::{c_ulong, c_void};
+use std::ffi::c_void;
 
 use crate::geval::vertarr_capture as capture;
 
@@ -371,9 +371,9 @@ pub unsafe fn ee_ge_va_vertices(a: *mut EeGeVertexArray) -> *mut c_void {
 ///
 /// # Safety
 /// `a` is live.
-pub unsafe fn ee_ge_va_type(a: *const EeGeVertexArray) -> c_ulong {
+pub unsafe fn ee_ge_va_type(a: *const EeGeVertexArray) -> u32 {
     if let Some(kind) = capture::on().then(|| capture::with_va(a as usize, |s| s.kind)).flatten() {
-        return kind as c_ulong;
+        return kind as u32;
     }
     // SAFETY: the caller's contract
     match unsafe { &*a } {
@@ -386,10 +386,10 @@ pub unsafe fn ee_ge_va_type(a: *const EeGeVertexArray) -> c_ulong {
 ///
 /// # Safety
 /// `a` is live.
-pub unsafe fn ee_ge_va_size(a: *const EeGeVertexArray, size_of: bool) -> c_ulong {
+pub unsafe fn ee_ge_va_size(a: *const EeGeVertexArray, size_of: bool) -> u32 {
     // the gate's arrays: GetSize the point floats' count, SizeOf 48 bytes each
     if let Some(n) = capture::on().then(|| capture::with_va(a as usize, |s| s.points.len())).flatten() {
-        return (if size_of { n * 48 } else { n }) as c_ulong;
+        return (if size_of { n * 48 } else { n }) as u32;
     }
     // SAFETY: the caller's contract
     let n = match unsafe { &*a } {
@@ -408,7 +408,7 @@ pub unsafe fn ee_ge_va_size(a: *const EeGeVertexArray, size_of: bool) -> c_ulong
             }
         }
     };
-    n as c_ulong
+    n as u32
 }
 
 /// `CopyFrom(b)`: as many vertices as both hold (the original cast `b` to its own class: arrays of two types
@@ -569,27 +569,27 @@ pub unsafe fn ee_ge_pa_indices(p: *mut EeGePolygonArray) -> *mut u16 {
 ///
 /// # Safety
 /// `p` is live.
-pub unsafe fn ee_ge_pa_size(p: *const EeGePolygonArray, size_of: bool) -> c_ulong {
+pub unsafe fn ee_ge_pa_size(p: *const EeGePolygonArray, size_of: bool) -> u32 {
     // the gate's arrays: GetSize the triangles, SizeOf 4 bytes an index
     if let Some(n) = capture::on().then(|| capture::with_pa(p as usize, |s| s.indices.len())).flatten() {
-        return (if size_of { n * 4 } else { n / 3 }) as c_ulong;
+        return (if size_of { n * 4 } else { n / 3 }) as u32;
     }
     // SAFETY: the caller's contract
     let p = unsafe { &(*p).0 };
-    (if size_of { p.size_of() } else { p.size() }) as c_ulong
+    (if size_of { p.size_of() } else { p.size() }) as u32
 }
 
 /// `GetVertexIndex{corner + 1}(polygon)`.
 ///
 /// # Safety
 /// `p` is live; `polygon` one of its triangles.
-pub unsafe fn ee_ge_pa_index(p: *const EeGePolygonArray, polygon: u32, corner: u32) -> c_ulong {
+pub unsafe fn ee_ge_pa_index(p: *const EeGePolygonArray, polygon: u32, corner: u32) -> u32 {
     let i = polygon as usize * 3 + corner as usize;
     if let Some(v) = capture::on().then(|| capture::with_pa(p as usize, |s| s.indices.get(i).copied())).flatten() {
-        return v.unwrap_or(0) as c_ulong;
+        return v.unwrap_or(0) as u32;
     }
     // SAFETY: the caller's contract
-    unsafe { (*p).0.vertex_index(polygon, corner) as c_ulong }
+    unsafe { (*p).0.vertex_index(polygon, corner) as u32 }
 }
 
 /// `GEPolygonArray::SetVertexIndices(polygon, first, second, third)`: the three corners in turn
@@ -597,13 +597,7 @@ pub unsafe fn ee_ge_pa_index(p: *const EeGePolygonArray, polygon: u32, corner: u
 ///
 /// # Safety
 /// As `ee_ge_pa_set_index`.
-pub unsafe fn ee_ge_pa_set_indices(
-    p: *mut EeGePolygonArray,
-    polygon: u32,
-    first: c_ulong,
-    second: c_ulong,
-    third: c_ulong,
-) {
+pub unsafe fn ee_ge_pa_set_indices(p: *mut EeGePolygonArray, polygon: u32, first: u32, second: u32, third: u32) {
     // SAFETY: the caller's contract
     unsafe {
         ee_ge_pa_set_index(p, polygon, 0, first);
@@ -616,7 +610,7 @@ pub unsafe fn ee_ge_pa_set_indices(
 ///
 /// # Safety
 /// `p` is live; `polygon` one of its triangles.
-pub unsafe fn ee_ge_pa_set_index(p: *mut EeGePolygonArray, polygon: u32, corner: u32, index: c_ulong) {
+pub unsafe fn ee_ge_pa_set_index(p: *mut EeGePolygonArray, polygon: u32, corner: u32, index: u32) {
     #[allow(clippy::unnecessary_cast)] // c_ulong is u64 on LP64
     if capture::on() {
         let i = polygon as usize * 3 + corner as usize;

@@ -7,8 +7,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::os::raw::{c_long, c_ulong};
-
 use crate::app::capture_record::Record;
 use crate::combat::decide::{can_heal, EeCombatCanHealIn};
 use crate::combat::launch::{launch, EeCombatLaunchIn, EeCombatLaunchOut, EE_COMBAT_LAUNCH_KIND_ATTACH};
@@ -92,7 +90,7 @@ pub fn ballistic_pitch<H: LfHost + ?Sized>(
             op(h, EE_UNITS_LF_SHOOTS_HIGH, unit) != 0
                 || (op(h, EE_UNITS_LF_STATS_OVER_WALLS, stats) != 0
                     && op(h, EE_UNITS_LF_FIRING_HIGH, unit) != 0
-                    && op(h, EE_UNITS_LF_ANIMATION, unit) as c_ulong == 8),
+                    && op(h, EE_UNITS_LF_ANIMATION, unit) as u32 == 8),
         ),
     };
     let out: EeCombatBallisticOut = ballistic(&i);
@@ -108,12 +106,12 @@ pub fn ballistic_pitch<H: LfHost + ?Sized>(
 /// `EECanHeal(unit, target)`: wounded enough, not an enemy, in the healer's set (looked up only for a set in the
 /// manager's range); CBCH records it.
 pub fn can_heal_target<H: LfHost + ?Sized>(h: &mut H, unit: u64, target: u64) -> bool {
-    let set = op(h, EE_UNITS_LF_WONDER_SET, unit) as c_ulong;
+    let set = op(h, EE_UNITS_LF_WONDER_SET, unit) as u32;
     let i = EeCombatCanHealIn {
         has_set: i32::from(set > 0),
         repairable: i32::from(op(h, EE_UNITS_LF_REPAIRABLE, target) != 0),
-        hit_points: op(h, EE_UNITS_LF_HIT_POINTS, target) as c_long as i32,
-        maximum: op(h, EE_UNITS_LF_MAX_HIT_POINTS, target) as c_long as i32,
+        hit_points: op(h, EE_UNITS_LF_HIT_POINTS, target) as i32 as i32,
+        maximum: op(h, EE_UNITS_LF_MAX_HIT_POINTS, target) as i32 as i32,
         threshold: opf(h, EE_UNITS_LF_HEAL_THRESHOLD, unit),
         same_unit: i32::from(target == unit),
         same_player: i32::from(op(h, EE_UNITS_LF_PLAYER, unit) == op(h, EE_UNITS_LF_PLAYER, target)),
@@ -142,14 +140,14 @@ pub fn approach_attach_point<H: LfHost + ?Sized>(h: &mut H, unit: u64) -> (bool,
     let list = h.lf(EE_UNITS_LF_TAG_LIST, model, unit, 0, 0, &mut [0.0; 4]) as u64;
     let mut i = EeCombatLaunchIn { kind: EE_COMBAT_LAUNCH_KIND_ATTACH, ..Default::default() };
     let mut chain: Vec<[f32; 16]> = Vec::new();
-    i.point_count = if list != 0 { op(h, EE_UNITS_LF_TAG_POINT_COUNT, list) as c_ulong as i32 } else { 0 };
-    i.weapon_index = op(h, EE_UNITS_LF_WEAPON_INDEX, unit) as c_ulong as i32;
+    i.point_count = if list != 0 { op(h, EE_UNITS_LF_TAG_POINT_COUNT, list) as u32 as i32 } else { 0 };
+    i.weapon_index = op(h, EE_UNITS_LF_WEAPON_INDEX, unit) as u32 as i32;
     h.lf(LOCATION, unit, 0, i.location.as_mut_ptr() as i64, 0, &mut [0.0; 4]);
     i.scale = opf(h, EE_UNITS_LF_STATS_SCALE, unit);
     if i.point_count != 0 {
         let index = op(h, EE_UNITS_LF_WEAPON_INDEX, unit);
         let point = h.lf(EE_UNITS_LF_LIST_TAG_POINT, list, 0, index, 0, &mut [0.0; 4]) as u64;
-        let frame = op(h, EE_UNITS_LF_SOUND_FRAME0, unit) as c_ulong;
+        let frame = op(h, EE_UNITS_LF_SOUND_FRAME0, unit) as u32;
         h.lf(EE_UNITS_LF_POINT_LOCAL, point, 0, frame as i64, i.point.as_mut_ptr() as i64, &mut [0.0; 4]);
         let mut link = op(h, EE_UNITS_LF_POINT_MODEL, point) as u64;
         while link != 0 {

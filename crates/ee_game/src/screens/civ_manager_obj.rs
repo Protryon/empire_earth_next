@@ -10,8 +10,6 @@
 // the forwards are the FFI module's (absent from a test binary)
 #![cfg_attr(test, allow(dead_code))]
 
-use core::ffi::{c_long, c_ulong};
-
 use ee_sim::tech::civ_apply::{CivHost, EeTechCivCall, EeTechCivReply};
 
 use crate::screens::game_cpp::{Cpp, EeScreensShimOut};
@@ -51,7 +49,7 @@ pub const EE_SCREENS_CIVM_LOAD_PREMADE: u32 = 1;
 
 /// `Load(file)`, `LoadPremadeCivilizations(file)`, `EECivPowersManager::Load(file)` -> the table's result,
 /// `kErrorFailed` (1) when the file does not read.
-pub(crate) fn load<C: Cpp + ?Sized>(c: &mut C, file: usize, which: u32) -> c_long {
+pub(crate) fn load<C: Cpp + ?Sized>(c: &mut C, file: usize, which: u32) -> i32 {
     let Some(bytes) = read_all(c, file) else { return 1 };
     // SAFETY: the bytes live for the call
     unsafe {
@@ -62,12 +60,12 @@ pub(crate) fn load<C: Cpp + ?Sized>(c: &mut C, file: usize, which: u32) -> c_lon
             }
             EE_SCREENS_CIVM_LOAD_PREMADE => ee_sim::tech::civ::ee_tech_civ_load_premade(bytes.as_ptr(), bytes.len()),
             _ => ee_sim::tech::civ::ee_tech_civ_load_powers(bytes.as_ptr(), bytes.len()),
-        }) as c_long
+        }) as i32
     }
 }
 
 /// `ApplyUpgrade(upgrade, player)`: the capture's first half, the simulation's apply over [`Host`], the second.
-pub(crate) fn apply_upgrade<C: Cpp + ?Sized>(c: &mut C, upgrade: u32, player: c_long) -> bool {
+pub(crate) fn apply_upgrade<C: Cpp + ?Sized>(c: &mut C, upgrade: u32, player: i32) -> bool {
     let commit = &mut ee_sim::app::capture::commit;
     let capture =
         crate::screens::civ_capture::apply_begin(c, upgrade, player, &crate::screens::civ_capture::MANAGER, commit);
@@ -79,7 +77,7 @@ pub(crate) fn apply_upgrade<C: Cpp + ?Sized>(c: &mut C, upgrade: u32, player: c_
 }
 
 /// `EECivPowersManager::HasPower(player, id)`: one of the player's purchased upgrades gives the power.
-pub(crate) fn has_power<C: Cpp + ?Sized>(c: &mut C, player: usize, id: c_long) -> bool {
+pub(crate) fn has_power<C: Cpp + ?Sized>(c: &mut C, player: usize, id: i32) -> bool {
     let data = c.civm_purchased_data(player) as *const u32;
     let count = c.civm_purchased_count(player);
     // SAFETY: the player's purchased upgrades, unchanged across the call
@@ -87,8 +85,8 @@ pub(crate) fn has_power<C: Cpp + ?Sized>(c: &mut C, player: usize, id: c_long) -
 }
 
 /// `SplitAttribute(upgrade)` -> (category, level index).
-pub(crate) fn split(upgrade: u32) -> (c_ulong, c_ulong) {
-    ((upgrade >> 16) as c_ulong, (upgrade & 0xffff) as c_ulong)
+pub(crate) fn split(upgrade: u32) -> (u32, u32) {
+    ((upgrade >> 16) as u32, (upgrade & 0xffff) as u32)
 }
 
 #[cfg(test)]

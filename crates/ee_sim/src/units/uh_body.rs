@@ -9,8 +9,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::os::raw::c_long;
-
 use crate::units::host::{
     EE_UNITS_LOAD_CAN_GARRISON, EE_UNITS_LOAD_MOVES, EE_UNITS_LOAD_TRANSPORT, EE_UNITS_RESEARCH_BUNDESWEHR,
     EE_UNITS_RESEARCH_EPOCH, EE_UNITS_RESEARCH_FOUND, EE_UNITS_RESEARCH_HERO, EE_UNITS_RESEARCH_MAKES_UNIT,
@@ -222,12 +220,12 @@ pub trait UhHost {
 pub struct FarmKey {
     pub built: bool,
     pub paid: bool,
-    pub tile_x: c_long,
-    pub tile_y: c_long,
+    pub tile_x: i32,
+    pub tile_y: i32,
 }
 
 /// EETileDistanceLess::DistanceSquared: the tile's squared distance from the center (the C++'s `long`s).
-pub fn distance_squared(cx: c_long, cy: c_long, k: &FarmKey) -> c_long {
+pub fn distance_squared(cx: i32, cy: i32, k: &FarmKey) -> i32 {
     let dy = cy.wrapping_sub(k.tile_y);
     let dx = cx.wrapping_sub(k.tile_x);
     dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
@@ -236,7 +234,7 @@ pub fn distance_squared(cx: c_long, cy: c_long, k: &FarmKey) -> c_long {
 /// The farms' order: built before paid-for before the rest, the nearer first in a tier (EEMBuildUnit's sort,
 /// EETileDistanceLess); `greater` the smart farmers' (EEFarmDistanceGreater): unpaid before paid-for before built, the
 /// farther first in a tier.
-pub fn farm_order(cx: c_long, cy: c_long, a: &FarmKey, b: &FarmKey, greater: bool) -> bool {
+pub fn farm_order(cx: i32, cy: i32, a: &FarmKey, b: &FarmKey, greater: bool) -> bool {
     let (da, db) = (distance_squared(cx, cy, a), distance_squared(cx, cy, b));
     let near = if greater { da > db } else { da < db };
     if a.built {
@@ -349,14 +347,14 @@ pub fn goal_patrol_add_point<H: UhHost + ?Sized>(h: &mut H, goal: u64, x: f32, y
 /// least 0). Returns (x, y, z).
 pub fn path_to_point<H: UhHost + ?Sized>(h: &mut H, first: u32, x: f32, y: f32) -> (f32, f32, f32) {
     let (mut px, mut py) = (x, y);
-    let mut tx = px as c_long;
-    let mut ty = py as c_long;
+    let mut tx = px as i32;
+    let mut ty = py as i32;
     let mut tile = q(h, EE_UNITS_UH_MAP_TILE, 0, 0, i64::from(tx), i64::from(ty)) as u64;
     if tile == 0 {
         let mut f = [tx as f32 + 0.5, ty as f32 + 0.5, 0.0, 0.0];
         tile = h.uh(EE_UNITS_UH_CLOSEST_TILE, 0, 0, i64::from(tx), i64::from(ty), &mut f) as u64;
-        tx = q(h, EE_UNITS_UH_X, 0, 0, 0, 0) as c_long;
-        ty = q(h, EE_UNITS_UH_Y, 0, 0, 0, 0) as c_long;
+        tx = q(h, EE_UNITS_UH_X, 0, 0, 0, 0) as i32;
+        ty = q(h, EE_UNITS_UH_Y, 0, 0, 0, 0) as i32;
         px = tx as f32 + 0.5;
         py = ty as f32 + 0.5;
     }
@@ -364,16 +362,16 @@ pub fn path_to_point<H: UhHost + ?Sized>(h: &mut H, first: u32, x: f32, y: f32) 
     while node != 0 {
         if q(h, EE_UNITS_UH_NODE_BLOCKS, id(first), node, 0, 0) != 0 {
             q(h, EE_UNITS_UH_NEAREST_FOOTPRINT, id(first), node, i64::from(tx), i64::from(ty));
-            tx = q(h, EE_UNITS_UH_X, 0, 0, 0, 0) as c_long;
-            ty = q(h, EE_UNITS_UH_Y, 0, 0, 0, 0) as c_long;
+            tx = q(h, EE_UNITS_UH_X, 0, 0, 0, 0) as i32;
+            ty = q(h, EE_UNITS_UH_Y, 0, 0, 0, 0) as i32;
             tile = q(h, EE_UNITS_UH_MAP_TILE, 0, 0, i64::from(tx), i64::from(ty)) as u64;
             if tile != 0 {
                 px = tx as f32 + 0.5;
                 py = ty as f32 + 0.5;
                 break;
             }
-            tx = px as c_long;
-            ty = py as c_long;
+            tx = px as i32;
+            ty = py as i32;
             tile = q(h, EE_UNITS_UH_MAP_TILE, 0, 0, i64::from(tx), i64::from(ty)) as u64;
         }
         node = qb(h, EE_UNITS_UH_NODE_NEXT, node) as u64;
@@ -435,7 +433,7 @@ pub fn sort_farms<H: UhHost + ?Sized>(h: &mut H, farms: &mut [u32], x: i64, y: i
         }
         keyed.push((unit, h.farm_key(unit)));
     }
-    let (cx, cy) = (x as c_long, y as c_long);
+    let (cx, cy) = (x as i32, y as i32);
     crate::units::msvc_sort::sort_by(&mut keyed, |a, b| farm_order(cx, cy, &a.1, &b.1, greater));
     for (farm, (unit, _)) in farms.iter_mut().zip(keyed) {
         *farm = qb(h, EE_UNITS_UH_OBJECT_ID, unit) as u32;
@@ -716,18 +714,13 @@ pub(crate) mod game {
             unsafe { crate::units::uu_ffi::ee_units_uu_farm_drop_sites(farm, sites as usize as *mut c_void) != 0 }
         }
         fn farm_key(&mut self, unit: u64) -> FarmKey {
-            use crate::units::rec;
-            use crate::world::unit_fields::bool_byte;
-            // SAFETY: a live complex unit's records
-            unsafe {
-                let (cx, rts) = (&*rec::complex(unit), &*rec::rts(unit));
-                FarmKey {
-                    built: bool_byte(&cx.mIsBuilt) != 0,
-                    paid: bool_byte(&cx.mIsPaidFor) != 0,
-                    tile_x: rts.mTileX,
-                    tile_y: rts.mTileY,
-                }
-            }
+            crate::units::rec::with_unit(unit, |u| FarmKey {
+                built: u.complex.mIsBuilt,
+                paid: u.complex.mIsPaidFor,
+                tile_x: u.rts.mTileX,
+                tile_y: u.rts.mTileY,
+            })
+            .unwrap_or_default()
         }
         fn new_load(&mut self, kind: u8, container: u64, units: &mut Vec<u64>, arg: bool) -> u64 {
             // SAFETY: live units (goal_calls.rs)

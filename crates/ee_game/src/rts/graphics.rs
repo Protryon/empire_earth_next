@@ -13,7 +13,7 @@
 //! The loop's pass is Rust but its `Sleep(1)` stays in the C++ `EEGraphics::Main`: the legacy harness's time shim
 //! caps the frame rate at that call by its return address (tools/harness/timeshim.py `RENDER_MAIN`).
 
-use core::ffi::{c_char, c_int, c_long, c_ulong, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr::{addr_of, addr_of_mut, read_volatile, write_volatile};
 
 use ee_base::shim::ShimOut;
@@ -26,10 +26,10 @@ use crate::rts::{EeCxxGeRasterizer, EeCxxGeSurface, EeCxxRtsMouse, EeCxxTsEvent,
 #[allow(non_snake_case)]
 pub struct EeRtsGraphicsFields {
     /// the rasterizer's screen
-    pub mScreen: c_ulong,
+    pub mScreen: u32,
     /// message 0x40e: the overdraw display mode
     pub mShowOverdraw: bool,
-    pub mL50: c_long,
+    pub mL50: i32,
     /// message 0x408 (clearing it redraws the UI)
     pub mB54: bool,
     /// (= true; volatile)
@@ -46,10 +46,10 @@ pub struct EeRtsGraphicsFields {
     /// RenderLobby: the lobby frame packed into the frame surface
     pub mLobbySerial: u32,
     /// RenderLobby: the back buffer's size last given to the lobby
-    pub mLobbySecondaryWidth: c_ulong,
-    pub mLobbySecondaryHeight: c_ulong,
+    pub mLobbySecondaryWidth: u32,
+    pub mLobbySecondaryHeight: u32,
     /// RenderLobby: `TMGetTime` of the last ShowScene
-    pub mLobbyShownTime: c_ulong,
+    pub mLobbyShownTime: u32,
     /// (named by the ctor's asserts)
     pub mThread: *mut EeCxxTsThread,
     pub mRasterizer: *mut EeCxxGeRasterizer,
@@ -71,13 +71,13 @@ pub struct EeRtsGraphicsFields {
     /// (EEGraphics' own, named by its ctor's assert) PostMessage50AAndWait waits on it
     pub mMessageQueueDone: *mut EeCxxTsEvent,
     /// message 0x502: FrameStarting and FrameDone lock the world by it (volatile)
-    pub mLockMode: c_long,
+    pub mLockMode: i32,
 }
 
 /// `pack_row`'s shim: the Graphics Engine's BGRX row packer (the shim's contract: `source` and `row` hold `width`
 /// pixels, as the C++ host's call had them).
 #[cfg(not(test))]
-fn pack_bgrx_row(source: *const u8, row: *mut u8, width: c_ulong, format: c_ulong) {
+fn pack_bgrx_row(source: *const u8, row: *mut u8, width: u32, format: u32) {
     // SAFETY: the shim's contract above
     unsafe { ee_render::ge::pixel::ee_ge_pack_bgrx_row(source, row, width, format) }
 }
@@ -102,9 +102,9 @@ ee_base::cpp_shims! {
     fn lobby_frame(graphics: usize) -> usize = rust::lobby_frame;
     fn lobby_frame_slot(graphics: usize) -> *mut *mut c_void = rust::lobby_frame_slot;
     fn thread_name() -> *const c_char = crate::rts::ge_direct::graphics_thread_name;
-    fn handle_message(graphics: usize, message: c_ulong, first: usize, second: usize) = rust::game_handle_message;
+    fn handle_message(graphics: usize, message: u32, first: usize, second: usize) = rust::game_handle_message;
     fn render(graphics: usize, draw_mouse: bool, show_scene: bool) = rust::render;
-    fn restore_surfaces(graphics: usize) -> c_long = rust::game_restore_surfaces;
+    fn restore_surfaces(graphics: usize) -> i32 = rust::game_restore_surfaces;
     fn frame_starting(graphics: usize) = rust::game_frame_starting;
     fn scene_starting(graphics: usize) = rust::scene_starting;
     fn render_scene(graphics: usize) = rust::render_scene;
@@ -115,7 +115,7 @@ ee_base::cpp_shims! {
     fn objects_pop(graphics: usize) = rust::objects_pop;
     fn objects_clear(graphics: usize) = rust::objects_clear;
     fn object_pass(object: usize, which: u32) = rust::object_pass;
-    fn raster_restore_all(rasterizer: usize, screen: c_ulong) -> c_long = crate::rts::ge_direct::raster_restore_all;
+    fn raster_restore_all(rasterizer: usize, screen: u32) -> i32 = crate::rts::ge_direct::raster_restore_all;
     fn sim_mode() -> bool = crate::rts::ge_direct::sim_mode;
     fn mouse_input_enter() = crate::rts::ge_direct::mouse_input_enter;
     fn mouse_input_leave() = crate::rts::ge_direct::mouse_input_leave;
@@ -126,36 +126,36 @@ ee_base::cpp_shims! {
     fn lobby_unlock() = crate::won_glue::entry::lobby_unlock;
     fn ui_current_form(manager: usize) -> usize = rust::ui_current_form;
     fn ui_redraw_all(manager: usize) = rust::ui_redraw_all;
-    fn raster_secondary(rasterizer: usize, screen: c_ulong) -> usize = crate::rts::ge_direct::raster_secondary;
-    fn raster_vsync(rasterizer: usize, on: bool, screen: c_ulong) = crate::rts::ge_direct::raster_vsync;
-    fn raster_overdraw(rasterizer: usize, on: bool, screen: c_ulong) = crate::rts::ge_direct::raster_debug_mode;
-    fn raster_no_texture(rasterizer: usize, on: bool, screen: c_ulong) = crate::rts::ge_direct::raster_debug_mode;
-    fn raster_clear_view(rasterizer: usize, screen: c_ulong) = crate::rts::ge_direct::raster_clear_view;
-    fn raster_clear_rect(rasterizer: usize, right: f32, bottom: f32, screen: c_ulong) = crate::rts::ge_direct::raster_clear_rect;
-    fn raster_begin(rasterizer: usize, surface: usize, screen: c_ulong) -> c_long = crate::rts::ge_direct::raster_begin;
-    fn raster_end(rasterizer: usize, screen: c_ulong) -> c_long = crate::rts::ge_direct::raster_end;
-    fn raster_show(rasterizer: usize, screen: c_ulong) -> c_long = crate::rts::ge_direct::raster_show;
-    fn raster_alpha_ref_zero(rasterizer: usize, screen: c_ulong) = crate::rts::ge_direct::raster_alpha_ref_zero;
-    fn raster_create_surface(rasterizer: usize, screen: c_ulong, description: *const c_void, slot: *mut *mut c_void) -> c_long = crate::rts::ge_direct::raster_create_surface;
-    fn surf_attached(surface: usize, index: c_ulong) -> usize = crate::rts::ge_direct::surf_attached;
-    fn surf_attached_count(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_attached_count;
-    fn surf_type(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_type;
+    fn raster_secondary(rasterizer: usize, screen: u32) -> usize = crate::rts::ge_direct::raster_secondary;
+    fn raster_vsync(rasterizer: usize, on: bool, screen: u32) = crate::rts::ge_direct::raster_vsync;
+    fn raster_overdraw(rasterizer: usize, on: bool, screen: u32) = crate::rts::ge_direct::raster_debug_mode;
+    fn raster_no_texture(rasterizer: usize, on: bool, screen: u32) = crate::rts::ge_direct::raster_debug_mode;
+    fn raster_clear_view(rasterizer: usize, screen: u32) = crate::rts::ge_direct::raster_clear_view;
+    fn raster_clear_rect(rasterizer: usize, right: f32, bottom: f32, screen: u32) = crate::rts::ge_direct::raster_clear_rect;
+    fn raster_begin(rasterizer: usize, surface: usize, screen: u32) -> i32 = crate::rts::ge_direct::raster_begin;
+    fn raster_end(rasterizer: usize, screen: u32) -> i32 = crate::rts::ge_direct::raster_end;
+    fn raster_show(rasterizer: usize, screen: u32) -> i32 = crate::rts::ge_direct::raster_show;
+    fn raster_alpha_ref_zero(rasterizer: usize, screen: u32) = crate::rts::ge_direct::raster_alpha_ref_zero;
+    fn raster_create_surface(rasterizer: usize, screen: u32, description: *const c_void, slot: *mut *mut c_void) -> i32 = crate::rts::ge_direct::raster_create_surface;
+    fn surf_attached(surface: usize, index: u32) -> usize = crate::rts::ge_direct::surf_attached;
+    fn surf_attached_count(surface: usize) -> u32 = crate::rts::ge_direct::surf_attached_count;
+    fn surf_type(surface: usize) -> u32 = crate::rts::ge_direct::surf_type;
     fn surf_text_unlock(surface: usize) = crate::rts::ge_direct::surf_text_unlock;
-    fn surf_width(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_width;
-    fn surf_height(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_height;
-    fn surf_pixel_width(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_pixel_width;
-    fn surf_pixel_height(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_pixel_height;
+    fn surf_width(surface: usize) -> u32 = crate::rts::ge_direct::surf_width;
+    fn surf_height(surface: usize) -> u32 = crate::rts::ge_direct::surf_height;
+    fn surf_pixel_width(surface: usize) -> u32 = crate::rts::ge_direct::surf_pixel_width;
+    fn surf_pixel_height(surface: usize) -> u32 = crate::rts::ge_direct::surf_pixel_height;
     fn surf_render_scale(surface: usize) -> f32 = crate::rts::ge_direct::surf_render_scale;
-    fn surf_pixel_format(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_pixel_format;
-    fn surf_pixel_depth(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_pixel_depth;
-    fn surf_set_logical_size(surface: usize, width: c_ulong, height: c_ulong) = crate::rts::ge_direct::surf_set_logical_size;
-    fn surf_lock(surface: usize) -> c_long = crate::rts::ge_direct::surf_lock;
+    fn surf_pixel_format(surface: usize) -> u32 = crate::rts::ge_direct::surf_pixel_format;
+    fn surf_pixel_depth(surface: usize) -> u32 = crate::rts::ge_direct::surf_pixel_depth;
+    fn surf_set_logical_size(surface: usize, width: u32, height: u32) = crate::rts::ge_direct::surf_set_logical_size;
+    fn surf_lock(surface: usize) -> i32 = crate::rts::ge_direct::surf_lock;
     fn surf_unlock(surface: usize) = crate::rts::ge_direct::surf_unlock;
     fn surf_memory(surface: usize) -> *mut u8 = crate::rts::ge_direct::surf_memory;
-    fn surf_bytes_per_row(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_bytes_per_row;
+    fn surf_bytes_per_row(surface: usize) -> u32 = crate::rts::ge_direct::surf_bytes_per_row;
     fn surf_dereference(surface: usize) = crate::screens::obj_direct::ref_release;
-    fn surf_copy(from: usize, to: usize, source: *mut f32, destination: *mut f32) -> c_long = crate::rts::ge_direct::surf_copy;
-    fn pack_row(source: *const u8, row: *mut u8, width: c_ulong, format: c_ulong) = self::pack_bgrx_row;
+    fn surf_copy(from: usize, to: usize, source: *mut f32, destination: *mut f32) -> i32 = crate::rts::ge_direct::surf_copy;
+    fn pack_row(source: *const u8, row: *mut u8, width: u32, format: u32) = self::pack_bgrx_row;
     fn mouse_begin_frame(mouse: usize) = crate::rts::ge_direct::mouse_begin_frame;
     fn mouse_save_under(mouse: usize, surface: usize) = crate::rts::ge_direct::mouse_save_under;
     fn mouse_draw(mouse: usize, surface: usize) = crate::rts::ge_direct::mouse_draw;
@@ -196,27 +196,21 @@ impl Default for EeRtsLobbyFrame {
 
 /// The Rust objects' calls (the Thread System, the time, the floating-point control), a trait for the tests.
 pub trait GraphicsPlat {
-    fn event_new(&mut self, slot: *mut *mut c_void, manual: bool) -> c_long;
+    fn event_new(&mut self, slot: *mut *mut c_void, manual: bool) -> i32;
     fn event_free(&mut self, event: *mut c_void);
     fn event_set(&mut self, event: *mut c_void);
     fn event_wait(&mut self, event: *mut c_void);
-    fn thread_new(&mut self, slot: *mut *mut c_void, parameter: usize) -> c_long;
+    fn thread_new(&mut self, slot: *mut *mut c_void, parameter: usize) -> i32;
     fn thread_free(&mut self, thread: *mut c_void);
-    fn thread_set_priority(&mut self, thread: *mut c_void, priority: i32) -> c_long;
+    fn thread_set_priority(&mut self, thread: *mut c_void, priority: i32) -> i32;
     fn thread_set_name(&mut self, thread: *mut c_void, name: *const c_char);
-    fn thread_post(&mut self, thread: *mut c_void, message: c_ulong, first: usize, second: usize) -> c_long;
-    fn thread_receive(
-        &mut self,
-        thread: *mut c_void,
-        message: &mut c_ulong,
-        first: &mut usize,
-        second: &mut usize,
-    ) -> c_long;
+    fn thread_post(&mut self, thread: *mut c_void, message: u32, first: usize, second: usize) -> i32;
+    fn thread_receive(&mut self, thread: *mut c_void, message: &mut u32, first: &mut usize, second: &mut usize) -> i32;
     fn fp_precision24(&mut self);
     fn fp_check24(&mut self);
-    fn time(&mut self) -> c_ulong;
+    fn time(&mut self) -> u32;
     fn sleep(&mut self, milliseconds: u32);
-    fn verify(&mut self, ok: bool, line: c_ulong, expression: &'static [u8]);
+    fn verify(&mut self, ok: bool, line: u32, expression: &'static [u8]);
 }
 
 /// The calls [`GraphicsCpp`] answers in Rust: the record's members (the record is the object), the game's bodies
@@ -233,7 +227,7 @@ mod rust {
     fn f(graphics: usize) -> *mut EeRtsGraphicsFields {
         fields(graphics)
     }
-    pub fn game_handle_message(graphics: usize, message: c_ulong, first: usize, second: usize) {
+    pub fn game_handle_message(graphics: usize, message: u32, first: usize, second: usize) {
         let (g, a, b) = (graphics as *mut c_void, first as *mut c_void, second as *mut c_void);
         game::ee_gamecpp_gfx_handle_message(g, message as u32, a, b)
     }
@@ -241,7 +235,7 @@ mod rust {
         // SAFETY: the live object
         unsafe { super::render(&mut Ffi, graphics, draw_mouse, show_scene) }
     }
-    pub fn game_restore_surfaces(graphics: usize) -> c_long {
+    pub fn game_restore_surfaces(graphics: usize) -> i32 {
         game::ee_gamecpp_gfx_restore_surfaces(graphics as *mut c_void)
     }
     pub fn game_frame_starting(graphics: usize) {
@@ -362,14 +356,14 @@ mod rust {
     }
 }
 
-const OK: c_long = 0;
+const OK: i32 = 0;
 /// `kErrorFailed`: the surfaces were lost.
-const FAILED: c_long = 9;
+const FAILED: i32 = 9;
 /// `kSurfaceZBuffer`.
-const SURFACE_Z_BUFFER: c_ulong = 3;
+const SURFACE_Z_BUFFER: u32 = 3;
 /// `kSurfaceSystemMemory`.
-const SURFACE_SYSTEM_MEMORY: c_ulong = 4;
-const MESSAGE_QUIT: c_ulong = 0x401;
+const SURFACE_SYSTEM_MEMORY: u32 = 4;
+const MESSAGE_QUIT: u32 = 0x401;
 
 /// The surface the mouse restores (`mU38`): the last of the chain before a z-buffer.
 fn surface_chain<C: GraphicsCpp>(c: &mut C, graphics: usize, first: usize) {
@@ -397,11 +391,11 @@ pub unsafe fn construct<C: GraphicsCpp, P: GraphicsPlat>(
     p: &mut P,
     graphics: usize,
     rasterizer: usize,
-    screen: c_ulong,
+    screen: u32,
     mouse: usize,
     ui_manager: usize,
     full_screen: bool,
-    priority: c_long,
+    priority: i32,
 ) {
     let f = c.fields(graphics);
     let r = p.event_new(c.render_now_slot(graphics), false);
@@ -487,7 +481,7 @@ pub unsafe fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, g
         unsafe { p.event_set(*c.done_slot(graphics)) };
         return false;
     }
-    let (mut message, mut first, mut second) = (0 as c_ulong, 0usize, 0usize);
+    let (mut message, mut first, mut second) = (0 as u32, 0usize, 0usize);
     let r = p.thread_receive(unsafe { *c.thread_slot(graphics) }, &mut message, &mut first, &mut second);
     p.fp_check24();
     if r == OK {
@@ -512,13 +506,7 @@ pub unsafe fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, g
 ///
 /// # Safety
 /// `graphics` is the live object.
-pub unsafe fn handle_message<C: GraphicsCpp>(
-    c: &mut C,
-    graphics: usize,
-    message: c_ulong,
-    first: usize,
-    second: usize,
-) {
+pub unsafe fn handle_message<C: GraphicsCpp>(c: &mut C, graphics: usize, message: u32, first: usize, second: usize) {
     let f = c.fields(graphics);
     let on = first != 0;
     unsafe {
@@ -541,7 +529,7 @@ pub unsafe fn handle_message<C: GraphicsCpp>(
             0x406 => c.objects_clear(graphics),
             0x407 => {
                 c.set_rasterizer(graphics, first);
-                (*f).mScreen = second as c_ulong;
+                (*f).mScreen = second as u32;
             }
             0x409 => c.set_ui_manager(graphics, first),
             0x408 => {
@@ -666,8 +654,8 @@ pub unsafe fn render_lobby<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P
         }
     }
     let scale = if c.surf_render_scale(target) > 0.0 { c.surf_render_scale(target) } else { 1.0 };
-    let target_width = c.surf_width(target) as c_long;
-    let target_height = c.surf_height(target) as c_long;
+    let target_width = c.surf_width(target) as i32;
+    let target_height = c.surf_height(target) as i32;
     let (mut lobby_width, mut lobby_height) = (0 as c_int, 0 as c_int);
     c.lobby_surface_size(ShimOut::of(&mut lobby_width), ShimOut::of(&mut lobby_height));
     let units = (target_width / 4).min(target_height / 3).max(1);
@@ -687,10 +675,10 @@ pub unsafe fn render_lobby<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P
     if c.lobby_lock_frame(&mut frame) {
         let mut lobby = c.lobby_frame(graphics);
         if lobby != 0
-            && (c.surf_pixel_width(lobby) != frame.width as c_ulong
-                || c.surf_pixel_height(lobby) != frame.height as c_ulong
-                || c.surf_width(lobby) != frame.logical_width as c_ulong
-                || c.surf_height(lobby) != frame.logical_height as c_ulong
+            && (c.surf_pixel_width(lobby) != frame.width as u32
+                || c.surf_pixel_height(lobby) != frame.height as u32
+                || c.surf_width(lobby) != frame.logical_width as u32
+                || c.surf_height(lobby) != frame.logical_height as u32
                 || c.surf_pixel_format(lobby) != c.surf_pixel_format(target))
         {
             c.surf_dereference(lobby);
@@ -702,8 +690,8 @@ pub unsafe fn render_lobby<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P
                 kind: SURFACE_SYSTEM_MEMORY,
                 pixel_format: c.surf_pixel_format(target),
                 surface_volatility: 0,
-                width: frame.width as c_ulong,
-                height: frame.height as c_ulong,
+                width: frame.width as u32,
+                height: frame.height as u32,
                 m14: 0,
                 mip_level_count: 0,
                 pixel_depth: c.surf_pixel_depth(target),
@@ -717,7 +705,7 @@ pub unsafe fn render_lobby<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P
                 unsafe { *slot = core::ptr::null_mut() };
             } else {
                 let made = c.lobby_frame(graphics);
-                c.surf_set_logical_size(made, frame.logical_width as c_ulong, frame.logical_height as c_ulong);
+                c.surf_set_logical_size(made, frame.logical_width as u32, frame.logical_height as u32);
             }
             lobby = c.lobby_frame(graphics);
             changed = true;
@@ -727,7 +715,7 @@ pub unsafe fn render_lobby<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P
             let format = c.surf_pixel_format(lobby);
             let source = frame.pixels as *const u8;
             for y in 0..frame.height {
-                c.pack_row(source.wrapping_add(y as usize * frame.pitch as usize), row, frame.width as c_ulong, format);
+                c.pack_row(source.wrapping_add(y as usize * frame.pitch as usize), row, frame.width as u32, format);
                 row = row.wrapping_add(c.surf_bytes_per_row(lobby) as usize);
             }
             c.surf_unlock(lobby);
@@ -762,7 +750,7 @@ pub unsafe fn render_lobby<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P
 ///
 /// # Safety
 /// `graphics` is the live object.
-pub unsafe fn post_pause<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, graphics: usize) -> c_long {
+pub unsafe fn post_pause<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, graphics: usize) -> i32 {
     let f = c.fields(graphics);
     unsafe {
         while read_volatile(addr_of!((*f).mIsResumePending)) {
@@ -815,7 +803,7 @@ pub struct Plat;
 
 #[cfg(not(test))]
 impl GraphicsPlat for Plat {
-    fn event_new(&mut self, slot: *mut *mut c_void, manual: bool) -> c_long {
+    fn event_new(&mut self, slot: *mut *mut c_void, manual: bool) -> i32 {
         // SAFETY: the C++ object's event slot
         unsafe { ee_base::ts::ee_ts_event_new(slot.cast(), manual) }
     }
@@ -831,7 +819,7 @@ impl GraphicsPlat for Plat {
         // SAFETY: a live event
         unsafe { ee_base::ts::ee_ts_event_wait(event.cast(), u32::MAX) };
     }
-    fn thread_new(&mut self, slot: *mut *mut c_void, parameter: usize) -> c_long {
+    fn thread_new(&mut self, slot: *mut *mut c_void, parameter: usize) -> i32 {
         // SAFETY: the C++ object's thread slot; the thread runs the C++ EEGraphics::Main (its Sleep, see above)
         unsafe { ee_base::ts::ee_ts_thread_new(slot.cast(), Some(ee_rtsgcpp_main), parameter as *mut c_void, 0, false) }
     }
@@ -839,7 +827,7 @@ impl GraphicsPlat for Plat {
         // SAFETY: the constructor's thread
         unsafe { ee_base::ts::ee_ts_thread_free(thread.cast()) };
     }
-    fn thread_set_priority(&mut self, thread: *mut c_void, priority: i32) -> c_long {
+    fn thread_set_priority(&mut self, thread: *mut c_void, priority: i32) -> i32 {
         // SAFETY: a live thread
         unsafe { ee_base::ts::ee_ts_thread_set_priority(thread.cast(), priority) }
     }
@@ -847,19 +835,13 @@ impl GraphicsPlat for Plat {
         // SAFETY: a live thread, a C string
         unsafe { ee_base::ts::ee_ts_thread_set_name(thread.cast(), name) }
     }
-    fn thread_post(&mut self, thread: *mut c_void, message: c_ulong, first: usize, second: usize) -> c_long {
+    fn thread_post(&mut self, thread: *mut c_void, message: u32, first: usize, second: usize) -> i32 {
         // SAFETY: a live thread
         unsafe {
             ee_base::ts::ee_ts_thread_post(thread.cast(), message, first as *mut c_void, second as *mut c_void, true)
         }
     }
-    fn thread_receive(
-        &mut self,
-        thread: *mut c_void,
-        message: &mut c_ulong,
-        first: &mut usize,
-        second: &mut usize,
-    ) -> c_long {
+    fn thread_receive(&mut self, thread: *mut c_void, message: &mut u32, first: &mut usize, second: &mut usize) -> i32 {
         let (mut a, mut b) = (core::ptr::null_mut::<c_void>(), core::ptr::null_mut::<c_void>());
         // SAFETY: a live thread
         let r = unsafe { ee_base::ts::ee_ts_thread_receive(thread.cast(), message, &mut a, &mut b) };
@@ -878,13 +860,13 @@ impl GraphicsPlat for Plat {
             ee_base::util::ee_util_fp_set_rounding(0);
         }
     }
-    fn time(&mut self) -> c_ulong {
-        ee_base::time::ee_time_get() as c_ulong
+    fn time(&mut self) -> u32 {
+        ee_base::time::ee_time_get() as u32
     }
     fn sleep(&mut self, milliseconds: u32) {
         ee_base::plat_core::time::PlatSleep(milliseconds);
     }
-    fn verify(&mut self, ok: bool, line: c_ulong, expression: &'static [u8]) {
+    fn verify(&mut self, ok: bool, line: u32, expression: &'static [u8]) {
         if !ok {
             let mut e = expression.to_vec();
             e.push(0);
@@ -902,7 +884,7 @@ impl GraphicsPlat for Plat {
 
 /// `kFPPrecision24`'s `_PC_24`.
 #[cfg(not(test))]
-const FP_PRECISION_24: c_ulong = 0x20000;
+const FP_PRECISION_24: u32 = 0x20000;
 
 #[cfg(all(not(test), windows))]
 #[link(name = "kernel32")]
@@ -920,7 +902,7 @@ extern "system" {
 #[cfg(not(test))]
 #[cfg_attr(all(windows, target_arch = "x86_64"), export_name = "?Main@EEGraphics@@SAKPEAX@Z")]
 #[inline(never)]
-pub unsafe extern "C" fn ee_rtsgcpp_main(graphics: *mut c_void) -> c_ulong {
+pub unsafe extern "C" fn ee_rtsgcpp_main(graphics: *mut c_void) -> u32 {
     ee_rts_graphics_start(graphics);
     while ee_rts_graphics_pass(graphics) {
         #[cfg(windows)]
@@ -942,11 +924,11 @@ use ee_base::shim::ShimFfi as Ffi;
 pub unsafe fn ee_rts_graphics_construct(
     graphics: *mut c_void,
     rasterizer: *mut c_void,
-    screen: c_ulong,
+    screen: u32,
     mouse: *mut c_void,
     ui_manager: *mut c_void,
     full_screen: bool,
-    priority: c_long,
+    priority: i32,
 ) {
     unsafe {
         construct(
@@ -980,7 +962,7 @@ pub unsafe fn ee_rts_graphics_destruct(graphics: *mut c_void) {
 /// # Safety
 /// `graphics` is the live object.
 #[cfg(not(test))]
-pub unsafe fn engine_restore_surfaces(graphics: *mut c_void) -> c_long {
+pub unsafe fn engine_restore_surfaces(graphics: *mut c_void) -> i32 {
     let f = graphics as *mut EeRtsGraphicsFields;
     // SAFETY: the live object's record
     let (r, screen) = unsafe { ((*f).mRasterizer as usize, (*f).mScreen) };
@@ -992,7 +974,7 @@ pub unsafe fn engine_restore_surfaces(graphics: *mut c_void) -> c_long {
 /// # Safety
 /// `graphics` is the live object.
 #[cfg(not(test))]
-pub unsafe fn post(graphics: *mut c_void, message: c_ulong, first: usize, second: usize) -> c_long {
+pub unsafe fn post(graphics: *mut c_void, message: u32, first: usize, second: usize) -> i32 {
     let f = graphics as *mut EeRtsGraphicsFields;
     // SAFETY: the live object's thread
     Plat.thread_post(unsafe { (*f).mThread.cast() }, message, first, second)
@@ -1023,7 +1005,7 @@ pub unsafe fn ee_rts_graphics_pass(graphics: *mut c_void) -> bool {
 #[cfg(not(test))]
 pub unsafe fn ee_rts_graphics_handle_message(
     graphics: *mut c_void,
-    message: c_ulong,
+    message: u32,
     first: *mut c_void,
     second: *mut c_void,
 ) {
@@ -1053,7 +1035,7 @@ pub unsafe fn ee_rts_graphics_objects_pass(graphics: *mut c_void, which: u32) {
 /// # Safety
 /// `graphics` is the live object.
 #[cfg(not(test))]
-pub unsafe fn ee_rts_graphics_post_pause(graphics: *mut c_void) -> c_long {
+pub unsafe fn ee_rts_graphics_post_pause(graphics: *mut c_void) -> i32 {
     unsafe { post_pause(&mut Ffi, &mut Plat, graphics as usize) }
 }
 

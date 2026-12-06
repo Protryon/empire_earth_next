@@ -44,7 +44,6 @@ pub mod formobj;
 pub mod graph;
 pub mod graphobj;
 pub mod groupobj;
-pub(crate) mod handles;
 pub mod hotkey;
 pub mod hotkeyobj;
 pub mod ids;
@@ -64,7 +63,7 @@ pub mod lle_make;
 #[cfg(test)]
 #[allow(clippy::missing_safety_doc)]
 pub mod lle_make {
-    use core::ffi::{c_ulong, c_void};
+    use core::ffi::c_void;
     use ee_render::ge::cppobj::CppUWideString;
 
     use crate::graphobj::{EeUiGraphFormatFn, EeUiGraphKind};
@@ -109,12 +108,12 @@ pub mod lle_make {
         _: *mut c_void,
         _: *mut RustControlHead,
         _: UIControlType,
-        _: c_ulong,
+        _: u32,
         _: UiRect,
         _: *mut c_void,
-        _: c_ulong,
-        _: c_ulong,
-        _: c_ulong,
+        _: u32,
+        _: u32,
+        _: u32,
     ) {
         unreachable!()
     }
@@ -124,42 +123,42 @@ pub mod lle_make {
     #[allow(clippy::too_many_arguments)]
     pub unsafe fn init_lbstring_in_place<T>(
         _: *mut RustLBString,
-        _: c_ulong,
+        _: u32,
         _: *const c_void,
         _: *mut c_void,
         _: bool,
         _: UiRect,
         _: *mut c_void,
-        _: c_ulong,
-        _: c_ulong,
+        _: u32,
+        _: u32,
         _: EeUiListKind,
     ) {
         unreachable!()
     }
     #[allow(clippy::too_many_arguments)]
-    pub unsafe extern "C" fn ee_ui_make_list_box_raw(
-        _: c_ulong,
+    pub unsafe fn ee_ui_make_list_box_raw(
+        _: u32,
         _: *const EeUiLineOps,
         _: *const c_void,
         _: usize,
         _: usize,
-        _: c_ulong,
+        _: u32,
         _: bool,
         _: UiRect,
         _: *mut c_void,
-        _: c_ulong,
-        _: c_ulong,
+        _: u32,
+        _: u32,
         _: EeUiListKind,
     ) -> *mut c_void {
         unreachable!()
     }
     #[allow(clippy::too_many_arguments)]
     pub unsafe fn make_graph(
-        _: c_ulong,
+        _: u32,
         _: UiRect,
         _: *mut c_void,
-        _: c_ulong,
-        _: c_ulong,
+        _: u32,
+        _: u32,
         _: EeUiGraphKind,
         _: EeUiGraphFormatFn,
     ) -> *mut c_void {
@@ -167,20 +166,20 @@ pub mod lle_make {
     }
     #[allow(clippy::too_many_arguments)]
     pub unsafe fn make_tristate(
-        _: c_ulong,
+        _: u32,
         _: *const c_void,
         _: *mut c_void,
         _: UiRect,
         _: *mut c_void,
-        _: c_ulong,
-        _: c_ulong,
+        _: u32,
+        _: u32,
     ) -> *mut c_void {
         unreachable!()
     }
     pub unsafe fn make_control(_: &EeUiTableMake) -> *mut c_void {
         unreachable!()
     }
-    pub unsafe fn hot_key_copy(_: *mut c_void, _: *const c_void) -> *mut c_void {
+    pub fn hot_key_copy(_: *mut c_void, _: *const c_void) -> *mut c_void {
         unreachable!()
     }
     pub fn strings_new() -> usize {

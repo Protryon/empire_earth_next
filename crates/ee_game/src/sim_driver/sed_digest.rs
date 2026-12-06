@@ -6,7 +6,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::gamecpp as gc;
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::c_void;
 
 use ee_sim::scenario::lists::{
     EE_SCENARIO_LIST_AREAS as L_AREAS, EE_SCENARIO_LIST_CONDITIONS as L_CONDITIONS,
@@ -31,14 +31,14 @@ use super::sed_host::{self as x, h, ht, num, sel, EeSimDriverSed as O};
 
 /// `EESMTrigger::SetCondition(index, not, condition)` (list 0) / `SetEffect(index, delay, effect)` (list 1).
 fn trigger_set(trigger: usize, list: i64, a: [i64; 3]) {
-    let second = if list == 0 { (a[1] != 0) as i64 } else { a[1] as c_long as c_ulong as i64 };
+    let second = if list == 0 { (a[1] != 0) as i64 } else { a[1] as i32 as u32 as i64 };
     ee_scenario_trigger_member(
         trigger as *mut _,
         EE_SCENARIO_TRM_SET,
         list,
-        a[0] as c_ulong as i64,
+        a[0] as u32 as i64,
         second,
-        a[2] as c_ulong as i64,
+        a[2] as u32 as i64,
     );
 }
 
@@ -48,8 +48,8 @@ fn trigger_set_operator(trigger: usize, list: i64, a: [i64; 2]) {
         trigger as *mut _,
         EE_SCENARIO_TRM_SET_OPERATOR,
         list,
-        a[0] as c_ulong as i64,
-        a[1] as c_long as i64,
+        a[0] as u32 as i64,
+        a[1] as i32 as i64,
         0,
     );
 }
@@ -92,7 +92,7 @@ pub fn colour(c: [f32; 3]) -> String {
 }
 
 /// A line count's selection: the index, or "none".
-fn selection_text(s: Option<c_ulong>) -> String {
+fn selection_text(s: Option<u32>) -> String {
     s.map_or_else(|| "none".to_string(), |v| v.to_string())
 }
 
@@ -151,16 +151,16 @@ pub fn file_digest(name: &str, out: &mut Vec<String>) {
     for persistent in chunk_list() {
         let start = x::mem_position(memory);
         let chunk = h(O::ChunkNew, 0, &[]) as usize;
-        let read = if (start as c_ulong) < length { h(O::ChunkLoadFromFile, chunk, &[memory as i64]) } else { 9 };
+        let read = if (start as u32) < length { h(O::ChunkLoadFromFile, chunk, &[memory as i64]) } else { 9 };
         let end = x::mem_position(memory);
-        let data = x::mem_bytes(memory, start as usize, end.wrapping_sub(start) as c_ulong);
+        let data = x::mem_bytes(memory, start as usize, end.wrapping_sub(start) as u32);
         out.push(format!("  chunk {}", chunk_text(gc::persistent::tag_of(persistent) as i64, read, &data)));
         // SAFETY: the chunk list's own persistent, deleted once
         unsafe { gc::persistent::ee_gamecpp_persistent_delete(persistent as *mut c_void) };
         h(O::ChunkFree, chunk, &[]);
     }
     let end = x::mem_position(memory);
-    done(out, &format!("  rest {}", length.wrapping_sub(end as c_ulong)));
+    done(out, &format!("  rest {}", length.wrapping_sub(end as u32)));
 }
 
 /// The world as the editor left it: the map's tiles and mesh, every player's units, the editor's selection and paint
@@ -171,8 +171,7 @@ pub fn digest(label: &str, out: &mut Vec<String>) {
         return;
     }
     let e = x::editor();
-    let ids: String =
-        (0..x::selected_count(e)).map(|i| format!(" {}", h(O::SelectedUnitId, e, &[i]) as c_ulong)).collect();
+    let ids: String = (0..x::selected_count(e)).map(|i| format!(" {}", h(O::SelectedUnitId, e, &[i]) as u32)).collect();
     out.push(format!("  selection{ids}"));
     out.push(format!("  paint area {}", rect_text(x::rect(h(O::BrushRect, x::brush_group(), &[]) as usize))));
     save_digest(out);
@@ -230,8 +229,8 @@ pub fn world_options() -> &'static mut crate::app::game_options::EeAppOptionsFie
     unsafe { &mut *gc::records::world_options() }
 }
 
-fn effect_objects(e: usize) -> Vec<c_ulong> {
-    (0..h(O::EffectObjectCount, e, &[])).map(|k| h(O::EffectObjectAt, e, &[k]) as c_ulong).collect()
+fn effect_objects(e: usize) -> Vec<u32> {
+    (0..h(O::EffectObjectCount, e, &[])).map(|k| h(O::EffectObjectAt, e, &[k]) as u32).collect()
 }
 
 /// The trigger tab's lists, every element's name, id and index references, the trigger entries, the timed effects
@@ -303,11 +302,7 @@ pub fn scenario_list_state(out: &mut Vec<String>) {
     }
     let mut s = "  timed".to_string();
     for i in 0..h(O::SmTimedCount, m, &[]) {
-        s += &format!(
-            " {}@{}",
-            num(h(O::SmTimedEffect, m, &[i]) as c_ulong),
-            num(h(O::SmTimedTime, m, &[i]) as c_ulong)
-        );
+        s += &format!(" {}@{}", num(h(O::SmTimedEffect, m, &[i]) as u32), num(h(O::SmTimedTime, m, &[i]) as u32));
     }
     out.push(s);
     let mf = manager_fields(m);
@@ -355,7 +350,7 @@ pub fn scenario_list_state(out: &mut Vec<String>) {
             name(c, O::ConditionName),
             name(e, O::EffectName),
             name(o, O::ObjectName),
-            if o != 0 { h(O::SmObjectIndex, m, &[o as i64]) as c_long } else { -2 }
+            if o != 0 { h(O::SmObjectIndex, m, &[o as i64]) as i32 } else { -2 }
         );
     }
     out.push(s);
@@ -423,10 +418,10 @@ pub fn scenario_text_step(w: &[String], out: &mut Vec<String>) {
     let op = w[1].as_str();
     if op == "text" {
         // sm text: types and texts on the effects and conditions the script left
-        const MEDIA: c_ulong = 4; // kSMEffectMedia
-        const OBJECT: c_ulong = 1; // kSMEffectObject
-        const CHANGE_TEXT: c_ulong = 1; // kSMMediaActionChangeText
-        let effects: [(c_ulong, c_ulong, &str); 4] = [
+        const MEDIA: u32 = 4; // kSMEffectMedia
+        const OBJECT: u32 = 1; // kSMEffectObject
+        const CHANGE_TEXT: u32 = 1; // kSMMediaActionChangeText
+        let effects: [(u32, u32, &str); 4] = [
             (MEDIA, CHANGE_TEXT, "Briefing \u{fc}\nsecond line"),
             (MEDIA, 2, "Hello \u{65e5}\u{672c}"), // kSMMediaActionSendDialogue
             (OBJECT, 10, "Class X"),              // kSMObjectActionClassName
@@ -483,7 +478,7 @@ pub fn scenario_text_step(w: &[String], out: &mut Vec<String>) {
         return;
     }
     // sm import FILE KIND VALIDATE: ImportTriggerText over file FILE; its result, the errors, the texts
-    let index = super::options::c_atol(&w[2]) as c_ulong;
+    let index = super::options::c_atol(&w[2]) as u32;
     let spec = x::text_spec(index as i64);
     if x::hs(O::SpecFOpen, spec, "w") == 0 {
         x::spec_puts(spec, &text_file_content(index as u64));
@@ -492,7 +487,7 @@ pub fn scenario_text_step(w: &[String], out: &mut Vec<String>) {
     h(O::SmClearImportErrors, m, &[]);
     let mut result = -1;
     if x::hs(O::SpecFOpen, spec, "r") == 0 {
-        let kind = super::options::c_atol(&w[3]) as c_ulong;
+        let kind = super::options::c_atol(&w[3]) as u32;
         let validate = super::options::c_atol(&w[4]) != 0;
         result = h(O::SmImportText, m, &[spec as i64, kind as i64, validate as i64]);
     }
@@ -512,7 +507,7 @@ pub fn scenario_list_step(w: &[String], out: &mut Vec<String>) {
     let m = x::sm();
     let op = w.get(1).map_or("", |s| s.as_str());
     let k = if w.len() > 2 { super::options::c_atol(&w[2]) } else { 0 };
-    let i = if w.len() > 3 { super::options::c_atol(&w[3]) as c_ulong } else { 0 };
+    let i = if w.len() > 3 { super::options::c_atol(&w[3]) as u32 } else { 0 };
     if op == "state" {
         scenario_list_state(out);
         return;
@@ -526,10 +521,10 @@ pub fn scenario_list_step(w: &[String], out: &mut Vec<String>) {
         let conditions = sm_list(L_CONDITIONS);
         let effects = sm_list(L_EFFECTS);
         let objects = sm_list(L_OBJECTS);
-        let (nt, nc, ne) = (triggers.len() as c_ulong, conditions.len() as c_ulong, effects.len() as c_ulong);
-        let (no, na) = (objects.len() as c_ulong, sm_list(L_AREAS).len() as c_ulong);
+        let (nt, nc, ne) = (triggers.len() as u32, conditions.len() as u32, effects.len() as u32);
+        let (no, na) = (objects.len() as u32, sm_list(L_AREAS).len() as u32);
         for (j, &t) in triggers.iter().enumerate() {
-            let j = j as c_ulong;
+            let j = j as u32;
             trigger_set(t, 0, [0, 0, ((j + 1) % nc) as i64]);
             trigger_set_operator(t, 0, [0, 1]);
             trigger_set(t, 0, [1, 1, ((j + 2) % nc) as i64]);
@@ -538,7 +533,7 @@ pub fn scenario_list_step(w: &[String], out: &mut Vec<String>) {
             trigger_set(t, 1, [1, 5, ((j + 2) % ne) as i64]);
         }
         for (j, &c) in conditions.iter().enumerate() {
-            let j = j as c_ulong;
+            let j = j as u32;
             let f = condition_fields(c);
             if f.mType != 1 {
                 // kSMConditionObject
@@ -547,7 +542,7 @@ pub fn scenario_list_step(w: &[String], out: &mut Vec<String>) {
             f.mTrigger = if nt != 0 { (j + 1) % nt } else { 0 };
         }
         for (j, &e) in effects.iter().enumerate() {
-            let j = j as c_ulong;
+            let j = j as u32;
             let f = effect_fields(e);
             f.mTaskArea = j % na;
             f.mTargetArea = (j + 1) % na;
@@ -568,7 +563,7 @@ pub fn scenario_list_step(w: &[String], out: &mut Vec<String>) {
             h(O::SmAddTimedEffect, m, &[j as i64, (1000 * (ne - j)) as i64]);
         }
         for (j, &o) in objects.iter().enumerate() {
-            let j = j as c_ulong;
+            let j = j as u32;
             let f = object_fields(o);
             f.mArea = (j + 2) % na;
             f.mParent = (j + 1) % no;
@@ -624,12 +619,12 @@ pub fn area_digest(out: &mut Vec<String>) {
     for (i, &a) in sm_list(L_AREAS).iter().enumerate() {
         out.push(format!(
             "  area {i} mode={} rect={} {} anchor={} {},{} '{}' '{}'",
-            h(O::AreaSelectMode, a, &[]) as c_ulong,
+            h(O::AreaSelectMode, a, &[]) as u32,
             h(O::AreaHasRectangle, a, &[]),
             rect_text(x::rect(h(O::AreaRect, a, &[]) as usize)),
             h(O::AreaHasAnchor, a, &[]),
-            h(O::AreaAnchorX, a, &[]) as c_long,
-            h(O::AreaAnchorY, a, &[]) as c_long,
+            h(O::AreaAnchorX, a, &[]) as i32,
+            h(O::AreaAnchorY, a, &[]) as i32,
             ht(O::AreaName, a, 0),
             ht(O::AreaText, a, 0)
         ));
@@ -672,7 +667,7 @@ pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
         out.push(format!("{} '{first}'", control_text("label", i, l)));
     }
     for (i, &s) in sliders.iter().enumerate() {
-        out.push(format!("{} value={}", control_text("slider", i, s), h(O::SliderValue, s, &[]) as c_long));
+        out.push(format!("{} value={}", control_text("slider", i, s), h(O::SliderValue, s, &[]) as i32));
     }
     for (i, &c) in checks.iter().enumerate() {
         out.push(format!("{} checked={}", control_text("check", i, c), h(O::CheckIsChecked, c, &[])));
@@ -741,7 +736,7 @@ fn ge_text_text(text: usize) -> String {
         " fg={} tr={} fh={} '{}'",
         colour(x::color(h(O::TextFgColor, text, &[]) as usize)),
         h(O::TextIsTransparent, text, &[]),
-        if font != 0 { h(O::FontHeight, font, &[]) as c_ulong } else { 0 },
+        if font != 0 { h(O::FontHeight, font, &[]) as u32 } else { 0 },
         ht(O::TextText, text, 0)
     )
 }
@@ -750,7 +745,7 @@ fn label_text(label: usize) -> String {
     if label == 0 {
         return " label=none".into();
     }
-    let n = h(O::LabelLineCount, label, &[]) as c_ulong;
+    let n = h(O::LabelLineCount, label, &[]) as u32;
     let mut s = format!("{} lines={n}", ge_text_text(h(O::LabelGeText, label, &[]) as usize));
     for k in 0..n.min(4) {
         s += &format!("{}'{}'", if k == 0 { " " } else { "|" }, ht(O::LabelText, label, k as i64));
@@ -773,7 +768,7 @@ fn list_text(list: usize) -> String {
 /// The form's controls: every control with an index in [first, last] or in the entity group `group` (-1: any): its
 /// class, id, groups, rectangle, display mode, background, border, help string, text colour and font height, texts,
 /// check state, selection and lines, slider value and range, and the trigger events by id.
-pub fn form_digest(first: c_ulong, last: c_ulong, group: c_long, out: &mut Vec<String>) {
+pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
     let form = x::editor();
     let mut groups: Vec<(usize, String)> = Vec::new();
     for gi in 0..h(O::FormGroupCount, form, &[]) {
@@ -794,7 +789,7 @@ pub fn form_digest(first: c_ulong, last: c_ulong, group: c_long, out: &mut Vec<S
             *list += &format!("{}{gi}{}", if list.is_empty() { "" } else { "," }, if enabled { "" } else { "d" });
         }
     }
-    let count = h(O::FormControlCount, form, &[]) as c_ulong;
+    let count = h(O::FormControlCount, form, &[]) as u32;
     let mut i = first;
     while i <= last && i < count {
         let c = h(O::FormControl, form, &[i as i64]) as usize;
@@ -820,14 +815,14 @@ pub fn form_digest(first: c_ulong, last: c_ulong, group: c_long, out: &mut Vec<S
         let mut line = format!(
             "  c{i} {} id=0x{:x} ix={} g={group_list} r={} m={} bg={},{} b={} h={}",
             type_name(c),
-            h(O::ControlId, c, &[]) as c_ulong,
-            h(O::ControlIndex, c, &[]) as c_ulong,
+            h(O::ControlId, c, &[]) as u32,
+            h(O::ControlIndex, c, &[]) as u32,
             rect_text(x::rect(h(O::ControlRect, c, &[]) as usize)),
             x::display_mode(c),
             format_g(x::hd(O::ControlBgOpacity, c, 0)),
             colour(bg),
-            h(O::ControlBorder, c, &[]) as c_ulong,
-            h(O::ControlStringTableId, c, &[]) as c_ulong
+            h(O::ControlBorder, c, &[]) as u32,
+            h(O::ControlStringTableId, c, &[]) as u32
         );
         let checked = |op: O| if h(op, c, &[]) != 0 { "1" } else { "0" };
         if h(O::IsRadio, c, &[]) != 0 {
@@ -844,21 +839,21 @@ pub fn form_digest(first: c_ulong, last: c_ulong, group: c_long, out: &mut Vec<S
         } else if h(O::IsCombo, c, &[]) != 0 {
             line += &format!(
                 " tb={}{}{}",
-                h(O::ComboTextBoxType, c, &[]) as c_long,
+                h(O::ComboTextBoxType, c, &[]) as i32,
                 label_text(h(O::ComboTextLabel, c, &[]) as usize),
                 list_text(h(O::ComboList, c, &[]) as usize)
             );
         } else if h(O::IsList, c, &[]) != 0 {
             line += &format!("{}{}", ge_text_text(h(O::ListGeText, c, &[]) as usize), list_text(c));
         } else if h(O::IsEdit, c, &[]) != 0 {
-            let n = h(O::EditLineCount, c, &[]) as c_ulong;
+            let n = h(O::EditLineCount, c, &[]) as u32;
             line += &format!(
                 "{} lines={n} '{}'",
                 ge_text_text(h(O::EditGeText, c, &[]) as usize),
                 if n > 0 { ht(O::EditText, c, 0) } else { String::new() }
             );
         } else if h(O::IsSlider, c, &[]) != 0 {
-            line += &format!(" v={} max={}", h(O::SliderValue, c, &[]) as c_long, h(O::SliderMax, c, &[]) as c_long);
+            line += &format!(" v={} max={}", h(O::SliderValue, c, &[]) as i32, h(O::SliderMax, c, &[]) as i32);
         } else if i > 0 && {
             let before = h(O::FormControl, form, &[i as i64 - 1]) as usize;
             before != 0 && type_name(before) == "EEUIFMGAttribute"
@@ -883,7 +878,7 @@ pub fn form_digest(first: c_ulong, last: c_ulong, group: c_long, out: &mut Vec<S
 /// The players as the player tab writes them: names, colours, civilizations, epochs, resource caps, shared line of
 /// sight, game options, the computer players' settings, stances; the world's game options.
 pub fn players_digest(out: &mut Vec<String>) {
-    let n = super::sim_ops::h(super::sim_ops::EeSimDriverSim::NumPlayers, 0, &[]) as c_ulong;
+    let n = super::sim_ops::h(super::sim_ops::EeSimDriverSim::NumPlayers, 0, &[]) as u32;
     for p in 0..n {
         let q = crate::tech_tree::objects::world_player(p as i64);
         if q == 0 {
@@ -892,8 +887,8 @@ pub fn players_digest(out: &mut Vec<String>) {
         }
         // SAFETY: the player's tree's record
         let t = unsafe { &*crate::tech_tree::objects::tree_fields(crate::tech_tree::objects::player_tree(q)) };
-        let caps: Vec<String> = (2..7).map(|i| (h(O::PlayerResourceCap, q, &[i]) as c_long).to_string()).collect();
-        let enemies: String = (0..n).map(|j| (h(O::PlayerEnemy, q, &[j as i64]) as c_long).to_string()).collect();
+        let caps: Vec<String> = (2..7).map(|i| (h(O::PlayerResourceCap, q, &[i]) as i32).to_string()).collect();
+        let enemies: String = (0..n).map(|j| (h(O::PlayerEnemy, q, &[j as i64]) as i32).to_string()).collect();
         let mut line = format!(
             "  player {p} '{}' colour={} civ='{}' epochs={},{},{} caps={} los={} upgrades={} points={} enemies={enemies}",
             ht(O::PlayerName, q, 0),
@@ -910,7 +905,7 @@ pub fn players_digest(out: &mut Vec<String>) {
         if p > 0 {
             line += &format!(
                 " options={},{}",
-                h(O::OptionsPlayerColor, 0, &[p as i64 - 1]) as c_ulong,
+                h(O::OptionsPlayerColor, 0, &[p as i64 - 1]) as u32,
                 h(O::OptionsPlayerB36, 0, &[p as i64 - 1])
             );
         }
@@ -942,14 +937,14 @@ pub fn players_digest(out: &mut Vec<String>) {
          options={},{},{},{},{}",
         w.mMaxPlayers,
         rts.mPopulationLimit,
-        w.mNumberOfWondersToWin as c_long,
+        w.mNumberOfWondersToWin as i32,
         w.mVictoryEnabled as i64,
         w.mTeamsLocked as i64,
         w.mCheatsEnabled as i64,
         w.mUnitImprovementsAllowed as i64,
         w.mUsingCarbon as i64,
-        o.mUnitLimit as c_long,
-        o.mWondersForVictory as c_long,
+        o.mUnitLimit as i32,
+        o.mWondersForVictory as i32,
         o.mVictory as i64,
         o.mLockTeams as i64,
         o.mCheatCodes as i64
@@ -975,9 +970,8 @@ pub fn terrain_digest(out: &mut Vec<String>) {
     use crate::screens::editor_terrain::*;
     let t = x::tab(2); // kEditorTabTerrain
                        // SAFETY: the terrain tab's Rust object
-    let get = |what: u32, k: u32| x::ee_screens_setn_get(t, what, k) as c_long;
-    let mut s =
-        format!("  terrain selected={} terrains", get(EE_SCREENS_SETN_GET_SELECTED, 0) as u32 as c_ulong as c_long);
+    let get = |what: u32, k: u32| x::ee_screens_setn_get(t, what, k) as i32;
+    let mut s = format!("  terrain selected={} terrains", get(EE_SCREENS_SETN_GET_SELECTED, 0) as u32 as u32 as i32);
     for k in 0..get(EE_SCREENS_SETN_GET_TERRAIN_COUNT, 0) as u32 {
         s += &format!(" {}", get(EE_SCREENS_SETN_GET_TERRAIN_ID, k));
     }
@@ -987,19 +981,19 @@ pub fn terrain_digest(out: &mut Vec<String>) {
     }
     out.push(s);
     let types = x::control_by_id(0xcc); // kSETerrainTerrainType
-    let n = h(O::TerrainTypeCount, types, &[]) as c_ulong;
+    let n = h(O::TerrainTypeCount, types, &[]) as u32;
     let mut s = format!("  types n={n} sel={}:", selection_text(sel(O::TerrainTypeSelection, types)));
     for k in 0..n {
         s += &format!(
             " '{}'{}{}",
             ht(O::TerrainTypeName, types, k as i64),
             if h(O::TerrainTypeTexture, types, &[k as i64]) != 0 { "t" } else { "-" },
-            h(O::TerrainTypeColorSet, types, &[k as i64]) as c_long
+            h(O::TerrainTypeColorSet, types, &[k as i64]) as i32
         );
     }
     out.push(s);
     let colors = x::control_by_id(0xcf); // kSETerrainTerrainColorType
-    let n = h(O::TerrainColorCount, colors, &[]) as c_ulong;
+    let n = h(O::TerrainColorCount, colors, &[]) as u32;
     let mut s = format!("  colorsets n={n} sel={}:", selection_text(sel(O::TerrainColorSelection, colors)));
     for k in 0..n {
         let size = h(O::TerrainColorSetSize, colors, &[k as i64]) as u64;
@@ -1034,7 +1028,7 @@ pub fn terrain_digest(out: &mut Vec<String>) {
     let b = x::brush_group();
     out.push(format!(
         "{s} brush size={} shown={} centered={} rect={}",
-        h(O::BrushSize, b, &[]) as c_ulong,
+        h(O::BrushSize, b, &[]) as u32,
         h(O::BrushHighlight, b, &[]),
         h(O::BrushCentered, b, &[]),
         rect_text(x::rect(h(O::BrushRect, b, &[]) as usize))
@@ -1048,13 +1042,13 @@ pub fn tech_digest(out: &mut Vec<String>) {
         // kSERBUnitTypesTechList, kSERBUnitTypesOtherTechList
         let l = x::control_by_id(id);
         h(O::ListCopyData, l, &[]);
-        let count = x::shell_op(l, EE_SCREENS_SKOP_TECH_COUNT, 0, 0) as c_long;
+        let count = x::shell_op(l, EE_SCREENS_SKOP_TECH_COUNT, 0, 0) as i32;
         let mut s = format!(
             "  techs {id} n={count} lines={} sel={} marked",
             x::line_count(l),
             selection_text(sel(O::ListSelection, l))
         );
-        for d in 0..x::shell_op(l, EE_SCREENS_SKOP_TECH_MARKED_COUNT, 0, 0) as c_long {
+        for d in 0..x::shell_op(l, EE_SCREENS_SKOP_TECH_MARKED_COUNT, 0, 0) as i32 {
             s += &format!(" {}", x::shell_op(l, EE_SCREENS_SKOP_TECH_MARKED_AT, d as i64, 0));
         }
         s += " ids";
@@ -1084,7 +1078,7 @@ pub fn form_state(out: &mut Vec<String>) {
         if u == 0 {
             units += "null";
         } else {
-            units += &(gc::h(gc::O::RoUnitId, u, &[]) as c_ulong).to_string();
+            units += &(gc::h(gc::O::RoUnitId, u, &[]) as u32).to_string();
             // SAFETY: the editor's selected unit's record
             units += if unsafe { (*gc::records::un_rts(u)).mIsEditorSelected } { "" } else { "!" };
         }
@@ -1096,10 +1090,10 @@ pub fn form_state(out: &mut Vec<String>) {
     let mut line = format!(
         "  form tab={} eg={} on={} cargo={} sel=[{units}] b={}{} sw={} sus={} hid={} exit={} mini={} help={} load={} \
          hl={} view={} panel={} edges={}",
-        s(EE_SCREENS_SEFM_CURRENT_TAB) as c_long,
-        s(EE_SCREENS_SEFM_ENTITY_GROUP) as c_long,
+        s(EE_SCREENS_SEFM_CURRENT_TAB) as i32,
+        s(EE_SCREENS_SEFM_ENTITY_GROUP) as i32,
         b01(s(EE_SCREENS_SEFM_ENTITY_GROUP_ENABLED)),
-        s(EE_SCREENS_SEFM_NUM_CARGO_UNITS) as c_long,
+        s(EE_SCREENS_SEFM_NUM_CARGO_UNITS) as i32,
         b01(s(EE_SCREENS_SEFM_B2B1)),
         b01(s(EE_SCREENS_SEFM_B2B2)),
         b01(s(EE_SCREENS_SEFM_SWITCHING)),
@@ -1244,7 +1238,7 @@ pub fn object_digest(out: &mut Vec<String>) {
         return;
     }
     let units: Vec<String> =
-        (0..h(O::ObjectUnitCount, o, &[])).map(|i| (h(O::ObjectUnitAt, o, &[i]) as c_ulong).to_string()).collect();
+        (0..h(O::ObjectUnitCount, o, &[])).map(|i| (h(O::ObjectUnitAt, o, &[i]) as u32).to_string()).collect();
     let f = object_fields(o);
     out.push(format!(
         "  object '{}' map={} units={} count={},{} dynamic={} owner={} family={} class={} parent={} \
@@ -1287,7 +1281,7 @@ pub fn condition_state(out: &mut Vec<String>) {
         let bytes = unsafe {
             std::slice::from_raw_parts(&f as *const _ as *const u8, std::mem::size_of::<EeScenarioConditionFields>())
         };
-        let mut s = format!("  condition {} '{}' n", num(i as c_ulong), ht(O::ConditionName, c, 0));
+        let mut s = format!("  condition {} '{}' n", num(i as u32), ht(O::ConditionName, c, 0));
         s += &word_list(&bytes[..words]);
         s += " b";
         for &b in &bytes[words..words + 6] {
@@ -1306,7 +1300,7 @@ pub fn effect_state(out: &mut Vec<String>) {
         let bytes = unsafe {
             std::slice::from_raw_parts(&f as *const _ as *const u8, std::mem::size_of::<EeScenarioEffectFields>())
         };
-        let mut s = format!("  effect {} '{}' n", num(i as c_ulong), ht(O::EffectName, e, 0));
+        let mut s = format!("  effect {} '{}' n", num(i as u32), ht(O::EffectName, e, 0));
         s += &word_list(bytes);
         s += &format!(
             " new '{}' msg '{}' file '{}' desc '{}' text '{}' objects",

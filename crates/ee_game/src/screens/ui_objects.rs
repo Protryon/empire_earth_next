@@ -13,7 +13,6 @@
 #![allow(non_snake_case)]
 
 use core::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
 
 /// `EEUIManager`'s own members (ee/EEUIManager.h), in the class's order (the original's +0x12c..+0x13d).
@@ -24,8 +23,8 @@ pub struct EeScreensUiManagerFields {
     pub mMainGameForm: *mut c_void,
     /// `EEUIFScenarioEditor*`: made by `CreateScenarioEditor`, deleted by `DeleteScenarioEditor`
     pub mScenarioEditorForm: *mut c_void,
-    pub mU134: c_ulong,
-    pub mU138: c_ulong,
+    pub mU134: u32,
+    pub mU138: u32,
     /// set by `StartScenarioEditor`, cleared by the main menu's events
     pub mInScenarioEditor: bool,
     pub mB13D: bool,
@@ -53,9 +52,9 @@ pub struct EeScreensUserInterfaceFields {
     /// `TSEvent*`: set by the thread message 0x?? (`EE_SCREENS_UI_OP_QUEUE_DONE`)
     pub mMessageQueueDone: *mut c_void,
     /// `TMGetTime()` at construction; the game's start and saved games set it
-    pub mRandomSeed: c_ulong,
+    pub mRandomSeed: u32,
     /// the load percentage's player (`EEMLoadPercent`)
-    pub mLocalPlayer: c_long,
+    pub mLocalPlayer: i32,
     pub mB05C: bool,
     /// a byte: the message handler truncates a long into it
     pub mIsUpdating: u8,
@@ -123,7 +122,7 @@ pub(crate) fn ui_set_load_progress(fraction: f32) {
 }
 
 /// `gUserInterface->SetLoadingText(id)` (0x40b).
-pub(crate) fn ui_set_loading_text(id: c_long) {
+pub(crate) fn ui_set_loading_text(id: i32) {
     #[cfg(not(test))]
     if let Some(rec) = ui() {
         // SAFETY: as above
@@ -136,7 +135,7 @@ pub(crate) fn ui_set_loading_text(id: c_long) {
 }
 
 /// `gUserInterface->Post(message, p1, p2)` -> Post's result (0 without the UI object; nothing in a test).
-pub(crate) fn ui_post(message: u32, p1: *mut c_void, p2: *mut c_void) -> c_long {
+pub(crate) fn ui_post(message: u32, p1: *mut c_void, p2: *mut c_void) -> i32 {
     #[cfg(not(test))]
     if let Some(rec) = ui() {
         // SAFETY: the registered live UI object's record
@@ -148,7 +147,7 @@ pub(crate) fn ui_post(message: u32, p1: *mut c_void, p2: *mut c_void) -> c_long 
 
 /// `gUserInterface->Post(message, make(), NULL)`: the parameter made only when there is the UI object to take it.
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn ui_post_with(message: u32, make: impl FnOnce() -> *mut c_void) -> c_long {
+pub(crate) fn ui_post_with(message: u32, make: impl FnOnce() -> *mut c_void) -> i32 {
     #[cfg(not(test))]
     if let Some(rec) = ui() {
         // SAFETY: as above
@@ -159,7 +158,7 @@ pub(crate) fn ui_post_with(message: u32, make: impl FnOnce() -> *mut c_void) -> 
 }
 
 /// `gUserInterface->PostEvent(event, NULL)` (0x40e: the event referenced, then posted).
-pub(crate) fn ui_post_event(event: *mut c_void) -> c_long {
+pub(crate) fn ui_post_event(event: *mut c_void) -> i32 {
     #[cfg(not(test))]
     if let Some(rec) = ui() {
         // SAFETY: as above; a live event
@@ -261,7 +260,7 @@ pub(crate) fn construct(rec: &mut EeScreensUserInterfaceFields, thread: *mut c_v
     *rec = EeScreensUserInterfaceFields {
         mThread: thread,
         mIsUpdating: 1,
-        mRandomSeed: time as c_ulong,
+        mRandomSeed: time as u32,
         ..Default::default()
     };
 }
@@ -307,7 +306,7 @@ mod tests {
     #[test]
     fn records_keep_the_classes_layouts() {
         let p = core::mem::size_of::<*mut c_void>();
-        let l = core::mem::size_of::<c_long>();
+        let l = core::mem::size_of::<i32>();
         assert_eq!(core::mem::offset_of!(EeScreensUiManagerFields, mScenarioEditorForm), p);
         assert_eq!(core::mem::offset_of!(EeScreensUiManagerFields, mInScenarioEditor), 2 * p + 2 * l);
         assert_eq!(core::mem::offset_of!(EeScreensUiManagerFields, mB13D), 2 * p + 2 * l + 1);

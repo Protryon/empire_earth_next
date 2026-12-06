@@ -3,9 +3,10 @@
 //! `FSMemoryFile`) make on C++ objects, as a table of one-statement C++ calls (`kFSCppCalls`, lle/FSMemoryFile.h)
 //! that the C++ entry points reaching them hand over first (`ee_fs_cpp_register`).
 
+#![deny(unsafe_op_in_unsafe_fn)]
 #![allow(clippy::unnecessary_cast)] // (c_long/c_ulong: 32 bits on Windows, 64 on LP64)
 
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::c_void;
 use std::ptr;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
@@ -18,18 +19,17 @@ use crate::fs::status;
 use crate::ustring::{ee_ustring_change_case, ee_ustring_init_copy};
 
 /// The C++ calls (`kFSCppCalls`, lle/FSMemoryFile.h): each the one call it names. `p` is an `FSPersistent*`.
-#[repr(C)]
 pub struct EeFsCppCalls {
     /// `new FSMemoryFile(state, true)` (the memory file owns the state).
     pub new_mem_file: unsafe extern "C" fn(state: *mut EeFsMemFile) -> *mut c_void,
     /// `p->CreateDefault()`.
     pub create_default: unsafe extern "C" fn(p: *mut c_void) -> *mut c_void,
     /// `p->Load(major, minor, file)` on an `FSMemoryFile` over `data` (not owned).
-    pub load: unsafe extern "C" fn(p: *mut c_void, major: c_ulong, minor: c_ulong, data: *mut EeFsMemFile) -> c_long,
+    pub load: unsafe extern "C" fn(p: *mut c_void, major: u32, minor: u32, data: *mut EeFsMemFile) -> i32,
     /// `p->Save(major, minor, file)` on an `FSMemoryFile` over `data` (not owned).
-    pub save: unsafe extern "C" fn(p: *mut c_void, major: c_ulong, minor: c_ulong, data: *mut EeFsMemFile) -> c_long,
+    pub save: unsafe extern "C" fn(p: *mut c_void, major: u32, minor: u32, data: *mut EeFsMemFile) -> i32,
     /// `p->GetTagID()`.
-    pub tag: unsafe extern "C" fn(p: *mut c_void) -> c_long,
+    pub tag: unsafe extern "C" fn(p: *mut c_void) -> i32,
     /// `delete p`.
     pub delete: unsafe extern "C" fn(p: *mut c_void),
 }
@@ -54,7 +54,7 @@ fn calls() -> &'static EeFsCppCalls {
 }
 
 /// `FSPersistentList::CreateDefaultPersistent`: a new default object of the type registered under the tag, or NULL.
-pub fn ee_fs_persistent_create_default(tag: c_long) -> *mut c_void {
+pub fn ee_fs_persistent_create_default(tag: i32) -> *mut c_void {
     let prototype = ee_fs_persistent_find(tag as i32);
     if prototype.is_null() {
         return ptr::null_mut();
@@ -68,16 +68,16 @@ pub fn ee_fs_persistent_create_default(tag: c_long) -> *mut c_void {
 ///
 /// # Safety
 /// `p` is a live C++ `FSPersistent` the registry takes over.
-pub unsafe fn ee_fs_persistent_register_object(p: *mut c_void) -> c_long {
+pub unsafe fn ee_fs_persistent_register_object(p: *mut c_void) -> i32 {
     let c = calls();
     // SAFETY: the function's contract
     unsafe {
         if ee_fs_persistent_register((c.tag)(p) as i32, p) {
-            return status::OK as c_long;
+            return status::OK as i32;
         }
         (c.delete)(p);
     }
-    status::NOT_SUSPENDED as c_long // kErrorAlreadyExists
+    status::NOT_SUSPENDED as i32 // kErrorAlreadyExists
 }
 
 /// `FSChunk::LoadPersistentFromChunk`: the object registered for the chunk's tag, created and loaded from the chunk
@@ -85,18 +85,18 @@ pub unsafe fn ee_fs_persistent_register_object(p: *mut c_void) -> c_long {
 ///
 /// # Safety
 /// `chunk` is a live record; `out` is writable.
-pub unsafe fn ee_fs_chunk_load_persistent(chunk: *const EeFsChunk, out: *mut *mut c_void) -> c_long {
+pub unsafe fn ee_fs_chunk_load_persistent(chunk: *const EeFsChunk, out: *mut *mut c_void) -> i32 {
     // SAFETY: the function's contract
     unsafe {
         let chunk = &*chunk;
         if chunk.data.is_null() {
-            return status::NOT_SUSPENDED as c_long;
+            return status::NOT_SUSPENDED as i32;
         }
-        *out = ee_fs_persistent_create_default(chunk.tag as c_long);
+        *out = ee_fs_persistent_create_default(chunk.tag as i32);
         if (*out).is_null() {
-            return status::NOT_FOUND as c_long;
+            return status::NOT_FOUND as i32;
         }
-        (calls().load)(*out, chunk.major as c_ulong, chunk.minor as c_ulong, chunk.data)
+        (calls().load)(*out, chunk.major as u32, chunk.minor as u32, chunk.data)
     }
 }
 
@@ -105,25 +105,20 @@ pub unsafe fn ee_fs_chunk_load_persistent(chunk: *const EeFsChunk, out: *mut *mu
 ///
 /// # Safety
 /// `chunk` is a live record; `p` a live C++ `FSPersistent`.
-pub unsafe fn ee_fs_chunk_save_persistent(
-    chunk: *mut EeFsChunk,
-    major: c_ulong,
-    minor: c_ulong,
-    p: *mut c_void,
-) -> c_long {
+pub unsafe fn ee_fs_chunk_save_persistent(chunk: *mut EeFsChunk, major: u32, minor: u32, p: *mut c_void) -> i32 {
     // SAFETY: the function's contract
     unsafe {
         let Some(data) = (*chunk).begin_save() else {
-            return status::OK as c_long;
+            return status::OK as i32;
         };
         let c = calls();
         let result = (c.save)(p, major, minor, data);
-        if result != status::OK as c_long {
+        if result != status::OK as i32 {
             return result;
         }
         (*chunk).finish_save(major as u32, minor as u32, (c.tag)(p) as i32);
     }
-    status::OK as c_long
+    status::OK as i32
 }
 
 /// `FSArchive::FindFile`: the member of the lower-cased name, decompressed into a new C++ `FSMemoryFile` named after
@@ -131,7 +126,7 @@ pub unsafe fn ee_fs_chunk_save_persistent(
 ///
 /// # Safety
 /// `a` is a live record, `name` a live `UString`, `out` writable.
-pub unsafe fn ee_fs_arch_find_file(a: *const EeFsArchiveObj, name: *const EeFsString, out: *mut *mut c_void) -> c_long {
+pub unsafe fn ee_fs_arch_find_file(a: *const EeFsArchiveObj, name: *const EeFsString, out: *mut *mut c_void) -> i32 {
     // SAFETY: the function's contract
     unsafe {
         let mut lower = EeFsString::blank();
@@ -167,11 +162,11 @@ mod tests {
         log(format!("create_default {}", p as usize));
         (p as usize + 1) as *mut c_void
     }
-    unsafe extern "C" fn load(p: *mut c_void, major: c_ulong, minor: c_ulong, data: *mut EeFsMemFile) -> c_long {
+    unsafe extern "C" fn load(p: *mut c_void, major: u32, minor: u32, data: *mut EeFsMemFile) -> i32 {
         log(format!("load {} {major} {minor} {}", p as usize, !data.is_null()));
         7
     }
-    unsafe extern "C" fn save(p: *mut c_void, major: c_ulong, minor: c_ulong, data: *mut EeFsMemFile) -> c_long {
+    unsafe extern "C" fn save(p: *mut c_void, major: u32, minor: u32, data: *mut EeFsMemFile) -> i32 {
         log(format!("save {} {major} {minor} {}", p as usize, !data.is_null()));
         if p as usize == 99 {
             5
@@ -179,9 +174,9 @@ mod tests {
             0
         }
     }
-    unsafe extern "C" fn tag(p: *mut c_void) -> c_long {
+    unsafe extern "C" fn tag(p: *mut c_void) -> i32 {
         log(format!("tag {}", p as usize));
-        (p as usize / 100) as c_long
+        (p as usize / 100) as i32
     }
     unsafe extern "C" fn delete(p: *mut c_void) {
         log(format!("delete {}", p as usize));

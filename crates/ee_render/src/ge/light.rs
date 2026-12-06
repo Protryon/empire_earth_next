@@ -2,8 +2,6 @@
 //! `EeGeLight*`) and every member forwards here; the DX7 rasterizer reads the record directly
 //! (`dx7::rastobj` `light_params`).
 
-use std::ffi::c_ulong;
-
 use crate::dx7::raster::LightParams;
 use ee_base::math::types::GeVector;
 
@@ -27,7 +25,7 @@ pub struct EeGeLight {
     pub model_space_range: f32,
     pub model_space_range_inverse: f32,
     pub model_space_range_squared: f32,
-    pub style: c_ulong,
+    pub style: u32,
 }
 
 /// `GEColor::Normalize`: each channel clamped to 0..1 (a NaN stays).
@@ -151,7 +149,7 @@ mod tests {
             (l.color, l.computed_color, l.intensity, l.attenuation0, l.style),
             ([1.0; 3], [1.0; 3], 1.0, 1.0, 0)
         );
-        assert_eq!(std::mem::size_of::<EeGeLight>(), 0x70 + std::mem::size_of::<c_ulong>());
+        assert_eq!(std::mem::size_of::<EeGeLight>(), 0x70 + std::mem::size_of::<u32>());
     }
 
     #[test]

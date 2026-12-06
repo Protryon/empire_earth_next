@@ -110,36 +110,27 @@ pub const EE_UNITS_UC_R_TYPES_PUSH: i32 = 3143;
 /// `EEUnitClassCount()`
 pub const EE_UNITS_UC_R_CLASS_COUNT: i32 = 3144;
 
-/// The registered unit types (`EEUnitClass::sUnitTypes`, 0x564448: units round 22, was a C++ vector), in the order
-/// CreateUnitClasses sorts them (by name).
-static UNIT_TYPES: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
-
-fn unit_types() -> std::sync::MutexGuard<'static, Vec<u32>> {
-    UNIT_TYPES.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 /// `sUnitTypes.push_back(unit_type)`.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn unit_types_push(unit_type: u32) {
-    unit_types().push(unit_type);
+    crate::world::unit_class::sorted_types_push_raw(unit_type);
 }
 
 /// `std::sort(sUnitTypes, EEUnitClassNameLess())`: MSVC's sort over `name(type)` in byte order (the names'
 /// `UWideString` `<`: `PlatMbsCmp`).
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn unit_types_sort(name: impl Fn(u32) -> Vec<u8>) {
-    let mut types = unit_types();
-    crate::units::msvc_sort::sort_by(&mut types, |a, b| name(*a) < name(*b));
+    crate::world::unit_class::sorted_types_sort_raw(name);
 }
 
 /// `EEUnitClass::GetUnitTypes().size()`.
 pub fn ee_units_unit_type_count() -> u32 {
-    unit_types().len() as u32
+    crate::world::unit_class::sorted_type_count()
 }
 
 /// `EEUnitClass::GetUnitTypes()[index]`.
 pub fn ee_units_unit_type_at(index: u32) -> u32 {
-    unit_types()[index as usize]
+    crate::world::unit_class::sorted_type_at(index)
 }
 /// `--class->mNumUnits` (its new value)
 pub const EE_UNITS_UC_R_UNIT_REMOVED: i32 = 3145;

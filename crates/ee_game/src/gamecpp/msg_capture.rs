@@ -14,7 +14,7 @@
 //! A record committed while another is open (the NMIM of a message an NMEX or the sweep builds) is written first,
 //! as the C++'s were: each record is committed when it is complete.
 
-use std::ffi::{c_ulong, CStr};
+use std::ffi::CStr;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use ee_base::plat_core::string::PlatMbsLen;
@@ -72,7 +72,7 @@ fn wide(r: &mut Record, string: P) {
 /// The message's ExportMessage bytes as their length and the bytes (an empty export: the length only).
 fn exported_bytes(r: &mut Record, m: P) -> Vec<u8> {
     let mut data: *mut u8 = std::ptr::null_mut();
-    let mut size: c_ulong = 0;
+    let mut size: u32 = 0;
     // SAFETY: the outs above
     unsafe { crate::lle::nemsg::export(m, &mut data, &mut size) };
     r.u32(size as u32);
@@ -172,7 +172,7 @@ pub fn ee_gamecpp_msgcap_executed(message: *mut std::ffi::c_void) {
     r.u32(message_type as u32);
     r.u32(crate::lle::nemsg::export_size(m) as u32);
     let mut data: *mut u8 = std::ptr::null_mut();
-    let mut size: c_ulong = 0;
+    let mut size: u32 = 0;
     // SAFETY: the outs above
     unsafe { crate::lle::nemsg::export(m, &mut data, &mut size) };
     r.u32(size as u32);

@@ -5,11 +5,11 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 
 use crate::tech::contagion_save::ContagionNumber;
 use crate::tech::contagion_store::*;
-use crate::world::{PlayerView, UnitView, WorldRead};
+use crate::world::unit::with_units;
+use crate::world::{PlayerView, WorldRead};
 
 /// The game's world: the C++'s `ee_contagion_world`, the world views.
 pub struct CppWorld;
@@ -21,17 +21,18 @@ fn call(op: u32, a: u64, b: u64, c: u64, x: f32, io: *mut c_void) -> i64 {
 
 impl ContagionWorld for CppWorld {
     fn unit(&mut self, unit: u64) -> ContagionUnit {
-        // SAFETY: the simulation thread inside a call from C++; a held or listed unit is live (referenced)
-        let t = unsafe { WorldRead::begin() };
-        match unsafe { UnitView::of(&t, unit) } {
-            Some(v) => ContagionUnit {
-                alive: v.hit_points() > 0,
-                complex: v.complex_unit_handle(),
-                id: v.id() as c_ulong,
-                player: v.player().map_or(0, |p| p.handle()),
+        if unit == 0 {
+            return ContagionUnit::default();
+        }
+        with_units(|units| match units.get_by_handle(unit) {
+            Some(u) => ContagionUnit {
+                alive: u.unit.mHitPoints > 0,
+                complex: u.unit.mComplexUnit as usize as u64,
+                id: u.rts.mUnitID,
+                player: u.rts.mPlayer as usize as u64,
             },
             None => ContagionUnit::default(),
-        }
+        })
     }
     fn enemies(&mut self, player: u64, other_player: u64) -> bool {
         // SAFETY: as `unit`; units' players are live
@@ -62,7 +63,7 @@ impl ContagionWorld for CppWorld {
     }
     fn near(&mut self, unit: u64, radius: f32, out: &mut Vec<u64>) {
         let mut list = EeContagionUnitList(std::mem::take(out));
-        call(EE_CONTAGION_WORLD_NEAR, unit, 0, 0, radius, &mut list as *mut EeContagionUnitList as *mut c_void);
+        call(EE_CONTAGION_WORLD_NEAR, unit, 0, 0, radius, core::ptr::from_mut(&mut list).cast());
         *out = list.0;
     }
     fn can_infect(&mut self, functor: u64, unit: u64) -> bool {
@@ -77,15 +78,15 @@ impl ContagionWorld for CppWorld {
     fn distance_squared(&mut self, unit: u64, other: u64) -> f32 {
         f32::from_bits(call(EE_CONTAGION_WORLD_DISTANCE, unit, other, 0, 0.0, std::ptr::null_mut()) as u32)
     }
-    fn unit_by_id(&mut self, id: c_ulong) -> u64 {
+    fn unit_by_id(&mut self, id: u32) -> u64 {
         call(EE_CONTAGION_WORLD_UNIT, id as u64, 0, 0, 0.0, std::ptr::null_mut()) as u64
     }
-    fn calamity_checksum(&mut self, calamity: u64) -> c_long {
-        call(EE_CONTAGION_WORLD_CALAMITY_CHECKSUM, calamity, 0, 0, 0.0, std::ptr::null_mut()) as c_long
+    fn calamity_checksum(&mut self, calamity: u64) -> i32 {
+        call(EE_CONTAGION_WORLD_CALAMITY_CHECKSUM, calamity, 0, 0, 0.0, std::ptr::null_mut()) as i32
     }
-    fn calamity_index(&mut self, calamity: u64) -> Option<c_ulong> {
+    fn calamity_index(&mut self, calamity: u64) -> Option<u32> {
         let index = call(EE_CONTAGION_WORLD_CALAMITY_INDEX, calamity, 0, 0, 0.0, std::ptr::null_mut());
-        (index >= 0).then_some(index as c_ulong)
+        (index >= 0).then_some(index as u32)
     }
     fn calamity_functor(&mut self, calamity: u64) -> u64 {
         call(EE_CONTAGION_WORLD_CALAMITY_FUNCTOR, calamity, 0, 0, 0.0, std::ptr::null_mut()) as u64
@@ -96,18 +97,18 @@ impl ContagionWorld for CppWorld {
     fn text(&mut self, file: u64, text: &str) {
         let mut bytes = text.as_bytes().to_vec();
         bytes.push(0);
-        call(EE_CONTAGION_WORLD_TEXT, 0, file, 0, 0.0, bytes.as_mut_ptr() as *mut c_void);
+        call(EE_CONTAGION_WORLD_TEXT, 0, file, 0, 0.0, bytes.as_mut_ptr().cast());
     }
-    fn number(&mut self, file: u64, number: ContagionNumber<'_>) -> c_long {
+    fn number(&mut self, file: u64, number: ContagionNumber<'_>) -> i32 {
         let op = number.op() as u64;
-        let io = |value: *mut c_void| call(EE_CONTAGION_WORLD_FILE, op, file, 0, 0.0, value) as c_long;
+        let io = |value: *mut c_void| call(EE_CONTAGION_WORLD_FILE, op, file, 0, 0.0, value) as i32;
         match number {
-            ContagionNumber::ReadUlong(v) => io(v as *mut c_ulong as *mut c_void),
-            ContagionNumber::ReadLong(v) => io(v as *mut c_long as *mut c_void),
-            ContagionNumber::ReadFloat(v) => io(v as *mut f32 as *mut c_void),
-            ContagionNumber::WriteUlong(mut v) => io(&mut v as *mut c_ulong as *mut c_void),
-            ContagionNumber::WriteLong(mut v) => io(&mut v as *mut c_long as *mut c_void),
-            ContagionNumber::WriteFloat(mut v) => io(&mut v as *mut f32 as *mut c_void),
+            ContagionNumber::ReadUlong(v) => io(core::ptr::from_mut(v).cast()),
+            ContagionNumber::ReadLong(v) => io(core::ptr::from_mut(v).cast()),
+            ContagionNumber::ReadFloat(v) => io(core::ptr::from_mut(v).cast()),
+            ContagionNumber::WriteUlong(mut v) => io(core::ptr::from_mut(&mut v).cast()),
+            ContagionNumber::WriteLong(mut v) => io(core::ptr::from_mut(&mut v).cast()),
+            ContagionNumber::WriteFloat(mut v) => io(core::ptr::from_mut(&mut v).cast()),
         }
     }
     fn capture(&mut self, kind: i32, a: i32, b: i32, x: f32, y: f32) {
@@ -118,7 +119,7 @@ impl ContagionWorld for CppWorld {
             a as u32 as u64,
             b as u32 as u64,
             x,
-            &mut y as *mut f32 as *mut c_void,
+            core::ptr::from_mut(&mut y).cast(),
         );
     }
 }

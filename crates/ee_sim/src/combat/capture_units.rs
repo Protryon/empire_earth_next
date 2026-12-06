@@ -107,19 +107,24 @@ pub(crate) mod game {
     use crate::combat::capture_fold::{
         fold, EE_COMBAT_FOLD_HOST_READS, EE_COMBAT_FOLD_SHOTS, EE_COMBAT_FOLD_X_ACTIONS, EE_COMBAT_FOLD_X_READS,
     };
+    use crate::world::unit::with_units;
     use crate::world::{UnitView, WorldRead};
 
     fn active() -> bool {
         crate::app::capture_record::active()
     }
 
-    /// A unit's id through the views (0 for no unit).
-    fn id_of(t: &WorldRead, unit: u64) -> u32 {
-        // SAFETY: the C++ caller's live unit (or 0)
-        unsafe { UnitView::of(t, unit) }.map_or(0, |u| u.id())
+    fn unit_view<'t>(t: &'t WorldRead, unit: u64) -> Option<UnitView<'t>> {
+        let id = with_units(|units| units.id_of_handle(unit))?;
+        UnitView::of_id(t, id)
     }
 
-    fn facts(t: &WorldRead, u: &UnitView<'_>) -> UnitFacts {
+    /// A unit's id through the units arena (0 for no unit).
+    fn id_of(unit: u64) -> u32 {
+        with_units(|units| units.get_by_handle(unit).map_or(0, |u| u.rts.mUnitID))
+    }
+
+    fn facts(u: &UnitView<'_>) -> UnitFacts {
         let mut f = UnitFacts {
             id: u.id(),
             hit_points: u.hit_points() as u32,
@@ -137,7 +142,7 @@ pub(crate) mod game {
         f.goal = u.goal().map(|(kind, _)| kind);
         let goal = u.goal_handle();
         match f.goal {
-            Some(GOAL_ATTACK_UNIT) => f.attack_target = id_of(t, crate::combat::goal_attack::attack_of(goal).target),
+            Some(GOAL_ATTACK_UNIT) => f.attack_target = id_of(crate::combat::goal_attack::attack_of(goal).target),
             Some(GOAL_ATTACK_GROUND) => f.ground = crate::combat::goal_objects::ground_target_bits(goal),
             _ => {}
         }
@@ -154,7 +159,7 @@ pub(crate) mod game {
         f.special_attack = crate::world_field!(c, mIsSpecialAttack);
         f.firing_high = crate::world_field!(c, mIsFiringHigh);
         f.experience = u32::from(crate::world_field!(c, mExperience));
-        f.last_attacker = id_of(t, u.last_attacker_handle());
+        f.last_attacker = id_of(u.last_attacker_handle());
         f.target_search_timer = crate::world_field!(c, mTargetSearchTimer) as u32;
         f
     }
@@ -162,9 +167,8 @@ pub(crate) mod game {
     fn with_facts(unit: u64, f: impl FnOnce(&WorldRead, UnitFacts)) {
         // SAFETY: the C++ caller holds the world; its unit is live
         let t = unsafe { WorldRead::begin() };
-        // SAFETY: as above
-        if let Some(u) = unsafe { UnitView::of(&t, unit) } {
-            let facts = facts(&t, &u);
+        if let Some(u) = unit_view(&t, unit) {
+            let facts = facts(&u);
             f(&t, facts);
         }
     }
@@ -180,8 +184,7 @@ pub(crate) mod game {
     pub fn ee_combat_capture_x_action(func: u32, unit: u64, target: u64, before: u32) {
         if active() {
             with_facts(unit, |t, u| {
-                // SAFETY: the caller's live target (or 0)
-                let target = unsafe { UnitView::of(t, target) }.map(|v| facts(t, &v));
+                let target = unit_view(t, target).map(|v| facts(&v));
                 fold(EE_COMBAT_FOLD_X_ACTIONS, &bytes(&action_words(func, &u, target.as_ref(), before)));
             });
         }
@@ -193,9 +196,9 @@ pub(crate) mod game {
         if !active() {
             return;
         }
-        // SAFETY: the caller holds the world; three extras
-        let (t, e) = unsafe { (WorldRead::begin(), *extra) };
-        let head = [func, id_of(&t, unit), id_of(&t, target), result as u32];
+        // SAFETY: three extras
+        let e = unsafe { *extra };
+        let head = [func, id_of(unit), id_of(target), result as u32];
         if which == 0 {
             fold(EE_COMBAT_FOLD_HOST_READS, &bytes(&[head[0], head[1], head[2], head[3], e[0], e[1], e[2]]));
         } else {

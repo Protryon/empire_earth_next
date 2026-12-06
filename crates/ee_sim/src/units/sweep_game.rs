@@ -5,7 +5,7 @@
 //! ee_game exports through their C names.
 #![cfg(not(test))]
 
-use std::os::raw::{c_long, c_ulong, c_void};
+use std::os::raw::c_void;
 use std::ptr::null_mut;
 
 use crate::combat::goal_dispatch::{EE_COMBAT_GOAL_NEW_ATTACK, EE_COMBAT_GOAL_NEW_GROUND, EE_COMBAT_GOAL_NEW_HEAL};
@@ -23,7 +23,7 @@ use crate::units::rust_goal::{
 };
 use crate::units::unit_sweep::*;
 use crate::world::layout::layout;
-use crate::world::{UnitView, WorldRead};
+use crate::world::WorldRead;
 
 /// `PLAYER_GROUPS_PENDING` (rust/sim/units.h `EE_UNITS_PLAYER_GROUPS_PENDING`)
 use crate::units::group_obj::EE_UNITS_PLAYER_GROUPS_PENDING as PENDING;
@@ -46,8 +46,8 @@ fn p(h: u64) -> *mut c_void {
 /// # Safety
 /// A live unit class.
 unsafe fn class_fields<'a>(class: u64) -> &'a crate::world::unit_class_fields::EeUnitsUnitClassFields {
-    // SAFETY: the caller's contract (the fields at the layout's offset)
-    unsafe { &*((class as usize + layout().unit_class_fields as usize) as *const _) }
+    // SAFETY: the caller's contract
+    unsafe { &(*(class as usize as *const crate::world::UnitClass)).fields }
 }
 
 /// `EEClassBody(class, row)` (ee/EEUnitKind.h)
@@ -56,7 +56,7 @@ unsafe fn class_fields<'a>(class: u64) -> &'a crate::world::unit_class_fields::E
 /// A live unit class.
 unsafe fn body(class: u64, row: usize) -> u8 {
     // SAFETY: the caller's contract
-    let category = unsafe { class_fields(class) }.mCategory as c_ulong;
+    let category = unsafe { class_fields(class) }.mCategory as u32;
     if category < 256 {
         crate::units::cls_dispatch::EE_UNIT_CLASS_BODIES[row][category as usize]
     } else {
@@ -68,11 +68,10 @@ unsafe fn body(class: u64, row: usize) -> u8 {
 ///
 /// # Safety
 /// A live unit.
-unsafe fn position(unit: u64) -> [f32; 3] {
+fn position(unit: u64) -> [f32; 3] {
     // SAFETY: the sweep's live unit
     let t = unsafe { WorldRead::begin() };
-    // SAFETY: as above
-    let Some(u) = (unsafe { UnitView::of(&t, unit) }) else { return [0.0; 3] };
+    let Some(u) = crate::units::rec::unit_view(&t, unit) else { return [0.0; 3] };
     if u.is_complex() {
         return u.location();
     }
@@ -99,11 +98,9 @@ pub unsafe fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, point: *mut f32) ->
             EE_UNITS_SWEEP_OP_IS_AIRCRAFT => crate::units::cu_fwd_view::is_aircraft(a),
             EE_UNITS_SWEEP_OP_MODEL_KIND => {
                 // `mPhysicsModel->mKind` (EEPhysicsModel: its kind, the gPhysicsModels index, is its one member)
-                let links = (a as usize + layout().class_links as usize)
-                    as *const crate::world::unit_class_fields::EeUnitsUnitClassLinks;
-                let model = (*links).mPhysicsModel as usize;
+                let model = (*(a as usize as *const crate::world::UnitClass)).links.mPhysicsModel as usize;
                 if model != 0 {
-                    *(model as *const c_long) as i64
+                    *(model as *const i32) as i64
                 } else {
                     0xff
                 }
@@ -115,7 +112,7 @@ pub unsafe fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, point: *mut f32) ->
                     p(a),
                     null_mut(),
                     0,
-                    i64::from(c as c_long as u32) | ((d as c_long as u32 as u64) << 32) as i64,
+                    i64::from(c as i32 as u32) | ((d as i32 as u32 as u64) << 32) as i64,
                     id * 2,
                     null_mut(),
                 )
@@ -177,7 +174,7 @@ pub unsafe fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, point: *mut f32) ->
                 0
             }
             EE_UNITS_SWEEP_OP_ADD_PENDING_GROUP => {
-                let player = (*(a as usize as *mut EeUnitsGroup)).mPlayer as usize as u64;
+                let player = crate::units::group_obj::player_of(a);
                 let groups = (*crate::world::player_fields::objects_of(player)).mGroupLists;
                 ee_units_player_groups_push(groups, PENDING, a as usize as *mut EeUnitsGroup);
                 0
@@ -237,8 +234,8 @@ pub unsafe fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, point: *mut f32) ->
                 EE_UNITS_GOAL_NEW_UNLOAD,
                 a,
                 0,
-                pt[0] as c_long as i64,
-                pt[1] as c_long as i64,
+                pt[0] as i32 as i64,
+                pt[1] as i32 as i64,
                 0,
             )),
             EE_UNITS_SWEEP_OP_GOAL_PATROL => {

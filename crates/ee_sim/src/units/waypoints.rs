@@ -216,11 +216,9 @@ mod game {
     use crate::astar::pm::{self, PathCall};
     use crate::units::cls_dispatch::{EE_UNITS_BODY_ADJUST_PATH, EE_UNIT_CLASS_BODIES};
     use crate::units::goal_obj;
+    use crate::units::rec::{unit_view, with_unit, with_unit_mut};
     use crate::units::rust_goal::{EeUnitsGoalIo, EE_UNITS_GOAL_LOCATION, EE_UNITS_GOAL_PATH_TAKEN};
-    use crate::units::unit_fields::EeUnitsComplexUnitFields;
-    use crate::world::layout::layout;
     use crate::world::{UnitView, WorldRead, WorldView};
-    use std::os::raw::c_long;
 
     /// the path bodies' C++ calls (`EE_UNITS_WP_*`: statements of the unit host, EEComplexUnit.cpp)
     unsafe fn ee_units_wp_host(op: i32, unit: u64, arg: u64, point: *mut f32) -> i64 {
@@ -261,7 +259,7 @@ mod game {
                     return 0;
                 }
                 EE_UNITS_WP_ACTION_CHANGED => {
-                    let class = (*crate::units::rec::unit(unit)).mUnitClass as usize;
+                    let class = with_unit(unit, |u| u.unit.mUnitClass as usize).unwrap_or(0);
                     crate::units::uck_kinds::game::ee_units_uck_call(
                         crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
                         class as *mut std::ffi::c_void,
@@ -292,8 +290,7 @@ mod game {
     pub unsafe fn refresh_path(unit: u64) {
         let (group, id) = {
             let t = token();
-            // SAFETY: the caller's contract
-            unsafe { UnitView::of(&t, unit) }.map_or((0, 0), |u| (u.active_group_handle(), u.id()))
+            unit_view(&t, unit).map_or((0, 0), |u| (u.active_group_handle(), u.id()))
         };
         if group != 0 {
             // the group's GetUnitPath (group_obj.rs)
@@ -305,8 +302,7 @@ mod game {
                 pm::call(PathCall::CompleteAutoPath { request: path });
             }
         }
-        // SAFETY: the caller's contract
-        if unsafe { list(unit) }.len() <= 2 {
+        if with_list(unit, |l| l.len()).unwrap_or(0) <= 2 {
             pm::call(PathCall::CompletePath { unit });
         }
     }
@@ -325,7 +321,7 @@ mod game {
     /// The path sector at a tile (`GetPathSector`: 0 off the map) and its centre.
     fn sector_at(x: i64, y: i64) -> u64 {
         let Some(r) = crate::astar::world_view::cm() else { return 0 };
-        match r.sector_index(x as c_long, y as c_long) {
+        match r.sector_index(x as i32, y as i32) {
             Some(i) => {
                 r.tables().tables[crate::astar::cm::EeAStarCmTable::PathSectors as usize].get(i).copied().unwrap_or(0)
             }
@@ -349,7 +345,7 @@ mod game {
     pub unsafe fn next_auto(unit: u64) -> bool {
         let (goal, location) = {
             let t = token();
-            let Some(u) = (unsafe { UnitView::of(&t, unit) }) else { return false };
+            let Some(u) = unit_view(&t, unit) else { return false };
             (u.goal_handle(), u.goal().is_some_and(|(k, _)| k == crate::units::location::GOAL_LOCATION))
         };
         if !location
@@ -361,16 +357,16 @@ mod game {
             return false;
         }
         let region_size = host(EE_UNITS_WP_REGION_SIZE, unit, 0) as i32;
-        // SAFETY: the caller's contract
-        let l = unsafe { list(unit) };
-        let n = l.len() as i32;
+        let Some((n, back)) = with_list(unit, |l| (l.len() as i32, l.back().map(|w| w.location))) else {
+            return false;
+        };
         let result = n <= region_size;
         if result || n <= 0 {
             return result;
         }
-        let back = l.back().map(|w| w.location).expect("a waypoint");
+        let back = back.expect("a waypoint");
         let t = token();
-        let Some(u) = (unsafe { UnitView::of(&t, unit) }) else { return false };
+        let Some(u) = unit_view(&t, unit) else { return false };
         let (tx, ty) = u.tile_xy();
         let from = sector_at(tx, ty);
         if from == 0 {
@@ -392,44 +388,41 @@ mod game {
     /// # Safety
     /// `unit` a live complex unit.
     pub unsafe fn waypoint_step(unit: u64, c: i64) -> i64 {
-        // SAFETY: the caller's contract
-        let len = || unsafe { list(unit) }.len();
+        let len = || with_list(unit, |l| l.len()).unwrap_or(0);
         let flag = match c {
             0 => {
                 let mut f = len() == 0;
                 if f && (!has_auto_path(unit) || !is_path_done(unit)) {
-                    refresh_path(unit);
+                    // SAFETY: the caller's contract
+                    unsafe { refresh_path(unit) };
                     f = len() == 0;
                 }
                 f
             }
             1 => {
                 if len() == 0 {
-                    refresh_path(unit);
+                    // SAFETY: the caller's contract
+                    unsafe { refresh_path(unit) };
                     return i64::from(len() > 0);
                 }
                 if len() == 1 {
-                    refresh_path(unit);
+                    // SAFETY: the caller's contract
+                    unsafe { refresh_path(unit) };
                 }
                 return 1;
             }
             2 => {
                 let t = token();
-                unsafe { UnitView::of(&t, unit) }.is_some_and(|u| crate::world_field!(u.complex(), mHasArrived))
+                unit_view(&t, unit).is_some_and(|u| crate::world_field!(u.complex(), mHasArrived))
             }
             _ => return i64::from(len() == 1 && is_path_done(unit)),
         };
         if flag {
-            let t = token();
-            if let Some(u) = unsafe { UnitView::of(&t, unit) } {
-                let c = u.complex().ptr() as *mut EeUnitsComplexUnitFields;
-                // SAFETY: the unit's own record
-                unsafe {
-                    if (*c).mCollisionState != 0 {
-                        (*c).mCollisionState = 0;
-                    }
+            with_unit_mut(unit, |u| {
+                if u.complex.mCollisionState != 0 {
+                    u.complex.mCollisionState = 0;
                 }
-            }
+            });
         }
         i64::from(flag)
     }
@@ -439,8 +432,7 @@ mod game {
     /// # Safety
     /// `unit` a live complex unit.
     pub unsafe fn at_tile(unit: u64, x: i64, y: i64) -> Option<usize> {
-        // SAFETY: the caller's contract
-        let points = unsafe { list(unit) }.locations();
+        let points = with_list(unit, |l| l.locations())?;
         for (i, p) in points.iter().enumerate() {
             let (mut wx, mut wy) = (i64::from(um::floor(p[0])), i64::from(um::floor(p[1])));
             let on = {
@@ -448,17 +440,12 @@ mod game {
                 WorldView::global(&t).and_then(|w| w.map()).is_some_and(|m| m.tile(wx, wy).is_some())
             };
             if !on {
-                // the point's copy, then the tile (two `long`s, 0 until found)
-                #[repr(C)]
-                struct Closest {
-                    p: [f32; 4],
-                    xy: [std::os::raw::c_long; 2],
-                }
-                let mut q = Closest { p: [p[0], p[1], p[2], 0.0], xy: [0, 0] };
-                // SAFETY: the record's floats and longs
-                unsafe { (crate::host::game().ee_units_map_closest_tile)(0, q.p.as_ptr(), &mut q.xy[0], &mut q.xy[1]) };
-                wx = i64::from(q.xy[0] as u32 as i32);
-                wy = i64::from(q.xy[1] as u32 as i32);
+                let pt = [p[0], p[1], p[2], 0.0];
+                let (mut qx, mut qy) = (0i32, 0i32);
+                // SAFETY: the point's floats and tile outputs
+                unsafe { (crate::host::game().ee_units_map_closest_tile)(0, pt.as_ptr(), &mut qx, &mut qy) };
+                wx = i64::from(qx);
+                wy = i64::from(qy);
             }
             if wx == x && wy == y {
                 return Some(i);
@@ -473,19 +460,20 @@ mod game {
     /// # Safety
     /// `unit` a live complex unit.
     pub unsafe fn fly_check_path(unit: u64) {
-        // SAFETY: the caller's contract
-        let Some((next, _)) = unsafe { list(unit) }.path_start() else { return };
+        let Some((next, _)) = with_list(unit, |l| l.path_start()).flatten() else { return };
         let ok = {
             let t = token();
-            let Some(u) = (unsafe { UnitView::of(&t, unit) }) else { return };
+            let Some(u) = unit_view(&t, unit) else { return };
             let bomber = u.class().is_some_and(|c| crate::world_field!(c.fields(), mIsParatrooperBomber));
             !bomber || u.cargo_len() != 0
         };
-        if ok && !crate::units::uu_host::can_get_to(unit, next[0] as c_long as i32, next[1] as c_long as i32) {
+        if ok && !crate::units::uu_host::can_get_to(unit, next[0] as i32, next[1] as i32) {
+            // SAFETY: the caller's contract
             unsafe { drop_path(unit) };
             let mut target = next;
             // SAFETY: a live unit, three floats
             unsafe { crate::units::landing::ee_units_find_landing_point(unit, &mut target) };
+            // SAFETY: the caller's contract
             unsafe { add(unit, target, false) };
         }
     }
@@ -512,15 +500,13 @@ mod game {
         if g == 0 {
             0
         } else {
-            // SAFETY: a live goal
-            unsafe { goal_obj::base(g) }.kind
+            goal_obj::goal_kind_at(g as usize)
         }
     }
 
     fn goal_of(unit: u64) -> u64 {
         let t = token();
-        // SAFETY: a live complex unit
-        unsafe { UnitView::of(&t, unit) }.map_or(0, |u| u.goal_handle())
+        unit_view(&t, unit).map_or(0, |u| u.goal_handle())
     }
 
     fn finish(unit: u64) {
@@ -543,8 +529,7 @@ mod game {
         let location = kind == GOAL_LOCATION;
         let (alive, start, command) = {
             let t = token();
-            // SAFETY: the caller's contract
-            let u = unsafe { UnitView::of(&t, unit) }.expect("a live unit");
+            let u = unit_view(&t, unit).expect("a live unit");
             let (tx, ty) = u.tile_xy();
             let alive = u.hit_points() >= 1 && !crate::world_field!(u.complex(), mIsDisabled) && u.tile().is_some();
             (alive, sector_at(tx, ty), u.command_type())
@@ -559,7 +544,7 @@ mod game {
                 if command != crate::units::location::ACTION_IDLE as u32 {
                     return finish(unit);
                 }
-            } else if !unsafe { goal_obj::base(goal) }.b1c {
+            } else if !goal_obj::goal_b1c(goal) {
                 keep_attack = true;
                 if host(EE_UNITS_WP_QUEUE_LENGTH, unit, 0) < 2 {
                     return finish(unit);
@@ -584,7 +569,7 @@ mod game {
             });
             for p in kept.iter().rev() {
                 let current = goal_of(unit);
-                let arg = current != 0 && unsafe { goal_obj::base(current) }.b1c;
+                let arg = current != 0 && goal_obj::goal_b1c(current);
                 let forced = location && crate::units::location::get(goal).forced_move;
                 let g = new_auto_waypoint(*p, arg, forced);
                 if !keep_attack {
@@ -609,12 +594,12 @@ mod game {
             let (x, y) = (i64::from(um::floor(at[0])), i64::from(um::floor(at[1])));
             let tile = {
                 let t = token();
-                unsafe { UnitView::of(&t, unit) }.map_or((0, 0), |u| u.tile_xy())
+                unit_view(&t, unit).map_or((0, 0), |u| u.tile_xy())
             };
             if tile == (x, y) {
                 return finish(unit);
             }
-            if let Some(b) = unsafe { list(unit) }.back() {
+            if let Some(b) = with_list(unit, |l| l.back().copied()).flatten() {
                 if i64::from(um::floor(b.location[0])) == x && i64::from(um::floor(b.location[1])) == y {
                     return finish(unit);
                 }
@@ -628,21 +613,30 @@ mod game {
         finish(unit);
     }
 
+    /// Runs `f` on `unit`'s waypoint deque (reads the owned `Box<EeUnitsWaypoints>` pointer from `Units`).
+    pub(crate) fn with_list<R>(unit: u64, f: impl FnOnce(&mut EeUnitsWaypoints) -> R) -> Option<R> {
+        let ptr = with_unit(unit, |u| u.waypoints)?;
+        if ptr == 0 {
+            return None;
+        }
+        // SAFETY: `Unit::waypoints` owns a live `Box<EeUnitsWaypoints>` for every complex unit
+        Some(f(unsafe { &mut *(ptr as *mut EeUnitsWaypoints) }))
+    }
+
     /// The unit's list (`unit` a live `EEComplexUnit*`).
     ///
     /// # Safety
     /// `unit` is a live complex unit; the list is not used across a call that could delete the unit.
     pub unsafe fn list<'a>(unit: u64) -> &'a mut EeUnitsWaypoints {
-        // SAFETY: the caller's contract; the member's first word is the list's handle, never null
-        unsafe {
-            &mut *(std::ptr::read((unit as usize + layout().complex_waypoints as usize) as *const usize)
-                as *mut EeUnitsWaypoints)
-        }
+        let ptr = with_unit(unit, |u| u.waypoints).expect("live complex unit waypoints");
+        // SAFETY: the caller's contract; `Unit::waypoints` is non-null for every complex unit
+        unsafe { &mut *(ptr as *mut EeUnitsWaypoints) }
     }
 
     fn reset_collision_count(u: &UnitView<'_>) {
-        // SAFETY: the unit's own record, written on the simulation thread
-        unsafe { (*(u.complex().ptr() as *mut EeUnitsComplexUnitFields)).mCollisionResolutionCount = 0.0 };
+        with_unit_mut(u.handle(), |unit| {
+            unit.complex.mCollisionResolutionCount = 0.0;
+        });
     }
 
     /// `AddWaypoint(at, snap)`: off-map points are refused unless snapped (the snap's closest tile is not read).
@@ -651,13 +645,12 @@ mod game {
     /// `unit` is a live complex unit.
     pub unsafe fn add(unit: u64, at: [f32; 3], snap: bool) {
         let t = token();
-        // SAFETY: the caller's contract
-        let Some(u) = (unsafe { UnitView::of(&t, unit) }) else { return };
+        let Some(u) = unit_view(&t, unit) else { return };
         if !snap {
             if let Some(m) = WorldView::global(&t).and_then(|w| w.map()) {
-                let (x, y) = (um::floor(at[0]) as c_long, um::floor(at[1]) as c_long);
+                let (x, y) = (um::floor(at[0]) as i32, um::floor(at[1]) as i32);
                 let f = m.rts();
-                let (a, b, c): (c_long, c_long, c_long) = (
+                let (a, b, c): (i32, i32, i32) = (
                     crate::world_field!(f, mL195608),
                     crate::world_field!(f, mL19560C),
                     crate::world_field!(f, mL195610),
@@ -668,8 +661,7 @@ mod game {
             }
         }
         let from = u.location();
-        // SAFETY: the caller's contract
-        unsafe { list(unit) }.add(at, from);
+        with_list(unit, |l| l.add(at, from));
     }
 
     /// `NextWaypoint()`: the first dropped (7: none); the collision count reset either way.
@@ -678,9 +670,8 @@ mod game {
     /// `unit` is a live complex unit.
     pub unsafe fn next(unit: u64) -> i32 {
         let t = token();
-        // SAFETY: the caller's contract
-        let r = if unsafe { list(unit) }.pop_front().is_some() { 0 } else { EE_UNITS_WAYPOINTS_NONE };
-        if let Some(u) = unsafe { UnitView::of(&t, unit) } {
+        let r = if with_list(unit, |l| l.pop_front().is_some()).unwrap_or(false) { 0 } else { EE_UNITS_WAYPOINTS_NONE };
+        if let Some(u) = unit_view(&t, unit) {
             reset_collision_count(&u);
         }
         r
@@ -692,9 +683,8 @@ mod game {
     /// `unit` is a live complex unit.
     pub unsafe fn drop_path(unit: u64) {
         let t = token();
-        // SAFETY: the caller's contract
-        unsafe { list(unit) }.clear();
-        if let Some(u) = unsafe { UnitView::of(&t, unit) } {
+        with_list(unit, |l| l.clear());
+        if let Some(u) = unit_view(&t, unit) {
             reset_collision_count(&u);
         }
     }
@@ -705,11 +695,9 @@ mod game {
     /// `unit` is a live complex unit.
     pub unsafe fn snap_last(unit: u64) {
         let t = token();
-        // SAFETY: the caller's contract
-        let Some(u) = (unsafe { UnitView::of(&t, unit) }) else { return };
-        let l = unsafe { list(unit) };
+        let Some(u) = unit_view(&t, unit) else { return };
         let goal = u.goal_handle();
-        if l.is_empty() || goal == 0 {
+        if with_list(unit, |l| l.is_empty()).unwrap_or(true) || goal == 0 {
             return;
         }
         let Some((kind, _)) = u.goal() else { return };
@@ -720,10 +708,9 @@ mod game {
         // SAFETY: the unit's live goal
         unsafe { goal_obj::call(EE_UNITS_GOAL_LOCATION, goal, 0, 0, &mut io) };
         let at = [io.f[0], io.f[1], io.f[2]];
-        let l = unsafe { list(unit) };
-        let Some(last) = l.back().copied() else { return };
+        let Some(last) = with_list(unit, |l| l.back().copied()).flatten() else { return };
         if um::floor(last.location[0]) == um::floor(at[0]) && um::floor(last.location[1]) == um::floor(at[1]) {
-            l.pop_back();
+            with_list(unit, |l| l.pop_back());
             // SAFETY: as above
             unsafe { add(unit, at, false) };
         }
@@ -738,8 +725,7 @@ mod game {
         unsafe { snap_last(unit) };
         if taken {
             let t = token();
-            // SAFETY: as above
-            let goal = unsafe { UnitView::of(&t, unit) }.map_or(0, |u| u.goal_handle());
+            let goal = unit_view(&t, unit).map_or(0, |u| u.goal_handle());
             if goal != 0 {
                 // SAFETY: the unit's live goal
                 unsafe { goal_obj::call(EE_UNITS_GOAL_PATH_TAKEN, goal, unit, 0, std::ptr::null_mut()) };
@@ -753,8 +739,7 @@ mod game {
     /// `unit` is a live complex unit.
     pub unsafe fn adjust_path(unit: u64, path: &mut Vec<[f32; 3]>, smooth: bool) {
         let t = token();
-        // SAFETY: the caller's contract
-        let Some(u) = (unsafe { UnitView::of(&t, unit) }) else { return };
+        let Some(u) = unit_view(&t, unit) else { return };
         let Some(c) = u.class() else { return };
         let category = c.category();
         let body = if category < 256 { EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_ADJUST_PATH][category as usize] } else { 0 };
@@ -794,8 +779,7 @@ mod game {
     /// `unit` is a live complex unit.
     pub unsafe fn take_path(unit: u64, path: &mut Vec<[f32; 3]>, smooth: bool) {
         let t = token();
-        // SAFETY: the caller's contract
-        let tile = unsafe { UnitView::of(&t, unit) }.map_or((0, 0), |u| u.tile_xy());
+        let tile = unit_view(&t, unit).map_or((0, 0), |u| u.tile_xy());
         let skip = take_path_skip(tile, path);
         // SAFETY: as above
         unsafe { adjust_path(unit, path, smooth) };
@@ -842,11 +826,10 @@ pub fn ee_units_waypoints_group_path_goals(unit: u64, path: &[[f32; 3]]) {
 /// # Safety
 /// `unit` is a live complex unit.
 #[cfg(not(test))]
-pub unsafe fn waypoint_at_tile(unit: u64, x: std::os::raw::c_long, y: std::os::raw::c_long) -> Option<EeUnitsWaypoint> {
+pub unsafe fn waypoint_at_tile(unit: u64, x: i32, y: i32) -> Option<EeUnitsWaypoint> {
     // SAFETY: the caller's contract
     let i = unsafe { at_tile(unit, x as i64, y as i64) }?;
-    // SAFETY: as above
-    unsafe { list(unit) }.get(i).copied()
+    with_list(unit, |l| l.get(i).copied()).flatten()
 }
 
 #[cfg(test)]

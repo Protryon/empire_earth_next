@@ -6,7 +6,6 @@
 use crate::units::game_over::{check_game_over, GameOverHost, RecoverUnit};
 use crate::units::player_views::land_building;
 use crate::world::{PlayerView, UnitView, WorldRead, WorldView};
-use std::os::raw::c_long;
 
 /// the rules' `mGameOptions.mDefeatWithoutRecovery`
 pub const EE_UNITS_GAME_OVER_DEFEAT_RULE: i32 = 2;
@@ -65,13 +64,13 @@ impl GameOverHost for Game<'_> {
     }
     fn end_of_game_count(&mut self, player: u64) -> i64 {
         self.player(player).map_or(0, |p| {
-            let v: c_long = crate::world_field!(p.saved(), mEndOfGameCount);
+            let v: i32 = crate::world_field!(p.saved(), mEndOfGameCount);
             v as i64
         })
     }
     fn game_result(&mut self, player: u64) -> u64 {
         self.player(player).map_or(0, |p| {
-            let v: std::os::raw::c_ulong = crate::world_field!(p.saved(), mGameResult);
+            let v: u32 = crate::world_field!(p.saved(), mGameResult);
             v as u64
         })
     }

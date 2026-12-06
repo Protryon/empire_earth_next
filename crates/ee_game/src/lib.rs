@@ -308,18 +308,15 @@ pub unsafe fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_char)) {
         rts_free_node: |unit| rts::units::ffi::ee_rts_unit_free_node(unit as usize as *mut core::ffi::c_void),
         rts_reset: |unit| rts::units::ffi::ee_rts_unit_reset(unit as usize as *mut core::ffi::c_void),
         rts_initialize: |unit, linked| {
-            rts::units::ffi::ee_rts_unit_initialize(
-                unit as usize as *mut core::ffi::c_void,
-                linked as core::ffi::c_long,
-            )
+            rts::units::ffi::ee_rts_unit_initialize(unit as usize as *mut core::ffi::c_void, linked as i32)
         },
         msg_group_command: |group, target, player_id, command, queue| {
             gamecpp::message::ee_gamecpp_msg_group_command(
                 group as usize as *mut core::ffi::c_void,
                 target as usize as *mut core::ffi::c_void,
-                player_id as core::ffi::c_ulong,
-                command as core::ffi::c_long,
-                queue as core::ffi::c_long,
+                player_id as u32,
+                command as i32,
+                queue as i32,
             )
         },
         player_kill_unit: |player, unit| {
@@ -373,7 +370,7 @@ pub unsafe fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_char)) {
 /// `gWorld.GetUnit(id)` for ee_sim (rts/world.rs).
 #[cfg(not(test))]
 fn world_unit_hook(id: u32) -> usize {
-    rts::world::g_world_unit(id as std::os::raw::c_ulong)
+    rts::world::g_world_unit(id as u32)
 }
 
 /// A game message's unit order (ee_netmsg bodies.rs) by the units lane's body for it (ee_units ffi.rs): the sender (or
@@ -563,6 +560,8 @@ pub mod path_host;
 // the table of the game's functions the simulation calls (ee_sim host.rs), registered by ee_rust_init
 #[cfg(not(test))]
 mod sim_host;
+// game-side ownership of the simulation World (Phase 3 WP0)
+pub mod sim_world;
 // the continent manager's host (was EEAIContinentSave.cpp; player/tech round 8)
 pub mod continent_host;
 // the next engine's host and the seats' engine (was EECPNext.cpp; player/tech round 8)

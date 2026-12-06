@@ -10,8 +10,6 @@
 //! of tables (seen through [`TablesHost`]) and everything that makes GE objects: the textures, bitmaps, fonts and the
 //! controls' constructors.
 
-use core::ffi::{c_long, c_ulong};
-
 use crate::button::UiColor;
 use crate::ids::UIDbControlType as T;
 use crate::layout::{Layout, PROPORTIONAL};
@@ -19,18 +17,18 @@ use crate::rect::{um_floor, UiRect};
 
 /// The control types `CreateControl` dispatches on (`UIDbControlType`; private: the generated header would clash with
 /// wingdi's BITMAP).
-const BITMAP: c_ulong = T::kDbControlBitmap as c_ulong;
-const EDITABLE_COMBO_BOX: c_ulong = T::kDbControlEditableComboBox as c_ulong;
-const COMBO_BOX: c_ulong = T::kDbControlComboBox as c_ulong;
-const NUMBER_MULTI_LINE_EDIT_BOX: c_ulong = T::kDbControlNumberMultiLineEditBox as c_ulong;
-const MULTI_LINE_EDIT_BOX: c_ulong = T::kDbControlMultiLineEditBox as c_ulong;
-const LIST_BOX: c_ulong = T::kDbControlListBox as c_ulong;
-const AUTO_SELECT_LIST_BOX: c_ulong = T::kDbControlAutoSelectListBox as c_ulong;
-const MULTI_LINE_TEXT_LABEL: c_ulong = T::kDbControlMultiLineTextLabel as c_ulong;
-const NUMBER_MULTI_LINE_TEXT_LABEL: c_ulong = T::kDbControlNumberMultiLineTextLabel as c_ulong;
-const FILE_LIST_BOX: c_ulong = T::kDbControlFileListBox as c_ulong;
-const MULTI_LINE_HELP_TEXT_LABEL: c_ulong = T::kDbControlMultiLineHelpTextLabel as c_ulong;
-const SCROLLING_TEXT_LABEL: c_ulong = T::kDbControlScrollingTextLabel as c_ulong;
+const BITMAP: u32 = T::kDbControlBitmap as u32;
+const EDITABLE_COMBO_BOX: u32 = T::kDbControlEditableComboBox as u32;
+const COMBO_BOX: u32 = T::kDbControlComboBox as u32;
+const NUMBER_MULTI_LINE_EDIT_BOX: u32 = T::kDbControlNumberMultiLineEditBox as u32;
+const MULTI_LINE_EDIT_BOX: u32 = T::kDbControlMultiLineEditBox as u32;
+const LIST_BOX: u32 = T::kDbControlListBox as u32;
+const AUTO_SELECT_LIST_BOX: u32 = T::kDbControlAutoSelectListBox as u32;
+const MULTI_LINE_TEXT_LABEL: u32 = T::kDbControlMultiLineTextLabel as u32;
+const NUMBER_MULTI_LINE_TEXT_LABEL: u32 = T::kDbControlNumberMultiLineTextLabel as u32;
+const FILE_LIST_BOX: u32 = T::kDbControlFileListBox as u32;
+const MULTI_LINE_HELP_TEXT_LABEL: u32 = T::kDbControlMultiLineHelpTextLabel as u32;
+const SCROLLING_TEXT_LABEL: u32 = T::kDbControlScrollingTextLabel as u32;
 
 /// `kScrollBarWidth`: a combo box's closed height when its font is not scaled to it.
 const SCROLL_BAR_WIDTH: f32 = 20.0;
@@ -117,32 +115,31 @@ pub struct DbControl {
 const _: () = assert!(core::mem::size_of::<DbControl>() == 860);
 
 /// `UIControlsTable`'s plain members in their C++ order (the record starts at `mBackgroundOpacity`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TableFields {
     pub background_opacity: f32,
     pub text_box_opacity: f32,
     pub scroll_bar_bg_opacity: f32,
     /// `mUnknown100`: the record's unused id, copied and never read.
-    pub unknown100: c_long,
-    pub id: c_long,
-    pub form_id: c_long,
-    pub group: c_ulong,
-    pub control_type: c_ulong,
-    pub form_index: c_long,
-    pub border_thickness: c_long,
-    pub string_table_id: c_ulong,
-    pub font_table_index: c_ulong,
-    pub blink_rate: c_long,
-    pub string_table_begin: c_long,
-    pub string_table_end: c_long,
-    pub text_alignment: c_long,
-    pub max_chars: c_long,
-    pub start_current_selection: c_long,
-    pub start_range: c_long,
-    pub end_range: c_long,
-    pub current_range: c_long,
-    pub page_size: c_long,
+    pub unknown100: i32,
+    pub id: i32,
+    pub form_id: i32,
+    pub group: u32,
+    pub control_type: u32,
+    pub form_index: i32,
+    pub border_thickness: i32,
+    pub string_table_id: u32,
+    pub font_table_index: u32,
+    pub blink_rate: i32,
+    pub string_table_begin: i32,
+    pub string_table_end: i32,
+    pub text_alignment: i32,
+    pub max_chars: i32,
+    pub start_current_selection: i32,
+    pub start_range: i32,
+    pub end_range: i32,
+    pub current_range: i32,
+    pub page_size: i32,
     pub is_visible: bool,
     pub start_checked: bool,
     pub list_box_always_dirty: bool,
@@ -211,7 +208,7 @@ pub fn init() -> TableFields {
 }
 
 /// `CalculateColor`: a record's 0..255 components scaled by `1.0f / 255.0f`.
-pub fn color(red: c_ulong, green: c_ulong, blue: c_ulong) -> UiColor {
+pub fn color(red: u32, green: u32, blue: u32) -> UiColor {
     const SCALE: f32 = 1.0 / 255.0;
     UiColor { red: red as f32 * SCALE, green: green as f32 * SCALE, blue: blue as f32 * SCALE }
 }
@@ -229,34 +226,34 @@ pub fn from_record(r: &DbControl) -> Table {
         right_offset: r.right_offset,
         top_offset: r.top_offset,
         bottom_offset: r.bottom_offset,
-        left_type: r.left_offset_type as c_ulong,
-        right_type: r.right_offset_type as c_ulong,
-        top_type: r.top_offset_type as c_ulong,
-        bottom_type: r.bottom_offset_type as c_ulong,
+        left_type: r.left_offset_type as u32,
+        right_type: r.right_offset_type as u32,
+        top_type: r.top_offset_type as u32,
+        bottom_type: r.bottom_offset_type as u32,
     };
     let fields = TableFields {
         background_opacity: r.background_opacity,
         text_box_opacity: r.text_box_opacity,
         scroll_bar_bg_opacity: r.scroll_bar_bg_opacity,
-        unknown100: r.unused_db_record_id as c_long,
-        id: r.id as c_long,
-        form_id: r.form_id as c_long,
-        group: r.group as c_ulong,
-        control_type: r.control_type as c_ulong,
-        form_index: r.form_index as c_long,
-        border_thickness: r.border_thickness as c_long,
-        string_table_id: if r.string_table_id > 0 { r.string_table_id as c_ulong } else { 0 },
-        font_table_index: r.font_table_index as c_ulong,
-        blink_rate: r.blink_rate as c_long,
-        string_table_begin: r.string_table_begin as c_long,
-        string_table_end: r.string_table_end as c_long,
-        text_alignment: r.text_alignment as c_long,
-        max_chars: r.max_chars as c_long,
-        start_current_selection: r.start_current_selection as c_long,
-        start_range: r.start_range as c_long,
-        end_range: r.end_range as c_long,
-        current_range: r.current_range as c_long,
-        page_size: r.page_size as c_long,
+        unknown100: r.unused_db_record_id as i32,
+        id: r.id as i32,
+        form_id: r.form_id as i32,
+        group: r.group as u32,
+        control_type: r.control_type as u32,
+        form_index: r.form_index as i32,
+        border_thickness: r.border_thickness as i32,
+        string_table_id: if r.string_table_id > 0 { r.string_table_id as u32 } else { 0 },
+        font_table_index: r.font_table_index as u32,
+        blink_rate: r.blink_rate as i32,
+        string_table_begin: r.string_table_begin as i32,
+        string_table_end: r.string_table_end as i32,
+        text_alignment: r.text_alignment as i32,
+        max_chars: r.max_chars as i32,
+        start_current_selection: r.start_current_selection as i32,
+        start_range: r.start_range as i32,
+        end_range: r.end_range as i32,
+        current_range: r.current_range as i32,
+        page_size: r.page_size as i32,
         is_visible: r.is_visible != 0,
         start_checked: r.start_checked != 0,
         list_box_always_dirty: r.list_box_always_dirty != 0,
@@ -272,22 +269,18 @@ pub fn from_record(r: &DbControl) -> Table {
     Table {
         fields,
         layout,
-        background: color(r.background_red as c_ulong, r.background_green as c_ulong, r.background_blue as c_ulong),
+        background: color(r.background_red as u32, r.background_green as u32, r.background_blue as u32),
         text_foreground: color(
-            r.text_foreground_red as c_ulong,
-            r.text_foreground_green as c_ulong,
-            r.text_foreground_blue as c_ulong,
+            r.text_foreground_red as u32,
+            r.text_foreground_green as u32,
+            r.text_foreground_blue as u32,
         ),
         selected_list_box: color(
-            r.selected_list_box_red as c_ulong,
-            r.selected_list_box_green as c_ulong,
-            r.selected_list_box_blue as c_ulong,
+            r.selected_list_box_red as u32,
+            r.selected_list_box_green as u32,
+            r.selected_list_box_blue as u32,
         ),
-        focused_line: color(
-            r.focused_line_red as c_ulong,
-            r.focused_line_green as c_ulong,
-            r.focused_line_blue as c_ulong,
-        ),
+        focused_line: color(r.focused_line_red as u32, r.focused_line_green as u32, r.focused_line_blue as u32),
         normal_rect: texture_rect(r.normal_left, r.normal_top, r.normal_right, r.normal_bottom),
         focused_rect: texture_rect(r.focused_left, r.focused_top, r.focused_right, r.focused_bottom),
         pressed_rect: texture_rect(r.pressed_left, r.pressed_top, r.pressed_right, r.pressed_bottom),
@@ -300,12 +293,11 @@ pub fn record_is_control(id: i32) -> bool {
 }
 
 /// A table's identity as `AddControlLike` and `MoveControlsHorizontally` search the static array.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TableKey {
-    pub id: c_long,
-    pub form_id: c_long,
-    pub form_index: c_long,
+    pub id: i32,
+    pub form_id: i32,
+    pub form_index: i32,
 }
 
 /// The static array of tables (`sUIControlsArray`), a slot at a time.
@@ -323,7 +315,7 @@ pub trait TablesHost {
 
 /// `AddControlLike`'s searches: the slot of the template (the last table with that id) when no table has the new
 /// id and no table of the template's form has the form index; `None` is `kErrorNotFound`.
-pub fn find_template(h: &impl TablesHost, template_id: c_long, id: c_long, form_index: c_long) -> Option<usize> {
+pub fn find_template(h: &impl TablesHost, template_id: i32, id: i32, form_index: i32) -> Option<usize> {
     let mut template = None;
     for i in 0..h.len() {
         if let Some(k) = h.key(i) {
@@ -353,16 +345,16 @@ pub fn find_template(h: &impl TablesHost, template_id: c_long, id: c_long, form_
 pub fn like(
     fields: &mut TableFields,
     layout: &mut Layout,
-    id: c_long,
-    form_index: c_long,
-    group: c_ulong,
+    id: i32,
+    form_index: i32,
+    group: u32,
     left: f32,
     right: f32,
     top: f32,
     bottom: f32,
-    string_table_begin: c_long,
-    string_table_end: c_long,
-    help_string_id: c_ulong,
+    string_table_begin: i32,
+    string_table_end: i32,
+    help_string_id: u32,
 ) {
     fields.id = id;
     fields.form_index = form_index;
@@ -387,12 +379,12 @@ pub fn like(
 /// index in `first..=last` whose left and right are fractions of the window -> how many moved.
 pub fn move_horizontally(
     h: &mut impl TablesHost,
-    form_id: c_long,
-    first: c_long,
-    last: c_long,
+    form_id: i32,
+    first: i32,
+    last: i32,
     left_delta: f32,
     right_delta: f32,
-) -> c_long {
+) -> i32 {
     let mut count = 0;
     for i in 0..h.len() {
         let Some(k) = h.key(i) else { continue };
@@ -413,7 +405,7 @@ pub fn move_horizontally(
 
 /// `SetupFont`: a scaled font's size follows the window (not the control) when asked, and always for the controls
 /// with lines of text (combo boxes, multi-line edit boxes and labels, list boxes, the scrolling label).
-pub fn font_scales_to_window(control_type: c_ulong, scale_to_window: bool) -> bool {
+pub fn font_scales_to_window(control_type: u32, scale_to_window: bool) -> bool {
     scale_to_window
         || matches!(
             control_type,
@@ -432,20 +424,20 @@ pub fn font_scales_to_window(control_type: c_ulong, scale_to_window: bool) -> bo
 }
 
 /// A font scaled to the control: the control's height less twice the border.
-pub fn control_font_size(height: f32, border: c_long) -> c_long {
+pub fn control_font_size(height: f32, border: i32) -> i32 {
     um_floor(height - border.wrapping_mul(2) as f32)
 }
 
 /// A font scaled to the window: the table font's height by the window's height over the form's designed height.
-pub fn window_font_size(font_height: c_long, window_height: c_ulong, designed_height: c_ulong) -> c_long {
+pub fn window_font_size(font_height: i32, window_height: u32, designed_height: u32) -> i32 {
     um_floor(font_height as f32 * window_height as f32 / designed_height as f32)
 }
 
 /// `SetupStringArray`: the strings `begin..=end` of the string table, none unless `begin` is positive and `end` not
 /// before it -> their count.
-pub fn string_count(begin: c_long, end: c_long) -> c_ulong {
+pub fn string_count(begin: i32, end: i32) -> u32 {
     if begin > 0 && end >= begin {
-        (end - begin + 1) as c_ulong
+        (end - begin + 1) as u32
     } else {
         0
     }
@@ -453,7 +445,7 @@ pub fn string_count(begin: c_long, end: c_long) -> c_ulong {
 
 /// `CreateControl`'s and `RelayoutControl`'s parent: the window, one pixel short on the right and bottom unless the
 /// form uses exclusive coordinates.
-pub fn parent_rect(window_width: c_ulong, window_height: c_ulong, exclusive: bool) -> UiRect {
+pub fn parent_rect(window_width: u32, window_height: u32, exclusive: bool) -> UiRect {
     let offset = if exclusive { 0.0 } else { 1.0 };
     UiRect::new(0.0, 0.0, window_width as f32 - offset, window_height as f32 - offset)
 }
@@ -471,7 +463,7 @@ pub fn font_rect(rect: &UiRect, exclusive: bool) -> UiRect {
 
 /// `CreateComboBox`: the closed box's rectangle (the font's height plus the borders tall when the font is scaled to
 /// the control, else 20 pixels) and the list's height (the rest of the control's rectangle, at least 1).
-pub fn combo_list(rect: &UiRect, scale_to_control: bool, font_height: c_long, border: c_long) -> (UiRect, c_long) {
+pub fn combo_list(rect: &UiRect, scale_to_control: bool, font_height: i32, border: i32) -> (UiRect, i32) {
     let bottom = if scale_to_control {
         rect.top + (font_height as f32 + border as f32 * 2.0)
     } else {
@@ -484,7 +476,7 @@ pub fn combo_list(rect: &UiRect, scale_to_control: bool, font_height: c_long, bo
 
 /// `CreateFileComboBox`: the box's width (one more than the rectangle's) and height (the rectangle's, floored, plus
 /// one).
-pub fn file_combo_size(rect: &UiRect) -> (f32, c_long) {
+pub fn file_combo_size(rect: &UiRect) -> (f32, i32) {
     (rect.width() + 1.0, um_floor(rect.height()) + 1)
 }
 
@@ -498,7 +490,7 @@ pub fn scroll_bar_length(rect: &UiRect, vertical: bool) -> f32 {
 }
 
 /// `CreateSlider`: the page size, capped below the range.
-pub fn slider_page_size(start_range: c_long, end_range: c_long, page_size: c_long) -> c_long {
+pub fn slider_page_size(start_range: i32, end_range: i32, page_size: i32) -> i32 {
     let range = end_range.wrapping_sub(start_range);
     if page_size >= range {
         range.wrapping_sub(1)

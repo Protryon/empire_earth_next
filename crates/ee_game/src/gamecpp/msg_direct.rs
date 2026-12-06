@@ -3,7 +3,7 @@
 //! C++ statement; game core round 24). A test binary has no game objects: these are only called by the bodies.
 #![cfg_attr(test, allow(dead_code))]
 
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::c_void;
 
 use ee_base::math::types::Ge2DPoint;
 use ee_base::ts::{EeTsLock, EeTsSection, EeTsThread};
@@ -30,7 +30,7 @@ pub(crate) fn ui_set_lag_status(lag: u16, status: u8) {
 
 /// `gUserInterface->SetLoadPercent(player, percent)` (0x443).
 pub(crate) fn ui_set_load_percent(player: i32, percent: u32) {
-    post(0x443, player as c_long as isize as usize, percent as usize);
+    post(0x443, player as i32 as isize as usize, percent as usize);
 }
 
 /// `gUserInterface->PostLobbyUpdateGameOptions()` (0x437).
@@ -40,7 +40,7 @@ pub(crate) fn ui_lobby_update_options() {
 
 /// `gUserInterface->PostLobbyUpdatePlayer(x, y)` (0x436).
 pub(crate) fn ui_lobby_update_player(x: i64, y: i64) {
-    post(0x436, x as c_long as isize as usize, y as c_long as isize as usize);
+    post(0x436, x as i32 as isize as usize, y as i32 as isize as usize);
 }
 
 /// `gUserInterface->CloseForm(NULL)` (0x419).
@@ -202,13 +202,13 @@ pub(crate) fn fast_selection_lock(server: bool, enter: bool) {
 
 // ---- the threads (the physics', the graphics', the data preloading's)
 
-fn thread_post(thread: *mut EeTsThread, message: c_ulong, p1: usize, p2: usize) {
+fn thread_post(thread: *mut EeTsThread, message: u32, p1: usize, p2: usize) {
     // SAFETY: a live thread of the game
     unsafe { ee_base::ts::ee_ts_thread_post(thread, message, p1 as *mut c_void, p2 as *mut c_void, true) };
 }
 
 /// `gPhysics->mThread->Post(message, NULL, NULL, true)`.
-pub(crate) fn physics_post(message: c_ulong) {
+pub(crate) fn physics_post(message: u32) {
     thread_post(records::g_physics_rts().mThread.cast(), message, 0, 0);
 }
 
@@ -234,15 +234,15 @@ pub(crate) fn graphics_post_flag_5b(flag: bool) {
 
 /// `gDataPreLoading->PostUnloadUnitClass(player, class)` (0x409) or `PostLoadUnitClass` (0x404); the object's
 /// `mThread` is at its address.
-pub(crate) fn preload_post_class(load: bool, player: c_ulong, class: c_ulong) {
+pub(crate) fn preload_post_class(load: bool, player: u32, class: u32) {
     let preloading = get!(gDataPreLoading) as *const *mut EeTsThread;
     // SAFETY: the live preloading object's first member
     let thread = unsafe { *preloading };
     thread_post(
         thread,
         if load { 0x404 } else { 0x409 },
-        player as c_long as isize as usize,
-        class as c_long as isize as usize,
+        player as i32 as isize as usize,
+        class as i32 as isize as usize,
     );
 }
 
@@ -269,9 +269,9 @@ pub(crate) fn saved_group(pl: P, i: i64) -> P {
 /// `pl->mSavedGroups.Record(op, series, value)` (EEPlayerStatistics::Record, EEPlayer.cpp: op 0 Set, 1 raised, 2
 /// lowered; nothing while shutting down, loading a saved game, or in the scenario editor outside the game screen;
 /// at the physics' game time).
-pub(crate) fn statistics_record(pl: P, op: u32, series: c_long, value: c_long) {
+pub(crate) fn statistics_record(pl: P, op: u32, series: i32, value: i32) {
     use ee_sim::units::player_stats::{EE_UNITS_STATS_EDITOR, EE_UNITS_STATS_LOADING, EE_UNITS_STATS_SHUTDOWN};
-    let time = if get!(gPhysics).is_null() { 0 } else { records::g_physics_saved().mGameTime as c_ulong };
+    let time = if get!(gPhysics).is_null() { 0 } else { records::g_physics_saved().mGameTime as u32 };
     let w = records::g_fields();
     let flags = if ee_base::util::system::ee_util_shutdown_in_progress() {
         EE_UNITS_STATS_SHUTDOWN
@@ -290,12 +290,12 @@ pub(crate) fn statistics_record(pl: P, op: u32, series: c_long, value: c_long) {
 }
 
 /// `pl->AddTribute(direction, resource, amount)`: the tribute statistics (direction 0 paid, 1 received).
-pub(crate) fn add_tribute(pl: P, direction: c_long, resource: c_long, amount: c_long) {
+pub(crate) fn add_tribute(pl: P, direction: i32, resource: i32, amount: i32) {
     // SAFETY: the live player's saved record
     let saved = unsafe { &mut *records::pl_saved(pl) };
     let at = (direction * 5 + resource - 2) as usize;
-    saved.mTributes[at] = saved.mTributes[at].wrapping_add(amount as c_ulong);
-    statistics_record(pl, 1, (direction != 0) as c_long + 0x11, amount);
+    saved.mTributes[at] = saved.mTributes[at].wrapping_add(amount as u32);
+    statistics_record(pl, 1, (direction != 0) as i32 + 0x11, amount);
 }
 
 /// `ee_units_player_econ(EEPlayerRefs(pl), kind, object, a, b, c, d, e, f, text)` (EEPlayer.cpp's forwarders).
@@ -328,7 +328,7 @@ pub(crate) fn player_econ(pl: P, kind: u32, object: P, a: i64, b: i64, c: i64, f
 }
 
 /// `pl->RefundTechnology(technology, unit type, fraction)` (EEPlayer's; no player class overrides it).
-pub(crate) fn refund_technology(pl: P, technology: P, unit_type: c_long, fraction: f32) {
+pub(crate) fn refund_technology(pl: P, technology: P, unit_type: i32, fraction: f32) {
     use ee_sim::units::player_econ::EE_UNITS_ECON_REFUND_TECHNOLOGY;
     player_econ(pl, EE_UNITS_ECON_REFUND_TECHNOLOGY, technology, unit_type as i64, 0, 0, fraction, 0);
 }
@@ -340,9 +340,9 @@ pub(crate) fn can_buy_civilization() -> bool {
 }
 
 /// `group->GetFormation()->mType` (the group's formation: its record EeFormationFields).
-pub(crate) fn group_formation_type(group: P) -> c_long {
+pub(crate) fn group_formation_type(group: P) -> i32 {
     // SAFETY: a live group's record (at its address)
-    let formation = unsafe { (*(group as *const ee_sim::units::group_obj::EeUnitsGroup)).mFormation } as u64;
+    let formation = ee_sim::units::group_obj::formation_of(group as u64);
     // SAFETY: the group's live formation
     unsafe { ee_sim::formations::units::formation_fields(formation).mType }
 }
@@ -353,20 +353,15 @@ pub(crate) fn formation_set_b5c(formation: P, flag: bool) {
     unsafe { ee_sim::formations::units::formation_fields(formation as u64).mB5C = flag };
 }
 
-// ---- the goals (their head: the record EeUnitsGoalBase at the goal's address)
+// ---- the goals (stored in ee_sim::world::goal::Goals)
 
 fn goal_kind(goal: P) -> u8 {
-    if goal == 0 {
-        return 0;
-    }
-    // SAFETY: a live goal's head
-    unsafe { (*(goal as *const ee_sim::units::goal_obj::EeUnitsGoalBase)).kind }
+    ee_sim::units::goal_obj::goal_kind_at(goal)
 }
 
 /// `goal->GetCreationTime()`.
-pub(crate) fn goal_creation_time(goal: P) -> c_ulong {
-    // SAFETY: a live goal's head
-    unsafe { (*(goal as *const ee_sim::units::goal_obj::EeUnitsGoalBase)).creation_time }
+pub(crate) fn goal_creation_time(goal: P) -> u32 {
+    ee_sim::units::goal_obj::goal_creation_time(goal as u64)
 }
 
 /// `goal != NULL && goal->mKind == kind` (ee/EEUGRust.h's casts).
@@ -382,7 +377,7 @@ pub(crate) fn goal_has_location(goal: P) -> bool {
 
 /// `EEGetTradePrice(pl, resource, buy)` (EEComplexUnit.cpp): the market price from the world table's rate and the
 /// player's trade balance in the resource.
-pub(crate) fn trade_price(pl: P, resource: c_long, buy: u8) -> i64 {
+pub(crate) fn trade_price(pl: P, resource: i32, buy: u8) -> i64 {
     use ee_data::world_constants::EEWorldConstant::{kWorldTradeRateFoodWood, kWorldTradeRateStoneIron};
     let entry = |c: ee_data::world_constants::EEWorldConstant| ee_data::tables::ee_data_world_entry(c as u32);
     // SAFETY: the live player's saved record
@@ -394,7 +389,7 @@ pub(crate) fn trade_price(pl: P, resource: c_long, buy: u8) -> i64 {
         6 => entry(kWorldTradeRateStoneIron).mFloatValue2,
         _ => 1.0,
     };
-    ee_sim::netmsg::execute::ffi::ee_netmsg_trade_price(rate, trade as i64, buy) as c_long as i64
+    ee_sim::netmsg::execute::ffi::ee_netmsg_trade_price(rate, trade as i64, buy) as i32 as i64
 }
 
 /// `sound->Play()` (volume 1, pan 0, pitch 1: preload_media.rs).

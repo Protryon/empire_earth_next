@@ -3,8 +3,6 @@
 // `c_ulong` is 32 bits on Windows and 64 elsewhere: the casts to the 32-bit words are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::os::raw::c_long;
-
 use super::influence::{self, EeCpInfluence, EeCpRect};
 
 /// The last save version whose computer players hold the deleted C++ managers' blocks in the original's layout.
@@ -57,10 +55,10 @@ pub unsafe fn influence_enemies(
     r: EeCpRect,
     with_first: bool,
     sum: bool,
-) -> c_long {
+) -> i32 {
     // SAFETY: the caller's contract
     let Some(enemies) = (unsafe { influence::world_enemies(world, player, t.players(), with_first) }) else {
         return 0;
     };
-    (if sum { t.sum_enemy_value(&enemies, r) } else { t.enemy_value(&enemies, r.left, r.top) }) as c_long
+    (if sum { t.sum_enemy_value(&enemies, r) } else { t.enemy_value(&enemies, r.left, r.top) }) as i32
 }

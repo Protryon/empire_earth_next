@@ -21,7 +21,7 @@ use super::fields::EeCpFields;
 use super::lists::{centers_digest, lists_digest};
 use super::placement::{placement_digest, EeCpPlacement};
 use crate::app::capture_record::{self, FNV_BASIS};
-use crate::world::view::{PlayerView, UnitView, WorldRead};
+use crate::world::player::Player;
 
 thread_local! {
     static PLACE_DEPTH: Cell<i32> = const { Cell::new(0) };
@@ -101,13 +101,14 @@ unsafe fn placement_parts(placement: u64) -> ([i32; 2], *const EeCpPlacement) {
     unsafe { ([(*o).town[0] as i32, (*o).town[1] as i32], (*o).rust) }
 }
 
-/// The player's `mPlacement` (0: none).
-///
-/// # Safety
-/// `player` is a live `EEComputerPlayer`'s `EEPlayer*`.
-unsafe fn player_placement(player: u64) -> u64 {
-    // SAFETY: the caller's contract
-    unsafe { (*super::objects::objects_of(player)).mPlacement as u64 }
+/// The computer player's state (CPEV, at the close): the record's hash, the lists' digest, the town centre tile.
+fn player_ref<'a>(player: u64) -> Option<&'a Player> {
+    if player == 0 {
+        None
+    } else {
+        // SAFETY: `player` is a live `Player` for the duration of the capture call
+        Some(unsafe { &*(player as usize as *const Player) })
+    }
 }
 
 impl EeCpPlaceScope {
@@ -132,26 +133,15 @@ impl EeCpPlaceScope {
         }
     }
     /// The computer player's state (CPEV, at the close): the record's hash, the lists' digest, the town centre tile.
-    ///
-    /// # Safety
-    /// `self.player` is 0 or a live `EEComputerPlayer`'s `EEPlayer*`.
-    unsafe fn player_state(&mut self) {
-        if self.player == 0 {
-            return;
-        }
-        let t = unsafe { WorldRead::begin() };
-        // SAFETY: the caller's contract: a computer player
-        let Some(p) = (unsafe { PlayerView::of(&t, self.player) }) else { return };
-        // SAFETY: as above
-        let fields = unsafe { &*p.computer_fields().ptr() };
-        let h = fields_hash(fields);
+    fn player_state(&mut self) {
+        let Some(cp) = player_ref(self.player).and_then(Player::computer) else { return };
+        let h = fields_hash(&cp.fields);
         self.word(h as u32);
         self.word((h >> 32) as u32);
-        for w in lists_digest(fields.lists()) {
+        for w in lists_digest(cp.fields.lists()) {
             self.word(w);
         }
-        // SAFETY: as above
-        let placement = unsafe { player_placement(self.player) };
+        let placement = cp.objects.mPlacement as u64;
         if placement != 0 {
             // SAFETY: the player's live placement
             let (town, _) = unsafe { placement_parts(placement) };
@@ -161,7 +151,7 @@ impl EeCpPlaceScope {
     }
 }
 
-/// Opens a scope of `method` for the computer player `player` (its `EEPlayer*`; 0: none), CPEV when `events`.
+/// Opens a scope of `method` for the computer player `player` (0: none), CPEV when `events`.
 /// `None` when it does not record; close it with [`scope_end`] and the same `events` either way.
 pub fn scope_begin(player: u64, method: u32, events: bool) -> Option<EeCpPlaceScope> {
     let active = capture_record::active();
@@ -170,13 +160,7 @@ pub fn scope_begin(player: u64, method: u32, events: bool) -> Option<EeCpPlaceSc
     if !enter(events, active, thread) {
         return None;
     }
-    let player_id = if player == 0 {
-        0xffff_ffff
-    } else {
-        // SAFETY: the simulation thread holds the world; `player` is a live player handle
-        let t = unsafe { WorldRead::begin() };
-        unsafe { PlayerView::of(&t, player) }.map_or(0xffff_ffff, |p| p.id())
-    };
+    let player_id = player_ref(player).map_or(0xffff_ffff, Player::raw_id);
     Some(EeCpPlaceScope { player, events, method, player_id, words: Vec::new() })
 }
 
@@ -185,8 +169,7 @@ pub fn scope_end(scope: Option<EeCpPlaceScope>, events: bool) {
     leave(events);
     let Some(mut s) = scope else { return };
     if s.events {
-        // SAFETY: the scope's player is live for the call it wraps
-        unsafe { s.player_state() };
+        s.player_state();
     }
     record(&s).commit();
 }
@@ -194,9 +177,8 @@ pub fn scope_end(scope: Option<EeCpPlaceScope>, events: bool) {
 impl EeCpPlaceScope {
     /// A unit's id (`unit` its `RTSUnit*`; 0: none, recorded as 0xfffffffe).
     pub fn record_unit(&mut self, unit: u64) {
-        // SAFETY: the simulation thread holds the world; `unit` is 0 or a live unit
-        let t = unsafe { WorldRead::begin() };
-        let id = unsafe { UnitView::of(&t, unit) }.map_or(0xffff_fffe, |u| u.id());
+        let id =
+            crate::world::unit::with_units(|units| units.get_by_handle(unit).map_or(0xffff_fffe, |u| u.rts.mUnitID));
         self.word(id);
     }
 
@@ -206,13 +188,10 @@ impl EeCpPlaceScope {
         unsafe { self.state(placement) };
     }
 
-    /// Every resource centre of the computer player `player` (its `EEPlayer*`): their count and FNV-1a 64.
+    /// Every resource centre of the computer player `player`: their count and FNV-1a 64.
     pub fn record_centers(&mut self, player: u64) {
-        // SAFETY: the simulation thread holds the world; `player` is 0 or a live computer player
-        let t = unsafe { WorldRead::begin() };
-        let Some(p) = (unsafe { PlayerView::of(&t, player) }) else { return };
-        // SAFETY: a computer player's record
-        for w in centers_digest(unsafe { &*p.computer_fields().ptr() }.lists()) {
+        let Some(cp) = player_ref(player).and_then(Player::computer) else { return };
+        for w in centers_digest(cp.fields.lists()) {
             self.word(w);
         }
     }

@@ -26,16 +26,15 @@ use crate::world::unit_fields::EeUnitsComplexUnitFields;
 use crate::world::view::{ClassView, PlayerView, Record, StatsView, TileView, UnitView, WorldRead, WorldView};
 use crate::world_field;
 use ee_data::tables::DbUnitClass;
-use std::os::raw::{c_long, c_ulong};
 
-/// `EEUnitClass`'s third base (its pointer members).
+/// `EEUnitClass`'s links record.
 pub(crate) fn links<'t>(class: &ClassView<'t>) -> Record<'t, EeUnitsUnitClassLinks> {
-    Record::at_offset(class.handle() as usize, layout().class_links)
+    Record::from_ref(class.links())
 }
 
-/// `EEUnitClassUpgrade`'s first base (its pointer members).
+/// `EEUnitClassUpgrade`'s links record.
 pub(crate) fn stats_links<'t>(stats: &StatsView<'t>) -> Record<'t, EeUnitsUnitClassUpgradeLinks> {
-    Record::at_offset(stats.handle() as usize, layout().stats_links)
+    Record::from_ref(stats.links())
 }
 
 /// The pointer member at `object + offset` (0 for no object).
@@ -78,10 +77,10 @@ pub(crate) fn physics_generate() -> f32 {
 
 /// `gPhysics->GetRandom(min, max)` (`long`s; ee_game rts/physics.rs `random_range` over the same generator; units
 /// round 20: were EEGroup.cpp's `ee_units_host_random` and the active group host's `RANDOM`).
-pub(crate) fn physics_random_range(min: std::os::raw::c_long, max: std::os::raw::c_long) -> std::os::raw::c_long {
+pub(crate) fn physics_random_range(min: i32, max: i32) -> i32 {
     let limit = max.wrapping_add(1);
     let value = physics_generate() * limit.wrapping_sub(min) as f32 + min as f32;
-    let result = ee_base::math::um::lrintf(value) as std::os::raw::c_long;
+    let result = ee_base::math::um::lrintf(value) as i32;
     if result == limit {
         max
     } else {
@@ -97,16 +96,16 @@ pub(crate) fn effect_detailed(effect: u64) -> bool {
         + std::mem::offset_of!(ee_data::tables::EeDataGraphicEffectFields, mDetailLevel);
     // SAFETY: a live effect's record member; the registered preference
     unsafe {
-        let level = std::ptr::read(at as *const c_long);
-        level as c_ulong <= std::ptr::read(l.effect_detail as usize as *const c_ulong)
+        let level = std::ptr::read(at as *const i32);
+        level as u32 <= std::ptr::read(l.effect_detail as usize as *const u32)
     }
 }
 
-pub(crate) fn long(v: c_long) -> i64 {
+pub(crate) fn long(v: i32) -> i64 {
     v as i64
 }
 
-pub(crate) fn ulong(v: c_ulong) -> i64 {
+pub(crate) fn ulong(v: u32) -> i64 {
     v as u64 as i64
 }
 
@@ -141,13 +140,11 @@ impl<'t> Ctx<'t> {
         unsafe { ClassView::of(self.t, self.class) }
     }
     pub(crate) fn u(&self) -> Option<UnitView<'t>> {
-        // SAFETY: its live unit
-        unsafe { UnitView::of(self.t, self.unit) }
+        crate::units::rec::unit_view(self.t, self.unit)
     }
     /// `a` as a unit
     pub(crate) fn o(&self) -> Option<UnitView<'t>> {
-        // SAFETY: the live unit the body handed over
-        unsafe { UnitView::of(self.t, self.a) }
+        crate::units::rec::unit_view(self.t, self.a)
     }
     /// `a` as a class
     pub(crate) fn oc(&self) -> Option<ClassView<'t>> {
@@ -171,7 +168,7 @@ impl<'t> Ctx<'t> {
 
 /// `u->mPlayer->mAirTraffic[u->mUnitClass->mAirTrafficType - 1]` (an `EeUnitsAtc*`).
 pub(crate) fn air_traffic(u: &UnitView<'_>) -> Option<u64> {
-    let kind: c_long = world_field!(u.class()?.fields(), mAirTrafficType);
+    let kind: i32 = world_field!(u.class()?.fields(), mAirTrafficType);
     Some(player_atc(u.player()?.handle(), kind as i64))
 }
 
@@ -264,13 +261,13 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         // the constructor's (the unit is the class's db row)
         // units round 17 (fork A): the math members are the record's
         EE_UNITS_UC_YAW_VELOCITY => {
-            // SAFETY: the unit's member
-            f[0] = unsafe { (*complex_mut(&u()?)).mAngularVelocity.yaw };
+            f[0] = crate::units::rec::with_unit(unit, |u| u.complex.mAngularVelocity.yaw)?;
             0
         }
         EE_UNITS_UC_SET_ORIENTATION => {
-            // SAFETY: the other unit's member
-            unsafe { (*complex_mut(&o()?)).mOrientation = crate::units::uc_kind_view::orientation(f) };
+            crate::units::rec::with_unit_mut(a, |u| {
+                u.complex.mOrientation = crate::units::uc_kind_view::orientation(f)
+            })?;
             0
         }
         EE_UNITS_UC_SET_PHYSICS_MODEL => {
@@ -298,12 +295,10 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_CLASS_FILL => {
             // SAFETY: the class's record base, its db row and the fill's inputs (the constructor's)
             unsafe {
-                crate::units::unit_class_fields::ee_units_unit_class_fill(
-                    class_mut(&cls()?),
-                    unit as usize as *const std::ffi::c_void,
-                    a as usize as *const _,
-                )
-            };
+                let row = &*(unit as usize as *const ee_data::generated::specs_gen::records::EEUnitClassRecord);
+                let input = &*(a as usize as *const crate::units::unit_class_fields::EeUnitsUnitClassFillIn);
+                *class_mut(&cls()?) = crate::units::unit_class_fields::fill(row, input);
+            }
             0
         }
         // CreateUnitClasses' (a the row or the class)
@@ -315,7 +310,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_RECORD_CATEGORY => i64::from(unsafe { (*row(a)).mCategory }),
         // SAFETY: as above (k below 6)
         EE_UNITS_UC_RECORD_RELATED => {
-            i64::from(unsafe { crate::world::unit_class_fields::ee_units_uc_record_related(row(a), b as i32) })
+            i64::from(crate::world::unit_class_fields::record_related(unsafe { &*row(a) }, b as usize))
         }
         EE_UNITS_UC_SET_RELATED => {
             let to = ClassView::by_index(t, c as usize).map_or(0, |k| k.handle());
@@ -327,14 +322,13 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_HEAL_EFFECT => obj(world_field!(links(&u()?.class()?), mHealEffect)),
         EE_UNITS_UC_HEAL_HANDLE => i64::from(u()?.heal_effect()),
         EE_UNITS_UC_SET_HEAL_HANDLE => {
-            // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mHealEffect.mValue = b as u32 };
+            crate::units::rec::with_unit_mut(unit, |u| u.complex.mHealEffect.mValue = b as u32)?;
             0
         }
         // ProduceUnit's (a a class or a unit)
-        EE_UNITS_UC_CLASS_UNIT_TYPE => long(oc()?.unit_type() as c_ulong as c_long),
+        EE_UNITS_UC_CLASS_UNIT_TYPE => long(oc()?.unit_type() as u32 as i32),
         EE_UNITS_UC_CLASS_POPULATION_COST => long(world_field!(oc()?.fields(), mWeight)),
-        EE_UNITS_UC_PRODUCER_TYPE => long(u()?.class()?.unit_type() as c_ulong as c_long),
+        EE_UNITS_UC_PRODUCER_TYPE => long(u()?.class()?.unit_type() as u32 as i32),
         EE_UNITS_UC_CLASS_CATEGORY | EE_UNITS_UC_CLASS_CATEGORY_FIELD => oc()?.category() as i64,
         EE_UNITS_UC_CLASS_AIR_TRAFFIC => long(world_field!(oc()?.fields(), mAirTrafficType)),
         EE_UNITS_UC_CLASS_WEIGHT => long(world_field!(oc()?.fields(), mWeight)),
@@ -380,7 +374,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_R_TABLE_GET | EE_UNITS_UC_CLASS_AT => {
             ClassView::by_index(t, b as usize).map_or(0, |k| k.handle() as i64)
         }
-        EE_UNITS_UC_R_CLASS_COUNT | EE_UNITS_UC_CLASS_COUNT => ClassView::count(t) as c_ulong as i64,
+        EE_UNITS_UC_R_CLASS_COUNT | EE_UNITS_UC_CLASS_COUNT => ClassView::count(t) as u32 as i64,
         EE_UNITS_UC_R_UNIT_REMOVED => {
             let p = class_mut(&cls()?);
             // SAFETY: the class's member
@@ -402,11 +396,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_R_GROUP_INVERSE_VELOCITY => {
             // `EEActiveGroup::GetInverseMaxVelocity(unit)`: the group's when it moves together, else the unit's
             // stats' (units round 20: was EEGroup.cpp's)
-            // SAFETY: a live active group's record (the layout's offset)
-            let g = unsafe {
-                &*((a as usize + layout().active_group_fields as usize)
-                    as *const crate::units::ag_fields::EeUnitsActiveGroupFields)
-            };
+            let g = crate::units::group_obj::fields_of(a);
             f[0] = if g.mMovesTogether {
                 g.mInverseSpeed
             } else {
@@ -416,8 +406,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         }
         EE_UNITS_UC_R_CAMOUFLAGE_TIMER => ulong(world_field!(u()?.complex(), mCamouflageTimer)),
         EE_UNITS_UC_R_SET_CAMOUFLAGE_TIMER => {
-            // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mCamouflageTimer = b as c_ulong };
+            crate::units::rec::with_unit_mut(unit, |u| u.complex.mCamouflageTimer = b as u32)?;
             0
         }
         EE_UNITS_UC_R_NEXT_PART => o()?.next_part_handle() as i64,
@@ -487,8 +476,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             0
         }
         EE_UNITS_UC_CLEAR_SPECIAL => {
-            // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mIsSpecialAttack = false };
+            crate::units::rec::with_unit_mut(unit, |u| u.complex.mIsSpecialAttack = false)?;
             0
         }
         EE_UNITS_UC_CLASS_OF => o()?.class().map_or(0, |k| k.handle() as i64),
@@ -530,8 +518,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             0
         }
         EE_UNITS_UC_SET_FRACTION => {
-            // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mAnimationFraction = f[0] };
+            crate::units::rec::with_unit_mut(unit, |u| u.complex.mAnimationFraction = f[0])?;
             0
         }
         EE_UNITS_UC_TURRET_RATE => {
@@ -545,19 +532,17 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_TRAIL_TIMER => long(world_field!(u()?.complex(), mTrailEffectTimer)),
         EE_UNITS_UC_WAKE_TIMER => long(world_field!(u()?.complex(), mWakeTimer)),
         EE_UNITS_UC_SET_WAKE_TIMER => {
-            // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mWakeTimer = b as c_long };
+            crate::units::rec::with_unit_mut(unit, |u| u.complex.mWakeTimer = b as i32)?;
             0
         }
         EE_UNITS_UC_HEALING_POINTS => long(world_field!(u()?.stats()?.fields(), mHealingPoints)),
-        EE_UNITS_UC_CARGO_COUNT => u()?.cargo_len() as c_ulong as i64,
+        EE_UNITS_UC_CARGO_COUNT => u()?.cargo_len() as u32 as i64,
         EE_UNITS_UC_WORLD_IN_CINEMATIC => i64::from(world()?.in_cinematic()),
         EE_UNITS_UC_IS_CURRENT_PLAYER | EE_UNITS_UC_PLAYER_IS_CURRENT | EE_UNITS_UC_PRODUCER_IS_CURRENT => {
             let current = x.current_player()?;
             i64::from(u()?.player().map_or(0, |p| p.handle()) == current)
         }
-        // SAFETY: the unit's pointer member
-        EE_UNITS_UC_TILE_NODE => unsafe { word(o()?.handle(), layout().unit_tile_node()) as i64 },
+        EE_UNITS_UC_TILE_NODE => crate::units::rec::with_unit(a, |u| u.rts.mTileNode as usize as i64)?,
         // `IsPathMarker()`: a waypoint or a path point (was EECPEngineHelpers.cpp's)
         EE_UNITS_UC_IS_PATH_MARKER => {
             let kind = o()?.class()?.unit_type();
@@ -583,7 +568,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_CLASS_MODEL => obj(world_field!(links(&cls()?), mModel)),
         EE_UNITS_UC_CLASS_BUTTON => obj(world_field!(links(&cls()?), mButton)),
         EE_UNITS_UC_COMMAND => {
-            let commands: [c_ulong; 9] = world_field!(cls()?.fields(), mCommands);
+            let commands: [u32; 9] = world_field!(cls()?.fields(), mCommands);
             ulong(commands[b as usize])
         }
         EE_UNITS_UC_RELATED_CLASS => {

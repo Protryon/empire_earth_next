@@ -7,7 +7,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::gamecpp as gc;
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::c_void;
 
 use ee_base::math::types::GeTransformation;
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitTypeID};
@@ -44,21 +44,21 @@ fn combat_flush() {
 }
 
 const TRIGGER_EVENT: i64 = 0x3f0; // kControlTriggerButtonUp
-const FORM_LOBBY: c_ulong = 26;
-const FORM_LOAD: c_ulong = 13;
-const FORM_LOAD_SCENARIO: c_ulong = 4;
-const FORM_CAMPAIGN_SELECT: c_ulong = 33;
-const CAMPAIGN_SCENARIO_LIST: c_ulong = 2; // the campaign scenario select form's scenario list
+const FORM_LOBBY: u32 = 26;
+const FORM_LOAD: u32 = 13;
+const FORM_LOAD_SCENARIO: u32 = 4;
+const FORM_CAMPAIGN_SELECT: u32 = 33;
+const CAMPAIGN_SCENARIO_LIST: u32 = 2; // the campaign scenario select form's scenario list
 
-fn form_id(form: usize) -> c_ulong {
-    h(O::FormId, form, &[]) as c_ulong
+fn form_id(form: usize) -> u32 {
+    h(O::FormId, form, &[]) as u32
 }
 
-fn control_count(form: usize) -> c_ulong {
-    h(O::FormControlCount, form, &[]) as c_ulong
+fn control_count(form: usize) -> u32 {
+    h(O::FormControlCount, form, &[]) as u32
 }
 
-fn control(form: usize, k: c_ulong) -> usize {
+fn control(form: usize, k: u32) -> usize {
     h(O::FormControl, form, &[k as i64]) as usize
 }
 
@@ -100,10 +100,10 @@ pub fn top_form_class() -> String {
 pub fn click(form: u32, index: u32) -> i32 {
     let _lock = UiLock::hold();
     let top = gc::server_direct::current_form();
-    if top == 0 || form_id(top) != form as c_ulong || index as c_ulong >= control_count(top) {
+    if top == 0 || form_id(top) != form as u32 || index as u32 >= control_count(top) {
         return 1;
     }
-    let c = control(top, index as c_ulong);
+    let c = control(top, index as u32);
     if c == 0 || h(O::ControlTriggerEvent, c, &[TRIGGER_EVENT]) == 0 {
         return 2;
     }
@@ -111,15 +111,15 @@ pub fn click(form: u32, index: u32) -> i32 {
     0
 }
 
-fn combo(form: usize, index: c_long) -> usize {
-    if form == 0 || index < 0 || index as c_ulong >= control_count(form) {
+fn combo(form: usize, index: i32) -> usize {
+    if form == 0 || index < 0 || index as u32 >= control_count(form) {
         return 0;
     }
-    h(O::ComboOf, control(form, index as c_ulong), &[]) as usize
+    h(O::ComboOf, control(form, index as u32), &[]) as usize
 }
 
 /// The lobby combo's lines and selection; None when the control is not a combo on the lobby.
-pub fn combo_lines(index: c_long) -> Option<(Vec<String>, c_long)> {
+pub fn combo_lines(index: i32) -> Option<(Vec<String>, i32)> {
     let _lock = UiLock::hold();
     let form = gc::server_direct::current_form();
     if form == 0 || form_id(form) != FORM_LOBBY {
@@ -131,13 +131,13 @@ pub fn combo_lines(index: c_long) -> Option<(Vec<String>, c_long)> {
         return None;
     }
     let lines = lines(list);
-    let mut selection: c_ulong = 0xffff_ffff;
-    h(O::ComboSelection, c, &[&mut selection as *mut c_ulong as i64]);
-    Some((lines, selection as u32 as i32 as c_long))
+    let mut selection: u32 = 0xffff_ffff;
+    h(O::ComboSelection, c, &[&mut selection as *mut u32 as i64]);
+    Some((lines, selection as u32 as i32 as i32))
 }
 
 /// The lobby combo's selection set; false when the lobby went away.
-pub fn combo_select(index: c_long, line: c_ulong) -> bool {
+pub fn combo_select(index: i32, line: u32) -> bool {
     let _lock = UiLock::hold();
     let c = combo(gc::server_direct::current_form(), index);
     if c == 0 {
@@ -152,8 +152,8 @@ fn screen_list(which: i32) -> usize {
     let form = gc::server_direct::current_form();
     let forms = [FORM_LOAD, FORM_LOAD_SCENARIO, FORM_CAMPAIGN_SELECT];
     let controls = [
-        EESinglePlayerLoadGameControl::kSPLoadGameFileListBox as c_ulong,
-        EELoadGameControl::kLoadGameLoadFileListBox as c_ulong,
+        EESinglePlayerLoadGameControl::kSPLoadGameFileListBox as u32,
+        EELoadGameControl::kLoadGameLoadFileListBox as u32,
         CAMPAIGN_SCENARIO_LIST,
     ];
     if form == 0 || !(0..=2).contains(&which) {
@@ -174,20 +174,20 @@ fn screen_list(which: i32) -> usize {
 
 /// A screen's list's lines and selection (the campaign's list: the selection only when the list gives one; the file
 /// lists: as it is written); None when it is not on top.
-pub fn list_lines(which: i32) -> Option<(Vec<String>, c_ulong)> {
+pub fn list_lines(which: i32) -> Option<(Vec<String>, u32)> {
     let _lock = UiLock::hold();
     let list = screen_list(which);
     if list == 0 {
         return None;
     }
-    let mut selection: c_ulong = 0xffff_ffff;
-    let ok = h(O::ListSelection, list, &[&mut selection as *mut c_ulong as i64]) == 0;
+    let mut selection: u32 = 0xffff_ffff;
+    let ok = h(O::ListSelection, list, &[&mut selection as *mut u32 as i64]) == 0;
     let selection = if which == EE_SIM_DRIVER_LIST_CAMPAIGN && !ok { 0xffff_ffff } else { selection };
     Some((lines(list), selection))
 }
 
 /// A screen's list's selection changed (as its keys do); false when it is not on top.
-pub fn list_select(which: i32, line: c_ulong) -> bool {
+pub fn list_select(which: i32, line: u32) -> bool {
     let _lock = UiLock::hold();
     let list = screen_list(which);
     if list == 0 {
@@ -198,10 +198,10 @@ pub fn list_select(which: i32, line: c_ulong) -> bool {
 }
 
 /// The control of the form on top whose trigger is the screen event `code` (-1: none, or another form).
-pub fn control_with_event(form: u32, code: u32) -> c_long {
+pub fn control_with_event(form: u32, code: u32) -> i32 {
     let _lock = UiLock::hold();
     let top = gc::server_direct::current_form();
-    if top == 0 || form_id(top) != form as c_ulong {
+    if top == 0 || form_id(top) != form as u32 {
         return -1;
     }
     for k in 0..control_count(top) {
@@ -212,7 +212,7 @@ pub fn control_with_event(form: u32, code: u32) -> c_long {
             0
         };
         if event != 0 && h(O::ScreenEventCode, event, &[]) as u32 == code {
-            return k as c_long;
+            return k as i32;
         }
     }
     -1
@@ -226,7 +226,7 @@ pub fn physics() -> EeSimDriverPhysics {
     }
     p.timer_running = (crate::gamecpp::records::g_physics_rts().mTimerRunning as i64) != 0;
     p.game_over = (crate::gamecpp::records::g_physics_saved().mGameOver as i64) != 0;
-    p.game_ms = (crate::gamecpp::records::g_physics_saved().mGameTime as i64) as c_long;
+    p.game_ms = (crate::gamecpp::records::g_physics_saved().mGameTime as i64) as i32;
     p.pt = physics_record().mNumTicksDone;
     p
 }
@@ -305,7 +305,7 @@ pub fn set_switches(s: &EeSimDriverSwitches) {
 }
 
 /// `gPlatSimNoHumanDefeatHits`; a negative argument reads, 0 clears.
-pub fn no_human_defeat_hits(op: c_long) -> c_long {
+pub fn no_human_defeat_hits(op: i32) -> i32 {
     use ee_base::plat_core::sim::gPlatSimNoHumanDefeatHits as hits;
     if op == 0 {
         hits.set(0);
@@ -351,12 +351,12 @@ fn world(id: u32) -> ee_data::tables::EeDataWorldEntry {
 }
 
 /// The player's first living building (0: none).
-fn first_building(player: c_ulong) -> usize {
+fn first_building(player: u32) -> usize {
     let p = crate::tech_tree::objects::world_player(player as i64);
     let mut u = if p != 0 { gc::pobj(p).mFirstUnit as usize } else { 0 };
     while u != 0 {
         if !crate::gamecpp::records::un(u).mComplexUnit.is_null()
-            && (crate::gamecpp::records::un(u).mHitPoints as i64) as c_long > 0
+            && (crate::gamecpp::records::un(u).mHitPoints as i64) as i32 > 0
             && h(O::UnitIsBuilding, u, &[]) != 0
         {
             return u;
@@ -368,15 +368,15 @@ fn first_building(player: c_ulong) -> usize {
 
 /// --flare: the idle human's flare at the building, told to the human's allies as EEMSendFlare::Execute tells them
 /// (EEPlayer::FlareReceived): the AIs' answer to an ally's flare, which no computer sends.
-pub fn flare(player: c_ulong) -> EeSimDriverSpot {
+pub fn flare(player: u32) -> EeSimDriverSpot {
     let human = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     let spot = first_building(player);
     if human == 0 || spot == 0 {
         return EeSimDriverSpot::default();
     }
     let (x, y) = (
-        (crate::gamecpp::records::rts(spot).mTileX as i64) as c_long,
-        (crate::gamecpp::records::rts(spot).mTileY as i64) as c_long,
+        (crate::gamecpp::records::rts(spot).mTileX as i64) as i32,
+        (crate::gamecpp::records::rts(spot).mTileY as i64) as i32,
     );
     let allies: Vec<usize> =
         ee_sim::units::player_lists::player_list(human as u64, ee_sim::units::player_lists::EE_UNITS_LISTS_ALLIES)
@@ -389,22 +389,22 @@ pub fn flare(player: c_ulong) -> EeSimDriverSpot {
             ee_sim::units::player_kind::ee_units_player_flare_received(
                 a as *mut std::ffi::c_void,
                 human as *mut std::ffi::c_void,
-                x as std::ffi::c_long,
-                y as std::ffi::c_long,
+                x as i32,
+                y as i32,
             )
         };
     }
-    EeSimDriverSpot { found: true, x, y, count: allies.len() as c_ulong }
+    EeSimDriverSpot { found: true, x, y, count: allies.len() as u32 }
 }
 
 /// --volcano: a volcano (the calamity class 9, no caster) cast 6 tiles off the building for that player.
-pub fn volcano(player: c_ulong) -> EeSimDriverSpot {
+pub fn volcano(player: u32) -> EeSimDriverSpot {
     let spot = first_building(player);
     if spot == 0 {
         return EeSimDriverSpot::default();
     }
-    let x = (crate::gamecpp::records::rts(spot).mTileX as i64) as c_long + 6;
-    let y = (crate::gamecpp::records::rts(spot).mTileY as i64) as c_long + 6;
+    let x = (crate::gamecpp::records::rts(spot).mTileX as i64) as i32 + 6;
+    let y = (crate::gamecpp::records::rts(spot).mTileY as i64) as i32 + 6;
     let manager = gc::calamity_objects::calamity_manager();
     let cast =
         gc::calamity_objects::ee_gamecpp_calamity_create(manager as *mut c_void, 1, 9, 0xffff_ffff, 0, x, y, player);
@@ -412,7 +412,7 @@ pub fn volcano(player: c_ulong) -> EeSimDriverSpot {
 }
 
 /// The volcano's boulders on the map (every player's volcano projectiles' ids).
-pub fn volcano_boulders() -> Vec<c_ulong> {
+pub fn volcano_boulders() -> Vec<u32> {
     let boulder = EEUnitTypeID::kUnitTypeVolcanoProjectile as i64;
     let mut out = Vec::new();
     for i in 0..h(O::NumPlayers, 0, &[]) {
@@ -420,7 +420,7 @@ pub fn volcano_boulders() -> Vec<c_ulong> {
         let mut u = if p != 0 { gc::pobj(p).mFirstUnit as usize } else { 0 };
         while u != 0 {
             if h(O::UnitType, u, &[]) == boulder {
-                out.push(gc::h(gc::O::RoUnitId, u, &[]) as c_ulong);
+                out.push(gc::h(gc::O::RoUnitId, u, &[]) as u32);
             }
             u = crate::gamecpp::records::unit_next(u);
         }
@@ -500,9 +500,9 @@ pub fn cancel_game() {
 }
 
 /// The player's wonder count (`GetNumWonderUnits`: its wonders' list, ee_sim player_lists.rs).
-pub fn wonders(player: u64) -> c_long {
+pub fn wonders(player: u64) -> i32 {
     use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_WONDERS};
-    player_op(player, EE_UNITS_LISTS_WONDERS, ListOp::Len) as c_long
+    player_op(player, EE_UNITS_LISTS_WONDERS, ListOp::Len) as i32
 }
 
 /// The AI manifest's ids.
@@ -517,17 +517,17 @@ pub fn engine_ids() -> Vec<String> {
 }
 
 /// A unit class's value in a sample: the cost of the player's tech node of the class's technology, every resource.
-pub fn unit_value(player: u64, technology: c_long, unit_type: c_ulong) -> c_long {
+pub fn unit_value(player: u64, technology: i32, unit_type: u32) -> i32 {
     let tree = crate::tech_tree::objects::player_tree(player as usize);
     let node = if tree != 0 { crate::tech_tree::objects::get(tree, technology) } else { 0 };
-    let mut value: c_long = 0;
+    let mut value: i32 = 0;
     if node != 0 && !crate::tech_tree::objects::node_data(node).is_null() {
         for r in 2..=6 {
             // kResourceFood .. kResourceIron
             value = value.wrapping_add(crate::tech_tree::objects::ee_gamecpp_tech_obj_cost(
                 node as *mut std::ffi::c_void,
-                r as std::ffi::c_long,
-                unit_type as std::ffi::c_long,
+                r as i32,
+                unit_type as i32,
                 1.0,
             ));
         }
@@ -577,24 +577,16 @@ fn rules() -> std::sync::RwLockReadGuard<'static, ee_data::rules::Rules> {
     ee_data::ffi::game_rules()
 }
 
-/// An upgrade's class (`EEUnitClassUpgrade::mUnitClass`, its links record at the world layout's offset).
+/// An upgrade's class (`EEUnitClassUpgrade::mUnitClass`).
 fn upgrade_class(upgrade: usize) -> usize {
-    let l = ee_sim::world::layout::layout();
     // SAFETY: a live upgrade (a unit's stats)
-    unsafe {
-        (*((upgrade + l.stats_links as usize) as *const ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks))
-            .mUnitClass as usize
-    }
+    unsafe { crate::gamecpp::records::upgrade_ptr(upgrade).as_ref() }.map_or(0, |u| u.class_handle() as usize)
 }
 
-/// A class's projectile class (`EEUnitClass::mProjectileClass`, its links record at the world layout's offset).
+/// A class's projectile class (`EEUnitClass::mProjectileClass`).
 fn class_projectile(class: usize) -> usize {
-    let l = ee_sim::world::layout::layout();
     // SAFETY: a live unit class
-    unsafe {
-        (*((class + l.class_links as usize) as *const ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks))
-            .mProjectileClass as usize
-    }
+    unsafe { crate::gamecpp::records::class_ptr(class).as_ref() }.map_or(0, |c| c.projectile_class_handle() as usize)
 }
 
 /// The combat formulas' sweep of the simulation capture (combat_sweep.rs, over the world views).
@@ -620,10 +612,10 @@ fn armed_units(player: usize, priests: bool, missiles: bool) -> Vec<usize> {
     while u != 0 {
         let c = crate::gamecpp::records::un(u).mComplexUnit as usize;
         if c != 0
-            && (crate::gamecpp::records::un(u).mHitPoints as i64) as c_long > 0
+            && (crate::gamecpp::records::un(u).mHitPoints as i64) as i32 > 0
             && !unsafe { (*unit_fields(u)).mStats }.is_null()
             && h(O::ComplexOnMap, c, &[]) != 0
-            && (crate::gamecpp::records::rts(c).mTileX as i64) as c_long != -10000
+            && (crate::gamecpp::records::rts(c).mTileX as i64) as i32 != -10000
             && hd(O::ComplexAttack, c, &[], &[]) > 0.0
             && (priests || h(O::ComplexIsPriest, c, &[]) == 0)
             && (missiles || ![missile, torpedo].contains(&category_of(c)))
@@ -717,8 +709,8 @@ fn missile_sweep() {
         let first = units.len().saturating_sub(4);
         for (i, &a) in units.iter().enumerate().skip(first) {
             for (k, &class) in classes.iter().enumerate() {
-                if (crate::gamecpp::records::un(target).mHitPoints as i64) as c_long <= 0
-                    || (crate::gamecpp::records::rts(target).mTileX as i64) as c_long == -10000
+                if (crate::gamecpp::records::un(target).mHitPoints as i64) as i32 <= 0
+                    || (crate::gamecpp::records::rts(target).mTileX as i64) as i32 == -10000
                 {
                     break;
                 }
@@ -777,7 +769,7 @@ fn missile_sweep() {
                 h(O::PlayerAddPendingUnits, owner, &[]);
                 let mut t = 0;
                 while t < 120
-                    && (crate::gamecpp::records::rts(m).mTileX as i64) as c_long != -10000
+                    && (crate::gamecpp::records::rts(m).mTileX as i64) as i32 != -10000
                     && !unsafe { (*cx_fields(m)).mGoalState }.is_null()
                 {
                     h(O::ClassStep, class, &[m as i64]);
@@ -812,10 +804,10 @@ pub fn sight_capture_sweep() {
         return;
     }
     let radius = world(WORLD_WONDER_SIGHT_RADIUS).mFloatValue;
-    let map_size = (crate::gamecpp::records::world_map_rts().mSize as i64) as c_long;
+    let map_size = (crate::gamecpp::records::world_map_rts().mSize as i64) as i32;
     let size = map_size as f32;
     let points = [[size * 0.5, size * 0.5], [5.5, 7.5], [size - 3.25, size * 0.3]];
-    let n = gc::map::num_players() as c_ulong;
+    let n = gc::map::num_players() as u32;
     for p in 1..n {
         let player = crate::gamecpp::records::g_player(p as usize);
         if player == 0 {
@@ -842,7 +834,7 @@ pub fn sight_capture_sweep() {
 }
 
 /// A sweep or capture hook (`EE_SIM_DRIVER_SWEEP_*`).
-pub fn sweep(kind: i32, arg: c_long) {
+pub fn sweep(kind: i32, arg: i32) {
     match kind {
         EE_SIM_DRIVER_SWEEP_FIVE_MINUTES => {
             // every five game minutes of a captured game
@@ -903,7 +895,7 @@ pub fn sweep(kind: i32, arg: c_long) {
 }
 
 /// The end of a game; `arg` 0: nothing swept, only the flush.
-fn end_sweep(arg: c_long) {
+fn end_sweep(arg: i32) {
     if arg & 2 != 0 {
         // the 3D effects' sweep alone (the game's own records held since its start)
         cap::ee_app_capture_hold(false);

@@ -191,7 +191,6 @@ pub mod editor_controls;
 #[cfg(test)]
 mod editor_cpp_consts_tests;
 pub(crate) mod form_managers;
-pub(crate) mod handle_table;
 // the game UI's numbers against the C++ headers' (once its static_asserts)
 mod editor_direct;
 pub mod editor_effects;

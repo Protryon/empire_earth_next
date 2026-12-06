@@ -3,10 +3,12 @@
 //! body's answer block, the location, attack and heal records by value and their one-field setters, the cast
 //! calamity's and the unload goal's out-parameter reads, the path attempts' store. Each C++ accessor is one call.
 
+// `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
+#![allow(clippy::unnecessary_cast)]
+
 use crate::units::goal_obj::{ee_units_goal_call, ee_units_goal_new, EeUnitsGoalBase};
 use crate::units::location::EeUnitsLocationGoal;
 use crate::units::rust_goal::{EeUnitsGoalIo, EE_UNITS_GOAL_NEW_LOCATION};
-use core::ffi::c_long;
 use ee_base::math::types::Ge3DPoint;
 
 /// The pointers of a `std::vector<T*>` (its first two words are its begin and end: the world layout's check).
@@ -158,10 +160,10 @@ pub unsafe fn ee_units_goal_field(op: i32, goal: *const EeUnitsGoalBase, index: 
 ///
 /// # Safety
 /// The pointer arguments are live (the caller's contract).
-pub unsafe fn ee_units_goal_set_path_attempts(op: i32, goal: *mut EeUnitsGoalBase, value: c_long) {
+pub unsafe fn ee_units_goal_set_path_attempts(op: i32, goal: *mut EeUnitsGoalBase, value: i32) {
+    crate::units::goal_obj::goal_set_path_attempts(goal as usize as u64, value);
     // SAFETY: live writable goal
     unsafe {
-        (*goal).path_attempts = value;
         ee_units_goal_call(op, goal, value as i64 as u64, 0, core::ptr::null_mut());
     }
 }
@@ -174,26 +176,26 @@ pub unsafe fn ee_units_goal_set_path_attempts(op: i32, goal: *mut EeUnitsGoalBas
 pub unsafe fn ee_units_goal_calamity_type(
     op: i32,
     goal: *const EeUnitsGoalBase,
-    out_x: *mut c_long,
-    out_y: *mut c_long,
+    out_x: *mut i32,
+    out_y: *mut i32,
     out_target: *mut u64,
-) -> c_long {
+) -> i32 {
     let mut io = EeUnitsGoalIo::default();
     // SAFETY: live goal and out pointers
     let target = unsafe { ee_units_goal_call(op, goal, 0, 0, &mut io) } as u64;
     // SAFETY: as above
     unsafe {
         if let Some(x) = out_x.as_mut() {
-            *x = io.i[1] as c_long;
+            *x = io.i[1] as i32;
         }
         if let Some(y) = out_y.as_mut() {
-            *y = io.i[2] as c_long;
+            *y = io.i[2] as i32;
         }
         if let Some(t) = out_target.as_mut() {
             *t = target;
         }
     }
-    io.i[0] as c_long
+    io.i[0] as i32
 }
 
 /// `GetUnloadTransport(outX, outY)`: the operation's transport (its result), the tile from the block into the out
@@ -204,8 +206,8 @@ pub unsafe fn ee_units_goal_calamity_type(
 pub unsafe fn ee_units_goal_unload_transport(
     op: i32,
     goal: *const EeUnitsGoalBase,
-    out_x: *mut c_long,
-    out_y: *mut c_long,
+    out_x: *mut i32,
+    out_y: *mut i32,
 ) -> u64 {
     let mut io = EeUnitsGoalIo::default();
     // SAFETY: the caller's contract
@@ -213,10 +215,10 @@ pub unsafe fn ee_units_goal_unload_transport(
     // SAFETY: as above
     unsafe {
         if let Some(x) = out_x.as_mut() {
-            *x = io.i[0] as c_long;
+            *x = io.i[0] as i32;
         }
         if let Some(y) = out_y.as_mut() {
-            *y = io.i[1] as c_long;
+            *y = io.i[1] as i32;
         }
     }
     transport
@@ -304,8 +306,8 @@ pub unsafe fn ee_units_goal_explore_center(op: i32, goal: *const EeUnitsGoalBase
     let mut io = EeUnitsGoalIo::default();
     // SAFETY: live explore goal
     unsafe { ee_units_goal_call(op, goal, 0, 0, &mut io) };
-    point[0] = io.i[0] as c_long as f32 + 0.5;
-    point[1] = io.i[1] as c_long as f32 + 0.5;
+    point[0] = io.i[0] as i32 as f32 + 0.5;
+    point[1] = io.i[1] as i32 as f32 + 0.5;
 }
 
 /// The kind of a goal (0 for none).
@@ -396,14 +398,14 @@ pub fn ee_units_goal_create(kind: u8) -> *mut EeUnitsGoalBase {
         Some(EmptyGoal::Point(op)) => ee_units_goal_new_point(kind, false, op, 0.0, 0.0, 0.0),
         Some(EmptyGoal::Location) => ee_units_goal_new_location(false, 0.0, 0.0, 0.0, false, false, 0.0, false, 0),
     };
-    // SAFETY: the goal just made
-    unsafe { (*goal).id = crate::units::goal_obj::ee_units_goal_counter_back() };
+    let prev = crate::units::goal_obj::ee_units_goal_counter_back();
+    crate::units::goal_obj::goal_set_id(goal as usize as u64, prev as u32);
     goal
 }
 
 /// `EEUnitGoal::IsActive(out)` (+0x0c; units round 12, was ee/EEUnitGoal.h's body): the gather goal reports
 /// `kActionIdle` (5000) into `out` while not active; the answer is `mIsActive`.
-pub fn is_active(goal: &EeUnitsGoalBase, out: &mut core::ffi::c_ulong) -> bool {
+pub fn is_active(goal: &crate::units::goal_obj::GoalBaseSnapshot, out: &mut u32) -> bool {
     if goal.kind == crate::units::gather::GOAL_GATHER && !goal.is_active {
         *out = 5000;
     }
@@ -411,12 +413,11 @@ pub fn is_active(goal: &EeUnitsGoalBase, out: &mut core::ffi::c_ulong) -> bool {
 }
 
 /// `EEUnitGoal::IsActive(out)`.
-///
-/// # Safety
-/// The pointer arguments are live (the caller's contract).
-pub unsafe fn ee_units_goal_is_active(goal: *const EeUnitsGoalBase, out: &mut core::ffi::c_ulong) -> bool {
-    // SAFETY: live goal
-    is_active(unsafe { &*goal }, out)
+pub fn ee_units_goal_is_active(goal: *const EeUnitsGoalBase, out: &mut u32) -> bool {
+    let Some(base) = crate::units::goal_obj::goal_base(goal as usize as u64) else {
+        return false;
+    };
+    is_active(&base, out)
 }
 
 #[cfg(test)]
@@ -426,7 +427,8 @@ mod tests {
     #[test]
     fn only_an_inactive_gather_goal_reports_idle() {
         let mut out = 7;
-        let mut g = EeUnitsGoalBase { kind: crate::units::gather::GOAL_GATHER, ..Default::default() };
+        let mut g =
+            crate::units::goal_obj::GoalBaseSnapshot { kind: crate::units::gather::GOAL_GATHER, ..Default::default() };
         assert!(!is_active(&g, &mut out));
         assert_eq!(out, 5000);
         out = 7;
@@ -476,18 +478,20 @@ mod tests {
 
     #[test]
     fn the_location_point_of_any_goal_reads_its_kind() {
-        let mut loc = EeUnitsGoalBase { kind: crate::units::location::GOAL_LOCATION, ..Default::default() };
-        let g = &mut loc as *mut EeUnitsGoalBase;
-        let h = g as usize as u64;
+        let h = crate::units::goal_obj::goal_new(crate::units::location::GOAL_LOCATION, false);
+        let g = h as usize as *const EeUnitsGoalBase;
         crate::units::location::put(h, EeUnitsLocationGoal { yaw: 0.25, ..Default::default() });
         ee_units_goal_set_location_point_any(g, 1.0, 2.0, 3.0);
         assert_eq!(ee_units_goal_location_point_any(g), Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 });
         assert_eq!(ee_units_goal_location_yaw_any(g), 0.25);
         assert_eq!(ee_units_goal_location_point_any(core::ptr::null()), Ge3DPoint::default());
         assert_eq!(ee_units_goal_location_yaw_any(core::ptr::null()), 0.0);
-        let other = EeUnitsGoalBase { kind: 9, ..Default::default() };
-        ee_units_goal_set_location_point_any(&other, 7.0, 7.0, 7.0);
-        assert_eq!(ee_units_goal_location_point_any(&other), Ge3DPoint::default());
+        let other_h = crate::units::goal_obj::goal_new(9, false);
+        let other = other_h as usize as *const EeUnitsGoalBase;
+        ee_units_goal_set_location_point_any(other, 7.0, 7.0, 7.0);
+        assert_eq!(ee_units_goal_location_point_any(other), Ge3DPoint::default());
+        crate::units::goal_obj::dealloc(h);
+        crate::units::goal_obj::dealloc(other_h);
     }
 
     #[test]

@@ -6,7 +6,6 @@
 
 use super::sim_ops::{h, hdd, EeSimDriverSim as O};
 use crate::gamecpp as gc;
-use ee_sim::units::goal_obj::EeUnitsGoalBase;
 use ee_sim::units::patrol_group as pg;
 use ee_sim::units::player_lists::{player_list, EE_UNITS_LISTS_PATROLS, EE_UNITS_LISTS_TOWNS};
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
@@ -14,21 +13,18 @@ use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
 
 /// A patrol group's id (`EEPPatrolGroup`: ee_sim units patrol_group.rs).
 fn pg_id(group: usize) -> i64 {
-    // SAFETY: the group the player or town holds
-    i64::from(unsafe { pg::group_ref(group as u64) }.id())
+    i64::from(pg::group_id(group as u64))
 }
 
 /// A patrol group's town and loop flags.
 fn pg_flags(group: usize) -> (i64, i64) {
-    // SAFETY: as pg_id
-    let g = unsafe { pg::group_ref(group as u64) };
-    (i64::from(g.is_town_patrol()), i64::from(g.is_loop()))
+    let f = pg::group_fields(group as u64);
+    (i64::from(f.is_town_patrol), i64::from(f.is_loop))
 }
 
 /// A patrol group's points (complex units; 0: none).
 fn pg_points(group: usize) -> Vec<usize> {
-    // SAFETY: as pg_id
-    unsafe { pg::group_ref(group as u64) }.points().iter().map(|&p| p as usize).collect()
+    pg::group_points(group as u64).into_iter().map(|p| p as usize).collect()
 }
 
 /// The out-of-synch checksum's parts read for the per-CT line: unit hit points and tiles (1), positions, heights,
@@ -331,10 +327,9 @@ pub(super) fn unit_type_raw(u: usize) -> i64 {
     unsafe { (*gc::records::uc_fields((*unit_fields(u)).mUnitClass as usize)).mUnitType as i64 }
 }
 
-/// `(unsigned)goal->mKind` (a goal is headed by its base record)
+/// `(unsigned)goal->mKind`
 fn goal_kind(goal: usize) -> u32 {
-    // SAFETY: a live goal of the unit's queues
-    unsafe { u32::from((*(goal as *const EeUnitsGoalBase)).kind) }
+    u32::from(ee_sim::units::goal_obj::goal_kind_at(goal))
 }
 
 /// A unit's id (0: none).

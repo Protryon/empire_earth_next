@@ -69,7 +69,7 @@ pub(crate) struct FGeffect {
     pub(crate) fields: EeDataGraphicEffectFields,
     pub(crate) object: usize,
     pub(crate) linked: [usize; 3],
-    pub(crate) num_loads: std::ffi::c_long,
+    pub(crate) num_loads: i32,
 }
 
 pub(crate) fn register() {
@@ -97,7 +97,9 @@ pub(crate) fn register() {
             complex_scale: offset_of!(FUnit, phys_scale) as u64,
             complex_frame: offset_of!(FUnit, phys_frame) as u64,
             complex_turret_angles: offset_of!(FUnit, turret_angles) as u64,
-            stats_model: offset_of!(FStats, model) as u64,
+            stats_model: (offset_of!(FStats, links)
+                + offset_of!(ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks, mModel))
+                as u64,
             geffect_linked: offset_of!(FGeffect, linked) as u64,
             gobj_media_use: offset_of!(FGobj, media_use) as u64,
             geffect_num_loads: offset_of!(FGeffect, num_loads) as u64,
@@ -164,10 +166,10 @@ fn moved(x: f32, y: f32, z: f32) -> [[f32; 4]; 4] {
 /// effect's graphic effect and its own object.
 fn world(kind: i32) -> World {
     register();
-    let mut class = Box::new(FClass::default());
+    let mut class = FClass::new();
     class.fields.mTileSize = 2;
     class.fields.mIsLandBuildingClass = true;
-    let mut stats = Box::new(FStats::default());
+    let mut stats = FStats::new(std::ptr::null_mut());
     stats.fields.mScale = 1.5;
     stats.fields.mMaxHitPoints = 80;
     let mut player = Box::new(FPlayer::default());
@@ -183,7 +185,7 @@ fn world(kind: i32) -> World {
     graphic.textures[1] = 0x7100;
     graphic.models[2] = 0x7200;
     graphic.model = 0x7300;
-    stats.model = addr(&*graphic);
+    stats.links.mModel = addr(&*graphic) as *mut _;
     let turrets = vec![
         Box::new(FTurret { model: 0x8100, ..Default::default() }),
         Box::new(FTurret { model: 0x8200, ..Default::default() }),

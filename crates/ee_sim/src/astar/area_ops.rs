@@ -8,7 +8,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 
 use crate::app::capture_record::{
     capture_geom_points, ee_sim_capture_geom_begin as begin, ee_sim_capture_geom_commit as commit,
@@ -54,7 +54,7 @@ fn points(p: &[EeHullPoint], whole: bool) {
 fn tile_points(set: &SparseArray, list: PointList) -> Vec<EeHullPoint> {
     let mut out = Vec::new();
     set.points(list, &mut out);
-    out.iter().map(|p| EeHullPoint::new(c_long::from(p.x), c_long::from(p.y))).collect()
+    out.iter().map(|p| EeHullPoint::new(i32::from(p.x), i32::from(p.y))).collect()
 }
 
 /// HULL 1: `U2DConvexHull<long>::SetPoints`' record (unsorted input), the input and the whole hull after it.
@@ -117,7 +117,7 @@ pub fn set_hull_points(r: &mut EeAStarAreaRecord, input: &[EeHullPoint]) {
 }
 
 /// `UpdateHull`: the hull of the tiles' extreme edge points, then the region bounds (HULL 1 of those points).
-pub fn update_hull_captured(r: &mut EeAStarAreaRecord, tiles: &EeSparseArray, region_size: c_long) {
+pub fn update_hull_captured(r: &mut EeAStarAreaRecord, tiles: &EeSparseArray, region_size: i32) {
     let set = &tiles.set;
     let scope = Scope::new();
     r.update_hull(set, region_size);
@@ -212,7 +212,7 @@ pub unsafe fn ee_astar_area_get_tiles(
     r: *const EeAStarAreaRecord,
     first: usize,
     ctx: *mut c_void,
-    push: extern "C" fn(*mut c_void, c_long, c_long),
+    push: extern "C" fn(*mut c_void, i32, i32),
 ) {
     // SAFETY: the caller's contract
     let r = unsafe { &*r };
@@ -262,10 +262,10 @@ mod tests {
         assert!(!closest_points(&r, &tiles, &e, &empty, &mut a, &mut b));
         assert_eq!((a, b), (EeHullPoint::default(), EeHullPoint::default()), "no tiles: both (0, 0)");
         assert!(closest_points(&r, &tiles, &r, &tiles, &mut a, &mut b));
-        let mut out: Vec<(c_long, c_long)> = Vec::new();
-        extern "C" fn push(ctx: *mut c_void, x: c_long, y: c_long) {
+        let mut out: Vec<(i32, i32)> = Vec::new();
+        extern "C" fn push(ctx: *mut c_void, x: i32, y: i32) {
             // SAFETY: the test's vector
-            unsafe { (*(ctx as *mut Vec<(c_long, c_long)>)).push((x, y)) };
+            unsafe { (*(ctx as *mut Vec<(i32, i32)>)).push((x, y)) };
         }
         // SAFETY: as above
         unsafe { ee_astar_area_get_tiles(&r, 0, &mut out as *mut _ as *mut c_void, push) };

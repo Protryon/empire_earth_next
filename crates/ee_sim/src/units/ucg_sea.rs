@@ -15,7 +15,6 @@ use crate::units::ucg_ground::*;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::floor;
-use std::os::raw::c_long;
 
 // ---- the statements (3000..3049)
 /// `memcpy(a, &::gWorld.mLine, sizeof(GE3DLine))` (its start, then its direction)
@@ -111,8 +110,8 @@ fn line_from<H: UcHost + ?Sized>(s: &mut S<'_, H>, location: [f32; 3]) -> Ge3DLi
 /// The out tile of a `LocationToTile` body: its `long& outX`, `long& outY`
 #[derive(Clone, Copy)]
 pub struct OutTile {
-    pub x: *mut c_long,
-    pub y: *mut c_long,
+    pub x: *mut i32,
+    pub y: *mut i32,
 }
 
 /// # Safety
@@ -120,8 +119,8 @@ pub struct OutTile {
 unsafe fn write_tile(out: OutTile, point: &Ge3DPoint) {
     // SAFETY: the caller's contract
     unsafe {
-        *out.x = floor(point.x) as c_long;
-        *out.y = floor(point.y) as c_long;
+        *out.x = floor(point.x) as i32;
+        *out.y = floor(point.y) as i32;
     }
 }
 
@@ -167,8 +166,8 @@ pub unsafe fn location_to_tile_at<H: UcHost + ?Sized>(
 pub fn naval_citizen_create_unit<H: UcHost + ?Sized>(
     h: &mut H,
     class: u64,
-    x: c_long,
-    y: c_long,
+    x: i32,
+    y: i32,
     player: i64,
     foundation: bool,
     creator: u64,
@@ -283,8 +282,8 @@ pub fn submerged_create_unit_at<H: UcHost + UcgSeaRust + ?Sized>(
 pub fn submerged_create_unit<H: UcHost + UcgSeaRust + ?Sized>(
     h: &mut H,
     class: u64,
-    x: c_long,
-    y: c_long,
+    x: i32,
+    y: i32,
     player: i64,
     foundation: bool,
     creator: u64,
@@ -309,8 +308,8 @@ pub fn submerged_create_unit<H: UcHost + UcgSeaRust + ?Sized>(
 pub fn submerged_add_to_tile<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit: 0 };
     let complex = s.a(EE_UNITS_UC_COMPLEX_OF, unit);
-    let x = s.a(EE_UNITS_UCG_TILE_X_OF, unit) as c_long;
-    let y = s.a(EE_UNITS_UCG_TILE_Y_OF, unit) as c_long;
+    let x = s.a(EE_UNITS_UCG_TILE_X_OF, unit) as i32;
+    let y = s.a(EE_UNITS_UCG_TILE_Y_OF, unit) as i32;
     let tile = s.abc(EE_UNITS_UC_GET_TILE, 0, i64::from(x), i64::from(y)) as u64;
     if tile != 0 {
         s.ab(EE_UNITS_UCG_TILE_ADD, tile, complex);
@@ -329,8 +328,8 @@ pub fn submerged_has_arrived<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u6
     let count = s.s(EE_UNITS_UCG_WAYPOINT_COUNT) as u32;
     let mut position = [0.0f32; 3];
     s.point(EE_UNITS_UCG_NEXT_WAYPOINT, 0, 0, 0, &mut position);
-    if s.s(EE_UNITS_UC_PRODUCER_TILE_X) as c_long == floor(position[0]) as c_long
-        && s.s(EE_UNITS_UC_PRODUCER_TILE_Y) as c_long == floor(position[1]) as c_long
+    if s.s(EE_UNITS_UC_PRODUCER_TILE_X) as i32 == floor(position[0]) as i32
+        && s.s(EE_UNITS_UC_PRODUCER_TILE_Y) as i32 == floor(position[1]) as i32
         && (count > 1
             || (s.b(EE_UNITS_UC_QUEUE_LEN, 0) as u32 > 1 && {
                 let goal = s.s(EE_UNITS_UC_GOAL_STATE_SELF) as u64;
@@ -405,7 +404,7 @@ pub fn update_wheels<H: UcHost + ?Sized>(h: &mut H, unit: u64) {
 }
 
 fn out_tile(a: u64, b: i64) -> OutTile {
-    OutTile { x: a as usize as *mut c_long, y: b as usize as *mut c_long }
+    OutTile { x: a as usize as *mut i32, y: b as usize as *mut i32 }
 }
 
 /// Runs body `what` (`EE_UNITS_UCG_DO_*`) of `class` on `unit`: `a` a simple unit (or the creator), `b` and `c`
@@ -442,15 +441,8 @@ pub unsafe fn run<H: UcHost + UcgSeaRust + ?Sized>(
                 return submerged_create_unit_at(h, class, &*f.cast::<[[f32; 4]; 4]>(), b >> 1, b & 1 != 0, a) as i64
             }
             EE_UNITS_UCG_DO_SUBMERGED_CREATE_UNIT => {
-                return submerged_create_unit(
-                    h,
-                    class,
-                    b as i32 as c_long,
-                    (b >> 32) as i32 as c_long,
-                    c >> 1,
-                    c & 1 != 0,
-                    a,
-                ) as i64
+                return submerged_create_unit(h, class, b as i32 as i32, (b >> 32) as i32 as i32, c >> 1, c & 1 != 0, a)
+                    as i64
             }
             EE_UNITS_UCG_DO_SUBMERGED_ADD_TO_TILE => submerged_add_to_tile(h, class, a),
             EE_UNITS_UCG_DO_SUBMERGED_HAS_ARRIVED => return i64::from(submerged_has_arrived(h, class, unit, *f)),
@@ -465,8 +457,8 @@ pub unsafe fn run<H: UcHost + UcgSeaRust + ?Sized>(
                 return naval_citizen_create_unit(
                     h,
                     class,
-                    b as i32 as c_long,
-                    (b >> 32) as i32 as c_long,
+                    b as i32 as i32,
+                    (b >> 32) as i32 as i32,
                     c >> 1,
                     c & 1 != 0,
                     a,

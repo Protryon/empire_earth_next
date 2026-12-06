@@ -539,15 +539,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ee_rmap_gatelib"
-version = "0.1.0"
-dependencies = [
- "ee_base",
- "ee_render",
- "ee_sim",
-]
-
-[[package]]
 name = "ee_sim"
 version = "0.1.0"
 dependencies = [

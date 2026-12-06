@@ -9,8 +9,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
-use std::os::raw::c_long;
-
 /// unit `a`'s morale-from-buildings effect (0: none); the effect `b`'s `GetRadius()` into `f0`, `MarkDirty()`,
 /// `Recount(0)`, `GetLevel()` (its kind and template's `mMaxLevel` are its records', world heads.rs)
 pub const EE_CP_CENTER_MORALE_EFFECT: i32 = 116;
@@ -29,7 +27,7 @@ const AREA_EFFECT_MORALE_FROM_BUILDINGS: i64 = 5;
 
 /// `EEComplexUnit::DistanceSquaredToUnit` (0x...: EECPResourceCenter.cpp's): from this unit's location to the other's
 /// (its complex unit's location, else its tile), `dx * dx + dy * dy` in f32 as the original.
-pub fn distance_squared_to(from: [f32; 3], to: Result<[f32; 3], (c_long, c_long)>) -> f32 {
+pub fn distance_squared_to(from: [f32; 3], to: Result<[f32; 3], (i32, i32)>) -> f32 {
     let (dy, dx) = match to {
         Ok(p) => (from[1] - p[1], from[0] - p[0]),
         Err((x, y)) => (from[1] - y as f32, from[0] - x as f32),
@@ -50,7 +48,6 @@ pub(crate) use game::*;
 
 #[cfg(not(test))]
 mod game {
-    use std::os::raw::c_long;
 
     use super::super::place_game::{self as pg, EeCpPlaceCtx, EeCpPlaceIo};
     use super::*;
@@ -107,7 +104,7 @@ mod game {
             // f0 = the player's mUnitClassUpgrades[v0]->mRange (player_upgrades.rs)
             pg::EE_CP_PLACE_RANGE => {
                 let t = WorldRead::begin();
-                let upgrade = crate::units::player_upgrades::at(player, v0 as c_long as usize);
+                let upgrade = crate::units::player_upgrades::at(player, v0 as i32 as usize);
                 io.f[0] = crate::world::StatsView::of(&t, upgrade).map_or(0.0, |s| s.range());
                 0
             }
@@ -115,7 +112,7 @@ mod game {
                 let t = WorldRead::begin();
                 let kind = PlayerView::of(&t, player).and_then(|p| p.tech_tree()).and_then(|tr| tr.node(v0)).map(|n| {
                     n.data().map_or(0, |d| {
-                        let k: c_long = world_field!(d, mKind);
+                        let k: i32 = world_field!(d, mKind);
                         k as i64
                     })
                 });
@@ -157,23 +154,29 @@ mod game {
                         continue;
                     }
                     let center = cm_io::area(town).hull_center;
-                    let fields = (town as usize + crate::world::layout::layout().town_fields as usize)
-                        as *const super::super::town::EeTownFields;
+                    let fields = crate::astar::objects::town_fields_ptr(town);
                     let continent = (*fields).mContinent;
                     push(io, i64::from(continent), ((center.x as u32 as u64) << 32 | center.y as u32 as u64) as i64);
                 }
                 0
             }
             pg::EE_CP_PLACE_UNIT_INFO => {
-                let drop_site = {
-                    let t = WorldRead::begin();
-                    UnitView::of(&t, a).and_then(|u| u.class()).map(|c| c.handle())
-                };
-                let drop_site = drop_site.is_some_and(|c| {
-                    cpp(ctx, super::super::player_game::EE_CP_PLAYER_CLASS_IS_DROP_SITE, c, 0, &mut pg::place_io()) != 0
+                let (unit_id, class_h) = crate::world::unit::with_units(|units| {
+                    let Some(id) = units.id_of_handle(a) else { return (None, 0u64) };
+                    let c = units.get(id).map_or(0, |u| u.unit.mUnitClass as usize as u64);
+                    (Some(id), c)
                 });
+                let drop_site = class_h != 0
+                    && cpp(
+                        ctx,
+                        super::super::player_game::EE_CP_PLAYER_CLASS_IS_DROP_SITE,
+                        class_h,
+                        0,
+                        &mut pg::place_io(),
+                    ) != 0;
+                let Some(id) = unit_id else { return Some(0) };
                 let t = WorldRead::begin();
-                let Some(u) = UnitView::of(&t, a) else { return Some(0) };
+                let Some(u) = UnitView::of_id(&t, id) else { return Some(0) };
                 let i = &mut io.unit;
                 let (x, y) = u.tile_xy();
                 i.tile = [x as i32, y as i32];
@@ -221,7 +224,7 @@ mod game {
                 i64::from(TileView::of(&t, tile).is_some_and(|t| t.units().next().is_none()))
             }
             pg::EE_CP_PLACE_SHORE_NEXT_TO => {
-                extern "C" fn add(list: *mut std::ffi::c_void, x: c_long, y: c_long) {
+                extern "C" fn add(list: *mut std::ffi::c_void, x: i32, y: i32) {
                     // SAFETY: the vector below
                     unsafe { (*(list as *mut Vec<(i64, i64)>)).push((x as i64, y as i64)) }
                 }
@@ -308,7 +311,7 @@ mod game {
             // the id of the path area at tile (v0, v1), 0 for none (GetPathAreaAt's CNTQ record as the C++ asked it)
             pg::EE_CP_PLAYER_PATH_AREA_ID => {
                 let Some(r) = crate::astar::world_view::cm() else { return Some(0) };
-                let area = r.area_at(crate::astar::cm_queries::CmArea::PathArea, v0 as c_long, v1 as c_long);
+                let area = r.area_at(crate::astar::cm_queries::CmArea::PathArea, v0 as i32, v1 as i32);
                 if area == 0 {
                     0
                 } else {
@@ -354,7 +357,7 @@ mod game {
                 q.v[0] = v0;
                 let upgrade = cpp(ctx, EE_CP_CENTER_UPGRADE, 0, 0, &mut q) as u64;
                 let t = WorldRead::begin();
-                let templates: [c_long; 4] = crate::world::StatsView::of(&t, upgrade)
+                let templates: [i32; 4] = crate::world::StatsView::of(&t, upgrade)
                     .map_or([0; 4], |s| world_field!(s.fields(), mAreaEffectTemplates));
                 for (k, &id) in templates.iter().enumerate() {
                     io.v[k] = i64::from(id as u32);
@@ -372,9 +375,10 @@ mod game {
         let live = io.v[4] == 1;
         let mut units: Vec<u64> = input_pairs(io).into_iter().map(|p| p.0 as u64).collect();
         let keep = |u: u64| {
+            let Some(id) = crate::world::unit::with_units(|units| units.id_of_handle(u)) else { return false };
+            // SAFETY: simulation thread read
             let t = unsafe { WorldRead::begin() };
-            // SAFETY: a region's live unit
-            unsafe { UnitView::of(&t, u) }.is_some_and(|v| {
+            UnitView::of_id(&t, id).is_some_and(|v| {
                 let (x, y) = v.tile_xy();
                 v.player().map_or(0, |p| p.handle()) == player
                     && v.class().is_some_and(|c| c.unit_type() == 0x25)
@@ -395,16 +399,21 @@ mod game {
 
     /// `EEComplexUnit::DistanceSquaredToUnit(other)` of the complex unit `unit`.
     pub(crate) fn distance_squared_to_unit(unit: u64, other: u64) -> f32 {
-        let t = unsafe { WorldRead::begin() };
-        // SAFETY: the callers hand live units
-        let from = unsafe { UnitView::of(&t, unit) }.map_or([0.0; 3], |u| u.location());
-        // SAFETY: as above
-        let to = unsafe { UnitView::of(&t, other) }.map_or(Err((0, 0)), |o| match o.complex_unit() {
-            Some(c) => Ok(c.location()),
-            None => {
-                let (x, y) = o.tile_xy();
-                Err((x as c_long, y as c_long))
-            }
+        let (from, to) = crate::world::unit::with_units(|units| {
+            let from = units.get_by_handle(unit).map_or([0.0; 3], |u| {
+                let m = u.physical_model.location.m;
+                [m[0][3], m[1][3], m[2][3]]
+            });
+            let to = units.get_by_handle(other).map_or(Err((0, 0)), |o| {
+                let complex_h = o.unit.mComplexUnit as usize as u64;
+                if let Some(c) = (complex_h != 0).then(|| units.get_by_handle(complex_h)).flatten() {
+                    let m = c.physical_model.location.m;
+                    Ok([m[0][3], m[1][3], m[2][3]])
+                } else {
+                    Err((o.rts.mTileX, o.rts.mTileY))
+                }
+            });
+            (from, to)
         });
         distance_squared_to(from, to)
     }

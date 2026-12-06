@@ -7,7 +7,7 @@
 use super::*;
 
 const MAX_TRACED: usize = 64;
-const RESOURCE_ANY: c_long = 1;
+const RESOURCE_ANY: i32 = 1;
 const RESOURCE_IRON: usize = 6;
 const GOAL_ATTACK_GROUND: u8 = 3;
 const GOAL_PATROL: u8 = 9;
@@ -27,19 +27,19 @@ const CAT_PROJECTILE: u64 = 9;
 /// The per-player counters (the C++'s statics)
 #[derive(Clone, Copy)]
 struct Counters {
-    next_stats: c_ulong,
-    next_profile: c_ulong,
+    next_stats: u32,
+    next_profile: u32,
     profile_sum: i64,
     profile_max: i64,
-    profile_count: c_ulong,
+    profile_count: u32,
     /// since the last stats line: citizens, buildings, other units
-    lost: [c_long; 3],
+    lost: [i32; 3],
     /// citizens lost by distance from the town centre: <15, 15-30, more tiles
-    lost_near: [c_long; 3],
+    lost_near: [i32; 3],
     /// citizens lost by their last attacker: a player's unit, a wild one (player 0), none
-    lost_by: [c_long; 3],
-    income: [c_long; RESOURCE_IRON + 1],
-    spend: [[c_long; 5]; 8],
+    lost_by: [i32; 3],
+    income: [i32; RESOURCE_IRON + 1],
+    spend: [[i32; 5]; 8],
 }
 
 const ZERO: Counters = Counters {
@@ -56,7 +56,7 @@ const ZERO: Counters = Counters {
 };
 
 static COUNTERS: Mutex<[Counters; MAX_TRACED]> = Mutex::new([ZERO; MAX_TRACED]);
-static NEXT_HASH: Mutex<c_ulong> = Mutex::new(0);
+static NEXT_HASH: Mutex<u32> = Mutex::new(0);
 
 /// `EECPNewGame` (EEWorld::StartGame, before its players are made): the computer players' per-game statics cleared as
 /// at the process's start, so a game plays and traces the same after another game in the process (EE-SIM --games) as
@@ -69,7 +69,7 @@ pub fn ee_ai_new_game() {
     super::reflex::new_game();
 }
 
-fn counters<R>(id: c_ulong, f: impl FnOnce(&mut Counters) -> R) -> R {
+fn counters<R>(id: u32, f: impl FnOnce(&mut Counters) -> R) -> R {
     let mut all = COUNTERS.lock().unwrap_or_else(|e| e.into_inner());
     f(&mut all[id as usize])
 }
@@ -80,8 +80,8 @@ fn building_category(c: u64) -> bool {
 }
 
 /// `EECPTraceIncome`: a resource amount the player got (EEComputerPlayer::AddResource), for the next income line.
-pub fn ee_ai_trace_income(player: c_ulong, resource: c_long, amount: c_long) {
-    if (player as usize) < MAX_TRACED && (0..=RESOURCE_IRON as c_long).contains(&resource) && amount > 0 {
+pub fn ee_ai_trace_income(player: u32, resource: i32, amount: i32) {
+    if (player as usize) < MAX_TRACED && (0..=RESOURCE_IRON as i32).contains(&resource) && amount > 0 {
         counters(player, |c| c.income[resource as usize] = c.income[resource as usize].wrapping_add(amount));
     }
 }
@@ -90,7 +90,7 @@ pub fn ee_ai_trace_income(player: c_ulong, resource: c_long, amount: c_long) {
 ///
 /// # Safety
 /// `cost` holds five values.
-pub unsafe fn ee_ai_trace_spend(player: c_ulong, kind: c_long, cost: *const c_long) {
+pub unsafe fn ee_ai_trace_spend(player: u32, kind: i32, cost: *const i32) {
     if (player as usize) < MAX_TRACED && (0..8).contains(&kind) {
         let cost = std::slice::from_raw_parts(cost, 5);
         counters(player, |c| {
@@ -118,12 +118,12 @@ fn unit_goal_name(c: &UnitView<'_>) -> &'static str {
 }
 
 /// `(long)sqrt((double)(dx * dx + dy * dy))` (the squares in `long`)
-fn tiles(ax: c_long, ay: c_long, bx: c_long, by: c_long) -> c_long {
+fn tiles(ax: i32, ay: i32, bx: i32, by: i32) -> i32 {
     let (dx, dy) = (ax.wrapping_sub(bx), ay.wrapping_sub(by));
-    (dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) as f64).sqrt() as c_long
+    (dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) as f64).sqrt() as i32
 }
 
-fn rts_xy(u: &UnitView<'_>) -> (c_long, c_long) {
+fn rts_xy(u: &UnitView<'_>) -> (i32, i32) {
     xy(u)
 }
 
@@ -142,11 +142,11 @@ fn soldier_lost(g: &G<'_>, u: &UnitView<'_>, c: &UnitView<'_>) {
     }
     let goal = unit_goal_name(c);
     let killer = g.unit(c.last_attacker_handle());
-    let (mut kp, mut kc, mut kd, mut kind) = (-1 as c_long, -1 as c_long, -1 as c_long, '-');
+    let (mut kp, mut kc, mut kd, mut kind) = (-1 as i32, -1 as i32, -1 as i32, '-');
     let (mut kgoal, mut ktarget) = ("-", '-');
     if let Some((k, kclass)) = killer.as_ref().and_then(|k| Some((k, k.class()?))) {
-        kp = k.player().map_or(-1, |p| p.id() as c_long);
-        kc = kclass.unit_type() as c_long;
+        kp = k.player().map_or(-1, |p| p.id() as i32);
+        kc = kclass.unit_type() as i32;
         let (kx, ky) = xy(k);
         if kx != NO_TILE && x != NO_TILE {
             kd = tiles(kx, ky, x, y);
@@ -187,7 +187,7 @@ fn soldier_lost(g: &G<'_>, u: &UnitView<'_>, c: &UnitView<'_>) {
             }
         }
     }
-    let name = u.class().map_or(Vec::new(), |k| class_name(k.unit_type() as c_long));
+    let name = u.class().map_or(Vec::new(), |k| class_name(k.unit_type() as i32));
     let kname = if kc >= 0 { String::from_utf8_lossy(&class_name(kc)).into_owned() } else { "-".to_string() };
     trace(
         me,
@@ -280,7 +280,7 @@ fn food_slot(k: &ClassView<'_>) -> usize {
     }
 }
 
-fn five(v: &[c_long]) -> String {
+fn five(v: &[i32]) -> String {
     format!("{}/{}/{}/{}/{}", v[0], v[1], v[2], v[3], v[4])
 }
 
@@ -288,7 +288,7 @@ fn five(v: &[c_long]) -> String {
 ///
 /// # Safety
 /// `me` is a live computer player.
-pub(super) unsafe fn stats(me: *mut c_void, time: c_ulong) {
+pub(super) unsafe fn stats(me: *mut c_void, time: u32) {
     if !trace_on() {
         return;
     }
@@ -311,17 +311,17 @@ pub(super) unsafe fn stats(me: *mut c_void, time: c_ulong) {
     if !due {
         return;
     }
-    let (mut citizens, mut buildings, mut other, mut unfinished, mut idle) = (0 as c_long, 0, 0, 0, 0);
-    let mut gatherers = [0 as c_long; RESOURCE_IRON + 1];
-    let mut food = [0 as c_long; 5];
-    let mut goals = [0 as c_long; 16];
-    let mut builders = [0 as c_long; 6];
-    let (mut build_class, mut other_action, mut other_health) = (-1 as c_long, -1 as c_long, -1 as c_long);
+    let (mut citizens, mut buildings, mut other, mut unfinished, mut idle) = (0 as i32, 0, 0, 0, 0);
+    let mut gatherers = [0 as i32; RESOURCE_IRON + 1];
+    let mut food = [0 as i32; 5];
+    let mut goals = [0 as i32; 16];
+    let mut builders = [0 as i32; 6];
+    let (mut build_class, mut other_action, mut other_health) = (-1 as i32, -1 as i32, -1 as i32);
     let mut gathered: Vec<UnitView<'_>> = Vec::new();
-    let mut other_acts: BTreeMap<c_long, c_long> = BTreeMap::new();
-    let mut acts = [0 as c_long; 7];
+    let mut other_acts: BTreeMap<i32, i32> = BTreeMap::new();
+    let mut acts = [0 as i32; 7];
     let mut stores: Vec<UnitView<'_>> = Vec::new();
-    let mut drop_sites = [0 as c_long; 3];
+    let mut drop_sites = [0 as i32; 3];
     for u in g.me.units() {
         let Some(c) = u.complex_unit() else { continue };
         if hp(&u) <= 0 {
@@ -343,7 +343,7 @@ pub(super) unsafe fn stats(me: *mut c_void, time: c_ulong) {
                 builders[built as usize] += 1;
                 if !built && build_class < 0 {
                     if let Some(tk) = target.as_ref().and_then(|t| t.class()) {
-                        build_class = tk.unit_type() as c_long;
+                        build_class = tk.unit_type() as i32;
                     }
                 }
                 let action = c.command_type();
@@ -357,8 +357,8 @@ pub(super) unsafe fn stats(me: *mut c_void, time: c_ulong) {
                     && other_action < 0
                 {
                     if let Some(t) = &target {
-                        other_action = action as c_long;
-                        other_health = um::lrintf(hp(t) as f32) as c_long;
+                        other_action = action as i32;
+                        other_health = um::lrintf(hp(t) as f32) as i32;
                     }
                 }
             }
@@ -375,7 +375,7 @@ pub(super) unsafe fn stats(me: *mut c_void, time: c_ulong) {
                     let act = c.command_type();
                     acts[act_slot(act)] += 1;
                     if act_slot(act) == 6 {
-                        *other_acts.entry(act as c_long).or_default() += 1;
+                        *other_acts.entry(act as i32).or_default() += 1;
                     }
                     if rtype == RESOURCE_FOOD as usize {
                         if let Some(rk) = resource.and_then(|r| r.class()) {
@@ -419,7 +419,7 @@ pub(super) unsafe fn stats(me: *mut c_void, time: c_ulong) {
             free += 1;
         }
     }
-    let epoch = g.tree().map_or(-1, |t| t.current_epoch() as c_long);
+    let epoch = g.tree().map_or(-1, |t| t.current_epoch() as i32);
     let saved = scope(c"cp");
     let (lost, lost_near, lost_by) = counters(id, |n| {
         let v = (n.lost, n.lost_near, n.lost_by);
@@ -454,7 +454,7 @@ pub(super) unsafe fn stats(me: *mut c_void, time: c_ulong) {
         .as_bytes(),
     );
     // the resource units the player's resource centres hold, by resource
-    let mut sites = [0 as c_ulong; RESOURCE_IRON + 1];
+    let mut sites = [0 as u32; RESOURCE_IRON + 1];
     let centres = rc_count(me);
     for k in 0..centres {
         for u in rc(me, k).2.iter().filter_map(|&h| g.unit(h)) {
@@ -464,7 +464,7 @@ pub(super) unsafe fn stats(me: *mut c_void, time: c_ulong) {
             }
         }
     }
-    let mining: c_long = crate::world_field!(g.me.fields(), mMiningLimit);
+    let mining: i32 = crate::world_field!(g.me.fields(), mMiningLimit);
     trace_line(
         me,
         None,
@@ -477,16 +477,16 @@ pub(super) unsafe fn stats(me: *mut c_void, time: c_ulong) {
     );
     // the mean distance from each gatherer's resource to the nearest built drop site that takes it, by resource
     let mut trip = [0.0f64; RESOURCE_IRON + 1];
-    let mut trips = [0 as c_long; RESOURCE_IRON + 1];
-    let mut far = [0 as c_long; RESOURCE_IRON + 1];
-    let mut no_drop = [0 as c_long; RESOURCE_IRON + 1];
-    let dropoff = host(EE_AI_NEXT_HOST_POPULATION, me, 5, 0, 0) as c_long;
+    let mut trips = [0 as i32; RESOURCE_IRON + 1];
+    let mut far = [0 as i32; RESOURCE_IRON + 1];
+    let mut no_drop = [0 as i32; RESOURCE_IRON + 1];
+    let dropoff = host(EE_AI_NEXT_HOST_POPULATION, me, 5, 0, 0) as i32;
     for r in &gathered {
         let rtype = r.resource_type() as usize;
         let mut best = -1.0f32;
         for s in &stores {
             let takes = s.class().map_or(0, |k| class_resource(&k));
-            if takes != RESOURCE_ANY && takes != rtype as c_long {
+            if takes != RESOURCE_ANY && takes != rtype as i32 {
                 continue;
             }
             let d = f32::from_bits(host(
@@ -524,9 +524,9 @@ pub(super) unsafe fn stats(me: *mut c_void, time: c_ulong) {
             far[rtype] += 1;
         }
     }
-    let mut mean = [0 as c_long; RESOURCE_IRON + 1];
+    let mut mean = [0 as i32; RESOURCE_IRON + 1];
     for r in 0..=RESOURCE_IRON {
-        mean[r] = if trips[r] > 0 { (trip[r] / trips[r] as f64 + 0.5) as c_long } else { -1 };
+        mean[r] = if trips[r] > 0 { (trip[r] / trips[r] as f64 + 0.5) as i32 } else { -1 };
     }
     trace_line(
         me,
@@ -544,7 +544,7 @@ pub(super) unsafe fn stats(me: *mut c_void, time: c_ulong) {
         )
         .as_bytes(),
     );
-    let (mut top_other, mut top_count) = (-1 as c_long, 0 as c_long);
+    let (mut top_other, mut top_count) = (-1 as i32, 0 as i32);
     for (&a, &n) in &other_acts {
         if n > top_count {
             top_count = n;
@@ -603,7 +603,7 @@ pub(super) unsafe fn stats(me: *mut c_void, time: c_ulong) {
 }
 
 /// `EECPTraceProfile`: the AI's real time per player: every 60 game s the sum and the largest single update.
-pub fn ee_ai_trace_profile(player: c_ulong, time: c_ulong, microseconds: i64) {
+pub fn ee_ai_trace_profile(player: u32, time: u32, microseconds: i64) {
     if !trace_on() || player as usize >= MAX_TRACED {
         return;
     }
@@ -642,27 +642,27 @@ fn computer_of(p: &PlayerView<'_>) -> *mut c_void {
 
 /// `EECPOutOfSynchChecksum`: the computer players' share of the out-of-synch checksum (every player's resources;
 /// per computer player its pop cap, its town tile and its danger zones), in `unsigned long`.
-pub fn ee_ai_out_of_synch_checksum() -> c_ulong {
+pub fn ee_ai_out_of_synch_checksum() -> u32 {
     // SAFETY: the simulation thread (the physics' checksum, the sim's lines)
     let t = unsafe { WorldRead::begin() };
     let Some(world) = WorldView::global(&t) else { return 0 };
-    let mut checksum: c_ulong = 0;
+    let mut checksum: u32 = 0;
     for i in 0..world.num_players() {
         let Some(p) = world.player(i as usize) else { continue };
-        let caps: [c_long; 7] = crate::world_field!(p.saved(), mResourceCaps);
-        let mut sum: c_ulong = 0;
+        let caps: [i32; 7] = crate::world_field!(p.saved(), mResourceCaps);
+        let mut sum: u32 = 0;
         for &v in &caps[2..7] {
-            sum = sum.wrapping_mul(31).wrapping_add(v as c_ulong);
+            sum = sum.wrapping_mul(31).wrapping_add(v as u32);
         }
         let cp = computer_of(&p);
         if !cp.is_null() {
-            sum = sum.wrapping_mul(31).wrapping_add(host(EE_AI_NEXT_HOST_POPULATION, cp, 4, 0, 0) as c_long as c_ulong);
+            sum = sum.wrapping_mul(31).wrapping_add(host(EE_AI_NEXT_HOST_POPULATION, cp, 4, 0, 0) as i32 as u32);
             if let Some((x, y)) = town(cp) {
-                sum = sum.wrapping_mul(31).wrapping_add(x.wrapping_mul(1024).wrapping_add(y) as c_ulong);
+                sum = sum.wrapping_mul(31).wrapping_add(x.wrapping_mul(1024).wrapping_add(y) as u32);
             }
-            sum = sum.wrapping_mul(31).wrapping_add(host(EE_AI_NEXT_HOST_DANGER_COUNT, cp, 0, 0, 0) as c_ulong);
+            sum = sum.wrapping_mul(31).wrapping_add(host(EE_AI_NEXT_HOST_DANGER_COUNT, cp, 0, 0, 0) as u32);
         }
-        checksum = checksum.wrapping_add(sum.wrapping_mul((p.id() as c_ulong).wrapping_add(1)));
+        checksum = checksum.wrapping_add(sum.wrapping_mul((p.id() as u32).wrapping_add(1)));
     }
     checksum
 }
@@ -680,7 +680,7 @@ pub unsafe fn out_of_synch_dump() -> Vec<u8> {
     if let Some(world) = WorldView::global(&t) {
         for i in 0..world.num_players() {
             let Some(p) = world.player(i as usize) else { continue };
-            let caps: [c_long; 7] = crate::world_field!(p.saved(), mResourceCaps);
+            let caps: [i32; 7] = crate::world_field!(p.saved(), mResourceCaps);
             let mut line = format!("AI {} res={},{},{},{},{}", p.id(), caps[2], caps[3], caps[4], caps[5], caps[6]);
             let cp = computer_of(&p);
             if !cp.is_null() {
@@ -691,8 +691,8 @@ pub unsafe fn out_of_synch_dump() -> Vec<u8> {
                 line.push_str(&format!(" danger={} rc=", host(EE_AI_NEXT_HOST_DANGER_COUNT, cp, 0, 0, 0)));
                 for k in 0..rc_count(cp) {
                     let (unit, active, units) = rc(cp, k);
-                    // SAFETY: a centre's unit (0: none)
-                    let id = UnitView::of(&t, unit).map_or(0, |u| u.id());
+                    let id =
+                        crate::world::unit::with_units(|units| units.get_by_handle(unit).map_or(0, |u| u.rts.mUnitID));
                     line.push_str(&format!("{}{id}:{}:{}", if k > 0 { "," } else { "" }, active as i32, units.len()));
                 }
                 // SAFETY: the live computer player's record
@@ -708,7 +708,7 @@ pub unsafe fn out_of_synch_dump() -> Vec<u8> {
 
 /// `EECPTraceHash` (with the trace): every 10 game s, the parts of the out-of-synch checksum, as a compared trace
 /// line ("EE-AI <ms> p0 sim hash ...").
-pub fn ee_ai_trace_hash(time: c_ulong) {
+pub fn ee_ai_trace_hash(time: u32) {
     if !trace_on() {
         return;
     }
@@ -728,11 +728,11 @@ pub fn ee_ai_trace_hash(time: c_ulong) {
     host_out(EE_AI_NEXT_HOST_SIM_HASH, std::ptr::null_mut(), 0, 0, 0, &mut v);
     let line = format!(
         "EE-AI {time} p0 sim hash pt={} units={}/{:08x} rng={:08x} inputs={} ai={:08x} | f=0 w=0 s=0 g=0 i=0\n",
-        v[0] as c_ulong,
-        v[1] as c_ulong,
-        v[2] as c_ulong,
-        v[3] as c_ulong,
-        v[4] as c_long,
+        v[0] as u32,
+        v[1] as u32,
+        v[2] as u32,
+        v[3] as u32,
+        v[4] as i32,
         ee_ai_out_of_synch_checksum()
     );
     let c = cstr(line.as_bytes());

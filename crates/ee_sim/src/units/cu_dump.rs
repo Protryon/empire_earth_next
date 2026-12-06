@@ -5,7 +5,6 @@
 
 use crate::units::cu_body::*;
 use crate::units::cu_life::*;
-use std::os::raw::c_long;
 
 // ---- the statements (`op`; `a` the FILE* or the UWideString*)
 // the dump's input record (`EeUnitsComplexDumpIn`, the host's `sCuDumpIn`) filled from the unit by [`dump_fill`],
@@ -198,7 +197,7 @@ pub fn out_of_synch_dump<H: CuHost + ?Sized>(h: &mut H, unit: u64, file: u64) {
 
 /// `Describe(text)`'s own text after the base unit's: the action (`"act %s:"`, with a command), the collision state
 /// (`"coll %d"`) and tile (`" / tile(%ld,%ld)"`, when colliding), `":"` and the velocity (`"vel %.4f:"`).
-pub fn describe_text(action: Option<&str>, collision: u16, tile: (c_long, c_long), velocity: f32) -> String {
+pub fn describe_text(action: Option<&str>, collision: u16, tile: (i32, i32), velocity: f32) -> String {
     let mut s = action.map_or(String::new(), |a| format!("act {a}:"));
     s.push_str(&format!("coll {collision}"));
     if collision != 0 {

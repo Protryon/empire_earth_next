@@ -13,8 +13,6 @@
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::os::raw::{c_long, c_ulong};
-
 use crate::units::goal_obj;
 use crate::units::rust_goal::{EE_UNITS_GOAL_CLONE, EE_UNITS_GOAL_SET_OWNER, EE_UNITS_GOAL_START, EE_UNITS_GOAL_SUITS};
 
@@ -29,18 +27,18 @@ pub struct EeUnitsGoalQueue {
 /// A queue's timer (`mStartTime`, `mTime`, `mStarted`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GoalTimer {
-    pub start: c_ulong,
-    pub time: c_ulong,
+    pub start: u32,
+    pub time: u32,
     pub started: bool,
 }
 
 /// The game time (`gPhysics->mGameTime`; 0 without a world).
-fn game_time() -> c_ulong {
+fn game_time() -> u32 {
     #[cfg(not(test))]
     {
         // SAFETY: the queues are used by the simulation holding the world
         let t = unsafe { crate::world::WorldRead::begin() };
-        crate::world::WorldView::global(&t).map_or(0, |w| w.game_time() as c_long as c_ulong)
+        crate::world::WorldView::global(&t).map_or(0, |w| w.game_time() as i32 as u32)
     }
     #[cfg(test)]
     {
@@ -65,7 +63,7 @@ impl GoalWorld for Goals {
     fn clone_goal(&mut self, goal: u64) -> u64 {
         // SAFETY: a live goal of a queue
         unsafe {
-            goal_obj::call(EE_UNITS_GOAL_CLONE, goal, 0, u64::from(goal_obj::base(goal).b1c), std::ptr::null_mut())
+            goal_obj::call(EE_UNITS_GOAL_CLONE, goal, 0, u64::from(goal_obj::goal_b1c(goal)), std::ptr::null_mut())
                 as u64
         }
     }
@@ -138,12 +136,12 @@ impl EeUnitsGoalQueue {
     }
 
     /// `GetTimeLeft()` at the game time.
-    pub fn time_left_now(&self) -> c_ulong {
+    pub fn time_left_now(&self) -> u32 {
         self.time_left(game_time())
     }
 
     /// `AddTime(inTime)` at the game time.
-    pub fn add_time_now(&mut self, time: c_long) {
+    pub fn add_time_now(&mut self, time: i32) {
         self.add_time(time, game_time());
     }
 
@@ -158,7 +156,7 @@ impl EeUnitsGoalQueue {
     }
 
     /// `GetTimeLeft()` (0x205807): the time left on the running timer, 0 when stopped.
-    pub fn time_left(&self, now: c_ulong) -> c_ulong {
+    pub fn time_left(&self, now: u32) -> u32 {
         if self.timer.started {
             self.timer.time.wrapping_sub(now).wrapping_add(self.timer.start)
         } else {
@@ -167,12 +165,12 @@ impl EeUnitsGoalQueue {
     }
 
     /// `AddTime(inTime)` (0x205821): the timer started now the first time, then lengthened.
-    pub fn add_time(&mut self, time: c_long, now: c_ulong) {
+    pub fn add_time(&mut self, time: i32, now: u32) {
         if !self.timer.started {
             self.timer.started = true;
             self.timer.start = now;
         }
-        self.timer.time = self.timer.time.wrapping_add(time as c_ulong);
+        self.timer.time = self.timer.time.wrapping_add(time as u32);
     }
 
     /// `Insert(inIndex, inGoal)` (0x205843): at the index (appended past the end), owned by the unit.
@@ -263,8 +261,7 @@ pub fn save(q: &EeUnitsGoalQueue, host: &mut dyn GoalQueueHost) -> i32 {
         if result != 0 {
             return result;
         }
-        // SAFETY: a live goal of the queue
-        let kind = if *goal != 0 { unsafe { goal_obj::base(*goal).kind } } else { 0 };
+        let kind = if *goal != 0 { goal_obj::goal_kind_at(*goal as usize) } else { 0 };
         result = host.write_u8(kind);
         if result == 0 {
             result = host.save_goal(*goal);
@@ -318,11 +315,11 @@ pub unsafe fn load(q: *mut EeUnitsGoalQueue, host: &mut dyn GoalQueueHost, w: &m
         let mut timer = unsafe { (*q).timer };
         let mut start = timer.start as u32;
         result = host.read_u32(&mut start);
-        timer.start = start as c_ulong;
+        timer.start = start as u32;
         if result == 0 {
             let mut time = timer.time as u32;
             result = host.read_u32(&mut time);
-            timer.time = time as c_ulong;
+            timer.time = time as u32;
             if result == 0 {
                 result = host.read_bool(&mut timer.started);
             }
@@ -336,7 +333,7 @@ pub unsafe fn load(q: *mut EeUnitsGoalQueue, host: &mut dyn GoalQueueHost, w: &m
 /// 0x605780 inlined): every started, non-empty queue in index order expires (cleared, its timer stopped) when the
 /// game time reaches its start plus its time (wrapping `unsigned long`s), then the unit's goals are refreshed. The
 /// queues are read again for each index (the refresh may change them).
-pub fn update_unit(unit: u64, now: c_ulong, host: &mut dyn GoalQueueHost, w: &mut dyn GoalWorld) {
+pub fn update_unit(unit: u64, now: u32, host: &mut dyn GoalQueueHost, w: &mut dyn GoalWorld) {
     let mut index = 0usize;
     loop {
         let queues = unit_queues(unit);
@@ -396,8 +393,8 @@ struct GoalFileContext {
 /// The game's goal records over a C++ `FSFile*` and the save's version.
 struct FileRecords {
     file: *mut std::ffi::c_void,
-    major: c_ulong,
-    minor: c_ulong,
+    major: u32,
+    minor: u32,
 }
 
 impl FileRecords {
@@ -470,7 +467,7 @@ impl<R: GoalRecords> GoalQueueHost for FileQueueHost<R> {
     }
 }
 
-fn file_host(file: *mut std::ffi::c_void, major: c_ulong, minor: c_ulong, unit: u64) -> FileQueueHost<FileRecords> {
+fn file_host(file: *mut std::ffi::c_void, major: u32, minor: u32, unit: u64) -> FileQueueHost<FileRecords> {
     FileQueueHost { file: ee_base::fs::CppFile(file), records: FileRecords { file, major, minor }, unit }
 }
 
@@ -512,12 +509,12 @@ pub unsafe fn ee_units_gq_free(q: *mut EeUnitsGoalQueue) {
 pub unsafe fn ee_units_gq_save_file(
     q: *const EeUnitsGoalQueue,
     file: *mut std::ffi::c_void,
-    major: c_ulong,
-    minor: c_ulong,
-) -> c_long {
+    major: u32,
+    minor: u32,
+) -> i32 {
     // SAFETY: live queue and file
     let q = unsafe { &*q };
-    save(q, &mut file_host(file, major, minor, q.unit)) as c_long
+    save(q, &mut file_host(file, major, minor, q.unit)) as i32
 }
 
 /// `EEGoalQueueContainer::Load(major, minor, file)` (`load` over the C++ file): the status.
@@ -527,13 +524,13 @@ pub unsafe fn ee_units_gq_save_file(
 pub unsafe fn ee_units_gq_load_file(
     q: *mut EeUnitsGoalQueue,
     file: *mut std::ffi::c_void,
-    major: c_ulong,
-    minor: c_ulong,
-) -> c_long {
+    major: u32,
+    minor: u32,
+) -> i32 {
     // SAFETY: live queue and file
     let unit = unsafe { (*q).unit };
     // SAFETY: live queue and file
-    unsafe { load(q, &mut file_host(file, major, minor, unit), &mut Goals) as c_long }
+    unsafe { load(q, &mut file_host(file, major, minor, unit), &mut Goals) as i32 }
 }
 
 /// The unit's goal queues' per-tick update (`update_unit`, the refresh the unit's `RefreshGoals` and
@@ -561,9 +558,8 @@ fn set_active_goal(unit: u64, goal: u64) {
 
 /// Whether a goal is an automatic waypoint (a location goal with `mIsAutoWaypoint`).
 fn is_auto_waypoint(goal: u64) -> bool {
-    // SAFETY: a live goal
     goal != 0
-        && unsafe { goal_obj::base(goal).kind } == crate::units::location::GOAL_LOCATION
+        && goal_obj::goal_kind_at(goal as usize) == crate::units::location::GOAL_LOCATION
         && crate::units::location::get(goal).auto_waypoint
 }
 
@@ -601,9 +597,9 @@ pub fn set_goal(unit: u64, goal: u64, keep: bool, index: usize, w: &mut dyn Goal
             // SAFETY: the world held by the caller
             let t = unsafe { crate::world::WorldRead::begin() };
             let action = unsafe { crate::world::UnitView::of(&t, unit) }.map_or(0, |u| u.command_type());
+            goal_obj::goal_set_action(front, action);
+            goal_obj::goal_set_path_attempts(front, 0);
             unsafe {
-                goal_obj::base(front).action = action as c_ulong;
-                goal_obj::base(front).path_attempts = 0;
                 goal_obj::call(
                     crate::units::rust_goal::EE_UNITS_GOAL_SET_PATH_ATTEMPTS,
                     front,
@@ -755,7 +751,7 @@ pub(crate) mod tests {
     use super::*;
 
     thread_local! {
-        pub(crate) static NOW: std::cell::Cell<c_ulong> = const { std::cell::Cell::new(0) };
+        pub(crate) static NOW: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
         /// the queue lengths `queue_len` answers in the tests, by unit
         pub(crate) static FAKE_LENS: std::cell::RefCell<std::collections::BTreeMap<u64, Vec<usize>>> =
             const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
@@ -935,8 +931,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_record_round_trips() {
-        let made =
-            |kind| Box::into_raw(Box::new(goal_obj::EeUnitsGoalBase { kind, ..Default::default() })) as usize as u64;
+        let made = |kind| goal_obj::goal_new(kind, false);
         let mut goals = [made(9), made(1)];
         let mut q = queue(1, &goals);
         q.timer = GoalTimer { start: 3, time: 4, started: true };
@@ -951,7 +946,7 @@ pub(crate) mod tests {
         assert_eq!(back.timer, q.timer);
         for goal in goals.iter_mut() {
             // SAFETY: the goals made above
-            unsafe { goal_obj::dealloc(*goal) };
+            goal_obj::dealloc(*goal);
         }
     }
 }

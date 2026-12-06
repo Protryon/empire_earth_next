@@ -12,7 +12,7 @@
 //! code reads).
 
 use std::collections::BTreeMap;
-use std::ffi::{c_char, c_long, c_ulong, c_void, CStr};
+use std::ffi::{c_char, c_void, CStr};
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_data::tables::{graphic_frame_maps, EeDataGraphicObjectFields, GraphicFramePart, EE_DATA_GRAPHIC_STATES};
@@ -35,34 +35,32 @@ use crate::gfx::tags::{
 const PARTS: usize = EE_DATA_GRAPHIC_STATES;
 
 /// The C++ calls of the load and unload (EEGraphicObject.cpp).
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeGfxGobjHost {
     /// `sound->LoadMedia()` (an `EESoundObject*`, the `EEMedia` virtual)
-    pub sound_load: extern "C" fn(sound: *mut c_void),
+    pub sound_load: fn(sound: *mut c_void),
     /// `sound->UnloadMedia()`
-    pub sound_unload: extern "C" fn(sound: *mut c_void),
+    pub sound_unload: fn(sound: *mut c_void),
     /// `mTurretParts.push_back(new EETurretPart(position, transformation, model))`
     pub add_turret:
-        extern "C" fn(object: *mut c_void, position: *const Ge3DPoint, at: *const GeTransformation, model: *mut c_void),
+        fn(object: *mut c_void, position: *const Ge3DPoint, at: *const GeTransformation, model: *mut c_void),
     /// `mOrbitals.push_back(new EEOrbital(model))`
-    pub add_orbital: extern "C" fn(object: *mut c_void, model: *mut c_void),
+    pub add_orbital: fn(object: *mut c_void, model: *mut c_void),
     /// `EEIsWheelModel(model)`, then `mWheels.push_back(new EEWheel(model))` when it is; whether it was
-    pub add_wheel: extern "C" fn(object: *mut c_void, model: *mut c_void) -> bool,
+    pub add_wheel: fn(object: *mut c_void, model: *mut c_void) -> bool,
     /// The orbitals, turret parts and wheels deleted and their lists emptied (in that order)
-    pub clear_parts: extern "C" fn(object: *mut c_void),
+    pub clear_parts: fn(object: *mut c_void),
 }
 
 /// One load's world: the managers (`gModelManager`, `gTextureManager`: the C++ shells, their Rust object their
 /// only member), the texture settings (`gTexturePixelDepth`, `gTextureMipLevelsToDrop`, `gTrilinearFilter`) and the
 /// host.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeGfxGobjLoad {
     pub model_manager: *mut c_void,
     pub texture_manager: *mut c_void,
-    pub pixel_depth: c_ulong,
-    pub mip_levels_to_drop: c_ulong,
+    pub pixel_depth: u32,
+    pub mip_levels_to_drop: u32,
     pub trilinear: bool,
     pub host: *const EeGfxGobjHost,
 }
@@ -72,8 +70,8 @@ pub struct EeGfxGobjLoad {
 /// The shared-frame maps of the 14 parts (`std::map<unsigned long, long> theFrames[15]`, the shared model's last):
 /// each slot's entries in frame order, a frame's first value kept (`std::map::insert`); and each part's slot.
 #[allow(clippy::unnecessary_cast)] // c_ulong and c_long are u64 and i64 on LP64
-pub fn frame_maps(parts: &[GraphicFramePart<'_>]) -> (Vec<Vec<EeGeSharedFrame>>, Vec<c_long>) {
-    let mut maps: Vec<BTreeMap<c_ulong, c_long>> = vec![BTreeMap::new(); PARTS + 1];
+pub fn frame_maps(parts: &[GraphicFramePart<'_>]) -> (Vec<Vec<EeGeSharedFrame>>, Vec<i32>) {
+    let mut maps: Vec<BTreeMap<u32, i32>> = vec![BTreeMap::new(); PARTS + 1];
     let slots = graphic_frame_maps(parts, |slot, frame, value| {
         maps[slot as usize].entry(frame).or_insert(value);
     });
@@ -88,12 +86,12 @@ pub fn frame_maps(parts: &[GraphicFramePart<'_>]) -> (Vec<Vec<EeGeSharedFrame>>,
 
 /// The parts' texture's mip levels to drop: the record's and the settings' sum (unsigned, as the C++'s mixed sum)
 /// while below the record's maximum, else the maximum.
-pub fn mip_levels_to_drop(record: c_long, settings: c_ulong, maximum: c_ulong) -> c_long {
-    let sum = (record as c_ulong).wrapping_add(settings);
+pub fn mip_levels_to_drop(record: i32, settings: u32, maximum: u32) -> i32 {
+    let sum = (record as u32).wrapping_add(settings);
     if sum < maximum {
-        sum as c_long
+        sum as i32
     } else {
-        maximum as c_long
+        maximum as i32
     }
 }
 
@@ -298,7 +296,7 @@ fn description(load: &EeGfxGobjLoad, has_alpha: bool) -> EeGeTextureDescription 
 ///
 /// # Safety
 /// `object` is a live `EEGraphicObject` of the registered layout; `load` and its host are valid; the managers live.
-pub unsafe fn ee_gfx_gobj_load(object: *mut c_void, load: *const EeGfxGobjLoad) -> c_long {
+pub unsafe fn ee_gfx_gobj_load(object: *mut c_void, load: *const EeGfxGobjLoad) -> i32 {
     let l = layout();
     // SAFETY: the caller's contract
     let load = unsafe { &*load };
@@ -405,7 +403,7 @@ pub unsafe fn ee_gfx_gobj_load(object: *mut c_void, load: *const EeGfxGobjLoad) 
             unsafe {
                 ee_gfx_tags_collect(
                     obj.get(l.gobj_tags, 0) as *mut EeGfxGraphicTags,
-                    part as c_ulong,
+                    part as u32,
                     model as *mut c_void,
                     &identity,
                     obj.get(l.gobj_models, 0) as *mut c_void,
@@ -467,7 +465,7 @@ pub unsafe fn ee_gfx_gobj_unload(object: *mut c_void, host: *const EeGfxGobjHost
             obj.set(l.gobj_textures, i, 0);
         }
         // SAFETY: the store (or NULL) and its live models
-        unsafe { ee_gfx_tags_clear_weapon(tags, i as c_ulong) };
+        unsafe { ee_gfx_tags_clear_weapon(tags, i as u32) };
         obj.set(l.gobj_tag_points, i, 0);
         let model = obj.get(l.gobj_models, i);
         if model != 0 {

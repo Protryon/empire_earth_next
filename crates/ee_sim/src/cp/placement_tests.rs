@@ -534,9 +534,8 @@ fn airport_end_and_wonder_rings() {
 fn placement_object_layout() {
     use super::placement::EeCpPlacementObj;
     use std::mem::{offset_of, size_of};
-    use std::os::raw::c_long;
     assert_eq!(offset_of!(EeCpPlacementObj, town), 0);
-    assert_eq!(offset_of!(EeCpPlacementObj, player), 2 * size_of::<c_long>());
-    assert_eq!(size_of::<EeCpPlacementObj>(), 2 * size_of::<c_long>() + 2 * size_of::<usize>());
-    assert_eq!(offset_of!(EeCpPlacementObj, rust), 2 * size_of::<c_long>() + size_of::<usize>());
+    assert_eq!(offset_of!(EeCpPlacementObj, player), 2 * size_of::<i32>());
+    assert_eq!(size_of::<EeCpPlacementObj>(), 2 * size_of::<i32>() + 2 * size_of::<usize>());
+    assert_eq!(offset_of!(EeCpPlacementObj, rust), 2 * size_of::<i32>() + size_of::<usize>());
 }

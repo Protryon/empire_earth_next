@@ -8,7 +8,7 @@
 //! the vertex array, the textures) is one host operation (`EeGeBmpOp`, `GEBitmap::Host`), in the original's order.
 //! Floats cross the host as their bits. The corners and the stretch are `bitmap.rs`'s.
 
-use std::ffi::{c_ulong, c_void};
+use std::ffi::c_void;
 
 use crate::ge::bitmap;
 use crate::ge::cppobj;
@@ -94,7 +94,7 @@ pub(crate) unsafe fn vertex_op(op: EeGeBmpOp, obj: usize, a: isize, b: isize) ->
     if rust.is_null() {
         return None;
     }
-    let (i, value) = (a as c_ulong as u32, b as *mut f32);
+    let (i, value) = (a as u32 as u32, b as *mut f32);
     // SAFETY: the caller's contract: `rust` is the array's, `b` the operation's value
     unsafe {
         match op {
@@ -144,7 +144,7 @@ pub(crate) unsafe fn direct_op(op: EeGeBmpOp, obj: usize) -> Option<isize> {
                 0
             }
             EeGeBmpOp::TexDropLevels => {
-                ee_ge_tex_get(cppobj::counted::<EeGeTexture>(obj), EeGeTexVal::NumMipLevelsToDrop) as c_ulong as isize
+                ee_ge_tex_get(cppobj::counted::<EeGeTexture>(obj), EeGeTexVal::NumMipLevelsToDrop) as u32 as isize
             }
             // a texture's logical size (its surface's) and its frame's (the frame surface's times the UV size)
             EeGeBmpOp::TexWidth | EeGeBmpOp::TexHeight => {
@@ -163,8 +163,7 @@ pub(crate) unsafe fn direct_op(op: EeGeBmpOp, obj: usize) -> Option<isize> {
 }
 
 /// The host: `owner` is the C++ bitmap of the object calling.
-pub type EeGeBmpHostFn =
-    unsafe extern "C" fn(owner: *mut c_void, op: EeGeBmpOp, obj: *mut c_void, a: isize, b: isize) -> isize;
+pub type EeGeBmpHostFn = unsafe fn(owner: *mut c_void, op: EeGeBmpOp, obj: *mut c_void, a: isize, b: isize) -> isize;
 
 /// A float of the header's accessors (`ee_ge_bmp_getf`).
 #[repr(u32)]
@@ -273,7 +272,7 @@ impl EeGeBitmap {
         // SAFETY: `p` is live; every host call is a statement of its own
         unsafe {
             let rasterizer = Self::op(p, EeGeBmpOp::RasterActive, 0, 0, 0) as usize;
-            let screens = Self::op(p, EeGeBmpOp::RasterScreenCount, rasterizer, 0, 0) as c_ulong;
+            let screens = Self::op(p, EeGeBmpOp::RasterScreenCount, rasterizer, 0, 0) as u32;
             bm(p).textures = vec![0; screens as usize];
             let vertices = Self::op(p, EeGeBmpOp::RasterVertexArray, rasterizer, 1, 4) as usize;
             bm(p).vertices = vertices;
@@ -364,14 +363,14 @@ impl EeGeBitmap {
         texture: &GeRectangle,
         source: &GeRectangle,
         destination: &GeRectangle,
-        screen: c_ulong,
+        screen: u32,
     ) {
         // SAFETY: the caller's contract
         unsafe {
             let t = bm(p).textures.get(screen as usize).copied().unwrap_or(0);
-            let width = Self::op(p, EeGeBmpOp::TexWidth, t, 0, 0) as c_ulong;
-            let height = Self::op(p, EeGeBmpOp::TexHeight, t, 0, 0) as c_ulong;
-            let drop = Self::op(p, EeGeBmpOp::TexDropLevels, t, 0, 0) as c_ulong;
+            let width = Self::op(p, EeGeBmpOp::TexWidth, t, 0, 0) as u32;
+            let height = Self::op(p, EeGeBmpOp::TexHeight, t, 0, 0) as u32;
+            let drop = Self::op(p, EeGeBmpOp::TexDropLevels, t, 0, 0) as u32;
             let s = bitmap::stretched_coords(texture, source, destination, width, height, drop);
             Self::set_uvs(p, &s.uv);
             Self::set_xy_scale(p, s.x_scale, s.y_scale);
@@ -383,7 +382,7 @@ impl EeGeBitmap {
     ///
     /// # Safety
     /// `p` is live; `texture` a texture or 0.
-    pub unsafe fn set_texture(p: *mut Self, texture: usize, screen: c_ulong) {
+    pub unsafe fn set_texture(p: *mut Self, texture: usize, screen: u32) {
         // SAFETY: the caller's contract
         unsafe {
             let Some(old) = bm(p).textures.get(screen as usize).copied() else { return };
@@ -473,7 +472,7 @@ pub unsafe fn ee_ge_bmp_stretch(
     texture: *const GeRectangle,
     source: *const GeRectangle,
     destination: *const GeRectangle,
-    screen: c_ulong,
+    screen: u32,
 ) {
     // SAFETY: the caller's contract
     unsafe { EeGeBitmap::stretch(p, &*texture, &*source, &*destination, screen) }
@@ -699,7 +698,7 @@ pub unsafe fn ee_ge_bmp_set_xy_scale(p: *mut EeGeBitmap, x: f32, y: f32) {
 ///
 /// # Safety
 /// `p` is live; `texture` a texture or NULL.
-pub unsafe fn ee_ge_bmp_set_texture(p: *mut EeGeBitmap, texture: *mut c_void, screen: c_ulong) {
+pub unsafe fn ee_ge_bmp_set_texture(p: *mut EeGeBitmap, texture: *mut c_void, screen: u32) {
     // SAFETY: the caller's contract
     unsafe { EeGeBitmap::set_texture(p, texture as usize, screen) }
 }
@@ -733,7 +732,7 @@ pub unsafe fn ee_ge_bmp_location(p: *mut EeGeBitmap) -> *const Ge2DPoint {
 ///
 /// # Safety
 /// `p` is live.
-pub unsafe fn ee_ge_bmp_texture(p: *mut EeGeBitmap, screen: c_ulong) -> *mut c_void {
+pub unsafe fn ee_ge_bmp_texture(p: *mut EeGeBitmap, screen: u32) -> *mut c_void {
     // SAFETY: the caller's contract
     unsafe { bm(p).textures.get(screen as usize).copied().unwrap_or(0) as *mut c_void }
 }

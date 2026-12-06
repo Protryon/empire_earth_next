@@ -9,13 +9,43 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields};
-use crate::units::goal_obj::EeUnitsGoalBase;
 use crate::world::layout::layout;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
+use crate::world::unit::Unit;
 use crate::world::unit_class_fields::EeUnitsUnitClassFields;
 use crate::world::unit_fields::{bool_byte, EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
-use crate::world::{WorldRead, WorldView};
+use crate::world::{UnitView, WorldRead, WorldView};
 use ee_data::tables::EeDataGraphicObjectFields;
+
+/// Safe [`UnitView`] lookup for a live or dying unit handle via the [`Units`](crate::world::unit::Units) arena.
+#[inline]
+pub(crate) fn unit_view<'t>(t: &'t WorldRead, handle: u64) -> Option<UnitView<'t>> {
+    if handle == 0 {
+        return None;
+    }
+    let id = crate::world::unit::with_units(|units| units.id_of_handle(handle))?;
+    UnitView::of_id(t, id)
+}
+
+/// Runs `f` on the arena [`Unit`] for `handle`, returning `None` if `handle == 0` or not in `Units`.
+/// Never call any host function or `with_store` inside `f` (lock ordering invariant).
+#[inline]
+pub(crate) fn with_unit<R>(handle: u64, f: impl FnOnce(&Unit) -> R) -> Option<R> {
+    if handle == 0 {
+        return None;
+    }
+    crate::world::unit::with_units(|units| units.get_by_handle(handle).map(f))
+}
+
+/// Runs `f` mutably on the arena [`Unit`] for `handle`, returning `None` if `handle == 0` or not in `Units`.
+/// Never call any host function or `with_store` inside `f` (lock ordering invariant).
+#[inline]
+pub(crate) fn with_unit_mut<R>(handle: u64, f: impl FnOnce(&mut Unit) -> R) -> Option<R> {
+    if handle == 0 {
+        return None;
+    }
+    crate::world::unit::with_units(|units| units.get_by_handle_mut(handle).map(f))
+}
 
 fn at<T>(object: usize, offset: u64) -> *mut T {
     (object + offset as usize) as *mut T
@@ -42,7 +72,7 @@ pub(crate) fn complex(unit: u64) -> *mut EeUnitsComplexUnitFields {
 /// A live `EEUnit` with a class.
 pub unsafe fn class(u: u64) -> *mut EeUnitsUnitClassFields {
     // SAFETY: the caller's contract
-    at(unsafe { (*unit(u)).mUnitClass } as usize, layout().unit_class_fields)
+    at(unsafe { (*unit(u)).mUnitClass } as usize, std::mem::offset_of!(crate::world::UnitClass, fields) as u64)
 }
 
 /// `mStats`' record.
@@ -51,7 +81,7 @@ pub unsafe fn class(u: u64) -> *mut EeUnitsUnitClassFields {
 /// A live `EEUnit` with stats.
 pub unsafe fn stats(u: u64) -> *mut EeUnitsUnitClassUpgradeFields {
     // SAFETY: the caller's contract
-    at(unsafe { (*unit(u)).mStats } as usize, layout().stats_fields)
+    at(unsafe { (*unit(u)).mStats } as usize, std::mem::offset_of!(crate::world::UnitClassUpgrade, fields) as u64)
 }
 
 /// `mComplexUnit`'s handle.
@@ -103,11 +133,6 @@ pub(crate) unsafe fn node_data(n: u64) -> *mut EeTechNodeDataFields {
 /// An `EEGraphicObject`'s (an `EEModel`'s) record (units round 16).
 pub(crate) fn graphic(object: u64) -> *mut EeDataGraphicObjectFields {
     at(object as usize, layout().graphic_object_fields)
-}
-
-/// A goal object's head record (a goal's address is its `EeUnitsGoalBase`: goal_obj.rs).
-pub(crate) fn goal(goal: u64) -> *mut EeUnitsGoalBase {
-    goal as usize as *mut EeUnitsGoalBase
 }
 
 /// Element `index` of a record's array member, as the C++ subscript (no bounds check: the C++ had none).

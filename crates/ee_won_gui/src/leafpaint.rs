@@ -188,7 +188,6 @@ pub fn ee_won_leaf_imgbtn_register(at: usize) {
 /// Where the game's text list items, menu items, component list items, backgrounds and lists keep the members the
 /// measures and paints read (offsets in a `TextListItem`, a `MenuItem`, a `ComponentListItem`, a `Background`, a
 /// `ListArea` and a `Font`; Button.cpp registers them; R6 WON GUI round 40).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeWonLeafAt {
     /// `TextListItem::mText` (a GUIString: its text's pointer; the items' plain members are their records,
@@ -282,17 +281,8 @@ pub unsafe fn ee_won_leaf_members_register(at: *const EeWonLeafAt) {
 /// A field of the game's list `list`'s scroll pane (`GetField(f)`: its pane at the registered offset); None before
 /// the registration.
 pub(crate) fn list_field(list: isize, f: crate::guihost::EeWonGuiField) -> Option<isize> {
-    let at = (*LEAF_AT.lock().ok()?)?;
-    // SAFETY: the game's live list (the caller's) and its Rust pane at the registered offset
-    let w = unsafe {
-        crate::paneobj::ee_won_pane_call(
-            word(list, at.list_pane) as *const crate::paneobj::EeWonScrollPane,
-            crate::paneobj::EeWonPaneCall::GetField,
-            f as isize,
-            0,
-            0,
-        )
-    };
+    let p = crate::registry::lookup_arc::<crate::paneobj::EeWonScrollPane>(list)?;
+    let w = p.call(crate::paneobj::EeWonPaneCall::GetField, f as isize, 0, 0);
     Some(w as i32 as isize)
 }
 
@@ -457,18 +447,12 @@ impl EeWonLeaf {
         let m = |off: usize| (me as usize + off) as *mut u8;
         // SAFETY (the reads below): the game's live item `me` and list `a` (the ops' contracts), each member at its
         // registered offset; the item's font and image are live (its SmartPtrs hold them)
-        let font = || unsafe { word(word(me, at.font), at.font_rust) } as *const crate::platfont::EeWonPlatFont;
+        // SAFETY: as above
+        let font = || crate::platfont::made_plat_font(unsafe { word(me, at.font) });
         // SAFETY: as above
         let image = || unsafe { crate::imgobj::image_of(word(me, at.image)) };
-        // SAFETY: as above
-        let list = |c: crate::listobj::EeWonListCall| unsafe {
-            crate::listobj::ee_won_list_call(
-                (*crate::records::list_area(a)).mRust as *const crate::listobj::EeWonList,
-                c,
-                0,
-                0,
-                0,
-            )
+        let list = |c: crate::listobj::EeWonListCall| {
+            crate::registry::lookup_arc::<crate::listobj::EeWonList>(a).map_or(0, |l| l.call(c, 0, 0, 0))
         };
         let sel = || {
             // SAFETY: as above; `b` the record the op fills
@@ -514,11 +498,11 @@ impl EeWonLeaf {
                     if buf.length == 0 {
                         0
                     } else {
-                        crate::platfont::ee_won_plat_font_width(font(), buf.text, buf.length) as isize
+                        font().map_or(0, |f| f.width_raw(buf.text, buf.length) as isize)
                     }
                 }
             }
-            ItemFontHeight => crate::platfont::font_metric(font(), 0) as isize,
+            ItemFontHeight => font().map_or(0, |f| f.metric(0) as isize),
             ItemListFlag => isize::from(list(crate::listobj::EeWonListCall::ListFlags) & b != 0),
             ItemListPaintWidth => list(crate::listobj::EeWonListCall::PaintWidth) as i32 as isize,
             ItemListSel | MenuListSel => sel(),
@@ -528,16 +512,8 @@ impl EeWonLeaf {
             MenuHasSubMenu => isize::from(unsafe { word(me, at.sub_menu) } != 0),
             _ => {
                 let f = crate::guihost::EeWonGuiField::ScrollWidth as isize;
-                // SAFETY: as above: the list's Rust pane
-                let w = unsafe {
-                    crate::paneobj::ee_won_pane_call(
-                        word(a, at.list_pane) as *const crate::paneobj::EeWonScrollPane,
-                        crate::paneobj::EeWonPaneCall::GetField,
-                        f,
-                        0,
-                        0,
-                    )
-                };
+                let w = crate::registry::lookup_arc::<crate::paneobj::EeWonScrollPane>(a)
+                    .map_or(0, |p| p.call(crate::paneobj::EeWonPaneCall::GetField, f, 0, 0));
                 w as i32 as isize
             }
         })
@@ -615,16 +591,8 @@ impl EeWonLeaf {
             // SAFETY: as above: the item's record
             CompItemSizable => isize::from(unsafe { (*crate::records::comp_list_item(me)).mIsSizable }),
             CompItemListPaintWidth => {
-                // SAFETY: the game's live list `a` and its Rust list at the registered offset
-                let w = unsafe {
-                    crate::listobj::ee_won_list_call(
-                        (*crate::records::list_area(a)).mRust as *const crate::listobj::EeWonList,
-                        crate::listobj::EeWonListCall::PaintWidth,
-                        0,
-                        0,
-                        0,
-                    )
-                };
+                let w = crate::registry::lookup_arc::<crate::listobj::EeWonList>(a)
+                    .map_or(0, |l| l.call(crate::listobj::EeWonListCall::PaintWidth, 0, 0, 0));
                 w as i32 as isize
             }
             CompItemSetSize => {

@@ -4,7 +4,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::c_void;
 
 use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_PENDING, EE_UNITS_LISTS_TOWNS};
 use ee_sim::world::layout::layout;
@@ -88,18 +88,18 @@ pub(crate) fn unit_dereference(unit: P) {
 
 /// `ee_units_lists_len(player->mLists, EE_UNITS_LISTS_PENDING)`.
 pub(crate) fn num_pending(player: P) -> i64 {
-    player_op(player as u64, EE_UNITS_LISTS_PENDING, ListOp::Len) as c_ulong as i64
+    player_op(player as u64, EE_UNITS_LISTS_PENDING, ListOp::Len) as u32 as i64
 }
 
 /// `ee_units_player_diplomacy(EEPlayerRefs(player), 0, other, stance, flag)`.
-pub(crate) fn set_stance(player: P, other: P, stance: c_ulong, flag: bool) {
+pub(crate) fn set_stance(player: P, other: P, stance: u32, flag: bool) {
     let refs = ee_sim::units::player::refs_of(player as u64).expect("a player host");
     // SAFETY: live players
     unsafe { ee_sim::units::player_diplomacy::ee_units_player_diplomacy(&refs, 0, other as *mut c_void, stance, flag) };
 }
 
 /// `ee_cp_influence_unit(table->mTable, true, unit, x, y)` (`mTable` is EEInfluenceTable's first member).
-pub(crate) fn influence_add_unit(table: P, unit: P, x: c_long, y: c_long) {
+pub(crate) fn influence_add_unit(table: P, unit: P, x: i32, y: i32) {
     // SAFETY: the world's live influence table and a live unit
     unsafe { ee_sim::cp::ffi::ee_cp_influence_unit(*(table as *const *mut _), true, unit as u64, x as i32, y as i32) };
 }
@@ -128,13 +128,13 @@ pub(crate) fn continents_clear(map: P) {
 }
 
 /// `gWorld.mMap->mTerrainMesh->ReferenceTile(x, y)` (`dereference`: `DereferenceTile`).
-pub(crate) fn mesh_reference_tile(x: c_long, y: c_long, dereference: bool) {
+pub(crate) fn mesh_reference_tile(x: i32, y: i32, dereference: bool) {
     // SAFETY: the world's live terrain mesh
     unsafe {
         ee_render::ge::tmobj::ee_ge_tm_tile_edit(
             super::rast::world_mesh().cast_mut(),
-            x as c_ulong,
-            y as c_ulong,
+            x as u32,
+            y as u32,
             u32::from(dereference),
             0,
         )
@@ -166,7 +166,7 @@ pub(crate) fn upgrade_hit_points(upgrade: P, unit_type: i64, factor: f32, player
             ee_sim::units::uu_body::EE_UNITS_UB_DO_UPGRADE_HIT_POINTS,
             upgrade as u64,
             player as u64,
-            unit_type as c_long as i64,
+            unit_type as i32 as i64,
             i64::from(factor.to_bits()),
             0,
         )
@@ -182,7 +182,7 @@ pub(crate) fn resource_level_amount(level: usize, index: usize) -> i64 {
 }
 
 /// `gPhysics->GetRandom(min, max)`: an integer in [min, max] from one draw.
-pub(crate) fn random_long(min: c_long, max: c_long) -> c_long {
+pub(crate) fn random_long(min: i32, max: i32) -> i32 {
     #[cfg(not(test))]
     {
         let physics = super::globals::get!(gPhysics) as *mut c_void;
@@ -195,19 +195,19 @@ pub(crate) fn random_long(min: c_long, max: c_long) -> c_long {
 
 /// `gWorld.mPlayers[gPhysics->GetRandom(1, gWorld.mNumPlayers - 1)]`.
 pub(crate) fn random_player() -> P {
-    let count = rec::g_rts().mNumPlayers as c_long;
+    let count = rec::g_rts().mNumPlayers as i32;
     rec::g_player(random_long(1, count - 1) as usize)
 }
 
 /// A random town of the player's (`ee_units_lists_at(player->mLists, EE_UNITS_LISTS_TOWNS, GetRandom(0, len - 1))`).
 pub(crate) fn random_town(player: P) -> P {
-    let len = player_op(player as u64, EE_UNITS_LISTS_TOWNS, ListOp::Len) as c_ulong as c_long;
-    let index = random_long(0, len - 1) as c_ulong;
+    let len = player_op(player as u64, EE_UNITS_LISTS_TOWNS, ListOp::Len) as u32 as i32;
+    let index = random_long(0, len - 1) as u32;
     player_op(player as u64, EE_UNITS_LISTS_TOWNS, ListOp::At(index as usize)) as P
 }
 
 /// `ee_cp_area_random_point(area)` as a `U2DPoint<long>`.
-pub(crate) fn area_random_point(area: P) -> [c_long; 2] {
+pub(crate) fn area_random_point(area: P) -> [i32; 2] {
     // SAFETY: a live area
     let q = unsafe { ee_sim::cp::town_game::ee_cp_area_random_point(area as *mut c_void) };
     [q.mX, q.mY]
@@ -271,7 +271,7 @@ pub(crate) fn managers_set_path() {
 /// An `EESoundObject`'s `GetSampleID()`.
 pub(crate) fn sound_sample(sound: P) -> i64 {
     // SAFETY: a live sound object's member at the world layout's offset
-    unsafe { *((sound + layout().sound_sample_id as usize) as *const c_ulong) as i64 }
+    unsafe { *((sound + layout().sound_sample_id as usize) as *const u32) as i64 }
 }
 
 /// A new `EEARust` of a kind (`EE_SCREENS_GA_*`) as its `EEAction*`, its record's fields set by `set`: the original
@@ -297,7 +297,7 @@ pub(crate) fn remove_player_action(player: u8, exiting: bool) -> P {
 }
 
 /// `new EEABootClientFromCanceledGame(string id)`.
-pub(crate) fn boot_client_action(string_id: c_long) -> P {
+pub(crate) fn boot_client_action(string_id: i32) -> P {
     action_new(crate::screens::game_actions::EE_SCREENS_GA_BOOT, |f| {
         f.mStringID = string_id as i32;
         f.mNoPop = false;

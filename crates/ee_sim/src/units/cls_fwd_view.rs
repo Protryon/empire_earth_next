@@ -8,15 +8,13 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::os::raw::{c_long, c_ulong};
-
 use crate::units::cls_carrier_host::EE_UNITS_CLS_CR_HEIGHT_AT;
 use crate::units::cls_host::*;
 use crate::units::cls_level_host::EE_UNITS_CLS_LV_CREATE_UNIT;
 use crate::units::cls_move_host::*;
 
 fn long(v: i64) -> i64 {
-    v as c_long as i64
+    v as i32 as i64
 }
 
 /// The answer of the class bodies' host's statement `op` when its member's body is Rust (None: the C++ host's).
@@ -38,9 +36,9 @@ pub(crate) unsafe fn cls_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut E
             }
             // `inUnit->mLastAttacker->Dereference()`
             EE_UNITS_CLS_MV_DEREFERENCE_LAST_ATTACKER => {
-                let t = crate::world::WorldRead::begin();
-                let attacker = crate::world::UnitView::of(&t, a)?.last_attacker_handle();
-                drop(t);
+                let attacker = crate::world::unit::with_units(|units| {
+                    units.get_by_handle(a).map(|u| u.complex.mLastAttacker as u64)
+                })?;
                 crate::units::cu_fwd_view::unit_dereference(attacker);
                 0
             }
@@ -49,7 +47,7 @@ pub(crate) unsafe fn cls_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut E
                 i64::from(crate::units::goal_calls::ee_units_location_goal_of(b).group_path_state)
             }
             // `(unsigned long)theGoal->Attack().sidestep`
-            EE_UNITS_CLS_MV_SIDESTEP => crate::combat::goal_attack::ee_combat_attack_of(b).sidestep as c_ulong as i64,
+            EE_UNITS_CLS_MV_SIDESTEP => crate::combat::goal_attack::ee_combat_attack_of(b).sidestep as u32 as i64,
             // `io->f = inUnit->DistanceSquared3D(p)`
             EE_UNITS_CLS_MV_DISTANCE_3D => {
                 let w = crate::units::uc_rest::EE_UNITS_UC_DO_R_DISTANCE_3D;
@@ -87,7 +85,7 @@ pub(crate) unsafe fn cls_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut E
                 if r.is_null() {
                     return None;
                 }
-                i64::from(crate::astar::cm_queries::is_next_to_area(&*r, c as c_long, d as c_long, a as u16))
+                i64::from(crate::astar::cm_queries::is_next_to_area(&*r, c as i32, d as i32, a as u16))
             }
             _ => return None,
         })

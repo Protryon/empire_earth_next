@@ -7,7 +7,7 @@ use crate::units::player_units::EeUnitsPlayerWonders;
 /// Two players: this one (id 1) and the other (address 7, id 2) with its stance toward this one; every call but the
 /// reads is logged.
 struct World {
-    other_stance: c_ulong,
+    other_stance: u32,
     save_vis: bool,
     viewed_other: bool,
     current: i64,
@@ -60,7 +60,7 @@ impl Records {
     }
 }
 
-fn world(other_stance: c_ulong) -> World {
+fn world(other_stance: u32) -> World {
     World { other_stance, save_vis: true, viewed_other: false, current: 0, log: Vec::new() }
 }
 

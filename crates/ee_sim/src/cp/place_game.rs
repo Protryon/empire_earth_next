@@ -8,7 +8,6 @@
 #![allow(clippy::too_many_arguments)]
 
 use std::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 
 use super::events::{self as ev, PlayerHost};
 use super::fields::EeCpFields;
@@ -20,7 +19,6 @@ use super::placement::{self as pl, EeCpPlaceResult, EeCpPlacement};
 use crate::units::player_save::EeUnitsPlayerSaveFn;
 
 /// What the C++ hands every call: the computer player and its placement.
-#[repr(C)]
 pub struct EeCpPlaceCtx {
     /// the `EEComputerPlayer*` (its `EEPlayer*`: the first base)
     pub player: u64,
@@ -29,7 +27,7 @@ pub struct EeCpPlaceCtx {
     /// the player's record (`static_cast<EeCpFields*>(player)`)
     pub fields: *mut EeCpFields,
     /// `mPlacement->mTownCenterTile`'s `mX`, `mY` (null: no placement)
-    pub town: *mut c_long,
+    pub town: *mut i32,
     /// `mPlacement->mRust` (null: no placement)
     pub placement: *mut EeCpPlacement,
     /// `EESimCaptureRecord::Active()`: the tile lists go through the noted entry points (their TEST ONLY notes)
@@ -50,7 +48,6 @@ impl EeCpPlaceCtx {
 }
 
 /// One host operation's values.
-#[repr(C)]
 pub struct EeCpPlaceIo {
     /// up to six integer arguments and results
     pub v: [i64; 6],
@@ -302,8 +299,8 @@ impl PlaceHost for Game {
         let p = self.ctx().town;
         // SAFETY: as above
         unsafe {
-            *p = t[0] as c_long;
-            *p.add(1) = t[1] as c_long;
+            *p = t[0] as i32;
+            *p.add(1) = t[1] as i32;
         }
     }
     fn passability(&mut self) -> i32 {
@@ -653,7 +650,7 @@ impl PlayerHost for Game {
         super::player_game::is_deathmatch()
     }
     fn cheat_on(&mut self, cheat: i32) -> bool {
-        crate::ai::personality::cheat_on(self.ctx().player_id as u64, cheat as std::os::raw::c_long)
+        crate::ai::personality::cheat_on(self.ctx().player_id as u64, cheat as i32)
     }
     fn num_teams(&mut self) -> u32 {
         crate::app::teams_ffi::count() as u32
@@ -722,8 +719,7 @@ impl PlayerHost for Game {
         let key = |c: u64| {
             let mut t = [0i32; 2];
             lists::get_center(&mut Game { ctx }, c, &mut t);
-            let (dx, dy) =
-                ((from[0] as c_long).wrapping_sub(t[0] as c_long), (from[1] as c_long).wrapping_sub(t[1] as c_long));
+            let (dx, dy) = ((from[0] as i32).wrapping_sub(t[0] as i32), (from[1] as i32).wrapping_sub(t[1] as i32));
             dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
         };
         crate::units::msvc_sort::sort_by(&mut order, |&a, &b| key(a) < key(b));
@@ -746,7 +742,7 @@ impl PlayerHost for Game {
             .then_some((ai_kind as i32, unit_type as i32))
     }
     fn history_push(&mut self, unit_type: u32, epoch: i32) {
-        self.ctx().record().lists_mut().history.push((unit_type as c_ulong, epoch as c_long));
+        self.ctx().record().lists_mut().history.push((unit_type as u32, epoch as i32));
     }
     fn is_epoch(&mut self, id: i32) -> bool {
         self.q(EE_CP_PLAYER_IS_EPOCH, 0, &[id as i64]) != 0
@@ -755,9 +751,9 @@ impl PlayerHost for Game {
         self.q(EE_CP_PLAYER_UNIT_IS_BUILDING, unit, &[]) != 0
     }
     fn unit_research(&mut self, unit: u64) -> Vec<i32> {
+        let Some(id) = crate::world::unit::with_units(|units| units.id_of_handle(unit)) else { return Vec::new() };
         let t = unsafe { crate::world::WorldRead::begin() };
-        // SAFETY: the caller's live complex unit
-        let Some(u) = (unsafe { crate::world::UnitView::of(&t, unit) }) else { return Vec::new() };
+        let Some(u) = crate::world::UnitView::of_id(&t, id) else { return Vec::new() };
         let mut out = vec![u.current_research() as i32];
         out.extend((0..u.build_queue_len()).map(|q| u.build_queue_technology(q).unwrap_or(0) as i32));
         out
@@ -775,9 +771,9 @@ impl PlayerHost for Game {
         self.q(EE_CP_PLAYER_IS_TRANSPORT, unit, &[]) != 0
     }
     fn cargo(&mut self, unit: u64) -> Vec<u64> {
+        let Some(id) = crate::world::unit::with_units(|units| units.id_of_handle(unit)) else { return Vec::new() };
         let t = unsafe { crate::world::WorldRead::begin() };
-        // SAFETY: the caller's live complex unit
-        unsafe { crate::world::UnitView::of(&t, unit) }
+        crate::world::UnitView::of_id(&t, id)
             .map_or(Vec::new(), |u| (0..u.cargo_len()).map(|i| u.cargo_handle(i)).collect())
     }
 }
@@ -1028,7 +1024,7 @@ pub fn avoids_enemies(ctx: &EeCpPlaceCtx, unit: u64) -> bool {
 pub(crate) fn map_characteristics() -> u32 {
     // SAFETY: a read of the world's map
     let t = unsafe { crate::world::WorldRead::begin() };
-    let flags: std::os::raw::c_ulong = crate::world::WorldView::global(&t)
+    let flags: u32 = crate::world::WorldView::global(&t)
         .and_then(|w| w.map())
         .map_or(0, |m| crate::world_field!(m.fields(), mMapCharacteristics));
     flags as u32

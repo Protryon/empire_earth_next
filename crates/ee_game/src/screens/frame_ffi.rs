@@ -2,7 +2,7 @@
 //! and pieces are `backgrounds_calls.rs`' (over `User Interface Thread/EEUIBGenericBackground.cpp`'s shims).
 #![allow(clippy::missing_safety_doc)]
 
-use core::ffi::{c_long, c_void};
+use core::ffi::c_void;
 
 use ee_base::math::types::GeRectangle;
 
@@ -12,7 +12,7 @@ use crate::screens::frame::{EeScreensFramePiece, Frame, FrameHost};
 struct Background(*mut c_void);
 
 impl FrameHost for Background {
-    fn fill(&mut self, inner: [f32; 4]) -> c_long {
+    fn fill(&mut self, inner: [f32; 4]) -> i32 {
         crate::screens::backgrounds_calls::frame_fill(self.0 as usize, inner)
     }
     fn piece(&mut self, piece: &EeScreensFramePiece) {
@@ -29,7 +29,7 @@ pub unsafe extern "C" fn ee_screens_frame_draw(
     scale_y: f32,
     flags: u32,
     clip: *const c_void,
-) -> c_long {
+) -> i32 {
     // (GERectangle's layout is GeRectangle's: ee_ge types.rs)
     let rectangle = unsafe { *(rectangle as *const GeRectangle) };
     let clip = unsafe { *(clip as *const GeRectangle) };

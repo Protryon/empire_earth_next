@@ -3,7 +3,7 @@
 //! Clear, Reset and the fog factor. Each C++ call or member is a case of EEUnitPicker.cpp's `EEPickerOp` (chained
 //! from EERenderObject.cpp's `EECore9OpA`); the methods forward here. Only a game with a window runs these.
 
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::c_void;
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint, GeTransformation};
 use ee_render::ge::physical_walk::ee_ge_physical_table;
@@ -62,8 +62,8 @@ mod rec {
 }
 
 /// The picker's entry count (`mCount`).
-fn count(picker: P) -> *mut c_ulong {
-    hp(O::PkCount, picker, &[]) as *mut c_ulong
+fn count(picker: P) -> *mut u32 {
+    hp(O::PkCount, picker, &[]) as *mut u32
 }
 
 /// EEUnitPicker::Contains: whether the picker holds a unit (by id, from the last entry).
@@ -71,7 +71,7 @@ pub fn ee_gamecpp_picker_contains(picker: *mut c_void, unit: *mut c_void) -> boo
     let (picker, unit) = (picker as P, unit as P);
     let mut found = false;
     // SAFETY: the picker's count
-    let n = unsafe { *count(picker) } as c_long;
+    let n = unsafe { *count(picker) } as i32;
     if n > 0 {
         let mut i = n - 1;
         while i >= 0 && !found {
@@ -90,7 +90,7 @@ pub fn ee_gamecpp_picker_contains(picker: *mut c_void, unit: *mut c_void) -> boo
 pub unsafe fn ee_gamecpp_picker_pick(
     picker: *mut c_void,
     point: *const f32,
-    prefer_resources: c_long,
+    prefer_resources: i32,
     reference: bool,
 ) -> *mut c_void {
     let picker = picker as P;
@@ -172,7 +172,7 @@ pub unsafe fn ee_gamecpp_picker_add_unit(
 }
 
 /// GetFogFactor: a point's fog visibility (linear fog only, which it also turns off; else 1).
-pub fn fog_factor(location: Ge3DPoint, fog: c_ulong) -> f32 {
+pub fn fog_factor(location: Ge3DPoint, fog: u32) -> f32 {
     if fog != 1 {
         return 1.0;
     }
@@ -201,89 +201,94 @@ pub fn fog_factor(location: Ge3DPoint, fog: c_ulong) -> f32 {
 
 // ---- the walks' host (ee_gfx pick_walk.rs EeGfxPickHost; the context: the picker)
 
-extern "C" fn pick_unit(picker: *mut c_void, index: u32) -> *mut c_void {
+fn pick_unit(picker: *mut c_void, index: u32) -> *mut c_void {
     hp(O::PkEntryUnit, picker as P, &[index as i64]) as *mut c_void
 }
 
 /// the facts GetUnitPickPriority reads
 fn facts(unit: P) -> EeGfxPickUnit {
+    let (hit_points, resource_amount) =
+        crate::gamecpp::records::with_unit(unit, |u| (u.unit.mHitPoints as i32, u.unit.mResourceAmount as i32));
     EeGfxPickUnit {
         complex: crate::gamecpp::gameops_direct::un_get_complex(unit, &[], &[]) as usize != 0,
         gaia: crate::gamecpp::gameops_direct::un_player(unit, &[], &[]) as usize
             == crate::gamecpp::records::g_player(0),
         wall: rec::wall(unit),
-        hit_points: (crate::gamecpp::records::un(unit).mHitPoints as i64) as i32,
+        hit_points,
         family: rec::family(unit),
         category: rec::category(unit),
         resource_type: rec::resource_type(unit),
-        resource_amount: (crate::gamecpp::records::un(unit).mResourceAmount as i64) as i32,
+        resource_amount,
     }
 }
 
-extern "C" fn pick_find_unit(_: *mut c_void, unit: *mut c_void) -> EeGfxPickFindUnit {
+fn pick_find_unit(_: *mut c_void, unit: *mut c_void) -> EeGfxPickFindUnit {
     let unit = unit as P;
-    EeGfxPickFindUnit { facts: facts(unit), tile_x: (crate::gamecpp::records::rts(unit).mTileX as i64) as i32 }
+    let tile_x = crate::gamecpp::records::with_unit(unit, |u| u.rts.mTileX as i32);
+    EeGfxPickFindUnit { facts: facts(unit), tile_x }
 }
 
-extern "C" fn pick_ask(_: *mut c_void, unit: *mut c_void, question: u32) -> bool {
+fn pick_ask(_: *mut c_void, unit: *mut c_void, question: u32) -> bool {
     let unit = unit as P;
     if question == 0 {
-        return crate::gamecpp::gameops_direct::uc_is_land_building(
-            crate::gamecpp::records::un(unit).mUnitClass as P,
-            &[],
-            &[],
-        ) != 0;
+        let cls = crate::gamecpp::records::with_unit(unit, |u| u.unit.mUnitClass as P);
+        return crate::gamecpp::gameops_direct::uc_is_land_building(cls, &[], &[]) != 0;
     }
     let current = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as P;
     super::map::player_is_ally(current, crate::gamecpp::gameops_direct::un_player(unit, &[], &[]) as P)
 }
 
-extern "C" fn pick_group_nonempty(_: *mut c_void) -> bool {
+fn pick_group_nonempty(_: *mut c_void) -> bool {
     let player = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
     // SAFETY: the current player's objects
     let group = unsafe { (*ee_sim::units::player_objects::objects_of(player as u64)).mSelectedGroup };
     crate::gamecpp::sim_calls::group_len(group as usize) != 0
 }
 
-extern "C" fn pick_pixel_size(picker: *mut c_void, index: u32) -> f32 {
+fn pick_pixel_size(picker: *mut c_void, index: u32) -> f32 {
     hd(O::PkPixelSize, picker as P, &[index as i64], &[])
 }
 
 /// a part's outermost carrier (the unit itself without a complex unit)
 fn outer(unit: P) -> P {
-    let mut carrier = crate::gamecpp::gameops_direct::un_get_complex(unit, &[], &[]) as usize;
+    let carrier = crate::gamecpp::gameops_direct::un_get_complex(unit, &[], &[]) as usize;
     if carrier == 0 {
         return unit;
     }
-    while !crate::gamecpp::records::cx(carrier).mPreviousPart.is_null() {
-        carrier = crate::gamecpp::records::cx(carrier).mPreviousPart as P;
-    }
-    carrier
+    ee_sim::world::unit::with_units(|units| {
+        let mut cur = carrier as u64;
+        loop {
+            let prev = units.get_by_handle(cur).expect("live carrier").complex.mPreviousPart as u64;
+            if prev == 0 {
+                return cur as P;
+            }
+            cur = prev;
+        }
+    })
 }
 
-extern "C" fn pick_carrier(_: *mut c_void, unit: *mut c_void) -> *mut c_void {
+fn pick_carrier(_: *mut c_void, unit: *mut c_void) -> *mut c_void {
     outer(unit as P) as *mut c_void
 }
 
-extern "C" fn pick_box_unit(_: *mut c_void, unit: *mut c_void) -> EeGfxPickBoxUnit {
+fn pick_box_unit(_: *mut c_void, unit: *mut c_void) -> EeGfxPickBoxUnit {
     let unit = unit as P;
     let o = outer(unit);
+    let (cls, alive, outer_cls) = ee_sim::world::unit::with_units(|units| {
+        let u = units.get_by_handle(unit as u64).expect("live picked unit");
+        let ou = units.get_by_handle(o as u64).expect("live outer unit");
+        (u.unit.mUnitClass as usize, u.unit.mHitPoints > 0, ou.unit.mUnitClass as P)
+    });
     EeGfxPickBoxUnit {
         complex: crate::gamecpp::gameops_direct::un_get_complex(unit, &[], &[]) as usize != 0,
-        pickable: crate::gamecpp::sim_calls::class_ask(
-            ee_sim::units::cls_dispatch::EE_UNITS_BODY_IS_PICKABLE,
-            crate::gamecpp::records::un(unit).mUnitClass as usize,
-        ) != 0,
-        alive: (crate::gamecpp::records::un(unit).mHitPoints as i64) > 0,
+        pickable: crate::gamecpp::sim_calls::class_ask(ee_sim::units::cls_dispatch::EE_UNITS_BODY_IS_PICKABLE, cls)
+            != 0,
+        alive,
         category: rec::category(unit),
         unit_type: rec::unit_type(unit),
         player: crate::gamecpp::gameops_direct::un_player(unit, &[], &[]) as usize as *const c_void,
         outer_id: rec::id(o),
-        outer_land_building: crate::gamecpp::gameops_direct::uc_is_land_building(
-            crate::gamecpp::records::un(o).mUnitClass as P,
-            &[],
-            &[],
-        ) != 0,
+        outer_land_building: crate::gamecpp::gameops_direct::uc_is_land_building(outer_cls, &[], &[]) != 0,
     }
 }
 
@@ -309,7 +314,7 @@ fn entries(picker: P) -> (*mut EeGfxPickEntry, u32) {
 }
 
 /// EEUnitPicker::FindUnit: PickUnit's search (the picker's lock held), over the frame's view (ee_gfx pick_walk.rs).
-fn find_unit(picker: P, point: *const Ge2DPoint, prefer_resources: c_long) -> P {
+fn find_unit(picker: P, point: *const Ge2DPoint, prefer_resources: i32) -> P {
     let host = host(picker);
     let view = EeGfxPickView {
         // SAFETY: the picker's viewport (a copy)
@@ -325,7 +330,7 @@ fn find_unit(picker: P, point: *const Ge2DPoint, prefer_resources: c_long) -> P 
     unsafe { ee_gfx_pick_find_unit(&host, models, e, n, &view, point, prefer_resources != 0) as P }
 }
 
-extern "C" fn pick_push_vec(_: *mut c_void, out: *mut c_void, id: u32) {
+fn pick_push_vec(_: *mut c_void, out: *mut c_void, id: u32) {
     // SAFETY: the caller's vector (pick_ids)
     unsafe { (*(out as *mut Vec<u32>)).push(id) };
 }
@@ -347,7 +352,7 @@ pub fn unit_picker() -> P {
 ///
 /// # Safety
 /// `rectangle` is a readable `GERectangle`, `player` a live player or null.
-pub unsafe fn pick_ids(picker: P, rectangle: *const c_void, all: bool, player: *mut c_void, kind: c_long) -> Vec<u32> {
+pub unsafe fn pick_ids(picker: P, rectangle: *const c_void, all: bool, player: *mut c_void, kind: i32) -> Vec<u32> {
     let mut ids: Vec<u32> = Vec::new();
     let planes = Owned::new(O::PzPlanesNew, O::PzPlanesDelete);
     let host = host(picker);
@@ -366,7 +371,7 @@ pub unsafe fn pick_ids(picker: P, rectangle: *const c_void, all: bool, player: *
 }
 
 /// EEUnitPicker's constructor: its lock, room for `capacity` entries, none yet, the perspective view.
-fn pz_construct(picker: *mut c_void, capacity: c_ulong) {
+fn pz_construct(picker: *mut c_void, capacity: u32) {
     let picker = picker as P;
     h(O::PzCreateLock, picker, &[]);
     h(O::PzSetCapacity, picker, &[capacity as i64]);

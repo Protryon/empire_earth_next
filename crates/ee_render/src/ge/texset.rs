@@ -2,34 +2,34 @@
 //! it is in the grid. The C++ class keeps one member, this object; a texture's `Dereference` (which may delete it) is
 //! the C++'s one-statement callback.
 
-use std::ffi::{c_ulong, c_void};
+use std::ffi::c_void;
 
 use crate::ge::cppobj;
 use crate::ge::texture;
 
 /// `static_cast<GETexture*>(texture)->Dereference()`.
-pub type EeGeTextureDereferenceFn = unsafe extern "C" fn(texture: *mut c_void);
+pub type EeGeTextureDereferenceFn = unsafe fn(texture: *mut c_void);
 
 /// The grid (`mTextures[x][y]`) and its sizes.
 pub struct EeGeTextureSet {
     textures: Vec<*mut c_void>,
-    width: c_ulong,
-    height: c_ulong,
-    coverage: c_ulong,
+    width: u32,
+    height: u32,
+    coverage: u32,
     dereference: EeGeTextureDereferenceFn,
 }
 
 impl EeGeTextureSet {
-    fn at(&self, x: c_ulong, y: c_ulong) -> usize {
+    fn at(&self, x: u32, y: u32) -> usize {
         x as usize * self.height as usize + y as usize
     }
 }
 
 /// `GETextureSet(inNumTexturesInWidth, inNumTexturesInHeight, inTextureTileCoverage)`: every slot empty.
 pub fn ee_ge_tset_new(
-    width: c_ulong,
-    height: c_ulong,
-    coverage: c_ulong,
+    width: u32,
+    height: u32,
+    coverage: u32,
     dereference: EeGeTextureDereferenceFn,
 ) -> *mut EeGeTextureSet {
     let textures = vec![std::ptr::null_mut(); width as usize * height as usize];
@@ -53,7 +53,7 @@ pub unsafe fn ee_ge_tset_free(p: *mut EeGeTextureSet) {
 ///
 /// # Safety
 /// `p` is live, the slot inside the grid, `texture` null or a live `GETexture`.
-pub unsafe fn ee_ge_tset_set(p: *mut EeGeTextureSet, x: c_ulong, y: c_ulong, texture: *mut c_void) {
+pub unsafe fn ee_ge_tset_set(p: *mut EeGeTextureSet, x: u32, y: u32, texture: *mut c_void) {
     // SAFETY: the caller's contract
     unsafe {
         let p = &mut *p;
@@ -72,7 +72,7 @@ pub unsafe fn ee_ge_tset_set(p: *mut EeGeTextureSet, x: c_ulong, y: c_ulong, tex
 ///
 /// # Safety
 /// `p` is live, the slot inside the grid.
-pub unsafe fn ee_ge_tset_get(p: *const EeGeTextureSet, x: c_ulong, y: c_ulong, slot: bool) -> *mut c_void {
+pub unsafe fn ee_ge_tset_get(p: *const EeGeTextureSet, x: u32, y: u32, slot: bool) -> *mut c_void {
     // SAFETY: the caller's contract
     let p = unsafe { &*p };
     let (x, y) = if slot { texture::texture_set_slot(x, y, p.coverage, p.width, p.height) } else { (x, y) };
@@ -83,7 +83,7 @@ pub unsafe fn ee_ge_tset_get(p: *const EeGeTextureSet, x: c_ulong, y: c_ulong, s
 ///
 /// # Safety
 /// `p` is live.
-pub unsafe fn ee_ge_tset_size(p: *const EeGeTextureSet, which: u32) -> c_ulong {
+pub unsafe fn ee_ge_tset_size(p: *const EeGeTextureSet, which: u32) -> u32 {
     // SAFETY: the caller's contract
     let p = unsafe { &*p };
     [p.width, p.height, p.coverage][which as usize]
@@ -96,7 +96,7 @@ mod tests {
 
     static RELEASED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 
-    unsafe extern "C" fn release(t: *mut c_void) {
+    unsafe fn release(t: *mut c_void) {
         RELEASED.lock().unwrap().push(t as usize);
     }
 

@@ -367,27 +367,37 @@ fn blend(p: &mut [u8; 4], color: u32, coverage: i32, premultiplied: bool) {
     }
 }
 
-/// # Safety
-/// The target's pixels are `height` rows of `pitch` bytes; only the clip rectangle (inside the target) is touched.
-unsafe fn pixel(t: &PlatFontTarget, x: i32, y: i32) -> *mut [u8; 4] {
-    (t.pixels as *mut u8).offset(y as isize * t.pitch as isize + x as isize * 4).cast()
-}
-
-unsafe fn fill(t: &PlatFontTarget, c: Clip, x0: i32, y0: i32, x1: i32, y1: i32, color: u32) {
-    let (x0, y0, x1, y1) = (x0.max(c.left), y0.max(c.top), x1.min(c.right), y1.min(c.bottom));
+fn fill(pixels: &mut [u8], pitch: usize, c: Clip, rect: Clip, color: u32) {
+    let (x0, y0, x1, y1) =
+        (rect.left.max(c.left), rect.top.max(c.top), rect.right.min(c.right), rect.bottom.min(c.bottom));
     for y in y0..y1 {
+        let row = y as usize * pitch;
         for x in x0..x1 {
-            blend(&mut *pixel(t, x, y), color, 255, false);
+            let off = row + x as usize * 4;
+            let px: &mut [u8; 4] = (&mut pixels[off..off + 4]).try_into().unwrap();
+            blend(px, color, 255, false);
         }
     }
 }
 
-unsafe fn draw_glyph(f: &PlatFont, g: &Glyph, t: &PlatFontTarget, c: Clip, at_x: i32, at_y: i32, color: u32) {
+#[allow(clippy::too_many_arguments)]
+fn draw_glyph(
+    f: &PlatFont,
+    g: &Glyph,
+    pixels: &mut [u8],
+    pitch: usize,
+    premultiplied: bool,
+    c: Clip,
+    at: (i32, i32),
+    color: u32,
+) {
+    let (at_x, at_y) = at;
     for gy in 0..g.height {
         let y = at_y + g.y0 + gy;
         if y < c.top || y >= c.bottom {
             continue;
         }
+        let row = y as usize * pitch;
         for gx in 0..g.width {
             let x = at_x + g.x0 + gx;
             if x < c.left || x >= c.right {
@@ -398,7 +408,9 @@ unsafe fn draw_glyph(f: &PlatFont, g: &Glyph, t: &PlatFontTarget, c: Clip, at_x:
                 coverage = if coverage >= 128 { 255 } else { 0 };
             }
             if coverage != 0 {
-                blend(&mut *pixel(t, x, y), color, coverage, t.flags & TARGET_PREMULTIPLIED != 0);
+                let off = row + x as usize * 4;
+                let px: &mut [u8; 4] = (&mut pixels[off..off + 4]).try_into().unwrap();
+                blend(px, color, coverage, premultiplied);
             }
         }
     }
@@ -407,7 +419,7 @@ unsafe fn draw_glyph(f: &PlatFont, g: &Glyph, t: &PlatFontTarget, c: Clip, at_x:
 /// `PlatFontDraw`.
 ///
 /// # Safety
-/// `target` describes pixels that can be written for its whole rectangle.
+/// `target` describes pixels that can be written for its whole rectangle (`height` rows of `pitch` bytes).
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn draw(
     font: &PlatFont,
@@ -427,28 +439,39 @@ pub unsafe fn draw(
         c.right = c.right.min(r.right);
         c.bottom = c.bottom.min(r.bottom);
     }
-    if c.left >= c.right || c.top >= c.bottom {
+    if c.left >= c.right || c.top >= c.bottom || target.pixels.is_null() || target.pitch <= 0 {
         return;
     }
+    let pitch = target.pitch as usize;
+    let total_bytes = (target.height as usize).saturating_mul(pitch);
+    // SAFETY: caller guarantees `target.pixels` covers `target.height * target.pitch` writable bytes.
+    let pixels = std::slice::from_raw_parts_mut(target.pixels.cast::<u8>(), total_bytes);
+    let premultiplied = target.flags & TARGET_PREMULTIPLIED != 0;
     let width = font.measure(text);
     if opaque {
-        fill(target, c, x, y, x + width, y + font.metrics.height, background);
+        fill(pixels, pitch, c, Clip { left: x, top: y, right: x + width, bottom: y + font.metrics.height }, background);
     }
     let baseline = y + font.metrics.ascent;
     let mut pen = x;
     for (_, cp, _) in utf8::chars(text) {
         let g = &*font.glyph(cp);
         if g.width != 0 {
-            draw_glyph(font, g, target, c, pen, baseline, color);
+            draw_glyph(font, g, pixels, pitch, premultiplied, c, (pen, baseline), color);
             if font.synthetic_bold {
-                draw_glyph(font, g, target, c, pen + 1, baseline, color);
+                draw_glyph(font, g, pixels, pitch, premultiplied, c, (pen + 1, baseline), color);
             }
         }
         pen += g.advance;
     }
     if font.underline {
         let uy = baseline + font.underline_offset;
-        fill(target, c, x, uy, x + width, uy + font.underline_thickness, color);
+        fill(
+            pixels,
+            pitch,
+            c,
+            Clip { left: x, top: uy, right: x + width, bottom: uy + font.underline_thickness },
+            color,
+        );
     }
 }
 
@@ -458,9 +481,8 @@ include!(concat!(env!("OUT_DIR"), "/builtin_fonts.rs"));
 
 /// Registers the twelve Liberation Sans/Serif/Mono faces built into the binary (Arial, Times New Roman, Courier New,
 /// each in its four styles, plus Tahoma and MS Sans Serif aliased to Arial). Replaces `src/Platform/Common/PlatFontData.c`.
-#[no_mangle]
 #[allow(non_snake_case)]
-pub extern "C" fn PlatFontRegisterBuiltIn() -> c_int {
+pub fn PlatFontRegisterBuiltIn() -> c_int {
     let faces: &[(&[u8], bool, bool, &'static [u8])] = &[
         (b"Arial", false, false, K_SANS_REGULAR),
         (b"Arial", true, false, K_SANS_BOLD),
@@ -489,9 +511,8 @@ pub extern "C" fn PlatFontRegisterBuiltIn() -> c_int {
 
 /// # Safety
 /// `face` and `data` as the C header documents; `data` stays valid while fonts of the face exist.
-#[no_mangle]
 #[allow(non_snake_case)]
-pub unsafe extern "C" fn PlatFontRegister(
+pub unsafe fn PlatFontRegister(
     face: *const c_char,
     bold: c_int,
     italic: c_int,
@@ -508,9 +529,8 @@ pub unsafe extern "C" fn PlatFontRegister(
 
 /// # Safety
 /// `face` is NULL or a NUL-terminated string.
-#[no_mangle]
 #[allow(non_snake_case)]
-pub unsafe extern "C" fn PlatFontCreate(
+pub unsafe fn PlatFontCreate(
     face: *const c_char,
     height: i32,
     bold: c_int,
@@ -528,9 +548,8 @@ pub unsafe extern "C" fn PlatFontCreate(
 
 /// # Safety
 /// `font` is NULL or came from `PlatFontCreate` and has not been destroyed.
-#[no_mangle]
 #[allow(non_snake_case)]
-pub unsafe extern "C" fn PlatFontDestroy(font: *mut PlatFont) {
+pub unsafe fn PlatFontDestroy(font: *mut PlatFont) {
     if !font.is_null() {
         drop(Box::from_raw(font));
     }
@@ -538,9 +557,8 @@ pub unsafe extern "C" fn PlatFontDestroy(font: *mut PlatFont) {
 
 /// # Safety
 /// `font` is NULL or a live font.
-#[no_mangle]
 #[allow(non_snake_case)]
-pub unsafe extern "C" fn PlatFontScaled(font: *const PlatFont, scale: f32) -> *const PlatFont {
+pub unsafe fn PlatFontScaled(font: *const PlatFont, scale: f32) -> *const PlatFont {
     if font.is_null() {
         return font;
     }
@@ -550,28 +568,25 @@ pub unsafe extern "C" fn PlatFontScaled(font: *const PlatFont, scale: f32) -> *c
 
 /// # Safety
 /// `font` is live, `out` writable.
-#[no_mangle]
 #[allow(non_snake_case)]
-pub unsafe extern "C" fn PlatFontGetMetrics(font: *const PlatFont, out: *mut PlatFontMetrics) {
+pub unsafe fn PlatFontGetMetrics(font: *const PlatFont, out: *mut PlatFontMetrics) {
     *out = (*font).metrics;
 }
 
 /// # Safety
 /// `text` holds `length` bytes.
-#[no_mangle]
 #[allow(non_snake_case)]
-pub unsafe extern "C" fn PlatFontMeasure(font: *const PlatFont, text: *const c_char, length: u32) -> i32 {
+pub unsafe fn PlatFontMeasure(font: *const PlatFont, text: *const c_char, length: u32) -> i32 {
     if length == 0 {
         return 0;
     }
-    (*font).measure(std::slice::from_raw_parts(text as *const u8, length as usize))
+    (*font).measure(std::slice::from_raw_parts(text.cast::<u8>(), length as usize))
 }
 
 /// # Safety
 /// As `draw`; `clip` may be NULL.
-#[no_mangle]
 #[allow(non_snake_case, clippy::too_many_arguments)]
-pub unsafe extern "C" fn PlatFontDraw(
+pub unsafe fn PlatFontDraw(
     font: *const PlatFont,
     text: *const c_char,
     length: u32,
@@ -583,7 +598,7 @@ pub unsafe extern "C" fn PlatFontDraw(
     clip: *const PlatFontRect,
     target: *const PlatFontTarget,
 ) {
-    let bytes: &[u8] = if length == 0 { &[] } else { std::slice::from_raw_parts(text as *const u8, length as usize) };
+    let bytes: &[u8] = if length == 0 { &[] } else { std::slice::from_raw_parts(text.cast::<u8>(), length as usize) };
     let clip = if clip.is_null() { None } else { Some(*clip) };
     draw(&*font, bytes, x, y, color, opaque != 0, background, clip, &*target);
 }

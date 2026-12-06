@@ -11,7 +11,6 @@
 #![allow(clippy::missing_safety_doc)]
 
 use std::collections::BTreeMap;
-use std::os::raw::{c_long, c_ulong};
 
 use crate::tech::nodes::{node_fields_new, EeTechNodeDataFields, EeTechNodeFields, EeTechNodeRef, EeTechTreeFields};
 use crate::tech::tech_ids;
@@ -19,8 +18,8 @@ use crate::tech::tech_ids;
 /// An epoch's containers: its nodes by id (in the map's order) and the unit classes whose media LoadMedia loaded.
 #[derive(Default)]
 pub struct EeTechEpochLists {
-    pub nodes: BTreeMap<c_long, usize>,
-    pub loaded: Vec<c_long>,
+    pub nodes: BTreeMap<i32, usize>,
+    pub loaded: Vec<i32>,
 }
 
 /// A new node (`epoch`: an epoch, with its lists): the constructors' values, no data, tree or button.
@@ -41,13 +40,13 @@ pub unsafe fn node_drop(n: *mut EeTechNodeFields) {
     let n = unsafe { Box::from_raw(n) };
     if n.mLists != 0 {
         // SAFETY: the lists node_new made
-        drop(unsafe { Box::from_raw(n.mLists as *mut EeTechEpochLists) });
+        drop(unsafe { Box::from_raw(core::ptr::with_exposed_provenance_mut::<EeTechEpochLists>(n.mLists)) });
     }
 }
 
 /// The node an `EETechTreeNode*` is (its record is the object).
 pub fn node(n: usize) -> *mut EeTechNodeFields {
-    n as *mut EeTechNodeFields
+    core::ptr::with_exposed_provenance_mut(n)
 }
 
 /// Whether the object is an epoch (`EETechTreeEpoch`).
@@ -65,7 +64,7 @@ pub unsafe fn is_epoch(n: usize) -> bool {
 /// `n` is a live node.
 pub unsafe fn node_ref(n: usize) -> EeTechNodeRef {
     // SAFETY: the contract
-    EeTechNodeRef { obj: n as *mut _, node: node(n), data: unsafe { (*node(n)).mData } }
+    EeTechNodeRef { obj: core::ptr::with_exposed_provenance_mut(n), node: node(n), data: unsafe { (*node(n)).mData } }
 }
 
 /// An epoch's lists (no other borrow of them lives while this one is used).
@@ -74,7 +73,7 @@ pub unsafe fn node_ref(n: usize) -> EeTechNodeRef {
 /// `e` is a live epoch.
 pub unsafe fn lists<'a>(e: usize) -> &'a mut EeTechEpochLists {
     // SAFETY: the contract: an epoch's lists node_new made
-    unsafe { &mut *((*node(e)).mLists as *mut EeTechEpochLists) }
+    unsafe { &mut *core::ptr::with_exposed_provenance_mut::<EeTechEpochLists>((*node(e)).mLists) }
 }
 
 /// A new node data record (`new RTSTechTreeNodeData()`: zeroed, no class table).
@@ -112,7 +111,7 @@ impl EeTechTreeFields {
         self.mEpochs.take().map_or_else(Vec::new, |v| *v)
     }
     /// `EETechTree::Get`: the node (or epoch) of an id in its epoch (`EETechTreeEpochOf`), or NULL.
-    pub fn get(&self, id: c_long) -> *mut EeTechNodeFields {
+    pub fn get(&self, id: i32) -> *mut EeTechNodeFields {
         let Some(e) = self.epoch(tech_ids::epoch_of(id as i32) as i64) else {
             return std::ptr::null_mut();
         };
@@ -126,7 +125,7 @@ impl EeTechTreeFields {
 ///
 /// # Safety
 /// `e` is a live epoch with its data.
-pub unsafe fn epoch_get(e: usize, id: c_long) -> usize {
+pub unsafe fn epoch_get(e: usize, id: i32) -> usize {
     // SAFETY: the contract
     if unsafe { (*(*node(e)).mData).mID } == id {
         return e;
@@ -139,7 +138,7 @@ pub unsafe fn epoch_get(e: usize, id: c_long) -> usize {
 ///
 /// # Safety
 /// `t` is a live tree record.
-pub unsafe fn tree_get(t: *mut EeTechTreeFields, id: c_long) -> *mut EeTechNodeFields {
+pub unsafe fn tree_get(t: *mut EeTechTreeFields, id: i32) -> *mut EeTechNodeFields {
     // SAFETY: the contract
     unsafe { (*t).get(id) }
 }
@@ -179,8 +178,17 @@ pub unsafe fn walk_node(n: usize, op: crate::tech::nodes::EeTechNodeOp, a: i32, 
     let Some(f) = host() else { return 0 };
     // SAFETY: the contract
     unsafe {
-        let t = (*node(n)).mTree as *mut EeTechTreeFields;
-        crate::tech::nodes::ee_tech_walk_node(t as *mut _, f, op, t, node_ref(n), a, b, unit as *mut _)
+        let t = (*node(n)).mTree.cast::<EeTechTreeFields>();
+        crate::tech::nodes::ee_tech_walk_node(
+            t.cast(),
+            f,
+            op,
+            t,
+            node_ref(n),
+            a,
+            b,
+            core::ptr::with_exposed_provenance_mut(unit),
+        )
     }
 }
 
@@ -192,8 +200,17 @@ pub unsafe fn walk_epoch(e: usize, op: crate::tech::nodes::EeTechEpochOp, a: i32
     let Some(f) = host() else { return 0 };
     // SAFETY: the contract
     unsafe {
-        let t = (*node(e)).mTree as *mut EeTechTreeFields;
-        crate::tech::nodes::ee_tech_walk_epoch(t as *mut _, f, op, t, node_ref(e), a, b, unit as *mut _)
+        let t = (*node(e)).mTree.cast::<EeTechTreeFields>();
+        crate::tech::nodes::ee_tech_walk_epoch(
+            t.cast(),
+            f,
+            op,
+            t,
+            node_ref(e),
+            a,
+            b,
+            core::ptr::with_exposed_provenance_mut(unit),
+        )
     }
 }
 
@@ -205,7 +222,15 @@ pub unsafe fn walk_tree(t: usize, op: crate::tech::nodes::EeTechTreeOp, a: i32, 
     let Some(f) = host() else { return 0 };
     // SAFETY: the contract
     unsafe {
-        crate::tech::nodes::ee_tech_walk_tree(t as *mut _, f, op, t as *mut EeTechTreeFields, a, b, unit as *mut _)
+        crate::tech::nodes::ee_tech_walk_tree(
+            core::ptr::with_exposed_provenance_mut(t),
+            f,
+            op,
+            core::ptr::with_exposed_provenance_mut(t),
+            a,
+            b,
+            core::ptr::with_exposed_provenance_mut(unit),
+        )
     }
 }
 
@@ -227,7 +252,7 @@ pub unsafe fn is_obsolete(n: usize) -> bool {
 ///
 /// # Safety
 /// `n` is a live node.
-pub unsafe fn unit_class(n: usize, i: usize) -> c_long {
+pub unsafe fn unit_class(n: usize, i: usize) -> i32 {
     // SAFETY: the contract
     let d = unsafe { (*node(n)).mData };
     if d.is_null() {
@@ -235,7 +260,7 @@ pub unsafe fn unit_class(n: usize, i: usize) -> c_long {
     }
     // SAFETY: the node's data
     let d = unsafe { &*d };
-    d.unit_classes().get(i).map_or(d.mDefaultUnitClass, |&c| c as c_long)
+    d.unit_classes().get(i).map_or(d.mDefaultUnitClass, |&c| c as i32)
 }
 
 /// A player's tree's bodies, ee_game's (tech_tree load.rs, objects.rs: ee_sim cannot call ee_game); ee_game registers
@@ -249,9 +274,9 @@ pub struct TreeBodies {
     /// `*tree = gTechTree`
     pub copy_global: unsafe fn(usize),
     /// `tree->Load(major, minor, file)` (`load`) or `tree->Save(major, minor, file)` of a saved game's `FSFile`
-    pub file: unsafe fn(usize, usize, bool, c_ulong, c_ulong) -> c_long,
+    pub file: unsafe fn(usize, usize, bool, u32, u32) -> i32,
     /// the saved game's version (`kSaveGameMajorVersion`, `kSaveGameMinorVersion`)
-    pub save_version: fn() -> (c_ulong, c_ulong),
+    pub save_version: fn() -> (u32, u32),
 }
 
 static TREE_BODIES: std::sync::OnceLock<TreeBodies> = std::sync::OnceLock::new();

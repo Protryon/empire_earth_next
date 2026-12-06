@@ -116,12 +116,7 @@ impl ClsGame {
 
 /// A unit's tile (`GetTileX()`, `GetTileY()`).
 fn tile_of(unit: u64) -> (i32, i32) {
-    // SAFETY: the simulation thread holds the world; a live unit
-    let t = unsafe { crate::world::WorldRead::begin() };
-    unsafe { crate::world::UnitView::of(&t, unit) }.map_or((0, 0), |u| {
-        let (x, y) = u.tile_xy();
-        (x as i32, y as i32)
-    })
+    crate::world::unit::with_units(|units| units.get_by_handle(unit).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY)))
 }
 
 /// A unit's player's id (`mPlayer->GetPlayerID()`).
@@ -164,7 +159,7 @@ impl MoveHost for ClsGame {
     }
     fn closest_tile_height(&mut self, p: Ge3DPoint) -> Option<f32> {
         // the closest tile's x and y (not read) into a local pair (io.list)
-        let mut xy: [std::os::raw::c_long; 2] = [0; 2];
+        let mut xy: [i32; 2] = [0; 2];
         let mut io = EeUnitsClsIo { p: [p.x, p.y, p.z], list: xy.as_mut_ptr().cast(), ..Default::default() };
         let tile = self.call(EE_UNITS_CLS_MV_CLOSEST_TILE, 0, 0, 0, 0, &mut io) as u64;
         (tile != 0).then(|| self.0.tile_height(tile))
@@ -330,11 +325,11 @@ impl MoveHost for ClsGame {
     }
     fn find_bounded_path(&mut self, unit: u64, kind: i32, to: Tile) -> Vec<Ge3DPoint> {
         // FindBoundedPath(unit, the map, kind, its tile, to, path, 50) (pm_entry.rs, its PMRQ record)
-        // SAFETY: the simulation thread holds the world; a live unit
-        let (from, map) = {
+        let from = tile_of(unit);
+        let map = {
+            // SAFETY: the simulation thread holds the world
             let t = unsafe { crate::world::WorldRead::begin() };
-            let from = unsafe { crate::world::UnitView::of(&t, unit) }.map_or((0, 0), |u| u.tile_xy());
-            (from, crate::world::WorldView::global(&t).and_then(|w| w.map()).map_or(0, |m| m.handle()))
+            crate::world::WorldView::global(&t).and_then(|w| w.map()).map_or(0, |m| m.handle())
         };
         // SAFETY: as above
         let (_, path) = unsafe {

@@ -10,15 +10,14 @@
 
 use crate::units::obj_fields::EeCxxGraphicObject;
 use crate::world::unit_fields::{EeCxxUnitBehavior, EeCxxUnitClass};
-use std::os::raw::{c_long, c_ulong, c_void};
+use std::os::raw::c_void;
 
 /// `EEUnitClass`'s plain members (ee/EEUnit.h), in the class's order.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsUnitClassFields {
-    pub mAirTrafficType: c_long,
+    pub mAirTrafficType: i32,
     /// the command buttons (30: formation)
-    pub mCommands: [c_ulong; 9],
+    pub mCommands: [u32; 9],
     pub mCruiseAltitude: f32,
     pub mMinRange: f32,
     pub mRange: f32,
@@ -44,7 +43,7 @@ pub struct EeUnitsUnitClassFields {
     pub mOuterCollisionSphere: f32,
     pub mInnerCollisionSphere: f32,
     pub mLaunchPitch: f32,
-    pub mL180: c_long,
+    pub mL180: i32,
     pub mConversionResistance: f32,
     pub mConversionRate: f32,
     pub mSlopeSpeedPenalty: f32,
@@ -57,65 +56,65 @@ pub struct EeUnitsUnitClassFields {
     pub mHealDelay: f32,
     pub mLoadRange: f32,
     pub mUnloadRange: f32,
-    pub mIsComplex: c_long,
-    pub mCategory: c_ulong,
-    pub mUnitType: c_ulong,
-    pub mCombatReaction: c_long,
-    pub mWeapon: c_long,
-    pub mFamily: c_ulong,
-    pub mAmmoType: c_long,
-    pub mAIKind: c_ulong,
-    pub mCounterKind1: c_ulong,
-    pub mCounterKind2: c_ulong,
-    pub mCounterKind3: c_ulong,
-    pub mKindFlags: c_long,
-    pub mTechnology: c_long,
-    pub mGarrisonTechnology: c_long,
-    pub mWaterKind: c_long,
+    pub mIsComplex: i32,
+    pub mCategory: u32,
+    pub mUnitType: u32,
+    pub mCombatReaction: i32,
+    pub mWeapon: i32,
+    pub mFamily: u32,
+    pub mAmmoType: i32,
+    pub mAIKind: u32,
+    pub mCounterKind1: u32,
+    pub mCounterKind2: u32,
+    pub mCounterKind3: u32,
+    pub mKindFlags: i32,
+    pub mTechnology: i32,
+    pub mGarrisonTechnology: i32,
+    pub mWaterKind: i32,
     /// the base armour per weapon kind
-    pub mArmor: [c_long; 6],
-    pub mL208: c_long,
-    pub mEpoch: c_long,
-    pub mReloadTime: c_long,
-    pub mAttack: c_long,
-    pub mWorkRate: c_long,
-    pub mGatherTimes: [c_long; 7],
-    pub mFlightTime: c_long,
-    pub mLeadership: c_long,
-    pub mMaxObjectCarry: c_long,
-    pub mInfluence: c_long,
-    pub mRottingTime: c_long,
-    pub mTransportCapacity: c_long,
-    pub mGarrisonCapacity: c_long,
-    pub mRepairRate: c_long,
-    pub mWeight: c_long,
-    pub mHitPoints: c_long,
-    pub mNameStringID: c_long,
-    pub mTargetSearchInterval: c_long,
-    pub mResourceType: c_long,
-    pub mResourceAmount: c_long,
-    pub mCarryAmount: c_long,
-    pub mHealingPoints: c_long,
-    pub mRegeneration: c_long,
-    pub mPowerRegeneration: c_long,
-    pub mPower: c_long,
-    pub mL284: c_long,
-    pub mMissileDelayTime: c_long,
-    pub mTileSize: c_long,
-    pub mCloakRadius: c_long,
-    pub mL294: c_long,
-    pub mOverlapUnitSet: c_long,
-    pub mAmmunition: c_long,
-    pub mNumUnits: c_long,
-    pub mLastUnitGoneTime: c_long,
-    pub mMiniMapColor: c_long,
-    pub mInitialGarrisonCount: c_long,
-    pub mWonderBonus: c_long,
-    pub mWonderUnitSet: c_long,
-    pub mMinConversionTime: c_long,
+    pub mArmor: [i32; 6],
+    pub mL208: i32,
+    pub mEpoch: i32,
+    pub mReloadTime: i32,
+    pub mAttack: i32,
+    pub mWorkRate: i32,
+    pub mGatherTimes: [i32; 7],
+    pub mFlightTime: i32,
+    pub mLeadership: i32,
+    pub mMaxObjectCarry: i32,
+    pub mInfluence: i32,
+    pub mRottingTime: i32,
+    pub mTransportCapacity: i32,
+    pub mGarrisonCapacity: i32,
+    pub mRepairRate: i32,
+    pub mWeight: i32,
+    pub mHitPoints: i32,
+    pub mNameStringID: i32,
+    pub mTargetSearchInterval: i32,
+    pub mResourceType: i32,
+    pub mResourceAmount: i32,
+    pub mCarryAmount: i32,
+    pub mHealingPoints: i32,
+    pub mRegeneration: i32,
+    pub mPowerRegeneration: i32,
+    pub mPower: i32,
+    pub mL284: i32,
+    pub mMissileDelayTime: i32,
+    pub mTileSize: i32,
+    pub mCloakRadius: i32,
+    pub mL294: i32,
+    pub mOverlapUnitSet: i32,
+    pub mAmmunition: i32,
+    pub mNumUnits: i32,
+    pub mLastUnitGoneTime: i32,
+    pub mMiniMapColor: i32,
+    pub mInitialGarrisonCount: i32,
+    pub mWonderBonus: i32,
+    pub mWonderUnitSet: i32,
+    pub mMinConversionTime: i32,
     /// the area-effect template ids
-    pub mAreaEffectTemplates: [c_long; 4],
-    pub mAnimalID: c_long,
+    pub mAreaEffectTemplates: [i32; 4],
+    pub mAnimalID: i32,
     /// the movement domains (land 2, air 1, sea 4, space 8)
     pub mDomains: u8,
     pub mB2D1: bool,
@@ -300,8 +299,17 @@ impl EeUnitsUnitClassLinks {
             _ => i,
         };
         assert!(member < EE_UNIT_CLASS_EFFECTS, "a class has 29 effects");
-        // SAFETY: the 29 effect pointers are contiguous from mAttachedEffect (repr(C), the test below)
+        // SAFETY: the 29 effect pointers are contiguous from mAttachedEffect (verified by links_tests below)
         unsafe { &mut *(&raw mut self.mAttachedEffect).add(member) }
+    }
+
+    /// Effect pointer at raw member index `i` from `mAttachedEffect` (`GetEffects()[i]`, `i < 29`).
+    pub fn effect_member(&self, i: usize) -> *mut EeCxxGraphicEffect {
+        if i >= EE_UNIT_CLASS_EFFECTS {
+            return std::ptr::null_mut();
+        }
+        // SAFETY: the 29 effect pointers are contiguous from mAttachedEffect (verified by links_tests below)
+        unsafe { *(&raw const self.mAttachedEffect).add(i) }
     }
 
     /// Related class `k`: projectile, scaffolding, death, death spawn, packed, remains.
@@ -356,33 +364,6 @@ pub fn record_effect(r: &ee_data::tables::DbUnitClass, i: usize) -> i32 {
 /// The record's related unit type `k` ([`EeUnitsUnitClassLinks::related_slot`]'s order).
 pub fn record_related(r: &ee_data::tables::DbUnitClass, k: usize) -> i32 {
     [r.mProjectileType, r.mScaffoldingType, r.mDeathType, r.mDeathSpawnType, r.mPackedType, r.mRemainsType][k]
-}
-
-/// `&class->` related class `k`.
-///
-/// # Safety
-/// `links` is a live class's record; `k` below 6.
-pub unsafe fn ee_units_uc_related_slot(links: *mut EeUnitsUnitClassLinks, k: i32) -> *mut *mut EeCxxUnitClass {
-    // SAFETY: the caller's contract
-    unsafe { (*links).related_slot(k as usize) }
-}
-
-/// The record's effect id `i`.
-///
-/// # Safety
-/// `record` is a live record; `i` below 29.
-pub unsafe fn ee_units_uc_record_effect(record: *const ee_data::tables::DbUnitClass, i: i32) -> i32 {
-    // SAFETY: the caller's contract
-    record_effect(unsafe { &*record }, i as usize)
-}
-
-/// The record's related unit type `k`.
-///
-/// # Safety
-/// `record` is a live record; `k` below 6.
-pub unsafe fn ee_units_uc_record_related(record: *const ee_data::tables::DbUnitClass, k: i32) -> i32 {
-    // SAFETY: the caller's contract
-    record_related(unsafe { &*record }, k as usize)
 }
 
 #[cfg(test)]

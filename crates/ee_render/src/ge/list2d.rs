@@ -18,7 +18,7 @@
 //! [`ready`] is false and a [`Shape`] cannot be made.
 #![allow(clippy::missing_safety_doc)]
 
-use core::ffi::{c_long, c_ulong, c_void};
+use core::ffi::c_void;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -56,7 +56,7 @@ pub struct EeGeDraw2D {
     /// The C++ object (`GEBitmap*`, `GERhombus*`, `GELine*`, `GEText*`).
     pub object: *mut c_void,
     /// The lines' count.
-    pub count: c_ulong,
+    pub count: u32,
     /// The text's clip (`TextClipped`).
     pub clip: GeRectangle,
     /// The text's surface (`GESurface*`; null: the secondary surface of the screen).
@@ -64,12 +64,11 @@ pub struct EeGeDraw2D {
 }
 
 /// The C++ executor: one `GERasterizer::Draw` of `cmd` on `rasterizer`'s `screen` -> its result.
-pub type EeGeDraw2DExecFn =
-    Option<unsafe extern "C" fn(rasterizer: *mut c_void, screen: c_ulong, cmd: *const EeGeDraw2D) -> c_long>;
+pub type EeGeDraw2DExecFn = Option<unsafe fn(rasterizer: *mut c_void, screen: u32, cmd: *const EeGeDraw2D) -> i32>;
 
 /// The primitives' vertex host (`GEVertexHost`, an `EeGeBmpHostFn`; spelled out for cbindgen).
 pub type EeGeDraw2DVertexHost =
-    Option<unsafe extern "C" fn(owner: *mut c_void, op: EeGeBmpOp, obj: *mut c_void, a: isize, b: isize) -> isize>;
+    Option<unsafe fn(owner: *mut c_void, op: EeGeBmpOp, obj: *mut c_void, a: isize, b: isize) -> isize>;
 
 static EXEC: AtomicUsize = AtomicUsize::new(0);
 static VERTEX_HOST: AtomicUsize = AtomicUsize::new(0);
@@ -102,9 +101,7 @@ pub fn ready() -> bool {
 fn exec() -> EeGeDraw2DExecFn {
     let f = EXEC.load(Ordering::Acquire);
     // SAFETY: stored from an `EeGeDraw2DExecFn` in `ee_ge_draw2d_init`
-    (f != 0).then(|| unsafe {
-        core::mem::transmute::<usize, unsafe extern "C" fn(*mut c_void, c_ulong, *const EeGeDraw2D) -> c_long>(f)
-    })
+    (f != 0).then(|| unsafe { core::mem::transmute::<usize, unsafe fn(*mut c_void, u32, *const EeGeDraw2D) -> i32>(f) })
 }
 
 fn vertex_host() -> Option<EeGeBmpHostFn> {
@@ -121,7 +118,7 @@ fn direct_of(rasterizer: usize) -> usize {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Target {
     pub rasterizer: usize,
-    pub screen: c_ulong,
+    pub screen: u32,
 }
 
 /// One 2D draw.
@@ -149,19 +146,13 @@ impl Cmd {
             Cmd::TextClipped { text, clip, surface } => (EeGeDraw2DKind::TextClipped, text, 0, clip, surface),
             Cmd::Text { text, surface } => (EeGeDraw2DKind::Text, text, 0, zero, surface),
         };
-        EeGeDraw2D {
-            kind,
-            object: object as *mut c_void,
-            count: count as c_ulong,
-            clip,
-            surface: surface as *mut c_void,
-        }
+        EeGeDraw2D { kind, object: object as *mut c_void, count: count as u32, clip, surface: surface as *mut c_void }
     }
 }
 
 /// The DX7 rasterizer's own draw of a bitmap, rhombus or line command (`DX7Rasterizer::Draw`'s bodies).
 #[cfg(not(test))]
-fn draw_direct(dx7: usize, screen: c_ulong, cmd: &Cmd) -> Option<c_long> {
+fn draw_direct(dx7: usize, screen: u32, cmd: &Cmd) -> Option<i32> {
     use crate::dx7::draw_ffi::{ee_dx7r_draw_bitmap, ee_dx7r_draw_lines, ee_dx7r_draw_rhombus};
     use crate::dx7::rastobj::EeDx7Rasterizer;
     let r = dx7 as *mut EeDx7Rasterizer;
@@ -173,19 +164,19 @@ fn draw_direct(dx7: usize, screen: c_ulong, cmd: &Cmd) -> Option<c_long> {
                 Some(ee_dx7r_draw_bitmap(r, screen, rust.cast()))
             }
             Cmd::Rhombus(o) => Some(ee_dx7r_draw_rhombus(r, screen, o as *mut c_void)),
-            Cmd::Lines(o, n) => Some(ee_dx7r_draw_lines(r, screen, o as *mut c_void, n as c_ulong)),
+            Cmd::Lines(o, n) => Some(ee_dx7r_draw_lines(r, screen, o as *mut c_void, n as u32)),
             Cmd::TextClipped { .. } | Cmd::Text { .. } => None,
         }
     }
 }
 
 #[cfg(test)]
-fn draw_direct(_dx7: usize, _screen: c_ulong, _cmd: &Cmd) -> Option<c_long> {
+fn draw_direct(_dx7: usize, _screen: u32, _cmd: &Cmd) -> Option<i32> {
     None
 }
 
 /// Executes one command on the target: its draw's result (0 without the game's executor).
-pub fn draw(t: Target, cmd: &Cmd) -> c_long {
+pub fn draw(t: Target, cmd: &Cmd) -> i32 {
     let dx7 = direct_of(t.rasterizer);
     if dx7 != 0 {
         if let Some(r) = draw_direct(dx7, t.screen, cmd) {
@@ -222,7 +213,7 @@ impl DrawList {
     }
 
     /// Draws the commands in order and empties the list -> the last draw's result (0 for none).
-    pub fn flush(&mut self) -> c_long {
+    pub fn flush(&mut self) -> i32 {
         let mut r = 0;
         for cmd in self.cmds.drain(..) {
             r = draw(self.target, &cmd);
@@ -272,7 +263,7 @@ impl Shape {
         for i in 0..self.vertices {
             // SAFETY: a live primitive; the colour lives for the call
             unsafe {
-                ee_ge_prim_vertex(*self.cell, EeGeBmpOp::VertexSetColor, i as c_ulong, color.as_ptr() as *mut c_void)
+                ee_ge_prim_vertex(*self.cell, EeGeBmpOp::VertexSetColor, i as u32, color.as_ptr() as *mut c_void)
             };
         }
         self
@@ -282,7 +273,7 @@ impl Shape {
     pub fn set_opacity(&mut self, opacity: f32) -> &mut Self {
         for i in 0..self.vertices {
             // SAFETY: a live primitive
-            unsafe { ee_ge_prim_set_opacity(*self.cell, i as c_ulong, opacity) };
+            unsafe { ee_ge_prim_set_opacity(*self.cell, i as u32, opacity) };
         }
         self
     }
@@ -303,7 +294,7 @@ impl Shape {
     /// `SetStartPoint` / `SetEndPoint` (a line's vertex 0 / 1).
     pub fn set_point(&mut self, index: u32, point: Ge2DPoint) -> &mut Self {
         // SAFETY: a live line
-        unsafe { crate::ge::prim::ee_ge_prim_set_xy(*self.cell, index as c_ulong, &point) };
+        unsafe { crate::ge::prim::ee_ge_prim_set_xy(*self.cell, index as u32, &point) };
         self
     }
 }
@@ -336,7 +327,7 @@ pub unsafe fn prim_set_color(handle: usize, vertices: u32, color: Color) {
     for i in 0..vertices {
         // SAFETY: the caller's contract; the colour lives for the call
         unsafe {
-            ee_ge_prim_vertex(prim_of(handle), EeGeBmpOp::VertexSetColor, i as c_ulong, color.as_ptr() as *mut c_void)
+            ee_ge_prim_vertex(prim_of(handle), EeGeBmpOp::VertexSetColor, i as u32, color.as_ptr() as *mut c_void)
         };
     }
 }
@@ -348,7 +339,7 @@ pub unsafe fn prim_set_color(handle: usize, vertices: u32, color: Color) {
 pub unsafe fn prim_set_opacity(handle: usize, vertices: u32, opacity: f32) {
     for i in 0..vertices {
         // SAFETY: the caller's contract
-        unsafe { ee_ge_prim_set_opacity(prim_of(handle), i as c_ulong, opacity) };
+        unsafe { ee_ge_prim_set_opacity(prim_of(handle), i as u32, opacity) };
     }
 }
 
@@ -385,7 +376,7 @@ pub unsafe fn rhombus_assign(target: usize, source: usize) {
 /// `handle` is a live `GELine`.
 pub unsafe fn line_set_point(handle: usize, index: u32, point: Ge2DPoint) {
     // SAFETY: the caller's contract
-    unsafe { crate::ge::prim::ee_ge_prim_set_xy(prim_of(handle), index as c_ulong, &point) };
+    unsafe { crate::ge::prim::ee_ge_prim_set_xy(prim_of(handle), index as u32, &point) };
 }
 
 /// `GEBitmap::SetLocation`.
@@ -430,7 +421,7 @@ pub unsafe fn bitmap_stretch(
     texture: GeRectangle,
     source: GeRectangle,
     destination: GeRectangle,
-    screen: c_ulong,
+    screen: u32,
 ) {
     // SAFETY: the caller's contract; the rectangles live for the call
     unsafe { crate::ge::bmpobj::ee_ge_bmp_stretch(bitmap_of(handle), &texture, &source, &destination, screen) };
@@ -451,18 +442,18 @@ pub unsafe fn bitmap_set_opacity(handle: usize, opacity: f32) {
 /// Draw(&r)`) -> the draw's result.
 pub unsafe fn ee_ge_draw2d_fill(
     rasterizer: *mut c_void,
-    screen: c_ulong,
+    screen: u32,
     rect: *const GeRectangle,
     color: *const f32,
     opacity: f32,
-) -> c_long {
+) -> i32 {
     // SAFETY: the caller's: a live rectangle and colour
     let (rect, color) = unsafe { (*rect, [*color, *color.add(1), *color.add(2)]) };
     fill(Target { rasterizer: rasterizer as usize, screen }, rect, color, opacity)
 }
 
 /// [`ee_ge_draw2d_fill`] in Rust.
-pub fn fill(t: Target, rect: GeRectangle, color: Color, opacity: f32) -> c_long {
+pub fn fill(t: Target, rect: GeRectangle, color: Color, opacity: f32) -> i32 {
     let Some(mut r) = Shape::rhombus() else { return 0 };
     r.set_color(color).set_rectangle(rect).set_opacity(opacity);
     draw(t, &Cmd::Rhombus(r.handle()))
@@ -470,7 +461,7 @@ pub fn fill(t: Target, rect: GeRectangle, color: Color, opacity: f32) -> c_long 
 
 /// One line from `start` to `end` in a colour, opaque (`GELine l; l.SetStartPoint; l.SetEndPoint; l.SetColor;
 /// Draw(&l, 1)`) -> the draw's result.
-pub fn line(t: Target, start: Ge2DPoint, end: Ge2DPoint, color: Color) -> c_long {
+pub fn line(t: Target, start: Ge2DPoint, end: Ge2DPoint, color: Color) -> i32 {
     let Some(mut l) = Shape::line() else { return 0 };
     l.set_point(0, start).set_point(1, end).set_color(color);
     draw(t, &Cmd::Lines(l.handle(), 1))

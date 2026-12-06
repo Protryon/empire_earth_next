@@ -7,7 +7,7 @@
 //! The path and its files stay C++ (`FSPath::FindFile`, an `FSFileSpec` whose virtuals a memory file overrides):
 //! every call on them is one host operation (`EeOfFileOp`, GEModel.cpp's `GEOpenFormatsHost`).
 
-use std::ffi::{c_char, c_long, c_ulong, c_void, CStr};
+use std::ffi::{c_char, c_void, CStr};
 
 use crate::ge::model_ffi::EeGeSharedFrames;
 use crate::ge::model_store::{CemModel, SharedFrames};
@@ -38,13 +38,13 @@ pub enum EeOfFileOp {
 }
 
 /// The host.
-pub type EeOfFileHostFn = unsafe extern "C" fn(op: EeOfFileOp, obj: *mut c_void, a: isize, b: isize) -> isize;
+pub type EeOfFileHostFn = unsafe fn(op: EeOfFileOp, obj: *mut c_void, a: isize, b: isize) -> isize;
 
 /// The game's open-format file host over `ee_base::fs` (`FSPath` / `FSFileSpec`, was `GEOpenFormatsHost`).
 ///
 /// # Safety
 /// `obj` is a live `FSPath` (`PathFind`) or `FSFileSpec` (`File*`); `a`/`b` as [`EeOfFileOp`] describes.
-pub(crate) unsafe extern "C" fn fs_file_host(op: EeOfFileOp, obj: *mut c_void, a: isize, b: isize) -> isize {
+pub(crate) unsafe fn fs_file_host(op: EeOfFileOp, obj: *mut c_void, a: isize, b: isize) -> isize {
     // SAFETY: the host contract
     unsafe {
         match op {
@@ -52,13 +52,11 @@ pub(crate) unsafe extern "C" fn fs_file_host(op: EeOfFileOp, obj: *mut c_void, a
                 ee_base::fs::path_obj::path_find_file_status(obj, a as *const c_char, &mut *(b as *mut *mut c_void))
                     as isize
             }
-            EeOfFileOp::FileOpen => ee_base::fs::cppfile::ee_fs_file_open(obj.cast(), a as c_ulong) as isize,
-            EeOfFileOp::FileLength => {
-                ee_base::fs::cppfile::ee_fs_file_get_length(obj.cast(), a as *mut c_ulong) as isize
-            }
+            EeOfFileOp::FileOpen => ee_base::fs::cppfile::ee_fs_file_open(obj.cast(), a as u32) as isize,
+            EeOfFileOp::FileLength => ee_base::fs::cppfile::ee_fs_file_get_length(obj.cast(), a as *mut u32) as isize,
             EeOfFileOp::FileRead => {
-                let mut read: c_ulong = 0;
-                if ee_base::fs::cppfile::ee_fs_file_read(obj.cast(), a as *mut u8, b as c_ulong, &mut read) == 0 {
+                let mut read: u32 = 0;
+                if ee_base::fs::cppfile::ee_fs_file_read(obj.cast(), a as *mut u8, b as u32, &mut read) == 0 {
                     read as isize
                 } else {
                     -1
@@ -77,9 +75,9 @@ pub(crate) unsafe extern "C" fn fs_file_host(op: EeOfFileOp, obj: *mut c_void, a
     }
 }
 
-const K_ERROR_OK: c_long = 0;
-const K_ERROR_NOT_FOUND: c_long = 3;
-const K_ERROR_FAILED: c_long = 9;
+const K_ERROR_OK: i32 = 0;
+const K_ERROR_NOT_FOUND: i32 = 3;
+const K_ERROR_FAILED: i32 = 9;
 const K_FILE_ACCESS_READ: isize = 1;
 
 struct Path {
@@ -95,12 +93,11 @@ impl Path {
 
     /// A whole file's bytes; None when it cannot be read (it is closed after a successful open).
     fn read_whole(&self, file: *mut c_void) -> Option<Vec<u8>> {
-        if self.call(EeOfFileOp::FileOpen, file, K_FILE_ACCESS_READ, 0) as c_long != K_ERROR_OK {
+        if self.call(EeOfFileOp::FileOpen, file, K_FILE_ACCESS_READ, 0) as i32 != K_ERROR_OK {
             return None;
         }
-        let mut length: c_ulong = 0;
-        let mut ok =
-            self.call(EeOfFileOp::FileLength, file, &mut length as *mut c_ulong as isize, 0) as c_long == K_ERROR_OK;
+        let mut length: u32 = 0;
+        let mut ok = self.call(EeOfFileOp::FileLength, file, &mut length as *mut u32 as isize, 0) as i32 == K_ERROR_OK;
         let mut data = Vec::new();
         if ok {
             data.resize(length as usize, 0);
@@ -118,7 +115,7 @@ impl Path {
         c.push(0);
         let mut found: *mut c_void = std::ptr::null_mut();
         let result = self.call(EeOfFileOp::PathFind, self.path, c.as_ptr() as isize, &mut found as *mut _ as isize);
-        let file = if result as c_long == K_ERROR_OK { found } else { std::ptr::null_mut() };
+        let file = if result as i32 == K_ERROR_OK { found } else { std::ptr::null_mut() };
         if file.is_null() {
             return None;
         }
@@ -128,7 +125,7 @@ impl Path {
     }
 
     /// A file that does not decode: the game stops with `<file>: <problem>`.
-    fn failed(&self, file: &[u8], problem: &[u8]) -> c_long {
+    fn failed(&self, file: &[u8], problem: &[u8]) -> i32 {
         let mut message = file.to_vec();
         message.extend_from_slice(b": ");
         message.extend_from_slice(problem);
@@ -160,7 +157,7 @@ pub unsafe fn ee_of_find_model(
     name: *const c_char,
     shared: *const EeGeSharedFrames,
     out: *mut *mut CemModel,
-) -> c_long {
+) -> i32 {
     let p = Path { host, path };
     // SAFETY: the caller's contract
     let name = unsafe { CStr::from_ptr(name) }.to_bytes();
@@ -203,7 +200,7 @@ pub unsafe fn ee_of_find_texture(
     path: *mut c_void,
     name: *const c_char,
     out: *mut *mut PngTexture,
-) -> c_long {
+) -> i32 {
     let p = Path { host, path };
     // SAFETY: the caller's contract
     let name = unsafe { CStr::from_ptr(name) }.to_bytes();

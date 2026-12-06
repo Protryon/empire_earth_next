@@ -76,7 +76,7 @@ fn save_of(f: &EeCpFields, h: &mut Host, minor: u32, time: u32) -> i32 {
 fn with_lists(mut f: EeCpFields, centers: usize, history: &[(u32, i32)]) -> EeCpFields {
     let l = crate::cp::lists::EeCpLists {
         centers: (0..centers).map(|_| Box::default()).collect(),
-        history: history.iter().map(|&(a, b)| (a as std::os::raw::c_ulong, b as std::os::raw::c_long)).collect(),
+        history: history.iter().map(|&(a, b)| (a as u32, b as i32)).collect(),
         ..Default::default()
     };
     f.mLists = Some(Box::new(l));
@@ -113,10 +113,10 @@ fn distinct() -> EeCpFields {
 trait FileSize {
     const SIZE: usize;
 }
-impl FileSize for c_long {
+impl FileSize for i32 {
     const SIZE: usize = 4;
 }
-impl FileSize for c_ulong {
+impl FileSize for u32 {
     const SIZE: usize = 4;
 }
 impl FileSize for f32 {
@@ -137,14 +137,14 @@ macro_rules! add_size {
 trait Distinct {
     fn distinct(k: u32) -> Self;
 }
-impl Distinct for c_long {
+impl Distinct for i32 {
     fn distinct(k: u32) -> Self {
-        (k + 1) as c_long
+        (k + 1) as i32
     }
 }
-impl Distinct for c_ulong {
+impl Distinct for u32 {
     fn distinct(k: u32) -> Self {
-        (k + 1) as c_ulong
+        (k + 1) as u32
     }
 }
 impl Distinct for f32 {

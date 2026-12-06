@@ -4,8 +4,6 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use std::ffi::c_long;
-
 use crate::app::capture_record::{
     capture_geom_points, ee_sim_capture_geom_begin as begin, ee_sim_capture_geom_commit as commit,
     ee_sim_capture_geom_enter, ee_sim_capture_geom_leave, ee_sim_capture_geom_point,
@@ -19,7 +17,7 @@ use crate::astar::hull::EeHullPoint;
 /// `kGeomCaptureArea`
 const AREA: u32 = 0x4145_5241;
 /// `kAIAreaContinent`
-const CONTINENT: c_long = 1;
+const CONTINENT: i32 = 1;
 
 fn points(p: &[EeHullPoint]) {
     capture_geom_points(p.iter().map(|q| (q.x as i64 as i32, q.y as i64 as i32)), false);

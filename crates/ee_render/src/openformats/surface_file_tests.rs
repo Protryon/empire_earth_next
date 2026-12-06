@@ -13,11 +13,11 @@ extern "C" {
 #[derive(Default)]
 struct World {
     log: Vec<String>,
-    format: c_ulong,
-    depth: c_ulong,
-    width: c_ulong,
-    height: c_ulong,
-    bytes_per_row: c_ulong,
+    format: u32,
+    depth: u32,
+    width: u32,
+    height: u32,
+    bytes_per_row: u32,
     pixels: Vec<u8>,
     no_alpha: bool,
     lock_fails: bool,
@@ -25,7 +25,7 @@ struct World {
     open: bool,
     access: isize,
     stream: usize,
-    position: c_long,
+    position: i32,
     /// what `FileWrite`/`FileWriteU16`/`FileWriteLong` wrote
     written: Vec<u8>,
     /// what `FileRead` serves
@@ -47,7 +47,7 @@ fn log(s: &str) {
 const SURFACE: usize = 0x5000;
 const FILE: usize = 0x6000;
 
-unsafe extern "C" fn host(op: EeOfSurfOp, obj: *mut c_void, a: isize, b: isize, c: isize) -> isize {
+unsafe fn host(op: EeOfSurfOp, obj: *mut c_void, a: isize, b: isize, c: isize) -> isize {
     use EeOfSurfOp::*;
     let o = obj as usize;
     match op {
@@ -104,7 +104,7 @@ unsafe extern "C" fn host(op: EeOfSurfOp, obj: *mut c_void, a: isize, b: isize, 
             }
             FileStream => w.stream as isize,
             FilePosition => {
-                *(a as *mut c_long) = w.position;
+                *(a as *mut i32) = w.position;
                 0
             }
             FileSetPosition => {
@@ -126,18 +126,18 @@ unsafe extern "C" fn host(op: EeOfSurfOp, obj: *mut c_void, a: isize, b: isize, 
             FileRead => {
                 let n = (b as usize).min(w.contents.len());
                 std::ptr::copy_nonoverlapping(w.contents.as_ptr(), a as *mut u8, n);
-                *(c as *mut c_ulong) = n as c_ulong;
+                *(c as *mut u32) = n as u32;
                 0
             }
             FileLength => {
-                *(a as *mut c_ulong) = w.contents.len() as c_ulong;
+                *(a as *mut u32) = w.contents.len() as u32;
                 0
             }
         })
     }
 }
 
-fn reset(width: c_ulong, height: c_ulong, depth: c_ulong) {
+fn reset(width: u32, height: u32, depth: u32) {
     with(|w| {
         *w = World { format: 0, depth, width, height, bytes_per_row: width * depth / 8 + 4, ..World::default() };
         w.pixels = vec![0; (w.bytes_per_row * height) as usize + 16];
@@ -162,11 +162,11 @@ fn pixel32(x: usize, y: usize) -> u32 {
     })
 }
 
-fn save(kind: u8) -> c_long {
+fn save(kind: u8) -> i32 {
     unsafe { ee_of_surf_save(host, SURFACE as *mut c_void, FILE as *mut c_void, kind) }
 }
 
-fn load(kind: u8) -> c_long {
+fn load(kind: u8) -> i32 {
     unsafe { ee_of_surf_load(host, SURFACE as *mut c_void, FILE as *mut c_void, kind) }
 }
 

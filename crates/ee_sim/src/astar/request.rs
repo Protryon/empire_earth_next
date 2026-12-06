@@ -9,7 +9,7 @@
 //! `EELoadAutoPathRequest`; save 0.277).
 
 use std::collections::BTreeMap;
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 use std::sync::Mutex;
 
 use crate::astar::pm::{EePathIo, EePathRequestRecord, RequestRecord};
@@ -18,7 +18,7 @@ use crate::astar::pm::{EePathIo, EePathRequestRecord, RequestRecord};
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EePathAsgFlags {
-    pub player: c_long,
+    pub player: i32,
     pub flags: [bool; 17],
 }
 
@@ -210,15 +210,15 @@ pub unsafe fn ee_path_request_done(h: *const c_void) -> bool {
 ///
 /// # Safety
 /// `h` a live request; `out` NULL or writable for `cap` pairs.
-pub unsafe fn ee_path_request_tiles(h: *const c_void, out: *mut c_long, cap: u32) -> u32 {
+pub unsafe fn ee_path_request_tiles(h: *const c_void, out: *mut i32, cap: u32) -> u32 {
     // SAFETY: the caller's contract
     let q = unsafe { get(h as u64) };
     if !out.is_null() {
         for (k, t) in q.path.iter().take(cap as usize).enumerate() {
             // SAFETY: within `cap`
             unsafe {
-                *out.add(2 * k) = t[0] as c_long;
-                *out.add(2 * k + 1) = t[1] as c_long;
+                *out.add(2 * k) = t[0] as i32;
+                *out.add(2 * k + 1) = t[1] as i32;
             }
         }
     }
@@ -279,10 +279,10 @@ pub unsafe fn cancel_and_release(h: u64) {
 pub unsafe fn path_reachable(unit: u64, from: (i32, i32), to: (i32, i32)) -> bool {
     use crate::astar::pm_host::sub_sector_at;
     let (class, player) = {
+        let id = crate::world::unit::with_units(|units| units.id_of_handle(unit)).expect("a live unit");
         // SAFETY: the goal's calls run on the simulation thread, which holds the world
         let t = unsafe { crate::world::WorldRead::begin() };
-        // SAFETY: the caller's contract
-        let u = unsafe { crate::world::UnitView::of(&t, unit) }.expect("a live unit");
+        let u = crate::world::UnitView::of_id(&t, id).expect("a live unit");
         (u.class().map_or(0, |c| c.handle()), u.player().map_or(0, |p| i64::from(p.id())))
     };
     let flags = EePathAsgFlags { player: 0, flags: crate::units::gather_spot::class_terrain_flags(class, unit) };
@@ -339,7 +339,7 @@ mod tests {
             set_path(h, &[(1, 1), (5, 6), (9, 9)], 42);
             assert!(ee_path_request_done(h as *const c_void));
             assert_eq!(ee_path_request_tiles(h as *const c_void, std::ptr::null_mut(), 0), 3);
-            let mut out = [0 as c_long; 4];
+            let mut out = [0 as i32; 4];
             assert_eq!(ee_path_request_tiles(h as *const c_void, out.as_mut_ptr(), 2), 3);
             assert_eq!(out, [1, 1, 5, 6]);
             assert_eq!(record(h).r.length, 42);

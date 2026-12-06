@@ -64,7 +64,6 @@ const BEHIND_LIMIT: f32 = 4.0;
 /// The camera's view of a sound's location (gathered by the C++ forwarder): whether the current player
 /// sees its tile, then (only then) `EEGetCameraPoint`'s screen point and depth, the camera's position
 /// (`gWorld.mTransformation`), `gViewport.GetYClippingPlane()` and the camera control's zoom.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsUuSoundView {
     pub seen: u8,

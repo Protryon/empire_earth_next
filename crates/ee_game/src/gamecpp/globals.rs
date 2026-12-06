@@ -11,19 +11,15 @@
 //! pointer has the same size and alignment), `long` is `c_long` (32 bits on Windows, 64 on LP64), `bool` is `bool`.
 #![allow(non_upper_case_globals)]
 
-use core::ffi::{c_char, c_long, c_ulong, c_void};
+use core::ffi::{c_char, c_void};
 
-/// A pointer global's storage: `*mut c_void` is not Sync, so the statics are `static mut` (C++ writes them).
+/// A pointer global's storage (`*mut c_void` is not Sync; written on subsystem threads).
 macro_rules! ee_globals {
     ($(ptr $name:ident = $msvc:literal;)* $(val $vname:ident: $ty:ty = $init:expr => $vmsvc:literal;)*) => {
         $(
-            #[cfg_attr(windows, export_name = $msvc)]
-            #[cfg_attr(not(windows), no_mangle)]
             pub static mut $name: *mut c_void = core::ptr::null_mut();
         )*
         $(
-            #[cfg_attr(windows, export_name = $vmsvc)]
-            #[cfg_attr(not(windows), no_mangle)]
             pub static mut $vname: $ty = $init;
         )*
         /// The globals' names and their Windows symbols, for the tests.
@@ -100,16 +96,16 @@ ee_globals! {
     ptr gPhysicsAfterTickHook = "?gPhysicsAfterTickHook@@3P6AXXZEA";
     ptr gEEMessageExecutedTestHook = "?gEEMessageExecutedTestHook@@3P6AXPEAVNEMessage@@H@ZEA";
     ptr gEERenderCaptureFill = "?gEERenderCaptureFill@@3P6AXAEBUEERenderFrameInfo@@IM@ZEA";
-    val gAOCRomanChecksum: c_long = 1 => "?gAOCRomanChecksum@@3JA";
-    val gAOCPacificChecksum: c_long = 1 => "?gAOCPacificChecksum@@3JA";
-    val gAOCAsianChecksum: c_long = 1 => "?gAOCAsianChecksum@@3JA";
-    val gEEDemoChecksum: c_long = 1 => "?gEEDemoChecksum@@3JA";
-    val gEELearningChecksum: c_long = 1 => "?gEELearningChecksum@@3JA";
+    val gAOCRomanChecksum: i32 = 1 => "?gAOCRomanChecksum@@3JA";
+    val gAOCPacificChecksum: i32 = 1 => "?gAOCPacificChecksum@@3JA";
+    val gAOCAsianChecksum: i32 = 1 => "?gAOCAsianChecksum@@3JA";
+    val gEEDemoChecksum: i32 = 1 => "?gEEDemoChecksum@@3JA";
+    val gEELearningChecksum: i32 = 1 => "?gEELearningChecksum@@3JA";
     val gBinaryChecksum: u32 = 0 => "?gBinaryChecksum@@3IA";
     val gSpaceTurretHeight: f32 = 0.7 => "?gSpaceTurretHeight@@3MA";
     val gSpaceStationHeight: f32 = 1.5 => "?gSpaceStationHeight@@3MA";
-    val gCollisionDetectionUnit: c_ulong = 2000 => "?gCollisionDetectionUnit@@3KA";
-    val gCollisionPeriod: c_ulong = 1 => "?gCollisionPeriod@@3KA";
+    val gCollisionDetectionUnit: u32 = 2000 => "?gCollisionDetectionUnit@@3KA";
+    val gCollisionPeriod: u32 = 1 => "?gCollisionPeriod@@3KA";
     val gFreeCamera: bool = false => "?gFreeCamera@@3_NA";
     val gGhostUnitsChanged: bool = false => "?gGhostUnitsChanged@@3_NA";
     val sIconsLoaded: bool = false => "?sIconsLoaded@@3_NA";
@@ -130,16 +126,16 @@ ee_globals! {
     // the sight's switch (was EEComplexUnit.cpp's; .data = 1), the herds' unread value (EEHerd.cpp's) and the
     // computer players' deferred restore (EEComputerPlayer.cpp's)
     val gSightUpdatesEnabled: bool = true => "?gSightUpdatesEnabled@@3_NA";
-    val gHerdUnreadValue: c_long = 0 => "?gHerdUnreadValue@@3JA";
+    val gHerdUnreadValue: i32 = 0 => "?gHerdUnreadValue@@3JA";
     val gDeferComputerPlayerRestore: bool = false => "?gDeferComputerPlayerRestore@@3_NA";
     val gU4E9330: f32 = 0.0 => "?gU4E9330@@3MA";
     // the collision spheres' debug mode (was EEROUnits.cpp's; read-only: the render passes, EEMessage)
-    val gCollisionSphereMode: c_long = 0 => "?gCollisionSphereMode@@3JA";
+    val gCollisionSphereMode: i32 = 0 => "?gCollisionSphereMode@@3JA";
     val gF4BE374: f32 = 1.0 => "?gF4BE374@@3MA";
     // the default and first cliff terrains (were EETerrainTable.cpp's; the terrain table's load sets them)
-    val gDefaultTerrain: c_long = 0 => "?gDefaultTerrain@@3JA";
-    val gFirstCliffTerrain: c_long = 0 => "?gFirstCliffTerrain@@3JA";
-    val gDefaultPlayerColors: [c_long; 16] = [0, 1, 4, 9, 2, 15, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15]
+    val gDefaultTerrain: i32 = 0 => "?gDefaultTerrain@@3JA";
+    val gFirstCliffTerrain: i32 = 0 => "?gFirstCliffTerrain@@3JA";
+    val gDefaultPlayerColors: [i32; 16] = [0, 1, 4, 9, 2, 15, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15]
         => "?gDefaultPlayerColors@@3PAJA";
 }
 

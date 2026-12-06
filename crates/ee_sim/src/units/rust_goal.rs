@@ -405,7 +405,6 @@ impl OpHost<'_> {
 
 /// A unit's fields the build/repair goal reads (`EE_UNITS_GOAL_HOST_BUILD_UNIT`; the complex unit's own only for
 /// a complex unit).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsBuildUnit {
     /// `mComplexUnit`, `mUnitClass`, `mPlayer`; the first of the complex unit's linked parts (`mPreviousPart`
@@ -472,21 +471,15 @@ pub struct EeUnitsBuildUnit {
 fn read_unit<R>(unit: u64, f: impl FnOnce(&crate::world::UnitView) -> R) -> R {
     // SAFETY: a goal body runs inside the C++ call that handed out the host, which holds the world
     let token = unsafe { crate::world::WorldRead::begin() };
-    // SAFETY: the host's unit handles are live units (the C++ dereferenced them as such)
-    let view = unsafe { crate::world::UnitView::of(&token, unit) }.expect("a unit handle");
+    let view = crate::units::rec::unit_view(&token, unit).expect("a unit handle");
     f(&view)
 }
 
 /// A store on the complex unit `unit`'s record, where the adapter called the C++ host's setter before (the units
 /// behaviour lane, round 1: `SET_PHYSICS_ACTION`, `SPEND_POWER`, `BUILDERS_ADD`, `SET_PRODUCTION_TIME`,
-/// `SET_WORK_TIMER`, `SET_TARGET_SEARCH_TIMER`, `SET_PAID` gone from `GoalOp`). The record is the C++ object's: the
-/// store is the member store the setter made (the setters' "when it differs" test changes nothing observable).
+/// `SET_WORK_TIMER`, `SET_TARGET_SEARCH_TIMER`, `SET_PAID` gone from `GoalOp`).
 fn write_complex(unit: u64, f: impl FnOnce(&mut crate::world::unit_fields::EeUnitsComplexUnitFields)) {
-    read_unit(unit, |u| {
-        let cx = u.complex().ptr() as *mut crate::world::unit_fields::EeUnitsComplexUnitFields;
-        // SAFETY: a live complex unit's record; no other reference to it is held across the store
-        f(unsafe { &mut *cx })
-    })
+    crate::units::rec::with_unit_mut(unit, |u| f(&mut u.complex));
 }
 
 /// The unit's class's kinds: 1 a transport, 2 an airplane (`EEUnitClassOfKind`, by its category)
@@ -526,7 +519,7 @@ const UNIT_TYPE_NAVY_YARD: u64 = 0x41;
 /// `EEUnitClass::IsDropSite()`
 pub(crate) fn class_drop_site(c: &crate::world::view::ClassView) -> bool {
     let t = c.unit_type();
-    let resource: std::os::raw::c_long = crate::world_field!(c.fields(), mResourceType);
+    let resource: i32 = crate::world_field!(c.fields(), mResourceType);
     t == UNIT_TYPE_MECH_ZEUS_PROTOTYPE
         || c.land_building()
             && t != UNIT_TYPE_FARM
@@ -788,10 +781,10 @@ impl PatrolHost for OpHost<'_> {
         pg::game_previous(group, unit)
     }
     fn group_count(&mut self, group: u64) -> u32 {
-        unsafe { pg::group_ref(group) }.points().len() as u32
+        pg::group_points_len(group) as u32
     }
     fn group_id(&mut self, group: u64) -> u32 {
-        unsafe { pg::group_ref(group) }.id()
+        pg::group_id(group)
     }
     fn group_nearest(&mut self, group: u64, x: i64, y: i64) -> u64 {
         unsafe { pg::ee_units_pg_nearest(pg_of(group), x as i32, y as i32) as usize as u64 }
@@ -800,10 +793,10 @@ impl PatrolHost for OpHost<'_> {
         self.op(EE_UNITS_GOAL_HOST_PLAYER_GROUP, unit, u64::from(id)) as u64
     }
     fn group_points(&mut self, group: u64) -> u32 {
-        unsafe { pg::group_ref(group) }.points().len() as u32
+        pg::group_points_len(group) as u32
     }
     fn group_point(&mut self, group: u64, index: u32) -> u64 {
-        unsafe { pg::group_ref(group) }.points().get(index as usize).copied().unwrap_or(0)
+        pg::group_point_at(group, index as usize)
     }
 }
 
@@ -922,7 +915,7 @@ impl CalamityHost for OpHost<'_> {
         read_unit(unit, |u| {
             // SAFETY: the host's handles are live units
             let t = unsafe { crate::world::WorldRead::begin() };
-            let Some(v) = (unsafe { crate::world::UnitView::of(&t, target) }) else { return false };
+            let Some(v) = crate::units::rec::unit_view(&t, target) else { return false };
             let Some(c) = v.complex_unit() else { return false };
             let (Some(mine), Some(theirs)) = (u.player(), v.player()) else { return false };
             c.cloakable()
@@ -1463,9 +1456,7 @@ impl BuildHost for OpHost<'_> {
     }
     fn halt(&mut self, unit: u64, action: i64) {
         // `SetCurrentPhysicsAction((long)action)`, `SetVelocity(0.0f)`, `mAngularVelocity = GEOrientation()`
-        read_unit(unit, |u| {
-            crate::units::update_views::halt(u, Some(action as std::os::raw::c_long as std::os::raw::c_ulong))
-        });
+        read_unit(unit, |u| crate::units::update_views::halt(u, Some(action as i32 as u32)));
     }
     fn site_taken(&mut self, target: u64, player: u64, target_type: i32) -> bool {
         crate::units::world::site_taken(self, target, player, target_type)
@@ -1978,14 +1969,14 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
         // SAFETY: the goal's caller holds the world; a live class
         let t = unsafe { crate::world::WorldRead::begin() };
         let c = unsafe { crate::world::ClassView::of(&t, class) }.expect("a resource's class");
-        let animal: std::ffi::c_long = crate::world_field!(c.fields(), mAnimalID);
+        let animal: i32 = crate::world_field!(c.fields(), mAnimalID);
         (c.tree(), animal as i32)
     }
     fn mining_limit(&mut self, player: u64) -> i32 {
         // SAFETY: as above; a live player
         let t = unsafe { crate::world::WorldRead::begin() };
         let p = unsafe { crate::world::PlayerView::of(&t, player) }.expect("a player");
-        let limit: std::ffi::c_long = crate::world_field!(p.fields(), mMiningLimit);
+        let limit: i32 = crate::world_field!(p.fields(), mMiningLimit);
         limit as i32
     }
     fn users_of(&mut self, resource: u64) -> u32 {

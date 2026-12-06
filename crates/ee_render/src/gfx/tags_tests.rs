@@ -11,7 +11,7 @@ struct FakeModel {
     internal: Vec<GeTransformation>,
     parent: usize,
     subs: Vec<usize>,
-    frames: c_ulong,
+    frames: u32,
     top_z: f32,
     materials: Vec<Vec<u8>>,
 }
@@ -42,7 +42,7 @@ impl TagModels for Fakes {
     fn sub_models(&self, m: usize) -> Vec<usize> {
         self.models[&m].subs.clone()
     }
-    fn frame_count(&self, m: usize) -> c_ulong {
+    fn frame_count(&self, m: usize) -> u32 {
         self.models[&m].frames
     }
     fn bounding_box(&self, m: usize) -> GeBoundingBox {
@@ -115,7 +115,7 @@ fn world() -> Fakes {
     f
 }
 
-fn kind_of(name: &[u8]) -> c_long {
+fn kind_of(name: &[u8]) -> i32 {
     ee_data::tables::tag_point_kinds(name)[0]
 }
 

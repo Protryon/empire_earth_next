@@ -29,7 +29,6 @@ type WChar = u32;
 
 /// The C++ `StringParser` (ee/wonapi/WONLobbyParser.h, checked by its static_asserts): the text (narrow or
 /// `wchar_t`), the cursor and the unit flag.
-#[repr(C)]
 pub struct EeWonCfgStringParser {
     pub text: *const c_void,
     pub pos: i32,

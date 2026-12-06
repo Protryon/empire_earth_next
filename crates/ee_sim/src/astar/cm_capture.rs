@@ -8,7 +8,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::cell::{Cell, RefCell};
-use std::ffi::c_long;
 
 use crate::app::capture_record::{self, Record};
 use crate::astar::cm::EeAStarCmRecord;
@@ -90,7 +89,7 @@ impl Query {
             self.i(s as i64);
         }
     }
-    pub fn points(&self, v: &[(c_long, c_long)]) {
+    pub fn points(&self, v: &[(i32, i32)]) {
         self.i(v.len() as i64);
         for &(x, y) in v {
             self.tile(x as i64, y as i64);
@@ -151,7 +150,7 @@ fn leave(on: bool) {
 }
 
 /// CNTN: a `GetTilesNextTo` call's inputs and outputs.
-pub fn next_to(x: c_long, y: c_long, id: u16, result: bool, tiles: &[(c_long, c_long)]) {
+pub fn next_to(x: i32, y: i32, id: u16, result: bool, tiles: &[(i32, i32)]) {
     if !capture_record::active() {
         return;
     }
