@@ -2,7 +2,6 @@
 //! is the file HANDLE, a `PlatFind*` the search HANDLE, a `PlatFileMapping*` the mapping HANDLE.
 
 use crate::plat_sys::constants::*;
-use crate::plat_sys::cstr::{cstr_bytes, strncpy};
 use std::ffi::{c_char, c_void};
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{
@@ -46,11 +45,14 @@ extern "C" {
     fn fopen(path: *const c_char, mode: *const c_char) -> *mut c_void;
 }
 
-unsafe fn copy_find_data(data: &WIN32_FIND_DATAA, out: *mut PlatFindData) {
-    let name = cstr_bytes(data.cFileName.as_ptr().cast());
-    strncpy(&mut (&mut (*out).mName)[..PLAT_MAX_PATH - 1], name);
-    (*out).mName[PLAT_MAX_PATH - 1] = 0;
-    (*out).mAttributes = data.dwFileAttributes;
+fn copy_find_data(data: &WIN32_FIND_DATAA, out: &mut PlatFindData) {
+    let end = data.cFileName.iter().position(|&b| b == 0).unwrap_or(data.cFileName.len());
+    let len = end.min(PLAT_MAX_PATH - 1);
+    for (dst, &src) in out.mName[..len].iter_mut().zip(&data.cFileName[..len]) {
+        *dst = src as u8;
+    }
+    out.mName[len] = 0;
+    out.mAttributes = data.dwFileAttributes;
 }
 
 pub unsafe fn PlatPathGetAttributes(path: *const c_char) -> u32 {
@@ -210,14 +212,14 @@ pub unsafe fn PlatFindFirst(pattern: *const c_char, out: *mut PlatFindData) -> *
     if find == INVALID_HANDLE_VALUE {
         return null_mut();
     }
-    copy_find_data(&data, out);
+    copy_find_data(&data, &mut *out);
     find.cast()
 }
 
 pub unsafe fn PlatFindNext(find: *mut PlatFind, out: *mut PlatFindData) -> PlatFileResult {
     let mut data: WIN32_FIND_DATAA = std::mem::zeroed();
     if FindNextFileA(find.cast(), &mut data) != 0 {
-        copy_find_data(&data, out);
+        copy_find_data(&data, &mut *out);
         return PlatFileResult::Ok;
     }
     if GetLastError() == ERROR_NO_MORE_FILES {
