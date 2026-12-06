@@ -90,11 +90,11 @@ mod game {
     use crate::astar::cm_capture::Query;
     use crate::astar::cm_queries::are_connected;
     use crate::astar::world_view::cm;
-    use crate::world::unit::with_units;
+    use crate::world::game_hooks::with_world;
     use crate::world::{UnitView, WorldRead};
 
     fn unit_view<'t>(t: &'t WorldRead, unit: u64) -> Option<UnitView<'t>> {
-        let id = with_units(|units| units.id_of_handle(unit))?;
+        let id = with_world(|w| w.units().id_of_handle(unit))?;
         UnitView::of_id(t, id)
     }
 
@@ -160,7 +160,7 @@ mod game {
         }
         fn region_of_complex(&mut self, kind: i32) -> u16 {
             let (x, y) =
-                with_units(|units| units.get_by_handle(self.complex).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY)));
+                with_world(|w| w.units().get_by_handle(self.complex).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY)));
             region(x, y, kind)
         }
         fn region_at(&mut self, x: i32, y: i32, kind: i32) -> u16 {
@@ -220,7 +220,7 @@ mod game {
     /// `unit` a live complex unit.
     pub unsafe fn update_wall_unit(unit: u64, now: bool) {
         let q = Query::new(24);
-        let id = with_units(|units| units.get_by_handle(unit).map_or(-1, |u| i64::from(u.rts.mUnitID)));
+        let id = with_world(|w| w.units().get_by_handle(unit).map_or(-1, |u| i64::from(u.rts.mUnitID)));
         q.i(id);
         q.i(now as i64);
         update_wall(unit, now);

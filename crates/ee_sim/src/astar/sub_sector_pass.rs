@@ -52,7 +52,7 @@ fn gate_of(token: &WorldRead, world: &WorldView<'_>, gate: &UnitView<'_>, player
     let next = gate.next_part_handle();
     let previous = gate.previous_part_handle();
     let middle = next != 0
-        && crate::world::unit::with_units(|units| units.id_of_handle(next))
+        && crate::world::game_hooks::with_world(|w| w.units().id_of_handle(next))
             .and_then(|id| UnitView::of_id(token, id))
             .is_some_and(|n| n.next_part_handle() == 0)
         && previous != 0;

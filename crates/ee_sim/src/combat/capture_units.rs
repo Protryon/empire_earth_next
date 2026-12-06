@@ -107,7 +107,7 @@ pub(crate) mod game {
     use crate::combat::capture_fold::{
         fold, EE_COMBAT_FOLD_HOST_READS, EE_COMBAT_FOLD_SHOTS, EE_COMBAT_FOLD_X_ACTIONS, EE_COMBAT_FOLD_X_READS,
     };
-    use crate::world::unit::with_units;
+    use crate::world::game_hooks::with_world;
     use crate::world::{UnitView, WorldRead};
 
     fn active() -> bool {
@@ -115,13 +115,13 @@ pub(crate) mod game {
     }
 
     fn unit_view<'t>(t: &'t WorldRead, unit: u64) -> Option<UnitView<'t>> {
-        let id = with_units(|units| units.id_of_handle(unit))?;
+        let id = with_world(|w| w.units().id_of_handle(unit))?;
         UnitView::of_id(t, id)
     }
 
     /// A unit's id through the units arena (0 for no unit).
     fn id_of(unit: u64) -> u32 {
-        with_units(|units| units.get_by_handle(unit).map_or(0, |u| u.rts.mUnitID))
+        with_world(|w| w.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID))
     }
 
     fn facts(u: &UnitView<'_>) -> UnitFacts {

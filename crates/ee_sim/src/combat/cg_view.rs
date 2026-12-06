@@ -13,12 +13,12 @@ use crate::combat::cg_query::*;
 use crate::combat::cg_world::*;
 use crate::combat::reads::*;
 use crate::combat::world::*;
-use crate::world::unit::with_units;
+use crate::world::game_hooks::{with_world, with_world_mut};
 use crate::world::view::{ClassView, StatsView, UnitView, WorldRead};
 use std::os::raw::c_void;
 
 fn unit_view<'t>(t: &'t WorldRead, handle: u64) -> Option<UnitView<'t>> {
-    let id = with_units(|units| units.id_of_handle(handle))?;
+    let id = with_world(|w| w.units().id_of_handle(handle))?;
     UnitView::of_id(t, id)
 }
 
@@ -167,8 +167,8 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             }
             EE_UNITS_CG_CLASS => o()?.class().map_or(0, |k| k.handle() as i64),
             EE_UNITS_CG_PHYSICS_ACTION => {
-                with_units(|units| {
-                    units.get_by_handle_mut(unit)?.complex.mCurrentPhysicsAction = b as u32;
+                with_world_mut(|w| {
+                    w.units_mut().get_by_handle_mut(unit)?.complex.mCurrentPhysicsAction = b as u32;
                     Some(())
                 })?;
                 0
@@ -225,8 +225,8 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
                 0
             }
             EE_UNITS_CG_SEARCH_TIMER => {
-                with_units(|units| {
-                    let cx = &mut units.get_by_handle_mut(unit)?.complex;
+                with_world_mut(|w| {
+                    let cx = &mut w.units_mut().get_by_handle_mut(unit)?.complex;
                     if cx.mTargetSearchTimer != b as i32 {
                         cx.mTargetSearchTimer = b as i32;
                     }
@@ -247,7 +247,7 @@ pub(crate) fn query_plain_read(t: &WorldRead, code: i32, object: u64) -> Option<
         // units round 18: a Rust-owned array of the unit's record
         EE_COMBAT_Q_IGNORED_COUNT => {
             use crate::world::unit_arrays::RawArray;
-            with_units(|units| units.get_by_handle(object).map(|u| u.complex.mIgnoredTargets.len() as u32))?
+            with_world(|w| w.units().get_by_handle(object).map(|u| u.complex.mIgnoredTargets.len() as u32))?
         }
         EE_COMBAT_Q_LINE_OF_SIGHT => {
             let o = o()?;
@@ -266,7 +266,7 @@ pub(crate) fn query_plain_read(t: &WorldRead, code: i32, object: u64) -> Option<
         EE_COMBAT_Q_SPARKS_EFFECT => u32::from(!o()?.class()?.links().mImpactSparksEffect.is_null()),
         // units round 16: the behaviour's flag (an EEUnitBehavior: its record is its only base)
         EE_COMBAT_Q_TARGETS_ENEMIES => {
-            let behavior = with_units(|units| units.get_by_handle(object).map(|u| u.complex.mBehavior))?
+            let behavior = with_world(|w| w.units().get_by_handle(object).map(|u| u.complex.mBehavior))?
                 .cast::<ee_data::tables::EeDataUnitBehaviorFields>();
             // SAFETY: a live complex unit with a behaviour, as the C++ read it
             unsafe { crate::units::rec::flag(std::ptr::addr_of!((*behavior).mCanTargetEnemies)) as u32 }
@@ -282,7 +282,7 @@ fn context(ctx: *mut c_void) -> *mut EeUnitsQueryFields {
 
 /// The player handle of the unit `unit` (`GetPlayer()`, 0 none).
 fn player_of(unit: u64) -> u64 {
-    with_units(|units| units.get_by_handle(unit).map_or(0, |u| u.rts.mPlayer as usize as u64))
+    with_world(|w| w.units().get_by_handle(unit).map_or(0, |u| u.rts.mPlayer as usize as u64))
 }
 
 /// `EEQueryRead`'s statements on the call's context (units round 16): its goal's reads and the cases that were one
@@ -300,7 +300,7 @@ pub(crate) unsafe fn query_context_read(ctx: *mut c_void, code: i32, object: u64
         Some(match code {
             // units round 20 (fork C): were EEQueryRead's (the unit sets: app unit_sets.rs; the calls' Rust bodies)
             EE_COMBAT_Q_UNIT_SET => {
-                let class = with_units(|units| units.get_by_handle(object).map(|u| u.unit.mUnitClass))?
+                let class = with_world(|w| w.units().get_by_handle(object).map(|u| u.unit.mUnitClass))?
                     .cast::<crate::world::UnitClass>();
                 let unit_type = (*class).fields.mUnitType as u32;
                 u32::from(crate::app::unit_sets::ee_unit_sets_contains(arg as u32 as usize, unit_type))
@@ -323,7 +323,7 @@ pub(crate) unsafe fn query_context_read(ctx: *mut c_void, code: i32, object: u64
             }
             EE_COMBAT_Q_TARGETABLE => {
                 let class =
-                    with_units(|units| units.get_by_handle(object).map_or(0, |u| u.unit.mUnitClass as usize as u64));
+                    with_world(|w| w.units().get_by_handle(object).map_or(0, |u| u.unit.mUnitClass as usize as u64));
                 u32::from(crate::units::uu_ffi::ee_units_uu_targetable(if arg != 0 { unit } else { 0 }, class, 0))
             }
             EE_COMBAT_Q_CAN_REACH_UNIT => u32::from(
@@ -449,8 +449,8 @@ pub(crate) unsafe fn world_context(
                 u64::from(crate::units::cu_body::game::ee_units_cu_body(what, p(object), other as i64, 0, 0) != 0)
             }
             EE_COMBAT_W_DEREFERENCE_LAST_ATTACKER => {
-                let r = with_units(|units| {
-                    units.get_by_handle(object).map_or(0, |u| u.complex.mLastAttacker as usize as u64)
+                let r = with_world(|w| {
+                    w.units().get_by_handle(object).map_or(0, |u| u.complex.mLastAttacker as usize as u64)
                 });
                 crate::units::cu_fwd_view::unit_dereference(r);
                 0
@@ -550,7 +550,7 @@ pub(crate) fn query_plain_handle(code: i32, object: u64) -> Option<u64> {
         // the unit's `mTileNode->mPrev` (a unit or the chain's head) and `->mNext`; its active (attack) goal's
         // target (units round 14)
         EE_COMBAT_H_TILE_PREV | EE_COMBAT_H_TILE_NEXT => {
-            let node = with_units(|units| units.get_by_handle(object).map(|u| u.rts.mTileNode as usize))?;
+            let node = with_world(|w| w.units().get_by_handle(object).map(|u| u.rts.mTileNode as usize))?;
             let slot = if code == EE_COMBAT_H_TILE_NEXT { 0 } else { std::mem::size_of::<usize>() };
             // SAFETY: the live unit's tile node (RTSUnitLink: mNext, then mPrev)
             unsafe { *ptr_of::<usize>((node + slot) as u64) as u64 }
@@ -564,8 +564,8 @@ pub(crate) fn query_plain_handle(code: i32, object: u64) -> Option<u64> {
 
 /// `EEQueryAct`'s one-member stores on `object`.
 pub(crate) fn query_plain_act(code: i32, object: u64, arg: i32) -> Option<()> {
-    with_units(|units| {
-        let cx = &mut units.get_by_handle_mut(object)?.complex;
+    with_world_mut(|w| {
+        let cx = &mut w.units_mut().get_by_handle_mut(object)?.complex;
         match code {
             EE_COMBAT_A_FIRING_HIGH => cx.mIsFiringHigh = true,
             EE_COMBAT_A_WEAPON_TAG => cx.mWeaponTagPoint = arg as u32,
@@ -592,8 +592,22 @@ pub(crate) fn world_plain(code: i32, object: u64, other: u64, args: &EeCombatWor
         | EE_COMBAT_W_IGN_FROM_X
         | EE_COMBAT_W_IGN_FROM_Y
         | EE_COMBAT_W_IGN_UNIT_ID
-        | EE_COMBAT_W_IGN_TIME
-        | EE_COMBAT_W_IGN_ERASE_TO_END
+        | EE_COMBAT_W_IGN_TIME => {
+            use crate::world::unit_arrays::RawArray;
+            let i = args[0] as usize;
+            with_world(|w| {
+                let ign = &w.units().get_by_handle(object)?.complex.mIgnoredTargets;
+                Some(match code {
+                    EE_COMBAT_W_IGN_TILE_X => long(ign.as_slice()[i].mTileX),
+                    EE_COMBAT_W_IGN_TILE_Y => long(ign.as_slice()[i].mTileY),
+                    EE_COMBAT_W_IGN_FROM_X => long(ign.as_slice()[i].mFromX),
+                    EE_COMBAT_W_IGN_FROM_Y => long(ign.as_slice()[i].mFromY),
+                    EE_COMBAT_W_IGN_UNIT_ID => u64::from(ign.as_slice()[i].mUnitID),
+                    _ => u64::from(ign.as_slice()[i].mTime),
+                })
+            })?
+        }
+        EE_COMBAT_W_IGN_ERASE_TO_END
         | EE_COMBAT_W_IGN_ERASE_RANGE
         | EE_COMBAT_W_IGN_PUSH_FRONT
         | EE_COMBAT_W_IGN_SET_TILE_X
@@ -605,15 +619,9 @@ pub(crate) fn world_plain(code: i32, object: u64, other: u64, args: &EeCombatWor
         | EE_COMBAT_W_IGNORED_TIME => {
             use crate::world::unit_arrays::RawArray;
             let i = args[0] as usize;
-            with_units(|units| {
-                let ign = &mut units.get_by_handle_mut(object)?.complex.mIgnoredTargets;
+            with_world_mut(|w| {
+                let ign = &mut w.units_mut().get_by_handle_mut(object)?.complex.mIgnoredTargets;
                 Some(match code {
-                    EE_COMBAT_W_IGN_TILE_X => long(ign.as_slice()[i].mTileX),
-                    EE_COMBAT_W_IGN_TILE_Y => long(ign.as_slice()[i].mTileY),
-                    EE_COMBAT_W_IGN_FROM_X => long(ign.as_slice()[i].mFromX),
-                    EE_COMBAT_W_IGN_FROM_Y => long(ign.as_slice()[i].mFromY),
-                    EE_COMBAT_W_IGN_UNIT_ID => u64::from(ign.as_slice()[i].mUnitID),
-                    EE_COMBAT_W_IGN_TIME => u64::from(ign.as_slice()[i].mTime),
                     EE_COMBAT_W_IGN_ERASE_TO_END => {
                         ign.with(|v| v.truncate(i));
                         0
@@ -647,8 +655,8 @@ pub(crate) fn world_plain(code: i32, object: u64, other: u64, args: &EeCombatWor
         }
         EE_COMBAT_W_HAS_LAST_ATTACKER => u64::from(u()?.last_attacker_handle() != 0),
         EE_COMBAT_W_CLEAR_LAST_ATTACKER => {
-            with_units(|units| {
-                units.get_by_handle_mut(object)?.complex.mLastAttacker = std::ptr::null_mut();
+            with_world_mut(|w| {
+                w.units_mut().get_by_handle_mut(object)?.complex.mLastAttacker = std::ptr::null_mut();
                 Some(())
             })?;
             0

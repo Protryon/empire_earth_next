@@ -12,7 +12,7 @@ use crate::astar::cm_query;
 use crate::astar::continent_grid::EePoint;
 use crate::astar::hull::EeHullPoint;
 use crate::astar::manager;
-use crate::world::unit::with_units;
+use crate::world::game_hooks::with_world;
 use crate::world::WorldRead;
 
 fn token() -> WorldRead {
@@ -22,8 +22,8 @@ fn token() -> WorldRead {
 
 /// A unit's id (-1 for none) and tile (`mTileX`, `mTileY`).
 fn unit_facts(unit: u64) -> (i64, i32, i32) {
-    with_units(|units| {
-        units.get_by_handle(unit).map_or((-1, 0, 0), |u| (i64::from(u.rts.mUnitID), u.rts.mTileX, u.rts.mTileY))
+    with_world(|w| {
+        w.units().get_by_handle(unit).map_or((-1, 0, 0), |u| (i64::from(u.rts.mUnitID), u.rts.mTileX, u.rts.mTileY))
     })
 }
 

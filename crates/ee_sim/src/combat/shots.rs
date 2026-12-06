@@ -728,7 +728,7 @@ fn shot_step(kind: i32, do_update: bool, func: u32, unit: u64, mut host: EeComba
     let slot = if do_update { 2 } else { 1 };
     let outer = crate::combat::cg_query::ee_combat_host_read_enter(slot);
     // EECombatCommandOf: the command's type (0: none)
-    let before = crate::world::unit::with_units(|units| units.id_of_handle(unit)).map_or(0, |id| {
+    let before = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(unit)).map_or(0, |id| {
         // SAFETY: the shot's thread holds the world; a live complex unit
         let t = unsafe { crate::world::WorldRead::begin() };
         crate::world::UnitView::of_id(&t, id).map_or(0, |u| u.command_type())

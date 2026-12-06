@@ -127,7 +127,7 @@ fn view_read(code: i32, unit: u64) -> Option<i64> {
     ) {
         return None;
     }
-    let id = crate::world::unit::with_units(|units| units.id_of_handle(unit))?;
+    let id = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(unit))?;
     // SAFETY: a goal's operation runs inside the C++ call that holds the world; its units are live
     let t = unsafe { crate::world::WorldRead::begin() };
     let u = crate::world::UnitView::of_id(&t, id)?;
@@ -207,7 +207,7 @@ fn view_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
         let p = unsafe { PlayerView::of(&t, unit) }?;
         return Some(if a[0] == 1 { p.enemy(a[1] as usize) as i64 } else { i64::from(p.id()) });
     }
-    let id = crate::world::unit::with_units(|units| units.id_of_handle(unit))?;
+    let id = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(unit))?;
     let u = UnitView::of_id(&t, id)?;
     match code {
         EE_COMBAT_G_UNIT_LOCATION => {
@@ -225,8 +225,8 @@ fn view_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
             a[3] = y;
             Some(0)
         }
-        EE_COMBAT_G_NUM_ATTACKERS => crate::world::unit::with_units(|units| {
-            let cx = &mut units.get_by_handle_mut(unit)?.complex;
+        EE_COMBAT_G_NUM_ATTACKERS => crate::world::game_hooks::with_world_mut(|w| {
+            let cx = &mut w.units_mut().get_by_handle_mut(unit)?.complex;
             cx.mNumAttackers = (cx.mNumAttackers as i64).wrapping_add(a[0]) as _;
             Some(cx.mNumAttackers as i64)
         }),
@@ -295,8 +295,9 @@ fn capture_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
     }
     // SAFETY: the goal host's call runs inside the C++ caller's hold of the world; its handles are live units
     let t = unsafe { WorldRead::begin() };
-    let view =
-        |h: u64| crate::world::unit::with_units(|units| units.id_of_handle(h)).and_then(|id| UnitView::of_id(&t, id));
+    let view = |h: u64| {
+        crate::world::game_hooks::with_world(|w| w.units().id_of_handle(h)).and_then(|id| UnitView::of_id(&t, id))
+    };
     let id = |h: u64| view(h).map_or(0, |u| u.id());
     let fold = |which: u32, words: &[u32]| {
         let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
@@ -352,8 +353,8 @@ impl TableHost<'_> {
     fn group_op(&mut self, code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
         match code {
             EE_COMBAT_G_TELL_GROUP => {
-                let grouped = crate::world::unit::with_units(|units| {
-                    units.get_by_handle(unit).map(|u| !u.complex.mActiveGroup.is_null())
+                let grouped = crate::world::game_hooks::with_world(|w| {
+                    w.units().get_by_handle(unit).map(|u| !u.complex.mActiveGroup.is_null())
                 })?;
                 if !grouped {
                     return Some(0);

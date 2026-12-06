@@ -19,12 +19,12 @@ use crate::combat::world::{
     EE_COMBAT_W_SPARKS_ON, EE_COMBAT_W_SPECIAL_EFFECT, EE_COMBAT_W_SPECIAL_OFF,
 };
 use crate::world::effects::{effects, EffectPlace, EffectRequest};
-use crate::world::unit::with_units;
+use crate::world::game_hooks::{with_world, with_world_mut};
 use crate::world::view::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
 use ee_base::math::types::Ge3DPoint;
 
 fn unit_view<'t>(t: &'t WorldRead, handle: u64) -> Option<UnitView<'t>> {
-    let id = with_units(|units| units.id_of_handle(handle))?;
+    let id = with_world(|w| w.units().id_of_handle(handle))?;
     UnitView::of_id(t, id)
 }
 
@@ -86,12 +86,12 @@ fn reach_op(t: &WorldRead, code: i32, object: u64, other: u64, a: &mut EeCombatW
     let r = crate::astar::world_view::cm();
     Some(match code {
         EE_COMBAT_W_CAN_GET_TO_UNIT => {
-            let (x, y) = with_units(|units| units.get_by_handle(other).map(|u| (u.rts.mTileX, u.rts.mTileY)))?;
+            let (x, y) = with_world(|w| w.units().get_by_handle(other).map(|u| (u.rts.mTileX, u.rts.mTileY)))?;
             // SAFETY: the operation's live unit
             u64::from(unsafe { crate::astar::cm_unit::can_get_to_unit(object, x, y) })
         }
         EE_COMBAT_W_CONTINENT_AT => {
-            let (x, y) = with_units(|units| units.get_by_handle(object).map(|u| (u.rts.mTileX, u.rts.mTileY)))?;
+            let (x, y) = with_world(|w| w.units().get_by_handle(object).map(|u| (u.rts.mTileX, u.rts.mTileY)))?;
             let r = r?;
             if (x as u32) >= r.width || (y as u32) >= r.height {
                 return Some(0);
@@ -284,33 +284,33 @@ pub unsafe fn world_op(
         EE_COMBAT_W_MUZZLE_FLASH => unit_effect(object, host_class()?.effect_handle(CLASS_EFFECT_MUZZLE_FLASH)),
         EE_COMBAT_W_SHOT_EFFECT_BETWEEN => between(object, other, host_class()?.effect_handle(CLASS_EFFECT_SHOT)),
         EE_COMBAT_W_EXPERIENCE => {
-            with_units(|units| {
-                let u = units.get_by_handle_mut(object)?;
+            with_world_mut(|w| {
+                let u = w.units_mut().get_by_handle_mut(object)?;
                 u.complex.mExperience = u.complex.mExperience.wrapping_add(1);
                 Some(())
             })?;
         }
         EE_COMBAT_W_SET_RESOURCE => {
-            with_units(|units| {
-                units.get_by_handle_mut(object)?.unit.mResourceAmount = a[0] as i32;
+            with_world_mut(|w| {
+                w.units_mut().get_by_handle_mut(object)?.unit.mResourceAmount = a[0] as i32;
                 Some(())
             })?;
         }
         EE_COMBAT_W_SPECIAL_OFF => {
-            with_units(|units| {
-                units.get_by_handle_mut(object)?.complex.mIsSpecialAttack = false;
+            with_world_mut(|w| {
+                w.units_mut().get_by_handle_mut(object)?.complex.mIsSpecialAttack = false;
                 Some(())
             })?;
         }
         EE_COMBAT_W_SET_AMMUNITION => {
-            with_units(|units| {
-                units.get_by_handle_mut(object)?.complex.mAmmunition = a[0] as u32;
+            with_world_mut(|w| {
+                w.units_mut().get_by_handle_mut(object)?.complex.mAmmunition = a[0] as u32;
                 Some(())
             })?;
         }
         EE_COMBAT_W_SET_FLIGHT_TIME => {
-            with_units(|units| {
-                units.get_by_handle_mut(object)?.complex.mFlightTime = a[0] as i32;
+            with_world_mut(|w| {
+                w.units_mut().get_by_handle_mut(object)?.complex.mFlightTime = a[0] as i32;
                 Some(())
             })?;
         }

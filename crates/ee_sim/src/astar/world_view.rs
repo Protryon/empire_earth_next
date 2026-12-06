@@ -288,7 +288,7 @@ fn tile<'t>(t: &'t WorldRead, v: &EeAStarWorldView, x: i32, y: i32) -> Option<Ti
 }
 
 fn unit<'t>(t: &'t WorldRead, h: Unit) -> Option<UnitView<'t>> {
-    let id = crate::world::unit::with_units(|units| units.id_of_handle(h as u64))?;
+    let id = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(h as u64))?;
     UnitView::of_id(t, id)
 }
 
