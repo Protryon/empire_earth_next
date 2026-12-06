@@ -10,7 +10,7 @@ use std::sync::Once;
 
 use super::*;
 use crate::gfx::effect_state::EeGfxEffectRecord;
-use crate::gfx::golden_fill_replay::{ptr, register_layout, FClass, FCommand, FPlayer, FStats};
+use crate::gfx::golden_fill_replay::{ptr, FClass, FCommand, FPlayer, FStats};
 use ee_data::media::EeDataMediaUse;
 use ee_sim::world::unit::Unit;
 use ee_sim::world::unit_fields::EeUnitsComplexUnitFields;
@@ -74,7 +74,6 @@ pub(crate) struct FGeffect {
 }
 
 pub(crate) fn register() {
-    register_layout();
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         set_test_layout(EeGfxObjectLayout {

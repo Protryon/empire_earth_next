@@ -87,8 +87,7 @@ pub unsafe fn ee_app_capture_only(tags: *const u32, count: u32) {
     let tags = if count == 0 || tags.is_null() {
         Vec::new()
     } else {
-        // SAFETY: the caller's contract
-        only_tags(unsafe { std::slice::from_raw_parts(tags, count as usize) })
+        only_tags(std::slice::from_raw_parts(tags, count as usize))
     };
     ONLY.with(|o| *o.borrow_mut() = tags);
 }
@@ -130,12 +129,7 @@ pub fn commit(tag: u32, payload: &[u8]) {
 /// # Safety
 /// `data` points to `size` bytes (or `size` is 0).
 pub unsafe fn ee_app_capture_commit(tag: u32, data: *const u8, size: usize) {
-    let payload = if size == 0 || data.is_null() {
-        &[][..]
-    } else {
-        // SAFETY: the caller's contract
-        unsafe { std::slice::from_raw_parts(data, size) }
-    };
+    let payload = if size == 0 || data.is_null() { &[][..] } else { std::slice::from_raw_parts(data, size) };
     commit(tag, payload);
 }
 

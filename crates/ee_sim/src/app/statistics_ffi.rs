@@ -3,7 +3,7 @@
 use std::ffi::c_void;
 
 use super::statistics::{record_statistics, StatsHost, StatsPlayer, StatsWorld};
-use crate::units::player_stats::{ee_units_stats_value, EeUnitsPlayerStats};
+use crate::units::player_stats::EeUnitsPlayerStats;
 
 /// A player of the world (`mPlayers[slot]`).
 #[derive(Clone, Copy, Debug)]
@@ -62,20 +62,39 @@ struct Host<'a> {
     players: &'a [EeAppStatsPlayer],
 }
 
+impl Host<'_> {
+    fn stats(&self, slot: usize) -> &EeUnitsPlayerStats {
+        // SAFETY: each player's statistics object is live for the call's duration
+        unsafe { &*self.players[slot].stats }
+    }
+    fn stats_mut(&mut self, slot: usize) -> &mut EeUnitsPlayerStats {
+        // SAFETY: each player's statistics object is live for the call's duration
+        unsafe { &mut *self.players[slot].stats }
+    }
+}
+
 // SAFETY (every call): the C++'s live callbacks and the players' live statistics objects for the call's duration
 impl StatsHost for Host<'_> {
     fn random(&mut self, lo: f32, hi: f32) -> f32 {
         unsafe { (self.host.random)(self.host.ctx, lo, hi) }
     }
     fn value(&self, slot: usize, what: u32, series: u32) -> u32 {
-        unsafe { ee_units_stats_value(self.players[slot].stats, series, what) }
+        let s = self.stats(slot);
+        let i = series as usize;
+        match what {
+            0 => s.max(i),
+            1 => s.last(i),
+            2 => s.count_increases(i),
+            3 => s.series.get(i).map_or(0, |x| x.points.len() as u32),
+            _ => u32::from(s.series.get(i).is_some_and(|x| x.keep)),
+        }
     }
     fn points(&self, slot: usize, series: u32) -> Vec<(u32, u32)> {
-        let s = unsafe { &*self.players[slot].stats };
+        let s = self.stats(slot);
         s.series.get(series as usize).map_or_else(Vec::new, |x| x.points.iter().map(|p| (p.time, p.value)).collect())
     }
     fn compact(&mut self, slot: usize) {
-        unsafe { (*self.players[slot].stats).compact_epochs() }
+        self.stats_mut(slot).compact_epochs();
     }
     fn set(&mut self, slot: usize, series: i32, value: i32) {
         unsafe { (self.host.set)(self.host.ctx, slot as u32, series, value) }
@@ -104,8 +123,7 @@ pub unsafe fn ee_app_record_statistics(
     current_index: *mut i32,
     is_scenario: *mut bool,
 ) -> usize {
-    // SAFETY: the caller's contract
-    let (w, players, host) = unsafe { (*world, std::slice::from_raw_parts(players, count), *host) };
+    let (w, players, host) = (*world, std::slice::from_raw_parts(players, count), *host);
     let world = StatsWorld {
         players: players
             .iter()
@@ -125,27 +143,21 @@ pub unsafe fn ee_app_record_statistics(
         level: w.level,
     };
     let r = record_statistics(&mut Host { host, players }, &world);
-    // SAFETY: the caller's contract
-    unsafe {
-        *current_index = r.current_index.map_or(-1, |i| i as i32);
-        *is_scenario = r.is_scenario;
-    }
+    *current_index = r.current_index.map_or(-1, |i| i as i32);
+    *is_scenario = r.is_scenario;
     for (k, rec) in r.records.iter().take(cap).enumerate() {
-        // SAFETY: k < cap
-        unsafe {
-            *out.add(k) = EeAppStatsRecord {
-                slot: rec.slot as u32,
-                score: rec.score,
-                economy_score: rec.economy_score,
-                epoch_score: rec.epoch_score,
-                military_score: rec.military_score,
-                tech_score: rec.tech_score,
-                suffix: rec.suffix.unwrap_or(0),
-                is_local: rec.is_local,
-                is_human: rec.is_human,
-                has_play_time: rec.play_time.is_some(),
-                play_time: rec.play_time.unwrap_or(0),
-            }
+        *out.add(k) = EeAppStatsRecord {
+            slot: rec.slot as u32,
+            score: rec.score,
+            economy_score: rec.economy_score,
+            epoch_score: rec.epoch_score,
+            military_score: rec.military_score,
+            tech_score: rec.tech_score,
+            suffix: rec.suffix.unwrap_or(0),
+            is_local: rec.is_local,
+            is_human: rec.is_human,
+            has_play_time: rec.play_time.is_some(),
+            play_time: rec.play_time.unwrap_or(0),
         };
     }
     r.records.len().min(cap)

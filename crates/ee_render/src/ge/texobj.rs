@@ -432,15 +432,12 @@ impl EeGeTextureManager {
     /// # Safety
     /// `p` is live; `tex` a texture.
     unsafe fn set_pack_sizes(p: *mut Self, tex: usize, mips: i32) {
-        // SAFETY: the caller's contract
-        unsafe {
-            Self::set(p, tex, EeGeTexField::FromPack, 1);
-            Self::set(p, tex, EeGeTexField::PackMipLevels, mips as isize);
-            let drop = Self::get(p, tex, EeGeTexField::NumMipLevelsToDrop) as u32;
-            let (new_drop, shift) = with_pack(|k| k.pack_sizes(drop, mips));
-            Self::set(p, tex, EeGeTexField::NumMipLevelsToDrop, new_drop as isize);
-            Self::op(p, EeGeManOp::TexSetLogicalShift, tex, shift as isize, 0, 0);
-        }
+        Self::set(p, tex, EeGeTexField::FromPack, 1);
+        Self::set(p, tex, EeGeTexField::PackMipLevels, mips as isize);
+        let drop = Self::get(p, tex, EeGeTexField::NumMipLevelsToDrop) as u32;
+        let (new_drop, shift) = with_pack(|k| k.pack_sizes(drop, mips));
+        Self::set(p, tex, EeGeTexField::NumMipLevelsToDrop, new_drop as isize);
+        Self::op(p, EeGeManOp::TexSetLogicalShift, tex, shift as isize, 0, 0);
     }
 
     /// `GETexture::Load(file, *description, mScreen, ...)`.
@@ -504,16 +501,13 @@ impl EeGeTextureManager {
     /// # Safety
     /// `p` is live; it is freed.
     pub unsafe fn destroy(p: *mut Self) {
-        // SAFETY: the caller's contract
-        unsafe {
-            Self::remove_all(p);
-            let path = tm(p).path;
-            if path != 0 {
-                Self::op(p, EeGeManOp::PathDereference, path, 0, 0, 0);
-            }
-            Self::op(p, EeGeManOp::LockDestroy, tm(p).lock, 0, 0, 0);
-            drop(Box::from_raw(p));
+        Self::remove_all(p);
+        let path = tm(p).path;
+        if path != 0 {
+            Self::op(p, EeGeManOp::PathDereference, path, 0, 0, 0);
         }
+        Self::op(p, EeGeManOp::LockDestroy, tm(p).lock, 0, 0, 0);
+        drop(Box::from_raw(p));
     }
 
     /// `DumpAllLoadedMedia`: the heading and each cached texture's line, in name order.
@@ -521,19 +515,16 @@ impl EeGeTextureManager {
     /// # Safety
     /// `p` is live; `file` is the host's.
     pub unsafe fn dump(p: *mut Self, file: usize) {
-        // SAFETY: the caller's contract
-        unsafe {
-            Self::enter(p);
-            Self::op(p, EeGeManOp::DumpText, file, TEXTURE_DUMP_HEADER.as_ptr() as isize, 0, 0);
-            let mut at: Option<Vec<u8>> = None;
-            while let Some((key, tex)) = next_after(&tm(p).textures, at.as_deref()) {
-                let count = Self::op(p, EeGeManOp::RefCount, tex, 0, 0, 0) as i32;
-                let line = dump_line("texture", &key, count);
-                Self::op(p, EeGeManOp::DumpText, file, line.as_ptr() as isize, 0, 0);
-                at = Some(key);
-            }
-            Self::leave(p);
+        Self::enter(p);
+        Self::op(p, EeGeManOp::DumpText, file, TEXTURE_DUMP_HEADER.as_ptr() as isize, 0, 0);
+        let mut at: Option<Vec<u8>> = None;
+        while let Some((key, tex)) = next_after(&tm(p).textures, at.as_deref()) {
+            let count = Self::op(p, EeGeManOp::RefCount, tex, 0, 0, 0) as i32;
+            let line = dump_line("texture", &key, count);
+            Self::op(p, EeGeManOp::DumpText, file, line.as_ptr() as isize, 0, 0);
+            at = Some(key);
         }
+        Self::leave(p);
     }
 
     /// `LoadTexture`: the cached texture of the name's stem, else its files found (the pack's first when the
@@ -542,49 +533,46 @@ impl EeGeTextureManager {
     /// # Safety
     /// `p` is live; `name` is NUL-terminated; `t` is valid.
     pub unsafe fn load(p: *mut Self, name: *const c_char, t: &EeGeTextureDescription) -> usize {
-        // SAFETY: the caller's contract
-        unsafe {
-            Self::enter(p);
-            let name = c_bytes(name);
-            let stem = name[..managers::texture_stem(name)].to_vec();
-            let mut tex = tm(p).textures.get(&stem).copied().unwrap_or(0);
-            if tex == 0 {
-                let mut file: usize = 0;
-                let path = tm(p).path;
-                let mut from_pack = false;
-                if t.use_texture_pack {
-                    if let Some(packed) = with_pack(|k| k.enabled_pack_name(&stem)) {
-                        let packed = buffered(packed, PACK_NAME_CAPACITY);
-                        from_pack = Self::find(p, path, &packed[..packed.len() - 1], &mut file) == OK;
-                    }
-                }
-                let found = if from_pack { OK } else { Self::find(p, path, &stem, &mut file) };
-                if found == OK {
-                    let mut description = EeGeSurfaceDescription::default();
-                    surface_description_for(t, &mut description);
-                    tex = Self::op(p, EeGeManOp::TexNew, 0, 0, 0, 0) as usize;
-                    let (pack_drop, drop, mipmaps) =
-                        with_pack(|k| k.load_plan(t.create_mipmaps, t.num_mip_levels_to_drop, from_pack));
-                    if Self::load_texture(p, tex, file, &mut description, mipmaps, drop, t.frame_format) == OK {
-                        if from_pack {
-                            Self::set_pack_sizes(p, tex, pack_drop);
-                            let logged = c_string(&stem);
-                            Self::op(p, EeGeManOp::TexPackLog, tex, logged.as_ptr() as isize, drop as isize, 0);
-                        }
-                        tm(p).textures.insert(stem, tex);
-                        let size = Self::op(p, EeGeManOp::TexAllocatedSize, tex, 0, 0, 0) as u32;
-                        tm(p).footprint = tm(p).footprint.wrapping_add(size);
-                        Self::set(p, tex, EeGeTexField::IsManaged, 1);
-                    } else {
-                        Self::op(p, EeGeManOp::BaseDereference, tex, 0, 0, 0);
-                        tex = 0;
-                    }
-                    Self::op(p, EeGeManOp::TexFreeFile, file, 0, 0, 0);
+        Self::enter(p);
+        let name = c_bytes(name);
+        let stem = name[..managers::texture_stem(name)].to_vec();
+        let mut tex = tm(p).textures.get(&stem).copied().unwrap_or(0);
+        if tex == 0 {
+            let mut file: usize = 0;
+            let path = tm(p).path;
+            let mut from_pack = false;
+            if t.use_texture_pack {
+                if let Some(packed) = with_pack(|k| k.enabled_pack_name(&stem)) {
+                    let packed = buffered(packed, PACK_NAME_CAPACITY);
+                    from_pack = Self::find(p, path, &packed[..packed.len() - 1], &mut file) == OK;
                 }
             }
-            Self::leave(p);
-            tex
+            let found = if from_pack { OK } else { Self::find(p, path, &stem, &mut file) };
+            if found == OK {
+                let mut description = EeGeSurfaceDescription::default();
+                surface_description_for(t, &mut description);
+                tex = Self::op(p, EeGeManOp::TexNew, 0, 0, 0, 0) as usize;
+                let (pack_drop, drop, mipmaps) =
+                    with_pack(|k| k.load_plan(t.create_mipmaps, t.num_mip_levels_to_drop, from_pack));
+                if Self::load_texture(p, tex, file, &mut description, mipmaps, drop, t.frame_format) == OK {
+                    if from_pack {
+                        Self::set_pack_sizes(p, tex, pack_drop);
+                        let logged = c_string(&stem);
+                        Self::op(p, EeGeManOp::TexPackLog, tex, logged.as_ptr() as isize, drop as isize, 0);
+                    }
+                    tm(p).textures.insert(stem, tex);
+                    let size = Self::op(p, EeGeManOp::TexAllocatedSize, tex, 0, 0, 0) as u32;
+                    tm(p).footprint = tm(p).footprint.wrapping_add(size);
+                    Self::set(p, tex, EeGeTexField::IsManaged, 1);
+                } else {
+                    Self::op(p, EeGeManOp::BaseDereference, tex, 0, 0, 0);
+                    tex = 0;
+                }
+                Self::op(p, EeGeManOp::TexFreeFile, file, 0, 0, 0);
+            }
         }
+        Self::leave(p);
+        tex
     }
 
     /// `MakeTexture`: `surface` in a new cached texture named by the made textures' counter, modulating, clamped,
@@ -593,23 +581,20 @@ impl EeGeTextureManager {
     /// # Safety
     /// `p` is live; `surface` is the host's.
     pub unsafe fn make(p: *mut Self, surface: usize) -> usize {
-        // SAFETY: the caller's contract
-        unsafe {
-            Self::enter(p);
-            let tex = Self::op(p, EeGeManOp::TexNewFromSurface, surface, 0, 0, 0) as usize;
-            let name = buffered(managers::next_made_texture_name(), MADE_NAME_CAPACITY);
-            tm(p).textures.insert(name[..name.len() - 1].to_vec(), tex);
-            Self::set_stage(p, tex, EeGeTexStage::AlphaMode, STAGE_OP_MODULATE);
-            Self::set_stage(p, tex, EeGeTexStage::ColorMode, STAGE_OP_MODULATE);
-            Self::set_stage(p, tex, EeGeTexStage::MinFilterMode, 1);
-            Self::set_stage(p, tex, EeGeTexStage::MagFilterMode, 1);
-            Self::set_stage(p, tex, EeGeTexStage::MipFilterMode, MIP_FILTER_POINT);
-            Self::set_stage(p, tex, EeGeTexStage::MipMapBias, 0.0f32.to_bits() as isize);
-            Self::set_stage(p, tex, EeGeTexStage::TextureAddressingMode, ADDRESSING_CLAMP);
-            Self::set(p, tex, EeGeTexField::IsManaged, 1);
-            Self::leave(p);
-            tex
-        }
+        Self::enter(p);
+        let tex = Self::op(p, EeGeManOp::TexNewFromSurface, surface, 0, 0, 0) as usize;
+        let name = buffered(managers::next_made_texture_name(), MADE_NAME_CAPACITY);
+        tm(p).textures.insert(name[..name.len() - 1].to_vec(), tex);
+        Self::set_stage(p, tex, EeGeTexStage::AlphaMode, STAGE_OP_MODULATE);
+        Self::set_stage(p, tex, EeGeTexStage::ColorMode, STAGE_OP_MODULATE);
+        Self::set_stage(p, tex, EeGeTexStage::MinFilterMode, 1);
+        Self::set_stage(p, tex, EeGeTexStage::MagFilterMode, 1);
+        Self::set_stage(p, tex, EeGeTexStage::MipFilterMode, MIP_FILTER_POINT);
+        Self::set_stage(p, tex, EeGeTexStage::MipMapBias, 0.0f32.to_bits() as isize);
+        Self::set_stage(p, tex, EeGeTexStage::TextureAddressingMode, ADDRESSING_CLAMP);
+        Self::set(p, tex, EeGeTexField::IsManaged, 1);
+        Self::leave(p);
+        tex
     }
 
     /// `PromoteTexture`: the texture marked promoted; always OK.
@@ -628,51 +613,47 @@ impl EeGeTextureManager {
     /// # Safety
     /// `p` is live; `name` is NUL-terminated; `t` is valid.
     pub unsafe fn reload(p: *mut Self, name: *const c_char, t: &EeGeTextureDescription) -> i32 {
-        // SAFETY: the caller's contract
-        unsafe {
-            Self::enter(p);
-            let name = c_bytes(name).to_vec();
-            let mut result;
-            if let Some(&tex) = tm(p).textures.get(&name) {
-                let mut file: usize = 0;
-                let path = tm(p).path;
-                let cached_from_pack = Self::get(p, tex, EeGeTexField::FromPack) != 0;
-                result = Self::find_cached(p, path, &name, cached_from_pack, &mut file);
-                if result == OK {
-                    let mut description = EeGeSurfaceDescription::default();
-                    surface_description_for(t, &mut description);
-                    let size = Self::op(p, EeGeManOp::TexAllocatedSize, tex, 0, 0, 0) as u32;
-                    tm(p).footprint = tm(p).footprint.wrapping_sub(size);
-                    let from_pack = Self::get(p, tex, EeGeTexField::FromPack) != 0;
-                    let pack_drop = Self::get(p, tex, EeGeTexField::PackMipLevels) as i32;
-                    let mipmaps =
-                        t.create_mipmaps || (from_pack && Self::get(p, tex, EeGeTexField::CreateMipMaps) != 0);
-                    result = Self::load_texture(
-                        p,
-                        tex,
-                        file,
-                        &mut description,
-                        mipmaps,
-                        t.num_mip_levels_to_drop.wrapping_add(pack_drop),
-                        t.frame_format,
-                    );
-                    if result == OK && from_pack {
-                        Self::set_pack_sizes(p, tex, pack_drop);
-                    }
-                    if result == OK {
-                        let size = Self::op(p, EeGeManOp::TexAllocatedSize, tex, 0, 0, 0) as u32;
-                        tm(p).footprint = tm(p).footprint.wrapping_add(size);
-                    }
-                    // the original's file Close result (always kErrorOK for the in-memory file it read)
-                    result = OK;
-                    Self::op(p, EeGeManOp::TexFreeFile, file, 0, 0, 0);
+        Self::enter(p);
+        let name = c_bytes(name).to_vec();
+        let mut result;
+        if let Some(&tex) = tm(p).textures.get(&name) {
+            let mut file: usize = 0;
+            let path = tm(p).path;
+            let cached_from_pack = Self::get(p, tex, EeGeTexField::FromPack) != 0;
+            result = Self::find_cached(p, path, &name, cached_from_pack, &mut file);
+            if result == OK {
+                let mut description = EeGeSurfaceDescription::default();
+                surface_description_for(t, &mut description);
+                let size = Self::op(p, EeGeManOp::TexAllocatedSize, tex, 0, 0, 0) as u32;
+                tm(p).footprint = tm(p).footprint.wrapping_sub(size);
+                let from_pack = Self::get(p, tex, EeGeTexField::FromPack) != 0;
+                let pack_drop = Self::get(p, tex, EeGeTexField::PackMipLevels) as i32;
+                let mipmaps = t.create_mipmaps || (from_pack && Self::get(p, tex, EeGeTexField::CreateMipMaps) != 0);
+                result = Self::load_texture(
+                    p,
+                    tex,
+                    file,
+                    &mut description,
+                    mipmaps,
+                    t.num_mip_levels_to_drop.wrapping_add(pack_drop),
+                    t.frame_format,
+                );
+                if result == OK && from_pack {
+                    Self::set_pack_sizes(p, tex, pack_drop);
                 }
-            } else {
-                result = NOT_FOUND;
+                if result == OK {
+                    let size = Self::op(p, EeGeManOp::TexAllocatedSize, tex, 0, 0, 0) as u32;
+                    tm(p).footprint = tm(p).footprint.wrapping_add(size);
+                }
+                // the original's file Close result (always kErrorOK for the in-memory file it read)
+                result = OK;
+                Self::op(p, EeGeManOp::TexFreeFile, file, 0, 0, 0);
             }
-            Self::leave(p);
-            result
+        } else {
+            result = NOT_FOUND;
         }
+        Self::leave(p);
+        result
     }
 
     /// `RefreshAllTextures`: every cached texture loaded again from its files (or its surface recreated when they are
@@ -757,18 +738,15 @@ impl EeGeTextureManager {
     /// # Safety
     /// `p` is live.
     unsafe fn remove_entry(p: *mut Self, key: &[u8], tex: usize) -> i32 {
-        // SAFETY: the caller's contract
-        unsafe {
-            let count = Self::op(p, EeGeManOp::RefCount, tex, 0, 0, 0) as u32;
-            let (remove, result) = managers::remove_decision(count);
-            if remove {
-                let size = Self::op(p, EeGeManOp::TexAllocatedSize, tex, 0, 0, 0) as u32;
-                tm(p).footprint = tm(p).footprint.wrapping_sub(size);
-                Self::op(p, EeGeManOp::BaseDereference, tex, 0, 0, 0);
-                tm(p).textures.remove(key);
-            }
-            result
+        let count = Self::op(p, EeGeManOp::RefCount, tex, 0, 0, 0) as u32;
+        let (remove, result) = managers::remove_decision(count);
+        if remove {
+            let size = Self::op(p, EeGeManOp::TexAllocatedSize, tex, 0, 0, 0) as u32;
+            tm(p).footprint = tm(p).footprint.wrapping_sub(size);
+            Self::op(p, EeGeManOp::BaseDereference, tex, 0, 0, 0);
+            tm(p).textures.remove(key);
         }
+        result
     }
 
     /// `RemoveAllTextures`: every texture nobody else references released; 5 when some are still in use.
@@ -820,16 +798,13 @@ impl EeGeTextureManager {
     /// # Safety
     /// `p` is live.
     pub unsafe fn set_path(p: *mut Self, path: usize) {
-        // SAFETY: the caller's contract
-        unsafe {
-            let old = tm(p).path;
-            if old != 0 {
-                Self::op(p, EeGeManOp::PathDereference, old, 0, 0, 0);
-            }
-            tm(p).path = path;
-            if path != 0 {
-                Self::op(p, EeGeManOp::PathReference, path, 0, 0, 0);
-            }
+        let old = tm(p).path;
+        if old != 0 {
+            Self::op(p, EeGeManOp::PathDereference, old, 0, 0, 0);
+        }
+        tm(p).path = path;
+        if path != 0 {
+            Self::op(p, EeGeManOp::PathReference, path, 0, 0, 0);
         }
     }
 
@@ -838,18 +813,15 @@ impl EeGeTextureManager {
     /// # Safety
     /// `p` is live.
     pub unsafe fn update_mip_filter(p: *mut Self, mode: u32) {
-        // SAFETY: the caller's contract
-        unsafe {
-            Self::enter(p);
-            let mut at: Option<Vec<u8>> = None;
-            while let Some((key, tex)) = next_after(&tm(p).textures, at.as_deref()) {
-                if Self::op(p, EeGeManOp::TexStage, tex, EeGeTexStage::MipFilterMode as isize, 0, 0) != 0 {
-                    Self::set_stage(p, tex, EeGeTexStage::MipFilterMode, mode as isize);
-                }
-                at = Some(key);
+        Self::enter(p);
+        let mut at: Option<Vec<u8>> = None;
+        while let Some((key, tex)) = next_after(&tm(p).textures, at.as_deref()) {
+            if Self::op(p, EeGeManOp::TexStage, tex, EeGeTexStage::MipFilterMode as isize, 0, 0) != 0 {
+                Self::set_stage(p, tex, EeGeTexStage::MipFilterMode, mode as isize);
             }
-            Self::leave(p);
+            at = Some(key);
         }
+        Self::leave(p);
     }
 }
 
@@ -858,12 +830,9 @@ impl EeGeTextureManager {
 /// # Safety
 /// `host` serves `owner` until `ee_ge_texman_free`.
 pub unsafe fn ee_ge_texman_new(host: EeGeManHostFn, owner: *mut c_void, path: *mut c_void) -> *mut EeGeTextureManager {
-    // SAFETY: the caller's contract
-    unsafe {
-        let p = EeGeTextureManager::create(host, owner, path as usize);
-        (*p).direct = true;
-        p
-    }
+    let p = EeGeTextureManager::create(host, owner, path as usize);
+    (*p).direct = true;
+    p
 }
 
 /// `~GETextureManager`.

@@ -8,13 +8,12 @@
 #![allow(clippy::too_many_lines)]
 
 use std::collections::BTreeMap;
-use std::mem::offset_of;
 
 use ee_base::math::types::GeTransformation;
 use ee_sim::ids::UnitId;
 use ee_sim::world::player_fields::EePlayerHead;
 use ee_sim::world::unit::Unit;
-use ee_sim::world::{EeWorldLayout, UnitView, WorldRead};
+use ee_sim::world::{UnitView, WorldRead};
 
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::fill::{
@@ -39,6 +38,7 @@ where
 
 #[derive(Default)]
 pub(crate) struct FCommand {
+    #[allow(dead_code)] // read via UnitView::command_type at offset 0
     pub(crate) kind: u32,
 }
 
@@ -49,20 +49,6 @@ pub(crate) type FStats = ee_sim::world::unit_class_upgrade::UnitClassUpgrade;
 pub(crate) struct FPlayer {
     /// the vtable pointer and the four record bases, as every `EEPlayer` starts
     pub(crate) head: EePlayerHead,
-}
-
-pub(crate) fn register_layout() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let mut l = EeWorldLayout {
-            size: std::mem::size_of::<EeWorldLayout>() as u64,
-            unit_class_fields: offset_of!(FClass, fields) as u64,
-            action_type: offset_of!(FCommand, kind) as u64,
-            ..EeWorldLayout::default()
-        };
-        ee_sim::world::layout::derive_record_members(&mut l);
-        assert!(ee_sim::world::layout::set(l), "the test's layout");
-    });
 }
 
 fn addr<T>(b: &T) -> usize {
@@ -828,7 +814,6 @@ fn frame_of(f: &KFrame, w: &World) -> EeGfxFillFrame {
 
 #[test]
 fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
-    register_layout();
     let g = parse();
     assert_eq!(g.frames.len(), 40);
     let class_handles_of = |w: &World| -> Vec<usize> { w.classes.iter().map(|c| addr(&**c)).collect() };
@@ -953,7 +938,6 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
     use crate::gfx::effect_views;
     use crate::gfx::fill::unit_drawn_facts;
     use ee_sim::world::{PlayerView, TileView};
-    register_layout();
     let g = parse();
     let mut checked = 0;
     for f in g.frames.iter().take(12) {

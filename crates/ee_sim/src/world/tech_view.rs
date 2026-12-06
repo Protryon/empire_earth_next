@@ -75,14 +75,25 @@ impl<'t> TechTreeView<'t> {
     }
 
     fn host(&self, op: i32, io: &mut EeTechHostIo) -> i32 {
-        let at = layout().tech_host as usize;
-        if at == 0 {
-            return 0;
+        #[cfg(test)]
+        let test_host = TEST_TECH_HOST.with(|c| c.get());
+        #[cfg(not(test))]
+        let test_host: Option<Option<EeTechHostFn>> = None;
+        // SAFETY: either a test host fn or the registered `EETechHost` fn over the live tree
+        unsafe {
+            let f: EeTechHostFn = match test_host {
+                Some(Some(f)) => f,
+                Some(None) => return 0,
+                None => {
+                    let at = layout().tech_host as usize;
+                    if at == 0 {
+                        return 0;
+                    }
+                    std::mem::transmute::<usize, EeTechHostFn>(at)
+                }
+            };
+            f(std::ptr::with_exposed_provenance_mut::<c_void>(self.object), op, io)
         }
-        // SAFETY: the registered address of `EETechHost` (EEWorldLayout.cpp), a function of this signature
-        let f: EeTechHostFn = unsafe { std::mem::transmute::<usize, EeTechHostFn>(at) };
-        // SAFETY: the tree's own host over the live tree (its lookups read the containers only)
-        unsafe { f(std::ptr::with_exposed_provenance_mut::<c_void>(self.object), op, io) }
     }
 
     fn node_of(r: EeTechNodeRef) -> Option<NodeView<'t>> {
@@ -195,10 +206,7 @@ impl<'t> NodeView<'t> {
         if table == 0 {
             return &[];
         }
-        // SAFETY: the record's table (EeTechNodeDataFields::class_table_mut made it), alive with the node's data
-        let table =
-            unsafe { &*std::ptr::with_exposed_provenance::<crate::tech::nodes::EeTechClassTable>(table as usize) };
-        &table.classes
+        &Record::<'t, crate::tech::nodes::EeTechClassTable>::at_offset(table, 0).get().classes
     }
     /// `GetUnitClass(i)`: `mData->mUnitClasses[i]`, `mData->mDefaultUnitClass` past the end
     pub fn unit_class(&self, i: usize) -> i64 {
@@ -207,6 +215,27 @@ impl<'t> NodeView<'t> {
         }
         self.data().map_or(0, |d| d.get().mDefaultUnitClass as i64)
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_TECH_HOST: std::cell::Cell<Option<Option<EeTechHostFn>>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+struct TestTechHostGuard(Option<Option<EeTechHostFn>>);
+
+#[cfg(test)]
+impl Drop for TestTechHostGuard {
+    fn drop(&mut self) {
+        TEST_TECH_HOST.with(|c| c.set(self.0));
+    }
+}
+
+#[cfg(test)]
+fn with_test_tech_host(host: Option<EeTechHostFn>) -> TestTechHostGuard {
+    let prev = TEST_TECH_HOST.with(|c| c.replace(Some(host)));
+    TestTechHostGuard(prev)
 }
 
 #[cfg(test)]

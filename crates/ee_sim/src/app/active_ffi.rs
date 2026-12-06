@@ -25,8 +25,7 @@ pub fn ee_app_active_start(id: u32) {
 pub unsafe fn ee_app_active_list(which: u32, out: *mut u32, cap: usize) -> usize {
     let ids = Lists::world().list(which);
     for (k, id) in ids.iter().take(cap).enumerate() {
-        // SAFETY: k < cap
-        unsafe { *out.add(k) = *id };
+        *out.add(k) = *id;
     }
     ids.len()
 }
@@ -36,8 +35,7 @@ pub unsafe fn ee_app_active_list(which: u32, out: *mut u32, cap: usize) -> usize
 /// # Safety
 /// `ids` holds `n` ids (NULL with 0).
 pub unsafe fn ee_app_active_set_list(which: u32, ids: *const u32, n: usize) {
-    // SAFETY: the caller's contract
-    let ids = if n == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(ids, n) } };
+    let ids = if n == 0 { &[][..] } else { std::slice::from_raw_parts(ids, n) };
     Lists::world().set_list(which, ids)
 }
 

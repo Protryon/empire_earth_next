@@ -934,12 +934,9 @@ pub fn ee_calamity_class_fetches(mode: u32, id: i32) -> bool {
 /// # Safety
 /// `fields` valid for reads and writes, `data` for reads.
 pub unsafe fn ee_calamity_class_initialize_base(fields: *mut EeCalamityClassFields, data: *const EeCalamityData) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let (mut f, d) = (*fields, *data);
-        initialize_base(&mut f, &d);
-        *fields = f;
-    }
+    let (mut f, d) = (*fields, *data);
+    initialize_base(&mut f, &d);
+    *fields = f;
 }
 
 /// [`fill`] into `*fields`.
@@ -951,12 +948,9 @@ pub unsafe fn ee_calamity_class_fill(
     data: *const EeCalamityData,
     media: *const EeCalamityClassMedia,
 ) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let (mut f, d, m) = (*fields, *data, *media);
-        fill(&mut f, &d, &m);
-        *fields = f;
-    }
+    let (mut f, d, m) = (*fields, *data, *media);
+    fill(&mut f, &d, &m);
+    *fields = f;
 }
 
 /// [`functor_kind`].
@@ -988,8 +982,7 @@ pub unsafe fn ee_calamity_class_run(
     media: *const EeCalamityClassMedia,
     which: u32,
 ) -> EeCalamityClassRun {
-    // SAFETY: the caller's contract
-    let (f, m) = unsafe { (*fields, *media) };
+    let (f, m) = (*fields, *media);
     run(&f, &m, which)
 }
 
@@ -998,12 +991,9 @@ pub unsafe fn ee_calamity_class_run(
 /// # Safety
 /// `state` valid for reads and writes.
 pub unsafe fn ee_calamity_class_reset(class_enum: i32, state: *mut EeCalamityReset) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let mut r = *state;
-        reset(class_enum, &mut r);
-        *state = r;
-    }
+    let mut r = *state;
+    reset(class_enum, &mut r);
+    *state = r;
 }
 
 /// [`targets_by_functor`].
@@ -1020,13 +1010,10 @@ pub unsafe fn ee_calamity_class_cast_fields(
     cast: *mut crate::tech::calamity_cast::EeCalamityCast,
     space_terrain: i32,
 ) -> i32 {
-    // SAFETY: the caller's contract
-    unsafe {
-        let (f, mut c) = (*fields, *cast);
-        let unit_class = cast_fields(&f, &mut c, space_terrain);
-        *cast = c;
-        unit_class
-    }
+    let (f, mut c) = (*fields, *cast);
+    let unit_class = cast_fields(&f, &mut c, space_terrain);
+    *cast = c;
+    unit_class
 }
 
 #[cfg(test)]

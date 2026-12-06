@@ -454,7 +454,7 @@ pub trait TechHost {
 
 // ---- the records through their raw pointers
 
-fn rd(n: EeTechNodeRef) -> EeTechNodeFields {
+pub(crate) fn rd(n: EeTechNodeRef) -> EeTechNodeFields {
     // SAFETY: the host hands live records; copied out, no reference kept
     unsafe { *n.node }
 }
@@ -464,7 +464,7 @@ fn wr(n: EeTechNodeRef, f: impl FnOnce(&mut EeTechNodeFields)) {
     unsafe { f(&mut *n.node) }
 }
 
-fn data(n: EeTechNodeRef) -> EeTechNodeDataFields {
+pub(crate) fn data(n: EeTechNodeRef) -> EeTechNodeDataFields {
     // SAFETY: as rd (a node of a loaded tree has its data)
     unsafe { *n.data }
 }
@@ -478,17 +478,17 @@ fn id_of(n: EeTechNodeRef) -> i32 {
 pub struct Tree(pub *mut EeTechTreeFields);
 
 impl Tree {
+    pub(crate) fn with_ref<R>(self, f: impl FnOnce(&EeTechTreeFields) -> R) -> R {
+        // SAFETY: the caller's contract (a live record); the reference ends with the closure
+        f(unsafe { &*self.0 })
+    }
     fn get(self) -> TreeView {
-        // SAFETY: the caller's contract (a live record); copied out field by field
-        unsafe {
-            let t = &*self.0;
-            TreeView {
-                current: t.mCurrentEpoch as i32,
-                start: t.mStartEpoch as i32,
-                end: t.mEndEpoch as i32,
-                before_wonders: t.mEpochsBeforeWonders as i32,
-            }
-        }
+        self.with_ref(|t| TreeView {
+            current: t.mCurrentEpoch as i32,
+            start: t.mStartEpoch as i32,
+            end: t.mEndEpoch as i32,
+            before_wonders: t.mEpochsBeforeWonders as i32,
+        })
     }
     fn set(self, f: impl FnOnce(&mut EeTechTreeFields)) {
         // SAFETY: as get; the reference ends with the closure
@@ -499,8 +499,7 @@ impl Tree {
         self.set(|t| f(t.mSaved.get_or_insert_with(Box::default)))
     }
     fn saved_copy(self) -> EeTechTreeSaved {
-        // SAFETY: as get
-        unsafe { (*self.0).mSaved.as_deref().cloned().unwrap_or_default() }
+        self.with_ref(|t| t.mSaved.as_deref().cloned().unwrap_or_default())
     }
 }
 
@@ -1815,8 +1814,7 @@ pub unsafe fn ee_tech_node_assign(dst: *mut EeTechNodeFields, src: *const EeTech
     if std::ptr::eq(dst, src) {
         return;
     }
-    // SAFETY: the contract; distinct records
-    unsafe { assign(&mut *dst, &*src, epoch) }
+    assign(&mut *dst, &*src, epoch)
 }
 
 #[cfg(test)]

@@ -4,7 +4,6 @@ use std::os::raw::c_void;
 
 use super::*;
 use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields};
-use crate::world::layout::{with_test_layout, EeWorldLayout};
 
 #[repr(C)]
 struct FakeData {
@@ -31,10 +30,6 @@ fn fake_player(tree: usize, cp: EeCpFields) -> Box<crate::world::player::Player>
     player.objects.mTechnologies = tree as *mut _;
     player.computer_mut().unwrap().fields = cp;
     player
-}
-
-fn layout_for(host: usize) -> EeWorldLayout {
-    EeWorldLayout { size: std::mem::size_of::<EeWorldLayout>() as u64, tech_host: host as u64, ..Default::default() }
 }
 
 /// The fake tree's host: two epochs (the fake tree's `epochs`), epoch 1 holding the three `nodes`; `Get` finds a
@@ -103,7 +98,7 @@ fn tree_and_nodes() {
     });
     let cp = EeCpFields { mDifficulty: 2, ..Default::default() };
     let player = fake_player(&*tree as *const FakeTree as usize, cp);
-    let _l = with_test_layout(layout_for(fake_host as *const () as usize));
+    let _l = with_test_tech_host(Some(fake_host));
     let t = unsafe { WorldRead::begin() };
     let p = unsafe { PlayerView::of(&t, &*player as *const crate::world::player::Player as u64) }.unwrap();
     let cpf = unsafe { p.computer_fields() };
@@ -131,7 +126,7 @@ fn tree_and_nodes() {
 #[test]
 fn no_tree_no_data() {
     let player = fake_player(0, EeCpFields::default());
-    let _l = with_test_layout(layout_for(0));
+    let _l = with_test_tech_host(None);
     let t = unsafe { WorldRead::begin() };
     let p = unsafe { PlayerView::of(&t, &*player as *const crate::world::player::Player as u64) }.unwrap();
     assert!(p.tech_tree().is_none());

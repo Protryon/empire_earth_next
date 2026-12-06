@@ -583,8 +583,7 @@ unsafe fn slice<'a, T>(data: *const T, size: usize) -> &'a [T] {
     if data.is_null() || size == 0 {
         &[]
     } else {
-        // SAFETY: the caller's contract
-        unsafe { std::slice::from_raw_parts(data, size) }
+        std::slice::from_raw_parts(data, size)
     }
 }
 
@@ -593,9 +592,7 @@ unsafe fn slice<'a, T>(data: *const T, size: usize) -> &'a [T] {
 /// # Safety
 /// `data` names `size` readable bytes or is null.
 pub unsafe fn ee_tech_civ_load(data: *const u8, size: usize, powers_cost: i32) -> i32 {
-    // SAFETY: the caller's contract
-    let bytes = unsafe { slice(data, size) };
-    tables_mut().load(bytes, &rules(), powers_cost)
+    tables_mut().load(slice(data, size), &rules(), powers_cost)
 }
 
 /// `LoadPremadeCivilizations` over the table's bytes.
@@ -603,9 +600,7 @@ pub unsafe fn ee_tech_civ_load(data: *const u8, size: usize, powers_cost: i32) -
 /// # Safety
 /// As [`ee_tech_civ_load`].
 pub unsafe fn ee_tech_civ_load_premade(data: *const u8, size: usize) -> i32 {
-    // SAFETY: the caller's contract
-    let bytes = unsafe { slice(data, size) };
-    tables_mut().load_premade(bytes)
+    tables_mut().load_premade(slice(data, size))
 }
 
 /// `EECivPowersManager::Load` over the table's bytes.
@@ -613,9 +608,7 @@ pub unsafe fn ee_tech_civ_load_premade(data: *const u8, size: usize) -> i32 {
 /// # Safety
 /// As [`ee_tech_civ_load`].
 pub unsafe fn ee_tech_civ_load_powers(data: *const u8, size: usize) -> i32 {
-    // SAFETY: the caller's contract
-    let bytes = unsafe { slice(data, size) };
-    tables_mut().load_powers(bytes)
+    tables_mut().load_powers(slice(data, size))
 }
 
 /// `mCategoryCount`
@@ -642,9 +635,7 @@ pub unsafe fn ee_tech_civ_count_in_category(
     list: *const EeTechCivUpgrade,
     count: usize,
 ) -> i32 {
-    // SAFETY: the caller's contract
-    let list = unsafe { slice(list, count) };
-    list.iter().filter(|&&u| u >> LEVEL_BITS == upgrade >> LEVEL_BITS).count() as i32
+    slice(list, count).iter().filter(|&&u| u >> LEVEL_BITS == upgrade >> LEVEL_BITS).count() as i32
 }
 
 /// `GetCategoryLevel`: false for an unknown category; the outputs may be null.
@@ -655,14 +646,11 @@ pub unsafe fn ee_tech_civ_category_level(category: u32, index: u32, value: *mut 
     let Some(level) = tables().category_level(category, index) else {
         return false;
     };
-    // SAFETY: the caller's contract
-    unsafe {
-        if !value.is_null() {
-            *value = level.mValue;
-        }
-        if !bonus.is_null() {
-            *bonus = level.mBonus;
-        }
+    if !value.is_null() {
+        *value = level.mValue;
+    }
+    if !bonus.is_null() {
+        *bonus = level.mBonus;
     }
     true
 }
@@ -695,10 +683,11 @@ pub unsafe fn character_bytes(text: *const c_char, characters: u32) -> Vec<c_cha
     if text.is_null() {
         return Vec::new();
     }
-    (0..characters)
-        // SAFETY: the caller's contract; PlatMbsNInc stops at the terminator
-        .map(|i| unsafe { *ee_base::plat_core::string::PlatMbsNInc(text.cast::<u8>(), i as usize) } as c_char)
-        .collect()
+    let mut out = Vec::with_capacity(characters as usize);
+    for i in 0..characters {
+        out.push(*ee_base::plat_core::string::PlatMbsNInc(text.cast::<u8>(), i as usize) as c_char);
+    }
+    out
 }
 
 /// `MatchesPremadeCivilization` ([`CivTables::matches_premade`]): `file` the file's name (C string), `name` the
@@ -714,15 +703,12 @@ pub unsafe fn ee_tech_civ_matches_premade(
     count: usize,
     name_id: *mut i32,
 ) -> bool {
-    // SAFETY: the caller's contract
-    unsafe {
-        let file = if file.is_null() { &[][..] } else { std::ffi::CStr::from_ptr(file).to_bytes() };
-        let characters = character_bytes(name, characters);
-        let upgrades = slice(upgrades, count);
-        let (matches, id) = tables().matches_premade(file, &characters, upgrades);
-        *name_id = id;
-        matches
-    }
+    let file = if file.is_null() { &[][..] } else { std::ffi::CStr::from_ptr(file).to_bytes() };
+    let characters = character_bytes(name, characters);
+    let upgrades = slice(upgrades, count);
+    let (matches, id) = tables().matches_premade(file, &characters, upgrades);
+    *name_id = id;
+    matches
 }
 
 /// The number of premade civilizations (`GetNumCivilizations`).
@@ -758,6 +744,5 @@ pub fn ee_tech_civ_power_record(id: i32) -> *mut EeTechCivPower {
 /// # Safety
 /// `purchased` names `count` upgrades or is null.
 pub unsafe fn ee_tech_civ_has_power(purchased: *const EeTechCivUpgrade, count: usize, id: i32) -> bool {
-    // SAFETY: the caller's contract
-    has_power(&rules(), unsafe { slice(purchased, count) }, id)
+    has_power(&rules(), slice(purchased, count), id)
 }

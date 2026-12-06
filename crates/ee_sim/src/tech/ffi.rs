@@ -19,8 +19,7 @@ use std::ffi::c_void;
 /// # Safety
 /// `input` must be valid for reads.
 pub unsafe fn ee_tech_node_cost(input: *const EeTechCostInput) -> i32 {
-    // SAFETY: the caller's contract
-    tree::node_cost(unsafe { &*input })
+    tree::node_cost(&*input)
 }
 
 /// `EETechTreeEpoch::GetCost`'s scale.
@@ -40,12 +39,9 @@ pub fn ee_tech_epoch_cost_scale(
 /// # Safety
 /// `costs` must be valid for 7 reads, `factors` for 4, `out` for 7 writes.
 pub unsafe fn ee_tech_class_costs(costs: *const i32, k: u32, factors: *const f32, out: *mut i32) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let factor = tree::class_cost_factor(k, &*factors.cast::<[f32; 4]>());
-        let table = tree::class_costs(&*costs.cast::<[i32; 7]>(), factor);
-        std::ptr::copy_nonoverlapping(table.as_ptr(), out, 7);
-    }
+    let factor = tree::class_cost_factor(k, &*factors.cast::<[f32; 4]>());
+    let table = tree::class_costs(&*costs.cast::<[i32; 7]>(), factor);
+    std::ptr::copy_nonoverlapping(table.as_ptr(), out, 7);
 }
 
 /// A node as `SumCosts` reads it (the C++ fills it; false without a node).
@@ -96,14 +92,11 @@ impl SumCostsView for EeTechSumCostsCallbacks {
 /// `callbacks` must be valid for reads and its functions callable for the call's duration; `costs` valid for 7 reads
 /// and writes (not touched by the callbacks).
 pub unsafe fn ee_tech_sum_costs(callbacks: *const EeTechSumCostsCallbacks, id: i32, unit_class: i32, costs: *mut i32) {
-    // SAFETY: the caller's contract; the costs are copied so that no reference into them lives across a callback
-    unsafe {
-        let mut view = *callbacks;
-        let mut local = [0i32; 7];
-        std::ptr::copy_nonoverlapping(costs, local.as_mut_ptr(), 7);
-        tree::sum_costs(&mut view, id, unit_class, &mut local);
-        std::ptr::copy_nonoverlapping(local.as_ptr(), costs, 7);
-    }
+    let mut view = *callbacks;
+    let mut local = [0i32; 7];
+    std::ptr::copy_nonoverlapping(costs, local.as_mut_ptr(), 7);
+    tree::sum_costs(&mut view, id, unit_class, &mut local);
+    std::ptr::copy_nonoverlapping(local.as_ptr(), costs, 7);
 }
 
 /// The C++ host of a calamity's update (`ee/EECalamityUpdate.h`): `call` answers one [`EeCalamityCall`] on the C++
@@ -154,13 +147,10 @@ pub unsafe fn ee_calamity_update(
     elapsed: f32,
     host: *const EeCalamityHostFfi,
 ) -> i32 {
-    // SAFETY: the caller's contract; copies, so no reference into C++ memory lives across the host's calls
-    unsafe {
-        let (params, mut s, host) = (*params, *state, *host);
-        let result = calamity_update::update(&mut FfiCalamityHost(host), &mut s, &params, elapsed);
-        *state = s;
-        result
-    }
+    let (params, mut s, host) = (*params, *state, *host);
+    let result = calamity_update::update(&mut FfiCalamityHost(host), &mut s, &params, elapsed);
+    *state = s;
+    result
 }
 
 /// A calamity class's `Start(calamity)` (`calamity_start::start`); `state` in and out; whether it started.
@@ -172,13 +162,10 @@ pub unsafe fn ee_calamity_start(
     state: *mut EeCalamityState,
     host: *const EeCalamityHostFfi,
 ) -> bool {
-    // SAFETY: the caller's contract; copies, so no reference into C++ memory lives across the host's calls
-    unsafe {
-        let (params, mut s, host) = (*params, *state, *host);
-        let result = calamity_start::start(&mut FfiCalamityHost(host), &mut s, &params);
-        *state = s;
-        result
-    }
+    let (params, mut s, host) = (*params, *state, *host);
+    let result = calamity_start::start(&mut FfiCalamityHost(host), &mut s, &params);
+    *state = s;
+    result
 }
 
 /// A calamity class's `Stop(calamity)` (`calamity_start::stop`); `state` in and out.
@@ -190,12 +177,9 @@ pub unsafe fn ee_calamity_stop(
     state: *mut EeCalamityState,
     host: *const EeCalamityHostFfi,
 ) {
-    // SAFETY: the caller's contract; copies, so no reference into C++ memory lives across the host's calls
-    unsafe {
-        let (params, mut s, host) = (*params, *state, *host);
-        calamity_start::stop(&mut FfiCalamityHost(host), &mut s, &params);
-        *state = s;
-    }
+    let (params, mut s, host) = (*params, *state, *host);
+    calamity_start::stop(&mut FfiCalamityHost(host), &mut s, &params);
+    *state = s;
 }
 
 /// `CanCastAt` (`calamity_cast::can_cast_at`) over the C++ cast host.
@@ -203,8 +187,7 @@ pub unsafe fn ee_calamity_stop(
 /// # Safety
 /// `cast` and `host` must be valid; the host's `call` must answer every op the cast asks.
 pub unsafe fn ee_calamity_can_cast_at(cast: *const EeCalamityCast, host: *const EeCalamityHostFfi) -> i32 {
-    // SAFETY: the caller's contract; copies, so no reference into C++ memory lives across the host's calls
-    let (cast, host) = unsafe { (*cast, *host) };
+    let (cast, host) = (*cast, *host);
     calamity_cast::can_cast_at(&mut FfiCalamityHost(host), &cast)
 }
 
@@ -213,8 +196,7 @@ pub unsafe fn ee_calamity_can_cast_at(cast: *const EeCalamityCast, host: *const 
 /// # Safety
 /// As [`ee_calamity_can_cast_at`].
 pub unsafe fn ee_calamity_valid_target(cast: *const EeCalamityCast, host: *const EeCalamityHostFfi) -> bool {
-    // SAFETY: as above
-    let (cast, host) = unsafe { (*cast, *host) };
+    let (cast, host) = (*cast, *host);
     calamity_cast::valid_target(&mut FfiCalamityHost(host), &cast)
 }
 
@@ -223,8 +205,7 @@ pub unsafe fn ee_calamity_valid_target(cast: *const EeCalamityCast, host: *const
 /// # Safety
 /// As [`ee_calamity_can_cast_at`].
 pub unsafe fn ee_calamity_valid_location(cast: *const EeCalamityCast, host: *const EeCalamityHostFfi) -> bool {
-    // SAFETY: as above
-    let (cast, host) = unsafe { (*cast, *host) };
+    let (cast, host) = (*cast, *host);
     calamity_cast::valid_location(&mut FfiCalamityHost(host), &cast)
 }
 
@@ -262,30 +243,20 @@ mod tests {
         if id != 1000 {
             return false;
         }
-        // SAFETY: a valid out pointer
-        unsafe {
-            *out = EeTechSumNode {
-                id,
-                unit_class: 0,
-                prerequisites: [0; 4],
-                available: true,
-                researched: false,
-                pad: [0; 2],
-            }
-        };
+        *out =
+            EeTechSumNode { id, unit_class: 0, prerequisites: [0; 4], available: true, researched: false, pad: [0; 2] };
         true
     }
     unsafe extern "C" fn cost(ctx: *mut c_void, _id: i32, resource: i32, _unit_class: i32) -> i32 {
-        // SAFETY: the test's counter
-        unsafe { *ctx.cast::<i32>() += 1 };
+        *ctx.cast::<i32>() += 1;
         resource * 10
     }
-    unsafe extern "C" fn technology(_ctx: *mut c_void, _unit_class: i32) -> i32 {
+    extern "C" fn technology(_ctx: *mut c_void, _unit_class: i32) -> i32 {
         tree::TECH_NONE
     }
 
     #[test]
-    fn sum_costs_through_the_callbacks() {
+    fn sum_and_class_costs_through_the_abi() {
         let mut calls = 0i32;
         let callbacks = EeTechSumCostsCallbacks {
             ctx: core::ptr::from_mut(&mut calls).cast(),
@@ -294,24 +265,19 @@ mod tests {
             class_technology: technology,
         };
         let mut costs = [1i32; 7];
-        // SAFETY: valid pointers and callbacks
-        unsafe { ee_tech_sum_costs(&callbacks, 1000, 5, costs.as_mut_ptr()) };
-        assert_eq!(costs, [1, 1, 21, 31, 41, 51, 61]);
-        assert_eq!(calls, 5);
-    }
-
-    #[test]
-    fn class_costs_through_the_abi() {
         let mut out = [0i32; 7];
-        // SAFETY: valid arrays
+        // SAFETY: valid local pointers and callbacks
         unsafe {
+            ee_tech_sum_costs(&callbacks, 1000, 5, costs.as_mut_ptr());
             ee_tech_class_costs(
                 [10, 20, 30, 40, 50, 60, 70].as_ptr(),
                 2,
                 [2.0, 0.5, 3.0, 4.0].as_ptr(),
                 out.as_mut_ptr(),
-            )
-        };
+            );
+        }
+        assert_eq!(costs, [1, 1, 21, 31, 41, 51, 61]);
+        assert_eq!(calls, 5);
         assert_eq!(out, [5, 10, 15, 20, 25, 30, 35]);
     }
 }

@@ -172,26 +172,24 @@ impl UnitClass {
         std::ptr::with_exposed_provenance_mut(self.ai_script_name_rec)
     }
 
-    /// Sets `mName` and `name_text` from a NUL-terminated or fixed-length byte buffer.
-    pub fn set_name_bytes(&mut self, raw: &[u8]) {
+    fn assign_ustring(slot: *mut EeUString, raw: &[u8]) -> String {
         let len = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
         let mut nul = Vec::with_capacity(len + 1);
         nul.extend_from_slice(&raw[..len]);
         nul.push(0);
-        // SAFETY: `name_rec` is owned by `self` and `nul` is NUL-terminated.
-        unsafe { ee_ustring_assign_text(self.name_ustring(), nul.as_ptr().cast()) };
-        self.name_text = String::from_utf8_lossy(&raw[..len]).into_owned();
+        // SAFETY: `slot` is owned by `self` and `nul` is NUL-terminated.
+        unsafe { ee_ustring_assign_text(slot, nul.as_ptr().cast()) };
+        String::from_utf8_lossy(&raw[..len]).into_owned()
+    }
+
+    /// Sets `mName` and `name_text` from a NUL-terminated or fixed-length byte buffer.
+    pub fn set_name_bytes(&mut self, raw: &[u8]) {
+        self.name_text = Self::assign_ustring(self.name_ustring(), raw);
     }
 
     /// Sets `mAIScriptName` and `ai_script_name_text` from a NUL-terminated or fixed-length byte buffer.
     pub fn set_ai_script_name_bytes(&mut self, raw: &[u8]) {
-        let len = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
-        let mut nul = Vec::with_capacity(len + 1);
-        nul.extend_from_slice(&raw[..len]);
-        nul.push(0);
-        // SAFETY: `ai_script_name_rec` is owned by `self` and `nul` is NUL-terminated.
-        unsafe { ee_ustring_assign_text(self.ai_script_name_ustring(), nul.as_ptr().cast()) };
-        self.ai_script_name_text = String::from_utf8_lossy(&raw[..len]).into_owned();
+        self.ai_script_name_text = Self::assign_ustring(self.ai_script_name_ustring(), raw);
     }
 
     /// Length of `mAIScriptName`.
@@ -266,15 +264,16 @@ impl UnitClass {
 
 impl Drop for UnitClass {
     fn drop(&mut self) {
-        if self.name_rec != 0 {
-            // SAFETY: `name_rec` was created with `ee_ustring_new` and is owned by `self`.
-            unsafe { ee_ustring_delete(self.name_ustring()) };
-            self.name_rec = 0;
-        }
-        if self.ai_script_name_rec != 0 {
-            // SAFETY: `ai_script_name_rec` was created with `ee_ustring_new` and is owned by `self`.
-            unsafe { ee_ustring_delete(self.ai_script_name_ustring()) };
-            self.ai_script_name_rec = 0;
+        // SAFETY: both handles were created with `ee_ustring_new` and are owned by `self`.
+        unsafe {
+            if self.name_rec != 0 {
+                ee_ustring_delete(self.name_ustring());
+                self.name_rec = 0;
+            }
+            if self.ai_script_name_rec != 0 {
+                ee_ustring_delete(self.ai_script_name_ustring());
+                self.ai_script_name_rec = 0;
+            }
         }
     }
 }

@@ -48,12 +48,13 @@ impl ContagionWorld for CppWorld {
     }
     fn enemies(&mut self, player: u64, other_player: u64) -> bool {
         // SAFETY: as `unit`; units' players are live
-        let t = unsafe { WorldRead::begin() };
-        let (Some(p), Some(o)) = (unsafe { PlayerView::of(&t, player) }, unsafe { PlayerView::of(&t, other_player) })
-        else {
-            return false;
-        };
-        p.enemy(o.id() as usize) != 0
+        unsafe {
+            let t = WorldRead::begin();
+            let (Some(p), Some(o)) = (PlayerView::of(&t, player), PlayerView::of(&t, other_player)) else {
+                return false;
+            };
+            p.enemy(o.id() as usize) != 0
+        }
     }
     fn reference(&mut self, unit: u64, on: bool) {
         call(EE_CONTAGION_WORLD_REFERENCE, unit, on as u64, 0, 0.0, std::ptr::null_mut());

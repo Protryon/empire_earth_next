@@ -209,8 +209,7 @@ pub unsafe fn ee_netmsg_capture_decision(kind: u32, values: *const i64, count: u
     if !capture::ee_app_capture_active() {
         return;
     }
-    // SAFETY: the caller's contract
-    let values = if count == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(values, count as usize) } };
+    let values = if count == 0 { &[][..] } else { std::slice::from_raw_parts(values, count as usize) };
     record(kind, values);
 }
 
@@ -224,15 +223,13 @@ pub unsafe fn ee_netmsg_capture_decision_sweep(rates: *const f32) {
     if !capture::ee_app_capture_active() {
         return;
     }
-    // SAFETY: the caller's contract
-    let rates = unsafe { *rates.cast::<[f32; 7]>() };
+    let rates = *rates.cast::<[f32; 7]>();
     let mut out = record;
     let mut d = Decisions { out: &mut out };
     if !TABLES_DONE.swap(true, Ordering::SeqCst) {
         d.tables();
     }
-    // SAFETY: the caller holds the world
-    let token = unsafe { WorldRead::begin() };
+    let token = WorldRead::begin();
     let Some(world) = WorldView::global(&token) else { return };
     for p in 1..world.num_players() as usize {
         let Some(player) = world.player(p) else { continue };
