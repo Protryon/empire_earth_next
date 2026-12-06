@@ -217,7 +217,7 @@ use crate::dialogobj::{dlg_call, EeWonDialog, EeWonDlgCall as Dlg};
 use crate::inputobj::{input_call, EeWonInput, EeWonInputCall as In};
 use crate::labelobj::{EeWonLabel, EeWonLabelCall as Lab};
 use crate::listobj::{list_call, EeWonList, EeWonListCall as List};
-use crate::menuobj::{ee_won_menu_call, EeWonMenu, EeWonMenuCall as Menu};
+use crate::menuobj::{EeWonMenu, EeWonMenuCall as Menu};
 use crate::msbtnobj::{ee_won_msbtn_call, EeWonMsBtnCall as Msb, EeWonMsButton};
 use crate::multiobj::{
     mhead_call, multi_call, EeWonMHead, EeWonMHeadCall as Head, EeWonMulti, EeWonMultiCall as Multi,
@@ -287,7 +287,7 @@ comp_layer_safe!(multi_layer, EeWonMulti, |o, v, a, b, c| multi_call(o, v, a, b,
 comp_layer_safe!(tree_layer, EeWonTree, |o, v, a, b, c| ee_won_tree_call(o, v, a, b, c), {
     HandleEvent => Tree::HandleEvent,
 });
-comp_layer_safe!(menu_layer, EeWonMenu, |o, v, a, b, c| ee_won_menu_call(o, v, a, b, c), {
+comp_layer_arc!(menu_layer, EeWonMenu, |o: &EeWonMenu, v, a, b, c| o.call(v, a, b, c), {
     MouseDown => Menu::MouseDown, MouseUp => Menu::MouseUp, MouseMove => Menu::MouseMove,
     TimerEvent => Menu::TimerEvent, HandleEvent => Menu::HandleEvent,
 });
@@ -341,7 +341,6 @@ pub(crate) fn layer_of(kind: crate::registry::EeWonGuiKind) -> EeWonLayerFn {
         G::List => list_layer,
         G::Multi => multi_layer,
         G::Tree => tree_layer,
-        G::Menu => menu_layer,
         G::Dialog => dlg_layer,
         G::Text => text_layer,
         G::MHead => mhead_layer,

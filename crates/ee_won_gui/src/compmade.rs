@@ -1018,7 +1018,11 @@ pub(crate) fn new_list_area(class: EeWonMadeClass, arg: isize) -> isize {
             (crate::multiobj::ee_won_multi_new(comp, host, list).cast(), Ctor::MultiListArea)
         }
         EeWonMadeClass::TreeArea => (crate::treeobj::ee_won_tree_new(comp, host, list).cast(), Ctor::TreeArea),
-        EeWonMadeClass::PopupMenu => (crate::menuobj::ee_won_menu_new(comp, host, list).cast(), Ctor::PopupMenu),
+        EeWonMadeClass::PopupMenu => {
+            let m = crate::menuobj::MenuRef::new(comp, host, list);
+            attach_widget(c, m.into_arc());
+            (std::ptr::null_mut(), Ctor::PopupMenu)
+        }
         _ => return c,
     };
     // SAFETY: the new component's subclass slot and its Rust object; the columns where the constructor takes them
@@ -1051,7 +1055,11 @@ fn free_list(c: isize, class: EeWonMadeClass, m: &mut Made) {
     match class {
         EeWonMadeClass::MultiListArea => crate::multiobj::multi_free(sub as *mut _),
         EeWonMadeClass::TreeArea => crate::treeobj::ee_won_tree_free(sub as *mut _),
-        EeWonMadeClass::PopupMenu => crate::menuobj::ee_won_menu_free(sub as *mut _),
+        EeWonMadeClass::PopupMenu => {
+            if let Some(menu) = detach_widget::<crate::menuobj::EeWonMenu>(c) {
+                crate::registry::unregister_widget(c as usize, &menu);
+            }
+        }
         _ => {}
     }
     crate::guisplit::ee_won_gui_list_game(c as *mut c_void, crate::guihost::EeWonGuiOp::TipEnd, 0, 0, 0, 0);

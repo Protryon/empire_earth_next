@@ -11,8 +11,9 @@
 //! Every method is the original's statements in order with the calls out at the same points (`guimenu` and
 //! `guiwin` keep the decisions). The state is behind a `RefCell` never borrowed across a call out.
 
-use crate::handles::{self, HandleTable, Handled, StateCell as RefCell};
+use crate::handles::StateCell as RefCell;
 use std::ffi::c_void;
+use std::sync::Arc;
 
 use crate::guictl::EeWonRect4;
 use crate::guihost::{EeWonGuiField as F, EeWonGuiHostFn, EeWonGuiOp as Op};
@@ -71,11 +72,27 @@ pub struct EeWonMenu {
     st: RefCell<MenuState>,
 }
 
-static MENU_TABLE: HandleTable<EeWonMenu> = HandleTable::new(3);
+/// Shared reference to a Rust PopupMenu (`Arc<EeWonMenu>`).
+#[derive(Clone)]
+pub struct MenuRef(Arc<EeWonMenu>);
 
-impl Handled for EeWonMenu {
-    fn handle_table() -> &'static HandleTable<Self> {
-        &MENU_TABLE
+impl std::ops::Deref for MenuRef {
+    type Target = EeWonMenu;
+    fn deref(&self) -> &EeWonMenu {
+        &self.0
+    }
+}
+
+impl MenuRef {
+    /// Creates a new Rust PopupMenu, registers it in the widget registry, and pushes its game layer.
+    pub fn new(component: *mut c_void, host: EeWonGuiHostFn, list: *const EeWonList) -> Self {
+        let arc = Arc::new(EeWonMenu::new(component, host, list));
+        crate::registry::register_widget(component as usize, &arc, Some(crate::compkind::menu_layer));
+        Self(arc)
+    }
+
+    pub(crate) fn into_arc(self) -> Arc<EeWonMenu> {
+        self.0
     }
 }
 
@@ -330,6 +347,7 @@ impl EeWonMenu {
 
 impl Drop for EeWonMenu {
     fn drop(&mut self) {
+        crate::registry::cleanup_dead::<EeWonMenu>(self.comp);
         // the original's members go in reverse order: the submenu's item, then the submenu
         let (sub, item) = {
             let mut s = self.st.borrow_mut();
@@ -342,28 +360,6 @@ impl Drop for EeWonMenu {
             self.op1(Op::ChildRelease, sub);
         }
     }
-}
-
-// ---- the C ABI
-
-/// A new Rust PopupMenu for the C++ `component`, its calls out through `host`, its base the Rust list `list`.
-pub fn ee_won_menu_new(component: *mut c_void, host: EeWonGuiHostFn, list: *const EeWonList) -> *mut EeWonMenu {
-    let made = handles::insert(EeWonMenu::new(component, host, list));
-    crate::registry::register(component, crate::registry::EeWonGuiKind::Menu, made as *const std::ffi::c_void);
-    made
-}
-
-/// Frees a Rust PopupMenu (`menu` came from `ee_won_menu_new`, or is NULL).
-pub fn ee_won_menu_free(menu: *mut EeWonMenu) {
-    if !menu.is_null() {
-        crate::registry::unregister(menu as *const std::ffi::c_void);
-        drop(handles::remove::<EeWonMenu>(menu as usize));
-    }
-}
-
-/// One of PopupMenu's methods (`EeWonMenuCall`).
-pub fn ee_won_menu_call(menu: *const EeWonMenu, call: EeWonMenuCall, a: isize, b: isize, c: isize) -> isize {
-    handles::lookup::<EeWonMenu>(menu as usize).map_or(0, |m| m.call(call, a, b, c))
 }
 
 #[cfg(test)]

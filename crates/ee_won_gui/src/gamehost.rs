@@ -358,7 +358,7 @@ fn scroll_virt(c: isize, v: ScrollVirt, a: isize) -> isize {
             }
             list.map_or(0, |l| l.call(L::NotifyMouseItemGone, 0, 0, 0))
         }
-        V::ListSelChangedHook => hobj::<crate::menuobj::EeWonMenu>(c)
+        V::ListSelChangedHook => crate::registry::lookup_arc::<crate::menuobj::EeWonMenu>(c)
             .map_or(0, |m| m.call(crate::menuobj::EeWonMenuCall::ListSelChangedHook, 0, 0, 0)),
         V::Sort => {
             if !find(c, G::Tree).is_null() {
