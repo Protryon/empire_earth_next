@@ -21,7 +21,6 @@ use crate::units::rec;
 use crate::units::u12a_small::*;
 use crate::units::uc_is::{EE_UNITS_UC_IS_AIR_BASE, EE_UNITS_UC_IS_TRANSPORT};
 use crate::world::layout::{layout, EeWorldLayout};
-use crate::world::map_fields::EeUnitsRtsMapFields;
 use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
 use crate::world::unit_arrays::RawArray;
@@ -29,6 +28,7 @@ use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLi
 use crate::world::unit_fields::{
     EeCxxOrbital, EeCxxWheel, EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields,
 };
+use crate::world::WorldRead;
 use std::os::raw::{c_long, c_ulong};
 use std::ptr::{addr_of, addr_of_mut};
 
@@ -560,7 +560,7 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 }
                 f[0] = b as c_long as f32;
                 f[1] = c as c_long as f32;
-                f[2] = *at::<f32>(tile as u64, l.tile_height);
+                f[2] = crate::world::map::tile_mut(tile as u64).map_or(0.0, |t| t.height());
                 0
             }
             EE_UNITS_CU_APPROACH_ATTACH => {
@@ -1322,13 +1322,15 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
                     .and_then(|i| crate::world::view::ClassView::by_index(&t, i))
                     .map_or(0, |k| k.handle() as i64)
             }
-            // the map's tiles (the units on one: its node list)
+            // the map's tiles (the units on one: snapshot cursor over `Tile::units`)
             EE_UNITS_CU_MAP_TILE => map_tile(b, c),
-            EE_UNITS_CU_TILE_TERRAIN => long(*at::<c_long>(a, l.tile_terrain_type)),
-            EE_UNITS_CU_TILE_LEVEL => i64::from(*at::<i8>(a, l.tile_ai_value)),
-            EE_UNITS_CU_TILE_FIRST_NODE => word(a, l.tile_units) as i64,
-            EE_UNITS_CU_NODE_NEXT => word(a, l.unit_node_next) as i64,
-            EE_UNITS_CU_NODE_COMPLEX => U(word(a, l.unit_node_unit), l).complex().0 as i64,
+            EE_UNITS_CU_TILE_TERRAIN => crate::world::map::tile_mut(a).map_or(0, |t| i64::from(t.terrain_type())),
+            EE_UNITS_CU_TILE_LEVEL => crate::world::map::tile_mut(a).map_or(0, |t| i64::from(t.ai_value())),
+            EE_UNITS_CU_TILE_FIRST_NODE => {
+                crate::world::map::tile_mut(a).map_or(0, |t| crate::world::map::tile_cursor::first(t) as i64)
+            }
+            EE_UNITS_CU_NODE_NEXT => crate::world::map::tile_cursor::next(a) as i64,
+            EE_UNITS_CU_NODE_COMPLEX => U(crate::world::map::tile_cursor::unit(a), l).complex().0 as i64,
             EE_UNITS_CU_GAME_TIME => game_time(),
             // the goal queues (Rust's: goals.rs; past the queues the C++ indexed unchecked)
             EE_UNITS_CU_S_NUM_GOAL_QUEUES | EE_UNITS_CU_GOAL_QUEUE_COUNT => goals::unit_queues(unit).len() as i64,
@@ -1671,7 +1673,8 @@ pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Opti
                 if map == 0 {
                     0
                 } else {
-                    word(map, l.map_unit_regions) as i64
+                    let t = WorldRead::begin();
+                    crate::world::MapView::of(&t, map).map_or(0, |m| m.as_map().unit_regions_handle() as i64)
                 }
             }
             EE_UNITS_EU_SET_TILE => {
@@ -1679,7 +1682,9 @@ pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Opti
                 0
             }
             EE_UNITS_EU_MAP_TILE_EXISTS => i64::from(map_tile(b, c) != 0),
-            EE_UNITS_EU_TERRAIN_OF => long(*at::<c_long>(word(o.0, l.unit_tile()), l.tile_terrain_type)),
+            EE_UNITS_EU_TERRAIN_OF => {
+                crate::world::map::tile_mut(word(o.0, l.unit_tile())).map_or(0, |t| i64::from(t.terrain_type()))
+            }
             // units round 14: EEComplexUnit::ApplyMorale (the formula's CBMO record as the C++ made it)
             EE_UNITS_EU_APPLY_MORALE => {
                 let cx = u.complex().cx();
@@ -1963,10 +1968,12 @@ pub(crate) unsafe fn uh_view(op: i32, a: u64, b: u64, _c: i64, _d: i64, f: &mut 
     let v = unsafe {
         match op {
             EE_UNITS_UH_MAP_TILE => map_tile(_c, _d),
-            EE_UNITS_UH_TILE_UNITS => word(b, l.tile_units) as i64,
-            EE_UNITS_UH_NODE_NEXT => word(b, l.unit_node_next) as i64,
+            EE_UNITS_UH_TILE_UNITS => {
+                crate::world::map::tile_mut(b).map_or(0, |t| crate::world::map::tile_cursor::first(t) as i64)
+            }
+            EE_UNITS_UH_NODE_NEXT => crate::world::map::tile_cursor::next(b) as i64,
             EE_UNITS_UH_TILE_HEIGHT => {
-                f[0] = *at::<f32>(b, l.tile_height);
+                f[0] = crate::world::map::tile_mut(b).map_or(0.0, |t| t.height());
                 0
             }
             EE_UNITS_UH_TILE_X => long((*id().rts()).mTileX),
@@ -2121,17 +2128,18 @@ pub(crate) unsafe fn ck_view(op: i32, a: u64, c: i64, d: i64, f: &mut [f32; 4]) 
             }
             EE_UNITS_CK_TERRAIN => match map_tile(c, d) {
                 0 => -1,
-                tile => long(*at::<c_long>(tile as u64, l.tile_terrain_type)),
+                tile => crate::world::map::tile_mut(tile as u64).map_or(-1, |t| i64::from(t.terrain_type())),
             },
             EE_UNITS_CK_IS_EDGE => {
-                let map = world_map();
-                let r = at::<EeUnitsRtsMapFields>(map, std::mem::offset_of!(crate::world::heads::MapHead, rts) as u64);
+                let t = WorldRead::begin();
+                let m = crate::world::MapView::of(&t, world_map())?;
+                let r = &m.as_map().rts;
                 let (x, y) = (c as c_long, d as c_long);
                 i64::from(
-                    x.wrapping_add(y) == (*r).mL195608
-                        || y.wrapping_sub(x) == (*r).mL195610
-                        || x.wrapping_add(y) == (*r).mL19560C
-                        || x.wrapping_sub(y) == (*r).mL195610,
+                    x.wrapping_add(y) == r.mL195608
+                        || y.wrapping_sub(x) == r.mL195610
+                        || x.wrapping_add(y) == r.mL19560C
+                        || x.wrapping_sub(y) == r.mL195610,
                 )
             }
             EE_UNITS_CK_IS_LAND => i64::from(crate::astar::continent_grid::is_land(c as i32)),

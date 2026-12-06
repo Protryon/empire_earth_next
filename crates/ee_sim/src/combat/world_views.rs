@@ -21,7 +21,6 @@ use crate::combat::world::{
     EE_COMBAT_W_SPARKS_ON, EE_COMBAT_W_SPECIAL_EFFECT, EE_COMBAT_W_SPECIAL_OFF,
 };
 use crate::world::effects::{effects, EffectPlace, EffectRequest};
-use crate::world::layout::layout;
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
 use crate::world::view::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
 use ee_base::math::types::Ge3DPoint;
@@ -237,13 +236,6 @@ fn point_args(a: &mut EeCombatWorldArgs, p: [f32; 3], result: u64) -> u64 {
     result
 }
 
-/// # Safety
-/// `object + offset` holds a live pointer member.
-unsafe fn pointer(object: u64, offset: u64) -> u64 {
-    // SAFETY: the caller's contract
-    unsafe { std::ptr::read((object as usize + offset as usize) as *const usize) as u64 }
-}
-
 fn complex_mut(u: &UnitView<'_>) -> *mut EeUnitsComplexUnitFields {
     u.complex().ptr() as *mut EeUnitsComplexUnitFields
 }
@@ -327,16 +319,13 @@ pub unsafe fn world_op(
         EE_COMBAT_W_TILE_UNITS => {
             let (x, y) = (a[0] as c_long as i64, a[1] as c_long as i64);
             return Some(match WorldView::global(t)?.map()?.tile(x, y) {
-                // SAFETY: a live tile's node list head
-                Some(tile) => unsafe { pointer(tile.handle(), layout().tile_units) },
+                Some(tile) => crate::world::map::tile_cursor::first(tile.as_tile()),
                 None => 0,
             });
         }
-        // SAFETY: a live node's next
-        EE_COMBAT_W_NODE_NEXT => return Some(unsafe { pointer(object, layout().unit_node_next) }),
+        EE_COMBAT_W_NODE_NEXT => return Some(crate::world::map::tile_cursor::next(object)),
         EE_COMBAT_W_NODE_UNIT => {
-            // SAFETY: a live node's unit (an `EEUnit*`)
-            let node_unit = unsafe { pointer(object, layout().unit_node_unit) };
+            let node_unit = crate::world::map::tile_cursor::unit(object);
             return Some(unit(node_unit)?.complex_unit_handle());
         }
         EE_COMBAT_W_LAST_ATTACKER => return Some(unit(object)?.last_attacker_handle()),

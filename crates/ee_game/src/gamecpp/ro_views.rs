@@ -29,7 +29,6 @@ use ee_render::gfx::ro_terrain::{
 };
 use ee_render::gfx::shadows::{ee_gfx_ground_shadows_render, EeGfxShadow, EeGfxShadowScene, EeGfxUnitShadow};
 use ee_sim::world::map_fields::EeMapColoredRectangle;
-use ee_sim::world::unit_arrays::RawArray;
 
 use super::globals;
 use super::rast::{
@@ -279,7 +278,7 @@ pub extern "C" fn ee_gamecpp_te_frame_starting(ro: *mut c_void) {
     unsafe { ee_ge_tm_update_fog_of_war(world_mesh().cast_mut(), all_seen) };
     // the map's tile runs as of this frame, drawn as grid lines (gGridRuns 0x5290a0)
     // SAFETY: the world's map's runs, copied under the world's lock
-    let runs = unsafe { (*crate::rts::map::objects_of(super::map::world_map())).mTileRuns.as_slice() }
+    let runs = unsafe { crate::rts::map::map_ref(super::map::world_map()).tile_runs.as_slice() }
         .iter()
         .map(|r| [r.mStartX, r.mStartY, r.mEndX, r.mEndY])
         .collect();
@@ -469,18 +468,18 @@ pub fn ee_gamecpp_sn_take() {
 pub fn ee_gamecpp_sn_take_terrain() {
     let map = super::map::world_map();
     let mut colored = Vec::new();
-    // SAFETY: the world's map's record
-    let o = (map != 0).then(|| unsafe { &mut *crate::rts::map::objects_of(map) });
-    if let Some(o) = o.filter(|o| !o.mColoredRectangles.is_empty()) {
-        let lock = o.mCriticalSectionForColoredRectangles as *const ee_base::ts::EeTsSection;
+    // SAFETY: the world's live `Map`
+    let m = (map != 0).then(|| unsafe { crate::rts::map::map_mut(map) });
+    if let Some(m) = m.filter(|m| !m.colored_rectangles.is_empty()) {
+        let lock = m.colored_rectangles_lock_handle() as *const ee_base::ts::EeTsSection;
         // SAFETY: the map's lock (an ee_base ts section)
         unsafe { ee_base::ts::ee_ts_section_enter(lock) };
-        for i in (0..o.mColoredRectangles.len()).rev() {
-            let c = o.mColoredRectangles.as_slice()[i];
+        for i in (0..m.colored_rectangles.len()).rev() {
+            let c = m.colored_rectangles[i];
             if c.mOpacity != 0.0 {
                 colored.push(c);
             } else {
-                o.mColoredRectangles.remove(i);
+                m.colored_rectangles.remove(i);
             }
         }
         // SAFETY: as above

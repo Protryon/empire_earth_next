@@ -78,10 +78,7 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
         }
         EE_SCENARIO_WX_NODE_REFUSED | EE_SCENARIO_WX_NODE_CREATE => {
             let s = run();
-            // SAFETY: the tile walk's live node (`mNode->mUnit`, a live unit)
-            let u = unsafe {
-                *((s.mNode as usize + ee_sim::world::layout::layout().unit_node_unit as usize) as *const usize)
-            };
+            let u = ee_sim::world::map::tile_cursor::unit(s.mNode as usize as u64) as usize;
             let r = ee_sim::units::rec::rts(u as u64);
             // SAFETY: the unit's record; the calamity class's call as the C++ statement's
             unsafe {

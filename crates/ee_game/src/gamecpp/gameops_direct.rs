@@ -1932,8 +1932,11 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn tile_units(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { *((p + layout().tile_units as usize) as *const P) as i64 }
+        if p == 0 {
+            return 0;
+        }
+        // SAFETY: live `Tile`
+        unsafe { ee_sim::world::map::tile_cursor::first(&*(p as *const ee_sim::world::Tile)) as i64 }
     }
 
     /// `MeshValidTile`.

@@ -12,7 +12,9 @@
 //! - **WP-D (Goals & groups):** `Arena<GoalId, Goal>`, `Arena<GroupId, Group>`.
 //! - **WP-E (Units & effects):** `Arena<UnitId, Unit>`, `BTreeMap<SavedUnitId, UnitId>`, `Arena<EffectId, Effect>`.
 
-use crate::ids::{ClassId, PlayerId};
+use crate::astar::objects::{Area, AreaTable};
+use crate::ids::{AreaId, ClassId, PlayerId};
+use crate::world::map::Map;
 use crate::world::player::{ComputerPlayer, Player};
 use crate::world::unit_class::{UnitClass, UnitClassTable};
 /// The simulation world owned by `ee_game` and passed `&mut World` into simulation entry points.
@@ -27,7 +29,8 @@ pub struct World {
     pub cp_timers: crate::cp::timers::State,
 
     // ---- WP-C: Map, tiles and areas (TilePos -> Tile, Arena<AreaId, _>) ----
-    // (populated by WP-C)
+    map: Option<Box<Map>>,
+    areas: AreaTable,
 
     // ---- WP-D: Goals and groups (Arena<GoalId, _>, Arena<GroupId, _>) ----
     // (populated by WP-D)
@@ -44,6 +47,8 @@ impl Default for World {
             unit_classes: UnitClassTable::default(),
             players: std::array::from_fn(|_| None),
             cp_timers: crate::cp::timers::State::new(),
+            map: None,
+            areas: AreaTable::default(),
             tick_count: 0,
         }
     }
@@ -179,6 +184,45 @@ impl World {
     /// Releases every unit class and clears the unit-class table (process shutdown).
     pub fn clear_unit_classes(&mut self) {
         self.unit_classes.clear();
+    }
+
+    // ---- WP-C: Map and tiles ----
+
+    /// Shared access to the active map, if one exists.
+    pub fn map(&self) -> Option<&Map> {
+        self.map.as_deref()
+    }
+
+    /// Mutable access to the active map, if one exists.
+    pub fn map_mut(&mut self) -> Option<&mut Map> {
+        self.map.as_deref_mut()
+    }
+
+    /// Installs an owned [`Map`] in this world, returning its stable transitional handle.
+    pub fn install_map(&mut self, map: Box<Map>) -> u64 {
+        let handle = map.as_handle();
+        self.map = Some(map);
+        handle
+    }
+
+    /// Removes and returns the active [`Map`], if any.
+    pub fn take_map(&mut self) -> Option<Box<Map>> {
+        self.map.take()
+    }
+
+    /// Shared access to the owned continent-manager area table.
+    pub fn areas(&self) -> &AreaTable {
+        &self.areas
+    }
+
+    /// Mutable access to the owned continent-manager area table.
+    pub fn areas_mut(&mut self) -> &mut AreaTable {
+        &mut self.areas
+    }
+
+    /// Looks up an area by [`AreaId`].
+    pub fn area(&self, id: AreaId) -> Option<&Area> {
+        self.areas.get(id)
     }
 }
 

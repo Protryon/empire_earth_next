@@ -14,7 +14,6 @@ use crate::tech::area_effect::{
     EeAreaEffectCount, EeAreaEffectFields, EeAreaEffectTemplateFields, EeAreaEffectTemplateLinks,
 };
 use crate::tech::nodes::{EeTechNodeFields, EeTechTreeFields};
-use crate::world::map_fields::{EeMapObjects, EeUnitsMapFields, EeUnitsRtsMapFields};
 use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
 use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
@@ -66,14 +65,6 @@ ee_base::record_head! {
 
 /// Compatibility alias for [`crate::world::player::Player`] while WP-A/WP-E callers migrate off `PlayerHead`.
 pub use crate::world::player::Player as PlayerHead;
-
-ee_base::record_head! {
-    /// `EEMap : EeUnitsRtsMapFields, EeUnitsMapFields, EeMapObjects` (the original's RTSMap folded in; no vtable since
-    /// FSPersistent left it). The views read a map's records at these offsets (`MapView`).
-    pub struct MapHead for "EEMap" {
-        records { rts: EeUnitsRtsMapFields, fields: EeUnitsMapFields, objects: EeMapObjects }
-    }
-}
 
 ee_base::record_head! {
     /// `EETechTreeNode : EeTechNodeFields` (no vtable).

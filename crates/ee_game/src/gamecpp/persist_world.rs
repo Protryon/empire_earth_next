@@ -114,12 +114,6 @@ fn at<T: Copy>(object: P, offset: u64) -> T {
     unsafe { *((object + offset as usize) as *const T) }
 }
 
-/// The member of type T at `object + offset` set to `value`.
-fn put<T>(object: P, offset: u64, value: T) {
-    // SAFETY: as at
-    unsafe { *((object + offset as usize) as *mut T) = value }
-}
-
 /// `gWorld.mMap` (0: none).
 fn map() -> P {
     super::map::world_map()
@@ -135,7 +129,11 @@ fn map_size(map: P) -> i64 {
 
 /// The map's `mTiles[i]`.
 fn map_tile_at(map: P, i: i64) -> P {
-    at(at::<P>(map, lay().map_tiles), i as u64 * std::mem::size_of::<P>() as u64)
+    if map == 0 {
+        return 0;
+    }
+    // SAFETY: live `Map`
+    unsafe { crate::rts::map::map_ref(map).tile_by_grid_index(i as usize).map_or(0, |t| t.as_handle() as P) }
 }
 
 fn player(i: u64) -> P {
@@ -627,25 +625,30 @@ pub unsafe extern "C" fn ee_gamecpp_pworld_host(ctx: *mut c_void, op: i32, io: *
             }
         }
         EE_UNITS_WORLD_TILE_UNITS | EE_UNITS_WORLD_TILE_SET => {
-            let tile = map_tile_at(map(), io.a);
-            let mut n: usize = 0;
-            let mut node =
-                if tile != 0 { crate::gamecpp::gameops_direct::tile_units(tile, &[], &[]) as usize } else { 0 };
-            while node != 0 {
-                if op == EE_UNITS_WORLD_TILE_UNITS {
-                    fill(io, n, at::<P>(node, lay().unit_node_unit) as u64);
-                } else if n as i64 == io.b {
-                    // SAFETY: the list holds the unit
-                    put(node, lay().unit_node_unit, unsafe { *io.list } as P);
-                }
-                node = at(node, lay().unit_node_next);
-                n += 1;
+            let tile = map_tile_at(map(), io.a) as *mut ee_sim::world::Tile;
+            if tile.is_null() {
+                return 0;
             }
-            n as i64
+            // SAFETY: live `Tile` owned by `map()`
+            let tile = unsafe { &mut *tile };
+            if op == EE_UNITS_WORLD_TILE_UNITS {
+                for (n, &u) in tile.units().iter().enumerate() {
+                    fill(io, n, u);
+                }
+            } else {
+                // SAFETY: the list holds the unit
+                tile.set_unit_at(io.b as usize, unsafe { *io.list });
+            }
+            tile.units().len() as i64
         }
         EE_UNITS_WORLD_REGION_ORDER | EE_UNITS_WORLD_REGION_RESTORE => {
             let map = map();
-            let table = if map != 0 { at::<P>(map, lay().map_unit_regions) } else { 0 } as *mut EeCombatUnitRegions;
+            let table = if map != 0 {
+                // SAFETY: live `Map`
+                unsafe { crate::rts::map::map_ref(map).unit_regions_handle() }
+            } else {
+                0
+            } as *mut EeCombatUnitRegions;
             if op == EE_UNITS_WORLD_REGION_RESTORE {
                 // SAFETY: the list holds `cap` ids
                 let ids: Vec<u32> = (0..io.cap).map(|i| unsafe { *io.list.add(i) } as u32).collect();
@@ -998,7 +1001,8 @@ fn apply_tile_types(types: &[c_long]) {
             let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize;
             let t = types[(y * size + x) as usize];
             if tile != 0 && t >= 0 {
-                put::<c_long>(tile, lay().tile_terrain_type, t);
+                // SAFETY: live `Tile` owned by `map`
+                unsafe { (*(tile as *mut ee_sim::world::Tile)).set_terrain_type(t as i32) };
             }
         }
     }

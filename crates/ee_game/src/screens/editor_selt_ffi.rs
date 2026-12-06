@@ -145,7 +145,7 @@ fn world(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
     };
     let mesh = || {
         // SAFETY: the world's live map's objects
-        unsafe { (*crate::rts::map::objects_of(records::g_rts().mMap as usize)).mTerrainMesh as *mut c_void }
+        unsafe { crate::rts::map::map_ref(records::g_rts().mMap as usize).terrain_mesh_handle() as *mut c_void }
     };
     let editor = || crate::screens::editor_form_ffi::editor_rust() as usize;
     // SAFETY: (every arm) the statement's live objects, as the C++ statement used them

@@ -151,11 +151,12 @@ pub(crate) fn answer(op: i32, io: &mut EeAStarCmIo) -> Option<i64> {
                 map(&t).map_or(-1, |m| m.size())
             }
             cm_io::EE_ASTAR_CM_SET_AI_VALUE => {
-                // `EETile::mAIValue` of the map's tile (none off the map or without a map)
+                // `Tile::ai_value` of the map's tile (none off the map or without a map)
                 let t = token();
                 if let Some(tl) = tile(&t, x as i64, y as i64) {
-                    let at = tl.handle() as usize + crate::world::layout::layout().tile_ai_value as usize;
-                    *(at as *mut i8) = io.i[2] as i8;
+                    if let Some(tile) = crate::world::map::tile_mut(tl.handle()) {
+                        tile.set_ai_value(io.i[2] as i8);
+                    }
                 }
                 0
             }

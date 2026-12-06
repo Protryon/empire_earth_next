@@ -8,8 +8,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::uc_view::word;
-use crate::world::layout::layout;
 use crate::world::view::{ClassView, PlayerView, TileView, UnitView, WorldRead, WorldView};
 use crate::world_field;
 use std::os::raw::{c_long, c_ulong, c_void};
@@ -103,14 +101,14 @@ pub(crate) fn dm_plain(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
         }
         EE_UNITS_DM_PLAYER_ID => i64::from(pl()?.id()),
         EE_UNITS_DM_SAVES_VIS_MAP => i64::from(pl()?.save_vis_map()),
-        // SAFETY: a live tile's node list
-        EE_UNITS_DM_TILE_FIRST_NODE => unsafe { word(a, layout().tile_units) as i64 },
+        // SAFETY: a live tile
+        EE_UNITS_DM_TILE_FIRST_NODE => unsafe {
+            TileView::of(&t, a).map_or(0, |tl| crate::world::map::tile_cursor::first(tl.as_tile()) as i64)
+        },
         // SAFETY: a live tile
         EE_UNITS_DM_TILE_VISIBILITY => i64::from(unsafe { TileView::of(&t, a) }?.visibility(b as c_ulong as usize)),
-        // SAFETY: a live tile node's members
-        EE_UNITS_DM_NODE_UNIT => unsafe { word(a, layout().unit_node_unit) as i64 },
-        // SAFETY: as above
-        EE_UNITS_DM_NODE_NEXT => unsafe { word(a, layout().unit_node_next) as i64 },
+        EE_UNITS_DM_NODE_UNIT => crate::world::map::tile_cursor::unit(a) as i64,
+        EE_UNITS_DM_NODE_NEXT => crate::world::map::tile_cursor::next(a) as i64,
         EE_UNITS_DM_UNIT_TYPE => u()?.class()?.unit_type() as i64,
         EE_UNITS_DM_CLASS_FLAG => {
             let k = u()?.class()?;

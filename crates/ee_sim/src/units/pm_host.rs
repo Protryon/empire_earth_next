@@ -731,13 +731,19 @@ impl PmHost for Game {
         }
     }
     fn tile_unit_first(&mut self, tile: u64) -> u64 {
-        pointer_at(tile, layout().tile_units)
+        if tile == 0 {
+            return 0;
+        }
+        // SAFETY: a live tile of the map
+        let t = unsafe { WorldRead::begin() };
+        unsafe { crate::world::view::TileView::of(&t, tile) }
+            .map_or(0, |v| crate::world::map::tile_cursor::first(v.as_tile()))
     }
     fn tile_unit_next(&mut self, node: u64) -> u64 {
-        pointer_at(node, layout().unit_node_next)
+        crate::world::map::tile_cursor::next(node)
     }
     fn tile_unit(&mut self, node: u64) -> u64 {
-        pointer_at(node, layout().unit_node_unit)
+        crate::world::map::tile_cursor::unit(node)
     }
     fn is_edge_tile(&mut self, x: i32, y: i32) -> bool {
         (crate::host::game().ee_units_pm_host_is_edge_tile)(x, y) != 0

@@ -14,7 +14,6 @@ use crate::units::cls_level_host::*;
 use crate::units::cls_move_host::*;
 use crate::units::cls_status_host::*;
 use crate::units::uc_view::air_traffic;
-use crate::world::layout::layout;
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 use crate::world::view::{UnitView, WorldRead, WorldView};
 use crate::world_field;
@@ -116,11 +115,9 @@ pub(crate) fn cls_mv_view(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUn
             0
         }
         EE_UNITS_CLS_LV_SET_TILE_HEIGHT => {
-            if a == 0 {
-                return None;
-            }
-            // SAFETY: the map tile `a`'s height member
-            unsafe { std::ptr::write((a as usize + layout().tile_height as usize) as *mut f32, io.f) };
+            // SAFETY: the map tile `a` is a live `Tile`
+            let tile = unsafe { crate::world::map::tile_mut(a) }?;
+            tile.set_height(io.f);
             0
         }
         _ => return None,

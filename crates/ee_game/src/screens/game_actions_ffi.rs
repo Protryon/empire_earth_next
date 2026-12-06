@@ -55,15 +55,6 @@ fn uc_is(class: u64, which: i32) -> i64 {
     ee_sim::units::uc_is::ee_units_uc_is(class, which) as i64
 }
 
-/// A pointer member at `object + offset` (a tile's or a unit node's: the world layout's offsets).
-///
-/// # Safety
-/// `object` is a live object whose member at `offset` is a pointer.
-unsafe fn pointer_at(object: usize, offset: u64) -> i64 {
-    // SAFETY: the caller's contract
-    unsafe { *((object + offset as usize) as *const usize) as i64 }
-}
-
 /// The cases the world's records and Rust's objects answer (were `ee_screenscpp_ga`'s one-statement reads and
 /// writes of the units', classes', groups', players', tiles' and world's plain members, the group calls and Rust's
 /// globals): None for the others, which the C++ cases run. `p` is the case's object (a unit: an `EEUnit*` or, with
@@ -101,7 +92,7 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
         }
         _ => {}
     }
-    let l = layout::get()?;
+    let _ = layout::get()?;
     // SAFETY: the actions run on the UI thread over the world the C++ cases read in place, as they did
     let token = unsafe { WorldRead::begin() };
     let world = WorldView::global(&token)?;
@@ -240,10 +231,13 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
             let tile = unsafe { TileView::of(&token, p as u64) }?;
             (tile.visibility(pl.id() as usize) > 0 || pl.sees_all()) as i64
         }
-        // SAFETY (these): p a live tile or node, the layout's offsets of its pointer members
-        _ if key == EE_SCREENS_GAH_T_FIRST => unsafe { pointer_at(p, l.tile_units) },
-        _ if key == EE_SCREENS_GAH_T_NEXT => unsafe { pointer_at(p, l.unit_node_next) },
-        _ if key == EE_SCREENS_GAH_T_NODE_UNIT => unsafe { pointer_at(p, l.unit_node_unit) },
+        _ if key == EE_SCREENS_GAH_T_FIRST => {
+            // SAFETY: live `Tile`
+            unsafe { TileView::of(&token, p as u64) }
+                .map_or(0, |t| ee_sim::world::map::tile_cursor::first(t.as_tile()) as i64)
+        }
+        _ if key == EE_SCREENS_GAH_T_NEXT => ee_sim::world::map::tile_cursor::next(p as u64) as i64,
+        _ if key == EE_SCREENS_GAH_T_NODE_UNIT => ee_sim::world::map::tile_cursor::unit(p as u64) as i64,
         // the map: its presence, tile (i1, i2) (0 off the map), the tile p's height
         (EE_SCREENS_GA_OP_MAP, EE_SCREENS_GA_M_EXISTS) => world.map().is_some() as i64,
         _ if key == EE_SCREENS_GAH_M_TILE_PTR => {
