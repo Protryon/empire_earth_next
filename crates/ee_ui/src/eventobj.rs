@@ -7,7 +7,9 @@
 //! Every call out is an [`EeUiOp`] on the host `UIEvent::HostOp` (`UIManager.cpp`): on the record (630, 631) or on the
 //! file (the UI database file's ops shared with the background table, 597..600, and the owners' 632, 633).
 
+use core::any::Any;
 use core::ffi::{c_int, c_long, c_ulong, c_void};
+use std::sync::Arc;
 
 use crate::event::{self, DbEvent, EventCountHost, EventsHost};
 use crate::obj::{EeUiHostFn, EeUiOp as Op, Host};
@@ -23,6 +25,15 @@ pub struct EeUiEventFields {
     pub mEventKind: EeUiEventKind,
     /// The class's members (its code and arguments, its Rust object, its count: by the kind).
     pub mEventArgs: [usize; 3],
+    /// Optional typed shared payload owned by the event (e.g. `SliderChangeRef`, `SeeEventRef`).
+    pub payload: Option<Arc<dyn Any + Send + Sync>>,
+}
+
+impl EeUiEventFields {
+    /// Clones the typed payload `T` stored on this event, if present and matching `T`.
+    pub fn payload<T: Any + Send + Sync + 'static>(&self) -> Option<Arc<T>> {
+        self.payload.as_ref()?.clone().downcast::<T>().ok()
+    }
 }
 
 /// A `UIEvent`'s class (LLE/UI round 11: the seven subclasses that only overrode `ProcessEvent` are this kind).
@@ -99,6 +110,17 @@ unsafe extern "C" fn drop_rust_event(object: *mut c_void) {
 
 /// Allocates a `UIEvent` in Rust (`new UIEvent(kind, a, b, c)`). Freed via `UReferenceCounter::Dereference`.
 pub fn event_new(kind: EeUiEventKind, a: usize, b: usize, c: usize) -> *mut c_void {
+    event_new_payload(kind, a, b, c, None)
+}
+
+/// Allocates a `UIEvent` in Rust with an optional typed shared payload.
+pub fn event_new_payload(
+    kind: EeUiEventKind,
+    a: usize,
+    b: usize,
+    c: usize,
+    payload: Option<Arc<dyn Any + Send + Sync>>,
+) -> *mut c_void {
     const _: () = assert!(core::mem::offset_of!(RustEvent, fields) == 16);
     // SAFETY: `drop_rust_event` deletes a `RustEvent`
     let ref_kind = unsafe {
@@ -107,7 +129,7 @@ pub fn event_new(kind: EeUiEventKind, a: usize, b: usize, c: usize) -> *mut c_vo
     Box::into_raw(Box::new(RustEvent {
         kind: ref_kind,
         count: 1,
-        fields: EeUiEventFields { mInitializeCount: 0, mEventKind: kind, mEventArgs: [a, b, c] },
+        fields: EeUiEventFields { mInitializeCount: 0, mEventKind: kind, mEventArgs: [a, b, c], payload },
     })) as *mut c_void
 }
 

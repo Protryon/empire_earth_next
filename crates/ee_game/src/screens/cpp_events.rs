@@ -80,12 +80,21 @@ mod ffi {
         unsafe {
             match kind {
                 K::ScenarioEditor if drop => {
-                    crate::screens::editor_whole_ffi::ee_screens_see_free(args[0] as *mut _);
+                    if let Some(ev) =
+                        (*rec).payload::<std::sync::Mutex<Option<crate::screens::editor_events::SeeKind>>>()
+                    {
+                        crate::screens::editor_whole_ffi::ee_screens_see_free(&ev);
+                    }
                     0
                 }
                 K::ScenarioEditor => {
-                    crate::screens::editor_whole_ffi::ee_screens_see_process(args[0] as *const _, form, entity)
-                        as c_long
+                    if let Some(ev) =
+                        (*rec).payload::<std::sync::Mutex<Option<crate::screens::editor_events::SeeKind>>>()
+                    {
+                        crate::screens::editor_whole_ffi::ee_screens_see_process(&ev, form, entity) as c_long
+                    } else {
+                        0
+                    }
                 }
                 _ if drop => 0,
                 K::Screen => ee_screens_event_args(args[0] as u32, args[1], args[2], form, entity),

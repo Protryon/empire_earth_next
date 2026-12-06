@@ -1797,8 +1797,10 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                     a[3] as i32,
                     a[4] as i32,
                 );
-                (*crate::screens::actions::ga_fields(act as usize)).mAction = w.cast();
-                crate::screens::editor_whole_ffi::ee_screens_sew_begin(w);
+                (*crate::screens::actions::ga_fields(act as usize)).mAction = w.clone();
+                if let Some(ref w) = w {
+                    crate::screens::editor_whole_ffi::ee_screens_sew_begin(w);
+                }
                 act as usize as i64
             }
         }

@@ -105,10 +105,10 @@ unsafe fn unit_deref(u: usize) {
     }
 }
 
-/// `ee_screenscpp_see_wrap`: wraps an `EeScreensSeeEvent*` in a Rust-allocated `UIEvent`.
-/// cbindgen:ignore
-pub unsafe extern "C" fn see_wrap(event: *mut c_void) -> *mut c_void {
-    ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::ScenarioEditor, event as usize, 0, 0)
+/// Wraps an optional [`SeeEventRef`] in a Rust-allocated `UIEvent`.
+pub fn see_wrap(event: Option<crate::screens::editor_events::SeeEventRef>) -> *mut c_void {
+    let payload = event.map(|e| e as std::sync::Arc<dyn core::any::Any + Send + Sync>);
+    ee_ui::eventobj::event_new_payload(ee_ui::eventobj::EeUiEventKind::ScenarioEditor, 0, 0, 0, payload)
 }
 
 /// `ee_screenscpp_sea_new`: allocates an `EESEARust` (`EE_SCREENS_GA_EDITOR_WHOLE`) and begins its `SewAction`.
@@ -129,8 +129,10 @@ pub unsafe extern "C" fn sea_new(kind: u32, obj: *mut c_void, args: *const i32) 
             *args.add(2),
             *args.add(3),
         );
-        (*act).fields.mAction = sew.cast();
-        crate::screens::editor_whole_ffi::ee_screens_sew_begin(sew);
+        (*act).fields.mAction = sew.clone();
+        if let Some(ref s) = sew {
+            crate::screens::editor_whole_ffi::ee_screens_sew_begin(s);
+        }
         act.cast()
     }
     #[cfg(test)]

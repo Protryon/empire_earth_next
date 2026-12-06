@@ -273,15 +273,15 @@ fn the_load_text_the_paint_and_the_whole_action_run_their_parts() {
     );
     assert!(r.mPaint.is_none());
     // the whole action
-    let action = 0x6600 as *mut crate::screens::editor_whole::EeScreensSewAction;
+    let action = crate::screens::editor_whole::SewActionRef::empty_for_test();
     let mut r = EeScreensGaFields::zeroed(EE_SCREENS_GA_EDITOR_WHOLE);
     let mut h = editor_script();
     unsafe { Ga::new(&mut r, &mut h) }.run();
-    r.mAction = action;
+    r.mAction = Some(action.clone());
     unsafe { Ga::new(&mut r, &mut h) }.run();
     unsafe { Ga::new(&mut r, &mut h) }.free();
-    assert_eq!(h.calls, vec![GaEditorCall::WholeRun(action), GaEditorCall::WholeFree(action)]);
-    assert!(r.mAction.is_null() && h.log.is_empty());
+    assert_eq!(h.calls, vec![GaEditorCall::WholeRun(action.clone()), GaEditorCall::WholeFree(action)]);
+    assert!(r.mAction.is_none() && h.log.is_empty());
 }
 
 #[test]

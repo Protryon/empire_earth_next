@@ -756,8 +756,7 @@ mod sys {
 /// `new EESEERust(kind)`: a Rust event of `kind` with no object, wrapped.
 fn see_new(kind: u32) -> usize {
     let e = crate::screens::editor_whole_ffi::ee_screens_see_new(kind, core::ptr::null_mut());
-    // SAFETY: a new Rust event, owned by the wrapper made
-    unsafe { sys::ee_screenscpp_see_wrap(e as *mut c_void) as usize }
+    sys::ee_screenscpp_see_wrap(e) as usize
 }
 
 /// `EEUIShell::Op(control, op, a)`.
@@ -932,8 +931,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
 /// `new EESEERust(kind, object)`: a Rust event of `kind` on `object`, wrapped.
 pub(crate) fn see_on(kind: u32, object: usize) -> usize {
     let e = crate::screens::editor_whole_ffi::ee_screens_see_new(kind, object as *mut c_void);
-    // SAFETY: a new Rust event, owned by the wrapper made
-    unsafe { sys::ee_screenscpp_see_wrap(e as *mut c_void) as usize }
+    sys::ee_screenscpp_see_wrap(e) as usize
 }
 
 /// The radio button's label (`GetTextLabel()`).

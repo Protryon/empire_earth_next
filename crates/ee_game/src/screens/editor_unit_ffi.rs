@@ -67,9 +67,9 @@ unsafe fn record(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4]) -> Opti
                 crate::screens::placement_ffi::ee_screens_gate_initialize(gate(), id);
                 0
             }
-            // the placement action p1's Rust action (its record's `mAction`) into the out slot p0
+            // the placement action p1 (passed through to `sew` which reads its `mAction`) into the out slot p0
             EE_SCREENS_SEUNX_SEW_ACTION => {
-                *(p[0] as *mut usize) = (*crate::screens::editor_seax::ga_fields(p[1])).mAction as usize;
+                *(p[0] as *mut usize) = p[1];
                 0
             }
             EE_SCREENS_SEUNX_WALL_START | EE_SCREENS_SEUNX_WALL_END => {
@@ -134,21 +134,45 @@ unsafe fn record(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4]) -> Opti
 /// The placement action's calls (`ee_screens_sew_*`, editor_whole_ffi.rs) for the composed ops.
 fn sew(call: crate::screens::editor_seunx::SewCall) -> i32 {
     use crate::screens::editor_seunx::SewCall;
-    use crate::screens::editor_whole::EeScreensSewAction as A;
     use crate::screens::editor_whole_ffi::*;
+    let get = |a: usize| -> Option<crate::screens::editor_whole::SewActionRef> {
+        if a == 0 {
+            return None;
+        }
+        // SAFETY: live EESEARust action
+        unsafe { (*crate::screens::editor_seax::ga_fields(a)).mAction.clone() }
+    };
     match call {
         SewCall::Wall(a, x0, y0, x1, y1, player, tech) => {
-            ee_screens_sew_wall(a as *mut A, x0, y0, x1, y1, player, tech)
+            if let Some(s) = get(a) {
+                ee_screens_sew_wall(&s, x0, y0, x1, y1, player, tech);
+            }
         }
         SewCall::Gate(a, x, y, player, tech, direction) => {
-            ee_screens_sew_gate(a as *mut A, x, y, player, tech, direction);
+            if let Some(s) = get(a) {
+                ee_screens_sew_gate(&s, x, y, player, tech, direction);
+            }
         }
-        SewCall::Moving(a) => return ee_screens_sew_moving(a as *const A) as i32,
-        SewCall::Cancel(a) => ee_screens_sew_cancel(a as *mut A),
-        SewCall::PickUp(a, id) => ee_screens_sew_pick_up(a as *mut A, id),
-        SewCall::PutDown(a) => ee_screens_sew_put_down(a as *mut A),
+        SewCall::Moving(a) => return get(a).map_or(0, |s| ee_screens_sew_moving(&s) as i32),
+        SewCall::Cancel(a) => {
+            if let Some(s) = get(a) {
+                ee_screens_sew_cancel(&s);
+            }
+        }
+        SewCall::PickUp(a, id) => {
+            if let Some(s) = get(a) {
+                ee_screens_sew_pick_up(&s, id);
+            }
+        }
+        SewCall::PutDown(a) => {
+            if let Some(s) = get(a) {
+                ee_screens_sew_put_down(&s);
+            }
+        }
         SewCall::PlaceUnit(a, player) => {
-            ee_screens_sew_place_unit(a as *mut A, player);
+            if let Some(s) = get(a) {
+                ee_screens_sew_place_unit(&s, player);
+            }
         }
     }
     0

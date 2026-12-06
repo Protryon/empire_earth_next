@@ -1174,13 +1174,10 @@ pub fn seex(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
                     EE_SCREENS_SEE_CHANGE_VIEWPORT,
                     core::ptr::null_mut(),
                 );
-                out(i, sys::ee_screenscpp_see_wrap(e as *mut c_void) as usize)
+                out(i, sys::ee_screenscpp_see_wrap(e) as usize)
             }
-            // the editor event's Rust event (its record's first argument, ee_ui eventobj.rs)
-            EE_SCREENS_SEEX_EVENT_RUST => {
-                // (p[0] a live editor event)
-                out(i, (*ee_ui::eventobj::fields_of(p[0] as *mut c_void)).mEventArgs[0])
-            }
+            // pass the UIEvent* itself through so `see_viewport` extracts its typed payload
+            EE_SCREENS_SEEX_EVENT_RUST => out(i, p[0]),
             EE_SCREENS_SEEX_POST_EVENT => match crate::screens::ui_objects::ui() {
                 Some(ui) => crate::screens::ui_objects_ffi::ee_screens_ui_post_event(
                     ui,

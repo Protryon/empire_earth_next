@@ -80,7 +80,7 @@ pub struct EeScreensGaFields {
     /// The editor paint's record (`EESEAPaintRust`'s: `editor_actions.rs`).
     pub mPaint: Option<crate::screens::editor_actions::PaintRef>,
     /// The editor's whole action (`EESEARust`'s: `editor_whole.rs`).
-    pub mAction: *mut crate::screens::editor_whole::EeScreensSewAction,
+    pub mAction: Option<crate::screens::editor_whole::SewActionRef>,
     /// The build's and the calamity's technology.
     pub mTechnology: i32,
     pub mTargetID: i32,
@@ -139,7 +139,7 @@ impl EeScreensGaFields {
             mCalamityClass: core::ptr::null_mut(),
             mFile: core::ptr::null_mut(),
             mPaint: None,
-            mAction: core::ptr::null_mut(),
+            mAction: None,
             mTechnology: 0,
             mTargetID: 0,
             mCasterID: 0,
@@ -644,10 +644,10 @@ pub enum GaEditorCall {
     PaintSetArea(crate::screens::editor_actions::PaintRef, [i32; 4]),
     PaintFree(crate::screens::editor_actions::PaintRef),
     /// The whole action's run and its release.
-    WholeRun(*mut crate::screens::editor_whole::EeScreensSewAction),
+    WholeRun(crate::screens::editor_whole::SewActionRef),
     /// The UI thread's undo (true) or redo of its lists' last action.
     UndoRedo(bool),
-    WholeFree(*mut crate::screens::editor_whole::EeScreensSewAction),
+    WholeFree(crate::screens::editor_whole::SewActionRef),
 }
 
 /// The editor's click kinds.
@@ -848,9 +848,8 @@ impl<'a, H: GaHost> Ga<'a, H> {
         if let Some(paint) = unsafe { (*self.r).mPaint.take() } {
             self.h.editor_call(GaEditorCall::PaintFree(paint));
         }
-        if !r.mAction.is_null() {
-            self.h.editor_call(GaEditorCall::WholeFree(r.mAction));
-            self.set(|r| r.mAction = core::ptr::null_mut());
+        if let Some(action) = unsafe { (*self.r).mAction.take() } {
+            self.h.editor_call(GaEditorCall::WholeFree(action));
         }
     }
 
@@ -914,8 +913,7 @@ impl<'a, H: GaHost> Ga<'a, H> {
                 }
             }
             EE_SCREENS_GA_EDITOR_WHOLE => {
-                let action = self.get().mAction;
-                if !action.is_null() {
+                if let Some(action) = self.get().mAction {
                     self.h.editor_call(GaEditorCall::WholeRun(action));
                 }
             }

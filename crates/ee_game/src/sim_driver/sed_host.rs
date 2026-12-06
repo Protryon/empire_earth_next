@@ -403,64 +403,66 @@ mod screens_sys {
         fwd!(crate::screens::editor_groups_ffi::terrain_tab(tab)
             .map_or(0, |t| crate::screens::editor_terrain_ffi::ee_screens_setn_get(&t, what, k)))
     }
+    fn sew_ref(action: usize) -> Option<crate::screens::editor_whole::SewActionRef> {
+        if action == 0 {
+            return None;
+        }
+        // SAFETY: live EESEARust action
+        unsafe { (*crate::screens::editor_seax::ga_fields(action)).mAction.clone() }
+    }
     pub fn ee_screens_sew_area_corner(action: usize, x: i32, y: i32) {
         let _ = (action, x, y);
-        fwd!(crate::screens::editor_whole_ffi::ee_screens_sew_area_corner(action as *mut _, x, y))
+        fwd!(if let Some(a) = sew_ref(action) {
+            crate::screens::editor_whole_ffi::ee_screens_sew_area_corner(&a, x, y);
+        })
     }
     pub unsafe fn ee_screens_sew_place_push(action: usize, player: i32, unit_type: i32, t: *const f32, animation: i32) {
         let _ = (action, player, unit_type, t, animation);
-        fwd!(unsafe {
-            crate::screens::editor_whole_ffi::ee_screens_sew_place_push(
-                action as *mut _,
-                player,
-                unit_type,
-                t,
-                animation,
-            )
+        fwd!(if let Some(a) = sew_ref(action) {
+            unsafe {
+                crate::screens::editor_whole_ffi::ee_screens_sew_place_push(&a, player, unit_type, t, animation);
+            }
         })
     }
     pub fn ee_screens_sew_rotate(action: usize, yaw: f32) {
         let _ = (action, yaw);
-        fwd!(crate::screens::editor_whole_ffi::ee_screens_sew_rotate(action as *mut _, yaw))
+        fwd!(if let Some(a) = sew_ref(action) {
+            crate::screens::editor_whole_ffi::ee_screens_sew_rotate(&a, yaw);
+        })
     }
     pub fn ee_screens_sew_pick_up(action: usize, id: u32) {
         let _ = (action, id);
-        fwd!(crate::screens::editor_whole_ffi::ee_screens_sew_pick_up(action as *mut _, id))
+        fwd!(if let Some(a) = sew_ref(action) {
+            crate::screens::editor_whole_ffi::ee_screens_sew_pick_up(&a, id);
+        })
     }
     pub fn ee_screens_sew_put_down(action: usize) {
         let _ = action;
-        fwd!(crate::screens::editor_whole_ffi::ee_screens_sew_put_down(action as *mut _))
+        fwd!(if let Some(a) = sew_ref(action) {
+            crate::screens::editor_whole_ffi::ee_screens_sew_put_down(&a);
+        })
     }
     pub fn ee_screens_sew_wall(action: usize, x0: f32, y0: f32, x1: f32, y1: f32, player: i32, technology: i32) {
         let _ = (action, x0, y0, x1, y1, player, technology);
-        fwd!(crate::screens::editor_whole_ffi::ee_screens_sew_wall(
-            action as *mut _,
-            x0,
-            y0,
-            x1,
-            y1,
-            player,
-            technology
-        ))
+        fwd!(if let Some(a) = sew_ref(action) {
+            crate::screens::editor_whole_ffi::ee_screens_sew_wall(&a, x0, y0, x1, y1, player, technology);
+        })
     }
     pub fn ee_screens_sew_gate(action: usize, x: i32, y: i32, player: i32, technology: i32, direction: i32) -> u8 {
         let _ = (action, x, y, player, technology, direction);
-        fwd!(crate::screens::editor_whole_ffi::ee_screens_sew_gate(
-            action as *mut _,
-            x,
-            y,
-            player,
-            technology,
-            direction
-        ))
+        fwd!(sew_ref(action).map_or(0, |a| {
+            crate::screens::editor_whole_ffi::ee_screens_sew_gate(&a, x, y, player, technology, direction)
+        }))
     }
     pub fn ee_screens_sew_place_unit(action: usize, player: i32) -> u8 {
         let _ = (action, player);
-        fwd!(crate::screens::editor_whole_ffi::ee_screens_sew_place_unit(action as *mut _, player))
+        fwd!(sew_ref(action).map_or(0, |a| crate::screens::editor_whole_ffi::ee_screens_sew_place_unit(&a, player)))
     }
     pub fn ee_screens_sew_cancel(action: usize) {
         let _ = action;
-        fwd!(crate::screens::editor_whole_ffi::ee_screens_sew_cancel(action as *mut _))
+        fwd!(if let Some(a) = sew_ref(action) {
+            crate::screens::editor_whole_ffi::ee_screens_sew_cancel(&a);
+        })
     }
     pub fn ee_screens_cb_civilization_query(what: u32, index: u32) -> i64 {
         let _ = (what, index);
@@ -1138,10 +1140,9 @@ pub fn sea_new(kind: u32, object: usize, a: &[c_long]) -> usize {
     h(O::SeaNew, object, &v) as usize
 }
 
-/// An EESEARust's Rust action (`mAction`).
+/// An EESEARust action handle (passed to `ee_screens_sew_*` which reads its typed `mAction`).
 pub fn sea_action(action: usize) -> usize {
-    // SAFETY: the live action's record
-    unsafe { (*crate::screens::editor_seax::ga_fields(action)).mAction as usize }
+    action
 }
 
 /// `gUserInterface->PostAction`.

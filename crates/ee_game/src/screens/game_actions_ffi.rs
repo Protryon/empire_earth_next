@@ -503,8 +503,8 @@ impl GaHost for Host {
                 return i64::from(sea::ee_screens_sea_paint_set_area(&paint, l, t, r, b))
             }
             GaEditorCall::PaintFree(paint) => sea::ee_screens_sea_paint_free(&paint),
-            GaEditorCall::WholeRun(action) => sew::ee_screens_sew_run(action),
-            GaEditorCall::WholeFree(action) => sew::ee_screens_sew_free(action),
+            GaEditorCall::WholeRun(action) => sew::ee_screens_sew_run(&action),
+            GaEditorCall::WholeFree(action) => sew::ee_screens_sew_free(&action),
             GaEditorCall::UndoRedo(undo) => {
                 use crate::screens::actions_ffi as actions;
                 return (if undo { actions::ee_screens_actions_undo() } else { actions::ee_screens_actions_redo() })

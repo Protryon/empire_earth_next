@@ -490,7 +490,7 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
                     1.0,
                     0.0,
                 );
-                return Some(out_i(i, event_new(EeUiEventKind::ScenarioEditor, ev as usize, 0, 0) as usize));
+                return Some(out_i(i, crate::gamecpp::editor_actions_host::see_wrap(ev) as usize));
             }
             EE_SCREENS_SEPX_COLOR_DIFFERS | EE_SCREENS_SEPX_SET_PLAYER_COLOR => {
                 let idx = crate::screens::shells_ffi::ee_screens_shell_op_at(

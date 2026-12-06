@@ -1082,9 +1082,10 @@ pub(crate) fn hud_op(ctl: Cpp, op: u32, a: i64, f: &[f32]) -> Option<i64> {
                 with_rec!(ctl as usize, CommandUnits, crate::screens::hud_fields::EeScreensCommandUnitsObjects, |r| r
                     .mRotateAction
                     as usize);
-            let sew = with_rec!(act, Action, crate::screens::game_actions::EeScreensGaFields, |r| r.mAction);
-            // SAFETY: live editor rotation action
-            crate::screens::editor_whole_ffi::ee_screens_sew_rotate(sew, f[0]);
+            let sew = with_rec!(act, Action, crate::screens::game_actions::EeScreensGaFields, |r| r.mAction.clone());
+            if let Some(sew) = sew {
+                crate::screens::editor_whole_ffi::ee_screens_sew_rotate(&sew, f[0]);
+            }
             0
         }
         EE_SCREENS_CU_DELETE => {
