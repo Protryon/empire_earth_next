@@ -17,7 +17,7 @@ use crate::combat::reads::{
 use crate::combat::world::{
     EE_COMBAT_Q_CLASS_MAX_VELOCITY, EE_COMBAT_Q_GAME_TIME, EE_COMBAT_Q_MAP_SIZE, EE_COMBAT_Q_TILE_SIZE,
 };
-use crate::world::view::{UnitView, WorldRead, WorldView};
+use crate::world::view::{WorldRead, WorldView};
 
 /// `kGoalAttackUnit` (`EEAttackUnitCast`: a goal of that kind)
 const GOAL_ATTACK_UNIT: u8 = 2;
@@ -35,8 +35,7 @@ pub fn query_read(t: &WorldRead, code: i32, object: u64) -> Option<u32> {
         EE_COMBAT_Q_MAP_SIZE => return Some(world()?.map()?.size() as u32),
         _ => {}
     }
-    let id = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(object))?;
-    let u = UnitView::of_id(t, id)?;
+    let u = crate::combat::world_views::unit_view(t, object)?;
     if !u.is_unit() {
         return None;
     }

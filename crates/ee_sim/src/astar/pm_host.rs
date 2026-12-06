@@ -37,8 +37,7 @@ fn token() -> WorldRead {
 }
 
 fn unit<'t>(t: &'t WorldRead, h: u64) -> Option<UnitView<'t>> {
-    let id = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(h))?;
-    UnitView::of_id(t, id)
+    crate::astar::world_view::unit_view(t, h)
 }
 
 fn cm_table(t: EeAStarCmTable) -> &'static [u64] {
@@ -557,10 +556,8 @@ fn unit_path_op(op: i32, io: &mut EePathIo, raw: &mut dyn FnMut(i32, &mut EePath
         }
         crate::astar::graph_search::EE_PATH_GRAPH_TERRAIN_FLAGS => {
             // SetFlags: the unit class's GetTerrainFlags into the goal's flags (its player kept)
-            let class = crate::world::game_hooks::with_world(|w| {
-                let cls = w.units().get_by_handle(h)?.unit.mUnitClass as usize as u64;
-                (cls != 0).then_some(cls)
-            })?;
+            let class = crate::astar::world_view::read_unit(h, |u| u.unit.mUnitClass as usize as u64)
+                .filter(|&cls| cls != 0)?;
             let goal = unsafe {
                 &mut *core::ptr::with_exposed_provenance_mut::<crate::astar::graph_search::EeAStarGraphGoalRec>(
                     io.h[1] as usize,

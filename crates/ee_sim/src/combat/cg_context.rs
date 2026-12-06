@@ -14,8 +14,8 @@ use crate::combat::cg_query::EeUnitsQueryFields;
 use crate::combat::cg_world::*;
 use crate::combat::reads::*;
 use crate::combat::world::*;
+use crate::combat::world_views::{read_unit, unit_view};
 use crate::units::uu_tiles::Tile;
-use crate::world::game_hooks::with_world;
 use crate::world::view::{ClassView, StatsView, UnitView, WorldRead};
 
 /// A query call's context: the record first (its first word the call's unit: `ee_units_cgq_footprint_tile` and the
@@ -50,10 +50,9 @@ unsafe fn context<'a>(ctx: *mut c_void) -> &'a mut QueryContext {
 
 /// `object` read through the world views (a live unit the query was handed).
 fn unit<R>(object: u64, f: impl FnOnce(&UnitView<'_>) -> Option<R>) -> Option<R> {
-    let id = with_world(|w| w.units().id_of_handle(object))?;
     // SAFETY: the query runs on the simulation thread inside a call that holds the world; `object` is live
     let t = unsafe { WorldRead::begin() };
-    UnitView::of_id(&t, id).and_then(|u| f(&u))
+    unit_view(&t, object).and_then(|u| f(&u))
 }
 
 /// The gate class's `IsSidePart(object's complex unit)`: the last part with one before it, or the one before
@@ -70,14 +69,11 @@ pub(crate) fn side_part(object: u64) -> Option<bool> {
 
 /// Its behaviour's `CanMoveFreely(object)` (EEUnitBehavior.h; None: no unit or class).
 pub(crate) fn moves_freely(object: u64) -> Option<bool> {
-    unit(object, |u| {
-        let melee: bool = u.class()?.unit_class().fields.mIsMelee;
-        let behavior = with_world(|w| w.units().get_by_handle(object).map(|u| u.complex.mBehavior))?
-            .cast::<ee_data::tables::EeDataUnitBehaviorFields>();
-        // SAFETY: a live complex unit's behaviour (its record is its only base)
-        let b = unsafe { &*behavior };
-        Some(b.mCanMoveFreely || (melee && b.mMeleeCanMoveFreely) || (!melee && b.mRangedCanMoveFreely))
-    })
+    let behavior = read_unit(object, |u| u.complex.mBehavior)?.cast::<ee_data::tables::EeDataUnitBehaviorFields>();
+    let melee: bool = unit(object, |u| Some(u.class()?.unit_class().fields.mIsMelee))?;
+    // SAFETY: a live complex unit's behaviour (its record is its only base)
+    let b = unsafe { &*behavior };
+    Some(b.mCanMoveFreely || (melee && b.mMeleeCanMoveFreely) || (!melee && b.mRangedCanMoveFreely))
 }
 
 /// `EEQueryRead`'s reads left after the views' (reads.rs asks those first).
@@ -102,14 +98,14 @@ unsafe extern "C" fn read(ctx: *mut c_void, code: i32, object: u64, _arg: i32) -
         EE_COMBAT_Q_MODEL => Some(u32::from(!unsafe { crate::units::host_fwd::unit_pm_model(object) }.is_null())),
         EE_COMBAT_Q_DUMMY_HEAD => Some(u32::from(object == 0 || crate::units::host_fwd::is_dummy_head(object))),
         EE_COMBAT_Q_HIGH_TECH_TOOLS => {
-            let player = with_world(|w| w.units().get_by_handle(object).map_or(0, |u| u.rts.mPlayer as usize as u64));
+            let player = read_unit(object, |u| u.rts.mPlayer as usize as u64).unwrap_or(0);
             Some(unsafe {
                 let epoch = crate::units::host_fwd::player_epoch(player);
                 crate::units::host_fwd::epoch_high_tech_tools(epoch) as u32
             })
         }
         EE_COMBAT_Q_TAG_COUNT => {
-            let anim = with_world(|w| w.units().get_by_handle(object).map_or(0, |u| u.complex.mAnimation as usize));
+            let anim = read_unit(object, |u| u.complex.mAnimation as usize).unwrap_or(0);
             Some(unsafe {
                 let model = crate::units::host_fwd::unit_model(object);
                 let tags = (crate::host::game().ee_units_gobj_tag_points)(ptr_of(model), anim)
@@ -276,14 +272,12 @@ unsafe extern "C" fn op(ctx: *mut c_void, code: i32, object: u64, other: u64, ar
             }
             // units round 22 (were the C++ host's)
             EE_COMBAT_W_CAN_ATTACK_CLASS => {
-                let class =
-                    with_world(|w| w.units().get_by_handle(other).map_or(0, |u| u.unit.mUnitClass as usize as u64));
+                let class = read_unit(other, |u| u.unit.mUnitClass as usize as u64).unwrap_or(0);
                 u64::from(crate::units::ag_host::can_attack_class(object, class))
             }
             EE_COMBAT_W_DI_ATTACK_FACTOR => {
                 let player = |u: u64| unit(u, |v| v.player().map(|p| p.id())).unwrap_or(0) as u32;
-                let class =
-                    with_world(|w| w.units().get_by_handle(other).map_or(0, |u| u.unit.mUnitClass as usize as u64));
+                let class = read_unit(other, |u| u.unit.mUnitClass as usize as u64).unwrap_or(0);
                 let factor = crate::combat::captured::ee_combat_attack_factor_of(
                     a[0] as i32,
                     class,
@@ -304,8 +298,7 @@ unsafe extern "C" fn op(ctx: *mut c_void, code: i32, object: u64, other: u64, ar
             EE_COMBAT_W_HC_UPGRADE => {
                 let unit_type =
                     (*crate::units::host_fwd::at::<crate::world::UnitClass>(a[0] as u64, 0)).fields.mUnitType as usize;
-                let player =
-                    with_world(|w| w.units().get_by_handle(object).map_or(0, |u| u.rts.mPlayer as usize as u64));
+                let player = read_unit(object, |u| u.rts.mPlayer as usize as u64).unwrap_or(0);
                 crate::units::player_upgrades::at(player, unit_type)
             }
             EE_COMBAT_W_DM_HAS_MODEL => {

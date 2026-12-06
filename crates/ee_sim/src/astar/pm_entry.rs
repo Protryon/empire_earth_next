@@ -76,11 +76,10 @@ mod game {
     use super::*;
     use crate::astar::pm::with_manager;
     use crate::astar::pm_capture::{capture_close, capture_open, capture_word};
-    use crate::world::game_hooks::with_world;
 
     /// `EEPathCaptureUnitID`: the unit's id, 0xffffffff for none.
     fn unit_id(unit: u64) -> u32 {
-        with_world(|w| w.units().get_by_handle(unit).map_or(0xffff_ffff, |u| u.rts.mUnitID))
+        crate::astar::world_view::read_unit(unit, |u| u.rts.mUnitID).unwrap_or(0xffff_ffff)
     }
 
     fn put(words: &[u32]) {
