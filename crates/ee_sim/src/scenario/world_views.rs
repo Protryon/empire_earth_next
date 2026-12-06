@@ -883,12 +883,89 @@ pub unsafe fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64)
     use crate::scenario::sm_capture::*;
     // SAFETY: the caller's contract
     let t = unsafe { WorldRead::begin() };
+    if matches!(
+        op,
+        EE_SCENARIO_CAP_UNIT_TILE_NODE
+            | EE_SCENARIO_CAP_LOCATION
+            | EE_SCENARIO_CAP_UNIT_PLAYER
+            | EE_SCENARIO_CAP_UNIT_HIT_POINTS
+            | EE_SCENARIO_CAP_UNIT_TILE_X
+            | EE_SCENARIO_CAP_UNIT_TILE_Y
+            | EE_SCENARIO_CAP_UNIT_COMPLEX
+            | EE_SCENARIO_CAP_UNIT_ID
+            | EE_SCENARIO_CAP_UNIT_RESOURCE_AMOUNT
+            | EE_SCENARIO_CAP_UNIT_RESOURCE_TYPE
+            | EE_SCENARIO_CAP_COMMAND
+            | EE_SCENARIO_CAP_GOAL
+            | EE_SCENARIO_CAP_QUEUES
+            | EE_SCENARIO_CAP_DISABLED
+            | EE_SCENARIO_CAP_COMMANDABLE
+            | EE_SCENARIO_CAP_DELETABLE
+            | EE_SCENARIO_CAP_LOCKED
+            | EE_SCENARIO_CAP_DETACHED
+            | EE_SCENARIO_CAP_BEHAVIOR
+            | EE_SCENARIO_CAP_CONTAINER
+            | EE_SCENARIO_CAP_FLIGHT_TIME
+            | EE_SCENARIO_CAP_AMMUNITION
+            | EE_SCENARIO_CAP_CARGO
+            | EE_SCENARIO_CAP_GARRISON
+            | EE_SCENARIO_CAP_RELOAD_TIMER
+            | EE_SCENARIO_CAP_POWER
+            | EE_SCENARIO_CAP_ROTTING
+            | EE_SCENARIO_CAP_BUILT
+            | EE_SCENARIO_CAP_PAUSED
+            | EE_SCENARIO_CAP_VARIABLES
+            | EE_SCENARIO_CAP_VARIABLE_AT
+    ) {
+        return crate::world::game_hooks::with_world(|world| {
+            let u = || UnitView::of_handle_in(&t, world, p);
+            let c = || u().filter(|u| u.is_complex());
+            Some(match op {
+                EE_SCENARIO_CAP_UNIT_TILE_NODE => {
+                    world.units().get_by_handle(p).map_or(0, |u| u.rts.mTileNode as usize as i64)
+                }
+                EE_SCENARIO_CAP_LOCATION => world
+                    .units()
+                    .get_by_handle(p)
+                    .map_or(0, |u| core::ptr::from_ref(&u.physical_model.location) as usize as i64),
+                EE_SCENARIO_CAP_UNIT_PLAYER => u().and_then(|u| u.player()).map_or(0, |p| p.handle() as i64),
+                EE_SCENARIO_CAP_UNIT_HIT_POINTS => u().map_or(0, |u| u.hit_points()),
+                EE_SCENARIO_CAP_UNIT_TILE_X => u().map_or(0, |u| u.tile_xy().0),
+                EE_SCENARIO_CAP_UNIT_TILE_Y => u().map_or(0, |u| u.tile_xy().1),
+                EE_SCENARIO_CAP_UNIT_COMPLEX => u().map_or(0, |u| u.complex_unit_handle() as i64),
+                EE_SCENARIO_CAP_UNIT_ID => u().map_or(0, |u| u.id() as i64),
+                EE_SCENARIO_CAP_UNIT_RESOURCE_AMOUNT => u().map_or(0, |u| u.resource_amount()),
+                EE_SCENARIO_CAP_UNIT_RESOURCE_TYPE => u().map_or(0, |u| u.resource_type() as i64),
+                EE_SCENARIO_CAP_COMMAND => c().map_or(0, |c| c.command_type() as i64),
+                EE_SCENARIO_CAP_GOAL => c().map_or(0, |c| c.goal_handle() as i64),
+                EE_SCENARIO_CAP_QUEUES => c().map_or(0, |c| c.goal_queues_in(world).len() as i64),
+                EE_SCENARIO_CAP_DISABLED => c().is_some_and(|c| c.complex_fields().mIsDisabled) as i64,
+                EE_SCENARIO_CAP_COMMANDABLE => c().is_some_and(|c| c.complex_fields().mIsCommandable) as i64,
+                EE_SCENARIO_CAP_DELETABLE => c().is_some_and(|c| c.complex_fields().mIsDeletable) as i64,
+                EE_SCENARIO_CAP_LOCKED => c().is_some_and(|c| c.complex_fields().mIsLocked) as i64,
+                EE_SCENARIO_CAP_DETACHED => c().is_some_and(|c| c.complex_fields().mIsDetachedFromAI) as i64,
+                EE_SCENARIO_CAP_BEHAVIOR => c().map_or(0, |c| c.behavior_handle() as i64),
+                EE_SCENARIO_CAP_CONTAINER => c().map_or(0, |c| c.container_handle() as i64),
+                EE_SCENARIO_CAP_FLIGHT_TIME => c().map_or(0, |c| c.complex_fields().mFlightTime as i64),
+                EE_SCENARIO_CAP_AMMUNITION => c().map_or(0, |c| c.complex_fields().mAmmunition as i64),
+                EE_SCENARIO_CAP_CARGO => c().map_or(0, |c| c.cargo_len() as i64),
+                EE_SCENARIO_CAP_GARRISON => c().map_or(0, |c| c.complex_fields().mGarrisonCount as i64),
+                EE_SCENARIO_CAP_RELOAD_TIMER => c().map_or(0, |c| c.complex_fields().mReloadTimer as i64),
+                EE_SCENARIO_CAP_POWER => c().map_or(0, |c| c.complex_fields().mPower as i64),
+                EE_SCENARIO_CAP_ROTTING => c().map_or(0, |c| c.complex_fields().mRottingAwayTime as i64),
+                EE_SCENARIO_CAP_BUILT => c().is_some_and(|c| c.complex_fields().mIsBuilt) as i64,
+                EE_SCENARIO_CAP_PAUSED => c().is_some_and(|c| c.complex_fields().mIsAnimationPaused) as i64,
+                EE_SCENARIO_CAP_VARIABLES => c().map_or(0, |c| c.unit_variables().len() as i64),
+                EE_SCENARIO_CAP_VARIABLE_AT => {
+                    c().and_then(|c| c.unit_variables().get(a as usize).copied()).unwrap_or(0)
+                }
+                _ => return None,
+            })
+        });
+    }
     let w = WorldView::global(&t)?;
     // SAFETY (each view): the operation's live object
     let pl = || unsafe { PlayerView::of(&t, p) };
-    let u =
-        || crate::world::game_hooks::with_world(|w| w.units().id_of_handle(p)).and_then(|id| UnitView::of_id(&t, id));
-    let c = || u().filter(|u| u.is_complex());
     // SAFETY: an area's record lives with it
     let area = || unsafe {
         core::ptr::with_exposed_provenance::<EeScenarioAreaFields>(record(EE_SCENARIO_EN_AREA_FIELDS, p) as usize)
@@ -918,42 +995,6 @@ pub unsafe fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64)
             pl().map_or(0, |p| p.list(crate::units::player_lists::EE_UNITS_LISTS_PATROLS).len() as i64)
         }
         EE_SCENARIO_CAP_TIME_OF_DAY_RUNS => w.physics().is_some_and(|r| rec(r, |f| f.mTimeOfDayRuns)) as i64,
-        // the unit's `mTileNode`, the complex unit's location's matrix (from the Units arena)
-        EE_SCENARIO_CAP_UNIT_TILE_NODE => crate::world::game_hooks::with_world(|w| {
-            w.units().get_by_handle(p).map_or(0, |u| u.rts.mTileNode as usize as i64)
-        }),
-        EE_SCENARIO_CAP_LOCATION => crate::world::game_hooks::with_world(|w| {
-            w.units().get_by_handle(p).map_or(0, |u| core::ptr::from_ref(&u.physical_model.location) as usize as i64)
-        }),
-        EE_SCENARIO_CAP_UNIT_PLAYER => u().and_then(|u| u.player()).map_or(0, |p| p.handle() as i64),
-        EE_SCENARIO_CAP_UNIT_HIT_POINTS => u().map_or(0, |u| u.hit_points()),
-        EE_SCENARIO_CAP_UNIT_TILE_X => u().map_or(0, |u| u.tile_xy().0),
-        EE_SCENARIO_CAP_UNIT_TILE_Y => u().map_or(0, |u| u.tile_xy().1),
-        EE_SCENARIO_CAP_UNIT_COMPLEX => u().map_or(0, |u| u.complex_unit_handle() as i64),
-        EE_SCENARIO_CAP_UNIT_ID => u().map_or(0, |u| u.id() as i64),
-        EE_SCENARIO_CAP_UNIT_RESOURCE_AMOUNT => u().map_or(0, |u| u.resource_amount()),
-        EE_SCENARIO_CAP_UNIT_RESOURCE_TYPE => u().map_or(0, |u| u.resource_type() as i64),
-        EE_SCENARIO_CAP_COMMAND => c().map_or(0, |c| c.command_type() as i64),
-        EE_SCENARIO_CAP_GOAL => c().map_or(0, |c| c.goal_handle() as i64),
-        EE_SCENARIO_CAP_QUEUES => c().map_or(0, |c| c.goal_queues().len() as i64),
-        EE_SCENARIO_CAP_DISABLED => c().is_some_and(|c| c.complex_fields().mIsDisabled) as i64,
-        EE_SCENARIO_CAP_COMMANDABLE => c().is_some_and(|c| c.complex_fields().mIsCommandable) as i64,
-        EE_SCENARIO_CAP_DELETABLE => c().is_some_and(|c| c.complex_fields().mIsDeletable) as i64,
-        EE_SCENARIO_CAP_LOCKED => c().is_some_and(|c| c.complex_fields().mIsLocked) as i64,
-        EE_SCENARIO_CAP_DETACHED => c().is_some_and(|c| c.complex_fields().mIsDetachedFromAI) as i64,
-        EE_SCENARIO_CAP_BEHAVIOR => c().map_or(0, |c| c.behavior_handle() as i64),
-        EE_SCENARIO_CAP_CONTAINER => c().map_or(0, |c| c.container_handle() as i64),
-        EE_SCENARIO_CAP_FLIGHT_TIME => c().map_or(0, |c| c.complex_fields().mFlightTime as i64),
-        EE_SCENARIO_CAP_AMMUNITION => c().map_or(0, |c| c.complex_fields().mAmmunition as i64),
-        EE_SCENARIO_CAP_CARGO => c().map_or(0, |c| c.cargo_len() as i64),
-        EE_SCENARIO_CAP_GARRISON => c().map_or(0, |c| c.complex_fields().mGarrisonCount as i64),
-        EE_SCENARIO_CAP_RELOAD_TIMER => c().map_or(0, |c| c.complex_fields().mReloadTimer as i64),
-        EE_SCENARIO_CAP_POWER => c().map_or(0, |c| c.complex_fields().mPower as i64),
-        EE_SCENARIO_CAP_ROTTING => c().map_or(0, |c| c.complex_fields().mRottingAwayTime as i64),
-        EE_SCENARIO_CAP_BUILT => c().is_some_and(|c| c.complex_fields().mIsBuilt) as i64,
-        EE_SCENARIO_CAP_PAUSED => c().is_some_and(|c| c.complex_fields().mIsAnimationPaused) as i64,
-        EE_SCENARIO_CAP_VARIABLES => c().map_or(0, |c| c.unit_variables().len() as i64),
-        EE_SCENARIO_CAP_VARIABLE_AT => c().and_then(|c| c.unit_variables().get(a as usize).copied()).unwrap_or(0),
         // SAFETY: as above
         EE_SCENARIO_CAP_UPGRADE_FIELDS => unsafe { StatsView::of(&t, p) }.map_or(0, |s| s.fields().ptr() as i64),
         EE_SCENARIO_CAP_MANAGER_FIELDS => record(EE_SCENARIO_EN_MANAGER_FIELDS, p) as i64,
