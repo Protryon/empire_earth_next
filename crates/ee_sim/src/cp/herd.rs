@@ -2096,7 +2096,6 @@ pub fn new_lists() -> *mut EeHerdLists {
 /// `lists` came from [`new_lists`] and is not used again.
 pub unsafe fn free_lists(lists: *mut EeHerdLists) {
     if !lists.is_null() {
-        // SAFETY: the caller's contract
-        drop(unsafe { Box::from_raw(lists) });
+        drop(Box::from_raw(lists));
     }
 }

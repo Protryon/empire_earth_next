@@ -309,12 +309,9 @@ pub(crate) mod game {
     /// # Safety
     /// `town` the `EETown*` being made, `area` its `EEAIArea*`, `f` its record.
     pub unsafe fn ee_cp_town_construct(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields, id: i32) {
-        // SAFETY: the caller's contract
-        unsafe {
-            (*f).mTownID = id;
-            crate::astar::cm_io::area(area as u64).area_type = 5; // kAIAreaTown
-            super::super::town_game::reset(town, area, f);
-        }
+        (*f).mTownID = id;
+        crate::astar::cm_io::area(area as u64).area_type = 5; // kAIAreaTown
+        super::super::town_game::reset(town, area, f);
     }
 
     /// `EETown::IsTownUnit`.

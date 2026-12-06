@@ -283,15 +283,16 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
             d.to_bits() as i64
         }
         EE_AI_NEXT_HOST_MICRO_PLAYER => {
-            let cp = crate::cp::player_game::computer_at(a as u32);
-            if cp == 0 {
-                return Some(0);
-            }
-            let (active, o) = ((*crate::cp::fields::fields_of(cp)).mActive, *crate::cp::objects::objects_of(cp));
-            if o.mUnitsState.is_null() || o.mNextState.is_null() || !active {
-                return Some(0);
-            }
-            cp as i64
+            let cp = crate::ai::ai_world(|w| {
+                let pid = crate::ids::PlayerId::new(a as u8)?;
+                let p = w.player(pid)?;
+                let cp = p.computer()?;
+                if cp.objects.mUnitsState.is_null() || cp.objects.mNextState.is_null() || !cp.fields.mActive {
+                    return None;
+                }
+                Some(std::ptr::from_ref(p) as usize as i64)
+            });
+            cp.unwrap_or(0)
         }
         EE_AI_NEXT_HOST_FORMAT_F2 => {
             let text = format!("{:.2}", f64::from_bits(a as u64));

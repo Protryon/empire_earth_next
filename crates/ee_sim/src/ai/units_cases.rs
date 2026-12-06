@@ -145,8 +145,12 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
         }
         EE_AI_UNITS_HOST_SELECT_BEGIN => {
             // `mActiveGroup == NULL` (`me` the computer player, its `EEPlayer` base at offset 0)
-            // SAFETY: the live player's record
-            if unsafe { (*crate::world::player_fields::objects_of(me as usize as u64)).mActiveGroup.is_null() } {
+            let no_group = crate::ai::ai_world(|w| {
+                w.player_id_of_addr(me as usize)
+                    .and_then(|pid| w.player(pid))
+                    .is_none_or(|p| p.objects.mActiveGroup.is_null())
+            });
+            if no_group {
                 0
             } else {
                 cpp(EE_AI_UNITS_HOST_GROUP_CLEAR, me, 0, 0, 0, null);
@@ -154,7 +158,7 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
             }
         }
         EE_AI_UNITS_HOST_EXEC => {
-            exec(me, out);
+            exec(me, &*out.cast::<EeAiUnitsMessage>(), out);
             0
         }
         EE_AI_UNITS_HOST_BLOCK_TAKES => {
@@ -255,9 +259,7 @@ fn pack(w: i32, h: i32) -> i64 {
 
 /// A command's message (`EE_AI_UNITS_HOST_EXEC`, the record `out`): run as it is, or under the borrowed slot (the
 /// player's own slot put back after; on the selection the selection is cleared after).
-fn exec(me: *mut c_void, out: *mut c_void) {
-    // SAFETY: the caller's record
-    let m = unsafe { &*out.cast::<EeAiUnitsMessage>() };
+fn exec(me: *mut c_void, m: &EeAiUnitsMessage, out: *mut c_void) {
     let kind = i64::from(MESSAGE_TYPES.get(m.message as usize).copied().unwrap_or(0));
     if m.mode == MODE_AS_IS {
         cpp(EE_AI_UNITS_HOST_EXEC_RUN, me, kind, 0, 0, out);
@@ -265,16 +267,23 @@ fn exec(me: *mut c_void, out: *mut c_void) {
     }
     let null = std::ptr::null_mut();
     // the computer player's RTSPlayer record (its EEPlayer base at 0)
-    let rts = crate::world::player_fields::rts_of(me as u64);
-    // SAFETY: the host's live computer player, on the simulation thread
-    let slot = unsafe { (*rts).mSlot };
-    // SAFETY: as above
-    unsafe { (*rts).mSlot = BORROWED_SLOT as u8 };
+    let slot = crate::world::game_hooks::with_world_mut(|w| {
+        let pid = w.player_id_of_addr(me as usize)?;
+        let p = w.player_mut(pid)?;
+        let prev = p.rts.mSlot;
+        p.rts.mSlot = BORROWED_SLOT as u8;
+        Some((pid, prev))
+    });
     if m.mode == MODE_BORROWED || cpp(EE_AI_UNITS_HOST_SLOT_IS_ME, me, BORROWED_SLOT, 0, 0, null) != 0 {
         cpp(EE_AI_UNITS_HOST_EXEC_RUN, me, kind, BORROWED_SLOT, 0, out);
     }
-    // SAFETY: as above
-    unsafe { (*rts).mSlot = slot };
+    if let Some((pid, prev)) = slot {
+        crate::world::game_hooks::with_world_mut(|w| {
+            if let Some(p) = w.player_mut(pid) {
+                p.rts.mSlot = prev;
+            }
+        });
+    }
     if m.mode == MODE_SELECTION {
         cpp(EE_AI_UNITS_HOST_GROUP_CLEAR, me, 0, 0, 0, null);
     }

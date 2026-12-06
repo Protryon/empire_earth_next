@@ -149,7 +149,7 @@ pub mod game {
     pub(crate) unsafe fn herd_animal(herd: u64) -> *const ee_data::tables::EeDataAnimalFields {
         let f = crate::cp::herd_game::ee_cp_herd_record(herd);
         // SAFETY: the caller's contract
-        let p = unsafe { (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_FIELDS, (*f).mAnimal) as usize };
+        let p = (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_FIELDS, (*f).mAnimal) as usize;
         std::ptr::with_exposed_provenance(p)
     }
 
@@ -516,9 +516,7 @@ pub mod game {
     }
 
     fn world_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-        // SAFETY: simulation thread read
-        let t = unsafe { WorldRead::begin() };
-        f(&t)
+        crate::cp::cp_world_read(f)
     }
 
     fn unit_by_id<R>(id: crate::ids::UnitId, f: impl FnOnce(UnitView<'_>) -> R) -> Option<R> {
@@ -614,34 +612,36 @@ pub mod game {
         use crate::astar::cm_io;
         use crate::astar::hull::EeHullPoint;
         use herd::*;
-        Some(match op {
-            EE_CP_HERD_HULL_BOUNDS => {
-                // SAFETY: the caller's contract
-                let b = unsafe { cm_io::area(area) }.hull_bounds;
-                io.v[0] = b.bottom as i64;
-                io.v[1] = b.left as i64;
-                io.v[2] = b.right as i64;
-                io.v[3] = b.top as i64;
-                0
-            }
-            EE_CP_HERD_HULL_CONTAINS => {
-                let p = EeHullPoint::new(io.v[0] as i32, io.v[1] as i32);
-                // SAFETY: as above
-                i64::from(unsafe { crate::astar::area_ops::ee_astar_area_hull_contains(cm_io::area(area), p) })
-            }
-            EE_CP_HERD_HAS_MAP => world_read(|t| i64::from(WorldView::global(t).is_some_and(|w| w.map().is_some()))),
-            EE_CP_HERD_MAP_TILE_AT => world_read(|t| {
-                let tile = WorldView::global(t).and_then(|w| w.map()).and_then(|m| m.tile(io.v[0], io.v[1]));
-                i64::from(tile.is_some())
-            }),
-            EE_CP_HERD_BASE_POINT => {
-                // the area's own random point (`EEAIArea::AreaRandomPoint`), x high, y low
-                // SAFETY: the caller's live area
-                let p = unsafe { crate::astar::cm_world::ee_astar_area_random_point(area) };
-                (i64::from(p.x as u32) << 32) | i64::from(p.y as u32)
-            }
-            _ => return None,
-        })
+        // SAFETY: the caller's contract (`area` is a live `EEAIArea*`)
+        unsafe {
+            Some(match op {
+                EE_CP_HERD_HULL_BOUNDS => {
+                    let b = cm_io::area(area).hull_bounds;
+                    io.v[0] = b.bottom as i64;
+                    io.v[1] = b.left as i64;
+                    io.v[2] = b.right as i64;
+                    io.v[3] = b.top as i64;
+                    0
+                }
+                EE_CP_HERD_HULL_CONTAINS => {
+                    let p = EeHullPoint::new(io.v[0] as i32, io.v[1] as i32);
+                    i64::from(crate::astar::area_ops::ee_astar_area_hull_contains(cm_io::area(area), p))
+                }
+                EE_CP_HERD_HAS_MAP => {
+                    world_read(|t| i64::from(WorldView::global(t).is_some_and(|w| w.map().is_some())))
+                }
+                EE_CP_HERD_MAP_TILE_AT => world_read(|t| {
+                    let tile = WorldView::global(t).and_then(|w| w.map()).and_then(|m| m.tile(io.v[0], io.v[1]));
+                    i64::from(tile.is_some())
+                }),
+                EE_CP_HERD_BASE_POINT => {
+                    // the area's own random point (`EEAIArea::AreaRandomPoint`), x high, y low
+                    let p = crate::astar::cm_world::ee_astar_area_random_point(area);
+                    (i64::from(p.x as u32) << 32) | i64::from(p.y as u32)
+                }
+                _ => return None,
+            })
+        }
     }
 
     /// `EE_CP_HERD_UNIT`: the unit's record, from the world views (its waypoints and model from the C++).
@@ -698,15 +698,11 @@ pub mod game {
         let (input, input_len, list, list2) = (io.input, io.input_len, io.list, io.list2);
         // the formation's members are its Rust record (formations/units.rs; units round 14)
         // SAFETY: the new formation, live until its DEREF
-        let fields = || unsafe { crate::formations::units::formation_fields(f) };
+        let fields = || crate::formations::units::formation_fields(f);
         let place = || {
             // the input units placed: the units (Place leaves them as they came) into list2, the slots into list
-            // SAFETY: the operation's input units
-            let units: Vec<u64> = if input_len == 0 {
-                Vec::new()
-            } else {
-                unsafe { std::slice::from_raw_parts(input, input_len) }.to_vec()
-            };
+            let units: Vec<u64> =
+                if input_len == 0 { Vec::new() } else { std::slice::from_raw_parts(input, input_len).to_vec() };
             // SAFETY: the live formation and units
             let slots = crate::formations::units::formation_place(f, &units);
             for &u in &units {
@@ -735,7 +731,7 @@ pub mod game {
                     // nothing placed: the units as they came, no slots
                     for i in 0..input_len {
                         // SAFETY: the operation's input units
-                        herd::ee_cp_herd_push(list2, unsafe { *input.add(i) } as i64, 0, 0, 0);
+                        herd::ee_cp_herd_push(list2, *input.add(i) as i64, 0, 0, 0);
                     }
                 }
                 set(EE_CP_HERD_FORM_DEREF, &[]);
@@ -759,7 +755,7 @@ pub mod game {
         }
         let Some((terrain, nodes)) = world_read(|t| {
             // SAFETY: the map's live tile
-            let v = unsafe { TileView::of(t, tile) }?;
+            let v = TileView::of(t, tile)?;
             Some((v.terrain_type(), v.units().map(|u| u.map_or(0, |u| u.handle())).collect::<Vec<u64>>()))
         }) else {
             return false;
@@ -769,8 +765,7 @@ pub mod game {
             return result;
         }
         // SAFETY: the operation's input units
-        let members: &[u64] =
-            if io.input_len == 0 { &[] } else { unsafe { std::slice::from_raw_parts(io.input, io.input_len) } };
+        let members: &[u64] = if io.input_len == 0 { &[] } else { std::slice::from_raw_parts(io.input, io.input_len) };
         let (handle_holder, node_info) = crate::cp::cp_world(|w| {
             let units = w.units();
             let handle_holder = units.get_by_handle(handle).map_or(0, |u| u.complex.mHolder as usize as u64);
@@ -837,8 +832,7 @@ pub mod game {
         let (now, search) = world_read(|t| {
             let now = WorldView::global(t).map_or(0, |w| w.game_time()) as u32;
             // SAFETY: the animal's live class
-            let search: i32 =
-                unsafe { ClassView::of(t, class) }.map_or(0, |c| c.unit_class().fields.mTargetSearchInterval);
+            let search: i32 = ClassView::of(t, class).map_or(0, |c| c.unit_class().fields.mTargetSearchInterval);
             (now, search)
         });
         cpp(herd, herd::EE_CP_HERD_SET_GROW_TIME, young, 0, &mut with_v(&[now.wrapping_add(4000) as i64]));
@@ -858,7 +852,7 @@ pub mod game {
         let Some(candidates): Option<Vec<u64>> = world_read(|t| {
             let map = WorldView::global(t).and_then(|w| w.map())?;
             // SAFETY: the map's live regions table
-            let regions = unsafe { map.unit_regions().as_ref() }?;
+            let regions = map.unit_regions().as_ref()?;
             let (l, tp, r, b) = regions.rect(left, top, right, bottom);
             let mut out = Vec::new();
             for x in l..=r {

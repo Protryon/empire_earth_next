@@ -201,3 +201,163 @@ pub unsafe fn luaL_addchar(B: *mut luaL_Buffer, c: c_char) {
     *(*B).b.add((*B).n) = c;
     (*B).n += 1;
 }
+
+/// Borrowed handle to a live `lua_State` inside a Lua callback.
+///
+/// Zero-cost, `Copy`, and has no `Drop` impl so it is safe across Lua `longjmp` errors.
+#[derive(Clone, Copy)]
+pub(crate) struct LuaCtx<'a>(*mut lua_State, std::marker::PhantomData<&'a ()>);
+
+#[cfg_attr(test, allow(dead_code))]
+impl<'a> LuaCtx<'a> {
+    /// Wraps a live `lua_State` pointer passed by Lua into a callback.
+    #[inline(always)]
+    pub(crate) unsafe fn from_raw(l: *mut lua_State) -> Self {
+        Self(l, std::marker::PhantomData)
+    }
+
+    #[inline(always)]
+    pub(crate) fn get_top(self) -> i32 {
+        unsafe { lua_gettop(self.0) as i32 }
+    }
+
+    #[inline(always)]
+    pub(crate) fn pop(self, n: i32) {
+        unsafe { lua_pop(self.0, n as c_int) }
+    }
+
+    #[inline(always)]
+    pub(crate) fn push_value(self, idx: i32) {
+        unsafe { lua_pushvalue(self.0, idx as c_int) }
+    }
+
+    #[inline(always)]
+    pub(crate) fn insert(self, idx: i32) {
+        unsafe { lua_insert(self.0, idx as c_int) }
+    }
+
+    #[inline(always)]
+    pub(crate) fn type_of(self, idx: i32) -> i32 {
+        unsafe { lua_type(self.0, idx as c_int) as i32 }
+    }
+
+    #[inline(always)]
+    pub(crate) fn is_nil(self, idx: i32) -> bool {
+        self.type_of(idx) == LUA_TNIL as i32
+    }
+
+    #[inline(always)]
+    pub(crate) fn is_integer(self, idx: i32) -> bool {
+        unsafe { lua_isinteger(self.0, idx as c_int) != 0 }
+    }
+
+    #[inline(always)]
+    pub(crate) fn to_boolean(self, idx: i32) -> bool {
+        unsafe { lua_toboolean(self.0, idx as c_int) != 0 }
+    }
+
+    #[inline(always)]
+    pub(crate) fn to_integer(self, idx: i32) -> i64 {
+        unsafe { lua_tointeger(self.0, idx as c_int) as i64 }
+    }
+
+    #[inline(always)]
+    pub(crate) fn to_string_ptr(self, idx: i32) -> *const c_char {
+        unsafe { lua_tostring(self.0, idx as c_int) }
+    }
+
+    #[inline(always)]
+    pub(crate) fn to_cstr(self, idx: i32) -> Option<&'a std::ffi::CStr> {
+        let p = self.to_string_ptr(idx);
+        if p.is_null() {
+            None
+        } else {
+            Some(unsafe { std::ffi::CStr::from_ptr(p) })
+        }
+    }
+
+    #[inline(always)]
+    pub(crate) fn str_eq(self, idx: i32, expected: &std::ffi::CStr) -> bool {
+        self.to_cstr(idx) == Some(expected)
+    }
+
+    #[inline(always)]
+    pub(crate) fn raw_len(self, idx: i32) -> u64 {
+        unsafe { lua_rawlen(self.0, idx as c_int) }
+    }
+
+    #[inline(always)]
+    pub(crate) fn upvalue_userdata(self, n: i32) -> *mut c_void {
+        unsafe { lua_touserdata(self.0, lua_upvalueindex(n as c_int)) }
+    }
+
+    #[inline(always)]
+    pub(crate) fn push_nil(self) {
+        unsafe { lua_pushnil(self.0) }
+    }
+
+    #[inline(always)]
+    pub(crate) fn push_boolean(self, b: bool) {
+        unsafe { lua_pushboolean(self.0, c_int::from(b)) }
+    }
+
+    #[inline(always)]
+    pub(crate) fn push_integer(self, n: i64) {
+        unsafe { lua_pushinteger(self.0, n as lua_Integer) }
+    }
+
+    #[inline(always)]
+    pub(crate) fn push_cstr(self, s: &std::ffi::CStr) {
+        unsafe { lua_pushstring(self.0, s.as_ptr()) };
+    }
+
+    #[inline(always)]
+    pub(crate) fn create_table(self, narr: i32, nrec: i32) {
+        unsafe { lua_createtable(self.0, narr as c_int, nrec as c_int) }
+    }
+
+    #[inline(always)]
+    pub(crate) fn new_table(self) {
+        self.create_table(0, 0)
+    }
+
+    #[inline(always)]
+    pub(crate) fn get_field(self, idx: i32, key: &std::ffi::CStr) -> i32 {
+        unsafe { lua_getfield(self.0, idx as c_int, key.as_ptr()) as i32 }
+    }
+
+    #[inline(always)]
+    pub(crate) fn set_field(self, idx: i32, key: &std::ffi::CStr) {
+        unsafe { lua_setfield(self.0, idx as c_int, key.as_ptr()) }
+    }
+
+    #[inline(always)]
+    pub(crate) fn get_table(self, idx: i32) -> i32 {
+        unsafe { lua_gettable(self.0, idx as c_int) as i32 }
+    }
+
+    #[inline(always)]
+    pub(crate) fn set_table(self, idx: i32) {
+        unsafe { lua_settable(self.0, idx as c_int) }
+    }
+
+    #[inline(always)]
+    pub(crate) fn raw_geti(self, idx: i32, n: i64) -> i32 {
+        unsafe { lua_rawgeti(self.0, idx as c_int, n as lua_Integer) as i32 }
+    }
+
+    #[inline(always)]
+    pub(crate) fn raw_seti(self, idx: i32, n: i64) {
+        unsafe { lua_rawseti(self.0, idx as c_int, n as lua_Integer) }
+    }
+
+    #[inline(always)]
+    pub(crate) fn charge(self, amount: i64) {
+        unsafe { crate::ai::lua_host::charge(self.0, amount) }
+    }
+
+    #[inline(always)]
+    pub(crate) fn used_binding(self) -> i32 {
+        unsafe { crate::ai::lua_host::used_binding(self.0.cast()) as i32 }
+    }
+}

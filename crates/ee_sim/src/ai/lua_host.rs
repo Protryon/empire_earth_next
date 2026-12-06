@@ -167,11 +167,6 @@ unsafe fn host(l: *mut lua_State) -> *mut Host {
     ud.cast::<Host>()
 }
 
-/// The C++ object that owns the state of `l` (`EECPLuaState::From`). Safety: as [`host`].
-pub unsafe fn owner(l: *mut lua_State) -> *mut c_void {
-    (*host(l)).owner
-}
-
 // ---- the tree -> Lua (inside a protected call: may raise a memory error)
 
 unsafe fn push_key(l: *mut lua_State, k: Key<'_>) {
@@ -1102,38 +1097,31 @@ pub unsafe fn free(h: *mut Host) {
     drop(Box::from_raw(h));
 }
 
-pub unsafe fn is_open(h: *const Host) -> bool {
-    !(*h).l.is_null()
-}
-pub unsafe fn status(h: *const Host) -> Status {
-    (*h).status
-}
-pub unsafe fn error<'a>(h: *const Host) -> &'a [u8] {
-    &(*h).error
-}
-pub unsafe fn used(h: *const Host) -> i64 {
-    (*h).used
-}
-pub unsafe fn budget(h: *const Host) -> i64 {
-    (*h).config.budget
-}
-pub unsafe fn memory_used(h: *const Host) -> usize {
-    (*h).bytes
-}
-pub unsafe fn memory_peak(h: *const Host) -> usize {
-    (*h).peak
-}
-pub unsafe fn rng_state(h: *const Host) -> u64 {
-    (*h).rng
-}
-pub unsafe fn random(h: *mut Host) -> u64 {
-    next_random(h)
-}
-pub unsafe fn state(h: *const Host) -> *mut lua_State {
-    (*h).l
-}
-pub unsafe fn ops<'a>(h: *const Host) -> &'a EeAiLuaTreeOps {
-    &*(*h).ops
+impl Host {
+    pub fn is_open(&self) -> bool {
+        !self.l.is_null()
+    }
+    pub fn status(&self) -> Status {
+        self.status
+    }
+    pub fn error(&self) -> &[u8] {
+        &self.error
+    }
+    pub fn used(&self) -> i64 {
+        self.used
+    }
+    pub fn memory_used(&self) -> usize {
+        self.bytes
+    }
+    pub fn memory_peak(&self) -> usize {
+        self.peak
+    }
+    pub fn rng_state(&self) -> u64 {
+        self.rng
+    }
+    pub fn random(&mut self) -> u64 {
+        lua_value::splitmix(&mut self.rng)
+    }
 }
 
 unsafe fn no_state(h: *mut Host) -> bool {
@@ -1412,21 +1400,22 @@ mod tests {
 
     fn report(out: &mut Vec<String>, h: *mut Host, what: &str, ok: bool, result: Option<&Value>) {
         unsafe {
+            let hr = &*h;
             let mut line = format!(
                 "{what} -> {} status={} instr={} mem={} peak={} rng={}",
                 if ok { "ok" } else { "FAIL" },
-                status_name(status(h) as u32).to_str().unwrap(),
-                used(h),
-                memory_used(h),
-                memory_peak(h),
-                rng_state(h)
+                status_name(hr.status() as u32).to_str().unwrap(),
+                hr.used(),
+                hr.memory_used(),
+                hr.memory_peak(),
+                hr.rng_state()
             );
             if let Some(r) = result {
                 line += &format!(" result={}", text(r));
             }
             out.extend(line.split('\n').map(str::to_string));
-            if !error(h).is_empty() {
-                out.extend(format!("  error: {}", c_text(error(h))).split('\n').map(str::to_string));
+            if !hr.error().is_empty() {
+                out.extend(format!("  error: {}", c_text(hr.error())).split('\n').map(str::to_string));
             }
         }
         PRINTED.with(|p| {
@@ -1476,8 +1465,8 @@ mod tests {
                             open_context: ptr::null_mut(),
                         };
                         h = new(config, &OPS, std::ptr::from_mut(reader).cast());
-                        out.push(format!("new {} open={}", &l[4..], is_open(h) as i32));
-                        report(&mut out, h, "new", is_open(h), None);
+                        out.push(format!("new {} open={}", &l[4..], (*h).is_open() as i32));
+                        report(&mut out, h, "new", (*h).is_open(), None);
                     }
                     "run" => {
                         let name = std::ffi::CString::new(words[1]).unwrap();
@@ -1556,7 +1545,7 @@ mod tests {
                         let ok = m.is_some();
                         report(&mut out, h, l, ok, Some(m.as_ref().unwrap_or(&Value::Nil)));
                     }
-                    "rand" => out.push(format!("rand {}", random(h))),
+                    "rand" => out.push(format!("rand {}", (*h).random())),
                     _ => out.push(format!("unknown command {l}")),
                 }
             }

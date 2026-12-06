@@ -2106,7 +2106,7 @@ unsafe fn new_host(seed: u64, me: *mut c_void, play: bool) -> *mut Host {
 
 fn last_error(h: *mut Host) -> (u32, Vec<u8>) {
     // SAFETY: a live host
-    unsafe { (lua_host::status(h) as u32, lua_host::error(h).to_vec()) }
+    unsafe { ((*h).status() as u32, (*h).error().to_vec()) }
 }
 
 /// `EECPNextOpen`: the Lua state, made and loaded at the first step (a loaded game gets its memory back here)
@@ -2312,8 +2312,10 @@ pub unsafe fn ee_ai_next_update(me: *mut c_void, time: u32) {
     let Some(g) = G::new(&t, me) else { return };
     let id = g.id();
     (*p).note_epoch(g.tree().map_or(0, |t| t.current_epoch() as i32), time);
-    // SAFETY: the live computer player's record
-    if unsafe { (*crate::cp::fields::fields_of(me as u64)).mCanGather } {
+    let can_gather = crate::ai::ai_world(|w| {
+        w.player_id_of_addr(me as usize).and_then(|pid| w.computer_player(pid)).is_some_and(|cp| cp.fields.mCanGather)
+    });
+    if can_gather {
         reflex::flee_raids(me);
     }
     let saved = scope(c"next");

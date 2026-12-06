@@ -138,21 +138,18 @@ pub(super) fn tiles_out(t: &mut EeAiUnitsTiles, tiles: Vec<(i32, i32)>) -> i64 {
 unsafe fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
     f.reset();
     let Some(uid) = crate::ai::unit_id_of(unit) else { return };
-    let t = unsafe { WorldRead::begin() };
+    let t = WorldRead::begin();
     let Some(u) = UnitView::of_id(&t, uid) else { return };
     let g = u.goal_handle();
     let call = |op: i32| {
         let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
-        // SAFETY: the unit's live goal (the C++ inline Call)
-        let r = unsafe {
-            crate::units::goal_obj::ee_units_goal_call(
-                op,
-                std::ptr::with_exposed_provenance::<crate::units::goal_obj::EeUnitsGoalBase>(g as usize),
-                0,
-                0,
-                &mut io,
-            )
-        };
+        let r = crate::units::goal_obj::ee_units_goal_call(
+            op,
+            std::ptr::with_exposed_provenance::<crate::units::goal_obj::EeUnitsGoalBase>(g as usize),
+            0,
+            0,
+            &mut io,
+        );
         (r, io)
     };
     let mut target = 0u64;
@@ -452,7 +449,7 @@ unsafe fn wall_blocked(me: *mut c_void, t: &EeAiUnitsTiles) -> bool {
     crate::units::uu_ffi::units_on(&all, &mut units);
     let unit_ids: Vec<crate::ids::UnitId> =
         crate::ai::ai_world(|world| units.iter().filter_map(|&u| world.units().id_of_handle(u)).collect());
-    let w = unsafe { WorldRead::begin() };
+    let w = WorldRead::begin();
     for uid in unit_ids {
         let Some(v) = UnitView::of_id(&w, uid) else { continue };
         let Some(class) = v.class() else { continue };
@@ -485,6 +482,7 @@ fn gate_side(me: *mut c_void, x: i32, y: i32) -> i64 {
         units.iter().copied().find(|&u| cpp(EE_AI_UNITS_HOST_GATE_WALL, me, u as i64, 0, 0, std::ptr::null_mut()) != 0);
     let Some(wall) = wall else { return 0 };
     let Some(uid) = crate::ai::unit_id_of(wall) else { return 0 };
+    // SAFETY: simulation thread world read
     let w = unsafe { WorldRead::begin() };
     let wall_type = UnitView::of_id(&w, uid).and_then(|v| v.class()).map_or(0, |c| c.unit_type()) as i64;
     drop(w);

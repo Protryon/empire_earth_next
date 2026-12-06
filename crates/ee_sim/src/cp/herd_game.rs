@@ -201,12 +201,9 @@ pub unsafe fn delete_herd(h: u64) {
     }
     with_herd(h, |x| x.clear());
     let (_, f) = parts(h);
-    // SAFETY: the caller's contract; the herd is owned by `AreaTable`
-    unsafe {
-        herd::free_lists((*f).mLists);
-        (*f).mLists = std::ptr::null_mut();
-        crate::astar::objects::delete_herd_storage(h);
-    }
+    herd::free_lists((*f).mLists);
+    (*f).mLists = std::ptr::null_mut();
+    crate::astar::objects::delete_herd_storage(h);
 }
 
 /// Herd `h`'s record (the C++ reads `mIsActive` and `mAnimal` in place).

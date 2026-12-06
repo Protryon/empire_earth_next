@@ -170,12 +170,10 @@ pub const EE_CP_PLAYER_IS_TRANSPORT: i32 = 331;
 /// # Safety
 /// `ctx` is a call's context; the operation's objects are live.
 pub(crate) unsafe fn host_call(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b: u64, io: &mut EeCpPlaceIo) -> i64 {
-    // SAFETY: the caller's contract (the operations the world views and records answer: place_world.rs)
-    if let Some(r) = unsafe { super::place_world::place_op(ctx, op, a, b, io) } {
+    if let Some(r) = super::place_world::place_op(ctx, op, a, b, io) {
         return r;
     }
-    // SAFETY: as above
-    unsafe { host_cpp(ctx, op, a, b, io) }
+    host_cpp(ctx, op, a, b, io)
 }
 
 /// One one-statement host operation (no multi-statement Rust answer first): [`host_call`]'s, and the cases
@@ -185,13 +183,10 @@ pub(crate) unsafe fn host_call(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b: u64
 /// # Safety
 /// As [`host_call`].
 pub(crate) unsafe fn host_cpp(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b: u64, io: &mut EeCpPlaceIo) -> i64 {
-    // SAFETY: the caller's contract
-    unsafe {
-        if let Some(r) = super::player_world::cpp_op(ctx, op, a, b, io) {
-            return r;
-        }
-        (crate::host::game().ee_cp_player_host)(ctx, op, a, b, io)
+    if let Some(r) = super::player_world::cpp_op(ctx, op, a, b, io) {
+        return r;
     }
+    (crate::host::game().ee_cp_player_host)(ctx, op, a, b, io)
 }
 
 /// An operation's empty values.
@@ -204,8 +199,7 @@ pub(crate) fn place_io() -> EeCpPlaceIo {
 /// # Safety
 /// `list` is the `EeCpPlaceIo::list` of a running operation.
 pub unsafe fn ee_cp_place_push(list: *mut c_void, a: i64, b: i64) {
-    // SAFETY: the caller's contract
-    unsafe { (*list.cast::<Vec<[i64; 2]>>()).push([a, b]) }
+    (*list.cast::<Vec<[i64; 2]>>()).push([a, b])
 }
 
 struct Game {
@@ -811,8 +805,7 @@ pub fn placement_new() -> *mut EeCpPlacement {
 /// `p` is null or came from [`placement_new`] and is not used after.
 pub unsafe fn placement_free(p: *mut EeCpPlacement) {
     if !p.is_null() {
-        // SAFETY: the caller's contract
-        drop(unsafe { Box::from_raw(p) });
+        drop(Box::from_raw(p));
     }
 }
 
@@ -924,8 +917,7 @@ pub unsafe fn center_load(
     minor: u32,
 ) -> i32 {
     let mut h = game(ctx);
-    // SAFETY: the caller's contract
-    let mut f = unsafe { SaveFile::new(file, host) };
+    let mut f = SaveFile::new(file, host);
     let (r, c) = lists::load(&mut h, major, minor, &mut f);
     ctx.record().lists_mut().centers.push(c);
     r
@@ -944,8 +936,7 @@ pub unsafe fn center_save_at(
     minor: u32,
 ) -> i32 {
     let mut h = game(ctx);
-    // SAFETY: the caller's contract
-    let mut f = unsafe { SaveFile::new(file, host) };
+    let mut f = SaveFile::new(file, host);
     let c = ctx.record().lists().handle_at(i);
     lists::save(&mut h, c, major, minor, &mut f)
 }
