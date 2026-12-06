@@ -1903,15 +1903,13 @@ struct MadeRustRow {
     refs: i32,
     kind: u32,
     item: crate::records::EeWonListItemRec,
-    row: *mut crate::rowobj::EeWonRow,
 }
 const _: () = assert!(std::mem::offset_of!(MadeRustRow, item) == crate::records::EE_WON_LIST_ITEM_AT);
 
-/// A Rust-made `RustTextRow`: TextListItem's members and its Rust row.
+/// A Rust-made `RustTextRow`: TextListItem's members.
 #[repr(C)]
 struct MadeRustTextRow {
     text: MadeTextItem,
-    row: *mut crate::rowobj::EeWonRow,
 }
 
 /// `new MenuItem(*text)`: an enabled text item with menu id 0 and no sub-menu; no reference to it yet.
@@ -1945,12 +1943,11 @@ fn new_comp_item(component: isize, sizable: bool, selectable: bool) -> *mut c_vo
     Box::into_raw(Box::new(c)) as *mut c_void
 }
 
-/// `new RustTextRow(row)` when `text`, else `new RustRow(row)` (the lobby's rows, rows.rs): no reference yet.
-pub fn new_row_item(row: *mut crate::rowobj::EeWonRow, text: bool) -> isize {
+/// `new RustTextRow` when `text`, else `new RustRow` (the lobby's rows, rows.rs): no reference yet.
+pub fn new_row_item(text: bool) -> isize {
     if text {
         let t = MadeRustTextRow {
             text: text_item_of(0, crate::records::EeWonListItemKind::RustTextRow, EE_WON_RC_RUST_TEXT_ROW),
-            row,
         };
         Box::into_raw(Box::new(t)) as isize
     } else {
@@ -1959,7 +1956,7 @@ pub fn new_row_item(row: *mut crate::rowobj::EeWonRow, text: bool) -> isize {
             mKind: crate::records::EeWonListItemKind::RustRow,
             ..Default::default()
         };
-        let r = MadeRustRow { vtable: std::ptr::null(), refs: 0, kind: EE_WON_RC_RUST_ROW, item, row };
+        let r = MadeRustRow { vtable: std::ptr::null(), refs: 0, kind: EE_WON_RC_RUST_ROW, item };
         Box::into_raw(Box::new(r)) as isize
     }
 }
@@ -1993,12 +1990,12 @@ pub(crate) unsafe fn free_list_item(p: *mut c_void, kind: u32) {
         }
     } else if kind == EE_WON_RC_RUST_ROW {
         // SAFETY: the contract
-        let r = unsafe { Box::from_raw(p as *mut MadeRustRow) };
-        crate::rowobj::row_free(r.row);
+        let _r = unsafe { Box::from_raw(p as *mut MadeRustRow) };
+        crate::rowobj::free_item(p);
     } else {
         // SAFETY: the contract
         let t = unsafe { Box::from_raw(p as *mut MadeRustTextRow) };
-        crate::rowobj::row_free(t.row);
+        crate::rowobj::free_item(p);
         drop_text_item(&t.text);
     }
 }

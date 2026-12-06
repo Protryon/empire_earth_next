@@ -55,11 +55,10 @@ pub fn adapter_order(host: i32, other: i32) -> Option<i32> {
 // ---- the rows' Rust objects
 
 fn row_call(item: isize, call: crate::rowobj::EeWonRowCall, list: isize, a: isize, b: isize, c: isize) -> isize {
-    let row = crate::rowobj::ee_won_row_of(item as *mut c_void);
-    if row.is_null() {
+    let Some(row) = crate::rowobj::row_of(item as *mut c_void) else {
         return 0;
-    }
-    crate::rowobj::ee_won_row_call(row, call, item as *mut c_void, list as *mut c_void, a, b, c)
+    };
+    row.call(call, item as *mut c_void, list as *mut c_void, a, b, c)
 }
 
 fn node_call(item: isize, list: isize, call: crate::treeobj::EeWonTNodeCall, a: isize, b: isize, c: isize) -> isize {
@@ -189,12 +188,12 @@ pub fn compare(item: isize, other: isize, list: isize) -> i32 {
         Kind::Text | Kind::Menu => text_compare(item, other),
         // the other item's row and, for the plain row, `this-other` in ListItems
         Kind::RustRow => {
-            let o = crate::rowobj::ee_won_row_of(other as *mut c_void) as isize;
+            let o = crate::rowobj::row_of(other as *mut c_void).map_or(0, |r| r.id() as isize);
             let d = item.wrapping_sub(other) / records::EE_WON_LIST_ITEM_SIZE as isize;
             row_call(item, R::Compare, list, o, other, d) as i32
         }
         Kind::RustTextRow => {
-            let o = crate::rowobj::ee_won_row_of(other as *mut c_void) as isize;
+            let o = crate::rowobj::row_of(other as *mut c_void).map_or(0, |r| r.id() as isize);
             row_call(item, R::Compare, list, o, other, 0) as i32
         }
         Kind::Tree => node_call(item, list, crate::treeobj::EeWonTNodeCall::Compare, other, 0, 0) as i32,

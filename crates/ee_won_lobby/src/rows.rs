@@ -20,7 +20,7 @@ use std::cell::Cell;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use ee_won_gui::rowobj::{self, EeWonRow, EeWonRowCall, EeWonRowTable};
+use ee_won_gui::rowobj::{self, EeWonRowCall, EeWonRowTable};
 
 use crate::lobbyctl::{
     EeWonLobbyCtlClientTest as Test, EeWonLobbyCtlImage as Icon, EeWonLobbyCtlItemField as F, EeWonLobbyCtlOp as LOp,
@@ -57,9 +57,9 @@ pub(crate) fn ctl(op: Op, a: isize, b: isize, c: isize) -> isize {
 }
 
 /// The rows' shells, Rust-made in the game (R6 WON round 52: the C++ RustRow and RustTextRow went): `RowShellNew`.
-fn shell_op(op: Op, a: isize, b: isize) -> Option<isize> {
+fn shell_op(op: Op, _a: isize, b: isize) -> Option<isize> {
     match op {
-        Op::RowShellNew => Some(ee_won_gui::compmade::new_row_item(a as *mut rowobj::EeWonRow, b != 0)),
+        Op::RowShellNew => Some(ee_won_gui::compmade::new_row_item(b != 0)),
         _ => None,
     }
 }
@@ -237,8 +237,8 @@ table!(SERVER, Server, server_call);
 /// A row of a kind over its state, its shell made (a text row or not) and bound.
 fn make<T>(table: &'static EeWonRowTable, state: T, text: bool) -> (isize, *const T) {
     let s = Box::into_raw(Box::new(state));
-    let row: *mut EeWonRow = rowobj::new(table, s as *mut c_void);
-    let item = h(Op::RowShellNew, row as isize, text as isize, 0);
+    let row = rowobj::new(table, s as *mut c_void);
+    let item = h(Op::RowShellNew, row.id() as isize, text as isize, 0);
     rowobj::bind(row, item as *mut c_void);
     (item, s)
 }
@@ -257,8 +257,8 @@ fn row_field(f: isize) -> Option<F> {
 
 /// The other row's state in a Compare (its `EeWonRow*`).
 fn other_of<T>(row: isize, table: &'static EeWonRowTable) -> Option<&'static T> {
-    // SAFETY: the shell passes its own row
-    rowobj::state(row as *const EeWonRow, table).map(|s| unsafe { &*(s as *const T) })
+    // SAFETY: the shell passes its own row id
+    rowobj::state(row as usize, table).map(|s| unsafe { &*(s as *const T) })
 }
 
 // ---- RoomListItem
