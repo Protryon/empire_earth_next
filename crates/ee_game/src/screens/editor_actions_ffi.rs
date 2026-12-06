@@ -6,12 +6,11 @@
 use core::ffi::c_void;
 
 use crate::screens::editor_actions::{
-    apply_click, apply_lasso, click_execute, lasso_in_rectangle, rotate_selection, EeScreensSeaPaint, SePaint,
-    SePaintKind, SeaHost, SeuHost, EE_SCREENS_SEU_MESSAGE_RECTANGLE,
+    apply_click, apply_lasso, click_execute, lasso_in_rectangle, rotate_selection, PaintRef, SePaintKind, SeaHost,
+    SeuHost, EE_SCREENS_SEU_MESSAGE_RECTANGLE,
 };
 use crate::screens::editor_seax;
 use crate::screens::editor_seax_ffi::{self, Seax};
-use crate::screens::handle_table::HandleTable;
 
 struct Host;
 
@@ -31,33 +30,24 @@ impl SeaHost for Host {
     }
 }
 
-static PAINTS: HandleTable<SePaint> = HandleTable::new();
-
 /// A paint action's record: the terrain paint (a terrain, b texture), the elevation paint (a the level) or the
-/// bulldozer. Freed by `ee_screens_sea_paint_free` (the action's destructor).
-pub fn ee_screens_sea_paint_new(kind: u32, a: i32, b: i32) -> *mut EeScreensSeaPaint {
-    let kind = SePaintKind::from_code(kind, a, b);
-    PAINTS.insert(SePaint::new(kind)) as *mut EeScreensSeaPaint
+/// bulldozer.
+pub fn ee_screens_sea_paint_new(kind: u32, a: i32, b: i32) -> PaintRef {
+    PaintRef::new(SePaintKind::from_code(kind, a, b))
 }
 
-pub fn ee_screens_sea_paint_free(paint: *mut EeScreensSeaPaint) {
-    PAINTS.remove(paint as usize);
+pub fn ee_screens_sea_paint_free(paint: &PaintRef) {
+    paint.clear();
 }
 
 /// The action's `SetArea`: queues the area when the paint changes anything there; 1 when it queued.
-pub fn ee_screens_sea_paint_set_area(
-    paint: *mut EeScreensSeaPaint,
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
-) -> u8 {
-    PAINTS.with(paint as usize, |record| u8::from(record.set_area(&mut Host, left, top, right, bottom))).unwrap_or(0)
+pub fn ee_screens_sea_paint_set_area(paint: &PaintRef, left: i32, top: i32, right: i32, bottom: i32) -> u8 {
+    paint.with(|record| u8::from(record.set_area(&mut Host, left, top, right, bottom))).unwrap_or(0)
 }
 
 /// The action's `Virtual4`: every queued area painted (under the UI copy lock and the world's write lock).
-pub fn ee_screens_sea_paint_run(paint: *mut EeScreensSeaPaint) {
-    PAINTS.with(paint as usize, |record| record.run(&mut Host));
+pub fn ee_screens_sea_paint_run(paint: &PaintRef) {
+    paint.with(|record| record.run(&mut Host));
 }
 
 // ---- group 2: the selection's actions (`EESEAMouseClick`, `EESEALasso`, `EESEARotateUnits`, `EESEADeleteUnit`;

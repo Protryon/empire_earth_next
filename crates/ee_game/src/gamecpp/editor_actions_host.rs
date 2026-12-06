@@ -632,12 +632,11 @@ pub unsafe extern "C" fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f
                 let terrain =
                     ee_data::db_tables::terrains().at(iv(0) as usize) as *const ee_data::tables::EeDataTerrainFields;
                 let color_type = if terrain.is_null() { 0 } else { (*terrain).mColorType as i32 };
-                (*act).fields.mPaint = crate::screens::editor_actions_ffi::ee_screens_sea_paint_new(
+                (*act).fields.mPaint = Some(crate::screens::editor_actions_ffi::ee_screens_sea_paint_new(
                     EE_SCREENS_SEA_PAINT_TERRAIN,
                     iv(0),
                     color_type,
-                )
-                .cast();
+                ));
                 act as isize
             }
             #[cfg(test)]

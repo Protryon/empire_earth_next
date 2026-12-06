@@ -1030,7 +1030,7 @@ pub(crate) fn setnx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
                     (crate::screens::editor_actions::EE_SCREENS_SEA_PAINT_BULLDOZER, 0, 0)
                 };
                 (*crate::screens::actions::ga_fields(a)).mPaint =
-                    crate::screens::editor_actions_ffi::ee_screens_sea_paint_new(kind, a0, a1);
+                    Some(crate::screens::editor_actions_ffi::ee_screens_sea_paint_new(kind, a0, a1));
                 *(p[0] as *mut usize) = a;
                 0
             }

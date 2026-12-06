@@ -1811,7 +1811,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 );
                 let paint =
                     crate::screens::editor_actions_ffi::ee_screens_sea_paint_new(a[0] as u32, a[1] as i32, a[2] as i32);
-                (*crate::screens::actions::ga_fields(act as usize)).mPaint = paint.cast();
+                (*crate::screens::actions::ga_fields(act as usize)).mPaint = Some(paint);
                 act as usize as i64
             }
         }

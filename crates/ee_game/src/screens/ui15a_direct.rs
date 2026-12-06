@@ -1256,7 +1256,7 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
                 );
                 let fields = rec::<crate::screens::game_actions::EeScreensGaFields>(p as usize, Rec::Action);
                 (*fields).mPaint =
-                    crate::screens::editor_actions_ffi::ee_screens_sea_paint_new(a as u32, b as i8 as i32, 0);
+                    Some(crate::screens::editor_actions_ffi::ee_screens_sea_paint_new(a as u32, b as i8 as i32, 0));
                 p as i64
             }
         }
