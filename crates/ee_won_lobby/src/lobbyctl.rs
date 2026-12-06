@@ -1835,7 +1835,7 @@ impl EeWonLobbyCtl {
             T::ListArea => M::ListArea,
             T::ColorButton => {
                 let found = child();
-                if !crate::eecolor::ee_won_eecolor_of(found, crate::eecolor::EeWonEeColorKind::Button).is_null() {
+                if crate::eecolor::ee_won_eecolor_of(found, crate::eecolor::EeWonEeColorKind::Button).is_some() {
                     return Some(found as isize);
                 }
                 self.op(Op::ReportMissing, slot, 0, 0);
@@ -1869,12 +1869,12 @@ impl EeWonLobbyCtl {
     /// The game's small ops (LobbyCtrlHost's statements until R6 WON round 55): a screen container's screen shown,
     /// the browser sent home, the colour button's colour, the default fonts.
     fn game_small(&self, op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
-        use crate::eecolor::{ee_won_eecolor_call, ee_won_eecolor_of, EeWonEeColorCall as CC, EeWonEeColorKind};
+        use crate::eecolor::{ee_won_eecolor_of, EeWonEeColorCall as CC, EeWonEeColorKind};
         if !ee_won_gui::compobj::is_real_game() {
             return None;
         }
         let color = |call: CC, v: isize| {
-            ee_won_eecolor_call(ee_won_eecolor_of(a as *const c_void, EeWonEeColorKind::Button), call, v, 0, 0)
+            ee_won_eecolor_of(a as *const c_void, EeWonEeColorKind::Button).map_or(0, |col| col.call(call, v, 0, 0))
         };
         Some(match op {
             // `((ScreenContainer*)a)->ShowScreen((Component*)b, c != 0)`: its `mCurScreen` after the container

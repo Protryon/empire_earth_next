@@ -12,8 +12,8 @@ struct Replay {
     lines: Vec<&'static str>,
     at: usize,
     failed: Option<String>,
-    button: *const EeWonEeColor,
-    chooser: *const EeWonEeColor,
+    button: EeColorRef,
+    chooser: EeColorRef,
     game: *mut EeWonEeGame,
 }
 
@@ -66,12 +66,12 @@ fn expect(made: String) -> isize {
     if let Some(next) = peek_line() {
         if let Some(rest) = next.strip_prefix("reenter ") {
             next_line();
-            let (button, chooser) = with(|r| (r.button, r.chooser));
+            let (button, chooser) = with(|r| (r.button.clone(), r.chooser.clone()));
             let t: Vec<&str> = rest.split(' ').collect();
             let got = match t[0] {
-                "end" => ee_won_eecolor_call(button, EeWonEeColorCall::Event, 0xE1, 1, 0),
-                "added" => ee_won_eecolor_call(chooser, EeWonEeColorCall::AddedToParent, 0, 0, 0),
-                _ => ee_won_eecolor_call(button, EeWonEeColorCall::SetColor, t[1].parse().unwrap(), 0, 0),
+                "end" => button.call(EeWonEeColorCall::Event, 0xE1, 1, 0),
+                "added" => chooser.call(EeWonEeColorCall::AddedToParent, 0, 0, 0),
+                _ => button.call(EeWonEeColorCall::SetColor, t[1].parse().unwrap(), 0, 0),
             };
             let back = next_line().unwrap_or("-");
             if back != format!("back {got}") {
@@ -94,7 +94,7 @@ fn replay_host(
     f: isize,
 ) -> isize {
     match op {
-        EeWonEeColorOp::ChooserRust => return with(|r| r.chooser) as isize,
+        EeWonEeColorOp::ChooserRust => return 0xC00,
         EeWonEeColorOp::GameRust => return with(|r| r.game) as isize,
         EeWonEeColorOp::LocalToRoot => {
             // SAFETY: the Rust's two coordinates (the op's contract)
@@ -131,11 +131,17 @@ fn replay(golden: &'static str) -> Result<usize, String> {
     starts.push(lines.len());
     for w in starts.windows(2) {
         let game = testgame::new(replay_game_ops);
-        let button = ee_won_eecolor_new(0xB00 as *mut c_void, EeWonEeColorKind::Button, Some(replay_host));
-        let chooser = ee_won_eecolor_new(0xC00 as *mut c_void, EeWonEeColorKind::Chooser, Some(replay_host));
+        let button = EeColorRef::new(0xB00 as *mut c_void, EeWonEeColorKind::Button, Some(replay_host));
+        let chooser = EeColorRef::new(0xC00 as *mut c_void, EeWonEeColorKind::Chooser, Some(replay_host));
         REPLAY.with(|r| {
-            *r.borrow_mut() =
-                Some(Replay { lines: lines[w[0] + 1..w[1]].to_vec(), at: 0, failed: None, button, chooser, game })
+            *r.borrow_mut() = Some(Replay {
+                lines: lines[w[0] + 1..w[1]].to_vec(),
+                at: 0,
+                failed: None,
+                button: button.clone(),
+                chooser: chooser.clone(),
+                game,
+            })
         });
         while let Some(line) = next_line() {
             let t: Vec<&str> = line.split(' ').collect();
@@ -146,17 +152,16 @@ fn replay(golden: &'static str) -> Result<usize, String> {
                 }
                 "call" => {
                     let n: Vec<isize> = t[1..].iter().map(|x| x.parse().unwrap()).collect();
-                    let p = if n[0] != 0 { chooser } else { button };
-                    // SAFETY: the live object
-                    let r = ee_won_eecolor_call(p, call_of(n[1]), n[2], n[3], 0);
+                    let p = if n[0] != 0 { &chooser } else { &button };
+                    let r = p.call(call_of(n[1]), n[2], n[3], 0);
                     let ret = next_line().unwrap_or("-");
                     if ret != format!("ret {r}") {
                         fail(format!("{line}: expected '{ret}', the Rust returned {r}"));
                     }
                 }
                 "free" => {
-                    ee_won_eecolor_free(button);
-                    ee_won_eecolor_free(chooser);
+                    button.free();
+                    chooser.free();
                 }
                 "gfree" => crate::eegame::ee_won_eegame_free(game),
                 _ => fail(format!("unexpected line '{line}'")),
