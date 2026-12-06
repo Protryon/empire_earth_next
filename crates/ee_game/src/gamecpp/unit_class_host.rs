@@ -10,13 +10,12 @@ use core::ptr::{addr_of, null_mut};
 use ee_base::fs::cppfile::{ee_fs_file_close, ee_fs_file_open, ee_fs_file_read};
 use ee_base::fs::spec::EeFsSpec;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
-use ee_base::ustring::{
-    ee_ustring_assign_text, ee_ustring_length, ee_ustring_text, ee_uwstring_assign, ee_uwstring_delete,
-    ee_uwstring_new, EeUStringObj, EeUWideStringObj,
-};
+use ee_base::ustring::{ee_uwstring_assign, ee_uwstring_delete, ee_uwstring_new, EeUWideStringObj};
 use ee_render::ge::cppobj;
 use ee_render::ge::modobj::{ee_ge_mod_get, ee_ge_mod_ptr, ee_ge_pm_visible, EeGeModPtr, EeGeModVal, EeGeModel};
+use ee_sim::ids::ClassId;
 use ee_sim::world::layout::layout;
+use ee_sim::world::UnitClass;
 
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::globals as g;
@@ -62,48 +61,17 @@ mod sys {
     pub(crate) use ee_sim::units::pm::ee_units_pm_model;
     pub(crate) use ee_sim::units::save_prim::game::ee_units_save_primitive;
     pub(crate) use ee_sim::units::script::game::ee_units_script_get;
+    pub(crate) use ee_sim::units::uc_class::game::ee_units_uc_class;
     pub(crate) use ee_sim::units::uc_rest::game::ee_units_uc_rest;
     pub(crate) use ee_sim::units::upgrade_media::game::ee_units_upgrade_media;
-    pub(crate) use ee_sim::world::unit_class_fields::ee_units_uc_related_slot;
 }
 
-/// Tail members of `EEUnitClass` after `EeUnitsUnitClassLinks` (`mAIScriptName`, `mName`, `mResearchTechnologies`,
-/// `mIsMediaLoaded`).
-unsafe fn uc_tail(cls: usize) -> usize {
-    layout().class_links as usize
-        + core::mem::size_of::<ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks>()
-        + cls
+unsafe fn uc_ref<'a>(cls: *mut c_void) -> &'a UnitClass {
+    &*(cls as *const UnitClass)
 }
 
-unsafe fn uc_script_name(cls: usize) -> *mut EeUStringObj {
-    uc_tail(cls) as *mut EeUStringObj
-}
-
-pub(crate) unsafe fn uc_name(cls: usize) -> *mut EeUStringObj {
-    (uc_tail(cls) + core::mem::size_of::<usize>()) as *mut EeUStringObj
-}
-
-unsafe fn uc_research_vec(cls: usize) -> *const *mut c_long {
-    (uc_tail(cls) + 2 * core::mem::size_of::<usize>()) as *const *mut c_long
-}
-
-unsafe fn uc_media_loaded(cls: usize) -> *mut bool {
-    (uc_tail(cls) + 5 * core::mem::size_of::<usize>()) as *mut bool
-}
-
-unsafe fn research_len(cls: usize) -> usize {
-    let v = uc_research_vec(cls);
-    let (begin, end) = (*v, *v.add(1));
-    if begin.is_null() || end <= begin {
-        0
-    } else {
-        end.offset_from(begin) as usize
-    }
-}
-
-unsafe fn research_at(cls: usize, idx: usize) -> c_long {
-    let begin = *uc_research_vec(cls);
-    *begin.add(idx)
+unsafe fn uc_mut<'a>(cls: *mut c_void) -> &'a mut UnitClass {
+    &mut *(cls as *mut UnitClass)
 }
 
 unsafe fn change_level(upg: *mut EeUnitClassUpgradeObj, imp: c_long, delta: c_long) {
@@ -230,25 +198,25 @@ pub unsafe extern "C" fn uc_host(
     let f = if io_f.is_null() { [0.0; 4] } else { *io_f };
     match op {
         EE_UNITS_UC_RESEARCH_RESIZE => {
-            #[cfg(not(test))]
-            super::unit_objs::uc_research_resize(cls, b as usize);
+            uc_mut(cls).resize_research(b as usize);
             0
         }
         EE_UNITS_UC_RESEARCH_SET => {
             let rec = &*(unit as *const ee_data::tables::DbUnitClass);
-            let begin = *uc_research_vec(cls_p);
-            *begin.add(b as usize) = rec.mAttributes[b as usize] as c_long;
+            uc_mut(cls).set_research(b as usize, rec.mAttributes[b as usize] as c_long);
             0
         }
         EE_UNITS_UC_LOS_WARNING => 0,
         EE_UNITS_UC_COPY_SCRIPT_NAME => {
             let rec = &*(unit as *const ee_data::tables::DbUnitClass);
-            ee_ustring_assign_text((*uc_script_name(cls_p)).rec, rec.mAIScriptName.as_ptr().cast());
+            let bytes = core::slice::from_raw_parts(rec.mAIScriptName.as_ptr().cast::<u8>(), rec.mAIScriptName.len());
+            uc_mut(cls).set_ai_script_name_bytes(bytes);
             0
         }
         EE_UNITS_UC_COPY_NAME => {
             let rec = &*(unit as *const ee_data::tables::DbUnitClass);
-            ee_ustring_assign_text((*uc_name(cls_p)).rec, rec.mName.as_ptr().cast());
+            let bytes = core::slice::from_raw_parts(rec.mName.as_ptr().cast::<u8>(), rec.mName.len());
+            uc_mut(cls).set_name_bytes(bytes);
             0
         }
         EE_UNITS_UC_RECORD_TECH_NODE => {
@@ -258,26 +226,23 @@ pub unsafe extern "C" fn uc_host(
                 rec.mTechnology as c_long,
             ) as usize as i64
         }
-        EE_UNITS_UC_NUM_RESEARCH | EE_UNITS_UC_RESEARCH_COUNT => research_len(cls_p) as i64,
+        EE_UNITS_UC_NUM_RESEARCH | EE_UNITS_UC_RESEARCH_COUNT => uc_ref(cls).research_technologies().len() as i64,
         EE_UNITS_UC_RESEARCH_TECH_NODE => crate::tech_tree::objects::ee_gamecpp_tech_obj_get(
             addr_of!(gobj::gTechTree) as *mut c_void,
-            research_at(cls_p, b as usize),
+            uc_ref(cls).research_technologies()[b as usize],
         ) as usize as i64,
         EE_UNITS_UC_RESEARCH_NODE => crate::tech_tree::objects::ee_gamecpp_tech_obj_get(
             a as usize as *mut c_void,
-            research_at(cls_p, b as usize),
+            uc_ref(cls).research_technologies()[b as usize],
         ) as usize as i64,
-        EE_UNITS_UC_SCRIPT_NAME_LENGTH => ee_ustring_length((*uc_script_name(cls_p)).rec) as i64,
+        EE_UNITS_UC_SCRIPT_NAME_LENGTH => uc_ref(cls).ai_script_name_len() as i64,
         EE_UNITS_UC_SET_AI_SCRIPT => {
             #[cfg(not(test))]
             {
-                let s = (*uc_script_name(cls_p)).rec;
-                let text = ee_ustring_text(s);
-                let len = ee_ustring_length(s) as usize;
-                let script = sys::ee_units_script_get(text.cast(), len);
-                let links = &mut *((cls_p + layout().class_links as usize)
-                    as *mut ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks);
-                links.mAIScript = script as usize as *mut c_void;
+                let c = uc_mut(cls);
+                let text = c.ai_script_name_str();
+                let script = sys::ee_units_script_get(text.as_ptr().cast(), text.len());
+                c.links.mAIScript = script as usize as *mut c_void;
             }
             0
         }
@@ -327,31 +292,31 @@ pub unsafe extern "C" fn uc_host(
         EE_UNITS_UC_DB_COUNT => ee_data::tables::ee_data_objects_count() as i64,
         EE_UNITS_UC_DB_RECORD => ee_data::tables::ee_data_objects_get(b as usize) as usize as i64,
         EE_UNITS_UC_TABLE_ASSIGN => {
-            #[cfg(not(test))]
-            super::unit_objs::uc_table_assign(b as usize);
+            crate::sim_world::with_world_mut(|w| w.unit_classes_mut().assign_slots(b as usize));
             0
         }
         EE_UNITS_UC_NEW_CLASS => {
             #[cfg(not(test))]
             {
                 let pm = if b >= 0 { sys::ee_units_pm_model(b as core::ffi::c_long) } else { null_mut() };
-                super::unit_objs::unit_class_new(c_long::from(b >= 0), a as usize as *mut c_void, pm) as i64
+                let handle = crate::sim_world::with_world_mut(|w| w.unit_classes_mut().alloc_pending());
+                sys::ee_units_uc_class(
+                    EE_UNITS_UC_DO_CONSTRUCT,
+                    handle as usize as *mut c_void,
+                    a as usize as *mut c_void,
+                    i64::from(c_long::from(b >= 0)),
+                    pm,
+                );
+                handle as i64
             }
             #[cfg(test)]
             0
         }
-        EE_UNITS_UC_REFERENCE_RELATED => {
-            #[cfg(not(test))]
-            {
-                let links = (a as usize + layout().class_links as usize) as *mut c_void;
-                let slot = sys::ee_units_uc_related_slot(links.cast(), b as i32);
-                let target = *slot as usize;
-                // UReferenceCounter: vptr (+0), mReferenceCount (+8)
-                let rc = (target + core::mem::size_of::<usize>()) as *mut c_long;
-                *rc += 1;
-            }
+        EE_UNITS_UC_R_TABLE_SET => {
+            crate::sim_world::with_world_mut(|w| w.unit_classes_mut().set_slot(ClassId::new(b as u16), a));
             0
         }
+        EE_UNITS_UC_REFERENCE_RELATED => 0,
         EE_UNITS_UC_DB_CLEAR => {
             ee_data::tables::ee_data_objects_clear();
             0
@@ -497,7 +462,7 @@ pub unsafe extern "C" fn uc_host(
             0
         }
         EE_UNITS_UC_SET_MEDIA_LOADED => {
-            *uc_media_loaded(cls_p) = b != 0;
+            uc_mut(cls).is_media_loaded = b != 0;
             0
         }
         EE_UNITS_UCG_WORLD_LINE => {

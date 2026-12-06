@@ -290,15 +290,16 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
             };
             0
         }
-        // the counted objects' Reference and Dereference (a class, an effect: UReferenceCounter's, by kind; a unit:
-        // RTSUnit's)
-        EE_UNITS_UC_EFFECT_REFERENCE | EE_UNITS_UC_R_CLASS_REFERENCE => {
-            // SAFETY: a live counted object the body holds
+        // Class refcounts are retired (classes live in World's UnitClassTable until ReleaseUnitClasses).
+        EE_UNITS_UC_R_CLASS_REFERENCE | EE_UNITS_UC_R_CLASS_DEREFERENCE | EE_UNITS_UC_CLASS_DEREFERENCE => 0,
+        // Counted graphic effects still use reference counting.
+        EE_UNITS_UC_EFFECT_REFERENCE => {
+            // SAFETY: a live counted graphic effect the body holds
             unsafe { ee_base::util::refcount::reference(x.a as usize as *mut c_void) };
             0
         }
-        EE_UNITS_UC_R_CLASS_DEREFERENCE | EE_UNITS_UC_CLASS_DEREFERENCE | EE_UNITS_UC_EFFECT_DEREFERENCE => {
-            // SAFETY: a live counted object the body holds a reference to
+        EE_UNITS_UC_EFFECT_DEREFERENCE => {
+            // SAFETY: a live counted graphic effect the body holds a reference to
             unsafe { ee_base::util::refcount::release(x.a as usize as *mut c_void) };
             0
         }
@@ -474,12 +475,6 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         // `gUIManager->mInScenarioEditor && !gWorld.mGameScreenActive`
         crate::units::ucb_gate::EE_UNITS_UCB_IN_EDITOR => {
             i64::from((crate::host::game().ee_screens_ui_in_scenario_editor)() && !x.world()?.game_screen_active())
-        }
-        // `gUnitClassTable[b] = class a`
-        crate::units::uc_rest::EE_UNITS_UC_R_TABLE_SET => {
-            // SAFETY: CreateUnitClasses' slot b of the sized table
-            unsafe { crate::world::view::class_table_set(b as usize, x.a) };
-            0
         }
         // the unit utilities' bodies (uu_body.rs) the C++ statements called: EEMovePassengers(a, unit, false),
         // EEGetHelicopterPriestDestination(unit, f), EEFindTargetNear(unit, b, c, f0), EEConvertUnit(a, the unit's

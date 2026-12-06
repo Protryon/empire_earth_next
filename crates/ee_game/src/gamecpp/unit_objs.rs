@@ -1,4 +1,4 @@
-//! Pure-Rust ownership of `EEUnit`, `EEComplexUnit`, `EEUnitClass`, `gUnitClassTable`, `UMemoryPool<EEComplexUnit>`,
+//! Pure-Rust ownership of `EEUnit`, `EEComplexUnit`, `UMemoryPool<EEComplexUnit>`,
 //! `UList<EEComplexUnit*>::sNodePool`, and `ee_world_layout_fill` (replaces `Empire Earth.cpp` and `EEWorldLayout.cpp`).
 
 #![allow(non_snake_case)]
@@ -12,19 +12,14 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 
 use ee_base::math::types::GeTransformation;
 use ee_base::record_head::EeRecordBase;
-use ee_base::ustring::EeUStringObj;
 use ee_base::util::pool::{
     ee_util_list_add_head, ee_util_list_clear, ee_util_list_remove, ee_util_pool_delete, ee_util_pool_dump_stats,
     ee_util_pool_get_used, ee_util_pool_new, ee_util_pool_new_object, ee_util_pool_release, ee_util_pool_set_size,
     EeUtilList, EeUtilListNode, EeUtilPool, EeUtilPoolHost,
 };
-use ee_base::util::refcount::{ee_ref_kind, EeRefKind};
 use ee_sim::records::EeAreaEffectList;
-use ee_sim::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use ee_sim::world::EeWorldLayout;
-
-use super::global_objects as gobj;
 
 /// MSVC `std::vector<T>` layout (`first`, `last`, `end`).
 #[repr(C)]
@@ -87,13 +82,6 @@ impl<T> RawVec<T> {
     }
 }
 
-/// `UReferenceCounter` layout (`mKind` at +0, `mReferenceCount` at +size_of::<usize>()).
-#[repr(C)]
-pub(crate) struct EeUReferenceCounter {
-    pub kind: usize,
-    pub count: c_ulong,
-}
-
 /// `GEPhysicalModel` layout (`lle/GEPhysicalModel.h`).
 #[repr(C)]
 pub(crate) struct EeGePhysicalModel {
@@ -129,19 +117,6 @@ pub(crate) struct EeComplexUnitObj {
     pub physical_model: EeGePhysicalModel,
 }
 
-/// `EEUnitClass` layout (`UReferenceCounter`, `EeUnitsUnitClassFields`, `EeUnitsUnitClassLinks`, `mAIScriptName`,
-/// `mName`, `mResearchTechnologies`, `mIsMediaLoaded`).
-#[repr(C)]
-pub(crate) struct EeUnitClassObj {
-    pub rc: EeUReferenceCounter,
-    pub fields: EeUnitsUnitClassFields,
-    pub links: EeUnitsUnitClassLinks,
-    pub ai_script_name: EeUStringObj,
-    pub name: EeUStringObj,
-    pub research_technologies: RawVec<c_long>,
-    pub is_media_loaded: bool,
-}
-
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod runtime {
@@ -157,8 +132,6 @@ mod runtime {
     use ee_sim::units::goals::ee_units_gq_copy;
     use ee_sim::units::goals::ee_units_gq_free;
     use ee_sim::units::goals::ee_units_gq_new;
-    use ee_sim::units::uc_class::game::ee_units_uc_class;
-    use ee_sim::units::uc_create::game::ee_units_uc_call;
     use ee_sim::units::unit_calls::game::ee_units_unit_call;
     use ee_sim::units::us_fill::game::ee_units_store_remove_object;
     use ee_sim::world::heads::ee_world_record_bases_check;
@@ -167,8 +140,6 @@ mod runtime {
     use ee_sim::units::eu_more::{
         EE_UNITS_EUM_DO_CONSTRUCT, EE_UNITS_EUM_DO_CONSTRUCT_COMPLEX, EE_UNITS_EUM_DO_DESTROY, EE_UNITS_EUM_DO_INIT_AT,
     };
-    use ee_sim::units::uc_class::EE_UNITS_UC_DO_CONSTRUCT;
-    use ee_sim::units::uc_media::EE_UNITS_UC_DO_DESTROY;
     use ee_sim::units::unit_calls::EE_UNITS_VC_FREE_NODE;
 
     /// In-place `EEUnit::EEUnit`.
@@ -471,55 +442,6 @@ mod runtime {
         }
     }
 
-    unsafe extern "C" fn unit_class_delete(object: *mut c_void) {
-        if object.is_null() {
-            return;
-        }
-        let cls = object as *mut EeUnitClassObj;
-        ee_units_uc_call(EE_UNITS_UC_DO_DESTROY, object, null_mut(), 0, 0, 0, core::ptr::null(), core::ptr::null());
-        (*cls).research_technologies.free_buffer();
-        ee_base::ustring::ee_ustring_delete((*cls).name.rec);
-        ee_base::ustring::ee_ustring_delete((*cls).ai_script_name.rec);
-        dealloc(object.cast(), Layout::new::<EeUnitClassObj>());
-    }
-
-    pub(crate) unsafe fn unit_class_new(is_complex: c_long, record: *mut c_void, pm: *mut c_void) -> u64 {
-        let layout = Layout::new::<EeUnitClassObj>();
-        let cls = alloc(layout) as *mut EeUnitClassObj;
-        assert!(!cls.is_null(), "EEUnitClass alloc failed");
-        core::ptr::write_bytes(cls, 0, 1);
-        (*cls).rc = EeUReferenceCounter { kind: ee_ref_kind(EeRefKind::UnitClass, unit_class_delete), count: 1 };
-        (*cls).ai_script_name = EeUStringObj { rec: ee_base::ustring::ee_ustring_new() };
-        (*cls).name = EeUStringObj { rec: ee_base::ustring::ee_ustring_new() };
-        (*cls).research_technologies = RawVec::empty();
-        (*cls).is_media_loaded = false;
-        ee_units_uc_class(EE_UNITS_UC_DO_CONSTRUCT, cls.cast(), record, i64::from(is_complex), pm);
-        cls as usize as u64
-    }
-
-    pub(crate) unsafe fn uc_research_resize(cls: *mut c_void, new_len: usize) {
-        let v = &mut (*(cls as *mut EeUnitClassObj)).research_technologies;
-        let cur = v.len();
-        if new_len < cur {
-            v.last = v.first.add(new_len);
-        } else if new_len > cur {
-            v.reserve_exact_or_grow(new_len);
-            core::ptr::write_bytes(v.first.add(cur), 0, new_len - cur);
-            v.last = v.first.add(new_len);
-        }
-    }
-
-    pub(crate) unsafe fn uc_table_assign(new_len: usize) {
-        let v = &mut *(addr_of_mut!(gobj::gUnitClassTable) as *mut RawVec<*mut c_void>);
-        if new_len == 0 {
-            v.last = v.first;
-            return;
-        }
-        v.reserve_exact_or_grow(new_len);
-        core::ptr::write_bytes(v.first, 0, new_len);
-        v.last = v.first.add(new_len);
-    }
-
     /// Replaces `EEWorldLayout.cpp`'s `ee_world_layout_fill`.
     pub(crate) unsafe fn world_layout_fill(out: *mut EeWorldLayout) {
         let bases = [
@@ -537,16 +459,6 @@ mod runtime {
                 class: c"EEComplexUnit".as_ptr(),
                 record: c"EeUnitsComplexUnitFields".as_ptr(),
                 offset: offset_of!(EeComplexUnitObj, complex) as u64,
-            },
-            EeRecordBase {
-                class: c"EEUnitClass".as_ptr(),
-                record: c"EeUnitsUnitClassFields".as_ptr(),
-                offset: offset_of!(EeUnitClassObj, fields) as u64,
-            },
-            EeRecordBase {
-                class: c"EEUnitClass".as_ptr(),
-                record: c"EeUnitsUnitClassLinks".as_ptr(),
-                offset: offset_of!(EeUnitClassObj, links) as u64,
             },
             EeRecordBase {
                 class: c"EEServer".as_ptr(),
@@ -607,12 +519,5 @@ mod tests {
         assert_eq!(offset_of!(EeUnitObj, rts), offset_of!(ee_sim::world::heads::UnitHead, rts));
         assert_eq!(offset_of!(EeUnitObj, unit), offset_of!(ee_sim::world::heads::UnitHead, fields));
         assert_eq!(offset_of!(EeComplexUnitObj, complex), offset_of!(ee_sim::world::heads::ComplexUnitHead, fields));
-        assert_eq!(offset_of!(EeUnitClassObj, fields), offset_of!(ee_sim::world::heads::UnitClassHead, fields));
-        assert_eq!(offset_of!(EeUnitClassObj, links), offset_of!(ee_sim::world::heads::UnitClassHead, links));
-        assert_eq!(
-            offset_of!(EeUnitClassObj, ai_script_name),
-            offset_of!(EeUnitClassObj, links) + size_of::<EeUnitsUnitClassLinks>()
-        );
-        assert!(size_of::<RawVec<*mut c_void>>() <= gobj::EE_GAME_SIZE_gUnitClassTable * gobj::EE_GAME_STORAGE_FACTOR);
     }
 }

@@ -18,8 +18,7 @@ use std::os::raw::{c_long, c_ulong};
 
 pub use crate::world::unit_class_fields::EeUnitsUnitClassFields;
 
-/// What the constructor looks up outside the row: the C++ fills it before [`fill`].
-#[repr(C)]
+/// What the constructor looks up outside the row before [`fill`].
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsUnitClassFillIn {
     /// the constructor's first argument

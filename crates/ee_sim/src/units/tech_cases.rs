@@ -126,10 +126,10 @@ fn node_class(n: usize) -> i64 {
     data(n).mUnitClass as i64
 }
 
-/// `gUnitClassTable[i]` (unchecked, as the C++'s `operator[]`).
+/// Unit class handle at table index `i` (0 if empty or out of bounds).
 fn class_table(i: i64) -> Option<usize> {
-    let begin = ptr_at(l()?.unit_class_table as usize, 0);
-    Some(ptr_at(begin, (i as u64).wrapping_mul(std::mem::size_of::<usize>() as u64)))
+    let idx = usize::try_from(i).ok()?;
+    Some(crate::world::unit_class::class_handle_at(idx).unwrap_or(0) as usize)
 }
 
 /// `tree->Research(id, unit)`.

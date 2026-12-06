@@ -13,7 +13,7 @@ use std::sync::OnceLock;
 /// `RTSTile*` (= `EETile*`), `RTSTUnitList*`, `EEUnitGoal*` or `EEUnitAction*` address).
 ///
 /// Phase 3 family ownership of offsets (keep C-ABI field order unchanged while `EEWorldLayout.cpp` exists):
-/// - **WP-A (Classes & Stats):** `unit_class_fields`, `stats_fields`, `unit_class_table`, `stats_unit_class`,
+/// - **WP-A (Classes & Stats):** `unit_class_fields`, `stats_fields`, `stats_unit_class`,
 ///   `stats_button`, `stats_links`, `class_projectile_class`, `class_effects`, `class_links`, `upgrade_levels`.
 /// - **WP-B (Players & CP):** `town_fields`, `herd_fields`, `tech_host` (player/CP heads live in `player_objects.rs`).
 /// - **WP-C (Map, Tiles & Areas):** `map_tiles`, `map_tile_array`, `map_visibility_words`, `map_unit_regions`,
@@ -78,10 +78,8 @@ pub struct EeWorldLayout {
     /// `UWideString`; game core round 24)
     pub world_voting: u64,
     pub scenario_last_chat: u64,
-    /// `&gWorld` (an address, not an offset: the one world's handle) and `&gUnitClassTable` (the address of the
-    /// `std::vector<EEUnitClass*>`; its begin and end are its first two words)
+    /// `&gWorld` (an address, not an offset: the one world's handle)
     pub world_address: u64,
-    pub unit_class_table: u64,
     // ---- [WP-C] Map, tiles and tile unit lists (RTSMap / EEMap / EETile / EETUnitList)
     /// `mTiles` (the `EETile*` array, row-major, `mSize` x `mSize`)
     pub map_tiles: u64,

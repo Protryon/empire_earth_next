@@ -57,14 +57,9 @@ pub fn stats<'a>(u: usize) -> &'a mut EeUnitsUnitClassUpgradeFields {
     sf(uf(u).mStats as usize)
 }
 
-/// `gUnitClassTable[i]` (unchecked, as the C++'s `operator[]`).
+/// Unit class handle at table index `i` (0 if empty or out of bounds).
 fn class_table(i: i64) -> usize {
-    // SAFETY: the table's live array (its begin pointer at the registered address)
-    unsafe {
-        let begin = *(layout().unit_class_table as usize as *const usize);
-        *((begin as u64).wrapping_add((i as u64).wrapping_mul(std::mem::size_of::<usize>() as u64)) as usize
-            as *const usize)
-    }
+    usize::try_from(i).ok().and_then(crate::world::unit_class::class_handle_at).unwrap_or(0) as usize
 }
 
 /// `unit->mPlayer`.
