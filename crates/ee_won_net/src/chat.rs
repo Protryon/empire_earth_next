@@ -471,7 +471,6 @@ pub fn help_commands(
 // ---- the C ABI (ChatCommandParser.cpp)
 
 /// `wchar_t` text handed in: `length` units of `wchar_size` bytes.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeWonChatText {
     pub text: *const c_void,

@@ -32,7 +32,6 @@ const OP_MODE_BLOCK: i32 = 2;
 pub type EeWonUdpOpFn = Option<unsafe extern "C" fn(object: *mut c_void)>;
 
 /// What the ops call back in the C++. One static table serves every op.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeWonUdpOpHooks {
     /// any object's `AddRef()` / `Release()` (`RefCount*`)
@@ -287,7 +286,6 @@ struct SendRecvState {
 /// RoutingGetUserStatusOp, both deleted): its members (`ctx`), the start of its `RunHook` (the request datagram set
 /// before the base's run), its `CheckResponse` and its destructor, and the constructor's settings. `op` is the C++
 /// op (`RefCount*`).
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeWonUdpBody {
     /// which body (`EE_WON_UDP_BODY_*`; 0: none)

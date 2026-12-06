@@ -24,7 +24,6 @@ use crate::status::*;
 
 /// What the connection object calls back in the C++. One static table serves every connection. Every object is
 /// passed as its `RefCount*`.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeWonServerConnHooks {
     /// `object->AddRef()`, `->Release()` (an auth context, an op or a completion)

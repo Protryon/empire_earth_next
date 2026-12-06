@@ -24,7 +24,6 @@ pub const EE_WON_ROUTE_COMPLETIONS: usize = 61;
 
 /// What the routing connection object calls back in the C++. One static table serves every connection. Every
 /// object is passed as its `RefCount*`.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeWonRouteConnHooks {
     /// `object->AddRef()`, `->Release()` (an op or a completion)

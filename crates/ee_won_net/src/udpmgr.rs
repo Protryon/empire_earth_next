@@ -28,7 +28,6 @@ const WS_SERVER_REQ_RECV: Status = 100059;
 pub type EeWonUdpFn = Option<unsafe extern "C" fn(object: *mut c_void)>;
 
 /// What the manager calls back in the C++. One static table serves every manager.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeWonUdpHooks {
     /// any object's `AddRef()` / `Release()` (`RefCount*`)

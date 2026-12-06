@@ -31,7 +31,6 @@ const WS_HTTP_SEND_SUCCESS: c_long = 100097;
 type Obj = *mut c_void;
 
 /// The connection's C++ side: `context` is the `HTTPConnection`.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeWonHttpConnHooks {
     pub context: *mut c_void,
@@ -386,7 +385,6 @@ impl Drop for EeWonHttpConn {
 // ---- HTTPSession
 
 /// The session's C++ side: `context` is the `HTTPSession`.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeWonHttpSessionHooks {
     pub context: *mut c_void,

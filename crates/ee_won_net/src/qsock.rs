@@ -28,7 +28,6 @@ pub type EeWonQueueFn = Option<unsafe extern "C" fn(object: *mut c_void)>;
 pub type EeWonQueueNewFn = Option<unsafe extern "C" fn(socket: *mut c_void) -> *mut c_void>;
 
 /// What the queue object calls back in the C++. One static table serves every queue socket.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeWonQueueSocketHooks {
     /// `completion->AddRef()`, `->Release()`, `->Complete(op)`
@@ -596,7 +595,6 @@ pub unsafe fn ee_won_queuesocket_kill_hook(q: *const EeWonQueueSocket) {
 // ---- LobbyLanSocket
 
 /// What a LAN socket object calls back: the client's references and its back link (`client->mSocket = socket`).
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeWonLanSocketHooks {
     pub client_add_ref: EeWonQueueFn,

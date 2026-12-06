@@ -31,7 +31,6 @@ pub type EeWonAsyncSocketFn = Option<unsafe extern "C" fn(socket: *mut c_void)>;
 pub type EeWonTransformFn = Option<unsafe extern "C" fn(transform: *mut c_void, message: *mut c_void) -> c_long>;
 
 /// What the socket object calls back in the C++. One static table serves every socket.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeWonAsyncSocketHooks {
     /// the virtual `OpenHook`, `CloseHook`, `KillHook`

@@ -29,7 +29,6 @@ use crate::ipobj::EeWonIpAddr;
 use crate::peerobj::{self, EeWonAuthObj, PeerData};
 
 /// The C++ side: `context` is the `AuthContext`; every object is a `RefCount*`.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeWonAuthFlowHooks {
     pub context: *mut c_void,

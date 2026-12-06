@@ -46,7 +46,7 @@ use crate::udpops::{
 pub type EeWonCoreFn = Option<unsafe extern "C" fn(object: *mut c_void)>;
 
 /// Which Rust object of a C++ object [`EeWonCoreHooks::object_of`] returns.
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum EeWonCoreObject {
     /// an `AsyncOp*`'s [`EeWonAsyncOp`]
@@ -88,7 +88,7 @@ pub enum EeWonCoreObject {
 }
 
 /// The socket op classes [`EeWonCoreHooks::new_socket_op`] makes.
-#[repr(C)]
+#[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum EeWonCoreSocketOp {
     /// `new CloseOp(socket)`
@@ -117,7 +117,6 @@ pub enum EeWonCoreSocketOp {
 
 /// The C++ calls of the whole library (AsyncOp.cpp's one table). Every object crosses as its `RefCount*`; a `new`
 /// object holds no reference yet.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeWonCoreHooks {
     /// `object->AddRef()`, `object->Release()` (any `RefCount*`)
@@ -1196,7 +1195,6 @@ pub static NATIVE_SOCKET: EeWonAsyncSocketHooks = EeWonAsyncSocketHooks {
 // ---- the server connection
 
 /// What only the C++ `ServerConnection` answers: the peer authentication op's maker and its virtual `MsgCallback`.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeWonServerConnCpp {
     /// `new PeerAuthOp(*address, context, type, conn, true)` (the op's reference not yet taken)

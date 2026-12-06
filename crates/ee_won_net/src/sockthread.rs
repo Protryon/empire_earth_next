@@ -16,7 +16,6 @@ use crate::status::*;
 pub type EeWonSocketOpFn = Option<unsafe extern "C" fn(op: *mut c_void)>;
 
 /// What the socket thread calls back in the C++. One static table serves every socket thread.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeWonSocketOpHooks {
     /// `op->GetStatus()`

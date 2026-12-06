@@ -42,7 +42,6 @@ pub fn platform_priority(priority: i32) -> i32 {
 
 /// What a thread runs: `run(context)` once (the C++ calls its virtual `ThreadFunc`), then, when the thread was set
 /// to auto-delete, `destroy(context)` (the C++ deletes the object, and with it this one).
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeWonThreadBody {
     pub run: Option<unsafe extern "C" fn(context: *mut c_void)>,
@@ -213,7 +212,6 @@ pub type EeWonOpCall = Option<unsafe extern "C" fn(context: *mut c_void, op: *mu
 
 /// The C++ steps the timer thread takes on an op: `due` (it timed out: `Finish(WS_TimedOut)`, then the timer's
 /// reference released) and `purged` (the queue let it go: `Kill(true)`, then the reference released).
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeWonTimerHooks {
     pub due: EeWonOpCall,
@@ -391,7 +389,6 @@ impl Drop for EeWonTimerThread {
 // ---- AsyncOpContainer
 
 /// The C++ steps the container takes on an op (`AsyncOp*`): references, its status, its run and its completion.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeWonContainerHooks {
     pub add_ref: EeWonOpCall,

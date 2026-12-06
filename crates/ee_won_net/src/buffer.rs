@@ -205,7 +205,6 @@ impl EeWonWriteBuffer {
 }
 
 /// `ReadBuffer`'s state, embedded by value in the C++ object (a reader over bytes someone else owns).
-#[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct EeWonReadBuffer {
     /// the read position
