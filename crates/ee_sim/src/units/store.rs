@@ -618,7 +618,8 @@ impl Store {
         }
         self.by_object.insert(record.object, record.id);
         let saved = crate::ids::SavedUnitId::new(record.id);
-        crate::world::unit::with_units(|units| {
+        crate::world::game_hooks::with_world_mut(|w| {
+            let units = w.units_mut();
             if let Some(uid) = units.id_of_handle(record.object) {
                 units.register_saved_id(saved, uid);
             }
@@ -634,7 +635,8 @@ impl Store {
             }
             if id != EE_UNIT_ID_UNLISTED {
                 let saved = crate::ids::SavedUnitId::new(id);
-                crate::world::unit::with_units(|units| {
+                crate::world::game_hooks::with_world_mut(|w| {
+                    let units = w.units_mut();
                     if let Some(uid) = units.id_of_handle(object) {
                         units.unregister_saved_id(saved, uid);
                     }
@@ -669,7 +671,8 @@ impl Store {
             self.unindex(r);
         }
         if !gone.is_empty() {
-            crate::world::unit::with_units(|units| {
+            crate::world::game_hooks::with_world_mut(|w| {
+                let units = w.units_mut();
                 for r in &gone {
                     if let Some(uid) = units.id_of_handle(r.object) {
                         units.unregister_saved_id(crate::ids::SavedUnitId::new(r.id), uid);
@@ -685,7 +688,8 @@ impl Store {
     pub fn clear(&mut self) {
         if !self.records.is_empty() {
             let gone: Vec<(u32, u64)> = self.records.values().map(|r| (r.id, r.object)).collect();
-            crate::world::unit::with_units(|units| {
+            crate::world::game_hooks::with_world_mut(|w| {
+                let units = w.units_mut();
                 for (id, object) in gone {
                     if let Some(uid) = units.id_of_handle(object) {
                         units.unregister_saved_id(crate::ids::SavedUnitId::new(id), uid);

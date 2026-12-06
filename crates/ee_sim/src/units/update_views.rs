@@ -230,7 +230,9 @@ fn path_act(unit: u64, code: i32) {
 /// update host's `STOP`, the goal host's `HALT`).
 pub fn halt(u: &UnitView<'_>, action: Option<u32>) {
     let bc = u.stats().map_or(0.0, |s| s.upgrade().fields.mBC);
-    with_unit_mut(u.handle(), |unit| {
+    let Some(id) = u.unit_id() else { return };
+    crate::world::game_hooks::with_world_mut(|w| {
+        let Some(unit) = w.units_mut().get_mut(id) else { return };
         let cx = &mut unit.complex;
         if let Some(a) = action {
             cx.mCurrentPhysicsAction = a;
@@ -306,18 +308,21 @@ pub fn view_act(t: &WorldRead, unit: u64, class_handle: u64, code: i32, a: i64, 
     let mut parts = Vec::new();
     if code == EE_UNITS_UPD_SET_PARTS_ROTTING {
         let mut next = u.next_part_handle();
-        while next != 0 {
-            parts.push(next);
-            next = unit_view(t, next).map_or(0, |p| p.next_part_handle());
+        while let Some(part) = unit_view(t, next) {
+            if let Some(id) = part.unit_id() {
+                parts.push(id);
+            }
+            next = part.next_part_handle();
         }
     }
     let death_effect = class.map_or(0, |c| c.effect_handle(1));
     crate::units::notes::host_op(code, EE_UNITS_ACT_RELEASE_HEAL_EFFECT, a, b);
     match code {
         EE_UNITS_UPD_SET_PARTS_ROTTING => {
-            crate::world::unit::with_units(|units| {
-                for p in parts {
-                    if let Some(part) = units.get_by_handle_mut(p) {
+            crate::world::game_hooks::with_world_mut(|w| {
+                let units = w.units_mut();
+                for id in parts {
+                    if let Some(part) = units.get_mut(id) {
                         part.complex.mRottingAwayTime = a as i32;
                     }
                 }
