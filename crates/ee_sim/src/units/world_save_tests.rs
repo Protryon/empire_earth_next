@@ -241,15 +241,14 @@ fn a_load_reads_the_parts_and_queues_their_restores_in_order() {
     assert_eq!(*pending[4], Pending::RegionOrder(vec![(3, vec![7, u32::MAX]), (5, vec![])]));
     assert_eq!(*pending[5], Pending::Ghosts);
     assert_eq!(*pending[6], Pending::PlayerUnitOrder(vec![vec![], vec![2, 0x82, 5]]));
-    let mut found = EeUnitsWorldGhost::default();
-    assert!(unsafe { ee_units_world_ghost_find(41, &mut found) });
+    let found = ghost_find(41).expect("ghost 41");
     assert!(!found.is_complex && !found.is_built);
     assert_eq!((found.unit_type, found.hit_points, found.resource_amount), (7, 50, 125));
-    assert!(unsafe { ee_units_world_ghost_find(40, &mut found) });
+    let found = ghost_find(40).expect("ghost 40");
     assert!(found.is_complex && found.is_built && found.placement[3][3] == 1.5);
-    assert!(!unsafe { ee_units_world_ghost_find(42, &mut found) });
+    assert!(ghost_find(42).is_none());
     restore(&mut l, &Pending::Ghosts);
-    assert!(!unsafe { ee_units_world_ghost_find(40, &mut found) });
+    assert!(ghost_find(40).is_none());
 }
 
 #[test]

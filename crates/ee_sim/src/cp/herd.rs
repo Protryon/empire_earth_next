@@ -239,7 +239,7 @@ impl Default for EeHerdIo {
 /// Pushes a row onto an operation's list (`EeHerdIo::list`, `list2`).
 pub fn ee_cp_herd_push(list: *mut c_void, a: i64, b: i64, c: i64, d: i64) {
     // SAFETY: `list` is always a live `Vec<[i64; 4]>` from `Herd`/`Town`
-    unsafe { (*(list as *mut Vec<[i64; 4]>)).push([a, b, c, d]) }
+    unsafe { (*list.cast::<Vec<[i64; 4]>>()).push([a, b, c, d]) }
 }
 
 // ---- the host operations (`a`, `b` objects; `io.v`, `io.f` values; the result)
@@ -516,7 +516,9 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         (r & 1 != 0, r & 2 != 0)
     }
     fn animal_of(&mut self, animal: u64) -> EeDataAnimalFields {
-        let p = self.op0(EE_CP_HERD_ANIMAL_FIELDS, animal, 0) as usize as *const EeDataAnimalFields;
+        let p = std::ptr::with_exposed_provenance::<EeDataAnimalFields>(
+            self.op0(EE_CP_HERD_ANIMAL_FIELDS, animal, 0) as usize
+        );
         // SAFETY: the host hands a live animal's record (a copy is taken at once)
         unsafe { *p }
     }
@@ -570,8 +572,8 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let mut io = EeHerdIo {
             input: units.as_ptr(),
             input_len: units.len(),
-            list: &mut slots as *mut Vec<[i64; 4]> as *mut c_void,
-            list2: &mut placed as *mut Vec<[i64; 4]> as *mut c_void,
+            list: std::ptr::from_mut(&mut slots).cast(),
+            list2: std::ptr::from_mut(&mut placed).cast(),
             ..Default::default()
         };
         io.v[0] = mode;
@@ -594,7 +596,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     }
     fn pushed(&mut self, op: i32, a: u64, v: &[i64]) -> Vec<[i64; 4]> {
         let mut rows: Vec<[i64; 4]> = Vec::new();
-        let mut io = EeHerdIo { list: &mut rows as *mut Vec<[i64; 4]> as *mut c_void, ..Default::default() };
+        let mut io = EeHerdIo { list: std::ptr::from_mut(&mut rows).cast(), ..Default::default() };
         io.v[..v.len()].copy_from_slice(v);
         self.h.call(op, a, 0, &mut io);
         rows
@@ -772,7 +774,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let attacker = u.last_attacker;
         let herd = u.herd;
         let herd_animal = {
-            let p = self.op0(EE_CP_HERD_FIELDS_OF, herd, 0) as usize as *const EeHerdFields;
+            let p = std::ptr::with_exposed_provenance::<EeHerdFields>(self.op0(EE_CP_HERD_FIELDS_OF, herd, 0) as usize);
             // SAFETY: the unit's herd is a live herd (the original read it the same way)
             unsafe { (*p).mAnimal }
         };
@@ -1204,7 +1206,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let mut herds = Vec::new();
         for row in all {
             let herd = row[0] as u64;
-            let p = self.op0(EE_CP_HERD_FIELDS_OF, herd, 0) as usize as *const EeHerdFields;
+            let p = std::ptr::with_exposed_provenance::<EeHerdFields>(self.op0(EE_CP_HERD_FIELDS_OF, herd, 0) as usize);
             // SAFETY: the player's herds are live; their records are read here and not kept
             let (animal_id, animal, continent) = unsafe { ((*p).mAnimalID, (*p).mAnimal, (*p).mContinent) };
             if herd != this
@@ -1227,7 +1229,9 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             }
         }
         if best_herd != 0 {
-            let p = self.op0(EE_CP_HERD_FIELDS_OF, best_herd, 0) as usize as *const EeHerdFields;
+            let p = std::ptr::with_exposed_provenance::<EeHerdFields>(
+                self.op0(EE_CP_HERD_FIELDS_OF, best_herd, 0) as usize
+            );
             // SAFETY: a live herd's record; its list is copied out before any host call
             let others: Vec<u32> = unsafe { (*(*p).mLists).units.to_vec() };
             let mut target = 0u64;
@@ -2092,7 +2096,6 @@ pub fn new_lists() -> *mut EeHerdLists {
 /// `lists` came from [`new_lists`] and is not used again.
 pub unsafe fn free_lists(lists: *mut EeHerdLists) {
     if !lists.is_null() {
-        // SAFETY: the caller's contract
-        drop(unsafe { Box::from_raw(lists) });
+        drop(Box::from_raw(lists));
     }
 }

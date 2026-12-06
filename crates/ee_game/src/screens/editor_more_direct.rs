@@ -15,7 +15,7 @@ use ee_render::ge::prim::{ee_ge_prim_destroy, ee_ge_prim_vertices4, EeGePrim, Ee
 use ee_render::ge::texobj::EeGeTextureDescription;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
-use ee_ui::eventobj::{ee_ui_event_process, fields_of};
+use ee_ui::eventobj::ee_ui_event_process;
 use ee_ui::listobj::{EeUiListCall, EeUiListSlot};
 use ee_ui::rect::UiRect;
 use ee_ui::slider_change::slider_change_event_new;
@@ -119,7 +119,7 @@ pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
             // SAFETY: p1 the live event; the editor's form and the control
             unsafe {
                 ee_ui::eventobj::ee_ui_event_process(
-                    ee_ui::eventobj::fields_of(p[1] as *mut c_void),
+                    crate::gamecpp::records::ui_event(p[1]),
                     crate::screens::ui_objects::editor_form(),
                     at(a, k),
                 )
@@ -565,7 +565,7 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> O
                     crate::screens::game_actions::EE_SCREENS_GA_EDITOR_QUICK,
                 );
                 let ext = crate::screens::str_direct::g_ustring(
-                    core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gScenarioExtension).cast(),
+                    crate::gamecpp::global_objects::gScenarioExtension.as_mut_ptr().cast(),
                 );
                 ee_base::ustring::ee_ustring_assign((*(act as *mut ActionWithText)).name.rec, ext);
                 return Some(out_i(i, act));
@@ -922,7 +922,9 @@ pub(crate) fn sempx(op: u32, p: [usize; 3]) -> Option<i32> {
     let trigger = ee_ui::ids::UIControlTriggerID::kControlTriggerSelectionChanged as isize;
     let ev = direct::control_call(p[0] as Cpp, EeUiControlCall::TriggerEvent, trigger, 0) as *mut c_void;
     // SAFETY: the control's live selection-changed event
-    unsafe { ee_ui_event_process(fields_of(ev), core::ptr::null_mut(), p[0] as *mut c_void) };
+    unsafe {
+        ee_ui_event_process(crate::gamecpp::records::ui_event(ev as usize), core::ptr::null_mut(), p[0] as *mut c_void)
+    };
     Some(0)
 }
 

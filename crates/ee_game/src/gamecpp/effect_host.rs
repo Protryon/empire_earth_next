@@ -41,7 +41,6 @@ use ee_sim::app::capture::{
 };
 use ee_sim::units::uu_adapt::ee_units_uu_next_tile;
 use ee_sim::units::uu_ffi::{ee_units_uu_can_stand_on, ee_units_uu_tile_direction};
-use ee_sim::world::unit::{with_units, Unit};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 
 use super::{cptr, h, hd, hf, hp, pa, position, ptr, set_position, O, P};
@@ -86,13 +85,7 @@ fn head<'a>(e: EffectPtr) -> &'a mut EeGfxEffectHead {
     unsafe { &mut *e }
 }
 
-fn with_unit<R>(u: P, f: impl FnOnce(&Unit) -> R) -> R {
-    with_units(|units| f(units.get_by_handle(u as u64).expect("live unit")))
-}
-
-fn with_unit_mut<R>(u: P, f: impl FnOnce(&mut Unit) -> R) -> R {
-    with_units(|units| f(units.get_by_handle_mut(u as u64).expect("live unit")))
-}
+use crate::gamecpp::records::{outer_part_in, with_unit, with_unit_mut, with_units};
 
 fn unit_complex(u: P) -> P {
     with_unit(u, |unit| unit.unit.mComplexUnit as P)
@@ -182,8 +175,7 @@ fn rain_sound_level(e: EffectPtr, sound: u64, volume: f32) {
     if unsafe { (*head(e).record).storm.elapsed } < EE_GFX_RAIN_FADE_TIME {
         v = EE_GFX_RAIN_FADE_SHARE * v;
     }
-    // SAFETY: gSoundManager handle global
-    let sm = unsafe { super::globals::gSoundManager as usize };
+    let sm = super::globals::get!(gSoundManager) as usize;
     ee_sound_manager_node_set_parameters(sm, sound as usize, v, pan, pitch);
 }
 
@@ -632,15 +624,14 @@ pub extern "C" fn ee_gamecpp_fx_damaged_tick(e: EffectPtr) -> EeGfxDamagedTick {
     // SAFETY: the effect's record
     if unit != 0 && !unsafe { (*head(e).record).damaged.finished } {
         tick.has_unit = true;
-        if crate::gamecpp::gameops_direct::un_tile_node(unit, &[], &[]) as usize != 0 {
-            loop {
-                let previous = with_unit(unit_complex(unit), |u| u.complex.mPreviousPart as P);
-                if previous == 0 {
-                    break;
-                }
-                unit = previous;
+        unit = with_units(|units| {
+            let u = units.get_by_handle(unit as u64).expect("live damaged unit");
+            if !u.rts.mTileNode.is_null() {
+                outer_part_in(units, unit)
+            } else {
+                unit
             }
-        }
+        });
         let model = crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize;
         let kind = h(O::FxGeffLinked1TagKind, geff, &[]);
         let list = if crate::gamecpp::gameops_direct::un_tile_node(unit, &[], &[]) as usize != 0 {
@@ -762,19 +753,15 @@ pub fn ee_gamecpp_fx_goal_unit_location(_: *mut c_void, unit: u32, on_tile: bool
 
 /// A placed target's outer part; a land building's: the goal's point on its centre's tile corner.
 pub fn ee_gamecpp_fx_goal_target(_: *mut c_void, target: *mut c_void, to: *mut Ge3DPoint) -> *mut c_void {
-    let mut t = target as P;
-    if crate::gamecpp::gameops_direct::un_tile_node(t, &[], &[]) as usize != 0 {
-        let mut outer = unit_complex(t);
-        loop {
-            let previous = with_unit(outer, |u| u.complex.mPreviousPart as P);
-            if previous == 0 {
-                break;
-            }
-            outer = previous;
+    let (t, class) = with_units(|units| {
+        let mut cur = target as P;
+        let u = units.get_by_handle(cur as u64).expect("live target");
+        if !u.rts.mTileNode.is_null() {
+            cur = outer_part_in(units, cur);
         }
-        t = outer;
-    }
-    let class = unit_class(t);
+        let cls = units.get_by_handle(cur as u64).expect("live target").unit.mUnitClass as P;
+        (cur, cls)
+    });
     if crate::gamecpp::gameops_direct::uc_is_land_building(class, &[], &[]) != 0 {
         if crate::gamecpp::gameops_direct::un_tile_node(t, &[], &[]) as usize != 0 {
             let at = cx_location(unit_complex(t));
@@ -896,9 +883,9 @@ pub extern "C" fn ee_gamecpp_fx_weapon_point(unit: u64, site: i32, test_list: bo
 /// `gEffectDetail` (`set` >= 0: set it first).
 pub extern "C" fn ee_gamecpp_fx_effect_detail(set: i64) -> u32 {
     if set >= 0 {
-        super::global_objects::pref().mEffectDetail = set as u32 as i32;
+        super::global_objects::with_pref(|p| p.mEffectDetail = set as u32 as i32);
     }
-    super::global_objects::pref().mEffectDetail as u32
+    super::global_objects::with_pref(|p| p.mEffectDetail as u32)
 }
 
 /// An `FSMemoryFile`'s bytes and length.
@@ -995,7 +982,7 @@ pub(crate) fn batch_draw(which: u32, count: u32, texture: *mut c_void) -> i32 {
 
 /// Up to N shell-hole decals of the unit's class around a point (ambient effects on; ee_gfx effect_placement.rs).
 pub extern "C" fn ee_gamecpp_fx_place_impact_decal(cx: *mut c_void, at: *const Ge3DPoint) {
-    if !super::global_objects::pref().mDisplayBattlefieldAmbients {
+    if !super::global_objects::with_pref(|p| p.mDisplayBattlefieldAmbients) {
         return;
     }
     let geff = crate::gamecpp::records::uc_links(unit_class(cx as P)).mShellHoleEffect as usize;
@@ -1009,7 +996,7 @@ pub extern "C" fn ee_gamecpp_fx_place_impact_decal(cx: *mut c_void, at: *const G
 /// heading for giraffes and horses).
 pub extern "C" fn ee_gamecpp_fx_place_track_decal(cx: *mut c_void) {
     let cx = cx as P;
-    if !super::global_objects::pref().mDisplayBattlefieldAmbients || !super::global_objects::pref().mShowBlood {
+    if !super::global_objects::with_pref(|p| p.mDisplayBattlefieldAmbients && p.mShowBlood) {
         return;
     }
     let cls = unit_class(cx);

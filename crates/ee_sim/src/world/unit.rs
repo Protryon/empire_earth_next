@@ -12,7 +12,6 @@
 //!   with a per-unit `Vec<u64>` preserving prepend order, plus a snapshot [`contact_cursor`] for transitional callers.
 
 use std::collections::BTreeMap;
-use std::sync::{LazyLock, Mutex};
 
 use ee_base::math::types::GeTransformation;
 
@@ -22,7 +21,6 @@ use crate::records::EeAreaEffectList;
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 /// `GEPhysicalModel` embedded in a complex unit (`location`, `model`, `scale`, `frame`).
-#[repr(C)]
 #[derive(Debug)]
 pub struct UnitPhysicalModel {
     pub location: GeTransformation,
@@ -44,23 +42,6 @@ impl UnitPhysicalModel {
     }
 }
 
-/// Transitional three-word slice header matching `std::vector<EEUnitVectorItem>` (`first`, `last`, `end`)
-/// so unmigrated Wave C callers reading `layout().complex_goal_queues` see the live `goal_queues_buf` backing slice.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct UnitGoalQueues {
-    pub first: usize,
-    pub last: usize,
-    pub end: usize,
-}
-
-impl UnitGoalQueues {
-    /// Empty header (`0, 0, 0`).
-    pub const fn empty() -> Self {
-        Self { first: 0, last: 0, end: 0 }
-    }
-}
-
 /// Lifecycle state of a unit entry in [`Units`] (Phase 3 design decision 6 / hazard H6).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum UnitLife {
@@ -72,27 +53,21 @@ pub enum UnitLife {
 }
 
 /// Owned simulation unit (`EEUnit` or `EEComplexUnit`) stored in [`Units`].
-///
-/// During the Phase 3 Wave C caller migration, the prefix fields preserve the `UnitHead` and `ComplexUnitHead`
-/// offsets so unmigrated callers using transitional `u64` unit handles continue to read and write fields cleanly.
-#[repr(C)]
 #[derive(Debug)]
 pub struct Unit {
-    /// Transitional mirror of the arena entry's holder count (`UnitHead::reference_count`).
+    /// Transitional mirror of the arena entry's holder count.
     pub reference_count: u32,
-    /// `RTSUnit` plain and pointer fields (`RTS_UNIT_FIELDS`).
+    /// `RTSUnit` plain and pointer fields.
     pub rts: EeUnitsRtsUnitFields,
-    /// `EEUnit` plain and pointer fields (`UNIT_FIELDS`).
+    /// `EEUnit` plain and pointer fields.
     pub unit: EeUnitsUnitFields,
-    /// `EEComplexUnit` plain and pointer fields (`COMPLEX_UNIT_FIELDS`).
+    /// `EEComplexUnit` plain and pointer fields.
     pub complex: EeUnitsComplexUnitFields,
-    /// Owned `Box<EeUnitsWaypoints>` pointer stored as `usize` for transitional `complex_waypoints` readers.
-    pub waypoints: usize,
-    /// Transitional `(first, last, end)` header synced to [`Self::goal_queues_buf`].
-    pub goal_queues: UnitGoalQueues,
+    /// Owned waypoint list for complex units (`None` for simple units or after complex teardown).
+    pub waypoints: Option<Box<crate::units::waypoints::EeUnitsWaypoints>>,
     /// Embedded `GEPhysicalModel` (`location`, `model`, `scale`, `frame`).
     pub physical_model: UnitPhysicalModel,
-    /// Owned goal-queue pointers backing [`Self::goal_queues`].
+    /// Owned goal-queue pointers.
     goal_queues_buf: Vec<usize>,
     /// Contact unit handles in H5 prepend order (replaces `EeUtilList` + `NODE_POOL`).
     contacts: Vec<u64>,
@@ -113,8 +88,7 @@ impl Unit {
             rts: EeUnitsRtsUnitFields::default(),
             unit: EeUnitsUnitFields::default(),
             complex,
-            waypoints: 0,
-            goal_queues: UnitGoalQueues::empty(),
+            waypoints: None,
             physical_model: UnitPhysicalModel::new(),
             goal_queues_buf: Vec::new(),
             contacts: Vec::new(),
@@ -134,17 +108,16 @@ impl Unit {
         self.is_complex_alloc
     }
 
-    /// Synchronizes the transitional `goal_queues` `(first, last, end)` header with `goal_queues_buf`.
-    fn sync_goal_queues(&mut self) {
-        if self.goal_queues_buf.capacity() == 0 {
-            self.goal_queues = UnitGoalQueues::empty();
-        } else {
-            let first = self.goal_queues_buf.as_ptr() as usize;
-            let stride = core::mem::size_of::<usize>();
-            let last = first + self.goal_queues_buf.len() * stride;
-            let end = first + self.goal_queues_buf.capacity() * stride;
-            self.goal_queues = UnitGoalQueues { first, last, end };
-        }
+    /// Read-only pointer to the owned waypoint list (null if none).
+    #[inline]
+    pub fn waypoints_ptr(&self) -> *const crate::units::waypoints::EeUnitsWaypoints {
+        self.waypoints.as_deref().map_or(core::ptr::null(), core::ptr::from_ref)
+    }
+
+    /// Mutable pointer to the owned waypoint list (null if none).
+    #[inline]
+    pub fn waypoints_mut_ptr(&mut self) -> *mut crate::units::waypoints::EeUnitsWaypoints {
+        self.waypoints.as_deref_mut().map_or(core::ptr::null_mut(), core::ptr::from_mut)
     }
 
     /// Returns the unit's goal-queue handles in index order.
@@ -153,24 +126,19 @@ impl Unit {
         &self.goal_queues_buf
     }
 
-    /// Pushes a goal-queue handle onto the end of `goal_queues_buf` and updates the transitional header.
+    /// Pushes a goal-queue handle onto the end of `goal_queues_buf`.
     pub fn push_goal_queue(&mut self, queue: usize) {
         self.goal_queues_buf.push(queue);
-        self.sync_goal_queues();
     }
 
-    /// Pops and returns the last goal-queue handle, updating the transitional header.
+    /// Pops and returns the last goal-queue handle.
     pub fn pop_goal_queue(&mut self) -> Option<usize> {
-        let out = self.goal_queues_buf.pop();
-        self.sync_goal_queues();
-        out
+        self.goal_queues_buf.pop()
     }
 
-    /// Drains all goal-queue handles in index order, updating the transitional header.
+    /// Drains all goal-queue handles in index order.
     pub fn drain_goal_queues(&mut self) -> Vec<usize> {
-        let out = core::mem::take(&mut self.goal_queues_buf);
-        self.sync_goal_queues();
-        out
+        core::mem::take(&mut self.goal_queues_buf)
     }
 
     // ---- Contacts (H5 prepend order, replacing EeUtilList + NODE_POOL) ----
@@ -503,16 +471,6 @@ impl Units {
     }
 }
 
-/// Process-wide unit arena backing store during the Phase 3 Wave C transition while unmigrated callers do not yet
-/// thread `&mut World` through every unit operation. Never locked across any host call.
-static UNITS: LazyLock<Mutex<Units>> = LazyLock::new(|| Mutex::new(Units::new()));
-
-/// Runs `f` with exclusive access to the live [`Units`] arena (never held across a host call).
-pub fn with_units<R>(f: impl FnOnce(&mut Units) -> R) -> R {
-    let mut guard = UNITS.lock().unwrap_or_else(|e| e.into_inner());
-    f(&mut guard)
-}
-
 /// Snapshot cursor for transitional `EE_UNITS_CU_CONTACTS_HEAD` / `CONTACT_NEXT` / `CONTACT_DATA` walks
 /// over `Unit::contacts: Vec<u64>` (replaces `EeUtilListNode` linked-list pointers and `NODE_POOL`).
 pub mod contact_cursor {
@@ -549,8 +507,8 @@ pub mod contact_cursor {
 
     /// Snapshots the contact list of arena unit `unit_handle`; returns `0` when empty or unknown.
     pub fn first_of(unit_handle: u64) -> u64 {
-        let contacts = super::with_units(|units| {
-            units.get_by_handle(unit_handle).map(|u| u.contacts().to_vec()).unwrap_or_default()
+        let contacts = crate::world::game_hooks::with_world(|w| {
+            w.units().get_by_handle(unit_handle).map(|u| u.contacts().to_vec()).unwrap_or_default()
         });
         first_from_slice(&contacts)
     }
@@ -576,20 +534,6 @@ pub mod contact_cursor {
 mod tests {
     use super::*;
     use crate::ids::PlayerId;
-    use crate::world::heads::{COMPLEX_UNIT_FIELDS, RTS_UNIT_FIELDS, UNIT_FIELDS};
-    use core::mem::offset_of;
-
-    #[test]
-    fn unit_prefix_offsets_match_heads() {
-        assert_eq!(offset_of!(Unit, reference_count), 0);
-        assert_eq!(offset_of!(Unit, rts), RTS_UNIT_FIELDS);
-        assert_eq!(offset_of!(Unit, unit), UNIT_FIELDS);
-        assert_eq!(offset_of!(Unit, complex), COMPLEX_UNIT_FIELDS);
-        assert_eq!(
-            offset_of!(UnitPhysicalModel, scale) - offset_of!(UnitPhysicalModel, model),
-            core::mem::size_of::<usize>()
-        );
-    }
 
     #[test]
     fn units_arena_h6_dying_holder_count_and_removal() {
@@ -692,20 +636,19 @@ mod tests {
     }
 
     #[test]
-    fn goal_queues_header_stays_synced_with_vec() {
+    fn goal_queues_push_pop_and_drain() {
         let mut u = Unit::new(true);
-        assert_eq!(u.goal_queues.first, 0);
-        assert_eq!(u.goal_queues.last, 0);
+        assert!(u.goal_queues().is_empty());
 
         u.push_goal_queue(0x1111);
         u.push_goal_queue(0x2222);
         assert_eq!(u.goal_queues(), &[0x1111, 0x2222]);
-        let stride = core::mem::size_of::<usize>();
-        assert_eq!(u.goal_queues.last - u.goal_queues.first, 2 * stride);
+        assert_eq!(u.pop_goal_queue(), Some(0x2222));
+        assert_eq!(u.goal_queues(), &[0x1111]);
 
+        u.push_goal_queue(0x3333);
         let drained = u.drain_goal_queues();
-        assert_eq!(drained, vec![0x1111, 0x2222]);
-        assert_eq!(u.goal_queues.first, 0);
-        assert_eq!(u.goal_queues.last, 0);
+        assert_eq!(drained, vec![0x1111, 0x3333]);
+        assert!(u.goal_queues().is_empty());
     }
 }

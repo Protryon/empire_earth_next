@@ -21,7 +21,6 @@ use crate::units::obj_fields::EeCxxPlayer;
 
 /// `RTSUnit`'s plain members (ee/RTSUnit.h; RTSUnit.cpp's `Reset` sets them). Units round 15: the links, tile, owner,
 /// object kind and store flag joined the record (before them the C++ members of `RTSUnit`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsRtsUnitFields {
     /// +0x08 the unit's link in the world's tile chain (0: not a valid target; the unit calamities' Virtual4C)
@@ -52,9 +51,7 @@ pub struct EeUnitsRtsUnitFields {
     pub mInUnitStore: bool,
 }
 
-/// A unit object's C++ class as data (the C++ `RTSUnitObjectKind`, rust/cbindgen.toml's rename): each constructor
-/// sets its class's value first thing and each destructor its own on entry, as the vptr is.
-#[repr(C)]
+/// A unit object's class as data: each constructor sets its class's value first thing and each destructor its own on entry.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsObjectKind {
     pub mValue: u8,
@@ -62,8 +59,22 @@ pub struct EeUnitsObjectKind {
 
 impl Default for EeUnitsRtsUnitFields {
     fn default() -> Self {
-        // SAFETY: every field is a number, a bool, a byte struct or a raw pointer: all zero is each one's default
-        unsafe { std::mem::zeroed() }
+        Self {
+            mTileNode: std::ptr::null_mut(),
+            mNext: std::ptr::null_mut(),
+            mPrevious: std::ptr::null_mut(),
+            mTile: std::ptr::null_mut(),
+            mPlayer: std::ptr::null_mut(),
+            mTileX: 0,
+            mTileY: 0,
+            mUnitID: 0,
+            mIsQueuedForDelete: false,
+            mIsEditorSelected: false,
+            mIsNodeFreed: false,
+            mIsValid: false,
+            mObjectKind: EeUnitsObjectKind { mValue: 0 },
+            mInUnitStore: false,
+        }
     }
 }
 
@@ -72,7 +83,6 @@ unsafe impl Send for EeUnitsRtsUnitFields {}
 unsafe impl Sync for EeUnitsRtsUnitFields {}
 
 /// `EEUnit`'s plain members (ee/EEUnit.h), then its class, complex unit and stats pointers (units round 10).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsUnitFields {
     /// saved
@@ -92,11 +102,8 @@ pub struct EeUnitsUnitFields {
     pub mStats: *mut EeCxxUnitClassUpgrade,
 }
 
-/// `EEComplexUnit`'s plain members (ee/EEUnit.h), in the class's order, then its pointer members (units round 10: the
-/// C++ reads them by name, typed `class X*`; the layout's offsets of them are derived here, layout.rs); then (units round
-/// 12) its collision tile and effect handles; then (units round 17) its points, orientations, color and patrol group;
-/// its containers and parts stay C++ members.
-#[repr(C)]
+/// `EEComplexUnit`'s plain members (ee/EEUnit.h), pointer members, collision tile, effect handles, points, orientations,
+/// color, patrol group, and owned arrays.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsComplexUnitFields {
     pub mHeight: f32,
@@ -308,7 +315,6 @@ pub struct EeUnitsComplexUnitFields {
 }
 
 /// A tile as two C++ `long`s (`EEComplexUnit::mCollisionTile`; the layout of a `U2DPoint<long>`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsTilePoint {
     pub mX: i32,
@@ -318,7 +324,6 @@ pub struct EeUnitsTilePoint {
 /// An effect's handle (units round 12: the C++ `EEEffectHandle`, rust/cbindgen.toml's rename; ee/EEEffect.h has its
 /// comparisons and the "no effect" constant). A struct, not an integer: the original compares and copies it through
 /// memory.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsEffectHandle {
     pub mValue: u32,
@@ -327,7 +332,6 @@ pub struct EeUnitsEffectHandle {
 /// `EEComplexUnit::mBuildQueue`'s element (units round 11: the C++ `EEProductionEntry`, rust/cbindgen.toml's rename): a
 /// queued research or production order, its technology and its player flag (0x1f5f97 pushes the pair). The layout's
 /// build entry stride and offsets are derived from it (layout.rs).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsProductionEntry {
     pub mTechnology: i32,
@@ -336,7 +340,6 @@ pub struct EeUnitsProductionEntry {
 
 /// `EEComplexUnit::mIgnoredTargets`' element (units round 11: the C++ `EEComplexUnitAttacker`, rust/cbindgen.toml's
 /// rename): an attacker the unit ignores until a game time. All zero when made (`push_front(EEComplexUnitAttacker())`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsIgnoredTarget {
     /// the attacked unit's tile
@@ -352,7 +355,6 @@ pub struct EeUnitsIgnoredTarget {
 
 /// A Rust-owned array of `EEComplexUnit*` (units round 18: `mCargo`, `mHeldUnits`; were `std::vector`s): `mCount`
 /// elements at `mData` (NULL while nothing was allocated), room for `mCapacity` (world unit_arrays.rs).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeUnitsComplexUnitArray {
     pub mData: *mut *mut EeCxxComplexUnit,
@@ -362,7 +364,6 @@ pub struct EeUnitsComplexUnitArray {
 
 /// A Rust-owned array of `EEProductionEntry` (units round 18: `mBuildQueue`; was a `std::vector`), as
 /// [`EeUnitsComplexUnitArray`].
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeUnitsProductionArray {
     pub mData: *mut EeUnitsProductionEntry,
@@ -372,7 +373,6 @@ pub struct EeUnitsProductionArray {
 
 /// A Rust-owned array of `long`s (units round 18: `mUnitVariables`; was a `std::vector`), as
 /// [`EeUnitsComplexUnitArray`].
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeUnitsLongArray {
     pub mData: *mut i32,
@@ -382,7 +382,6 @@ pub struct EeUnitsLongArray {
 
 /// A Rust-owned array of tiles (units round 18: `mBoundedPathTiles`; was a `std::vector<U2DPoint<long> >`), as
 /// [`EeUnitsComplexUnitArray`].
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeUnitsTileArray {
     pub mData: *mut EeUnitsTilePoint,
@@ -392,7 +391,6 @@ pub struct EeUnitsTileArray {
 
 /// A Rust-owned array of `EEUnit*` (units round 18: `mCitizenBuildQueue`; was a `std::deque`), as
 /// [`EeUnitsComplexUnitArray`].
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeUnitsUnitArray {
     pub mData: *mut *mut EeCxxUnit,
@@ -402,7 +400,6 @@ pub struct EeUnitsUnitArray {
 
 /// A Rust-owned array of `EEComplexUnitAttacker` (units round 18: `mIgnoredTargets`; was a `std::deque`), as
 /// [`EeUnitsComplexUnitArray`].
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeUnitsIgnoredArray {
     pub mData: *mut EeUnitsIgnoredTarget,
@@ -421,8 +418,15 @@ pub(crate) unsafe fn bool_byte(field: *const bool) -> u8 {
 
 impl Default for EeUnitsUnitFields {
     fn default() -> Self {
-        // SAFETY: every field is a number, a bool or a raw pointer: all zero is each one's default
-        unsafe { std::mem::zeroed() }
+        Self {
+            mResourceType: 0,
+            mHitPoints: 0,
+            mResourceAmount: 0,
+            mHiddenFlags: 0,
+            mUnitClass: std::ptr::null_mut(),
+            mComplexUnit: std::ptr::null_mut(),
+            mStats: std::ptr::null_mut(),
+        }
     }
 }
 
@@ -444,68 +448,52 @@ unsafe impl Sync for EeUnitsComplexUnitFields {}
 /// The C++ classes the records' pointer members point to: opaque to Rust, written `class X` in the generated
 /// header (rust/cbindgen.toml's renames; they are excluded, so no `struct X;` is emitted: MSVC's mangling follows
 /// the tag of a class's last declaration).
-#[repr(C)]
 pub struct EeCxxUnitClass {
     _opaque: [u8; 0],
 }
-#[repr(C)]
 pub struct EeCxxComplexUnit {
     _opaque: [u8; 0],
 }
-#[repr(C)]
 pub struct EeCxxUnitClassUpgrade {
     _opaque: [u8; 0],
 }
-#[repr(C)]
 pub struct EeCxxOrbital {
     _opaque: [u8; 0],
 }
-#[repr(C)]
 pub struct EeCxxWheel {
     _opaque: [u8; 0],
 }
-#[repr(C)]
 pub struct EeCxxActiveGroup {
     _opaque: [u8; 0],
 }
-#[repr(C)]
 pub struct EeCxxUnitAction {
     _opaque: [u8; 0],
 }
-#[repr(C)]
 pub struct EeCxxUnitGoal {
     _opaque: [u8; 0],
 }
-#[repr(C)]
 pub struct EeCxxRtsUnit {
     _opaque: [u8; 0],
 }
-#[repr(C)]
 pub struct EeCxxRtsUnitLink {
     _opaque: [u8; 0],
 }
-#[repr(C)]
 pub struct EeCxxRtsTile {
     _opaque: [u8; 0],
 }
 /// A tile's unit list node (`struct EETUnitList`, ee/EEMap.h's `RTSTileUnitNode`; C++ only).
-#[repr(C)]
 pub struct EeCxxTileUnitNode {
     _opaque: [u8; 0],
 }
-#[repr(C)]
 pub struct EeCxxUnit {
     _opaque: [u8; 0],
 }
-#[repr(C)]
 pub struct EeCxxHerd {
     _opaque: [u8; 0],
 }
-#[repr(C)]
 pub struct EeCxxUnitBehavior {
     _opaque: [u8; 0],
 }
-#[repr(C)]
 pub struct EeCxxSoundInstance {
     _opaque: [u8; 0],
 }
@@ -528,25 +516,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_records_have_the_c_layout_of_their_members() {
-        let long = std::mem::size_of::<i32>();
-        // RTSUnit: five pointers, two longs, an unsigned long, four bools, the kind byte and the store flag
-        let ptr = std::mem::size_of::<usize>();
-        assert_eq!(std::mem::size_of::<EeUnitsRtsUnitFields>(), (5 * ptr + 3 * long + 6).next_multiple_of(ptr));
-        let f = EeUnitsRtsUnitFields::default();
-        let base = std::ptr::addr_of!(f) as usize;
-        assert_eq!(std::ptr::addr_of!(f.mTileX) as usize - base, 5 * ptr);
-        assert_eq!(std::ptr::addr_of!(f.mIsValid) as usize - base, 5 * ptr + 3 * long + 3);
-        assert_eq!(std::ptr::addr_of!(f.mInUnitStore) as usize - base, 5 * ptr + 3 * long + 5);
-        // EEComplexUnit: the floats first, in order
-        let c = EeUnitsComplexUnitFields::default();
-        let base = std::ptr::addr_of!(c) as usize;
-        assert_eq!(std::ptr::addr_of!(c.mHeight) as usize - base, 0);
-        assert_eq!(std::ptr::addr_of!(c.mSight) as usize - base, 16 * 4);
-        assert!(std::ptr::addr_of!(c.mRoll) as usize > std::ptr::addr_of!(c.mPlanetID) as usize);
-    }
-
-    #[test]
     fn a_bool_member_reads_as_a_byte() {
         let mut bytes = [0u8, 1, 2, 0xff];
         let p = bytes.as_mut_ptr().cast::<bool>();
@@ -561,7 +530,10 @@ mod tests {
         assert!(u.mUnitClass.is_null() && u.mStats.is_null() && c.mOwner.is_null() && c.mSound.is_null());
         let mut l = crate::world::layout::EeWorldLayout::default();
         crate::world::layout::derive_record_members(&mut l);
-        let (u, c) = (crate::world::heads::UNIT_FIELDS as u64, crate::world::heads::COMPLEX_UNIT_FIELDS as u64);
+        let (u, c) = (
+            std::mem::offset_of!(crate::world::unit::Unit, unit) as u64,
+            std::mem::offset_of!(crate::world::unit::Unit, complex) as u64,
+        );
         assert_eq!(l.unit_stats, u + std::mem::offset_of!(EeUnitsUnitFields, mStats) as u64);
         assert_eq!(l.unit_class, u + std::mem::offset_of!(EeUnitsUnitFields, mUnitClass) as u64);
         assert_eq!(l.complex_owner, c + std::mem::offset_of!(EeUnitsComplexUnitFields, mOwner) as u64);

@@ -10,10 +10,11 @@ use std::sync::Once;
 
 use super::*;
 use crate::gfx::effect_state::EeGfxEffectRecord;
-use crate::gfx::golden_fill_replay::{register_layout, FClass, FCommand, FPlayer, FStats, FUnit};
+use crate::gfx::golden_fill_replay::{ptr, register_layout, FClass, FCommand, FPlayer, FStats};
 use ee_data::media::EeDataMediaUse;
+use ee_sim::world::unit::Unit;
+use ee_sim::world::unit_fields::EeUnitsComplexUnitFields;
 
-#[repr(C)]
 pub(crate) struct FGobj {
     pub(crate) fields: EeDataGraphicObjectFields,
     pub(crate) models: [usize; 14],
@@ -46,15 +47,15 @@ impl Default for FGobj {
     }
 }
 
-#[repr(C)]
 #[derive(Default)]
+#[repr(C)]
 struct FTurret {
     position: [f32; 3],
     model: usize,
 }
 
-#[repr(C)]
 #[derive(Default)]
+#[repr(C)]
 struct FOrbital {
     vtable: usize,
     model: usize,
@@ -62,8 +63,8 @@ struct FOrbital {
     angle: f32,
 }
 
-#[repr(C)]
 #[derive(Default)]
+#[repr(C)]
 pub(crate) struct FGeffect {
     pub(crate) count: usize,
     pub(crate) fields: EeDataGraphicEffectFields,
@@ -94,9 +95,8 @@ pub(crate) fn register() {
             orbital_angle: offset_of!(FOrbital, angle) as u64,
             geffect_fields: offset_of!(FGeffect, fields) as u64,
             geffect_object: offset_of!(FGeffect, object) as u64,
-            complex_scale: offset_of!(FUnit, phys_scale) as u64,
-            complex_frame: offset_of!(FUnit, phys_frame) as u64,
-            complex_turret_angles: offset_of!(FUnit, turret_angles) as u64,
+            complex_turret_angles: (offset_of!(Unit, complex) + offset_of!(EeUnitsComplexUnitFields, mTurretAngles))
+                as u64,
             stats_model: (offset_of!(FStats, links)
                 + offset_of!(ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks, mModel))
                 as u64,
@@ -109,7 +109,7 @@ pub(crate) fn register() {
 }
 
 fn addr<T>(b: &T) -> usize {
-    b as *const T as usize
+    std::ptr::from_ref(b) as usize
 }
 
 /// A vector's three words over `items`.
@@ -128,7 +128,8 @@ extern "C" fn unit_graphic(_context: *mut c_void, _unit: u64) -> u64 {
 }
 
 struct World {
-    units: Vec<Box<FUnit>>,
+    _sim_world: ee_sim::World,
+    unit_handles: Vec<u64>,
     _class: Box<FClass>,
     _stats: Box<FStats>,
     _player: Box<FPlayer>,
@@ -185,7 +186,7 @@ fn world(kind: i32) -> World {
     graphic.textures[1] = 0x7100;
     graphic.models[2] = 0x7200;
     graphic.model = 0x7300;
-    stats.links.mModel = addr(&*graphic) as *mut _;
+    stats.links.mModel = ptr(addr(&*graphic));
     let turrets = vec![
         Box::new(FTurret { model: 0x8100, ..Default::default() }),
         Box::new(FTurret { model: 0x8200, ..Default::default() }),
@@ -201,27 +202,33 @@ fn world(kind: i32) -> World {
     effect.fields.mFlag1 = true;
     effect.fields.mDuration = 1500;
     effect.object = addr(&*effect_object);
-    let mut units = vec![Box::new(FUnit::default()), Box::new(FUnit::default())];
-    for u in units.iter_mut() {
-        u.class = addr(&*class);
-        u.stats = addr(&*stats);
-        u.rts.mPlayer = addr(&*player) as *mut _;
-        u.fields.mHitPoints = 40;
+    let mut sim_world = ee_sim::World::new();
+    let mut u0 = Box::new(Unit::new(true));
+    let mut u1 = Box::new(Unit::new(false));
+    for u in [&mut u0, &mut u1] {
+        u.unit.mUnitClass = ptr(addr(&*class));
+        u.unit.mStats = ptr(addr(&*stats));
+        u.rts.mPlayer = ptr(addr(&*player));
+        u.unit.mHitPoints = 40;
         u.rts.mObjectKind.mValue = 1;
     }
-    units[0].rts.mObjectKind.mValue = 2;
-    units[0].complex_unit = addr(&*units[0]);
-    units[0].transform = moved(10.0, 20.0, 1.0);
-    units[0].phys_scale = 0.5;
-    units[0].phys_frame = 7;
-    units[0].complex.mAnimation = 2;
-    units[0].command = addr(&*command);
-    units[1].rts.mTileX = 4;
-    units[1].rts.mTileY = 6;
+    u0.rts.mObjectKind.mValue = 2;
+    u0.physical_model.location.m = moved(10.0, 20.0, 1.0);
+    u0.physical_model.scale = 0.5;
+    u0.physical_model.frame = 7;
+    u0.complex.mAnimation = 2;
+    u0.complex.mCommand = ptr(addr(&*command));
+    u1.rts.mTileX = 4;
+    u1.rts.mTileY = 6;
+    let (id0, h0) = sim_world.units_mut().insert(u0, true);
+    sim_world.units_mut().get_mut(id0).unwrap().unit.mComplexUnit = ptr(h0 as usize);
+    let (_, h1) = sim_world.units_mut().insert(u1, true);
+    let unit_handles = vec![h0, h1];
     GRAPHIC.with(|g| g.set(addr(&*graphic) as u64));
     let kept = addr(&*graphic) as u64;
     World {
-        units,
+        _sim_world: sim_world,
+        unit_handles,
         _class: class,
         _stats: stats,
         _player: player,
@@ -257,7 +264,7 @@ fn refs(w: &World) -> EeGfxEffectRefs {
 }
 
 fn ask<'a>(w: &World, r: &'a EeGfxEffectRefs, unit: usize) -> Ask<'a> {
-    Ask { context: std::ptr::null_mut(), refs: r, unit: addr(&*w.units[unit]) as u64, player: 0 }
+    Ask { context: std::ptr::null_mut(), refs: r, unit: w.unit_handles[unit], player: 0 }
 }
 
 #[test]

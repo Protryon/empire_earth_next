@@ -7,8 +7,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::atc::*;
-use crate::world::view::{UnitView, WorldRead};
-use crate::world_field;
+use crate::world::view::WorldRead;
 
 /// `kUnitCategoryAirplane`, `kUnitCategoryPlanetSpaceship` (ee/EEUnitClassIDs.h)
 const CATEGORY_AIRPLANE: u64 = 3;
@@ -20,18 +19,17 @@ pub(crate) fn view_call(op: i32, unit: Unit, other: Unit, io: &mut EeUnitsAtcIo)
     crate::world::layout::get()?;
     // SAFETY: the control runs on the thread that holds the world; its units are live complex units
     let t = unsafe { WorldRead::begin() };
-    // SAFETY: as above
-    let u = unsafe { UnitView::of(&t, unit as usize as u64) }?;
+    let u = crate::units::rec::unit_view(&t, unit as usize as u64)?;
     if !u.is_complex() {
         return None;
     }
-    let class = || u.class().map(|c| c.fields());
+    let class = || u.class().map(|c| &c.unit_class().fields);
     Some(match op {
-        EE_UNITS_ATC_WEIGHT => world_field!(class()?, mWeight) as i64,
-        EE_UNITS_ATC_TRANSPORT_CAPACITY => world_field!(class()?, mTransportCapacity) as i64,
-        EE_UNITS_ATC_CLEARANCE => i64::from(world_field!(u.complex(), mIsClearanceGranted)),
+        EE_UNITS_ATC_WEIGHT => class()?.mWeight as i64,
+        EE_UNITS_ATC_TRANSPORT_CAPACITY => class()?.mTransportCapacity as i64,
+        EE_UNITS_ATC_CLEARANCE => i64::from(u.complex_fields().mIsClearanceGranted),
         EE_UNITS_ATC_HIT_POINTS => u.hit_points(),
-        EE_UNITS_ATC_CARGO_ROOM => world_field!(u.complex(), mCargoRoom) as i64,
+        EE_UNITS_ATC_CARGO_ROOM => u.complex_fields().mCargoRoom as i64,
         EE_UNITS_ATC_IN_CARGO => {
             let o = other as usize as u64;
             i64::from((0..u.cargo_len()).any(|i| u.cargo_handle(i) == o))
@@ -48,9 +46,9 @@ pub(crate) fn view_call(op: i32, unit: Unit, other: Unit, io: &mut EeUnitsAtcIo)
             io.p = u.location();
             0
         }
-        EE_UNITS_ATC_AIR_TRAFFIC_TYPE => world_field!(class()?, mAirTrafficType) as i64,
+        EE_UNITS_ATC_AIR_TRAFFIC_TYPE => class()?.mAirTrafficType as i64,
         EE_UNITS_ATC_CRUISE_ALTITUDE => {
-            io.f = world_field!(class()?, mCruiseAltitude);
+            io.f = class()?.mCruiseAltitude;
             0
         }
         EE_UNITS_ATC_IN_CONTAINER => i64::from(u.container_handle() != 0),
@@ -59,7 +57,7 @@ pub(crate) fn view_call(op: i32, unit: Unit, other: Unit, io: &mut EeUnitsAtcIo)
             i64::from(c == CATEGORY_AIRPLANE || c == CATEGORY_PLANET_SPACESHIP)
         }
         EE_UNITS_ATC_HOME_BASE => u.home_base_handle() as i64,
-        EE_UNITS_ATC_UNIT_ID => world_field!(u.rts(), mUnitID) as i64,
+        EE_UNITS_ATC_UNIT_ID => i64::from(u.id()),
         _ => return None,
     })
 }

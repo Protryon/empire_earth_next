@@ -13,7 +13,6 @@
 #![cfg_attr(test, allow(dead_code))]
 
 use ee_sim::world::unit_fields::EeUnitsUnitFields;
-use ee_sim::world_field;
 
 use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 use crate::screens::form_managers::sci_fields;
@@ -281,7 +280,7 @@ pub(crate) fn unit_class_command(unit: usize, index: u32) -> u32 {
     crate::screens::uit_direct::mg_class_command(unit, index) as u32
 }
 pub(crate) fn sc_complex_can_be_hidden(complex: usize) -> bool {
-    with_unit(complex, false, |c| world_field!(c.complex(), mCanBeHidden))
+    with_unit(complex, false, |c| c.complex_fields().mCanBeHidden)
 }
 /// `mHiddenFlags |= kHiddenFlagMoved` (the complex unit's EEUnit record).
 pub(crate) fn sc_complex_mark_moved(complex: usize) {

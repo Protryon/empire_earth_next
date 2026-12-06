@@ -107,21 +107,16 @@ pub(crate) mod game {
     use crate::combat::capture_fold::{
         fold, EE_COMBAT_FOLD_HOST_READS, EE_COMBAT_FOLD_SHOTS, EE_COMBAT_FOLD_X_ACTIONS, EE_COMBAT_FOLD_X_READS,
     };
-    use crate::world::unit::with_units;
+    use crate::combat::world_views::{read_unit, read_world, unit_view};
     use crate::world::{UnitView, WorldRead};
 
     fn active() -> bool {
         crate::app::capture_record::active()
     }
 
-    fn unit_view<'t>(t: &'t WorldRead, unit: u64) -> Option<UnitView<'t>> {
-        let id = with_units(|units| units.id_of_handle(unit))?;
-        UnitView::of_id(t, id)
-    }
-
     /// A unit's id through the units arena (0 for no unit).
     fn id_of(unit: u64) -> u32 {
-        with_units(|units| units.get_by_handle(unit).map_or(0, |u| u.rts.mUnitID))
+        read_unit(unit, |u| u.rts.mUnitID).unwrap_or(0)
     }
 
     fn facts(u: &UnitView<'_>) -> UnitFacts {
@@ -135,32 +130,40 @@ pub(crate) mod game {
         if !u.is_complex() {
             return f;
         }
-        let c = u.complex();
+        let c = u.complex_fields();
         f.command = u.command_type();
-        f.animation = crate::world_field!(c, mAnimation) as u32;
-        f.physics_action = crate::world_field!(c, mCurrentPhysicsAction) as u32;
+        f.animation = c.mAnimation as u32;
+        f.physics_action = c.mCurrentPhysicsAction as u32;
         f.goal = u.goal().map(|(kind, _)| kind);
         let goal = u.goal_handle();
         match f.goal {
-            Some(GOAL_ATTACK_UNIT) => f.attack_target = id_of(crate::combat::goal_attack::attack_of(goal).target),
+            Some(GOAL_ATTACK_UNIT) => {
+                f.attack_target = read_world(|w| {
+                    let target = match crate::combat::goal_objects::goal_kind_in(w, goal) {
+                        Some(crate::world::GoalKind::AttackUnit(a)) => a.target,
+                        _ => 0,
+                    };
+                    w.units().id_of_handle(target).and_then(|id| w.units().get(id)).map_or(0, |u| u.rts.mUnitID)
+                });
+            }
             Some(GOAL_ATTACK_GROUND) => f.ground = crate::combat::goal_objects::ground_target_bits(goal),
             _ => {}
         }
         f.location = u.location();
-        f.rotting = crate::world_field!(c, mRottingAwayTime) as u32;
-        f.flight_time = crate::world_field!(c, mFlightTime) as u32;
-        f.cloaked = crate::world_field!(c, mCloaked) as u32;
-        f.opacity = crate::world_field!(c, mOpacity);
-        f.velocity = crate::world_field!(c, mVelocity);
-        f.population = u.player().map_or(0, |p| crate::world_field!(p.saved(), mPopulationCount) as u32);
-        f.reload_timer = crate::world_field!(c, mReloadTimer) as u32;
-        f.weapon_tag_point = crate::world_field!(c, mWeaponTagPoint) as u32;
-        f.ammunition = crate::world_field!(c, mAmmunition) as u32;
-        f.special_attack = crate::world_field!(c, mIsSpecialAttack);
-        f.firing_high = crate::world_field!(c, mIsFiringHigh);
-        f.experience = u32::from(crate::world_field!(c, mExperience));
+        f.rotting = c.mRottingAwayTime as u32;
+        f.flight_time = c.mFlightTime as u32;
+        f.cloaked = c.mCloaked as u32;
+        f.opacity = c.mOpacity;
+        f.velocity = c.mVelocity;
+        f.population = u.player().map_or(0, |p| p.player().saved.mPopulationCount as u32);
+        f.reload_timer = c.mReloadTimer as u32;
+        f.weapon_tag_point = c.mWeaponTagPoint as u32;
+        f.ammunition = c.mAmmunition as u32;
+        f.special_attack = c.mIsSpecialAttack;
+        f.firing_high = c.mIsFiringHigh;
+        f.experience = u32::from(c.mExperience);
         f.last_attacker = id_of(u.last_attacker_handle());
-        f.target_search_timer = crate::world_field!(c, mTargetSearchTimer) as u32;
+        f.target_search_timer = c.mTargetSearchTimer as u32;
         f
     }
 

@@ -259,28 +259,25 @@ fn codec_slots(m: P, slots: &mut [EeNetMsgSlot; MR_MAX_SLOTS]) -> (u32, usize) {
 pub fn execute(m: P, framing: u8) {
     let fast = fast_id(m);
     let (list, len) = list_bytes(m);
-    crate::sim_world::with_world_mut(|world| {
-        // SAFETY: a live game record: its selection id, record and list
-        unsafe {
-            // (the host takes its call as a pointer: the C++ cast it as EeNetMsgHostFn)
-            let host = core::mem::transmute::<
-                unsafe extern "C" fn(u32, *mut c_void) -> i64,
-                ee_sim::netmsg::bodies::EeNetMsgHostFn,
-            >(super::msg_host::ee_gamecpp_netmsg_host);
-            ee_sim::netmsg::bodies::ee_netmsg_execute(
-                world,
-                host,
-                m as *mut c_void,
-                message_type(m),
-                crate::lle::nemsg::originating_slot(m),
-                *fast,
-                record(m),
-                list,
-                len,
-                framing,
-            )
-        }
-    });
+    // SAFETY: a live game record: its selection id, record and list
+    unsafe {
+        // (the host takes its call as a pointer: the C++ cast it as EeNetMsgHostFn)
+        let host = core::mem::transmute::<
+            unsafe extern "C" fn(u32, *mut c_void) -> i64,
+            ee_sim::netmsg::bodies::EeNetMsgHostFn,
+        >(super::msg_host::ee_gamecpp_netmsg_host);
+        ee_sim::netmsg::bodies::ee_netmsg_execute(
+            host,
+            m as *mut c_void,
+            message_type(m),
+            crate::lle::nemsg::originating_slot(m),
+            *fast,
+            record(m),
+            list,
+            len,
+            framing,
+        )
+    }
 }
 
 /// EEMessage::ExportMessage: the codec's bytes in a new[] block (the caller deletes it), and their size.

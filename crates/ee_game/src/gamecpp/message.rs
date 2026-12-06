@@ -29,7 +29,7 @@ use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 use super::msg_direct as md;
-use super::session_objs::{client_tail, server_tail};
+use super::session_objs::{with_client_tail, with_server_tail};
 use super::wstr::{self, WStr};
 use super::{cptr, h, hp, pa, ptr, Owned, O, P};
 use crate::screens::main_form_fields::EeScreensMainFormObjects as MfObjects;
@@ -165,13 +165,13 @@ fn viewed_unit(pl: P) -> u64 {
 
 /// A complex unit's patrol group (`mPatrolGroup`), read from the `Units` arena.
 fn patrol_group(u: P) -> u64 {
-    ee_sim::world::unit::with_units(|units| units.get_by_handle(u as u64).map_or(0, |v| v.complex.mPatrolGroup as u64))
+    crate::gamecpp::records::try_with_unit(u, |v| v.complex.mPatrolGroup as u64).unwrap_or(0)
 }
 
 /// A unit's `mUnitID` (`u` a live unit), read from the `Units` arena (the game actions' host's).
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn unit_id(u: P) -> u32 {
-    ee_sim::world::unit::with_units(|units| units.get_by_handle(u as u64).map_or(0, |v| v.rts.mUnitID as u32))
+    crate::gamecpp::records::try_with_unit(u, |v| v.rts.mUnitID as u32).unwrap_or(0)
 }
 
 // ---- the complex units' bodies (ee_sim units cu_body.rs, cu_small.rs: EEComplexUnit's inline members call them)
@@ -665,11 +665,7 @@ fn load_or_save_game(m: P) {
         crate::lle::nemsg::set_originating_slot(response, prts(current()).mSlot);
         ee_net::net::ffi_server::ee_net_sv_log_response(super::net::global().server, response);
     } else {
-        // SAFETY: the game's physics
-        crate::physics::ee_physics_queue_message(
-            unsafe { *std::ptr::addr_of!(super::globals::gPhysics) },
-            m as *mut c_void,
-        );
+        crate::physics::ee_physics_queue_message(super::globals::get!(gPhysics), m as *mut c_void);
         res(&format, IDS_SAVING_GAME_AS);
         format_s(text.0, format.0, super::mrecord::string(m));
         chat(text.0, 0);
@@ -730,7 +726,7 @@ fn migration_slot_info(m: P) {
 fn queue_add_time(cx: P, i: i64, ms: i32) {
     // SAFETY: a live complex unit's queue vector (its first word the elements' start), the caller's index
     unsafe {
-        let begin = *((cx + ee_sim::world::layout::layout().complex_goal_queues as usize) as *const *const usize);
+        let begin = (*(cx as *const ee_sim::world::unit::Unit)).goal_queues().as_ptr();
         let queue = *begin.add(i as usize) as *mut ee_sim::units::goals::EeUnitsGoalQueue;
         (*queue).add_time_now(ms);
     }
@@ -1012,9 +1008,9 @@ pub unsafe fn ee_gamecpp_msg_world_act(m: *mut c_void, i: *const i64, f: *const 
         EE_NETMSG_WACT_MIGRATING_OFF => {
             // the host migration over as the game restarts
             if super::net::present() && super::net::global().is_client() {
-                client_tail(super::globals::get!(gCommunications) as P).mIsMigrating = false;
+                with_client_tail(super::globals::get!(gCommunications) as P, |t| t.mIsMigrating = false);
             } else if super::net::present() {
-                host_tail().mIsMigrating = false;
+                with_host_tail(|t| t.mIsMigrating = false);
             }
         }
         EE_NETMSG_WACT_LAG => {
@@ -1104,7 +1100,7 @@ pub unsafe fn ee_gamecpp_msg_world_act(m: *mut c_void, i: *const i64, f: *const 
                 &(time as u32),
                 1,
             );
-            host_tail().mLoadState = 0;
+            with_host_tail(|t| t.mLoadState = 0);
             super::net::global().local_input(message as *mut c_void, MSG_SLOT_NONE);
             super::net::global().sv_set(EeNetSvSet::GameState, 2);
         }
@@ -1112,7 +1108,7 @@ pub unsafe fn ee_gamecpp_msg_world_act(m: *mut c_void, i: *const i64, f: *const 
             ee_net::net::ffi_server::ee_net_sv_clear_send_to_slot_array(super::net::global().server);
         }
         EE_NETMSG_WACT_LOAD_RESPONSES => {
-            host_tail().mNumLoadResponses = i[1] as u8;
+            with_host_tail(|t| t.mNumLoadResponses = i[1] as u8);
         }
         EE_NETMSG_WACT_SEND_TO_SLOT => {
             let to = super::session_objs::ee_gamecpp_server_send_to_slot(i[2] as u8) as i64;
@@ -1138,7 +1134,7 @@ pub unsafe fn ee_gamecpp_msg_world_act(m: *mut c_void, i: *const i64, f: *const 
                     none,
                 )
             };
-            host_tail().mLoadState = 2;
+            with_host_tail(|t| t.mLoadState = 2);
             let message = super::mrecord::new_record(
                 ee_sim::message_ids::EEMessageID::kMessageLoadMainScreen as u8,
                 &[super::mrecord::EeGamecppMrValue::integer(0)],
@@ -1211,8 +1207,7 @@ pub unsafe fn ee_gamecpp_msg_world_act(m: *mut c_void, i: *const i64, f: *const 
             chat_game_line(text.0);
         }
         EE_NETMSG_WACT_FLUSH => {
-            // SAFETY: the game's physics
-            crate::physics::ee_physics_flush_world(unsafe { *std::ptr::addr_of!(super::globals::gPhysics) });
+            crate::physics::ee_physics_flush_world(super::globals::get!(gPhysics));
         }
         _ => {}
     }
@@ -1605,17 +1600,15 @@ pub unsafe fn ee_gamecpp_msg_player_act(i: *const i64, pl: *mut c_void) {
 fn fast_selection(server: bool) -> (*mut u8, *mut u8) {
     let comms = super::globals::get!(gCommunications) as P;
     if server {
-        let t = server_tail(comms);
-        (&mut t.mFastSelectionID, t.mFastSelection.as_mut_ptr())
+        with_server_tail(comms, |t| (&raw mut t.mFastSelectionID, t.mFastSelection.as_mut_ptr()))
     } else {
-        let t = client_tail(comms);
-        (&mut t.mFastSelectionID, t.mFastSelection.as_mut_ptr())
+        with_client_tail(comms, |t| (&raw mut t.mFastSelectionID, t.mFastSelection.as_mut_ptr()))
     }
 }
 
 /// The host's server's plain tail (`gCommunications`).
-fn host_tail() -> &'static mut super::session_objs::EeGamecppServerTail {
-    server_tail(super::globals::get!(gCommunications) as P)
+fn with_host_tail<R>(f: impl FnOnce(&mut super::session_objs::EeGamecppServerTail) -> R) -> R {
+    with_server_tail(super::globals::get!(gCommunications) as P, f)
 }
 
 /// EE_NETMSG_OP_SELECTION: the communications object's fast-selection state (the server's or the client's).

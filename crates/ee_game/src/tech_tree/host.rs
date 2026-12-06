@@ -199,11 +199,11 @@ fn class_has_rally_point(class: i64) -> bool {
     let t = unsafe { ee_sim::world::WorldRead::begin() };
     // SAFETY: a live class
     let Some(v) = (unsafe { ee_sim::world::ClassView::of(&t, c as u64) }) else { return false };
-    let f = v.fields();
+    let f = &v.unit_class().fields;
     let land = crate::gamecpp::gameops_direct::uc_is_land_building(c, &[], &[]) != 0;
-    let can_set: bool = ee_sim::world_field!(f, mCanSetRallyPoint);
-    let category: u32 = ee_sim::world_field!(f, mCategory);
-    let air: i32 = ee_sim::world_field!(f, mAirTrafficType);
+    let can_set: bool = f.mCanSetRallyPoint;
+    let category: u32 = f.mCategory;
+    let air: i32 = f.mAirTrafficType;
     (land && can_set)
         || ((category == EEUnitCategory::kUnitCategoryNavalBuilding as u32
             || category == EEUnitCategory::kUnitCategorySpaceBuilding as u32)
@@ -290,8 +290,7 @@ pub unsafe extern "C" fn ee_gamecpp_tech_host(tree: *mut c_void, op: i32, io: *m
             h(O::PlUnloadClassMedia, player, &[v[0] as i64]);
         }
         EE_TECH_HOST_EVENTS_ENABLED => {
-            // SAFETY: the events' flag, on the simulation thread
-            unsafe { ee_sim::scenario::event_native::gEventsEnabled = v[0] != 0 };
+            ee_sim::scenario::event_native::set_events_enabled(v[0] != 0);
         }
         EE_TECH_HOST_IS_LOCAL => {
             return (ob::world_player(load::player_index(tree) as i64) == ob::current_player()) as i32
@@ -520,7 +519,7 @@ pub fn ee_gamecpp_tech_node_cost(node: *mut c_void, resource: i32, unit_class: i
             let t = unsafe { ee_sim::world::WorldRead::begin() };
             // SAFETY: a live upgrade
             input.cost_scale = unsafe { ee_sim::world::StatsView::of(&t, stats as u64) }
-                .map_or(0.0, |s| ee_sim::world_field!(s.fields(), mCostScale)) as _;
+                .map_or(0.0, |s| s.upgrade().fields.mCostScale) as _;
         }
         input.jit = player_jit(player) && class_has_rally_point(unit_class as i64);
         if input.jit {
@@ -541,7 +540,7 @@ pub fn ee_gamecpp_tech_node_cost(node: *mut c_void, resource: i32, unit_class: i
 /// The player's `mJITManufacturing`.
 fn player_jit(player: P) -> bool {
     // SAFETY: a live player's record
-    unsafe { (*ee_sim::world::player_fields::fields_of(player as u64)).mJITManufacturing }
+    unsafe { (*crate::gamecpp::records::pl_fields(player)).mJITManufacturing }
 }
 
 /// TCST (TEST ONLY: ee_sim tech capture_rec.rs): a node's (`kind` 0) or an epoch's (1) GetCost, recorded while the

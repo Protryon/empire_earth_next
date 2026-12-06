@@ -23,38 +23,26 @@ use crate::units::rust_goal::{
     EeUnitsGoalIo, EE_UNITS_GOAL_HOST_FACES_POINT, EE_UNITS_GOAL_HOST_FACES_TARGET, EE_UNITS_GOAL_HOST_FIND_STORAGE,
 };
 use crate::units::uai_fwd_view::class_of;
-use crate::world::layout::layout;
-use crate::world::unit_class_fields::EeUnitsUnitClassLinks;
 
 /// `class->FindAction(key)`
-///
-/// # Safety
-/// A live class.
-pub(crate) unsafe fn find_action(class: u64, key: i64) -> u64 {
-    // SAFETY: the caller's contract
-    let script =
-        unsafe { (*((class as usize + layout().class_links as usize) as *const EeUnitsUnitClassLinks)).mAIScript };
-    crate::units::script::ee_units_script_find(script as u64, key as i32 as i32)
+pub(crate) fn find_action(class: u64, key: i64) -> u64 {
+    let script = crate::world::game_hooks::with_world(|w| {
+        w.unit_classes().by_handle(class).map_or(0, |c| c.links.mAIScript as u64)
+    });
+    crate::units::script::ee_units_script_find(script, key as i32 as i32)
 }
 
 fn p(h: u64) -> *mut c_void {
     h as usize as *mut c_void
 }
 
-/// The unit's waypoint list (its member's first word, never null).
-fn waypoint_list(unit: u64) -> *const crate::units::waypoints::EeUnitsWaypoints {
-    crate::world::unit::with_units(|units| {
-        units.get_by_handle(unit).map_or(std::ptr::null(), |u| u.waypoints as *const _)
-    })
+fn read_unit<R>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
+    crate::units::rec::with_unit(unit, f)
 }
 
 /// `unit->mWaypoints.size()`
-///
-/// # Safety
-/// A live complex unit.
-unsafe fn waypoint_count(unit: u64) -> usize {
-    // SAFETY: the caller's contract
-    unsafe { (*waypoint_list(unit)).len() }
+fn waypoint_count(unit: u64) -> usize {
+    read_unit(unit, |u| u.waypoints.as_deref().map_or(0, |w| w.len())).unwrap_or(0)
 }
 
 /// The answer of the goals' host's statement `op` when its member's body is Rust (None: the C++ host's).
@@ -188,9 +176,7 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
                 0
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_TELL_GROUP => {
-                let active_group = crate::world::unit::with_units(|units| {
-                    units.get_by_handle(a).map_or(null_mut(), |u| u.complex.mActiveGroup)
-                });
+                let active_group = read_unit(a, |u| u.complex.mActiveGroup).unwrap_or(null_mut());
                 let at = [io.f[0], io.f[1], io.f[2]];
                 crate::units::group_host::ee_units_group_tell(active_group.cast(), a as usize as *mut _, &at);
                 0
@@ -311,8 +297,10 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
             }
             // `mWaypoints.back().mLocation` into `f[0..3]`
             rust_goal::EE_UNITS_GOAL_HOST_LAST_WAYPOINT => {
-                let w = (*waypoint_list(a)).back().expect("the unit's path has a last waypoint");
-                io.f[..3].copy_from_slice(&w.location);
+                let loc = read_unit(a, |u| u.waypoints.as_deref().and_then(|w| w.back().map(|wp| wp.location)))
+                    .flatten()
+                    .expect("the unit's path has a last waypoint");
+                io.f[..3].copy_from_slice(&loc);
                 0
             }
             goal_split::EE_UNITS_GOAL_HOST_X_CHECK_BUTTONS => {
@@ -575,22 +563,12 @@ unsafe fn area_bounds(area: u64) -> crate::astar::area_geom::EeHullRect {
 /// `tile->IsVisibleTo(player)` (EEARust.cpp's body): the player's visibility count of the tile above 0, or the player
 /// sees everything.
 pub(crate) fn tile_visible_to(tile: u64, player: u64) -> bool {
-    // SAFETY: the simulation thread's read of a live tile and player
-    let t = unsafe { crate::world::WorldRead::begin() };
-    // SAFETY: as above
-    let (tile, player) = unsafe { (crate::world::TileView::of(&t, tile), crate::world::PlayerView::of(&t, player)) };
-    let (Some(tile), Some(player)) = (tile, player) else { return false };
-    let id = player.id();
-    let word = tile.visibility_word((id >> 1) as usize).unwrap_or(0);
-    (word >> ((id & 1) << 4)) & 0xff > 0 || player.sees_all()
+    crate::units::cu_view::tile_seen(tile, player, 0)
 }
 
 /// `gWorld.mMap`'s engine record, copied (None: no map)
 fn map_rts() -> Option<crate::world::map_fields::EeUnitsRtsMapFields> {
-    // SAFETY: the simulation thread's read of the live world
-    let t = unsafe { crate::world::WorldRead::begin() };
-    // SAFETY: the live map's record (plain members)
-    crate::world::WorldView::global(&t).and_then(|w| w.map()).map(|m| unsafe { *m.rts().ptr() })
+    crate::world::game_hooks::with_world(|w| w.map().map(|m| m.rts))
 }
 
 /// `f` on `gWorld.mMap` (the world's live map: a goal body runs with the world held)

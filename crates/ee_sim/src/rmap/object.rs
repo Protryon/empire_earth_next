@@ -26,9 +26,9 @@ use ee_base::random::URandom;
 
 use crate::app::options_fields::EeAppOptionsFields;
 use crate::rmap::game::{
-    grid_size, rings, EeRmapGameClass, EeRmapGameForest, EeRmapGamePlayer, EeRmapGameRadii, EeRmapGameRegion,
-    EeRmapGameState, EeRmapGameTerrain, EeRmapGameTerrainInfo, EeRmapGameTile, EeRmapGameUnitName, EeRmapGameWall,
-    Game, GameHost,
+    grid_size, rings, EeRmapGameClass, EeRmapGameForest, EeRmapGameLists, EeRmapGamePlayer, EeRmapGameRadii,
+    EeRmapGameRegion, EeRmapGameState, EeRmapGameTerrain, EeRmapGameTerrainInfo, EeRmapGameTile, EeRmapGameUnitName,
+    EeRmapGameWall, Game, GameHost, Rows,
 };
 use crate::rmap::generator::{run_step, Step};
 use crate::rmap::map::{
@@ -139,7 +139,7 @@ pub(crate) fn read_text(path: &[u8]) -> Option<Vec<u8>> {
     debug_assert_eq!(path.last(), Some(&0));
     // SAFETY: a NUL-terminated path and mode; the stream is read to its end, then closed
     unsafe {
-        let stream = sys::PlatFOpen(path.as_ptr().cast(), c"r".as_ptr()) as *mut libc::FILE;
+        let stream = sys::PlatFOpen(path.as_ptr().cast(), c"r".as_ptr()).cast::<libc::FILE>();
         if stream.is_null() {
             return None;
         }
@@ -208,7 +208,7 @@ fn hd(op: O, p: usize, a: &[i64]) -> f32 {
 /// A text the C++ writes into a sink (`ee_rmap_script_bytes_push`).
 fn text(op: O, p: usize, a: &[i64]) -> Vec<u8> {
     let mut sink = EeRmapScriptBytes(Vec::new());
-    let mut ai = vec![&mut sink as *mut EeRmapScriptBytes as usize as i64];
+    let mut ai = vec![std::ptr::from_mut(&mut sink) as usize as i64];
     ai.extend_from_slice(a);
     h(op, p, &ai);
     sink.0
@@ -438,7 +438,7 @@ impl RandomMap {
 
 /// The record at `offset` (the world layout's) in the C++ object `object`.
 fn record<T>(object: usize, offset: u64) -> *mut T {
-    (object + offset as usize) as *mut T
+    std::ptr::with_exposed_provenance_mut(object + offset as usize)
 }
 
 /// The C++ world a try is made in: the context of `ee_rmap_cpp`.
@@ -483,7 +483,10 @@ impl GameHost for PassHost<'_> {
             unit_count: h(O::TerrainUnitCount, table, &[]) as u32,
             // SAFETY: a live terrain table's record (`EETerrainTable`'s first base)
             ambient_chance: unsafe {
-                (*((table + offset_of!(TerrainTableHead, fields)) as *const EeDataTerrainFields)).mAmbientUnitChance
+                (*std::ptr::with_exposed_provenance::<EeDataTerrainFields>(
+                    table + offset_of!(TerrainTableHead, fields),
+                ))
+                .mAmbientUnitChance
             } as i32,
         })
     }
@@ -539,9 +542,7 @@ impl GameHost for PassHost<'_> {
         views::class_of(c).terrain_types.get(terrain_type as usize).copied().unwrap_or(false)
     }
     fn max_starting_citizens(&mut self, player: u32) -> i32 {
-        let p = crate::world::player_fields::fields_of(self.world.player(player) as u64);
-        // SAFETY: the game's live player, while the map is made on the simulation thread
-        unsafe { (*p).mMaxStartingCitizens as i32 }
+        views::player_max_starting_citizens(self.world.player(player))
     }
     fn create_unit_at_point(&mut self, owner: u32, class: u32, x: f32, y: f32, heading: f32) -> i32 {
         let c = views::class(class as i64);
@@ -555,13 +556,10 @@ impl GameHost for PassHost<'_> {
         if complex != 0 {
             h(O::CxSetBuilt, complex, &[1, 0, 0]);
             if !views::unit(complex).paid_for {
-                // SAFETY: the new complex unit's record
+                // SAFETY: the new complex unit is a live arena `Unit`
                 unsafe {
-                    (*record::<crate::world::unit_fields::EeUnitsComplexUnitFields>(
-                        complex,
-                        crate::world::heads::COMPLEX_UNIT_FIELDS as u64,
-                    ))
-                    .mIsPaidFor = true
+                    (*std::ptr::with_exposed_provenance_mut::<crate::world::unit::Unit>(complex)).complex.mIsPaidFor =
+                        true
                 };
             }
             return -1;
@@ -728,17 +726,6 @@ impl ScriptHost for ReadHost<'_> {
     }
 }
 
-/// The rows of a flat grid, as the game passes read the C++ grids.
-fn rows<T>(grid: &mut Grid<T>) -> Vec<*mut T> {
-    let n = grid.size as usize;
-    if grid.data.len() < n * n {
-        return Vec::new();
-    }
-    let base = grid.data.as_mut_ptr();
-    // SAFETY: row x starts x * n cells into the grid's n * n
-    (0..n).map(|x| unsafe { base.add(x * n) }).collect()
-}
-
 impl RandomMap {
     /// `InitializeValues`: the seeds, the map dimensions and size class, the players, the start epoch, and the unit,
     /// terrain and cliff names (spaces removed) the scripts refer to.
@@ -756,7 +743,10 @@ impl RandomMap {
         self.sc.player_count = (h(O::PlayerCount, c, &[]) as i32).wrapping_sub(1);
         // SAFETY: the game's live options (`EEGameOptions`' first base)
         self.sc.start_epoch = unsafe {
-            (*((world.options + offset_of!(GameOptionsHead, fields)) as *const EeAppOptionsFields)).mEpochStart
+            (*std::ptr::with_exposed_provenance::<EeAppOptionsFields>(
+                world.options + offset_of!(GameOptionsHead, fields),
+            ))
+            .mEpochStart
         };
         // the scripts' size class: that of the smallest map size (gameoptions.yaml) at least this high
         let height = height as u32 as u32;
@@ -998,10 +988,6 @@ impl RandomMap {
 
     /// The state as the game passes read it (`EERMGameView`), with the buffers it points into.
     fn pass<R>(&mut self, world: World, pass: impl FnOnce(&mut Game, &mut PassHost) -> R) -> R {
-        let mut heights = rows(&mut self.heights);
-        let mut tiles = rows(&mut self.tiles);
-        let mut claimed = rows(&mut self.claimed_tiles);
-        let mut valid = rows(&mut self.valid_tiles);
         let players: Vec<EeRmapGamePlayer> = self
             .players
             .iter()
@@ -1050,11 +1036,6 @@ impl RandomMap {
         let animals: Vec<u32> = self.available_animals.iter().map(|&a| a as u32).collect();
         let m = &self.sc;
         let state = EeRmapGameState {
-            grid_n: self.tiles.size,
-            heights: heights.as_mut_ptr(),
-            tiles: tiles.as_mut_ptr(),
-            claimed_tiles: claimed.as_mut_ptr(),
-            valid_tiles: valid.as_mut_ptr(),
             grid_size: m.grid_size as u32,
             maximum_y: m.maximum_y as u32,
             map_characteristics: m.map_characteristics as u32,
@@ -1076,33 +1057,30 @@ impl RandomMap {
             random_seed: self.random.0.seed,
             random_integers_seed: self.random_integers.0.seed,
             resource_terrain_texture: std::array::from_fn(|i| m.resource_terrain_texture[i] as i32),
-            players: players.as_ptr(),
-            players_len: players.len() as u32,
-            features: self.features.as_ptr(),
-            features_len: self.features.len() as u32,
-            walls: walls.as_ptr(),
-            walls_len: walls.len() as u32,
-            unit_names: unit_names.as_ptr(),
-            unit_names_len: unit_names.len() as u32,
-            terrains: terrains.as_ptr(),
-            terrains_len: terrains.len() as u32,
-            terrain_regions: regions.as_ptr(),
-            terrain_regions_len: regions.len() as u32,
-            objects: self.objects.as_ptr(),
-            objects_len: self.objects.len() as u32,
-            forests: forests.as_ptr(),
-            forests_len: forests.len() as u32,
-            forest_tree_types: forest_tree_types.as_ptr(),
-            forest_tree_types_len: forest_tree_types.len() as u32,
-            available_animals: animals.as_ptr(),
-            available_animals_len: animals.len() as u32,
             aoi: self.aoi as u8,
         };
+        let lists = EeRmapGameLists {
+            players: &players,
+            features: &self.features,
+            walls: &walls,
+            unit_names: &unit_names,
+            terrains: &terrains,
+            terrain_regions: &regions,
+            objects: &self.objects,
+            forests: &forests,
+            forest_tree_types: &forest_tree_types,
+            available_animals: &animals,
+        };
         let mut host = PassHost { world, water_points: &mut self.water_points };
-        // SAFETY: the state's pointers are the buffers above and the object's grids and lists, alive and otherwise
-        // untouched while the game lives (the host reaches the C++ only, and the water points are not in the state)
         let (result, seeds) = {
-            let mut game = unsafe { Game::new(&state) };
+            let mut game = Game::new(
+                &state,
+                Rows::from_grid(&mut self.heights),
+                Rows::from_grid(&mut self.tiles),
+                Rows::from_grid(&mut self.claimed_tiles),
+                Rows::from_grid(&mut self.valid_tiles),
+                lists,
+            );
             let result = pass(&mut game, &mut host);
             (result, (game.random.seed, game.random_integers.seed))
         };
@@ -1194,7 +1172,7 @@ impl RandomMap {
         self.pass(world, |g, host| g.place_objects(host));
         // SAFETY: the world's live `Map` (`(unsigned long)` of the 32-bit value)
         unsafe {
-            (*(world.map as *mut crate::world::Map)).fields.mMapCharacteristics =
+            (*std::ptr::with_exposed_provenance_mut::<crate::world::Map>(world.map)).fields.mMapCharacteristics =
                 self.sc.map_characteristics as u32 as i64 as u32
         };
         true
@@ -1267,7 +1245,7 @@ pub fn initialize_generators() {
                         let display = match g.string_id {
                             Some(id) => {
                                 let mut out = EeRmapScriptBytes(Vec::new());
-                                let ptr = &mut out as *mut EeRmapScriptBytes as usize as i64;
+                                let ptr = std::ptr::from_mut(&mut out) as usize as i64;
                                 if h(O::ResourceString, 0, &[ptr, id as i64]) == 0 {
                                     out.0
                                 } else {
@@ -1485,10 +1463,9 @@ mod tests {
     fn rows_point_at_each_x() {
         let mut g = Grid::new(3, 0u8);
         g.set(2, 1, 5);
-        let r = rows(&mut g);
+        let r = Rows::from_grid(&mut g);
         assert_eq!(r.len(), 3);
-        // SAFETY: row 2 of a 3 x 3 grid
-        assert_eq!(unsafe { *r[2].add(1) }, 5);
+        assert_eq!(r.get(2, 1), 5);
     }
 
     #[test]

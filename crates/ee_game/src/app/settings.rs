@@ -443,8 +443,8 @@ impl Records {
     fn set_flag(self, f: Field, v: bool) {
         unsafe { *self.at(f) = u8::from(v) }
     }
-    fn chars(self) -> &'static mut [c_char; 128] {
-        unsafe { &mut (*self.settings).mAudioDevice }
+    fn with_chars<R>(self, f: impl FnOnce(&mut [c_char; 128]) -> R) -> R {
+        f(unsafe { &mut (*self.settings).mAudioDevice })
     }
 }
 
@@ -506,7 +506,7 @@ fn write_row(cfg: &mut dyn Config, strings: &mut dyn Strings, rec: Records, r: &
             cfg.set_string(r.block, r.key, &v)
         }
         Kind::Chars => {
-            let v = chars_text(rec.chars());
+            let v = rec.with_chars(|c| chars_text(c));
             cfg.set_string(r.block, r.key, &v)
         }
     }
@@ -570,9 +570,9 @@ fn read_row(cfg: &mut dyn Config, strings: &mut dyn Strings, rec: Records, defau
             let v = cfg.get_string(r.block, r.key);
             let text = match &v {
                 Some(t) => t.clone(),
-                None => chars_text(defaults.chars()),
+                None => defaults.with_chars(|c| chars_text(c)),
             };
-            set_chars(rec.chars(), &text);
+            rec.with_chars(|c| set_chars(c, &text));
             v.is_some()
         }
     };

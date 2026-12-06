@@ -30,7 +30,6 @@ use ee_render::gfx::ffi_manager::{
 };
 use ee_render::gfx::goal_markers::EeGfxGoalHost;
 use ee_render::gfx::raster::EeGfxModel;
-use ee_sim::world::unit::with_units;
 
 use super::effect_host::{
     ee_gamecpp_fx_animation_sound, ee_gamecpp_fx_capture, ee_gamecpp_fx_confirm_goal, ee_gamecpp_fx_damaged_tick,
@@ -96,10 +95,8 @@ extern "C" fn media_unload(o: u64) {
     h(O::FwMediaUnload, o as P, &[]);
 }
 extern "C" fn unit_damaged(u: u64) {
-    let (cls, cx) = with_units(|units| {
-        let unit = units.get_by_handle(u).expect("live damaged unit");
-        (unit.unit.mUnitClass as u64, unit.unit.mComplexUnit as u64)
-    });
+    let (cls, cx) =
+        super::records::with_unit(u as P, |unit| (unit.unit.mUnitClass as u64, unit.unit.mComplexUnit as u64));
     ee_sim::units::cls_status_host::ee_units_st_unit_damaged(cls, cx);
 }
 extern "C" fn loading_saved_game() -> bool {
@@ -164,29 +161,39 @@ extern "C" fn storm_ground_z(_: *mut c_void, x: i32, y: i32) -> f32 {
     hd(O::FwMeshGetZ, super::map::world_map(), &[x as i64, y as i64], &[])
 }
 
+/// The unit handle of an answer's effect.
+fn ask_effect_unit(ask: P) -> u64 {
+    // SAFETY: the context of every answer is the live ask of the effect's call, its effect live
+    unsafe { (*(*(ask as *const EeGfxEffectAsk)).effect).unit }
+}
+
+/// The complex unit of an effect's unit handle within an already-held `Units` borrow.
+fn unit_complex_in(units: &ee_sim::world::unit::Units, unit: u64) -> u64 {
+    units.get_by_handle(unit).expect("live effect unit").unit.mComplexUnit as u64
+}
+
 /// The complex unit of an answer's effect's unit.
 fn ask_complex(ask: *mut c_void) -> P {
-    // SAFETY: the context of every answer is the live ask of the effect's call, its effect live
-    let unit = unsafe { (*(*(ask as *const EeGfxEffectAsk)).effect).unit };
-    with_units(|units| units.get_by_handle(unit).expect("live effect unit").unit.mComplexUnit as P)
+    let unit = ask_effect_unit(ask as P);
+    super::records::with_units(|units| unit_complex_in(units, unit) as P)
 }
 
 extern "C" fn farm_set_variant(ask: *mut c_void, variant: i32) {
-    let cx = ask_complex(ask) as u64;
-    with_units(|units| {
-        units.get_by_handle_mut(cx).expect("live complex unit").complex.mCloaked = variant as u32;
+    let unit = ask_effect_unit(ask as P);
+    crate::sim_world::with_world_mut(|w| {
+        let cx = unit_complex_in(w.units(), unit);
+        w.units_mut().get_by_handle_mut(cx).expect("live complex unit").complex.mCloaked = variant as u32;
     });
 }
 extern "C" fn farm_doppelganger_any(ask: *mut c_void) -> bool {
-    // SAFETY: as ask_complex
-    let unit = unsafe { (*(*(ask as *const EeGfxEffectAsk)).effect).unit };
+    let unit = ask_effect_unit(ask as P);
     h(O::FwDoppelgangerAny, unit as P, &[]) != 0
 }
 extern "C" fn set_scaled_model(ask: *mut c_void, model: EeGfxModel) {
     crate::gamecpp::sim_calls::cu_set_scaled_model(ask_complex(ask), model as usize);
 }
 extern "C" fn draw_blood(_: *mut c_void) -> bool {
-    super::global_objects::pref().mShowBlood
+    super::global_objects::with_pref(|p| p.mShowBlood)
 }
 extern "C" fn tile_blocked(_: *mut c_void, x: i32, y: i32) -> bool {
     h(O::FwTileBlocked, 0, &[x as i64, y as i64]) != 0
@@ -195,8 +202,11 @@ extern "C" fn area_effect(ask: *mut c_void, kind: i32, x: f32, y: f32, player: u
     hf(O::FwAreaEffect, ask_complex(ask), &[kind as i64, player as i64], &[x, y]) != 0
 }
 extern "C" fn area_effects(ask: *mut c_void) -> i32 {
-    let cx = ask_complex(ask) as u64;
-    with_units(|units| units.get_by_handle(cx).expect("live complex unit").complex.mNumAreaEffects as i32)
+    let unit = ask_effect_unit(ask as P);
+    super::records::with_units(|units| {
+        let cx = unit_complex_in(units, unit);
+        units.get_by_handle(cx).expect("live complex unit").complex.mNumAreaEffects as i32
+    })
 }
 extern "C" fn glow_rows(_: *mut c_void) -> u32 {
     h(O::FwGlowRows, 0, &[]) as u32
@@ -341,13 +351,11 @@ pub(crate) fn register_gfx_layout() {
     use crate::preload_media::{
         EeGameGraphicEffect as Ge, EeGameGraphicObject as Go, EeOrbital as Or, EeTurretPart as Tp,
     };
-    use ee_sim::world::heads::complex_member;
     use ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks as UpLinks;
+    use ee_sim::world::unit::Unit;
     use ee_sim::world::unit_fields::EeUnitsComplexUnitFields as CuF;
     use ee_sim::world::UnitClassUpgrade as Up;
     use std::mem::{offset_of, size_of};
-
-    let wl = ee_sim::world::layout::layout();
 
     let layout = EeGfxObjectLayout {
         size: size_of::<EeGfxObjectLayout>() as u64,
@@ -367,9 +375,7 @@ pub(crate) fn register_gfx_layout() {
         orbital_angle: offset_of!(Or, mAngle) as u64,
         geffect_fields: offset_of!(Ge, fields) as u64,
         geffect_object: offset_of!(Ge, mGraphicObject) as u64,
-        complex_scale: wl.complex_scale,
-        complex_frame: wl.complex_frame,
-        complex_turret_angles: complex_member(offset_of!(CuF, mTurretAngles)),
+        complex_turret_angles: (offset_of!(Unit, complex) + offset_of!(CuF, mTurretAngles)) as u64,
         stats_model: (offset_of!(Up, links) + offset_of!(UpLinks, mModel)) as u64,
         geffect_linked: offset_of!(Ge, mLinkedEffect1) as u64,
         gobj_file_name: offset_of!(Go, mFileName) as u64,

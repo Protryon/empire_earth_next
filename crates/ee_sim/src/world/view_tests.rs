@@ -5,41 +5,11 @@ use std::mem::offset_of;
 use super::check::{digest, EeWorldViewDigest};
 use super::layout::{self, with_test_layout, EeWorldLayout};
 use super::player_fields::EePlayerHead;
+use super::unit::Unit;
 use super::unit_class::UnitClass;
 use super::unit_class_upgrade::UnitClassUpgrade;
-use super::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
-use super::view::{
-    read_depth, ClassView, FieldRead, GroupView, MapView, PlayerView, TileView, UnitView, WorldRead, WorldView,
-};
+use super::view::{read_depth, ClassView, GroupView, MapView, PlayerView, TileView, UnitView, WorldRead, WorldView};
 use crate::records::{EeRtsWorldFields, EeWorldFields};
-
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct FakeUnit {
-    /// laid out as `ComplexUnitHead` (world heads.rs): the reference count, then the three records
-    pub(crate) counter: usize,
-    pub(crate) rts: EeUnitsRtsUnitFields,
-    pub(crate) unit: EeUnitsUnitFields,
-    pub(crate) complex: EeUnitsComplexUnitFields,
-    pub(crate) class: usize,
-    pub(crate) complex_unit: usize,
-    pub(crate) stats: usize,
-    pub(crate) location: [[f32; 4]; 4],
-    pub(crate) active_group: usize,
-    pub(crate) container: usize,
-    pub(crate) command: usize,
-    pub(crate) goal: usize,
-    pub(crate) active_goal: usize,
-    pub(crate) herd: usize,
-    pub(crate) previous_part: usize,
-    pub(crate) next_part: usize,
-}
-
-const _: () = assert!(
-    std::mem::offset_of!(FakeUnit, rts) == crate::world::heads::RTS_UNIT_FIELDS
-        && std::mem::offset_of!(FakeUnit, unit) == crate::world::heads::UNIT_FIELDS
-        && std::mem::offset_of!(FakeUnit, complex) == crate::world::heads::COMPLEX_UNIT_FIELDS
-);
 
 pub(crate) type FakeClass = UnitClass;
 pub(crate) type FakeStats = UnitClassUpgrade;
@@ -66,21 +36,9 @@ pub(crate) struct FakeWorld {
 }
 
 pub(crate) fn fake_layout() -> EeWorldLayout {
-    EeWorldLayout {
+    let mut l = EeWorldLayout {
         size: std::mem::size_of::<EeWorldLayout>() as u64,
         unit_class_fields: offset_of!(UnitClass, fields) as u64,
-        unit_class: offset_of!(FakeUnit, class) as u64,
-        unit_complex_unit: offset_of!(FakeUnit, complex_unit) as u64,
-        unit_stats: offset_of!(FakeUnit, stats) as u64,
-        complex_location: offset_of!(FakeUnit, location) as u64,
-        complex_active_group: offset_of!(FakeUnit, active_group) as u64,
-        complex_container: offset_of!(FakeUnit, container) as u64,
-        complex_command: offset_of!(FakeUnit, command) as u64,
-        complex_goal_state: offset_of!(FakeUnit, goal) as u64,
-        complex_active_goal: offset_of!(FakeUnit, active_goal) as u64,
-        complex_herd: offset_of!(FakeUnit, herd) as u64,
-        complex_previous_part: offset_of!(FakeUnit, previous_part) as u64,
-        complex_next_part: offset_of!(FakeUnit, next_part) as u64,
         build_entry_stride: 2 * std::mem::size_of::<i32>() as u64,
         build_entry_technology: 0,
         action_type: 0,
@@ -90,7 +48,9 @@ pub(crate) fn fake_layout() -> EeWorldLayout {
         world_lobby_options: 0,
         world_address: 0,
         ..Default::default()
-    }
+    };
+    layout::derive_record_members(&mut l);
+    l
 }
 
 pub(crate) fn addr<T>(v: &T) -> usize {
@@ -102,9 +62,9 @@ pub(crate) fn addr<T>(v: &T) -> usize {
 pub(crate) struct Fixture {
     pub(crate) world: Box<FakeWorld>,
     pub(crate) player: Box<FakePlayer>,
-    pub(crate) tree: Box<FakeUnit>,
-    pub(crate) soldier: Box<FakeUnit>,
-    pub(crate) cargo: Box<FakeUnit>,
+    pub(crate) tree: Box<Unit>,
+    pub(crate) soldier: Box<Unit>,
+    pub(crate) cargo: Box<Unit>,
     pub(crate) cargo_list: Box<[usize; 2]>,
     pub(crate) class: Box<FakeClass>,
     pub(crate) stats: Box<FakeStats>,
@@ -126,9 +86,9 @@ pub(crate) fn fixture() -> Fixture {
     let mut f = Fixture {
         world: Box::default(),
         player: Box::default(),
-        tree: Box::default(),
-        soldier: Box::default(),
-        cargo: Box::default(),
+        tree: Box::new(Unit::new(false)),
+        soldier: Box::new(Unit::new(true)),
+        cargo: Box::new(Unit::new(true)),
         cargo_list: Box::new([0; 2]),
         class: UnitClass::new(),
         stats: UnitClassUpgrade::new(std::ptr::null_mut()),
@@ -168,11 +128,28 @@ pub(crate) fn fixture() -> Fixture {
     t0.set_visibility_word(0, 0x0002_0102);
     t0.set_visibility_word(1, 0x0000_00ff);
     // the units
+    let class_addr = addr(&*f.class);
+    let stats_addr = addr(&*f.stats);
+    let action_addr = addr(&*f.action);
+    let player = addr(&*f.player);
+    let tree_addr = addr(&*f.tree);
+    let soldier_addr = addr(&*f.soldier);
+    let cargo_addr = addr(&*f.cargo);
+    f.cargo_list[0] = cargo_addr;
+    let cargo_data = f.cargo_list.as_ptr().cast_mut().cast();
+    let queue: &'static [crate::world::unit_fields::EeUnitsProductionEntry; 2] = Box::leak(Box::new([
+        crate::world::unit_fields::EeUnitsProductionEntry { mTechnology: 40, mFlag: 1 },
+        crate::world::unit_fields::EeUnitsProductionEntry { mTechnology: 41, mFlag: 0 },
+    ]));
+    let qb = queue.as_ptr() as usize;
     f.tree.rts.mObjectKind.mValue = 1;
     f.tree.rts.mUnitID = 0x0100_0001;
     f.tree.rts.mTileX = 0;
     f.tree.rts.mTileY = 0;
     f.tree.rts.mIsValid = true;
+    f.tree.rts.mNext = fake(soldier_addr);
+    f.tree.rts.mPlayer = fake(player);
+    f.tree.rts.mTile = fake(tile_addrs[0]);
     f.tree.unit.mHitPoints = 40;
     f.tree.unit.mResourceAmount = 300;
     f.tree.unit.mResourceType = 2;
@@ -182,41 +159,37 @@ pub(crate) fn fixture() -> Fixture {
     f.soldier.rts.mTileX = 1;
     f.soldier.rts.mTileY = 1;
     f.soldier.rts.mIsValid = true;
+    f.soldier.rts.mPlayer = fake(player);
+    f.soldier.rts.mTile = fake(tile_addrs[2]);
     f.soldier.unit.mHitPoints = 90;
-    f.soldier.class = addr(&*f.class);
-    f.soldier.stats = addr(&*f.stats);
-    f.soldier.complex_unit = addr(&*f.soldier);
+    f.soldier.unit.mUnitClass = fake(class_addr);
+    f.soldier.unit.mStats = fake(stats_addr);
+    f.soldier.unit.mComplexUnit = fake(soldier_addr);
     f.soldier.complex.mHeight = 1.5;
     f.soldier.complex.mSight = 8.0;
     f.soldier.complex.mFacing = 3;
     f.soldier.complex.mExperience = 7;
     f.soldier.complex.mPower = -2;
-    f.soldier.location[0][3] = 10.0;
-    f.soldier.location[1][3] = 20.0;
-    f.soldier.location[2][3] = 30.0;
-    f.soldier.command = addr(&*f.action);
-    f.soldier.goal = f.goal as usize;
-    f.soldier.container = addr(&*f.tree);
+    f.soldier.physical_model.location.m[0][3] = 10.0;
+    f.soldier.physical_model.location.m[1][3] = 20.0;
+    f.soldier.physical_model.location.m[2][3] = 30.0;
+    f.soldier.complex.mCommand = fake(action_addr);
+    f.soldier.complex.mGoalState = fake(f.goal as usize);
+    f.soldier.complex.mContainer = fake(tree_addr);
+    f.soldier.complex.mBuildQueue =
+        crate::world::unit_fields::EeUnitsProductionArray { mData: fake(qb), mCount: 2, mCapacity: 0 };
+    f.soldier.complex.mNextPart = fake(cargo_addr);
+    f.soldier.complex.mCurrentResearch = 40;
+    f.soldier.complex.mCargo =
+        crate::world::unit_fields::EeUnitsComplexUnitArray { mData: cargo_data, mCount: 2, mCapacity: 0 };
+    // a bool byte that is neither 0 nor 1 (a hand-edited save's)
+    // SAFETY: the member is a byte of the boxed unit
+    unsafe { std::ptr::write(std::ptr::addr_of_mut!(f.soldier.complex.mIsBuilt).cast::<u8>(), 2) };
     f.cargo.rts.mObjectKind.mValue = 2;
     f.cargo.rts.mUnitID = 0x0100_0003;
-    f.cargo.complex_unit = addr(&*f.cargo);
-    f.cargo_list[0] = addr(&*f.cargo);
-    let queue: &'static [i32; 4] = Box::leak(Box::new([40, 1, 41, 0]));
-    let qb = queue.as_ptr() as usize;
-    f.soldier.complex.mBuildQueue =
-        crate::world::unit_fields::EeUnitsProductionArray { mData: qb as *mut _, mCount: 2, mCapacity: 0 };
-    f.soldier.next_part = addr(&*f.cargo);
-    f.soldier.complex.mCurrentResearch = 40;
+    f.cargo.unit.mComplexUnit = fake(cargo_addr);
     f.class.fields.mTechnology = 12;
     f.class.fields.mIsWall = true;
-    f.soldier.complex.mCargo = crate::world::unit_fields::EeUnitsComplexUnitArray {
-        mData: f.cargo_list.as_ptr() as *mut _,
-        mCount: 2,
-        mCapacity: 0,
-    };
-    // a bool byte that is neither 0 nor 1 (a hand-edited save's)
-    // SAFETY: the member is a byte of the box
-    unsafe { std::ptr::write(std::ptr::addr_of_mut!(f.soldier.complex.mIsBuilt).cast::<u8>(), 2) };
     // the player's list: the tree, then the soldier (the cargo is in no list)
     f.player.head.rts.mPlayerID = 1;
     f.player.head.rts.mSlot = 0xff;
@@ -228,17 +201,11 @@ pub(crate) fn fixture() -> Fixture {
     f.player.head.objects.mSelectedGroup = fake(0x77);
     f.player.head.objects.mViewedUnit = fake(0x55);
     f.player.head.objects.mSelectedViewedUnit = fake(0x66);
-    f.player.head.objects.mFirstUnit = fake(addr(&*f.tree));
-    f.tree.rts.mNext = addr(&*f.soldier) as *mut _;
-    let player = addr(&*f.player);
-    f.tree.rts.mPlayer = player as *mut _;
-    f.soldier.rts.mPlayer = player as *mut _;
-    f.tree.rts.mTile = tile_addrs[0] as *mut _;
-    f.soldier.rts.mTile = tile_addrs[2] as *mut _;
+    f.player.head.objects.mFirstUnit = fake(tree_addr);
     // tile 0 holds the tree and a 0 entry (H5 prepend order: insert 0 first, then tree)
     let t0 = f.map.tile_by_array_index_mut(0).unwrap();
     t0.add_unit_raw(0);
-    t0.add_unit_raw(addr(&*f.tree) as u64);
+    t0.add_unit_raw(tree_addr as u64);
     // the world: slot 1 and the map
     f.world.rts.mPlayers[1] = player as *mut _;
     f.world.rts.mMap = addr(&*f.map) as *mut _;
@@ -281,20 +248,12 @@ fn tokens_are_counted_per_thread_in_debug_builds() {
 }
 
 #[test]
-fn bool_members_read_as_bytes() {
-    let bytes = [0u8, 2, 1, 0xff];
-    // SAFETY: four readable bytes
-    let read: [bool; 4] = unsafe { FieldRead::read_field(bytes.as_ptr().cast::<[bool; 4]>()) };
-    assert_eq!(read, [false, true, true, true]);
-}
-
-#[test]
 fn a_unit_view_reads_its_records_and_pointer_members() {
     let _guard = with_test_layout(fake_layout());
     let f = fixture();
     // SAFETY: the fixture lives
     let t = unsafe { WorldRead::begin() };
-    // SAFETY: a live fake unit
+    // SAFETY: a live unit
     let s = unsafe { UnitView::of(&t, addr(&*f.soldier) as u64) }.unwrap();
     assert!(s.is_unit() && s.is_complex());
     assert_eq!((s.id(), s.tile_xy(), s.valid(), s.hit_points()), (0x0100_0002, (1, 1), true, 90));
@@ -317,8 +276,8 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
     assert_eq!((st.range(), st.scale(), st.max_hit_points()), (5.5, 1.25, 150));
     assert_eq!(s.player().map(|p| p.id()), Some(1));
     assert_eq!(s.tile().map(|t| t.terrain_type()), Some(3));
-    // a record member through the macro
-    let flags: u32 = crate::world_field!(s.complex(), mFacing);
+    // a record member through the record accessor
+    let flags: u32 = s.complex().get().mFacing;
     assert_eq!(flags, 3);
     // an EEUnit: no class, its plain members
     // SAFETY: as above
@@ -337,25 +296,26 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
 #[cfg(debug_assertions)]
 #[should_panic(expected = "not a unit")]
 fn debug_builds_refuse_an_object_of_no_unit_kind() {
-    let _guard = with_test_layout(fake_layout());
-    let mut u = Box::<FakeUnit>::default();
+    let mut w = crate::World::new();
+    let mut u = Box::new(Unit::new(true));
     u.rts.mObjectKind.mValue = 7;
+    let (id, _) = w.units_mut().insert(u, true);
     // SAFETY: a readable object
     let t = unsafe { WorldRead::begin() };
-    // SAFETY: as above
-    let _ = unsafe { UnitView::of(&t, addr(&*u) as u64) };
+    let _ = UnitView::of_id_in(&t, &w, id);
 }
 
 #[test]
 #[cfg(debug_assertions)]
 #[should_panic(expected = "an EEComplexUnit member")]
 fn debug_builds_refuse_a_complex_member_of_an_eeunit() {
-    let _guard = with_test_layout(fake_layout());
-    let f = fixture();
-    // SAFETY: the fixture lives
+    let mut w = crate::World::new();
+    let mut u = Box::new(Unit::new(false));
+    u.rts.mObjectKind.mValue = 1;
+    let (id, _) = w.units_mut().insert(u, true);
+    // SAFETY: the world lives
     let t = unsafe { WorldRead::begin() };
-    // SAFETY: as above
-    let tree = unsafe { UnitView::of(&t, addr(&*f.tree) as u64) }.unwrap();
+    let tree = UnitView::of_id_in(&t, &w, id).unwrap();
     let _ = tree.height();
 }
 
@@ -484,10 +444,12 @@ fn a_unit_by_id_is_the_stores_object() {
 #[test]
 fn unit_view_reads_arena_unit_by_id_saved_id_and_dying_h6() {
     use crate::ids::SavedUnitId;
-    use crate::world::unit::{with_units, Unit, UnitLife};
+    use crate::world::unit::{Unit, UnitLife};
 
+    let mut world = crate::World::new();
     let saved = SavedUnitId::new(0x7d00_0042);
-    let (uid, handle) = with_units(|units| {
+    let (uid, handle) = {
+        let units = world.units_mut();
         let mut u = Box::new(Unit::new(true));
         u.rts.mUnitID = saved.raw();
         u.rts.mObjectKind.mValue = 2;
@@ -502,38 +464,34 @@ fn unit_view_reads_arena_unit_by_id_saved_id_and_dying_h6() {
         let (id, h) = units.insert(u, true);
         units.register_saved_id(saved, id);
         (id, h)
-    });
+    };
 
-    // SAFETY: `uid` lives in the units arena for the duration of this test.
+    // SAFETY: `uid` lives in `world`'s units arena for the duration of this test.
     let t = unsafe { WorldRead::begin() };
-    let v = UnitView::of_id(&t, uid).expect("arena unit visible by UnitId");
+    let v = UnitView::of_id_in(&t, &world, uid).expect("arena unit visible by UnitId");
     assert_eq!(v.unit_id(), Some(uid));
     assert_eq!(v.handle(), handle);
     assert_eq!(v.id(), saved.raw());
     assert_eq!(v.hit_points(), 120);
-    assert_eq!(v.life(), Some(UnitLife::Live));
-    assert_eq!(v.model_scale(), 1.5);
-    assert_eq!(v.model_frame(), 7);
-    assert_eq!(v.location(), [10.0, 20.0, 3.0]);
-    assert_eq!(v.contacts(), (1, vec![0x5000]));
-    assert_eq!(v.goal_queues(), vec![0x9000]);
+    assert_eq!(v.life_in(&world), Some(UnitLife::Live));
+    assert_eq!(v.model_scale_in(&world), 1.5);
+    assert_eq!(v.model_frame_in(&world), 7);
+    assert_eq!(v.location_in(&world), [10.0, 20.0, 3.0]);
+    assert_eq!(v.contacts_in(&world), (1, vec![0x5000]));
+    assert_eq!(v.goal_queues_in(&world), vec![0x9000]);
 
     // SavedUnitId lookup resolves directly to the arena unit.
-    let by_saved = UnitView::by_id(&t, saved.raw()).expect("arena unit visible by SavedUnitId");
+    let by_saved = UnitView::by_id_in(&t, &world, saved.raw()).expect("arena unit visible by SavedUnitId");
     assert_eq!(by_saved.unit_id(), Some(uid));
 
     // H6: Dying unit stays readable while holders > 0.
-    with_units(|units| {
-        assert!(units.mark_dying(uid));
-    });
-    let dying = UnitView::of_id(&t, uid).expect("dying unit remains readable while held");
-    assert_eq!(dying.life(), Some(UnitLife::Dying));
+    assert!(world.units_mut().mark_dying(uid));
+    let dying = UnitView::of_id_in(&t, &world, uid).expect("dying unit remains readable while held");
+    assert_eq!(dying.life_in(&world), Some(UnitLife::Dying));
 
-    with_units(|units| {
-        units.remove(uid);
-    });
-    assert!(UnitView::of_id(&t, uid).is_none());
-    assert!(UnitView::by_id(&t, saved.raw()).is_none());
+    world.units_mut().remove(uid);
+    assert!(UnitView::of_id_in(&t, &world, uid).is_none());
+    assert!(UnitView::by_id_in(&t, &world, saved.raw()).is_none());
 }
 
 #[test]

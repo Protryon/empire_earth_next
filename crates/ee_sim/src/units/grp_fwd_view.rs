@@ -18,8 +18,6 @@ use crate::units::group_host::{EE_UNITS_GROUP_OP_CONTINENT_OF, EE_UNITS_GROUP_OP
 use crate::units::rust_goal;
 use crate::units::uai_fwd_view::{action_changed, class_of, start_action};
 use crate::units::uh_body::*;
-use crate::world::layout::layout;
-use crate::world::unit_class_fields::EeUnitsUnitClassLinks;
 
 fn long(v: i64) -> i64 {
     v as i32 as i64
@@ -27,7 +25,7 @@ fn long(v: i64) -> i64 {
 
 /// `mComplexUnit`
 fn complex_of(unit: u64) -> u64 {
-    crate::world::unit::with_units(|units| units.get_by_handle(unit).map_or(0, |u| u.unit.mComplexUnit as u64))
+    crate::units::rec::with_unit(unit, |u| u.unit.mComplexUnit as u64).unwrap_or(0)
 }
 
 /// `class->FindAction(key) != NULL`
@@ -36,8 +34,7 @@ fn complex_of(unit: u64) -> u64 {
 /// A live class.
 unsafe fn has_action(class: u64, key: i64) -> bool {
     // SAFETY: the caller's contract
-    let script =
-        unsafe { (*((class as usize + layout().class_links as usize) as *const EeUnitsUnitClassLinks)).mAIScript };
+    let script = unsafe { (*(class as usize as *const crate::world::UnitClass)).links.mAIScript };
     crate::units::script::ee_units_script_find(script as u64, key as i32 as i32) != 0
 }
 
@@ -190,10 +187,7 @@ pub(crate) unsafe fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i
             // `ComplexOf(a)->GetLoadGoal()` (mActiveGoal)
             EE_UNITS_UH_LOAD_GOAL => (*crate::units::rec::complex(id()?)).mActiveGoal as usize as i64,
             // units round 21 (fork G): town `b`'s `mPatrolGroup` (its record); player `a`'s patrol groups list gets `b`
-            EE_UNITS_UH_TOWN_PATROL_GROUP => {
-                let at = b as usize + crate::world::layout::layout().town_fields as usize;
-                (*(at as *const crate::cp::town::EeTownFields)).mPatrolGroup as usize as i64
-            }
+            EE_UNITS_UH_TOWN_PATROL_GROUP => (*crate::astar::objects::town_fields_ptr(b)).mPatrolGroup as usize as i64,
             EE_UNITS_UH_ADD_PATROL_GROUP => {
                 let lists = (*crate::world::player_fields::objects_of(a)).mLists;
                 crate::units::player_lists::ee_units_lists_add(

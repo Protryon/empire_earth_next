@@ -57,7 +57,7 @@ pub(crate) fn data_of(node: P) -> EeTechNodeDataFields {
     unsafe { *node_data(node) }
 }
 
-pub(crate) fn fields_of(node: P) -> EeTechNodeFields {
+pub(crate) fn node_record(node: P) -> EeTechNodeFields {
     // SAFETY: the node's record, copied out
     unsafe { *node_fields(node) }
 }
@@ -140,7 +140,7 @@ pub fn ee_gamecpp_tech_epoch_load(epoch: *mut c_void, file: *mut c_void, tree: *
     let data = data_of(epoch);
     if tree == ob::global_tree() {
         // the epochs' titles (EEEpochTitleID: ee_sim tech tech_ids.rs)
-        ee_tech_set_epoch_title(data.mID as i32, fields_of(epoch).mTitleID as i32);
+        ee_tech_set_epoch_title(data.mID as i32, node_record(epoch).mTitleID as i32);
     }
     ob::set_button_id(epoch, record.mButton as i32);
     if result == TB_OK {
@@ -264,7 +264,7 @@ pub fn ee_gamecpp_tech_node_free(node: *mut c_void, destroy: bool) {
     let n = node as P;
     if destroy {
         let tree = ob::tree_of(n);
-        if fields_of(n).mIsUnitMediaLoaded {
+        if node_record(n).mIsUnitMediaLoaded {
             let player = tree_player(tree);
             if player != 0 {
                 h(O::PlUnloadClassMedia, player, &[data_of(n).mUnitClass as i64]);
@@ -326,7 +326,7 @@ pub fn ee_gamecpp_tech_needs_unit_media(node: *mut c_void, captured: bool) -> bo
         (unit_class, if class != 0 { Some(ob::class_family(class) as i32) } else { None })
     };
     let (_, family) = class_family();
-    let f = fields_of(n);
+    let f = node_record(n);
     let tree = ob::tree_of(n);
     // SAFETY: the node's tree's record
     let start = unsafe { (*tree_fields(tree)).mStartEpoch };

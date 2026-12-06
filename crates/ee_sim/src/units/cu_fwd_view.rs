@@ -25,12 +25,11 @@ use crate::units::eu_body::*;
 use crate::units::eu_hit::*;
 use crate::units::eu_more::*;
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+use crate::units::rec::{with_unit, with_unit_mut, with_units, with_units_mut};
 use crate::units::u12a_small::*;
 use crate::units::uc_rest::EE_UNITS_UC_DO_R_UNIT_REMOVED;
 use crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
 use crate::units::uu_cloak::{EE_UNITS_CK_DO_LAND_CONTINENT_OF, EE_UNITS_CK_DO_REMOVE_CLOAK_EFFECT};
-use crate::world::heads::UnitHead;
-use crate::world::layout::layout;
 use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
 
 /// `kActionUnderAttack`
@@ -44,42 +43,21 @@ fn at<T>(object: u64, offset: usize) -> *mut T {
     (object as usize + offset) as *mut T
 }
 
-fn with_unit<R>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
-    crate::world::unit::with_units(|units| units.get_by_handle(unit).map(f))
-}
-
-fn with_unit_mut<R>(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit) -> R) -> Option<R> {
-    crate::world::unit::with_units(|units| units.get_by_handle_mut(unit).map(f))
-}
-
-/// `EEUnit::mReferenceCount` (the unit's head starts with the counter: world heads.rs `UnitHead`)
-fn count(unit: u64) -> *mut u32 {
-    // SAFETY: only an address: the counter's place in every unit
-    unsafe { std::ptr::addr_of_mut!((*(unit as usize as *mut UnitHead)).reference_count) }
-}
-
 /// `mReferenceCount` of a unit (arena holder count).
 pub(crate) fn reference_count(unit: u64) -> u32 {
-    crate::world::unit::with_units(|units| units.id_of_handle(unit).and_then(|id| units.holders(id))).unwrap_or(0)
+    with_units(|units| units.id_of_handle(unit).and_then(|id| units.holders(id))).unwrap_or(0)
 }
 
-/// `UReferenceCounter::Reference()` on a unit (increments arena holder count + `UnitHead::reference_count`).
+/// `UReferenceCounter::Reference()` on a unit (increments arena holder count).
 ///
 /// # Safety
 /// A live unit.
 pub unsafe fn unit_reference(unit: u64) {
-    let handled = crate::world::unit::with_units(|units| {
+    with_units_mut(|units| {
         if let Some(id) = units.id_of_handle(unit) {
             units.add_holder(id);
-            true
-        } else {
-            false
         }
     });
-    if !handled {
-        // SAFETY: the caller's contract
-        unsafe { *count(unit) += 1 };
-    }
 }
 
 /// `RTSUnit::Dereference()` on a unit: decrements the arena holder count, or at the last holder invokes the virtual
@@ -88,20 +66,17 @@ pub unsafe fn unit_reference(unit: u64) {
 /// # Safety
 /// A live unit.
 pub unsafe fn unit_dereference(unit: u64) {
-    let remaining =
-        crate::world::unit::with_units(|units| units.id_of_handle(unit).and_then(|id| units.release_holder(id)));
-    if let Some(n) = remaining {
-        if n > 0 {
-            return;
-        }
+    let (remaining, complex) = with_units_mut(|units| {
+        let remaining = units.id_of_handle(unit).and_then(|id| units.release_holder(id));
+        let complex = units.get_by_handle(unit).is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT);
+        (remaining, complex)
+    });
+    if remaining.is_none_or(|n| n > 0) {
+        return;
     }
     // SAFETY: the caller's contract
     unsafe {
-        if remaining.is_none() && *count(unit) > 1 {
-            *count(unit) -= 1;
-            return;
-        }
-        if is_complex(unit) {
+        if complex {
             crate::units::cu_small::game::ee_units_cu_small(EE_UNITS_CU_S_DO_LAST_DEREFERENCE, p(unit), null_mut(), 0);
         } else {
             crate::units::eu_more::game::ee_units_eu_more(EE_UNITS_EUM_DO_LAST_DEREFERENCE, p(unit), null_mut(), 0, 0);
@@ -111,7 +86,7 @@ pub unsafe fn unit_dereference(unit: u64) {
 
 /// Sets the arena holder count of `unit` to `value`, returning `true` if `unit` is in the arena.
 fn set_arena_holders(unit: u64, value: u32) -> bool {
-    crate::world::unit::with_units(|units| units.id_of_handle(unit).is_some_and(|id| units.set_holders(id, value)))
+    with_units_mut(|units| units.id_of_handle(unit).is_some_and(|id| units.set_holders(id, value)))
 }
 
 fn is_complex(unit: u64) -> bool {
@@ -134,12 +109,13 @@ fn links(unit: u64) -> *mut EeUnitsUnitClassLinks {
 }
 
 /// `mUnitClass->FindAction(key)` (`ee_units_script_find` over the class's script)
-///
-/// # Safety
-/// As [`links`].
-unsafe fn find_action(unit: u64, key: i32) -> u64 {
-    // SAFETY: the caller's contract
-    crate::units::script::ee_units_script_find(unsafe { (*links(unit)).mAIScript } as u64, key)
+fn find_action(unit: u64, key: i32) -> u64 {
+    let script = crate::world::game_hooks::with_world(|w| {
+        let c = w.units().get_by_handle(unit)?.unit.mUnitClass as u64;
+        Some(w.unit_classes().by_handle(c)?.links.mAIScript as u64)
+    })
+    .unwrap_or(0);
+    crate::units::script::ee_units_script_find(script, key)
 }
 
 /// `mUnitClass->ActionChanged(unit)` (its inline body's one call)
@@ -178,14 +154,15 @@ unsafe fn dispatch(row: usize, unit: u64) -> i64 {
 /// # Safety
 /// A live unit.
 unsafe fn kill(unit: u64, flags: i64) -> i64 {
-    crate::world::unit::with_units(|units| {
+    let complex = with_units_mut(|units| {
         if let Some(id) = units.id_of_handle(unit) {
             units.mark_dying(id);
         }
+        units.get_by_handle(unit).is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
     });
     // SAFETY: the caller's contract
     unsafe {
-        if is_complex(unit) {
+        if complex {
             crate::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_KILL, p(unit), flags, 0, 0);
         } else {
             crate::units::eu_body::game::ee_units_eu_body(EE_UNITS_EU_DO_KILL, p(unit), flags, 0, 0);
@@ -264,20 +241,17 @@ pub(crate) unsafe fn put(file: u64, text: &str) -> i64 {
 // player_econ.rs, uck_dispatch.rs) and the plain reads of the player records, called here (the hosts' cases went)
 
 /// `mPlayer` (an `EEPlayer*`)
-///
-/// # Safety
-/// A live unit.
-pub(crate) unsafe fn owner(unit: u64) -> u64 {
+pub(crate) fn owner(unit: u64) -> u64 {
     with_unit(unit, |u| u.rts.mPlayer as u64).unwrap_or(0)
 }
 
 /// `GetUnitClass()->GetUnitType()`
-///
-/// # Safety
-/// A live unit with a class.
-unsafe fn unit_type(unit: u64) -> i32 {
-    // SAFETY: the caller's contract
-    unsafe { (*class_fields(unit)).mUnitType as i32 }
+fn unit_type(unit: u64) -> i32 {
+    crate::world::game_hooks::with_world(|w| {
+        let c = w.units().get_by_handle(unit)?.unit.mUnitClass as u64;
+        Some(w.unit_classes().by_handle(c)?.fields.mUnitType as i32)
+    })
+    .unwrap_or(0)
 }
 
 /// `IsHuman()` (the player's kind tag; false for none)
@@ -383,32 +357,26 @@ fn graphic_effect(index: u32) -> u64 {
 }
 
 /// `EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(GetUnitClass())`: the unit's class when it is a transport, else 0
-///
-/// # Safety
-/// A live unit.
-pub(crate) unsafe fn transport_class(unit: u64) -> u64 {
-    // SAFETY: the caller's contract
-    unsafe {
-        let c = class(unit);
+pub(crate) fn transport_class(unit: u64) -> u64 {
+    crate::world::game_hooks::with_world(|w| {
+        let c = w.units().get_by_handle(unit)?.unit.mUnitClass as u64;
         if c == 0 {
-            return 0;
+            return None;
         }
-        let category = (*class_fields(unit)).mCategory;
+        let category = w.unit_classes().by_handle(c)?.fields.mCategory;
         let kinds = if category < 256 { crate::units::kinds::EE_UNIT_CLASS_KINDS[category as usize] } else { 0 };
         if kinds & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0 {
-            c
+            Some(c)
         } else {
-            0
+            None
         }
-    }
+    })
+    .unwrap_or(0)
 }
 
 /// `gWorld.mGameOptions.mIsScenarioGame`
 fn scenario_game() -> i64 {
-    // SAFETY: the hosts run inside the C++ call that holds the world
-    let t = unsafe { crate::world::WorldRead::begin() };
-    crate::world::view::WorldView::global(&t)
-        .map_or(0, |w| i64::from(crate::world_field!(w.game_options(), mIsScenarioGame)))
+    i64::from(crate::world::view::world_options(false).mIsScenarioGame)
 }
 
 /// `gWorld.mClearing`
@@ -521,15 +489,11 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
             EE_UNITS_EUM_RTS_COPY_FROM => 0,
             EE_UNITS_EUM_REFERENCE_COUNT => reference_count(unit) as u64 as i64,
             EE_UNITS_EUM_REFERENCE_ONE => {
-                if !set_arena_holders(unit, 1) {
-                    *count(unit) = 1;
-                }
+                set_arena_holders(unit, 1);
                 0
             }
             EE_UNITS_EUM_ZERO_REFERENCES => {
-                if !set_arena_holders(unit, 0) {
-                    *count(unit) = 0;
-                }
+                set_arena_holders(unit, 0);
                 0
             }
             EE_UNITS_EUM_REFERENCE_OF => {
@@ -815,9 +779,7 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
                 0
             }
             EE_UNITS_CU_S_ZERO_REFERENCES => {
-                if !set_arena_holders(unit, 0) {
-                    *count(unit) = 0;
-                }
+                set_arena_holders(unit, 0);
                 0
             }
             EE_UNITS_CU_UNIT_REFERENCE_COUNT => reference_count(a) as u64 as i64,
@@ -1000,8 +962,8 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
             EE_UNITS_CU_FLOAT_TO_LONG => i64::from(ee_base::math::um::lrintf(f32::from_bits(b as u32))),
             // cu_dump.rs's lines (`a` the dump's file)
             EE_UNITS_CU_DUMP_ACTION => {
-                let command = with_unit(unit, |u| u.complex.mCommand as u64).unwrap_or(0);
-                let kind = if command == 0 { 0 } else { *at::<u32>(command, layout().action_type as usize) };
+                let t = crate::world::WorldRead::begin();
+                let kind = crate::units::rec::unit_view(&t, unit).map_or(0, |u| u.command_type());
                 let name = std::ffi::CStr::from_ptr(crate::units::script::ee_units_script_action_name(kind));
                 let line = format!(
                     "OUT OF SYNCH DUMP:  Action:             {}({})\n",

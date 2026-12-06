@@ -6,7 +6,6 @@ use super::statistics::{record_statistics, StatsHost, StatsPlayer, StatsWorld};
 use crate::units::player_stats::{ee_units_stats_value, EeUnitsPlayerStats};
 
 /// A player of the world (`mPlayers[slot]`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeAppStatsPlayer {
     pub id: u32,
@@ -21,7 +20,6 @@ pub struct EeAppStatsPlayer {
 }
 
 /// The world's part (see `StatsWorld`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeAppStatsWorld {
     pub current: i32,
@@ -32,7 +30,6 @@ pub struct EeAppStatsWorld {
 }
 
 /// A record in the history's order.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeAppStatsRecord {
     pub slot: u32,
@@ -51,7 +48,6 @@ pub struct EeAppStatsRecord {
 }
 
 /// The C++ calls: the physics random draw, `mSavedGroups.Set`, `mResourceCaps` read and written.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeAppStatsHost {
     pub ctx: *mut c_void,

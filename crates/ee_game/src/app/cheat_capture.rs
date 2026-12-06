@@ -15,7 +15,6 @@ use std::os::raw::c_char;
 
 use ee_sim::app::capture;
 use ee_sim::world::{PlayerView, WorldRead, WorldView};
-use ee_sim::world_field;
 
 use crate::app::map_capture::{tag, Fnv, Payload};
 
@@ -98,11 +97,11 @@ const RESOURCES: std::ops::RangeInclusive<usize> = 2..=6;
 
 /// A player's part of CHEF.
 fn player_state(h: &EeAppCheatSweepHost, r: &mut Payload, p: &PlayerView<'_>) {
-    let caps: [i32; 7] = world_field!(p.saved(), mResourceCaps);
+    let caps: [i32; 7] = p.player().saved.mResourceCaps;
     for i in RESOURCES {
-        r.i32(caps[i] as i32);
+        r.i32(caps[i]);
     }
-    let instant: bool = world_field!(p.fields(), mInstantBuild);
+    let instant: bool = p.player().fields.mInstantBuild;
     r.u32(u32::from(instant) | u32::from(p.sees_all()) << 1);
     r.i32(p.tech_tree().map_or(-1, |t| t.current_epoch() as i32));
     let mut units = Fnv::default();
@@ -110,14 +109,15 @@ fn player_state(h: &EeAppCheatSweepHost, r: &mut Payload, p: &PlayerView<'_>) {
     for u in p.units() {
         count += 1;
         units.i32(u.id() as i32);
-        let hit_points: i32 = world_field!(u.fields(), mHitPoints);
+        let hit_points: i32 = u.hit_points() as i32;
         units.bytes(&hit_points.to_le_bytes());
-        let amount: i32 = world_field!(u.fields(), mResourceAmount);
-        units.i32(amount as i32);
+        let amount: i32 = u.resource_amount() as i32;
+        units.i32(amount);
         if let Some(x) = u.complex_unit() {
-            let flight: i32 = world_field!(x.complex(), mFlightTime);
-            let power: i32 = world_field!(x.complex(), mPower);
-            let commandable: bool = world_field!(x.complex(), mIsCommandable);
+            let cf = x.complex_fields();
+            let flight: i32 = cf.mFlightTime;
+            let power: i32 = cf.mPower;
+            let commandable: bool = cf.mIsCommandable;
             units.bytes(&flight.to_le_bytes());
             units.bytes(&power.to_le_bytes());
             units.i32(i32::from(commandable));

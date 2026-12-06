@@ -113,13 +113,13 @@ fn set_player_slot<C: WorldCpp>(c: &mut C, world: usize, i: usize, p: usize) {
     f(c, world).mPlayers[i] = p as *mut _;
     #[cfg(not(test))]
     if let Some(id) = ee_sim::ids::PlayerId::from_index(i) {
-        crate::sim_world::with_world_mut(|w| {
+        let _old = crate::sim_world::with_world_mut(|w| {
             if p != 0 {
                 // SAFETY: `p` was allocated as `Box<Player>` by `player_alloc::new` and ownership transfers to `World`
                 let boxed = unsafe { Box::from_raw(p as *mut ee_sim::world::player::Player) };
-                w.set_player(id, boxed);
+                w.set_player(id, boxed)
             } else {
-                w.take_player(id);
+                w.take_player(id)
             }
         });
     }
@@ -332,7 +332,7 @@ pub unsafe fn set_num_players<C: WorldCpp>(c: &mut C, world: usize, n: u32) {
 pub fn g_world_unit(id: u32) -> usize {
     #[cfg(not(test))]
     {
-        let world = ee_sim::world::layout::layout().world_address as usize;
+        let world = crate::gamecpp::records::g_world();
         // SAFETY: gWorld, the live world
         unsafe { unit(&mut ee_base::shim::ShimFfi, world, id) }
     }

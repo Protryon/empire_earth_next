@@ -427,7 +427,7 @@ pub fn ee_gamecpp_point_unit_or_tile(
 pub fn ee_gamecpp_exit_game() {
     if h(O::DuIsClient, 0, &[]) != 0 {
         if h(O::DuClientConnected, 0, &[]) != 0 {
-            if super::session_objs::client_tail(super::globals::get!(gCommunications) as P).mIsServerLost {
+            if super::session_objs::with_client_tail(super::globals::get!(gCommunications) as P, |t| t.mIsServerLost) {
                 let me = crate::gamecpp::records::world(crate::gamecpp::records::g_world()).mCurrentPlayer;
                 super::session_objs::remove_player(me as u8, false, false, true);
             } else {

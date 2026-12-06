@@ -731,7 +731,6 @@ pub(crate) unsafe fn cursor(
 ) -> Option<i32> {
     use crate::screens::cursor::*;
     use ee_sim::world::{GroupView, PlayerView, UnitView, WorldRead};
-    use ee_sim::world_field;
     // SAFETY: the UI thread holds the world's read or write lock over the cursor's update
     let t = unsafe { WorldRead::begin() };
     // SAFETY: the contract
@@ -746,17 +745,16 @@ pub(crate) unsafe fn cursor(
     let class_flag = |u: Option<UnitView<'_>>, k: fn(&ee_sim::world::ClassView<'_>) -> bool| {
         u.and_then(|u| u.class()).is_some_and(|c| k(&c)) as i32
     };
-    let attack = |u: Option<UnitView<'_>>| {
-        u.and_then(|u| u.stats()).is_some_and(|s| world_field!(s.fields(), mAttack) > 0.0) as i32
-    };
+    let attack =
+        |u: Option<UnitView<'_>>| u.and_then(|u| u.stats()).is_some_and(|s| s.upgrade().fields.mAttack > 0.0) as i32;
     let kind_flags =
-        |u: Option<UnitView<'_>>| u.and_then(|u| u.class()).map_or(0, |c| world_field!(c.fields(), mKindFlags) as i32);
+        |u: Option<UnitView<'_>>| u.and_then(|u| u.class()).map_or(0, |c| c.unit_class().fields.mKindFlags);
     let position = |u: Option<UnitView<'_>>, f: &mut [f32; 3]| {
         *f = u.map_or([0.0; 3], |u| u.location());
         0
     };
     let min_range = |u: Option<UnitView<'_>>, f: &mut [f32; 3]| {
-        f[0] = u.and_then(|u| u.class()).map_or(0.0, |c| world_field!(c.fields(), mMinRange));
+        f[0] = u.and_then(|u| u.class()).map_or(0.0, |c| c.unit_class().fields.mMinRange);
         0
     };
     Some(match op {
@@ -765,7 +763,7 @@ pub(crate) unsafe fn cursor(
             Some(u) if u.hit_points() > 0 => 1,
             Some(_) => 2,
         },
-        EE_SCREENS_CURSOR_OP_FIRST_MEDIC => class_flag(unit(first), |c| world_field!(c.fields(), mIsMedic)),
+        EE_SCREENS_CURSOR_OP_FIRST_MEDIC => class_flag(unit(first), |c| c.unit_class().fields.mIsMedic),
         EE_SCREENS_CURSOR_OP_T_KIND => kind_flags(target()),
         EE_SCREENS_CURSOR_OP_T_OWNER => {
             let owner = target().and_then(|u| u.player());
@@ -787,7 +785,7 @@ pub(crate) unsafe fn cursor(
         }
         EE_SCREENS_CURSOR_OP_T_ATTACK => attack(target()),
         EE_SCREENS_CURSOR_OP_T_TYPE => target().and_then(|u| u.class()).map_or(0, |c| c.unit_type() as i32),
-        EE_SCREENS_CURSOR_OP_T_TOWER => class_flag(target(), |c| world_field!(c.fields(), mIsTower)),
+        EE_SCREENS_CURSOR_OP_T_TOWER => class_flag(target(), |c| c.unit_class().fields.mIsTower),
         EE_SCREENS_CURSOR_OP_T_CATEGORY => target().and_then(|u| u.class()).map_or(0, |c| c.category() as i32),
         EE_SCREENS_CURSOR_OP_T_ENTERABLE => {
             target().is_some_and(|u| u.has_tile_node() && u.complex_unit().is_some_and(|c| c.is_built())) as i32

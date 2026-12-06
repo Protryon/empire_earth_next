@@ -256,10 +256,7 @@ impl Game for CppGame {
         #[cfg(not(test))]
         let hook: extern "C" fn() = super::ffi::ee_sim_driver_tick_dump;
         #[cfg(not(test))]
-        // SAFETY: the hook pointer, set before the game's physics runs
-        unsafe {
-            *std::ptr::addr_of_mut!(crate::gamecpp::globals::gPhysicsAfterTickHook) = hook as *mut c_void
-        };
+        crate::gamecpp::globals::set!(gPhysicsAfterTickHook, hook as *mut c_void);
     }
     fn quit(&self, code: i32) -> ! {
         super::stdio::quit(code)

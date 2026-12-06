@@ -118,7 +118,7 @@ fn world_lines(world: &WorldView, mesh: *const EeGeTerrainMesh, out: &mut Vec<St
             let at = |r: usize| m.map(|m| m[r][3] as f64).unwrap_or(0.0);
             let unit_type = u.class().map(|k| k.unit_type()).unwrap_or(0) as i32;
             let (tx, ty) = u.tile_xy();
-            let selected: bool = ee_sim::world_field!(u.rts(), mIsEditorSelected);
+            let selected: bool = crate::gamecpp::records::rts(u.handle() as usize).mIsEditorSelected;
             let line = format!(
                 "  unit {} type={} player={} tile={},{} hp={} sel={} built={} cargo={} at={},{},{} m={}",
                 u.id(),

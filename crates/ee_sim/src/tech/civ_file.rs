@@ -134,7 +134,6 @@ pub const EE_TECH_CIVF_OP_GRANT: u32 = 11;
 pub const EE_TECH_CIVF_OP_REFUSE: u32 = 12;
 
 /// A host call.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeTechCivFileCall {
     pub op: u32,
@@ -143,7 +142,6 @@ pub struct EeTechCivFileCall {
 
 /// The host's answer: a value, and for [`EE_TECH_CIVF_OP_STATE`] the name and the upgrades (the host's, live until
 /// its next step).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeTechCivFileReply {
     pub value: i64,

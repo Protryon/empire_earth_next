@@ -559,25 +559,18 @@ impl Text for HostText<'_> {
 }
 
 /// `ExportText` ([`export`]).
-///
-/// # Safety
-/// `host` must be a valid host table over the live manager and an open file.
-pub unsafe fn ee_scenario_text_export(host: *const EeScenarioTextHost) -> i32 {
-    // SAFETY: the caller's contract
-    let h = unsafe { &*host };
-    // SAFETY: the caller's contract (the lists' host is valid with it)
-    export(&mut HostLists(unsafe { &*h.lists }), &mut HostText(h))
+pub fn ee_scenario_text_export(lists: &EeScenarioListHost, host: &EeScenarioTextHost) -> i32 {
+    export(&mut HostLists(lists), &mut HostText(host))
 }
 
 /// `ImportTriggerText` ([`import`]): `kind` the file's version, `validate` the editor's first pass.
-///
-/// # Safety
-/// As [`ee_scenario_text_export`].
-pub unsafe fn ee_scenario_text_import(host: *const EeScenarioTextHost, kind: u32, validate: bool) -> i32 {
-    // SAFETY: the caller's contract
-    let h = unsafe { &*host };
-    // SAFETY: the caller's contract
-    import(&mut HostLists(unsafe { &*h.lists }), &mut HostText(h), kind, validate)
+pub fn ee_scenario_text_import(
+    lists: &EeScenarioListHost,
+    host: &EeScenarioTextHost,
+    kind: u32,
+    validate: bool,
+) -> i32 {
+    import(&mut HostLists(lists), &mut HostText(host), kind, validate)
 }
 
 #[cfg(test)]

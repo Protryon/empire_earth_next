@@ -16,7 +16,6 @@
 use std::ffi::c_void;
 
 /// An active calamity's plain members (`EECalamity` derives from it).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCalamityFields {
     /// 1.0 after `Reset`.
@@ -42,14 +41,12 @@ pub struct EeCalamityFields {
 }
 
 /// `class EECalamityClass` (the calamity's class; C++ only).
-#[repr(C)]
 pub struct EeCxxCalamityClass {
     _opaque: [u8; 0],
 }
 
 /// An active calamity's pointer members and effect handle (`EECalamity`'s second record base, after
 /// [`EeCalamityFields`]): the units it holds a reference to, its class, its sound nodes.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeCalamityLinks {
     /// referenced (`GetTargetUnit`)
@@ -71,7 +68,6 @@ pub struct EeCalamityLinks {
 
 /// The tile a calamity remembers (`U2DPoint<unsigned long>`; Load reads a long into a temporary, Save writes a
 /// (long) copy).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCalamityTile {
     pub mX: u32,
@@ -82,7 +78,6 @@ pub struct EeCalamityTile {
 /// a `U2DPoint`): the effect generations (six entries from its construction; a load appends what it reads, as
 /// `FSLoadVector` did), a Rust-owned array (ee_sim world/unit_arrays.rs), and the remembered tile. The calamity itself
 /// is Rust-made (ee_game gamecpp calamity_objects.rs `calamity_new`, `calamity_delete`).
-#[repr(C)]
 #[derive(Debug)]
 pub struct EeCalamityTail {
     pub mEffectGeneration: crate::world::unit_fields::EeUnitsLongArray,
@@ -90,14 +85,12 @@ pub struct EeCalamityTail {
 }
 
 /// `class EECalamity` (C++ only as a type: the Rust makes it, see [`EeCalamityTail`]).
-#[repr(C)]
 pub struct EeCxxCalamity {
     _opaque: [u8; 0],
 }
 
 /// A Rust-owned array of `EECalamity*` (game core round 25: the calamity manager's `mCalamities`; was a
 /// `std::vector`), as ee_sim world/unit_arrays.rs's.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeCalamityArray {
     pub mData: *mut *mut EeCxxCalamity,
@@ -106,7 +99,6 @@ pub struct EeCalamityArray {
 }
 
 /// A Rust-owned array of `EECalamityClass*` (the manager's classes by enum; was a `std::vector`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeCalamityClassArray {
     pub mData: *mut *mut EeCxxCalamityClass,
@@ -117,7 +109,6 @@ pub struct EeCalamityClassArray {
 /// `EECalamityManager`'s members (its only record base, at its address): the active calamities and the classes
 /// by enum. The manager's constructor zeroes them; the Rust grows and frees them (ee_game gamecpp
 /// calamity_objects.rs).
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeCalamityManagerFields {
     pub mCalamities: EeCalamityArray,
@@ -386,10 +377,11 @@ impl CalamityIo for FfiIo {
 /// `fields` valid for reads and writes.
 pub unsafe fn ee_calamity_record_reset(fields: *mut EeCalamityFields) {
     // SAFETY: the caller's contract
-    let mut f = unsafe { *fields };
-    reset(&mut f);
-    // SAFETY: as above
-    unsafe { *fields = f };
+    unsafe {
+        let mut f = *fields;
+        reset(&mut f);
+        *fields = f;
+    }
 }
 
 /// [`checksum`].
@@ -415,11 +407,12 @@ pub unsafe fn ee_calamity_record_checksum(
 /// `fields` valid for reads and writes; `io`'s callback valid, not touching `*fields`.
 pub unsafe fn ee_calamity_record_load(fields: *mut EeCalamityFields, io: EeCalamityIoFfi) -> i32 {
     // SAFETY: the caller's contract
-    let mut f = unsafe { *fields };
-    let result = load(&mut FfiIo(io), &mut f);
-    // SAFETY: as above
-    unsafe { *fields = f };
-    result
+    unsafe {
+        let mut f = *fields;
+        let result = load(&mut FfiIo(io), &mut f);
+        *fields = f;
+        result
+    }
 }
 
 /// [`save`] of `*fields` over `io`; the first error.

@@ -153,17 +153,7 @@ pub(crate) fn rts_create(m: P, width: i32, height: i32, players: u32, create_til
 
 /// `gWorld.GetUnit(id)` (0: none).
 pub(crate) fn world_unit(id: i64) -> P {
-    #[cfg(not(test))]
-    {
-        let world = ee_sim::world::layout::layout().world_address as usize as *mut c_void;
-        // SAFETY: the registered world, live
-        unsafe { crate::rts::world::ffi::ee_rts_world_unit(world, id as u32) as P }
-    }
-    #[cfg(test)]
-    {
-        let _ = id;
-        0
-    }
+    crate::rts::world::g_world_unit(id as u32) as P
 }
 
 pub(crate) fn map_tile_at(m: P, i: i64) -> P {

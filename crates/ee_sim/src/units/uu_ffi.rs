@@ -32,10 +32,7 @@ fn with_unit<R: Default>(unit: u64, f: impl FnOnce(UnitView<'_>) -> R) -> R {
 fn foot_of(unit: u64) -> (i64, i64, i64) {
     with_unit(unit, |u| {
         let (x, y) = u.tile_xy();
-        let size = u.class().map_or(0, |c| {
-            let s: i32 = crate::world_field!(c.fields(), mTileSize);
-            s as i64
-        });
+        let size = u.class().map_or(0, |c| i64::from(c.unit_class().fields.mTileSize));
         (x, y, size)
     })
 }
@@ -546,6 +543,42 @@ pub fn ee_units_uu_jitter_heading(angle: f32, min: f32, max: f32) -> f32 {
     r
 }
 
+/// Inputs for [`can_place_unit_on_tile`].
+pub(crate) struct PlaceTileCheck {
+    pub player: u64,
+    pub unit: u64,
+    pub unit_type: i32,
+    pub tile: [i32; 2],
+    pub skip_player_checks: bool,
+    pub ignore_owner: bool,
+}
+
+/// `EECanPlaceUnitOnTile` (49): safe Rust entry point returning `(ok, blockers_flag)`.
+pub(crate) fn can_place_unit_on_tile(req: PlaceTileCheck) -> (bool, Option<bool>) {
+    let n = Note::begin(49);
+    n.pl(req.player)
+        .u(req.unit)
+        .i(req.unit_type.into())
+        .i(req.tile[0].into())
+        .i(req.tile[1].into())
+        .i(u8::from(req.skip_player_checks).into());
+    n.i(i64::from(req.ignore_owner));
+    let mut f = None;
+    let ok = uu_place::can_place_unit_on_tile(
+        &mut Game,
+        req.player,
+        req.unit,
+        req.unit_type,
+        req.tile[0],
+        req.tile[1],
+        req.skip_player_checks,
+        req.ignore_owner,
+        &mut f,
+    );
+    n.b(ok);
+    (ok, f)
+}
+
 /// `EECanPlaceUnitOnTile` (49): `flag` written as the C++ wrote it (only when the tile's blockers were asked).
 ///
 /// # Safety
@@ -561,29 +594,19 @@ pub unsafe fn ee_units_uu_can_place_unit_on_tile(
     ignore_owner: i32,
     flag: *mut u8,
 ) -> u8 {
-    let n = Note::begin(49);
-    n.pl(player).u(unit).i(unit_type.into()).i(x.into()).i(y.into()).i(skip_player_checks.into());
-    n.i(ignore_owner.into());
-    // SAFETY: the caller's contract
-    unsafe {
-        let mut f = None;
-        let ok = uu_place::can_place_unit_on_tile(
-            &mut Game,
-            player,
-            unit,
-            unit_type,
-            x,
-            y,
-            skip_player_checks != 0,
-            ignore_owner != 0,
-            &mut f,
-        );
-        if let (Some(f), false) = (f, flag.is_null()) {
-            *flag = u8::from(f);
-        }
-        n.b(ok);
-        u8::from(ok)
+    let (ok, f) = can_place_unit_on_tile(PlaceTileCheck {
+        player,
+        unit,
+        unit_type,
+        tile: [x, y],
+        skip_player_checks: skip_player_checks != 0,
+        ignore_owner: ignore_owner != 0,
+    });
+    if let (Some(f), false) = (f, flag.is_null()) {
+        // SAFETY: the caller's contract
+        unsafe { *flag = u8::from(f) };
     }
+    u8::from(ok)
 }
 
 /// `EEPlayerBlockTakes` (13).
@@ -653,8 +676,7 @@ pub fn dock_ship_placement(
     let found = uu_place::dock_ship_placement(&mut Game, point, unit_class, unit, face_point, facing_only, &mut t);
     *m = t.m;
     if n.on() {
-        let yaw: f32 =
-            with_unit(unit, |u| u.complex_unit().map_or(0.0, |c| crate::world_field!(c.complex(), mLaunchYaw)));
+        let yaw: f32 = with_unit(unit, |u| u.complex_unit().map_or(0.0, |c| c.complex_fields().mLaunchYaw));
         n.b(found).m(&t.m).f(yaw);
     }
     found
@@ -886,6 +908,15 @@ pub fn path_length_to(unit: u64, tile: &mut [i32; 2], limit: u32, walls: bool) -
     r
 }
 
+/// `EEComputeSoundParameters` whole: returns `[volume, pan, pitch]`.
+pub(crate) fn compute_sound(volume: f32, at: [f32; 3]) -> [f32; 3] {
+    // SAFETY: the C++ host reads the world (the caller's thread holds it)
+    let view =
+        uu_world::sound_view(|w, l, o| unsafe { (crate::host::game().ee_units_uu_host_sound_view)(w, l, o) }, at);
+    let _n = Note::begin(82);
+    uu_world::sound_parameters(&view, volume, at)
+}
+
 /// `EEComputeSoundParameters` whole: the camera's view of `location` (the C++ reads, before the note), then the
 /// note (82) and the arithmetic; `volume`, `pan`, `pitch` written in that order after `location` is read.
 ///
@@ -899,14 +930,8 @@ pub unsafe fn ee_units_uu_compute_sound(
     pitch: *mut f32,
 ) {
     // SAFETY: the caller's contract
-    let at = unsafe { *location };
-    // SAFETY: the C++ host reads the world (the caller's thread holds it)
-    let view =
-        uu_world::sound_view(|w, l, o| unsafe { (crate::host::game().ee_units_uu_host_sound_view)(w, l, o) }, at);
-    let _n = Note::begin(82);
-    let out = uu_world::sound_parameters(&view, volume, at);
-    // SAFETY: the caller's contract
     unsafe {
+        let out = compute_sound(volume, *location);
         *volume_out = out[0];
         *pan = out[1];
         *pitch = out[2];
@@ -969,7 +994,7 @@ fn land_building(category: u64) -> bool {
 pub fn ee_units_uu_is_unit_movable(unit: u64) -> u8 {
     u8::from(with_unit(unit, |u| {
         let class = u.class().expect("a unit has a class");
-        let speed: f32 = crate::world_field!(class.fields(), mMaxVelocity);
+        let speed: f32 = class.unit_class().fields.mMaxVelocity;
         uu_reads::is_unit_movable(u.hit_points(), class.category(), speed)
     }))
 }
@@ -991,28 +1016,27 @@ pub fn ee_units_uu_distance_squared(unit: u64, other: u64) -> f32 {
 
 /// `EEIsCloakedEnemyOf`.
 pub fn ee_units_uu_cloaked_enemy(unit: u64, player: u64) -> u8 {
-    // SAFETY: the caller's live player
-    let t = unsafe { WorldRead::begin() };
-    // SAFETY: as above
-    let Some(p) = (unsafe { crate::world::PlayerView::of(&t, player) }) else { return 0 };
-    u8::from(with_unit(unit, |u| {
-        let on_map = u.has_tile_node();
-        let (cloakable, cloaked) = u.complex_unit().map_or((false, false), |c| (c.cloakable(), c.cloaked()));
-        let Some(owner) = u.player() else { return false };
-        let same = owner.handle() == p.handle();
-        uu_reads::is_cloaked_enemy(on_map, cloakable, cloaked, same, !same && owner.enemy(p.id() as usize) != 0)
-    }))
+    crate::units::uu_host::player_read(player, |p| {
+        u8::from(with_unit(unit, |u| {
+            let on_map = u.has_tile_node();
+            let (cloakable, cloaked) = u.complex_unit().map_or((false, false), |c| (c.cloakable(), c.cloaked()));
+            let Some(owner) = u.player() else { return false };
+            let same = owner.handle() == p.handle();
+            uu_reads::is_cloaked_enemy(on_map, cloakable, cloaked, same, !same && owner.enemy(p.id() as usize) != 0)
+        }))
+    })
 }
 
 /// `EEGetLeadUnitID`: the id of the player's viewed unit, else its selected group's first unit, else -1.
 pub fn ee_units_uu_lead_unit_id(player: u64) -> i64 {
-    // SAFETY: the caller's live player
-    let t = unsafe { WorldRead::begin() };
-    // SAFETY: as above
-    let Some(p) = (unsafe { crate::world::PlayerView::of(&t, player) }) else { return -1 };
-    let first = p.selected_group().filter(|g| !g.is_empty()).map(|g| with_unit(g.unit_handle(0), |u| u.id()));
-    let viewed = p.selected_viewed_unit_handle();
-    uu_reads::lead_unit_id(first, (viewed != 0).then(|| with_unit(viewed, |u| u.id()))).map_or(-1, i64::from)
+    if player == 0 {
+        return -1;
+    }
+    crate::units::uu_host::player_read(player, |p| {
+        let first = p.selected_group().filter(|g| !g.is_empty()).map(|g| with_unit(g.unit_handle(0), |u| u.id()));
+        let viewed = p.selected_viewed_unit_handle();
+        uu_reads::lead_unit_id(first, (viewed != 0).then(|| with_unit(viewed, |u| u.id()))).map_or(-1, i64::from)
+    })
 }
 
 /// `EEGetAimPoint` (63).
@@ -1033,12 +1057,10 @@ fn collector_unit(unit: u64) -> ([i32; 2], u32, i32) {
 
 /// The units of the world map's unit regions under `rect` that `keep` holds for (the collector, unique).
 pub fn collect_units(rect: uu_reads::TileRect, keep: impl FnMut(u64) -> bool, out: &mut Vec<u64>) -> i32 {
-    // SAFETY: the utility's caller holds the world
-    let t = unsafe { WorldRead::begin() };
-    let Some(map) = crate::world::WorldView::global(&t).and_then(|w| w.map()) else { return out.len() as i32 };
-    // SAFETY: the map's live regions table (the map owns it)
-    let Some(regions) = (unsafe { map.unit_regions().as_ref() }) else { return out.len() as i32 };
-    uu_reads::units_in_rectangle(regions, rect, collector_unit, keep, out)
+    crate::units::uu_host::with_regions(|regions| {
+        uu_reads::units_in_rectangle(regions, rect, collector_unit, keep, out)
+    })
+    .unwrap_or(out.len() as i32)
 }
 
 /// `EEGetUnitsNear` (the units within `radius` of `center`).
@@ -1064,31 +1086,29 @@ pub fn units_in_radius(x: f32, y: f32, radius: f32) -> Vec<u64> {
 /// `EEUUGetIsUnitClassTargetable` (`can_target` 0) and `EECanTargetClass` (1): `attacker` may be 0, a null class is
 /// never targetable.
 pub fn ee_units_uu_targetable(attacker: u64, class: u64, can_target: u8) -> u8 {
-    // SAFETY: the caller's live class (or 0)
-    let t = unsafe { WorldRead::begin() };
-    // SAFETY: as above
-    let Some(c) = (unsafe { crate::world::ClassView::of(&t, class) }) else { return 0 };
-    let flare: bool = crate::world_field!(c.fields(), mIsFlare);
-    let mut i = crate::combat::leaves::EeCombatTargetableIn {
-        attacker: i32::from(attacker != 0),
-        category: c.category() as i32,
-        unit_type: c.unit_type() as u32,
-        family: c.family() as u32,
-        can_be_attacked: i32::from(!flare),
-        ..Default::default()
-    };
-    if attacker != 0 {
-        with_unit(attacker, |a| {
-            let ac = a.class().expect("an attacker has a class");
-            let ammo: i32 = crate::world_field!(ac.fields(), mAmmoType);
-            i.ammo_type = ammo as i32;
-            i.land_building = i32::from(land_building(ac.category()));
-            i.computer = i32::from(a.player().is_some_and(|p| p.has_computer_player()));
-        });
-    }
-    u8::from(if can_target != 0 {
-        crate::combat::leaves::can_target_class(&i)
-    } else {
-        crate::combat::leaves::targetable(&i)
+    crate::units::uu_host::class_read(class, |c| {
+        let flare: bool = c.unit_class().fields.mIsFlare;
+        let mut i = crate::combat::leaves::EeCombatTargetableIn {
+            attacker: i32::from(attacker != 0),
+            category: c.category() as i32,
+            unit_type: c.unit_type() as u32,
+            family: c.family() as u32,
+            can_be_attacked: i32::from(!flare),
+            ..Default::default()
+        };
+        if attacker != 0 {
+            with_unit(attacker, |a| {
+                let ac = a.class().expect("an attacker has a class");
+                let ammo: i32 = ac.unit_class().fields.mAmmoType;
+                i.ammo_type = ammo as i32;
+                i.land_building = i32::from(land_building(ac.category()));
+                i.computer = i32::from(a.player().is_some_and(|p| p.has_computer_player()));
+            });
+        }
+        u8::from(if can_target != 0 {
+            crate::combat::leaves::can_target_class(&i)
+        } else {
+            crate::combat::leaves::targetable(&i)
+        })
     })
 }

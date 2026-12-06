@@ -22,7 +22,6 @@ pub const EE_NETMSG_NE_PAUSED: u8 = 2;
 pub const EE_NETMSG_NE_NONE: u8 = 0xff;
 
 /// One engine type: everything the C++ class answered beyond its members.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeNetMsgNeType {
     /// the codec class (`EE_NETMSG_NE_*`), `u32::MAX` for a type the engine does not build
@@ -144,7 +143,7 @@ pub fn type_info(message_type: u8) -> EeNetMsgNeType {
         response_type: info.response.0,
         response_mine: info.response.1,
         response_theirs: info.response.2,
-        label: info.label.as_ptr() as *const c_char,
+        label: info.label.as_ptr().cast::<c_char>(),
     }
 }
 
@@ -162,7 +161,6 @@ pub const EE_NETMSG_NE_FIELD_INPUTS: u8 = 4;
 pub const EE_NETMSG_NE_FIELD_BLOCK: u8 = 5;
 
 /// A record member: its kind (`EE_NETMSG_NE_FIELD_*`), its offset in the record (a string's ordinal) and its size.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeNetMsgNeField {
     pub kind: u8,
@@ -348,7 +346,7 @@ mod tests {
     }
 
     unsafe extern "C" fn build_one(data: *mut u8) -> *mut c_void {
-        (*data.add(2) as usize + 1) as *mut c_void
+        std::ptr::with_exposed_provenance_mut(*data.add(2) as usize + 1)
     }
 
     #[test]

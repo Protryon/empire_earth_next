@@ -1006,9 +1006,8 @@ pub fn uh_has_scenario() -> bool {
 
 /// `(EEUnit*)gWorld.mUnits.mFirst`.
 pub fn sc_units_first() -> usize {
-    let l = ee_sim::world::layout::layout();
     // SAFETY: the world's live unit list head
-    unsafe { *((l.world_address as usize + l.world_units_first as usize) as *const usize) }
+    unsafe { *((records::g_world() + core::mem::offset_of!(gobj::WorldM, mUnits)) as *const usize) }
 }
 
 // ---- the mixer's conductor, the rasterizers, the output devices
@@ -1355,9 +1354,9 @@ pub fn hk_target_y() -> f32 {
 }
 
 /// The last snapshot's complex units (the original's `std::vector<EEComplexUnit*>` scratch).
-static HK_UNITS: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
+static HK_UNITS: std::sync::Mutex<Vec<Option<ee_sim::ids::UnitId>>> = std::sync::Mutex::new(Vec::new());
 
-fn hk_units<R>(f: impl FnOnce(&mut Vec<u64>) -> R) -> R {
+fn hk_units<R>(f: impl FnOnce(&mut Vec<Option<ee_sim::ids::UnitId>>) -> R) -> R {
     f(&mut HK_UNITS.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
@@ -1366,16 +1365,17 @@ pub fn hk_units_clear() {
 }
 
 pub fn hk_units_push(unit: u64) {
-    hk_units(|u| u.push(unit));
+    let id = crate::gamecpp::records::arena_unit_id(unit);
+    hk_units(|u| u.push(id));
 }
 
 /// Unit `index`'s `mPhysicalModel.GetLocation()` (zeros past the end).
 fn hot_key_unit(index: u32) -> [f32; 3] {
-    let Some(unit) = hk_units(|u| u.get(index as usize).copied()) else {
+    let Some(id) = hk_units(|u| u.get(index as usize).copied().flatten()) else {
         return [0.0; 3];
     };
-    ee_sim::world::unit::with_units(|units| {
-        units.get_by_handle(unit).map_or([0.0; 3], |u| {
+    crate::gamecpp::records::with_units(|units| {
+        units.get(id).map_or([0.0; 3], |u| {
             let m = u.physical_model.location.m;
             [m[0][3], m[1][3], m[2][3]]
         })
@@ -1493,21 +1493,21 @@ use crate::screens::form_managers::EeScreensCampaignForm as CampaignManagerCxx;
 use ee_base::ustring::{ee_uwstring_assign, EeUWideString};
 
 /// `EECampaignFormManager::Get()`.
-fn cfm() -> &'static mut CampaignManagerCxx {
+fn with_cfm<R>(f: impl FnOnce(&mut CampaignManagerCxx) -> R) -> R {
     // SAFETY: the live manager (made and attached on first use; the form owns it)
-    unsafe { &mut *(crate::campaign::ee_campaign_form_manager() as *mut CampaignManagerCxx) }
+    f(unsafe { &mut *(crate::campaign::ee_campaign_form_manager() as *mut CampaignManagerCxx) })
 }
 
 /// The manager's campaign (`->mCampaign`).
-fn campaign_of(m: &CampaignManagerCxx) -> &'static mut CampaignCxx {
+fn campaign_of(m: &CampaignManagerCxx) -> &CampaignCxx {
     // SAFETY: the manager's live campaign (made with it)
-    unsafe { &mut *(m.mCampaign as *mut CampaignCxx) }
+    unsafe { &*(m.mCampaign as *const CampaignCxx) }
 }
 
 /// The post-game summary's campaign manager (`EEScratch<EECampaignFormManager*>(kScratchPgsCampaign)`).
-fn pgs_cfm() -> &'static mut CampaignManagerCxx {
+fn with_pgs_cfm<R>(f: impl FnOnce(&mut CampaignManagerCxx) -> R) -> R {
     // SAFETY: the slot holds the live manager (tp_pgs_campaign_get set it)
-    unsafe { &mut *(*plain::<usize>(S::kScratchPgsCampaign) as *mut CampaignManagerCxx) }
+    f(unsafe { &mut *(*plain::<usize>(S::kScratchPgsCampaign) as *mut CampaignManagerCxx) })
 }
 
 /// `*to = *from` (two live `UWideString`s).
@@ -1522,105 +1522,103 @@ fn lobby_wide(offset: usize) -> *mut EeUWideString {
 }
 
 pub fn options_campaign_difficulty() {
-    records::lobby_options().mDifficulty = cfm().mDifficultyLevel as u32;
+    records::lobby_options().mDifficulty = with_cfm(|m| m.mDifficultyLevel as u32);
 }
 
 pub fn options_campaign_name() {
-    wide_copy(lobby_wide(gobj::OPT_CAMPAIGN_NAME), cfm().mCampaignName.rec);
+    with_cfm(|m| wide_copy(lobby_wide(gobj::OPT_CAMPAIGN_NAME), m.mCampaignName.rec));
 }
 
 pub fn options_campaign_checksum() {
-    records::lobby_options().mCampaignChecksum = cfm().mChecksum;
+    records::lobby_options().mCampaignChecksum = with_cfm(|m| m.mChecksum);
 }
 
 pub fn options_campaign_scenario() {
-    wide_copy(lobby_wide(gobj::OPT_SCENARIO_NAME), cfm().mScenarioName.rec);
+    with_cfm(|m| wide_copy(lobby_wide(gobj::OPT_SCENARIO_NAME), m.mScenarioName.rec));
 }
 
 pub fn options_campaign_first_map() {
-    wide_copy(lobby_wide(gobj::OPT_MAP_NAME), cfm().mFirstScenario.rec);
+    with_cfm(|m| wide_copy(lobby_wide(gobj::OPT_MAP_NAME), m.mFirstScenario.rec));
 }
 
 pub fn campaign_background_image(out: EeScreensShimOut) {
-    str_direct::out_wide(out, campaign_of(cfm()).background_image);
+    with_cfm(|m| str_direct::out_wide(out, campaign_of(m).background_image));
 }
 
 pub fn campaign_set_difficulty(level: i32) {
-    cfm().mDifficultyLevel = level as i32;
+    with_cfm(|m| m.mDifficultyLevel = level);
 }
 
 pub fn gv_campaign_checksum() -> u32 {
-    cfm().mChecksum as u32
+    with_cfm(|m| m.mChecksum)
 }
 
 pub fn gv_all_scenarios_open() -> bool {
-    cfm().mAllScenariosOpen
+    with_cfm(|m| m.mAllScenariosOpen)
 }
 
 pub fn rc_campaign_all_open(open: bool) {
-    cfm().mAllScenariosOpen = open;
+    with_cfm(|m| m.mAllScenariosOpen = open);
 }
 
 pub fn gt_campaign_description(out: EeScreensShimOut) {
-    str_direct::out_wide(out, campaign_of(cfm()).description);
+    with_cfm(|m| str_direct::out_wide(out, campaign_of(m).description));
 }
 
 pub fn gt_campaign_civilization(out: EeScreensShimOut) {
-    str_direct::out_wide(out, campaign_of(cfm()).required_civ);
+    with_cfm(|m| str_direct::out_wide(out, campaign_of(m).required_civ));
 }
 
 pub fn gt_campaign_name(out: EeScreensShimOut) {
-    str_direct::out_wide(out, cfm().mCampaignName.rec);
+    with_cfm(|m| str_direct::out_wide(out, m.mCampaignName.rec));
 }
 
 pub fn gt_campaign_form_description(out: EeScreensShimOut) {
-    str_direct::out_wide(out, cfm().mDescription.rec);
+    with_cfm(|m| str_direct::out_wide(out, m.mDescription.rec));
 }
 
 pub fn tp_cs_scenario_name(text: EeScreensShimText) {
-    str_direct::assign_shim_text(cfm().mScenarioName.rec, text);
+    with_cfm(|m| str_direct::assign_shim_text(m.mScenarioName.rec, text));
 }
 
 pub fn tp_campaign_name(text: EeScreensShimText) {
-    str_direct::assign_shim_text(cfm().mCampaignName.rec, text);
+    with_cfm(|m| str_direct::assign_shim_text(m.mCampaignName.rec, text));
 }
 
 pub fn tp_campaign_description(text: EeScreensShimText) {
-    str_direct::assign_shim_text(cfm().mDescription.rec, text);
+    with_cfm(|m| str_direct::assign_shim_text(m.mDescription.rec, text));
 }
 
 pub fn tp_campaign_first(text: EeScreensShimText) {
-    str_direct::assign_shim_text(cfm().mFirstScenario.rec, text);
+    with_cfm(|m| str_direct::assign_shim_text(m.mFirstScenario.rec, text));
 }
 
 pub fn pgs_campaign_first_from_civ() {
-    let m = pgs_cfm();
-    wide_copy(m.mFirstScenario.rec, campaign_of(m).required_civ);
+    with_pgs_cfm(|m| wide_copy(m.mFirstScenario.rec, campaign_of(m).required_civ));
 }
 
 pub fn pgs_campaign_description() {
-    let m = pgs_cfm();
-    wide_copy(m.mDescription.rec, campaign_of(m).description);
+    with_pgs_cfm(|m| wide_copy(m.mDescription.rec, campaign_of(m).description));
 }
 
 pub fn pgs_campaign_set_all_open(open: bool) {
-    pgs_cfm().mAllScenariosOpen = open;
+    with_pgs_cfm(|m| m.mAllScenariosOpen = open);
 }
 
 pub fn pgs_campaign_set_name(name: EeScreensShimText) {
-    str_direct::assign_shim_text(pgs_cfm().mCampaignName.rec, name);
+    with_pgs_cfm(|m| str_direct::assign_shim_text(m.mCampaignName.rec, name));
 }
 
 pub fn tp_pgs_campaign_name(name: EeScreensShimText) {
-    str_direct::assign_shim_text(pgs_cfm().mCampaignName.rec, name);
+    with_pgs_cfm(|m| str_direct::assign_shim_text(m.mCampaignName.rec, name));
 }
 
 pub fn pgs_campaign_set_first(name: EeScreensShimText) {
-    str_direct::assign_shim_text(pgs_cfm().mFirstScenario.rec, name);
+    with_pgs_cfm(|m| str_direct::assign_shim_text(m.mFirstScenario.rec, name));
 }
 
 pub fn pgs_campaign_set_description(text: EeScreensShimText) {
-    str_direct::assign_shim_text(pgs_cfm().mDescription.rec, text);
+    with_pgs_cfm(|m| str_direct::assign_shim_text(m.mDescription.rec, text));
 }
 
 // ---- the read views' players, colours and default settings (LLE/UI round 11: the records read in place)
@@ -1871,7 +1869,7 @@ pub fn tp_ui_manager() -> usize {
 fn pgs_campaign_is(name: *mut c_void) -> bool {
     // SAFETY: the manager's live name and the global's live record
     unsafe {
-        let a = ee_base::ustring::ee_uwstring_text(pgs_cfm().mCampaignName.rec);
+        let a = ee_base::ustring::ee_uwstring_text(with_pgs_cfm(|m| m.mCampaignName.rec));
         let b = ee_base::ustring::ee_uwstring_text(str_direct::g_wide(name));
         ee_base::plat_core::string::PlatMbsICmp(a as *const u8, b as *const u8) == 0
     }
@@ -1879,12 +1877,12 @@ fn pgs_campaign_is(name: *mut c_void) -> bool {
 
 /// `->mCampaignName.EqualsIgnoreCase(gCampaignEEDemo)`.
 pub fn pgs_campaign_is_demo() -> bool {
-    pgs_campaign_is(core::ptr::addr_of_mut!(gobj::gCampaignEEDemo).cast())
+    pgs_campaign_is(gobj::gCampaignEEDemo.as_mut_ptr().cast())
 }
 
 /// `->mCampaignName.EqualsIgnoreCase(gCampaignEELearning)`.
 pub fn pgs_campaign_is_learning() -> bool {
-    pgs_campaign_is(core::ptr::addr_of_mut!(gobj::gCampaignEELearning).cast())
+    pgs_campaign_is(gobj::gCampaignEELearning.as_mut_ptr().cast())
 }
 
 // ---- the session's server and client members and requests (LLE/UI round 12: were EEScreens.cpp's shims)
@@ -1895,22 +1893,22 @@ fn comms() -> crate::gamecpp::P {
 
 /// `static_cast<EEServer*>(gCommunications)->mNumLoadResponses = value`.
 pub fn server_set_load_responses(value: bool) {
-    crate::gamecpp::session_objs::server_tail(comms()).mNumLoadResponses = value as u8;
+    crate::gamecpp::session_objs::with_server_tail(comms(), |t| t.mNumLoadResponses = value as u8);
 }
 
 /// `static_cast<EEServer*>(gCommunications)->mLoadState = value`.
 pub fn server_set_load_state(value: bool) {
-    crate::gamecpp::session_objs::server_tail(comms()).mLoadState = value as u8;
+    crate::gamecpp::session_objs::with_server_tail(comms(), |t| t.mLoadState = value as u8);
 }
 
 /// `static_cast<EEServer*>(gCommunications)->mIsMigrating`.
 pub fn gv_server_migrating() -> bool {
-    crate::gamecpp::session_objs::server_tail(comms()).mIsMigrating
+    crate::gamecpp::session_objs::with_server_tail(comms(), |t| t.mIsMigrating)
 }
 
 /// `static_cast<EEClient*>(gCommunications)->mIsMigrating`.
 pub fn gv_client_playback() -> bool {
-    crate::gamecpp::session_objs::client_tail(comms()).mIsMigrating
+    crate::gamecpp::session_objs::with_client_tail(comms(), |t| t.mIsMigrating)
 }
 
 /// `gCommunications->ProcessLocalUserInput(new NEMRecord(kNetMessageClientRequestPause), kSlotNone)`.
@@ -2015,7 +2013,7 @@ pub fn validate_save_game(spec: usize) -> bool {
 
 /// `ee_gamecpp_world_dump_media(&gWorld, spec, leaks)`.
 pub fn world_dump_media(spec: usize, leaks: bool) {
-    let world = core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gWorld).cast();
+    let world = crate::gamecpp::global_objects::gWorld.as_mut_ptr().cast();
     crate::gamecpp::world::ee_gamecpp_world_dump_media(world, spec as *mut c_void, leaks);
 }
 
@@ -2167,25 +2165,21 @@ pub fn cem_password(o: EeScreensShimOut) {
 // ---- the debug sound panel's unit (`EEScratch<EEComplexUnit*>(kScratchDsuUnit)`): its records read in place (LLE/UI
 // round 12: were EEScreens.cpp's shims)
 
-/// A unit's record (`EEUnit`'s members).
-fn unit_fields(unit: usize) -> *mut ee_sim::world::unit_fields::EeUnitsUnitFields {
-    (unit + ee_sim::world::heads::UNIT_FIELDS) as *mut _
-}
-
 /// `dsu->mComplexUnit != NULL`.
 pub fn sc_dsu_has_complex() -> bool {
-    // SAFETY: the panel's live unit
-    unsafe { !(*unit_fields(ptr_slot(S::kScratchDsuUnit))).mComplexUnit.is_null() }
+    let unit = ptr_slot(S::kScratchDsuUnit);
+    crate::gamecpp::records::with_unit(unit, |u| !u.unit.mComplexUnit.is_null())
 }
 
 /// `dsu->mComplexUnit->mUnitClass`'s links record.
 fn dsu_class() -> &'static ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks {
+    let unit = ptr_slot(S::kScratchDsuUnit);
+    let class = crate::gamecpp::records::with_units(|units| {
+        let complex = units.get_by_handle(unit as u64).expect("live dsu unit").unit.mComplexUnit as u64;
+        units.get_by_handle(complex).expect("live dsu complex unit").unit.mUnitClass as usize
+    });
     // SAFETY: the panel's live unit, its complex unit and that one's class (sc_dsu_has_complex checked)
-    unsafe {
-        let complex = (*unit_fields(ptr_slot(S::kScratchDsuUnit))).mComplexUnit as usize;
-        let class = (*unit_fields(complex)).mUnitClass as usize;
-        &(*(class as *const ee_sim::world::UnitClass)).links
-    }
+    unsafe { &(*(class as *const ee_sim::world::UnitClass)).links }
 }
 
 /// `EEScratch<EESoundObject*>(kScratchDebugSound) = sound`.

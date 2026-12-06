@@ -291,9 +291,9 @@ pub fn split<H: CgWorldHost + ?Sized>(
             let mut blocker: u64 = 0;
             let (mut x, mut y): (i32, i32) = (0, 0);
             let mut b: EeCombatWorldArgs = [0; 12];
-            b[0] = &mut blocker as *mut u64 as i64;
-            b[1] = &mut x as *mut i32 as i64;
-            b[2] = &mut y as *mut i32 as i64;
+            b[0] = core::ptr::from_mut(&mut blocker) as usize as i64;
+            b[1] = core::ptr::from_mut(&mut x) as usize as i64;
+            b[2] = core::ptr::from_mut(&mut y) as usize as i64;
             let blocked = h.w(EE_COMBAT_W_LINE_BLOCKED_AT, object, other, &mut b);
             a[0] = blocker as i64;
             a[1] = x as i64;
@@ -302,7 +302,7 @@ pub fn split<H: CgWorldHost + ?Sized>(
         }
         EE_COMBAT_W_DAMAGE_IN => {
             // SAFETY: the caller's record (damage.rs `compute_damage`), live across the call
-            let i = unsafe { &mut *(a[0] as usize as *mut EeCombatDamageIn) };
+            let i = unsafe { &mut *core::ptr::with_exposed_provenance_mut::<EeCombatDamageIn>(a[0] as usize) };
             if i.form != DAMAGE_DIRECT || i.attack > 0.0 {
                 i.attack_factor = from_bits(op(h, EE_COMBAT_W_DI_ATTACK_FACTOR, object, other, a[1], 0) as i64);
                 i.weapon_factor = from_bits(op(h, EE_COMBAT_W_DI_WEAPON_FACTOR, object, other, a[2], 0) as i64);
@@ -362,7 +362,14 @@ pub fn split<H: CgWorldHost + ?Sized>(
         EE_COMBAT_W_PATH_START => {
             let mut p = [0.0f32; 3];
             let mut index = 0.0f32;
-            op(h, EE_COMBAT_W_PATH_START_AT, object, 0, p.as_mut_ptr() as i64, &mut index as *mut f32 as i64);
+            op(
+                h,
+                EE_COMBAT_W_PATH_START_AT,
+                object,
+                0,
+                p.as_mut_ptr() as usize as i64,
+                core::ptr::from_mut(&mut index) as usize as i64,
+            );
             point_args(a, p);
             0
         }
@@ -456,7 +463,7 @@ impl CgWorldHost for Game<'_> {
     }
     fn units_near(&mut self, center: [f32; 3], radius: f32, list: u64) -> i32 {
         // SAFETY: `list` is the host context's live unit list (cg_context.rs)
-        let list = unsafe { &mut *(list as usize as *mut Vec<u64>) };
+        let list = unsafe { &mut *core::ptr::with_exposed_provenance_mut::<Vec<u64>>(list as usize) };
         *list = crate::units::uu_ffi::units_near(center, radius);
         list.len() as i32
     }

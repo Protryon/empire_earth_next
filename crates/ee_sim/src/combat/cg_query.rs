@@ -463,17 +463,13 @@ mod facing {
             let t = unsafe { crate::world::WorldRead::begin() };
             // SAFETY: as above
             let c = unsafe { crate::world::view::ClassView::of(&t, class) }.expect("a live class");
-            let cf = c.fields();
-            (
-                crate::world_field!(cf, mFiringArc),
-                crate::world_field!(cf, mFacingOffset),
-                crate::world_field!(cf, mFiresBroadside),
-            )
+            let cf = &c.unit_class().fields;
+            (cf.mFiringArc, cf.mFacingOffset, cf.mFiresBroadside)
         }
         fn unit_facts(&mut self, unit: u64) -> ([[f32; 4]; 4], i32, bool) {
             crate::units::unit_geom::with_unit(unit, |u| {
                 let class = u.class().expect("a unit's class");
-                (u.transform(), class.unit_type() as i32, crate::world_field!(u.complex(), mIsSpecialAttack))
+                (u.transform(), class.unit_type() as i32, u.complex_fields().mIsSpecialAttack)
             })
             .expect("a live unit")
         }
@@ -481,7 +477,8 @@ mod facing {
             // SAFETY: the caller's live unit
             unsafe {
                 let model = crate::units::host_fwd::unit_model(unit);
-                (crate::host::game().ee_units_gobj_vec_len)(model as usize as *const std::ffi::c_void, 0) as i32
+                (crate::host::game().ee_units_gobj_vec_len)(core::ptr::with_exposed_provenance(model as usize), 0)
+                    as i32
             }
         }
         fn stats_scale(&mut self, unit: u64) -> f32 {
@@ -496,7 +493,7 @@ mod facing {
             unsafe {
                 let model = crate::units::host_fwd::unit_model(unit);
                 (crate::host::game().ee_units_gobj_turret_part)(
-                    model as usize as *const std::ffi::c_void,
+                    core::ptr::with_exposed_provenance(model as usize),
                     index as usize,
                     &mut out.position,
                     out.transformation.as_mut_ptr().cast(),
@@ -528,8 +525,13 @@ pub unsafe extern "C" fn ee_units_cgq_footprint_tile(context: *mut std::ffi::c_v
     let (mut x, mut y): (i32, i32) = (0, 0);
     // SAFETY: the caller's contract (the context's first word is its unit's address)
     unsafe {
-        let unit = *(context as *const *mut std::ffi::c_void);
-        ee_units_eu_nearest_footprint_tile(unit, object as usize as *mut std::ffi::c_void, &mut x, &mut y);
+        let unit = *context.cast::<*mut std::ffi::c_void>();
+        ee_units_eu_nearest_footprint_tile(
+            unit,
+            core::ptr::with_exposed_provenance_mut(object as usize),
+            &mut x,
+            &mut y,
+        );
         *out = [x as i32, y as i32];
     }
 }
@@ -630,9 +632,7 @@ mod game {
             crate::units::goal_obj::goal_path_attempts(goal) as u32
         }
         fn search_timer(&mut self, unit: u64) -> u32 {
-            crate::world::unit::with_units(|units| {
-                units.get_by_handle(unit).expect("a live unit").complex.mTargetSearchTimer as u32
-            })
+            crate::combat::world_views::read_unit(unit, |u| u.complex.mTargetSearchTimer as u32).expect("a live unit")
         }
         fn hit_points(&mut self, unit: u64) -> i32 {
             crate::units::unit_geom::with_unit(unit, |u| u.hit_points() as i32).expect("a live unit")
@@ -647,13 +647,13 @@ mod game {
         fn class_facts(&mut self, unit: u64) -> ClassFacts {
             crate::units::unit_geom::with_unit(unit, |u| {
                 let class = u.class().expect("a unit's class");
-                let cf = class.fields();
+                let cf = &class.unit_class().fields;
                 ClassFacts {
-                    inner_sphere: crate::world_field!(cf, mInnerCollisionSphere),
-                    is_wall: crate::world_field!(cf, mIsWall),
-                    is_tree: crate::world_field!(cf, mIsTree),
-                    unit_type: crate::world_field!(cf, mUnitType) as u32,
-                    category: crate::world_field!(cf, mCategory) as u32,
+                    inner_sphere: cf.mInnerCollisionSphere,
+                    is_wall: cf.mIsWall,
+                    is_tree: cf.mIsTree,
+                    unit_type: cf.mUnitType as u32,
+                    category: cf.mCategory as u32,
                 }
             })
             .expect("a live unit")

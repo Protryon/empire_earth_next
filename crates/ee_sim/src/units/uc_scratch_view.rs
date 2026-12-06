@@ -44,7 +44,6 @@ use crate::units::ucp_people::{EE_UNITS_UCP_GET_BUNDESWEHR, EE_UNITS_UCP_POWER_I
 use crate::units::ucs_impact::EE_UNITS_UCS_GROUND_POINT;
 use crate::units::ucx_transports::EE_UNITS_UCX_UNLOAD_COST;
 use crate::world::unit_fields::EeUnitsEffectHandle;
-use crate::world_field;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 
@@ -84,19 +83,21 @@ fn with_tile_list<R>(handle: u64, f: impl FnOnce(&mut Vec<Tile>) -> R) -> R {
     TILE_LISTS.with(|l| f(&mut l[(handle - 1) as usize].borrow_mut()))
 }
 
+fn ub_body(what: i32, objs: [u64; 2], args: [i64; 3]) -> i64 {
+    // SAFETY: the bodies' entry point on the live objects the member handed over
+    unsafe { crate::units::uu_body::game::ee_units_ub_body(what, objs[0], objs[1], args[0], args[1], args[2]) }
+}
+
 /// `theUnit->GetModel()`: a complex foundation's is its player's foundation graphic (uu_body.rs), else its upgrade's
 /// model.
 fn unit_model(x: &Ctx<'_>) -> Option<u64> {
     let u = x.u()?;
-    if u.is_complex() && world_field!(u.complex(), mIsFoundation) {
+    if u.is_complex() && u.complex_fields().mIsFoundation {
         let w = crate::units::uu_body::EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC;
         let (player, class) = with_unit(x.unit, |u| (u.rts.mPlayer, u.unit.mUnitClass))?;
-        // SAFETY: the live unit's player and class; EEGetPlayerClassGraphic's body
-        return Some(unsafe {
-            crate::units::uu_body::game::ee_units_ub_body(w, player as u64, class as u64, 0, 0, 0) as u64
-        });
+        return Some(ub_body(w, [player as u64, class as u64], [0, 0, 0]) as u64);
     }
-    Some(world_field!(crate::units::uc_view::stats_links(&u.stats()?), mModel) as u64)
+    Some(u.stats()?.links().mModel as u64)
 }
 
 /// `EEGetRules().Epoch(unit's player's mTechnologies->mCurrentEpoch)`: the rules' epoch (clamped; the defaults
@@ -122,10 +123,19 @@ pub(crate) fn gate_units(which: usize) -> u64 {
     (which + 1) as u64
 }
 
+#[inline]
+fn ptr_mut<T>(h: u64) -> *mut T {
+    std::ptr::with_exposed_provenance_mut(h as usize)
+}
+
+#[inline]
+fn ptr_const<T>(h: u64) -> *const T {
+    std::ptr::with_exposed_provenance(h as usize)
+}
+
 fn host(x: &Ctx<'_>, op: i32, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-    let p = |h: u64| h as usize as *mut c_void;
     // SAFETY: the C++ host's statement with the live class, unit and objects the body handed over
-    unsafe { ee_units_uc_host(op, p(x.class), p(x.unit), a, b, c, f) }
+    unsafe { ee_units_uc_host(op, ptr_mut(x.class), ptr_mut(x.unit), a, b, c, f) }
 }
 
 /// `(int32_t)` of a `long` member, as the formulas' inputs took them.
@@ -151,7 +161,7 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         EE_UNITS_UC_COMBAT_TIMER => {
             let u = x.u()?;
             let input = EeCombatTimerIn {
-                timer: i(world_field!(u.complex(), mRegenerationTimer)),
+                timer: i(u.complex_fields().mRegenerationTimer),
                 tick_ms: x.world()?.tick_ms() as i32 as i32,
                 interval: interval(),
             };
@@ -165,7 +175,7 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
             let (u, o) = (x.u()?, x.o()?);
             let input = EeCombatHealIn {
                 hit_points: o.hit_points() as i32,
-                healing: i(world_field!(u.stats()?.fields(), mHealingPoints)),
+                healing: i(u.stats()?.upgrade().fields.mHealingPoints),
                 max_hit_points: o.stats()?.max_hit_points() as i32,
             };
             let out = ee_combat_heal_captured(&input);
@@ -179,10 +189,10 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
             let u = x.u()?;
             let stats = u.stats()?;
             let input = EeCombatRegenerateIn {
-                timer: i(world_field!(u.complex(), mRegenerationTimer)),
+                timer: i(u.complex_fields().mRegenerationTimer),
                 tick_ms: x.world()?.tick_ms() as i32 as i32,
                 hit_points: u.hit_points() as i32,
-                regeneration: i(world_field!(stats.fields(), mRegeneration)),
+                regeneration: i(stats.upgrade().fields.mRegeneration),
                 max_hit_points: stats.max_hit_points() as i32,
                 interval: interval(),
             };
@@ -212,17 +222,7 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         EE_UNITS_UC_UPDATE_UNIT_TILE => {
             let tile = TILE.with(|t| t.as_ptr() as usize);
             let y = tile + std::mem::size_of::<i32>();
-            // SAFETY: the body's own entry point, with the transformation and unit the member passed on
-            unsafe {
-                crate::units::uu_body::game::ee_units_ub_body(
-                    crate::units::uu_body::EE_UNITS_UB_DO_UPDATE_UNIT_TILE,
-                    x.a,
-                    x.unit,
-                    tile as i64,
-                    y as i64,
-                    0,
-                )
-            };
+            ub_body(crate::units::uu_body::EE_UNITS_UB_DO_UPDATE_UNIT_TILE, [x.a, x.unit], [tile as i64, y as i64, 0]);
             0
         }
         // the turret part into the cell (its address in a), then the part
@@ -237,10 +237,11 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         // `theOther->CanGather(b, b->GetTileX(), b->GetTileY(), false, true)` (its body is Rust: eu_body.rs)
         EE_UNITS_UC_CAN_GATHER => {
             let (tx, ty) = unit_view(x.t, b as u64)?.tile_xy();
-            let p = |h: u64| h as usize as *mut c_void;
             // SAFETY: the member's call
             i64::from(
-                unsafe { crate::units::eu_body::game::ee_units_eu_can_gather(p(x.a), p(b as u64), tx, ty, 0, 1) } != 0,
+                unsafe {
+                    crate::units::eu_body::game::ee_units_eu_can_gather(ptr_mut(x.a), ptr_mut(b as u64), tx, ty, 0, 1)
+                } != 0,
             )
         }
         // effect a's `Covers(owner's player id, unit b, the owner's location's x and y)` (its owner `mUnit` from the
@@ -259,17 +260,16 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
             let o = x.o()?;
             // SAFETY: the body's two transformations (its buffers)
             let (placement, adjusted) =
-                unsafe { (&*(b as usize as *const GeTransformation), &mut *(c as usize as *mut GeTransformation)) };
+                unsafe { (&*ptr_const::<GeTransformation>(b as u64), &mut *ptr_mut::<GeTransformation>(c as u64)) };
             *adjusted = GeTransformation { m: o.transform() };
             let yaw = placement.orientation().yaw;
             adjusted.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
-            let p = |h: u64| h as usize as *mut c_void;
             // SAFETY: `SetTransformation(adjusted, true)`'s entry point (u12a_small.rs)
             unsafe {
                 crate::units::u12a_small::game::ee_units_cu_tiny(
                     crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_TRANSFORMATION,
-                    p(x.a),
-                    c as usize as *const c_void,
+                    ptr_mut(x.a),
+                    ptr_const(c as u64),
                     1,
                     0,
                     adjusted.m[0][3],
@@ -282,24 +282,26 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         // Class refcounts are retired (classes live in World's UnitClassTable until ReleaseUnitClasses).
         EE_UNITS_UC_R_CLASS_REFERENCE | EE_UNITS_UC_R_CLASS_DEREFERENCE | EE_UNITS_UC_CLASS_DEREFERENCE => 0,
         // Counted graphic effects still use reference counting.
-        EE_UNITS_UC_EFFECT_REFERENCE => {
+        EE_UNITS_UC_EFFECT_REFERENCE | EE_UNITS_UC_EFFECT_DEREFERENCE => {
             // SAFETY: a live counted graphic effect the body holds
-            unsafe { ee_base::util::refcount::reference(x.a as usize as *mut c_void) };
+            unsafe {
+                if op == EE_UNITS_UC_EFFECT_REFERENCE {
+                    ee_base::util::refcount::reference(ptr_mut(x.a));
+                } else {
+                    ee_base::util::refcount::release(ptr_mut(x.a));
+                }
+            }
             0
         }
-        EE_UNITS_UC_EFFECT_DEREFERENCE => {
-            // SAFETY: a live counted graphic effect the body holds a reference to
-            unsafe { ee_base::util::refcount::release(x.a as usize as *mut c_void) };
-            0
-        }
-        EE_UNITS_UC_REFERENCE => {
+        EE_UNITS_UC_REFERENCE | EE_UNITS_UC_DEREFERENCE => {
             // SAFETY: a live unit
-            unsafe { crate::units::cu_fwd_view::unit_reference(x.a) };
-            0
-        }
-        EE_UNITS_UC_DEREFERENCE => {
-            // SAFETY: a live unit the body holds a reference to
-            unsafe { crate::units::cu_fwd_view::unit_dereference(x.a) };
+            unsafe {
+                if op == EE_UNITS_UC_REFERENCE {
+                    crate::units::cu_fwd_view::unit_reference(x.a);
+                } else {
+                    crate::units::cu_fwd_view::unit_dereference(x.a);
+                }
+            }
             0
         }
         // the world's map: the ground point of f, the mesh's height at f's x and y or at the vertex (b, c) (CreateUnit's
@@ -316,27 +318,24 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         }
         EE_UNITS_UCG_TERRAIN_Z => {
             let map = x.world()?.map()?.handle();
-            // SAFETY: the live map
-            f[0] = unsafe { ee_units_uu_host_mesh_z(map, b as i32, c as i32) };
+            f[0] = ee_units_uu_host_mesh_z(map, b as i32, c as i32);
             0
         }
         EE_UNITS_UCX_UNLOAD_COST => i64::from(crate::units::ucx_transports::FORTRESS_UNLOAD_COST),
         // `gWorld.mTimeOfDay`
         EE_UNITS_UC_TIME_OF_DAY => {
-            f[0] = world_field!(x.world()?.fields(), mTimeOfDay);
+            f[0] = x.world()?.fields().get().mTimeOfDay;
             0
         }
         // `*b = unit a's mPhysicalModel.GetLocation()` (the air bodies': `*a = the unit's`)
-        EE_UNITS_UC_LOCATION_MATRIX | EE_UNITS_UCB_LOCATION_MATRIX_OF => {
-            let m = x.o()?.transform();
+        EE_UNITS_UC_LOCATION_MATRIX | EE_UNITS_UCB_LOCATION_MATRIX_OF | EE_UNITS_UCA_LOCATION_MATRIX => {
+            let (m, dst) = if op == EE_UNITS_UCA_LOCATION_MATRIX {
+                (x.u()?.transform(), x.a)
+            } else {
+                (x.o()?.transform(), b as u64)
+            };
             // SAFETY: the body's transformation buffer
-            unsafe { *(b as usize as *mut GeTransformation) = GeTransformation { m } };
-            0
-        }
-        EE_UNITS_UCA_LOCATION_MATRIX => {
-            let m = x.u()?.transform();
-            // SAFETY: the body's transformation buffer
-            unsafe { *(x.a as usize as *mut GeTransformation) = GeTransformation { m } };
+            unsafe { *ptr_mut::<GeTransformation>(dst) = GeTransformation { m } };
             0
         }
         // `EEGetRules().mCombat.IsElevationLauncher(b)` (Attacker, Target)
@@ -351,9 +350,9 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         }
         // `class->mLastUnitGoneTime = TMGetTime()`
         EE_UNITS_UC_R_SET_GONE_TIME => {
-            let p = crate::units::uc_view::class_mut(&x.cls()?);
-            // SAFETY: the class's member
-            unsafe { (*p).mLastUnitGoneTime = ee_base::time::ee_time_get() as i32 };
+            crate::units::uc_view::with_class_mut(&x.cls()?, |c| {
+                c.mLastUnitGoneTime = ee_base::time::ee_time_get() as i32;
+            });
             0
         }
         // unit a's first goal queue's new goal b (goals.rs)
@@ -365,12 +364,7 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         EE_UNITS_UC_GROUP_CONTAINS | EE_UNITS_UC_PLAYER_GROUP_CONTAINS => {
             let group = x.u()?.player()?.active_group_handle();
             // SAFETY: the player's live selection (an EEGroup is its record) and the live unit
-            i64::from(unsafe {
-                crate::units::group_host::ee_units_group_contains(
-                    group as usize as *mut _,
-                    x.unit as usize as *mut c_void,
-                )
-            })
+            i64::from(unsafe { crate::units::group_host::ee_units_group_contains(ptr_mut(group), ptr_mut(x.unit)) })
         }
         // a gate's first part's `GetCommandType()` (uc_rest.rs)
         crate::units::uck_dispatch::EE_UNITS_UCK_D_FIRST_PART_COMMAND => {
@@ -395,7 +389,7 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         EE_UNITS_UC_SORT_TYPES => {
             crate::units::uc_rest::unit_types_sort(|t| {
                 let id = crate::world::ClassView::by_index(x.t, t as usize)
-                    .map_or(0, |c| world_field!(c.fields(), mNameStringID));
+                    .map_or(0, |c| c.unit_class().fields.mNameStringID);
                 ee_base::util::strings::resource_string(id as u16).unwrap_or("").as_bytes().to_vec()
             });
             0
@@ -445,19 +439,18 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         }
         // effect a's `static_cast<unsigned long>(mKind)` (its record); sound a's `mSampleID`
         EE_UNITS_UC_EFFECT_KIND => {
-            let at = x.a as usize + crate::world::layout::layout().graphic_effect_fields as usize;
+            let at = x.a + crate::world::layout::layout().graphic_effect_fields;
             // SAFETY: the live effect's record
-            unsafe { (*(at as *const ee_data::tables::EeDataGraphicEffectFields)).mKind as u32 as u64 as i64 }
+            unsafe { (*ptr_const::<ee_data::tables::EeDataGraphicEffectFields>(at)).mKind as u32 as u64 as i64 }
         }
         EE_UNITS_UC_SAMPLE_ID => {
-            let at = x.a as usize + crate::world::layout::layout().sound_sample_id as usize;
+            let at = x.a + crate::world::layout::layout().sound_sample_id;
             // SAFETY: the live sound object's member
-            unsafe { *(at as *const u32) as u64 as i64 }
+            unsafe { *ptr_const::<u32>(at) as u64 as i64 }
         }
         // tile a's `GetHeight()`
         crate::units::uca_air::EE_UNITS_UCA_TILE_HEIGHT_OF => {
-            // SAFETY: the live tile the body found
-            f[0] = unsafe { crate::world::TileView::of(x.t, x.a) }?.height();
+            f[0] = x.ot()?.height();
             0
         }
         // `gUIManager->mInScenarioEditor && !gWorld.mGameScreenActive`
@@ -491,8 +484,7 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
                 }
                 _ => (EE_UNITS_UB_DO_CONVERT_UNIT, x.unit, 0, 0, 0, 0),
             };
-            // SAFETY: the bodies' entry point on the live units the member handed over
-            unsafe { game::ee_units_ub_body(what, a, bb, cc, dd, ee) }
+            ub_body(what, [a, bb], [cc, dd, ee])
         }
         // `theUnit->GetCargo(b)` (its Rust array)
         EE_UNITS_UC_CARGO_AT => x.u()?.cargo_handle(b as usize) as i64,
@@ -565,24 +557,30 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         EE_UNITS_UCB_TILES_LEVEL => i64::from(with_tile_list(x.a, |v| crate::units::ucn_noted::tiles_level(v))),
         // a C++ tile vector's (a building's surrounding tiles): `clear()`, `size()`, and EESortUnique's sort (MSVC's
         // `std::sort` with U2DPoint's `<`: the lower y, then the larger x) and `unique`
-        EE_UNITS_UCB_TILES_CLEAR | EE_UNITS_UC_R_VEC_TILES_CLEAR => {
-            // SAFETY: the body's live vector
-            unsafe { crate::units::uu_host::set_tiles(x.a as usize as *mut c_void, &[]) };
-            0
-        }
-        // SAFETY: the body's live vector
-        EE_UNITS_UC_R_VEC_TILES_SIZE => {
-            unsafe { crate::units::uu_host::tiles_of(x.a as usize as *const c_void) }.len() as i64
-        }
-        EE_UNITS_UCB_SORT_UNIQUE => {
-            let v = x.a as usize as *mut c_void;
-            // SAFETY: the body's live vector
-            let mut tiles = unsafe { crate::units::uu_host::tiles_of(v) };
-            crate::units::msvc_sort::sort_by(&mut tiles, |p, q| p[1] < q[1] || (p[1] == q[1] && p[0] > q[0]));
-            tiles.dedup();
-            // SAFETY: as above
-            unsafe { crate::units::uu_host::set_tiles(v, &tiles) };
-            0
+        EE_UNITS_UCB_TILES_CLEAR
+        | EE_UNITS_UC_R_VEC_TILES_CLEAR
+        | EE_UNITS_UC_R_VEC_TILES_SIZE
+        | EE_UNITS_UCB_SORT_UNIQUE => {
+            let v: *mut c_void = ptr_mut(x.a);
+            // SAFETY: the body's live C++ tile vector
+            unsafe {
+                match op {
+                    EE_UNITS_UCB_TILES_CLEAR | EE_UNITS_UC_R_VEC_TILES_CLEAR => {
+                        crate::units::uu_host::set_tiles(v, &[]);
+                        0
+                    }
+                    EE_UNITS_UC_R_VEC_TILES_SIZE => crate::units::uu_host::tiles_of(v).len() as i64,
+                    _ => {
+                        let mut tiles = crate::units::uu_host::tiles_of(v);
+                        crate::units::msvc_sort::sort_by(&mut tiles, |p, q| {
+                            p[1] < q[1] || (p[1] == q[1] && p[0] > q[0])
+                        });
+                        tiles.dedup();
+                        crate::units::uu_host::set_tiles(v, &tiles);
+                        0
+                    }
+                }
+            }
         }
         // ResearchTechnology's Bundeswehr test (`GetPower(kCivPowerBundeswehr, ...)`, then the power's technology is
         // node a's first prerequisite)

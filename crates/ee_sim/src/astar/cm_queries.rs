@@ -12,7 +12,6 @@ use crate::astar::cm_query;
 use crate::astar::continent_grid::EePoint;
 use crate::astar::hull::EeHullPoint;
 use crate::astar::manager;
-use crate::world::unit::with_units;
 use crate::world::WorldRead;
 
 fn token() -> WorldRead {
@@ -20,11 +19,18 @@ fn token() -> WorldRead {
     unsafe { WorldRead::begin() }
 }
 
-/// A unit's id (-1 for none) and tile (`mTileX`, `mTileY`).
+/// A unit's id (-1 for none) and tile (`mTileX`, `mTileY`) read from `w` by typed [`crate::ids::UnitId`].
+fn unit_facts_id_in(w: &crate::World, id: crate::ids::UnitId) -> (i64, i32, i32) {
+    w.units().get(id).map_or((-1, 0, 0), |u| (i64::from(u.rts.mUnitID), u.rts.mTileX, u.rts.mTileY))
+}
+
+/// A unit's id (-1 for none) and tile (`mTileX`, `mTileY`) read from `w`.
+fn unit_facts_in(w: &crate::World, unit: u64) -> (i64, i32, i32) {
+    w.units().id_of_handle(unit).map_or((-1, 0, 0), |id| unit_facts_id_in(w, id))
+}
+
 fn unit_facts(unit: u64) -> (i64, i32, i32) {
-    with_units(|units| {
-        units.get_by_handle(unit).map_or((-1, 0, 0), |u| (i64::from(u.rts.mUnitID), u.rts.mTileX, u.rts.mTileY))
-    })
+    crate::astar::world_view::read_world(|w| unit_facts_in(w, unit))
 }
 
 /// A unit's tile (`mTileX`, `mTileY`), for the manager's lookups by a unit.
@@ -71,8 +77,8 @@ pub fn has_shore_tile(r: &EeAStarCmRecord, tiles: &[EeHullPoint]) -> bool {
 /// `InSameContinent(first, second)`: the two units' tiles have one continent id.
 pub fn in_same_continent(r: &EeAStarCmRecord, first: u64, second: u64) -> bool {
     let q = Query::new(cap::Q_IN_SAME_CONTINENT);
-    let (a, ax, ay) = unit_facts(first);
-    let (b, bx, by) = unit_facts(second);
+    let ((a, ax, ay), (b, bx, by)) =
+        crate::astar::world_view::read_world(|w| (unit_facts_in(w, first), unit_facts_in(w, second)));
     q.i(a);
     q.i(b);
     let result = r.continent_id_at(ax, ay) == r.continent_id_at(bx, by);
@@ -191,10 +197,7 @@ pub fn remove_forest_tile(r: &mut EeAStarCmRecord, unit: u64) {
         // SAFETY: live tile handle
         if unsafe { crate::astar::world_view::ee_astar_tile_resource_kind(tl.handle()) } != 0 {
             for u in tl.units().flatten() {
-                let wood = u.class().is_some_and(|c| {
-                    let v: i32 = crate::world_field!(c.fields(), mResourceType);
-                    v as i64 == RESOURCE_WOOD
-                });
+                let wood = u.class().is_some_and(|c| c.unit_class().fields.mResourceType as i64 == RESOURCE_WOOD);
                 if wood && u.resource_amount() > 0 {
                     empty = false;
                     break;

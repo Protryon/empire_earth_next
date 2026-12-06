@@ -63,7 +63,7 @@ pub fn with_unit<R>(unit: u64, f: impl FnOnce(&UnitView) -> R) -> Option<R> {
 
 /// `GetLineOfSight()`: the stats' sight and the unit's own.
 pub fn line_of_sight(u: &UnitView) -> f32 {
-    let base: f32 = u.stats().map_or(0.0, |s| crate::world_field!(s.fields(), mLineOfSight));
+    let base: f32 = u.stats().map_or(0.0, |s| s.upgrade().fields.mLineOfSight);
     base + u.sight()
 }
 

@@ -45,10 +45,7 @@ pub(crate) unsafe fn ub_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> 
         Some(match op {
             EE_UNITS_UB_BUILD_QUEUE_CLEAR => {
                 use crate::world::unit_arrays::RawArray;
-                (*((a as usize + crate::world::heads::COMPLEX_UNIT_FIELDS)
-                    as *mut crate::world::unit_fields::EeUnitsComplexUnitFields))
-                    .mBuildQueue
-                    .clear();
+                crate::units::rec::with_unit_mut(a, |u| u.complex.mBuildQueue.clear());
                 0
             }
             EE_UNITS_UB_IS_CRUSADER => i64::from(ee_units_uc_is(a, EE_UNITS_UC_IS_CRUSADER)),

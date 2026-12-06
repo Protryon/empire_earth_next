@@ -243,8 +243,7 @@ impl GraphHost for Hooks<'_, '_> {
                 r = modifier_obj::gate_passable(neighbor as u64, g.player_id as u32);
             }
             if r && from != 0 && s.links > 0 {
-                // SAFETY: the search's goal record; live sub sectors
-                r = unsafe { modifier_obj::has_passable_link(self.goal, neighbor as u64, from as u64) };
+                r = modifier_obj::has_passable_link(&g, neighbor as u64, from as u64);
             }
             r
         };
@@ -255,8 +254,7 @@ impl GraphHost for Hooks<'_, '_> {
         let g = self.g();
         // SAFETY: as in `can_enter`
         let cost = if let Some(m) = unsafe { modifier_obj::from_handle(g.modifier) } {
-            // SAFETY: as above
-            unsafe { m.graph_cost(parent.object as u64, object as u64) }
+            m.graph_cost(parent.object as u64, object as u64)
         } else {
             // the default: 1 inside one sector, else 10 straight or 14 diagonal between the sectors' centers
             let (a, b) = (sub_sector(self.raw, parent.object), sub_sector(self.raw, object));
@@ -361,7 +359,7 @@ impl GraphSearch {
         if old != 0 {
             call(raw, EE_PATH_UNIT_DEREFERENCE, &[old], &[]);
         }
-        self.goal_mut().unit = unit as *mut c_void;
+        self.goal_mut().unit = ptr::with_exposed_provenance_mut(unit as usize);
         if unit != 0 {
             call(raw, EE_PATH_UNIT_REFERENCE, &[unit], &[]);
         }
@@ -375,11 +373,12 @@ impl GraphSearch {
 
     pub fn set_modifier(&mut self, raw: &mut Raw, modifier: u64) {
         self.release_modifier(raw);
-        self.goal_mut().modifier = modifier as *mut c_void;
+        let mod_ptr = ptr::with_exposed_provenance_mut::<c_void>(modifier as usize);
+        self.goal_mut().modifier = mod_ptr;
         // SAFETY: the caller's live route planner (or none)
-        if let Some(m) = unsafe { modifier_obj::from_handle(modifier as *const c_void) } {
+        if let Some(m) = unsafe { modifier_obj::from_handle(mod_ptr) } {
             // SAFETY: as above
-            unsafe { modifier_obj::reference(modifier as *const c_void) };
+            unsafe { modifier_obj::reference(mod_ptr) };
             m.attach_graph(self.goal);
         }
     }
@@ -508,8 +507,8 @@ impl GraphSearch {
         g.goal = to_center;
         g.start_sector = to_id;
         g.point38 = to_center;
-        g.from = from as *mut c_void;
-        g.to = to as *mut c_void;
+        g.from = ptr::with_exposed_provenance_mut(from as usize);
+        g.to = ptr::with_exposed_provenance_mut(to as usize);
         g.player_id = i[4] as i32;
         self.m.tile_x = to_center.x;
         self.m.tile_y = to_center.y;
@@ -607,8 +606,8 @@ impl GraphSearch {
         let from = call(raw, EE_PATH_GRAPH_OBJECT, &[], &[s.goal[15].into()]);
         let to = call(raw, EE_PATH_GRAPH_OBJECT, &[], &[s.goal[16].into()]);
         let g = self.goal_mut();
-        g.from = from as *mut c_void;
-        g.to = to as *mut c_void;
+        g.from = ptr::with_exposed_provenance_mut(from as usize);
+        g.to = ptr::with_exposed_provenance_mut(to as usize);
         g.flags_player = s.path_flags_player;
         g.path_flags = s.path_flags;
         g.l70 = s.goal[13];
@@ -631,7 +630,7 @@ pub struct EeAStarGraphSearchInfo {
 /// # Safety
 /// `search` a live graph search (a graph machine's handle); `out` writable.
 pub unsafe fn ee_astar_graph_search_info(search: *const c_void, out: *mut EeAStarGraphSearchInfo) {
-    let s = unsafe { &*(search as *const GraphSearch) };
+    let s = unsafe { &*search.cast::<GraphSearch>() };
     let g = s.goal();
     unsafe {
         *out = EeAStarGraphSearchInfo {
@@ -648,98 +647,100 @@ pub unsafe fn ee_astar_graph_search_info(search: *const c_void, out: *mut EeASta
 /// # Safety
 /// `h` a graph machine's handle, made by `intercept`.
 unsafe fn search<'a>(h: u64) -> &'a mut GraphSearch {
-    unsafe { &mut *(h as *mut GraphSearch) }
+    unsafe { &mut *ptr::with_exposed_provenance_mut::<GraphSearch>(h as usize) }
 }
 
 /// The graph machine operations of the path manager's host over the Rust searches (`None`: not one of them).
 pub fn intercept(op: i32, io: &mut EePathIo, raw: &mut Raw) -> Option<i64> {
     let (h, i) = (io.h, io.i);
-    // SAFETY (every `search` below): the handles are the manager's graph machines, made here
-    let r = match op {
-        EE_PATH_GM_NEW => Box::into_raw(Box::new(GraphSearch::new(i[0] as i32, i[1] as i32))) as i64,
-        EE_PATH_GM_DELETE => {
-            let s = unsafe { Box::from_raw(h[0] as *mut GraphSearch) };
-            s.destroy(raw);
-            0
-        }
-        EE_PATH_GM_COUNT => i64::from(unsafe { search(h[0]) }.st.count),
-        EE_PATH_GM_TYPE => {
-            unsafe { search(h[0]) }.machine_type = i[0] as i32;
-            0
-        }
-        EE_PATH_GM_RUN => i64::from(unsafe { search(h[0]) }.run(raw)),
-        EE_PATH_GM_FOUND => i64::from(unsafe { search(h[0]) }.m.found),
-        EE_PATH_GM_SET_REV_LIMIT => {
-            unsafe { search(h[0]) }.goal_mut().rev_limit = i[0] as i32;
-            0
-        }
-        EE_PATH_GM_REV_LIMIT => i64::from(unsafe { search(h[0]) }.goal().rev_limit),
-        EE_PATH_GM_STEPS => i64::from(unsafe { search(h[0]) }.m.steps),
-        EE_PATH_GM_RESET => {
-            unsafe { search(h[0]) }.reset(raw);
-            0
-        }
-        EE_PATH_GM_RELEASE => {
-            let s = unsafe { search(h[0]) };
-            s.reset(raw);
-            s.m.found = false;
-            if i[0] != 0 {
-                s.release_modifier(raw);
-                s.set_unit(raw, 0);
+    // SAFETY (every `search` / `Box::from_raw` below): the handles are the manager's graph machines, made here
+    unsafe {
+        let r = match op {
+            EE_PATH_GM_NEW => Box::into_raw(Box::new(GraphSearch::new(i[0] as i32, i[1] as i32))) as i64,
+            EE_PATH_GM_DELETE => {
+                let s = Box::from_raw(ptr::with_exposed_provenance_mut::<GraphSearch>(h[0] as usize));
+                s.destroy(raw);
+                0
             }
-            0
-        }
-        EE_PATH_GM_START => {
-            unsafe { search(h[0]) }.start(raw, io);
-            0
-        }
-        EE_PATH_GRAPH_REVS => {
-            let s = unsafe { search(h[0]) };
-            let g = s.goal();
-            let (_, w) = ask(raw, EE_PATH_GRAPH_REVS_WORLD, &[g.unit as u64], &i[..4]);
-            io.i[0] = w.i[0];
-            io.i[1] = i64::from(g.path_flags[w.i[1] as usize]);
-            io.i[2] = w.i[2];
-            0
-        }
-        EE_PATH_SET_MAX_REVS if i[0] != 0 => {
-            unsafe { search(h[0]) }.goal_mut().max_revs = i[1] as i32;
-            0
-        }
-        EE_PATH_REQUEST_UNIT_PATHS => {
-            // RequestUnitPaths: the path's sub sectors to the unit or the request; whether it reached the goal's
-            let s = unsafe { search(h[0]) };
-            let path = s.path();
-            let g = s.goal();
-            call(
-                raw,
-                EE_PATH_APPLY_GRAPH_PATH,
-                &[path.as_ptr() as u64, h[1], h[2], g.from as u64],
-                &[path.len() as i64],
-            );
-            let to = i64::from(sub_sector(raw, g.to as Obj).id as u16);
-            i64::from(to == i64::from(s.m.sector))
-        }
-        EE_PATH_GM_SAVE => {
-            let s = unsafe { search(h[0]) };
-            // SAFETY: the record and the bytes are the caller's
-            let (out, bytes) = unsafe { (&mut *(h[1] as *mut EePathSavedGraph), &mut *(h[2] as *mut Vec<u8>)) };
-            i64::from(s.save(raw, out, bytes))
-        }
-        EE_PATH_GM_LOAD => {
-            let s = unsafe { search(h[0]) };
-            // SAFETY: the record and the bytes are the caller's
-            let rec = unsafe { &*(h[1] as *const EePathSavedGraph) };
-            let bytes: &[u8] = if i[1] == 0 || i[0] == 0 {
-                &[]
-            } else {
-                unsafe { std::slice::from_raw_parts(i[0] as *const u8, i[1] as usize) }
-            };
-            i64::from(s.load(raw, rec, h[2], h[3], bytes))
-        }
-        _ => return None,
-    };
-    Some(r)
+            EE_PATH_GM_COUNT => i64::from(search(h[0]).st.count),
+            EE_PATH_GM_TYPE => {
+                search(h[0]).machine_type = i[0] as i32;
+                0
+            }
+            EE_PATH_GM_RUN => i64::from(search(h[0]).run(raw)),
+            EE_PATH_GM_FOUND => i64::from(search(h[0]).m.found),
+            EE_PATH_GM_SET_REV_LIMIT => {
+                search(h[0]).goal_mut().rev_limit = i[0] as i32;
+                0
+            }
+            EE_PATH_GM_REV_LIMIT => i64::from(search(h[0]).goal().rev_limit),
+            EE_PATH_GM_STEPS => i64::from(search(h[0]).m.steps),
+            EE_PATH_GM_RESET => {
+                search(h[0]).reset(raw);
+                0
+            }
+            EE_PATH_GM_RELEASE => {
+                let s = search(h[0]);
+                s.reset(raw);
+                s.m.found = false;
+                if i[0] != 0 {
+                    s.release_modifier(raw);
+                    s.set_unit(raw, 0);
+                }
+                0
+            }
+            EE_PATH_GM_START => {
+                search(h[0]).start(raw, io);
+                0
+            }
+            EE_PATH_GRAPH_REVS => {
+                let g = search(h[0]).goal();
+                let (_, w) = ask(raw, EE_PATH_GRAPH_REVS_WORLD, &[g.unit as u64], &i[..4]);
+                io.i[0] = w.i[0];
+                io.i[1] = i64::from(g.path_flags[w.i[1] as usize]);
+                io.i[2] = w.i[2];
+                0
+            }
+            EE_PATH_SET_MAX_REVS if i[0] != 0 => {
+                search(h[0]).goal_mut().max_revs = i[1] as i32;
+                0
+            }
+            EE_PATH_REQUEST_UNIT_PATHS => {
+                // RequestUnitPaths: the path's sub sectors to the unit or the request; whether it reached the goal's
+                let s = search(h[0]);
+                let path = s.path();
+                let g = s.goal();
+                call(
+                    raw,
+                    EE_PATH_APPLY_GRAPH_PATH,
+                    &[path.as_ptr() as u64, h[1], h[2], g.from as u64],
+                    &[path.len() as i64],
+                );
+                let to = i64::from(sub_sector(raw, g.to as Obj).id as u16);
+                i64::from(to == i64::from(s.m.sector))
+            }
+            EE_PATH_GM_SAVE => {
+                let s = search(h[0]);
+                let (out, bytes) = (
+                    &mut *ptr::with_exposed_provenance_mut::<EePathSavedGraph>(h[1] as usize),
+                    &mut *ptr::with_exposed_provenance_mut::<Vec<u8>>(h[2] as usize),
+                );
+                i64::from(s.save(raw, out, bytes))
+            }
+            EE_PATH_GM_LOAD => {
+                let s = search(h[0]);
+                let rec = &*ptr::with_exposed_provenance::<EePathSavedGraph>(h[1] as usize);
+                let bytes: &[u8] = if i[1] == 0 || i[0] == 0 {
+                    &[]
+                } else {
+                    std::slice::from_raw_parts(ptr::with_exposed_provenance::<u8>(i[0] as usize), i[1] as usize)
+                };
+                i64::from(s.load(raw, rec, h[2], h[3], bytes))
+            }
+            _ => return None,
+        };
+        Some(r)
+    }
 }
 
 #[cfg(test)]
@@ -781,7 +782,10 @@ mod tests {
                 0
             }
             EE_PATH_GRAPH_TERRAIN_FLAGS => {
-                unsafe { (*(io.h[1] as *mut EeAStarGraphGoalRec)).path_flags[1] = true };
+                unsafe {
+                    (*core::ptr::with_exposed_provenance_mut::<EeAStarGraphGoalRec>(io.h[1] as usize)).path_flags[1] =
+                        true
+                };
                 0
             }
             _ => panic!("unexpected op {op}"),
@@ -790,7 +794,7 @@ mod tests {
 
     /// a sub sector's handle: its id
     fn handle(id: usize) -> *mut c_void {
-        id as *mut c_void
+        core::ptr::without_provenance_mut(id)
     }
 
     #[test]

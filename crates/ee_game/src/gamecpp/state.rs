@@ -381,7 +381,7 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
     if error == 0 {
         if h(O::ValidateSaveGameFile, *file, &[pa(err)]) != 0 {
             // (EEGameStateLoader(&gGameState).Load(*file))
-            let game_state = std::ptr::addr_of_mut!(super::global_objects::gGameState) as *mut c_void;
+            let game_state = super::global_objects::gGameState.as_mut_ptr() as *mut c_void;
             if super::persist_save::ee_gamecpp_loader_load(game_state, *file as *mut c_void) {
                 result = true;
             } else {

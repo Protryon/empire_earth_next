@@ -104,9 +104,8 @@ fn unit_creation_runs_the_kind_body_or_the_base() {
 fn the_air_sound_hands_its_out_pointers() {
     let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 6);
     let (mut v, mut p, mut q) = (1.0f32, 2.0f32, 3.0f32);
-    let outs = SoundOuts { volume: &mut v, pan: &mut p, pitch: &mut q };
-    // SAFETY: local outs
-    unsafe { sound(&mut h, 1, 2, 3, outs) };
+    let mut outs = SoundOuts { volume: &mut v, pan: &mut p, pitch: &mut q };
+    sound(&mut h, 1, 2, 3, &mut outs);
     assert_eq!(h.args(EE_UNITS_UCK_D_AIR_SOUND).len(), 1);
     assert_eq!(h.args(EE_UNITS_UCK_D_AIR_SOUND)[0].0, 2);
 }

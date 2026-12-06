@@ -849,9 +849,7 @@ impl FfiHost {
 
 /// The airport's `mExitingUnitID` (a live complex unit's record).
 fn exiting_unit_id(unit: Unit) -> i64 {
-    let at = unit as usize + crate::world::heads::COMPLEX_UNIT_FIELDS;
-    // SAFETY: the live airport the control holds
-    unsafe { (*(at as *const crate::world::unit_fields::EeUnitsComplexUnitFields)).mExitingUnitID as i64 }
+    crate::units::rec::with_unit(unit as u64, |u| u.complex.mExitingUnitID as i64).unwrap_or(-1)
 }
 
 /// The host every control calls, given by the first `ee_units_atc_new` (the game's: [`ee_units_atc_new_game`]).
@@ -883,7 +881,6 @@ mod game {
     use super::*;
     use crate::units::cu_body::game::ee_units_cu_body as cu_body;
     use crate::units::cu_world::{EE_UNITS_CU_DO_FIND_PASSENGER, EE_UNITS_CU_DO_SET_HOME_BASE};
-    use crate::world::unit_fields::EeUnitsComplexUnitFields;
 
     extern "C" {
         fn fputs(text: *const std::ffi::c_char, file: *mut c_void) -> std::ffi::c_int;
@@ -892,15 +889,11 @@ mod game {
     /// `kActionRequestLanding`
     const ACTION_REQUEST_LANDING: i64 = 1021;
 
-    fn complex(unit: *mut c_void) -> *mut EeUnitsComplexUnitFields {
-        (unit as usize + crate::world::heads::COMPLEX_UNIT_FIELDS) as *mut EeUnitsComplexUnitFields
-    }
-
     /// `unit->GetUnitClass()`
     fn class_of(unit: *mut c_void) -> *mut c_void {
         // SAFETY: the control's live unit (its caller holds the world)
         let t = unsafe { crate::world::WorldRead::begin() };
-        unsafe { crate::world::UnitView::of(&t, unit as u64) }
+        crate::units::rec::unit_view(&t, unit as u64)
             .and_then(|u| u.class())
             .map_or(std::ptr::null_mut(), |c| c.handle() as usize as *mut c_void)
     }
@@ -921,15 +914,19 @@ mod game {
             match op {
                 EE_UNITS_ATC_REFERENCE => crate::units::cu_fwd_view::unit_reference(unit as u64),
                 EE_UNITS_ATC_DEREFERENCE => crate::units::cu_fwd_view::unit_dereference(unit as u64),
-                EE_UNITS_ATC_SET_CLEARANCE => (*complex(unit)).mIsClearanceGranted = io.a != 0,
+                EE_UNITS_ATC_SET_CLEARANCE => {
+                    crate::units::rec::with_unit_mut(unit as u64, |u| u.complex.mIsClearanceGranted = io.a != 0);
+                }
                 EE_UNITS_ATC_FIND_PASSENGER => {
                     return cu_body(EE_UNITS_CU_DO_FIND_PASSENGER, unit, io.a as u32 as i64, 0, 0);
                 }
                 // `SetExitingUnitID(-1)`: written when it differs
                 EE_UNITS_ATC_CLEAR_EXITING => {
-                    if (*complex(unit)).mExitingUnitID != -1 {
-                        (*complex(unit)).mExitingUnitID = -1;
-                    }
+                    crate::units::rec::with_unit_mut(unit as u64, |u| {
+                        if u.complex.mExitingUnitID != -1 {
+                            u.complex.mExitingUnitID = -1;
+                        }
+                    });
                 }
                 EE_UNITS_ATC_KILL => {
                     crate::units::unit_calls::game::ee_units_unit_call(
@@ -1072,11 +1069,10 @@ struct Tiles;
 impl AtcHost for Tiles {
     fn call(&mut self, op: i32, unit: Unit, _other: Unit, io: &mut EeUnitsAtcIo) -> i64 {
         if op == EE_UNITS_ATC_TILE {
-            let at = unit as usize + crate::world::heads::RTS_UNIT_FIELDS;
-            // SAFETY: a live unit's record (the caller's contract)
-            let r = unsafe { &*(at as *const crate::world::unit_fields::EeUnitsRtsUnitFields) };
-            io.a = r.mTileX as _;
-            io.b = r.mTileY as _;
+            crate::units::rec::with_unit(unit as u64, |u| {
+                io.a = u.rts.mTileX as _;
+                io.b = u.rts.mTileY as _;
+            });
         }
         0
     }

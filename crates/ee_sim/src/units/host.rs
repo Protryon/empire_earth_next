@@ -425,12 +425,35 @@ pub mod game {
     /// the world views (the units' round 1: the host's plain reads moved here).
     use crate::units::patrol_group as pg;
 
+    /// Runs `f` inside a `WorldRead` token (simulation thread holds the world).
+    fn read_world_view<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
+        // SAFETY: a decision runs inside the C++ call that holds the world
+        let t = unsafe { crate::world::WorldRead::begin() };
+        f(&t)
+    }
+
+    /// Runs `f` on a live `PlayerView`.
+    fn with_player<R>(player: HostRef, f: impl FnOnce(crate::world::view::PlayerView<'_>) -> R) -> Option<R> {
+        read_world_view(|t| {
+            // SAFETY: the player is live while the world is held
+            let p = unsafe { crate::world::view::PlayerView::of(t, player.0 as u64) }?;
+            Some(f(p))
+        })
+    }
+
+    /// Wraps a handle integer as a [`HostRef`].
+    fn href(v: u64) -> HostRef {
+        HostRef(std::ptr::with_exposed_provenance_mut(v as usize))
+    }
+
+    /// Wraps a goal handle integer as a [`GoalHandle`].
+    fn goal_from_u64(v: u64) -> Option<GoalHandle> {
+        GoalHandle::from_ptr(std::ptr::with_exposed_provenance_mut(v as usize))
+    }
+
     /// The player's id (`mPlayerID`)
     fn player_id(player: HostRef) -> u32 {
-        // SAFETY: as view_of's; the player is live
-        let t = unsafe { crate::world::WorldRead::begin() };
-        // SAFETY: as above
-        unsafe { crate::world::view::PlayerView::of(&t, player.0 as u64) }.map_or(0, |p| p.id())
+        with_player(player, |p| p.id()).unwrap_or(0)
     }
 
     /// A store on the active group's record (`EeUnitsActiveGroupFields`).
@@ -467,10 +490,10 @@ pub mod game {
         if id == u32::MAX {
             return None;
         }
-        // SAFETY: a decision runs inside the C++ call that holds the world; a registered unit is live
-        let t = unsafe { crate::world::WorldRead::begin() };
-        let u = crate::world::UnitView::by_id(&t, id)?;
-        Some(f(&u))
+        read_world_view(|t| {
+            let u = crate::world::UnitView::by_id(t, id)?;
+            Some(f(&u))
+        })
     }
 
     use crate::units::uh_body::{self as uh, game::UhGame};
@@ -566,7 +589,7 @@ pub mod game {
             pg::game_add_point(route, x as f32, y as f32, player_id(player))
         }
         fn unit_patrol_group(&mut self, unit: u32) -> HostRef {
-            HostRef(view_of(unit, |u| u.patrol_group_handle()).unwrap_or(0) as usize as *mut c_void)
+            href(view_of(unit, |u| u.patrol_group_handle()).unwrap_or(0))
         }
         fn object_unit_type(&mut self, unit: u32) -> i64 {
             view_of(unit, |u| u.class().map_or(-1, |c| c.unit_type() as i64)).unwrap_or(-1)
@@ -604,7 +627,7 @@ pub mod game {
             pg::game_insert_at(route, x, y, player_id(player), object as usize as u64)
         }
         fn unit_goal_patrol_route(&mut self, unit: u32) -> HostRef {
-            HostRef(uh::unit_goal_patrol_route(&mut UhGame, unit) as usize as *mut c_void)
+            href(uh::unit_goal_patrol_route(&mut UhGame, unit))
         }
         fn patrol_add_point(&mut self, route: HostRef, x: f32, y: f32, player: HostRef) {
             pg::game_add_point(route.0 as usize as u64, x, y, player_id(player))
@@ -638,7 +661,7 @@ pub mod game {
             end: (f32, f32),
         ) -> (HostRef, usize) {
             let (pieces, count) = uh::wall_plan(&mut UhGame, player.0 as usize as u64, technology, start, end);
-            (HostRef(pieces as usize as *mut c_void), count)
+            (href(pieces), count)
         }
         fn wall_build(&mut self, group: HostRef, pieces: HostRef) {
             // SAFETY: the group's live list of pieces (uu_world.rs build_wall)
@@ -655,7 +678,7 @@ pub mod game {
             view_of(unit, |u| {
                 let carries = u.class().is_some_and(|c| {
                     matches!(c.category(), 0x10 | 0x11 | 0x12 | 0x21 | 0x1d)
-                        || crate::world_field!(c.fields(), mIsParatrooperBomber)
+                        || c.unit_class().fields.mIsParatrooperBomber
                 });
                 carries && u.complex_unit().is_some_and(|c| c.cargo_len() > 0)
             })
@@ -673,19 +696,15 @@ pub mod game {
             self.player_event(player, x, y, 0x7c3b)
         }
         fn technology_unit_class(&mut self, player: HostRef, technology: i32) -> Option<i64> {
-            // SAFETY: as view_of's; the player is live
-            let t = unsafe { crate::world::WorldRead::begin() };
-            // SAFETY: as above
-            let p = unsafe { crate::world::view::PlayerView::of(&t, player.0 as u64) }?;
-            let node = p.tech_tree()?.node(i64::from(technology))?;
-            Some(node.data().map_or(-1, |d| crate::world_field!(d, mUnitClass) as i64))
+            with_player(player, |p| {
+                let node = p.tech_tree()?.node(i64::from(technology))?;
+                // SAFETY: live tech node data while `WorldRead` token lives
+                Some(node.data().map_or(-1, |d| unsafe { (*d.ptr()).mUnitClass } as i64))
+            })
+            .flatten()
         }
         fn player_num_capitols(&mut self, player: HostRef) -> i64 {
-            // SAFETY: a body runs inside the C++ call that holds the world; its players are live
-            let t = unsafe { crate::world::WorldRead::begin() };
-            // SAFETY: as above
-            unsafe { crate::world::PlayerView::of(&t, player.0 as u64) }
-                .map_or(0, |p| crate::world_field!(p.saved(), mNumCapitols) as i64)
+            with_player(player, |p| p.player().saved.mNumCapitols as i64).unwrap_or(0)
         }
         // `c_long` is 32 bits on Windows and 64 elsewhere: the cast is needed there
         #[allow(clippy::unnecessary_cast)]
@@ -787,24 +806,25 @@ pub mod game {
         }
         fn calamity_of(&mut self, player: HostRef, technology: i32) -> Option<(HostRef, i32, bool)> {
             let (class, class_enum, all) = uh::calamity_of(&mut UhGame, player.0 as usize as u64, technology);
-            (class != 0).then_some((HostRef(class as usize as *mut c_void), class_enum, all))
+            (class != 0).then_some((href(class), class_enum, all))
         }
         fn calamity_can_cast_at(&mut self, class: HostRef, unit: u32, x: i32, y: i32, target: u32) -> i64 {
             uh::calamity_can_cast_at(&mut UhGame, class.0 as usize as u64, unit, x, y, target)
         }
         fn technology_contains(&mut self, player: HostRef, technology: i32, unit_type: i64) -> bool {
             // `mTechnologies->Get(technology)->Contains(unit_type)` (nodes.rs)
-            // SAFETY: as view_of's; the player is live
-            let t = unsafe { crate::world::WorldRead::begin() };
-            // SAFETY: as above
-            let Some(p) = (unsafe { crate::world::view::PlayerView::of(&t, player.0 as u64) }) else { return false };
-            p.tech_tree().and_then(|tree| tree.node(i64::from(technology))).and_then(|n| n.data()).is_some_and(|d| {
-                // SAFETY: the node's live data record
-                unsafe { &*d.ptr() }.contains_class(unit_type as i32)
+            with_player(player, |p| {
+                p.tech_tree().and_then(|tree| tree.node(i64::from(technology))).and_then(|n| n.data()).is_some_and(
+                    |d| {
+                        // SAFETY: the node's live data record
+                        unsafe { &*d.ptr() }.contains_class(unit_type as i32)
+                    },
+                )
             })
+            .unwrap_or(false)
         }
         fn unit_power(&mut self, unit: u32) -> i64 {
-            view_of(unit, |u| crate::world_field!(u.complex(), mPower) as i64).unwrap_or(0)
+            view_of(unit, |u| u.power()).unwrap_or(0)
         }
         fn calamity_cost(&mut self, class: HostRef) -> i64 {
             // `GetCost()`: the class's record (at its address: the class has no vtable)
@@ -813,7 +833,7 @@ pub mod game {
         }
         fn unit_player(&mut self, unit: u32) -> HostRef {
             // the unit's mPlayer
-            HostRef(view_of(unit, |u| u.player().map_or(0, |p| p.handle())).unwrap_or(0) as usize as *mut c_void)
+            href(view_of(unit, |u| u.player().map_or(0, |p| p.handle())).unwrap_or(0))
         }
         fn group_split_calamity_casters(
             &mut self,
@@ -834,9 +854,7 @@ pub mod game {
         }
         fn goal_clone(&mut self, goal: &GoalHandle) -> Option<GoalHandle> {
             // SAFETY: a goal the host created and nothing consumed
-            GoalHandle::from_ptr(
-                unsafe { crate::units::goal_spec::clone(goal.as_ptr() as usize as u64) } as usize as *mut c_void
-            )
+            goal_from_u64(unsafe { crate::units::goal_spec::clone(goal.as_ptr() as usize as u64) })
         }
         fn group_remove_unit(&mut self, group: HostRef, unit: u32) {
             // `UnitOf(unit)->GetComplexUnit()`
@@ -882,17 +900,15 @@ pub mod game {
             view_of(unit, |u| u.stats().map_or(0, |s| s.max_hit_points())).unwrap_or(0)
         }
         fn unit_garrison_capacity(&mut self, unit: u32) -> i64 {
-            view_of(unit, |u| u.class().map_or(0, |c| crate::world_field!(c.fields(), mGarrisonCapacity) as i64))
-                .unwrap_or(0)
+            view_of(unit, |u| u.class().map_or(0, |c| c.unit_class().fields.mGarrisonCapacity as i64)).unwrap_or(0)
         }
         fn unit_has_tile_node(&mut self, unit: u32) -> bool {
             view_of(unit, |u| u.has_tile_node()).unwrap_or(false)
         }
         fn unit_shares_rally_point(&mut self, unit: u32, unit_type: i64) -> bool {
-            // SAFETY: the class view's record is live while the view is
             view_of(unit, |u| {
-                u.class().is_some_and(|c| unsafe {
-                    crate::units::cls_answers::shares_rally_point(&*c.fields().ptr(), unit_type as u64)
+                u.class().is_some_and(|c| {
+                    crate::units::cls_answers::shares_rally_point(&c.unit_class().fields, unit_type as u64)
                 })
             })
             .unwrap_or(false)
@@ -938,10 +954,10 @@ pub mod game {
                 return None;
             }
             // SAFETY: the unit's live goal
-            GoalHandle::from_ptr(unsafe { crate::units::goal_spec::clone(goal) } as usize as *mut c_void)
+            goal_from_u64(unsafe { crate::units::goal_spec::clone(goal) })
         }
         fn garrison_rally_load(&mut self, garrison: u32) -> Option<GoalHandle> {
-            GoalHandle::from_ptr(uh::garrison_rally_load(&mut UhGame, garrison) as usize as *mut c_void)
+            goal_from_u64(uh::garrison_rally_load(&mut UhGame, garrison))
         }
         fn object_record(&mut self, unit: u32) -> Option<EeUnitRecord> {
             // a unit the store does not hold, read on the object (rally.rs `selected`): the fields
@@ -958,15 +974,14 @@ pub mod game {
                     tile_x: x,
                     tile_y: y,
                     goal_kind: -1,
-                    domains: class.map_or(0, |c| crate::world_field!(c.fields(), mDomains)),
+                    domains: class.map_or(0, |c| c.domains()),
                     land_building: u8::from(class.is_some_and(|c| c.land_building())),
                     ..EeUnitRecord::default()
                 }
             })
         }
         fn unit_air_traffic_type(&mut self, unit: u32) -> i64 {
-            view_of(unit, |u| u.class().map_or(0, |c| crate::world_field!(c.fields(), mAirTrafficType) as i64))
-                .unwrap_or(0)
+            view_of(unit, |u| u.class().map_or(0, |c| c.unit_class().fields.mAirTrafficType as i64)).unwrap_or(0)
         }
         fn unit_queue_clear(&mut self, unit: u32, queue: i64) {
             if let Some(q) =
@@ -990,9 +1005,8 @@ pub mod game {
         }
         fn unit_action_changed(&mut self, unit: u32) {
             let complex = by_id(unit);
-            let class = crate::world::unit::with_units(|units| {
-                units.get_by_handle(complex as u64).map_or(std::ptr::null_mut(), |u| u.unit.mUnitClass as *mut c_void)
-            });
+            let class = crate::units::rec::with_unit(complex as u64, |u| u.unit.mUnitClass as *mut c_void)
+                .unwrap_or(std::ptr::null_mut());
             // SAFETY: a registered unit is live; its class's ActionChanged
             unsafe {
                 crate::units::uck_kinds::game::ee_units_uck_call(
@@ -1013,22 +1027,20 @@ pub mod game {
             uh::unit_load_traits(&mut UhGame, unit)
         }
         fn unit_load_goal(&mut self, unit: u32, kind: u8) -> HostRef {
-            HostRef(uh::unit_load_goal(&mut UhGame, unit, kind) as usize as *mut c_void)
+            href(uh::unit_load_goal(&mut UhGame, unit, kind))
         }
         fn load_goal_add_units(&mut self, goal: HostRef, units: &[u32]) {
             uh::load_goal_add_units(&mut UhGame, goal.0 as usize as u64, units)
         }
         fn load_goal_new(&mut self, kind: u8, carrier: u32, units: &[u32], flag: bool) -> HostRef {
-            HostRef(uh::load_goal_new(&mut UhGame, kind, carrier, units, flag) as usize as *mut c_void)
+            href(uh::load_goal_new(&mut UhGame, kind, carrier, units, flag))
         }
         fn load_goal_fields(&mut self, goal: HostRef) -> (bool, i64, i64) {
             uh::load_goal_fields(&mut UhGame, goal.0 as usize as u64)
         }
         fn load_goal_clone(&mut self, goal: HostRef) -> Option<GoalHandle> {
             // SAFETY: a live load goal the unit's queue holds
-            GoalHandle::from_ptr(
-                unsafe { crate::units::goal_spec::clone(goal.0 as usize as u64) } as usize as *mut c_void
-            )
+            goal_from_u64(unsafe { crate::units::goal_spec::clone(goal.0 as usize as u64) })
         }
         fn unit_take_load_goal(&mut self, unit: u32, goal: HostRef) {
             let object = crate::units::goal_spec::resolve(unit);
@@ -1086,11 +1098,8 @@ pub mod game {
         }
         fn unit_research_state(&mut self, unit: u32) -> (i64, i64, bool) {
             // GetBuildQueueSize(), mCurrentResearch, mIsDisabled
-            view_of(unit, |u| {
-                let disabled: bool = crate::world_field!(u.complex(), mIsDisabled);
-                (u.build_queue_len() as i64, u.current_research(), disabled)
-            })
-            .unwrap_or((0, 0, false))
+            view_of(unit, |u| (u.build_queue_len() as i64, u.current_research(), u.complex_fields().mIsDisabled))
+                .unwrap_or((0, 0, false))
         }
         fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool) {
             // SAFETY: a registered unit is live
@@ -1110,39 +1119,33 @@ pub mod game {
             };
         }
         fn player_hack_class(&mut self, player: HostRef) -> i32 {
-            // SAFETY: as player_num_capitols
-            let t = unsafe { crate::world::WorldRead::begin() };
-            // SAFETY: as above
-            unsafe { crate::world::PlayerView::of(&t, player.0 as u64) }
-                .map_or(0, |p| crate::world_field!(p.fields(), mHackUnitClass) as i32)
+            with_player(player, |p| p.player().fields.mHackUnitClass as i32).unwrap_or(0)
         }
         fn unit_class_count(&mut self) -> i64 {
-            // SAFETY: a decision runs inside the C++ call that holds the world
-            let t = unsafe { crate::world::WorldRead::begin() };
-            crate::world::view::ClassView::count(&t) as i64
+            read_world_view(|t| crate::world::view::ClassView::count(t) as i64)
         }
         fn unit_class_info(&mut self, unit_type: i32) -> Option<(i64, bool)> {
-            // SAFETY: as above
-            let t = unsafe { crate::world::WorldRead::begin() };
-            let c = crate::world::view::ClassView::by_index(&t, usize::try_from(unit_type).ok()?)?;
-            Some((c.category() as i64, c.land_building()))
+            read_world_view(|t| {
+                let c = crate::world::view::ClassView::by_index(t, usize::try_from(unit_type).ok()?)?;
+                Some((c.category() as i64, c.land_building()))
+            })
         }
         fn player_class_scale(&mut self, player_id: i64, unit_type: i32) -> f32 {
             // `gWorld.mPlayers[player_id]->mUnitClassUpgrades[gUnitClassTable[unit_type]->mUnitType]->mScale`
-            // SAFETY: as above
-            let t = unsafe { crate::world::WorldRead::begin() };
-            let Some(player) = crate::world::WorldView::global(&t).and_then(|w| w.player(player_id as usize)) else {
-                return 0.0;
-            };
-            let Some(class) = crate::world::view::ClassView::by_index(&t, unit_type as usize) else { return 0.0 };
-            let upgrade = crate::units::player_upgrades::at(player.handle(), class.unit_type() as usize);
-            // SAFETY: as above
-            unsafe { crate::world::StatsView::of(&t, upgrade) }.map_or(0.0, |s| s.scale())
+            read_world_view(|t| {
+                let Some(player) = crate::world::WorldView::global(t).and_then(|w| w.player(player_id as usize)) else {
+                    return 0.0;
+                };
+                let Some(class) = crate::world::view::ClassView::by_index(t, unit_type as usize) else { return 0.0 };
+                let upgrade = crate::units::player_upgrades::at(player.handle(), class.unit_type() as usize);
+                // SAFETY: live upgrade for the player
+                unsafe { crate::world::StatsView::of(t, upgrade) }.map_or(0.0, |s| s.scale())
+            })
         }
         fn map_has_tile(&mut self, x: i64, y: i64) -> bool {
-            // SAFETY: as above
-            let t = unsafe { crate::world::WorldRead::begin() };
-            crate::world::WorldView::global(&t).and_then(|w| w.map()).and_then(|m| m.tile(x, y)).is_some()
+            read_world_view(|t| {
+                crate::world::WorldView::global(t).and_then(|w| w.map()).and_then(|m| m.tile(x, y)).is_some()
+            })
         }
         fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64) {
             uh::hack_create_unit(&mut UhGame, unit_type, x, y, player_id)

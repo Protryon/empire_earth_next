@@ -48,7 +48,7 @@ pub fn from_record(rr: &RequestRecord) -> u64 {
 /// `h` a live request.
 pub unsafe fn get<'a>(h: u64) -> &'a mut PathRequest {
     // SAFETY: the caller's contract
-    unsafe { &mut *(h as *mut PathRequest) }
+    unsafe { &mut *core::ptr::with_exposed_provenance_mut::<PathRequest>(h as usize) }
 }
 
 /// The request's saved record (`EERequestRecordOf`).
@@ -81,7 +81,7 @@ pub unsafe fn dereference(h: u64) {
     q.refs = q.refs.wrapping_sub(1);
     if q.refs == 0 {
         // SAFETY: made by `new` or `from_record`; the last reference
-        drop(unsafe { Box::from_raw(h as *mut PathRequest) });
+        drop(unsafe { Box::from_raw(core::ptr::with_exposed_provenance_mut::<PathRequest>(h as usize)) });
     }
 }
 
@@ -244,7 +244,7 @@ pub fn request_path(
         player,
         from: (from.0 as i32, from.1 as i32),
         to: (to.0 as i32, to.1 as i32),
-        flags: flags as *const EePathAsgFlags as u64,
+        flags: core::ptr::from_ref(flags) as usize as u64,
         kind,
         revs,
         modifier,
@@ -279,10 +279,9 @@ pub unsafe fn cancel_and_release(h: u64) {
 pub unsafe fn path_reachable(unit: u64, from: (i32, i32), to: (i32, i32)) -> bool {
     use crate::astar::pm_host::sub_sector_at;
     let (class, player) = {
-        let id = crate::world::unit::with_units(|units| units.id_of_handle(unit)).expect("a live unit");
         // SAFETY: the goal's calls run on the simulation thread, which holds the world
         let t = unsafe { crate::world::WorldRead::begin() };
-        let u = crate::world::UnitView::of_id(&t, id).expect("a live unit");
+        let u = crate::astar::world_view::unit_view(&t, unit).expect("a live unit");
         (u.class().map_or(0, |c| c.handle()), u.player().map_or(0, |p| i64::from(p.id())))
     };
     let flags = EePathAsgFlags { player: 0, flags: crate::units::gather_spot::class_terrain_flags(class, unit) };
@@ -297,10 +296,9 @@ pub unsafe fn path_reachable(unit: u64, from: (i32, i32), to: (i32, i32)) -> boo
         // SAFETY: listed sub sectors are live objects with their lists
         let neighbor = first != 0
             && second != 0
-            && unsafe { crate::astar::cm_io::sub(first).lists.as_ref() }.is_some_and(|l| l.neighbors.contains(&second));
+            && unsafe { crate::astar::cm_io::sub(first).lists() }.is_some_and(|l| l.neighbors.contains(&second));
         if !reachable && neighbor {
-            // SAFETY: as above; the 17 flags
-            reachable = unsafe { crate::astar::modifier_obj::sub_sector_links_blocked(first, second, &flags.flags) };
+            reachable = crate::astar::modifier_obj::sub_sector_links_blocked(first, second, &flags.flags);
         }
     }
     // SAFETY: the reference made above
@@ -337,10 +335,13 @@ mod tests {
         unsafe {
             reference(h);
             set_path(h, &[(1, 1), (5, 6), (9, 9)], 42);
-            assert!(ee_path_request_done(h as *const c_void));
-            assert_eq!(ee_path_request_tiles(h as *const c_void, std::ptr::null_mut(), 0), 3);
+            assert!(ee_path_request_done(core::ptr::with_exposed_provenance(h as usize)));
+            assert_eq!(
+                ee_path_request_tiles(core::ptr::with_exposed_provenance(h as usize), std::ptr::null_mut(), 0),
+                3
+            );
             let mut out = [0 as i32; 4];
-            assert_eq!(ee_path_request_tiles(h as *const c_void, out.as_mut_ptr(), 2), 3);
+            assert_eq!(ee_path_request_tiles(core::ptr::with_exposed_provenance(h as usize), out.as_mut_ptr(), 2), 3);
             assert_eq!(out, [1, 1, 5, 6]);
             assert_eq!(record(h).r.length, 42);
             dereference(h);

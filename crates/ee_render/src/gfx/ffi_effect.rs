@@ -62,7 +62,6 @@ impl EffectFile for File<'_> {
 }
 
 /// The world a smoke generator calls into (`context`: the effect).
-#[repr(C)]
 pub struct EeGfxSmokeHost {
     pub context: *mut c_void,
     pub tag_point: extern "C" fn(context: *mut c_void, index: u32, point: *mut Ge3DPoint),
@@ -235,7 +234,6 @@ pub unsafe fn ee_gfx_effect_ambient_new(
 }
 
 /// The world the damage controller calls into (`context`: the effect).
-#[repr(C)]
 pub struct EeGfxDamagedHost {
     pub context: *mut c_void,
     /// `CreateUnitEffect(unit, linked effect 1 (or 2: `secondary`), &handle, 0, index, 0)`: the handle
@@ -316,7 +314,6 @@ pub unsafe fn ee_gfx_effect_save_damaged(
 }
 
 /// The emitter's line effects (`context`: the effect).
-#[repr(C)]
 pub struct EeGfxEmitterHost {
     pub context: *mut c_void,
     pub line: extern "C" fn(context: *mut c_void, start: *const Ge3DPoint, direction: *const Ge3DPoint) -> i32,
@@ -325,7 +322,6 @@ pub struct EeGfxEmitterHost {
 // ---- the weather storms (effect_storm.rs)
 
 /// The world a storm reads and calls into (`context`: the effect).
-#[repr(C)]
 pub struct EeGfxStormHost {
     pub context: *mut c_void,
     /// the map has the tile

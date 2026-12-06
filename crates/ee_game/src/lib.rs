@@ -327,6 +327,8 @@ pub unsafe fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_char)) {
             )
         },
         scenario_world: gamecpp::scenario_world::answer,
+        world_read: |caller, f| sim_world::with_world_at(caller, |w| f(w)),
+        world_write: |caller, f| sim_world::with_world_mut_at(caller, |w| f(w)),
     });
     // the game's list box classes' overrides (ee_ui listobj.rs EeUiListKind: screens list_kinds.rs)
     #[cfg(not(test))]

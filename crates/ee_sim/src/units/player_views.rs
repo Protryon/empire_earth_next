@@ -29,7 +29,7 @@ const POWER_EXPLORATION: i32 = 0x2c;
 
 /// `GetPopulationCost()`: every class kind's body is `mWeight`
 fn population(c: &ClassView<'_>) -> i32 {
-    crate::world_field!(c.fields(), mWeight)
+    c.unit_class().fields.mWeight
 }
 
 /// `IsLandBuilding()`: the class body table's answer for its category (1 or 3)
@@ -50,8 +50,8 @@ fn unit_info(u: &UnitView<'_>) -> EeUnitsPlayerUnit {
         r.population = population(&c);
         r.category = c.category() as u32;
         r.ai_kind = c.ai_kind() as u32;
-        r.wonder_bonus = crate::world_field!(c.fields(), mWonderBonus);
-        r.wonder_unit_set = crate::world_field!(c.fields(), mWonderUnitSet);
+        r.wonder_bonus = c.unit_class().fields.mWonderBonus;
+        r.wonder_unit_set = c.unit_class().fields.mWonderUnitSet;
         r.land_building = land_building(&c);
         r.vital = c.vital();
         r.inactive = c.inactive();
@@ -89,7 +89,7 @@ pub unsafe fn answer(player: u64, op: i32, io: &mut EeUnitsPlayerIo) -> Option<i
     // the diplomacy's operand: 0 this player
     let other = if a0 != 0 { a0 as u64 } else { player };
     // SAFETY: the operation's unit (the C++ host's `a[0]` read as an RTSUnit*)
-    let unit = |h: i64| unsafe { UnitView::of(&t, h as u64) };
+    let unit = |h: i64| crate::units::rec::unit_view(&t, h as u64);
     let current = w.current_player().map_or(0, |p| p.handle());
     let a = &mut io.i;
     Some(match op {
@@ -106,7 +106,7 @@ pub unsafe fn answer(player: u64, op: i32, io: &mut EeUnitsPlayerIo) -> Option<i
         }
         EE_UNITS_PLAYER_COMPLEX_VALUES => {
             let x = unit(a0)?;
-            let flight: i32 = crate::world_field!(x.complex(), mFlightTime);
+            let flight: i32 = x.complex_fields().mFlightTime;
             a[0] = flight as i64;
             a[1] = x.power();
             0
@@ -148,16 +148,20 @@ pub unsafe fn answer(player: u64, op: i32, io: &mut EeUnitsPlayerIo) -> Option<i
             let node = unsafe { NodeView::of(&t, a0 as u64) };
             *a = [0; 8];
             if let Some((n, d)) = node.and_then(|n| n.data().map(|d| (n, d))) {
-                *a = [
-                    i64::from(crate::world_field!(d, mMakesUnit)),
-                    crate::world_field!(d, mUnitClass) as i64,
-                    crate::world_field!(d, mCostResource) as i64,
-                    crate::world_field!(d, mRequiredStatistic) as i64,
-                    crate::world_field!(d, mRequiredStatisticValue) as i64,
-                    crate::world_field!(d, mKind) as i64,
-                    n.unit_classes_len() as i64,
-                    i64::from(n.researched()),
-                ];
+                let d = d.ptr();
+                // SAFETY: live tech node data record while `WorldRead` token lives
+                unsafe {
+                    *a = [
+                        i64::from(crate::world::unit_fields::bool_byte(std::ptr::addr_of!((*d).mMakesUnit)) != 0),
+                        (*d).mUnitClass as i64,
+                        (*d).mCostResource as i64,
+                        (*d).mRequiredStatistic as i64,
+                        (*d).mRequiredStatisticValue as i64,
+                        (*d).mKind as i64,
+                        n.unit_classes_len() as i64,
+                        i64::from(n.researched()),
+                    ];
+                }
             }
             0
         }

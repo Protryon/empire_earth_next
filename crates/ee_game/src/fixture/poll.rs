@@ -202,16 +202,16 @@ fn telemetry(out: &mut String) {
     }
     for i in 0..players.min(17) as usize {
         let Some(p) = world.and_then(|w| w.player(i)) else { continue };
-        let saved = p.saved();
-        let s: [i32; 7] = ee_sim::world_field!(saved, mResourceCaps);
+        let saved = &p.player().saved;
+        let s: [i32; 7] = saved.mResourceCaps;
         out.push_str(&format!(
             "player {i} observer {} result {} population {} victory {} civ {} {} stock {}/{}/{}/{}/{}\n",
             i32::from(p.observer()),
-            ee_sim::world_field!(saved, mGameResult) as u32,
-            ee_sim::world_field!(saved, mPopulationCount) as i32,
-            ee_sim::world_field!(saved, mEndOfGameCount) as i32,
-            i32::from(ee_sim::world_field!(saved, mCivilizationLocked)),
-            i32::from(ee_sim::world_field!(saved, mCivilizationChosen)),
+            saved.mGameResult,
+            saved.mPopulationCount,
+            saved.mEndOfGameCount,
+            i32::from(saved.mCivilizationLocked),
+            i32::from(saved.mCivilizationChosen),
             s[2],
             s[3],
             s[4],

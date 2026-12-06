@@ -40,8 +40,21 @@ pub fn set_velocity(cx: &mut EeUnitsComplexUnitFields, bc: f32, value: f32) {
 /// # Safety
 /// `unit` and its carriers are live complex units.
 pub unsafe fn ee_units_cu_outermost_carrier(unit: *mut EeCxxComplexUnit) -> *mut EeCxxComplexUnit {
-    // SAFETY: the caller's contract
-    unsafe { outermost_carrier(unit, crate::world::heads::COMPLEX_UNIT_FIELDS as u64) }
+    if unit.is_null() {
+        return unit;
+    }
+    crate::units::rec::with_units(|units| {
+        let mut result = unit;
+        let mut cur = unit as u64;
+        while let Some(carrier) = units.get_by_handle(cur).map(|u| u.complex.mPreviousPart) {
+            if carrier.is_null() {
+                break;
+            }
+            result = carrier;
+            cur = carrier as u64;
+        }
+        result
+    })
 }
 
 /// `EEComplexUnit::SetVelocity`: `unit` and `cx` are the unit's two records, its `mStats` a live class upgrade.

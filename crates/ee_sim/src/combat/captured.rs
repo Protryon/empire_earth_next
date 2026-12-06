@@ -35,8 +35,8 @@ fn record<I, O>(name: &[u8; 4], input: &I, output: &O) {
     // SAFETY: plain records of 4-byte fields
     let (i, o) = unsafe {
         (
-            bytes((input as *const I).cast(), std::mem::size_of::<I>()),
-            bytes((output as *const O).cast(), std::mem::size_of::<O>()),
+            bytes(core::ptr::from_ref(input).cast(), std::mem::size_of::<I>()),
+            bytes(core::ptr::from_ref(output).cast(), std::mem::size_of::<O>()),
         )
     };
     capture::commit(u32::from_le_bytes(*name), &payload(i, &[], o));
@@ -187,8 +187,8 @@ pub unsafe extern "C" fn ee_combat_attack_factor_of(kind: i32, class: u64, playe
     let Some(c) = (unsafe { crate::world::view::ClassView::of(&t, class) }) else {
         return 0.0;
     };
-    let fields = c.fields();
-    input.attackable = i32::from(!crate::world_field!(fields, mIsFlare));
+    let fields = &c.unit_class().fields;
+    input.attackable = i32::from(!fields.mIsFlare);
     if input.attackable != 0 {
         let p = crate::tech::tree_objects::world_player(player as i64) as u64;
         let q = crate::tech::tree_objects::world_player(target as i64) as u64;
@@ -197,7 +197,7 @@ pub unsafe extern "C" fn ee_combat_attack_factor_of(kind: i32, class: u64, playe
             use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
             input.attacker_human = i32::from(kind_of(p) == EeUnitsPlayerKindTag::Human && player != 0);
             input.target_human = i32::from(kind_of(q) == EeUnitsPlayerKindTag::Human && target != 0);
-            let family = crate::world_field!(c.fields(), mFamily);
+            let family = fields.mFamily;
             input.factor = crate::combat::damage_table::ee_combat_damage_factor(family as i32, kind as i32);
             let rules = ee_data::ffi::game_rules();
             let list = &rules.game_options.difficulties;
@@ -233,7 +233,7 @@ mod tests {
         assert!(unsafe { bytes(std::ptr::null(), 4) }.is_empty());
         let v = 0x0403_0201u32;
         // SAFETY: four bytes of v
-        assert_eq!(unsafe { bytes((&v as *const u32).cast(), 4) }, &[1, 2, 3, 4]);
+        assert_eq!(unsafe { bytes(core::ptr::from_ref(&v).cast(), 4) }, &[1, 2, 3, 4]);
     }
 
     #[test]

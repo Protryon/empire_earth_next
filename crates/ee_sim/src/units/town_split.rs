@@ -249,19 +249,17 @@ pub mod game {
         pub area: Vec<u8>,
     }
 
-    fn world_fields() -> *mut crate::records::EeWorldFields {
-        let l = crate::world::layout::layout();
-        (l.world_address as usize + l.world_fields as usize) as *mut crate::records::EeWorldFields
+    fn with_world_view<R: Default>(f: impl FnOnce(&crate::world::WorldView<'_>) -> R) -> R {
+        // SAFETY: town split runs on the simulation thread, which holds the world
+        let t = unsafe { crate::world::WorldRead::begin() };
+        crate::world::WorldView::global(&t).map_or_else(R::default, |w| f(&w))
     }
 
     impl TownSplitHost for GameTowns {
         fn town(&mut self, op: i32, _player: u32, _index: u32, io: &mut EeUnitsTownIo) -> i32 {
-            use crate::world::{WorldRead, WorldView};
             match op {
                 EE_UNITS_TOWN_PLAYERS | EE_UNITS_TOWN_X_WORLD_PLAYER => {
-                    // the world's players through the views; SAFETY: the towns' save runs with the world held
-                    let t = unsafe { WorldRead::begin() };
-                    io.prim.i = WorldView::global(&t).map_or(0, |w| {
+                    io.prim.i = with_world_view(|w| {
                         if op == EE_UNITS_TOWN_PLAYERS {
                             w.num_players() as i64
                         } else {
@@ -269,9 +267,15 @@ pub mod game {
                         }
                     });
                 }
-                // SAFETY (the counter): gWorld's record, the towns' save and load on the game's thread
-                EE_UNITS_TOWN_COUNTER => io.prim.i = unsafe { (*world_fields()).mTownIDCounter } as i64,
-                EE_UNITS_TOWN_SET_COUNTER => unsafe { (*world_fields()).mTownIDCounter = io.prim.i as i32 },
+                EE_UNITS_TOWN_COUNTER => {
+                    io.prim.i = with_world_view(|w| w.fields().get().mTownIDCounter) as i64;
+                }
+                EE_UNITS_TOWN_SET_COUNTER => {
+                    with_world_view(|w| {
+                        // SAFETY: gWorld's record, the towns' load on the game's thread
+                        unsafe { (*w.fields().ptr().cast_mut()).mTownIDCounter = io.prim.i as i32 };
+                    });
+                }
                 EE_UNITS_TOWN_X_CONTEXT_PLAYER => io.prim.i = self.player as i64,
                 EE_UNITS_TOWN_X_AREA_CLEAR => self.area.clear(),
                 EE_UNITS_TOWN_X_AREA_WRITE => {

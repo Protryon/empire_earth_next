@@ -1587,8 +1587,8 @@ impl PathManager {
                 EE_PATH_PM_SAVE,
                 &[
                     node.path_machine,
-                    &mut s.m as *mut EePathSavedMachine as u64,
-                    &mut s.lists as *mut EePathSavedLists as u64,
+                    core::ptr::from_mut(&mut s.m) as usize as u64,
+                    core::ptr::from_mut(&mut s.lists) as usize as u64,
                 ],
                 &[],
             );
@@ -1645,7 +1645,12 @@ impl PathManager {
             let ok = op(
                 host,
                 EE_PATH_PM_LOAD,
-                &[machine, &s.m as *const EePathSavedMachine as u64, &s.lists as *const EePathSavedLists as u64, unit],
+                &[
+                    machine,
+                    core::ptr::from_ref(&s.m) as usize as u64,
+                    core::ptr::from_ref(&s.lists) as usize as u64,
+                    unit,
+                ],
                 &[],
             );
             if ok == 0 {
@@ -1677,7 +1682,11 @@ impl PathManager {
             let saved = op(
                 host,
                 EE_PATH_GM_SAVE,
-                &[node.graph_machine, &mut s.g as *mut EePathSavedGraph as u64, &mut s.storage as *mut Vec<u8> as u64],
+                &[
+                    node.graph_machine,
+                    core::ptr::from_mut(&mut s.g) as usize as u64,
+                    core::ptr::from_mut(&mut s.storage) as usize as u64,
+                ],
                 &[],
             );
             if saved == 0 {
@@ -1687,7 +1696,7 @@ impl PathManager {
             s.unit = if unit != 0 { node.unit as i32 } else { -1 };
             if node.request != 0 {
                 let mut r = RequestRecord::default();
-                op(host, EE_PATH_REQUEST_SAVE, &[node.request, &mut r as *mut RequestRecord as u64], &[]);
+                op(host, EE_PATH_REQUEST_SAVE, &[node.request, core::ptr::from_mut(&mut r) as usize as u64], &[]);
                 s.request = Some(r);
             }
             s.node =
@@ -1786,7 +1795,7 @@ impl PathManager {
                     EE_PATH_GM_LOAD,
                     &[
                         machine,
-                        &s.g as *const EePathSavedGraph as u64,
+                        core::ptr::from_ref(&s.g) as usize as u64,
                         crate::astar::modifier_obj::handle_of(modifier.as_ref()),
                         goal_unit,
                     ],
@@ -1836,7 +1845,7 @@ impl PathManager {
 
 /// A loaded request (`EELoadAutoPathRequest`'s object).
 fn new_request(host: &mut dyn PathHost, r: &RequestRecord) -> u64 {
-    op(host, EE_PATH_REQUEST_LOAD, &[r as *const RequestRecord as u64], &[]) as u64
+    op(host, EE_PATH_REQUEST_LOAD, &[core::ptr::from_ref(r) as usize as u64], &[]) as u64
 }
 
 // ---- the game's manager
@@ -1917,7 +1926,7 @@ fn bounded() -> *const c_void {
         return std::ptr::null();
     }
     // SAFETY: as `with_manager`
-    unsafe { (*p).bounded as *const c_void }
+    unsafe { core::ptr::with_exposed_provenance((*p).bounded as usize) }
 }
 
 /// One of the manager's calls with its inputs (the C++ `EEPathManager` entry points): tiles as `(x, y)`, units,
@@ -2219,7 +2228,10 @@ impl PathManager {
                     continue;
                 }
                 if q == 0 {
-                    let i = crate::astar::path_search::path_search_info(e.machine as *const c_void, false);
+                    let i = crate::astar::path_search::path_search_info(
+                        core::ptr::with_exposed_provenance(e.machine as usize),
+                        false,
+                    );
                     let _ = writeln!(
                         s,
                         "{P} Revs completed: {}. Tile Cap is: {} Pathfinder Type is: {}",
@@ -2229,7 +2241,10 @@ impl PathManager {
                     let mut i = crate::astar::graph_search::EeAStarGraphSearchInfo::default();
                     // SAFETY: as above
                     unsafe {
-                        crate::astar::graph_search::ee_astar_graph_search_info(e.machine as *const c_void, &mut i)
+                        crate::astar::graph_search::ee_astar_graph_search_info(
+                            core::ptr::with_exposed_provenance(e.machine as usize),
+                            &mut i,
+                        )
                     };
                     let _ = writeln!(s, "{P} Revs completed: {}. Tile Cap is: {}", i.revs, i.max_revs);
                 }

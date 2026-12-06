@@ -15,7 +15,6 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::c_void;
 use std::ptr::NonNull;
 
 use crate::astar::area_ops;
@@ -25,7 +24,7 @@ use crate::astar::cm_queries;
 use crate::astar::continent::EeAStarContinentList;
 use crate::astar::continent_grid::{self, EePoint};
 use crate::astar::ffi::EeAStarViewCallbacks;
-use crate::astar::flood::{self, EeAStarChainCallbacks, EeAStarFlood, EeAStarFloodKind, EeAStarFloodState};
+use crate::astar::flood::{self, ChainGraph, EeAStarFlood, EeAStarFloodKind, EeAStarFloodState};
 use crate::astar::hull::EeHullPoint;
 use crate::astar::manager::{self, EeScenarioArea, PruneHost};
 use crate::astar::objects::new_object;
@@ -80,15 +79,11 @@ struct Pass<'t> {
 
 impl<'t> Pass<'t> {
     fn edges(&self) -> EeMapEdges {
-        let r = self.map.rts();
-        EeMapEdges {
-            sum_low: crate::world_field!(r, mL195608) as i32,
-            half: crate::world_field!(r, mL195610) as i32,
-            sum_high: crate::world_field!(r, mL19560C) as i32,
-        }
+        let r = &self.map.as_map().rts;
+        EeMapEdges { sum_low: r.mL195608 as i32, half: r.mL195610 as i32, sum_high: r.mL19560C as i32 }
     }
     fn size_class(&self) -> i32 {
-        crate::world_field!(self.map.rts(), mL195610) as i32
+        self.map.as_map().rts.mL195610 as i32
     }
     fn tile(&self, x: i32, y: i32) -> Option<TileView<'t>> {
         self.map.tile(x as i64, y as i64)
@@ -105,7 +100,8 @@ struct Fill {
 impl Fill {
     fn new(kind: EeAStarFloodKind, machine: i32, p: &Pass) -> Fill {
         let f = Box::new(EeAStarFlood::new(kind, machine, p.size));
-        let mut view = Box::new(EeAStarWorldView { map: p.handle as usize as *mut c_void, quiet: false });
+        let mut view =
+            Box::new(EeAStarWorldView { map: core::ptr::with_exposed_provenance_mut(p.handle as usize), quiet: false });
         // SAFETY: the boxed view outlives the callbacks (both are the fill's)
         let cb = unsafe { ee_astar_world_view_callbacks(&mut *view) };
         Fill { f, view, cb }
@@ -211,15 +207,12 @@ fn tile_unit(u: &UnitView<'_>) -> EeTileUnit {
     let c = u.class();
     let unit_type = c.map_or(0, |c| c.unit_type());
     EeTileUnit {
-        wood: c.is_some_and(|c| {
-            let v: i32 = crate::world_field!(c.fields(), mResourceType);
-            v as i64 == RESOURCE_WOOD
-        }),
+        wood: c.is_some_and(|c| c.unit_class().fields.mResourceType as i64 == RESOURCE_WOOD),
         has_amount: u.resource_amount() > 0,
         blocks: c.is_some_and(|c| c.blocks_tile()),
         gate: c.is_some_and(|c| c.category() == CATEGORY_GATE),
         wall: c.is_some_and(|c| c.wall()),
-        foundation: u.is_complex() && crate::world_field!(u.complex(), mIsFoundation),
+        foundation: u.is_complex() && u.complex_fields().mIsFoundation,
         alive: u.hit_points() > 0,
         dock: unit_type == TYPE_DOCK || unit_type == TYPE_NAVY_YARD,
         space_dock: unit_type == TYPE_SPACE_DOCK || unit_type == TYPE_SPACE_TURRET || unit_type == TYPE_ORBITAL_STATION,
@@ -336,7 +329,7 @@ impl Cm {
 impl Cm {
     /// `CreateHills(map)`.
     fn create_hills(&mut self, p: &Pass) {
-        let step: f32 = crate::world_field!(p.map.rts(), mF1955F4);
+        let step: f32 = p.map.as_map().rts.mF1955F4;
         // SAFETY: the handles are the tables' and the new objects' live objects
         unsafe {
             let mut fill = Fill::new(EeAStarFloodKind::Hill, 10, p);
@@ -733,7 +726,7 @@ impl Cm {
                 }
             }
             fill.corners(false);
-            fill.state().sector.path_area_storage = areas as *const EeAStarFlood as *const c_void;
+            fill.state().sector.path_area_storage = core::ptr::from_ref(areas).cast();
             for i in (0..p.size).rev() {
                 for j in (0..p.size).rev() {
                     if fill.id(i, j) != 0 || p.tile(i, j).is_none() {
@@ -862,72 +855,52 @@ impl Cm {
 
 // ---- the continental chains
 
-/// The chain callbacks' record (`ctx` the pass's `Cm`).
-fn chains<'a>(ctx: *mut c_void) -> &'a mut EeAStarCmRecord {
-    // SAFETY: the pass's `Cm`, borrowed by one callback at a time
-    unsafe { (*(ctx as *mut Cm)).rec_mut() }
+fn continent_rec<'a>(o: usize) -> &'a mut crate::astar::continent::EeAStarContinentRecord {
+    // SAFETY: a listed continent is a live object
+    unsafe { cm_io::continent(o as u64) }
 }
 
-extern "C" fn ch_count(ctx: *mut c_void) -> i32 {
-    chains(ctx).tables().tables[EeAStarCmTable::Continents as usize].len() as i32
-}
-extern "C" fn ch_continent(ctx: *mut c_void, i: i32) -> *mut c_void {
-    chains(ctx).table_at(EeAStarCmTable::Continents, i as usize) as usize as *mut c_void
-}
-extern "C" fn ch_category(_: *mut c_void, o: *mut c_void) -> u8 {
-    // SAFETY: a live continent
-    unsafe { cm_io::continent(o as u64).category }
-}
-extern "C" fn ch_id(_: *mut c_void, o: *mut c_void) -> i32 {
-    // SAFETY: as above
-    unsafe { cm_io::continent(o as u64).id as i32 }
-}
-extern "C" fn ch_get(_: *mut c_void, o: *mut c_void, kind: u32) -> u16 {
-    // SAFETY: as above
-    unsafe { cm_io::continent(o as u64).counts[kind as usize] }
-}
-extern "C" fn ch_set(_: *mut c_void, o: *mut c_void, kind: u32, id: u16) {
-    // SAFETY: as above
-    unsafe { cm_io::continent(o as u64).counts[kind as usize] = id };
-}
-extern "C" fn ch_center(_: *mut c_void, o: *mut c_void, out: *mut EePoint) {
-    // SAFETY: as above; `out` writable
-    unsafe {
-        let c = cm_io::area(o as u64).hull_center;
-        *out = EePoint { x: c.x as i32, y: c.y as i32 };
+impl ChainGraph for Cm {
+    fn count(&self) -> i32 {
+        self.rec().tables().tables[EeAStarCmTable::Continents as usize].len() as i32
     }
-}
-extern "C" fn ch_num_neighbors(_: *mut c_void, o: *mut c_void) -> u32 {
-    // SAFETY: as above
-    unsafe { cm_io::continent(o as u64).lists() }.map_or(0, |l| l.neighbors().len() as u32)
-}
-extern "C" fn ch_neighbor(_: *mut c_void, o: *mut c_void, i: u32) -> *mut c_void {
-    // SAFETY: as above
-    unsafe { cm_io::continent(o as u64).lists() }.map_or(0, |l| l.neighbors()[i as usize]) as usize as *mut c_void
-}
-extern "C" fn ch_next(ctx: *mut c_void, kind: u32) -> u16 {
-    let r = chains(ctx);
-    r.next_ids[kind as usize] = r.next_ids[kind as usize].wrapping_add(1);
-    r.next_ids[kind as usize]
+    fn continent(&self, i: i32) -> usize {
+        self.rec().table_at(EeAStarCmTable::Continents, i as usize) as usize
+    }
+    fn category(&self, o: usize) -> u8 {
+        continent_rec(o).category
+    }
+    fn id(&self, o: usize) -> i32 {
+        continent_rec(o).id as i32
+    }
+    fn chain_id(&self, o: usize, chain_kind: u32) -> u16 {
+        continent_rec(o).counts[chain_kind as usize]
+    }
+    fn set_chain_id(&mut self, o: usize, chain_kind: u32, id: u16) {
+        continent_rec(o).counts[chain_kind as usize] = id;
+    }
+    fn center(&self, o: usize) -> EePoint {
+        // SAFETY: a listed continent is a live area
+        let c = unsafe { cm_io::area(o as u64).hull_center };
+        EePoint { x: c.x as i32, y: c.y as i32 }
+    }
+    fn num_neighbors(&self, o: usize) -> u32 {
+        continent_rec(o).lists().map_or(0, |l| l.neighbors().len() as u32)
+    }
+    fn neighbor(&self, o: usize, i: u32) -> usize {
+        continent_rec(o).lists().map_or(0, |l| l.neighbors()[i as usize]) as usize
+    }
+    fn next_chain_id(&mut self, chain_kind: u32) -> u16 {
+        let r = self.rec_mut();
+        r.next_ids[chain_kind as usize] = r.next_ids[chain_kind as usize].wrapping_add(1);
+        r.next_ids[chain_kind as usize]
+    }
 }
 
 impl Cm {
     /// `NumberContinentChains(kind)`.
     fn number_chains(&mut self, kind: u32) {
-        let cb = EeAStarChainCallbacks {
-            ctx: self as *mut Cm as *mut c_void,
-            count: ch_count,
-            continent: ch_continent,
-            category: ch_category,
-            id: ch_id,
-            chain_id: ch_get,
-            set_chain_id: ch_set,
-            center: ch_center,
-            num_neighbors: ch_num_neighbors,
-            neighbor: ch_neighbor,
-            next_chain_id: ch_next,
-        };
-        flood::number_chains(kind, &cb);
+        flood::number_chains(kind, self);
     }
 }
 
@@ -1047,7 +1020,7 @@ impl Prune<'_> {
     }
     fn serial(&self, choke: usize, k: usize) -> u32 {
         // SAFETY: a live choke point
-        unsafe { (&(*cm_io::choke(self.choke(choke)).area_serials).0)[k] }
+        unsafe { cm_io::choke(self.choke(choke)).area_serials()[k] }
     }
 }
 
@@ -1057,7 +1030,7 @@ impl PruneHost for Prune<'_> {
     }
     fn area_count(&mut self, choke: usize) -> usize {
         // SAFETY: a live choke point
-        unsafe { (*cm_io::choke(self.choke(choke)).area_serials).0.len() }
+        unsafe { cm_io::choke(self.choke(choke)).area_serials().len() }
     }
     fn area(&mut self, choke: usize, k: usize) -> i32 {
         let a = self.rec().tables().area(self.serial(choke, k));

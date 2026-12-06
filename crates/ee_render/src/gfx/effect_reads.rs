@@ -19,7 +19,6 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation, GeVector};
 use ee_data::tables::{EeDataGraphicEffectFields, EeDataGraphicObjectFields};
 use ee_sim::world::{PlayerView, UnitView, WorldRead};
-use ee_sim::world_field;
 
 use crate::ge::cppobj;
 use crate::ge::modobj::{ee_ge_mod_ptr, EeGeModPtr, EeGeModel};
@@ -40,7 +39,6 @@ use crate::gfx::tags::{self, CppModels, EeGfxGraphicTags, EeGfxTagList};
 
 /// Where the C++ compiler put the members read here (offsets from the object's address: an `EEGraphicObject*`,
 /// `EEGraphicEffect*`, `EETurretPart*`, `EEOrbital*` or `EEComplexUnit*`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeGfxObjectLayout {
     /// `sizeof(EeGfxObjectLayout)` as the C++ compiled it
@@ -65,9 +63,7 @@ pub struct EeGfxObjectLayout {
     /// `EEGraphicEffect`: its record base (`EeDataGraphicEffectFields`), `mGraphicObject`
     pub geffect_fields: u64,
     pub geffect_object: u64,
-    /// `EEComplexUnit`: `mPhysicalModel`'s scale and frame, `mTurretAngles`
-    pub complex_scale: u64,
-    pub complex_frame: u64,
+    /// `EEComplexUnit`: `mTurretAngles`
     pub complex_turret_angles: u64,
     /// `EEUnitClassUpgrade::mModel` (the stats' graphic)
     pub stats_model: u64,
@@ -137,7 +133,7 @@ const PTR: usize = std::mem::size_of::<usize>();
 /// The member is live and of type `T`.
 unsafe fn rd<T: Copy>(base: usize, off: u64) -> T {
     // SAFETY: the caller's contract
-    unsafe { std::ptr::read_unaligned((base + off as usize) as *const T) }
+    unsafe { std::ptr::read_unaligned(std::ptr::with_exposed_provenance::<T>(base + off as usize)) }
 }
 
 /// A `std::vector<T*>`'s elements (its first two words are its begin and end, as EEWorldLayout.cpp checks).
@@ -163,25 +159,25 @@ fn model_ptr(model: usize, field: EeGeModPtr) -> *mut c_void {
 /// `GetBoundingBox(frame)`.
 pub fn model_box(model: usize, frame: usize) -> GeBoundingBox {
     // SAFETY: the model's per-frame boxes
-    unsafe { *(model_ptr(model, EeGeModPtr::BoundingBoxes) as *const GeBoundingBox).add(frame) }
+    unsafe { *model_ptr(model, EeGeModPtr::BoundingBoxes).cast::<GeBoundingBox>().add(frame) }
 }
 
 /// `GetBoundingRadius(frame)`.
 pub fn model_radius(model: usize, frame: usize) -> f32 {
     // SAFETY: the model's per-frame radii
-    unsafe { *(model_ptr(model, EeGeModPtr::BoundingRadii) as *const f32).add(frame) }
+    unsafe { *model_ptr(model, EeGeModPtr::BoundingRadii).cast::<f32>().add(frame) }
 }
 
 /// `GetTagPoint(index, frame)`: the tag point `index` of frame `frame`.
 pub fn model_tag_point(model: usize, index: usize, frame: usize) -> Ge3DPoint {
     // SAFETY: the model's per-frame tag points
-    unsafe { *(*(model_ptr(model, EeGeModPtr::FrameTagPoints) as *const *const Ge3DPoint).add(frame)).add(index) }
+    unsafe { *(*model_ptr(model, EeGeModPtr::FrameTagPoints).cast::<*const Ge3DPoint>().add(frame)).add(index) }
 }
 
 /// `GetCenterPoint()`.
 pub fn model_center(model: usize) -> Ge3DPoint {
     // SAFETY: the model's centre
-    unsafe { *(model_ptr(model, EeGeModPtr::Center) as *const Ge3DPoint) }
+    unsafe { *model_ptr(model, EeGeModPtr::Center).cast::<Ge3DPoint>() }
 }
 
 // ---- the graphic objects
@@ -228,7 +224,7 @@ impl Gobj {
     /// The record (frames, loops)
     pub fn fields(self) -> &'static EeDataGraphicObjectFields {
         // SAFETY: a live object's record base
-        unsafe { &*((self.0 + l().gobj_fields as usize) as *const EeDataGraphicObjectFields) }
+        unsafe { &*std::ptr::with_exposed_provenance::<EeDataGraphicObjectFields>(self.0 + l().gobj_fields as usize) }
     }
     /// Animation `i`'s start, frame time, count and last frame
     pub fn frames(self, i: usize) -> EeGfxFrames {
@@ -318,7 +314,9 @@ pub struct GraphicEffect(pub usize);
 impl GraphicEffect {
     pub fn fields(self) -> &'static EeDataGraphicEffectFields {
         // SAFETY: a live graphic effect's record base
-        unsafe { &*((self.0 + l().geffect_fields as usize) as *const EeDataGraphicEffectFields) }
+        unsafe {
+            &*std::ptr::with_exposed_provenance::<EeDataGraphicEffectFields>(self.0 + l().geffect_fields as usize)
+        }
     }
     /// `mGraphicObject`
     pub fn object(self) -> Option<Gobj> {
@@ -329,7 +327,9 @@ impl GraphicEffect {
     pub fn set_kind(self, kind: i32) {
         // SAFETY: a live graphic effect's record base; no reference to it lives across this write
         unsafe {
-            let f = (self.0 + l().geffect_fields as usize) as *mut EeDataGraphicEffectFields;
+            let f = std::ptr::with_exposed_provenance_mut::<EeDataGraphicEffectFields>(
+                self.0 + l().geffect_fields as usize,
+            );
             std::ptr::addr_of_mut!((*f).mKind).write(kind);
         }
     }
@@ -350,37 +350,43 @@ pub struct Physical {
     pub frame: u32,
 }
 
+/// Runs `f` with read access to the `Units` arena (never hold across host callbacks or `UnitView::of_id`).
+pub(crate) fn with_units<R>(f: impl FnOnce(&ee_sim::world::unit::Units) -> R) -> R {
+    ee_sim::world::game_hooks::with_world(|w| f(w.units()))
+}
+
+/// Resolves a transitional unit handle to its arena [`ee_sim::ids::UnitId`] within an already-held `Units` borrow.
+pub(crate) fn resolve_unit_id_in(units: &ee_sim::world::unit::Units, unit: u64) -> Option<ee_sim::ids::UnitId> {
+    (unit != 0).then(|| units.id_of_handle(unit)).flatten()
+}
+
+/// Resolves a transitional unit handle to its arena [`ee_sim::ids::UnitId`], if registered.
+pub(crate) fn resolve_unit_id(unit: u64) -> Option<ee_sim::ids::UnitId> {
+    (unit != 0).then(|| with_units(|units| units.id_of_handle(unit))).flatten()
+}
+
+/// Reads a complex unit's physical model within an already-held `Units` borrow, if registered.
+pub(crate) fn physical_in(units: &ee_sim::world::unit::Units, handle: u64) -> Option<Physical> {
+    units.get_by_handle(handle).map(|u| Physical {
+        location: u.physical_model.location,
+        scale: u.physical_model.scale,
+        frame: u.physical_model.frame,
+    })
+}
+
 /// The complex unit `c`'s physical model.
 pub fn physical(c: &UnitView<'_>) -> Physical {
-    if let Some(p) = ee_sim::world::unit::with_units(|units| {
-        units.get_by_handle(c.handle()).map(|u| Physical {
-            location: u.physical_model.location,
-            scale: u.physical_model.scale,
-            frame: u.physical_model.frame,
-        })
-    }) {
-        return p;
-    }
-    let h = c.handle() as usize;
-    // SAFETY: synthetic test complex unit's members
-    unsafe {
-        Physical {
-            location: GeTransformation { m: c.transform() },
-            scale: rd(h, l().complex_scale),
-            frame: rd(h, l().complex_frame),
-        }
-    }
+    Physical { location: GeTransformation { m: c.transform() }, scale: c.model_scale(), frame: c.model_frame() as u32 }
 }
 
 /// `mTurretAngles[i]` of the complex unit `c`.
 pub fn turret_angle(c: &UnitView<'_>, i: usize) -> f32 {
     // SAFETY: a live complex unit's angles (`mNumTurretAngles` of them)
-    unsafe { *rd::<*const f32>(c.handle() as usize, l().complex_turret_angles).add(i) }
+    unsafe { *c.complex_fields().mTurretAngles.add(i) }
 }
 
 pub(crate) fn animation(c: &UnitView<'_>) -> usize {
-    let a: u32 = world_field!(c.complex(), mAnimation);
-    a as usize
+    c.complex_fields().mAnimation as usize
 }
 
 /// `EEUnit::GetPosition` / `EEComplexUnit::GetPosition`
@@ -425,7 +431,6 @@ fn count(list: Option<&EeGfxTagList>) -> usize {
 /// The effect's C++ members the answers read (in both hosts): its record, its graphic effect, the addresses of its
 /// kept graphic object, its unit's model and its target (members the C++ answers may change during the call), and
 /// the one C++ call, a unit's graphic.
-#[repr(C)]
 pub struct EeGfxEffectRefs {
     pub record: *mut EeGfxEffectRecord,
     /// `mGraphicEffect` (an `EEGraphicEffect*`)
@@ -475,8 +480,7 @@ impl Ask<'_> {
     }
     /// Opens a read of the effect's unit (resolved via `Units` arena when registered) and current player.
     pub(crate) fn with_views<R>(&self, f: impl FnOnce(Option<UnitView<'_>>, Option<PlayerView<'_>>) -> R) -> R {
-        let unit_id =
-            (self.unit != 0).then(|| ee_sim::world::unit::with_units(|u| u.id_of_handle(self.unit))).flatten();
+        let unit_id = resolve_unit_id(self.unit);
         // SAFETY: the effect steps with the world held; its unit and current player are live while referenced
         unsafe {
             let t = WorldRead::begin();
@@ -493,7 +497,7 @@ impl Ask<'_> {
     }
     /// `f` over the view of the unit `handle` (resolved via `Units` arena when registered).
     fn view<R>(&self, handle: u64, f: impl FnOnce(UnitView<'_>) -> R) -> R {
-        let unit_id = (handle != 0).then(|| ee_sim::world::unit::with_units(|u| u.id_of_handle(handle))).flatten();
+        let unit_id = resolve_unit_id(handle);
         // SAFETY: the effect steps with the world held; the unit is live while referenced
         unsafe {
             let t = WorldRead::begin();
@@ -526,14 +530,14 @@ impl Ask<'_> {
     pub fn tracer_target_id(&self) -> u32 {
         match self.target() {
             0 => 0xffff_ffff,
-            t => self.view(t, |u| world_field!(u.rts(), mUnitID) as u32),
+            t => self.view(t, |u| u.id()),
         }
     }
     /// A marching line's end unit's id for a save (-1: none)
     pub fn march_unit_id(&self, which: u32) -> i32 {
         match Self::member(if which == 0 { self.refs.from_unit } else { self.refs.to_unit }) {
             0 => -1,
-            u => self.view(u, |u| world_field!(u.rts(), mUnitID) as i32),
+            u => self.view(u, |u| u.id() as i32),
         }
     }
     /// The marching line's ends: its end units' positions, else the points
@@ -613,7 +617,7 @@ impl Ask<'_> {
             if c.class().expect("the unit's class").category() != EE_GFX_CATEGORY_GATE {
                 return None;
             }
-            Some(world_field!(c.complex(), mOpenFraction))
+            Some(c.complex_fields().mOpenFraction)
         })
     }
     /// The command confirmation's unit: its position; a tree's id, class tile size and tile; a unit without hit points
@@ -622,15 +626,15 @@ impl Ask<'_> {
         let mut facts = EeGfxConfirmUnit { position: self.unit_position(), ..Default::default() };
         let (tree, hp, complex) = self.view(self.unit, |u| {
             let class = u.class().expect("the unit's class");
-            (world_field!(class.fields(), mIsTree), u.hit_points(), u.complex_unit_handle())
+            (class.tree(), u.hit_points(), u.complex_unit_handle())
         });
         if tree {
             self.view(self.unit, |u| {
                 let class = u.class().expect("the unit's class");
                 let (x, y) = u.tile_xy();
                 facts.tree = true;
-                facts.id = world_field!(u.rts(), mUnitID) as i32;
-                facts.tile_size = world_field!(class.fields(), mTileSize) as i32;
+                facts.id = u.id() as i32;
+                facts.tile_size = class.unit_class().fields.mTileSize as i32;
                 facts.tile_x = x as i32;
                 facts.tile_y = y as i32;
             });
@@ -853,9 +857,7 @@ impl Ask<'_> {
             }
             tags::scale(&mut to, target_scale);
         } else {
-            let stats = self.view(self.unit, |u| u.stats().expect("the shooter's stats").handle());
-            // SAFETY: the stats' graphic member
-            let graphic: usize = unsafe { rd(stats as usize, l().stats_model) };
+            let graphic = self.view(self.unit, |u| u.stats().expect("the shooter's stats").links().mModel as usize);
             let default_point = Gobj::of(graphic).expect("the stats' model").default_point();
             start = from.apply_point(default_point);
         }
@@ -1012,7 +1014,7 @@ impl Ask<'_> {
             let mut facts = EeGfxIconUnit {
                 has_unit: true,
                 land_building: class.land_building(),
-                tile_size: world_field!(class.fields(), mTileSize) as i32,
+                tile_size: class.unit_class().fields.mTileSize as i32,
                 ..Default::default()
             };
             if let Some(owner) = u.player() {
@@ -1042,7 +1044,7 @@ impl Ask<'_> {
             let (size, x, y) = self.view(self.unit, |u| {
                 let class = u.class().expect("the unit's class");
                 let (x, y) = u.tile_xy();
-                (world_field!(class.fields(), mTileSize), x, y)
+                (class.unit_class().fields.mTileSize, x, y)
             });
             let px = size as f32 * 0.5 + x as f32;
             let py = size as f32 * 0.5 + y as f32;

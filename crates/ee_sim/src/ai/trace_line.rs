@@ -15,16 +15,16 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 use crate::world::view::{PlayerView, WorldRead, WorldView};
 
 /// The manager running now (`gCPTraceManager`; "-" outside every scope).
-static MANAGER: AtomicPtr<c_char> = AtomicPtr::new(c"-".as_ptr() as *mut c_char);
+static MANAGER: AtomicPtr<c_char> = AtomicPtr::new(c"-".as_ptr().cast_mut());
 
 /// Sets the manager running now -> the previous one (for [`scope_end`]).
 pub fn scope(name: *const c_char) -> *const c_char {
-    MANAGER.swap(name as *mut c_char, Ordering::AcqRel)
+    MANAGER.swap(name.cast_mut(), Ordering::AcqRel)
 }
 
 /// Puts back the manager [`scope`] returned.
 pub fn scope_end(saved: *const c_char) {
-    MANAGER.store(saved as *mut c_char, Ordering::Release);
+    MANAGER.store(saved.cast_mut(), Ordering::Release);
 }
 
 fn manager() -> Vec<u8> {
@@ -52,7 +52,7 @@ pub fn trace_out(player: *mut c_void, event: &[u8], text: &[u8]) {
     let time = WorldView::global(&t).map_or(0, |w| w.game_time()) as u32;
     // SAFETY: the caller's live computer player
     let Some(p) = (unsafe { PlayerView::of(&t, player as u64) }) else { return };
-    let all: [i32; 7] = crate::world_field!(p.saved(), mResourceCaps);
+    let all: [i32; 7] = p.player().saved.mResourceCaps;
     let caps = [all[2] as i32, all[3] as i32, all[4] as i32, all[5] as i32, all[6] as i32];
     let id = p.id();
     drop(t);

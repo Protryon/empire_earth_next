@@ -624,9 +624,11 @@ fn game_host(op: Op, a: isize, b: isize, _out: Out) -> Option<isize> {
                 #[cfg(not(test))]
                 // SAFETY: pure-Rust replacement for `EEWonFrontHost.inl`'s `WonLobbyServerNew`
                 unsafe {
-                    let adapter = crate::gamecpp::global_objects::pref().mNetworkAdapter as u32;
-                    *core::ptr::addr_of_mut!(crate::gamecpp::globals::gCommunications) =
-                        crate::gamecpp::session_objs::server_new(c"TestGame".as_ptr(), adapter, 0, 0, false, false);
+                    let adapter = crate::gamecpp::global_objects::with_pref(|p| p.mNetworkAdapter as u32);
+                    crate::gamecpp::globals::set!(
+                        gCommunications,
+                        crate::gamecpp::session_objs::server_new(c"TestGame".as_ptr(), adapter, 0, 0, false, false)
+                    );
                 }
             }
             0
@@ -1367,7 +1369,7 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             0
         }
         Op::SetNetworkAdapter => {
-            crate::gamecpp::global_objects::pref().mNetworkAdapter = a as i32;
+            crate::gamecpp::global_objects::with_pref(|p| p.mNetworkAdapter = a as i32);
             0
         }
         Op::IsMultiplayerGame => lobby().mIsMultiplayer as isize,
@@ -1387,7 +1389,7 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         Op::RedrawAll => manager(M::RedrawAll, 0),
         Op::UiLockCopy => manager(M::LockForCopy, 0),
         Op::UiUnlockCopy => manager(M::LockForCopy, 1),
-        Op::MusicVolumeRestore => music_volume(crate::gamecpp::global_objects::pref().mMusicVolume),
+        Op::MusicVolumeRestore => music_volume(crate::gamecpp::global_objects::with_pref(|p| p.mMusicVolume)),
         Op::GameFormSetOpenEvent => {
             direct::form_call(game_form() as direct::Cpp, ee_ui::formobj::EeUiFormCall::SetEvent, 0, a);
             0
@@ -1504,7 +1506,7 @@ unsafe extern "C" fn sound_host(_: *mut c_void, op: ee_won_lobby::eesound::EeWon
     let m = || get!(gSoundManager) as usize;
     match op {
         S::HasUiManager => have!(gUIManager) as isize,
-        S::MusicVolumeOn => music_volume(crate::gamecpp::global_objects::pref().mMusicVolume),
+        S::MusicVolumeOn => music_volume(crate::gamecpp::global_objects::with_pref(|p| p.mMusicVolume)),
         S::MusicVolumeOff => music_volume(0.0),
         S::HasSoundManager => have!(gSoundManager) as isize,
         S::Unload => {

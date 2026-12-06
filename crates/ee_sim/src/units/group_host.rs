@@ -21,7 +21,6 @@ use crate::units::player_save::{
     EE_UNITS_PLAYER_SAVE_WRITE_LONG, EE_UNITS_PLAYER_SAVE_WRITE_ULONG,
 };
 use crate::world::{UnitView, WorldRead, WorldView};
-use crate::world_field;
 
 /// One host operation's values.
 #[repr(C)]
@@ -197,51 +196,84 @@ fn unit_of(v: &UnitView) -> GroupUnit {
         ..GroupUnit::default()
     };
     if v.is_complex() {
-        let c = v.complex();
+        let c = v.complex_fields();
         u.location = v.location();
-        u.disabled = world_field!(c, mIsDisabled);
+        u.disabled = c.mIsDisabled;
         u.built = v.is_built();
         u.container = v.container_handle();
         u.active_group = v.active_group_handle();
     }
     if let Some(c) = v.class() {
-        let f = c.fields();
+        let f = &c.unit_class().fields;
         u.class = c.handle();
         u.unit_type = c.unit_type() as u32 as i32 as i64;
-        u.kind_flags = world_field!(f, mKindFlags) as i64;
+        u.kind_flags = f.mKindFlags as i64;
         u.category = c.category() as u32 as i32 as i64;
         u.land_building = c.land_building();
-        u.domains = world_field!(f, mDomains);
-        u.melee = world_field!(f, mIsMelee);
+        u.domains = f.mDomains;
+        u.melee = f.mIsMelee;
     }
     if let Some(s) = v.stats() {
-        let f = s.fields();
+        let f = &s.upgrade().fields;
         u.stats = s.handle();
         u.max_hit_points = s.max_hit_points();
         u.range = s.range();
         u.scale = s.scale();
-        u.attack = world_field!(f, mAttack);
-        u.max_velocity = world_field!(f, mMaxVelocity);
-        let t = world_field!(f, mAreaEffectTemplates);
+        u.attack = f.mAttack;
+        u.max_velocity = f.mMaxVelocity;
+        let t = f.mAreaEffectTemplates;
         u.ae_templates = [t[0] as i64, t[1] as i64, t[2] as i64, t[3] as i64];
-        u.ae_scale = world_field!(f, mAreaEffectScale);
+        u.ae_scale = f.mAreaEffectScale;
     }
     u
 }
 
-/// A player's group lists (its `mGroupLists`).
-///
-/// # Safety
-/// `player` a live player; the borrow ends before any host call.
-unsafe fn lists<'a>(player: u64) -> &'a mut EeUnitsPlayerGroups {
-    // SAFETY: the caller's contract: the player's constructor made the lists
-    unsafe { &mut *(*crate::world::player_fields::objects_of(player)).mGroupLists }
+/// Runs `f` on a live player's group lists (`mGroupLists`).
+fn with_lists<R>(player: u64, f: impl FnOnce(&mut EeUnitsPlayerGroups) -> R) -> R {
+    // SAFETY: live player on the simulation thread; borrow ends before any host call
+    f(unsafe { &mut *(*crate::world::player_fields::objects_of(player)).mGroupLists })
+}
+
+/// Runs `f` on a live `PlayerView` for `player`.
+fn with_player<R>(player: u64, f: impl FnOnce(crate::world::PlayerView<'_>) -> R) -> Option<R> {
+    // SAFETY: live player on the simulation thread
+    read(|t| unsafe { crate::world::PlayerView::of(t, player) }.map(f))
+}
+
+/// Runs `f` on a live formation's fields record.
+fn with_formation<R>(formation: u64, f: impl FnOnce(&mut crate::formations::units::EeFormationFields) -> R) -> R {
+    // SAFETY: live formation on the simulation thread
+    f(unsafe { formation_fields(formation) })
+}
+
+/// Runs `f` on a live path request.
+fn with_request<R>(path: u64, f: impl FnOnce(&request::PathRequest) -> R) -> R {
+    // SAFETY: live path request on the simulation thread
+    f(unsafe { request::get(path) })
+}
+
+/// Runs `f` on a live player's `EeUnitsPlayerFields`.
+fn with_player_fields<R: Default>(
+    player: u64,
+    f: impl FnOnce(&mut crate::world::player_fields::EeUnitsPlayerFields) -> R,
+) -> R {
+    crate::world::game_hooks::with_world_mut(|w| {
+        w.player_id_of_addr(player as usize).and_then(|id| w.player_mut(id)).map(|p| f(&mut p.fields))
+    })
+    .unwrap_or_default()
+}
+
+fn read_unit<R>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
+    crate::units::rec::with_unit(unit, f)
+}
+
+fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
+    crate::units::rec::with_unit_mut(unit, f);
 }
 
 impl GroupHost for GameGroups {
     fn unit(&mut self, unit: u64) -> GroupUnit {
-        // SAFETY: a live unit the bodies hold
-        read(|t| unsafe { UnitView::of(t, unit) }.map_or_else(GroupUnit::default, |v| unit_of(&v)))
+        read(|t| crate::units::rec::unit_view(t, unit).map_or_else(GroupUnit::default, |v| unit_of(&v)))
     }
     fn reference_unit(&mut self, unit: u64) {
         // SAFETY: a live unit the bodies hold (its count at offset 0)
@@ -252,21 +284,13 @@ impl GroupHost for GameGroups {
         unsafe { crate::units::cu_fwd_view::unit_dereference(unit) }
     }
     fn set_active_group_member(&mut self, unit: u64, group: u64) {
-        crate::world::unit::with_units(|units| {
-            if let Some(u) = units.get_by_handle_mut(unit) {
-                u.complex.mActiveGroup = std::ptr::without_provenance_mut(group as usize);
-            }
-        });
+        edit_unit(unit, |u| u.complex.mActiveGroup = std::ptr::without_provenance_mut(group as usize));
     }
     fn world_unit(&mut self, id: i64) -> u64 {
         crate::world::game_hooks::world_unit(id as i32 as u32)
     }
     fn is_complex(&mut self, unit: u64) -> bool {
-        crate::world::unit::with_units(|units| {
-            units
-                .get_by_handle(unit)
-                .is_some_and(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
-        })
+        read_unit(unit, |u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT).unwrap_or(false)
     }
     fn formation_new(&mut self, kind: i64) -> u64 {
         crate::formations::units::formation_new(kind as i32)
@@ -281,44 +305,39 @@ impl GroupHost for GameGroups {
     }
     // the formation's members: its Rust record (formations/units.rs; units round 14)
     fn formation_kind(&mut self, formation: u64) -> i64 {
-        // SAFETY: a live formation
-        unsafe { formation_fields(formation) }.mType as i64
+        with_formation(formation, |f| f.mType as i64)
     }
     fn formation_center(&mut self, formation: u64) -> [f32; 3] {
-        // SAFETY: as above
-        unsafe { formation_fields(formation) }.mCenter
+        with_formation(formation, |f| f.mCenter)
     }
     fn set_formation_center(&mut self, formation: u64, center: [f32; 3]) {
-        // SAFETY: as above
-        unsafe { formation_fields(formation) }.mCenter = center;
+        with_formation(formation, |f| f.mCenter = center)
     }
     fn formation_place(&mut self, formation: u64, units: &[u64]) -> Vec<[f32; 3]> {
-        // SAFETY: a live formation and the group's live units
         formation_place(formation, units).into_iter().map(|s| s.position).collect()
     }
     fn formation_state(&mut self, formation: u64) -> FormationState {
-        // SAFETY: as above
-        let f = unsafe { formation_fields(formation) };
-        let mut orientation = [0.0f32; 16];
-        for (k, v) in f.mOrientation.iter().flatten().enumerate() {
-            orientation[k] = *v;
-        }
-        FormationState { orientation, center: f.mCenter, heading: f.mHeading, b5c: f.mB5C }
+        with_formation(formation, |f| {
+            let mut orientation = [0.0f32; 16];
+            for (k, v) in f.mOrientation.iter().flatten().enumerate() {
+                orientation[k] = *v;
+            }
+            FormationState { orientation, center: f.mCenter, heading: f.mHeading, b5c: f.mB5C }
+        })
     }
     fn set_formation_state(&mut self, formation: u64, s: &FormationState) {
-        // SAFETY: as above
-        let f = unsafe { formation_fields(formation) };
-        for (k, v) in f.mOrientation.iter_mut().flatten().enumerate() {
-            *v = s.orientation[k];
-        }
-        f.mCenter = s.center;
-        f.mHeading = s.heading;
-        f.mB5C = s.b5c;
+        with_formation(formation, |f| {
+            for (k, v) in f.mOrientation.iter_mut().flatten().enumerate() {
+                *v = s.orientation[k];
+            }
+            f.mCenter = s.center;
+            f.mHeading = s.heading;
+            f.mB5C = s.b5c;
+        })
     }
     fn terrain_flags(&mut self, unit: u64) -> [u8; 17] {
         // the unit's class's GetTerrainFlags (gather_spot.rs)
-        let class =
-            crate::world::unit::with_units(|units| units.get_by_handle(unit).map_or(0, |u| u.unit.mUnitClass as u64));
+        let class = read_unit(unit, |u| u.unit.mUnitClass as u64).unwrap_or(0);
         crate::units::gather_spot::class_terrain_flags(class, unit).map(u8::from)
     }
     fn continent_of(&mut self, unit: u64) -> u16 {
@@ -366,16 +385,13 @@ impl GroupHost for GameGroups {
         unsafe { request::dereference(path) };
     }
     fn path_done(&mut self, path: u64) -> bool {
-        // SAFETY: the group's live request
-        unsafe { request::get(path) }.r.done
+        with_request(path, |r| r.r.done)
     }
     fn path_id(&mut self, path: u64) -> i64 {
-        // SAFETY: the group's live request
-        i64::from(unsafe { request::get(path) }.r.id)
+        with_request(path, |r| i64::from(r.r.id))
     }
     fn path_tiles(&mut self, path: u64) -> Vec<(i64, i64)> {
-        // SAFETY: the group's live request
-        unsafe { request::get(path) }.path.iter().map(|t| (i64::from(t[0]), i64::from(t[1]))).collect()
+        with_request(path, |r| r.path.iter().map(|t| (i64::from(t[0]), i64::from(t[1]))).collect())
     }
     fn set_group_path(&mut self, unit: u64, points: &[[f32; 3]]) {
         // `unit->SetGroupPathGoals(points)` (waypoints.rs)
@@ -408,34 +424,28 @@ impl GroupHost for GameGroups {
         read(|t| WorldView::global(t).and_then(|w| w.current_player()).map_or(0, |p| p.handle()))
     }
     fn selected_group_of(&mut self, player: u64) -> u64 {
-        // SAFETY: a live player
-        read(|t| unsafe { crate::world::PlayerView::of(t, player) }.map_or(0, |p| p.selected_group_handle()))
+        with_player(player, |p| p.selected_group_handle()).unwrap_or(0)
     }
     fn player_group(&mut self, player: u64, index: i64) -> u64 {
         self.op(EE_UNITS_GROUP_OP_PLAYER_GROUP, player, 0, index, 0) as u64
     }
     fn player_id(&mut self, player: u64) -> i64 {
-        // SAFETY: a live player
-        read(|t| unsafe { crate::world::PlayerView::of(t, player) }.map_or(0, |p| p.id() as i64))
+        with_player(player, |p| p.id() as i64).unwrap_or(0)
     }
     fn player_groups(&mut self, player: u64, list: u32) -> Vec<u64> {
-        // SAFETY: a live player's lists
-        unsafe { lists(player) }.get(list).to_vec()
+        with_lists(player, |l| l.get(list).to_vec())
     }
     fn player_groups_clear(&mut self, player: u64, list: u32) {
-        // SAFETY: as above
-        unsafe { lists(player) }.clear(list)
+        with_lists(player, |l| l.clear(list))
     }
     fn player_groups_erase(&mut self, player: u64, list: u32, group: u64) {
-        // SAFETY: as above
-        unsafe { lists(player) }.erase_first(list, group)
+        with_lists(player, |l| l.erase_first(list, group))
     }
     fn player_selection(&mut self, player: u64, which: u32) -> u64 {
         self.op(EE_UNITS_GROUP_OP_PLAYER_SELECTION, player, 0, which as i64, 0) as u64
     }
     fn player_groups_push(&mut self, player: u64, list: u32, group: u64) {
-        // SAFETY: as above
-        unsafe { lists(player) }.push(list, group)
+        with_lists(player, |l| l.push(list, group))
     }
     fn compute_values(&mut self, group: u64) {
         crate::units::ag::compute_values(&mut crate::units::ag_host::AgGame, group)
@@ -488,11 +498,7 @@ impl GroupHost for GameGroups {
         io.f
     }
     fn player_units(&mut self, player: u64) -> Vec<u64> {
-        // SAFETY: a live player
-        read(|t| {
-            unsafe { crate::world::PlayerView::of(t, player) }
-                .map_or_else(Vec::new, |p| p.units().map(|u| u.handle()).collect())
-        })
+        with_player(player, |p| p.units().map(|u| u.handle()).collect()).unwrap_or_default()
     }
     fn world_players(&mut self) -> Vec<u64> {
         read(|t| {
@@ -512,7 +518,7 @@ impl crate::units::selection::SelectionHost for GameGroups {
     }
     fn has_doppelganger(&mut self, player: u64, unit: u64) -> bool {
         // `gDoppelgangerManager.HasDoppelganger(unit's tile, unit, player's id)` (dm_body.rs)
-        let tile = crate::world::unit::with_units(|units| units.get_by_handle(unit).map_or(0, |u| u.rts.mTile as u64));
+        let tile = read_unit(unit, |u| u.rts.mTile as u64).unwrap_or(0);
         let id = self.player_id(player);
         // SAFETY: the unit's live tile
         unsafe {
@@ -526,7 +532,16 @@ impl crate::units::selection::SelectionHost for GameGroups {
         }
     }
     fn executing_local_selection(&mut self) -> bool {
-        read(|t| WorldView::global(t).is_some_and(|w| world_field!(w.fields(), mExecutingLocalSelection)))
+        read(|t| {
+            WorldView::global(t).is_some_and(|w| {
+                // SAFETY: live world fields record while `WorldRead` token lives
+                unsafe {
+                    crate::world::unit_fields::bool_byte(std::ptr::addr_of!(
+                        (*w.fields().ptr()).mExecutingLocalSelection
+                    )) != 0
+                }
+            })
+        })
     }
     fn play_sound(&mut self, player: u64, unit: u64, which: u32) {
         self.op(EE_UNITS_GROUP_OP_PLAY_SOUND, player, unit, which as i64, 0);
@@ -539,27 +554,26 @@ impl crate::units::selection::SelectionHost for GameGroups {
         .mLongValue as u32
     }
     fn viewed_unit(&mut self, player: u64) -> u64 {
-        // SAFETY: a live player
-        read(|t| unsafe { crate::world::PlayerView::of(t, player) }.map_or(0, |p| p.viewed_unit_handle()))
+        with_player(player, |p| p.viewed_unit_handle()).unwrap_or(0)
     }
     fn set_viewed_unit(&mut self, player: u64, unit: u64) {
-        // SAFETY: a live player's record, written in place
-        unsafe { (*crate::world::player_fields::objects_of(player)).mViewedUnit = unit as usize as *mut _ };
+        crate::world::game_hooks::with_world_mut(|w| {
+            if let Some(p) = w.player_id_of_addr(player as usize).and_then(|id| w.player_mut(id)) {
+                p.objects.mViewedUnit = std::ptr::with_exposed_provenance_mut(unit as usize);
+            }
+        });
     }
     fn sees_all(&mut self, player: u64) -> bool {
-        // SAFETY: a live player
-        read(|t| unsafe { crate::world::PlayerView::of(t, player) }.is_some_and(|p| p.sees_all()))
+        with_player(player, |p| p.sees_all()).unwrap_or(false)
     }
     fn acknowledged(&mut self, player: u64) -> (i32, i32) {
-        // SAFETY: a live player's record (the layout's offset)
-        let f = unsafe { player_fields(player) };
-        (f.mLastAcknowledgedGroup, f.mLastAcknowledgementTime)
+        with_player_fields(player, |f| (f.mLastAcknowledgedGroup, f.mLastAcknowledgementTime))
     }
     fn set_acknowledged(&mut self, player: u64, group: i32, time: i32) {
-        // SAFETY: as above
-        let f = unsafe { player_fields(player) };
-        f.mLastAcknowledgedGroup = group;
-        f.mLastAcknowledgementTime = time;
+        with_player_fields(player, |f| {
+            f.mLastAcknowledgedGroup = group;
+            f.mLastAcknowledgementTime = time;
+        })
     }
     fn select_pick(&mut self, player: u64, ids: &[u32]) -> Vec<u32> {
         let picked = crate::units::ffi::select_pick(player, ids);
@@ -590,14 +604,9 @@ impl crate::units::selection::UpgradesHost for GameGroups {
         // SAFETY: a live upgrade
         read(|t| match unsafe { crate::world::StatsView::of(t, upgrade) } {
             Some(s) => {
-                let f = s.fields();
+                let f = &s.upgrade().fields;
                 let unit_type = s.class().map_or(0, |c| c.unit_type() as u32 as i32 as i64);
-                (
-                    world_field!(f, mFlightTime),
-                    world_field!(f, mMaxHitPoints),
-                    world_field!(f, mAreaEffectTemplates)[0],
-                    unit_type,
-                )
+                (f.mFlightTime, f.mMaxHitPoints, f.mAreaEffectTemplates[0], unit_type)
             }
             None => (0, 0, 0, 0),
         })
@@ -606,7 +615,7 @@ impl crate::units::selection::UpgradesHost for GameGroups {
         self.op(EE_UNITS_GROUP_OP_UPGRADE_INIT, upgrade, 0, 0, 0);
     }
     fn flight_time(&mut self, complex: u64) -> i32 {
-        crate::world::unit::with_units(|units| units.get_by_handle(complex).map_or(0, |u| u.complex.mFlightTime))
+        read_unit(complex, |u| u.complex.mFlightTime).unwrap_or(0)
     }
     fn set_hit_points(&mut self, unit: u64, value: i32) {
         self.op(EE_UNITS_GROUP_OP_SET_HIT_POINTS, unit, 0, value as i64, 0);
@@ -629,15 +638,6 @@ impl crate::units::selection::UpgradesHost for GameGroups {
     fn add_civilization_upgrades(&mut self, player: u64) {
         self.op(EE_UNITS_GROUP_OP_CIVILIZATION_UPGRADES, player, 0, 0, 0);
     }
-}
-
-/// A player's record (`EeUnitsPlayerFields` at the layout's offset), for one access.
-///
-/// # Safety
-/// `player` is a live player; the borrow ends before any host call.
-unsafe fn player_fields<'a>(player: u64) -> &'a mut crate::world::player_fields::EeUnitsPlayerFields {
-    // SAFETY: the caller's contract
-    unsafe { &mut *crate::world::player_fields::fields_of(player) }
 }
 
 /// The player's selection members (`op`, ee_units selection.rs): 0 `UpdateSelection(unit, flag)`, 1

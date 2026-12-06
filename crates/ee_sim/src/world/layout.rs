@@ -41,15 +41,11 @@ pub struct EeWorldLayout {
     pub unit_complex_unit: u64,
     pub unit_stats: u64,
     // ---- EEComplexUnit
-    /// `mPhysicalModel`'s location: a `GETransformation` (row-major 4 x 4 floats; x, y, z the last column's)
-    pub complex_location: u64,
     /// `mActiveGroup`, `mContainer`, `mCommand`, `mGoalState`, `mActiveGoal`, `mHerd`
     pub complex_active_group: u64,
     pub complex_container: u64,
     pub complex_command: u64,
     pub complex_goal_state: u64,
-    /// `mGoalQueues` (a vector of `EEUnitVectorItem`s, each its Rust queue's pointer)
-    pub complex_goal_queues: u64,
     pub complex_active_goal: u64,
     pub complex_herd: u64,
     /// `mPreviousPart`, `mNextPart` (a linked group's parts)
@@ -110,13 +106,8 @@ pub struct EeWorldLayout {
     pub complex_holder: u64,
     pub complex_behavior: u64,
     pub complex_last_resource: u64,
-    /// `mWaypoints` (an `EEWaypointList`: its first word the Rust list's handle, ee_sim::units waypoints.rs)
-    pub complex_waypoints: u64,
     /// `mCollisionTile` (two `long`s)
     pub complex_collision_tile: u64,
-    /// `mPhysicalModel`'s scale (a float) and frame (an `unsigned long`)
-    pub complex_scale: u64,
-    pub complex_frame: u64,
     /// the effect handles `mConversionEffect`, `mHealEffect` (`uint32_t` values)
     pub complex_conversion_effect: u64,
     pub complex_heal_effect: u64,
@@ -157,7 +148,7 @@ macro_rules! rts_members {
             $(
                 $(#[$m])*
                 pub fn $name(&self) -> u64 {
-                    (crate::world::heads::RTS_UNIT_FIELDS
+                    (std::mem::offset_of!(crate::world::unit::Unit, rts)
                         + std::mem::offset_of!(crate::world::unit_fields::EeUnitsRtsUnitFields, $member)) as u64
                 }
             )*
@@ -198,10 +189,10 @@ pub fn set(mut layout: EeWorldLayout) -> bool {
 /// The offsets of the members the unit records hold (ee_sim world unit_fields.rs): the record's base plus the
 /// member's place in it (the C++ registers only the bases; an offset already set is kept).
 pub fn derive_record_members(l: &mut EeWorldLayout) {
-    use crate::world::heads::{COMPLEX_UNIT_FIELDS, UNIT_FIELDS};
+    use crate::world::unit::Unit;
     use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
     use std::mem::offset_of;
-    let (unit_fields, complex_unit_fields) = (UNIT_FIELDS as u64, COMPLEX_UNIT_FIELDS as u64);
+    let (unit_fields, complex_unit_fields) = (offset_of!(Unit, unit) as u64, offset_of!(Unit, complex) as u64);
     // a layout that names a member itself (a test's made-up objects) keeps its own offset
     fn fill(at: &mut u64, base: u64, offset: usize) {
         if *at == 0 {

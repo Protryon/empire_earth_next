@@ -14,7 +14,6 @@ use ee_base::ustring::ee_uwstring_assign;
 use ee_render::ge::cppobj;
 use ee_render::ge::modobj::{ee_ge_mod_get, ee_ge_mod_ptr, ee_ge_pm_visible, EeGeModPtr, EeGeModVal, EeGeModel};
 use ee_sim::ids::ClassId;
-use ee_sim::world::layout::layout;
 use ee_sim::world::{UnitClass, UnitClassUpgrade};
 
 use crate::gamecpp::global_objects as gobj;
@@ -24,6 +23,10 @@ use crate::gamecpp::{wstr, P};
 
 /// `kFileAccessRead` (lle/FSFile.h).
 const FILE_ACCESS_READ: u32 = 1;
+
+fn with_unit_classes_mut<R>(f: impl FnOnce(&mut ee_sim::world::UnitClassTable) -> R) -> R {
+    crate::sim_world::with_world_mut(|w| f(w.unit_classes_mut()))
+}
 
 #[repr(C)]
 struct ImpCtx {
@@ -236,7 +239,7 @@ pub unsafe extern "C" fn uc_host(
             let out_slot = a as usize as *mut *mut c_void;
             *out_slot = null_mut();
             crate::gamecpp::db_text::ee_gamecpp_db_find_file(
-                *addr_of!(g::gDataPath),
+                g::get!(gDataPath),
                 c"db\\dbobjects.dat".as_ptr(),
                 out_slot,
             ) as i64
@@ -277,15 +280,21 @@ pub unsafe extern "C" fn uc_host(
         }
         EE_UNITS_UC_DB_COUNT => ee_data::tables::ee_data_objects_count() as i64,
         EE_UNITS_UC_DB_RECORD => ee_data::tables::ee_data_objects_get(b as usize) as usize as i64,
-        EE_UNITS_UC_TABLE_ASSIGN => {
-            crate::sim_world::with_world_mut(|w| w.unit_classes_mut().assign_slots(b as usize));
+        EE_UNITS_UC_TABLE_ASSIGN | EE_UNITS_UC_R_TABLE_SET => {
+            with_unit_classes_mut(|classes| {
+                if op == EE_UNITS_UC_TABLE_ASSIGN {
+                    classes.assign_slots(b as usize);
+                } else {
+                    classes.set_slot(ClassId::new(b as u16), a);
+                }
+            });
             0
         }
         EE_UNITS_UC_NEW_CLASS => {
             #[cfg(not(test))]
             {
                 let pm = if b >= 0 { sys::ee_units_pm_model(b as i32) } else { null_mut() };
-                let handle = crate::sim_world::with_world_mut(|w| w.unit_classes_mut().alloc_pending());
+                let handle = with_unit_classes_mut(|classes| classes.alloc_pending());
                 sys::ee_units_uc_class(
                     EE_UNITS_UC_DO_CONSTRUCT,
                     handle as usize as *mut c_void,
@@ -296,10 +305,6 @@ pub unsafe extern "C" fn uc_host(
                 handle as i64
             }
             #[cfg(test)]
-            0
-        }
-        EE_UNITS_UC_R_TABLE_SET => {
-            crate::sim_world::with_world_mut(|w| w.unit_classes_mut().set_slot(ClassId::new(b as u16), a));
             0
         }
         EE_UNITS_UC_REFERENCE_RELATED => 0,
@@ -370,9 +375,19 @@ pub unsafe extern "C" fn uc_host(
             0
         }
         EE_UNITS_UC_IN_VIEW => {
-            let pm = (unit_p + layout().complex_location as usize) as *const c_void;
+            let pm = &(*(unit_p as *const ee_sim::world::unit::Unit)).physical_model;
+            let placed = ee_render::ge::modobj::PlacedModel {
+                location: pm.location,
+                model: pm.model as *mut _,
+                scale: pm.scale,
+                frame: pm.frame,
+            };
             let ortho = crate::gamecpp::render_object::orthographic();
-            i64::from(ee_ge_pm_visible(pm, crate::gamecpp::rast::game_viewport(), ortho))
+            i64::from(ee_ge_pm_visible(
+                core::ptr::from_ref(&placed).cast(),
+                crate::gamecpp::rast::game_viewport(),
+                ortho,
+            ))
         }
         EE_UNITS_UC_SIMPLE_CREATE => {
             #[cfg(not(test))]
@@ -387,16 +402,12 @@ pub unsafe extern "C" fn uc_host(
             0
         }
         EE_UNITS_UC_TAG_CHAIN => {
-            let model = crate::gamecpp::gameops_direct::un_get_model(unit_p, &[], &[]) as usize;
+            let model = crate::gamecpp::gameops_direct::un_get_model(unit_p, &[], &[]) as usize
+                as *const crate::preload_media::EeGameGraphicObject;
             let anim = rec::cx(unit_p).mAnimation as usize;
-            let list = *((model + ee_render::gfx::effect_reads::layout().gobj_tag_points as usize + anim * 8)
-                as *const *const ee_render::gfx::tags::EeGfxTagList);
+            let list = (*model).mTagPoints[anim] as *const ee_render::gfx::tags::EeGfxTagList;
             let tp = *(*list).points.add(c as usize);
-            let frame = *((unit_p
-                + layout().complex_location as usize
-                + core::mem::size_of::<GeTransformation>()
-                + core::mem::size_of::<usize>()
-                + 4) as *const u32);
+            let frame = (*(unit_p as *const ee_sim::world::unit::Unit)).physical_model.frame;
             let launch_in = &mut *(b as usize as *mut ee_sim::combat::launch::EeCombatLaunchIn);
             let mut local = [0.0f32; 3];
             crate::gamecpp::unit_gfx::ee_units_gemod_tag_point((*tp).mModel.cast(), (*tp).mIndex, frame, &mut local);

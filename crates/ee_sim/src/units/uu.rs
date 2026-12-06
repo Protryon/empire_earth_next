@@ -195,21 +195,34 @@ impl UuView {
     pub fn class(&self) -> UuClassView {
         UuClassView(self.0.class_fields, self.0.class_obj)
     }
-    pub fn id(&self) -> u32 {
+    fn rts(&self) -> &EeUnitsRtsUnitFields {
         // SAFETY: the host's records of a live unit
-        unsafe { (*self.0.rts).mUnitID as u32 }
+        unsafe { &*self.0.rts }
+    }
+    pub fn id(&self) -> u32 {
+        self.rts().mUnitID as u32
     }
     pub fn tile_x(&self) -> i32 {
-        // SAFETY: as `id`
-        unsafe { (*self.0.rts).mTileX as i32 }
+        self.rts().mTileX as i32
     }
     pub fn tile_y(&self) -> i32 {
-        // SAFETY: as `id`
-        unsafe { (*self.0.rts).mTileY as i32 }
+        self.rts().mTileY as i32
+    }
+    pub fn is_valid(&self) -> bool {
+        self.rts().mIsValid
+    }
+    fn unit_fields(&self) -> &EeUnitsUnitFields {
+        // SAFETY: the host's records of a live unit
+        unsafe { &*self.0.unit }
     }
     pub fn hit_points(&self) -> i32 {
-        // SAFETY: as `id`
-        unsafe { (*self.0.unit).mHitPoints as i32 }
+        self.unit_fields().mHitPoints as i32
+    }
+    pub fn resource_type(&self) -> u32 {
+        self.unit_fields().mResourceType as u32
+    }
+    pub fn resource_amount(&self) -> i32 {
+        self.unit_fields().mResourceAmount as i32
     }
     pub fn has_complex(&self) -> bool {
         !self.0.cx.is_null()
@@ -218,6 +231,13 @@ impl UuView {
     fn cx(&self) -> &EeUnitsComplexUnitFields {
         // SAFETY: a non-null record of a live complex unit; the reference ends with the read that takes it
         unsafe { &*self.0.cx }
+    }
+    pub fn garrison_count(&self) -> i32 {
+        if self.has_complex() {
+            self.cx().mGarrisonCount as i32
+        } else {
+            0
+        }
     }
     pub fn animation(&self) -> u32 {
         self.cx().mAnimation as u32
@@ -232,8 +252,7 @@ impl UuView {
         self.cx().mNumBuilders as i32
     }
     pub fn is_built(&self) -> bool {
-        // SAFETY: as `cx`
-        unsafe { bool_byte(std::ptr::addr_of!((*self.0.cx).mIsBuilt)) != 0 }
+        self.cx().mIsBuilt
     }
     pub fn on_map(&self) -> bool {
         self.0.on_map != 0

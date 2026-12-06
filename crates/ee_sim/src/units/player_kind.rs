@@ -233,14 +233,13 @@ pub unsafe fn ee_units_player_take_resource(player: *mut c_void, index: i32, amo
 pub fn detach_unit(player: u64, unit: u64) {
     match kind_of(player) {
         EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_detach_unit(unit),
-        // SAFETY: a live complex unit's record
-        _ => unsafe {
-            let c = (unit as usize + crate::world::heads::COMPLEX_UNIT_FIELDS)
-                as *mut crate::world::unit_fields::EeUnitsComplexUnitFields;
-            if !(*c).mIsDetachedFromAI {
-                (*c).mIsDetachedFromAI = true;
-            }
-        },
+        _ => {
+            crate::units::rec::with_unit_mut(unit, |u| {
+                if !u.complex.mIsDetachedFromAI {
+                    u.complex.mIsDetachedFromAI = true;
+                }
+            });
+        }
     }
 }
 

@@ -447,6 +447,7 @@ pub fn one_line(text: &[u8]) -> Vec<u8> {
 mod tests {
     use super::*;
     use crate::ai::lua_value::to_text;
+    use core::ffi::c_long;
 
     fn text(v: &Value) -> String {
         let mut out = Vec::new();

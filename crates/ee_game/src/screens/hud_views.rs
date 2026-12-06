@@ -16,7 +16,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use ee_sim::world::{ClassView, GroupView, PlayerView, UnitView, WorldRead, WorldView};
-use ee_sim::world_field;
 use ee_ui::bgobj::EeUiBgCall;
 use ee_ui::direct;
 use ee_ui::formobj::EeUiFormCall;
@@ -126,13 +125,13 @@ pub(crate) fn main_group(op: u32, a: i64, b: i64, c: i64) -> Option<i64> {
                 | ((unit_type(&u) == TYPE_MARKET_CP) as i64) << 3
         }
         EE_SCREENS_MGR_OP_UNIT_L294 => {
-            unit(&t, a).and_then(|u| u.class()).map_or(0, |cl| world_field!(cl.fields(), mL294) as i32 as i64)
+            unit(&t, a).and_then(|u| u.class()).map_or(0, |cl| cl.unit_class().fields.mL294 as i64)
         }
         EE_SCREENS_MGR_OP_AIRPORT => complex().is_some_and(|u| unit_type(&u) == TYPE_AIRPORT) as i64,
         EE_SCREENS_MGR_OP_COMPLEX_LOCAL => complex().is_some_and(|u| is_local(&t, &u)) as i64,
         EE_SCREENS_MGR_OP_COMMAND => complex()
             .and_then(|u| u.class())
-            .map_or(0, |cl| world_field!(cl.fields(), mCommands).get(b as usize).map_or(0, |&k| k as u32 as i64)),
+            .map_or(0, |cl| cl.unit_class().fields.mCommands.get(b as usize).map_or(0, |&k| k as i64)),
         EE_SCREENS_MGR_OP_BEFORE_WW2 => complex()
             .and_then(|u| u.player())
             .and_then(|p| p.tech_tree())
@@ -178,9 +177,7 @@ pub(crate) fn portrait(op: u32, a: i64) -> Option<i64> {
     let t = token();
     Some(match op {
         EE_SCREENS_PT_OP_LOCAL => unit(&t, a).is_some_and(|u| is_local(&t, &u)) as i64,
-        EE_SCREENS_PT_OP_PRODUCTION => {
-            unit(&t, a).map_or(0, |u| world_field!(u.complex(), mProductionTime) as i32 as i64)
-        }
+        EE_SCREENS_PT_OP_PRODUCTION => unit(&t, a).map_or(0, |u| u.complex_fields().mProductionTime as i64),
         EE_SCREENS_PT_OP_RESEARCH => unit(&t, a).map_or(0, |u| u.current_research()),
         _ => return None,
     })
@@ -209,7 +206,7 @@ pub(crate) fn status_button(op: u32, a: i64) -> Option<i64> {
         EE_SCREENS_SB_OP_UNIT_TYPE => selected().map_or(0, |u| unit_type(&u) as i64),
         EE_SCREENS_SB_OP_CLASS_PRESENT => class().is_some() as i64,
         EE_SCREENS_SB_OP_CLASS_GATE => class().is_some_and(|c| c.category() == CATEGORY_GATE) as i64,
-        EE_SCREENS_SB_OP_CLASS_NAME_ID => class().map_or(0, |c| world_field!(c.fields(), mNameStringID) as i32 as i64),
+        EE_SCREENS_SB_OP_CLASS_NAME_ID => class().map_or(0, |c| c.unit_class().fields.mNameStringID as i64),
         _ => return None,
     })
 }
@@ -223,7 +220,7 @@ pub(crate) fn mouse_mode(op: u32, a: i64, picked: u64, first: u64) -> Option<i64
     // the C++ read through NULL pointers here; the views answer 0
     let picked = || unit(&t, picked as i64);
     let complex = || picked().and_then(|u| u.complex_unit());
-    let capacity = |u: &UnitView<'_>| u.class().map_or(0, |c| world_field!(c.fields(), mGarrisonCapacity) as i32);
+    let capacity = |u: &UnitView<'_>| u.class().map_or(0, |c| c.unit_class().fields.mGarrisonCapacity);
     let player = |u: Option<UnitView<'_>>| u.and_then(|u| u.player()).map_or(0, |p| p.handle());
     Some(match (op, a) {
         (EE_SCREENS_MF_OP_MD_UNIT, EE_SCREENS_MF_UNIT_ID) => picked().map_or(0, |u| u.id() as i64),
@@ -241,7 +238,7 @@ pub(crate) fn mouse_mode(op: u32, a: i64, picked: u64, first: u64) -> Option<i64
             complex().is_some_and(|u| capacity(&u) != 0) as i64
         }
         (EE_SCREENS_MF_OP_MD_UNIT, EE_SCREENS_MF_UNIT_COMPLEX_ROOM) => {
-            complex().is_some_and(|u| capacity(&u) != world_field!(u.complex(), mGarrisonCount) as i32) as i64
+            complex().is_some_and(|u| capacity(&u) != u.complex_fields().mGarrisonCount) as i64
         }
         (EE_SCREENS_MF_OP_MD_UNIT, EE_SCREENS_MF_UNIT_SAME_PLAYER) => {
             let first = unit(&t, first as i64).and_then(|u| u.complex_unit());
@@ -254,7 +251,7 @@ pub(crate) fn mouse_mode(op: u32, a: i64, picked: u64, first: u64) -> Option<i64
             unit(&t, first as i64).is_some_and(|u| u.complex_unit_handle() != 0) as i64
         }
         (EE_SCREENS_MF_OP_MD_FIRST_FIELD, EE_SCREENS_MF_FIRST_CAN_RALLY) => {
-            unit(&t, first as i64).and_then(|u| u.class()).is_some_and(|c| world_field!(c.fields(), mCanSetRallyPoint))
+            unit(&t, first as i64).and_then(|u| u.class()).is_some_and(|c| c.unit_class().fields.mCanSetRallyPoint)
                 as i64
         }
         _ => return None,
@@ -293,11 +290,12 @@ pub(crate) fn main_form(op: u32, a: i64) -> Option<i64> {
         EE_SCREENS_MF_OP_HAS_PLAYER => current(&t).is_some() as i64,
         EE_SCREENS_MF_OP_GROUP_HAS_FIRST => group(&t).is_some_and(|g| g.first_unit_handle() != 0) as i64,
         EE_SCREENS_MF_OP_HAS_VIEWED => current(&t).is_some_and(|p| p.selected_viewed_unit_handle() != 0) as i64,
-        EE_SCREENS_MF_OP_RESOURCE => current(&t)
-            .map_or(0, |p| world_field!(p.saved(), mResourceCaps)[(a + 2).clamp(0, 6) as usize] as i32 as i64),
+        EE_SCREENS_MF_OP_RESOURCE => {
+            current(&t).map_or(0, |p| p.player().saved.mResourceCaps[(a + 2).clamp(0, 6) as usize] as i64)
+        }
         EE_SCREENS_MF_OP_VICTORY_ENABLED => world(&t).is_some_and(|w| w.victory_enabled()) as i64,
         EE_SCREENS_MF_OP_IN_CINEMATIC => world(&t).is_some_and(|w| w.in_cinematic()) as i64,
-        EE_SCREENS_MF_OP_GAME_RESULT => current(&t).map_or(0, |p| world_field!(p.saved(), mGameResult) as u32 as i64),
+        EE_SCREENS_MF_OP_GAME_RESULT => current(&t).map_or(0, |p| p.player().saved.mGameResult as i64),
         _ => return None,
     })
 }
@@ -332,7 +330,7 @@ pub(crate) fn hot_key_units(aircraft: bool, target: [f32; 2], complexes: &mut Ve
             r.unit_type = unit_type(&u) as i32;
             r.category = category(&u) as u32;
             r.command = c.command_type();
-            r.max_velocity = u.stats().map_or(0, |s| world_field!(s.fields(), mMaxVelocity).to_bits());
+            r.max_velocity = u.stats().map_or(0, |s| s.upgrade().fields.mMaxVelocity.to_bits());
         }
         if group.is_some_and(|g| g.contains(c.handle())) {
             r.flags |= EE_SCREENS_HK_F_SELECTED;
@@ -349,7 +347,7 @@ pub(crate) fn hot_key_units(aircraft: bool, target: [f32; 2], complexes: &mut Ve
         if c.container_handle() != 0 {
             r.flags |= EE_SCREENS_HK_F_C_CONTAINER;
         }
-        if world_field!(c.complex(), mIsDisabled) {
+        if c.complex_fields().mIsDisabled {
             r.flags |= EE_SCREENS_HK_F_C_DISABLED;
         }
         if c.previous_part_handle() != 0 {
@@ -361,7 +359,7 @@ pub(crate) fn hot_key_units(aircraft: bool, target: [f32; 2], complexes: &mut Ve
         }
         let cc = c.class();
         r.c_family = cc.map_or(0, |k| k.family() as u32);
-        r.c_ammo = cc.map_or(0, |k| world_field!(k.fields(), mAmmoType) as u32);
+        r.c_ammo = cc.map_or(0, |k| k.unit_class().fields.mAmmoType as u32);
         r.c_type = cc.map_or(0, |k| k.unit_type() as i32);
         r.c_max_hit_points = c.stats().map_or(0, |s| s.max_hit_points() as i32);
         if aircraft {
@@ -378,19 +376,19 @@ pub(crate) fn hot_key_units(aircraft: bool, target: [f32; 2], complexes: &mut Ve
 pub(crate) fn diplomacy_player(index: u32, human: impl FnOnce() -> bool) -> Option<EeScreensDiplomacyPlayer> {
     let t = token();
     let p = world(&t)?.player(index as usize)?;
-    let saved = p.saved();
-    let caps: [i32; 7] = world_field!(saved, mResourceCaps);
-    let enemies: [u32; 17] = world_field!(saved, mEnemies);
+    let saved = &p.player().saved;
+    let caps: [i32; 7] = saved.mResourceCaps;
+    let enemies: [u32; 17] = saved.mEnemies;
     Some(EeScreensDiplomacyPlayer {
         player_id: p.id(),
-        game_result: world_field!(saved, mGameResult) as u32,
+        game_result: saved.mGameResult,
         observer: p.observer(),
         human: human(),
         slot: p.slot(),
-        resources: std::array::from_fn(|r| caps[RESOURCE_FOOD + r] as i32),
-        enemies: enemies.map(|e| e as u32),
-        send_chat: world_field!(saved, mSendChatMessage),
-        tribute_fee: world_field!(p.fields(), mTributeFee),
+        resources: std::array::from_fn(|r| caps[RESOURCE_FOOD + r]),
+        enemies,
+        send_chat: saved.mSendChatMessage,
+        tribute_fee: p.player().fields.mTributeFee,
     })
 }
 
@@ -541,7 +539,7 @@ pub(crate) fn ui_game(op: u32, a: i64, b: i64) -> Option<i64> {
         EE_SCREENS_UG_OP_PLAYER if b == EE_SCREENS_UG_PLAYER_COMPUTER => {
             world(&t).and_then(|w| w.player(a as usize)).is_some_and(|p| p.has_computer_player()) as i64
         }
-        EE_SCREENS_UG_OP_CIV_CHOSEN => current(&t).is_some_and(|p| world_field!(p.saved(), mCivilizationChosen)) as i64,
+        EE_SCREENS_UG_OP_CIV_CHOSEN => current(&t).is_some_and(|p| p.player().saved.mCivilizationChosen) as i64,
         EE_SCREENS_UG_OP_SWAP_SPLASH => {
             call(EeUiManagerCall::SwapForm, direct::form_by_id(manager(), FORM_SPLASH) as isize);
             0
@@ -575,27 +573,27 @@ pub(crate) fn status_box_view(handle: i64, two_bars: bool, fill: bool) -> EeScre
     let Some(u) = unit(&t, handle) else { return v };
     let (Some(class), Some(stats)) = (u.class(), u.stats()) else { return v };
     let sc = stats.class();
-    let c = class.fields();
-    let s = stats.fields();
+    let c = &class.unit_class().fields;
+    let s = &stats.upgrade().fields;
     macro_rules! cf {
         ($f:ident) => {
-            world_field!(c, $f)
+            c.$f
         };
     }
     macro_rules! sf {
         ($f:ident) => {
-            world_field!(s, $f)
+            s.$f
         };
     }
     macro_rules! scf {
         ($f:ident, $d:expr) => {
-            sc.map_or($d, |x| world_field!(x.fields(), $f))
+            sc.map_or($d, |x| x.unit_class().fields.$f)
         };
     }
     v.category = cf!(mCategory);
     v.unit_type = cf!(mUnitType);
     v.class_hit_points = cf!(mHitPoints);
-    v.hit_points = world_field!(u.fields(), mHitPoints);
+    v.hit_points = u.hit_points() as i32;
     v.max_hit_points = sf!(mMaxHitPoints);
     v.stats_class_hit_points = scf!(mHitPoints, 0);
     v.class_attack = cf!(mAttack);
@@ -638,22 +636,22 @@ pub(crate) fn status_box_view(handle: i64, two_bars: bool, fill: bool) -> EeScre
     }
     if let Some(cu) = u.complex_unit() {
         let cc = cu.class();
-        let x = cu.complex();
+        let x = cu.complex_fields();
         v.complex = true;
-        v.complex_class_transport = cc.map_or(0, |k| world_field!(k.fields(), mTransportCapacity));
-        v.complex_class_garrison = cc.map_or(0, |k| world_field!(k.fields(), mGarrisonCapacity));
-        v.cargo_room = world_field!(x, mCargoRoom);
-        v.flight_time = world_field!(x, mFlightTime);
+        v.complex_class_transport = cc.map_or(0, |k| k.unit_class().fields.mTransportCapacity);
+        v.complex_class_garrison = cc.map_or(0, |k| k.unit_class().fields.mGarrisonCapacity);
+        v.cargo_room = x.mCargoRoom;
+        v.flight_time = x.mFlightTime;
         v.stats_flight_time = sf!(mFlightTime);
         v.stats_class_flight_time = scf!(mFlightTime, 0);
-        v.power = world_field!(x, mPower);
+        v.power = x.mPower;
         v.stats_power = sf!(mPower);
         v.stats_class_power = scf!(mPower, 0);
-        v.garrison_count = world_field!(x, mGarrisonCount);
+        v.garrison_count = x.mGarrisonCount;
     }
     v.two_bars = two_bars;
-    v.resource_type = world_field!(u.fields(), mResourceType);
-    v.resource_amount = world_field!(u.fields(), mResourceAmount);
+    v.resource_type = u.resource_type() as u32;
+    v.resource_amount = u.resource_amount() as i32;
     v.carry_amount = sf!(mCarryAmount);
     v.using_carbon = world(&t).is_some_and(|w| w.using_carbon());
     v

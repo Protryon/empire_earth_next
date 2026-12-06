@@ -10,7 +10,7 @@ use core::mem::{offset_of, size_of};
 use core::ptr::{addr_of_mut, null_mut};
 
 use ee_base::record_head::EeRecordBase;
-use ee_sim::world::unit::{with_units, Unit, UnitPhysicalModel, Units};
+use ee_sim::world::unit::Unit;
 use ee_sim::world::EeWorldLayout;
 
 /// cbindgen:ignore
@@ -60,7 +60,7 @@ mod runtime {
     /// In-place `EEComplexUnit::EEComplexUnit` on a freshly allocated arena [`Unit`].
     unsafe fn init_complex(u: *mut Unit) {
         init_unit(u);
-        (*u).waypoints = Box::into_raw(Box::<ee_sim::units::waypoints::EeUnitsWaypoints>::default()) as usize;
+        (*u).waypoints = Some(Box::default());
         ee_units_eu_more(EE_UNITS_EUM_DO_CONSTRUCT_COMPLEX, u.cast(), null_mut(), 0, 0);
     }
 
@@ -70,10 +70,7 @@ mod runtime {
         ee_screens_ael_clear(addr_of_mut!((*u).complex.mAffectingAreaEffects).cast());
         ee_screens_ael_clear(addr_of_mut!((*u).complex.mAreaEffects).cast());
         ee_units_cu_arrays_free(u.cast());
-        if (*u).waypoints != 0 {
-            drop(Box::from_raw((*u).waypoints as *mut ee_sim::units::waypoints::EeUnitsWaypoints));
-            (*u).waypoints = 0;
-        }
+        (*u).waypoints = None;
         // Reverse member destruction order: mPhysicalModel, mContacts, mGoalQueues, EEUnit.
         ee_ge_pm_set_model(addr_of_mut!((*u).physical_model.model).cast(), null_mut());
         (*u).clear_contacts();
@@ -104,10 +101,19 @@ mod runtime {
         }
     }
 
+    fn alloc_unit(complex: bool, pooled: bool) -> u64 {
+        let (_, handle) = crate::gamecpp::records::with_units_mut(|u| u.insert(Box::new(Unit::new(complex)), pooled));
+        handle
+    }
+
+    fn remove_unit_handle(handle: u64) {
+        let _ = crate::gamecpp::records::with_units_mut(|u| u.remove_by_handle(handle));
+    }
+
     // ---- Public Rust entry points replacing Empire Earth.cpp & EEWorldLayout.cpp
 
     pub(crate) unsafe fn unit_new() -> u64 {
-        let (_, handle) = with_units(|units| units.insert(Box::new(Unit::new(false)), false));
+        let handle = alloc_unit(false, false);
         init_unit(handle as usize as *mut Unit);
         handle
     }
@@ -123,7 +129,7 @@ mod runtime {
         if !unit.is_null() {
             let handle = unit as usize as u64;
             drop_unit(unit as *mut Unit);
-            let _ = with_units(|units| units.remove_by_handle(handle));
+            remove_unit_handle(handle);
         }
     }
 
@@ -136,18 +142,41 @@ mod runtime {
         let handle = unit as usize as u64;
         match op {
             EE_UNITS_CU_T_POOL_NEW => {
-                let pooled = b == 0;
-                let (_, new_handle) = with_units(|units| units.insert(Box::new(Unit::new(true)), pooled));
+                let new_handle = alloc_unit(true, b == 0);
                 init_complex(new_handle as usize as *mut Unit);
                 new_handle as i64
             }
             EE_UNITS_CU_T_NODE_POOL_SET_SIZE | EE_UNITS_CU_T_NODE_POOL_DUMP_STATS | EE_UNITS_CU_T_POOL_DUMP_STATS => 0,
-            EE_UNITS_CU_T_POOL_SET_SIZE => {
-                with_units(|units| units.preallocate(b.max(0) as usize));
-                1
-            }
+            EE_UNITS_CU_T_POOL_SET_SIZE
+            | EE_UNITS_CU_CONTACT_ADD_HEAD
+            | EE_UNITS_CU_CONTACTS_CLEAR
+            | EE_UNITS_CU_CONTACTS_REMOVE => crate::gamecpp::records::with_units_mut(|units| match op {
+                EE_UNITS_CU_T_POOL_SET_SIZE => {
+                    units.preallocate(b.max(0) as usize);
+                    1
+                }
+                EE_UNITS_CU_CONTACT_ADD_HEAD => {
+                    if let Some(u) = units.get_by_handle_mut(handle) {
+                        u.add_contact_head(a);
+                    }
+                    0
+                }
+                EE_UNITS_CU_CONTACTS_CLEAR => {
+                    if let Some(u) = units.get_by_handle_mut(handle) {
+                        u.clear_contacts();
+                    }
+                    0
+                }
+                EE_UNITS_CU_CONTACTS_REMOVE => {
+                    if let Some(u) = units.get_by_handle_mut(handle) {
+                        u.remove_contact(a);
+                    }
+                    0
+                }
+                _ => 0,
+            }),
             EE_UNITS_CU_T_POOL_RELEASE => {
-                let mut entries = with_units(Units::drain_all);
+                let mut entries = crate::gamecpp::records::with_units_mut(|u| u.drain_all());
                 for entry in entries.iter_mut().rev() {
                     let ptr: *mut Unit = &mut *entry.unit;
                     if entry.unit.is_complex_alloc() {
@@ -160,7 +189,7 @@ mod runtime {
                 0
             }
             EE_UNITS_CU_S_LEAKED_GET => {
-                let handles = with_units(|units| units.pooled_handles());
+                let handles = crate::gamecpp::records::with_units(|u| u.pooled_handles());
                 for h in handles {
                     ee_units_cu_leaked_push(h as usize);
                 }
@@ -169,32 +198,8 @@ mod runtime {
             EE_UNITS_CU_S_POOL_DELETE => {
                 if !unit.is_null() {
                     drop_complex(unit as *mut Unit);
-                    let _ = with_units(|units| units.remove_by_handle(handle));
+                    remove_unit_handle(handle);
                 }
-                0
-            }
-            EE_UNITS_CU_CONTACT_ADD_HEAD => {
-                with_units(|units| {
-                    if let Some(u) = units.get_by_handle_mut(handle) {
-                        u.add_contact_head(a);
-                    }
-                });
-                0
-            }
-            EE_UNITS_CU_CONTACTS_CLEAR => {
-                with_units(|units| {
-                    if let Some(u) = units.get_by_handle_mut(handle) {
-                        u.clear_contacts();
-                    }
-                });
-                0
-            }
-            EE_UNITS_CU_CONTACTS_REMOVE => {
-                with_units(|units| {
-                    if let Some(u) = units.get_by_handle_mut(handle) {
-                        u.remove_contact(a);
-                    }
-                });
                 0
             }
             EE_UNITS_CU_RESET_GOAL_QUEUES => {
@@ -211,42 +216,16 @@ mod runtime {
 
     /// Replaces `EEWorldLayout.cpp`'s `ee_world_layout_fill`.
     pub(crate) unsafe fn world_layout_fill(out: *mut EeWorldLayout) {
-        let bases = [
-            EeRecordBase {
-                class: c"EEUnit".as_ptr(),
-                record: c"EeUnitsRtsUnitFields".as_ptr(),
-                offset: offset_of!(Unit, rts) as u64,
-            },
-            EeRecordBase {
-                class: c"EEUnit".as_ptr(),
-                record: c"EeUnitsUnitFields".as_ptr(),
-                offset: offset_of!(Unit, unit) as u64,
-            },
-            EeRecordBase {
-                class: c"EEComplexUnit".as_ptr(),
-                record: c"EeUnitsComplexUnitFields".as_ptr(),
-                offset: offset_of!(Unit, complex) as u64,
-            },
-            EeRecordBase {
-                class: c"EEServer".as_ptr(),
-                record: c"EeServerFields".as_ptr(),
-                offset: offset_of!(ee_sim::world::heads::ServerHead, fields) as u64,
-            },
-        ];
+        let bases = [EeRecordBase {
+            class: c"EEServer".as_ptr(),
+            record: c"EeServerFields".as_ptr(),
+            offset: offset_of!(ee_sim::world::heads::ServerHead, fields) as u64,
+        }];
         assert!(
             ee_world_record_bases_check(bases.as_ptr(), bases.len()),
             "EE-WORLD-LAYOUT: a record base is not where its Rust head puts it"
         );
-        let model_at = offset_of!(Unit, physical_model);
-        *out = EeWorldLayout {
-            size: size_of::<EeWorldLayout>() as u64,
-            complex_location: (model_at + offset_of!(UnitPhysicalModel, location)) as u64,
-            complex_goal_queues: offset_of!(Unit, goal_queues) as u64,
-            complex_waypoints: offset_of!(Unit, waypoints) as u64,
-            complex_scale: (model_at + offset_of!(UnitPhysicalModel, scale)) as u64,
-            complex_frame: (model_at + offset_of!(UnitPhysicalModel, frame)) as u64,
-            ..Default::default()
-        };
+        *out = EeWorldLayout { size: size_of::<EeWorldLayout>() as u64, ..Default::default() };
     }
 
     /// Kept out of line for `tools/harness/human/human.py` (`EEPointUnitOrTile`).
@@ -277,9 +256,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn unit_object_layouts_match_heads() {
-        assert_eq!(offset_of!(Unit, rts), offset_of!(ee_sim::world::heads::UnitHead, rts));
-        assert_eq!(offset_of!(Unit, unit), offset_of!(ee_sim::world::heads::UnitHead, fields));
-        assert_eq!(offset_of!(Unit, complex), offset_of!(ee_sim::world::heads::ComplexUnitHead, fields));
+    fn unit_object_invariants() {
+        let simple = Unit::new(false);
+        assert_eq!(simple.reference_count, 1);
+        assert!(!simple.is_complex_alloc());
+        let complex = Unit::new(true);
+        assert!(complex.is_complex_alloc());
+        assert_eq!(complex.physical_model.scale, 1.0);
     }
 }

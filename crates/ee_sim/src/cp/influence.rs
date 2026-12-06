@@ -206,11 +206,11 @@ pub unsafe fn world_enemies(world: u64, player: u32, players: u32, with_first: b
 /// # Safety
 /// `unit` is a live unit's handle while the caller holds the world.
 pub unsafe fn unit_influence(unit: u64) -> Option<(u32, i32)> {
-    let id = crate::world::unit::with_units(|units| units.id_of_handle(unit))?;
+    let id = crate::cp::unit_id_of(unit)?;
     // SAFETY: the caller's contract
     let t = unsafe { WorldRead::begin() };
     let u = UnitView::of_id(&t, id)?;
-    let influence = crate::world_field!(u.class()?.fields(), mInfluence) as i32;
+    let influence = u.class()?.unit_class().fields.mInfluence;
     Some((u.player()?.id(), influence))
 }
 

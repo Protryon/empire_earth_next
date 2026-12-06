@@ -282,9 +282,7 @@ pub mod game {
         self, EESMArea, EESMCondition, EESMDialogMessage, EESMEffect, EESMObject, EESMTrigger, EeScenarioManagerData,
         EeScenarioMessages, EeScenarioObjectUnits,
     };
-    use crate::scenario::fields::{
-        EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields, EeScenarioTriggerFields,
-    };
+    use crate::scenario::fields::{EeScenarioEffectFields, EeScenarioObjectFields, EeScenarioTriggerFields};
     use crate::scenario::host::EeScenarioHost;
     use crate::scenario::lists::{self, EeScenarioListHost};
     use crate::scenario::manager::{EeScenarioLists, EeScenarioManagerFields, EeScenarioTimedQueue};
@@ -312,8 +310,11 @@ pub mod game {
     fn en(op: u32, p: *mut c_void, a: i64, b: i64) -> i64 {
         use crate::world::view::{WorldRead, WorldView};
         if op == EE_SCENARIO_EN_UNIT_ID {
-            return crate::world::unit::with_units(|units| {
-                units.get_by_handle(p as usize as u64).map_or(0, |u| u.rts.mUnitID as i64)
+            return crate::scenario::world_views::read_world(|w| {
+                w.units()
+                    .id_of_handle(p as usize as u64)
+                    .and_then(|id| w.units().get(id))
+                    .map_or(0, |u| u.rts.mUnitID as i64)
             });
         }
         // the physics' tick from the world views
@@ -322,7 +323,8 @@ pub mod game {
             let t = unsafe { WorldRead::begin() };
             return WorldView::global(&t)
                 .and_then(|w| w.physics())
-                .map_or(0, |r| crate::world_field!(r, mCurrentTick) as i64);
+                // SAFETY: `physics()` points to the live `EeUnitsPhysicsSaved` block while `t` lives
+                .map_or(0, |r| unsafe { (*r.ptr()).mCurrentTick } as i64);
         }
         // an element's numbers: the EESM* classes have no vtable (scenario/RTS round 3), so each record is its
         // class's first base, at the object's own address
@@ -377,6 +379,20 @@ pub mod game {
     }
     fn en_ptr(op: u32, p: *mut c_void, a: i64) -> *mut c_void {
         core::ptr::with_exposed_provenance_mut(en(op, p, a, 0) as usize)
+    }
+    fn en_cstr(entry_id: u32, p: *mut c_void) -> Vec<u8> {
+        let s = core::ptr::with_exposed_provenance::<c_char>(en(entry_id, p, 0, 0) as usize);
+        if s.is_null() {
+            return Vec::new();
+        }
+        // SAFETY: the host's live NUL-terminated string, copied at once
+        unsafe { std::ffi::CStr::from_ptr(s) }.to_bytes().to_vec()
+    }
+
+    /// Run `f` on the live Rust element record `p` (elements.rs).
+    fn with_element<T, R>(p: *mut c_void, f: impl FnOnce(&mut T) -> R) -> R {
+        // SAFETY: the element is live for the entry's call; the borrow ends before returning
+        f(unsafe { elements::of::<T>(p) })
     }
     /// `&manager->mMediaStrings` (its seven `UWideString`s in the save's member order).
     pub fn manager_media(m: *mut c_void) -> *mut c_void {
@@ -481,12 +497,16 @@ pub mod game {
         }
         {
             use crate::scenario::read_compose::*;
-            let o = || object_of(core::ptr::with_exposed_provenance_mut(a[0] as usize));
+            let obj_ptr = core::ptr::with_exposed_provenance_mut(a[0] as usize);
             match op {
-                EE_SCENARIO_RX_OBJECT_UNIT_COUNT => return o().mUnits.len() as i64,
-                EE_SCENARIO_RX_OBJECT_UNIT_AT => return o().mUnits.as_slice()[a[1] as usize] as i64,
-                EE_SCENARIO_RX_OBJECT_ATTRIBUTE => return o().mFields.mAttribute as i64,
-                EE_SCENARIO_RX_OBJECT_ATTRIBUTE_PERCENT => return o().mFields.mIsAttributePercent as i64,
+                EE_SCENARIO_RX_OBJECT_UNIT_COUNT => return with_object(obj_ptr, |o| o.mUnits.len() as i64),
+                EE_SCENARIO_RX_OBJECT_UNIT_AT => {
+                    return with_object(obj_ptr, |o| o.mUnits.as_slice()[a[1] as usize] as i64)
+                }
+                EE_SCENARIO_RX_OBJECT_ATTRIBUTE => return with_object(obj_ptr, |o| o.mFields.mAttribute as i64),
+                EE_SCENARIO_RX_OBJECT_ATTRIBUTE_PERCENT => {
+                    return with_object(obj_ptr, |o| o.mFields.mIsAttributePercent as i64)
+                }
                 _ => {}
             }
             // the manager's elements by index and id (its lists are Rust's), their evaluations, and GetUnits' list
@@ -516,7 +536,7 @@ pub mod game {
                     ) as i64
                 }
                 EE_SCENARIO_RX_OBJECT_GET_UNITS => {
-                    let units = o().mUnits.as_slice().to_vec();
+                    let units = with_object(obj_ptr, |o| o.mUnits.as_slice().to_vec());
                     READ_IDS.with(|ids| *ids.borrow_mut() = units);
                     return 0;
                 }
@@ -678,10 +698,12 @@ pub mod game {
                 _ => (unit_by_id(m.mUnitID as i64) != 0) as i64,
             };
         }
+        if let Some(v) = crate::scenario::world_views::round(op, a) {
+            return v;
+        }
         // SAFETY: the round host's contract, passed through
         unsafe {
-            crate::scenario::world_views::round(op, a)
-                .or_else(|| crate::scenario::host_native::round(ctx, op, a, b))
+            crate::scenario::host_native::round(ctx, op, a, b)
                 .unwrap_or_else(|| (crate::host::game().ee_scenariocpp_round_op)(ctx, op, a, b, time))
         }
     }
@@ -723,25 +745,28 @@ pub mod game {
     /// context: the shuffle's random draws).
     fn object_write(ctx: *mut c_void, o: *mut c_void, op: u32, b: i64) {
         use crate::scenario::objeval::*;
-        let units = &mut object_of(o).mUnits;
-        match op {
-            EE_SCENARIO_WRITE_OBJ_CLEAR => units.clear(),
-            EE_SCENARIO_WRITE_OBJ_COPY_PARENT => {
-                let parent = manager_list(en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0), lists::EE_SCENARIO_LIST_OBJECTS)
-                    .get(b as usize)
-                    .map_or(Vec::new(), |&p| {
-                        object_of(core::ptr::with_exposed_provenance_mut(p)).mUnits.as_slice().to_vec()
-                    });
-                units.assign(&parent);
-            }
-            EE_SCENARIO_WRITE_OBJ_ERASE => units.remove(b as usize),
-            EE_SCENARIO_WRITE_OBJ_PUSH => units.push(b as u32 as u32),
-            EE_SCENARIO_WRITE_OBJ_SHUFFLE => {
-                let mut h = table(ctx);
-                crate::scenario::condition::shuffle(&mut h, units.as_mut_slice());
-            }
-            _ => units.with(|v| v.truncate(b as usize)),
+        if op == EE_SCENARIO_WRITE_OBJ_COPY_PARENT {
+            let parent = manager_list(en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0), lists::EE_SCENARIO_LIST_OBJECTS)
+                .get(b as usize)
+                .map_or(Vec::new(), |&p| {
+                    with_object(core::ptr::with_exposed_provenance_mut(p), |obj| obj.mUnits.as_slice().to_vec())
+                });
+            with_object(o, |obj| obj.mUnits.assign(&parent));
+            return;
         }
+        with_object(o, |obj| {
+            let units = &mut obj.mUnits;
+            match op {
+                EE_SCENARIO_WRITE_OBJ_CLEAR => units.clear(),
+                EE_SCENARIO_WRITE_OBJ_ERASE => units.remove(b as usize),
+                EE_SCENARIO_WRITE_OBJ_PUSH => units.push(b as u32 as u32),
+                EE_SCENARIO_WRITE_OBJ_SHUFFLE => {
+                    let mut h = table(ctx);
+                    crate::scenario::condition::shuffle(&mut h, units.as_mut_slice());
+                }
+                _ => units.with(|v| v.truncate(b as usize)),
+            }
+        });
     }
 
     /// The object reads of the record (objeval.rs, placement.rs): a unit count and id of the context's object or of
@@ -756,10 +781,12 @@ pub mod game {
         // SAFETY: the host context record (`host`)
         let context = || unsafe { (*ctx.cast::<EeScenarioHostContext>()).object };
         Some(match op {
-            EE_SCENARIO_READ_OBJ_UNIT_COUNT => object_of(context()).mUnits.len() as i64,
-            EE_SCENARIO_READ_OBJ_UNIT_AT => object_of(context()).mUnits.as_slice()[a as usize] as u32 as i64,
-            EE_SCENARIO_READ_OBJECT_UNIT_COUNT => object_of(indexed(a)).mUnits.len() as i64,
-            EE_SCENARIO_READ_OBJECT_UNIT_AT => object_of(indexed(a)).mUnits.as_slice()[b as usize] as u32 as i64,
+            EE_SCENARIO_READ_OBJ_UNIT_COUNT => with_object(context(), |o| o.mUnits.len() as i64),
+            EE_SCENARIO_READ_OBJ_UNIT_AT => with_object(context(), |o| o.mUnits.as_slice()[a as usize] as u32 as i64),
+            EE_SCENARIO_READ_OBJECT_UNIT_COUNT => with_object(indexed(a), |o| o.mUnits.len() as i64),
+            EE_SCENARIO_READ_OBJECT_UNIT_AT => {
+                with_object(indexed(a), |o| o.mUnits.as_slice()[b as usize] as u32 as i64)
+            }
             _ => return None,
         })
     }
@@ -784,8 +811,7 @@ pub mod game {
             // SAFETY: the world the scenario runs in, read in place
             let t = unsafe { crate::world::view::WorldRead::begin() };
             if let Some(w) = crate::world::view::WorldView::global(&t) {
-                let v: i32 = crate::world_field!(w.rts(), mPlayerPopulationLimit);
-                return v as i64;
+                return w.player_population_limit();
             }
         }
         // SAFETY: the host table's contract
@@ -1209,10 +1235,8 @@ pub mod game {
             EE_SCENARIO_CAP_SAVE_TRIGGER => {
                 ee_scenario_en_trigger_io(e, core::ptr::with_exposed_provenance_mut(a as usize), true) as i64
             }
-            // SAFETY: the capture's live trigger
-            EE_SCENARIO_CAP_TRIGGER_CONDITIONS => unsafe { elements::of::<EESMTrigger>(e).mConditions.len() as i64 },
-            // SAFETY: as above
-            EE_SCENARIO_CAP_TRIGGER_EFFECTS => unsafe { elements::of::<EESMTrigger>(e).mEffects.len() as i64 },
+            EE_SCENARIO_CAP_TRIGGER_CONDITIONS => with_element::<EESMTrigger, _>(e, |t| t.mConditions.len() as i64),
+            EE_SCENARIO_CAP_TRIGGER_EFFECTS => with_element::<EESMTrigger, _>(e, |t| t.mEffects.len() as i64),
             EE_SCENARIO_CAP_SAVE_EFFECT => {
                 let (major, minor) = ((b >> 32) as u32, b as u32 as u32);
                 ee_scenario_en_effect_io(e, core::ptr::with_exposed_provenance_mut(a as usize), major, minor, true)
@@ -1223,10 +1247,9 @@ pub mod game {
                 ee_scenario_en_object_io(e, core::ptr::with_exposed_provenance_mut(a as usize), major, minor, true)
                     as i64
             }
-            EE_SCENARIO_CAP_OBJECT_UNITS => object_of(e).mUnits.len() as i64,
-            EE_SCENARIO_CAP_OBJECT_UNIT => object_of(e).mUnits.as_slice()[a as usize] as u32 as i64,
-            // SAFETY: the capture's live condition
-            EE_SCENARIO_CAP_CONDITION_CHAT => unsafe { elements::of::<EESMCondition>(e).mChatText.string() as i64 },
+            EE_SCENARIO_CAP_OBJECT_UNITS => with_object(e, |o| o.mUnits.len() as i64),
+            EE_SCENARIO_CAP_OBJECT_UNIT => with_object(e, |o| o.mUnits.as_slice()[a as usize] as u32 as i64),
+            EE_SCENARIO_CAP_CONDITION_CHAT => with_element::<EESMCondition, _>(e, |c| c.mChatText.string() as i64),
             _ => return None,
         })
     }
@@ -1374,9 +1397,9 @@ pub mod game {
         let mut run = || {
             let mut ctx = EeScenarioHostContext { condition: c, ..Default::default() };
             let mut h = host(&mut ctx);
-            let fields = en_ptr(EE_SCENARIO_EN_CONDITION_FIELDS, c, 0).cast::<EeScenarioConditionFields>();
-            // SAFETY: as above; `fields` is copied before the first read
-            let cond = crate::scenario::condition::EeScenarioCondition::from(unsafe { &*fields });
+            let cond = with_element::<EESMCondition, _>(c, |cond| {
+                crate::scenario::condition::EeScenarioCondition::from(&cond.mFields)
+            });
             crate::scenario::condition::evaluate(&mut h, &cond)
         };
         captured(active(), &mut seed, &mut run, &mut |r, s| cap::ee_scenario_cap_condition(c, r, s))
@@ -1384,10 +1407,8 @@ pub mod game {
 
     /// `EESMCondition::Load` / `Save`.
     pub fn ee_scenario_en_condition_io(c: *mut c_void, file: *mut c_void, save: bool) -> i32 {
-        // SAFETY: the C++ hands a live condition
-        let record = unsafe { elements::of::<EESMCondition>(c) };
-        let mut f = record.mFields;
-        let r = with_stream(file, record.strings(), null(), null(), null(), 0, 0, |t| {
+        let (mut f, strings) = with_element::<EESMCondition, _>(c, |r| (r.mFields, r.strings()));
+        let r = with_stream(file, strings, null(), null(), null(), 0, 0, |t| {
             if save {
                 save::condition_save(t, &f)
             } else {
@@ -1395,7 +1416,7 @@ pub mod game {
             }
         });
         if !save {
-            record.mFields = f;
+            with_element::<EESMCondition, _>(c, |r| r.mFields = f);
         }
         r
     }
@@ -1413,13 +1434,12 @@ pub mod game {
     }
 
     // ------------------------------------------------------------------------------------------ the object
-    /// The object `o` (a Rust record, elements.rs).
-    fn object_of(o: *mut c_void) -> &'static mut EESMObject {
-        // SAFETY: the object is live for the entry's call; each use ends before the next call back into the C++
-        unsafe { elements::of::<EESMObject>(o) }
+    /// Run `f` on the live object `o` (a Rust record, elements.rs).
+    fn with_object<R>(o: *mut c_void, f: impl FnOnce(&mut EESMObject) -> R) -> R {
+        with_element(o, f)
     }
     fn object_fields(o: *mut c_void) -> *mut EeScenarioObjectFields {
-        &mut object_of(o).mFields
+        with_object(o, |obj| core::ptr::from_mut(&mut obj.mFields))
     }
 
     /// `EESMObject::Evaluate` (with the SMOB record).
@@ -1434,8 +1454,7 @@ pub mod game {
         }
         let before = cap::ee_scenario_cap_object_begin(o);
         let r = run();
-        // SAFETY: `before` lives through the call
-        unsafe { cap::ee_scenario_cap_object_end(o, include_dead, r, &before) };
+        cap::ee_scenario_cap_object_end(o, include_dead, r, &before);
         r
     }
 
@@ -1443,7 +1462,7 @@ pub mod game {
     pub fn ee_scenario_en_object_pick_unit_type(o: *mut c_void) -> i32 {
         let mut ctx = EeScenarioHostContext::default();
         let mut h = host(&mut ctx);
-        let filter = crate::scenario::object::EeScenarioObjectFilter::from(&object_of(o).mFields);
+        let filter = with_object(o, |obj| crate::scenario::object::EeScenarioObjectFilter::from(&obj.mFields));
         crate::scenario::object::pick_unit_type(&mut h, &filter) as i32
     }
 
@@ -1477,9 +1496,9 @@ pub mod game {
     }
 
     fn find_placement_uncaptured(o: *mut c_void, unit_type: u32, x: *mut f32, y: *mut f32, random: bool) -> bool {
-        let obj_fields = object_of(o).mFields;
+        let obj_fields = with_object(o, |obj| obj.mFields);
         let area = en_ptr(EE_SCENARIO_EN_AREA_AT, null(), obj_fields.mArea as i64);
-        let record = (!area.is_null()).then(|| area_fields_of(area).record());
+        let record = (!area.is_null()).then(|| with_area_fields(area, |f| f.record()));
         let mut ctx = EeScenarioHostContext::default();
         let mut h = host(&mut ctx);
         // SAFETY: the location's two floats are live
@@ -1499,9 +1518,9 @@ pub mod game {
 
     /// `EESMObject::Load` / `Save` (the name, the unit ids).
     pub fn ee_scenario_en_object_io(o: *mut c_void, file: *mut c_void, major: u32, minor: u32, save: bool) -> i32 {
-        let units = core::ptr::from_mut(&mut object_of(o).mUnits).cast();
-        let mut f = object_of(o).mFields;
-        let r = with_stream_io(file, object_of(o).strings(), units, null(), null(), 0, 0, units_stream_io, |t| {
+        let (units, mut f, strings) =
+            with_object(o, |obj| (core::ptr::from_mut(&mut obj.mUnits).cast(), obj.mFields, obj.strings()));
+        let r = with_stream_io(file, strings, units, null(), null(), 0, 0, units_stream_io, |t| {
             if save {
                 save::object_save(t, &f, minor)
             } else {
@@ -1509,41 +1528,50 @@ pub mod game {
             }
         });
         if !save {
-            object_of(o).mFields = f;
+            with_object(o, |obj| obj.mFields = f);
         }
         r
     }
 
     /// `EESMObject::ReplaceUnit`.
     pub fn ee_scenario_en_object_replace_unit(o: *mut c_void, old: i32, new: i32) {
-        let units = object_of(o).mUnits.as_mut_slice();
-        let count = units.len();
-        let units = std::cell::RefCell::new(units);
-        replace_ids(
-            count,
-            &mut |i| units.borrow()[i] as u64,
-            &mut |i, v| units.borrow_mut()[i] = v as u32,
-            old as u32 as u64,
-            new as u32 as u64,
-        );
+        with_object(o, |obj| {
+            let units = obj.mUnits.as_mut_slice();
+            let count = units.len();
+            let units = std::cell::RefCell::new(units);
+            replace_ids(
+                count,
+                &mut |i| units.borrow()[i] as u64,
+                &mut |i, v| units.borrow_mut()[i] = v as u32,
+                old as u32 as u64,
+                new as u32 as u64,
+            );
+        });
     }
 
     /// `EESMObject::Copy`: the name, every number, the units when selected on the map.
     pub fn ee_scenario_en_object_copy(o: *mut c_void, from: *mut c_void) {
-        let (to, src) = (object_of(o), object_of(from));
-        // SAFETY: two live objects' names (a copy onto itself copies nothing)
-        unsafe { ee_uwstring_assign(to.mName.rec, src.mName.rec) };
-        to.mFields = src.mFields;
-        if to.mFields.mIsSelectOnMap && !std::ptr::eq(to, src) {
-            let units = src.mUnits.as_slice().to_vec();
-            to.mUnits.assign(&units);
+        if o == from {
+            return;
         }
+        let (src_name, src_fields, src_units) = with_object(from, |src| {
+            let units = src.mFields.mIsSelectOnMap.then(|| src.mUnits.as_slice().to_vec());
+            (src.mName.rec, src.mFields, units)
+        });
+        with_object(o, |to| {
+            // SAFETY: two distinct live objects' names
+            unsafe { ee_uwstring_assign(to.mName.rec, src_name) };
+            to.mFields = src_fields;
+            if let Some(units) = src_units {
+                to.mUnits.assign(&units);
+            }
+        });
     }
 
     /// `EESMObject::SetName` (the manager renames the conditions that use the object).
     pub fn ee_scenario_en_object_set_name(o: *mut c_void, name: *const c_void) {
         // SAFETY: the C++ hands a live `UWideString`
-        unsafe { ee_uwstring_assign(object_of(o).mName.rec, (*name.cast::<EeUWideStringObj>()).rec) };
+        with_object(o, |obj| unsafe { ee_uwstring_assign(obj.mName.rec, (*name.cast::<EeUWideStringObj>()).rec) });
         let manager = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
         if !manager.is_null() {
             ee_scenario_en_list(manager, EE_SCENARIO_LS_OBJECT_CHANGED, 0, 0, 0, o);
@@ -1552,8 +1580,7 @@ pub mod game {
 
     /// `EESMObject::SetParent` (the manager breaks a cycle).
     pub fn ee_scenario_en_object_set_parent(o: *mut c_void, parent: i32) {
-        // SAFETY: the object's record is live
-        unsafe { (*object_fields(o)).mParent = parent as u32 };
+        with_object(o, |obj| obj.mFields.mParent = parent as u32);
         let manager = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
         if !manager.is_null() {
             ee_scenario_en_list(manager, EE_SCENARIO_LS_OBJECT_CHANGED, 0, 1, parent as i64, o);
@@ -1580,8 +1607,7 @@ pub mod game {
         if active() {
             let args: [i32; 7] = [attribute as i32, percent as i32, id, minimum, maximum as i32, random as i32, mode];
             let after = if id >= 0 { en_ptr(EE_SCENARIO_EN_UNIT_BY_ID, null(), id as u32 as i64) } else { null() };
-            // SAFETY: `args` lives through the call
-            unsafe { cap::ee_scenario_cap_unit_change(0, args.as_ptr(), after, null(), null(), s, save_version()) };
+            cap::ee_scenario_cap_unit_change(0, &args, after, null(), null(), s, save_version());
         }
     }
 
@@ -1590,9 +1616,8 @@ pub mod game {
     pub fn ee_scenario_en_trigger_evaluate(t: *mut c_void, time: f32) {
         let run = || {
             let mut ctx = EeScenarioHostContext::default();
-            let h = host(&mut ctx);
-            // SAFETY: as above
-            unsafe { trigger_members::ee_scenario_trigger_evaluate_member(&h, t, time) };
+            let mut h = host(&mut ctx);
+            trigger_members::ee_scenario_trigger_evaluate_member(&mut h, t, time);
         };
         if !active() {
             run();
@@ -1601,16 +1626,13 @@ pub mod game {
         let before = cap::ee_scenario_cap_trigger_before(t);
         let s = seed();
         run();
-        // SAFETY: `before` lives through the call
-        unsafe { cap::ee_scenario_cap_trigger(t, &before, time, s) };
+        cap::ee_scenario_cap_trigger(t, &before, time, s);
     }
 
     /// `EESMTrigger::Load` / `Save` (the name, the text, the entries through the trigger).
     pub fn ee_scenario_en_trigger_io(t: *mut c_void, file: *mut c_void, save: bool) -> i32 {
-        // SAFETY: the caller's live trigger
-        let trigger = unsafe { elements::of::<EESMTrigger>(t) };
-        let mut f = trigger.mFields;
-        let r = with_stream(file, trigger.strings(), null(), t, null(), 0, 0, |s| {
+        let (mut f, strings) = with_element::<EESMTrigger, _>(t, |tr| (tr.mFields, tr.strings()));
+        let r = with_stream(file, strings, null(), t, null(), 0, 0, |s| {
             if save {
                 save::trigger_save(s, &f)
             } else {
@@ -1618,16 +1640,12 @@ pub mod game {
             }
         });
         if !save {
-            trigger.mFields = f;
+            with_element::<EESMTrigger, _>(t, |tr| tr.mFields = f);
         }
         r
     }
 
     // ------------------------------------------------------------------------------------------ the effect
-    fn effect_fields(e: *mut c_void) -> *mut EeScenarioEffectFields {
-        en_ptr(EE_SCENARIO_EN_EFFECT_FIELDS, e, 0).cast()
-    }
-
     /// `EESMEffect::SetPlayerAttribute` (with the SMPA record).
     pub fn ee_scenario_en_effect_set_player_attribute(
         e: *mut c_void,
@@ -1649,8 +1667,7 @@ pub mod game {
     /// `EESMEffect::Execute` (with the SMEX record; the run's context the C++'s EESMEffectRun).
     pub fn ee_scenario_en_effect_execute(e: *mut c_void, cinematic: bool) {
         let mut run = || {
-            // SAFETY: the effect's numbers are copied before the first call
-            let fields = unsafe { *en_ptr(EE_SCENARIO_EN_EFFECT_FIELDS, e, 0).cast::<EeScenarioEffectFields>() };
+            let fields = with_element::<EESMEffect, _>(e, |ef| ef.mFields);
             with_run(e, |h, _| crate::scenario::effect::execute(h, &fields, cinematic));
         };
         captured(active(), &mut seed, &mut run, &mut |(), s| {
@@ -1670,11 +1687,8 @@ pub mod game {
             if object.is_null() {
                 return;
             }
-            // SAFETY: the effect's and the object's numbers are live for the call
-            let index =
-                unsafe { (*en_ptr(EE_SCENARIO_EN_EFFECT_FIELDS, e, 0).cast::<EeScenarioEffectFields>()).mObject };
-            // SAFETY: the object's numbers are copied before the first read
-            let fields = unsafe { *en_ptr(EE_SCENARIO_EN_OBJECT_FIELDS, object, 0).cast::<EeScenarioObjectFields>() };
+            let index = with_element::<EESMEffect, _>(e, |ef| ef.mFields.mObject);
+            let fields = with_object(object, |o| o.mFields);
             if crate::scenario::create::create_units(h, index as i32, &fields)
                 && run_op(run, EE_SCENARIO_WORLD_RUN_CREATED, 0) > 0
             {
@@ -1687,30 +1701,24 @@ pub mod game {
     pub fn ee_scenario_en_effect_expand_tokens(e: *mut c_void, text: *mut c_void, out: *mut c_void) {
         let capture = active();
         let s = if capture { seed() } else { 0 };
-        let input = core::ptr::with_exposed_provenance::<c_char>(en(EE_SCENARIO_EN_STRING_TEXT, text, 0, 0) as usize);
-        // SAFETY: the string's text is live until the string changes; copied before that
-        let kept = unsafe { std::ffi::CStr::from_ptr(input) }.to_owned();
+        let kept = en_cstr(EE_SCENARIO_EN_STRING_TEXT, text);
         let mut ctx = EeScenarioHostContext { effect: e, ..Default::default() };
         let mut h = host(&mut ctx);
-        let expanded = crate::scenario::tokens::expand_tokens(&mut h, kept.as_bytes());
+        let expanded = crate::scenario::tokens::expand_tokens(&mut h, &kept);
         let result = std::ffi::CString::new(expanded).unwrap_or_default();
         en(EE_SCENARIO_EN_STRING_SET_TEXT, out, result.as_ptr() as usize as i64, 0);
         if capture {
-            let done = core::ptr::with_exposed_provenance::<c_char>(en(EE_SCENARIO_EN_STRING_TEXT, out, 0, 0) as usize);
-            // SAFETY: two live texts
-            unsafe { cap::ee_scenario_cap_tokens(kept.as_ptr(), done, s) };
+            let done = en_cstr(EE_SCENARIO_EN_STRING_TEXT, out);
+            cap::ee_scenario_cap_tokens(&kept, &done, s);
         }
     }
 
     /// `EESMEffect::Load` / `Save` (the eight strings, the object list: the record's).
     pub fn ee_scenario_en_effect_io(e: *mut c_void, file: *mut c_void, major: u32, minor: u32, save: bool) -> i32 {
-        // SAFETY: the caller's live effect
-        let effect = unsafe { elements::of::<EESMEffect>(e) };
-        let objects = core::ptr::from_mut(&mut effect.mObjects).cast();
-        let fields = effect_fields(e);
-        // SAFETY: the effect's fields are live
-        let mut f = unsafe { *fields };
-        let r = with_stream_io(file, effect.strings(), objects, null(), null(), 0, 0, units_stream_io, |t| {
+        let (objects, mut f, strings) = with_element::<EESMEffect, _>(e, |ef| {
+            (core::ptr::from_mut(&mut ef.mObjects).cast(), ef.mFields, ef.strings())
+        });
+        let r = with_stream_io(file, strings, objects, null(), null(), 0, 0, units_stream_io, |t| {
             if save {
                 save::effect_save(t, &f, major, minor)
             } else {
@@ -1718,8 +1726,7 @@ pub mod game {
             }
         });
         if !save {
-            // SAFETY: as above
-            unsafe { *fields = f };
+            with_element::<EESMEffect, _>(e, |ef| ef.mFields = f);
         }
         r
     }
@@ -1734,24 +1741,29 @@ pub mod game {
 
     /// `EESMDialogMessage::Load` / `Save`.
     pub fn ee_scenario_en_message_io(m: *mut c_void, file: *mut c_void, major: u32, minor: u32, save: bool) -> i32 {
-        // SAFETY: the caller's live message
-        let message = unsafe { elements::of::<EESMDialogMessage>(m) };
-        let mut n = save::MessageNumbers {
-            scroll_speed: message.mFields.mScrollSpeed,
-            unit_type: message.mFields.mUnitType,
-            duration: message.mFields.mDuration,
-            unit_id: message.mFields.mUnitID,
-            cinematic: message.mFields.mIsCinematic,
-        };
-        let r = with_stream(file, message.strings(), null(), null(), null(), 0, 0, |t| {
+        let (mut n, strings) = with_element::<EESMDialogMessage, _>(m, |message| {
+            (
+                save::MessageNumbers {
+                    scroll_speed: message.mFields.mScrollSpeed,
+                    unit_type: message.mFields.mUnitType,
+                    duration: message.mFields.mDuration,
+                    unit_id: message.mFields.mUnitID,
+                    cinematic: message.mFields.mIsCinematic,
+                },
+                message.strings(),
+            )
+        });
+        let r = with_stream(file, strings, null(), null(), null(), 0, 0, |t| {
             save::message_io(t, &mut n, major, minor, save)
         });
         if !save {
-            message.mFields.mScrollSpeed = n.scroll_speed;
-            message.mFields.mUnitType = n.unit_type;
-            message.mFields.mDuration = n.duration;
-            message.mFields.mUnitID = n.unit_id;
-            message.mFields.mIsCinematic = n.cinematic;
+            with_element::<EESMDialogMessage, _>(m, |message| {
+                message.mFields.mScrollSpeed = n.scroll_speed;
+                message.mFields.mUnitType = n.unit_type;
+                message.mFields.mDuration = n.duration;
+                message.mFields.mUnitID = n.unit_id;
+                message.mFields.mIsCinematic = n.cinematic;
+            });
         }
         r
     }
@@ -1818,7 +1830,8 @@ pub mod game {
         seed: u32,
     ) {
         // SAFETY: the caller's contract
-        unsafe { cap::ee_scenario_cap_unit_change(kind, args, unit, player, upgrade, seed, save_version()) };
+        let args = unsafe { &*args.cast::<[i32; 7]>() };
+        cap::ee_scenario_cap_unit_change(kind, args, unit, player, upgrade, seed, save_version());
     }
 
     /// The manager's methods over its round host (`EE_SCENARIO_MN_DESTROY` ..): `effect` the effect of the pending and
@@ -1874,22 +1887,14 @@ pub mod game {
         error: *mut c_void,
         prefix: bool,
     ) -> bool {
-        let text = |s: *mut c_void| {
-            let p = core::ptr::with_exposed_provenance::<c_char>(en(EE_SCENARIO_EN_STRING_TEXT, s, 0, 0) as usize);
-            // SAFETY: a live string's text, copied at once
-            unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy().into_owned()
-        };
+        let text = |s: *mut c_void| String::from_utf8_lossy(&en_cstr(EE_SCENARIO_EN_STRING_TEXT, s)).into_owned();
         let none = ee_base::util::strings::resource_string(EE_SCENARIO_IDS_SE_MAP_NONE).unwrap_or("");
         let mut result = true;
         for kind in 1..3usize {
             // the sound file (string 4), the map file (string 6)
             let name = text(en_ptr(EE_SCENARIO_EN_MEDIA_STRING, m, if kind == 1 { 4 } else { 6 }));
             let campaign = if prefix {
-                let p = core::ptr::with_exposed_provenance::<c_char>(
-                    en(EE_SCENARIO_EN_CAMPAIGN_PREFIX, null(), 0, 0) as usize
-                );
-                // SAFETY: the prefix's live text
-                Some(unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy().into_owned())
+                Some(String::from_utf8_lossy(&en_cstr(EE_SCENARIO_EN_CAMPAIGN_PREFIX, null())).into_owned())
             } else {
                 None
             };
@@ -1926,13 +1931,10 @@ pub mod game {
         let mut ctx = EeScenarioTextContext { manager: m, file };
         with_lists(m, null(), |l| {
             let h = text::EeScenarioTextHost { lists: l, ctx: core::ptr::from_mut(&mut ctx).cast(), op: text_op };
-            // SAFETY: as above
-            unsafe {
-                if export {
-                    text::ee_scenario_text_export(&h)
-                } else {
-                    text::ee_scenario_text_import(&h, kind, validate)
-                }
+            if export {
+                text::ee_scenario_text_export(l, &h)
+            } else {
+                text::ee_scenario_text_import(l, &h, kind, validate)
             }
         })
     }
@@ -1973,37 +1975,44 @@ pub mod game {
     }
 
     // -------------------------------------------------------------------------------------------- the area
-    /// The area `a` (a Rust record, elements.rs).
-    fn area_of(a: *mut c_void) -> &'static mut EESMArea {
-        // SAFETY: the area is live for the entry's call; each use ends before the next call back into the C++
-        unsafe { elements::of::<EESMArea>(a) }
+    /// Run `f` on the live area `a` (a Rust record, elements.rs).
+    fn with_area<R>(a: *mut c_void, f: impl FnOnce(&mut EESMArea) -> R) -> R {
+        with_element(a, f)
     }
-    fn area_fields_of(a: *mut c_void) -> &'static mut EeScenarioAreaFields {
-        &mut area_of(a).mFields
+    fn with_area_fields<R>(a: *mut c_void, f: impl FnOnce(&mut EeScenarioAreaFields) -> R) -> R {
+        with_area(a, |area| f(&mut area.mFields))
     }
 
     /// `EESMArea::SetAnchor`.
     pub fn ee_scenario_en_area_set_anchor(a: *mut c_void, x: i32, y: i32) {
-        area_fields_of(a).set_anchor(x, y);
-        area_of(a).mTiles.clear();
+        with_area(a, |area| {
+            area.mFields.set_anchor(x, y);
+            area.mTiles.clear();
+        });
     }
 
     /// `EESMArea::SetRectangle` (as `GERectangle(left, top, right, bottom)`).
     pub fn ee_scenario_en_area_set_rectangle(a: *mut c_void, left: f32, top: f32, right: f32, bottom: f32) {
-        area_fields_of(a).set_rectangle(EeScenarioAreaRect { mBottom: bottom, mLeft: left, mRight: right, mTop: top });
-        area_of(a).mTiles.clear();
+        with_area(a, |area| {
+            area.mFields.set_rectangle(EeScenarioAreaRect { mBottom: bottom, mLeft: left, mRight: right, mTop: top });
+            area.mTiles.clear();
+        });
     }
 
     /// `EESMArea::Copy`: the name, the text, the numbers but the tile cache.
     pub fn ee_scenario_en_area_copy(a: *mut c_void, from: *mut c_void) {
-        let (to, src) = (area_of(a), area_of(from));
-        // SAFETY: two live areas' strings (a copy onto itself copies nothing)
-        unsafe {
-            ee_uwstring_assign(to.mName.rec, src.mName.rec);
-            ee_uwstring_assign(to.mText.rec, src.mText.rec);
+        if a == from {
+            return;
         }
-        let src = src.mFields;
-        to.mFields.copy_from(&src);
+        let (src_name, src_text, src_fields) = with_area(from, |src| (src.mName.rec, src.mText.rec, src.mFields));
+        with_area(a, |to| {
+            // SAFETY: two distinct live areas' strings
+            unsafe {
+                ee_uwstring_assign(to.mName.rec, src_name);
+                ee_uwstring_assign(to.mText.rec, src_text);
+            }
+            to.mFields.copy_from(&src_fields);
+        });
     }
 
     /// `EESMArea::ContainsUnit` (with the SMAR record kind 0).
@@ -2011,7 +2020,7 @@ pub mod game {
         let result = !unit.is_null() && {
             let mut ctx = EeScenarioHostContext { unit, ..Default::default() };
             let mut h = host(&mut ctx);
-            let record = area_fields_of(a).record();
+            let record = with_area_fields(a, |f| f.record());
             area::contains_unit(&mut h, &record)
         };
         if active() {
@@ -2026,7 +2035,7 @@ pub mod game {
         let result = {
             let mut ctx = EeScenarioHostContext::default();
             let mut h = host(&mut ctx);
-            let record = area_fields_of(a).record();
+            let record = with_area_fields(a, |f| f.record());
             area::contains_tile(&mut h, &record, x as i32, y as i32)
         };
         if active() {
@@ -2043,11 +2052,12 @@ pub mod game {
         let (x, y) = {
             let mut ctx = EeScenarioHostContext::default();
             let mut h = host(&mut ctx);
-            let mut record = area_fields_of(a).record();
+            let mut record = with_area_fields(a, |f| f.record());
             let tile = area::center_tile(&mut h, &mut record);
-            let f = area_fields_of(a);
-            f.mCenterTile.mX = record.center_x as i32;
-            f.mCenterTile.mY = record.center_y as i32;
+            with_area_fields(a, |f| {
+                f.mCenterTile.mX = record.center_x as i32;
+                f.mCenterTile.mY = record.center_y as i32;
+            });
             (tile.0 as i32, tile.1 as i32)
         };
         // SAFETY: the caller's contract
@@ -2065,40 +2075,51 @@ pub mod game {
     pub fn ee_scenario_en_area_tiles(a: *mut c_void, out: *mut c_void) {
         use crate::scenario::area_fields::EeScenarioAreaPoint;
         let tick = en(EE_SCENARIO_EN_PHYSICS_TICK, null(), 0, 0) as u32;
-        let count = area_of(a).mTiles.len();
-        if area_fields_of(a).tiles_stale(count, tick) {
-            area_of(a).mTiles.clear();
+        let stale = with_area(a, |area| {
+            let count = area.mTiles.len();
+            if area.mFields.tiles_stale(count, tick) {
+                area.mTiles.clear();
+                Some(area.mFields.record())
+            } else {
+                None
+            }
+        });
+        if let Some(record) = stale {
             let mut ctx = EeScenarioHostContext::default();
             let mut h = host(&mut ctx);
-            let record = area_fields_of(a).record();
             let tiles: Vec<EeScenarioAreaPoint> = area::tiles(&mut h, &record)
                 .into_iter()
                 .map(|(x, y)| EeScenarioAreaPoint { mX: x as i32, mY: y as i32 })
                 .collect();
-            area_of(a).mTiles.with(|v| v.extend_from_slice(&tiles));
+            with_area(a, |area| area.mTiles.with(|v| v.extend_from_slice(&tiles)));
         }
-        area_fields_of(a).mTilesTime = tick;
-        let (data, n) = area_of(a).mTiles.data();
+        let (data, n, time, hash) = with_area(a, |area| {
+            area.mFields.mTilesTime = tick;
+            let (data, n) = area.mTiles.data();
+            let hash = if active() {
+                crate::scenario::object_reads::tiles_hash(area.mTiles.as_slice().iter().map(|p| (p.mX, p.mY)))
+            } else {
+                0
+            };
+            (data, n, area.mFields.mTilesTime as i32, hash)
+        });
         en(EE_SCENARIO_EN_TILES_ASSIGN, out, data as usize as i64, n as i64);
         if active() {
-            // SAFETY: the cache's `n` tiles
-            let hash = unsafe { crate::scenario::object_reads::ee_scenario_tiles_hash(data.cast(), n) };
-            let time = area_fields_of(a).mTilesTime as i32;
             cap::ee_scenario_cap_area(a, 3, time, 0, n as i32, 0, hash);
         }
     }
 
     /// `EESMArea::Load` / `Save` (the name, the text, the numbers through the save's copy).
     pub fn ee_scenario_en_area_io(a: *mut c_void, file: *mut c_void, save: bool) -> i32 {
-        let mut record = area_fields_of(a).save_record();
-        let r = with_stream(file, area_of(a).strings(), null(), null(), null(), 0, 0, |t| {
+        let (mut record, strings) = with_area(a, |area| (area.mFields.save_record(), area.strings()));
+        let r = with_stream(file, strings, null(), null(), null(), 0, 0, |t| {
             if save {
                 save::area_save(t, &record)
             } else {
                 save::area_load(t, &mut record)
             }
         });
-        area_fields_of(a).store_save_record(&record);
+        with_area_fields(a, |f| f.store_save_record(&record));
         r
     }
 
@@ -2113,7 +2134,7 @@ pub mod game {
         (0..n)
             .map(|i| {
                 let area = en_ptr(EE_SCENARIO_EN_AREA_INDEX, manager, i as i64);
-                let fields = (!area.is_null()).then(|| *area_fields_of(area));
+                let fields = (!area.is_null()).then(|| with_area_fields(area, |f| *f));
                 area_fields::region_input(fields.as_ref())
             })
             .unzip()

@@ -36,11 +36,12 @@ pub fn node_new(epoch: bool) -> *mut EeTechNodeFields {
 /// # Safety
 /// `n` is a node [`node_new`] made, unused after.
 pub unsafe fn node_drop(n: *mut EeTechNodeFields) {
-    // SAFETY: the contract
-    let n = unsafe { Box::from_raw(n) };
-    if n.mLists != 0 {
-        // SAFETY: the lists node_new made
-        drop(unsafe { Box::from_raw(core::ptr::with_exposed_provenance_mut::<EeTechEpochLists>(n.mLists)) });
+    // SAFETY: the contract; frees the node and its epoch lists if present
+    unsafe {
+        let n = Box::from_raw(n);
+        if n.mLists != 0 {
+            drop(Box::from_raw(core::ptr::with_exposed_provenance_mut::<EeTechEpochLists>(n.mLists)));
+        }
     }
 }
 
@@ -127,11 +128,12 @@ impl EeTechTreeFields {
 /// `e` is a live epoch with its data.
 pub unsafe fn epoch_get(e: usize, id: i32) -> usize {
     // SAFETY: the contract
-    if unsafe { (*(*node(e)).mData).mID } == id {
-        return e;
+    unsafe {
+        if (*(*node(e)).mData).mID == id {
+            return e;
+        }
+        lists(e).nodes.get(&id).copied().unwrap_or(0)
     }
-    // SAFETY: as above
-    unsafe { lists(e) }.nodes.get(&id).copied().unwrap_or(0)
 }
 
 /// [`EeTechTreeFields::get`] of a tree by its address (an `EETechTree*`).
@@ -254,13 +256,14 @@ pub unsafe fn is_obsolete(n: usize) -> bool {
 /// `n` is a live node.
 pub unsafe fn unit_class(n: usize, i: usize) -> i32 {
     // SAFETY: the contract
-    let d = unsafe { (*node(n)).mData };
-    if d.is_null() {
-        return 0;
+    unsafe {
+        let d = (*node(n)).mData;
+        if d.is_null() {
+            return 0;
+        }
+        let d = &*d;
+        d.unit_classes().get(i).map_or(d.mDefaultUnitClass, |&c| c as i32)
     }
-    // SAFETY: the node's data
-    let d = unsafe { &*d };
-    d.unit_classes().get(i).map_or(d.mDefaultUnitClass, |&c| c as i32)
 }
 
 /// A player's tree's bodies, ee_game's (tech_tree load.rs, objects.rs: ee_sim cannot call ee_game); ee_game registers

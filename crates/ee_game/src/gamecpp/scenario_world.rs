@@ -258,12 +258,12 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
             // SAFETY: live gUserInterface
             unsafe {
                 crate::screens::ui_objects_ffi::ee_screens_ui_post_icon_bar_once(
-                    (*core::ptr::addr_of!(super::globals::gUserInterface)).cast(),
+                    super::globals::get!(gUserInterface).cast(),
                 );
             }
         }
         EE_SCENARIO_WY_SOUND_REGISTER => {
-            let sm = unsafe { *core::ptr::addr_of!(super::globals::gSoundManager) as usize };
+            let sm = super::globals::get!(gSoundManager) as usize;
             ee_audio::sound::managerobj::ee_sound_manager_register_one_shot(sm, a[0] as u32 as u32, a[1] as u32 as u32);
         }
         EE_SCENARIO_WY_SCI_FORM => {

@@ -175,7 +175,7 @@ mod game {
     use crate::astar::sector_rec::EeAStarSubSectorRecord;
     use crate::units::uu::UuHost;
     use crate::units::uu_host::Game as UuGame;
-    use crate::world::{UnitView, WorldRead, WorldView};
+    use crate::world::{WorldRead, WorldView};
 
     struct World<'t> {
         t: &'t WorldRead,
@@ -193,7 +193,7 @@ mod game {
         }
         fn unit_place(&mut self, unit: u64) -> ([f32; 2], [i32; 2]) {
             // SAFETY: the goal's live unit
-            let u = unsafe { UnitView::of(self.t, unit) }.expect("a live gatherer");
+            let u = crate::units::rec::unit_view(self.t, unit).expect("a live gatherer");
             let l = u.location();
             let (x, y) = u.tile_xy();
             ([l[0], l[1]], [x as i32, y as i32])
@@ -228,25 +228,23 @@ mod game {
             WorldView::global(self.t)?.map()?.tile(x.into(), y.into()).map(|t| t.height())
         }
         fn place_on_tile(&mut self, unit: u64, x: i32, y: i32, io: &mut [f32; 3]) -> bool {
-            // SAFETY: the goal's live unit; its class
-            let class = unsafe { UnitView::of(self.t, unit) }.and_then(|u| u.class()).map_or(0, |c| c.handle());
+            let class = crate::units::rec::unit_view(self.t, unit).and_then(|u| u.class()).map_or(0, |c| c.handle());
             crate::units::uu_ffi::find_place_on_tile(unit, class, x, y, 1, x, y, 1, io)
         }
     }
 
     /// The unit's class's `GetTerrainFlags(unit)`.
     fn unit_terrain_flags(t: &WorldRead, unit: u64) -> [bool; 17] {
-        // SAFETY: a live unit
-        let u = unsafe { UnitView::of(t, unit) }.expect("a live unit");
+        let u = crate::units::rec::unit_view(t, unit).expect("a live unit");
         let class = u.class().expect("a unit's class");
-        let f = class.fields();
+        let f = &class.unit_class().fields;
         let c = TerrainClass {
-            domains: crate::world_field!(f, mDomains),
-            water_kind: crate::world_field!(f, mWaterKind) as i64,
-            can_cross_forest: crate::world_field!(f, mCanCrossForest),
+            domains: f.mDomains,
+            water_kind: f.mWaterKind as i64,
+            can_cross_forest: f.mCanCrossForest,
             unit_type: class.unit_type() as u32,
         };
-        let mask = u.stats().map_or(0, |s| crate::world_field!(s.fields(), mTerrainMask) as u64);
+        let mask = u.stats().map_or(0, |s| s.upgrade().fields.mTerrainMask as u64);
         let h = class.handle();
         terrain_flags(c, unit, mask, &mut |terrain| UuGame.can_move_on_terrain(h, unit, terrain), &mut |ty| {
             // the gates' unit set (`gUnitSetManager.GetSet(0x62)`)
@@ -260,18 +258,17 @@ mod game {
         let t = unsafe { WorldRead::begin() };
         // SAFETY: a live class
         let c = unsafe { crate::world::ClassView::of(&t, class) }.expect("a live class");
-        let f = c.fields();
+        let f = &c.unit_class().fields;
         let tc = TerrainClass {
-            domains: crate::world_field!(f, mDomains),
-            water_kind: crate::world_field!(f, mWaterKind) as i64,
-            can_cross_forest: crate::world_field!(f, mCanCrossForest),
+            domains: f.mDomains,
+            water_kind: f.mWaterKind as i64,
+            can_cross_forest: f.mCanCrossForest,
             unit_type: c.unit_type() as u32,
         };
-        // SAFETY: 0 or a live unit
-        let stats = unsafe { UnitView::of(&t, unit) }.and_then(|u| u.stats());
-        let mask = stats.map_or(0, |s| crate::world_field!(s.fields(), mTerrainMask) as u64);
-        let class_fields = f.ptr();
-        let stats_fields = stats.map(|s| s.fields().ptr());
+        let stats = crate::units::rec::unit_view(&t, unit).and_then(|u| u.stats());
+        let mask = stats.map_or(0, |s| s.upgrade().fields.mTerrainMask as u64);
+        let class_fields = std::ptr::from_ref(f);
+        let stats_fields = stats.map(|s| std::ptr::from_ref(&s.upgrade().fields));
         terrain_flags(
             tc,
             unit,
@@ -296,9 +293,10 @@ mod game {
         // SAFETY: as above
         let t = unsafe { WorldRead::begin() };
         // SAFETY: the goal's live unit and resource
-        let category = unsafe { UnitView::of(&t, unit) }.and_then(|u| u.class()).map_or(0, |c| c.category());
+        let category = crate::units::rec::unit_view(&t, unit).and_then(|u| u.class()).map_or(0, |c| c.category());
         // SAFETY: as above
-        let terrain = unsafe { UnitView::of(&t, resource) }.map(|r| r.tile().map_or(0, |tile| tile.terrain_type()));
+        let terrain =
+            crate::units::rec::unit_view(&t, resource).map(|r| r.tile().map_or(0, |tile| tile.terrain_type()));
         accessible(
             category,
             terrain,

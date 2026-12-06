@@ -12,10 +12,10 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::rec::{unit_view, with_unit, with_unit_mut};
-use crate::units::uc_view::{air_traffic, effect_detailed, long, obj, physics_generate, stats_links, ulong, Ctx, Kind};
-use crate::units::waypoints::EeUnitsWaypoints;
+use crate::units::uc_view::{
+    air_traffic, effect_detailed, long, obj, physics_generate, physics_saved, ulong, Ctx, Kind,
+};
 use crate::world::view::{StatsView, UnitView};
-use crate::world_field;
 
 use crate::units::uc_anim::*;
 use crate::units::uc_create::*;
@@ -88,14 +88,14 @@ const KINDS_TYPE_NAVY_YARD: u64 = 65;
 /// its detail level.
 fn effects_due(x: &Ctx<'_>, op: i32) -> Option<bool> {
     let (cls, u) = (x.cls()?, x.u()?);
-    let links = crate::units::uc_view::links(&cls);
+    let links = cls.links();
     let hp = u.hit_points();
     if op == EE_UNITS_UCK_TRAIL_DUE {
-        let trail = world_field!(links, mTrailEffect);
-        let velocity: f32 = world_field!(u.complex(), mVelocity);
+        let trail = links.mTrailEffect;
+        let velocity: f32 = u.complex_fields().mVelocity;
         return Some(hp > 0 && !trail.is_null() && velocity != 0.0 && effect_detailed(trail as u64));
     }
-    let ripple = world_field!(links, mRippleEffect);
+    let ripple = links.mRippleEffect;
     let due = match op {
         EE_UNITS_UCK_RIPPLES_DUE => !ripple.is_null() && u.class()?.unit_type() == KINDS_TYPE_CATALINA && hp != 0,
         EE_UNITS_UCK_RIPPLES_DUE_4 => {
@@ -121,7 +121,7 @@ fn air(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
             0
         }
         EE_UNITS_UCA_GOAL_STATE => u()?.goal_handle() as i64,
-        EE_UNITS_UCA_AIR_TRAFFIC_TYPE => long(world_field!(u()?.class()?.fields(), mAirTrafficType)),
+        EE_UNITS_UCA_AIR_TRAFFIC_TYPE => long(u()?.class()?.unit_class().fields.mAirTrafficType),
         EE_UNITS_UCA_COMPLEX_OF => o()?.complex_unit_handle() as i64,
         EE_UNITS_UCA_TILE_SIZE_OF => o()?.class()?.tile_size(),
         EE_UNITS_UCA_TILE_X_OF => o()?.tile_xy().0,
@@ -129,7 +129,7 @@ fn air(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UCA_ATC => air_traffic(&u()?)? as i64,
         EE_UNITS_UCA_HOME_BASE => u()?.home_base_handle() as i64,
         EE_UNITS_UCA_CONTAINER => u()?.container_handle() as i64,
-        EE_UNITS_UCA_PARATROOPER_BOMBER => i64::from(world_field!(x.cls()?.fields(), mIsParatrooperBomber)),
+        EE_UNITS_UCA_PARATROOPER_BOMBER => i64::from(x.cls()?.unit_class().fields.mIsParatrooperBomber),
         EE_UNITS_UCA_HEIGHT => {
             f[0] = u()?.height();
             0
@@ -169,7 +169,7 @@ fn air(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
             0
         }
         EE_UNITS_UCA_CONTACT_HEADING => {
-            f[0] = world_field!(u()?.complex(), mInitialContactHeading);
+            f[0] = u()?.complex_fields().mInitialContactHeading;
             0
         }
         EE_UNITS_UCA_SET_CONTACT_HEADING => {
@@ -178,25 +178,24 @@ fn air(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
         }
         EE_UNITS_UCA_GOAL_KIND => goal_kind(x.a)?,
         EE_UNITS_UCA_VELOCITY_OF => {
-            f[0] = world_field!(o()?.complex(), mVelocity);
+            f[0] = o()?.complex_fields().mVelocity;
             0
         }
         EE_UNITS_UCA_GRAVITY => {
-            // SAFETY: the class's projectile class
-            let p = unsafe { crate::world::view::ClassView::of(x.t, x.cls()?.projectile_class_handle()) }?;
-            f[0] = world_field!(p.fields(), mAcceleration);
+            let p = x.class_of(x.cls()?.projectile_class_handle())?;
+            f[0] = p.unit_class().fields.mAcceleration;
             0
         }
-        EE_UNITS_UCA_AMMUNITION => ulong(world_field!(u()?.complex(), mAmmunition)),
+        EE_UNITS_UCA_AMMUNITION => ulong(u()?.complex_fields().mAmmunition),
         EE_UNITS_UCA_PLAYER_ID => i64::from(u()?.player()?.id()),
         EE_UNITS_UCA_CARGO_COUNT => u()?.cargo_len() as u32 as i64,
-        EE_UNITS_UCA_CAPACITY => long(world_field!(u()?.class()?.fields(), mTransportCapacity)),
+        EE_UNITS_UCA_CAPACITY => long(u()?.class()?.unit_class().fields.mTransportCapacity),
         EE_UNITS_UCA_CRUISE_FIELD => {
-            f[0] = world_field!(x.cls()?.fields(), mCruiseAltitude);
+            f[0] = x.cls()?.unit_class().fields.mCruiseAltitude;
             0
         }
         EE_UNITS_UCA_OPACITY_OF => {
-            f[0] = world_field!(o()?.complex(), mOpacity);
+            f[0] = o()?.complex_fields().mOpacity;
             0
         }
         EE_UNITS_UCA_SET_OPACITY_OF => {
@@ -224,7 +223,7 @@ fn buildings(x: &Ctx<'_>, op: i32, b: i64, f: &mut [f32; 4]) -> Option<i64> {
         }
         EE_UNITS_UCB_PLAYER_ID | EE_UNITS_UCB_PLAYER_ID_FIELD => i64::from(x.op()?.id()),
         EE_UNITS_UCB_COMMAND_TYPE_OF => i64::from(o()?.complex_unit()?.command_type()),
-        EE_UNITS_UCB_GATE_DIRECTION_OF => ulong(world_field!(o()?.complex_unit()?.complex(), mGateDirection)),
+        EE_UNITS_UCB_GATE_DIRECTION_OF => ulong(o()?.complex_unit()?.complex_fields().mGateDirection),
         EE_UNITS_UCB_UNIT_PLAYER_ID => i64::from(o()?.player()?.id()),
         EE_UNITS_UCB_COMPLEX_OF | EE_UNITS_UCB_COMPLEX_FIELD | EE_UNITS_UCB_COMPLEX_FIELD_OF => {
             o()?.complex_unit_handle() as i64
@@ -233,7 +232,7 @@ fn buildings(x: &Ctx<'_>, op: i32, b: i64, f: &mut [f32; 4]) -> Option<i64> {
             let o = o()?;
             i64::from(o.complex_unit()?.is_built() && o.hit_points() > 0)
         }
-        EE_UNITS_UCB_IS_TINTED => i64::from(world_field!(o()?.complex(), mIsTinted)),
+        EE_UNITS_UCB_IS_TINTED => i64::from(o()?.complex_fields().mIsTinted),
         // SAFETY: a live tile
         EE_UNITS_UCB_TILE_NODES | EE_UNITS_UCB_TILE_UNITS => unsafe {
             crate::world::map::tile_mut(x.a).map_or(0, |tl| crate::world::map::tile_cursor::first(tl) as i64)
@@ -246,14 +245,14 @@ fn buildings(x: &Ctx<'_>, op: i32, b: i64, f: &mut [f32; 4]) -> Option<i64> {
                 o.class()?.wall()
                     && o.hit_points() > 0
                     && o.has_tile_node()
-                    && world_field!(o.complex_unit()?.complex(), mIsTinted),
+                    && o.complex_unit()?.complex_fields().mIsTinted,
             )
         }
         EE_UNITS_UCB_UNIT_TILE_X => o()?.tile_xy().0,
         EE_UNITS_UCB_UNIT_TILE_Y => o()?.tile_xy().1,
         EE_UNITS_UCB_PREVIOUS_PART | EE_UNITS_UCB_PREVIOUS_PART_OF => o()?.previous_part_handle() as i64,
         EE_UNITS_UCB_NEXT_PART_OF => o()?.next_part_handle() as i64,
-        EE_UNITS_UCB_COLLISION_STATE => i64::from(world_field!(u()?.complex(), mCollisionState)),
+        EE_UNITS_UCB_COLLISION_STATE => i64::from(u()?.complex_fields().mCollisionState),
         EE_UNITS_UCB_SELF_TILE_X | EE_UNITS_UCB_TILE_X_FIELD => u()?.tile_xy().0,
         EE_UNITS_UCB_SELF_TILE_Y => u()?.tile_xy().1,
         EE_UNITS_UCB_CHAIN_HEAD => {
@@ -268,30 +267,30 @@ fn buildings(x: &Ctx<'_>, op: i32, b: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UCB_MAX_HIT_POINTS_OF | EE_UNITS_UCB_MAX_HIT_POINTS_FIELD_OF => o()?.stats()?.max_hit_points(),
         EE_UNITS_UCB_GOAL_STATE_OF | EE_UNITS_UCB_GOAL_OF => o()?.goal_handle() as i64,
         EE_UNITS_UCB_UNIT_ID_OF => i64::from(o()?.id()),
-        EE_UNITS_UCB_DETACHED => i64::from(world_field!(o()?.complex(), mIsDetachedFromAI)),
+        EE_UNITS_UCB_DETACHED => i64::from(o()?.complex_fields().mIsDetachedFromAI),
         EE_UNITS_UCB_COMPUTER_PLAYER => computer_player(x)?,
-        EE_UNITS_UCB_EXITING_ID => long(world_field!(u()?.complex(), mExitingUnitID)),
-        EE_UNITS_UCB_AIR_TRAFFIC_SELF => long(world_field!(u()?.class()?.fields(), mAirTrafficType)),
+        EE_UNITS_UCB_EXITING_ID => long(u()?.complex_fields().mExitingUnitID),
+        EE_UNITS_UCB_AIR_TRAFFIC_SELF => long(u()?.class()?.unit_class().fields.mAirTrafficType),
         EE_UNITS_UCB_TILE_SIZE_FIELD => cls()?.tile_size(),
         EE_UNITS_UCB_FACING => u()?.facing() as i64,
         EE_UNITS_UCB_CATEGORY_SELF => u()?.class()?.category() as i64,
         EE_UNITS_UCB_UNIT_TYPE_SELF => u()?.class()?.unit_type() as i64,
         EE_UNITS_UCB_CATEGORY_OF => o()?.class()?.category() as i64,
         EE_UNITS_UCB_FAMILY_OF => o()?.class()?.family() as i64,
-        EE_UNITS_UCB_PARATROOPER_OF => i64::from(world_field!(o()?.class()?.fields(), mIsParatrooperBomber)),
+        EE_UNITS_UCB_PARATROOPER_OF => i64::from(o()?.class()?.unit_class().fields.mIsParatrooperBomber),
         EE_UNITS_UCB_UNIT_TYPE_OF => o()?.class()?.unit_type() as i64,
         EE_UNITS_UCB_RESOURCE_TYPE => u()?.resource_type() as i64,
-        EE_UNITS_UCB_DISABLED => i64::from(world_field!(u()?.complex(), mIsDisabled)),
-        EE_UNITS_UCB_PHYSICS_ACTION => ulong(world_field!(u()?.complex(), mCurrentPhysicsAction)),
-        EE_UNITS_UCB_IS_MEDIC => i64::from(world_field!(cls()?.fields(), mIsMedic)),
-        EE_UNITS_UCB_REGENERATION => long(world_field!(u()?.stats()?.fields(), mRegeneration)),
-        EE_UNITS_UCB_CONVERSION_START => ulong(world_field!(u()?.complex(), mConversionStartTime)),
+        EE_UNITS_UCB_DISABLED => i64::from(u()?.complex_fields().mIsDisabled),
+        EE_UNITS_UCB_PHYSICS_ACTION => ulong(u()?.complex_fields().mCurrentPhysicsAction),
+        EE_UNITS_UCB_IS_MEDIC => i64::from(cls()?.unit_class().fields.mIsMedic),
+        EE_UNITS_UCB_REGENERATION => long(u()?.stats()?.upgrade().fields.mRegeneration),
+        EE_UNITS_UCB_CONVERSION_START => ulong(u()?.complex_fields().mConversionStartTime),
         EE_UNITS_UCB_CLEAR_CONVERSION_START => {
             with_unit_mut(x.unit, |u| u.complex.mConversionStartTime = 0)?;
             0
         }
         EE_UNITS_UCB_CRUISE_ALTITUDE => {
-            f[0] = world_field!(cls()?.fields(), mCruiseAltitude);
+            f[0] = cls()?.unit_class().fields.mCruiseAltitude;
             0
         }
         EE_UNITS_UCB_TILE_SIZE_OF => o()?.class()?.tile_size(),
@@ -317,29 +316,29 @@ fn ground(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64>
         EE_UNITS_UCG_RESOURCE_TYPE => o()?.resource_type() as i64,
         EE_UNITS_UCG_UNIT_TYPE => u()?.class()?.unit_type() as i64,
         EE_UNITS_UCG_CRUISE_ALTITUDE_OF => {
-            f[0] = world_field!(x.oc()?.fields(), mCruiseAltitude);
+            f[0] = x.oc()?.unit_class().fields.mCruiseAltitude;
             0
         }
-        EE_UNITS_UCG_COLLISION_STATE => i64::from(world_field!(u()?.complex(), mCollisionState)),
+        EE_UNITS_UCG_COLLISION_STATE => i64::from(u()?.complex_fields().mCollisionState),
         EE_UNITS_UCG_COLLISION_RADIUS => {
-            f[0] = world_field!(u()?.complex(), mCollisionRadius);
+            f[0] = u()?.complex_fields().mCollisionRadius;
             0
         }
-        EE_UNITS_UCG_WHEEL_COUNT => ulong(world_field!(u()?.complex(), mNumWheels)),
+        EE_UNITS_UCG_WHEEL_COUNT => ulong(u()?.complex_fields().mNumWheels),
         // `theSimple->SetResourceType(theClass->mResourceType)`, `SetResourceAmount(theClass->mResourceAmount)`
         EE_UNITS_UCG_SET_RESOURCE_TYPE => {
-            let v: i32 = world_field!(x.cls()?.fields(), mResourceType);
+            let v: i32 = x.cls()?.unit_class().fields.mResourceType;
             with_unit_mut(x.a, |u| u.unit.mResourceType = v as u32)?;
             0
         }
         EE_UNITS_UCG_SET_RESOURCE_AMOUNT => {
-            let v: i32 = world_field!(x.cls()?.fields(), mResourceAmount);
+            let v: i32 = x.cls()?.unit_class().fields.mResourceAmount;
             with_unit_mut(x.a, |u| u.unit.mResourceAmount = v)?;
             0
         }
         // `theUnit->SetPower(theUnit->mUnitClass->mPower)`
         EE_UNITS_UCG_SET_CLASS_POWER => {
-            let v: i32 = world_field!(u()?.class()?.fields(), mPower);
+            let v: i32 = u()?.class()?.unit_class().fields.mPower;
             with_unit_mut(x.unit, |u| u.complex.mPower = v)?;
             0
         }
@@ -353,15 +352,9 @@ fn ground(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64>
             x.world()?.map()?.tile(b as i32 as i64, c as i32 as i64).map_or(0, |t| t.handle() as i64)
         }
         // `theUnit->mWaypoints.size()`, `GetNextWaypointPoint(f)` (the Rust list behind the member)
-        EE_UNITS_UCG_WAYPOINT_COUNT => {
-            let list = with_unit(x.unit, |u| u.waypoints)? as *const EeUnitsWaypoints;
-            // SAFETY: the live list
-            unsafe { (*list).len() as i64 }
-        }
+        EE_UNITS_UCG_WAYPOINT_COUNT => crate::units::waypoints::with_list(x.unit, |l| l.len())? as i64,
         EE_UNITS_UCG_NEXT_WAYPOINT => {
-            let list = with_unit(x.unit, |u| u.waypoints)? as *const EeUnitsWaypoints;
-            // SAFETY: the live list
-            if let Some((point, _)) = unsafe { (*list).path_start() } {
+            if let Some((point, _)) = crate::units::waypoints::with_list(x.unit, |l| l.path_start())? {
                 f[..3].copy_from_slice(&point);
             }
             0
@@ -378,8 +371,8 @@ fn kinds(x: &Ctx<'_>, op: i32, b: i64) -> Option<i64> {
         | EE_UNITS_UCK_RIPPLES_DUE_4
         | EE_UNITS_UCK_RIPPLES_DUE_5
         | EE_UNITS_UCK_TRAIL_DUE => i64::from(effects_due(x, op)?),
-        EE_UNITS_UCK_D_DOMAINS => i64::from(world_field!(x.cls()?.fields(), mDomains)),
-        EE_UNITS_UCK_D_IS_FLARE => i64::from(world_field!(x.cls()?.fields(), mIsFlare)),
+        EE_UNITS_UCK_D_DOMAINS => i64::from(x.cls()?.unit_class().fields.mDomains),
+        EE_UNITS_UCK_D_IS_FLARE => i64::from(x.cls()?.unit_class().fields.mIsFlare),
         EE_UNITS_UCK_D_UNIT_TYPE_OF => x.o()?.class()?.unit_type() as i64,
         // `EEUnitClassKinds(theClass)`, `EEClassBody(theClass, inB)` (the category's rows of kinds.rs, cls_dispatch.rs)
         EE_UNITS_UCK_KINDS => {
@@ -401,9 +394,8 @@ fn kinds(x: &Ctx<'_>, op: i32, b: i64) -> Option<i64> {
         // `!theUnit->IsFoundation() || theUnit->mHitPoints <= 0 || theUnit->mCurrentPhysicsAction == 2`
         EE_UNITS_UCK_PRIEST_UPDATES => {
             let u = x.u()?;
-            let foundation: bool = world_field!(u.complex(), mIsFoundation);
-            let action: u32 = world_field!(u.complex(), mCurrentPhysicsAction);
-            i64::from(!foundation || u.hit_points() <= 0 || action == 2)
+            let cx = u.complex_fields();
+            i64::from(!cx.mIsFoundation || u.hit_points() <= 0 || cx.mCurrentPhysicsAction == 2)
         }
         _ => return None,
     })
@@ -412,31 +404,31 @@ fn kinds(x: &Ctx<'_>, op: i32, b: i64) -> Option<i64> {
 fn people(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
     let (u, o) = (|| x.u(), || x.o());
     Some(match op {
-        EE_UNITS_UCP_WORK_TIMER => long(world_field!(u()?.complex(), mWorkTimer)),
-        EE_UNITS_UCP_CURRENT_RESEARCH => long(world_field!(u()?.complex(), mCurrentResearch)),
+        EE_UNITS_UCP_WORK_TIMER => long(u()?.complex_fields().mWorkTimer),
+        EE_UNITS_UCP_CURRENT_RESEARCH => long(u()?.complex_fields().mCurrentResearch),
         EE_UNITS_UCP_POWER => u()?.power(),
         EE_UNITS_UCP_ENEMY_STATE => {
             let other = o()?.player()?.id() as usize;
             u()?.player()?.enemy(other) as i64
         }
         EE_UNITS_UCP_RESISTANCE => {
-            f[0] = world_field!(o()?.stats()?.fields(), mConversionResistance);
+            f[0] = o()?.stats()?.upgrade().fields.mConversionResistance;
             0
         }
         EE_UNITS_UCP_UNIT_CATEGORY => u()?.class()?.category() as i64,
         EE_UNITS_UCP_TYPE_OF => o()?.class()?.unit_type() as i64,
         EE_UNITS_UCP_CONVERSION_RATE => {
-            f[0] = world_field!(u()?.stats()?.fields(), mConversionRate);
+            f[0] = u()?.stats()?.upgrade().fields.mConversionRate;
             0
         }
         EE_UNITS_UCP_CONVERSION_FACTOR => {
-            f[0] = world_field!(o()?.player()?.fields(), mConversionFactor);
+            f[0] = o()?.player()?.player().fields.mConversionFactor;
             0
         }
-        EE_UNITS_UCP_DISABLED_OF => i64::from(world_field!(o()?.complex_unit()?.complex(), mIsDisabled)),
+        EE_UNITS_UCP_DISABLED_OF => i64::from(o()?.complex_unit()?.complex_fields().mIsDisabled),
         EE_UNITS_UCP_PLAYER_OF => o()?.player().map_or(0, |p| p.handle() as i64),
         EE_UNITS_UCP_STATS_OF => o()?.stats().map_or(0, |s| s.handle() as i64),
-        EE_UNITS_UCP_CONVERSION_START => ulong(world_field!(u()?.complex(), mConversionStartTime)),
+        EE_UNITS_UCP_CONVERSION_START => ulong(u()?.complex_fields().mConversionStartTime),
         EE_UNITS_UCP_CLEAR_CONVERSION_START => {
             with_unit_mut(x.unit, |u| u.complex.mConversionStartTime = 0)?;
             0
@@ -444,16 +436,16 @@ fn people(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UCP_STATS_CREATION_SOUND => {
             // SAFETY: the live stats the body handed over
             let s = unsafe { StatsView::of(x.t, x.a) }?;
-            obj(world_field!(stats_links(&s), mCreationSound))
+            obj(s.links().mCreationSound)
         }
         EE_UNITS_UCP_CLASS_CATEGORY => x.cls()?.category() as i64,
-        EE_UNITS_UCP_CLOAKED => ulong(world_field!(u()?.complex(), mCloaked)),
+        EE_UNITS_UCP_CLOAKED => ulong(u()?.complex_fields().mCloaked),
         EE_UNITS_UCP_CLEAR_CLOAKED => {
             with_unit_mut(x.unit, |u| u.complex.mCloaked = 0)?;
             0
         }
         EE_UNITS_UCP_TICK_TIME => {
-            f[0] = world_field!(x.world()?.physics()?, mTickTime);
+            f[0] = physics_saved(&x.world()?)?.mTickTime;
             0
         }
         EE_UNITS_UCP_RANDOM => {
@@ -468,7 +460,7 @@ fn shots(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> 
     let (u, o) = (|| x.u(), || x.o());
     Some(match op {
         EE_UNITS_UCS_GOAL_STATE => u()?.goal_handle() as i64,
-        EE_UNITS_UCS_IMPACT_FLIGHT_TIME | EE_UNITS_UCS_FLIGHT_TIME => long(world_field!(u()?.complex(), mFlightTime)),
+        EE_UNITS_UCS_IMPACT_FLIGHT_TIME | EE_UNITS_UCS_FLIGHT_TIME => long(u()?.complex_fields().mFlightTime),
         EE_UNITS_UCS_GOAL_KIND => goal_kind(x.a)?,
         EE_UNITS_UCS_IMPACT_TILE_X | EE_UNITS_UCS_TILE_X_OF => o()?.tile_xy().0,
         EE_UNITS_UCS_IMPACT_TILE_Y | EE_UNITS_UCS_TILE_Y_OF => o()?.tile_xy().1,
@@ -483,9 +475,8 @@ fn shots(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> 
         }
         EE_UNITS_UCS_UNIT_TYPE => u()?.class()?.unit_type() as i64,
         EE_UNITS_UCS_LAUNCH_PITCH => {
-            // SAFETY: the unit's launcher class
-            let l = unsafe { crate::world::view::ClassView::of(x.t, u()?.launcher_class_handle()) }?;
-            f[0] = world_field!(l.fields(), mLaunchPitch);
+            let l = x.class_of(u()?.launcher_class_handle())?;
+            f[0] = l.unit_class().fields.mLaunchPitch;
             0
         }
         EE_UNITS_UCS_FIRST_CARGO => u()?.cargo_handle(0) as i64,
@@ -498,12 +489,8 @@ fn shots(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> 
             0
         }
         // units round 14: the shots' host's other plain statements
-        EE_UNITS_UCS_TRAIL_DETAILED => {
-            i64::from(effect_detailed(world_field!(crate::units::uc_view::links(&x.cls()?), mTrailEffect) as u64))
-        }
-        EE_UNITS_UCS_RIPPLE_DETAILED => {
-            i64::from(effect_detailed(world_field!(crate::units::uc_view::links(&x.cls()?), mRippleEffect) as u64))
-        }
+        EE_UNITS_UCS_TRAIL_DETAILED => i64::from(effect_detailed(x.cls()?.links().mTrailEffect as u64)),
+        EE_UNITS_UCS_RIPPLE_DETAILED => i64::from(effect_detailed(x.cls()?.links().mRippleEffect as u64)),
         EE_UNITS_UCS_IS_BOMB => i64::from(x.cls()?.category() == SHOTS_CATEGORY_BOMB),
         EE_UNITS_UCS_LOCATION => {
             let at = u()?.location();
@@ -511,16 +498,14 @@ fn shots(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> 
             0
         }
         EE_UNITS_UCS_LAUNCHER_CP_BASE | EE_UNITS_UCS_LAUNCHER_MISSILE_BASE => {
-            // SAFETY: the unit's launcher class (set for every shot)
-            let l = unsafe { crate::world::view::ClassView::of(x.t, u()?.launcher_class_handle()) }?;
+            let l = x.class_of(u()?.launcher_class_handle())?;
             let ty =
                 if op == EE_UNITS_UCS_LAUNCHER_CP_BASE { SHOTS_TYPE_CP_MISSILE_BASE } else { SHOTS_TYPE_MISSILE_BASE };
             i64::from(l.unit_type() == ty)
         }
         EE_UNITS_UCS_SET_LAUNCH_DELAY => {
-            // SAFETY: as above
-            let l = unsafe { crate::world::view::ClassView::of(x.t, u()?.launcher_class_handle()) }?;
-            let delay: i32 = world_field!(l.fields(), mMissileDelayTime);
+            let l = x.class_of(u()?.launcher_class_handle())?;
+            let delay: i32 = l.unit_class().fields.mMissileDelayTime;
             with_unit_mut(x.unit, |u| u.complex.mFlightTime = delay)?;
             0
         }
@@ -538,15 +523,9 @@ fn shots(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> 
             let tile = x.world()?.map()?.tile(i64::from(tx), i64::from(ty)).map_or(0, |t| t.handle());
             i64::from(tile == u()?.tile().map_or(0, |t| t.handle()))
         }
-        EE_UNITS_UCS_SHELL_HOLE => {
-            i64::from(!world_field!(crate::units::uc_view::links(&u()?.class()?), mShellHoleEffect).is_null())
-        }
-        EE_UNITS_UCS_HAS_TRAIL => {
-            i64::from(!world_field!(crate::units::uc_view::links(&x.cls()?), mTrailEffect).is_null())
-        }
-        EE_UNITS_UCS_HAS_RIPPLE => {
-            i64::from(!world_field!(crate::units::uc_view::links(&x.cls()?), mRippleEffect).is_null())
-        }
+        EE_UNITS_UCS_SHELL_HOLE => i64::from(!u()?.class()?.links().mShellHoleEffect.is_null()),
+        EE_UNITS_UCS_HAS_TRAIL => i64::from(!x.cls()?.links().mTrailEffect.is_null()),
+        EE_UNITS_UCS_HAS_RIPPLE => i64::from(!x.cls()?.links().mRippleEffect.is_null()),
         // `EEUnitCast<EEComplexUnit>(a)`
         EE_UNITS_UCS_COMPLEX_CAST => unit_view(x.t, x.a).filter(|v| v.is_complex()).map_or(0, |v| v.handle() as i64),
         _ => return None,
@@ -556,9 +535,9 @@ fn shots(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> 
 fn transports(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
     let (u, o) = (|| x.u(), || x.o());
     Some(match op {
-        EE_UNITS_UCX_DOMAINS_OF => i64::from(world_field!(o()?.class()?.fields(), mDomains)),
+        EE_UNITS_UCX_DOMAINS_OF => i64::from(o()?.class()?.unit_class().fields.mDomains),
         EE_UNITS_UCX_MAX_VELOCITY_OF => {
-            f[0] = world_field!(o()?.stats()?.fields(), mMaxVelocity);
+            f[0] = o()?.stats()?.upgrade().fields.mMaxVelocity;
             0
         }
         EE_UNITS_UCX_TILE_SIZE_OF => o()?.class()?.tile_size(),
@@ -569,18 +548,18 @@ fn transports(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UCX_TYPE_OF => o()?.class()?.unit_type() as i64,
         EE_UNITS_UCX_POWER => u()?.power(),
         EE_UNITS_UCX_CRUISE_ALTITUDE => {
-            f[0] = world_field!(x.cls()?.fields(), mCruiseAltitude);
+            f[0] = x.cls()?.unit_class().fields.mCruiseAltitude;
             0
         }
-        EE_UNITS_UCX_TRANSPORT_CAPACITY => long(world_field!(u()?.class()?.fields(), mTransportCapacity)),
+        EE_UNITS_UCX_TRANSPORT_CAPACITY => long(u()?.class()?.unit_class().fields.mTransportCapacity),
         _ => return None,
     })
 }
 
 /// `unit->mPlayer->mPopulationCount -=` (or `+=`) `a->mUnitClass->GetPopulationCost()`.
 fn population(x: &Ctx<'_>, add: bool) -> Option<()> {
-    let cost: i32 = world_field!(x.o()?.class()?.fields(), mWeight);
-    let p = x.u()?.player()?.saved().ptr() as *mut crate::world::player_fields::EeUnitsPlayerSaved;
+    let cost: i32 = x.o()?.class()?.unit_class().fields.mWeight;
+    let p = x.u()?.player()?.saved().ptr().cast_mut();
     // SAFETY: the unit's player's member
     unsafe {
         if add {
@@ -613,16 +592,16 @@ fn kinds_call(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<
     use crate::units::ucs_shots::game::ee_units_ucs_call;
     use crate::units::ucx_transports::game::ee_units_ucx_call;
     use std::os::raw::c_void;
-    use std::ptr::{null, null_mut};
+    use std::ptr::{null, null_mut, with_exposed_provenance, with_exposed_provenance_mut};
     let (class, unit, a) = (x.class, x.unit, x.a);
-    let (k, u, n) = (class as usize as *mut c_void, unit as usize as *mut c_void, null_mut::<c_void>());
+    let p = |h: u64| with_exposed_provenance_mut::<c_void>(h as usize);
+    let (k, u, n) = (p(class), p(unit), null_mut::<c_void>());
     // `(long)inB`, `(long)inC`, `inC != 0`, `(long)(inC >> 1)` and `inC & 1`, as the members took them
     let (lb, lc, bc) = (b as i32 as i64, c as i32 as i64, i64::from(c != 0));
     let (player, found) = ((c >> 1) as i32 as i64, c & 1);
-    let m = b as usize as *const [[f32; 4]; 4];
+    let m = with_exposed_provenance::<[[f32; 4]; 4]>(b as usize);
     let mut value = [f[0], 0.0, 0.0, 0.0];
     let flag = |v: i64| i64::from(v != 0);
-    let p = |h: u64| h as usize as *mut c_void;
     // SAFETY: the Rust entry points the C++ members called, with the live class, unit and objects the body handed
     // over, as the members passed them on
     unsafe {
@@ -704,7 +683,10 @@ fn kinds_call(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<
                 population(x, op == EE_UNITS_UCK_D_POPULATION_ADD)?
             }
             EE_UNITS_UCK_BOARDING_LOCATION => {
-                let (at, out) = (b as usize as *const [f32; 3], c as usize as *mut [f32; 3]);
+                let (at, out) = (
+                    with_exposed_provenance::<[f32; 3]>(b as usize),
+                    with_exposed_provenance_mut::<[f32; 3]>(c as usize),
+                );
                 return Some(i64::from(crate::units::ucx_transports::game::ee_units_ucx_boarding(k, u, p(a), at, out)));
             }
             EE_UNITS_UCK_D_BASE_SIMPLE_CREATED => {
@@ -776,7 +758,7 @@ fn kinds_call(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<
             }
             EE_UNITS_UCK_D_NAVAL_PRIEST_CREATE_UNIT_AT => {
                 let w = EE_UNITS_UCG_DO_NAVAL_PRIEST_CREATE_UNIT_AT;
-                return Some(ee_units_ucg_sea(w, k, n, a, player * 2 + found, 0, m as *mut f32));
+                return Some(ee_units_ucg_sea(w, k, n, a, player * 2 + found, 0, m.cast::<f32>().cast_mut()));
             }
             EE_UNITS_UCK_D_SPACE_BUILDING_CREATE_UNIT_AT => {
                 return Some(ee_units_ucb_call(EE_UNITS_UCB_DO_SPACE_CREATE_UNIT_AT, k, n, a, player, found, m))
@@ -786,13 +768,13 @@ fn kinds_call(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<
             }
             EE_UNITS_UCK_D_SUBMERGED_CREATE_UNIT_AT => {
                 let w = EE_UNITS_UCG_DO_SUBMERGED_CREATE_UNIT_AT;
-                return Some(ee_units_ucg_sea(w, k, n, a, player * 2 + found, 0, m as *mut f32));
+                return Some(ee_units_ucg_sea(w, k, n, a, player * 2 + found, 0, m.cast::<f32>().cast_mut()));
             }
             EE_UNITS_UCK_D_BASE_CREATE_UNIT_AT => {
                 return Some(ee_units_uc_call(EE_UNITS_UC_DO_BASE_CREATE_UNIT_AT, k, n, a, player, found, null(), m))
             }
             EE_UNITS_UCK_D_GATE_GATE_REPLACED => {
-                ee_units_ucb_gate(EE_UNITS_UCB_DO_GATE_REPLACED, k, a as usize as *mut c_void, b as u64, 0, 0, 0.0);
+                ee_units_ucb_gate(EE_UNITS_UCB_DO_GATE_REPLACED, k, p(a), b as u64, 0, 0, 0.0);
             }
             EE_UNITS_UCK_D_BUILDING_GROUND_LOCATION => {
                 ee_units_ucg_sea(EE_UNITS_UCG_DO_BUILDING_GROUND_LOCATION, k, n, 0, 0, 0, f.as_mut_ptr());
@@ -807,25 +789,25 @@ fn kinds_call(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<
                 return Some(flag(ee_units_ucs_call(EE_UNITS_UCS_DO_MISSILE_LAUNCH, k, u, 0, null())))
             }
             EE_UNITS_UCK_D_PROJECTILE_LAUNCH => {
-                let at = a as usize as *const [f32; 3];
+                let at = with_exposed_provenance::<[f32; 3]>(a as usize);
                 return Some(flag(ee_units_ucs_call(EE_UNITS_UCS_DO_PROJECTILE_LAUNCH, k, u, 0, at)));
             }
             // a the location, b and c the tile's x and y outputs
             EE_UNITS_UCK_D_NAVAL_CITIZEN_TO_TILE => {
                 let w = EE_UNITS_UCG_DO_NAVAL_CITIZEN_LOCATION_TO_TILE;
-                ee_units_ucg_sea(w, k, n, b as u64, c, 0, a as usize as *mut f32);
+                ee_units_ucg_sea(w, k, n, b as u64, c, 0, with_exposed_provenance_mut(a as usize));
             }
             EE_UNITS_UCK_D_SPACE_BUILDING_TO_TILE => {
                 let w = EE_UNITS_UCG_DO_SPACE_BUILDING_LOCATION_TO_TILE;
-                ee_units_ucg_sea(w, k, n, b as u64, c, 0, a as usize as *mut f32);
+                ee_units_ucg_sea(w, k, n, b as u64, c, 0, with_exposed_provenance_mut(a as usize));
             }
             EE_UNITS_UCK_D_AMBIENT_TO_TILE => {
                 let w = EE_UNITS_UCG_DO_AMBIENT_LOCATION_TO_TILE;
-                ee_units_ucg_sea(w, k, n, b as u64, c, 0, a as usize as *mut f32);
+                ee_units_ucg_sea(w, k, n, b as u64, c, 0, with_exposed_provenance_mut(a as usize));
             }
             EE_UNITS_UCK_D_SUBMERGED_TO_TILE => {
                 let w = EE_UNITS_UCG_DO_SUBMERGED_LOCATION_TO_TILE;
-                ee_units_ucg_sea(w, k, n, b as u64, c, 0, a as usize as *mut f32);
+                ee_units_ucg_sea(w, k, n, b as u64, c, 0, with_exposed_provenance_mut(a as usize));
             }
             EE_UNITS_UCK_D_BASE_REMOVE_FROM_REGION => {
                 ee_units_uc_call(EE_UNITS_UC_DO_REMOVE_FROM_REGION, k, n, a, 0, 0, null(), null());

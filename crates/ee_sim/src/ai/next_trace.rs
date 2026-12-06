@@ -464,7 +464,7 @@ pub(super) unsafe fn stats(me: *mut c_void, time: u32) {
             }
         }
     }
-    let mining: i32 = crate::world_field!(g.me.fields(), mMiningLimit);
+    let mining: i32 = g.me.player().fields.mMiningLimit;
     trace_line(
         me,
         None,
@@ -637,7 +637,7 @@ pub fn ee_ai_trace_profile(player: u32, time: u32, microseconds: i64) {
 
 /// The computer player of a player (`mComputerPlayer`; 0: none)
 fn computer_of(p: &PlayerView<'_>) -> *mut c_void {
-    p.computer_player_handle() as usize as *mut c_void
+    std::ptr::with_exposed_provenance_mut(p.computer_player_handle() as usize)
 }
 
 /// `EECPOutOfSynchChecksum`: the computer players' share of the out-of-synch checksum (every player's resources;
@@ -649,7 +649,7 @@ pub fn ee_ai_out_of_synch_checksum() -> u32 {
     let mut checksum: u32 = 0;
     for i in 0..world.num_players() {
         let Some(p) = world.player(i as usize) else { continue };
-        let caps: [i32; 7] = crate::world_field!(p.saved(), mResourceCaps);
+        let caps: [i32; 7] = p.player().saved.mResourceCaps;
         let mut sum: u32 = 0;
         for &v in &caps[2..7] {
             sum = sum.wrapping_mul(31).wrapping_add(v as u32);
@@ -680,7 +680,7 @@ pub unsafe fn out_of_synch_dump() -> Vec<u8> {
     if let Some(world) = WorldView::global(&t) {
         for i in 0..world.num_players() {
             let Some(p) = world.player(i as usize) else { continue };
-            let caps: [i32; 7] = crate::world_field!(p.saved(), mResourceCaps);
+            let caps: [i32; 7] = p.player().saved.mResourceCaps;
             let mut line = format!("AI {} res={},{},{},{},{}", p.id(), caps[2], caps[3], caps[4], caps[5], caps[6]);
             let cp = computer_of(&p);
             if !cp.is_null() {
@@ -689,14 +689,24 @@ pub unsafe fn out_of_synch_dump() -> Vec<u8> {
                     line.push_str(&format!(" town={x},{y}"));
                 }
                 line.push_str(&format!(" danger={} rc=", host(EE_AI_NEXT_HOST_DANGER_COUNT, cp, 0, 0, 0)));
-                for k in 0..rc_count(cp) {
-                    let (unit, active, units) = rc(cp, k);
-                    let id =
-                        crate::world::unit::with_units(|units| units.get_by_handle(unit).map_or(0, |u| u.rts.mUnitID));
-                    line.push_str(&format!("{}{id}:{}:{}", if k > 0 { "," } else { "" }, active as i32, units.len()));
+                let rcs: Vec<(u64, bool, usize)> = (0..rc_count(cp))
+                    .map(|k| {
+                        let (unit, active, units) = rc(cp, k);
+                        (unit, active, units.len())
+                    })
+                    .collect();
+                let ids: Vec<u32> = crate::ai::ai_world(|w| {
+                    let units = w.units();
+                    rcs.iter().map(|&(unit, _, _)| units.get_by_handle(unit).map_or(0, |u| u.rts.mUnitID)).collect()
+                });
+                for (k, (&(_, active, len), id)) in rcs.iter().zip(ids).enumerate() {
+                    line.push_str(&format!("{}{id}:{}:{}", if k > 0 { "," } else { "" }, active as i32, len));
                 }
-                // SAFETY: the live computer player's record
-                let started = unsafe { (*crate::cp::fields::fields_of(cp as u64)).mIsStarted };
+                let started = crate::ai::ai_world(|w| {
+                    w.player_id_of_addr(cp as usize)
+                        .and_then(|pid| w.computer_player(pid))
+                        .is_some_and(|c| c.fields.mIsStarted)
+                });
                 line.push_str(&format!(" started={}", started as i64));
             }
             line.push('\n');

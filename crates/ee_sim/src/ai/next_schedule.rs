@@ -74,7 +74,7 @@ pub unsafe fn ee_ai_update() {
     // SAFETY: a collected computer player (an `EEPlayer*` too)
     let active = player != 0 && unsafe { (*crate::cp::player_game::ctx_of(player).fields).mActive };
     if active {
-        let me = player as usize as *mut c_void;
+        let me = std::ptr::with_exposed_provenance_mut::<c_void>(player as usize);
         if trace_on() {
             // the AI's real-time cost (EE-AIPROF lines; never fed back into the simulation)
             let start = std::time::Instant::now();

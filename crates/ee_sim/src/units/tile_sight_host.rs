@@ -106,14 +106,15 @@ impl SightWorld for Game<'_> {
 
 /// `map` 0: the world's (`gWorld.mMap`)
 fn with_game(world: u64, map: u64, f: impl FnOnce(&mut Game<'_>)) {
-    // SAFETY: called from the simulation's sight calls, which hold the world as the C++ bodies did
-    let token = unsafe { WorldRead::begin() };
-    // SAFETY: `&gWorld`
-    let w = unsafe { WorldView::of(&token, world) };
-    // SAFETY: a live map (the C++'s `this`)
-    let m = if map != 0 { unsafe { MapView::of(&token, map) } } else { w.and_then(|w| w.map()) };
-    let mut game = Game { world: w, map: m, token: &token };
-    f(&mut game);
+    // SAFETY: called from the simulation's sight calls, which hold the world as the C++ bodies did;
+    // `world` is `&gWorld` and `map` is 0 or a live map
+    unsafe {
+        let token = WorldRead::begin();
+        let w = WorldView::of(&token, world);
+        let m = if map != 0 { MapView::of(&token, map) } else { w.and_then(|w| w.map()) };
+        let mut game = Game { world: w, map: m, token: &token };
+        f(&mut game);
+    }
 }
 
 /// `RTSTile::AddSight(player)` (`on` 1) / `RemoveSight(player)` of tile `tile`, in the TSGT scope `scope`

@@ -40,8 +40,7 @@ pub struct NodeView<'t> {
 impl<'t> PlayerView<'t> {
     /// `mTechnologies` (None: the player has no tree yet)
     pub fn tech_tree(&self) -> Option<TechTreeView<'t>> {
-        let tree: *mut crate::tech::nodes::EeCxxTechTree = crate::world_field!(self.objects(), mTechnologies);
-        let tree = tree as usize;
+        let tree = self.player().objects.mTechnologies as usize;
         (tree != 0).then_some(TechTreeView { object: tree, _t: PhantomData })
     }
     /// The computer player's record (`EeCpFields`), when this player object is a computer player.
@@ -49,8 +48,8 @@ impl<'t> PlayerView<'t> {
     /// # Safety
     /// The player object is a computer player (`computer.is_some()`).
     pub unsafe fn computer_fields(&self) -> Record<'t, EeCpFields> {
-        let ptr = crate::cp::fields::fields_of(self.handle());
-        Record::at_offset(ptr as usize, 0)
+        let cp = self.player().computer.as_ref().expect("ee_sim::world: player is not a computer player");
+        Record::from_ref(&cp.fields)
     }
 }
 
@@ -72,8 +71,7 @@ impl<'t> TechTreeView<'t> {
     }
     /// `mCurrentEpoch`
     pub fn current_epoch(&self) -> i64 {
-        let v: i32 = crate::world_field!(self.fields(), mCurrentEpoch);
-        v as i64
+        self.fields().get().mCurrentEpoch as i64
     }
 
     fn host(&self, op: i32, io: &mut EeTechHostIo) -> i32 {
@@ -84,7 +82,7 @@ impl<'t> TechTreeView<'t> {
         // SAFETY: the registered address of `EETechHost` (EEWorldLayout.cpp), a function of this signature
         let f: EeTechHostFn = unsafe { std::mem::transmute::<usize, EeTechHostFn>(at) };
         // SAFETY: the tree's own host over the live tree (its lookups read the containers only)
-        unsafe { f(self.object as *mut c_void, op, io) }
+        unsafe { f(std::ptr::with_exposed_provenance_mut::<c_void>(self.object), op, io) }
     }
 
     fn node_of(r: EeTechNodeRef) -> Option<NodeView<'t>> {
@@ -146,15 +144,14 @@ impl<'t> NodeView<'t> {
     /// The node as the tree's host takes it
     fn reference(&self) -> EeTechNodeRef {
         EeTechNodeRef {
-            obj: self.object as *mut c_void,
-            node: self.fields().ptr() as *mut EeTechNodeFields,
-            data: self.data_address() as *mut EeTechNodeDataFields,
+            obj: std::ptr::with_exposed_provenance_mut(self.object),
+            node: self.fields().ptr().cast_mut(),
+            data: std::ptr::with_exposed_provenance_mut(self.data_address()),
         }
     }
     /// `mData` (an `RTSTechTreeNodeData*`: the record itself)
     fn data_address(&self) -> usize {
-        // SAFETY: a live node's record
-        unsafe { (*self.fields().ptr()).mData as usize }
+        self.fields().get().mData as usize
     }
     /// The node's record (`EeTechNodeFields`)
     pub fn fields(&self) -> Record<'t, EeTechNodeFields> {
@@ -167,32 +164,25 @@ impl<'t> NodeView<'t> {
     }
     /// `mData->mID` (-1 without data)
     pub fn id(&self) -> i64 {
-        self.data().map_or(-1, |d| {
-            let v: i32 = crate::world_field!(d, mID);
-            v as i64
-        })
+        self.data().map_or(-1, |d| d.get().mID as i64)
     }
     /// `mIsResearched`
     pub fn researched(&self) -> bool {
-        crate::world_field!(self.fields(), mIsResearched)
+        self.fields().get().mIsResearched
     }
     /// `mEpoch`, `mObsoleteEpoch`
     pub fn epoch(&self) -> i64 {
-        let v: i32 = crate::world_field!(self.fields(), mEpoch);
-        v as i64
+        self.fields().get().mEpoch as i64
     }
     pub fn obsolete_epoch(&self) -> i64 {
-        let v: i32 = crate::world_field!(self.fields(), mObsoleteEpoch);
-        v as i64
+        self.fields().get().mObsoleteEpoch as i64
     }
     /// an epoch's `GetRequiredSOL()`, `GetCurrentSOL()` (plain members)
     pub fn required_sol(&self) -> i64 {
-        let v: i32 = crate::world_field!(self.fields(), mRequiredSOL);
-        v as i64
+        self.fields().get().mRequiredSOL as i64
     }
     pub fn current_sol(&self) -> i64 {
-        let v: i32 = crate::world_field!(self.fields(), mCurrentSOL);
-        v as i64
+        self.fields().get().mCurrentSOL as i64
     }
     /// `GetNumUnitClasses()`: `mData->mUnitClasses.size()` (0 without data)
     pub fn unit_classes_len(&self) -> usize {
@@ -201,12 +191,13 @@ impl<'t> NodeView<'t> {
     /// `mData`'s unit classes (its Rust class table's)
     fn unit_classes(&self) -> &'t [u32] {
         let Some(d) = self.data() else { return &[] };
-        let table: usize = crate::world_field!(d, mClassTable);
+        let table = d.get().mClassTable;
         if table == 0 {
             return &[];
         }
         // SAFETY: the record's table (EeTechNodeDataFields::class_table_mut made it), alive with the node's data
-        let table = unsafe { &*(table as *const crate::tech::nodes::EeTechClassTable) };
+        let table =
+            unsafe { &*std::ptr::with_exposed_provenance::<crate::tech::nodes::EeTechClassTable>(table as usize) };
         &table.classes
     }
     /// `GetUnitClass(i)`: `mData->mUnitClasses[i]`, `mData->mDefaultUnitClass` past the end
@@ -214,10 +205,7 @@ impl<'t> NodeView<'t> {
         if let Some(&v) = self.unit_classes().get(i) {
             return v as i32 as i64;
         }
-        self.data().map_or(0, |d| {
-            let v: i32 = crate::world_field!(d, mDefaultUnitClass);
-            v as i64
-        })
+        self.data().map_or(0, |d| d.get().mDefaultUnitClass as i64)
     }
 }
 

@@ -48,7 +48,7 @@ fn region_size() -> i32 {
 /// # Safety
 /// `h` a live area.
 pub unsafe fn area_create(h: u64, points: &[EePoint]) {
-    let set = cm_io::area_tiles(h) as *mut _;
+    let set = core::ptr::from_mut(cm_io::area_tiles(h));
     ee_base::sparse::ee_sparse_insert_list(set, points.as_ptr(), points.len(), true);
     update_hull(h);
 }
@@ -121,12 +121,7 @@ pub fn resource_weight(x: i32, y: i32) -> i64 {
         10 * tl
             .units()
             .flatten()
-            .filter(|u| {
-                u.class().is_some_and(|c| {
-                    let v: i32 = crate::world_field!(c.fields(), mResourceType);
-                    v as i64 == RESOURCE_WOOD
-                })
-            })
+            .filter(|u| u.class().is_some_and(|c| c.unit_class().fields.mResourceType as i64 == RESOURCE_WOOD))
             .count() as i64
     })
 }
@@ -179,14 +174,17 @@ pub(crate) fn answer(op: i32, io: &mut EeAStarCmIo) -> Option<i64> {
                     // the herd's own (ee_sim::cp town_game.rs; was EEAIContinentSave.cpp's case)
                     #[cfg(not(test))]
                     {
-                        let (area, tiles) = (io.h[0] as usize as *mut std::ffi::c_void, io.h[1] as usize as *const _);
+                        let (area, tiles) = (
+                            core::ptr::with_exposed_provenance_mut::<std::ffi::c_void>(io.h[0] as usize),
+                            core::ptr::with_exposed_provenance(io.h[1] as usize),
+                        );
                         crate::cp::town_game::area_create(area, tiles, io.i[0] as usize);
                         return Some(0);
                     }
                     #[cfg(test)]
                     return None;
                 }
-                let p = io.h[1] as usize as *const EeHullPoint;
+                let p = core::ptr::with_exposed_provenance::<EeHullPoint>(io.h[1] as usize);
                 let n = io.i[0] as usize;
                 let points: Vec<EePoint> = if n == 0 || p.is_null() {
                     Vec::new()

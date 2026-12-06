@@ -106,7 +106,6 @@ impl EeGfxListUnit {
 /// A building being placed (`EERenderUnitRecord`): its render unit, the footprint grid's corner heights and cells (0:
 /// the cell's edges are drawn) and its tile.
 /// cbindgen:ignore
-#[repr(C)]
 #[derive(Clone, Debug)]
 pub struct EeGfxListGhost {
     pub unit: EeGfxListUnit,

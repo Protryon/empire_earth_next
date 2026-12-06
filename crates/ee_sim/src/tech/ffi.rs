@@ -49,7 +49,6 @@ pub unsafe fn ee_tech_class_costs(costs: *const i32, k: u32, factors: *const f32
 }
 
 /// A node as `SumCosts` reads it (the C++ fills it; false without a node).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeTechSumNode {
     pub id: i32,
@@ -156,11 +155,12 @@ pub unsafe fn ee_calamity_update(
     host: *const EeCalamityHostFfi,
 ) -> i32 {
     // SAFETY: the caller's contract; copies, so no reference into C++ memory lives across the host's calls
-    let (params, mut s, host) = unsafe { (*params, *state, *host) };
-    let result = calamity_update::update(&mut FfiCalamityHost(host), &mut s, &params, elapsed);
-    // SAFETY: as above
-    unsafe { *state = s };
-    result
+    unsafe {
+        let (params, mut s, host) = (*params, *state, *host);
+        let result = calamity_update::update(&mut FfiCalamityHost(host), &mut s, &params, elapsed);
+        *state = s;
+        result
+    }
 }
 
 /// A calamity class's `Start(calamity)` (`calamity_start::start`); `state` in and out; whether it started.
@@ -173,11 +173,12 @@ pub unsafe fn ee_calamity_start(
     host: *const EeCalamityHostFfi,
 ) -> bool {
     // SAFETY: the caller's contract; copies, so no reference into C++ memory lives across the host's calls
-    let (params, mut s, host) = unsafe { (*params, *state, *host) };
-    let result = calamity_start::start(&mut FfiCalamityHost(host), &mut s, &params);
-    // SAFETY: as above
-    unsafe { *state = s };
-    result
+    unsafe {
+        let (params, mut s, host) = (*params, *state, *host);
+        let result = calamity_start::start(&mut FfiCalamityHost(host), &mut s, &params);
+        *state = s;
+        result
+    }
 }
 
 /// A calamity class's `Stop(calamity)` (`calamity_start::stop`); `state` in and out.
@@ -190,10 +191,11 @@ pub unsafe fn ee_calamity_stop(
     host: *const EeCalamityHostFfi,
 ) {
     // SAFETY: the caller's contract; copies, so no reference into C++ memory lives across the host's calls
-    let (params, mut s, host) = unsafe { (*params, *state, *host) };
-    calamity_start::stop(&mut FfiCalamityHost(host), &mut s, &params);
-    // SAFETY: as above
-    unsafe { *state = s };
+    unsafe {
+        let (params, mut s, host) = (*params, *state, *host);
+        calamity_start::stop(&mut FfiCalamityHost(host), &mut s, &params);
+        *state = s;
+    }
 }
 
 /// `CanCastAt` (`calamity_cast::can_cast_at`) over the C++ cast host.

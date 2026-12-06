@@ -66,3 +66,31 @@ pub mod town_game;
 #[cfg(test)]
 mod town_tests;
 pub mod town_world;
+
+/// Single shared-read boundary into the simulation's owned [`crate::World`] for `cp`.
+#[cfg_attr(test, allow(dead_code))]
+#[track_caller]
+pub(crate) fn cp_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
+    crate::world::game_hooks::with_world(f)
+}
+
+/// Simulation-thread [`crate::world::WorldRead`] helper for `cp`.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn cp_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
+    // SAFETY: simulation thread world read
+    let t = unsafe { crate::world::WorldRead::begin() };
+    f(&t)
+}
+
+/// Single exclusive-write boundary into the simulation's owned [`crate::World`] for `cp`.
+#[cfg_attr(test, allow(dead_code))]
+#[track_caller]
+pub(crate) fn cp_world_mut<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
+    crate::world::game_hooks::with_world_mut(f)
+}
+
+/// Resolves a transitional unit handle to a typed [`crate::ids::UnitId`] through the `cp` boundary.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn unit_id_of(handle: u64) -> Option<crate::ids::UnitId> {
+    cp_world(|w| w.units().id_of_handle(handle))
+}

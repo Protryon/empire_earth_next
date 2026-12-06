@@ -86,49 +86,47 @@ const FONTS: [(u8, bool, i64, i64); 38] = [
 ];
 
 /// The font globals in [`FONTS`] order (were Empire Earth.cpp's `kFonts`).
-fn font_slot(k: usize) -> *mut *mut c_void {
+fn font_slot(k: usize) -> &'static core::sync::atomic::AtomicPtr<c_void> {
     use super::globals as g;
-    use core::ptr::addr_of_mut;
-    // (the addresses of the globals' storage: nothing is read or written here)
     [
-        addr_of_mut!(g::gFontArial8),
-        addr_of_mut!(g::gFontArial9),
-        addr_of_mut!(g::gU531930),
-        addr_of_mut!(g::gU531934),
-        addr_of_mut!(g::gU531938),
-        addr_of_mut!(g::gFontArial16),
-        addr_of_mut!(g::gFontArial18),
-        addr_of_mut!(g::gFontArial20),
-        addr_of_mut!(g::gFontArial24),
-        addr_of_mut!(g::gFontArial36),
-        addr_of_mut!(g::gFontArial48),
-        addr_of_mut!(g::gFontArial72),
-        addr_of_mut!(g::gFontArialBold8),
-        addr_of_mut!(g::gFontArialBold9),
-        addr_of_mut!(g::gFontArialBold10),
-        addr_of_mut!(g::gFontArialBold12),
-        addr_of_mut!(g::gFontArialBold14),
-        addr_of_mut!(g::gFontArialBold16),
-        addr_of_mut!(g::gFontTimesNewRoman9),
-        addr_of_mut!(g::gFontTimesNewRoman10),
-        addr_of_mut!(g::gFontTimesNewRoman12),
-        addr_of_mut!(g::gFontTimesNewRoman14),
-        addr_of_mut!(g::gFontCourier8),
-        addr_of_mut!(g::gFontCourier10),
-        addr_of_mut!(g::gFontCourier12),
-        addr_of_mut!(g::gFontCourier14),
-        addr_of_mut!(g::gFontTahoma8),
-        addr_of_mut!(g::gU531994),
-        addr_of_mut!(g::gFontTahoma10),
-        addr_of_mut!(g::gFontTahoma12),
-        addr_of_mut!(g::gFontTahoma14),
-        addr_of_mut!(g::gFontTahoma16),
-        addr_of_mut!(g::gFontTahoma18),
-        addr_of_mut!(g::gFontTahoma20),
-        addr_of_mut!(g::gFontTahoma24),
-        addr_of_mut!(g::gFontTahoma36),
-        addr_of_mut!(g::gFontTahoma48),
-        addr_of_mut!(g::gFontTahoma72),
+        &g::gFontArial8,
+        &g::gFontArial9,
+        &g::gU531930,
+        &g::gU531934,
+        &g::gU531938,
+        &g::gFontArial16,
+        &g::gFontArial18,
+        &g::gFontArial20,
+        &g::gFontArial24,
+        &g::gFontArial36,
+        &g::gFontArial48,
+        &g::gFontArial72,
+        &g::gFontArialBold8,
+        &g::gFontArialBold9,
+        &g::gFontArialBold10,
+        &g::gFontArialBold12,
+        &g::gFontArialBold14,
+        &g::gFontArialBold16,
+        &g::gFontTimesNewRoman9,
+        &g::gFontTimesNewRoman10,
+        &g::gFontTimesNewRoman12,
+        &g::gFontTimesNewRoman14,
+        &g::gFontCourier8,
+        &g::gFontCourier10,
+        &g::gFontCourier12,
+        &g::gFontCourier14,
+        &g::gFontTahoma8,
+        &g::gU531994,
+        &g::gFontTahoma10,
+        &g::gFontTahoma12,
+        &g::gFontTahoma14,
+        &g::gFontTahoma16,
+        &g::gFontTahoma18,
+        &g::gFontTahoma20,
+        &g::gFontTahoma24,
+        &g::gFontTahoma36,
+        &g::gFontTahoma48,
+        &g::gFontTahoma72,
     ][k]
 }
 
@@ -389,7 +387,7 @@ pub fn ee_gamecpp_startup_part1() -> bool {
         let r = i64::from(unsafe {
             ee_base::input::system::initialize_globals(
                 window as *mut c_void,
-                !super::globals::gResource.is_null(),
+                super::globals::have!(gResource),
                 100,
                 250,
             )
@@ -446,7 +444,7 @@ pub fn ee_gamecpp_startup_graphics() {
         }
         let font = hp(O::FontCreate, font_name.0, &[bold as i64, size]) as *mut c_void;
         // SAFETY: the font global's storage, written on the start-up thread as the C++ did
-        unsafe { *font_slot(k) = font };
+        font_slot(k).store(font, core::sync::atomic::Ordering::Relaxed);
         verify(!font.is_null(), line);
     }
     let r = register_shutdown(graphics_shutdown);
@@ -717,7 +715,7 @@ pub fn ee_gamecpp_startup_graphics_shutdown() {
     h(O::ScreenReleaseWindow, 0, &[]);
     for k in font_release_order() {
         // SAFETY: the font global's storage
-        h(O::FontDereference, unsafe { *font_slot(k) } as P, &[]);
+        h(O::FontDereference, font_slot(k).load(core::sync::atomic::Ordering::Relaxed) as P, &[]);
     }
     super::utilities::display_clear();
     h(O::DeleteGameWindow, 0, &[]);
@@ -767,9 +765,9 @@ pub fn ee_gamecpp_startup_shutdown_threads() {
     pause_graphics();
     // the physics: its thread quit, then the object freed (gPhysics NULL first)
     let physics = crate::gamecpp::globals::get!(gPhysics);
-    let rts = crate::rts::physics::fields_of(physics as P);
+    let rts = crate::gamecpp::records::physics_rts(physics as P);
     // SAFETY: the live physics' thread and event
-    unsafe { ee_gamecpp_startup_quit_thread((*rts).mThread.cast(), (*rts).mThreadDone.cast()) };
+    unsafe { ee_gamecpp_startup_quit_thread(rts.mThread.cast(), rts.mThreadDone.cast()) };
     crate::gamecpp::globals::set!(gPhysics, core::ptr::null_mut());
     // SAFETY: gPhysics' object, no longer reachable
     unsafe { crate::physics::ee_physics_delete(physics) };
@@ -981,8 +979,7 @@ pub fn ee_gamecpp_startup_sounds() -> bool {
     }
     let mut conductor = 0usize;
     let r = i64::from(ee_audio::sound::mixerobj::ee_sound_mixer_get(0, &mut conductor));
-    // SAFETY: store the 1-based mixer handle into gConductor
-    unsafe { *core::ptr::addr_of_mut!(super::globals::gConductor) = conductor as *mut c_void };
+    super::globals::set!(gConductor, conductor as *mut c_void);
     verify(r == KESE_OK, 0x770);
     let r = i64::from(ee_audio::sound::mixerobj::ee_sound_mixer_use(conductor));
     verify(r == KESE_OK, 0x772);
@@ -1395,12 +1392,12 @@ mod tests {
 
     #[test]
     fn font_slots_and_folders() {
-        let mut slots: Vec<usize> = (0..FONTS.len()).map(|k| font_slot(k) as usize).collect();
+        let mut slots: Vec<usize> = (0..FONTS.len()).map(|k| font_slot(k) as *const _ as usize).collect();
         slots.sort_unstable();
         slots.dedup();
         assert_eq!(slots.len(), 38);
-        assert_eq!(font_slot(0), core::ptr::addr_of_mut!(super::super::globals::gFontArial8));
-        assert_eq!(font_slot(37), core::ptr::addr_of_mut!(super::super::globals::gFontTahoma72));
+        assert!(core::ptr::eq(font_slot(0), &super::super::globals::gFontArial8));
+        assert!(core::ptr::eq(font_slot(37), &super::super::globals::gFontTahoma72));
         assert_eq!(STARTUP_FOLDERS[0].to_bytes(), b"data\\");
         assert_eq!(STARTUP_FOLDERS[5].to_bytes(), b"Users\\default\\");
     }

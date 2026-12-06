@@ -728,11 +728,11 @@ fn shot_step(kind: i32, do_update: bool, func: u32, unit: u64, mut host: EeComba
     let slot = if do_update { 2 } else { 1 };
     let outer = crate::combat::cg_query::ee_combat_host_read_enter(slot);
     // EECombatCommandOf: the command's type (0: none)
-    let before = crate::world::unit::with_units(|units| units.id_of_handle(unit)).map_or(0, |id| {
+    let before = {
         // SAFETY: the shot's thread holds the world; a live complex unit
         let t = unsafe { crate::world::WorldRead::begin() };
-        crate::world::UnitView::of_id(&t, id).map_or(0, |u| u.command_type())
-    });
+        crate::combat::world_views::unit_view(&t, unit).map_or(0, |u| u.command_type())
+    };
     let mut stored = StoredShot { host: &mut host, unit };
     if do_update {
         update(kind, &mut stored);
@@ -762,19 +762,19 @@ pub(crate) fn shot_step_of(kind: i32, do_update: bool, func: u32, class: u64, un
     unsafe extern "C" fn op(ctx: *mut c_void, op: i32, arg: i32, arg1: i32) -> i32 {
         // SAFETY: the context below, live through the step (all shot ops are Rust)
         unsafe {
-            let c = &*(ctx as *const ShotContext);
+            let c = &*ctx.cast::<ShotContext>();
             crate::units::uc_host_fwd::shot(op, c.unit, c.class, arg, arg1).unwrap_or(0)
         }
     }
     unsafe extern "C" fn op64(ctx: *mut c_void, op: i32, a: u64, b: i64, f: *mut f32) -> i64 {
         // SAFETY: as above
         unsafe {
-            let c = &*(ctx as *const ShotContext);
+            let c = &*ctx.cast::<ShotContext>();
             crate::units::uc_host_fwd::shot64(op, c.unit, c.class, a, b, f).unwrap_or(0)
         }
     }
     let mut c = ShotContext { unit, class, kind };
-    let host = EeCombatShotHost { ctx: (&mut c as *mut ShotContext).cast(), op, op64, unit, unit_class: class };
+    let host = EeCombatShotHost { ctx: core::ptr::from_mut(&mut c).cast(), op, op64, unit, unit_class: class };
     shot_step(kind, do_update, func, unit, host);
 }
 

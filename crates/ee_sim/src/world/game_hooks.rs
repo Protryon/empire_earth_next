@@ -2,8 +2,14 @@
 //! (`ee_rust_init`), as it does the loading progress (rmap object.rs). Unregistered (the unit tests): the defaults
 //! below.
 
+use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
+
+/// Shared read hook into the game's single owned [`crate::World`].
+pub type WorldReadHook = fn(&'static std::panic::Location<'static>, &mut dyn FnMut(&crate::World));
+/// Exclusive write hook into the game's single owned [`crate::World`].
+pub type WorldWriteHook = fn(&'static std::panic::Location<'static>, &mut dyn FnMut(&mut crate::World));
 
 /// The bodies ee_game registers.
 pub struct GameHooks {
@@ -26,9 +32,54 @@ pub struct GameHooks {
     /// The scenario manager's world statements on ee_game's exports (ee_game gamecpp scenario_world.rs; scenario/RTS
     /// round 5): the operation's answer, None for the C++ host's
     pub scenario_world: fn(*mut std::ffi::c_void, u32, &[i64]) -> Option<i64>,
+    /// Shared read access to the game's single owned [`crate::World`] (for transitional callers without `&World`).
+    pub world_read: WorldReadHook,
+    /// Exclusive mutable access to the game's single owned [`crate::World`] (for transitional callers without `&mut World`).
+    pub world_write: WorldWriteHook,
 }
 
 static HOOKS: OnceLock<GameHooks> = OnceLock::new();
+
+thread_local! {
+    /// Fallback [`crate::World`] used only when `ee_game` has not registered hooks (i.e. `ee_sim` unit tests).
+    static FALLBACK_WORLD: RefCell<crate::World> = RefCell::new(crate::World::new());
+}
+
+/// Runs `f` with shared read access to the simulation's single owned [`crate::World`].
+#[track_caller]
+pub fn with_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
+    let caller = std::panic::Location::caller();
+    if let Some(h) = HOOKS.get() {
+        let mut f = Some(f);
+        let mut out = None;
+        (h.world_read)(caller, &mut |w| {
+            if let Some(cb) = f.take() {
+                out = Some(cb(w));
+            }
+        });
+        out.expect("world_read hook must invoke callback once")
+    } else {
+        FALLBACK_WORLD.with(|cell| f(&cell.borrow()))
+    }
+}
+
+/// Runs `f` with exclusive mutable access to the simulation's single owned [`crate::World`].
+#[track_caller]
+pub fn with_world_mut<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
+    let caller = std::panic::Location::caller();
+    if let Some(h) = HOOKS.get() {
+        let mut f = Some(f);
+        let mut out = None;
+        (h.world_write)(caller, &mut |w| {
+            if let Some(cb) = f.take() {
+                out = Some(cb(w));
+            }
+        });
+        out.expect("world_write hook must invoke callback once")
+    } else {
+        FALLBACK_WORLD.with(|cell| f(&mut cell.borrow_mut()))
+    }
+}
 
 /// Registers the game's bodies (once).
 pub fn register(hooks: GameHooks) {

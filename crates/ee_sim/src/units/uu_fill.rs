@@ -188,9 +188,12 @@ pub mod game {
         angle: *mut f32,
     ) -> u8 {
         // SAFETY: the caller's contract
-        let (reached, a) = unsafe { ballistic_pitch(&mut game_host(), unit, stats, *from, *to) };
-        // SAFETY: as above
-        unsafe { *angle = a };
+        let (reached, a) = unsafe {
+            let (reached, a) = ballistic_pitch(&mut game_host(), unit, stats, *from, *to);
+            *angle = a;
+            (reached, a)
+        };
+        let _ = a;
         u8::from(reached)
     }
 

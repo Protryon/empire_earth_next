@@ -7,15 +7,13 @@ use std::ffi::c_void;
 
 use crate::units::rec::unit_view;
 use crate::units::ucbd_note::{Note, NoteWorld, UcbdGame};
-use crate::world::{ClassView, WorldRead};
+use crate::world::WorldRead;
 
 /// The views a note reads.
 struct W;
 
 fn read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-    // SAFETY: the class bodies run on the simulation thread, which holds the world
-    let t = unsafe { WorldRead::begin() };
-    f(&t)
+    crate::units::uu_host::read(f)
 }
 
 impl NoteWorld for W {
@@ -23,8 +21,7 @@ impl NoteWorld for W {
         read(|t| unit_view(t, unit).map_or(0, |u| u.id()))
     }
     fn class_type(&mut self, class: u64) -> u32 {
-        // SAFETY: a live class
-        read(|t| unsafe { ClassView::of(t, class) }.map_or(0, |c| c.unit_type() as u32))
+        crate::units::uu_host::class_read(class, |c| c.unit_type() as u32)
     }
     fn path(&mut self, unit: u64) -> Vec<[f32; 5]> {
         crate::units::waypoints::with_list(unit, |list| {
@@ -129,15 +126,17 @@ pub unsafe fn ee_units_ucn_boarding_location(
     out: *mut f32,
 ) -> bool {
     let mut n = note(32);
-    // SAFETY: the caller's contract
-    let p = unsafe { [*at, *at.add(1), *at.add(2)] };
+    let read_pt = |ptr: *const f32| {
+        // SAFETY: the caller's contract: three readable floats
+        unsafe { [*ptr, *ptr.add(1), *ptr.add(2)] }
+    };
+    let p = read_pt(at);
     n.c(&mut W, class).u(&mut W, unit).u(&mut W, transport).p(p);
     let r =
         uck(k::EE_UNITS_UCK_DO_BOARDING_LOCATION, class, unit, transport, at as usize as i64, out as usize as i64, 0.0)
             != 0;
     n.i(i64::from(r));
-    // SAFETY: the caller's contract
-    n.p(unsafe { [*out, *out.add(1), *out.add(2)] });
+    n.p(read_pt(out));
     done(n);
     r
 }
@@ -477,10 +476,9 @@ pub fn ee_units_ucn_wall_gate_fit(x: i32, y: i32, direction: i32, unit_type: u32
         i64::from(direction as u32) | (i64::from(unit_type) << 32),
     ) != 0;
     n.i(i64::from(r));
-    // SAFETY: a gate body's unit list (its address), not borrowed here
-    let list = unsafe { &*(units as usize as *const Vec<u64>) };
+    let list = crate::units::uc_scratch_view::with_unit_list(units, |list| list.clone());
     n.i(list.len() as i64);
-    for &u in list {
+    for u in list {
         n.u(&mut W, u);
     }
     done(n);
@@ -595,8 +593,8 @@ pub extern "C" fn ee_units_ucn_impact_unit(unit: u64) -> u64 {
         let (goal, firing) = read(|t| {
             unit_view(t, unit).map_or((0, u32::MAX), |u| {
                 let attack = u.goal().is_some_and(|g| g.0 == crate::combat::goal_dispatch::GOAL_ATTACK_UNIT);
-                let firing = unit_view(t, u.owner_handle())
-                    .map_or(u32::MAX, |o| u32::from(crate::world_field!(o.complex(), mIsFiringHigh)));
+                let firing =
+                    unit_view(t, u.owner_handle()).map_or(u32::MAX, |o| u32::from(o.complex_fields().mIsFiringHigh));
                 (if attack { u.goal_handle() } else { 0 }, firing)
             })
         });

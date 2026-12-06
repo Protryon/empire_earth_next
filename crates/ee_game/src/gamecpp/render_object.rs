@@ -41,7 +41,7 @@ use super::rast::{
     tex_mip_bias, tex_reference, tex_stage, view_rectangle, world_mesh, TexStage,
 };
 use super::records::dop;
-use super::ro_lists::{object_at, pools, unit_at};
+use super::ro_lists::{object_at, object_count, set_object_count, set_unit_count, unit_at, unit_count, with_pools};
 use super::{cptr, h, hd, hf, hp, pa, ptr, set_position, O, P};
 
 /// `gMouse->mPosition`.
@@ -264,15 +264,6 @@ pub(crate) fn orthographic() -> bool {
     h(O::RoOrthographic, 0, &[]) != 0
 }
 
-/// The render pools' counts (`mRenderUnitCount`, `mRenderShadowCount`).
-fn unit_count() -> *mut u32 {
-    &mut pools().unit_count
-}
-
-fn object_count() -> *mut u32 {
-    &mut pools().object_count
-}
-
 /// `gUnitPicker`.
 fn picker() -> *mut c_void {
     super::picker::unit_picker() as *mut c_void
@@ -345,13 +336,14 @@ pub fn ee_gamecpp_ro_initialise_scene() {
     super::globals::set!(gB529066, false);
     super::globals::set!(gCameraFollowing, false);
     super::globals::set!(gB529068, false);
-    // SAFETY: gF4BE374
-    unsafe { *std::ptr::addr_of_mut!(super::globals::gF4BE374) = 1.0 };
+    super::globals::set!(gF4BE374, 1.0);
     // SAFETY: the effects' render queues (ee_gfx effect_obj.rs)
     unsafe { ee_render::gfx::effect_obj::ee_gfx_effect_queues_clear(false) };
-    for u in pools().units.iter_mut() {
-        u.health_bars.resize(1, 0.0);
-    }
+    with_pools(|p| {
+        for u in p.units.iter_mut() {
+            u.health_bars.resize(1, 0.0);
+        }
+    });
     SCENE_INITIALISED.store(true, Relaxed);
     SCENE_BITMAP.store(hp(O::RoNewBitmap, 0, &[]), Relaxed);
 }
@@ -369,11 +361,8 @@ pub fn ee_gamecpp_ro_release_scene() {
     unload_render_objects();
     unload_render_units();
     clear_lists();
-    // SAFETY: the pools' counts
-    unsafe {
-        *unit_count() = 0;
-        *object_count() = 0;
-    }
+    set_unit_count(0);
+    set_object_count(0);
     unload_ghost_records();
     h(O::RoBitmapDereference, SCENE_BITMAP.load(Relaxed), &[]);
     crate::gamecpp::sim_calls::picker_reset();
@@ -388,52 +377,50 @@ fn clear_lists() {
 /// UnloadRenderShadows: every pooled map object's media unloaded, the pool emptied.
 fn unload_render_objects() {
     let count = object_count();
-    // SAFETY: the pool's count
-    for i in 0..unsafe { *count } {
-        let object = pools().objects[i as usize].object as P;
+    for i in 0..count {
+        let object = with_pools(|p| p.objects[i as usize].object as P);
         h(O::GobjUnloadMedia, object, &[]);
     }
-    // SAFETY: as above
-    unsafe { *count = 0 };
+    set_object_count(0);
 }
 
 /// UnloadRenderUnits: every pooled render unit's media unloaded, its bars and turning parts reset; the pointed-at
 /// unit and object cleared, the pool emptied.
 fn unload_render_units() {
     let count = unit_count();
-    // SAFETY: the pool's count
-    for i in 0..unsafe { *count } {
-        let head = pools().units[i as usize].head;
+    for i in 0..count {
+        let head = with_pools(|p| p.units[i as usize].head);
         h(O::GobjUnloadMedia, head.source as P, &[]);
         if head.source2 != 0 {
             h(O::GobjUnloadMedia, head.source2 as P, &[]);
         }
-        let u = &mut pools().units[i as usize];
-        u.health_bars.resize(1, 0.0);
-        u.turret_angles.clear();
-        u.turret_models.clear();
-        u.orbital_angles.clear();
-        u.orbital_models.clear();
-        u.wheel_angles.clear();
-        u.wheel_models.clear();
+        with_pools(|p| {
+            let u = &mut p.units[i as usize];
+            u.health_bars.resize(1, 0.0);
+            u.turret_angles.clear();
+            u.turret_models.clear();
+            u.orbital_angles.clear();
+            u.orbital_models.clear();
+            u.wheel_angles.clear();
+            u.wheel_models.clear();
+        });
     }
     super::ro_lists::clear_selected();
-    // SAFETY: as above
-    unsafe { *count = 0 };
+    set_unit_count(0);
 }
 
 /// UnloadGhostRecords: the ghost records emptied from the back, each one's media unloaded.
 fn unload_ghost_records() {
-    while let Some(g) = pools().ghosts.pop() {
+    while let Some(g) = with_pools(|p| p.ghosts.pop()) {
         h(O::GobjUnloadMedia, g.unit.head.source as P, &[]);
     }
 }
 
 /// EEStartLetterboxOut / EEStartLetterboxIn over a number of frames (at once for 0).
 pub fn ee_gamecpp_ro_letterbox(out: bool, frames: u32) {
-    // SAFETY: the fade state and gF4BE374
+    let zoom = super::globals::get!(gF4BE374);
+    // SAFETY: the fade state
     unsafe {
-        let zoom = *std::ptr::addr_of_mut!(super::globals::gF4BE374);
         scene::start_letterbox(&mut *(hp(O::RoSceneFade, 0, &[]) as *mut EeGfxSceneFade), out, frames as u32, zoom)
     }
 }
@@ -456,22 +443,19 @@ pub extern "C" fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
     let e = env();
     // the clocks, the fade and the letterbox: ee_gfx scene.rs
     let wind = super::weather::ef(super::records::g_fields().mEnvironmentManager as P).mWind;
-    let grid = std::ptr::addr_of_mut!(super::globals::gU4E9330);
-    // SAFETY: gRenderEnvironment, gU4E9330 (no C++ call between the reads and the writes)
-    let step = unsafe {
+    let grid = super::globals::get!(gU4E9330);
+    let zoom = super::globals::get!(gF4BE374);
+    // SAFETY: gRenderEnvironment (no C++ call between the reads and the writes)
+    let (grid_next, step) = unsafe {
         (*e).wind_speed = wind;
         let mut clocks =
-            EeGfxSceneClocks { grid_phase: *grid, water_phase: (*e).water_phase, cloud_offset: (*e).cloud_offset };
+            EeGfxSceneClocks { grid_phase: grid, water_phase: (*e).water_phase, cloud_offset: (*e).cloud_offset };
         scene::step_clocks(&mut clocks, elapsed, (*e).wind_speed);
-        *grid = clocks.grid_phase;
         (*e).water_phase = clocks.water_phase;
         (*e).cloud_offset = clocks.cloud_offset;
-        scene::step(
-            &mut *(hp(O::RoSceneFade, 0, &[]) as *mut EeGfxSceneFade),
-            elapsed,
-            *std::ptr::addr_of_mut!(super::globals::gF4BE374),
-        )
+        (clocks.grid_phase, scene::step(&mut *(hp(O::RoSceneFade, 0, &[]) as *mut EeGfxSceneFade), elapsed, zoom))
     };
+    super::globals::set!(gU4E9330, grid_next);
     let height = (super::records::settings().mGameWindowHeight as i64) as i32 as f32;
     let width = (super::records::settings().mGameWindowWidth as i64) as i32 as f32;
     let bars = scene::letterbox(step.zoom, height);
@@ -499,8 +483,7 @@ pub extern "C" fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
             h(O::UiRedrawAll, 0, &[]);
         }
     }
-    // SAFETY: gF4BE374
-    unsafe { *std::ptr::addr_of_mut!(super::globals::gF4BE374) = step.zoom };
+    super::globals::set!(gF4BE374, step.zoom);
     let (game, r) = (game_viewport(), rast());
     // SAFETY: the game's viewport and its frame copy (graphics thread), the world's camera
     unsafe {
@@ -1000,7 +983,7 @@ fn ground_z(point: [f32; 3]) -> f32 {
 
 /// The fill's frame (EEFillFrame): the frame state and the render globals.
 fn fill_frame(info: &FrameInfo) -> EeGfxFillFrame {
-    let (picked, picked_count) = (pools().picked.as_ptr(), pools().picked.len());
+    let (picked, picked_count) = with_pools(|p| (p.picked.as_ptr(), p.picked.len()));
     // SAFETY: gRenderEnvironment
     let sea_level = unsafe { (*env()).sea_level };
     EeGfxFillFrame {
@@ -1120,7 +1103,7 @@ fn tile_has_tree(tile: P) -> bool {
 
 /// EERenderObject::FillDoppelgangerObject: a render object for a remembered map object on a tile the current player
 /// cannot see, when the pool has room and the model is in the view.
-fn fill_doppelganger_object(d: P, out: P, count: *mut u32, x: i32, y: i32, info: &FrameInfo) {
+fn fill_doppelganger_object(d: P, out: P, x: i32, y: i32, info: &FrameInfo) {
     let head = out as *mut EeGfxFillObject;
     let unit = crate::gamecpp::records::dop::unit(d);
     let class = crate::gamecpp::records::un(unit).mUnitClass as P;
@@ -1131,8 +1114,7 @@ fn fill_doppelganger_object(d: P, out: P, count: *mut u32, x: i32, y: i32, info:
     let z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[place.0, place.1]) as f32;
     let t = placed(info.yaw, place.0, place.1, z);
     let model = hp(O::RoGobjModel, dop::model(d), &[i64::from(crate::gamecpp::records::dop::animation(d))]);
-    // SAFETY: the pool's count
-    if unsafe { *count } >= RO_OBJECT_POOL || !model_in_view(model, &t, scale) {
+    if object_count() >= RO_OBJECT_POOL || !model_in_view(model, &t, scale) {
         return;
     }
     let maximum = super::records::stats(dop::upgrade(d)).mMaxHitPoints;
@@ -1180,15 +1162,14 @@ fn fill_doppelganger_object(d: P, out: P, count: *mut u32, x: i32, y: i32, info:
     insert(true, 0, hp(O::RoGobjTexture, object, &[0]), out);
     picker_add(unit, &t, 1.0);
     insert(true, 2, hp(O::RoGobjShadowTexture, object, &[]), out);
-    // SAFETY: the pool's count
-    unsafe { *count += 1 };
+    set_object_count(object_count() + 1);
 }
 
 /// EERenderObject::FillDoppelgangerUnit: a render unit for a remembered unit on a tile the current player cannot
 /// see, when the pool has room and the model is in the view: the remembered location (or the tile's centre on the
 /// ground), the class's orientation flag and the model; the render unit's fields, the ground height (0 over water) and
 /// the build progress scale.
-fn fill_doppelganger_unit(d: P, out: P, count: *mut u32, map: i64, x: i32, y: i32, info: &FrameInfo) {
+fn fill_doppelganger_unit(d: P, out: P, map: i64, x: i32, y: i32, info: &FrameInfo) {
     let head = out as *mut EeGfxFillUnit;
     let unit = crate::gamecpp::records::dop::unit(d);
     let class = crate::gamecpp::records::un(unit).mUnitClass as P;
@@ -1211,8 +1192,7 @@ fn fill_doppelganger_unit(d: P, out: P, count: *mut u32, map: i64, x: i32, y: i3
         t.set_orientation(RotationOrder::Ypr, info.yaw, 0.0, 0.0);
     }
     let model = hp(O::RoGobjModel, dop::model(d), &[i64::from(crate::gamecpp::records::dop::animation(d))]);
-    // SAFETY: the pool's count
-    if unsafe { *count } >= RO_UNIT_POOL || !model_in_view(model, &t, scale) {
+    if unit_count() >= RO_UNIT_POOL || !model_in_view(model, &t, scale) {
         return;
     }
     let foundation = crate::gamecpp::records::dop::is_foundation(d);
@@ -1277,8 +1257,7 @@ fn fill_doppelganger_unit(d: P, out: P, count: *mut u32, map: i64, x: i32, y: i3
     picker_add(unit, unsafe { &(*head).transformation }, 1.0);
     insert(false, map, hp(O::RoGobjTexture, source, &[0]), out);
     insert(false, 2, hp(O::RoGobjShadowTexture, source, &[]), out);
-    // SAFETY: the pool's count
-    unsafe { *count += 1 };
+    set_unit_count(unit_count() + 1);
 }
 
 /// EERenderObject::FillGhostRecords: a render record for every ghost unit, when the ghost units changed.
@@ -1336,7 +1315,7 @@ fn fill_ghost_records() {
                     record.heights[x][y] = g.mHeights[x * 12 + y];
                 }
             }
-            pools().ghosts.push(record.clone());
+            with_pools(|p| p.ghosts.push(record.clone()));
         }
     }
     h(O::RoGhostUnlock, 0, &[]);
@@ -1357,11 +1336,21 @@ fn drawn_first(ask: *mut c_void) -> bool {
 fn drawn_complex(ask: *mut c_void) -> bool {
     // SAFETY: as drawn_first
     let unit = unsafe { (*(ask as *mut DrawnAsk)).unit };
-    let placed =
-        super::records::un(unit).mComplexUnit as usize + ee_sim::world::layout::layout().complex_location as usize;
-    // SAFETY: the complex unit's GEPhysicalModel (its location first); the game's viewport
+    let cx = super::records::un(unit).mComplexUnit as usize;
+    // SAFETY: the complex unit's physical model; the game's viewport
     unsafe {
-        ee_render::ge::modobj::ee_ge_pm_visible(placed as *const c_void, super::rast::game_viewport(), orthographic())
+        let pm = &(*(cx as *const ee_sim::world::unit::Unit)).physical_model;
+        let placed = ee_render::ge::modobj::PlacedModel {
+            location: pm.location,
+            model: pm.model as *mut _,
+            scale: pm.scale,
+            frame: pm.frame,
+        };
+        ee_render::ge::modobj::ee_ge_pm_visible(
+            core::ptr::from_ref(&placed).cast(),
+            super::rast::game_viewport(),
+            orthographic(),
+        )
     }
 }
 
@@ -1387,9 +1376,9 @@ fn is_unit_drawn(unit: P, tile: P, drawn: &mut BTreeSet<P>, player: P, free_came
         complex_in_view: drawn_complex,
         model_in_view: drawn_model,
     };
-    // SAFETY: the counts; the graphics thread under the world's read lock, the unit, tile and player live
+    let (units, objects) = (unit_count(), object_count());
+    // SAFETY: the graphics thread under the world's read lock, the unit, tile and player live
     unsafe {
-        let (units, objects) = (*unit_count() as u32, *object_count() as u32);
         ee_render::gfx::fill::ee_gfx_fill_unit_drawn(
             unit as u64,
             tile as u64,
@@ -1433,26 +1422,26 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     ee_gamecpp_ro_fn10e8d1(ro);
     unload_render_objects();
     unload_render_units();
-    for line in std::mem::take(&mut pools().lines) {
+    for line in with_pools(|p| std::mem::take(&mut p.lines)) {
         // SAFETY: the line's referenced texture
         unsafe { ee_base::util::refcount::release(line.texture as *mut c_void) };
     }
     clear_lists();
     unload_ghost_records();
-    pools().label_unit = 0;
+    with_pools(|p| p.label_unit = 0);
     let free_camera = crate::gamecpp::globals::get!(gFreeCamera);
     // the units in a drawn selection box (the main game's, else the editor's or its trigger tab's)
     let pick = |selection: P, player: P| {
         let rectangle = hp(O::RoSelectionRectangle, selection, &[]) as *const c_void;
         // SAFETY: the game's picker, the box's rectangle, a live player or none
         let ids = unsafe { super::picker::pick_ids(picker() as P, rectangle, player == 0, player as *mut c_void, 0) };
-        pools().picked = ids.into_iter().map(|id| id as u32).collect();
+        with_pools(|p| p.picked = ids.into_iter().map(|id| id as u32).collect());
     };
     if !free_camera {
         if h(O::RoSelectionIsDrawn, selection, &[]) != 0 {
             pick(selection, player);
         } else {
-            pools().picked.clear();
+            with_pools(|p| p.picked.clear());
         }
     } else {
         let editor = hp(O::RoEditorSelectUnits, 0, &[]);
@@ -1467,7 +1456,7 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
         } else if trigger != 0 && h(O::RoSelectionIsDrawn, trigger, &[]) != 0 {
             pick(trigger, 0);
         } else {
-            pools().picked.clear();
+            with_pools(|p| p.picked.clear());
         }
     }
     info.fighting = 0.0;
@@ -1501,7 +1490,6 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     }
     h(O::PickerLock, 0, &[]);
     crate::gamecpp::sim_calls::picker_reset();
-    let (units, objects) = (unit_count(), object_count());
     let mesh = world_mesh();
     for row in 0..mesh_visible_rows(mesh) {
         let [y, first, last] = mesh_visible_row(mesh, row);
@@ -1527,23 +1515,21 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
                             if !crate::gamecpp::records::un(unit).mComplexUnit.is_null() {
                                 count += 1.0;
                             }
-                            // SAFETY: the pool's count
-                            let out = unit_at(unsafe { *units } as usize) as P;
+                            let idx = unit_count();
+                            let out = unit_at(idx as usize) as P;
                             // SAFETY: the render unit's head
                             let translucent =
                                 unit_opacity(unit, unsafe { &mut (*(out as *mut EeGfxFillUnit)).opacity });
                             fill_unit(unit, out, translucent as i64, &mut info);
-                            // SAFETY: as above
-                            unsafe { *units += 1 };
+                            set_unit_count(idx + 1);
                         } else {
-                            // SAFETY: the pool's count
-                            let out = object_at(unsafe { *objects } as usize) as P;
+                            let idx = object_count();
+                            let out = object_at(idx as usize) as P;
                             // SAFETY: the render object
                             let translucent =
                                 unit_opacity(unit, unsafe { &mut (*(out as *mut EeGfxFillObject)).opacity });
                             fill_object(unit, out, translucent as i64, &mut info);
-                            // SAFETY: as above
-                            unsafe { *objects += 1 };
+                            set_object_count(idx + 1);
                         }
                     }
                     unit = if !crate::gamecpp::records::un(unit).mComplexUnit.is_null() {
@@ -1573,14 +1559,12 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
                         continue;
                     }
                     if h(O::RoUnitIsTree, unit, &[]) == 0 {
-                        // SAFETY: the pool's count
-                        let out = unit_at(unsafe { *units } as usize) as P;
+                        let out = unit_at(unit_count() as usize) as P;
                         let map = (h(O::RoUnitIsObstacle, unit, &[]) != 0) as i64;
-                        fill_doppelganger_unit(d, out, units, map, x, y, &info);
+                        fill_doppelganger_unit(d, out, map, x, y, &info);
                     } else {
-                        // SAFETY: the pool's count
-                        let out = object_at(unsafe { *objects } as usize) as P;
-                        fill_doppelganger_object(d, out, objects, x, y, &info);
+                        let out = object_at(object_count() as usize) as P;
+                        fill_doppelganger_object(d, out, x, y, &info);
                     }
                 }
             }
@@ -1591,8 +1575,7 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     // port (R5a.3): what EEROUnits::DrawUnitModel read from the live unit after the lock was released, read here
     // with the same lookup (a pure one: the player's id table); the doppelgangers' render units keep the id their pool
     // slot had, as before
-    // SAFETY: the pool's count
-    for i in 0..unsafe { *units } {
+    for i in 0..unit_count() {
         let head = unit_at(i as usize) as *mut EeGfxFillUnit;
         // SAFETY: the render unit's head
         let (class_index, id) = unsafe { ((*head).unit_class_index, (*head).unit_id) };
@@ -1651,11 +1634,12 @@ fn draw_ground_circle(location: &GeTransformation, radius: f32, mode: i32) {
             points.as_mut_ptr(),
         )
     };
-    pools().lines.push(EeGfxListLine {
-        points: points.iter().map(|p| [p.x, p.y, p.z, width]).collect(),
-        texture,
-        // SAFETY: the grid's phase (a plain float global)
-        width: unsafe { *std::ptr::addr_of!(super::globals::gU4E9330) },
+    with_pools(|p| {
+        p.lines.push(EeGfxListLine {
+            points: points.iter().map(|p| [p.x, p.y, p.z, width]).collect(),
+            texture,
+            width: super::globals::get!(gU4E9330),
+        });
     });
 }
 
@@ -1704,7 +1688,7 @@ pub fn ee_gamecpp_ro_world_key() -> u64 {
                     let kind = if command == 0 {
                         0
                     } else {
-                        unsafe { *((command + ee_sim::world::layout::layout().action_type as usize) as *const u32) }
+                        unsafe { (*(command as *const ee_sim::units::script::Action)).kind }
                     };
                     key.add(kind);
                     let built = (crate::gamecpp::records::cx(complex).mIsBuilt as i64) != 0;

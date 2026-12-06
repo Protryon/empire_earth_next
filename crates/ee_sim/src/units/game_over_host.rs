@@ -5,7 +5,7 @@
 
 use crate::units::game_over::{check_game_over, GameOverHost, RecoverUnit};
 use crate::units::player_views::land_building;
-use crate::world::{PlayerView, UnitView, WorldRead, WorldView};
+use crate::world::{PlayerView, WorldRead, WorldView};
 
 /// the rules' `mGameOptions.mDefeatWithoutRecovery`
 pub const EE_UNITS_GAME_OVER_DEFEAT_RULE: i32 = 2;
@@ -42,7 +42,7 @@ impl GameOverHost for Game<'_> {
         self.world.num_players()
     }
     fn scenario(&mut self) -> bool {
-        crate::world_field!(self.world.game_options(), mIsScenarioGame)
+        crate::world::view::world_options(false).mIsScenarioGame
     }
     fn defeat_without_recovery(&mut self) -> bool {
         self.host(EE_UNITS_GAME_OVER_DEFEAT_RULE, 0, 0) != 0
@@ -63,16 +63,10 @@ impl GameOverHost for Game<'_> {
         self.player(player).is_some_and(|p| p.observer())
     }
     fn end_of_game_count(&mut self, player: u64) -> i64 {
-        self.player(player).map_or(0, |p| {
-            let v: i32 = crate::world_field!(p.saved(), mEndOfGameCount);
-            v as i64
-        })
+        self.player(player).map_or(0, |p| p.player().saved.mEndOfGameCount as i64)
     }
     fn game_result(&mut self, player: u64) -> u64 {
-        self.player(player).map_or(0, |p| {
-            let v: u32 = crate::world_field!(p.saved(), mGameResult);
-            v as u64
-        })
+        self.player(player).map_or(0, |p| p.player().saved.mGameResult as u64)
     }
     fn is_human(&mut self, player: u64) -> bool {
         self.host(EE_UNITS_GAME_OVER_IS_HUMAN, player as i64, 0) != 0
@@ -95,7 +89,7 @@ impl GameOverHost for Game<'_> {
         // SAFETY: one of the player's live complex units (listed just above; nothing ran in between but reads)
         let token = unsafe { WorldRead::begin() };
         // SAFETY: as above
-        let Some(u) = (unsafe { UnitView::of(&token, unit) }) else { return RecoverUnit::default() };
+        let Some(u) = crate::units::rec::unit_view(&token, unit) else { return RecoverUnit::default() };
         let class = u.class();
         RecoverUnit {
             hit_points: u.hit_points(),

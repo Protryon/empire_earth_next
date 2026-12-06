@@ -85,11 +85,6 @@ unsafe fn model_call(h: u64, call: EeWonModelCall) -> isize {
     shell_call(h as isize, call, 0, 0, 0)
 }
 
-/// Registered `&gWorld` address, or 0 before `EEWorldLayoutRegister` has run.
-fn world_addr() -> usize {
-    ee_sim::world::layout::get().map_or(0, |l| l.world_address as usize)
-}
-
 /// Direct Rust answers for [`EeFixtureOp`] cases that previously bounced through `EETestFixture.cpp`'s
 /// `EEFixtureHost`. Returns `None` for operations still handled by C++.
 pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
@@ -127,7 +122,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             i64::from(unsafe { (*(c.h as *const crate::lle::netrecord::EeNeRecordObj)).message_type })
         }
         Op::FxMessageLocal => {
-            if c.h == 0 || world_addr() == 0 {
+            if c.h == 0 {
                 return Some(0);
             }
             let cur = rec::world_current_player(rec::g_world());
@@ -167,7 +162,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 as i64
         }
         Op::FxTileSeenByLocal => {
-            if c.h == 0 || world_addr() == 0 {
+            if c.h == 0 {
                 return Some(0);
             }
             i64::from(gc::map::tile_seen_by(c.h as usize, rec::world_current_player(rec::g_world())))
@@ -315,16 +310,13 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
         }
         Op::FxShiftModifier => K_MODIFIER_SHIFT,
         Op::FxMapSize => {
-            if world_addr() == 0 || rec::g_rts().mMap.is_null() {
+            if rec::g_rts().mMap.is_null() {
                 0
             } else {
                 rec::world_map_rts().mSize as i32 as i64
             }
         }
         Op::FxActiveGroup => {
-            if world_addr() == 0 {
-                return Some(0);
-            }
             let idx = rec::g_fields().mCurrentPlayer as usize;
             let cur = if idx < 17 { rec::g_rts().mPlayers[idx] as usize } else { 0 };
             if cur != 0 {
@@ -473,8 +465,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 0,
             ) as *mut c_void;
             if !ev.is_null() {
-                // SAFETY: live UIEvent*
-                let f = unsafe { &*ee_ui::eventobj::fields_of(ev) };
+                let f = rec::ui_event(ev as usize);
                 if f.mEventKind == ee_ui::eventobj::EeUiEventKind::Screen {
                     f.mEventArgs[0] as i64
                 } else {
@@ -1048,10 +1039,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             }
         }
         O::ScreenEventOf => {
-            if p != 0
-                // SAFETY: p is a live UIEvent*
-                && unsafe { (*ee_ui::eventobj::fields_of(p as *mut c_void)).mEventKind == ee_ui::eventobj::EeUiEventKind::Screen }
-            {
+            if p != 0 && rec::ui_event(p).mEventKind == ee_ui::eventobj::EeUiEventKind::Screen {
                 p as i64
             } else {
                 0
@@ -1061,8 +1049,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             if p == 0 {
                 return Some(0);
             }
-            // SAFETY: p is a live UIEvent*
-            unsafe { (*ee_ui::eventobj::fields_of(p as *mut c_void)).mEventArgs[0] as i64 }
+            rec::ui_event(p).mEventArgs[0] as i64
         }
         O::PhysicsRandom => {
             let phys = gc::globals::get!(gPhysics) as *mut crate::physics::EePhysicsObject;
@@ -1202,7 +1189,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             if p == 0 || a[0] == 0 {
                 return Some(0);
             }
-            let has_map = world_addr() != 0 && !rec::g_rts().mMap.is_null();
+            let has_map = !rec::g_rts().mMap.is_null();
             let refs = ee_sim::units::player::ee_units_player_refs(p as *const c_void);
             // SAFETY: p and a[0] are live EEPlayer*
             unsafe {
@@ -1267,9 +1254,6 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             }
         }
         O::DmMapRegions => {
-            if world_addr() == 0 {
-                return Some(0);
-            }
             let m = rec::g_rts().mMap as usize;
             if m != 0 {
                 // SAFETY: m is the live EEMap*
@@ -1299,9 +1283,6 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             0
         }
         O::DialogShowing => {
-            if world_addr() == 0 {
-                return Some(0);
-            }
             let sm = rec::g_fields().mScenarioManager as usize;
             i64::from(
                 gc::globals::get!(gScenarioSimDialogs)
@@ -1313,25 +1294,15 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             if p == 0 {
                 return Some(0);
             }
-            let l = ee_sim::world::layout::layout();
             // SAFETY: p is a live EEComplexUnit*
-            unsafe {
-                let wp =
-                    *((p + l.complex_waypoints as usize) as *const *const ee_sim::units::waypoints::EeUnitsWaypoints);
-                if wp.is_null() {
-                    0
-                } else {
-                    (*wp).len() as i64
-                }
-            }
+            unsafe { (*(p as *const ee_sim::world::unit::Unit)).waypoints.as_deref().map_or(0, |wp| wp.len() as i64) }
         }
         O::DmCxFrame => {
             if p == 0 {
                 return Some(0);
             }
-            let l = ee_sim::world::layout::layout();
             // SAFETY: p is a live EEComplexUnit*
-            unsafe { *((p + l.complex_frame as usize) as *const u32) as i64 }
+            unsafe { (*(p as *const ee_sim::world::unit::Unit)).physical_model.frame as i64 }
         }
         O::DmCxQueues => {
             if p == 0 {
@@ -1394,10 +1365,10 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             }
         }
         O::FormShellOf => form_shell_of(p),
-        O::DmUnitSize => core::mem::size_of::<ee_sim::world::heads::UnitHead>() as i64,
+        O::DmUnitSize => core::mem::offset_of!(ee_sim::world::unit::Unit, complex) as i64,
         O::DmCxSize => {
-            let l = ee_sim::world::layout::layout();
-            (l.complex_location as usize + core::mem::size_of::<ee_sim::world::unit::UnitPhysicalModel>()) as i64
+            (core::mem::offset_of!(ee_sim::world::unit::Unit, physical_model)
+                + core::mem::size_of::<ee_sim::world::unit::UnitPhysicalModel>()) as i64
         }
         _ => return None,
     };
@@ -1448,16 +1419,9 @@ pub fn sim_direct_float(op: EeSimDriverSim, p: usize, a: &[i64; 6]) -> Option<f6
             if p == 0 || a[0] < 0 {
                 return Some(0.0);
             }
-            let l = ee_sim::world::layout::layout();
-            // SAFETY: p is a live EEComplexUnit*; list is checked non-null and indexed with `.get`
+            // SAFETY: p is a live EEComplexUnit*; list is checked via Option and indexed with `.get`
             let Some(wp) = (unsafe {
-                let list =
-                    *((p + l.complex_waypoints as usize) as *const *const ee_sim::units::waypoints::EeUnitsWaypoints);
-                if list.is_null() {
-                    None
-                } else {
-                    (*list).get(a[0] as usize)
-                }
+                (*(p as *const ee_sim::world::unit::Unit)).waypoints.as_deref().and_then(|list| list.get(a[0] as usize))
             }) else {
                 return Some(0.0);
             };
@@ -1945,7 +1909,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             // SAFETY: p is a live UIEvent*, a[0] is a UIControl* or NULL
             unsafe {
                 ee_ui::eventobj::ee_ui_event_process(
-                    ee_ui::eventobj::fields_of(p as *mut c_void),
+                    rec::ui_event(p),
                     rec::ui_manager().mScenarioEditorForm,
                     a[0] as *mut c_void,
                 ) as i64
@@ -1957,11 +1921,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             }
             // SAFETY: p is a live UIEvent*, a[0] is UIForm*, a[1] is UIControl*
             unsafe {
-                ee_ui::eventobj::ee_ui_event_process(
-                    ee_ui::eventobj::fields_of(p as *mut c_void),
-                    a[0] as *mut c_void,
-                    a[1] as *mut c_void,
-                ) as i64
+                ee_ui::eventobj::ee_ui_event_process(rec::ui_event(p), a[0] as *mut c_void, a[1] as *mut c_void) as i64
             }
         }
         O::C12DoneNew => {
@@ -1977,9 +1937,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             gc::map::map_tile(gc::map::world_map(), a[0] as i32 as i64, a[1] as i32 as i64) as i64
         }
         O::OptionsPlayerColor => {
-            if world_addr() == 0 {
-                return Some(0);
-            }
             let slot = gc::global_objects::opt_slot(rec::world_options_ptr(rec::g_world()), a[0] as u32)
                 as *const crate::app::game_options::EeAppOptionsPlayerFields;
             if slot.is_null() {
@@ -1990,9 +1947,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             }
         }
         O::OptionsPlayerB36 => {
-            if world_addr() == 0 {
-                return Some(0);
-            }
             let slot = gc::global_objects::opt_slot(rec::world_options_ptr(rec::g_world()), a[0] as u32)
                 as *const crate::app::game_options::EeAppOptionsPlayerFields;
             if slot.is_null() {
@@ -2007,7 +1961,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             0
         }
         O::GhostCreate => {
-            if world_addr() == 0 || a[1] < 0 || (a[1] as usize) >= 17 {
+            if a[1] < 0 || (a[1] as usize) >= 17 {
                 return Some(0);
             }
             let pl = rec::g_player(a[1] as usize) as *mut c_void;

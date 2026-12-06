@@ -40,7 +40,6 @@ const CROP_KIND: [u32; 5] = [0, 10, 6, 3, 1];
 const CROP_FRAME: [u32; 5] = [13, 7, 8, 11, 9];
 
 /// The farm's state.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeGfxEffectFarm {
     /// `mArea` (the farm's tiles) and `mCenter` (saved)
@@ -94,7 +93,6 @@ impl Default for EeGfxEffectFarm {
 }
 
 /// What the farm reads of its unit.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeGfxFarmUnit {
     /// `GetTileX()`, `GetTileY()`

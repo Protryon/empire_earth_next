@@ -86,7 +86,7 @@ pub unsafe extern "C" fn cls_cond_host(op: i32, a: u64, b: u64, c: i64, d: i64, 
             full.extend_from_slice(b".tai\0");
             let mut fs_name = EeFsString::blank();
             ee_ustring_init_text(fs_name.us(), full.as_ptr().cast());
-            let path = cppobj::counted::<EeFsPath>(*addr_of!(g::gDataPath) as usize);
+            let path = cppobj::counted::<EeFsPath>(g::get!(gDataPath) as usize);
             let r = path_obj::ee_fs_path_find_file(path, &fs_name, a as usize as *mut *mut EeFsSpec, null_mut()) as i64;
             fs_name.free();
             r
@@ -161,7 +161,7 @@ pub extern "C" fn goal_host_op(ctx: *mut c_void, op: i32, a: u64, b: u64, io: *m
             }
             EE_UNITS_GOAL_HOST_X_RANDOM_CONTINENT => {
                 let cm = &*addr_of!(gobj::gContinentManager).cast::<ee_sim::astar::cm::EeAStarCmRecord>();
-                let ph = *addr_of!(g::gPhysics) as *const EePhysicsObject;
+                let ph = g::get!(gPhysics) as *const EePhysicsObject;
                 let rnd = addr_of!((*ph).random) as usize as u64;
                 ee_sim::astar::cm_query::random_continent(cm, 0, rnd) as i64
             }
@@ -467,7 +467,7 @@ pub unsafe extern "C" fn dop_host(op: i32, unit: *mut c_void, _a: u64, b: i64, _
 /// `ee_rtsucpp_dummy_head`, `_head_first_slot`, `_link_new`, `_link_delete` (was `EEComplexUnit.cpp`).
 /// The world's unit list head when `link` is it, else 0.
 pub fn rtsucpp_dummy_head(link: usize) -> usize {
-    let head = rec::g_world() + ee_sim::world::layout::layout().world_units_first as usize;
+    let head = rec::g_world() + core::mem::offset_of!(gobj::WorldM, mUnits);
     if link == head {
         link
     } else {

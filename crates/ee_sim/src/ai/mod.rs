@@ -54,3 +54,23 @@ mod golden;
 mod golden_lua;
 #[cfg(test)]
 mod test_ops;
+
+/// Single shared-read boundary into the simulation's owned [`crate::World`] for `ai`.
+#[cfg_attr(test, allow(dead_code))]
+#[track_caller]
+pub(crate) fn ai_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
+    crate::world::game_hooks::with_world(f)
+}
+
+/// Single exclusive-write boundary into the simulation's owned [`crate::World`] for `ai`.
+#[cfg_attr(test, allow(dead_code))]
+#[track_caller]
+pub(crate) fn ai_world_mut<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
+    crate::world::game_hooks::with_world_mut(f)
+}
+
+/// Resolves a transitional unit handle to a typed [`crate::ids::UnitId`] through the `ai` boundary.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn unit_id_of(handle: u64) -> Option<crate::ids::UnitId> {
+    ai_world(|w| w.units().id_of_handle(handle))
+}

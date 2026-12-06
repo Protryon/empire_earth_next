@@ -6,7 +6,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::world::view::{ClassView, MapView, PlayerView, TileView, UnitView, WorldRead};
-use crate::world_field as get;
 
 /// `f` over a read token.
 fn read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
@@ -25,8 +24,10 @@ pub fn tile(map: usize, x: i64, y: i64) -> usize {
 pub fn dimensions(map: usize) -> (i64, i64, i64) {
     // SAFETY: as [`tile`]
     read(|t| {
-        unsafe { MapView::of(t, map as u64) }
-            .map_or((0, 0, 0), |m| (get!(m.rts(), mL195610) as i64, get!(m.rts(), mL195614) as i64, m.size()))
+        unsafe { MapView::of(t, map as u64) }.map_or((0, 0, 0), |m| {
+            let r = m.rts().get();
+            (r.mL195610 as i64, r.mL195614 as i64, m.size())
+        })
     })
 }
 
@@ -68,11 +69,11 @@ pub fn class_of(class: usize) -> RmapClassReads {
     // SAFETY: a class of the table
     read(|t| {
         unsafe { ClassView::of(t, class as u64) }.map_or(RmapClassReads::default(), |k| RmapClassReads {
-            enabled: get!(k.fields(), mIsEnabled),
+            enabled: k.fields().get().mIsEnabled,
             tile_size: k.tile_size() as i32,
             is_wall: k.wall(),
             ai_kind: k.ai_kind() as i32,
-            terrain_types: get!(k.fields(), mTerrainTypes),
+            terrain_types: k.fields().get().mTerrainTypes,
         })
     })
 }
@@ -102,7 +103,7 @@ pub fn unit(unit: usize) -> RmapUnitReads {
                 class: u.class().map_or(0, |k| k.handle() as usize),
                 resource_type: u.resource_type() as i32 as i32,
                 resource_amount: u.resource_amount(),
-                paid_for: complex.is_some_and(|c| get!(c.complex(), mIsPaidFor)),
+                paid_for: complex.is_some_and(|c| c.complex().get().mIsPaidFor),
             }
         })
     })
@@ -117,6 +118,12 @@ pub fn player_id(player: usize) -> i64 {
 pub fn player_enemy(player: usize, id: i64) -> i64 {
     // SAFETY: as above
     read(|t| unsafe { PlayerView::of(t, player as u64) }.map_or(0, |p| p.enemy(id as usize) as i64))
+}
+
+/// The player `player`'s `mMaxStartingCitizens`.
+pub fn player_max_starting_citizens(player: usize) -> i32 {
+    // SAFETY: a player of the game
+    read(|t| unsafe { PlayerView::of(t, player as u64) }.map_or(0, |p| p.player().fields.mMaxStartingCitizens))
 }
 
 #[cfg(test)]

@@ -42,7 +42,7 @@ pub use map::{Map, Tile};
 pub use player::{ComputerPlayer, Player};
 pub use state::World;
 pub use tech_view::{NodeView, TechTreeView};
-pub use unit::{Unit, UnitEntry, UnitGoalQueues, UnitLife, UnitPhysicalModel, Units};
+pub use unit::{Unit, UnitEntry, UnitLife, UnitPhysicalModel, Units};
 pub use unit_class::{UnitClass, UnitClassTable};
 pub use unit_class_upgrade::UnitClassUpgrade;
 pub use view::{

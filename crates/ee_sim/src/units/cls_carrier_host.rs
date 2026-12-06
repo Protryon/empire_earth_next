@@ -11,7 +11,7 @@ use crate::units::cls_host::{ClsGame, EeUnitsClsIo, EE_UNITS_CLS_COMMAND_TYPE};
 use crate::units::cls_host::{EE_UNITS_CLS_HOME_BASE, EE_UNITS_CLS_IS_SPACE_MAP, EE_UNITS_CLS_NEXT_WAYPOINT};
 use crate::units::uu_host::Game;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
-use crate::world::{UnitView, WorldRead};
+use crate::world::WorldRead;
 
 /// tag list `d`'s point `c` at plane `b`'s frame in the transformation `io.list` into `io.p`
 pub const EE_UNITS_CLS_CR_TAG: i32 = 73;
@@ -62,16 +62,19 @@ impl ClsGame {
     }
 }
 
+fn read_unit<R>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
+    crate::units::rec::with_unit(unit, f)
+}
+
 /// Unit `unit`'s `mPhysicalModel.GetLocation()`; `scaled`: `EETagPointList::Scale`d by its stats' scale (the
 /// rotation rows, not the translation).
 fn carrier_location(unit: u64, scaled: bool) -> GeTransformation {
-    let mut m =
-        crate::world::unit::with_units(|units| units.get_by_handle(unit).expect("a live unit").physical_model.location);
+    let mut m = read_unit(unit, |u| u.physical_model.location).expect("a live unit");
     if scaled {
         // SAFETY: the bodies' caller holds the world; a live unit
         let t = unsafe { WorldRead::begin() };
         // SAFETY: as above
-        let u = unsafe { UnitView::of(&t, unit) }.expect("a live unit");
+        let u = crate::units::rec::unit_view(&t, unit).expect("a live unit");
         let s = u.stats().expect("a unit's stats").scale();
         for row in m.m.iter_mut().take(3) {
             for v in row.iter_mut().take(3) {
@@ -88,9 +91,7 @@ fn point(p: [f32; 3]) -> Ge3DPoint {
 
 impl CarrierHost for ClsGame {
     fn stats(&mut self, unit: u64) -> *const EeUnitsUnitClassUpgradeFields {
-        let ptr = crate::world::unit::with_units(|units| {
-            units.get_by_handle(unit).map_or(std::ptr::null_mut(), |u| u.unit.mStats)
-        });
+        let ptr = read_unit(unit, |u| u.unit.mStats).unwrap_or(std::ptr::null_mut());
         if ptr.is_null() {
             std::ptr::null()
         } else {

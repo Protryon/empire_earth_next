@@ -164,7 +164,7 @@ impl Area {
         }
         // SAFETY: `self.ptr` is a live `EeAStarSectorObj` allocated by `Area::new(PathSectors)`.
         unsafe {
-            let o = &mut *(self.ptr as *mut EeAStarSectorObj);
+            let o = &mut *core::ptr::with_exposed_provenance_mut::<EeAStarSectorObj>(self.ptr);
             if o.rec.lists.is_null() {
                 return Vec::new();
             }
@@ -184,29 +184,35 @@ impl Drop for Area {
         unsafe {
             match self.kind {
                 T::Continents => {
-                    let mut o = Box::from_raw(ptr as *mut EeAStarContinentObj);
+                    let mut o = Box::from_raw(core::ptr::with_exposed_provenance_mut::<EeAStarContinentObj>(ptr));
                     o.rec.free();
                     free_area(&mut o.base);
                 }
                 T::PathAreas => {
-                    let mut o = Box::from_raw(ptr as *mut EeAStarPathAreaObj);
+                    let mut o = Box::from_raw(core::ptr::with_exposed_provenance_mut::<EeAStarPathAreaObj>(ptr));
                     o.rec.free();
                     free_area(&mut o.base);
                 }
-                T::Forests => free_area(&mut Box::from_raw(ptr as *mut EeAStarForestObj).base),
-                T::Hills => free_area(&mut Box::from_raw(ptr as *mut EeAStarHillObj).base),
+                T::Forests => {
+                    free_area(&mut Box::from_raw(core::ptr::with_exposed_provenance_mut::<EeAStarForestObj>(ptr)).base)
+                }
+                T::Hills => {
+                    free_area(&mut Box::from_raw(core::ptr::with_exposed_provenance_mut::<EeAStarHillObj>(ptr)).base)
+                }
                 T::ChokePoints => {
-                    let mut o = Box::from_raw(ptr as *mut EeAStarChokeObj);
+                    let mut o = Box::from_raw(core::ptr::with_exposed_provenance_mut::<EeAStarChokeObj>(ptr));
                     o.rec.free();
                     free_area(&mut o.base);
                 }
-                T::RectangleAreas => free_area(&mut Box::from_raw(ptr as *mut EeAStarRectObj).base),
+                T::RectangleAreas => {
+                    free_area(&mut Box::from_raw(core::ptr::with_exposed_provenance_mut::<EeAStarRectObj>(ptr)).base)
+                }
                 T::PathSectors => {
-                    let mut o = Box::from_raw(ptr as *mut EeAStarSectorObj);
+                    let mut o = Box::from_raw(core::ptr::with_exposed_provenance_mut::<EeAStarSectorObj>(ptr));
                     o.rec.free();
                 }
                 T::PathSubSectors => {
-                    let mut o = Box::from_raw(ptr as *mut EeAStarSubSectorObj);
+                    let mut o = Box::from_raw(core::ptr::with_exposed_provenance_mut::<EeAStarSubSectorObj>(ptr));
                     o.rec.free();
                     ee_base::sparse::ee_sparse_free(o.tiles);
                 }
@@ -573,13 +579,16 @@ mod tests {
             assert_eq!(area_handle(id), Some(h));
             if !matches!(t, EeAStarCmTable::PathSectors | EeAStarCmTable::PathSubSectors) {
                 // SAFETY: an area kind's handle starts with the area
-                let b = unsafe { &*(h as *const EeAStarAreaObj) };
+                let b = unsafe { &*core::ptr::with_exposed_provenance::<EeAStarAreaObj>(h as usize) };
                 assert_eq!(b.area.area_type, 0);
                 assert!(!b.tiles.is_null());
             }
             if t == EeAStarCmTable::PathAreas {
                 // SAFETY: a path area
-                assert_eq!(unsafe { (*(h as *const EeAStarPathAreaObj)).rec.unit_id }, -1);
+                assert_eq!(
+                    unsafe { (*core::ptr::with_exposed_provenance::<EeAStarPathAreaObj>(h as usize)).rec.unit_id },
+                    -1
+                );
             }
             // SAFETY: the handle just made
             unsafe { delete_object(t, h) };
@@ -594,7 +603,9 @@ mod tests {
         let sub = new_object(EeAStarCmTable::PathSubSectors);
         let sub_id = area_id_of(sub).unwrap();
         // SAFETY: the sector just made
-        unsafe { (*(*(s as *mut EeAStarSectorObj)).rec.lists).insert_sub(3, sub) };
+        unsafe {
+            (*(*core::ptr::with_exposed_provenance_mut::<EeAStarSectorObj>(s as usize)).rec.lists).insert_sub(3, sub)
+        };
         // SAFETY: as above (the sub sector goes with it)
         unsafe { delete_object(EeAStarCmTable::PathSectors, s) };
         assert_eq!(area_handle(sub_id), None);

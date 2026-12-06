@@ -260,7 +260,7 @@ fn token() -> WorldRead {
 
 fn view<'a>(ctx: *mut c_void) -> &'a EeAStarWorldView {
     // SAFETY: the callbacks' context is the view they were made for, alive while they are called
-    unsafe { &*(ctx as *const EeAStarWorldView) }
+    unsafe { &*ctx.cast::<EeAStarWorldView>() }
 }
 
 fn note(v: &EeAStarWorldView, q: i32, x: i32, y: i32, answer: i32, arg: i32, arg2: i32) -> i32 {
@@ -287,14 +287,36 @@ fn tile<'t>(t: &'t WorldRead, v: &EeAStarWorldView, x: i32, y: i32) -> Option<Ti
     map(t, v).and_then(|m| m.tile(i64::from(x), i64::from(y)))
 }
 
-fn unit<'t>(t: &'t WorldRead, h: Unit) -> Option<UnitView<'t>> {
-    let id = crate::world::unit::with_units(|units| units.id_of_handle(h as u64))?;
+/// Shared read access to the simulation [`crate::World`] at an `astar` boundary.
+pub(crate) fn read_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
+    crate::world::game_hooks::with_world(f)
+}
+
+/// Exclusive write access to the simulation [`crate::World`] at an `astar` boundary.
+#[cfg(not(test))]
+pub(crate) fn write_world<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
+    crate::world::game_hooks::with_world_mut(f)
+}
+
+/// Resolves a unit handle through [`crate::World`] and returns its [`UnitView`] (releasing the world lock before
+/// constructing the view).
+pub(crate) fn unit_view<'t>(t: &'t WorldRead, handle: u64) -> Option<UnitView<'t>> {
+    let id = read_world(|w| w.units().id_of_handle(handle))?;
     UnitView::of_id(t, id)
+}
+
+/// Reads plain fields of the unit at `handle` under a single [`crate::World`] read lock.
+pub(crate) fn read_unit<R>(handle: u64, f: impl FnOnce(&crate::world::Unit) -> R) -> Option<R> {
+    read_world(|w| w.units().id_of_handle(handle).and_then(|id| w.units().get(id)).map(f))
+}
+
+fn unit<'t>(t: &'t WorldRead, h: Unit) -> Option<UnitView<'t>> {
+    unit_view(t, h as u64)
 }
 
 /// `IsFoundation()` (the complex unit's member; a plain unit is none).
 fn foundation(u: &UnitView<'_>) -> bool {
-    u.is_complex() && crate::world_field!(u.complex(), mIsFoundation)
+    u.is_complex() && u.complex_fields().mIsFoundation
 }
 
 fn tile_unit(u: &UnitView<'_>) -> TileUnit {
@@ -318,21 +340,19 @@ fn tile_units(t: &WorldRead, v: &EeAStarWorldView, x: i32, y: i32) -> Vec<TileUn
 
 fn mover(u: &UnitView<'_>) -> Mover {
     let c = u.class();
-    let f = c.map(|c| c.fields());
+    let f = c.map(|c| &c.unit_class().fields);
+    let complex = u.complex_fields();
     Mover {
         handle: u.handle(),
-        collidable: f.is_some_and(|f| crate::world_field!(f, mIsCollidable)),
+        collidable: f.is_some_and(|f| f.mIsCollidable),
         foundation: foundation(u),
         active_group: u.active_group_handle(),
-        collision_radius: crate::world_field!(u.complex(), mCollisionRadius),
+        collision_radius: complex.mCollisionRadius,
         command_type: u.command_type(),
-        velocity: crate::world_field!(u.complex(), mVelocity),
-        domains: f.map_or(0, |f| crate::world_field!(f, mDomains)),
+        velocity: complex.mVelocity,
+        domains: f.map_or(0, |f| f.mDomains),
         category: c.map_or(0, |c| c.category()),
-        air_traffic_type: f.map_or(0, |f| {
-            let v: i32 = crate::world_field!(f, mAirTrafficType);
-            v as i64
-        }),
+        air_traffic_type: f.map_or(0, |f| f.mAirTrafficType as i64),
     }
 }
 
@@ -342,7 +362,7 @@ fn tile_movers<'t>(t: &'t WorldRead, v: &EeAStarWorldView, x: i32, y: i32) -> Ve
 }
 
 fn walker_sphere(w: &UnitView<'_>) -> f32 {
-    w.class().map_or(0.0, |c| crate::world_field!(c.fields(), mInnerCollisionSphere))
+    w.class().map_or(0.0, |c| c.unit_class().fields.mInnerCollisionSphere)
 }
 
 fn walker_small(w: &UnitView<'_>) -> bool {
@@ -364,7 +384,7 @@ fn tile_resource_kind(tl: Option<TileView<'_>>) -> i32 {
     }
     for u in tl.units().flatten() {
         let Some(c) = u.class() else { continue };
-        let r: i32 = crate::world_field!(c.fields(), mResourceType);
+        let r: i32 = c.unit_class().fields.mResourceType;
         if r as i64 == RESOURCE_WOOD {
             return resource_kind(c.unit_type());
         }
@@ -442,9 +462,8 @@ extern "C" fn is_edge(ctx: *mut c_void, x: i32, y: i32) -> bool {
     let v = view(ctx);
     let t = token();
     let a = map(&t, v).is_some_and(|m| {
-        let r = m.rts();
-        let (a, b, c): (i32, i32, i32) =
-            (crate::world_field!(r, mL195608), crate::world_field!(r, mL19560C), crate::world_field!(r, mL195610));
+        let r = &m.as_map().rts;
+        let (a, b, c): (i32, i32, i32) = (r.mL195608, r.mL19560C, r.mL195610);
         let (x, y) = (x as i32, y as i32);
         x.wrapping_add(y) == a || y.wrapping_sub(x) == c || x.wrapping_add(y) == b || x.wrapping_sub(y) == c
     });
@@ -469,7 +488,7 @@ extern "C" fn height_level_cb(ctx: *mut c_void, x: i32, y: i32) -> i32 {
     let v = view(ctx);
     let t = token();
     let a = map(&t, v).map_or(0, |m| {
-        let step: f32 = crate::world_field!(m.rts(), mF1955F4);
+        let step: f32 = m.as_map().rts.mF1955F4;
         m.tile(i64::from(x), i64::from(y)).map_or(0, |tl| height_level(tl.height(), step))
     });
     note(v, Q_HEIGHT_LEVEL, x, y, a, 0, 0)
@@ -533,7 +552,7 @@ extern "C" fn path_area(ctx: *mut c_void, id: u16, out: *mut EeAStarPathAreaInfo
 extern "C" fn stored_path_area_id(ctx: *mut c_void, storage: *const c_void, x: i32, y: i32) -> u16 {
     let v = view(ctx);
     // SAFETY: the sector fill's path area fill
-    let a = unsafe { &*(storage as *const crate::astar::flood::EeAStarFlood) }.id_at(x, y);
+    let a = unsafe { &*storage.cast::<crate::astar::flood::EeAStarFlood>() }.id_at(x, y);
     note(v, Q_STORED_PATH_AREA_ID, x, y, a as i32, 0, 0) as u16
 }
 
@@ -720,18 +739,12 @@ extern "C" fn is_wide(ctx: *mut c_void, walker: Unit) -> bool {
 extern "C" fn formation_rank(ctx: *mut c_void, walker: Unit) -> i32 {
     let v = view(ctx);
     let t = token();
-    let a = unit(&t, walker).map_or(0, |w| {
-        let r: i32 = crate::world_field!(w.complex(), mFormationRank);
-        r as i32
-    });
+    let a = unit(&t, walker).map_or(0, |w| w.complex_fields().mFormationRank);
     note(v, Q_FORMATION_RANK, 0, 0, a, walker_id(&t, walker), 0)
 }
 
 fn terrain_mask_bit14(w: &UnitView<'_>) -> bool {
-    w.stats().is_some_and(|s| {
-        let m: u32 = crate::world_field!(s.fields(), mTerrainMask);
-        (m >> 14) & 1 != 0
-    })
+    w.stats().is_some_and(|s| (s.upgrade().fields.mTerrainMask >> 14) & 1 != 0)
 }
 
 extern "C" fn ignores_formation(ctx: *mut c_void, walker: Unit) -> bool {
@@ -833,18 +846,12 @@ extern "C" fn is_alone(_ctx: *mut c_void, walker: Unit) -> bool {
 
 extern "C" fn water_state(_ctx: *mut c_void, walker: Unit) -> i32 {
     let t = token();
-    unit(&t, walker).map_or(0, |w| {
-        let s: i32 = crate::world_field!(w.complex(), mWaterState);
-        s as i32
-    })
+    unit(&t, walker).map_or(0, |w| w.complex_fields().mWaterState)
 }
 
 extern "C" fn is_sea_going(_ctx: *mut c_void, walker: Unit) -> bool {
     let t = token();
-    unit(&t, walker).and_then(|w| w.class()).is_some_and(|c| {
-        let d: u8 = crate::world_field!(c.fields(), mDomains);
-        d & MOVEMENT_SEA != 0
-    })
+    unit(&t, walker).and_then(|w| w.class()).is_some_and(|c| c.unit_class().fields.mDomains & MOVEMENT_SEA != 0)
 }
 
 extern "C" fn has_hill(_ctx: *mut c_void, x: i32, y: i32) -> bool {
@@ -862,7 +869,7 @@ extern "C" fn random_at_most(_ctx: *mut c_void, chance: f32) -> bool {
 /// `view` outlives every call of the callbacks.
 pub unsafe fn ee_astar_world_view_callbacks(view: *mut EeAStarWorldView) -> EeAStarViewCallbacks {
     EeAStarViewCallbacks {
-        ctx: view as *mut c_void,
+        ctx: view.cast(),
         has_tile,
         terrain,
         is_edge,

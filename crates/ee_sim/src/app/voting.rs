@@ -5,7 +5,6 @@
 #![allow(non_snake_case)]
 
 /// `EEVoting`'s members (the class's base; zero when made).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeAppVoting {
     /// the proposed edict (0: none)

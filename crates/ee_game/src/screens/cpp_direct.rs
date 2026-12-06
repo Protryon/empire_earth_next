@@ -78,7 +78,7 @@ pub fn mfb_release_grab_scroll() {
 
 /// `&gWorld` (gamecpp global_objects.rs' storage).
 fn world() -> *mut core::ffi::c_void {
-    core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gWorld).cast()
+    crate::gamecpp::global_objects::gWorld.as_mut_ptr().cast()
 }
 
 /// `gWorld.ClearGhostUnits()`.
@@ -104,9 +104,7 @@ pub fn ug_apply_engines() {
 
 /// `gGameState.Clear()`.
 pub fn ug_state_clear() {
-    crate::gamecpp::state::ee_gamecpp_state_clear(
-        core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gGameState).cast(),
-    );
+    crate::gamecpp::state::ee_gamecpp_state_clear(crate::gamecpp::global_objects::gGameState.as_mut_ptr().cast());
 }
 
 /// `gWorld.UnpauseGame()` (game core 24: was EEScreens.cpp's shim).

@@ -648,13 +648,13 @@ pub mod game {
             }
             use crate::units::rec;
             use std::ptr::addr_of;
-            // SAFETY (both): the search runs inside the C++ call that handed over its live objects (the record
+            // SAFETY: the search runs inside the C++ call that handed over its live objects (the record
             // members first: units round 15)
-            if op == EE_UNITS_SR_ENEMY {
-                // the searching unit's player at war with unit `a`'s
-                return i64::from(unsafe { crate::units::cu_view::units_enemy_state(unit, a) } != 0);
-            }
             unsafe {
+                if op == EE_UNITS_SR_ENEMY {
+                    // the searching unit's player at war with unit `a`'s
+                    return i64::from(crate::units::cu_view::units_enemy_state(unit, a) != 0);
+                }
                 match op {
                     EE_UNITS_SR_HIT_POINTS => (*rec::unit(a)).mHitPoints as i64,
                     // units round 16 (fork B): `EEIsLineToUnitBlocked(unit, a, &line->blocker, &line->x, &line->y)`

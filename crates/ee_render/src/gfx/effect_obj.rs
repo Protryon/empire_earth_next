@@ -128,8 +128,8 @@ pub(crate) struct Effect {
 pub type EffectPtr = *mut EeGfxEffectHead;
 
 /// The tick facts the effects read besides their graphic effect's (`gPhysics`, `gWorld`, `gFreeCamera`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[repr(C)]
 pub struct EeGfxEffectTick {
     pub tick_seconds: f32,
     pub tick_time: f32,
@@ -150,7 +150,6 @@ pub struct EeGfxEffectTick {
 
 /// One operation's context for the C++ answers (`EEEffectHost.cpp`'s `Ask`: the effect, the operation, the
 /// constructor's argument: a unit, a point or a line).
-#[repr(C)]
 #[derive(Debug)]
 pub struct EeGfxEffectAsk {
     pub effect: EffectPtr,
@@ -159,7 +158,6 @@ pub struct EeGfxEffectAsk {
 }
 
 /// The C++ world the effects call into, registered once (`EEEffectHost.cpp`).
-#[repr(C)]
 pub struct EeGfxEffectWorld {
     /// `EEUnit::Reference` / `Dereference`
     pub unit_reference: extern "C" fn(unit: u64),
@@ -222,7 +220,6 @@ pub struct EeGfxEffectWorld {
 }
 
 /// The 3D kinds' answers the C++ gives (`EeGfxEffect3DHost`'s entries of the same names).
-#[repr(C)]
 pub struct EeGfxEffectAnswers3D {
     pub animation_sound: extern "C" fn(context: *mut c_void, frame: u32, changed: bool),
     pub wall_gate_posts: extern "C" fn(context: *mut c_void, first: *mut Ge3DPoint, second: *mut Ge3DPoint) -> bool,
@@ -242,7 +239,6 @@ pub struct EeGfxEffectAnswers3D {
 }
 
 /// The 2D kinds' answers the C++ gives (`EeGfxEffect2DHost`'s entries of the same names).
-#[repr(C)]
 pub struct EeGfxEffectAnswers2D {
     pub confirm_goal: extern "C" fn(
         context: *mut c_void,
@@ -299,7 +295,7 @@ fn head<'a>(e: EffectPtr) -> &'a mut EeGfxEffectHead {
 }
 
 fn resolve_unit_id(unit: u64) -> Option<UnitId> {
-    (unit != 0).then(|| ee_sim::world::unit::with_units(|u| u.id_of_handle(unit))).flatten()
+    crate::gfx::effect_reads::resolve_unit_id(unit)
 }
 
 /// Opens a read of `unit` (preferring `UnitView::of_id` via `Units` arena, falling back to `UnitView::of` for
@@ -586,7 +582,7 @@ fn tile_visible(e: EffectPtr, x: i64, y: i64) -> bool {
         let mut seen = false;
         let (unit, unit_id) = (head(e).unit, head(e).unit_id);
         let (alive, size, (tx, ty)) = with_unit(unit_id, unit, |u| {
-            let size: i32 = ee_sim::world_field!(u.class().expect("a unit's class").fields(), mTileSize);
+            let size = u.class().expect("a unit's class").unit_class().fields.mTileSize;
             (u.hit_points() > 0, size as u64, u.tile_xy())
         });
         if alive {
@@ -1618,7 +1614,7 @@ extern "C" fn a_emitter_place(context: *mut c_void) {
     let e = e_of(context);
     let flag1 = GraphicEffect(head(e).graphic_effect as usize).fields().mFlag1;
     let (location, size, (tx, ty)) = with_unit(head(e).unit_id, head(e).unit, |u| {
-        let size: i32 = ee_sim::world_field!(u.class().expect("a unit's class").fields(), mTileSize);
+        let size = u.class().expect("a unit's class").unit_class().fields.mTileSize;
         (u.complex_unit().map(|c| effect_reads::physical(&c).location), size, u.tile_xy())
     });
     let t = match location {

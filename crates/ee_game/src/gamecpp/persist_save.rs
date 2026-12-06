@@ -178,7 +178,7 @@ unsafe fn assign_new(to: *mut ee_base::ustring::EeUString, from: *mut ee_base::u
 
 /// `&gGameState`.
 fn game_state() -> P {
-    std::ptr::addr_of_mut!(super::global_objects::gGameState) as P
+    super::global_objects::gGameState.as_mut_ptr() as P
 }
 
 /// `GetIsLoadingScenario()`: set while Load reads a scenario file (was EESaveLoad.cpp's byte 0x531a40; the scenario
@@ -500,8 +500,7 @@ fn sound_manager() -> usize {
 
 /// `&gConductor->GetConductor()`.
 fn conductor() -> usize {
-    // SAFETY: the conductor global (the mixer start-up stored)
-    let mixer = unsafe { *core::ptr::addr_of!(super::globals::gConductor) as usize };
+    let mixer = super::globals::get!(gConductor) as usize;
     ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer)
 }
 
@@ -613,8 +612,7 @@ fn reload_saved_game(file: P) -> i64 {
         if h(O::SnEditorPresent, 0, &[]) != 0 {
             h(O::UiEditorClearSelection, 0, &[]);
         }
-        // SAFETY: the game's preloading thread object
-        crate::preload::ee_preload_wait_for_queue(unsafe { *std::ptr::addr_of!(super::globals::gDataPreLoading) });
+        crate::preload::ee_preload_wait_for_queue(super::globals::get!(gDataPreLoading));
         super::world::clear_g_world();
         super::world::ee_gamecpp_world_start_game(
             crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize as *mut c_void,

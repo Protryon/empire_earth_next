@@ -8,11 +8,13 @@ use core::ffi::{c_char, c_void, CStr};
 
 use ee_base::fs::cppfile::ee_fs_file_write;
 use ee_base::fs::spec::EeFsSpec;
-use ee_base::math::types::GeTransformation;
-use ee_sim::world::layout::layout;
 
 use crate::gamecpp::records::{self as rec};
 use crate::gamecpp::wstr;
+
+fn gobj_of(a: u64) -> *const crate::preload_media::EeGameGraphicObject {
+    a as usize as *const crate::preload_media::EeGameGraphicObject
+}
 
 /// `EEOrbital` / `EEWheel` layout (no vtable, 16 bytes, ee/EEGraphicObject.h, ee/EEWheel.h).
 #[repr(C)]
@@ -98,7 +100,8 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
         }
         EE_UNITS_CU_T_LEAKED_ZERO_REFERENCES => {
             let leaked_u = CU_LEAKED.with(|v| v.borrow()[b as usize]);
-            let handled = ee_sim::world::unit::with_units(|units| {
+            let handled = crate::sim_world::with_world_mut(|w| {
+                let units = w.units_mut();
                 units.id_of_handle(leaked_u as u64).is_some_and(|id| units.set_holders(id, 0))
             });
             if !handled {
@@ -175,20 +178,14 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
             0
         }
         EE_UNITS_CU_NEW_ORBITAL => {
-            let model = a as usize;
-            let vec_off = ee_render::gfx::effect_reads::layout().gobj_orbitals as usize;
-            let begin = *((model + vec_off) as *const *const *const EeSubPart);
+            let begin = (*gobj_of(a)).mOrbitals.first.cast::<*const EeSubPart>();
             let src = *(*begin.add(b as usize));
             let copy = Box::into_raw(Box::new(src));
             *(rec::cx(u).mOrbitals as *mut *mut EeSubPart).add(b as usize) = copy;
             0
         }
         EE_UNITS_CU_MODEL_WHEEL_COUNT | EE_UNITS_CU_GRAPHIC_WHEEL_COUNT => {
-            let model = a as usize;
-            let vec_off =
-                ee_render::gfx::effect_reads::layout().gobj_orbitals as usize + 3 * core::mem::size_of::<usize>();
-            let ptrs = (model + vec_off) as *const *const *const c_void;
-            let (begin, end) = (*ptrs, *ptrs.add(1));
+            let (begin, end) = ((*gobj_of(a)).mWheels.first, (*gobj_of(a)).mWheels.last);
             if begin.is_null() || end <= begin {
                 0
             } else {
@@ -202,10 +199,7 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
             0
         }
         EE_UNITS_CU_NEW_WHEEL => {
-            let model = a as usize;
-            let vec_off =
-                ee_render::gfx::effect_reads::layout().gobj_orbitals as usize + 3 * core::mem::size_of::<usize>();
-            let begin = *((model + vec_off) as *const *const *const EeSubPart);
+            let begin = (*gobj_of(a)).mWheels.first.cast::<*const EeSubPart>();
             let src = *(*begin.add(b as usize));
             let copy = Box::into_raw(Box::new(src));
             *(rec::cx(u).mWheels as *mut *mut EeSubPart).add(b as usize) = copy;
@@ -232,9 +226,8 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
         EE_UNITS_CU_DUMP_GOAL => {
             #[cfg(not(test))]
             {
-                let qvec = (u + layout().complex_goal_queues as usize)
-                    as *const *const *const ee_sim::units::goals::EeUnitsGoalQueue;
-                let q = *(*qvec).add(b as usize);
+                let q = (*(u as *const ee_sim::world::unit::Unit)).goal_queues()[b as usize]
+                    as *const ee_sim::units::goals::EeUnitsGoalQueue;
                 let goal =
                     (*q).goal(c as usize).unwrap_or(0) as usize as *const ee_sim::units::goal_obj::EeUnitsGoalBase;
                 crate::gamecpp::unit_ai_host::ee_gamecpp_goal_dump(goal, a as usize as *mut c_void);
@@ -244,9 +237,10 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
         EE_UNITS_CU_DUMP_WAYPOINT => {
             #[cfg(not(test))]
             {
-                let wp_ptr = *((u + layout().complex_waypoints as usize)
-                    as *const *const ee_sim::units::waypoints::EeUnitsWaypoints);
-                let wp = &(&*wp_ptr)[b as usize];
+                let wp = &(*(u as *const ee_sim::world::unit::Unit))
+                    .waypoints
+                    .as_deref()
+                    .expect("live complex unit waypoints")[b as usize];
                 let line = format!(
                     "OUT OF SYNCH DUMP:  Waypoint[{}]: X:{:.6}, Y:{:.6}, Z:{:.6}\n",
                     b as i32, wp.location[0] as f64, wp.location[1] as f64, wp.location[2] as f64
@@ -263,7 +257,7 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
         EE_UNITS_CU_COLLECT_EFFECTS => {
             #[cfg(not(test))]
             {
-                let loc = &*((u + layout().complex_location as usize) as *const GeTransformation);
+                let loc = &(*(u as *const ee_sim::world::unit::Unit)).physical_model.location;
                 let (x, y) = (loc.m[0][3], loc.m[1][3]);
                 if !io_f.is_null() {
                     (*io_f)[0] = x;
@@ -336,18 +330,13 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
             }
         }
         EE_UNITS_CU_SCRATCH_ORBITAL_NEW => {
-            let gobj = a as usize;
-            let vec_off = ee_render::gfx::effect_reads::layout().gobj_orbitals as usize;
-            let begin = *((gobj + vec_off) as *const *const *const EeSubPart);
+            let begin = (*gobj_of(a)).mOrbitals.first.cast::<*const EeSubPart>();
             let src = *(*begin.add(b as usize));
             *(c as usize as *mut *mut EeSubPart).add(b as usize) = Box::into_raw(Box::new(src));
             0
         }
         EE_UNITS_CU_SCRATCH_WHEEL_NEW => {
-            let gobj = a as usize;
-            let vec_off =
-                ee_render::gfx::effect_reads::layout().gobj_orbitals as usize + 3 * core::mem::size_of::<usize>();
-            let begin = *((gobj + vec_off) as *const *const *const EeSubPart);
+            let begin = (*gobj_of(a)).mWheels.first.cast::<*const EeSubPart>();
             let src = *(*begin.add(b as usize));
             *(c as usize as *mut *mut EeSubPart).add(b as usize) = Box::into_raw(Box::new(src));
             0

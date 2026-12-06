@@ -572,7 +572,7 @@ pub mod game {
         let class = u.class().map(|c| OwnClass {
             unit_type: c.unit_type(),
             land_building: land_building(&c),
-            garrison: crate::world_field!(c.fields(), mGarrisonCapacity) > 0,
+            garrison: c.unit_class().fields.mGarrisonCapacity > 0,
             transport: transport(&c),
         });
         OwnUnit {
@@ -610,7 +610,8 @@ pub mod game {
         let find = |unit_type: u64| {
             nodes
                 .iter()
-                .find(|(_, d)| d.is_some_and(|d| crate::world_field!(d, mUnitClass) as i64 == unit_type as i64))
+                // SAFETY: live tech node data record while `WorldRead` token lives
+                .find(|(_, d)| d.is_some_and(|d| unsafe { (*d.ptr()).mUnitClass } as i64 == unit_type as i64))
                 .map_or(NONE, |(id, _)| *id as i32)
         };
         let build_techs = [find(UNIT_TYPE_GRANARY), find(UNIT_TYPE_HOUSE), find(UNIT_TYPE_CAPITOL)];
@@ -620,7 +621,8 @@ pub mod game {
         let mut slots = [NONE; 3];
         for (id, d) in &nodes {
             let Some(d) = d else { continue };
-            if crate::world_field!(d, mCalamity) == 0 || *id == TECH_TELEPORT {
+            // SAFETY: live tech node data record while `WorldRead` token lives
+            if unsafe { (*d.ptr()).mCalamity } == 0 || *id == TECH_TELEPORT {
                 continue;
             }
             let Some((_, class_enum, by_all)) = host.calamity_of(HostRef(p.handle() as *mut c_void), *id as i32) else {
@@ -645,11 +647,11 @@ pub mod game {
         let mut by_kind = [NONE; 11];
         for (id, d) in &nodes {
             let Some(d) = d else { continue };
-            let kind = crate::world_field!(d, mKind) as i64;
+            // SAFETY: live tech node data record while `WorldRead` token lives
+            let (kind, class) = unsafe { ((*d.ptr()).mKind as i64, (*d.ptr()).mUnitClass as i64) };
             if (0..10).contains(&kind) && by_kind[kind as usize] == NONE {
                 by_kind[kind as usize] = *id as i32;
             }
-            let class = crate::world_field!(d, mUnitClass) as i64;
             if by_kind[10] == NONE
                 && class > 0
                 && ((class as u64) as usize) < ClassView::count(t)

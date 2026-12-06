@@ -237,11 +237,7 @@ fn dump_players(o: &mut Out) {
             if town == 0 {
                 continue;
             }
-            // SAFETY: the player's live town; its record at the registered offset
-            let tf = unsafe {
-                *((town + ee_sim::world::layout::layout().town_fields as usize)
-                    as *const ee_sim::cp::town::EeTownFields)
-            };
+            let tf = *crate::gamecpp::records::town(town);
             let group = tf.mPatrolGroup as usize as i64;
             s.push_str(&format!(
                 "TOWN {i} {} units={} patrol={} hull=",

@@ -14,7 +14,6 @@ use super::host_ops::*;
 use super::more::*;
 use super::world_ops::*;
 use super::*;
-use crate::units::goal_obj::EeUnitsGoalBase;
 
 /// `kGoalGather`
 const GOAL_GATHER: u8 = 6;
@@ -65,30 +64,53 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
             }
             // IsHuman: an EEHumanPlayer's mHumanPlayer is itself
             EE_AI_UNITS_HOST_IS_HUMAN => i64::from(!(*objects_of(a as u64)).mHumanPlayer.is_null()),
-            EE_AI_UNITS_HOST_GATHER_GOAL => {
-                let goal = crate::world::unit::with_units(|units| {
-                    units.get_by_handle(a as u64).map_or(0usize, |u| u.complex.mGoalState as usize)
+            EE_AI_UNITS_HOST_GATHER_GOAL | EE_AI_UNITS_HOST_MOVES | EE_AI_UNITS_HOST_GATE_WALL => {
+                let (uid, goal) = crate::ai::ai_world(|w| {
+                    let units = w.units();
+                    let uid = units.id_of_handle(a as u64);
+                    let goal = units.get_by_handle(a as u64).map_or(0usize, |u| u.complex.mGoalState as usize);
+                    (uid, goal)
                 });
-                if goal != 0 && crate::units::goal_obj::goal_kind_at(goal) == GOAL_GATHER {
-                    goal as i64
-                } else {
-                    0
+                match op {
+                    EE_AI_UNITS_HOST_GATHER_GOAL => {
+                        if goal != 0 && crate::units::goal_obj::goal_kind_at(goal) == GOAL_GATHER {
+                            goal as i64
+                        } else {
+                            0
+                        }
+                    }
+                    EE_AI_UNITS_HOST_MOVES => {
+                        let Some(uid) = uid else { return Some(0) };
+                        let t = WorldRead::begin();
+                        let class = UnitView::of_id(&t, uid).and_then(|u| u.class());
+                        i64::from(class.is_some_and(|k| !is_building(&k) && k.unit_class().fields.mMaxVelocity > 0.0))
+                    }
+                    EE_AI_UNITS_HOST_GATE_WALL => {
+                        let Some(uid) = uid else { return Some(0) };
+                        let t = WorldRead::begin();
+                        let Some(u) = UnitView::of_id(&t, uid) else { return Some(0) };
+                        let wall = u.class().is_some_and(|k| k.wall());
+                        let mine = u.player().is_some_and(|p| p.handle() == me as u64);
+                        let built = u.complex_unit().is_some_and(|x| x.is_built());
+                        i64::from(wall && u.hit_points() > 0 && mine && built)
+                    }
+                    _ => unreachable!(),
                 }
             }
             EE_AI_UNITS_HOST_GATHER_RESOURCE => crate::units::goal_obj::ee_units_goal_call(
                 crate::units::rust_goal::EE_UNITS_GOAL_GATHER_FIELDS,
-                a as usize as *const EeUnitsGoalBase,
+                std::ptr::with_exposed_provenance(a as usize),
                 0,
                 0,
                 std::ptr::null_mut(),
             ),
             // the player's mActiveGroup's Clear(), Add(a)
             EE_AI_UNITS_HOST_GROUP_CLEAR | EE_AI_UNITS_HOST_SELECT_ADD => {
-                let group = (*objects_of(me as u64)).mActiveGroup as *mut crate::units::group_obj::EeUnitsGroup;
+                let group = (*objects_of(me as u64)).mActiveGroup.cast::<crate::units::group_obj::EeUnitsGroup>();
                 let (what, unit) = if op == EE_AI_UNITS_HOST_GROUP_CLEAR {
                     (2, std::ptr::null_mut())
                 } else {
-                    (0, a as usize as *mut c_void)
+                    (0, std::ptr::with_exposed_provenance_mut(a as usize))
                 };
                 crate::units::group_host::ee_units_group_do(group, what, unit);
                 0
@@ -118,7 +140,7 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
                 i64::from(
                     crate::units::uck_dispatch::game::ee_units_uck_dispatch(
                         row,
-                        a as usize as *mut c_void,
+                        std::ptr::with_exposed_provenance_mut(a as usize),
                         std::ptr::null_mut(),
                         0,
                         0,
@@ -138,13 +160,13 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
             }
             EE_AI_UNITS_HOST_POP_COST => {
                 let t = WorldRead::begin();
-                ClassView::of(&t, a as u64).map_or(0, |k| crate::world_field!(k.fields(), mWeight) as i64)
+                ClassView::of(&t, a as u64).map_or(0, |k| k.unit_class().fields.mWeight as i64)
             }
             EE_AI_UNITS_HOST_DAMAGES => {
                 i64::from(crate::combat::damage_table::ee_combat_damage_factor(a as i32 as i32, b as i32 as i32) != 0.0)
             }
             EE_AI_UNITS_HOST_TEAM_INDEX => crate::units::player_body::game::ee_units_player_body(
-                a as usize as *mut c_void,
+                std::ptr::with_exposed_provenance_mut(a as usize),
                 crate::units::player_body::EE_UNITS_PLAYER_DO_TEAM_INDEX,
                 0,
                 0,
@@ -156,7 +178,11 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
                 crate::units::player_lists::EE_UNITS_LISTS_WONDERS,
             ) as u32 as i64,
             // ScaleCost: the computer player's (EEComputerPlayer::ScaleCost)
-            EE_AI_UNITS_HOST_SCALE_COST => (*crate::cp::fields::fields_of(me as u64)).scale_cost(a as i32) as i64,
+            EE_AI_UNITS_HOST_SCALE_COST => crate::ai::ai_world(|w| {
+                w.player_id_of_addr(me as usize)
+                    .and_then(|pid| w.computer_player(pid))
+                    .map_or(0, |cp| cp.fields.scale_cost(a as i32) as i64)
+            }),
             // CanProduce(a, b, 1, c, 3, NULL): the computer player's (EEComputerPlayer::CanProduce)
             EE_AI_UNITS_HOST_CAN_PRODUCE_AS => {
                 i64::from(crate::cp::player_game::ee_cp_pl_can_produce(me as u64, a as i32, b as i32, 1, c != 0, 3, 0))
@@ -164,12 +190,11 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
             // gUnitClassTable[a]->mImprovements
             EE_AI_UNITS_HOST_CLASS_IMPROVEMENTS => {
                 let t = WorldRead::begin();
-                ClassView::by_index(&t, a as i32 as usize)
-                    .map_or(0, |k| crate::world_field!(crate::units::uc_view::links(&k), mImprovements) as usize as i64)
+                ClassView::by_index(&t, a as i32 as usize).map_or(0, |k| k.links().mImprovements as usize as i64)
             }
             EE_AI_UNITS_HOST_IMPROVE_FACTOR => {
-                let table = a as usize as *const ee_data::tables::EeDataUpgradeFields;
-                *(out as *mut f32) = (*table).mFactors[b as i32 as usize].mScale;
+                let table = std::ptr::with_exposed_provenance::<ee_data::tables::EeDataUpgradeFields>(a as usize);
+                *out.cast::<f32>() = (*table).mFactors[b as i32 as usize].mScale;
                 0
             }
             // GetImprovementLevel(a, b) (the player's econ over its refs)
@@ -190,8 +215,7 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
             }
             EE_AI_UNITS_HOST_COST_SCALE => {
                 let t = WorldRead::begin();
-                *(out as *mut f32) =
-                    StatsView::of(&t, a as u64).map_or(0.0, |s| crate::world_field!(s.fields(), mCostScale));
+                *out.cast::<f32>() = StatsView::of(&t, a as u64).map_or(0.0, |s| s.upgrade().fields.mCostScale);
                 0
             }
             EE_AI_UNITS_HOST_IS_GATE_CLASS => {
@@ -204,7 +228,7 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
             EE_AI_UNITS_HOST_ADD_GARRISON => i64::from(
                 crate::units::cu_body::game::ee_units_cu_body(
                     crate::units::cu_cargo::EE_UNITS_CU_DO_ADD_GARRISON,
-                    a as usize as *mut c_void,
+                    std::ptr::with_exposed_provenance_mut(a as usize),
                     b as i32 as i64,
                     c as i32 as i64,
                     0,
@@ -213,35 +237,12 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
             EE_AI_UNITS_HOST_GOAL_LOCATION => {
                 crate::units::goal_calls::ee_units_goal_point(
                     crate::units::rust_goal::EE_UNITS_GOAL_LOCATION,
-                    a as usize as *const EeUnitsGoalBase,
+                    std::ptr::with_exposed_provenance(a as usize),
                     0,
-                    out as *mut [f32; 3],
+                    out.cast::<[f32; 3]>(),
                     true,
                 );
                 0
-            }
-            // the unit's class is no building and moves (EEUnitClass::GetMaxVelocity() > 0)
-            EE_AI_UNITS_HOST_MOVES => {
-                let Some(uid) = crate::world::unit::with_units(|units| units.id_of_handle(a as u64)) else {
-                    return Some(0);
-                };
-                let t = WorldRead::begin();
-                let class = UnitView::of_id(&t, uid).and_then(|u| u.class());
-                i64::from(
-                    class.is_some_and(|k| !is_building(&k) && crate::world_field!(k.fields(), mMaxVelocity) > 0.0),
-                )
-            }
-            // a living piece of the player's finished wall
-            EE_AI_UNITS_HOST_GATE_WALL => {
-                let Some(uid) = crate::world::unit::with_units(|units| units.id_of_handle(a as u64)) else {
-                    return Some(0);
-                };
-                let t = WorldRead::begin();
-                let Some(u) = UnitView::of_id(&t, uid) else { return Some(0) };
-                let wall = u.class().is_some_and(|k| k.wall());
-                let mine = u.player().is_some_and(|p| p.handle() == me as u64);
-                let built = u.complex_unit().is_some_and(|x| x.is_built());
-                i64::from(wall && u.hit_points() > 0 && mine && built)
             }
             // gWorld.mMap != NULL && its terrain mesh's GetIsSpaceMap() (the computer player's host)
             EE_AI_UNITS_HOST_T_SPACE => {
@@ -257,15 +258,19 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
             }
             // EEPlayer::GetPopulationLimit's base: mPopulationLimitBonus + mShareBonus + gWorld.mPlayerPopulationLimit
             EE_AI_UNITS_HOST_T_POP_LIMIT => {
-                let f = &*crate::world::player_fields::fields_of(me as u64);
+                let (bonus, share) = crate::ai::ai_world(|w| {
+                    w.player_id_of_addr(me as usize)
+                        .and_then(|pid| w.player(pid))
+                        .map_or((0, 0), |p| (p.fields.mPopulationLimitBonus, p.fields.mShareBonus))
+                });
                 let t = WorldRead::begin();
                 let world = WorldView::global(&t).map_or(0, |w| w.player_population_limit());
-                f.mPopulationLimitBonus.wrapping_add(f.mShareBonus).wrapping_add(world as i32) as i64
+                bonus.wrapping_add(share).wrapping_add(world as i32) as i64
             }
             EE_AI_UNITS_HOST_T_BEHAVIORS => 0,
             // EEAreTilesLevel over the record's tiles
             EE_AI_UNITS_HOST_TILES_LEVEL => {
-                let r = &*(out as *const EeAiUnitsTiles);
+                let r = &*out.cast::<EeAiUnitsTiles>();
                 let tiles: Vec<[i32; 2]> =
                     (0..r.len as usize).map(|i| [*r.xy.add(2 * i) as i32, *r.xy.add(2 * i + 1) as i32]).collect();
                 i64::from(crate::units::ucn_noted::tiles_level(&tiles))

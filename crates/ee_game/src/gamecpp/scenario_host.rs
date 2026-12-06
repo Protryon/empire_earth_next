@@ -36,7 +36,6 @@ use ee_sim::scenario::sm_capture::*;
 use ee_sim::scenario::stream::*;
 use ee_sim::scenario::text::*;
 use ee_sim::scenario::world_route::ee_scenario_f32_bits;
-use ee_sim::world::layout::layout;
 
 use crate::app::camera::{EeAppCameraKey, EeAppCameraMove, EE_APP_CAMERA_NO_UNIT};
 use crate::gamecpp::app_direct;
@@ -125,7 +124,7 @@ pub(crate) unsafe fn camera_move_to(
 }
 
 pub(crate) unsafe fn graphics_post(msg: u32, value: usize) {
-    let gfx = *addr_of!(g::gGraphics) as *const EeRtsGraphicsFields;
+    let gfx = g::get!(gGraphics) as *const EeRtsGraphicsFields;
     if !gfx.is_null() {
         ee_base::ts::ee_ts_thread_post((*gfx).mThread.cast(), msg as u32, value as *mut c_void, null_mut(), true);
     }
@@ -143,8 +142,7 @@ pub(crate) unsafe extern "C" fn round_op(mgr: *mut c_void, op: u32, a: i64, _b: 
     match op {
         EE_SCENARIO_ROUND_TICK_SECONDS => ee_scenario_f32_bits(g_physics_saved().mTickSeconds),
         EE_SCENARIO_ROUND_DIALOG_PAUSED => {
-            let comm = *addr_of!(g::gCommunications);
-            (comm.is_null()
+            (!g::have!(gCommunications)
                 || crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::IsGamePaused) != 0)
                 as i64
         }
@@ -153,25 +151,25 @@ pub(crate) unsafe extern "C" fn round_op(mgr: *mut c_void, op: u32, a: i64, _b: 
             *p = g_rts().mLine.start;
             p as usize as i64
         }
-        EE_SCENARIO_ROUND_SIDE_SCROLL_SPEED => ee_scenario_f32_bits(gobj::pref().mSideScrollSpeed),
+        EE_SCENARIO_ROUND_SIDE_SCROLL_SPEED => ee_scenario_f32_bits(gobj::with_pref(|p| p.mSideScrollSpeed)),
         EE_SCENARIO_ROUND_CAMERA_SET_START => {
             #[cfg(not(test))]
             camera_io::set_location(round_start_ptr(), false, true);
             0
         }
-        EE_SCENARIO_ROUND_LETTERBOX => ee_scenario_f32_bits(*addr_of!(g::gF4BE374)),
+        EE_SCENARIO_ROUND_LETTERBOX => ee_scenario_f32_bits(g::get!(gF4BE374)),
         EE_SCENARIO_ROUND_LATENCY => {
-            let sm = *addr_of!(g::gSoundManager) as usize;
+            let sm = g::get!(gSoundManager) as usize;
             ee_sound_manager_set_latency(sm, a as i32 as u32);
             0
         }
         EE_SCENARIO_ROUND_POST_HIDE => {
             #[cfg(not(test))]
-            sys::ee_screens_ui_post((*addr_of!(g::gUserInterface)).cast(), 0x432, null_mut(), null_mut());
+            sys::ee_screens_ui_post(g::get!(gUserInterface).cast(), 0x432, null_mut(), null_mut());
             0
         }
         EE_SCENARIO_ROUND_STOP_SOUNDS => {
-            let sm = *addr_of!(g::gSoundManager) as usize;
+            let sm = g::get!(gSoundManager) as usize;
             ee_sound_manager_stop_all_one_shots(sm);
             0
         }
@@ -200,7 +198,7 @@ pub(crate) unsafe extern "C" fn round_op(mgr: *mut c_void, op: u32, a: i64, _b: 
             #[cfg(not(test))]
             {
                 let form = crate::screens::ui_objects::main_game_form();
-                sys::ee_screens_ui_post((*addr_of!(g::gUserInterface)).cast(), 0x419, form, null_mut());
+                sys::ee_screens_ui_post(g::get!(gUserInterface).cast(), 0x419, form, null_mut());
             }
             0
         }
@@ -220,15 +218,15 @@ pub(crate) unsafe extern "C" fn round_op(mgr: *mut c_void, op: u32, a: i64, _b: 
             locked as i64
         }
         EE_SCENARIO_ROUND_MOUSE_POINTER => {
-            let mouse = *addr_of!(g::gMouse) as *mut EeRtsMouseFields;
+            let mouse = g::get!(gMouse) as *mut EeRtsMouseFields;
             (*mouse).mPointer = a as i32;
             (*mouse).mPointer as i64
         }
         EE_SCENARIO_ROUND_MOUSE_CENTER => {
-            let win = *addr_of!(g::gGameWindow) as usize;
+            let win = g::get!(gGameWindow) as usize;
             let x = (ee_ge_win_size(cppobj::plain(win), false) / 2) as f32;
             let y = (ee_ge_win_size(cppobj::plain(win), true) / 2) as f32;
-            let mouse = *addr_of!(g::gMouse) as *mut EeRtsMouseFields;
+            let mouse = g::get!(gMouse) as *mut EeRtsMouseFields;
             (*mouse).mPosition = ee_base::records::Ge2DPoint { x, y };
             ee_render::gfx::ffi::ee_gfx_mouse_clamp(&mut (*mouse).mPosition, &(*mouse).mBounds);
             0
@@ -238,7 +236,7 @@ pub(crate) unsafe extern "C" fn round_op(mgr: *mut c_void, op: u32, a: i64, _b: 
             {
                 let msg = (*m).mMessages.mData.add(a as usize);
                 let cloned = ee_scenario_message_clone(msg);
-                sys::ee_screens_ui_post((*addr_of!(g::gUserInterface)).cast(), 0x422, cloned.cast(), null_mut());
+                sys::ee_screens_ui_post(g::get!(gUserInterface).cast(), 0x422, cloned.cast(), null_mut());
             }
             0
         }
@@ -464,7 +462,7 @@ pub(crate) unsafe extern "C" fn entry(op: u32, p: *mut c_void, a: i64, b: i64) -
         EE_SCENARIO_EN_DATA_FIND => {
             let mut s = EeFsString::blank();
             ee_ustring_init_text(s.us(), a as usize as *const c_char);
-            let path = cppobj::counted::<EeFsPath>(*addr_of!(g::gDataPath) as usize);
+            let path = cppobj::counted::<EeFsPath>(g::get!(gDataPath) as usize);
             let r = path_obj::ee_fs_path_find_file(path, &s, null_mut(), null_mut()) as i64;
             s.free();
             r
@@ -500,7 +498,7 @@ pub(crate) unsafe extern "C" fn entry(op: u32, p: *mut c_void, a: i64, b: i64) -
 pub(crate) unsafe extern "C" fn capture(op: u32, p: *const c_void, a: i64, b: i64) -> i64 {
     match op {
         EE_SCENARIO_CAP_SEED => {
-            let ph = *addr_of!(g::gPhysics) as *const EePhysicsObject;
+            let ph = g::get!(gPhysics) as *const EePhysicsObject;
             if ph.is_null() {
                 0
             } else {
@@ -513,17 +511,17 @@ pub(crate) unsafe extern "C" fn capture(op: u32, p: *const c_void, a: i64, b: i6
             ee_uwstring_text((*sec).rec) as usize as i64
         }
         EE_SCENARIO_CAP_LAST_SUM => {
-            let ph = *addr_of!(g::gPhysics) as *const EePhysicsObject;
+            let ph = g::get!(gPhysics) as *const EePhysicsObject;
             (*ph).members.mLastOutOfSynchChecksum as i64
         }
-        EE_SCENARIO_CAP_SUM => ee_physics_out_of_synch_checksum(*addr_of!(g::gPhysics), false, a as u32) as i64,
+        EE_SCENARIO_CAP_SUM => ee_physics_out_of_synch_checksum(g::get!(gPhysics), false, a as u32) as i64,
         EE_SCENARIO_CAP_SET_LAST_SUM => {
-            let ph = *addr_of!(g::gPhysics) as *mut EePhysicsObject;
+            let ph = g::get!(gPhysics) as *mut EePhysicsObject;
             (*ph).members.mLastOutOfSynchChecksum = a as u32;
             (*ph).members.mLastOutOfSynchChecksum as i64
         }
         EE_SCENARIO_CAP_FIRST_UNIT => {
-            let list = (g_world() + layout().world_units_first as usize) as *const usize;
+            let list = (g_world() + core::mem::offset_of!(gobj::WorldM, mUnits)) as *const usize;
             *list as i64
         }
         EE_SCENARIO_CAP_NEXT_UNIT => {
@@ -683,8 +681,7 @@ pub(crate) unsafe extern "C" fn world_cu(ctx: *mut c_void, op: u32, a: *const i6
     };
     let a = core::slice::from_raw_parts(a, 4);
     if op == EE_SCENARIO_WORLD_CU_RANDOM {
-        return crate::rts::physics::ee_rts_physics_random_range(*addr_of!(g::gPhysics), a[0] as i32, a[1] as i32)
-            as i64;
+        return crate::rts::physics::ee_rts_physics_random_range(g::get!(gPhysics), a[0] as i32, a[1] as i32) as i64;
     }
     let unit = (*ctx).unit as usize;
     let complex = if unit != 0 { crate::gamecpp::records::un(unit).mComplexUnit as usize } else { 0 };
@@ -701,12 +698,11 @@ pub(crate) unsafe extern "C" fn world_cu(ctx: *mut c_void, op: u32, a: *const i6
         }
         EE_SCENARIO_CU_SCALE => {
             let scale = ee_sim::scenario::world_route::ee_scenario_bits_f32(a[1]);
-            *((complex + ee_render::gfx::effect_reads::layout().complex_scale as usize) as *mut f32) = scale;
+            (*(complex as *mut ee_sim::world::unit::Unit)).physical_model.scale = scale;
         }
         EE_SCENARIO_CU_PAUSED => {
             let anim = crate::gamecpp::records::cx(complex).mAnimation as i64;
-            let frame =
-                *((complex + ee_render::gfx::effect_reads::layout().complex_frame as usize) as *const u32) as i64;
+            let frame = (*(complex as *const ee_sim::world::unit::Unit)).physical_model.frame as i64;
             ee_sim::units::cu_body::game::ee_units_cu_body(
                 ee_sim::units::cu_body::EE_UNITS_CU_DO_SET_ANIMATION,
                 complex as *mut c_void,
@@ -747,7 +743,7 @@ pub(crate) unsafe extern "C" fn host_read(_ctx: *mut c_void, op: u32, a: i32, b:
     };
     match op {
         EE_SCENARIO_READ_RANDOM => {
-            crate::rts::physics::ee_rts_physics_random_range(*addr_of!(g::gPhysics), a as i32, b as i32) as i64
+            crate::rts::physics::ee_rts_physics_random_range(g::get!(gPhysics), a as i32, b as i32) as i64
         }
         EE_SCENARIO_READ_POPULATION => {
             let pl = player_or_null(a);
@@ -785,7 +781,7 @@ pub(crate) unsafe extern "C" fn host_read(_ctx: *mut c_void, op: u32, a: i32, b:
             ee_sim::units::player_stats::ee_units_stats_value(stats, b as u32, 1) as i64
         }
         EE_SCENARIO_READ_TIME_OF_DAY => ee_scenario_f32_bits(g_fields().mTimeOfDay),
-        EE_SCENARIO_READ_DIFFICULTY => gobj::pref().mComputerPlayerDifficultyLevel as i64,
+        EE_SCENARIO_READ_DIFFICULTY => gobj::with_pref(|p| p.mComputerPlayerDifficultyLevel) as i64,
         EE_SCENARIO_READ_CONTINENT => {
             let cm = addr_of!(gobj::gContinentManager).cast::<ee_sim::astar::cm::EeAStarCmRecord>();
             (*cm).continent_id_at(a as i32, b as i32) as i64
@@ -917,8 +913,7 @@ pub(crate) unsafe extern "C" fn world_atom(run: *mut c_void, op: u32, a: *const 
             g as i64
         }
         EE_SCENARIO_WX_UGOAL_FACE => {
-            let loc =
-                *((cx_of(a[0]) + layout().complex_location as usize) as *const ee_base::math::types::GeTransformation);
+            let loc = (*(cx_of(a[0]) as *const ee_sim::world::unit::Unit)).physical_model.location;
             let g = ee_sim::units::goal_calls::ee_units_goal_new_location(
                 true,
                 loc.m[0][3],
@@ -958,7 +953,7 @@ pub(crate) unsafe extern "C" fn world_atom(run: *mut c_void, op: u32, a: *const 
         }
         EE_SCENARIO_WX_QUEUE_ADD_TIME => {
             let cx = cx_of(a[0]);
-            let begin = *((cx + layout().complex_goal_queues as usize) as *const *const usize);
+            let begin = (*(cx as *const ee_sim::world::unit::Unit)).goal_queues().as_ptr();
             let q = *begin.add(a[1] as usize) as *mut ee_sim::units::goals::EeUnitsGoalQueue;
             (*q).add_time_now(a[2] as i32);
             0
@@ -1058,7 +1053,7 @@ pub(crate) unsafe extern "C" fn world_atom(run: *mut c_void, op: u32, a: *const 
             if eff == 0 {
                 0
             } else {
-                (eff + layout().graphic_effect_fields as usize) as i64
+                (eff + core::mem::offset_of!(crate::preload_media::EeGameGraphicEffect, fields)) as i64
             }
         }
         EE_SCENARIO_WX_GFX_LOAD => {
@@ -1117,8 +1112,7 @@ pub(crate) unsafe extern "C" fn world_atom(run: *mut c_void, op: u32, a: *const 
             }
         }
         EE_SCENARIO_WX_T_ORIENT_HEADING => {
-            let loc =
-                *((cx_of(a[0]) + layout().complex_location as usize) as *const ee_base::math::types::GeTransformation);
+            let loc = (*(cx_of(a[0]) as *const ee_sim::world::unit::Unit)).physical_model.location;
             let yaw = ee_base::math::ffi::ee_ge_um_arctan2(loc.m[1][0], loc.m[0][0]);
             ee_base::math::ffi::ee_ge_t_set_orientation(
                 &mut head.state.mTransformation,
@@ -1130,7 +1124,7 @@ pub(crate) unsafe extern "C" fn world_atom(run: *mut c_void, op: u32, a: *const 
             0
         }
         EE_SCENARIO_WX_T_SET_LOCATION => {
-            let dst = (cx_of(a[0]) + layout().complex_location as usize) as *mut ee_base::math::types::GeTransformation;
+            let dst = &mut (*(cx_of(a[0]) as *mut ee_sim::world::unit::Unit)).physical_model.location;
             *dst = head.state.mTransformation;
             0
         }

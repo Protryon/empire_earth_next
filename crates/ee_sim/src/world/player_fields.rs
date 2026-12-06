@@ -15,13 +15,13 @@ use std::mem::offset_of;
 /// its head ([`EePlayerHead`]): the Rust callers that write a player's plain members, or read them outside a view,
 /// take these (no host case, no bridge, no registered offset).
 pub fn rts_of(p: u64) -> *mut EeUnitsRtsPlayerFields {
-    (p as usize).wrapping_add(offset_of!(EePlayerHead, rts)) as *mut EeUnitsRtsPlayerFields
+    std::ptr::with_exposed_provenance_mut((p as usize).wrapping_add(offset_of!(EePlayerHead, rts)))
 }
 pub fn saved_of(p: u64) -> *mut EeUnitsPlayerSaved {
-    (p as usize).wrapping_add(offset_of!(EePlayerHead, saved)) as *mut EeUnitsPlayerSaved
+    std::ptr::with_exposed_provenance_mut((p as usize).wrapping_add(offset_of!(EePlayerHead, saved)))
 }
 pub fn fields_of(p: u64) -> *mut EeUnitsPlayerFields {
-    (p as usize).wrapping_add(offset_of!(EePlayerHead, fields)) as *mut EeUnitsPlayerFields
+    std::ptr::with_exposed_provenance_mut((p as usize).wrapping_add(offset_of!(EePlayerHead, fields)))
 }
 pub use crate::units::player_objects::{objects_of, EePlayerHead};
 

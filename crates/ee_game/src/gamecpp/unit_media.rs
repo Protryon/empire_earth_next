@@ -18,8 +18,7 @@ use crate::preload_media::{
 };
 
 fn sound_manager() -> usize {
-    // SAFETY: global sound manager handle (0 before startup / after teardown)
-    unsafe { super::globals::gSoundManager as usize }
+    super::globals::get!(gSoundManager) as usize
 }
 
 /// `EESoundObject::Get(index)`.

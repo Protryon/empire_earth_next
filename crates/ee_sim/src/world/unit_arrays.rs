@@ -140,8 +140,8 @@ pub fn free(f: &mut EeUnitsComplexUnitFields) {
 /// # Safety
 /// `unit` is a live `EEComplexUnit` (as `RTSUnit*`).
 pub unsafe fn ee_units_cu_arrays_free(unit: *mut std::ffi::c_void) {
-    // SAFETY: the caller's contract; the record at the complex head's offset
-    free(unsafe { &mut *((unit as usize + super::heads::COMPLEX_UNIT_FIELDS) as *mut EeUnitsComplexUnitFields) });
+    // SAFETY: the caller's contract; `unit` is a live arena `Unit`
+    free(unsafe { &mut (*unit.cast::<super::unit::Unit>()).complex });
 }
 
 /// A unit's turret angles (`mTurretAngles`; units round 22: were the C++'s `new float[n]` and `delete[]`): `n`
@@ -150,9 +150,9 @@ pub unsafe fn ee_units_cu_arrays_free(unit: *mut std::ffi::c_void) {
 pub fn turret_angles_new(n: usize) -> *mut f32 {
     let mut words = vec![0u64; 1 + n.div_ceil(2)].into_boxed_slice();
     words[0] = n as u64;
-    let base = Box::into_raw(words) as *mut u64;
+    let base = Box::into_raw(words).cast::<u64>();
     // SAFETY: the data follow the header word inside the allocation
-    unsafe { base.add(1) as *mut f32 }
+    unsafe { base.add(1).cast::<f32>() }
 }
 
 /// Frees angles of [`turret_angles_new`] (null: nothing, as `delete[] NULL`).
@@ -165,7 +165,7 @@ pub unsafe fn turret_angles_free(angles: *mut f32) {
     }
     // SAFETY: the caller's contract: the header word precedes the data
     unsafe {
-        let base = (angles as *mut u64).sub(1);
+        let base = angles.cast::<u64>().sub(1);
         let words = 1 + (*base as usize).div_ceil(2);
         drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(base, words)));
     }

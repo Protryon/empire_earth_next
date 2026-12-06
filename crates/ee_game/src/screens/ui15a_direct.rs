@@ -9,7 +9,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use core::ffi::{c_char, c_void};
-use core::ptr::addr_of_mut;
 
 use ee_base::fs::archive_obj::EeFsArchiveObj;
 use ee_base::fs::cppobj::ee_fs_arch_find_file;
@@ -198,7 +197,7 @@ pub(crate) fn cem_find_campaign() -> i64 {
     // SAFETY: live scratch paths slot; `FSPath` holds `mRust: *mut EeFsPath` past `UReferenceCounter` (16 bytes)
     let path0 = unsafe { ee_render::ge::cppobj::counted((*paths)[0]) as *mut EeFsPath };
     let name_w = str_direct::wide_at((cem_campaign() as usize + CAMPAIGN_NAME) as *const c_void);
-    let ext_s = str_direct::g_ustring(addr_of_mut!(gobj::gCampaignExtension).cast());
+    let ext_s = str_direct::g_ustring(gobj::gCampaignExtension.as_mut_ptr().cast());
     let mut joined = Vec::new();
     // SAFETY: live string handles
     unsafe {
@@ -219,8 +218,8 @@ pub(crate) fn cem_find_campaign() -> i64 {
 
 /// `archive->FindFile("Scenarios\\" + gU52A280 + EEShimText(text) + gScenarioExtension, kScratchCampaignEditorFile)`.
 pub(crate) fn cem_archive_find(archive: usize, text: EeScreensShimText) -> i64 {
-    let prefix_w = str_direct::g_wide(addr_of_mut!(gobj::gU52A280).cast());
-    let ext_s = str_direct::g_ustring(addr_of_mut!(gobj::gScenarioExtension).cast());
+    let prefix_w = str_direct::g_wide(gobj::gU52A280.as_mut_ptr().cast());
+    let ext_s = str_direct::g_ustring(gobj::gScenarioExtension.as_mut_ptr().cast());
     let mut joined = Vec::from(&b"Scenarios\\"[..]);
     // SAFETY: live global strings
     unsafe {
@@ -854,19 +853,16 @@ pub(crate) fn sc_pdcs_reset() {
 }
 
 fn dsu_model_sound(second: bool, index: usize) {
-    // SAFETY: live debug-sound unit, its complex unit, class links, and graphic object model
+    let unit = ptr_slot(S::kScratchDsuUnit);
+    let class = crate::gamecpp::records::with_units(|units| {
+        let complex = units.get_by_handle(unit as u64).expect("live dsu unit").unit.mComplexUnit as u64;
+        units.get_by_handle(complex).expect("live dsu complex unit").unit.mUnitClass as usize
+    });
+    // SAFETY: live class links, graphic object model, and debug sound scratch slot
     unsafe {
-        let unit = ptr_slot(S::kScratchDsuUnit);
-        let complex = (*((unit + ee_sim::world::heads::UNIT_FIELDS)
-            as *const ee_sim::world::unit_fields::EeUnitsUnitFields))
-            .mComplexUnit as usize;
-        let class = (*((complex + ee_sim::world::heads::UNIT_FIELDS)
-            as *const ee_sim::world::unit_fields::EeUnitsUnitFields))
-            .mUnitClass as usize;
-        let model = (*(class as *const ee_sim::world::UnitClass)).links.mModel as usize;
-        let gfx = ee_render::gfx::effect_reads::layout();
-        let off = if second { gfx.gobj_sounds2 } else { gfx.gobj_sounds1 } as usize;
-        let sound = *((model + off + index * core::mem::size_of::<usize>()) as *const usize);
+        let model = (*(class as *const ee_sim::world::UnitClass)).links.mModel
+            as *const crate::preload_media::EeGameGraphicObject;
+        let sound = if second { (*model).mSounds2[index] } else { (*model).mSounds1[index] } as usize;
         *plain::<usize>(S::kScratchDebugSound) = sound;
     }
 }
@@ -1553,12 +1549,10 @@ pub(crate) fn sh_editor_selected(_control: usize, index: u32) -> usize {
 }
 
 pub(crate) fn sh_tr_from_unit(unit: usize) {
-    let cx = r::un(unit).mComplexUnit as usize;
-    let off = ee_sim::world::layout::layout().complex_location as usize;
-    // SAFETY: live complex unit's `mPhysicalModel.mLocation` and plain scratch slot
+    let cx = r::un(unit).mComplexUnit as *const ee_sim::world::unit::Unit;
+    // SAFETY: live complex unit's `physical_model.location` and plain scratch slot
     unsafe {
-        *plain::<ee_base::math::types::GeTransformation>(S::kScratchShTransformation) =
-            *((cx + off) as *const ee_base::math::types::GeTransformation);
+        *plain::<ee_base::math::types::GeTransformation>(S::kScratchShTransformation) = (*cx).physical_model.location;
     }
 }
 
@@ -1901,10 +1895,10 @@ pub(crate) fn pt_name_improvement(p: usize) {
     let stats = r::un(u).mStats as usize;
     let stats_uc = r::stats_links(stats).mUnitClass as usize;
     let uc = r::un(u).mUnitClass as usize;
-    let player = r::rts(u).mPlayer as u64;
+    let player = r::rts(u).mPlayer as usize;
     // SAFETY: live unit, player, queued improvement table, and scratch string
     unsafe {
-        let queued = (*ee_sim::world::player_fields::fields_of(player)).mQueued;
+        let queued = (*r::pl_fields(player)).mQueued;
         let unit_type = r::uc(uc).mUnitType as u32;
         let kind = ee_sim::units::player::ee_units_queued_op(queued, 2, unit_type, 0) as i32;
         ee_sim::units::improve::ee_units_improvement_name(
@@ -1989,18 +1983,18 @@ pub(crate) fn cur_mouse_over(ctx: usize) -> usize {
 }
 
 pub(crate) fn cur_t_has_model(ctx: usize) -> bool {
-    let gobj = crate::gamecpp::gameops_direct::un_get_model(cursor_read(ctx).target as usize, &[], &[]) as usize;
-    let off = ee_render::gfx::effect_reads::layout().gobj_model as usize;
+    let gobj = crate::gamecpp::gameops_direct::un_get_model(cursor_read(ctx).target as usize, &[], &[]) as usize
+        as *const crate::preload_media::EeGameGraphicObject;
     // SAFETY: live graphic object's `mModel`
-    unsafe { *((gobj + off) as *const usize) != 0 }
+    unsafe { !(*gobj).mModel.is_null() }
 }
 
 pub(crate) fn cur_t_default_point(ctx: usize, point: crate::screens::game_cpp::EeScreensShimF32Out) {
-    let gobj = crate::gamecpp::gameops_direct::un_get_model(cursor_read(ctx).target as usize, &[], &[]) as usize;
-    let off = ee_render::gfx::effect_reads::layout().gobj_default_point as usize;
+    let gobj = crate::gamecpp::gameops_direct::un_get_model(cursor_read(ctx).target as usize, &[], &[]) as usize
+        as *const crate::preload_media::EeGameGraphicObject;
     // SAFETY: live graphic object's `mDefaultPoint` and caller's 3-float out buffer
     unsafe {
-        let p = *((gobj + off) as *const Ge3DPoint);
+        let p = (*gobj).mDefaultPoint;
         *point.0 = p.x;
         *point.0.add(1) = p.y;
         *point.0.add(2) = p.z;
@@ -2008,11 +2002,10 @@ pub(crate) fn cur_t_default_point(ctx: usize, point: crate::screens::game_cpp::E
 }
 
 pub(crate) fn cur_t_place(ctx: usize, x: f32, y: f32, z: f32, aim: crate::screens::game_cpp::EeScreensShimF32Out) {
-    let cx = r::un(cursor_read(ctx).target as usize).mComplexUnit as usize;
-    let off = ee_sim::world::layout::layout().complex_location as usize;
-    // SAFETY: live complex unit's `mPhysicalModel.mLocation` and caller's 3-float out buffer
+    let cx = r::un(cursor_read(ctx).target as usize).mComplexUnit as *const ee_sim::world::unit::Unit;
+    // SAFETY: live complex unit's `physical_model.location` and caller's 3-float out buffer
     unsafe {
-        let loc = *((cx + off) as *const ee_base::math::types::GeTransformation);
+        let loc = (*cx).physical_model.location;
         let p = loc.apply_point(Ge3DPoint { x, y, z });
         *aim.0 = p.x;
         *aim.0.add(1) = p.y;
@@ -2581,10 +2574,9 @@ pub(crate) fn mf_bg_texture(call: usize, background: i64, texture: i64) {
         background as u32 as isize,
         0,
     ) as Cpp;
-    let media = fc(call).o.mMedia as usize;
-    let off = ee_render::gfx::effect_reads::layout().gobj_textures as usize;
+    let media = fc(call).o.mMedia as *const crate::preload_media::EeGameGraphicObject;
     // SAFETY: live `EEGraphicObject::mTextures[texture]`
-    let tex = unsafe { *((media + off) as *const usize).add(texture as usize) };
+    let tex = unsafe { (*media).mTextures[texture as usize] as usize };
     direct::background_call(bg, ee_ui::bgobj::EeUiBgCall::BitmapSetTexture, tex as isize, 0);
 }
 
@@ -3594,11 +3586,9 @@ pub(crate) fn mm_action_point(map: usize, x: f32, y: f32) {
 
 /// `gMiniMapTransformation = reinterpret_cast<EEMiniMap*>(minimap)->mPixelToMap`.
 pub(crate) fn mm_set_transformation(minimap: usize) {
-    // SAFETY: live EEMiniMap (`EeRtsMiniMapFields` is its base) and global transformation
-    unsafe {
-        *core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gMiniMapTransformation) =
-            (*(minimap as *const crate::rts::minimap::EeRtsMiniMapFields)).mPixelToMap;
-    }
+    // SAFETY: live EEMiniMap (`EeRtsMiniMapFields` is its base)
+    let t = unsafe { (*(minimap as *const crate::rts::minimap::EeRtsMiniMapFields)).mPixelToMap };
+    crate::gamecpp::global_objects::set_minimap_transformation(t);
 }
 
 // ---- EEUserInterface.cpp's UI thread game host (ug_*)

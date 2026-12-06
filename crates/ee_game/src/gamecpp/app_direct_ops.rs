@@ -4,7 +4,7 @@
 #![allow(clippy::too_many_lines)]
 
 use core::ffi::{c_char, c_void, CStr};
-use core::ptr::{addr_of, addr_of_mut};
+use core::ptr::addr_of;
 
 use ee_base::fs::archive_obj::EeFsArchiveObj;
 use ee_base::fs::cppfile;
@@ -24,7 +24,6 @@ use ee_render::ge::cppobj;
 use ee_render::ge::smallobj::{ee_ge_win_os, ee_ge_win_resize, ee_ge_win_size};
 use ee_render::ge::texobj_tex::{ee_ge_tex_get, EeGeTexVal};
 use ee_render::ge::texture_ffi::ee_ge_pack_color_float;
-use ee_sim::world::layout::layout;
 
 use super::db_media::{self, EeGameTerrain};
 use super::global_objects as gobj;
@@ -151,12 +150,12 @@ fn pack_a4r4g4b4(c: GeColor) -> i64 {
 
 fn game_window_rust() -> *mut ee_render::ge::smallobj::EeGeWin {
     // SAFETY: live `gGameWindow`
-    unsafe { cppobj::plain(*addr_of!(g::gGameWindow) as usize) }
+    unsafe { cppobj::plain(g::get!(gGameWindow) as usize) }
 }
 
 fn screen_dx7_at(id: u32) -> *mut ee_render::dx7::scrobj::EeDx7Screen {
     // SAFETY: live `gRasterizer`
-    let rast = unsafe { *addr_of!(g::gRasterizer) } as usize;
+    let rast = g::get!(gRasterizer) as usize;
     ge::screen_dx7(ge::rs(rast, id).screen as usize)
 }
 
@@ -235,7 +234,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                     end.offset_from(begin) as i64
                 }
             }
-            O::MpOrthographic => gobj::pref().mB5D6 as i64,
+            O::MpOrthographic => gobj::with_pref(|p| p.mB5D6) as i64,
             O::MpDenormalizePerspective => {
                 let vp = &*super::rast::game_viewport();
                 let pt = *(a[0] as usize as *const Ge3DPoint);
@@ -343,7 +342,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::EntryPushMainMenu => {
-                let mgr = (*addr_of!(g::gUIManager)).cast();
+                let mgr = g::get!(gUIManager).cast();
                 let form = ee_ui::direct::form_by_id(mgr, crate::screens::ui_ids::EEFormID::kFormMainMenu as u32);
                 ee_ui::direct::manager_call(mgr, ee_ui::managerobj::EeUiManagerCall::Push, form as isize, 0, 0);
                 0
@@ -356,7 +355,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 let mut full = b"Saved Games\\".to_vec();
                 full.extend_from_slice(cbytes(a[0]));
                 let name = TempUStr::from_bytes(&full);
-                let path = path_of(*addr_of!(g::gDataPath) as usize);
+                let path = path_of(g::get!(gDataPath) as usize);
                 path_obj::ee_fs_path_find_file(
                     path,
                     &name.0,
@@ -365,18 +364,18 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 ) as i64
             }
             O::EntryOptionsWriteLock => {
-                let lock = rec::g_world() + layout().world_lobby_options as usize + gobj::OPT_LOCK;
+                let lock = rec::g_world() + core::mem::offset_of!(gobj::WorldM, mLobbyOptions) + gobj::OPT_LOCK;
                 ee_base::ts::ee_ts_lock_write((*(lock as *const *const c_void)).cast());
                 0
             }
             O::EntryOptionsWriteUnlock => {
-                let lock = rec::g_world() + layout().world_lobby_options as usize + gobj::OPT_LOCK;
+                let lock = rec::g_world() + core::mem::offset_of!(gobj::WorldM, mLobbyOptions) + gobj::OPT_LOCK;
                 ee_base::ts::ee_ts_lock_write_unlock((*(lock as *const *const c_void)).cast());
                 0
             }
             O::EntryOptionsMapTypeOf => {
                 let spec = &*(p as *const EeFsSpec);
-                let map_type = rec::g_world() + layout().world_lobby_options as usize + gobj::OPT_MAP_TYPE;
+                let map_type = rec::g_world() + core::mem::offset_of!(gobj::WorldM, mLobbyOptions) + gobj::OPT_MAP_TYPE;
                 wstr::assign(map_type, spec.file.bytes());
                 0
             }
@@ -484,7 +483,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::DataPathFindFile => {
                 let text = ee_uwstring_text(wstr::state(a[0] as usize));
                 let name = TempUStr::from_cstr(text);
-                let path = path_of(*addr_of!(g::gDataPath) as usize);
+                let path = path_of(g::get!(gDataPath) as usize);
                 path_obj::ee_fs_path_find_file(
                     path,
                     &name.0,
@@ -536,18 +535,17 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::LobbyMapTypeScenDefault => {
                 let mut full = b"ScenDefault".to_vec();
                 full.extend_from_slice(ustring_global_bytes(addr_of!(gobj::gScenarioExtension).cast()));
-                let map_type = rec::g_world() + layout().world_lobby_options as usize + gobj::OPT_MAP_TYPE;
+                let map_type = rec::g_world() + core::mem::offset_of!(gobj::WorldM, mLobbyOptions) + gobj::OPT_MAP_TYPE;
                 wstr::assign(map_type, &full);
                 0
             }
 
             // ---- Empire Earth.cpp (ee_gamecpp)
-            O::WCampaignNameLength => {
-                ee_uwstring_length(wstr::state(p + layout().world_game_options as usize + gobj::OPT_CAMPAIGN_NAME))
-                    as i64
-            }
+            O::WCampaignNameLength => ee_uwstring_length(wstr::state(
+                p + core::mem::offset_of!(gobj::WorldM, mGameOptions) + gobj::OPT_CAMPAIGN_NAME,
+            )) as i64,
             O::LobbyCampaignNameLength => ee_uwstring_length(wstr::state(
-                rec::g_world() + layout().world_lobby_options as usize + gobj::OPT_CAMPAIGN_NAME,
+                rec::g_world() + core::mem::offset_of!(gobj::WorldM, mLobbyOptions) + gobj::OPT_CAMPAIGN_NAME,
             )) as i64,
             O::StPlayerIsLocalName => {
                 let pl_name = ee_uwstring_text((*ee_sim::units::player_objects::names_of(p as u64)).mName.rec);
@@ -568,7 +566,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 if eff == 0 {
                     0
                 } else {
-                    (eff + layout().graphic_effect_fields as usize - core::mem::size_of::<usize>()) as i64
+                    (eff + core::mem::offset_of!(crate::preload_media::EeGameGraphicEffect, media_kind)) as i64
                 }
             }
             O::PlClassName => {
@@ -659,7 +657,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 sys::PlatMessageShow(text, title, 1 | 4 | 8);
                 0
             }
-            O::PrefFullScreen => gobj::pref().mFullScreen as i64,
+            O::PrefFullScreen => gobj::with_pref(|p| p.mFullScreen) as i64,
             O::WindowResize => {
                 ee_ge_win_resize(game_window_rust(), a[0] as u32, a[1] as u32);
                 0
@@ -683,8 +681,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 a[1] as usize as *mut i32,
             ) as i64,
             O::GameSizeFromPreferences => {
-                let pr = (gobj::pref() as *const crate::app::settings::EeAppSettingsFields)
-                    as *mut crate::app::settings::EeAppSettingsFields;
+                let pr = gobj::settings();
                 sys::gx_game_size(
                     (*pr).mUIScale as u32,
                     !(*pr).mFullScreen,
@@ -707,10 +704,10 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::ScreenCurrentModeIndex => {
-                ee_dx7sc_current_mode_index(screen_dx7_at(gobj::pref().mScreenID as u32)) as i64
+                ee_dx7sc_current_mode_index(screen_dx7_at(gobj::with_pref(|p| p.mScreenID as u32))) as i64
             }
-            O::Screen32BitDevice => ee_dx7sc_flag(screen_dx7_at(gobj::pref().mScreenID as u32), 5) as i64,
-            O::Screen32BitTexture => ee_dx7sc_flag(screen_dx7_at(gobj::pref().mScreenID as u32), 6) as i64,
+            O::Screen32BitDevice => ee_dx7sc_flag(screen_dx7_at(gobj::with_pref(|p| p.mScreenID as u32)), 5) as i64,
+            O::Screen32BitTexture => ee_dx7sc_flag(screen_dx7_at(gobj::with_pref(|p| p.mScreenID as u32)), 6) as i64,
             O::DebugVideoModeActive => {
                 debug_out_bytes(b"!::EESetVideoMode: Requested video mode is already active.\n");
                 0
@@ -776,11 +773,11 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 (sys::PlatPathGetAttributes(path.as_ptr().cast()) != u32::MAX) as i64
             }
             O::SetDataPath => {
-                *core::ptr::addr_of_mut!(g::gDataPath) = p as *mut c_void;
+                g::set!(gDataPath, p as *mut c_void);
                 0
             }
             O::SetCivPath => {
-                *core::ptr::addr_of_mut!(g::gCivilizationDataPath) = p as *mut c_void;
+                g::set!(gCivilizationDataPath, p as *mut c_void);
                 0
             }
             O::StrFormatMusicFolder => {
@@ -860,14 +857,14 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::C12GameWindowSize => {
-                let w = *addr_of!(g::gGameWindow);
+                let w = g::get!(gGameWindow);
                 if w.is_null() {
                     0
                 } else {
                     ee_ge_win_size(cppobj::plain(w as usize), a[0] != 0) as i64
                 }
             }
-            O::RunUserInterface => sys::ee_screens_ui_run(*addr_of!(g::gUserInterface)) as i64,
+            O::RunUserInterface => sys::ee_screens_ui_run(g::get!(gUserInterface)) as i64,
 
             // ---- Empire Earth.cpp (EECore10OpD)
             // the frame's copy of the viewport (gU4E8F08), not gViewport
@@ -880,7 +877,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::DuCameraNormalize => {
                 let vp = &*super::rast::frame_viewport();
                 let pt = *(a[0] as usize as *const Ge3DPoint);
-                let (out, depth) = vp.normalize_camera_point(pt, !gobj::pref().mB5D6);
+                let (out, depth) = vp.normalize_camera_point(pt, !gobj::with_pref(|p| p.mB5D6));
                 *(a[1] as usize as *mut Ge3DPoint) = out;
                 *(a[2] as usize as *mut f32) = depth;
                 0
@@ -944,8 +941,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::DkModelCenter => {
-                let model = *((p + ee_render::gfx::effect_reads::layout().complex_scale as usize
-                    - core::mem::size_of::<usize>()) as *const usize);
+                let model = (*(p as *const ee_sim::world::unit::Unit)).physical_model.model as usize;
                 let m = ee_render::ge::cppobj::counted::<ee_render::ge::modobj::EeGeModel>(model);
                 let center = ee_render::ge::modobj::ee_ge_mod_ptr(m, ee_render::ge::modobj::EeGeModPtr::Center)
                     as *const ee_base::math::types::Ge3DPoint;
@@ -964,7 +960,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 let pl = rec::g_player(a[0] as usize);
                 let color = (*ee_sim::units::player_objects::objects_of(pl as u64)).mColor;
                 let idx = ee_data::tables::ee_data_player_color_find(color.red, color.green, color.blue) as u32;
-                let opts = p + layout().world_game_options as usize;
+                let opts = p + core::mem::offset_of!(gobj::WorldM, mGameOptions);
                 let slot =
                     gobj::opt_slot(opts, (a[0] - 1) as u32) as *mut crate::app::game_options::EeAppOptionsPlayerFields;
                 (*slot).mColor = idx;
@@ -1022,49 +1018,49 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::ModelsRemoveAll => {
-                let mm = *(*addr_of!(g::gModelManager) as *const *mut ee_render::ge::manobj::EeGeModelManager);
+                let mm = *(g::get!(gModelManager) as *const *mut ee_render::ge::manobj::EeGeModelManager);
                 ee_render::ge::manobj::ee_ge_modman_remove_all(mm);
                 0
             }
             O::TexturesRemoveAll => {
-                let tm = *(*addr_of!(g::gTextureManager) as *const *mut ee_render::ge::texobj::EeGeTextureManager);
+                let tm = *(g::get!(gTextureManager) as *const *mut ee_render::ge::texobj::EeGeTextureManager);
                 ee_render::ge::texobj::ee_ge_texman_remove_all(tm);
                 0
             }
             O::TexturesRefreshAll => {
-                let tm = *(*addr_of!(g::gTextureManager) as *const *mut ee_render::ge::texobj::EeGeTextureManager);
+                let tm = *(g::get!(gTextureManager) as *const *mut ee_render::ge::texobj::EeGeTextureManager);
                 ee_render::ge::texobj::ee_ge_texman_refresh_all(tm) as i64
             }
             O::ConductorSetChannelGroups => {
-                let mixer = *addr_of!(g::gConductor) as usize;
+                let mixer = g::get!(gConductor) as usize;
                 let c = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer);
                 ee_audio::sound::conductorobj::ee_sound_conductor_set_channel_group_count(c, a[0] as u32 as u32) as i64
             }
             O::ConductorSetState => {
-                let mixer = *addr_of!(g::gConductor) as usize;
+                let mixer = g::get!(gConductor) as usize;
                 let c = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer);
                 ee_audio::sound::conductorobj::ee_sound_conductor_set_state(c, a[0] as i32 as u32) as i64
             }
             O::ConductorSetReverb => {
-                let mixer = *addr_of!(g::gConductor) as usize;
+                let mixer = g::get!(gConductor) as usize;
                 let c = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer);
                 ee_audio::sound::conductorobj::ee_sound_conductor_set_reverb(c, a[0] as i32 as u32);
                 0
             }
             O::ConductorSetVolumePref => {
-                let mixer = *addr_of!(g::gConductor) as usize;
+                let mixer = g::get!(gConductor) as usize;
                 let c = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer);
-                ee_audio::sound::conductorobj::ee_sound_conductor_set_volume(c, gobj::pref().mMusicVolume);
+                ee_audio::sound::conductorobj::ee_sound_conductor_set_volume(c, gobj::with_pref(|p| p.mMusicVolume));
                 0
             }
             O::ConductorSetIntensity0 => {
-                let mixer = *addr_of!(g::gConductor) as usize;
+                let mixer = g::get!(gConductor) as usize;
                 let c = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer);
                 ee_audio::sound::conductorobj::ee_sound_conductor_set_intensity(c, 0, false);
                 0
             }
             O::ConductorSetMusicFolder => {
-                let mixer = *addr_of!(g::gConductor) as usize;
+                let mixer = g::get!(gConductor) as usize;
                 let c = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer);
                 let text =
                     core::ffi::CStr::from_ptr(ee_base::ustring::ee_uwstring_text(super::wstr::state(p))).to_bytes();
@@ -1082,7 +1078,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::DuPlaySound => {
                 let s = &*(p as *const crate::preload_media::EeGameSound);
-                let sm = *addr_of!(g::gSoundManager) as usize;
+                let sm = g::get!(gSoundManager) as usize;
                 ee_audio::sound::managerobj::ee_sound_manager_play(
                     sm,
                     s.members.mSampleID as u32,
@@ -1109,64 +1105,64 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 go.mSounds2[a[0] as usize] as usize as i64
             }
             O::DuNodeSample => {
-                let sm = *addr_of!(g::gSoundManager) as usize;
+                let sm = g::get!(gSoundManager) as usize;
                 ee_audio::sound::managerobj::ee_sound_manager_node_sample_id(sm, p) as i64
             }
             O::DuNodeLooping => {
-                let sm = *addr_of!(g::gSoundManager) as usize;
+                let sm = g::get!(gSoundManager) as usize;
                 ee_audio::sound::managerobj::ee_sound_manager_node_is_looping(sm, p) as i64
             }
             O::DuNodeSetParameters => {
-                let sm = *addr_of!(g::gSoundManager) as usize;
+                let sm = g::get!(gSoundManager) as usize;
                 ee_audio::sound::managerobj::ee_sound_manager_node_set_parameters(sm, p, f[0], f[1], f[2]);
                 0
             }
             O::DuNodeStop => {
-                let sm = *addr_of!(g::gSoundManager) as usize;
+                let sm = g::get!(gSoundManager) as usize;
                 ee_audio::sound::managerobj::ee_sound_manager_stop_node(sm, p, a[0] != 0);
                 0
             }
             // ---- Empire Earth.cpp (sound, graphics, mouse, db, archives)
             O::SoundSetPath => {
                 ee_audio::sound::managerobj::ee_sound_manager_set_path(
-                    *addr_of!(g::gSoundManager) as usize,
-                    *addr_of!(g::gDataPath) as usize,
+                    g::get!(gSoundManager) as usize,
+                    g::get!(gDataPath) as usize,
                 );
                 0
             }
             O::SoundSetMuted => {
-                ee_audio::sound::managerobj::ee_sound_manager_set_muted(
-                    *addr_of!(g::gSoundManager) as usize,
-                    a[0] != 0,
-                );
+                ee_audio::sound::managerobj::ee_sound_manager_set_muted(g::get!(gSoundManager) as usize, a[0] != 0);
                 0
             }
             O::NewSoundManager => {
-                *core::ptr::addr_of_mut!(g::gSoundManager) = ee_audio::sound::managerobj::ee_sound_manager_new(
-                    *addr_of!(g::gDataPath) as usize,
-                    *addr_of!(g::gConductor) as usize,
-                    50,
-                    0,
-                ) as *mut c_void;
+                g::set!(
+                    gSoundManager,
+                    ee_audio::sound::managerobj::ee_sound_manager_new(
+                        g::get!(gDataPath) as usize,
+                        g::get!(gConductor) as usize,
+                        50,
+                        0,
+                    ) as *mut c_void
+                );
                 0
             }
             O::SoundSetMaxChannels => {
                 ee_audio::sound::managerobj::ee_sound_manager_set_max_channels(
-                    *addr_of!(g::gSoundManager) as usize,
+                    g::get!(gSoundManager) as usize,
                     a[0] as u32 as u32,
                 );
                 0
             }
             O::SoundSetMasterVolumePref => {
                 ee_audio::sound::managerobj::ee_sound_manager_set_master_volume(
-                    *addr_of!(g::gSoundManager) as usize,
-                    gobj::pref().mSoundVolume,
+                    g::get!(gSoundManager) as usize,
+                    gobj::with_pref(|p| p.mSoundVolume),
                 );
                 0
             }
             O::SoundSetCategoryPriority => {
                 ee_audio::sound::managerobj::ee_sound_manager_set_category_priority(
-                    *addr_of!(g::gSoundManager) as usize,
+                    g::get!(gSoundManager) as usize,
                     a[0] as u32 as u32,
                     a[1] as i32 as u32,
                 );
@@ -1174,7 +1170,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::SoundSetCategoryPercentage => {
                 ee_audio::sound::managerobj::ee_sound_manager_set_category_percentage(
-                    *addr_of!(g::gSoundManager) as usize,
+                    g::get!(gSoundManager) as usize,
                     a[0] as u32 as u32,
                     f[0],
                 );
@@ -1182,17 +1178,17 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::SoundSetLatency => {
                 ee_audio::sound::managerobj::ee_sound_manager_set_latency(
-                    *addr_of!(g::gSoundManager) as usize,
+                    g::get!(gSoundManager) as usize,
                     a[0] as u32 as u32,
                 );
                 0
             }
             O::SoundStopOneShots => {
-                ee_audio::sound::managerobj::ee_sound_manager_stop_all_one_shots(*addr_of!(g::gSoundManager) as usize);
+                ee_audio::sound::managerobj::ee_sound_manager_stop_all_one_shots(g::get!(gSoundManager) as usize);
                 0
             }
             O::SoundManagerDestroy => {
-                let sm = core::mem::replace(&mut *core::ptr::addr_of_mut!(g::gSoundManager), core::ptr::null_mut());
+                let sm = g::swap!(gSoundManager, core::ptr::null_mut());
                 ee_audio::sound::managerobj::ee_sound_manager_free(sm as usize);
                 0
             }
@@ -1200,7 +1196,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::SoundLoad => {
                 let text = core::ffi::CStr::from_ptr(ee_ustring_text(wstr::narrow::state(p))).to_bytes();
                 let r = ee_audio::sound::managerobj::ee_sound_manager_load(
-                    *addr_of!(g::gSoundManager) as usize,
+                    g::get!(gSoundManager) as usize,
                     text,
                     a[0] as u32 as u32,
                     1,
@@ -1213,7 +1209,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::SoundPlaySample => {
                 let r = ee_audio::sound::managerobj::ee_sound_manager_play(
-                    *addr_of!(g::gSoundManager) as usize,
+                    g::get!(gSoundManager) as usize,
                     a[0] as u32 as u32,
                     1.0,
                     0.0,
@@ -1228,7 +1224,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::SoundRegisterOneShot => {
                 ee_audio::sound::managerobj::ee_sound_manager_register_one_shot(
-                    *addr_of!(g::gSoundManager) as usize,
+                    g::get!(gSoundManager) as usize,
                     a[0] as u32 as u32,
                     a[1] as u32 as u32,
                 );
@@ -1236,7 +1232,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::UiPostUpdateBackground => {
                 sys::ee_screens_ui_post(
-                    (*addr_of!(g::gUserInterface)).cast(),
+                    g::get!(gUserInterface).cast(),
                     0x403,
                     core::ptr::null_mut(),
                     core::ptr::null_mut(),
@@ -1245,7 +1241,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::UiPostPauseInformation => {
                 sys::ee_screens_ui_post(
-                    (*addr_of!(g::gUserInterface)).cast(),
+                    g::get!(gUserInterface).cast(),
                     0x427,
                     (a[0] != 0) as usize as *mut c_void,
                     core::ptr::null_mut(),
@@ -1261,40 +1257,40 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::GfxShutdown => {
-                sys::ee_rts_graphics_shutdown(*addr_of!(g::gGraphics));
+                sys::ee_rts_graphics_shutdown(g::get!(gGraphics));
                 0
             }
             O::MousePointerPostSurface => {
-                let sid = gobj::pref().mScreenID as u32;
+                let sid = gobj::with_pref(|p| p.mScreenID as u32);
                 let surf = super::rast::rast_on(sid).primary_surface();
                 sys::ee_rts_mouse_pointer_post(0x405, surf);
                 0
             }
             O::GfxSetSecondarySurface => {
-                let sid = gobj::pref().mScreenID as u32;
+                let sid = gobj::with_pref(|p| p.mScreenID as u32);
                 let surf = super::rast::rast_on(sid).secondary_surface();
-                sys::ee_rts_graphics_set_surface(*addr_of!(g::gGraphics), surf);
+                sys::ee_rts_graphics_set_surface(g::get!(gGraphics), surf);
                 0
             }
             O::RastPrimaryPresent => (!super::rast::rast_on(a[0] as u32).primary_surface().is_null()) as i64,
             O::RastSecondaryPresent => (!super::rast::rast_on(a[0] as u32).secondary_surface().is_null()) as i64,
             O::MouseSetWindowBounds => {
-                let win = *addr_of!(g::gGameWindow) as usize;
+                let win = g::get!(gGameWindow) as usize;
                 let w = ee_ge_win_size(cppobj::plain(win), false) as f32;
                 let h = ee_ge_win_size(cppobj::plain(win), true) as f32;
-                let mouse = *addr_of!(g::gMouse) as *mut crate::rts::mouse::EeRtsMouseFields;
+                let mouse = g::get!(gMouse) as *mut crate::rts::mouse::EeRtsMouseFields;
                 (*mouse).mBounds = ee_base::records::GeRectangle { left: 0.0, top: 0.0, right: w, bottom: h };
                 0
             }
             O::MouseSetPositionXY => {
-                let mouse = *addr_of!(g::gMouse) as *mut crate::rts::mouse::EeRtsMouseFields;
+                let mouse = g::get!(gMouse) as *mut crate::rts::mouse::EeRtsMouseFields;
                 (*mouse).mPosition = ee_base::records::Ge2DPoint { x: f[0], y: f[1] };
                 ee_render::gfx::ffi::ee_gfx_mouse_clamp(&mut (*mouse).mPosition, &(*mouse).mBounds);
                 0
             }
             O::MouseSetSensitivityPref => {
-                let mouse = *addr_of!(g::gMouse) as *mut crate::rts::mouse::EeRtsMouseFields;
-                (*mouse).mSensitivity = gobj::pref().mMouseSensitivity;
+                let mouse = g::get!(gMouse) as *mut crate::rts::mouse::EeRtsMouseFields;
+                (*mouse).mSensitivity = gobj::with_pref(|p| p.mMouseSensitivity);
                 0
             }
             O::GfxEffectsSortMedia => {
@@ -1302,7 +1298,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 sys::ee_gfx_geffect_sort_media(media.as_ptr(), media.len());
                 0
             }
-            O::EntryArchiveCount => path_obj::ee_fs_path_count(path_of(*addr_of!(g::gDataPath) as usize), false) as i64,
+            O::EntryArchiveCount => path_obj::ee_fs_path_count(path_of(g::get!(gDataPath) as usize), false) as i64,
             O::MemFileRewind => {
                 let st = (*(p as *const ee_base::fs::spec::EeFsMemFileObj)).state;
                 ee_base::fs::ffi::ee_fs_mem_set_position(st, 0, 0);
@@ -1345,14 +1341,14 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::ScreenDesktopRect => {
-                let sid = gobj::pref().mScreenID as u32;
+                let sid = gobj::with_pref(|p| p.mScreenID as u32);
                 let scr = super::rast::screen_dx7(super::rast::rast_on(sid).screen_object());
                 let rect = ee_render::dx7::scrobj::ee_dx7sc_desktop_rectangle(scr);
                 core::ptr::copy_nonoverlapping(rect, a[0] as usize as *mut f32, 4);
                 0
             }
             O::UiSetLeftHandedPref => {
-                ee_ui::lle_manager::ee_ui_mouse_set_left_handed(!gobj::pref().mRightHandMouseOrientation);
+                ee_ui::lle_manager::ee_ui_mouse_set_left_handed(!gobj::with_pref(|p| p.mRightHandMouseOrientation));
                 0
             }
             O::UiSetBorderColors => {
@@ -1362,13 +1358,12 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::PreloadShutdown => {
-                let pre = *addr_of!(g::gDataPreLoading) as *const crate::preload::EePreloadFields;
+                let pre = g::get!(gDataPreLoading) as *const crate::preload::EePreloadFields;
                 super::startup::ee_gamecpp_startup_quit_thread((*pre).mThread.cast(), (*pre).mThreadDone.cast());
                 0
             }
             O::SoundMaxChannels => {
-                ee_audio::sound::managerobj::ee_sound_manager_mixer_value(*addr_of!(g::gSoundManager) as usize, 0)
-                    as i64
+                ee_audio::sound::managerobj::ee_sound_manager_mixer_value(g::get!(gSoundManager) as usize, 0) as i64
             }
             O::LogAfterGone => {
                 let id = rec::rts(p).mUnitID;
@@ -1390,15 +1385,15 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::MusicStart => {
                 #[cfg(not(test))]
-                super::music_io::request_start(*addr_of!(g::gMusicManager));
+                super::music_io::request_start(g::get!(gMusicManager));
                 0
             }
             O::MusicStop => {
-                super::music_io::ee_musiccpp_request_stop(*addr_of!(g::gMusicManager));
+                super::music_io::ee_musiccpp_request_stop(g::get!(gMusicManager));
                 0
             }
             O::MusicSetIntensity => {
-                let m = *addr_of!(g::gMusicManager);
+                let m = g::get!(gMusicManager);
                 super::music_io::request_intensity(m, a[0] as u32);
                 let mem = m as *const super::music_io::EeGamecppMusicMembers;
                 ee_base::ts::ee_ts_event_set((*mem).mEvents[4]);
@@ -1411,7 +1406,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::ViewportSetViewRectangle => {
                 ee_render::geval::viewport_ffi::ee_ge_viewport_set_view_rectangle(
-                    core::ptr::addr_of_mut!(gobj::gViewport).cast(),
+                    gobj::gViewport.as_mut_ptr().cast(),
                     a[0] as usize as *const ee_base::math::types::GeRectangle,
                 );
                 0
@@ -1499,7 +1494,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                     ee_data::world_constants::EEWorldConstant::kWorldGameSpeedDefault as u32,
                 )
                 .mFloatValue;
-                (*rec::state_fields(core::ptr::addr_of_mut!(gobj::gGameState) as P)).mGameSpeed = speed;
+                (*rec::state_fields(gobj::gGameState.as_mut_ptr() as P)).mGameSpeed = speed;
                 res
             }
             O::DbLoadFamily => {
@@ -1574,8 +1569,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 res
             }
             O::DbLoadAreaEffect => {
-                sys::ee_screens_aes_load_templates(core::ptr::addr_of_mut!(gobj::gAEManager).cast(), p as *mut c_void)
-                    as i64
+                sys::ee_screens_aes_load_templates(gobj::gAEManager.as_mut_ptr().cast(), p as *mut c_void) as i64
             }
             O::DbLoadCPBehavior => db_media::read_records(
                 p,
@@ -1589,21 +1583,19 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 super::calamity_objects::calamity_manager_destroy();
                 0
             }
-            O::SeInitialize => {
-                ee_audio::sound::mixerobj::ee_sound_initialize(0, *addr_of!(g::gGameWindow) as usize) as i64
-            }
+            O::SeInitialize => ee_audio::sound::mixerobj::ee_sound_initialize(0, g::get!(gGameWindow) as usize) as i64,
             O::SoundsPoolInit => 0,
             O::NewMusicManager => {
                 let mut m = Box::new(core::mem::zeroed::<super::music_io::EeGamecppMusicMembers>());
-                m.mConductor = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(*addr_of!(g::gConductor) as usize)
-                    as *mut c_void;
+                m.mConductor =
+                    ee_audio::sound::mixerobj::ee_sound_mixer_conductor(g::get!(gConductor) as usize) as *mut c_void;
                 let ptr = Box::into_raw(m) as *mut c_void;
                 super::music_io::ee_gamecpp_music_init(ptr, 0);
-                *core::ptr::addr_of_mut!(g::gMusicManager) = ptr;
+                g::set!(gMusicManager, ptr);
                 0
             }
             O::MusicManagerDelete => {
-                let ptr = core::ptr::replace(core::ptr::addr_of_mut!(g::gMusicManager), core::ptr::null_mut());
+                let ptr = g::swap!(gMusicManager, core::ptr::null_mut());
                 if !ptr.is_null() {
                     super::music_io::ee_gamecpp_music_destroy(ptr);
                     drop(Box::from_raw(ptr as *mut super::music_io::EeGamecppMusicMembers));
@@ -1614,11 +1606,11 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 let ptr =
                     Box::into_raw(Box::new(core::mem::zeroed::<crate::preload::EePreloadFields>())) as *mut c_void;
                 crate::preload::ee_preload_construct(ptr, 0);
-                *core::ptr::addr_of_mut!(g::gDataPreLoading) = ptr;
+                g::set!(gDataPreLoading, ptr);
                 0
             }
             O::PreloadDelete => {
-                let ptr = core::ptr::replace(core::ptr::addr_of_mut!(g::gDataPreLoading), core::ptr::null_mut());
+                let ptr = g::swap!(gDataPreLoading, core::ptr::null_mut());
                 if !ptr.is_null() {
                     crate::preload::ee_preload_destruct(ptr);
                     drop(Box::from_raw(ptr as *mut crate::preload::EePreloadFields));
@@ -1626,12 +1618,11 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::NewArtificialIntelligence => {
-                *core::ptr::addr_of_mut!(g::gArtificialIntelligence) = Box::into_raw(Box::new(0u8)).cast();
+                g::set!(gArtificialIntelligence, Box::into_raw(Box::new(0u8)).cast());
                 0
             }
             O::DeleteArtificialIntelligence => {
-                let ptr =
-                    core::ptr::replace(core::ptr::addr_of_mut!(g::gArtificialIntelligence), core::ptr::null_mut());
+                let ptr = g::swap!(gArtificialIntelligence, core::ptr::null_mut());
                 if !ptr.is_null() {
                     drop(Box::from_raw(ptr as *mut u8));
                 }
@@ -1639,11 +1630,11 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::NewCheatCodes => {
                 let ptr = Box::into_raw(Box::new(super::cheats::ee_gamecpp_cheats_new())).cast();
-                *core::ptr::addr_of_mut!(g::gCheatCodes) = ptr;
+                g::set!(gCheatCodes, ptr);
                 0
             }
             O::DeleteCheatCodes => {
-                let ptr = core::ptr::replace(core::ptr::addr_of_mut!(g::gCheatCodes), core::ptr::null_mut());
+                let ptr = g::swap!(gCheatCodes, core::ptr::null_mut());
                 if !ptr.is_null() {
                     let inner = *(ptr as *mut *mut ee_sim::app::cheats::EeAppCheats);
                     ee_sim::app::cheats_ffi::ee_app_cheats_free(inner);
@@ -1657,11 +1648,11 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 >()))
                 .cast();
                 sys::ee_screens_ui_construct(ptr);
-                *core::ptr::addr_of_mut!(g::gUserInterface) = ptr.cast();
+                g::set!(gUserInterface, ptr.cast());
                 0
             }
             O::UserInterfaceDelete => {
-                let ptr = core::ptr::replace(core::ptr::addr_of_mut!(g::gUserInterface), core::ptr::null_mut());
+                let ptr = g::swap!(gUserInterface, core::ptr::null_mut());
                 if !ptr.is_null() {
                     sys::ee_screens_ui_destroy(ptr.cast());
                     drop(Box::from_raw(ptr as *mut crate::screens::ui_objects::EeScreensUserInterfaceFields));
@@ -1673,14 +1664,14 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::DsLargestAny => largest_continent(0),
             O::DsLargestWater => largest_continent(2),
             O::DsRandomCliff => {
-                let cm = core::ptr::addr_of_mut!(gobj::gContinentManager) as *mut ee_sim::astar::cm::EeAStarCmRecord;
-                let phys = *addr_of!(g::gPhysics) as *mut crate::physics::EePhysicsObject;
+                let cm = gobj::gContinentManager.as_mut_ptr() as *mut ee_sim::astar::cm::EeAStarCmRecord;
+                let phys = g::get!(gPhysics) as *mut crate::physics::EePhysicsObject;
                 let rnd = core::ptr::addr_of_mut!((*phys).random) as usize as u64;
                 (*cm).random_continent(3, rnd) as i64
             }
             O::DsRandomHill => {
-                let cm = core::ptr::addr_of_mut!(gobj::gContinentManager) as *mut ee_sim::astar::cm::EeAStarCmRecord;
-                let phys = *addr_of!(g::gPhysics) as *mut crate::physics::EePhysicsObject;
+                let cm = gobj::gContinentManager.as_mut_ptr() as *mut ee_sim::astar::cm::EeAStarCmRecord;
+                let phys = g::get!(gPhysics) as *mut crate::physics::EePhysicsObject;
                 let rnd = core::ptr::addr_of_mut!((*phys).random) as usize as u64;
                 (*cm).random_area(7, rnd, 0) as i64
             }
@@ -1749,10 +1740,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 Box::into_raw(Box::new(ee_base::error::checksum::ee_error_checksum_new(verbose))) as usize as i64
             }
             O::DuWorldChecksum => {
-                crate::rts::world::ffi::ee_rts_world_checksum(
-                    core::ptr::addr_of_mut!(gobj::gWorld).cast(),
-                    p as *mut c_void,
-                );
+                crate::rts::world::ffi::ee_rts_world_checksum(gobj::gWorld.as_mut_ptr().cast(), p as *mut c_void);
                 let seed = rec::user_interface().mRandomSeed;
                 let c = *(p as *const *mut ee_base::error::checksum::EeErrorChecksum);
                 ee_base::error::checksum::ee_error_checksum_add(c, c"EEWorld".as_ptr(), seed);
@@ -1935,7 +1923,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::EntryArchiveTimestamp => {
-                let path = path_of(*addr_of!(g::gDataPath) as usize);
+                let path = path_of(g::get!(gDataPath) as usize);
                 let arch = path_obj::ee_fs_path_archive(path, a[0] as u32);
                 i64::from(
                     ee_base::fs::ffi::ee_fs_archive_get_tag(
@@ -1955,11 +1943,11 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                     owns_module: false,
                 }))
                 .cast();
-                *core::ptr::addr_of_mut!(g::gResource) = ptr;
+                g::set!(gResource, ptr);
                 i64::from(!ptr.is_null())
             }
             O::DeleteResource => {
-                let ptr = *addr_of!(g::gResource);
+                let ptr = g::get!(gResource);
                 if !ptr.is_null() {
                     drop(Box::from_raw(ptr as *mut ResourceFileObj));
                 }
@@ -2023,7 +2011,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::MiniMapDelete => {
-                let ptr = *addr_of!(g::gMiniMap) as *mut EeRtsMiniMapFields;
+                let ptr = g::get!(gMiniMap) as *mut EeRtsMiniMapFields;
                 if !ptr.is_null() {
                     super::minimap::free_rust((*ptr).mRust);
                     sys::ee_rts_minimap_destruct(ptr.cast());
@@ -2125,7 +2113,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::PrefSetRasterizerName => {
-                let rast = *addr_of!(g::gRasterizer) as *const *mut ee_render::ge::rastobj::EeGeRasterizer;
+                let rast = g::get!(gRasterizer) as *const *mut ee_render::ge::rastobj::EeGeRasterizer;
                 let rname = ee_render::ge::rastobj::ee_ge_rast_get(*rast, ee_render::ge::rastobj::EeGeRastVal::Name)
                     as *const EeUStringObj;
                 let dst =
@@ -2134,7 +2122,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::RasterizerIsPreferred => {
-                let rast = *addr_of!(g::gRasterizer) as *const *mut ee_render::ge::rastobj::EeGeRasterizer;
+                let rast = g::get!(gRasterizer) as *const *mut ee_render::ge::rastobj::EeGeRasterizer;
                 let rname = ee_render::ge::rastobj::ee_ge_rast_get(*rast, ee_render::ge::rastobj::EeGeRastVal::Name)
                     as *const EeUStringObj;
                 let pref =
@@ -2149,34 +2137,30 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 i64::from(eq)
             }
             O::RastActivateScreen => {
-                let rast = *addr_of!(g::gRasterizer) as *const [*mut c_void; 2];
+                let rast = g::get!(gRasterizer) as *const [*mut c_void; 2];
                 let dx7 = (*rast)[1] as *mut ee_render::dx7::rastobj::EeDx7Rasterizer;
-                let win = *addr_of!(g::gGameWindow);
+                let win = g::get!(gGameWindow);
                 let win_rust = game_window_rust();
-                let pr = gobj::pref();
+                let (sid, mode) = gobj::with_pref(|p| (p.mScreenID as u32, p.mScreenMode as u32));
                 ee_render::dx7::rastobj::ee_dx7r_activate_screen(
                     dx7,
-                    pr.mScreenID as u32,
-                    *addr_of!(g::gTextureManager),
+                    sid,
+                    g::get!(gTextureManager),
                     win,
                     ee_ge_win_size(win_rust, false) as u32,
                     ee_ge_win_size(win_rust, true) as u32,
-                    pr.mScreenMode as u32,
+                    mode,
                     a[0] != 0,
                     a[1] as u32,
                 ) as i64
             }
             O::ScreenCapture => {
-                let pr = gobj::pref();
-                ee_render::dx7::scrobj::ee_dx7sc_capture(
-                    screen_dx7_at(pr.mScreenID as u32),
-                    *addr_of!(g::gGameWindow),
-                    pr.mFullScreen,
-                ) as i64
+                let (sid, full) = gobj::with_pref(|p| (p.mScreenID as u32, p.mFullScreen));
+                ee_render::dx7::scrobj::ee_dx7sc_capture(screen_dx7_at(sid), g::get!(gGameWindow), full) as i64
             }
             O::ScreenReleaseWindow => {
-                let pr = gobj::pref();
-                ee_render::dx7::scrobj::ee_dx7sc_release(screen_dx7_at(pr.mScreenID as u32), *addr_of!(g::gGameWindow));
+                let sid = gobj::with_pref(|p| p.mScreenID as u32);
+                ee_render::dx7::scrobj::ee_dx7sc_release(screen_dx7_at(sid), g::get!(gGameWindow));
                 0
             }
             O::RegisterShutdownPersistents => {
@@ -2228,7 +2212,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::WCreateMiniMap => {
-                let old = *addr_of!(g::gMiniMap) as *mut EeRtsMiniMapFields;
+                let old = g::get!(gMiniMap) as *mut EeRtsMiniMapFields;
                 if !old.is_null() {
                     super::minimap::free_rust((*old).mRust);
                     sys::ee_rts_minimap_destruct(old.cast());
@@ -2242,22 +2226,22 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 let player = super::state::ee_gamecpp_state_player((*state).mLocalPlayer);
                 sys::ee_rts_minimap_construct(mm.cast(), player, screen);
                 super::minimap::ee_gamecpp_minimap_construct(mm.cast(), core::ptr::null_mut());
-                *addr_of_mut!(g::gMiniMap) = mm.cast();
+                g::set!(gMiniMap, mm.cast());
                 let map = (*(p as *const ee_sim::records::EeRtsWorldFields)).mMap;
                 super::minimap::ee_gamecpp_minimap_set_map(mm.cast(), map.cast());
                 #[cfg(not(test))]
                 crate::screens::mini_map_calls::ffi::ee_screens_mm_update(mm as usize);
                 0
             }
-            O::GeInitialize => ee_render::ge::startup::ee_ge_initialize(*addr_of!(g::gInstance)) as i64,
+            O::GeInitialize => ee_render::ge::startup::ee_ge_initialize(g::get!(gInstance)) as i64,
             O::NewTextureManager => {
                 let slot = Box::into_raw(Box::new(core::ptr::null_mut::<ee_render::ge::texobj::EeGeTextureManager>()));
-                *slot = ee_render::ge::game_hosts::ee_ge_game_texman_new(slot.cast(), *addr_of!(g::gDataPath));
-                *addr_of_mut!(g::gTextureManager) = slot.cast();
+                *slot = ee_render::ge::game_hosts::ee_ge_game_texman_new(slot.cast(), g::get!(gDataPath));
+                g::set!(gTextureManager, slot.cast());
                 0
             }
             O::DeleteTextureManager => {
-                let old = core::mem::replace(&mut *addr_of_mut!(g::gTextureManager), core::ptr::null_mut());
+                let old = g::swap!(gTextureManager, core::ptr::null_mut());
                 if !old.is_null() {
                     let slot = old as *mut *mut ee_render::ge::texobj::EeGeTextureManager;
                     ee_render::ge::texobj::ee_ge_texman_free(*slot);
@@ -2267,12 +2251,12 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::NewModelManager => {
                 let slot = Box::into_raw(Box::new(core::ptr::null_mut::<ee_render::ge::manobj::EeGeModelManager>()));
-                *slot = ee_render::ge::game_hosts::ee_ge_game_modman_new(slot.cast(), *addr_of!(g::gDataPath));
-                *addr_of_mut!(g::gModelManager) = slot.cast();
+                *slot = ee_render::ge::game_hosts::ee_ge_game_modman_new(slot.cast(), g::get!(gDataPath));
+                g::set!(gModelManager, slot.cast());
                 0
             }
             O::DeleteModelManager => {
-                let old = core::mem::replace(&mut *addr_of_mut!(g::gModelManager), core::ptr::null_mut());
+                let old = g::swap!(gModelManager, core::ptr::null_mut());
                 if !old.is_null() {
                     let slot = old as *mut *mut ee_render::ge::manobj::EeGeModelManager;
                     ee_render::ge::manobj::ee_ge_modman_free(*slot);
@@ -2281,40 +2265,41 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::MouseLoad => {
-                let pr = gobj::pref();
-                let rast = *addr_of!(g::gRasterizer) as usize;
-                let screen = ge::rs(rast, pr.mScreenID as u32).screen;
-                super::ro_views::ee_gamecpp_mo_load(*addr_of!(g::gMouse), screen) as i64
+                let sid = gobj::with_pref(|p| p.mScreenID as u32);
+                let rast = g::get!(gRasterizer) as usize;
+                let screen = ge::rs(rast, sid).screen;
+                super::ro_views::ee_gamecpp_mo_load(g::get!(gMouse), screen) as i64
             }
             O::MouseRelease => {
-                super::ro_views::ee_gamecpp_mo_release(*addr_of!(g::gMouse));
+                super::ro_views::ee_gamecpp_mo_release(g::get!(gMouse));
                 0
             }
             O::NewUIManager => {
-                let pr = gobj::pref();
-                *addr_of_mut!(g::gUIManager) = crate::screens::ui_make::ui_manager_new(
-                    *addr_of!(g::gRasterizer),
-                    (pr.mScreenMode + 1) as u32,
-                    pr.mScreenID as u32,
-                );
+                let (mode, sid) = gobj::with_pref(|p| ((p.mScreenMode + 1) as u32, p.mScreenID as u32));
+                g::set!(gUIManager, crate::screens::ui_make::ui_manager_new(g::get!(gRasterizer), mode, sid));
                 0
             }
             O::DeleteUIManager => {
-                let mgr = core::ptr::replace(addr_of_mut!(g::gUIManager), core::ptr::null_mut());
+                let mgr = g::gUIManager.swap(core::ptr::null_mut(), core::sync::atomic::Ordering::Relaxed);
                 crate::screens::ui_make::ui_manager_delete(mgr);
                 0
             }
-            O::CreateGameWindow => ee_render::ge::game_hosts::ee_dx7sc_game_create_window(
-                f[0],
-                f[1],
-                a[0] as u32,
-                a[1] as u32,
-                c"Empire Earth: The Art of Conquest".as_ptr(),
-                a[2] as u32,
-                addr_of_mut!(g::gGameWindow),
-            ) as i64,
+            O::CreateGameWindow => {
+                let mut win = g::get!(gGameWindow);
+                let r = ee_render::ge::game_hosts::ee_dx7sc_game_create_window(
+                    f[0],
+                    f[1],
+                    a[0] as u32,
+                    a[1] as u32,
+                    c"Empire Earth: The Art of Conquest".as_ptr(),
+                    a[2] as u32,
+                    &mut win,
+                ) as i64;
+                g::set!(gGameWindow, win);
+                r
+            }
             O::DeleteGameWindow => {
-                let win = core::ptr::replace(addr_of_mut!(g::gGameWindow), core::ptr::null_mut());
+                let win = g::swap!(gGameWindow, core::ptr::null_mut());
                 ee_render::ge::game_hosts::ge_win_delete(win);
                 0
             }
@@ -2445,21 +2430,23 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::EntryNewClient => {
-                *addr_of_mut!(g::gCommunications) = super::session_objs::client_new();
+                g::set!(gCommunications, super::session_objs::client_new());
                 0
             }
             O::EntryNewServer => {
-                let adapter = gobj::pref().mNetworkAdapter as u32;
-                *addr_of_mut!(g::gCommunications) =
-                    super::session_objs::server_new(c"EEName".as_ptr(), adapter, 0, 0, true, true);
+                let adapter = gobj::with_pref(|p| p.mNetworkAdapter as u32);
+                g::set!(
+                    gCommunications,
+                    super::session_objs::server_new(c"EEName".as_ptr(), adapter, 0, 0, true, true)
+                );
                 0
             }
             O::CommDelete | O::EntryDeleteCommunicationsKeep => {
-                super::session_objs::comms_delete(*addr_of!(g::gCommunications));
+                super::session_objs::comms_delete(g::get!(gCommunications));
                 0
             }
             O::CommDeleteDetached => {
-                let c = core::ptr::replace(addr_of_mut!(g::gCommunications), core::ptr::null_mut());
+                let c = g::swap!(gCommunications, core::ptr::null_mut());
                 super::session_objs::comms_delete(c);
                 0
             }
@@ -2468,7 +2455,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::StNewMap => {
-                let terrain = *addr_of!(g::gDefaultTerrain);
+                let terrain = g::get!(gDefaultTerrain);
                 super::map_more::map_new(a[0] as i32, a[1] as i32, a[2] as u32, terrain) as usize as i64
             }
             O::StNewEmptyMap => super::map_more::map_new_empty() as usize as i64,
@@ -2543,22 +2530,22 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::NewFsPath => path_obj::path_object_new() as usize as i64,
             O::NewGraphics => {
-                let sid = gobj::pref().mScreenID as u32;
+                let sid = gobj::with_pref(|p| p.mScreenID as u32);
                 let obj = Box::into_raw(Box::new(core::mem::zeroed::<crate::rts::graphics::EeRtsGraphicsFields>()));
                 crate::rts::graphics::ee_rts_graphics_construct(
                     obj.cast(),
-                    *addr_of!(g::gRasterizer),
+                    g::get!(gRasterizer),
                     sid,
-                    *addr_of!(g::gMouse),
-                    *addr_of!(g::gUIManager),
+                    g::get!(gMouse),
+                    g::get!(gUIManager),
                     ee_dx7sc_flag(screen_dx7_at(sid), 1),
                     0,
                 );
-                *addr_of_mut!(g::gGraphics) = obj.cast();
+                g::set!(gGraphics, obj.cast());
                 0
             }
             O::GfxDelete => {
-                let ptr = core::mem::replace(&mut *addr_of_mut!(g::gGraphics), core::ptr::null_mut());
+                let ptr = g::swap!(gGraphics, core::ptr::null_mut());
                 if !ptr.is_null() {
                     crate::rts::graphics::ee_rts_graphics_destruct(ptr);
                     drop(Box::from_raw(ptr as *mut crate::rts::graphics::EeRtsGraphicsFields));
@@ -2747,14 +2734,6 @@ pub unsafe extern "C" fn ee_units_uu_host_units_set(out: *mut c_void, units: *co
     });
 }
 
-#[repr(C)]
-struct GePhysicalModelObj {
-    m_location: ee_base::math::types::GeTransformation,
-    m_model: *mut c_void,
-    m_scale: f32,
-    m_frame: u32,
-}
-
 /// `EEComplexUnit::mPhysicalModel.Intersects(...)` for `ee_sim::combat::cg_context` (was `Empire Earth.cpp`).
 /// cbindgen:ignore
 #[cfg(not(test))]
@@ -2766,9 +2745,8 @@ pub unsafe extern "C" fn ee_units_cgq_intersects(
     lod: u32,
     scale: f32,
 ) -> i32 {
-    let pm_off = layout().complex_location as usize;
-    let a = &*((*(context as *const usize) + pm_off) as *const GePhysicalModelObj);
-    let b = &*((candidate as usize + pm_off) as *const GePhysicalModelObj);
+    let a = &(*(*(context as *const usize) as *const ee_sim::world::unit::Unit)).physical_model;
+    let b = &(*(candidate as usize as *const ee_sim::world::unit::Unit)).physical_model;
     let l = if segment != 0 {
         let f = *line;
         Ge3DLine { start: Ge3DPoint { x: f[0], y: f[1], z: f[2] }, direction: GeVector { x: f[3], y: f[4], z: f[5] } }
@@ -2777,19 +2755,19 @@ pub unsafe extern "C" fn ee_units_cgq_intersects(
     };
     i32::from(ee_render::ge::physical_walk::ee_ge_physical_scaled_walk(
         ee_render::ge::physical_walk::ee_ge_physical_table(),
-        &a.m_location,
-        a.m_model,
-        a.m_scale,
-        a.m_frame,
-        &b.m_location,
-        b.m_model,
-        b.m_frame,
+        &a.location,
+        a.model as *const _,
+        a.scale,
+        a.frame,
+        &b.location,
+        b.model as *const _,
+        b.frame,
         &l,
         segment != 0,
         lod as u32,
-        b.m_scale,
-        b.m_scale,
-        b.m_scale * scale,
+        b.scale,
+        b.scale,
+        b.scale * scale,
     ))
 }
 

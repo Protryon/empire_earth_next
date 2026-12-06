@@ -78,7 +78,7 @@ fn emit(line: &str) {
     // SAFETY: the registered function takes a NUL-terminated text
     unsafe {
         let f: EeAiBindingTraceOut = std::mem::transmute::<usize, EeAiBindingTraceOut>(out);
-        f(text.as_ptr() as *const c_char);
+        f(text.as_ptr().cast::<c_char>());
     }
 }
 
@@ -116,7 +116,7 @@ pub unsafe fn value_text(l: *mut lua_State, index: c_int, depth: u32, out: &mut 
         LUA_TSTRING => {
             let mut len = 0usize;
             let p = lua_tolstring(l, index, &mut len);
-            let bytes = if p.is_null() { &[][..] } else { std::slice::from_raw_parts(p as *const u8, len) };
+            let bytes = if p.is_null() { &[][..] } else { std::slice::from_raw_parts(p.cast::<u8>(), len) };
             escape(out, bytes);
         }
         LUA_TTABLE => {
@@ -180,7 +180,7 @@ pub unsafe extern "C-unwind" fn ee_ai_binding_trace_enter(state: *mut std::ffi::
     if mode() == 0 {
         return;
     }
-    let l = state as *mut lua_State;
+    let l = state.cast::<lua_State>();
     let text = slots_text(l, 1, lua_gettop(l));
     let name = CStr::from_ptr(name).to_string_lossy();
     emit(&line(&format!("EE-AIB > {name} a="), &text));
@@ -198,7 +198,7 @@ pub unsafe extern "C-unwind" fn ee_ai_binding_trace_leave(
     if mode() == 0 {
         return;
     }
-    let l = state as *mut lua_State;
+    let l = state.cast::<lua_State>();
     let top = lua_gettop(l);
     let text = slots_text(l, top - results + 1, top);
     let name = CStr::from_ptr(name).to_string_lossy();

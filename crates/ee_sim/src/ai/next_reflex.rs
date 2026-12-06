@@ -83,11 +83,11 @@ fn attack_f(u: &UnitView<'_>) -> f32 {
 }
 
 fn disabled(c: &UnitView<'_>) -> bool {
-    crate::world_field!(c.complex(), mIsDisabled)
+    c.complex_fields().mIsDisabled
 }
 
 fn detached(c: &UnitView<'_>) -> bool {
-    crate::world_field!(c.complex(), mIsDetachedFromAI)
+    c.complex_fields().mIsDetachedFromAI
 }
 
 /// The player's per-unit state (`EECPUnitsReflexOn`, `EECPUnitsHolds`)

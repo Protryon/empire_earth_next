@@ -715,14 +715,14 @@ pub unsafe fn ee_tech_civ_matches_premade(
     name_id: *mut i32,
 ) -> bool {
     // SAFETY: the caller's contract
-    let (file, characters, upgrades) = unsafe {
+    unsafe {
         let file = if file.is_null() { &[][..] } else { std::ffi::CStr::from_ptr(file).to_bytes() };
-        (file, character_bytes(name, characters), slice(upgrades, count))
-    };
-    let (matches, id) = tables().matches_premade(file, &characters, upgrades);
-    // SAFETY: the caller's contract
-    unsafe { *name_id = id };
-    matches
+        let characters = character_bytes(name, characters);
+        let upgrades = slice(upgrades, count);
+        let (matches, id) = tables().matches_premade(file, &characters, upgrades);
+        *name_id = id;
+        matches
+    }
 }
 
 /// The number of premade civilizations (`GetNumCivilizations`).

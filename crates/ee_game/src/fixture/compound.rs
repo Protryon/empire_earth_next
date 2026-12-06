@@ -120,11 +120,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                 super::boxsel::LASSO_ON.store(true, std::sync::atomic::Ordering::SeqCst); // each box selection's ids
                                                                                           // each executed input's view (gEEMessageExecutedTestHook, gamecpp globals.rs)
                 let hook: unsafe extern "C" fn(*mut std::ffi::c_void, i32) = message_hook;
-                // SAFETY: the physics' hook pointer, set before a game runs
-                unsafe {
-                    *std::ptr::addr_of_mut!(crate::gamecpp::globals::gEEMessageExecutedTestHook) =
-                        hook as *mut std::ffi::c_void
-                };
+                crate::gamecpp::globals::set!(gEEMessageExecutedTestHook, hook as *mut std::ffi::c_void);
             }
             0
         }

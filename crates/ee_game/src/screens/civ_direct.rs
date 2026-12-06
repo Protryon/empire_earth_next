@@ -32,7 +32,6 @@ use ee_sim::units::player_lists;
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 use ee_sim::world::unit_fields::EeCxxComplexUnit;
 use ee_sim::world::{ClassView, NodeView, PlayerView, StatsView, UnitView, WorldRead, WorldView};
-use ee_sim::world_field;
 
 use crate::app::game_options::EeAppOptionsFields;
 use crate::civilization::EeGameCivFields;
@@ -419,7 +418,7 @@ pub(crate) fn civc_player_fields(player: usize) -> usize {
     if player == 0 {
         0
     } else {
-        ee_sim::world::player_fields::fields_of(player as u64) as usize
+        player + core::mem::offset_of!(ee_sim::world::player::Player, fields)
     }
 }
 
@@ -543,7 +542,7 @@ pub(crate) fn aeh_unit_type(t: usize) -> u64 {
 
 /// `t->mPlanetID`.
 pub(crate) fn aeh_planet(carrier: usize) -> i32 {
-    with_unit(carrier, 0, |u| world_field!(u.complex(), mPlanetID) as i32)
+    with_unit(carrier, 0, |u| u.complex_fields().mPlanetID as i32)
 }
 
 /// `t->mHitPoints`.
@@ -558,27 +557,27 @@ pub(crate) fn aeh_max_hit_points(t: usize) -> i32 {
 
 /// `t->mCamouflageTimer`.
 pub(crate) fn aeh_camouflage_timer(t: usize) -> u64 {
-    with_unit(t, 0, |u| world_field!(u.complex(), mCamouflageTimer) as u64)
+    with_unit(t, 0, |u| u.complex_fields().mCamouflageTimer as u64)
 }
 
 /// `t->mU32C`.
 pub(crate) fn aeh_u32c(t: usize) -> i64 {
-    with_unit(t, 0, |u| world_field!(u.complex(), mU32C) as i64)
+    with_unit(t, 0, |u| u.complex_fields().mU32C as i64)
 }
 
 /// `owner->mStats->mAreaEffectScale`.
 pub(crate) fn aeh_owner_scale(owner: usize) -> f32 {
-    with_unit(owner, 0.0, |u| u.stats().map_or(0.0, |s| world_field!(s.fields(), mAreaEffectScale)))
+    with_unit(owner, 0.0, |u| u.stats().map_or(0.0, |s| s.upgrade().fields.mAreaEffectScale))
 }
 
 /// `owner->mStats->mLeadership`.
 pub(crate) fn aeh_leadership(owner: usize) -> f32 {
-    with_unit(owner, 0.0, |u| u.stats().map_or(0.0, |s| world_field!(s.fields(), mLeadership)))
+    with_unit(owner, 0.0, |u| u.stats().map_or(0.0, |s| s.upgrade().fields.mLeadership))
 }
 
 /// `owner->mUnitClass->mGarrisonBonus`.
 pub(crate) fn aeh_garrison_bonus(owner: usize) -> f32 {
-    with_unit(owner, 0.0, |u| u.class().map_or(0.0, |c| world_field!(c.fields(), mGarrisonBonus)))
+    with_unit(owner, 0.0, |u| u.class().map_or(0.0, |c| c.unit_class().fields.mGarrisonBonus))
 }
 
 /// `((EEUnit*)unit)->mComplexUnit` (the running state's).
@@ -970,7 +969,8 @@ pub(crate) fn civc_type_at(index: usize) -> i64 {
 pub(crate) fn aeh_node_kind(node: usize) -> i64 {
     let t = token();
     // SAFETY: a live tech node
-    unsafe { NodeView::of(&t, node as u64) }.and_then(|n| n.data()).map_or(0, |d| world_field!(d, mKind) as i64)
+    // SAFETY: live tech node data under WorldRead
+    unsafe { NodeView::of(&t, node as u64) }.and_then(|n| n.data()).map_or(0, |d| unsafe { (*d.ptr()).mKind } as i64)
 }
 
 // ---- the builder list box's own members (civ_list_state.rs)

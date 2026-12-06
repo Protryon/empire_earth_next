@@ -53,7 +53,6 @@ mod game {
     use super::*;
     use crate::astar::cm_io;
     use crate::world::{PlayerView, TileView, UnitView, WorldRead, WorldView};
-    use crate::world_field;
 
     fn push(io: &EeCpPlaceIo, a: i64, b: i64) {
         // SAFETY: the operation's list
@@ -66,14 +65,16 @@ mod game {
     }
 
     fn map_tile(x: i64, y: i64) -> Option<u64> {
-        let t = unsafe { WorldRead::begin() };
-        WorldView::global(&t).and_then(|w| w.map()).and_then(|m| m.tile(x, y)).map(|t| t.handle())
+        crate::cp::cp_world_read(|t| {
+            WorldView::global(t).and_then(|w| w.map()).and_then(|m| m.tile(x, y)).map(|t| t.handle())
+        })
     }
 
     /// The area effect `e`'s record (at its head's offset).
     fn effect_fields(e: u64) -> *const crate::tech::area_effect::EeAreaEffectFields {
-        (e as usize + std::mem::offset_of!(crate::world::heads::AreaEffectHead, fields))
-            as *const crate::tech::area_effect::EeAreaEffectFields
+        std::ptr::with_exposed_provenance(
+            e as usize + std::mem::offset_of!(crate::world::heads::AreaEffectHead, fields),
+        )
     }
 
     fn cpp(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b: u64, io: &mut EeCpPlaceIo) -> i64 {
@@ -93,7 +94,7 @@ mod game {
         io: &mut EeCpPlaceIo,
     ) -> Option<i64> {
         // SAFETY: the caller's contract
-        let player = unsafe { (*ctx).player };
+        let player = (*ctx).player;
         let (v0, v1) = (io.v[0], io.v[1]);
         Some(match op {
             // the player's mTechnologies->mCurrentEpoch
@@ -110,12 +111,10 @@ mod game {
             }
             pg::EE_CP_PLACE_TECH_KIND => {
                 let t = WorldRead::begin();
-                let kind = PlayerView::of(&t, player).and_then(|p| p.tech_tree()).and_then(|tr| tr.node(v0)).map(|n| {
-                    n.data().map_or(0, |d| {
-                        let k: i32 = world_field!(d, mKind);
-                        k as i64
-                    })
-                });
+                let kind = PlayerView::of(&t, player)
+                    .and_then(|p| p.tech_tree())
+                    .and_then(|tr| tr.node(v0))
+                    .map(|n| n.data().map_or(0, |d| (*d.ptr()).mKind as i64));
                 match kind {
                     Some(k) => {
                         io.v[0] = k;
@@ -161,7 +160,8 @@ mod game {
                 0
             }
             pg::EE_CP_PLACE_UNIT_INFO => {
-                let (unit_id, class_h) = crate::world::unit::with_units(|units| {
+                let (unit_id, class_h) = crate::cp::cp_world(|w| {
+                    let units = w.units();
                     let Some(id) = units.id_of_handle(a) else { return (None, 0u64) };
                     let c = units.get(id).map_or(0, |u| u.unit.mUnitClass as usize as u64);
                     (Some(id), c)
@@ -184,14 +184,13 @@ mod game {
                 let class = u.class();
                 i.has_class = u8::from(class.is_some());
                 if let Some(c) = class {
-                    let f = c.fields();
                     i.unit_type = c.unit_type() as i32;
-                    i.tile_size = world_field!(f, mTileSize) as i32;
+                    i.tile_size = c.tile_size() as i32;
                     i.category = c.category() as i32;
                     i.family = c.family() as i32;
                     i.technology = c.technology() as i32;
                     i.land_building = u8::from(c.land_building());
-                    i.wall = u8::from(world_field!(f, mIsWall));
+                    i.wall = u8::from(c.wall());
                     i.drop_site = u8::from(drop_site);
                 }
                 i.hit_points = u.hit_points() as i32;
@@ -226,13 +225,14 @@ mod game {
             pg::EE_CP_PLACE_SHORE_NEXT_TO => {
                 extern "C" fn add(list: *mut std::ffi::c_void, x: i32, y: i32) {
                     // SAFETY: the vector below
-                    unsafe { (*(list as *mut Vec<(i64, i64)>)).push((x as i64, y as i64)) }
+                    // SAFETY: the Vec below
+                    unsafe { (*list.cast::<Vec<(i64, i64)>>()).push((x as i64, y as i64)) }
                 }
                 let mut tiles = input_pairs(io);
                 crate::astar::area_shore::ee_astar_continent_shore_next_to(
                     a,
                     v0 as u16,
-                    &mut tiles as *mut Vec<(i64, i64)> as *mut std::ffi::c_void,
+                    std::ptr::from_mut(&mut tiles).cast(),
                     add,
                 );
                 for (x, y) in tiles {
@@ -304,8 +304,7 @@ mod game {
                         q.v[0] = i;
                         cpp(ctx, EE_CP_CENTER_EFFECT_AT, a, 0, &mut q)
                     })
-                    // SAFETY: the unit's live effects
-                    .find(|&e| unsafe { (*effect_fields(e as u64)).mKind } as i64 == AREA_EFFECT_MORALE_FROM_BUILDINGS)
+                    .find(|&e| (*effect_fields(e as u64)).mKind as i64 == AREA_EFFECT_MORALE_FROM_BUILDINGS)
                     .unwrap_or(0)
             }
             // the id of the path area at tile (v0, v1), 0 for none (GetPathAreaAt's CNTQ record as the C++ asked it)
@@ -315,8 +314,13 @@ mod game {
                 if area == 0 {
                     0
                 } else {
-                    // SAFETY: a live path area object of the manager
-                    i64::from(unsafe { (*(area as *const crate::astar::objects::EeAStarPathAreaObj)).rec.id })
+                    i64::from(
+                        (*std::ptr::with_exposed_provenance::<crate::astar::objects::EeAStarPathAreaObj>(
+                            area as usize,
+                        ))
+                        .rec
+                        .id,
+                    )
                 }
             }
             pg::EE_CP_CENTER_DISTANCE_TO_UNIT => {
@@ -341,11 +345,11 @@ mod game {
                 cpp(ctx, EE_CP_CENTER_EFFECT_DIRTY, 0, e, &mut pg::place_io());
                 cpp(ctx, EE_CP_CENTER_EFFECT_RECOUNT, 0, e, &mut pg::place_io());
                 io.v[0] = cpp(ctx, EE_CP_CENTER_EFFECT_LEVEL, 0, e, &mut pg::place_io());
-                // SAFETY: the live effect's template (the C++ dereferenced it)
-                io.v[1] = unsafe {
+                io.v[1] = {
                     let t = (*effect_fields(e)).mTemplate as usize;
                     let tf = t + std::mem::offset_of!(crate::world::heads::AreaEffectTemplateHead, fields);
-                    (*(tf as *const crate::tech::area_effect::EeAreaEffectTemplateFields)).mMaxLevel as i64
+                    (*std::ptr::with_exposed_provenance::<crate::tech::area_effect::EeAreaEffectTemplateFields>(tf))
+                        .mMaxLevel as i64
                 };
                 let mut q = pg::place_io();
                 cpp(ctx, EE_CP_CENTER_EFFECT_RADIUS, 0, e, &mut q);
@@ -358,7 +362,7 @@ mod game {
                 let upgrade = cpp(ctx, EE_CP_CENTER_UPGRADE, 0, 0, &mut q) as u64;
                 let t = WorldRead::begin();
                 let templates: [i32; 4] = crate::world::StatsView::of(&t, upgrade)
-                    .map_or([0; 4], |s| world_field!(s.fields(), mAreaEffectTemplates));
+                    .map_or([0; 4], |s| s.upgrade().fields.mAreaEffectTemplates);
                 for (k, &id) in templates.iter().enumerate() {
                     io.v[k] = i64::from(id as u32);
                 }
@@ -375,19 +379,19 @@ mod game {
         let live = io.v[4] == 1;
         let mut units: Vec<u64> = input_pairs(io).into_iter().map(|p| p.0 as u64).collect();
         let keep = |u: u64| {
-            let Some(id) = crate::world::unit::with_units(|units| units.id_of_handle(u)) else { return false };
-            // SAFETY: simulation thread read
-            let t = unsafe { WorldRead::begin() };
-            UnitView::of_id(&t, id).is_some_and(|v| {
-                let (x, y) = v.tile_xy();
-                v.player().map_or(0, |p| p.handle()) == player
-                    && v.class().is_some_and(|c| c.unit_type() == 0x25)
-                    && (live || !v.is_built())
-                    && v.hit_points() > 0
-                    && x >= i64::from(left)
-                    && x <= i64::from(right)
-                    && y >= i64::from(top)
-                    && y <= i64::from(bottom)
+            let Some(id) = crate::cp::unit_id_of(u) else { return false };
+            crate::cp::cp_world_read(|t| {
+                UnitView::of_id(t, id).is_some_and(|v| {
+                    let (x, y) = v.tile_xy();
+                    v.player().map_or(0, |p| p.handle()) == player
+                        && v.class().is_some_and(|c| c.unit_type() == 0x25)
+                        && (live || !v.is_built())
+                        && v.hit_points() > 0
+                        && x >= i64::from(left)
+                        && x <= i64::from(right)
+                        && y >= i64::from(top)
+                        && y <= i64::from(bottom)
+                })
             })
         };
         crate::units::uu_ffi::collect_units((left, top, right, bottom), keep, &mut units);
@@ -399,7 +403,8 @@ mod game {
 
     /// `EEComplexUnit::DistanceSquaredToUnit(other)` of the complex unit `unit`.
     pub(crate) fn distance_squared_to_unit(unit: u64, other: u64) -> f32 {
-        let (from, to) = crate::world::unit::with_units(|units| {
+        let (from, to) = crate::cp::cp_world(|w| {
+            let units = w.units();
             let from = units.get_by_handle(unit).map_or([0.0; 3], |u| {
                 let m = u.physical_model.location.m;
                 [m[0][3], m[1][3], m[2][3]]

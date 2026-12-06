@@ -29,7 +29,6 @@ use ee_sim::units::group_host::{ee_units_groups_load_active, ee_units_groups_sav
 use ee_sim::units::player_save::EeUnitsPlayerSaveIo;
 use ee_sim::units::save_prim::game::ee_units_save_primitive;
 use ee_sim::units::world_save::*;
-use ee_sim::world::layout::EeWorldLayout;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use ee_sim::world::view::{ClassView, MapView, WorldRead};
 
@@ -77,8 +76,7 @@ fn fields(helper: P) -> *mut EePWorldHelperFields {
 
 /// `&gWorld.mUnits` (the chain's head: its one member, `mFirst`, is what a unit link's pointer reaches).
 fn chain_head() -> P {
-    let l = ee_sim::world::layout::layout();
-    (l.world_address + l.world_units_first) as P
+    super::records::g_world() + core::mem::offset_of!(super::global_objects::WorldM, mUnits)
 }
 
 fn rts<'a>(u: P) -> &'a mut EeUnitsRtsUnitFields {
@@ -98,20 +96,6 @@ fn cxf<'a>(cx: P) -> &'a mut EeUnitsComplexUnitFields {
 
 fn num_players() -> u32 {
     super::message::num_players()
-}
-
-// ---- the members the world layout places (ee_sim world layout.rs, the views' offsets): the map, its tiles' array
-// and unit-region table, a tile's terrain type and first node, a node's unit and next, a player's first unit, a
-// unit's next (were EEPWorldHelper.cpp's one-statement cases)
-
-fn lay() -> &'static EeWorldLayout {
-    ee_sim::world::layout::layout()
-}
-
-/// The member of type T at `object + offset`.
-fn at<T: Copy>(object: P, offset: u64) -> T {
-    // SAFETY: a live object of the world whose member of type T the layout places there
-    unsafe { *((object + offset as usize) as *const T) }
 }
 
 /// `gWorld.mMap` (0: none).
@@ -417,19 +401,21 @@ fn rust_part(file: *mut c_void, load: bool, which: i64) -> Option<i64> {
             cp_state_block(world, file as u64, what + load as u32, file_primitive)
         });
         if let Some(block) = loaded {
-            match block {
-                LoadedCpBlock::Timers => {
-                    ee_sim::world::game_hooks::after_load(Box::new(|| {
-                        crate::sim_world::with_world_mut(|w| w.cp_timers.apply_loaded_timers());
-                    }));
+            ee_sim::world::game_hooks::after_load(Box::new(move || {
+                let zones = crate::sim_world::with_world_mut(|w| match block {
+                    LoadedCpBlock::Timers => {
+                        w.cp_timers.apply_loaded_timers();
+                        None
+                    }
+                    LoadedCpBlock::Claims(zones) => {
+                        w.cp_timers.apply_loaded_claims();
+                        Some(zones)
+                    }
+                });
+                if let Some(zones) = zones {
+                    apply_loaded_zones(zones);
                 }
-                LoadedCpBlock::Claims(zones) => {
-                    ee_sim::world::game_hooks::after_load(Box::new(move || {
-                        crate::sim_world::with_world_mut(|w| w.cp_timers.apply_loaded_claims());
-                        apply_loaded_zones(zones);
-                    }));
-                }
-            }
+            }));
         }
         if load {
             i64::from(r)
@@ -757,7 +743,7 @@ fn player_op(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
     while owned != 0 {
         fill(io, n, owned as u64);
         n += 1;
-        owned = at(owned, lay().unit_next());
+        owned = rts(owned).mNext as P;
     }
     n as i64
 }
@@ -792,7 +778,7 @@ fn gather_ghosts() -> (Vec<P>, Vec<P>) {
             if !(attacker == 0 || world_unit(unit_id(attacker)) == attacker || dead.contains(&attacker)) {
                 dead.push(attacker);
             }
-            u = at(u, lay().unit_next());
+            u = rts(u).mNext as P;
         }
     }
     for p in 0..players as u64 {
@@ -818,7 +804,7 @@ fn gather_ghosts() -> (Vec<P>, Vec<P>) {
                     }
                 }
             }
-            u = at(u, lay().unit_next());
+            u = rts(u).mNext as P;
         }
     }
     (dead, simple)

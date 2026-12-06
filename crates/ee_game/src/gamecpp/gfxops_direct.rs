@@ -94,7 +94,7 @@ mod imp {
         ee_ge_pa_set_index, ee_ge_pa_set_indices, ee_ge_va_set, EeGePolygonArray, EeGeVaField, EeGeVertexArray,
     };
     use ee_render::geval::viewport_ffi::ee_ge_viewport_frustum_planes;
-    use ee_render::gfx::effect_reads::{object_layout, Gobj, GraphicEffect};
+    use ee_render::gfx::effect_reads::{Gobj, GraphicEffect};
     use ee_render::gfx::geffect_table::{ee_gfx_geffect_count, ee_gfx_geffect_get};
     use ee_render::gfx::mesh::{
         EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COLOR, EE_GFX_MESH_COORD, EE_GFX_MESH_NORMAL,
@@ -587,7 +587,7 @@ mod imp {
                 }
                 // gSoundManager (the Rust manager itself): a sound object played for a referenced node, a node stopped
                 O::FxPlayNodeNamed => {
-                    let sample = *((p + ee_sim::world::layout::layout().sound_sample_id as usize) as *const u32) as u32;
+                    let sample = crate::preload_media::sound_sample_id(p);
                     let s = &*crate::preload_media::sound_fields(p);
                     let manager = sound_manager();
                     ee_audio::sound::managerobj::ee_sound_manager_play_node(
@@ -603,7 +603,7 @@ mod imp {
                 // &cx->mAreaEffects)`
                 O::FwGeffMedia => crate::preload_media::ee_preload_effect_media(p as *mut c_void) as i64,
                 O::FwAreaEffect => {
-                    let manager = std::ptr::addr_of_mut!(gobj::gAEManager) as *mut c_void;
+                    let manager = gobj::gAEManager.as_mut_ptr() as *mut c_void;
                     let list = std::ptr::addr_of_mut!(rec::cx(p).mAreaEffects) as *mut c_void;
                     let player = a[1] as u32 as u32;
                     let found = crate::screens::civ_whole_ffi::ee_screens_aem_find(
@@ -796,11 +796,11 @@ mod imp {
                 }
                 // ---- the orbitals and the complex units' physical models
                 O::OvSetSpeed => {
-                    *((p + object_layout().orbital_speed as usize) as *mut f32) = f[0];
+                    (*(p as *mut crate::preload_media::EeOrbital)).mSpeed = f[0];
                     0
                 }
                 O::OvSetModel => {
-                    *((p + object_layout().orbital_model as usize) as *mut usize) = a[0] as usize;
+                    (*(p as *mut crate::preload_media::EeOrbital)).mModel = a[0] as usize as *mut c_void;
                     0
                 }
                 O::RoUnitPhysicalFrame => physical_frame(complex(p)) as i64,
@@ -995,7 +995,11 @@ mod imp {
                     0
                 }
                 O::RoUnitAreaEffectCount => rec::cx(complex(p)).mAffectingAreaEffects.mCount as i64,
-                O::RoComplexLocation => (p + ee_sim::world::layout::layout().complex_location as usize) as i64,
+                O::RoComplexLocation => {
+                    (p + core::mem::offset_of!(ee_sim::world::unit::Unit, physical_model)
+                        + core::mem::offset_of!(ee_sim::world::unit::UnitPhysicalModel, location))
+                        as i64
+                }
                 O::RoWorldUnit => map::world_unit(a[0] as u32 as i64) as i64,
                 O::FxCxGetClass => rec::un(p).mUnitClass as i64,
                 O::FxCxGetAnimation => rec::cx(p).mAnimation as u32 as i64,
@@ -1024,8 +1028,14 @@ mod imp {
                     0
                 }
                 O::PkEntryAssignPhysical => {
-                    let cx = a[0] as usize + ee_sim::world::layout::layout().complex_location as usize;
-                    ee_ge_pm_assign(p as *mut c_void, cx as *const c_void);
+                    let pm = &(*(a[0] as usize as *const ee_sim::world::unit::Unit)).physical_model;
+                    let placed = ee_render::ge::modobj::PlacedModel {
+                        location: pm.location,
+                        model: pm.model as *mut _,
+                        scale: pm.scale,
+                        frame: pm.frame,
+                    };
+                    ee_ge_pm_assign(p as *mut _, core::ptr::from_ref(&placed).cast());
                     0
                 }
                 O::PkEntrySetLocation => {
@@ -1166,15 +1176,16 @@ mod imp {
                     );
                     0
                 }
-                O::RoStatsName => (rec::un(p).mStats as usize + object_layout().stats_name as usize) as i64,
+                O::RoStatsName => {
+                    (rec::un(p).mStats as usize + core::mem::offset_of!(ee_sim::world::UnitClassUpgrade, name)) as i64
+                }
                 O::FxWeaponPoint => {
                     let site = a[0] as i32;
                     let ee_model = a[1] as P;
                     let list = a[2] as P;
                     let has_list = a[3] != 0;
                     let out_start = a[4] as usize as *mut Ge3DPoint;
-                    let loc =
-                        &*((p + ee_sim::world::layout::layout().complex_location as usize) as *const GeTransformation);
+                    let loc = &(*(p as *const ee_sim::world::unit::Unit)).physical_model.location;
                     let mut input =
                         EeCombatWeaponIn { list_present: 1, scale: physical_scale(p), ..Default::default() };
                     for r in 0..4 {
@@ -1183,15 +1194,15 @@ mod imp {
                         }
                     }
                     let mut chain: Vec<[f32; 16]> = Vec::new();
+                    let gobj = ee_model as *const crate::preload_media::EeGameGraphicObject;
                     if !has_list {
                         input.kind = EE_COMBAT_WEAPON_KIND_DEFAULT;
-                        let def = *((ee_model + object_layout().gobj_default_point as usize) as *const Ge3DPoint);
+                        let def = (*gobj).mDefaultPoint;
                         input.top = [def.x, def.y, def.z];
                     } else {
                         let tag_idx = rec::cx(p).mWeaponTagPoint as usize;
                         let point = (*(list as *const EeGfxTagList)).point(tag_idx);
-                        let tp = (ee_model + object_layout().gobj_turret_parts as usize) as *const usize;
-                        if *tp != *tp.add(1) {
+                        if (*gobj).mTurretParts.first != (*gobj).mTurretParts.last {
                             input.kind = EE_COMBAT_WEAPON_KIND_TURRET;
                             let mut part: u32 = 0;
                             if crate::preload_media::ee_preload_find_turret_part(
@@ -1201,8 +1212,7 @@ mod imp {
                             ) == 0
                             {
                                 input.turret = 1;
-                                let angles =
-                                    *((p + object_layout().complex_turret_angles as usize) as *const *const f32);
+                                let angles = rec::cx(p).mTurretAngles as *const f32;
                                 input.yaw = *angles.add(part as usize);
                             }
                         } else {
@@ -1384,8 +1394,7 @@ mod imp {
             O::DkModelHeight => {
                 // SAFETY: `p` is a live `EEComplexUnit*`, `mModel` precedes `mScale` in `GEPhysicalModel`
                 unsafe {
-                    let model =
-                        *((p + object_layout().complex_scale as usize - core::mem::size_of::<usize>()) as *const usize);
+                    let model = (*(p as *const ee_sim::world::unit::Unit)).physical_model.model as usize;
                     let m = ee_render::ge::cppobj::counted::<ee_render::ge::modobj::EeGeModel>(model);
                     let boxes =
                         ee_render::ge::modobj::ee_ge_mod_ptr(m, ee_render::ge::modobj::EeGeModPtr::BoundingBoxes)

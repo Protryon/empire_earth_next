@@ -31,7 +31,6 @@ use crate::tech::tree::{
 };
 
 /// `RTSTechTreeNodeData`'s plain members (ee/EEPlayer.h), copied from the tech tree file's record.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeTechNodeDataFields {
     /// the costs by resource (`Load` zeroes all seven, then copies five)
@@ -125,7 +124,6 @@ impl EeTechNodeDataFields {
 
 /// A node's and an epoch's members (ee/EEPlayer.h: `EETechTreeNode` derives from it and adds none; the nodes and
 /// epochs are made and freed by Rust: tree_objects.rs).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeTechNodeFields {
     pub mIsResearched: bool,
@@ -163,8 +161,28 @@ pub struct EeTechNodeFields {
 
 impl Default for EeTechNodeFields {
     fn default() -> Self {
-        // SAFETY: plain integers, bools and null pointers
-        unsafe { std::mem::zeroed() }
+        Self {
+            mIsResearched: false,
+            mIsObsolete: false,
+            mIsAvailable: false,
+            mPrerequisiteFlags: 0,
+            mIsAllowed: false,
+            mScenEditorObsoleted: false,
+            mIsUnitMediaLoaded: false,
+            mIsCountingSOL: false,
+            mEpoch: 0,
+            mObsoleteEpoch: 0,
+            mResearchDelay: 0,
+            mRequiredSOL: 0,
+            mFirstNodeID: 0,
+            mCurrentSOL: 0,
+            mNextEpoch: 0,
+            mTitleID: 0,
+            mData: std::ptr::null_mut(),
+            mTree: std::ptr::null_mut(),
+            mButton: std::ptr::null_mut(),
+            mLists: 0,
+        }
     }
 }
 
@@ -185,7 +203,6 @@ pub struct EeTechTreeSaved {
 }
 
 /// `EETechTree`'s plain members (ee/EEPlayer.h: `EETechTree` derives from it).
-#[repr(C)]
 #[derive(Debug)]
 pub struct EeTechTreeFields {
     pub mCurrentEpoch: i32,
@@ -226,7 +243,6 @@ impl Default for EeTechTreeFields {
 }
 
 /// A node as the host hands it: the C++ object (for the host's calls) and its two records.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeTechNodeRef {
     pub obj: *mut c_void,
@@ -241,7 +257,6 @@ impl Default for EeTechNodeRef {
 }
 
 /// One host call's values.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeTechHostIo {
     pub node: EeTechNodeRef,

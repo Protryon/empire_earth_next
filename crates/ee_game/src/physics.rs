@@ -363,9 +363,9 @@ mod answers {
             }
             // EE_CHECK_UNIT_LIST(&gWorld.mUnits, "EEPhysics::FlushWorld (start)")
             O::CheckUnitList => {
-                let l = ee_sim::world::layout::layout();
                 crate::rts::units::ffi::ee_rts_unit_check_list(
-                    (l.world_address + l.world_units_first) as usize as *const c_void,
+                    (gc::records::g_world() + core::mem::offset_of!(gc::global_objects::WorldM, mUnits))
+                        as *const c_void,
                     c"EEPhysics::FlushWorld (start)".as_ptr(),
                 );
                 0
@@ -507,7 +507,7 @@ mod sys {
 
 /// The physics' `URandom` member (`mRandom`: the layout's offset).
 fn random_of(p: P) -> *mut ee_base::random::EeURandom {
-    (p + ee_sim::world::layout::layout().physics_random as usize) as *mut ee_base::random::EeURandom
+    (p + core::mem::offset_of!(EePhysicsObject, random)) as *mut ee_base::random::EeURandom
 }
 
 /// `mRandom.Generate()`
@@ -698,15 +698,15 @@ fn player_observer(pl: P) -> bool {
 }
 fn player_game_result(pl: P) -> i64 {
     player_view(pl, |v| {
-        let r: u32 = ee_sim::world_field!(v.saved(), mGameResult);
+        let r: u32 = v.player().saved.mGameResult;
         r as i64
     })
 }
 fn player_civ_chosen(pl: P) -> bool {
-    player_view(pl, |v| ee_sim::world_field!(v.saved(), mCivilizationChosen))
+    player_view(pl, |v| v.player().saved.mCivilizationChosen)
 }
 fn player_shift_mode(pl: P) -> bool {
-    player_view(pl, |v| ee_sim::world_field!(v.fields(), mShiftMode))
+    player_view(pl, |v| v.player().fields.mShiftMode)
 }
 
 /// `f` over the live unit `u`'s view.
@@ -722,7 +722,7 @@ fn unit_player(u: P) -> P {
     unit_view(u, |v| v.player().map_or(0, |pl| pl.handle() as P))
 }
 fn unit_is_citizen(u: P) -> bool {
-    unit_view(u, |v| ee_sim::world_field!(v.complex(), mIsCitizen))
+    unit_view(u, |v| v.complex_fields().mIsCitizen)
 }
 fn unit_id(u: P) -> i64 {
     unit_view(u, |v| v.id() as u32 as i64)
@@ -736,7 +736,7 @@ fn options<'a>() -> &'a crate::app::game_options::EeAppOptionsFields {
 
 /// The client's `mHasLeftGame` (gCommunications an `EEClient`).
 fn client_has_left() -> bool {
-    gc::session_objs::client_tail(gc::globals::get!(gCommunications) as P).mHasLeftGame
+    gc::session_objs::with_client_tail(gc::globals::get!(gCommunications) as P, |t| t.mHasLeftGame)
 }
 
 /// The host's auto-save request to every client and itself (`SendToAllAndWait(new EEMRecord(kMessageLoadOrSaveGame,
@@ -1513,37 +1513,31 @@ fn idle(p: P) {
     gc::h(gc::O::WorldWriteUnlock, 0, &[]);
 }
 
-/// The unit loop's calls (ee_sim units tick.rs; was EEPhysics.cpp's tick host).
-struct UnitTick;
-
-impl ee_sim::units::tick::TickHost for UnitTick {
-    fn set_collision_period(&mut self, _world: &mut ee_sim::World, value: u32) {
-        crate::gamecpp::globals::set!(gCollisionPeriod, value as u32);
-    }
-    fn update_player(&mut self, _world: &mut ee_sim::World, index: u32) {
-        let player = player_at(i64::from(index));
-        if player != 0 {
-            let physics = crate::gamecpp::globals::get!(gPhysics) as P;
-            let time = if physics != 0 { get!(rec(physics), mGameTime) as u32 } else { 0 };
-            crate::gamecpp::player_hosts::player_update(player, time);
-        }
-    }
-    fn step(&mut self, _world: &mut ee_sim::World, _index: u32, id: u32) {
-        let unit = crate::rts::units::ee_rts_unit_resolve(id) as gc::P; // the stepped list's unit
-        crate::gamecpp::globals::set!(gPhysicsSteppingUnit, unit as *mut c_void); // TEST ONLY: named by EE-SIM's random-draw trace
-        unit_step(unit);
-        ee_sim::units::notes::ee_units_note_update_commit(id); // TEST ONLY (USST kind 12)
-    }
-}
-
 /// `UpdateUnits`: the collision period set (the active units spread over `gCollisionDetectionUnit` ticks, at least
 /// 1), every player updated, then each stepped unit stepped (last first); the stepped units' count.
 fn update_units() -> u32 {
     let players = num_players() as u32;
     let detection_unit = crate::gamecpp::globals::get!(gCollisionDetectionUnit) as u32;
-    let count = crate::sim_world::with_world_mut(|world| {
-        ee_sim::units::tick::update_ordered_units(world, &mut UnitTick, players, detection_unit)
-    });
+    crate::sim_world::with_world_mut(|world| world.note_tick());
+    let count = ee_sim::units::tick::run_ordered_units(
+        &mut |value| crate::gamecpp::globals::set!(gCollisionPeriod, value as u32),
+        &mut |index| {
+            let player = player_at(i64::from(index));
+            if player != 0 {
+                let physics = crate::gamecpp::globals::get!(gPhysics) as P;
+                let time = if physics != 0 { get!(rec(physics), mGameTime) as u32 } else { 0 };
+                crate::gamecpp::player_hosts::player_update(player, time);
+            }
+        },
+        &mut |_index, id| {
+            let unit = crate::rts::units::ee_rts_unit_resolve(id) as gc::P; // the stepped list's unit
+            crate::gamecpp::globals::set!(gPhysicsSteppingUnit, unit as *mut c_void); // TEST ONLY: named by EE-SIM's random-draw trace
+            unit_step(unit);
+            ee_sim::units::notes::ee_units_note_update_commit(id); // TEST ONLY (USST kind 12)
+        },
+        players,
+        detection_unit,
+    );
     crate::gamecpp::globals::set!(gPhysicsSteppingUnit, std::ptr::null_mut());
     // TEST ONLY: the step leaves' records (USTM, USST; ee_sim units/notes.rs)
     let physics = crate::gamecpp::globals::get!(gPhysics) as P;

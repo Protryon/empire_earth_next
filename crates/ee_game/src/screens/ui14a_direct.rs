@@ -690,12 +690,12 @@ pub(crate) fn ev_load_unit(form: usize) {
 /// `static_cast<EEServer*>(gCommunications)->mNumLoadResponses = 0`.
 pub(crate) fn server_clear_load_responses() {
     let comms = crate::gamecpp::globals::get!(gCommunications) as usize;
-    crate::gamecpp::session_objs::server_tail(comms).mNumLoadResponses = 0
+    crate::gamecpp::session_objs::with_server_tail(comms, |t| t.mNumLoadResponses = 0);
 }
 /// `static_cast<EEClient*>(gCommunications)->mServerLostAfterLoading`.
 pub(crate) fn ug_server_lost_after_loading() -> bool {
     let comms = crate::gamecpp::globals::get!(gCommunications) as usize;
-    crate::gamecpp::session_objs::client_tail(comms).mServerLostAfterLoading
+    crate::gamecpp::session_objs::with_client_tail(comms, |t| t.mServerLostAfterLoading)
 }
 /// `gWorld.GetCurrentPlayer()->mGroups[group]`.
 pub(crate) fn player_group(group: u32) -> usize {
@@ -1167,7 +1167,7 @@ pub(crate) fn pt_unit_complex(p: usize) -> usize {
 /// `unit->GetPlayer()->mQueued`.
 fn queued_of(unit: usize) -> *mut ee_sim::units::player::EeUnitsQueued {
     // SAFETY: the unit's live player
-    unsafe { (*ee_sim::world::player_fields::fields_of(r::rts(unit).mPlayer as u64)).mQueued }
+    unsafe { (*r::pl_fields(r::rts(unit).mPlayer as usize)).mQueued }
 }
 pub(crate) fn pt_researched(unit: usize) -> i64 {
     let unit_type = r::uc(class_of(unit)).mUnitType;
@@ -1291,10 +1291,8 @@ pub(crate) fn mf_form_gate_create_ghost(rec: usize) {
 }
 /// `unit->mGoalQueues[queue].mGoals` (the complex unit's Rust queue; NULL past the queues).
 fn goal_queue(complex: usize, queue: usize) -> *mut ee_sim::units::goals::EeUnitsGoalQueue {
-    ee_sim::world::unit::with_units(|units| {
-        units.get_by_handle(complex as u64).and_then(|u| u.goal_queues().get(queue).copied())
-    })
-    .unwrap_or(0) as *mut _
+    crate::gamecpp::records::try_with_unit(complex, |u| u.goal_queues().get(queue).copied()).flatten().unwrap_or(0)
+        as *mut _
 }
 pub(crate) fn mg_time_left(unit: usize, queue: i64) -> i64 {
     // SAFETY: the unit's live queue

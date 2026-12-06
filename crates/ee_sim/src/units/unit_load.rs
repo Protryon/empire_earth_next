@@ -152,36 +152,31 @@ impl<H: SaveHost> R<'_, H> {
     }
 }
 
-/// Reads a `long` member (`c_long`) through the record's raw pointer: the old value in, the read value stored.
-macro_rules! rd_long {
-    ($r:expr, $p:expr, $f:ident) => {{
+/// Reads an integer member (`long`, `unsigned long`, `unsigned short`) through the record's raw pointer.
+macro_rules! rd_int {
+    ($r:expr, $p:expr, $f:ident, $op:expr) => {{
         // SAFETY: the caller's pointer names a live record; no reference is held across the host call
         let old = unsafe { std::ptr::read(addr_of!((*$p).$f)) } as i64;
-        let (res, v) = $r.read_i(EE_UNITS_UNIT_LOAD_READ_LONG, old);
+        let (res, v) = $r.read_i($op, old);
         // SAFETY: as above
         unsafe { std::ptr::write(addr_of_mut!((*$p).$f), v as _) };
         res
     }};
+}
+macro_rules! rd_long {
+    ($r:expr, $p:expr, $f:ident) => {
+        rd_int!($r, $p, $f, EE_UNITS_UNIT_LOAD_READ_LONG)
+    };
 }
 macro_rules! rd_ulong {
-    ($r:expr, $p:expr, $f:ident) => {{
-        // SAFETY: the caller's pointer names a live record
-        let old = unsafe { std::ptr::read(addr_of!((*$p).$f)) } as i64;
-        let (res, v) = $r.read_i(EE_UNITS_UNIT_LOAD_READ_ULONG, old);
-        // SAFETY: as above
-        unsafe { std::ptr::write(addr_of_mut!((*$p).$f), v as _) };
-        res
-    }};
+    ($r:expr, $p:expr, $f:ident) => {
+        rd_int!($r, $p, $f, EE_UNITS_UNIT_LOAD_READ_ULONG)
+    };
 }
 macro_rules! rd_ushort {
-    ($r:expr, $p:expr, $f:ident) => {{
-        // SAFETY: the caller's pointer names a live record
-        let old = i64::from(unsafe { std::ptr::read(addr_of!((*$p).$f)) });
-        let (res, v) = $r.read_i(EE_UNITS_UNIT_LOAD_READ_USHORT, old);
-        // SAFETY: as above
-        unsafe { std::ptr::write(addr_of_mut!((*$p).$f), v as u16) };
-        res
-    }};
+    ($r:expr, $p:expr, $f:ident) => {
+        rd_int!($r, $p, $f, EE_UNITS_UNIT_LOAD_READ_USHORT)
+    };
 }
 macro_rules! rd_float {
     ($r:expr, $p:expr, $f:ident) => {{
@@ -659,28 +654,30 @@ fn load_to_late<H: SaveHost>(rd: &mut R<'_, H>, cx: *mut EeUnitsComplexUnitField
 pub unsafe fn ee_units_unit_load(
     ctx: *mut c_void,
     f: EeUnitsUnitSaveFn,
+    unit_handle: u64,
     rts: *mut EeUnitsRtsUnitFields,
     unit: *mut EeUnitsUnitFields,
     complex: *mut EeUnitsComplexUnitFields,
     inp: *const EeUnitsUnitSaveIn,
 ) -> i32 {
-    let mut c_host =
-        crate::units::unit_save::CallbackHost { ctx, f, unit: crate::units::unit_save::complex_handle(rts, complex) };
+    let mut c_host = crate::units::unit_save::CallbackHost {
+        ctx,
+        f,
+        unit: crate::units::unit_save::complex_handle(unit_handle, complex),
+    };
     // the C++ loops' parts in Rust over the callback's statements (dop_save.rs)
     let mut callback = crate::units::dop_save::DopSaveHost { inner: &mut c_host };
-    // the plain stores in place once the layout is registered (unit_save_views.rs); the unit's handle is its
-    // RTSUnit*, the record's address less the record's base
-    let unit_handle = match crate::world::layout::get() {
-        Some(_) if !rts.is_null() => (rts as usize as u64).wrapping_sub(crate::world::heads::RTS_UNIT_FIELDS as u64),
-        _ => 0,
-    };
-    if unit_handle == 0 {
-        // SAFETY: the caller's contract
-        return unsafe { load_with(&mut callback, rts, unit, complex, inp) };
-    }
-    let mut host = crate::units::unit_save_views::ViewLoadHost { inner: &mut callback, unit: unit_handle };
+    // the plain stores in place once the layout is registered (unit_save_views.rs)
+    let view_unit = if crate::world::layout::get().is_some() && !rts.is_null() { unit_handle } else { 0 };
     // SAFETY: the caller's contract
-    unsafe { load_with(&mut host, rts, unit, complex, inp) }
+    unsafe {
+        if view_unit == 0 {
+            load_with(&mut callback, rts, unit, complex, inp)
+        } else {
+            let mut host = crate::units::unit_save_views::ViewLoadHost { inner: &mut callback, unit: view_unit };
+            load_with(&mut host, rts, unit, complex, inp)
+        }
+    }
 }
 
 /// [`ee_units_unit_load`] over a host.
@@ -695,18 +692,17 @@ unsafe fn load_with<H: SaveHost>(
     inp: *const EeUnitsUnitSaveIn,
 ) -> i32 {
     // SAFETY: the caller's contract
-    let inp = unsafe { *inp };
-    if unit.is_null() {
-        // SAFETY: the caller's contract
-        return unsafe { rts_load(host, rts) };
+    unsafe {
+        let inp = *inp;
+        if unit.is_null() {
+            return rts_load(host, rts);
+        }
+        let r = unit_load(host, rts, unit);
+        if complex.is_null() {
+            return r;
+        }
+        complex_load_rest(host, complex, &inp, r)
     }
-    // SAFETY: the caller's contract
-    let r = unsafe { unit_load(host, rts, unit) };
-    if complex.is_null() {
-        return r;
-    }
-    // SAFETY: the caller's contract
-    unsafe { complex_load_rest(host, complex, &inp, r) }
 }
 
 /// The maxima `EEComplexUnit::FinishLoad` turns the saved fractions back into amounts with (the unit's stats' and

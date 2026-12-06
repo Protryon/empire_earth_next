@@ -8,7 +8,6 @@
 use crate::units::dop_save::*;
 use crate::units::unit_load::*;
 use crate::units::unit_save::*;
-use crate::world::layout::layout;
 use ee_base::fs::{CppFile, FsFile, FsWrite};
 use ee_base::math::types::{GeTransformation, U2DPointLong};
 use std::cell::Cell;
@@ -60,13 +59,13 @@ pub unsafe extern "C" fn ee_units_unit_file(
         live_state: u8::from(!complex.is_null() && crate::save_versions::EESaveHasLiveState(major, minor)),
         running_state: u8::from(!complex.is_null() && crate::save_versions::EESaveHasRunningState(major, minor)),
     };
-    let c = &mut ctx as *mut Context as *mut c_void;
+    let c = std::ptr::from_mut(&mut ctx).cast::<c_void>();
     // SAFETY: the caller's contract; the context lives across the call
     let r = unsafe {
         if load {
-            ee_units_unit_load(c, operation, rts, fields, complex, &input)
+            ee_units_unit_load(c, operation, u, rts, fields, complex, &input)
         } else {
-            ee_units_unit_save(c, operation, rts, fields, complex, &input)
+            ee_units_unit_save(c, operation, u, rts, fields, complex, &input)
         }
     };
     if !spare.is_null() {
@@ -81,15 +80,14 @@ pub unsafe extern "C" fn ee_units_unit_file(
 /// # Safety
 /// `ctx` the live [`Context`]; `io` a live record.
 unsafe extern "C" fn operation(ctx: *mut c_void, op: i32, index: u32, io: *mut EeUnitsUnitSaveIo) -> i32 {
-    // SAFETY: the caller's contract
-    let (ctx, io) = unsafe { (&*(ctx as *const Context), &mut *io) };
-    if crate::units::save_prim::is_primitive(op) {
-        // SAFETY: the context's live file
-        return unsafe { crate::units::save_prim::game::ee_units_save_primitive(ctx.file, op, io) };
+    // SAFETY: the caller's contract; `ctx`, `io`, the unit and the file live through the save or load
+    unsafe {
+        let (ctx, io) = (&*ctx.cast::<Context>(), &mut *io);
+        if crate::units::save_prim::is_primitive(op) {
+            return crate::units::save_prim::game::ee_units_save_primitive(ctx.file, op, io);
+        }
+        statement(ctx, op, index, io)
     }
-    // SAFETY: the unit and the file live through the save or load; each statement reads or writes a member of the
-    // unit, as its C++ did
-    unsafe { statement(ctx, op, index, io) }
 }
 
 /// One statement of [`operation`] (its switch).
@@ -101,14 +99,14 @@ unsafe fn statement(ctx: &Context, op: i32, index: u32, io: &mut EeUnitsUnitSave
     let file = ctx.file;
     let mut f = CppFile(file);
     let unit = ctx.unit;
-    let l = layout();
     // SAFETY: the caller's contract (the complex statements are asked of a complex unit only)
     unsafe {
         let cx = crate::units::rec::complex(unit);
-        let location = (unit as usize + l.complex_location as usize) as *mut c_void;
-        let waypoints =
-            *((unit as usize + l.complex_waypoints as usize) as *const *mut crate::units::waypoints::EeUnitsWaypoints);
-        let p = |x: *const u8| x as *const c_void;
+        let (location, waypoints) = crate::units::rec::with_unit_mut(unit, |u| {
+            (std::ptr::addr_of_mut!(u.physical_model.location).cast::<c_void>(), u.waypoints_mut_ptr())
+        })
+        .unwrap_or((std::ptr::null_mut(), std::ptr::null_mut()));
+        let p = |x: *const u8| x.cast::<c_void>();
         let r: i32 = match op {
             EE_UNITS_UNIT_SAVE_PART => match index {
                 EE_UNITS_UNIT_SAVE_PART_PROJECTILE_START => (crate::host::game().ee_ge_3d_point_save)(
@@ -190,7 +188,7 @@ unsafe fn statement(ctx: &Context, op: i32, index: u32, io: &mut EeUnitsUnitSave
                 r
             }
             EE_UNITS_DOPS_SET_LOCATION => {
-                *(location as *mut GeTransformation) = LOCATION.get();
+                *location.cast::<GeTransformation>() = LOCATION.get();
                 0
             }
             EE_UNITS_DOPS_TILE_LOAD => {
@@ -212,7 +210,7 @@ unsafe fn statement(ctx: &Context, op: i32, index: u32, io: &mut EeUnitsUnitSave
                 0
             }
             EE_UNITS_DOPS_SET_SCALE => {
-                *((unit as usize + l.complex_scale as usize) as *mut f32) = io.f;
+                crate::units::rec::with_unit_mut(unit, |u| u.physical_model.scale = io.f);
                 0
             }
             EE_UNITS_DOPS_DEREFERENCE_LAST_ATTACKER => {
@@ -285,7 +283,7 @@ unsafe fn statement(ctx: &Context, op: i32, index: u32, io: &mut EeUnitsUnitSave
             EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_TURRETS => {
                 crate::units::cu_more::game::ee_units_cu_more(
                     crate::units::cu_more::EE_UNITS_CUM_DO_RESIZE_TURRETS,
-                    unit as usize as *mut c_void,
+                    std::ptr::with_exposed_provenance_mut(unit as usize),
                     io.i as i32 as u32 as i64,
                     0,
                     0,

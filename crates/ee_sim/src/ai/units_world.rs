@@ -76,8 +76,7 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
         }
         EE_AI_UNITS_HOST_WALL_CLASS => epoch_class(me, PLCE_WALL_CLASS, crate::cp::place_game::ee_cp_wall_class),
         more::EE_AI_UNITS_HOST_GATE_CLASS => epoch_class(me, PLCE_GATE_CLASS, crate::cp::place_game::ee_cp_gate_class),
-        // SAFETY: the caller's record
-        more::EE_AI_UNITS_HOST_PLACE => i64::from(unsafe { place(me, &mut *(out as *mut more::EeAiUnitsPlace)) }),
+        more::EE_AI_UNITS_HOST_PLACE => i64::from(place(me, &mut *out.cast::<more::EeAiUnitsPlace>())),
         _ => return None,
     })
 }
@@ -135,8 +134,7 @@ unsafe fn place(me: *mut c_void, p: &mut more::EeAiUnitsPlace) -> bool {
     let units: Vec<i64> = if p.units_len == 0 {
         Vec::new()
     } else {
-        // SAFETY: the caller's `units_len` ids
-        unsafe { std::slice::from_raw_parts(p.units, p.units_len) }.iter().map(|&u| u as i64).collect()
+        std::slice::from_raw_parts(p.units, p.units_len).iter().map(|&u| u as i64).collect()
     };
     scope.i(p.unit_type as i64).i(p.mode as i64).i(p.x as i64).i(p.y as i64).i(p.first as i64).i(p.last as i64);
     scope.i(units.len() as i64);
@@ -144,8 +142,7 @@ unsafe fn place(me: *mut c_void, p: &mut more::EeAiUnitsPlace) -> bool {
         scope.i(u);
     }
     scope.i(p.site as i64);
-    // SAFETY: the live computer player
-    let ctx = unsafe { crate::cp::player_game::ctx_of(me as u64) };
+    let ctx = crate::cp::player_game::ctx_of(me as u64);
     let found = crate::cp::place_game::next_place_search(
         &ctx,
         p.unit_type as i32,
@@ -172,7 +169,7 @@ unsafe fn place(me: *mut c_void, p: &mut more::EeAiUnitsPlace) -> bool {
 /// out -> their count (the enemy influence when it is 0 or less).
 fn enemy_near_all(me: *mut c_void, x: i32, y: i32) -> i32 {
     let (table, size) = mod_host_influence();
-    let table = table as *const crate::cp::influence::EeCpInfluence;
+    let table = table.cast::<crate::cp::influence::EeCpInfluence>();
     if table.is_null() {
         return 0;
     }
@@ -180,8 +177,8 @@ fn enemy_near_all(me: *mut c_void, x: i32, y: i32) -> i32 {
     let t = unsafe { WorldRead::begin() };
     let Some(w) = WorldView::global(&t) else { return 0 };
     let Some(map) = w.map() else { return 0 };
-    let flags: u32 = crate::world_field!(map.fields(), mMapCharacteristics);
-    let height: i32 = crate::world_field!(map.rts(), mL195610);
+    let flags: u32 = map.as_map().fields.mMapCharacteristics;
+    let height: i32 = map.as_map().rts.mL195610;
     let small = (flags & 1 == 1 || flags & 4 == 4) && height <= 0x2a;
     let r = if small { 1 } else { size };
     let (left, right, top, bottom) = (x - r, x + r, y - r, y + r);
@@ -204,13 +201,14 @@ fn enemy_near_all(me: *mut c_void, x: i32, y: i32) -> i32 {
     }
     // SAFETY: the map's live regions
     let units = unsafe { &*units_table }.collect(left as i32, top as i32, right as i32, bottom as i32);
+    let unit_ids: Vec<crate::ids::UnitId> =
+        crate::ai::ai_world(|world| units.iter().filter_map(|&u| world.units().id_of_handle(u as u64)).collect());
     let mut n: i32 = 0;
-    for &u in &units {
-        let Some(uid) = crate::world::unit::with_units(|units| units.id_of_handle(u as u64)) else { continue };
+    for uid in unit_ids {
         let Some(v) = UnitView::of_id(&t, uid) else { continue };
         let theirs = v.player().is_none_or(|q| q.handle() != me as u64);
-        let attack: f32 = v.stats().map_or(0.0, |s| crate::world_field!(s.fields(), mAttack));
-        let timer: i32 = crate::world_field!(v.complex(), mTargetSearchTimer);
+        let attack: f32 = v.stats().map_or(0.0, |s| s.upgrade().fields.mAttack);
+        let timer: i32 = v.complex_fields().mTargetSearchTimer;
         if theirs && attack != 0.0 && timer <= 60000 {
             n += 1;
         }

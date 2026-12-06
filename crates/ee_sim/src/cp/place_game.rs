@@ -170,12 +170,10 @@ pub const EE_CP_PLAYER_IS_TRANSPORT: i32 = 331;
 /// # Safety
 /// `ctx` is a call's context; the operation's objects are live.
 pub(crate) unsafe fn host_call(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b: u64, io: &mut EeCpPlaceIo) -> i64 {
-    // SAFETY: the caller's contract (the operations the world views and records answer: place_world.rs)
-    if let Some(r) = unsafe { super::place_world::place_op(ctx, op, a, b, io) } {
+    if let Some(r) = super::place_world::place_op(ctx, op, a, b, io) {
         return r;
     }
-    // SAFETY: as above
-    unsafe { host_cpp(ctx, op, a, b, io) }
+    host_cpp(ctx, op, a, b, io)
 }
 
 /// One one-statement host operation (no multi-statement Rust answer first): [`host_call`]'s, and the cases
@@ -185,13 +183,10 @@ pub(crate) unsafe fn host_call(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b: u64
 /// # Safety
 /// As [`host_call`].
 pub(crate) unsafe fn host_cpp(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b: u64, io: &mut EeCpPlaceIo) -> i64 {
-    // SAFETY: the caller's contract
-    unsafe {
-        if let Some(r) = super::player_world::cpp_op(ctx, op, a, b, io) {
-            return r;
-        }
-        (crate::host::game().ee_cp_player_host)(ctx, op, a, b, io)
+    if let Some(r) = super::player_world::cpp_op(ctx, op, a, b, io) {
+        return r;
     }
+    (crate::host::game().ee_cp_player_host)(ctx, op, a, b, io)
 }
 
 /// An operation's empty values.
@@ -204,8 +199,7 @@ pub(crate) fn place_io() -> EeCpPlaceIo {
 /// # Safety
 /// `list` is the `EeCpPlaceIo::list` of a running operation.
 pub unsafe fn ee_cp_place_push(list: *mut c_void, a: i64, b: i64) {
-    // SAFETY: the caller's contract
-    unsafe { (*(list as *mut Vec<[i64; 2]>)).push([a, b]) }
+    (*list.cast::<Vec<[i64; 2]>>()).push([a, b])
 }
 
 struct Game {
@@ -248,7 +242,7 @@ impl Game {
         let mut out: Vec<[i64; 2]> = Vec::new();
         let mut io = Self::io();
         io.v[..v.len()].copy_from_slice(v);
-        io.input = input.as_ptr() as *const i64;
+        io.input = input.as_ptr().cast();
         io.input_len = input.len();
         io.list = std::ptr::addr_of_mut!(out).cast();
         let r = self.call(op, a, 0, &mut io);
@@ -283,12 +277,10 @@ impl PlaceHost for Game {
         self.q(EE_CP_PLACE_EPOCH, 0, &[]) as i32
     }
     fn drop_off_distance(&mut self) -> i32 {
-        // SAFETY: the computer player's record
-        unsafe { (*self.ctx().fields).mDropOffDistance as i32 }
+        self.ctx().record().mDropOffDistance as i32
     }
     fn tower_spacing(&mut self) -> f32 {
-        // SAFETY: as above
-        unsafe { (*self.ctx().fields).mTowerSpacing }
+        self.ctx().record().mTowerSpacing
     }
     fn town(&mut self) -> Tile {
         let p = self.ctx().town;
@@ -345,30 +337,26 @@ impl PlaceHost for Game {
         if center == 0 {
             return Vec::new();
         }
-        // SAFETY: a live centre
-        unsafe { lists::center(center) }.units.clone()
+        with_center(center, |c| c.units.clone())
     }
     fn center_unit(&mut self, center: u64) -> u32 {
         if center == 0 {
             return u32::MAX;
         }
-        // SAFETY: as above
-        unsafe { lists::center(center) }.main
+        with_center(center, |c| c.main)
     }
     fn center_active(&mut self, center: u64) -> bool {
-        // SAFETY: as above
-        unsafe { lists::center(center) }.active
+        with_center(center, |c| c.active)
     }
     fn center_set_order(&mut self, center: u64, ids: &[u32]) {
-        // SAFETY: as above
-        let c = unsafe { lists::center(center) };
-        for (slot, &id) in c.units.iter_mut().zip(ids) {
-            *slot = id;
-        }
+        with_center(center, |c| {
+            for (slot, &id) in c.units.iter_mut().zip(ids) {
+                *slot = id;
+            }
+        });
     }
     fn center_clear_units(&mut self, center: u64) {
-        // SAFETY: as above
-        unsafe { lists::center(center) }.units.clear();
+        with_center(center, |c| c.units.clear());
     }
     fn center_add_unit(&mut self, center: u64, unit: u64) {
         lists::add_unit(self, center, unit);
@@ -377,8 +365,7 @@ impl PlaceHost for Game {
         if id as i32 != -1 {
             let u = self.world_complex_unit(id);
             let handle = if u != 0 { self.unit_handle(u) } else { lists::EE_CP_LISTS_NONE };
-            // SAFETY: as above
-            unsafe { lists::center(center) }.main = handle;
+            with_center(center, |c| c.main = handle);
             let main = self.resolve(handle);
             if main != 0 {
                 self.unit_reference(main);
@@ -386,8 +373,7 @@ impl PlaceHost for Game {
                 return 3;
             }
         } else {
-            // SAFETY: as above
-            unsafe { lists::center(center) }.main = lists::EE_CP_LISTS_NONE;
+            with_center(center, |c| c.main = lists::EE_CP_LISTS_NONE);
         }
         0
     }
@@ -410,20 +396,18 @@ impl PlaceHost for Game {
         scope != 0
     }
     fn scope_word(&mut self, scope: u64, word: u32) {
-        // SAFETY: a scope this host opened
-        if let Some(s) = unsafe { (scope as *mut pc::EeCpPlaceScope).as_mut() } {
-            s.word(word);
-        }
+        with_scope(scope, |s| s.word(word));
     }
     fn scope_unit(&mut self, scope: u64, unit: u64) {
-        // SAFETY: as above; the host's units are live
-        if let Some(s) = unsafe { (scope as *mut pc::EeCpPlaceScope).as_mut() } {
-            s.record_unit(unit);
-        }
+        with_scope(scope, |s| s.record_unit(unit));
     }
     fn scope_close(&mut self, scope: u64) {
-        // SAFETY: as above
-        let s = if scope == 0 { None } else { Some(*unsafe { Box::from_raw(scope as *mut pc::EeCpPlaceScope) }) };
+        // SAFETY: a scope this host opened
+        let s = if scope == 0 {
+            None
+        } else {
+            Some(*unsafe { Box::from_raw(std::ptr::with_exposed_provenance_mut::<pc::EeCpPlaceScope>(scope as usize)) })
+        };
         pc::scope_end(s, false);
     }
     fn has_player0(&mut self) -> bool {
@@ -733,11 +717,10 @@ impl PlayerHost for Game {
         }
     }
     fn favorite_candidate(&mut self, class: u32, kind: i32, epoch: i32) -> Option<(i32, i32)> {
-        let t = unsafe { crate::world::WorldRead::begin() };
-        let c = crate::world::ClassView::by_index(&t, class as usize)?;
-        let (handle, enabled, ai_kind, unit_type) =
-            (c.handle(), crate::world_field!(c.fields(), mIsEnabled), c.ai_kind(), c.unit_type());
-        drop(t);
+        let (handle, enabled, ai_kind, unit_type) = world_read(|t| {
+            let c = crate::world::ClassView::by_index(t, class as usize)?;
+            Some((c.handle(), c.unit_class().fields.mIsEnabled, c.ai_kind(), c.unit_type()))
+        })?;
         (enabled && super::player_game::favorite_screen(self.ctx(), handle, kind, epoch as i64))
             .then_some((ai_kind as i32, unit_type as i32))
     }
@@ -751,12 +734,12 @@ impl PlayerHost for Game {
         self.q(EE_CP_PLAYER_UNIT_IS_BUILDING, unit, &[]) != 0
     }
     fn unit_research(&mut self, unit: u64) -> Vec<i32> {
-        let Some(id) = crate::world::unit::with_units(|units| units.id_of_handle(unit)) else { return Vec::new() };
-        let t = unsafe { crate::world::WorldRead::begin() };
-        let Some(u) = crate::world::UnitView::of_id(&t, id) else { return Vec::new() };
-        let mut out = vec![u.current_research() as i32];
-        out.extend((0..u.build_queue_len()).map(|q| u.build_queue_technology(q).unwrap_or(0) as i32));
-        out
+        unit_view(unit, |u| {
+            let mut out = vec![u.current_research() as i32];
+            out.extend((0..u.build_queue_len()).map(|q| u.build_queue_technology(q).unwrap_or(0) as i32));
+            out
+        })
+        .unwrap_or_default()
     }
     fn unit_obsolete(&mut self, unit: u64) -> bool {
         self.q(EE_CP_PLAYER_UNIT_OBSOLETE, unit, &[]) != 0
@@ -771,10 +754,30 @@ impl PlayerHost for Game {
         self.q(EE_CP_PLAYER_IS_TRANSPORT, unit, &[]) != 0
     }
     fn cargo(&mut self, unit: u64) -> Vec<u64> {
-        let Some(id) = crate::world::unit::with_units(|units| units.id_of_handle(unit)) else { return Vec::new() };
-        let t = unsafe { crate::world::WorldRead::begin() };
-        crate::world::UnitView::of_id(&t, id)
-            .map_or(Vec::new(), |u| (0..u.cargo_len()).map(|i| u.cargo_handle(i)).collect())
+        unit_view(unit, |u| (0..u.cargo_len()).map(|i| u.cargo_handle(i)).collect()).unwrap_or_default()
+    }
+}
+
+fn world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
+    // SAFETY: simulation thread world read
+    let t = unsafe { crate::world::WorldRead::begin() };
+    f(&t)
+}
+
+fn unit_view<R>(unit: u64, f: impl FnOnce(crate::world::UnitView<'_>) -> R) -> Option<R> {
+    let id = crate::cp::unit_id_of(unit)?;
+    world_read(|t| crate::world::UnitView::of_id(t, id).map(f))
+}
+
+fn with_center<R>(center: u64, f: impl FnOnce(&mut lists::CpCenter) -> R) -> R {
+    // SAFETY: a live centre handle
+    f(unsafe { lists::center(center) })
+}
+
+fn with_scope(scope: u64, f: impl FnOnce(&mut pc::EeCpPlaceScope)) {
+    // SAFETY: a scope this host opened
+    if let Some(s) = unsafe { std::ptr::with_exposed_provenance_mut::<pc::EeCpPlaceScope>(scope as usize).as_mut() } {
+        f(s);
     }
 }
 
@@ -783,11 +786,12 @@ fn game(ctx: &EeCpPlaceCtx) -> Game {
     Game { ctx }
 }
 
-/// # Safety
-/// `ctx`'s placement is live (or null) and not otherwise borrowed during the call.
-unsafe fn state(ctx: &EeCpPlaceCtx) -> Option<&'static mut EeCpPlacement> {
-    // SAFETY: the caller's contract
-    unsafe { ctx.placement.as_mut() }
+/// Runs `f` with the host over `ctx` and its placement state (None when null).
+fn with_state<R>(ctx: &EeCpPlaceCtx, f: impl FnOnce(&mut Game, Option<&mut EeCpPlacement>) -> R) -> R {
+    let mut h = game(ctx);
+    // SAFETY: ctx's placement is live (or null) and not otherwise borrowed during the call.
+    let s = unsafe { ctx.placement.as_mut() };
+    f(&mut h, s)
 }
 
 // ---- the placement's data
@@ -801,8 +805,7 @@ pub fn placement_new() -> *mut EeCpPlacement {
 /// `p` is null or came from [`placement_new`] and is not used after.
 pub unsafe fn placement_free(p: *mut EeCpPlacement) {
     if !p.is_null() {
-        // SAFETY: the caller's contract
-        drop(unsafe { Box::from_raw(p) });
+        drop(Box::from_raw(p));
     }
 }
 
@@ -810,30 +813,28 @@ pub unsafe fn placement_free(p: *mut EeCpPlacement) {
 
 /// `UnitAdded`
 pub fn unit_added(ctx: &EeCpPlaceCtx, unit: u64) {
-    let mut h = game(ctx);
-    // SAFETY: ctx's placement is live for the call
-    if let Some(s) = unsafe { state(ctx) } {
-        pl::unit_added(&mut h, s, unit)
-    }
+    with_state(ctx, |h, s| {
+        if let Some(s) = s {
+            pl::unit_added(h, s, unit);
+        }
+    });
 }
 
 /// `Reset`
 pub fn placement_reset(ctx: &EeCpPlaceCtx) {
-    let mut h = game(ctx);
-    // SAFETY: ctx's placement is live for the call
-    if let Some(s) = unsafe { state(ctx) } {
-        pl::reset(&mut h, s)
-    }
+    with_state(ctx, |h, s| {
+        if let Some(s) = s {
+            pl::reset(h, s);
+        }
+    });
 }
 
 /// `Restore`
 pub fn placement_restore(ctx: &EeCpPlaceCtx) -> i32 {
-    let mut h = game(ctx);
-    // SAFETY: ctx's placement is live for the call
-    match unsafe { state(ctx) } {
-        Some(s) => pl::restore(&mut h, s),
+    with_state(ctx, |h, s| match s {
+        Some(s) => pl::restore(h, s),
         None => 0,
-    }
+    })
 }
 
 /// `EECPCountOwn`
@@ -854,10 +855,7 @@ pub fn next_place_search(
     ids: &[i64],
     site: i32,
 ) -> EeCpPlaceResult {
-    let mut h = game(ctx);
-    // SAFETY: ctx's placement is live for the call
-    let s = unsafe { state(ctx) };
-    pl::next_place_search(&mut h, s.as_deref(), class, mode, [x, y], first, last, ids, site)
+    with_state(ctx, |h, s| pl::next_place_search(h, s.as_deref(), class, mode, [x, y], first, last, ids, site))
 }
 
 /// `EECPGateClass`
@@ -919,8 +917,7 @@ pub unsafe fn center_load(
     minor: u32,
 ) -> i32 {
     let mut h = game(ctx);
-    // SAFETY: the caller's contract
-    let mut f = unsafe { SaveFile::new(file, host) };
+    let mut f = SaveFile::new(file, host);
     let (r, c) = lists::load(&mut h, major, minor, &mut f);
     ctx.record().lists_mut().centers.push(c);
     r
@@ -939,8 +936,7 @@ pub unsafe fn center_save_at(
     minor: u32,
 ) -> i32 {
     let mut h = game(ctx);
-    // SAFETY: the caller's contract
-    let mut f = unsafe { SaveFile::new(file, host) };
+    let mut f = SaveFile::new(file, host);
     let c = ctx.record().lists().handle_at(i);
     lists::save(&mut h, c, major, minor, &mut f)
 }
@@ -1022,10 +1018,7 @@ pub fn avoids_enemies(ctx: &EeCpPlaceCtx, unit: u64) -> bool {
 
 /// `gWorld.mMap->mMapCharacteristics` (0 without a map).
 pub(crate) fn map_characteristics() -> u32 {
-    // SAFETY: a read of the world's map
-    let t = unsafe { crate::world::WorldRead::begin() };
-    let flags: u32 = crate::world::WorldView::global(&t)
-        .and_then(|w| w.map())
-        .map_or(0, |m| crate::world_field!(m.fields(), mMapCharacteristics));
-    flags as u32
+    world_read(|t| {
+        crate::world::WorldView::global(t).and_then(|w| w.map()).map_or(0, |m| m.as_map().fields.mMapCharacteristics)
+    })
 }

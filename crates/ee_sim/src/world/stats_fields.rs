@@ -88,8 +88,15 @@ pub struct EeUnitsUnitClassUpgradeLinks {
 
 impl Default for EeUnitsUnitClassUpgradeLinks {
     fn default() -> Self {
-        // SAFETY: every field is a raw pointer: all zero is each one's default
-        unsafe { std::mem::zeroed() }
+        Self {
+            mUnitClass: std::ptr::null_mut(),
+            mButton: std::ptr::null_mut(),
+            mModel: std::ptr::null_mut(),
+            mCreationSound: std::ptr::null_mut(),
+            mDeathSound: std::ptr::null_mut(),
+            mAcknowledgeSounds: [std::ptr::null_mut(); 2],
+            mSelectionSounds: [std::ptr::null_mut(); 2],
+        }
     }
 }
 

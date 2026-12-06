@@ -91,5 +91,5 @@ pub(crate) fn pick_map_location(x: f32, y: f32) {
 /// `((EESoundObject*)sound)->GetSampleID()` (its member at the world layout's offset).
 pub(crate) fn sound_sample_id(sound: usize) -> u32 {
     // SAFETY: a live sound object's member
-    unsafe { *((sound + ee_sim::world::layout::layout().sound_sample_id as usize) as *const u32) as u32 }
+    crate::preload_media::sound_sample_id(sound)
 }

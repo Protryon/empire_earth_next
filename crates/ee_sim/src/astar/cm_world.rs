@@ -59,11 +59,14 @@ pub unsafe fn ee_astar_forest_regrow(forest: u64, x: i32, y: i32, radius: i32, c
 /// # Safety
 /// `area` a live area.
 pub(crate) unsafe fn ee_astar_area_random_point(area: u64) -> crate::astar::hull::EeHullPoint {
-    let tiles = cm_io::area_tiles(area) as *const ee_base::sparse::EeSparseArray;
+    let tiles = core::ptr::from_ref(cm_io::area_tiles(area));
     if ee_base::sparse::ee_sparse_size(tiles) <= 0 {
         return crate::astar::hull::EeHullPoint::new(0, 0);
     }
-    let random = host(EE_ASTAR_CM_PHYSICS_RANDOM, 0, [0; 4]) as usize as *mut ee_base::random::EeURandom;
+    let random =
+        core::ptr::with_exposed_provenance_mut::<ee_base::random::EeURandom>(
+            host(EE_ASTAR_CM_PHYSICS_RANDOM, 0, [0; 4]) as usize,
+        );
     let p = (*tiles).set.random_point(&mut || ee_base::random::ee_urandom_generate(random));
     crate::astar::hull::EeHullPoint::new(p.x as i32, p.y as i32)
 }

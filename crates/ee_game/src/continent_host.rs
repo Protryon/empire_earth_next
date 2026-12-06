@@ -31,9 +31,7 @@ fn world_map() -> u64 {
 
 /// `gPhysics`
 fn physics() -> usize {
-    let l = ee_sim::world::layout::layout();
-    // SAFETY: the registered address of the `gPhysics` pointer variable
-    unsafe { *(l.physics_pointer as usize as *const usize) }
+    crate::gamecpp::globals::get!(gPhysics) as usize
 }
 
 /// `gPhysics->GetRandom(min, max)`
@@ -102,7 +100,7 @@ pub unsafe extern "C" fn host(_context: *mut c_void, op: i32, io: *mut EeAStarCm
         }
         EE_ASTAR_CM_RANDOM_RANGE => return physics_random_range(io.i[0] as i32, io.i[1] as i32) as i64,
         EE_ASTAR_CM_PHYSICS_RANDOM => {
-            return (physics() + ee_sim::world::layout::layout().physics_random as usize) as i64;
+            return (physics() + core::mem::offset_of!(crate::physics::EePhysicsObject, random)) as i64;
         }
         EE_ASTAR_CM_REGROW_UNIT => {
             // gUnitClassTable[kUnitTypeResEagle]->CreateUnit(x, y, 0, false, NULL)->mComplexUnit

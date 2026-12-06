@@ -42,7 +42,7 @@ mod game {
     /// An `EESoundObject`'s `GetSampleID()`.
     pub(super) fn sample_id(sound: P) -> u32 {
         // SAFETY: a live sound object's member at the world layout's offset
-        unsafe { *((sound + ee_sim::world::layout::layout().sound_sample_id as usize) as *const u32) }
+        crate::preload_media::sound_sample_id(sound)
     }
 
     /// `gMiniMap`'s ping point (`mU1216C`) and its flag (`mB12185`).

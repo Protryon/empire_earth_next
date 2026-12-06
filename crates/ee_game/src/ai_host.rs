@@ -16,7 +16,6 @@ use ee_sim::ai::next_game::next_host::{
 };
 use ee_sim::ai::next_game::schedule::EE_AI_NEXT_HOST_GAME_LOG_TICK;
 use ee_sim::ai::next_game::*;
-use ee_sim::world::layout::layout;
 
 use crate::cp_engine::{ee_cp_engine_by_choice, ee_cp_engine_by_id, ee_cp_engine_classic, EeCpAiEntry};
 use crate::gamecpp::{h, O};
@@ -27,15 +26,6 @@ const ENGINE_NEXT: u8 = 1;
 const PATH_LAND_MASS: i32 = 2;
 /// `kGoalAttackUnit`
 const GOAL_ATTACK_UNIT: u8 = 2;
-
-/// A word of the object at `object + offset`.
-///
-/// # Safety
-/// `object + offset` holds a pointer-sized member.
-unsafe fn word(object: usize, offset: u64) -> usize {
-    // SAFETY: the caller's contract
-    unsafe { *((object + offset as usize) as *const usize) }
-}
 
 /// The bytes of a manifest text.
 ///
@@ -141,8 +131,7 @@ fn engine_log_bytes(bytes: &[u8]) {
 
 /// `gPhysics` (0 without one).
 fn physics() -> usize {
-    // SAFETY: the registered address of the `gPhysics` pointer variable
-    unsafe { *(layout().physics_pointer as usize as *const usize) }
+    crate::gamecpp::globals::get!(gPhysics) as usize
 }
 
 /// The host of the next engine: one operation of next_game.rs's `EE_AI_NEXT_HOST_*` (0 for an unknown one).
@@ -150,7 +139,6 @@ fn physics() -> usize {
 /// # Safety
 /// The operation's objects are live; `out` is its record (or null).
 pub unsafe extern "C" fn ee_ai_next_host(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_void) -> i64 {
-    let l = layout();
     // SAFETY (every arm): the engine hands live objects of the operation, on the simulation thread
     unsafe {
         match op {
@@ -206,7 +194,7 @@ pub unsafe extern "C" fn ee_ai_next_host(op: i32, me: *mut c_void, a: i64, b: i6
                 1
             }
             EE_AI_NEXT_HOST_PENDING_EPOCH => ee_sim::cp::player_game::ee_cp_pl_pending_epoch(me as u64) as i64,
-            EE_AI_NEXT_HOST_RC_COUNT => (*ee_sim::cp::fields::fields_of(me as u64)).lists().centers.len() as i64,
+            EE_AI_NEXT_HOST_RC_COUNT => (*crate::gamecpp::records::cp_fields(me as usize)).lists().centers.len() as i64,
             EE_AI_NEXT_HOST_RESOURCE_USERS => crate::gamecpp::world::ee_gamecpp_world_resource_users(
                 std::ptr::null_mut(),
                 a as usize as *mut c_void,
@@ -231,7 +219,7 @@ pub unsafe extern "C" fn ee_ai_next_host(op: i32, me: *mut c_void, a: i64, b: i6
                     1.0,
                 );
                 // ScaleCost: the computer player's (EEComputerPlayer::ScaleCost)
-                (*ee_sim::cp::fields::fields_of(me as u64)).scale_cost(cost) as i64
+                (*crate::gamecpp::records::cp_fields(me as usize)).scale_cost(cost) as i64
             }
             EE_AI_NEXT_HOST_STATE => next_state_get(me) as usize as i64,
             EE_AI_NEXT_HOST_DEBUG_OUT => {
@@ -248,11 +236,12 @@ pub unsafe extern "C" fn ee_ai_next_host(op: i32, me: *mut c_void, a: i64, b: i6
             }
             // the sim hash: the world's unit chain (`mUnits.mFirst`, a unit's `mTileNode->mNext`), a unit's
             // `GetChecksum(3)` (EEUnit's 0, EEComplexUnit's the cu body's), the shared random's seed, the inputs
-            EE_AI_NEXT_HOST_SIM_FIRST_UNIT => word(l.world_address as usize, l.world_units_first) as i64,
-            EE_AI_NEXT_HOST_SIM_NEXT_UNIT => word(word(a as usize, l.unit_tile_node()), 0) as i64,
+            EE_AI_NEXT_HOST_SIM_FIRST_UNIT => crate::gamecpp::records::world_units_first() as i64,
+            EE_AI_NEXT_HOST_SIM_NEXT_UNIT => crate::gamecpp::records::unit_tile_next(a as usize) as i64,
             EE_AI_NEXT_HOST_SIM_CHECKSUM => {
-                let kind = *((a as usize + l.unit_object_kind() as usize) as *const u8);
-                if kind >= ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+                if crate::gamecpp::records::rts(a as usize).mObjectKind.mValue
+                    >= ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT
+                {
                     ee_sim::units::cu_body::game::ee_units_cu_body(
                         ee_sim::units::cu_life::EE_UNITS_CU_DO_GET_CHECKSUM,
                         a as usize as *mut c_void,
@@ -264,11 +253,10 @@ pub unsafe extern "C" fn ee_ai_next_host(op: i32, me: *mut c_void, a: i64, b: i6
                     0
                 }
             }
-            EE_AI_NEXT_HOST_SIM_SEED => {
-                let random = (physics() + l.physics_random as usize) as *const u32;
-                *random as u32 as i64
+            EE_AI_NEXT_HOST_SIM_SEED => crate::gamecpp::records::physics_obj(physics()).random[0] as i64,
+            EE_AI_NEXT_HOST_SIM_INPUTS => {
+                crate::gamecpp::records::physics_obj(physics()).members.mInputMessagesProcessed as i64
             }
-            EE_AI_NEXT_HOST_SIM_INPUTS => *((physics() + l.physics_inputs as usize) as *const i32) as i64,
             _ => 0,
         }
     }
@@ -330,7 +318,7 @@ pub unsafe extern "C" fn ee_ai_units_host_cpp(
         if let Some(r) = ee_sim::ai::units_bind::native::op(op, me, a, b, c, out) {
             return r;
         }
-        let world = layout().world_address as usize as *mut c_void;
+        let world = crate::gamecpp::records::g_world() as *mut c_void;
         match op {
             EE_AI_UNITS_HOST_UNIT => {
                 if a > 0 {
@@ -355,7 +343,7 @@ pub unsafe extern "C" fn ee_ai_units_host_cpp(
                     c as i32,
                     1.0,
                 );
-                (*ee_sim::cp::fields::fields_of(me as u64)).scale_cost(cost) as i64
+                (*crate::gamecpp::records::cp_fields(me as usize)).scale_cost(cost) as i64
             }
             EE_AI_UNITS_HOST_CAN_BUY => i64::from(
                 crate::gamecpp::msg_direct::player_econ(

@@ -169,7 +169,7 @@ pub fn sweep(h: &mut dyn SweepHost) {
             }
             let Some(c) = u.complex_unit() else { continue };
             let (Some(stats), Some(class)) = (c.stats(), c.class()) else { continue };
-            let velocity: f32 = crate::world_field!(stats.fields(), mMaxVelocity);
+            let velocity: f32 = stats.upgrade().fields.mMaxVelocity;
             let ty = class.unit_type();
             if velocity > 0.0 && mobile.len() < 10 {
                 mobile.push(c.handle());
@@ -190,7 +190,7 @@ pub fn sweep(h: &mut dyn SweepHost) {
             target = newest[(p + k) % n];
         }
         // SAFETY: live units of the world (the views' handles)
-        let view = |u: u64| unsafe { UnitView::of(&t, u) }.expect("a live unit");
+        let view = |u: u64| crate::units::rec::unit_view(&t, u).expect("a live unit");
         if target == 0 || view(target).player().map(|q| q.handle()) == Some(player.handle()) {
             target = *mobile.last().expect("a mobile unit");
         }
@@ -310,7 +310,7 @@ pub fn sweep(h: &mut dyn SweepHost) {
 /// Unit `u`'s view.
 fn view<'t>(t: &'t WorldRead, u: u64) -> Option<UnitView<'t>> {
     // SAFETY: a live unit the sweep handed out
-    unsafe { UnitView::of(t, u) }
+    crate::units::rec::unit_view(t, u)
 }
 
 /// A store on group `g`'s record (`EeUnitsActiveGroupFields`).
@@ -425,11 +425,11 @@ fn record_call(h: &mut dyn SweepHost, case: i64, player: u64, g: u64, units: &[u
                 record_goal(h, &mut r, goal);
             }
         }
-        let c = v.complex();
+        let c = v.complex_fields();
         r.u32(v.command_type());
-        r.u32(crate::world_field!(c, mFormationSlot) as u32);
-        r.i32(crate::world_field!(c, mFormationRank) as i32);
-        r.u32(u32::from(crate::world_field!(c, mIsSpecialAttack)));
+        r.u32(c.mFormationSlot);
+        r.i32(c.mFormationRank);
+        r.u32(u32::from(c.mIsSpecialAttack));
         r.u32(u32::from(v.active_group_handle() == g));
         r.u32(u32::from(v.active_group_handle() != 0));
     }

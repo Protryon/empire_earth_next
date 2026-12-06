@@ -56,17 +56,15 @@ fn tree_state(r: &mut Bytes, t: Tree, player: i32) {
     r.0.extend_from_slice(&b.0);
 }
 
-fn is_epoch<H: TechHost + ?Sized>(h: &mut H, n: EeTechNodeRef) -> bool {
+fn epoch_id<H: TechHost + ?Sized>(h: &mut H, n: EeTechNodeRef) -> Option<i32> {
     // SAFETY: a node of a loaded tree has its data
     let id = unsafe { (*n.data).mID } as i32;
-    tree::is_epoch_id(id, h.epoch_count())
+    tree::is_epoch_id(id, h.epoch_count()).then_some(id)
 }
 
 /// The virtual `ResearchNode`: a node's (TNRS 0) or an epoch's, which researches its own id (TNRS 1).
 pub fn research_node<H: TechHost + ?Sized>(h: &mut H, t: Tree, n: EeTechNodeRef, unit: *mut c_void) -> i32 {
-    if is_epoch(h, n) {
-        // SAFETY: as is_epoch
-        let id = unsafe { (*n.data).mID } as i32;
+    if let Some(id) = epoch_id(h, n) {
         return research_epoch(h, t, n, id, unit);
     }
     if !active() {
@@ -321,9 +319,9 @@ mod tests {
         let mut data = EeTechNodeDataFields { mID: 1, ..Default::default() };
         let n = EeTechNodeRef { obj: std::ptr::null_mut(), node: &mut node, data: &mut data };
         let mut h = Host { log: Vec::new() };
-        assert!(is_epoch(&mut h, n));
+        assert!(epoch_id(&mut h, n).is_some());
         // SAFETY: the test's record
         unsafe { (*n.data).mID = 1001 };
-        assert!(!is_epoch(&mut h, n));
+        assert!(epoch_id(&mut h, n).is_none());
     }
 }

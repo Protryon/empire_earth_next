@@ -56,7 +56,15 @@ use crate::units::uck_kinds::game::ee_units_uck_call;
 use crate::units::ucp_people::game::ee_units_ucp_call;
 
 fn p(h: u64) -> *mut c_void {
-    h as usize as *mut c_void
+    std::ptr::with_exposed_provenance_mut(h as usize)
+}
+
+fn ptr_ref<T>(h: u64) -> *const T {
+    std::ptr::with_exposed_provenance(h as usize)
+}
+
+fn ptr_mut<T>(h: u64) -> *mut T {
+    std::ptr::with_exposed_provenance_mut(h as usize)
 }
 
 /// A statement's answer: 0 (the member returned nothing, or its answer was dropped).
@@ -71,7 +79,7 @@ fn long(v: i64) -> i64 {
 /// `SetVelocity(v)` of the complex unit `unit` (`ee_units_cu_set_velocity(this, this, v)`: its two records).
 fn set_velocity(x: &Ctx<'_>, unit: u64, v: f32) -> Option<i64> {
     let u = crate::units::rec::unit_view(x.t, unit)?;
-    let (f, c) = (u.fields().ptr(), u.complex().ptr() as *mut _);
+    let (f, c) = (u.fields().ptr(), u.complex().ptr().cast_mut());
     // SAFETY: the unit's two records, as the member passed them
     unsafe { crate::units::cu_inline::ee_units_cu_set_velocity(f, c, v) };
     Some(0)
@@ -79,7 +87,7 @@ fn set_velocity(x: &Ctx<'_>, unit: u64, v: f32) -> Option<i64> {
 
 /// The unit's `mStats->GetMaxVelocity()`.
 fn max_velocity(x: &Ctx<'_>) -> Option<f32> {
-    Some(crate::world_field!(x.u()?.stats()?.fields(), mMaxVelocity))
+    Some(x.u()?.stats()?.upgrade().fields.mMaxVelocity)
 }
 
 /// `SetTransformation(*m, true)` of the complex unit `unit`.
@@ -87,16 +95,17 @@ fn max_velocity(x: &Ctx<'_>) -> Option<f32> {
 /// # Safety
 /// `m` is a live transformation.
 unsafe fn set_transformation(unit: u64, m: u64) -> i64 {
-    // SAFETY: the caller's transformation (its rows)
-    let rows = unsafe { &*(m as usize as *const [[f32; 4]; 4]) };
-    // SAFETY: the member's call
-    unsafe { ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_TRANSFORMATION, p(unit), p(m), 1, 0, rows[0][3], rows[1][3], 0.0) };
+    // SAFETY: the caller's transformation (its rows) and the member's call
+    unsafe {
+        let rows = &*ptr_ref::<[[f32; 4]; 4]>(m);
+        ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_TRANSFORMATION, p(unit), p(m), 1, 0, rows[0][3], rows[1][3], 0.0);
+    }
     0
 }
 
 /// `player->mAirTraffic[kind - 1]` (an `EeUnitsAtc*`).
 fn player_atc(player: u64, kind: i64) -> *mut crate::units::atc::EeUnitsAtc {
-    crate::units::uc_view::player_atc(player, kind) as usize as *mut _
+    ptr_mut(crate::units::uc_view::player_atc(player, kind))
 }
 
 /// `ee_units_uca_call(EE_UNITS_UCA_DO_CARRIER_AIRCRAFT, NULL, carrier, 0, player, 0, NULL)`.
@@ -148,20 +157,19 @@ pub(crate) unsafe fn create_unit_at(class: u64, creator: u64, m: u64, player: i6
 
 /// The new unit's `mComplexUnit` (`GetComplexUnit()`, the member read; 0 for no unit).
 ///
-/// # Safety
-/// `unit` 0 or a live unit.
-pub(crate) unsafe fn complex_of(unit: i64) -> i64 {
+/// `unit->mComplexUnit` (0 when `unit` is 0 or not in the arena).
+pub(crate) fn complex_of(unit: i64) -> i64 {
     crate::units::rec::with_unit(unit as u64, |u| u.unit.mComplexUnit as usize as i64).unwrap_or(0)
 }
 
 /// The class's `mCategory` (as `FindResourceOfKind` passes it: 32 bits).
 fn category(x: &Ctx<'_>) -> Option<u32> {
-    Some(crate::world_field!(x.cls()?.fields(), mCategory) as u32)
+    Some(x.cls()?.unit_class().fields.mCategory as u32)
 }
 
 /// The class's `mPhysicsModel`.
 fn physics_model(x: &Ctx<'_>) -> Option<*mut crate::world::unit_class_fields::EeCxxPhysicsModel> {
-    Some(crate::world_field!(crate::units::uc_view::links(&x.cls()?), mPhysicsModel))
+    Some(x.cls()?.links().mPhysicsModel)
 }
 
 /// The live unit `h` the body handed over.
@@ -410,7 +418,7 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             // the ground classes'
             (Kind::Ground, EE_UNITS_UCG_SET_TRANSFORMATION) => set_transformation(unit, a),
             (Kind::Ground, EE_UNITS_UCG_BASE_CREATE_AT) => {
-                let m = a as usize as *const [[f32; 4]; 4];
+                let m = ptr_ref::<[[f32; 4]; 4]>(a);
                 let w = EE_UNITS_UC_DO_BASE_CREATE_UNIT_AT;
                 ee_units_uc_call(w, k, n, c as u64, long(b >> 1), b & 1, null(), m)
             }
@@ -440,7 +448,7 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
                 done(ee_units_cu_body(EE_UNITS_CU_DO_UNLOAD_CARGO_NOW, u, a as i64, 0, 0))
             }
             (Kind::Shots, EE_UNITS_UCS_LAUNCH_SHOT) => {
-                let at = f.as_ptr() as *const [f32; 3];
+                let at = f.as_ptr().cast::<[f32; 3]>();
                 done(ee_units_uc_call(EE_UNITS_UC_DO_LAUNCH_SHOT, k, u, a, b, 0, at, null()))
             }
             // the transports'
@@ -463,12 +471,12 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             (_, EE_UNITS_UC_CARRIER_AIRCRAFT) => carrier_aircraft(o, -1),
             (_, EE_UNITS_UCG_CARRIER_AIRCRAFT) => carrier_aircraft(o, i64::from(x.u()?.player()?.id())),
             (_, EE_UNITS_UC_R_LANDING_POINT) | (_, EE_UNITS_UCA_LANDING_POINT) => {
-                crate::units::landing::ee_units_find_landing_point(unit, f.as_mut_ptr() as *mut [f32; 3]);
+                crate::units::landing::ee_units_find_landing_point(unit, f.as_mut_ptr().cast::<[f32; 3]>());
                 0
             }
             (_, EE_UNITS_UC_R_UPGRADE_INIT) | (_, EE_UNITS_UC_R_UPGRADE_INIT_FINISH) => {
                 let s = crate::world::view::StatsView::of(x.t, a)?;
-                let (sf, cf) = (s.fields().ptr() as *mut _, s.class()?.fields().ptr());
+                let (sf, cf) = (s.fields().ptr().cast_mut(), s.class()?.fields().ptr());
                 if op == EE_UNITS_UC_R_UPGRADE_INIT {
                     crate::units::stats::init(&mut *sf, &*cf);
                 } else {
@@ -484,7 +492,7 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
                 a,
             )),
             (_, EE_UNITS_UCB_TURN_GATE_PART) => {
-                crate::units::ucn_noted::turn_gate_part(&mut *(a as usize as *mut _), b as i32, c as i32) as i64
+                crate::units::ucn_noted::turn_gate_part(&mut *ptr_mut(a), b as i32, c as i32) as i64
             }
             (_, EE_UNITS_UCB_LINK_PART) => {
                 let (from, to) = (x.o()?.complex_unit_handle(), unit_of(x, b as u64)?.complex_unit_handle());
@@ -492,7 +500,7 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             }
             (_, EE_UNITS_UCB_ATC_REMOVE_TAKEOFF) => {
                 let atc = crate::units::uc_view::air_traffic(&x.o()?)?;
-                crate::units::atc::host_remove_from_takeoff_queues(p(atc) as *mut _, o);
+                crate::units::atc::host_remove_from_takeoff_queues(p(atc).cast(), o);
                 0
             }
             (_, EE_UNITS_UCB_NAVY_YARD_FACING) => {
@@ -511,23 +519,23 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             }
             (_, EE_UNITS_UCA_ATC_REMOVE_PLANE) => {
                 let home = p(x.u()?.home_base_handle());
-                crate::units::atc::host_remove_plane(o as *mut _, home, u);
+                crate::units::atc::host_remove_plane(o.cast(), home, u);
                 0
             }
             (_, EE_UNITS_UCA_FIND_NEAREST_AIRPORT) => {
-                crate::units::atc::host_find_nearest_airport(o as *mut _, u) as usize as i64
+                crate::units::atc::host_find_nearest_airport(o.cast(), u) as usize as i64
             }
-            (_, EE_UNITS_UCA_ATC_SLOT_COUNT) => (*(o as *const crate::units::atc::EeUnitsAtc)).slot_count() as i64,
+            (_, EE_UNITS_UCA_ATC_SLOT_COUNT) => (*o.cast::<crate::units::atc::EeUnitsAtc>()).slot_count() as i64,
             (_, EE_UNITS_UCA_ATC_SLOT_AIRPORT) => {
-                (*(o as *const crate::units::atc::EeUnitsAtc)).slot_airport(b as u32) as usize as i64
+                (*o.cast::<crate::units::atc::EeUnitsAtc>()).slot_airport(b as u32) as usize as i64
             }
             (_, EE_UNITS_UCA_ATC_QUEUE_LANDING) => {
                 let home = p(x.u()?.home_base_handle());
-                crate::units::atc::host_queue_request(o as *mut _, home, u, 1) as i64
+                crate::units::atc::host_queue_request(o.cast(), home, u, 1) as i64
             }
             (_, EE_UNITS_UCA_ATC_ADD_WEIGHT) => {
                 let atc = crate::units::uc_view::air_traffic(&x.u()?)?;
-                crate::units::atc::host_add_cargo_weight(p(atc) as *mut _, u);
+                crate::units::atc::host_add_cargo_weight(p(atc).cast(), u);
                 0
             }
             // the one-call statements of round 17 (fork B): the members' Rust bodies, as the members called them
@@ -581,7 +589,7 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             (_, EE_UNITS_UCA_EXPLORE_CENTER) => {
                 let w = crate::units::rust_goal::EE_UNITS_GOAL_EXPLORE_TILE;
                 let mut pt = [0.0f32; 3];
-                crate::units::goal_calls::ee_units_goal_explore_center(w, a as usize as *const _, &mut pt);
+                crate::units::goal_calls::ee_units_goal_explore_center(w, ptr_ref(a), &mut pt);
                 f[0] = pt[0];
                 f[1] = pt[1];
                 0
@@ -597,7 +605,7 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
                     return None;
                 }
                 // EEPhysicsModel's one member, its kind (a long)
-                let kind = *(model as *const i32) as i32;
+                let kind = *model.cast::<i32>();
                 let roll = crate::units::pm::ee_units_pm_compute_roll(kind, u, f[0]);
                 crate::units::rec::with_unit_mut(unit, |me| {
                     if me.complex.mF220 != roll {

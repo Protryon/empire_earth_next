@@ -98,7 +98,7 @@ fn sound_manager() -> usize {
 /// A sound object's `GetSampleID()` (`mSampleID` at the world layout's offset).
 fn sample_id(object: P) -> u32 {
     // SAFETY: a live sound object's member
-    unsafe { *((object + ee_sim::world::layout::layout().sound_sample_id as usize) as *const u32) as u32 }
+    crate::preload_media::sound_sample_id(object)
 }
 
 /// The world's terrain mesh's value `what`.
@@ -391,7 +391,7 @@ fn random(m: P) -> *mut EeURandom {
 /// The game's manager: its record, the analyzer's counts and the host's context (the manager).
 fn game() -> (*mut EeAppAmbientFields, *mut EeAppAmbientCounts, *mut c_void) {
     // SAFETY: the manager's storage (constructed at start-up); only its address is taken
-    let m = std::ptr::addr_of_mut!(super::global_objects::gAmbientSoundManager).cast::<AmbientHead>();
+    let m = super::global_objects::gAmbientSoundManager.as_mut_ptr().cast::<AmbientHead>();
     // SAFETY: in the storage
     (m.cast(), unsafe { std::ptr::addr_of_mut!((*m).mAnalyzer) }, m.cast())
 }
@@ -399,7 +399,7 @@ fn game() -> (*mut EeAppAmbientFields, *mut EeAppAmbientCounts, *mut c_void) {
 /// Initializes `gAmbientSoundManager` in place (was `EEAmbientSoundManager::EEAmbientSoundManager`).
 #[cfg(not(test))]
 pub(crate) unsafe fn init_game() {
-    let m = std::ptr::addr_of_mut!(super::global_objects::gAmbientSoundManager).cast::<AmbientHead>();
+    let m = super::global_objects::gAmbientSoundManager.as_mut_ptr().cast::<AmbientHead>();
     unsafe {
         ambient::clear(&mut (*m).mAnalyzer);
         (*m).mAnalyzer.mForestType = 0;

@@ -46,7 +46,7 @@ impl Tile {
     /// Stable address of this tile inside `Map`'s fixed tile buffer (for transitional handle callers).
     #[inline]
     pub fn as_handle(&self) -> u64 {
-        (self as *const Self) as usize as u64
+        std::ptr::from_ref(self) as usize as u64
     }
 
     /// Terrain kind (`mTerrainType`).
@@ -291,7 +291,7 @@ impl Map {
     /// Stable address of this `Box<Map>` for transitional handle callers.
     #[inline]
     pub fn as_handle(&self) -> u64 {
-        (self as *const Self) as usize as u64
+        std::ptr::from_ref(self) as usize as u64
     }
 
     /// Map side length in tiles (`mSize`).
@@ -506,7 +506,7 @@ impl Map {
 /// `handle` is 0 or a live `Tile` owned by the active `Map` with no aliasing references.
 #[inline]
 pub unsafe fn tile_mut<'a>(handle: u64) -> Option<&'a mut Tile> {
-    (handle != 0).then(|| &mut *(handle as usize as *mut Tile))
+    (handle != 0).then(|| &mut *std::ptr::with_exposed_provenance_mut::<Tile>(handle as usize))
 }
 
 /// Snapshot cursor over a [`Tile`]'s unit list for legacy `FIRST_NODE` / `NODE_UNIT` / `NODE_NEXT`

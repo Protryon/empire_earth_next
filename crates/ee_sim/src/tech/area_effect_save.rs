@@ -16,7 +16,6 @@ use crate::tech::calamity_record::{
 };
 
 /// An effect as its owner unit's id (`-1`: none) and its index in the owner's own list (`-1`: not there).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeAreaEffectSavedRef {
     pub mOwner: u32,
@@ -30,7 +29,6 @@ impl Default for EeAreaEffectSavedRef {
 }
 
 /// One of a unit's own effects: its location and, for a morale from buildings, its recount flag and count.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeAreaEffectSavedOwn {
     pub mX: f32,

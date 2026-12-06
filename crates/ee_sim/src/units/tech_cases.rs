@@ -7,9 +7,6 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 #![cfg_attr(test, allow(dead_code))] // the hooks are the game hosts' (not(test))
 
-#[cfg(not(test))]
-use std::os::raw::c_void;
-
 use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeOp, EeTechTreeOp};
 use crate::tech::tree_objects as to;
 use crate::tech_tree_ids::EETechTreeTechID as T;
@@ -18,7 +15,7 @@ use crate::units::rec::with_unit;
 /// `node->GetBuildTime()`.
 fn build_time(n: usize) -> i64 {
     #[cfg(not(test))]
-    return (crate::host::game().ee_gamecpp_tech_obj_build_time)(n as *mut c_void) as i64;
+    return (crate::host::game().ee_gamecpp_tech_obj_build_time)(std::ptr::with_exposed_provenance_mut(n)) as i64;
     #[cfg(test)]
     {
         let _ = n;
@@ -47,22 +44,24 @@ fn unit_class(u: u64) -> Option<usize> {
     with_unit(u, |unit| unit.unit.mUnitClass as usize)
 }
 
+fn class_fields<'a>(c: usize) -> &'a crate::world::unit_class_fields::EeUnitsUnitClassFields {
+    // SAFETY: a live class
+    unsafe { &(*std::ptr::with_exposed_provenance::<crate::world::UnitClass>(c)).fields }
+}
+
 /// A class's `mTechnology`.
 fn class_technology(c: usize) -> Option<i64> {
-    // SAFETY: a live class
-    Some(unsafe { (*(c as *const crate::world::UnitClass)).fields.mTechnology } as i64)
+    Some(class_fields(c).mTechnology as i64)
 }
 
 /// A class's `GetUnitType()`.
 fn class_unit_type(c: usize) -> Option<i64> {
-    // SAFETY: as above
-    Some(unsafe { (*(c as *const crate::world::UnitClass)).fields.mUnitType } as i64)
+    Some(class_fields(c).mUnitType as i64)
 }
 
 /// A class's `mAIKind`.
 fn class_ai_kind(c: usize) -> Option<u64> {
-    // SAFETY: as above
-    Some(unsafe { (*(c as *const crate::world::UnitClass)).fields.mAIKind } as u64)
+    Some(class_fields(c).mAIKind as u64)
 }
 
 /// A complex unit's `mCurrentResearch`.
@@ -79,7 +78,7 @@ fn tree(player: usize) -> usize {
 /// `tree->Get(id)`.
 fn get(t: usize, id: i64) -> usize {
     // SAFETY: a live tree
-    unsafe { to::tree_get(t as *mut _, id as i32) as usize }
+    unsafe { to::tree_get(std::ptr::with_exposed_provenance_mut(t), id as i32) as usize }
 }
 
 /// `player->mTechnologies->Get(id)`.
@@ -141,7 +140,11 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
             let player = unit_player(unit)?;
             let n = node_of(player, current_research(unit)?);
             #[cfg(not(test))]
-            (crate::host::game().ee_gamecpp_tech_obj_media)(n as *mut c_void, player as *mut c_void, false);
+            (crate::host::game().ee_gamecpp_tech_obj_media)(
+                std::ptr::with_exposed_provenance_mut(n),
+                std::ptr::with_exposed_provenance_mut(player),
+                false,
+            );
             #[cfg(test)]
             let _ = (n, player);
             0
@@ -183,7 +186,7 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
 /// An upgrade's record (`EeUnitsUnitClassUpgradeFields`).
 fn upgrade_fields<'a>(upgrade: usize) -> Option<&'a crate::world::stats_fields::EeUnitsUnitClassUpgradeFields> {
     // SAFETY: a player's live upgrade (the C++ statement dereferenced it)
-    Some(unsafe { &(*(upgrade as *const crate::world::UnitClassUpgrade)).fields })
+    Some(unsafe { &(*std::ptr::with_exposed_provenance::<crate::world::UnitClassUpgrade>(upgrade)).fields })
 }
 
 /// The class host's statement `op` (EEUnitClass.cpp `ee_units_uc_host`; every class kind's host passes these on to
@@ -258,8 +261,7 @@ pub(crate) fn uca(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     Some(match op {
         EE_UNITS_UCA_FIGHTER_USABLE => {
             let n = node_of(to::world_player(b), *UCA_FIGHTERS.get(c as usize)?);
-            // SAFETY: a live node
-            i64::from(available(n) && unsafe { (*to::node(n)).mIsAllowed })
+            i64::from(available(n) && node(n).mIsAllowed)
         }
         EE_UNITS_UCA_FIGHTER_CLASS => node_class(node_of(to::world_player(b), *UCA_FIGHTERS.get(c as usize)?)),
         _ => return uc(op, unit, a),
@@ -370,7 +372,9 @@ pub(crate) fn ub(op: i32, a: u64, c: i64) -> Option<i64> {
         crate::units::uu_body::EE_UNITS_UB_UPGRADE_MODEL => {
             let upgrade = crate::units::player_upgrades::at(a, c as usize) as usize;
             // SAFETY: the player's live upgrade (the C++ statement dereferenced it)
-            unsafe { (*(upgrade as *const crate::world::UnitClassUpgrade)).model_handle() as i64 }
+            unsafe {
+                (*std::ptr::with_exposed_provenance::<crate::world::UnitClassUpgrade>(upgrade)).model_handle() as i64
+            }
         }
         _ => return None,
     })

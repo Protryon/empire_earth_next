@@ -228,11 +228,7 @@ fn action(action: CheatAction, player: u32) {
         }
         CheatAction::EndGame { win } => {
             let local = pl == crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
-            // SAFETY: the physics global, set while a game runs
-            crate::physics::ee_physics_end_game(
-                unsafe { *std::ptr::addr_of!(super::globals::gPhysics) },
-                if win { local } else { !local },
-            );
+            crate::physics::ee_physics_end_game(super::globals::get!(gPhysics), if win { local } else { !local });
         }
         CheatAction::AddResource(resource, amount) => {
             // SAFETY: a live player
@@ -349,7 +345,7 @@ pub unsafe fn ee_gamecpp_cheats_parse(
 /// `gCheatCodes->mRust` (EECheatCodes has no vtable: its first member).
 pub(crate) fn game_cheats() -> *const EeAppCheats {
     // SAFETY: the cheat codes global (made at start-up) and its first member
-    unsafe { *(*std::ptr::addr_of!(super::globals::gCheatCodes) as *const *const EeAppCheats) }
+    unsafe { *(super::globals::get!(gCheatCodes) as *const *const EeAppCheats) }
 }
 
 unsafe extern "C" fn sweep_parse(_: *mut c_void, line: *const c_char, code: *mut i32, parameter: *mut i32) {

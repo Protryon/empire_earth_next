@@ -82,6 +82,30 @@ pub struct EeAStarSubSectorRecord {
     pub is_stale: bool,
 }
 
+impl EeAStarSectorRecord {
+    pub fn lists(&self) -> Option<&EeAStarSectorLists> {
+        // SAFETY: made by init, freed by free
+        unsafe { self.lists.as_ref() }
+    }
+
+    pub fn lists_mut(&mut self) -> Option<&mut EeAStarSectorLists> {
+        // SAFETY: made by init, freed by free
+        unsafe { self.lists.as_mut() }
+    }
+}
+
+impl EeAStarSubSectorRecord {
+    pub fn lists(&self) -> Option<&EeAStarSubSectorLists> {
+        // SAFETY: made by init, freed by free
+        unsafe { self.lists.as_ref() }
+    }
+
+    pub fn lists_mut(&mut self) -> Option<&mut EeAStarSubSectorLists> {
+        // SAFETY: made by init, freed by free
+        unsafe { self.lists.as_mut() }
+    }
+}
+
 impl EeAStarSectorLists {
     /// `mSubSectors.insert((id, sub))`.
     pub fn insert_sub(&mut self, id: u16, sub: u64) {

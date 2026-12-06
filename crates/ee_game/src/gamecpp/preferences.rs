@@ -306,7 +306,7 @@ pub fn ee_gamecpp_prefs_load_options(prefs: *mut c_void) -> i32 {
 
 /// `&gGamePreferences`.
 fn g_prefs() -> *mut c_void {
-    core::ptr::addr_of_mut!(gobj::gGamePreferences).cast()
+    gobj::gGamePreferences.as_mut_ptr().cast()
 }
 
 /// `gGamePreferences.Save()` (game core 24: was the hosts' `PrefSave` case and the screens' shims).

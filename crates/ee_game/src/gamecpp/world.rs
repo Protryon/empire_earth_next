@@ -410,7 +410,7 @@ pub fn ee_gamecpp_world_init(w: *mut c_void) {
 
 /// `gWorld.Clear()` (game core 24: was the hosts' `WorldClear` cases).
 pub fn clear_g_world() {
-    ee_gamecpp_world_clear(core::ptr::addr_of_mut!(super::global_objects::gWorld).cast());
+    ee_gamecpp_world_clear(super::global_objects::gWorld.as_mut_ptr().cast());
 }
 
 /// EEWorld::Clear: tears down the current game (the end statistics, the media, every unit, ghost, effect, calamity
@@ -1653,11 +1653,9 @@ pub fn ee_gamecpp_world_move_to_slot(slot: u8, new_slot: u8, player_index: u8, n
     let id = prts(pl).mPlayerID as u8 as usize;
     let comms = super::globals::get!(gCommunications) as P;
     if crate::gamecpp::net::global().is_server() {
-        let t = super::session_objs::server_tail(comms);
-        t.mFastSelectionID = t.mFastSelection[id];
+        super::session_objs::with_server_tail(comms, |t| t.mFastSelectionID = t.mFastSelection[id]);
     } else {
-        let t = super::session_objs::client_tail(comms);
-        t.mFastSelectionID = t.mFastSelection[id];
+        super::session_objs::with_client_tail(comms, |t| t.mFastSelectionID = t.mFastSelection[id]);
     }
     if crate::gamecpp::records::player_is_human(old) {
         h(O::HumanSetName, old, &[pa(old_name)]);

@@ -1082,8 +1082,13 @@ pub mod game {
         m: *const [[f32; 4]; 4],
     ) -> i64 {
         // SAFETY: the caller's point and transformation
-        let floats = if f.is_null() { [0.0; 4] } else { unsafe { [(*f)[0], (*f)[1], (*f)[2], 0.0] } };
-        let matrix = if m.is_null() { None } else { Some(unsafe { *m }) };
+        // SAFETY: the caller's contract
+        let (floats, matrix) = unsafe {
+            (
+                if f.is_null() { [0.0; 4] } else { [(*f)[0], (*f)[1], (*f)[2], 0.0] },
+                if m.is_null() { None } else { Some(*m) },
+            )
+        };
         dispatch(&mut Game, what, class as usize as u64, unit as usize as u64, a, b, c, floats, matrix)
     }
 

@@ -49,9 +49,7 @@ impl StatusHost for ClsGame {
         self.0.unit(obj)
     }
     fn stats(&mut self, unit: u64) -> *const EeUnitsUnitClassUpgradeFields {
-        let ptr = crate::world::unit::with_units(|units| {
-            units.get_by_handle(unit).map_or(std::ptr::null_mut(), |u| u.unit.mStats)
-        });
+        let ptr = crate::units::rec::with_unit(unit, |u| u.unit.mStats).unwrap_or(std::ptr::null_mut());
         if ptr.is_null() {
             std::ptr::null()
         } else {
@@ -99,8 +97,7 @@ impl StatusHost for ClsGame {
     fn no_vital_buildings(&mut self, unit: u64) -> bool {
         // mNumVitalBuildings < 1
         crate::units::unit_geom::with_unit(unit, |u| {
-            let n: i32 = crate::world_field!(u.player().expect("a unit's player").saved(), mNumVitalBuildings);
-            n < 1
+            u.player().expect("a unit's player").player().saved.mNumVitalBuildings < 1
         })
         .expect("a live unit")
     }
@@ -109,7 +106,8 @@ impl StatusHost for ClsGame {
         // SAFETY: the bodies' caller holds the world
         let t = unsafe { WorldRead::begin() };
         let w = crate::world::WorldView::global(&t).expect("the world");
-        let tick_time: f32 = w.physics().map_or(0.0, |p| crate::world_field!(p, mTickTime));
+        // SAFETY: live physics saved record while `WorldRead` token lives
+        let tick_time: f32 = w.physics().map_or(0.0, |p| unsafe { (*p.ptr()).mTickTime });
         Clock { tick_ms: w.tick_ms(), tick_time, game_time: w.game_time() }
     }
     fn in_cinematic(&mut self) -> bool {

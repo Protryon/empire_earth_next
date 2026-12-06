@@ -192,7 +192,7 @@ fn gs_effects(_: *mut c_void) {
 pub fn ee_gamecpp_gs_render_scene() {
     let mut shadows = Vec::new();
     let mut units = Vec::new();
-    let draw = super::global_objects::pref().mDisplayShadows;
+    let draw = super::global_objects::with_pref(|p| p.mDisplayShadows);
     if draw {
         let frame = lists_view();
         for pair in pairs(&frame.maps[5]) {
@@ -244,9 +244,9 @@ pub fn ee_gamecpp_gs_render_scene() {
 
 fn te_media() -> EeGfxTerrainMedia {
     EeGfxTerrainMedia {
-        mip_levels_to_drop: super::global_objects::pref().mMIPLevelsToDrop as u32,
-        trilinear: super::global_objects::pref().mTrilinearFilter,
-        draw_clouds: super::global_objects::pref().mDisplayClouds,
+        mip_levels_to_drop: super::global_objects::with_pref(|p| p.mMIPLevelsToDrop as u32),
+        trilinear: super::global_objects::with_pref(|p| p.mTrilinearFilter),
+        draw_clouds: super::global_objects::with_pref(|p| p.mDisplayClouds),
     }
 }
 
@@ -374,7 +374,7 @@ pub fn ee_gamecpp_te_render_scene(ro: *mut c_void) {
     let scene = EeGfxTerrainScene {
         context: std::ptr::null_mut(),
         space_map,
-        draw_clouds: super::global_objects::pref().mDisplayClouds,
+        draw_clouds: super::global_objects::with_pref(|p| p.mDisplayClouds),
         orthographic: orthographic(),
         grid: {
             let _ = ro;

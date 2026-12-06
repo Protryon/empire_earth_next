@@ -1037,7 +1037,7 @@ pub fn pobj<'a>(pl: P) -> &'a mut ee_sim::units::player_objects::EeUnitsPlayerOb
 /// Computer player `cp`'s record (`EeCpFields`), read or written in place (`cp` a live `EEComputerPlayer*`).
 pub fn cpf<'a>(cp: P) -> &'a mut ee_sim::cp::fields::EeCpFields {
     // SAFETY: a live computer player the caller holds, on the thread that owns it
-    unsafe { &mut *ee_sim::cp::fields::fields_of(cp as u64) }
+    unsafe { &mut *records::cp_fields(cp) }
 }
 
 /// Computer player `cp`'s pointer members and engine (`EeCpObjects`), read or written in place.
@@ -1078,10 +1078,10 @@ pub(crate) fn crt_fputs(file: P, text: *const std::ffi::c_char) {
 
 /// `gPhysics->mRandom.Generate()` (were `C11CgRandom`): the physics' generator at the layout's offset.
 pub(crate) fn physics_random() -> f32 {
-    let at = ee_sim::world::layout::layout().physics_random as usize;
+    let at = core::mem::offset_of!(crate::physics::EePhysicsObject, random);
     // SAFETY: the live physics (the callers run on the physics thread or under the world) and its URandom member
     unsafe {
-        ee_base::random::ee_urandom_generate((globals::gPhysics as usize + at) as *mut ee_base::random::EeURandom)
+        ee_base::random::ee_urandom_generate((globals::get!(gPhysics) as usize + at) as *mut ee_base::random::EeURandom)
     }
 }
 

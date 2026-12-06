@@ -8,6 +8,7 @@
 #![allow(non_snake_case, non_upper_case_globals, clippy::unnecessary_cast)]
 
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use crate::scenario::event::*;
@@ -15,14 +16,21 @@ use crate::units::upgrade_media::{
     EE_UNITS_MEDIA_ACKNOWLEDGE, EE_UNITS_MEDIA_BUTTON, EE_UNITS_MEDIA_CREATION, EE_UNITS_MEDIA_DEATH,
     EE_UNITS_MEDIA_MODEL, EE_UNITS_MEDIA_SELECTION,
 };
-use crate::world::unit::with_units;
 use crate::world::view::{ClassView, WorldRead};
 
 /// `gEventsEnabled` (ee/EEEvent.h; .data 0x4c5a84 = 1): the events run (EETechTree clears it while it changes the
-/// tree: EEPlayer.cpp's `O::TkEventsEnabled`). Exported under the C++ symbol, as gamecpp globals.rs does.
-#[cfg_attr(windows, export_name = "?gEventsEnabled@@3_NA")]
-#[cfg_attr(not(windows), no_mangle)]
-pub static mut gEventsEnabled: bool = true;
+/// tree: EEPlayer.cpp's `O::TkEventsEnabled`).
+static EVENTS_ENABLED: AtomicBool = AtomicBool::new(true);
+
+/// Read whether scenario events are enabled.
+pub fn events_enabled() -> bool {
+    EVENTS_ENABLED.load(Ordering::Relaxed)
+}
+
+/// Update whether scenario events are enabled.
+pub fn set_events_enabled(enabled: bool) {
+    EVENTS_ENABLED.store(enabled, Ordering::Relaxed);
+}
 
 /// The upgrade calls of `ee_units_upgrade_call` (EEUnitClass.cpp).
 const UPGRADE_MEDIA_SET: i32 = 0;
@@ -41,9 +49,16 @@ fn ptr(v: i64) -> *mut c_void {
     core::ptr::with_exposed_provenance_mut(v as usize)
 }
 
+/// Reads a field from arena unit `u` (returning default if absent).
+fn read_unit<R: Default>(u: i64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> R {
+    crate::scenario::world_views::read_world(|w| {
+        w.units().id_of_handle(u as u64).and_then(|id| w.units().get(id)).map_or_else(R::default, f)
+    })
+}
+
 /// Unit `u`'s `mComplexUnit` (0: none).
 fn complex_of(u: i64) -> i64 {
-    with_units(|units| units.get_by_handle(u as u64).map_or(0, |unit| unit.unit.mComplexUnit as usize as i64))
+    read_unit(u, |unit| unit.unit.mComplexUnit as usize as i64)
 }
 
 /// `EEPlayerClassStats(player, class)`: the player's upgrade of class `class` (0 past the classes or without one).
@@ -95,7 +110,7 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
     // SAFETY (every statement): the caller's contract
     unsafe {
         Some(match op {
-            EE_SCENARIO_EV_EVENTS_ENABLED => gEventsEnabled as i64,
+            EE_SCENARIO_EV_EVENTS_ENABLED => events_enabled() as i64,
             EE_SCENARIO_EV_MAKE_AREA_EFFECTS => {
                 use crate::units::cu_world::EE_UNITS_CU_DO_MAKE_AREA_EFFECTS;
                 crate::units::cu_body::game::ee_units_cu_body(
@@ -117,9 +132,13 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             }
             EE_SCENARIO_EV_SET_FLIGHT => {
                 // mComplexUnit->SetFlightTime(a1) (inline: the member set when it differs)
-                let complex_h = complex_of(a[0]) as u64;
-                with_units(|units| {
-                    if let Some(u) = units.get_by_handle_mut(complex_h) {
+                crate::scenario::world_views::write_world(|w| {
+                    let complex_id = w
+                        .units()
+                        .id_of_handle(a[0] as u64)
+                        .and_then(|id| w.units().get(id))
+                        .and_then(|u| w.units().id_of_handle(u.unit.mComplexUnit as usize as u64));
+                    if let Some(u) = complex_id.and_then(|id| w.units_mut().get_mut(id)) {
                         if u.complex.mFlightTime != a[1] as i32 {
                             u.complex.mFlightTime = a[1] as i32;
                         }
@@ -267,9 +286,7 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             EE_SCENARIO_EV_SET_BEHAVIOR => {
                 // SetBehavior(GetClass()->mBehavior): the class host's statement on the unit and its class
                 use crate::units::uc_create::EE_UNITS_UC_SET_BEHAVIOR;
-                let class = with_units(|units| {
-                    units.get_by_handle(a[0] as u64).map_or(0, |u| u.unit.mUnitClass as usize as i64)
-                });
+                let class = read_unit(a[0], |u| u.unit.mUnitClass as usize as i64);
                 let mut f = [0.0f32; 4];
                 crate::units::uc_body::game::ee_units_uc_host(
                     EE_UNITS_UC_SET_BEHAVIOR,

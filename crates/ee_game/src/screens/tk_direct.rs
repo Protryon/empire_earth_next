@@ -435,7 +435,7 @@ pub(crate) fn mb_file_delete() {
 }
 
 /// The active rasterizer's screen state on the UI manager's screen.
-fn mb_rast() -> &'static mut ee_render::ge::rastobj::EeGeRastScreen {
+fn with_mb_rast<R>(f: impl FnOnce(&mut ee_render::ge::rastobj::EeGeRastScreen) -> R) -> R {
     let screen = direct::manager_call(
         direct::manager_of(core::ptr::null_mut()),
         ee_ui::managerobj::EeUiManagerCall::Screen,
@@ -443,13 +443,13 @@ fn mb_rast() -> &'static mut ee_render::ge::rastobj::EeGeRastScreen {
         0,
         0,
     );
-    crate::rts::ge_direct::rs(ee_render::ge::rastobj::ee_ge_rast_active() as usize, screen as u32)
+    f(crate::rts::ge_direct::rs(ee_render::ge::rastobj::ee_ge_rast_active() as usize, screen as u32))
 }
 pub(crate) fn mb_secondary_surface() -> usize {
-    mb_rast().secondary_surface as usize
+    with_mb_rast(|r| r.secondary_surface as usize)
 }
 pub(crate) fn mb_screen() -> usize {
-    mb_rast().screen as usize
+    with_mb_rast(|r| r.screen as usize)
 }
 /// `screen->CreateSurface(description, &surface)` from the scratch description into the scratch surface.
 fn create_surface(screen: usize, description: S, surface: S) -> i64 {
@@ -565,7 +565,7 @@ pub(crate) fn fpu_set_rounding_mode(mode: u32) {
 
 fn game_window() -> *mut ee_render::ge::smallobj::EeGeWin {
     // SAFETY: the global is the game window or NULL
-    unsafe { ee_render::ge::cppobj::plain(crate::gamecpp::globals::gGameWindow as usize) }
+    unsafe { ee_render::ge::cppobj::plain(crate::gamecpp::globals::get!(gGameWindow) as usize) }
 }
 /// `gGameWindow->GetClientOrigin()` (the origin stored in the window).
 pub(crate) fn game_window_client_origin() {

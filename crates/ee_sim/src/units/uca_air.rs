@@ -934,25 +934,25 @@ pub(crate) mod game {
         c: i64,
         p: *mut f32,
     ) -> i64 {
-        let mut f = [0.0f32; 3];
-        if !p.is_null() {
-            // the opacity chain hands one float, the others a point
-            let n = if what == EE_UNITS_UCA_DO_OPACITY_CHAIN { 1 } else { 3 };
-            // SAFETY: the caller's floats
-            unsafe { f[..n].copy_from_slice(std::slice::from_raw_parts(p, n)) };
+        // SAFETY: the caller's floats / airport slot / output float
+        unsafe {
+            let mut f = [0.0f32; 3];
+            if !p.is_null() {
+                // the opacity chain hands one float, the others a point
+                let n = if what == EE_UNITS_UCA_DO_OPACITY_CHAIN { 1 } else { 3 };
+                f[..n].copy_from_slice(std::slice::from_raw_parts(p, n));
+            }
+            let (class, unit) = (class as usize as u64, unit as usize as u64);
+            if what == EE_UNITS_UCA_DO_LANDABLE_OP {
+                let slot = &mut *(a as usize as *mut u64);
+                return landable_op(&mut GameA, b as i32, class, unit, c, slot);
+            }
+            let r = run(&mut GameA, what, class, unit, b, &mut f);
+            if what == EE_UNITS_UCA_DO_GROUND_HEIGHT {
+                *(a as usize as *mut f32) = f[0];
+            }
+            r
         }
-        let (class, unit) = (class as usize as u64, unit as usize as u64);
-        if what == EE_UNITS_UCA_DO_LANDABLE_OP {
-            // SAFETY: the caller's airport slot (an `EEComplexUnit*`)
-            let slot = unsafe { &mut *(a as usize as *mut u64) };
-            return landable_op(&mut GameA, b as i32, class, unit, c, slot);
-        }
-        let r = run(&mut GameA, what, class, unit, b, &mut f);
-        if what == EE_UNITS_UCA_DO_GROUND_HEIGHT {
-            // SAFETY: the caller's output float
-            unsafe { *(a as usize as *mut f32) = f[0] };
-        }
-        r
     }
 }
 

@@ -350,12 +350,14 @@ pub unsafe fn ee_units_complex_copy(
     input: *const EeUnitsComplexCopyIn,
 ) {
     // SAFETY: the caller's contract; the copies are made from a value of the other record
-    let other = unsafe { *other };
-    let cx = unsafe { &mut *cx };
-    match block {
-        0 => copy_first(cx, &other, unsafe { &*input }),
-        1 => copy_second(cx, &other),
-        _ => copy_third(cx, &other),
+    unsafe {
+        let other = *other;
+        let cx = &mut *cx;
+        match block {
+            0 => copy_first(cx, &other, &*input),
+            1 => copy_second(cx, &other),
+            _ => copy_third(cx, &other),
+        }
     }
 }
 
@@ -379,9 +381,10 @@ pub unsafe fn ee_units_complex_dump(
     ctx: *mut c_void,
 ) {
     // SAFETY: the caller's contract; the text is made before the write is called
-    let text = unsafe { dump(part, &*rts, &*unit, &*cx, &*class, &*stats, &*d) };
-    // SAFETY: the caller's contract
-    unsafe { write(ctx, text.as_ptr().cast(), text.len()) };
+    unsafe {
+        let text = dump(part, &*rts, &*unit, &*cx, &*class, &*stats, &*d);
+        write(ctx, text.as_ptr().cast(), text.len());
+    }
 }
 
 #[cfg(test)]

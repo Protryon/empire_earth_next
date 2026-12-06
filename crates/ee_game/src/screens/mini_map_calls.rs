@@ -167,12 +167,11 @@ fn mm_point(c: &mut impl Cpp, map: usize, press: bool) -> Ge2DPoint {
     let rect = c.mm_map_rect(map);
     let (w, h) = (c.mm_rect_right(rect) - c.mm_rect_left(rect), c.mm_rect_bottom(rect) - c.mm_rect_top(rect));
     let scale = ee_render::gfx::minimap::map_scale(width, height, w, h);
-    let b = c.mm_bounds();
     let bounds = GeRectangle {
-        left: c.mm_rect_left(b),
-        top: c.mm_rect_top(b),
-        right: c.mm_rect_right(b),
-        bottom: c.mm_rect_bottom(b),
+        left: c.mm_bounds_edge(0),
+        top: c.mm_bounds_edge(1),
+        right: c.mm_bounds_edge(2),
+        bottom: c.mm_bounds_edge(3),
     };
     if press {
         ee_render::gfx::minimap::press_point_scaled(mouse, origin, scale, &bounds)

@@ -59,12 +59,18 @@ impl Effect {
     fn fields(self) -> EeDataGraphicEffectFields {
         // SAFETY: a live effect's record base (the layout's)
         unsafe {
-            std::ptr::read_unaligned((self.0 + layout().geffect_fields as usize) as *const EeDataGraphicEffectFields)
+            std::ptr::read_unaligned(std::ptr::with_exposed_provenance::<EeDataGraphicEffectFields>(
+                self.0 + layout().geffect_fields as usize,
+            ))
         }
     }
     fn word(self, off: u64, i: usize) -> usize {
         // SAFETY: a live effect's pointer member
-        unsafe { std::ptr::read_unaligned((self.0 + off as usize + i * std::mem::size_of::<usize>()) as *const usize) }
+        unsafe {
+            std::ptr::read_unaligned(std::ptr::with_exposed_provenance::<usize>(
+                self.0 + off as usize + i * std::mem::size_of::<usize>(),
+            ))
+        }
     }
     fn object(self) -> usize {
         self.word(layout().geffect_object, 0)
@@ -74,7 +80,7 @@ impl Effect {
         [self.word(l.geffect_linked, 0), self.word(l.geffect_linked, 1), self.word(l.geffect_linked, 2)]
     }
     fn count_load(self, delta: i32) {
-        let at = (self.0 + layout().geffect_num_loads as usize) as *mut i32;
+        let at: *mut i32 = std::ptr::with_exposed_provenance_mut(self.0 + layout().geffect_num_loads as usize);
         // SAFETY: the effect's `mNumLoads`
         unsafe { std::ptr::write_unaligned(at, std::ptr::read_unaligned(at).wrapping_add(delta)) }
     }
@@ -83,7 +89,9 @@ impl Effect {
 /// A graphic object's `mMediaCount` (its `EeDataMediaUse` base).
 pub fn media_count(object: usize) -> u32 {
     // SAFETY: a live graphic object's use count base
-    unsafe { (&*((object + layout().gobj_media_use as usize) as *const EeDataMediaUse)).count() }
+    unsafe {
+        (&*std::ptr::with_exposed_provenance::<EeDataMediaUse>(object + layout().gobj_media_use as usize)).count()
+    }
 }
 
 /// `RecordNotPreloaded` (0xd723c): the effect's id, when its graphic is not loaded yet.
@@ -101,10 +109,10 @@ fn load(effect: Effect, on_demand: bool, host: &EeGfxGeffectHost) {
         if on_demand {
             record_not_preloaded(effect);
         }
-        (host.media_load)(object as *mut c_void);
+        (host.media_load)(std::ptr::with_exposed_provenance_mut(object));
     } else {
         for m in kind_list(effect.fields().mKind) {
-            (host.media_load)(m as *mut c_void);
+            (host.media_load)(std::ptr::with_exposed_provenance_mut(m));
         }
     }
     for linked in effect.linked() {
@@ -118,10 +126,10 @@ fn unload(effect: Effect, host: &EeGfxGeffectHost) {
     effect.count_load(-1);
     let object = effect.object();
     if object != 0 {
-        (host.media_unload)(object as *mut c_void);
+        (host.media_unload)(std::ptr::with_exposed_provenance_mut(object));
     } else {
         for m in kind_list(effect.fields().mKind) {
-            (host.media_unload)(m as *mut c_void);
+            (host.media_unload)(std::ptr::with_exposed_provenance_mut(m));
         }
     }
     for linked in effect.linked() {
@@ -149,7 +157,7 @@ pub unsafe fn ee_gfx_geffect_table_set(effects: *const *mut c_void, count: usize
 
 /// `EEGraphicEffect::Get(index)`: NULL past the end.
 pub fn ee_gfx_geffect_get(index: u32) -> *mut c_void {
-    EFFECTS.read().unwrap().get(index as usize).copied().unwrap_or(0) as *mut c_void
+    std::ptr::with_exposed_provenance_mut(EFFECTS.read().unwrap().get(index as usize).copied().unwrap_or(0))
 }
 
 /// `EEGraphicEffect::GetCount()`.
@@ -181,7 +189,10 @@ pub unsafe fn ee_gfx_geffect_sort_media(media: *const *mut c_void, count: usize)
             let kind = (m != 0).then(|| {
                 // SAFETY: a live graphic object's record base
                 unsafe {
-                    std::ptr::read_unaligned((m + l.gobj_fields as usize) as *const EeDataGraphicObjectFields).mKind
+                    std::ptr::read_unaligned(std::ptr::with_exposed_provenance::<EeDataGraphicObjectFields>(
+                        m + l.gobj_fields as usize,
+                    ))
+                    .mKind
                 }
             });
             (m, kind)
@@ -203,7 +214,7 @@ pub fn ee_gfx_geffect_kind_count(kind: i32) -> u32 {
 /// The graphic `index` of `kind` (`GetMedia`'s random pick; NULL out of range).
 pub fn ee_gfx_geffect_kind_at(kind: i32, index: i32) -> *mut c_void {
     let list = kind_list(kind);
-    usize::try_from(index).ok().and_then(|i| list.get(i)).copied().unwrap_or(0) as *mut c_void
+    std::ptr::with_exposed_provenance_mut(usize::try_from(index).ok().and_then(|i| list.get(i)).copied().unwrap_or(0))
 }
 
 /// `Load(on_demand)` (0xd7100): a use counted (`mNumLoads`), the graphic loaded (recording the effect when used on

@@ -203,10 +203,18 @@ mod game {
             ignore: i32,
             flag: &mut u8,
         ) -> bool {
-            // SAFETY: local flag pointer
-            unsafe {
-                f::ee_units_uu_can_place_unit_on_tile(player, unit, unit_type, x, y, u8::from(skip), ignore, flag) != 0
+            let (ok, f) = f::can_place_unit_on_tile(f::PlaceTileCheck {
+                player,
+                unit,
+                unit_type,
+                tile: [x, y],
+                skip_player_checks: skip,
+                ignore_owner: ignore != 0,
+            });
+            if let Some(f) = f {
+                *flag = u8::from(f);
             }
+            ok
         }
         fn editor_can_place(&mut self, player: u64, unit_type: i32, at: [f32; 3], x: i32, y: i32) -> bool {
             f::editor_can_place(player, unit_type, at, x, y)
@@ -218,18 +226,14 @@ mod game {
 
 /// `EEGetDopplerPitch(unit, sound, outVolume, outPan, outPitch)`: the pitch of the unit's complex unit's velocity
 /// and location from the camera (`camera` the world's transformation's position).
-///
-/// # Safety
-/// `unit` a live unit with a complex unit; `pitch` writable.
 #[cfg(not(test))]
-pub unsafe fn ee_units_uu_doppler_pitch_of(unit: u64, volume: f32, cx: f32, cy: f32, cz: f32, pitch: *mut f32) {
+pub(crate) fn doppler_pitch_of(unit: u64, volume: f32, camera: [f32; 3], pitch: &mut f32) {
     let (velocity, location) = crate::units::unit_geom::with_unit(unit, |u| {
         let c = u.complex_unit().expect("a unit's complex unit");
-        (crate::world_field!(c.complex(), mVelocity), c.transform())
+        (c.complex_fields().mVelocity, c.transform())
     })
     .expect("a live unit");
-    // SAFETY: the caller's pointer
-    crate::units::uu_ffi::doppler_pitch(unit, volume, velocity, &location, [cx, cy, cz], unsafe { &mut *pitch });
+    crate::units::uu_ffi::doppler_pitch(unit, volume, velocity, &location, camera, pitch);
 }
 
 /// `EEFindFreeFarm`

@@ -125,29 +125,26 @@ pub(crate) struct CallbackHost {
 
 impl SaveHost for CallbackHost {
     fn op(&mut self, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> i32 {
-        #[cfg(not(test))]
-        if self.unit != 0 {
-            // SAFETY: the live unit the save or load is for
-            if let Some(r) = unsafe { crate::units::cu_view::save_view(self.unit, op, index, io) } {
-                return r;
+        // SAFETY: the live unit and C++ callback/context for this save or load
+        unsafe {
+            #[cfg(not(test))]
+            if self.unit != 0 {
+                if let Some(r) = crate::units::cu_view::save_view(self.unit, op, index, io) {
+                    return r;
+                }
+                if let Some(r) = crate::units::dop_fwd_view::save_fwd(self.unit, op, io) {
+                    return r;
+                }
             }
-            // SAFETY: as above
-            if let Some(r) = unsafe { crate::units::dop_fwd_view::save_fwd(self.unit, op, io) } {
-                return r;
-            }
+            (self.f)(self.ctx, op, index, io)
         }
-        // SAFETY: the C++ caller's callback and context
-        unsafe { (self.f)(self.ctx, op, index, io) }
     }
 }
 
-/// The complex unit's handle of a save's or load's records (its `RTSUnit*`: the record's address less the record's
-/// base; 0 without the layout or for a unit that is not complex).
-pub(crate) fn complex_handle(rts: *const EeUnitsRtsUnitFields, complex: *const EeUnitsComplexUnitFields) -> u64 {
+/// The complex unit's handle for a save or load (0 without the layout or for a unit that is not complex).
+pub(crate) fn complex_handle(unit_handle: u64, complex: *const EeUnitsComplexUnitFields) -> u64 {
     match crate::world::layout::get() {
-        Some(_) if !rts.is_null() && !complex.is_null() => {
-            (rts as usize as u64).wrapping_sub(crate::world::heads::RTS_UNIT_FIELDS as u64)
-        }
+        Some(_) if unit_handle != 0 && !complex.is_null() => unit_handle,
         _ => 0,
     }
 }
@@ -196,19 +193,17 @@ impl<H: SaveHost> W<'_, H> {
     }
 }
 
-/// Reads a plain member through the record's raw pointer.
+/// Reads a plain member from a live record reference.
 macro_rules! get {
     ($p:expr, $f:ident) => {
-        // SAFETY: the caller's pointer names a live record
-        unsafe { std::ptr::read(std::ptr::addr_of!((*$p).$f)) }
+        $p.$f
     };
 }
 
 /// A `bool` member's byte (0 or 1).
 macro_rules! flag {
     ($p:expr, $f:ident) => {
-        // SAFETY: the caller's pointer names a live record
-        unsafe { crate::units::unit_fields::bool_byte(std::ptr::addr_of!((*$p).$f)) }
+        u8::from($p.$f)
     };
 }
 
@@ -224,10 +219,7 @@ fn fraction(value: i64, max: i64) -> f32 {
 
 /// `RTSUnit::Save`: the tile, the id and the flags (the editor selection written as false; versions up to 0.6 the id
 /// and the tile only). The first write error.
-///
-/// # Safety
-/// `rts` points to a live record.
-pub unsafe fn rts_save<H: SaveHost>(host: &mut H, rts: *const EeUnitsRtsUnitFields, inp: &EeUnitsUnitSaveIn) -> i32 {
+pub fn rts_save<H: SaveHost>(host: &mut H, rts: &EeUnitsRtsUnitFields, inp: &EeUnitsUnitSaveIn) -> i32 {
     let mut w = W { host };
     let (x, y, id) = (get!(rts, mTileX) as i64, get!(rts, mTileY) as i64, get!(rts, mUnitID) as i64);
     if inp.major == 0 && inp.minor <= 6 {
@@ -261,17 +253,13 @@ pub unsafe fn rts_save<H: SaveHost>(host: &mut H, rts: *const EeUnitsRtsUnitFiel
 
 /// `EEUnit::Save`: the base unit's part, the resource type, the hit points as a fraction of the stats' maximum, the
 /// amount, a zero. The first write error.
-///
-/// # Safety
-/// The pointers name the live records of one unit.
-pub unsafe fn unit_save<H: SaveHost>(
+pub fn unit_save<H: SaveHost>(
     host: &mut H,
-    rts: *const EeUnitsRtsUnitFields,
-    unit: *const EeUnitsUnitFields,
+    rts: &EeUnitsRtsUnitFields,
+    unit: &EeUnitsUnitFields,
     inp: &EeUnitsUnitSaveIn,
 ) -> i32 {
-    // SAFETY: the caller's contract
-    let r = unsafe { rts_save(host, rts, inp) };
+    let r = rts_save(host, rts, inp);
     if r != 0 {
         return r;
     }
@@ -304,14 +292,7 @@ macro_rules! chain {
 
 /// `EEComplexUnit::Save` after `EEUnit::Save`: the sections, the members and the port's live and running state, in
 /// the original's order with its three error labels (`SaveGoals`, `SaveFinalFields`, the end).
-///
-/// # Safety
-/// `cx` points to the live record of the unit the host saves.
-pub unsafe fn complex_save_rest<H: SaveHost>(
-    host: &mut H,
-    cx: *const EeUnitsComplexUnitFields,
-    inp: &EeUnitsUnitSaveIn,
-) -> i32 {
+pub fn complex_save_rest<H: SaveHost>(host: &mut H, cx: &EeUnitsComplexUnitFields, inp: &EeUnitsUnitSaveIn) -> i32 {
     let mut w = W { host };
     // (a failed write goes on at SaveGoals, whose first write starts a new result)
     save_to_goals(&mut w, cx);
@@ -388,7 +369,7 @@ pub unsafe fn complex_save_rest<H: SaveHost>(
 }
 
 /// From the build queue to the open fraction (the part a failed write leaves for `SaveGoals`).
-fn save_to_goals<H: SaveHost>(w: &mut W<'_, H>, cx: *const EeUnitsComplexUnitFields) -> i32 {
+fn save_to_goals<H: SaveHost>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields) -> i32 {
     // each section's count write starts a new result: the build queue's, the citizen queue's and the cargo's errors
     // are not tested
     w.section(EE_UNITS_UNIT_SAVE_SECTION_BUILD_QUEUE);
@@ -549,7 +530,7 @@ fn save_to_goals<H: SaveHost>(w: &mut W<'_, H>, cx: *const EeUnitsComplexUnitFie
 }
 
 /// From the growth to the foundation flag (the part a failed write leaves for `SaveFinalFields`).
-fn save_to_final<H: SaveHost>(w: &mut W<'_, H>, cx: *const EeUnitsComplexUnitFields) {
+fn save_to_final<H: SaveHost>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields) {
     let r = chain!(
         w.float(get!(cx, mGrowth)),
         w.bool(flag!(cx, mB34F)),
@@ -600,54 +581,45 @@ fn save_to_final<H: SaveHost>(w: &mut W<'_, H>, cx: *const EeUnitsComplexUnitFie
 pub unsafe fn ee_units_unit_save(
     ctx: *mut c_void,
     f: EeUnitsUnitSaveFn,
+    unit_handle: u64,
     rts: *const EeUnitsRtsUnitFields,
     unit: *const EeUnitsUnitFields,
     complex: *const EeUnitsComplexUnitFields,
     inp: *const EeUnitsUnitSaveIn,
 ) -> i32 {
-    let mut c_host = CallbackHost { ctx, f, unit: complex_handle(rts, complex) };
+    let mut c_host = CallbackHost { ctx, f, unit: complex_handle(unit_handle, complex) };
     // the C++ loops' parts in Rust over the callback's statements (dop_save.rs)
     let mut callback = crate::units::dop_save::DopSaveHost { inner: &mut c_host };
-    // the views answer the plain reads once the layout is registered (unit_save_views.rs); the unit's handle is its
-    // RTSUnit*, the record's address less the record's base
-    let unit_handle = match crate::world::layout::get() {
-        Some(_) if !rts.is_null() => (rts as usize as u64).wrapping_sub(crate::world::heads::RTS_UNIT_FIELDS as u64),
-        _ => 0,
-    };
-    if unit_handle == 0 {
-        // SAFETY: the caller's contract
-        return unsafe { save_with(&mut callback, rts, unit, complex, inp) };
-    }
-    let mut host = crate::units::unit_save_views::ViewSaveHost { inner: &mut callback, unit: unit_handle };
+    // the views answer the plain reads once the layout is registered (unit_save_views.rs)
+    let view_unit = if crate::world::layout::get().is_some() && !rts.is_null() { unit_handle } else { 0 };
     // SAFETY: the caller's contract
-    unsafe { save_with(&mut host, rts, unit, complex, inp) }
+    let (inp, rts_ref, unit_ref, complex_ref) = unsafe { (&*inp, &*rts, unit.as_ref(), complex.as_ref()) };
+    if view_unit == 0 {
+        return save_with(&mut callback, rts_ref, unit_ref, complex_ref, inp);
+    }
+    let mut host = crate::units::unit_save_views::ViewSaveHost { inner: &mut callback, unit: view_unit };
+    save_with(&mut host, rts_ref, unit_ref, complex_ref, inp)
 }
 
 /// [`ee_units_unit_save`] over a host.
-///
-/// # Safety
-/// As `ee_units_unit_save`.
-unsafe fn save_with<H: SaveHost>(
+fn save_with<H: SaveHost>(
     host: &mut H,
-    rts: *const EeUnitsRtsUnitFields,
-    unit: *const EeUnitsUnitFields,
-    complex: *const EeUnitsComplexUnitFields,
-    inp: *const EeUnitsUnitSaveIn,
+    rts_ref: &EeUnitsRtsUnitFields,
+    unit_ref: Option<&EeUnitsUnitFields>,
+    complex_ref: Option<&EeUnitsComplexUnitFields>,
+    inp: &EeUnitsUnitSaveIn,
 ) -> i32 {
-    let host = &mut *host;
-    // SAFETY: the caller's contract
-    let inp = unsafe { *inp };
-    if unit.is_null() {
-        // SAFETY: the caller's contract
-        return unsafe { rts_save(host, rts, &inp) };
-    }
-    // SAFETY: the caller's contract
-    let r = unsafe { unit_save(host, rts, unit, &inp) };
-    if r != 0 || complex.is_null() {
+    let Some(unit_ref) = unit_ref else {
+        return rts_save(host, rts_ref, inp);
+    };
+    let r = unit_save(host, rts_ref, unit_ref, inp);
+    if r != 0 {
         return r;
     }
-    // SAFETY: the caller's contract
-    unsafe { complex_save_rest(host, complex, &inp) }
+    let Some(complex_ref) = complex_ref else {
+        return r;
+    };
+    complex_save_rest(host, complex_ref, inp)
 }
 
 #[cfg(test)]

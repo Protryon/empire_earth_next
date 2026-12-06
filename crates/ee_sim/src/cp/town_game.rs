@@ -20,14 +20,12 @@ impl TownHost for Game {
             return r;
         }
         let _ = b;
-        // SAFETY: as above
-        unsafe { super::town_world::town_op(self.town as u64, op, a, io) }.unwrap_or(0)
+        super::town_world::town_op(self.town as u64, op, a, io).unwrap_or(0)
     }
     fn area(&mut self, op: i32, v: &[i64]) -> (i64, EeHerdIo) {
         let mut io = EeHerdIo::default();
         io.v[..v.len()].copy_from_slice(v);
-        // SAFETY: as above
-        if let Some(r) = unsafe { super::herd_world::area_op(self.area as u64, op, &mut io) } {
+        if let Some(r) = super::herd_world::area_op(self.area as u64, op, &mut io) {
             return (r, io);
         }
         let r = super::herd_world::area_draw(op, &io);
@@ -50,11 +48,11 @@ unsafe fn area_op(area: u64, op: i32, a: u64, io: &mut TownIo) -> Option<i64> {
     let input = || -> Vec<(i64, i64)> {
         (0..io.input_len)
             // SAFETY: the operation's `input_len` points
-            .map(|i| unsafe { (*io.input.add(2 * i), *io.input.add(2 * i + 1)) })
+            .map(|i| (*io.input.add(2 * i), *io.input.add(2 * i + 1)))
             .collect()
     };
     let rec = cm_io::area(area);
-    let tiles = cm_io::area_tiles(area) as *mut ee_base::sparse::EeSparseArray;
+    let tiles = std::ptr::from_mut(cm_io::area_tiles(area));
     let cm = crate::astar::world_view::cm();
     Some(match op {
         EE_CP_TOWN_NUM_TILES => i64::from(ee_base::sparse::ee_sparse_size(tiles)),
@@ -78,7 +76,7 @@ unsafe fn area_op(area: u64, op: i32, a: u64, io: &mut TownIo) -> Option<i64> {
             0
         }
         EE_CP_TOWN_TILES => {
-            let set = if a != 0 { cm_io::area_tiles(a) as *mut ee_base::sparse::EeSparseArray } else { tiles };
+            let set = if a != 0 { std::ptr::from_mut(cm_io::area_tiles(a)) } else { tiles };
             let mut n = 0;
             let points = ee_base::sparse::ee_sparse_points(set, false, 1, &mut n);
             let points: Vec<EePoint> = (0..n).map(|k| *points.add(k)).collect();
@@ -139,42 +137,37 @@ unsafe fn area_op(area: u64, op: i32, a: u64, io: &mut TownIo) -> Option<i64> {
     })
 }
 
-/// # Safety
-/// `town` is the live `EETown*` whose area is `area` and record `f`.
-unsafe fn with<R>(
+fn with_town<R>(
     town: *mut c_void,
     area: *mut c_void,
     f: *mut EeTownFields,
     body: impl FnOnce(&mut Town<'_, Game>) -> R,
 ) -> R {
     let mut game = Game { town, area };
-    // SAFETY: the caller's contract
+    // SAFETY: `town` is the live `EETown*` whose area is `area` and record `f`
     let mut t = unsafe { Town::new(&mut game, f) };
     body(&mut t)
 }
 
 /// `EETown::AddUnit`.
 pub(crate) fn add_unit(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields, unit: u64) -> bool {
-    // SAFETY: live town, area, and fields
-    unsafe { with(town, area, f, |t| t.add_unit(unit)) }
+    with_town(town, area, f, |t| t.add_unit(unit))
 }
 
 /// `EETown::RemoveUnit`.
 pub(crate) fn remove_unit(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields, unit: u64) -> bool {
-    // SAFETY: live town, area, and fields
-    unsafe { with(town, area, f, |t| t.remove_unit(unit)) }
+    with_town(town, area, f, |t| t.remove_unit(unit))
 }
 
 /// `EETown::CanTake`.
 pub(crate) fn can_take(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields, unit: u64) -> bool {
-    // SAFETY: live town, area, and fields
-    unsafe { with(town, area, f, |t| t.can_take(unit)) }
+    with_town(town, area, f, |t| t.can_take(unit))
 }
 
 /// `EETown::Merge` of the town `other` (its record `o`).
 ///
 /// # Safety
-/// As `with`; `other` a live `EETown*` with its record `o`.
+/// `town`, `area`, `f`, and `other`/`o` are live town objects.
 pub unsafe fn ee_cp_town_merge(
     town: *mut c_void,
     area: *mut c_void,
@@ -182,44 +175,31 @@ pub unsafe fn ee_cp_town_merge(
     other: u64,
     o: *const EeTownFields,
 ) {
-    // SAFETY: the caller's contract (the other's record copied first)
-    let o = unsafe { *o };
-    // SAFETY: as above
-    unsafe { with(town, area, f, |t| t.merge(other, &o)) }
+    let o = *o;
+    with_town(town, area, f, |t| t.merge(other, &o))
 }
 
 /// `EETown::Reset`.
 pub(crate) fn reset(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields) {
-    // SAFETY: live town, area, and fields
-    unsafe { with(town, area, f, |t| t.reset()) }
+    with_town(town, area, f, |t| t.reset())
 }
 
 /// `EETown::UpdateNearWater`.
 pub(crate) fn update_near_water(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields) -> bool {
-    // SAFETY: live town, area, and fields
-    unsafe { with(town, area, f, |t| t.update_near_water()) }
+    with_town(town, area, f, |t| t.update_near_water())
 }
 
 /// `EETown::RefreshPatrolGroup`.
 ///
 /// # Safety
-/// As `with`.
+/// `town`, `area`, and `f` are live town objects.
 pub unsafe fn ee_cp_town_refresh_patrol_group(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields) {
-    // SAFETY: the caller's contract
-    unsafe { with(town, area, f, |t| t.refresh_patrol_group()) }
+    with_town(town, area, f, |t| t.refresh_patrol_group())
 }
 
 /// `EETown::GetRandomPoint`.
-///
-/// # Safety
-/// As `with`.
-pub(crate) unsafe fn ee_cp_town_random_point(
-    town: *mut c_void,
-    area: *mut c_void,
-    f: *mut EeTownFields,
-) -> EeHerdPoint {
-    // SAFETY: the caller's contract
-    unsafe { with(town, area, f, |t| t.random_point()) }
+fn town_random_point(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields) -> EeHerdPoint {
+    with_town(town, area, f, |t| t.random_point())
 }
 
 /// `EEAIArea::GetRandomPoint` (slot +0x20, by the area's kind: the town's, the herd's, the rectangle area's, else the
@@ -229,28 +209,26 @@ pub(crate) unsafe fn ee_cp_town_random_point(
 /// `area` a live `EEAIArea*` owned by `AreaTable`.
 pub unsafe fn ee_cp_area_random_point(area: *mut c_void) -> EeHerdPoint {
     use crate::astar::cm::EeAStarCmTable;
-    use crate::astar::objects::{area_kind_of, herd_fields_ptr, town_fields_ptr, AreaKind};
+    use crate::astar::objects::{area_kind_of, town_fields_ptr, AreaKind};
     let h = area as u64;
-    // SAFETY: a live area of the kind registered in `AreaTable`
-    let p = unsafe {
-        match area_kind_of(h) {
-            Some(AreaKind::Town) => return ee_cp_town_random_point(area, area, town_fields_ptr(h)),
-            Some(AreaKind::Herd) => return super::herd_game::ee_cp_herd_random_point(area, herd_fields_ptr(h)),
-            Some(AreaKind::Cm(EeAStarCmTable::RectangleAreas)) => crate::astar::cm_world::ee_astar_rect_random_point(h),
-            _ => crate::astar::cm_world::ee_astar_area_random_point(h),
-        }
+    let p = match area_kind_of(h) {
+        Some(AreaKind::Town) => return town_random_point(area, area, town_fields_ptr(h)),
+        Some(AreaKind::Herd) => return super::herd_game::herd_random_point(h),
+        Some(AreaKind::Cm(EeAStarCmTable::RectangleAreas)) => crate::astar::cm_world::ee_astar_rect_random_point(h),
+        _ => crate::astar::cm_world::ee_astar_area_random_point(h),
     };
     EeHerdPoint { mX: p.x as _, mY: p.y as _ }
 }
 
 /// `EEAIArea::Create` (slot +0x08): the area made of the `n` tiles (a herd's: its own). Was EEAIRectangleArea.cpp's.
 pub(crate) fn area_create(area: *mut c_void, tiles: *const EeHerdPoint, n: usize) {
-    use crate::astar::objects::{area_kind_of, herd_fields_ptr, AreaKind};
+    use crate::astar::objects::{area_kind_of, AreaKind};
     let h = area as u64;
     // SAFETY: live area and `n` points; a herd point is a hull point (two longs)
     unsafe {
         if area_kind_of(h) == Some(AreaKind::Herd) {
-            super::herd_game::ee_cp_herd_create(area, herd_fields_ptr(h), tiles, n);
+            let slice = if n == 0 { &[][..] } else { std::slice::from_raw_parts(tiles, n) };
+            super::herd_game::herd_create(h, slice);
         } else {
             crate::astar::cm_host::ee_astar_area_create_of(h, tiles.cast(), n);
         }
@@ -281,8 +259,7 @@ pub unsafe fn delete_town(h: u64) {
     let o = std::ptr::with_exposed_provenance_mut(h as usize);
     let f = crate::astar::objects::town_fields_ptr(h);
     reset(o, o, f);
-    // SAFETY: the caller's contract; the town is owned by `AreaTable`
-    unsafe { crate::astar::objects::delete_town_storage(h) };
+    crate::astar::objects::delete_town_storage(h);
 }
 
 /// Town `h`'s record (`mPatrolGroup` etc.).
