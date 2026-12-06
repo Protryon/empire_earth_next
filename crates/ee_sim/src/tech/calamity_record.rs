@@ -220,32 +220,32 @@ pub trait CalamityIo {
 }
 
 pub(crate) fn read_ulong<H: CalamityIo>(h: &mut H, field: &mut u32) -> i32 {
-    h.io(EE_CALAMITY_IO_READ_ULONG, field as *mut u32 as *mut c_void)
+    h.io(EE_CALAMITY_IO_READ_ULONG, core::ptr::from_mut(field).cast())
 }
 pub(crate) fn read_long<H: CalamityIo>(h: &mut H, field: &mut i32) -> i32 {
-    h.io(EE_CALAMITY_IO_READ_LONG, field as *mut i32 as *mut c_void)
+    h.io(EE_CALAMITY_IO_READ_LONG, core::ptr::from_mut(field).cast())
 }
 pub(crate) fn read_f32<H: CalamityIo>(h: &mut H, field: &mut f32) -> i32 {
-    h.io(EE_CALAMITY_IO_READ_FLOAT, field as *mut f32 as *mut c_void)
+    h.io(EE_CALAMITY_IO_READ_FLOAT, core::ptr::from_mut(field).cast())
 }
 pub(crate) fn read_bool<H: CalamityIo>(h: &mut H, field: &mut bool) -> i32 {
     // the byte crosses as 0 or 1 (the C++ reads into a `bool`)
-    h.io(EE_CALAMITY_IO_READ_BOOL, field as *mut bool as *mut c_void)
+    h.io(EE_CALAMITY_IO_READ_BOOL, core::ptr::from_mut(field).cast())
 }
 fn part<H: CalamityIo>(h: &mut H, op: u32) -> i32 {
     h.io(op, std::ptr::null_mut())
 }
 pub(crate) fn write_ulong<H: CalamityIo>(h: &mut H, mut value: u32) -> i32 {
-    h.io(EE_CALAMITY_IO_WRITE_ULONG, &mut value as *mut u32 as *mut c_void)
+    h.io(EE_CALAMITY_IO_WRITE_ULONG, core::ptr::from_mut(&mut value).cast())
 }
 pub(crate) fn write_long<H: CalamityIo>(h: &mut H, mut value: i32) -> i32 {
-    h.io(EE_CALAMITY_IO_WRITE_LONG, &mut value as *mut i32 as *mut c_void)
+    h.io(EE_CALAMITY_IO_WRITE_LONG, core::ptr::from_mut(&mut value).cast())
 }
 pub(crate) fn write_f32<H: CalamityIo>(h: &mut H, mut value: f32) -> i32 {
-    h.io(EE_CALAMITY_IO_WRITE_FLOAT, &mut value as *mut f32 as *mut c_void)
+    h.io(EE_CALAMITY_IO_WRITE_FLOAT, core::ptr::from_mut(&mut value).cast())
 }
 pub(crate) fn write_bool<H: CalamityIo>(h: &mut H, mut value: bool) -> i32 {
-    h.io(EE_CALAMITY_IO_WRITE_BOOL, &mut value as *mut bool as *mut c_void)
+    h.io(EE_CALAMITY_IO_WRITE_BOOL, core::ptr::from_mut(&mut value).cast())
 }
 
 /// One step of `Load`: each runs while the steps before it read without an error.
@@ -321,7 +321,7 @@ pub fn save<H: CalamityIo>(h: &mut H, f: &EeCalamityFields) -> i32 {
             return result;
         }
     }
-    h.io(EE_CALAMITY_IO_TARGET_ID, &mut id as *mut u32 as *mut c_void);
+    h.io(EE_CALAMITY_IO_TARGET_ID, core::ptr::from_mut(&mut id).cast());
     let steps: [&dyn Fn(&mut H) -> i32; 21] = [
         &|h| write_ulong(h, id),
         &|h| part(h, EE_CALAMITY_IO_CLASS),
@@ -334,7 +334,7 @@ pub fn save<H: CalamityIo>(h: &mut H, f: &EeCalamityFields) -> i32 {
         &|h| write_f32(h, f.mTimeAlive),
         &|h| {
             let mut caster: u32 = 0;
-            h.io(EE_CALAMITY_IO_CASTER_ID, &mut caster as *mut u32 as *mut c_void);
+            h.io(EE_CALAMITY_IO_CASTER_ID, core::ptr::from_mut(&mut caster).cast());
             write_ulong(h, caster)
         },
         &|h| write_ulong(h, f.mPlayerNumber),
@@ -359,7 +359,6 @@ pub fn save<H: CalamityIo>(h: &mut H, f: &EeCalamityFields) -> i32 {
 }
 
 /// The C++'s I/O callback: `call(ctx, op, value)`.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeCalamityIoFfi {
     pub ctx: *mut c_void,

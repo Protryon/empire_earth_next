@@ -41,7 +41,6 @@ pub const EE_SCENARIO_CA_FLAG: u32 = 6;
 pub const EE_SCENARIO_CA_CAMERA: u32 = 7;
 
 /// The new value: `value` for the int kinds and the flag, `fvalue` for the float kinds.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScenarioClassValue {
     pub value: i32,

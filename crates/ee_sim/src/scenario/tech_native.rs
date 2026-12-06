@@ -20,7 +20,7 @@ use crate::tech::tree_objects as to;
 
 fn tree<'a>(t: usize) -> &'a mut EeTechTreeFields {
     // SAFETY: a live player's tree (the C++ statement dereferenced it)
-    unsafe { &mut *(t as *mut EeTechTreeFields) }
+    unsafe { &mut *core::ptr::with_exposed_provenance_mut::<EeTechTreeFields>(t) }
 }
 
 fn node<'a>(n: usize) -> &'a mut EeTechNodeFields {
@@ -35,7 +35,7 @@ fn data_of(n: usize) -> crate::tech::nodes::EeTechNodeDataFields {
 
 fn get(t: usize, id: i64) -> usize {
     // SAFETY: a live tree
-    unsafe { to::tree_get(t as *mut _, id as i32) as usize }
+    unsafe { to::tree_get(core::ptr::with_exposed_provenance_mut(t), id as i32) as usize }
 }
 
 fn walk(n: usize, op: EeTechNodeOp, a: i32, b: bool) -> i64 {
@@ -84,9 +84,9 @@ pub fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             // SAFETY: the registered address of `EETechHost`, the walks' host; a live tree
             i64::from(unsafe {
                 crate::tech::nodes::ee_tech_is_latest_effect(
-                    t as *mut _,
+                    core::ptr::with_exposed_provenance_mut(t),
                     std::mem::transmute::<usize, crate::tech::nodes::EeTechHostFn>(host),
-                    t as *mut _,
+                    core::ptr::with_exposed_provenance_mut(t),
                     a[1] as i32,
                     a[2] as i32,
                     a[3] as i32,
@@ -145,7 +145,9 @@ pub fn world(op: u32, args: &[i64], effect_tech: &mut dyn FnMut() -> i64) -> Opt
         // gWorld.GetPlayer(a0)->GetTechTree()->Get(class a1's GetTechnology()): the node, its kind
         EE_SCENARIO_WC_TECH_NODE | EE_SCENARIO_WC_TECH_KIND => {
             // SAFETY: a live class's record (the C++ statement dereferenced it)
-            let tech = unsafe { (*(args[1] as usize as *const crate::world::UnitClass)).fields.mTechnology };
+            let tech = unsafe {
+                (*core::ptr::with_exposed_provenance::<crate::world::UnitClass>(args[1] as usize)).fields.mTechnology
+            };
             let n = get(player_tree(to::world_player(a0 as i32 as i64)), tech as i64);
             return Some(if op == EE_SCENARIO_WC_TECH_NODE { n as i64 } else { data_of(n).mKind as i64 });
         }

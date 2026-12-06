@@ -67,7 +67,7 @@ pub type Io<'a> = dyn FnMut(u32, u32, u32, *mut c_void) -> i32 + 'a;
 /// result is the element's `Load`'s.
 pub fn element_load(io: &mut Io, kind: u32) -> i32 {
     let mut element: *mut c_void = std::ptr::null_mut();
-    io(EE_SCENARIO_IO_ELEMENT_NEW, kind, 0, (&mut element as *mut *mut c_void).cast());
+    io(EE_SCENARIO_IO_ELEMENT_NEW, kind, 0, core::ptr::from_mut(&mut element).cast());
     let r = io(EE_SCENARIO_IO_ELEMENT_READ, kind, 0, element);
     let mut keep = r == 0;
     if keep && kind == EE_SCENARIO_ELEMENT_CONDITIONS {
@@ -85,7 +85,7 @@ pub fn element_load(io: &mut Io, kind: u32) -> i32 {
 /// vector resized to the count read) or `Save` while the result is 0; the first error.
 pub fn messages(io: &mut Io, save: bool) -> i32 {
     let mut count: u32 = 0;
-    let count_at = (&mut count as *mut u32).cast::<c_void>();
+    let count_at = core::ptr::from_mut(&mut count).cast::<c_void>();
     let mut r;
     if save {
         io(EE_SCENARIO_IO_MESSAGES_COUNT, 0, 0, count_at);
@@ -142,7 +142,8 @@ fn float(v: i64) -> f32 {
 /// `MoveCameraToStart`: the camera one step from the line's start towards the scenario's start (`mStartX`,
 /// `mStartY`), the step `(mZoom + 0.5) * gSideScrollSpeed`.
 pub fn move_camera_to_start<H: Round>(h: &mut H) {
-    let point = h.op(EE_SCENARIO_ROUND_LINE_START, 0, 0, 0.0) as usize as *mut [f32; 3];
+    let point =
+        core::ptr::with_exposed_provenance_mut::<[f32; 3]>(h.op(EE_SCENARIO_ROUND_LINE_START, 0, 0, 0.0) as usize);
     // SAFETY: the held point, read at once
     let mut at = unsafe { [(*point)[0], (*point)[1]] };
     let zoom = float(h.op(EE_SCENARIO_ROUND_CAMERA_ZOOM_FIELD, 0, 0, 0.0));

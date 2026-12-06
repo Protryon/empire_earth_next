@@ -160,7 +160,6 @@ pub unsafe fn ee_scenario_tiles_push(list: *mut EeScenarioTiles, x: i32, y: i32)
 }
 
 /// The C ABI's host: a context and the read callback.
-#[repr(C)]
 pub struct EeScenarioHost {
     pub ctx: *mut c_void,
     pub read: unsafe extern "C" fn(ctx: *mut c_void, op: u32, a: i32, b: i32, c: i32, d: i32) -> i64,
@@ -194,8 +193,7 @@ impl Host for EeScenarioHost {
         let mut cpp = |op: u32| unsafe { read(ctx, op, 0, 0, 0, 0) };
         // the members the world views hold (unit_views.rs); the C++ answers the rest
         #[cfg(not(test))]
-        // SAFETY: the C++ hands the table over inside its call on the simulation thread
-        if let Some(value) = unsafe { crate::scenario::unit_views::read(&mut cpp, op, a, b) } {
+        if let Some(value) = crate::scenario::unit_views::read(&mut cpp, op, a, b) {
             return value;
         }
         let _ = &mut cpp;

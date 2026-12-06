@@ -83,7 +83,8 @@ impl EeTechNodeDataFields {
     /// The class table (none before the load).
     pub fn class_table(&self) -> Option<&EeTechClassTable> {
         // SAFETY: mClassTable is 0 or the table class_table_mut made
-        (self.mClassTable != 0).then(|| unsafe { &*(self.mClassTable as *const EeTechClassTable) })
+        (self.mClassTable != 0)
+            .then(|| unsafe { &*core::ptr::with_exposed_provenance::<EeTechClassTable>(self.mClassTable) })
     }
     /// The class table, made when there is none.
     pub fn class_table_mut(&mut self) -> &mut EeTechClassTable {
@@ -91,7 +92,7 @@ impl EeTechNodeDataFields {
             self.mClassTable = Box::into_raw(Box::<EeTechClassTable>::default()) as usize;
         }
         // SAFETY: the table this record owns
-        unsafe { &mut *(self.mClassTable as *mut EeTechClassTable) }
+        unsafe { &mut *core::ptr::with_exposed_provenance_mut::<EeTechClassTable>(self.mClassTable) }
     }
     /// The unit classes (`mUnitClasses`).
     pub fn unit_classes(&self) -> &[u32] {
@@ -114,7 +115,9 @@ impl EeTechNodeDataFields {
     pub fn free_class_table(&mut self) {
         if self.mClassTable != 0 {
             // SAFETY: the table class_table_mut boxed for this record
-            drop(unsafe { Box::from_raw(self.mClassTable as *mut EeTechClassTable) });
+            drop(unsafe {
+                Box::from_raw(core::ptr::with_exposed_provenance_mut::<EeTechClassTable>(self.mClassTable))
+            });
             self.mClassTable = 0;
         }
     }

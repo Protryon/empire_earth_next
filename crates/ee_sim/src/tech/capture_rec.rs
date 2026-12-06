@@ -287,7 +287,7 @@ pub fn ee_tech_capture_walk_tag(kind: i32) -> u32 {
 
 fn bytes_of<T>(v: &T) -> &[u8] {
     // SAFETY: a plain record's bytes
-    unsafe { std::slice::from_raw_parts(v as *const T as *const u8, std::mem::size_of::<T>()) }
+    unsafe { std::slice::from_raw_parts(core::ptr::from_ref(v).cast::<u8>(), std::mem::size_of::<T>()) }
 }
 
 /// A text as the C++'s Text: its strlen, then its bytes.

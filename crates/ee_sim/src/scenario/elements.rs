@@ -57,9 +57,7 @@ impl EESMCondition {
     }
     /// The strings in the save's order (name, text, chat text), each as its handle's address.
     pub fn strings(&mut self) -> Vec<*mut c_void> {
-        [&mut self.mName, &mut self.mText, &mut self.mChatText]
-            .map(|s| s as *mut EeUWideStringObj as *mut c_void)
-            .to_vec()
+        [&mut self.mName, &mut self.mText, &mut self.mChatText].map(|s| core::ptr::from_mut(s).cast()).to_vec()
     }
     /// The destructor's: the strings and the record freed.
     ///
@@ -127,7 +125,7 @@ impl EESMArea {
     }
     /// The strings in the save's order (name, text).
     pub fn strings(&mut self) -> Vec<*mut c_void> {
-        [&mut self.mName, &mut self.mText].map(|s| s as *mut EeUWideStringObj as *mut c_void).to_vec()
+        [&mut self.mName, &mut self.mText].map(|s| core::ptr::from_mut(s).cast()).to_vec()
     }
     /// # Safety
     /// As [`EESMCondition::delete`].
@@ -219,7 +217,7 @@ impl EESMEffect {
     }
     /// The texts as their handles' addresses (the stream's string slots).
     pub fn strings(&mut self) -> Vec<*mut c_void> {
-        self.texts().map(|s| s as *mut EeUWideStringObj as *mut c_void).to_vec()
+        self.texts().map(|s| core::ptr::from_mut(s).cast()).to_vec()
     }
     /// `Copy(*from)`: the eight texts, the numbers and the object list (a copy onto itself changes nothing).
     ///
@@ -371,7 +369,7 @@ impl EESMTrigger {
     }
     /// The strings in the save's order (name, text).
     pub fn strings(&mut self) -> Vec<*mut c_void> {
-        [&mut self.mName, &mut self.mText].map(|s| s as *mut EeUWideStringObj as *mut c_void).to_vec()
+        [&mut self.mName, &mut self.mText].map(|s| core::ptr::from_mut(s).cast()).to_vec()
     }
     /// # Safety
     /// As [`EESMCondition::delete`].
@@ -418,7 +416,7 @@ impl EESMObject {
     }
     /// The name's slot (the save's one string).
     pub fn strings(&mut self) -> Vec<*mut c_void> {
-        vec![&mut self.mName as *mut EeUWideStringObj as *mut c_void]
+        vec![core::ptr::from_mut(&mut self.mName).cast()]
     }
     /// # Safety
     /// As [`EESMCondition::delete`].
@@ -454,7 +452,7 @@ impl EESMDialogMessage {
     }
     /// The strings in the save's order (text, sound).
     pub fn strings(&mut self) -> Vec<*mut c_void> {
-        [&mut self.mText, &mut self.mSound].map(|s| s as *mut EeUWideStringObj as *mut c_void).to_vec()
+        [&mut self.mText, &mut self.mSound].map(|s| core::ptr::from_mut(s).cast()).to_vec()
     }
     /// The destructor's: the strings freed (the record itself is its owner's).
     ///
@@ -735,7 +733,7 @@ impl EESMMediaStrings {
 /// `m` is live media strings.
 pub unsafe fn ee_scenario_media_section(m: *mut EESMMediaStrings, k: u32) -> *mut c_void {
     // SAFETY: the caller's contract
-    unsafe { (*m).section(k as usize) as *mut EeUWideStringObj as *mut c_void }
+    unsafe { core::ptr::from_mut((*m).section(k as usize)).cast() }
 }
 
 /// The element at `p` as its record (`T` the list's), borrowed until the next call that may free it.
@@ -744,7 +742,7 @@ pub unsafe fn ee_scenario_media_section(m: *mut EESMMediaStrings, k: u32) -> *mu
 /// `p` is a live element of the record `T`.
 pub unsafe fn of<'a, T>(p: *mut c_void) -> &'a mut T {
     // SAFETY: the caller's contract
-    unsafe { &mut *(p as *mut T) }
+    unsafe { &mut *p.cast::<T>() }
 }
 
 /// Whether `kind` names a list of elements (`EE_SCENARIO_LIST_*`: every element is a Rust record).
@@ -763,11 +761,11 @@ pub fn is_record(kind: u32) -> bool {
 /// A new element of list `kind` (a Rust record kind: [`is_record`]).
 pub fn new(kind: u32) -> *mut c_void {
     match kind {
-        EE_SCENARIO_LIST_CONDITIONS => EESMCondition::boxed() as *mut c_void,
-        EE_SCENARIO_LIST_AREAS => EESMArea::boxed() as *mut c_void,
-        EE_SCENARIO_LIST_OBJECTS => EESMObject::boxed() as *mut c_void,
-        EE_SCENARIO_LIST_EFFECTS | EE_SCENARIO_LIST_PENDING => EESMEffect::boxed() as *mut c_void,
-        EE_SCENARIO_LIST_TRIGGERS => EESMTrigger::boxed() as *mut c_void,
+        EE_SCENARIO_LIST_CONDITIONS => EESMCondition::boxed().cast(),
+        EE_SCENARIO_LIST_AREAS => EESMArea::boxed().cast(),
+        EE_SCENARIO_LIST_OBJECTS => EESMObject::boxed().cast(),
+        EE_SCENARIO_LIST_EFFECTS | EE_SCENARIO_LIST_PENDING => EESMEffect::boxed().cast(),
+        EE_SCENARIO_LIST_TRIGGERS => EESMTrigger::boxed().cast(),
         _ => std::ptr::null_mut(),
     }
 }
@@ -783,11 +781,11 @@ pub unsafe fn free(kind: u32, p: *mut c_void) {
     // SAFETY: the caller's contract
     unsafe {
         match kind {
-            EE_SCENARIO_LIST_CONDITIONS => EESMCondition::delete(p as *mut EESMCondition),
-            EE_SCENARIO_LIST_AREAS => EESMArea::delete(p as *mut EESMArea),
-            EE_SCENARIO_LIST_OBJECTS => EESMObject::delete(p as *mut EESMObject),
-            EE_SCENARIO_LIST_EFFECTS | EE_SCENARIO_LIST_PENDING => EESMEffect::delete(p as *mut EESMEffect),
-            EE_SCENARIO_LIST_TRIGGERS => EESMTrigger::delete(p as *mut EESMTrigger),
+            EE_SCENARIO_LIST_CONDITIONS => EESMCondition::delete(p.cast()),
+            EE_SCENARIO_LIST_AREAS => EESMArea::delete(p.cast()),
+            EE_SCENARIO_LIST_OBJECTS => EESMObject::delete(p.cast()),
+            EE_SCENARIO_LIST_EFFECTS | EE_SCENARIO_LIST_PENDING => EESMEffect::delete(p.cast()),
+            EE_SCENARIO_LIST_TRIGGERS => EESMTrigger::delete(p.cast()),
             _ => {}
         }
     }
@@ -885,8 +883,8 @@ mod tests {
             ee_uwstring_assign_text(e.mFileName.rec, c"boom.wav".as_ptr());
             e.mFields.mObject = 3;
             ee_scenario_ids_push(&mut e.mObjects, 4);
-            EESMEffect::copy(q as *mut EESMEffect, p as *const EESMEffect);
-            EESMEffect::copy(q as *mut EESMEffect, q as *const EESMEffect);
+            EESMEffect::copy(q.cast(), p.cast());
+            EESMEffect::copy(q.cast(), q.cast());
             let c = of::<EESMEffect>(q);
             assert_eq!((c.mFileName.bytes(), c.mFields.mObject), (&b"boom.wav"[..], 3));
             assert_eq!(c.mObjects.as_slice(), [4 as u32]);

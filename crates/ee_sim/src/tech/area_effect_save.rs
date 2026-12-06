@@ -216,10 +216,10 @@ mod tests {
                     _ => 4,
                 };
                 match op {
-                    EE_CALAMITY_IO_WRITE_ULONG => self.bytes.extend((*(value as *const u32) as u32).to_le_bytes()),
-                    EE_CALAMITY_IO_WRITE_LONG => self.bytes.extend((*(value as *const i32) as i32).to_le_bytes()),
-                    EE_CALAMITY_IO_WRITE_FLOAT => self.bytes.extend((*(value as *const f32)).to_le_bytes()),
-                    EE_CALAMITY_IO_WRITE_BOOL => self.bytes.push(*(value as *const bool) as u8),
+                    EE_CALAMITY_IO_WRITE_ULONG => self.bytes.extend((*value.cast::<u32>()).to_le_bytes()),
+                    EE_CALAMITY_IO_WRITE_LONG => self.bytes.extend((*value.cast::<i32>()).to_le_bytes()),
+                    EE_CALAMITY_IO_WRITE_FLOAT => self.bytes.extend((*value.cast::<f32>()).to_le_bytes()),
+                    EE_CALAMITY_IO_WRITE_BOOL => self.bytes.push(*value.cast::<bool>() as u8),
                     _ => {
                         if self.at + size > self.limit.unwrap_or(self.bytes.len()) {
                             return 5;
@@ -227,10 +227,10 @@ mod tests {
                         let b = &self.bytes[self.at..self.at + size];
                         let word = if size == 4 { u32::from_le_bytes([b[0], b[1], b[2], b[3]]) } else { b[0] as u32 };
                         match op {
-                            EE_CALAMITY_IO_READ_ULONG => *(value as *mut u32) = word as u32,
-                            EE_CALAMITY_IO_READ_LONG => *(value as *mut i32) = word as i32 as i32,
-                            EE_CALAMITY_IO_READ_FLOAT => *(value as *mut f32) = f32::from_bits(word),
-                            EE_CALAMITY_IO_READ_BOOL => *(value as *mut bool) = word != 0,
+                            EE_CALAMITY_IO_READ_ULONG => *value.cast::<u32>() = word,
+                            EE_CALAMITY_IO_READ_LONG => *value.cast::<i32>() = word as i32,
+                            EE_CALAMITY_IO_READ_FLOAT => *value.cast::<f32>() = f32::from_bits(word),
+                            EE_CALAMITY_IO_READ_BOOL => *value.cast::<bool>() = word != 0,
                             _ => return 9,
                         }
                         self.at += size;

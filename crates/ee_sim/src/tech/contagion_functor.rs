@@ -55,7 +55,6 @@ pub struct EeContagionFunctorFields {
 }
 
 /// What `Apply` does to a unit ([`EeContagionFunctorFields::apply_damage`]): whether it hits and the damage.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeContagionFunctorHit {
     /// The unit takes a hit.

@@ -90,7 +90,7 @@ pub const EE_SCENARIO_ROUND_OBJECT_REPLACE: u32 = 75;
 const CINEMATIC_DELAY: i32 = 3000;
 
 fn trigger_fields<H: Round>(h: &mut H, t: i64) -> *mut EeScenarioTriggerFields {
-    h.op(EE_SCENARIO_ROUND_TRIGGER_FIELDS, t, 0, 0.0) as usize as *mut EeScenarioTriggerFields
+    core::ptr::with_exposed_provenance_mut(h.op(EE_SCENARIO_ROUND_TRIGGER_FIELDS, t, 0, 0.0) as usize)
 }
 
 /// `EESMDropMessages`: the dialog messages of a cinematic (`cinematic`) or the others dropped, the last first.

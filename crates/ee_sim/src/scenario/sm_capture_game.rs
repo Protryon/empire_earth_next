@@ -68,7 +68,8 @@ impl CaptureWorld for Game {
             // the manager's lists (Rust's): EE_SCENARIO_CAP_TRIGGERS .. _PENDING_AT, a count and an element a list
             use crate::scenario::sm_capture::{EE_SCENARIO_CAP_PENDING_AT, EE_SCENARIO_CAP_TRIGGERS};
             if (EE_SCENARIO_CAP_TRIGGERS..=EE_SCENARIO_CAP_PENDING_AT).contains(&op) {
-                let list = entry::manager_lists(p as usize as *mut c_void).list((op - EE_SCENARIO_CAP_TRIGGERS) / 2);
+                let list = entry::manager_lists(core::ptr::with_exposed_provenance_mut(p as usize))
+                    .list((op - EE_SCENARIO_CAP_TRIGGERS) / 2);
                 return if (op - EE_SCENARIO_CAP_TRIGGERS).is_multiple_of(2) {
                     list.len() as i64
                 } else {
@@ -81,15 +82,19 @@ impl CaptureWorld for Game {
             if let Some(v) = crate::scenario::host_native::capture(op, p) {
                 return v;
             }
-            world_views::capture(op, p, a, &entry::element_record)
-                .unwrap_or_else(|| (crate::host::game().ee_scenariocpp_capture)(op, p as usize as *const c_void, a, b))
+            world_views::capture(op, p, a, &entry::element_record).unwrap_or_else(|| {
+                (crate::host::game().ee_scenariocpp_capture)(op, core::ptr::with_exposed_provenance(p as usize), a, b)
+            })
         }
     }
     fn readf(&mut self, op: u32, p: u64) -> f32 {
         // SAFETY: as above
         unsafe {
             crate::scenario::world_views::capture_f(op, p, &crate::scenario::entry::element_record).unwrap_or_else(
-                || (crate::host::game().ee_scenariocpp_capture_f)(op, p as usize as *const c_void) as f32,
+                || {
+                    (crate::host::game().ee_scenariocpp_capture_f)(op, core::ptr::with_exposed_provenance(p as usize))
+                        as f32
+                },
             )
         }
     }
@@ -222,6 +227,6 @@ pub unsafe fn ee_scenario_cap_unit_change(
     version: EeScenarioCapVersion,
 ) {
     // SAFETY: the caller's contract
-    let args = unsafe { *(args as *const [i32; 7]) };
+    let args = unsafe { *args.cast::<[i32; 7]>() };
     sm_capture::unit_change(&mut Game, kind, &args, h(unit), h(player), h(upgrade), seed, version);
 }

@@ -476,7 +476,6 @@ pub fn import<L: Lists + ?Sized, T: Text + ?Sized>(l: &mut L, t: &mut T, kind: u
 /// The C++ host of the text file (`EESMTextOp` in EEScenarioManager.cpp): the lists' host and one operation
 /// callback (`EE_SCENARIO_TEXT_OP_*`: `slot` a text slot or an error kind, `value` a player, an id or the file's
 /// version, `text` and `text2` NUL-terminated strings).
-#[repr(C)]
 pub struct EeScenarioTextHost {
     pub lists: *const EeScenarioListHost,
     pub ctx: *mut c_void,
@@ -499,13 +498,11 @@ impl HostText<'_> {
         a.push(0);
         b.push(0);
         // SAFETY: the host's contract; both strings are NUL-terminated and outlive the call
-        unsafe {
-            (self.0.op)(self.0.ctx, op, slot, value, element, a.as_ptr() as *const c_char, b.as_ptr() as *const c_char)
-        }
+        unsafe { (self.0.op)(self.0.ctx, op, slot, value, element, a.as_ptr().cast(), b.as_ptr().cast()) }
     }
     fn c_text(p: *mut c_void) -> Vec<u8> {
         // SAFETY: the host answers a NUL-terminated string valid until its next operation
-        unsafe { CStr::from_ptr(p as *const c_char) }.to_bytes().to_vec()
+        unsafe { CStr::from_ptr(p.cast()) }.to_bytes().to_vec()
     }
 }
 

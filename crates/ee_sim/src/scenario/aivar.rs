@@ -31,7 +31,6 @@ pub const EE_SCENARIO_AI_KIND_CALL: u32 = 4;
 
 /// One store on a computer player: `field` the position of the field in its kind's list (`EE_SM_AI_LONGS`,
 /// `EE_SM_AI_FLOATS`, `EE_SM_AI_BUILDINGS`, `EE_SM_AI_CALLS` of the C++, now ai_store.rs: the modules below in order).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScenarioAiWrite {
     pub kind: u32,

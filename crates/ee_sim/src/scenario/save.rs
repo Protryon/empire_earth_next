@@ -551,7 +551,6 @@ pub fn strings<S: Stream>(s: &mut S, count: u32, save: bool) -> i32 {
 }
 
 /// A dialog message's numbers (`EESMDialogMessage`'s members, each the C++ member's address).
-#[repr(C)]
 pub struct EeScenarioMessageNumbers {
     pub scroll_speed: *mut i32,
     pub unit_type: *mut u32,

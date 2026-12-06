@@ -15,7 +15,8 @@ use crate::units::upgrade_media::{
     EE_UNITS_MEDIA_ACKNOWLEDGE, EE_UNITS_MEDIA_BUTTON, EE_UNITS_MEDIA_CREATION, EE_UNITS_MEDIA_DEATH,
     EE_UNITS_MEDIA_MODEL, EE_UNITS_MEDIA_SELECTION,
 };
-use crate::world::view::{ClassView, UnitView, WorldRead};
+use crate::world::unit::with_units;
+use crate::world::view::{ClassView, WorldRead};
 
 /// `gEventsEnabled` (ee/EEEvent.h; .data 0x4c5a84 = 1): the events run (EETechTree clears it while it changes the
 /// tree: EEPlayer.cpp's `O::TkEventsEnabled`). Exported under the C++ symbol, as gamecpp globals.rs does.
@@ -37,13 +38,12 @@ fn f(bits: i64) -> f32 {
 }
 
 fn ptr(v: i64) -> *mut c_void {
-    v as usize as *mut c_void
+    core::ptr::with_exposed_provenance_mut(v as usize)
 }
 
 /// Unit `u`'s `mComplexUnit` (0: none).
-unsafe fn complex_of(u: i64) -> i64 {
-    // SAFETY: the caller's contract
-    unsafe { crate::scenario::world_views::event(EE_SCENARIO_EV_UNIT_COMPLEX, &[u, 0, 0, 0]) }.unwrap_or(0)
+fn complex_of(u: i64) -> i64 {
+    with_units(|units| units.get_by_handle(u as u64).map_or(0, |unit| unit.unit.mComplexUnit as usize as i64))
 }
 
 /// `EEPlayerClassStats(player, class)`: the player's upgrade of class `class` (0 past the classes or without one).
@@ -65,7 +65,7 @@ unsafe fn set_class_media(player: i64, class: i64, slot: usize, value: i64) -> i
         if up != 0 {
             (crate::host::game().ee_units_upgrade_call)(
                 UPGRADE_MEDIA_SET,
-                up as usize as *mut c_void,
+                core::ptr::with_exposed_provenance_mut(up as usize),
                 slot as i32,
                 ptr(value),
             );
@@ -117,13 +117,14 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             }
             EE_SCENARIO_EV_SET_FLIGHT => {
                 // mComplexUnit->SetFlightTime(a1) (inline: the member set when it differs)
-                let t = WorldRead::begin();
-                if let Some(u) = UnitView::of(&t, complex_of(a[0]) as u64) {
-                    let c = u.complex().ptr() as *mut crate::world::unit_fields::EeUnitsComplexUnitFields;
-                    if (*c).mFlightTime != a[1] as i32 {
-                        (*c).mFlightTime = a[1] as i32;
+                let complex_h = complex_of(a[0]) as u64;
+                with_units(|units| {
+                    if let Some(u) = units.get_by_handle_mut(complex_h) {
+                        if u.complex.mFlightTime != a[1] as i32 {
+                            u.complex.mFlightTime = a[1] as i32;
+                        }
                     }
-                }
+                });
                 0
             }
             EE_SCENARIO_EV_SET_HIT_POINTS => {
@@ -162,7 +163,7 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                 // mGroups[a1]->GetFirstUnit()
                 let o = crate::world::player_fields::objects_of(a[0] as u64);
                 let g = (*o).mGroups[a[1] as usize];
-                crate::units::group_host::ee_units_group_unit(g as *mut _, 0) as usize as i64
+                crate::units::group_host::ee_units_group_unit(g.cast(), 0) as usize as i64
             }
             EE_SCENARIO_EV_UI_EXISTS => (!(*(crate::host::game().g_user_interface)()).is_null()) as i64,
             EE_SCENARIO_EV_POST_REFRESH_GROUP => {
@@ -176,7 +177,8 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             // EEMedia::Get(a0) as an EEGraphicObject* (its first base: the same address)
             EE_SCENARIO_EV_MEDIA => (crate::host::game().ee_screenscpp_aec_media_at)(a[0] as u32 as u64) as i64,
             EE_SCENARIO_EV_UPGRADE_MODEL => {
-                (*(a[0] as usize as *const crate::world::UnitClassUpgrade)).model_handle() as i64
+                (*core::ptr::with_exposed_provenance::<crate::world::UnitClassUpgrade>(a[0] as usize)).model_handle()
+                    as i64
             }
             EE_SCENARIO_EV_SWAP_GRAPHIC => {
                 use crate::units::cu_life::EE_UNITS_CU_DO_SWAP_GRAPHIC;
@@ -265,8 +267,9 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             EE_SCENARIO_EV_SET_BEHAVIOR => {
                 // SetBehavior(GetClass()->mBehavior): the class host's statement on the unit and its class
                 use crate::units::uc_create::EE_UNITS_UC_SET_BEHAVIOR;
-                let class =
-                    crate::scenario::world_views::event(EE_SCENARIO_EV_COMPLEX_CLASS, &[a[0], 0, 0, 0]).unwrap_or(0);
+                let class = with_units(|units| {
+                    units.get_by_handle(a[0] as u64).map_or(0, |u| u.unit.mUnitClass as usize as i64)
+                });
                 let mut f = [0.0f32; 4];
                 crate::units::uc_body::game::ee_units_uc_host(
                     EE_UNITS_UC_SET_BEHAVIOR,
@@ -287,7 +290,7 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             EE_SCENARIO_EV_CLASSES_NEW => Box::into_raw(Box::<Vec<i64>>::default()) as usize as i64,
             EE_SCENARIO_EV_CLASSES_IN_SET => {
                 // EEUnitClass::GetClassesInSet(a1, *a0): each class whose unit type the set holds (uc_anim.rs)
-                let list = &mut *(a[0] as usize as *mut Vec<i64>);
+                let list = &mut *core::ptr::with_exposed_provenance_mut::<Vec<i64>>(a[0] as usize);
                 list.clear();
                 let t = WorldRead::begin();
                 for i in 0..ClassView::count(&t) {
@@ -299,10 +302,14 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                 }
                 0
             }
-            EE_SCENARIO_EV_CLASSES_SIZE => (&*(a[0] as usize as *const Vec<i64>)).len() as i64,
-            EE_SCENARIO_EV_CLASSES_AT => (&*(a[0] as usize as *const Vec<i64>))[a[1] as usize],
+            EE_SCENARIO_EV_CLASSES_SIZE => {
+                (&*core::ptr::with_exposed_provenance::<Vec<i64>>(a[0] as usize)).len() as i64
+            }
+            EE_SCENARIO_EV_CLASSES_AT => {
+                (&*core::ptr::with_exposed_provenance::<Vec<i64>>(a[0] as usize))[a[1] as usize]
+            }
             EE_SCENARIO_EV_CLASSES_FREE => {
-                drop(Box::from_raw(a[0] as usize as *mut Vec<i64>));
+                drop(Box::from_raw(core::ptr::with_exposed_provenance_mut::<Vec<i64>>(a[0] as usize)));
                 0
             }
             // the upgrade's SetRange and SetMaxVelocity (the class attributes' same statements)
@@ -316,7 +323,7 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             }
             EE_SCENARIO_EV_PATHFINDING => {
                 // set a0's ForEach of the functor (player a1, terrain a2, enabled a3): every unit type in order
-                let set = a[0] as usize as *const crate::app::unit_sets::EeUnitSet;
+                let set = core::ptr::with_exposed_provenance::<crate::app::unit_sets::EeUnitSet>(a[0] as usize);
                 let mut unit_type = crate::app::unit_sets::ee_unit_set_next(set, 0);
                 while unit_type != 0
                     && pathfinding(&mut EeScenarioEvGame, a[1], a[2] as i32, a[3] != 0, unit_type as i32)
@@ -340,24 +347,27 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                     UPGRADE_SET_NAME,
                     ptr(a[0]),
                     0,
-                    &mut name as *mut _ as *mut c_void,
+                    core::ptr::from_mut(&mut name).cast(),
                 );
                 name.free();
                 0
             }
             // the load's file calls (FSFileSpec's virtual Open and GetLength: the tables are memory files)
             EE_SCENARIO_EV_FILE_OPEN => (crate::host::game().ee_screenscpp_civl_open)(a[0] as usize) as i64,
-            EE_SCENARIO_EV_FILE_LENGTH_INTO => {
-                (crate::host::game().ee_screenscpp_civl_length)(a[0] as usize, a[1] as usize as *mut u32) as i64
+            EE_SCENARIO_EV_FILE_LENGTH_INTO => (crate::host::game().ee_screenscpp_civl_length)(
+                a[0] as usize,
+                core::ptr::with_exposed_provenance_mut(a[1] as usize),
+            ) as i64,
+            EE_SCENARIO_EV_EFFECTS_READ => {
+                read(a[0], core::ptr::with_exposed_provenance_mut(a[1] as usize), a[2] as u32)
             }
-            EE_SCENARIO_EV_EFFECTS_READ => read(a[0], a[1] as usize as *mut u8, a[2] as u32),
             EE_SCENARIO_EV_READ_NAME => {
                 let mut name = [0u8; 100];
                 read(a[0], name.as_mut_ptr(), 100)
             }
             EE_SCENARIO_EV_READ_EFFECTS => {
-                let e = &*(a[1] as usize as *const EeScenarioEvent);
-                read(a[0], e.mEffects as *mut u8, e.mNumEffects.wrapping_mul(4))
+                let e = &*core::ptr::with_exposed_provenance::<EeScenarioEvent>(a[1] as usize);
+                read(a[0], e.mEffects.cast(), e.mNumEffects.wrapping_mul(4))
             }
             _ => return None,
         })
@@ -390,7 +400,7 @@ pub fn set_range(upgrade: u64, value: f32) {
         let projectile = class
             .and_then(|k| ClassView::of(&t, k.projectile_class_handle()))
             .map_or(std::ptr::null(), |k| k.fields().ptr());
-        crate::units::improve::ee_units_upgrade_set_range(s.fields().ptr() as *mut _, own, projectile, value);
+        crate::units::improve::ee_units_upgrade_set_range(s.fields().ptr().cast_mut(), own, projectile, value);
     }
 }
 
@@ -402,6 +412,6 @@ pub fn set_max_velocity(upgrade: u64, value: f32) {
         let t = crate::world::view::WorldRead::begin();
         let Some(s) = StatsView::of(&t, upgrade) else { return };
         let own = s.class().map_or(std::ptr::null(), |k| k.fields().ptr());
-        crate::units::stats::ee_units_upgrade_set_max_velocity(s.fields().ptr() as *mut _, own, value);
+        crate::units::stats::ee_units_upgrade_set_max_velocity(s.fields().ptr().cast_mut(), own, value);
     }
 }
