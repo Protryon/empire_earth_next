@@ -37,7 +37,6 @@ pub struct EeUtilColor {
 }
 
 /// A range of x and y values (`GetMinX`.. `GetMaxY`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeUtilRange {
     pub min_x: c_long,

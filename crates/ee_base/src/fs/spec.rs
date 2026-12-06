@@ -62,20 +62,7 @@ const PLAT_SEEK_BEGIN: c_int = 0;
 const PLAT_SEEK_CURRENT: c_int = 1;
 const PLAT_SEEK_END: c_int = 2;
 
-/// `PlatFindData`
-#[repr(C)]
-pub(crate) struct PlatFindData {
-    pub(crate) name: [c_char; 260],
-    pub(crate) attributes: u32,
-}
-
-impl PlatFindData {
-    fn zeroed() -> Self {
-        PlatFindData { name: [0; 260], attributes: 0 }
-    }
-}
-
-use crate::plat_sys::constants::PlatFileResult;
+use crate::plat_sys::constants::{PlatFileResult, PlatFindData};
 /// The platform layer (plat_sys), and the C runtime's for the streams `PlatFOpen` gives.
 use crate::plat_sys::file::imp::{
     PlatCopyFile, PlatCreateDirectory, PlatDeleteFile, PlatFOpen, PlatFileClose, PlatFileCreateNew, PlatFileGetSize,
@@ -86,6 +73,10 @@ use crate::plat_sys::thread::imp::PlatGetLastError;
 extern "C" {
     fn fclose(stream: *mut std::ffi::c_void) -> c_int;
     fn fread(buffer: *mut std::ffi::c_void, size: usize, count: usize, stream: *mut std::ffi::c_void) -> usize;
+}
+
+fn zeroed_find_data() -> PlatFindData {
+    PlatFindData { mName: [0; 260], mAttributes: 0 }
 }
 
 #[cfg(test)]
@@ -740,20 +731,19 @@ pub unsafe fn ee_fs_spec_read_stream(s: *mut EeFsSpec) -> Vec<u8> {
 /// directory, a file its name), then closed, no handle or stream, read access.
 unsafe fn found(out: &mut EeFsSpec, volume: &EeFsString, directory: &EeFsString, data: &PlatFindData) {
     ee_ustring_assign(out.volume.us(), volume.usc());
-    if data.attributes & PLAT_ATTR_DIRECTORY > 0 {
-        assign_concat_text(&mut out.directory, directory, data.name.as_ptr());
+    if data.mAttributes & PLAT_ATTR_DIRECTORY > 0 {
+        assign_concat_text(&mut out.directory, directory, data.mName.as_ptr().cast());
         ee_ustring_append_text(out.directory.us(), c"\\".as_ptr());
         ee_ustring_assign_text(out.file.us(), c"".as_ptr());
     } else {
         ee_ustring_assign(out.directory.us(), directory.usc());
-        ee_ustring_assign_text(out.file.us(), data.name.as_ptr());
+        ee_ustring_assign_text(out.file.us(), data.mName.as_ptr().cast());
     }
 }
 
 fn dots(data: &PlatFindData) -> bool {
-    // SAFETY: the platform layer NUL-terminates the name
-    let name = unsafe { CStr::from_ptr(data.name.as_ptr()) }.to_bytes();
-    name == b"." || name == b".."
+    let end = data.mName.iter().position(|&b| b == 0).unwrap_or(data.mName.len());
+    matches!(&data.mName[..end], b"." | b"..")
 }
 
 /// `GetFirstFile(pattern, outFile)`: a search of the spec's directory for `pattern`; the first entry that is not
@@ -782,8 +772,8 @@ pub unsafe fn ee_fs_spec_first_file(
     let mut spec = TempSpec::new();
     ee_fs_spec_init_path(&mut spec.0, &whole, startup_volume, startup_directory);
     whole.free();
-    let mut data = PlatFindData::zeroed();
-    (*s).handle = PlatFindFirst(cp(&p), std::ptr::from_mut(&mut data).cast()).cast();
+    let mut data = zeroed_find_data();
+    (*s).handle = PlatFindFirst(cp(&p), &mut data).cast();
     if (*s).handle.is_null() {
         return status::NOT_FOUND as c_long;
     }
@@ -806,8 +796,8 @@ pub unsafe fn ee_fs_spec_next_file(s: *mut EeFsSpec, out: *mut EeFsSpec) -> c_lo
         return status::FAILED as c_long;
     }
     loop {
-        let mut data = PlatFindData::zeroed();
-        let next = PlatFindNext((*s).handle.cast(), std::ptr::from_mut(&mut data).cast());
+        let mut data = zeroed_find_data();
+        let next = PlatFindNext((*s).handle.cast(), &mut data);
         if next != PLAT_FILE_OK {
             PlatFindClose((*s).handle.cast());
             (*s).handle = ptr::null_mut();
@@ -824,7 +814,7 @@ pub unsafe fn ee_fs_spec_next_file(s: *mut EeFsSpec, out: *mut EeFsSpec) -> c_lo
             }
             continue;
         }
-        let (volume, directory) = (&(*s).volume as *const EeFsString, &(*s).directory as *const EeFsString);
+        let (volume, directory) = (std::ptr::from_ref(&(*s).volume), std::ptr::from_ref(&(*s).directory));
         let out = &mut *out;
         found(out, &*volume, &*directory, &data);
         reset(out);
