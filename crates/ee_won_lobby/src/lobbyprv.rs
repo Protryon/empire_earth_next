@@ -394,14 +394,15 @@ pub(crate) fn run_with_status(op: isize, title: isize, details: isize, mode: isi
 }
 
 /// `LobbyPersist()` for `persistobj.rs`: the game's `EeWonPersist*` (NULL without a lobby).
-pub(crate) fn game_persist() -> *mut crate::persistobj::EeWonPersist {
+pub(crate) fn game_persist() -> Option<crate::persistobj::PersistRef> {
     crate::gameprv::game_persist()
 }
 
 /// `gLobbyData->mPingLogic` or `mInitLogic`'s `Call(call, a, b, c)` (None: the host's).
 pub(crate) fn logic_call(l: Logic, call: crate::logics::EeWonLogicCall, a: isize, b: isize, c: isize) -> Option<isize> {
     let p = logic(l)?;
-    Some(crate::logics::ee_won_logic_call(p.cast(), call, a, b, c))
+    let obj = crate::logicshell::made_logic(p)?;
+    Some(obj.call(call, a, b, c))
 }
 
 /// `gLobbyData->mStagingLogic->Call(call, a, b, c)` (None: the host's).
@@ -413,7 +414,8 @@ pub(crate) fn staging_call(call: crate::stagingobj::EeWonStagingCall, a: isize, 
 /// `gLobbyData->mRoutingLogic->Call(call, a, b)` (None: the host's).
 pub(crate) fn route_call(call: crate::routelogic::EeWonRouteLogicCall, a: isize, b: isize) -> Option<isize> {
     let p = logic(Logic::Routing)?;
-    Some(crate::routelogic::ee_won_routelogic_call(p.cast(), call, a, b))
+    let obj = crate::logicshell::made_route(p)?;
+    Some(obj.call(call, a, b))
 }
 
 /// The staging logic's slot `slot` (`GetMyLobbyGame()`: 0, `GetMyLobbyClient()`: 1; borrowed; None: the host's).
@@ -446,8 +448,7 @@ pub(crate) fn my_client() -> Option<isize> {
 /// `LobbyGetServerList()`: the routing logic's server list (None: the host's).
 pub(crate) fn server_list() -> Option<isize> {
     let p = logic(Logic::Routing)?;
-    let shell = crate::routelogic::shell_of(p.cast());
-    Some(crate::logicshell::slot(shell, 0) as isize)
+    Some(crate::logicshell::slot(p, 0) as isize)
 }
 
 /// The staging logic's slot `slot` for the game's C++ (`GetMyLobbyGame()`: 0, `GetMyLobbyClient()`: 1; null

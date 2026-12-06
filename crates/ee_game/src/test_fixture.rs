@@ -10,23 +10,21 @@ use std::ptr::null_mut;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 use ee_sim::units::goal_obj::EeUnitsGoalBase;
 use ee_won_gui::btnobj::{ee_won_btn_call, EeWonBtnCall};
-use ee_won_gui::compmade::{
-    ee_won_btn_made, ee_won_comp_made_is, ee_won_label_made_text, ee_won_list_made_list, EeWonMadeClass,
-};
+use ee_won_gui::compmade::{ee_won_btn_made, ee_won_comp_made_is, ee_won_label_made_text, EeWonMadeClass};
 use ee_won_gui::compmem::{EeWonCompMembers, EE_WON_COMP_MEMBERS_AT};
 use ee_won_gui::compobj::{ee_won_comp_call, ee_won_comp_game_host, EeWonCompCall};
-use ee_won_gui::ctobj::{ee_won_ct_call, EeWonContainer, EeWonCtCall, EeWonCtField};
+use ee_won_gui::ctobj::{ct_call, EeWonCtCall, EeWonCtField};
 use ee_won_gui::gamewin::{ee_won_win_queue_input, ee_won_wm_default, parts as win_parts};
 use ee_won_gui::guihost::EeWonWbText;
 use ee_won_gui::guistrobj::{data_units, gstring_units};
-use ee_won_gui::listobj::{ee_won_list_call, EeWonListCall};
+use ee_won_gui::listobj::{EeWonList, EeWonListCall};
 use ee_won_gui::winobj::{EeWonWinCall, EeWonWinEvent};
-use ee_won_gui::wmobj::{ee_won_wm_call, ee_won_wm_user_event, EeWonWm, EeWonWmCall, EeWonWmField};
+use ee_won_gui::wmobj::{ee_won_wm_user_event, EeWonWmCall, EeWonWmField};
 use ee_won_gui::wrapobj::ee_won_wrapt_call;
 use ee_won_lobby::gameprv::{
     ee_won_lobby_game_screen_type, ee_won_lobby_on_lan_screen, ee_won_lobby_on_login_screen, ee_won_lobby_root_window,
 };
-use ee_won_lobby::modelobj::{ee_won_model_call, ee_won_model_get, EeWonModel, EeWonModelCall, EeWonModelField};
+use ee_won_lobby::modelobj::{shell_call, shell_get, EeWonModelCall, EeWonModelField};
 
 use crate::fixture::ffi::ee_fixture_lobby_work;
 use crate::fixture::host::{EeFixtureCall, EeFixtureOp};
@@ -43,10 +41,6 @@ const INPUT_EVENT_MOUSE_MOVE: i32 = 2;
 const INPUT_EVENT_MOUSE_DOWN: i32 = 3;
 const INPUT_EVENT_MOUSE_UP: i32 = 6;
 const INPUT_EVENT_KEY_CHAR: i32 = 10;
-/// `offsetof(WONAPI::WindowManager, mWmObj)` = RefCount(16) + mRust(8) + mEventForward(8).
-const WM_OBJ_AT: usize = 4 * core::mem::size_of::<usize>();
-/// `offsetof(WONAPI::LobbyModelObject, mModel)` = 2 * sizeof(void*) (WONLobbyModelObj.h static_assert).
-const MODEL_OBJ_AT: usize = 2 * core::mem::size_of::<usize>();
 
 /// cbindgen:ignore
 mod sys {
@@ -75,37 +69,20 @@ unsafe fn comp_members(h: u64) -> &'static EeWonCompMembers {
     unsafe { &*((h as usize + EE_WON_COMP_MEMBERS_AT) as *const EeWonCompMembers) }
 }
 
-/// Reads `mModel` from a `WONAPI::LobbyModelObject*`.
-///
-/// # Safety
-/// `h` must be a live `WONAPI::LobbyModelObject*`.
-unsafe fn model_ptr(h: u64) -> *const EeWonModel {
-    unsafe { *((h as usize + MODEL_OBJ_AT) as *const *const EeWonModel) }
-}
-
-/// Reads `mWmObj.p` from a `WONAPI::WindowManager*`.
-///
-/// # Safety
-/// `h` must be a live `WONAPI::WindowManager*`.
-unsafe fn wm_ptr(h: u64) -> *const EeWonWm {
-    unsafe { *((h as usize + WM_OBJ_AT) as *const *const EeWonWm) }
-}
-
-/// Calls `ee_won_model_get` on a `LobbyModelObject*`.
+/// Calls `shell_get` on a `LobbyModelObject*`.
 ///
 /// # Safety
 /// `h` must be a live `WONAPI::LobbyModelObject*`.
 unsafe fn model_get(h: u64, field: EeWonModelField) -> isize {
-    unsafe { ee_won_model_get(model_ptr(h), field) }
+    shell_get(h as isize, field)
 }
 
-/// Calls `ee_won_model_call` with zero args on a `LobbyModelObject*`.
+/// Calls `shell_call` with zero args on a `LobbyModelObject*`.
 ///
 /// # Safety
 /// `h` must be a live `WONAPI::LobbyModelObject*`.
 unsafe fn model_call(h: u64, call: EeWonModelCall) -> isize {
-    let empty = ee_won_gui::guistrobj::ee_won_gstr_empty() as isize;
-    unsafe { ee_won_model_call(model_ptr(h), call, 0, 0, 0, empty) }
+    shell_call(h as isize, call, 0, 0, 0)
 }
 
 /// Direct Rust answers for [`EeFixtureOp`] cases that previously bounced through `EETestFixture.cpp`'s
@@ -515,21 +492,16 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
         Op::FxLobbyManager => ee_won_wm_default() as usize as i64,
         Op::FxLobbyRootWindow => ee_won_lobby_root_window() as usize as i64,
         Op::FxLobbyPostWork => {
-            // SAFETY: c.h is a live WONAPI::WindowManager*
-            unsafe {
+            if let Some(wm) = ee_won_gui::gamewin::made::wm_obj(c.h as isize) {
                 let ev = ee_won_wm_user_event(Some(ee_fixture_lobby_work), 0);
-                ee_won_wm_call(wm_ptr(c.h), EeWonWmCall::PostEvent, ev as isize, 1, 0, 0);
+                wm.call(EeWonWmCall::PostEvent, ev as isize, 1, 0, 0);
             }
             0
         }
         Op::FxWindowRoot => win_parts(c.h as isize).map_or(0, |p| p.root as usize as i64),
-        Op::FxManagerModal => {
-            // SAFETY: c.h is a live WONAPI::WindowManager*
-            unsafe {
-                ee_won_wm_call(wm_ptr(c.h), EeWonWmCall::GetField, EeWonWmField::ModalComponent as isize, 0, 0, 0)
-                    as usize as i64
-            }
-        }
+        Op::FxManagerModal => ee_won_gui::gamewin::made::wm_obj(c.h as isize).map_or(0, |wm| {
+            wm.call(EeWonWmCall::GetField, EeWonWmField::ModalComponent as isize, 0, 0, 0) as usize as i64
+        }),
         Op::FxWindowMouse => {
             let kind = if i[0] == 0 {
                 INPUT_EVENT_MOUSE_MOVE
@@ -621,10 +593,8 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
         }
         Op::FxContainerFront => {
             // SAFETY: c.h is a live WONAPI::Container*
-            unsafe {
-                let ct = comp_members(c.h).ct as *const EeWonContainer;
-                ee_won_ct_call(ct, EeWonCtCall::GetField, EeWonCtField::FrontChild as isize, 0, 0) as usize as i64
-            }
+            let ct = unsafe { comp_members(c.h).ct };
+            ct_call(ct, EeWonCtCall::GetField, EeWonCtField::FrontChild as isize, 0, 0) as usize as i64
         }
         // SAFETY: c.h is a live Label Component*
         Op::FxLabelHasText => i64::from(!ee_won_label_made_text(c.h as *mut c_void).is_null()),
@@ -680,41 +650,15 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             ee_won_btn_call(ee_won_btn_made(c.h as *const c_void), EeWonBtnCall::Click, 0, 0, 0);
             0
         }
-        Op::FxListSelItem => {
-            // SAFETY: c.h is a live ListArea Component*
-            unsafe {
-                ee_won_list_call(ee_won_list_made_list(c.h as *const c_void), EeWonListCall::SelItem, 0, 0, 0) as usize
-                    as i64
-            }
-        }
-        Op::FxListItemCount => {
-            // SAFETY: c.h is a live ListArea Component*
-            unsafe {
-                ee_won_list_call(ee_won_list_made_list(c.h as *const c_void), EeWonListCall::NumItems, 0, 0, 0) as i64
-            }
-        }
-        Op::FxListItemPos => {
-            // SAFETY: c.h is a live ListArea Component*
-            unsafe {
-                ee_won_list_call(
-                    ee_won_list_made_list(c.h as *const c_void),
-                    EeWonListCall::GetItemPos,
-                    c.h2 as usize as isize,
-                    0,
-                    0,
-                ) as i64
-            }
-        }
+        Op::FxListSelItem => ee_won_gui::registry::lookup_arc::<EeWonList>(c.h as usize as isize)
+            .map_or(0, |l| l.call(EeWonListCall::SelItem, 0, 0, 0) as usize as i64),
+        Op::FxListItemCount => ee_won_gui::registry::lookup_arc::<EeWonList>(c.h as usize as isize)
+            .map_or(0, |l| l.call(EeWonListCall::NumItems, 0, 0, 0) as i64),
+        Op::FxListItemPos => ee_won_gui::registry::lookup_arc::<EeWonList>(c.h as usize as isize)
+            .map_or(0, |l| l.call(EeWonListCall::GetItemPos, c.h2 as usize as isize, 0, 0) as i64),
         Op::FxListSetSel => {
-            // SAFETY: c.h is a live ListArea Component*
-            unsafe {
-                ee_won_list_call(
-                    ee_won_list_made_list(c.h as *const c_void),
-                    EeWonListCall::SetSelItemAt,
-                    i[0] as i32 as isize,
-                    1,
-                    0,
-                );
+            if let Some(l) = ee_won_gui::registry::lookup_arc::<EeWonList>(c.h as usize as isize) {
+                l.call(EeWonListCall::SetSelItemAt, i[0] as i32 as isize, 1, 0);
             }
             0
         }
@@ -2149,8 +2093,6 @@ mod tests {
     fn constants_match_cpp_headers() {
         assert_eq!(K_ACTION_GET_NEXT_PATROL_POINT, 8020);
         assert_eq!(K_MODIFIER_SHIFT, 1);
-        assert_eq!(WM_OBJ_AT, 4 * core::mem::size_of::<usize>());
-        assert_eq!(MODEL_OBJ_AT, 2 * core::mem::size_of::<usize>());
         assert_eq!(
             (INPUT_EVENT_MOUSE_MOVE, INPUT_EVENT_MOUSE_DOWN, INPUT_EVENT_MOUSE_UP, INPUT_EVENT_KEY_CHAR),
             (2, 3, 6, 10)

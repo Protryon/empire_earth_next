@@ -14,9 +14,12 @@
 //! The manager is called through the host (its C++ shell's `Call`), so no Rust reference to this window lives
 //! across a call that can come back to it: each method reads and writes the fields through the raw pointer.
 
+use std::collections::BTreeMap;
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
-use crate::handles::{self, HandleTable, Handled, StateCell};
+use crate::handles::StateCell;
 use crate::platwm::{EeWonPlatWinInfo, EeWonPlatWmCall};
 use ee_base::plat_core::string::WChar;
 
@@ -164,15 +167,91 @@ struct State {
 
 /// The window's own state.
 pub struct EeWonPlatWin {
+    id: usize,
     me: usize,
     host: EeWonPlatWinHost,
     st: StateCell<State>,
 }
 
-static PLAT_WINS: HandleTable<EeWonPlatWin> = HandleTable::new(26);
-impl Handled for EeWonPlatWin {
-    fn handle_table() -> &'static HandleTable<Self> {
-        &PLAT_WINS
+impl Drop for EeWonPlatWin {
+    fn drop(&mut self) {
+        if let Ok(mut g) = by_id().lock() {
+            g.remove(&self.id);
+        }
+    }
+}
+
+static NEXT_ID: AtomicUsize = AtomicUsize::new(1);
+
+fn by_id() -> &'static Mutex<BTreeMap<usize, Weak<EeWonPlatWin>>> {
+    static MAP: OnceLock<Mutex<BTreeMap<usize, Weak<EeWonPlatWin>>>> = OnceLock::new();
+    MAP.get_or_init(|| Mutex::new(BTreeMap::new()))
+}
+
+fn from_id(id: usize) -> Option<PlatWinRef> {
+    by_id().lock().ok()?.get(&id)?.upgrade().map(PlatWinRef)
+}
+
+/// Shared reference to a platform window (`Arc<EeWonPlatWin>`).
+#[derive(Clone)]
+pub struct PlatWinRef(Arc<EeWonPlatWin>);
+
+impl PlatWinRef {
+    /// Stable non-zero identifier for this platform window.
+    pub fn id(&self) -> usize {
+        self.0.id
+    }
+
+    /// A new window for the shell `me` and its host.
+    pub fn new(me: *mut c_void, host: EeWonPlatWinHost) -> Self {
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let arc = Arc::new(EeWonPlatWin {
+            id,
+            me: me as usize,
+            host,
+            st: StateCell::new(State {
+                title: "Sierra App".encode_utf16().map(|c| c as WChar).collect(),
+                x: 0,
+                y: 0,
+                width: 0,
+                height: 0,
+                visible: false,
+                top_most: false,
+                registered: false,
+                minimize_on_alt_tab: false,
+                forward_keys: false,
+            }),
+        });
+        if let Ok(mut g) = by_id().lock() {
+            g.insert(id, Arc::downgrade(&arc));
+        }
+        Self(arc)
+    }
+
+    /// One of the window's calls (`EeWonPlatWinCall`, its arguments as each says).
+    pub fn call(&self, c: EeWonPlatWinCall, a: isize, b: isize, cc: isize, d: isize) -> isize {
+        call(&self.0, c, a, b, cc, d)
+    }
+
+    /// Window::SetTitle's member assignment: the `n` units (`wchar_t`) at `units`.
+    ///
+    /// # Safety
+    /// `units` holds `n` units (or `n` is 0).
+    pub unsafe fn set_title_raw(&self, units: *const c_void, n: usize) {
+        // SAFETY: the contract
+        let t = if n == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(units as *const WChar, n) } };
+        self.0.st.borrow_mut().title = t.to_vec();
+    }
+
+    /// The title's units (`n` gets their count); valid until the next SetTitle.
+    ///
+    /// # Safety
+    /// `n` is writable.
+    pub unsafe fn title_raw(&self, n: *mut i32) -> *const c_void {
+        let s = self.0.st.borrow();
+        // SAFETY: the contract
+        unsafe { *n = s.title.len() as i32 };
+        s.title.as_ptr() as *const c_void
     }
 }
 
@@ -196,7 +275,7 @@ fn ask(w: W, op: Op) -> bool {
 fn wm(w: W, call: EeWonPlatWmCall, a: isize, b: isize) -> isize {
     // a game window's manager is called directly (R6 WON GUI round 37)
     if let Some(m) = crate::gamewin::plat_manager_of(w.me as isize) {
-        return if m.is_null() { 0 } else { crate::platwm::plat_wm_call(m, call, a, b) };
+        return m.map_or(0, |m| m.call(call, a, b));
     }
     host(w, Op::Wm, call as isize, a, b, 0)
 }
@@ -347,8 +426,7 @@ fn show(w: W, on: bool) {
     } else if wm(w, EeWonPlatWmCall::Focus, 0, 0) == me {
         // the parent when it is visible (R6 WON GUI round 36: the parent's own platform window read here)
         let p = host(w, Op::ParentPlat, 0, 0, 0, 0) as usize;
-        let next =
-            handles::lookup::<EeWonPlatWin>(p).filter(|pw| pw.st.borrow().visible).map_or(0, |pw| pw.me as isize);
+        let next = from_id(p).filter(|pw| pw.0.st.borrow().visible).map_or(0, |pw| pw.0.me as isize);
         wm(w, EeWonPlatWmCall::SetFocus, next, 0);
     }
 }
@@ -521,64 +599,6 @@ pub extern "C" fn ee_won_plat_win_game_host(
     _: isize,
 ) -> isize {
     0
-}
-
-/// A new window for the shell `me` and its host.
-pub fn ee_won_plat_win_new(me: *mut c_void, host: EeWonPlatWinHost) -> *mut EeWonPlatWin {
-    handles::insert(EeWonPlatWin {
-        me: me as usize,
-        host,
-        st: StateCell::new(State {
-            title: "Sierra App".encode_utf16().map(|c| c as WChar).collect(),
-            x: 0,
-            y: 0,
-            width: 0,
-            height: 0,
-            visible: false,
-            top_most: false,
-            registered: false,
-            minimize_on_alt_tab: false,
-            forward_keys: false,
-        }),
-    })
-}
-
-/// Window::SetTitle's member assignment: the `n` units (`wchar_t`) at `units`.
-///
-/// # Safety
-/// `units` holds `n` units (or `n` is 0).
-pub unsafe fn ee_won_plat_win_set_title(w: *mut EeWonPlatWin, units: *const c_void, n: usize) {
-    // SAFETY: the contract
-    let t = if n == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(units as *const WChar, n) } };
-    if let Some(pw) = handles::lookup::<EeWonPlatWin>(w as usize) {
-        pw.st.borrow_mut().title = t.to_vec();
-    }
-}
-
-/// The title's units (`n` gets their count); valid until the next SetTitle.
-///
-/// # Safety
-/// `n` is writable.
-pub unsafe fn ee_won_plat_win_title(w: *const EeWonPlatWin, n: *mut i32) -> *const c_void {
-    let Some(pw) = handles::lookup::<EeWonPlatWin>(w as usize) else {
-        // SAFETY: the contract
-        unsafe { *n = 0 };
-        return std::ptr::null();
-    };
-    let s = pw.st.borrow();
-    // SAFETY: the contract
-    unsafe { *n = s.title.len() as i32 };
-    s.title.as_ptr() as *const c_void
-}
-
-/// Frees the platform window handle (after its Destroy call).
-pub fn ee_won_plat_win_free(w: *mut EeWonPlatWin) {
-    handles::remove::<EeWonPlatWin>(w as usize);
-}
-
-/// One of the window's calls (`EeWonPlatWinCall`, its arguments as each says).
-pub fn ee_won_plat_win(w: *mut EeWonPlatWin, c: EeWonPlatWinCall, a: isize, b: isize, cc: isize, d: isize) -> isize {
-    handles::lookup::<EeWonPlatWin>(w as usize).map_or(0, |pw| call(&pw, c, a, b, cc, d))
 }
 
 #[cfg(test)]

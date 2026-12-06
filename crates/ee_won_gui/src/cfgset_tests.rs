@@ -194,7 +194,7 @@ fn a_setter_reaches_the_components_object_through_the_registry() {
     }
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let comp = Box::into_raw(Box::new(0u64)) as *mut c_void;
-    let label = crate::labelobj::ee_won_label_new(comp, Some(quiet));
+    let label = crate::labelobj::LabelRef::new(comp, Some(quiet));
     struct Ctx(isize);
     extern "C" fn carg(ctx: *mut c_void, what: EeWonCfgArg, s: i32) -> isize {
         // SAFETY: the test's context
@@ -210,12 +210,12 @@ fn a_setter_reaches_the_components_object_through_the_registry() {
     h.ctx = &ctx as *const Ctx as *mut c_void;
     h.arg = carg;
     assert!(super::apply(&h, id(EE_WON_CFG_KEYS_LABELCONFIG_VIRTUAL24_INSTRUCTION, 2)));
-    // SAFETY: the live label
-    let color = crate::labelobj::ee_won_label_call(label, EeWonLabelCall::TextColor, 0, 0, 0);
+    let color = label.call(EeWonLabelCall::TextColor, 0, 0, 0);
     assert_eq!(color, 0x123456);
+    label.unregister();
+    drop(label);
     // SAFETY: made above, not used again
     unsafe {
-        crate::labelobj::ee_won_label_free(label);
         drop(Box::from_raw(comp as *mut u64));
     }
     // a component with no object of the kind: nothing is called

@@ -164,7 +164,7 @@ fn the_height_counts_the_lines() {
 // `ee_won_wrap_calc_font` / `ee_won_wrap_paint_font` over a real font
 
 struct OldMeasure {
-    font: *const EeWonPlatFont,
+    font: PlatFontRef,
     text: Vec<WChar>,
 }
 unsafe extern "C" fn old_string_width(ctx: *mut c_void, offset: i32, length: i32) -> i32 {
@@ -176,15 +176,14 @@ unsafe extern "C" fn old_string_width(ctx: *mut c_void, offset: i32, length: i32
         0
     } else {
         // SAFETY: a live font, the units inside the text
-        unsafe { ee_won_plat_font_width(m.font, m.text[o..].as_ptr() as *const c_void, n) }
+        unsafe { m.font.width_raw(m.text[o..].as_ptr() as *const c_void, n) }
     }
 }
 unsafe extern "C" fn old_char_width(ctx: *mut c_void, index: i32) -> i32 {
     // SAFETY: the test's record
     let m = unsafe { &*(ctx as *const OldMeasure) };
     // Font::GetCharacterWidth(index < 0 ? 'M' : text[index])
-    // SAFETY: a live font
-    crate::platfont::font_char_width(m.font, if index < 0 { 'M' as i32 } else { m.text[index as usize] as i32 })
+    m.font.char_width(if index < 0 { 'M' as i32 } else { m.text[index as usize] as i32 })
 }
 
 #[test]
@@ -211,14 +210,12 @@ fn the_fonts_measure_is_the_old_cpp_measure() {
     ];
     let mut checks = 0;
     for size in [8, 12, 20] {
-        // SAFETY: a face name
-        let font = unsafe { crate::platfont::ee_won_plat_font_new(c"Synth".as_ptr(), size, 0) };
-        // SAFETY: the live font
-        let height = crate::platfont::font_metric(font, 0);
+        let font = PlatFontRef::new(b"Synth", size, 0);
+        let height = font.metric(0);
         assert!(height > 0);
         for t in texts {
             let text: Vec<WChar> = t.encode_utf16().map(|c| c as WChar).collect();
-            let old = OldMeasure { font, text: text.clone() };
+            let old = OldMeasure { font: font.clone(), text: text.clone() };
             let m = EeWonTextMeasure {
                 ctx: &old as *const OldMeasure as *mut c_void,
                 string_width: Some(old_string_width),
@@ -237,16 +234,16 @@ fn the_fonts_measure_is_the_old_cpp_measure() {
                     let n = text.len() as i32;
                     a.calc(true, &units, &m, height);
                     // SAFETY: live font and text units
-                    unsafe { wrap_calc_font(&mut b, font, p, n) };
+                    unsafe { wrap_calc_font(&mut b, Some(&font), p, n) };
                     assert_eq!(a, b, "{t:?} size {size} width {max_width}");
                     let oa = a.paint(n, height, 3, 5, &m);
-                    let ob = wrap_paint_font(&b, font, p, n, 3, 5);
+                    let ob = wrap_paint_font(&b, Some(&font), p, n, 3, 5);
                     assert_eq!(oa.len(), ob.len());
                     assert_eq!(ops_text(&oa), ops_text(&ob), "{t:?} size {size} width {max_width}");
                     // no font: nothing changes and nothing is measured
                     let before = b.clone();
                     // SAFETY: null font and text units
-                    unsafe { wrap_calc_font(&mut b, std::ptr::null(), p, n) };
+                    unsafe { wrap_calc_font(&mut b, None, p, n) };
                     let mut c = EeWonWrapText::new();
                     c.set_wrap(wrap);
                     c.set_max_width(max_width);
@@ -258,8 +255,6 @@ fn the_fonts_measure_is_the_old_cpp_measure() {
                 }
             }
         }
-        // SAFETY: the font made above
-        crate::platfont::ee_won_plat_font_free(font);
     }
     assert_eq!(checks, 3 * 7 * 7 * 3);
 }

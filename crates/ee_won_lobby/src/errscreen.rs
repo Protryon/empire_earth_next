@@ -174,13 +174,9 @@ fn game_build(out: &dyn Fn(EeWonErrScreenOp) -> isize) {
     // the dialog (no Escape), the background, the wrapping centred label fitted to its text
     let dialog = cm::ee_won_comp_made_new(cm::EeWonMadeClass::Dialog, 0) as isize;
     hold(dialog);
-    ee_won_gui::dialogobj::ee_won_dlg_call(
-        cm::ee_won_dlg_made(v(dialog)),
-        ee_won_gui::dialogobj::EeWonDlgCall::SetEndOnEscape,
-        0,
-        0,
-        0,
-    );
+    if let Some(d) = ee_won_gui::registry::lookup_arc::<ee_won_gui::dialogobj::EeWonDialog>(dialog) {
+        d.call(ee_won_gui::dialogobj::EeWonDlgCall::SetEndOnEscape, 0, 0, 0);
+    }
     let background = ee_won_gui::shell::ee_won_shell_new_game(SK::MsDlgBack, 0, 0, 0) as isize;
     hold(background);
     let label = cm::ee_won_label_made_new() as isize;

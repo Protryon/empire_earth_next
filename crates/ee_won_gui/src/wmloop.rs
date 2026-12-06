@@ -672,11 +672,6 @@ impl EeWonWm {
     }
 }
 
-/// A set's `i`-th entry (`which` an `EeWonWmSet`; 0 past the end; the goldens' trace).
-pub fn ee_won_wm_set_at(wm: *const EeWonWm, which: u32, i: usize) -> isize {
-    crate::handles::lookup::<EeWonWm>(wm as usize).map_or(0, |w| w.set_at(which, i))
-}
-
 #[cfg(test)]
 #[path = "wmloop_tests.rs"]
 mod tests;

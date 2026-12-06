@@ -207,7 +207,7 @@ unsafe fn draw_string(g: *const EeWonGraphics, a: &[i32], text: *const c_void) {
     // SAFETY: the font's platform font, the context's surface and Graphics, the units (the contract)
     unsafe {
         crate::gfxplat::ee_won_gfx_font_draw(
-            font.rust,
+            &font.rust,
             rec.surface,
             rec.pixel_scale,
             st,
