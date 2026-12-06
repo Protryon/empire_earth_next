@@ -24,7 +24,7 @@ use crate::logicmgr::{ee_won_logicmgr_call, ee_won_logicmgr_free, ee_won_logicmg
 use crate::logics::{ee_won_logic_new, EeWonLogicCall, EeWonLogicKind};
 use crate::logicshell::{self, EeWonLogicShellKind, EeWonLogicShellV};
 use crate::modelobj::{self, EeWonModelField, EeWonModelKind};
-use crate::persistobj::{self, EeWonPersist, EeWonPersistCall};
+use crate::persistobj::{self, EeWonPersistCall};
 use crate::resource::{self, EeWonLobbyRes};
 use crate::rootscreen::{ee_won_rootscreen_made_call, EeWonRootScreenCall};
 use crate::routelogic::{ee_won_routelogic_new_model, EeWonRouteLogicCall};
@@ -165,7 +165,7 @@ pub(crate) fn has_prv() -> bool {
     lock().prv.is_some()
 }
 
-pub(crate) fn game_persist() -> *mut EeWonPersist {
+pub(crate) fn game_persist() -> Option<persistobj::PersistRef> {
     let pd = lock().prv.as_ref().map_or(0, |p| p.persistent_data);
     persistobj::made_persist(pd as *const c_void)
 }

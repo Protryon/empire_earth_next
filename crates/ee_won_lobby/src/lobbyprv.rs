@@ -394,7 +394,7 @@ pub(crate) fn run_with_status(op: isize, title: isize, details: isize, mode: isi
 }
 
 /// `LobbyPersist()` for `persistobj.rs`: the game's `EeWonPersist*` (NULL without a lobby).
-pub(crate) fn game_persist() -> *mut crate::persistobj::EeWonPersist {
+pub(crate) fn game_persist() -> Option<crate::persistobj::PersistRef> {
     crate::gameprv::game_persist()
 }
 
