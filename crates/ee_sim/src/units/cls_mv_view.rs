@@ -15,7 +15,7 @@ use crate::units::cls_move_host::*;
 use crate::units::cls_status_host::*;
 use crate::units::uc_view::air_traffic;
 use crate::world::unit::with_units;
-use crate::world::view::{UnitView, WorldRead, WorldView};
+use crate::world::view::{WorldRead, WorldView};
 
 /// `kResourceWood`
 const RESOURCE_WOOD: u64 = 3;
@@ -28,9 +28,9 @@ pub(crate) fn cls_mv_view(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUn
     // SAFETY: the class bodies run inside the C++ caller's hold of the world; their handles are live
     let t = unsafe { WorldRead::begin() };
     // SAFETY: as above (`a` a complex unit)
-    let u = || unsafe { UnitView::of(&t, a) };
+    let u = || crate::units::rec::unit_view(&t, a);
     // SAFETY: as above (`b` a unit)
-    let o = || unsafe { UnitView::of(&t, b) };
+    let o = || crate::units::rec::unit_view(&t, b);
     let point = |p: [f32; 3]| ee_base::math::types::Ge3DPoint { x: p[0], y: p[1], z: p[2] };
     Some(match op {
         // units round 17 (fork A): the math members are the record's
@@ -160,7 +160,7 @@ fn calls(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsClsIo) -> Opti
             EE_UNITS_CLS_MV_SET_VELOCITY => {
                 // SAFETY: the live unit (its two records, as the member passed them)
                 let t = WorldRead::begin();
-                let v = UnitView::of(&t, a)?;
+                let v = crate::units::rec::unit_view(&t, a)?;
                 crate::units::cu_inline::ee_units_cu_set_velocity(v.fields().ptr(), v.complex().ptr() as *mut _, io.f);
             }
             EE_UNITS_CLS_MV_START_ACTION => {
@@ -183,7 +183,7 @@ fn calls(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsClsIo) -> Opti
             }
             EE_UNITS_CLS_CR_HOME_FIRST_SLOT => {
                 let t = WorldRead::begin();
-                let atc = air_traffic(&UnitView::of(&t, a)?)?;
+                let atc = air_traffic(&crate::units::rec::unit_view(&t, a)?)?;
                 drop(t);
                 let airport = (*(atc as usize as *const crate::units::atc::EeUnitsAtc)).slot_airport(0);
                 ee_units_cu_body(EE_UNITS_CU_DO_SET_HOME_BASE, u, airport as usize as i64, 0, 0);

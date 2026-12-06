@@ -30,7 +30,6 @@ use crate::units::uc_rest::EE_UNITS_UC_DO_R_UNIT_REMOVED;
 use crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
 use crate::units::uu_cloak::{EE_UNITS_CK_DO_LAND_CONTINENT_OF, EE_UNITS_CK_DO_REMOVE_CLOAK_EFFECT};
 use crate::world::heads::UnitHead;
-use crate::world::layout::layout;
 use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
 
 /// `kActionUnderAttack`
@@ -405,10 +404,7 @@ pub(crate) unsafe fn transport_class(unit: u64) -> u64 {
 
 /// `gWorld.mGameOptions.mIsScenarioGame`
 fn scenario_game() -> i64 {
-    // SAFETY: the hosts run inside the C++ call that holds the world
-    let t = unsafe { crate::world::WorldRead::begin() };
-    crate::world::view::WorldView::global(&t)
-        .map_or(0, |w| i64::from(crate::world_field!(w.game_options(), mIsScenarioGame)))
+    i64::from(crate::world::view::world_options(false).mIsScenarioGame)
 }
 
 /// `gWorld.mClearing`
@@ -1000,8 +996,8 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
             EE_UNITS_CU_FLOAT_TO_LONG => i64::from(ee_base::math::um::lrintf(f32::from_bits(b as u32))),
             // cu_dump.rs's lines (`a` the dump's file)
             EE_UNITS_CU_DUMP_ACTION => {
-                let command = with_unit(unit, |u| u.complex.mCommand as u64).unwrap_or(0);
-                let kind = if command == 0 { 0 } else { *at::<u32>(command, layout().action_type as usize) };
+                let t = crate::world::WorldRead::begin();
+                let kind = crate::units::rec::unit_view(&t, unit).map_or(0, |u| u.command_type());
                 let name = std::ffi::CStr::from_ptr(crate::units::script::ee_units_script_action_name(kind));
                 let line = format!(
                     "OUT OF SYNCH DUMP:  Action:             {}({})\n",

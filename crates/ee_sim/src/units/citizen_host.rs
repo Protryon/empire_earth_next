@@ -21,7 +21,7 @@ impl CzHost for Game {
     fn unit(&mut self, u: u64) -> EeUnitsCzUnit {
         // SAFETY: the host's unit is live
         let t = unsafe { crate::world::WorldRead::begin() };
-        unsafe { crate::world::UnitView::of(&t, u) }.map_or_else(EeUnitsCzUnit::default, |v| cz_unit_fields(&v))
+        crate::units::rec::unit_view(&t, u).map_or_else(EeUnitsCzUnit::default, |v| cz_unit_fields(&v))
     }
     fn class_tile_size(&mut self, unit_type: i32) -> i32 {
         // SAFETY: as above (`gUnitClassTable[type]`, a listed class)
@@ -226,9 +226,9 @@ fn cz_unit_fields(u: &crate::world::UnitView) -> EeUnitsCzUnit {
         hit_points: u.hit_points() as i32,
         resource_type: u.resource_type() as u32,
         on_map: u8::from(u.has_tile_node()),
-        disabled: u8::from(x.is_some_and(|x| crate::world_field!(x.complex(), mIsDisabled))),
+        disabled: u8::from(x.is_some_and(|x| x.complex_fields().mIsDisabled)),
         built: u8::from(x.is_some_and(|x| x.is_built())),
-        foundation: u8::from(x.is_some_and(|x| crate::world_field!(x.complex(), mIsFoundation))),
+        foundation: u8::from(x.is_some_and(|x| x.complex_fields().mIsFoundation)),
         ..EeUnitsCzUnit::default()
     };
     if let Some(c) = class {

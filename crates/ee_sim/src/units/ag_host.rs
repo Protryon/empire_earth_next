@@ -161,7 +161,7 @@ impl AgHost for AgGame {
         // SAFETY: the group's call runs inside the C++ caller's hold of the world
         let t = unsafe { WorldRead::begin() };
         let u = crate::world::view::UnitView::by_id(&t, id)?;
-        Some(crate::world_field!(u.class()?.fields(), mInnerCollisionSphere))
+        Some(u.class()?.inner_collision_sphere())
     }
     fn regions_size(&mut self) -> i32 {
         // SAFETY: as above
@@ -183,7 +183,7 @@ impl AgHost for AgGame {
         // the unit's fields over the world views (the units' round 1: once the C++ host's fill, EE_UNITS_AG_UNIT)
         // SAFETY: a group body runs inside the C++ call that holds the world; `u` is a live unit
         let t = unsafe { crate::world::WorldRead::begin() };
-        match unsafe { crate::world::UnitView::of(&t, u) } {
+        match crate::units::rec::unit_view(&t, u) {
             Some(v) => ag_unit_fields(&v),
             None => EeUnitsAgUnit::default(),
         }
@@ -290,7 +290,7 @@ impl AgHost for AgGame {
     fn command_type(&mut self, u: u64) -> i32 {
         // SAFETY: as above; `u` is a live complex unit
         let t = unsafe { WorldRead::begin() };
-        unsafe { UnitView::of(&t, u) }.map_or(0, |v| v.command_type() as i32)
+        crate::units::rec::unit_view(&t, u).map_or(0, |v| v.command_type() as i32)
     }
     fn num_cargo(&mut self, u: u64) -> u32 {
         use crate::world::unit_arrays::RawArray;
@@ -582,8 +582,7 @@ const CRUSADER_TYPES: [u64; 4] = [0x2e6, 0x2e7, 0x2e8, 0x2e9];
 // ---- the records in place (the units' state lane, round 1)
 use crate::units::ag_fields::EeUnitsActiveGroupFields;
 use crate::units::unit_fields::EeUnitsComplexUnitFields;
-use crate::world::layout::layout;
-use crate::world::{UnitView, WorldRead, WorldView};
+use crate::world::{WorldRead, WorldView};
 
 /// An active group's record (`EeUnitsActiveGroupFields`), for one access.
 fn with_group_fields<R: Default>(g: u64, f: impl FnOnce(&mut EeUnitsActiveGroupFields) -> R) -> R {
@@ -614,7 +613,6 @@ fn goal_kind_of(goal: u64) -> i32 {
 // (`c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there)
 #[allow(clippy::unnecessary_cast)]
 pub(crate) fn ag_unit_fields(u: &crate::world::UnitView) -> EeUnitsAgUnit {
-    use crate::world_field;
     let class = u.class();
     let (x, y) = u.tile_xy();
     let mut o = EeUnitsAgUnit {
@@ -632,44 +630,44 @@ pub(crate) fn ag_unit_fields(u: &crate::world::UnitView) -> EeUnitsAgUnit {
         ..EeUnitsAgUnit::default()
     };
     if let Some(x) = u.complex_unit() {
-        let c = x.complex();
+        let c = x.complex_fields();
         o.goal_state = x.goal_handle();
         o.container = x.container_handle();
         o.power = x.power() as i32;
         o.formation_slot = x.formation_slot() as u32;
-        o.velocity = world_field!(c, mVelocity);
+        o.velocity = c.mVelocity;
         o.location = x.location();
         o.commandable = u8::from(x.commandable());
         o.is_built = u8::from(x.is_built());
-        o.detached = u8::from(world_field!(c, mIsDetachedFromAI));
+        o.detached = u8::from(c.mIsDetachedFromAI);
     }
     if let Some(c) = class {
-        let f = c.fields();
+        let f = &c.unit_class().fields;
         o.category = c.category() as u32;
         o.unit_type = c.unit_type() as u32;
         o.ai_kind = c.ai_kind() as u32;
         o.family = c.family() as u32;
         o.tile_size = c.tile_size() as i32;
-        o.air_traffic_type = world_field!(f, mAirTrafficType) as i32;
-        o.class_max_velocity = world_field!(f, mMaxVelocity);
-        o.inner_sphere = world_field!(f, mInnerCollisionSphere);
-        o.can_attack_ground = u8::from(world_field!(f, mCanAttackGround));
-        o.paratrooper_bomber = u8::from(world_field!(f, mIsParatrooperBomber));
-        o.can_patrol = u8::from(world_field!(f, mCanPatrol));
-        o.has_special_attack = u8::from(world_field!(f, mHasSpecialAttack));
+        o.air_traffic_type = f.mAirTrafficType;
+        o.class_max_velocity = f.mMaxVelocity;
+        o.inner_sphere = f.mInnerCollisionSphere;
+        o.can_attack_ground = u8::from(f.mCanAttackGround);
+        o.paratrooper_bomber = u8::from(f.mIsParatrooperBomber);
+        o.can_patrol = u8::from(f.mCanPatrol);
+        o.has_special_attack = u8::from(f.mHasSpecialAttack);
         o.is_priest = u8::from(PRIEST_CATEGORIES.contains(&c.category()));
         o.is_crusader = u8::from(CRUSADER_TYPES.contains(&c.unit_type()));
         o.is_transport = u8::from(TRANSPORT_CATEGORIES.contains(&c.category()));
     }
     if let Some(s) = u.stats() {
-        let f = s.fields();
-        o.max_velocity = world_field!(f, mMaxVelocity);
-        o.acceleration = world_field!(f, mAcceleration);
-        o.max_angular_velocity = world_field!(f, mMaxAngularVelocity);
-        o.angular_acceleration = world_field!(f, mAngularAcceleration);
-        o.range = world_field!(f, mRange);
-        o.line_of_sight = world_field!(f, mLineOfSight);
-        o.attack = world_field!(f, mAttack);
+        let f = &s.upgrade().fields;
+        o.max_velocity = f.mMaxVelocity;
+        o.acceleration = f.mAcceleration;
+        o.max_angular_velocity = f.mMaxAngularVelocity;
+        o.angular_acceleration = f.mAngularAcceleration;
+        o.range = f.mRange;
+        o.line_of_sight = f.mLineOfSight;
+        o.attack = f.mAttack;
     }
     o
 }
@@ -679,18 +677,17 @@ pub(crate) fn ag_unit_fields(u: &crate::world::UnitView) -> EeUnitsAgUnit {
 /// EEMessage.cpp, through EEGroup.cpp's hosts).
 #[allow(clippy::unnecessary_cast)] // `c_long` is 32 bits on Windows and 64 elsewhere
 pub(crate) fn can_attack_class(unit: u64, class: u64) -> bool {
-    use crate::units::rec;
-    // SAFETY: a live complex unit with stats and a class, and a live class
-    unsafe {
-        let target = &*((class as usize + layout().unit_class_fields as usize)
-            as *const crate::world::unit_class_fields::EeUnitsUnitClassFields);
-        (*rec::stats(unit)).mAttack > 0.0
-            && crate::world::unit_fields::bool_byte(std::ptr::addr_of!(target.mIsFlare)) == 0
-            && crate::combat::damage_table::ee_combat_damage_factor(
-                target.mFamily as i32,
-                (*rec::class(unit)).mAmmoType as i32,
-            ) > 0.0
-    }
+    // SAFETY: called on the simulation thread inside the caller's hold of the world
+    let t = unsafe { WorldRead::begin() };
+    let Some(u) = crate::units::rec::unit_view(&t, unit) else { return false };
+    let (Some(stats), Some(uclass)) = (u.stats(), u.class()) else { return false };
+    // SAFETY: `class` is a live UnitClass handle
+    let Some(target) = (unsafe { crate::world::view::ClassView::of(&t, class) }) else { return false };
+    let tf = &target.unit_class().fields;
+    stats.upgrade().fields.mAttack > 0.0
+        && !tf.mIsFlare
+        && crate::combat::damage_table::ee_combat_damage_factor(tf.mFamily as i32, uclass.unit_class().fields.mAmmoType)
+            > 0.0
 }
 
 /// `EEComplexUnit::QueueGoal(goal, item)`: the goal appended to queue `item` (the unit its owner), then

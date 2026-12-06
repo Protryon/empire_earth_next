@@ -23,8 +23,6 @@ use crate::units::rust_goal::{
     EeUnitsGoalIo, EE_UNITS_GOAL_HOST_FACES_POINT, EE_UNITS_GOAL_HOST_FACES_TARGET, EE_UNITS_GOAL_HOST_FIND_STORAGE,
 };
 use crate::units::uai_fwd_view::class_of;
-use crate::world::layout::layout;
-use crate::world::unit_class_fields::EeUnitsUnitClassLinks;
 
 /// `class->FindAction(key)`
 ///
@@ -32,8 +30,7 @@ use crate::world::unit_class_fields::EeUnitsUnitClassLinks;
 /// A live class.
 pub(crate) unsafe fn find_action(class: u64, key: i64) -> u64 {
     // SAFETY: the caller's contract
-    let script =
-        unsafe { (*((class as usize + layout().class_links as usize) as *const EeUnitsUnitClassLinks)).mAIScript };
+    let script = unsafe { (*(class as usize as *const crate::world::UnitClass)).links.mAIScript };
     crate::units::script::ee_units_script_find(script as u64, key as i32 as i32)
 }
 

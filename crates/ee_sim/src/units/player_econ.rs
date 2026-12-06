@@ -209,7 +209,7 @@ pub mod game {
     use super::*;
     use crate::app::capture_record;
     use crate::units::player::{with, EeUnitsPlayerRefs};
-    use crate::world::{ClassView, UnitView, WorldRead};
+    use crate::world::{ClassView, WorldRead};
     use std::ffi::c_void;
 
     struct GameEcon {
@@ -242,17 +242,17 @@ pub mod game {
         fn unit_max_hit_points(&mut self, unit: u64) -> u32 {
             // SAFETY: a live unit
             let t = unsafe { WorldRead::begin() };
-            unsafe { UnitView::of(&t, unit) }.and_then(|u| u.stats()).map_or(0, |s| s.max_hit_points() as u32)
+            crate::units::rec::unit_view(&t, unit).and_then(|u| u.stats()).map_or(0, |s| s.max_hit_points() as u32)
         }
         fn unit_technology(&mut self, unit: u64) -> i32 {
             // SAFETY: a live unit
             let t = unsafe { WorldRead::begin() };
-            unsafe { UnitView::of(&t, unit) }.and_then(|u| u.class()).map_or(0, |c| c.technology() as i32)
+            crate::units::rec::unit_view(&t, unit).and_then(|u| u.class()).map_or(0, |c| c.technology() as i32)
         }
         fn unit_type(&mut self, unit: u64) -> i64 {
             // SAFETY: a live unit
             let t = unsafe { WorldRead::begin() };
-            unsafe { UnitView::of(&t, unit) }.and_then(|u| u.class()).map_or(0, |c| c.unit_type() as u32 as i64)
+            crate::units::rec::unit_view(&t, unit).and_then(|u| u.class()).map_or(0, |c| c.unit_type() as u32 as i64)
         }
         fn text_length(&mut self, text: u64) -> i32 {
             // SAFETY: the decision's live UWideString (lle/UWideString.h: one pointer to its Rust record)
