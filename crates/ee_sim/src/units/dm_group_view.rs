@@ -8,7 +8,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::world::view::{PlayerView, WorldRead, WorldView};
+use crate::world::view::{WorldRead, WorldView};
 use std::os::raw::c_void;
 
 fn p(h: u64) -> *mut c_void {
@@ -93,66 +93,67 @@ pub(crate) fn dm_plain(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
     if let Some(v) = dop_plain(op, a, b) {
         return Some(v);
     }
-    // SAFETY: the manager's bodies run inside the C++ caller's hold of the world; the handles are live
-    let t = unsafe { WorldRead::begin() };
-    // SAFETY: as above
-    let u = || crate::units::rec::unit_view(&t, a);
-    // SAFETY: as above
-    let pl = || unsafe { PlayerView::of(&t, a) };
-    let w = || WorldView::global(&t);
-    Some(match op {
-        EE_UNITS_DM_PLAYER_AT => w()?.player(b as usize).map_or(0, |q| q.handle() as i64),
-        EE_UNITS_DM_IS_CURRENT => {
-            let w = w()?;
-            i64::from(w.player(w.current_player_index() as usize).map_or(0, |q| q.handle()) == a)
-        }
-        EE_UNITS_DM_PLAYER_ID => i64::from(pl()?.id()),
-        EE_UNITS_DM_SAVES_VIS_MAP => i64::from(pl()?.save_vis_map()),
-        EE_UNITS_DM_TILE_FIRST_NODE => crate::world::game_hooks::with_world(|w| {
-            w.map()
-                .and_then(|m| m.array_index_of_handle(a).and_then(|idx| m.tile_by_array_index(idx as usize)))
-                .map_or(0, |tl| crate::world::map::tile_cursor::first(tl) as i64)
-        }),
-        EE_UNITS_DM_TILE_VISIBILITY => crate::world::game_hooks::with_world(|w| {
-            let m = w.map()?;
-            let idx = m.array_index_of_handle(a)?;
-            let tl = m.tile_by_array_index(idx as usize)?;
-            Some(i64::from(tl.visibility(b as u32 as usize)))
-        })?,
-        EE_UNITS_DM_NODE_UNIT => crate::world::map::tile_cursor::unit(a) as i64,
-        EE_UNITS_DM_NODE_NEXT => crate::world::map::tile_cursor::next(a) as i64,
-        EE_UNITS_DM_UNIT_TYPE => u()?.class()?.unit_type() as i64,
-        EE_UNITS_DM_CLASS_FLAG => {
-            let k = &u()?.class()?.unit_class().fields;
-            i64::from(if b == 0 { k.mIsFlare } else { k.mIsBoobyTrap })
-        }
-        EE_UNITS_DM_CATEGORY => u()?.class()?.category() as i64,
-        EE_UNITS_DM_FAMILY => u()?.class()?.family() as i64,
-        EE_UNITS_DM_HIT_POINTS => u()?.hit_points(),
-        EE_UNITS_DM_UNIT_PLAYER | EE_UNITS_DM_GET_PLAYER => u()?.player().map_or(0, |q| q.handle() as i64),
-        EE_UNITS_DM_UNIT_TILE => u()?.tile().map_or(0, |k| k.handle() as i64),
-        EE_UNITS_DM_UNIT_COMPLEX => u()?.complex_unit_handle() as i64,
-        EE_UNITS_DM_PREVIOUS_PART => u()?.previous_part_handle() as i64,
-        EE_UNITS_DM_NEXT_PART => u()?.next_part_handle() as i64,
-        EE_UNITS_DM_HAS_SCALE => i64::from(u()?.class()?.unit_class().fields.mScale != 0.0),
-        EE_UNITS_DM_UNIT_TILE_SIZE => u()?.class()?.tile_size(),
-        EE_UNITS_DM_UNIT_TILE_XY => {
-            let (x, y) = u()?.tile_xy();
-            if b == 0 {
-                x
-            } else {
-                y
+    crate::units::goal_obj::with_world_read(|t| {
+        let u = || crate::units::rec::unit_view(t, a);
+        let w = || WorldView::global(t);
+        Some(match op {
+            EE_UNITS_DM_PLAYER_AT => w()?.player(b as usize).map_or(0, |q| q.handle() as i64),
+            EE_UNITS_DM_IS_CURRENT => {
+                let w = w()?;
+                i64::from(w.player(w.current_player_index() as usize).map_or(0, |q| q.handle()) == a)
             }
-        }
-        EE_UNITS_DM_IS_CLOAKED => {
-            let u = u()?;
-            i64::from(u.cloakable() && u.cloaked())
-        }
-        EE_UNITS_DM_IS_CLOAKABLE => i64::from(u()?.complex_unit()?.cloakable()),
-        EE_UNITS_DM_HAS_MAP => i64::from(w()?.map().is_some()),
-        EE_UNITS_DM_MAP_SIZE => w()?.map()?.size(),
-        EE_UNITS_DM_MAP_TILE => w()?.map()?.tile(b as i32 as i64, c as i32 as i64).map_or(0, |k| k.handle() as i64),
-        _ => return None,
+            EE_UNITS_DM_PLAYER_ID => crate::world::game_hooks::with_world(|w| {
+                w.player_id_of_addr(a as usize).and_then(|id| w.player(id)).map(|p| i64::from(p.raw_id()))
+            })?,
+            EE_UNITS_DM_SAVES_VIS_MAP => crate::world::game_hooks::with_world(|w| {
+                w.player_id_of_addr(a as usize).and_then(|id| w.player(id)).map(|p| i64::from(p.rts.mSaveVisMap))
+            })?,
+            EE_UNITS_DM_TILE_FIRST_NODE => crate::world::game_hooks::with_world(|w| {
+                w.map()
+                    .and_then(|m| m.array_index_of_handle(a).and_then(|idx| m.tile_by_array_index(idx as usize)))
+                    .map_or(0, |tl| crate::world::map::tile_cursor::first(tl) as i64)
+            }),
+            EE_UNITS_DM_TILE_VISIBILITY => crate::world::game_hooks::with_world(|w| {
+                let m = w.map()?;
+                let idx = m.array_index_of_handle(a)?;
+                let tl = m.tile_by_array_index(idx as usize)?;
+                Some(i64::from(tl.visibility(b as u32 as usize)))
+            })?,
+            EE_UNITS_DM_NODE_UNIT => crate::world::map::tile_cursor::unit(a) as i64,
+            EE_UNITS_DM_NODE_NEXT => crate::world::map::tile_cursor::next(a) as i64,
+            EE_UNITS_DM_UNIT_TYPE => u()?.class()?.unit_type() as i64,
+            EE_UNITS_DM_CLASS_FLAG => {
+                let k = &u()?.class()?.unit_class().fields;
+                i64::from(if b == 0 { k.mIsFlare } else { k.mIsBoobyTrap })
+            }
+            EE_UNITS_DM_CATEGORY => u()?.class()?.category() as i64,
+            EE_UNITS_DM_FAMILY => u()?.class()?.family() as i64,
+            EE_UNITS_DM_HIT_POINTS => u()?.hit_points(),
+            EE_UNITS_DM_UNIT_PLAYER | EE_UNITS_DM_GET_PLAYER => u()?.player().map_or(0, |q| q.handle() as i64),
+            EE_UNITS_DM_UNIT_TILE => u()?.tile().map_or(0, |k| k.handle() as i64),
+            EE_UNITS_DM_UNIT_COMPLEX => u()?.complex_unit_handle() as i64,
+            EE_UNITS_DM_PREVIOUS_PART => u()?.previous_part_handle() as i64,
+            EE_UNITS_DM_NEXT_PART => u()?.next_part_handle() as i64,
+            EE_UNITS_DM_HAS_SCALE => i64::from(u()?.class()?.unit_class().fields.mScale != 0.0),
+            EE_UNITS_DM_UNIT_TILE_SIZE => u()?.class()?.tile_size(),
+            EE_UNITS_DM_UNIT_TILE_XY => {
+                let (x, y) = u()?.tile_xy();
+                if b == 0 {
+                    x
+                } else {
+                    y
+                }
+            }
+            EE_UNITS_DM_IS_CLOAKED => {
+                let u = u()?;
+                i64::from(u.cloakable() && u.cloaked())
+            }
+            EE_UNITS_DM_IS_CLOAKABLE => i64::from(u()?.complex_unit()?.cloakable()),
+            EE_UNITS_DM_HAS_MAP => i64::from(w()?.map().is_some()),
+            EE_UNITS_DM_MAP_SIZE => w()?.map()?.size(),
+            EE_UNITS_DM_MAP_TILE => w()?.map()?.tile(b as i32 as i64, c as i32 as i64).map_or(0, |k| k.handle() as i64),
+            _ => return None,
+        })
     })
 }
 

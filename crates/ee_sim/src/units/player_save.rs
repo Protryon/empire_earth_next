@@ -1006,18 +1006,15 @@ impl PlayerSaveHost for FfiHost {
         // the compound operations as the C++'s one-statement ones (player_save_split.rs), the containers' from the
         // player's lists
         let (ctx, f, player, file) = (self.ctx, self.f, self.player, self.file);
+        // SAFETY: the C++ callback with its own context; io lives for each call
+        let mut cpp = |op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo| unsafe { f(ctx, op, index, io) };
         let mut call = |op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo| {
-            // SAFETY: the C++ callback with its own context; io lives for the call
-            let mut cpp = |op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo| unsafe { f(ctx, op, index, io) };
             lists_answer(player, op, index, io, (ctx, f), file, &mut cpp).unwrap_or_else(|| cpp(op, index, io))
         };
         if let Some(r) = crate::units::player_save_split::split(op, index, io, &mut call) {
             return r;
         }
-        if let Some(r) = lists_answer(player, op, index, io, (ctx, f), file, &mut |op, index, io| {
-            // SAFETY: as above
-            unsafe { f(ctx, op, index, io) }
-        }) {
+        if let Some(r) = lists_answer(player, op, index, io, (ctx, f), file, &mut cpp) {
             return r;
         }
         // the goals' counter is Rust's (goal_obj.rs)
@@ -1046,8 +1043,7 @@ impl PlayerSaveHost for FfiHost {
                 }
                 EE_UNITS_PLAYER_SAVE_QUEUED_VECTOR_LOAD => {
                     let list = &mut q.entry(io.i as u32).1;
-                    // SAFETY: the C++ callback with its own context
-                    return load_list(list, |op, io| unsafe { f(ctx, op, 0, io) });
+                    return load_list(list, |op, io| cpp(op, 0, io));
                 }
                 EE_UNITS_PLAYER_SAVE_QUEUED_COUNT => {
                     io.i = q.map.len() as i64;
@@ -1062,14 +1058,12 @@ impl PlayerSaveHost for FfiHost {
                 }
                 EE_UNITS_PLAYER_SAVE_QUEUED_VECTOR_SAVE => {
                     let Some((_, entry)) = q.map.iter().nth(index as usize) else { return OK };
-                    // SAFETY: the C++ callback with its own context
-                    return save_list(&entry.1, |op, io| unsafe { f(ctx, op, 0, io) });
+                    return save_list(&entry.1, |op, io| cpp(op, 0, io));
                 }
                 _ => {}
             }
         }
-        // SAFETY: the C++ callback with its own context; io lives for the call
-        unsafe { (self.f)(self.ctx, op, index, io) }
+        cpp(op, index, io)
     }
 }
 

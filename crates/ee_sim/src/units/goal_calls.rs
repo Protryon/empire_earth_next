@@ -68,8 +68,9 @@ pub unsafe fn ee_units_goal_new_call(
     i2: i64,
 ) -> *mut EeUnitsGoalBase {
     let mut io = io3(i0, i1, i2);
-    // SAFETY: the caller's contract; a local block
-    unsafe { ee_units_goal_new_io(kind, arg, op, a, b, &mut io) }
+    let goal = ee_units_goal_new(kind, arg);
+    crate::units::goal_obj::invoke_io(goal as usize as u64, op, (a, b), &mut io);
+    goal
 }
 
 /// A new goal of a kind made by its operation over a point (`f[0..3]`; the attack-ground goal's
@@ -77,8 +78,9 @@ pub unsafe fn ee_units_goal_new_call(
 pub fn ee_units_goal_new_point(kind: u8, arg: bool, op: i32, x: f32, y: f32, z: f32) -> *mut EeUnitsGoalBase {
     let mut io = EeUnitsGoalIo::default();
     io.f[..3].copy_from_slice(&[x, y, z]);
-    // SAFETY: a local block; no handles
-    unsafe { ee_units_goal_new_io(kind, arg, op, 0, 0, &mut io) }
+    let goal = ee_units_goal_new(kind, arg);
+    crate::units::goal_obj::invoke_io(goal as usize as u64, op, (0, 0), &mut io);
+    goal
 }
 
 /// `EEUGRust::NewLoad(kind, container, units, arg)` (units round 22: was EEUnitAI.cpp's): the units sorted by id
@@ -116,9 +118,12 @@ pub fn sort_load_units(handles: &mut Vec<u64>) {
 /// The handles are live.
 pub unsafe fn new_load(kind: u8, arg: bool, container: u64, handles: &[u64]) -> *mut EeUnitsGoalBase {
     let goal = ee_units_goal_new(kind, arg);
-    let mut io = EeUnitsGoalIo { list: handles.as_ptr(), list_len: handles.len(), ..Default::default() };
-    // SAFETY: the new goal; the list lives through the call
-    unsafe { ee_units_goal_call(crate::units::rust_goal::EE_UNITS_GOAL_NEW_LOAD, goal, container, 0, &mut io) };
+    crate::units::goal_obj::invoke_list(
+        goal as usize as u64,
+        crate::units::rust_goal::EE_UNITS_GOAL_NEW_LOAD,
+        (container, 0),
+        handles,
+    );
     goal
 }
 
@@ -136,8 +141,7 @@ pub unsafe fn ee_units_goal_call3(
     i2: i64,
 ) -> i64 {
     let mut io = io3(i0, i1, i2);
-    // SAFETY: live goal
-    unsafe { ee_units_goal_call(op, goal, a, b, &mut io) }
+    crate::units::goal_obj::invoke_io(goal as usize as u64, op, (a, b), &mut io)
 }
 
 /// `EEUnitGoal::Field(operation, index)`: the operation over an empty block, then its `i[index]`.
@@ -146,8 +150,7 @@ pub unsafe fn ee_units_goal_call3(
 /// `goal` a live goal.
 pub unsafe fn ee_units_goal_field(op: i32, goal: *const EeUnitsGoalBase, index: i32) -> i64 {
     let mut io = EeUnitsGoalIo::default();
-    // SAFETY: the caller's contract
-    unsafe { ee_units_goal_call(op, goal, 0, 0, &mut io) };
+    crate::units::goal_obj::invoke_io(goal as usize as u64, op, (0, 0), &mut io);
     io.i[index as usize]
 }
 
@@ -157,10 +160,7 @@ pub unsafe fn ee_units_goal_field(op: i32, goal: *const EeUnitsGoalBase, index: 
 /// The pointer arguments are live (the caller's contract).
 pub unsafe fn ee_units_goal_set_path_attempts(op: i32, goal: *mut EeUnitsGoalBase, value: i32) {
     crate::units::goal_obj::goal_set_path_attempts(goal as usize as u64, value);
-    // SAFETY: live writable goal
-    unsafe {
-        ee_units_goal_call(op, goal, value as i64 as u64, 0, core::ptr::null_mut());
-    }
+    crate::units::goal_obj::invoke(goal as usize as u64, op, (value as i64 as u64, 0));
 }
 
 /// `GetCalamityType(outTileX, outTileY, outTarget)`: the operation's answer (the target its result, the type and
@@ -267,10 +267,9 @@ pub fn ee_units_goal_new_location(
         i64::from(group_path_state),
     ]);
     io.f[..4].copy_from_slice(&[x, y, z, yaw]);
-    // SAFETY: a local block; no handles
-    unsafe {
-        ee_units_goal_new_io(crate::units::location::GOAL_LOCATION, arg, EE_UNITS_GOAL_NEW_LOCATION, 0, 0, &mut io)
-    }
+    let goal = ee_units_goal_new(crate::units::location::GOAL_LOCATION, arg);
+    crate::units::goal_obj::invoke_io(goal as usize as u64, EE_UNITS_GOAL_NEW_LOCATION, (0, 0), &mut io);
+    goal
 }
 
 /// A point operation (`GetDestination`, `GetGoalLocation` seed the block with `point`, `GetCalamityTargetLocation`
@@ -297,8 +296,7 @@ pub unsafe fn ee_units_goal_point(op: i32, goal: *const EeUnitsGoalBase, a: u64,
 /// The pointer arguments are live (the caller's contract).
 pub unsafe fn ee_units_goal_explore_center(op: i32, goal: *const EeUnitsGoalBase, point: &mut [f32; 3]) {
     let mut io = EeUnitsGoalIo::default();
-    // SAFETY: live explore goal
-    unsafe { ee_units_goal_call(op, goal, 0, 0, &mut io) };
+    crate::units::goal_obj::invoke_io(goal as usize as u64, op, (0, 0), &mut io);
     point[0] = io.i[0] as i32 as f32 + 0.5;
     point[1] = io.i[1] as i32 as f32 + 0.5;
 }
@@ -384,10 +382,17 @@ fn empty_goal(kind: u8) -> Option<EmptyGoal> {
 pub fn ee_units_goal_create(kind: u8) -> *mut EeUnitsGoalBase {
     let goal = match empty_goal(kind) {
         None => return std::ptr::null_mut(),
-        // SAFETY: no handles, no block
-        Some(EmptyGoal::Io(op)) => unsafe { ee_units_goal_new_io(kind, false, op, 0, 0, std::ptr::null_mut()) },
-        // SAFETY: no handles
-        Some(EmptyGoal::Call(op, i0)) => unsafe { ee_units_goal_new_call(kind, false, op, 0, 0, i0, 0, 0) },
+        Some(EmptyGoal::Io(op)) => {
+            let goal = ee_units_goal_new(kind, false);
+            crate::units::goal_obj::invoke(goal as usize as u64, op, (0, 0));
+            goal
+        }
+        Some(EmptyGoal::Call(op, i0)) => {
+            let goal = ee_units_goal_new(kind, false);
+            let mut io = io3(i0, 0, 0);
+            crate::units::goal_obj::invoke_io(goal as usize as u64, op, (0, 0), &mut io);
+            goal
+        }
         Some(EmptyGoal::Point(op)) => ee_units_goal_new_point(kind, false, op, 0.0, 0.0, 0.0),
         Some(EmptyGoal::Location) => ee_units_goal_new_location(false, 0.0, 0.0, 0.0, false, false, 0.0, false, 0),
     };

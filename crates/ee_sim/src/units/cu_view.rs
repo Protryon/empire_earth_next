@@ -51,15 +51,6 @@ fn pc<T>(h: u64) -> *const T {
     std::ptr::with_exposed_provenance(h as usize)
 }
 
-/// The pointer member at `object + offset`.
-///
-/// # Safety
-/// The bytes there are a live pointer member.
-unsafe fn word(object: u64, offset: u64) -> u64 {
-    // SAFETY: the caller's contract
-    unsafe { *at::<usize>(object, offset) as u64 }
-}
-
 /// A `bool` member read as its byte (a byte other than 0 or 1 is a C++ `true`).
 macro_rules! flag {
     ($record:expr, $field:ident) => {
@@ -231,17 +222,10 @@ impl U {
         with_unit_mut(self.0, |u| u.complex.mBuildQueue.as_mut_slice()[i as usize].mTechnology = tech);
     }
     /// `mCommand ? mCommand->mType : 0`
-    ///
-    /// # Safety
-    /// A live complex unit.
-    unsafe fn command_type(self) -> i64 {
-        let action = with_unit(self.0, |u| u.complex.mCommand as u64).unwrap_or(0);
-        if action == 0 {
-            0
-        } else {
-            // SAFETY: the caller's contract: the action is live while the unit points to it
-            unsafe { i64::from((*pc::<crate::units::script::Action>(action)).kind) }
-        }
+    fn command_type(self) -> i64 {
+        crate::units::goal_obj::with_world_read(|t| {
+            crate::units::rec::unit_view(t, self.0).map_or(0, |u| i64::from(u.command_type()))
+        })
     }
     /// `mGoalState` (0: none) and its `mKind`
     fn goal_kind(self) -> Option<u8> {
@@ -318,28 +302,6 @@ unsafe fn body(what: i32, unit: u64, a: i64, b: i64, c: i64) -> i64 {
     0
 }
 
-/// `ee_units_cu_small(what, unit, a, b)`; the host's 0
-///
-/// # Safety
-/// As [`body`].
-unsafe fn small(what: i32, unit: u64, a: u64, b: i64) -> i64 {
-    // SAFETY: the caller's contract
-    unsafe { crate::units::cu_small::game::ee_units_cu_small(what, unit as usize as _, a as usize as _, b) };
-    0
-}
-
-/// `ee_units_cu_tiny(what, unit, a, 0, 0, 0, 0, 0)`; the host's 0
-///
-/// # Safety
-/// As [`body`].
-unsafe fn tiny(what: i32, unit: u64, a: u64) -> i64 {
-    // SAFETY: the caller's contract
-    unsafe {
-        crate::units::u12a_small::game::ee_units_cu_tiny(what, unit as usize as _, a as usize as _, 0, 0, 0.0, 0.0, 0.0)
-    };
-    0
-}
-
 /// `mIsDisabled && !IsProtected()` of a complex unit (protected: disabled, by reason 0x1a or 0x1c)
 fn disabled_unprotected(u: U) -> bool {
     with_unit(u.0, |unit| {
@@ -366,9 +328,7 @@ fn world_map() -> u64 {
 
 /// `gPhysics->mGameTime` (the physics' `long`)
 pub(crate) fn game_time() -> i64 {
-    // SAFETY: simulation thread holds the world
-    let t = unsafe { WorldRead::begin() };
-    crate::world::WorldView::global(&t).map_or(0, |w| w.game_time())
+    crate::units::goal_obj::with_world_read(|t| crate::world::WorldView::global(t).map_or(0, |w| w.game_time()))
 }
 
 std::thread_local! {
@@ -1099,12 +1059,46 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 );
                 0
             }
-            EE_UNITS_CU_CLEAR_HOLDER => tiny(EE_UNITS_CU_T_DO_CLEAR_HOLDER, unit, 0),
+            EE_UNITS_CU_CLEAR_HOLDER => {
+                crate::units::u12a_small::game::ee_units_cu_tiny(
+                    EE_UNITS_CU_T_DO_CLEAR_HOLDER,
+                    unit as usize as _,
+                    std::ptr::null_mut(),
+                    0,
+                    0,
+                    0.0,
+                    0.0,
+                    0.0,
+                );
+                0
+            }
             EE_UNITS_CU_HELD_CLEAR_HOLDER => {
                 let held = (*u.cx()).mHeldUnits.as_slice()[b as usize] as u64;
-                tiny(EE_UNITS_CU_T_DO_CLEAR_HOLDER, held, 0)
+                crate::units::u12a_small::game::ee_units_cu_tiny(
+                    EE_UNITS_CU_T_DO_CLEAR_HOLDER,
+                    held as usize as _,
+                    std::ptr::null_mut(),
+                    0,
+                    0,
+                    0.0,
+                    0.0,
+                    0.0,
+                );
+                0
             }
-            EE_UNITS_CU_SET_OWNER => tiny(EE_UNITS_CU_T_DO_SET_OWNER, unit, a),
+            EE_UNITS_CU_SET_OWNER => {
+                crate::units::u12a_small::game::ee_units_cu_tiny(
+                    EE_UNITS_CU_T_DO_SET_OWNER,
+                    unit as usize as _,
+                    a as usize as _,
+                    0,
+                    0,
+                    0.0,
+                    0.0,
+                    0.0,
+                );
+                0
+            }
             EE_UNITS_CU_CLEAR_GARRISON => {
                 crate::units::u12a_small::clear_garrison(&mut *u.cx());
                 0
@@ -1113,11 +1107,51 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 crate::units::u12a_small::clear_collision_state(&mut *u.cx());
                 0
             }
-            EE_UNITS_CU_RELEASE_HEAL_EFFECT => small(EE_UNITS_CU_S_DO_RELEASE_HEAL_EFFECT, unit, 0, 0),
-            EE_UNITS_CU_RELEASE_SOUND => small(EE_UNITS_CU_S_DO_RELEASE_SOUND, unit, 0, 0),
-            EE_UNITS_CU_COPY_SOUND => small(EE_UNITS_CU_S_DO_SET_SOUND, unit, (*o.cx()).mSound as u64, 0),
-            EE_UNITS_CU_SET_ANIMATION_FRAME => small(EE_UNITS_CU_S_DO_SET_ANIMATION_FRAME, unit, 0, b as u32 as i64),
-            EE_UNITS_CU_COPY_ANIMATION_FRAME => small(EE_UNITS_CU_S_DO_SET_ANIMATION_FRAME, unit, 0, ulong(o.frame())),
+            EE_UNITS_CU_RELEASE_HEAL_EFFECT => {
+                crate::units::cu_small::game::ee_units_cu_small(
+                    EE_UNITS_CU_S_DO_RELEASE_HEAL_EFFECT,
+                    unit as usize as _,
+                    std::ptr::null_mut(),
+                    0,
+                );
+                0
+            }
+            EE_UNITS_CU_RELEASE_SOUND => {
+                crate::units::cu_small::game::ee_units_cu_small(
+                    EE_UNITS_CU_S_DO_RELEASE_SOUND,
+                    unit as usize as _,
+                    std::ptr::null_mut(),
+                    0,
+                );
+                0
+            }
+            EE_UNITS_CU_COPY_SOUND => {
+                crate::units::cu_small::game::ee_units_cu_small(
+                    EE_UNITS_CU_S_DO_SET_SOUND,
+                    unit as usize as _,
+                    (*o.cx()).mSound as usize as _,
+                    0,
+                );
+                0
+            }
+            EE_UNITS_CU_SET_ANIMATION_FRAME => {
+                crate::units::cu_small::game::ee_units_cu_small(
+                    EE_UNITS_CU_S_DO_SET_ANIMATION_FRAME,
+                    unit as usize as _,
+                    std::ptr::null_mut(),
+                    b as u32 as i64,
+                );
+                0
+            }
+            EE_UNITS_CU_COPY_ANIMATION_FRAME => {
+                crate::units::cu_small::game::ee_units_cu_small(
+                    EE_UNITS_CU_S_DO_SET_ANIMATION_FRAME,
+                    unit as usize as _,
+                    std::ptr::null_mut(),
+                    ulong(o.frame()),
+                );
+                0
+            }
             EE_UNITS_CU_DROP_PATH => {
                 crate::units::waypoints::ee_units_waypoints_drop(unit);
                 0
@@ -1578,26 +1612,16 @@ const CU_VIEW_RESOURCE_NONE: u32 = 0;
 
 /// `gWorld`'s `RTSWorld` record.
 fn world_rts() -> *mut EeRtsWorldFields {
-    // SAFETY: simulation thread holds the world
-    let t = unsafe { WorldRead::begin() };
-    crate::world::WorldView::global(&t).expect("world").rts().ptr().cast_mut()
+    crate::units::goal_obj::with_world_read(|t| {
+        crate::world::WorldView::global(t).expect("world").rts().ptr().cast_mut()
+    })
 }
 
 /// `gWorld`'s `EEWorld` record.
 fn world_fields() -> *mut EeWorldFields {
-    // SAFETY: simulation thread holds the world
-    let t = unsafe { WorldRead::begin() };
-    crate::world::WorldView::global(&t).expect("world").fields().ptr().cast_mut()
-}
-
-/// `gWorld.mUnits` (the first unit in the world's global chain).
-///
-/// # Safety
-/// The world is live.
-unsafe fn world_units_first() -> u64 {
-    let Some(l) = crate::world::layout::get() else { return 0 };
-    // SAFETY: the caller's contract
-    unsafe { word(l.world_address, l.world_units_first) }
+    crate::units::goal_obj::with_world_read(|t| {
+        crate::world::WorldView::global(t).expect("world").fields().ptr().cast_mut()
+    })
 }
 
 /// `gWorld.mPlayers[index]`
@@ -2016,15 +2040,10 @@ pub(crate) unsafe fn uh_view(op: i32, a: u64, b: u64, _c: i64, _d: i64, f: &mut 
 }
 
 /// `gWorld.GetCurrentPlayer()` (None for an index outside the 17 slots, which the C++ read past)
-///
-/// # Safety
-/// The world is live.
-unsafe fn current_player() -> Option<u64> {
-    // SAFETY: the caller's contract
-    unsafe {
-        let current = (*world_fields()).mCurrentPlayer;
-        (0..17).contains(&current).then(|| world_player(current as i64 as u64))
-    }
+fn current_player() -> Option<u64> {
+    crate::units::goal_obj::with_world_read(|t| {
+        crate::world::WorldView::global(t).and_then(|w| w.current_player()).map(|p| p.handle())
+    })
 }
 
 /// The answer of the AI step's statement `op` (ai.rs's statements; the calls: EEUnitAI.cpp) when it is a plain
@@ -2120,8 +2139,10 @@ pub(crate) unsafe fn ck_view(op: i32, a: u64, c: i64, d: i64, f: &mut [f32; 4]) 
                 )
             }
             EE_UNITS_CK_IS_LAND => i64::from(crate::astar::continent_grid::is_land(c as i32)),
-            EE_UNITS_CK_FIRST_UNIT => world_units_first() as i64,
-            EE_UNITS_CK_NEXT_UNIT => word(o.tile_node(), 0) as i64,
+            EE_UNITS_CK_FIRST_UNIT => {
+                crate::world::layout::get().map_or(0, |l| *at::<usize>(l.world_address, l.world_units_first) as i64)
+            }
+            EE_UNITS_CK_NEXT_UNIT => *at::<usize>(o.tile_node(), 0) as i64,
             EE_UNITS_CK_TILE_X => long((*o.rts()).mTileX),
             EE_UNITS_CK_TILE_Y => long((*o.rts()).mTileY),
             EE_UNITS_CK_COMPLEX_OF => o.complex().0 as i64,
@@ -2153,9 +2174,11 @@ pub(crate) unsafe fn us_view(op: i32, a: u64, b: i64, c: u64, out: *mut std::ffi
                 crate::units::us_fill::game::ee_units_store_fill(out.cast(), a, b as u32, c);
                 0
             }
-            EE_UNITS_US_CHAIN_FIRST => world_units_first() as i64,
+            EE_UNITS_US_CHAIN_FIRST => {
+                crate::world::layout::get().map_or(0, |l| *at::<usize>(l.world_address, l.world_units_first) as i64)
+            }
             // `mTileNode->mNext` (an `RTSUnitLink`: `mNext`, then `mPrev`)
-            EE_UNITS_US_CHAIN_NEXT => word(o.tile_node(), 0) as i64,
+            EE_UNITS_US_CHAIN_NEXT => *at::<usize>(o.tile_node(), 0) as i64,
             EE_UNITS_US_CHECKSUM => {
                 // the virtual `GetChecksum`: `EEUnit`'s returns 0, `EEComplexUnit`'s is the cu body's
                 if o.object_kind() >= crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
@@ -2181,7 +2204,7 @@ pub(crate) unsafe fn us_view(op: i32, a: u64, b: i64, c: u64, out: *mut std::ffi
             EE_UNITS_US_EXIT => std::process::exit(3),
             EE_UNITS_US_F_ON_MAP => {
                 let node = o.tile_node();
-                i64::from(node != 0 && word(node, std::mem::size_of::<usize>() as u64) != 0)
+                i64::from(node != 0 && *at::<usize>(node, std::mem::size_of::<usize>() as u64) != 0)
             }
             EE_UNITS_US_B_IN_STORE => i64::from(o.in_store()),
             EE_UNITS_US_B_SET_IN_STORE => {
@@ -2223,9 +2246,7 @@ pub(crate) unsafe fn us_view(op: i32, a: u64, b: i64, c: u64, out: *mut std::ffi
 
 /// `mGoalQueues[queue].mGoals[index]` of a unit (None past the queues; 0 past the goals)
 fn goal_at(unit: u64, queue: i64, index: usize) -> Option<u64> {
-    let q = *goals::unit_queues(unit).get(queue as usize)?;
-    // SAFETY: a live queue of the unit
-    Some(unsafe { (*q).goal(index) }.unwrap_or(0))
+    goals::with_queue(unit, queue as usize, |q| q.goal(index).unwrap_or(0))
 }
 
 /// The answer of `ee_units_wp_host`'s statement `op` (EEComplexUnit.cpp; waypoints.rs's and the path manager's
@@ -2257,14 +2278,6 @@ const CU_VIEW_CATEGORY_BOMB: u32 = 11;
 
 /// The update context's unit and class (`EEUpdateUnit`, `EEUpdateClass`).
 ///
-/// # Safety
-/// `ctx` is a sequence's live `EEUpdateContext`.
-unsafe fn upd_of(ctx: *mut std::ffi::c_void) -> (U, u64) {
-    let ctx = ctx.cast::<crate::units::upd_entry::EeUnitsUpdateContext>();
-    // SAFETY: the caller's contract
-    unsafe { (U((*ctx).mUnit as u64), (*ctx).mClass as u64) }
-}
-
 /// The answer of `EEUpdateRead`'s read `code` (EEUnitUpdate.cpp) when it is a plain record read (None: the game's
 /// host answers it).
 ///
@@ -2275,7 +2288,8 @@ pub(crate) unsafe fn upd_read_view(ctx: *mut std::ffi::c_void, code: i32) -> Opt
     use crate::units::update::*;
     // SAFETY: the caller's contract; each read is a member of live objects, as its C++ did
     unsafe {
-        let (u, class) = upd_of(ctx);
+        let ctx = &*ctx.cast::<crate::units::upd_entry::EeUnitsUpdateContext>();
+        let (u, class) = (U(ctx.mUnit as u64), ctx.mClass as u64);
         let links = &(*at::<crate::world::UnitClass>(class, 0)).links;
         Some(match code {
             EE_UNITS_UPD_R_FRAME => ulong(u.frame()),
@@ -2312,7 +2326,8 @@ pub(crate) unsafe fn upd_act_view(ctx: *mut std::ffi::c_void, code: i32, a: i64,
     use crate::units::update::*;
     // SAFETY: the caller's contract; each statement reads or writes members of live objects, as its C++ did
     unsafe {
-        let (u, _) = upd_of(ctx);
+        let ctx_ref = &*ctx.cast::<crate::units::upd_entry::EeUnitsUpdateContext>();
+        let u = U(ctx_ref.mUnit as u64);
         let unit = u.0;
         Some(match code {
             // units round 16: the goal's start time (its head record)
@@ -2323,7 +2338,15 @@ pub(crate) unsafe fn upd_act_view(ctx: *mut std::ffi::c_void, code: i32, a: i64,
             EE_UNITS_UPD_RELEASE_CONVERSION_EFFECT | EE_UNITS_ACT_RELEASE_CONVERSION_EFFECT => {
                 body(EE_UNITS_CU_DO_RELEASE_CONVERSION_EFFECT, unit, 0, 0, 0)
             }
-            EE_UNITS_ACT_RELEASE_HEAL_EFFECT => small(EE_UNITS_CU_S_DO_RELEASE_HEAL_EFFECT, unit, 0, 0),
+            EE_UNITS_ACT_RELEASE_HEAL_EFFECT => {
+                crate::units::cu_small::game::ee_units_cu_small(
+                    EE_UNITS_CU_S_DO_RELEASE_HEAL_EFFECT,
+                    unit as usize as _,
+                    std::ptr::null_mut(),
+                    0,
+                );
+                0
+            }
             EE_UNITS_ACT_SET_ANIMATION => {
                 body(EE_UNITS_CU_DO_SET_ANIMATION, unit, a as i32 as i64, -1, i64::from(b != 0))
             }

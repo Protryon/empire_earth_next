@@ -343,12 +343,9 @@ impl OrderWorld for Game<'_> {
     }
     fn makes_unit(&mut self, tech: i64) -> Option<i64> {
         let node = self.player.tech_tree()?.node(tech)?;
-        let d = node.data()?.ptr();
-        // SAFETY: live tech node data while `WorldRead` token lives
-        let (makes, class) = unsafe {
-            (crate::world::unit_fields::bool_byte(std::ptr::addr_of!((*d).mMakesUnit)) != 0, (*d).mUnitClass)
-        };
-        makes.then_some(i64::from(class))
+        let d = node.data()?;
+        let data = d.get();
+        data.mMakesUnit.then_some(i64::from(data.mUnitClass))
     }
     fn group_units(&mut self) -> Vec<Option<(i64, u64)>> {
         let Some(g) = self.group else { return Vec::new() };
@@ -375,28 +372,33 @@ pub unsafe fn ee_units_order_log(player: u64, group: u64, ty: u8, record: *const
     if player == 0 {
         return;
     }
-    // SAFETY: the physics thread reads the world it steps
-    let t = unsafe { WorldRead::begin() };
-    // SAFETY: the contract
-    let Some(p) = (unsafe { PlayerView::of(&t, player) }) else { return };
-    if !crate::units::uu_direct::with_game(|g| g.is_human(player)) {
-        return;
-    }
-    // SAFETY: the contract
-    let group = unsafe { GroupView::of(&t, group) };
-    let mut w = Game { t: &t, player: p, group };
-    let id = u64::from(p.id());
-    let line = if select != 0 {
-        select_line(&mut LAST.lock().unwrap_or_else(std::sync::PoisonError::into_inner), id, &mut w, u64::from(time))
-    } else {
-        let bytes: &[u8] = if record.is_null() {
-            &[]
+    let line = crate::units::goal_obj::with_world_read(|t| {
+        // SAFETY: the contract
+        let p = unsafe { PlayerView::of(t, player) }?;
+        if !crate::units::uu_direct::with_game(|g| g.is_human(player)) {
+            return None;
+        }
+        // SAFETY: the contract
+        let group = unsafe { GroupView::of(t, group) };
+        let mut w = Game { t, player: p, group };
+        let id = u64::from(p.id());
+        if select != 0 {
+            select_line(
+                &mut LAST.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
+                id,
+                &mut w,
+                u64::from(time),
+            )
         } else {
-            // SAFETY: the contract
-            unsafe { std::slice::from_raw_parts(record, EE_NETMSG_RECORD_BYTES) }
-        };
-        order_line(ty, &Wire { ty, record: bytes }, &mut w, u64::from(time), id)
-    };
+            let bytes: &[u8] = if record.is_null() {
+                &[]
+            } else {
+                // SAFETY: the contract
+                unsafe { std::slice::from_raw_parts(record, EE_NETMSG_RECORD_BYTES) }
+            };
+            order_line(ty, &Wire { ty, record: bytes }, &mut w, u64::from(time), id)
+        }
+    });
     if let Some(line) = line {
         let mut text = line.into_bytes();
         text.push(0);

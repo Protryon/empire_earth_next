@@ -18,25 +18,6 @@ fn fields(ghost: u64) -> Option<*mut EeUnitsGhostFields> {
     (ghost != 0).then_some(ghost as usize as *mut EeUnitsGhostFields)
 }
 
-/// The element count of the `std::vector` at `v` (its begin and end are its first two words).
-///
-/// # Safety
-/// `v` is a live `std::vector` of `size`-byte elements.
-unsafe fn vector_len(v: u64, size: usize) -> usize {
-    let w = v as usize as *const usize;
-    // SAFETY: the caller's contract
-    unsafe { (*w.add(1) - *w) / size }
-}
-
-/// Element `i` of the `std::vector<T>` at `v`.
-///
-/// # Safety
-/// `v` is a live `std::vector<T>`, `i` within it.
-unsafe fn vector_at<T>(v: u64, i: usize) -> *const T {
-    // SAFETY: the caller's contract
-    unsafe { (*(v as usize as *const *const T)).add(i) }
-}
-
 /// The ghost host's statement `op` when it is a plain one (None for the C++ host's).
 pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     // Pure safe arms (no raw pointer dereference)
@@ -125,9 +106,14 @@ pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<
                     0x2a
                 }
             }
-            EE_UNITS_GHOST_TILES_SIZE => vector_len(a, 2 * std::mem::size_of::<i32>()) as i64,
-            EE_UNITS_GHOST_TILES_AT => (*vector_at::<[i32; 2]>(a, b as usize))[usize::from(c != 0)] as i64,
-            EE_UNITS_GHOST_CORNER_AT => (*vector_at::<i32>(a, b as usize)) as i64,
+            EE_UNITS_GHOST_TILES_SIZE => {
+                let w = a as usize as *const usize;
+                ((*w.add(1) - *w) / (2 * std::mem::size_of::<i32>())) as i64
+            }
+            EE_UNITS_GHOST_TILES_AT => {
+                (*(*(a as usize as *const *const [i32; 2])).add(b as usize))[usize::from(c != 0)] as i64
+            }
+            EE_UNITS_GHOST_CORNER_AT => (*(*(a as usize as *const *const i32)).add(b as usize)) as i64,
             EE_UNITS_GHOST_CATEGORY => gc()?.category() as i64,
             EE_UNITS_GHOST_TILE_SIZE => gc()?.tile_size(),
             EE_UNITS_GHOST_IS_COMPLEX => gc()?.unit_class().fields.mIsComplex as i64,

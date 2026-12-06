@@ -1178,20 +1178,22 @@ pub mod game {
         }
         fn off_map(&mut self, player: u64, what: u32) {
             use crate::units::player_lists::OffMapOp;
-            let lists = crate::units::player_lists::player_lists(player);
-            // SAFETY: the live player's lists
-            unsafe { &mut *lists }.off_map(if what == 2 { OffMapOp::Clear } else { OffMapOp::Repair });
+            crate::units::player_lists::with_lists_mut(player, |lists| {
+                lists.off_map(if what == 2 { OffMapOp::Clear } else { OffMapOp::Repair });
+            });
         }
         fn patrol_repair(&mut self, group: u64) {
             crate::units::patrol_group::game_repair(group);
         }
         fn adopt_town_patrol(&mut self, player: u64, town: u64) -> bool {
-            use crate::units::player_rest::{game::ee_units_player_rest, EE_UNITS_PLAYER_REST_ADOPT_TOWN_PATROL};
-            // SAFETY: the live player and its town
-            unsafe {
-                ee_units_player_rest(player as *mut c_void, EE_UNITS_PLAYER_REST_ADOPT_TOWN_PATROL, town, 0, 0) != 0
-            }
+            use crate::units::player_rest::{game::run_rest, EE_UNITS_PLAYER_REST_ADOPT_TOWN_PATROL};
+            run_rest(player, EE_UNITS_PLAYER_REST_ADOPT_TOWN_PATROL, (town, 0, 0)) != 0
         }
+    }
+
+    /// Safe internal entry for `EE_UNITS_PLAYER_DO_*` actions on `player`.
+    pub(crate) fn run_body(player: u64, what: u32, args: (u64, i64, i64), f: f32) -> i64 {
+        run(&mut GameGroups, player, what, args.0, args.1, args.2, f)
     }
 
     /// The player's members (`what`, `EE_UNITS_PLAYER_DO_*`) over the game; `swaps`/`n` `UnitsSwapped`'s pairs
@@ -1200,7 +1202,7 @@ pub mod game {
     /// # Safety
     /// `player` a live player; `a` the member's object where it takes one; `swaps` `n` pairs.
     pub unsafe fn ee_units_player_body(player: *mut c_void, what: u32, a: u64, b: i64, c: i64, f: f32) -> i64 {
-        run(&mut GameGroups, player as u64, what, a, b, c, f)
+        run_body(player as u64, what, (a, b, c), f)
     }
 
     /// `UnitsSwapped(swaps)`.

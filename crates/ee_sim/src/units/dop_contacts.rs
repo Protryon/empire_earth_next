@@ -40,8 +40,7 @@ pub(crate) fn load_op(unit: u64, op: i32, index: u32, value: i64) -> Option<i64>
             0
         }
         (EE_UNITS_UNIT_LOAD_SET, EE_UNITS_UNIT_LOAD_SET_CONTACTS_BEGIN) => {
-            // SAFETY: the live unit being loaded
-            let id = unsafe { (*crate::units::rec::rts(unit)).mUnitID } as u32;
+            let id = crate::units::rec::with_unit(unit, |u| u.rts.mUnitID).unwrap_or(0);
             lock(&LOADED).push((unit, id, Vec::new()));
             0
         }
@@ -52,8 +51,7 @@ pub(crate) fn load_op(unit: u64, op: i32, index: u32, value: i64) -> Option<i64>
             0
         }
         (EE_UNITS_UNIT_LOAD_SET, EE_UNITS_UNIT_LOAD_SET_LIVE_REGISTER) => {
-            // SAFETY: the live unit being loaded
-            let id = unsafe { (*crate::units::rec::rts(unit)).mUnitID } as u32;
+            let id = crate::units::rec::with_unit(unit, |u| u.rts.mUnitID).unwrap_or(0);
             let live = value as usize;
             game_hooks::after_load(Box::new(move || {
                 // SAFETY: the state the load boxed for this fixup; the unit is compared with the world's of its id

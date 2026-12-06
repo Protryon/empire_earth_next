@@ -891,11 +891,7 @@ mod game {
 
     /// `unit->GetUnitClass()`
     fn class_of(unit: *mut c_void) -> *mut c_void {
-        // SAFETY: the control's live unit (its caller holds the world)
-        let t = unsafe { crate::world::WorldRead::begin() };
-        crate::units::rec::unit_view(&t, unit as u64)
-            .and_then(|u| u.class())
-            .map_or(std::ptr::null_mut(), |c| c.handle() as usize as *mut c_void)
+        crate::units::rec::with_unit(unit as u64, |u| u.unit.mUnitClass.cast()).unwrap_or(std::ptr::null_mut())
     }
 
     /// # Safety

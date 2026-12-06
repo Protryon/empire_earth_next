@@ -671,22 +671,14 @@ impl PatrolGroupHost for Ffi {
     }
     fn remove_from_player(&mut self, unit: u64, group: u64) {
         let player = with_unit_or(unit, |u| u.rts.mPlayer as u64);
-        // SAFETY: the unit's live owner
-        unsafe {
-            crate::units::player_rest::game::ee_units_player_rest(
-                vp(player),
-                crate::units::player_rest::EE_UNITS_PLAYER_REST_REMOVE_PATROL,
-                group,
-                0,
-                0,
-            )
-        };
+        crate::units::player_rest::game::run_rest(
+            player,
+            crate::units::player_rest::EE_UNITS_PLAYER_REST_REMOVE_PATROL,
+            (group, 0, 0),
+        );
     }
     fn try_select(&mut self, player: u64, unit: u64, flag: bool) -> bool {
-        // SAFETY: the live player and unit
-        unsafe {
-            crate::units::group_host::ee_units_selection(vp(player), 1, vp(unit), 0, std::ptr::null(), 0, flag, false)
-        }
+        crate::units::group_host::selection_call(player, 1, (unit, 0), &[], (flag, false))
     }
     // `c_ulong` is 64 bits off Windows: the cast is needed there
     #[allow(clippy::unnecessary_cast)]

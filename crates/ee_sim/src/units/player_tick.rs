@@ -362,28 +362,35 @@ struct FnHost {
 impl PlayerTickHost for FnHost {
     fn call(&mut self, op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
         if op == EE_UNITS_PLAYER_TICK_UNIT_HIT_POINTS {
-            // the unit's `mHitPoints` (index 0) or its stats' `mMaxHitPoints`, through the world views (lane P);
-            // SAFETY: the C++ hands the player's live unit, and holds the world while the tick runs
-            let t = unsafe { crate::world::WorldRead::begin() };
-            // SAFETY: as above
-            if let Some(u) = crate::units::rec::unit_view(&t, io.i as u64) {
-                let v = if index == 0 { u.hit_points() } else { u.stats().map_or(0, |s| s.max_hit_points()) };
+            // the unit's `mHitPoints` (index 0) or its stats' `mMaxHitPoints`, through the world views (lane P)
+            let hit = crate::units::goal_obj::with_world_read(|t| {
+                crate::units::rec::unit_view(t, io.i as u64).map(|u| {
+                    if index == 0 {
+                        u.hit_points()
+                    } else {
+                        u.stats().map_or(0, |s| s.max_hit_points())
+                    }
+                })
+            });
+            if let Some(v) = hit {
                 return v as i32;
             }
         }
         #[cfg(not(test))]
         {
             use crate::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_HERDS};
-            use crate::units::player_rest::{game::ee_units_player_rest, EE_UNITS_PLAYER_REST_KILL_HERD_UNITS};
+            use crate::units::player_rest::EE_UNITS_PLAYER_REST_KILL_HERD_UNITS;
             match op {
                 EE_UNITS_PLAYER_TICK_HERD_COUNT => {
                     return player_op(self.player, EE_UNITS_LISTS_HERDS, ListOp::Len) as i32
                 }
                 EE_UNITS_PLAYER_TICK_HERD_KILL => {
                     let herd = player_op(self.player, EE_UNITS_LISTS_HERDS, ListOp::At(index as usize));
-                    let player = self.player as usize as *mut std::ffi::c_void;
-                    // SAFETY: the live player and its herd
-                    unsafe { ee_units_player_rest(player, EE_UNITS_PLAYER_REST_KILL_HERD_UNITS, herd, 0, 0) };
+                    crate::units::player_rest::game::run_rest(
+                        self.player,
+                        EE_UNITS_PLAYER_REST_KILL_HERD_UNITS,
+                        (herd, 0, 0),
+                    );
                     return 0;
                 }
                 _ => {}

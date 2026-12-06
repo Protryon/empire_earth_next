@@ -511,10 +511,18 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
                 0
             }
             // area `a`'s `GetHullBounds()`' sides (its record is its first base); `GetContinentAt(a)` as an area
-            goal_split::EE_UNITS_GOAL_HOST_X_AREA_TOP => area_bounds(a).top as i64,
-            goal_split::EE_UNITS_GOAL_HOST_X_AREA_BOTTOM => area_bounds(a).bottom as i64,
-            goal_split::EE_UNITS_GOAL_HOST_X_AREA_LEFT => area_bounds(a).left as i64,
-            goal_split::EE_UNITS_GOAL_HOST_X_AREA_RIGHT => area_bounds(a).right as i64,
+            goal_split::EE_UNITS_GOAL_HOST_X_AREA_TOP => {
+                (*(a as usize as *const crate::astar::area::EeAStarAreaRecord)).hull_bounds.top as i64
+            }
+            goal_split::EE_UNITS_GOAL_HOST_X_AREA_BOTTOM => {
+                (*(a as usize as *const crate::astar::area::EeAStarAreaRecord)).hull_bounds.bottom as i64
+            }
+            goal_split::EE_UNITS_GOAL_HOST_X_AREA_LEFT => {
+                (*(a as usize as *const crate::astar::area::EeAStarAreaRecord)).hull_bounds.left as i64
+            }
+            goal_split::EE_UNITS_GOAL_HOST_X_AREA_RIGHT => {
+                (*(a as usize as *const crate::astar::area::EeAStarAreaRecord)).hull_bounds.right as i64
+            }
             goal_split::EE_UNITS_GOAL_HOST_X_CONTINENT_AT => crate::units::host_fwd::cm().unit_continent_at(a) as i64,
             goal_split::EE_UNITS_GOAL_HOST_X_TILE_VISIBLE => {
                 i64::from(tile_visible_to(b, (*crate::units::rec::rts(a)).mPlayer as usize as u64))
@@ -551,15 +559,6 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
 
 use crate::units::goal_more as gm;
 
-/// An area's hull bounds (`EEAIArea::GetHullBounds`: its record `EeAStarAreaRecord` is the area's first base)
-///
-/// # Safety
-/// `area` a live `EEAIArea`.
-unsafe fn area_bounds(area: u64) -> crate::astar::area_geom::EeHullRect {
-    // SAFETY: the caller's contract
-    unsafe { (*(area as usize as *const crate::astar::area::EeAStarAreaRecord)).hull_bounds }
-}
-
 /// `tile->IsVisibleTo(player)` (EEARust.cpp's body): the player's visibility count of the tile above 0, or the player
 /// sees everything.
 pub(crate) fn tile_visible_to(tile: u64, player: u64) -> bool {
@@ -573,9 +572,7 @@ fn map_rts() -> Option<crate::world::map_fields::EeUnitsRtsMapFields> {
 
 /// `f` on `gWorld.mMap` (the world's live map: a goal body runs with the world held)
 pub(crate) fn world_map(f: impl FnOnce(crate::world::MapView<'_>) -> i64) -> i64 {
-    // SAFETY: the simulation thread's read of the live world
-    let t = unsafe { crate::world::WorldRead::begin() };
-    crate::world::WorldView::global(&t).and_then(|w| w.map()).map_or(0, f)
+    crate::units::goal_obj::with_world_read(|t| crate::world::WorldView::global(t).and_then(|w| w.map()).map_or(0, f))
 }
 use crate::units::uu_host::with_units_vector;
 

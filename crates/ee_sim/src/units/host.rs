@@ -51,7 +51,6 @@ pub const EE_GOAL_CTOR_BUILD_REPAIR: u32 = 13;
 pub const EE_UNIT_ID_NONE: u32 = 0xffff_ffff;
 
 /// A goal to create: the constructor and its arguments, units by id (resolved by the host through the registry).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeGoalSpec {
     pub ctor: u32,
@@ -427,9 +426,7 @@ pub mod game {
 
     /// Runs `f` inside a `WorldRead` token (simulation thread holds the world).
     fn read_world_view<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
-        // SAFETY: a decision runs inside the C++ call that holds the world
-        let t = unsafe { crate::world::WorldRead::begin() };
-        f(&t)
+        crate::units::host_fwd::with_world_read(f)
     }
 
     /// Runs `f` on a live `PlayerView`.
@@ -512,15 +509,14 @@ pub mod game {
         }
         fn goal_new(&mut self, spec: &EeGoalSpec) -> Option<GoalHandle> {
             // SAFETY: the sweep runs on the simulation's thread holding the world (goal_spec.rs)
-            GoalHandle::from_ptr(unsafe { crate::units::goal_spec::new_goal(spec) })
+            GoalHandle::from_ptr(crate::units::goal_spec::new_goal(spec))
         }
         fn goal_kind(&mut self, goal: &GoalHandle) -> u8 {
             // SAFETY: a goal the host created and nothing consumed: its `mKind`
             crate::units::goal_obj::goal_kind_at(goal.as_ptr() as usize)
         }
         fn goal_release(&mut self, goal: GoalHandle) {
-            // SAFETY: as above; the handle is consumed
-            unsafe { crate::units::goal_obj::goal_delete(goal.as_ptr() as usize as u64) }
+            crate::units::goal_obj::delete_goal(goal.as_ptr() as usize as u64);
         }
         // SAFETY (each call below): the references are objects the host handed out (the sender, its selection, a
         // group from active_group_new) and live for the body's call
@@ -686,11 +682,11 @@ pub mod game {
         }
         fn goal_set_transport(&mut self, goal: &GoalHandle, unit: u32) {
             // SAFETY: a goal the host created and nothing consumed yet
-            unsafe { crate::units::goal_spec::set_transport(goal.as_ptr() as usize as u64, unit) }
+            crate::units::goal_spec::set_transport(goal.as_ptr() as usize as u64, unit)
         }
         fn goal_can_unload(&mut self, goal: &GoalHandle) -> bool {
             // SAFETY: as above
-            unsafe { crate::units::goal_spec::can_unload(goal.as_ptr() as usize as u64) }
+            crate::units::goal_spec::can_unload(goal.as_ptr() as usize as u64)
         }
         fn unload_warning(&mut self, player: HostRef, x: i64, y: i64) {
             self.player_event(player, x, y, 0x7c3b)
@@ -698,8 +694,7 @@ pub mod game {
         fn technology_unit_class(&mut self, player: HostRef, technology: i32) -> Option<i64> {
             with_player(player, |p| {
                 let node = p.tech_tree()?.node(i64::from(technology))?;
-                // SAFETY: live tech node data while `WorldRead` token lives
-                Some(node.data().map_or(-1, |d| unsafe { (*d.ptr()).mUnitClass } as i64))
+                Some(node.data().map_or(-1, |d| d.get().mUnitClass as i64))
             })
             .flatten()
         }
@@ -814,12 +809,10 @@ pub mod game {
         fn technology_contains(&mut self, player: HostRef, technology: i32, unit_type: i64) -> bool {
             // `mTechnologies->Get(technology)->Contains(unit_type)` (nodes.rs)
             with_player(player, |p| {
-                p.tech_tree().and_then(|tree| tree.node(i64::from(technology))).and_then(|n| n.data()).is_some_and(
-                    |d| {
-                        // SAFETY: the node's live data record
-                        unsafe { &*d.ptr() }.contains_class(unit_type as i32)
-                    },
-                )
+                p.tech_tree()
+                    .and_then(|tree| tree.node(i64::from(technology)))
+                    .and_then(|n| n.data())
+                    .is_some_and(|d| d.get().contains_class(unit_type as i32))
             })
             .unwrap_or(false)
         }
@@ -854,7 +847,7 @@ pub mod game {
         }
         fn goal_clone(&mut self, goal: &GoalHandle) -> Option<GoalHandle> {
             // SAFETY: a goal the host created and nothing consumed
-            goal_from_u64(unsafe { crate::units::goal_spec::clone(goal.as_ptr() as usize as u64) })
+            goal_from_u64(crate::units::goal_spec::clone(goal.as_ptr() as usize as u64))
         }
         fn group_remove_unit(&mut self, group: HostRef, unit: u32) {
             // `UnitOf(unit)->GetComplexUnit()`
@@ -872,8 +865,12 @@ pub mod game {
         }
         fn player_selection(&mut self, player: HostRef) -> HostRef {
             // `static_cast<EEGroup*>(mActiveGroup)` (the group base at offset 0: EEWorldLayout.cpp checks it)
-            // SAFETY: a live player's record
-            HostRef(unsafe { (*crate::world::player_fields::objects_of(player.0 as u64)).mActiveGroup }.cast())
+            let g = crate::world::game_hooks::with_world(|w| {
+                w.player_id_of_addr(player.0 as usize)
+                    .and_then(|id| w.player(id))
+                    .map_or(std::ptr::null_mut(), |p| p.objects.mActiveGroup.cast())
+            });
+            HostRef(g)
         }
         fn unit_seen_by(&mut self, unit: u32, player: HostRef) -> bool {
             // `EECombatIsSeenBy(UnitOf(unit), player, true)` (cg_query.rs)
@@ -938,14 +935,10 @@ pub mod game {
         }
         fn unit_queue_timer(&mut self, unit: u32, queue: i64, ms: i64) {
             // the queue's ResetTimer, then AddTime((unsigned long)ms) (goals.rs)
-            if let Some(q) =
-                crate::units::goals::unit_queues(crate::units::goal_spec::resolve(unit)).get(queue as usize)
-            {
-                // SAFETY: the unit's live queue
-                let q = unsafe { &mut **q };
+            crate::units::goals::with_queue(crate::units::goal_spec::resolve(unit), queue as usize, |q| {
                 q.reset_timer();
-                q.add_time_now(ms as i32 as i32);
-            }
+                q.add_time_now(ms as i32);
+            });
         }
         fn unit_goal_clone(&mut self, unit: u32) -> Option<GoalHandle> {
             // mGoalState->Clone()
@@ -954,7 +947,7 @@ pub mod game {
                 return None;
             }
             // SAFETY: the unit's live goal
-            goal_from_u64(unsafe { crate::units::goal_spec::clone(goal) })
+            goal_from_u64(crate::units::goal_spec::clone(goal))
         }
         fn garrison_rally_load(&mut self, garrison: u32) -> Option<GoalHandle> {
             goal_from_u64(uh::garrison_rally_load(&mut UhGame, garrison))
@@ -1040,7 +1033,7 @@ pub mod game {
         }
         fn load_goal_clone(&mut self, goal: HostRef) -> Option<GoalHandle> {
             // SAFETY: a live load goal the unit's queue holds
-            goal_from_u64(unsafe { crate::units::goal_spec::clone(goal.0 as usize as u64) })
+            goal_from_u64(crate::units::goal_spec::clone(goal.0 as usize as u64))
         }
         fn unit_take_load_goal(&mut self, unit: u32, goal: HostRef) {
             let object = crate::units::goal_spec::resolve(unit);
@@ -1088,11 +1081,8 @@ pub mod game {
             crate::world::view::world_options(false).mIsScenarioGame
         }
         fn unit_shares_research(&mut self, unit: u32, unit_type: i64) -> bool {
-            // SAFETY: as above
             view_of(unit, |u| {
-                u.class().is_some_and(|c| unsafe {
-                    crate::units::cls_answers::shares_research(&*c.fields().ptr(), unit_type)
-                })
+                u.class().is_some_and(|c| crate::units::cls_answers::shares_research(&c.unit_class().fields, unit_type))
             })
             .unwrap_or(false)
         }

@@ -511,12 +511,7 @@ pub type EeUnitsEventsFn =
     unsafe extern "C" fn(*mut EeUnitsPlayerEventList, *mut c_void, i32, *const EeUnitsPlayerEvent) -> i32;
 
 /// The list's operations on its own members (`None`: the C++ host's).
-///
-/// # Safety
-/// `list` is a live list.
-unsafe fn list_op(list: *mut EeUnitsPlayerEventList, op: i32, e: &EeUnitsPlayerEvent) -> Option<i32> {
-    // SAFETY: the caller's contract
-    let l = unsafe { &mut *list };
+fn list_op(l: &mut EeUnitsPlayerEventList, op: i32, e: &EeUnitsPlayerEvent) -> Option<i32> {
     Some(match op {
         EE_UNITS_EVENTS_X_HAS_SOUND => i32::from(!l.mSounds[(e.kind - 1) as usize].is_null()),
         EE_UNITS_EVENTS_X_HAS_CURRENT => i32::from(!l.mSound.is_null()),
@@ -554,13 +549,13 @@ unsafe fn list_call(
     // whether the list's player is the local one
     #[cfg(not(test))]
     if op == EE_UNITS_EVENTS_IS_LOCAL {
-        // SAFETY: the C++ calls the list on the simulation thread, which owns the world
-        let t = unsafe { crate::world::WorldRead::begin() };
-        let local = crate::world::WorldView::global(&t).and_then(|w| w.current_player()).map_or(0, |c| c.handle());
+        let local = crate::units::goal_obj::with_world_read(|t| {
+            crate::world::WorldView::global(t).and_then(|w| w.current_player()).map_or(0, |c| c.handle())
+        });
         return i32::from(local == player as u64);
     }
     // SAFETY: the caller's contract
-    unsafe { list_op(list, op, e).unwrap_or_else(|| f(list, player, op, e)) }
+    unsafe { list_op(&mut *list, op, e).unwrap_or_else(|| f(list, player, op, e)) }
 }
 
 struct FnHost {
@@ -589,31 +584,25 @@ impl EventHost for FnHost {
 /// Whether the local player sees player `player`'s sight: it is the local player, or the two are allied
 /// (`IsAlliedWith`: neither at war with the other) and both share their line of sight (`mSharedLOS`).
 fn shared_sight(player: u64) -> bool {
-    // SAFETY: the C++ calls the list with a live player and holds the world
-    unsafe {
-        let t = crate::world::WorldRead::begin();
-        let Some(local) = crate::world::WorldView::global(&t).and_then(|w| w.current_player()) else { return false };
-        if local.handle() == player {
-            return true;
-        }
-        let Some(p) = crate::world::PlayerView::of(&t, player) else { return false };
-        local.enemy(p.id() as usize) == 0 && p.enemy(local.id() as usize) == 0 && local.shared_los() && p.shared_los()
+    let Some(local) = crate::units::goal_obj::with_world_read(|t| {
+        crate::world::WorldView::global(t).and_then(|w| w.current_player()).map(|p| p.handle())
+    }) else {
+        return false;
+    };
+    if local == player {
+        return true;
     }
-}
-
-/// The list's alert sounds got and loaded (`load`, the constructor's) or unloaded and the one playing released (the
-/// destructor's) over the C++ host on `list` (player_events_split.rs).
-///
-/// # Safety
-/// `list` is a live list and `f` its host.
-unsafe fn sounds(list: *mut EeUnitsPlayerEventList, f: EeUnitsEventsFn, load: bool) {
-    // SAFETY: the caller's contract
-    let mut call = |op: i32, e: &EeUnitsPlayerEvent| unsafe { list_call(list, std::ptr::null_mut(), f, op, e) };
-    if load {
-        crate::units::player_events_split::load_sounds(&mut call);
-    } else {
-        crate::units::player_events_split::unload_sounds(&mut call);
-    }
+    crate::world::game_hooks::with_world(|w| {
+        let l = w.player_id_of_addr(local as usize).and_then(|id| w.player(id))?;
+        let p = w.player_id_of_addr(player as usize).and_then(|id| w.player(id))?;
+        Some(
+            l.saved.mEnemies[p.raw_id() as usize] == 0
+                && p.saved.mEnemies[l.raw_id() as usize] == 0
+                && l.saved.mSharedLOS
+                && p.saved.mSharedLOS,
+        )
+    })
+    .unwrap_or(false)
 }
 
 /// `EEPPlayerEventList`'s constructor: a new, empty list of events, no alert playing, the alert sounds got and
@@ -622,7 +611,7 @@ unsafe fn sounds(list: *mut EeUnitsPlayerEventList, f: EeUnitsEventsFn, load: bo
 /// # Safety
 /// `list` is the list being made and `f` its host.
 pub unsafe fn ee_units_events_init(list: *mut EeUnitsPlayerEventList, f: EeUnitsEventsFn) {
-    EVENTS_HOST.store(f as usize, std::sync::atomic::Ordering::Relaxed);
+    *EVENTS_HOST.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
     // SAFETY: the caller's contract
     unsafe {
         list.write(EeUnitsPlayerEventList {
@@ -631,7 +620,8 @@ pub unsafe fn ee_units_events_init(list: *mut EeUnitsPlayerEventList, f: EeUnits
             mPlayed: std::ptr::null_mut(),
             mSounds: [std::ptr::null_mut(); EE_UNITS_EVENTS_SOUNDS as usize],
         });
-        sounds(list, f, true);
+        let mut call = |op: i32, e: &EeUnitsPlayerEvent| list_call(list, std::ptr::null_mut(), f, op, e);
+        crate::units::player_events_split::load_sounds(&mut call);
     }
 }
 
@@ -646,7 +636,8 @@ pub unsafe fn ee_units_events_destroy(list: *mut EeUnitsPlayerEventList, f: EeUn
         if !events.is_null() {
             drop(Box::from_raw(events));
         }
-        sounds(list, f, false);
+        let mut call = |op: i32, e: &EeUnitsPlayerEvent| list_call(list, std::ptr::null_mut(), f, op, e);
+        crate::units::player_events_split::unload_sounds(&mut call);
     }
 }
 
@@ -682,7 +673,11 @@ pub unsafe fn ee_units_events_add(
 
 /// The lists' C++ host (`EEPPlayerEventList::Host`), kept by [`ee_units_events_init`]: the player's own calls on
 /// its list ([`player_call`]) need no C++ statement (player/tech round 10).
-static EVENTS_HOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static EVENTS_HOST: std::sync::Mutex<Option<EeUnitsEventsFn>> = std::sync::Mutex::new(None);
+
+fn events_host() -> Option<EeUnitsEventsFn> {
+    *EVENTS_HOST.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// `mEvents.Clear(player)` .. `mEvents.TickEvents(elapsed)` of player `p`'s
 /// list (the player's `mEvents`) with `player` the host's player (0: NULL); None before a list was made.
@@ -690,12 +685,7 @@ static EVENTS_HOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUs
 /// # Safety
 /// `p` is a live `EEPlayer`; `player` 0 or a live player.
 pub unsafe fn player_call(p: u64, player: u64, what: u32, elapsed: f32) -> Option<()> {
-    let f = EVENTS_HOST.load(std::sync::atomic::Ordering::Relaxed);
-    if f == 0 {
-        return None;
-    }
-    // SAFETY: a non-zero value is the host init stored
-    let f: EeUnitsEventsFn = unsafe { std::mem::transmute::<usize, EeUnitsEventsFn>(f) };
+    let f = events_host()?;
     let list = (p as usize).wrapping_add(std::mem::offset_of!(crate::world::heads::PlayerHead, events))
         as *mut EeUnitsPlayerEventList;
     let mut h = FnHost { list, player: player as usize as *mut c_void, f };
@@ -717,12 +707,7 @@ pub unsafe fn player_call(p: u64, player: u64, what: u32, elapsed: f32) -> Optio
 /// # Safety
 /// As [`player_call`].
 pub unsafe fn player_add(p: u64, tile: (i32, i32), kind: i32, player: u64, text: i32, force: bool) -> Option<()> {
-    let f = EVENTS_HOST.load(std::sync::atomic::Ordering::Relaxed);
-    if f == 0 {
-        return None;
-    }
-    // SAFETY: a non-zero value is the host init stored
-    let f: EeUnitsEventsFn = unsafe { std::mem::transmute::<usize, EeUnitsEventsFn>(f) };
+    let f = events_host()?;
     let list = (p as usize).wrapping_add(std::mem::offset_of!(crate::world::heads::PlayerHead, events));
     let player = player as usize as *mut c_void;
     // SAFETY: the caller's contract: the player's list
@@ -736,12 +721,7 @@ pub unsafe fn player_add(p: u64, tile: (i32, i32), kind: i32, player: u64, text:
 /// # Safety
 /// As [`player_call`].
 pub unsafe fn player_add_from(p: u64, tile: (i32, i32), from: (i32, i32), kind: i32, text: i32) -> Option<()> {
-    let f = EVENTS_HOST.load(std::sync::atomic::Ordering::Relaxed);
-    if f == 0 {
-        return None;
-    }
-    // SAFETY: a non-zero value is the host init stored
-    let f: EeUnitsEventsFn = unsafe { std::mem::transmute::<usize, EeUnitsEventsFn>(f) };
+    let f = events_host()?;
     let list = (p as usize).wrapping_add(std::mem::offset_of!(crate::world::heads::PlayerHead, events));
     // SAFETY: the caller's contract: the player's list
     unsafe {
@@ -768,11 +748,12 @@ pub unsafe fn player_add_from(p: u64, tile: (i32, i32), from: (i32, i32), kind: 
 /// `events`, `out_x` and `out_y` are live.
 pub unsafe fn ee_units_events_next(events: *mut EeUnitsPlayerEvents, out_x: *mut i32, out_y: *mut i32) -> bool {
     // SAFETY: the caller's contract
-    let next = unsafe { (*events).next_event() };
-    let (x, y) = next.as_ref().map_or((0, 0), |e| (e.source_x, e.source_y));
-    // SAFETY: the caller's contract
-    unsafe { (*out_x, *out_y) = (x, y) };
-    next.is_some()
+    unsafe {
+        let next = (*events).next_event();
+        let (x, y) = next.as_ref().map_or((0, 0), |e| (e.source_x, e.source_y));
+        (*out_x, *out_y) = (x, y);
+        next.is_some()
+    }
 }
 
 /// `Load` (`save` false) or `Save` (true) of the list through the save's primitives `f` on `ctx`.

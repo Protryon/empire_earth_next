@@ -712,10 +712,10 @@ pub mod game {
             EE_UNITS_GHOST_DO_PREVIEW_PLACEMENT => preview_placement(&mut Game, a as usize as u64),
             EE_UNITS_GHOST_DO_PREVIEW_GATE => {
                 // SAFETY: the caller's live direction
-                let mut d = i64::from(unsafe { *b });
+                let out = unsafe { &mut *b };
+                let mut d = i64::from(*out);
                 preview_gate(&mut Game, a as usize as u64, &mut d);
-                // SAFETY: as above
-                unsafe { *b = d as i32 };
+                *out = d as i32;
             }
             _ => {}
         }

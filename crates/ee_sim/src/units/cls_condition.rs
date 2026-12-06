@@ -389,13 +389,15 @@ impl Rec {
         // SAFETY: a live complex unit's record, read in place
         unsafe { &*self.0.cx }
     }
-    fn hit_points(&self) -> i32 {
+    fn unit(&self) -> &crate::units::unit_fields::EeUnitsUnitFields {
         // SAFETY: a live unit's record
-        unsafe { (*self.0.unit).mHitPoints as i32 }
+        unsafe { &*self.0.unit }
+    }
+    fn hit_points(&self) -> i32 {
+        self.unit().mHitPoints as i32
     }
     fn resource_amount(&self) -> i32 {
-        // SAFETY: a live unit's record
-        unsafe { (*self.0.unit).mResourceAmount as i32 }
+        self.unit().mResourceAmount as i32
     }
     fn class(&self) -> &EeUnitsUnitClassFields {
         // SAFETY: a live class's record

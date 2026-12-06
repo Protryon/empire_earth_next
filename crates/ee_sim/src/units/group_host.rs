@@ -174,9 +174,7 @@ impl GameGroups {
 }
 
 fn read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-    // SAFETY: the groups' bodies run inside the C++ call that holds the world
-    let t = unsafe { WorldRead::begin() };
-    f(&t)
+    crate::units::host_fwd::with_world_read(f)
 }
 
 /// A unit's fields the bodies read, over the views (zeros for 0).
@@ -276,12 +274,10 @@ impl GroupHost for GameGroups {
         read(|t| crate::units::rec::unit_view(t, unit).map_or_else(GroupUnit::default, |v| unit_of(&v)))
     }
     fn reference_unit(&mut self, unit: u64) {
-        // SAFETY: a live unit the bodies hold (its count at offset 0)
-        unsafe { crate::units::cu_fwd_view::unit_reference(unit) }
+        crate::units::cu_fwd_view::add_unit_ref(unit);
     }
     fn dereference_unit(&mut self, unit: u64) {
-        // SAFETY: as above (the last reference's `LastDereference`)
-        unsafe { crate::units::cu_fwd_view::unit_dereference(unit) }
+        crate::units::cu_fwd_view::release_unit_ref(unit);
     }
     fn set_active_group_member(&mut self, unit: u64, group: u64) {
         edit_unit(unit, |u| u.complex.mActiveGroup = std::ptr::without_provenance_mut(group as usize));
@@ -454,8 +450,7 @@ impl GroupHost for GameGroups {
         crate::units::ag::AgHost::goal_location(&mut crate::units::ag_host::AgGame, goal)
     }
     fn delete_goal(&mut self, goal: u64) {
-        // SAFETY: the group's own goal, used by no one after
-        unsafe { crate::units::goal_obj::goal_delete(goal) }
+        crate::units::goal_obj::delete_goal(goal);
     }
     fn goal_moves_together(&mut self, goal: u64) -> bool {
         // SAFETY: a live goal's kind byte
@@ -472,8 +467,7 @@ impl GroupHost for GameGroups {
     fn fill_members(&mut self, player: u64, ids: &[u32], slot: i64) -> Vec<u32> {
         let mut taken = Vec::with_capacity(ids.len());
         crate::units::store::with_store(|s| crate::units::group::fill_members(s, ids, slot, &mut taken));
-        // SAFETY: the slices' lengths (TEST ONLY: off by default)
-        unsafe { ee_units_fill_capture(100, player, ids.as_ptr(), ids.len(), slot, taken.as_ptr(), taken.len()) };
+        ee_units_fill_capture(100, player, ids, slot, &taken);
         taken
     }
     fn clear_area_outlines(&mut self) {
@@ -577,17 +571,7 @@ impl crate::units::selection::SelectionHost for GameGroups {
     }
     fn select_pick(&mut self, player: u64, ids: &[u32]) -> Vec<u32> {
         let picked = crate::units::ffi::select_pick(player, ids);
-        // SAFETY: the slices' lengths (TEST ONLY: off by default)
-        unsafe {
-            crate::units::pick_sweep::game::ee_units_select_pick_capture(
-                100,
-                player,
-                ids.as_ptr(),
-                ids.len(),
-                picked.as_ptr(),
-                picked.len(),
-            )
-        };
+        crate::units::pick_sweep::game::ee_units_select_pick_capture(100, player, ids, &picked);
         picked
     }
 }
@@ -640,6 +624,26 @@ impl crate::units::selection::UpgradesHost for GameGroups {
     }
 }
 
+/// Safe internal entry for player selection actions (`ee_units_selection`).
+pub(crate) fn selection_call(player: u64, what: i32, target: (u64, i64), list: &[i32], flags: (bool, bool)) -> bool {
+    use crate::units::selection as sel;
+    let (h, p, (u, id), (flag, flag2)) = (&mut GameGroups, player, target, flags);
+    match what {
+        0 => sel::update_selection(h, p, u, flag),
+        1 => return sel::try_select_unit(h, p, u, flag),
+        2 => sel::select_unit(h, p, id, flag, flag2),
+        3 => sel::add_unit_to_selected(h, p, id, flag),
+        4 | 5 => sel::add_units(h, p, list, what == 5),
+        6 => sel::select_units(h, p, list),
+        7 => sel::deselect_unit(h, p, u),
+        8 => sel::remove_unit_from_selected(h, p, id),
+        9 => sel::play_acknowledgement(h, p, u),
+        10 => sel::refresh_upgrades(h, p),
+        _ => {}
+    }
+    false
+}
+
 /// The player's selection members (`op`, ee_units selection.rs): 0 `UpdateSelection(unit, flag)`, 1
 /// `TrySelectUnit(unit, flag)`, 2 `SelectUnit(id, flag, flag2)`, 3 `AddUnitToSelectedGroup(id, flag)`, 4
 /// `AddUnitsToSelectedGroup(ids)`, 5 `AddAndRemoveUnitsFromSelectedGroup(ids)`, 6 `SelectUnits(ids)`, 7
@@ -659,24 +663,9 @@ pub unsafe fn ee_units_selection(
     flag: bool,
     flag2: bool,
 ) -> bool {
-    use crate::units::selection as sel;
-    let (h, p, u) = (&mut GameGroups, player as u64, unit as u64);
     // SAFETY: the caller's contract
     let list: &[i32] = if n == 0 || ids.is_null() { &[] } else { unsafe { std::slice::from_raw_parts(ids, n) } };
-    match op {
-        0 => sel::update_selection(h, p, u, flag),
-        1 => return sel::try_select_unit(h, p, u, flag),
-        2 => sel::select_unit(h, p, id, flag, flag2),
-        3 => sel::add_unit_to_selected(h, p, id, flag),
-        4 | 5 => sel::add_units(h, p, list, op == 5),
-        6 => sel::select_units(h, p, list),
-        7 => sel::deselect_unit(h, p, u),
-        8 => sel::remove_unit_from_selected(h, p, id),
-        9 => sel::play_acknowledgement(h, p, u),
-        10 => sel::refresh_upgrades(h, p),
-        _ => {}
-    }
-    false
+    selection_call(player as u64, op, (unit as u64, id), list, (flag, flag2))
 }
 
 impl PathWaits for GameGroups {
