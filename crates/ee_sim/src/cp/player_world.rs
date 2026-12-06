@@ -21,7 +21,19 @@ use crate::world::unit::with_units;
 use crate::world::{ClassView, PlayerView, StatsView, UnitView, WorldRead, WorldView};
 
 fn p(h: u64) -> *mut c_void {
-    h as usize as *mut c_void
+    std::ptr::with_exposed_provenance_mut(h as usize)
+}
+
+fn ptr_mut<T>(h: u64) -> *mut T {
+    std::ptr::with_exposed_provenance_mut(h as usize)
+}
+
+fn ptr_const<T>(h: u64) -> *const T {
+    std::ptr::with_exposed_provenance(h as usize)
+}
+
+fn goal_ptr(h: u64) -> *const crate::units::goal_obj::EeUnitsGoalBase {
+    ptr_const(h)
 }
 
 fn b(v: bool) -> i64 {
@@ -30,7 +42,7 @@ fn b(v: bool) -> i64 {
 
 /// The class `class`'s record.
 fn class_fields(class: u64) -> *const crate::world::unit_class_fields::EeUnitsUnitClassFields {
-    (class as usize + std::mem::offset_of!(crate::world::UnitClass, fields)) as *const _
+    ptr_const(class + std::mem::offset_of!(crate::world::UnitClass, fields) as u64)
 }
 
 /// `EEClassBody(class, row)` (ee/EEUnitKind.h): the class's body of the row by its category.
@@ -51,10 +63,7 @@ unsafe fn class_body(class: u64, row: usize) -> u8 {
 fn class_terrain(class: usize, terrain: usize) -> bool {
     // SAFETY: a read of the world's live class table
     let t = unsafe { WorldRead::begin() };
-    ClassView::by_index(&t, class).is_some_and(|c| {
-        let terrains: [bool; 17] = crate::world_field!(c.fields(), mTerrainTypes);
-        terrains[terrain]
-    })
+    ClassView::by_index(&t, class).is_some_and(|c| c.unit_class().fields.mTerrainTypes[terrain])
 }
 
 /// `EEPlayerRefs(player)` (the player's records and host).
@@ -115,7 +124,7 @@ unsafe fn game_op(me: u64, op: i32, b_: u64, io: &mut EeCpPlaceIo) -> Option<i64
     let v = io.v;
     let tree = || {
         // SAFETY: the player's live tree
-        unsafe { (*crate::units::player_objects::objects_of(me)).mTechnologies as usize as *mut c_void }
+        unsafe { (*crate::units::player_objects::objects_of(me)).mTechnologies.cast::<c_void>() }
     };
     // SAFETY (every arm): the caller's contract
     unsafe {
@@ -130,7 +139,7 @@ unsafe fn game_op(me: u64, op: i32, b_: u64, io: &mut EeCpPlaceIo) -> Option<i64
                 crate::tech_consts::EECivPowerID::kCivPowerPathfinding as i32,
             )),
             EE_CP_PLAYER_RESET_SOL => {
-                let t = tree() as *mut crate::tech::nodes::EeTechTreeFields;
+                let t = tree().cast::<crate::tech::nodes::EeTechTreeFields>();
                 (*crate::tech::tree_objects::tree_get(t, (*t).mCurrentEpoch)).mCurrentSOL = 0;
                 0
             }
@@ -346,8 +355,7 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                 0
             }
             EE_CP_PLAYER_ACTION_CHANGED => {
-                let class =
-                    with_units(|units| units.get_by_handle(a).map_or(null_mut(), |u| u.unit.mUnitClass as *mut c_void));
+                let class = with_units(|units| units.get_by_handle(a).map_or(null_mut(), |u| u.unit.mUnitClass.cast()));
                 crate::units::uck_kinds::game::ee_units_uck_call(
                     crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
                     class,
@@ -361,15 +369,13 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
             }
             EE_CP_PLAYER_GROUP_REMOVE => {
                 let group = with_units(|units| {
-                    units.get_by_handle(a).map_or(null_mut(), |u| {
-                        u.complex.mActiveGroup as usize as *mut crate::units::group_obj::EeUnitsGroup
-                    })
+                    units.get_by_handle(a).map_or(null_mut(), |u| ptr_mut(u.complex.mActiveGroup as usize as u64))
                 });
                 crate::units::group_host::ee_units_group_do(group, 1, p(a));
                 0
             }
             EE_CP_PLAYER_LOAD_UNITS => {
-                let g = b_ as usize as *const crate::units::goal_obj::EeUnitsGoalBase;
+                let g = goal_ptr(b_);
                 crate::units::goal_obj::ee_units_goal_call(
                     crate::units::rust_goal::EE_UNITS_GOAL_LOAD_UNIT_COUNT,
                     g,
@@ -379,7 +385,7 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                 ) as u32 as i64
             }
             EE_CP_PLAYER_HAS_LOAD_UNIT => {
-                let g = b_ as usize as *const crate::units::goal_obj::EeUnitsGoalBase;
+                let g = goal_ptr(b_);
                 b(crate::units::goal_obj::ee_units_goal_call(
                     crate::units::rust_goal::EE_UNITS_GOAL_LOAD_HAS_UNIT,
                     g,
@@ -389,7 +395,7 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                 ) != 0)
             }
             EE_CP_PLAYER_GOAL_CONDITION => {
-                let g = b_ as usize as *const crate::units::goal_obj::EeUnitsGoalBase;
+                let g = goal_ptr(b_);
                 b(crate::units::goal_obj::ee_units_goal_call(
                     crate::units::rust_goal::EE_UNITS_GOAL_EVALUATE,
                     g,
@@ -399,7 +405,7 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                 ) != 0)
             }
             EE_CP_PLAYER_LOAD_TILE_X | EE_CP_PLAYER_LOAD_TILE_Y => {
-                let g = b_ as usize as *const crate::units::goal_obj::EeUnitsGoalBase;
+                let g = goal_ptr(b_);
                 let i = i32::from(op == EE_CP_PLAYER_LOAD_TILE_Y);
                 crate::units::goal_calls::ee_units_goal_field(crate::units::rust_goal::EE_UNITS_GOAL_LOAD_FIELDS, g, i)
                     as i32 as i64
@@ -425,7 +431,7 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                 0,
             ) as usize as i64,
             EE_CP_PLAYER_CAN_UNLOAD => {
-                let g = b_ as usize as *const crate::units::goal_obj::EeUnitsGoalBase;
+                let g = goal_ptr(b_);
                 b(crate::units::goal_obj::ee_units_goal_call(
                     crate::units::rust_goal::EE_UNITS_GOAL_UNLOAD_CAN_UNLOAD,
                     g,
@@ -528,10 +534,9 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                 units.get_by_handle(a).map_or(0, |u| *u.complex.mAreaEffects.mItems.add(v[0] as usize) as usize as i64)
             }),
             EE_CP_CENTER_EFFECT_DIRTY => {
-                crate::tech::area_effect::ee_area_effect_mark_dirty(
-                    (b_ as usize + std::mem::offset_of!(crate::world::heads::AreaEffectHead, fields))
-                        as *mut crate::tech::area_effect::EeAreaEffectFields,
-                );
+                crate::tech::area_effect::ee_area_effect_mark_dirty(ptr_mut(
+                    b_ + std::mem::offset_of!(crate::world::heads::AreaEffectHead, fields) as u64,
+                ));
                 0
             }
             EE_CP_CENTER_UPGRADE => crate::units::player_upgrades::at(me, v0 as usize) as usize as i64,
@@ -549,7 +554,7 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                     let t = WorldRead::begin();
                     ClassView::of(&t, class_h)?.technology()
                 };
-                let tree = (*crate::units::player_objects::objects_of(owner)).mTechnologies as usize as *mut c_void;
+                let tree = (*crate::units::player_objects::objects_of(owner)).mTechnologies.cast::<c_void>();
                 let node = (crate::host::game().ee_gamecpp_tech_obj_get)(tree, technology as i32);
                 b(!node.is_null() && (crate::host::game().ee_gamecpp_tech_obj_obsolete)(node))
             }
@@ -557,10 +562,10 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
             EE_CP_PLAYER_EPOCH_RESEARCH | EE_CP_PLAYER_EPOCH_MEDIA => {
                 use crate::tech::nodes::EeTechEpochOp;
                 use crate::tech::tree_objects as to;
-                let tree = (*crate::units::player_objects::objects_of(me)).mTechnologies as usize;
-                let node = to::tree_get(tree as *mut _, v0) as usize;
+                let tree = (*crate::units::player_objects::objects_of(me)).mTechnologies;
+                let node = to::tree_get(tree.cast(), v0) as usize;
                 if op == EE_CP_PLAYER_EPOCH_MEDIA {
-                    let player = (crate::host::game().ee_gamecpp_tech_tree_player)(tree as *mut c_void) as usize;
+                    let player = (crate::host::game().ee_gamecpp_tech_tree_player)(tree.cast()) as usize;
                     to::walk_epoch(node, EeTechEpochOp::MediaOfKind, 7, v1 != 0, player);
                 } else if node != 0 && to::is_epoch(node) {
                     to::walk_epoch(node, EeTechEpochOp::ResearchKind, 7, true, 0);
@@ -576,7 +581,8 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
             }
             #[cfg(not(test))]
             EE_CP_PLAYER_SAVE_PRIMITIVE => {
-                crate::units::player_save_members::file_primitive as *const () as usize as i64
+                (crate::units::player_save_members::file_primitive as crate::units::player_save::EeUnitsPlayerSaveFn)
+                    as usize as i64
             }
             _ => return None,
         })

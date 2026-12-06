@@ -86,18 +86,16 @@ fn record(scope: &EeCpPlaceScope) -> capture_record::Record {
 fn fields_hash(fields: &EeCpFields) -> u64 {
     let len = offset_of!(EeCpFields, mAttackStarted) + std::mem::size_of::<bool>();
     // SAFETY: the record's own bytes, up to and including its last member
-    let bytes = unsafe { std::slice::from_raw_parts(fields as *const EeCpFields as *const u8, len) };
+    let bytes = unsafe { std::slice::from_raw_parts(std::ptr::from_ref(fields).cast::<u8>(), len) };
     capture_record::fnv(FNV_BASIS, bytes)
 }
 
 /// The placement's town centre tile (a `U2DPoint<long>`) and its Rust data (`EECPPlacement` is the record
 /// [`super::placement::EeCpPlacementObj`]: EEWorldLayout.cpp checks it).
 ///
-/// # Safety
-/// `placement` is a live `EECPPlacement`.
-unsafe fn placement_parts(placement: u64) -> ([i32; 2], *const EeCpPlacement) {
-    let o = placement as usize as *const super::placement::EeCpPlacementObj;
-    // SAFETY: the caller's contract
+fn placement_parts(placement: u64) -> ([i32; 2], *const EeCpPlacement) {
+    let o = std::ptr::with_exposed_provenance::<super::placement::EeCpPlacementObj>(placement as usize);
+    // SAFETY: `placement` is a live `EECPPlacement`
     unsafe { ([(*o).town[0] as i32, (*o).town[1] as i32], (*o).rust) }
 }
 
@@ -107,7 +105,7 @@ fn player_ref<'a>(player: u64) -> Option<&'a Player> {
         None
     } else {
         // SAFETY: `player` is a live `Player` for the duration of the capture call
-        Some(unsafe { &*(player as usize as *const Player) })
+        Some(unsafe { &*std::ptr::with_exposed_provenance::<Player>(player as usize) })
     }
 }
 
@@ -116,15 +114,11 @@ impl EeCpPlaceScope {
         self.words.push(w);
     }
     /// The placement's state: the town centre tile, then its data's digest (placement_digest).
-    ///
-    /// # Safety
-    /// `placement` is 0 or a live `EECPPlacement`.
-    unsafe fn state(&mut self, placement: u64) {
+    fn state(&mut self, placement: u64) {
         if placement == 0 {
             return;
         }
-        // SAFETY: the caller's contract
-        let (town, rust) = unsafe { placement_parts(placement) };
+        let (town, rust) = placement_parts(placement);
         self.word(town[0] as u32);
         self.word(town[1] as u32);
         // SAFETY: a live placement's data (EECPPlacement's constructor makes it)
@@ -143,8 +137,7 @@ impl EeCpPlaceScope {
         }
         let placement = cp.objects.mPlacement as u64;
         if placement != 0 {
-            // SAFETY: the player's live placement
-            let (town, _) = unsafe { placement_parts(placement) };
+            let (town, _) = placement_parts(placement);
             self.word(town[0] as u32);
             self.word(town[1] as u32);
         }
@@ -185,7 +178,7 @@ impl EeCpPlaceScope {
     /// The placement's state (`placement` an `EECPPlacement*`; 0: nothing).
     pub fn record_state(&mut self, placement: u64) {
         // SAFETY: `placement` is 0 or a live placement
-        unsafe { self.state(placement) };
+        self.state(placement);
     }
 
     /// Every resource centre of the computer player `player`: their count and FNV-1a 64.

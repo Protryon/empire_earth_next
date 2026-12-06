@@ -52,7 +52,7 @@ pub fn trace_out(player: *mut c_void, event: &[u8], text: &[u8]) {
     let time = WorldView::global(&t).map_or(0, |w| w.game_time()) as u32;
     // SAFETY: the caller's live computer player
     let Some(p) = (unsafe { PlayerView::of(&t, player as u64) }) else { return };
-    let all: [i32; 7] = crate::world_field!(p.saved(), mResourceCaps);
+    let all: [i32; 7] = p.player().saved.mResourceCaps;
     let caps = [all[2] as i32, all[3] as i32, all[4] as i32, all[5] as i32, all[6] as i32];
     let id = p.id();
     drop(t);

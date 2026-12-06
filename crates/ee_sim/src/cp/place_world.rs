@@ -53,7 +53,6 @@ mod game {
     use super::*;
     use crate::astar::cm_io;
     use crate::world::{PlayerView, TileView, UnitView, WorldRead, WorldView};
-    use crate::world_field;
 
     fn push(io: &EeCpPlaceIo, a: i64, b: i64) {
         // SAFETY: the operation's list
@@ -110,12 +109,10 @@ mod game {
             }
             pg::EE_CP_PLACE_TECH_KIND => {
                 let t = WorldRead::begin();
-                let kind = PlayerView::of(&t, player).and_then(|p| p.tech_tree()).and_then(|tr| tr.node(v0)).map(|n| {
-                    n.data().map_or(0, |d| {
-                        let k: i32 = world_field!(d, mKind);
-                        k as i64
-                    })
-                });
+                let kind = PlayerView::of(&t, player)
+                    .and_then(|p| p.tech_tree())
+                    .and_then(|tr| tr.node(v0))
+                    .map(|n| n.data().map_or(0, |d| (*d.ptr()).mKind as i64));
                 match kind {
                     Some(k) => {
                         io.v[0] = k;
@@ -184,14 +181,13 @@ mod game {
                 let class = u.class();
                 i.has_class = u8::from(class.is_some());
                 if let Some(c) = class {
-                    let f = c.fields();
                     i.unit_type = c.unit_type() as i32;
-                    i.tile_size = world_field!(f, mTileSize) as i32;
+                    i.tile_size = c.tile_size() as i32;
                     i.category = c.category() as i32;
                     i.family = c.family() as i32;
                     i.technology = c.technology() as i32;
                     i.land_building = u8::from(c.land_building());
-                    i.wall = u8::from(world_field!(f, mIsWall));
+                    i.wall = u8::from(c.wall());
                     i.drop_site = u8::from(drop_site);
                 }
                 i.hit_points = u.hit_points() as i32;
@@ -358,7 +354,7 @@ mod game {
                 let upgrade = cpp(ctx, EE_CP_CENTER_UPGRADE, 0, 0, &mut q) as u64;
                 let t = WorldRead::begin();
                 let templates: [i32; 4] = crate::world::StatsView::of(&t, upgrade)
-                    .map_or([0; 4], |s| world_field!(s.fields(), mAreaEffectTemplates));
+                    .map_or([0; 4], |s| s.upgrade().fields.mAreaEffectTemplates);
                 for (k, &id) in templates.iter().enumerate() {
                     io.v[k] = i64::from(id as u32);
                 }

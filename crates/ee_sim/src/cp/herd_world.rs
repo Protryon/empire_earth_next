@@ -115,7 +115,6 @@ pub mod game {
     use super::*;
     use crate::world::unit_arrays::RawArray;
     use crate::world::{ClassView, TileView, UnitView, WorldRead, WorldView};
-    use crate::world_field;
 
     /// `kUnitFamilyAnimal`, `kUnitFamilyFish`
     const FAMILY_ANIMAL: u32 = 0x11;
@@ -150,7 +149,8 @@ pub mod game {
     pub(crate) unsafe fn herd_animal(herd: u64) -> *const ee_data::tables::EeDataAnimalFields {
         let f = crate::cp::herd_game::ee_cp_herd_record(herd);
         // SAFETY: the caller's contract
-        unsafe { (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_FIELDS, (*f).mAnimal) as usize as *const _ }
+        let p = unsafe { (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_FIELDS, (*f).mAnimal) as usize };
+        std::ptr::with_exposed_provenance(p)
     }
 
     /// `gPhysics->GetRandom(min, max)` (ee_game rts physics.rs `random_range`): one draw scaled to `min..=max`,
@@ -185,7 +185,7 @@ pub mod game {
         use crate::world::unit::with_units;
         use herd::*;
         let _ = herd;
-        let p = |h: u64| h as usize as *mut c_void;
+        let p = |h: u64| std::ptr::with_exposed_provenance_mut::<c_void>(h as usize);
         let v = io.v;
         // SAFETY: the caller's contract: each statement runs the member's Rust body on live objects, as its C++ did
         unsafe {
@@ -194,7 +194,7 @@ pub mod game {
                 EE_CP_HERD_DEREF => crate::units::unit_calls::shims::dereference(a as usize),
                 EE_CP_HERD_SET_HERD => with_units(|units| {
                     if let Some(u) = units.get_by_handle_mut(a) {
-                        u.complex.mHerd = b as usize as *mut _;
+                        u.complex.mHerd = std::ptr::with_exposed_provenance_mut(b as usize);
                     }
                 }),
                 EE_CP_HERD_SET_GRAZE => with_units(|units| {
@@ -222,15 +222,18 @@ pub mod game {
                 EE_CP_HERD_RANDOM | EE_CP_HERD_GENERATE => io.f[0] = crate::units::uc_view::physics_generate(),
                 EE_CP_HERD_MAP_EDGE => {
                     // GetRandomContinent(kContinentCategoryMapEdge, gPhysics->mRandom)
-                    let l = crate::world::layout::layout();
-                    let random = crate::units::uc_view::word(l.physics_pointer, 0) + l.physics_random;
+                    let mut cm_io = crate::astar::cm_io::EeAStarCmIo::default();
+                    let random =
+                        crate::astar::cm_io::call_host(crate::astar::cm_world::EE_ASTAR_CM_PHYSICS_RANDOM, &mut cm_io)
+                            as u64;
                     return crate::astar::world_view::registered().random_continent(5, random) as i64;
                 }
                 EE_CP_HERD_UNIT_WAYPOINTS => return crate::units::waypoints::list(a).len() as i64,
                 EE_CP_HERD_UNIT_MODEL => {
                     // mStats->mModel (the upgrade's links record; an EEGraphicObject is its EEMedia)
                     let stats = with_units(|units| units.get_by_handle(a).map_or(0usize, |u| u.unit.mStats as usize));
-                    return (*(stats as *const crate::world::UnitClassUpgrade)).model_handle() as i64;
+                    return (*std::ptr::with_exposed_provenance::<crate::world::UnitClassUpgrade>(stats)).model_handle()
+                        as i64;
                 }
                 EE_CP_HERD_FORM_NEW => return crate::units::group_host::GameGroups.formation_new(6) as i64,
                 EE_CP_HERD_FORM_DEREF => crate::units::group_host::GameGroups.formation_dereference(b),
@@ -505,11 +508,15 @@ pub mod game {
         io
     }
 
-    fn unit<R>(handle: u64, f: impl FnOnce(UnitView<'_>) -> R) -> Option<R> {
-        let id = crate::world::unit::with_units(|units| units.id_of_handle(handle))?;
+    fn with_world<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
         // SAFETY: simulation thread read
         let t = unsafe { WorldRead::begin() };
-        UnitView::of_id(&t, id).map(f)
+        f(&t)
+    }
+
+    fn unit<R>(handle: u64, f: impl FnOnce(UnitView<'_>) -> R) -> Option<R> {
+        let id = crate::world::unit::with_units(|units| units.id_of_handle(handle))?;
+        with_world(|t| UnitView::of_id(t, id).map(f))
     }
 
     fn holder_of(handle: u64) -> u64 {
@@ -618,15 +625,11 @@ pub mod game {
                 // SAFETY: as above
                 i64::from(unsafe { crate::astar::area_ops::ee_astar_area_hull_contains(cm_io::area(area), p) })
             }
-            EE_CP_HERD_HAS_MAP => {
-                let t = unsafe { WorldRead::begin() };
-                i64::from(WorldView::global(&t).is_some_and(|w| w.map().is_some()))
-            }
-            EE_CP_HERD_MAP_TILE_AT => {
-                let t = unsafe { WorldRead::begin() };
-                let tile = WorldView::global(&t).and_then(|w| w.map()).and_then(|m| m.tile(io.v[0], io.v[1]));
+            EE_CP_HERD_HAS_MAP => with_world(|t| i64::from(WorldView::global(t).is_some_and(|w| w.map().is_some()))),
+            EE_CP_HERD_MAP_TILE_AT => with_world(|t| {
+                let tile = WorldView::global(t).and_then(|w| w.map()).and_then(|m| m.tile(io.v[0], io.v[1]));
                 i64::from(tile.is_some())
-            }
+            }),
             EE_CP_HERD_BASE_POINT => {
                 // the area's own random point (`EEAIArea::AreaRandomPoint`), x high, y low
                 // SAFETY: the caller's live area
@@ -643,16 +646,16 @@ pub mod game {
         let model = cpp0(herd, EE_CP_HERD_UNIT_MODEL, handle, 0) as u64;
         let r = &mut io.unit;
         unit(handle, |u| {
-            let rts = u.rts();
-            let c = u.complex();
-            r.unit_id = world_field!(rts, mUnitID);
-            r.handle = r.unit_id as u32;
-            r.tile_x = world_field!(rts, mTileX);
-            r.tile_y = world_field!(rts, mTileY);
-            r.hit_points = world_field!(u.fields(), mHitPoints);
-            r.growth = world_field!(c, mGrowth);
-            r.graze_time = world_field!(c, mGrazeTime);
-            r.grow_time = world_field!(c, mGrowTime);
+            let (tx, ty) = u.tile_xy();
+            let c = u.complex_fields();
+            r.unit_id = u.id();
+            r.handle = r.unit_id;
+            r.tile_x = tx as i32;
+            r.tile_y = ty as i32;
+            r.hit_points = u.hit_points() as i32;
+            r.growth = c.mGrowth;
+            r.graze_time = c.mGrazeTime;
+            r.grow_time = c.mGrowTime;
             r.command = u.command_type() as i32;
             r.waypoints = waypoints;
             r.held = u.held_unit_handles().len() as i64;
@@ -662,18 +665,18 @@ pub mod game {
             r.last_attacker = u.last_attacker_handle();
             r.model = model;
             if let Some(k) = u.class() {
-                let f = k.fields();
-                r.attack = world_field!(f, mAttack);
-                r.ammo_type = world_field!(f, mAmmoType);
-                r.family = world_field!(f, mFamily);
-                r.animal_id = world_field!(f, mAnimalID);
-                r.can_be_attacked = !world_field!(f, mIsFlare);
+                let f = &k.unit_class().fields;
+                r.attack = f.mAttack;
+                r.ammo_type = f.mAmmoType;
+                r.family = f.mFamily;
+                r.animal_id = f.mAnimalID;
+                r.can_be_attacked = !f.mIsFlare;
             }
-            r.disabled = world_field!(c, mIsDisabled);
-            r.initialized = u.stats().is_some_and(|s| world_field!(s.fields(), mIsInitialized));
+            r.disabled = c.mIsDisabled;
+            r.initialized = u.stats().is_some_and(|s| s.upgrade().fields.mIsInitialized);
             r.has_goal = u.goal_handle() != 0;
-            r.regrowing = world_field!(c, mIsRegrowing);
-            r.b34f = world_field!(c, mB34F);
+            r.regrowing = c.mIsRegrowing;
+            r.b34f = c.mB34F;
         });
     }
 
@@ -749,11 +752,12 @@ pub mod game {
         if tile == 0 {
             return false;
         }
-        let (terrain, nodes) = {
-            let t = unsafe { WorldRead::begin() };
+        let Some((terrain, nodes)) = with_world(|t| {
             // SAFETY: the map's live tile
-            let Some(v) = (unsafe { TileView::of(&t, tile) }) else { return false };
-            (v.terrain_type(), v.units().map(|u| u.map_or(0, |u| u.handle())).collect::<Vec<u64>>())
+            let v = unsafe { TileView::of(t, tile) }?;
+            Some((v.terrain_type(), v.units().map(|u| u.map_or(0, |u| u.handle())).collect::<Vec<u64>>()))
+        }) else {
+            return false;
         };
         let mut result = cpp(herd, EE_CP_HERD_CAN_MOVE_ON, handle, 0, &mut with_v(&[terrain])) != 0;
         // SAFETY: the operation's input units
@@ -811,14 +815,13 @@ pub mod game {
         let mut q = EeHerdIo::default();
         cpp(herd, EE_CP_HERD_NEWBORN_GROWTH, animal, 0, &mut q);
         cpp(herd, herd::EE_CP_HERD_SET_GROWTH, young, 0, &mut q);
-        let (now, search) = {
-            let t = unsafe { WorldRead::begin() };
-            let now = WorldView::global(&t).map_or(0, |w| w.game_time()) as u32;
+        let (now, search) = with_world(|t| {
+            let now = WorldView::global(t).map_or(0, |w| w.game_time()) as u32;
             // SAFETY: the animal's live class
             let search: i32 =
-                unsafe { ClassView::of(&t, class) }.map_or(0, |c| world_field!(c.fields(), mTargetSearchInterval));
+                unsafe { ClassView::of(t, class) }.map_or(0, |c| c.unit_class().fields.mTargetSearchInterval);
             (now, search)
-        };
+        });
         cpp(herd, herd::EE_CP_HERD_SET_GROW_TIME, young, 0, &mut with_v(&[now.wrapping_add(4000) as i64]));
         cpp(herd, EE_CP_HERD_SET_TARGET_SEARCH, young, 0, &mut with_v(&[search as i64]));
         cpp0(herd, EE_CP_HERD_HOLD_UNIT, parent, young);
@@ -833,11 +836,10 @@ pub mod game {
         let mut dims = EeHerdIo::default();
         cpp(herd, herd::EE_CP_HERD_MAP_SIZE, 0, 0, &mut dims);
         let (width, height) = (dims.v[0] as u32, dims.v[1] as u32);
-        let candidates: Vec<u64> = {
-            let t = unsafe { WorldRead::begin() };
-            let Some(map) = WorldView::global(&t).and_then(|w| w.map()) else { return };
+        let Some(candidates): Option<Vec<u64>> = with_world(|t| {
+            let map = WorldView::global(t).and_then(|w| w.map())?;
             // SAFETY: the map's live regions table
-            let Some(regions) = (unsafe { map.unit_regions().as_ref() }) else { return };
+            let regions = unsafe { map.unit_regions().as_ref() }?;
             let (l, tp, r, b) = regions.rect(left, top, right, bottom);
             let mut out = Vec::new();
             for x in l..=r {
@@ -847,7 +849,9 @@ pub mod game {
                     }
                 }
             }
-            out
+            Some(out)
+        }) else {
+            return;
         };
         for u in candidates {
             let facts = unit(u, |v| {
@@ -855,7 +859,7 @@ pub mod game {
                 let c = v.class();
                 let f = FilterUnit {
                     on_map: (x as i32 as u32) < width && (y as i32 as u32) < height,
-                    domains: c.map_or(0, |c| world_field!(c.fields(), mDomains)),
+                    domains: c.map_or(0, |c| c.domains()),
                     unit_type: c.map_or(0, |c| c.unit_type()) as u32,
                     category: c.map_or(0, |c| c.category()) as u32,
                     player_id: v.player().map_or(0, |p| p.id()),
