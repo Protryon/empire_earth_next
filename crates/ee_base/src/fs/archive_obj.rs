@@ -578,10 +578,7 @@ pub unsafe fn ee_fs_arch_extract_all(
     startup_volume: *const EeFsString,
     startup_directory: *const EeFsString,
 ) -> i32 {
-    extern "C" {
-        fn fflush(stream: *mut c_void) -> std::ffi::c_int;
-    }
-    fflush(ptr::null_mut()); // the C runtime's lines first (the C++ facade's `fflush(stdout)` before)
+    libc::fflush(ptr::null_mut()); // the C runtime's lines first (the C++ facade's `fflush(stdout)` before)
     let mut out = TextMode(std::io::stdout().lock());
     let result = extract_all_to(a, destination, startup_volume, startup_directory, &mut out);
     let _ = out.flush();

@@ -9,6 +9,8 @@
 //! (the original constructor resumed and suspended it); at shutdown the mouse suspended (relative mode off after it)
 //! and destroyed, then the keyboard, then the devices.
 
+#![deny(unsafe_op_in_unsafe_fn)]
+
 use super::ffi::*;
 use std::ffi::{c_int, c_void, CString};
 use std::ptr;

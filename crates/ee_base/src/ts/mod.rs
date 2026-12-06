@@ -361,7 +361,6 @@ impl EeTsLock {
 // ------------------------------------------------------------------------------------------------ TSThread
 
 /// A message posted to a thread (the original's Win32 thread message).
-#[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EeTsPosted {
     pub message: u32,

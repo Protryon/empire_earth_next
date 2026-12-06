@@ -3,6 +3,7 @@
 //! `FSMemoryFile`) make on C++ objects, as a table of one-statement C++ calls (`kFSCppCalls`, lle/FSMemoryFile.h)
 //! that the C++ entry points reaching them hand over first (`ee_fs_cpp_register`).
 
+#![deny(unsafe_op_in_unsafe_fn)]
 #![allow(clippy::unnecessary_cast)] // (c_long/c_ulong: 32 bits on Windows, 64 on LP64)
 
 use std::ffi::c_void;
@@ -18,7 +19,6 @@ use crate::fs::status;
 use crate::ustring::{ee_ustring_change_case, ee_ustring_init_copy};
 
 /// The C++ calls (`kFSCppCalls`, lle/FSMemoryFile.h): each the one call it names. `p` is an `FSPersistent*`.
-#[repr(C)]
 pub struct EeFsCppCalls {
     /// `new FSMemoryFile(state, true)` (the memory file owns the state).
     pub new_mem_file: unsafe extern "C" fn(state: *mut EeFsMemFile) -> *mut c_void,

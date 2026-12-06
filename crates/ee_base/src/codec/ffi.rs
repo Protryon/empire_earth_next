@@ -1,5 +1,7 @@
 //! The C ABI behind `UEncryption` string forwarders still called by downstream crates.
 
+#![deny(unsafe_op_in_unsafe_fn)]
+
 use std::ffi::c_void;
 use std::slice;
 

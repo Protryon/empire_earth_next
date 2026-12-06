@@ -36,12 +36,6 @@ thread_local! {
     static IN_PROGRESS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-#[cfg(not(test))]
-extern "C" {
-    fn exit(code: std::ffi::c_int) -> !;
-    fn abort() -> !;
-}
-
 /// Runs `body` over the list (never while a registered function runs: one may register another).
 fn with_list<R>(body: impl FnOnce(&mut Vec<ShutdownEntry>) -> R) -> R {
     #[cfg(not(test))]
@@ -108,9 +102,9 @@ pub fn ee_util_shutdown(forced: bool, terminate: bool) {
     // SAFETY: the C runtime's process exits
     unsafe {
         if forced {
-            exit(0)
+            libc::exit(0)
         } else {
-            abort()
+            libc::abort()
         }
     }
 }

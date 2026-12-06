@@ -41,10 +41,6 @@ fn result_of(success: i32) -> i32 {
     (success != 0) as i32
 }
 
-extern "C" {
-    fn fopen(path: *const c_char, mode: *const c_char) -> *mut c_void;
-}
-
 fn copy_find_data(data: &WIN32_FIND_DATAA, out: &mut PlatFindData) {
     let end = data.cFileName.iter().position(|&b| b == 0).unwrap_or(data.cFileName.len());
     let len = end.min(PLAT_MAX_PATH - 1);
@@ -123,9 +119,8 @@ pub unsafe fn PlatFileOpen(path: *const c_char, access: u32) -> *mut PlatFile {
 }
 
 /// fopen unchanged: a text mode's CR LF is the CRT's.
-#[no_mangle]
-pub unsafe extern "C" fn PlatFOpen(path: *const c_char, mode: *const c_char) -> *mut c_void {
-    fopen(path, mode)
+pub unsafe fn PlatFOpen(path: *const c_char, mode: *const c_char) -> *mut c_void {
+    libc::fopen(path, mode).cast()
 }
 
 pub unsafe fn PlatFileCreateNew(path: *const c_char) -> PlatFileResult {

@@ -70,10 +70,6 @@ use crate::plat_sys::file::imp::{
     PlatFindNext, PlatGetCurrentDirectory, PlatPathGetAttributes, PlatPathSetAttributes, PlatRemoveDirectory,
 };
 use crate::plat_sys::thread::imp::PlatGetLastError;
-extern "C" {
-    fn fclose(stream: *mut std::ffi::c_void) -> c_int;
-    fn fread(buffer: *mut std::ffi::c_void, size: usize, count: usize, stream: *mut std::ffi::c_void) -> usize;
-}
 
 fn zeroed_find_data() -> PlatFindData {
     PlatFindData { mName: [0; 260], mAttributes: 0 }
@@ -208,35 +204,26 @@ pub fn read_spec_bytes(spec: usize) -> Option<(Vec<u8>, Vec<u8>)> {
             if stream.is_null() {
                 return None;
             }
-            extern "C" {
-                fn fseek(stream: *mut c_void, offset: i32, origin: c_int) -> c_int;
-                fn ftell(stream: *mut c_void) -> i32;
-            }
-            fseek(stream, 0, 2);
-            let length = ftell(stream);
-            fseek(stream, 0, 0);
+            libc::fseek(stream.cast(), 0, libc::SEEK_END);
+            let length = libc::ftell(stream.cast());
+            libc::fseek(stream.cast(), 0, libc::SEEK_SET);
             let mut file = Vec::new();
             let mut size = 0usize;
             if length > 0 {
                 file.resize(length as usize, 0);
-                size = fread(file.as_mut_ptr().cast(), 1, length as usize, stream);
+                size = libc::fread(file.as_mut_ptr().cast(), 1, length as usize, stream.cast());
             }
-            fclose(stream);
+            libc::fclose(stream.cast());
             file.truncate(size);
             if size == 0 {
                 return None;
             }
             Some((name, file))
         } else {
-            let mut size: u32 = 0;
-            if crate::fs::ffi::ee_fs_mem_get_length(memory, &mut size) != 0 {
-                return None;
-            }
-            let ptr = crate::fs::ffi::ee_fs_mem_data(memory);
-            let bytes = if ptr.is_null() || size == 0 {
-                Vec::new()
-            } else {
-                std::slice::from_raw_parts(ptr, size as usize).to_vec()
+            let size = (*memory).length();
+            let bytes = match (*memory).data() {
+                Some(ptr) if size > 0 => std::slice::from_raw_parts(ptr, size).to_vec(),
+                _ => Vec::new(),
             };
             Some((name, bytes))
         }
@@ -255,20 +242,16 @@ pub fn read_plat_file(path: &[u8]) -> Option<Vec<u8>> {
         if stream.is_null() {
             return None;
         }
-        extern "C" {
-            fn fseek(stream: *mut c_void, offset: i32, origin: c_int) -> c_int;
-            fn ftell(stream: *mut c_void) -> i32;
-        }
-        fseek(stream, 0, 2);
-        let length = ftell(stream);
-        fseek(stream, 0, 0);
+        libc::fseek(stream.cast(), 0, libc::SEEK_END);
+        let length = libc::ftell(stream.cast());
+        libc::fseek(stream.cast(), 0, libc::SEEK_SET);
         let mut file = Vec::new();
         let mut size = 0usize;
         if length > 0 {
             file.resize(length as usize, 0);
-            size = fread(file.as_mut_ptr().cast(), 1, length as usize, stream);
+            size = libc::fread(file.as_mut_ptr().cast(), 1, length as usize, stream.cast());
         }
-        fclose(stream);
+        libc::fclose(stream.cast());
         file.truncate(size);
         (size != 0).then_some(file)
     }
@@ -603,7 +586,7 @@ pub unsafe fn ee_fs_spec_close(s: *mut EeFsSpec) -> i32 {
             s.is_open = false;
             return status::OK as i32;
         }
-    } else if fclose(s.stream) == 0 {
+    } else if libc::fclose(s.stream.cast()) == 0 {
         s.stream = ptr::null_mut();
         s.is_open = false;
         return status::OK as i32;
@@ -679,13 +662,13 @@ pub(crate) unsafe fn read_text_file(volume: &EeFsString, directory: &EeFsString,
     let mut out = Vec::new();
     let mut buffer = [0u8; 4096];
     loop {
-        let n = fread(buffer.as_mut_ptr().cast(), 1, buffer.len(), stream);
+        let n = libc::fread(buffer.as_mut_ptr().cast(), 1, buffer.len(), stream.cast());
         if n == 0 {
             break;
         }
         out.extend_from_slice(&buffer[..n]);
     }
-    fclose(stream);
+    libc::fclose(stream.cast());
     Some(out)
 }
 
@@ -718,7 +701,7 @@ pub unsafe fn ee_fs_spec_read_stream(s: *mut EeFsSpec) -> Vec<u8> {
     let mut out = Vec::new();
     let mut buffer = [0u8; 4096];
     loop {
-        let n = fread(buffer.as_mut_ptr().cast(), 1, buffer.len(), (*s).stream);
+        let n = libc::fread(buffer.as_mut_ptr().cast(), 1, buffer.len(), (*s).stream.cast());
         if n == 0 {
             break;
         }

@@ -7,13 +7,15 @@
 //! The original kept two `std::vector`s of the objects by value; this keeps them by pointer, in the same order. A
 //! vector's insert or erase copied the objects it moved (closed archives, closed specs): the end states are the same.
 
+#![deny(unsafe_op_in_unsafe_fn)]
+
 use std::ffi::{c_char, c_void};
 
 use crate::fs::archive_obj::{
     ee_fs_arch_assign, ee_fs_arch_close, ee_fs_arch_finish, ee_fs_arch_init, ee_fs_arch_name_member, ee_fs_arch_open,
     EeFsArchiveObj,
 };
-use crate::fs::ffi::{ee_fs_archive_list, ee_fs_mem_finish};
+use crate::fs::ffi::ee_fs_mem_finish;
 use crate::fs::memfile::EeFsMemFile;
 use crate::fs::path::{path_find, path_list_directories, EeFsPathNameSink};
 use crate::fs::spec::{
@@ -418,8 +420,14 @@ impl EeFsPath {
         // SAFETY: the caller's contract; the lists hold live records
         unsafe {
             let mut result = status::OK as i32;
+            let pat_bytes = std::ffi::CStr::from_ptr(pattern).to_bytes();
             for &a in &self.archives {
-                ee_fs_archive_list((*a).table, pattern, sink, context);
+                for name in (*(*a).table).list_matching(pat_bytes) {
+                    let mut owned = Vec::with_capacity(name.len() + 1);
+                    owned.extend_from_slice(&name);
+                    owned.push(0);
+                    sink(context, owned.as_ptr().cast());
+                }
                 result = status::OK as i32;
             }
             path_list_directories(
@@ -506,7 +514,6 @@ pub unsafe fn ee_fs_path_archive_status(p: *const EeFsPath, name: *const c_char,
 /// A list of file names in `std::set<UString>` order (`UString`'s `operator<`: [`ee_ustring_compare`]), each once:
 /// what the screens' file lists (`ListFiles` into a `std::set<UString>`, then copied to a vector and read by index)
 /// keep, as a Rust list (LLE/UI round 7). Zeroed, it is the empty list; [`EeFsNameList::clear`] frees it.
-#[repr(C)]
 #[derive(Debug)]
 pub struct EeFsNameList {
     /// a `Box<Vec<CString>>`, or NULL while empty

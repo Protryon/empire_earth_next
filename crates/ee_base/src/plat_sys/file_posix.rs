@@ -478,8 +478,7 @@ mod text_stream {
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatFOpen(path: *const c_char, mode: *const c_char) -> *mut libc::c_void {
+pub unsafe fn PlatFOpen(path: *const c_char, mode: *const c_char) -> *mut libc::c_void {
     if mode.is_null() {
         return null_mut();
     }

@@ -7,7 +7,7 @@
 //! - Handle encoding on Win32: `PlatFile*` is the Win32 file `HANDLE`, `PlatFind*` is the search `HANDLE`, and
 //!   `PlatFileMapping*` is the mapping `HANDLE`. On POSIX, each is a heap-allocated record freed by its matching
 //!   close/unmap call.
-//! - `PlatFOpen` remains exported with `no_mangle` for C/C++ test drivers under `tools/` and returns a CRT `FILE*`.
+//! - `PlatFOpen` returns a CRT `FILE*` (used by callers needing C stdio text-mode semantics).
 
 #[cfg(unix)]
 #[path = "file_posix.rs"]
@@ -26,13 +26,6 @@ mod tests {
     use std::ffi::{c_char, c_void};
     #[allow(unused_imports)]
     use std::ptr::{null, null_mut};
-
-    extern "C" {
-        fn fread(buffer: *mut c_void, size: usize, count: usize, stream: *mut c_void) -> usize;
-        fn fclose(stream: *mut c_void) -> i32;
-        fn fseek(stream: *mut c_void, offset: i32, origin: i32) -> i32;
-        fn ftell(stream: *mut c_void) -> i32;
-    }
 
     fn cp(text: &str) -> *const c_char {
         // leaked: lives for the test process
@@ -371,31 +364,31 @@ mod tests {
             let dir = scratch("fopen");
             let file = format!("{dir}text.txt");
             write_file(&file, b"one\r\ntwo\r\n");
-            let stream: *mut c_void = PlatFOpen(cp(&file), cp("r")).cast();
+            let stream: *mut libc::FILE = PlatFOpen(cp(&file), cp("r")).cast();
             assert!(!stream.is_null());
             let mut buffer = [0u8; 32];
-            let n = fread(buffer.as_mut_ptr().cast(), 1, 32, stream);
+            let n = libc::fread(buffer.as_mut_ptr().cast(), 1, 32, stream);
             assert_eq!(&buffer[..n], b"one\ntwo\n");
-            assert_eq!(fseek(stream, 0, 0), 0); // rewind
-            let n = fread(buffer.as_mut_ptr().cast(), 1, 4, stream);
+            assert_eq!(libc::fseek(stream, 0, libc::SEEK_SET), 0); // rewind
+            let n = libc::fread(buffer.as_mut_ptr().cast(), 1, 4, stream);
             assert_eq!(&buffer[..n], b"one\n");
             // a partial read leaves stdio readahead; rewind and SEEK_END must still land
-            assert_eq!(fseek(stream, 0, 0), 0);
-            let n = fread(buffer.as_mut_ptr().cast(), 1, 2, stream);
+            assert_eq!(libc::fseek(stream, 0, libc::SEEK_SET), 0);
+            let n = libc::fread(buffer.as_mut_ptr().cast(), 1, 2, stream);
             assert_eq!(&buffer[..n], b"on");
             // SEEK_END: POSIX's filtered buffer is the LF text (8 bytes); the Windows CRT's text mode reports the
             // file's own length, CR LF and all (10)
-            assert_eq!(fseek(stream, 0, 2), 0);
-            assert_eq!(ftell(stream), if cfg!(windows) { 10 } else { 8 });
-            assert_eq!(fseek(stream, 0, 0), 0);
-            let n = fread(buffer.as_mut_ptr().cast(), 1, 32, stream);
+            assert_eq!(libc::fseek(stream, 0, libc::SEEK_END), 0);
+            assert_eq!(libc::ftell(stream), if cfg!(windows) { 10 } else { 8 });
+            assert_eq!(libc::fseek(stream, 0, libc::SEEK_SET), 0);
+            let n = libc::fread(buffer.as_mut_ptr().cast(), 1, 32, stream);
             assert_eq!(&buffer[..n], b"one\ntwo\n");
-            assert_eq!(fclose(stream), 0);
+            assert_eq!(libc::fclose(stream), 0);
 
-            let stream: *mut c_void = PlatFOpen(cp(&file), cp("rb")).cast();
-            let n = fread(buffer.as_mut_ptr().cast(), 1, 32, stream);
+            let stream: *mut libc::FILE = PlatFOpen(cp(&file), cp("rb")).cast();
+            let n = libc::fread(buffer.as_mut_ptr().cast(), 1, 32, stream);
             assert_eq!(&buffer[..n], b"one\r\ntwo\r\n");
-            fclose(stream);
+            libc::fclose(stream);
             PlatDeleteFile(cp(&file));
             PlatRemoveDirectory(cp(&dir));
         }
