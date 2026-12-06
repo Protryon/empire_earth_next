@@ -744,17 +744,18 @@ pub fn add_to_repatrol<H: RestHost + ?Sized>(h: &mut H, p: u64, unit: u64) {
     h.list_add(p, crate::units::player_lists::EE_UNITS_LISTS_REPATROL, unit);
 }
 
-/// `RTSPlayer::SetColor(from)`: the color, and its shade at 0.6 of each component (GEColor: red, green, blue).
-///
-/// # Safety
-/// The three point to live colors (`from` may be `color`).
-pub unsafe fn ee_units_player_set_color(color: *mut [f32; 3], shade: *mut [f32; 3], from: *const [f32; 3]) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let c = *from;
-        *color = c;
-        *shade = [c[0] * 0.6, c[1] * 0.6, c[2] * 0.6];
-    }
+/// `RTSPlayer::SetColor(from)`: sets the player's color and its 0.6 shade.
+pub fn set_player_color(
+    color: &mut ee_base::math::types::GeColor,
+    shade: &mut ee_base::math::types::GeColor,
+    from: [f32; 3],
+) {
+    color.red = from[0];
+    color.green = from[1];
+    color.blue = from[2];
+    shade.red = from[0] * 0.6;
+    shade.green = from[1] * 0.6;
+    shade.blue = from[2] * 0.6;
 }
 
 /// `EEAddDeadUnitStatistic`: the statistics series a dead unit counts in (14 a citizen, 15 a hero, 13 another moving

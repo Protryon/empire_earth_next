@@ -12,17 +12,19 @@
 //! - **WP-D (Goals & groups):** `Arena<GoalId, Goal>`, `Arena<GroupId, Group>`.
 //! - **WP-E (Units & effects):** `Arena<UnitId, Unit>`, `BTreeMap<SavedUnitId, UnitId>`, `Arena<EffectId, Effect>`.
 
-use crate::ids::ClassId;
+use crate::ids::{ClassId, PlayerId};
+use crate::world::player::{ComputerPlayer, Player};
 use crate::world::unit_class::{UnitClass, UnitClassTable};
-
 /// The simulation world owned by `ee_game` and passed `&mut World` into simulation entry points.
-#[derive(Default, Debug)]
+#[derive(Debug)]
 pub struct World {
     // ---- WP-A: Unit classes and stats (ClassId -> UnitClass) ----
     unit_classes: UnitClassTable,
 
     // ---- WP-B: Players and computer players (PlayerId -> Option<Player>) ----
-    // (populated by WP-B)
+    players: [Option<Box<Player>>; PlayerId::MAX_SLOTS],
+    /// Computer-player experiment timers and resource-claim state (moved from `cp::timers::STATE`).
+    pub cp_timers: crate::cp::timers::State,
 
     // ---- WP-C: Map, tiles and areas (TilePos -> Tile, Arena<AreaId, _>) ----
     // (populated by WP-C)
@@ -36,6 +38,22 @@ pub struct World {
     tick_count: u64,
 }
 
+impl Default for World {
+    fn default() -> Self {
+        Self {
+            unit_classes: UnitClassTable::default(),
+            players: std::array::from_fn(|_| None),
+            cp_timers: crate::cp::timers::State::new(),
+            tick_count: 0,
+        }
+    }
+}
+
+// SAFETY: `World` is owned behind a single lock in `ee_game::sim_world` and accessed under the simulation's
+// synchronization contract (the raw pointers inside `Player` point to other simulation families still being migrated
+// in WP-A/C/D/E).
+unsafe impl Send for World {}
+
 impl World {
     /// Creates a fresh empty simulation world.
     pub fn new() -> Self {
@@ -44,7 +62,76 @@ impl World {
 
     /// Resets all world state between games.
     pub fn clear(&mut self) {
+        for slot in &mut self.players {
+            *slot = None;
+        }
+        self.cp_timers = crate::cp::timers::State::new();
         self.tick_count = 0;
+    }
+
+    // ---- WP-B: Players and computer players ----
+
+    /// Returns a shared reference to the player in slot `id`, if present.
+    pub fn player(&self, id: PlayerId) -> Option<&Player> {
+        self.players[id.index()].as_deref()
+    }
+
+    /// Returns a mutable reference to the player in slot `id`, if present.
+    pub fn player_mut(&mut self, id: PlayerId) -> Option<&mut Player> {
+        self.players[id.index()].as_deref_mut()
+    }
+
+    /// Returns a shared reference to the computer-player state for slot `id`, if present.
+    pub fn computer_player(&self, id: PlayerId) -> Option<&ComputerPlayer> {
+        self.player(id)?.computer()
+    }
+
+    /// Returns a mutable reference to the computer-player state for slot `id`, if present.
+    pub fn computer_player_mut(&mut self, id: PlayerId) -> Option<&mut ComputerPlayer> {
+        self.player_mut(id)?.computer_mut()
+    }
+
+    /// Installs an owned [`Player`] into slot `id`, returning any previously stored player in that slot.
+    pub fn set_player(&mut self, id: PlayerId, player: Box<Player>) -> Option<Box<Player>> {
+        self.players[id.index()].replace(player)
+    }
+
+    /// Removes and returns the [`Player`] in slot `id`, if present.
+    pub fn take_player(&mut self, id: PlayerId) -> Option<Box<Player>> {
+        self.players[id.index()].take()
+    }
+
+    /// Removes and returns the [`Player`] whose heap address matches `addr`, if stored in this `World`.
+    pub fn take_player_by_addr(&mut self, addr: usize) -> Option<Box<Player>> {
+        for slot in &mut self.players {
+            if slot.as_deref().is_some_and(|p| (std::ptr::from_ref(p) as usize) == addr) {
+                return slot.take();
+            }
+        }
+        None
+    }
+
+    /// Returns the [`PlayerId`] of the stored player whose heap address matches `addr`, if any.
+    pub fn player_id_of_addr(&self, addr: usize) -> Option<PlayerId> {
+        for (i, slot) in self.players.iter().enumerate() {
+            if slot.as_deref().is_some_and(|p| (std::ptr::from_ref(p) as usize) == addr) {
+                return PlayerId::from_index(i);
+            }
+        }
+        None
+    }
+
+    /// Iterates over all occupied `(PlayerId, &Player)` slots in slot order (`0..17`).
+    pub fn players(&self) -> impl Iterator<Item = (PlayerId, &Player)> {
+        self.players.iter().enumerate().filter_map(|(i, slot)| Some((PlayerId::from_index(i)?, slot.as_deref()?)))
+    }
+
+    /// Iterates mutably over all occupied `(PlayerId, &mut Player)` slots in slot order (`0..17`).
+    pub fn players_mut(&mut self) -> impl Iterator<Item = (PlayerId, &mut Player)> {
+        self.players
+            .iter_mut()
+            .enumerate()
+            .filter_map(|(i, slot)| Some((PlayerId::from_index(i)?, slot.as_deref_mut()?)))
     }
 
     /// Returns the number of simulation ticks processed on this `World`.
@@ -108,5 +195,31 @@ mod tests {
         assert_eq!(w.tick_count(), 2);
         w.clear();
         assert_eq!(w.tick_count(), 0);
+    }
+
+    #[test]
+    fn world_stores_players_by_player_id() {
+        let mut w = World::new();
+        let p0 = PlayerId::new(0).unwrap();
+        let p2 = PlayerId::new(2).unwrap();
+        assert!(w.player(p0).is_none());
+
+        let mut human = Box::new(Player::new());
+        human.rts.mPlayerID = 0;
+        assert!(w.set_player(p0, human).is_none());
+
+        let mut ai = Box::new(Player::new_computer());
+        ai.rts.mPlayerID = 2;
+        assert!(w.set_player(p2, ai).is_none());
+
+        assert_eq!(w.player(p0).unwrap().raw_id(), 0);
+        assert!(w.computer_player(p0).is_none());
+        assert!(w.computer_player(p2).is_some());
+        assert_eq!(w.players().count(), 2);
+
+        assert!(w.take_player(p2).is_some());
+        assert!(w.player(p2).is_none());
+        w.clear();
+        assert!(w.player(p0).is_none());
     }
 }

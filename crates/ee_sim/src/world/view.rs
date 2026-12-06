@@ -24,20 +24,17 @@ use crate::app::options_fields::EeAppOptionsFields;
 use crate::records::{EeRtsWorldFields, EeWorldFields};
 use crate::units::physics_save::EeUnitsPhysicsSaved;
 use crate::units::player_lists::{
-    EeUnitsPlayerLists, EE_UNITS_LISTS_ALLIES, EE_UNITS_LISTS_HERDS, EE_UNITS_LISTS_PENDING,
-    EE_UNITS_LISTS_SIGHT_SHARERS, EE_UNITS_LISTS_TOWNS,
+    EE_UNITS_LISTS_ALLIES, EE_UNITS_LISTS_HERDS, EE_UNITS_LISTS_PENDING, EE_UNITS_LISTS_SIGHT_SHARERS,
+    EE_UNITS_LISTS_TOWNS,
 };
-use crate::units::player_objects::{EePlayerHead, EeUnitsPlayerObjects};
+use crate::units::player_objects::EeUnitsPlayerObjects;
 use crate::world::layout::{layout, EeWorldLayout};
 use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use crate::world::unit_arrays::RawArray;
 use crate::world::unit_class_fields::EeUnitsUnitClassFields;
-use crate::world::unit_fields::{
-    bool_byte, EeCxxComputerPlayer, EeCxxRtsUnit, EeCxxSelectedGroup, EeCxxUnit, EeUnitsComplexUnitFields,
-    EeUnitsRtsUnitFields, EeUnitsUnitFields,
-};
+use crate::world::unit_fields::{bool_byte, EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 // `RTSUnit::mObjectKind`'s values: an `EEUnit`, an `EEComplexUnit` (0: an `RTSUnit`).
 use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT as OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT as OBJECT_UNIT};
@@ -946,7 +943,7 @@ impl<'t> GroupView<'t> {
 // WP-B: Players and computer players (`PlayerView`)
 // ============================================================================
 
-/// A player (`EEPlayer`; its handle is the `RTSPlayer*`'s address, which is the `EEPlayer*`'s).
+/// A player (`Player`, stored in `World::players`).
 #[derive(Clone, Copy)]
 pub struct PlayerView<'t> {
     object: usize,
@@ -960,7 +957,7 @@ impl<'t> PlayerView<'t> {
     /// The view of the player `handle` (None for 0).
     ///
     /// # Safety
-    /// `handle` is 0 or a live `EEPlayer` while `token` lives.
+    /// `handle` is 0 or a live `Player` while `token` lives.
     pub unsafe fn of(token: &'t WorldRead, handle: u64) -> Option<Self> {
         let _ = token;
         Self::at(handle as usize)
@@ -968,46 +965,49 @@ impl<'t> PlayerView<'t> {
     pub fn handle(&self) -> u64 {
         self.object as u64
     }
+    /// Direct shared reference to the underlying [`crate::world::player::Player`].
+    pub fn player(&self) -> &'t crate::world::player::Player {
+        // SAFETY: `self.object` is a live `Player` for `'t` (the view's contract)
+        unsafe { &*(self.object as *const crate::world::player::Player) }
+    }
     /// `RTSPlayer`'s record (`EeUnitsRtsPlayerFields`)
     pub fn rts(&self) -> Record<'t, EeUnitsRtsPlayerFields> {
-        Record::at(self.object, std::mem::offset_of!(EePlayerHead, rts) as u64)
+        Record::at(std::ptr::from_ref(&self.player().rts) as usize, 0)
     }
     /// `EEPlayer`'s saved numbers (`EeUnitsPlayerSaved`)
     pub fn saved(&self) -> Record<'t, EeUnitsPlayerSaved> {
-        Record::at(self.object, std::mem::offset_of!(EePlayerHead, saved) as u64)
+        Record::at(std::ptr::from_ref(&self.player().saved) as usize, 0)
     }
     /// `EEPlayer`'s other plain members (`EeUnitsPlayerFields`)
     pub fn fields(&self) -> Record<'t, EeUnitsPlayerFields> {
-        Record::at(self.object, std::mem::offset_of!(EePlayerHead, fields) as u64)
+        Record::at(std::ptr::from_ref(&self.player().fields) as usize, 0)
     }
     /// `EEPlayer`'s pointer members (`EeUnitsPlayerObjects`)
     pub fn objects(&self) -> Record<'t, EeUnitsPlayerObjects> {
-        Record::at(self.object, std::mem::offset_of!(EePlayerHead, objects) as u64)
+        Record::at(std::ptr::from_ref(&self.player().objects) as usize, 0)
     }
     /// `mPlayerID` (the index into another player's `mEnemies`)
     pub fn id(&self) -> u32 {
-        let v: c_ulong = crate::world_field!(self.rts(), mPlayerID);
-        v as u32
+        self.player().rts.mPlayerID as u32
     }
     /// `mSlot` (the lobby slot, 0xff none)
     pub fn slot(&self) -> u8 {
-        crate::world_field!(self.rts(), mSlot)
+        self.player().rts.mSlot
     }
     pub fn sees_all(&self) -> bool {
-        crate::world_field!(self.rts(), mSeesAll)
+        self.player().rts.mSeesAll
     }
     pub fn observer(&self) -> bool {
-        crate::world_field!(self.rts(), mObserverMode)
+        self.player().rts.mObserverMode
     }
     /// `mColor`'s red, green, blue
     pub fn color(&self) -> [f32; 3] {
-        let c: ee_base::math::types::GeColor = crate::world_field!(self.objects(), mColor);
+        let c = self.player().objects.mColor;
         [c.red, c.green, c.blue]
     }
     /// `mSelectedGroup`'s handle (an `EESelectedGroup*`, 0: none)
     pub fn selected_group_handle(&self) -> u64 {
-        let g: *mut EeCxxSelectedGroup = crate::world_field!(self.objects(), mSelectedGroup);
-        g as u64
+        self.player().objects.mSelectedGroup as u64
     }
     /// `mSelectedGroup`
     pub fn selected_group(&self) -> Option<GroupView<'t>> {
@@ -1015,13 +1015,11 @@ impl<'t> PlayerView<'t> {
     }
     /// `mViewedUnit`'s handle (an `RTSUnit*`, 0: none)
     pub fn viewed_unit_handle(&self) -> u64 {
-        let u: *mut EeCxxRtsUnit = crate::world_field!(self.objects(), mViewedUnit);
-        u as u64
+        self.player().objects.mViewedUnit as u64
     }
     /// `mSelectedViewedUnit`'s handle (an `RTSUnit*`, 0: none)
     pub fn selected_viewed_unit_handle(&self) -> u64 {
-        let u: *mut EeCxxRtsUnit = crate::world_field!(self.objects(), mSelectedViewedUnit);
-        u as u64
+        self.player().objects.mSelectedViewedUnit as u64
     }
     /// `mComputerPlayer != NULL`
     pub fn has_computer_player(&self) -> bool {
@@ -1029,29 +1027,24 @@ impl<'t> PlayerView<'t> {
     }
     /// `mComputerPlayer`'s handle (an `EEComputerPlayer*`, 0: a human player)
     pub fn computer_player_handle(&self) -> u64 {
-        let cp: *mut EeCxxComputerPlayer = crate::world_field!(self.objects(), mComputerPlayer);
-        cp as u64
+        self.player().objects.mComputerPlayer as u64
     }
     /// `mActiveGroup`'s handle (an `EESelectedGroup*`)
     pub fn active_group_handle(&self) -> u64 {
-        let g: *mut EeCxxSelectedGroup = crate::world_field!(self.objects(), mActiveGroup);
-        g as u64
+        self.player().objects.mActiveGroup as u64
     }
     /// `mGroups[i]`'s handle (a hot-key `EEGroup*`; 0 past the 20)
     pub fn hot_key_group_handle(&self, i: usize) -> u64 {
-        let groups: [*mut crate::world::unit_fields::EeCxxGroup; 20] = crate::world_field!(self.objects(), mGroups);
-        groups.get(i).map_or(0, |&g| g as u64)
+        self.player().objects.mGroups.get(i).map_or(0, |&g| g as u64)
     }
     /// `mEnemies[player]` (non-zero: at war; 0 past the table)
     pub fn enemy(&self, player: usize) -> u64 {
-        let enemies: [c_ulong; 17] = crate::world_field!(self.saved(), mEnemies);
-        enemies.get(player).map_or(0, |&v| v as u64)
+        self.player().saved.mEnemies.get(player).map_or(0, |&v| v as u64)
     }
     /// `mFirstUnit`: the first unit of its list (then [`UnitView::next`])
     pub fn first_unit(&self) -> Option<UnitView<'t>> {
         // a live player's list head is a live unit or 0
-        let first: *mut EeCxxUnit = crate::world_field!(self.objects(), mFirstUnit);
-        let first = first as usize;
+        let first = self.player().objects.mFirstUnit as usize;
         if first == 0 {
             return None;
         }
@@ -1066,16 +1059,16 @@ impl<'t> PlayerView<'t> {
     }
     /// `mSharedLOS` (the saved record's)
     pub fn shared_los(&self) -> bool {
-        crate::world_field!(self.saved(), mSharedLOS)
+        self.player().saved.mSharedLOS
     }
     /// `mSaveVisMap`
     pub fn save_vis_map(&self) -> bool {
-        crate::world_field!(self.rts(), mSaveVisMap)
+        self.player().rts.mSaveVisMap
     }
     /// The player's Rust list `list` (`mLists`, ee_units player_lists.rs; empty without one)
     pub fn list(&self, list: u32) -> &[u64] {
         // a live player's lists (made by its constructor, freed by its destructor) or 0
-        let lists: *mut EeUnitsPlayerLists = crate::world_field!(self.objects(), mLists);
+        let lists = self.player().objects.mLists;
         // SAFETY: as above; nothing changes them while the world is read
         unsafe { lists.as_ref() }.and_then(|l| l.lists.get(list as usize)).map_or(&[], Vec::as_slice)
     }

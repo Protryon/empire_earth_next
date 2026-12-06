@@ -19,8 +19,7 @@ use crate::units::player_save::{EeUnitsPlayerSaveFn, EeUnitsPlayerSaveIo, Player
 use std::ffi::c_void;
 use std::os::raw::{c_long, c_ulong};
 
-/// `EEWUnitsOffMapInfo`: a unit taken off the map (its C++ names and types; the callers set `mReason`).
-#[repr(C)]
+/// `EEWUnitsOffMapInfo`: a unit taken off the map (the callers set `mReason`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsOffMapInfo {
     /// the tile it left (`EETileLocation`: x, y; saved)

@@ -25,8 +25,7 @@ pub const EE_UNITS_PLAYER_HOT_KEY_GROUPS: usize = 20;
 /// The air traffic controls, one per airport kind (`mAirTraffic`, indexed by a class's `mAirTrafficType - 1`)
 pub const EE_UNITS_PLAYER_AIR_TRAFFIC: usize = 4;
 
-/// `EEPlayer`'s plain pointer members (their C++ names, types and order).
-#[repr(C)]
+/// `EEPlayer`'s plain pointer members.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsPlayerObjects {
     /// its units, linked through `RTSUnit::mNext` (`RTSPlayer::RemoveKilledUnits` fixes both ends)
@@ -119,9 +118,7 @@ impl Default for EeUnitsPlayerNames {
     }
 }
 
-/// `RTSUnitBucket`: the first unit of the bucket's chain and its count (ee_game rts units.rs; player/tech round 8:
-/// here, for [`EePlayerHead`]).
-#[repr(C)]
+/// `RTSUnitBucket`: the first unit of the bucket's chain and its count.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeRtsUnitBucket {
     pub first: usize,
@@ -173,13 +170,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_head_holds_the_bases_in_order_after_the_kind() {
-        let w = size_of::<usize>();
-        assert_eq!(std::mem::offset_of!(EePlayerHead, rts), w);
-        assert!(std::mem::offset_of!(EePlayerHead, saved) >= w + size_of::<EeUnitsRtsPlayerFields>());
-        assert_eq!(std::mem::offset_of!(EeUnitsPlayerObjects, mColor), 36 * w);
+    fn default_player_objects_have_white_colors() {
+        let o = EeUnitsPlayerObjects::default();
+        assert_eq!(o.mColor, WHITE);
+        assert_eq!(o.mShadeColor, WHITE);
+        assert!(o.mFirstUnit.is_null());
+        assert!(o.mComputerPlayer.is_null());
     }
-
-    use crate::world::player_fields::EeUnitsRtsPlayerFields;
-    use std::mem::size_of;
 }

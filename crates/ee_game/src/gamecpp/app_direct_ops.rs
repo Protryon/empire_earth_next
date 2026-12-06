@@ -1021,12 +1021,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::PlSetPlayerColor => {
                 let mut c = [0.0f32; 3];
                 ee_data::tables::ee_data_player_color(a[0] as c_ulong as usize, 0, &mut c);
-                let po = ee_sim::units::player_objects::objects_of(p as u64);
-                ee_sim::units::player_rest::ee_units_player_set_color(
-                    core::ptr::addr_of_mut!((*po).mColor).cast(),
-                    core::ptr::addr_of_mut!((*po).mShadeColor).cast(),
-                    &c,
-                );
+                let po = &mut *ee_sim::units::player_objects::objects_of(p as u64);
+                ee_sim::units::player_rest::set_player_color(&mut po.mColor, &mut po.mShadeColor, c);
                 0
             }
             O::WsStatsSet => {
@@ -2131,7 +2127,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 let out = a[2] as usize as *mut ee_sim::app::statistics_ffi::EeAppStatsPlayer;
                 *out = ee_sim::app::statistics_ffi::EeAppStatsPlayer {
                     id: (*rec::pl_rts(pl)).mPlayerID,
-                    human: *(pl as *const ee_sim::units::player_kind::EeUnitsPlayerKindTag)
+                    human: ee_sim::units::player_kind::kind_of(pl as u64)
                         == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human,
                     default_name: same_name,
                     observer: (*rec::pl_rts(pl)).mObserverMode,
@@ -2938,7 +2934,7 @@ pub unsafe extern "C" fn ee_units_game_over_host(op: i32, a: i64, b: i64) -> i64
         EE_UNITS_GAME_OVER_IS_HUMAN => {
             let pl = rec::g_player(a as usize);
             i64::from(
-                *(pl as *const ee_sim::units::player_kind::EeUnitsPlayerKindTag)
+                ee_sim::units::player_kind::kind_of(pl as u64)
                     == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human,
             )
         }

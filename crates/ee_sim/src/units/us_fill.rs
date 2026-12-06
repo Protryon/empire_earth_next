@@ -218,7 +218,7 @@ pub mod game {
             crate::units::ffi::ee_units_store_clear_player(player);
         }
         fn player_drop(&mut self, player: u64) {
-            crate::units::players::ee_units_player_drop(player);
+            crate::units::players::drop_player(player);
         }
     }
 
@@ -284,8 +284,7 @@ pub mod game {
     /// `player` is a live `EEPlayer`.
     pub unsafe fn ee_units_store_player_table(player: u64) {
         let (rts, id, enemies) = player_table(&mut Game, player);
-        // SAFETY: a live table of the player count
-        unsafe { crate::units::players::ee_units_player_set(rts, id, enemies.as_ptr()) };
+        crate::units::players::set_player_diplomacy(rts, id, &enemies);
     }
 }
 

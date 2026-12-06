@@ -3348,9 +3348,7 @@ pub(crate) unsafe fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32
                     x as c_long,
                 );
                 if crate::ai::personality::ee_ai_trace_on() {
-                    let is_comp = !player.is_null()
-                        && *(player as *const crate::units::player_kind::EeUnitsPlayerKindTag)
-                            == crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
+                    let is_comp = !player.is_null() && crate::units::player_kind::is_computer(player as u64);
                     if is_comp {
                         let pid = player_id_of(player as u64);
                         if crate::ai::personality::ee_ai_experiment(u64::from(pid), c"deposits".as_ptr()) {

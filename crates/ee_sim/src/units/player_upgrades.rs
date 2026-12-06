@@ -7,17 +7,22 @@
 use crate::units::player::EeUnitsPlayerIo;
 use crate::units::player_save::EeUnitsPlayerSaveIo;
 
-use crate::units::player_objects::objects_of;
+use crate::world::player::Player;
 use crate::world::unit_fields::EeCxxUnitClassUpgrade;
+
+fn player_mut<'a>(player: u64) -> Option<&'a mut Player> {
+    if player == 0 {
+        None
+    } else {
+        // SAFETY: `player` is a live `Player`
+        Some(unsafe { &mut *(player as usize as *mut Player) })
+    }
+}
 
 /// The array's start and length (empty without a player).
 fn bounds(player: u64) -> (*mut *mut EeCxxUnitClassUpgrade, usize) {
-    if player == 0 {
-        return (std::ptr::null_mut(), 0);
-    }
-    let o = objects_of(player);
-    // SAFETY: a live player's record
-    unsafe { ((*o).mUnitClassUpgrades, (*o).mUnitClassUpgradeCount) }
+    player_mut(player)
+        .map_or((std::ptr::null_mut(), 0), |p| (p.objects.mUnitClassUpgrades, p.objects.mUnitClassUpgradeCount))
 }
 
 /// The number of slots (the vector's `size()`).
@@ -28,7 +33,7 @@ pub fn slots(player: u64) -> usize {
 /// `mUnitClassUpgrades[i]` (unchecked, as the C++'s `operator[]`).
 pub fn at(player: u64, i: usize) -> u64 {
     let (begin, _) = bounds(player);
-    // SAFETY: the array's element i (the caller's index is in range, as the C++ statement's was)
+    // SAFETY: the array's element i (the caller's index is in range)
     unsafe { *begin.add(i) as u64 }
 }
 
@@ -41,16 +46,14 @@ pub fn resize(player: u64, n: usize) {
         *slot = unsafe { *begin.add(i) };
     }
     clear(player);
-    let o = objects_of(player);
-    let array = Box::into_raw(v.into_boxed_slice());
-    // SAFETY: the live player's record; the array its own from here (freed by `clear`)
-    unsafe {
-        (*o).mUnitClassUpgrades = array.cast();
-        (*o).mUnitClassUpgradeCount = n;
+    if let Some(p) = player_mut(player) {
+        let array = Box::into_raw(v.into_boxed_slice());
+        p.objects.mUnitClassUpgrades = array.cast();
+        p.objects.mUnitClassUpgradeCount = n;
     }
 }
 
-/// `mUnitClassUpgrades.clear()` (the upgrades themselves deleted before by the C++): the array freed.
+/// `mUnitClassUpgrades.clear()` (the upgrades themselves deleted before): the array freed.
 pub fn clear(player: u64) {
     let (begin, len) = bounds(player);
     if begin.is_null() {
@@ -58,11 +61,9 @@ pub fn clear(player: u64) {
     }
     // SAFETY: the array `resize` made (a boxed slice of `len`), not used after
     drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(begin, len)) });
-    let o = objects_of(player);
-    // SAFETY: the live player's record
-    unsafe {
-        (*o).mUnitClassUpgrades = std::ptr::null_mut();
-        (*o).mUnitClassUpgradeCount = 0;
+    if let Some(p) = player_mut(player) {
+        p.objects.mUnitClassUpgrades = std::ptr::null_mut();
+        p.objects.mUnitClassUpgradeCount = 0;
     }
 }
 

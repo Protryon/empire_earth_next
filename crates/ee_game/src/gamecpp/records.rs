@@ -522,7 +522,10 @@ mod tests {
             assert_eq!(uc_fields(o) as P, 0x1018);
             assert_eq!(pl_rts(o) as P, 0x1000 + std::mem::offset_of!(player_fields::EePlayerHead, rts));
             assert_eq!(pl_fields(o) as P, 0x1000 + std::mem::offset_of!(player_fields::EePlayerHead, fields));
-            assert_eq!(cp_fields(o) as P, 0x1000 + ee_sim::world::heads::CP_FIELDS);
+            let mut cp_player = ee_sim::world::player::Player::new_computer();
+            let cp_addr = &mut cp_player as *mut ee_sim::world::player::Player as P;
+            let expected_cp = &mut cp_player.computer_mut().unwrap().fields as *mut _ as P;
+            assert_eq!(cp_fields(cp_addr) as P, expected_cp);
             assert_eq!(ghost_fields(o) as P, 0x1000);
         }
     }

@@ -13,7 +13,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::os::raw::{c_long, c_ulong};
-use std::sync::Mutex;
 
 use super::file::{SaveFile, OK};
 use super::save::Prim;
@@ -72,13 +71,39 @@ impl Timers {
 pub type EeCpClaims = ([c_long; EE_CP_TIMER_PLAYERS], [c_ulong; EE_CP_TIMER_PLAYERS]);
 
 /// The running timers, a timers' load waiting for the first tick, a resource state's claim ranges waiting.
+#[derive(Debug)]
 pub struct State {
     pub running: Timers,
     pub loaded: Option<Timers>,
     pub claims: Option<EeCpClaims>,
 }
 
-pub static STATE: Mutex<State> = Mutex::new(State { running: Timers::ZERO, loaded: None, claims: None });
+impl Default for State {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl State {
+    pub const fn new() -> Self {
+        Self { running: Timers::ZERO, loaded: None, claims: None }
+    }
+
+    /// At the loaded game's first tick: the loaded timers put in place (their claim ranges zero).
+    pub fn apply_loaded_timers(&mut self) {
+        if let Some(t) = self.loaded.take() {
+            self.running = t;
+        }
+    }
+
+    /// At the loaded game's first tick, after [`Self::apply_loaded_timers`]: the loaded resource state's claim ranges.
+    pub fn apply_loaded_claims(&mut self) {
+        if let Some((steps, last)) = self.claims.take() {
+            self.running.claim_steps = steps;
+            self.running.claim_last = last;
+        }
+    }
+}
 
 /// `EECPSaveTimerArray`: the length, then the values, stopping at the first error.
 fn save_array<T: Prim>(f: &mut SaveFile, values: &[T; EE_CP_TIMER_PLAYERS]) -> i32 {
@@ -232,23 +257,6 @@ pub fn load_resource_state(f: &mut SaveFile) -> (i32, Option<EeCpClaims>) {
         p += 1;
     }
     (r, (r == OK).then_some((steps, last)))
-}
-
-/// At the loaded game's first tick: the loaded timers put in place (their claim ranges zero).
-pub fn apply_loaded_timers() {
-    let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(t) = s.loaded.take() {
-        s.running = t;
-    }
-}
-
-/// At the loaded game's first tick, after [`apply_loaded_timers`]: the loaded resource state's claim ranges.
-pub fn apply_loaded_claims() {
-    let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((steps, last)) = s.claims.take() {
-        s.running.claim_steps = steps;
-        s.running.claim_last = last;
-    }
 }
 
 #[cfg(test)]

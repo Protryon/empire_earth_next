@@ -8,7 +8,6 @@
 use std::ffi::c_void;
 use std::os::raw::c_ulong;
 
-use crate::units::player_objects::{civilization_of, names_of, statistics_of, EePlayerHead};
 use crate::units::player_save::{
     EeUnitsPlayerSaveIo, SaveFile, EE_UNITS_PLAYER_SAVE_ACTIVE_LOAD, EE_UNITS_PLAYER_SAVE_ACTIVE_SAVE,
     EE_UNITS_PLAYER_SAVE_AIR_LOAD, EE_UNITS_PLAYER_SAVE_AIR_SAVE, EE_UNITS_PLAYER_SAVE_CIVFILE_LOAD,
@@ -23,7 +22,7 @@ use crate::units::rts_player_save::{
     EE_UNITS_RTS_PLAYER_SAVE_NAME_LOAD, EE_UNITS_RTS_PLAYER_SAVE_NAME_SAVE, EE_UNITS_RTS_PLAYER_SAVE_SAVE_UNITS,
     EE_UNITS_RTS_PLAYER_SAVE_SHADE,
 };
-use crate::world::player_fields::objects_of as objects;
+use crate::world::player::Player;
 
 /// cbindgen:ignore
 mod game_calls {
@@ -102,42 +101,47 @@ pub unsafe fn answer(
     );
     // SAFETY (every arm): the caller's contract; the members are the live player's
     unsafe {
-        let o = objects(p);
+        let pl = &mut *(p as usize as *mut Player);
         Some(match op {
             // the statistics' result is not checked (the original's `mSavedGroups.Load(...)` statement)
             EE_UNITS_PLAYER_SAVE_SAVED_GROUPS_LOAD | EE_UNITS_PLAYER_SAVE_SAVED_GROUPS_SAVE => {
-                ee_units_statistics_file(statistics_of(p), f, save);
+                ee_units_statistics_file(&mut pl.statistics, f, save);
                 0
             }
             EE_UNITS_PLAYER_SAVE_AIR_LOAD => {
-                crate::units::atc_save::ee_units_atc_load((*o).mAirTraffic[index as usize], f, file_primitive)
+                crate::units::atc_save::ee_units_atc_load(pl.objects.mAirTraffic[index as usize], f, file_primitive)
             }
-            EE_UNITS_PLAYER_SAVE_AIR_SAVE => {
-                crate::units::atc_save::ee_units_atc_save((*o).mAirTraffic[index as usize], f, file_primitive, unit_id)
-            }
+            EE_UNITS_PLAYER_SAVE_AIR_SAVE => crate::units::atc_save::ee_units_atc_save(
+                pl.objects.mAirTraffic[index as usize],
+                f,
+                file_primitive,
+                unit_id,
+            ),
             EE_UNITS_PLAYER_SAVE_ACTIVE_LOAD | EE_UNITS_PLAYER_SAVE_ACTIVE_SAVE => {
-                crate::units::group_host::ee_units_group_file((*o).mActiveGroup.cast(), save, f, file_primitive) as i32
+                crate::units::group_host::ee_units_group_file(pl.objects.mActiveGroup.cast(), save, f, file_primitive)
+                    as i32
             }
             EE_UNITS_PLAYER_SAVE_GROUP_LOAD | EE_UNITS_PLAYER_SAVE_GROUP_SAVE => {
-                let g = (*o).mGroups[index as usize].cast();
+                let g = pl.objects.mGroups[index as usize].cast();
                 crate::units::group_host::ee_units_group_file(g, save, f, file_primitive) as i32
             }
             EE_UNITS_PLAYER_SAVE_CIV_LOAD => (crate::host::game().ee_gamecpp_civ_load)(
-                civilization_of(p).cast(),
+                std::ptr::from_mut(&mut pl.civilization).cast(),
                 major as c_ulong,
                 minor as c_ulong,
                 f,
             ),
-            EE_UNITS_PLAYER_SAVE_CIV_SAVE => (crate::host::game().ee_gamecpp_civ_save)(civilization_of(p).cast(), f),
+            EE_UNITS_PLAYER_SAVE_CIV_SAVE => {
+                (crate::host::game().ee_gamecpp_civ_save)(std::ptr::from_mut(&mut pl.civilization).cast(), f)
+            }
             EE_UNITS_PLAYER_SAVE_CIVFILE_LOAD => {
-                ee_base::ustring::ee_ustring_load_file((*names_of(p)).mCivilizationFile.rec, f) as i32
+                ee_base::ustring::ee_ustring_load_file(pl.names.mCivilizationFile.rec, f) as i32
             }
             EE_UNITS_PLAYER_SAVE_CIVFILE_SAVE => {
-                ee_base::ustring::ee_ustring_save_file((*names_of(p)).mCivilizationFile.rec, f) as i32
+                ee_base::ustring::ee_ustring_save_file(pl.names.mCivilizationFile.rec, f) as i32
             }
             EE_UNITS_PLAYER_SAVE_EVENTS_LOAD | EE_UNITS_PLAYER_SAVE_EVENTS_SAVE => {
-                let events = (p as usize + std::mem::offset_of!(EePlayerHead, events)) as *const _;
-                crate::units::player_events::ee_units_events_file(events, f, file_primitive, save)
+                crate::units::player_events::ee_units_events_file(&pl.events, f, file_primitive, save)
             }
             crate::units::player_save_split::EE_UNITS_PLAYER_SAVE_X_PATROL_LOAD => {
                 crate::units::patrol_group::game_load(io.i as u64, major, minor, f as usize as u64)
@@ -147,13 +151,11 @@ pub unsafe fn answer(
             }
             // the base player's load and save (rts_player_save.rs), a unit's load through the C++
             EE_UNITS_PLAYER_SAVE_RTS_LOAD => {
-                let rts = std::ptr::addr_of_mut!((*crate::units::player_objects::head_of(p)).rts);
-                ee_units_rts_player_load(ctx, crate::host::game().EEPlayerUnitOperation, rts, major, minor, f);
+                ee_units_rts_player_load(ctx, crate::host::game().EEPlayerUnitOperation, &mut pl.rts, major, minor, f);
                 0
             }
             EE_UNITS_PLAYER_SAVE_RTS_SAVE => {
-                let rts = std::ptr::addr_of_mut!((*crate::units::player_objects::head_of(p)).rts);
-                ee_units_rts_player_save(ctx, crate::host::game().EEPlayerUnitOperation, rts, major, minor, f);
+                ee_units_rts_player_save(ctx, crate::host::game().EEPlayerUnitOperation, &mut pl.rts, major, minor, f);
                 0
             }
             _ => return None,
@@ -170,23 +172,23 @@ pub unsafe fn rts_answer(op: i32, p: u64, io: &mut EeUnitsPlayerSaveIo, file: Sa
     let (f, pv) = (file.file as *mut c_void, p as usize as *mut c_void);
     // SAFETY (every arm): the caller's contract; the members are the live player's
     unsafe {
-        let o = objects(p);
-        let color = std::ptr::addr_of_mut!((*o).mColor).cast::<c_void>();
-        let name = (*names_of(p)).mName.rec;
+        let pl = &mut *(p as usize as *mut Player);
+        let color = std::ptr::from_mut(&mut pl.objects.mColor).cast();
+        let name = pl.names.mName.rec;
         Some(match op {
-            EE_UNITS_RTS_PLAYER_SAVE_COLOR_LOAD => (crate::host::game().ee_ge_color_load)(color.cast(), f),
-            EE_UNITS_RTS_PLAYER_SAVE_COLOR_SAVE => (crate::host::game().ee_ge_color_save)(color.cast(), f),
+            EE_UNITS_RTS_PLAYER_SAVE_COLOR_LOAD => (crate::host::game().ee_ge_color_load)(color, f),
+            EE_UNITS_RTS_PLAYER_SAVE_COLOR_SAVE => (crate::host::game().ee_ge_color_save)(color, f),
             EE_UNITS_RTS_PLAYER_SAVE_SHADE => {
-                let c = (*o).mColor;
-                (*o).mShadeColor.red = c.red * 0.6;
-                (*o).mShadeColor.green = c.green * 0.6;
-                (*o).mShadeColor.blue = c.blue * 0.6;
+                let c = pl.objects.mColor;
+                pl.objects.mShadeColor.red = c.red * 0.6;
+                pl.objects.mShadeColor.green = c.green * 0.6;
+                pl.objects.mShadeColor.blue = c.blue * 0.6;
                 0
             }
             EE_UNITS_RTS_PLAYER_SAVE_NAME_LOAD => ee_base::ustring::ee_uwstring_load_file(name, f) as i32,
             EE_UNITS_RTS_PLAYER_SAVE_NAME_SAVE => ee_base::ustring::ee_uwstring_save_file(name, f) as i32,
             EE_UNITS_RTS_PLAYER_SAVE_ADD_PENDING => {
-                (crate::host::game().ee_rts_eeplayer_add_pending_units)(pv, (*o).mGroupLists.cast(), true, false);
+                (crate::host::game().ee_rts_eeplayer_add_pending_units)(pv, pl.objects.mGroupLists.cast(), true, false);
                 0
             }
             EE_UNITS_RTS_PLAYER_SAVE_SAVE_UNITS => {

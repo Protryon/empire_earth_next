@@ -38,7 +38,6 @@ use crate::units::player_tick::EE_UNITS_PLAYER_HEAL_INTERVAL;
 
 /// One unit as the bookkeeping reads it (`EE_UNITS_PLAYER_UNIT_INFO`): its class's members, its own, and its
 /// complex unit's (zeros without one).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsPlayerUnit {
     /// `GetComplexUnit()` (0: none)

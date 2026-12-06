@@ -37,7 +37,6 @@ use crate::units::player_save::{
 };
 
 /// One event (`EEPPlayerEvent`'s members).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsPlayerEvent {
     /// `mSource` (the tile the event is about: the camera jumps there)

@@ -48,7 +48,6 @@ impl Default for CpCenter {
 }
 
 /// A danger zone: a tile and the game time it was noted.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCpDangerZone {
     pub x: c_long,
@@ -391,7 +390,6 @@ pub fn lists_digest(l: &EeCpLists) -> [u32; 6] {
 }
 
 /// A favourite types' history entry: (unit type, epoch).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCpHistoryEntry {
     pub unit_type: c_ulong,
