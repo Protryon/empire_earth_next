@@ -478,12 +478,8 @@ unsafe fn unit_call(what: i32, unit: u64, a: i64, b: i64) -> i64 {
 }
 
 /// Unit `u`'s `mComplexUnit` (an `EEUnit*`'s).
-///
-/// # Safety
-/// `u` is a live unit.
-unsafe fn complex_of(u: u64) -> u64 {
-    // SAFETY: the caller's contract
-    unsafe { (*crate::units::rec::unit(u)).mComplexUnit as usize as u64 }
+fn complex_of(u: u64) -> u64 {
+    crate::units::rec::with_unit(u, |u| u.unit.mComplexUnit as usize as u64).unwrap_or(0)
 }
 
 /// `NULL` as the Rust exports' pointer arguments.
@@ -740,12 +736,8 @@ fn physics() -> *mut c_void {
 }
 
 /// Unit `u`'s owner (`mPlayer`).
-///
-/// # Safety
-/// `u` is a live unit.
-unsafe fn owner_of(u: u64) -> u64 {
-    // SAFETY: the caller's contract
-    unsafe { (*crate::units::rec::rts(u)).mPlayer as usize as u64 }
+fn owner_of(u: u64) -> u64 {
+    crate::units::rec::with_unit(u, |u| u.rts.mPlayer as usize as u64).unwrap_or(0)
 }
 
 /// The player host's operations whose C++ statement called a Rust body or wrote a record (player/tech round 10:
@@ -1274,60 +1266,57 @@ pub unsafe fn player(
             _ => {}
         }
     }
-    if let Some(v) = unsafe { tech(op, p, io) } {
-        return Some(v);
+    // SAFETY: the caller holds the world and live handles
+    unsafe {
+        if let Some(v) = tech(op, p, io) {
+            return Some(v);
+        }
+        let t = WorldRead::begin();
+        let unit = || crate::units::rec::unit_view(&t, a0 as u64);
+        let class = || ClassView::of(&t, a0 as u64);
+        let stats = || crate::world::StatsView::of(&t, a0 as u64);
+        Some(match op {
+            EE_UNITS_PLAYER_X_FIRST_UNIT => {
+                let other = if a0 != 0 { a0 as u64 } else { p };
+                crate::world::PlayerView::of(&t, other)?.first_unit().map_or(0, |u| u.handle() as i64)
+            }
+            EE_UNITS_PLAYER_X_NEXT_UNIT => unit()?.next().map_or(0, |u| u.handle() as i64),
+            EE_UNITS_PLAYER_X_IS_SELF => {
+                i64::from(WorldView::global(&t)?.player(a0 as usize).is_some_and(|o| o.handle() == p))
+            }
+            EE_UNITS_PLAYER_X_TILE_X => unit()?.tile_xy().0,
+            EE_UNITS_PLAYER_X_TILE_Y => unit()?.tile_xy().1,
+            EE_UNITS_PLAYER_X_RESOURCE => unit()?.resource_amount(),
+            EE_UNITS_PLAYER_X_LAND_BUILDING => i64::from(unit()?.class()?.land_building()),
+            EE_UNITS_PLAYER_X_UPGRADE_UNIT_TYPE => stats()?.class()?.unit_type() as i64,
+            EE_UNITS_PLAYER_X_UP_MAX_HIT_POINTS => stats()?.max_hit_points(),
+            EE_UNITS_PLAYER_X_UP_FLIGHT_TIME => stats()?.upgrade().fields.mFlightTime as i64,
+            EE_UNITS_PLAYER_X_UP_POWER => stats()?.upgrade().fields.mPower as i64,
+            EE_UNITS_PLAYER_X_COMPLEX => unit()?.complex_unit_handle() as i64,
+            EE_UNITS_PLAYER_X_CLASS_COUNT => ClassView::count(&t) as i64,
+            EE_UNITS_PLAYER_X_CLASS_AT => ClassView::by_index(&t, a0 as usize).map_or(0, |c| c.handle() as i64),
+            EE_UNITS_PLAYER_X_CLASS_TECH => class()?.technology(),
+            EE_UNITS_PLAYER_X_CLASS_TYPE => class()?.unit_type() as i64,
+            EE_UNITS_PLAYER_X_CLASS_AI_KIND => class()?.ai_kind() as i64,
+            EE_UNITS_PLAYER_X_CLASS_WEIGHT => class()?.unit_class().fields.mWeight as i64,
+            EE_UNITS_PLAYER_X_CLASS_FLIGHT_TIME => class()?.unit_class().fields.mFlightTime as i64,
+            // player/tech round 12: were the C++ host's (`ee_plcpp_host`) statements over Rust bodies
+            EE_UNITS_PLAYER_X_CLASS_IMPROVEMENTS => class()?.links().mImprovements as usize as i64,
+            EE_UNITS_PLAYER_X_UP_CAN_UPGRADE => {
+                let class = std::ptr::from_ref(&stats()?.class()?.unit_class().fields);
+                i64::from(crate::units::improve::ee_units_improve_can_upgrade_class(class, io.i[1] as i32 as i32))
+            }
+            EE_UNITS_PLAYER_X_UP_COST => crate::units::improve::ee_units_improve_cost(io.i[1] as i32 as i32) as i64,
+            crate::units::player_units::EE_UNITS_PLAYER_PRODUCE => {
+                let u = unit()?;
+                let class = u.class()?.handle() as usize as *mut c_void;
+                let made = ClassView::by_index(&t, io.i[1] as usize).map_or(0, |c| c.handle()) as usize as *mut c_void;
+                let complex = u.complex_unit_handle() as usize as *mut c_void;
+                i64::from(crate::units::uc_produce::game::ee_units_uc_produce(class, complex, made, false))
+            }
+            _ => return None,
+        })
     }
-    // SAFETY: as above
-    let t = unsafe { WorldRead::begin() };
-    let unit = || crate::units::rec::unit_view(&t, a0 as u64);
-    let class = || unsafe { ClassView::of(&t, a0 as u64) };
-    let stats = || unsafe { crate::world::StatsView::of(&t, a0 as u64) };
-    Some(match op {
-        EE_UNITS_PLAYER_X_FIRST_UNIT => {
-            let other = if a0 != 0 { a0 as u64 } else { p };
-            // SAFETY: a live player (the C++ host's `theOther`)
-            unsafe { crate::world::PlayerView::of(&t, other) }?.first_unit().map_or(0, |u| u.handle() as i64)
-        }
-        EE_UNITS_PLAYER_X_NEXT_UNIT => unit()?.next().map_or(0, |u| u.handle() as i64),
-        EE_UNITS_PLAYER_X_IS_SELF => {
-            i64::from(WorldView::global(&t)?.player(a0 as usize).is_some_and(|o| o.handle() == p))
-        }
-        EE_UNITS_PLAYER_X_TILE_X => unit()?.tile_xy().0,
-        EE_UNITS_PLAYER_X_TILE_Y => unit()?.tile_xy().1,
-        EE_UNITS_PLAYER_X_RESOURCE => unit()?.resource_amount(),
-        EE_UNITS_PLAYER_X_LAND_BUILDING => i64::from(unit()?.class()?.land_building()),
-        EE_UNITS_PLAYER_X_UPGRADE_UNIT_TYPE => stats()?.class()?.unit_type() as i64,
-        EE_UNITS_PLAYER_X_UP_MAX_HIT_POINTS => stats()?.max_hit_points(),
-        EE_UNITS_PLAYER_X_UP_FLIGHT_TIME => stats()?.upgrade().fields.mFlightTime as i64,
-        EE_UNITS_PLAYER_X_UP_POWER => stats()?.upgrade().fields.mPower as i64,
-        EE_UNITS_PLAYER_X_COMPLEX => unit()?.complex_unit_handle() as i64,
-        EE_UNITS_PLAYER_X_CLASS_COUNT => ClassView::count(&t) as i64,
-        EE_UNITS_PLAYER_X_CLASS_AT => ClassView::by_index(&t, a0 as usize).map_or(0, |c| c.handle() as i64),
-        EE_UNITS_PLAYER_X_CLASS_TECH => class()?.technology(),
-        EE_UNITS_PLAYER_X_CLASS_TYPE => class()?.unit_type() as i64,
-        EE_UNITS_PLAYER_X_CLASS_AI_KIND => class()?.ai_kind() as i64,
-        EE_UNITS_PLAYER_X_CLASS_WEIGHT => class()?.unit_class().fields.mWeight as i64,
-        EE_UNITS_PLAYER_X_CLASS_FLIGHT_TIME => class()?.unit_class().fields.mFlightTime as i64,
-        // player/tech round 12: were the C++ host's (`ee_plcpp_host`) statements over Rust bodies
-        EE_UNITS_PLAYER_X_CLASS_IMPROVEMENTS => class()?.links().mImprovements as usize as i64,
-        EE_UNITS_PLAYER_X_UP_CAN_UPGRADE => {
-            let class = std::ptr::from_ref(&stats()?.class()?.unit_class().fields);
-            // SAFETY: the upgrade's live class
-            i64::from(unsafe {
-                crate::units::improve::ee_units_improve_can_upgrade_class(class, io.i[1] as i32 as i32)
-            })
-        }
-        EE_UNITS_PLAYER_X_UP_COST => crate::units::improve::ee_units_improve_cost(io.i[1] as i32 as i32) as i64,
-        crate::units::player_units::EE_UNITS_PLAYER_PRODUCE => {
-            let u = unit()?;
-            let class = u.class()?.handle() as usize as *mut c_void;
-            let made = ClassView::by_index(&t, io.i[1] as usize).map_or(0, |c| c.handle()) as usize as *mut c_void;
-            let complex = u.complex_unit_handle() as usize as *mut c_void;
-            // SAFETY: the unit's live class and complex unit, a live class of the table
-            i64::from(unsafe { crate::units::uc_produce::game::ee_units_uc_produce(class, complex, made, false) })
-        }
-        _ => return None,
-    })
 }
 
 /// The player host's tech tree operations (player/tech lane, round 3): the tree, its nodes and their walks are Rust's

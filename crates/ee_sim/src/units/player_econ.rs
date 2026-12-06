@@ -209,7 +209,7 @@ pub mod game {
     use super::*;
     use crate::app::capture_record;
     use crate::units::player::{with, EeUnitsPlayerRefs};
-    use crate::world::{ClassView, WorldRead};
+    use crate::world::WorldRead;
     use std::ffi::c_void;
 
     struct GameEcon {
@@ -229,15 +229,17 @@ pub mod game {
         }
         fn node_id(&mut self, node: u64) -> i32 {
             // SAFETY: the C++ passes a live node (or 0); the world is held by the decision's caller
-            let t = unsafe { WorldRead::begin() };
-            unsafe { crate::world::tech_view::NodeView::of(&t, node) }
-                .and_then(|n| n.data().map(|_| n.id() as i32))
-                .unwrap_or(-1)
+            unsafe {
+                let t = WorldRead::begin();
+                crate::world::tech_view::NodeView::of(&t, node)
+                    .and_then(|n| n.data().map(|_| n.id() as i32))
+                    .unwrap_or(-1)
+            }
         }
         fn class_type(&mut self, class: u64) -> i64 {
-            // SAFETY: a live unit class
-            let t = unsafe { WorldRead::begin() };
-            unsafe { ClassView::of(&t, class) }.map_or(0, |c| c.unit_type() as u32 as i64)
+            crate::world::game_hooks::with_world(|w| {
+                w.unit_classes().by_handle(class).map_or(0, |c| c.fields.mUnitType as u32 as i64)
+            })
         }
         fn unit_max_hit_points(&mut self, unit: u64) -> u32 {
             // SAFETY: a live unit
@@ -245,14 +247,18 @@ pub mod game {
             crate::units::rec::unit_view(&t, unit).and_then(|u| u.stats()).map_or(0, |s| s.max_hit_points() as u32)
         }
         fn unit_technology(&mut self, unit: u64) -> i32 {
-            // SAFETY: a live unit
-            let t = unsafe { WorldRead::begin() };
-            crate::units::rec::unit_view(&t, unit).and_then(|u| u.class()).map_or(0, |c| c.technology() as i32)
+            crate::world::game_hooks::with_world(|w| {
+                let c = w.units().get_by_handle(unit)?.unit.mUnitClass as u64;
+                Some(w.unit_classes().by_handle(c)?.fields.mTechnology as i32)
+            })
+            .unwrap_or(0)
         }
         fn unit_type(&mut self, unit: u64) -> i64 {
-            // SAFETY: a live unit
-            let t = unsafe { WorldRead::begin() };
-            crate::units::rec::unit_view(&t, unit).and_then(|u| u.class()).map_or(0, |c| c.unit_type() as u32 as i64)
+            crate::world::game_hooks::with_world(|w| {
+                let c = w.units().get_by_handle(unit)?.unit.mUnitClass as u64;
+                Some(w.unit_classes().by_handle(c)?.fields.mUnitType as u32 as i64)
+            })
+            .unwrap_or(0)
         }
         fn text_length(&mut self, text: u64) -> i32 {
             // SAFETY: the decision's live UWideString (lle/UWideString.h: one pointer to its Rust record)

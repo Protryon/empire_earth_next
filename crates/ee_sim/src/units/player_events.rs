@@ -590,14 +590,15 @@ impl EventHost for FnHost {
 /// (`IsAlliedWith`: neither at war with the other) and both share their line of sight (`mSharedLOS`).
 fn shared_sight(player: u64) -> bool {
     // SAFETY: the C++ calls the list with a live player and holds the world
-    let t = unsafe { crate::world::WorldRead::begin() };
-    let Some(local) = crate::world::WorldView::global(&t).and_then(|w| w.current_player()) else { return false };
-    if local.handle() == player {
-        return true;
+    unsafe {
+        let t = crate::world::WorldRead::begin();
+        let Some(local) = crate::world::WorldView::global(&t).and_then(|w| w.current_player()) else { return false };
+        if local.handle() == player {
+            return true;
+        }
+        let Some(p) = crate::world::PlayerView::of(&t, player) else { return false };
+        local.enemy(p.id() as usize) == 0 && p.enemy(local.id() as usize) == 0 && local.shared_los() && p.shared_los()
     }
-    // SAFETY: as above
-    let Some(p) = (unsafe { crate::world::PlayerView::of(&t, player) }) else { return false };
-    local.enemy(p.id() as usize) == 0 && p.enemy(local.id() as usize) == 0 && local.shared_los() && p.shared_los()
 }
 
 /// The list's alert sounds got and loaded (`load`, the constructor's) or unloaded and the one playing released (the

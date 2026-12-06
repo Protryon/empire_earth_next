@@ -253,9 +253,14 @@ fn with_request<R>(path: u64, f: impl FnOnce(&request::PathRequest) -> R) -> R {
 }
 
 /// Runs `f` on a live player's `EeUnitsPlayerFields`.
-fn with_player_fields<R>(player: u64, f: impl FnOnce(&mut crate::world::player_fields::EeUnitsPlayerFields) -> R) -> R {
-    // SAFETY: live player on the simulation thread; borrow ends before any host call
-    f(unsafe { &mut *crate::world::player_fields::fields_of(player) })
+fn with_player_fields<R: Default>(
+    player: u64,
+    f: impl FnOnce(&mut crate::world::player_fields::EeUnitsPlayerFields) -> R,
+) -> R {
+    crate::world::game_hooks::with_world_mut(|w| {
+        w.player_id_of_addr(player as usize).and_then(|id| w.player_mut(id)).map(|p| f(&mut p.fields))
+    })
+    .unwrap_or_default()
 }
 
 fn read_unit<R>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
@@ -552,11 +557,11 @@ impl crate::units::selection::SelectionHost for GameGroups {
         with_player(player, |p| p.viewed_unit_handle()).unwrap_or(0)
     }
     fn set_viewed_unit(&mut self, player: u64, unit: u64) {
-        // SAFETY: a live player's record, written in place
-        unsafe {
-            (*crate::world::player_fields::objects_of(player)).mViewedUnit =
-                std::ptr::with_exposed_provenance_mut(unit as usize);
-        }
+        crate::world::game_hooks::with_world_mut(|w| {
+            if let Some(p) = w.player_id_of_addr(player as usize).and_then(|id| w.player_mut(id)) {
+                p.objects.mViewedUnit = std::ptr::with_exposed_provenance_mut(unit as usize);
+            }
+        });
     }
     fn sees_all(&mut self, player: u64) -> bool {
         with_player(player, |p| p.sees_all()).unwrap_or(false)

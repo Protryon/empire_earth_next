@@ -830,16 +830,10 @@ pub fn run<H: RestHost + ?Sized>(h: &mut H, p: u64, what: u32, a: u64, b: i64, c
 pub mod game {
     use super::*;
     use crate::units::patrol_group::{game_dereference, group_is_town_patrol, group_points, reference};
-    use crate::world::{PlayerView, UnitView, WorldRead};
+    use crate::world::{PlayerView, WorldRead};
     use std::ffi::c_void;
 
     struct Game;
-
-    fn unit<R>(u: u64, f: impl Fn(&UnitView) -> R, none: R) -> R {
-        // SAFETY: the C++ passes a live unit and holds the world for the call
-        let t = unsafe { WorldRead::begin() };
-        crate::units::rec::unit_view(&t, u).map_or(none, |v| f(&v))
-    }
 
     impl RestHost for Game {
         fn body(&mut self, op: i32, p: u64, a: u64, b: i64, c: i64) -> i64 {
@@ -861,16 +855,21 @@ pub mod game {
             crate::world::player_fields::saved_of(p)
         }
         fn is_complex(&mut self, u: u64) -> bool {
-            unit(u, |v| v.is_complex(), false)
+            crate::units::rec::with_unit(u, |v| v.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+                .unwrap_or(false)
         }
         fn on_tile(&mut self, u: u64) -> bool {
-            unit(u, |v| v.has_tile_node(), false)
+            crate::units::rec::with_unit(u, |v| !v.rts.mTileNode.is_null()).unwrap_or(false)
         }
         fn tile(&mut self, u: u64) -> (i32, i32) {
-            unit(u, |v| (v.tile_xy().0 as i32, v.tile_xy().1 as i32), (0, 0))
+            crate::units::rec::with_unit(u, |v| (v.rts.mTileX as i32, v.rts.mTileY as i32)).unwrap_or((0, 0))
         }
         fn influence(&mut self, u: u64) -> i32 {
-            unit(u, |v| v.class().map_or(0, |c| c.unit_class().fields.mInfluence), 0)
+            crate::world::game_hooks::with_world(|w| {
+                let c = w.units().get_by_handle(u)?.unit.mUnitClass as u64;
+                Some(w.unit_classes().by_handle(c)?.fields.mInfluence)
+            })
+            .unwrap_or(0)
         }
         fn pg_reference(&mut self, group: u64) {
             reference(group)
@@ -887,13 +886,18 @@ pub mod game {
             group_points(group)
         }
         fn class_size_type(&mut self, u: u64) -> (i32, i32) {
-            unit(u, |v| v.class().map_or((0, 0), |c| (c.tile_size() as i32, c.unit_type() as i32)), (0, 0))
+            crate::world::game_hooks::with_world(|w| {
+                let c = w.units().get_by_handle(u)?.unit.mUnitClass as u64;
+                let f = &w.unit_classes().by_handle(c)?.fields;
+                Some((f.mTileSize as i32, f.mUnitType as i32))
+            })
+            .unwrap_or((0, 0))
         }
         fn complex_of(&mut self, u: u64) -> u64 {
-            unit(u, |v| v.complex_unit_handle(), 0)
+            crate::units::rec::with_unit(u, |v| v.unit.mComplexUnit as u64).unwrap_or(0)
         }
         fn location_z(&mut self, u: u64) -> f32 {
-            unit(u, |v| v.location()[2], 0.0)
+            crate::units::rec::with_unit(u, |v| v.physical_model.location.m[2][3]).unwrap_or(0.0)
         }
         fn units_in_rectangle(&mut self, b: [f32; 4], units: &mut Vec<u64>) {
             crate::units::uu_ffi::units_in_rectangle(b[0], b[1], b[2], b[3], units);
@@ -904,9 +908,11 @@ pub mod game {
         }
         fn herd_units(&mut self, herd: u64) -> Vec<u64> {
             // SAFETY: the player's live herd and its lists
-            let f = unsafe { &*crate::astar::objects::herd_fields_ptr(herd) };
-            let handles = unsafe { &(*f.mLists).units };
-            handles.iter().map(|&id| crate::units::goal_spec::resolve(id)).collect()
+            let ids: Vec<u32> = unsafe {
+                let f = &*crate::astar::objects::herd_fields_ptr(herd);
+                (*f.mLists).units.clone()
+            };
+            ids.into_iter().map(crate::units::goal_spec::resolve).collect()
         }
         fn can_stand_on(&mut self, x: i32, y: i32, u: u64) -> bool {
             crate::units::uu_ffi::ee_units_uu_can_stand_on(x as i32, y as i32, u) != 0
@@ -916,50 +922,50 @@ pub mod game {
         }
         fn loaded_media_classes(&mut self, p: u64) -> Vec<i32> {
             // SAFETY: the live player and its tree; the world is held
-            let t = unsafe { WorldRead::begin() };
-            let Some(tree) = (unsafe { PlayerView::of(&t, p) }).and_then(|v| v.tech_tree()) else { return Vec::new() };
-            let mut ids = Vec::new();
-            for e in 0..tree.epochs() {
-                tree.epoch_node_ids(e, &mut ids);
-            }
-            ids.iter()
-                .filter_map(|&id| tree.node(id as i64))
-                .filter(|n| {
-                    // SAFETY: live tech node fields while `WorldRead` token lives
-                    unsafe {
+            unsafe {
+                let t = WorldRead::begin();
+                let Some(tree) = PlayerView::of(&t, p).and_then(|v| v.tech_tree()) else { return Vec::new() };
+                let mut ids = Vec::new();
+                for e in 0..tree.epochs() {
+                    tree.epoch_node_ids(e, &mut ids);
+                }
+                ids.iter()
+                    .filter_map(|&id| tree.node(id as i64))
+                    .filter(|n| {
                         crate::world::unit_fields::bool_byte(std::ptr::addr_of!((*n.fields().ptr()).mIsUnitMediaLoaded))
                             != 0
-                    }
-                })
-                // SAFETY: live tech node data while `WorldRead` token lives
-                .filter_map(|n| n.data().map(|d| unsafe { (*d.ptr()).mUnitClass }))
-                .collect()
+                    })
+                    .filter_map(|n| n.data().map(|d| (*d.ptr()).mUnitClass))
+                    .collect()
+            }
         }
         fn epoch_range(&mut self, p: u64) -> (i32, i32) {
             // SAFETY: as above
-            let t = unsafe { WorldRead::begin() };
-            unsafe { PlayerView::of(&t, p) }.and_then(|v| v.tech_tree()).map_or((0, 0), |tree| {
-                let f = tree.fields().ptr();
-                // SAFETY: live tech tree fields while `WorldRead` token lives
-                unsafe { ((*f).mStartEpoch, (*f).mEndEpoch) }
-            })
+            unsafe {
+                let t = WorldRead::begin();
+                PlayerView::of(&t, p).and_then(|v| v.tech_tree()).map_or((0, 0), |tree| {
+                    let f = tree.fields().ptr();
+                    ((*f).mStartEpoch, (*f).mEndEpoch)
+                })
+            }
         }
         fn reset_tech_tree(&mut self, p: u64) {
             use crate::units::player_body::{run, EE_UNITS_PLAYER_DO_RESET_TECH_TREE};
             run(&mut crate::units::group_host::GameGroups, p, EE_UNITS_PLAYER_DO_RESET_TECH_TREE, 0, 0, 0, 0.0);
         }
         fn unit_player(&mut self, u: u64) -> u64 {
-            unit(u, |v| v.player().map_or(0, |p| p.handle()), 0)
+            crate::units::rec::with_unit(u, |v| v.rts.mPlayer as u64).unwrap_or(0)
         }
         fn player_id(&mut self, p: u64) -> u32 {
-            // SAFETY: the live player
-            let t = unsafe { WorldRead::begin() };
-            unsafe { PlayerView::of(&t, p) }.map_or(0, |v| v.id())
+            crate::units::host_fwd::player_id_of(p)
         }
         fn names(&mut self, p: u64) -> (Vec<u8>, Vec<u8>) {
-            // SAFETY: the live player's records (UWideString handles; their buffers NUL-terminated)
-            let head = unsafe { &*crate::units::player_objects::head_of(p) };
-            (head.names.mName.bytes().to_vec(), head.civilization.mName.bytes().to_vec())
+            crate::world::game_hooks::with_world(|w| {
+                w.player_id_of_addr(p as usize).and_then(|id| w.player(id)).map_or_else(
+                    || (Vec::new(), Vec::new()),
+                    |pl| (pl.names.mName.bytes().to_vec(), pl.civilization.mName.bytes().to_vec()),
+                )
+            })
         }
         fn c_string(&mut self, text: u64) -> Vec<u8> {
             if text == 0 {
@@ -999,7 +1005,14 @@ pub mod game {
 
     impl CloakHost for GameCloak {
         fn flag(&mut self, u: u64, which: u32) -> bool {
-            unit(u, |v| if which == CLOAKABLE { v.cloakable() } else { v.cloaked() }, false)
+            crate::units::rec::with_unit(u, |v| {
+                if which == CLOAKABLE {
+                    v.complex.mIsCloakable
+                } else {
+                    v.complex.mIsCloaked
+                }
+            })
+            .unwrap_or(false)
         }
         fn set_flag(&mut self, u: u64, which: u32, value: bool) {
             crate::units::rec::with_unit_mut(u, |unit| {
@@ -1011,7 +1024,7 @@ pub mod game {
             });
         }
         fn next_part(&mut self, u: u64) -> u64 {
-            unit(u, |v| v.next_part_handle(), 0)
+            crate::units::rec::with_unit(u, |v| v.complex.mNextPart as u64).unwrap_or(0)
         }
     }
 

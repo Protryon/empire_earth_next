@@ -1001,13 +1001,6 @@ fn lists_answer(
     None
 }
 
-impl FfiHost {
-    fn prim(&mut self, op: i32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-        // SAFETY: the C++ callback with its own context; io lives for the call
-        unsafe { (self.f)(self.ctx, op, 0, io) }
-    }
-}
-
 impl PlayerSaveHost for FfiHost {
     fn call(&mut self, op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
         // the compound operations as the C++'s one-statement ones (player_save_split.rs), the containers' from the
@@ -1042,9 +1035,6 @@ impl PlayerSaveHost for FfiHost {
         if !self.queued.is_null() {
             // SAFETY: the player's live queue; the C++ primitives never reach it
             let q = unsafe { &mut *self.queued };
-            let nth = |q: &mut EeUnitsQueued| {
-                q.map.iter_mut().nth(index as usize).map(|(k, e)| (*k, e as *mut (f32, Vec<u32>)))
-            };
             match op {
                 EE_UNITS_PLAYER_SAVE_QUEUED_FLOAT => {
                     io.f = q.entry(io.i as u32).0;
@@ -1055,26 +1045,25 @@ impl PlayerSaveHost for FfiHost {
                     return OK;
                 }
                 EE_UNITS_PLAYER_SAVE_QUEUED_VECTOR_LOAD => {
-                    let list = &mut q.entry(io.i as u32).1 as *mut Vec<u32>;
-                    // SAFETY: the entry lives across the reads (nothing else touches the queue)
-                    return load_list(unsafe { &mut *list }, |op, io| self.prim(op, io));
+                    let list = &mut q.entry(io.i as u32).1;
+                    // SAFETY: the C++ callback with its own context
+                    return load_list(list, |op, io| unsafe { f(ctx, op, 0, io) });
                 }
                 EE_UNITS_PLAYER_SAVE_QUEUED_COUNT => {
                     io.i = q.map.len() as i64;
                     return OK;
                 }
                 EE_UNITS_PLAYER_SAVE_QUEUED_ENTRY => {
-                    if let Some((key, entry)) = nth(q) {
+                    if let Some((&key, entry)) = q.map.iter().nth(index as usize) {
                         io.i = key as i64;
-                        // SAFETY: the entry just found
-                        io.f = unsafe { (*entry).0 };
+                        io.f = entry.0;
                     }
                     return OK;
                 }
                 EE_UNITS_PLAYER_SAVE_QUEUED_VECTOR_SAVE => {
-                    let Some((_, entry)) = nth(q) else { return OK };
-                    // SAFETY: as the load
-                    return save_list(unsafe { &(*entry).1 }, |op, io| self.prim(op, io));
+                    let Some((_, entry)) = q.map.iter().nth(index as usize) else { return OK };
+                    // SAFETY: the C++ callback with its own context
+                    return save_list(&entry.1, |op, io| unsafe { f(ctx, op, 0, io) });
                 }
                 _ => {}
             }
