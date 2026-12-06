@@ -757,11 +757,10 @@ pub unsafe fn ee_cp_pl_units_swapped(player: u64, swaps: *const EeCpUnitSwap, co
     if !units.is_null() {
         let now = cp.now() as i32;
         let resolved: Vec<(crate::ids::UnitId, crate::ids::UnitId)> = crate::cp::cp_world(|world| {
-            let units = world.units();
             swaps
                 .iter()
                 .filter(|w| w.old != 0 && w.new != 0)
-                .filter_map(|w| Some((units.id_of_handle(w.old)?, units.id_of_handle(w.new)?)))
+                .filter_map(|w| Some((crate::cp::unit_id_in(world, w.old)?, crate::cp::unit_id_in(world, w.new)?)))
                 .collect()
         });
         world_read(|t| {
@@ -969,7 +968,7 @@ fn transport_idle(cp: &Cp, unit: u64, uid: Option<crate::ids::UnitId>) {
             }
             let own = cp.own_units();
             let own_ids: Vec<crate::ids::UnitId> =
-                crate::cp::cp_world(|w| own.into_iter().filter_map(|u| w.units().id_of_handle(u)).collect());
+                crate::cp::cp_world(|w| own.into_iter().filter_map(|u| crate::cp::unit_id_in(w, u)).collect());
             let mut changed = false;
             for cid in own_ids {
                 let Some((complex, unit_type)) =
@@ -1052,7 +1051,12 @@ fn send_to_nearest_base(cp: &Cp, unit: u64, uid: Option<crate::ids::UnitId>) {
     let tiles: Vec<(u64, (i32, i32))> = crate::cp::cp_world(|w| {
         units
             .iter()
-            .map(|&u| (u, w.units().get_by_handle(u).map_or((0, 0), |v| (v.rts.mTileX, v.rts.mTileY))))
+            .map(|&u| {
+                let xy = crate::cp::unit_id_in(w, u)
+                    .and_then(|id| w.units().get(id))
+                    .map_or((0, 0), |v| (v.rts.mTileX, v.rts.mTileY));
+                (u, xy)
+            })
             .collect()
     });
     let mut sorted = tiles;
@@ -1826,7 +1830,7 @@ pub fn ee_cp_pl_hero_count(player: u64, by_class: bool, requests: bool) -> i32 {
     let cp = Cp::of(player);
     let own = cp.own_units();
     let unit_ids: Vec<crate::ids::UnitId> =
-        crate::cp::cp_world(|w| own.into_iter().filter_map(|u| w.units().id_of_handle(u)).collect());
+        crate::cp::cp_world(|w| own.into_iter().filter_map(|u| crate::cp::unit_id_in(w, u)).collect());
     world_read(|t| {
         let hero = |class: i64| {
             class > 0 && ClassView::by_index(t, class as usize).is_some_and(|c| c.ai_kind() as u32 == ops::AI_KIND_HERO)

@@ -693,18 +693,23 @@ pub unsafe fn out_of_synch_dump() -> Vec<u8> {
                         (unit, active, units.len())
                     })
                     .collect();
-                let ids: Vec<u32> = crate::ai::ai_world(|w| {
+                let (ids, started): (Vec<u32>, bool) = crate::ai::ai_world(|w| {
                     let units = w.units();
-                    rcs.iter().map(|&(unit, _, _)| units.get_by_handle(unit).map_or(0, |u| u.rts.mUnitID)).collect()
+                    let ids = rcs
+                        .iter()
+                        .map(|&(unit, _, _)| {
+                            crate::ai::unit_id_in(w, unit).and_then(|id| units.get(id)).map_or(0, |u| u.rts.mUnitID)
+                        })
+                        .collect();
+                    let started = w
+                        .player_id_of_addr(cp as usize)
+                        .and_then(|pid| w.computer_player(pid))
+                        .is_some_and(|c| c.fields.mIsStarted);
+                    (ids, started)
                 });
                 for (k, (&(_, active, len), id)) in rcs.iter().zip(ids).enumerate() {
                     line.push_str(&format!("{}{id}:{}:{}", if k > 0 { "," } else { "" }, active as i32, len));
                 }
-                let started = crate::ai::ai_world(|w| {
-                    w.player_id_of_addr(cp as usize)
-                        .and_then(|pid| w.computer_player(pid))
-                        .is_some_and(|c| c.fields.mIsStarted)
-                });
                 line.push_str(&format!(" started={}", started as i64));
             }
             line.push('\n');

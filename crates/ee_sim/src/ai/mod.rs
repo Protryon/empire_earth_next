@@ -90,8 +90,15 @@ pub(crate) fn stats_view<'t>(t: &'t crate::world::WorldRead, handle: u64) -> Opt
     unsafe { crate::world::StatsView::of(t, handle) }
 }
 
+/// Resolves a transitional unit handle to a typed [`crate::ids::UnitId`] inside an existing [`crate::World`] borrow.
+#[cfg_attr(test, allow(dead_code))]
+#[inline]
+pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::UnitId> {
+    w.units().id_of_handle(handle)
+}
+
 /// Resolves a transitional unit handle to a typed [`crate::ids::UnitId`] through the `ai` boundary.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn unit_id_of(handle: u64) -> Option<crate::ids::UnitId> {
-    ai_world(|w| w.units().id_of_handle(handle))
+    ai_world(|w| unit_id_in(w, handle))
 }

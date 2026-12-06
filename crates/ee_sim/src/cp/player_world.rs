@@ -219,8 +219,8 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
             | EE_CP_PLAYER_UNIT_OBSOLETE => {
                 // Single World read for all unit-handle ops; released before any follow-up call.
                 let snap = crate::cp::cp_world(|w| {
-                    let u = w.units().get_by_handle(a);
-                    let id = w.units().id_of_handle(a);
+                    let id = crate::cp::unit_id_in(w, a);
+                    let u = id.and_then(|id| w.units().get(id));
                     match op {
                         EE_CP_CENTER_EFFECT_COUNT => {
                             UnitRead::Done(u.map_or(0, |u| u.complex.mAreaEffects.mCount as i64))

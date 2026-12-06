@@ -110,7 +110,8 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
         EE_AI_UNITS_HOST_ATTACH => {
             // `mIsDetachedFromAI` cleared when set
             crate::ai::ai_world_mut(|w| {
-                if let Some(u) = w.units_mut().get_by_handle_mut(a as u64) {
+                let Some(id) = crate::ai::unit_id_in(w, a as u64) else { return };
+                if let Some(u) = w.units_mut().get_mut(id) {
                     if u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
                         && u.complex.mIsDetachedFromAI
                     {
@@ -135,8 +136,8 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
                 return Some(0);
             }
             crate::ai::ai_world(|w| {
-                w.units()
-                    .get_by_handle(resource as u64)
+                crate::ai::unit_id_in(w, resource as u64)
+                    .and_then(|id| w.units().get(id))
                     .filter(|u| u.rts.mIsValid)
                     .map_or(0, |u| i64::from(u.rts.mUnitID))
             })
@@ -179,8 +180,8 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
         more::EE_AI_UNITS_HOST_GARRISON_FILL => {
             // `AddGarrison(mGarrisonCount + b, mGarrisonPopulation)`
             let Some((cur, pop)) = crate::ai::ai_world(|w| {
-                w.units()
-                    .get_by_handle(a as u64)
+                crate::ai::unit_id_in(w, a as u64)
+                    .and_then(|id| w.units().get(id))
                     .filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
                     .map(|u| (u.complex.mGarrisonCount as i32, u.complex.mGarrisonPopulation as i64))
             }) else {
@@ -262,7 +263,7 @@ fn exec(me: *mut c_void, m: &EeAiUnitsMessage, out: *mut c_void) {
     }
     let null = std::ptr::null_mut();
     // the computer player's RTSPlayer record (its EEPlayer base at 0)
-    let slot = crate::world::game_hooks::with_world_mut(|w| {
+    let slot = crate::ai::ai_world_mut(|w| {
         let pid = w.player_id_of_addr(me as usize)?;
         let p = w.player_mut(pid)?;
         let prev = p.rts.mSlot;
@@ -273,7 +274,7 @@ fn exec(me: *mut c_void, m: &EeAiUnitsMessage, out: *mut c_void) {
         cpp(EE_AI_UNITS_HOST_EXEC_RUN, me, kind, BORROWED_SLOT, 0, out);
     }
     if let Some((pid, prev)) = slot {
-        crate::world::game_hooks::with_world_mut(|w| {
+        crate::ai::ai_world_mut(|w| {
             if let Some(p) = w.player_mut(pid) {
                 p.rts.mSlot = prev;
             }

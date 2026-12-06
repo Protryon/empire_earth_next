@@ -72,7 +72,7 @@ pub(crate) fn with_center<R>(c: u64, f: impl FnOnce(&mut CpCenter) -> R) -> R {
     f(unsafe { &mut *std::ptr::with_exposed_provenance_mut::<CpCenter>(c as usize) })
 }
 
-pub fn handle_of(c: &CpCenter) -> u64 {
+fn center_addr(c: &CpCenter) -> u64 {
     std::ptr::from_ref(c) as usize as u64
 }
 
@@ -97,12 +97,12 @@ impl EeCpLists {
 
     /// The centres' handles, in order.
     pub fn handles(&self) -> impl Iterator<Item = u64> + '_ {
-        self.centers.iter().map(|c| handle_of(c))
+        self.centers.iter().map(|c| center_addr(c))
     }
 
     /// Centre `i`'s handle.
     pub fn handle_at(&self, i: usize) -> u64 {
-        handle_of(&self.centers[i])
+        center_addr(&self.centers[i])
     }
 }
 
@@ -283,7 +283,7 @@ pub fn load<H: PlaceHost + ?Sized>(h: &mut H, major: u32, minor: u32, f: &mut Sa
     word(h, &s, i64::from(minor));
     let r = rc::load_into(f, minor, &mut c);
     word(h, &s, i64::from(r));
-    state(h, &s, handle_of(&c));
+    state(h, &s, center_addr(&c));
     word(h, &s, if minor >= rc::CP_ACTIVE_FLAG_VERSION && r == OK { i64::from(c.active) } else { 2 });
     close(h, s);
     (r, c)
