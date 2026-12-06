@@ -42,12 +42,10 @@ fn p(h: u64) -> *mut c_void {
 }
 
 /// The unit's waypoint list (its member's first word, never null).
-///
-/// # Safety
-/// A live complex unit.
-unsafe fn waypoint_list(unit: u64) -> *const crate::units::waypoints::EeUnitsWaypoints {
-    // SAFETY: the caller's contract
-    (unsafe { crate::units::uc_view::word(unit, layout().complex_waypoints) }) as usize as *const _
+fn waypoint_list(unit: u64) -> *const crate::units::waypoints::EeUnitsWaypoints {
+    crate::world::unit::with_units(|units| {
+        units.get_by_handle(unit).map_or(std::ptr::null(), |u| u.waypoints as *const _)
+    })
 }
 
 /// `unit->mWaypoints.size()`
@@ -190,10 +188,11 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
                 0
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_TELL_GROUP => {
-                let unit = (a as usize + crate::world::heads::COMPLEX_UNIT_FIELDS)
-                    as *const crate::world::unit_fields::EeUnitsComplexUnitFields;
+                let active_group = crate::world::unit::with_units(|units| {
+                    units.get_by_handle(a).map_or(null_mut(), |u| u.complex.mActiveGroup)
+                });
                 let at = [io.f[0], io.f[1], io.f[2]];
-                crate::units::group_host::ee_units_group_tell((*unit).mActiveGroup.cast(), a as usize as *mut _, &at);
+                crate::units::group_host::ee_units_group_tell(active_group.cast(), a as usize as *mut _, &at);
                 0
             }
             crate::units::rust_goal::EE_UNITS_GOAL_HOST_DEREFERENCE => {

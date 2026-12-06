@@ -20,7 +20,6 @@ use crate::units::player_save::{
     EE_UNITS_PLAYER_SAVE_READ_LONG, EE_UNITS_PLAYER_SAVE_READ_ULONG, EE_UNITS_PLAYER_SAVE_WRITE_BOOL,
     EE_UNITS_PLAYER_SAVE_WRITE_LONG, EE_UNITS_PLAYER_SAVE_WRITE_ULONG,
 };
-use crate::world::layout::layout;
 use crate::world::{UnitView, WorldRead, WorldView};
 use crate::world_field;
 
@@ -253,15 +252,21 @@ impl GroupHost for GameGroups {
         unsafe { crate::units::cu_fwd_view::unit_dereference(unit) }
     }
     fn set_active_group_member(&mut self, unit: u64, group: u64) {
-        // SAFETY: a live complex unit's `mActiveGroup` pointer (the layout's offset)
-        unsafe { *((unit as usize + layout().complex_active_group as usize) as *mut usize) = group as usize };
+        crate::world::unit::with_units(|units| {
+            if let Some(u) = units.get_by_handle_mut(unit) {
+                u.complex.mActiveGroup = std::ptr::without_provenance_mut(group as usize);
+            }
+        });
     }
     fn world_unit(&mut self, id: i64) -> u64 {
         crate::world::game_hooks::world_unit(id as i32 as u32)
     }
     fn is_complex(&mut self, unit: u64) -> bool {
-        // SAFETY: a live unit
-        read(|t| unsafe { UnitView::of(t, unit) }.is_some_and(|v| v.is_complex()))
+        crate::world::unit::with_units(|units| {
+            units
+                .get_by_handle(unit)
+                .is_some_and(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+        })
     }
     fn formation_new(&mut self, kind: i64) -> u64 {
         crate::formations::units::formation_new(kind as i32)
@@ -312,8 +317,8 @@ impl GroupHost for GameGroups {
     }
     fn terrain_flags(&mut self, unit: u64) -> [u8; 17] {
         // the unit's class's GetTerrainFlags (gather_spot.rs)
-        // SAFETY: a live unit
-        let class = read(|t| unsafe { UnitView::of(t, unit) }.and_then(|u| u.class()).map_or(0, |c| c.handle()));
+        let class =
+            crate::world::unit::with_units(|units| units.get_by_handle(unit).map_or(0, |u| u.unit.mUnitClass as u64));
         crate::units::gather_spot::class_terrain_flags(class, unit).map(u8::from)
     }
     fn continent_of(&mut self, unit: u64) -> u16 {
@@ -507,8 +512,7 @@ impl crate::units::selection::SelectionHost for GameGroups {
     }
     fn has_doppelganger(&mut self, player: u64, unit: u64) -> bool {
         // `gDoppelgangerManager.HasDoppelganger(unit's tile, unit, player's id)` (dm_body.rs)
-        // SAFETY: a live unit
-        let tile = read(|t| unsafe { UnitView::of(t, unit) }.and_then(|v| v.tile()).map_or(0, |k| k.handle()));
+        let tile = crate::world::unit::with_units(|units| units.get_by_handle(unit).map_or(0, |u| u.rts.mTile as u64));
         let id = self.player_id(player);
         // SAFETY: the unit's live tile
         unsafe {
@@ -602,8 +606,7 @@ impl crate::units::selection::UpgradesHost for GameGroups {
         self.op(EE_UNITS_GROUP_OP_UPGRADE_INIT, upgrade, 0, 0, 0);
     }
     fn flight_time(&mut self, complex: u64) -> i32 {
-        // SAFETY: a live complex unit
-        read(|t| unsafe { UnitView::of(t, complex) }.map_or(0, |v| world_field!(v.complex(), mFlightTime)))
+        crate::world::unit::with_units(|units| units.get_by_handle(complex).map_or(0, |u| u.complex.mFlightTime))
     }
     fn set_hit_points(&mut self, unit: u64, value: i32) {
         self.op(EE_UNITS_GROUP_OP_SET_HIT_POINTS, unit, 0, value as i64, 0);

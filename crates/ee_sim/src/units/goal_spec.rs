@@ -158,38 +158,19 @@ pub(crate) fn resolve(id: u32) -> u64 {
     crate::units::ffi::ee_units_resolve(id) as usize as u64
 }
 
-/// One pointer member of a live object at a layout offset.
-///
-/// # Safety
-/// `object` is a live object holding a pointer at `offset`.
-#[cfg(not(test))]
-unsafe fn member(object: u64, offset: u64) -> u64 {
-    // SAFETY: the caller's contract
-    unsafe { *((object as usize + offset as usize) as *const usize) as u64 }
-}
-
-/// One pointer member of the unit `unit` (by id; 0 for no unit).
-#[cfg(not(test))]
-pub(crate) fn unit_member(unit: u32, offset: u64) -> u64 {
-    let object = resolve(unit);
-    if object == 0 {
-        return 0;
-    }
-    // SAFETY: a registered unit is live while the host's caller holds the world
-    unsafe { member(object, offset) }
-}
-
-/// The goal object `spec` makes (null when it makes none): [`plan`] over the registry and the units' layout,
+/// The goal object `spec` makes (null when it makes none): [`plan`] over the registry and `Units`,
 /// carried out by [`make`].
 ///
 /// # Safety
 /// Called on the simulation's thread with the world held; the spec's object (a route) is live.
 #[cfg(not(test))]
 pub unsafe fn new_goal(spec: &EeGoalSpec) -> *mut c_void {
-    let l = crate::world::layout::layout();
-    // SAFETY: the units resolved are live (the registry's)
-    let complex_of = |u: u64| unsafe { member(u, l.unit_complex_unit) };
-    let player_of = |u: u64| unsafe { member(u, l.unit_player()) };
+    let complex_of = |u: u64| {
+        crate::world::unit::with_units(|units| units.get_by_handle(u).map_or(0, |unit| unit.unit.mComplexUnit as u64))
+    };
+    let player_of = |u: u64| {
+        crate::world::unit::with_units(|units| units.get_by_handle(u).map_or(0, |unit| unit.rts.mPlayer as u64))
+    };
     match plan(spec, &resolve, &complex_of, &player_of) {
         // SAFETY: the caller's contract
         Some(p) => (unsafe { make(&p) }) as usize as *mut c_void,
@@ -221,9 +202,11 @@ pub unsafe fn clone(goal: u64) -> u64 {
 /// As [`new_goal`]; `goal` a live unload goal, `unit` a live unit's id.
 #[cfg(not(test))]
 pub unsafe fn set_transport(goal: u64, unit: u32) {
+    let handle = resolve(unit);
+    let complex =
+        crate::world::unit::with_units(|units| units.get_by_handle(handle).map_or(0, |u| u.unit.mComplexUnit as u64));
     // SAFETY: the caller's contract
     unsafe {
-        let complex = member(resolve(unit), crate::world::layout::layout().unit_complex_unit);
         crate::units::goal_obj::call(
             crate::units::rust_goal::EE_UNITS_GOAL_UNLOAD_SET_TRANSPORT,
             goal,

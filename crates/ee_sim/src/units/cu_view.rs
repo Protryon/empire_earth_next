@@ -122,6 +122,14 @@ thread_local! {
 
 use crate::world::unit_arrays::{turret_angles_free, turret_angles_new};
 
+fn with_unit<R>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
+    crate::world::unit::with_units(|units| units.get_by_handle(unit).map(f))
+}
+
+fn with_unit_mut<R>(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit) -> R) -> Option<R> {
+    crate::world::unit::with_units(|units| units.get_by_handle_mut(unit).map(f))
+}
+
 /// A unit object's records, by its handle.
 #[derive(Clone, Copy)]
 struct U(u64, &'static EeWorldLayout);
@@ -136,105 +144,63 @@ impl U {
     fn cx(self) -> *mut EeUnitsComplexUnitFields {
         at(self.0, crate::world::heads::COMPLEX_UNIT_FIELDS as u64)
     }
-    /// # Safety
-    /// A live `EEUnit` with a class.
-    unsafe fn class(self) -> *mut EeUnitsUnitClassFields {
-        // SAFETY: the caller's contract
-        at(unsafe { (*self.uf()).mUnitClass } as u64, std::mem::offset_of!(crate::world::UnitClass, fields) as u64)
+    fn class(self) -> *mut EeUnitsUnitClassFields {
+        let cls = with_unit(self.0, |u| u.unit.mUnitClass as u64).unwrap_or(0);
+        at(cls, std::mem::offset_of!(crate::world::UnitClass, fields) as u64)
     }
-    /// # Safety
-    /// As [`U::class`].
-    unsafe fn links(self) -> *mut EeUnitsUnitClassLinks {
-        // SAFETY: the caller's contract
-        at(unsafe { (*self.uf()).mUnitClass } as u64, std::mem::offset_of!(crate::world::UnitClass, links) as u64)
+    fn links(self) -> *mut EeUnitsUnitClassLinks {
+        let cls = with_unit(self.0, |u| u.unit.mUnitClass as u64).unwrap_or(0);
+        at(cls, std::mem::offset_of!(crate::world::UnitClass, links) as u64)
     }
-    /// # Safety
-    /// A live `EEUnit` with stats.
-    unsafe fn stats(self) -> *mut EeUnitsUnitClassUpgradeFields {
-        // SAFETY: the caller's contract
-        at(unsafe { (*self.uf()).mStats } as u64, std::mem::offset_of!(crate::world::UnitClassUpgrade, fields) as u64)
+    fn stats(self) -> *mut EeUnitsUnitClassUpgradeFields {
+        let st = with_unit(self.0, |u| u.unit.mStats as u64).unwrap_or(0);
+        at(st, std::mem::offset_of!(crate::world::UnitClassUpgrade, fields) as u64)
     }
     /// `mPlayer` (an `EEPlayer*`)
-    ///
-    /// # Safety
-    /// A live unit.
-    unsafe fn player(self) -> u64 {
-        // SAFETY: the caller's contract
-        unsafe { word(self.0, self.1.unit_player()) }
+    fn player(self) -> u64 {
+        with_unit(self.0, |u| u.rts.mPlayer as u64).unwrap_or(0)
     }
     /// `mComplexUnit`
-    ///
-    /// # Safety
-    /// A live `EEUnit`.
-    unsafe fn complex(self) -> U {
-        // SAFETY: the caller's contract
-        U(unsafe { (*self.uf()).mComplexUnit } as u64, self.1)
+    fn complex(self) -> U {
+        U(with_unit(self.0, |u| u.unit.mComplexUnit as u64).unwrap_or(0), self.1)
     }
     /// `mCargo.size()`
-    ///
-    /// # Safety
-    /// A live complex unit.
-    unsafe fn cargo_len(self) -> u64 {
-        // SAFETY: the caller's contract
-        unsafe { (*self.cx()).mCargo.len() as u64 }
+    fn cargo_len(self) -> u64 {
+        with_unit(self.0, |u| u.complex.mCargo.len() as u64).unwrap_or(0)
     }
     /// `mCargo[i]`
-    ///
-    /// # Safety
-    /// A live complex unit; `i` below the size.
-    unsafe fn cargo(self, i: u64) -> u64 {
-        // SAFETY: the caller's contract
-        unsafe { (*self.cx()).mCargo.as_slice()[i as usize] as u64 }
+    fn cargo(self, i: u64) -> u64 {
+        with_unit(self.0, |u| u.complex.mCargo.as_slice()[i as usize] as u64).unwrap_or(0)
     }
     /// `mBuildQueue.size()`
-    ///
-    /// # Safety
-    /// A live complex unit.
-    unsafe fn queue_len(self) -> u64 {
-        // SAFETY: the caller's contract
-        unsafe { (*self.cx()).mBuildQueue.len() as u64 }
+    fn queue_len(self) -> u64 {
+        with_unit(self.0, |u| u.complex.mBuildQueue.len() as u64).unwrap_or(0)
     }
     /// `&mBuildQueue[i]`
-    ///
-    /// # Safety
-    /// A live complex unit.
-    unsafe fn entry(self, i: u64) -> u64 {
-        // SAFETY: the caller's contract
-        unsafe { (*self.cx()).mBuildQueue.mData as u64 + i * self.1.build_entry_stride }
+    fn entry(self, i: u64) -> u64 {
+        with_unit(self.0, |u| u.complex.mBuildQueue.mData as u64 + i * self.1.build_entry_stride).unwrap_or(0)
     }
     /// `mCommand ? mCommand->mType : 0`
     ///
     /// # Safety
     /// A live complex unit.
     unsafe fn command_type(self) -> i64 {
-        // SAFETY: the caller's contract: the action is live while the unit points to it
-        unsafe {
-            let action = (*self.cx()).mCommand as u64;
-            if action == 0 {
-                0
-            } else {
-                i64::from(*at::<u32>(action, self.1.action_type))
-            }
+        let action = with_unit(self.0, |u| u.complex.mCommand as u64).unwrap_or(0);
+        if action == 0 {
+            0
+        } else {
+            // SAFETY: the caller's contract: the action is live while the unit points to it
+            unsafe { i64::from(*at::<u32>(action, self.1.action_type)) }
         }
     }
     /// `mGoalState` (0: none) and its `mKind`
-    ///
-    /// # Safety
-    /// A live complex unit.
-    unsafe fn goal_kind(self) -> Option<u8> {
-        // SAFETY: the caller's contract: the goal is live while the unit points to it
-        unsafe {
-            let goal = (*self.cx()).mGoalState as u64;
-            (goal != 0).then(|| crate::units::goal_obj::goal_kind_at(goal as usize))
-        }
+    fn goal_kind(self) -> Option<u8> {
+        let goal = with_unit(self.0, |u| u.complex.mGoalState as u64).unwrap_or(0);
+        (goal != 0).then(|| crate::units::goal_obj::goal_kind_at(goal as usize))
     }
     /// `mPhysicalModel.GetLocation()`'s x, y, z (the transformation's last column)
-    ///
-    /// # Safety
-    /// A live complex unit.
-    unsafe fn location(self, i: usize) -> f32 {
-        // SAFETY: the caller's contract
-        unsafe { (*at::<[[f32; 4]; 4]>(self.0, self.1.complex_location))[i][3] }
+    fn location(self, i: usize) -> f32 {
+        with_unit(self.0, |u| u.physical_model.location.m[i][3]).unwrap_or(0.0)
     }
 }
 
@@ -326,16 +292,13 @@ unsafe fn tiny(what: i32, unit: u64, a: u64) -> i64 {
 }
 
 /// `mIsDisabled && !IsProtected()` of a complex unit (protected: disabled, by reason 0x1a or 0x1c)
-///
-/// # Safety
-/// A live complex unit.
-unsafe fn disabled_unprotected(u: U) -> bool {
-    // SAFETY: the caller's contract
-    unsafe {
-        let disabled = flag!(u.cx(), mIsDisabled);
-        let reason = (*u.cx()).mDisabledReason;
+fn disabled_unprotected(u: U) -> bool {
+    with_unit(u.0, |unit| {
+        let disabled = unit.complex.mIsDisabled;
+        let reason = unit.complex.mDisabledReason;
         disabled && !(disabled && (reason == 0x1a || reason == 0x1c))
-    }
+    })
+    .unwrap_or(false)
 }
 
 /// `gWorld.mMap->GetTile(x, y)` (0 off the map or without a map; the arguments as the `unsigned long`s it takes)
@@ -390,8 +353,7 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
         if a != 0 {
             at(a, std::mem::offset_of!(crate::world::UnitClass, fields) as u64)
         } else {
-            // SAFETY: the unit's class (the host's preamble reads it too)
-            unsafe { u.class() }
+            u.class()
         }
     };
     // SAFETY: the host's contract: each statement reads or writes a member of live objects, as its C++ did
@@ -2270,8 +2232,7 @@ pub(crate) fn wp_view(op: i32, unit: u64) -> Option<i64> {
         }
         // units round 18: the bounded path tiles are a Rust-owned array of the unit's record
         EE_UNITS_WP_CLEAR_BOUNDED => {
-            // SAFETY: the path bodies' live complex unit
-            unsafe { (*U(unit, layout()).cx()).mBoundedPathTiles.clear() };
+            with_unit_mut(unit, |u| u.complex.mBoundedPathTiles.clear());
             0
         }
         _ => return None,

@@ -23,7 +23,6 @@ pub const EE_UNITS_GOAL_GATHER: i32 = 6;
 
 /// A trigger of an action, read by the host: `conditions` points to `count` trigger ids (the C++ vector's data,
 /// copied before any other host call).
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeUnitsTrigger {
     pub conditions: *const i64,
@@ -53,7 +52,6 @@ impl Default for EeUnitsTrigger {
 
 /// What `AIStep` reads of the unit: from its record, or from the members when it has none (a killed unit still
 /// stepped).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsAIState {
     /// `mCommand ? mCommand->mType : 0`
@@ -202,7 +200,6 @@ pub fn evaluate_action(host: &mut impl AIHost, action: u64) -> (i64, Option<u64>
 
 /// What `AIStep` did (the USST words): the path (1 the gather goal restarted its action, 2 no command, 3 an idle
 /// unit waiting, 4 evaluated), the gather's action, the two evaluations' results (`u32::MAX`: not evaluated).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeUnitsAIStepOut {
     pub path: u32,
