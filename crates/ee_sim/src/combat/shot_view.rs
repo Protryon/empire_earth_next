@@ -9,14 +9,9 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::combat::shots::*;
-use crate::world::game_hooks::{with_world, with_world_mut};
-use crate::world::view::{ClassView, TileView, UnitView, WorldRead, WorldView};
+use crate::combat::world_views::{unit_view, write_unit};
+use crate::world::view::{ClassView, TileView, WorldRead, WorldView};
 use std::os::raw::c_void;
-
-fn unit_view<'t>(t: &'t WorldRead, handle: u64) -> Option<UnitView<'t>> {
-    let id = with_world(|w| w.units().id_of_handle(handle))?;
-    UnitView::of_id(t, id)
-}
 
 /// A read or an operation of `EEShotOp` on the shot `unit` of `class` (None for the C++ host's).
 pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
@@ -67,17 +62,15 @@ pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
                 ee_units_cu_body(EE_UNITS_CU_DO_SET_ANIMATION, p(unit), i64::from(arg), -1, 0);
                 0
             }
-            EE_COMBAT_SHOT_SET_ROTTING => {
-                with_world_mut(|w| {
-                    w.units_mut().get_by_handle_mut(unit)?.complex.mRottingAwayTime = arg as i32;
-                    Some(())
-                })?;
-                0
-            }
-            EE_COMBAT_SHOT_PHYSICS_ACTION => {
-                with_world_mut(|w| {
-                    w.units_mut().get_by_handle_mut(unit)?.complex.mCurrentPhysicsAction = arg as u32;
-                    Some(())
+            EE_COMBAT_SHOT_SET_ROTTING
+            | EE_COMBAT_SHOT_PHYSICS_ACTION
+            | EE_COMBAT_SHOT_SET_FLIGHT_TIME
+            | EE_COMBAT_SHOT_SET_CLOAKED => {
+                write_unit(unit, |u| match op {
+                    EE_COMBAT_SHOT_SET_ROTTING => u.complex.mRottingAwayTime = arg as i32,
+                    EE_COMBAT_SHOT_PHYSICS_ACTION => u.complex.mCurrentPhysicsAction = arg as u32,
+                    EE_COMBAT_SHOT_SET_FLIGHT_TIME => u.complex.mFlightTime = arg as i32,
+                    _ => u.complex.mCloaked = arg as i32 as u32,
                 })?;
                 0
             }
@@ -128,20 +121,6 @@ pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
                 let w = crate::units::uca_air::EE_UNITS_UCA_DO_OPACITY_CHAIN;
                 let n = std::ptr::null_mut();
                 crate::units::uca_air::game::ee_units_uca_call(w, n, p(unit), 0, 0, 0, &mut value);
-                0
-            }
-            EE_COMBAT_SHOT_SET_FLIGHT_TIME => {
-                with_world_mut(|w| {
-                    w.units_mut().get_by_handle_mut(unit)?.complex.mFlightTime = arg as i32;
-                    Some(())
-                })?;
-                0
-            }
-            EE_COMBAT_SHOT_SET_CLOAKED => {
-                with_world_mut(|w| {
-                    w.units_mut().get_by_handle_mut(unit)?.complex.mCloaked = arg as i32 as u32;
-                    Some(())
-                })?;
                 0
             }
             _ => return None,

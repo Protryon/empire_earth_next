@@ -17,7 +17,7 @@ use crate::app::capture_record::Record;
 use crate::astar::path_splice::EePathPoint;
 use crate::astar::pm::*;
 use crate::astar::pm_bounded::EE_PATH_UNIT_WAYPOINT_POINTS;
-use crate::world::{UnitView, WorldRead};
+use crate::world::WorldRead;
 
 /// "PMRQ"
 const TAG: u32 = 0x5152_4d50;
@@ -120,7 +120,7 @@ fn entries(m: &PathManager, host: &mut dyn PathHost) -> Vec<Entry> {
 
 /// `EEPathCaptureUnitID`: the unit's `mUnitID`, all ones for none.
 fn unit_id(unit: u64) -> u32 {
-    crate::world::game_hooks::with_world(|w| w.units().get_by_handle(unit).map_or(u32::MAX, |u| u.rts.mUnitID))
+    crate::astar::world_view::read_unit(unit, |u| u.rts.mUnitID).unwrap_or(u32::MAX)
 }
 
 /// `Unit(id)`: the unit's path state as it is now.
@@ -147,9 +147,8 @@ fn write_unit(rec: &mut Record, host: &mut dyn PathHost, id: u32) {
         rec.f32(p.y);
         rec.f32(p.z);
     }
-    let Some(id) = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(unit)) else { return };
     let t = token();
-    let Some(u) = UnitView::of_id(&t, id) else { return };
+    let Some(u) = crate::astar::world_view::unit_view(&t, unit) else { return };
     let c = u.complex_fields();
     rec.u32(u32::from(c.mIsPathDone));
     rec.i32(c.mNumPathRequests);

@@ -287,9 +287,31 @@ fn tile<'t>(t: &'t WorldRead, v: &EeAStarWorldView, x: i32, y: i32) -> Option<Ti
     map(t, v).and_then(|m| m.tile(i64::from(x), i64::from(y)))
 }
 
-fn unit<'t>(t: &'t WorldRead, h: Unit) -> Option<UnitView<'t>> {
-    let id = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(h as u64))?;
+/// Shared read access to the simulation [`crate::World`] at an `astar` boundary.
+pub(crate) fn read_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
+    crate::world::game_hooks::with_world(f)
+}
+
+/// Exclusive write access to the simulation [`crate::World`] at an `astar` boundary.
+#[cfg(not(test))]
+pub(crate) fn write_world<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
+    crate::world::game_hooks::with_world_mut(f)
+}
+
+/// Resolves a unit handle through [`crate::World`] and returns its [`UnitView`] (releasing the world lock before
+/// constructing the view).
+pub(crate) fn unit_view<'t>(t: &'t WorldRead, handle: u64) -> Option<UnitView<'t>> {
+    let id = read_world(|w| w.units().id_of_handle(handle))?;
     UnitView::of_id(t, id)
+}
+
+/// Reads plain fields of the unit at `handle` under a single [`crate::World`] read lock.
+pub(crate) fn read_unit<R>(handle: u64, f: impl FnOnce(&crate::world::Unit) -> R) -> Option<R> {
+    read_world(|w| w.units().get_by_handle(handle).map(f))
+}
+
+fn unit<'t>(t: &'t WorldRead, h: Unit) -> Option<UnitView<'t>> {
+    unit_view(t, h as u64)
 }
 
 /// `IsFoundation()` (the complex unit's member; a plain unit is none).

@@ -81,10 +81,9 @@ impl<C: TargetCallbacks + ?Sized> TargetWorld<'_, C> {
 }
 
 fn with_unit<R>(unit: EeCombatHandle, f: impl FnOnce(crate::world::UnitView<'_>) -> R) -> R {
-    let id = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(unit)).expect("a candidate unit");
     // SAFETY: a walk runs inside the C++ call that holds the world; the handle is a live unit
     let t = unsafe { crate::world::WorldRead::begin() };
-    f(crate::world::UnitView::of_id(&t, id).expect("a candidate unit"))
+    f(crate::combat::world_views::unit_view(&t, unit).expect("a candidate unit"))
 }
 
 impl<C: TargetCallbacks + ?Sized> TargetHost for TargetWorld<'_, C> {

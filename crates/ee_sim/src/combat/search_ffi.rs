@@ -30,10 +30,9 @@ pub struct SearchWorld<'c, C: SearchCallbacks + ?Sized> {
 
 /// `f` of the view of a candidate (a handle the C++ search gave: a live unit while the search runs).
 fn with_unit<R>(unit: EeCombatHandle, f: impl FnOnce(crate::world::UnitView<'_>) -> R) -> R {
-    let id = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(unit)).expect("a candidate");
     // SAFETY: a search runs inside the C++ call that holds the world
     let t = unsafe { crate::world::WorldRead::begin() };
-    f(crate::world::UnitView::of_id(&t, id).expect("a candidate"))
+    f(crate::combat::world_views::unit_view(&t, unit).expect("a candidate"))
 }
 
 impl<C: SearchCallbacks + ?Sized> SearchWorld<'_, C> {

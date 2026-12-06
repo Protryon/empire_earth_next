@@ -107,21 +107,16 @@ pub(crate) mod game {
     use crate::combat::capture_fold::{
         fold, EE_COMBAT_FOLD_HOST_READS, EE_COMBAT_FOLD_SHOTS, EE_COMBAT_FOLD_X_ACTIONS, EE_COMBAT_FOLD_X_READS,
     };
-    use crate::world::game_hooks::with_world;
+    use crate::combat::world_views::{read_unit, read_world, unit_view};
     use crate::world::{UnitView, WorldRead};
 
     fn active() -> bool {
         crate::app::capture_record::active()
     }
 
-    fn unit_view<'t>(t: &'t WorldRead, unit: u64) -> Option<UnitView<'t>> {
-        let id = with_world(|w| w.units().id_of_handle(unit))?;
-        UnitView::of_id(t, id)
-    }
-
     /// A unit's id through the units arena (0 for no unit).
     fn id_of(unit: u64) -> u32 {
-        with_world(|w| w.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID))
+        read_unit(unit, |u| u.rts.mUnitID).unwrap_or(0)
     }
 
     fn facts(u: &UnitView<'_>) -> UnitFacts {
@@ -142,7 +137,15 @@ pub(crate) mod game {
         f.goal = u.goal().map(|(kind, _)| kind);
         let goal = u.goal_handle();
         match f.goal {
-            Some(GOAL_ATTACK_UNIT) => f.attack_target = id_of(crate::combat::goal_attack::attack_of(goal).target),
+            Some(GOAL_ATTACK_UNIT) => {
+                f.attack_target = read_world(|w| {
+                    let target = match crate::combat::goal_objects::goal_kind_in(w, goal) {
+                        Some(crate::world::GoalKind::AttackUnit(a)) => a.target,
+                        _ => 0,
+                    };
+                    w.units().get_by_handle(target).map_or(0, |u| u.rts.mUnitID)
+                });
+            }
             Some(GOAL_ATTACK_GROUND) => f.ground = crate::combat::goal_objects::ground_target_bits(goal),
             _ => {}
         }

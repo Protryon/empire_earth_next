@@ -19,13 +19,34 @@ use crate::combat::world::{
     EE_COMBAT_W_SPARKS_ON, EE_COMBAT_W_SPECIAL_EFFECT, EE_COMBAT_W_SPECIAL_OFF,
 };
 use crate::world::effects::{effects, EffectPlace, EffectRequest};
-use crate::world::game_hooks::{with_world, with_world_mut};
 use crate::world::view::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
 use ee_base::math::types::Ge3DPoint;
 
-fn unit_view<'t>(t: &'t WorldRead, handle: u64) -> Option<UnitView<'t>> {
-    let id = with_world(|w| w.units().id_of_handle(handle))?;
+/// Shared read access to the simulation [`crate::World`] at a `combat` boundary.
+pub(crate) fn read_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
+    crate::world::game_hooks::with_world(f)
+}
+
+/// Exclusive write access to the simulation [`crate::World`] at a `combat` boundary.
+pub(crate) fn write_world<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
+    crate::world::game_hooks::with_world_mut(f)
+}
+
+/// Resolves a unit handle through [`crate::World`] and returns its [`UnitView`] (releasing the world lock before
+/// constructing the view).
+pub(crate) fn unit_view<'t>(t: &'t WorldRead, handle: u64) -> Option<UnitView<'t>> {
+    let id = read_world(|w| w.units().id_of_handle(handle))?;
     UnitView::of_id(t, id)
+}
+
+/// Reads plain fields of the unit at `handle` under a single [`crate::World`] read lock.
+pub(crate) fn read_unit<R>(handle: u64, f: impl FnOnce(&crate::world::Unit) -> R) -> Option<R> {
+    read_world(|w| w.units().get_by_handle(handle).map(f))
+}
+
+/// Mutates plain fields of the unit at `handle` under a single [`crate::World`] write lock.
+pub(crate) fn write_unit<R>(handle: u64, f: impl FnOnce(&mut crate::world::Unit) -> R) -> Option<R> {
+    write_world(|w| w.units_mut().get_by_handle_mut(handle).map(f))
 }
 
 /// The class's effects (`GetEffects()` indexes)
@@ -86,12 +107,12 @@ fn reach_op(t: &WorldRead, code: i32, object: u64, other: u64, a: &mut EeCombatW
     let r = crate::astar::world_view::cm();
     Some(match code {
         EE_COMBAT_W_CAN_GET_TO_UNIT => {
-            let (x, y) = with_world(|w| w.units().get_by_handle(other).map(|u| (u.rts.mTileX, u.rts.mTileY)))?;
+            let (x, y) = read_unit(other, |u| (u.rts.mTileX, u.rts.mTileY))?;
             // SAFETY: the operation's live unit
             u64::from(unsafe { crate::astar::cm_unit::can_get_to_unit(object, x, y) })
         }
         EE_COMBAT_W_CONTINENT_AT => {
-            let (x, y) = with_world(|w| w.units().get_by_handle(object).map(|u| (u.rts.mTileX, u.rts.mTileY)))?;
+            let (x, y) = read_unit(object, |u| (u.rts.mTileX, u.rts.mTileY))?;
             let r = r?;
             if (x as u32) >= r.width || (y as u32) >= r.height {
                 return Some(0);
@@ -283,35 +304,17 @@ pub unsafe fn world_op(
         EE_COMBAT_W_SPECIAL_EFFECT => between(object, other, host_class()?.effect_handle(CLASS_EFFECT_SPECIAL_ATTACK)),
         EE_COMBAT_W_MUZZLE_FLASH => unit_effect(object, host_class()?.effect_handle(CLASS_EFFECT_MUZZLE_FLASH)),
         EE_COMBAT_W_SHOT_EFFECT_BETWEEN => between(object, other, host_class()?.effect_handle(CLASS_EFFECT_SHOT)),
-        EE_COMBAT_W_EXPERIENCE => {
-            with_world_mut(|w| {
-                let u = w.units_mut().get_by_handle_mut(object)?;
-                u.complex.mExperience = u.complex.mExperience.wrapping_add(1);
-                Some(())
-            })?;
-        }
-        EE_COMBAT_W_SET_RESOURCE => {
-            with_world_mut(|w| {
-                w.units_mut().get_by_handle_mut(object)?.unit.mResourceAmount = a[0] as i32;
-                Some(())
-            })?;
-        }
-        EE_COMBAT_W_SPECIAL_OFF => {
-            with_world_mut(|w| {
-                w.units_mut().get_by_handle_mut(object)?.complex.mIsSpecialAttack = false;
-                Some(())
-            })?;
-        }
-        EE_COMBAT_W_SET_AMMUNITION => {
-            with_world_mut(|w| {
-                w.units_mut().get_by_handle_mut(object)?.complex.mAmmunition = a[0] as u32;
-                Some(())
-            })?;
-        }
-        EE_COMBAT_W_SET_FLIGHT_TIME => {
-            with_world_mut(|w| {
-                w.units_mut().get_by_handle_mut(object)?.complex.mFlightTime = a[0] as i32;
-                Some(())
+        EE_COMBAT_W_EXPERIENCE
+        | EE_COMBAT_W_SET_RESOURCE
+        | EE_COMBAT_W_SPECIAL_OFF
+        | EE_COMBAT_W_SET_AMMUNITION
+        | EE_COMBAT_W_SET_FLIGHT_TIME => {
+            write_unit(object, |u| match code {
+                EE_COMBAT_W_EXPERIENCE => u.complex.mExperience = u.complex.mExperience.wrapping_add(1),
+                EE_COMBAT_W_SET_RESOURCE => u.unit.mResourceAmount = a[0] as i32,
+                EE_COMBAT_W_SPECIAL_OFF => u.complex.mIsSpecialAttack = false,
+                EE_COMBAT_W_SET_AMMUNITION => u.complex.mAmmunition = a[0] as u32,
+                _ => u.complex.mFlightTime = a[0] as i32,
             })?;
         }
         EE_COMBAT_W_TILE_UNITS => {
