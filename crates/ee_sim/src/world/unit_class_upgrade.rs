@@ -81,34 +81,6 @@ impl UnitClassUpgrade {
     pub fn levels_mut(&mut self) -> &mut [i32; 16] {
         &mut self.levels
     }
-
-    /// Borrows a live `UnitClassUpgrade` from its handle (`None` for 0).
-    ///
-    /// # Safety
-    /// `handle` must be 0 or point to a live `UnitClassUpgrade` for `'a`.
-    #[inline]
-    pub unsafe fn from_handle<'a>(handle: u64) -> Option<&'a Self> {
-        if handle == 0 {
-            None
-        } else {
-            // SAFETY: caller guarantees `handle` points to a live `UnitClassUpgrade`.
-            Some(unsafe { &*(handle as usize as *const Self) })
-        }
-    }
-
-    /// Mutably borrows a live `UnitClassUpgrade` from its handle (`None` for 0).
-    ///
-    /// # Safety
-    /// `handle` must be 0 or uniquely point to a live `UnitClassUpgrade` for `'a`.
-    #[inline]
-    pub unsafe fn from_handle_mut<'a>(handle: u64) -> Option<&'a mut Self> {
-        if handle == 0 {
-            None
-        } else {
-            // SAFETY: caller guarantees `handle` uniquely points to a live `UnitClassUpgrade`.
-            Some(unsafe { &mut *(handle as usize as *mut Self) })
-        }
-    }
 }
 
 impl Drop for UnitClassUpgrade {

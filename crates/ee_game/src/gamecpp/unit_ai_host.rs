@@ -54,7 +54,7 @@ mod sys {
 }
 
 unsafe fn class_name_ptr(cls: usize) -> *const core::ffi::c_char {
-    (*(cls as *const ee_sim::world::UnitClass)).name_cstr()
+    ee_base::ustring::ee_ustring_text((*rec::class_ptr(cls)).name_ustring())
 }
 
 thread_local! {

@@ -174,7 +174,7 @@ impl<'t, T> Record<'t, T> {
     }
     /// A record directly from a live reference.
     pub(crate) fn from_ref(r: &'t T) -> Self {
-        Record { p: r as *const T, _t: PhantomData }
+        Record { p: r, _t: PhantomData }
     }
     /// The record's address (for [`world_field!`](crate::world_field)).
     pub fn ptr(&self) -> *const T {

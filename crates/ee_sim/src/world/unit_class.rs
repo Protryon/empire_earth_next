@@ -9,9 +9,7 @@
 use std::mem::{offset_of, size_of};
 use std::sync::RwLock;
 
-use ee_base::ustring::{
-    ee_ustring_assign_text, ee_ustring_delete, ee_ustring_new, ee_ustring_text, EeUString, EeUStringObj,
-};
+use ee_base::ustring::{ee_ustring_assign_text, ee_ustring_delete, ee_ustring_new, EeUString, EeUStringObj};
 
 use crate::ids::ClassId;
 use crate::world::heads::UnitClassHead;
@@ -133,31 +131,10 @@ impl UnitClass {
         (self as *const Self) as usize as u64
     }
 
-    /// Borrows a live `UnitClass` from its handle (`None` for 0).
-    ///
-    /// # Safety
-    /// `handle` must be 0 or point to a live `UnitClass` for `'a`.
-    #[inline]
-    pub unsafe fn from_handle<'a>(handle: u64) -> Option<&'a Self> {
-        if handle == 0 {
-            None
-        } else {
-            // SAFETY: caller guarantees `handle` points to a live `UnitClass`.
-            Some(unsafe { &*(handle as usize as *const Self) })
-        }
-    }
-
     /// Address of the transitional `mName` (`EeUStringObj`) field.
     #[inline]
     pub fn name_rec_addr(&self) -> usize {
         std::ptr::addr_of!(self.name_rec) as usize
-    }
-
-    /// NUL-terminated C string pointer for `mName`.
-    #[inline]
-    pub fn name_cstr(&self) -> *const core::ffi::c_char {
-        // SAFETY: `name_rec` is a live `EeUString` owned by `self`.
-        unsafe { ee_ustring_text(self.name_ustring()) }
     }
 
     /// Handle of `mProjectileClass` (0: none).
@@ -187,7 +164,7 @@ impl UnitClass {
         &self.ai_script_name_text
     }
 
-    fn name_ustring(&self) -> *mut EeUString {
+    pub fn name_ustring(&self) -> *mut EeUString {
         self.name_rec as *mut EeUString
     }
 

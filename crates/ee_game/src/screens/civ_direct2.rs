@@ -13,7 +13,7 @@ use ee_base::fs::spec::{self, EeFsSpec};
 use ee_base::ustring::{ee_ustring_assign, ee_ustring_assign_text, ee_ustring_startup_path};
 use ee_sim::app::unit_sets::ee_unit_sets_contains;
 use ee_sim::units::player_objects::objects_of;
-use ee_sim::world::{UnitClass, UnitClassUpgrade, WorldRead, WorldView};
+use ee_sim::world::{WorldRead, WorldView};
 
 use crate::screens::game_cpp::{
     Cpp as _, EeScreensShimOut, EeScreensShimPtrOut, EeScreensShimText, EeScreensShimULongOut, Ffi,
@@ -33,18 +33,19 @@ fn player_handle(index: i64) -> u64 {
 /// An upgrade's record, its class's, and the class's projectile class's (0: none).
 fn upgrade_records(up: usize) -> (usize, usize, usize) {
     // SAFETY: a live class upgrade
-    let Some(upgrade) = (unsafe { UnitClassUpgrade::from_handle(up as u64) }) else {
+    let Some(upgrade) = (unsafe { crate::gamecpp::records::upgrade_ptr(up).as_ref() }) else {
         return (0, 0, 0);
     };
     let fields = std::ptr::addr_of!(upgrade.fields) as usize;
     // SAFETY: a live unit class owned by the world
-    let Some(class) = (unsafe { UnitClass::from_handle(upgrade.class_handle()) }) else {
+    let Some(class) = (unsafe { crate::gamecpp::records::class_ptr(upgrade.class_handle() as usize).as_ref() }) else {
         return (fields, 0, 0);
     };
     let class_fields = std::ptr::addr_of!(class.fields) as usize;
     // SAFETY: a live projectile unit class (or 0)
-    let projectile_fields = unsafe { UnitClass::from_handle(class.projectile_class_handle()) }
-        .map_or(0, |p| std::ptr::addr_of!(p.fields) as usize);
+    let projectile_fields =
+        unsafe { crate::gamecpp::records::class_ptr(class.projectile_class_handle() as usize).as_ref() }
+            .map_or(0, |p| std::ptr::addr_of!(p.fields) as usize);
     (fields, class_fields, projectile_fields)
 }
 

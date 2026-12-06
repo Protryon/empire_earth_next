@@ -1864,10 +1864,9 @@ pub(crate) fn pt_face_bitmap(p: usize) {
 }
 
 pub(crate) fn pt_improvement_level(unit: usize, kind: i64) -> i64 {
-    let stats = r::un(unit).mStats as u64;
+    let stats = r::un(unit).mStats as usize;
     // SAFETY: live unit upgrade's 16 improvement levels
-    unsafe { ee_sim::world::UnitClassUpgrade::from_handle(stats) }
-        .map_or(0, |up| up.levels()[kind as i32 as usize] as i64)
+    unsafe { r::upgrade_ptr(stats).as_ref() }.map_or(0, |up| up.levels()[kind as i32 as usize] as i64)
 }
 
 pub(crate) fn pt_improvement_time(kind: i64) -> i64 {
@@ -1883,9 +1882,9 @@ pub(crate) fn pt_improvement_time2(kind: i64) -> i64 {
 }
 
 pub(crate) fn pt_total_cost(unit: usize) -> i64 {
-    let stats = r::un(unit).mStats as u64;
+    let stats = r::un(unit).mStats as usize;
     // SAFETY: live unit upgrade
-    unsafe { ee_sim::world::UnitClassUpgrade::from_handle(stats) }.map_or(0, |up| up.total_cost as i64)
+    unsafe { r::upgrade_ptr(stats).as_ref() }.map_or(0, |up| up.total_cost as i64)
 }
 
 pub(crate) fn pt_unit_building(p: usize) -> bool {

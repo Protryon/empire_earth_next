@@ -172,7 +172,17 @@ pub fn uc_at(k: usize) -> P {
 /// # Safety
 /// `uc` is a live unit class.
 pub unsafe fn uc_fields(uc: P) -> *mut EeUnitsUnitClassFields {
-    std::ptr::addr_of_mut!((*(uc as *mut ee_sim::world::UnitClass)).fields)
+    at_head(uc, core::mem::offset_of!(ee_sim::world::UnitClass, fields))
+}
+
+/// Raw pointer to a `UnitClass` from its handle (null for 0).
+pub fn class_ptr(uc: P) -> *const ee_sim::world::UnitClass {
+    at_head(uc, 0)
+}
+
+/// Raw pointer to a `UnitClassUpgrade` from its handle (null for 0).
+pub fn upgrade_ptr(up: P) -> *const ee_sim::world::UnitClassUpgrade {
+    at_head(up, 0)
 }
 
 /// A player's `RTSPlayer` record.

@@ -188,7 +188,8 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
         O::MeshZ => unsafe { (*ee_ge_tm_point(mesh(), x, y)).z.to_bits() as i64 },
         O::ClassName => {
             // SAFETY: live `UnitClass` whose `name_rec_addr` holds an `EeUStringObj`
-            let name_obj = unsafe { &*((*(p as *const ee_sim::world::UnitClass)).name_rec_addr() as *const EeUStringObj) };
+            let name_obj =
+                unsafe { &*((*(p as *const ee_sim::world::UnitClass)).name_rec_addr() as *const EeUStringObj) };
             push_ustring_obj(a[0], name_obj);
             0
         }
