@@ -128,7 +128,7 @@ pub unsafe fn world(
         }
     };
     // a tile's or a tile unit node's member at the world layout's offset
-    let member = |object: usize, offset: u64| (object + offset as usize) as *const usize;
+    let _member = |object: usize, offset: u64| (object + offset as usize) as *const usize;
     // SAFETY (the calls): the C++ statement's call on the same live objects
     unsafe {
         if op == EE_SCENARIO_WORLD_CU_SET {
@@ -488,18 +488,21 @@ pub unsafe fn world(
                 tile as i64
             }
             EE_SCENARIO_WX_PLACE_TILE_HEIGHT => {
-                bits(*(member(run_state().mMapTile as usize, layout().tile_height) as *const f32))
+                bits(crate::world::map::tile_mut(run_state().mMapTile as usize as u64).map_or(0.0, |t| t.height()))
             }
             EE_SCENARIO_WX_NODE_FIRST | EE_SCENARIO_WX_NODE_NEXT => {
                 let node = if op == EE_SCENARIO_WX_NODE_FIRST {
-                    *member(run_state().mMapTile as usize, layout().tile_units)
+                    crate::world::map::tile_mut(run_state().mMapTile as usize as u64)
+                        .map_or(0, |t| crate::world::map::tile_cursor::first(t) as usize)
                 } else {
-                    *member(run_state().mNode as usize, layout().unit_node_next)
+                    crate::world::map::tile_cursor::next(run_state().mNode as usize as u64) as usize
                 };
                 run_state().mNode = node as *mut _;
                 node as i64
             }
-            EE_SCENARIO_WX_NODE_NO_UNIT => (*member(run_state().mNode as usize, layout().unit_node_unit) == 0) as i64,
+            EE_SCENARIO_WX_NODE_NO_UNIT => {
+                (crate::world::map::tile_cursor::unit(run_state().mNode as usize as u64) == 0) as i64
+            }
             // `unit->GetPlayer()->KillUnit(unit, false)` (ee_game's RTSPlayer, through the game hooks)
             EE_SCENARIO_WX_HELD_PLAYER_KILL | EE_SCENARIO_WY_CU_KILL_UNIT => {
                 let u = if op == EE_SCENARIO_WY_CU_KILL_UNIT { context().unit } else { run_state().mHeld } as u64;
@@ -601,7 +604,7 @@ pub unsafe fn world(
             }
             // the calamity's tile walk: the units it has seen
             EE_SCENARIO_WX_NODE_SEEN | EE_SCENARIO_WX_NODE_MARK => {
-                let u = *member(run_state().mNode as usize, layout().unit_node_unit);
+                let u = crate::world::map::tile_cursor::unit(run_state().mNode as usize as u64) as usize;
                 if op == EE_SCENARIO_WX_NODE_MARK {
                     run_state().lists().seen.push(u);
                     0

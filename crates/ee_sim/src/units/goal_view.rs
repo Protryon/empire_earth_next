@@ -19,8 +19,7 @@ use crate::units::goal_more::{
 };
 use crate::units::goal_split::*;
 use crate::units::rust_goal::*;
-use crate::units::uc_view::{complex_mut, stats_links, word};
-use crate::world::layout::layout;
+use crate::units::uc_view::{complex_mut, stats_links};
 use crate::world::unit_fields::EeUnitsUnitFields;
 use crate::world::view::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
 use crate::world_field;
@@ -281,12 +280,12 @@ pub(crate) fn gt_view(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
             let map = WorldView::global(&t)?.map()?;
             map.tile(c as c_long as i64, d as c_long as i64).map_or(0, |k| k.handle() as i64)
         }
-        // SAFETY: a live tile's node list
-        EE_UNITS_GT_FIRST_NODE => unsafe { word(a, layout().tile_units) as i64 },
-        // SAFETY: a live tile node's members
-        EE_UNITS_GT_NODE_UNIT => unsafe { word(a, layout().unit_node_unit) as i64 },
-        // SAFETY: as above
-        EE_UNITS_GT_NEXT_NODE => unsafe { word(a, layout().unit_node_next) as i64 },
+        // SAFETY: a live tile
+        EE_UNITS_GT_FIRST_NODE => unsafe {
+            crate::world::TileView::of(&t, a).map_or(0, |tl| crate::world::map::tile_cursor::first(tl.as_tile()) as i64)
+        },
+        EE_UNITS_GT_NODE_UNIT => crate::world::map::tile_cursor::unit(a) as i64,
+        EE_UNITS_GT_NEXT_NODE => crate::world::map::tile_cursor::next(a) as i64,
         EE_UNITS_GT_SET_GATHERED => {
             // SAFETY: the member's call on the live unit
             done(unsafe {

@@ -503,9 +503,9 @@ impl GameHost for PassHost<'_> {
     }
     fn set_tile_height(&mut self, x: u32, y: u32, height: f32) {
         let tile = views::tile(self.world.map, x as i64, y as i64);
-        if tile != 0 {
-            // SAFETY: the map's live tile's `mHeight` (the world layout's offset, as TileView reads it)
-            unsafe { *((tile + crate::world::layout::layout().tile_height as usize) as *mut f32) = height };
+        // SAFETY: the map's live `Tile`
+        if let Some(t) = unsafe { crate::world::map::tile_mut(tile as u64) } {
+            t.set_height(height);
         }
     }
     fn unit_class_count(&mut self) -> u32 {

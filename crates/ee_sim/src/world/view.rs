@@ -1379,16 +1379,20 @@ impl<'t> MapView<'t> {
     }
 }
 
-/// A map tile (`EETile`; its handle is the `RTSTile*`'s address, which is the `EETile*`'s).
+/// A map tile (`Tile`; its handle is the `Tile`'s stable address inside `Map`'s tile buffer).
 #[derive(Clone, Copy)]
 pub struct TileView<'t> {
-    object: usize,
-    _t: PhantomData<&'t WorldRead>,
+    tile: &'t crate::world::map::Tile,
 }
 
 impl<'t> TileView<'t> {
     fn at(object: usize) -> Option<Self> {
-        (object != 0).then_some(TileView { object, _t: PhantomData })
+        // SAFETY: `object` is 0 or a live `Tile` while the owning `WorldRead` token lives.
+        (object != 0).then(|| TileView { tile: unsafe { &*(object as *const crate::world::map::Tile) } })
+    }
+    /// The view of a borrowed [`Tile`](crate::world::map::Tile).
+    pub fn from_tile(tile: &'t crate::world::map::Tile) -> Self {
+        TileView { tile }
     }
     /// The view of the tile `handle` (None for 0).
     ///
@@ -1398,66 +1402,47 @@ impl<'t> TileView<'t> {
         let _ = token;
         Self::at(handle as usize)
     }
+    /// Underlying [`Tile`](crate::world::map::Tile) reference.
+    pub fn as_tile(&self) -> &'t crate::world::map::Tile {
+        self.tile
+    }
     pub fn handle(&self) -> u64 {
-        self.object as u64
+        self.tile.as_handle()
     }
     /// `mTerrainType`
     pub fn terrain_type(&self) -> i64 {
-        // SAFETY: the tile's member
-        let v: c_long = unsafe { member(self.object, layout().tile_terrain_type) };
-        v as i64
+        i64::from(self.tile.terrain_type())
     }
     /// `mHeight`
     pub fn height(&self) -> f32 {
-        // SAFETY: as above
-        unsafe { member(self.object, layout().tile_height) }
+        self.tile.height()
     }
     /// `mAIValue`
     pub fn ai_value(&self) -> i8 {
-        // SAFETY: as above
-        unsafe { member(self.object, layout().tile_ai_value) }
+        self.tile.ai_value()
     }
-    /// `mVisibility[word]`, None while the tile has no words. `word` must be below the map's
-    /// [`MapView::visibility_words`].
+    /// `mVisibility[word]`, None while the tile has no words.
     pub fn visibility_word(&self, word: usize) -> Option<u32> {
-        // SAFETY: the tile's pointer member
-        let words = unsafe { pointer(self.object, layout().tile_visibility) };
-        // SAFETY: the caller's bound: one of the tile's words
-        (words != 0).then(|| unsafe { member(words, (word * 4) as u64) })
+        self.tile.visibility_word(word)
     }
-    /// `mVisibility`'s address (0: none), for the tile sight's writes (lane P, tile_sight_host.rs): the words live in
-    /// the map's `mVisibilityWords`
-    pub fn visibility_words_ptr(&self) -> *mut u32 {
-        // SAFETY: the tile's pointer member
-        unsafe { pointer(self.object, layout().tile_visibility) as *mut u32 }
-    }
-    /// `mVisibility != NULL` (the map gives every tile its words: `EEMap::SetPlayerCount`)
+    /// `mVisibility != NULL` (the tile has allocated visibility words).
     pub fn has_visibility(&self) -> bool {
-        // SAFETY: the tile's pointer member
-        unsafe { pointer(self.object, layout().tile_visibility) != 0 }
+        self.tile.has_visibility()
     }
     /// `GetVisibility(player)`: the player's count in its 16-bit half of the word, as the C++ masks it (0xff); 0
-    /// while the tile has no words
+    /// while the tile has no words.
     pub fn visibility(&self, player: usize) -> u32 {
-        self.visibility_word(player >> 1).map_or(0, |w| (w >> ((player & 1) << 4)) & 0xff)
+        self.tile.visibility(player)
     }
-    /// `mUnits`: the units on the tile, in the node list's order (a node's `mUnit` may be NULL: None)
-    pub fn units(&self) -> impl Iterator<Item = Option<UnitView<'t>>> {
+    /// The units on the tile, in H5 prepend order (a 0 entry yields `None`).
+    pub fn units(&self) -> impl Iterator<Item = Option<UnitView<'t>>> + 't {
         let l = layout();
-        // SAFETY: the tile's first node (0: none)
-        let first = unsafe { pointer(self.object, l.tile_units) };
-        std::iter::successors((first != 0).then_some(first), move |&node| {
-            // SAFETY: a live node's next (0: the end)
-            let next = unsafe { pointer(node, l.unit_node_next) };
-            (next != 0).then_some(next)
-        })
-        .map(move |node| {
-            // SAFETY: a live node's unit member: an `EEUnit*`, whose `RTSUnit` is at its start
-            let unit = unsafe { pointer(node, l.unit_node_unit) };
+        self.tile.units().iter().copied().map(move |unit| {
+            let unit = unit as usize;
             if unit == 0 {
                 return None;
             }
-            // SAFETY: a live node references its unit
+            // SAFETY: a live tile references its unit
             let kind: u8 = unsafe { member(unit, l.unit_object_kind()) };
             Some(UnitView { object: unit, kind, _t: PhantomData })
         })

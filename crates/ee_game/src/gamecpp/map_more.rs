@@ -313,18 +313,17 @@ extern "C" fn host_has_tile(map: *mut c_void, x: c_ulong, y: c_ulong) -> bool {
 
 /// The tile's height, then each of its units back on the ground (`UpdateTiles` 0x1225fa; `PlaceUnitOnGround`).
 extern "C" fn host_settle_tile(map: *mut c_void, x: c_ulong, y: c_ulong, height: f32) {
-    let tile = host_tile(map, x, y) as usize;
-    let l = ee_sim::world::layout::layout();
-    // SAFETY: the live tile's members and its unit nodes, at the world layout's offsets
-    unsafe {
-        *((tile + l.tile_height as usize) as *mut f32) = height;
-        let mut node = *((tile + l.tile_units as usize) as *const usize);
-        while node != 0 {
-            super::map::ee_gamecpp_map_place_on_ground(
-                *((node + l.unit_node_unit as usize) as *const usize) as *mut c_void,
-            );
-            node = *((node + l.unit_node_next as usize) as *const usize);
-        }
+    let tile = host_tile(map, x, y) as *mut ee_sim::world::Tile;
+    if tile.is_null() {
+        return;
+    }
+    // SAFETY: live `Tile` owned by `map`; snapshot units before settling so mutations cannot alias.
+    let units: Vec<u64> = unsafe {
+        (*tile).set_height(height);
+        (*tile).units().to_vec()
+    };
+    for unit in units {
+        super::map::ee_gamecpp_map_place_on_ground(unit as usize as *mut c_void);
     }
 }
 

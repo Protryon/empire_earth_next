@@ -308,7 +308,7 @@ pub(crate) unsafe fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i
             }
             // units round 21 (fork E): node `b`'s unit blocks unit `a`: wider than a tile and not passable by it
             EE_UNITS_UH_NODE_BLOCKS => {
-                let unit = crate::units::uc_view::word(b, layout().unit_node_unit);
+                let unit = crate::world::map::tile_cursor::unit(b);
                 if (*crate::units::rec::class(unit)).mTileSize <= 1 {
                     0
                 } else {

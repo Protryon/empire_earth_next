@@ -251,12 +251,12 @@ fn buildings(x: &Ctx<'_>, op: i32, b: i64, f: &mut [f32; 4]) -> Option<i64> {
             i64::from(o.complex_unit()?.is_built() && o.hit_points() > 0)
         }
         EE_UNITS_UCB_IS_TINTED => i64::from(world_field!(o()?.complex(), mIsTinted)),
-        // SAFETY: a live tile's node list
-        EE_UNITS_UCB_TILE_NODES | EE_UNITS_UCB_TILE_UNITS => unsafe { word(x.a, layout().tile_units) as i64 },
-        // SAFETY: a live tile node's unit
-        EE_UNITS_UCB_GATE_NODE_UNIT | EE_UNITS_UCB_NODE_UNIT => unsafe { word(x.a, layout().unit_node_unit) as i64 },
-        // SAFETY: a live tile node's next node
-        EE_UNITS_UCB_GATE_NODE_NEXT | EE_UNITS_UCB_NODE_NEXT => unsafe { word(x.a, layout().unit_node_next) as i64 },
+        // SAFETY: a live tile
+        EE_UNITS_UCB_TILE_NODES | EE_UNITS_UCB_TILE_UNITS => unsafe {
+            crate::world::map::tile_mut(x.a).map_or(0, |tl| crate::world::map::tile_cursor::first(tl) as i64)
+        },
+        EE_UNITS_UCB_GATE_NODE_UNIT | EE_UNITS_UCB_NODE_UNIT => crate::world::map::tile_cursor::unit(x.a) as i64,
+        EE_UNITS_UCB_GATE_NODE_NEXT | EE_UNITS_UCB_NODE_NEXT => crate::world::map::tile_cursor::next(x.a) as i64,
         EE_UNITS_UCB_TINTED_WALL => {
             let o = o()?;
             i64::from(

@@ -2294,7 +2294,7 @@ pub(crate) unsafe fn uh_map(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f3
             EE_UNITS_UH_NEAREST_FOOTPRINT => {
                 let mut xy = [c as c_long, d as c_long];
                 let [x, y] = &mut xy;
-                let other = *((b + crate::world::layout::layout().unit_node_unit) as usize as *const u64);
+                let other = crate::world::map::tile_cursor::unit(b);
                 crate::units::eu_body::game::ee_units_eu_nearest_footprint_tile(p(resolve(a as u32)), p(other), x, y);
                 UH_XY.set(xy);
                 0

@@ -34,7 +34,6 @@ struct ImpCtx {
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
-    pub(crate) use crate::rts::tile::ffi::ee_rts_tile_add_unit;
     pub(crate) use crate::screens::area_effect_ffi::ee_screens_ae_covers;
 
     pub(crate) use ee_base::error::ee_error_verify;
@@ -329,9 +328,8 @@ pub unsafe extern "C" fn uc_host(
         }
         EE_UNITS_UC_R_RTS_TILE_ADD | EE_UNITS_UCG_TILE_ADD => {
             #[cfg(not(test))]
-            {
-                let units_slot = (a as usize + layout().tile_units as usize) as *mut *mut c_void;
-                *units_slot = sys::ee_rts_tile_add_unit(b as usize as *mut c_void, *units_slot);
+            if a != 0 {
+                (*(a as usize as *mut ee_sim::world::Tile)).add_unit(b as u64);
             }
             0
         }

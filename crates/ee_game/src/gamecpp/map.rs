@@ -28,7 +28,7 @@ use ee_sim::combat::regions::{ee_combat_regions_free, ee_combat_regions_new};
 #[cfg(not(test))]
 use ee_sim::units::cu_more::EE_UNITS_CUM_DO_PLACE_ON_GROUND;
 use ee_sim::units::player_save::EeUnitsPlayerSaveIo;
-use ee_sim::units::tile_sight_host::{ee_units_map_words_free, ee_units_map_words_new, ee_units_map_words_resize};
+use ee_sim::units::tile_sight_host::ee_units_map_words_resize;
 use ee_sim::units::uu_ffi::ee_units_uu_get_tiles_near_point;
 use ee_sim::world::map_fields::{EeMapObjects, EeMapTileRun, EeUnitsMapFields, EeUnitsRtsMapFields};
 use ee_sim::world::unit_arrays::RawArray;
@@ -133,15 +133,13 @@ pub(crate) fn unit_class(unit: P) -> P {
     unsafe { UnitView::of(&t, unit as u64) }.and_then(|u| u.class()).map_or(0, |k| k.handle() as P)
 }
 
-/// A tile's unit node's `mUnit` and `mNext` (an `RTSTileUnitNode`, at the layout's offsets).
+/// A tile's unit cursor's current unit and next cursor (snapshot cursor over `Tile::units`).
 pub(crate) fn node_unit(node: P) -> P {
-    // SAFETY: a live node's pointer member
-    unsafe { *((node + ee_sim::world::layout::layout().unit_node_unit as usize) as *const P) }
+    ee_sim::world::map::tile_cursor::unit(node as u64) as P
 }
 
 pub(crate) fn node_next(node: P) -> P {
-    // SAFETY: as above
-    unsafe { *((node + ee_sim::world::layout::layout().unit_node_next as usize) as *const P) }
+    ee_sim::world::map::tile_cursor::next(node as u64) as P
 }
 
 /// `RTSMap::Create` (rts map.rs; the engine half of the map, folded into EEMap): the tile table and the flat mesh.
@@ -193,7 +191,7 @@ pub(crate) fn map_words(m: P) -> P {
 }
 
 pub(crate) fn map_tile_at(m: P, i: i64) -> P {
-    map_tile_array(m) + i as usize * lay().tile_stride as usize
+    map_tile_array(m) + i as usize * std::mem::size_of::<ee_sim::world::Tile>()
 }
 
 pub(crate) fn map_rts_tile(m: P, i: i64) -> P {
@@ -202,23 +200,18 @@ pub(crate) fn map_rts_tile(m: P, i: i64) -> P {
 }
 
 pub(crate) fn tile_height(t: P) -> f32 {
-    // SAFETY: a live tile's float member
-    unsafe { *(at(t, lay().tile_height) as *const f32) }
+    // SAFETY: a live `Tile`
+    unsafe { (*(t as *const ee_sim::world::Tile)).height() }
 }
 
 pub(crate) fn tile_set_height(t: P, height: f32) {
-    // SAFETY: a live tile's float member
-    unsafe { *(at(t, lay().tile_height) as *mut f32) = height };
-}
-
-pub(crate) fn tile_set_visibility(t: P, m: P, word: i64) {
-    // SAFETY: a live tile's pointer member, into the map's words
-    unsafe { *at(t, lay().tile_visibility) = map_words(m) + word as usize * 4 };
+    // SAFETY: a live `Tile`
+    unsafe { (*(t as *mut ee_sim::world::Tile)).set_height(height) };
 }
 
 pub(crate) fn tile_set_terrain_type(t: P, kind: c_long) {
-    // SAFETY: a live tile's long member
-    unsafe { *(at(t, lay().tile_terrain_type) as *mut c_long) = kind };
+    // SAFETY: a live `Tile`
+    unsafe { (*(t as *mut ee_sim::world::Tile)).set_terrain_type(kind as i32) };
 }
 
 /// The tile `t`'s `GetVisibility(player)`.
@@ -228,17 +221,20 @@ pub(crate) fn tile_visibility(t: P, player: usize) -> c_ulong {
     unsafe { ee_sim::world::view::TileView::of(&r, t as u64) }.map_or(0, |k| k.visibility(player) as c_ulong)
 }
 
-/// `tile->mUnits`: the tile's first unit node (0: none).
+/// `tile->mUnits`: snapshot cursor over the tile's unit list (0: empty).
 pub(crate) fn tile_first_node(t: P) -> P {
-    // SAFETY: a live tile's pointer member
-    unsafe { *at(t, lay().tile_units) }
+    if t == 0 {
+        return 0;
+    }
+    // SAFETY: a live `Tile`
+    unsafe { ee_sim::world::map::tile_cursor::first(&*(t as *const ee_sim::world::Tile)) as P }
 }
 
 /// `tile->mTerrainType`.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn tile_terrain_type(t: P) -> c_long {
-    // SAFETY: a live tile's long member
-    unsafe { *(at(t, lay().tile_terrain_type) as *const c_long) }
+    // SAFETY: a live `Tile`
+    unsafe { (*(t as *const ee_sim::world::Tile)).terrain_type() as c_long }
 }
 
 /// `tile->IsVisibleTo(player)`: the player sees the tile now (its visibility above 0) or sees everything.
@@ -267,47 +263,26 @@ pub(crate) fn tile_seen_by(t: P, player: P) -> bool {
     tile_visibility(t, id as usize) > 1 || sees_all
 }
 
-/// `tile->mDoppelgangers`: the doppelgangers seen on the tile (a 3-pointer `[begin, end, cap]` vector, the tile's
-/// last member; EEGraphics.cpp asserts its place).
+/// `tile->mDoppelgangers`: the doppelgangers seen on the tile.
 pub(crate) fn tile_doppelgangers<'a>(t: P) -> &'a [P] {
-    // SAFETY: a live tile's vector (its elements live while the world is read)
-    unsafe {
-        let v = &*((t + lay().tile_stride as usize - 3 * std::mem::size_of::<P>()) as *const [*const P; 3]);
-        if v[0].is_null() {
-            return &[];
-        }
-        std::slice::from_raw_parts(v[0], v[1].offset_from(v[0]) as usize)
+    if t == 0 {
+        return &[];
     }
+    // SAFETY: a live `Tile` (its elements live while the world is read)
+    unsafe { (*(t as *const ee_sim::world::Tile)).doppelgangers() }
 }
 
-/// `tile->AddDoppelganger(dop)` in pure Rust (grows the 3-pointer `[begin, end, cap]` buffer at the end of `EETile`).
+/// `tile->AddDoppelganger(dop)`.
 ///
 /// # Safety
-/// `tile` is a live `EETile*` from `map_new_tiles`.
+/// `tile` is a live `Tile*` from `map_new_tiles`.
 pub unsafe extern "C" fn ee_gamecpp_tile_add_doppelganger(tile: *mut c_void, dop: *mut c_void) {
-    let dop_off = lay().tile_stride as usize - 3 * std::mem::size_of::<P>();
-    let v = &mut *((tile as usize + dop_off) as *mut [*mut P; 3]);
-    let len = if v[0].is_null() { 0 } else { v[1].offset_from(v[0]) as usize };
-    let cap = if v[0].is_null() { 0 } else { v[2].offset_from(v[0]) as usize };
-    if len == cap {
-        let new_cap = if cap == 0 { 4 } else { cap * 2 };
-        let new_layout = std::alloc::Layout::array::<P>(new_cap).unwrap();
-        let new_ptr = if cap == 0 {
-            std::alloc::alloc(new_layout) as *mut P
-        } else {
-            let old_layout = std::alloc::Layout::array::<P>(cap).unwrap();
-            std::alloc::realloc(v[0].cast(), old_layout, new_layout.size()) as *mut P
-        };
-        assert!(!new_ptr.is_null(), "tile_add_doppelganger allocation failed");
-        v[0] = new_ptr;
-        v[1] = new_ptr.add(len);
-        v[2] = new_ptr.add(new_cap);
+    if !tile.is_null() {
+        (*(tile as *mut ee_sim::world::Tile)).add_doppelganger(dop as P);
     }
-    v[1].write(dop as P);
-    v[1] = v[1].add(1);
 }
 
-/// `map->mTileArray = new EETile[count]` in pure Rust (zero-initialized `EETile`s).
+/// `map->mTileArray = new Tile[count]` with cleared per-tile visibility words.
 ///
 /// # Safety
 /// `m` is a live `EEMap*` whose previous `mTileArray` has been deleted.
@@ -317,15 +292,13 @@ pub(crate) unsafe fn map_new_tiles(m: P, count: usize) {
         objects(m).mTileArray = std::ptr::null_mut();
         return;
     }
-    let stride = lay().tile_stride as usize;
-    let layout = std::alloc::Layout::from_size_align(count * stride, std::mem::align_of::<P>()).unwrap();
-    let ptr = std::alloc::alloc_zeroed(layout);
-    assert!(!ptr.is_null(), "map_new_tiles allocation failed");
-    objects(m).mTileArray = ptr.cast();
+    let words = words_per_tile(rts(m).mU19561C) as usize;
+    let tiles: Box<[ee_sim::world::Tile]> =
+        (0..count).map(|_| ee_sim::world::Tile::with_visibility_words(words)).collect::<Vec<_>>().into_boxed_slice();
+    objects(m).mTileArray = (Box::into_raw(tiles) as *mut ee_sim::world::Tile).cast();
 }
 
-/// `delete[] map->mTileArray` in pure Rust (runs `ee_rts_tile_remove_all_units` and frees each tile's
-/// `mDoppelgangers` buffer, then deallocates the array).
+/// `delete[] map->mTileArray` (clears every tile's unit list and drops the boxed `Tile` slice).
 ///
 /// # Safety
 /// `m` is a live `EEMap*` whose `mTileArray` (if non-null) was allocated by `map_new_tiles`.
@@ -336,26 +309,11 @@ pub(crate) unsafe fn map_delete_tiles(m: P) {
         return;
     }
     let count = fields(m).mTileArrayCount as usize;
-    let stride = lay().tile_stride as usize;
-    let dop_off = stride - 3 * std::mem::size_of::<P>();
-    for i in 0..count {
-        let tile = (arr as usize) + i * stride;
-        #[cfg(not(test))]
-        crate::rts::tile::ffi::ee_rts_tile_remove_all_units(tile as *mut c_void);
-        let v = &mut *((tile + dop_off) as *mut [*mut P; 3]);
-        if !v[0].is_null() {
-            let cap = v[2].offset_from(v[0]) as usize;
-            if cap > 0 {
-                let layout = std::alloc::Layout::array::<P>(cap).unwrap();
-                std::alloc::dealloc(v[0].cast(), layout);
-            }
-            *v = [std::ptr::null_mut(); 3];
-        }
+    let mut tiles = Box::from_raw(std::ptr::slice_from_raw_parts_mut(arr.cast::<ee_sim::world::Tile>(), count));
+    for tile in tiles.iter_mut() {
+        tile.remove_all_units();
     }
-    if count > 0 {
-        let layout = std::alloc::Layout::from_size_align(count * stride, std::mem::align_of::<P>()).unwrap();
-        std::alloc::dealloc(arr.cast(), layout);
-    }
+    drop(tiles);
     objects(m).mTileArray = std::ptr::null_mut();
     fields(m).mTileArrayCount = 0;
 }
@@ -499,14 +457,12 @@ fn dims(m: P) -> EeAppMapDims {
     }
 }
 
-/// EEMap::~EEMap: the region tables, tiles and visibility words freed, the terrain textures unloaded.
+/// EEMap::~EEMap: the region tables and tiles freed, the terrain textures unloaded.
 pub fn ee_gamecpp_map_destroy(map: *mut c_void) {
     let m = map as P;
     free_unit_regions(m);
     free_effect_regions(m);
     h(O::MpDeleteTiles, m, &[]);
-    // SAFETY: the map's words (Rust's)
-    unsafe { ee_units_map_words_free(map_words(m) as *mut u32) };
     // SAFETY: the map's mesh
     let water = unsafe { ee_ge_tm_get(mesh(m), EeGeTmVal::GlobalWaterSetId) };
     terrain_mesh(m, water as i64, false);
@@ -523,31 +479,26 @@ pub fn ee_gamecpp_map_destroy(map: *mut c_void) {
     }
 }
 
-/// EEMap::CreateTile: the next reserved tile at the height, with its slice of the visibility words.
+/// EEMap::CreateTile: the next reserved tile at the height.
 pub fn ee_gamecpp_map_create_tile(map: *mut c_void, height: f32) -> *mut c_void {
     let m = map as P;
-    let players = rts(m).mU19561C;
     let next = fields(m).mNextTile;
     let tile = map_tile_at(m, next as i64);
     tile_set_height(tile, height);
-    tile_set_visibility(tile, m, words_per_tile(players).wrapping_mul(next) as i64);
     fields(m).mNextTile = next.wrapping_add(1);
     tile as *mut c_void
 }
 
-/// EEMap::ReserveTiles: the tiles and cleared visibility words (two players a word), the old ones dropped.
+/// EEMap::ReserveTiles: the tiles and cleared per-tile visibility words, the old ones dropped.
 pub fn ee_gamecpp_map_reserve_tiles(map: *mut c_void, count: c_ulong) {
     let m = map as P;
-    let words = words_per_tile(rts(m).mU19561C);
     if map_tile_array(m) != 0 {
         h(O::MpDeleteTiles, m, &[]);
-        // SAFETY: the map's words (Rust's)
-        unsafe { ee_units_map_words_free(map_words(m) as *mut u32) };
         objects(m).mTileArray = std::ptr::null_mut();
         objects(m).mVisibilityWords = std::ptr::null_mut();
     }
     h(O::MpNewTiles, m, &[count as i64]);
-    objects(m).mVisibilityWords = ee_units_map_words_new(words.wrapping_mul(count) as u64);
+    objects(m).mVisibilityWords = std::ptr::null_mut();
     fields(m).mNextTile = 0;
     fields(m).mTileArrayCount = count;
 }
@@ -777,9 +728,7 @@ pub fn ee_gamecpp_map_load_tile(
 ) -> *mut c_void {
     let m = map as P;
     let next = fields(m).mNextTile;
-    let players = rts(m).mU19561C;
     let tile = map_tile_at(m, next as i64);
-    tile_set_visibility(tile, m, words_per_tile(players).wrapping_mul(next) as i64);
     fields(m).mNextTile = next.wrapping_add(1);
     if major == 0 && minor <= 0x2e {
         let mut terrain: c_ulong = 0;
@@ -992,7 +941,7 @@ pub fn ee_gamecpp_map_sight_record(
     }
     let array = map_tile_array(m) as u64;
     let count = fields(m).mTileArrayCount as u64;
-    let size = lay().tile_stride;
+    let size = std::mem::size_of::<ee_sim::world::Tile>() as u64;
     let index = tile_index(tile, array, count, size);
     let mesh = super::rast::mesh_of(m);
     // SAFETY: the caller's arguments, the world's map

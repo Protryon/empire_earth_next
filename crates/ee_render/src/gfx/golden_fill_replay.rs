@@ -102,24 +102,6 @@ pub(crate) struct FPlayer {
 
 #[repr(C)]
 #[derive(Default)]
-struct FTile {
-    terrain: c_long,
-    units: usize,
-    visibility: usize,
-    height: f32,
-    ai: i8,
-    words: [u32; 2],
-}
-
-#[repr(C)]
-#[derive(Default)]
-struct FNode {
-    unit: usize,
-    next: usize,
-}
-
-#[repr(C)]
-#[derive(Default)]
 struct FMap {
     rts: EeUnitsRtsMapFields,
     fields: EeUnitsMapFields,
@@ -144,14 +126,7 @@ pub(crate) fn register_layout() {
             complex_next_part: offset_of!(FUnit, next_part) as u64,
             action_type: offset_of!(FCommand, kind) as u64,
             map_tiles: offset_of!(FMap, tiles) as u64,
-            tile_stride: std::mem::size_of::<FTile>() as u64,
-            tile_terrain_type: offset_of!(FTile, terrain) as u64,
-            tile_units: offset_of!(FTile, units) as u64,
-            tile_visibility: offset_of!(FTile, visibility) as u64,
-            tile_height: offset_of!(FTile, height) as u64,
-            tile_ai_value: offset_of!(FTile, ai) as u64,
-            unit_node_unit: offset_of!(FNode, unit) as u64,
-            unit_node_next: offset_of!(FNode, next) as u64,
+            tile_units: offset_of!(ee_sim::world::Tile, units_len) as u64,
             ..EeWorldLayout::default()
         };
         assert!(ee_sim::world::layout::set(l), "the test's layout");
@@ -478,9 +453,8 @@ struct World {
     classes: Vec<Box<FClass>>,
     stats: Vec<Box<FStats>>,
     players: Vec<Box<FPlayer>>,
-    tiles: Vec<Box<FTile>>,
+    tiles: Vec<Box<ee_sim::world::Tile>>,
     tile_pointers: Vec<usize>,
-    nodes: Vec<Box<FNode>>,
     goals: Vec<Box<FGoal>>,
     commands: Vec<Box<FCommand>>,
     cargo_lists: Vec<Vec<usize>>,
@@ -496,7 +470,6 @@ fn build(g: &Golden, f: &KFrame) -> World {
         players: vec![],
         tiles: vec![],
         tile_pointers: vec![],
-        nodes: vec![],
         goals: vec![],
         commands: vec![],
         cargo_lists: vec![],
@@ -536,15 +509,15 @@ fn build(g: &Golden, f: &KFrame) -> World {
         w.players.push(Box::new(p));
     }
     for _ in 0..64 * 64 {
-        w.tiles.push(Box::default());
+        w.tiles.push(Box::new(ee_sim::world::Tile::with_visibility_words(2)));
     }
     for ((x, y), count, _) in &f.tiles {
         let tile = &mut w.tiles[(*y * 64 + *x) as usize];
-        tile.words = [count | count << 16; 2];
+        tile.set_visibility_word(0, count | count << 16);
+        tile.set_visibility_word(1, count | count << 16);
     }
     for (i, t) in w.tiles.iter_mut().enumerate() {
-        t.visibility = addr(&t.words);
-        t.height = map_z((i % 64) as f32, (i / 64) as f32);
+        t.set_height(map_z((i % 64) as f32, (i / 64) as f32));
     }
     w.tile_pointers = w.tiles.iter().map(|t| addr(&**t)).collect();
     w.map.rts.mSize = 64;
@@ -614,13 +587,10 @@ fn build(g: &Golden, f: &KFrame) -> World {
     }
     for ((x, y), _, ids) in &f.tiles {
         let tile = &mut w.tiles[(*y * 64 + *x) as usize];
-        // the list as printed, first node first
-        let mut next = 0;
+        // the list as printed, first entry first (H5 prepend order)
         for id in ids.iter().rev() {
-            w.nodes.push(Box::new(FNode { unit: handles[w.by_id[id]], next }));
-            next = addr(&**w.nodes.last().unwrap());
+            tile.add_unit_raw(handles[w.by_id[id]] as u64);
         }
-        tile.units = next;
     }
     let current = &mut w.players[f.current];
     let viewed = if f.viewed >= 0 { handles[w.by_id[&(f.viewed as u32)]] } else { 0 };
@@ -1085,7 +1055,7 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
                 let tile = TileView::of(&t, tile_handle).unwrap();
                 let player = PlayerView::of(&t, current).unwrap();
                 let facts = unit_drawn_facts(unit, tile, player, f.free, 7, 9);
-                let words = w.tiles[(k.tile.1 * 64 + k.tile.0) as usize].words[0];
+                let words = w.tiles[(k.tile.1 * 64 + k.tile.0) as usize].visibility_word(0).unwrap_or(0);
                 assert_eq!(facts.seen, (words >> ((f.current & 1) << 4) & 0xff) > 1);
                 assert_eq!(
                     (facts.food, facts.has_complex, facts.category, facts.owner_id, facts.unit_type, facts.tile_size),

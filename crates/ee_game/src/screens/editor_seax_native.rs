@@ -21,7 +21,6 @@ use ee_sim::units::cu_body::{EE_UNITS_CU_DO_SET_ANIMATION, EE_UNITS_CU_DO_SET_BU
 use ee_sim::units::cu_cargo::{EE_UNITS_CU_DO_KILL_CARGO, EE_UNITS_CU_DO_LOAD_CARGO};
 use ee_sim::units::player_lists::EE_UNITS_LISTS_PENDING;
 use ee_sim::units::unit_calls::{EE_UNITS_VC_KILL, EE_UNITS_VC_LOAD_MEDIA};
-use ee_sim::world::layout::layout;
 
 /// cbindgen:ignore
 mod sys {
@@ -120,7 +119,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
     let mesh = || crate::gamecpp::rast::world_mesh() as *mut EeGeTerrainMesh;
     let tile = |x: i32, y: i32| crate::gamecpp::map::map_tile(map() as usize, x as i64, y as i64);
     // a tile's or a tile unit node's member at the world layout's offset
-    let member = |object: usize, offset: u64| (object + offset as usize) as *mut usize;
+    let _member = |object: usize, offset: u64| (object + offset as usize) as *mut usize;
     let qv = q as *mut c_void;
     // SAFETY: (every call and read) the live objects' records and the Rust exports the C++ statements called
     unsafe {
@@ -348,18 +347,27 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 tm::ee_ge_tm_tile_edit(mesh(), u(0), u(1), 5, (i(2) != 0) as c_ulong);
                 0
             }
-            // the map's tiles and their unit nodes
+            // the map's tiles and their unit lists
             SEA_TILE => (tile(i(0), i(1)) != 0) as isize,
             EE_SCREENS_SEAX_TILE => tile(i(0), i(1)) as isize,
-            EE_SCREENS_SEAX_TILE_FIRST_NODE => *member(p, layout().tile_units) as isize,
-            EE_SCREENS_SEAX_NODE_NEXT => *member(p, layout().unit_node_next) as isize,
-            EE_SCREENS_SEAX_NODE_UNIT => *member(p, layout().unit_node_unit) as isize,
+            EE_SCREENS_SEAX_TILE_FIRST_NODE => {
+                if p == 0 {
+                    0
+                } else {
+                    ee_sim::world::map::tile_cursor::first(&*(p as *const ee_sim::world::Tile)) as isize
+                }
+            }
+            EE_SCREENS_SEAX_NODE_NEXT => ee_sim::world::map::tile_cursor::next(p as u64) as isize,
+            EE_SCREENS_SEAX_NODE_UNIT => ee_sim::world::map::tile_cursor::unit(p as u64) as isize,
             EE_SCREENS_SEAX_TILE_HEIGHT => {
-                *f = *(member(p, layout().tile_height) as *const f32);
+                *f = (*(p as *const ee_sim::world::Tile)).height();
                 0
             }
             EE_SCREENS_SEAX_TILE_SET_HEIGHT => {
-                *(member(tile(i(0), i(1)), layout().tile_height) as *mut f32) = *f;
+                let t = tile(i(0), i(1));
+                if t != 0 {
+                    (*(t as *mut ee_sim::world::Tile)).set_height(*f);
+                }
                 0
             }
             SEP_TERRAIN_PITCH => {

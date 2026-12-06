@@ -1440,9 +1440,8 @@ pub(crate) fn button_set_face(button: usize, bitmap: usize, control: usize) {
 }
 
 fn tile_height(tile: usize) -> f32 {
-    let off = ee_sim::world::layout::layout().tile_height as usize;
-    // SAFETY: live `EETile`
-    unsafe { *((tile + off) as *const f32) }
+    // SAFETY: live `Tile`
+    unsafe { (*(tile as *const ee_sim::world::Tile)).height() }
 }
 
 pub(crate) fn shim_tile_height() -> f32 {
@@ -2630,9 +2629,7 @@ pub(crate) fn md_tile_seen(call: usize) -> bool {
             return true;
         }
         let pid = (*r::pl_rts(pl)).mPlayerID as usize;
-        let vis_ptr = *((tile + ee_sim::world::layout::layout().tile_visibility as usize) as *const *const u32);
-        let word = *vis_ptr.add(pid >> 1);
-        ((word >> ((pid & 1) << 4)) & 0xff) > 1
+        (*(tile as *const ee_sim::world::Tile)).visibility(pid) > 1
     }
 }
 

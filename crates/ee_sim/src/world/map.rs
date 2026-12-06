@@ -4,11 +4,7 @@
 //! `EeMapObjects` / `MapHead`, manual 3-pointer doppelganger buffers, and raw visibility word
 //! allocations with plain Rust `Map` and `Tile` structs owned by `World`.
 
-use std::ffi::{c_long, c_ulong, c_void};
-
-use crate::combat::regions::EeCombatUnitRegions;
 use crate::ids::TilePos;
-use crate::world::cxx::{EeCxxCriticalSection, EeCxxTerrainMesh};
 use crate::world::map_fields::{EeMapColoredRectangle, EeMapTileRun, EeUnitsMapFields, EeUnitsRtsMapFields};
 
 /// Visibility words per tile for `players` (two players per 32-bit word).
@@ -34,7 +30,7 @@ pub struct Tile {
     /// Per-tile visibility words (two players per `u32`, low byte of each 16-bit half).
     visibility: Vec<u32>,
     /// Building doppelganger handles visible on this tile.
-    doppelgangers: Vec<u64>,
+    doppelgangers: Vec<usize>,
 }
 
 impl Tile {
@@ -65,8 +61,8 @@ impl Tile {
 
     /// Sets terrain kind (`mTerrainType`).
     #[inline]
-    pub fn set_terrain_type(&mut self, kind: i32) {
-        self.terrain_type = kind;
+    pub fn set_terrain_type(&mut self, terrain: i32) {
+        self.terrain_type = terrain;
     }
 
     /// Tile elevation (`mHeight`).
@@ -193,16 +189,6 @@ impl Tile {
         &mut self.visibility
     }
 
-    /// Pointer to the tile's visibility words (null if empty), for transitional callers.
-    #[inline]
-    pub fn visibility_words_ptr(&mut self) -> *mut u32 {
-        if self.visibility.is_empty() {
-            std::ptr::null_mut()
-        } else {
-            self.visibility.as_mut_ptr()
-        }
-    }
-
     /// Reads visibility word `word`, or `None` if out of bounds.
     #[inline]
     pub fn visibility_word(&self, word: usize) -> Option<u32> {
@@ -232,18 +218,18 @@ impl Tile {
 
     /// Building doppelganger handles on this tile.
     #[inline]
-    pub fn doppelgangers(&self) -> &[u64] {
+    pub fn doppelgangers(&self) -> &[usize] {
         &self.doppelgangers
     }
 
     /// Appends a doppelganger handle to this tile.
     #[inline]
-    pub fn add_doppelganger(&mut self, dop: u64) {
+    pub fn add_doppelganger(&mut self, dop: usize) {
         self.doppelgangers.push(dop);
     }
 
     /// Removes the first matching doppelganger handle, if present.
-    pub fn remove_doppelganger(&mut self, dop: u64) {
+    pub fn remove_doppelganger(&mut self, dop: usize) {
         if let Some(pos) = self.doppelgangers.iter().position(|&d| d == dop) {
             self.doppelgangers.remove(pos);
         }
@@ -283,7 +269,7 @@ pub struct Map {
     /// Continent outline tile runs (`mTileRuns`).
     pub tile_runs: Vec<EeMapTileRun>,
     /// Legacy `mL1955EC` member (zeroed on construct).
-    pub l1955ec: c_long,
+    pub l1955ec: i32,
 }
 
 impl Default for Map {
@@ -429,7 +415,7 @@ impl Map {
         self.words_per_tile = wpt;
         self.tiles = (0..count).map(|_| Tile::with_visibility_words(wpt)).collect();
         self.fields.mNextTile = 0;
-        self.fields.mTileArrayCount = count as c_ulong;
+        self.fields.mTileArrayCount = count as _;
     }
 
     /// Allocates a cleared `size * size` tile grid (`None` everywhere).
@@ -443,7 +429,7 @@ impl Map {
         let tile = self.tiles.get_mut(next)?;
         tile.height = height;
         let handle = tile.as_handle();
-        self.fields.mNextTile = (next + 1) as c_ulong;
+        self.fields.mNextTile = (next + 1) as _;
         Some((next as u32, handle))
     }
 
@@ -478,49 +464,127 @@ impl Map {
             tile.resize_visibility(new_words);
         }
         self.words_per_tile = new_words;
-        self.rts.mU19561C = players as c_ulong;
+        self.rts.mU19561C = players as _;
     }
 
     // ---- Opaque external handles stored as `usize` for `Send + Sync` ----
 
     #[inline]
-    pub fn unit_regions(&self) -> *mut EeCombatUnitRegions {
-        self.unit_regions as *mut EeCombatUnitRegions
+    pub fn unit_regions_handle(&self) -> usize {
+        self.unit_regions
     }
 
     #[inline]
-    pub fn set_unit_regions(&mut self, ptr: *mut EeCombatUnitRegions) {
-        self.unit_regions = ptr as usize;
+    pub fn set_unit_regions_handle(&mut self, handle: usize) {
+        self.unit_regions = handle;
     }
 
     #[inline]
-    pub fn effect_regions(&self) -> *mut c_void {
-        self.effect_regions as *mut c_void
+    pub fn effect_regions_handle(&self) -> usize {
+        self.effect_regions
     }
 
     #[inline]
-    pub fn set_effect_regions(&mut self, ptr: *mut c_void) {
-        self.effect_regions = ptr as usize;
+    pub fn set_effect_regions_handle(&mut self, handle: usize) {
+        self.effect_regions = handle;
     }
 
     #[inline]
-    pub fn terrain_mesh(&self) -> *mut EeCxxTerrainMesh {
-        self.terrain_mesh as *mut EeCxxTerrainMesh
+    pub fn terrain_mesh_handle(&self) -> usize {
+        self.terrain_mesh
     }
 
     #[inline]
-    pub fn set_terrain_mesh(&mut self, ptr: *mut EeCxxTerrainMesh) {
-        self.terrain_mesh = ptr as usize;
+    pub fn set_terrain_mesh_handle(&mut self, handle: usize) {
+        self.terrain_mesh = handle;
     }
 
     #[inline]
-    pub fn colored_rectangles_lock(&self) -> *mut EeCxxCriticalSection {
-        self.colored_rectangles_lock as *mut EeCxxCriticalSection
+    pub fn colored_rectangles_lock_handle(&self) -> usize {
+        self.colored_rectangles_lock
     }
 
     #[inline]
-    pub fn set_colored_rectangles_lock(&mut self, ptr: *mut EeCxxCriticalSection) {
-        self.colored_rectangles_lock = ptr as usize;
+    pub fn set_colored_rectangles_lock_handle(&mut self, handle: usize) {
+        self.colored_rectangles_lock = handle;
+    }
+}
+
+/// Borrows a live [`Tile`] mutably from its transitional `u64` handle (`None` for 0).
+///
+/// # Safety
+/// `handle` is 0 or a live `Tile` owned by the active `Map` with no aliasing references.
+#[inline]
+pub unsafe fn tile_mut<'a>(handle: u64) -> Option<&'a mut Tile> {
+    (handle != 0).then(|| &mut *(handle as usize as *mut Tile))
+}
+
+/// Snapshot cursor over a [`Tile`]'s unit list for legacy `FIRST_NODE` / `NODE_UNIT` / `NODE_NEXT`
+/// op handlers, replacing raw `TileUnitNode` linked lists and `NODE_POOL`.
+///
+/// Uses a fixed 128-slot ring buffer so early loop breaks never leak and mutations to `tile.units`
+/// during iteration cannot invalidate the cursor.
+pub mod tile_cursor {
+    use std::sync::Mutex;
+
+    use super::Tile;
+
+    const SLOTS: usize = 128;
+
+    struct Ring {
+        slots: Vec<Vec<u64>>,
+        next: usize,
+    }
+
+    impl Ring {
+        const fn new() -> Self {
+            Self { slots: Vec::new(), next: 0 }
+        }
+    }
+
+    static RING: Mutex<Ring> = Mutex::new(Ring::new());
+
+    /// Starts a cursor over `tile`'s units in H5 order, or returns `0` if empty.
+    pub fn first(tile: &Tile) -> u64 {
+        let units = tile.units();
+        if units.is_empty() {
+            return 0;
+        }
+        let mut ring = RING.lock().unwrap_or_else(|e| e.into_inner());
+        if ring.slots.is_empty() {
+            ring.slots.resize_with(SLOTS, Vec::new);
+        }
+        let slot = ring.next & (SLOTS - 1);
+        ring.next = ring.next.wrapping_add(1);
+        ring.slots[slot].clear();
+        ring.slots[slot].extend_from_slice(units);
+        ((slot as u64 + 1) << 32) | 0
+    }
+
+    /// Returns the unit handle at `cursor` (`0` if invalid or `0`).
+    pub fn unit(cursor: u64) -> u64 {
+        if cursor == 0 {
+            return 0;
+        }
+        let slot = ((cursor >> 32) as usize).wrapping_sub(1);
+        let idx = (cursor & 0xFFFF_FFFF) as usize;
+        let ring = RING.lock().unwrap_or_else(|e| e.into_inner());
+        ring.slots.get(slot).and_then(|v| v.get(idx).copied()).unwrap_or(0)
+    }
+
+    /// Advances `cursor` to the next unit, or returns `0` at the end.
+    pub fn next(cursor: u64) -> u64 {
+        if cursor == 0 {
+            return 0;
+        }
+        let slot = ((cursor >> 32) as usize).wrapping_sub(1);
+        let next_idx = ((cursor & 0xFFFF_FFFF) as usize).wrapping_add(1);
+        let ring = RING.lock().unwrap_or_else(|e| e.into_inner());
+        if ring.slots.get(slot).is_some_and(|v| next_idx < v.len()) {
+            ((slot as u64 + 1) << 32) | (next_idx as u64)
+        } else {
+            0
+        }
     }
 }
 

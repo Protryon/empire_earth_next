@@ -325,12 +325,7 @@ pub unsafe extern "C" fn uu_host_sound_view(which: i32, location: *const [f32; 3
             let pl = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as P;
             let pl_id = (*rec::pl_rts(pl)).mPlayerID;
             let sees_all = (*rec::pl_rts(pl)).mSeesAll;
-            let vis = if sees_all {
-                2
-            } else {
-                let words = *((tile + ee_sim::world::layout::layout().tile_visibility as usize) as *const *const u32);
-                ((*words.add((pl_id >> 1) as usize) >> ((pl_id & 1) << 4)) & 0xff) as u32
-            };
+            let vis = if sees_all { 2 } else { (*(tile as *const ee_sim::world::Tile)).visibility(pl_id as usize) };
             if vis > 1 {
                 1.0
             } else {
@@ -371,8 +366,9 @@ pub unsafe extern "C" fn uu_host_sound_view(which: i32, location: *const [f32; 3
 pub unsafe extern "C" fn uu_host_world(which: i32, a: u64, b: u64, _c: u64, _x: i32, _y: i32, _f: f32) -> u64 {
     match which {
         25 => {
-            let slot = (a as usize + ee_sim::world::layout::layout().tile_units as usize) as *mut usize;
-            *slot = crate::rts::tile::add_unit_node(b as usize, *slot);
+            if a != 0 {
+                (*(a as usize as *mut ee_sim::world::Tile)).add_unit(b);
+            }
             0
         }
         35 => {

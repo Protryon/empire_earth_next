@@ -2407,14 +2407,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::TlEraseImage => {
-                let off = layout().tile_stride as usize - 3 * core::mem::size_of::<usize>();
-                let v = &mut *((p + off) as *mut [*mut *mut c_void; 3]);
-                let idx = a[0] as usize;
-                let len = v[1].offset_from(v[0]) as usize;
-                if idx < len {
-                    core::ptr::copy(v[0].add(idx + 1), v[0].add(idx), len - idx - 1);
-                    v[1] = v[1].sub(1);
-                }
+                (*(p as *mut ee_sim::world::Tile)).remove_doppelganger_at(a[0] as usize);
                 0
             }
             O::PlHotKeyAdd => {
@@ -2513,30 +2506,11 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 use ee_sim::scenario::elements::EeScenarioManagerData;
                 use ee_sim::world::heads::MapHead;
                 use ee_sim::world::map_fields::EeMapObjects;
-                use ee_sim::world::{UnitClass, UnitClassUpgrade};
-                #[repr(C)]
-                struct EeTileObj {
-                    terrain_type: c_long,
-                    units: *mut c_void,
-                    visibility: *mut u32,
-                    height: f32,
-                    ai_value: i8,
-                    doppelgangers: [*mut c_void; 3],
-                }
-                const _: () = assert!(
-                    size_of::<EeTileObj>() - 3 * size_of::<*mut c_void>() == offset_of!(EeTileObj, doppelgangers)
-                );
+                use ee_sim::world::{Tile, UnitClass, UnitClassUpgrade};
                 let mut layout = ee_sim::world::EeWorldLayout::default();
                 super::unit_objs::world_layout_fill(&mut layout);
                 layout.size = size_of::<ee_sim::world::EeWorldLayout>() as u64;
-                layout.tile_stride = size_of::<EeTileObj>() as u64;
-                layout.tile_terrain_type = offset_of!(EeTileObj, terrain_type) as u64;
-                layout.tile_units = offset_of!(EeTileObj, units) as u64;
-                layout.tile_visibility = offset_of!(EeTileObj, visibility) as u64;
-                layout.tile_height = offset_of!(EeTileObj, height) as u64;
-                layout.tile_ai_value = offset_of!(EeTileObj, ai_value) as u64;
-                layout.unit_node_unit = offset_of!(crate::rts::tile::TileUnitNode, unit) as u64;
-                layout.unit_node_next = offset_of!(crate::rts::tile::TileUnitNode, next) as u64;
+                layout.tile_units = offset_of!(Tile, units_len) as u64;
                 layout.unit_class_fields = offset_of!(UnitClass, fields) as u64;
                 layout.class_links = offset_of!(UnitClass, links) as u64;
                 layout.rts_world_fields = offset_of!(gobj::WorldM, rts) as u64;

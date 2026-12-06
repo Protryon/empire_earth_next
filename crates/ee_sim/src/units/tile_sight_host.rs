@@ -59,10 +59,9 @@ impl SightWorld for Game<'_> {
         self.tile_view(tile).and_then(|t| t.visibility_word(w)).unwrap_or(0)
     }
     fn set_word(&mut self, tile: u64, w: usize, value: u32) {
-        let Some(words) = self.tile_view(tile).map(|t| t.visibility_words_ptr()) else { return };
-        if !words.is_null() {
-            // SAFETY: one of the tile's words in the map's visibility words (the caller's index is the player's)
-            unsafe { words.add(w).write(value) };
+        // SAFETY: a live `Tile` of the map
+        if let Some(t) = unsafe { crate::world::map::tile_mut(tile) } {
+            t.set_visibility_word(w, value);
         }
     }
     fn player_id(&mut self, player: u64) -> u32 {
@@ -231,46 +230,33 @@ pub unsafe fn ee_units_map_words_free(words: *mut u32) {
     unsafe { crate::units::map_words::free(words) }
 }
 
-/// `EEMap::SetPlayerCount`'s new words for map `map`: `tiles * new_words` words, each tile found (y outer, x inner)
-/// given the next old slice's words and pointed at its new slice; the old buffer freed. Returns the new buffer.
+/// `EEMap::SetPlayerCount`'s visibility word resize for map `map`: resizes every live tile's
+/// `visibility` vector to `new_words`, preserving existing counts.
 ///
 /// # Safety
-/// `map` is a live map, `old` null or its live buffer of `old_words` words a tile.
+/// `map` is a live map.
 pub unsafe fn ee_units_map_words_resize(
     map: u64,
-    old: *mut u32,
-    tiles: u64,
-    old_words: u64,
+    _old: *mut u32,
+    _tiles: u64,
+    _old_words: u64,
     new_words: u64,
 ) -> *mut u32 {
-    // SAFETY: the C++ holds the map (its own member function)
+    // SAFETY: the caller holds the live map
     let token = unsafe { WorldRead::begin() };
-    let mut found = Vec::new();
-    if !old.is_null() {
-        // SAFETY: the caller's contract
-        if let Some(m) = unsafe { MapView::of(&token, map) } {
-            let size = m.size();
-            for y in 0..size {
-                for x in 0..size {
-                    if let Some(t) = m.tile(x, y) {
-                        found.push(t.handle());
+    // SAFETY: the caller's contract
+    if let Some(m) = unsafe { MapView::of(&token, map) } {
+        let size = m.size();
+        for y in 0..size {
+            for x in 0..size {
+                if let Some(t) = m.tile(x, y) {
+                    // SAFETY: live tile owned by the map
+                    if let Some(tile) = unsafe { crate::world::map::tile_mut(t.handle()) } {
+                        tile.resize_visibility(new_words as usize);
                     }
                 }
             }
         }
     }
-    let at = crate::world::layout::layout().tile_visibility as usize;
-    // SAFETY: the caller's contract; each found tile is live and its `mVisibility` member at `at`
-    unsafe {
-        let words = crate::units::map_words::resize(
-            old,
-            &found,
-            tiles as usize,
-            old_words as usize,
-            new_words as usize,
-            |t, p| ((t as usize + at) as *mut *mut u32).write(p),
-        );
-        crate::units::map_words::free(old);
-        words
-    }
+    std::ptr::null_mut()
 }

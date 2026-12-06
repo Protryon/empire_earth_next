@@ -11,8 +11,6 @@ use crate::units::ghost_body::*;
 use crate::units::ghost_make::*;
 use crate::units::ghost_more::*;
 use crate::units::obj_fields::EeUnitsGhostFields;
-use crate::units::uc_view::word;
-use crate::world::layout::layout;
 use crate::world::view::{ClassView, UnitView, WorldRead, WorldView};
 use crate::world_field;
 use std::os::raw::c_long;
@@ -191,10 +189,8 @@ pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<
                 y
             }
         }
-        // SAFETY: a live tile node's members
-        EE_UNITS_GHOST_NODE_UNIT => unsafe { word(a, layout().unit_node_unit) as i64 },
-        // SAFETY: as above
-        EE_UNITS_GHOST_NODE_NEXT => unsafe { word(a, layout().unit_node_next) as i64 },
+        EE_UNITS_GHOST_NODE_UNIT => crate::world::map::tile_cursor::unit(a) as i64,
+        EE_UNITS_GHOST_NODE_NEXT => crate::world::map::tile_cursor::next(a) as i64,
         EE_UNITS_GHOST_UNIT_TINTED => {
             let c = o()?.complex_unit();
             i64::from(c.is_some_and(|c| world_field!(c.complex(), mIsTinted)))
@@ -220,9 +216,8 @@ pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<
         }
         EE_UNITS_GHOST_TILE_FIRST_NODE => {
             let map = WorldView::global(&t)?.map()?;
-            // SAFETY: a live tile's node list
             map.tile(b as c_long as i64, c as c_long as i64)
-                .map_or(0, |k| unsafe { word(k.handle(), layout().tile_units) } as i64)
+                .map_or(0, |k| crate::world::map::tile_cursor::first(k.as_tile()) as i64)
         }
         // units round 19: the world's ghost list and the shutdown flag are Rust's
         EE_UNITS_GHOST_GHOST_AT => crate::app::ghosts::ee_app_ghost_at(b as usize) as usize as i64,

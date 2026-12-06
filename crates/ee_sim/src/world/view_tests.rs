@@ -74,25 +74,6 @@ fn fake<T>(v: usize) -> *mut T {
 
 #[repr(C)]
 #[derive(Default)]
-pub(crate) struct FakeTile {
-    pub(crate) vptr: usize,
-    pub(crate) terrain: c_long,
-    pub(crate) units: usize,
-    pub(crate) visibility: usize,
-    pub(crate) height: f32,
-    pub(crate) ai: i8,
-}
-
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct FakeNode {
-    pub(crate) vptr: usize,
-    pub(crate) unit: usize,
-    pub(crate) next: usize,
-}
-
-#[repr(C)]
-#[derive(Default)]
 pub(crate) struct FakeMap {
     pub(crate) rts: EeUnitsRtsMapFields,
     pub(crate) fields: EeUnitsMapFields,
@@ -137,14 +118,7 @@ pub(crate) fn fake_layout() -> EeWorldLayout {
         map_tile_array: 0,
         map_visibility_words: 0,
         map_unit_regions: 0,
-        tile_stride: std::mem::size_of::<FakeTile>() as u64,
-        tile_terrain_type: offset_of!(FakeTile, terrain) as u64,
-        tile_units: offset_of!(FakeTile, units) as u64,
-        tile_visibility: offset_of!(FakeTile, visibility) as u64,
-        tile_height: offset_of!(FakeTile, height) as u64,
-        tile_ai_value: offset_of!(FakeTile, ai) as u64,
-        unit_node_unit: offset_of!(FakeNode, unit) as u64,
-        unit_node_next: offset_of!(FakeNode, next) as u64,
+        tile_units: offset_of!(crate::world::Tile, units_len) as u64,
         ..Default::default()
     }
 }
@@ -167,10 +141,8 @@ pub(crate) struct Fixture {
     pub(crate) goal: Box<FakeGoal>,
     pub(crate) action: Box<u32>,
     pub(crate) map: Box<FakeMap>,
-    pub(crate) tiles: Vec<FakeTile>,
+    pub(crate) tiles: Vec<crate::world::Tile>,
     pub(crate) tile_array: Box<[usize; 4]>,
-    pub(crate) visibility: Box<[u32; 6]>,
-    pub(crate) nodes: Vec<FakeNode>,
 }
 
 pub(crate) fn fixture() -> Fixture {
@@ -186,10 +158,8 @@ pub(crate) fn fixture() -> Fixture {
         goal: Box::default(),
         action: Box::new(5000),
         map: Box::default(),
-        tiles: (0..3).map(|_| FakeTile::default()).collect(),
+        tiles: (0..3).map(|_| crate::world::Tile::with_visibility_words(2)).collect(),
         tile_array: Box::new([0; 4]),
-        visibility: Box::new([0; 6]),
-        nodes: (0..2).map(|_| FakeNode::default()).collect(),
     };
     // the class and stats
     f.class.fields.mCategory = 6;
@@ -212,13 +182,12 @@ pub(crate) fn fixture() -> Fixture {
     *f.tile_array = [tile_addrs[0], 0, tile_addrs[1], tile_addrs[2]];
     f.map.tiles = f.tile_array.as_ptr() as usize;
     for (i, t) in f.tiles.iter_mut().enumerate() {
-        t.terrain = i as c_long + 1;
-        t.height = 0.5 * i as f32;
-        t.ai = -3 + i as i8;
-        t.visibility = f.visibility.as_ptr() as usize + 8 * i;
+        t.set_terrain_type(i as i32 + 1);
+        t.set_height(0.5 * i as f32);
+        t.set_ai_value(-3 + i as i8);
     }
-    f.visibility[0] = 0x0002_0102;
-    f.visibility[1] = 0x0000_00ff;
+    f.tiles[0].set_visibility_word(0, 0x0002_0102);
+    f.tiles[0].set_visibility_word(1, 0x0000_00ff);
     // the units
     f.tree.rts.mObjectKind.mValue = 1;
     f.tree.rts.mUnitID = 0x0100_0001;
@@ -287,10 +256,9 @@ pub(crate) fn fixture() -> Fixture {
     f.soldier.rts.mPlayer = player as *mut _;
     f.tree.rts.mTile = tile_addrs[0] as *mut _;
     f.soldier.rts.mTile = tile_addrs[2] as *mut _;
-    // tile 0 holds the tree and a node of no unit; tile 2 the soldier
-    f.nodes[0].unit = addr(&*f.tree);
-    f.nodes[0].next = addr(&f.nodes[1]);
-    f.tiles[0].units = addr(&f.nodes[0]);
+    // tile 0 holds the tree and a 0 entry (H5 prepend order: insert 0 first, then tree)
+    f.tiles[0].add_unit_raw(0);
+    f.tiles[0].add_unit_raw(addr(&*f.tree) as u64);
     // the world: slot 1 and the map
     f.world.rts.mPlayers[1] = player as *mut _;
     f.world.rts.mMap = addr(&*f.map) as *mut _;
