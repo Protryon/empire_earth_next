@@ -124,7 +124,7 @@ pub trait Stream {
 /// The C ABI's stream: a context and the I/O callback (`value` the field or local the operation reads or writes).
 pub struct EeScenarioStream {
     pub ctx: *mut c_void,
-    pub io: unsafe extern "C" fn(ctx: *mut c_void, op: u32, slot: u32, index: u32, value: *mut c_void) -> i32,
+    pub io: unsafe fn(ctx: *mut c_void, op: u32, slot: u32, index: u32, value: *mut c_void) -> i32,
 }
 
 impl EeScenarioStream {
@@ -562,7 +562,7 @@ mod tests {
 
     #[test]
     fn the_media_strings_load_and_save_are_two_operations() {
-        unsafe extern "C" fn io(ctx: *mut c_void, op: u32, slot: u32, _index: u32, _value: *mut c_void) -> i32 {
+        unsafe fn io(ctx: *mut c_void, op: u32, slot: u32, _index: u32, _value: *mut c_void) -> i32 {
             // SAFETY: the test's log
             unsafe { (*ctx.cast::<Vec<(u32, u32)>>()).push((op, slot)) };
             0

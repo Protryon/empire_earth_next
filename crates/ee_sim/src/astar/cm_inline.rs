@@ -104,7 +104,7 @@ pub unsafe fn clear_world(map: u64) {
 pub unsafe fn build_regions_world(map: u64) {
     let small = {
         // SAFETY: a read of the world and the caller's map
-        let t = unsafe { crate::world::WorldRead::begin() };
+        let t = crate::astar::world_view::token();
         let side: i32 = unsafe { crate::world::MapView::of(&t, map) }.map_or(0, |m| m.as_map().rts.mL195610);
         crate::world::WorldView::global(&t)
             .is_some_and(|w| side < 0x4b && w.num_players() < 5 && w.population_limit() < 1000)

@@ -274,11 +274,7 @@ fn player_of(unit: u64) -> u64 {
     read_unit(unit, |u| u.rts.mPlayer as usize as u64).unwrap_or(0)
 }
 
-fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-    // SAFETY: simulation-thread read of the live world
-    let t = unsafe { WorldRead::begin() };
-    f(&t)
-}
+use crate::combat::world_views::with_read;
 
 /// `EEQueryRead`'s statements on the call's context (units round 16): its goal's reads and the cases that were one
 /// call of a Rust entry point with the context's unit or class.
@@ -568,8 +564,7 @@ pub(crate) fn query_plain_act(code: i32, object: u64, arg: i32) -> Option<()> {
 
 /// `EEWorldOp`'s plain statements (`object`, `other` the handles, `args` the block).
 pub(crate) fn world_plain(code: i32, object: u64, other: u64, args: &EeCombatWorldArgs) -> Option<u64> {
-    // SAFETY: the host's call runs on the simulation thread, which holds the world; its handles are live
-    let t = unsafe { WorldRead::begin() };
+    let t = crate::combat::world_views::token();
     let u = || unit_view(&t, object);
     let o = || unit_view(&t, other);
     // SAFETY: as above (args[0] a class)

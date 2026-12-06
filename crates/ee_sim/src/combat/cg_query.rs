@@ -460,7 +460,7 @@ mod facing {
     impl Facing for Game {
         fn class_arc(&mut self, class: u64) -> (f32, f32, bool) {
             // SAFETY: the C++ caller holds the world; its class is live
-            let t = unsafe { crate::world::WorldRead::begin() };
+            let t = crate::combat::world_views::token();
             // SAFETY: as above
             let c = unsafe { crate::world::view::ClassView::of(&t, class) }.expect("a live class");
             let cf = &c.unit_class().fields;
@@ -517,10 +517,9 @@ pub(crate) mod rust_calls {
 /// The query host's footprint read (`EeCombatQueryHost::footprint_tile`, cg_context.rs's host): the tile
 /// of `object`'s footprint nearest to the context's unit, `mUnit->GetNearestFootprintTile(object, &x, &y)`.
 /// # Safety
-/// `context` is a query context (cg_context.rs), whose first member is the call's unit; `object` a live unit;
-/// `out` two ints.
+/// `context` is a query context (cg_context.rs), whose first member is the call's unit; `object` a live unit.
 #[cfg(not(test))]
-pub unsafe extern "C" fn ee_units_cgq_footprint_tile(context: *mut std::ffi::c_void, object: u64, out: *mut [i32; 2]) {
+pub unsafe fn ee_units_cgq_footprint_tile(context: *mut std::ffi::c_void, object: u64) -> [i32; 2] {
     use rust_calls::ee_units_eu_nearest_footprint_tile;
     let (mut x, mut y): (i32, i32) = (0, 0);
     // SAFETY: the caller's contract (the context's first word is its unit's address)
@@ -532,8 +531,8 @@ pub unsafe extern "C" fn ee_units_cgq_footprint_tile(context: *mut std::ffi::c_v
             &mut x,
             &mut y,
         );
-        *out = [x as i32, y as i32];
     }
+    [x, y]
 }
 
 /// `EECombatFacesPoint(class, unit, location, useTolerance)` (the point's x, y)
@@ -566,7 +565,7 @@ mod game {
             with(unit, 0, class, |h| crate::combat::world::combat_world(function, unit, target, h, tile))
         }
         fn compute_damage(&mut self, unit: u64, target: u64, class: u64, call: &mut EeCombatDamageCall) -> bool {
-            with(unit, 0, class, |h| unsafe { crate::combat::damage::ee_combat_compute_damage(call, unit, target, h) })
+            with(unit, 0, class, |h| crate::combat::damage::ee_combat_compute_damage(call, unit, target, h))
         }
         fn attack_position(&mut self, firing: bool, attacker: u64, target: u64, point: &mut [f32; 3]) {
             with(attacker, 0, 0, |h| crate::combat::leaves::host_attack_position(firing, attacker, target, h, point))

@@ -32,6 +32,18 @@ pub(crate) fn write_world<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
     crate::world::game_hooks::with_world_mut(f)
 }
 
+/// Begins a read token for the simulation thread's world views.
+pub(crate) fn token() -> WorldRead {
+    // SAFETY: simulation-thread read of the live world
+    unsafe { WorldRead::begin() }
+}
+
+/// Runs `f` with a read token for the simulation thread's world views.
+pub(crate) fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
+    let t = token();
+    f(&t)
+}
+
 /// Resolves a unit handle through [`crate::World`] and returns its [`UnitView`] (releasing the world lock before
 /// constructing the view).
 pub(crate) fn unit_view<'t>(t: &'t WorldRead, handle: u64) -> Option<UnitView<'t>> {
@@ -124,9 +136,8 @@ fn reach_op(t: &WorldRead, code: i32, object: u64, other: u64, a: &mut EeCombatW
         }
         EE_COMBAT_W_CONTINENT_LINK => {
             let r = r?;
-            // SAFETY: the operation's live continents
-            let (from, to) =
-                unsafe { (crate::astar::cm_io::continent(object).id, crate::astar::cm_io::continent(other).id) };
+            let from = crate::astar::objects::with_continent(object, |c| c.id).unwrap_or(0);
+            let to = crate::astar::objects::with_continent(other, |c| c.id).unwrap_or(0);
             u64::from(r.adjacent(from as usize, to as usize))
         }
         EE_COMBAT_W_FIND_PATH => {

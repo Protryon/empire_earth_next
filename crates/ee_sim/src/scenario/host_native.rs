@@ -35,7 +35,7 @@ use crate::units::ag_host as ag;
 use crate::units::goal_calls as gc;
 use crate::units::group_host as go;
 use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
-use crate::world::view::{WorldRead, WorldView};
+use crate::world::view::WorldView;
 
 // the exports the statements called
 mod sys {
@@ -117,11 +117,7 @@ fn mutate_complex(h: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
     });
 }
 
-fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-    // SAFETY: inside a simulation-thread host call
-    let t = unsafe { WorldRead::begin() };
-    f(&t)
-}
+use crate::scenario::world_views::with_read;
 
 /// The answer to world operation `op` (arguments `a`, context `ctx`), or None for the C++ host's. `unit` is
 /// `gWorld.GetUnit(id)`'s handle; `manager` is `gWorld.mScenarioManager`.

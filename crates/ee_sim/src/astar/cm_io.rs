@@ -20,19 +20,20 @@ use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 
 use crate::astar::area::EeAStarAreaRecord;
 use crate::astar::area_geom::EeHullRect;
-use crate::astar::area_kinds::{
-    EeAStarChokeRecord, EeAStarForestRecord, EeAStarHillRecord, EeAStarPathAreaRecord, EeAStarRectRecord,
-};
+#[cfg(not(test))]
+use crate::astar::area_kinds::EeAStarForestRecord;
+use crate::astar::area_kinds::EeAStarPathAreaRecord;
 use crate::astar::cm::{EeAStarCmFree, EeAStarCmGrid, EeAStarCmRecord, EeAStarCmShore, EeAStarCmTable};
 use crate::astar::continent::{EeAStarContinentList, EeAStarContinentRecord, EE_ASTAR_CONTINENT_LISTS};
 use crate::astar::continent_grid::EePoint;
 use crate::astar::ffi::EeSparseArray;
 use crate::astar::hull::EeHullPoint;
-use crate::astar::objects::{
-    EeAStarAreaObj, EeAStarChokeObj, EeAStarContinentObj, EeAStarForestObj, EeAStarHillObj, EeAStarPathAreaObj,
-    EeAStarRectObj, EeAStarSectorObj, EeAStarSubSectorObj,
-};
-use crate::astar::sector_rec::{EeAStarSectorRecord, EeAStarSubSectorLink, EeAStarSubSectorRecord};
+use crate::astar::objects::{EeAStarAreaObj, EeAStarContinentObj, EeAStarPathAreaObj};
+#[cfg(not(test))]
+use crate::astar::objects::{EeAStarForestObj, EeAStarSectorObj, EeAStarSubSectorObj};
+use crate::astar::sector_rec::EeAStarSubSectorLink;
+#[cfg(not(test))]
+use crate::astar::sector_rec::{EeAStarSectorRecord, EeAStarSubSectorRecord};
 
 /// Each record's offset in its object (bytes from the object's address; the area kinds' from the derived class's,
 /// which is also its `EEAIArea*`): the Rust objects' (`objects::LAYOUT`).
@@ -138,39 +139,37 @@ pub(crate) unsafe fn path_area<'a>(h: u64) -> &'a mut EeAStarPathAreaRecord {
     &mut obj::<EeAStarPathAreaObj>(h).rec
 }
 
+#[cfg(not(test))]
 pub(crate) unsafe fn forest<'a>(h: u64) -> &'a mut EeAStarForestRecord {
     &mut obj::<EeAStarForestObj>(h).rec
 }
 
 /// The forest `h`'s `GetResourceKind()` (game core 24: was the ambient host's `EaForestKind` case).
 pub fn forest_resource_kind(h: u64) -> i32 {
-    // SAFETY: a live forest of the continent manager
-    unsafe { forest(h).resource_kind as i32 }
+    crate::astar::objects::with_forest(h, |f| f.resource_kind as i32).unwrap_or(0)
 }
 
 /// The forest `h`'s next renewal (`GetNextRenewal`; player/tech round 12: was EESaveLoad.cpp's case).
 pub fn forest_next_renewal(h: u64) -> u32 {
-    // SAFETY: a live forest of the continent manager
-    unsafe { forest(h).next_renewal }
+    crate::astar::objects::with_forest(h, |f| f.next_renewal).unwrap_or(0)
 }
 
 /// `SetNextRenewal`.
 pub fn set_forest_next_renewal(h: u64, time: u32) {
-    // SAFETY: a live forest of the continent manager
-    unsafe { forest(h).next_renewal = time };
+    crate::astar::objects::with_forest(h, |f| f.next_renewal = time);
 }
 
 /// The area `h`'s tile count (`GetNumTiles`).
 pub fn area_tile_count(h: u64) -> i32 {
-    // SAFETY: a live area of the continent manager
-    unsafe { area_tiles(h).set.size() as i32 }
+    crate::astar::objects::with_area(h, |_, t| t.set.size() as i32).unwrap_or(0)
 }
 
 /// The area `h`'s tiles (`GetTileSet().BuildPointList(list, 1)`).
 pub fn area_tile_points(h: u64) -> Vec<EePoint> {
     let mut list = Vec::new();
-    // SAFETY: a live area of the continent manager
-    unsafe { area_tiles(h).set.points(crate::astar::sparse::PointList::All(1), &mut list) };
+    crate::astar::objects::with_area(h, |_, t| {
+        t.set.points(crate::astar::sparse::PointList::All(1), &mut list);
+    });
     list
 }
 
@@ -179,28 +178,14 @@ pub fn forests() -> Vec<u64> {
     crate::astar::world_view::cm().map_or(Vec::new(), |r| r.table(EeAStarCmTable::Forests).to_vec())
 }
 
-pub(crate) unsafe fn hill<'a>(h: u64) -> &'a mut EeAStarHillRecord {
-    &mut obj::<EeAStarHillObj>(h).rec
-}
-
-pub(crate) unsafe fn choke<'a>(h: u64) -> &'a mut EeAStarChokeRecord {
-    &mut obj::<EeAStarChokeObj>(h).rec
-}
-
-pub(crate) unsafe fn rect<'a>(h: u64) -> &'a mut EeAStarRectRecord {
-    &mut obj::<EeAStarRectObj>(h).rec
-}
-
+#[cfg(not(test))]
 pub(crate) unsafe fn sector<'a>(h: u64) -> &'a mut EeAStarSectorRecord {
     &mut obj::<EeAStarSectorObj>(h).rec
 }
 
+#[cfg(not(test))]
 pub(crate) unsafe fn sub<'a>(h: u64) -> &'a mut EeAStarSubSectorRecord {
     &mut obj::<EeAStarSubSectorObj>(h).rec
-}
-
-pub(crate) unsafe fn sub_tiles<'a>(h: u64) -> &'a mut EeSparseArray {
-    &mut *obj::<EeAStarSubSectorObj>(h).tiles
 }
 
 /// `EEAIArea::Contains` (the C++'s: its hull test is captured).
@@ -221,8 +206,7 @@ impl EeAStarCmRecord {
     /// none.
     pub fn find_continent(&self, x: i32, y: i32) -> u64 {
         let Some(s) = self.listed_sector(x, y) else { return 0 };
-        // SAFETY: a listed sector is a live object
-        let neighbors = unsafe { sector(s).lists() }.map(|l| l.neighbors.clone()).unwrap_or_default();
+        let neighbors = crate::astar::objects::with_sector(s, |sec| sec.lists.neighbors.clone()).unwrap_or_default();
         neighbors.iter().rev().copied().find(|&c| c != 0 && contains(c, x, y)).unwrap_or(0)
     }
 
@@ -232,8 +216,7 @@ impl EeAStarCmRecord {
             Some(id) => id,
             None => match self.find_continent(x, y) {
                 0 => 0,
-                // SAFETY: a live continent
-                c => unsafe { continent(c).id },
+                c => crate::astar::objects::with_continent(c, |rec| rec.id).unwrap_or(0),
             },
         }
     }
@@ -242,11 +225,12 @@ impl EeAStarCmRecord {
     pub fn find_sub_sector(&self, x: i32, y: i32) -> u64 {
         let Some(s) = self.listed_sector(x, y) else { return 0 };
         let tile = EePoint { x: x as i32, y: y as i32 };
-        // SAFETY: a listed sector and its sub sectors are live objects
-        unsafe {
-            let Some(lists) = sector(s).lists() else { return 0 };
-            lists.sub_sectors.iter().map(|e| e.sub).find(|&sub| sub_tiles(sub).set.contains(tile)).unwrap_or(0)
-        }
+        let subs: Vec<u64> =
+            crate::astar::objects::with_sector(s, |sec| sec.lists.sub_sectors.iter().map(|e| e.sub).collect())
+                .unwrap_or_default();
+        subs.into_iter()
+            .find(|&sub| crate::astar::objects::with_sub(sub, |_, tiles| tiles.set.contains(tile)).unwrap_or(false))
+            .unwrap_or(0)
     }
 
     /// The inline `GetPathSubSectorID(x, y)`: the grid's id, or `FindPathSubSectorID` without it; 0 off the map.
@@ -260,8 +244,7 @@ impl EeAStarCmRecord {
         }
         match self.find_sub_sector(x, y) {
             0 => 0,
-            // SAFETY: a live sub sector
-            s => unsafe { sub(s).id },
+            s => crate::astar::objects::with_sub(s, |rec, _| rec.id).unwrap_or(0),
         }
     }
 }
@@ -380,16 +363,16 @@ fn write_sparse(o: &mut Out, s: &EeSparseArray) {
 
 /// `WriteArea`: serial, type, tiles, hull, bounds.
 fn write_area(o: &mut Out, h: u64) {
-    // SAFETY: a live area
-    let (a, tiles) = unsafe { (area(h), area_tiles(h)) };
-    o.u32(a.serial as u32);
-    o.long(a.area_type);
-    write_sparse(o, tiles);
-    o.points(a.hull_points());
-    o.rect(&a.hull_bounds);
-    o.point(a.hull_center);
-    o.bytes.extend_from_slice(&a.hull_area.to_ne_bytes());
-    o.rect(&a.bounds);
+    crate::astar::objects::with_area(h, |a, tiles| {
+        o.u32(a.serial as u32);
+        o.long(a.area_type);
+        write_sparse(o, tiles);
+        o.points(a.hull_points());
+        o.rect(&a.hull_bounds);
+        o.point(a.hull_center);
+        o.bytes.extend_from_slice(&a.hull_area.to_ne_bytes());
+        o.rect(&a.bounds);
+    });
 }
 
 /// `ContinentIndex`: the first index of `c` in the continents, -1 for none or not listed.
@@ -505,20 +488,20 @@ pub fn write_regions(r: &EeAStarCmRecord) -> Vec<u8> {
             continue;
         }
         write_area(&mut o, c);
-        // SAFETY: a live continent
-        let rec = unsafe { continent(c) };
-        let lists = rec.lists();
-        o.points(lists.map_or(&[][..], |l| l.shore()));
-        o.longs(lists.map_or(&[][..], |l| l.choke_points()));
-        for k in 0..EE_ASTAR_CONTINENT_LISTS {
-            o.shorts(lists.map_or(&[][..], |l| l.ids(continent_list(k))));
-        }
-        write_continents(&mut o, r, lists.map_or(&[][..], |l| l.neighbors()));
-        for v in rec.counts {
-            o.u16(v);
-        }
-        o.u32(rec.category as u32);
-        o.u16(rec.id);
+        crate::astar::objects::with_continent(c, |rec| {
+            let lists = rec.lists();
+            o.points(lists.map_or(&[][..], |l| l.shore()));
+            o.longs(lists.map_or(&[][..], |l| l.choke_points()));
+            for k in 0..EE_ASTAR_CONTINENT_LISTS {
+                o.shorts(lists.map_or(&[][..], |l| l.ids(continent_list(k))));
+            }
+            write_continents(&mut o, r, lists.map_or(&[][..], |l| l.neighbors()));
+            for v in rec.counts {
+                o.u16(v);
+            }
+            o.u32(rec.category as u32);
+            o.u16(rec.id);
+        });
     }
     // the hills, path areas, forests, choke points, rectangle areas
     for tbl in [
@@ -536,8 +519,7 @@ pub fn write_regions(r: &EeAStarCmRecord) -> Vec<u8> {
                 continue;
             }
             write_area(&mut o, h);
-            // SAFETY: a live object of the table's class
-            unsafe { write_fields(&mut o, h, tbl) };
+            write_fields(&mut o, h, tbl);
         }
     }
     // the sub sectors: every one listed by id or held by a sector, numbered from 1 in that order
@@ -554,15 +536,14 @@ pub fn write_regions(r: &EeAStarCmRecord) -> Vec<u8> {
         if s == 0 {
             continue;
         }
-        // SAFETY: a live sector
-        if let Some(l) = unsafe { sector(s).lists() } {
-            for e in &l.sub_sectors {
+        crate::astar::objects::with_sector(s, |sec| {
+            for e in &sec.lists.sub_sectors {
                 if e.sub != 0 && !seen.contains_key(&e.sub) {
                     numbered.push(e.sub);
                     seen.insert(e.sub, numbered.len() as u32);
                 }
             }
-        }
+        });
     }
     let number = |h: u64| -> u32 { seen.get(&h).copied().unwrap_or(0) };
     o.u32(sectors.len() as u32);
@@ -571,50 +552,51 @@ pub fn write_regions(r: &EeAStarCmRecord) -> Vec<u8> {
         if s == 0 {
             continue;
         }
-        // SAFETY: a live sector
-        let rec = unsafe { sector(s) };
-        o.u16(rec.id);
-        o.rect(&rec.bounds);
-        o.point(rec.center);
-        let lists = rec.lists();
-        write_continents(&mut o, r, lists.map_or(&[][..], |l| l.neighbors.as_slice()));
-        o.shorts(lists.map_or(&[][..], |l| l.path_area_ids.as_slice()));
-        let held = lists.map_or(&[][..], |l| l.sub_sectors.as_slice());
-        o.u32(held.len() as u32);
-        for e in held {
-            o.u16(e.id);
-            o.u32(number(e.sub));
-        }
+        crate::astar::objects::with_sector(s, |rec| {
+            o.u16(rec.id);
+            o.rect(&rec.bounds);
+            o.point(rec.center);
+            write_continents(&mut o, r, rec.lists.neighbors.as_slice());
+            o.shorts(rec.lists.path_area_ids.as_slice());
+            let held = rec.lists.sub_sectors.as_slice();
+            o.u32(held.len() as u32);
+            for e in held {
+                o.u16(e.id);
+                o.u32(number(e.sub));
+            }
+        });
     }
     o.u32(numbered.len() as u32);
     for &s in &numbered {
-        // SAFETY: a live sub sector
-        let (rec, tiles) = unsafe { (sub(s), sub_tiles(s)) };
-        let at =
-            if rec.sector == 0 { -1 } else { sectors.iter().position(|&x| x == rec.sector).map_or(-1, |i| i as i32) };
-        o.i32(at);
-        write_sparse(&mut o, tiles);
-        let lists = rec.lists();
-        let neighbors = lists.map_or(&[][..], |l| l.neighbors.as_slice());
-        o.u32(neighbors.len() as u32);
-        for &n in neighbors {
-            o.u32(number(n));
-        }
-        let links = lists.map_or(&[][..], |l| l.links.as_slice());
-        o.u32(links.len() as u32);
-        for l in links {
-            o.u16(l.id);
-            o.u32(number(l.first));
-            o.u32(number(l.second));
-        }
-        o.point(rec.location);
-        o.long(rec.num_tiles);
-        o.u16(rec.continent_id);
-        o.u16(rec.path_area_id);
-        o.u16(rec.id);
-        o.long(rec.kind);
-        o.long(rec.player_id);
-        o.flag(rec.is_stale);
+        crate::astar::objects::with_sub(s, |rec, tiles| {
+            let at = if rec.sector == 0 {
+                -1
+            } else {
+                sectors.iter().position(|&x| x == rec.sector).map_or(-1, |i| i as i32)
+            };
+            o.i32(at);
+            write_sparse(&mut o, tiles);
+            let neighbors = rec.lists.neighbors.as_slice();
+            o.u32(neighbors.len() as u32);
+            for &n in neighbors {
+                o.u32(number(n));
+            }
+            let links = rec.lists.links.as_slice();
+            o.u32(links.len() as u32);
+            for l in links {
+                o.u16(l.id);
+                o.u32(number(l.first));
+                o.u32(number(l.second));
+            }
+            o.point(rec.location);
+            o.long(rec.num_tiles);
+            o.u16(rec.continent_id);
+            o.u16(rec.path_area_id);
+            o.u16(rec.id);
+            o.long(rec.kind);
+            o.long(rec.player_id);
+            o.flag(rec.is_stale);
+        });
     }
     let subs = r.table(EeAStarCmTable::PathSubSectors);
     o.u32(subs.len() as u32);
@@ -639,8 +621,11 @@ pub fn write_regions(r: &EeAStarCmRecord) -> Vec<u8> {
         o.i32(owner);
         o.i32(index);
         o.i32(player);
-        // SAFETY: a live area
-        o.u32(if a.area == 0 { 0 } else { unsafe { area(a.area).serial as u32 } });
+        o.u32(if a.area == 0 {
+            0
+        } else {
+            crate::astar::objects::with_area(a.area, |rec, _| rec.serial as u32).unwrap_or(0)
+        });
     }
     o.bytes
 }
@@ -658,47 +643,52 @@ fn continent_list(k: usize) -> EeAStarContinentList {
 }
 
 /// The kinds' `WriteFields` (hill, path area, forest, choke point, rectangle area).
-unsafe fn write_fields(o: &mut Out, h: u64, tbl: EeAStarCmTable) {
+fn write_fields(o: &mut Out, h: u64, tbl: EeAStarCmTable) {
     match tbl {
         EeAStarCmTable::Hills => {
-            let r = hill(h);
-            o.u16(r.continent_id);
-            o.u16(r.id);
+            crate::astar::objects::with_hill(h, |r| {
+                o.u16(r.continent_id);
+                o.u16(r.id);
+            });
         }
         EeAStarCmTable::PathAreas => {
-            let r = path_area(h);
-            o.shorts(r.sector_ids());
-            o.u16(r.continent_id);
-            o.u16(r.id);
-            o.long(r.kind);
-            o.long(r.unit_id);
-            for v in [r.surface_region, r.water_body, r.land_mass, r.space_region] {
-                o.u16(v);
-            }
+            crate::astar::objects::with_path_area(h, |r| {
+                o.shorts(r.sector_ids());
+                o.u16(r.continent_id);
+                o.u16(r.id);
+                o.long(r.kind);
+                o.long(r.unit_id);
+                for v in [r.surface_region, r.water_body, r.land_mass, r.space_region] {
+                    o.u16(v);
+                }
+            });
         }
         EeAStarCmTable::Forests => {
-            let r = forest(h);
-            for v in [r.resource_kind, r.num_resources1, r.num_resources2, r.num_resources3, r.l78] {
-                o.long(v);
-            }
-            o.u32(r.next_renewal as u32);
-            o.u16(r.continent_id);
-            o.u16(r.id);
+            crate::astar::objects::with_forest(h, |r| {
+                for v in [r.resource_kind, r.num_resources1, r.num_resources2, r.num_resources3, r.l78] {
+                    o.long(v);
+                }
+                o.u32(r.next_renewal as u32);
+                o.u16(r.continent_id);
+                o.u16(r.id);
+            });
         }
         EeAStarCmTable::ChokePoints => {
-            let r = choke(h);
-            o.ulongs(r.area_serials());
-            o.long(r.index);
-            o.u16(r.continent_id);
+            crate::astar::objects::with_choke(h, |r| {
+                o.ulongs(r.area_serials());
+                o.long(r.index);
+                o.u16(r.continent_id);
+            });
         }
         _ => {
-            let r = rect(h);
-            o.rect(&r.rect);
-            for v in [r.scenario_area_id, r.num_land_tiles, r.num_water_tiles, r.num_space_tiles] {
-                o.long(v);
-            }
-            o.u16(r.continent_id);
-            o.u16(r.id);
+            crate::astar::objects::with_rect(h, |r| {
+                o.rect(&r.rect);
+                for v in [r.scenario_area_id, r.num_land_tiles, r.num_water_tiles, r.num_space_tiles] {
+                    o.long(v);
+                }
+                o.u16(r.continent_id);
+                o.u16(r.id);
+            });
         }
     }
 }
@@ -725,13 +715,13 @@ fn cap_tiles(o: &mut Out, s: &EeSparseArray) {
 }
 
 fn cap_area(o: &mut Out, h: u64) {
-    // SAFETY: a live area
-    let (a, tiles) = unsafe { (area(h), area_tiles(h)) };
-    o.u32(a.serial as u32);
-    o.long(a.area_type);
-    o.rect(&a.bounds);
-    o.point(a.hull_center);
-    cap_tiles(o, tiles);
+    crate::astar::objects::with_area(h, |a, tiles| {
+        o.u32(a.serial as u32);
+        o.long(a.area_type);
+        o.rect(&a.bounds);
+        o.point(a.hull_center);
+        cap_tiles(o, tiles);
+    });
 }
 
 fn cap_ids(o: &mut Out, objects: &[u64], id: impl Fn(u64) -> u16) {
@@ -783,9 +773,8 @@ pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
         }
         None => o.i32(0),
     }
-    // SAFETY (the closures): the ids of live objects
-    let continent_id = |h: u64| unsafe { continent(h).id };
-    let sub_id = |h: u64| unsafe { sub(h).id };
+    let continent_id = |h: u64| crate::astar::objects::with_continent(h, |c| c.id).unwrap_or(0);
+    let sub_id = |h: u64| crate::astar::objects::with_sub(h, |s, _| s.id).unwrap_or(0);
     let continents = r.table(EeAStarCmTable::Continents);
     o.i32(continents.len() as i32);
     for &c in continents {
@@ -794,18 +783,20 @@ pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
             continue;
         }
         cap_area(&mut o, c);
-        // SAFETY: a live continent
-        let rec = unsafe { continent(c) };
-        o.u32(rec.id as u32);
-        o.i32(rec.category as i32);
-        let lists = rec.lists();
-        o.points(lists.map_or(&[][..], |l| l.shore()));
-        o.longs(lists.map_or(&[][..], |l| l.choke_points()));
-        for k in 0..EE_ASTAR_CONTINENT_LISTS {
-            o.shorts(lists.map_or(&[][..], |l| l.ids(continent_list(k))));
-        }
-        cap_ids(&mut o, lists.map_or(&[][..], |l| l.neighbors()), continent_id);
-        for v in rec.counts {
+        let (neighbors, counts) = crate::astar::objects::with_continent(c, |rec| {
+            o.u32(rec.id as u32);
+            o.i32(rec.category as i32);
+            let lists = rec.lists();
+            o.points(lists.map_or(&[][..], |l| l.shore()));
+            o.longs(lists.map_or(&[][..], |l| l.choke_points()));
+            for k in 0..EE_ASTAR_CONTINENT_LISTS {
+                o.shorts(lists.map_or(&[][..], |l| l.ids(continent_list(k))));
+            }
+            (lists.map_or_else(Vec::new, |l| l.neighbors().to_vec()), rec.counts)
+        })
+        .unwrap_or_default();
+        cap_ids(&mut o, &neighbors, continent_id);
+        for v in counts {
             o.u32(v as u32);
         }
     }
@@ -817,16 +808,16 @@ pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
             continue;
         }
         cap_area(&mut o, h);
-        // SAFETY: a live path area
-        let p = unsafe { path_area(h) };
-        o.u32(p.id as u32);
-        o.u32(p.continent_id as u32);
-        o.long(p.kind);
-        o.long(p.unit_id);
-        for v in [p.surface_region, p.water_body, p.land_mass, p.space_region] {
-            o.u32(v as u32);
-        }
-        o.shorts(p.sector_ids());
+        crate::astar::objects::with_path_area(h, |p| {
+            o.u32(p.id as u32);
+            o.u32(p.continent_id as u32);
+            o.long(p.kind);
+            o.long(p.unit_id);
+            for v in [p.surface_region, p.water_body, p.land_mass, p.space_region] {
+                o.u32(v as u32);
+            }
+            o.shorts(p.sector_ids());
+        });
     }
     let sectors = r.table(EeAStarCmTable::PathSectors);
     o.i32(sectors.len() as i32);
@@ -835,17 +826,17 @@ pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
         if s == 0 {
             continue;
         }
-        // SAFETY: a live sector
-        let rec = unsafe { sector(s) };
-        o.u32(rec.id as u32);
-        o.rect(&rec.bounds);
-        o.point(rec.center);
-        let lists = rec.lists();
-        cap_ids(&mut o, lists.map_or(&[][..], |l| l.neighbors.as_slice()), continent_id);
-        o.shorts(lists.map_or(&[][..], |l| l.path_area_ids.as_slice()));
-        let held = lists.map_or(&[][..], |l| l.sub_sectors.as_slice());
+        let (neighbors, path_area_ids, held) = crate::astar::objects::with_sector(s, |rec| {
+            o.u32(rec.id as u32);
+            o.rect(&rec.bounds);
+            o.point(rec.center);
+            (rec.lists.neighbors.clone(), rec.lists.path_area_ids.clone(), rec.lists.sub_sectors.clone())
+        })
+        .unwrap_or_default();
+        cap_ids(&mut o, &neighbors, continent_id);
+        o.shorts(&path_area_ids);
         o.i32(held.len() as i32);
-        for e in held {
+        for e in &held {
             o.u32(e.id as u32);
             o.i32(if e.sub == 0 { -1 } else { sub_id(e.sub) as i32 });
         }
@@ -857,26 +848,28 @@ pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
         if s == 0 {
             continue;
         }
-        // SAFETY: a live sub sector and its sector
-        let (rec, tiles, sec_id) = unsafe {
-            let (rec, tiles) = (sub(s), sub_tiles(s));
-            let sec_id = if rec.sector == 0 { -1 } else { sector(rec.sector).id as i32 };
-            (rec, tiles, sec_id)
+        let sec_handle = crate::astar::objects::with_sub(s, |rec, _| rec.sector).unwrap_or(0);
+        let sec_id = if sec_handle == 0 {
+            -1
+        } else {
+            crate::astar::objects::with_sector(sec_handle, |sec| sec.id as i32).unwrap_or(-1)
         };
-        o.u32(rec.id as u32);
-        o.long(rec.kind);
-        o.point(rec.location);
-        o.u32(rec.continent_id as u32);
-        o.u32(rec.path_area_id as u32);
-        o.long(rec.player_id);
-        o.i32(rec.is_stale as i32);
-        o.i32(sec_id);
-        cap_tiles(&mut o, tiles);
-        let lists = rec.lists();
-        cap_ids(&mut o, lists.map_or(&[][..], |l| l.neighbors.as_slice()), sub_id);
-        let links: &[EeAStarSubSectorLink] = lists.map_or(&[][..], |l| l.links.as_slice());
+        let (neighbors, links) = crate::astar::objects::with_sub(s, |rec, tiles| {
+            o.u32(rec.id as u32);
+            o.long(rec.kind);
+            o.point(rec.location);
+            o.u32(rec.continent_id as u32);
+            o.u32(rec.path_area_id as u32);
+            o.long(rec.player_id);
+            o.i32(rec.is_stale as i32);
+            o.i32(sec_id);
+            cap_tiles(&mut o, tiles);
+            (rec.lists.neighbors.clone(), rec.lists.links.clone())
+        })
+        .unwrap_or_default();
+        cap_ids(&mut o, &neighbors, sub_id);
         o.i32(links.len() as i32);
-        for l in links {
+        for l in &links {
             o.u32(l.id as u32);
             o.i32(if l.first == 0 { -1 } else { sub_id(l.first) as i32 });
             o.i32(if l.second == 0 { -1 } else { sub_id(l.second) as i32 });
@@ -890,11 +883,11 @@ pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
             continue;
         }
         cap_area(&mut o, h);
-        // SAFETY: a live choke point
-        let c = unsafe { choke(h) };
-        o.long(c.index);
-        o.u32(c.continent_id as u32);
-        o.ulongs(c.area_serials());
+        crate::astar::objects::with_choke(h, |c| {
+            o.long(c.index);
+            o.u32(c.continent_id as u32);
+            o.ulongs(c.area_serials());
+        });
     }
     let hills = r.table(EeAStarCmTable::Hills);
     o.i32(hills.len() as i32);
@@ -904,10 +897,10 @@ pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
             continue;
         }
         cap_area(&mut o, h);
-        // SAFETY: a live hill
-        let k = unsafe { hill(h) };
-        o.u32(k.continent_id as u32);
-        o.u32(k.id as u32);
+        crate::astar::objects::with_hill(h, |k| {
+            o.u32(k.continent_id as u32);
+            o.u32(k.id as u32);
+        });
     }
     let forests = r.table(EeAStarCmTable::Forests);
     o.i32(forests.len() as i32);
@@ -917,14 +910,14 @@ pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
             continue;
         }
         cap_area(&mut o, h);
-        // SAFETY: a live forest
-        let f = unsafe { forest(h) };
-        for v in [f.resource_kind, f.num_resources1, f.num_resources2, f.num_resources3] {
-            o.long(v);
-        }
-        o.u32(f.next_renewal as u32);
-        o.u32(f.continent_id as u32);
-        o.u32(f.id as u32);
+        crate::astar::objects::with_forest(h, |f| {
+            for v in [f.resource_kind, f.num_resources1, f.num_resources2, f.num_resources3] {
+                o.long(v);
+            }
+            o.u32(f.next_renewal as u32);
+            o.u32(f.continent_id as u32);
+            o.u32(f.id as u32);
+        });
     }
     let rects = r.table(EeAStarCmTable::RectangleAreas);
     o.i32(rects.len() as i32);
@@ -946,8 +939,11 @@ pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
     o.i32(t.areas.len() as i32);
     for a in &t.areas {
         o.u32(a.serial as u32);
-        // SAFETY: a live area
-        o.i32(if a.area == 0 { -1 } else { unsafe { area(a.area).area_type as i32 } });
+        o.i32(if a.area == 0 {
+            -1
+        } else {
+            crate::astar::objects::with_area(a.area, |rec, _| rec.area_type as i32).unwrap_or(-1)
+        });
     }
     o.bytes
 }
@@ -1048,45 +1044,50 @@ fn read_sparse(i: &mut In, s: &mut EeSparseArray) -> Option<()> {
 }
 
 /// `ReadArea`: serial and type set once the rest was read.
-unsafe fn read_area(i: &mut In, h: u64) -> Option<()> {
+fn read_area(i: &mut In, h: u64) -> Option<()> {
     let serial = i.u32()?;
     let kind = i.long()?;
-    read_sparse(i, area_tiles(h))?;
-    let points = i.points()?;
-    let bounds = i.rect()?;
-    let center = i.point()?;
-    let b = i.take(4)?;
-    let hull = f32::from_ne_bytes([b[0], b[1], b[2], b[3]]);
-    let a = area(h);
-    a.set_hull_raw(&points, bounds, center, hull);
-    a.bounds = i.rect()?;
-    a.serial = serial as u32;
-    a.area_type = kind;
-    Some(())
+    crate::astar::objects::with_area(h, |a, tiles| {
+        read_sparse(i, tiles)?;
+        let points = i.points()?;
+        let bounds = i.rect()?;
+        let center = i.point()?;
+        let b = i.take(4)?;
+        let hull = f32::from_ne_bytes([b[0], b[1], b[2], b[3]]);
+        a.set_hull_raw(&points, bounds, center, hull);
+        a.bounds = i.rect()?;
+        a.serial = serial as u32;
+        a.area_type = kind;
+        Some(())
+    })
+    .flatten()
 }
 
-unsafe fn read_fields(i: &mut In, h: u64, tbl: EeAStarCmTable) -> Option<()> {
+fn read_fields(i: &mut In, h: u64, tbl: EeAStarCmTable) -> Option<()> {
     match tbl {
-        EeAStarCmTable::Hills => {
-            let r = hill(h);
+        EeAStarCmTable::Hills => crate::astar::objects::with_hill(h, |r| {
             r.continent_id = i.u16()?;
             r.id = i.u16()?;
-        }
+            Some(())
+        })
+        .flatten(),
         EeAStarCmTable::PathAreas => {
             let ids = i.shorts()?;
-            let r = path_area(h);
-            (*r.sector_ids).0 = ids;
-            r.continent_id = i.u16()?;
-            r.id = i.u16()?;
-            r.kind = i.long()?;
-            r.unit_id = i.long()?;
-            r.surface_region = i.u16()?;
-            r.water_body = i.u16()?;
-            r.land_mass = i.u16()?;
-            r.space_region = i.u16()?;
+            crate::astar::objects::with_path_area(h, |r| {
+                r.sector_ids = ids;
+                r.continent_id = i.u16()?;
+                r.id = i.u16()?;
+                r.kind = i.long()?;
+                r.unit_id = i.long()?;
+                r.surface_region = i.u16()?;
+                r.water_body = i.u16()?;
+                r.land_mass = i.u16()?;
+                r.space_region = i.u16()?;
+                Some(())
+            })
+            .flatten()
         }
-        EeAStarCmTable::Forests => {
-            let r = forest(h);
+        EeAStarCmTable::Forests => crate::astar::objects::with_forest(h, |r| {
             r.resource_kind = i.long()?;
             r.num_resources1 = i.long()?;
             r.num_resources2 = i.long()?;
@@ -1095,18 +1096,20 @@ unsafe fn read_fields(i: &mut In, h: u64, tbl: EeAStarCmTable) -> Option<()> {
             r.next_renewal = i.u32()? as u32;
             r.continent_id = i.u16()?;
             r.id = i.u16()?;
-        }
+            Some(())
+        })
+        .flatten(),
         EeAStarCmTable::ChokePoints => {
             let serials = i.ulongs()?;
-            let r = choke(h);
-            if let Some(list) = r.area_serials_mut() {
-                *list = serials;
-            }
-            r.index = i.long()?;
-            r.continent_id = i.u16()?;
+            crate::astar::objects::with_choke(h, |r| {
+                r.area_serials = serials;
+                r.index = i.long()?;
+                r.continent_id = i.u16()?;
+                Some(())
+            })
+            .flatten()
         }
-        _ => {
-            let r = rect(h);
+        _ => crate::astar::objects::with_rect(h, |r| {
             r.rect = i.rect()?;
             r.scenario_area_id = i.long()?;
             r.num_land_tiles = i.long()?;
@@ -1114,18 +1117,18 @@ unsafe fn read_fields(i: &mut In, h: u64, tbl: EeAStarCmTable) -> Option<()> {
             r.num_space_tiles = i.long()?;
             r.continent_id = i.u16()?;
             r.id = i.u16()?;
-        }
+            Some(())
+        })
+        .flatten(),
     }
-    Some(())
 }
 
 fn new_object(t: EeAStarCmTable) -> u64 {
     crate::astar::objects::new_object(t)
 }
 
-fn delete_object(t: EeAStarCmTable, h: u64) {
-    // SAFETY: the tables hold live objects of their kind, each in one table
-    unsafe { crate::astar::objects::delete_object(t, h) }
+fn delete_object(_t: EeAStarCmTable, h: u64) {
+    crate::astar::objects::free_object(h);
 }
 
 /// Deletes table `t`'s objects and empties it (`DeleteVectorContents`).
@@ -1146,7 +1149,7 @@ fn keep_table(r: &mut EeAStarCmRecord, t: EeAStarCmTable, n: usize) {
 }
 
 /// `ReadTable`: entries present or not; new objects, or with `keep` the table's own where it has one.
-unsafe fn read_table(i: &mut In, r: &mut EeAStarCmRecord, t: EeAStarCmTable, keep: bool) -> Option<()> {
+fn read_table(i: &mut In, r: &mut EeAStarCmRecord, t: EeAStarCmTable, keep: bool) -> Option<()> {
     let n = i.count()?;
     if keep {
         keep_table(r, t, n);
@@ -1305,7 +1308,7 @@ pub unsafe fn read_regions(r: &mut EeAStarCmRecord, bytes: &[u8]) -> Option<Load
             r.tables_mut().tables[EeAStarCmTable::Continents as usize][k] = new_object(EeAStarCmTable::Continents);
         }
         let c = r.tables().tables[EeAStarCmTable::Continents as usize][k];
-        continent(c).lists_mut().neighbors_mut().clear();
+        crate::astar::objects::with_continent(c, |rec| rec.lists_mut().neighbors_mut().clear());
         read_area(&mut i, c)?;
         let shore = i.points()?;
         let chokes = i.longs()?;
@@ -1314,28 +1317,35 @@ pub unsafe fn read_regions(r: &mut EeAStarCmRecord, bytes: &[u8]) -> Option<Load
             ids.push(i.shorts()?);
         }
         let lists: [&[u16]; EE_ASTAR_CONTINENT_LISTS] = std::array::from_fn(|q| ids[q].as_slice());
-        continent(c).lists_mut().set(&shore, &chokes, lists);
+        crate::astar::objects::with_continent(c, |rec| rec.lists_mut().set(&shore, &chokes, lists));
         let count = i.count()?;
         for _ in 0..count {
             neighbors[k].push(i.i32()?);
         }
-        for q in 0..7 {
-            continent(c).counts[q] = i.u16()?;
+        let mut counts = [0u16; 7];
+        for slot in &mut counts {
+            *slot = i.u16()?;
         }
         let category = i.u32()?;
         let id = i.u16()?;
-        continent(c).category = category as u8;
-        continent(c).id = id;
+        crate::astar::objects::with_continent(c, |rec| {
+            rec.counts = counts;
+            rec.category = category as u8;
+            rec.id = id;
+        });
     }
     let continents = r.tables().tables[EeAStarCmTable::Continents as usize].clone();
     for (k, list) in neighbors.iter().enumerate() {
         if continents[k] == 0 {
             continue;
         }
-        for &idx in list {
-            let h = if idx >= 0 && (idx as usize) < n { continents[idx as usize] } else { 0 };
-            continent(continents[k]).lists_mut().neighbors_mut().push(h);
-        }
+        crate::astar::objects::with_continent(continents[k], |rec| {
+            let nbrs = rec.lists_mut().neighbors_mut();
+            for &idx in list {
+                let h = if idx >= 0 && (idx as usize) < n { continents[idx as usize] } else { 0 };
+                nbrs.push(h);
+            }
+        });
     }
     read_table(&mut i, r, EeAStarCmTable::Hills, true)?;
     read_table(&mut i, r, EeAStarCmTable::PathAreas, false)?;
@@ -1352,23 +1362,26 @@ pub unsafe fn read_regions(r: &mut EeAStarCmRecord, bytes: &[u8]) -> Option<Load
         }
         let s = new_object(EeAStarCmTable::PathSectors);
         sectors[k] = s;
-        let rec = sector(s);
-        rec.id = i.u16()?;
-        rec.bounds = i.rect()?;
-        rec.center = i.point()?;
-        let count = i.count()?;
-        for _ in 0..count {
-            let idx = i.i32()?;
-            let h = if idx >= 0 && (idx as usize) < continents.len() { continents[idx as usize] } else { 0 };
-            (*rec.lists).neighbors.push(h);
-        }
-        (*rec.lists).path_area_ids = i.shorts()?;
-        let count = i.count()?;
-        for _ in 0..count {
-            let key = i.u16()?;
-            let number = i.u32()?;
-            held[k].push((key, number));
-        }
+        crate::astar::objects::with_sector(s, |rec| {
+            rec.id = i.u16()?;
+            rec.bounds = i.rect()?;
+            rec.center = i.point()?;
+            let count = i.count()?;
+            for _ in 0..count {
+                let idx = i.i32()?;
+                let h = if idx >= 0 && (idx as usize) < continents.len() { continents[idx as usize] } else { 0 };
+                rec.lists.neighbors.push(h);
+            }
+            rec.lists.path_area_ids = i.shorts()?;
+            let count = i.count()?;
+            for _ in 0..count {
+                let key = i.u16()?;
+                let number = i.u32()?;
+                held[k].push((key, number));
+            }
+            Some(())
+        })
+        .flatten()?;
     }
     r.tables_mut().tables[EeAStarCmTable::PathSectors as usize] = sectors.clone();
     // the sub sectors (numbered from 1), then their neighbours and links
@@ -1379,51 +1392,57 @@ pub unsafe fn read_regions(r: &mut EeAStarCmRecord, bytes: &[u8]) -> Option<Load
         let s = new_object(EeAStarCmTable::PathSubSectors);
         subs[k] = s;
         let at = i.i32()?;
-        read_sparse(&mut i, sub_tiles(s))?;
-        let count = i.count()?;
-        sub(s).sector = if at >= 0 && (at as usize) < sectors.len() { sectors[at as usize] } else { 0 };
-        for _ in 0..count {
-            links[k].0.push(i.u32()?);
-        }
-        let count = i.count()?;
-        for _ in 0..count {
-            let key = i.u16()?;
-            let first = i.u32()?;
-            let second = i.u32()?;
-            links[k].1.push((key, first, second));
-        }
-        let rec = sub(s);
-        rec.location = i.point()?;
-        rec.num_tiles = i.long()?;
-        rec.continent_id = i.u16()?;
-        rec.path_area_id = i.u16()?;
-        rec.id = i.u16()?;
-        rec.kind = i.long()?;
-        rec.player_id = i.long()?;
-        rec.is_stale = i.flag()?;
+        crate::astar::objects::with_sub(s, |rec, tiles| {
+            read_sparse(&mut i, tiles)?;
+            let count = i.count()?;
+            rec.sector = if at >= 0 && (at as usize) < sectors.len() { sectors[at as usize] } else { 0 };
+            for _ in 0..count {
+                links[k].0.push(i.u32()?);
+            }
+            let count = i.count()?;
+            for _ in 0..count {
+                let key = i.u16()?;
+                let first = i.u32()?;
+                let second = i.u32()?;
+                links[k].1.push((key, first, second));
+            }
+            rec.location = i.point()?;
+            rec.num_tiles = i.long()?;
+            rec.continent_id = i.u16()?;
+            rec.path_area_id = i.u16()?;
+            rec.id = i.u16()?;
+            rec.kind = i.long()?;
+            rec.player_id = i.long()?;
+            rec.is_stale = i.flag()?;
+            Some(())
+        })
+        .flatten()?;
     }
     let by_number = |number: u32| -> u64 { subs.get(number as usize).copied().unwrap_or(0) };
     let mut filed = vec![false; m + 1];
     for (s, list) in held.iter().enumerate() {
-        for &(key, number) in list {
-            crate::astar::sector_rec::EeAStarSectorLists::insert_sub(
-                &mut *sector(sectors[s]).lists,
-                key,
-                by_number(number),
-            );
-            if (number as usize) <= m {
-                filed[number as usize] = true;
+        crate::astar::objects::with_sector(sectors[s], |sec| {
+            for &(key, number) in list {
+                sec.lists.insert_sub(key, by_number(number));
+                if (number as usize) <= m {
+                    filed[number as usize] = true;
+                }
             }
-        }
+        });
     }
     for k in 1..=m {
-        let lists = &mut *sub(subs[k]).lists;
-        for &number in &links[k].0 {
-            lists.neighbors.push(by_number(number));
-        }
-        for &(key, first, second) in &links[k].1 {
-            lists.insert_link(EeAStarSubSectorLink { id: key, first: by_number(first), second: by_number(second) });
-        }
+        crate::astar::objects::with_sub(subs[k], |rec, _| {
+            for &number in &links[k].0 {
+                rec.lists.neighbors.push(by_number(number));
+            }
+            for &(key, first, second) in &links[k].1 {
+                rec.lists.insert_link(EeAStarSubSectorLink {
+                    id: key,
+                    first: by_number(first),
+                    second: by_number(second),
+                });
+            }
+        });
     }
     let n = i.count()?;
     let mut table_subs = vec![0u64; n];

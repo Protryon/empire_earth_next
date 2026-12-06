@@ -9,13 +9,12 @@ fn ptr_of(m: &Modifier) -> *const c_void {
 fn a_modifier_lives_until_its_last_reference() {
     let m = new(Kind::WallsDoNotBlock);
     assert_eq!(Rc::strong_count(&m), 1);
-    unsafe { reference(ptr_of(&m)) };
+    let m2 = unsafe { clone_from_handle(ptr_of(&m)) }.unwrap();
     assert_eq!(Rc::strong_count(&m), 2);
-    unsafe { release(ptr_of(&m)) };
+    drop(m2);
     assert_eq!(Rc::strong_count(&m), 1);
     // null is no modifier
-    unsafe { reference(ptr::null()) };
-    unsafe { release(ptr::null()) };
+    assert!(unsafe { clone_from_handle(ptr::null()) }.is_none());
     assert!(unsafe { from_handle(ptr::null()) }.is_none());
     assert_eq!(handle_of(None), 0);
     assert_eq!(handle_of(Some(&m)), handle(&m));
@@ -25,15 +24,14 @@ fn a_modifier_lives_until_its_last_reference() {
 fn the_attackable_modifier_drops_both_units_last() {
     cpp::UNIT_REFS.with(|r| r.borrow_mut().clear());
     let m = new(Kind::Attackable { unit: 0x10, target: 0x20, range_squared: 25.0 });
-    unsafe { reference(ptr_of(&m)) };
-    unsafe { release(ptr_of(&m)) };
+    let m2 = unsafe { clone_from_handle(ptr_of(&m)) }.unwrap();
+    drop(m2);
     assert!(cpp::UNIT_REFS.with(|r| r.borrow().is_empty()));
     // a goal's reference outlives the maker's
-    unsafe { reference(ptr_of(&m)) };
-    let p = ptr_of(&m);
+    let held = unsafe { clone_from_handle(ptr_of(&m)) }.unwrap();
     drop(m);
     assert!(cpp::UNIT_REFS.with(|r| r.borrow().is_empty()));
-    unsafe { release(p) };
+    drop(held);
     assert_eq!(cpp::UNIT_REFS.with(|r| r.borrow().clone()), vec![(0x10, -1), (0x20, -1)]);
 }
 
@@ -75,7 +73,7 @@ fn the_flat_costs() {
         assert_eq!(r.cost(0, 0, 1, 1, 0, 0), 1);
         assert!(r.can_enter(7, 0, 0, false));
         assert!(!r.can_enter(0, 0, 0, false));
-        assert!(r.graph_can_enter(5, 0));
+        assert!(r.graph_can_enter(&crate::astar::graph_search::EeAStarGraphGoalRec::new(), 5, 0));
     }
 }
 

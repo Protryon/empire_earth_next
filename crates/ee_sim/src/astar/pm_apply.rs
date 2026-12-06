@@ -68,15 +68,14 @@ mod game {
 
     fn token() -> WorldRead {
         // SAFETY: the manager's calls run on the simulation thread, which holds the world
-        unsafe { WorldRead::begin() }
+        crate::astar::world_view::token()
     }
 
     /// Sub sector `id`'s location (`GetPathSubSector(id)->GetLocation()`).
     fn sub_location(id: i32) -> (i32, i32) {
         let r = crate::astar::world_view::cm().expect("the continent manager");
         let h = r.tables().tables[EeAStarCmTable::PathSubSectors as usize][id as u16 as usize];
-        // SAFETY: a listed sub sector is a live object
-        let l = unsafe { crate::astar::cm_io::sub(h).location };
+        let l = crate::astar::objects::with_sub(h, |s, _| s.location).unwrap_or_default();
         (l.x as i32, l.y as i32)
     }
 
@@ -143,11 +142,7 @@ mod game {
             }
         } else if request != 0 {
             let locations: Vec<(i32, i32)> = path.iter().map(|&id| sub_location(id)).collect();
-            let start = (from != 0).then(|| {
-                // SAFETY: the caller's contract
-                let l = unsafe { crate::astar::cm_io::sub(from).location };
-                (l.x as i32, l.y as i32)
-            });
+            let start = crate::astar::objects::with_sub(from, |s, _| (s.location.x as i32, s.location.y as i32));
             let (tiles, length) = request_path(&locations, start);
             // SAFETY: the caller's live request
             unsafe { crate::astar::request::set_path(request, &tiles, length) };

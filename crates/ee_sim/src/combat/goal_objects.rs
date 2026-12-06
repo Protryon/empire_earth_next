@@ -127,8 +127,7 @@ fn view_read(code: i32, unit: u64) -> Option<i64> {
     ) {
         return None;
     }
-    // SAFETY: a goal's operation runs inside the C++ call that holds the world; its units are live
-    let t = unsafe { crate::world::WorldRead::begin() };
+    let t = crate::combat::world_views::token();
     let u = crate::combat::world_views::unit_view(&t, unit)?;
     Some(match code {
         EE_COMBAT_G_ON_TILE => i64::from(u.has_tile_node()),
@@ -167,7 +166,7 @@ fn view_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
     use crate::combat::goal_dispatch::EE_COMBAT_G_SAVE_FLAGS;
     use crate::combat::goal_heal::EE_COMBAT_G_HEAL_ENV;
     use crate::combat::world_views::{unit_view, write_unit};
-    use crate::world::{PlayerView, WorldRead, WorldView};
+    use crate::world::{PlayerView, WorldView};
     if let Some(r) = capture_op(code, unit, a) {
         return Some(r);
     }
@@ -194,8 +193,7 @@ fn view_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
     if code == EE_COMBAT_G_ATTACKER_FLAGS && unit == 0 {
         return Some(0);
     }
-    // SAFETY: a goal's operation runs inside the C++ call that holds the world; its objects are live
-    let t = unsafe { WorldRead::begin() };
+    let t = crate::combat::world_views::token();
     if code == EE_COMBAT_G_HEAL_ENV {
         let w = WorldView::global(&t)?;
         a[0] = i64::from(w.in_cinematic());
@@ -289,14 +287,12 @@ fn capture_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
     use crate::combat::goal_dispatch::{EE_COMBAT_G_CAPTURE, EE_COMBAT_G_PROJECTILE_CLASS};
     use crate::combat::goal_heal::EE_COMBAT_G_CAPTURE_HEAL_WORK;
     use crate::combat::world_views::unit_view;
-    use crate::world::WorldRead;
     /// `EE_COMBAT_SO_HEAL_WORK`
     const SO_HEAL_WORK: u32 = 6;
     if !matches!(code, EE_COMBAT_G_PROJECTILE_CLASS | EE_COMBAT_G_CAPTURE | EE_COMBAT_G_CAPTURE_HEAL_WORK) {
         return None;
     }
-    // SAFETY: the goal host's call runs inside the C++ caller's hold of the world; its handles are live units
-    let t = unsafe { WorldRead::begin() };
+    let t = crate::combat::world_views::token();
     let view = |h: u64| unit_view(&t, h);
     let fold = |which: u32, words: &[u32]| {
         let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();

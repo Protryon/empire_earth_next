@@ -8,9 +8,9 @@
 //! their requests back at the loaded game's first tick) and the request's saved record (`EESaveAutoPathRequest`,
 //! `EELoadAutoPathRequest`; save 0.277).
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
-use std::sync::Mutex;
 
 use crate::astar::pm::{EePathIo, EePathRequestRecord, RequestRecord};
 
@@ -103,23 +103,21 @@ pub unsafe fn set_path(h: u64, tiles: &[(i32, i32)], length: i32) {
 /// An owner's attach: the rebuilt request (one reference, the owner's) or 0 (it asks again).
 pub type Attach = Box<dyn FnOnce(u64)>;
 
-struct Waiter(Attach);
-// SAFETY: the waits are made and resolved on the simulation thread (the load and the loaded game's first tick); the
-// lock only keeps the static sound
-unsafe impl Send for Waiter {}
-
 #[derive(Default)]
 struct Waits {
-    awaited: BTreeMap<i64, Waiter>,
-    resolving: BTreeMap<i64, Waiter>,
+    awaited: BTreeMap<i64, Attach>,
+    resolving: BTreeMap<i64, Attach>,
     queued: bool,
 }
 
-static WAITS: Mutex<Option<Waits>> = Mutex::new(None);
+thread_local! {
+    static WAITS: RefCell<Waits> = const {
+        RefCell::new(Waits { awaited: BTreeMap::new(), resolving: BTreeMap::new(), queued: false })
+    };
+}
 
 fn waits<R>(f: impl FnOnce(&mut Waits) -> R) -> R {
-    let mut g = WAITS.lock().unwrap_or_else(|e| e.into_inner());
-    f(g.get_or_insert_with(Waits::default))
+    WAITS.with(|w| f(&mut w.borrow_mut()))
 }
 
 /// Whether the resolve was queued already; queues it (`EEQueueGraphResolve`'s flag).
@@ -131,10 +129,10 @@ fn take_queue() -> bool {
 /// until the loaded game's first tick (ids are unique: a second owner of one makes the first ask again).
 pub fn await_request(id: i64, attach: Attach) {
     let old = waits(|w| w.awaited.remove(&id));
-    if let Some(Waiter(old)) = old {
+    if let Some(old) = old {
         old(0);
     }
-    waits(|w| w.awaited.insert(id, Waiter(attach)));
+    waits(|w| w.awaited.insert(id, attach));
     queue_resolve();
 }
 
@@ -157,14 +155,14 @@ pub fn await_op(io: &EePathIo) -> i64 {
         }
         1 => i64::from(waits(|w| w.resolving.contains_key(&io.i[1]))),
         2 => {
-            if let Some(Waiter(attach)) = waits(|w| w.resolving.remove(&io.i[1])) {
+            if let Some(attach) = waits(|w| w.resolving.remove(&io.i[1])) {
                 attach(io.h[0]);
             }
             0
         }
         _ => {
             let rest = waits(|w| std::mem::take(&mut w.resolving));
-            for (_, Waiter(attach)) in rest {
+            for (_, attach) in rest {
                 attach(0);
             }
             0
@@ -280,7 +278,7 @@ pub unsafe fn path_reachable(unit: u64, from: (i32, i32), to: (i32, i32)) -> boo
     use crate::astar::pm_host::sub_sector_at;
     let (class, player) = {
         // SAFETY: the goal's calls run on the simulation thread, which holds the world
-        let t = unsafe { crate::world::WorldRead::begin() };
+        let t = crate::astar::world_view::token();
         let u = crate::astar::world_view::unit_view(&t, unit).expect("a live unit");
         (u.class().map_or(0, |c| c.handle()), u.player().map_or(0, |p| i64::from(p.id())))
     };
@@ -293,10 +291,9 @@ pub unsafe fn path_reachable(unit: u64, from: (i32, i32), to: (i32, i32)) -> boo
         let first = sub_sector_at(i64::from(last[0]), i64::from(last[1]));
         let second = sub_sector_at(to64.0, to64.1);
         reachable = first == second;
-        // SAFETY: listed sub sectors are live objects with their lists
         let neighbor = first != 0
             && second != 0
-            && unsafe { crate::astar::cm_io::sub(first).lists() }.is_some_and(|l| l.neighbors.contains(&second));
+            && crate::astar::objects::with_sub(first, |s, _| s.lists.neighbors.contains(&second)).unwrap_or(false);
         if !reachable && neighbor {
             reachable = crate::astar::modifier_obj::sub_sector_links_blocked(first, second, &flags.flags);
         }

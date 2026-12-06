@@ -63,7 +63,6 @@ impl AStarRect {
 }
 
 /// Which members the storage's machine calls (see the module table).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StorageKind {
     Hashed = 0,
@@ -72,7 +71,6 @@ pub enum StorageKind {
 }
 
 /// Which `PrepareGrid` the storage has (its `+0x10` slot).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GridKind {
     /// `EEAIAStarStorage`: the flags; the last search's bounds grown by two when they are valid
@@ -1043,7 +1041,6 @@ impl Storage {
 }
 
 /// The storage's lists, for the goals' walks and the capture.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum List {
     SortedOpen = 0,
