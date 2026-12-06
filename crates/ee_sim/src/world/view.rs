@@ -238,8 +238,8 @@ impl<'t> UnitView<'t> {
     /// Safe view of a live or dying unit in the `Units` arena by its generational [`crate::ids::UnitId`].
     pub fn of_id(token: &'t WorldRead, id: crate::ids::UnitId) -> Option<UnitView<'t>> {
         let _ = token;
-        let (object, kind) = crate::world::unit::with_units(|units| {
-            units.get(id).map(|u| (u.as_handle() as usize, u.rts.mObjectKind.mValue))
+        let (object, kind) = crate::world::game_hooks::with_world(|w| {
+            w.units().get(id).map(|u| (u.as_handle() as usize, u.rts.mObjectKind.mValue))
         })?;
         debug_assert!(kind <= OBJECT_COMPLEX_UNIT, "ee_sim::world: {id:?} is not a unit (kind byte {kind})");
         Some(UnitView { object, unit_id: Some(id), kind, _t: PhantomData })
@@ -254,7 +254,8 @@ impl<'t> UnitView<'t> {
         if handle == 0 {
             return None;
         }
-        if let Some((id, kind)) = crate::world::unit::with_units(|units| {
+        if let Some((id, kind)) = crate::world::game_hooks::with_world(|w| {
+            let units = w.units();
             let id = units.id_of_handle(handle)?;
             units.get(id).map(|u| (id, u.rts.mObjectKind.mValue))
         }) {
@@ -270,7 +271,9 @@ impl<'t> UnitView<'t> {
     /// The unit of serialized id `id` (`SavedUnitId`), looking up `Units::by_saved_id` first and falling back to
     /// the unit store for synthetic test objects.
     pub fn by_id(token: &'t WorldRead, id: u32) -> Option<UnitView<'t>> {
-        if let Some(uid) = crate::world::unit::with_units(|units| units.id_by_saved(crate::ids::SavedUnitId::new(id))) {
+        if let Some(uid) =
+            crate::world::game_hooks::with_world(|w| w.units().id_by_saved(crate::ids::SavedUnitId::new(id)))
+        {
             if let Some(view) = Self::of_id(token, uid) {
                 return Some(view);
             }
@@ -286,7 +289,8 @@ impl<'t> UnitView<'t> {
         if handle == 0 {
             return None;
         }
-        if let Some((id, kind)) = crate::world::unit::with_units(|units| {
+        if let Some((id, kind)) = crate::world::game_hooks::with_world(|w| {
+            let units = w.units();
             let id = units.id_of_handle(handle as u64)?;
             units.get(id).map(|u| (id, u.rts.mObjectKind.mValue))
         }) {
@@ -306,7 +310,7 @@ impl<'t> UnitView<'t> {
     /// Returns the H6 lifecycle state (`Live` or `Dying`) of this unit when backed by the `Units` arena.
     pub fn life(&self) -> Option<crate::world::unit::UnitLife> {
         let id = self.unit_id?;
-        crate::world::unit::with_units(|units| units.life(id))
+        crate::world::game_hooks::with_world(|w| w.units().life(id))
     }
 
     fn l(&self) -> &'static EeWorldLayout {
@@ -490,7 +494,8 @@ impl<'t> UnitView<'t> {
     pub fn transform(&self) -> [[f32; 4]; 4] {
         self.need_complex();
         if let Some(id) = self.unit_id {
-            if let Some(m) = crate::world::unit::with_units(|units| units.get(id).map(|u| u.physical_model.location.m))
+            if let Some(m) =
+                crate::world::game_hooks::with_world(|w| w.units().get(id).map(|u| u.physical_model.location.m))
             {
                 return m;
             }
@@ -530,8 +535,8 @@ impl<'t> UnitView<'t> {
             return Vec::new();
         }
         if let Some(id) = self.unit_id {
-            if let Some(qs) = crate::world::unit::with_units(|units| {
-                units.get(id).map(|u| u.goal_queues().iter().map(|&q| q as u64).collect())
+            if let Some(qs) = crate::world::game_hooks::with_world(|w| {
+                w.units().get(id).map(|u| u.goal_queues().iter().map(|&q| q as u64).collect())
             }) {
                 return qs;
             }
@@ -669,7 +674,9 @@ impl<'t> UnitView<'t> {
     pub fn contacts(&self) -> (u64, Vec<u64>) {
         self.need_complex();
         if let Some(id) = self.unit_id {
-            if let Some(list) = crate::world::unit::with_units(|units| units.get(id).map(|u| u.contacts().to_vec())) {
+            if let Some(list) =
+                crate::world::game_hooks::with_world(|w| w.units().get(id).map(|u| u.contacts().to_vec()))
+            {
                 return (list.len() as u64, list);
             }
         }
@@ -689,7 +696,8 @@ impl<'t> UnitView<'t> {
     pub fn model_scale(&self) -> f32 {
         self.need_complex();
         if let Some(id) = self.unit_id {
-            if let Some(s) = crate::world::unit::with_units(|units| units.get(id).map(|u| u.physical_model.scale)) {
+            if let Some(s) = crate::world::game_hooks::with_world(|w| w.units().get(id).map(|u| u.physical_model.scale))
+            {
                 return s;
             }
         }
@@ -699,7 +707,8 @@ impl<'t> UnitView<'t> {
     pub fn model_frame(&self) -> u64 {
         self.need_complex();
         if let Some(id) = self.unit_id {
-            if let Some(f) = crate::world::unit::with_units(|units| units.get(id).map(|u| u.physical_model.frame)) {
+            if let Some(f) = crate::world::game_hooks::with_world(|w| w.units().get(id).map(|u| u.physical_model.frame))
+            {
                 return f as u64;
             }
         }
@@ -1071,7 +1080,8 @@ impl<'t> PlayerView<'t> {
         if first == 0 {
             return None;
         }
-        if let Some((id, kind)) = crate::world::unit::with_units(|units| {
+        if let Some((id, kind)) = crate::world::game_hooks::with_world(|w| {
+            let units = w.units();
             let id = units.id_of_handle(first as u64)?;
             units.get(id).map(|u| (id, u.rts.mObjectKind.mValue))
         }) {
@@ -1444,7 +1454,8 @@ impl<'t> TileView<'t> {
             if unit == 0 {
                 return None;
             }
-            if let Some((id, kind)) = crate::world::unit::with_units(|units| {
+            if let Some((id, kind)) = crate::world::game_hooks::with_world(|w| {
+                let units = w.units();
                 let id = units.id_of_handle(unit as u64)?;
                 units.get(id).map(|u| (id, u.rts.mObjectKind.mValue))
             }) {

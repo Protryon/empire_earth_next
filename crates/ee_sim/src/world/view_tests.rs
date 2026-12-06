@@ -484,10 +484,12 @@ fn a_unit_by_id_is_the_stores_object() {
 #[test]
 fn unit_view_reads_arena_unit_by_id_saved_id_and_dying_h6() {
     use crate::ids::SavedUnitId;
-    use crate::world::unit::{with_units, Unit, UnitLife};
+    use crate::world::game_hooks::with_world_mut;
+    use crate::world::unit::{Unit, UnitLife};
 
     let saved = SavedUnitId::new(0x7d00_0042);
-    let (uid, handle) = with_units(|units| {
+    let (uid, handle) = with_world_mut(|w| {
+        let units = w.units_mut();
         let mut u = Box::new(Unit::new(true));
         u.rts.mUnitID = saved.raw();
         u.rts.mObjectKind.mValue = 2;
@@ -523,14 +525,14 @@ fn unit_view_reads_arena_unit_by_id_saved_id_and_dying_h6() {
     assert_eq!(by_saved.unit_id(), Some(uid));
 
     // H6: Dying unit stays readable while holders > 0.
-    with_units(|units| {
-        assert!(units.mark_dying(uid));
+    with_world_mut(|w| {
+        assert!(w.units_mut().mark_dying(uid));
     });
     let dying = UnitView::of_id(&t, uid).expect("dying unit remains readable while held");
     assert_eq!(dying.life(), Some(UnitLife::Dying));
 
-    with_units(|units| {
-        units.remove(uid);
+    with_world_mut(|w| {
+        w.units_mut().remove(uid);
     });
     assert!(UnitView::of_id(&t, uid).is_none());
     assert!(UnitView::by_id(&t, saved.raw()).is_none());

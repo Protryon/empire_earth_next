@@ -16,7 +16,7 @@ use crate::units::upgrade_media::{
     EE_UNITS_MEDIA_ACKNOWLEDGE, EE_UNITS_MEDIA_BUTTON, EE_UNITS_MEDIA_CREATION, EE_UNITS_MEDIA_DEATH,
     EE_UNITS_MEDIA_MODEL, EE_UNITS_MEDIA_SELECTION,
 };
-use crate::world::unit::with_units;
+use crate::world::game_hooks::{with_world, with_world_mut};
 use crate::world::view::{ClassView, WorldRead};
 
 /// `gEventsEnabled` (ee/EEEvent.h; .data 0x4c5a84 = 1): the events run (EETechTree clears it while it changes the
@@ -52,7 +52,7 @@ fn ptr(v: i64) -> *mut c_void {
 
 /// Unit `u`'s `mComplexUnit` (0: none).
 fn complex_of(u: i64) -> i64 {
-    with_units(|units| units.get_by_handle(u as u64).map_or(0, |unit| unit.unit.mComplexUnit as usize as i64))
+    with_world(|w| w.units().get_by_handle(u as u64).map_or(0, |unit| unit.unit.mComplexUnit as usize as i64))
 }
 
 /// `EEPlayerClassStats(player, class)`: the player's upgrade of class `class` (0 past the classes or without one).
@@ -127,8 +127,8 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             EE_SCENARIO_EV_SET_FLIGHT => {
                 // mComplexUnit->SetFlightTime(a1) (inline: the member set when it differs)
                 let complex_h = complex_of(a[0]) as u64;
-                with_units(|units| {
-                    if let Some(u) = units.get_by_handle_mut(complex_h) {
+                with_world_mut(|w| {
+                    if let Some(u) = w.units_mut().get_by_handle_mut(complex_h) {
                         if u.complex.mFlightTime != a[1] as i32 {
                             u.complex.mFlightTime = a[1] as i32;
                         }
@@ -276,8 +276,8 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             EE_SCENARIO_EV_SET_BEHAVIOR => {
                 // SetBehavior(GetClass()->mBehavior): the class host's statement on the unit and its class
                 use crate::units::uc_create::EE_UNITS_UC_SET_BEHAVIOR;
-                let class = with_units(|units| {
-                    units.get_by_handle(a[0] as u64).map_or(0, |u| u.unit.mUnitClass as usize as i64)
+                let class = with_world(|w| {
+                    w.units().get_by_handle(a[0] as u64).map_or(0, |u| u.unit.mUnitClass as usize as i64)
                 });
                 let mut f = [0.0f32; 4];
                 crate::units::uc_body::game::ee_units_uc_host(
