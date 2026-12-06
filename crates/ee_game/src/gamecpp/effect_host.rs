@@ -41,7 +41,6 @@ use ee_sim::app::capture::{
 };
 use ee_sim::units::uu_adapt::ee_units_uu_next_tile;
 use ee_sim::units::uu_ffi::{ee_units_uu_can_stand_on, ee_units_uu_tile_direction};
-use ee_sim::world::unit::Unit;
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 
 use super::{cptr, h, hd, hf, hp, pa, position, ptr, set_position, O, P};
@@ -86,13 +85,7 @@ fn head<'a>(e: EffectPtr) -> &'a mut EeGfxEffectHead {
     unsafe { &mut *e }
 }
 
-fn with_unit<R>(u: P, f: impl FnOnce(&Unit) -> R) -> R {
-    crate::sim_world::with_world(|w| f(w.units().get_by_handle(u as u64).expect("live unit")))
-}
-
-fn with_unit_mut<R>(u: P, f: impl FnOnce(&mut Unit) -> R) -> R {
-    crate::sim_world::with_world_mut(|w| f(w.units_mut().get_by_handle_mut(u as u64).expect("live unit")))
-}
+use crate::gamecpp::records::{outer_part_in, with_unit, with_unit_mut, with_units};
 
 fn unit_complex(u: P) -> P {
     with_unit(u, |unit| unit.unit.mComplexUnit as P)
@@ -631,15 +624,14 @@ pub extern "C" fn ee_gamecpp_fx_damaged_tick(e: EffectPtr) -> EeGfxDamagedTick {
     // SAFETY: the effect's record
     if unit != 0 && !unsafe { (*head(e).record).damaged.finished } {
         tick.has_unit = true;
-        if crate::gamecpp::gameops_direct::un_tile_node(unit, &[], &[]) as usize != 0 {
-            loop {
-                let previous = with_unit(unit_complex(unit), |u| u.complex.mPreviousPart as P);
-                if previous == 0 {
-                    break;
-                }
-                unit = previous;
+        unit = with_units(|units| {
+            let u = units.get_by_handle(unit as u64).expect("live damaged unit");
+            if !u.rts.mTileNode.is_null() {
+                outer_part_in(units, unit)
+            } else {
+                unit
             }
-        }
+        });
         let model = crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize;
         let kind = h(O::FxGeffLinked1TagKind, geff, &[]);
         let list = if crate::gamecpp::gameops_direct::un_tile_node(unit, &[], &[]) as usize != 0 {
@@ -761,19 +753,15 @@ pub fn ee_gamecpp_fx_goal_unit_location(_: *mut c_void, unit: u32, on_tile: bool
 
 /// A placed target's outer part; a land building's: the goal's point on its centre's tile corner.
 pub fn ee_gamecpp_fx_goal_target(_: *mut c_void, target: *mut c_void, to: *mut Ge3DPoint) -> *mut c_void {
-    let mut t = target as P;
-    if crate::gamecpp::gameops_direct::un_tile_node(t, &[], &[]) as usize != 0 {
-        let mut outer = unit_complex(t);
-        loop {
-            let previous = with_unit(outer, |u| u.complex.mPreviousPart as P);
-            if previous == 0 {
-                break;
-            }
-            outer = previous;
+    let (t, class) = with_units(|units| {
+        let mut cur = target as P;
+        let u = units.get_by_handle(cur as u64).expect("live target");
+        if !u.rts.mTileNode.is_null() {
+            cur = outer_part_in(units, cur);
         }
-        t = outer;
-    }
-    let class = unit_class(t);
+        let cls = units.get_by_handle(cur as u64).expect("live target").unit.mUnitClass as P;
+        (cur, cls)
+    });
     if crate::gamecpp::gameops_direct::uc_is_land_building(class, &[], &[]) != 0 {
         if crate::gamecpp::gameops_direct::un_tile_node(t, &[], &[]) as usize != 0 {
             let at = cx_location(unit_complex(t));

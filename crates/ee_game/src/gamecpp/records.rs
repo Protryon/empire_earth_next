@@ -254,20 +254,51 @@ pub fn rts<'a>(u: P) -> &'a EeUnitsRtsUnitFields {
     unsafe { &*un_rts(u) }
 }
 
+/// Runs `f` with read access to the `Units` arena (never hold across host callbacks or `UnitView::of_id`).
+pub fn with_units<R>(f: impl FnOnce(&ee_sim::world::unit::Units) -> R) -> R {
+    crate::sim_world::with_world(|w| f(w.units()))
+}
+
+/// Resolves a unit handle to its arena [`ee_sim::ids::UnitId`], if registered.
+pub fn arena_unit_id(handle: u64) -> Option<ee_sim::ids::UnitId> {
+    (handle != 0).then(|| with_units(|units| units.id_of_handle(handle))).flatten()
+}
+
 /// Safe `UnitView` lookup for any unit registered in the `Units` arena.
 pub fn arena_unit_view<'t>(t: &'t ee_sim::world::WorldRead, handle: u64) -> Option<ee_sim::world::UnitView<'t>> {
-    let id = (handle != 0).then(|| crate::sim_world::with_world(|w| w.units().id_of_handle(handle))).flatten()?;
+    let id = arena_unit_id(handle)?;
     ee_sim::world::UnitView::of_id(t, id)
+}
+
+/// Runs `f` on the `Unit` in the `Units` arena for `u` if present (never hold across host or `with_store` calls).
+pub fn try_with_unit<R>(u: P, f: impl FnOnce(&ee_sim::world::unit::Unit) -> R) -> Option<R> {
+    with_units(|units| units.get_by_handle(u as u64).map(f))
 }
 
 /// Runs `f` on the live `Unit` in the `Units` arena for `u` (never hold across host or `with_store` calls).
 pub fn with_unit<R>(u: P, f: impl FnOnce(&ee_sim::world::unit::Unit) -> R) -> R {
-    crate::sim_world::with_world(|w| f(w.units().get_by_handle(u as u64).expect("live unit")))
+    try_with_unit(u, f).expect("live unit")
 }
 
 /// Runs `f` mutably on the live `Unit` in the `Units` arena for `u` (never hold across host or `with_store` calls).
 pub fn with_unit_mut<R>(u: P, f: impl FnOnce(&mut ee_sim::world::unit::Unit) -> R) -> R {
     crate::sim_world::with_world_mut(|w| f(w.units_mut().get_by_handle_mut(u as u64).expect("live unit")))
+}
+
+/// Walks a complex unit's `mPreviousPart` chain to its outermost carrier inside an already-held `Units` borrow.
+pub fn outer_part_in(units: &ee_sim::world::unit::Units, unit: P) -> P {
+    let carrier = units.get_by_handle(unit as u64).map_or(0, |u| u.unit.mComplexUnit as u64);
+    if carrier == 0 {
+        return unit;
+    }
+    let mut cur = carrier;
+    loop {
+        let prev = units.get_by_handle(cur).expect("live carrier").complex.mPreviousPart as u64;
+        if prev == 0 {
+            return cur as P;
+        }
+        cur = prev;
+    }
 }
 
 /// `static_cast<EEUnit*>(unit->mNext)`: the owner's next unit (0 at the end).
@@ -306,8 +337,7 @@ pub fn un<'a>(u: P) -> &'a mut EeUnitsUnitFields {
 /// `EEUnitClass::IsSidePart(gate)`: the gate's last part with one before it, or its middle part (second to last
 /// with one before it).
 pub fn gate_is_side_part(gate: P) -> bool {
-    crate::sim_world::with_world(|w| {
-        let units = w.units();
+    with_units(|units| {
         let g = units.get_by_handle(gate as u64).expect("live gate");
         let (next, previous) = (g.complex.mNextPart as u64, g.complex.mPreviousPart as u64);
         previous != 0 && (next == 0 || units.get_by_handle(next).expect("live gate next").complex.mNextPart.is_null())

@@ -276,8 +276,15 @@ pub unsafe extern "C" fn uc_host(
         }
         EE_UNITS_UC_DB_COUNT => ee_data::tables::ee_data_objects_count() as i64,
         EE_UNITS_UC_DB_RECORD => ee_data::tables::ee_data_objects_get(b as usize) as usize as i64,
-        EE_UNITS_UC_TABLE_ASSIGN => {
-            crate::sim_world::with_world_mut(|w| w.unit_classes_mut().assign_slots(b as usize));
+        EE_UNITS_UC_TABLE_ASSIGN | EE_UNITS_UC_R_TABLE_SET => {
+            crate::sim_world::with_world_mut(|w| {
+                let classes = w.unit_classes_mut();
+                if op == EE_UNITS_UC_TABLE_ASSIGN {
+                    classes.assign_slots(b as usize);
+                } else {
+                    classes.set_slot(ClassId::new(b as u16), a);
+                }
+            });
             0
         }
         EE_UNITS_UC_NEW_CLASS => {
@@ -295,10 +302,6 @@ pub unsafe extern "C" fn uc_host(
                 handle as i64
             }
             #[cfg(test)]
-            0
-        }
-        EE_UNITS_UC_R_TABLE_SET => {
-            crate::sim_world::with_world_mut(|w| w.unit_classes_mut().set_slot(ClassId::new(b as u16), a));
             0
         }
         EE_UNITS_UC_REFERENCE_RELATED => 0,

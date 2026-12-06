@@ -417,19 +417,21 @@ fn rust_part(file: *mut c_void, load: bool, which: i64) -> Option<i64> {
             cp_state_block(world, file as u64, what + load as u32, file_primitive)
         });
         if let Some(block) = loaded {
-            match block {
-                LoadedCpBlock::Timers => {
-                    ee_sim::world::game_hooks::after_load(Box::new(|| {
-                        crate::sim_world::with_world_mut(|w| w.cp_timers.apply_loaded_timers());
-                    }));
+            ee_sim::world::game_hooks::after_load(Box::new(move || {
+                let zones = crate::sim_world::with_world_mut(|w| match block {
+                    LoadedCpBlock::Timers => {
+                        w.cp_timers.apply_loaded_timers();
+                        None
+                    }
+                    LoadedCpBlock::Claims(zones) => {
+                        w.cp_timers.apply_loaded_claims();
+                        Some(zones)
+                    }
+                });
+                if let Some(zones) = zones {
+                    apply_loaded_zones(zones);
                 }
-                LoadedCpBlock::Claims(zones) => {
-                    ee_sim::world::game_hooks::after_load(Box::new(move || {
-                        crate::sim_world::with_world_mut(|w| w.cp_timers.apply_loaded_claims());
-                        apply_loaded_zones(zones);
-                    }));
-                }
-            }
+            }));
         }
         if load {
             i64::from(r)

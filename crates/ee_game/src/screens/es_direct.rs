@@ -1360,7 +1360,7 @@ pub fn hk_units_clear() {
 }
 
 pub fn hk_units_push(unit: u64) {
-    let id = (unit != 0).then(|| crate::sim_world::with_world(|w| w.units().id_of_handle(unit))).flatten();
+    let id = crate::gamecpp::records::arena_unit_id(unit);
     hk_units(|u| u.push(id));
 }
 
@@ -1369,8 +1369,8 @@ fn hot_key_unit(index: u32) -> [f32; 3] {
     let Some(id) = hk_units(|u| u.get(index as usize).copied().flatten()) else {
         return [0.0; 3];
     };
-    crate::sim_world::with_world(|w| {
-        w.units().get(id).map_or([0.0; 3], |u| {
+    crate::gamecpp::records::with_units(|units| {
+        units.get(id).map_or([0.0; 3], |u| {
             let m = u.physical_model.location.m;
             [m[0][3], m[1][3], m[2][3]]
         })
