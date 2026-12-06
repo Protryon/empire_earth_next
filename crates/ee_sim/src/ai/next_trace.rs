@@ -464,7 +464,7 @@ pub(super) unsafe fn stats(me: *mut c_void, time: u32) {
             }
         }
     }
-    let mining: i32 = crate::world_field!(g.me.fields(), mMiningLimit);
+    let mining: i32 = g.me.player().fields.mMiningLimit;
     trace_line(
         me,
         None,
@@ -649,7 +649,7 @@ pub fn ee_ai_out_of_synch_checksum() -> u32 {
     let mut checksum: u32 = 0;
     for i in 0..world.num_players() {
         let Some(p) = world.player(i as usize) else { continue };
-        let caps: [i32; 7] = crate::world_field!(p.saved(), mResourceCaps);
+        let caps: [i32; 7] = p.player().saved.mResourceCaps;
         let mut sum: u32 = 0;
         for &v in &caps[2..7] {
             sum = sum.wrapping_mul(31).wrapping_add(v as u32);
@@ -680,7 +680,7 @@ pub unsafe fn out_of_synch_dump() -> Vec<u8> {
     if let Some(world) = WorldView::global(&t) {
         for i in 0..world.num_players() {
             let Some(p) = world.player(i as usize) else { continue };
-            let caps: [i32; 7] = crate::world_field!(p.saved(), mResourceCaps);
+            let caps: [i32; 7] = p.player().saved.mResourceCaps;
             let mut line = format!("AI {} res={},{},{},{},{}", p.id(), caps[2], caps[3], caps[4], caps[5], caps[6]);
             let cp = computer_of(&p);
             if !cp.is_null() {

@@ -210,7 +210,7 @@ pub unsafe fn unit_influence(unit: u64) -> Option<(u32, i32)> {
     // SAFETY: the caller's contract
     let t = unsafe { WorldRead::begin() };
     let u = UnitView::of_id(&t, id)?;
-    let influence = crate::world_field!(u.class()?.fields(), mInfluence) as i32;
+    let influence = u.class()?.unit_class().fields.mInfluence;
     Some((u.player()?.id(), influence))
 }
 

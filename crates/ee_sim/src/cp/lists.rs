@@ -73,11 +73,16 @@ pub struct EeCpLists {
 #[allow(clippy::mut_from_ref)]
 pub unsafe fn center<'a>(c: u64) -> &'a mut CpCenter {
     // SAFETY: the caller's contract
-    unsafe { &mut *(c as usize as *mut CpCenter) }
+    unsafe { &mut *std::ptr::with_exposed_provenance_mut::<CpCenter>(c as usize) }
+}
+
+fn with_center<R>(c: u64, f: impl FnOnce(&mut CpCenter) -> R) -> R {
+    // SAFETY: a live centre handle
+    f(unsafe { center(c) })
 }
 
 pub fn handle_of(c: &CpCenter) -> u64 {
-    c as *const CpCenter as usize as u64
+    std::ptr::from_ref(c) as usize as u64
 }
 
 /// A new centre, not listed (`new EECPResourceCenter`): its handle; [`list_center`] takes it.
@@ -92,7 +97,7 @@ impl EeCpLists {
     /// `c` came from [`new_center`] and is not listed yet.
     pub unsafe fn list_center(&mut self, c: u64, front: bool) {
         // SAFETY: the caller's contract: the box new_center leaked
-        let b = unsafe { Box::from_raw(c as usize as *mut CpCenter) };
+        let b = unsafe { Box::from_raw(std::ptr::with_exposed_provenance_mut::<CpCenter>(c as usize)) };
         if front {
             self.centers.insert(0, b);
         } else {
@@ -128,8 +133,7 @@ fn state<H: PlaceHost + ?Sized>(h: &mut H, s: &Scope, c: u64) {
     if !h.scope_on(s.0) {
         return;
     }
-    // SAFETY: a live centre; copied out before the host calls
-    let (units, main) = unsafe { (center(c).units.clone(), center(c).main) };
+    let (units, main) = with_center(c, |cc| (cc.units.clone(), cc.main));
     word(h, s, units.len() as i64);
     for id in units {
         word(h, s, i64::from(id));
@@ -147,8 +151,7 @@ pub fn add_unit<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
     h.scope_unit(s.0, unit);
     h.unit_reference(unit);
     let handle = h.unit_handle(unit);
-    // SAFETY: a live centre
-    unsafe { center(c) }.units.push(handle);
+    with_center(c, |cc| cc.units.push(handle));
     state(h, &s, c);
     close(h, s);
 }
@@ -180,8 +183,7 @@ pub fn adopt_drop_site<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
     state(h, &s, c);
     if rc::adopt_drop_site(h, c, unit) {
         let handle = h.unit_handle(unit);
-        // SAFETY: a live centre
-        unsafe { center(c) }.main = handle;
+        with_center(c, |cc| cc.main = handle);
         h.unit_reference(unit);
     }
     state(h, &s, c);
@@ -192,8 +194,7 @@ pub fn adopt_drop_site<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
 pub fn get_center<H: PlaceHost + ?Sized>(h: &mut H, c: u64, tile: &mut Tile) {
     let s = open(h, EE_CP_PLCE_CENTER_GET_CENTER);
     state(h, &s, c);
-    // SAFETY: a live centre
-    let (has_units, main) = unsafe { (!center(c).units.is_empty(), center(c).main) };
+    let (has_units, main) = with_center(c, |cc| (!cc.units.is_empty(), cc.main));
     let set = has_units || h.resolve(main) != 0;
     rc::get_center(h, c, tile);
     word(h, &s, if set { i64::from(tile[0]) } else { 0 });
@@ -216,15 +217,13 @@ pub fn is_within_radius<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) -> 
 pub fn set_unit<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
     let s = open(h, EE_CP_PLCE_CENTER_SET_UNIT);
     h.scope_unit(s.0, unit);
-    // SAFETY: a live centre
-    let main = unsafe { center(c) }.main;
+    let main = with_center(c, |cc| cc.main);
     let old = h.resolve(main);
     if old != 0 {
         h.unit_dereference(old);
     }
     let handle = if unit != 0 { h.unit_handle(unit) } else { EE_CP_LISTS_NONE };
-    // SAFETY: as above
-    unsafe { center(c) }.main = handle;
+    with_center(c, |cc| cc.main = handle);
     if unit != 0 {
         h.unit_reference(unit);
     }
@@ -236,13 +235,11 @@ pub fn set_unit<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
 pub fn release_unit<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
     let s = open(h, EE_CP_PLCE_CENTER_RELEASE_UNIT);
     h.scope_unit(s.0, unit);
-    // SAFETY: a live centre
-    let main = unsafe { center(c) }.main;
+    let main = with_center(c, |cc| cc.main);
     let p = h.resolve(main);
     if p == unit {
         h.unit_dereference(p);
-        // SAFETY: as above
-        unsafe { center(c) }.main = EE_CP_LISTS_NONE;
+        with_center(c, |cc| cc.main = EE_CP_LISTS_NONE);
     }
     state(h, &s, c);
     close(h, s);
@@ -253,8 +250,7 @@ pub fn set_active<H: PlaceHost + ?Sized>(h: &mut H, c: u64, active: bool, arg: i
     let s = open(h, EE_CP_PLCE_CENTER_SET_ACTIVE);
     word(h, &s, i64::from(active));
     word(h, &s, i64::from(arg));
-    // SAFETY: a live centre
-    unsafe { center(c) }.active = active;
+    with_center(c, |cc| cc.active = active);
     if active {
         let mut t: Tile = [0, 0];
         rc::get_center(h, c, &mut t);

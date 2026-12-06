@@ -164,7 +164,7 @@ const LOADED_KEY: &CStr = c"ee.ai.loaded"; // registry: module name -> its value
 unsafe fn host(l: *mut lua_State) -> *mut Host {
     let mut ud: *mut c_void = ptr::null_mut();
     lua_getallocf(l, &mut ud);
-    ud as *mut Host
+    ud.cast::<Host>()
 }
 
 /// The C++ object that owns the state of `l` (`EECPLuaState::From`). Safety: as [`host`].
@@ -178,7 +178,7 @@ unsafe fn push_key(l: *mut lua_State, k: Key<'_>) {
     match k {
         Key::Int(v) => lua_pushinteger(l, v),
         Key::Str(s) => {
-            lua_pushlstring(l, s.as_ptr() as *const c_char, s.len());
+            lua_pushlstring(l, s.as_ptr().cast(), s.len());
         }
     }
 }
@@ -194,7 +194,7 @@ unsafe fn push_value<'a, T: Tree<'a>>(l: *mut lua_State, v: T, depth: usize) {
         Kind::Int => lua_pushinteger(l, v.int()),
         Kind::Str => {
             let s = v.text();
-            lua_pushlstring(l, s.as_ptr() as *const c_char, s.len());
+            lua_pushlstring(l, s.as_ptr().cast(), s.len());
         }
         Kind::Array => {
             let n = v.count();
@@ -260,7 +260,7 @@ impl Converter {
             LUA_TSTRING => {
                 let mut n = 0usize;
                 let s = lua_tolstring(l, index, &mut n);
-                Some(Value::Str(lua_value::bytes(s as *const u8, n).to_vec()))
+                Some(Value::Str(lua_value::bytes(s.cast(), n).to_vec()))
             }
             LUA_TTABLE => self.table(lua_absindex(l, index)),
             t => {
@@ -302,7 +302,7 @@ impl Converter {
                 OwnedKey::Int(k)
             } else if key_type == LUA_TSTRING {
                 let mut n = 0usize;
-                let s = lua_value::bytes(lua_tolstring(l, -2, &mut n) as *const u8, n);
+                let s = lua_value::bytes(lua_tolstring(l, -2, &mut n).cast(), n);
                 self.path.push(b'.');
                 self.path.extend_from_slice(s);
                 OwnedKey::Str(s.to_vec())
@@ -452,7 +452,7 @@ unsafe extern "C-unwind" fn lua_format(l: *mut lua_State) -> c_int {
     const FLAGS: &[u8] = b"-+ #0123456789.\0";
     const FLOATS: &[u8] = b"eEfFgG\0";
     let mut n = 0usize;
-    let f = luaL_checklstring(l, 1, &mut n) as *const u8;
+    let f = luaL_checklstring(l, 1, &mut n).cast::<u8>();
     let mut argument: c_int = 1;
     let mut i = 0usize;
     while i < n {
@@ -557,9 +557,7 @@ fn sort_order(a: &SortEntry, b: &SortEntry) -> std::cmp::Ordering {
         return a.int.cmp(&b.int);
     }
     // Safety: the keys table keeps the strings alive and in place
-    let (x, y) = unsafe {
-        (lua_value::bytes(a.string as *const u8, a.length), lua_value::bytes(b.string as *const u8, b.length))
-    };
+    let (x, y) = unsafe { (lua_value::bytes(a.string.cast(), a.length), lua_value::bytes(b.string.cast(), b.length)) };
     x.cmp(y)
 }
 
@@ -585,7 +583,7 @@ unsafe fn push_sorted_keys(l: *mut lua_State, table: c_int) {
         lua_rawseti(l, keys, n);
     }
     let count = n as usize;
-    let e = lua_newuserdatauv(l, count * std::mem::size_of::<SortEntry>(), 0) as *mut SortEntry;
+    let e = lua_newuserdatauv(l, count * std::mem::size_of::<SortEntry>(), 0).cast::<SortEntry>();
     for i in 0..count {
         lua_rawgeti(l, keys, i as lua_Integer + 1);
         let is_string = lua_type(l, -1) == LUA_TSTRING;
@@ -738,7 +736,7 @@ unsafe fn load_module(l: *mut lua_State, path: *const c_char, chunk: *const c_ch
         (ops.read_done)((*h).owner);
         return -1;
     }
-    let status = luaL_loadbufferx(l, text as *const c_char, len, chunk, c"t".as_ptr());
+    let status = luaL_loadbufferx(l, text.cast(), len, chunk, c"t".as_ptr());
     (ops.read_done)((*h).owner);
     status
 }
@@ -765,7 +763,7 @@ unsafe extern "C-unwind" fn lua_require(l: *mut lua_State) -> c_int {
     }
     lua_pop(l, 1);
     let (path, chunk) = module_paths(CStr::from_ptr(name).to_bytes());
-    let status = load_module(l, path.as_ptr() as *const c_char, chunk.as_ptr() as *const c_char);
+    let status = load_module(l, path.as_ptr().cast(), chunk.as_ptr().cast());
     if status == -1 {
         (*host(l)).no_file = true;
         return luaL_error(l, c"require: no module '%s' (Data/%s)".as_ptr(), name, chunk.as_ptr().add(1));
@@ -827,7 +825,7 @@ pub unsafe fn charge(l: *mut lua_State, amount: i64) {
 }
 
 unsafe extern "C" fn lua_allocate(ud: *mut c_void, block: *mut c_void, old: usize, new: usize) -> *mut c_void {
-    let h = ud as *mut Host;
+    let h = ud.cast::<Host>();
     let old = if block.is_null() { 0 } else { old }; // then it is the object's type
     if new == 0 {
         libc::free(block);
@@ -900,7 +898,7 @@ unsafe fn setup(h: *mut Host, l: *mut lua_State) {
     lua_pushcfunction(l, lua_keys);
     lua_setfield(l, -2, c"keys".as_ptr());
     if let Some(open) = (*h).config.open {
-        open(l as *mut c_void, (*h).config.open_context);
+        open(l.cast(), (*h).config.open_context);
     }
     lua_setfield(l, 1, c"ai".as_ptr());
     lua_getfield(l, 1, c"string".as_ptr()); // 2 (also the strings' __index)
@@ -927,7 +925,7 @@ unsafe fn setup(h: *mut Host, l: *mut lua_State) {
 }
 
 unsafe extern "C-unwind" fn run_job(l: *mut lua_State) -> c_int {
-    let j = lua_touserdata(l, 1) as *mut Job;
+    let j = lua_touserdata(l, 1).cast::<Job>();
     let h = host(l);
     lua_settop(l, 0);
     match (*j).kind {
@@ -1017,7 +1015,7 @@ unsafe fn call(h: *mut Host, job: *mut Job, result: Option<&mut Value>, what: &[
     let base = lua_gettop(l);
     lua_pushcfunction(l, lua_message);
     lua_pushcfunction(l, run_job);
-    lua_pushlightuserdata(l, job as *mut c_void);
+    lua_pushlightuserdata(l, job.cast());
     (*h).used = 0;
     (*h).over_budget = false;
     (*h).no_file = false;
@@ -1080,7 +1078,7 @@ pub unsafe fn new(config: Config, ops: *const EeAiLuaTreeOps, owner: *mut c_void
         syntax: false,
         alloc_failed: false,
     }));
-    (*h).l = lua_newstate(lua_allocate, h as *mut c_void, HASH_SEED);
+    (*h).l = lua_newstate(lua_allocate, h.cast(), HASH_SEED);
     if (*h).l.is_null() {
         fail(h, Status::NoState, b"lua_newstate failed (memory limit too small?)".to_vec());
         return h;
@@ -1157,7 +1155,7 @@ pub unsafe fn load(h: *mut Host, module: *const c_char, reload: bool) -> bool {
     }
     let text = (*h).module.clone();
     let mut j = Job::new(JobKind::Require);
-    j.text = text.as_ptr() as *const c_char;
+    j.text = text.as_ptr().cast();
     j.reset = reload;
     call(h, &mut j, None, &text[..text.len() - 1])
 }
@@ -1239,7 +1237,7 @@ pub unsafe fn run(h: *mut Host, source: *const c_char, len: usize, name: *const 
     let mut j = Job::new(JobKind::Run);
     j.text = source;
     j.len = len;
-    j.chunk = chunk.as_ptr() as *const c_char;
+    j.chunk = chunk.as_ptr().cast();
     call(h, &mut j, Some(out), CStr::from_ptr(name).to_bytes())
 }
 
@@ -1356,7 +1354,7 @@ mod tests {
     }
 
     unsafe extern "C" fn open_test(l: *mut c_void, _: *mut c_void) {
-        let l = l as *mut lua_State;
+        let l = l.cast::<lua_State>();
         lua_pushcfunction(l, lua_cost);
         lua_setfield(l, -2, c"cost".as_ptr());
         lua_pushcfunction(l, lua_used_now);
@@ -1477,7 +1475,7 @@ mod tests {
                             open: if flags & 1 != 0 { Some(open_test) } else { None },
                             open_context: ptr::null_mut(),
                         };
-                        h = new(config, &OPS, reader as *mut Reader as *mut c_void);
+                        h = new(config, &OPS, std::ptr::from_mut(reader).cast());
                         out.push(format!("new {} open={}", &l[4..], is_open(h) as i32));
                         report(&mut out, h, "new", is_open(h), None);
                     }
@@ -1493,7 +1491,7 @@ mod tests {
                         let mut r = Value::Nil;
                         // EECPLuaState::Run takes a C string (strlen)
                         let len = src.bytes().position(|c| c == 0).unwrap_or(src.len());
-                        let ok = run(h, src.as_ptr() as *const c_char, len, name.as_ptr(), &mut r);
+                        let ok = run(h, src.as_ptr().cast(), len, name.as_ptr(), &mut r);
                         report(&mut out, h, &format!("run {}", words[1]), ok, Some(&r));
                     }
                     "load" => {

@@ -219,10 +219,10 @@ fn improve_cost(me: *mut c_void, ty: i32, imp: i32, out: &mut more::EeAiUnitsImp
     // SAFETY: the class's live improvement table (an EeDataUpgradeFields)
     out.max = unsafe { (*(table as usize as *const ee_data::tables::EeDataUpgradeFields)).mMaxLevel } as i32;
     let mut cost_factor = 0.0f32;
-    cpp(EE_AI_UNITS_HOST_IMPROVE_FACTOR, me, table, imp as i64, 0, (&mut cost_factor as *mut f32).cast());
+    cpp(EE_AI_UNITS_HOST_IMPROVE_FACTOR, me, table, imp as i64, 0, std::ptr::from_mut(&mut cost_factor).cast());
     let factor = cost_factor * out.level as f32;
     let mut scale = 0.0f32;
-    cpp(EE_AI_UNITS_HOST_COST_SCALE, me, upgrade, 0, 0, (&mut scale as *mut f32).cast());
+    cpp(EE_AI_UNITS_HOST_COST_SCALE, me, upgrade, 0, 0, std::ptr::from_mut(&mut scale).cast());
     for i in 0..5 {
         let base = cpp(EE_AI_UNITS_HOST_NODE_COST_AT, me, node, i, 0, null) as i32;
         let value = ee_base::math::um::lrintf(base as f32 * scale * factor);

@@ -36,9 +36,8 @@ pub fn military_class(category: u64, unit_type: u64, max_velocity: f32, projecti
 pub unsafe fn ee_ai_military_class(class: u64) -> bool {
     let t = WorldRead::begin();
     let Some(c) = ClassView::of(&t, class) else { return false };
-    let v: f32 = crate::world_field!(c.fields(), mMaxVelocity);
-    let projectile: bool = crate::world_field!(c.fields(), mIsProjectile);
-    military_class(c.category(), c.unit_type(), v, projectile)
+    let f = &c.unit_class().fields;
+    military_class(c.category(), c.unit_type(), f.mMaxVelocity, f.mIsProjectile)
 }
 
 #[cfg(test)]

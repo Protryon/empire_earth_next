@@ -14,7 +14,6 @@ use super::host_ops::*;
 use super::more::*;
 use super::world_ops::*;
 use super::*;
-use crate::units::goal_obj::EeUnitsGoalBase;
 
 /// `kGoalGather`
 const GOAL_GATHER: u8 = 6;
@@ -77,18 +76,18 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
             }
             EE_AI_UNITS_HOST_GATHER_RESOURCE => crate::units::goal_obj::ee_units_goal_call(
                 crate::units::rust_goal::EE_UNITS_GOAL_GATHER_FIELDS,
-                a as usize as *const EeUnitsGoalBase,
+                std::ptr::with_exposed_provenance(a as usize),
                 0,
                 0,
                 std::ptr::null_mut(),
             ),
             // the player's mActiveGroup's Clear(), Add(a)
             EE_AI_UNITS_HOST_GROUP_CLEAR | EE_AI_UNITS_HOST_SELECT_ADD => {
-                let group = (*objects_of(me as u64)).mActiveGroup as *mut crate::units::group_obj::EeUnitsGroup;
+                let group = (*objects_of(me as u64)).mActiveGroup.cast::<crate::units::group_obj::EeUnitsGroup>();
                 let (what, unit) = if op == EE_AI_UNITS_HOST_GROUP_CLEAR {
                     (2, std::ptr::null_mut())
                 } else {
-                    (0, a as usize as *mut c_void)
+                    (0, std::ptr::with_exposed_provenance_mut(a as usize))
                 };
                 crate::units::group_host::ee_units_group_do(group, what, unit);
                 0
@@ -118,7 +117,7 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
                 i64::from(
                     crate::units::uck_dispatch::game::ee_units_uck_dispatch(
                         row,
-                        a as usize as *mut c_void,
+                        std::ptr::with_exposed_provenance_mut(a as usize),
                         std::ptr::null_mut(),
                         0,
                         0,
@@ -138,13 +137,13 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
             }
             EE_AI_UNITS_HOST_POP_COST => {
                 let t = WorldRead::begin();
-                ClassView::of(&t, a as u64).map_or(0, |k| crate::world_field!(k.fields(), mWeight) as i64)
+                ClassView::of(&t, a as u64).map_or(0, |k| k.unit_class().fields.mWeight as i64)
             }
             EE_AI_UNITS_HOST_DAMAGES => {
                 i64::from(crate::combat::damage_table::ee_combat_damage_factor(a as i32 as i32, b as i32 as i32) != 0.0)
             }
             EE_AI_UNITS_HOST_TEAM_INDEX => crate::units::player_body::game::ee_units_player_body(
-                a as usize as *mut c_void,
+                std::ptr::with_exposed_provenance_mut(a as usize),
                 crate::units::player_body::EE_UNITS_PLAYER_DO_TEAM_INDEX,
                 0,
                 0,
@@ -164,12 +163,11 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
             // gUnitClassTable[a]->mImprovements
             EE_AI_UNITS_HOST_CLASS_IMPROVEMENTS => {
                 let t = WorldRead::begin();
-                ClassView::by_index(&t, a as i32 as usize)
-                    .map_or(0, |k| crate::world_field!(crate::units::uc_view::links(&k), mImprovements) as usize as i64)
+                ClassView::by_index(&t, a as i32 as usize).map_or(0, |k| k.links().mImprovements as usize as i64)
             }
             EE_AI_UNITS_HOST_IMPROVE_FACTOR => {
-                let table = a as usize as *const ee_data::tables::EeDataUpgradeFields;
-                *(out as *mut f32) = (*table).mFactors[b as i32 as usize].mScale;
+                let table = std::ptr::with_exposed_provenance::<ee_data::tables::EeDataUpgradeFields>(a as usize);
+                *out.cast::<f32>() = (*table).mFactors[b as i32 as usize].mScale;
                 0
             }
             // GetImprovementLevel(a, b) (the player's econ over its refs)
@@ -190,8 +188,7 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
             }
             EE_AI_UNITS_HOST_COST_SCALE => {
                 let t = WorldRead::begin();
-                *(out as *mut f32) =
-                    StatsView::of(&t, a as u64).map_or(0.0, |s| crate::world_field!(s.fields(), mCostScale));
+                *out.cast::<f32>() = StatsView::of(&t, a as u64).map_or(0.0, |s| s.upgrade().fields.mCostScale);
                 0
             }
             EE_AI_UNITS_HOST_IS_GATE_CLASS => {
@@ -204,7 +201,7 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
             EE_AI_UNITS_HOST_ADD_GARRISON => i64::from(
                 crate::units::cu_body::game::ee_units_cu_body(
                     crate::units::cu_cargo::EE_UNITS_CU_DO_ADD_GARRISON,
-                    a as usize as *mut c_void,
+                    std::ptr::with_exposed_provenance_mut(a as usize),
                     b as i32 as i64,
                     c as i32 as i64,
                     0,
@@ -213,9 +210,9 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
             EE_AI_UNITS_HOST_GOAL_LOCATION => {
                 crate::units::goal_calls::ee_units_goal_point(
                     crate::units::rust_goal::EE_UNITS_GOAL_LOCATION,
-                    a as usize as *const EeUnitsGoalBase,
+                    std::ptr::with_exposed_provenance(a as usize),
                     0,
-                    out as *mut [f32; 3],
+                    out.cast::<[f32; 3]>(),
                     true,
                 );
                 0
@@ -227,9 +224,7 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
                 };
                 let t = WorldRead::begin();
                 let class = UnitView::of_id(&t, uid).and_then(|u| u.class());
-                i64::from(
-                    class.is_some_and(|k| !is_building(&k) && crate::world_field!(k.fields(), mMaxVelocity) > 0.0),
-                )
+                i64::from(class.is_some_and(|k| !is_building(&k) && k.unit_class().fields.mMaxVelocity > 0.0))
             }
             // a living piece of the player's finished wall
             EE_AI_UNITS_HOST_GATE_WALL => {
@@ -265,7 +260,7 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
             EE_AI_UNITS_HOST_T_BEHAVIORS => 0,
             // EEAreTilesLevel over the record's tiles
             EE_AI_UNITS_HOST_TILES_LEVEL => {
-                let r = &*(out as *const EeAiUnitsTiles);
+                let r = &*out.cast::<EeAiUnitsTiles>();
                 let tiles: Vec<[i32; 2]> =
                     (0..r.len as usize).map(|i| [*r.xy.add(2 * i) as i32, *r.xy.add(2 * i + 1) as i32]).collect();
                 i64::from(crate::units::ucn_noted::tiles_level(&tiles))
