@@ -4,6 +4,8 @@
 //! it writes an output, except where the C++ stores as it goes (`ee_ge_vector_cross`, `ee_ge_t_make_inverse`), which
 //! repeat the C++'s order of loads and stores.
 
+#![deny(unsafe_op_in_unsafe_fn)]
+
 use std::ffi::c_void;
 
 use crate::math::transform::{make_inverse_raw, RotationOrder};

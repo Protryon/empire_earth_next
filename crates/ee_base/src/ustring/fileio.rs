@@ -1,6 +1,8 @@
 //! `UString::Load`/`Save` and `UWideString::Load`/`Save` (the inline bodies of `include/lle/FSFile.h`): a 32-bit
 //! length and the text, through the C++ `FSFile`'s calls ([`CppFile`]; any [`FsFile`] in the tests).
 
+#![deny(unsafe_op_in_unsafe_fn)]
+
 use std::ffi::{c_long, c_ulong, c_void};
 use std::slice;
 
@@ -113,8 +115,7 @@ pub unsafe fn uwstring_save(s: *const EeUWideString, file: &mut dyn FsWrite) -> 
 ///
 /// # Safety
 /// `s` is a live record; `file` a live C++ `FSFile`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_load_file(s: *mut EeUString, file: *mut c_void) -> c_long {
+pub unsafe fn ee_ustring_load_file(s: *mut EeUString, file: *mut c_void) -> c_long {
     // SAFETY: the function's contract
     unsafe { ustring_load(s, &mut CppFile(file)) as c_long }
 }
@@ -123,8 +124,7 @@ pub unsafe extern "C" fn ee_ustring_load_file(s: *mut EeUString, file: *mut c_vo
 ///
 /// # Safety
 /// As [`ee_ustring_load_file`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_ustring_save_file(s: *const EeUString, file: *mut c_void) -> c_long {
+pub unsafe fn ee_ustring_save_file(s: *const EeUString, file: *mut c_void) -> c_long {
     // SAFETY: the function's contract
     unsafe { ustring_save(s, &mut CppFile(file)) as c_long }
 }
@@ -133,8 +133,7 @@ pub unsafe extern "C" fn ee_ustring_save_file(s: *const EeUString, file: *mut c_
 ///
 /// # Safety
 /// `s` is a live record; `file` a live C++ `FSFile`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_uwstring_load_file(s: *mut EeUWideString, file: *mut c_void) -> c_long {
+pub unsafe fn ee_uwstring_load_file(s: *mut EeUWideString, file: *mut c_void) -> c_long {
     // SAFETY: the function's contract
     unsafe { uwstring_load(s, &mut CppFile(file)) as c_long }
 }
@@ -143,8 +142,7 @@ pub unsafe extern "C" fn ee_uwstring_load_file(s: *mut EeUWideString, file: *mut
 ///
 /// # Safety
 /// As [`ee_uwstring_load_file`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_uwstring_save_file(s: *const EeUWideString, file: *mut c_void) -> c_long {
+pub unsafe fn ee_uwstring_save_file(s: *const EeUWideString, file: *mut c_void) -> c_long {
     // SAFETY: the function's contract
     unsafe { uwstring_save(s, &mut CppFile(file)) as c_long }
 }

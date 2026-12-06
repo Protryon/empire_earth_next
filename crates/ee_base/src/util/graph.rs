@@ -12,6 +12,8 @@
 //! sorted by x then y (a total order: the sort's result is unique), `RemoveDataPoint`/`RemoveSeries` leaving the
 //! range as it was, and `CombineGraph`'s value lookup with the round 1 fix (the found point's value is kept).
 
+#![deny(unsafe_op_in_unsafe_fn)]
+
 use std::ffi::c_long;
 
 /// `0x7fffffff`: the minimum of an empty range.
@@ -37,7 +39,6 @@ pub struct EeUtilColor {
 }
 
 /// A range of x and y values (`GetMinX`.. `GetMaxY`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeUtilRange {
     pub min_x: c_long,

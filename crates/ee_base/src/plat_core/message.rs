@@ -335,8 +335,7 @@ pub unsafe fn PlatSystemSingleInstance(name: *const c_char) -> c_int {
     imp::single_instance(name)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn PlatMessageShow(title: *const c_char, text: *const c_char, flags: u32) {
+pub unsafe fn PlatMessageShow(title: *const c_char, text: *const c_char, flags: u32) {
     imp::show(title, text, flags)
 }
 

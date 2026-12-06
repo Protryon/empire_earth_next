@@ -234,12 +234,11 @@ pub fn rng_line(number: u64, seed: u32, ms: c_long, unit: u64, frames: &[u64]) -
 /// gURandomTraceHook (ee_base random).
 #[cfg(not(test))]
 mod rng_hook {
-    use ee_base::random::{gURandomTraceHook, EeURandom, EeURandomTraceHook};
+    use ee_base::random::{set_trace_hook, EeURandom, EeURandomTraceHook};
 
     pub fn set(on: bool) {
         let hook: EeURandomTraceHook = if on { Some(super::rng_draw) } else { None };
-        // SAFETY: the hook pointer, set before the game runs or from the drawing thread
-        unsafe { *core::ptr::addr_of_mut!(gURandomTraceHook) = hook };
+        set_trace_hook(hook);
     }
 
     pub fn seed(r: *mut EeURandom) -> u32 {

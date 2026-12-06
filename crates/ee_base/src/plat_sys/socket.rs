@@ -1,6 +1,15 @@
 //! PlatSocket (`include/platform/PlatSocket.h`): IPv4 sockets, the subset of Winsock the TCP protocol plug-in and the
-//! WON library use, with errors in Winsock's numbering on every system. The calls that are the same everywhere
-//! (options, names, addresses, adapters) are `socket_shared.rs`, on crates; `imp` re-exports them.
+//! WON library use, with errors in Winsock's numbering on every system.
+//!
+//! # FFI containment and invariants
+//! - `imp` (`socket_win32.rs` / `socket_posix.rs`) isolates raw WinSock 2 / POSIX BSD socket syscalls.
+//! - `shared` (`socket_shared.rs`) implements cross-platform socket options, host names, DNS lookups, and adapter
+//!   enumeration through `socket2`, `gethostname`, `netdev`/`if-addrs`, and `std::net`.
+//! - `safe` provides the safe Rust facade over `imp` for upper crates (`ee_net`, `ee_won_net`): byte slices replace
+//!   `(ptr, len)` pairs, `Option<&mut PlatSockAddrIn>` replaces nullable out-pointers, and NUL-terminated copies are
+//!   managed internally.
+//! - `PlatSocket` is an OS socket handle/descriptor (`PLAT_SOCKET_INVALID` when closed); `PlatSockAddrIn` matches
+//!   `sockaddr_in`'s layout (checked by compile-time assertions in `imp`).
 
 #[path = "socket_shared.rs"]
 mod shared;
@@ -12,7 +21,8 @@ pub mod imp;
 #[path = "socket_win32.rs"]
 pub mod imp;
 
-/// Safe Rust wrappers over `PlatSocket*` so upper crates (`ee_net`, `ee_won_net`) need zero `unsafe`.
+/// Safe Rust wrappers over `PlatSocket*` so upper crates (`ee_net`, `ee_won_net`) can use slices and references.
+#[deny(unsafe_op_in_unsafe_fn)]
 pub mod safe {
     use super::imp::*;
     use crate::plat_sys::constants::{PlatNetAdapter, PlatSockAddrIn, PlatSocket};
@@ -26,80 +36,104 @@ pub mod safe {
     }
 
     pub fn startup() -> bool {
+        // SAFETY: no pointer arguments; initializes Winsock (no-op on POSIX).
         unsafe { PlatSocketStartup() != 0 }
     }
     pub fn cleanup() -> bool {
+        // SAFETY: no pointer arguments; pairs with `startup()`.
         unsafe { PlatSocketCleanup() != 0 }
     }
     pub fn last_error() -> u32 {
+        // SAFETY: reads thread-local OS socket error state.
         unsafe { PlatSocketLastError() }
     }
     pub fn open(kind: i32) -> PlatSocket {
+        // SAFETY: no pointer arguments; returns `PLAT_SOCKET_INVALID` on failure.
         unsafe { PlatSocketOpen(kind as c_int) }
     }
     pub fn close(socket: PlatSocket) -> bool {
+        // SAFETY: OS validates the descriptor/handle and reports an error if invalid.
         unsafe { PlatSocketClose(socket) != 0 }
     }
     pub fn bind(socket: PlatSocket, address: &PlatSockAddrIn) -> bool {
+        // SAFETY: `address` is a valid aligned `PlatSockAddrIn` for the duration of the call.
         unsafe { PlatSocketBind(socket, address) != 0 }
     }
     pub fn listen(socket: PlatSocket, backlog: i32) -> bool {
+        // SAFETY: no pointer arguments; OS validates `socket`.
         unsafe { PlatSocketListen(socket, backlog as c_int) != 0 }
     }
     pub fn accept(socket: PlatSocket, peer: Option<&mut PlatSockAddrIn>) -> PlatSocket {
-        let peer = peer.map_or(std::ptr::null_mut(), |p| p as *mut PlatSockAddrIn);
+        let peer = peer.map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        // SAFETY: `peer` is either null or points to a live mutable `PlatSockAddrIn`.
         unsafe { PlatSocketAccept(socket, peer) }
     }
     pub fn connect(socket: PlatSocket, address: &PlatSockAddrIn) -> bool {
+        // SAFETY: `address` is a valid aligned `PlatSockAddrIn` for the duration of the call.
         unsafe { PlatSocketConnect(socket, address) != 0 }
     }
     pub fn get_name(socket: PlatSocket, address: &mut PlatSockAddrIn) -> bool {
+        // SAFETY: `address` is a valid mutable `PlatSockAddrIn` for the duration of the call.
         unsafe { PlatSocketGetName(socket, address) != 0 }
     }
     pub fn set_non_blocking(socket: PlatSocket, non_blocking: bool) -> bool {
+        // SAFETY: no pointer arguments; `with_socket` rejects `PLAT_SOCKET_INVALID`.
         unsafe { PlatSocketSetNonBlocking(socket, c_int::from(non_blocking)) != 0 }
     }
     pub fn set_broadcast(socket: PlatSocket, broadcast: bool) -> bool {
+        // SAFETY: no pointer arguments; `with_socket` rejects `PLAT_SOCKET_INVALID`.
         unsafe { PlatSocketSetBroadcast(socket, c_int::from(broadcast)) != 0 }
     }
     pub fn send(socket: PlatSocket, data: &[u8]) -> i32 {
+        // SAFETY: `data` is readable for `data.len()` bytes.
         unsafe { PlatSocketSend(socket, data.as_ptr().cast::<c_void>(), data.len() as u32) }
     }
     pub fn recv(socket: PlatSocket, data: &mut [u8]) -> i32 {
+        // SAFETY: `data` is writable for `data.len()` bytes.
         unsafe { PlatSocketRecv(socket, data.as_mut_ptr().cast::<c_void>(), data.len() as u32) }
     }
     pub fn peek(socket: PlatSocket, data: &mut [u8]) -> i32 {
+        // SAFETY: `data` is writable for `data.len()` bytes.
         unsafe { PlatSocketPeek(socket, data.as_mut_ptr().cast::<c_void>(), data.len() as u32) }
     }
     pub fn send_to(socket: PlatSocket, data: &[u8], to: &PlatSockAddrIn) -> i32 {
+        // SAFETY: `data` is readable for `data.len()` bytes and `to` is a valid `PlatSockAddrIn`.
         unsafe { PlatSocketSendTo(socket, data.as_ptr().cast::<c_void>(), data.len() as u32, to) }
     }
     pub fn recv_from(socket: PlatSocket, data: &mut [u8], from: &mut PlatSockAddrIn) -> i32 {
+        // SAFETY: `data` is writable for `data.len()` bytes and `from` is a valid mutable `PlatSockAddrIn`.
         unsafe { PlatSocketRecvFrom(socket, data.as_mut_ptr().cast::<c_void>(), data.len() as u32, from) }
     }
     pub fn select_event(socket: PlatSocket, event: usize, mask: u32) -> bool {
-        unsafe { PlatSocketSelectEvent(socket, (event as *mut c_void).cast(), mask) != 0 }
+        // SAFETY: `event` is a live `PlatEvent` handle (or 0 to disassociate) owned by the caller.
+        unsafe { PlatSocketSelectEvent(socket, std::ptr::with_exposed_provenance_mut(event), mask) != 0 }
     }
     pub fn get_host_name(name: &mut [u8]) -> bool {
+        // SAFETY: `name` is writable for `name.len()` bytes.
         unsafe { PlatSocketGetHostName(name.as_mut_ptr().cast::<c_char>(), name.len() as u32) != 0 }
     }
     pub fn resolve_ipv4(name: &[u8], addresses: &mut [u32]) -> u32 {
+        // SAFETY: `p` is NUL-terminated and `addresses` is writable for `addresses.len()` entries.
         with_c_str(name, |p| unsafe { PlatSocketResolveIPv4(p, addresses.as_mut_ptr(), addresses.len() as u32) })
     }
     pub fn reverse_lookup(address: u32, name: &mut [u8]) -> bool {
+        // SAFETY: `name` is writable for `name.len()` bytes.
         unsafe { PlatSocketReverseLookup(address, name.as_mut_ptr().cast::<c_char>(), name.len() as u32) != 0 }
     }
     pub fn parse_ipv4(text: &[u8]) -> u32 {
+        // SAFETY: `p` is a NUL-terminated buffer from `with_c_str`.
         with_c_str(text, |p| unsafe { PlatSocketParseIPv4(p) })
     }
     pub fn format_ipv4(address: u32) -> Vec<u8> {
         let mut text = [0u8; 16];
+        // SAFETY: `text` has 16 bytes, enough for `"255.255.255.255\0"`.
         unsafe { PlatSocketFormatIPv4(address, text.as_mut_ptr().cast::<c_char>()) };
         let end = text.iter().position(|&b| b == 0).unwrap_or(16);
         text[..end].to_vec()
     }
     pub fn adapters(max: u32) -> Vec<(Vec<u8>, u32, u32)> {
         let mut raw = vec![PlatNetAdapter { mDescription: [0; 132], mAddress: 0, mNetmask: 0 }; max as usize];
+        // SAFETY: `raw` has space for `max` `PlatNetAdapter` entries.
         let count = unsafe { PlatSocketGetAdapters(raw.as_mut_ptr(), max) }.min(max) as usize;
         raw[..count]
             .iter()
