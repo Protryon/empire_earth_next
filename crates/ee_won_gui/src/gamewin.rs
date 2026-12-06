@@ -360,11 +360,9 @@ fn decode_run(manager: isize, r: DR, ctx: isize, p: isize, n: isize, wh: &mut [i
     // SAFETY: `p` holds `n` bytes (the ops' contract)
     let bytes = if p == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(p as *const u8, n as usize) } };
     let path = std::ffi::CString::new(bytes.split(|&b| b == 0).next().unwrap_or(&[])).ok()?;
-    // SAFETY: the live manager's decoder member (its first word the Rust decoder: WONLobbyGUI.h checks the offset)
-    let d = unsafe {
-        *((manager as usize + crate::records::EE_WON_WM_DECODER_AT) as *const *mut crate::imgobj::EeWonImgDecoder)
-    };
-    let i = match crate::imgobj::decoder_run(d, r, ctx, &path, wh) {
+    // SAFETY: the live manager's decoder member
+    let d = &unsafe { &*(manager as *const MadeManager) }.decoder;
+    let i = match d.run(r, ctx, &path, wh) {
         Ok(i) => i,
         Err(thrown) => {
             image_host()?(crate::imgobj::EeWonImageHost::Throw, thrown as isize, 0, 0, 0);
@@ -517,12 +515,9 @@ struct MadeManager {
     forward: crate::platloop::EeWonPlatForward,
     wm: *mut EeWonWm,
     scheme: isize,
-    decoder: *mut crate::imgobj::EeWonImgDecoder,
+    decoder: crate::imgobj::ImgDecoderRef,
 }
-const _: () = assert!(
-    std::mem::offset_of!(MadeManager, scheme) == crate::records::EE_WON_WM_SCHEME_AT
-        && std::mem::offset_of!(MadeManager, decoder) == crate::records::EE_WON_WM_DECODER_AT
-);
+const _: () = assert!(std::mem::offset_of!(MadeManager, scheme) == crate::records::EE_WON_WM_SCHEME_AT);
 
 // the game's image host (`WONImageHost`, registered by WindowManager.cpp) a new manager binds
 static GAME_IMAGE_HOST: std::sync::RwLock<Option<crate::imgobj::EeWonImageHostFn>> = std::sync::RwLock::new(None);
@@ -583,7 +578,7 @@ pub fn new_manager() -> isize {
         forward: None,
         wm: std::ptr::null_mut(),
         scheme: 0,
-        decoder: std::ptr::null_mut(),
+        decoder: crate::imgobj::ImgDecoderRef::new(images),
     }));
     let me = m as *mut c_void;
     // SAFETY: the new manager, owned here until its last reference
@@ -600,7 +595,6 @@ pub fn new_manager() -> isize {
     // SAFETY: the new manager's own parts
     unsafe { ee_won_wm_bind(me, s.wm, s.plat, images) };
     crate::cursorobj::ee_won_cursor_install_standard(Some(crate::cursorobj::ee_won_cursor_game_host), &CURSOR_FNS);
-    s.decoder = crate::imgobj::ee_won_img_decoder_new(images);
     m as isize
 }
 
@@ -620,7 +614,6 @@ pub(crate) unsafe fn free_manager(p: *mut c_void) {
     unsafe {
         ee_won_wm_bind(p, m.wm, std::ptr::null(), game_image_host());
     }
-    crate::imgobj::ee_won_img_decoder_free(m.decoder);
     if m.scheme != 0 {
         rf(m.scheme, false);
     }
@@ -647,10 +640,10 @@ pub mod made {
     /// `JPGDecoder::Add(&mImageDecoder)` (its four extensions) or `PNGDecoder::Add(&mImageDecoder)`.
     pub fn add_decoder(m: isize, jpg: bool) {
         use crate::imgdec::EeWonImgKind as K;
-        let d = of(m).decoder;
+        let d = &of(m).decoder;
         let exts: &[&[u8]] = if jpg { &[b"jpg", b"jpe", b"jpeg", b"pjpeg"] } else { &[b"png"] };
         for e in exts {
-            crate::imgobj::decoder_add(d, if jpg { K::Jpg } else { K::Png }, e);
+            d.add(if jpg { K::Jpg } else { K::Png }, e);
         }
     }
     /// `SetEventForward(f)`.
