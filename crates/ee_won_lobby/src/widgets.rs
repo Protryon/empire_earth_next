@@ -48,7 +48,7 @@ pub(crate) fn list(a: isize) -> Option<std::sync::Arc<EeWonList>> {
     lookup(a)
 }
 pub(crate) fn multi(a: isize) -> Option<std::sync::Arc<EeWonMulti>> {
-    lookup(a)
+    ee_won_gui::registry::lookup_arc(a)
 }
 fn pane(a: isize) -> Option<std::sync::Arc<EeWonScrollPane>> {
     ee_won_gui::registry::lookup_arc(a)

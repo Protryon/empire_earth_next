@@ -328,7 +328,7 @@ fn scroll_virt(c: isize, v: ScrollVirt, a: isize) -> isize {
     if c == 0 {
         return 0;
     }
-    let multi = hobj::<EeWonMulti>(c);
+    let multi = crate::registry::lookup_arc::<EeWonMulti>(c);
     let list = hobj::<EeWonList>(c);
     match v {
         V::AdjustPosition | V::ScrollPaint => {
@@ -506,9 +506,9 @@ pub(crate) fn skin_op(me: isize, w: isize, b: isize, c: isize, _d: isize) -> Opt
             }) as i32 as isize,
         x if x == L::SetColumnWidth as isize => {
             let area = area_of(me);
-            call(find(area, G::Multi), &|o| {
-                crate::multiobj::multi_call(o as _, crate::multiobj::EeWonMultiCall::SetColumnWidth, b, c, 0)
-            });
+            if let Some(o) = crate::registry::lookup_arc::<crate::multiobj::EeWonMulti>(area) {
+                o.call(crate::multiobj::EeWonMultiCall::SetColumnWidth, b, c, 0);
+            }
             0
         }
         _ => 0,

@@ -787,7 +787,7 @@ impl Sh {
         self.call_on_arc::<crate::barobj::EeWonScrollbar>(p, k, a, b)
     }
     pub fn mhead_on(&self, p: isize, k: crate::multiobj::EeWonMHeadCall, a: isize, b: isize) -> isize {
-        self.call_on_h::<crate::multiobj::EeWonMHead>(p, k, a, b)
+        self.call_on_arc::<crate::multiobj::EeWonMHead>(p, k, a, b)
     }
     pub fn msb_on(&self, p: isize, k: EeWonMsBtnCall, a: isize, b: isize) -> isize {
         self.call_on_arc::<EeWonMsButton>(p, k, a, b)

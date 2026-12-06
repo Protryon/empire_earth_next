@@ -273,8 +273,8 @@ pub(crate) fn fwd_op(comp: isize, op: Op, a: isize, b: isize, c: isize) -> Optio
     let scroller = |w: isize| crate::registry::lookup_arc::<EeWonScroller>(w);
     let list = |w: isize| crate::registry::lookup::<EeWonList>(w);
     let menu = |w: isize| crate::registry::lookup_arc::<EeWonMenu>(w);
-    let head = |w: isize| crate::registry::lookup::<EeWonMHead>(w);
-    let multi = |w: isize| crate::registry::lookup::<EeWonMulti>(w);
+    let head = |w: isize| crate::registry::lookup_arc::<EeWonMHead>(w);
+    let multi = |w: isize| crate::registry::lookup_arc::<EeWonMulti>(w);
     // SAFETY: Component's entry on the game's live widget
     let kc = |w: isize, k: crate::compobj::EeWonCompCall, p: isize| unsafe {
         crate::compobj::ee_won_comp_call(w as *mut c_void, crate::compobj::host(), k, p, 0, 0)
@@ -335,7 +335,7 @@ pub(crate) fn fwd_op(comp: isize, op: Op, a: isize, b: isize, c: isize) -> Optio
         Op::HeaderNotify => z(head(a)?.call(H::NotifyColumnChange, 0, 0, 0)),
         Op::HeaderSetSortColumn => z(head(a)?.call(H::SetSortColumn, b as i32 as isize, c as i32 as isize, 0)),
         Op::CtorHeaderArea => z(head(comp)?.call(H::SetMultiListArea, a, 0, 0)),
-        Op::MultiOf => crate::registry::find(a, Kind::Multi) as isize,
+        Op::MultiOf => crate::registry::lookup_arc::<crate::multiobj::EeWonMulti>(a).map_or(0, |m| m.id()),
         Op::CtorMultiColumns => z(multi(comp)?.call(U::SetNumColumns, a as i32 as isize, 0, 0)),
         // a scroll area's viewport (`GetViewport()`; the list's view's AddChild, the pane constructor's)
         Op::GetViewport => viewport(comp)?,
@@ -351,13 +351,11 @@ pub(crate) fn fwd_op(comp: isize, op: Op, a: isize, b: isize, c: isize) -> Optio
         Op::MenuItemDisabled => isize::from(unsafe { (*crate::records::menu_item(a)).mDisabled }),
         // a multi-column row's cells (MultiListItem's GetItem and SetItem: the row's calls with no list)
         Op::RowCell => {
-            // SAFETY: as above
-            let r = crate::registry::lookup::<crate::multiobj::EeWonMRow>(a)?;
+            let r = crate::registry::lookup_arc::<crate::multiobj::EeWonMRow>(a)?;
             r.call(None, crate::multiobj::EeWonMRowCall::GetItem, b as i32 as isize, 0, 0)
         }
         Op::RowSetCell => {
-            // SAFETY: as above
-            let r = crate::registry::lookup::<crate::multiobj::EeWonMRow>(a)?;
+            let r = crate::registry::lookup_arc::<crate::multiobj::EeWonMRow>(a)?;
             z(r.call(None, crate::multiobj::EeWonMRowCall::SetItem, b, c as i32 as isize, 0))
         }
         // `GetRoot()->ClosePopup(a)`: the one manager's EndPopup

@@ -606,8 +606,7 @@ fn game_more(config: *mut c_void, op: Op, a: isize, b: isize, c: isize, key: isi
         unsafe { &mut *(ee_won_gui::compcfg::ee_won_cc_slots(cfg.cast()) as *mut ListCfg) }
     };
     let multi = |l: isize, k: Mc, x: isize, y: isize, z: isize| {
-        let m = ee_won_gui::compmade::ee_won_list_made_sub(l as *const c_void);
-        ee_won_gui::multiobj::ee_won_multi_call(m.cast(), k, x, y, z)
+        ee_won_gui::registry::lookup_arc::<ee_won_gui::multiobj::EeWonMulti>(l).map_or(0, |m| m.call(k, x, y, z))
     };
     // an image, font or text read into the caption button's member (the read's reference given back after)
     let img_text = |field: crate::imgtext::EeWonImgTextField, call: C| -> isize {
@@ -713,10 +712,9 @@ fn game_more(config: *mut c_void, op: Op, a: isize, b: isize, c: isize, key: isi
         }
         Op::ServerHeaderSetColumnItem => {
             let s = slots();
-            let kind = ee_won_gui::registry::EeWonGuiKind::MHead;
-            let h = ee_won_gui::compkind::ee_won_comp_kind_obj(s.header as *const c_void, kind);
-            let item = ee_won_gui::multiobj::EeWonMHeadCall::SetColumnItem;
-            ee_won_gui::multiobj::ee_won_mhead_call(h.cast(), item, s.columns as isize - 1, a, 0);
+            if let Some(h) = ee_won_gui::registry::lookup_arc::<ee_won_gui::multiobj::EeWonMHead>(s.header) {
+                h.call(ee_won_gui::multiobj::EeWonMHeadCall::SetColumnItem, s.columns as isize - 1, a, 0);
+            }
             0
         }
         Op::BrowserPathRead => match read_text() {

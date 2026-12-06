@@ -805,6 +805,20 @@ fn exec(component: isize, c: &EeWonCfgSetCall) {
         }
         return;
     }
+    if c.fun == Fu::Multi {
+        if let Some(o) = registry::lookup_arc::<crate::multiobj::EeWonMulti>(component) {
+            // SAFETY: c.op is a valid EeWonMultiCall discriminant from `describe`.
+            o.call(unsafe { std::mem::transmute::<u32, EeWonMultiCall>(c.op) }, a[0], a[1], a[2]);
+        }
+        return;
+    }
+    if c.fun == Fu::MHead {
+        if let Some(o) = registry::lookup_arc::<crate::multiobj::EeWonMHead>(component) {
+            // SAFETY: c.op is a valid EeWonMHeadCall discriminant from `describe`.
+            o.call(unsafe { std::mem::transmute::<u32, EeWonMHeadCall>(c.op) }, a[0], a[1], a[2]);
+        }
+        return;
+    }
     let obj = registry::find(component, c.fun.kind());
     if obj.is_null() {
         return;
@@ -832,12 +846,7 @@ fn exec(component: isize, c: &EeWonCfgSetCall) {
                     a[1],
                 );
             }
-            Fu::Multi => {
-                crate::multiobj::ee_won_multi_call(obj.cast(), tr::<u32, EeWonMultiCall>(c.op), a[0], a[1], a[2]);
-            }
-            Fu::MHead => {
-                crate::multiobj::ee_won_mhead_call(obj.cast(), tr::<u32, EeWonMHeadCall>(c.op), a[0], a[1], a[2]);
-            }
+            Fu::Multi | Fu::MHead => {}
             Fu::Bar => {}
             Fu::Tab => {}
             Fu::Combo => {}

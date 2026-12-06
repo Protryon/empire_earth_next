@@ -18,7 +18,6 @@ use std::ffi::c_void;
 use crate::guihost::{EeWonCtVirt as V, EeWonGuiOp as Op};
 use crate::leafpaint::EeWonLeaf;
 use crate::records::{self, EeWonListItemKind as Kind};
-use crate::registry::{find, EeWonGuiKind as Reg};
 
 fn text_leaf(item: isize) -> EeWonLeaf {
     EeWonLeaf::new(item as *mut c_void, None)
@@ -70,12 +69,11 @@ fn node_call(item: isize, list: isize, call: crate::treeobj::EeWonTNodeCall, a: 
 }
 
 fn mrow_call(item: isize, list: isize, call: crate::multiobj::EeWonMRowCall, a: isize, b: isize, c: isize) -> isize {
-    let row = find(item, Reg::MRow) as *const crate::multiobj::EeWonMRow;
-    if row.is_null() {
+    let Some(row) = crate::registry::lookup_arc::<crate::multiobj::EeWonMRow>(item) else {
         return 0;
-    }
-    let multi = if list != 0 { find(list, Reg::Multi) as *const crate::multiobj::EeWonMulti } else { std::ptr::null() };
-    crate::multiobj::ee_won_mrow_call(row, multi, call, a, b, c)
+    };
+    let multi = if list != 0 { crate::registry::lookup_arc::<crate::multiobj::EeWonMulti>(list) } else { None };
+    row.call(multi.as_deref(), call, a, b, c)
 }
 
 /// A component item's component (`mComponent`, at the registered offset; 0 before the registration).

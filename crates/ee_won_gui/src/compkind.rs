@@ -219,9 +219,7 @@ use crate::labelobj::{EeWonLabel, EeWonLabelCall as Lab};
 use crate::listobj::{list_call, EeWonList, EeWonListCall as List};
 use crate::menuobj::{EeWonMenu, EeWonMenuCall as Menu};
 use crate::msbtnobj::{EeWonMsBtnCall as Msb, EeWonMsButton};
-use crate::multiobj::{
-    mhead_call, multi_call, EeWonMHead, EeWonMHeadCall as Head, EeWonMulti, EeWonMultiCall as Multi,
-};
+use crate::multiobj::{EeWonMHead, EeWonMHeadCall as Head, EeWonMulti, EeWonMultiCall as Multi};
 use crate::paneobj::{EeWonPaneCall as Pane, EeWonScrollPane};
 use crate::scrollerobj::{EeWonScroller, EeWonScrollerCall as Scr};
 use crate::splitobj::{EeWonSplitCall as Split, EeWonSplitter};
@@ -279,7 +277,7 @@ comp_layer_safe!(list_layer, EeWonList, |o, v, a, b, c| list_call(o, v, a, b, c)
     MouseDown => List::MouseDown, MouseUp => List::MouseUp, MouseMove => List::MouseMove, MouseDrag => List::MouseDrag,
     KeyDown => List::KeyDown,
 });
-comp_layer_safe!(multi_layer, EeWonMulti, |o, v, a, b, c| multi_call(o, v, a, b, c), {
+comp_layer_arc!(multi_layer, EeWonMulti, |o: &EeWonMulti, v, a, b, c| o.call(v, a, b, c), {
     SizeChanged => Multi::SizeChanged,
 });
 comp_layer_arc!(tree_layer, EeWonTree, |o: &EeWonTree, v, a, b, c| o.call(v, a, b, c), {
@@ -313,7 +311,7 @@ comp_layer_arc!(split_layer, EeWonSplitter, |o: &EeWonSplitter, v, a, b, c| o.ca
     SizeChanged => Split::SizeChanged, MouseDown => Split::MouseDown, MouseUp => Split::MouseUp,
     MouseDrag => Split::MouseDrag, HandleEvent => Split::HandleEvent,
 });
-comp_layer_safe!(mhead_layer, EeWonMHead, |o, v, a, b, c| mhead_call(o, v, a, b, c), {
+comp_layer_arc!(mhead_layer, EeWonMHead, |o: &EeWonMHead, v, a, b, c| o.call(v, a, b, c), {
     SizeChanged => Head::SizeChanged, MouseExit => Head::MouseExit, MouseDown => Head::MouseDown,
     MouseUp => Head::MouseUp, MouseMove => Head::MouseMove, MouseDrag => Head::MouseDrag,
     HandleEvent => Head::HandleEvent,
@@ -332,9 +330,7 @@ pub(crate) fn layer_of(kind: crate::registry::EeWonGuiKind) -> EeWonLayerFn {
     Some(match kind {
         G::Button => btn_layer,
         G::List => list_layer,
-        G::Multi => multi_layer,
         G::Text => text_layer,
-        G::MHead => mhead_layer,
         _ => return None,
     })
 }

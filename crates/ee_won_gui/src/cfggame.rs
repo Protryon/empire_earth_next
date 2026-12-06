@@ -952,7 +952,7 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
                 l.call(crate::listobj::EeWonListCall::SetListFlags, i(1) as isize, on(0), 0);
             } else {
                 use crate::multiobj::EeWonMultiCall as M;
-                let Some(m) = hobj::<crate::multiobj::EeWonMulti>(area) else { return false };
+                let Some(m) = crate::registry::lookup_arc::<crate::multiobj::EeWonMulti>(area) else { return false };
                 m.call(if s & 0xff == 1 { M::SetNumColumns } else { M::SetDynamicSizeColumn }, i(0) as isize, 0, 0);
             }
         }
