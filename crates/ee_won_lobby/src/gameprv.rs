@@ -1149,8 +1149,9 @@ pub fn ee_won_lobby_open_popup(popup: *mut c_void, flags: i32, x: i32, y: i32) {
 pub fn ee_won_lobby_open_rust_popup(k: crate::lobbypopup::EeWonLobbyPopupKind, a: isize, b: isize, c: isize) {
     let popup = crate::lobbypopup::ee_won_lobbypopup_make(k, None);
     rc(true, popup as isize);
-    let obj = crate::lobbypopup::ee_won_lobbypopup_of(popup);
-    crate::lobbypopup::ee_won_lobbypopup_call(obj, crate::lobbypopup::EeWonLobbyPopupCall::Init, a, b, c);
+    if let Some(obj) = crate::lobbypopup::ee_won_lobbypopup_of(popup) {
+        obj.call(crate::lobbypopup::EeWonLobbyPopupCall::Init, a, b, c);
+    }
     ee_won_lobby_open_popup(popup, 0x23e7, -1, -1); // PopupFlag_StandardPopup
     rc(false, popup as isize);
 }
