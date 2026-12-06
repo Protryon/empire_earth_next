@@ -208,8 +208,7 @@ pub unsafe fn ee_fs_file_delete(s: *mut EeFsSpec) -> c_long {
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_close(s: *mut EeFsSpec) -> c_long {
+pub unsafe fn ee_fs_file_close(s: *mut EeFsSpec) -> c_long {
     // SAFETY: the function's contract
     unsafe { file_close(s.cast()) }
 }
@@ -332,8 +331,7 @@ pub unsafe fn ee_fs_file_get_position(s: *const EeFsSpec, out: *mut c_long) -> c
 ///
 /// # Safety
 /// `s` is a live C++ `FSFile`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_open(s: *mut EeFsSpec, access: c_ulong) -> c_long {
+pub unsafe fn ee_fs_file_open(s: *mut EeFsSpec, access: c_ulong) -> c_long {
     // SAFETY: the function's contract
     unsafe { file_open(s.cast(), access) }
 }

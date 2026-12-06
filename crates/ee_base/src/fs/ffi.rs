@@ -168,8 +168,7 @@ pub unsafe fn ee_fs_mem_load_prefixed(file: *mut EeFsMemFile, file_obj: *mut c_v
 ///
 /// # Safety
 /// As `ee_fs_mem_load_prefixed`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_mem_save_prefixed(file: *mut EeFsMemFile, file_obj: *mut c_void) -> i32 {
+pub unsafe fn ee_fs_mem_save_prefixed(file: *mut EeFsMemFile, file_obj: *mut c_void) -> i32 {
     // SAFETY: the function's contract
     let (file, ops) = (unsafe { &mut *file }, &mut CppFile(file_obj));
     file.save_prefixed(ops)

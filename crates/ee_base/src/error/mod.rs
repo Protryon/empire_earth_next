@@ -237,8 +237,7 @@ pub fn verify_report(file: &[u8], line: c_ulong, expression: &[u8]) -> Option<Ve
 ///
 /// # Safety
 /// `file` and `expression` are NULL or NUL-terminated strings.
-#[no_mangle]
-pub unsafe extern "C" fn ee_error_verify(file: *const c_char, line: c_ulong, expression: *const c_char) {
+pub unsafe fn ee_error_verify(file: *const c_char, line: c_ulong, expression: *const c_char) {
     if let Some(hook) = verify_hook() {
         // SAFETY: the handler takes the caller's strings as they are
         unsafe { hook(file, line, expression) };
