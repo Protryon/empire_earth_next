@@ -775,12 +775,8 @@ pub fn update(kind: i32, host: &mut impl UpdateHost, record: &mut dyn FnMut() ->
 }
 
 /// A class's `Update` of the unit `id` (`object`: its address, the record's check) over the store and `host`.
-///
-/// # Safety
-/// `host` points to a valid table for the call.
-pub unsafe fn ee_units_update(kind: i32, id: u32, object: u64, host: *const EeUnitsUpdateHost) -> bool {
-    // SAFETY: the caller's contract
-    let mut h = crate::units::update_views::ViewUpdateHost { host: unsafe { &*host }, unit: object };
+pub fn ee_units_update(kind: i32, id: u32, object: u64, host: &EeUnitsUpdateHost) -> bool {
+    let mut h = crate::units::update_views::ViewUpdateHost { host, unit: object };
     let mut record = || with_store(|s| crate::units::step::record_of(s, id, object).copied());
     update(kind, &mut h, &mut record)
 }

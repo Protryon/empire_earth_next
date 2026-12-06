@@ -14,11 +14,10 @@
 
 use crate::units::unit_load::*;
 use crate::units::unit_save::*;
-use crate::world::view::{herd_id, UnitView, WorldRead};
+use crate::world::view::{UnitView, WorldRead};
 
 fn read_token() -> WorldRead {
-    // SAFETY: unit save/load runs on the thread that holds the world
-    unsafe { WorldRead::begin() }
+    crate::units::rec::read_token()
 }
 
 /// `(unsigned long)-1`, the original's "no unit" id
@@ -126,8 +125,10 @@ pub(crate) fn query(
                 EE_UNITS_UNIT_SAVE_ID_MINE => unit_id_or_none(t, world, u.mine_handle()),
                 EE_UNITS_UNIT_SAVE_ID_HERD => match u.herd_handle() {
                     0 => 0,
-                    // SAFETY: a live unit's herd is live while it points to it
-                    h => u32::from(unsafe { herd_id(h) }),
+                    // SAFETY: a live unit's herd is a live EeCpHerdObj while it points to it
+                    h => u32::from(unsafe {
+                        (*std::ptr::with_exposed_provenance::<crate::cp::herd::EeCpHerdObj>(h as usize)).herd.mID
+                    }),
                 },
                 EE_UNITS_UNIT_SAVE_ID_HOLDER => unit_id_or_none(t, world, u.holder_handle()),
                 EE_UNITS_UNIT_SAVE_ID_BEHAVIOR => {

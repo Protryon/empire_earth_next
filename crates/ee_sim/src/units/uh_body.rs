@@ -655,7 +655,6 @@ pub fn hack_create_building<H: UhHost + ?Sized>(h: &mut H, unit_type: i32, x: i6
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
-    use std::ffi::c_void;
 
     /// The game's: `ee_units_uh_host` and the Rust patrol groups and unit utilities.
     pub(crate) struct UhGame;
@@ -694,24 +693,16 @@ pub(crate) mod game {
             crate::units::patrol_group::game_dereference(group)
         }
         fn plan_wall(&mut self, start: (f32, f32), end: (f32, f32), class: u64, player: u64, pieces: u64) {
-            // SAFETY: a live class and player, the host's new list
-            unsafe {
-                crate::units::uu_ffi::ee_units_uu_plan_wall(
-                    start.0,
-                    start.1,
-                    end.0,
-                    end.1,
-                    class,
-                    player,
-                    1,
-                    0,
-                    pieces as usize as *mut c_void,
-                )
-            }
+            crate::units::uu_ffi::plan_wall_handle(
+                [start.0, start.1],
+                [end.0, end.1],
+                [class, player, pieces],
+                true,
+                false,
+            );
         }
         fn farm_drop_sites(&mut self, farm: u64, sites: u64) -> bool {
-            // SAFETY: a live farm, the host's new list
-            unsafe { crate::units::uu_ffi::ee_units_uu_farm_drop_sites(farm, sites as usize as *mut c_void) != 0 }
+            crate::units::uu_ffi::farm_drop_sites_handle(farm, sites)
         }
         fn farm_key(&mut self, unit: u64) -> FarmKey {
             crate::units::rec::with_unit(unit, |u| FarmKey {
@@ -745,20 +736,13 @@ pub(crate) mod game {
             }
         }
         fn filter_loadable(&mut self, transport: u64, units: &mut Vec<u64>, rejected: &mut Vec<u64>) {
-            use crate::units::cls_transport::Cls;
             // EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(ComplexOf(a)->mUnitClass)
-            // SAFETY: a live complex unit and its class
-            let class = unsafe {
-                let class = (*crate::units::rec::unit(transport)).mUnitClass as usize as u64;
-                let transporting = class != 0
-                    && Cls(crate::units::rec::class(transport)).kinds() & crate::units::kinds::EE_CLASS_KIND_TRANSPORT
-                        != 0;
-                if transporting {
-                    class
-                } else {
-                    0
-                }
-            };
+            let class = crate::units::uu_host::read(|t| {
+                let c = crate::units::rec::unit_view(t, transport)?.class()?;
+                let kinds = crate::units::kinds::class_kinds_of(c.category() as u32);
+                (kinds & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0).then(|| c.handle())
+            })
+            .unwrap_or(0);
             crate::units::ucn_noted::filter_loadable_list(class, units, transport, rejected);
         }
     }

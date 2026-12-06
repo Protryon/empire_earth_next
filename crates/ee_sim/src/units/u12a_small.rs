@@ -277,6 +277,11 @@ pub mod game {
         *OFF.get_or_init(|| pool_off(std::env::var_os("EE_UNIT_POOL").as_ref().map(|v| v.as_encoded_bytes())))
     }
 
+    /// Safe handle-based entry point for Rust callers.
+    pub(crate) fn call(stmt: i32, objs: [u64; 2], args: [i64; 2], pt: [f32; 3]) -> i64 {
+        run(&mut Game, stmt, objs[0], objs[1], args[0], args[1], pt, heap())
+    }
+
     /// `EEComplexUnit`'s body `what` (`EE_UNITS_CU_T_DO_*`) on `unit` (NULL for the pool's).
     ///
     /// # Safety
@@ -292,7 +297,7 @@ pub mod game {
         y: f32,
         z: f32,
     ) -> i64 {
-        run(&mut Game, what, unit as usize as u64, a as usize as u64, b, c, [x, y, z], heap())
+        call(what, [unit as usize as u64, a as usize as u64], [b, c], [x, y, z])
     }
 
     /// `EEComplexUnit::SetTransformation(transformation, update tiles)`: the unit moved to the transformation's x and

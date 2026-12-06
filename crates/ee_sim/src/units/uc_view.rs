@@ -22,13 +22,8 @@ use crate::units::uc_rest::*;
 use crate::world::layout::layout;
 use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
-use crate::world::view::{ClassView, PlayerView, Record, TileView, UnitView, WorldRead, WorldView};
+use crate::world::view::{ClassView, PlayerView, TileView, UnitView, WorldRead, WorldView};
 use ee_data::tables::DbUnitClass;
-
-/// `EEUnitClass`'s links record.
-pub(crate) fn links<'t>(class: &ClassView<'t>) -> Record<'t, EeUnitsUnitClassLinks> {
-    Record::from_ref(class.links())
-}
 
 /// The pointer member at `object + offset` (0 for no object).
 ///
@@ -52,21 +47,20 @@ pub(crate) fn class_mut(c: &ClassView<'_>) -> *mut EeUnitsUnitClassFields {
     c.fields().ptr().cast_mut()
 }
 
-/// A class's pointer members, for a store.
-pub(crate) fn links_mut(c: &ClassView<'_>) -> *mut EeUnitsUnitClassLinks {
-    links(c).ptr().cast_mut()
+/// Mutates a class's `UnitClass` in place.
+fn with_unit_class_mut<R>(c: &ClassView<'_>, f: impl FnOnce(&mut crate::world::UnitClass) -> R) -> R {
+    // SAFETY: live class under simulation thread ownership
+    f(unsafe { &mut *std::ptr::with_exposed_provenance_mut::<crate::world::UnitClass>(c.handle() as usize) })
 }
 
 /// Mutates a class's `EeUnitsUnitClassLinks` record in place.
 fn with_links_mut<R>(c: &ClassView<'_>, f: impl FnOnce(&mut EeUnitsUnitClassLinks) -> R) -> R {
-    // SAFETY: live class under simulation thread ownership
-    f(unsafe { &mut *links_mut(c) })
+    with_unit_class_mut(c, |uc| f(&mut uc.links))
 }
 
 /// Mutates a class's `EeUnitsUnitClassFields` record in place.
 pub(crate) fn with_class_mut<R>(c: &ClassView<'_>, f: impl FnOnce(&mut EeUnitsUnitClassFields) -> R) -> R {
-    // SAFETY: live class under simulation thread ownership
-    f(unsafe { &mut *class_mut(c) })
+    with_unit_class_mut(c, |uc| f(&mut uc.fields))
 }
 
 /// `gPhysics->mRandom.Generate()` (units round 14: the generator's registered place in the physics).
@@ -100,17 +94,21 @@ pub(crate) fn physics_random_range(min: i32, max: i32) -> i32 {
     }
 }
 
+/// A live graphic effect's record (`EeDataGraphicEffectFields`).
+pub(crate) fn effect_fields<'a>(effect: u64) -> &'a ee_data::tables::EeDataGraphicEffectFields {
+    let at = std::ptr::with_exposed_provenance::<ee_data::tables::EeDataGraphicEffectFields>(
+        effect as usize + layout().graphic_effect_fields as usize,
+    );
+    // SAFETY: live graphic effect handle
+    unsafe { &*at }
+}
+
 /// `effect->mDetailLevel <= gEffectDetail` (a `long` with an `unsigned long`: unsigned) for a live effect.
 pub(crate) fn effect_detailed(effect: u64) -> bool {
     let l = layout();
-    let at = effect as usize
-        + l.graphic_effect_fields as usize
-        + std::mem::offset_of!(ee_data::tables::EeDataGraphicEffectFields, mDetailLevel);
-    // SAFETY: a live effect's record member; the registered preference
-    unsafe {
-        let level = std::ptr::read(std::ptr::with_exposed_provenance::<i32>(at));
-        level as u32 <= std::ptr::read(std::ptr::with_exposed_provenance::<u32>(l.effect_detail as usize))
-    }
+    let level = effect_fields(effect).mDetailLevel;
+    // SAFETY: the registered preference
+    level as u32 <= unsafe { std::ptr::read(std::ptr::with_exposed_provenance::<u32>(l.effect_detail as usize)) }
 }
 
 pub(crate) fn long(v: i32) -> i64 {
@@ -185,6 +183,13 @@ impl<'t> Ctx<'t> {
     }
 }
 
+/// Accesses turret angle `idx` of a live complex unit.
+fn with_turret_angle<R>(u: &UnitView<'_>, idx: usize, f: impl FnOnce(&mut f32) -> R) -> R {
+    let angles: *mut f32 = u.complex_fields().mTurretAngles;
+    // SAFETY: the unit's turret angle `idx` (one per turret part)
+    f(unsafe { &mut *angles.add(idx) })
+}
+
 /// `u->mPlayer->mAirTraffic[u->mUnitClass->mAirTrafficType - 1]` (an `EeUnitsAtc*`).
 pub(crate) fn air_traffic(u: &UnitView<'_>) -> Option<u64> {
     let kind: i32 = u.class()?.unit_class().fields.mAirTrafficType;
@@ -194,8 +199,7 @@ pub(crate) fn air_traffic(u: &UnitView<'_>) -> Option<u64> {
 
 /// `player->mAirTraffic[kind - 1]` (an `EeUnitsAtc*`) of a live player (its objects record).
 pub(crate) fn player_atc(player: u64, kind: i64) -> u64 {
-    // SAFETY: the live player's objects record: its air traffic pointer for the kind (1..4: an airport class's)
-    let atc = unsafe { (*crate::world::player_fields::objects_of(player)).mAirTraffic };
+    let atc = crate::units::uu_host::player_read(player, |p| p.player().objects.mAirTraffic);
     usize::try_from(kind - 1).ok().and_then(|i| atc.get(i).copied()).map_or(0, |p| p as u64)
 }
 
@@ -215,22 +219,21 @@ pub(crate) fn uc_view(
     if let Some(v) = shots(op, class, unit, b) {
         return Some(v);
     }
-    // SAFETY: the class bodies run inside the C++ member that handed over its live class, unit and objects (the
-    // world held); every handle below is one of those or a member of one
-    let t = unsafe { WorldRead::begin() };
-    let x = Ctx { t: &t, class, unit, a };
-    if kind != Kind::Class {
-        if let Some(v) = crate::units::uc_kind_view::kind_view(kind, &x, op, b, c, f) {
+    crate::units::uu_host::read(|t| {
+        let x = Ctx { t, class, unit, a };
+        if kind != Kind::Class {
+            if let Some(v) = crate::units::uc_kind_view::kind_view(kind, &x, op, b, c, f) {
+                return Some(v);
+            }
+        }
+        if let Some(v) = crate::units::uc_fwd_view::fwd_view(kind, &x, op, b, c, f) {
             return Some(v);
         }
-    }
-    if let Some(v) = crate::units::uc_fwd_view::fwd_view(kind, &x, op, b, c, f) {
-        return Some(v);
-    }
-    if let Some(v) = crate::units::uc_scratch_view::scratch_view(&x, op, b, c, f) {
-        return Some(v);
-    }
-    base(&x, op, b, c, f)
+        if let Some(v) = crate::units::uc_scratch_view::scratch_view(&x, op, b, c, f) {
+            return Some(v);
+        }
+        base(&x, op, b, c, f)
+    })
 }
 
 /// The shots' ActionChanged, Update and trigger tests of `class` on `unit` (`b` the event): their Rust bodies (units
@@ -487,9 +490,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         }
         EE_UNITS_UC_CLASS_OF => o()?.class().map_or(0, |k| k.handle() as i64),
         EE_UNITS_UC_TURRET_ANGLE => {
-            let angles: *mut f32 = u()?.complex_fields().mTurretAngles;
-            // SAFETY: the unit's turret angle b (one per turret part)
-            f[0] = unsafe { *angles.add(b as usize) };
+            f[0] = with_turret_angle(&u()?, b as usize, |a| *a);
             0
         }
         EE_UNITS_UC_DEATH_CLASS => obj(cls()?.links().mDeathClass),
@@ -588,18 +589,11 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             0
         }
         EE_UNITS_UC_SET_TURRET_ANGLE => {
-            let angles: *mut f32 = u()?.complex_fields().mTurretAngles;
-            // SAFETY: the unit's turret angle b (one per turret part)
-            unsafe { *angles.add(b as usize) = f[0] };
+            with_turret_angle(&u()?, b as usize, |a| *a = f[0]);
             0
         }
         EE_UNITS_UC_RIPPLE_TIME1 | EE_UNITS_UC_RIPPLE_TIME2 => {
-            let effect = cls()?.links().mRippleEffect as usize;
-            let at = std::ptr::with_exposed_provenance::<ee_data::tables::EeDataGraphicEffectFields>(
-                effect + layout().graphic_effect_fields as usize,
-            );
-            // SAFETY: the class's live ripple effect's record
-            let r = unsafe { &*at };
+            let r = effect_fields(cls()?.links().mRippleEffect as u64);
             if op == EE_UNITS_UC_RIPPLE_TIME1 {
                 ulong(r.mTime1)
             } else {

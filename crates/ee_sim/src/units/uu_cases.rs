@@ -432,7 +432,7 @@ pub(crate) mod calls {
                     ee_units_sr_search_along_list(a, c as i32 as i32, d as i32 as i32, f32::from_bits(e as u32)) as i64
                 }
                 EE_UNITS_UB_DROP_TILES => {
-                    crate::units::uu_ffi::ee_units_uu_drop_tiles(c as i32, p(a));
+                    crate::units::uu_ffi::drop_tiles_handle(c as i32, a);
                     0
                 }
                 EE_UNITS_UB_NUM_POWERS => crate::tech::civ::ee_tech_civ_power_count() as i64,
@@ -476,18 +476,11 @@ pub(crate) mod views {
     use super::player;
     use crate::units::rec::unit_view;
     use crate::units::uu_host::{player_read, read};
-    use crate::world::{PlayerView, WorldView};
+    use crate::world::WorldView;
 
     /// `pl->mEnemies[of->GetPlayerID()]` for the players `pl` and `of` (handles).
     fn enemy(pl: usize, of: usize) -> u64 {
-        read(|t| {
-            // SAFETY: live players (the C++ statement dereferenced them)
-            let (pl, of) = unsafe { (PlayerView::of(t, pl as u64), PlayerView::of(t, of as u64)) };
-            match (pl, of) {
-                (Some(pl), Some(of)) => pl.enemy(of.id() as usize),
-                _ => 0,
-            }
-        })
+        player_read(pl as u64, |pl| player_read(of as u64, |of| pl.enemy(of.id() as usize)))
     }
 
     /// `gPhysics->mNumTicksDone` (0 before the physics exists): the UUTL record's tick.

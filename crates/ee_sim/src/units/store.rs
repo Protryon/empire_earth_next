@@ -235,8 +235,7 @@ macro_rules! member {
 /// A `bool` member's byte (0 or 1) of a record at `$p`.
 macro_rules! flag {
     ($p:expr, $f:ident) => {
-        // SAFETY: the caller's pointer names a live record
-        unsafe { crate::units::unit_fields::bool_byte(std::ptr::addr_of!((*$p).$f)) }
+        u8::from(member!($p, $f))
     };
 }
 

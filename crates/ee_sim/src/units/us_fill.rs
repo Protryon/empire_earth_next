@@ -280,10 +280,7 @@ pub mod game {
     }
 
     /// `EEUnitStorePlayerTable(player)`: the player's table in the store.
-    ///
-    /// # Safety
-    /// `player` is a live `EEPlayer`.
-    pub unsafe fn ee_units_store_player_table(player: u64) {
+    pub fn ee_units_store_player_table(player: u64) {
         let (rts, id, enemies) = player_table(&mut Game, player);
         crate::units::players::set_player_diplomacy(rts, id, &enemies);
     }

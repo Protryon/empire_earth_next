@@ -28,19 +28,15 @@ use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
 /// The operation `code` of the context's class and unit when it is one Rust call (None: the C++ host's).
-///
-/// # Safety
-/// `ctx` is a sequence's live `EEUpdateContext`.
-pub(crate) unsafe fn upd_call(ctx: *mut c_void, code: i32, a: i64, b: i64) -> Option<i64> {
+pub(crate) fn upd_call(x: &mut EeUnitsUpdateContext, code: i32, a: i64, b: i64) -> Option<i64> {
     use crate::units::uc_create::game::ee_units_uc_call as uc;
     use crate::units::uca_air::game::ee_units_uca_call as uca;
     use crate::units::ucb_release::game::ee_units_ucb_call as ucb;
     use crate::units::ucp_people::game::ee_units_ucp_call as ucp;
-    let x = ctx as *mut EeUnitsUpdateContext;
-    // SAFETY: the caller's contract; each call is the C++ case's, on the same live objects
+    let (class, unit) = (x.mClass as *mut c_void, x.mUnit as *mut c_void);
+    let (ch, uh) = (x.mClass as usize as u64, x.mUnit as usize as u64);
+    // SAFETY: live class and unit handles on the simulation thread
     unsafe {
-        let (class, unit) = ((*x).mClass as *mut c_void, (*x).mUnit as *mut c_void);
-        let (ch, uh) = (class as usize as u64, unit as usize as u64);
         Some(match code {
             EE_UNITS_UPD_WHEELS => {
                 crate::units::ucg_sea::game::ee_units_ucg_sea(
@@ -158,11 +154,11 @@ pub(crate) unsafe fn upd_call(ctx: *mut c_void, code: i32, a: i64, b: i64) -> Op
                 crate::units::ucn_noted::ee_units_ucn_next_flight_state(ch, uh) as u32 as i64
             }
             EE_UNITS_UPD_UPDATE_ARMED => {
-                ucb(EE_UNITS_UCB_DO_UPDATE_ARMED, class, unit, 0, 0, 0, null());
+                ucb(EE_UNITS_UCB_DO_UPDATE_ARMED, [ch, uh, 0], [0, 0], None);
                 0
             }
             EE_UNITS_ACT_RELEASE_UNIT => {
-                ucb(EE_UNITS_UCB_DO_RELEASE_UNIT, class, unit, 0, 0, 0, null());
+                ucb(EE_UNITS_UCB_DO_RELEASE_UNIT, [ch, uh, 0], [0, 0], None);
                 0
             }
             EE_UNITS_UPD_DEPLETE_MINE => {
@@ -212,7 +208,7 @@ pub(crate) unsafe fn upd_call(ctx: *mut c_void, code: i32, a: i64, b: i64) -> Op
                 0
             }
             EE_UNITS_UPD_X_LANDABLE => {
-                let airport = std::ptr::addr_of_mut!((*x).mAirport) as usize as u64;
+                let airport = std::ptr::addr_of_mut!(x.mAirport) as usize as u64;
                 uca(EE_UNITS_UCA_DO_LANDABLE_OP, class, unit, airport, a as i32 as i64, b, null_mut())
             }
             EE_UNITS_UPD_X_HELICOPTER_PATH => {

@@ -147,9 +147,9 @@ const UNIT_CREATED_HELICOPTER_PRIEST: i64 = 4;
 /// point; the answer (a bool, a unit, a text id), or 0.
 ///
 /// # Safety
-/// `f` is three writable floats for `GroundLocation` (or NULL).
+/// Dispatches virtual class body `row` (`EE_UNITS_BODY_*`) of `class` on `unit` over `h`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn dispatch<H: UcHost + UckRust + ?Sized>(
+pub fn dispatch<H: UcHost + UckRust + ?Sized>(
     h: &mut H,
     row: usize,
     class: u64,
@@ -157,7 +157,7 @@ pub unsafe fn dispatch<H: UcHost + UckRust + ?Sized>(
     a: u64,
     b: i64,
     c: i64,
-    f: *mut f32,
+    f: Option<&mut [f32; 3]>,
 ) -> i64 {
     let mut s = S { h: &mut *h, class, unit };
     let chosen = body(&mut s, row);
@@ -254,8 +254,7 @@ pub unsafe fn dispatch<H: UcHost + UckRust + ?Sized>(
             }
         }
         EE_UNITS_BODY_GROUND_LOCATION => {
-            // SAFETY: the caller's point
-            let p = unsafe { &mut *f.cast::<[f32; 3]>() };
+            let Some(p) = f else { return 0 };
             match chosen {
                 1 => p[2] = 0.0,
                 2 => {
@@ -439,7 +438,8 @@ pub mod game {
         f: *mut f32,
     ) -> i64 {
         // SAFETY: the caller's contract
-        unsafe { dispatch(&mut GameD, row, class as usize as u64, unit as usize as u64, a, b, c, f) }
+        let f = if f.is_null() { None } else { Some(unsafe { &mut *f.cast::<[f32; 3]>() }) };
+        dispatch(&mut GameD, row, class as usize as u64, unit as usize as u64, a, b, c, f)
     }
 
     /// `GetSoundParameters(unit, sound, outs)` of `class`.

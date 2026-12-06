@@ -61,10 +61,61 @@ fn opf<H: LfHost + ?Sized>(h: &mut H, code: i32, a: u64) -> f32 {
     f[0]
 }
 
-/// A record's bytes (a repr(C) record of 4-byte fields: no padding), as the C++'s `Bytes(&in, sizeof(in))`.
-fn bytes<T: Copy>(v: &T) -> &[u8] {
-    // SAFETY: a plain record read as its bytes; the callers' records have no padding
-    unsafe { std::slice::from_raw_parts((v as *const T).cast::<u8>(), std::mem::size_of::<T>()) }
+fn write_ballistic_in(r: &mut Record, v: &EeCombatBallisticIn) {
+    for f in [v.from_x, v.from_y, v.from_z, v.to_x, v.to_y, v.to_z, v.speed, v.acceleration] {
+        r.f32(f);
+    }
+    r.i32(v.high);
+}
+
+fn write_ballistic_out(r: &mut Record, v: &EeCombatBallisticOut) {
+    r.i32(v.reached);
+    r.f32(v.angle);
+}
+
+fn write_can_heal_in(r: &mut Record, v: &EeCombatCanHealIn) {
+    for n in [v.has_set, v.repairable, v.hit_points, v.maximum] {
+        r.i32(n);
+    }
+    r.f32(v.threshold);
+    for n in [v.same_unit, v.same_player, v.allied, v.in_set] {
+        r.i32(n);
+    }
+}
+
+fn write_launch_in(r: &mut Record, v: &EeCombatLaunchIn) {
+    for n in
+        [v.kind, v.special, v.has_special, v.capital, v.legionnaire, v.point_count, v.weapon_index, v.building, v.turn]
+    {
+        r.i32(n);
+    }
+    for f in v.location {
+        r.f32(f);
+    }
+    r.f32(v.scale);
+    r.f32(v.yaw);
+    for f in v.point {
+        r.f32(f);
+    }
+    for f in v.target {
+        r.f32(f);
+    }
+    r.i32(v.chain);
+}
+
+fn write_launch_out(r: &mut Record, v: &EeCombatLaunchOut) {
+    for n in [v.index, v.flaming, v.result] {
+        r.i32(n);
+    }
+    for f in v.launch {
+        r.f32(f);
+    }
+    for f in v.point {
+        r.f32(f);
+    }
+    for n in v.tile {
+        r.i32(n);
+    }
 }
 
 /// `EEGetBallisticPitch(unit, stats, from, to, &angle)`: the launch angle at the stats' speed under the projectile
@@ -96,8 +147,8 @@ pub fn ballistic_pitch<H: LfHost + ?Sized>(
     let out: EeCombatBallisticOut = ballistic(&i);
     if h.capture() {
         let mut r = Record::new(TAG_CBBP);
-        r.bytes(bytes(&i));
-        r.bytes(bytes(&out));
+        write_ballistic_in(&mut r, &i);
+        write_ballistic_out(&mut r, &out);
         h.commit(&r);
     }
     (out.reached != 0, out.angle)
@@ -125,7 +176,7 @@ pub fn can_heal_target<H: LfHost + ?Sized>(h: &mut H, unit: u64, target: u64) ->
     let result = can_heal(&i);
     if h.capture() {
         let mut r = Record::new(TAG_CBCH);
-        r.bytes(bytes(&i));
+        write_can_heal_in(&mut r, &i);
         r.i32(result);
         h.commit(&r);
     }
@@ -161,11 +212,11 @@ pub fn approach_attach_point<H: LfHost + ?Sized>(h: &mut H, unit: u64) -> (bool,
     let out: EeCombatLaunchOut = launch(&i, &chain);
     if h.capture() {
         let mut r = Record::new(TAG_CBAP);
-        r.bytes(bytes(&i));
+        write_launch_in(&mut r, &i);
         for step in &chain {
             step.iter().for_each(|&v| r.f32(v));
         }
-        r.bytes(bytes(&out));
+        write_launch_out(&mut r, &out);
         h.commit(&r);
     }
     (out.result != 0, out.point)

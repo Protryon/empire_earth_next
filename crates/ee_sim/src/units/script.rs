@@ -63,18 +63,18 @@ pub struct Action {
     pub triggers: Vec<Trigger>,
 }
 
-fn new_action(kind: i32) -> u64 {
-    Box::into_raw(Box::new(Action { kind: kind as u32, triggers: Vec::new() })) as u64
+fn new_action(kind: i32) -> Box<Action> {
+    Box::new(Action { kind: kind as u32, triggers: Vec::new() })
 }
 
 /// A script: its actions by id.
 #[derive(Debug, Default)]
 pub struct Script {
-    pub actions: BTreeMap<i32, u64>,
+    pub actions: BTreeMap<i32, Box<Action>>,
 }
 
 struct Scripts {
-    by_name: BTreeMap<Vec<u8>, u64>,
+    by_name: BTreeMap<Vec<u8>, Box<Script>>,
 }
 
 static SCRIPTS: Mutex<Scripts> = Mutex::new(Scripts { by_name: BTreeMap::new() });
@@ -189,8 +189,12 @@ pub trait ScriptSource {
     fn read(&mut self, name: &[u8]) -> Option<Vec<u8>>;
 }
 
-fn action_of(script: &mut Script, id: i32) -> u64 {
-    *script.actions.entry(id).or_insert_with(|| new_action(id))
+fn action_addr(a: &Action) -> u64 {
+    std::ptr::from_ref(a) as u64
+}
+
+fn ensure_action(script: &mut Script, id: i32) {
+    script.actions.entry(id).or_insert_with(|| new_action(id));
 }
 
 /// `EELoadScript`: the file's actions and triggers into the script (the includes first where they stand).
@@ -201,7 +205,7 @@ pub fn load(name: &[u8], script: &mut Script, source: &mut dyn ScriptSource) {
     let mut delimiters: &[u8] = b" ";
     let mut state = 0;
     let mut pending: Vec<u8> = Vec::new();
-    let mut action = 0u64;
+    let mut current_action = 0i32;
     let mut trigger = Trigger::default();
     let mut include: Vec<u8> = Vec::new();
     let mut action_name: Vec<u8> = Vec::new();
@@ -222,7 +226,8 @@ pub fn load(name: &[u8], script: &mut Script, source: &mut dyn ScriptSource) {
                     }
                     load(&include, script, source);
                 } else {
-                    action = action_of(script, action_id(&t));
+                    current_action = action_id(&t);
+                    ensure_action(script, current_action);
                     state = 1;
                 }
             }
@@ -264,11 +269,9 @@ pub fn load(name: &[u8], script: &mut Script, source: &mut dyn ScriptSource) {
                         action_name = cut(&t, at + 6, t.len() as isize - 7);
                         trigger.false_id = action_id(&action_name);
                     } else if find(&t, b"remove()") >= t.len() {
-                        // SAFETY: the script's own action
-                        add_trigger(
-                            &mut unsafe { &mut *(action as *mut Action) }.triggers,
-                            std::mem::take(&mut trigger),
-                        );
+                        if let Some(act) = script.actions.get_mut(&current_action) {
+                            add_trigger(&mut act.triggers, std::mem::take(&mut trigger));
+                        }
                         if t[0] == b'}' {
                             state = 0;
                         } else {
@@ -286,17 +289,28 @@ pub fn load(name: &[u8], script: &mut Script, source: &mut dyn ScriptSource) {
 
 /// `EEUnitAction::Link` over the script: every trigger's actions resolved, an empty action made for one missing.
 pub fn link(script: &mut Script) {
-    let keys: Vec<i32> = script.actions.keys().copied().collect();
-    for k in keys {
-        let a = script.actions[&k];
-        // SAFETY: the script's own action; `action_of` only reads/inserts into `script.actions`
-        let act = unsafe { &mut *(a as *mut Action) };
-        for t in &mut act.triggers {
+    let mut needed = Vec::new();
+    for act in script.actions.values() {
+        for t in &act.triggers {
             if t.true_id != 0 {
-                t.true_action = action_of(script, t.true_id);
+                needed.push(t.true_id);
             }
             if t.false_id != 0 {
-                t.false_action = action_of(script, t.false_id);
+                needed.push(t.false_id);
+            }
+        }
+    }
+    for id in needed {
+        ensure_action(script, id);
+    }
+    let addrs: BTreeMap<i32, u64> = script.actions.iter().map(|(&id, a)| (id, action_addr(a))).collect();
+    for act in script.actions.values_mut() {
+        for t in &mut act.triggers {
+            if t.true_id != 0 {
+                t.true_action = addrs[&t.true_id];
+            }
+            if t.false_id != 0 {
+                t.false_action = addrs[&t.false_id];
             }
         }
     }
@@ -307,14 +321,14 @@ pub fn link(script: &mut Script) {
 pub fn get_script(name: &[u8], source: &mut dyn ScriptSource) -> u64 {
     let mut scripts = SCRIPTS.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(s) = scripts.by_name.get(name) {
-        return *s;
+        return std::ptr::from_ref(s.as_ref()) as u64;
     }
-    let mut script = Script::default();
+    let mut script = Box::new(Script::default());
     load(name, &mut script, source);
     link(&mut script);
     script.actions.entry(ACTION_IDLE).or_insert_with(|| new_action(ACTION_IDLE));
-    let handle = Box::into_raw(Box::new(script)) as u64;
-    scripts.by_name.insert(name.to_vec(), handle);
+    let handle = std::ptr::from_ref(script.as_ref()) as u64;
+    scripts.by_name.insert(name.to_vec(), script);
     handle
 }
 
@@ -325,7 +339,7 @@ pub fn find_action(script: u64, id: i32) -> u64 {
     }
     // SAFETY: a handle from `get_script`, live until `delete_all`
     let s = unsafe { &*(script as *const Script) };
-    s.actions.get(&id).copied().unwrap_or(0)
+    s.actions.get(&id).map_or(0, |a| action_addr(a))
 }
 
 /// The trigger `index` of an action as the AI step reads it.
@@ -352,14 +366,7 @@ pub fn trigger_view(action: u64, index: u32) -> Option<(EeUnitsTrigger, Vec<i64>
 /// `EEUnitAction::DeleteScripts`: every script and its actions freed.
 pub fn delete_all() {
     let mut scripts = SCRIPTS.lock().unwrap_or_else(|e| e.into_inner());
-    for (_, handle) in std::mem::take(&mut scripts.by_name) {
-        // SAFETY: the handles `get_script` made, freed once
-        let script = unsafe { Box::from_raw(handle as *mut Script) };
-        for (_, a) in script.actions {
-            // SAFETY: as above
-            drop(unsafe { Box::from_raw(a as *mut Action) });
-        }
-    }
+    scripts.by_name.clear();
 }
 
 // ---- the C++ seam
@@ -507,15 +514,11 @@ mod tests {
     }
 
     fn triggers(script: &Script, id: i32) -> Vec<Trigger> {
-        // SAFETY: a test script's action
-        unsafe { &*(script.actions[&id] as *const Action) }.triggers.clone()
+        script.actions[&id].triggers.clone()
     }
 
     fn free(script: Script) {
-        for (_, a) in script.actions {
-            // SAFETY: the test's own actions
-            drop(unsafe { Box::from_raw(a as *mut Action) });
-        }
+        drop(script);
     }
 
     #[test]

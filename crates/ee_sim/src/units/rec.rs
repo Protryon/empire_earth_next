@@ -130,15 +130,6 @@ pub unsafe fn stats(u: u64) -> *mut EeUnitsUnitClassUpgradeFields {
     at(st, std::mem::offset_of!(crate::world::UnitClassUpgrade, fields) as u64)
 }
 
-/// `mComplexUnit`'s handle.
-///
-/// # Safety
-/// A live `EEUnit`.
-pub(crate) unsafe fn complex_unit(u: u64) -> u64 {
-    with_unit(u, |unit| unit.unit.mComplexUnit as usize as u64)
-        .unwrap_or_else(|| unsafe { (*unit(u)).mComplexUnit as usize as u64 })
-}
-
 /// A `bool` member as the C++ `return` of it: 0 or 1 (any non-zero byte is true).
 ///
 /// # Safety
@@ -148,9 +139,40 @@ pub unsafe fn flag(field: *const bool) -> i64 {
     i64::from(unsafe { bool_byte(field) })
 }
 
-fn read_token() -> WorldRead {
+pub(crate) fn read_token() -> WorldRead {
     // SAFETY: the hosts' callers run on the thread that holds the world
     unsafe { WorldRead::begin() }
+}
+
+/// Runs `f` with a [`WorldRead`] token on the simulation thread.
+#[inline]
+pub(crate) fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
+    let t = read_token();
+    f(&t)
+}
+
+/// Runs `f` on a live `TileView` (returns `None` when `tile == 0`).
+pub(crate) fn with_tile<R>(tile: u64, f: impl FnOnce(crate::world::TileView<'_>) -> R) -> Option<R> {
+    // SAFETY: simulation thread holds the world; handle is 0 or a live tile
+    with_read(|t| unsafe { crate::world::TileView::of(t, tile) }.map(f))
+}
+
+/// Runs `f` on a live `PlayerView` (returns `None` when `player == 0`).
+pub(crate) fn with_player<R>(player: u64, f: impl FnOnce(crate::world::PlayerView<'_>) -> R) -> Option<R> {
+    // SAFETY: simulation thread holds the world; handle is 0 or a live player
+    with_read(|t| unsafe { crate::world::PlayerView::of(t, player) }.map(f))
+}
+
+/// Runs `f` on a live `ClassView` (returns `None` when `class_obj == 0`).
+pub(crate) fn with_class<R>(class_obj: u64, f: impl FnOnce(crate::world::view::ClassView<'_>) -> R) -> Option<R> {
+    // SAFETY: simulation thread holds the world; handle is 0 or a live class
+    with_read(|t| unsafe { crate::world::view::ClassView::of(t, class_obj) }.map(f))
+}
+
+/// Runs `f` on a live `GroupView` (returns `None` when `group == 0`).
+pub(crate) fn with_group<R>(group: u64, f: impl FnOnce(crate::world::GroupView<'_>) -> R) -> Option<R> {
+    // SAFETY: simulation thread holds the world; handle is 0 or a live group
+    with_read(|t| unsafe { crate::world::GroupView::of(t, group) }.map(f))
 }
 
 /// `gWorld.mLoadingSavedGame`.

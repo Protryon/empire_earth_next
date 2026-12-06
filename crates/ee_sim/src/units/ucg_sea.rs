@@ -385,16 +385,6 @@ pub fn update_wheels<H: UcHost + ?Sized>(h: &mut H, unit: u64) {
     }
 }
 
-unsafe fn out_tile<'a>(a: u64, b: i64) -> OutTile<'a> {
-    // SAFETY: the caller's contract: writable `long` pointers
-    unsafe {
-        OutTile {
-            x: &mut *std::ptr::with_exposed_provenance_mut(a as usize),
-            y: &mut *std::ptr::with_exposed_provenance_mut(b as usize),
-        }
-    }
-}
-
 /// Runs body `what` (`EE_UNITS_UCG_DO_*`) of `class` on `unit`: `a` a simple unit (or the creator), `b` and `c`
 /// values (a tile, the player and foundation; or `a`, `b` the out tile's `long`s), `f` a point or a transformation;
 /// the answer, or 0.
@@ -415,15 +405,19 @@ pub unsafe fn run<H: UcHost + UcgSeaRust + ?Sized>(
 ) -> i64 {
     // SAFETY: the caller's contract for each body
     unsafe {
+        let out_tile = || OutTile {
+            x: &mut *std::ptr::with_exposed_provenance_mut(a as usize),
+            y: &mut *std::ptr::with_exposed_provenance_mut(b as usize),
+        };
         match what {
             EE_UNITS_UCG_DO_AMBIENT_LOCATION_TO_TILE => {
-                ambient_location_to_tile(h, class, *f.cast::<[f32; 3]>(), out_tile(a, b))
+                ambient_location_to_tile(h, class, *f.cast::<[f32; 3]>(), out_tile())
             }
             EE_UNITS_UCG_DO_SUBMERGED_GROUND_LOCATION => {
                 submerged_ground_location(h, class, &mut *f.cast::<[f32; 3]>())
             }
             EE_UNITS_UCG_DO_SUBMERGED_LOCATION_TO_TILE => {
-                submerged_location_to_tile(h, class, *f.cast::<[f32; 3]>(), out_tile(a, b))
+                submerged_location_to_tile(h, class, *f.cast::<[f32; 3]>(), out_tile())
             }
             EE_UNITS_UCG_DO_SUBMERGED_CREATE_UNIT_AT => {
                 return submerged_create_unit_at(h, class, &*f.cast::<[[f32; 4]; 4]>(), b >> 1, b & 1 != 0, a) as i64
@@ -436,10 +430,10 @@ pub unsafe fn run<H: UcHost + UcgSeaRust + ?Sized>(
             EE_UNITS_UCG_DO_SUBMERGED_HAS_ARRIVED => return i64::from(submerged_has_arrived(h, class, unit, *f)),
             EE_UNITS_UCG_DO_UPDATE_WHEELS => update_wheels(h, unit),
             EE_UNITS_UCG_DO_NAVAL_CITIZEN_LOCATION_TO_TILE => {
-                location_to_tile_at(h, class, *f.cast::<[f32; 3]>(), out_tile(a, b), false)
+                location_to_tile_at(h, class, *f.cast::<[f32; 3]>(), out_tile(), false)
             }
             EE_UNITS_UCG_DO_SPACE_BUILDING_LOCATION_TO_TILE => {
-                location_to_tile_at(h, class, *f.cast::<[f32; 3]>(), out_tile(a, b), true)
+                location_to_tile_at(h, class, *f.cast::<[f32; 3]>(), out_tile(), true)
             }
             EE_UNITS_UCG_DO_NAVAL_CITIZEN_CREATE_UNIT => {
                 return naval_citizen_create_unit(

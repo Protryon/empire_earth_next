@@ -12,20 +12,18 @@ use ee_base::math::types::Ge2DPoint;
 use ee_base::math::types::GeTransformation;
 
 use crate::units::uu;
-use crate::units::uu_host::{set_tiles, set_units, tiles_of, units_of, Game};
+use crate::units::uu_host::{set_tiles_handle, tiles_of_handle, units_of_handle, with_cpp_units, Game};
 use crate::units::uu_note::Note;
 use crate::units::uu_place;
 use crate::units::uu_reads;
 use crate::units::uu_spots;
 use crate::units::uu_tiles::{self, Tile};
 use crate::units::uu_world::{self, UuWorld};
-use crate::world::{UnitView, WorldRead};
+use crate::world::UnitView;
 
 /// A unit's view for a note's reads (the unit is the caller's live unit).
 fn with_unit<R: Default>(unit: u64, f: impl FnOnce(UnitView<'_>) -> R) -> R {
-    // SAFETY: the utility's caller holds the world and passes a live unit (or 0)
-    let t = unsafe { WorldRead::begin() };
-    crate::units::rec::unit_view(&t, unit).map(f).unwrap_or_default()
+    crate::units::uu_host::read(|t| crate::units::rec::unit_view(t, unit).map(f).unwrap_or_default())
 }
 
 /// A unit's tile and its class's size (`GetTileX()`, `GetTileY()`, `mUnitClass->mTileSize`).
@@ -71,12 +69,11 @@ pub fn tiles_in_radius(x: i32, y: i32, radius: u32, inclusive: bool, tiles: &mut
 /// # Safety
 /// `io` is a live `std::vector<U2DPoint<long> >`; `point` holds three floats.
 pub unsafe fn ee_units_uu_get_tiles_near_point(point: *const [f32; 3], distance: f32, io: *mut c_void) {
+    let h = io as usize as u64;
+    let mut tiles = tiles_of_handle(h);
     // SAFETY: the caller's contract
-    unsafe {
-        let mut tiles = tiles_of(io);
-        tiles_near_point(*point, distance, &mut tiles);
-        set_tiles(io, &tiles);
-    }
+    tiles_near_point(unsafe { *point }, distance, &mut tiles);
+    set_tiles_handle(h, &tiles);
 }
 
 /// `EEGetTilesNearPoint` (34): appended to `tiles`.
@@ -87,24 +84,18 @@ pub fn tiles_near_point(p: [f32; 3], distance: f32, tiles: &mut Vec<Tile>) {
     n.t(tiles);
 }
 
-/// `EEDropDiagonalCorners` (`which` 0, 15) and `EEDropRepeatedTiles` (1, 46) on `io`.
-///
-/// # Safety
-/// As [`ee_units_uu_square_ring`].
-pub unsafe fn ee_units_uu_drop_tiles(which: i32, io: *mut c_void) {
+/// `EEDropDiagonalCorners` (`which` 0, 15) and `EEDropRepeatedTiles` (1, 46) on tile vector handle `io`.
+pub(crate) fn drop_tiles_handle(which: i32, io: u64) {
     let n = Note::begin(if which == 0 { 15 } else { 46 });
-    // SAFETY: the caller's contract
-    unsafe {
-        let mut tiles = tiles_of(io);
-        n.t(&tiles);
-        if which == 0 {
-            uu_tiles::drop_diagonal_corners(&mut tiles);
-        } else {
-            uu_tiles::drop_repeated_tiles(&mut tiles);
-        }
-        set_tiles(io, &tiles);
-        n.t(&tiles);
+    let mut tiles = tiles_of_handle(io);
+    n.t(&tiles);
+    if which == 0 {
+        uu_tiles::drop_diagonal_corners(&mut tiles);
+    } else {
+        uu_tiles::drop_repeated_tiles(&mut tiles);
     }
+    set_tiles_handle(io, &tiles);
+    n.t(&tiles);
 }
 
 /// `EEGetNextTile` (30).
@@ -187,27 +178,11 @@ pub fn block_ring(
     n.t(tiles);
 }
 
-/// [`block_ring`] on a C++ tile vector.
-///
-/// # Safety
-/// As [`ee_units_uu_square_ring`].
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn ee_units_uu_block_ring(
-    corners: i32,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-    io: *mut c_void,
-    append: u8,
-    square: u8,
-) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let mut tiles = tiles_of(io);
-        block_ring(corners, x, y, width, height, &mut tiles, append != 0, square != 0);
-        set_tiles(io, &tiles);
-    }
+/// [`block_ring`] on a C++ tile vector handle.
+pub(crate) fn block_ring_handle(corners: i32, ring: [i32; 4], io: u64, append: bool, square: bool) {
+    let mut tiles = tiles_of_handle(io);
+    block_ring(corners, ring[0], ring[1], ring[2], ring[3], &mut tiles, append, square);
+    set_tiles_handle(io, &tiles);
 }
 
 /// `EEGetRingCorners` (24; `square`: `EEGetCornerTiles`, 25).
@@ -326,21 +301,15 @@ pub fn farm_drop_sites(unit: u64) -> (bool, Vec<u64>) {
     (found, units)
 }
 
-/// `EEGetFarmDropSites` (16) (appended to `io`).
-///
-/// # Safety
-/// `unit` a live unit, `io` a live `std::vector<EEUnit*>`.
-pub unsafe fn ee_units_uu_farm_drop_sites(unit: u64, io: *mut c_void) -> u8 {
-    // SAFETY: the caller's contract
-    unsafe {
+/// `EEGetFarmDropSites` (16) (appended to unit vector handle `io`).
+pub(crate) fn farm_drop_sites_handle(unit: u64, io: u64) -> bool {
+    with_cpp_units(io, |units| {
         let n = Note::begin(16);
-        let mut units = units_of(io);
-        n.u(unit).us(&units);
-        let found = uu::farm_drop_sites(&mut Game, unit, &mut units);
-        set_units(io, &units);
-        n.b(found).us(&units);
-        u8::from(found)
-    }
+        n.u(unit).us(units);
+        let found = uu::farm_drop_sites(&mut Game, unit, units);
+        n.b(found).us(units);
+        found
+    })
 }
 
 /// `EEFindFreeFarm` (17): the farm's complex unit (0: none).
@@ -358,9 +327,9 @@ pub fn find_free_farm(unit: u64, free_only: bool, ring: &mut i32) -> u64 {
 /// # Safety
 /// `tiles` a live tile vector; `out` holds as many `long`s.
 pub unsafe fn ee_units_uu_pick_wall_pieces(map: u64, tiles: *const c_void, out: *mut i32) {
+    let pieces = uu::pick_wall_pieces(&mut Game, map, &tiles_of_handle(tiles as usize as u64));
     // SAFETY: the caller's contract
     unsafe {
-        let pieces = uu::pick_wall_pieces(&mut Game, map, &tiles_of(tiles));
         for (k, p) in pieces.iter().enumerate() {
             *out.add(k) = *p as i32;
         }
@@ -472,6 +441,21 @@ pub(crate) fn pick_tile_near(
     found
 }
 
+/// Safe `EEFindPlacement` (10) over Rust values.
+pub(crate) fn find_placement_of(p: &crate::units::uc_produce::FindPlacement, m: &mut [[f32; 4]; 4]) -> bool {
+    let n = Note::begin(10);
+    n.p(p.point).u(p.unit).c(p.class).i(p.x.into()).i(p.y.into()).i(p.size.into()).i(p.rings.into());
+    n.i(i64::from(p.flags[0])).i(i64::from(p.flags[1])).i(i64::from(p.flags[2])).i(i64::from(p.flags[3])).u(p.target);
+    let mut t = GeTransformation { m: *m };
+    let found = uu::find_placement(
+        &mut Game, p.point, p.unit, p.class, p.x, p.y, p.size, p.rings, p.flags[0], p.flags[1], p.flags[2], p.flags[3],
+        &mut t, p.target,
+    );
+    *m = t.m;
+    n.b(found).m(&t.m);
+    found
+}
+
 /// `EEFindPlacement` (10): `m` (a `GETransformation`'s matrix) is turned and moved to the place found.
 ///
 /// # Safety
@@ -492,32 +476,22 @@ pub unsafe fn ee_units_uu_find_placement(
     m: *mut [[f32; 4]; 4],
     target: u64,
 ) -> u8 {
-    let n = Note::begin(10);
     // SAFETY: the caller's contract
-    unsafe {
-        n.p(*point).u(unit).c(unit_class).i(x.into()).i(y.into()).i(size.into()).i(rings.into());
-        n.i(corners.into()).i(include_center.into()).i(face_point.into()).i(linked.into()).u(target);
-        let mut t = GeTransformation { m: *m };
-        let found = uu::find_placement(
-            &mut Game,
-            *point,
+    let found = unsafe {
+        let p = crate::units::uc_produce::FindPlacement {
+            point: *point,
             unit,
-            unit_class,
+            class: unit_class,
             x,
             y,
             size,
             rings,
-            corners != 0,
-            include_center != 0,
-            face_point != 0,
-            linked != 0,
-            &mut t,
+            flags: [corners != 0, include_center != 0, face_point != 0, linked != 0],
             target,
-        );
-        *m = t.m;
-        n.b(found).m(&t.m);
-        u8::from(found)
-    }
+        };
+        find_placement_of(&p, &mut *m)
+    };
+    u8::from(found)
 }
 
 /// `EEGetNearestFootprintTile`: the squared distance and the tile.
@@ -806,8 +780,7 @@ pub fn ee_units_uu_step_aside(unit: u64, class: u64, player: u64, x: i32, y: i32
 /// `group` is a live active group; `pieces` a live unit vector.
 pub unsafe fn ee_units_uu_build_wall(group: u64, pieces: *const c_void) {
     let n = Note::begin(73);
-    // SAFETY: the caller's contract
-    let pieces = unsafe { units_of(pieces) };
+    let pieces = units_of_handle(pieces as usize as u64);
     if n.on() {
         n.i(Game.group_len(group).into()).us(&pieces);
     }
@@ -847,28 +820,18 @@ pub fn plan_wall(
     n.us(pieces);
 }
 
-/// `EEPlanWall` (74) over a C++ unit vector.
-///
-/// # Safety
-/// `class` and `player` are live; `out` is a live `std::vector<EEUnit*>`.
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn ee_units_uu_plan_wall(
-    start_x: f32,
-    start_y: f32,
-    end_x: f32,
-    end_y: f32,
-    class: u64,
-    player: u64,
-    foundation: u8,
-    skip_player_checks: u8,
-    out: *mut c_void,
+/// `EEPlanWall` (74) over a C++ unit vector handle.
+pub(crate) fn plan_wall_handle(
+    start: [f32; 2],
+    end: [f32; 2],
+    objs: [u64; 3],
+    foundation: bool,
+    skip_player_checks: bool,
 ) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let mut pieces = units_of(out);
-        plan_wall(start_x, start_y, end_x, end_y, class, player, foundation != 0, skip_player_checks != 0, &mut pieces);
-        set_units(out, &pieces);
-    }
+    let [class, player, out] = objs;
+    with_cpp_units(out, |pieces| {
+        plan_wall(start[0], start[1], end[0], end[1], class, player, foundation, skip_player_checks, pieces);
+    });
 }
 
 /// `EEShapeWall` (76) (its raised corners unused but noted).

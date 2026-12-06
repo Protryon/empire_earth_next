@@ -42,9 +42,7 @@ fn world() -> u64 {
 }
 
 fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-    // SAFETY: SightOn/SightOff run on the simulation thread inside the C++ caller's hold of the world
-    let t = unsafe { WorldRead::begin() };
-    f(&t)
+    crate::units::uu_host::read(f)
 }
 
 /// `f` over the world's view (the sight's caller holds the world); its default without one.
@@ -54,8 +52,7 @@ fn read_world_view<R: Default>(f: impl FnOnce(&WorldView<'_>) -> R) -> R {
 
 /// `f` over the live player `player`'s view.
 fn with_player<R: Default>(player: u64, f: impl FnOnce(&PlayerView<'_>) -> R) -> R {
-    // SAFETY: the body hands in live players
-    with_read(|t| unsafe { PlayerView::of(t, player) }.map_or_else(R::default, |p| f(&p)))
+    crate::units::uu_host::player_read(player, |p| f(&p))
 }
 
 impl Game {
@@ -85,13 +82,16 @@ impl SightHost for Game {
                 save_vis_map: u8::from(player.is_some_and(|p| p.save_vis_map())),
                 hit_points: hit_points as i32,
                 is_built: u8::from(view.is_built()),
-                // SAFETY: the unit's live class (units round 20, fork C: was the host's IsLandBuilding call)
-                land_building: unsafe {
-                    crate::units::cu_fwd_view::class_test(
-                        crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING,
-                        class.handle(),
-                    )
-                } as u8,
+                land_building: u8::from({
+                    let cat = class.category();
+                    cat < 256
+                        && matches!(
+                            crate::units::cls_dispatch::EE_UNIT_CLASS_BODIES
+                                [crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING]
+                                [cat as usize],
+                            1 | 3
+                        )
+                }),
                 tile_size: class.tile_size() as i32,
                 wonder_bonus: wonder_bonus as i32,
                 node_kind: 0,
@@ -104,8 +104,10 @@ impl SightHost for Game {
         self.q(EE_UNITS_SIGHT_ENABLED, 0, 0, 0, 0) != 0
     }
     fn is_foundation(&mut self, u: u64) -> bool {
-        // SAFETY: the body hands in a live unit (units round 20: was the host's IsFoundation call)
-        unsafe { crate::units::cu_fwd_view::is_foundation(u) != 0 }
+        crate::units::rec::with_unit(u, |u| {
+            u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation
+        })
+        .unwrap_or(false)
     }
     fn center_offset(&mut self, u: u64, x: f32, y: f32) -> (f32, f32) {
         let mut f = [x, y, 0.0];
