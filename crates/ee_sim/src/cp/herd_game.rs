@@ -158,40 +158,31 @@ unsafe fn with<R>(herd: *mut c_void, f: *mut EeHerdFields, body: impl FnOnce(&mu
 /// `kAIAreaHerd` (ee/EEAIKindIDs.h)
 const AREA_KIND_HERD: i32 = 9;
 
-/// A new herd's object (player/tech round 11: was `new EEHerd`): the area as `EEAIArea()` made it, of the herd kind,
-/// the record's lists made, the other members zero until the constructor's body sets them.
-fn new_object() -> *mut super::herd::EeCpHerdObj {
-    let mut area = crate::astar::objects::area_base();
-    area.area.area_type = AREA_KIND_HERD;
-    let herd = EeHerdFields { mLists: herd::new_lists(), ..EeHerdFields::default() };
-    Box::into_raw(Box::new(super::herd::EeCpHerdObj { area, herd }))
-}
-
-/// A herd's object and record (`h` its handle, the `EEAIArea*`).
+/// A herd's object and record (`h` its handle, owned by `AreaTable`).
 fn parts(h: u64) -> (*mut c_void, *mut EeHerdFields) {
-    let o = h as usize as *mut super::herd::EeCpHerdObj;
-    // SAFETY: only the address is taken
-    (o.cast(), unsafe { std::ptr::addr_of_mut!((*o).herd) })
+    (std::ptr::with_exposed_provenance_mut(h as usize), crate::astar::objects::herd_fields_ptr(h))
 }
 
 /// `new EEHerd()`: no units, leader, target or path request, then `Clear`. Its handle (the `EEAIArea*`).
 pub fn new_default() -> u64 {
-    let (o, f) = parts(new_object() as u64);
+    let h = crate::astar::objects::new_herd(AREA_KIND_HERD);
+    let (o, f) = parts(h);
     // SAFETY: the new herd, its record
     unsafe {
         (*f).mLeader = herd::EE_CP_HERD_NONE;
         (*f).mTarget = herd::EE_CP_HERD_NONE;
-        with(o, f, |h| h.clear());
+        with(o, f, |x| x.clear());
     }
-    o as u64
+    h
 }
 
 /// `new EEHerd(player, animal, id)`: its handle.
 pub fn new_herd(player: u64, animal: i32, id: u16) -> u64 {
-    let (o, f) = parts(new_object() as u64);
+    let h = crate::astar::objects::new_herd(AREA_KIND_HERD);
+    let (o, f) = parts(h);
     // SAFETY: the new herd, its record
-    unsafe { with(o, f, |h| h.construct(player, animal, id)) };
-    o as u64
+    unsafe { with(o, f, |x| x.construct(player, animal, id)) };
+    h
 }
 
 /// `delete` of a herd (0: nothing): `Clear`, the lists, then the area's hull and tile set.
@@ -203,13 +194,12 @@ pub unsafe fn delete_herd(h: u64) {
         return;
     }
     let (o, f) = parts(h);
-    // SAFETY: the caller's contract; the object is the Box new_object made
+    // SAFETY: the caller's contract; the herd is owned by `AreaTable`
     unsafe {
-        with(o, f, |h| h.clear());
+        with(o, f, |x| x.clear());
         herd::free_lists((*f).mLists);
         (*f).mLists = std::ptr::null_mut();
-        let mut b = Box::from_raw(o as *mut super::herd::EeCpHerdObj);
-        crate::astar::objects::free_area(&mut b.area);
+        crate::astar::objects::delete_herd_storage(h);
     }
 }
 

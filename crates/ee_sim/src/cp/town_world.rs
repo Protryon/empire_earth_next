@@ -47,10 +47,9 @@ pub(crate) mod game {
     use crate::world::{UnitView, WorldRead, WorldView};
     use crate::world_field;
 
-    /// The town `town`'s record (its `EeTownFields` base, at the registered layout's offset: `EEAIArea`'s tile set
-    /// precedes it).
+    /// The town `town`'s record via `AreaTable`.
     fn fields(town: u64) -> *mut EeTownFields {
-        (town as usize + crate::world::layout::layout().town_fields as usize) as *mut EeTownFields
+        crate::astar::objects::town_fields_ptr(town)
     }
 
     /// The town's patrol group (`mPatrolGroup`).

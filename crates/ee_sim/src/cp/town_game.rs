@@ -222,28 +222,22 @@ pub(crate) unsafe fn ee_cp_town_random_point(
     unsafe { with(town, area, f, |t| t.random_point()) }
 }
 
-/// The area kinds' own slots (`kAIAreaTown`, `kAIAreaRectangleArea`, `kAIAreaHerd`: ee/EEAIKindIDs.h).
-const AREA_KIND_TOWN: i32 = 5;
-const AREA_KIND_RECTANGLE: i32 = 8;
-const AREA_KIND_HERD: i32 = 9;
-
 /// `EEAIArea::GetRandomPoint` (slot +0x20, by the area's kind: the town's, the herd's, the rectangle area's, else the
 /// area's own). Was EEAIRectangleArea.cpp's.
 ///
 /// # Safety
-/// `area` a live `EEAIArea*` (a town's or a herd's is its object: the area is their first base).
+/// `area` a live `EEAIArea*` owned by `AreaTable`.
 pub unsafe fn ee_cp_area_random_point(area: *mut c_void) -> EeHerdPoint {
-    let l = crate::world::layout::layout();
-    // SAFETY: the caller's live area
-    let kind = unsafe { (*(area as *const crate::astar::area::EeAStarAreaRecord)).area_type };
-    let at = |offset: u64| (area as usize + offset as usize) as *mut u8;
-    // SAFETY: a live area of the kind it names, its records at the registered offsets
+    use crate::astar::cm::EeAStarCmTable;
+    use crate::astar::objects::{area_kind_of, herd_fields_ptr, town_fields_ptr, AreaKind};
+    let h = area as u64;
+    // SAFETY: a live area of the kind registered in `AreaTable`
     let p = unsafe {
-        match kind {
-            AREA_KIND_TOWN => return ee_cp_town_random_point(area, area, at(l.town_fields).cast()),
-            AREA_KIND_HERD => return super::herd_game::ee_cp_herd_random_point(area, at(l.herd_fields).cast()),
-            AREA_KIND_RECTANGLE => crate::astar::cm_world::ee_astar_rect_random_point(area as u64),
-            _ => crate::astar::cm_world::ee_astar_area_random_point(area as u64),
+        match area_kind_of(h) {
+            Some(AreaKind::Town) => return ee_cp_town_random_point(area, area, town_fields_ptr(h)),
+            Some(AreaKind::Herd) => return super::herd_game::ee_cp_herd_random_point(area, herd_fields_ptr(h)),
+            Some(AreaKind::Cm(EeAStarCmTable::RectangleAreas)) => crate::astar::cm_world::ee_astar_rect_random_point(h),
+            _ => crate::astar::cm_world::ee_astar_area_random_point(h),
         }
     };
     EeHerdPoint { mX: p.x as _, mY: p.y as _ }
@@ -251,30 +245,29 @@ pub unsafe fn ee_cp_area_random_point(area: *mut c_void) -> EeHerdPoint {
 
 /// `EEAIArea::Create` (slot +0x08): the area made of the `n` tiles (a herd's: its own). Was EEAIRectangleArea.cpp's.
 pub(crate) fn area_create(area: *mut c_void, tiles: *const EeHerdPoint, n: usize) {
-    // SAFETY: live area and `n` points
-    let kind = unsafe { (*(area as *const crate::astar::area::EeAStarAreaRecord)).area_type };
-    // SAFETY: as above; a herd's record at the registered offset; a herd point is a hull point (two longs)
+    use crate::astar::objects::{area_kind_of, herd_fields_ptr, AreaKind};
+    let h = area as u64;
+    // SAFETY: live area and `n` points; a herd point is a hull point (two longs)
     unsafe {
-        if kind == AREA_KIND_HERD {
-            let f = (area as usize + crate::world::layout::layout().herd_fields as usize) as *mut _;
-            super::herd_game::ee_cp_herd_create(area, f, tiles, n);
+        if area_kind_of(h) == Some(AreaKind::Herd) {
+            super::herd_game::ee_cp_herd_create(area, herd_fields_ptr(h), tiles, n);
         } else {
-            crate::astar::cm_host::ee_astar_area_create_of(area as u64, tiles.cast(), n);
+            crate::astar::cm_host::ee_astar_area_create_of(h, tiles.cast(), n);
         }
     }
 }
 
-/// `new EETown(player, id)` (player/tech round 12: a Rust object, town.rs `EeCpTownObj`): the area as `EEAIArea()`
-/// made it, the record value-initialized with its owner, then the constructor's body. Its handle (the `EEAIArea*`).
+/// `new EETown(player, id)`: allocated in `AreaTable`, the record value-initialized with its owner, then the
+/// constructor's body. Its handle (the `EEAIArea*`).
 pub fn new_town(player: u64, id: i32) -> u64 {
-    let town = EeTownFields { mPlayer: player as usize as *mut _, ..EeTownFields::default() };
-    let o = Box::into_raw(Box::new(super::town::EeCpTownObj { area: crate::astar::objects::area_base(), town }));
+    let h = crate::astar::objects::new_town_storage(player);
+    let o = std::ptr::with_exposed_provenance_mut(h as usize);
+    let f = crate::astar::objects::town_fields_ptr(h);
     // SAFETY: the new town, its area and record
     unsafe {
-        let f = std::ptr::addr_of_mut!((*o).town);
-        super::town_world::ee_cp_town_construct(o.cast(), o.cast(), f, id);
+        super::town_world::ee_cp_town_construct(o, o, f, id);
     }
-    o as u64
+    h
 }
 
 /// `delete` of a town (0: nothing): `Reset`, then the area's hull and tile set.
@@ -285,18 +278,14 @@ pub unsafe fn delete_town(h: u64) {
     if h == 0 {
         return;
     }
-    let o = h as usize as *mut super::town::EeCpTownObj;
-    // SAFETY: the caller's contract; the object is the Box new_town made
-    unsafe {
-        reset(o.cast(), o.cast(), std::ptr::addr_of_mut!((*o).town));
-        let mut b = Box::from_raw(o);
-        crate::astar::objects::free_area(&mut b.area);
-    }
+    let o = std::ptr::with_exposed_provenance_mut(h as usize);
+    let f = crate::astar::objects::town_fields_ptr(h);
+    reset(o, o, f);
+    // SAFETY: the caller's contract; the town is owned by `AreaTable`
+    unsafe { crate::astar::objects::delete_town_storage(h) };
 }
 
-/// Town `h`'s record (the C++ reads `mPatrolGroup` in place).
+/// Town `h`'s record (`mPatrolGroup` etc.).
 pub fn ee_cp_town_record(h: u64) -> *mut EeTownFields {
-    let o = h as usize as *mut super::town::EeCpTownObj;
-    // SAFETY: only the address is taken
-    unsafe { std::ptr::addr_of_mut!((*o).town) }
+    crate::astar::objects::town_fields_ptr(h)
 }
