@@ -12,7 +12,7 @@
 //! every LAN session constructs one (the lobby's auth context): its peer data, its login file name, its server list
 //! and the verifier file check.
 
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::ThreadId;
 
@@ -207,7 +207,7 @@ impl EeWonAuthCtx {
     }
 
     /// `RefreshBlock(timeout)` (no lock, as the original).
-    pub(crate) fn refresh_block(&self, timeout: u32) -> c_long {
+    pub(crate) fn refresh_block(&self, timeout: u32) -> i32 {
         self.flow.refresh_block(timeout, unix_now())
     }
 
@@ -457,7 +457,7 @@ pub fn ee_won_authctx_refresh_async(
 }
 
 /// `RefreshBlock(timeout)`: the status.
-pub fn ee_won_authctx_refresh_block(c: &EeWonAuthCtx, timeout: u32) -> c_long {
+pub fn ee_won_authctx_refresh_block(c: &EeWonAuthCtx, timeout: u32) -> i32 {
     c.refresh_block(timeout)
 }
 

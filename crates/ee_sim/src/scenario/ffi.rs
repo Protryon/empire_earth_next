@@ -1,7 +1,5 @@
 //! The C ABI of the scenario manager's timed-effects queue (`ee_scenario_timed_*`), called by `ee_game`.
 
-use std::os::raw::{c_long, c_ulong};
-
 use crate::scenario::manager::{EeScenarioTimedEntry, EeScenarioTimedQueue};
 
 /// The most players a choice can list (`EEScenarioManager::ChoosePlayer`'s out buffer; the world has at most 17).
@@ -45,7 +43,7 @@ pub unsafe fn ee_scenario_timed_at(queue: *mut EeScenarioTimedQueue, index: usiz
 ///
 /// # Safety
 /// `queue` must be a live queue.
-pub unsafe fn ee_scenario_timed_add(queue: *mut EeScenarioTimedQueue, effect: c_long, time: c_ulong, cinematic: bool) {
+pub unsafe fn ee_scenario_timed_add(queue: *mut EeScenarioTimedQueue, effect: i32, time: u32, cinematic: bool) {
     // SAFETY: the caller's contract
     unsafe { &mut *queue }.add(effect, time, cinematic);
 }

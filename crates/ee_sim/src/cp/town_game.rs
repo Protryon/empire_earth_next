@@ -46,7 +46,7 @@ unsafe fn area_op(area: u64, op: i32, a: u64, io: &mut TownIo) -> Option<i64> {
     use crate::astar::continent_grid::EePoint;
     use crate::astar::hull::EeHullPoint;
     let (x, y) = (io.v[0], io.v[1]);
-    let p = EeHullPoint::new(x as std::ffi::c_long, y as std::ffi::c_long);
+    let p = EeHullPoint::new(x as i32, y as i32);
     let input = || -> Vec<(i64, i64)> {
         (0..io.input_len)
             // SAFETY: the operation's `input_len` points
@@ -93,8 +93,7 @@ unsafe fn area_op(area: u64, op: i32, a: u64, io: &mut TownIo) -> Option<i64> {
             0
         }
         EE_CP_TOWN_SET_HULL => {
-            let points: Vec<EeHullPoint> =
-                input().iter().map(|&(x, y)| EeHullPoint::new(x as std::ffi::c_long, y as std::ffi::c_long)).collect();
+            let points: Vec<EeHullPoint> = input().iter().map(|&(x, y)| EeHullPoint::new(x as i32, y as i32)).collect();
             crate::astar::area_ops::set_hull_points(rec, &points);
             0
         }
@@ -108,9 +107,7 @@ unsafe fn area_op(area: u64, op: i32, a: u64, io: &mut TownIo) -> Option<i64> {
             io.v[1] = q.y as i64;
             0
         }
-        EE_CP_TOWN_CONTINENT_AT => {
-            cm.map_or(0, |r| i64::from(r.continent_id_at(x as std::ffi::c_long, y as std::ffi::c_long)))
-        }
+        EE_CP_TOWN_CONTINENT_AT => cm.map_or(0, |r| i64::from(r.continent_id_at(x as i32, y as i32))),
         EE_CP_TOWN_CONNECTED => {
             let Some(r) = cm else { return Some(0) };
             for id in crate::astar::cm_queries::adjacent_ids(r, x as u16, true) {
@@ -226,9 +223,9 @@ pub(crate) unsafe fn ee_cp_town_random_point(
 }
 
 /// The area kinds' own slots (`kAIAreaTown`, `kAIAreaRectangleArea`, `kAIAreaHerd`: ee/EEAIKindIDs.h).
-const AREA_KIND_TOWN: std::os::raw::c_long = 5;
-const AREA_KIND_RECTANGLE: std::os::raw::c_long = 8;
-const AREA_KIND_HERD: std::os::raw::c_long = 9;
+const AREA_KIND_TOWN: i32 = 5;
+const AREA_KIND_RECTANGLE: i32 = 8;
+const AREA_KIND_HERD: i32 = 9;
 
 /// `EEAIArea::GetRandomPoint` (slot +0x20, by the area's kind: the town's, the herd's, the rectangle area's, else the
 /// area's own). Was EEAIRectangleArea.cpp's.
@@ -269,7 +266,7 @@ pub(crate) fn area_create(area: *mut c_void, tiles: *const EeHerdPoint, n: usize
 
 /// `new EETown(player, id)` (player/tech round 12: a Rust object, town.rs `EeCpTownObj`): the area as `EEAIArea()`
 /// made it, the record value-initialized with its owner, then the constructor's body. Its handle (the `EEAIArea*`).
-pub fn new_town(player: u64, id: std::os::raw::c_long) -> u64 {
+pub fn new_town(player: u64, id: i32) -> u64 {
     let town = EeTownFields { mPlayer: player as usize as *mut _, ..EeTownFields::default() };
     let o = Box::into_raw(Box::new(super::town::EeCpTownObj { area: crate::astar::objects::area_base(), town }));
     // SAFETY: the new town, its area and record

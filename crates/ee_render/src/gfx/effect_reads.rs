@@ -12,7 +12,7 @@
 // the C long widths differ by target (LP64): the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::c_void;
 use std::sync::OnceLock;
 
 use ee_base::math::transform::RotationOrder;
@@ -241,7 +241,7 @@ impl Gobj {
         }
     }
     /// `PickPoint()`'s attack point at game time `time` (None: the default point then)
-    pub fn pick(self, time: c_long) -> Option<Ge3DPoint> {
+    pub fn pick(self, time: i32) -> Option<Ge3DPoint> {
         let store: *const EeGfxGraphicTags = self.at(l().gobj_tags);
         // SAFETY: the object's store, live while the object is loaded
         unsafe { store.as_ref() }.and_then(|s| s.pick(time).copied())
@@ -253,7 +253,7 @@ impl Gobj {
         unsafe { list.as_ref() }
     }
     /// `GetTagPoints(part, kind)`
-    pub fn tag_points(self, part: usize, kind: c_long) -> Option<&'static EeGfxTagList> {
+    pub fn tag_points(self, part: usize, kind: i32) -> Option<&'static EeGfxTagList> {
         let store: *const EeGfxGraphicTags = self.at(l().gobj_tags);
         // SAFETY: the object's store, live while the object is loaded
         unsafe { store.as_ref() }.and_then(|s| s.find(self.model(part), kind))
@@ -326,7 +326,7 @@ impl GraphicEffect {
         Gobj::of(unsafe { rd(self.0, l().geffect_object) })
     }
     /// `mKind` set (TEST ONLY: the effects' sweep borrows another kind's graphic effects for a creation)
-    pub fn set_kind(self, kind: std::os::raw::c_long) {
+    pub fn set_kind(self, kind: i32) {
         // SAFETY: a live graphic effect's record base; no reference to it lives across this write
         unsafe {
             let f = (self.0 + l().geffect_fields as usize) as *mut EeDataGraphicEffectFields;
@@ -347,7 +347,7 @@ impl GraphicEffect {
 pub struct Physical {
     pub location: GeTransformation,
     pub scale: f32,
-    pub frame: c_ulong,
+    pub frame: u32,
 }
 
 /// The complex unit `c`'s physical model.
@@ -370,7 +370,7 @@ pub fn turret_angle(c: &UnitView<'_>, i: usize) -> f32 {
 }
 
 pub(crate) fn animation(c: &UnitView<'_>) -> usize {
-    let a: c_ulong = world_field!(c.complex(), mAnimation);
+    let a: u32 = world_field!(c.complex(), mAnimation);
     a as usize
 }
 
@@ -380,11 +380,7 @@ pub(crate) fn unit_position(u: &UnitView<'_>) -> Ge3DPoint {
         return position(&physical(u).location);
     }
     let (x, y) = u.tile_xy();
-    Ge3DPoint {
-        x: x as c_long as f32 + 0.5,
-        y: y as c_long as f32 + 0.5,
-        z: u.tile().expect("the unit's tile").height(),
-    }
+    Ge3DPoint { x: x as i32 as f32 + 0.5, y: y as i32 as f32 + 0.5, z: u.tile().expect("the unit's tile").height() }
 }
 
 fn position(t: &GeTransformation) -> Ge3DPoint {
@@ -404,7 +400,7 @@ fn identity() -> GeTransformation {
 pub(crate) fn tag_point(
     list: &EeGfxTagList,
     i: usize,
-    frame: c_ulong,
+    frame: u32,
     t: &GeTransformation,
     part: Option<&GeTransformation>,
 ) -> Ge3DPoint {
@@ -555,8 +551,8 @@ impl Ask<'_> {
             None => {
                 let (x, y) = u.tile_xy();
                 Ge3DPoint {
-                    x: x as c_long as f32 + 0.5,
-                    y: y as c_long as f32 + 0.5,
+                    x: x as i32 as f32 + 0.5,
+                    y: y as i32 as f32 + 0.5,
                     z: u.tile().map_or(0.0, |t| t.height()),
                 }
             }
@@ -579,7 +575,7 @@ impl Ask<'_> {
                 let stats = c.stats().expect("the unit's stats");
                 let mut h = stats.scale() * top.z;
                 if !c.is_built() {
-                    h *= c.hit_points() as c_long as f32 / stats.max_hit_points() as c_long as f32;
+                    h *= c.hit_points() as i32 as f32 / stats.max_hit_points() as i32 as f32;
                 }
                 h
             });
@@ -690,7 +686,7 @@ impl Ask<'_> {
             if !u.is_complex() {
                 return EeGfxBeamUnit::default();
             }
-            EeGfxBeamUnit { complex: true, animation: animation(&u) as i32, frame: physical(&u).frame as c_long as i32 }
+            EeGfxBeamUnit { complex: true, animation: animation(&u) as i32, frame: physical(&u).frame as i32 as i32 }
         })
     }
     /// `EEE3DBlastWave`'s and `EEE3DShield`'s `FollowUnit` (0xe904a): to the unit's first tag point of kind 0x12 in its
@@ -739,7 +735,7 @@ impl Ask<'_> {
         self.view(self.complex_handle(), |c| {
             let mut location = physical(&c).location;
             tags::scale(&mut location, size);
-            tag_point(list, i as usize, frame as c_ulong, &location, None)
+            tag_point(list, i as usize, frame as u32, &location, None)
         })
     }
 
@@ -936,7 +932,7 @@ impl Ask<'_> {
         let graphic = self.graphic_of(c);
         let (p, a) = self.view(c, |c| (physical(&c), animation(&c)));
         let mut t = p.location;
-        match graphic.tag_points(a, kind as c_long).filter(|l| l.len != 0) {
+        match graphic.tag_points(a, kind as i32).filter(|l| l.len != 0) {
             Some(list) => {
                 let n = list.len;
                 let mut i = ee_base::math::um::lrintf(crate::gfx::effect_state::random() * n as f32) as i64;
@@ -960,7 +956,7 @@ impl Ask<'_> {
         }
         let graphic = self.graphic_of(c);
         let a = self.view(c, |c| animation(&c));
-        count(graphic.tag_points(a, kind as c_long)) as i32
+        count(graphic.tag_points(a, kind as i32)) as i32
     }
     /// Tag point `index` of `kind` at the unit's frame in its scaled location (`EEE2DImpact::UpdatePosition`)
     pub fn tag_point(&self, kind: u32, index: u32) -> EeGfx2DPoint {
@@ -974,7 +970,7 @@ impl Ask<'_> {
         let graphic = self.graphic_of(c);
         let (p, a) = self.view(c, |c| (physical(&c), animation(&c)));
         let mut t = p.location;
-        let list = graphic.tag_points(a, kind as c_long).expect("the impact's tag points");
+        let list = graphic.tag_points(a, kind as i32).expect("the impact's tag points");
         tags::scale(&mut t, p.scale);
         EeGfx2DPoint { has: true, point: tag_point(list, index as usize, p.frame, &t, None) }
     }
@@ -1085,7 +1081,7 @@ impl Ask<'_> {
 /// `PlaceGlows`' kept list, frame and scaled location.
 pub struct GlowPlace {
     pub list: Option<&'static EeGfxTagList>,
-    pub frame: c_ulong,
+    pub frame: u32,
     pub location: GeTransformation,
 }
 

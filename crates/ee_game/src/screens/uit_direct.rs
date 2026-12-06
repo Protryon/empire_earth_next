@@ -11,8 +11,6 @@
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
-use core::ffi::{c_long, c_ulong};
-
 use ee_ui::bgobj::EeUiBackgroundFields;
 use ee_ui::direct::{self, Cpp, Kind};
 use ee_ui::formobj::EeUiFormCall as F;
@@ -33,7 +31,7 @@ fn mgr(m: Cpp, call: M, a: isize) -> isize {
 
 /// `gUIManager->GetFormByID(id)`.
 fn form_by_id(id: u32) -> Cpp {
-    direct::form_by_id(manager(), id as c_ulong)
+    direct::form_by_id(manager(), id as u32)
 }
 
 /// The background's form (`GetForm()`), NULL for an unknown background.
@@ -77,15 +75,15 @@ pub(crate) fn gb_rasterizer(bg: usize) -> usize {
 }
 /// `GetForm()->GetManager()->GetScreen()`.
 pub(crate) fn gb_screen(bg: usize) -> u32 {
-    mgr(direct::manager_of(bg_form(bg)), M::Screen, 0) as c_ulong as u32
+    mgr(direct::manager_of(bg_form(bg)), M::Screen, 0) as u32 as u32
 }
 /// `(float)GetForm()->GetDesignedWidth()`.
 pub(crate) fn gb_designed_width(bg: usize) -> f32 {
-    direct::form_call(bg_form(bg), F::DesignedWidth, 0, 0) as c_ulong as f32
+    direct::form_call(bg_form(bg), F::DesignedWidth, 0, 0) as u32 as f32
 }
 /// `(float)GetForm()->GetDesignedHeight()`.
 pub(crate) fn gb_designed_height(bg: usize) -> f32 {
-    direct::form_call(bg_form(bg), F::DesignedHeight, 0, 0) as c_ulong as f32
+    direct::form_call(bg_form(bg), F::DesignedHeight, 0, 0) as u32 as f32
 }
 
 // ---- a control's form
@@ -109,7 +107,7 @@ pub(crate) fn mm_form_mouse_y(map: usize) -> f32 {
 }
 /// `GetForm()->GetControlById(id)`.
 pub(crate) fn sh_form_control(control: usize, id: i64) -> usize {
-    direct::form_call(ctl_form(control), F::ControlById, id as c_ulong as isize, 0) as usize
+    direct::form_call(ctl_form(control), F::ControlById, id as u32 as isize, 0) as usize
 }
 
 // ---- the forms and managers
@@ -118,7 +116,7 @@ pub(crate) fn um_current_form(manager: usize) -> usize {
     mgr(ui(manager), M::CurrentForm, 0) as usize
 }
 pub(crate) fn um_form_by_id(manager: usize, id: u32) -> usize {
-    direct::form_by_id(ui(manager), id as c_ulong) as usize
+    direct::form_by_id(ui(manager), id as u32) as usize
 }
 pub(crate) fn form_keyboard_captured(form: usize) -> bool {
     direct::form_call(ui(form), F::KeyboardCaptured, 0, 0) != 0
@@ -233,7 +231,7 @@ pub(crate) fn gb_set_opacity(bg: usize, opacity: f32) {
     with_rec!(bg, Background, BgF, |r| r.mOpacity = opacity)
 }
 pub(crate) fn gb_set_flags(bg: usize, flags: u32) {
-    with_rec!(bg, Background, BgF, |r| r.mFrameFlags = flags as c_ulong)
+    with_rec!(bg, Background, BgF, |r| r.mFrameFlags = flags as u32)
 }
 pub(crate) fn gb_set_scale_x(bg: usize, scale: f32) {
     with_rec!(bg, Background, BgF, |r| r.mScaleX = scale)
@@ -255,7 +253,7 @@ pub(crate) fn pt_second_bar(p: usize) -> bool {
     with_rec!(p, Portrait, PtF, |r| r.mShowSecondBar)
 }
 pub(crate) fn pt_set_level(p: usize, v: u64) {
-    with_rec!(p, Portrait, PtF, |r| r.mLevel = v as c_ulong)
+    with_rec!(p, Portrait, PtF, |r| r.mLevel = v as u32)
 }
 pub(crate) fn pt_set_first_bar(p: usize, v: bool) {
     with_rec!(p, Portrait, PtF, |r| r.mShowFirstBar = v)
@@ -302,10 +300,10 @@ pub(crate) fn sbt_object_clear(button: usize) {
     with_rec!(button, StatusButtonObjects, SboF, |r| r.mButtonObject = core::ptr::null_mut())
 }
 pub(crate) fn sbt_set_button(button: usize, index: u32) {
-    with_rec!(button, StatusButton, SbbF, |r| r.mButton = index as c_ulong)
+    with_rec!(button, StatusButton, SbbF, |r| r.mButton = index as u32)
 }
 pub(crate) fn sbt_set_unit_id(button: usize, id: u32) {
-    with_rec!(button, StatusButton, SbbF, |r| r.mUnitID = id as c_ulong)
+    with_rec!(button, StatusButton, SbbF, |r| r.mUnitID = id as u32)
 }
 pub(crate) fn sbt_draw_icon(button: usize) -> bool {
     with_rec!(button, StatusButton, SbbF, |r| r.mDrawIcon)
@@ -376,21 +374,21 @@ pub(crate) fn up_attribute(call: usize) -> i64 {
     with_rec!(up_button(call), Upgrade, UpF, |r| r.mAttribute as i64)
 }
 pub(crate) fn up_set_attribute(call: usize, value: i64) {
-    with_rec!(up_button(call), Upgrade, UpF, |r| r.mAttribute = value as c_long)
+    with_rec!(up_button(call), Upgrade, UpF, |r| r.mAttribute = value as i32)
 }
 pub(crate) fn up_level(call: usize) -> i64 {
     with_rec!(up_button(call), Upgrade, UpF, |r| r.mLevel as i64)
 }
 pub(crate) fn up_set_level(call: usize, value: i64) {
-    with_rec!(up_button(call), Upgrade, UpF, |r| r.mLevel = value as c_long)
+    with_rec!(up_button(call), Upgrade, UpF, |r| r.mLevel = value as i32)
 }
 /// `(int64_t)(long)mLastMessageTime`.
 pub(crate) fn up_last_message(call: usize) -> i64 {
-    with_rec!(up_button(call), Upgrade, UpF, |r| r.mLastMessageTime as c_long as i64)
+    with_rec!(up_button(call), Upgrade, UpF, |r| r.mLastMessageTime as i32 as i64)
 }
 /// `mLastMessageTime = (unsigned long)(long)value`.
 pub(crate) fn up_set_last_message(call: usize, value: i64) {
-    with_rec!(up_button(call), Upgrade, UpF, |r| r.mLastMessageTime = value as c_long as c_ulong)
+    with_rec!(up_button(call), Upgrade, UpF, |r| r.mLastMessageTime = value as i32 as u32)
 }
 pub(crate) fn up_editor(call: usize) -> bool {
     with_rec!(up_button(call), Upgrade, UpF, |r| r.mScenarioEditor)
@@ -413,13 +411,13 @@ pub(crate) fn upx_bar_set_pressed(call: usize, a: i64, _b: i64) {
 }
 
 pub(crate) fn upb_set_num_queued(button: usize, value: i64) {
-    with_rec!(button, Upgrade, UpF, |r| r.mNumQueued = value as c_long)
+    with_rec!(button, Upgrade, UpF, |r| r.mNumQueued = value as i32)
 }
 pub(crate) fn upb_set_level(button: usize, value: i64) {
-    with_rec!(button, Upgrade, UpF, |r| r.mLevel = value as c_long)
+    with_rec!(button, Upgrade, UpF, |r| r.mLevel = value as i32)
 }
 pub(crate) fn upb_set_last_message(button: usize, value: u64) {
-    with_rec!(button, Upgrade, UpF, |r| r.mLastMessageTime = value as c_ulong)
+    with_rec!(button, Upgrade, UpF, |r| r.mLastMessageTime = value as u32)
 }
 pub(crate) fn upb_set_cost_label(button: usize, label: usize) {
     with_rec!(button, Upgrade, UpF, |r| r.mCostLabel = label as *mut core::ffi::c_void)
@@ -437,7 +435,7 @@ pub(crate) fn sb_upgrade_queued(call: usize, ctl: i64) -> i64 {
 pub(crate) fn sb_upgrade_set_queued(call: usize, ctl: i64, count: i64) {
     match box_control(call, ctl) {
         0 => {}
-        c => with_rec!(c, Upgrade, UpF, |r| r.mNumQueued = count as c_long),
+        c => with_rec!(c, Upgrade, UpF, |r| r.mNumQueued = count as i32),
     }
 }
 pub(crate) fn sb_upgrade_attribute(call: usize, ctl: i64) -> i64 {
@@ -449,7 +447,7 @@ pub(crate) fn sb_upgrade_attribute(call: usize, ctl: i64) -> i64 {
 pub(crate) fn sb_upgrade_set_attribute(call: usize, ctl: i64, value: i64) {
     match box_control(call, ctl) {
         0 => {}
-        c => with_rec!(c, Upgrade, UpF, |r| r.mAttribute = value as c_long),
+        c => with_rec!(c, Upgrade, UpF, |r| r.mAttribute = value as i32),
     }
 }
 pub(crate) fn sb_upgrade_cost_label_clear(call: usize, ctl: i64) {
@@ -487,16 +485,16 @@ pub(crate) fn sbt_set_draw_icon(rec: usize, draw: bool) {
     with_rec!(call_button(rec), StatusButton, SbbF, |r| r.mDrawIcon = draw)
 }
 pub(crate) fn sbt_set_count(button: usize, count: i64) {
-    with_rec!(button, StatusButton, SbbF, |r| r.mCount = count as c_long)
+    with_rec!(button, StatusButton, SbbF, |r| r.mCount = count as i32)
 }
 pub(crate) fn sbt_set_command(button: usize, command: bool) {
     with_rec!(button, StatusButton, SbbF, |r| r.mIsCommand = command)
 }
 pub(crate) fn sbt_set_technology(button: usize, technology: i64) {
-    with_rec!(button, StatusButton, SbbF, |r| r.mTechnology = technology as c_long)
+    with_rec!(button, StatusButton, SbbF, |r| r.mTechnology = technology as i32)
 }
 pub(crate) fn sbt_set_unit_type(button: usize, kind: u32) {
-    with_rec!(button, StatusButton, SbbF, |r| r.mUnitType = kind as c_ulong)
+    with_rec!(button, StatusButton, SbbF, |r| r.mUnitType = kind as u32)
 }
 
 // ---- the main game form's (`R(rec)->mForm`, an `EEUIFMainGame*`), its call record's, its actions' (`EEARust`'s
@@ -535,7 +533,7 @@ pub(crate) fn mf_build_tech(rec: usize) -> i64 {
 /// The mini map's action's mode (`(long)mode`, kept in the record's `int32_t`).
 pub(crate) fn mm_action_mode(map: usize, mode: i64) {
     let action = with_rec!(map, MiniMap, MmF, |r| r.mAction as usize);
-    with_rec!(action, Action, GaF, |r| r.mMode = mode as c_long as i32)
+    with_rec!(action, Action, GaF, |r| r.mMode = mode as i32 as i32)
 }
 pub(crate) fn mm_action_modifiers(map: usize, modifiers: u32) {
     let action = with_rec!(map, MiniMap, MmF, |r| r.mAction as usize);
@@ -613,13 +611,13 @@ pub(crate) fn ui_graphics_paused() -> bool {
 }
 /// `gMouse->mPointer = kind` (the cursor's, cursor_ffi.rs).
 pub(crate) fn cur_set_pointer(kind: i32) {
-    with_mouse(|m| m.mPointer = kind as c_long)
+    with_mouse(|m| m.mPointer = kind as i32)
 }
 pub(crate) fn mouse_shift_off() {
     with_mouse(|m| m.mShiftMode = false)
 }
 pub(crate) fn mouse_set_pointer(pointer: i32) {
-    with_mouse(|m| m.mPointer = pointer as c_long)
+    with_mouse(|m| m.mPointer = pointer as i32)
 }
 pub(crate) fn mm_pointer_clear() {
     with_mouse(|m| m.mPointer = 0)
@@ -859,7 +857,7 @@ pub(crate) fn ug_custom_civs() -> bool {
     with_options(false, |o| o.mAllowCustomCivs)
 }
 pub(crate) fn world_options_set_load_type(load_type: i32) {
-    with_options((), |o| o.mLoadType = load_type as c_ulong)
+    with_options((), |o| o.mLoadType = load_type as u32)
 }
 /// `gGameState.mGameOptions.mIsMultiplayer = false` (gGameStateIsMultiplayer is its address).
 pub(crate) fn um_clear_multiplayer() {
@@ -1151,14 +1149,14 @@ pub(crate) fn uh_class_type(index: i32) -> i32 {
 }
 /// `(int64_t)gUnitClassTable[(long)class]->mNameStringID`.
 pub(crate) fn sh_class_name_id(unit_class: i64) -> i64 {
-    with_class_at(unit_class as c_long as i64, 0, |c| world_field!(c.fields(), mNameStringID) as i64)
+    with_class_at(unit_class as i32 as i64, 0, |c| world_field!(c.fields(), mNameStringID) as i64)
 }
 pub(crate) fn sh_class_epoch(unit_class: i64) -> i64 {
-    with_class_at(unit_class as c_long as i64, 0, |c| world_field!(c.fields(), mEpoch) as i64)
+    with_class_at(unit_class as i32 as i64, 0, |c| world_field!(c.fields(), mEpoch) as i64)
 }
 /// `(int64_t)mFamily` (an `unsigned long`).
 pub(crate) fn sh_class_family(unit_class: i64) -> i64 {
-    with_class_at(unit_class as c_long as i64, 0, |c| c.family() as i64)
+    with_class_at(unit_class as i32 as i64, 0, |c| c.family() as i64)
 }
 /// The unit's class turns (`mAngularAcceleration > 0`).
 pub(crate) fn sh_unit_turns(unit: usize) -> bool {

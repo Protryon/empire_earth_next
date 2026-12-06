@@ -8,7 +8,6 @@
 #![allow(non_snake_case, non_upper_case_globals, clippy::unnecessary_cast)]
 
 use std::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 use std::sync::Mutex;
 
 use crate::scenario::event::*;
@@ -50,9 +49,9 @@ unsafe fn complex_of(u: i64) -> i64 {
 /// `EEPlayerClassStats(player, class)`: the player's upgrade of class `class` (0 past the classes or without one).
 unsafe fn class_stats(player: i64, class: i64) -> u64 {
     // SAFETY: the caller's contract (on the simulation thread)
-    let count = unsafe { ClassView::count(&WorldRead::begin()) } as c_ulong;
-    if (class as c_ulong) < count {
-        crate::units::player_upgrades::at(player as u64, class as c_ulong as usize)
+    let count = unsafe { ClassView::count(&WorldRead::begin()) } as u32;
+    if (class as u32) < count {
+        crate::units::player_upgrades::at(player as u64, class as u32 as usize)
     } else {
         0
     }
@@ -67,7 +66,7 @@ unsafe fn set_class_media(player: i64, class: i64, slot: usize, value: i64) -> i
             (crate::host::game().ee_units_upgrade_call)(
                 UPGRADE_MEDIA_SET,
                 up as usize as *mut c_void,
-                slot as c_long,
+                slot as i32,
                 ptr(value),
             );
         }
@@ -121,8 +120,8 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                 let t = WorldRead::begin();
                 if let Some(u) = UnitView::of(&t, complex_of(a[0]) as u64) {
                     let c = u.complex().ptr() as *mut crate::world::unit_fields::EeUnitsComplexUnitFields;
-                    if (*c).mFlightTime != a[1] as c_long {
-                        (*c).mFlightTime = a[1] as c_long;
+                    if (*c).mFlightTime != a[1] as i32 {
+                        (*c).mFlightTime = a[1] as i32;
                     }
                 }
                 0
@@ -132,19 +131,19 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                 crate::units::eu_body::game::ee_units_eu_body(
                     EE_UNITS_EU_DO_SET_HIT_POINTS,
                     ptr(a[0]),
-                    a[1] as c_long as i64,
+                    a[1] as i32 as i64,
                     0,
                     0,
                 );
                 0
             }
             EE_SCENARIO_EV_NODE_SET_BUTTON => {
-                (crate::host::game().ee_gamecpp_tech_node_set_button)(ptr(a[0]), a[1] as c_ulong);
+                (crate::host::game().ee_gamecpp_tech_node_set_button)(ptr(a[0]), a[1] as u32);
                 0
             }
             EE_SCENARIO_EV_BUTTON => {
                 // `EEButtonObject::Get(index)` (NULL past the table)
-                let index = a[0] as c_ulong as u32 as usize;
+                let index = a[0] as u32 as u32 as usize;
                 ee_data::db_tables::buttons().at(index) as i64
             }
             EE_SCENARIO_EV_SET_CLASS_BUTTON => set_class_media(a[0], a[1], EE_UNITS_MEDIA_BUTTON, a[2]),
@@ -152,11 +151,11 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             EE_SCENARIO_EV_SET_CREATION => set_class_media(a[0], a[1], EE_UNITS_MEDIA_CREATION, a[2]),
             EE_SCENARIO_EV_SET_DEATH => set_class_media(a[0], a[1], EE_UNITS_MEDIA_DEATH, a[2]),
             EE_SCENARIO_EV_SET_ACKNOWLEDGE => {
-                let slot = (EE_UNITS_MEDIA_ACKNOWLEDGE as c_long).wrapping_add(a[3] as c_long);
+                let slot = (EE_UNITS_MEDIA_ACKNOWLEDGE as i32).wrapping_add(a[3] as i32);
                 set_class_media(a[0], a[1], slot as usize, a[2])
             }
             EE_SCENARIO_EV_SET_SELECTION => {
-                let slot = (EE_UNITS_MEDIA_SELECTION as c_long).wrapping_add(a[3] as c_long);
+                let slot = (EE_UNITS_MEDIA_SELECTION as i32).wrapping_add(a[3] as i32);
                 set_class_media(a[0], a[1], slot as usize, a[2])
             }
             EE_SCENARIO_EV_GROUP_FIRST => {
@@ -175,7 +174,7 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                 0
             }
             // EEMedia::Get(a0) as an EEGraphicObject* (its first base: the same address)
-            EE_SCENARIO_EV_MEDIA => (crate::host::game().ee_screenscpp_aec_media_at)(a[0] as c_ulong as u64) as i64,
+            EE_SCENARIO_EV_MEDIA => (crate::host::game().ee_screenscpp_aec_media_at)(a[0] as u32 as u64) as i64,
             EE_SCENARIO_EV_UPGRADE_MODEL => {
                 (*(a[0] as usize as *const crate::world::UnitClassUpgrade)).model_handle() as i64
             }
@@ -218,7 +217,7 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                 crate::tech::tree_objects::walk_tree(
                     t,
                     crate::tech::nodes::EeTechTreeOp::MakeObsolete,
-                    a[1] as c_long as i32,
+                    a[1] as i32 as i32,
                     0,
                     0,
                 );
@@ -227,27 +226,25 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             EE_SCENARIO_EV_SET_PREREQUISITE => {
                 let t = crate::tech::tree_objects::player_tree(a[0] as usize);
                 let op = crate::tech::nodes::EeTechTreeOp::SetPrerequisite;
-                crate::tech::tree_objects::walk_tree(t, op, a[1] as c_long as i32, a[2] as c_long as i32, 0);
+                crate::tech::tree_objects::walk_tree(t, op, a[1] as i32 as i32, a[2] as i32 as i32, 0);
                 0
             }
             EE_SCENARIO_EV_SET_CONTAINS => {
-                crate::app::unit_sets::ee_unit_sets_contains(a[0] as c_ulong as usize, a[1] as c_ulong as u32) as i64
+                crate::app::unit_sets::ee_unit_sets_contains(a[0] as u32 as usize, a[1] as u32 as u32) as i64
             }
-            EE_SCENARIO_EV_UNIT_SET => {
-                crate::app::unit_sets::ee_unit_sets_get(a[0] as c_ulong as usize) as usize as i64
-            }
+            EE_SCENARIO_EV_UNIT_SET => crate::app::unit_sets::ee_unit_sets_get(a[0] as u32 as usize) as usize as i64,
             EE_SCENARIO_EV_COPY_LEVELS => {
                 (crate::host::game().ee_units_upgrade_call)(UPGRADE_COPY_LEVELS, ptr(a[0]), 0, ptr(a[1]));
                 0
             }
             EE_SCENARIO_EV_REPLACE_QUEUED => {
                 use crate::units::uu_body::EE_UNITS_UB_DO_REPLACE_QUEUED_TECHNOLOGY as W;
-                crate::units::uu_body::game::ee_units_ub_body(W, a[0] as u64, a[1] as u64, a[2] as c_long as i64, 0, 0);
+                crate::units::uu_body::game::ee_units_ub_body(W, a[0] as u64, a[1] as u64, a[2] as i32 as i64, 0, 0);
                 0
             }
             EE_SCENARIO_EV_MOVE_QUEUED => {
                 let q = (*crate::world::player_fields::fields_of(a[0] as u64)).mQueued;
-                crate::units::player::ee_units_queued_op(q, 1, a[1] as c_ulong, a[2] as c_ulong);
+                crate::units::player::ee_units_queued_op(q, 1, a[1] as u32, a[2] as u32);
                 0
             }
             EE_SCENARIO_EV_REPLACE_UNIT => {
@@ -260,7 +257,7 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                     null,
                     null,
                     a[0] as u64,
-                    a[1] as c_ulong as i64,
+                    a[1] as u32 as i64,
                     a[2],
                     &mut f,
                 )
@@ -284,7 +281,7 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             }
             EE_SCENARIO_EV_VARIANT_FACTOR => crate::scenario::world_route::ee_scenario_f32_bits((crate::host::game()
                 .ee_screenscpp_civh_variant_factor)(
-                a[0] as c_long as i64,
+                a[0] as i32 as i64
             )),
             // the class lists (`new std::vector<EEUnitClass*>` .. `delete`): a Rust list
             EE_SCENARIO_EV_CLASSES_NEW => Box::into_raw(Box::<Vec<i64>>::default()) as usize as i64,
@@ -295,8 +292,7 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                 let t = WorldRead::begin();
                 for i in 0..ClassView::count(&t) {
                     if let Some(k) = ClassView::by_index(&t, i) {
-                        if crate::app::unit_sets::ee_unit_sets_contains(a[1] as c_ulong as usize, k.unit_type() as u32)
-                        {
+                        if crate::app::unit_sets::ee_unit_sets_contains(a[1] as u32 as usize, k.unit_type() as u32) {
                             list.push(k.handle() as i64);
                         }
                     }
@@ -323,14 +319,14 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                 let set = a[0] as usize as *const crate::app::unit_sets::EeUnitSet;
                 let mut unit_type = crate::app::unit_sets::ee_unit_set_next(set, 0);
                 while unit_type != 0
-                    && pathfinding(&mut EeScenarioEvGame, a[1], a[2] as c_long, a[3] != 0, unit_type as c_long)
+                    && pathfinding(&mut EeScenarioEvGame, a[1], a[2] as i32, a[3] != 0, unit_type as i32)
                 {
                     unit_type = crate::app::unit_sets::ee_unit_set_next(set, unit_type);
                 }
                 0
             }
             EE_SCENARIO_EV_NAME_TEXT => {
-                let id = ee_base::random::float_to_long(f(a[0])) as c_long;
+                let id = ee_base::random::float_to_long(f(a[0])) as i32;
                 if let Some(text) = ee_base::util::strings::resource_string_for_get(id as u16) {
                     let mut kept = EV_TEXT.lock().unwrap_or_else(|e| e.into_inner());
                     *kept = text;
@@ -352,9 +348,9 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             // the load's file calls (FSFileSpec's virtual Open and GetLength: the tables are memory files)
             EE_SCENARIO_EV_FILE_OPEN => (crate::host::game().ee_screenscpp_civl_open)(a[0] as usize) as i64,
             EE_SCENARIO_EV_FILE_LENGTH_INTO => {
-                (crate::host::game().ee_screenscpp_civl_length)(a[0] as usize, a[1] as usize as *mut c_ulong) as i64
+                (crate::host::game().ee_screenscpp_civl_length)(a[0] as usize, a[1] as usize as *mut u32) as i64
             }
-            EE_SCENARIO_EV_EFFECTS_READ => read(a[0], a[1] as usize as *mut u8, a[2] as c_ulong),
+            EE_SCENARIO_EV_EFFECTS_READ => read(a[0], a[1] as usize as *mut u8, a[2] as u32),
             EE_SCENARIO_EV_READ_NAME => {
                 let mut name = [0u8; 100];
                 read(a[0], name.as_mut_ptr(), 100)
@@ -372,7 +368,7 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
 ///
 /// # Safety
 /// `file` a live `FSFile`, `out` `length` bytes.
-unsafe fn read(file: i64, out: *mut u8, length: c_ulong) -> i64 {
+unsafe fn read(file: i64, out: *mut u8, length: u32) -> i64 {
     let n = length as usize;
     let mut buf = vec![0u8; n];
     let (status, got) = ee_base::fs::cppfile::CppFile(ptr(file)).read_text(&mut buf);

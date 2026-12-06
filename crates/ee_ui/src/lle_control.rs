@@ -199,12 +199,7 @@ pub(crate) fn button<C: Cpp + ?Sized>(c: &mut C, right: bool, q: ButtonQuery) ->
 }
 
 /// The mouse dispatch's handler call on the control (`location` the `GE2DPoint*` handed back to `MouseMove`).
-pub(crate) fn handler<C: Cpp + ?Sized>(
-    c: &mut C,
-    control: usize,
-    location: usize,
-    call: ControlMouseCall,
-) -> core::ffi::c_long {
+pub(crate) fn handler<C: Cpp + ?Sized>(c: &mut C, control: usize, location: usize, call: ControlMouseCall) -> i32 {
     match call {
         ControlMouseCall::LeftDouble => c.control_mouse_left_double(control),
         ControlMouseCall::LeftUp => c.control_mouse_left_up(control),
@@ -250,12 +245,12 @@ pub unsafe fn ee_ui_set_border_colors(dark: *const f32, light: *const f32) {
 /// As `ee_ui_draw_border`.
 pub unsafe extern "C" fn ee_ui_control_draw_border(
     rasterizer: *mut c_void,
-    screen: core::ffi::c_ulong,
+    screen: u32,
     rect: crate::rect::UiRect,
-    thickness: core::ffi::c_ulong,
+    thickness: u32,
     opacity: f32,
-    border_type: core::ffi::c_ulong,
-) -> core::ffi::c_long {
+    border_type: u32,
+) -> i32 {
     let [dark, light] = *BORDER_COLORS.lock().unwrap_or_else(|e| e.into_inner());
     // SAFETY: the contract; the colours are three floats each
     unsafe {
@@ -282,13 +277,13 @@ pub unsafe extern "C" fn ee_ui_control_draw_border(
 pub unsafe fn ee_ui_control_construct(
     rec: &mut crate::controlobj::EeUiControlFields,
     cpp: *mut c_void,
-    control_type: core::ffi::c_ulong,
-    id: core::ffi::c_ulong,
+    control_type: u32,
+    id: u32,
     rect: *const f32,
     form: *mut c_void,
-    index: core::ffi::c_ulong,
-    border_thickness: core::ffi::c_ulong,
-    border_type: core::ffi::c_ulong,
+    index: u32,
+    border_thickness: u32,
+    border_type: u32,
 ) {
     // SAFETY: the contract; the rhombi are the record's before its state (the C++ constructor's order)
     unsafe {
@@ -329,7 +324,7 @@ pub fn ee_ui_control_destruct(rec: &mut crate::controlobj::EeUiControlFields) {
 /// C++ `UIControl` head layout: `UIEntity` (`unsigned long mType`) followed by `EeUiControlFields`.
 #[repr(C)]
 pub struct RustControlHead {
-    pub entity_type: core::ffi::c_ulong,
+    pub entity_type: u32,
     pub fields: crate::controlobj::EeUiControlFields,
 }
 

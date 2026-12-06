@@ -83,7 +83,7 @@ impl Sweep<'_> {
                 self.h.op(op::EE_UNITS_SWEEP_OP_ADD_MEMBER, g, u, 0, 0);
             }
         }
-        let f = crate::formations::units::formation_new(formation as std::os::raw::c_long);
+        let f = crate::formations::units::formation_new(formation as i32);
         if f != 0 {
             self.h.op(op::EE_UNITS_SWEEP_OP_SET_FORMATION, g, f, 0, 0);
             // SAFETY: the formation just made (the group holds its own reference)
@@ -118,7 +118,7 @@ impl Sweep<'_> {
         self.h.op(op::EE_UNITS_SWEEP_OP_GROUP_SET_GOAL, g, goal, i64::from(queued), 0);
         if action >= 0 {
             // the commands' way: the action, into the pending groups, Plan
-            group_fields(g, |f| f.mAction = action as std::os::raw::c_long);
+            group_fields(g, |f| f.mAction = action as i32);
             self.h.op(op::EE_UNITS_SWEEP_OP_ADD_PENDING_GROUP, g, 0, 0, 0);
             self.h.op(op::EE_UNITS_SWEEP_OP_PLAN, g, 0, 0, 0);
         }
@@ -388,9 +388,8 @@ fn group_state(g: u64) -> (Vec<u64>, [f32; 17], bool) {
     let group = g as usize as *mut crate::units::group_obj::EeUnitsGroup;
     // SAFETY: a live group
     let n = unsafe { crate::units::group_host::ee_units_group_len(group) };
-    let units = (0..n)
-        .map(|i| unsafe { crate::units::group_host::ee_units_group_unit(group, i as std::os::raw::c_long) } as u64)
-        .collect();
+    let units =
+        (0..n).map(|i| unsafe { crate::units::group_host::ee_units_group_unit(group, i as i32) } as u64).collect();
     let at = g as usize + crate::world::layout::layout().active_group_fields as usize;
     // SAFETY: the live group's record: 17 floats from mSpeed on, as the C++ record wrote them
     unsafe {

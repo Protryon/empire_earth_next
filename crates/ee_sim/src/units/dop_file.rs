@@ -7,7 +7,6 @@
 
 use crate::units::dop_repair::DopHost;
 use crate::units::obj_fields::EeUnitsComplexDopFields;
-use std::os::raw::{c_long, c_ulong};
 
 // ---- the statements (`op`; the answer)
 /// `EEDoppelganger::Load(b, c, *(FSFile*)a)`
@@ -155,16 +154,16 @@ pub trait DopFile {
 /// value and stores what the file's call left, whatever the status.
 #[allow(clippy::unnecessary_cast)] // (c_long/c_ulong: 32 bits on Windows, 64 on LP64)
 pub fn read_field<F: DopFile + ?Sized>(f: &mut F, r: &mut EeUnitsComplexDopFields, field: i64) -> i32 {
-    fn long<F: DopFile + ?Sized>(f: &mut F, m: &mut c_long) -> i32 {
+    fn long<F: DopFile + ?Sized>(f: &mut F, m: &mut i32) -> i32 {
         let mut v = *m as i32;
         let status = f.read_i32(&mut v);
-        *m = v as c_long;
+        *m = v as i32;
         status
     }
-    fn ulong<F: DopFile + ?Sized>(f: &mut F, m: &mut c_ulong) -> i32 {
+    fn ulong<F: DopFile + ?Sized>(f: &mut F, m: &mut u32) -> i32 {
         let mut v = *m as u32;
         let status = f.read_u32(&mut v);
-        *m = v as c_ulong;
+        *m = v as u32;
         status
     }
     match field {
@@ -295,8 +294,8 @@ pub fn initialize<H: DopHost + ?Sized>(h: &mut H, dop: u64, unit: u64, player: i
         q(EE_UNITS_DOP_IDENTITY, 0, 0, 0);
         q(EE_UNITS_DOP_IDENTITY, 0, 0, 0);
         let half = float(q(EE_UNITS_DOP_HALF_SIZE, unit, 0, 0));
-        let x = q(EE_UNITS_DOP_SEEN_TILE, unit, 0, 0) as std::os::raw::c_long as f32 + half;
-        let y = q(EE_UNITS_DOP_SEEN_TILE, unit, 1, 0) as std::os::raw::c_long as f32 + half;
+        let x = q(EE_UNITS_DOP_SEEN_TILE, unit, 0, 0) as i32 as f32 + half;
+        let y = q(EE_UNITS_DOP_SEEN_TILE, unit, 1, 0) as i32 as f32 + half;
         let z = q(EE_UNITS_DOP_MESH_Z, 0, bits(x), bits(y));
         q(EE_UNITS_DOP_SET_POSITION, z as u64, bits(x), bits(y));
     }
@@ -391,7 +390,7 @@ pub(crate) mod game {
 
     thread_local! {
         /// the model id `Load` read (a C++ `long`, a media index the repair turns into the model)
-        static MODEL_ID: std::cell::Cell<c_long> = const { std::cell::Cell::new(0) };
+        static MODEL_ID: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
     }
 
     /// The game's host: the fields' reads, writes and copies on the doppelganger's record here, the rest the C++'s.

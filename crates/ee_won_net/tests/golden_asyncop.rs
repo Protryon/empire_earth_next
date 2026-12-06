@@ -14,7 +14,7 @@ use ee_won_net::sockops::ee_won_socketop_start;
 use ee_won_net::sockthread::*;
 use ee_won_net::status::{WS_KILLED, WS_PENDING, WS_SUCCESS, WS_TIMED_OUT};
 use ee_won_net::thread::*;
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::Mutex;
@@ -62,11 +62,11 @@ struct Obj {
     sock: *mut EeWonSocketOp,
     tracker: *mut EeWonOpTracker,
     finish_in_run: bool,
-    finish_with: c_long,
+    finish_with: i32,
     requeue: bool,
     timed: bool,
     sleep: u32,
-    script: Vec<c_long>,
+    script: Vec<i32>,
     next: usize,
     finish_in_continue: bool,
     finish_on_last: bool,
@@ -95,7 +95,7 @@ fn make(kind: Kind, name: &str) -> *mut c_void {
         sock: null_mut(),
         tracker: null_mut(),
         finish_in_run: false,
-        finish_with: WS_SUCCESS as c_long,
+        finish_with: WS_SUCCESS as i32,
         requeue: false,
         timed: false,
         sleep: 0,
@@ -170,9 +170,9 @@ impl Drop for P {
     }
 }
 
-fn status(p: *mut c_void) -> c_long {
+fn status(p: *mut c_void) -> i32 {
     // SAFETY: a live op
-    obj(p).op_ref().status() as c_long
+    obj(p).op_ref().status() as i32
 }
 fn killed(p: *mut c_void) -> bool {
     // SAFETY: as above
@@ -182,13 +182,13 @@ fn pending(p: *mut c_void) -> bool {
     // SAFETY: as above
     obj(p).op_ref().completion_pending()
 }
-fn finish(p: *mut c_void, s: c_long) {
+fn finish(p: *mut c_void, s: i32) {
     // SAFETY: as above
     obj(p).op_ref().finish(s as _)
 }
-fn run(p: &P, mode: i32, timeout: u32) -> c_long {
+fn run(p: &P, mode: i32, timeout: u32) -> i32 {
     // SAFETY: as above
-    p.op().run(mode, timeout) as c_long
+    p.op().run(mode, timeout) as i32
 }
 fn run_async(p: &P, timeout: u32) {
     run(p, 1, timeout);
@@ -270,7 +270,7 @@ unsafe extern "C" fn callback_hook(p: *mut c_void, child: *mut c_void, param: i3
         tracked(o.tracker)
     ));
     if o.finish_on_last && tracked(o.tracker) == 0 {
-        finish(p, WS_SUCCESS as c_long);
+        finish(p, WS_SUCCESS as i32);
     }
     true
 }
@@ -320,23 +320,23 @@ unsafe extern "C" fn object_of(p: *mut c_void, kind: EeWonCoreObject) -> *mut c_
         _ => null_mut(),
     }
 }
-unsafe extern "C" fn socketop_continue(p: *mut c_void) -> c_long {
+unsafe extern "C" fn socketop_continue(p: *mut c_void) -> i32 {
     let o = obj(p);
     let s = if o.next < o.script.len() {
         o.next += 1;
         o.script[o.next - 1]
     } else {
-        WS_SUCCESS as c_long
+        WS_SUCCESS as i32
     };
     // SAFETY: a live socket op
     let t = unsafe { ee_won_socketop_in_socket_thread(o.sock) };
     PUMPED.lock().unwrap().push(format!("{} Continue -> {} in thread {}", o.name, s, t as i32));
     if o.finish_in_continue {
-        finish(p, WS_KILLED as c_long);
+        finish(p, WS_KILLED as i32);
     }
     s
 }
-unsafe extern "C" fn socketop_start(p: *mut c_void) -> c_long {
+unsafe extern "C" fn socketop_start(p: *mut c_void) -> i32 {
     // SAFETY: SocketOp::Start: the kind's
     unsafe { ee_won_socketop_start(obj(p).sock, obj(p).op_ref().timing()) }
 }
@@ -465,7 +465,7 @@ fn containers() {
         show("pumped", &[&a, &b]);
         c.pump(0);
         show("pumped again", &[&a, &b]);
-        finish(b.0, WS_SUCCESS as c_long);
+        finish(b.0, WS_SUCCESS as i32);
         show("b finished", &[&b]);
         c.pump(0);
         show("b delivered", &[&b]);
@@ -489,7 +489,7 @@ fn containers() {
         show("e pumped", &[&e]);
         c.pump(0);
         show("e pumped again", &[&e]);
-        finish(e.0, WS_KILLED as c_long);
+        finish(e.0, WS_KILLED as i32);
         c.pump(0);
         show("e delivered", &[&e]);
         let f = new_op(Kind::Test, "f", &c, &done);
@@ -516,7 +516,7 @@ fn containers() {
         show("i delivered", &[&i]);
         let j = new_op(Kind::Test, "j", &c, &done);
         j.o().finish_in_run = true;
-        j.o().finish_with = WS_SUCCESS as c_long;
+        j.o().finish_with = WS_SUCCESS as i32;
         log(format!("j block -> {}", (run(&j, 2, u32::MAX) == 0) as i32));
         show("j", &[&j]);
         let k = new_op(Kind::Test, "k", &c, &done);
@@ -531,7 +531,7 @@ fn containers() {
         run_async(&l, u32::MAX);
         run_async(&m, u32::MAX);
         run_async(&n, u32::MAX);
-        finish(n.0, WS_SUCCESS as c_long);
+        finish(n.0, WS_SUCCESS as i32);
         show("before purge", &[&l, &m, &n]);
         c.purge();
         show("purged", &[&l, &m, &n]);
@@ -617,7 +617,7 @@ fn timers() {
         unsafe { t.0.thread().start() };
         t.add(&f, 1);
         let end = Instant::now() + PATIENCE;
-        while status(f.0) == WS_PENDING as c_long && Instant::now() < end {
+        while status(f.0) == WS_PENDING as i32 && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(1));
         }
         show("tf timed out on the thread", &[&f]);
@@ -745,8 +745,8 @@ fn op_cases() {
             a.op().run_mode(),
             (a.op().run_mode() == 1) as i32
         ));
-        finish(a.0, WS_SUCCESS as c_long);
-        finish(a.0, WS_TIMED_OUT as c_long);
+        finish(a.0, WS_SUCCESS as i32);
+        finish(a.0, WS_TIMED_OUT as i32);
         a.op().force_finish(WS_KILLED);
         let succeeded = |p: &P| (status(p.0) == 0 && !killed(p.0)) as i32;
         show("finished twice, forced", &[&a]);
@@ -771,7 +771,7 @@ fn op_cases() {
         let b = new_op(Kind::Test, "ob", &c, &x);
         log(format!("ob block -> {}", run(&b, 2, u32::MAX)));
         show("ob pending", &[&b]);
-        finish(b.0, WS_SUCCESS as c_long);
+        finish(b.0, WS_SUCCESS as i32);
         show("ob finished", &[&b]);
         c.pump(0);
         show("ob after pump", &[&b]);
@@ -880,7 +880,7 @@ fn trackers() {
         run_async(&s3, u32::MAX);
         c.pump(0);
         log(format!("p after s1 s2 {}", tracker_line(p.o().tracker)));
-        finish(s3.0, WS_TIMED_OUT as c_long);
+        finish(s3.0, WS_TIMED_OUT as i32);
         c.pump(0);
         show("p after s3", &[&s1, &s2, &s3]);
         c.pump(0);
@@ -897,7 +897,7 @@ fn trackers() {
         run_async(&s4, u32::MAX);
         run_async(&s5, u32::MAX);
         c.pump(0);
-        finish(q.0, WS_SUCCESS as c_long);
+        finish(q.0, WS_SUCCESS as i32);
         c.pump(0);
         show("q finished", &[&s4, &s5]);
         c.pump(0);
@@ -1082,8 +1082,8 @@ fn socket_threads<T: SocketThread>(make_thread: fn() -> Box<T>) {
         let a = new_script_op("sa", &c, true);
         let b = new_script_op("sb", &c, true);
         let d = new_script_op("sd", &c, false);
-        a.o().script = vec![WS_TIMED_OUT as c_long, WS_SUCCESS as c_long];
-        b.o().script = vec![WS_TIMED_OUT as c_long; 3];
+        a.o().script = vec![WS_TIMED_OUT as i32, WS_SUCCESS as i32];
+        b.o().script = vec![WS_TIMED_OUT as i32; 3];
         t.add(&a);
         t.add(&a);
         t.add(&b);
@@ -1104,7 +1104,7 @@ fn socket_threads<T: SocketThread>(make_thread: fn() -> Box<T>) {
         c.pump(0);
         sock_show("container pumped", &[&a, &b, &d]);
         let e = new_script_op("se", &c, true);
-        e.o().script = vec![WS_TIMED_OUT as c_long];
+        e.o().script = vec![WS_TIMED_OUT as i32];
         e.o().finish_in_continue = true;
         t.add(&e);
         t.pump(0);
@@ -1112,7 +1112,7 @@ fn socket_threads<T: SocketThread>(make_thread: fn() -> Box<T>) {
         sock_show("se finished in Continue", &[&e]);
         let f = new_script_op("sf", &c, true);
         let g = new_script_op("sg", &c, true);
-        f.o().script = vec![WS_TIMED_OUT as c_long];
+        f.o().script = vec![WS_TIMED_OUT as i32];
         t.add(&f);
         t.add(&g);
         t.pump(0);
@@ -1124,18 +1124,18 @@ fn socket_threads<T: SocketThread>(make_thread: fn() -> Box<T>) {
         c.pump(0);
         sock_show("purged delivered", &[&f, &g]);
         let h = new_script_op("sh", &c, true);
-        h.o().script = vec![WS_TIMED_OUT as c_long, WS_SUCCESS as c_long];
+        h.o().script = vec![WS_TIMED_OUT as i32, WS_SUCCESS as i32];
         t.start();
         t.add(&h);
         let end = Instant::now() + PATIENCE;
-        while status(h.0) == WS_PENDING as c_long && Instant::now() < end {
+        while status(h.0) == WS_PENDING as i32 && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(1));
         }
         t.stop(true);
         PUMPED.lock().unwrap().clear();
         sock_show("sh finished on the thread", &[&h]);
         let k = new_script_op("sk", &c, true);
-        k.o().script = vec![WS_TIMED_OUT as c_long];
+        k.o().script = vec![WS_TIMED_OUT as i32];
         t.add(&k);
         drop(t);
         sock_show("socket thread deleted", &[&k]);

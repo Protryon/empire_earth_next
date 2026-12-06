@@ -16,7 +16,7 @@
 //! sums in its order): the simulation reads these points (a unit's weapon point, a carrier's deck).
 
 use std::collections::BTreeMap;
-use std::ffi::{c_char, c_long, c_ulong, c_void, CStr};
+use std::ffi::{c_char, c_void, CStr};
 use std::mem::ManuallyDrop;
 
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation};
@@ -35,7 +35,7 @@ const PARTS: usize = 14;
 #[allow(non_snake_case)]
 pub struct EeGfxTagPoint {
     pub mModel: *mut c_void,
-    pub mIndex: c_ulong,
+    pub mIndex: u32,
 }
 
 /// The tag points of one kind (`EETagPointList`): the original's `std::vector<EETagPoint*>` as its data, size and
@@ -81,7 +81,7 @@ impl EeGfxTagList {
     }
 
     /// `Add` (0xd9a5d): a new point for tag point `index` of `model`, which it references.
-    fn add<M: TagModels>(&mut self, models: &M, model: usize, index: c_ulong) {
+    fn add<M: TagModels>(&mut self, models: &M, model: usize, index: u32) {
         models.reference(model);
         let p = Box::into_raw(Box::new(EeGfxTagPoint { mModel: model as *mut c_void, mIndex: index }));
         self.with_vec(|v| v.push(p));
@@ -129,7 +129,7 @@ pub trait TagModels {
     /// `GetParentModel()` (0: none).
     fn parent(&self, model: usize) -> usize;
     fn sub_models(&self, model: usize) -> Vec<usize>;
-    fn frame_count(&self, model: usize) -> c_ulong;
+    fn frame_count(&self, model: usize) -> u32;
     /// `GetBoundingBox(0)`.
     fn bounding_box(&self, model: usize) -> GeBoundingBox;
     fn material_names(&self, model: usize) -> Vec<Vec<u8>>;
@@ -143,7 +143,7 @@ pub trait TagModels {
 /// One part's materials that take the player colour (`EEColorGroup`).
 struct ColorGroup {
     model: usize,
-    materials: Vec<c_long>,
+    materials: Vec<i32>,
 }
 
 /// A graphic object's tag points, colour groups and attack points (made at its first load, freed at its last
@@ -151,7 +151,7 @@ struct ColorGroup {
 #[derive(Default)]
 pub struct EeGfxGraphicTags {
     /// `mTagPointMaps`: by kind, then by root model (both in key order, as the `std::map`s).
-    kinds: BTreeMap<c_long, BTreeMap<usize, Box<EeGfxTagList>>>,
+    kinds: BTreeMap<i32, BTreeMap<usize, Box<EeGfxTagList>>>,
     /// `mTagPoints`: the "weapon_mount" points by part.
     weapons: [Option<Box<EeGfxTagList>>; PARTS],
     /// `mColorGroups`
@@ -186,7 +186,7 @@ impl EeGfxGraphicTags {
         model: usize,
         parent: &GeTransformation,
         part0: usize,
-        last5: c_ulong,
+        last5: u32,
         out: &mut ScanPoints,
     ) {
         let transformation = parent.compose(&models.internal(model, 0));
@@ -200,11 +200,11 @@ impl EeGfxGraphicTags {
             if root != part0 || part == 0 {
                 for kind in ee_data::tables::tag_point_kinds(&name) {
                     let lists = self.kinds.entry(kind).or_default();
-                    lists.entry(root).or_insert_with(EeGfxTagList::new).add(models, model, i as c_ulong);
+                    lists.entry(root).or_insert_with(EeGfxTagList::new).add(models, model, i as u32);
                 }
             }
             if starts(&name, b"weapon_mount") {
-                self.weapons[part].get_or_insert_with(EeGfxTagList::new).add(models, model, i as c_ulong);
+                self.weapons[part].get_or_insert_with(EeGfxTagList::new).add(models, model, i as u32);
             }
             if starts(&name, b"attack") {
                 out.default_point = transformation.apply_point(models.tag_point(model, i, 0));
@@ -230,7 +230,7 @@ impl EeGfxGraphicTags {
                     has_group = true;
                     self.colors[part].push(ColorGroup { model, materials: Vec::new() });
                 }
-                self.colors[part].last_mut().expect("the group").materials.push(m as c_long);
+                self.colors[part].last_mut().expect("the group").materials.push(m as i32);
             }
         }
         for sub in models.sub_models(model) {
@@ -239,11 +239,11 @@ impl EeGfxGraphicTags {
     }
 
     /// `GetTagPoints(part, kind)`'s lookup: the list of `kind` for the part's model `model` (None without one).
-    pub fn find(&self, model: usize, kind: c_long) -> Option<&EeGfxTagList> {
+    pub fn find(&self, model: usize, kind: i32) -> Option<&EeGfxTagList> {
         self.kinds.get(&kind).and_then(|lists| lists.get(&model)).map(|b| &**b)
     }
 
-    fn find_ptr(&self, model: usize, kind: c_long) -> *mut EeGfxTagList {
+    fn find_ptr(&self, model: usize, kind: i32) -> *mut EeGfxTagList {
         match self.kinds.get(&kind).and_then(|lists| lists.get(&model)) {
             Some(b) => &**b as *const EeGfxTagList as *mut EeGfxTagList,
             None => std::ptr::null_mut(),
@@ -263,7 +263,7 @@ impl EeGfxGraphicTags {
     }
 
     /// `PickPoint` (0xd8546): attack point `time % count`, None without one (the default point then).
-    pub fn pick(&self, time: c_long) -> Option<&Ge3DPoint> {
+    pub fn pick(&self, time: i32) -> Option<&Ge3DPoint> {
         if self.points.is_empty() {
             return None;
         }
@@ -400,8 +400,8 @@ impl TagModels for CppModels {
         // SAFETY: the model's `mSubModels`
         (0..n).map(|i| unsafe { *subs.add(i) }).collect()
     }
-    fn frame_count(&self, model: usize) -> c_ulong {
-        Self::val(model, EeGeModVal::FrameCount) as c_ulong
+    fn frame_count(&self, model: usize) -> u32 {
+        Self::val(model, EeGeModVal::FrameCount) as u32
     }
     fn bounding_box(&self, model: usize) -> GeBoundingBox {
         // SAFETY: the model's per-frame boxes
@@ -466,11 +466,11 @@ pub unsafe fn ee_gfx_tags_free(p: *mut EeGfxGraphicTags) {
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn ee_gfx_tags_collect(
     p: *mut EeGfxGraphicTags,
-    part: c_ulong,
+    part: u32,
     model: *mut c_void,
     parent: *const GeTransformation,
     part0: *mut c_void,
-    last5: c_ulong,
+    last5: u32,
     default_point: *mut Ge3DPoint,
     top: *mut Ge3DPoint,
     bar: *mut Ge3DPoint,
@@ -492,7 +492,7 @@ pub unsafe fn ee_gfx_tags_collect(
 ///
 /// # Safety
 /// `p` is NULL or a live store.
-pub unsafe fn ee_gfx_tags_find(p: *const EeGfxGraphicTags, model: *const c_void, kind: c_long) -> *mut EeGfxTagList {
+pub unsafe fn ee_gfx_tags_find(p: *const EeGfxGraphicTags, model: *const c_void, kind: i32) -> *mut EeGfxTagList {
     if p.is_null() {
         return std::ptr::null_mut();
     }
@@ -504,7 +504,7 @@ pub unsafe fn ee_gfx_tags_find(p: *const EeGfxGraphicTags, model: *const c_void,
 ///
 /// # Safety
 /// `p` is NULL or a live store.
-pub unsafe fn ee_gfx_tags_pick(p: *const EeGfxGraphicTags, time: c_long) -> *const Ge3DPoint {
+pub unsafe fn ee_gfx_tags_pick(p: *const EeGfxGraphicTags, time: i32) -> *const Ge3DPoint {
     if p.is_null() {
         return std::ptr::null();
     }
@@ -519,7 +519,7 @@ pub unsafe fn ee_gfx_tags_pick(p: *const EeGfxGraphicTags, time: c_long) -> *con
 ///
 /// # Safety
 /// `p` is NULL or a live store whose models are live; `color` is three floats.
-pub unsafe fn ee_gfx_tags_set_color(p: *const EeGfxGraphicTags, part: c_ulong, color: *const f32) {
+pub unsafe fn ee_gfx_tags_set_color(p: *const EeGfxGraphicTags, part: u32, color: *const f32) {
     if p.is_null() {
         return;
     }
@@ -531,7 +531,7 @@ pub unsafe fn ee_gfx_tags_set_color(p: *const EeGfxGraphicTags, part: c_ulong, c
 ///
 /// # Safety
 /// `p` is NULL or a live store whose models are live.
-pub unsafe fn ee_gfx_tags_clear_weapon(p: *mut EeGfxGraphicTags, part: c_ulong) {
+pub unsafe fn ee_gfx_tags_clear_weapon(p: *mut EeGfxGraphicTags, part: u32) {
     if p.is_null() {
         return;
     }
@@ -545,7 +545,7 @@ pub unsafe fn ee_gfx_tags_clear_weapon(p: *mut EeGfxGraphicTags, part: c_ulong) 
 /// `point` is a live point of a list; `part` NULL or valid; `out` valid.
 pub unsafe fn ee_gfx_tag_offset(
     point: *const EeGfxTagPoint,
-    frame: c_ulong,
+    frame: u32,
     part: *const GeTransformation,
     out: *mut Ge3DPoint,
 ) {
@@ -559,7 +559,7 @@ pub unsafe fn ee_gfx_tag_offset(
 /// As [`ee_gfx_tag_offset`]; `transformation` valid.
 pub unsafe fn ee_gfx_tag_point(
     point: *const EeGfxTagPoint,
-    frame: c_ulong,
+    frame: u32,
     transformation: *const GeTransformation,
     part: *const GeTransformation,
     out: *mut Ge3DPoint,

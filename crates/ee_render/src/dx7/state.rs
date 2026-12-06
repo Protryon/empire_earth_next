@@ -10,7 +10,7 @@
 //! tests assert the exact device-call sequence.
 #![allow(clippy::unnecessary_cast)] // c_ulong is u32 on Windows, u64 elsewhere
 
-use core::ffi::{c_ulong, c_void};
+use core::ffi::c_void;
 
 use crate::dx7::vertex::{float_to_long, rgba};
 
@@ -86,16 +86,16 @@ pub trait Device {
 #[allow(non_snake_case)]
 pub struct TextureStageCache {
     pub mTexture: *mut c_void,
-    pub mColorMode: c_ulong,
-    pub mAlphaMode: c_ulong,
-    pub mColorArgument1: c_ulong,
-    pub mColorArgument2: c_ulong,
-    pub mAlphaArgument1: c_ulong,
-    pub mAlphaArgument2: c_ulong,
-    pub mTextureAddressingMode: c_ulong,
-    pub mMinFilterMode: c_ulong,
-    pub mMagFilterMode: c_ulong,
-    pub mMipFilterMode: c_ulong,
+    pub mColorMode: u32,
+    pub mAlphaMode: u32,
+    pub mColorArgument1: u32,
+    pub mColorArgument2: u32,
+    pub mAlphaArgument1: u32,
+    pub mAlphaArgument2: u32,
+    pub mTextureAddressingMode: u32,
+    pub mMinFilterMode: u32,
+    pub mMagFilterMode: u32,
+    pub mMipFilterMode: u32,
     pub mMipMapBias: f32,
 }
 
@@ -104,10 +104,10 @@ pub struct TextureStageCache {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[allow(non_snake_case)]
 pub struct Viewport {
-    pub dwX: c_ulong,
-    pub dwY: c_ulong,
-    pub dwWidth: c_ulong,
-    pub dwHeight: c_ulong,
+    pub dwX: u32,
+    pub dwY: u32,
+    pub dwWidth: u32,
+    pub dwHeight: u32,
     pub dvMinZ: f32,
     pub dvMaxZ: f32,
 }
@@ -123,12 +123,12 @@ pub struct ScreenState {
     pub mDevice: *mut c_void,
     pub mScreen: *mut c_void,
     pub mVertexBuffer: *mut c_void,
-    pub mVertexBufferPosition: c_ulong,
-    pub mStage1ColorOperation: c_ulong,
+    pub mVertexBufferPosition: u32,
+    pub mStage1ColorOperation: u32,
     pub mStage: TextureStageCache,
-    pub mBlendSource: c_ulong,
-    pub mBlendDestination: c_ulong,
-    pub mZEnable: c_ulong,
+    pub mBlendSource: u32,
+    pub mBlendDestination: u32,
+    pub mZEnable: u32,
     pub mIs3DMode: bool,
     pub mViewportChanged: bool,
     pub mZWriteEnable: bool,
@@ -138,7 +138,7 @@ pub struct ScreenState {
 }
 
 /// `kBlend*` -> `GXBLEND_*` (`SetBlending`'s switch): an out-of-range value is sent as 0, as the C++ default was.
-pub fn blend_value(ge: c_ulong) -> u32 {
+pub fn blend_value(ge: u32) -> u32 {
     match ge {
         0 => 1,   // GXBLEND_ZERO
         1 => 2,   // ONE
@@ -158,7 +158,7 @@ pub fn blend_value(ge: c_ulong) -> u32 {
 }
 
 /// `kCompare*` -> `GXCMP_*` (`SetAlphaTestingCompareState`, `SetZCompare`): out-of-range -> 0, as the C++.
-pub fn compare_value(ge: c_ulong) -> u32 {
+pub fn compare_value(ge: u32) -> u32 {
     match ge {
         0 => 1, // NEVER
         1 => 2, // LESS
@@ -173,7 +173,7 @@ pub fn compare_value(ge: c_ulong) -> u32 {
 }
 
 /// `SetAlphaTesting`: the device value is `inState` itself (0/1 by contract).
-pub fn set_alpha_testing(d: &mut impl Device, in_state: c_ulong, current: c_ulong) -> bool {
+pub fn set_alpha_testing(d: &mut impl Device, in_state: u32, current: u32) -> bool {
     if in_state == current {
         return false;
     }
@@ -181,7 +181,7 @@ pub fn set_alpha_testing(d: &mut impl Device, in_state: c_ulong, current: c_ulon
 }
 
 /// `SetAlphaTestingCompareState`.
-pub fn set_alpha_testing_compare_state(d: &mut impl Device, in_state: c_ulong, current: c_ulong) -> bool {
+pub fn set_alpha_testing_compare_state(d: &mut impl Device, in_state: u32, current: u32) -> bool {
     if in_state == current {
         return false;
     }
@@ -197,7 +197,7 @@ pub fn set_alpha_testing_ref_value(d: &mut impl Device, value: f32, current: f32
 }
 
 /// `SetAntiAliasing`: 1 -> sort-independent, anything else -> none.
-pub fn set_anti_aliasing(d: &mut impl Device, in_state: c_ulong, current: c_ulong) -> bool {
+pub fn set_anti_aliasing(d: &mut impl Device, in_state: u32, current: u32) -> bool {
     if in_state == current {
         return false;
     }
@@ -210,10 +210,10 @@ pub fn set_anti_aliasing(d: &mut impl Device, in_state: c_ulong, current: c_ulon
 pub fn set_blending(
     state: &mut ScreenState,
     d: &mut impl Device,
-    in_source: c_ulong,
-    in_destination: c_ulong,
-    current_source: c_ulong,
-    current_destination: c_ulong,
+    in_source: u32,
+    in_destination: u32,
+    current_source: u32,
+    current_destination: u32,
 ) -> bool {
     if in_source == current_source && in_destination == current_destination {
         return false;
@@ -235,7 +235,7 @@ pub fn set_blending(
 }
 
 /// `SetColorKeying`.
-pub fn set_color_keying(d: &mut impl Device, in_state: c_ulong, current: c_ulong) -> bool {
+pub fn set_color_keying(d: &mut impl Device, in_state: u32, current: u32) -> bool {
     if in_state == current {
         return false;
     }
@@ -243,7 +243,7 @@ pub fn set_color_keying(d: &mut impl Device, in_state: c_ulong, current: c_ulong
 }
 
 /// `SetCulling`'s mapping: 1 -> CW, 2 -> CCW, anything else -> none.
-pub fn cull_value(in_state: c_ulong) -> u32 {
+pub fn cull_value(in_state: u32) -> u32 {
     match in_state {
         1 => 2, // GXCULL_CW
         2 => 3, // GXCULL_CCW
@@ -252,12 +252,12 @@ pub fn cull_value(in_state: c_ulong) -> u32 {
 }
 
 /// `SetCulling`'s per-device call (the C++ iterates its screens' devices).
-pub fn set_cull_mode(d: &mut impl Device, in_state: c_ulong) -> i32 {
+pub fn set_cull_mode(d: &mut impl Device, in_state: u32) -> i32 {
     d.set_render_state(RS_CULLMODE, cull_value(in_state))
 }
 
 /// `SetDithering`.
-pub fn set_dithering(d: &mut impl Device, in_state: c_ulong, current: c_ulong) -> bool {
+pub fn set_dithering(d: &mut impl Device, in_state: u32, current: u32) -> bool {
     if in_state == current {
         return false;
     }
@@ -265,7 +265,7 @@ pub fn set_dithering(d: &mut impl Device, in_state: c_ulong, current: c_ulong) -
 }
 
 /// `SetDrawStyle`: 0 solid, 1 wireframe, 2 point; out of range sends 0 (the C++ default).
-pub fn set_draw_style(d: &mut impl Device, in_style: c_ulong, current: c_ulong) -> bool {
+pub fn set_draw_style(d: &mut impl Device, in_style: u32, current: u32) -> bool {
     if in_style == current {
         return false;
     }
@@ -279,7 +279,7 @@ pub fn set_draw_style(d: &mut impl Device, in_style: c_ulong, current: c_ulong) 
 }
 
 /// `SetFog`.
-pub fn set_fog(d: &mut impl Device, in_state: c_ulong, current: c_ulong) -> bool {
+pub fn set_fog(d: &mut impl Device, in_state: u32, current: u32) -> bool {
     if in_state == current {
         return false;
     }
@@ -309,7 +309,7 @@ pub fn set_fog_range(d: &mut impl Device, start: f32, end: f32, current_start: f
 }
 
 /// `SetLighting`: the base class records always, except the early return (when unchanged).
-pub fn set_lighting(d: &mut impl Device, in_state: c_ulong, current: c_ulong) -> bool {
+pub fn set_lighting(d: &mut impl Device, in_state: u32, current: u32) -> bool {
     if in_state == current {
         return false;
     }
@@ -318,7 +318,7 @@ pub fn set_lighting(d: &mut impl Device, in_state: c_ulong, current: c_ulong) ->
 }
 
 /// `SetShading`: 1 -> Gouraud, anything else -> flat.
-pub fn set_shading(d: &mut impl Device, in_state: c_ulong, current: c_ulong) -> bool {
+pub fn set_shading(d: &mut impl Device, in_state: u32, current: u32) -> bool {
     if in_state == current {
         return false;
     }
@@ -327,7 +327,7 @@ pub fn set_shading(d: &mut impl Device, in_state: c_ulong, current: c_ulong) -> 
 
 /// `SetShadingColorSource`: 0 -> lighting colours from the material; otherwise from the vertex colours (and a white
 /// material).
-pub fn set_shading_color_source(d: &mut impl Device, in_source: c_ulong, current: c_ulong) -> bool {
+pub fn set_shading_color_source(d: &mut impl Device, in_source: u32, current: u32) -> bool {
     if in_source == current {
         return false;
     }
@@ -344,7 +344,7 @@ pub fn set_shading_color_source(d: &mut impl Device, in_source: c_ulong, current
 }
 
 /// `SetSpecular`.
-pub fn set_specular(d: &mut impl Device, in_state: c_ulong, current: c_ulong) -> bool {
+pub fn set_specular(d: &mut impl Device, in_state: u32, current: u32) -> bool {
     if in_state == current {
         return false;
     }
@@ -353,12 +353,12 @@ pub fn set_specular(d: &mut impl Device, in_state: c_ulong, current: c_ulong) ->
 
 /// `SetZBuffer`: test on when either bit set, write on with bit 0; sends only what changed in the DX7 cache. Returns
 /// whether the base class records (false only when unchanged in GE).
-pub fn set_z_buffer(state: &mut ScreenState, d: &mut impl Device, in_state: c_ulong, current: c_ulong) -> bool {
+pub fn set_z_buffer(state: &mut ScreenState, d: &mut impl Device, in_state: u32, current: u32) -> bool {
     let write = (in_state & 1) != 0;
     if in_state == current {
         return false;
     }
-    let enable: c_ulong = if (in_state & 2) == 0 && !write { 0 } else { 1 };
+    let enable: u32 = if (in_state & 2) == 0 && !write { 0 } else { 1 };
     if state.mZEnable != enable {
         d.set_render_state(RS_ZENABLE, enable as u32);
         state.mZEnable = enable;
@@ -371,7 +371,7 @@ pub fn set_z_buffer(state: &mut ScreenState, d: &mut impl Device, in_state: c_ul
 }
 
 /// `SetZCompare`.
-pub fn set_z_compare(d: &mut impl Device, in_state: c_ulong, current: c_ulong) -> bool {
+pub fn set_z_compare(d: &mut impl Device, in_state: u32, current: u32) -> bool {
     if in_state == current {
         return false;
     }
@@ -404,17 +404,17 @@ pub fn debug_color(color: [f32; 3]) -> u32 {
 #[allow(non_snake_case)]
 pub struct StageView {
     pub surface: *mut c_void,
-    pub mColorMode: c_ulong,
-    pub mAlphaMode: c_ulong,
-    pub mTextureAddressingMode: c_ulong,
-    pub mMinFilterMode: c_ulong,
-    pub mMagFilterMode: c_ulong,
-    pub mMipFilterMode: c_ulong,
+    pub mColorMode: u32,
+    pub mAlphaMode: u32,
+    pub mTextureAddressingMode: u32,
+    pub mMinFilterMode: u32,
+    pub mMagFilterMode: u32,
+    pub mMipFilterMode: u32,
     pub mMipMapBias: f32,
 }
 
 /// `SetTexture`'s colour-operation decode of `kStageOp*`: (arg1, arg2, op); unknown -> all 0 (the C++ locals' zeros).
-fn stage_op(mode: c_ulong) -> (u32, u32, u32) {
+fn stage_op(mode: u32) -> (u32, u32, u32) {
     match mode {
         0 => (TA_TEXTURE, TA_DIFFUSE, TOP_SELECTARG2), // kStageOpDiffuse
         1 => (TA_TEXTURE, TA_DIFFUSE, TOP_SELECTARG1), // kStageOpTexture
@@ -448,26 +448,26 @@ pub fn apply_texture_stage(state: &mut ScreenState, d: &mut impl Device, view: &
         let (arg1, arg2, op) = stage_op(view.mColorMode);
         d.set_stage_state(0, TSS_COLOROP, op);
         state.mStage.mColorMode = view.mColorMode;
-        if arg1 as c_ulong != previous.mColorArgument1 {
+        if arg1 as u32 != previous.mColorArgument1 {
             d.set_stage_state(0, TSS_COLORARG1, arg1);
-            state.mStage.mColorArgument1 = arg1 as c_ulong;
+            state.mStage.mColorArgument1 = arg1 as u32;
         }
-        if arg2 as c_ulong != previous.mColorArgument2 {
+        if arg2 as u32 != previous.mColorArgument2 {
             d.set_stage_state(0, TSS_COLORARG2, arg2);
-            state.mStage.mColorArgument2 = arg2 as c_ulong;
+            state.mStage.mColorArgument2 = arg2 as u32;
         }
     }
     if view.mAlphaMode != previous.mAlphaMode {
         let (arg1, arg2, op) = stage_op(view.mAlphaMode);
         d.set_stage_state(0, TSS_ALPHAOP, op);
         state.mStage.mAlphaMode = view.mAlphaMode;
-        if arg1 as c_ulong != previous.mAlphaArgument1 {
+        if arg1 as u32 != previous.mAlphaArgument1 {
             d.set_stage_state(0, TSS_ALPHAARG1, arg1);
-            state.mStage.mAlphaArgument1 = arg1 as c_ulong;
+            state.mStage.mAlphaArgument1 = arg1 as u32;
         }
-        if arg2 as c_ulong != previous.mAlphaArgument2 {
+        if arg2 as u32 != previous.mAlphaArgument2 {
             d.set_stage_state(0, TSS_ALPHAARG2, arg2);
-            state.mStage.mAlphaArgument2 = arg2 as c_ulong;
+            state.mStage.mAlphaArgument2 = arg2 as u32;
         }
     }
     if view.mTextureAddressingMode != previous.mTextureAddressingMode {

@@ -285,7 +285,7 @@ use EeWonCfgFun as Fu;
 
 /// `(unsigned long)v` as an `intptr_t`: zero-extended where long is 32 bits (Windows), sign-extended where it is 64
 fn ulong(v: i32) -> isize {
-    v as std::ffi::c_ulong as isize
+    v as u32 as isize
 }
 
 fn shell(name: &'static str, op: EeWonShellOp, a: isize, b: isize, shown: &[(EeWonCfgDisp, isize)]) -> Desc {

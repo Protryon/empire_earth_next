@@ -9,7 +9,6 @@
 
 use std::collections::BTreeMap;
 use std::ffi::CString;
-use std::os::raw::{c_long, c_ulong};
 
 use crate::astar::cm::EeAStarCmRecord;
 use crate::astar::cm_io::{self, EeAStarCmIo};
@@ -51,7 +50,7 @@ fn owned(k: usize) -> Vec<(usize, Vec<u64>)> {
 }
 
 /// A town's (`k` 0) or herd's id.
-fn id_of(k: usize, h: u64) -> c_long {
+fn id_of(k: usize, h: u64) -> i32 {
     if k == 0 {
         let f =
             (h as usize + crate::world::layout::layout().town_fields as usize) as *const crate::cp::town::EeTownFields;
@@ -59,7 +58,7 @@ fn id_of(k: usize, h: u64) -> c_long {
         unsafe { (*f).mTownID }
     } else {
         // SAFETY: a listed live herd
-        unsafe { crate::world::view::herd_id(h) as c_long }
+        unsafe { crate::world::view::herd_id(h) as i32 }
     }
 }
 
@@ -114,13 +113,13 @@ fn restore_regions(r: &mut EeAStarCmRecord, block: &[u8]) -> bool {
         debug(&format!("EEAIContinentSave: {} saved sub sectors are in no sector\n", info.unfiled_sub_sectors));
     }
     // the herds and towns the load made again: their saved serials (by player and id), else the load's
-    let mut saved: [BTreeMap<(i64, i64), c_ulong>; 2] = [BTreeMap::new(), BTreeMap::new()];
+    let mut saved: [BTreeMap<(i64, i64), u32>; 2] = [BTreeMap::new(), BTreeMap::new()];
     for (map, list) in saved.iter_mut().zip([&info.towns, &info.herds]) {
         for &[player, index, serial] in list {
-            map.insert((player, index), serial as c_ulong);
+            map.insert((player, index), serial as u32);
         }
     }
-    let mut unmatched: c_ulong = 0;
+    let mut unmatched: u32 = 0;
     let (towns, herds) = (owned(0), owned(1));
     for ((p, ts), (_, hs)) in towns.iter().zip(herds.iter()) {
         for (k, list) in [ts, hs].into_iter().enumerate() {

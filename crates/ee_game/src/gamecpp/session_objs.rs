@@ -9,7 +9,7 @@
 //! only a LAN game (the lead's gates) runs.
 
 use std::collections::BTreeMap;
-use std::ffi::{c_ulong, c_void};
+use std::ffi::c_void;
 use std::sync::{Mutex, MutexGuard};
 
 use ee_base::ts::{ee_ts_section_free, ee_ts_section_new, EeTsSection};
@@ -287,9 +287,9 @@ fn client_game_host_safe(
 /// `name` is a valid NUL-terminated string.
 pub unsafe fn server_new(
     name: *const core::ffi::c_char,
-    network_adapter: c_ulong,
-    ct: c_ulong,
-    pt: c_ulong,
+    network_adapter: u32,
+    ct: u32,
+    pt: u32,
     allow_new: bool,
     announce: bool,
 ) -> *mut c_void {
@@ -454,7 +454,7 @@ pub fn take_connection_request(server: P, request: P) {
         let r = fields(player.0);
         r.mTeam = 0;
         r.mType = 1;
-        r.mStartingCitizens = citizens as c_ulong;
+        r.mStartingCitizens = citizens as u32;
         r.mPing = 0.0;
         r.mIsReady = false;
     }
@@ -592,14 +592,14 @@ fn session(comms: *mut c_void, server: bool, what: u32, a: i64, b: i64, c: i64, 
 
 /// `IsPlayerPresent`: a world player index that holds a player.
 fn player_present(player: u8) -> bool {
-    (player as c_ulong) < crate::gamecpp::records::g_rts().mNumPlayers
+    (player as u32) < crate::gamecpp::records::g_rts().mNumPlayers
         && crate::gamecpp::records::g_player(player as usize) != 0
 }
 
 /// `gWorldTable.GetLongValue(kWorldStartingCitizensDefault)`.
 pub fn citizens_default() -> i64 {
     let row = ee_data::world_constants::EEWorldConstant::kWorldStartingCitizensDefault as u32;
-    ee_data::tables::ee_data_world_entry(row).mLongValue as c_ulong as i64
+    ee_data::tables::ee_data_world_entry(row).mLongValue as u32 as i64
 }
 
 /// `kSlotServer`.
@@ -738,10 +738,8 @@ pub unsafe fn ee_gamecpp_client_game_host(
             // SAFETY: the transfer's NUL-terminated name
             let name = unsafe { std::ffi::CStr::from_ptr(a as *const std::ffi::c_char) };
             let mut wide = EeUWideStringObj::from_bytes(name.to_bytes());
-            let file = super::server::ee_gamecpp_client_xfer_file(
-                &wide as *const EeUWideStringObj as *const c_void,
-                b as c_ulong,
-            );
+            let file =
+                super::server::ee_gamecpp_client_xfer_file(&wide as *const EeUWideStringObj as *const c_void, b as u32);
             // SAFETY: the name made above, not kept by the call
             unsafe { wide.free() };
             file as isize
@@ -750,7 +748,7 @@ pub unsafe fn ee_gamecpp_client_game_host(
         C::IsPlaybackRecordingSession => client_tail(client as P).mIsMigrating as isize,
         // the network adapter preference (gNetworkAdapter)
         // SAFETY: the preference's place in gGamePreferences
-        C::ConnectTimeout => unsafe { *(super::global_objects::gNetworkAdapter.0 as *const c_ulong) as isize },
+        C::ConnectTimeout => unsafe { *(super::global_objects::gNetworkAdapter.0 as *const u32) as isize },
         // 0xff until the server accepts it
         C::ClientSlot => client_tail(client as P).mUISlotNumber as isize,
         // set once booted
@@ -763,7 +761,7 @@ pub unsafe fn ee_gamecpp_client_game_host(
         C::HandleStartGame => do_session(EE_NETMSG_SESS_DO_START_GAME, 0),
         C::HandleStopGame => 0,
         C::HandleConnectionTimeoutWarning => {
-            super::server::ee_gamecpp_client_timeout_warning(a as c_ulong);
+            super::server::ee_gamecpp_client_timeout_warning(a as u32);
             0
         }
         // the transfer's file spec (CreateXferFile's)

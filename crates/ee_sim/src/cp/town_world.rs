@@ -5,15 +5,13 @@
 // `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
-use std::os::raw::{c_long, c_ulong};
-
 /// What `IsTownUnit`'s first test reads of a unit and its class.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct TownUnit {
     pub has_tile: bool,
-    pub family: c_ulong,
+    pub family: u32,
     pub land_building: bool,
-    pub category: c_ulong,
+    pub category: u32,
     pub max_velocity: f32,
     pub wall: bool,
 }
@@ -29,8 +27,8 @@ pub(crate) fn town_unit_kind(u: &TownUnit, human: impl FnOnce() -> bool) -> bool
 }
 
 /// A packed tile (x in the high word, y in the low one) as two `long`s.
-pub(crate) fn unpack(v: i64) -> (c_long, c_long) {
-    ((v >> 32) as i32 as c_long, v as i32 as c_long)
+pub(crate) fn unpack(v: i64) -> (i32, i32) {
+    ((v >> 32) as i32 as i32, v as i32 as i32)
 }
 
 #[cfg(not(test))]
@@ -39,7 +37,6 @@ pub(crate) use game::*;
 #[cfg(not(test))]
 pub(crate) mod game {
     use std::ffi::c_void;
-    use std::os::raw::{c_long, c_ulong};
 
     use super::super::town::{self, EeTownFields, TownIo};
     use super::*;
@@ -79,7 +76,7 @@ pub(crate) mod game {
         };
         use crate::tech::tree_objects as to;
         // SAFETY: the unit's live player and its tree
-        let node = unsafe { to::tree_get(to::player_tree(player as usize) as *mut _, technology as c_long) };
+        let node = unsafe { to::tree_get(to::player_tree(player as usize) as *mut _, technology as i32) };
         // SAFETY: a live node of the tree, its data loaded
         if node.is_null() || unsafe { (*node).mData }.is_null() {
             return -1;
@@ -89,7 +86,7 @@ pub(crate) mod game {
     }
 
     /// Unit `unit`'s `FindAreaTile(true, 1)` (the virtual: EEComplexUnit's for a complex unit, else EEUnit's).
-    fn area_tile(unit: u64) -> (c_long, c_long) {
+    fn area_tile(unit: u64) -> (i32, i32) {
         let complex = {
             let t = unsafe { WorldRead::begin() };
             // SAFETY: the bodies' live unit
@@ -109,7 +106,7 @@ pub(crate) mod game {
                 crate::units::eu_body::game::ee_units_eu_body(what, p, 1, 1, 0)
             }
         };
-        (v as i32 as c_long, (v >> 32) as i32 as c_long)
+        (v as i32 as i32, (v >> 32) as i32 as i32)
     }
 
     /// Unit `unit`'s owner has a human player (`mPlayer->mHumanPlayer != NULL`).
@@ -134,7 +131,7 @@ pub(crate) mod game {
                 // SAFETY: the caller's contract
                 let u = unsafe { UnitView::of(&t, a) }?;
                 let c = u.class()?;
-                let influence: c_long = world_field!(c.fields(), mInfluence);
+                let influence: i32 = world_field!(c.fields(), mInfluence);
                 io.v[0] = influence as i64;
                 io.v[1] = i64::from(kind == 4);
                 io.v[2] = i64::from(world_field!(c.fields(), mIsWall));
@@ -179,7 +176,7 @@ pub(crate) mod game {
                     Vec::new()
                 } else {
                     // SAFETY: the caller's n (x, y) pairs of c_long
-                    let raw = unsafe { std::slice::from_raw_parts(io.v[0] as usize as *const c_long, n * 2) };
+                    let raw = unsafe { std::slice::from_raw_parts(io.v[0] as usize as *const i32, n * 2) };
                     raw.chunks(2).map(|c| (c[0] as i64, c[1] as i64)).collect()
                 };
                 game_set_points(patrol(town) as usize as u64, &pairs, id);
@@ -211,9 +208,9 @@ pub(crate) mod game {
                 let f = c.fields();
                 Some(TownUnit {
                     has_tile: u.tile().is_some(),
-                    family: c.family() as c_ulong,
+                    family: c.family() as u32,
                     land_building: c.land_building(),
-                    category: c.category() as c_ulong,
+                    category: c.category() as u32,
                     max_velocity: world_field!(f, mMaxVelocity),
                     wall: world_field!(f, mIsWall),
                 })
@@ -226,7 +223,7 @@ pub(crate) mod game {
         let (x, y) = area_tile(unit);
         let Some(r) = crate::astar::world_view::cm() else { return false };
         // gMapWidth, gMapHeight: the continent manager's record's
-        if !((x as c_ulong) < r.width && (y as c_ulong) < r.height) {
+        if !((x as u32) < r.width && (y as u32) < r.height) {
             return false;
         }
         let id = r.continent_id_at(x, y);
@@ -291,7 +288,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// `town` the `EETown*` being made, `area` its `EEAIArea*`, `f` its record.
-    pub unsafe fn ee_cp_town_construct(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields, id: c_long) {
+    pub unsafe fn ee_cp_town_construct(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields, id: i32) {
         // SAFETY: the caller's contract
         unsafe {
             (*f).mTownID = id;

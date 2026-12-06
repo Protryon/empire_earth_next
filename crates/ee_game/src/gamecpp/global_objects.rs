@@ -21,7 +21,7 @@
 //! plain (Itanium) names elsewhere.
 #![allow(non_upper_case_globals, non_snake_case)]
 
-use core::ffi::{c_ulong, c_void};
+use core::ffi::c_void;
 use core::mem::offset_of;
 use core::ptr::addr_of_mut;
 
@@ -200,11 +200,11 @@ pub static mut gMiniMapTransformation: ee_base::math::types::GeTransformation =
 /// (EESaveHasTileTypes).
 #[cfg_attr(windows, export_name = "?kSaveGameMajorVersion@@3KB")]
 #[cfg_attr(not(windows), no_mangle)]
-pub static kSaveGameMajorVersion: c_ulong = 0;
+pub static kSaveGameMajorVersion: u32 = 0;
 /// See [`kSaveGameMajorVersion`].
 #[cfg_attr(windows, export_name = "?kSaveGameMinorVersion@@3KB")]
 #[cfg_attr(not(windows), no_mangle)]
-pub static kSaveGameMinorVersion: c_ulong = 283;
+pub static kSaveGameMinorVersion: u32 = 283;
 
 // ---- the members' paths: #[repr(C)] mirrors of the C++ classes, for the offsets only (never instantiated)
 
@@ -269,7 +269,7 @@ struct GamePreferencesM {
 #[repr(C)]
 struct PathManagerM {
     mRust: *mut c_void,
-    mLC8: core::ffi::c_long,
+    mLC8: i32,
 }
 
 /// `EEAIContinentManager`: the Rust record (no vtable since player/tech round 9).

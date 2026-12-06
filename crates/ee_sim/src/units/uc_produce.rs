@@ -10,7 +10,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::uc_body::*;
-use std::os::raw::c_long;
 
 // ---- the statements (from 100; `class` the producing class, `unit` the producer)
 /// `unit->GetPlayer()->GetExtraPopulation(b)`
@@ -205,8 +204,8 @@ fn identity() -> [[f32; 4]; 4] {
     m
 }
 
-fn long(value: i64) -> c_long {
-    value as c_long
+fn long(value: i64) -> i32 {
+    value as i32
 }
 
 /// `UMFloor` (cu_body.rs's)

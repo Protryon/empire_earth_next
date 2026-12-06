@@ -11,7 +11,7 @@ struct Obj {
     name: String,
     refs: i32,
     completion: usize,
-    op_type: c_long,
+    op_type: i32,
     derived: bool,
     /// what HandleReply answers, in turn (None: a ReadBufferException)
     replies: Vec<Option<i32>>,
@@ -34,7 +34,7 @@ fn obj<'a>(p: usize) -> &'a mut Obj {
     // SAFETY: the test's leaked objects
     unsafe { &mut *(p as *mut Obj) }
 }
-fn new_obj(name: &str, op_type: c_long, replies: &[Option<i32>]) -> usize {
+fn new_obj(name: &str, op_type: i32, replies: &[Option<i32>]) -> usize {
     Box::into_raw(Box::new(Obj {
         name: name.into(),
         refs: 0,
@@ -67,7 +67,7 @@ unsafe extern "C" fn op_completion(p: *mut c_void) -> *mut c_void {
 unsafe extern "C" fn op_set_completion(p: *mut c_void, c: *mut c_void) {
     obj(p as usize).completion = c as usize;
 }
-unsafe extern "C" fn op_type(p: *mut c_void) -> c_long {
+unsafe extern "C" fn op_type(p: *mut c_void) -> i32 {
     obj(p as usize).op_type
 }
 unsafe extern "C" fn op_derived(p: *mut c_void) -> bool {
@@ -93,7 +93,7 @@ unsafe extern "C" fn handle_reply(
         }
     }
 }
-unsafe extern "C" fn op_end(p: *mut c_void, unsolicited: bool, status: c_long) {
+unsafe extern "C" fn op_end(p: *mut c_void, unsolicited: bool, status: i32) {
     let how = if unsolicited { "force finish" } else { "finish" };
     log(format!("{how} {} {status} via {}", name(p as usize), name(obj(p as usize).completion)));
 }

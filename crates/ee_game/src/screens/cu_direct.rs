@@ -8,7 +8,7 @@
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
-use core::ffi::{c_ulong, c_void};
+use core::ffi::c_void;
 use std::sync::Mutex;
 
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeRectangle, GeTransformation, GeVector};
@@ -59,7 +59,7 @@ fn state<R>(f: impl FnOnce(&mut State) -> R) -> R {
 }
 
 fn on(screen: u32) -> Rast {
-    rast::rast_on(screen as c_ulong)
+    rast::rast_on(screen as u32)
 }
 
 /// The frame's viewport (`gU4E8F08`).
@@ -121,13 +121,13 @@ pub(crate) fn cu_set_ambient_intensity(v: f32, screen: u32) {
     on(screen).set_ambient_intensity(v)
 }
 pub(crate) fn cu_set_lighting(v: u64, screen: u32) {
-    on(screen).set_lighting(v as c_ulong as u32)
+    on(screen).set_lighting(v as u32 as u32)
 }
 pub(crate) fn cu_set_zbuffer(v: u64, screen: u32) {
-    on(screen).set_z_buffer(v as c_ulong as u32)
+    on(screen).set_z_buffer(v as u32 as u32)
 }
 pub(crate) fn cu_set_zcompare(v: u64, screen: u32) {
-    on(screen).set_z_compare(v as c_ulong as u32)
+    on(screen).set_z_compare(v as u32 as u32)
 }
 pub(crate) fn cu_restore_viewport(screen: u32) {
     if let Some(v) = state(|s| s.viewport) {
@@ -303,7 +303,7 @@ pub(crate) fn cu_execute(
             x,
             y,
             hit,
-            modifiers as c_ulong as u32,
+            modifiers as u32 as u32,
             facing,
             angle,
             dragged,
@@ -344,7 +344,7 @@ pub(crate) fn cu_coordinate(cu: usize, index: u32, u: f32, v: f32) {
 fn polygon_index(cu: usize, polygon: u32, corner: u32, vertex: u32) {
     let pa = array_rust(model_part(cu, ee_render::ge::modobj::EeGeModPtr::PolygonArrays));
     // SAFETY: the model's live polygon array
-    unsafe { ee_render::geval::vertarr::ee_ge_pa_set_index(pa.cast(), polygon, corner, vertex as c_ulong) }
+    unsafe { ee_render::geval::vertarr::ee_ge_pa_set_index(pa.cast(), polygon, corner, vertex as u32) }
 }
 pub(crate) fn cu_vertex1(cu: usize, polygon: u32, vertex: u32) {
     polygon_index(cu, polygon, 0, vertex)
@@ -359,7 +359,7 @@ fn material(cu: usize) -> *mut ee_render::ge::smallobj::EeGeMat {
     // SAFETY: the model's live material
     unsafe { cppobj::counted(model_part(cu, ee_render::ge::modobj::EeGeModPtr::Materials)) }
 }
-fn material_set(cu: usize, field: ee_render::ge::smallobj::EeGeMatField, value: c_ulong) {
+fn material_set(cu: usize, field: ee_render::ge::smallobj::EeGeMatField, value: u32) {
     // SAFETY: the model's live material
     unsafe { ee_render::ge::smallobj::ee_ge_mat_set(material(cu), field, 0, value) }
 }

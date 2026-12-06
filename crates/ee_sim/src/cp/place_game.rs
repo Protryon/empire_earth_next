@@ -8,7 +8,6 @@
 #![allow(clippy::too_many_arguments)]
 
 use std::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 
 use super::events::{self as ev, PlayerHost};
 use super::fields::EeCpFields;
@@ -28,7 +27,7 @@ pub struct EeCpPlaceCtx {
     /// the player's record (`static_cast<EeCpFields*>(player)`)
     pub fields: *mut EeCpFields,
     /// `mPlacement->mTownCenterTile`'s `mX`, `mY` (null: no placement)
-    pub town: *mut c_long,
+    pub town: *mut i32,
     /// `mPlacement->mRust` (null: no placement)
     pub placement: *mut EeCpPlacement,
     /// `EESimCaptureRecord::Active()`: the tile lists go through the noted entry points (their TEST ONLY notes)
@@ -300,8 +299,8 @@ impl PlaceHost for Game {
         let p = self.ctx().town;
         // SAFETY: as above
         unsafe {
-            *p = t[0] as c_long;
-            *p.add(1) = t[1] as c_long;
+            *p = t[0] as i32;
+            *p.add(1) = t[1] as i32;
         }
     }
     fn passability(&mut self) -> i32 {
@@ -651,7 +650,7 @@ impl PlayerHost for Game {
         super::player_game::is_deathmatch()
     }
     fn cheat_on(&mut self, cheat: i32) -> bool {
-        crate::ai::personality::cheat_on(self.ctx().player_id as u64, cheat as std::os::raw::c_long)
+        crate::ai::personality::cheat_on(self.ctx().player_id as u64, cheat as i32)
     }
     fn num_teams(&mut self) -> u32 {
         crate::app::teams_ffi::count() as u32
@@ -720,8 +719,7 @@ impl PlayerHost for Game {
         let key = |c: u64| {
             let mut t = [0i32; 2];
             lists::get_center(&mut Game { ctx }, c, &mut t);
-            let (dx, dy) =
-                ((from[0] as c_long).wrapping_sub(t[0] as c_long), (from[1] as c_long).wrapping_sub(t[1] as c_long));
+            let (dx, dy) = ((from[0] as i32).wrapping_sub(t[0] as i32), (from[1] as i32).wrapping_sub(t[1] as i32));
             dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
         };
         crate::units::msvc_sort::sort_by(&mut order, |&a, &b| key(a) < key(b));
@@ -744,7 +742,7 @@ impl PlayerHost for Game {
             .then_some((ai_kind as i32, unit_type as i32))
     }
     fn history_push(&mut self, unit_type: u32, epoch: i32) {
-        self.ctx().record().lists_mut().history.push((unit_type as c_ulong, epoch as c_long));
+        self.ctx().record().lists_mut().history.push((unit_type as u32, epoch as i32));
     }
     fn is_epoch(&mut self, id: i32) -> bool {
         self.q(EE_CP_PLAYER_IS_EPOCH, 0, &[id as i64]) != 0
@@ -1026,7 +1024,7 @@ pub fn avoids_enemies(ctx: &EeCpPlaceCtx, unit: u64) -> bool {
 pub(crate) fn map_characteristics() -> u32 {
     // SAFETY: a read of the world's map
     let t = unsafe { crate::world::WorldRead::begin() };
-    let flags: std::os::raw::c_ulong = crate::world::WorldView::global(&t)
+    let flags: u32 = crate::world::WorldView::global(&t)
         .and_then(|w| w.map())
         .map_or(0, |m| crate::world_field!(m.fields(), mMapCharacteristics));
     flags as u32

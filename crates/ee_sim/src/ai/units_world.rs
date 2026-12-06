@@ -7,7 +7,6 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use std::ffi::c_void;
-use std::os::raw::c_long;
 
 use super::more;
 use super::*;
@@ -41,7 +40,7 @@ fn cpp(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_void) -> i6
 pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_void) -> Option<i64> {
     let _ = c;
     Some(match op {
-        more::EE_AI_UNITS_HOST_ENEMY_NEAR_ALL => enemy_near_all(me, a as c_long, b as c_long) as i64,
+        more::EE_AI_UNITS_HOST_ENEMY_NEAR_ALL => enemy_near_all(me, a as i32, b as i32) as i64,
         more::EE_AI_UNITS_HOST_CITIZEN_UPGRADE => i64::from(citizen_upgrade(me, a)),
         more::EE_AI_UNITS_HOST_TRIBUTE => {
             let to = {
@@ -138,9 +137,9 @@ unsafe fn place(me: *mut c_void, p: &mut more::EeAiUnitsPlace) -> bool {
         &units,
         p.site as i32,
     );
-    p.out_x = found.x as c_long;
-    p.out_y = found.y as c_long;
-    p.out_gap = found.gap as c_long;
+    p.out_x = found.x as i32;
+    p.out_y = found.y as i32;
+    p.out_gap = found.gap as i32;
     let result = found.found != 0;
     scope.i(i64::from(result)).i(p.out_x as i64).i(p.out_y as i64).i(p.out_gap as i64);
     // SAFETY: the open scope; the live computer player
@@ -151,18 +150,18 @@ unsafe fn place(me: *mut c_void, p: &mut more::EeAiUnitsPlace) -> bool {
 /// The classic build manager's HasEnemyNear through the fog (the manifest's "sees_all"): every armed unit not the
 /// player's in the influence regions round the tile (one tile on small island and planet maps), idle searchers left
 /// out -> their count (the enemy influence when it is 0 or less).
-fn enemy_near_all(me: *mut c_void, x: c_long, y: c_long) -> c_long {
+fn enemy_near_all(me: *mut c_void, x: i32, y: i32) -> i32 {
     let (table, size) = mod_host_influence();
     let table = table as *const crate::cp::influence::EeCpInfluence;
     if table.is_null() {
         return 0;
     }
-    let size = size as c_long;
+    let size = size as i32;
     let t = unsafe { WorldRead::begin() };
     let Some(w) = WorldView::global(&t) else { return 0 };
     let Some(map) = w.map() else { return 0 };
-    let flags: std::os::raw::c_ulong = crate::world_field!(map.fields(), mMapCharacteristics);
-    let height: c_long = crate::world_field!(map.rts(), mL195610);
+    let flags: u32 = crate::world_field!(map.fields(), mMapCharacteristics);
+    let height: i32 = crate::world_field!(map.rts(), mL195610);
     let small = (flags & 1 == 1 || flags & 4 == 4) && height <= 0x2a;
     let r = if small { 1 } else { size };
     let (left, right, top, bottom) = (x - r, x + r, y - r, y + r);
@@ -185,13 +184,13 @@ fn enemy_near_all(me: *mut c_void, x: c_long, y: c_long) -> c_long {
     }
     // SAFETY: the map's live regions
     let units = unsafe { &*units_table }.collect(left as i32, top as i32, right as i32, bottom as i32);
-    let mut n: c_long = 0;
+    let mut n: i32 = 0;
     for &u in &units {
         // SAFETY: the regions' live complex units
         let Some(v) = (unsafe { UnitView::of(&t, u as u64) }) else { continue };
         let theirs = v.player().is_none_or(|q| q.handle() != me as u64);
         let attack: f32 = v.stats().map_or(0.0, |s| crate::world_field!(s.fields(), mAttack));
-        let timer: c_long = crate::world_field!(v.complex(), mTargetSearchTimer);
+        let timer: i32 = crate::world_field!(v.complex(), mTargetSearchTimer);
         if theirs && attack != 0.0 && timer <= 60000 {
             n += 1;
         }

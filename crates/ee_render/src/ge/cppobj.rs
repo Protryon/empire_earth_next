@@ -13,7 +13,7 @@
 //!
 //! No reference made here is held across a call into C++.
 
-use std::ffi::{c_char, c_ulong, c_void};
+use std::ffi::{c_char, c_void};
 
 use ee_base::ustring::{EeUString, EeUWideString};
 
@@ -23,7 +23,7 @@ pub struct CppCounted {
     /// The class's kind (`UReferenceCounter::mKind`, ee_base util refcount.rs).
     pub kind: usize,
     /// `mReferenceCount`.
-    pub count: c_ulong,
+    pub count: u32,
     /// The Rust object (`mRust`).
     pub rust: *mut c_void,
 }
@@ -33,9 +33,9 @@ pub struct CppCounted {
 #[repr(C)]
 pub struct CppSurface {
     pub counted: CppCounted,
-    pub logical_shift: c_ulong,
-    pub logical_width: c_ulong,
-    pub logical_height: c_ulong,
+    pub logical_shift: u32,
+    pub logical_width: u32,
+    pub logical_height: u32,
 }
 
 /// `GESurface::GetWidth()` (`height` false) / `GetHeight()`: its logical size (`ee_dx7sf_logical_size`'s, over the
@@ -43,7 +43,7 @@ pub struct CppSurface {
 ///
 /// # Safety
 /// `cpp` is a live `GESurface` over a Rust surface.
-pub unsafe fn surface_logical_size(cpp: usize, height: bool) -> c_ulong {
+pub unsafe fn surface_logical_size(cpp: usize, height: bool) -> u32 {
     // SAFETY: the caller's contract
     unsafe {
         let s = &*(cpp as *const CppSurface);
@@ -90,7 +90,7 @@ pub unsafe fn release(cpp: usize) {
 ///
 /// # Safety
 /// `cpp` is a live reference-counted object.
-pub unsafe fn reference_count(cpp: usize) -> c_ulong {
+pub unsafe fn reference_count(cpp: usize) -> u32 {
     // SAFETY: the caller's contract
     unsafe { (*(cpp as *const CppCounted)).count }
 }
@@ -112,7 +112,7 @@ pub unsafe fn plain<T>(cpp: usize) -> *mut T {
 #[repr(C)]
 pub struct CppScreen {
     pub texture_manager: *mut c_void,
-    pub rasterizer_index: c_ulong,
+    pub rasterizer_index: u32,
     pub dx7: *mut c_void,
 }
 
@@ -146,7 +146,7 @@ pub unsafe fn indices(array: usize) -> *const u16 {
 ///
 /// # Safety
 /// `array` is a live vertex array over a Rust array.
-pub unsafe fn vertex_type(array: usize) -> c_ulong {
+pub unsafe fn vertex_type(array: usize) -> u32 {
     // SAFETY: the caller's contract
     unsafe {
         crate::ge::vertarr::ee_ge_va_type(
@@ -221,7 +221,7 @@ pub unsafe fn str_text(s: usize) -> *const c_char {
 ///
 /// # Safety
 /// `s` is a live `UString`.
-pub unsafe fn str_length(s: usize) -> c_ulong {
+pub unsafe fn str_length(s: usize) -> u32 {
     // SAFETY: the caller's contract
     unsafe { ustr(s).length }
 }
@@ -230,7 +230,7 @@ pub unsafe fn str_length(s: usize) -> c_ulong {
 ///
 /// # Safety
 /// `s` is a live `UString`.
-pub unsafe fn str_size_of(s: usize) -> c_ulong {
+pub unsafe fn str_size_of(s: usize) -> u32 {
     // SAFETY: the caller's contract
     unsafe { ee_base::ustring::ee_ustring_size_of(ustr(s)) }
 }
@@ -271,7 +271,7 @@ pub unsafe fn wstr_text(s: usize) -> *const c_char {
 ///
 /// # Safety
 /// `s` is a live `UWideString`.
-pub unsafe fn wstr_length(s: usize) -> c_ulong {
+pub unsafe fn wstr_length(s: usize) -> u32 {
     // SAFETY: the caller's contract
     unsafe { wstr(s).length }
 }
@@ -280,7 +280,7 @@ pub unsafe fn wstr_length(s: usize) -> c_ulong {
 ///
 /// # Safety
 /// `s` is a live `UWideString`.
-pub unsafe fn wstr_bytes(s: usize) -> c_ulong {
+pub unsafe fn wstr_bytes(s: usize) -> u32 {
     // SAFETY: the caller's contract
     unsafe { wstr(s).byte_length }
 }
@@ -341,7 +341,7 @@ pub mod owned {
     }
 
     /// `new UWideString(characters)`.
-    pub fn wstr_new(characters: c_ulong) -> usize {
+    pub fn wstr_new(characters: u32) -> usize {
         Box::into_raw(Box::new(CppUWideString { rec: ee_uwstring_new_characters(characters) })) as usize
     }
 
@@ -480,7 +480,7 @@ pub mod made {
 
     /// `new GEVertexArray(kind, count)` (`NULL` if `kind > 1`).
     #[allow(clippy::unnecessary_cast)]
-    pub fn vertex_array_make(kind: c_ulong, count: c_ulong) -> *mut c_void {
+    pub fn vertex_array_make(kind: u32, count: u32) -> *mut c_void {
         if kind > 1 {
             return core::ptr::null_mut();
         }
@@ -507,7 +507,7 @@ pub mod made {
 
     /// `new GEPolygonArray(count)`.
     #[allow(clippy::unnecessary_cast)]
-    pub fn polygon_array_make(count: c_ulong) -> *mut c_void {
+    pub fn polygon_array_make(count: u32) -> *mut c_void {
         let rust = crate::geval::vertarr::ee_ge_pa_new(count as u32);
         // SAFETY: fresh polygon array
         let data = unsafe { crate::geval::vertarr::ee_ge_pa_indices(rust) };
@@ -541,7 +541,7 @@ pub mod made {
     ///
     /// # Safety
     /// `name` is a live `const UString*`.
-    pub unsafe fn font_make(name: *const c_void, size: c_ulong, style: c_ulong, quality: c_ulong) -> *mut c_void {
+    pub unsafe fn font_make(name: *const c_void, size: u32, style: u32, quality: u32) -> *mut c_void {
         // SAFETY: the deletion frees what this makes
         let kind = unsafe { ee_ref_kind(EeRefKind::GeFontRust, font_free) };
         let b = Box::into_raw(Box::new(CppCounted { kind, count: 1, rust: core::ptr::null_mut() }));
@@ -572,7 +572,7 @@ pub mod made {
     ///
     /// # Safety
     /// `rasterizer` and `font` are live C++ objects.
-    pub unsafe fn font_bitmap_make(rasterizer: *mut c_void, font: *mut c_void, screen: c_ulong) -> *mut c_void {
+    pub unsafe fn font_bitmap_make(rasterizer: *mut c_void, font: *mut c_void, screen: u32) -> *mut c_void {
         // SAFETY: the deletion frees what this makes
         let kind = unsafe { ee_ref_kind(EeRefKind::GeFontBitmapRust, font_bitmap_free) };
         let b = Box::into_raw(Box::new(CppCounted { kind, count: 1, rust: core::ptr::null_mut() }));
@@ -590,7 +590,7 @@ pub mod made {
     }
 
     /// `new GEMaterial(screens, lods)`.
-    pub fn material_make(screens: c_ulong, lods: c_ulong) -> *mut c_void {
+    pub fn material_make(screens: u32, lods: u32) -> *mut c_void {
         // SAFETY: the deletion frees what this makes
         let kind = unsafe { ee_ref_kind(EeRefKind::GeMaterialRust, material_free) };
         let b = Box::into_raw(Box::new(CppCounted { kind, count: 1, rust: core::ptr::null_mut() }));
@@ -636,9 +636,9 @@ pub mod made {
     /// # Safety
     /// `counts` has 6 elements, `name` is a live `const UString*`, `manager` a live `GEModelManager*`.
     pub unsafe fn model_make_counts(
-        counts: *const c_ulong,
+        counts: *const u32,
         name: *const c_void,
-        flags: c_ulong,
+        flags: u32,
         manager: *mut c_void,
     ) -> *mut c_void {
         // SAFETY: the deletion frees what this makes
@@ -868,7 +868,7 @@ pub mod testing {
     }
 
     /// `new UWideString(capacity)` as the tests' hosts make it.
-    pub fn new_uwstring(characters: c_ulong) -> usize {
+    pub fn new_uwstring(characters: u32) -> usize {
         let s =
             Box::into_raw(Box::new(CppUWideString { rec: ee_base::ustring::ee_uwstring_new_characters(characters) }));
         s as usize

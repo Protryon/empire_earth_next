@@ -6,7 +6,6 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use std::ffi::c_void;
-use std::os::raw::c_long;
 
 use super::case_ops::{EE_AI_UNITS_HOST_NODE_COST_AT, EE_AI_UNITS_HOST_NODE_HAS_DATA, EE_AI_UNITS_HOST_NODE_OF};
 use super::more::{
@@ -25,7 +24,7 @@ use crate::tech::tree_objects as to;
 /// `me` is a live player with its tree.
 unsafe fn node_of(me: *mut c_void, id: i64) -> usize {
     // SAFETY: the contract
-    unsafe { to::tree_get(to::player_tree(me as usize) as *mut _, id as c_long) as usize }
+    unsafe { to::tree_get(to::player_tree(me as usize) as *mut _, id as i32) as usize }
 }
 
 /// The node's walk answer (`GetIsAvailable`, `GetIsObsolete`).
@@ -63,10 +62,10 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64) -> Option<i64>
             EE_AI_UNITS_HOST_NODE_OF => node_of(me, a) as i64,
             EE_AI_UNITS_HOST_NODE_AVAILABLE => test(n, false),
             EE_AI_UNITS_HOST_NODE_OBSOLETE => test(n, true),
-            EE_AI_UNITS_HOST_IS_EPOCH_ID => i64::from(crate::tech::tech_ids::is_epoch_id(a as c_long as i32)),
+            EE_AI_UNITS_HOST_IS_EPOCH_ID => i64::from(crate::tech::tech_ids::is_epoch_id(a as i32 as i32)),
             EE_AI_UNITS_HOST_EPOCH_COUNT => crate::tech::tech_ids::epoch_count() as i64,
             EE_AI_UNITS_HOST_NODE_HAS_DATA => i64::from(!(*to::node(n)).mData.is_null()),
-            EE_AI_UNITS_HOST_NODE_COST_AT => (*(*to::node(n)).mData).mCosts[(2 + b as c_long) as usize] as i64,
+            EE_AI_UNITS_HOST_NODE_COST_AT => (*(*to::node(n)).mData).mCosts[(2 + b as i32) as usize] as i64,
             EE_AI_UNITS_HOST_NODE_EVENT => (*(*to::node(n)).mData).mResearchedEvent as i64,
             _ => return None,
         })

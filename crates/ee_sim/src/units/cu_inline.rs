@@ -2,9 +2,7 @@
 //! carrier (the `mPreviousPart` chain) and the velocity setter (`mVelocity`, `mF21C` against the stats' `mBC`). Both
 //! read only record fields, so they are Rust's whole; the C++ members are one call each.
 
-use crate::world::layout::layout;
-use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
-use crate::world::unit_fields::{EeCxxComplexUnit, EeCxxUnitClassUpgrade, EeUnitsComplexUnitFields, EeUnitsUnitFields};
+use crate::world::unit_fields::{EeCxxComplexUnit, EeUnitsComplexUnitFields, EeUnitsUnitFields};
 
 /// The complex record of a complex unit (its address plus the layout's record offset).
 fn complex_of(unit: *mut EeCxxComplexUnit, at: u64) -> *mut EeUnitsComplexUnitFields {

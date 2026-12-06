@@ -14,7 +14,6 @@
 
 use std::cell::Cell;
 use std::ffi::{c_char, CStr};
-use std::os::raw::{c_long, c_ulong};
 
 use crate::app::capture_record::{fnv, Record, FNV_BASIS};
 use crate::scenario::fields::{
@@ -207,7 +206,7 @@ pub struct EeScenarioCapObjectBefore {
 pub struct EeScenarioCapTriggerBefore {
     pub mIsOn: bool,
     pub mHasFired: bool,
-    pub mStart: c_ulong,
+    pub mStart: u32,
 }
 
 thread_local! {
@@ -678,7 +677,7 @@ fn effect_unit<W: CaptureWorld>(r: &mut R<'_, W>, id: u32) {
     }
 }
 
-fn effect_object<W: CaptureWorld>(r: &mut R<'_, W>, m: u64, index: c_ulong) {
+fn effect_object<W: CaptureWorld>(r: &mut R<'_, W>, m: u64, index: u32) {
     let o = r.ptr(EE_SCENARIO_CAP_OBJECT_AT, m, index as u32 as i64);
     if o == 0 {
         r.u32(0xffff_ffff);
@@ -855,10 +854,10 @@ pub fn update<W: CaptureWorld>(w: &mut W, m: u64, human: bool, version: EeScenar
 /// SMPA: a Set Player Attribute (`player` an index into `mPlayers`).
 pub fn player_attribute<W: CaptureWorld>(
     w: &mut W,
-    player: c_long,
-    attribute: c_ulong,
-    mode: c_long,
-    amount: c_long,
+    player: i32,
+    attribute: u32,
+    mode: i32,
+    amount: i32,
     seed: u32,
     version: EeScenarioCapVersion,
 ) {
@@ -870,7 +869,7 @@ pub fn player_attribute<W: CaptureWorld>(
     r.u32(seed);
     let now = r.seed();
     r.u32(now);
-    let p = if (0..crate::world::view::EE_WORLD_PLAYER_SLOTS as c_long).contains(&player) {
+    let p = if (0..crate::world::view::EE_WORLD_PLAYER_SLOTS as i32).contains(&player) {
         r.ptr(EE_SCENARIO_CAP_PLAYER, 0, player as i64)
     } else {
         0
@@ -927,7 +926,7 @@ pub unsafe fn tokens<W: CaptureWorld>(w: &mut W, text: *const c_char, result: *c
 pub fn placement<W: CaptureWorld>(
     w: &mut W,
     object: u64,
-    unit_type: c_ulong,
+    unit_type: u32,
     random: bool,
     result: bool,
     x: f32,
@@ -951,8 +950,8 @@ pub fn placement<W: CaptureWorld>(
 #[allow(clippy::too_many_arguments)]
 pub fn unit_change<W: CaptureWorld>(
     w: &mut W,
-    kind: c_long,
-    args: &[c_long; 7],
+    kind: i32,
+    args: &[i32; 7],
     unit: u64,
     player: u64,
     upgrade: u64,

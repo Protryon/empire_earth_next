@@ -715,24 +715,24 @@ unsafe fn load_with<H: SaveHost>(
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsFinishLoadIn {
     /// `mStats->mMaxHitPoints` (the last hit points' fraction)
-    pub max_hit_points: std::os::raw::c_long,
+    pub max_hit_points: i32,
     /// `mStats->mFlightTime`
-    pub flight_time: std::os::raw::c_long,
+    pub flight_time: i32,
     /// `GetUnitClass()->mGarrisonCapacity`
-    pub garrison_capacity: std::os::raw::c_long,
+    pub garrison_capacity: i32,
     /// `mStats->mPower`
-    pub power: std::os::raw::c_long,
+    pub power: i32,
 }
 
 /// The float a load left in a `long`'s first four bytes (`memcpy(&theFraction, &this->m, 4)`; little-endian).
-fn bits_of(value: std::os::raw::c_long) -> f32 {
+fn bits_of(value: i32) -> f32 {
     f32::from_bits(value as u32)
 }
 
 /// One fraction back into an amount: `(long)(fraction * maximum + 0.00001f)`, at least 1 when the fraction is not 0.
 #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
-fn amount(fraction: f32, product: f32) -> std::os::raw::c_long {
-    let v = (product + 0.00001) as std::os::raw::c_long;
+fn amount(fraction: f32, product: f32) -> i32 {
+    let v = (product + 0.00001) as i32;
     if fraction != 0.0 && v == 0 {
         1
     } else {
@@ -753,9 +753,9 @@ pub fn finish_fractions(cx: &mut EeUnitsComplexUnitFields, input: &EeUnitsFinish
 }
 
 /// `EEUnit::FinishLoad`'s hit points (0x629973): rounded by `UMFloatToLong` (the UCRT's `lrintf`), unlike the four.
-pub fn finish_hit_points(unit: &mut EeUnitsUnitFields, max_hit_points: std::os::raw::c_long) {
+pub fn finish_hit_points(unit: &mut EeUnitsUnitFields, max_hit_points: i32) {
     let f = bits_of(unit.mHitPoints);
-    let v = ee_base::math::um::lrintf(max_hit_points as f32 * f + 0.00001) as std::os::raw::c_long;
+    let v = ee_base::math::um::lrintf(max_hit_points as f32 * f + 0.00001) as i32;
     unit.mHitPoints = if f != 0.0 && v == 0 { 1 } else { v };
 }
 
@@ -772,7 +772,7 @@ pub unsafe fn ee_units_unit_finish_fractions(cx: *mut EeUnitsComplexUnitFields, 
 ///
 /// # Safety
 /// `unit` is the unit's live record.
-pub unsafe fn ee_units_unit_finish_hit_points(unit: *mut EeUnitsUnitFields, max_hit_points: std::os::raw::c_long) {
+pub unsafe fn ee_units_unit_finish_hit_points(unit: *mut EeUnitsUnitFields, max_hit_points: i32) {
     // SAFETY: the caller's contract
     unsafe { finish_hit_points(&mut *unit, max_hit_points) };
 }

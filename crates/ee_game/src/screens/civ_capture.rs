@@ -12,7 +12,7 @@
 //!   CVAF  after one `EEApplyCivilizationFile`: the name, the player's fields, the result, its civilization after
 //! The tech tree's own records (the player's, an upgrade's, a tree's) are gamecpp tech_capture.rs'.
 
-use core::ffi::{c_char, c_long};
+use core::ffi::c_char;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use ee_sim::tech::civ::EeTechCivEntry;
@@ -89,7 +89,7 @@ fn class_upgrade<C: Cpp + ?Sized>(c: &mut C, r: &mut Record, player: usize, kind
 }
 
 /// The player of index `index` (0 for none: outside 0..17).
-fn player_of<C: Cpp + ?Sized>(c: &mut C, index: c_long) -> usize {
+fn player_of<C: Cpp + ?Sized>(c: &mut C, index: i32) -> usize {
     if (0..17).contains(&index) {
         c.civc_player(index as i64)
     } else {
@@ -155,7 +155,7 @@ fn manager<C: Cpp + ?Sized>(c: &mut C, commit: &mut impl FnMut(u32, &[u8])) {
 /// CVAP's state between `ApplyUpgrade`'s two halves.
 pub(crate) struct Apply {
     upgrade: u32,
-    player: c_long,
+    player: i32,
     types: Vec<i64>,
     record: Record,
 }
@@ -164,7 +164,7 @@ pub(crate) struct Apply {
 pub(crate) fn apply_begin<C: Cpp + ?Sized>(
     c: &mut C,
     upgrade: u32,
-    player: c_long,
+    player: i32,
     manager_done: &AtomicBool,
     commit: &mut impl FnMut(u32, &[u8]),
 ) -> Option<Box<Apply>> {
@@ -228,7 +228,7 @@ pub(crate) fn load<C: Cpp + ?Sized>(
     c: &mut C,
     name: &[u8],
     user: bool,
-    result: c_long,
+    result: i32,
     civ_name: &[u8],
     upgrades: &[u32],
     commit: &mut impl FnMut(u32, &[u8]),
@@ -255,7 +255,7 @@ pub(crate) fn apply_file<C: Cpp + ?Sized>(
     c: &mut C,
     name: &[u8],
     player: usize,
-    result: c_long,
+    result: i32,
     commit: &mut impl FnMut(u32, &[u8]),
 ) {
     if !c.aec_active() {

@@ -4,7 +4,7 @@
 //! C++ still calls (the place fills, the two sorts' comparisons, `EESETriggerJump`).
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use core::ffi::{c_long, c_ulong, c_void};
+use core::ffi::c_void;
 
 use ee_base::ustring::{ee_uwstring_assign, EeUWideStringObj};
 use ee_ui::comboobj::EeUiComboCall;
@@ -121,7 +121,7 @@ pub(crate) fn scenario_manager() -> *mut c_void {
 }
 
 /// `gWorld.mScenarioManager->GetEntry(list, index)` (0 past the end).
-pub(crate) fn scenario_entry(list: u32, index: c_ulong) -> usize {
+pub(crate) fn scenario_entry(list: u32, index: u32) -> usize {
     let m = scenario_manager();
     ee_sim::scenario::entry::manager_lists(m).list(list).get(index as usize).copied().unwrap_or(0)
 }
@@ -130,17 +130,17 @@ pub(crate) fn scenario_entry(list: u32, index: c_ulong) -> usize {
 ///
 /// # Safety
 /// `p` holds `n` ids (or `n` is not positive).
-unsafe fn ids_in(p: usize, n: i32) -> Vec<c_ulong> {
+unsafe fn ids_in(p: usize, n: i32) -> Vec<u32> {
     if n <= 0 {
         return Vec::new();
     }
     // SAFETY: the contract
-    unsafe { core::slice::from_raw_parts(p as *const u32, n as usize) }.iter().map(|&v| v as c_ulong).collect()
+    unsafe { core::slice::from_raw_parts(p as *const u32, n as usize) }.iter().map(|&v| v as u32).collect()
 }
 
 thread_local! {
     /// `sSeobUnits`: the object's units `EE_SCREENS_SEOBX_UNITS_GET` keeps.
-    static SEOB_UNITS: core::cell::RefCell<Vec<c_ulong>> = const { core::cell::RefCell::new(Vec::new()) };
+    static SEOB_UNITS: core::cell::RefCell<Vec<u32>> = const { core::cell::RefCell::new(Vec::new()) };
 }
 
 /// The statements on the scenario's records (were the statement hosts' cases: the elements' texts, numbers and
@@ -173,8 +173,8 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
     // `(int64_t)(unsigned long)i[k]` as the trigger's members take it
     // SAFETY: the statement's contract
     let text_in = || unsafe { bytes(p[1], i[0]) };
-    let index = |v: i32| v as u32 as c_ulong;
-    let ul = |v: i32| v as c_ulong as i64;
+    let index = |v: i32| v as u32 as u32;
+    let ul = |v: i32| v as u32 as i64;
     let none = core::ptr::null_mut();
     // SAFETY: (every read and write) the live element or manager the statement names, as the C++ statements did
     unsafe {
@@ -202,7 +202,7 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
         let member = |m: u32, k: i64, a: i64, b: i64, c: i64| ee_scenario_trigger_member(e, m, k, a, b, c);
         let manager = scenario_manager;
         use crate::tech_tree::objects::{get, global_tree, node_data};
-        let tech = |id: i32| get(global_tree(), id as c_long);
+        let tech = |id: i32| get(global_tree(), id as i32);
         let class = |k: i32| &*crate::gamecpp::records::uc_fields(crate::gamecpp::records::uc_at(k as usize));
         Some(match op {
             // ee_screenscpp_seetx: the elements and their texts
@@ -264,10 +264,10 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
             EE_SCREENS_SEETX_TECH_NODE => found(p, tech(i[0])),
             EE_SCREENS_SEETX_TECH_SHOWN => (*node_data(tech(i[0]))).mShowInEditor as i32,
             EE_SCREENS_SEETX_TECH_NO_UNIT => !(*node_data(tech(i[0]))).mMakesUnit as i32,
-            EE_SCREENS_SEETX_EPOCH_COUNT => ee_sim::tech::tech_ids::ee_tech_epoch_count() as c_long as i32,
+            EE_SCREENS_SEETX_EPOCH_COUNT => ee_sim::tech::tech_ids::ee_tech_epoch_count() as i32 as i32,
             // ee_screenscpp_seobx: the object
             EE_SCREENS_SEOBX_SET_PARENT => {
-                ee_scenario_en_object_set_parent(e, i[1] as c_long);
+                ee_scenario_en_object_set_parent(e, i[1] as i32);
                 0
             }
             EE_SCREENS_SEOBX_SET_NAME => {
@@ -309,7 +309,7 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
             EE_SCREENS_SETRX_EFFECT_OPERATOR => (*(p[0] as *const EeScenarioTEffectWrapper)).mOperator as i32,
             EE_SCREENS_SETRX_SET_CONDITION_OPERATOR | EE_SCREENS_SETRX_SET_EFFECT_OPERATOR => {
                 let k = (op == EE_SCREENS_SETRX_SET_EFFECT_OPERATOR) as i64;
-                member(EE_SCENARIO_TRM_SET_OPERATOR, k, ul(i[0]), i[1] as c_long as i64, 0);
+                member(EE_SCENARIO_TRM_SET_OPERATOR, k, ul(i[0]), i[1] as i32 as i64, 0);
                 0
             }
             EE_SCREENS_SETRX_DELETE_CONDITION | EE_SCREENS_SETRX_DELETE_EFFECT => {
@@ -319,10 +319,10 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
             }
             EE_SCREENS_SETRX_CONDITION_IS_OBJECT => {
                 let c = scenario_entry(EE_SCENARIO_LIST_CONDITIONS, index(i[0])) as *mut c_void;
-                (of::<EESMCondition>(c).mFields.mType == EE_SCENARIO_SM_CONDITION_OBJECT as c_ulong) as i32
+                (of::<EESMCondition>(c).mFields.mType == EE_SCENARIO_SM_CONDITION_OBJECT as u32) as i32
             }
             EE_SCREENS_SETRX_CONDITION_COUNT => {
-                manager_lists(manager()).list(EE_SCENARIO_LIST_CONDITIONS).len() as c_ulong as i32
+                manager_lists(manager()).list(EE_SCENARIO_LIST_CONDITIONS).len() as u32 as i32
             }
             GET_CONDITIONS => trigger().mConditions.mCount as i32,
             GET_EFFECTS => trigger().mEffects.mCount as i32,
@@ -331,7 +331,7 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
                 0
             }
             SET_DURATION => {
-                trigger().mFields.mConditionDuration = i[0] as c_long as c_ulong;
+                trigger().mFields.mConditionDuration = i[0] as i32 as u32;
                 0
             }
             SET_LOOPING => {
@@ -347,11 +347,11 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
                 0
             }
             EE_SCREENS_SETRX_SET_EFFECT => {
-                member(EE_SCENARIO_TRM_SET, 1, ul(i[0]), i[1] as c_long as c_ulong as i64, ul(i[2]));
+                member(EE_SCENARIO_TRM_SET, 1, ul(i[0]), i[1] as i32 as u32 as i64, ul(i[2]));
                 0
             }
             // ee_screenscpp_searx: the area
-            EE_SCREENS_SEARX_AREA => found(p, scenario_entry(EE_SCENARIO_LIST_AREAS, i[0] as c_ulong)),
+            EE_SCREENS_SEARX_AREA => found(p, scenario_entry(EE_SCENARIO_LIST_AREAS, i[0] as u32)),
             EE_SCREENS_SEARX_NAME => out(p, i, area().mName.bytes()),
             EE_SCREENS_SEARX_TEXT => out(p, i, area().mText.bytes()),
             EE_SCREENS_SEARX_RECT..=RECT_END => {
@@ -379,7 +379,7 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
                 0
             }
             EE_SCREENS_SEARX_SET_ANCHOR => {
-                ee_scenario_en_area_set_anchor(e, i[0] as c_long, i[1] as c_long);
+                ee_scenario_en_area_set_anchor(e, i[0] as i32, i[1] as i32);
                 0
             }
             _ => return None,
@@ -420,7 +420,7 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
                 0
             }
             EE_SCREENS_TRGX_R_COMBO_SELECT => {
-                direct::combo_call(c, EeUiComboCall::SetCurrentSelection, i[0] as u32 as c_ulong as isize, 0);
+                direct::combo_call(c, EeUiComboCall::SetCurrentSelection, i[0] as u32 as u32 as isize, 0);
                 0
             }
             EE_SCREENS_TRGX_R_LIST_CLEAR => {
@@ -432,18 +432,18 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
                 0
             }
             EE_SCREENS_TRGX_R_TRIGGER_EVENT => {
-                let e = direct::control_call(c, EeUiControlCall::TriggerEvent, i[0] as c_ulong as isize, 0);
+                let e = direct::control_call(c, EeUiControlCall::TriggerEvent, i[0] as u32 as isize, 0);
                 found(p, e as usize)
             }
             EE_SCREENS_TRGX_R_SET_TRIGGER => {
-                direct::control_call(c, EeUiControlCall::SetTrigger, i[0] as c_ulong as isize, p[1] as isize);
+                direct::control_call(c, EeUiControlCall::SetTrigger, i[0] as u32 as isize, p[1] as isize);
                 0
             }
             EE_SCREENS_TRGX_R_EVENT_CALL => {
                 direct::control_virtual(c, EeUiOp::FormEventCall, p[1] as isize, i[0] as isize, &mut [0.0; 4]);
                 0
             }
-            EE_SCREENS_TRGX_R_STRING => match resource_string(i[0] as c_ulong as i64) {
+            EE_SCREENS_TRGX_R_STRING => match resource_string(i[0] as u32 as i64) {
                 Some(t) => out(p, i, t),
                 None => -1,
             },
@@ -610,17 +610,17 @@ pub extern "C" fn ee_screens_trgx_fill_area_object(label: *mut c_void, combo: *m
 }
 
 /// `SeetTechNameLess`'s comparison ([`tech_less`]).
-pub fn ee_screens_trgx_tech_less(a: c_long, b: c_long) -> bool {
+pub fn ee_screens_trgx_tech_less(a: i32, b: i32) -> bool {
     trgx::tech_less(&mut live(), a, b)
 }
 
 /// `EESETSOUnitTypeNameLess`'s comparison ([`unit_type_less`]).
-pub fn ee_screens_trgx_unit_type_less(a: c_ulong, b: c_ulong) -> bool {
+pub fn ee_screens_trgx_unit_type_less(a: u32, b: u32) -> bool {
     trgx::unit_type_less(&mut live(), a, b)
 }
 
 /// `EESETriggerJump(kind, selection)` ([`trigger_jump`]).
-pub fn ee_screens_trgx_trigger_jump(kind: c_ulong, selection: c_ulong) {
+pub fn ee_screens_trgx_trigger_jump(kind: u32, selection: u32) {
     trgx::trigger_jump(&mut live(), kind, selection);
 }
 

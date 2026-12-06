@@ -30,8 +30,8 @@ mod tests {
     extern "C" {
         fn fread(buffer: *mut c_void, size: usize, count: usize, stream: *mut c_void) -> usize;
         fn fclose(stream: *mut c_void) -> i32;
-        fn fseek(stream: *mut c_void, offset: std::ffi::c_long, origin: i32) -> i32;
-        fn ftell(stream: *mut c_void) -> std::ffi::c_long;
+        fn fseek(stream: *mut c_void, offset: i32, origin: i32) -> i32;
+        fn ftell(stream: *mut c_void) -> i32;
     }
 
     fn cp(text: &str) -> *const c_char {

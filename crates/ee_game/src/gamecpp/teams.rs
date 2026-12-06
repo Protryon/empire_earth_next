@@ -6,7 +6,7 @@
 #![allow(clippy::missing_safety_doc)]
 #![allow(clippy::unnecessary_cast)] // c_ulong is u32 on Windows, u64 on LP64
 
-use std::ffi::{c_ulong, c_void};
+use std::ffi::c_void;
 use std::sync::Mutex;
 
 use ee_sim::app::teams::Teams;
@@ -119,8 +119,8 @@ pub fn helper_to_state(h: P) {
 /// LoadTeams: the team count and that many teams (`EETeam::Load`: its player count, the players, then the victory
 /// condition's old wonder list); the first read error (a failed count resizes nothing; the teams after a failure
 /// stay empty, a failed team keeps the players read so far, the rest 0).
-pub fn helper_load(h: P, major: c_ulong, minor: c_ulong, file: Pf) -> i64 {
-    let mut count: c_ulong = 0;
+pub fn helper_load(h: P, major: u32, minor: u32, file: Pf) -> i64 {
+    let mut count: u32 = 0;
     let mut r = file.read_ulong(&mut count);
     if r != PF_OK {
         return r;
@@ -136,15 +136,15 @@ pub fn helper_load(h: P, major: c_ulong, minor: c_ulong, file: Pf) -> i64 {
     r
 }
 
-fn load_team(players: &mut Vec<u32>, major: c_ulong, minor: c_ulong, file: Pf) -> i64 {
-    let mut n: c_ulong = 0;
+fn load_team(players: &mut Vec<u32>, major: u32, minor: u32, file: Pf) -> i64 {
+    let mut n: u32 = 0;
     let r = file.read_ulong(&mut n);
     if r != PF_OK {
         return r;
     }
     players.resize(n as usize, 0);
     for p in players.iter_mut() {
-        let mut v = *p as c_ulong;
+        let mut v = *p as u32;
         let r = file.read_ulong(&mut v);
         *p = v as u32;
         if r != PF_OK {
@@ -157,15 +157,15 @@ fn load_team(players: &mut Vec<u32>, major: c_ulong, minor: c_ulong, file: Pf) -
 /// SaveTeams: the team count and each team (`EETeam::Save`: its count and players); the first write error.
 pub fn helper_save(h: P, file: Pf) -> i64 {
     let saved = helper(h, |t| t.clone());
-    let mut r = file.write_ulong(saved.len() as c_ulong);
+    let mut r = file.write_ulong(saved.len() as u32);
     for players in &saved {
         if r != PF_OK {
             break;
         }
-        r = file.write_ulong(players.len() as c_ulong);
+        r = file.write_ulong(players.len() as u32);
         for &p in players {
             if r == PF_OK {
-                r = file.write_ulong(p as c_ulong);
+                r = file.write_ulong(p as u32);
             }
         }
     }

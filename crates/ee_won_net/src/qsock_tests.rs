@@ -60,8 +60,8 @@ unsafe extern "C" fn release(p: *mut c_void) {
 unsafe extern "C" fn completion_call(c: *mut c_void, op: *mut c_void) {
     log(format!("{} completes {} {}", obj(c).name, obj(op).name, obj(op).status));
 }
-unsafe extern "C" fn op_status(op: *mut c_void) -> c_long {
-    obj(op).status as c_long
+unsafe extern "C" fn op_status(op: *mut c_void) -> i32 {
+    obj(op).status as i32
 }
 unsafe extern "C" fn op_killed(op: *mut c_void) -> bool {
     obj(op).killed
@@ -84,7 +84,7 @@ unsafe extern "C" fn op_set_completion(op: *mut c_void, c: *mut c_void) {
 unsafe extern "C" fn op_set_timeout(op: *mut c_void, t: u32) {
     obj(op).timeout = t;
 }
-unsafe extern "C" fn op_run_async(op: *mut c_void, t: c_long) {
+unsafe extern "C" fn op_run_async(op: *mut c_void, t: i32) {
     log(format!("run {} {} via {}", obj(op).name, t, name(obj(op).completion)));
     obj(op).status = WS_PENDING;
 }
@@ -93,7 +93,7 @@ unsafe extern "C" fn op_kill(op: *mut c_void) {
     obj(op).killed = true;
     obj(op).status = WS_KILLED;
 }
-unsafe extern "C" fn op_force_finish(op: *mut c_void, s: c_long) {
+unsafe extern "C" fn op_force_finish(op: *mut c_void, s: i32) {
     log(format!("force {} {} via {}", obj(op).name, s, name(obj(op).completion)));
 }
 unsafe extern "C" fn op_set_socket(_op: *mut c_void, _s: *mut c_void) {}

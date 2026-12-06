@@ -15,7 +15,7 @@
 
 use std::cell::UnsafeCell;
 use std::cmp::Ordering;
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 use std::ptr::null;
 
 use crate::ipobj::EeWonIpAddr;
@@ -36,13 +36,13 @@ pub struct EeWonUdpHooks {
     pub ref_release: EeWonUdpFn,
     /// an op's `GetStatus()`, `GetCompletion()`, `SetCompletion(c)`, `RunAsync(t)`, `Kill(true)`, `Finish(s)`,
     /// `ForceFinish(s)`, `TimeLeft()`
-    pub op_status: Option<unsafe extern "C" fn(op: *mut c_void) -> c_long>,
+    pub op_status: Option<unsafe extern "C" fn(op: *mut c_void) -> i32>,
     pub op_completion: Option<unsafe extern "C" fn(op: *mut c_void) -> *mut c_void>,
     pub op_set_completion: Option<unsafe extern "C" fn(op: *mut c_void, completion: *mut c_void)>,
-    pub op_run_async: Option<unsafe extern "C" fn(op: *mut c_void, timeout: c_long)>,
+    pub op_run_async: Option<unsafe extern "C" fn(op: *mut c_void, timeout: i32)>,
     pub op_kill: EeWonUdpFn,
-    pub op_finish: Option<unsafe extern "C" fn(op: *mut c_void, status: c_long)>,
-    pub op_force_finish: Option<unsafe extern "C" fn(op: *mut c_void, status: c_long)>,
+    pub op_finish: Option<unsafe extern "C" fn(op: *mut c_void, status: i32)>,
+    pub op_force_finish: Option<unsafe extern "C" fn(op: *mut c_void, status: i32)>,
     pub op_time_left: Option<unsafe extern "C" fn(op: *mut c_void) -> u32>,
     /// a receive op's `mAddress` (a new value) and its store, its `SetMsg(bytes)`, and its virtual
     /// `CheckMessage` over the datagram (`*threw` for a `ReadBufferException`)
@@ -50,14 +50,14 @@ pub struct EeWonUdpHooks {
     pub recv_set_address: Option<unsafe extern "C" fn(op: *mut c_void, addr: *const EeWonIpAddr)>,
     pub recv_set_msg: Option<unsafe extern "C" fn(op: *mut c_void, bytes: *mut c_void)>,
     pub recv_check:
-        Option<unsafe extern "C" fn(op: *mut c_void, data: *const u8, length: usize, threw: *mut bool) -> c_long>,
+        Option<unsafe extern "C" fn(op: *mut c_void, data: *const u8, length: usize, threw: *mut bool) -> i32>,
     /// `new UDPManagerRecvOp` (from `addr`, none for null), a reference taken
     pub new_recv_op: Option<unsafe extern "C" fn(addr: *const EeWonIpAddr) -> *mut c_void>,
     /// `new QueueSocket(UDP)`, a reference taken; its `Kill()`, `SetBroadcast(on)`, `Fn2B0D90(port, false)`
     pub socket_new: Option<unsafe extern "C" fn() -> *mut c_void>,
     pub socket_kill: EeWonUdpFn,
     pub socket_set_broadcast: Option<unsafe extern "C" fn(socket: *mut c_void, on: bool)>,
-    pub socket_bind: Option<unsafe extern "C" fn(socket: *mut c_void, port: i32) -> c_long>,
+    pub socket_bind: Option<unsafe extern "C" fn(socket: *mut c_void, port: i32) -> i32>,
     /// the repeat receive: `SetRepeatCompletion(ParamCompletion(StaticRecvCallback, manager))` and
     /// `SetRepeatOp(new RecvBytesFromOp(size))`
     pub socket_repeat: Option<unsafe extern "C" fn(socket: *mut c_void, manager: *mut c_void, size: i32)>,
@@ -215,7 +215,7 @@ impl EeWonUdpManager {
         let run = |m: &Self| {
             if m.status(op) != WS_PENDING {
                 if let Some(f) = h.op_run_async {
-                    unsafe { f(op as *mut c_void, timeout as i32 as c_long) };
+                    unsafe { f(op as *mut c_void, timeout as i32 as i32) };
                 }
             }
         };
@@ -339,7 +339,7 @@ impl EeWonUdpManager {
         }
         if let Some(h) = self.hooks.op_finish {
             // SAFETY: as above
-            unsafe { h(op as *mut c_void, status as c_long) };
+            unsafe { h(op as *mut c_void, status as i32) };
         }
     }
 
@@ -421,7 +421,7 @@ impl EeWonUdpManager {
                     f(auto as *mut c_void, self.st().default_completion as *mut c_void);
                 }
                 if let Some(f) = h.op_force_finish {
-                    f(auto as *mut c_void, WS_SUCCESS as c_long);
+                    f(auto as *mut c_void, WS_SUCCESS as i32);
                 }
             }
             let new = self.new_recv_op(None);

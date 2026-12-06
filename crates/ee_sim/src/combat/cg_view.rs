@@ -16,7 +16,7 @@ use crate::combat::world::*;
 use crate::units::uc_view::{complex_mut, links};
 use crate::world::view::{ClassView, StatsView, UnitView, WorldRead};
 use crate::world_field;
-use std::os::raw::{c_long, c_ulong, c_void};
+use std::os::raw::c_void;
 
 fn p(h: u64) -> *mut c_void {
     h as usize as *mut c_void
@@ -137,7 +137,7 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             use crate::units::{cu_body::game::ee_units_cu_body, cu_world::EE_UNITS_CU_DO_CAN_REACH_TILE};
             // SAFETY: the member's call on the live unit
             let r = unsafe {
-                ee_units_cu_body(EE_UNITS_CU_DO_CAN_REACH_TILE, p(unit), b as c_long as i64, c as c_long as i64, 0)
+                ee_units_cu_body(EE_UNITS_CU_DO_CAN_REACH_TILE, p(unit), b as i32 as i64, c as i32 as i64, 0)
             };
             i64::from(r != 0)
         }
@@ -180,12 +180,12 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
         EE_UNITS_CG_CLASS => o()?.class().map_or(0, |k| k.handle() as i64),
         EE_UNITS_CG_PHYSICS_ACTION => {
             // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mCurrentPhysicsAction = b as c_ulong };
+            unsafe { (*complex_mut(&u()?)).mCurrentPhysicsAction = b as u32 };
             0
         }
         EE_UNITS_CG_ANIMATION => world_field!(u()?.complex(), mAnimation) as i32 as i64,
         EE_UNITS_CG_SET_ANIMATION => {
-            set_animation(unit, b as c_long as i64);
+            set_animation(unit, b as i32 as i64);
             0
         }
         EE_UNITS_CG_DROP_PATH => {
@@ -215,8 +215,8 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
         // the goals' accessors and the unit's timers, each inline over a Rust entry point or a record member
         // (units round 14): the attack goal `a`'s tile, convert flag and target, the heal goal's target, the
         // ground goal's point (into `b`), the goal's path attempts, the reload and target search timers
-        EE_UNITS_CG_ATTACK_TILE_X => crate::combat::goal_attack::ee_combat_attack_of(a).tile[0] as c_long as i64,
-        EE_UNITS_CG_ATTACK_TILE_Y => crate::combat::goal_attack::ee_combat_attack_of(a).tile[1] as c_long as i64,
+        EE_UNITS_CG_ATTACK_TILE_X => crate::combat::goal_attack::ee_combat_attack_of(a).tile[0] as i32 as i64,
+        EE_UNITS_CG_ATTACK_TILE_Y => crate::combat::goal_attack::ee_combat_attack_of(a).tile[1] as i32 as i64,
         EE_UNITS_CG_CONVERT => i64::from(crate::combat::goal_attack::ee_combat_attack_of(a).convert != 0),
         EE_UNITS_CG_ATTACK_TARGET => crate::combat::goal_attack::ee_combat_attack_of(a).target as i64,
         EE_UNITS_CG_HEAL_TARGET => crate::combat::goal_heal::ee_combat_heal_target(a) as i64,
@@ -230,24 +230,22 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             use crate::units::goal_calls::ee_units_goal_set_path_attempts;
             use crate::units::rust_goal::EE_UNITS_GOAL_SET_PATH_ATTEMPTS;
             // SAFETY: live objects (the caller's)
-            unsafe {
-                ee_units_goal_set_path_attempts(EE_UNITS_GOAL_SET_PATH_ATTEMPTS, a as usize as *mut _, b as c_long)
-            };
+            unsafe { ee_units_goal_set_path_attempts(EE_UNITS_GOAL_SET_PATH_ATTEMPTS, a as usize as *mut _, b as i32) };
             0
         }
         EE_UNITS_CG_RELOAD_TIMER => {
             use crate::units::cu_body::game::ee_units_cu_body;
             use crate::units::cu_world::EE_UNITS_CU_DO_SET_RANDOM_RELOAD_TIMER;
             // SAFETY: SetRandomReloadTimer's call on the live unit
-            unsafe { ee_units_cu_body(EE_UNITS_CU_DO_SET_RANDOM_RELOAD_TIMER, p(unit), b as c_long as i64, 0, 0) };
+            unsafe { ee_units_cu_body(EE_UNITS_CU_DO_SET_RANDOM_RELOAD_TIMER, p(unit), b as i32 as i64, 0, 0) };
             0
         }
         EE_UNITS_CG_SEARCH_TIMER => {
             let cx = complex_mut(&u()?);
             // SAFETY: the live unit's record (SetTargetSearchTimer: stored when it differs)
             unsafe {
-                if (*cx).mTargetSearchTimer != b as c_long {
-                    (*cx).mTargetSearchTimer = b as c_long;
+                if (*cx).mTargetSearchTimer != b as i32 {
+                    (*cx).mTargetSearchTimer = b as i32;
                 }
             }
             0
@@ -324,8 +322,8 @@ pub(crate) unsafe fn query_context_read(ctx: *mut c_void, code: i32, object: u64
             // units round 20 (fork C): were EEQueryRead's (the unit sets: app unit_sets.rs; the calls' Rust bodies)
             EE_COMBAT_Q_UNIT_SET => {
                 let class = (*crate::units::rec::unit(object)).mUnitClass as *const crate::world::UnitClass;
-                let unit_type = (*class).fields.mUnitType as c_long as u32;
-                u32::from(crate::app::unit_sets::ee_unit_sets_contains(arg as c_ulong as usize, unit_type))
+                let unit_type = (*class).fields.mUnitType as u32;
+                u32::from(crate::app::unit_sets::ee_unit_sets_contains(arg as u32 as usize, unit_type))
             }
             EE_COMBAT_Q_PASSABLE => {
                 use crate::units::unit_calls::{game::ee_units_unit_call, EE_UNITS_VC_IS_PASSABLE_BY};
@@ -480,7 +478,7 @@ pub(crate) unsafe fn world_context(
             crate::combat::damage::EE_COMBAT_W_TAKE_HIT => {
                 let owner = crate::units::cu_fwd_view::owner(other);
                 let id = (*crate::world::player_fields::rts_of(owner)).mPlayerID as u32;
-                crate::units::eu_hit::game::ee_units_eu_take_hit(p(object), p(other), a[0] as c_long as i64, id, 1);
+                crate::units::eu_hit::game::ee_units_eu_take_hit(p(object), p(other), a[0] as i32 as i64, id, 1);
                 0
             }
             // units round 20 (fork C): `CreateUnitEffect(object, mEffect, NULL, false, 0, 0)` (world effects.rs)
@@ -500,7 +498,7 @@ pub(crate) unsafe fn world_context(
             }
             EE_COMBAT_W_RELOAD => {
                 let what = crate::units::cu_world::EE_UNITS_CU_DO_SET_RANDOM_RELOAD_TIMER;
-                crate::units::cu_body::game::ee_units_cu_body(what, p(object), a[0] as c_long as i64, 0, 0);
+                crate::units::cu_body::game::ee_units_cu_body(what, p(object), a[0] as i32 as i64, 0, 0);
                 0
             }
             EE_COMBAT_W_FIND_DROP => ee_units_cgq_find_drop_location(object, 0, point),
@@ -509,8 +507,8 @@ pub(crate) unsafe fn world_context(
                     object,
                     other,
                     a[0] as usize as *mut u64,
-                    a[1] as usize as *mut c_long,
-                    a[2] as usize as *mut c_long,
+                    a[1] as usize as *mut i32,
+                    a[2] as usize as *mut i32,
                 ) != 0,
             ),
             EE_COMBAT_W_LAUNCH_SHOT | EE_COMBAT_W_LAUNCH_FROM_TURRET => {
@@ -547,8 +545,8 @@ pub(crate) fn world_class_plain(code: i32, class: u64) -> Option<u64> {
             u64::from(unsafe { !(*(class as usize as *const crate::world::UnitClass)).links.mShotEffect.is_null() })
         }
         // `EEGetRules().mCombat`'s `long`s (the C++ rules mirror the Rust ones: tech::civ::rules)
-        EE_COMBAT_W_RULE_MINIMUM_DAMAGE => rules.minimum_damage as c_long as i64 as u64,
-        EE_COMBAT_W_RULE_TRAMPLE_DAMAGE => rules.trample_damage as c_long as i64 as u64,
+        EE_COMBAT_W_RULE_MINIMUM_DAMAGE => rules.minimum_damage as i32 as i64 as u64,
+        EE_COMBAT_W_RULE_TRAMPLE_DAMAGE => rules.trample_damage as i32 as i64 as u64,
         // and its floats, as their bits (units round 17)
         EE_COMBAT_W_RULE_ELEVATION_STEP => u64::from(rules.elevation_step.to_bits()),
         EE_COMBAT_W_RULE_ALLY_FACTOR => u64::from(rules.ally_factor.to_bits()),
@@ -599,7 +597,7 @@ pub(crate) fn query_plain_act(code: i32, object: u64, arg: i32) -> Option<()> {
         // SAFETY: the unit's members
         EE_COMBAT_A_FIRING_HIGH => unsafe { (*cx).mIsFiringHigh = true },
         // SAFETY: as above
-        EE_COMBAT_A_WEAPON_TAG => unsafe { (*cx).mWeaponTagPoint = arg as u32 as c_ulong },
+        EE_COMBAT_A_WEAPON_TAG => unsafe { (*cx).mWeaponTagPoint = arg as u32 as u32 },
         _ => return None,
     }
     Some(())
@@ -616,7 +614,7 @@ pub(crate) fn world_plain(code: i32, object: u64, other: u64, args: &EeCombatWor
     // SAFETY: as above (args[0] a class)
     let k = || unsafe { ClassView::of(&t, args[0] as u64) };
     let bits = |v: f32| u64::from(v.to_bits());
-    let long = |v: c_long| v as i64 as u64;
+    let long = |v: i32| v as i64 as u64;
     Some(match code {
         // units round 18: the ignored targets are a Rust-owned array of the unit's record (was a deque)
         EE_COMBAT_W_IGN_TILE_X
@@ -659,18 +657,18 @@ pub(crate) fn world_plain(code: i32, object: u64, other: u64, args: &EeCombatWor
                     0
                 }
                 EE_COMBAT_W_IGNORED_TIME => {
-                    ign.as_mut_slice()[i].mTime = args[1] as c_ulong;
+                    ign.as_mut_slice()[i].mTime = args[1] as u32;
                     0
                 }
                 _ => {
                     let front = &mut ign.as_mut_slice()[0];
                     match code {
-                        EE_COMBAT_W_IGN_SET_TILE_X => front.mTileX = args[0] as c_long,
-                        EE_COMBAT_W_IGN_SET_TILE_Y => front.mTileY = args[0] as c_long,
-                        EE_COMBAT_W_IGN_SET_FROM_X => front.mFromX = args[0] as c_long,
-                        EE_COMBAT_W_IGN_SET_FROM_Y => front.mFromY = args[0] as c_long,
-                        EE_COMBAT_W_IGN_SET_UNIT_ID => front.mUnitID = args[0] as c_ulong,
-                        _ => front.mTime = args[0] as c_ulong,
+                        EE_COMBAT_W_IGN_SET_TILE_X => front.mTileX = args[0] as i32,
+                        EE_COMBAT_W_IGN_SET_TILE_Y => front.mTileY = args[0] as i32,
+                        EE_COMBAT_W_IGN_SET_FROM_X => front.mFromX = args[0] as i32,
+                        EE_COMBAT_W_IGN_SET_FROM_Y => front.mFromY = args[0] as i32,
+                        EE_COMBAT_W_IGN_SET_UNIT_ID => front.mUnitID = args[0] as u32,
+                        _ => front.mTime = args[0] as u32,
                     }
                     0
                 }
@@ -703,7 +701,7 @@ pub(crate) fn world_plain(code: i32, object: u64, other: u64, args: &EeCombatWor
             0
         }
         EE_COMBAT_W_START_ACTION => {
-            start_action(object, args[0] as c_ulong as c_long as i64);
+            start_action(object, args[0] as u32 as i32 as i64);
             0
         }
         EE_COMBAT_W_IGNORE => {

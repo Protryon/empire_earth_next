@@ -10,7 +10,6 @@
 
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 
 use ee_render::ge::tmobj::{ee_ge_tm_is_valid, ee_ge_tm_tile, EeGeTerrainMesh};
 use ee_sim::app::capture;
@@ -39,14 +38,14 @@ thread_local! {
 fn around(x: f32, y: f32, radius: f32, clamp: i64) -> [i64; 4] {
     let mut reach: i64 = 0;
     if (0.0..100000.0).contains(&radius) {
-        reach = radius.ceil() as c_long as i64;
+        reach = radius.ceil() as i32 as i64;
     }
     if clamp >= 0 && reach > clamp {
         reach = clamp;
     }
     reach += 1;
-    let cx = if x > -100000.0 && x < 100000.0 { x.floor() as c_long as i64 } else { 0 };
-    let cy = if y > -100000.0 && y < 100000.0 { y.floor() as c_long as i64 } else { 0 };
+    let cx = if x > -100000.0 && x < 100000.0 { x.floor() as i32 as i64 } else { 0 };
+    let cy = if y > -100000.0 && y < 100000.0 { y.floor() as i32 as i64 } else { 0 };
     [cx - reach, cx + reach, cy - reach, cy + reach]
 }
 
@@ -100,7 +99,7 @@ fn rect_hash(map: MapView, mesh: *const EeGeTerrainMesh, rect: [i64; 4]) -> (u64
                 continue;
             };
             tile_words(&mut h, tile, words);
-            let (cx, cy) = (x as c_long as c_ulong, y as c_long as c_ulong);
+            let (cx, cy) = (x as i32 as u32, y as i32 as u32);
             // SAFETY (each): the map's live mesh, a cell it checks
             if unsafe { ee_ge_tm_is_valid(mesh, cx, cy, true) } {
                 h.u16(unsafe { (*ee_ge_tm_tile(mesh, cx, cy)).reference_count });
@@ -139,10 +138,10 @@ pub unsafe fn ee_app_sight_record(
     kind: u32,
     player: u64,
     tile: u64,
-    tile_index: c_long,
-    tile_x: c_long,
-    tile_y: c_long,
-    value: c_ulong,
+    tile_index: i32,
+    tile_x: i32,
+    tile_y: i32,
+    value: u32,
     args: *const f32,
     map: u64,
     mesh: *const EeGeTerrainMesh,
@@ -190,9 +189,9 @@ struct Scope {
     kind: u32,
     player: u64,
     tile: u64,
-    tile_x: c_long,
-    tile_y: c_long,
-    value: c_ulong,
+    tile_x: i32,
+    tile_y: i32,
+    value: u32,
     args: [f32; 5],
 }
 
@@ -200,15 +199,7 @@ thread_local! {
     static SCOPES: RefCell<Vec<Scope>> = const { RefCell::new(Vec::new()) };
 }
 
-fn open(
-    shape: u32,
-    kind: u32,
-    player: *const c_void,
-    tile: *const c_void,
-    at: (c_long, c_long),
-    value: c_ulong,
-    args: [f32; 5],
-) {
+fn open(shape: u32, kind: u32, player: *const c_void, tile: *const c_void, at: (i32, i32), value: u32, args: [f32; 5]) {
     let outer = ee_app_sight_enter();
     let (tile_x, tile_y) = at;
     let scope = Scope { outer, shape, kind, player: player as u64, tile: tile as u64, tile_x, tile_y, value, args };
@@ -221,9 +212,9 @@ pub extern "C" fn ee_app_sight_open_tile(
     kind: u32,
     player: *const c_void,
     tile: *const c_void,
-    x: c_long,
-    y: c_long,
-    value: c_ulong,
+    x: i32,
+    y: i32,
+    value: u32,
 ) {
     open(EE_APP_SIGHT_TILE, kind, player, tile, (x, y), value, [0.0; 5]);
 }
@@ -239,7 +230,7 @@ pub extern "C" fn ee_app_sight_open_circle(
     x1: f32,
     y1: f32,
     radius: f32,
-    value: c_ulong,
+    value: u32,
 ) {
     open(EE_APP_SIGHT_CIRCLE, kind, player, std::ptr::null(), (-1, -1), value, [x0, y0, x1, y1, radius]);
 }

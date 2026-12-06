@@ -12,7 +12,6 @@ use crate::units::player_lists::{
     EE_UNITS_LISTS_TOWNS, EE_UNITS_LISTS_WONDERS, EE_UNITS_LISTS_WONDER_IDS,
 };
 use crate::units::selection::{self as sel, SelectionHost};
-use std::os::raw::c_long;
 
 // ---- the operations (`op`; `a` an object or index, `b`, `c` values; the answer)
 /// `reinterpret_cast<RTSUnit*>(a)->Reference()`
@@ -260,7 +259,7 @@ pub const EE_UNITS_PLAYER_BODY_COMPUTER_CLEAR: i32 = 148;
 pub const EE_UNITS_PLAYER_BODY_HUMAN_CLEAR: i32 = 149;
 
 /// `kActionMoveToNextPatrolPoint`
-const ACTION_MOVE_TO_NEXT_PATROL_POINT: c_long = 8013;
+const ACTION_MOVE_TO_NEXT_PATROL_POINT: i32 = 8013;
 /// `kWorldStartingCitizensDefault`, `kWorldGatherersPerResourceMax` (the world table's rows)
 const WORLD_STARTING_CITIZENS: i64 = 48;
 const WORLD_GATHERERS_MAX: i64 = 22;
@@ -272,7 +271,7 @@ const TECH_SETTLEMENT: i64 = 1028;
 const TECH_CAPITOL: i64 = 1053;
 /// `kUnitTypeFarm`
 const TYPE_FARM: i64 = 0x2a;
-const OK: c_long = 0;
+const OK: i32 = 0;
 const OFF_MAP: i64 = -10000;
 
 /// The C++ the player's bodies call beyond the groups and the selection.
@@ -284,7 +283,7 @@ pub trait PlayerBodyHost: SelectionHost {
     /// `ee_units_player_reset(record, id, part)` (player_tick.rs)
     fn reset_record(&mut self, player: u64, part: u32);
     /// `ee_units_player_fields_reset(fields, citizens, mining)` (player.rs)
-    fn reset_fields(&mut self, player: u64, starting_citizens: c_long, mining_limit: c_long);
+    fn reset_fields(&mut self, player: u64, starting_citizens: i32, mining_limit: i32);
     /// the player's lists (player_lists.rs): one operation; length, entry, cleared (released)
     fn list_op(&mut self, player: u64, list: u32, op: ListOp) -> u64;
     fn list_len(&mut self, player: u64, list: u32) -> usize {
@@ -422,7 +421,7 @@ pub fn unselect_all_units<H: PlayerBodyHost>(h: &mut H, p: u64) {
 }
 
 /// `ClearSavedGroup(index)`: the hot-key group emptied, the interface told (index + 1).
-pub fn clear_saved_group<H: PlayerBodyHost>(h: &mut H, p: u64, index: c_long) {
+pub fn clear_saved_group<H: PlayerBodyHost>(h: &mut H, p: u64, index: i32) {
     let g = h.player_group(p, index as i64) as G;
     // SAFETY: the player's live group
     unsafe { go::clear(h, g) };
@@ -551,8 +550,8 @@ pub fn reset<H: PlayerBodyHost>(h: &mut H, p: u64) {
         let atc = op(h, EE_UNITS_PLAYER_BODY_ATC_NEW, p, 0, 0, 0) as u64;
         op(h, EE_UNITS_PLAYER_BODY_ATC_SET, p, atc, a, 0);
     }
-    let citizens = op(h, EE_UNITS_PLAYER_BODY_WORLD_LONG, p, 0, WORLD_STARTING_CITIZENS, 0) as c_long;
-    let mining = op(h, EE_UNITS_PLAYER_BODY_WORLD_LONG, p, 0, WORLD_GATHERERS_MAX, 0) as c_long;
+    let citizens = op(h, EE_UNITS_PLAYER_BODY_WORLD_LONG, p, 0, WORLD_STARTING_CITIZENS, 0) as i32;
+    let mining = op(h, EE_UNITS_PLAYER_BODY_WORLD_LONG, p, 0, WORLD_GATHERERS_MAX, 0) as i32;
     h.reset_fields(p, citizens, mining);
     op(h, EE_UNITS_PLAYER_BODY_HEALED_CLEAR, p, 0, 0, 0);
     op(h, EE_UNITS_PLAYER_BODY_EVENTS_CLEAR, p, 0, 1, 0);
@@ -655,9 +654,9 @@ fn each_unit<H: PlayerBodyHost>(h: &mut H, p: u64, mut f: impl FnMut(&mut H, u64
 /// the towns (as saved, else rebuilt from the buildings), the construction sites and wonders by id, the groups, the
 /// herds, the events, the queued improvements, the town buildings' technologies, the towns' patrols and the off-map
 /// units; the air traffic's last answer, the blink's, then the events'.
-pub fn repair_pointers<H: PlayerBodyHost>(h: &mut H, p: u64, first: c_long, second: c_long) -> c_long {
+pub fn repair_pointers<H: PlayerBodyHost>(h: &mut H, p: u64, first: i32, second: i32) -> i32 {
     let (b, c) = (first as i64, second as i64);
-    let mut result: c_long = OK;
+    let mut result: i32 = OK;
     op(h, EE_UNITS_PLAYER_BODY_CIV_REAPPLY, p, 0, b, c);
     op(h, EE_UNITS_PLAYER_BODY_RTS_REPAIR, p, 0, b, c);
     let mut i = 0;
@@ -667,7 +666,7 @@ pub fn repair_pointers<H: PlayerBodyHost>(h: &mut H, p: u64, first: c_long, seco
         i += 1;
     }
     for a in 0..4 {
-        result = op(h, EE_UNITS_PLAYER_BODY_ATC_REPAIR, p, 0, a, 0) as c_long;
+        result = op(h, EE_UNITS_PLAYER_BODY_ATC_REPAIR, p, 0, a, 0) as i32;
     }
     h.list_clear(p, EE_UNITS_LISTS_LOADED_IDS, false);
     if h.player_id(p) >= 1 && op(h, EE_UNITS_PLAYER_BODY_MAKE_SAVED_TOWNS, p, 0, 0, 0) == 0 {
@@ -680,7 +679,7 @@ pub fn repair_pointers<H: PlayerBodyHost>(h: &mut H, p: u64, first: c_long, seco
         });
     }
     if op(h, EE_UNITS_PLAYER_BODY_CIV_POINTS, p, 0, 0, 0) != 0 {
-        result = op(h, EE_UNITS_PLAYER_BODY_CIV_BLINK, p, 0, 0, 0) as c_long;
+        result = op(h, EE_UNITS_PLAYER_BODY_CIV_BLINK, p, 0, 0, 0) as i32;
     }
     for (list, container) in
         [(EE_UNITS_LISTS_SITE_IDS, EE_UNITS_LISTS_SITES), (EE_UNITS_LISTS_WONDER_IDS, EE_UNITS_LISTS_WONDERS)]
@@ -688,7 +687,7 @@ pub fn repair_pointers<H: PlayerBodyHost>(h: &mut H, p: u64, first: c_long, seco
         let mut j = 0;
         while j < h.list_len(p, list) {
             let id = h.list_at(p, list, j);
-            let unit = h.world_unit(id as c_long as i64);
+            let unit = h.world_unit(id as i32 as i64);
             if unit != 0 && h.unit(unit).has_tile_node {
                 let complex = h.unit(unit).complex;
                 h.list_op(p, container, ListOp::Add(complex));
@@ -715,7 +714,7 @@ pub fn repair_pointers<H: PlayerBodyHost>(h: &mut H, p: u64, first: c_long, seco
         i += 1;
     }
     op(h, EE_UNITS_PLAYER_BODY_REGISTER_HERDS, p, 0, 0, 0);
-    result = op(h, EE_UNITS_PLAYER_BODY_EVENTS_REPAIR, p, 0, b, c) as c_long;
+    result = op(h, EE_UNITS_PLAYER_BODY_EVENTS_REPAIR, p, 0, b, c) as i32;
     op(h, EE_UNITS_PLAYER_BODY_REQUEUE, p, 0, 0, 0);
     let (selected, active) = (h.player_selection(p, 1) as G, h.player_selection(p, 0) as G);
     // SAFETY: the player's live selections
@@ -774,7 +773,7 @@ const WORLD_CAMOUFLAGE_TIMING: i64 = 85;
 
 /// `PulseSight(by id, sight, id)`: the unit of the id (or every placed unit of type `id`) shows `sight` around it
 /// for a moment (its sight raised by the difference to its line of sight, on, then back to 0, on).
-pub fn pulse_sight<H: PlayerBodyHost>(h: &mut H, p: u64, by_id: bool, sight: f32, id: c_long) {
+pub fn pulse_sight<H: PlayerBodyHost>(h: &mut H, p: u64, by_id: bool, sight: f32, id: i32) {
     let mut units = Vec::new();
     if by_id {
         if h.world_unit(id as i64) != 0 {
@@ -862,12 +861,12 @@ pub fn camouflage<H: PlayerBodyHost>(h: &mut H, p: u64, on: bool) {
 }
 
 /// A unit's tile (`mTileX`, `mTileY`).
-fn tile<H: PlayerBodyHost>(h: &mut H, p: u64, u: u64) -> (c_long, c_long) {
-    (op(h, EE_UNITS_PLAYER_BODY_TILE_X, p, u, 0, 0) as c_long, op(h, EE_UNITS_PLAYER_BODY_TILE_Y, p, u, 0, 0) as c_long)
+fn tile<H: PlayerBodyHost>(h: &mut H, p: u64, u: u64) -> (i32, i32) {
+    (op(h, EE_UNITS_PLAYER_BODY_TILE_X, p, u, 0, 0) as i32, op(h, EE_UNITS_PLAYER_BODY_TILE_Y, p, u, 0, 0) as i32)
 }
 
 /// `EETileDistanceLess::DistanceSquared` (wrapping as the `long` arithmetic did).
-fn distance_squared(a: (c_long, c_long), b: (c_long, c_long)) -> c_long {
+fn distance_squared(a: (i32, i32), b: (i32, i32)) -> i32 {
     let (dx, dy) = (a.0.wrapping_sub(b.0), a.1.wrapping_sub(b.1));
     dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
 }
@@ -875,7 +874,7 @@ fn distance_squared(a: (c_long, c_long), b: (c_long, c_long)) -> c_long {
 /// `GetNearestConstructionSite(unit)`: the first nearest site within a squared distance below 100 (0 none).
 pub fn nearest_construction_site<H: PlayerBodyHost>(h: &mut H, p: u64, unit: u64) -> u64 {
     let mut result = 0;
-    let mut best: c_long = 100;
+    let mut best: i32 = 100;
     let center = tile(h, p, unit);
     for i in 0..h.list_len(p, EE_UNITS_LISTS_SITES) {
         let site = h.list_at(p, EE_UNITS_LISTS_SITES, i);
@@ -889,7 +888,7 @@ pub fn nearest_construction_site<H: PlayerBodyHost>(h: &mut H, p: u64, unit: u64
 }
 
 /// `GetCitizenPassability()`: the citizens' terrain mask as passability flags (1 land 4, 0x200 1, 2 2, 0x1000 8).
-pub fn citizen_passability<H: PlayerBodyHost>(h: &mut H, p: u64) -> c_long {
+pub fn citizen_passability<H: PlayerBodyHost>(h: &mut H, p: u64) -> i32 {
     let stats = op(h, EE_UNITS_PLAYER_BODY_CLASS_STATS, p, 0, TYPE_CITIZEN, 0) as u64;
     let mut result = 0;
     if stats != 0 {
@@ -926,7 +925,7 @@ pub fn team_index<H: PlayerBodyHost>(h: &mut H, p: u64) -> i64 {
 pub fn swap_class_button_media<H: PlayerBodyHost>(h: &mut H, p: u64, class: i64, first: u64, second: u64) {
     let stats = op(h, EE_UNITS_PLAYER_BODY_CLASS_STATS, p, 0, class, 0) as u64;
     if stats == 0
-        || op(h, EE_UNITS_PLAYER_BODY_BUTTON_LOADS, p, stats, 0, 0) as c_long <= 0
+        || op(h, EE_UNITS_PLAYER_BODY_BUTTON_LOADS, p, stats, 0, 0) as i32 <= 0
         || op(h, EE_UNITS_PLAYER_BODY_IS_HUMAN, p, 0, 0, 0) == 0
     {
         return;
@@ -1078,17 +1077,17 @@ pub fn run<H: PlayerBodyHost>(h: &mut H, player: u64, what: u32, a: u64, b: i64,
         EE_UNITS_PLAYER_DO_DESTROY => destroy(h, player),
         EE_UNITS_PLAYER_DO_RESET => reset(h, player),
         EE_UNITS_PLAYER_DO_CLEAR => clear(h, player),
-        EE_UNITS_PLAYER_DO_REPAIR_POINTERS => return repair_pointers(h, player, a as c_long, b as c_long) as i64,
+        EE_UNITS_PLAYER_DO_REPAIR_POINTERS => return repair_pointers(h, player, a as i32, b as i32) as i64,
         EE_UNITS_PLAYER_DO_EXECUTE_SELECTION => execute_selection_message(h, player, a),
         EE_UNITS_PLAYER_DO_SET_SELECTED_VIEWED => set_selected_viewed_unit(h, player, a),
         EE_UNITS_PLAYER_DO_UNSELECT_ALL => unselect_all_units(h, player),
-        EE_UNITS_PLAYER_DO_CLEAR_SAVED_GROUP => clear_saved_group(h, player, a as c_long),
+        EE_UNITS_PLAYER_DO_CLEAR_SAVED_GROUP => clear_saved_group(h, player, a as i32),
         EE_UNITS_PLAYER_DO_LOAD_EFFECTS => load_player_effects(h, player),
         EE_UNITS_PLAYER_DO_UNLOAD_EFFECTS => unload_player_effects(h, player),
         EE_UNITS_PLAYER_DO_UNLOAD_ALL_MEDIA => unload_all_media(h, player),
         EE_UNITS_PLAYER_DO_KILL_STRANDED => kill_stranded_units(h, player),
         EE_UNITS_PLAYER_DO_RESTORE_PATROLS => restore_patrols(h, player),
-        EE_UNITS_PLAYER_DO_PULSE_SIGHT => pulse_sight(h, player, b != 0, f, a as c_long),
+        EE_UNITS_PLAYER_DO_PULSE_SIGHT => pulse_sight(h, player, b != 0, f, a as i32),
         EE_UNITS_PLAYER_DO_MAP_RESTRICTIONS => apply_map_restrictions(h, player),
         EE_UNITS_PLAYER_DO_CAMOUFLAGE => camouflage(h, player, b != 0),
         EE_UNITS_PLAYER_DO_NEAREST_SITE => return nearest_construction_site(h, player, a) as i64,
@@ -1173,7 +1172,7 @@ pub mod game {
             // SAFETY: the live player's record
             unsafe { crate::units::player_tick::ee_units_player_reset(rec, id, part) }
         }
-        fn reset_fields(&mut self, player: u64, starting_citizens: c_long, mining_limit: c_long) {
+        fn reset_fields(&mut self, player: u64, starting_citizens: i32, mining_limit: i32) {
             let rec = crate::world::player_fields::fields_of(player);
             // SAFETY: the live player's record
             unsafe { crate::units::player::ee_units_player_fields_reset(rec, starting_citizens, mining_limit) }

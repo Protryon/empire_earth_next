@@ -98,7 +98,7 @@ pub fn body(op: i32, p: u64, b: i64) -> Option<i64> {
         }
         // the class's upgrade, none past the classes (EEPlayer.cpp's EEPlayerClassStats)
         EE_UNITS_PLAYER_BODY_CLASS_STATS => {
-            let class = b as std::os::raw::c_ulong as usize;
+            let class = b as u32 as usize;
             if class < class_count() {
                 at(p, class) as i64
             } else {

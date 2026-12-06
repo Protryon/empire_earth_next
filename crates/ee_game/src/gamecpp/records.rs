@@ -42,7 +42,7 @@ pub fn cal_tail<'a>(c: P) -> &'a mut ee_sim::tech::calamity_record::EeCalamityTa
 }
 
 /// A calamity's remembered tile (x, y).
-pub fn cal_tile(c: P) -> [std::ffi::c_ulong; 2] {
+pub fn cal_tile(c: P) -> [u32; 2] {
     let t = cal_tail(c).mTilePlaceHolder1;
     [t.mX, t.mY]
 }
@@ -309,7 +309,7 @@ pub fn stats<'a>(s: P) -> &'a EeUnitsUnitClassUpgradeFields {
 }
 
 /// `player->GetUpgrade(unit_type)` (`mUnitClassUpgrades[unit_type]`).
-pub fn player_upgrade(player: P, unit_type: std::ffi::c_ulong) -> P {
+pub fn player_upgrade(player: P, unit_type: u32) -> P {
     // SAFETY: a live player's upgrade array (one entry a unit class)
     unsafe {
         *(*ee_sim::units::player_objects::objects_of(player as u64)).mUnitClassUpgrades.add(unit_type as usize) as P
@@ -548,7 +548,6 @@ pub mod dop {
     use super::P;
     use ee_base::math::types::GeTransformation;
     use ee_sim::units::obj_fields::{EeUnitsComplexDopFields, EeUnitsDopFields};
-    use std::ffi::c_long;
 
     fn fields(d: P) -> &'static EeUnitsDopFields {
         // SAFETY: the callers' live doppelganger
@@ -582,17 +581,17 @@ pub mod dop {
     }
 
     /// `GetAnimation()`
-    pub fn animation(d: P) -> c_long {
-        complex(d).map_or(0, |c| c.mAnimation as c_long)
+    pub fn animation(d: P) -> i32 {
+        complex(d).map_or(0, |c| c.mAnimation as i32)
     }
 
     /// `GetFrame()`
-    pub fn frame(d: P) -> c_long {
-        complex(d).map_or(0, |c| c.mFrame as c_long)
+    pub fn frame(d: P) -> i32 {
+        complex(d).map_or(0, |c| c.mFrame as i32)
     }
 
     /// `GetHitPoints()` (-1: a simple one)
-    pub fn hit_points(d: P) -> c_long {
+    pub fn hit_points(d: P) -> i32 {
         complex(d).map_or(-1, |c| c.mPackedHitPoints & 0x7fff_ffff)
     }
 

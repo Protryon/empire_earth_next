@@ -6,7 +6,7 @@
 //!
 //! The wire is ee_sim netmsg's; this is the C++ object's side of it (its record bytes, its string, its list).
 
-use std::ffi::{c_long, c_ulong, c_void, CStr};
+use std::ffi::{c_void, CStr};
 
 use ee_sim::message_ids::EEMessageID;
 
@@ -157,7 +157,7 @@ pub unsafe fn ee_gamecpp_mrecord_list_free(message: *mut c_void) {
 /// `Dereference` frees it (nemsg.rs `release`, by the kind).
 #[repr(C)]
 pub struct EeGamecppMRecord {
-    pub reference_count: c_ulong,
+    pub reference_count: u32,
     pub message_type: u8,
     pub for_specific_slot: u8,
     pub originating_slot: u8,
@@ -287,7 +287,7 @@ pub fn execute(m: P, framing: u8) {
 ///
 /// # Safety
 /// `out` and `out_size` are writable.
-pub unsafe fn ee_gamecpp_msg_export(message: *mut c_void, out: *mut *mut u8, out_size: *mut c_ulong) {
+pub unsafe fn ee_gamecpp_msg_export(message: *mut c_void, out: *mut *mut u8, out_size: *mut u32) {
     let m = message as P;
     let mut slots = empty_slots();
     let (class, n) = codec_slots(m, &mut slots);
@@ -297,17 +297,17 @@ pub unsafe fn ee_gamecpp_msg_export(message: *mut c_void, out: *mut *mut u8, out
     // SAFETY: the caller's out values; the block of `size` bytes
     unsafe {
         *out = data;
-        *out_size = ee_netmsg_export(class, slots.as_ptr(), n, data, size as usize) as c_ulong;
+        *out_size = ee_netmsg_export(class, slots.as_ptr(), n, data, size as usize) as u32;
     }
 }
 
 /// EEMessage::ExportSize: the class's fixed size, else the codec's size of the members.
-pub fn ee_gamecpp_msg_export_size(message: *mut c_void) -> c_ulong {
+pub fn ee_gamecpp_msg_export_size(message: *mut c_void) -> u32 {
     let mut slots = empty_slots();
     let (class, n) = codec_slots(message as P, &mut slots);
     let fixed = ee_netmsg_fixed_size(class);
     // SAFETY: the message's slots
-    (if fixed != 0 { fixed } else { unsafe { ee_netmsg_export_size(class, slots.as_ptr(), n) } }) as c_ulong
+    (if fixed != 0 { fixed } else { unsafe { ee_netmsg_export_size(class, slots.as_ptr(), n) } }) as u32
 }
 
 // ---- EEMRecord (p the record as an NEMessage*)
@@ -440,21 +440,21 @@ pub unsafe fn ee_gamecpp_new_full_options(options: *const EeAppOptionsFields, ma
         i(o.mAllowCustomCivs as i64),
         i(o.mB407 as i64),
         i(o.mCheatCodes as i64),
-        i(o.mDifficulty as c_long as i64),
+        i(o.mDifficulty as i32 as i64),
         i(o.mEpochEnd as i64),
-        i(o.mGameSpeed as c_long as i64),
-        i(o.mLoadType as c_long as i64),
-        i(o.mVariant as c_long as i64),
+        i(o.mGameSpeed as i32 as i64),
+        i(o.mLoadType as i32 as i64),
+        i(o.mVariant as i32 as i64),
         i(o.mLockSpeed as i64),
         i(o.mLockTeams as i64),
-        i(o.mMapSize as c_long as i64),
+        i(o.mMapSize as i32 as i64),
         i(o.mRecordGames as i64),
-        i(o.mResources as c_long as i64),
+        i(o.mResources as i32 as i64),
         i(o.mRevealMap as i64),
         i(o.mEpochStart as i64),
-        i(o.mUnitLimit as c_long as i64),
+        i(o.mUnitLimit as i32 as i64),
         i(o.mVictory as i64),
-        i(o.mWondersForVictory as c_long as i64),
+        i(o.mWondersForVictory as i32 as i64),
         EeGamecppMrValue::string(map_type as P),
     ];
     new_record(EEMessageID::kMessageFullGameOptions as u8, &values) as *mut c_void
@@ -604,18 +604,18 @@ pub unsafe fn ee_gamecpp_mrecord_import(message: *mut c_void, data: *mut u8, fre
 ///
 /// # Safety
 /// `out` is writable.
-pub unsafe fn ee_gamecpp_mrecord_wait_id(message: *const c_void, out: *mut c_ulong) -> bool {
+pub unsafe fn ee_gamecpp_mrecord_wait_id(message: *const c_void, out: *mut u32) -> bool {
     let m = message as P;
     let rules = ee_netmsg_record_rules(message_type(m));
     if rules.wait_field != 0 {
         // SAFETY: the caller's out value
-        unsafe { *out = get_u32(m, rules.wait_field as u32) as c_ulong };
+        unsafe { *out = get_u32(m, rules.wait_field as u32) as u32 };
     }
     rules.wait_field != 0
 }
 
 /// SetSendToAllAndWaitMessageID: the type's wait member, if it has one.
-pub fn ee_gamecpp_mrecord_set_wait_id(message: *mut c_void, id: c_ulong) {
+pub fn ee_gamecpp_mrecord_set_wait_id(message: *mut c_void, id: u32) {
     let m = message as P;
     let rules = ee_netmsg_record_rules(message_type(m));
     if rules.wait_field != 0 {

@@ -3,7 +3,7 @@
 //! Editor/EEUIFScenarioEditor.cpp): the toolkit's calls on its Rust objects, the tables' reads, the file specs.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use core::ffi::{c_char, c_int, c_long, c_ulong, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use std::sync::Mutex;
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
@@ -42,7 +42,7 @@ fn is_land_building(class: usize) -> bool {
 
 /// Unit set `index` is one the editor shows (`GetSet(index) != NULL && GetSet(index)->ShowInEditor() == true`).
 fn set_shown(index: i32) -> bool {
-    let set = ee_sim::app::unit_sets::ee_unit_sets_get(index as c_ulong as usize);
+    let set = ee_sim::app::unit_sets::ee_unit_sets_get(index as u32 as usize);
     // SAFETY: a unit set of the manager's (or null)
     unsafe { set.as_ref() }.is_some_and(|s| s.show_in_editor)
 }
@@ -51,7 +51,7 @@ fn set_shown(index: i32) -> bool {
 pub(crate) fn seobx(op: u32, i: &[i32; 4]) -> Option<i32> {
     use crate::screens::editor_object::{EE_SCREENS_SEOB_OP_UNIT_SET_COUNT, EE_SCREENS_SEOB_OP_UNIT_SET_SHOWN};
     match op {
-        EE_SCREENS_SEOB_OP_UNIT_SET_COUNT => Some(ee_sim::app::unit_sets::ee_unit_sets_count() as c_ulong as i32),
+        EE_SCREENS_SEOB_OP_UNIT_SET_COUNT => Some(ee_sim::app::unit_sets::ee_unit_sets_count() as u32 as i32),
         EE_SCREENS_SEOB_OP_UNIT_SET_SHOWN => Some(set_shown(i[0]) as i32),
         _ => None,
     }
@@ -133,7 +133,7 @@ pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
                     ee_ui::listobj::ee_ui_list_insert(
                         &l,
                         &line as *const EeUWideStringObj as *const c_void,
-                        i[3] as u32 as c_ulong,
+                        i[3] as u32 as u32,
                         core::ptr::null_mut(),
                         None,
                     );
@@ -148,7 +148,7 @@ pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
                     ee_ui::listobj::ee_ui_list_virtual(
                         &l,
                         EeUiListSlot::DeleteLine,
-                        i[2] as u32 as c_ulong as isize,
+                        i[2] as u32 as u32 as isize,
                         0,
                         0,
                         core::ptr::null_mut(),
@@ -328,7 +328,7 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
         EE_SCREENS_SEETX_LIST_GETEXT => out(direct::list_text(p[0] as Cpp, 0)),
         EE_SCREENS_SEETX_COMBO_LIST_FONT_530 => font(direct::list_text(direct::combo_list(p[0] as Cpp), 0)),
         EE_SCREENS_SEETX_EV_SLIDER => {
-            out(slider_change_event_new(p[0] as *mut c_void, f[0], i[0] as c_long) as usize);
+            out(slider_change_event_new(p[0] as *mut c_void, f[0], i[0] as i32) as usize);
         }
         EE_SCREENS_SEETX_FORMAT_NUMBER => {
             // SAFETY: p1 holds i0 bytes of format string
@@ -340,7 +340,7 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                     buf.as_mut_ptr() as *mut c_char,
                     buf.len(),
                     fmt.bytes().as_ptr() as *const c_char,
-                    i[1] as u32 as c_ulong,
+                    i[1] as u32 as u32,
                 )
             };
             // SAFETY: temporary wide string
@@ -377,9 +377,7 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 }
             }
         }
-        EE_SCREENS_SEETX_GRAPHIC => {
-            out(ee_render::gfx::geffect_table::ee_gfx_geffect_get(i[0] as u32 as c_ulong) as usize)
-        }
+        EE_SCREENS_SEETX_GRAPHIC => out(ee_render::gfx::geffect_table::ee_gfx_geffect_get(i[0] as u32 as u32) as usize),
         EE_SCREENS_SEETX_UNIT_TYPE_CLASS => {
             out(crate::gamecpp::records::uc_at(ee_sim::units::uc_rest::ee_units_unit_type_at(i[0] as u32) as usize)
                 as usize)
@@ -426,9 +424,9 @@ pub(crate) fn sepl(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
         }
         EE_SCREENS_SEPL_OP_SET_STANCE => crate::gamecpp::world::ee_gamecpp_world_set_stance(
             crate::gamecpp::records::g_world() as *mut c_void,
-            i[0] as c_ulong,
-            i[1] as c_long,
-            i[2] as c_long,
+            i[0] as u32,
+            i[1] as i32,
+            i[2] as i32,
         ),
         EE_SCREENS_SEPL_OP_MINIMAP_RECOLOR => crate::gamecpp::minimap::ee_gamecpp_minimap_recolor(get!(gMiniMap)),
         EE_SCREENS_SEPL_OP_NAME_TO_EDIT | EE_SCREENS_SEPL_OP_NAME_FROM_EDIT | EE_SCREENS_SEPL_OP_NAME_TO_LABEL => {
@@ -488,7 +486,7 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
                     0,
                     0,
                     core::ptr::null_mut(),
-                ) as c_ulong as usize;
+                ) as u32 as usize;
                 let mut rgb = [0.0f32; 3];
                 ee_data::tables::ee_data_player_color(idx, 0, &mut rgb);
                 let pl =
@@ -542,12 +540,12 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
             EE_SCREENS_SEPX_SET_SHOWN => return Some(set_shown(i[0]) as i32),
             EE_SCREENS_SEPX_SET_NAME => {
                 // the set's name into the caller's buffer (p1, i3 bytes): its whole length (`EESEWrite`)
-                let set = ee_sim::app::unit_sets::ee_unit_sets_get(i[0] as c_ulong as usize);
+                let set = ee_sim::app::unit_sets::ee_unit_sets_get(i[0] as u32 as usize);
                 let name = &(*set).name;
                 let name = name.strip_suffix(&[0]).unwrap_or(name);
                 return Some(write_bytes(p[1], i[3], name));
             }
-            EE_SCREENS_SEPX_SETS_COUNT => return Some(ee_sim::app::unit_sets::ee_unit_sets_count() as c_ulong as i32),
+            EE_SCREENS_SEPX_SETS_COUNT => return Some(ee_sim::app::unit_sets::ee_unit_sets_count() as u32 as i32),
             _ => return None,
         }
     }
@@ -587,7 +585,7 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> O
                 ee_ui::bgobj::full_background_free(p[0] as *mut _);
             }
             EE_SCREENS_SEFMX_LOAD_BACKGROUND => {
-                let depth = *(crate::gamecpp::global_objects::gTexturePixelDepth.0 as *const c_ulong);
+                let depth = *(crate::gamecpp::global_objects::gTexturePixelDepth.0 as *const u32);
                 let desc = EeGeTextureDescription {
                     surface_volatility: 1,
                     frame_format: 0,
@@ -615,7 +613,7 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> O
                     0,
                     0,
                     r.as_mut_ptr(),
-                ) as c_long as i32);
+                ) as i32 as i32);
             }
             EE_SCREENS_SEFMX_UNLOAD_BACKGROUND => {
                 let editor = crate::screens::editor_form_ffi::editor_rust() as usize;
@@ -633,7 +631,7 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> O
             }
             EE_SCREENS_SEFMX_CIVILIZATION_POINTS => {
                 let civ = &mut *((p[1] + core::mem::size_of::<usize>()) as *mut crate::civilization::EeGameCivFields);
-                let pts = crate::screens::es_direct::civ_builder_points() as c_long as c_ulong;
+                let pts = crate::screens::es_direct::civ_builder_points() as i32 as u32;
                 civ.mMaxPoints = pts;
                 civ.mAvailablePoints = pts;
             }
@@ -683,7 +681,7 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> O
             EE_SCREENS_SEFMX_POST_401 => post(p[0], 0x401, 0, 0),
             EE_SCREENS_SEFMX_POST_404 => post(p[0], 0x404, 0, 0),
             EE_SCREENS_SEFMX_POST_405 => post(p[0], 0x405, 0, 0),
-            EE_SCREENS_SEFMX_THREAD_POST => post(p[0], i[0] as u32 as c_ulong, p[2], 0),
+            EE_SCREENS_SEFMX_THREAD_POST => post(p[0], i[0] as u32 as u32, p[2], 0),
             EE_SCREENS_SEFMX_COMBO_SELECTED_BG => combo_selected_bg(p[0], [f[0], f[1], f[2]]),
             _ => return None,
         }
@@ -698,7 +696,7 @@ pub(crate) fn seltx(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
     use ee_base::fs::spec::EeFsSpec;
     // `EETerrainTable::Get(a0)`: the loaded entry, 0 past the table's end or for a negative id
     let terrain = |index: i64| {
-        let t = ee_data::db_tables::terrains().at(index as c_ulong as usize) as *const EeGameTerrain;
+        let t = ee_data::db_tables::terrains().at(index as u32 as usize) as *const EeGameTerrain;
         // SAFETY: a loaded terrain
         if t.is_null() || unsafe { (*t).fields.mID } < 0 {
             core::ptr::null()
@@ -744,8 +742,8 @@ pub(crate) fn seltx(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
                 (!libc::fgets(p[2] as *mut c_char, a[3] as c_int, (*spec).stream as *mut libc::FILE).is_null()) as i64
             }
             EE_SCREENS_SELTX_WRITE_HEADER => {
-                libc::fprintf((*spec).stream as *mut libc::FILE, c"{Version_%ld}\n\n".as_ptr(), a[0] as c_long)
-                    as c_ulong as i64
+                libc::fprintf((*spec).stream as *mut libc::FILE, c"{Version_%d}\n\n".as_ptr(), a[0] as i32) as u32
+                    as i64
             }
             EE_SCREENS_SELTX_MESSAGE | EE_SCREENS_SELTX_FORM_MESSAGE => {
                 let mgr = if op == EE_SCREENS_SELTX_MESSAGE { ui_manager() } else { form_manager(p[0]) };
@@ -785,7 +783,7 @@ pub(crate) fn seltx(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
             EE_SCREENS_SELTX_TERRAIN_NAME_ID => (*terrain(a[0])).fields.mNameID as i64,
             EE_SCREENS_SELTX_TERRAIN_CLASSES => (*(p[1] as *const EeGameTerrain)).members.mUnitClassCount as i64,
             EE_SCREENS_SELTX_TERRAIN_CLASS => {
-                *(*(p[1] as *const EeGameTerrain)).members.mUnitClasses.add(a[0] as c_ulong as usize) as i64
+                *(*(p[1] as *const EeGameTerrain)).members.mUnitClasses.add(a[0] as u32 as usize) as i64
             }
             EE_SCREENS_SELTX_FOPEN_W => ee_base::fs::cppfile::ee_fs_file_fopen(spec, c"w".as_ptr()) as i64,
             EE_SCREENS_SELTX_FOPEN_R => ee_base::fs::cppfile::ee_fs_file_fopen(spec, c"r".as_ptr()) as i64,
@@ -820,15 +818,15 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
             }
             EE_SCREENS_SEUNX_MOUSE_TILE => {
                 let pos = crate::gamecpp::msg_direct::mouse_position();
-                let mut pt = [0 as c_long; 2];
+                let mut pt = [0 as i32; 2];
                 crate::gamecpp::utilities::ee_gamecpp_point_unit_or_tile(
                     (&pos as *const Ge2DPoint).cast(),
                     p[0] as *mut *mut c_void,
                     pt.as_mut_ptr().cast(),
                     true,
                 );
-                *(p[1] as *mut c_long) = pt[0];
-                *(p[2] as *mut c_long) = pt[1];
+                *(p[1] as *mut i32) = pt[0];
+                *(p[2] as *mut i32) = pt[1];
             }
             EE_SCREENS_SEUNX_PANEL_AND => {
                 let tab = &*(p[1] as *const EeScreensSeUnitParts);
@@ -972,9 +970,9 @@ pub(crate) fn setnx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
             EE_SCREENS_SETNX_UIBITMAP_NEW => {
                 let mut m = ee_ui::tableobj::EeUiTableMake::of(
                     ee_ui::tableobj::EeUiTableKind::Bitmap,
-                    crate::screens::editor_ids::EE_SCREENS_SE_TERRAIN_BITMAP as c_ulong,
+                    crate::screens::editor_ids::EE_SCREENS_SE_TERRAIN_BITMAP as u32,
                     p[1] as Cpp,
-                    i[0] as c_ulong,
+                    i[0] as u32,
                     0,
                     UiRect::new(f[0], f[1], f[2], f[3]),
                 );
@@ -997,7 +995,7 @@ pub(crate) fn setnx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
                     0,
                     0,
                     0,
-                ) as c_ulong;
+                ) as u32;
                 ee_ge_bmp_set_texture(counted(bmp as usize), p[2] as *mut c_void, screen);
                 0
             }

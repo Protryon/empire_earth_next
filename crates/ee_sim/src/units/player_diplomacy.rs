@@ -13,7 +13,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::ffi::c_void;
-use std::os::raw::c_ulong;
 
 use crate::units::player::{with, EeUnitsPlayerRefs, Player, PlayerHost};
 use crate::units::player_units::{EE_UNITS_PLAYER_SHARE_BONUS, EE_UNITS_PLAYER_SIGHT_SHARER};
@@ -51,13 +50,13 @@ const POWER_ENEMY_SIGHT: i64 = 5;
 struct View {
     id: usize,
     save_vis: bool,
-    stance: c_ulong,
+    stance: u32,
 }
 
 impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     fn view(&mut self, player: i64, toward: usize) -> View {
         let (_, io) = self.h.info(EE_UNITS_PLAYER_VIEW, &[player, toward as i64]);
-        View { id: io.i[0] as usize, save_vis: io.i[1] != 0, stance: io.i[2] as c_ulong }
+        View { id: io.i[0] as usize, save_vis: io.i[1] != 0, stance: io.i[2] as u32 }
     }
     fn sight(&mut self, player: i64, on: bool, land_only: bool) {
         self.h.ask(EE_UNITS_PLAYER_UNITS_SIGHT, &[player, i64::from(on), i64::from(land_only)]);
@@ -68,11 +67,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     fn ally(&mut self, player: i64, other: i64, add: bool) {
         self.h.ask(EE_UNITS_PLAYER_ALLY, &[player, other, i64::from(add)]);
     }
-    fn stance(&self, id: usize) -> c_ulong {
+    fn stance(&self, id: usize) -> u32 {
         // SAFETY: the player's record (a field read)
         unsafe { (*self.saved).mEnemies.get(id).copied().unwrap_or(0) }
     }
-    fn set_stance(&mut self, id: usize, stance: c_ulong) {
+    fn set_stance(&mut self, id: usize, stance: u32) {
         // SAFETY: the player's record (a store; no reference kept)
         if let Some(s) = unsafe { (*self.saved).mEnemies.get_mut(id) } {
             *s = stance;
@@ -85,7 +84,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 
     /// `EEPlayer::SetDiplomaticStance(other, stance, map)`.
-    pub fn set_diplomatic_stance(&mut self, other: i64, stance: c_ulong, map: bool) {
+    pub fn set_diplomatic_stance(&mut self, other: i64, stance: u32, map: bool) {
         let me = self.view(0, 0);
         let o = self.view(other, me.id);
         if self.stance(o.id) == stance {
@@ -174,7 +173,7 @@ pub unsafe fn ee_units_player_diplomacy(
     refs: *const EeUnitsPlayerRefs,
     what: u32,
     other: *mut c_void,
-    stance: c_ulong,
+    stance: u32,
     flag: bool,
 ) {
     let other = other as i64;

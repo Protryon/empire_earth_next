@@ -14,7 +14,7 @@
 //! subclass's record is the object's [`Sub`] (R6 ui round 12: the check box, radio button and tri-state box in
 //! `checkobj.rs`, the scroll arrow, blinking and scalable buttons in `variantobj.rs`).
 
-use core::ffi::{c_long, c_ulong, c_void};
+use core::ffi::c_void;
 
 use crate::button::{
     self, ButtonFields, ButtonHost, ButtonState, Key, UiColor, STATE_FOCUSED, STATE_NORMAL, STATE_PRESSED,
@@ -314,26 +314,26 @@ impl ButtonHost for Btn<'_> {
         let f = *self.o.f.borrow();
         ButtonState {
             f,
-            border_type: self.op(Op::BorderType, 0) as c_ulong,
+            border_type: self.op(Op::BorderType, 0) as u32,
             rect: self.o.host.rect(),
-            border: self.op(Op::BorderThickness, 0) as c_ulong,
-            index: self.op(Op::Index, 0) as c_ulong,
+            border: self.op(Op::BorderThickness, 0) as u32,
+            index: self.op(Op::Index, 0) as u32,
         }
     }
     fn store(&mut self, s: &ButtonState) {
         *self.o.f.borrow_mut() = s.f;
         // the C++ wrote mBorderType every time; only a change is visible
-        if self.op(Op::BorderType, 0) as c_ulong != s.border_type {
+        if self.op(Op::BorderType, 0) as u32 != s.border_type {
             self.op(Op::SetBorderType, s.border_type as isize);
         }
     }
-    fn tab_stop(&self) -> c_ulong {
-        self.op(Op::TabStop, 0) as c_ulong
+    fn tab_stop(&self) -> u32 {
+        self.op(Op::TabStop, 0) as u32
     }
     fn tabbing_on(&self) -> bool {
         self.op(Op::TabbingOn, 0) != 0
     }
-    fn set_tab_stop(&mut self, index: c_ulong) {
+    fn set_tab_stop(&mut self, index: u32) {
         self.op(Op::SetTabStop, index as isize);
     }
     fn tabable(&self) -> bool {
@@ -342,7 +342,7 @@ impl ButtonHost for Btn<'_> {
     fn set_dirty(&mut self) {
         self.op(Op::SetDirty, 1);
     }
-    fn play(&mut self, sound: c_ulong) {
+    fn play(&mut self, sound: u32) {
         self.op(Op::SoundPlay, sound as isize);
     }
     fn capture_mouse(&mut self) {
@@ -357,7 +357,7 @@ impl ButtonHost for Btn<'_> {
     fn release_keyboard(&mut self) {
         self.op(Op::ReleaseKeyboard, 0);
     }
-    fn fire(&mut self, event: c_ulong) {
+    fn fire(&mut self, event: u32) {
         self.op(Op::FireTrigger, event as isize);
     }
     fn mouse_location(&self) -> UiPoint {
@@ -393,8 +393,8 @@ impl ButtonHost for Btn<'_> {
     fn base_set_location(&mut self, at: UiPoint) {
         self.o.host.op_point(Op::BaseSetLocation, 0, at);
     }
-    fn base_copy_data(&mut self) -> c_long {
-        self.op(Op::BaseCopyData, 0) as c_long
+    fn base_copy_data(&mut self) -> i32 {
+        self.op(Op::BaseCopyData, 0) as i32
     }
     fn set_copied_bitmap(&mut self, bitmap: *mut c_void) {
         let old = self.o.f.borrow().copied_bitmap;
@@ -444,7 +444,7 @@ impl EeUiButton {
     /// normal, pressed (the normal one when none) and focused bitmaps referenced in that order.
     pub fn new(host: Host, normal: *mut c_void, focused: *mut c_void, pressed: *mut c_void) -> Self {
         let rect = host.rect();
-        let border = host.op(Op::BorderThickness, 0, 0, 0, 0) as c_ulong;
+        let border = host.op(Op::BorderThickness, 0, 0, 0, 0) as u32;
         let mut f = button::init(&rect, border);
         let reference = |b: *mut c_void| {
             if !b.is_null() {
@@ -544,7 +544,7 @@ impl EeUiButton {
         if !button::is_none32(old) {
             self.op(Op::SoundUnload, old as isize, 0);
         }
-        let id = self.op(Op::SoundLoad, name, 0) as c_ulong;
+        let id = self.op(Op::SoundLoad, name, 0) as u32;
         let mut f = self.f.borrow_mut();
         if up {
             f.button_up_sound = id;

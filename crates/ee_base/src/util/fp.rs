@@ -9,10 +9,8 @@
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
-use std::ffi::c_ulong;
-
 /// float.h `_PC_53` (`kFPPrecision53`).
-const PC_53: c_ulong = 0x10000;
+const PC_53: u32 = 0x10000;
 /// float.h `_MCW_RC`: the rounding-control bits.
 const MCW_RC: u32 = 0x300;
 
@@ -56,20 +54,20 @@ mod imp {
 }
 
 /// `UMGetFloatingPointPrecision`: `_PC_53`.
-pub fn ee_util_fp_precision() -> c_ulong {
+pub fn ee_util_fp_precision() -> u32 {
     PC_53
 }
 
 /// `UMSetFloatingPointPrecision`: nothing to set without an x87.
-pub fn ee_util_fp_set_precision(_precision: c_ulong) {}
+pub fn ee_util_fp_set_precision(_precision: u32) {}
 
 /// `UMGetFloatingPointRoundingMode`: the `_RC_*` value.
-pub fn ee_util_fp_rounding() -> c_ulong {
-    imp::rounding() as c_ulong
+pub fn ee_util_fp_rounding() -> u32 {
+    imp::rounding() as u32
 }
 
 /// `UMSetFloatingPointRoundingMode`.
-pub fn ee_util_fp_set_rounding(mode: c_ulong) {
+pub fn ee_util_fp_set_rounding(mode: u32) {
     imp::set_rounding(mode as u32);
 }
 

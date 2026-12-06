@@ -17,19 +17,18 @@
 
 use crate::units::player_save::{EeUnitsPlayerSaveFn, EeUnitsPlayerSaveIo, PlayerSaveHost};
 use std::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 
 /// `EEWUnitsOffMapInfo`: a unit taken off the map (the callers set `mReason`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsOffMapInfo {
     /// the tile it left (`EETileLocation`: x, y; saved)
-    pub mLocation: [c_long; 2],
+    pub mLocation: [i32; 2],
     /// the unit (`RTSUnit*`, referenced; its id while loading)
     pub mUnit: *mut c_void,
     /// the game time it left (saved)
-    pub mTime: c_ulong,
+    pub mTime: u32,
     /// why (1..7: the transports, the calamities, the scenario's effect; saved)
-    pub mReason: c_long,
+    pub mReason: i32,
 }
 
 impl Default for EeUnitsOffMapInfo {
@@ -231,7 +230,7 @@ impl EeUnitsPlayerLists {
     }
 
     /// `AddOffMapUnit`: a record of `unit` (referenced) at its tile and the game time.
-    pub fn off_map_add(&mut self, h: &mut dyn ListsHost, unit: u64, x: c_long, y: c_long, time: c_ulong) {
+    pub fn off_map_add(&mut self, h: &mut dyn ListsHost, unit: u64, x: i32, y: i32, time: u32) {
         if unit == 0 {
             return;
         }
@@ -293,7 +292,7 @@ fn release(h: &mut dyn ListsHost, r: &EeUnitsOffMapInfo) {
 /// `EEWUnitsOffMapInfo::Load`: the unit's id (stored whatever the read returned), the tile, the time, the reason;
 /// the first error.
 pub fn off_map_load(r: &mut EeUnitsOffMapInfo, f: &mut dyn PlayerSaveHost) -> i32 {
-    let mut id: c_ulong = c_ulong::MAX;
+    let mut id: u32 = u32::MAX;
     let mut result = f.read_ulong(&mut id);
     r.mUnit = (id as u32 as usize) as *mut c_void;
     if result != 0 {
@@ -315,8 +314,7 @@ pub fn off_map_load(r: &mut EeUnitsOffMapInfo, f: &mut dyn PlayerSaveHost) -> i3
 
 /// `EEWUnitsOffMapInfo::Save`: the unit's id (-1 none), the tile, the time, the reason; the first error.
 pub fn off_map_save(r: &EeUnitsOffMapInfo, h: &mut dyn ListsHost, f: &mut dyn PlayerSaveHost) -> i32 {
-    let id =
-        if r.mUnit.is_null() { c_ulong::MAX } else { h.call(EE_UNITS_LISTS_HOST_UNIT_ID, r.mUnit as u64) as c_ulong };
+    let id = if r.mUnit.is_null() { u32::MAX } else { h.call(EE_UNITS_LISTS_HOST_UNIT_ID, r.mUnit as u64) as u32 };
     let mut result = f.write_ulong(id);
     if result != 0 {
         return result;
@@ -555,7 +553,7 @@ pub unsafe fn ee_units_off_map_info(l: *mut EeUnitsPlayerLists, unit: u64) -> *m
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OffMapOp {
     /// `AddOffMapUnit(unit)` at (`x`, `y`) and `time`
-    Add { unit: u64, x: c_long, y: c_long, time: c_ulong },
+    Add { unit: u64, x: i32, y: i32, time: u32 },
     /// `RemoveOffMapUnit(unit)`
     Remove { unit: u64 },
     /// the records deleted

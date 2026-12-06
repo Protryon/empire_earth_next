@@ -1707,7 +1707,7 @@ pub fn placement_digest(p: &EeCpPlacement) -> [u32; 8] {
 #[repr(C)]
 pub struct EeCpPlacementObj {
     /// `mTownCenterTile` (-10000, -10000: none)
-    pub town: [std::os::raw::c_long; 2],
+    pub town: [i32; 2],
     /// `mPlayer` (the `EEComputerPlayer*`)
     pub player: *mut std::ffi::c_void,
     /// `mRust`: the site tiles and the classes seen (place_game.rs)

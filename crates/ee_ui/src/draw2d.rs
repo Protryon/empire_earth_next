@@ -6,7 +6,7 @@
 //! command goes on the draw list instead, on the game's manager's rasterizer and screen ([`target`]); a replay (no
 //! executor registered: [`list2d::ready`] is false) still makes the op, so the goldens trace it unchanged.
 
-use core::ffi::{c_long, c_ulong, c_void};
+use core::ffi::c_void;
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 use ee_render::ge::list2d::{self, Cmd, Shape, Target};
@@ -23,7 +23,7 @@ pub fn target() -> Option<Target> {
         return None;
     }
     let rasterizer = direct::manager_call(manager, EeUiManagerCall::Rasterizer, 0, 0, 0) as usize;
-    let screen = direct::manager_call(manager, EeUiManagerCall::Screen, 0, 0, 0) as core::ffi::c_ulong;
+    let screen = direct::manager_call(manager, EeUiManagerCall::Screen, 0, 0, 0) as u32;
     (rasterizer != 0).then_some(Target { rasterizer, screen })
 }
 
@@ -53,9 +53,9 @@ pub fn line(line: isize, op: impl FnOnce() -> isize) -> isize {
 }
 
 /// A `GEText*` clipped to `clip` on the manager's drawing surface (`FormTextDraw`).
-pub fn text(text: isize, clip: UiRect, op: impl FnOnce() -> isize) -> c_long {
+pub fn text(text: isize, clip: UiRect, op: impl FnOnce() -> isize) -> i32 {
     let clip = GeRectangle { bottom: clip.bottom, left: clip.left, right: clip.right, top: clip.top };
-    or_op(Cmd::TextClipped { text: text as usize, clip, surface: 0 }, op) as c_long
+    or_op(Cmd::TextClipped { text: text as usize, clip, surface: 0 }, op) as i32
 }
 
 // ---- the GE objects' members (`GERhombus*`, `GELine*`, `GEBitmap*` by their C++ pointer): in the game the Rust
@@ -216,14 +216,14 @@ pub fn bitmap_set_opacity(bitmap: isize, o: f32, op: impl FnOnce() -> isize) {
 /// `light` and `dark` are `GEColor`s (three floats); `rasterizer` is the control's.
 pub unsafe extern "C" fn ee_ui_draw_border(
     rasterizer: *mut c_void,
-    screen: c_ulong,
+    screen: u32,
     rect: UiRect,
-    thickness: c_ulong,
+    thickness: u32,
     opacity: f32,
-    border_type: c_ulong,
+    border_type: u32,
     light: *const f32,
     dark: *const f32,
-) -> c_long {
+) -> i32 {
     if thickness == 0 {
         return 0;
     }

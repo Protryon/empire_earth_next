@@ -9,7 +9,6 @@
 //! per call (creating a surface or the probe window calls into C++).
 #![allow(clippy::missing_safety_doc, clippy::not_unsafe_ptr_arg_deref, clippy::unnecessary_cast)] // c_ulong differs per target
 
-use core::ffi::c_ulong;
 use std::sync::Mutex;
 
 use crate::dx7::api::*;
@@ -34,7 +33,7 @@ pub struct EeDx7Screen {
     /// `mMonitor` (always NULL).
     pub monitor: H,
     /// `mCurrentModeIndex`.
-    pub current_mode: c_ulong,
+    pub current_mode: u32,
     pub attached_to_desktop: bool,
     pub full_screen: bool,
     pub shares_primary: bool,
@@ -136,7 +135,7 @@ impl ScreenHost for ScreenRef {
     }
     fn set_current_mode(&mut self, index: u32) {
         // SAFETY: the object is live
-        unsafe { sc(self.0).current_mode = index as c_ulong };
+        unsafe { sc(self.0).current_mode = index as u32 };
     }
     fn create_probe_window(&mut self) -> (i32, H) {
         let mut window: H = NULL;
@@ -346,7 +345,7 @@ impl EeDx7Screen {
     ///
     /// # Safety
     /// `p` is live; `index` is one of its modes.
-    pub unsafe fn set_mode<G: Gx, O: Host>(p: *mut Self, gx: &mut G, host: &mut O, index: c_ulong) -> i32 {
+    pub unsafe fn set_mode<G: Gx, O: Host>(p: *mut Self, gx: &mut G, host: &mut O, index: u32) -> i32 {
         // SAFETY: the caller's contract
         unsafe {
             if sc(p).store {
@@ -375,7 +374,7 @@ pub trait WindowCalls {
     /// `PlatCursorShow(0); TSThread::DispatchWindowEvents()`.
     fn shown(&mut self);
     /// `new GEWindow(window, width, height, style, true)`.
-    fn new_window(&mut self, window: H, width: c_ulong, height: c_ulong, style: c_ulong) -> H;
+    fn new_window(&mut self, window: H, width: u32, height: u32, style: u32) -> H;
 }
 
 /// `DX7Screen::CreateAWindow`: the platform window at the origin (or centred, or full screen: [`screen::window_params`])
@@ -386,9 +385,9 @@ pub fn create_window<C: WindowCalls>(
     sim: bool,
     x: f32,
     y: f32,
-    width: c_ulong,
-    height: c_ulong,
-    style: c_ulong,
+    width: u32,
+    height: u32,
+    style: u32,
     out_window: &mut H,
 ) -> i32 {
     let (display_width, display_height) = c.display_size();
@@ -475,12 +474,12 @@ mod ffi {
     /// The store gate's screen has no modes: a zero mode.
     static NO_MODE: VideoMode = VideoMode { mWidth: 0, mHeight: 0, mRefreshRate: 0, mBitCount: 0, mPixelFormat: 0 };
 
-    pub unsafe fn ee_dx7sc_set_mode(p: *mut EeDx7Screen, index: c_ulong) -> i32 {
+    pub unsafe fn ee_dx7sc_set_mode(p: *mut EeDx7Screen, index: u32) -> i32 {
         unsafe { EeDx7Screen::set_mode(p, &mut RawGx, &mut RawHost, index) }
     }
 
     /// `&mModes[index]` (unchecked, as the vector's index).
-    pub unsafe fn ee_dx7sc_mode(p: *mut EeDx7Screen, index: c_ulong) -> *const VideoMode {
+    pub unsafe fn ee_dx7sc_mode(p: *mut EeDx7Screen, index: u32) -> *const VideoMode {
         if unsafe { sc(p).store } {
             return &NO_MODE;
         }
@@ -495,12 +494,12 @@ mod ffi {
         unsafe { sc(p).modes.as_ptr().wrapping_add(sc(p).current_mode as usize) }
     }
 
-    pub unsafe fn ee_dx7sc_current_mode_index(p: *mut EeDx7Screen) -> c_ulong {
+    pub unsafe fn ee_dx7sc_current_mode_index(p: *mut EeDx7Screen) -> u32 {
         unsafe { sc(p).current_mode }
     }
 
-    pub unsafe fn ee_dx7sc_mode_count(p: *mut EeDx7Screen) -> c_ulong {
-        unsafe { sc(p).modes.len() as c_ulong }
+    pub unsafe fn ee_dx7sc_mode_count(p: *mut EeDx7Screen) -> u32 {
+        unsafe { sc(p).modes.len() as u32 }
     }
 
     /// `*mName` (a `UString*`).
@@ -530,7 +529,7 @@ mod ffi {
 
     /// The C++ side of `CreateAWindow`: the window's constructor and the failure's debug line (one statement each).
     pub type EeDx7NewWindowFn =
-        unsafe extern "C" fn(window: *mut c_void, width: c_ulong, height: c_ulong, style: c_ulong) -> *mut c_void;
+        unsafe extern "C" fn(window: *mut c_void, width: u32, height: u32, style: u32) -> *mut c_void;
     pub type EeDx7WindowErrorFn = unsafe extern "C" fn(error: *const core::ffi::c_char);
 
     /// cbindgen:ignore
@@ -568,7 +567,7 @@ mod ffi {
         fn failed(&mut self) {
             unsafe {
                 (self.error)(plat::PlatWindowLastError());
-                ee_base::error::ee_error_record_native(plat::PlatGetLastError() as c_ulong);
+                ee_base::error::ee_error_record_native(plat::PlatGetLastError() as u32);
             }
             ee_base::error::ee_error_native();
         }
@@ -576,7 +575,7 @@ mod ffi {
             unsafe { plat::PlatCursorShow(0) };
             ee_base::ts::ee_ts_dispatch_window_events();
         }
-        fn new_window(&mut self, window: H, width: c_ulong, height: c_ulong, style: c_ulong) -> H {
+        fn new_window(&mut self, window: H, width: u32, height: u32, style: u32) -> H {
             unsafe { (self.new_window)(window, width, height, style) }
         }
     }
@@ -588,10 +587,10 @@ mod ffi {
         sim: bool,
         x: f32,
         y: f32,
-        width: c_ulong,
-        height: c_ulong,
+        width: u32,
+        height: u32,
         title: *const core::ffi::c_char,
-        style: c_ulong,
+        style: u32,
         out_window: *mut *mut c_void,
         new_window: EeDx7NewWindowFn,
         error: EeDx7WindowErrorFn,

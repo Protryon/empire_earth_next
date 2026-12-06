@@ -11,7 +11,6 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use std::ffi::c_void;
-use std::os::raw::c_long;
 
 use ee_sim::app::capture;
 use ee_sim::combat::ffi::*;
@@ -108,9 +107,9 @@ fn pair(h: &Host, a: UnitView, b: UnitView, other: Option<u64>) {
     let hit_points = a.hit_points() as i32;
     let max = s.max_hit_points() as i32;
     let complex = a.complex();
-    let regeneration_timer: c_long = world_field!(complex, mRegenerationTimer);
-    let work_timer: c_long = world_field!(complex, mWorkTimer);
-    let regeneration: c_long = world_field!(sf, mRegeneration);
+    let regeneration_timer: i32 = world_field!(complex, mRegenerationTimer);
+    let work_timer: i32 = world_field!(complex, mWorkTimer);
+    let regeneration: i32 = world_field!(sf, mRegeneration);
     let timers = [regeneration_timer as i32, 0, i.tick_ms, 1000];
     let hits = [hit_points, 0, max, max / 3 + 1];
     for timer in timers {
@@ -131,7 +130,7 @@ fn pair(h: &Host, a: UnitView, b: UnitView, other: Option<u64>) {
             record(b"CBRG", &r, &unsafe { ee_combat_regenerate(&r) });
         }
     }
-    let healing: c_long = world_field!(tf, mHealingPoints);
+    let healing: i32 = world_field!(tf, mHealingPoints);
     let t_max = t.max_hit_points() as i32;
     for hp in hits {
         let mut heal = EeCombatHealIn { hit_points: hp, healing: healing as i32, max_hit_points: max };
@@ -152,7 +151,7 @@ fn pair(h: &Host, a: UnitView, b: UnitView, other: Option<u64>) {
         step.tick_ms = 0;
         record(b"CBHS", &step, &unsafe { ee_combat_heal_step(&step) });
     }
-    let power: c_long = world_field!(sf, mPower);
+    let power: i32 = world_field!(sf, mPower);
     let cost = EeCombatConversionCostIn { cost: i.conversion_faith_cost, power: power as i32 };
     record(b"CBCC", &cost, &unsafe { ee_combat_conversion_cost(&cost) });
     let resistance: f32 = world_field!(tf, mConversionResistance);

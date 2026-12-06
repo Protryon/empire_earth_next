@@ -4,7 +4,7 @@
 use crate::tech::civ::*;
 use crate::tech::civ_apply::*;
 use crate::tech::civ_file::*;
-use std::os::raw::{c_char, c_long};
+use std::os::raw::c_char;
 use std::sync::Mutex;
 
 /// The tables are the process's one instance: the tests that use them run one at a time.
@@ -248,8 +248,8 @@ struct World {
     log: Vec<(u32, i64, i64, f32)>,
     conversion: f32,
     high_ground: f32,
-    share_bonus: c_long,
-    population: c_long,
+    share_bonus: i32,
+    population: i32,
     researched: bool,
 }
 
@@ -322,7 +322,7 @@ impl CivHost for World {
             EE_TECH_CIV_OP_SET_FIELD => match c.a as i32 {
                 EE_TECH_CIV_FIELD_CONVERSION => self.conversion = c.real,
                 EE_TECH_CIV_FIELD_HIGH_GROUND => self.high_ground = c.real,
-                _ => self.share_bonus = c.b as c_long,
+                _ => self.share_bonus = c.b as i32,
             },
             EE_TECH_CIV_OP_POPULATION_LIMIT => r.value = self.population as i64,
             EE_TECH_CIV_OP_NODE_RESEARCHED => r.value = self.researched as i64,
@@ -443,7 +443,7 @@ fn modes_add_and_multiply() {
     assert_eq!(mode_long(10, K_MODE_ADD, 2.4), 12);
     assert_eq!(mode_long(10, K_MODE_ADD, -2.6), 7);
     assert_eq!(mode_long(10, K_MODE_MULTIPLY, 0.25), 13);
-    assert_eq!(to_long(f32::NAN), c_long::MIN);
+    assert_eq!(to_long(f32::NAN), i32::MIN);
     assert_eq!(to_long(-1.9), -1);
 }
 

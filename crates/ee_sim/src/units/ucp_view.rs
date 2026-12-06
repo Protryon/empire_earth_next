@@ -10,7 +10,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::cell::{Cell, RefCell};
-use std::os::raw::{c_long, c_ulong, c_void};
+use std::os::raw::c_void;
 
 use crate::units::uc_body::game::ee_units_uc_host;
 use crate::units::uc_view::{complex_mut, Ctx};
@@ -29,7 +29,7 @@ thread_local! {
 /// `kWorldAreaConversionRadius` (rust/data/world_constants.h)
 const WORLD_AREA_CONVERSION_RADIUS: u32 = 35;
 /// `EEComplexUnit::IsProtected`'s disabled reasons
-const DISABLED_PROTECTED: [c_ulong; 2] = [0x1a, 0x1c];
+const DISABLED_PROTECTED: [u32; 2] = [0x1a, 0x1c];
 /// `HasEffect(4)`: the shield
 const EFFECT_SHIELD: i64 = 4;
 
@@ -85,7 +85,7 @@ pub(crate) fn people_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]
         }
         EE_UNITS_UCP_SET_WORK_TIMER => {
             // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mWorkTimer = b as c_long };
+            unsafe { (*complex_mut(&u()?)).mWorkTimer = b as i32 };
             0
         }
         EE_UNITS_UCP_WORK_TIMER_INT => i64::from(world_field!(u()?.complex(), mWorkTimer) as i32),
@@ -115,22 +115,22 @@ pub(crate) fn people_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]
         }
         EE_UNITS_UCP_CLOAKED_HANDLE => {
             // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mCloaked = HANDLE.get().mValue as c_ulong };
+            unsafe { (*complex_mut(&u()?)).mCloaked = HANDLE.get().mValue as u32 };
             0
         }
         EE_UNITS_UCP_GROW_HANDLE => {
             // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mGrowTime = HANDLE.get().mValue as c_ulong };
+            unsafe { (*complex_mut(&u()?)).mGrowTime = HANDLE.get().mValue as u32 };
             0
         }
         EE_UNITS_UCP_NO_CONVERSION_EFFECT => i64::from(u()?.conversion_effect() == 0xffff_ffff),
         EE_UNITS_UCP_SAME_PLAYER => i64::from(player_of(&o()?) == player_of(&u()?)),
         // `gPhysics->mGameTime - mConversionStartTime < (unsigned long)theClass->mMinConversionTime`
         EE_UNITS_UCP_TOO_SOON => {
-            let now = x.world()?.game_time() as c_long as c_ulong;
-            let start: c_ulong = world_field!(u()?.complex(), mConversionStartTime);
-            let min: c_long = world_field!(x.cls()?.fields(), mMinConversionTime);
-            i64::from(now.wrapping_sub(start) < min as c_ulong)
+            let now = x.world()?.game_time() as i32 as u32;
+            let start: u32 = world_field!(u()?.complex(), mConversionStartTime);
+            let min: i32 = world_field!(x.cls()?.fields(), mMinConversionTime);
+            i64::from(now.wrapping_sub(start) < min as u32)
         }
         EE_UNITS_UCP_IS_CRUSADER => {
             let class = u()?.class()?.handle();
@@ -152,7 +152,7 @@ pub(crate) fn people_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]
         }
         EE_UNITS_UCP_UNITS_LEN => UNITS.with(|v| v.borrow().len()) as i64,
         EE_UNITS_UCP_UNITS_AT => UNITS.with(|v| v.borrow()[b as usize]) as i64,
-        EE_UNITS_UCP_HAS_CLOAKED_EFFECT => i64::from(world_field!(u()?.complex(), mCloaked) as c_long > 0),
+        EE_UNITS_UCP_HAS_CLOAKED_EFFECT => i64::from(world_field!(u()?.complex(), mCloaked) as i32 > 0),
         EE_UNITS_UCP_HAS_GROW_EFFECT => i64::from(world_field!(u()?.complex(), mGrowTime) > 0),
         EE_UNITS_UCP_CLEAR_GROW_TIME => {
             // SAFETY: the unit's member
@@ -192,10 +192,10 @@ fn set_timer(u: &UnitView<'_>, which: i64, value: i64, f: &[f32; 4]) {
     // SAFETY: the unit's members
     unsafe {
         match which {
-            0 => (*c).mReloadTimer = value as c_long,
-            1 => (*c).mTargetSearchTimer = value as c_long,
-            2 => (*c).mRottingAwayTime = value as c_long,
-            3 => (*unit_mut(u)).mResourceAmount = value as c_long,
+            0 => (*c).mReloadTimer = value as i32,
+            1 => (*c).mTargetSearchTimer = value as i32,
+            2 => (*c).mRottingAwayTime = value as i32,
+            3 => (*unit_mut(u)).mResourceAmount = value as i32,
             4 => (*c).mHealSearchTimer = f[0],
             _ => {}
         }
@@ -217,7 +217,7 @@ fn can_convert_read(x: &Ctx<'_>, which: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UCP_CC_CONVERSION_RATE => float(f, world_field!(priest.stats()?.fields(), mConversionRate)),
         EE_UNITS_UCP_CC_TARGET_DISABLED => i64::from(world_field!(target.complex(), mIsDisabled)),
         EE_UNITS_UCP_CC_TARGET_PROTECTED => {
-            let reason: c_ulong = world_field!(target.complex(), mDisabledReason);
+            let reason: u32 = world_field!(target.complex(), mDisabledReason);
             i64::from(world_field!(target.complex(), mIsDisabled) && DISABLED_PROTECTED.contains(&reason))
         }
         EE_UNITS_UCP_CC_RESISTANCE => float(f, world_field!(target.stats()?.fields(), mConversionResistance)),
@@ -226,8 +226,8 @@ fn can_convert_read(x: &Ctx<'_>, which: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UCP_CC_ATTACKABLE => i64::from(!world_field!(class_of(&target)?.fields(), mIsFlare)),
         EE_UNITS_UCP_CC_AMMO_TYPE => world_field!(class_of(&priest)?.fields(), mAmmoType) as i64,
         EE_UNITS_UCP_CC_DAMAGE => {
-            let family = class_of(&target)?.family() as c_long as i32;
-            let ammo: c_long = world_field!(class_of(&priest)?.fields(), mAmmoType);
+            let family = class_of(&target)?.family() as i32 as i32;
+            let ammo: i32 = world_field!(class_of(&priest)?.fields(), mAmmoType);
             float(f, crate::combat::damage_table::ee_combat_damage_factor(family, ammo as i32))
         }
         EE_UNITS_UCP_CC_TARGET_CATEGORY => class_of(&target)?.category() as i64,

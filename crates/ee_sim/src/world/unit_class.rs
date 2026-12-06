@@ -6,7 +6,6 @@
 //! `Vec<Option<Box<UnitClass>>>` indexed by [`ClassId`], and live until shutdown
 //! (`ReleaseUnitClasses`).
 
-use std::ffi::c_long;
 use std::mem::{offset_of, size_of};
 use std::sync::RwLock;
 
@@ -71,7 +70,7 @@ pub struct UnitClass {
     /// Typed table id (`ClassId(mUnitType)`).
     pub id: ClassId,
     /// Owned list of research technology ids.
-    research_technologies: Vec<c_long>,
+    research_technologies: Vec<i32>,
     /// Owned AI script name text.
     ai_script_name_text: String,
     /// Owned class name text.
@@ -224,7 +223,7 @@ impl UnitClass {
     }
 
     /// Research technology ids for this class.
-    pub fn research_technologies(&self) -> &[c_long] {
+    pub fn research_technologies(&self) -> &[i32] {
         &self.research_technologies
     }
 
@@ -235,7 +234,7 @@ impl UnitClass {
     }
 
     /// Sets `research_technologies[index] = tech`.
-    pub fn set_research(&mut self, index: usize, tech: c_long) {
+    pub fn set_research(&mut self, index: usize, tech: i32) {
         if let Some(slot) = self.research_technologies.get_mut(index) {
             *slot = tech;
         }
@@ -250,7 +249,7 @@ impl UnitClass {
             self.research_cap = 0;
         } else {
             let ptr = self.research_technologies.as_ptr() as usize;
-            let stride = size_of::<c_long>();
+            let stride = size_of::<i32>();
             self.research_begin = ptr;
             self.research_end = ptr + len * stride;
             self.research_cap = ptr + cap * stride;

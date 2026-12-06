@@ -18,7 +18,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::marker::PhantomData;
-use std::os::raw::{c_long, c_ulong};
 
 use crate::app::options_fields::EeAppOptionsFields;
 use crate::records::{EeRtsWorldFields, EeWorldFields};
@@ -316,13 +315,13 @@ impl<'t> UnitView<'t> {
     // -- RTSUnit
     /// `mUnitID` (0xffffffff: none; the owner in its top byte)
     pub fn id(&self) -> u32 {
-        let id: c_ulong = crate::world_field!(self.rts(), mUnitID);
+        let id: u32 = crate::world_field!(self.rts(), mUnitID);
         id as u32
     }
     /// `mTileX`, `mTileY` (-10000: off the map)
     pub fn tile_xy(&self) -> (i64, i64) {
-        let x: c_long = crate::world_field!(self.rts(), mTileX);
-        let y: c_long = crate::world_field!(self.rts(), mTileY);
+        let x: i32 = crate::world_field!(self.rts(), mTileX);
+        let y: i32 = crate::world_field!(self.rts(), mTileY);
         (x as i64, y as i64)
     }
     pub fn valid(&self) -> bool {
@@ -358,15 +357,15 @@ impl<'t> UnitView<'t> {
     // -- EEUnit
     /// `mHitPoints` (> 0: alive)
     pub fn hit_points(&self) -> i64 {
-        let v: c_long = crate::world_field!(self.fields(), mHitPoints);
+        let v: i32 = crate::world_field!(self.fields(), mHitPoints);
         v as i64
     }
     pub fn resource_amount(&self) -> i64 {
-        let v: c_long = crate::world_field!(self.fields(), mResourceAmount);
+        let v: i32 = crate::world_field!(self.fields(), mResourceAmount);
         v as i64
     }
     pub fn resource_type(&self) -> u64 {
-        let v: c_ulong = crate::world_field!(self.fields(), mResourceType);
+        let v: u32 = crate::world_field!(self.fields(), mResourceType);
         v as u64
     }
     pub fn hidden_flags(&self) -> u8 {
@@ -403,7 +402,7 @@ impl<'t> UnitView<'t> {
         crate::world_field!(self.complex(), mSight)
     }
     pub fn facing(&self) -> u64 {
-        let v: c_ulong = crate::world_field!(self.complex(), mFacing);
+        let v: u32 = crate::world_field!(self.complex(), mFacing);
         v as u64
     }
     pub fn is_built(&self) -> bool {
@@ -422,11 +421,11 @@ impl<'t> UnitView<'t> {
         crate::world_field!(self.complex(), mExperience)
     }
     pub fn formation_slot(&self) -> u64 {
-        let v: c_ulong = crate::world_field!(self.complex(), mFormationSlot);
+        let v: u32 = crate::world_field!(self.complex(), mFormationSlot);
         v as u64
     }
     pub fn power(&self) -> i64 {
-        let v: c_long = crate::world_field!(self.complex(), mPower);
+        let v: i32 = crate::world_field!(self.complex(), mPower);
         v as i64
     }
     /// `mPhysicalModel.GetLocation()`: the transformation's rows
@@ -527,7 +526,7 @@ impl<'t> UnitView<'t> {
     }
     /// `mCurrentResearch`
     pub fn current_research(&self) -> i64 {
-        let v: c_long = crate::world_field!(self.complex(), mCurrentResearch);
+        let v: i32 = crate::world_field!(self.complex(), mCurrentResearch);
         v as i64
     }
     fn build_queue_range(&self) -> (usize, usize) {
@@ -548,7 +547,7 @@ impl<'t> UnitView<'t> {
         let l = self.l();
         let entry = self.build_queue_range().0 + i * l.build_entry_stride as usize;
         // SAFETY: an entry of the vector
-        let v: c_long = unsafe { member(entry, l.build_entry_technology) };
+        let v: i32 = unsafe { member(entry, l.build_entry_technology) };
         Some(v as i64)
     }
     /// The complex unit's record (its containers: units round 18).
@@ -635,7 +634,7 @@ impl<'t> UnitView<'t> {
         self.need_complex();
         // SAFETY: the list's members and its nodes (each live while listed)
         unsafe {
-            let count: c_ulong = member(self.object, l.complex_contacts_count);
+            let count: u32 = member(self.object, l.complex_contacts_count);
             let mut out = Vec::new();
             let mut node = pointer(self.object, l.complex_contacts_head);
             while node != 0 {
@@ -651,8 +650,8 @@ impl<'t> UnitView<'t> {
         let at = self.l().complex_collision_tile;
         // SAFETY: an EEComplexUnit's U2DPoint<long> member
         unsafe {
-            let x: c_long = member(self.object, at);
-            let y: c_long = member(self.object, at + std::mem::size_of::<c_long>() as u64);
+            let x: i32 = member(self.object, at);
+            let y: i32 = member(self.object, at + std::mem::size_of::<i32>() as u64);
             (x as i64, y as i64)
         }
     }
@@ -676,7 +675,7 @@ impl<'t> UnitView<'t> {
     pub fn model_frame(&self) -> u64 {
         self.need_complex();
         // SAFETY: the physical model's unsigned long member
-        let v: c_ulong = unsafe { member(self.object, self.l().complex_frame) };
+        let v: u32 = unsafe { member(self.object, self.l().complex_frame) };
         v as u64
     }
     /// `mConversionEffect.mValue`
@@ -700,8 +699,8 @@ impl<'t> UnitView<'t> {
                 let entry = begin + i * l.build_entry_stride as usize;
                 // SAFETY: an entry of the vector
                 unsafe {
-                    let t: c_long = member(entry, l.build_entry_technology);
-                    let f: c_long = member(entry, l.build_entry_flag);
+                    let t: i32 = member(entry, l.build_entry_technology);
+                    let f: i32 = member(entry, l.build_entry_flag);
                     (t as i64, f as i64)
                 }
             })
@@ -1158,12 +1157,12 @@ impl<'t> WorldView<'t> {
     }
     /// `mNumPlayers`
     pub fn num_players(&self) -> u64 {
-        let v: c_ulong = crate::world_field!(self.rts(), mNumPlayers);
+        let v: u32 = crate::world_field!(self.rts(), mNumPlayers);
         v as u64
     }
     /// `mCurrentPlayer` (the local player's index)
     pub fn current_player_index(&self) -> i64 {
-        let v: c_long = crate::world_field!(self.fields(), mCurrentPlayer);
+        let v: i32 = crate::world_field!(self.fields(), mCurrentPlayer);
         v as i64
     }
     /// `mPlayers[index]` (None past the 17 slots or for an empty slot)
@@ -1185,17 +1184,17 @@ impl<'t> WorldView<'t> {
     }
     /// `mPopulationLimit`
     pub fn population_limit(&self) -> i64 {
-        let v: c_long = crate::world_field!(self.rts(), mPopulationLimit);
+        let v: i32 = crate::world_field!(self.rts(), mPopulationLimit);
         v as i64
     }
     /// `mPlayerPopulationLimit`
     pub fn player_population_limit(&self) -> i64 {
-        let v: c_long = crate::world_field!(self.rts(), mPlayerPopulationLimit);
+        let v: i32 = crate::world_field!(self.rts(), mPlayerPopulationLimit);
         v as i64
     }
     /// `mNumberOfWondersToWin`
     pub fn wonders_to_win(&self) -> u64 {
-        let v: c_ulong = crate::world_field!(self.fields(), mNumberOfWondersToWin);
+        let v: u32 = crate::world_field!(self.fields(), mNumberOfWondersToWin);
         v as u64
     }
     /// `&mGameOptions` (an `EEGameOptions*`)
@@ -1265,14 +1264,14 @@ impl<'t> WorldView<'t> {
     /// `gPhysics->mGameTime` (0 before the physics exists)
     pub fn game_time(&self) -> i64 {
         self.physics().map_or(0, |p| {
-            let v: c_long = crate::world_field!(p, mGameTime);
+            let v: i32 = crate::world_field!(p, mGameTime);
             v as i64
         })
     }
     /// `gPhysics->mTickTimeMs` (0 before the physics exists)
     pub fn tick_ms(&self) -> i64 {
         self.physics().map_or(0, |p| {
-            let v: c_long = crate::world_field!(p, mTickTimeMs);
+            let v: i32 = crate::world_field!(p, mTickTimeMs);
             v as i64
         })
     }

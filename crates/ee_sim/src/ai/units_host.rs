@@ -7,7 +7,6 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use std::ffi::c_void;
-use std::os::raw::c_long;
 
 use super::more::{self, EeAiUnitsArea, EeAiUnitsAreaPick, EeAiUnitsTiles, EeAiUnitsTuning};
 use super::*;
@@ -42,7 +41,7 @@ mod k {
     pub(super) const GOAL_BUILD_REPAIR: u8 = 4;
     pub(super) const GOAL_GATHER: u8 = 6;
     pub(super) const ACTION_WAIT_FOR_SITE: u32 = 4012;
-    pub(super) const CATEGORY_WATER: std::os::raw::c_long = 2;
+    pub(super) const CATEGORY_WATER: i32 = 2;
     pub(super) const CATEGORY_GATE: u64 = 0x19;
     /// `kAITileCliff`, `kAITileForest`
     pub(super) const TILE_CLIFF: usize = 3;
@@ -107,7 +106,7 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
             let tiles = crate::units::uu::wall_line(&mut crate::units::uu_host::Game, from, to);
             n.t(&tiles);
             drop(n);
-            tiles_out(t, tiles.iter().map(|p| (p[0] as c_long, p[1] as c_long)).collect())
+            tiles_out(t, tiles.iter().map(|p| (p[0] as i32, p[1] as i32)).collect())
         }
         // SAFETY: as above
         more::EE_AI_UNITS_HOST_WALL_BLOCKED => i64::from(unsafe { wall_blocked(me, &*(out as *const EeAiUnitsTiles)) }),
@@ -116,7 +115,7 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
             // SAFETY: as above
             tiles_out(unsafe { &mut *(out as *mut EeAiUnitsTiles) }, tiles)
         }
-        more::EE_AI_UNITS_HOST_GATE_SIDE => gate_side(me, a as c_long, b as c_long),
+        more::EE_AI_UNITS_HOST_GATE_SIDE => gate_side(me, a as i32, b as i32),
         _ => return None,
     })
 }
@@ -124,10 +123,10 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
 thread_local! {
     /// The last list handed out past the caller's room, for its second read (`EE_AI_UNITS_HOST_TILES_AGAIN`): a list
     /// is never computed twice (the shore's GetTilesNextTo is captured).
-    static LAST_TILES: std::cell::RefCell<Option<Vec<(c_long, c_long)>>> = const { std::cell::RefCell::new(None) };
+    static LAST_TILES: std::cell::RefCell<Option<Vec<(i32, i32)>>> = const { std::cell::RefCell::new(None) };
 }
 
-pub(super) fn tiles_out(t: &mut EeAiUnitsTiles, tiles: Vec<(c_long, c_long)>) -> i64 {
+pub(super) fn tiles_out(t: &mut EeAiUnitsTiles, tiles: Vec<(i32, i32)>) -> i64 {
     for (k, &(x, y)) in tiles.iter().enumerate().take(t.cap) {
         // SAFETY: the caller's room of `cap` pairs
         unsafe {
@@ -154,8 +153,8 @@ unsafe fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
         f.has_goal = true;
         let mut place = [0.0f32; 3];
         cpp(EE_AI_UNITS_HOST_GOAL_LOCATION, me, g as i64, 0, 0, place.as_mut_ptr().cast());
-        f.tx = ee_base::math::um::floor(place[0]) as c_long;
-        f.ty = ee_base::math::um::floor(place[1]) as c_long;
+        f.tx = ee_base::math::um::floor(place[0]) as i32;
+        f.ty = ee_base::math::um::floor(place[1]) as i32;
         let call = |op: i32| {
             let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
             // SAFETY: the unit's live goal (the C++ inline Call)
@@ -173,7 +172,7 @@ unsafe fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
         let target = match u.goal().map(|k| k.0) {
             Some(k::GOAL_GATHER) => {
                 let target = call(crate::units::rust_goal::EE_UNITS_GOAL_GATHER_FIELDS).0 as u64;
-                let r = u.resource_type() as c_long - 2;
+                let r = u.resource_type() as i32 - 2;
                 if (0..5).contains(&r) {
                     f.gathers = r;
                 }
@@ -197,12 +196,12 @@ unsafe fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
         };
         // SAFETY: as above
         if let Some(v) = unsafe { UnitView::of(&t, target) }.filter(|v| v.valid()) {
-            f.target = v.id() as c_long;
+            f.target = v.id() as i32;
         }
     }
     // SAFETY: the unit's home base (live or 0)
     if let Some(v) = unsafe { UnitView::of(&t, u.home_base_handle()) }.filter(|v| v.valid()) {
-        f.home_base = v.id() as c_long;
+        f.home_base = v.id() as i32;
     }
     if cpp(EE_AI_UNITS_HOST_MOVES, me, unit as i64, 0, 0, std::ptr::null_mut()) != 0 {
         f.moves = true;
@@ -212,12 +211,12 @@ unsafe fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
         f.crosses_forest = crosses[k::TILE_FOREST];
         f.crosses_cliff = crosses[k::TILE_CLIFF];
     }
-    f.garrisoned = crate::world_field!(u.complex(), mGarrisonCount) as c_long;
+    f.garrisoned = crate::world_field!(u.complex(), mGarrisonCount) as i32;
     let behavior = u.behavior_handle();
     let n = cpp(EE_AI_UNITS_HOST_BEHAVIORS, me, 0, 0, 0, std::ptr::null_mut());
     for k in 0..n {
         if cpp(EE_AI_UNITS_HOST_BEHAVIOR_AT, me, k, 0, 0, std::ptr::null_mut()) as u64 == behavior {
-            f.stance = k as c_long;
+            f.stance = k as i32;
         }
     }
 }
@@ -239,7 +238,7 @@ unsafe fn tuning(me: *mut c_void, t: &mut EeAiUnitsTuning) {
     }
     t.fills_garrison = q(more::EE_AI_UNITS_HOST_FILLS_GARRISON, 0) != 0;
     t.sees_all = q(EE_AI_UNITS_HOST_SEES_ALL, 0) != 0;
-    t.population_limit = q(EE_AI_UNITS_HOST_T_POP_LIMIT, 0) as c_long;
+    t.population_limit = q(EE_AI_UNITS_HOST_T_POP_LIMIT, 0) as i32;
     let id = me_id(me);
     for k in 0..7 {
         t.cheats[k] = personality::cheat_on(id, 1 << k);
@@ -254,13 +253,13 @@ unsafe fn tuning(me: *mut c_void, t: &mut EeAiUnitsTuning) {
     t.epoch_pressure_full = p.epoch_pressure_full;
     t.stone_span = personality::stone_span(id);
     t.safe_bonus = personality::safe_bonus(id);
-    t.surplus = p.surplus as c_long;
+    t.surplus = p.surplus as i32;
     t.surplus_cut = p.surplus_cut;
-    t.low_stock = p.low_stock as c_long;
+    t.low_stock = p.low_stock as i32;
     t.floor = p.floor;
     t.max_citizen_share = p.max_citizen_share;
-    t.wood_slots = p.wood_slots as c_long;
-    t.moves_per_cycle = p.moves_per_cycle as c_long;
+    t.wood_slots = p.wood_slots as i32;
+    t.moves_per_cycle = p.moves_per_cycle as i32;
     t.demand_split = personality::demand_split_on(id);
     t.coast_fishing = personality::coast_fishing_on(id);
     t.forage_patches = personality::forage_patches_on(id);
@@ -283,13 +282,13 @@ unsafe fn tuning(me: *mut c_void, t: &mut EeAiUnitsTuning) {
     let fighters = [
         f.mIntValue1 as i32,
         f.mIntValue2 as i32,
-        f.mFloatValue as c_long as i32,
+        f.mFloatValue as i32 as i32,
         d.mIntValue1 as i32,
         d.mIntValue2 as i32,
-        d.mFloatValue as c_long as i32,
+        d.mFloatValue as i32 as i32,
     ];
     for (slot, n) in t.carrier_fighters.iter_mut().zip(fighters) {
-        *slot = n as c_long;
+        *slot = n as i32;
     }
     t.population_cap_own_weight = row(93).mFloatValue;
     t.population_cap_other_weight = row(92).mFloatValue;
@@ -299,7 +298,7 @@ unsafe fn tuning(me: *mut c_void, t: &mut EeAiUnitsTuning) {
 ///
 /// # Safety
 /// `area` a live area.
-unsafe fn random_point(area: u64, seed: i64) -> Option<(c_long, c_long)> {
+unsafe fn random_point(area: u64, seed: i64) -> Option<(i32, i32)> {
     // SAFETY: the caller's contract
     let tiles = unsafe { crate::astar::cm_io::area_tiles(area) };
     // SAFETY: the area's live set
@@ -315,7 +314,7 @@ unsafe fn random_point(area: u64, seed: i64) -> Option<(c_long, c_long)> {
     let p = unsafe {
         ee_base::sparse::ee_sparse_random_point(tiles, generate, (&mut random as *mut ee_base::random::URandom).cast())
     };
-    Some((p.x as c_long, p.y as c_long))
+    Some((p.x as i32, p.y as i32))
 }
 
 unsafe fn area_point(area: u64, seed: i64, out: &mut EeAiUnitsArea) -> i64 {
@@ -330,24 +329,24 @@ unsafe fn area_point(area: u64, seed: i64, out: &mut EeAiUnitsArea) -> i64 {
     }
 }
 
-fn hull_point(x: c_long, y: c_long) -> crate::astar::hull::EeHullPoint {
+fn hull_point(x: i32, y: i32) -> crate::astar::hull::EeHullPoint {
     crate::astar::hull::EeHullPoint { x, y }
 }
 
-fn distance2(a: crate::astar::hull::EeHullPoint, x: c_long, y: c_long) -> c_long {
+fn distance2(a: crate::astar::hull::EeHullPoint, x: i32, y: i32) -> i32 {
     let (dx, dy) = (a.x.wrapping_sub(x), a.y.wrapping_sub(y));
     dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
 }
 
 /// `EECPUnitsPickOf`: the pick of the found areas, its random point.
 unsafe fn pick_of(found: &[u64], p: &mut EeAiUnitsAreaPick) {
-    p.found = found.len() as c_long;
+    p.found = found.len() as i32;
     if found.is_empty() {
         return;
     }
-    let mut pick = (p.pick % found.len() as i64) as c_long;
+    let mut pick = (p.pick % found.len() as i64) as i32;
     if pick < 0 {
-        pick += found.len() as c_long;
+        pick += found.len() as i32;
     }
     // SAFETY: a listed live area
     if let Some((x, y)) = unsafe { random_point(found[pick as usize], p.seed) } {
@@ -386,7 +385,7 @@ unsafe fn area_pick(p: &mut EeAiUnitsAreaPick) {
                 found.push(area);
             }
         }
-        p.total = ids.len() as c_long;
+        p.total = ids.len() as i32;
         // SAFETY: the found live areas
         unsafe { pick_of(&found, p) };
         return;
@@ -395,10 +394,10 @@ unsafe fn area_pick(p: &mut EeAiUnitsAreaPick) {
     let mut chokes: Vec<u64> = Vec::new();
     let id = crate::astar::cm_io::continent(land).id as u16;
     crate::astar::cm_queries::choke_points(r, id, false, &mut chokes);
-    p.total = chokes.len() as c_long;
+    p.total = chokes.len() as i32;
     if radius > 0 && !chokes.is_empty() {
         // a multimap by distance: ties keep their insertion order (from the back)
-        let mut keyed: Vec<(c_long, u64)> = chokes
+        let mut keyed: Vec<(i32, u64)> = chokes
             .iter()
             .rev()
             .map(|&ch| {
@@ -406,7 +405,7 @@ unsafe fn area_pick(p: &mut EeAiUnitsAreaPick) {
                 let c = unsafe {
                     ee_base::sparse::ee_sparse_closest_point(crate::astar::cm_io::area_tiles(ch), x as i32, y as i32)
                 };
-                (distance2(hull_point(c.x as c_long, c.y as c_long), x, y), ch)
+                (distance2(hull_point(c.x as i32, c.y as i32), x, y), ch)
             })
             .collect();
         keyed.sort_by_key(|e| e.0);
@@ -427,22 +426,22 @@ unsafe fn water_shore(t: &mut EeAiUnitsTiles) -> i64 {
     if water == 0 || land == 0 {
         return -1;
     }
-    let land_id = crate::astar::cm_io::continent(land).id as c_long;
+    let land_id = crate::astar::cm_io::continent(land).id as i32;
     let adjacent = r.adjacent(water_id as usize, land_id as usize);
     if !adjacent {
         return -1;
     }
-    extern "C" fn push(list: *mut c_void, x: c_long, y: c_long) {
+    extern "C" fn push(list: *mut c_void, x: i32, y: i32) {
         // SAFETY: the vector below
-        unsafe { (*(list as *mut Vec<(c_long, c_long)>)).push((x, y)) }
+        unsafe { (*(list as *mut Vec<(i32, i32)>)).push((x, y)) }
     }
-    let mut shore: Vec<(c_long, c_long)> = Vec::new();
+    let mut shore: Vec<(i32, i32)> = Vec::new();
     // SAFETY: the live water body
     unsafe {
         crate::astar::area_shore::ee_astar_continent_shore_next_to(
             water,
             land_id as u16,
-            (&mut shore as *mut Vec<(c_long, c_long)>).cast(),
+            (&mut shore as *mut Vec<(i32, i32)>).cast(),
             push,
         )
     };
@@ -488,7 +487,7 @@ unsafe fn wall_blocked(me: *mut c_void, t: &EeAiUnitsTiles) -> bool {
 }
 
 /// The side (1..4) a gate fits on over the player's finished wall at the tile, as the classic wall manager picks it.
-fn gate_side(me: *mut c_void, x: c_long, y: c_long) -> i64 {
+fn gate_side(me: *mut c_void, x: i32, y: i32) -> i64 {
     let n = crate::units::uu_note::Note::begin(41);
     n.i(x as i64).i(y as i64);
     let mut units = Vec::new();

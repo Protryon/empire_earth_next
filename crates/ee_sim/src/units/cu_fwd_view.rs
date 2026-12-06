@@ -10,7 +10,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::os::raw::{c_long, c_ulong, c_void};
+use std::os::raw::c_void;
 use std::ptr::null_mut;
 
 use crate::units::cls_dispatch::*;
@@ -59,7 +59,7 @@ fn cx(unit: u64) -> *mut EeUnitsComplexUnitFields {
 }
 
 /// `EEUnit::mReferenceCount` (the unit's head starts with the counter: world heads.rs `UnitHead`)
-fn count(unit: u64) -> *mut c_ulong {
+fn count(unit: u64) -> *mut u32 {
     // SAFETY: only an address: the counter's place in every unit
     unsafe { std::ptr::addr_of_mut!((*(unit as usize as *mut UnitHead)).reference_count) }
 }
@@ -68,7 +68,7 @@ fn count(unit: u64) -> *mut c_ulong {
 ///
 /// # Safety
 /// A live unit.
-pub(crate) unsafe fn reference_count(unit: u64) -> c_ulong {
+pub(crate) unsafe fn reference_count(unit: u64) -> u32 {
     // SAFETY: the caller's contract
     unsafe { *count(unit) }
 }
@@ -193,7 +193,7 @@ unsafe fn kill(unit: u64, flags: i64) -> i64 {
 unsafe fn sight(unit: u64, x: i64, y: i64, on: bool) -> i64 {
     // SAFETY: the caller's contract
     if unsafe { is_complex(unit) } {
-        crate::units::sight_host::ee_units_sight(unit, x as c_ulong as u32, y as c_ulong as u32, u8::from(on));
+        crate::units::sight_host::ee_units_sight(unit, x as u32 as u32, y as u32 as u32, u8::from(on));
     }
     0
 }
@@ -272,9 +272,9 @@ pub(crate) unsafe fn owner(unit: u64) -> u64 {
 ///
 /// # Safety
 /// A live unit with a class.
-unsafe fn unit_type(unit: u64) -> c_long {
+unsafe fn unit_type(unit: u64) -> i32 {
     // SAFETY: the caller's contract
-    unsafe { (*class_fields(unit)).mUnitType as c_long }
+    unsafe { (*class_fields(unit)).mUnitType as i32 }
 }
 
 /// `IsHuman()` (the player's kind tag; false for none)
@@ -306,8 +306,8 @@ pub(crate) unsafe fn is_aircraft(class: u64) -> i64 {
         i64::from(
             (*f).mAirTrafficType != 0
                 && class_test(EE_UNITS_BODY_IS_LAND_BUILDING, class) == 0
-                && (*f).mCategory != kUnitCategoryNavalBuilding as c_ulong
-                && (*f).mCategory != kUnitCategorySpaceBuilding as c_ulong,
+                && (*f).mCategory != kUnitCategoryNavalBuilding as u32
+                && (*f).mCategory != kUnitCategorySpaceBuilding as u32,
         )
     }
 }
@@ -431,7 +431,7 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
                 0
             }
             EE_UNITS_EU_DAMAGE_TAKEN => {
-                crate::units::player_kind::damage_taken(owner(unit), b as c_ulong as c_long, c as c_long, unit);
+                crate::units::player_kind::damage_taken(owner(unit), b as u32 as i32, c as i32, unit);
                 0
             }
             EE_UNITS_EU_SELECTED => i64::from(crate::units::group_host::ee_units_group_contains(
@@ -527,8 +527,8 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
                 crate::units::eu_body::game::ee_units_eu_body(
                     EE_UNITS_EU_DO_MOVE_TO,
                     p(unit),
-                    b as c_long as i64,
-                    c as c_long as i64,
+                    b as i32 as i64,
+                    c as i32 as i64,
                     0,
                 );
                 0
@@ -545,9 +545,9 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
                 crate::units::eu_hit::game::ee_units_eu_take_hit(
                     p(a),
                     p(args[0] as u64),
-                    args[1] as c_long as i64,
-                    args[2] as c_ulong as u32,
-                    args[3] as c_long as i64,
+                    args[1] as i32 as i64,
+                    args[2] as u32 as u32,
+                    args[3] as i32 as i64,
                 );
                 0
             }
@@ -567,7 +567,7 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
                 0
             }
             EE_UNITS_EUM_INITIALIZE => {
-                crate::world::game_hooks::rts_initialize(unit, b as c_long as i64);
+                crate::world::game_hooks::rts_initialize(unit, b as i32 as i64);
                 0
             }
             EE_UNITS_EUM_SHUTDOWN => i64::from(ee_base::util::system::ee_util_shutdown_in_progress()),
@@ -626,7 +626,7 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
             }
             EE_UNITS_CU_CAN_PRODUCE => i64::from(pk::ee_units_player_can_produce(
                 p(owner(unit)),
-                b as c_long,
+                b as i32,
                 unit_type(unit),
                 1,
                 false,
@@ -654,7 +654,7 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
                 let v = player_virtual(owner(unit), EE_UNITS_PLAYER_CAN_AFFORD, a, unit_type(unit) as i64, 1);
                 i64::from(v != 0)
             }
-            EE_UNITS_CU_HERO_COUNT => player_virtual(owner(unit), EE_UNITS_PLAYER_HERO_COUNT, 0, 1, 1) as c_long as i64,
+            EE_UNITS_CU_HERO_COUNT => player_virtual(owner(unit), EE_UNITS_PLAYER_HERO_COUNT, 0, 1, 1) as i32 as i64,
             EE_UNITS_CU_UNIT_IS_HUMAN => human(owner(a)),
             EE_UNITS_CU_PLAYER_IS_HUMAN => human(owner(unit)),
             EE_UNITS_CU_EE_PLAYER => owner(a) as i64,
@@ -663,7 +663,7 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
                 crate::units::player_lists::ee_units_off_map_info((*objects(owner(a))).mLists, a) as usize as i64
             }
             EE_UNITS_CU_SET_OFF_MAP_REASON => {
-                (*(a as usize as *mut crate::units::player_lists::EeUnitsOffMapInfo)).mReason = b as c_long;
+                (*(a as usize as *mut crate::units::player_lists::EeUnitsOffMapInfo)).mReason = b as i32;
                 0
             }
             EE_UNITS_CU_ACTIVE_GROUP_HAS => i64::from(crate::units::group_host::ee_units_group_contains(
@@ -712,11 +712,11 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
             EE_UNITS_CU_NUM_TOWNS => crate::units::player_lists::ee_units_lists_len(
                 (*objects(owner(unit))).mLists,
                 crate::units::player_lists::EE_UNITS_LISTS_TOWNS,
-            ) as c_ulong as i64,
+            ) as u32 as i64,
             EE_UNITS_CU_TOWN_AT => crate::units::player_lists::ee_units_lists_at(
                 (*objects(owner(unit))).mLists,
                 crate::units::player_lists::EE_UNITS_LISTS_TOWNS,
-                b as c_ulong as usize,
+                b as u32 as usize,
             ) as i64,
             // the class's members (uck_dispatch.rs)
             EE_UNITS_CU_IS_LAND_BUILDING => class_test(EE_UNITS_BODY_IS_LAND_BUILDING, class(unit)),
@@ -730,7 +730,7 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
             EE_UNITS_CU_SCENARIO_GAME => scenario_game(),
             EE_UNITS_CU_RANDOM => i64::from(crate::units::uc_view::physics_generate().to_bits()),
             // the unit sets (app unit_sets.rs)
-            EE_UNITS_CU_UNIT_SET => crate::app::unit_sets::ee_unit_sets_get(b as c_ulong as usize) as usize as i64,
+            EE_UNITS_CU_UNIT_SET => crate::app::unit_sets::ee_unit_sets_get(b as u32 as usize) as usize as i64,
             EE_UNITS_CU_SET_HAS_TYPE => {
                 i64::from(crate::app::unit_sets::ee_unit_set_contains(a as usize as _, unit_type(unit) as u32))
             }
@@ -742,7 +742,7 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
                 i64::from(crate::app::unit_sets::ee_unit_set_contains(a as usize as _, unit_type(b as u64) as u32))
             }
             EE_UNITS_CU_INSURANCE_COVERS => {
-                let set = b as c_long as c_ulong as usize;
+                let set = b as i32 as u32 as usize;
                 i64::from(crate::app::unit_sets::ee_unit_sets_contains(set, unit_type(unit) as u32))
             }
             // the unit's transport class (`EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>`)
@@ -820,7 +820,7 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
                 0
             }
             EE_UNITS_CU_SET_COMMAND => {
-                (*cx(unit)).mCommand = find_action(unit, b as c_long as i32) as usize as *mut _;
+                (*cx(unit)).mCommand = find_action(unit, b as i32 as i32) as usize as *mut _;
                 0
             }
             EE_UNITS_CU_UNIT_REMOVE => {
@@ -894,7 +894,7 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
             }
             EE_UNITS_CU_DISTANCE_SQUARED_TO_TILE => {
                 let m = at::<[[f32; 4]; 4]>(unit, layout().complex_location as usize);
-                let d = crate::units::u12a_small::game::cu_distance_squared_to_tile(&*m, b as c_long, c as c_long);
+                let d = crate::units::u12a_small::game::cu_distance_squared_to_tile(&*m, b as i32, c as i32);
                 i64::from(d.to_bits())
             }
             // units round 20: the statements that called a former virtual or a one-call member
@@ -915,7 +915,7 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
                 crate::units::cu_body::game::ee_units_cu_body(
                     EE_UNITS_CU_DO_UNLOAD_CARGO_AT,
                     p(unit),
-                    b as c_ulong as i64,
+                    b as u32 as i64,
                     a as i64,
                     0,
                 )
@@ -942,8 +942,8 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
             EE_UNITS_CU_UNIT_CHECKSUM | EE_UNITS_CU_AFFECTING_ITEMS_CLEAR | EE_UNITS_CU_AREA_EFFECTS_ITEMS_CLEAR => 0,
             // `SetNextFrame(b)`
             EE_UNITS_CU_SET_NEXT_FRAME => {
-                if (*cx(unit)).mNextFrame != b as c_long {
-                    (*cx(unit)).mNextFrame = b as c_long;
+                if (*cx(unit)).mNextFrame != b as i32 {
+                    (*cx(unit)).mNextFrame = b as i32;
                 }
                 0
             }
@@ -979,7 +979,7 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
                 let line = format!(
                     "OUT OF SYNCH DUMP:  Action:             {}({})\n",
                     name.to_string_lossy(),
-                    kind as c_ulong as c_long
+                    kind as u32 as i32
                 );
                 put(a, &line)
             }

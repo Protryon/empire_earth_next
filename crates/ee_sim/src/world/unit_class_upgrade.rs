@@ -4,7 +4,6 @@
 //! Each player owns one `UnitClassUpgrade` per unit class (`mUnitClassUpgrades[class_id]`),
 //! and every unit's `mStats` points to its player's upgrade for its class.
 
-use std::ffi::c_long;
 use std::mem::offset_of;
 
 use ee_base::ustring::{ee_uwstring_delete, ee_uwstring_new, EeUWideStringObj};
@@ -23,7 +22,7 @@ pub struct UnitClassUpgrade {
     pub links: EeUnitsUnitClassUpgradeLinks,
     pub fields: EeUnitsUnitClassUpgradeFields,
     pub levels: [i32; 16],
-    pub total_cost: c_long,
+    pub total_cost: i32,
     pub name: EeUWideStringObj,
     pub is_loading_media: bool,
     pub is_loading_buttons: bool,

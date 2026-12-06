@@ -3,7 +3,6 @@
 //! The C++ asserts that the codes and the record's layout are the same (EEGameOptions.cpp).
 
 use std::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 
 /// `EeUnitsPlayerSaveIo`'s layout: a primitive's value in and out.
 #[repr(C)]
@@ -34,16 +33,16 @@ pub trait SaveHost {
     fn op_at(&mut self, op: i32, index: u32) -> i32 {
         self.call(op, index, &mut EeAppSaveIo::default())
     }
-    fn read_ulong(&mut self, v: &mut c_ulong) -> i32 {
+    fn read_ulong(&mut self, v: &mut u32) -> i32 {
         let mut io = EeAppSaveIo { i: *v as i64, ..Default::default() };
         let r = self.call(EE_APP_SAVE_READ_ULONG, 0, &mut io);
-        *v = io.i as c_ulong;
+        *v = io.i as u32;
         r
     }
-    fn read_long(&mut self, v: &mut c_long) -> i32 {
+    fn read_long(&mut self, v: &mut i32) -> i32 {
         let mut io = EeAppSaveIo { i: *v as i64, ..Default::default() };
         let r = self.call(EE_APP_SAVE_READ_LONG, 0, &mut io);
-        *v = io.i as c_long;
+        *v = io.i as i32;
         r
     }
     fn read_float(&mut self, v: &mut f32) -> i32 {
@@ -58,10 +57,10 @@ pub trait SaveHost {
         *v = io.b != 0;
         r
     }
-    fn write_ulong(&mut self, v: c_ulong) -> i32 {
+    fn write_ulong(&mut self, v: u32) -> i32 {
         self.call(EE_APP_SAVE_WRITE_ULONG, 0, &mut EeAppSaveIo { i: v as i64, ..Default::default() })
     }
-    fn write_long(&mut self, v: c_long) -> i32 {
+    fn write_long(&mut self, v: i32) -> i32 {
         self.call(EE_APP_SAVE_WRITE_LONG, 0, &mut EeAppSaveIo { i: v as i64, ..Default::default() })
     }
     fn write_float(&mut self, v: f32) -> i32 {

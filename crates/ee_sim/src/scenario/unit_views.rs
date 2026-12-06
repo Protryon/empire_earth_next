@@ -9,8 +9,6 @@
 // the records keep the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
-use std::os::raw::c_long;
-
 use crate::scenario::attribute::*;
 
 /// The body of [`unit_field`] over the records of one source: `$get!(record, member)` reads a member, `$unit` is the
@@ -32,7 +30,7 @@ macro_rules! unit_field_body {
             return Some(bits(armor[(f - EE_SCENARIO_STATS_ARMOR) as usize]));
         }
         if (EE_SCENARIO_CLASS_ARMOR..EE_SCENARIO_CLASS_ARMOR + 6).contains(&f) {
-            let armor: [c_long; 6] = $get!(k?, mArmor);
+            let armor: [i32; 6] = $get!(k?, mArmor);
             return Some(armor[(f - EE_SCENARIO_CLASS_ARMOR) as usize] as i64);
         }
         Some(match f {
@@ -43,9 +41,9 @@ macro_rules! unit_field_body {
             EE_SCENARIO_UNIT_RESOURCE_TYPE => $get!($unit, mResourceType) as i64,
             EE_SCENARIO_UNIT_RESOURCE_AMOUNT => $get!($unit, mResourceAmount) as i64,
             EE_SCENARIO_UNIT_FLIGHT_TIME => $get!(c?, mFlightTime) as i64,
-            EE_SCENARIO_UNIT_CARGO => $cargo as c_long as i64,
+            EE_SCENARIO_UNIT_CARGO => $cargo as i32 as i64,
             EE_SCENARIO_UNIT_GARRISON => $get!(c?, mGarrisonCount) as i64,
-            EE_SCENARIO_UNIT_AMMUNITION => $get!(c?, mAmmunition) as c_long as i64,
+            EE_SCENARIO_UNIT_AMMUNITION => $get!(c?, mAmmunition) as i32 as i64,
             EE_SCENARIO_UNIT_PAUSED => $get!(c?, mIsAnimationPaused) as i64,
             EE_SCENARIO_UNIT_RELOAD_TIMER => $get!(c?, mReloadTimer) as i64,
             EE_SCENARIO_UNIT_POWER => $get!(c?, mPower) as i64,
@@ -168,7 +166,7 @@ pub unsafe fn read(cpp: &mut dyn FnMut(u32) -> i64, op: u32, a: i32, b: i32) -> 
         EE_SCENARIO_READ_CLASS_EPOCH => return Some(crate::world_field!(class()?.fields(), mEpoch) as i64),
         EE_SCENARIO_READ_CLASS_FAMILY => return Some(class()?.family() as i64),
         EE_SCENARIO_READ_CLASS_AI_KIND => return Some(class()?.ai_kind() as i64),
-        EE_SCENARIO_READ_CLASS_TYPE => return Some(class()?.unit_type() as c_long as i64),
+        EE_SCENARIO_READ_CLASS_TYPE => return Some(class()?.unit_type() as i32 as i64),
         _ => {}
     }
     // SAFETY: as above
@@ -230,7 +228,7 @@ mod tests {
         let all = |f| field(f, &u, Some(&c), Some(&s), Some(&k));
         assert_eq!(all(EE_SCENARIO_UNIT_HIT_POINTS), Some(-5));
         assert_eq!(all(EE_SCENARIO_UNIT_RESOURCE_TYPE), Some(0xffff_fff0));
-        assert_eq!(all(EE_SCENARIO_UNIT_AMMUNITION), Some(0xffff_ffffu32 as c_long as i64));
+        assert_eq!(all(EE_SCENARIO_UNIT_AMMUNITION), Some(0xffff_ffffu32 as i32 as i64));
         assert_eq!(all(EE_SCENARIO_UNIT_BUILT), Some(1));
         assert_eq!(all(EE_SCENARIO_UNIT_CARGO), Some(3));
         assert_eq!(all(EE_SCENARIO_STATS_RANGE), Some(2.5f32.to_bits() as i64));

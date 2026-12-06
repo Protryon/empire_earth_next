@@ -10,8 +10,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::os::raw::c_long;
-
 use crate::combat::damage::{EE_COMBAT_W_DAMAGE_IN, EE_COMBAT_W_HIT_CLASS, EE_COMBAT_W_UNIT_EFFECT};
 use crate::combat::leaves::{
     EE_COMBAT_W_DROP_MODEL, EE_COMBAT_W_FIRING_RING, EE_COMBAT_W_FOOTPRINT_TILE, EE_COMBAT_W_GOAL_LOCATION,
@@ -291,11 +289,11 @@ pub fn split<H: CgWorldHost + ?Sized>(
         }
         EE_COMBAT_W_LINE_BLOCKED => {
             let mut blocker: u64 = 0;
-            let (mut x, mut y): (c_long, c_long) = (0, 0);
+            let (mut x, mut y): (i32, i32) = (0, 0);
             let mut b: EeCombatWorldArgs = [0; 12];
             b[0] = &mut blocker as *mut u64 as i64;
-            b[1] = &mut x as *mut c_long as i64;
-            b[2] = &mut y as *mut c_long as i64;
+            b[1] = &mut x as *mut i32 as i64;
+            b[2] = &mut y as *mut i32 as i64;
             let blocked = h.w(EE_COMBAT_W_LINE_BLOCKED_AT, object, other, &mut b);
             a[0] = blocker as i64;
             a[1] = x as i64;
@@ -376,10 +374,10 @@ pub fn split<H: CgWorldHost + ?Sized>(
         }
         EE_COMBAT_W_FIRING_RING => {
             let at = h.position(object);
-            let x = op(h, EE_COMBAT_W_RING_TILE_X, 0, other, 0, 0) as c_long as i32;
-            let y = op(h, EE_COMBAT_W_RING_TILE_Y, 0, other, 0, 0) as c_long as i32;
-            let size = op(h, EE_COMBAT_W_RING_TILE_SIZE, 0, other, 0, 0) as c_long as i32;
-            let range = a[0] as c_long as i32;
+            let x = op(h, EE_COMBAT_W_RING_TILE_X, 0, other, 0, 0) as i32 as i32;
+            let y = op(h, EE_COMBAT_W_RING_TILE_Y, 0, other, 0, 0) as i32 as i32;
+            let size = op(h, EE_COMBAT_W_RING_TILE_SIZE, 0, other, 0, 0) as i32 as i32;
+            let range = a[0] as i32 as i32;
             let outer = h.sorted_ring_tiles(at, x, y, size, range, 0);
             let mut tiles = h.sorted_ring_tiles(at, x, y, size, range.wrapping_add(1), 0);
             tiles.extend_from_slice(&outer);

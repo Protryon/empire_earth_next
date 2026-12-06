@@ -2,7 +2,7 @@
 //! [`EeCampaignCpp`] operation in pure Rust, plus `EECampaign` creation/deletion and `ee_campaign_vec_op`.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use core::ffi::{c_char, c_long, c_ulong, c_void, CStr};
+use core::ffi::{c_char, c_void, CStr};
 use core::ptr::addr_of;
 
 use ee_base::fs::archive_obj::{self, EeFsArchiveObj};
@@ -335,7 +335,7 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
             }
             O::SelectForm => ee_ui::direct::form_by_id(
                 (*addr_of!(g::gUIManager)).cast(),
-                crate::screens::ui_ids::EEFormID::kFormCampaignScenarioSelect as c_ulong,
+                crate::screens::ui_ids::EEFormID::kFormCampaignScenarioSelect as u32,
             ) as usize as i64,
             O::PathAddDirectory => {
                 fs_direct::path_add_directory(p, a[0] as usize);
@@ -416,7 +416,7 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
             O::AddPoints => {
                 let pl = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
                 let civ = ee_sim::units::player_objects::civilization_of(pl as u64);
-                crate::civilization::ee_gamecpp_civ_add_points(civ.cast(), a[0] as c_ulong as c_long);
+                crate::civilization::ee_gamecpp_civ_add_points(civ.cast(), a[0] as u32 as i32);
                 0
             }
             O::CivBuilderEdit => {
@@ -557,7 +557,7 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 0
             }
             O::ResourceString => {
-                wstr::resource(p, a[0] as c_long as i64);
+                wstr::resource(p, a[0] as i32 as i64);
                 0
             }
             O::Sprintf => {
@@ -654,7 +654,7 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 0
             }
             O::BuiltInChecksum => {
-                let vals: [c_long; 5] = [
+                let vals: [i32; 5] = [
                     *addr_of!(g::gAOCRomanChecksum),
                     *addr_of!(g::gAOCPacificChecksum),
                     *addr_of!(g::gAOCAsianChecksum),

@@ -1,8 +1,8 @@
 use super::*;
 
-type NodeRow = (c_long, bool, i64, c_long, c_long, c_long, bool, bool, Vec<i64>, [c_long; 7]);
-type ClassRow = (i64, c_long, i64, c_long, bool, bool, bool);
-type UpgradeRow = (i64, [c_long; 13], [c_long; 13], c_long, bool);
+type NodeRow = (i32, bool, i64, i32, i32, i32, bool, bool, Vec<i64>, [i32; 7]);
+type ClassRow = (i64, i32, i64, i32, bool, bool, bool);
+type UpgradeRow = (i64, [i32; 13], [i32; 13], i32, bool);
 
 /// A player's world: tech nodes by id (their node data and costs by resource), unit classes, upgrades (level, cost
 /// per improvement), the resources the takes and adds change, and the calls made.
@@ -15,14 +15,14 @@ struct World {
     classes: Vec<ClassRow>,
     /// type -> (level per improvement, cost per improvement, total cost, can upgrade)
     upgrades: Vec<UpgradeRow>,
-    scale: c_long,
+    scale: i32,
     metallurgy: bool,
-    extra: c_long,
-    limit: c_long,
-    heroes: c_long,
+    extra: i32,
+    limit: i32,
+    heroes: i32,
     local: bool,
-    points_max: c_long,
-    max_level: c_long,
+    points_max: i32,
+    max_level: i32,
     step: f32,
     factor: f32,
     saved: Box<EeUnitsPlayerSaved>,
@@ -58,7 +58,7 @@ impl PlayerHost for World {
             EE_UNITS_PLAYER_METALLURGY => i64::from(self.metallurgy),
             EE_UNITS_PLAYER_TAKE | EE_UNITS_PLAYER_ADD => {
                 let sign = if op == EE_UNITS_PLAYER_TAKE { -1 } else { 1 };
-                self.saved.mResourceCaps[a[0] as usize] += sign * a[1] as c_long;
+                self.saved.mResourceCaps[a[0] as usize] += sign * a[1] as i32;
                 self.log.push(format!("{} {} {}", if sign < 0 { "take" } else { "add" }, a[0], a[1]));
                 0
             }
@@ -146,7 +146,7 @@ impl Run {
         reset_fields(&mut fields, 3, 5);
         Run { w, fields, queue: Box::default(), stats: Box::default() }
     }
-    fn caps(&mut self, caps: [c_long; 7]) -> &mut Self {
+    fn caps(&mut self, caps: [i32; 7]) -> &mut Self {
         self.w.saved.mResourceCaps = caps;
         self
     }
@@ -159,7 +159,7 @@ impl Run {
     }
 }
 
-fn node(id: c_long, costs: [c_long; 7]) -> NodeRow {
+fn node(id: i32, costs: [i32; 7]) -> NodeRow {
     (id, false, 0, 0, 0, 0, true, false, vec![], costs)
 }
 
@@ -190,7 +190,7 @@ fn the_scaled_cost_adds_its_epsilon_and_truncates_and_metallurgy_pools_iron_and_
     assert!(r.p(|p| p.can_afford_scaled(1, 0, 1.5, 1)));
     // a count multiplies each scaled cost
     assert!(!r.p(|p| p.can_afford_scaled(1, 0, 1.0, 2)));
-    assert_eq!(trunc_long(f32::NAN), c_long::MIN);
+    assert_eq!(trunc_long(f32::NAN), i32::MIN);
     assert_eq!(trunc_long(-2.9), -2);
 }
 

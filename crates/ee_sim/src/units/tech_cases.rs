@@ -7,7 +7,6 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 #![cfg_attr(test, allow(dead_code))] // the hooks are the game hosts' (not(test))
 
-use std::os::raw::c_long;
 #[cfg(not(test))]
 use std::os::raw::c_void;
 
@@ -35,7 +34,7 @@ fn node<'a>(n: usize) -> &'a mut crate::tech::nodes::EeTechNodeFields {
 
 /// `node->Contains(unit_type)`.
 fn contains(n: usize, unit_type: i64) -> bool {
-    data(n).contains_class(unit_type as c_long)
+    data(n).contains_class(unit_type as i32)
 }
 
 fn l() -> Option<&'static EeWorldLayout> {
@@ -93,7 +92,7 @@ fn tree(player: usize) -> usize {
 /// `tree->Get(id)`.
 fn get(t: usize, id: i64) -> usize {
     // SAFETY: a live tree
-    unsafe { to::tree_get(t as *mut _, id as c_long) as usize }
+    unsafe { to::tree_get(t as *mut _, id as i32) as usize }
 }
 
 /// `player->mTechnologies->Get(id)`.
@@ -108,7 +107,7 @@ fn data<'a>(n: usize) -> &'a EeTechNodeDataFields {
 }
 
 /// `node->mData->mPrerequisite1`.
-pub(crate) fn node_prerequisite1(n: usize) -> c_long {
+pub(crate) fn node_prerequisite1(n: usize) -> i32 {
     data(n).mPrerequisite1
 }
 
@@ -177,17 +176,17 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
         // unit a's GetPlayer()->GetUpgrade(its class's unit type) (player_upgrades.rs)
         crate::units::cu_life::EE_UNITS_CU_UNIT_UPGRADE => {
             let ty = class_unit_type(unit_class(a)?)?;
-            crate::units::player_upgrades::at(unit_player(a)? as u64, ty as c_long as usize) as i64
+            crate::units::player_upgrades::at(unit_player(a)? as u64, ty as i32 as usize) as i64
         }
         // the unit's GetPlayer()->GetUpgrade(b)->mBuildTimeScale (its bits)
         crate::units::cu_body::EE_UNITS_CU_BUILD_TIME_SCALE => {
-            let upgrade = crate::units::player_upgrades::at(unit_player(unit)? as u64, b as c_long as usize);
+            let upgrade = crate::units::player_upgrades::at(unit_player(unit)? as u64, b as i32 as usize);
             i64::from(upgrade_fields(upgrade as usize)?.mBuildTimeScale.to_bits())
         }
         // player a's GetUpgrade(the unit's class's unit type)->mAreaEffectTemplates[b]
         crate::units::cu_life::EE_UNITS_CU_UPGRADE_AREA_TEMPLATE => {
             let ty = class_unit_type(unit_class(unit)?)?;
-            let upgrade = crate::units::player_upgrades::at(a, ty as c_long as usize);
+            let upgrade = crate::units::player_upgrades::at(a, ty as i32 as usize);
             upgrade_fields(upgrade as usize)?.mAreaEffectTemplates[b as usize] as i64
         }
         _ => return None,

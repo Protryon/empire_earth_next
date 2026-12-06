@@ -9,8 +9,6 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::os::raw::{c_long, c_ulong};
-
 use crate::world::view::{MapView, PlayerView, UnitView, WorldRead, WorldView, EE_WORLD_PLAYER_SLOTS};
 
 /// The check's counts and digest.
@@ -121,8 +119,8 @@ fn unit(f: &mut Fold, u: &UnitView) {
 
 fn player(f: &mut Fold, p: &PlayerView) -> u32 {
     f.word(p.id());
-    let next: c_ulong = crate::world_field!(p.rts(), mNextUniqueID);
-    let count: c_ulong = crate::world_field!(p.rts(), mUnitCount);
+    let next: u32 = crate::world_field!(p.rts(), mNextUniqueID);
+    let count: u32 = crate::world_field!(p.rts(), mUnitCount);
     f.word(next as u32);
     f.word(count as u32);
     f.word(u32::from(p.slot()));
@@ -136,20 +134,20 @@ fn player(f: &mut Fold, p: &PlayerView) -> u32 {
     for i in 0..17 {
         f.word(p.enemy(i) as u32);
     }
-    let caps: [c_long; 7] = crate::world_field!(p.saved(), mResourceCaps);
+    let caps: [i32; 7] = crate::world_field!(p.saved(), mResourceCaps);
     for v in caps {
         f.word(v as u32);
     }
-    let pop_limit: c_long = crate::world_field!(p.saved(), mPopLimit);
-    let population: c_long = crate::world_field!(p.saved(), mPopulationCount);
-    let result: c_ulong = crate::world_field!(p.saved(), mGameResult);
+    let pop_limit: i32 = crate::world_field!(p.saved(), mPopLimit);
+    let population: i32 = crate::world_field!(p.saved(), mPopulationCount);
+    let result: u32 = crate::world_field!(p.saved(), mGameResult);
     f.word(pop_limit as u32);
     f.word(population as u32);
     f.word(result as u32);
     f.flag(crate::world_field!(p.saved(), mSharedLOS));
     f.float(crate::world_field!(p.fields(), mTributeFee));
-    let hero_limit: c_long = crate::world_field!(p.fields(), mHeroLimit);
-    let heroes: c_long = crate::world_field!(p.fields(), mNumHeroes);
+    let hero_limit: i32 = crate::world_field!(p.fields(), mHeroLimit);
+    let heroes: i32 = crate::world_field!(p.fields(), mNumHeroes);
     f.word(hero_limit as u32);
     f.word(heroes as u32);
     let mut units = 0u32;
@@ -165,9 +163,9 @@ fn map(f: &mut Fold, m: &MapView) -> u32 {
     let size = m.size();
     f.word(size as u32);
     f.word(m.player_count() as u32);
-    let height: c_long = crate::world_field!(m.rts(), mL195610);
-    let width: c_long = crate::world_field!(m.rts(), mL195614);
-    let characteristics: c_ulong = crate::world_field!(m.fields(), mMapCharacteristics);
+    let height: i32 = crate::world_field!(m.rts(), mL195610);
+    let width: i32 = crate::world_field!(m.rts(), mL195614);
+    let characteristics: u32 = crate::world_field!(m.fields(), mMapCharacteristics);
     f.word(height as u32);
     f.word(width as u32);
     f.word(characteristics as u32);

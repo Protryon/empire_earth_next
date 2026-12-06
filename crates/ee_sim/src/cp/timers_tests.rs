@@ -4,9 +4,9 @@ use crate::cp::file::test_file::{file, Bytes};
 fn sample() -> Timers {
     let mut t = Timers::ZERO;
     for i in 0..EE_CP_TIMER_PLAYERS {
-        t.boats[i] = i as c_long;
-        t.boat_hold[i] = 1000 + i as c_ulong;
-        t.schedule_epoch[i] = -(i as c_long);
+        t.boats[i] = i as i32;
+        t.boat_hold[i] = 1000 + i as u32;
+        t.schedule_epoch[i] = -(i as i32);
         t.threat_until[i] = 7;
         t.claim_steps[i] = 3;
         t.claim_last[i] = 9;

@@ -7,7 +7,6 @@
 
 use crate::units::rust_goal::*;
 use ee_base::math::types::Ge3DPoint;
-use std::os::raw::c_long;
 
 // ---- the statements (`GoalOp`'s `EE_UNITS_GOAL_HOST_X_*` cases; `a`, `b` the handles, `io` the rest)
 /// `a->StartAction(i[0])`
@@ -277,9 +276,9 @@ fn op_ints<H: GoalSplitHost + ?Sized>(h: &mut H, op: i32, a: u64, b: u64, ints: 
 
 /// A call over tiles handed in place: `io.i[2k], io.i[2k + 1]` in and out through a `U2DPoint<long>` buffer.
 fn with_tiles<H: GoalSplitHost + ?Sized>(h: &mut H, op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo, n: usize) -> i64 {
-    let mut tiles = [[0 as c_long; 2]; 4];
+    let mut tiles = [[0 as i32; 2]; 4];
     for (k, t) in tiles.iter_mut().enumerate().take(n) {
-        *t = [io.i[2 * k] as c_long, io.i[2 * k + 1] as c_long];
+        *t = [io.i[2 * k] as i32, io.i[2 * k + 1] as i32];
     }
     let saved = io.text;
     io.text = tiles.as_mut_ptr() as *const u8;

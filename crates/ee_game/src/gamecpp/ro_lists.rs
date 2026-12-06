@@ -8,7 +8,7 @@
 //! fills).
 
 use std::cell::UnsafeCell;
-use std::ffi::{c_char, c_ulong, c_void};
+use std::ffi::{c_char, c_void};
 use std::sync::Mutex;
 
 use ee_render::gfx::fill::EeGfxFillObject;
@@ -116,13 +116,13 @@ const OBJECT_POOL: usize = 0x600;
 pub struct Pools {
     pub units: Vec<EeGfxListUnit>,
     pub objects: Vec<EeGfxFillObject>,
-    pub unit_count: c_ulong,
-    pub object_count: c_ulong,
+    pub unit_count: u32,
+    pub object_count: u32,
     pub ghosts: Vec<EeGfxListGhost>,
     pub lines: Vec<EeGfxListLine>,
     pub label_unit: usize,
     pub label_name: Vec<u8>,
-    pub picked: Vec<c_ulong>,
+    pub picked: Vec<u32>,
 }
 
 struct PoolsCell(UnsafeCell<Option<Pools>>);
@@ -182,7 +182,7 @@ pub fn draw_lines() {
     use ee_render::dx7::draw_ffi::ee_dx7r_draw_3d_line;
     let rasterizer = super::globals::get!(gRasterizer) as usize;
     // SAFETY: gScreenIndex's constant address in the live preferences
-    let screen = unsafe { *(super::global_objects::gScreenIndex.0 as *const c_ulong) };
+    let screen = unsafe { *(super::global_objects::gScreenIndex.0 as *const u32) };
     for line in &pools().lines {
         // SAFETY: the live rasterizer, the line's points
         unsafe {

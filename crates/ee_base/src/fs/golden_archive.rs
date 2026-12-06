@@ -8,7 +8,6 @@
 //! `golden_archive.txt` holds the first 40 sequences; `EE_FS_ARCHIVE_GOLDEN=<file> cargo test -p ee_fs
 //! golden_archive_replays_long_run` replays a whole file. Windows only (the native errors, the search order).
 
-use std::ffi::{c_long, c_ulong};
 use std::fmt::Write as _;
 use std::ptr;
 use std::sync::Mutex;
@@ -295,7 +294,7 @@ unsafe fn line_of(r: &mut Replay, w: &[&str]) -> String {
                 a,
                 &root.0,
                 pattern.as_ptr().cast(),
-                n(4) as c_ulong,
+                n(4) as u32,
                 n(5) != 0,
                 &r.volume.0,
                 &r.directory.0,
@@ -324,8 +323,7 @@ unsafe fn line_of(r: &mut Replay, w: &[&str]) -> String {
                 ee_fs_spec_init(&mut spec.0, &r.volume.0, &r.directory.0);
                 ee_fs_arch_name_member(a, &mut spec.0, &lowered_text.0);
                 let file = Box::from_raw(member);
-                let _ =
-                    write!(out, " {} {} {}", file.length(), digest(file.contents()) as c_long, r.spec_text(&spec.0));
+                let _ = write!(out, " {} {} {}", file.length(), digest(file.contents()) as i32, r.spec_text(&spec.0));
             }
             out
         }

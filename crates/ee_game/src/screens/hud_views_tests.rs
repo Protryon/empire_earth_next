@@ -2,12 +2,9 @@
 //! `ee_sim`'s `test_layout` feature).
 
 use std::mem::offset_of;
-use std::os::raw::{c_long, c_ulong};
 
 use ee_sim::world::layout::{self, EeWorldLayout};
 use ee_sim::world::player_fields::EePlayerHead;
-use ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeFields;
-use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 use super::*;
@@ -73,7 +70,7 @@ fn fake_layout(world: usize) -> EeWorldLayout {
         complex_command: offset_of!(FakeUnit, command) as u64,
         action_type: 0,
         complex_location: offset_of!(FakeUnit, location) as u64,
-        build_entry_stride: 2 * std::mem::size_of::<c_long>() as u64,
+        build_entry_stride: 2 * std::mem::size_of::<i32>() as u64,
         build_entry_technology: 0,
         rts_world_fields: offset_of!(FakeWorld, rts) as u64,
         world_fields: offset_of!(FakeWorld, fields) as u64,
@@ -101,7 +98,7 @@ fn hud_reads_over_the_views() {
     let _layout = layout::with_test_layout(fake_layout(addr(&*world)));
 
     let mut citizen_class = FakeClass::new();
-    citizen_class.fields.mCategory = CATEGORY_LAND_CITIZEN as c_ulong;
+    citizen_class.fields.mCategory = CATEGORY_LAND_CITIZEN as u32;
     citizen_class.fields.mUnitType = 7;
     citizen_class.fields.mL294 = -5;
     citizen_class.fields.mCommands = [1, 2, 3, 4, 5, 6, 7, 8, 9];
@@ -118,13 +115,13 @@ fn hud_reads_over_the_views() {
     stats.fields.mAttack = 3.25;
     stats.fields.mPower = 11;
     let mut airport_class = FakeClass::new();
-    airport_class.fields.mUnitType = TYPE_AIRPORT as c_ulong;
-    airport_class.fields.mCategory = CATEGORY_GATE as c_ulong;
+    airport_class.fields.mUnitType = TYPE_AIRPORT as u32;
+    airport_class.fields.mCategory = CATEGORY_GATE as u32;
 
     let mut cargo = Box::<FakeUnit>::default();
     cargo.rts.mObjectKind.mValue = 2;
     let cargo_list: Vec<usize> = vec![addr(&*cargo)];
-    let queue: Vec<c_long> = vec![101, 0, 202, 0];
+    let queue: Vec<i32> = vec![101, 0, 202, 0];
     let mut citizen = Box::<FakeUnit>::default();
     citizen.rts.mObjectKind.mValue = 2;
     citizen.rts.mTileNode = std::ptr::dangling_mut();

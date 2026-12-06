@@ -1121,7 +1121,7 @@ pub(crate) fn move_by_push(c: &mut Ctx, u: EeUnitsPmUnit, on_ground: bool) {
                         }
                         let frame = c.h.frame_time(u.obj, 13);
                         if rd!(u, mAnimationTime) as u32 != frame {
-                            wr!(u, mAnimationTime, frame as std::os::raw::c_ulong);
+                            wr!(u, mAnimationTime, frame as u32);
                         }
                     } else if rd!(u, mAnimation) == 0xd && rb!(u, mIsAnimationPaused) {
                         wr!(u, mIsAnimationPaused, false);
@@ -1619,12 +1619,12 @@ pub unsafe fn ee_units_pm_compute_roll(kind: i32, obj: *mut std::ffi::c_void, va
 
 /// The twelve physics model singletons (the original's `gPhysicsModels[12]` of `new EEPM*`; game core round 27:
 /// Rust's): an `EEPhysicsModel` is its kind, its only member (a `long`), so each is that kind's index here.
-static MODELS: [std::ffi::c_long; 12] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+static MODELS: [i32; 12] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
 /// `gPhysicsModels[kind]`: the kind's singleton (an `EEPhysicsModel*`, never written; `EEUnitClass::mPhysicsModel`
 /// points at one), NULL past the twelve.
-pub fn ee_units_pm_model(kind: std::ffi::c_long) -> *mut std::ffi::c_void {
-    MODELS.get(kind as usize).map_or(std::ptr::null_mut(), |m| m as *const std::ffi::c_long as *mut std::ffi::c_void)
+pub fn ee_units_pm_model(kind: i32) -> *mut std::ffi::c_void {
+    MODELS.get(kind as usize).map_or(std::ptr::null_mut(), |m| m as *const i32 as *mut std::ffi::c_void)
 }
 
 /// `class->mPhysicsModel->Step(unit)`: the step of the class's model (its kind, the singleton's member).
@@ -1635,7 +1635,7 @@ pub fn ee_units_pm_model(kind: std::ffi::c_long) -> *mut std::ffi::c_void {
 pub unsafe fn step_of_class(class: u64, unit: u64) {
     // SAFETY: the caller's contract: the class's record and its model's kind
     unsafe {
-        let kind = *((*((class as usize) as *const crate::world::UnitClass)).links.mPhysicsModel as *const std::ffi::c_long);
+        let kind = *((*((class as usize) as *const crate::world::UnitClass)).links.mPhysicsModel as *const i32);
         ee_units_pm_step(kind as i32, unit as usize as *mut std::ffi::c_void)
     }
 }

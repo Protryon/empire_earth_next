@@ -42,7 +42,7 @@ struct World {
     /// By handle (a C++-layout object's address).
     objects: BTreeMap<usize, Obj>,
     serial: i32,
-    screen_id: c_ulong,
+    screen_id: u32,
     caches: [BTreeMap<Vec<u8>, usize>; 2],
     /// Handles by serial.
     serials: BTreeMap<i32, usize>,
@@ -105,12 +105,12 @@ fn set_rust(h: usize, rust: *mut c_void) {
 }
 
 /// The object's reference count (`mReferenceCount`).
-fn refs(h: usize) -> c_ulong {
+fn refs(h: usize) -> u32 {
     // SAFETY: a counted object of `new_object`
     unsafe { (*(h as *const CppCounted)).count }
 }
 
-fn set_refs(h: usize, n: c_ulong) {
+fn set_refs(h: usize, n: u32) {
     // SAFETY: a counted object of `new_object`
     unsafe { (*(h as *mut CppCounted)).count = n };
 }
@@ -190,16 +190,16 @@ unsafe extern "C" fn host(_owner: *mut c_void, op: EeGeModOp, obj: *mut c_void, 
     match op {
         EeGeModOp::RasterActive => RASTERIZER as isize,
         EeGeModOp::RasterVertexArray => {
-            let n = b as c_ulong;
+            let n = b as u32;
             let h = new_object(Kind::Vertices(
                 vec![Ge3DPoint::default(); n as usize],
                 vec![GeVector::default(); n as usize],
             ));
-            emit(format!("{} new f{} n{n}", name(h), a as c_ulong));
+            emit(format!("{} new f{} n{n}", name(h), a as u32));
             h as isize
         }
         EeGeModOp::RasterPolygonArray => {
-            let n = a as c_ulong;
+            let n = a as u32;
             let h = new_object(Kind::Polygons(vec![0; n as usize * 3]));
             emit(format!("{} new n{n}", name(h)));
             h as isize
@@ -243,7 +243,7 @@ unsafe extern "C" fn host(_owner: *mut c_void, op: EeGeModOp, obj: *mut c_void, 
         EeGeModOp::VertexSetPoint => {
             // SAFETY: an in point
             let p = unsafe { *(b as *const Ge3DPoint) };
-            emit(format!("{} pt {} {} {} {}", name(o), a as c_ulong, bits(p.x), bits(p.y), bits(p.z)));
+            emit(format!("{} pt {} {} {} {}", name(o), a as u32, bits(p.x), bits(p.y), bits(p.z)));
             with(|w| {
                 if let Kind::Vertices(v, _) = &mut w.objects.get_mut(&o).unwrap().kind {
                     if let Some(s) = v.get_mut(a as usize) {
@@ -256,7 +256,7 @@ unsafe extern "C" fn host(_owner: *mut c_void, op: EeGeModOp, obj: *mut c_void, 
         EeGeModOp::VertexSetNormal => {
             // SAFETY: an in vector
             let n = unsafe { *(b as *const GeVector) };
-            emit(format!("{} nm {} {} {} {}", name(o), a as c_ulong, bits(n.x), bits(n.y), bits(n.z)));
+            emit(format!("{} nm {} {} {} {}", name(o), a as u32, bits(n.x), bits(n.y), bits(n.z)));
             with(|w| {
                 if let Kind::Vertices(_, v) = &mut w.objects.get_mut(&o).unwrap().kind {
                     if let Some(s) = v.get_mut(a as usize) {
@@ -269,7 +269,7 @@ unsafe extern "C" fn host(_owner: *mut c_void, op: EeGeModOp, obj: *mut c_void, 
         EeGeModOp::VertexSetUv => {
             // SAFETY: two floats
             let (u, v) = unsafe { (*(b as *const f32), *(b as *const f32).add(1)) };
-            emit(format!("{} uv {} {} {}", name(o), a as c_ulong, bits(u), bits(v)));
+            emit(format!("{} uv {} {} {}", name(o), a as u32, bits(u), bits(v)));
             0
         }
         EeGeModOp::VertexSize => with(|w| match &w.objects[&o].kind {
@@ -277,7 +277,7 @@ unsafe extern "C" fn host(_owner: *mut c_void, op: EeGeModOp, obj: *mut c_void, 
             _ => unreachable!(),
         }),
         EeGeModOp::VertexSizeOf => with(|w| match &w.objects[&o].kind {
-            Kind::Vertices(p, _) => (0x20 + p.len() as c_ulong * 36) as isize,
+            Kind::Vertices(p, _) => (0x20 + p.len() as u32 * 36) as isize,
             _ => unreachable!(),
         }),
         EeGeModOp::PolygonGather => {
@@ -292,7 +292,7 @@ unsafe extern "C" fn host(_owner: *mut c_void, op: EeGeModOp, obj: *mut c_void, 
             0
         }
         EeGeModOp::PolygonSetIndex => {
-            emit(format!("{} i{c} {} {}", name(o), a as c_ulong, b as c_ulong));
+            emit(format!("{} i{c} {} {}", name(o), a as u32, b as u32));
             with(|w| {
                 if let Kind::Polygons(v) = &mut w.objects.get_mut(&o).unwrap().kind {
                     if (a as usize) < v.len() / 3 {
@@ -303,11 +303,11 @@ unsafe extern "C" fn host(_owner: *mut c_void, op: EeGeModOp, obj: *mut c_void, 
             0
         }
         EeGeModOp::PolygonSizeOf => with(|w| match &w.objects[&o].kind {
-            Kind::Polygons(v) => (0x10 + (v.len() / 3) as c_ulong * 12) as isize,
+            Kind::Polygons(v) => (0x10 + (v.len() / 3) as u32 * 12) as isize,
             _ => unreachable!(),
         }),
         EeGeModOp::MaterialNew => {
-            let (screens, lods) = (a as c_ulong, b as c_ulong);
+            let (screens, lods) = (a as u32, b as u32);
             let h = new_object(Kind::Material(std::ptr::null_mut()));
             // SAFETY: the materials' host serves the handle
             let m = unsafe { ee_ge_mat_new(object_host, h as *mut c_void, screens, lods) };
@@ -375,7 +375,7 @@ unsafe extern "C" fn host(_owner: *mut c_void, op: EeGeModOp, obj: *mut c_void, 
                 EeGeModOp::TexMagFilter => "mag",
                 _ => "mip",
             };
-            emit(format!("{} {what} {} {:x}", name(o), a as c_ulong, b as c_ulong));
+            emit(format!("{} {what} {} {:x}", name(o), a as u32, b as u32));
             0
         }
     }
@@ -461,8 +461,8 @@ unsafe fn digest(h: usize) -> u64 {
         let shared = get(EeGeModVal::SharedFrameCount);
         f.u(shared as u64);
         for i in 0..shared {
-            let (mut fr, mut off): (c_ulong, c_long) = (0, 0);
-            ee_ge_mod_shared_frame(p, i as c_ulong, &mut fr, &mut off);
+            let (mut fr, mut off): (u32, i32) = (0, 0);
+            ee_ge_mod_shared_frame(p, i as u32, &mut fr, &mut off);
             f.u(fr as u64);
             f.u(off as i64 as u64);
         }
@@ -561,7 +561,7 @@ unsafe fn digest(h: usize) -> u64 {
         if frames != 0 {
             f.u(crate::ge::modobj::EeGeModel::size_of(p) as u64);
             for l in 0..lods {
-                f.u(crate::ge::modobj::EeGeModel::polygon_count_at(p, l as c_ulong) as u64);
+                f.u(crate::ge::modobj::EeGeModel::polygon_count_at(p, l as u32) as u64);
             }
             f.u(crate::ge::modobj::EeGeModel::polygon_count_of_hierarchy(p, 0) as u64);
         }
@@ -584,14 +584,14 @@ unsafe fn run(line: &str) {
     emit(line.to_string());
     let w: Vec<&str> = line.split(' ').collect();
     let model = |i: usize| rust_of(handle_of(w[i]));
-    let num = |i: usize| w[i].parse::<c_ulong>().unwrap();
+    let num = |i: usize| w[i].parse::<u32>().unwrap();
     // SAFETY: live models named by the golden
     unsafe {
         match w[1] {
             "Begin" => with(|x| x.screen_id = num(2)),
             "Load" => {
                 let manager = MODEL_MANAGER + w[2][1..].parse::<usize>().unwrap();
-                let shared: Vec<(c_ulong, c_long)> = w[4..]
+                let shared: Vec<(u32, i32)> = w[4..]
                     .iter()
                     .map(|e| {
                         let (a, b) = e.split_once(':').unwrap();
@@ -609,7 +609,7 @@ unsafe fn run(line: &str) {
                 let counts = [num(2), num(3), num(4), num(5), num(6), num(7)];
                 let at = line.rfind('\'').unwrap();
                 let rest: Vec<&str> = line[at + 2..].split(' ').collect();
-                let flags = rest[0][1..].parse::<c_ulong>().unwrap();
+                let flags = rest[0][1..].parse::<u32>().unwrap();
                 let manager = MODEL_MANAGER + rest[1][1..].parse::<usize>().unwrap();
                 let n = testing::new_ustring(&text(&quoted(line)));
                 let h = new_object(Kind::Model(std::ptr::null_mut()));
@@ -666,7 +666,7 @@ unsafe fn run(line: &str) {
                 ee_ge_mod_set_transform(model(2), which, num(4), &t);
             }
             "SetTagPoint" => {
-                let frame: c_long = w[3].parse().unwrap();
+                let frame: i32 = w[3].parse().unwrap();
                 let pt = Ge3DPoint::new(hex_float(w[5]), hex_float(w[6]), hex_float(w[7]));
                 ee_ge_mod_set_tag_point(model(2), frame, num(4), &pt);
             }

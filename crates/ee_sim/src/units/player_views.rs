@@ -26,10 +26,9 @@ use crate::world::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
 
 /// `kCivPowerExploration`
 const POWER_EXPLORATION: i32 = 0x2c;
-use std::os::raw::{c_long, c_ulong};
 
 /// `GetPopulationCost()`: every class kind's body is `mWeight`
-fn population(c: &ClassView<'_>) -> c_long {
+fn population(c: &ClassView<'_>) -> i32 {
     crate::world_field!(c.fields(), mWeight)
 }
 
@@ -46,11 +45,11 @@ fn unit_info(u: &UnitView<'_>) -> EeUnitsPlayerUnit {
     let x = u.complex_unit();
     r.complex = u.complex_unit_handle();
     if let Some(c) = u.class() {
-        r.unit_type = c.unit_type() as c_ulong;
-        r.technology = c.technology() as c_long;
+        r.unit_type = c.unit_type() as u32;
+        r.technology = c.technology() as i32;
         r.population = population(&c);
-        r.category = c.category() as c_ulong;
-        r.ai_kind = c.ai_kind() as c_ulong;
+        r.category = c.category() as u32;
+        r.ai_kind = c.ai_kind() as u32;
         r.wonder_bonus = crate::world_field!(c.fields(), mWonderBonus);
         r.wonder_unit_set = crate::world_field!(c.fields(), mWonderUnitSet);
         r.land_building = land_building(&c);
@@ -63,12 +62,12 @@ fn unit_info(u: &UnitView<'_>) -> EeUnitsPlayerUnit {
     r.on_tile = u.has_tile_node();
     r.built = x.is_some_and(|x| x.is_built());
     r.first_part = x.is_some_and(|x| x.previous_part_handle() == 0);
-    r.hit_points = u.hit_points() as c_long;
-    r.tile_x = u.tile_xy().0 as c_long;
-    r.resource_amount = u.resource_amount() as c_long;
+    r.hit_points = u.hit_points() as i32;
+    r.tile_x = u.tile_xy().0 as i32;
+    r.resource_amount = u.resource_amount() as i32;
     r.container = x.map_or(0, |x| x.container_handle());
-    r.current_research = x.map_or(0, |x| x.current_research() as c_long);
-    r.build_queue = x.map_or(0, |x| x.build_queue_len() as c_long);
+    r.current_research = x.map_or(0, |x| x.current_research() as i32);
+    r.build_queue = x.map_or(0, |x| x.build_queue_len() as i32);
     r
 }
 
@@ -107,7 +106,7 @@ pub unsafe fn answer(player: u64, op: i32, io: &mut EeUnitsPlayerIo) -> Option<i
         }
         EE_UNITS_PLAYER_COMPLEX_VALUES => {
             let x = unit(a0)?;
-            let flight: c_long = crate::world_field!(x.complex(), mFlightTime);
+            let flight: i32 = crate::world_field!(x.complex(), mFlightTime);
             a[0] = flight as i64;
             a[1] = x.power();
             0

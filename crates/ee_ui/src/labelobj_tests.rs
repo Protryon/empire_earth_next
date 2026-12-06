@@ -62,9 +62,9 @@ pub(crate) fn replay(golden: &str) -> usize {
     r.run(|r, w| match w[0] {
         "new" => {
             let (o, h) = r.host();
-            let t: c_ulong = w[1].parse().unwrap();
+            let t: u32 = w[1].parse().unwrap();
             let font: isize = w[2].parse().unwrap();
-            let border: c_ulong = w[3].parse().unwrap();
+            let border: u32 = w[3].parse().unwrap();
             // the constructor's rectangle is the world's (`set 6 0 ...` before the line)
             let host = Host::new(o, h);
             let ctor = host.rect();

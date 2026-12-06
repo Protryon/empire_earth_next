@@ -22,7 +22,7 @@ ee_base::record_head! {
     /// `EEUnit : RTSUnitReferenceCount, EeUnitsRtsUnitFields, EeUnitsUnitFields` (units round 19: RTSUnit folded in,
     /// no vtable; the count was UReferenceCounter's, a C `unsigned long`).
     pub struct UnitHead for "EEUnit" {
-        head { reference_count: core::ffi::c_ulong }
+        head { reference_count: u32 }
         records { rts: EeUnitsRtsUnitFields, fields: EeUnitsUnitFields }
     }
 }

@@ -65,8 +65,8 @@ fn real_peer(valid: bool, delta: i64) -> Arc<PeerData> {
     Arc::new(p)
 }
 
-const PENDING: c_long = 100001;
-const KILLED: c_long = 100002;
+const PENDING: i32 = 100001;
+const KILLED: i32 = 100002;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Done {
@@ -85,9 +85,9 @@ struct Fake {
     running: bool,
     finished: bool,
     killed: bool,
-    status: c_long,
+    status: i32,
     cert_sync: bool,
-    cert_status: c_long,
+    cert_status: i32,
     done: Done,
     peer: usize,
 }
@@ -98,7 +98,7 @@ struct World {
     objs: Vec<Fake>,
     thread: Vec<usize>,
     cert_sync: bool,
-    cert_status: c_long,
+    cert_status: i32,
     flow: usize,
     /// every peer data made, by id
     peers: Vec<(usize, Arc<PeerData>)>,
@@ -144,7 +144,7 @@ fn create(kind: char) -> usize {
 }
 
 impl Fake {
-    fn new(kind: char, cert_sync: bool, cert_status: c_long) -> Self {
+    fn new(kind: char, cert_sync: bool, cert_status: i32) -> Self {
         Fake {
             kind,
             refs: 0,
@@ -211,7 +211,7 @@ fn unhold(n: usize) {
         release(n);
     }
 }
-fn complete(n: usize, killed: bool, status: c_long) {
+fn complete(n: usize, killed: bool, status: i32) {
     let done = with(|w| {
         let o = &mut w.objs[n];
         if o.finished {
@@ -243,7 +243,7 @@ fn complete(n: usize, killed: bool, status: c_long) {
     unhold(n);
     release(n);
 }
-fn finish(n: usize, s: c_long) {
+fn finish(n: usize, s: i32) {
     log(format!("finish:{}:{}", name(n), s));
     if with(|w| w.objs[n].running) {
         complete(n, false, s);
@@ -270,18 +270,18 @@ unsafe extern "C" fn h_kill(p: *mut c_void) {
 unsafe extern "C" fn h_killed(p: *mut c_void) -> bool {
     with(|w| w.objs[id(p)].killed)
 }
-unsafe extern "C" fn h_status(p: *mut c_void) -> c_long {
+unsafe extern "C" fn h_status(p: *mut c_void) -> i32 {
     with(|w| w.objs[id(p)].status)
 }
 #[allow(clippy::unnecessary_cast)] // c_long is i64 on LP64
-unsafe extern "C" fn h_run_async(p: *mut c_void, t: c_long) {
+unsafe extern "C" fn h_run_async(p: *mut c_void, t: i32) {
     let n = id(p);
     // the golden is Windows' (a 32-bit long)
     log(format!("runasync:{}:{}", name(n), t as i32));
     with(|w| w.objs[n].running = true);
     hold(n);
 }
-unsafe extern "C" fn h_run(p: *mut c_void, mode: c_long, t: c_ulong) -> c_long {
+unsafe extern "C" fn h_run(p: *mut c_void, mode: i32, t: u32) -> i32 {
     let n = id(p);
     log(format!("run:{}:{}:{}", name(n), mode, t));
     if mode == 2 {
@@ -301,7 +301,7 @@ unsafe extern "C" fn h_run(p: *mut c_void, mode: c_long, t: c_ulong) -> c_long {
     }
     PENDING
 }
-unsafe extern "C" fn h_finish(p: *mut c_void, s: c_long) {
+unsafe extern "C" fn h_finish(p: *mut c_void, s: i32) {
     finish(id(p), s)
 }
 unsafe extern "C" fn h_new_timer(_: *mut c_void) -> *mut c_void {
@@ -432,7 +432,7 @@ fn step(cmd: char, a: [i64; 4], now: &mut i64) {
         'R' => {
             with(|w| {
                 w.cert_sync = a[2] != 0;
-                w.cert_status = a[3] as c_long;
+                w.cert_status = a[3] as i32;
             });
             let mut l = 0;
             if a[0] != 0 {
@@ -454,7 +454,7 @@ fn step(cmd: char, a: [i64; 4], now: &mut i64) {
             }
         }
         'B' => {
-            with(|w| w.cert_status = a[1] as c_long);
+            with(|w| w.cert_status = a[1] as i32);
             let st = f.refresh_block(a[0] as u32, CERT_NOW);
             log(format!("block:{st}"));
         }
@@ -469,12 +469,12 @@ fn step(cmd: char, a: [i64; 4], now: &mut i64) {
                     let p = new_peer(a[2] == 2, a[3]);
                     assign(move |w| &mut w.objs[c].peer, p);
                 }
-                complete(c, false, a[1] as c_long);
+                complete(c, false, a[1] as i32);
             }
         }
         'L' => {
             if let Some(l) = held('l', a[0]) {
-                finish(l, a[1] as c_long);
+                finish(l, a[1] as i32);
             }
         }
         _ => panic!("step {cmd}"),
@@ -585,7 +585,7 @@ fn refresh_runs_one_request_for_every_waiting_op() {
     assert_eq!(flow_status_after(&steps), 0);
 }
 
-fn flow_status_after(steps: &[(char, [i64; 4])]) -> c_long {
+fn flow_status_after(steps: &[(char, [i64; 4])]) -> i32 {
     with(|w| *w = World::default());
     let fl = Box::into_raw(Box::new(EeWonAuthFlow::with_sessions(hooks(), Some(h_last_use))));
     with(|w| w.flow = fl as usize);

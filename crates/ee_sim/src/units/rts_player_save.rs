@@ -16,7 +16,6 @@
 
 use crate::units::player_save::{EeUnitsPlayerSaveFn, EeUnitsPlayerSaveIo, PlayerSaveHost};
 use std::ffi::c_void;
-use std::os::raw::c_ulong;
 
 pub use crate::world::player_fields::EeUnitsRtsPlayerFields;
 
@@ -70,7 +69,7 @@ fn read_bool<H: PlayerSaveHost + ?Sized>(
 fn read_ulong<H: PlayerSaveHost + ?Sized>(
     h: &mut H,
     rec: &Rec,
-    field: fn(&mut EeUnitsRtsPlayerFields) -> &mut c_ulong,
+    field: fn(&mut EeUnitsRtsPlayerFields) -> &mut u32,
 ) -> i32 {
     let mut v = *field(&mut rec.get());
     let r = h.read_ulong(&mut v);
@@ -82,8 +81,8 @@ fn read_ulong<H: PlayerSaveHost + ?Sized>(
 /// observer flag; the first read error.
 pub fn load<H: PlayerSaveHost + ?Sized>(h: &mut H, rec: *mut EeUnitsRtsPlayerFields, major: u32, minor: u32) -> i32 {
     let rec = Rec(rec);
-    let mut hash_bucket_length: c_ulong = 0;
-    let mut unit_count: c_ulong = 0;
+    let mut hash_bucket_length: u32 = 0;
+    let mut unit_count: u32 = 0;
     let mut result = read_bool(h, &rec, |s| &mut s.mSaveVisMap);
     if result == OK {
         result = read_bool(h, &rec, |s| &mut s.mSeesAll);
@@ -114,7 +113,7 @@ pub fn load<H: PlayerSaveHost + ?Sized>(h: &mut H, rec: *mut EeUnitsRtsPlayerFie
     while i < BUCKETS && result == OK {
         result = h.read_ulong(&mut unit_count);
         if result == OK {
-            let mut j: c_ulong = 0;
+            let mut j: u32 = 0;
             while j < unit_count && result == OK {
                 result = h.op(EE_UNITS_RTS_PLAYER_SAVE_LOAD_UNIT);
                 j += 1;

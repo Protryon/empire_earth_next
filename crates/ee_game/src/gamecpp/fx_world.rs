@@ -11,7 +11,6 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use std::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_render::ge::tmobj::EeGeTerrainMesh;
@@ -119,7 +118,7 @@ extern "C" fn in_view(point: *const Ge3DPoint, radius: f32) -> bool {
 
 /// `(uint32_t)(unsigned long)gPhysics->mGameTime` from its `(int64_t)` widening.
 fn game_time_bits(game_time: i64) -> u32 {
-    game_time as c_long as c_ulong as u32
+    game_time as i32 as u32 as u32
 }
 
 extern "C" fn tick() -> EeGfxEffectTick {
@@ -174,7 +173,7 @@ fn complex_fields<'a>(cx: P) -> &'a mut EeUnitsComplexUnitFields {
 }
 
 extern "C" fn farm_set_variant(ask: *mut c_void, variant: i32) {
-    complex_fields(ask_complex(ask)).mCloaked = variant as c_long as c_ulong;
+    complex_fields(ask_complex(ask)).mCloaked = variant as i32 as u32;
 }
 extern "C" fn farm_doppelganger_any(ask: *mut c_void) -> bool {
     // SAFETY: as ask_complex
@@ -440,17 +439,17 @@ fn file(context: *mut c_void) -> EeGfxEffectFile {
 }
 
 /// EEEffectManager::Load: the manager's effects from the file.
-pub fn ee_gamecpp_fw_load(m: *mut EeGfxEffectManager, file_: *mut c_void, major: c_ulong, minor: c_ulong) -> c_long {
+pub fn ee_gamecpp_fw_load(m: *mut EeGfxEffectManager, file_: *mut c_void, major: u32, minor: u32) -> i32 {
     let f = file(file_);
     // SAFETY: a live manager and the file's view for the call
-    unsafe { ee_gfx_manager_load(m, &f, major as u32, minor as u32) as c_long }
+    unsafe { ee_gfx_manager_load(m, &f, major as u32, minor as u32) as i32 }
 }
 
 /// EEEffectManager::Save: the manager's effects to the file.
-pub fn ee_gamecpp_fw_save(m: *mut EeGfxEffectManager, file_: *mut c_void, major: c_ulong, minor: c_ulong) -> c_long {
+pub fn ee_gamecpp_fw_save(m: *mut EeGfxEffectManager, file_: *mut c_void, major: u32, minor: u32) -> i32 {
     let f = file(file_);
     // SAFETY: as ee_gamecpp_fw_load
-    unsafe { ee_gfx_manager_save(m, &f, major as u32, minor as u32) as c_long }
+    unsafe { ee_gfx_manager_save(m, &f, major as u32, minor as u32) as i32 }
 }
 
 // ---- the manager's entry points (EEEffectManager's Create methods: the entry's arguments)
@@ -474,9 +473,9 @@ fn args(entry: EeGfxEffectEntry, effect: *mut c_void) -> EeGfxEffectArgs {
     }
 }
 
-fn create(m: *mut EeGfxEffectManager, a: &EeGfxEffectArgs, handle: *mut u32) -> c_long {
+fn create(m: *mut EeGfxEffectManager, a: &EeGfxEffectArgs, handle: *mut u32) -> i32 {
     // SAFETY: a live manager; the handle null or writable
-    unsafe { ee_gfx_manager_create(m, a, handle) as c_long }
+    unsafe { ee_gfx_manager_create(m, a, handle) as i32 }
 }
 
 fn point(at: *const Ge3DPoint) -> Ge3DPoint {
@@ -492,9 +491,9 @@ pub fn ee_gamecpp_fw_unit_effect(
     effect: *mut c_void,
     handle: *mut u32,
     keeps_unit: bool,
-    tag_point: c_long,
-    goal_index: c_long,
-) -> c_long {
+    tag_point: i32,
+    goal_index: i32,
+) -> i32 {
     let a = EeGfxEffectArgs {
         unit: unit as usize as u64,
         keeps_unit,
@@ -512,7 +511,7 @@ pub fn ee_gamecpp_fw_between_units(
     to: *mut c_void,
     effect: *mut c_void,
     handle: *mut u32,
-) -> c_long {
+) -> i32 {
     let a = EeGfxEffectArgs {
         unit: from as usize as u64,
         to_unit: to as usize as u64,
@@ -528,8 +527,8 @@ pub fn ee_gamecpp_fw_unit_to_point(
     at: *const Ge3DPoint,
     effect: *mut c_void,
     handle: *mut u32,
-    goal_index: c_long,
-) -> c_long {
+    goal_index: i32,
+) -> i32 {
     let a = EeGfxEffectArgs {
         unit: unit as usize as u64,
         at: point(at),
@@ -545,7 +544,7 @@ pub fn ee_gamecpp_fw_placed(
     at: *const Ge3DPoint,
     effect: *mut c_void,
     handle: *mut u32,
-) -> c_long {
+) -> i32 {
     let a = EeGfxEffectArgs { at: point(at), ..args(EeGfxEffectEntry::Placed, effect) };
     create(m, &a, handle)
 }
@@ -557,24 +556,24 @@ pub fn ee_gamecpp_fw_between(
     to: *const Ge3DPoint,
     effect: *mut c_void,
     handle: *mut u32,
-) -> c_long {
+) -> i32 {
     let a = EeGfxEffectArgs { at: point(from), to: point(to), ..args(EeGfxEffectEntry::Between, effect) };
     create(m, &a, handle)
 }
 
 /// The tiles' coordinates as x, y pairs of 32 bits.
-fn tile_pairs(tiles: &[c_long]) -> Vec<i32> {
+fn tile_pairs(tiles: &[i32]) -> Vec<i32> {
     tiles.iter().map(|&v| v as i32).collect()
 }
 
 /// CreateWeatherEffect: rain or snow over a set of tiles (`tiles`: `count` x, y pairs of `long`).
 pub fn ee_gamecpp_fw_weather(
     m: *mut EeGfxEffectManager,
-    tiles: *const c_long,
+    tiles: *const i32,
     count: usize,
     effect: *mut c_void,
     handle: *mut u32,
-) -> c_long {
+) -> i32 {
     let pairs = if count == 0 {
         Vec::new()
     } else {
@@ -590,7 +589,7 @@ pub fn ee_gamecpp_fw_weather(
 }
 
 /// EEEffect::SetLocalTo: shown only to `player`, not saved.
-pub fn ee_gamecpp_fw_set_local(record: *mut EeGfxEffectRecord, player: c_long) {
+pub fn ee_gamecpp_fw_set_local(record: *mut EeGfxEffectRecord, player: i32) {
     // SAFETY: a live effect's record
     let r = unsafe { &mut *record };
     r.saved = false;

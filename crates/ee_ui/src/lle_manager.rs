@@ -6,8 +6,6 @@
 // the logic is the game's hosts (absent from the crate's own tests)
 #![cfg_attr(test, allow(dead_code))]
 
-use core::ffi::c_long;
-
 use crate::lle_cpp::{
     Cpp, EeUiShimF32Out as F32Out, EeUiShimPtrOut as PtrOut, EeUiShimText as Text, EeUiShimULongOut as ULongOut,
     HostArgs,
@@ -243,7 +241,7 @@ pub(crate) fn load_database<C: Cpp + ?Sized>(c: &mut C, m: usize, path: usize, d
         if file == 0 {
             c.es_verify(file_line, Text::of(b"theDbFile != NULL"));
         }
-        let created: c_long = match table {
+        let created: i32 = match table {
             0 => c.db_fonts(file, m),
             1 => c.db_forms(file, m),
             2 => c.db_backgrounds(file),

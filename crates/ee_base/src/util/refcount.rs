@@ -6,7 +6,7 @@
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
-use core::ffi::{c_ulong, c_void};
+use core::ffi::c_void;
 use core::sync::atomic::{AtomicPtr, Ordering};
 
 /// The classes counted by `UReferenceCounter` (the word at offset 0).
@@ -99,7 +99,7 @@ pub unsafe fn ee_ref_delete(object: *mut c_void) {
 /// `object` is a live counted object.
 pub unsafe fn reference(object: *mut c_void) {
     // SAFETY: its count (the callers' contract)
-    unsafe { *object.cast::<u8>().add(COUNT_AT).cast::<c_ulong>() += 1 }
+    unsafe { *object.cast::<u8>().add(COUNT_AT).cast::<u32>() += 1 }
 }
 
 /// `Dereference()`: the last reference deletes the object by its kind.
@@ -108,7 +108,7 @@ pub unsafe fn reference(object: *mut c_void) {
 /// `object` is a live counted object the caller holds a reference to.
 pub unsafe fn release(object: *mut c_void) {
     // SAFETY: its count (the callers' contract)
-    let count = unsafe { &mut *object.cast::<u8>().add(COUNT_AT).cast::<c_ulong>() };
+    let count = unsafe { &mut *object.cast::<u8>().add(COUNT_AT).cast::<u32>() };
     *count -= 1;
     if *count == 0 {
         // SAFETY: its last reference

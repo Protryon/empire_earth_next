@@ -4,7 +4,7 @@
 //! (`GXSurface*`, `GXDevice*`, ...).
 #![allow(non_snake_case)]
 
-use core::ffi::{c_long, c_ulong, c_void};
+use core::ffi::c_void;
 
 pub type H = *mut c_void;
 pub(crate) const NULL: H = core::ptr::null_mut();
@@ -134,14 +134,14 @@ pub struct Light {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SurfaceDescription {
-    pub mType: c_ulong,
-    pub mPixelFormat: c_ulong,
-    pub mSurfaceVolatility: c_ulong,
-    pub mWidth: c_ulong,
-    pub mHeight: c_ulong,
-    pub m14: c_ulong,
-    pub mMipLevelCount: c_long,
-    pub mPixelDepth: c_ulong,
+    pub mType: u32,
+    pub mPixelFormat: u32,
+    pub mSurfaceVolatility: u32,
+    pub mWidth: u32,
+    pub mHeight: u32,
+    pub m14: u32,
+    pub mMipLevelCount: i32,
+    pub mPixelDepth: u32,
     pub mIs3DRenderable: bool,
     pub mIsTransparencyEnabled: bool,
     pub mNoAlpha: bool,

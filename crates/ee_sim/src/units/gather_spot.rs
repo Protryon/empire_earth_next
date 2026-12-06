@@ -204,7 +204,7 @@ mod game {
         fn sub_sector_at(&mut self, x: i32, y: i32) -> u64 {
             let r = cm();
             #[allow(clippy::unnecessary_cast)] // c_long is 64 bits off Windows
-            let (x, y) = (x as std::os::raw::c_long, y as std::os::raw::c_long);
+            let (x, y) = (x as i32, y as i32);
             match r.sub_sector_id_at(x, y) {
                 0 => 0,
                 id => r.tables().tables[EeAStarCmTable::PathSubSectors as usize].get(id as usize).copied().unwrap_or(0),

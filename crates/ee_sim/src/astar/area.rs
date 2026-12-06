@@ -10,8 +10,6 @@
 //! `long` divisions (truncating; a zero region size never reaches them: the influence table's is set before any
 //! area is made).
 
-use std::ffi::{c_long, c_ulong};
-
 use crate::astar::area_geom::EeHullRect;
 use crate::astar::continent_grid::EePoint;
 use crate::astar::hull::{self, EeHullPoint};
@@ -39,9 +37,9 @@ pub struct EeAStarAreaRecord {
     /// `mBounds`: the hull's bounds in influence-table regions
     pub bounds: EeHullRect,
     /// `mSerial`: `EEAIContinentManager::mLastSerial` when made, the key of its `mAreas`
-    pub serial: c_ulong,
+    pub serial: u32,
     /// `mAreaType`: the area kind (`kAIArea*`)
-    pub area_type: c_long,
+    pub area_type: i32,
 }
 
 impl Default for EeAStarAreaRecord {
@@ -112,13 +110,13 @@ impl EeAStarAreaRecord {
         let mut extremes = Vec::new();
         tiles.points(PointList::Extremes, &mut extremes);
         let points: Vec<EeHullPoint> =
-            extremes.iter().map(|p| EeHullPoint::new(c_long::from(p.x), c_long::from(p.y))).collect();
+            extremes.iter().map(|p| EeHullPoint::new(i32::from(p.x), i32::from(p.y))).collect();
         self.set_hull(&points);
     }
 
     /// `UpdateBounds(table)`: the hull's bounds divided by the table's region size (`region_size` 0: no table,
     /// the bounds unchanged).
-    pub fn update_bounds(&mut self, region_size: c_long) {
+    pub fn update_bounds(&mut self, region_size: i32) {
         if region_size == 0 {
             return;
         }
@@ -129,7 +127,7 @@ impl EeAStarAreaRecord {
     }
 
     /// `UpdateHull`: the hull rebuilt, then the region bounds.
-    pub fn update_hull(&mut self, tiles: &SparseArray, region_size: c_long) {
+    pub fn update_hull(&mut self, tiles: &SparseArray, region_size: i32) {
         self.rebuild_hull(tiles);
         self.update_bounds(region_size);
     }
@@ -185,7 +183,7 @@ pub unsafe fn ee_astar_area_clear_hull(r: *mut EeAStarAreaRecord) {
 ///
 /// # Safety
 /// `r` a live record.
-pub unsafe fn ee_astar_area_update_bounds(r: *mut EeAStarAreaRecord, region_size: c_long) {
+pub unsafe fn ee_astar_area_update_bounds(r: *mut EeAStarAreaRecord, region_size: i32) {
     // SAFETY: the caller's contract
     unsafe { (*r).update_bounds(region_size) };
 }
@@ -194,7 +192,7 @@ pub unsafe fn ee_astar_area_update_bounds(r: *mut EeAStarAreaRecord, region_size
 mod tests {
     use super::*;
 
-    fn p(x: c_long, y: c_long) -> EeHullPoint {
+    fn p(x: i32, y: i32) -> EeHullPoint {
         EeHullPoint::new(x, y)
     }
 
@@ -258,7 +256,7 @@ mod tests {
         r.update_hull(&set, 2);
         let mut extremes = Vec::new();
         set.points(PointList::Extremes, &mut extremes);
-        let expected: Vec<EeHullPoint> = extremes.iter().map(|q| p(c_long::from(q.x), c_long::from(q.y))).collect();
+        let expected: Vec<EeHullPoint> = extremes.iter().map(|q| p(i32::from(q.x), i32::from(q.y))).collect();
         let mut by_hand = EeAStarAreaRecord::default();
         by_hand.set_hull(&expected);
         by_hand.update_bounds(2);

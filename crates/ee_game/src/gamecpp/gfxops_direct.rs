@@ -45,7 +45,7 @@ pub(super) fn new_picker_storage() -> P {
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod imp {
-    use std::ffi::{c_long, c_ulong, c_void};
+    use std::ffi::c_void;
 
     use ee_base::fs::cppfile::{
         ee_fs_file_create, ee_fs_file_get_length, ee_fs_file_read, ee_fs_file_set_position, ee_fs_file_write,
@@ -142,9 +142,9 @@ mod imp {
         viewport: GeViewport,
         lock: *const EeTsSection,
         entries: *mut EeGfxPickEntry,
-        capacity: c_ulong,
-        count: c_ulong,
-        show_hidden: c_long,
+        capacity: u32,
+        count: u32,
+        show_hidden: i32,
         orthographic: bool,
     }
 
@@ -166,7 +166,7 @@ mod imp {
 
     /// The scene's one light (was EERenderObject.cpp's gU4E9198, GELight's record, made by `ee_ge_light_init`) and
     /// its index in the rasterizer (gU4E9190); the DX7 rasterizer keeps the light's address.
-    struct SceneLight(std::cell::UnsafeCell<Option<EeGeLight>>, std::cell::UnsafeCell<c_ulong>);
+    struct SceneLight(std::cell::UnsafeCell<Option<EeGeLight>>, std::cell::UnsafeCell<u32>);
     // SAFETY: the graphics thread alone reads and writes it (the render passes' ops)
     unsafe impl Sync for SceneLight {}
     static LIGHT: SceneLight = SceneLight(std::cell::UnsafeCell::new(None), std::cell::UnsafeCell::new(0));
@@ -229,9 +229,9 @@ mod imp {
     }
 
     /// A complex unit's physical model's scale and frame (the registered object layout's places).
-    fn physical_frame(cx: P) -> c_ulong {
+    fn physical_frame(cx: P) -> u32 {
         // SAFETY: a live complex unit's member
-        unsafe { *((cx + object_layout().complex_frame as usize) as *const c_ulong) }
+        unsafe { *((cx + object_layout().complex_frame as usize) as *const u32) }
     }
 
     fn physical_scale(cx: P) -> f32 {
@@ -284,7 +284,7 @@ mod imp {
             for (i, t) in triangles.iter().enumerate() {
                 if t.set != 0 {
                     for (corner, &index) in t.v.iter().enumerate() {
-                        ee_ge_pa_set_index(pa, i as u32, corner as u32, index as c_ulong);
+                        ee_ge_pa_set_index(pa, i as u32, corner as u32, index as u32);
                     }
                 }
             }
@@ -292,7 +292,7 @@ mod imp {
     }
 
     /// `gCollisionSphereMode`.
-    fn collision_sphere_mode() -> c_long {
+    fn collision_sphere_mode() -> i32 {
         globals::get!(gCollisionSphereMode)
     }
 
@@ -342,12 +342,12 @@ mod imp {
     }
 
     /// `gScreenIndex`.
-    fn screen_index() -> c_ulong {
-        pref::<c_ulong>(&gobj::gScreenIndex)
+    fn screen_index() -> u32 {
+        pref::<u32>(&gobj::gScreenIndex)
     }
 
     /// `gRasterizer->GetRenderTarget(screen)`.
-    fn render_target(screen: c_ulong) -> usize {
+    fn render_target(screen: u32) -> usize {
         ge::rs(rasterizer(), screen).render_target as usize
     }
 
@@ -430,8 +430,8 @@ mod imp {
                 // ---- the render flags (gGamePreferences' settings)
                 O::RoOrthographic => pref::<bool>(&gobj::gOrthographicView) as i64,
                 O::RoUnitLighting => pref::<bool>(&gobj::gUnitLighting) as i64,
-                O::RoHiddenUnitsMode => pref::<c_long>(&gobj::gHiddenUnitsMode) as i64,
-                O::PzWindowWidth => pref::<c_ulong>(&gobj::gGameWindowWidth) as u32 as i64,
+                O::RoHiddenUnitsMode => pref::<i32>(&gobj::gHiddenUnitsMode) as i64,
+                O::PzWindowWidth => pref::<u32>(&gobj::gGameWindowWidth) as u32 as i64,
                 O::FwScreen => screen_index() as u32 as i64,
                 // ---- the units
                 O::RoUnitId => unit_id(p),
@@ -443,7 +443,7 @@ mod imp {
                 O::RoUnitHitPoints | O::FxUnGetHitPoints => rec::un(p).mHitPoints as i64,
                 O::RoUnitHitPointsIsOne => (rec::un(p).mHitPoints == 1) as i64,
                 O::RoComplexIsFoundation | O::FxIsFoundation => rec::cx(p).mIsFoundation as i64,
-                O::RoClassUnitType => rec::uc(p).mUnitType as c_long as i64,
+                O::RoClassUnitType => rec::uc(p).mUnitType as i32 as i64,
                 O::RoNodeNext => map::node_next(p) as i64,
                 O::RoNodeUnit => map::node_unit(p) as i64,
                 O::RoNodeUnitIsTree => class_of(map::node_unit(p)).mIsTree as i64,
@@ -459,7 +459,7 @@ mod imp {
                 O::GuSelectedGroup => pobj(p).mSelectedGroup as i64,
                 O::GuGroupFirstUnit => ee_units_group_unit(group(p), 0) as i64,
                 O::GuCurrentViewedUnit => pobj(current_player()).mSelectedViewedUnit as i64,
-                O::FxGroupUnit => ee_units_group_unit(group(p), a[0] as c_ulong as c_long) as i64,
+                O::FxGroupUnit => ee_units_group_unit(group(p), a[0] as u32 as i32) as i64,
                 O::GuMainUiState => rec::main_form().map_or(0, |m| m.mUIState as i64),
                 // ---- the graphic objects and effects (the registered object layout)
                 O::RoGobjModel => Gobj(p).model(a[0] as usize) as i64,
@@ -467,7 +467,7 @@ mod imp {
                 O::RoGobjShadowTexture | O::GsShadowTexture => Gobj(p).shadow_texture() as i64,
                 O::GsShadowModel => Gobj(p).shadow_model() as i64,
                 O::RoGobjFrameCount => {
-                    ee_ge_mod_get(model(Gobj(p).model(a[0] as usize)), EeGeModVal::FrameCount) as c_ulong as i64
+                    ee_ge_mod_get(model(Gobj(p).model(a[0] as usize)), EeGeModVal::FrameCount) as u32 as i64
                 }
                 O::FxGeffObject => GraphicEffect(p).object().map_or(0, |g| g.0) as i64,
                 O::FxGeffLinked2 => GraphicEffect(p).linked(1) as i64,
@@ -494,11 +494,11 @@ mod imp {
                 }
                 O::GuTargetWidth => cppobj::surface_logical_size(render_target(screen_index()), false) as i64,
                 O::GuTargetHeight => cppobj::surface_logical_size(render_target(screen_index()), true) as i64,
-                O::RtTargetPixelFormat => ge::desc(render_target(a[0] as c_ulong)).mPixelFormat as i64,
-                O::RtTargetPixelDepth => ge::desc(render_target(a[0] as c_ulong)).mPixelDepth as i64,
+                O::RtTargetPixelFormat => ge::desc(render_target(a[0] as u32)).mPixelFormat as i64,
+                O::RtTargetPixelDepth => ge::desc(render_target(a[0] as u32)).mPixelDepth as i64,
                 O::RtCreateSurface => ge::raster_create_surface(
                     rasterizer(),
-                    a[2] as c_ulong,
+                    a[2] as u32,
                     a[0] as usize as *const c_void,
                     a[1] as usize as *mut *mut c_void,
                 ) as i64,
@@ -555,7 +555,7 @@ mod imp {
                     };
                     let mut r = *(a[0] as usize as *const [f32; 4]);
                     let call = ee_ui::formobj::EeUiFormCall::DrawClippedText;
-                    ee_ui::direct::form_call_f(form, call, p as isize, 0, &mut r) as c_long as i64
+                    ee_ui::direct::form_call_f(form, call, p as isize, 0, &mut r) as i32 as i64
                 }
                 O::RoShowAllBackgrounds | O::RoHideAllBackgrounds => {
                     use crate::screens::main_form as mf;
@@ -585,12 +585,11 @@ mod imp {
                 O::FxTileSeenBy => map::tile_seen_by(p, a[0] as usize) as i64,
                 O::FxPlIsAlly => map::player_is_ally(p, a[0] as usize) as i64,
                 O::FxGatePart => {
-                    ee_sim::units::ucn_noted::ee_units_ucn_gate_part(p as u64, a[0] as u64, a[1] as c_long) as i64
+                    ee_sim::units::ucn_noted::ee_units_ucn_gate_part(p as u64, a[0] as u64, a[1] as i32) as i64
                 }
                 // gSoundManager (the Rust manager itself): a sound object played for a referenced node, a node stopped
                 O::FxPlayNodeNamed => {
-                    let sample =
-                        *((p + ee_sim::world::layout::layout().sound_sample_id as usize) as *const c_ulong) as u32;
+                    let sample = *((p + ee_sim::world::layout::layout().sound_sample_id as usize) as *const u32) as u32;
                     let s = &*crate::preload_media::sound_fields(p);
                     let manager = sound_manager();
                     ee_audio::sound::managerobj::ee_sound_manager_play_node(
@@ -608,10 +607,10 @@ mod imp {
                 O::FwAreaEffect => {
                     let manager = std::ptr::addr_of_mut!(gobj::gAEManager) as *mut c_void;
                     let list = std::ptr::addr_of_mut!(rec::cx(p).mAreaEffects) as *mut c_void;
-                    let player = a[1] as u32 as c_ulong;
+                    let player = a[1] as u32 as u32;
                     let found = crate::screens::civ_whole_ffi::ee_screens_aem_find(
                         manager,
-                        a[0] as i32 as c_long,
+                        a[0] as i32 as i32,
                         f[0],
                         f[1],
                         player,
@@ -623,13 +622,7 @@ mod imp {
                 // the doppelganger manager's members (its bodies: ee_units dm_body.rs)
                 O::FxDoppelgangerGet => {
                     let unit = a[0] as usize;
-                    ee_units_dm_body(
-                        5,
-                        rec::rts(unit).mTile as *mut c_void,
-                        unit as i64,
-                        a[1] as c_ulong as c_long as i64,
-                        0,
-                    )
+                    ee_units_dm_body(5, rec::rts(unit).mTile as *mut c_void, unit as i64, a[1] as u32 as i32 as i64, 0)
                 }
                 O::FxHasDoppelganger => {
                     let player = rec::g_fields().mCurrentPlayer as i64;
@@ -672,7 +665,7 @@ mod imp {
                     0
                 }
                 O::RoGeLineStart | O::RoGeLineEnd => {
-                    ee_ge_prim_set_xy(obj(p), (op == O::RoGeLineEnd) as c_ulong, &Ge2DPoint { x: f[0], y: f[1] });
+                    ee_ge_prim_set_xy(obj(p), (op == O::RoGeLineEnd) as u32, &Ge2DPoint { x: f[0], y: f[1] });
                     0
                 }
                 O::RoGeLineOpacity => {
@@ -710,7 +703,7 @@ mod imp {
                     0
                 }
                 O::FxMaterialPolygonLength => {
-                    ee_ge_mat_set(material0(p), EeGeMatField::PolygonLength, 0, a[0] as c_ulong);
+                    ee_ge_mat_set(material0(p), EeGeMatField::PolygonLength, 0, a[0] as u32);
                     0
                 }
                 O::FxMaterialVertexStart => {
@@ -718,7 +711,7 @@ mod imp {
                     0
                 }
                 O::FxMaterialVertexLength => {
-                    ee_ge_mat_set(material0(p), EeGeMatField::VertexLength, 0, a[0] as c_ulong);
+                    ee_ge_mat_set(material0(p), EeGeMatField::VertexLength, 0, a[0] as u32);
                     0
                 }
                 O::FxModelSetTexture => {
@@ -775,7 +768,7 @@ mod imp {
                     0
                 }
                 O::RoLightStyle => {
-                    (*light()).style = a[0] as c_ulong;
+                    (*light()).style = a[0] as u32;
                     0
                 }
                 O::RoLightColor => {
@@ -820,7 +813,7 @@ mod imp {
                 O::PkEntry => picker(p).entries.add(a[0] as usize) as i64,
                 O::PkEntryId => (*picker(p).entries.add(a[0] as usize)).unit_id as i64,
                 O::PkEntrySetId => {
-                    entry(p).unit_id = a[0] as c_ulong;
+                    entry(p).unit_id = a[0] as u32;
                     0
                 }
                 O::PkLock => {
@@ -836,7 +829,7 @@ mod imp {
                 O::PzShowHidden => (picker(p).show_hidden != 0) as i64,
                 O::PzEntries => picker(p).entries as i64,
                 O::PzSetCapacity => {
-                    picker(p).capacity = a[0] as c_ulong;
+                    picker(p).capacity = a[0] as u32;
                     0
                 }
                 // the entries (EEUnitPickerEntry: GEPhysicalModel's identity, no model, scale 1, frame 0; the unit id),
@@ -868,7 +861,7 @@ mod imp {
                     0
                 }
                 O::PzSetShowHidden => {
-                    picker(p).show_hidden = a[0] as c_long;
+                    picker(p).show_hidden = a[0] as i32;
                     0
                 }
                 // ---- the render passes' storage
@@ -939,14 +932,14 @@ mod imp {
                     0
                 }
                 O::RuLineStart | O::RuLineEnd => {
-                    ee_ge_prim_set_xy(line(a[0]), (op == O::RuLineEnd) as c_ulong, a[1] as usize as *const Ge2DPoint);
+                    ee_ge_prim_set_xy(line(a[0]), (op == O::RuLineEnd) as u32, a[1] as usize as *const Ge2DPoint);
                     0
                 }
                 O::RuLinesDraw => ee_dx7r_draw_lines(
                     ge::dx7r(rasterizer()),
                     screen_index(),
                     scene().lines.as_mut_ptr().cast(),
-                    a[0] as c_ulong,
+                    a[0] as u32,
                 ) as i64,
                 // ---- the models and textures the raster table makes and draws
                 O::RoLoadTexture => ee_ge_texman_load(
@@ -956,19 +949,19 @@ mod imp {
                 ) as i64,
                 O::RrCreateModel => ee_ge_modman_create(
                     plain(model_manager()),
-                    a[0] as u32 as c_ulong,
-                    a[1] as u32 as c_ulong,
+                    a[0] as u32 as u32,
+                    a[1] as u32 as u32,
                     1,
                     0,
                     1,
-                    a[2] as u32 as c_ulong,
+                    a[2] as u32 as u32,
                     a[3] as usize as *const std::ffi::c_char,
-                    a[4] as u32 as c_ulong,
+                    a[4] as u32 as u32,
                 ) as i64,
                 O::FxCreateVolcanoModel => ee_ge_modman_create(
                     plain(model_manager()),
-                    a[0] as c_ulong,
-                    a[1] as c_ulong,
+                    a[0] as u32,
+                    a[1] as u32,
                     1,
                     0,
                     1,
@@ -978,8 +971,8 @@ mod imp {
                 ) as i64,
                 O::RrCreateSubModel => ee_ge_modman_create_sub(
                     plain(model_manager()),
-                    a[0] as u32 as c_ulong,
-                    a[1] as u32 as c_ulong,
+                    a[0] as u32 as u32,
+                    a[1] as u32 as u32,
                     1,
                     0,
                     1,
@@ -1005,9 +998,9 @@ mod imp {
                 }
                 O::RoUnitAreaEffectCount => rec::cx(complex(p)).mAffectingAreaEffects.mCount as i64,
                 O::RoComplexLocation => (p + ee_sim::world::layout::layout().complex_location as usize) as i64,
-                O::RoWorldUnit => map::world_unit(a[0] as c_ulong as i64) as i64,
+                O::RoWorldUnit => map::world_unit(a[0] as u32 as i64) as i64,
                 O::FxCxGetClass => rec::un(p).mUnitClass as i64,
-                O::FxCxGetAnimation => rec::cx(p).mAnimation as c_ulong as i64,
+                O::FxCxGetAnimation => rec::cx(p).mAnimation as u32 as i64,
                 O::FxCxIsCloaked => {
                     let c = rec::cx(p);
                     (c.mIsCloakable && c.mIsCloaked) as i64
@@ -1019,7 +1012,7 @@ mod imp {
                     0
                 }
                 O::FxPolygonSetIndices => {
-                    ee_ge_pa_set_indices(array(p), a[0] as u32, a[1] as c_ulong, a[2] as c_ulong, a[3] as c_ulong);
+                    ee_ge_pa_set_indices(array(p), a[0] as u32, a[1] as u32, a[2] as u32, a[3] as u32);
                     0
                 }
                 // ---- the picker's entries (GEPhysicalModel's members; the model referenced, ee_ge_pm_set_model)
@@ -1052,7 +1045,7 @@ mod imp {
                 // ---- the files (FSFile's members: its record, ee_base fs cppfile.rs)
                 O::FileSpecCreate => ee_fs_file_create(p as *mut EeFsSpec) as i64,
                 O::FxMemoryLength => {
-                    ee_fs_file_get_length(p as *const EeFsSpec, a[0] as usize as *mut c_ulong);
+                    ee_fs_file_get_length(p as *const EeFsSpec, a[0] as usize as *mut u32);
                     0
                 }
                 O::FwMemoryRewind => {
@@ -1066,14 +1059,14 @@ mod imp {
                     ee_fs_file_write(p as *mut EeFsSpec, a[0] as usize as *const u8, 4, std::ptr::null_mut()) as i64
                 }
                 // ---- the graphic effects' table and the models' tag points (gfx geffect_table.rs, tags.rs)
-                O::FwGeffGet => ee_gfx_geffect_get(a[0] as u32 as c_ulong) as i64,
+                O::FwGeffGet => ee_gfx_geffect_get(a[0] as u32 as u32) as i64,
                 O::FwGeffCount => ee_gfx_geffect_count() as u32 as i64,
                 O::FxLandRipple => ee_gfx_geffect_get(13) as i64, // kGraphicEffectLandRipple
                 O::FxTagPoints => {
-                    Gobj(p).tag_points(a[0] as usize, a[1] as c_long).map_or(0, |t| t as *const EeGfxTagList as i64)
+                    Gobj(p).tag_points(a[0] as usize, a[1] as i32).map_or(0, |t| t as *const EeGfxTagList as i64)
                 }
                 O::FxModelTagList => Gobj(p).weapon_tags(a[0] as usize).map_or(0, |t| t as *const EeGfxTagList as i64),
-                O::FxTagCount => (*(p as *const EeGfxTagList)).len as c_ulong as i64,
+                O::FxTagCount => (*(p as *const EeGfxTagList)).len as u32 as i64,
                 // ---- the game's viewport (its storage is Rust's) and the world's terrain mesh (its Rust object)
                 O::RtViewportViewRectangle => {
                     *(a[0] as usize as *mut GeRectangle) = (*rast::game_viewport()).view_rectangle;
@@ -1097,8 +1090,8 @@ mod imp {
                     0
                 }
                 O::RoMeshWaterTile => {
-                    ((*ee_ge_tm_tile(rast::world_mesh(), a[0] as c_ulong, a[1] as c_ulong)).water_info & 127 != 0)
-                        as i64 // kWaterInfoWaterMask
+                    ((*ee_ge_tm_tile(rast::world_mesh(), a[0] as u32, a[1] as u32)).water_info & 127 != 0) as i64
+                    // kWaterInfoWaterMask
                 }
                 O::FwGlowRows => ee_ge_tm_get(rast::world_mesh(), EeGeTmVal::VisibleTileRows) as u32 as i64,
                 O::FxVisibleBottomLeft | O::FxVisibleDimensions => {
@@ -1107,17 +1100,11 @@ mod imp {
                     } else {
                         (EeGeTmVal::VisibleTileWidth, EeGeTmVal::VisibleTileHeight)
                     };
-                    ee_ge_tm_get_pair(
-                        rast::world_mesh(),
-                        x,
-                        y,
-                        a[0] as usize as *mut c_ulong,
-                        a[1] as usize as *mut c_ulong,
-                    );
+                    ee_ge_tm_get_pair(rast::world_mesh(), x, y, a[0] as usize as *mut u32, a[1] as usize as *mut u32);
                     0
                 }
                 O::FxVertexNormal => {
-                    let point = ee_ge_tm_point(rast::world_mesh(), a[0] as c_ulong, a[1] as c_ulong);
+                    let point = ee_ge_tm_point(rast::world_mesh(), a[0] as u32, a[1] as u32);
                     *(a[2] as usize as *mut GeVector) = *(*point).normal;
                     0
                 }
@@ -1154,7 +1141,7 @@ mod imp {
                     let k = picker(p);
                     k.viewport = *rast::frame_viewport();
                     k.orthographic = orthographic();
-                    k.show_hidden = pref::<c_long>(&gobj::gHiddenUnitsMode);
+                    k.show_hidden = pref::<i32>(&gobj::gHiddenUnitsMode);
                     0
                 }
                 O::PkMainCameraInverse => std::ptr::addr_of!((*rast::frame_viewport()).camera_inverse) as i64,
@@ -1208,7 +1195,7 @@ mod imp {
                         let tp = (ee_model + object_layout().gobj_turret_parts as usize) as *const usize;
                         if *tp != *tp.add(1) {
                             input.kind = EE_COMBAT_WEAPON_KIND_TURRET;
-                            let mut part: c_ulong = 0;
+                            let mut part: u32 = 0;
                             if crate::preload_media::ee_preload_find_turret_part(
                                 ee_model as *mut c_void,
                                 point.mModel,
@@ -1271,9 +1258,9 @@ mod imp {
                 O::SnBrushHighlightShown => (*crate::screens::ui_objects::editor_brush_group()).highlight_shown as i64,
                 // the terrain's colour under a volcano and a farm
                 O::FxTerrainColor => {
-                    let tile = ee_ge_tm_tile(rast::world_mesh(), a[0] as c_ulong, a[1] as c_ulong);
+                    let tile = ee_ge_tm_tile(rast::world_mesh(), a[0] as u32, a[1] as u32);
                     *(a[2] as usize as *mut GeColor) =
-                        super::super::db_media::terrain_color((*tile).texture_set_id as c_ulong as c_long);
+                        super::super::db_media::terrain_color((*tile).texture_set_id as u32 as i32);
                     0
                 }
                 // the sounds
@@ -1292,13 +1279,13 @@ mod imp {
                     a[1] as usize as *mut c_void,
                     0,
                     a[2] as usize as *mut c_void,
-                    a[3] as c_ulong,
+                    a[3] as u32,
                     a[4] != 0,
                 ) as i64,
                 // the units' goal queues and goals
                 O::FxQueueGoalCount => (*goal_queue(p, a[0])).len() as i64,
                 O::FxQueueGoalAt => (*goal_queue(p, a[0])).goal(a[1] as usize).unwrap_or(0) as i64,
-                O::FxQueueGoalGetAt => (*goal_queue(p, a[0])).goal(a[1] as c_ulong as usize).unwrap_or(0) as i64,
+                O::FxQueueGoalGetAt => (*goal_queue(p, a[0])).goal(a[1] as u32 as usize).unwrap_or(0) as i64,
                 O::FxLocationGoalCast => goal_cast(p, 1),  // kGoalLocation
                 O::FxAttackUnitCast => goal_cast(p, 2),    // kGoalAttackUnit
                 O::FxLoadGarrisonCast => goal_cast(p, 12), // kGoalLoadGarrison
@@ -1363,7 +1350,7 @@ mod imp {
             O::MpViewRearClip => viewport().rear_clipping_distance as f64,
             O::FwMeshGetZ => {
                 // SAFETY: the live map's mesh point
-                unsafe { (*ee_ge_tm_point(rast::mesh_of(p), a[0] as i32 as c_ulong, a[1] as i32 as c_ulong)).z as f64 }
+                unsafe { (*ee_ge_tm_point(rast::mesh_of(p), a[0] as i32 as u32, a[1] as i32 as u32)).z as f64 }
             }
             O::PkPixelSize => {
                 // SAFETY: the picker's entry and viewport; the game's rasterizer

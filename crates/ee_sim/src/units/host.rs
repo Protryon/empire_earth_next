@@ -701,7 +701,7 @@ pub mod game {
             unsafe {
                 crate::units::player_kind::ee_units_player_can_produce(
                     player.0,
-                    technology as std::os::raw::c_long,
+                    technology as i32,
                     0x20,
                     1,
                     true,
@@ -806,7 +806,7 @@ pub mod game {
             let Some(p) = (unsafe { crate::world::view::PlayerView::of(&t, player.0 as u64) }) else { return false };
             p.tech_tree().and_then(|tree| tree.node(i64::from(technology))).and_then(|n| n.data()).is_some_and(|d| {
                 // SAFETY: the node's live data record
-                unsafe { &*d.ptr() }.contains_class(unit_type as std::os::raw::c_long)
+                unsafe { &*d.ptr() }.contains_class(unit_type as i32)
             })
         }
         fn unit_power(&mut self, unit: u32) -> i64 {
@@ -909,12 +909,7 @@ pub mod game {
         }
         fn unit_clear_goal_queue(&mut self, unit: u32, queue: i64) {
             // (the queue an `unsigned long`)
-            cu_body(
-                crate::units::cu_misc::EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE,
-                unit,
-                queue as std::os::raw::c_ulong as i64,
-                0,
-            )
+            cu_body(crate::units::cu_misc::EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE, unit, queue as u32 as i64, 0)
         }
         fn unit_clear_all_goal_queues(&mut self, unit: u32) {
             // SAFETY: a registered unit is live
@@ -929,11 +924,7 @@ pub mod game {
         }
         fn unit_queue_goal(&mut self, unit: u32, goal: GoalHandle, queue: i64) {
             // SAFETY: the unit takes the goal the host created
-            crate::units::ag_host::queue_goal(
-                by_id(unit) as u64,
-                goal.as_ptr() as usize as u64,
-                queue as std::os::raw::c_long,
-            )
+            crate::units::ag_host::queue_goal(by_id(unit) as u64, goal.as_ptr() as usize as u64, queue as i32)
         }
         fn unit_queue_timer(&mut self, unit: u32, queue: i64, ms: i64) {
             // the queue's ResetTimer, then AddTime((unsigned long)ms) (goals.rs)
@@ -943,7 +934,7 @@ pub mod game {
                 // SAFETY: the unit's live queue
                 let q = unsafe { &mut **q };
                 q.reset_timer();
-                q.add_time_now(ms as i32 as std::os::raw::c_long);
+                q.add_time_now(ms as i32 as i32);
             }
         }
         fn unit_goal_clone(&mut self, unit: u32) -> Option<GoalHandle> {

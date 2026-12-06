@@ -10,23 +10,23 @@ use crate::units::player_stats::EeUnitsPlayerStats;
 struct World {
     units: Vec<EeUnitsPlayerUnit>,
     order: Vec<i64>,
-    nodes: Vec<(c_long, c_long, i64)>,
+    nodes: Vec<(i32, i32, i64)>,
     heroes: Vec<i64>,
-    citizens: Vec<c_ulong>,
+    citizens: Vec<u32>,
     state: i64,
     players: i64,
     me: i64,
     obsolete: bool,
     upgrades: Vec<i64>,
     set: Vec<i64>,
-    queue: Vec<c_long>,
-    pending: Vec<c_long>,
+    queue: Vec<i32>,
+    pending: Vec<i32>,
     log: Vec<String>,
     /// the upgrade's values before and after its level change, the complex units' flight time and power, the draws
     /// and the producers' answers
-    upgrade: Option<[c_long; 4]>,
-    changed: Option<[c_long; 4]>,
-    values: (c_long, c_long),
+    upgrade: Option<[i32; 4]>,
+    changed: Option<[i32; 4]>,
+    values: (i32, i32),
     draws: Vec<f32>,
     produces: Vec<bool>,
 }
@@ -53,7 +53,7 @@ impl PlayerHost for World {
             EE_UNITS_PLAYER_NUM_PLAYERS => self.players,
             EE_UNITS_PLAYER_ID => self.me,
             EE_UNITS_PLAYER_AT => 100 + a[0],
-            EE_UNITS_PLAYER_NODE => self.nodes.iter().position(|n| n.0 == a[0] as c_long).map_or(0, |p| p as i64 + 1),
+            EE_UNITS_PLAYER_NODE => self.nodes.iter().position(|n| n.0 == a[0] as i32).map_or(0, |p| p as i64 + 1),
             EE_UNITS_PLAYER_NODE_INFO => {
                 let n = self.nodes[a[0] as usize - 1];
                 io.i = [0; 8];
@@ -66,7 +66,7 @@ impl PlayerHost for World {
                 1
             }
             EE_UNITS_PLAYER_NODE_IS_AVAILABLE => 0,
-            EE_UNITS_PLAYER_CITIZEN_CONTAINS => i64::from(self.citizens.contains(&(a[0] as c_ulong))),
+            EE_UNITS_PLAYER_CITIZEN_CONTAINS => i64::from(self.citizens.contains(&(a[0] as u32))),
             EE_UNITS_PLAYER_TECH_OBSOLETE => i64::from(self.obsolete),
             EE_UNITS_PLAYER_FOUNDATION | EE_UNITS_PLAYER_SWAP_KIND | EE_UNITS_PLAYER_CIV_POWER => 0,
             EE_UNITS_PLAYER_UNIT_NODE => self.order.first().map_or(0, |_| {
@@ -124,7 +124,7 @@ impl PlayerHost for World {
     }
 }
 
-fn unit(unit_type: c_ulong) -> EeUnitsPlayerUnit {
+fn unit(unit_type: u32) -> EeUnitsPlayerUnit {
     EeUnitsPlayerUnit { complex: 0, unit_type, population: 1, hit_points: 10, ..Default::default() }
 }
 
@@ -419,7 +419,7 @@ fn wonder_powers_set_their_members() {
     assert_eq!(ops(&w), [67, 67, 69]);
 }
 
-fn view(holds: bool, enemies: &[(usize, c_ulong)]) -> Option<ShareView> {
+fn view(holds: bool, enemies: &[(usize, u32)]) -> Option<ShareView> {
     let mut v = ShareView { holds, enemies: [1; 17] };
     for &(j, s) in enemies {
         v.enemies[j] = s;

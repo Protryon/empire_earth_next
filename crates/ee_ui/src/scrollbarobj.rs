@@ -9,7 +9,7 @@
 //!
 //! The routing and layout are round 3's (`scrollbar.rs`, pinned by its golden); this object is its [`ScrollBarHost`].
 
-use core::ffi::{c_long, c_ulong, c_void};
+use core::ffi::c_void;
 use std::sync::{Arc, Mutex};
 
 use crate::obj::{read_buf, EeUiHostFn, EeUiOp as Op, Host};
@@ -79,8 +79,8 @@ impl H<'_> {
             ScrollPart::Slider => f.slider,
         }) as isize
     }
-    fn on(&self, op: Op, part: ScrollPart) -> c_long {
-        self.0.host.op(op, self.part(part), 0, 0, 0) as c_long
+    fn on(&self, op: Op, part: ScrollPart) -> i32 {
+        self.0.host.op(op, self.part(part), 0, 0, 0) as i32
     }
 }
 
@@ -100,14 +100,14 @@ impl ScrollBarHost for H<'_> {
     fn part_rect(&self, part: ScrollPart) -> UiRect {
         self.0.host.get_rect(Op::PartRect, self.part(part))
     }
-    fn part_mouse_down(&mut self, part: ScrollPart) -> c_long {
+    fn part_mouse_down(&mut self, part: ScrollPart) -> i32 {
         self.on(Op::PartMouseDown, part)
     }
-    fn part_mouse_up(&mut self, part: ScrollPart) -> c_long {
+    fn part_mouse_up(&mut self, part: ScrollPart) -> i32 {
         self.on(Op::PartMouseUp, part)
     }
-    fn slider_mouse_move(&mut self, at: UiPoint) -> c_long {
-        self.0.host.op_point(Op::PartMouseMove, self.part(ScrollPart::Slider), at) as c_long
+    fn slider_mouse_move(&mut self, at: UiPoint) -> i32 {
+        self.0.host.op_point(Op::PartMouseMove, self.part(ScrollPart::Slider), at) as i32
     }
     fn button_down(&mut self, part: ScrollPart) {
         self.on(Op::PartButtonDown, part);
@@ -121,8 +121,8 @@ impl ScrollBarHost for H<'_> {
     fn base_set_location(&mut self, at: UiPoint) {
         self.0.host.op_point(Op::BaseSetLocation, 0, at);
     }
-    fn slider_style(&self) -> c_ulong {
-        self.on(Op::SliderStyle, ScrollPart::Slider) as c_ulong
+    fn slider_style(&self) -> u32 {
+        self.on(Op::SliderStyle, ScrollPart::Slider) as u32
     }
     fn part_set_location(&mut self, part: ScrollPart, at: UiPoint) {
         self.0.host.op_point(Op::PartSetLocation, self.part(part), at);
@@ -130,17 +130,17 @@ impl ScrollBarHost for H<'_> {
     fn slider_set_rectangle(&mut self, rect: UiRect) {
         self.0.host.op_rect(Op::PartSetRectangle, self.part(ScrollPart::Slider), 0, rect);
     }
-    fn slider_value(&self) -> c_long {
+    fn slider_value(&self) -> i32 {
         self.on(Op::SliderValue, ScrollPart::Slider)
     }
-    fn set_slider_value(&mut self, value: c_long) {
+    fn set_slider_value(&mut self, value: i32) {
         self.0.host.op(Op::SliderSetValue, self.part(ScrollPart::Slider), value as isize, 0, 0);
     }
 }
 
 /// The manager's arrow bitmaps by style: (increment normal, decrement normal, increment pressed, decrement pressed)
 /// as [`Op::ManagerBitmap`] kinds.
-fn arrow_bitmaps(style: c_ulong) -> [isize; 4] {
+fn arrow_bitmaps(style: u32) -> [isize; 4] {
     if style == 1 {
         [0, 1, 2, 3]
     } else {
@@ -158,7 +158,7 @@ fn scroll_init(button: isize, slider: isize, decrement: isize) {
 impl EeUiScrollBar {
     /// The constructor's part after `UIControl`'s (made with [`scrollbar::layout`]'s rectangle and border 0): the
     /// arrow bitmaps for the style, then the slider, the decrement button at `at` and the increment button.
-    pub fn new(host: Host, at: UiPoint, length: f32, style: c_ulong, border: c_ulong) -> Self {
+    pub fn new(host: Host, at: UiPoint, length: f32, style: u32, border: u32) -> Self {
         let layout = scrollbar::layout(at, length, style);
         let b = arrow_bitmaps(style).map(|k| host.op(Op::ManagerBitmap, k, 0, 0, 0));
         let slider = host.op_rect(Op::CreateSlider, style as isize, border as isize, layout.slider);
@@ -219,7 +219,7 @@ impl EeUiScrollBar {
                 h.op(Op::PartDrawText, slider, 0, 0, 0);
                 return h.op(Op::BaseDrawText, 0, 0, 0, 0);
             }
-            C::IncrementBy => scrollbar::increment_by(&mut H(self), a as c_long),
+            C::IncrementBy => scrollbar::increment_by(&mut H(self), a as i32),
             C::MouseLButtonDown => return scrollbar::mouse_l_button_down(&mut H(self)) as isize,
             C::MouseLButtonUp => return scrollbar::mouse_l_button_up(&mut H(self)) as isize,
             C::MouseMove => return scrollbar::mouse_move(&mut H(self), at) as isize,
@@ -232,7 +232,7 @@ impl EeUiScrollBar {
             }
             // the header's `unsigned long` value, the slider's `long` parameter
             C::SetCurrentRangeValue => {
-                h.op(Op::SliderSetValue, slider, a as c_ulong as c_long as isize, 0, 0);
+                h.op(Op::SliderSetValue, slider, a as u32 as i32 as isize, 0, 0);
             }
             C::SetBgColor => {
                 let mut c = [buf[0], buf[1], buf[2], 0.0];
@@ -270,7 +270,7 @@ impl EeUiScrollBar {
 
 /// The constructor's geometry ([`scrollbar::layout`]): the C++ needs the rectangle for `UIControl`'s constructor,
 /// before this object is made.
-pub extern "C" fn ee_ui_scroll_bar_layout(at: UiPoint, length: f32, style: c_ulong) -> scrollbar::ScrollBarLayout {
+pub extern "C" fn ee_ui_scroll_bar_layout(at: UiPoint, length: f32, style: u32) -> scrollbar::ScrollBarLayout {
     scrollbar::layout(at, length, style)
 }
 
@@ -282,8 +282,8 @@ pub unsafe fn ee_ui_scroll_bar_new(
     bar: *mut c_void,
     host: EeUiHostFn,
     f: *const f32,
-    style: c_ulong,
-    border: c_ulong,
+    style: u32,
+    border: u32,
 ) -> ScrollBarRef {
     // SAFETY: the contract
     let b = unsafe { read_buf(f) };
