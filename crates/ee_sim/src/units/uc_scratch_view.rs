@@ -44,7 +44,6 @@ use crate::units::ucp_people::{EE_UNITS_UCP_GET_BUNDESWEHR, EE_UNITS_UCP_POWER_I
 use crate::units::ucs_impact::EE_UNITS_UCS_GROUND_POINT;
 use crate::units::ucx_transports::EE_UNITS_UCX_UNLOAD_COST;
 use crate::world::unit_fields::EeUnitsEffectHandle;
-use crate::world_field;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 
@@ -88,7 +87,7 @@ fn with_tile_list<R>(handle: u64, f: impl FnOnce(&mut Vec<Tile>) -> R) -> R {
 /// model.
 fn unit_model(x: &Ctx<'_>) -> Option<u64> {
     let u = x.u()?;
-    if u.is_complex() && world_field!(u.complex(), mIsFoundation) {
+    if u.is_complex() && u.complex_fields().mIsFoundation {
         let w = crate::units::uu_body::EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC;
         let (player, class) = with_unit(x.unit, |u| (u.rts.mPlayer, u.unit.mUnitClass))?;
         // SAFETY: the live unit's player and class; EEGetPlayerClassGraphic's body
@@ -96,7 +95,7 @@ fn unit_model(x: &Ctx<'_>) -> Option<u64> {
             crate::units::uu_body::game::ee_units_ub_body(w, player as u64, class as u64, 0, 0, 0) as u64
         });
     }
-    Some(world_field!(crate::units::uc_view::stats_links(&u.stats()?), mModel) as u64)
+    Some(u.stats()?.links().mModel as u64)
 }
 
 /// `EEGetRules().Epoch(unit's player's mTechnologies->mCurrentEpoch)`: the rules' epoch (clamped; the defaults
@@ -151,7 +150,7 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         EE_UNITS_UC_COMBAT_TIMER => {
             let u = x.u()?;
             let input = EeCombatTimerIn {
-                timer: i(world_field!(u.complex(), mRegenerationTimer)),
+                timer: i(u.complex_fields().mRegenerationTimer),
                 tick_ms: x.world()?.tick_ms() as i32 as i32,
                 interval: interval(),
             };
@@ -165,7 +164,7 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
             let (u, o) = (x.u()?, x.o()?);
             let input = EeCombatHealIn {
                 hit_points: o.hit_points() as i32,
-                healing: i(world_field!(u.stats()?.fields(), mHealingPoints)),
+                healing: i(u.stats()?.upgrade().fields.mHealingPoints),
                 max_hit_points: o.stats()?.max_hit_points() as i32,
             };
             let out = ee_combat_heal_captured(&input);
@@ -179,10 +178,10 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
             let u = x.u()?;
             let stats = u.stats()?;
             let input = EeCombatRegenerateIn {
-                timer: i(world_field!(u.complex(), mRegenerationTimer)),
+                timer: i(u.complex_fields().mRegenerationTimer),
                 tick_ms: x.world()?.tick_ms() as i32 as i32,
                 hit_points: u.hit_points() as i32,
-                regeneration: i(world_field!(stats.fields(), mRegeneration)),
+                regeneration: i(stats.upgrade().fields.mRegeneration),
                 max_hit_points: stats.max_hit_points() as i32,
                 interval: interval(),
             };
@@ -317,13 +316,15 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         EE_UNITS_UCG_TERRAIN_Z => {
             let map = x.world()?.map()?.handle();
             // SAFETY: the live map
-            f[0] = unsafe { ee_units_uu_host_mesh_z(map, b as i32, c as i32) };
+            f[0] = ee_units_uu_host_mesh_z(map, b as i32, c as i32);
             0
         }
         EE_UNITS_UCX_UNLOAD_COST => i64::from(crate::units::ucx_transports::FORTRESS_UNLOAD_COST),
         // `gWorld.mTimeOfDay`
         EE_UNITS_UC_TIME_OF_DAY => {
-            f[0] = world_field!(x.world()?.fields(), mTimeOfDay);
+            let wf = x.world()?.fields().ptr();
+            // SAFETY: live `gWorld` fields record while `WorldRead` lives.
+            f[0] = unsafe { (*wf).mTimeOfDay };
             0
         }
         // `*b = unit a's mPhysicalModel.GetLocation()` (the air bodies': `*a = the unit's`)
@@ -395,7 +396,7 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         EE_UNITS_UC_SORT_TYPES => {
             crate::units::uc_rest::unit_types_sort(|t| {
                 let id = crate::world::ClassView::by_index(x.t, t as usize)
-                    .map_or(0, |c| world_field!(c.fields(), mNameStringID));
+                    .map_or(0, |c| c.unit_class().fields.mNameStringID);
                 ee_base::util::strings::resource_string(id as u16).unwrap_or("").as_bytes().to_vec()
             });
             0

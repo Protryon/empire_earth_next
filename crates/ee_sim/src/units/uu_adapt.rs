@@ -225,7 +225,7 @@ mod game {
 pub unsafe fn ee_units_uu_doppler_pitch_of(unit: u64, volume: f32, cx: f32, cy: f32, cz: f32, pitch: *mut f32) {
     let (velocity, location) = crate::units::unit_geom::with_unit(unit, |u| {
         let c = u.complex_unit().expect("a unit's complex unit");
-        (crate::world_field!(c.complex(), mVelocity), c.transform())
+        (c.complex_fields().mVelocity, c.transform())
     })
     .expect("a live unit");
     // SAFETY: the caller's pointer

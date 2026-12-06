@@ -405,13 +405,13 @@ pub fn sweep(h: &mut dyn SweepHost, call: i64) -> (i64, i64) {
         let space = producer(&t, &producers, q, SPACE_CARRIER);
         for c in 0..classes {
             let Some(class) = ClassView::by_index(&t, c) else { continue };
-            let f = class.fields();
+            let f = &class.unit_class().fields;
             let info = class_info(h, class.handle());
             if !swept(info, class.category()) || (c + p + call as usize) & 1 != 0 {
                 continue;
             }
-            let traffic: i32 = crate::world_field!(f, mAirTrafficType);
-            let domains: u8 = crate::world_field!(f, mDomains);
+            let traffic: i32 = f.mAirTrafficType;
+            let domains: u8 = f.mDomains;
             let from = match producer_for(info & 4 != 0, i64::from(traffic), domains) {
                 None => anchors[p],
                 Some(Some(i)) => producer(&t, &producers, p, i),
@@ -440,7 +440,7 @@ pub fn sweep(h: &mut dyn SweepHost, call: i64) -> (i64, i64) {
             let target = target_of(domains, c, space, carrier, dock, town);
             let attack = crate::units::rec::unit_view(&t, new)
                 .and_then(|u| u.stats())
-                .is_some_and(|s| crate::world_field!(s.fields(), mAttack) > 0.0f32);
+                .is_some_and(|s| s.upgrade().fields.mAttack > 0.0f32);
             order(h, new, target, attack);
         }
     }

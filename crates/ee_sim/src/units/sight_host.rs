@@ -38,7 +38,7 @@ const SCOPE_CIRCLE_REMOVE: u32 = 11;
 
 /// `&gWorld`
 fn world() -> u64 {
-    crate::world::layout::layout().world_address
+    with_world(|w| w.handle())
 }
 
 /// `f` over the world's view (the sight's caller holds the world); its default without one.
@@ -73,10 +73,10 @@ impl SightHost for Game {
         let t = unsafe { WorldRead::begin() };
         let view = crate::units::rec::unit_view(&t, u).expect("ee_units::sight: a unit");
         let class = view.class().expect("ee_units::sight: the unit's class");
-        let stats: f32 = view.stats().map_or(0.0, |s| crate::world_field!(s.fields(), mLineOfSight));
+        let stats: f32 = view.stats().map_or(0.0, |s| s.upgrade().fields.mLineOfSight);
         let player = view.player();
-        let hit_points: i32 = crate::world_field!(view.fields(), mHitPoints);
-        let wonder_bonus: i32 = crate::world_field!(class.fields(), mWonderBonus);
+        let hit_points: i32 = view.hit_points() as i32;
+        let wonder_bonus: i32 = class.unit_class().fields.mWonderBonus;
         EeUnitsSightUnit {
             line_of_sight: stats + view.sight(),
             player: player.map_or(0, |p| p.handle()),

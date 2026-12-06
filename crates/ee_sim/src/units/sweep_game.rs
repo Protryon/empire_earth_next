@@ -22,8 +22,8 @@ use crate::units::rust_goal::{
     EE_UNITS_GOAL_NEW_UNLOAD,
 };
 use crate::units::unit_sweep::*;
-use crate::world::layout::layout;
 use crate::world::WorldRead;
+use crate::world::WorldView;
 
 /// `PLAYER_GROUPS_PENDING` (rust/sim/units.h `EE_UNITS_PLAYER_GROUPS_PENDING`)
 use crate::units::group_obj::EE_UNITS_PLAYER_GROUPS_PENDING as PENDING;
@@ -123,7 +123,9 @@ pub unsafe fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, point: *mut f32) ->
                 0
             }
             EE_UNITS_SWEEP_OP_FLUSH_PLACEMENTS => {
-                (crate::host::game().ee_rts_world_flush_queued_placements)(p(layout().world_address));
+                let t = WorldRead::begin();
+                let world = WorldView::global(&t).map_or(0, |w| w.handle());
+                (crate::host::game().ee_rts_world_flush_queued_placements)(p(world));
                 0
             }
             EE_UNITS_SWEEP_OP_SET_BUILT => {
@@ -184,7 +186,7 @@ pub unsafe fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, point: *mut f32) ->
                 0
             }
             EE_UNITS_SWEEP_OP_TOWN_PATROL => {
-                let town = &*((a as usize + layout().town_fields as usize) as *const crate::cp::town::EeTownFields);
+                let town = &*crate::astar::objects::town_fields_ptr(a);
                 town.mPatrolGroup as usize as i64
             }
             EE_UNITS_SWEEP_OP_RANDOM => crate::units::uc_view::physics_random_range(0, 0x3fff_ffff) as i64,

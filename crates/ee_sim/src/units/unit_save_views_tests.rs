@@ -44,7 +44,7 @@ struct Herd {
     fields: crate::cp::herd::EeHerdFields,
 }
 
-fn layout() -> EeWorldLayout {
+fn test_layout() -> EeWorldLayout {
     let p = offset_of!(Fake, ptrs) as u64;
     let w = std::mem::size_of::<usize>() as u64;
     EeWorldLayout {
@@ -117,7 +117,7 @@ const NONE_ID: i64 = u32::MAX as i64;
 
 #[test]
 fn ids_from_pointer_members() {
-    let _l = with_test_layout(layout());
+    let _l = with_test_layout(test_layout());
     let mut u = fake(5, 2);
     let base = fake(9, 2);
     let mut transport = fake(11, 2);
@@ -150,7 +150,7 @@ fn ids_from_pointer_members() {
 
 #[test]
 fn queries_and_fallbacks() {
-    let _l = with_test_layout(layout());
+    let _l = with_test_layout(test_layout());
     let mut u = fake(5, 2);
     let mut stats = UnitClassUpgrade::new(std::ptr::null_mut());
     stats.fields.mMaxHitPoints = 250;
@@ -183,7 +183,7 @@ fn queries_and_fallbacks() {
 
 #[test]
 fn sections_write_with_the_original_overloads() {
-    let _l = with_test_layout(layout());
+    let _l = with_test_layout(test_layout());
     let mut u = fake(5, 2);
     let a = fake(21, 2);
     let b = fake(22, 2);
@@ -237,7 +237,7 @@ fn a_failed_write_stops_the_loop() {
             }
         }
     }
-    let _l = with_test_layout(layout());
+    let _l = with_test_layout(test_layout());
     let mut u = fake(5, 2);
     let vars: Box<[i32; 3]> = Box::new([1, 2, 3]);
     u.complex.mUnitVariables =
@@ -253,7 +253,7 @@ fn a_failed_write_stops_the_loop() {
 
 #[test]
 fn load_stores_in_place() {
-    let _l = with_test_layout(layout());
+    let _l = with_test_layout(test_layout());
     let mut u = fake(5, 2);
     let mut rec = Rec::default();
     let at = &mut *u as *mut Fake as usize as u64;

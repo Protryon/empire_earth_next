@@ -8,7 +8,6 @@
 use crate::units::dop_save::*;
 use crate::units::unit_load::*;
 use crate::units::unit_save::*;
-use crate::world::layout::layout;
 use ee_base::fs::{CppFile, FsFile, FsWrite};
 use ee_base::math::types::{GeTransformation, U2DPointLong};
 use std::cell::Cell;
@@ -101,13 +100,16 @@ unsafe fn statement(ctx: &Context, op: i32, index: u32, io: &mut EeUnitsUnitSave
     let file = ctx.file;
     let mut f = CppFile(file);
     let unit = ctx.unit;
-    let l = layout();
     // SAFETY: the caller's contract (the complex statements are asked of a complex unit only)
     unsafe {
         let cx = crate::units::rec::complex(unit);
-        let location = (unit as usize + l.complex_location as usize) as *mut c_void;
-        let waypoints =
-            *((unit as usize + l.complex_waypoints as usize) as *const *mut crate::units::waypoints::EeUnitsWaypoints);
+        let (location, waypoints) = crate::units::rec::with_unit(unit, |u| {
+            (
+                std::ptr::addr_of!(u.physical_model.location) as *mut c_void,
+                u.waypoints as *mut crate::units::waypoints::EeUnitsWaypoints,
+            )
+        })
+        .unwrap_or((std::ptr::null_mut(), std::ptr::null_mut()));
         let p = |x: *const u8| x as *const c_void;
         let r: i32 = match op {
             EE_UNITS_UNIT_SAVE_PART => match index {
@@ -212,7 +214,7 @@ unsafe fn statement(ctx: &Context, op: i32, index: u32, io: &mut EeUnitsUnitSave
                 0
             }
             EE_UNITS_DOPS_SET_SCALE => {
-                *((unit as usize + l.complex_scale as usize) as *mut f32) = io.f;
+                crate::units::rec::with_unit_mut(unit, |u| u.physical_model.scale = io.f);
                 0
             }
             EE_UNITS_DOPS_DEREFERENCE_LAST_ATTACKER => {
