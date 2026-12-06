@@ -12,7 +12,8 @@
 //! - **WP-D (Goals & groups):** `Arena<GoalId, Goal>`, `Arena<GroupId, Group>`.
 //! - **WP-E (Units & effects):** `Arena<UnitId, Unit>`, `BTreeMap<SavedUnitId, UnitId>`, `Arena<EffectId, Effect>`.
 
-use crate::ids::ClassId;
+use crate::astar::objects::{Area, AreaTable};
+use crate::ids::{AreaId, ClassId};
 use crate::world::map::Map;
 use crate::world::unit_class::{UnitClass, UnitClassTable};
 
@@ -27,6 +28,7 @@ pub struct World {
 
     // ---- WP-C: Map, tiles and areas (TilePos -> Tile, Arena<AreaId, _>) ----
     map: Option<Box<Map>>,
+    areas: AreaTable,
 
     // ---- WP-D: Goals and groups (Arena<GoalId, _>, Arena<GroupId, _>) ----
     // (populated by WP-D)
@@ -117,6 +119,21 @@ impl World {
     /// Removes and returns the active [`Map`], if any.
     pub fn take_map(&mut self) -> Option<Box<Map>> {
         self.map.take()
+    }
+
+    /// Shared access to the owned continent-manager area table.
+    pub fn areas(&self) -> &AreaTable {
+        &self.areas
+    }
+
+    /// Mutable access to the owned continent-manager area table.
+    pub fn areas_mut(&mut self) -> &mut AreaTable {
+        &mut self.areas
+    }
+
+    /// Looks up an area by [`AreaId`].
+    pub fn area(&self, id: AreaId) -> Option<&Area> {
+        self.areas.get(id)
     }
 }
 

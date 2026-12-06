@@ -406,11 +406,13 @@ impl Cm {
         unsafe {
             let mode = pf.fill.state_ref().path_area.mode;
             let kind_id = pf.fill.state_ref().next_kind_id;
-            let mut areas: BTreeSet<u64> = BTreeSet::new(); // the VC6 set of addresses
+            let mut areas: BTreeSet<crate::ids::AreaId> = BTreeSet::new(); // H2: deterministic AreaId slot order
             for t in tiles.iter().rev() {
                 let (x, y) = (t.x as u32 as usize, t.y as u32 as usize);
                 let h = if x < pf.size && y < pf.size { pf.areas[pf.size * x + y] } else { 0 };
-                areas.insert(h);
+                if let Some(id) = crate::astar::objects::area_id_of(h) {
+                    areas.insert(id);
+                }
                 let a = cm_io::path_area(h);
                 match mode {
                     PATH_WATER_BODY => a.water_body = kind_id,
@@ -419,7 +421,10 @@ impl Cm {
                     _ => a.surface_region = kind_id,
                 }
             }
-            for &h in &areas {
+            for id in areas {
+                let Some(h) = crate::astar::objects::area_handle(id) else {
+                    continue;
+                };
                 let c = self.at(EeAStarCmTable::Continents, cm_io::path_area(h).continent_id as usize);
                 if c == 0 {
                     continue;
