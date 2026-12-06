@@ -769,6 +769,14 @@ fn exec(component: isize, c: &EeWonCfgSetCall) {
         }
         return;
     }
+    if c.fun == Fu::Pane {
+        if let Some(o) = registry::lookup_arc::<crate::paneobj::EeWonScrollPane>(component) {
+            let p = [a[0] as i32, a[1] as i32, a[2] as i32, a[3] as i32];
+            // SAFETY: c.op is a valid EeWonPaneCall discriminant from `describe`.
+            o.call(unsafe { std::mem::transmute::<u32, EeWonPaneCall>(c.op) }, p.as_ptr() as isize, 0, 0);
+        }
+        return;
+    }
     let obj = registry::find(component, c.fun.kind());
     if obj.is_null() {
         return;
@@ -831,10 +839,7 @@ fn exec(component: isize, c: &EeWonCfgSetCall) {
             }
             Fu::WonBtn | Fu::WonBtnState => {}
             Fu::Split => {}
-            Fu::Pane => {
-                let p = [a[0] as i32, a[1] as i32, a[2] as i32, a[3] as i32];
-                crate::paneobj::ee_won_pane_call(obj.cast(), tr::<u32, EeWonPaneCall>(c.op), p.as_ptr() as isize, 0, 0);
-            }
+            Fu::Pane => {}
             Fu::Scroller => {}
         }
     }

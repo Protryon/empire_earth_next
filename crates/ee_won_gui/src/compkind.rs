@@ -222,7 +222,7 @@ use crate::msbtnobj::{EeWonMsBtnCall as Msb, EeWonMsButton};
 use crate::multiobj::{
     mhead_call, multi_call, EeWonMHead, EeWonMHeadCall as Head, EeWonMulti, EeWonMultiCall as Multi,
 };
-use crate::paneobj::{ee_won_pane_call, EeWonPaneCall as Pane, EeWonScrollPane};
+use crate::paneobj::{EeWonPaneCall as Pane, EeWonScrollPane};
 use crate::scrollerobj::{EeWonScroller, EeWonScrollerCall as Scr};
 use crate::splitobj::{EeWonSplitCall as Split, EeWonSplitter};
 use crate::tabobj::{
@@ -246,7 +246,7 @@ macro_rules! comp_layer_arc {
     };
 }
 
-comp_layer_safe!(pane_layer, EeWonScrollPane, |o, v, a, b, c| ee_won_pane_call(o, v, a, b, c), {
+comp_layer_arc!(pane_layer, EeWonScrollPane, |o: &EeWonScrollPane, v, a, b, c| o.call(v, a, b, c), {
     SizeChanged => Pane::SizeChanged, DesiredSize => Pane::DesiredSize, MouseWheel => Pane::MouseWheel,
     Paint => Pane::Paint,
 });
@@ -332,7 +332,6 @@ comp_layer_safe!(tabbar_layer, EeWonTabBar, |o, v, a, b, c| ee_won_tabbar_call(o
 pub(crate) fn layer_of(kind: crate::registry::EeWonGuiKind) -> EeWonLayerFn {
     use crate::registry::EeWonGuiKind as G;
     Some(match kind {
-        G::Pane => pane_layer,
         G::Input => input_layer,
         G::Button => btn_layer,
         G::Combo => combo_layer,

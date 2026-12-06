@@ -288,7 +288,7 @@ pub fn base_op(
     let z = |_: isize| 0isize;
     if base == EeWonGuiBase::ScrollArea {
         let pane = |call: P, x: isize| -> Option<isize> {
-            let p = lookup::<EeWonScrollPane>(comp)?;
+            let p = lookup_arc::<EeWonScrollPane>(comp)?;
             Some(p.call(call, x, 0, 0))
         };
         match op {
@@ -372,7 +372,7 @@ mod tests {
         use crate::compobj::{ee_won_comp_host_world, EeWonCompCall as K, FORCE_GAME};
         use crate::ctobj::ee_won_ct_new;
         use crate::guihost::EeWonGuiOp as O;
-        use crate::paneobj::{ee_won_pane_free, ee_won_pane_new};
+        use crate::paneobj::PaneRef;
         use std::cell::RefCell;
         thread_local! {
             static LOG: RefCell<Vec<(i32, isize, isize, isize)>> = const { RefCell::new(Vec::new()) };
@@ -432,9 +432,9 @@ mod tests {
         assert!(base_op(w, EeWonGuiBase::Component, O::BaseMouseDown, 1, 2, 3).is_none());
         // Container::X() and ScrollArea's: the container's and the pane's calls
         let ct = ee_won_ct_new(w as *mut c_void, Some(rec), false);
-        let pane = ee_won_pane_new(w as *mut c_void, Some(rec));
+        let pane = PaneRef::new(w as *mut c_void, Some(rec));
         let ct2 = ee_won_ct_new((w + 2048) as *mut c_void, Some(rec), false);
-        let pane2 = ee_won_pane_new((w + 2048) as *mut c_void, Some(rec));
+        let pane2 = PaneRef::new((w + 2048) as *mut c_void, Some(rec));
         use crate::ctobj::EeWonCtCall as C;
         use crate::paneobj::EeWonPaneCall as P;
         // (AddedToParent is Component's own in Rust since round 38, which reads the parent the stand-in world has not:
@@ -475,10 +475,10 @@ mod tests {
         // (AdjustPosition needs a scroller the stand-in world has not: the LAN game and the tour run it)
         assert_eq!(base_op(w, EeWonGuiBase::ScrollArea, O::BaseSizeChanged, 0, 0, 0), Some(0));
         let got = take();
-        crate::paneobj::ee_won_pane_call(pane2, P::SizeChanged, 0, 0, 0);
+        pane2.call(P::SizeChanged, 0, 0, 0);
         assert_eq!(got, take());
-        ee_won_pane_free(pane);
-        ee_won_pane_free(pane2);
+        drop(pane);
+        drop(pane2);
         crate::ctobj::ct_free(ct);
         crate::ctobj::ct_free(ct2);
         ee_won_comp_host_world(None);

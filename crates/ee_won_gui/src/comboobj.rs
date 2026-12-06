@@ -254,7 +254,7 @@ impl EeWonComboBox {
         let area = self.part(PART_LIST_AREA);
         if matches!(op, Op::ComboListMetric | Op::ComboSetScroller) {
             use crate::guihost::EeWonGuiField as F;
-            let pane = crate::registry::lookup::<EeWonScrollPane>(area)?;
+            let pane = crate::registry::lookup_arc::<EeWonScrollPane>(area)?;
             return Some(if op == Op::ComboSetScroller {
                 pane.call(P::SetScroller, self.part(PART_LIST_BOX), 0, 0);
                 0

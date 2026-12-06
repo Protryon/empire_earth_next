@@ -142,7 +142,7 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
         // SAFETY: the game's live component
         Op::ComponentHandleEvent => z(crate::compobj::ee_won_comp_base(comp as *mut c_void, KC::HandleEvent, a, 0, 0)),
         // `((ScrollArea*)a)->IsRectVisible(*b)` (a viewport whose area was never set: none, not visible)
-        Op::VpAreaRectVisible => match hobj::<crate::paneobj::EeWonScrollPane>(a) {
+        Op::VpAreaRectVisible => match crate::registry::lookup_arc::<crate::paneobj::EeWonScrollPane>(a) {
             Some(p) => isize::from(p.call(crate::paneobj::EeWonPaneCall::IsRectVisible, b, 0, 0) != 0),
             None => 0,
         },
@@ -344,7 +344,7 @@ fn scroll_virt(c: isize, v: ScrollVirt, a: isize) -> isize {
             if let Some(l) = list {
                 return l.call(if adjust { L::AdjustPosition } else { L::ScrollPaint }, a, 0, 0);
             }
-            match hobj::<crate::paneobj::EeWonScrollPane>(c) {
+            match crate::registry::lookup_arc::<crate::paneobj::EeWonScrollPane>(c) {
                 Some(p) if adjust => p.call(crate::paneobj::EeWonPaneCall::AdjustPosition, a, 0, 0),
                 _ => 0,
             }
@@ -496,15 +496,15 @@ pub(crate) fn skin_op(me: isize, w: isize, b: isize, c: isize, _d: isize) -> Opt
         x if x == L::ListCount as isize => call(find(b, G::List), &|o| {
             crate::listobj::list_call(o as _, crate::listobj::EeWonListCall::NumItems, 0, 0, 0)
         }),
-        x if x == L::ListTotalWidth as isize => call(find(b, G::Pane), &|o| {
-            crate::paneobj::ee_won_pane_call(
-                o as _,
-                crate::paneobj::EeWonPaneCall::GetField,
-                crate::guihost::EeWonGuiField::TotalWidth as isize,
-                0,
-                0,
-            )
-        }) as i32 as isize,
+        x if x == L::ListTotalWidth as isize => crate::registry::lookup_arc::<crate::paneobj::EeWonScrollPane>(b)
+            .map_or(0, |o| {
+                o.call(
+                    crate::paneobj::EeWonPaneCall::GetField,
+                    crate::guihost::EeWonGuiField::TotalWidth as isize,
+                    0,
+                    0,
+                )
+            }) as i32 as isize,
         x if x == L::SetColumnWidth as isize => {
             let area = area_of(me);
             call(find(area, G::Multi), &|o| {

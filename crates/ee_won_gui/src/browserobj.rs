@@ -423,7 +423,7 @@ impl EeWonBrowser {
             // `ScrollArea::SetOffsets(0, 0)`: the view's scroll pane
             B::ViewTop => {
                 // SAFETY: as above
-                let p = crate::registry::lookup::<crate::paneobj::EeWonScrollPane>(view)?;
+                let p = crate::registry::lookup_arc::<crate::paneobj::EeWonScrollPane>(view)?;
                 z(p.call(crate::paneobj::EeWonPaneCall::SetOffsets, 0, 0, 0))
             }
             // `AddFormatedText(GUIString(units), false)` (the original's local GUIString, Rust's)

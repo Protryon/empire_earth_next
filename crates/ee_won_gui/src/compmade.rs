@@ -710,6 +710,19 @@ fn new_multi_header_over(area: isize) -> isize {
 
 /// Runs the class constructor statements for `c`, storing `made` into `m.tail[at]`.
 ///
+/// Attaches an `Arc`-backed widget object to `c` and runs its constructor ops.
+fn made_construct_arc<T: Send + Sync + crate::registry::Registered>(
+    c: isize,
+    obj: Arc<T>,
+    host: crate::guihost::EeWonGuiHostFn,
+    kind: crate::guictor::EeWonGuiCtor,
+) {
+    attach_widget(c, obj);
+    let mut dummy = std::ptr::null_mut();
+    // SAFETY: dummy is a writable local slot; kind's constructor ops run on live component `c`
+    unsafe { crate::guictor::ee_won_gui_construct(&mut dummy, std::ptr::null_mut(), c as *mut c_void, host, kind, 0) };
+}
+
 /// # Safety
 /// As `made_construct`; `at` the class's member for its Rust object.
 unsafe fn made_construct_at(
@@ -775,9 +788,8 @@ fn scroll_area(c: isize) {
     };
     // SAFETY: the new component's tail: the background's record
     unsafe { *(tail_at(c, text_at::BACKGROUND) as *mut crate::records::EeWonBackgroundRec) = bg };
-    let p = crate::paneobj::ee_won_pane_new(c as *mut c_void, None);
-    // SAFETY: the new component's `mPane` and its Rust scroll area
-    unsafe { made_construct_at(c, text_at::PANE, p as *mut c_void, None, crate::guictor::EeWonGuiCtor::ScrollArea) };
+    let p = crate::paneobj::PaneRef::new(c as *mut c_void, None);
+    made_construct_arc(c, p.into_arc(), None, crate::guictor::EeWonGuiCtor::ScrollArea);
 }
 
 /// `new TextArea` (0x007117c0): a scroll area, SelectionColor's defaults, then its Rust text area and the
@@ -854,13 +866,8 @@ pub unsafe fn ee_won_text_area_op(c: *mut c_void, op: EeWonTextAreaOp, a: isize,
         }
         O::LineBreak => crate::textobj::ee_won_text_call(text, crate::textobj::EeWonTextCall::LineBreak, a, 0, 0),
         O::Reset => crate::textobj::ee_won_text_call(text, crate::textobj::EeWonTextCall::Reset, a, 0, 0),
-        O::SetOffsets => crate::paneobj::ee_won_pane_call(
-            word(text_at::PANE) as *const crate::paneobj::EeWonScrollPane,
-            crate::paneobj::EeWonPaneCall::SetOffsets,
-            a,
-            b,
-            0,
-        ),
+        O::SetOffsets => crate::registry::lookup_arc::<crate::paneobj::EeWonScrollPane>(c)
+            .map_or(0, |p| p.call(crate::paneobj::EeWonPaneCall::SetOffsets, a, b, 0)),
     }
 }
 
@@ -1061,7 +1068,10 @@ fn free_list(c: isize, class: EeWonMadeClass, m: &mut Made) {
 /// ~ScrollArea's statements on a made component: its Rust scroll area, then the background's component and image and
 /// the viewport given back.
 fn free_scroll_area(m: &mut Made) {
-    crate::paneobj::ee_won_pane_free(m.tail[text_at::PANE] as *mut crate::paneobj::EeWonScrollPane);
+    let p = m as *mut Made as usize;
+    if let Some(o) = detach_widget::<crate::paneobj::EeWonScrollPane>(p as isize) {
+        crate::registry::unregister_widget(p, &o);
+    }
     for i in [text_at::BACKGROUND_COMPONENT, text_at::BACKGROUND_IMAGE, text_at::VIEWPORT] {
         if m.tail[i] != 0 {
             crate::gamewin::rf(std::mem::take(&mut m.tail[i]), false);
@@ -2020,9 +2030,9 @@ pub(crate) unsafe fn free_list_item(p: *mut c_void, kind: u32) {
 
 /// The menu fitted to its items (`SetSizeEqualToTotal(w, -1)` on its scroll pane).
 fn menu_fit(menu: *const c_void, w: isize) {
-    let pane = crate::compkind::ee_won_comp_kind_obj(menu, crate::registry::EeWonGuiKind::Pane)
-        as *const crate::paneobj::EeWonScrollPane;
-    crate::paneobj::ee_won_pane_call(pane, crate::paneobj::EeWonPaneCall::SetSizeEqualToTotal, w, -1, 0);
+    if let Some(pane) = crate::registry::lookup_arc::<crate::paneobj::EeWonScrollPane>(menu as isize) {
+        pane.call(crate::paneobj::EeWonPaneCall::SetSizeEqualToTotal, w, -1, 0);
+    }
 }
 
 /// The menu's list's `InsertItem(item)`.

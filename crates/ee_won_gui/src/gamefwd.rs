@@ -129,7 +129,7 @@ pub(crate) fn area_op(
     if op == Op::CtorPads {
         // `SetPads(a, a, a, a)`: the scroll pane's four fields
         use crate::guihost::EeWonGuiField as Fd;
-        let p = crate::registry::lookup::<crate::paneobj::EeWonScrollPane>(me)?;
+        let p = crate::registry::lookup_arc::<crate::paneobj::EeWonScrollPane>(me)?;
         for f in [Fd::LeftPad, Fd::TopPad, Fd::RightPad, Fd::BottomPad] {
             p.call(crate::paneobj::EeWonPaneCall::SetField, f as isize, a as i32 as isize, 0);
         }
@@ -269,7 +269,7 @@ pub(crate) fn fwd_op(comp: isize, op: Op, a: isize, b: isize, c: isize) -> Optio
     let ct = |w: isize| crate::registry::lookup::<EeWonContainer>(w);
     // SAFETY: the game's live widget holds its Rust button
     let btn = |w: isize| lookup::<EeWonButton>(w);
-    let pane = |w: isize| crate::registry::lookup::<EeWonScrollPane>(w);
+    let pane = |w: isize| crate::registry::lookup_arc::<EeWonScrollPane>(w);
     let scroller = |w: isize| crate::registry::lookup_arc::<EeWonScroller>(w);
     let list = |w: isize| crate::registry::lookup::<EeWonList>(w);
     let menu = |w: isize| crate::registry::lookup_arc::<EeWonMenu>(w);

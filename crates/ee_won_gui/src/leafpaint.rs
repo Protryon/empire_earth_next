@@ -282,17 +282,8 @@ pub unsafe fn ee_won_leaf_members_register(at: *const EeWonLeafAt) {
 /// A field of the game's list `list`'s scroll pane (`GetField(f)`: its pane at the registered offset); None before
 /// the registration.
 pub(crate) fn list_field(list: isize, f: crate::guihost::EeWonGuiField) -> Option<isize> {
-    let at = (*LEAF_AT.lock().ok()?)?;
-    // SAFETY: the game's live list (the caller's) and its Rust pane at the registered offset
-    let w = unsafe {
-        crate::paneobj::ee_won_pane_call(
-            word(list, at.list_pane) as *const crate::paneobj::EeWonScrollPane,
-            crate::paneobj::EeWonPaneCall::GetField,
-            f as isize,
-            0,
-            0,
-        )
-    };
+    let p = crate::registry::lookup_arc::<crate::paneobj::EeWonScrollPane>(list)?;
+    let w = p.call(crate::paneobj::EeWonPaneCall::GetField, f as isize, 0, 0);
     Some(w as i32 as isize)
 }
 
@@ -529,16 +520,8 @@ impl EeWonLeaf {
             MenuHasSubMenu => isize::from(unsafe { word(me, at.sub_menu) } != 0),
             _ => {
                 let f = crate::guihost::EeWonGuiField::ScrollWidth as isize;
-                // SAFETY: as above: the list's Rust pane
-                let w = unsafe {
-                    crate::paneobj::ee_won_pane_call(
-                        word(a, at.list_pane) as *const crate::paneobj::EeWonScrollPane,
-                        crate::paneobj::EeWonPaneCall::GetField,
-                        f,
-                        0,
-                        0,
-                    )
-                };
+                let w = crate::registry::lookup_arc::<crate::paneobj::EeWonScrollPane>(a)
+                    .map_or(0, |p| p.call(crate::paneobj::EeWonPaneCall::GetField, f, 0, 0));
                 w as i32 as isize
             }
         })

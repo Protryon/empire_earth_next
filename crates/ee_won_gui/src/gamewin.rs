@@ -1885,7 +1885,7 @@ pub(crate) fn list_host_op(list: isize, op: Op, a: isize, b: isize, c: isize, d:
     };
     let pane = |call: P, x: isize, y: isize| {
         // SAFETY: the list's Rust pane lives as long as the list
-        let p = crate::registry::lookup::<EeWonScrollPane>(list)?;
+        let p = crate::registry::lookup_arc::<EeWonScrollPane>(list)?;
         Some(p.call(call, x, y, 0))
     };
     let at = |p: isize| p.wrapping_add(4);
