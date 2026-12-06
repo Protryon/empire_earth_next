@@ -1193,9 +1193,8 @@ impl EeUiOp {
 }
 
 /// A whole object's host: `(the C++ object, op, a, b, c, d, f)` -> the op's result.
-pub type EeUiHostFn = Option<
-    unsafe fn(obj: *mut c_void, op: EeUiOp, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize,
->;
+pub type EeUiHostFn =
+    Option<unsafe fn(obj: *mut c_void, op: EeUiOp, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize>;
 
 /// A Rust object's way back into its C++ object.
 #[derive(Clone, Copy, Debug)]

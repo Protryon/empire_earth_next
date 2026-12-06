@@ -200,8 +200,7 @@ pub struct EeWonCfgSetTrace {
 }
 
 /// A driver's trace hook: the setter `setter` on `component`, described (nothing is called).
-pub type EeWonCfgSetTraceFn =
-    fn(ctx: *mut c_void, component: *mut c_void, setter: i32, t: *const EeWonCfgSetTrace);
+pub type EeWonCfgSetTraceFn = fn(ctx: *mut c_void, component: *mut c_void, setter: i32, t: *const EeWonCfgSetTrace);
 
 static TRACE: std::sync::RwLock<Option<EeWonCfgSetTraceFn>> = std::sync::RwLock::new(None);
 static TRACE_CTX: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());

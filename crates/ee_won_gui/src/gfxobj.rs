@@ -68,8 +68,7 @@ pub enum EeWonGfxHook {
 }
 
 /// The host: the hook on the C++ Graphics `g` with up to seven ints at `args` and an object `p`; its answer.
-pub type EeWonGfxHost =
-    unsafe fn(g: *mut c_void, hook: EeWonGfxHook, args: *const i32, p: *const c_void) -> u32;
+pub type EeWonGfxHost = unsafe fn(g: *mut c_void, hook: EeWonGfxHook, args: *const i32, p: *const c_void) -> u32;
 
 /// The method `ee_won_gfx_call` runs (`a` its ints, `p` its object).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

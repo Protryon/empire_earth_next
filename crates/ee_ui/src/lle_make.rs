@@ -251,15 +251,7 @@ pub unsafe fn manager_bitmap(form: *mut c_void, idx: isize) -> *mut c_void {
     direct::manager_call(mgr, EeUiManagerCall::Bitmap, idx, 0, 0) as *mut c_void
 }
 
-unsafe fn rust_bitmap_op(
-    obj: *mut c_void,
-    op: EeUiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    f: *mut f32,
-) -> isize {
+unsafe fn rust_bitmap_op(obj: *mut c_void, op: EeUiOp, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
     let ctl = (obj as usize - offset_of!(RustControlBitmap, bitmap)) as *mut c_void;
     // SAFETY: `obj` is `&mut (*ctl).bitmap`
     unsafe { ee_ui_bitmap_host(ctl, op, a, b, c, d, f) }

@@ -98,8 +98,7 @@ pub enum EeWonPlatWinOp {
     PopupFlags = 33,
 }
 
-pub type EeWonPlatWinHost =
-    fn(me: *mut c_void, op: EeWonPlatWinOp, a: isize, b: isize, c: isize, d: isize) -> isize;
+pub type EeWonPlatWinHost = fn(me: *mut c_void, op: EeWonPlatWinOp, a: isize, b: isize, c: isize, d: isize) -> isize;
 
 /// The window's calls (`ee_won_plat_win`).
 #[repr(i32)]
@@ -591,14 +590,7 @@ fn call(w: W, c: EeWonPlatWinCall, a: isize, b: isize, cc: isize, d: isize) -> i
 
 /// The game's window host (WindowManager.cpp's PlatWinHost until R6 WON GUI round 49): every call is the window's
 /// own Rust parts' (gamewin.rs plat_win_op), so nothing is left to answer.
-pub fn ee_won_plat_win_game_host(
-    _: *mut c_void,
-    _: EeWonPlatWinOp,
-    _: isize,
-    _: isize,
-    _: isize,
-    _: isize,
-) -> isize {
+pub fn ee_won_plat_win_game_host(_: *mut c_void, _: EeWonPlatWinOp, _: isize, _: isize, _: isize, _: isize) -> isize {
     0
 }
 

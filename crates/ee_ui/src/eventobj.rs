@@ -245,12 +245,7 @@ pub unsafe fn ee_ui_event_call(rec: *mut EeUiEventFields, host: EeUiHostFn, call
 ///
 /// # Safety
 /// `file` is the C++ caller's live file; the host answers the file's and owners' ops.
-pub unsafe fn ee_ui_event_create(
-    file: *mut c_void,
-    host: EeUiHostFn,
-    kind: c_int,
-    manager: *mut c_void,
-) -> i32 {
+pub unsafe fn ee_ui_event_create(file: *mut c_void, host: EeUiHostFn, kind: c_int, manager: *mut c_void) -> i32 {
     event::create_events(&mut Events { host: Host::new(file, host), kind, manager })
 }
 

@@ -1066,11 +1066,11 @@ fn list(c: Cpp, call: crate::listobj::EeUiListCall, a: isize, b: isize, mut v: [
     unsafe { crate::listobj::ee_ui_list_call(&o, call, a, b, v.as_mut_ptr()) }
 }
 /// One of `UIStatusBar`'s methods with the floats `v`.
-fn status(c: Cpp, call: crate::statusobj::EeUiStatusBarCall, a: isize, b: isize, mut v: [f32; 4]) -> isize {
+fn status(c: Cpp, call: crate::statusobj::EeUiStatusBarCall, a: isize, b: isize, v: [f32; 4]) -> isize {
     let Some(o) = direct::get_ref::<crate::statusobj::EeUiStatusBar>(Kind::StatusBar, c) else {
         return 0;
     };
-    crate::statusobj::ee_ui_status_bar_call_f(&o, call, a, b, &mut v)
+    crate::statusobj::ee_ui_status_bar_call_f(&o, call, a, b, &v)
 }
 /// One of `UITextLabel`'s methods with the floats `v`.
 fn label(c: Cpp, call: crate::labelobj::EeUiLabelCall, a: isize, b: isize, mut v: [f32; 4]) -> isize {

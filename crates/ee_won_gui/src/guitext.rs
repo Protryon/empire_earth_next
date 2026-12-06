@@ -717,14 +717,8 @@ pub fn ee_won_gui_text_game_sink() -> *const EeWonFormatSink {
 /// units in a colour and font, a line break, one of the caller's strings as a segment, one of its segments.
 pub struct EeWonFormatSink {
     /// `area->AddSegment(GUIString(units, len), color, font, line_break)`.
-    pub add_text: unsafe fn(
-        area: *mut c_void,
-        units: *const c_void,
-        len: usize,
-        color: i32,
-        font: *mut c_void,
-        line_break: bool,
-    ),
+    pub add_text:
+        unsafe fn(area: *mut c_void, units: *const c_void, len: usize, color: i32, font: *mut c_void, line_break: bool),
     /// `area->LineBreak(0)`.
     pub line_break: unsafe fn(area: *mut c_void),
     /// `area->AddSegment(*string, color, font, false)`.

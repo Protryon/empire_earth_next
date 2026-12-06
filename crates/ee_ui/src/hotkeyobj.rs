@@ -71,9 +71,7 @@ impl EeUiHotKey {
 
     /// Creates a new detached `EeUiHotKey` (not registered in `direct`).
     pub fn new_detached(host: EeUiHostFn) -> HotKeyRef {
-        let hk = Arc::new(Self {
-            st: Mutex::new(HotKeyState { host, enabled: true, ..HotKeyState::default() }),
-        });
+        let hk = Arc::new(Self { st: Mutex::new(HotKeyState { host, enabled: true, ..HotKeyState::default() }) });
         hk.count_keys();
         hk
     }
@@ -92,9 +90,7 @@ impl EeUiHotKey {
             let o = other.lock();
             (o.key, o.modifiers)
         };
-        let hk = Arc::new(Self {
-            st: Mutex::new(HotKeyState { host, key, modifiers, ..HotKeyState::default() }),
-        });
+        let hk = Arc::new(Self { st: Mutex::new(HotKeyState { host, key, modifiers, ..HotKeyState::default() }) });
         for e in
             [HotKeyEvent::DoublePressed, HotKeyEvent::JustPressed, HotKeyEvent::JustUnpressed, HotKeyEvent::Pressed]
         {

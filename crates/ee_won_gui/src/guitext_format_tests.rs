@@ -14,14 +14,7 @@ fn take() -> Vec<String> {
     LOG.with(|l| std::mem::take(&mut *l.borrow_mut()))
 }
 
-unsafe fn add_text(
-    area: *mut c_void,
-    units: *const c_void,
-    len: usize,
-    color: i32,
-    font: *mut c_void,
-    lb: bool,
-) {
+unsafe fn add_text(area: *mut c_void, units: *const c_void, len: usize, color: i32, font: *mut c_void, lb: bool) {
     // SAFETY: `len` units
     let t: String = unsafe { std::slice::from_raw_parts(units as *const WChar, len) }
         .iter()

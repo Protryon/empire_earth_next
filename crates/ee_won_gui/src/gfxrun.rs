@@ -75,17 +75,7 @@ static SCHEME_COLORS: AtomicUsize = AtomicUsize::new(0);
 
 /// The game's Graphics host (the hooks the game does not answer here; none in the game since R6 WON round 52) and
 /// `offsetof(ColorScheme, mColors)`.
-pub fn ee_won_graphics_register(
-    host: Option<
-        unsafe fn(
-            g: *mut c_void,
-            hook: crate::gfxobj::EeWonGfxHook,
-            args: *const i32,
-            p: *const c_void,
-        ) -> u32,
-    >,
-    scheme_colors: usize,
-) {
+pub fn ee_won_graphics_register(host: Option<crate::gfxobj::EeWonGfxHost>, scheme_colors: usize) {
     SCHEME_COLORS.store(scheme_colors, Ordering::Release);
     if let Ok(mut g) = HOST.write() {
         *g = host.map_or(GfxRegHost::GameOnly, GfxRegHost::Custom);

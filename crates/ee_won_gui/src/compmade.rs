@@ -257,6 +257,36 @@ pub fn ee_won_comp_made_is(c: *const c_void, class: EeWonMadeClass) -> bool {
     }
 }
 
+fn tail_get(c: isize, i: usize) -> isize {
+    // SAFETY: `c` is a live `Made` component and `i < TAIL`
+    unsafe { (*(c as *const Made)).tail[i] }
+}
+
+fn tail_set(c: isize, slot: (usize, isize)) {
+    // SAFETY: `c` is a live `Made` component and `slot.0 < TAIL`
+    unsafe { (*(c as *mut Made)).tail[slot.0] = slot.1 };
+}
+
+fn tail_write<T>(c: isize, i: usize, v: T) {
+    // SAFETY: `c` is a live `Made` component and `tail[i..]` fits `T`
+    unsafe { std::ptr::write(tail_at(c, i) as *mut T, v) };
+}
+
+fn set_ct(c: isize, id: isize) {
+    // SAFETY: `c` is a live `Made` component
+    unsafe { (*(c as *mut Made)).m.ct = id };
+}
+
+fn comp_call(c: isize, k: K, args: [isize; 3]) -> isize {
+    // SAFETY: `c` is a live `Made` component
+    unsafe { crate::compobj::ee_won_comp_call(c as *mut c_void, crate::compobj::host(), k, args[0], args[1], args[2]) }
+}
+
+fn wrapt_call(w: isize, op: crate::guihost::EeWonWbText, arg: isize) -> isize {
+    // SAFETY: `w` is a live wrapped text created by `ee_won_wrapt_new`
+    unsafe { crate::wrapobj::ee_won_wrapt_call(w as *mut c_void, op, arg) }
+}
+
 /// A new component of `class` (no reference yet), Component's constructor's statements, then its class's.
 fn make(class: EeWonMadeClass) -> isize {
     let m = Box::into_raw(Box::new(Made {
@@ -305,17 +335,7 @@ pub(crate) fn new_component() -> isize {
 pub(crate) fn new_layout_point() -> isize {
     let c = make(EeWonMadeClass::LayoutPoint);
     let s = [0i32, 0];
-    // SAFETY: the new component; the call re-enters through Component's entry
-    unsafe {
-        crate::compobj::ee_won_comp_call(
-            c as *mut c_void,
-            crate::compobj::host(),
-            K::SetPosSize,
-            0,
-            0,
-            s.as_ptr() as isize,
-        )
-    };
+    comp_call(c, K::SetPosSize, [0, 0, s.as_ptr() as isize]);
     c
 }
 
@@ -324,8 +344,7 @@ fn container(c: isize) {
     let ct = crate::ctobj::ContainerRef::make(c as *mut c_void, None, None, false);
     let id = ct.id();
     attach_widget(c, ct.into_arc());
-    // SAFETY: the new component
-    unsafe { (*(c as *mut Made)).m.ct = id };
+    set_ct(c, id);
 }
 
 /// `new Container`.
@@ -339,8 +358,7 @@ pub(crate) fn new_container() -> isize {
 pub(crate) fn new_button() -> isize {
     let c = make(EeWonMadeClass::Button);
     let b = crate::btnobj::ee_won_btn_make(c as *mut c_void, None);
-    // SAFETY: the new component's tail
-    unsafe { (*(c as *mut Made)).tail[0] = b.raw() as isize };
+    tail_set(c, (0, b.raw() as isize));
     c
 }
 
@@ -371,18 +389,12 @@ pub(crate) fn new_ms_button() -> isize {
     crate::gamewin::rf(w, true);
     let msb = crate::msbtnobj::MsBtnRef::new(comp, None);
     attach_widget(c, msb.into_arc());
-    // SAFETY: the new component's tail
-    unsafe {
-        let m = &mut *(c as *mut Made);
-        m.tail[ms_at::BTN] = b.raw() as isize;
-        m.tail[ms_at::TEXT] = w;
-    }
+    tail_set(c, (ms_at::BTN, b.raw() as isize));
+    tail_set(c, (ms_at::TEXT, w));
     use crate::guihost::EeWonWbText as T;
-    // SAFETY: the button's own wrapped text
-    unsafe { crate::wrapobj::ee_won_wrapt_call(w as *mut c_void, T::SetWrap, 0) };
+    wrapt_call(w, T::SetWrap, 0);
     if let Some(f) = crate::gamefwd::named_font("MSButton") {
-        // SAFETY: as above
-        unsafe { crate::wrapobj::ee_won_wrapt_call(w as *mut c_void, T::SetFont, f) };
+        wrapt_call(w, T::SetFont, f);
     }
     crate::compkind::ee_won_paint_layer_push(comp, crate::compkind::EeWonPaintLayer::MsText);
     c
@@ -396,11 +408,7 @@ fn new_won_button() -> isize {
     let b = crate::btnobj::ee_won_btn_make(comp, None);
     let wb = crate::wonbtnobj::WonBtnRef::new(comp, None);
     attach_widget(c, wb.into_arc());
-    // SAFETY: the new component's tail
-    unsafe {
-        let m = &mut *(c as *mut Made);
-        m.tail[0] = b.raw() as isize;
-    }
+    tail_set(c, (0, b.raw() as isize));
     crate::btnobj::ee_won_btn_call(b, crate::btnobj::EeWonBtnCall::SetButtonFlags, 1, 1, 0);
     crate::compobj::comp().set_flags(c, crate::compobj::EE_WON_COMP_FLAG_WANT_FOCUS, true);
     c
@@ -440,8 +448,7 @@ pub fn ee_won_browser_made_view(c: *const c_void) -> *mut c_void {
     if class_of(c as isize) != EeWonMadeClass::Browser {
         return std::ptr::null_mut();
     }
-    // SAFETY: a Rust-made browser's tail
-    unsafe { (*(c as *const Made)).tail[0] as *mut c_void }
+    tail_get(c as isize, 0) as *mut c_void
 }
 
 /// `new ImageButton` (0x2f7d70): a button with no images, stretching off, its flags (button flag 1, focus, no tab
@@ -449,8 +456,7 @@ pub fn ee_won_browser_made_view(c: *const c_void) -> *mut c_void {
 pub(crate) fn new_image_button() -> isize {
     let c = make(EeWonMadeClass::ImageButton);
     let b = crate::btnobj::ee_won_btn_make(c as *mut c_void, None);
-    // SAFETY: the new component's tail
-    unsafe { (*(c as *mut Made)).tail[0] = b.raw() as isize };
+    tail_set(c, (0, b.raw() as isize));
     crate::btnobj::btn_image_init(b, c as *mut c_void);
     c
 }
@@ -470,10 +476,7 @@ pub(crate) fn new_root(window: isize) -> isize {
     let ct = crate::compmem::get(c).ct;
     let r = crate::rootobj::RootRef::new(c as *mut c_void, None, ct);
     attach_widget(c, r.into_arc());
-    // SAFETY: the new component's tail
-    unsafe {
-        (*(c as *mut Made)).tail[0] = window;
-    }
+    tail_set(c, (0, window));
     let k = crate::compobj::comp();
     k.call(c, crate::compobj::EeWonCompCall::SetDefaultCursor, crate::cursorobj::ee_won_cursor_standard(0), 0, 0);
     k.set_flags(c, 0x8 | 0x40000, true);
@@ -551,8 +554,7 @@ fn new_tab_ctrl() -> isize {
 /// `new ListAreaToolTip(area)`: the list area (borrowed), no item, its paint layer (gamehost.rs tip_layer).
 pub(crate) fn new_tip(area: isize) -> isize {
     let c = make(EeWonMadeClass::Tip);
-    // SAFETY: the new component's tail
-    unsafe { (*(c as *mut Made)).tail[0] = area };
+    tail_set(c, (0, area));
     crate::compkind::ee_won_paint_layer_push(c as *mut c_void, crate::compkind::EeWonPaintLayer::Tip);
     c
 }
@@ -560,8 +562,7 @@ pub(crate) fn new_tip(area: isize) -> isize {
 /// `new RectangleComponent`: no fill, no outline (-1 both), its paint layer (gamehost.rs rect_layer).
 pub(crate) fn new_rectangle() -> isize {
     let c = make(EeWonMadeClass::Rectangle);
-    // SAFETY: the new component's tail: the two colours
-    unsafe { *((c as usize + crate::records::EE_WON_COMPONENT_SIZE) as *mut [i32; 2]) = [-1, -1] };
+    tail_write(c, 0, [-1i32, -1]);
     crate::compkind::ee_won_paint_layer_push(c as *mut c_void, crate::compkind::EeWonPaintLayer::Rectangle);
     c
 }
@@ -582,8 +583,7 @@ const _: () = assert!(std::mem::size_of::<Rect3D>() <= 3 * std::mem::size_of::<i
 pub(crate) fn new_rectangle_3d(up: bool, thickness: i32) -> isize {
     let c = make(EeWonMadeClass::Rectangle3D);
     let r = Rect3D { solid: -1, light: 0x80000002u32 as i32, dark: 0x80000003u32 as i32, thickness, up };
-    // SAFETY: the new component's tail
-    unsafe { std::ptr::write((c as usize + crate::records::EE_WON_COMPONENT_SIZE) as *mut Rect3D, r) };
+    tail_write(c, 0, r);
     crate::compkind::ee_won_paint_layer_push(c as *mut c_void, crate::compkind::EeWonPaintLayer::Rectangle3D);
     c
 }
@@ -609,17 +609,7 @@ pub(crate) fn image_set(c: isize, image: isize, tile: Option<bool>) {
     }
     if image != 0 {
         let (w, h) = crate::gamehost::image_size(image);
-        // SAFETY: the live component; the call re-enters through Component's entry
-        unsafe {
-            crate::compobj::ee_won_comp_call(
-                c as *mut c_void,
-                crate::compobj::host(),
-                K::SetSize,
-                w as isize,
-                h as isize,
-                0,
-            )
-        };
+        comp_call(c, K::SetSize, [w as isize, h as isize, 0]);
     }
 }
 
@@ -787,8 +777,7 @@ fn scroll_area(c: isize) {
         mUseOffsets: true,
         ..Default::default()
     };
-    // SAFETY: the new component's tail: the background's record
-    unsafe { *(tail_at(c, text_at::BACKGROUND) as *mut crate::records::EeWonBackgroundRec) = bg };
+    tail_write(c, text_at::BACKGROUND, bg);
     let p = crate::paneobj::PaneRef::new(c as *mut c_void, None);
     made_construct_arc(c, p.into_arc(), None, crate::guictor::EeWonGuiCtor::ScrollArea);
 }
@@ -800,8 +789,7 @@ pub(crate) fn new_text_area() -> isize {
     let c = make(EeWonMadeClass::TextArea);
     scroll_area(c);
     let sel = crate::guidraw::EeWonSelColor { background: 0x80000007, foreground: 0x80000008, mode: 2 };
-    // SAFETY: the new component's tail: its selection colours
-    unsafe { *(tail_at(c, text_at::SEL_COLOR) as *mut crate::guidraw::EeWonSelColor) = sel };
+    tail_write(c, text_at::SEL_COLOR, sel);
     let host: crate::guihost::EeWonGuiHostFn = Some(crate::guisplit::ee_won_gui_text_game);
     let t = crate::textobj::ee_won_text_new(c as *mut c_void, host);
     // SAFETY: the new component's `mRust` and its Rust text area
@@ -1503,17 +1491,15 @@ pub unsafe fn ee_won_shell_made_new(
         // (`new WONButton(k)`: the kind's own constructor arguments unused)
         B::WonButton => {
             let c = new_won_button();
-            // SAFETY: the new button's shell word
             let s = crate::shell::ee_won_shell_new(kind, c as *mut c_void, std::ptr::null_mut(), host);
-            unsafe { *(tail_at(c, WON_BUTTON_SHELL) as *mut isize) = s.raw() as isize };
+            tail_set(c, (WON_BUTTON_SHELL, s.raw() as isize));
             crate::shell::ee_won_shell_init(s, 0, 0, 0);
             return c as *mut c_void;
         }
         _ => new_component(),
     };
     let s = crate::shell::ee_won_shell_new(kind, c as *mut c_void, std::ptr::null_mut(), host);
-    // SAFETY: the new component's shell word (its class has one)
-    unsafe { *(tail_at(c, shell_at(class_of(c)).unwrap_or(0)) as *mut isize) = s.raw() as isize };
+    tail_set(c, (shell_at(class_of(c)).unwrap_or(0), s.raw() as isize));
     crate::shell::ee_won_shell_init(s, a, b, cc);
     c as *mut c_void
 }

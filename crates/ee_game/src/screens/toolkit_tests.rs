@@ -65,15 +65,7 @@ fn unknown_controls_answer_as_missing_ones() {
     assert_eq!(put_text(f, EE_SCREENS_TEXT_LABEL, 2, b"x"), Some(0));
 }
 
-unsafe fn quiet(
-    _: *mut c_void,
-    _: ee_ui::obj::EeUiOp,
-    _: isize,
-    _: isize,
-    _: isize,
-    _: isize,
-    _: *mut f32,
-) -> isize {
+unsafe fn quiet(_: *mut c_void, _: ee_ui::obj::EeUiOp, _: isize, _: isize, _: isize, _: isize, _: *mut f32) -> isize {
     0
 }
 
