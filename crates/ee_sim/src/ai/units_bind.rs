@@ -66,7 +66,6 @@ pub const EE_AI_UNITS_HOST_GATHER_TARGET: i32 = 21;
 
 /// What a unit's record needs beyond the views (`EE_AI_UNITS_HOST_FACTS`): its goal's place and target, its home
 /// base, the terrain it crosses, its stance.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeAiUnitsFacts {
     /// a goal state (then `tx`, `ty`: `GetGoalLocation`, floored)
@@ -141,9 +140,9 @@ unsafe fn world_op(op: i32, a: i64, b: i64, c: i64, out: *mut c_void) -> Option<
             let Some(r) = cm else { return Some(0) };
             i64::from(r.region_id(a as i32, b as i32, if c != 0 { 1 } else { 2 }))
         }
-        EE_AI_UNITS_HOST_LAST_ATTACKER => {
-            crate::world::UnitView::of(&t, a as u64).map_or(0, |u| u.last_attacker_handle() as i64)
-        }
+        EE_AI_UNITS_HOST_LAST_ATTACKER => crate::world::unit::with_units(|units| {
+            units.get_by_handle(a as u64).map_or(0, |u| u.complex.mLastAttacker as usize as i64)
+        }),
         EE_AI_UNITS_HOST_IS_TRANSPORT => {
             let category = crate::world::ClassView::of(&t, a as u64).map_or(0, |k| k.category());
             i64::from([0x10, 0x11, 0x12, 0x21, 0x1d].contains(&category))
@@ -253,8 +252,8 @@ impl<'t> Game<'t> {
     }
 
     fn unit(&self, handle: u64) -> Option<UnitView<'t>> {
-        // SAFETY: the handle is a live unit the C++ gave (the lookup, a pointer member) or 0
-        unsafe { UnitView::of(self.t, handle) }
+        let id = crate::world::unit::with_units(|units| units.id_of_handle(handle))?;
+        UnitView::of_id(self.t, id)
     }
 
     fn gaia(&self) -> u64 {
@@ -802,8 +801,9 @@ pub unsafe fn ee_ai_units_on_dealt(s: *mut c_void, me: *mut c_void, amount: i32,
 /// # Safety
 /// `s` is a live state, `unit` a live complex unit.
 pub unsafe fn ee_ai_units_on_unit(s: *mut c_void, kind: i32, unit: u64) {
+    let Some(uid) = crate::world::unit::with_units(|units| units.id_of_handle(unit)) else { return };
     let t = WorldRead::begin();
-    let Some(u) = UnitView::of(&t, unit) else { return };
+    let Some(u) = UnitView::of_id(&t, uid) else { return };
     let s = st(s);
     let id = u.id() as i32;
     match kind {
@@ -1829,7 +1829,6 @@ pub const EE_AI_UNITS_HOST_HAS_NODE: i32 = 38;
 pub const EE_AI_UNITS_HOST_LAND_BUILDING: i32 = 39;
 
 /// `EEMRecord`'s members as a command sends them: an integer (`kind` 0), a float (1) or a point (2: `x`, `y`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeAiUnitsMsgValue {
     pub kind: i32,
@@ -1840,7 +1839,6 @@ pub struct EeAiUnitsMsgValue {
 
 /// A command's message (`EE_AI_UNITS_HOST_EXEC`): `message` one of `EE_AI_UNITS_MSG_*`, `mode` 0 run on the
 /// selection under the borrowed slot (`EECPUnitsRun`), 1 run as it is (`Execute`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeAiUnitsMessage {
     pub message: i32,

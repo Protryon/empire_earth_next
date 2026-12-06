@@ -63,7 +63,9 @@ unsafe fn world_op(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> Opt
             .map_or(-1, |g| g as i32 as i64),
         EE_CP_HERD_CONTINENT_OF => {
             let Some(r) = cm else { return Some(0) };
-            let (ux, uy) = crate::world::UnitView::of(&t, a).map_or((0, 0), |u| u.tile_xy());
+            let (ux, uy) = crate::world::unit::with_units(|units| {
+                units.get_by_handle(a).map_or((0i64, 0i64), |u| (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)))
+            });
             if (ux as u32) < r.width && (uy as u32) < r.height {
                 i64::from(r.continent_id_at(ux as i32, uy as i32))
             } else {
@@ -128,7 +130,12 @@ unsafe fn world_op(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> Opt
             0
         }
         EE_CP_HERD_PHYSICAL => {
-            let p = crate::world::UnitView::of(&t, a).map_or([0.0; 3], |u| u.location());
+            let p = crate::world::unit::with_units(|units| {
+                units.get_by_handle(a).map_or([0.0; 3], |u| {
+                    let m = u.physical_model.location.m;
+                    [m[0][3], m[1][3], m[2][3]]
+                })
+            });
             io.f[0] = p[0];
             io.f[1] = p[1];
             0
@@ -214,8 +221,9 @@ pub fn ee_cp_herd_record(h: u64) -> *mut EeHerdFields {
 /// # Safety
 /// `unit` a live complex unit with a herd.
 pub unsafe fn unit_herd_act(unit: u64, attack_back: bool) {
-    // SAFETY: the caller's contract
-    let h = unsafe { (*crate::units::rec::complex(unit)).mHerd } as usize as u64;
+    let h = crate::world::unit::with_units(|units| {
+        units.get_by_handle(unit).map_or(0, |u| u.complex.mHerd as usize as u64)
+    });
     let (o, f) = parts(h);
     // SAFETY: the unit's live herd
     unsafe {

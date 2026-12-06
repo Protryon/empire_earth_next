@@ -11,8 +11,7 @@ use std::ffi::{c_char, c_void, CStr};
 use super::more;
 use super::*;
 use crate::ai::names_db;
-use crate::world::unit_fields::EeUnitsComplexUnitFields;
-use crate::world::view::{UnitView, WorldRead, WorldView};
+use crate::world::view::{WorldRead, WorldView};
 
 // ---- the C++ host's cases these bodies ask (EECPNextUnits.cpp ee_ai_units_host_cpp)
 /// player `a`'s `mUnitClassUpgrades.size()`, its element `b`
@@ -110,11 +109,15 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
         }
         EE_AI_UNITS_HOST_ATTACH => {
             // `mIsDetachedFromAI` cleared when set
-            if let Some(f) = complex_mut(a as u64) {
-                if (*f).mIsDetachedFromAI {
-                    (*f).mIsDetachedFromAI = false;
+            crate::world::unit::with_units(|units| {
+                if let Some(u) = units.get_by_handle_mut(a as u64) {
+                    if u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
+                        && u.complex.mIsDetachedFromAI
+                    {
+                        u.complex.mIsDetachedFromAI = false;
+                    }
                 }
-            }
+            });
             0
         }
         EE_AI_UNITS_HOST_UPGRADE => {
@@ -131,8 +134,9 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
             if resource == 0 {
                 return Some(0);
             }
-            let t = WorldRead::begin();
-            UnitView::of(&t, resource as u64).filter(|u| u.valid()).map_or(0, |u| i64::from(u.id()))
+            crate::world::unit::with_units(|units| {
+                units.get_by_handle(resource as u64).filter(|u| u.rts.mIsValid).map_or(0, |u| i64::from(u.rts.mUnitID))
+            })
         }
         EE_AI_UNITS_HOST_SELECT_BEGIN => {
             // `mActiveGroup == NULL` (`me` the computer player, its `EEPlayer` base at offset 0)
@@ -167,9 +171,16 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
         }
         more::EE_AI_UNITS_HOST_GARRISON_FILL => {
             // `AddGarrison(mGarrisonCount + b, mGarrisonPopulation)`
-            let Some(f) = complex_mut(a as u64) else { return Some(0) };
-            let count = ((*f).mGarrisonCount as i32).wrapping_add(b as i32);
-            cpp(EE_AI_UNITS_HOST_ADD_GARRISON, me, a, count as i64, (*f).mGarrisonPopulation as i64, null)
+            let Some((cur, pop)) = crate::world::unit::with_units(|units| {
+                units
+                    .get_by_handle(a as u64)
+                    .filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+                    .map(|u| (u.complex.mGarrisonCount as i32, u.complex.mGarrisonPopulation as i64))
+            }) else {
+                return Some(0);
+            };
+            let count = cur.wrapping_add(b as i32);
+            cpp(EE_AI_UNITS_HOST_ADD_GARRISON, me, a, count as i64, pop, null)
         }
         _ => return None,
     })
@@ -233,15 +244,6 @@ unsafe fn name_into(out: *mut c_void, name: &[u8]) -> i64 {
 
 fn pack(w: i32, h: i32) -> i64 {
     (((h as u32 as u64) << 32) | (w as u32 as u64)) as i64
-}
-
-fn complex_mut(unit: u64) -> Option<*mut EeUnitsComplexUnitFields> {
-    // SAFETY: the callers hand live units, on the simulation thread
-    let t = unsafe { WorldRead::begin() };
-    // SAFETY: as above
-    unsafe { UnitView::of(&t, unit) }
-        .filter(|u| u.is_complex())
-        .map(|u| u.complex().ptr() as *mut EeUnitsComplexUnitFields)
 }
 
 /// A command's message (`EE_AI_UNITS_HOST_EXEC`, the record `out`): run as it is, or under the borrowed slot (the

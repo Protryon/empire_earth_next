@@ -325,19 +325,27 @@ impl Drop for Scope {
 }
 
 fn unit_view<R>(unit: u64, f: impl FnOnce(UnitView<'_>) -> R) -> Option<R> {
+    let id = crate::world::unit::with_units(|units| units.id_of_handle(unit))?;
+    // SAFETY: simulation thread read
     let t = unsafe { WorldRead::begin() };
-    // SAFETY: the callers hand live units
-    unsafe { UnitView::of(&t, unit) }.map(f)
+    UnitView::of_id(&t, id).map(f)
 }
 
 fn class_of<R>(unit: u64, f: impl FnOnce(ClassView<'_>) -> R) -> Option<R> {
+    let id = crate::world::unit::with_units(|units| units.id_of_handle(unit))?;
+    // SAFETY: simulation thread read
     let t = unsafe { WorldRead::begin() };
-    // SAFETY: as above
-    unsafe { UnitView::of(&t, unit) }.and_then(|u| u.class()).map(f)
+    UnitView::of_id(&t, id).and_then(|u| u.class()).map(f)
 }
 
-fn complex_mut(unit: u64) -> Option<*mut EeUnitsComplexUnitFields> {
-    unit_view(unit, |u| u.is_complex().then(|| u.complex().ptr() as *mut EeUnitsComplexUnitFields)).flatten()
+fn with_complex_mut(unit: u64, f: impl FnOnce(&mut EeUnitsComplexUnitFields)) {
+    crate::world::unit::with_units(|units| {
+        if let Some(u) = units.get_by_handle_mut(unit) {
+            if u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+                f(&mut u.complex);
+            }
+        }
+    });
 }
 
 fn land_building(unit: u64) -> bool {
@@ -466,17 +474,14 @@ pub fn is_deathmatch() -> bool {
 /// # Safety
 /// `unit` is a live complex unit.
 pub fn ee_cp_pl_detach_unit(unit: u64) {
-    if let Some(c) = complex_mut(unit) {
-        // SAFETY: the live unit's record
-        unsafe {
-            if !(*c).mIsDetachedFromAI {
-                (*c).mIsDetachedFromAI = true;
-            }
-            if (*c).mAIState != 290008 {
-                (*c).mAIState = 290008;
-            }
+    with_complex_mut(unit, |c| {
+        if !c.mIsDetachedFromAI {
+            c.mIsDetachedFromAI = true;
         }
-    }
+        if c.mAIState != 290008 {
+            c.mAIState = 290008;
+        }
+    });
 }
 
 /// `AddResource`: the player's, the trace's income line, the next engine's view.
@@ -742,9 +747,12 @@ pub unsafe fn ee_cp_pl_units_swapped(player: u64, swaps: *const EeCpUnitSwap, co
             if w.old == 0 || w.new == 0 {
                 continue;
             }
-            // SAFETY: the swaps' live units
-            let (Some(old), Some(new)) = (unsafe { UnitView::of(&t, w.old) }, unsafe { UnitView::of(&t, w.new) })
+            let (Some(old_id), Some(new_id)) =
+                crate::world::unit::with_units(|units| (units.id_of_handle(w.old), units.id_of_handle(w.new)))
             else {
+                continue;
+            };
+            let (Some(old), Some(new)) = (UnitView::of_id(&t, old_id), UnitView::of_id(&t, new_id)) else {
                 continue;
             };
             let (old_owner, new_owner) =
@@ -1090,14 +1098,11 @@ pub fn ee_cp_pl_unit_goal_done(player: u64, unit: u64) {
         return;
     }
     if count <= 1 {
-        if let Some(c) = complex_mut(unit) {
-            // SAFETY: the live unit's record
-            unsafe {
-                if (*c).mIsDetachedFromAI {
-                    (*c).mIsDetachedFromAI = false;
-                }
+        with_complex_mut(unit, |c| {
+            if c.mIsDetachedFromAI {
+                c.mIsDetachedFromAI = false;
             }
-        }
+        });
     }
     if count <= 1 && in_group() {
         cp.q(EE_CP_PLAYER_GROUP_REMOVE, unit, 0, &[]);
@@ -1843,7 +1848,13 @@ pub fn ee_cp_pl_hero_count(player: u64, by_class: bool, requests: bool) -> i32 {
     let hero = |class: i64| {
         class > 0 && ClassView::by_index(&t, class as usize).is_some_and(|c| c.ai_kind() as u32 == ops::AI_KIND_HERO)
     };
-    let units: Vec<UnitView<'_>> = cp.own_units().into_iter().filter_map(|u| unsafe { UnitView::of(&t, u) }).collect();
+    let units: Vec<UnitView<'_>> = cp
+        .own_units()
+        .into_iter()
+        .filter_map(|u| {
+            crate::world::unit::with_units(|units| units.id_of_handle(u)).and_then(|id| UnitView::of_id(&t, id))
+        })
+        .collect();
     let mut count: i32 = 0;
     if by_class {
         let mut types: Vec<u32> = units

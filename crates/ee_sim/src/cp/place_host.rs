@@ -20,7 +20,6 @@ pub type Tile = [i32; 2];
 pub(crate) const CP_NO_TILE: i32 = -10000;
 
 /// One unit's members the searches read (`UNIT_INFO`; a null unit reads as `Default`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCpUnitInfo {
     /// `mTileX`, `mTileY`

@@ -17,8 +17,8 @@ use super::place_world::{
     EE_CP_CENTER_EFFECT_AT, EE_CP_CENTER_EFFECT_COUNT, EE_CP_CENTER_EFFECT_DIRTY, EE_CP_CENTER_UPGRADE,
 };
 use super::player_game::*;
-use crate::units::rec;
-use crate::world::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
+use crate::world::unit::with_units;
+use crate::world::{ClassView, PlayerView, StatsView, UnitView, WorldRead, WorldView};
 
 fn p(h: u64) -> *mut c_void {
     h as usize as *mut c_void
@@ -213,7 +213,7 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
             EE_CP_PLAYER_IS_EPOCH => b(v0 >= 0 && v0 < crate::tech::tech_ids::ee_tech_epoch_count() as i32),
             EE_CP_PLAYER_EPOCH_COUNT => crate::tech::tech_ids::ee_tech_epoch_count() as i32 as i64,
             EE_CP_PLAYER_UNIT_IS_BUILDING => {
-                let class = (*rec::unit(a)).mUnitClass as usize as u64;
+                let class = with_units(|units| units.get_by_handle(a).map_or(0, |u| u.unit.mUnitClass as usize as u64));
                 b(class_body(class, crate::units::cls_dispatch::EE_UNITS_BODY_IS_BUILDING) == 1)
             }
             EE_CP_PLAYER_CLASS_IS_BUILDING => {
@@ -232,7 +232,7 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                 0
             }
             EE_CP_PLAYER_IS_TRANSPORT => {
-                let class = (*rec::unit(a)).mUnitClass as usize as u64;
+                let class = with_units(|units| units.get_by_handle(a).map_or(0, |u| u.unit.mUnitClass as usize as u64));
                 b(crate::units::uc_is::ee_units_uc_is(class, crate::units::uc_is::EE_UNITS_UC_IS_TRANSPORT))
             }
             EE_CP_PLAYER_CLASS_IS_TRANSPORT => {
@@ -260,8 +260,15 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                 b(a == me || PlayerView::of(&t, me).is_some_and(|m| m.enemy(id as usize) == 0))
             }
             EE_CP_PLAYER_CAN_MOVE_ON => {
-                let stats = if (*rec::unit(a)).mStats.is_null() { std::ptr::null() } else { rec::stats(a) as *const _ };
-                b(crate::units::cls_answers::ee_units_cls_can_move_on_terrain(rec::class(a), stats, v0 as i32) != 0)
+                let (class_h, stats_h) = with_units(|units| {
+                    units
+                        .get_by_handle(a)
+                        .map_or((0u64, 0u64), |u| (u.unit.mUnitClass as usize as u64, u.unit.mStats as usize as u64))
+                });
+                let t = WorldRead::begin();
+                let class = ClassView::of(&t, class_h).map_or(std::ptr::null(), |c| c.fields().ptr());
+                let stats = StatsView::of(&t, stats_h).map_or(std::ptr::null(), |s| s.fields().ptr());
+                b(crate::units::cls_answers::ee_units_cls_can_move_on_terrain(class, stats, v0 as i32) != 0)
             }
             EE_CP_PLAYER_ADD_STRANDED => {
                 let lists = (*crate::units::player_objects::objects_of(me)).mLists;
@@ -300,15 +307,23 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
             }
             EE_CP_PLAYER_GOAL_COUNT => crate::units::goals::queue_len(a, 0).unwrap_or(0) as i64,
             EE_CP_PLAYER_GOAL_STATE_KIND => {
+                let Some(id) = with_units(|units| units.id_of_handle(a)) else { return Some(-1) };
                 let t = WorldRead::begin();
-                UnitView::of(&t, a).and_then(|u| u.goal()).map_or(-1, |(k, _)| i64::from(k))
+                UnitView::of_id(&t, id).and_then(|u| u.goal()).map_or(-1, |(k, _)| i64::from(k))
             }
             EE_CP_PLAYER_REPAIRABLE => {
+                let Some((hp, built, stats_h)) = with_units(|units| {
+                    units
+                        .get_by_handle(a)
+                        .map(|u| (i64::from(u.unit.mHitPoints), u.complex.mIsBuilt, u.unit.mStats as usize as u64))
+                }) else {
+                    return Some(0);
+                };
+                if hp <= 0 || !built {
+                    return Some(0);
+                }
                 let t = WorldRead::begin();
-                UnitView::of(&t, a).map_or(0, |u| {
-                    let hp = u.hit_points();
-                    b(hp > 0 && u.stats().is_some_and(|s| hp < s.max_hit_points()) && u.is_built())
-                })
+                b(StatsView::of(&t, stats_h).is_some_and(|s| hp < s.max_hit_points()))
             }
             EE_CP_PLAYER_CLEAR_GOALS => {
                 crate::units::cu_body::game::ee_units_cu_body(
@@ -331,9 +346,11 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                 0
             }
             EE_CP_PLAYER_ACTION_CHANGED => {
+                let class =
+                    with_units(|units| units.get_by_handle(a).map_or(null_mut(), |u| u.unit.mUnitClass as *mut c_void));
                 crate::units::uck_kinds::game::ee_units_uck_call(
                     crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
-                    (*rec::unit(a)).mUnitClass as *mut c_void,
+                    class,
                     p(a),
                     0,
                     0,
@@ -343,7 +360,11 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                 0
             }
             EE_CP_PLAYER_GROUP_REMOVE => {
-                let group = (*rec::complex(a)).mActiveGroup as usize as *mut crate::units::group_obj::EeUnitsGroup;
+                let group = with_units(|units| {
+                    units.get_by_handle(a).map_or(null_mut(), |u| {
+                        u.complex.mActiveGroup as usize as *mut crate::units::group_obj::EeUnitsGroup
+                    })
+                });
                 crate::units::group_host::ee_units_group_do(group, 1, p(a));
                 0
             }
@@ -500,8 +521,12 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                 0
             }
             EE_CP_CENTER_WORLD_COMPLEX => crate::world::game_hooks::world_complex(v[0] as u32) as i64,
-            EE_CP_CENTER_EFFECT_COUNT => (*rec::complex(a)).mAreaEffects.mCount as i64,
-            EE_CP_CENTER_EFFECT_AT => *(*rec::complex(a)).mAreaEffects.mItems.add(v[0] as usize) as usize as i64,
+            EE_CP_CENTER_EFFECT_COUNT => {
+                with_units(|units| units.get_by_handle(a).map_or(0, |u| u.complex.mAreaEffects.mCount as i64))
+            }
+            EE_CP_CENTER_EFFECT_AT => with_units(|units| {
+                units.get_by_handle(a).map_or(0, |u| *u.complex.mAreaEffects.mItems.add(v[0] as usize) as usize as i64)
+            }),
             EE_CP_CENTER_EFFECT_DIRTY => {
                 crate::tech::area_effect::ee_area_effect_mark_dirty(
                     (b_ as usize + std::mem::offset_of!(crate::world::heads::AreaEffectHead, fields))
@@ -514,10 +539,15 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
             // `GetTechTreeNode() != NULL && GetTechTreeNode()->GetIsObsolete()`: the owner's node of the class's
             // technology
             EE_CP_PLAYER_UNIT_OBSOLETE => {
-                let (owner, technology) = {
+                let (owner, class_h) = with_units(|units| {
+                    units.get_by_handle(a).map(|u| (u.rts.mPlayer as usize as u64, u.unit.mUnitClass as usize as u64))
+                })?;
+                if owner == 0 || class_h == 0 {
+                    return None;
+                }
+                let technology = {
                     let t = WorldRead::begin();
-                    let u = UnitView::of(&t, a)?;
-                    (u.player()?.handle(), u.class()?.technology())
+                    ClassView::of(&t, class_h)?.technology()
                 };
                 let tree = (*crate::units::player_objects::objects_of(owner)).mTechnologies as usize as *mut c_void;
                 let node = (crate::host::game().ee_gamecpp_tech_obj_get)(tree, technology as i32);

@@ -81,7 +81,6 @@ pub const EE_AI_UNITS_HOST_FILLS_GARRISON: i32 = 77;
 pub const EE_AI_UNITS_HOST_TUNING: i32 = 78;
 
 /// `EE_AI_UNITS_HOST_IMPROVE_COST`'s answer.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeAiUnitsImproveCost {
     pub cost: [i32; 5],
@@ -90,7 +89,6 @@ pub struct EeAiUnitsImproveCost {
 }
 
 /// `EE_AI_UNITS_HOST_PLACE`'s arguments and answer.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeAiUnitsPlace {
     pub unit_type: i32,
@@ -111,7 +109,6 @@ pub struct EeAiUnitsPlace {
 /// What `ai.tuning` reads beyond the computer player's record (`EE_AI_UNITS_HOST_TUNING`): the game's options,
 /// the map, the continents, the manifest's switches, the cheats, the personality and the experiments, the
 /// behaviour table's values.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeAiUnitsTuning {
     pub deathmatch: bool,
@@ -1194,10 +1191,9 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_site_blocked(l: *mut c_void) -> 
     let s = state_of(me_ptr);
     charge(l, s, COST_CALL + 400);
     let handle = if is_int(l, 1) { unit_handle(lua_tointeger(l, 1) as i32) } else { 0 };
-    let usable = {
-        let t = WorldRead::begin();
-        UnitView::of(&t, handle).is_some_and(|u| u.valid() && u.tile().is_some())
-    };
+    let usable = crate::world::unit::with_units(|units| {
+        units.get_by_handle(handle).is_some_and(|u| u.rts.mIsValid && !u.rts.mTile.is_null())
+    });
     if !usable {
         lua_pushstring(l, c"unexplored".as_ptr());
         return 1;
@@ -1323,7 +1319,6 @@ pub const EE_AI_UNITS_HOST_TILES_LEVEL: i32 = 89;
 pub const EE_AI_UNITS_HOST_TILES_AGAIN: i32 = 94;
 
 /// An area's facts (`EE_AI_UNITS_HOST_AREA_INFO`, `AREA_POINT`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeAiUnitsArea {
     pub id: i32,
@@ -1336,7 +1331,6 @@ pub struct EeAiUnitsArea {
 /// `EE_AI_UNITS_HOST_AREA_PICK`: `kind` 0 the land's forests, 1 its hills (those whose hull holds (x, y) or comes
 /// within r tiles), 2 its choke points (the `r` nearest when r is above 0); the (pick mod count)-th one's random
 /// point
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeAiUnitsAreaPick {
     pub kind: i32,
@@ -1355,7 +1349,6 @@ pub struct EeAiUnitsAreaPick {
 }
 
 /// A tile list the host fills or reads: `len` (x, y) pairs at `xy` (room for `cap`); `from`, `to` the ends
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeAiUnitsTiles {
     pub xy: *mut i32,
